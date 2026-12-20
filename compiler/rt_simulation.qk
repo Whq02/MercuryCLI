@@ -27,7 +27,7 @@ function argument(h: block, args: list, at: number): int {
   return rt_heap.freed(h, value, rt_heap.unbox(value))
 }
 
-function plan(h: block, args: list): int {
+function plan(h: block, args: list): block {
   const state = rt_heap.alloc(h, PREVIOUS + 8)
   let action = STOP
   if (load(args + layout.LENGTH) == 5) {
@@ -98,12 +98,12 @@ function refuse(h: block, why: text): int {
   return rt_segment.exit(70)
 }
 
-function unrecorded(h: block, call: int): int {
+function unrecorded(h: block, call: number): int {
   number(h, literal("unrecorded door="), call)
   return refuse(h, literal(" outside record"))
 }
 
-function request(h: block, j: block, past: int, frame: block, size: number): bool {
+function request(h: block, j: block, past: number, frame: block, size: number): bool {
   const state = load(j + rt_journal.SIMULATION)
   const index = load(state + STEP) + 1
   store(state + STEP, index)
@@ -136,7 +136,7 @@ function request(h: block, j: block, past: int, frame: block, size: number): boo
   return false
 }
 
-function checkCut(h: block, j: block, state: block, past: int, call: int) {
+function checkCut(h: block, j: block, state: block, past: number, call: number) {
   const end = load(j + rt_journal.LIMIT)
   const at = load(j + rt_journal.AT)
   const chain = load(j + rt_journal.CHAIN)

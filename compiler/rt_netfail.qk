@@ -1,22 +1,22 @@
-function resolving(word: int, host: string): int fails Unreachable {
+function resolving(word: number, host: string): int fails Unreachable {
   fail Unreachable { host, code: named(word, "ENOTFOUND") }
 }
 
-function opening(word: int, host: string, ms: int): int fails TimedOut | Unreachable {
+function opening(word: number, host: string, ms: number): int fails TimedOut | Unreachable {
   if (word == -110) {
     fail TimedOut { ms }
   }
   fail Unreachable { host, code: named(word, "ENOTFOUND") }
 }
 
-function reaching(word: int, path: string, ms: int): int fails TimedOut | Unreachable {
+function reaching(word: number, path: string, ms: number): int fails TimedOut | Unreachable {
   if (word == -110) {
     fail TimedOut { ms }
   }
   fail Unreachable { host: path, code: named(word, "ENOENT") }
 }
 
-function named(word: int, missing: string): string {
+function named(word: number, missing: string): string {
   switch (word) {
     case -2:
       return missing
@@ -56,18 +56,18 @@ function named(word: int, missing: string): string {
   return "errno " + String(-word)
 }
 
-function reading(word: int, fd: int, ms: int): int fails TimedOut | Closed {
+function reading(word: number, fd: handle, ms: number): int fails TimedOut | Closed {
   if (word == -110) {
     fail TimedOut { ms }
   }
   fail Closed { fd }
 }
 
-function sending(word: int, fd: handle): int fails Closed {
+function sending(word: number, fd: handle): int fails Closed {
   fail Closed { fd }
 }
 
-function listening(word: int, host: string, port: int): int fails Untrusted | Taken {
+function listening(word: number, host: string, port: number): int fails Untrusted | Taken {
   if (word == rt_network.NO_ADDRESS) {
     fail Untrusted { host, reason: "ENOTFOUND: listen on an address, as 127.0.0.1, 0.0.0.0 or ::1" }
   }
@@ -80,7 +80,7 @@ function listening(word: int, host: string, port: int): int fails Untrusted | Ta
   fail Taken { port }
 }
 
-function serving(word: int, path: string): int fails Taken | NotFound | Denied {
+function serving(word: number, path: string): int fails Taken | NotFound | Denied {
   if (word == -98) {
     fail Taken { port: 0 }
   }

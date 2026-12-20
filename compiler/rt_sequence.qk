@@ -1,4 +1,4 @@
-function slice(h: block, ptr: int, start: number, end: number): int {
+function slice(h: block, ptr: block, start: number, end: number): list {
   const size = load(ptr + layout.LENGTH)
   const low = rt_text.clip(start, size)
   const high = rt_text.clip(end, size)
@@ -16,7 +16,7 @@ function slice(h: block, ptr: int, start: number, end: number): int {
   return out
 }
 
-function join(h: block, ptr: int, sep: text): int {
+function join(h: block, ptr: block, sep: text): int {
   const count = load(ptr + layout.LENGTH)
   if (count == 0) { return literal("") }
   const items = load(ptr + layout.DATA)
@@ -45,7 +45,7 @@ function join(h: block, ptr: int, sep: text): int {
   return out
 }
 
-function sort(h: block, ptr: int, f: int, owned: int): int {
+function sort(h: block, ptr: block, f: int, owned: int): int {
   const size = load(ptr + layout.LENGTH)
   const skip = load(load(ptr + layout.SHAPE)) == layout.REFS_TAG ? 0 : -1
   const data = load(ptr + layout.DATA)
@@ -61,7 +61,7 @@ function sort(h: block, ptr: int, f: int, owned: int): int {
   return out
 }
 
-function order(h: block, items: int, count: number, f: int, skip: int) {
+function order(h: block, items: int, count: number, f: int, skip: number) {
   const work = rt_heap.spare(h, count * 8)
   let from = items
   let into = work
@@ -81,7 +81,7 @@ function order(h: block, items: int, count: number, f: int, skip: int) {
   rt_heap.free(h, work)
 }
 
-function merge(f: int, skip: int, from: block, into: block, low: int, middle: int, high: int) {
+function merge(f: int, skip: number, from: block, into: block, low: int, middle: int, high: int) {
   let left = low
   let right = middle
   for (let k = low; k < high; k += 1) {
@@ -110,7 +110,7 @@ function position(key: text): int {
   return value < last ? value : last
 }
 
-function after(f: int, skip: int, a: text, b: text): bool {
+function after(f: int, skip: number, a: text, b: text): bool {
   if (f != 0) {
     return invoke(load(f + layout.FIELDS), f, a, b) > 0
   }

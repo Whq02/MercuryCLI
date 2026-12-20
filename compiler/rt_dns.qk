@@ -49,7 +49,7 @@ function fits(c: int): bool {
   return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 45 || c == 95
 }
 
-function ask(h: block, server: int, area: block, length: number, end: int, six: block, bag: block): int {
+function ask(h: block, server: int, area: block, length: number, end: number, six: block, bag: block): int {
   const fd = rt_os.datagram(h, server, PORT)
   if (fd < 0) {
     return fd
@@ -59,7 +59,7 @@ function ask(h: block, server: int, area: block, length: number, end: int, six: 
   return result
 }
 
-function exchange(h: block, fd: handle, area: block, length: number, end: int, six: block, bag: block): int {
+function exchange(h: block, fd: handle, area: block, length: number, end: number, six: block, bag: block): int {
   const seeded = rt_os.randomFill(area, 2)
   const sent = seeded < 0 ? seeded : rt_os.netSend(fd, area, length)
   if (sent != length) {
@@ -162,7 +162,7 @@ function follow(area: block, size: number, start: number, count: number, six: sl
   return width < 0 ? MALFORMED : found ? 0 : NO_ADDRESS
 }
 
-function decode(message: block, size: number, start: int, out: block): int {
+function decode(message: block, size: number, start: number, out: block): int {
   let at = start
   let floor = start
   let width = 0
@@ -192,7 +192,7 @@ function decode(message: block, size: number, start: int, out: block): int {
   return -1
 }
 
-function skip(message: block, size: number, start: int): int {
+function skip(message: block, size: number, start: number): int {
   let at = start
   while (at < size) {
     const label = load8(message + at)
@@ -227,7 +227,7 @@ function alike(a: int, b: int, size: number): bool {
   return true
 }
 
-function lookup(h: block, host: text, end: int, six: block, bag: block): int {
+function lookup(h: block, host: text, end: number, six: block, bag: block): int {
   const name = host + layout.TEXT
   const whole = load(host + layout.LENGTH)
   const size = whole > 1 && load8(name + whole - 1) == 46 ? whole - 1 : whole

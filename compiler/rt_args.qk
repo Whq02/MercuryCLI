@@ -1,6 +1,6 @@
 const MULTI_BYTE_TO_WIDE_CHAR = 35
 
-function vector(h: block, count: number, vector: block): int {
+function vector(h: block, count: number, vector: block): list {
   const list = rt_list.make(h, 1, count)
   for (let i = 1; i < count; i += 1) {
     const ptr = load(vector + i * 8)
@@ -153,16 +153,16 @@ function cleared(h: block, buffer: block, result: int): int {
   return result
 }
 
-function piece(vars: block, at: int, text: text): int {
+function piece(vars: block, at: block, text: text): int {
   return at + wide(vars + at, text)
 }
 
-function copied(vars: block, at: int, from: text, bytes: number): int {
+function copied(vars: block, at: block, from: text, bytes: number): int {
   rt_bytes.copy(vars + at, from, bytes)
   return at + bytes
 }
 
-function ended(vars: block, start: int, at: int): int {
+function ended(vars: block, start: int, at: block): int {
   store8(vars + at, 0)
   store8(vars + at + 1, 0)
   return repeated(vars, start) ? start : at + 2
@@ -193,11 +193,11 @@ function same(left: block, right: block): bool {
   return unit(left + i) == 61 && unit(right + i) == 61
 }
 
-function unit(at: block): int {
+function unit(at: block): number {
   return load8(at) + load8(at + 1) * 256
 }
 
-function fold(code: number): int {
+function fold(code: number): number {
   return code >= 65 && code <= 90 ? code + 32 : code
 }
 

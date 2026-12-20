@@ -197,7 +197,7 @@ function takeSpan(h: block, total: number, bin: slot, zero: int): int {
   return zero != 0 && at < load(base + WATER) ? clear(at + 8, total) : at + 8
 }
 
-function putSpan(h: block, ptr: slot, word: int, total: number): int {
+function putSpan(h: block, ptr: slot, word: number, total: number): int {
   const base = ptr - 8 - ((word & (SPANNED - 1)) >> OFFSET)
   const left = load(base + LIVE) - total
   store(base + LIVE, left)
@@ -292,7 +292,7 @@ function pending(h: block): int {
   return load(h + HANDOFF) != 0 || load(h + EMPTY_REGIONS) != 0 || load(h + EMPTY_SMALL) != 0 || load(h + EMPTY_LARGE) != 0 ? 1 : 0
 }
 
-function retire(h: block, first: int, last: block) {
+function retire(h: block, first: number, last: block) {
   store(last + LINK, load(h + EMPTY_REGIONS))
   store(h + EMPTY_REGIONS, first)
 }
@@ -366,7 +366,7 @@ function sized(size: number): int {
   return exact > SMALL && exact < MAPS ? rounded(exact) : exact
 }
 
-function rounded(total: number): int {
+function rounded(total: number): number {
   let shift = 7
   while (total >> shift >= 8) {
     shift += 1
@@ -383,7 +383,7 @@ function slot(total: number): int {
   return LARGE + ((shift - 7) * 4 + (total >> shift) - 4) * 8
 }
 
-function clear(block: block, total: number): int {
+function clear(block: block, total: number): block {
   const end = block + total - 8
   let at = block
   while (at < end) {
@@ -461,7 +461,7 @@ function finish(h: block): int {
   return rt_os.unreserve(h, BIG)
 }
 
-function lent(ptr: int): int {
+function lent(ptr: block): int {
   return ptr
 }
 
@@ -513,7 +513,7 @@ function allocated(h: block): int {
   return load(h + layout.SPENT) + load(h + layout.NEXT) + load(h + layout.REUSED)
 }
 
-function box(h: block, value: int): int {
+function box(h: block, value: int): block {
   const ptr = alloc(h, layout.FIELDS + 8)
   store(ptr + layout.SHAPE, h + layout.BOX_SHAPE)
   store(ptr + layout.FIELDS, value)
@@ -656,7 +656,7 @@ function words(at: block, text: text): int {
   return at + size
 }
 
-function amount(at: int, bytes: number, gap: int): int {
+function amount(at: block, bytes: number, gap: int): int {
   let n = bytes
   let unit = 0
   while (unit < 3 && n != 0 && ((n & 1023) == 0 || n >= 10240)) {
@@ -690,7 +690,7 @@ function limit(h: block): int {
   return cap == NONE ? 0 : cap
 }
 
-function limited(h: block, bytes: int): int {
+function limited(h: block, bytes: number): int {
   if (bytes < 0) {
     return rt_fail.stop(12)
   }

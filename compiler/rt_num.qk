@@ -1,6 +1,6 @@
 type NotANumber = {}
 
-function text(h: block, value: int): int {
+function text(h: block, value: int): text {
   let size = value < 0 ? 2 : 1
   let rest = value / 10
   while (rest != 0) {
@@ -22,13 +22,13 @@ function text(h: block, value: int): int {
   return out
 }
 
-function boolean(h: block, value: int): int {
+function boolean(h: block, value: int): text {
   const out = rt_text.make(h, value == 0 ? 5 : 4)
   store(out + layout.TEXT, value == 0 ? 0x65736c6166 : 0x65757274)
   return out
 }
 
-function parse(h: block, text: text, radix: number): int {
+function parse(h: block, text: text, radix: number): block {
   return radix == 0 || radix > 1 && radix < 37 ? read(h, text, radix) : 0
 }
 
@@ -60,7 +60,7 @@ function unboxed(h: block, found: int): int {
   return value
 }
 
-function read(h: block, text: text, radix: number): int {
+function read(h: block, text: text, radix: number): block {
   let at = text + layout.TEXT
   let end = at + load(text + layout.LENGTH)
   while (radix < 0 && at < end && blank(load8(at))) {
@@ -165,7 +165,7 @@ function blank(c: int): bool {
   return c == 32 || c >= 9 && c <= 13
 }
 
-function divide(left: number, right: number): int {
+function divide(left: number, right: number): number {
   if (right == 0) {
     return rt_fail.stop(3)
   }
@@ -175,7 +175,7 @@ function divide(left: number, right: number): int {
   return left / right
 }
 
-function remain(left: number, right: number): int {
+function remain(left: number, right: number): number {
   if (right == 0) {
     return rt_fail.stop(3)
   }
@@ -185,7 +185,7 @@ function remain(left: number, right: number): int {
   return left % right
 }
 
-function power(base: int, exponent: int): int {
+function power(base: number, exponent: int): int {
   if (exponent < 0) {
     if (base == 0) {
       return rt_fail.stop(3)
@@ -248,7 +248,7 @@ function whole(bits: number, mode: number): int {
   return bits < 0 ? -n : n
 }
 
-function unordered(n: int): bool {
+function unordered(n: number): bool {
   return (n & 0x7fffffffffffffff) > 0x7ff0000000000000
 }
 
@@ -259,7 +259,7 @@ function compare(a: int, b: int, take: int): bool {
   return (take & (less ? 1 : 4)) != 0
 }
 
-function find(items: int[], value: int, start: int, include: bool): int {
+function find(items: int[], value: int, start: number, include: bool): int {
   const at = start < 0 ? items.length + start : start
   for (let i = at < 0 ? 0 : at; i < items.length; i += 1) {
     if (compare(items[i], value, 2) || include && unordered(items[i]) && unordered(value)) { return i }

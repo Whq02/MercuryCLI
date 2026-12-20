@@ -1,4 +1,4 @@
-function mark(ptr: block): int {
+function mark(ptr: block): block {
   if (ptr != 0 && load(ptr + layout.SHAPE) == 0 && load(ptr + layout.SHARED) == 0 && !rt_arena.borrowed(heap(), ptr)) {
     store(ptr + layout.SHAPE, heap() + layout.STRING_SHAPE)
   }
@@ -28,7 +28,7 @@ function lose(h: block, ptr: block): int {
   return 0
 }
 
-function drop(ptr: int, todo: int): int {
+function drop(ptr: block, todo: int): int {
   if (ptr == 0) {
     return todo
   }
@@ -43,7 +43,7 @@ function drop(ptr: int, todo: int): int {
   return ptr
 }
 
-function each(at: int, count: number, todo: int): int {
+function each(at: block, count: number, todo: int): int {
   let list = todo
   const end = at + count * 8
   for (let p = at; p < end; p += 8) {

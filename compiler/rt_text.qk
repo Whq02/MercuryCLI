@@ -98,7 +98,7 @@ function alike(left: text, right: text): int {
   return i == end || ((load(left + i) ^ load(right + i)) & ((1 << ((end - i) * 8)) - 1)) == 0 ? 1 : 0
 }
 
-function same(text: text, length: number, word: int): int {
+function same(text: text, length: number, word: number): int {
   if (load(text + layout.LENGTH) != length) {
     return 0
   }
@@ -110,7 +110,7 @@ function differ(left: text, right: text): int {
   return left == 0 || right == 0 ? left - right : compare(left, right)
 }
 
-function clip(index: number, size: number): int {
+function clip(index: number, size: number): number {
   const at = index < 0 ? index + size : index
   if (at < 0) {
     return 0
@@ -186,7 +186,7 @@ function expand(data: block, from: block, count: number) {
   }
 }
 
-function cased(h: block, text: text, first: int): text {
+function cased(h: block, text: text, first: number): text {
   const size = load(text + layout.LENGTH)
   let out = text
   for (let i = 0; i < size; i += 1) {
@@ -299,7 +299,7 @@ function escape(c: int): int {
   return c < 32 || c == 127 ? 120 : 0
 }
 
-function jsonRun(word: int): bool {
+function jsonRun(word: number): bool {
   const below = word - 0x2020202020202020
   const quote = (word ^ 0x2222222222222222) - 0x0101010101010101
   const slash = (word ^ 0x5c5c5c5c5c5c5c5c) - 0x0101010101010101
