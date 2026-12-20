@@ -40,10 +40,10 @@ function overflow(): int {
 }
 
 function caught(): int {
-  return signalled(heap(), 0, 0, 0, 0)
+  return signalled(heap(), 0, 0, 0, 0, 0)
 }
 
-function signalled(h: block, pc: block, signal: int, sp: block, address: block): int {
+function signalled(h: block, pc: block, signal: int, sp: block, address: block, kind: int): int {
   const number = signal & 0xffffffff
   const line = stackBytes(640)
   if (rt_os.posted(signal)) {
@@ -57,7 +57,7 @@ function signalled(h: block, pc: block, signal: int, sp: block, address: block):
     rt_stream.send(2, line, told + 1)
     return rt_os.leave(70)
   }
-  return struck(h, line, described(line, number > 255 ? number | signal & 0xff00000000 : number, address, pc), pc, sp)
+  return struck(h, line, described(line, number | (kind & 0xff) << 32, address, pc), pc, sp)
 }
 
 function described(line: int, number: number, address: block, pc: block): int {

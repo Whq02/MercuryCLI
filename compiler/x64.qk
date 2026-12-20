@@ -139,6 +139,14 @@ function bind(mut a: schema.Code, target: schema.Target) {
   out(a, 0x1cc)
 }
 
+function pageAccess(mut a: schema.Code) {
+  for (const step of [0x101e18341, 0x1c1ff41, 0x110c0f641, 0x100000009ba41, 0x1ca450f45]) { out(a, step) }
+}
+
+function pageKnown(mut a: schema.Code) {
+  for (const step of [0x100000000ba41, 0x1ca450f45, 0x15141]) { out(a, step) }
+}
+
 function through(mut a: schema.Code, slot: int, missing: int, test: int) {
   out(a, 0x92ff41 | ((8 * slot) << 24) | (1 << 56))
   out(a, test)
@@ -222,6 +230,10 @@ function fault(mut a: schema.Code, f: schema.Piece, target: schema.Target): bool
     out(a, 0x120e1c149)
     out(a, 0x15141d10949)
     out(a, 0x10870ff4870ff)
+    for (const step of [0x104408b44, 0x1c18945, 0x1e9d141]) { out(a, step) }
+    pageAccess(a)
+    out(a, 0x10e388366)
+    pageKnown(a)
     x64call.direct(a, "rt_fault.signalled")
     out(a, 0x10b0f)
   } else if (f.name == "rt_fault.caught" && f.argc == 0 && target.system == "linux") {
@@ -233,6 +245,10 @@ function fault(mut a: schema.Code, f: schema.Piece, target: schema.Target): bool
     out(a, 0x1b2ff50)
     imm(a, 160, 4)
     out(a, 0x11076ff)
+    for (const step of [0x01000000c0828b4c, 0x1c1894d, 0x1e9d149]) { out(a, step) }
+    pageAccess(a)
+    for (const step of [0x1c8ba8348, 0x10e000000]) { out(a, step) }
+    pageKnown(a)
     x64call.direct(a, "rt_fault.signalled")
     out(a, 0x10b0f)
   } else if (f.name == "rt_fault.caught" && f.argc == 0 && target.system == "windows") {
@@ -253,10 +269,11 @@ function fault(mut a: schema.Code, f: schema.Piece, target: schema.Target): bool
     out(a, 0x15741)
     out(a, 0x1b2ff)
     imm(a, 0xf8, 4)
-    for (const step of [0x1088b, 0x120408b4c, 0x1c0ff49, 0x120e0c149, 0x1c1094c, 0x151]) { out(a, step) }
+    out(a, 0x151088b)
     out(a, 0x1b2ff)
     imm(a, 0x98, 4)
     out(a, 0x12870ff)
+    for (const step of [0x120408b4c, 0x1c0ff49, 0x15041]) { out(a, step) }
     x64call.direct(a, "rt_fault.signalled")
     out(a, 0x10b0f)
     assembly.place(a, away)

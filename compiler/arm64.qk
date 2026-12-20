@@ -1421,6 +1421,31 @@ function finish(mut a: schema.Code, status: int, send: int, writes: elf.Span[], 
   }
 }
 
+function accessOf(mut a: schema.Code, esr: int) {
+  for (const w of [0x53061805 | esr << 5, 0x110004a5, 0x531a7c0b | esr << 5, 0x3200016c, 0x7100959f, 0x1a9f00a5, 0x7100859f, 0x5280012d, 0x1a8501a5]) { word(a, w) }
+}
+
+function linuxEsr(mut a: schema.Code) {
+  const loop = assembly.fresh(a, 1)
+  const found = assembly.fresh(a, 1)
+  const done = assembly.fresh(a, 1)
+  for (const w of [0x9107412b, 0x9140056a, 0x5280000f]) { word(a, w) }
+  assembly.place(a, loop)
+  word(a, 0xeb0a017f)
+  fixup(a, assembly.BRANCH19, done, 0x54000002)
+  word(a, 0xb940016c)
+  fixup(a, assembly.BRANCH19, done, 0x3400000c)
+  for (const w of [0x528a402d, 0x72a8aa6d, 0x6b0d019f]) { word(a, w) }
+  fixup(a, assembly.BRANCH19, found, 0x54000000)
+  word(a, 0xb940056e)
+  fixup(a, assembly.BRANCH19, done, 0x3400000e)
+  word(a, 0x8b0e016b)
+  fixup(a, assembly.BRANCH26, loop, 0x14000000)
+  assembly.place(a, found)
+  word(a, 0xf940056f)
+  assembly.place(a, done)
+}
+
 function exitGroup(mut a: schema.Code, status: int) {
   move(a, 0, status)
   move(a, 8, 94)
@@ -1451,11 +1476,16 @@ function fault(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
     for (let k = 0; k < 6; k += 1) { word(a, 0xa9400000 | (2 * k) << 15 | (20 + 2 * k) << 10 | (19 + 2 * k)) }
     for (const w of [0xf9400000 | 12 << 10 | 2, 0x9100005f, 0xaa0103e0, 0xd65f03c0]) { word(a, w) }
   } else if (p.name == "rt_fault.caught" && p.argc == 0 && target.system == "macos") {
-    for (const w of [0xf9400000 | 6 << 10 | 4 << 5 | 9, 0xb940092a, 0x531a7d4a, 0x7100555f, 0x1a9f07ea, 0xaa0a8042, 0xf9400000 | 30 << 10 | 9 << 5 | 28, 0xf9400000 | 34 << 10 | 9 << 5 | 1, 0xf9400000 | 33 << 10 | 9 << 5 | 3, 0xf9400000 | 9 << 5 | 4, 0xaa1c03e0]) { word(a, w) }
+    for (const w of [0xf9400000 | 6 << 10 | 4 << 5 | 9, 0xb940092a]) { word(a, w) }
+    accessOf(a, 10)
+    for (const w of [0x531a7d4a, 0x7100555f, 0x1a9f07ea, 0xaa0a8042, 0xf9400000 | 30 << 10 | 9 << 5 | 28, 0xf9400000 | 34 << 10 | 9 << 5 | 1, 0xf9400000 | 33 << 10 | 9 << 5 | 3, 0xf9400000 | 9 << 5 | 4, 0xaa1c03e0]) { word(a, w) }
     call(a, "rt_fault.signalled")
     word(a, 0xd4200000)
   } else if (p.name == "rt_fault.caught" && p.argc == 0 && target.system == "linux") {
-    for (const w of [0xaa0203e9, 0xf840402a, 0xaa000142, 0xf9400824, 0xf9400000 | 51 << 10 | 9 << 5 | 28, 0xf9400000 | 55 << 10 | 9 << 5 | 1, 0xf9400000 | 54 << 10 | 9 << 5 | 3, 0xaa1c03e0]) { word(a, w) }
+    word(a, 0xaa0203e9)
+    linuxEsr(a)
+    accessOf(a, 15)
+    for (const w of [0xf840402a, 0xaa000142, 0xf9400824, 0xf9400000 | 51 << 10 | 9 << 5 | 28, 0xf9400000 | 55 << 10 | 9 << 5 | 1, 0xf9400000 | 54 << 10 | 9 << 5 | 3, 0xaa1c03e0]) { word(a, w) }
     call(a, "rt_fault.signalled")
     word(a, 0xd4200000)
   } else if (p.name == "rt_fault.caught" && p.argc == 0 && target.system == "windows") {
@@ -1468,7 +1498,7 @@ function fault(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
     fixup(a, assembly.BRANCH19, away, 0x54000003)
     for (const w of [0xf9400000 | (layout.TEXT >> 3) << 10 | 11 << 5 | 13, 0x91000000 | layout.TEXT << 10 | 11 << 5 | 11, 0xcb0d016b, 0xcb0b002e, 0xeb0d01df]) { word(a, w) }
     fixup(a, assembly.BRANCH19, away, 0x54000008)
-    for (const w of [0xf9400009, 0xf9400000 | 29 << 10 | 10 << 5 | 28, 0xb9400122, 0xf9401125, 0x910004a5, 0xaa058042, 0xf9400000 | 32 << 10 | 10 << 5 | 3, 0xf9400000 | 5 << 10 | 9 << 5 | 4, 0xaa1c03e0]) { word(a, w) }
+    for (const w of [0xf9400009, 0xf9400000 | 29 << 10 | 10 << 5 | 28, 0xb9400122, 0xf9401125, 0x910004a5, 0xf9400000 | 32 << 10 | 10 << 5 | 3, 0xf9400000 | 5 << 10 | 9 << 5 | 4, 0xaa1c03e0]) { word(a, w) }
     call(a, "rt_fault.signalled")
     word(a, 0xd4200000)
     assembly.place(a, away)
