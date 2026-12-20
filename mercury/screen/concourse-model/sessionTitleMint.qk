@@ -73,12 +73,18 @@ function transcriptHeadFacts(sessionId: string, workspaceId: string): HeadFacts 
       continue
     }
     const content = wirecore.at(entry.get("message") ?? null, "content")
-    const text = textOf(content)
-    if (kind == "assistant") {
-      assistantTurns += 1
-    }
-    if (text.trim().length > 0 && parts.length < 4) {
-      parts.push(collapsed(text).trim().slice(0, 300))
+    const blocks: json.Value[] = kind == "assistant" && content != null && content.kind == "list" && content.list.length > 0 ? content.list.map(block => ({ kind: "list", list: [block] })) : [content]
+    for (const block of blocks) {
+      const text = textOf(block)
+      if (kind == "assistant") {
+        assistantTurns += 1
+      }
+      if (text.trim().length > 0 && parts.length < 4) {
+        parts.push(collapsed(text).trim().slice(0, 300))
+      }
+      if (assistantTurns >= 2 && parts.length >= 3) {
+        break
+      }
     }
     if (assistantTurns >= 2 && parts.length >= 3) {
       break
@@ -166,17 +172,35 @@ function watching(): int uses files, shell, screen, network, clock, random, secr
   let attempted: Map<string, int> = new Map()
   let stamp = ""
   let retryAt = 0
+  while (chat.alive() && concourseStore.daemonHome() == null) {
+    clock.sleep(BEAT_MS)
+  }
+  const watcher = catch files.watch(concourseStore.daemonHome() ?? "", false)
+  let live = watcher.ok
   while (chat.alive()) {
     const seen = workersStamp()
     if (seen != stamp || (retryAt > 0 && clock.now() >= retryAt)) {
       stamp = seen
       retryAt = sweep(attempted)
     }
-    clock.sleep(BEAT_MS)
+    if (watcher.ok && live) {
+      const moved = catch files.changes(watcher.value, BEAT_MS)
+      live = moved.ok
+    } else {
+      clock.sleep(BEAT_MS)
+    }
+  }
+  if (watcher.ok) {
+    files.unwatch(watcher.value) catch {}
   }
   return 0
 }
 
+let minting = -1
+
 door function startSessionTitleMintWatch(): int uses files, shell, screen, network, clock, random, secrets {
-  return jobs.kept(spawn watching())
+  if (minting < 0 || jobs.ended(minting)) {
+    minting = jobs.kept(spawn watching())
+  }
+  return minting
 }
