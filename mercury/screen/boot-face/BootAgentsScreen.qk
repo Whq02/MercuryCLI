@@ -9,6 +9,8 @@ type ModelPick = { agentType: string, current: string, effortKept: string | null
 
 type FormPick = { field: string, options: string[], toggles: bool, modelRows: agentModelPicker.AgentModelPickerRow[] | null }
 
+type Queued = { agent: agentDefinition.AgentDefinition | null, entry: agentStore.AgentTrashEntry | null, shown: bool }
+
 type Drafted = { generation: int, made: generateAgent.GeneratedAgent | null, error: string }
 
 type Agents = {
@@ -48,6 +50,7 @@ type Agents = {
   fed: int,
   depth: style.Depth,
   ground: style.Style,
+  queued: Queued | null,
   done: bool
 }
 
@@ -214,13 +217,52 @@ function toggleRow(mut a: Agents) uses files, shell, clock, random {
   if (agent == null || agent.source == "built-in") {
     return
   }
+  queue(a, { agent, entry: null, shown: true })
+  a.listNote = "saving\u{2026}"
+}
+
+function toggleAgent(mut a: Agents, agent: agentDefinition.AgentDefinition): string uses files, shell, clock, random {
   const wasOff = agent.disabled ?? false
   agentOverrides.setAgentDisabled("user", a.workspaceDir, agent.agentType, !wasOff) catch (e: agentOverrides.AgentOverridesError) {
-    a.listNote = e.message
-    return
+    return e.message
   }
   reload(a)
-  a.listNote = `${wasOff ? "enabled" : "disabled"} ${agent.agentType}`
+  return `${wasOff ? "enabled" : "disabled"} ${agent.agentType}`
+}
+
+function settle(mut a: Agents) uses files, shell, clock, random {
+  const q = a.queued
+  if (q == null) {
+    return
+  }
+  a.queued = null
+  const agent = q.agent
+  if (agent != null) {
+    const note = toggleAgent(a, agent)
+    if (q.shown) {
+      a.listNote = note
+    }
+  }
+  const entry = q.entry
+  if (entry != null) {
+    const note = restoreEntry(a, entry)
+    if (q.shown) {
+      a.trashNote = note
+    }
+  }
+}
+
+function queue(mut a: Agents, next: Queued) uses files, shell, clock, random {
+  hideQueued(a)
+  settle(a)
+  a.queued = next
+}
+
+function hideQueued(mut a: Agents) {
+  const q = a.queued
+  if (q != null) {
+    a.queued = { ...q, shown: false }
+  }
 }
 
 function runDelete(mut a: Agents, agent: agentDefinition.AgentDefinition) uses files, shell, clock, random {
@@ -237,18 +279,21 @@ function runDelete(mut a: Agents, agent: agentDefinition.AgentDefinition) uses f
 }
 
 function restore(mut a: Agents) uses files, shell, clock, random {
-  if (a.trashSel >= a.trash.length) {
+  if (a.queued != null || a.trashSel >= a.trash.length) {
     return
   }
-  const picked = a.trash[a.trashSel]
+  queue(a, { agent: null, entry: a.trash[a.trashSel], shown: true })
+  a.trashNote = "restoring\u{2026}"
+}
+
+function restoreEntry(mut a: Agents, picked: agentStore.AgentTrashEntry): string uses files, shell, clock, random {
   const back = agentStore.restoreAgentFromTrash(picked.id, "", false) catch (e: agentStore.AgentStoreError) {
-    a.trashNote = e.message
-    return
+    return e.message
   }
   reload(a)
   a.trash = agentStore.listAgentTrash()
   a.trashSel = min(a.trashSel, max(0, a.trash.length - 1))
-  a.trashNote = `restored ${picked.agentType} \u{2192} ${back.path}`
+  return `restored ${picked.agentType} \u{2192} ${back.path}`
 }
 
 function editRow(mut a: Agents) uses files, shell, secrets {
@@ -287,11 +332,9 @@ function pickModel(mut a: Agents) uses files, shell, clock, random {
   a.modelPick = null
   const patch: agentOverrides.AgentOverridePatch | null = model == null ? kept != null ? { effort: kept } : null : kept != null ? { model, effort: kept } : { model }
   agentOverrides.setAgentOverride("user", a.workspaceDir, pick.agentType, patch) catch (e: agentOverrides.AgentOverridesError) {
-    a.listNote = e.message
     return
   }
   reload(a)
-  a.listNote = model == null ? `${pick.agentType} follows your session's model again \u{2014} override cleared` : `${pick.agentType} runs ${model} \u{2014} a config row, the built-in definition untouched`
 }
 
 function fieldText(doc: agentContracts.AgentDocument, field: string): string {
@@ -645,12 +688,18 @@ function press(mut a: Agents, key: keys.Key) uses files, shell, screen, network,
     } else if (key.name == "enter") {
       restore(a)
     } else {
-      a.trashSel = moved(key, a.trashSel, a.trash.length, a.pageRows) ?? a.trashSel
+      const next = moved(key, a.trashSel, a.trash.length, a.pageRows)
+      if (next != null) {
+        a.trashSel = next
+        a.trashNote = null
+        hideQueued(a)
+      }
     }
     return
   }
   const rows = listRows(a)
   a.listNote = null
+  hideQueued(a)
   if (key.name == "escape") {
     a.done = true
   } else if (key.name == "enter") {
@@ -852,6 +901,7 @@ function BootAgentsScreen(core: splashCore.Core, motion: bool) uses files, shell
     fed: now,
     depth,
     ground: mercuryTokens.estateGroundBg(tokens, depth),
+    queued: null,
     done: false
   }
   paint(a, clock.now())
@@ -890,6 +940,11 @@ function BootAgentsScreen(core: splashCore.Core, motion: bool) uses files, shell
     }
     if (!a.done) {
       paint(a, clock.now())
+      if (a.queued != null) {
+        settle(a)
+        paint(a, clock.now())
+      }
     }
   }
+  settle(a)
 }
