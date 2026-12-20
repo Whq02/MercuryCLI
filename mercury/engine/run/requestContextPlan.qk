@@ -81,19 +81,10 @@ function plannedHistory(seat: string, history: dialog.Turn[], offered: string[],
   if (pruning) {
     contextSelection.keepCandidateIndex(owner, staged.index)
   }
-  let state = toolResultStorage.budgetStateFor(seat)
-  if (!pruning) {
-    state.budgetChars = toolResultStorage.UNBOUNDED
-  }
   const unbounded = tools.records(offered).filter(t => t.maxResultSizeChars == toolResultStorage.UNBOUNDED).map(t => t.name)
-  const seenBefore = state.seenIds.size
-  const view = toolResultStorage.applyToolResultBudget(staged.view, state, [...pruneProtections.PROTECTED_TOOL_NAMES, ...unbounded], model)
-  if (pruning) {
-    toolResultStorage.keepBudgetState(seat, state)
+  const applied = toolResultStorage.budgetApplied(seat, staged.view, pruning, [...pruneProtections.PROTECTED_TOOL_NAMES, ...unbounded], model)
+  if (afterRewinds.length < history.length || applied.replaced > 0 || applied.standing > 0) {
+    invalidateRemovedReads(owner, seat, history, applied.view)
   }
-  const budgetReplacements = pruning ? state.seenIds.size - seenBefore : 0
-  if (afterRewinds.length < history.length || budgetReplacements > 0 || state.replacements.size > 0) {
-    invalidateRemovedReads(owner, seat, history, view)
-  }
-  return view
+  return applied.view
 }

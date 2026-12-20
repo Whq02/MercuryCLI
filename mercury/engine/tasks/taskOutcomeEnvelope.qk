@@ -38,8 +38,18 @@ door function cachedOutcomes(sessionId: string): TaskOutcomeEnvelope[] | null {
   return cacheBySession.get(sessionId) ?? null
 }
 
-door function keepOutcomes(sessionId: string, envelopes: TaskOutcomeEnvelope[]) {
+door function outcomeAdded(sessionId: string, loaded: TaskOutcomeEnvelope[], envelope: TaskOutcomeEnvelope): TaskOutcomeEnvelope[] | null {
+  let envelopes = cacheBySession.get(sessionId) ?? loaded
+  if (envelopes.some(e => e.taskId == envelope.taskId)) {
+    cacheBySession.set(sessionId, envelopes)
+    return null
+  }
+  envelopes.push(envelope)
+  if (envelopes.length > MAX_ENVELOPES) {
+    envelopes = envelopes.slice(envelopes.length - MAX_ENVELOPES)
+  }
   cacheBySession.set(sessionId, envelopes)
+  return envelopes
 }
 
 function taskOutcomesPath(sessionId: string): string | null uses files, shell {
@@ -85,27 +95,19 @@ function recordTaskOutcome(sessionId: string, envelope: TaskOutcomeEnvelope) use
   if (path == null) {
     return
   }
-  let envelopes: TaskOutcomeEnvelope[] = []
-  const cached = cachedOutcomes(sessionId)
-  if (cached != null) {
-    envelopes = cached
-  } else {
+  let loaded: TaskOutcomeEnvelope[] = []
+  if (cachedOutcomes(sessionId) == null) {
     try {
-      envelopes = loadFileStrict(sessionId)
+      loaded = loadFileStrict(sessionId)
     } catch (e: OutcomesUnreadable) {
       debugLog.logForDebugging(outcomesFailure(sessionId, `the outcome of task ${envelope.taskId} could not be saved`, e.why), "error")
       return
     }
   }
-  if (envelopes.some(e => e.taskId == envelope.taskId)) {
-    keepOutcomes(sessionId, envelopes)
+  const envelopes = outcomeAdded(sessionId, loaded, { ...envelope, v: TASK_OUTCOME_ENVELOPE_VERSION, command: envelope.command.slice(0, MAX_COMMAND_CHARS), durationMs: max(0, envelope.endTime - envelope.startTime) })
+  if (envelopes == null) {
     return
   }
-  envelopes.push({ ...envelope, v: TASK_OUTCOME_ENVELOPE_VERSION, command: envelope.command.slice(0, MAX_COMMAND_CHARS), durationMs: max(0, envelope.endTime - envelope.startTime) })
-  if (envelopes.length > MAX_ENVELOPES) {
-    envelopes = envelopes.slice(envelopes.length - MAX_ENVELOPES)
-  }
-  keepOutcomes(sessionId, envelopes)
   try {
     durablePublish.durableAtomicPublish(path, json.stringify({ v: TASK_OUTCOME_ENVELOPE_VERSION, envelopes }, 1), {})
   } catch (e: durablePublish.DurablePublishError) {

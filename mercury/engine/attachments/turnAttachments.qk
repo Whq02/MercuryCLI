@@ -73,17 +73,17 @@ function mcpInstructionsDelta(history: dialog.Turn[]): contextCapsule.Raw[] {
 
 function skillListingAttachment(request: dialog.Request, seat: string): contextCapsule.Raw[] uses files, shell {
   const generation = capsuleState.capsuleGeneration(request.history)
-  let state = capsuleState.capsuleStateFor(seat, generation)
   const cwd = filesCwd.getOriginalCwd()
   const skills = loadSkillsDir.getSkillToolCommands(cwd)
   const print = loadSkillsDir.directoryPrint(cwd)
+  const state = capsuleState.capsuleStateFor(seat, generation)
   const refresh = state.skillPrint != null && state.skillPrint != print
   const suppress = state.suppressNextSkills || state.sentSkillNames.length == 0 && systemMessages.getMessagesAfterFoldBoundary(request.history).some(turn => turn.parts.some(part => part.kind == "text" && part.attachment == "skill_listing"))
   const listing = skillListing.getSkillListingAttachments(skills, state.sentSkillNames, seat, request.model, suppress && !refresh, refresh)
   if (listing == null) {
     return []
   }
-  capsuleState.keepCapsuleState(seat, { ...state, sentSkillNames: listing.sentNames, skillPrint: print, suppressNextSkills: false })
+  capsuleState.skillsListed(seat, generation, listing.sentNames, print)
   if (listing.text == "") {
     return []
   }
@@ -146,10 +146,9 @@ function dateChange(request: dialog.Request, seat: string): contextCapsule.Raw[]
   if (!opening(request.history)) {
     return []
   }
-  const state = capsuleState.capsuleStateFor(seat, capsuleState.capsuleGeneration(request.history))
   const today = requestContext.localIsoDate()
-  capsuleState.keepCapsuleState(seat, { ...state, lastDate: today })
-  if (state.lastDate == "" || state.lastDate == today) {
+  const last = capsuleState.dateSeen(seat, capsuleState.capsuleGeneration(request.history), today)
+  if (last == "" || last == today) {
     return []
   }
   return [{ type: "date_change", text: attachmentText.reminder(prompts.dateChange(today)), fields: wirecore.parse(json.stringify({ newDate: today })) }]

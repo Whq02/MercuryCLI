@@ -17,6 +17,15 @@ door function capsuleStateFor(owner: string, generation: string): CapsuleState {
   return fresh
 }
 
-door function keepCapsuleState(owner: string, state: CapsuleState) {
-  states.set(owner, state)
+door function skillsListed(owner: string, generation: string, sentNames: string[], print: string) {
+  const known = states.get(owner)
+  const held: CapsuleState = known != null && known.generation == generation ? known : { generation, sentSkillNames: [], suppressNextSkills: false, lastDate: "" }
+  states.set(owner, { ...held, sentSkillNames: sentNames, skillPrint: print, suppressNextSkills: false })
+}
+
+door function dateSeen(owner: string, generation: string, today: string): string {
+  const known = states.get(owner)
+  const held: CapsuleState = known != null && known.generation == generation ? known : { generation, sentSkillNames: [], suppressNextSkills: false, lastDate: "" }
+  states.set(owner, { ...held, lastDate: today })
+  return held.lastDate
 }

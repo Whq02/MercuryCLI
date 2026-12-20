@@ -19,18 +19,25 @@ type TextBlockLike = { type: string, text: string }
 
 type BudgetCandidate = { id: string, size: int }
 
-let budgetStates: Map<string, ContentReplacementState> = new Map()
+type BudgetApplied = { view: dialog.Turn[], replaced: int, standing: int }
 
-door function budgetStateFor(seat: string): ContentReplacementState {
-  return budgetStates.get(seat) ?? createContentReplacementState()
-}
+let budgetStates: Map<string, ContentReplacementState> = new Map()
 
 door function heldBudgetState(seat: string): ContentReplacementState | null {
   return budgetStates.get(seat)
 }
 
-door function keepBudgetState(seat: string, state: ContentReplacementState) {
-  budgetStates.set(seat, state)
+door function budgetApplied(seat: string, history: dialog.Turn[], kept: bool, skipToolNames: string[], model: string): BudgetApplied uses files, shell, random, clock, screen {
+  let state = budgetStates.get(seat) ?? createContentReplacementState()
+  if (!kept) {
+    state.budgetChars = UNBOUNDED
+  }
+  const seenBefore = state.seenIds.size
+  const view = applyToolResultBudget(history, state, skipToolNames, model)
+  if (kept) {
+    budgetStates.set(seat, state)
+  }
+  return { view, replaced: kept ? state.seenIds.size - seenBefore : 0, standing: state.replacements.size }
 }
 
 function resultBudgetsForModel(model: string): toolLimits.ResultBudgets uses files, shell {
