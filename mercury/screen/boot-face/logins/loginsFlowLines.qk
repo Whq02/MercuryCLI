@@ -1,4 +1,4 @@
-type OpenFlow = { kind: "pick" | "key" | "receipt" | "run" | "signin", pick: string, leg: string, note: string | null, storing: bool, page: string, receipt: string, ok: bool, whole: bool, family: string, way: string, typed: string, sel: int }
+type OpenFlow = { kind: "pick" | "key" | "receipt" | "run" | "signin", pick: string, leg: string, note: string | null, storing: bool, page: string, receipt: string, ok: bool, whole: bool, family: string, way: string, plan?: string, typed: string, sel: int }
 
 function blank(kind: "pick" | "key" | "receipt" | "run" | "signin"): OpenFlow {
   return { kind, pick: "", leg: "", note: null, storing: false, page: "", receipt: "", ok: false, whole: false, family: "", way: "", typed: "", sel: 0 }
@@ -82,8 +82,12 @@ function signInNotice(flow: OpenFlow, copied: bool): string {
   return parts.join(" ")
 }
 
-function runFlow(family: string, way: string): OpenFlow {
-  return { ...blank("run"), family, way }
+function retryable(flow: OpenFlow): bool {
+  return flow.kind == "receipt" && !flow.ok && (flow.family != "" || flow.leg != "")
+}
+
+function runFlow(family: string, way: string, plan: string): OpenFlow {
+  return { ...blank("run"), family, way, plan }
 }
 
 function runKind(flow: OpenFlow): string {
@@ -188,7 +192,7 @@ function loginsFlowPaneLines(flow: OpenFlow, draftLen: int, copied: bool, now: i
     "key" => loginsPickLines.keyPromptPaneLines(flow.leg, flow.note, draftLen, flow.storing, flow.page),
     "run" => runPaneLines(flow, draftLen, copied, now),
     "signin" => signInPaneLines(flow, copied),
-    _ => loginsAnthropicLines.receiptPaneLines(flow.receipt, flow.ok, false, flow.whole)
+    _ => loginsAnthropicLines.receiptPaneLines(flow.receipt, flow.ok, false, flow.whole, retryable(flow))
   }
 }
 
@@ -198,7 +202,7 @@ function loginsFlowLegendOf(flow: OpenFlow, draftLen: int): string {
     "key" => flow.storing ? "checking\u{2026}" : flow.leg == "xai-management" || flow.leg == "mistral-admin" ? "\u{21b5} store key \u{b7} empty/esc skip" : "\u{21b5} store key \u{b7} esc back",
     "run" => runLegend(flow, draftLen),
     "signin" => slotCard.legend(slotCard.current(), flow.typed.length),
-    _ => "\u{21b5} done"
+    _ => retryable(flow) ? "\u{21b5} retry \u{b7} esc close" : "\u{21b5} done"
   }
 }
 
@@ -255,7 +259,7 @@ function loginsFlowStatusOf(flow: OpenFlow): string {
     "key" => flow.storing ? "checking the key" : `paste ${loginsPickLines.keyLegTitle(flow.leg)}`,
     "run" => runStatus(flow),
     "signin" => slotCard.current().title,
-    _ => flow.ok ? `connected \u{2014} ${loginsAnthropicLines.signedInStatusWayOut(false)}` : "not connected \u{2014} \u{21b5} returns to the roster"
+    _ => retryable(flow) ? "the sign-in did not settle" : flow.ok ? `connected \u{2014} ${loginsAnthropicLines.signedInStatusWayOut(false)}` : "not connected \u{2014} \u{21b5} returns to the roster"
   }
 }
 
