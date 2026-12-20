@@ -138,7 +138,7 @@ function opened(chatting: chat.Chatting): bool uses files, shell, screen, secret
   return true
 }
 
-function seated(session: string, level: string, result: EffortCommandResult, model: string, mut chatting: chat.Chatting): EffortReceipt uses files, shell, screen, secrets, network, clock, random {
+function seated(session: string, level: string, result: EffortCommandResult, model: string, target: route.Target, mut chatting: chat.Chatting): EffortReceipt uses files, shell, screen, secrets, network, clock, random {
   if (level == "") {
     return { text: `Effort settings cleared for future sessions \u{2014} this session keeps running ${focusedConnector.modelFacts().effort ?? "its own word"}; pick a level to change it.`, seat: true }
   }
@@ -153,7 +153,7 @@ function seated(session: string, level: string, result: EffortCommandResult, mod
   if (receipt.state == "queued") {
     return { text: `Effort switch queued: ${level} applies when this session's turn settles \u{2014} the running turn keeps its effort.${SAVED_FOR_LATER}`, seat: true }
   }
-  if (!modelEffort.modelSupportsEffort(chatting.target)) {
+  if (!modelEffort.modelSupportsEffort(target)) {
     return { text: `${model} takes no effort setting \u{2014} ${level} is kept for the next model that takes one.${SAVED_FOR_LATER}`, seat: true }
   }
   return { text: `Effort set to ${level} for this session \u{2014} its next request runs it.${SAVED_FOR_LATER}`, seat: true }
@@ -181,7 +181,7 @@ function settle(args: string, mut chatting: chat.Chatting): EffortReceipt uses f
   const trouble = want == null ? "" : settings.updateSettingsAt(["engine", "effort"], want == "" ? null : { kind: "string", string: want })
   const result = executeEffort(args, chatting.effort, target, model, trouble, modelEffort.describeEffortEnvOverride())
   if (result.changed && session != "" && want != null) {
-    return seated(session, modelEffort.toPersistableEffort(want), result, model, chatting)
+    return seated(session, modelEffort.toPersistableEffort(want), result, model, target, chatting)
   }
   if (result.changed) {
     applied(result, chatting)
