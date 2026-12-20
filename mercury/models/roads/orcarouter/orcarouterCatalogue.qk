@@ -8,15 +8,17 @@ function isOrcarouterModelId(model: string): bool {
 }
 
 function orcarouterWireId(model: string): string {
-  if (!isOrcarouterModelId(model)) {
-    return model.trim()
+  let id = model.trim()
+  if (isOrcarouterModelId(id)) {
+    const verdict = routeLaw.canonicalWireModelId(id)
+    if (!verdict.ok) return ""
+    id = verdict.wireId
   }
-  const verdict = routeLaw.canonicalWireModelId(model)
-  return verdict.ok ? verdict.wireId : ""
+  return id == "" || id.includes("/") ? id : orcarouterQualifiedId(id)
 }
 
 function orcarouterQualifiedId(wireId: string): string {
-  return `orcarouter/${wireId}`
+  return isOrcarouterModelId(wireId) ? wireId : `orcarouter/${wireId}`
 }
 
 function orcarouterEffortVocabulary(model: string): string[] {
