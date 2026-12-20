@@ -29,7 +29,11 @@ door function remember(value: Reading) {
 function periodEnd(period: json.Value): int | null {
   const text = wirecore.text(period, "end_at").trim()
   if (text.length != 19 || text.slice(10, 11) != " ") return null
-  return cacheClockCore.instantOf(text.slice(0, 10) + "T" + text.slice(11) + "Z")
+  try {
+    return dates.parse(text.slice(0, 10) + "T" + text.slice(11) + "Z")
+  } catch (e: dates.BadDate) {
+    return null
+  }
 }
 
 function decode(body: string, now: int): Credits | null {

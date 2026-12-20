@@ -1,5 +1,5 @@
-src/platform/cache-clock/cacheClock.ts -> mercury/platform/cache-clock/cacheClock.qk (NotYet inside)
-src/platform/cache-clock/cacheClockCore.ts -> mercury/platform/cache-clock/cacheClockCore.qk
+src/platform/cache-clock/cacheClock.ts -> removed: the prompt cache has one rule for its life (requestParams.headCacheControl)
+src/platform/cache-clock/cacheClockCore.ts -> removed: the prompt cache has one rule for its life (requestParams.headCacheControl)
 src/platform/cache-clock/cacheDomain.ts -> mercury/platform/cache-clock/cacheDomain.qk
 src/platform/config/derived.ts -> mercury/platform/config/derived.qk
 src/platform/editor/externalEditor.ts -> mercury/platform/editor/externalEditor.qk

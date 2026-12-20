@@ -1,7 +1,7 @@
 function buildSystemPromptBlocks(systemPrompt: string[], enablePromptCaching: bool, crewSession: string | null): dialog.TextBlockParam[] {
   let blocks: dialog.TextBlockParam[] = []
   for (const block of apiSystemAndToolSchema.splitSystemPromptBlocks(systemPrompt, crewSession)) {
-    blocks.push({ text: block.text, cacheControl: enablePromptCaching && block.cached ? requestParams.getCacheControl(null) : null, session: block.session == true })
+    blocks.push({ text: block.text, cacheControl: enablePromptCaching && block.cached ? requestParams.CACHE_CONTROL : null, session: block.session == true })
   }
   return blocks
 }

@@ -40,7 +40,7 @@ src/models/roads/anthropic/cacheAndUsage.ts -> mercury/models/roads/anthropic/ca
 src/models/roads/anthropic/messageParams.ts -> mercury/models/roads/anthropic/messageParams.qk
 src/models/roads/anthropic/requestParams.ts -> mercury/models/roads/anthropic/requestParams.qk
 src/models/roads/anthropic/stream-core/requestPlan.ts -> mercury/models/roads/anthropic/stream-core/requestPlan.qk (Mark the shared prefix before the instructions for each crewmate. d0446336d.)
-src/models/roads/anthropic/stream-core/streamEvents.ts -> mercury/models/roads/anthropic/stream-core/streamEvents.qk (NotYet inside)
+src/models/roads/anthropic/stream-core/streamEvents.ts -> removed: it fed the cache clock
 src/models/roads/anthropic/stream-core/wireParams.ts -> mercury/models/roads/anthropic/stream-core/wireParams.qk
 src/models/roads/anthropic/thinkingDisplay.ts -> mercury/models/roads/anthropic/thinkingDisplay.qk
 src/models/roads/attributionHeader.ts -> mercury/models/roads/attributionHeader.qk

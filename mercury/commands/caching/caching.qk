@@ -56,14 +56,13 @@ function kimiPinned(): Pinned[] {
 }
 
 function familyRows(openaiKeeps12h: bool): FamilyCachingRow[] {
-  const cost = cacheClockCore.CACHE_COST
   return [
     {
       route: "anthropic",
       lines: [
-        "how long Anthropic keeps your conversation cached between prompts \u{2014} Anthropic calls only",
-        `adaptive picks per session from how you actually work${itemGap.GAP}1h is explicit billing consent`,
-        `cache economy: reads ${shortest(cost.read)}\u{d7} input price${itemGap.GAP}5m writes ${shortest(cost.write5m)}\u{d7}${itemGap.GAP}1h writes ${shortest(cost.write1h)}\u{d7}`
+        `with an API key: tools, system prompt and standing reminders kept 1h${itemGap.GAP}conversation kept 5m`,
+        "with a claude.ai subscription: kept 5m",
+        `cache economy: reads 0.1\u{d7} input price${itemGap.GAP}5m writes 1.25\u{d7}${itemGap.GAP}1h writes 2\u{d7}`
       ]
     },
     {

@@ -1,7 +1,6 @@
 type Wire = {
   request: dialog.Request,
   display: thinkingDisplay.ThinkingDisplay | null,
-  cacheRequest: requestParams.CacheRequest | null,
   turnOwning: bool,
   prefixKey: string,
   prefixOwner: string,
@@ -64,7 +63,7 @@ function getMaxOutputTokensForModel(model: string): int uses files, shell {
 
 function wireParamsFor(target: route.Target, given: dialog.Request, road: anthropicClient.Road, summaries: bool, plain: bool): Wire uses files, clock, shell, screen, random, secrets {
   if (target.wire != "anthropic") {
-    return { request: given, display: null, cacheRequest: null, turnOwning: false, prefixKey: "", prefixOwner: "", thinkingPrefix: null }
+    return { request: given, display: null, turnOwning: false, prefixKey: "", prefixOwner: "", thinkingPrefix: null }
   }
   const scoped = target.family == "anthropic" && factsCapabilities.modelSupportsMidConversationSystem(target.model)
   const request = { ...given, history: thinkingBinding.stripUnsignedThinkingBlocks(apiPlan.requestConversationPlan(given.history, scoped)) }
@@ -87,12 +86,10 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   }
   const maxTokens = fit.tokens
   const enablePromptCaching = request.enablePromptCaching ?? requestParams.getPromptCachingEnabled(model)
-  const cacheRequest: requestParams.CacheRequest | null = enablePromptCaching ? requestParams.startCacheRequest(rosterOwnerKey, planned.turnOwning ? planned.prefixKey : null, model) : null
-  const cacheControl = requestParams.getCacheControl(cacheRequest == null ? null : cacheRequest.ttl)
-  const headControl = requestParams.headCacheControl(road, cacheControl)
+  const headControl = requestParams.headCacheControl(road)
   const prefix: dialog.WirePrefix = {
     system: headControl.ttl != null ? planned.system.map(block => block.cacheControl != null ? { text: block.text, cacheControl: headControl } : block) : planned.system,
-    marker: cacheAndUsage.addCacheBreakpoints(messages.turns, enablePromptCaching, request.skipCacheWrite ?? false, cacheControl, outsideMarkedPrefix(messages.turns)),
+    marker: cacheAndUsage.addCacheBreakpoints(messages.turns, enablePromptCaching, request.skipCacheWrite ?? false, requestParams.CACHE_CONTROL, outsideMarkedPrefix(messages.turns)),
     head: cacheAndUsage.headBreakpoint(messages.turns, planned.system, enablePromptCaching, headControl)
   }
   let requested = betas.getMergedBetas(request.model, road.kind == "claude", betas.isAgenticQuery(request.querySource ?? ""))
@@ -128,7 +125,6 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   return {
     request: wired,
     display,
-    cacheRequest,
     turnOwning: planned.turnOwning,
     prefixKey: planned.prefixKey,
     prefixOwner: rosterOwnerKey,

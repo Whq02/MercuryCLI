@@ -319,7 +319,6 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
   if (target.family == "openai" && target.wire == "responses") {
     reply = attemptSettle.settledReply(reply)
   }
-  streamEvents.observeStreamEnd(sent.cacheRequest, reply, sent.turnOwning, sent.prefixKey)
   if (sent.turnOwning && (reply.headers?.size ?? 0) > 0) {
     prefixLedger.noteRequestOnWire(sent.prefixOwner)
   }
@@ -343,7 +342,6 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
       const plainWire = wireParams.wireParamsFor(target, request, road, true, true)
       const resent = clock.now()
       const second = readStream.attempt(target, plainWire.request, show, account, typed, road, tries)
-      streamEvents.observeStreamEnd(plainWire.cacheRequest, second, plainWire.turnOwning, plainWire.prefixKey)
       const secondCharge = sessionCost.recordReply(request.model, second, resent, request.workload ?? null)
       strictTools.noteStrictResend(ask, seat, request.model, refused, second.fault)
       return { ...second, thinkingPrefix: plainWire.thinkingPrefix, sentOn: secondCharge.sentOn, settledPrice: secondCharge.price }
@@ -355,7 +353,6 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
   const again = wireParams.wireParamsFor(target, request, road, false, false)
   const restarted = clock.now()
   const plain = readStream.attempt(target, again.request, show, account, typed, road, tries)
-  streamEvents.observeStreamEnd(again.cacheRequest, plain, again.turnOwning, again.prefixKey)
   const plainCharge = sessionCost.recordReply(request.model, plain, restarted, request.workload ?? null)
   thinkingDisplay.noteThinkingSummariesRefused(road)
   return { ...plain, thinkingPrefix: again.thinkingPrefix, sentOn: plainCharge.sentOn, settledPrice: plainCharge.price }

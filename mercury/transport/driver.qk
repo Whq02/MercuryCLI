@@ -24,7 +24,7 @@ type Silence = { plan: SelfHosted, probe: Probe | null, firstMs: int, since: int
 
 type Replay = { payload: string, words: string }
 
-sealed type CachePost = { startedAt: int, hour: bool, open: (ms: int) => Http uses clock, network }
+sealed type CachePost = { startedAt: int, open: (ms: int) => Http uses clock, network }
 
 type Stream = {
   cachePost?: CachePost,
@@ -323,7 +323,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       const marker = request.prefix?.marker
       const thinking = request.thinking ?? ""
       if (marker != null && (request.outputFormat ?? "") == "" && (request.toolChoiceWire ?? "") == "" && (thinking == "" || wirecore.text(wirecore.parse(thinking), "type") != "enabled")) {
-        s.cachePost = cachePost(at, joined, payload, anthropic.tail(request, false).length, anthropic.tail(request, true), marker.cacheControl.ttl == "1h")
+        s.cachePost = cachePost(at, joined, payload, anthropic.tail(request, false).length, anthropic.tail(request, true))
       }
     }
     post(s.http, at, joined, payload, limitMs)
@@ -347,8 +347,8 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
   return s
 }
 
-function cachePost(at: route.Origin, headers: Map<string, string>, body: string, endLength: int, suffix: string, hour: bool): CachePost uses clock {
-  return { startedAt: clock.now(), hour, open: ms => {
+function cachePost(at: route.Origin, headers: Map<string, string>, body: string, endLength: int, suffix: string): CachePost uses clock {
+  return { startedAt: clock.now(), open: ms => {
     let http: Http = { tls: null, loop: null, deadline: 0 }
     post(http, at, headers, body.slice(0, body.length - endLength) + suffix, ms)
     return http

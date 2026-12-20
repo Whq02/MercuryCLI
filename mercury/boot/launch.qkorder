@@ -1309,7 +1309,7 @@ requestParams getPromptCachingEnabled
 cacheAndUsage buildTurnSystemBlocks assembleTurnSystemPrompt buildSystemPromptBlocks addCacheBreakpoints
 apiSystemAndToolSchema splitSystemPromptBlocks
 behaviourContract resolveBehaviourContract registered splitContractByPrefix joined
-requestParams getCacheControl startCacheRequest promptCache1hEligibility anthropicAuthEnabled getAPIMetadata extraObject
+requestParams getAPIMetadata
 thinkingBinding stripThinkingFromOtherModels thinkingPrefixDigest
 screenshotRetention retireOlderScreenshots UNPAIRED isScreenshotResult retiredIn prefixIsCold lastAssistantAt
 wireEdits conversationEditKey
@@ -1318,8 +1318,6 @@ apiPlan scopeMessages
 wireParams configuredOutput fixedTokens outsideMarkedPrefix thinkingParam
 envValidation wholePositive
 outputFit fitOutputTokensForRequest promptRoomOf fitOutputTokens
-cacheClock cacheClockTtlDecision clockEnabled freshState sessionsDir reapOldRollups rollupNames resolveClass readPrior readOwnLease found resolvePin kept
-cacheClockCore newSimCacheState
 messageParams userMessageToMessageParam encodeAnthropicTurn contentWithCacheMarker
 betas isAgenticQuery getMergedBetas getModelBetas
 factsCapabilities modelSupportsMessageEffort
@@ -1441,7 +1439,6 @@ readStream closeStream
 loophttp close
 compatChatCallModel observed cacheFieldRefused
 bedrockCallModel usageOptionRefused
-streamEvents observeStreamEnd
 prefixLedger noteRequestOnWire releaseForWire writeSessionRecord
 toolErrors checked dropEmptyOptionalArgs node KEEP_EMPTY_INPUTS walk preprocess semanticKind SEMANTIC word object joined sizeBounds bound issues
 BashTool validated read
@@ -1725,7 +1722,5 @@ apiFilters ranOutOfOutput isThinking isBlankText
 apiPlan forModel
 resultPairing admittedAssistant reconcileResults resultIdsOf callIdsOf
 screenshotRetention carriesImage
-cacheClock cacheClockSnapshot
-cacheClockCore ttlMs
 anthropic safeToolId
 prefixLedger sameOnWire requestsBehind compareRecords compareSystem compareTools compareMessages compareThinking
