@@ -33,5 +33,5 @@ door function getLastCacheSafeParams(owner: string): dialog.Request | null {
 }
 
 function requestForFork(parent: dialog.Request, seat: string, model: string, effort: string): dialog.Request {
-  return { ...parent, seat, model, effort, querySource: "main_thread", oneShot: false }
+  return { ...parent, seat, model, effort, querySource: "main_thread" }
 }
