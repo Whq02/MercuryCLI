@@ -201,7 +201,7 @@ function lock(h: block, path: text): int {
   return kept(h, fd, rt_text.from(h, path + layout.TEXT, load(path + layout.LENGTH)))
 }
 
-function kept(h: block, fd: handle, named: int): handle {
+function kept(h: block, fd: handle, named: text): handle {
   let cell = load(h + layout.LOCKS)
   while (cell != 0 && load(cell) >= 0) {
     cell = load(cell + 8)

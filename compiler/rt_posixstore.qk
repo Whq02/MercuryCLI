@@ -22,7 +22,7 @@ function root(h: block): int {
   return under(h, entry + 5, rt_bytes.strlen(entry + 5))
 }
 
-function under(h: block, home: int, size: number): int {
+function under(h: block, home: block, size: number): int {
   const path = rt_text.make(h, size + 21)
   rt_bytes.copy(path + layout.TEXT, home, size)
   store(path + layout.TEXT + size, 0x736b636975712e2f)
@@ -77,12 +77,12 @@ function asked(h: block): int {
   return entry == 0 ? 0 : entry + 19
 }
 
-function lookup(h: block, name: int, size: number, folded: bool): int {
+function lookup(h: block, name: block, size: number, folded: bool): int {
   const entry = kept(h, name, size, folded)
   return entry == 0 ? current(h, name, size, folded) : entry
 }
 
-function current(h: block, name: int, size: number, folded: bool): int {
+function current(h: block, name: block, size: number, folded: bool): int {
   let at = load(h + layout.ENVIRONMENT)
   while (at != 0 && load(at) != 0) {
     if (named(load(at), name, size, folded)) {
@@ -93,7 +93,7 @@ function current(h: block, name: int, size: number, folded: bool): int {
   return 0
 }
 
-function kept(h: block, name: int, size: number, folded: bool): int {
+function kept(h: block, name: block, size: number, folded: bool): int {
   const start = load(h + layout.ENVIRONMENT)
   if (start == 0 || load(start - 8) != start) {
     return 0
@@ -112,7 +112,7 @@ function kept(h: block, name: int, size: number, folded: bool): int {
   return 0
 }
 
-function take(h: block, name: int, size: number): int {
+function take(h: block, name: block, size: number): int {
   const start = load(h + layout.ENVIRONMENT)
   let count = 0
   let found = false
@@ -234,7 +234,7 @@ function opened(h: block, linux: number, dir: text, name: text): int {
   return fd
 }
 
-function open(linux: number, at: int, path: text, flags: number): int {
+function open(linux: number, at: handle, path: text, flags: number): int {
   const fd = call(linux, 463, 0x380101, at, path + layout.TEXT, flags, 384, 0)
   if (fd >= 0) {
     return fd
@@ -304,11 +304,11 @@ function make(h: block, linux: number, dir: text): int {
   return refused ? -1 : 0
 }
 
-function mkdir(linux: number, path: int, sealed: int): int {
+function mkdir(linux: number, path: block, sealed: block): int {
   return linux == 0 ? syscall(292, path, 0xffffff9b, 0xffffff9b, 448, sealed, 0) : call(linux, 475, 0x220102, -100, path, 448, 0, 0)
 }
 
-function passes(h: block, path: int): bool {
+function passes(h: block, path: block): bool {
   const fd = syscall(463, -2, path, 0x1000004, 0, 0, 0)
   if (fd < 0) {
     return false

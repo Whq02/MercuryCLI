@@ -16,7 +16,7 @@ function able(): int {
   return 0
 }
 
-function arm(buf: int): int {
+function arm(buf: block): int {
   return buf - buf
 }
 
@@ -75,7 +75,7 @@ function struck(h: block, line: block, size: number, pc: int, sp: int): int {
   return written(h, line, size, pc, sp, literal(" at "))
 }
 
-function written(h: int, line: int, size: int, pc: int, sp: int, joint: int): int {
+function written(h: block, line: block, size: number, pc: int, sp: int, joint: text): int {
   rt_screen.cooked(h)
   const found = stackBytes(24)
   let end = size

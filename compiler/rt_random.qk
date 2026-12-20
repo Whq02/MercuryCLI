@@ -33,7 +33,7 @@ function connected(h: block, n: number, fd: handle): int {
   return draw
 }
 
-function protectedBytes(h: block, n: int): int {
+function protectedBytes(h: block, n: number): int {
   if (n < 16 || n > 65536) {
     rt_fail.say(0x74206d6f646e6172, 0x2e36312073656b61, 0xa36333535362e, 23)
     return rt_segment.exit(70)

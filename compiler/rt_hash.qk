@@ -41,7 +41,7 @@ function find(ptr: int, key: text, claim: int): int {
   return buckets + slot * 8
 }
 
-function place(ptr: int, key: text, index: number): int {
+function place(ptr: map, key: text, index: number): int {
   const bucket = find(ptr, key, 1)
   const entry = load(bucket)
   if ((entry & 4294967295) == 0) {
@@ -50,7 +50,7 @@ function place(ptr: int, key: text, index: number): int {
   return (entry & 4294967295) - 1
 }
 
-function drop(ptr: int, key: text): int {
+function drop(ptr: map, key: text): int {
   const bucket = find(ptr, key, 0)
   const found = (load(bucket) & 4294967295) - 1
   if (found < 0) {

@@ -809,7 +809,7 @@ function kept(h: block, fd: handle, size: slot, guard: block): bool {
   return true
 }
 
-function listed(guard: int, volume: int, file: int): bool {
+function listed(guard: block, volume: int, file: int): bool {
   for (let i = 0; i < load(guard); i += 1) {
     const at = guard + 8 + i * 16
     if (load(at) == volume && (file < 0 || load(at + 8) == file)) {

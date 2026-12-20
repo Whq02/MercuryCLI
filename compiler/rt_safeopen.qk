@@ -734,7 +734,7 @@ function retry(n: int, a: int, b: int, c: int, d: int, e: int): int {
 }
 
 
-function reading(h: block, linux: number, path: text, size: slot, stop: int): int {
+function reading(h: block, linux: number, path: text, size: slot, stop: block): int {
   const nonblock = stop == 0 ? 0 : linux == 0 ? 4 : 0x800
   const cut = base(path)
   const block = guard(h)

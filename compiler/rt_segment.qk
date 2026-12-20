@@ -98,7 +98,7 @@ function ident(task: block): int {
   return task == 0 ? 0 : load(task + rt_job.ID) + 1
 }
 
-function way(r: int, task: block): int {
+function way(r: block, task: block): int {
   return r + CACHE + ((task >> 4) & (WAYS - 1)) * WAY
 }
 
@@ -549,7 +549,7 @@ function where(h: block, r: block, pc: int): int {
   return rt_text.joined(h, rt_text.joined(h, path, literal(":")), rt_num.text(h, foundLine))
 }
 
-function indexed(h: block, r: block, first: int, end: int) {
+function indexed(h: block, r: block, first: int, end: block) {
   const cell = r + CURSOR
   let rows = 0
   store(cell, first)

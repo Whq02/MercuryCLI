@@ -383,7 +383,7 @@ function slot(total: number): int {
   return LARGE + ((shift - 7) * 4 + (total >> shift) - 4) * 8
 }
 
-function clear(block: int, total: number): int {
+function clear(block: block, total: number): int {
   const end = block + total - 8
   let at = block
   while (at < end) {
@@ -656,7 +656,7 @@ function words(at: block, text: text): int {
   return at + size
 }
 
-function amount(at: int, bytes: int, gap: int): int {
+function amount(at: int, bytes: number, gap: int): int {
   let n = bytes
   let unit = 0
   while (unit < 3 && n != 0 && ((n & 1023) == 0 || n >= 10240)) {

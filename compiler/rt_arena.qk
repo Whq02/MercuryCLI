@@ -192,7 +192,7 @@ function slots(h: block, s: list, origin: int, at: int, count: number): int {
   return 0
 }
 
-function scan(h: block, s: int, origin: int, q: int): int {
+function scan(h: block, s: list, origin: int, q: int): int {
   const shape = load(q)
   const kind = load(shape)
   if (kind > 0) {
@@ -453,7 +453,7 @@ function children(h: block, todo: list, at: block, count: number): int {
   return 0
 }
 
-function thaw(h: block, frozen: int): int {
+function thaw(h: block, frozen: list): int {
   const at = load(frozen + layout.DATA)
   for (let k = 0; k + 1 < load(frozen + layout.LENGTH); k += 2) {
     store(load(at + k * 8) + layout.SHARED, load(at + k * 8 + 8))
@@ -461,7 +461,7 @@ function thaw(h: block, frozen: int): int {
   return scrap(h, frozen)
 }
 
-function scrap(h: block, list: int): int {
+function scrap(h: block, list: list): int {
   const data = load(list + layout.DATA)
   if (data != list + layout.ITEMS) {
     rt_heap.free(h, data)

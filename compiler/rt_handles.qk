@@ -28,7 +28,7 @@ function find(h: block, id: number): int {
   return at(rt_job.handles(h), id)
 }
 
-function at(place: int, id: number): int {
+function at(place: block, id: number): int {
   const table = load(place)
   if (table == 0 || id < 1 || id > load(table + layout.LENGTH)) {
     return CLOSED
@@ -36,11 +36,11 @@ function at(place: int, id: number): int {
   return load(load(table + layout.DATA) + id * 8 - 8)
 }
 
-function held(h: block, id: int): int {
+function held(h: block, id: handle): int {
   return find(h, id - rt_job.inside(h))
 }
 
-function release(h: block, id: int): int {
+function release(h: block, id: handle): int {
   const index = id - rt_job.inside(h)
   const native = find(h, index)
   if (native >= 0) {
@@ -220,7 +220,7 @@ function cancelJob(h: block, token: int, tag: number): int {
   return 0
 }
 
-function shut(place: int, native: int): int {
+function shut(place: block, native: int): int {
   const table = load(place)
   if (table != 0) {
     const data = load(table + layout.DATA)

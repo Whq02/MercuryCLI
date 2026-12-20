@@ -31,12 +31,12 @@ function drop(h: block, slot: block) {
   rt_heap.free(h, slot)
 }
 
-function prepare(h: block, host: text, port: int, limit: number): int {
+function prepare(h: block, host: text, port: number, limit: number): int {
   discard(h)
   return limit > 0 ? speculate(h, host, port, 15000, true) : 0
 }
 
-function dial(h: block, host: text, port: int, limit: number): int {
+function dial(h: block, host: text, port: number, limit: number): int {
   return speculate(h, host, port, limit, false)
 }
 
@@ -69,7 +69,7 @@ function numeric(host: text): bool {
   return quad(at, end, out) || sixteen(at, end, out)
 }
 
-function start(h: block, host: text, port: int, end: int, other: block): int {
+function start(h: block, host: text, port: number, end: int, other: block): int {
   store(other, -1)
   store(other + 8, 0)
   store(other + 40, 0)
@@ -100,7 +100,7 @@ function finish(h: block, a: int, b: int, end: int, limit: number): int {
   return fd
 }
 
-function choose(h: block, fd: handle, pair: block, port: int, end: int, limit: number): int {
+function choose(h: block, fd: handle, pair: block, port: number, end: int, limit: number): int {
   const query = load(pair + 40)
   if (query == 0) return finish(h, fd, load(pair), end, limit)
   const dns = load(query)
@@ -154,7 +154,7 @@ function moveDial(h: block, heap: int, host: text, port: int): int {
   return own
 }
 
-function connect(h: block, host: text, port: int, limit: number): int {
+function connect(h: block, host: text, port: number, limit: number): int {
   return connectBy(h, host, port, limit, rt_clock.deadline(h, limit), takeDial(h, host, port))
 }
 
@@ -311,7 +311,7 @@ function unproxied(h: block): int {
   return chosen(h, literal("no_proxy"), literal("NO_PROXY"), 0, 0)
 }
 
-function chosen(h: block, first: int, second: int, third: int, fourth: int): int {
+function chosen(h: block, first: text, second: text, third: text, fourth: text): int {
   const cell = rt_heap.alloc(h, 32)
   store(cell, first)
   store(cell + 8, second)
@@ -341,7 +341,7 @@ function address(at: block, length: number, out: slot): int {
   return sixteen(at, at + length, out) ? 16 : 0
 }
 
-function quad(at: int, end: int, out: block): bool {
+function quad(at: block, end: block, out: block): bool {
   let part = 0
   let value = 0
   let digits = 0
@@ -368,7 +368,7 @@ function quad(at: int, end: int, out: block): bool {
   return part == 4
 }
 
-function sixteen(at: int, end: int, out: block): bool {
+function sixteen(at: block, end: block, out: block): bool {
   let filled = 0
   let gap = -1
   let i = at

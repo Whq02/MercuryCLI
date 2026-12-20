@@ -66,7 +66,7 @@ function start(a: int, v: number) {
   store(a + 16, v >> 30)
 }
 
-function space(at: block, end: int): int {
+function space(at: block, end: block): int {
   const x = load8(at)
   if (x == 32 || x >= 9 && x <= 13) return 1
   if (at + 1 < end && x == 194 && load8(at + 1) == 160) return 2
@@ -189,7 +189,7 @@ function parse(h: block, text: text): int {
   return sign | (((e + 1022) << 52) + m)
 }
 
-function put(end: int, value: int, size: number, dot: int): int {
+function put(end: block, value: int, size: number, dot: int): int {
   let at = end
   let rest = value
   for (let i = 0; i < size || rest > 0; i += 1) {
@@ -204,7 +204,7 @@ function put(end: int, value: int, size: number, dot: int): int {
   return at
 }
 
-function finish(h: block, sign: int, at: int, end: int): int {
+function finish(h: block, sign: int, at: block, end: block): int {
   store8(at - 1, 45)
   return rt_text.from(h, at - sign, end - at + sign)
 }

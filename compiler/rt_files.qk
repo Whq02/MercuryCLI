@@ -106,7 +106,7 @@ function read(h: block, path: text): int {
   return readUntil(h, path, 0)
 }
 
-function readUntil(h: block, path: text, stop: int): int {
+function readUntil(h: block, path: text, stop: block): int {
   const size = rt_heap.scratch(h, 8)
   store(size, -1)
   const fd = rt_fileops.plain(path) ? rt_ospath.readUntil(h, path, size, stop) : -2
@@ -193,7 +193,7 @@ function parts(h: block, paths: text, most: number): int {
   return rt_heap.freed(h, names, packed)
 }
 
-function shelve(h: block, names: block, size: number, tasks: int, count: number, dirs: block): int {
+function shelve(h: block, names: block, size: number, tasks: block, count: number, dirs: block): int {
   let shelves = 0
   let dir = -1
   let folder = 0
@@ -229,7 +229,7 @@ function shelve(h: block, names: block, size: number, tasks: int, count: number,
   return shelves
 }
 
-function spread(h: block, slots: int, tasks: block, count: number, most: number, guard: block): int {
+function spread(h: block, slots: block, tasks: block, count: number, most: number, guard: block): int {
   let shelved = 0
   for (let k = 0; k < count; k += 1) {
     shelved += load(tasks + k * TASK) >= 0 ? 1 : 0
@@ -502,7 +502,7 @@ function take(h: block, fd: handle): int {
   return fill(h, fd, rt_text.make(h, CHUNK), 0, -1, CHUNK, 0)
 }
 
-function fill(h: block, fd: handle, start: int, had: int, known: int, space: int, stop: block): int {
+function fill(h: block, fd: handle, start: text, had: int, known: int, space: int, stop: block): int {
   let room = space
   let text = start
   let size = had
@@ -605,7 +605,7 @@ function publish(h: block, path: text, bits: number, from: block, size: number, 
   return failed
 }
 
-function pack(h: block, fd: handle, words: int, count: number): int {
+function pack(h: block, fd: handle, words: block, count: number): int {
   const buffer = rt_heap.scratch(h, CHUNK)
   let failed = 0
   let done = 0

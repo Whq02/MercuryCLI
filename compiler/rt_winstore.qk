@@ -58,7 +58,7 @@ function root(h: block): int {
   return rt_text.joined(h, base, tail)
 }
 
-function listed(h: block, wide: int): bool {
+function listed(h: block, wide: block): bool {
   const names = rt_heap.scratch(h, 96)
   store(names + 0, 0x6572617774666f53)
   store(names + 8, 0x6f736f7263694d5c)
@@ -474,12 +474,12 @@ function stale(found: block): int {
   return length
 }
 
-function clear(wide: int): bool {
+function clear(wide: block): bool {
   const fd = syscall(CREATE_FILE, wide, 0x10000, 0, 0, 3, 0x4200000)
   return fd == -1 ? missing() : rt_os.close(fd) == 0
 }
 
-function cut(h: block, path: block, at: int): int {
+function cut(h: block, path: block, at: number): int {
   const byte = load8(path + at)
   store8(path + at, 0)
   const wide = widen(h, path)
@@ -487,7 +487,7 @@ function cut(h: block, path: block, at: int): int {
   return wide
 }
 
-function widen(h: block, bytes: int): int {
+function widen(h: block, bytes: block): int {
   const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, bytes, -1, 0, 0) & 0xffffffff
   if (units == 0) {
     return -2

@@ -132,7 +132,7 @@ function each(at: block, count: number): int {
   return 0
 }
 
-function resize(h: block, source: int, target: int, capacity: number): int {
+function resize(h: block, source: map, target: int, capacity: number): int {
   const length = load(source + layout.LENGTH)
   const before = load(source + layout.CAPACITY)
   const old = load(source + layout.DATA)

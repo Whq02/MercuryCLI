@@ -225,7 +225,7 @@ function scoped(h: block): bool {
   return state != 0 && load(h + JOURNAL) != 0 && load(load(state + CURRENT) + KEPT) == 0
 }
 
-function group(h: block, owner: int): int {
+function group(h: block, owner: block): int {
   const g = rt_heap.alloc(h, 80)
   store(g, owner == 0 ? load(h + JOURNAL) : 0)
   store(g + APART, owner == 0 ? 0 : 1)
@@ -450,7 +450,7 @@ function observe(tasks: int): int {
   return 0
 }
 
-function deliver(h: block, state: int, task: block, source: block): int {
+function deliver(h: block, state: block, task: block, source: block): int {
   const f = load(task + FRAME)
   if (load(source + FAULT) != 0) {
     store(task + ORIGIN, load(source + ORIGIN))
@@ -723,7 +723,7 @@ function unqueue(pair: block, task: block): int {
   return 0
 }
 
-function unlist(cell: int, task: block): int {
+function unlist(cell: block, task: block): int {
   let at = cell
   while (load(at) != 0 && load(at) != task) {
     at = load(at) + NEXT
@@ -1158,7 +1158,7 @@ function fileLink(first: int, path: text): int {
   return link
 }
 
-function startDisk(h: block, state: int, record: block): int {
+function startDisk(h: block, state: block, record: block): int {
   const data = load(record + FENCE)
   const reading = (load(record + CALL) & layout.OPERATION) == 1
   const handle = startWorker(h, state, data, reading ? load(data + PRIVATE_HEAP) : rt_heap.begin())
@@ -1172,7 +1172,7 @@ function startDisk(h: block, state: int, record: block): int {
   return 0
 }
 
-function parkDisk(h: block, state: block, operation: int, path: text, text: int, data: int): bool {
+function parkDisk(h: block, state: block, operation: int, path: text, text: int, data: block): bool {
   park(h, state, WORK, FILE_WAIT, layout.NO_DEADLINE, operation, path, text)
   const record = load(load(state + CURRENT) + PARK)
   store(record + FENCE, data)
@@ -1258,7 +1258,7 @@ function finishPublish(h: block, record: block): int {
   return rt_heap.freed(h, data, load(data + OUTCOME))
 }
 
-function startWrite(h: block, state: int, data: block): int {
+function startWrite(h: block, state: block, data: block): int {
   const handle = startWorker(h, state, data, rt_heap.begin())
   if (handle < 0) { store(data + OUTCOME, -1) }
   store(data + WRITE_HANDLE, handle)
@@ -1714,11 +1714,11 @@ function rescue(h: block, state: block) {
   }
 }
 
-function faulted(h: block, state: block, what: int, at: int): int {
+function faulted(h: block, state: block, what: text, at: text): int {
   return fell(h, state, load(state + CURRENT), what, at)
 }
 
-function fell(h: block, state: block, task: block, what: int, at: int): int {
+function fell(h: block, state: block, task: block, what: text, at: text): int {
   const failure = rt_record.make(h, load(state + FAULTS))
   store(failure + layout.SHARED, 0)
   store(failure + layout.FIELDS, what)
@@ -1811,7 +1811,7 @@ function cancel(h: block, task: block): int {
   return 1
 }
 
-function drop(state: int, task: block, failure: int): int {
+function drop(state: block, task: block, failure: record): int {
   let f = load(task + FRAME)
   while (f != 0) {
     const parent = load(f + PARENT)
@@ -2021,7 +2021,7 @@ function attach(h: block, task: block): int {
   return task
 }
 
-function descends(task: block, top: int): bool {
+function descends(task: block, top: block): bool {
   let owner = load(task + OWNER)
   while (owner != 0) {
     if (owner == top) {

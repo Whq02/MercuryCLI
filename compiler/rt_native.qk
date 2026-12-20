@@ -354,7 +354,7 @@ function runRows(h: block, src: int, output: int, weights: int, bias: int, rows:
 
 const MATRIX_WORDS = 112
 
-function matrixInputs(data: block, a: int, b: int, out: int, rows: int, cols: int, depth: int, left: int, right: int, stride: int, transposed: int, scale: number) {
+function matrixInputs(data: block, a: int, b: int, out: int, rows: int, cols: number, depth: number, left: number, right: number, stride: number, transposed: int, scale: number) {
   store(data, 0)
   store(data + 8, a)
   store(data + 16, b)
@@ -369,7 +369,7 @@ function matrixInputs(data: block, a: int, b: int, out: int, rows: int, cols: in
   store(data + 88, scale)
 }
 
-function joinMatrix(h: block, group: int, records: block, count: number) {
+function joinMatrix(h: block, group: block, records: block, count: number) {
   for (let i = 0; i + 1 < count; i += 1) {
     const worker = load(records + i * MATRIX_WORDS + 96)
     if (worker != 0) { rt_os.matrixJoin(h, group, worker) }

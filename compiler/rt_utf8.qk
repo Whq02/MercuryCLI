@@ -1,4 +1,4 @@
-function decode(text: text, at: int): int {
+function decode(text: text, at: number): int {
   const base = text + layout.TEXT
   const lead = load8(base + at)
   if (lead < 0x80) {

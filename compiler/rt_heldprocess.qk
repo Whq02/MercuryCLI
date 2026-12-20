@@ -23,7 +23,7 @@ function launch(h: block, command: text, vars: map, confined: int): int {
   return child
 }
 
-function progress(h: block, child: int, wait: int): int {
+function progress(h: block, child: int, wait: number): int {
   return collect(h, child, wait, false)
 }
 
@@ -64,7 +64,7 @@ function opened(h: block, child: int): int {
   return child < 0 ? child : rt_handles.open(h, -child)
 }
 
-function write(h: block, id: int, text: text): int {
+function write(h: block, id: handle, text: text): int {
   const child = held(h, id)
   if (child < 0) {
     return child
@@ -107,7 +107,7 @@ function settled(h: block, id: handle, child: block, result: int): int {
   return release(h, child, result)
 }
 
-function read(h: block, id: int, limit: number): int {
+function read(h: block, id: handle, limit: number): int {
   const child = held(h, id)
   return child < 0 ? again(h, id, limit < 0) : settled(h, id, child, readChild(h, borrow(child), limit))
 }
@@ -134,7 +134,7 @@ function readChild(h: block, child: block, limit: number): int {
   return code < 0 ? code : take(h, child, code)
 }
 
-function wait(h: block, id: int, limit: number): int {
+function wait(h: block, id: handle, limit: number): int {
   const child = held(h, id)
   return child < 0 ? again(h, id, limit < 1) : settled(h, id, child, gather(h, borrow(child), limit))
 }
@@ -432,7 +432,7 @@ function pack(h: block, code: number, out: text, err: text): int {
   return packed
 }
 
-function pid(h: block, id: int): int {
+function pid(h: block, id: handle): int {
   const child = held(h, id)
   return child < 0 ? 0 : rt_os.pid(load(child))
 }
@@ -488,7 +488,7 @@ function terminal(confined: int, cols: int, rows: int): int {
   return confined | 4 | (cols & 0xffff) << 16 | (rows & 0xffff) << 32
 }
 
-function resize(h: block, id: int, cols: int, rows: int): int {
+function resize(h: block, id: handle, cols: int, rows: int): int {
   const child = held(h, id)
   return child >= 0 && load(child + 24) == LIVE && rt_os.resize(h, load(child), cols, rows) == 0 ? 1 : 0
 }
@@ -508,6 +508,6 @@ function died(h: block, id: handle): int {
   return rt_text.from(h, at, load8(at + 3) == 32 ? 3 : 4)
 }
 
-function readable(h: block, child: block, wait: int): bool {
+function readable(h: block, child: block, wait: number): bool {
   return load(child + 24) != LIVE || waiting(child) || collect(h, child, wait, true) != 0
 }
