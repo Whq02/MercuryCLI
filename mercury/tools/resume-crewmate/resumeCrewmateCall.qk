@@ -160,6 +160,8 @@ function validated(given: json.Value, _use: tool.Use): tool.Validation {
   return { today: refusal.today, text: refusal.text }
 }
 
+const STOP_SETTLE_MS = 10000
+
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const input = json.parse<Input>(json.stringify(given)) catch {
     fail crewResult.refusal(grepResultWords.FIELDS)
@@ -184,6 +186,14 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   }
   if (own != "" && agent.id == own) {
     return answer(use, false, resultText.format(crewResultWords.SELF, [["to", to]]))
+  }
+  if (agent.stoppedByUser == true) {
+    const until = clock.now() + STOP_SETTLE_MS
+    let ticket = crew.freeTicket(name)
+    while (ticket != 0 && clock.now() < until) {
+      clock.wait(ticket, until - clock.now())
+      ticket = crew.freeTicket(name)
+    }
   }
   const running = crew.busy(name)
   if (use.seat != "" && (input.interrupt == true || input.model != null || input.effort != null)) {

@@ -27,6 +27,7 @@ let roster: Map<string, helmLanesModelTypes.CrewSeat> = new Map()
 let faults: Map<string, string> = new Map()
 let halts: Map<string, bool> = new Map()
 let cuts: Map<string, bool> = new Map()
+let freeing: Map<string, int[]> = new Map()
 let launchGrants: Map<string, string> = new Map()
 let talks: Map<string, Kept> = new Map()
 cache(256) let inked: Map<string, int> = new Map()
@@ -1152,7 +1153,24 @@ door function drop(name: string): int {
     return -1
   }
   seats.delete(name)
+  freed(freeing.get(name) ?? [])
+  freeing.delete(name)
   return token
+}
+
+function freed(tickets: int[]) {
+  for (const ticket of tickets) {
+    jobs.wake(ticket)
+  }
+}
+
+door function freeTicket(name: string): int {
+  if (!seats.has(name)) {
+    return 0
+  }
+  const ticket = jobs.signal()
+  freeing.set(name, (freeing.get(name) ?? []).concat([ticket]))
+  return ticket
 }
 
 door function names(): string[] {
@@ -1182,6 +1200,8 @@ door function nextOrEnd(name: string): SeatTurn | null {
     queued.delete(name)
     queued.delete(`say:${name}`)
     seats.delete(name)
+    freed(freeing.get(name) ?? [])
+    freeing.delete(name)
     return null
   }
   if (pulse != null || next != null) {
@@ -1211,6 +1231,8 @@ door function nextOrEnd(name: string): SeatTurn | null {
     return { kind: "message", text: said }
   }
   seats.delete(name)
+  freed(freeing.get(name) ?? [])
+  freeing.delete(name)
   return null
 }
 
