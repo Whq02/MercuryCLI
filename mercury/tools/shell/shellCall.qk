@@ -166,7 +166,8 @@ function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
     listedAfterQuiet(p.id, p.seat, elapsed)
     progressed(toolUseId, p.id, p.seat, p.launched, p.effective, p.requested, "shell", now, last)
     const remaining = p.effective > elapsed ? p.effective - elapsed : 25
-    shellTaskState.waitForChange(p.id, false, min(25, remaining))
+    const foregroundSeat = p.seat != "" && p.prepared.launch.kind != "engine"
+    shellTaskState.waitForChange(p.id, false, foregroundSeat ? remaining : min(25, remaining))
   }
 }
 

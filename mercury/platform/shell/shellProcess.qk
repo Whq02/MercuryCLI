@@ -84,8 +84,11 @@ function watched(id: string): int uses files, shell, clock, random, screen, netw
     } catch (e: shell.Closed) {
       code = 1
     }
+    if (code != -1 || (task.kind == "bash" && task.seat != "" && !requested.backgrounded)) {
+      continue
+    }
     const size = sized(task.outputFile)
-    if (code == -1 && size != sampled) {
+    if (size != sampled) {
       sampled = size
       const view = sampleFileProgress(task.outputFile, size, shellTaskState.viewOf(id)?.lines ?? 0)
       if (view != null) {
