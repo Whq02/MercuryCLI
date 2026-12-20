@@ -353,7 +353,8 @@ function BootSettingsScreen(core: splashCore.Core, motion: bool): bool uses file
       found = keys.feed(reader, bytes)
       m.fed = clock.now()
     } else if (clock.now() - m.fed >= HELD) {
-      found = keys.flush(reader)
+      found = keyCarry.expire(reader)
+      if (reader.pending != "" || reader.pasting) m.fed = clock.now()
     }
     m.reader = reader
     for (const key of found) {

@@ -219,7 +219,8 @@ function ResumeSession(initialQuery: string): string | null uses files, shell, s
       found = keys.feed(reader, bytes)
       r.fed = clock.now()
     } else if (clock.now() - r.fed >= HELD) {
-      found = keys.flush(reader)
+      found = keyCarry.expire(reader)
+      if (reader.pending != "" || reader.pasting) r.fed = clock.now()
     }
     r.reader = reader
     if (instanceStopContinue.suspended(found, compositor.enter() + keys.mouseOn() + paste.on())) {

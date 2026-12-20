@@ -158,7 +158,7 @@ function nextKeys(mut reader: keys.Reader): keys.Key[] | null uses screen {
   if (bytes == null) {
     return null
   }
-  return bytes != "" ? keys.feed(reader, bytes) : keys.flush(reader)
+  return bytes != "" ? keys.feed(reader, bytes) : keyCarry.expire(reader)
 }
 
 function keyApprovalCard(tail: string): bool uses files, shell, screen, clock {

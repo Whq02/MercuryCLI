@@ -2369,7 +2369,8 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
       found = keys.feed(reader, bytes)
       b.fed = clock.now()
     } else if (clock.now() - b.fed >= HELD) {
-      found = keys.flush(reader)
+      found = keyCarry.expire(reader)
+      if (reader.pending != "" || reader.pasting) b.fed = clock.now()
     }
     b.reader = reader
     found = ahead.concat(found)

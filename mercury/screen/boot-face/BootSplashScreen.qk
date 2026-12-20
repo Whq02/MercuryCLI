@@ -587,7 +587,8 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
       found = keys.feed(reader, bytes)
       f.fed = clock.now()
     } else if (clock.now() - f.fed >= HELD) {
-      found = keys.flush(reader)
+      found = keyCarry.expire(reader)
+      if (reader.pending != "" || reader.pasting) f.fed = clock.now()
     }
     f.reader = reader
     found = ahead.concat(found)

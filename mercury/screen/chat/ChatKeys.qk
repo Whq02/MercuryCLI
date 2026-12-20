@@ -89,7 +89,7 @@ function heard(mut s: chat.Screen, event: dialog.Event, now: int) uses screen, c
   }
 }
 
-function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses files, shell, clock, network, random {
+function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses files, shell, screen, clock, network, random {
   s.state.now = now
   let reader = s.reader
   reader.extended = s.keyboard.on != ""
@@ -98,7 +98,8 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
     found = keys.feed(reader, bytes)
     s.fed = now
   } else if (!awaitingMouse(s) && now - s.fed >= (reader.pasting ? PASTE_HELD : reader.pending.startsWith("\x1b[") ? CSI_HELD : HELD)) {
-    found = keys.flush(reader)
+    found = keyCarry.expire(reader)
+    if (reader.pending != "" || reader.pasting) s.fed = now
   }
   s.reader = reader
   found = keyCarry.take().concat(found)

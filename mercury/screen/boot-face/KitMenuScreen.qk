@@ -439,7 +439,8 @@ function KitMenuScreen(core: splashCore.Core, motion: bool) uses files, shell, s
       found = keys.feed(reader, bytes)
       k.fed = clock.now()
     } else if (clock.now() - k.fed >= HELD) {
-      found = keys.flush(reader)
+      found = keyCarry.expire(reader)
+      if (reader.pending != "" || reader.pasting) k.fed = clock.now()
     }
     k.reader = reader
     for (const key of found) {

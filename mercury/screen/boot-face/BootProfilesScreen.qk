@@ -292,7 +292,8 @@ function BootProfilesScreen(core: splashCore.Core, motion: bool) uses files, she
       found = keys.feed(reader, bytes)
       p.fed = clock.now()
     } else if (clock.now() - p.fed >= HELD) {
-      found = keys.flush(reader)
+      found = keyCarry.expire(reader)
+      if (reader.pending != "" || reader.pasting) p.fed = clock.now()
     }
     p.reader = reader
     if (instanceStopContinue.suspended(found, compositor.enter() + keys.mouseOn() + paste.on())) {
