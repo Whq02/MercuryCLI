@@ -1,33 +1,33 @@
-const DESCRIPTION = { today: "Searches file contents with ripgrep and returns the matching paths, lines or counts. PDFs and office, EPUB and RTF documents are searched as their extracted text, with page or section labels.", text: "Search file contents with ripgrep. Get paths, lines or counts. For PDF, office, EPUB and RTF documents, search the extracted text with page or section labels." }
+const DESCRIPTION = { today: "Searches file contents with ripgrep and returns the matching paths, lines or counts. PDFs and office, EPUB and RTF documents are searched as their extracted text, with page or section labels.", text: "Search file contents with ripgrep. Also search the text of PDF, office, EPUB and RTF documents." }
 
 const RANKED = { today: "With output_mode \"ranked\", pattern is plain words that describe a behaviour, and the answer is the few files and line ranges that hold those words most densely.", text: "For output_mode \"ranked\", use words that describe a behavior as pattern. Get the few files and line ranges with the highest density of those words." }
 
-const FIELD_PATTERN = { today: "The ripgrep regular expression to search for; lookaround and backreferences fall back to PCRE2", text: "The ripgrep regular expression. Lookaround and backreferences use PCRE2 as a fallback." }
+const FIELD_PATTERN = { today: "The ripgrep regular expression to search for; lookaround and backreferences fall back to PCRE2", text: "The ripgrep regular expression." }
 
-const FIELD_PATH = { today: "The file or directory to search; the current working directory when omitted.", text: "File or directory to search (default: current directory)." }
+const FIELD_PATH = { today: "The file or directory to search; the current working directory when omitted.", text: "File or directory (default: current directory)." }
 
-const FIELD_GLOB = { today: "Search only files matching this glob (rg --glob)", text: "Search only files that match this glob (rg --glob)." }
+const FIELD_GLOB = { today: "Search only files matching this glob (rg --glob)", text: "Glob filter (rg --glob)." }
 
-const FIELD_OUTPUT_MODE = { today: "What comes back: \"files_with_matches\" (the default) lists the paths that match, declarations and documents among them; \"content\" prints each matching line with its path — the mode for reading or counting call sites; \"count\" tallies matches per file.", text: "\"files_with_matches\" (default) lists paths for matches in files, declarations and documents. \"content\" gives lines and paths for each match to read or count call sites. \"count\" gives matches per file." }
+const FIELD_OUTPUT_MODE = { today: "What comes back: \"files_with_matches\" (the default) lists the paths that match, declarations and documents among them; \"content\" prints each matching line with its path — the mode for reading or counting call sites; \"count\" tallies matches per file.", text: "\"files_with_matches\" (default) gives paths. \"content\" gives lines. \"count\" gives matches per file." }
 
-const FIELD_BEFORE = { today: "Context lines printed before each hit (rg -B; \"content\" mode only).", text: "Lines before each match (rg -B, \"content\" only)." }
+const FIELD_BEFORE = { today: "Context lines printed before each hit (rg -B; \"content\" mode only).", text: "Lines before each match (rg -B)." }
 
-const FIELD_AFTER = { today: "Context lines printed after each hit (rg -A; \"content\" mode only).", text: "Lines after each match (rg -A, \"content\" only)." }
+const FIELD_AFTER = { today: "Context lines printed after each hit (rg -A; \"content\" mode only).", text: "Lines after each match (rg -A)." }
 
-const FIELD_BOTH = { today: "Context lines printed both sides of each hit (rg -C; \"content\" mode only).", text: "Lines on each side of each match (rg -C, \"content\" only)." }
+const FIELD_BOTH = { today: "Context lines printed both sides of each hit (rg -C; \"content\" mode only).", text: "Lines on each side of each match (rg -C)." }
 
 const FIELD_CONTEXT = { today: "Same as -C.", text: "Same as -C." }
 
-const FIELD_LINE_NUMBERS = { today: "Prefix output with line numbers (rg -n; \"content\" mode only). On by default.", text: "Show line numbers first (rg -n, \"content\" only). Default: on." }
+const FIELD_LINE_NUMBERS = { today: "Prefix output with line numbers (rg -n; \"content\" mode only). On by default.", text: "Line numbers (rg -n). Default: on." }
 
 const FIELD_IGNORE_CASE = { today: "Match case-insensitively (rg -i)", text: "Ignore case (rg -i)." }
 
-const FIELD_TYPE = { today: "Search only one file type (rg --type): js, py, rust, go and the like.", text: "Search one file type (rg --type), for example js, py, rust or go." }
+const FIELD_TYPE = { today: "Search only one file type (rg --type): js, py, rust, go and the like.", text: "File type (rg --type)." }
 
-const FIELD_HEAD_LIMIT = { today: "Cap the output at the first N lines/entries (default 250); applies in every output mode; 0 lifts the cap.", text: "First N lines or entries in all modes (default 250, 0 for no limit)." }
+const FIELD_HEAD_LIMIT = { today: "Cap the output at the first N lines/entries (default 250); applies in every output mode; 0 lifts the cap.", text: "Maximum lines or entries (default 250, 0 for no limit)." }
 
-const FIELD_OFFSET = { today: "Skip this many lines/entries before the head_limit window applies (paging). Default 0.", text: "Skip this many lines or entries before head_limit (default 0)." }
+const FIELD_OFFSET = { today: "Skip this many lines/entries before the head_limit window applies (paging). Default 0.", text: "Lines or entries to skip first (default 0)." }
 
-const FIELD_MULTILINE = { today: "Let patterns span line boundaries, with . matching newlines (rg -U --multiline-dotall). Off by default.", text: "Let patterns cross lines. A dot matches a newline (rg -U --multiline-dotall). Default: off." }
+const FIELD_MULTILINE = { today: "Let patterns span line boundaries, with . matching newlines (rg -U --multiline-dotall). Off by default.", text: "Let patterns cross lines (rg -U)." }
 
-const FIELD_LITERAL = { today: "Match the pattern as exact text, not a regex (rg -F). Off by default.", text: "Match exact text, not a regular expression (rg -F). Default: off." }
+const FIELD_LITERAL = { today: "Match the pattern as exact text, not a regex (rg -F). Off by default.", text: "Match exact text, not a regular expression (rg -F)." }
