@@ -25,6 +25,7 @@ type Live = {
   inputClosed: bool,
   interrupted: bool,
   cutWords: string | null,
+  idleCut: bool,
   heldModel: string,
   heldWords: string,
   heldReplaced: string,
@@ -59,6 +60,7 @@ growing(live.received) with messages let live: Live = {
   inputClosed: false,
   interrupted: false,
   cutWords: null,
+  idleCut: false,
   heldModel: "",
   heldWords: "",
   heldReplaced: "",
@@ -223,6 +225,7 @@ door function flying(turnId: string) {
   live.turnId = turnId
   live.interrupted = false
   live.cutWords = null
+  live.idleCut = false
 }
 
 door function landed() {
@@ -230,6 +233,7 @@ door function landed() {
   live.turnId = ""
   live.interrupted = false
   live.cutWords = null
+  live.idleCut = false
 }
 
 door function interrupt(words: string | null): bool {
@@ -244,8 +248,28 @@ door function interrupt(words: string | null): bool {
   return true
 }
 
+door function expire(words: string) {
+  if (!live.inFlight || live.interrupted) return
+  live.interrupted = true
+  governor.interrupt("")
+  live.cutWords = words
+  live.idleCut = true
+}
+
 door function interrupted(): bool {
   return live.interrupted
+}
+
+door function cutError(): json.Value | null {
+  const words = live.interrupted ? live.cutWords : null
+  if (words == null) return null
+  return live.idleCut ? project.outcomeError(words, "internal") : project.outcomeError(`The turn was cut: ${words}`, "cut")
+}
+
+door function cutOf(): turnCut.TurnCut | null {
+  const words = live.interrupted ? live.cutWords : null
+  if (words == null) return null
+  return live.idleCut ? { kind: "idle-timeout", detail: words } : turnCut.turnCutOf(words)
 }
 
 door function cutWords(): string | null {

@@ -33,7 +33,7 @@ function finish(turn: Turn, code: int, blocked: bool): dialog.Part[] uses files,
   const scope = hookFire.scopeOf("")
   const cut = code == 130 || runnerPorts.interrupted()
   const limit = blocked ? null : budgetGuard.reachedLimit()
-  const why = runnerPorts.cutWords()
+  const why = runnerPorts.cutError()
   const status = blocked ? "blocked" : limit != null ? limit.status : why != null ? "failed" : cut ? "interrupted" : code == 0 ? "completed" : "failed"
   let fields: Map<string, json.Value> = new Map()
   fields.set("turn_id", turn.id)
@@ -43,12 +43,12 @@ function finish(turn: Turn, code: int, blocked: bool): dialog.Part[] uses files,
   if (limit != null) {
     fields.set("error", project.outcomeError(limit.sentence, limit.status))
   } else if (why != null) {
-    fields.set("error", project.outcomeError(`The turn was cut: ${why}`, "cut"))
+    fields.set("error", why)
   } else if (status == "failed") {
     fields.set("error", project.outcomeError(turn.error == "" ? "the turn failed" : turn.error, "model"))
   }
   if (cut) {
-    const reason = turnCut.turnCutOf(why ?? crew.haltReason(""))
+    const reason = runnerPorts.cutOf() ?? turnCut.turnCutOf(crew.haltReason(""))
     let facts: Map<string, json.Value> = new Map()
     facts.set("reason", reason.kind)
     if (reason.detail != "") facts.set("detail", reason.detail)

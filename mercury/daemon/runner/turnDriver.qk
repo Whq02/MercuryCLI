@@ -248,13 +248,13 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   }
   const status = ran == null ? 70 : ran.status
   const limit = budgetGuard.reachedLimit()
-  const cutWords = runnerPorts.cutWords()
+  const cut = runnerPorts.cutError()
   idleRefresh.cancel(true)
-  idleRefresh.settled(turnId, status == 0 && limit == null && cutWords == null && !runnerPorts.interrupted())
+  idleRefresh.settled(turnId, status == 0 && limit == null && cut == null && !runnerPorts.interrupted())
   if (limit != null) {
     runnerRows.settled(limit.status, project.outcomeError(limit.sentence, limit.status), clock.now(), crew.working())
-  } else if (cutWords != null) {
-    runnerRows.settled("failed", project.outcomeError(`The turn was cut: ${cutWords}`, "cut"), clock.now(), crew.working())
+  } else if (cut != null) {
+    runnerRows.settled("failed", cut, clock.now(), crew.working())
   } else if (status == 130 || runnerPorts.interrupted()) {
     runnerRows.settled("interrupted", null, clock.now(), crew.working())
   } else if (status == 0 || input?.mode == "bash" && ran != null) {
