@@ -113,7 +113,7 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
   for (const n of made) {
     order.push(n)
   }
-  return { functions: closed(w, order, start), shapes: lowered.shapes, scheduled: lowered.scheduled, own: lowered.own, views: lowered.views }
+  return { functions: placed(t, closed(w, order, start)), shapes: lowered.shapes, scheduled: lowered.scheduled, own: lowered.own, views: lowered.views }
 }
 
 function number(mut w: Web, name: string, wanted: bool): int {
@@ -485,4 +485,63 @@ function live(mut w: Web, mut p: schema.Piece, k: int) {
     w.calls.push(-1)
     p.ops = next
   }
+}
+
+function placed(t: schema.Tree, pieces: schema.Piece[]): schema.Piece[] {
+  let rank: Map<string, int> = new Map()
+  let groups: int[][] = []
+  for (const path of t.carried.keys()) {
+    if (!path.endsWith(".qkorder")) { continue }
+    const data = t.carried.get(path)
+    if (data == null) { continue }
+    for (const row of data.split("\n")) {
+      const words = row.split(" ")
+      for (let i = 1; i < words.length; i += 1) {
+        if (words[i] != "") { rank.set(words[0] + "." + words[i], groups.length) }
+      }
+      groups.push([])
+    }
+  }
+  if (rank.size == 0) { return pieces }
+  const generated = identities(t)
+  const rest = groups.length
+  groups.push([])
+  for (let i = 0; i < pieces.length; i += 1) {
+    const name = pieces[i].name
+    const stable = generated.get(name)
+    const key = stable == null ? name : stable
+    let end = 0
+    while (end < key.length && key.charCodeAt(end) != 35 && key.charCodeAt(end) != 36 && key.charCodeAt(end) != 60 && key.charCodeAt(end) != 91) { end += 1 }
+    const at = rank.get(end == key.length ? key : key.slice(0, end))
+    groups[at == null ? rest : at].push(i)
+  }
+  let ordered: schema.Piece[] = []
+  for (const group of groups) {
+    for (const i of group) { ordered.push(pieces[i]) }
+  }
+  return ordered
+}
+
+function identities(t: schema.Tree): Map<string, string> {
+  let names: Map<string, string> = new Map()
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.GLOBAL && ast.home(t, root) >= 0) {
+      names.set(constants.READ + String(ast.home(t, root)), bindings.moduleOf(t, root) + "." + t.nodes[root].text)
+    }
+  }
+  let unit = -1
+  let count = 0
+  for (const id of t.arrows) {
+    const current = syntax.unit(t, t.nodes[id].tok)
+    if (current != unit) {
+      unit = current
+      count = 0
+    }
+    count += 1
+    const name = t.files[unit].name + "." + closures.ARROW + String(count)
+    const code = closures.ARROW + String(id)
+    names.set(code, name)
+    names.set(code + "#", name)
+  }
+  return names
 }

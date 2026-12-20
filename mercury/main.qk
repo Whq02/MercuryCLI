@@ -1,3 +1,5 @@
+const NATIVE_ORDER = carried("mercury/boot/launch.qkorder")
+
 type Launch = {
   given: Map<string, string[]>, confining: bool, account: string | null, message: string | null,
   starting: bool, scheduling: bool, at: int, fixed: bool, opening?: string
