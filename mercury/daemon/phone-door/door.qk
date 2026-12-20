@@ -249,7 +249,9 @@ function beat(): int uses files, shell, screen, network, clock, random, secrets 
       machine.firstDirectory()
     }
     directory.beat(now)
-    if (reach.idleDue(now)) {
+    if (reach.retryDue(now)) {
+      reach.request("on", true)
+    } else if (reach.idleDue(now)) {
       reach.glance()
     }
     if (holdsDue(now)) {
