@@ -86,6 +86,7 @@ function acceptWords(row: json.Value, input: operatorInput.Input, parts: dialog.
   const local = input.mode == "bash" || input.text.trim().startsWith("/")
   commandQueue.enqueue({ value: input, schema: wirecore.at(row, "schema"), priority: priority == "now" || priority == "later" ? priority : "next", uuid: id == "" ? uuid.randomUUID() : id, sentAt: when ?? now, origin: origin == "" ? null : origin, localCommand: local, pastedContents: pastedImages(parts) }, now)
   turnDriver.queueRows()
+  turnDriver.wordsArrived()
   if (!local && runnerPorts.state().inFlight && priority != "later" && !commandQueue.queuedWordsWaitForTurnEnd()) {
     crew.handOverForegroundCrewmatesToQueuedMessage()
   }
