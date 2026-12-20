@@ -150,7 +150,7 @@ function upto(h: int, fd: int, most: int): int {
 }
 
 function raw(h: int, path: int): int {
-  const fd = rt_fileops.plain(path) ? rt_os.openRead(path + layout.TEXT) : -2
+  const fd = rt_fileops.plain(path) ? rt_os.openRead(h, path + layout.TEXT) : -2
   return fd < 0 ? fd : drain(h, fd)
 }
 

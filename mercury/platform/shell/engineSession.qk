@@ -283,12 +283,23 @@ function nextFrame(text: string, marker: string): Frame {
   return { output: text.slice(0, at), tail: text.slice(end + 1), done: true, code, cwd: sep < 0 ? "" : record.slice(sep + 1) }
 }
 
-function parseCheck(binary: string, command: string, syntax: bool): string uses shell, files {
-  const flags = syntax ? ["-n", "-c", command] : ["-c", command]
+function checked(binary: string, command: string, syntax: bool): shell.Output uses shell, files fails shell.NotStarted | shell.Closed | shell.TimedOut {
   const env = windowsShellRoad.withoutWhatTheEngineRefuses(subprocessEnv.subprocessEnv(false))
-  const result = shell.run([binary, ...ENGINE_FLAGS, ...flags], { env, timeout: PARSE_GUARD_TIMEOUT_MS, childOnly: true, session: true }) catch (e: shell.NotStarted | shell.TimedOut) {
-    return ""
+  if (!syntax) {
+    return shell.run([binary, ...ENGINE_FLAGS, "-c", command], { env, timeout: PARSE_GUARD_TIMEOUT_MS, childOnly: true, session: true })
   }
+  const child = shell.start([binary, ...ENGINE_FLAGS, "-n"], { env, childOnly: true, session: true })
+  try {
+    shell.write(child, command + "\n")
+  } catch (e: shell.Closed) {
+    shell.stop(child)
+    fail e
+  }
+  return shell.wait(child, PARSE_GUARD_TIMEOUT_MS)
+}
+
+function parseCheck(binary: string, command: string, syntax: bool): string uses shell, files {
+  const result = checked(binary, command, syntax) catch { return "" }
   if (result.code == 0) { return "" }
   const said = result.stderr.slice(0, 8192).trim()
   return said == "" ? `shell parse error (exit ${result.code})` : said

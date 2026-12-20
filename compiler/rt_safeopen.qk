@@ -758,7 +758,7 @@ function waitPipe(h: int, linux: int, fd: int, found: int, stop: int): int {
 }
 
 function opening(h: int, linux: int, path: int, nonblock: int, stop: int): int {
-  const fd = stop == 0 ? rt_os.openRead(path + layout.TEXT) : retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, linux == 0 ? -2 : -100, path + layout.TEXT, (linux == 0 ? 0x1000000 : 0x80000) | nonblock, 0, 0)
+  const fd = stop == 0 ? rt_os.openRead(h, path + layout.TEXT) : retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, linux == 0 ? -2 : -100, path + layout.TEXT, (linux == 0 ? 0x1000000 : 0x80000) | nonblock, 0, 0)
   if (fd < 0 || !away(h, linux, fd, path)) { return fd < 0 ? fd : shut(fd, REFUSED) }
   return stop == 0 ? fd : waitPipe(h, linux, fd, describe(h, linux, fd), stop)
 }

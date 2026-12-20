@@ -1,3 +1,20 @@
+function windowsPathStart(text: string): bool {
+  const code = text.length >= 3 ? text.charCodeAt(0) | 32 : 0
+  return text.startsWith("\\\\") || (code >= 97 && code <= 122 && text[1] == ":" && (text[2] == "\\" || text[2] == "/"))
+}
+
+function windowsCandidate(text: string): bool {
+  return windowsPathStart(cleanPath(text, true))
+}
+
+function inWsl(text: string): string | null uses files, shell {
+  const path = cleanPath(text, true)
+  if (!windowsPathStart(path) || path.includes("\n") || path.includes("\r") || path.includes("\u{0}")) return null
+  const result = shell.run(["wslpath", "-u", path], { timeout: 2000 }) catch { return null }
+  const converted = result.stdout.trimEnd()
+  return result.code == 0 && converted.startsWith("/") && !converted.includes("\n") && !converted.includes("\r") ? converted : null
+}
+
 function cleanPath(text: string, windows: bool): string {
   let cleaned = text.trim()
   if (cleaned.length >= 2 && ((cleaned.startsWith("\"") && cleaned.endsWith("\"")) || (cleaned.startsWith("'") && cleaned.endsWith("'")))) {

@@ -106,7 +106,7 @@ function handback(h: int, linux: bool): int {
   if (query(fd, cell, linux, false) < 0) {
     fd = 0
     if (query(fd, cell, linux, false) < 0) {
-      fd = rt_os.openRead(literal("/dev/tty") + layout.TEXT)
+      fd = rt_os.openRead(h, literal("/dev/tty") + layout.TEXT)
       if (fd < 0) {
         return rt_heap.freed(h, cell, -1)
       }
