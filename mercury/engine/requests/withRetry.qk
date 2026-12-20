@@ -157,9 +157,12 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     processState.setLastApiCompletionTimestamp(clock.now())
   }
   if (way != null && fault != null && fault.kind == "auth" && reply.parts.length == 0) {
+    const held = signedWith(way)
     const why = way.refused(clock.now())
-    reply = retried(target, request, show, account, null, way.fresh ? signin.road(account, request.seat ?? "") : road)
-    fault = reply.fault
+    if (why == "" || signedWith(way) != held) {
+      reply = retried(target, request, show, account, null, way.fresh ? signin.road(account, request.seat ?? "") : road)
+      fault = reply.fault
+    }
     if (fault != null && fault.kind == "auth" && target.family == "openai") {
       reply.fault = { ...fault, message: `${fault.message}${openaiCallModel.recoveryWords(why == "")}` }
       return reply
@@ -461,6 +464,17 @@ function paused(waitMs: int, request: dialog.Request): bool uses screen, clock {
     clock.sleep(min(100, until - clock.now()))
   }
   return !stopped(request)
+}
+
+function signedWith(way: roadList.Way): string uses files, shell, secrets {
+  const headers = way.sign() catch {
+    return ""
+  }
+  let rows: string[] = []
+  for (const [name, value] of headers) {
+    rows.push(`${name}\n${value}`)
+  }
+  return rows.join("\n")
 }
 
 function retried(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, given: anthropicClient.Road): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
