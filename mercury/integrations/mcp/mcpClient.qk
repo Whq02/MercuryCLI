@@ -520,25 +520,29 @@ function deadlineLabel(ms: int): string {
   return textFormat.formatTimeLimit(ms)
 }
 
+function connectOnCarriedNode(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
+  const node = optionalAdapters.ensureCarried("node") catch (e: optionalAdapters.AdapterInstall) {
+    keep(failedConn(name, config, e.message))
+    return
+  }
+  let ready = config
+  ready.command = node
+  let env = config.env ?? new Map<string, string>()
+  const libraries = optionalAdapters.nodeLibraryPath()
+  if (libraries != null) {
+    env.set("LD_LIBRARY_PATH", libraries)
+  }
+  ready.env = env
+  connectStdio(name, ready)
+}
+
 function connectTransport(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
   if (mercuryServerConfig.isMercuryServer(name)) {
     keep(mercuryServer.served(name, config))
     return
   }
   if (name == mediaSettings.MEDIA_SERVER_NAME && config.extensionSource == mediaSettings.MEDIA_EXTENSION_ID) {
-    const node = optionalAdapters.ensureCarried("node") catch (e: optionalAdapters.AdapterInstall) {
-      keep(failedConn(name, config, e.message))
-      return
-    }
-    let ready = config
-    ready.command = node
-    let env = config.env ?? new Map<string, string>()
-    const libraries = optionalAdapters.nodeLibraryPath()
-    if (libraries != null) {
-      env.set("LD_LIBRARY_PATH", libraries)
-    }
-    ready.env = env
-    connectStdio(name, ready)
+    connectOnCarriedNode(name, config)
     return
   }
   const transport = mcpServerRecords.transportOf(config)
@@ -546,6 +550,11 @@ function connectTransport(name: string, config: mcpServerRecords.ServerConfig) u
     const refusal = stdioCommandSafety.mcpStdioCommandRefusal(name, config)
     if (refusal != null) {
       keep(failedConn(name, config, refusal))
+      return
+    }
+    const carried = optionalAdapters.carriedPack("node")?.entry ?? ""
+    if (carried != "" && config.command == carried) {
+      connectOnCarriedNode(name, config)
       return
     }
     connectStdio(name, config)
