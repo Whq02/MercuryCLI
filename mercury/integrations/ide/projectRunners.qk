@@ -470,13 +470,16 @@ function relIfUnder(root: string, p: string): string uses files {
   }
   const rel = paths.relative(filesPath.style(), root, p)
   if (rel != null && !rel.startsWith("..")) {
-    return rel
+    return rel == "." ? "" : rel
   }
   const real = files.realpath(root) catch {
     return p
   }
   const realRel = paths.relative(filesPath.style(), real, p)
-  return realRel != null && !realRel.startsWith("..") ? realRel : p
+  if (realRel != null && !realRel.startsWith("..")) {
+    return realRel == "." ? "" : realRel
+  }
+  return p
 }
 
 function failureMessage(lines: string[]): string {

@@ -76,7 +76,7 @@ function summarize(record: pythonTests.TestRunRecord, here: string): resultText.
     if (x.outcome != "failed" && x.outcome != "errored") {
       continue
     }
-    const where = x.file != null ? ` (${x.file}${x.line != null ? `:${x.line}` : ""})` : ""
+    const where = x.file != null && x.file != "" ? ` (${x.file}${x.line != null && x.line != 0 ? `:${x.line}` : ""})` : ""
     const said = (x.message ?? "").split("\n").filter(l => l.trim() != "")
     failures.push(`  ${x.id}${where}\n    ${said.slice(max(0, said.length - 2), said.length).join(" \u{b7} ").slice(0, 200)}`)
   }
