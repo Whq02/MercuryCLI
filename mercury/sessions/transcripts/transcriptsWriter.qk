@@ -32,13 +32,57 @@ function appendOnly(note: string): bool {
   return note.startsWith(`{"kind":"part",`) || note.startsWith(`{"kind":"queue",`) || note.startsWith(`{"kind":"fileHistory",`) || note.startsWith(`{"kind":"begin",`)
 }
 
-door function fault(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
+let writers: Map<string, int[]> = new Map()
+
+door function claimWriter(record: string): int {
+  let waiting = writers.get(record)
+  if (waiting == null) {
+    writers.set(record, [])
+    return 0
+  }
+  const ticket = jobs.signal()
+  waiting.push(ticket)
+  writers.set(record, waiting)
+  return ticket
+}
+
+door function releaseWriter(record: string) {
+  const waiting = writers.get(record) ?? []
+  writers.delete(record)
+  for (const ticket of waiting) jobs.wake(ticket)
+}
+
+door function takeTail(record: string): TailAt | null {
+  const held = tails.get(record)
+  tails.delete(record)
+  return held
+}
+
+door function keepTail(record: string, at: string, tail: Tail) {
+  if (at != "") tails.set(record, { at, tail })
+}
+
+function fault(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
   if (processState.isSessionPersistenceDisabled()) return ""
+  let ticket = claimWriter(record)
+  while (ticket != 0) {
+    clock.wait(ticket, clock.NO_DEADLINE)
+    ticket = claimWriter(record)
+  }
+  try {
+    return writeNotes(record, line, fold)
+  } finally {
+    releaseWriter(record)
+  }
+}
+
+function writeNotes(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
   const notes = line.split("\n")
   const multiple = notes.length > 1
   const part = !notes.some(note => !appendOnly(note))
   const closing = !multiple && line.startsWith(`{"kind":"end",`)
-  const held = part || closing || fold != null ? tails.get(record) : null
+  const priorTail = takeTail(record)
+  const held = part || closing || fold != null ? priorTail : null
   const current = held != null && held.at == standing(record) ? held.tail : null
   if ((part && (current != null || multiple)) || (closing && current != null && current.asksClear)) {
     let prior = ""
@@ -59,16 +103,10 @@ door function fault(record: string, line: string, fold?: foldResult.FoldResult):
     }
     if (!written.some(each => sealPart.isFoldBoundary(each) != null)) {
       const receipt = appended(record, written, true)
-      const at = receipt.at
-      if (at == "") {
-        tails.delete(record)
-      } else {
-        tails.set(record, { at, tail })
-      }
+      keepTail(record, receipt.at, tail)
       return receipt.fault
     }
   }
-  tails.delete(record)
   const had = files.notes(record) catch {
     files.NotFound => return "no such file or directory"
     files.Denied => return "permission denied"
@@ -114,9 +152,7 @@ door function fault(record: string, line: string, fold?: foldResult.FoldResult):
     if (multiple && batch.length > 0) {
       text += batch.join("\n") + "\n"
     }
-    if (receipt.at != "") {
-      tails.set(record, { at: receipt.at, tail })
-    }
+    keepTail(record, receipt.at, tail)
   }
   return ""
 }
