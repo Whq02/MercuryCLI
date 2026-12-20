@@ -29,7 +29,10 @@ const MARKS = 40
 const VAULT = 48
 const VAULT_SERIAL = 56
 const VAULT_INDEX = 64
-const HELD = 72
+const HOME = 72
+const GIVEN = 96
+const HOME_NAME = 120
+const HELD = 128
 const FOLDER = 0x100080
 const LISTING = 0x100081
 const KEEPING = 0x120081
@@ -684,7 +687,19 @@ function shut(fd: int, result: int): int {
   return result
 }
 
-function releaseReadParent(_h: int) {
+function releaseIdle(h: int) {
+  const kept = load(h + layout.WORKSPACE)
+  if (kept != 0) {
+    thaw(kept + HOME)
+    thaw(kept + GIVEN)
+  }
+}
+
+function thaw(slot: int) {
+  if (load(slot) != 0) {
+    rt_os.close(load(slot) - 1)
+    store(slot, 0)
+  }
 }
 
 function reading(h: int, path: int, size: int): int {
@@ -751,20 +766,57 @@ function stored(h: int, volume: int, file: int): bool {
   if (load(kept + VAULT) != 0 && load(kept + VAULT_SERIAL) == volume && (file < 0 || load(kept + VAULT_INDEX) == file)) {
     return true
   }
-  return named(h, load(h + rt_secrets.STORE), volume, file) || named(h, rt_winstore.root(h), volume, file)
+  const home = house(h, kept)
+  if (named(h, kept + HOME, home, volume, file)) {
+    return true
+  }
+  const given = load(h + rt_secrets.STORE)
+  return !(given > 0 && home > 0 && spelt(given, home)) && named(h, kept + GIVEN, given, volume, file)
 }
 
-function named(h: int, dir: int, volume: int, file: int): bool {
+function house(h: int, kept: int): int {
+  if (load(kept + HOME_NAME) == 0) {
+    const home = rt_winstore.root(h)
+    if (home <= 0) {
+      return home
+    }
+    store(kept + HOME_NAME, home)
+  }
+  return load(kept + HOME_NAME)
+}
+
+function named(h: int, slot: int, dir: int, volume: int, file: int): bool {
+  if (load(slot) != 0) {
+    return load(slot + 8) == volume && (file < 0 || load(slot + 16) == file)
+  }
   if (dir <= 0) {
     return false
   }
   const block = rt_heap.alloc(h, BLOCK)
-  const fd = rooted(h, block, dir + layout.TEXT)
+  const held = load(h + rt_job.STATE) == 0 ? REFUSED : frozen(h, block, dir + layout.TEXT)
+  if (held >= 0) {
+    store(slot, held + 1)
+    store(slot + 8, serial(block))
+    store(slot + 16, index(block))
+  }
+  const fd = held >= 0 || held == MISSING ? held : rooted(h, block, dir + layout.TEXT)
   if (fd < 0) {
     return false
   }
-  rt_os.close(fd)
+  if (held < 0) {
+    rt_os.close(fd)
+  }
   return serial(block) == volume && (file < 0 || index(block) == file)
+}
+
+function frozen(h: int, block: int, raw: int): int {
+  const wide = rt_os.pathName(h, raw)
+  if (wide == 0) return MISSING
+  const fd = syscall(CREATE_FILE, wide, FOLDER, 3, 0, 3, 0x2200000, 0)
+  if (fd == -1) {
+    return missing()
+  }
+  return describe(block, fd) && (load(block + INFO) & 0x410) == 0x10 ? fd : shut(fd, NOT_FOLDER)
 }
 
 function appendIn(h: int, root: int, relative: int, text: int): int {

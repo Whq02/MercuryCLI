@@ -1007,7 +1007,7 @@ function idle(h: int, state: int): int {
     const left = rt_clock.remaining(h, soonest)
     let wait = left < 0 ? 0 : count == 1 || left < SLICE ? left : SLICE
     if (wait > 0) {
-      rt_ospath.releaseReadParent(h)
+      rt_ospath.releaseIdle(h)
       if (rt_heap.trimIdle(h) != 0) { wait = 0 }
     }
     let group = 0

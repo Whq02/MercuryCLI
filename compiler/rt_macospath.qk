@@ -36,7 +36,7 @@ function away(h: int, fd: int, path: int): bool {
   return rt_safeopen.away(h, 0, fd, path)
 }
 
-function releaseReadParent(h: int) {
+function releaseIdle(h: int) {
   rt_safeopen.releaseParent(load(h + layout.WORKSPACE))
 }
 
