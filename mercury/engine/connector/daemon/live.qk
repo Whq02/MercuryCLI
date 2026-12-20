@@ -156,7 +156,13 @@ function takeTail(mut s: State, tail: seatProjections.SessionTailV1) {
 }
 
 function turnFacts(s: State): seatLive.LiveTurnFactsV1 {
+  let hooks: Map<string, hookWait.HookWait> = new Map()
+  for (const [id, entry] of s.progress) {
+    const hook = entry.hookWait
+    if (hook != null) hooks.set(id, hook)
+  }
   return {
+    hooks,
     replyChars: max(0, s.turnChars - s.thinkingChars),
     thinkingChars: s.thinkingChars,
     thinkingBlocks: s.thinkingBlocks,

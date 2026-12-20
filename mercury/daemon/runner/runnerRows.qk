@@ -166,20 +166,27 @@ function latestLineOf(text: string): string | null {
   return null
 }
 
-door function toolUpdate(callId: string, source: "shell" | "powershell", output: string, elapsedS: int, lines: int, bytes: int | null, budgetMs: int, now: int) {
-  if (!armed) {
-    return
-  }
-  const key = `${session} ${callId}`
+door function updateTick(key: string, now: int, shellOutput: bool, minimum: int): int {
   const state = updates.get(key)
-  if (state != null && now - state.lastEmitMs < TOOL_UPDATE_BEAT_MS) {
-    return
-  }
-  while (updates.size >= TOOL_UPDATE_MAP_CAP) {
-    updates.delete([...updates.keys()][0])
-  }
-  const tick = (state == null ? 0 : state.tick) + 1
-  updates.set(key, { lastEmitMs: now, tick })
+  if (shellOutput && state != null && now - state.lastEmitMs < TOOL_UPDATE_BEAT_MS) return 0
+  if (state == null && updates.size >= TOOL_UPDATE_MAP_CAP) updates.delete([...updates.keys()][0])
+  const tick = max(minimum, (state?.tick ?? 0) + 1)
+  updates.set(key, { lastEmitMs: shellOutput ? now : 0, tick })
+  return tick
+}
+
+door function hookUpdate(callId: string, hook: hookWait.HookWait | null, now: int) {
+  const f = flight
+  if (!armed || f == null) return
+  const tick = updateTick(`${session} ${callId}`, now, false, 1)
+  const row = project.toolUpdateRow(scopeOf(session, f.turn), { callId, tick, source: "hook", hook, line: null, elapsedS: null, lines: null, bytes: null, budgetMs: null })
+  emitRow(rows, project.stamp(row, now))
+}
+
+door function toolUpdate(callId: string, source: "shell" | "powershell", output: string, elapsedS: int, lines: int, bytes: int | null, budgetMs: int, now: int) {
+  if (!armed) return
+  const tick = updateTick(`${session} ${callId}`, now, true, 1)
+  if (tick == 0) return
   emitRow(rows, project.stamp(project.toolUpdateRow(crewScope(session, flight, ""), { callId, tick, source, line: latestLineOf(output), elapsedS, lines, bytes, budgetMs }), now))
 }
 
@@ -441,7 +448,7 @@ door function evalUpdate(id: string, status: bridgeProgress.Live, now: int) {
     return
   }
   const scope = crewScope(session, flight, "")
-  const row = project.toolUpdateRow(scope, { callId: id, tick: status.tick, source: "eval", line: latestLineOf(status.tail), elapsedS: (now - status.start) / 1000, lines: null, bytes: null, budgetMs: status.limit > 0 ? status.limit : null })
+  const row = project.toolUpdateRow(scope, { callId: id, tick: updateTick(`${session} ${id}`, now, false, status.tick), source: "eval", line: latestLineOf(status.tail), elapsedS: (now - status.start) / 1000, lines: null, bytes: null, budgetMs: status.limit > 0 ? status.limit : null })
   emitRow(rows, project.stamp(row, now))
 }
 

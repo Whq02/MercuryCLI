@@ -13,6 +13,20 @@ function hookWaitSeconds(atLeast: int, sinceMs: int, nowMs: int): int {
   return math.max(atLeast, (nowMs - sinceMs) / 1000)
 }
 
+function frame(wait: HookWait, now: int): hookProgress.HookProgress {
+  const elapsed = hookWaitSeconds(0, wait.sinceMs, now)
+  const line = elapsed > 0 ? hookWaitWords(wait, now) : null
+  return hookRows.hookProgressMessage(wait.event, wait.names[0], elapsed > 0 ? "waiting" : "running", wait.names.length, wait.timeoutS, elapsed, line)
+}
+
+function activeLine(waits: (HookWait | null)[], now: int): string | null {
+  let frames: (hookProgress.HookProgress | null)[] = []
+  for (const wait of waits) {
+    if (wait != null && wait.event == "tool.after") frames.push(frame(wait, now))
+  }
+  return hookWaitLineOf(frames)
+}
+
 function hookWaitLineOf(frames: (hookProgress.HookProgress | null)[]): string | null {
   for (let index = frames.length - 1; index >= 0; index -= 1) {
     const data = frames[index]

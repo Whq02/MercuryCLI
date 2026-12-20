@@ -151,7 +151,8 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
     const figures = detail == "" ? "" : ThemedText.dimColor(head != "" ? ` \u{b7} ${detail}` : detail)
     return [wrap.clip((sessionAccentState.isCritterShown() ? lead : click.bare(lead, VERB_CLICK)) + figures, columns, "\u{2026}")]
   }
-  const plan = spinnerHud.planSpinnerHud({ mode: l.mode, message, columns, verbose: tail?.verbose == true, still, suffixText: "", timerText: words.clock, tokensText: words.count, attentionText: words.promise, effectiveElapsedMs: elapsedMs, otps, wasStacked: wasStacked(l.began) }, wanted => stripHeight.turnStripLines(l.began, wanted))
+  const suffixText = hookWait.activeLine(l.running.map(id => l.hooks.get(id)), now) ?? ""
+  const plan = spinnerHud.planSpinnerHud({ mode: l.mode, message, columns, verbose: tail?.verbose == true, still, suffixText, timerText: words.clock, tokensText: words.count, attentionText: words.promise, effectiveElapsedMs: elapsedMs, otps, wasStacked: wasStacked(l.began) }, wanted => stripHeight.turnStripLines(l.began, wanted))
   noteStacked(l.began, plan.stacked)
   const attention = attentionIntensity(l, now, reduced)
   const tinted = attention > 0 ? themeTheme.lerpHex(messageColor, theme.warning, attention) : messageColor
@@ -162,6 +163,10 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
     const shown = plan.ordered.map(segment => segment.text).join(" \u{b7} ")
     const rate = plan.showOtps ? ThemedText.dimColor(plan.ordered.length > 0 ? " \u{b7} " : "") + color.paint(plan.otpsText, useMercuryTokens.tokens().textSecondary) : ""
     figures = ThemedText.dimColor(`(${shown}`) + rate + ThemedText.dimColor(")")
+  }
+  if (suffixText != "") {
+    const suffix = (plan.secondRow ? "" : "\u{b7} ") + suffixText + (plan.metaVisible ? " " : "")
+    figures = ThemedText.dimColor(suffix) + figures
   }
   const head = (sessionAccentState.isCritterShown() ? glyph + painted : click.bare(glyph + painted, VERB_CLICK)) + " "
   let rows: string[] = inWorkCapsule ? [] : [""]

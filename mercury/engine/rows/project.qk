@@ -1,6 +1,6 @@
 type RowScope = { session_id: string, turn: int, parent_call_id: string }
 
-type ToolUpdateFacts = { callId: string, tick: int, source: "shell" | "powershell" | "eval", line: string | null, elapsedS: int | null, lines: int | null, bytes: int | null, budgetMs: int | null }
+type ToolUpdateFacts = { callId: string, tick: int, source: "shell" | "powershell" | "eval" | "hook", hook?: hookWait.HookWait, line: string | null, elapsedS: int | null, lines: int | null, bytes: int | null, budgetMs: int | null }
 
 type SessionFacts = { version: string, build: string, resumeOf: string, cwd: string, model: string, mode: string, tools: string[], mcpServers: json.Value[], commands: string[], agents: string[], skills: string[], extensions: json.Value[], toolsWithheld?: json.Value[] }
 
@@ -119,6 +119,10 @@ function toolUpdateRow(scope: RowScope, facts: ToolUpdateFacts): json.Value {
   fields.set("call_id", jsonvalue.text(facts.callId))
   fields.set("tick", jsonvalue.number(facts.tick))
   fields.set("source", jsonvalue.text(facts.source))
+  const hook = facts.hook
+  if (hook != null) {
+    fields.set("hook_wait", { kind: "map", map: { event: jsonvalue.text(hook.event), names: texts(hook.names), sinceMs: jsonvalue.number(hook.sinceMs), timeoutS: jsonvalue.number(hook.timeoutS) } })
+  }
   const line = facts.line
   if (line != null) {
     fields.set("line", jsonvalue.text(line))

@@ -22,6 +22,34 @@ function unreadHookSettings(scope: sessionHooks.HookScope, settings: hooksConfig
   return lines
 }
 
+function publishWait(callId: string, wait: hookWait.HookWait | null, now: int) {
+  if (runnerRows.isArmed()) {
+    runnerRows.hookUpdate(callId, wait, now)
+  } else {
+    chat.hookWaiting(callId, wait)
+  }
+}
+
+function runToolHooks(callId: string, prepared: hookFire.PreparedHooks): hookFire.HookFireResult uses files, shell, clock, random, screen, network, secrets {
+  let names: string[] = []
+  let timeoutS = 0
+  if (prepared.options.scope.crewmateId == "") {
+    for (let i = 0; i < prepared.matched.length; i += 1) {
+      const entry = prepared.matched[i].entry
+      if (!entry.background && !entry.wake) {
+        names.push(prepared.names[i])
+        timeoutS = max(timeoutS, prepared.timeoutsS[i])
+      }
+    }
+  }
+  if (names.length == 0) return hookFire.runPrepared(prepared)
+  const sinceMs = clock.now()
+  publishWait(callId, { event: prepared.event, names, sinceMs, timeoutS }, sinceMs)
+  const result = hookFire.runPrepared(prepared)
+  publishWait(callId, null, clock.now())
+  return result
+}
+
 function beforeToolHooks(tool: string, callId: string, input: json.Value, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random, screen, network, secrets {
   const scope = hookFire.scopeOf(seat)
   const settings = hooksConfigSnapshot.hooksSnapshot()
@@ -33,7 +61,7 @@ function beforeToolHooks(tool: string, callId: string, input: json.Value, seat: 
   fields.set("input", input)
   fields.set("call_id", callId)
   const prepared = hookFire.prepareHooks("tool.before", fields, { scope, budgetMs: 0, permissionMode, crewmateType: "" }, settings)
-  return hookFire.runPrepared(prepared)
+  return runToolHooks(callId, prepared)
 }
 
 function afterToolHooks(tool: string, callId: string, input: json.Value, result: dialog.Part, wallMs: int, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random, screen, network, secrets {
@@ -51,7 +79,8 @@ function afterToolHooks(tool: string, callId: string, input: json.Value, result:
   }
   fields.set("cut", false)
   fields.set("wall_ms", wallMs > 0 ? wallMs : 0)
-  return hookFire.fireHooks("tool.after", fields, { scope, budgetMs: 0, permissionMode, crewmateType: "" })
+  const prepared = hookFire.prepareHooks("tool.after", fields, { scope, budgetMs: 0, permissionMode, crewmateType: "" })
+  return runToolHooks(callId, prepared)
 }
 
 function permissionDecidedHooks(tool: string, callId: string, input: json.Value, decision: string, by: string, reason: string, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random, screen, network, secrets {

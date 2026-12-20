@@ -31,6 +31,7 @@ type SeatStatusV1 = {
 type LostLineV1 = { text: string, atMs: int }
 
 type LiveTurnFactsV1 = {
+  hooks: Map<string, hookWait.HookWait>,
   replyChars: int,
   thinkingChars: int,
   thinkingBlocks?: int,
@@ -40,6 +41,6 @@ type LiveTurnFactsV1 = {
   wait: json.Value
 }
 
-const IDLE_TURN_FACTS: LiveTurnFactsV1 = { replyChars: 0, thinkingChars: 0, wireOutputTokens: null, firstByteAtMs: null, wait: null }
+const IDLE_TURN_FACTS: LiveTurnFactsV1 = { hooks: {}, replyChars: 0, thinkingChars: 0, wireOutputTokens: null, firstByteAtMs: null, wait: null }
 
 const IDLE_LIVE: SessionLiveV1 = { inFlight: false, phase: "idle", agentsWaiting: 0, inProgressToolUseIDs: [], toolStartedAtMs: {}, turnStartedAtMs: null, calls: {} }

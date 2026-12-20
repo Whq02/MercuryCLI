@@ -1514,6 +1514,15 @@ door function crewViewed(): bool {
   return true
 }
 
+door function hookWaiting(callId: string, wait: hookWait.HookWait | null) {
+  if (app == null) return
+  if (wait == null) {
+    app.state.live.hooks.delete(callId)
+  } else {
+    app.state.live.hooks.set(callId, wait)
+  }
+}
+
 door function running(call: dialog.Part) {
   if (app != null) {
     let live = app.state.live

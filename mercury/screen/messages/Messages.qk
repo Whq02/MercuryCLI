@@ -12,7 +12,7 @@ type Row =
   | { kind: "fold", text: string }
   | { kind: "thinking", texts: string[], signed: bool, redacted: bool, live: bool, seq: int }
   | { kind: "reply", at: int | null, text: string, live: bool, withheld: bool, model: string, replyTo: json.Value }
-  | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool, started: int, withheld: bool }
+  | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool, started: int, hook?: hookWait.HookWait, withheld: bool }
   | { kind: "group", at: int | null, group: collapseReadSearch.CollapsedReadSearchGroup, withheld: bool }
   | { kind: "receipt", counts: turnReceipt.TurnReceiptCounts, delta: int | null, withheld: bool }
   | { kind: "output", text: string }
@@ -492,7 +492,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           turnReceipt.countToolUse(tally, part.id, part.name)
           const result = results.get(part.id)
           if (grouped.length == 0 || !grouped.some(member => dialog.idOf(member.call) == part.id)) {
-            w.rows.push({ kind: "call", at: turn.at, call: part, result, running: live.running.includes(part.id), started: streamToScreen.since(live, part.id), withheld: false })
+            w.rows.push({ kind: "call", at: turn.at, call: part, result, running: live.running.includes(part.id), started: streamToScreen.since(live, part.id), hook: live.hooks.get(part.id), withheld: false })
             w.work = w.rows.length - 1
           } else if (dialog.idOf(grouped[0].call) == part.id) {
             w.rows.push({ kind: "crewgroup", at: turn.at, members: grouped, withheld: false })
@@ -564,7 +564,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       }
       const grouped: CrewCall[] = verbose ? [] : groupedCrewCalls(liveCalls.filter(call => live.blocks.some(other => other.kind == "call" && other.id == dialog.idOf(call) && other.round == block.round)), results)
       if (grouped.length == 0 || !grouped.some(member => dialog.idOf(member.call) == block.id)) {
-        w.rows.push({ kind: "call", at: liveAt, call: called, result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id), withheld: false })
+        w.rows.push({ kind: "call", at: liveAt, call: called, result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id), hook: live.hooks.get(block.id), withheld: false })
       } else if (dialog.idOf(grouped[0].call) == block.id) {
         w.rows.push({ kind: "crewgroup", at: liveAt, members: grouped, withheld: false })
       }
@@ -1013,7 +1013,7 @@ function disclose(mut w: Walk, target: int) {
     case "reply":
       w.rows[target] = { kind: "reply", at: row.at, text: row.text, live: row.live, withheld: true, model: row.model, replyTo: row.replyTo }
     case "call":
-      w.rows[target] = { kind: "call", at: row.at, call: row.call, result: row.result, running: row.running, started: row.started, withheld: true }
+      w.rows[target] = { ...row, withheld: true }
     case "crewgroup":
       w.rows[target] = { kind: "crewgroup", at: row.at, members: row.members, withheld: true }
     case "receipt":
@@ -1189,7 +1189,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
       const asked = row.result == null && state.composer.asks.some(ask => ask.callId == dialog.idOf(row.call))
       const backgroundChord = !transcriptScreen && row.running && dialog.nameOf(row.call) == "Bash" ? interruptKeys.backgroundHintChord(state) : null
-      body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running && !asked, queued: asked, startedAt: row.started, now, sessionModel: state.model, crewmate: dialog.nameOf(row.call) == "Crewmate" && row.running ? crewmateOfCall(state, dialog.idOf(row.call)) : null, backgroundChord, waitingFor: row.result == null && !row.running && !asked ? inProgressNames(state.live, dialog.idOf(row.call)) : [] }, plate, expanded, width)
+      body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, hook: row.hook, running: row.running && !asked, queued: asked, startedAt: row.started, now, sessionModel: state.model, crewmate: dialog.nameOf(row.call) == "Crewmate" && row.running ? crewmateOfCall(state, dialog.idOf(row.call)) : null, backgroundChord, waitingFor: row.result == null && !row.running && !asked ? inProgressNames(state.live, dialog.idOf(row.call)) : [] }, plate, expanded, width)
       skip = wrap.width(plate) + 2
       const result = row.result
       if (result != null) {

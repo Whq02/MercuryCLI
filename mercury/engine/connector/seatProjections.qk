@@ -156,6 +156,7 @@ type SessionProgressEntryV1 = {
   toolUseID: string,
   dataType: string,
   seq: int,
+  hookWait?: hookWait.HookWait,
   latestLine?: string,
   elapsedTimeSeconds?: int,
   totalLines?: int,
