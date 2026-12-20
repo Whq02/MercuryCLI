@@ -224,7 +224,9 @@ function grokSignIn(path: string) uses files, shell, secrets {
   const text = files.read(path) catch {
     return
   }
-  xaiOauth.takenOver(text)
+  if (xaiOauth.takenOver(text) && wirecore.text(wirecore.parse(text), "preferredSource") == "api-key") {
+    xaiOauth.preferKey(true) catch { }
+  }
 }
 
 function googleSignIn(path: string) uses files, shell, secrets {

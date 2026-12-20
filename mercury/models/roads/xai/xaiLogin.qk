@@ -14,8 +14,15 @@ function storeXaiApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, 
   } else {
     note = `${listed.models.length} chat ${listed.models.length == 1 ? "model" : "models"} listed`
   }
+  const before = xaiOauth.preferred()
+  try {
+    xaiOauth.preferKey(true)
+  } catch {
+    return { ok: false, stored: false, receipt: "Could not store the key: the sign-in store cannot be updated" }
+  }
   const trouble = signin.kept("xai", key)
   if (trouble != "") {
+    xaiOauth.preferKey(before) catch { }
     return { ok: false, stored: false, receipt: `Could not store the key: ${safe(trouble)}` }
   }
   const shadow = signin.shadowOf(["XAI_API_KEY"]) != "" ? " (XAI_API_KEY is set and overrides this stored key.)" : ""
