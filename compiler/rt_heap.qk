@@ -33,7 +33,7 @@ const MAPPED = 0x4000000000000000
 function begin(): int {
   const h = rt_os.reserve(BIG)
   if (h == 0) {
-    rt_fail.stop(4)
+    return rt_fail.depleted()
   }
   store(h + layout.HELD, BIG)
   store(h + layout.NEXT, h + START)
@@ -496,6 +496,9 @@ function tell(text: int): int {
 }
 
 function full(h: int, size: int): int {
+  if (rt_fault.handler(h) != 0 || load(h + rt_arena.TEAM) > 0) {
+    return rt_fault.exhausted(h)
+  }
   const cap = load(h + layout.CAP)
   const held = load(h + layout.HELD)
   if (cap == NONE) {
@@ -568,6 +571,9 @@ function limited(h: int, bytes: int): int {
   }
   room(h)
   if (load(h + layout.GIVEN) == 0) {
+    if (bytes != 0 && bytes < load(h + layout.HELD) && rt_fault.handler(h) != 0) {
+      return rt_fault.exhausted(h)
+    }
     store(h + layout.CAP, bytes == 0 ? NONE : bytes)
   }
   return room(h) < 0 ? full(h, 0) : 0

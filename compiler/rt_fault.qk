@@ -50,6 +50,25 @@ function raise(h: int, what: int, pc: int, sp: int): int {
   return thrown(h, what, place(h, pc, sp))
 }
 
+function handler(h: int): int {
+  const state = load(h + rt_job.STATE)
+  if (state == 0 || load(state + rt_job.LAND) == 0 || able() == 0 || load(state + rt_job.FAULTS) == 0) {
+    return 0
+  }
+  const task = load(state + rt_job.CURRENT)
+  return task == 0 || task == load(state + rt_job.ROOT) ? 0 : state
+}
+
+function exhausted(h: int): int {
+  const state = handler(h)
+  if (state != 0) {
+    rt_job.rescue(h, state)
+  } else if (load(h + rt_arena.TEAM) <= 0) {
+    return rt_fail.depleted()
+  }
+  return raise(h, literal("out of memory"), 0, sp())
+}
+
 function thrown(h: int, what: int, at: int): int {
   const task = load(h + rt_arena.TEAM)
   if (task > 0) {
@@ -57,11 +76,11 @@ function thrown(h: int, what: int, at: int): int {
     store(task + rt_arena.PLACE, at)
     return land(task + rt_arena.ESCAPE, 1)
   }
-  const state = load(h + rt_job.STATE)
-  const buf = state == 0 ? 0 : load(state + rt_job.LAND)
-  if (buf == 0 || able() == 0 || load(state + rt_job.FAULTS) == 0 || load(state + rt_job.CURRENT) == load(state + rt_job.ROOT)) {
+  const state = handler(h)
+  if (state == 0) {
     return ended(h, what, at)
   }
+  const buf = load(state + rt_job.LAND)
   rt_job.faulted(h, state, what, at)
   return land(buf, 1)
 }
