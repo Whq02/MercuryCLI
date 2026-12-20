@@ -38,6 +38,7 @@ function showSetupScreens(allowSovereign: bool): string uses files, shell, scree
         null
       }
       if (inside == null && screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+        earlyInput.captureBeforeFirstScreen()
         screen.write(enterSetup())
         const approved = projectSettingsCard(cwd, changes)
         screen.write(leaveSetup())
@@ -68,6 +69,7 @@ function settingsFaultsAtLaunch(): string uses files, shell, screen, clock {
   if (!screen.raw(shutdownRestoration.cleanupTerminalModes())) {
     return "continue"
   }
+  earlyInput.captureBeforeFirstScreen()
   screen.write(enterSetup())
   const chosen = InvalidSettingsDialog.InvalidSettingsDialog(errors, removals.length > 0)
   screen.write(leaveSetup())
@@ -225,6 +227,7 @@ function launchCards(allowSovereign: bool): string uses files, shell, screen, cl
   const suppressed = settings.hasSkipSovereignConsentPrompt()
   let ending = "done"
   if ((keyNew || (bypassArmed && !suppressed)) && oasisBg.openTerminal(shutdownRestoration.cleanupTerminalModes())) {
+    earlyInput.captureBeforeFirstScreen()
     screen.write(enterSetup())
     oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
     if (keyNew && !keyApprovalCard(tail)) {

@@ -1,4 +1,19 @@
 let capturedBuffer = ""
+let firstScreen = true
+
+door function captureBeforeFirstScreen() uses screen {
+  if (!firstScreen) return
+  firstScreen = false
+  let chunk = screen.keys(0)
+  while (chunk != null && chunk != "") {
+    capturedBuffer = readEarlyChunk(capturedBuffer, chunk)
+    chunk = screen.keys(0)
+  }
+}
+
+door function openingDraft(): string {
+  return capturedBuffer.trim()
+}
 
 function lastCharacterLength(text: string): int {
   if (text == "") {

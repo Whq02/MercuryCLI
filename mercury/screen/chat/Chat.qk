@@ -720,6 +720,8 @@ function prepareRoot(past: transcriptReader.Past | null = null, dir: string = ""
   state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", cwd)
   state.branch = dir == "" || dir == filesCwd.getCwd("") ? branch() : ""
   if (past == null) {
+    const typed = earlyInput.openingDraft()
+    if (typed != "") state.composer = pendingInput.initSession(state.composer, null, typed)
     state.homeFacts = MercuryHome.firstFacts(selector, cwd)
   } else {
     showHistory(state, past, selector)
@@ -777,7 +779,8 @@ function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState u
   state.permissionMode = permissionContext.mode
   state.sovereignAvailable = permissionContext.isBypassPermissionsModeAvailable
   showHistory(state, transcriptReader.past(record), selector)
-  state.composer = pendingInput.initSession(state.composer, promptDraft.readDraftSync(promptDraft.owner()), earlyInput.consumeEarlyInput())
+  const initial = landing ? earlyInput.openingDraft() : earlyInput.consumeEarlyInput()
+  state.composer = pendingInput.initSession(state.composer, promptDraft.readDraftSync(promptDraft.owner()), initial)
   state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
   state.motion = motionGovernor.readMotion()
