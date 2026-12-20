@@ -328,7 +328,7 @@ function handle(id: int, fd: int, handler: int): int uses network, clock {
   const head = readHead(fd)
   if (head.ok) {
     if (head.method == "CONNECT") {
-      tunnel(id, fd, head)
+      connectTunnel(id, fd, head)
     } else {
       forward(id, fd, head)
     }
@@ -506,10 +506,17 @@ function hostPort(authority: string, port: int): Endpoint {
 
 type Endpoint = { host: string, port: int }
 
-function dial(id: int, target: string, at: Endpoint): int uses network, clock {
+function dial(id: int, fd: int, target: string, at: Endpoint, connect: bool): int uses network, clock {
   const host = bareHost(at.host)
+  const addresses = privateHost.metadataSafeAddresses(at.host) catch (e: fetchErrors.FetchRefused) {
+    refuse(id, fd, e.message.today, connect)
+    return -1
+  }
+  if (closing(id)) {
+    return -1
+  }
   try {
-    return network.open(host, at.port, CONNECT_LIMIT)
+    return tunnel.open(host, at.port, CONNECT_LIMIT, addresses, true)
   } catch (e: network.TimedOut) {
     unreachable(id, target, "ETIMEDOUT", clock.now())
   } catch (e: network.Unreachable) {
@@ -518,19 +525,14 @@ function dial(id: int, target: string, at: Endpoint): int uses network, clock {
   return -1
 }
 
-function tunnel(id: int, fd: int, head: Head) uses network, clock {
+function connectTunnel(id: int, fd: int, head: Head) uses network, clock {
   const at = hostPort(head.target, 443)
   const origin = at.port == 443 ? `https://${at.host.toLowerCase()}` : `https://${at.host.toLowerCase()}:${at.port}`
   arrived(id, origin)
-  const refusal = destination(at.host)
-  if (refusal != "") {
-    refuse(id, fd, refusal, true)
-    return
-  }
   if (closing(id)) {
     return
   }
-  const up = dial(id, origin, at)
+  const up = dial(id, fd, origin, at, true)
   if (up < 0) {
     return
   }
@@ -564,16 +566,11 @@ function forward(id: int, fd: int, head: Head) uses network, clock {
     refuse(id, fd, upgrade ? prompts.BROWSER_PROXY_UPGRADE_TARGET : prompts.BROWSER_PROXY_HTTP_ONLY, false)
     return
   }
-  const refusal = destination(parsed.host)
-  if (refusal != "") {
-    refuse(id, fd, refusal, false)
-    return
-  }
   if (closing(id)) {
     return
   }
   const at: Endpoint = { host: parsed.host, port: parsed.port == "" ? 80 : parseInt(parsed.port) ?? 80 }
-  const up = dial(id, head.target, at)
+  const up = dial(id, fd, head.target, at, false)
   if (up < 0) {
     return
   }

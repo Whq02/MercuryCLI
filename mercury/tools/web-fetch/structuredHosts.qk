@@ -302,7 +302,7 @@ function fetchApiEndpoint(source: string, apiUrl: string, accept: string, mode: 
   if (url == null) {
     return fallThrough(false)
   }
-  privateHost.metadataSafeAddresses(url)
+  const addresses = privateHost.metadataSafeAddresses(url.hostname)
   const key = `structured:${source}`
   const wait = fetchPacing.turn(key, interval(source))
   if (wait > 0) {
@@ -314,7 +314,7 @@ function fetchApiEndpoint(source: string, apiUrl: string, accept: string, mode: 
   }
   let response: network.Response = { status: 0, headers: new Map(), body: "" }
   try {
-    response = network.request({ method: "GET", url: apiUrl, headers, timeoutMs: 20000 })
+    response = network.request({ method: "GET", url: apiUrl, headers, timeoutMs: 20000 }, addresses)
   } catch (e: network.Unreachable | network.TimedOut | network.Untrusted | network.Closed) {
     return fallThrough(false)
   }
@@ -328,7 +328,7 @@ function fetchApiEndpoint(source: string, apiUrl: string, accept: string, mode: 
     const next = target == null ? "" : webUrl.href(target)
     const nextHost = target == null ? "unknown" : target.hostname
     if (target != null) {
-      privateHost.metadataSafeAddresses(target)
+      privateHost.metadataSafeAddresses(target.hostname)
     }
     if (next != "" && fetchTransport.permittedFetchRedirect(apiUrl, next)) {
       if (redirects >= MAX_API_REDIRECTS) {

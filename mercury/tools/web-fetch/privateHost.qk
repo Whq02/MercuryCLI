@@ -32,11 +32,26 @@ function metadataHost(hostname: string): bool {
   return metadataProxy.metadataHost(bare(hostname))
 }
 
-function metadataSafeAddresses(url: webUrl.Url) fails fetchErrors.FetchRefused {
-  const host = bare(url.hostname)
+function metadataSafeAddresses(hostname: string): string[] uses network fails fetchErrors.FetchRefused {
+  const host = bare(hostname)
   if (metadataHost(host)) {
     fail fetchErrors.FetchRefused { code: 403, message: fetchResultText.webFetchMetadataRefused(host) }
   }
+  if (isIP(host)) {
+    return [host]
+  }
+  const addresses = network.resolve(host) catch (e: network.Unreachable) {
+    fail fetchErrors.FetchRefused { code: 403, message: fetchResultText.metadataDnsFailed(host) }
+  }
+  for (const address of addresses) {
+    if (!isIP(address) || metadataHost(address)) {
+      fail fetchErrors.FetchRefused { code: 403, message: fetchResultText.metadataAddressRefused(host) }
+    }
+  }
+  if (addresses.length == 0) {
+    fail fetchErrors.FetchRefused { code: 403, message: fetchResultText.metadataAddressRefused(host) }
+  }
+  return addresses
 }
 
 function metadataRefusal(raw: string): string {
@@ -44,5 +59,5 @@ function metadataRefusal(raw: string): string {
   if (url == null) {
     return ""
   }
-  return metadataHost(url.hostname) ? fetchResultText.webFetchMetadataRefused(bare(url.hostname)).today : ""
+  return metadataHost(url.hostname) ? fetchResultText.webFetchMetadataRefused(url.hostname).today : ""
 }

@@ -481,10 +481,11 @@ function addresses(h: int, name: int): int {
   store(bag + 8, rt_text.make(h, 0))
   const area = rt_heap.alloc(h, 56)
   const at = name + layout.TEXT
-  if (quad(at, at + length, area)) {
-    addAddress(bag, area, 4)
-  } else if (sixteen(at, at + length, area)) {
-    addAddress(bag, area, 16)
+  const literal = area + 40
+  if (quad(at, at + length, literal)) {
+    addAddress(bag, literal, 4)
+  } else if (sixteen(at, at + length, literal)) {
+    addAddress(bag, literal, 16)
   } else {
     const found = rt_os.resolve(h, name, rt_clock.deadline(h, 10000), area, bag)
     if (found < 0) {

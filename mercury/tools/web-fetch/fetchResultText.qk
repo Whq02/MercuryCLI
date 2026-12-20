@@ -66,6 +66,14 @@ function webFetchEgressBlocked(domain: string): resultText.Pair {
   return resultText.format(webFetchResultWords.EGRESS_BLOCKED, [["domain", domain]])
 }
 
+function metadataDnsFailed(host: string): resultText.Pair {
+  return resultText.format(webFetchResultWords.METADATA_DNS_FAILED, [["host", host]])
+}
+
+function metadataAddressRefused(host: string): resultText.Pair {
+  return resultText.format(webFetchResultWords.METADATA_ADDRESS_REFUSED, [["host", host]])
+}
+
 function webFetchMetadataRefused(host: string): resultText.Pair {
   return resultText.format(webFetchResultWords.METADATA_REFUSED, [["host", host]])
 }

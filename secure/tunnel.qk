@@ -1,7 +1,37 @@
 type Way = { host: string, port: int, auth: string, secure: bool }
 
-function open(host: string, port: int, limitMs: int): int uses network fails Unreachable | TimedOut {
-  const via = way(host, port)
+function open(host: string, port: int, limitMs: int, addresses?: string[], direct: bool = false): int uses network fails Unreachable | TimedOut {
+  const via = direct ? null : way(host, port)
+  if (addresses == null) {
+    return reach(host, port, limitMs, via)
+  }
+  const until = network.now() + limitMs
+  for (let i = 0; i < addresses.length; i += 1) {
+    const address = addresses[i]
+    if (httpwire.address(address.includes(":") ? `[${address}]` : address) != 1) {
+      fail Unreachable { host, code: "EINVAL" }
+    }
+    const left = until - network.now()
+    if (left <= 0) {
+      fail TimedOut { ms: limitMs }
+    }
+    const last = i + 1 == addresses.length
+    try {
+      return reach(address, port, last || left <= 250 || via != null ? left : 250, via)
+    } catch (e: network.Unreachable) {
+      if (last) {
+        fail Unreachable { host, code: e.code }
+      }
+    } catch (e: network.TimedOut) {
+      if (last) {
+        fail TimedOut { ms: limitMs }
+      }
+    }
+  }
+  fail Unreachable { host, code: "ENOTFOUND" }
+}
+
+function reach(host: string, port: int, limitMs: int, via: Way | null): int uses network fails Unreachable | TimedOut {
   if (via == null) {
     return network.open(host, port, limitMs)
   }
@@ -10,7 +40,7 @@ function open(host: string, port: int, limitMs: int): int uses network fails Unr
   }
   const until = network.now() + limitMs
   const fd = network.open(via.host, via.port, limitMs)
-  const target = `${host}:${port}`
+  const target = host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`
   const credit = via.auth == "" ? "" : `Proxy-Authorization: Basic ${via.auth}\r\n`
   let reply: int[] = []
   try {

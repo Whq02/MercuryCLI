@@ -152,7 +152,7 @@ function authority(protocol: string, rest: string): Url | null {
 
 function host(raw: string): string {
   if (raw.startsWith("[")) {
-    return raw.endsWith("]") ? raw.toLowerCase() : ""
+    return raw.endsWith("]") ? webFetchRuleMatches.urlHost(raw.toLowerCase()) : ""
   }
   let decoded = ""
   let i = 0
@@ -175,7 +175,7 @@ function host(raw: string): string {
       return ""
     }
   }
-  return lower
+  return webFetchRuleMatches.urlHost(lower)
 }
 
 function normalizedPath(path: string): string {
