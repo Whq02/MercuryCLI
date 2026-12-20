@@ -126,7 +126,7 @@ function told(args: string, text: string, mut chatting: chat.Chatting): processS
 
 function directory(): string uses files, shell, clock, random, screen {
   const snap = crewProjection.resolveCrewSnapshot()
-  if (snap == null || snap.members.length == 0) {
+  if (snap.members.length == 0) {
     return "the crew directory is empty \u{2014} it fills as this session and attached agents register"
   }
   const picker = targetPicker.targetPickerRows(snap)

@@ -27,26 +27,24 @@ function assembleSessionGraph(): SessionGraph uses files, shell, clock, random, 
   let nodes: SessionGraphNode[] = []
   let edges: SessionGraphEdge[] = []
   const snap = crewProjection.resolveCrewSnapshot()
-  if (snap != null) {
-    let byWorktree: Map<string, string[]> = new Map()
-    for (const member of snap.members) {
-      let node: SessionGraphNode = { id: `agent:${member.agentId}`, kind: "agent", label: member.label, agentId: member.agentId }
-      const focus = member.focus
-      if (focus != null) {
-        node.focus = focus.label
-      }
-      addNode(nodes, node)
-      const worktree = member.worktreeRef
-      if (worktree != null && worktree != "") {
-        addNode(nodes, { id: `worktree:${worktree}`, kind: "worktree", label: worktree })
-        addEdge(edges, { kind: "worktree", from: `agent:${member.agentId}`, to: `worktree:${worktree}`, owner: member.presence.source })
-        byWorktree.set(worktree, (byWorktree.get(worktree) ?? []).concat([member.agentId]))
-      }
+  let byWorktree: Map<string, string[]> = new Map()
+  for (const member of snap.members) {
+    let node: SessionGraphNode = { id: `agent:${member.agentId}`, kind: "agent", label: member.label, agentId: member.agentId }
+    const focus = member.focus
+    if (focus != null) {
+      node.focus = focus.label
     }
-    for (const [worktree, agents] of byWorktree) {
-      for (let i = 1; i < agents.length; i += 1) {
-        addEdge(edges, { kind: "overlap", from: `agent:${agents[0]}`, to: `agent:${agents[i]}`, owner: `worktree:${worktree}` })
-      }
+    addNode(nodes, node)
+    const worktree = member.worktreeRef
+    if (worktree != null && worktree != "") {
+      addNode(nodes, { id: `worktree:${worktree}`, kind: "worktree", label: worktree })
+      addEdge(edges, { kind: "worktree", from: `agent:${member.agentId}`, to: `worktree:${worktree}`, owner: member.presence.source })
+      byWorktree.set(worktree, (byWorktree.get(worktree) ?? []).concat([member.agentId]))
+    }
+  }
+  for (const [worktree, agents] of byWorktree) {
+    for (let i = 1; i < agents.length; i += 1) {
+      addEdge(edges, { kind: "overlap", from: `agent:${agents[0]}`, to: `agent:${agents[i]}`, owner: `worktree:${worktree}` })
     }
   }
   for (const session of crewIdentity.listAgentSessions()) {

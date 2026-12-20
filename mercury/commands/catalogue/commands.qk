@@ -17,7 +17,6 @@ function isCommandEnabled(command: Command): bool uses files, shell {
   switch (command.name) {
     case "compact": return flagRegistry.flagEnabled("MERCURY_COMPACT")
     case "health": return flagRegistry.flagEnabled("MERCURY_HEALTH_COMMAND")
-    case "crew": return crewIdentity.crewDirectoryEnabled()
     case "logout": return flagRegistry.flagEnabled("MERCURY_LOGOUT_COMMAND")
     case "feedback": return flagRegistry.flagEnabled("MERCURY_FEEDBACK_COMMAND") && flagRegistry.flagEnabled("MERCURY_BUG_COMMAND") && !privacyLevel.isEssentialTrafficOnly()
     case "daemon": return flagRegistry.flagEnabled("MERCURY_DAEMON_UI")

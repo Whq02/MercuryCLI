@@ -248,9 +248,6 @@ function seatTurnSettled(settlement: SeatTurnSettlement) {
 }
 
 function attachExternalSeat(transport: ExternalSeatTransport, displayNameGiven: string | null): AttachedSeat uses files, shell, screen, network, clock, random, secrets fails AttachRefused {
-  if (!crewIdentity.crewDirectoryEnabled()) {
-    fail AttachRefused { message: "the crew directory is disabled (MERCURY_CREW_DIRECTORY=0)" }
-  }
   const handshake = transport.handshake() catch (e: TransportFailed) {
     fail AttachRefused { message: e.message }
   }
