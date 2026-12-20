@@ -210,9 +210,21 @@ function notice(agent: string, name: string, kind: "launched" | "joined" | "park
   crew.boardChanged()
 }
 
-function boundaryParts(seat: string): systemNotice.Notice[] uses files, shell, network, clock {
+function deliveredIds(parts: dialog.Part[]): string[] {
+  let seen: string[] = []
+  for (const part of parts) {
+    if (part.kind == "text" && part.attachment == "queued_command" && part.meta == true) {
+      for (const id of wirecore.list(part.fields ?? null, "boardEventIds")) {
+        if (id.kind == "string") seen.push(id.string)
+      }
+    }
+  }
+  return seen
+}
+
+function boundaryParts(seat: string, seen: string[] = []): systemNotice.Notice[] uses files, shell, network, clock {
   if (seat == "" && relayBoard.cloudSeat() != null) {
-    const told = relayBoard.remoteBoardBoundary([])
+    const told = relayBoard.remoteBoardBoundary(seen)
     if (told == null) {
       return []
     }
@@ -223,7 +235,7 @@ function boundaryParts(seat: string): systemNotice.Notice[] uses files, shell, n
     return []
   }
   const agent = agentOf(seat)
-  const packet = boardStore.boundary(agent, [])
+  const packet = boardStore.boundary(agent, seen)
   if (packet == null) {
     return []
   }

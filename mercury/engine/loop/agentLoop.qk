@@ -236,6 +236,8 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         results = results.concat(background.getBackgroundHookAttachments())
       }
       const cut = halted || crew.halted(request.seat ?? "")
+      const board = boardSeam.boundaryParts(seat)
+      results = results.concat(attachmentDrain.noticeParts(board, clock.now()))
       if (!cut) {
         results = results.concat(attachmentDrain.atToolBoundary(seat, reply.parts.some(part => part.kind == "call" && part.name == "Sleep"), awaitingReply))
       }
@@ -243,8 +245,6 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         request.tools = refreshedTools(request)
       }
       results = results.concat(turnAttachments.getAttachmentParts({ ...request, history: [...request.history, { role: "user", parts: results }] }, request.seat ?? "", null))
-      const board = boardSeam.boundaryParts(request.seat ?? "")
-      results = results.concat(attachmentDrain.noticeParts(board, clock.now()))
       if (guarded.endTurn) {
         let fields: Map<string, json.Value> = new Map()
         fields.set("toolUseID", guarded.stopToolUseID)
@@ -362,11 +362,11 @@ function boarded(mut request: dialog.Request) uses files, shell, network, clock 
   if (last < 0 || request.history[last].role != "user") {
     return
   }
-  const packets = boardSeam.boundaryParts(request.seat ?? "")
+  const parts = request.history[last].parts
+  const packets = boardSeam.boundaryParts(request.seat ?? "", boardSeam.deliveredIds(parts))
   if (packets.length == 0) {
     return
   }
-  const parts = request.history[last].parts
   let at = 0
   for (const part of parts) {
     if (part.kind != "text" || part.meta != true) {

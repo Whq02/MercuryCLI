@@ -15,15 +15,15 @@ function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null
   if (settleAt == 0) settleAt = now + SETTLE_WINDOW_MS
   if (now < settleAt && (crew.working() > 0 || shellTaskState.owned("").length > 0)) return null
   settleAt = 0
-  let parts: dialog.Part[] = []
-  let notices: systemNotice.Notice[] = []
+  let notices = boardSeam.leadWakeFree()
+  let parts = attachmentDrain.wakingNotices(notices, now)
   for (const note of pending) {
     const value = note.value
     if (value.kind == "notice") notices.push(value)
     parts = parts.concat(attachmentDrain.wakingParts(note, now))
   }
   commandQueue.remove(pending, now)
-  for (const note of noticed()) {
+  for (const note of crew.noted().map(entry => entry.notice).concat(shellTaskState.drain(""))) {
     notices.push(note)
     parts = parts.concat(attachmentDrain.wakingParts({ value: note, sentAt: now }, now))
   }
@@ -139,10 +139,6 @@ function nextUp(): runnerPorts.Queued | null uses clock {
     }
   }
   return runnerPorts.dequeue()
-}
-
-function noticed(): systemNotice.Notice[] uses files, clock {
-  return crew.news().concat(shellTaskState.drain(""))
 }
 
 function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, clock, random, secrets, memory {

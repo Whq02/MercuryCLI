@@ -349,6 +349,13 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     }
   }
   let calls: Map<string, dialog.Part> = new Map()
+  let byEvent: Map<string, crew.Line> = new Map()
+  if (board != null) {
+    for (const line of board) {
+      const id = line.eventId
+      if (id != null && line.posting == true) byEvent.set(id, line)
+    }
+  }
   let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, withheld: false, answer: -1, work: -1, described: new Map(), joined: new Map(), slots: new Map(), posted: new Set(), thoughts: 0, launchedAt }
   let tally = turnReceipt.emptyCounts()
   let noticed = 0
@@ -389,6 +396,11 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           } else if (part.attachment == "images_left_out" && fields != null) {
             advised.push({ kind: "notice", level: "warning", text: requestImages.imagesLeftOutNoticeLine(wirecore.number(fields, "count"), wirecore.number(fields, "images"), wirecore.number(fields, "sidePx")) })
           } else if (part.attachment == "queued_command" && fields != null) {
+            for (const id of wirecore.list(fields, "boardEventIds")) {
+              if (id.kind != "string") continue
+              const post = byEvent.get(id.string)
+              if (post != null) showPost(w, post, post.at)
+            }
             const queued = AttachmentMessage.queuedPrompt(fields, verbose)
             const from = w.rows.length
             const when = transcriptMessages.sentAtOf(fields) ?? turn.at
@@ -569,7 +581,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   if (retry != null) {
     w.rows.push({ kind: "retry", retry })
   }
-  const posts: crew.Line[] = follow && board != null ? board.filter(line => line.posting == true) : []
+  const posts: crew.Line[] = follow ? [...byEvent.values()] : []
   let sent = 0
   for (let rest = noticed; rest < notices.length; rest += 1) {
     const pending = notices[rest].pending
