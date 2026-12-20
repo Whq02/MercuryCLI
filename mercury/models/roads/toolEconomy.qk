@@ -291,7 +291,7 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
   const standing = latchAt(latchKey)
   const seats = decides || standing != null
   const model = decides || standing == null ? asked : standing.model
-  const fresh = deferralWire.deferralWireFormFor(model)
+  const fresh = deferralWire.formForRequest(request, model)
   let restoredMissingTools: string[] = []
   if (seats && standing != null && standing.model != model) {
     unlatch(latchKey)
