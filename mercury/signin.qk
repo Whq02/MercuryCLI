@@ -241,15 +241,24 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
     const minted = openrouterAccounts.mintedSecret()
     const expired = openrouterAccounts.mintedExpired()
     const sends = minted != null && !expired && !env
+    const activeSource = env ? "env" : sends ? "oauth" : saved ? "stored" : ""
+    const observed = openrouterUsageState.openrouterObservedKeyUsage()
+    const refusal = signInRefusal.readSignInRefusal("openrouter")
+    const failure = (source: string): string | null => {
+      if (refusal != null && source == activeSource) {
+        return signInRefusal.signInRefusalWords(refusal, "openrouter")
+      }
+      return observed.errorSource == source ? observed.lastError : null
+    }
     let ranked: Slot[] = []
     if (env && variable != null) {
-      ranked.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named), fingerprint: credentialIdentity.credentialFingerprint(named), ranked: true })
+      ranked.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named), fingerprint: credentialIdentity.credentialFingerprint(named), note: failure("env"), ranked: true })
     }
     if (minted != null) {
-      ranked.push({ kind: "oauth", label: "OAuth-minted key", identity: openrouterAccounts.mintedWords(), active: sends, tail: credentialIdentity.maskedKeyTail(minted), fingerprint: credentialIdentity.credentialFingerprint(minted), expired, note: expired ? openrouterAccounts.mintedExpiry() : env ? SHADOWED_BY_ENV : null, ranked: true })
+      ranked.push({ kind: "oauth", label: "OAuth-minted key", identity: openrouterAccounts.mintedWords(), active: sends, tail: credentialIdentity.maskedKeyTail(minted), fingerprint: credentialIdentity.credentialFingerprint(minted), expired, note: expired ? openrouterAccounts.mintedExpiry() : env ? SHADOWED_BY_ENV : failure("oauth"), ranked: true })
     }
     if (saved) {
-      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !env && !sends, tail: credentialIdentity.maskedKeyTail(stored), fingerprint: credentialIdentity.credentialFingerprint(stored), note: env ? SHADOWED_BY_ENV : sends ? "shadowed \u{2014} the OAuth-minted key wins" : null, ranked: true })
+      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !env && !sends, tail: credentialIdentity.maskedKeyTail(stored), fingerprint: credentialIdentity.credentialFingerprint(stored), note: env ? SHADOWED_BY_ENV : sends ? "shadowed \u{2014} the OAuth-minted key wins" : failure("stored"), ranked: true })
     }
     return ranked
   }
