@@ -54,6 +54,10 @@ function reasoningOnlyNoticeLine(outputLimit: string | null, again: bool, action
   return `${head}${again ? " again" : ""} \u{2014} ${action}`
 }
 
+function outputCeilingErrorLine(maxOutputTokens: int): string {
+  return `${PREFIX}: Mercury's response exceeded the ${maxOutputTokens} output token maximum. To configure this behavior, set the MERCURY_MAX_OUTPUT_TOKENS environment variable.`
+}
+
 function malformedStreamFrameText(frameType: string, missingField: string): string {
   return `the model stream returned a '${frameType}' frame without its '${missingField}' body \u{2014} the endpoint did not answer in the Anthropic stream shape this lane decodes, so the frame cannot be read`
 }

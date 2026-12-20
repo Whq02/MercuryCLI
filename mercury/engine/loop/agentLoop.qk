@@ -233,6 +233,11 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         }
         const settled = noToolReply.noToolReply(request, session, state, reply, turnId, refused)
         if (settled.kind == "end") {
+          if (settled.status == 0 && reply.stop == "max_tokens" && session.crew.name == crew.LEAD) {
+            turn.error = project.outcomeError(apiErrorRows.outputCeilingErrorLine(request.maxOutput > 0 ? request.maxOutput : wireParams.getMaxOutputTokensForModel(request.model)), "output_limit")
+            runnerPorts.recordFailure(turn.error)
+            return 1
+          }
           return settled.status
         }
         continue
@@ -271,11 +276,16 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         let fields: Map<string, json.Value> = new Map()
         fields.set("toolUseID", guarded.stopToolUseID)
         let cycle: json.Value[] = []
+        let tools: string[] = []
         const detected = guarded.cycle
         if (detected != null) {
           for (const tool of detected.tools) {
             cycle.push(tool)
+            tools.push(tool)
           }
+        }
+        if (session.crew.name == crew.LEAD) {
+          budgetGuard.reach("loop_stopped", guarded.stopText, tools)
         }
         fields.set("cycle", { kind: "list", list: cycle })
         fields.set("message", guarded.stopText)
