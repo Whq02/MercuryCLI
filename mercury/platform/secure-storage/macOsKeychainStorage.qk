@@ -2,8 +2,11 @@ const KEYCHAIN_CACHE_TTL_NS = 30000000000
 const SECURITY_MS = 10000
 const STDIN_LINE_LIMIT = 4096 - 64
 
-let cachedData: Map<string, string> | null = null
-let cachedAt = 0
+type Looked = { failed: bool, raw: string | null }
+
+type Held = { raw: string | null, at: int }
+
+let held: Map<string, Held> = new Map()
 
 function runSecurity(args: string[], input: string | null): int uses files, shell {
   if (!authPortable.keychainReachable()) {
@@ -25,18 +28,21 @@ function runSecurity(args: string[], input: string | null): int uses files, shel
   }
 }
 
-function readKeychainServiceSync(service: string): string | null uses files, shell {
+function lookup(service: string): Looked uses files, shell {
   if (!authPortable.keychainReachable()) {
-    return null
+    return { failed: false, raw: null }
   }
   const ran = shell.run(["security", "find-generic-password", "-a", authPortable.getUsername(), "-w", "-s", service], { timeout: SECURITY_MS, env: subprocessEnv.subprocessEnv(false) }) catch {
-    return null
+    return { failed: true, raw: null }
+  }
+  if (ran.code != 0) {
+    return { failed: ran.code != 44, raw: null }
   }
   const trimmed = ran.stdout.trim()
-  return ran.code == 0 && trimmed != "" ? trimmed : null
+  return { failed: false, raw: trimmed == "" ? null : trimmed }
 }
 
-function writeKeychainService(service: string, value: string): bool uses files, shell {
+function store(service: string, value: string): bool uses files, shell {
   const user = authPortable.getUsername()
   const hex = hash.hexOf(value.bytes())
   const line = `add-generic-password -U -a "${user}" -s "${service}" -X ${hex}\n`
@@ -46,9 +52,39 @@ function writeKeychainService(service: string, value: string): bool uses files, 
   return runSecurity(["add-generic-password", "-U", "-a", user, "-s", service, "-X", hex], null) == 0
 }
 
-function deleteKeychainService(service: string): bool uses files, shell {
+function erase(service: string): bool uses files, shell {
   const code = runSecurity(["delete-generic-password", "-a", authPortable.getUsername(), "-s", service], null)
   return code == 0 || code == 44
+}
+
+door function readKeychainServiceSync(service: string): string | null uses files, shell {
+  const now = clock.ticks()
+  const known = held.get(service)
+  if (known != null && now - known.at < KEYCHAIN_CACHE_TTL_NS) {
+    return known.raw
+  }
+  const looked = lookup(service)
+  const raw = looked.failed && known != null ? known.raw : looked.raw
+  held.set(service, { raw, at: now })
+  return raw
+}
+
+door function writeKeychainService(service: string, value: string): bool uses files, shell {
+  held.delete(service)
+  if (!store(service, value)) {
+    return false
+  }
+  held.set(service, { raw: value, at: clock.ticks() })
+  return true
+}
+
+door function deleteKeychainService(service: string): bool uses files, shell {
+  held.delete(service)
+  if (!erase(service)) {
+    return false
+  }
+  held.set(service, { raw: null, at: clock.ticks() })
+  return true
 }
 
 function parsedData(raw: string): Map<string, string> | null {
@@ -76,29 +112,23 @@ function storedData(service: string): Map<string, string> | null uses files, she
   return raw == null ? null : parsedData(raw)
 }
 
-door function read(): Map<string, string> | null uses files, shell {
-  const now = clock.ticks()
-  if (cachedAt != 0 && now - cachedAt < KEYCHAIN_CACHE_TTL_NS) {
-    return cachedData
-  }
+function read(): Map<string, string> | null uses files, shell {
   const data = storedData(credentialsService())
-  cachedAt = now
   if (data != null) {
-    cachedData = data
     return data
   }
   const rawService = macOsKeychainHelpers.getRawSpellingKeychainStorageServiceName(macOsKeychainHelpers.CREDENTIALS_SERVICE_SUFFIX)
   const rawData = rawService == null ? null : storedData(rawService)
   if (rawService != null && rawData != null) {
-    if (writeData(rawData)) {
+    if (update(rawData)) {
       deleteKeychainService(rawService)
     }
-    cachedData = rawData
+    return rawData
   }
-  return cachedData
+  return null
 }
 
-function writeData(data: Map<string, string>): bool uses files, shell {
+function update(data: Map<string, string>): bool uses files, shell {
   let fields: Map<string, json.Value> = new Map()
   for (const [key, value] of data) {
     fields.set(key, { kind: "string", string: value })
@@ -106,19 +136,7 @@ function writeData(data: Map<string, string>): bool uses files, shell {
   return writeKeychainService(credentialsService(), json.stringify({ kind: "map", map: fields }))
 }
 
-door function update(data: Map<string, string>): bool uses files, shell {
-  cachedAt = 0
-  if (!writeData(data)) {
-    return false
-  }
-  cachedData = data
-  cachedAt = clock.ticks()
-  return true
-}
-
-door function delete(): bool uses files, shell {
-  cachedData = null
-  cachedAt = 0
+function delete(): bool uses files, shell {
   const canonical = deleteKeychainService(credentialsService())
   const rawService = macOsKeychainHelpers.getRawSpellingKeychainStorageServiceName(macOsKeychainHelpers.CREDENTIALS_SERVICE_SUFFIX)
   return (rawService == null || deleteKeychainService(rawService)) && canonical

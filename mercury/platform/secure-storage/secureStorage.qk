@@ -21,20 +21,16 @@ function keychainPlace(name: string): Place | null uses files, shell {
   return null
 }
 
-door function get(name: string): string | null uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+function keychainHeld(name: string): string | null uses files, shell {
   const place = keychainPlace(name)
-  if (place != null && place.field == "") {
-    const held = macOsKeychainStorage.readKeychainServiceSync(place.service)
-    if (held != null) {
-      return held
-    }
-  } else if (place != null) {
-    const held = macOsKeychainStorage.read()?.get(place.field) ?? null
-    if (held != null) {
-      return held
-    }
+  if (place == null) {
+    return null
   }
-  return secrets.get(name)
+  return place.field == "" ? macOsKeychainStorage.readKeychainServiceSync(place.service) : macOsKeychainStorage.read()?.get(place.field) ?? null
+}
+
+door function get(name: string): string | null uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+  return keychainHeld(name) ?? secrets.get(name)
 }
 
 door function set(name: string, value: string) uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
@@ -98,12 +94,5 @@ door function remove(name: string) uses secrets, files, shell fails secrets.Expo
 }
 
 door function marked(name: string): bool uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
-  const place = keychainPlace(name)
-  if (place != null && place.field == "" && macOsKeychainStorage.readKeychainServiceSync(place.service) != null) {
-    return true
-  }
-  if (place != null && place.field != "" && macOsKeychainStorage.read()?.has(place.field) == true) {
-    return true
-  }
-  return secrets.marked(name)
+  return keychainHeld(name) != null || secrets.marked(name)
 }

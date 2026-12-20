@@ -49,13 +49,13 @@ door function credential(id: string): string uses secrets, files, shell fails mo
     if (helper != null) return helper
   }
   if (id == "anthropic" && selected != id && !credentialsAuth.environmentApiKeyHonoured()) {
-    return modelaccess.credential(id, true)
+    return modelaccess.credential(id, true, secureStorage.keychainHeld(id))
   }
   if (selected != id && compatRoadAccounts.supportsKeyCommand(id) && compatRoadAccounts.envKey(id) == null) {
     const command = compatRoadAccounts.commandKey(id)
     if (command != null) return command
   }
-  return modelaccess.credential(id, selected == id && id != "openai")
+  return modelaccess.credential(id, selected == id && id != "openai", secureStorage.keychainHeld(id))
 }
 
 door function road(id: string, seat: string): anthropicClient.Road uses files, shell, random, secrets {
