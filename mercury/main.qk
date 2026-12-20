@@ -174,7 +174,8 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
   }
   debugLog.noteLaunchArgs(argv)
   mdmSettings.loadMdmSettingsAtBoot()
-  const roadRefused = windowsShellRoad.armWindowsShellRoad()
+  const desktopReader = files.system() == "windows" && argv.length == 2 && argv[0] == "desktop-host" && argv[1] == "stream"
+  const roadRefused = windowsShellRoad.armWindowsShellRoad(!desktopReader)
   if (roadRefused != null) {
     screen.error(roadRefused)
     return 1
