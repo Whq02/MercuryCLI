@@ -68,5 +68,6 @@ const GLOBAL_CONFIG_FIELDS: globalConfig.ConfigField[] = [
   { key: "appleTerminalBackupPath", shape: "string" },
   { key: "terminalChecksContinued", shape: "object" },
   { key: "voiceInputEnabled", shape: "boolean" },
+  { key: "voiceModel", shape: "string" },
   { key: "remoteControlAtStartup", shape: "boolean", listed: true },
 ]

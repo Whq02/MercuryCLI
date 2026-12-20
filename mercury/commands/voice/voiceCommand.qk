@@ -31,6 +31,27 @@ function turnOn(asked: int): string uses files, shell, network, clock, random, s
   return `${downloaded}${already ? "voice input already on" : `voice input ON \u{2014} ${voiceSession.HOLD_WORDS}; the words land in the composer. ${voiceSession.NO_REPEAT_WORDS}`}\n${voiceSession.describeVoiceStatus()}`
 }
 
+function pickModel(name: string): string uses files, shell, network, clock, random, screen {
+  const pinned = (flagRegistry.flagEnv("MERCURY_WHISPER_MODEL") ?? "").trim()
+  const current = whisperModels.resolveWhisperModelPin()
+  const inUse = current.kind == "catalogue" ? current.row.name : ""
+  if (name == "") {
+    return whisperModels.WHISPER_MODELS.map(row => `${row.name == inUse ? "\u{25cf}" : " "} ${row.name} \u{2014} ${row.words}`).join("\n")
+  }
+  const row = whisperModels.whisperModelByName(name)
+  if (row == null) {
+    return `/voice model takes ${whisperModels.WHISPER_MODELS.map(r => r.name).join(" \u{b7} ")}`
+  }
+  globalConfig.saveGlobalConfig("voiceModel", { kind: "string", string: row.name })
+  if (pinned != "") {
+    return `speech model ${row.name} saved \u{2014} MERCURY_WHISPER_MODEL=${pinned} wins while it is set`
+  }
+  if (!voiceSession.voiceInputEnabled()) {
+    return `speech model ${row.name} \u{2014} /voice on fetches it`
+  }
+  return turnOn(generation())
+}
+
 function said(rawArg: string): string uses files, shell, network, clock, random, screen {
   const arg = rawArg.trim().toLowerCase()
   if (arg == "" || arg == "capture") {
@@ -45,7 +66,10 @@ function said(rawArg: string): string uses files, shell, network, clock, random,
   if (arg == "on") {
     return turnOn(generation())
   }
-  return `/voice takes on, off or capture (got "${rawArg.trim()}"); bare /voice starts or stops a capture while voice input is on`
+  if (arg == "model" || arg.startsWith("model ")) {
+    return pickModel(arg.slice(5).trim())
+  }
+  return `/voice takes on, off, capture or model (got "${rawArg.trim()}"); bare /voice starts or stops a capture while voice input is on`
 }
 
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, network, clock, random, screen {

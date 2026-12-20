@@ -72,5 +72,6 @@ type GlobalConfig = {
   appleTerminalBackupPath?: string,
   terminalChecksContinued?: Map<string, json.Value>,
   voiceInputEnabled?: bool,
+  voiceModel?: string,
   remoteControlAtStartup?: bool,
 }

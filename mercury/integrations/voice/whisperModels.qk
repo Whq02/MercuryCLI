@@ -59,7 +59,8 @@ function isFile(path: string): bool uses files {
 function resolveWhisperModelPin(): WhisperModelPin uses files, shell {
   const raw = (flagRegistry.flagEnv("MERCURY_WHISPER_MODEL") ?? "").trim()
   if (raw == "") {
-    return { kind: "catalogue", row: whisperDefaultModel(), pinned: false }
+    const picked = whisperModelByName(globalConfig.getGlobalConfig().voiceModel ?? "")
+    return { kind: "catalogue", row: picked ?? whisperDefaultModel(), pinned: picked != null }
   }
   const row = whisperModelByName(raw)
   if (row != null) {
