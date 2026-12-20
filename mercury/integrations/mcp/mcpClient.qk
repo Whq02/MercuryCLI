@@ -1,7 +1,6 @@
 const PROBE_ID = "server-discover-probe-1"
 const LAUNCH_POLL_MS = 20
 const LIST_READ_FLOOR_MS = 1000
-const LIST_WATCH_STEP_MS = 100
 
 type Conn = {
   name: string,
@@ -952,6 +951,7 @@ function refreshList(name: string, kind: string) uses files, network, shell, clo
 
 function readChangedTools(names: string[]): int uses files, network, shell, clock, random, secrets, screen {
   for (const name of names) refreshList(name, "tools")
+  mcpActor.rouse()
   return names.length
 }
 
@@ -960,6 +960,10 @@ door function scheduleToolRead() uses files, network, shell, clock, random, secr
     const names = mcpActor.changedToolServers()
     if (names.length > 0) toolRead = jobs.kept(spawn readChangedTools(names))
   }
+}
+
+door function readingTools(): bool {
+  return toolRead >= 0
 }
 
 door function toolReadForJoin(beforeRequest: bool): int {
@@ -1011,7 +1015,8 @@ function listWatch(): int uses files, network, shell, clock, random, secrets, sc
       const parts = each.split("\t")
       refreshList(parts[0], parts[1])
     }
-    clock.sleep(LIST_WATCH_STEP_MS)
+    const ticket = mcpActor.listen()
+    if (ticket != 0) clock.wait(ticket, readingTools() ? LIST_READ_FLOOR_MS : clock.NO_DEADLINE)
   }
   return 0
 }

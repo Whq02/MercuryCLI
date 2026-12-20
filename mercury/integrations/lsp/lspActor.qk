@@ -38,6 +38,11 @@ door function summon() uses files, network, clock, shell, screen, random {
 }
 
 function step(mut w: lspServerManager.World) uses files, shell, network, clock {
+  if (!w.servers.some(s => s.state == "starting" || s.state == "running" || s.state == "stopping")) {
+    const ticket = rpcMail.watch(ACTOR)
+    if (ticket != 0) clock.wait(ticket, clock.NO_DEADLINE)
+    return
+  }
   const deadline = clock.now() + IDLE_STEP_MS
   let live: string[] = []
   for (const s of w.servers) {
