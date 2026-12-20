@@ -1,11 +1,11 @@
 const CLOSED = -9
 const RETIRED = -2147483647
 
-function issue(h: int, native: int): int {
+function issue(h: block, native: int): int {
   return add(h, rt_job.handles(h), native)
 }
 
-function add(h: int, place: slot, native: int): int {
+function add(h: block, place: slot, native: int): int {
   let table = load(place)
   if (table == 0) {
     table = rt_list.make(h, 0, 8)
@@ -15,16 +15,16 @@ function add(h: int, place: slot, native: int): int {
   return load(table + layout.LENGTH)
 }
 
-function open(h: int, native: int): int {
+function open(h: block, native: int): int {
   return issue(h, native) + rt_job.inside(h)
 }
 
-function retire(h: int, id: int): int {
+function retire(h: block, id: int): int {
   const next = issue(h, RETIRED)
   return next == id ? 0 : CLOSED
 }
 
-function find(h: int, id: int): int {
+function find(h: block, id: int): int {
   return at(rt_job.handles(h), id)
 }
 
@@ -36,11 +36,11 @@ function at(place: int, id: int): int {
   return load(load(table + layout.DATA) + id * 8 - 8)
 }
 
-function held(h: int, id: int): int {
+function held(h: block, id: int): int {
   return find(h, id - rt_job.inside(h))
 }
 
-function release(h: int, id: int): int {
+function release(h: block, id: int): int {
   const index = id - rt_job.inside(h)
   const native = find(h, index)
   if (native >= 0) {
@@ -49,17 +49,17 @@ function release(h: int, id: int): int {
   return native
 }
 
-function replace(h: int, id: int, native: int) {
+function replace(h: block, id: int, native: int) {
   const index = id - rt_job.inside(h)
   store(load(load(rt_job.handles(h)) + layout.DATA) + index * 8 - 8, native)
 }
 
-function count(h: int): int {
+function count(h: block): int {
   const table = load(rt_job.handles(h))
   return table == 0 ? 0 : load(table + layout.LENGTH)
 }
 
-function closeFrom(h: int, first: int): int {
+function closeFrom(h: block, first: int): int {
   const table = load(rt_job.handles(h))
   if (table != 0) {
     const data = load(table + layout.DATA)
@@ -82,7 +82,7 @@ function closeFrom(h: int, first: int): int {
   return 0
 }
 
-function park(h: int, id: int): int {
+function park(h: block, id: int): int {
   const native = held(h, id)
   if (!rt_heldprocess.ended(native) && rt_heldprocess.held(h, id) < 0) {
     return CLOSED
@@ -99,7 +99,7 @@ function park(h: int, id: int): int {
   return token
 }
 
-function resume(h: int, token: int): int {
+function resume(h: block, token: int): int {
   const table = load(h + layout.KEPT)
   if (table != 0 && token >= 0x4000000000000000) {
     const data = load(table + layout.DATA)
@@ -118,7 +118,7 @@ function resume(h: int, token: int): int {
   return CLOSED
 }
 
-function keep(h: int, id: int): int {
+function keep(h: block, id: int): int {
   const native = held(h, id)
   if (native < 0 || native >= rt_network.LISTENER) {
     return CLOSED
@@ -127,7 +127,7 @@ function keep(h: int, id: int): int {
   return add(h, h + layout.KEPT, native)
 }
 
-function take(h: int, token: int): int {
+function take(h: block, token: int): int {
   const native = at(h + layout.KEPT, token)
   if (native < 0) {
     return CLOSED
@@ -136,7 +136,7 @@ function take(h: int, token: int): int {
   return open(h, native)
 }
 
-function keepJob(h: int, job: int, tag: int): int {
+function keepJob(h: block, job: int, tag: int): int {
   const place = rt_job.tokens(h)
   if (place == 0) {
     return CLOSED
@@ -173,7 +173,7 @@ function vacant(table: int): int {
   return 0
 }
 
-function leaveJob(h: int, token: int): int {
+function leaveJob(h: block, token: int): int {
   const place = rt_job.tokens(h)
   const table = place == 0 ? 0 : load(place)
   if (table != 0 && token >= 0x4000000000000000) {
@@ -192,7 +192,7 @@ function leaveJob(h: int, token: int): int {
   return 0
 }
 
-function endedJob(h: int, token: int, tag: int): int {
+function endedJob(h: block, token: int, tag: int): int {
   const place = rt_job.tokens(h)
   const table = place == 0 ? 0 : load(place)
   if (table != 0 && token >= 0x4000000000000000) {
@@ -206,7 +206,7 @@ function endedJob(h: int, token: int, tag: int): int {
   return 1
 }
 
-function cancelJob(h: int, token: int, tag: int): int {
+function cancelJob(h: block, token: int, tag: int): int {
   const place = rt_job.tokens(h)
   const table = place == 0 ? 0 : load(place)
   if (table != 0 && token >= 0x4000000000000000) {
@@ -233,7 +233,7 @@ function shut(place: int, native: int): int {
   return rt_network.shut(native)
 }
 
-function takeJob(h: int, token: int, tag: int): int {
+function takeJob(h: block, token: int, tag: int): int {
   const place = rt_job.tokens(h)
   const table = place == 0 ? 0 : load(place)
   if (table != 0 && token >= 0x4000000000000000) {

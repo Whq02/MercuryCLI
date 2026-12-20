@@ -22,7 +22,7 @@ function depleted(): int {
   return deplete(h)
 }
 
-function deplete(h: int): int {
+function deplete(h: block): int {
   rt_screen.bare(h)
   rt_os.bare(2, literal("out of memory\n") + layout.TEXT, 14)
   return rt_os.leave(71)

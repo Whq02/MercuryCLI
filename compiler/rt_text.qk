@@ -1,17 +1,17 @@
-function make(h: int, size: int): text {
+function make(h: block, size: int): text {
   const out: text = rt_heap.alloc(h, layout.TEXT + size + 1)
   store(out + layout.SHAPE, h + layout.STRING_SHAPE)
   store(out + layout.LENGTH, size)
   return out
 }
 
-function from(h: int, ptr: block, size: int): text {
+function from(h: block, ptr: block, size: int): text {
   const out = make(h, size)
   rt_bytes.copy(out + layout.TEXT, ptr, size)
   return out
 }
 
-function join(h: int, left: text, right: text): text {
+function join(h: block, left: text, right: text): text {
   const a = load(left + layout.LENGTH)
   const b = load(right + layout.LENGTH)
   if (a == 0) {
@@ -26,20 +26,20 @@ function join(h: int, left: text, right: text): text {
   return out
 }
 
-function joined(h: int, left: text, right: text): text {
+function joined(h: block, left: text, right: text): text {
   const out = join(h, left, right)
   rt_share.lose(h, left)
   rt_share.lose(h, right)
   return out
 }
 
-function appended(h: int, text: text, piece: text): text {
+function appended(h: block, text: text, piece: text): text {
   const out = append(h, text, piece)
   rt_share.lose(h, piece)
   return out
 }
 
-function append(h: int, text: text, piece: text): text {
+function append(h: block, text: text, piece: text): text {
   const size = load(text + layout.LENGTH)
   const more = load(piece + layout.LENGTH)
   if (more == 0) {
@@ -118,7 +118,7 @@ function clip(index: int, size: int): int {
   return at < size ? at : size
 }
 
-function slice(h: int, text: text, start: int, end: int): text {
+function slice(h: block, text: text, start: int, end: int): text {
   const size = load(text + layout.LENGTH)
   const a = clip(start, size)
   const b = clip(end, size)
@@ -126,7 +126,7 @@ function slice(h: int, text: text, start: int, end: int): text {
   return b <= a ? literal("") : from(h, text + layout.TEXT + a, b - a)
 }
 
-function codes(h: int, list: list, start: int, end: int): text {
+function codes(h: block, list: list, start: int, end: int): text {
   const size = load(list + layout.LENGTH)
   const a = clip(start, size)
   const b = clip(end, size)
@@ -144,7 +144,7 @@ function codes(h: int, list: list, start: int, end: int): text {
   return out
 }
 
-function bytes(h: int, text: text, start: int, end: int): list {
+function bytes(h: block, text: text, start: int, end: int): list {
   const size = load(text + layout.LENGTH)
   const a = clip(start, size)
   const b = clip(end, size)
@@ -186,7 +186,7 @@ function expand(data: block, from: block, count: int) {
   }
 }
 
-function cased(h: int, text: text, first: int): text {
+function cased(h: block, text: text, first: int): text {
   const size = load(text + layout.LENGTH)
   let out = text
   for (let i = 0; i < size; i += 1) {
@@ -202,7 +202,7 @@ function cased(h: int, text: text, first: int): text {
   return out == text ? rt_share.gain(text) : out
 }
 
-function trim(h: int, text: text, sides: int): text {
+function trim(h: block, text: text, sides: int): text {
   const base = text + layout.TEXT
   const size = load(text + layout.LENGTH)
   let end = size
@@ -255,7 +255,7 @@ function blankThree(a: int, b: int, c: int): bool {
   return a == 0xe1 && b == 0x9a && c == 0x80 || a == 0xe3 && b == 0x80 && c == 0x80 || a == 0xef && b == 0xbb && c == 0xbf
 }
 
-function quote(h: int, text: text): text {
+function quote(h: block, text: text): text {
   const first = text + layout.TEXT
   const end = first + load(text + layout.LENGTH)
   let size = 2
@@ -338,7 +338,7 @@ function jsonWidth(text: text, base: block, length: int): int {
   return size
 }
 
-function jsonToken(h: int, text: text): text {
+function jsonToken(h: block, text: text): text {
   const base = text + layout.TEXT
   const length = load(text + layout.LENGTH)
   const out = make(h, jsonWidth(text, base, length))

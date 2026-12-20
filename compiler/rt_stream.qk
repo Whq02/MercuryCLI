@@ -10,7 +10,7 @@ function send(fd: handle, ptr: block, size: int): int {
   return 0
 }
 
-function line(h: int, fd: handle, text: text): int {
+function line(h: block, fd: handle, text: text): int {
   let sent = send(fd, text + layout.TEXT, load(text + layout.LENGTH))
   if (sent == 0) {
     sent = send(fd, literal("\n") + layout.TEXT, 1)

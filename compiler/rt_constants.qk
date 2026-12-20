@@ -1,4 +1,4 @@
-function keep(h: int, token: int, at: int, count: int, value: int): int {
+function keep(h: block, token: int, at: int, count: int, value: int): int {
   let roots = load(h + layout.CONSTS)
   if (roots == 0) {
     roots = rt_heap.alloc(h, count * 8)
@@ -13,7 +13,7 @@ function keep(h: int, token: int, at: int, count: int, value: int): int {
   return value
 }
 
-function fix(h: int, value: int): int {
+function fix(h: block, value: int): int {
   const pending = rt_list.make(h, 0, 8)
   rt_list.push(h, pending, value)
   while (load(pending + layout.LENGTH) > 0) {
@@ -44,7 +44,7 @@ function fix(h: int, value: int): int {
   return 0
 }
 
-function each(h: int, pending: list, at: int, count: int): int {
+function each(h: block, pending: list, at: int, count: int): int {
   for (let i = 0; i < count; i += 1) {
     rt_list.push(h, pending, load(at + i * 8))
   }

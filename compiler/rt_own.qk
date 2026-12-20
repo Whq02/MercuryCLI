@@ -18,7 +18,7 @@ function same(ptr: int): int {
   return ptr
 }
 
-function twin(h: int, ptr: int): int {
+function twin(h: block, ptr: int): int {
   const held = load(ptr + layout.SHARED)
   if (held < 0 && load(h + rt_arena.TEAM) != -1) {
     return ptr
@@ -54,7 +54,7 @@ function twin(h: int, ptr: int): int {
   return rt_map.resize(h, source, fresh, load(source + layout.CAPACITY))
 }
 
-function nests(h: int, ptr: int): bool {
+function nests(h: block, ptr: int): bool {
   const shape = load(ptr + layout.SHAPE)
   if (shape == 0 || shape == h + layout.STRING_SHAPE) {
     return false
@@ -63,7 +63,7 @@ function nests(h: int, ptr: int): bool {
   return kind > 0 || kind == layout.REFS_TAG || kind == layout.MAP_REFS_TAG || kind == layout.MAP_INTS_TAG && load(ptr + layout.STRING_KEYS) != 0
 }
 
-function inside(h: int, block: int, rest: int): int {
+function inside(h: block, block: int, rest: int): int {
   let todo = rest
   const shape = load(block + layout.SHAPE)
   const kind = load(shape)
@@ -90,7 +90,7 @@ function inside(h: int, block: int, rest: int): int {
   return todo
 }
 
-function each(h: int, at: int, count: int, rest: int): int {
+function each(h: block, at: int, count: int, rest: int): int {
   let todo = rest
   const end = at + count * 8
   for (let p = at; p < end; p += 8) {
@@ -99,7 +99,7 @@ function each(h: int, at: int, count: int, rest: int): int {
   return todo
 }
 
-function child(h: int, at: slot, rest: int): int {
+function child(h: block, at: slot, rest: int): int {
   const old = load(at)
   if (old == 0) {
     return rest

@@ -15,7 +15,7 @@ function gain(ptr: block): int {
   return ptr
 }
 
-function lose(h: int, ptr: block): int {
+function lose(h: block, ptr: block): int {
   if (ptr == 0 || load(h + layout.COUNTED) == 0) {
     return 0
   }
@@ -52,7 +52,7 @@ function each(at: int, count: int, todo: int): int {
   return list
 }
 
-function release(h: int, ptr: block): int {
+function release(h: block, ptr: block): int {
   let todo = ptr
   while (todo != 0) {
     const block = todo
@@ -109,7 +109,7 @@ function kind(ptr: block): int {
   return shape == 0 ? layout.STRING_TAG : load(shape)
 }
 
-function unique(h: int, ptr: int): int {
+function unique(h: block, ptr: int): int {
   if (ptr != 0) {
     if (load(ptr + layout.SHARED) != 0 || rt_arena.borrowed(h, ptr)) {
       const kind = load(load(ptr + layout.SHAPE))
@@ -121,7 +121,7 @@ function unique(h: int, ptr: int): int {
   return ptr
 }
 
-function own(h: int, at: slot): int {
+function own(h: block, at: slot): int {
   const ptr = unique(h, load(at))
   store(at, ptr)
   return ptr

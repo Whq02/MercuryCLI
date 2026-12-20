@@ -1,4 +1,4 @@
-function get(h: int, ptr: int, key: int, scalar: int): int {
+function get(h: block, ptr: int, key: int, scalar: int): int {
   const entry = load(rt_hash.find(ptr, key, 0))
   if (entry == 0) {
     return 0
@@ -32,19 +32,19 @@ function has(ptr: int, key: int): int {
   return load(rt_hash.find(ptr, key, 0)) == 0 ? 0 : 1
 }
 
-function keys(h: int, ptr: map): int {
+function keys(h: block, ptr: map): int {
   rt_map.settle(ptr)
   return listed(h, load(ptr + layout.DATA), load(ptr + layout.LENGTH), load(ptr + layout.STRING_KEYS))
 }
 
-function listed(h: int, from: int, count: int, heap: int): int {
+function listed(h: block, from: int, count: int, heap: int): int {
   const out = rt_list.make(h, heap, count)
   rt_list.fill(out, load(out + layout.DATA), from, count)
   store(out + layout.LENGTH, count)
   return out
 }
 
-function objectKeys(h: int, ptr: int): int {
+function objectKeys(h: block, ptr: int): int {
   const list = keys(h, ptr)
   const count = load(list + layout.LENGTH)
   if (count > 1) {
@@ -53,7 +53,7 @@ function objectKeys(h: int, ptr: int): int {
   return list
 }
 
-function values(h: int, ptr: map): int {
+function values(h: block, ptr: map): int {
   rt_map.settle(ptr)
   return listed(h, load(ptr + layout.VALUES), load(ptr + layout.LENGTH), load(ptr + layout.SHAPE) == h + layout.MAP_REFS_SHAPE ? 1 : 0)
 }

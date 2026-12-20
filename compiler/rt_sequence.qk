@@ -1,4 +1,4 @@
-function slice(h: int, ptr: int, start: int, end: int): int {
+function slice(h: block, ptr: int, start: int, end: int): int {
   const size = load(ptr + layout.LENGTH)
   const low = rt_text.clip(start, size)
   const high = rt_text.clip(end, size)
@@ -16,7 +16,7 @@ function slice(h: int, ptr: int, start: int, end: int): int {
   return out
 }
 
-function join(h: int, ptr: int, sep: text): int {
+function join(h: block, ptr: int, sep: text): int {
   const count = load(ptr + layout.LENGTH)
   if (count == 0) { return literal("") }
   const items = load(ptr + layout.DATA)
@@ -45,7 +45,7 @@ function join(h: int, ptr: int, sep: text): int {
   return out
 }
 
-function sort(h: int, ptr: int, f: int, owned: int): int {
+function sort(h: block, ptr: int, f: int, owned: int): int {
   const size = load(ptr + layout.LENGTH)
   const skip = load(load(ptr + layout.SHAPE)) == layout.REFS_TAG ? 0 : -1
   const data = load(ptr + layout.DATA)
@@ -61,7 +61,7 @@ function sort(h: int, ptr: int, f: int, owned: int): int {
   return out
 }
 
-function order(h: int, items: int, count: int, f: int, skip: int) {
+function order(h: block, items: int, count: int, f: int, skip: int) {
   const work = rt_heap.spare(h, count * 8)
   let from = items
   let into = work

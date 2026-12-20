@@ -49,7 +49,7 @@ function fits(c: int): bool {
   return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 45 || c == 95
 }
 
-function ask(h: int, server: int, area: int, length: int, end: int, six: int, bag: int): int {
+function ask(h: block, server: int, area: int, length: int, end: int, six: int, bag: int): int {
   const fd = rt_os.datagram(h, server, PORT)
   if (fd < 0) {
     return fd
@@ -59,7 +59,7 @@ function ask(h: int, server: int, area: int, length: int, end: int, six: int, ba
   return result
 }
 
-function exchange(h: int, fd: int, area: int, length: int, end: int, six: int, bag: int): int {
+function exchange(h: block, fd: int, area: int, length: int, end: int, six: int, bag: int): int {
   const seeded = rt_os.randomFill(area, 2)
   const sent = seeded < 0 ? seeded : rt_os.netSend(fd, area, length)
   if (sent != length) {
@@ -227,7 +227,7 @@ function alike(a: int, b: int, size: int): bool {
   return true
 }
 
-function lookup(h: int, host: text, end: int, six: int, bag: int): int {
+function lookup(h: block, host: text, end: int, six: int, bag: int): int {
   const name = host + layout.TEXT
   const whole = load(host + layout.LENGTH)
   const size = whole > 1 && load8(name + whole - 1) == 46 ? whole - 1 : whole

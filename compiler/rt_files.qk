@@ -102,11 +102,11 @@ function fault(word: int, path: string): int fails NotFound | Denied {
   fail Denied { path, code: denialCode(word) }
 }
 
-function read(h: int, path: text): int {
+function read(h: block, path: text): int {
   return readUntil(h, path, 0)
 }
 
-function readUntil(h: int, path: text, stop: int): int {
+function readUntil(h: block, path: text, stop: int): int {
   const size = rt_heap.scratch(h, 8)
   store(size, -1)
   const fd = rt_fileops.plain(path) ? rt_ospath.readUntil(h, path, size, stop) : -2
@@ -120,7 +120,7 @@ function readUntil(h: int, path: text, stop: int): int {
   return text
 }
 
-function part(h: int, path: text, at: int, most: int): int {
+function part(h: block, path: text, at: int, most: int): int {
   if (at < 0 || most < 0) {
     return REFUSED
   }
@@ -137,7 +137,7 @@ function part(h: int, path: text, at: int, most: int): int {
   return text
 }
 
-function upto(h: int, fd: handle, most: int, left: int): int {
+function upto(h: block, fd: handle, most: int, left: int): int {
   const want = left >= 0 && left < most ? left : most
   let room = left >= 0 ? want : most < CHUNK ? most : CHUNK
   let text = rt_text.make(h, room)
@@ -157,7 +157,7 @@ function upto(h: int, fd: handle, most: int, left: int): int {
   return got < 0 ? rt_heap.freed(h, text, got) : text
 }
 
-function parts(h: int, paths: text, most: int): int {
+function parts(h: block, paths: text, most: int): int {
   if (most < 0) {
     return REFUSED
   }
@@ -193,7 +193,7 @@ function parts(h: int, paths: text, most: int): int {
   return rt_heap.freed(h, names, packed)
 }
 
-function shelve(h: int, names: block, size: int, tasks: int, count: int, dirs: block): int {
+function shelve(h: block, names: block, size: int, tasks: int, count: int, dirs: block): int {
   let shelves = 0
   let dir = -1
   let folder = 0
@@ -229,7 +229,7 @@ function shelve(h: int, names: block, size: int, tasks: int, count: int, dirs: b
   return shelves
 }
 
-function spread(h: int, slots: int, tasks: block, count: int, most: int, guard: block): int {
+function spread(h: block, slots: int, tasks: block, count: int, most: int, guard: block): int {
   let shelved = 0
   for (let k = 0; k < count; k += 1) {
     shelved += load(tasks + k * TASK) >= 0 ? 1 : 0
@@ -294,7 +294,7 @@ function share(data: block): int {
   return 0
 }
 
-function bundle(h: int, names: block, tasks: block, count: int, most: int): list {
+function bundle(h: block, names: block, tasks: block, count: int, most: int): list {
   const list = rt_list.make(h, 1, count)
   const items = load(list + layout.DATA)
   let total = 0
@@ -317,18 +317,18 @@ function bundle(h: int, names: block, tasks: block, count: int, most: int): list
   return list
 }
 
-function raw(h: int, path: text): int {
+function raw(h: block, path: text): int {
   const fd = rt_fileops.plain(path) ? rt_os.openRead(h, path + layout.TEXT) : -2
   return fd < 0 ? fd : drain(h, fd)
 }
 
-function drain(h: int, fd: handle): int {
+function drain(h: block, fd: handle): int {
   const text = take(h, fd)
   rt_os.close(fd)
   return text
 }
 
-function unrecorded(h: int, fd: handle): int {
+function unrecorded(h: block, fd: handle): int {
   const text = rt_text.make(h, CHUNK)
   const at = text + layout.TEXT
   let size = 0
@@ -340,7 +340,7 @@ function unrecorded(h: int, fd: handle): int {
   return got < 0 ? rt_heap.freed(h, text, got) : size >= 16 && load(at + 8) == rt_journal.fold(rt_journal.SEED, at, at + 8) ? rt_heap.freed(h, text, -13) : fill(h, fd, text, size, -1, CHUNK, 0)
 }
 
-function held(h: int, path: text): int {
+function held(h: block, path: text): int {
   const end = rt_clock.deadline(h, BUSY_WAIT_MS)
   let nap = 1
   let fd = rt_ospath.record(h, path)
@@ -354,11 +354,11 @@ function held(h: int, path: text): int {
   return fd
 }
 
-function note(h: int, path: text, line: text): int {
+function note(h: block, path: text, line: text): int {
   return appendLine(h, path, line, true)
 }
 
-function appendLine(h: int, path: text, line: text, sync: bool): int {
+function appendLine(h: block, path: text, line: text, sync: bool): int {
   const fd = held(h, path)
   if (fd < 0) {
     return fd
@@ -375,7 +375,7 @@ function appendLine(h: int, path: text, line: text, sync: bool): int {
   return closed(h, fd, 0)
 }
 
-function ending(h: int, fd: handle, repair: bool): int {
+function ending(h: block, fd: handle, repair: bool): int {
   const facts = rt_os.stated(h, fd)
   if (facts < 0) {
     return facts
@@ -417,7 +417,7 @@ function whole(fd: handle, at: block, most: int): int {
   return size
 }
 
-function notesFrom(h: int, path: text, asked: int): int {
+function notesFrom(h: block, path: text, asked: int): int {
   if (asked < 0) {
     return REFUSED
   }
@@ -439,7 +439,7 @@ function notesFrom(h: int, path: text, asked: int): int {
   return shut(fd, packed == MOVED ? REFUSED : packed)
 }
 
-function gathered(h: int, fd: handle, asked: int): int {
+function gathered(h: block, fd: handle, asked: int): int {
   const stop = ending(h, fd, false)
   if (stop < 0) {
     return stop
@@ -461,7 +461,7 @@ function gathered(h: int, fd: handle, asked: int): int {
   return packed
 }
 
-function notes(h: int, path: text): int {
+function notes(h: block, path: text): int {
   const fd = held(h, path)
   const text = fd < 0 ? fd : closed(h, fd, take(h, fd))
   if (text < 0) {
@@ -488,7 +488,7 @@ function finished(text: text): int {
   return end
 }
 
-function closed(h: int, fd: handle, result: int): int {
+function closed(h: block, fd: handle, result: int): int {
   rt_ospath.released(h, fd)
   return shut(fd, result)
 }
@@ -498,11 +498,11 @@ function shut(fd: handle, result: int): int {
   return result
 }
 
-function take(h: int, fd: handle): int {
+function take(h: block, fd: handle): int {
   return fill(h, fd, rt_text.make(h, CHUNK), 0, -1, CHUNK, 0)
 }
 
-function fill(h: int, fd: handle, start: int, had: int, known: int, space: int, stop: int): int {
+function fill(h: block, fd: handle, start: int, had: int, known: int, space: int, stop: int): int {
   let room = space
   let text = start
   let size = had
@@ -527,20 +527,20 @@ function fill(h: int, fd: handle, start: int, had: int, known: int, space: int, 
   return got < 0 ? rt_heap.freed(h, text, got) : text
 }
 
-function write(h: int, path: text, text: text): int {
+function write(h: block, path: text, text: text): int {
   return publishText(h, path, text, true)
 }
 
-function publishText(h: int, path: text, text: text, sync: bool): int {
+function publishText(h: block, path: text, text: text, sync: bool): int {
   const bits = !rt_fileops.plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? REFUSED : rt_os.permission(h, path + layout.TEXT)
   return bits < 0 ? bits : publish(h, path, bits, text + layout.TEXT, load(text + layout.LENGTH), sync ? 0 : 3)
 }
 
-function program(h: int, path: text, list: list): int {
+function program(h: block, path: text, list: list): int {
   return !rt_fileops.plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? REFUSED : publish(h, path, 0x1ed, load(list + layout.DATA), load(list + layout.LENGTH), 1)
 }
 
-function words(h: int, path: text, list: list, size: int): int {
+function words(h: block, path: text, list: list, size: int): int {
   const count = (size + 3) >> 2
   if (size < 0 || count > load(list + layout.LENGTH) || !rt_fileops.plain(path) || !rt_ospath.abroad(h, path, false)) {
     return rt_fail.stop(5)
@@ -548,7 +548,7 @@ function words(h: int, path: text, list: list, size: int): int {
   return publish(h, path, 0x1ed, list, size, 2) < 0 ? rt_fail.stop(5) : 0
 }
 
-function laid(h: int, fd: handle, list: block, size: int): int {
+function laid(h: block, fd: handle, list: block, size: int): int {
   const buffer = rt_heap.scratch(h, LAID)
   const words = load(list + layout.DATA)
   let failed = 0
@@ -573,7 +573,7 @@ function laid(h: int, fd: handle, list: block, size: int): int {
   return failed
 }
 
-function publish(h: int, path: text, bits: int, from: block, size: int, form: int): int {
+function publish(h: block, path: text, bits: int, from: block, size: int, form: int): int {
   const raw = path + layout.TEXT
   let cut = load(path + layout.LENGTH)
   while (cut > 0 && load8(raw + cut - 1) != 47 && load8(raw + cut - 1) != 92) {
@@ -605,7 +605,7 @@ function publish(h: int, path: text, bits: int, from: block, size: int, form: in
   return failed
 }
 
-function pack(h: int, fd: handle, words: int, count: int): int {
+function pack(h: block, fd: handle, words: int, count: int): int {
   const buffer = rt_heap.scratch(h, CHUNK)
   let failed = 0
   let done = 0

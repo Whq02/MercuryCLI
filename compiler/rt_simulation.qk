@@ -20,14 +20,14 @@ function usage(): int {
   return rt_segment.exit(2)
 }
 
-function argument(h: int, args: list, at: int): int {
+function argument(h: block, args: list, at: int): int {
   if (load(args + layout.LENGTH) <= at) return 0
   const value = rt_num.read(h, rt_list.get(args, at), 10)
   if (value == 0 || rt_heap.unbox(value) < 0) return usage()
   return rt_heap.freed(h, value, rt_heap.unbox(value))
 }
 
-function plan(h: int, args: list): int {
+function plan(h: block, args: list): int {
   const state = rt_heap.alloc(h, PREVIOUS + 8)
   let action = STOP
   if (load(args + layout.LENGTH) == 5) {
@@ -53,7 +53,7 @@ function plan(h: int, args: list): int {
   return state
 }
 
-function selectPoint(h: int, j: int) {
+function selectPoint(h: block, j: int) {
   const state = load(j + rt_journal.SIMULATION)
   if (state == 0 || load(state + POINT) != -1) return
   const start = load(j + rt_journal.AT)
@@ -72,13 +72,13 @@ function selectPoint(h: int, j: int) {
   store(state + POINT, 1 + rank % count)
 }
 
-function number(h: int, label: text, value: int): int {
+function number(h: block, label: text, value: int): int {
   rt_stream.send(2, label + layout.TEXT, load(label + layout.LENGTH))
   const text = rt_num.text(h, value)
   return rt_heap.freed(h, text, rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH)))
 }
 
-function report(h: int, why: text): int {
+function report(h: block, why: text): int {
   const journal = load(h + rt_journal.STATE)
   const state = journal == 0 ? 0 : load(journal + rt_journal.SIMULATION)
   if (state != 0) {
@@ -93,17 +93,17 @@ function report(h: int, why: text): int {
   return rt_stream.line(h, 2, why)
 }
 
-function refuse(h: int, why: int): int {
+function refuse(h: block, why: int): int {
   report(h, why)
   return rt_segment.exit(70)
 }
 
-function unrecorded(h: int, call: int): int {
+function unrecorded(h: block, call: int): int {
   number(h, literal("unrecorded door="), call)
   return refuse(h, literal(" outside record"))
 }
 
-function request(h: int, j: int, past: int, frame: int, size: int): bool {
+function request(h: block, j: int, past: int, frame: int, size: int): bool {
   const state = load(j + rt_journal.SIMULATION)
   const index = load(state + STEP) + 1
   store(state + STEP, index)
@@ -136,7 +136,7 @@ function request(h: int, j: int, past: int, frame: int, size: int): bool {
   return false
 }
 
-function checkCut(h: int, j: int, state: int, past: int, call: int) {
+function checkCut(h: block, j: int, state: int, past: int, call: int) {
   const end = load(j + rt_journal.LIMIT)
   const at = load(j + rt_journal.AT)
   const chain = load(j + rt_journal.CHAIN)
@@ -176,7 +176,7 @@ function choose(task: int): int {
   return before
 }
 
-function complete(h: int, j: int) {
+function complete(h: block, j: int) {
   const state = load(j + rt_journal.SIMULATION)
   if (load(state + POINT) > load(state + STEP)) refuse(h, literal(" point not reached"))
   if (load(state + CHOOSE) != 0) refuse(h, literal(" no independent runnable job"))

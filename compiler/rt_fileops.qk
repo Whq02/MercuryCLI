@@ -9,19 +9,19 @@ type Stat = { kind: string, size: int, modified: int, mode: int, accessed: int, 
 
 const STATE = 8192
 
-function list(h: int, path: text): int {
+function list(h: block, path: text): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, true) ? rt_files.REFUSED : gather(h, path + layout.TEXT, rt_heap.scratch(h, STATE))
 }
 
-function listUnsorted(h: int, path: text): int {
+function listUnsorted(h: block, path: text): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, true) ? rt_files.REFUSED : found(h, path + layout.TEXT, rt_heap.scratch(h, STATE), false)
 }
 
-function gather(h: int, path: block, state: block): int {
+function gather(h: block, path: block, state: block): int {
   return found(h, path, state, true)
 }
 
-function found(h: int, path: block, state: block, sorted: bool): int {
+function found(h: block, path: block, state: block, sorted: bool): int {
   const items = rt_list.make(h, 1, 8)
   let size = 0
   let name = rt_os.entry(path, state)
@@ -41,12 +41,12 @@ function found(h: int, path: block, state: block, sorted: bool): int {
   return packed
 }
 
-function pack(h: int, items: list, size: int): text {
+function pack(h: block, items: list, size: int): text {
   rt_sequence.order(h, load(items + layout.DATA), load(items + layout.LENGTH), 0, 1)
   return laid(h, items, size)
 }
 
-function laid(h: int, items: list, size: int): text {
+function laid(h: block, items: list, size: int): text {
   const count = load(items + layout.LENGTH)
   const data = load(items + layout.DATA)
   const packed = rt_text.make(h, size)
@@ -83,7 +83,7 @@ function changed(packed: string): Change[] {
   return found
 }
 
-function watch(h: int, path: text, recursive: int): int {
+function watch(h: block, path: text, recursive: int): int {
   if (!plain(path)) {
     return -2
   }
@@ -94,17 +94,17 @@ function watch(h: int, path: text, recursive: int): int {
   return state < 0 ? state : rt_handles.open(h, state + WATCHER)
 }
 
-function changes(h: int, id: int, limit: int): int {
+function changes(h: block, id: int, limit: int): int {
   const native = rt_handles.held(h, id)
   return native < WATCHER || native >= rt_network.LISTENER ? -9 : rt_os.watchRead(h, native - WATCHER, limit < 0 ? 0 : limit < rt_network.LONGEST ? limit : rt_network.LONGEST)
 }
 
-function watching(h: int, id: int): int {
+function watching(h: block, id: int): int {
   const native = rt_handles.held(h, id)
   return native < WATCHER || native >= rt_network.LISTENER ? -1 : rt_os.watchWait(native - WATCHER)
 }
 
-function unwatch(h: int, id: int): int {
+function unwatch(h: block, id: int): int {
   const native = rt_handles.held(h, id)
   if (native < WATCHER || native >= rt_network.LISTENER) {
     return 0
@@ -113,11 +113,11 @@ function unwatch(h: int, id: int): int {
   return rt_os.watchClose(h, native - WATCHER)
 }
 
-function stat(h: int, path: text): int {
+function stat(h: block, path: text): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.stat(h, path + layout.TEXT)
 }
 
-function known(h: int, kind: int, size: int, modified: int): text {
+function known(h: block, kind: int, size: int, modified: int): text {
   const packed = rt_text.make(h, 89)
   store8(packed + layout.TEXT, kind)
   store(packed + layout.TEXT + 1, size)
@@ -161,7 +161,7 @@ function word(packed: string, at: int): int {
   return value
 }
 
-function append(h: int, path: text, text: text): int {
+function append(h: block, path: text, text: text): int {
   const fd = !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.openAppend(h, path + layout.TEXT)
   if (fd < 0) {
     return fd
@@ -175,15 +175,15 @@ function append(h: int, path: text, text: text): int {
   return sent < 0 ? sent : closed
 }
 
-function remove(h: int, path: text): int {
+function remove(h: block, path: text): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.remove(h, path + layout.TEXT)
 }
 
-function rename(h: int, from: text, to: text): int {
+function rename(h: block, from: text, to: text): int {
   return !plain(from) || !plain(to) ? -2 : !rt_ospath.abroad(h, from, false) || !rt_ospath.abroad(h, to, false) ? rt_files.REFUSED : rt_os.rename(h, from + layout.TEXT, to + layout.TEXT)
 }
 
-function mkdir(h: int, path: text): int {
+function mkdir(h: block, path: text): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.mkdir(h, path + layout.TEXT)
 }
 
@@ -191,7 +191,7 @@ function plain(path: text): bool {
   return rt_bytes.strlen(path + layout.TEXT) == load(path + layout.LENGTH)
 }
 
-function lock(h: int, path: text): int {
+function lock(h: block, path: text): int {
   const recording = rt_job.active(h) != 0
   const actual = recording && load(load(h + rt_journal.STATE) + rt_journal.SIMULATION) != 0 ? 0 : !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.lock(h, path + layout.TEXT)
   const fd = recording ? rt_journal.lockResult(h, path, 0, 0, -1, actual) : actual
@@ -201,7 +201,7 @@ function lock(h: int, path: text): int {
   return kept(h, fd, rt_text.from(h, path + layout.TEXT, load(path + layout.LENGTH)))
 }
 
-function kept(h: int, fd: handle, named: int): handle {
+function kept(h: block, fd: handle, named: int): handle {
   let cell = load(h + layout.LOCKS)
   while (cell != 0 && load(cell) >= 0) {
     cell = load(cell + 8)
@@ -216,14 +216,14 @@ function kept(h: int, fd: handle, named: int): handle {
   return fd
 }
 
-function lockRange(h: int, path: text, at: int, size: int, exclusive: int): int {
+function lockRange(h: block, path: text, at: int, size: int, exclusive: int): int {
   const recording = rt_job.active(h) != 0
   const actual = recording && load(load(h + rt_journal.STATE) + rt_journal.SIMULATION) != 0 ? 0 : !plain(path) ? -2 : at < 0 || size <= 0 || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.lockRange(h, path + layout.TEXT, at, size, exclusive)
   const fd = recording ? rt_journal.lockResult(h, path, at, size, exclusive, actual) : actual
   return fd < 0 ? fd : kept(h, fd, rt_text.from(h, path + layout.TEXT, 0))
 }
 
-function writeAt(h: int, path: text, at: int, text: text): int {
+function writeAt(h: block, path: text, at: int, text: text): int {
   const fd = !plain(path) ? -2 : at < 0 || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.openPlace(h, path + layout.TEXT)
   if (fd < 0) {
     return fd
@@ -234,7 +234,7 @@ function writeAt(h: int, path: text, at: int, text: text): int {
   return sent < 0 ? sent : closed
 }
 
-function held(h: int, path: int): int {
+function held(h: block, path: int): int {
   let cell = load(h + layout.LOCKS)
   while (cell != 0 && (load(cell) < 0 || rt_text.compare(load(cell + 16), path) != 0)) {
     cell = load(cell + 8)
@@ -242,7 +242,7 @@ function held(h: int, path: int): int {
   return cell == 0 ? 0 : 1
 }
 
-function unlock(h: int, fd: int): int {
+function unlock(h: block, fd: int): int {
   let cell = load(h + layout.LOCKS)
   while (cell != 0 && load(cell) != fd) {
     cell = load(cell + 8)
@@ -257,35 +257,35 @@ function unlock(h: int, fd: int): int {
 
 const CHUNK = 65536
 
-function lstat(h: int, path: text): int {
+function lstat(h: block, path: text): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.lstat(h, path + layout.TEXT)
 }
 
-function chmod(h: int, path: text, bits: int): int {
+function chmod(h: block, path: text, bits: int): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.chmod(h, path + layout.TEXT, bits)
 }
 
-function truncate(h: int, path: text, size: int): int {
+function truncate(h: block, path: text, size: int): int {
   return !plain(path) ? -2 : size < 0 || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.truncate(h, path + layout.TEXT, size)
 }
 
-function sync(h: int, path: text): int {
+function sync(h: block, path: text): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.sync(h, path + layout.TEXT)
 }
 
-function realpath(h: int, path: text): int {
+function realpath(h: block, path: text): int {
   return !plain(path) ? -2 : rt_os.realpath(h, path + layout.TEXT)
 }
 
-function readlink(h: int, path: text): int {
+function readlink(h: block, path: text): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.readlink(h, path + layout.TEXT)
 }
 
-function setTimes(h: int, path: text, accessed: int, modified: int): int {
+function setTimes(h: block, path: text, accessed: int, modified: int): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.setTimes(h, path + layout.TEXT, accessed, modified)
 }
 
-function symlink(h: int, target: text, path: text): int {
+function symlink(h: block, target: text, path: text): int {
   if (!plain(target) || !plain(path)) {
     return -2
   }
@@ -305,15 +305,15 @@ function symlink(h: int, target: text, path: text): int {
   return done
 }
 
-function spare(h: int, path: text): int {
+function spare(h: block, path: text): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.spare(h, path + layout.TEXT)
 }
 
-function link(h: int, existing: text, path: text): int {
+function link(h: block, existing: text, path: text): int {
   return !plain(existing) || !plain(path) ? -2 : !rt_ospath.abroad(h, existing, false) || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.link(h, existing + layout.TEXT, path + layout.TEXT)
 }
 
-function fresh(h: int, path: text, text: text, asked: int): int {
+function fresh(h: block, path: text, text: text, asked: int): int {
   const bits = asked == 0x7fffffffffffffff ? rt_os.fresh(h) : asked & 0xfff
   const fd = !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.openNew(h, path + layout.TEXT, bits)
   if (fd < 0) {
@@ -329,7 +329,7 @@ function fresh(h: int, path: text, text: text, asked: int): int {
   return failed
 }
 
-function chdir(h: int, path: text): int {
+function chdir(h: block, path: text): int {
   const moved = !plain(path) ? -2 : rt_os.chdir(h, path + layout.TEXT)
   if (moved < 0) {
     return moved
@@ -342,7 +342,7 @@ function chdir(h: int, path: text): int {
   return 0
 }
 
-function copy(h: int, from: text, to: text): int {
+function copy(h: block, from: text, to: text): int {
   if (!plain(from) || !plain(to)) {
     return -2
   }
@@ -379,7 +379,7 @@ function copy(h: int, from: text, to: text): int {
   return failed < 0 ? failed : closed < 0 ? closed : seen
 }
 
-function digest(h: int, path: text): int {
+function digest(h: block, path: text): int {
   if (!plain(path)) {
     return -2
   }

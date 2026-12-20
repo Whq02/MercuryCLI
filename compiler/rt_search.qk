@@ -1,4 +1,4 @@
-function at(h: int, text: int, index: int): int {
+function at(h: block, text: int, index: int): int {
   return character(h, code(text, index))
 }
 
@@ -21,7 +21,7 @@ function matchEnd(text: text, left: int, right: int, start: int, end: int): int 
   return i
 }
 
-function character(h: int, value: int): int {
+function character(h: block, value: int): int {
   const out = rt_text.make(h, 1)
   store8(out + layout.TEXT, value)
   return out

@@ -1,11 +1,11 @@
-function make(h: int, stringKeys: int, heap: int): map {
+function make(h: block, stringKeys: int, heap: int): map {
   const ptr: map = rt_heap.alloc(h, layout.HOLES + 8)
   store(ptr + layout.SHAPE, h + (heap == 1 ? layout.MAP_REFS_SHAPE : layout.MAP_INTS_SHAPE))
   store(ptr + layout.STRING_KEYS, stringKeys)
   return ptr
 }
 
-function cached(h: int, ptr: map, key: int, value: int, limit: int): int {
+function cached(h: block, ptr: map, key: int, value: int, limit: int): int {
   if (load(ptr + layout.LENGTH) >= limit && load(rt_hash.find(ptr, key, 0)) == 0) {
     const first = load(load(settle(ptr) + layout.DATA))
     erase(h, ptr, first)
@@ -13,7 +13,7 @@ function cached(h: int, ptr: map, key: int, value: int, limit: int): int {
   return set(h, ptr, key, value)
 }
 
-function set(h: int, ptr: map, key: int, value: int): int {
+function set(h: block, ptr: map, key: int, value: int): int {
   let used = load(ptr + layout.LENGTH) + load(ptr + layout.HOLES)
   if (used == load(ptr + layout.CAPACITY) && load(rt_hash.find(ptr, key, 0)) == 0) {
     settle(ptr)
@@ -41,7 +41,7 @@ function set(h: int, ptr: map, key: int, value: int): int {
   return 0
 }
 
-function erase(h: int, ptr: map, key: int): int {
+function erase(h: block, ptr: map, key: int): int {
   const found = rt_hash.drop(ptr, key)
   if (found < 0) {
     return 0
@@ -110,7 +110,7 @@ function compact(ptr: map): int {
   return ptr
 }
 
-function copy(h: int, source: map): map {
+function copy(h: block, source: map): map {
   const ptr = settle(source)
   const count = load(ptr + layout.LENGTH)
   if (load(ptr + layout.STRING_KEYS) != 0) {
@@ -132,7 +132,7 @@ function each(at: int, count: int): int {
   return 0
 }
 
-function resize(h: int, source: int, target: int, capacity: int): int {
+function resize(h: block, source: int, target: int, capacity: int): int {
   const length = load(source + layout.LENGTH)
   const before = load(source + layout.CAPACITY)
   const old = load(source + layout.DATA)

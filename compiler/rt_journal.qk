@@ -39,7 +39,7 @@ const INTS = 2
 const LISTS = 4
 const NOTHING = 8
 
-function begin(h: int, args: int, program: int, simulate: bool): int {
+function begin(h: block, args: int, program: int, simulate: bool): int {
   const given = load(args + layout.LENGTH)
   const count = simulate ? 2 : given
   const words = load(args + layout.DATA)
@@ -107,7 +107,7 @@ function begin(h: int, args: int, program: int, simulate: bool): int {
   return stop(0x6f20746f6e6e6163, 0x20656874206e6570, 0xa64726f636572, 23)
 }
 
-function call(h: int, task: int, word: int, a: int, b: int): int {
+function call(h: block, task: int, word: int, a: int, b: int): int {
   const operation = word & layout.OPERATION
   const j = load(h + STATE)
   pendingEnd(h, j)
@@ -147,7 +147,7 @@ function call(h: int, task: int, word: int, a: int, b: int): int {
   return answer(h, rt_door.perform(h, operation, a, b), word)
 }
 
-function answer(h: int, result: int, word: int): int {
+function answer(h: block, result: int, word: int): int {
   const boxed = result < 0 || (word & layout.SCALAR) != 0 ? rt_heap.box(h, result) : result
   conclude(h, boxed, (word & layout.QUIET) == 0 ? WRITE : KEEP)
   if (boxed != result) {
@@ -156,7 +156,7 @@ function answer(h: int, result: int, word: int): int {
   return result
 }
 
-function ask(h: int, task: int, word: int, a: int, b: int, deferred: bool): int {
+function ask(h: block, task: int, word: int, a: int, b: int, deferred: bool): int {
   const operation = word & layout.OPERATION
   const j = load(h + STATE)
   pendingEnd(h, j)
@@ -192,7 +192,7 @@ function ask(h: int, task: int, word: int, a: int, b: int, deferred: bool): int 
   return found
 }
 
-function late(h: int, task: int, turn: int, result: int, word: int): int {
+function late(h: block, task: int, turn: int, result: int, word: int): int {
   const boxed = result < 0 || (word & layout.SCALAR) != 0 ? rt_heap.box(h, result) : result
   const size = 40 + span(boxed)
   const frame = rt_heap.alloc(h, size)
@@ -208,7 +208,7 @@ function late(h: int, task: int, turn: int, result: int, word: int): int {
   return result
 }
 
-function cut(h: int, task: int, turn: int): int {
+function cut(h: block, task: int, turn: int): int {
   const frame = rt_heap.alloc(h, 40)
   store(frame, 40 + LATE)
   store(frame + 16, task)
@@ -218,7 +218,7 @@ function cut(h: int, task: int, turn: int): int {
   return 0
 }
 
-function waited(h: int, task: int): int {
+function waited(h: block, task: int): int {
   const frame = settle(h, load(h + STATE))
   if (frame == 0) {
     return 0
@@ -231,7 +231,7 @@ function waited(h: int, task: int): int {
   return turn & ~BUFFERED
 }
 
-function arrived(h: int, task: int, word: int): int {
+function arrived(h: block, task: int, word: int): int {
   const j = load(h + STATE)
   const frame = settle(h, j)
   if (frame == 0 || (load(frame) & 7) != LATE || load(frame + 16) != task) {
@@ -245,7 +245,7 @@ function arrived(h: int, task: int, word: int): int {
   return replayed(h, frame + 32, edge(frame), word)
 }
 
-function pendingEnd(h: int, j: int): int {
+function pendingEnd(h: block, j: int): int {
   const task = load(j + END_TASK)
   const turn = load(j + END_TURN)
   if (task != 0 && turn != 0) {
@@ -260,7 +260,7 @@ function pendingEnd(h: int, j: int): int {
   return 0
 }
 
-function ended(h: int, task: int, turn: int, word: int): int {
+function ended(h: block, task: int, turn: int, word: int): int {
   const j = load(h + STATE)
   pendingEnd(h, j)
   store(j + END_TASK, task)
@@ -269,13 +269,13 @@ function ended(h: int, task: int, turn: int, word: int): int {
   return 0
 }
 
-function inspect(h: int, task: int, operation: int, key: int): int {
+function inspect(h: block, task: int, operation: int, key: int): int {
   pendingEnd(h, load(h + STATE))
   const found = seek(h, task, operation, key, 0, KEEP)
   return found > 0 ? due(h, found + 16, edge(found), TEXT) : 0
 }
 
-function settled(h: int): int {
+function settled(h: block): int {
   const j = load(h + STATE)
   return j != 0 && load(j + OWED) != 0 ? sure(j) : 0
 }
@@ -285,7 +285,7 @@ function sure(j: int): int {
   return spill(j) != 0 || rt_os.jobSync(load(j + FD)) != 0 ? unwritten() : 0
 }
 
-function spilled(h: int): int {
+function spilled(h: block): int {
   const j = load(h + STATE)
   return j != 0 && load(j + USED) != 0 && spill(j) != 0 ? unwritten() : 0
 }
@@ -296,7 +296,7 @@ function spill(j: int): int {
   return used == 0 ? 0 : rt_stream.send(load(j + FD), load(j + HELD), used)
 }
 
-function hold(h: int, j: int, frame: int, size: int) {
+function hold(h: block, j: int, frame: int, size: int) {
   const used = load(j + USED)
   if (used + size > load(j + ROOM)) {
     const room = used + size > 32768 ? (used + size) * 2 : 65536
@@ -312,7 +312,7 @@ function hold(h: int, j: int, frame: int, size: int) {
   store(j + USED, used + size)
 }
 
-function replayed(h: int, at: int, end: int, word: int): int {
+function replayed(h: block, at: int, end: int, word: int): int {
   const scalar = (word & layout.SCALAR) != 0
   let value = 0
   if (load(at) == 3 && end - at == 16) {
@@ -330,7 +330,7 @@ function replayed(h: int, at: int, end: int, word: int): int {
   return value
 }
 
-function due(h: int, at: int, end: int, kinds: int): int {
+function due(h: block, at: int, end: int, kinds: int): int {
   const value = get(h, at, end)
   return fits(value, kinds) ? value : rt_codec.damaged()
 }
@@ -352,7 +352,7 @@ function fits(value: int, kinds: int): bool {
   return kind == layout.STRING_TAG ? (kinds & TEXT) != 0 : kind == layout.INTS_TAG && (kinds & INTS) != 0
 }
 
-function table(h: int): int {
+function table(h: block): int {
   const kinds = rt_list.make(h, 0, layout.OPERATION + 1)
   for (let i = 0; i <= layout.OPERATION; i += 1) {
     rt_list.push(h, kinds, NOTHING)
@@ -377,7 +377,7 @@ function given(door: layout.Door): int {
   return door.gives == "int[][]|null" ? LISTS | NOTHING : NOTHING
 }
 
-function conclude(h: int, value: int, flush: int): int {
+function conclude(h: block, value: int, flush: int): int {
   restoreScreen(h)
   const size = 24 + span(value)
   const answer = rt_heap.alloc(h, size)
@@ -388,7 +388,7 @@ function conclude(h: int, value: int, flush: int): int {
   return done
 }
 
-function close(h: int): int {
+function close(h: block): int {
   restoreScreen(h)
   const j = load(h + STATE)
   const fd = load(j + FD)
@@ -410,7 +410,7 @@ function close(h: int): int {
   return result
 }
 
-function seek(h: int, task: int, operation: int, first: int, second: int, flush: int): int {
+function seek(h: block, task: int, operation: int, first: int, second: int, flush: int): int {
   const j = load(h + STATE)
   const size = 40 + span(first) + span(second)
   const ask = rt_heap.alloc(h, size)
@@ -452,7 +452,7 @@ function seek(h: int, task: int, operation: int, first: int, second: int, flush:
   return afterIntent(h, j, operation)
 }
 
-function afterIntent(h: int, j: int, operation: int): int {
+function afterIntent(h: block, j: int, operation: int): int {
   const after = take(h, j)
   if (after != 0 && (load(after) & 7) == ANSWER) {
     return after
@@ -460,7 +460,7 @@ function afterIntent(h: int, j: int, operation: int): int {
   return lose(h, operation, after)
 }
 
-function lose(h: int, operation: int, after: int): int {
+function lose(h: block, operation: int, after: int): int {
   if (after == 0 && load(load(h + STATE) + SIMULATION) == 0) {
     const lost = rt_heap.alloc(h, 24)
     store(lost, 24 + LOST)
@@ -475,19 +475,19 @@ function edge(frame: int): int {
   return frame + ((load(frame) >> 3) << 3) - 8
 }
 
-function pair(h: int, b: int, refs: int): int {
+function pair(h: block, b: int, refs: int): int {
   const list = rt_list.make(h, refs, 2)
   rt_list.push(h, list, load(b))
   rt_list.push(h, list, load(b + 8))
   return list
 }
 
-function take(h: int, j: int): int {
+function take(h: block, j: int): int {
   const frame = settle(h, j)
   return frame == 0 ? 0 : pass(j, frame)
 }
 
-function settle(h: int, j: int): int {
+function settle(h: block, j: int): int {
   let frame = read(j)
   while (frame != 0 && ((load(frame) & 7) == NAMED || ((load(frame) & 7) == LOCK && load(j + SIMULATION) == 0))) {
     if ((load(frame) & 7) == NAMED && load(j + SIMULATION) == 0) restore(h, j, frame)
@@ -522,14 +522,14 @@ function pass(j: int, frame: int): int {
   return frame
 }
 
-function named(h: int, source: int, name: int, value: int): int {
+function named(h: block, source: int, name: int, value: int): int {
   if (value > 0 && load(value + layout.LENGTH) > 0) {
     announce(h, source, name)
   }
   return value
 }
 
-function announce(h: int, source: int, name: int): int {
+function announce(h: block, source: int, name: int): int {
   const j = load(h + STATE)
   if (rt_job.inside(h) != 0 && load(j + AT) == load(j + LIMIT)) {
     return marker(h, j, source, name, SYNC)
@@ -537,7 +537,7 @@ function announce(h: int, source: int, name: int): int {
   return 0
 }
 
-function marker(h: int, j: int, source: int, name: int, flush: int): int {
+function marker(h: block, j: int, source: int, name: int, flush: int): int {
   const size = 32 + span(name)
   const frame = rt_heap.alloc(h, size)
   store(frame, size + NAMED)
@@ -548,7 +548,7 @@ function marker(h: int, j: int, source: int, name: int, flush: int): int {
   return done
 }
 
-function lockResult(h: int, path: int, at: int, size: int, exclusive: int, actual: int): int {
+function lockResult(h: block, path: int, at: int, size: int, exclusive: int, actual: int): int {
   const j = load(h + STATE)
   const simulate = load(j + SIMULATION) != 0
   if (!simulate && load(j + AT) != load(j + LIMIT)) return actual
@@ -572,7 +572,7 @@ function lockResult(h: int, path: int, at: int, size: int, exclusive: int, actua
   return rt_heap.freed(h, frame, actual)
 }
 
-function hidden(h: int): int {
+function hidden(h: block): int {
   const j = load(h + STATE)
   if (j == 0) {
     return 0
@@ -582,12 +582,12 @@ function hidden(h: int): int {
   return saved
 }
 
-function restoreScreen(h: int): int {
+function restoreScreen(h: block): int {
   const saved = hidden(h)
   return saved > 0 ? rt_os.screen(0, saved, 2) : 0
 }
 
-function restore(h: int, j: int, frame: int): int {
+function restore(h: block, j: int, frame: int): int {
   const source = load(frame + 16)
   const name = due(h, frame + 24, edge(frame), source == TYPED ? NOTHING : TEXT)
   const value = name == 0 ? 0 : source == STORED ? rt_secrets.get(h, name) : source == INHERITED ? rt_secrets.env(h, name) : 0
@@ -611,12 +611,12 @@ function lost(): int {
   return 70
 }
 
-function flushed(h: int, status: int): int {
+function flushed(h: block, status: int): int {
   const j = load(h + STATE)
   return j == 0 || load(j + USED) == 0 || spill(j) == 0 ? status : lost()
 }
 
-function append(h: int, j: int, frame: int, size: int, flush: int): int {
+function append(h: block, j: int, frame: int, size: int, flush: int): int {
   if (load(j + SIMULATION) != 0) return rt_simulation.refuse(h, literal("record exhausted"))
   armed(j)
   const fd = load(j + FD)
@@ -685,7 +685,7 @@ function single(value: int): int {
   return 8 + count * 8
 }
 
-function put(h: int, at: int, value: int): int {
+function put(h: block, at: int, value: int): int {
   if (value == 0 || rt_share.kind(value) != layout.REFS_TAG) {
     return placed(h, at, value)
   }
@@ -698,7 +698,7 @@ function put(h: int, at: int, value: int): int {
   return p
 }
 
-function placed(h: int, at: int, value: int): int {
+function placed(h: block, at: int, value: int): int {
   if (value != 0) {
     const kind = rt_share.kind(value)
     const count = load(value + layout.LENGTH)
@@ -720,7 +720,7 @@ function placed(h: int, at: int, value: int): int {
   return at + single(value)
 }
 
-function get(h: int, at: int, end: int): int {
+function get(h: block, at: int, end: int): int {
   const room = end - at - 8
   const cell = room < 0 ? -1 : load(at)
   const count = cell >> 2
@@ -737,7 +737,7 @@ function get(h: int, at: int, end: int): int {
   return taken(h, at, end)
 }
 
-function taken(h: int, at: int, end: int): int {
+function taken(h: block, at: int, end: int): int {
   const room = end - at - 8
   const cell = room < 0 ? -1 : load(at)
   const count = cell >> 2
@@ -756,7 +756,7 @@ function taken(h: int, at: int, end: int): int {
   return damaged()
 }
 
-function users(h: int, frame: int): int {
+function users(h: block, frame: int): int {
   const end = edge(frame)
   const count = load(frame + 24)
   let at = frame + 32

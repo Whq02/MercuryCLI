@@ -1,6 +1,6 @@
 type NotANumber = {}
 
-function text(h: int, value: int): int {
+function text(h: block, value: int): int {
   let size = value < 0 ? 2 : 1
   let rest = value / 10
   while (rest != 0) {
@@ -22,17 +22,17 @@ function text(h: int, value: int): int {
   return out
 }
 
-function boolean(h: int, value: int): int {
+function boolean(h: block, value: int): int {
   const out = rt_text.make(h, value == 0 ? 5 : 4)
   store(out + layout.TEXT, value == 0 ? 0x65736c6166 : 0x65757274)
   return out
 }
 
-function parse(h: int, text: int, radix: int): int {
+function parse(h: block, text: int, radix: int): int {
   return radix == 0 || radix > 1 && radix < 37 ? read(h, text, radix) : 0
 }
 
-function sure(h: int, text: int, radix: int): int {
+function sure(h: block, text: int, radix: int): int {
   const found = parse(h, text, radix)
   return found == 0 ? rt_fail.unread(text) : unboxed(h, found)
 }
@@ -41,12 +41,12 @@ function absent(value: int, real: int): bool {
   return value == 0 || real == 1 && unordered(load(value + layout.FIELDS))
 }
 
-function number(h: int, text: int): int {
+function number(h: block, text: int): int {
   const found = read(h, text, -1)
   return found == 0 ? rt_fail.stop(11) : unboxed(h, found)
 }
 
-function checked(h: int, text: int): int fails NotANumber {
+function checked(h: block, text: int): int fails NotANumber {
   const found = read(h, text, -1)
   if (found == 0) {
     fail NotANumber {}
@@ -54,13 +54,13 @@ function checked(h: int, text: int): int fails NotANumber {
   return unboxed(h, found)
 }
 
-function unboxed(h: int, found: int): int {
+function unboxed(h: block, found: int): int {
   const value = load(found + layout.FIELDS)
   rt_heap.free(h, found)
   return value
 }
 
-function read(h: int, text: text, radix: int): int {
+function read(h: block, text: text, radix: int): int {
   let at = text + layout.TEXT
   let end = at + load(text + layout.LENGTH)
   while (radix < 0 && at < end && blank(load8(at))) {

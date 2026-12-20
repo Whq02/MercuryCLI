@@ -1,11 +1,11 @@
-function call(h: int, operation: int, a: int, b: int): int fails Interrupted {
+function call(h: block, operation: int, a: int, b: int): int fails Interrupted {
   if (load(h + layout.SEGMENTS) != rt_segment.OFF) { rt_segment.closed(h, false) }
   const value = spent(h, operation, b, perform(h, operation, a, b))
   if (load(h + layout.SEGMENTS) > rt_segment.OFF) { rt_segment.opened(h, false) }
   return value
 }
 
-function spent(h: int, operation: int, b: int, value: int): int {
+function spent(h: block, operation: int, b: int, value: int): int {
   if (b != 0 && (operation & (layout.PAIR | layout.TEXTS)) != 0) {
     rt_heap.free(h, b)
   } else if (b != 0 && ((operation & layout.OPERATION) == 8 || (operation & layout.OPERATION) == 89 || (operation & layout.OPERATION) == 101)) {
@@ -15,25 +15,25 @@ function spent(h: int, operation: int, b: int, value: int): int {
   return value
 }
 
-function pair(h: int, first: int, second: int): int {
+function pair(h: block, first: int, second: int): int {
   const cell = rt_heap.alloc(h, 16)
   store(cell, first)
   store(cell + 8, second)
   return cell
 }
 
-function sending(h: int, bytes: int, limit: int): int {
+function sending(h: block, bytes: int, limit: int): int {
   const ask = rt_list.make(h, 1, 2)
   rt_list.push(h, ask, bytes)
   rt_list.push(h, ask, rt_heap.box(h, limit))
   return ask
 }
 
-function placing(h: int, at: int, bytes: int): int {
+function placing(h: block, at: int, bytes: int): int {
   return sending(h, bytes, at)
 }
 
-function trio(h: int, first: int, second: int, third: int): int {
+function trio(h: block, first: int, second: int, third: int): int {
   const cell = rt_heap.alloc(h, 24)
   store(cell, first)
   store(cell + 8, second)
@@ -41,11 +41,11 @@ function trio(h: int, first: int, second: int, third: int): int {
   return cell
 }
 
-function perform(h: int, operation: int, a: int, b: int): int {
+function perform(h: block, operation: int, a: int, b: int): int {
   return rt_heap.drained(h, done(h, operation, a, b))
 }
 
-function done(h: int, operation: int, a: int, b: int): int {
+function done(h: block, operation: int, a: int, b: int): int {
   switch (operation & layout.OPERATION) {
     case 1:
       return rt_files.read(h, a)

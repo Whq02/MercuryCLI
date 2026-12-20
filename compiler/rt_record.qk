@@ -1,4 +1,4 @@
-function make(h: int, shape: int): record {
+function make(h: block, shape: int): record {
   const ptr: record = rt_heap.alloc(h, layout.FIELDS + load(shape) * 8)
   store(ptr + layout.SHAPE, shape)
   return ptr
@@ -8,7 +8,7 @@ function get(ptr: record, key: int): int {
   return load(ptr + layout.FIELDS + slot(ptr, key) * 8)
 }
 
-function optional(h: int, ptr: record, key: int): int {
+function optional(h: block, ptr: record, key: int): int {
   const i = slot(ptr, key)
   const value = load(ptr + layout.FIELDS + i * 8)
   return load(load(ptr + layout.SHAPE) + 16 + i * 16) == 0 ? rt_heap.box(h, value) : value
@@ -22,7 +22,7 @@ function set(ptr: record, key: int, value: int): int {
   return put(ptr, slot(ptr, key), value)
 }
 
-function copy(h: int, ptr: record): record {
+function copy(h: block, ptr: record): record {
   const shape = load(ptr + layout.SHAPE)
   const out = make(h, shape)
   const end = out + layout.FIELDS + load(shape) * 8

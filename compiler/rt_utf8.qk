@@ -29,7 +29,7 @@ function decode(text: text, at: int): int {
   return (value << 3) | size
 }
 
-function unit(h: int, text: text, at: int): int {
+function unit(h: block, text: text, at: int): int {
   const found = decode(text, at)
   return rt_text.from(h, text + layout.TEXT + at, found < 0 ? 0 - found : found & 7)
 }
@@ -42,7 +42,7 @@ function point(text: int, at: int): int {
   return found < 0 ? 0xfffd : found >> 3
 }
 
-function encode(h: int, value: int): int {
+function encode(h: block, value: int): int {
   if (value < 0 || value > 0x10ffff) {
     return rt_fail.stop(10)
   }
@@ -61,21 +61,21 @@ function encode(h: int, value: int): int {
   return out
 }
 
-function byte(h: int, value: int): int {
+function byte(h: block, value: int): int {
   if (value < 0 || value > 255) {
     return rt_fail.stop(9)
   }
   return rt_search.character(h, value)
 }
 
-function charAt(h: int, text: text, index: int): int {
+function charAt(h: block, text: text, index: int): int {
   if (index < 0 || index >= load(text + layout.LENGTH)) {
     return literal("")
   }
   return rt_search.character(h, load8(text + layout.TEXT + index))
 }
 
-function at(h: int, text: text, index: int): int {
+function at(h: block, text: text, index: int): int {
   const length = load(text + layout.LENGTH)
   const place = index < 0 ? index + length : index
   if (place < 0 || place >= length) {

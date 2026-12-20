@@ -7,7 +7,7 @@ const NEVER = 0x7fffffffffffffff
 const LISTENER = 0x4000000000000000
 const NO_ADDRESS = -97
 
-function pending(h: int): int {
+function pending(h: block): int {
   const state = load(h + layout.SCREEN)
   if (state == 0) {
     return 0
@@ -17,7 +17,7 @@ function pending(h: int): int {
   return slot
 }
 
-function discard(h: int): int {
+function discard(h: block): int {
   const slot = pending(h)
   if (slot != 0) {
     drop(h, slot)
@@ -25,22 +25,22 @@ function discard(h: int): int {
   return 0
 }
 
-function drop(h: int, slot: int) {
+function drop(h: block, slot: int) {
   if (load(slot) >= 0) rt_os.netClose(load(slot))
   rt_share.lose(h, load(slot + 8))
   rt_heap.free(h, slot)
 }
 
-function prepare(h: int, host: int, port: int, limit: int): int {
+function prepare(h: block, host: int, port: int, limit: int): int {
   discard(h)
   return limit > 0 ? speculate(h, host, port, 15000, true) : 0
 }
 
-function dial(h: int, host: int, port: int, limit: int): int {
+function dial(h: block, host: int, port: int, limit: int): int {
   return speculate(h, host, port, limit, false)
 }
 
-function speculate(h: int, host: text, port: int, limit: int, prompt: bool): int {
+function speculate(h: block, host: text, port: int, limit: int, prompt: bool): int {
   if (load(h + rt_job.JOURNAL) != 0 || limit < 1 || limit > LONGEST || port < 1 || port > 65535) {
     return 0
   }
@@ -69,7 +69,7 @@ function numeric(host: text): bool {
   return quad(at, end, out) || sixteen(at, end, out)
 }
 
-function start(h: int, host: int, port: int, end: int, other: int): int {
+function start(h: block, host: int, port: int, end: int, other: int): int {
   store(other, -1)
   store(other + 8, 0)
   store(other + 40, 0)
@@ -83,7 +83,7 @@ function start(h: int, host: int, port: int, end: int, other: int): int {
   return first
 }
 
-function finish(h: int, a: int, b: int, end: int, limit: int): int {
+function finish(h: block, a: int, b: int, end: int, limit: int): int {
   if (a < 0) return a
   const left = rt_clock.remaining(h, end)
   if (b < 0) return rt_os.netFinish(h, a, left, limit)
@@ -100,7 +100,7 @@ function finish(h: int, a: int, b: int, end: int, limit: int): int {
   return fd
 }
 
-function choose(h: int, fd: int, pair: int, port: int, end: int, limit: int): int {
+function choose(h: block, fd: int, pair: int, port: int, end: int, limit: int): int {
   const query = load(pair + 40)
   if (query == 0) return finish(h, fd, load(pair), end, limit)
   const dns = load(query)
@@ -133,7 +133,7 @@ function choose(h: int, fd: int, pair: int, port: int, end: int, limit: int): in
   }
 }
 
-function takeDial(h: int, host: text, port: int): int {
+function takeDial(h: block, host: text, port: int): int {
   const slot = pending(h)
   if (slot == 0) return 0
   if (load(slot + 16) != port || rt_text.compare(load(slot + 8), host) != 0) {
@@ -145,7 +145,7 @@ function takeDial(h: int, host: text, port: int): int {
   return slot
 }
 
-function moveDial(h: int, heap: int, host: int, port: int): int {
+function moveDial(h: block, heap: int, host: int, port: int): int {
   const slot = takeDial(h, host, port)
   if (slot == 0) return 0
   const own = rt_heap.alloc(heap, 40)
@@ -154,11 +154,11 @@ function moveDial(h: int, heap: int, host: int, port: int): int {
   return own
 }
 
-function connect(h: int, host: int, port: int, limit: int): int {
+function connect(h: block, host: int, port: int, limit: int): int {
   return connectBy(h, host, port, limit, rt_clock.deadline(h, limit), takeDial(h, host, port))
 }
 
-function connectBy(h: int, host: int, port: int, limit: int, deadline: int, slot: int): int {
+function connectBy(h: block, host: int, port: int, limit: int, deadline: int, slot: int): int {
   if (rt_clock.remaining(h, deadline) <= 0) {
     if (slot != 0) drop(h, slot)
     return -110
@@ -185,7 +185,7 @@ function connectBy(h: int, host: int, port: int, limit: int, deadline: int, slot
   return rt_heap.freed(h, other, chosen)
 }
 
-function idle(h: int, fd: int): bool {
+function idle(h: block, fd: int): bool {
   const probe = rt_heap.alloc(h, 8)
   return rt_heap.freed(h, probe, rt_os.netRead(h, fd, probe, 1, 1)) == -110
 }
@@ -201,13 +201,13 @@ function openLimit(host: text, port: int, limit: int): int {
   return limit < LONGEST ? limit : LONGEST
 }
 
-function open(h: int, host: int, port: int, limit: int): int {
+function open(h: block, host: int, port: int, limit: int): int {
   const ms = openLimit(host, port, limit)
   const fd = ms < 0 ? ms : connect(h, host, port, ms)
   return fd < 0 ? fd : rt_handles.open(h, fd)
 }
 
-function send(h: int, fd: int, bytes: int, limit: int): int {
+function send(h: block, fd: int, bytes: int, limit: int): int {
   const native = connection(h, fd)
   if (native < 0) {
     return native
@@ -234,7 +234,7 @@ function send(h: int, fd: int, bytes: int, limit: int): int {
   return rt_heap.freed(h, raw, size)
 }
 
-function receive(h: int, fd: int, max: int, limit: int, packed: bool): int {
+function receive(h: block, fd: int, max: int, limit: int, packed: bool): int {
   if (max < 1) {
     return rt_fail.stop(8)
   }
@@ -273,7 +273,7 @@ function receive(h: int, fd: int, max: int, limit: int, packed: bool): int {
   return rt_heap.freed(h, raw, list)
 }
 
-function close(h: int, fd: int): int {
+function close(h: block, fd: int): int {
   const native = rt_handles.release(h, fd)
   return native < 0 ? native : shut(native)
 }
@@ -283,7 +283,7 @@ function shut(native: int): int {
   return rt_os.netClose(native < LISTENER ? native : native - LISTENER)
 }
 
-function listen(h: int, host: text, port: int): int {
+function listen(h: block, host: text, port: int): int {
   if (port < 0 || port > 65535) {
     return -22
   }
@@ -296,22 +296,22 @@ function listen(h: int, host: text, port: int): int {
   return fd < 0 ? fd : rt_handles.open(h, fd + LISTENER)
 }
 
-function extra(h: int): int {
+function extra(h: block): int {
   const named = rt_os.variable(h, literal("NODE_EXTRA_CA_CERTS"))
   const text = named == 0 ? -1 : rt_files.raw(h, named)
   rt_share.lose(h, named)
   return text < 0 ? rt_text.make(h, 0) : text
 }
 
-function proxy(h: int): int {
+function proxy(h: block): int {
   return chosen(h, literal("https_proxy"), literal("HTTPS_PROXY"), literal("http_proxy"), literal("HTTP_PROXY"))
 }
 
-function unproxied(h: int): int {
+function unproxied(h: block): int {
   return chosen(h, literal("no_proxy"), literal("NO_PROXY"), 0, 0)
 }
 
-function chosen(h: int, first: int, second: int, third: int, fourth: int): int {
+function chosen(h: block, first: int, second: int, third: int, fourth: int): int {
   const cell = rt_heap.alloc(h, 32)
   store(cell, first)
   store(cell + 8, second)
@@ -325,7 +325,7 @@ function chosen(h: int, first: int, second: int, third: int, fourth: int): int {
   return rt_heap.freed(h, cell, found == 0 ? rt_text.make(h, 0) : found)
 }
 
-function port(h: int, fd: int): int {
+function port(h: block, fd: int): int {
   const native = rt_handles.held(h, fd)
   return native < 0 ? 0 : rt_os.netPort(h, native < LISTENER ? native : native - LISTENER)
 }
@@ -438,7 +438,7 @@ function hex(c: int): int {
   return c >= 48 && c <= 57 ? c - 48 : lower >= 97 && lower <= 102 ? lower - 87 : -1
 }
 
-function accept(h: int, fd: int, limit: int): int {
+function accept(h: block, fd: int, limit: int): int {
   const native = rt_handles.held(h, fd)
   if (native < LISTENER) {
     return native < 0 ? native : -9
@@ -450,17 +450,17 @@ function accept(h: int, fd: int, limit: int): int {
   return peer < 0 ? peer : rt_handles.open(h, peer)
 }
 
-function listener(h: int, fd: int): int {
+function listener(h: block, fd: int): int {
   const native = rt_handles.held(h, fd)
   return native < LISTENER ? -9 : native - LISTENER
 }
 
-function connection(h: int, fd: int): int {
+function connection(h: block, fd: int): int {
   const native = rt_handles.held(h, fd)
   return native < LISTENER ? native : -9
 }
 
-function serve(h: int, path: int): int {
+function serve(h: block, path: int): int {
   if (!rt_fileops.plain(path)) {
     return -22
   }
@@ -468,7 +468,7 @@ function serve(h: int, path: int): int {
   return fd < 0 ? fd : rt_handles.open(h, fd + LISTENER)
 }
 
-function reach(h: int, path: int, limit: int): int {
+function reach(h: block, path: int, limit: int): int {
   if (!rt_fileops.plain(path)) {
     return -22
   }
@@ -479,7 +479,7 @@ function reach(h: int, path: int, limit: int): int {
   return fd < 0 ? fd : rt_handles.open(h, fd)
 }
 
-function peer(h: int, fd: int): int {
+function peer(h: block, fd: int): int {
   const native = connection(h, fd)
   const packed = rt_text.make(h, 48)
   store(packed + layout.TEXT, 0)
@@ -506,11 +506,11 @@ function addAddress(bag: int, data: int, size: int) {
   rt_share.lose(h, piece)
 }
 
-function addresses(h: int, name: int): int {
+function addresses(h: block, name: int): int {
   return addressesBy(h, name, rt_clock.deadline(h, LOOKUP_MS))
 }
 
-function addressesBy(h: int, name: text, end: int): int {
+function addressesBy(h: block, name: text, end: int): int {
   const length = load(name + layout.LENGTH)
   if (length == 0 || rt_bytes.strlen(name + layout.TEXT) != length) { return -22 }
   const bag = rt_heap.alloc(h, 16)

@@ -1,6 +1,6 @@
 const MULTI_BYTE_TO_WIDE_CHAR = 35
 
-function vector(h: int, count: int, vector: int): int {
+function vector(h: block, count: int, vector: int): int {
   const list = rt_list.make(h, 1, count)
   for (let i = 1; i < count; i += 1) {
     const ptr = load(vector + i * 8)
@@ -9,7 +9,7 @@ function vector(h: int, count: int, vector: int): int {
   return list
 }
 
-function variable(h: int, name: text): int {
+function variable(h: block, name: text): int {
   const size = load(name + layout.LENGTH)
   for (let i = 0; i < size; i += 1) {
     const c = load8(name + layout.TEXT + i)
@@ -20,7 +20,7 @@ function variable(h: int, name: text): int {
   return size == 0 ? 0 : rt_os.variable(h, name)
 }
 
-function environment(h: int, env: map): int {
+function environment(h: block, env: map): int {
   const count = load(rt_map.settle(env) + layout.LENGTH)
   const names = load(env + layout.DATA)
   const values = load(env + layout.VALUES)
@@ -61,7 +61,7 @@ function environment(h: int, env: map): int {
   return vector
 }
 
-function handed(h: int, given: text): int {
+function handed(h: block, given: text): int {
   const size = load(given + layout.LENGTH)
   if (size == 0 || load8(given + layout.TEXT) != 0) {
     return given
@@ -75,7 +75,7 @@ function handed(h: int, given: text): int {
   return rt_heap.freed(h, name, found)
 }
 
-function blanked(h: int, text: text): int {
+function blanked(h: block, text: text): int {
   const size = load(text + layout.LENGTH)
   for (let i = 0; i < size; i += 1) {
     store8(text + layout.TEXT + i, 0)
@@ -83,7 +83,7 @@ function blanked(h: int, text: text): int {
   return rt_heap.freed(h, text, 0)
 }
 
-function spent(h: int, env: int, vector: int): int {
+function spent(h: block, env: int, vector: int): int {
   const live = load(vector - 8)
   for (let i = 0; i < live; i += 1) {
     blanked(h, load(vector + i * 8) - layout.TEXT)
@@ -91,7 +91,7 @@ function spent(h: int, env: int, vector: int): int {
   return rt_heap.freed(h, vector - 8, 0)
 }
 
-function block(h: int, env: map, system: int, size: int, temp: int, given: int): int {
+function block(h: block, env: map, system: int, size: int, temp: int, given: int): int {
   const count = load(rt_map.settle(env) + layout.LENGTH)
   const names = load(env + layout.DATA)
   const values = load(env + layout.VALUES)
@@ -145,7 +145,7 @@ function block(h: int, env: map, system: int, size: int, temp: int, given: int):
   return vars
 }
 
-function cleared(h: int, buffer: int, result: int): int {
+function cleared(h: block, buffer: int, result: int): int {
   if (buffer > 0) {
     rt_heap.clear(buffer, load(buffer - 8) & (rt_heap.WIDE - 1))
     rt_heap.free(h, buffer)
@@ -223,7 +223,7 @@ function variables(packed: string): Map<string, string> {
   return found
 }
 
-function set(h: int, name: text, value: text): int {
+function set(h: block, name: text, value: text): int {
   const size = load(name + layout.LENGTH)
   let bad = size == 0 || rt_bytes.strlen(name + layout.TEXT) != size || value != 0 && rt_bytes.strlen(value + layout.TEXT) != load(value + layout.LENGTH)
   for (let i = 0; i < size; i += 1) {

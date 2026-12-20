@@ -6,7 +6,7 @@ const CONSOLE_BUFFER = 80
 const VIEWPORT = 88
 const FRAME_MS = 16
 
-function state(h: int): int {
+function state(h: block): int {
   let current = load(h + layout.SCREEN)
   if (current == 0) {
     current = rt_heap.alloc(h, VIEWPORT + 8)
@@ -18,7 +18,7 @@ function state(h: int): int {
   return current
 }
 
-function consoleBuffer(h: int, size: int): int {
+function consoleBuffer(h: block, size: int): int {
   const cell = state(h) + CONSOLE_BUFFER
   if (load(cell) == 0) {
     store(cell, rt_heap.alloc(h, size))
@@ -26,7 +26,7 @@ function consoleBuffer(h: int, size: int): int {
   return load(cell)
 }
 
-function line(h: int): int {
+function line(h: block): int {
   const state = rt_screen.state(h)
   if (load(state + 16) == 0) {
     store(state + 16, CHUNK)
@@ -100,7 +100,7 @@ function reclaim(fd: int, cell: int, linux: bool): int {
   return previous << 32 | own
 }
 
-function handback(h: int, linux: bool): int {
+function handback(h: block, linux: bool): int {
   const cell = rt_heap.alloc(h, 24)
   let fd = 1
   if (query(fd, cell, linux, false) < 0) {
@@ -118,16 +118,16 @@ function handback(h: int, linux: bool): int {
   return rt_heap.freed(h, cell, reclaim(fd, cell, linux))
 }
 
-function terminal(h: int): int {
+function terminal(h: block): int {
   return rt_os.screen(1, stackBytes(160), 0) < 0 ? 0 : 1
 }
 
-function asking(h: int): int {
+function asking(h: block): int {
   const saved = stackBytes(160)
   return rt_os.screen(0, saved, 0) < 0 || rt_os.screen(2, saved, 0) < 0 ? 0 : 1
 }
 
-function secret(h: int): int {
+function secret(h: block): int {
   const saved = hide(h)
   if (saved == 0) {
     return 0
@@ -137,7 +137,7 @@ function secret(h: int): int {
   return text
 }
 
-function show(h: int, prompt: text): int {
+function show(h: block, prompt: text): int {
   const saved = hide(h)
   if (saved != 0) {
     rt_stream.line(h, 2, prompt)
@@ -145,7 +145,7 @@ function show(h: int, prompt: text): int {
   return saved
 }
 
-function connecting(h: int, prompt: int, host: int, port: int, limit: int): int {
+function connecting(h: block, prompt: int, host: int, port: int, limit: int): int {
   let saved = rt_journal.hidden(h)
   if (saved == 0) {
     if (asking(h) == 0) {
@@ -166,7 +166,7 @@ function connecting(h: int, prompt: int, host: int, port: int, limit: int): int 
   return rt_codec.issue(h, value)
 }
 
-function hide(h: int): int {
+function hide(h: block): int {
   const saved = rt_heap.alloc(h, 160)
   if (rt_os.shield(h) < 0 || rt_os.screen(0, saved, 0) < 0 || rt_os.screen(0, saved, 1) < 0) {
     return rt_heap.freed(h, saved, 0)
@@ -174,7 +174,7 @@ function hide(h: int): int {
   return saved
 }
 
-function capture(h: int, saved: int): int {
+function capture(h: block, saved: int): int {
   const bytes = rt_heap.alloc(h, CHUNK)
   const cell = saved + 152
   let size = 0
@@ -219,16 +219,16 @@ function held(state: int): bool {
   return false
 }
 
-function buffered(h: int): bool {
+function buffered(h: block): bool {
   const state = load(h + layout.SCREEN)
   return state != 0 && load(state + 8) > load(state)
 }
 
-function ready(h: int): int {
+function ready(h: block): int {
   return held(rt_screen.state(h)) ? 1 : rt_os.waiting(h)
 }
 
-function raw(h: int, leave: text): int {
+function raw(h: block, leave: text): int {
   const state = rt_screen.state(h)
   if (load(state + 40) == 0) {
     const saved = rt_heap.alloc(h, 160)
@@ -256,11 +256,11 @@ function raw(h: int, leave: text): int {
 
 const OFF = 54
 
-function cooked(h: int): int {
+function cooked(h: block): int {
   return back(h, 0)
 }
 
-function bare(h: int): int {
+function bare(h: block): int {
   const state = h == 0 ? 0 : load(h + layout.SCREEN)
   const saved = state == 0 ? 0 : load(state + 40)
   if (saved != 0) {
@@ -273,11 +273,11 @@ function bare(h: int): int {
   return 0
 }
 
-function given(h: int): int {
+function given(h: block): int {
   return back(h, OFF)
 }
 
-function back(h: int, less: int): int {
+function back(h: block, less: int): int {
   const state = h == 0 ? 0 : load(h + layout.SCREEN)
   const saved = state == 0 ? 0 : load(state + 40)
   if (saved != 0) {
@@ -295,7 +295,7 @@ function back(h: int, less: int): int {
   return 0
 }
 
-function stopped(h: int, state: int) {
+function stopped(h: block, state: int) {
   const number = load(state + WATCHING) == 0 ? 0 : heard(h)
   if (number != 0) {
     cooked(h)
@@ -303,7 +303,7 @@ function stopped(h: int, state: int) {
   }
 }
 
-function heard(h: int): int {
+function heard(h: block): int {
   const number = rt_os.signalled(h)
   if (!rt_os.pausing(number)) {
     return number
@@ -328,7 +328,7 @@ function heard(h: int): int {
   return 0
 }
 
-function keys(h: int, limit: int): int {
+function keys(h: block, limit: int): int {
   const state = rt_screen.state(h)
   if (load(state + 16) == 0) {
     store(state + 16, CHUNK)
@@ -362,7 +362,7 @@ function keys(h: int, limit: int): int {
   return got <= 0 ? 0 : rt_text.from(h, data, got)
 }
 
-function viewport(h: int, field: int): int {
+function viewport(h: block, field: int): int {
   const current = rt_os.window(h) & 0xffffffff
   const screen = state(h)
   const previous = load(screen + VIEWPORT)
@@ -370,7 +370,7 @@ function viewport(h: int, field: int): int {
   return current
 }
 
-function newSize(h: int, screen: int): int {
+function newSize(h: block, screen: int): int {
   const previous = load(screen + VIEWPORT)
   if (previous == 0) {
     return 0
@@ -380,7 +380,7 @@ function newSize(h: int, screen: int): int {
   return previous == current ? 0 : current
 }
 
-function sizeChanged(h: int, screen: int): bool {
+function sizeChanged(h: block, screen: int): bool {
   const current = newSize(h, screen)
   if (current == 0) {
     return false
@@ -389,7 +389,7 @@ function sizeChanged(h: int, screen: int): bool {
   return true
 }
 
-function inputReady(h: int, scratch: int, handle: int, wait: int): bool {
+function inputReady(h: block, scratch: int, handle: int, wait: int): bool {
   const current = state(h)
   if (buffered(h) || newSize(h, current) != 0) {
     return true
@@ -398,15 +398,15 @@ function inputReady(h: int, scratch: int, handle: int, wait: int): bool {
   return rt_os.arrived(h, scratch, handle, limit) != 0
 }
 
-function columns(h: int): int {
+function columns(h: block): int {
   return viewport(h, 0xffff0000) >> 16 & 0xffff
 }
 
-function rows(h: int): int {
+function rows(h: block): int {
   return viewport(h, 0xffff) & 0xffff
 }
 
-function stream(h: int, name: text): int {
+function stream(h: block, name: text): int {
   const word = load(name + layout.TEXT) & 0xffffffffff
   const size = load(name + layout.LENGTH)
   const fd = size == 2 && (word & 0xffff) == 0x6e69 ? 0 : size == 3 && (word & 0xffffff) == 0x74756f ? 1 : size == 5 && word == 0x726f727265 ? 2 : -1

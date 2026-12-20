@@ -1,4 +1,4 @@
-function split(h: int, text: text, sep: text, limit: int): int {
+function split(h: block, text: text, sep: text, limit: int): int {
   const most = limit & 0xffffffff
   const gap = load(sep + layout.LENGTH)
   const size = load(text + layout.LENGTH)

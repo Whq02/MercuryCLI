@@ -9,7 +9,7 @@ const SAVED_SHELF = 40
 const TABLE = 48
 const MOVED = 1
 
-function region(h: int, total: int): int {
+function region(h: block, total: int): int {
   const r = load(h + layout.ARENA)
   if (r == 0) return rt_heap.region(h, total)
   const chunk = take(h, total)
@@ -24,13 +24,13 @@ function region(h: int, total: int): int {
   return at + 8
 }
 
-function jump(h: int, from: int, next: int): int {
+function jump(h: block, from: int, next: int): int {
   store(h + layout.SPENT, load(h + layout.SPENT) + load(h + layout.NEXT) - from)
   store(h + layout.NEXT, next)
   return 0
 }
 
-function open(h: int): int {
+function open(h: block): int {
   const size = TABLE + rt_heap.SHELVES
   const chunk = take(h, size)
   const r = chunk + HEAD
@@ -48,7 +48,7 @@ function open(h: int): int {
   return 0
 }
 
-function close(h: int, value: int, refs: int): int {
+function close(h: block, value: int, refs: int): int {
   const r = load(h + layout.ARENA)
   const chain = load(r + NEWEST)
   const origin = load(h + layout.ROOM)
@@ -63,14 +63,14 @@ function close(h: int, value: int, refs: int): int {
   return kept
 }
 
-function high(h: int, chunk: int): int {
+function high(h: block, chunk: int): int {
   const at = load(h + layout.NEXT)
   const end = chunk + load(chunk + rt_heap.REGION_SIZE)
   store(chunk + rt_heap.REGION_HIGH, at >= chunk + HEAD && at <= end ? at : end)
   return 0
 }
 
-function take(h: int, need: int): int {
+function take(h: block, need: int): int {
   const chunk = load(h + rt_heap.EMPTY_REGIONS)
   if (chunk != 0 && load(chunk + rt_heap.REGION_SIZE) <= rt_heap.REGION && load(chunk + rt_heap.REGION_SIZE) - HEAD >= need) {
     store(h + rt_heap.EMPTY_REGIONS, load(chunk + LINK))
@@ -110,7 +110,7 @@ function inside(origin: int, value: int): bool {
   return value != 0 && load(value + layout.SHARED) >= 0 && (load(value - 8) & -rt_heap.WIDE) == origin
 }
 
-function move(h: int, origin: int, value: int): int {
+function move(h: block, origin: int, value: int): int {
   const s = rt_list.make(h, 0, 16)
   const kept = forward(h, s, origin, value)
   while (load(s + layout.LENGTH) != 0) {
@@ -122,7 +122,7 @@ function move(h: int, origin: int, value: int): int {
   return kept
 }
 
-function forward(h: int, s: int, origin: int, v: int): int {
+function forward(h: block, s: int, origin: int, v: int): int {
   const shape = load(v)
   if (shape == MOVED) {
     return load(v + layout.SHARED)
@@ -139,7 +139,7 @@ function forward(h: int, s: int, origin: int, v: int): int {
   return q
 }
 
-function relocated(h: int, v: int, shape: int, text: bool, kind: int): int {
+function relocated(h: block, v: int, shape: int, text: bool, kind: int): int {
   const size = text ? layout.TEXT + load(v + layout.LENGTH) + 1 : kind < 0 ? layout.FIELDS + 8 : layout.FIELDS + kind * 8
   const q = rt_heap.spare(h, size)
   if (size > 64) {
@@ -158,7 +158,7 @@ function relocated(h: int, v: int, shape: int, text: bool, kind: int): int {
   return q
 }
 
-function fields(h: int, s: list, origin: int, q: int, shape: int, kind: int): int {
+function fields(h: block, s: list, origin: int, q: int, shape: int, kind: int): int {
   let later = false
   for (let i = 0; i < kind; i += 1) {
     const v = load(shape + 16 + i * 16) != 0 ? load(q + layout.FIELDS + i * 8) : 0
@@ -179,7 +179,7 @@ function fields(h: int, s: list, origin: int, q: int, shape: int, kind: int): in
   return 0
 }
 
-function slots(h: int, s: int, origin: int, at: int, count: int): int {
+function slots(h: block, s: int, origin: int, at: int, count: int): int {
   const end = at + count * 8
   let p = at
   while (p < end) {
@@ -192,7 +192,7 @@ function slots(h: int, s: int, origin: int, at: int, count: int): int {
   return 0
 }
 
-function scan(h: int, s: int, origin: int, q: int): int {
+function scan(h: block, s: int, origin: int, q: int): int {
   const shape = load(q)
   const kind = load(shape)
   if (kind > 0) {
@@ -214,7 +214,7 @@ function scan(h: int, s: int, origin: int, q: int): int {
   return 0
 }
 
-function copied(h: int, s: list, v: int, shape: int, kind: int): int {
+function copied(h: block, s: list, v: int, shape: int, kind: int): int {
   let q = 0
   if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
     const length = load(v + layout.LENGTH)
@@ -249,7 +249,7 @@ function copied(h: int, s: list, v: int, shape: int, kind: int): int {
   return q
 }
 
-function pause(h: int): int {
+function pause(h: block): int {
   if (load(h + TEAM) > 0) { return 0 }
   const r = load(h + layout.ARENA)
   if (r == 0) {
@@ -270,7 +270,7 @@ function pause(h: int): int {
   return token
 }
 
-function resume(h: int, token: int): int {
+function resume(h: block, token: int): int {
   if (token == 0) {
     return 0
   }
@@ -302,7 +302,7 @@ const PLACE = 56
 const ESCAPE = 64
 const LOW = 176
 
-function borrowed(h: int, value: int): bool {
+function borrowed(h: block, value: int): bool {
   return load(h + TEAM) > 0 && value != 0 && (load(value + layout.SHARED) < 0 || (load(value - 8) & PRIVATE) == 0)
 }
 
@@ -333,7 +333,7 @@ function dispose(chain: int): int {
   return 0
 }
 
-function discard(h: int): int {
+function discard(h: block): int {
   rt_heap.drained(h, 0)
   let at = load(h + layout.ARENA)
   while (at != 0) {
@@ -345,7 +345,7 @@ function discard(h: int): int {
   return rt_os.unreserve(h, rt_heap.BIG)
 }
 
-function batch(h: int, output: list, input: int, jobs: int, work: int, entry: int, refs: int): int {
+function batch(h: block, output: list, input: int, jobs: int, work: int, entry: int, refs: int): int {
   const count = load(jobs + layout.LENGTH)
   if (count == 0) { return 0 }
   const items = load(jobs + layout.DATA)
@@ -406,7 +406,7 @@ function batch(h: int, output: list, input: int, jobs: int, work: int, entry: in
   return error == 0 ? 0 : rt_fault.thrown(h, error, place)
 }
 
-function freeze(h: int, frozen: int, root: int): int {
+function freeze(h: block, frozen: int, root: int): int {
   const todo = rt_list.make(h, 0, 16)
   rt_list.push(h, todo, root)
   while (load(todo + layout.LENGTH) > 0) {
@@ -446,14 +446,14 @@ function freeze(h: int, frozen: int, root: int): int {
   return scrap(h, todo)
 }
 
-function children(h: int, todo: int, at: int, count: int): int {
+function children(h: block, todo: int, at: int, count: int): int {
   for (let k = 0; k < count; k += 1) {
     rt_list.push(h, todo, load(at + k * 8))
   }
   return 0
 }
 
-function thaw(h: int, frozen: int): int {
+function thaw(h: block, frozen: int): int {
   const at = load(frozen + layout.DATA)
   for (let k = 0; k + 1 < load(frozen + layout.LENGTH); k += 2) {
     store(load(at + k * 8) + layout.SHARED, load(at + k * 8 + 8))
@@ -461,7 +461,7 @@ function thaw(h: int, frozen: int): int {
   return scrap(h, frozen)
 }
 
-function scrap(h: int, list: int): int {
+function scrap(h: block, list: int): int {
   const data = load(list + layout.DATA)
   if (data != list + layout.ITEMS) {
     rt_heap.free(h, data)

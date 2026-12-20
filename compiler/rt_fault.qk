@@ -1,13 +1,13 @@
 const ESCAPED = 2008
 
-function origin(h: int, at: int): int {
+function origin(h: block, at: int): int {
   const state = load(h + rt_job.STATE)
   const task = state == 0 ? 0 : load(state + rt_job.CURRENT)
   store(task == 0 ? h + ESCAPED : task + rt_job.ORIGIN, at)
   return 0
 }
 
-function suffix(h: int): int {
+function suffix(h: block): int {
   const at = load(h + ESCAPED)
   return at == 0 ? literal("") : rt_text.join(h, literal(" at "), at)
 }
@@ -28,7 +28,7 @@ function sp(): int {
   return 0
 }
 
-function stack(h: int, size: int): int {
+function stack(h: block, size: int): int {
   const bytes = size > 0 && size < layout.STACK_BYTES ? size : layout.STACK_BYTES
   store(h + layout.STACK_LOW, load(h + layout.FLOOR) - bytes + layout.FAULT_STACK)
   return h
@@ -42,7 +42,7 @@ function caught(): int {
   return signalled(heap(), 0, 0, 0, 0)
 }
 
-function signalled(h: int, pc: int, signal: int, sp: int, address: int): int {
+function signalled(h: block, pc: int, signal: int, sp: int, address: int): int {
   const number = signal & 0xffffffff
   const line = stackBytes(640)
   if (rt_os.posted(signal)) {
@@ -68,7 +68,7 @@ function described(line: int, number: int, address: int, pc: int): int {
   return worded(line, size, literal(")"))
 }
 
-function struck(h: int, line: int, size: int, pc: int, sp: int): int {
+function struck(h: block, line: int, size: int, pc: int, sp: int): int {
   if (load(h + rt_arena.TEAM) > 0 || handler(h) != 0) {
     return raise(h, rt_text.from(h, line, size), pc, sp)
   }
@@ -129,7 +129,7 @@ function hexed(line: int, size: int, value: int): int {
   return size + digits + 2
 }
 
-function entered(h: int, what: int, status: int): int {
+function entered(h: block, what: int, status: int): int {
   if (h == 0) {
     return 0
   }
@@ -140,19 +140,19 @@ function entered(h: int, what: int, status: int): int {
   return 0
 }
 
-function nested(h: int, what: text, status: int): int {
+function nested(h: block, what: text, status: int): int {
   rt_screen.bare(h)
   rt_os.bare(2, what + layout.TEXT, load(what + layout.LENGTH))
   rt_os.bare(2, literal("\n") + layout.TEXT, 1)
   return rt_os.quit(status)
 }
 
-function raise(h: int, what: int, pc: int, sp: int): int {
+function raise(h: block, what: int, pc: int, sp: int): int {
   entered(h, what, 70)
   return throwing(h, what, place(h, pc, sp))
 }
 
-function handler(h: int): int {
+function handler(h: block): int {
   const state = load(h + rt_job.STATE)
   if (state == 0 || load(state + rt_job.LAND) == 0 || able() == 0 || load(state + rt_job.FAULTS) == 0) {
     return 0
@@ -161,12 +161,12 @@ function handler(h: int): int {
   return task == 0 || task == load(state + rt_job.ROOT) ? 0 : state
 }
 
-function exhausted(h: int): int {
+function exhausted(h: block): int {
   entered(h, literal("out of memory"), 71)
   return exhaust(h)
 }
 
-function exhaust(h: int): int {
+function exhaust(h: block): int {
   const state = handler(h)
   if (state != 0) {
     rt_job.rescue(h, state)
@@ -176,12 +176,12 @@ function exhaust(h: int): int {
   return throwing(h, literal("out of memory"), place(h, 0, sp()))
 }
 
-function thrown(h: int, what: int, at: int): int {
+function thrown(h: block, what: int, at: int): int {
   entered(h, what, 70)
   return throwing(h, what, at)
 }
 
-function throwing(h: int, what: int, at: int): int {
+function throwing(h: block, what: int, at: int): int {
   const task = load(h + rt_arena.TEAM)
   if (task > 0) {
     store(task + rt_arena.FAILURE, what)
@@ -210,7 +210,7 @@ function throwing(h: int, what: int, at: int): int {
   return land(buf, 1)
 }
 
-function ended(h: int, what: int, at: int): int {
+function ended(h: block, what: int, at: int): int {
   rt_screen.cooked(h)
   tell(what)
   if (load(at + layout.LENGTH) > 0) {
@@ -225,7 +225,7 @@ function tell(text: text): int {
   return rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH))
 }
 
-function place(h: int, pc: int, sp: int): int {
+function place(h: block, pc: int, sp: int): int {
   const found = stackBytes(24)
   if (!sought(h, pc, sp, found)) {
     return literal("")
@@ -234,7 +234,7 @@ function place(h: int, pc: int, sp: int): int {
   return rt_text.joined(h, rt_text.joined(h, path, literal(":")), rt_num.text(h, load(found + 16)))
 }
 
-function sought(h: int, pc: int, sp: int, found: int): bool {
+function sought(h: block, pc: int, sp: int, found: int): bool {
   if (pc != 0 && spot(h, pc, found)) {
     return true
   }
@@ -264,7 +264,7 @@ function uleb(cell: slot): int {
   return value | (byte << shift)
 }
 
-function spot(h: int, pc: int, found: int): bool {
+function spot(h: block, pc: int, found: int): bool {
   const table = literal("@places")
   const size = load(table + layout.LENGTH)
   const text = table + layout.TEXT

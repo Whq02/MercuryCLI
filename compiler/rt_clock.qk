@@ -1,4 +1,4 @@
-function sleep(h: int, ms: int): int {
+function sleep(h: block, ms: int): int {
   const end = rt_os.steady(h) / 1000000 + ms
   let left = ms
   while (left > 0) {
@@ -8,15 +8,15 @@ function sleep(h: int, ms: int): int {
   return 0
 }
 
-function deadline(h: int, limit: int): int {
+function deadline(h: block, limit: int): int {
   return rt_os.steady(h) + limit * 1000000
 }
 
-function remaining(h: int, end: int): int {
+function remaining(h: block, end: int): int {
   return (end - rt_os.steady(h) + 999999) / 1000000
 }
 
-function disarm(h: int, state: int, task: int): int {
+function disarm(h: block, state: int, task: int): int {
   const ticket = load(task + rt_job.TICKET)
   if (ticket != 0) {
     rt_map.erase(h, load(state + rt_job.SIGNALS), ticket < 0 ? 0 - ticket : ticket)
@@ -25,7 +25,7 @@ function disarm(h: int, state: int, task: int): int {
   return ticket
 }
 
-function signal(h: int): int {
+function signal(h: block): int {
   const state = load(h + rt_job.STATE)
   if (state == 0 || load(state + rt_job.CURRENT) == 0) {
     return 0
@@ -39,7 +39,7 @@ function signal(h: int): int {
   return ticket
 }
 
-function adopt(h: int, state: int, ticket: int) {
+function adopt(h: block, state: int, ticket: int) {
   const task = load(state + rt_job.CURRENT)
   if (task == 0 || ticket <= 0 || load(task + rt_job.TICKET) != 0) { return }
   const signals = load(state + rt_job.SIGNALS)
@@ -52,7 +52,7 @@ function adopt(h: int, state: int, ticket: int) {
   rt_map.set(h, signals, ticket, task)
 }
 
-function wake(h: int, ticket: int): int {
+function wake(h: block, ticket: int): int {
   const state = load(h + rt_job.STATE)
   if (state == 0 || ticket <= 0) {
     return 0
@@ -71,7 +71,7 @@ function wake(h: int, ticket: int): int {
   return 1
 }
 
-function consume(h: int, ticket: int): int {
+function consume(h: block, ticket: int): int {
   const state = load(h + rt_job.STATE)
   if (state == 0 || ticket <= 0) {
     return 0
