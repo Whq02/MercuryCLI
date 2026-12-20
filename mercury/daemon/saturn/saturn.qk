@@ -25,7 +25,6 @@ type SaturnBirthSpecV1 = {
   modelKey: string,
   modelSignOuts?: int,
   effort?: string,
-  kitPreset?: string,
   opening?: string,
   presence: "headless" | "screen-present",
   title?: string
@@ -232,14 +231,6 @@ function validateBirth(raw: json.Value): BirthCheck {
       return { kind: "no", reason: "birth.effort is malformed" }
     }
     birth.effort = effort
-  }
-  if (present(raw, "kitPreset")) {
-    const name = jsonvalue.textOf(member(raw, "kitPreset")) ?? ""
-    const problem = presetStore.presetNameProblem(name)
-    if (problem != null) {
-      return { kind: "no", reason: `birth.kitPreset ${problem}` }
-    }
-    birth.kitPreset = name
   }
   if (present(raw, "opening")) {
     const opening = cleanOpening(member(raw, "opening"))

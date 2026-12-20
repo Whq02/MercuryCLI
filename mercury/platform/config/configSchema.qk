@@ -33,7 +33,6 @@ type GlobalConfig = {
   mcpServers?: Map<string, json.Value>,
   claudeAiMcpEverConnected?: string[],
   githubRepoPaths?: Map<string, json.Value>,
-  kitPresets?: Map<string, json.Value>,
   inheritedSkillsOff?: string[],
   duckduckgoScraping?: bool,
   concourseEnabled?: bool,

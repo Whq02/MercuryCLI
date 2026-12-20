@@ -41,7 +41,7 @@ function operatorFacingBirthReason(reason: string): string {
   return regex.replace(NEWEST_ROW, regex.replace(ASK_THE_OPERATOR, reason, ""), "/model \$1 picks its newest row")
 }
 
-function admitFields(req: BirthRequest, birthKey: string, model: string | null, title: string | null, effort: string | null, worn: bootBirthFacts.PresetKit | null, facts: bootBirthFacts.BootBirthFacts, waitForSeatMs: int): Map<string, json.Value> {
+function admitFields(req: BirthRequest, birthKey: string, model: string | null, title: string | null, effort: string | null, facts: bootBirthFacts.BootBirthFacts, waitForSeatMs: int): Map<string, json.Value> {
   let asked: Map<string, json.Value> = new Map()
   asked.set("op", jsonvalue.text("sessionAdmit"))
   asked.set("workspaceDir", jsonvalue.text(req.workspaceDir))
@@ -77,10 +77,6 @@ function admitFields(req: BirthRequest, birthKey: string, model: string | null, 
   }
   if (facts.runnerArgv.length > 0) {
     asked.set("runnerArgv", { kind: "list", list: facts.runnerArgv.map(token => jsonvalue.text(token)) })
-  }
-  const kit = worn != null ? worn.kit : facts.kit
-  if (kit != null) {
-    asked.set("kit", sessionKit.kitStampOf(kit))
   }
   const vacating = req.vacatingSessionId
   if (vacating != null) {
@@ -137,15 +133,15 @@ door function seatWaitLanded(): BirthOutcome | null uses files, shell, network, 
   }
 }
 
-function admitAndEnter(req: BirthRequest, model: string | null, title: string | null, effort: string | null, worn: bootBirthFacts.PresetKit | null, facts: bootBirthFacts.BootBirthFacts): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
+function admitAndEnter(req: BirthRequest, model: string | null, title: string | null, effort: string | null, facts: bootBirthFacts.BootBirthFacts): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
   const birthKey = oauthLifecycle.uuid(random.bytes(16))
-  let reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, worn, facts, 0), { timeoutMs: 60000 })
+  let reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, facts, 0), { timeoutMs: 60000 })
   if (!reply.ok && reply.code == "ENOCONN" && ensureDaemon.ensureOwnedDaemon()) {
-    reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, worn, facts, 0), { timeoutMs: 60000 })
+    reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, facts, 0), { timeoutMs: 60000 })
   }
   if (!reply.ok && protocol.text(reply.fields, "refusal") == "runtime-ceiling") {
     seatReceipts.mintImmediateReceipt(`\u{25b2} ${seatWaitWords(reply)}`, "warning", null)
-    reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, worn, facts, SEAT_WAIT_MS), { timeoutMs: 60000 })
+    reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, facts, SEAT_WAIT_MS), { timeoutMs: 60000 })
   }
   return entered(req, reply)
 }
@@ -196,7 +192,7 @@ function birth(req: BirthRequest): BirthOutcome uses files, shell, network, cloc
   }
   const given = (req.title ?? "").trim()
   const title = req.titleGiven ? given == "" ? null : given : bootBirthFacts.takeBootTitle()
-  const outcome = admitAndEnter(req, resolved, title, effort, bootBirthFacts.takeWornPresetKit(), facts)
+  const outcome = admitAndEnter(req, resolved, title, effort, facts)
   bootBirthFacts.settleLandingWords()
   return outcome
 }

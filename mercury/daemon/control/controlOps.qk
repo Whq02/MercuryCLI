@@ -210,9 +210,6 @@ function dispatched(raw: Map<string, json.Value>): string uses files, shell, scr
       return refusedDispatch("EREFUSED", `runnerArgv refused \u{2014} ${refusal}`)
     }
   }
-  if (raw.has("kitPreset") && protocol.text(raw, "kitPreset") == "") {
-    return refusedDispatch("EREFUSED", "kitPreset must be a saved preset name (a non-empty string)")
-  }
   const conflict = requestedModelConflict(raw)
   if (conflict != null) {
     return refusedDispatch("EREFUSED", `${conflict}; nothing was dispatched`)
@@ -248,7 +245,6 @@ function dispatched(raw: Map<string, json.Value>): string uses files, shell, scr
       vacatingSessionId: null,
       birthKey: null,
       kit: null,
-      kitPreset: named(raw, "kitPreset"),
       bypassConsent: false,
       by: named(raw, "by")
     }
@@ -278,7 +274,7 @@ function dispatched(raw: Map<string, json.Value>): string uses files, shell, scr
     if (runnerId != null) {
       fields.set("workerId", { kind: "string", string: runnerId })
     }
-    for (const key of ["clientMessageId", "state", "stateRevision", "runnerId", "sessionId", "replay", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "kitSource", "presetName", "presetNote", "liveHop"]) {
+    for (const key of ["clientMessageId", "state", "stateRevision", "runnerId", "sessionId", "replay", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "kitSource", "liveHop"]) {
       const kept = all.get(key)
       if (kept != null) {
         fields.set(key, kept)
@@ -336,9 +332,6 @@ function admitted(raw: Map<string, json.Value>): string uses files, shell, scree
     }
     kit = verdict.kit
   }
-  if (raw.has("kitPreset") && protocol.text(raw, "kitPreset") == "") {
-    return protocol.refusal("EUNKNOWN", "kitPreset must be a saved preset name (a non-empty string)")
-  }
   const conflict = requestedModelConflict(raw)
   if (conflict != null) {
     return protocol.refusal("EUNKNOWN", `${conflict}; nothing was admitted`)
@@ -364,7 +357,6 @@ function admitted(raw: Map<string, json.Value>): string uses files, shell, scree
     bypassConsent: protocol.flag(raw, "bypassConsent"),
     resumedAtRest: resumeSessionId != null && !bornBlank,
     by: named(raw, "by"),
-    kitPreset: named(raw, "kitPreset"),
     vacatingSessionId: named(raw, "vacatingSessionId")
   }
   const until = clock.now() + waitForSeatMs
@@ -398,7 +390,7 @@ function admitted(raw: Map<string, json.Value>): string uses files, shell, scree
     }
     const value = json.parse(json.stringify(r))
     const all = value != null && value.kind == "map" ? value.map : fields
-    for (const key of ["runnerId", "sessionId", "workspaceId", "pid", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "note", "kitSource", "presetName", "presetNote", "liveHop"]) {
+    for (const key of ["runnerId", "sessionId", "workspaceId", "pid", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "note", "kitSource", "liveHop"]) {
       const kept = all.get(key)
       if (kept != null) {
         fields.set(key, kept)

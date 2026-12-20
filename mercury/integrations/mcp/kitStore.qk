@@ -26,6 +26,18 @@ function kitDeltasOf(project: Map<string, json.Value>): KitDeltasV1 {
   return { mcpOff: disabledRecord.disabledMcpServerNamesIn(project), skillStates, extensionsOff }
 }
 
+function deltasJson(deltas: KitDeltasV1): json.Value {
+  let skills: Map<string, json.Value> = new Map()
+  for (const [name, state] of deltas.skillStates) {
+    skills.set(name, { kind: "string", string: state })
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("mcpOff", { kind: "list", list: deltas.mcpOff.map(n => ({ kind: "string", string: n })) })
+  out.set("skillStates", { kind: "map", map: skills })
+  out.set("extensionsOff", { kind: "list", list: deltas.extensionsOff.map(n => ({ kind: "string", string: n })) })
+  return { kind: "map", map: out }
+}
+
 function kitDeltasForWorkspace(workspaceDir: string): KitDeltasV1 uses files, shell {
   return kitDeltasOf(configProjectConfig.getProjectConfigForWorkspace(workspaceDir))
 }

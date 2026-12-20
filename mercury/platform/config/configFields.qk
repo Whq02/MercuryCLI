@@ -29,7 +29,6 @@ const GLOBAL_CONFIG_FIELDS: globalConfig.ConfigField[] = [
   { key: "mcpServers", shape: "object" },
   { key: "claudeAiMcpEverConnected", shape: "list" },
   { key: "githubRepoPaths", shape: "object" },
-  { key: "kitPresets", shape: "object" },
   { key: "inheritedSkillsOff", shape: "list" },
   { key: "duckduckgoScraping", shape: "boolean" },
   { key: "concourseEnabled", shape: "boolean", listed: true },

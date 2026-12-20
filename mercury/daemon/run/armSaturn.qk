@@ -9,7 +9,7 @@ door function lastBeat(): int {
 }
 
 function launchOf(workspaceDir: string, by: string | null): admit.ConcourseAdmitRequest {
-  return { workspaceDir, isolation: null, modelKey: null, effort: null, title: null, agentName: null, seatsMax: null, resumeSessionId: null, permissionMode: null, permissionModeTyped: false, runnerArgv: [], bornBlank: false, resumedAtRest: false, vacatingSessionId: null, birthKey: null, kit: null, kitPreset: null, bypassConsent: false, by }
+  return { workspaceDir, isolation: null, modelKey: null, effort: null, title: null, agentName: null, seatsMax: null, resumeSessionId: null, permissionMode: null, permissionModeTyped: false, runnerArgv: [], bornBlank: false, resumedAtRest: false, vacatingSessionId: null, birthKey: null, kit: null, bypassConsent: false, by }
 }
 
 function requestOf(clientMessageId: string, notice: systemNotice.Notice, launch: admit.ConcourseAdmitRequest): concourseDispatch.ConcourseDispatchRequest {
@@ -40,7 +40,7 @@ function deliver(d: saturnTicker.SaturnDeliveryV1): saturnTicker.SaturnEffect us
 }
 
 function birthDispatch(req: saturnBirth.BirthDispatchRequest): saturnBirth.BirthDispatchAnswer uses files, shell, screen, network, clock, random, secrets {
-  const launch = { ...launchOf(req.workspaceDir, req.by), modelKey: req.modelKey, effort: req.effort, title: req.title, kitPreset: req.kitPreset }
+  const launch = { ...launchOf(req.workspaceDir, req.by), modelKey: req.modelKey, effort: req.effort, title: req.title }
   const r = sent(requestOf(req.clientMessageId, systemNotice.wake(req.prompt), launch))
   let answer: saturnBirth.BirthDispatchAnswer = { ok: r.ok }
   const sessionId = r.sessionId
@@ -66,7 +66,7 @@ function birthWithdraw(clientMessageId: string): bool uses files, shell, screen,
 }
 
 function birthAdmit(req: saturnBirth.BirthAdmitRequest): saturnBirth.BirthAdmitAnswer uses files, shell, screen, network, clock, random, secrets {
-  const launch = { ...launchOf(req.workspaceDir, null), modelKey: req.modelKey, effort: req.effort, title: req.title, kitPreset: req.kitPreset, bornBlank: req.bornBlank }
+  const launch = { ...launchOf(req.workspaceDir, null), modelKey: req.modelKey, effort: req.effort, title: req.title, bornBlank: req.bornBlank }
   try {
     const r = admit.admit(launch)
     if (r.ok) {

@@ -17,7 +17,6 @@ type ConcourseAdmitRequest = {
   vacatingSessionId: string | null,
   birthKey: string | null,
   kit: sessionKit.SessionKitV1 | null,
-  kitPreset: string | null,
   bypassConsent: bool,
   by: string | null,
 }
@@ -38,8 +37,6 @@ type ConcourseAdmitResult = {
   note?: string,
   effort?: string,
   kitSource?: string,
-  presetName?: string,
-  presetNote?: string,
   gitOfferRefused?: projectBoundary.GitInitRefusal,
   liveHop?: bool,
 }
@@ -164,22 +161,8 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   }
   const kind = sessionKind.sessionKindOfAsker(req.by)
   const workspaceId = concourseAdmission.canonicalWorkspaceId(req.workspaceDir)
-  const presetName = req.kitPreset
   const carriedKit = req.kit
-  let presetNote = ""
-  let presetKit: sessionKit.SessionKitV1 | null = null
-  if (presetName != null) {
-    if (carriedKit != null) {
-      return refused("invalid-request", `kit and kitPreset are one door \u{2014} send one (got a carried kit beside preset '${presetName.slice(0, 64)}')`)
-    }
-    const derived = sessionKit.deriveSessionKitForPreset(presetName, workspaceId)
-    if (!derived.ok) {
-      return refused("invalid-request", derived.reason)
-    }
-    presetKit = derived.kit
-    presetNote = derived.note
-  }
-  const kitSource = carriedKit != null ? "carried" : presetName == null ? "derived" : "preset"
+  const kitSource = carriedKit != null ? "carried" : "derived"
   const records = concourseStore.readSessionWorkers()
   const liveShorts = roster.list().filter(j => j.outcome == null).map(j => j.short)
   const liveWorkers = records.values().filter(r => r.endedAt == null && r.parkedAt == null && (liveShorts.includes(r.runnerId) || r.attachedAt != null))
@@ -188,7 +171,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
     const born = records.values().find(r => r.birthKey == birthKey && r.endedAt == null && r.workspaceId == workspaceId)
     if (born != null) {
       daemonLogStamp.say(`[daemon] admission replayed: ${born.runnerId} already holds session ${born.sessionId} for this birth`)
-      return { ok: true, note: retainedNote == "" ? null : retainedNote, runnerId: born.runnerId, sessionId: born.sessionId, workspaceId: born.workspaceId, modelId: born.modelKey, modelDisplayName: entry.displayName, effort: born.effort ?? "high", kitSource, presetName, presetNote: presetNote == "" ? null : presetNote, pid: born.pid, branchName: born.branchName }
+      return { ok: true, note: retainedNote == "" ? null : retainedNote, runnerId: born.runnerId, sessionId: born.sessionId, workspaceId: born.workspaceId, modelId: born.modelKey, modelDisplayName: entry.displayName, effort: born.effort ?? "high", kitSource, pid: born.pid, branchName: born.branchName }
     }
   }
   const standing = resumeSessionId == null ? null : records.values().find(r => r.sessionId == resumeSessionId && r.endedAt == null)
@@ -196,7 +179,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
     const others = liveWorkers.filter(r => r.runnerId != standing.runnerId).map(claimOf)
     const reactivated = reactivate.reactivateConcourseSession(standing, {
       modelKey, modelSignOuts, modelDisplayName: entry.displayName, keyless, effort, permissionMode: req.permissionMode, permissionModeTyped: req.permissionModeTyped, runnerArgv: req.runnerArgv, bypassConsent: req.bypassConsent,
-      kit: carriedKit, preset: presetKit == null || presetName == null ? null : { name: presetName, kit: presetKit, note: presetNote == "" ? null : presetNote }, by: "operator", kind, restartReason: null, atRest: req.resumedAtRest
+      kit: carriedKit, by: "operator", kind, restartReason: null, atRest: req.resumedAtRest
     }, others)
     const said = reactivated.note
     return reactivated.ok && retainedNote != "" ? { ...reactivated, note: said == null ? retainedNote : `${retainedNote} \u{2014} ${said}` } : reactivated
@@ -219,7 +202,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
     return { ok: false, code: decision.code, error: decision.reason, moves: decision.moves, gitOfferRefused: resolution.gitOfferRefused }
   }
   const effectiveIsolation = resolution.effectiveIsolation
-  const kit = carriedKit ?? presetKit ?? sessionKit.deriveSessionKitForWorkspace(workspaceId)
+  const kit = carriedKit ?? sessionKit.deriveSessionKitForWorkspace(workspaceId)
   const deltasReadError = kit.deltasReadError
   if (deltasReadError != null) {
     const kitNote = sessionKit.kitDeltasUnreadNote(deltasReadError)
@@ -280,7 +263,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
       daemonRunState.markHosted()
       seatRows.onSeatSpawned(claimed.short)
       admitWarm.rewarmAfterFirstLine(workspaceId, kit, req.bypassConsent, admission.spareDefault)
-      return { ok: true, note: retainedNote == "" ? null : retainedNote, runnerId: claimed.short, sessionId: claimSessionId, workspaceId, modelId: modelKey, modelDisplayName: entry.displayName, effort: claimEffort, kitSource, presetName, presetNote: presetNote == "" ? null : presetNote, pid: claimed.pid }
+      return { ok: true, note: retainedNote == "" ? null : retainedNote, runnerId: claimed.short, sessionId: claimSessionId, workspaceId, modelId: modelKey, modelDisplayName: entry.displayName, effort: claimEffort, kitSource, pid: claimed.pid }
     }
     debugLog.logForDebugging(`[daemon] warm claim declined (${claimed.reason}) \u{2014} spawning cold`, "debug")
     admitWarm.rewarmAfterFirstLine(workspaceId, kit, req.bypassConsent, admission.spareDefault)
@@ -372,5 +355,5 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   if (worktreeBranch != null) {
     mainHolderTitle = liveWorkers.find(r => r.workspaceId == workspaceId && (r.isolation == "exclusive" || r.isolation == "shared"))?.title
   }
-  return { ok: true, note: retainedNote == "" ? null : retainedNote, runnerId, sessionId, workspaceId, modelId: modelKey, modelDisplayName: entry.displayName, effort: spoken, kitSource, presetName, presetNote: presetNote == "" ? null : presetNote, pid: reg.pid, branchName: worktreeBranch, mainHolderTitle }
+  return { ok: true, note: retainedNote == "" ? null : retainedNote, runnerId, sessionId, workspaceId, modelId: modelKey, modelDisplayName: entry.displayName, effort: spoken, kitSource, pid: reg.pid, branchName: worktreeBranch, mainHolderTitle }
 }

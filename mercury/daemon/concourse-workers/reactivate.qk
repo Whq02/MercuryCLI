@@ -1,5 +1,3 @@
-type Preset = { name: string, kit: sessionKit.SessionKitV1, note: string | null }
-
 type ReactivateArgs = {
   modelKey: string,
   modelSignOuts: int | null,
@@ -11,7 +9,6 @@ type ReactivateArgs = {
   runnerArgv: string[],
   bypassConsent: bool,
   kit: sessionKit.SessionKitV1 | null,
-  preset: Preset | null,
   by: string,
   kind: sessionKind.SessionKind | null,
   restartReason: "update" | null,
@@ -75,10 +72,9 @@ function reactivateConcourseSession(rec: concourseRecord.ConcourseWorkerRecordV1
   }
   const isolationDrift = claimIsolation != rec.isolation
   const effort = args.effort ?? rec.effort ?? "high"
-  const preset = args.preset
-  const kit = args.kit ?? preset?.kit ?? sessionKit.deriveSessionKitForWorkspace(rec.workspaceId)
+  const kit = args.kit ?? sessionKit.deriveSessionKitForWorkspace(rec.workspaceId)
   const deltasReadError = kit.deltasReadError
-  const kitSource: sessionKit.KitStampSource = args.kit != null ? "carried" : preset != null ? "preset" : "derived"
+  const kitSource: sessionKit.KitStampSource = args.kit != null ? "carried" : "derived"
   const runnerArgvDrift = args.runnerArgv.length > 0 && json.stringify(args.runnerArgv) != json.stringify(rec.runnerArgv ?? [])
   if (args.modelKey != rec.modelKey || args.modelSignOuts != rec.modelSignOuts || effort != rec.effort || isolationDrift || args.keyless != (rec.keyless == true) || runnerArgvDrift) {
     try {
@@ -136,6 +132,6 @@ function reactivateConcourseSession(rec: concourseRecord.ConcourseWorkerRecordV1
   seatRows.onSeatSpawned(rec.runnerId)
   return {
     ok: true, note: deltasReadError == null ? null : sessionKit.kitDeltasUnreadNote(deltasReadError), runnerId: rec.runnerId, sessionId: rec.sessionId, workspaceId: rec.workspaceId, modelId: args.modelKey, effort,
-    kitSource: applied ? kitSource : null, presetName: applied ? preset?.name : null, presetNote: applied ? preset?.note : null, modelDisplayName: args.modelDisplayName, pid
+    kitSource: applied ? kitSource : null, modelDisplayName: args.modelDisplayName, pid
   }
 }

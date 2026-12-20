@@ -24,7 +24,7 @@ function bandSpec(): WireSpec {
 }
 
 function scheduleEditSpec(): WireSpec {
-  const birth = obj({ workspaceDir: "workspace_dir", modelKey: "model_key", kitPreset: "kit_preset" }, {})
+  const birth = obj({ workspaceDir: "workspace_dir", modelKey: "model_key" }, {})
   const action = obj({ onParked: "on_parked" }, { birth })
   const when = obj({ atMs: "at_ms" }, {})
   const schedule = obj({ modelKey: "model_key" }, { when, action })
