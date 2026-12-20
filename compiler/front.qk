@@ -177,9 +177,10 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     times.mark(timing, "reach")
     return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b), copyNotes: notes.join("\n") })
   }
+  let retry: int[] = []
   if (b.error == "") {
-    statements.check(tree, b, timing)
-    if (b.error == "" && tree.shared.size > t.shared.size) {
+    retry = statements.check(tree, b, timing)
+    if (tree.shared.size > t.shared.size) {
       propagate(tree, b)
     }
     times.mark(timing, "check")
@@ -198,6 +199,8 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
       }
     }
     needs.close(tree, b)
+    statements.revisit(tree, b, retry, next.floated)
+    times.mark(timing, "infer")
     for (const site of b.inferred.keys()) {
       const added = b.inferred.get(site)
       const held = next.inferred.get(site)
