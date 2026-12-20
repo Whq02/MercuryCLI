@@ -44,7 +44,7 @@ function safe(address: string): string[] uses network fails Failed {
   return addresses
 }
 
-door function request(base: string, path: string, job: string | null, limitMs: int): json.Value uses network, clock, secrets fails Failed {
+door function request(base: string, path: string, job: string | null, limitMs: int): json.Value uses network, clock, secrets, files, shell fails Failed {
   const key = signin.credential("minimax") catch (e: modelaccess.Unsigned) {
     fail Failed { message: prompts.VIDEO_KEY_NEEDED, refusal: true }
   }
@@ -74,7 +74,7 @@ door function request(base: string, path: string, job: string | null, limitMs: i
   return value
 }
 
-function create(base: string, job: string, limitMs: int): string uses network, clock, secrets fails Failed {
+function create(base: string, job: string, limitMs: int): string uses network, clock, secrets, files, shell fails Failed {
   const id = wirecore.at(request(base, "/v2/video_generation", job, limitMs), "task_id")
   if (id == null || id.kind != "string" || id.string == "") {
     fail Failed { message: prompts.VIDEO_NO_TASK_ID, refusal: false }
@@ -82,7 +82,7 @@ function create(base: string, job: string, limitMs: int): string uses network, c
   return id.string
 }
 
-function status(base: string, id: string, limitMs: int): videoShapes.VideoStatus uses network, clock, secrets fails Failed {
+function status(base: string, id: string, limitMs: int): videoShapes.VideoStatus uses network, clock, secrets, files, shell fails Failed {
   const task = wirecore.at(request(base, `/v2/query/video_generation/${percent.encode(id)}`, null, limitMs), "task")
   const state = wirecore.at(task, "status")
   if (task == null || task.kind != "map" || wirecore.text(task, "id") != id || state == null || state.kind != "string" || !STATES.includes(state.string)) {
@@ -123,7 +123,7 @@ function download(base: string, address: string, limitMs: int): fetchDeadline.An
   return answered
 }
 
-function fetchVideo(base: string, known: videoShapes.VideoStatus, limitMs: int): string uses network, clock, secrets fails Failed {
+function fetchVideo(base: string, known: videoShapes.VideoStatus, limitMs: int): string uses network, clock, secrets, files, shell fails Failed {
   let task = known
   for (let attempt = 0; attempt < 2; attempt += 1) {
     if (task.state != "succeeded" || task.url == "") {

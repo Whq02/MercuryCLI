@@ -60,7 +60,7 @@ door function meliousObserved(id: string): MeliousObservation | null {
   return readings.get(id)
 }
 
-function meliousUsageView(): providerUsage.ActiveSourceUsage uses shell, secrets {
+function meliousUsageView(): providerUsage.ActiveSourceUsage uses shell, secrets, files {
   const resolved = compatRoadAccounts.resolveApiKey("melious")
   if (resolved == null) {
     return providerUsageShared.unconnected("melious", "Melious AI usage")

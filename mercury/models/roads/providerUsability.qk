@@ -59,9 +59,9 @@ function slotCredential(family: string): Credential {
   return slot.kind == "api-key" ? "api-key" : "oauth"
 }
 
-door function anthropicKeyPresent(): bool uses secrets {
+door function anthropicKeyPresent(): bool uses secrets, files, shell {
   try {
-    return secrets.env("ANTHROPIC_API_KEY") != null || secrets.get("anthropic") != null
+    return secrets.env("ANTHROPIC_API_KEY") != null || secureStorage.get("anthropic") != null
   } catch {
     return false
   }

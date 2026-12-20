@@ -19,23 +19,23 @@ type Held = { claude: bool, anthropicKey: string, chatgpt: bool, openaiKey: stri
 
 type NotLoggedInGate = { state: "ok" } | { state: "not-logged-in" } | { state: "provider-missing", missingProvider: string, steering: string }
 
-door function held(): Held uses secrets {
+door function held(): Held uses secrets, files, shell {
   let found: Held = { claude: false, anthropicKey: "", chatgpt: false, openaiKey: "", openrouterKey: "", geminiKey: "", moonshotKey: "", huggingfaceKey: "", tails: new Map() }
   try {
-    found.claude = secrets.get(oauthLifecycle.REFRESH) != null
-    found.anthropicKey = secrets.env("ANTHROPIC_API_KEY") != null ? "ANTHROPIC_API_KEY" : secrets.get("anthropic") != null ? "/login managed key" : ""
-    found.chatgpt = secrets.get(openaiAccounts.REFRESH) != null
-    found.openaiKey = secrets.env("OPENAI_API_KEY") != null ? "env" : secrets.get("openai") != null ? "stored" : ""
-    found.openrouterKey = secrets.env("OPENROUTER_API_KEY") != null ? "env" : secrets.get("openrouter") != null ? "stored" : ""
-    found.geminiKey = secrets.env("GOOGLE_API_KEY") != null ? "env-google" : secrets.env("GEMINI_API_KEY") != null ? "env-gemini" : secrets.get("gemini") != null ? "stored" : ""
-    found.moonshotKey = secrets.env("MOONSHOT_API_KEY") != null ? "env" : secrets.get("moonshot-global") != null || secrets.get("moonshot-kimi-ai") != null || secrets.get("moonshot-kimi-com") != null ? "stored" : ""
-    found.huggingfaceKey = secrets.env("HF_TOKEN") != null ? "env" : secrets.get("huggingface") != null ? "stored" : ""
-    found.tails.set("anthropic", credentialIdentity.maskedKeyTail(secrets.env("ANTHROPIC_API_KEY") ?? secrets.get("anthropic")))
-    found.tails.set("openai", credentialIdentity.maskedKeyTail(secrets.env("OPENAI_API_KEY") ?? secrets.get("openai")))
-    found.tails.set("openrouter", credentialIdentity.maskedKeyTail(secrets.env("OPENROUTER_API_KEY") ?? secrets.get("openrouter")))
-    found.tails.set("gemini", credentialIdentity.maskedKeyTail(secrets.env("GOOGLE_API_KEY") ?? secrets.env("GEMINI_API_KEY") ?? secrets.get("gemini")))
-    found.tails.set("moonshot", credentialIdentity.maskedKeyTail(secrets.env("MOONSHOT_API_KEY") ?? secrets.get("moonshot-global") ?? secrets.get("moonshot-kimi-ai") ?? secrets.get("moonshot-kimi-com")))
-    found.tails.set("huggingface", credentialIdentity.maskedKeyTail(secrets.env("HF_TOKEN") ?? secrets.get("huggingface")))
+    found.claude = secureStorage.get(oauthLifecycle.REFRESH) != null
+    found.anthropicKey = secrets.env("ANTHROPIC_API_KEY") != null ? "ANTHROPIC_API_KEY" : secureStorage.get("anthropic") != null ? "/login managed key" : ""
+    found.chatgpt = secureStorage.get(openaiAccounts.REFRESH) != null
+    found.openaiKey = secrets.env("OPENAI_API_KEY") != null ? "env" : secureStorage.get("openai") != null ? "stored" : ""
+    found.openrouterKey = secrets.env("OPENROUTER_API_KEY") != null ? "env" : secureStorage.get("openrouter") != null ? "stored" : ""
+    found.geminiKey = secrets.env("GOOGLE_API_KEY") != null ? "env-google" : secrets.env("GEMINI_API_KEY") != null ? "env-gemini" : secureStorage.get("gemini") != null ? "stored" : ""
+    found.moonshotKey = secrets.env("MOONSHOT_API_KEY") != null ? "env" : secureStorage.get("moonshot-global") != null || secureStorage.get("moonshot-kimi-ai") != null || secureStorage.get("moonshot-kimi-com") != null ? "stored" : ""
+    found.huggingfaceKey = secrets.env("HF_TOKEN") != null ? "env" : secureStorage.get("huggingface") != null ? "stored" : ""
+    found.tails.set("anthropic", credentialIdentity.maskedKeyTail(secrets.env("ANTHROPIC_API_KEY") ?? secureStorage.get("anthropic")))
+    found.tails.set("openai", credentialIdentity.maskedKeyTail(secrets.env("OPENAI_API_KEY") ?? secureStorage.get("openai")))
+    found.tails.set("openrouter", credentialIdentity.maskedKeyTail(secrets.env("OPENROUTER_API_KEY") ?? secureStorage.get("openrouter")))
+    found.tails.set("gemini", credentialIdentity.maskedKeyTail(secrets.env("GOOGLE_API_KEY") ?? secrets.env("GEMINI_API_KEY") ?? secureStorage.get("gemini")))
+    found.tails.set("moonshot", credentialIdentity.maskedKeyTail(secrets.env("MOONSHOT_API_KEY") ?? secureStorage.get("moonshot-global") ?? secureStorage.get("moonshot-kimi-ai") ?? secureStorage.get("moonshot-kimi-com")))
+    found.tails.set("huggingface", credentialIdentity.maskedKeyTail(secrets.env("HF_TOKEN") ?? secureStorage.get("huggingface")))
   } catch {
   }
   return found

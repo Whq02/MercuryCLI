@@ -245,7 +245,7 @@ function unconfirmedVastRentalNotices(): string[] uses files, shell {
   return listUnconfirmedVastRentals().map(entry => `${entry.instanceId != null ? `Vast.ai instance ${entry.instanceId}` : `Vast.ai instance for runner ${entry.runnerId}`} from a cloud run may still be billing $${entry.pricePerHour.toFixed(2)}/hr${itemGap.GAP}end it: mercury cloud down ${entry.runnerId}`)
 }
 
-function vastClient(): vast.VastClient uses secrets fails computeTransport.ComputeFailed {
+function vastClient(): vast.VastClient uses secrets, files, shell fails computeTransport.ComputeFailed {
   const key = hostVendors.storedKey("vast") ?? fail failed(NO_VAST_KEY)
   return vast.vastClient(key, null) catch (e: hostStore.HostFailed) {
     fail failed(e.message)
@@ -311,7 +311,7 @@ function prepareVastRental(spec: VastRentSpec, stopped: () => bool): Prepared us
   return { client, offer, facts }
 }
 
-function modalClient(): modal.ModalClient uses secrets fails computeTransport.ComputeFailed {
+function modalClient(): modal.ModalClient uses secrets, files, shell fails computeTransport.ComputeFailed {
   const token = hostVendors.storedKey("modal") ?? fail failed(NO_MODAL_TOKEN)
   return modal.modalClient(token, null) catch (e: hostStore.HostFailed) {
     fail failed(e.message)

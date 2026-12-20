@@ -9,7 +9,7 @@ let observedFacts: HuggingfaceAccountFacts | null = null
 let observedFactsIdentity = "none"
 let lastFactsFailure: HuggingfaceAccountFactsFailure | null = null
 
-function activeCredentialIdentity(): string uses secrets {
+function activeCredentialIdentity(): string uses secrets, files, shell {
   if (huggingfaceAccounts.subscribed()) {
     return huggingfaceAccounts.signInFingerprint()
   }
@@ -38,11 +38,11 @@ door function settled(facts: HuggingfaceAccountFacts | null, failed: Huggingface
   observedFactsIdentity = identity
 }
 
-function huggingfaceObservedAccountFacts(): HuggingfaceAccountFacts | null uses secrets {
+function huggingfaceObservedAccountFacts(): HuggingfaceAccountFacts | null uses secrets, files, shell {
   return held(activeCredentialIdentity())
 }
 
-function huggingfaceAccountFactsFailure(): HuggingfaceAccountFactsFailure | null uses secrets {
+function huggingfaceAccountFactsFailure(): HuggingfaceAccountFactsFailure | null uses secrets, files, shell {
   held(activeCredentialIdentity())
   return heldFailure()
 }
@@ -124,14 +124,14 @@ function ratePart(value: string, field: string): int | null {
   return null
 }
 
-door function hubAllowance(now: int): HubAllowance | null uses secrets {
+door function hubAllowance(now: int): HubAllowance | null uses secrets, files, shell {
   const seen = allowance
   if (seen == null || allowanceIdentity != activeCredentialIdentity()) return null
   if (seen.creditWall == true || (seen.resetsAtMs ?? 0) > now) return seen
   return null
 }
 
-door function observeHub(reply: dialog.Reply, headers: Map<string, string>, now: int): dialog.Reply uses secrets {
+door function observeHub(reply: dialog.Reply, headers: Map<string, string>, now: int): dialog.Reply uses secrets, files, shell {
   const identity = activeCredentialIdentity()
   const fault = reply.fault
   const rates = retryAfter.headerValue(headers, "ratelimit") ?? ""

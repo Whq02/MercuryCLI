@@ -17,9 +17,9 @@ door function envValue(name: string): string | null uses secrets {
   return value == "" ? null : value
 }
 
-door function readStoredCompatApiKey(name: string): string | null uses secrets {
+door function readStoredCompatApiKey(name: string): string | null uses secrets, files, shell {
   try {
-    const key = (secrets.get(`compat-${name}`) ?? "").trim()
+    const key = (secureStorage.get(`compat-${name}`) ?? "").trim()
     return key == "" ? null : key
   } catch {
     return null
@@ -80,7 +80,7 @@ function compatKeyEnvName(name: string): string fails compatEndpoints.CompatSett
   return `MERCURY_COMPAT_${name.toUpperCase().split("-").join("_")}_API_KEY`
 }
 
-function storedCompatKeyNames(configured: compatEndpoints.CompatEndpoint[]): string[] uses secrets {
+function storedCompatKeyNames(configured: compatEndpoints.CompatEndpoint[]): string[] uses secrets, files, shell {
   let names: string[] = []
   for (const name of keyHost.keyHosts().map(host => host.id).concat(configured.map(endpoint => endpoint.name))) {
     if (!names.includes(name) && readStoredCompatApiKey(name) != null) {
@@ -219,7 +219,7 @@ function compatKeyAhead(name: string, now: int | null): KeyAhead uses files, she
   return { key: hostKey, settled: hostKey != null }
 }
 
-function compatKeyAfter(name: string, fromCommand: string | null): CompatKey | null uses secrets {
+function compatKeyAfter(name: string, fromCommand: string | null): CompatKey | null uses secrets, files, shell {
   if (fromCommand != null) {
     return { key: fromCommand, source: "stored" }
   }

@@ -17,7 +17,7 @@ let observation: ZenGoObservation = { usage: null, plan: "unknown", failure: nul
 let observedIdentity = "none"
 let lastAttemptAtMs = 0
 
-function activeIdentity(): string uses secrets {
+function activeIdentity(): string uses secrets, files, shell {
   return credentialIdentity.credentialFingerprint(compatRoadAccounts.resolveApiKey("zen")?.key)
 }
 
@@ -53,7 +53,7 @@ door function lastAttempt(): int {
   return lastAttemptAtMs
 }
 
-function zenObservedGoUsage(): ZenGoObservation uses secrets {
+function zenObservedGoUsage(): ZenGoObservation uses secrets, files, shell {
   return held(activeIdentity())
 }
 

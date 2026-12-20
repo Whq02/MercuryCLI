@@ -1,18 +1,18 @@
 type OpenaiWindowFact = { source: string, resetsAtMs: int, observedAtMs: int, state?: string }
 
-door function activeSource(): string | null uses secrets {
+door function activeSource(): string | null uses secrets, files, shell {
   if (openaiAccounts.subscribed()) {
     return "chatgpt-subscription"
   }
   return compatRoadAccounts.keyed("openai") || modelaccess.variables("openai").some(name => secrets.env(name) != null) ? "api-key" : null
 }
 
-function activeOpenaiWindow(now: int): openaiLimitState.OpenaiLimitWindow uses secrets {
+function activeOpenaiWindow(now: int): openaiLimitState.OpenaiLimitWindow uses secrets, files, shell {
   const source = activeSource()
   return source == null ? { state: "clear" } : openaiLimitState.openaiLimitWindow(source, now)
 }
 
-function openaiWindowFact(now: int): OpenaiWindowFact | null uses secrets {
+function openaiWindowFact(now: int): OpenaiWindowFact | null uses secrets, files, shell {
   const source = activeSource()
   if (source == null) {
     return null

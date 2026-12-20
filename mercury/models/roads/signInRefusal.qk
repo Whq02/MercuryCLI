@@ -31,9 +31,9 @@ function serviceMessage(raw: string | null): string | null {
   return line.length > MESSAGE_CEILING ? `${line.slice(0, MESSAGE_CEILING - 1)}\u{2026}` : line
 }
 
-door function storedKey(account: string): string | null uses secrets {
+door function storedKey(account: string): string | null uses secrets, files, shell {
   try {
-    const key = (secrets.get(account) ?? "").trim()
+    const key = (secureStorage.get(account) ?? "").trim()
     return key == "" ? null : key
   } catch {
     return null

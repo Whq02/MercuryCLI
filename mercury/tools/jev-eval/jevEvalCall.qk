@@ -1,4 +1,4 @@
-door function keyPresent(road: jevContract.JevRoad): bool uses secrets {
+door function keyPresent(road: jevContract.JevRoad): bool uses secrets, files, shell {
   try {
     return jevKey.jevKeyPresence(road).present
   } catch (e: secrets.Denied | secrets.Exposed) {

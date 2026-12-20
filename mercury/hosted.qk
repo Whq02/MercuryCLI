@@ -1,6 +1,6 @@
 type Answer = { status: int, retry: string, body: string, fault: string }
 
-door function call(chat: route.Target, target: route.Target, method: string, path: string, kind: string, sent: string, limitMs: int, most: int): Answer uses network, secrets fails tools.Refused {
+door function call(chat: route.Target, target: route.Target, method: string, path: string, kind: string, sent: string, limitMs: int, most: int): Answer uses network, secrets, files, shell fails tools.Refused {
   if (target.auth == "none") {
     if (chat.family != "local" || chat.host != "127.0.0.1" || chat.auth != "none" || target.port != chat.port) {
       fail tools.Refused { why: prompts.LOCAL_MEDIA }

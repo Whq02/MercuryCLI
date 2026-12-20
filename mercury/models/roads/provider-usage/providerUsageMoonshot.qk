@@ -72,7 +72,7 @@ function kimiExtraUsageCarry(usage: moonshotUsageState.KimiManagedUsage | null, 
   return { state: "carries", display: `on Extra Usage${itemGap.GAP}${amount} left`, compact: `on Extra Usage ${amount}`, source: "endpoint", observedAtMs: usage.observedAtMs, freshForMs }
 }
 
-function moonshotKeyUsage(): providerUsage.ActiveSourceUsage uses secrets {
+function moonshotKeyUsage(): providerUsage.ActiveSourceUsage uses secrets, files, shell {
   const record = moonshotUsageState.moonshotObservedBalance()
   return {
     provider: "moonshot",

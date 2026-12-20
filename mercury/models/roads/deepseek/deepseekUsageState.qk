@@ -9,7 +9,7 @@ type DeepseekKeyProbe = { state: "confirmed", balance: DeepseekObservedBalance }
 let observed: DeepseekObservedBalance | null = null
 let observedIdentity = "none"
 
-function activeIdentity(): string uses secrets {
+function activeIdentity(): string uses secrets, files, shell {
   return credentialIdentity.credentialFingerprint(compatRoadAccounts.resolveApiKey("deepseek")?.key)
 }
 
@@ -26,7 +26,7 @@ door function keep(balance: DeepseekObservedBalance, identity: string) {
   observedIdentity = identity
 }
 
-function deepseekObservedBalance(): DeepseekObservedBalance | null uses secrets {
+function deepseekObservedBalance(): DeepseekObservedBalance | null uses secrets, files, shell {
   return held(activeIdentity())
 }
 
@@ -66,7 +66,7 @@ function fetchDeepseekBalance(key: string): DeepseekKeyProbe uses shell, network
   return { state: "confirmed", balance: decoded }
 }
 
-function refreshDeepseekBalance(force: bool): DeepseekObservedBalance | null uses shell, network, clock, secrets {
+function refreshDeepseekBalance(force: bool): DeepseekObservedBalance | null uses shell, network, clock, secrets, files {
   const now = clock.now()
   const seen = deepseekObservedBalance()
   if (!force && seen != null && now - seen.observedAtMs < usageFreshness.USAGE_POLL_TTL_MS) {

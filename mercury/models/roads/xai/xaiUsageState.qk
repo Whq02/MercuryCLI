@@ -416,7 +416,7 @@ door function settleTeam(identity: string, probe: XaiUsageProbe) {
   teamRead = { usage: probe.usage, failure: probe.failure }
 }
 
-function refreshTeamUsage(force: bool): bool uses shell, secrets, clock, network {
+function refreshTeamUsage(force: bool): bool uses shell, secrets, clock, network, files {
   const api = xaiAccounts.resolveXaiApiKey()
   if (api == null) return false
   const management = xaiAccounts.resolveXaiManagementApiKey()

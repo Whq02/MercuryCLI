@@ -90,8 +90,8 @@ function secretName(prefix: string, serverKey: string): string {
   return `${prefix}-${hash.sha256Hex(serverKey).slice(0, 40)}`
 }
 
-door function indexed(): string[] uses secrets {
-  const text = secrets.get(INDEX) catch {
+door function indexed(): string[] uses secrets, files, shell {
+  const text = secureStorage.get(INDEX) catch {
     return []
   }
   if (text == null) {
@@ -102,8 +102,8 @@ door function indexed(): string[] uses secrets {
   }
 }
 
-door function readEntry(serverKey: string): StoredOAuthEntry | null uses secrets {
-  const text = secrets.get(secretName("mcp-oauth", serverKey)) catch {
+door function readEntry(serverKey: string): StoredOAuthEntry | null uses secrets, files, shell {
+  const text = secureStorage.get(secretName("mcp-oauth", serverKey)) catch {
     return null
   }
   if (text == null) {
@@ -114,7 +114,7 @@ door function readEntry(serverKey: string): StoredOAuthEntry | null uses secrets
   }
 }
 
-door function writeEntry(serverKey: string, entry: StoredOAuthEntry | null): bool uses secrets {
+door function writeEntry(serverKey: string, entry: StoredOAuthEntry | null): bool uses secrets, files, shell {
   const name = secretName("mcp-oauth", serverKey)
   let listed = indexed()
   try {
@@ -122,18 +122,18 @@ door function writeEntry(serverKey: string, entry: StoredOAuthEntry | null): boo
       if (!listed.includes(name)) {
         return true
       }
-      secrets.remove(name)
+      secureStorage.remove(name)
       listed = listed.filter(n => n != name)
     } else {
-      secrets.set(name, json.stringify(entry))
+      secureStorage.set(name, json.stringify(entry))
       if (!listed.includes(name)) {
         listed.push(name)
       }
     }
     if (listed.length == 0) {
-      secrets.remove(INDEX)
+      secureStorage.remove(INDEX)
     } else {
-      secrets.set(INDEX, json.stringify(listed))
+      secureStorage.set(INDEX, json.stringify(listed))
     }
     return true
   } catch (e: secrets.Exposed | secrets.Denied) {
@@ -141,27 +141,27 @@ door function writeEntry(serverKey: string, entry: StoredOAuthEntry | null): boo
   }
 }
 
-door function getMcpClientConfig(serverName: string, config: mcpServerRecords.ServerConfig): ClientConfig | null uses secrets {
-  const text = secrets.get(secretName("mcp-oauth-client", getServerKey(serverName, config))) catch {
+door function getMcpClientConfig(serverName: string, config: mcpServerRecords.ServerConfig): ClientConfig | null uses secrets, files, shell {
+  const text = secureStorage.get(secretName("mcp-oauth-client", getServerKey(serverName, config))) catch {
     return null
   }
   return text == null ? null : { clientSecret: text }
 }
 
-door function saveMcpClientSecret(serverName: string, config: mcpServerRecords.ServerConfig, clientSecret: string): bool uses secrets {
+door function saveMcpClientSecret(serverName: string, config: mcpServerRecords.ServerConfig, clientSecret: string): bool uses secrets, files, shell {
   try {
-    secrets.set(secretName("mcp-oauth-client", getServerKey(serverName, config)), clientSecret)
+    secureStorage.set(secretName("mcp-oauth-client", getServerKey(serverName, config)), clientSecret)
     return true
   } catch (e: secrets.Exposed | secrets.Denied) {
     return false
   }
 }
 
-door function clearMcpClientConfig(serverName: string, config: mcpServerRecords.ServerConfig) uses secrets fails mcpOAuthSdk.AuthFailed {
+door function clearMcpClientConfig(serverName: string, config: mcpServerRecords.ServerConfig) uses secrets, files, shell fails mcpOAuthSdk.AuthFailed {
   const name = secretName("mcp-oauth-client", getServerKey(serverName, config))
   try {
-    if (secrets.marked(name)) {
-      secrets.remove(name)
+    if (secureStorage.marked(name)) {
+      secureStorage.remove(name)
     }
   } catch (e: secrets.Exposed | secrets.Denied) {
     fail mcpOAuthSdk.AuthFailed { message: `The credential store could not be written; the tokens of ${serverName} are still stored here. Close what holds the file, then run the command again.` }
@@ -208,7 +208,7 @@ function clientMetadata(p: Provider, metadata: json.Value): Map<string, json.Val
   return out
 }
 
-function clientInformation(p: Provider): mcpOAuthSdk.ClientInformation | null uses secrets {
+function clientInformation(p: Provider): mcpOAuthSdk.ClientInformation | null uses secrets, files, shell {
   const entry = readEntry(p.serverKey)
   const stored = entry?.clientId
   if (entry != null && stored != null && stored != "") {
@@ -223,7 +223,7 @@ function clientInformation(p: Provider): mcpOAuthSdk.ClientInformation | null us
   return null
 }
 
-function saveClientInformation(p: Provider, info: mcpOAuthSdk.ClientInformation) uses secrets {
+function saveClientInformation(p: Provider, info: mcpOAuthSdk.ClientInformation) uses secrets, files, shell {
   let entry = readEntry(p.serverKey) ?? newEntry(p.serverName, p.config.url)
   entry.clientId = info.client_id
   const secret = info.client_secret
@@ -234,7 +234,7 @@ function saveClientInformation(p: Provider, info: mcpOAuthSdk.ClientInformation)
   writeEntry(p.serverKey, entry)
 }
 
-function saveTokens(p: Provider, tokens: mcpOAuthSdk.Tokens, now: int): bool uses secrets {
+function saveTokens(p: Provider, tokens: mcpOAuthSdk.Tokens, now: int): bool uses secrets, files, shell {
   let entry = readEntry(p.serverKey) ?? newEntry(p.serverName, p.config.url)
   entry.stepUpScope = null
   entry.accessToken = tokens.access_token
@@ -259,7 +259,7 @@ function stepUpPending(entry: StoredOAuthEntry): bool {
   return false
 }
 
-function invalidateCredentials(p: Provider, scope: "all" | "client" | "tokens" | "discovery") uses secrets {
+function invalidateCredentials(p: Provider, scope: "all" | "client" | "tokens" | "discovery") uses secrets, files, shell {
   if (scope == "all") {
     writeEntry(p.serverKey, null)
     return
@@ -284,7 +284,7 @@ function invalidateCredentials(p: Provider, scope: "all" | "client" | "tokens" |
   writeEntry(p.serverKey, entry)
 }
 
-function saveDiscoveryState(p: Provider, authorizationServerUrl: string, resourceMetadataUrl: string | null) uses secrets {
+function saveDiscoveryState(p: Provider, authorizationServerUrl: string, resourceMetadataUrl: string | null) uses secrets, files, shell {
   let entry = readEntry(p.serverKey) ?? newEntry(p.serverName, p.config.url)
   let state: StoredDiscoveryState = { authorizationServerUrl }
   if (resourceMetadataUrl != null) {
@@ -294,7 +294,7 @@ function saveDiscoveryState(p: Provider, authorizationServerUrl: string, resourc
   writeEntry(p.serverKey, entry)
 }
 
-door function markStepUpPending(serverName: string, config: mcpServerRecords.ServerConfig, wwwAuthenticate: string) uses secrets {
+door function markStepUpPending(serverName: string, config: mcpServerRecords.ServerConfig, wwwAuthenticate: string) uses secrets, files, shell {
   if (!wwwAuthenticate.includes("insufficient_scope")) {
     return
   }
@@ -349,7 +349,7 @@ function discoverMetadata(serverUrl: string, config: mcpServerRecords.ServerConf
   return null
 }
 
-function freshStoredToken(p: Provider, now: int): string | null uses secrets {
+function freshStoredToken(p: Provider, now: int): string | null uses secrets, files, shell {
   const entry = readEntry(p.serverKey)
   if (entry != null && entry.accessToken != "" && entry.expiresAt - now > REFRESH_LEAD_S * 1000) {
     return entry.accessToken
@@ -431,7 +431,7 @@ function refreshAuthorization(p: Provider, refreshToken: string): string | null 
   return held ? freshStoredToken(p, clock.now()) : null
 }
 
-door function stored(serverName: string, config: mcpServerRecords.ServerConfig): bool uses secrets {
+door function stored(serverName: string, config: mcpServerRecords.ServerConfig): bool uses secrets, files, shell {
   const entry = readEntry(getServerKey(serverName, config))
   return entry != null && (entry.accessToken != "" || (entry.refreshToken ?? "") != "")
 }
@@ -456,7 +456,7 @@ door function authorization(serverName: string, config: mcpServerRecords.ServerC
   return entry.accessToken == "" ? "" : `Bearer ${entry.accessToken}`
 }
 
-function prepared(p: Provider, port: int, stepUpScope: string | null, resourceMetadataUrl: string | null): Pending uses network, random, secrets, shell fails mcpOAuthSdk.AuthFailed | mcpOAuthSdk.OAuthError {
+function prepared(p: Provider, port: int, stepUpScope: string | null, resourceMetadataUrl: string | null): Pending uses network, random, secrets, shell, files fails mcpOAuthSdk.AuthFailed | mcpOAuthSdk.OAuthError {
   let hinted: json.Value = null
   try {
     hinted = discoverMetadata(p.config.url, p.config, p.fetcher)
@@ -631,7 +631,7 @@ door function performMCPOAuthFlow(serverName: string, config: mcpServerRecords.S
   }
 }
 
-door function clearServerTokensFromLocalStorage(serverName: string, config: mcpServerRecords.ServerConfig) uses secrets fails mcpOAuthSdk.AuthFailed {
+door function clearServerTokensFromLocalStorage(serverName: string, config: mcpServerRecords.ServerConfig) uses secrets, files, shell fails mcpOAuthSdk.AuthFailed {
   const serverKey = getServerKey(serverName, config)
   if (readEntry(serverKey) != null && !writeEntry(serverKey, null)) {
     fail mcpOAuthSdk.AuthFailed { message: `The credential store could not be written; the tokens of ${serverName} are still stored here. Close what holds the file, then run the command again.` }
@@ -687,11 +687,11 @@ door function revokeServerTokens(serverName: string, config: mcpServerRecords.Se
   writeEntry(serverKey, null)
 }
 
-door function summarizeMcpAuthCurrency(): Currency | null uses clock, secrets {
+door function summarizeMcpAuthCurrency(): Currency | null uses clock, secrets, files, shell {
   let out: Currency = { tokens: 0, expired: 0, expiringSoon: 0 }
   const now = clock.now()
   for (const name of indexed()) {
-    const text = secrets.get(name) catch {
+    const text = secureStorage.get(name) catch {
       return null
     }
     if (text == null) {

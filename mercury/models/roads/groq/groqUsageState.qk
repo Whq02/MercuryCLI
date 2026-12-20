@@ -89,7 +89,7 @@ function groqHeaderWaitMs(headers: Map<string, string>): int | null {
   return wait == null ? null : Math.round(wait)
 }
 
-function groqUsageView(): providerUsage.ActiveSourceUsage uses shell, secrets {
+function groqUsageView(): providerUsage.ActiveSourceUsage uses shell, secrets, files {
   const resolved = compatRoadAccounts.resolveApiKey("groq")
   if (resolved == null) {
     return providerUsageShared.unconnected("groq", "Groq usage")

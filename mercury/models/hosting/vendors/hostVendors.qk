@@ -62,21 +62,21 @@ function notYet(vendor: HostVendorId): NotYet {
   return { asked: vendorFile(vendor), message: `${vendorLabel(vendor)} is not built yet \u{2014} waits for ${vendorFile(vendor)}` }
 }
 
-door function storedKey(vendor: HostVendorId): string | null uses secrets {
+door function storedKey(vendor: HostVendorId): string | null uses secrets, files, shell {
   try {
-    const key = (secrets.get(KEY_NAMES[vendor]) ?? "").trim()
+    const key = (secureStorage.get(KEY_NAMES[vendor]) ?? "").trim()
     return key == "" ? null : key
   } catch {
     return null
   }
 }
 
-door function storeKey(vendor: HostVendorId, key: string): bool uses secrets {
+door function storeKey(vendor: HostVendorId, key: string): bool uses secrets, files, shell {
   try {
     if (key == "") {
-      secrets.remove(KEY_NAMES[vendor])
+      secureStorage.remove(KEY_NAMES[vendor])
     } else {
-      secrets.set(KEY_NAMES[vendor], key)
+      secureStorage.set(KEY_NAMES[vendor], key)
     }
   } catch {
     return false
@@ -88,7 +88,7 @@ function vendorKey(vendor: HostVendorId): string | null uses files, shell, secre
   return vendor == "huggingface" ? jobCredentials.currentKey() : storedKey(vendor)
 }
 
-function saveVendorKey(vendor: HostVendorId, key: string | null) uses secrets fails hostStore.HostFailed {
+function saveVendorKey(vendor: HostVendorId, key: string | null) uses secrets, files, shell fails hostStore.HostFailed {
   if (vendor == "huggingface") {
     fail hostStore.HostFailed { message: "Hugging Face uses the existing /logins huggingface sign-in." }
   }

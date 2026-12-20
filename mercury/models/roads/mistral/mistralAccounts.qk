@@ -1,12 +1,12 @@
 const MISTRAL_ADMIN_SECRET = "mistral-admin"
 
-door function resolveMistralAdminApiKey(): compatRoadAccounts.ResolvedKey | null uses secrets {
+door function resolveMistralAdminApiKey(): compatRoadAccounts.ResolvedKey | null uses secrets, files, shell {
   try {
     const key = (secrets.env("MISTRAL_ADMIN_API_KEY") ?? "").trim()
     if (key != "") {
       return { key, source: "env" }
     }
-    const stored = (secrets.get(MISTRAL_ADMIN_SECRET) ?? "").trim()
+    const stored = (secureStorage.get(MISTRAL_ADMIN_SECRET) ?? "").trim()
     return stored == "" ? null : { key: stored, source: "stored" }
   } catch {
     return null

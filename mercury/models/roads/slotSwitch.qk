@@ -23,17 +23,17 @@ door function noteAnthropicDepartedWall(wall: DepartedWall | null) {
   departedAnthropicWall = wall
 }
 
-door function anthropicStored(): bool uses secrets {
+door function anthropicStored(): bool uses secrets, files, shell {
   try {
-    return secrets.get("claude-subscription") != null
+    return secureStorage.get("claude-subscription") != null
   } catch {
     return false
   }
 }
 
-door function anthropicManagedKeyPresent(): bool uses secrets {
+door function anthropicManagedKeyPresent(): bool uses secrets, files, shell {
   try {
-    return secrets.get("anthropic") != null
+    return secureStorage.get("anthropic") != null
   } catch {
     return false
   }
@@ -43,12 +43,12 @@ door function anthropicEnvCredential(): string | null uses secrets {
   return secrets.env("ANTHROPIC_API_KEY") != null ? "ANTHROPIC_API_KEY" : null
 }
 
-door function openaiKeySource(): string | null uses secrets {
+door function openaiKeySource(): string | null uses secrets, files, shell {
   if (secrets.env("OPENAI_API_KEY") != null) {
     return "env"
   }
   try {
-    return secrets.get("openai") != null ? "stored" : null
+    return secureStorage.get("openai") != null ? "stored" : null
   } catch {
     return null
   }

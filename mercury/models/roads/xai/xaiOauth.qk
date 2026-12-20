@@ -187,8 +187,8 @@ function pollXaiDeviceToken(start: XaiDeviceAuthStart, now: int): Polled uses sh
 door function store(tokens: XaiTokens): string uses files, shell, secrets {
   refreshedAt = 0
   try {
-    secrets.set(ACCESS, tokens.accessToken)
-    secrets.set(REFRESH, tokens.refreshToken)
+    secureStorage.set(ACCESS, tokens.accessToken)
+    secureStorage.set(REFRESH, tokens.refreshToken)
   } catch (e: secrets.Exposed) {
     return "The sign-in store is not private."
   } catch (e: secrets.Denied) {
@@ -199,44 +199,44 @@ door function store(tokens: XaiTokens): string uses files, shell, secrets {
   return ""
 }
 
-door function preferKey(on: bool) uses secrets fails secrets.Exposed | secrets.Denied {
+door function preferKey(on: bool) uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
   if (on) {
     secrets.mark(PREFERS_KEY)
-  } else if (secrets.marked(PREFERS_KEY)) {
-    secrets.remove(PREFERS_KEY)
+  } else if (secureStorage.marked(PREFERS_KEY)) {
+    secureStorage.remove(PREFERS_KEY)
   }
 }
 
-door function preferred(): bool uses secrets {
+door function preferred(): bool uses secrets, files, shell {
   try {
-    return secrets.marked(PREFERS_KEY)
+    return secureStorage.marked(PREFERS_KEY)
   } catch {
     return false
   }
 }
 
-door function subscriptionConnected(): bool uses secrets {
+door function subscriptionConnected(): bool uses secrets, files, shell {
   try {
-    return secrets.get(ACCESS) != null && secrets.get(REFRESH) != null
+    return secureStorage.get(ACCESS) != null && secureStorage.get(REFRESH) != null
   } catch {
     return false
   }
 }
 
-door function subscribed(): bool uses secrets {
+door function subscribed(): bool uses secrets, files, shell {
   try {
-    if (secrets.get(ACCESS) == null || secrets.get(REFRESH) == null) {
+    if (secureStorage.get(ACCESS) == null || secureStorage.get(REFRESH) == null) {
       return false
     }
-    return !(secrets.marked(PREFERS_KEY) && (secrets.env("XAI_API_KEY") != null || secrets.get("xai") != null))
+    return !(secureStorage.marked(PREFERS_KEY) && (secrets.env("XAI_API_KEY") != null || secureStorage.get("xai") != null))
   } catch {
     return false
   }
 }
 
-door function accessToken(): string uses secrets fails modelaccess.Unsigned {
+door function accessToken(): string uses secrets, files, shell fails modelaccess.Unsigned {
   try {
-    const token = secrets.get(ACCESS)
+    const token = secureStorage.get(ACCESS)
     if (token == null) {
       fail modelaccess.Unsigned { why: "Grok sign-in expired \u{2014} /logins xai reconnects it" }
     }
@@ -248,7 +248,7 @@ door function accessToken(): string uses secrets fails modelaccess.Unsigned {
   }
 }
 
-function signed(): Map<string, string> uses secrets fails modelaccess.Unsigned {
+function signed(): Map<string, string> uses secrets, files, shell fails modelaccess.Unsigned {
   let headers = xaiAccounts.xaiGrokProxyListHeaders()
   headers.set("authorization", `Bearer ${accessToken()}`)
   return headers
@@ -263,7 +263,7 @@ door function refresh(now: int): string uses files, shell, network, secrets {
     return ""
   }
   try {
-    const token = secrets.get(REFRESH)
+    const token = secureStorage.get(REFRESH)
     if (token == null) {
       return "Grok sign-in expired \u{2014} /logins xai reconnects it"
     }
@@ -273,7 +273,7 @@ door function refresh(now: int): string uses files, shell, network, secrets {
     }
     if (result.status != 200) {
       if (result.status >= 400 && result.status < 500 && wirecore.text(result.body, "error") == "invalid_grant") {
-        secrets.remove(REFRESH)
+        secureStorage.remove(REFRESH)
       }
       return `Grok sign-in refresh failed (HTTP ${result.status}); /logins xai reconnects it. No API-key fallback was used.`
     }
@@ -283,8 +283,8 @@ door function refresh(now: int): string uses files, shell, network, secrets {
     if (tokens == null) {
       return read.error
     }
-    secrets.set(ACCESS, tokens.accessToken)
-    secrets.set(REFRESH, tokens.refreshToken)
+    secureStorage.set(ACCESS, tokens.accessToken)
+    secureStorage.set(REFRESH, tokens.refreshToken)
     writeAuthFile({ version: 1, expiresAtMs: tokens.expiresAtMs, email: tokens.email })
     refreshedAt = now
     return ""
@@ -302,8 +302,8 @@ function currentTokens(now: int): string uses files, shell, network, secrets {
 
 door function clearStoredXaiSubscription() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
   for (const name of [ACCESS, REFRESH]) {
-    if (secrets.marked(name)) {
-      secrets.remove(name)
+    if (secureStorage.marked(name)) {
+      secureStorage.remove(name)
     }
   }
   writeAuthFile({ version: 1 })

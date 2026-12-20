@@ -11,7 +11,7 @@ function moonshotBalanceUrl(): string uses shell {
   return `${compatRoadAccounts.apiBase("moonshot")}/users/me/balance`
 }
 
-function activeKeyIdentity(): string uses secrets {
+function activeKeyIdentity(): string uses secrets, files, shell {
   return credentialIdentity.credentialFingerprint(compatRoadAccounts.resolveApiKey("moonshot")?.key)
 }
 
@@ -28,7 +28,7 @@ door function keep(balance: MoonshotObservedBalance, identity: string) {
   observedIdentity = identity
 }
 
-function moonshotObservedBalance(): MoonshotObservedBalance | null uses secrets {
+function moonshotObservedBalance(): MoonshotObservedBalance | null uses secrets, files, shell {
   return held(activeKeyIdentity())
 }
 
@@ -60,7 +60,7 @@ function fetchMoonshotBalance(key: string): MoonshotKeyProbe uses shell, network
   return { state: "confirmed", balance: decoded }
 }
 
-function refreshMoonshotBalance(force: bool): MoonshotObservedBalance | null uses shell, network, clock, secrets {
+function refreshMoonshotBalance(force: bool): MoonshotObservedBalance | null uses shell, network, clock, secrets, files {
   const now = clock.now()
   const seen = moonshotObservedBalance()
   if (!force && seen != null && now - seen.observedAtMs < usageFreshness.USAGE_POLL_TTL_MS) {

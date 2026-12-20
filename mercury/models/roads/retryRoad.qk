@@ -9,7 +9,7 @@ function beforeRetry(target: route.Target, request: dialog.Request, fault: dialo
   return null
 }
 
-function observe(target: route.Target, fault: dialog.Fault, now: int) uses shell, secrets {
+function observe(target: route.Target, fault: dialog.Fault, now: int) uses shell, secrets, files {
   if (target.family == "zai" && fault.statedReset == true) {
     zaiUsageState.recordZaiStatedWindow(now + fault.retryMs, zaiUsageState.activeKeyIdentity())
   }

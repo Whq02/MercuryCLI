@@ -1,6 +1,6 @@
 const COMPAT_USAGE_ABSENCE_NOTE = "a custom endpoint publishes no usage Mercury reads \u{2014} the endpoint's own dashboard is the view"
 
-function deepseekUsageView(): providerUsage.ActiveSourceUsage uses secrets {
+function deepseekUsageView(): providerUsage.ActiveSourceUsage uses secrets, files, shell {
   if (!compatRoadAccounts.keyed("deepseek")) {
     return providerUsageShared.unconnected("deepseek", "DeepSeek usage")
   }

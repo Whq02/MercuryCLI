@@ -163,7 +163,7 @@ function truth(on: bool): json.Value {
   return { kind: "bool", bool: on }
 }
 
-function heldAnthropicCredential(): bool uses secrets {
+function heldAnthropicCredential(): bool uses secrets, files, shell {
   try {
     return signin.credential("anthropic") != ""
   } catch (e: modelaccess.Unsigned) {

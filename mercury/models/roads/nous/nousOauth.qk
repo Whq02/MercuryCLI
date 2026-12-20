@@ -80,20 +80,20 @@ function writeAuth(file: AuthFile): bool uses files, shell {
   return true
 }
 
-door function row(): Row uses secrets {
+door function row(): Row uses secrets, files, shell {
   try {
-    const held = secrets.get(ACCESS) != null
-    return { env: (secrets.env("NOUS_API_KEY") ?? "").trim() != "", held, refreshable: held && secrets.get(REFRESH) != null, saved: secrets.get("nous") != null, keyPreferred: secrets.marked(PREFERS_KEY) }
+    const held = secureStorage.get(ACCESS) != null
+    return { env: (secrets.env("NOUS_API_KEY") ?? "").trim() != "", held, refreshable: held && secureStorage.get(REFRESH) != null, saved: secureStorage.get("nous") != null, keyPreferred: secureStorage.marked(PREFERS_KEY) }
   } catch {
     return { env: false, held: false, refreshable: false, saved: false, keyPreferred: false }
   }
 }
 
-function connected(): bool uses secrets {
+function connected(): bool uses secrets, files, shell {
   return row().held
 }
 
-function wins(): bool uses secrets {
+function wins(): bool uses secrets, files, shell {
   const stored = row()
   return !stored.env && stored.held && !(stored.keyPreferred && stored.saved)
 }
@@ -121,9 +121,9 @@ function nousSigninIdentity(): string uses files, shell, secrets {
   return `signin-${credentialIdentity.credentialFingerprint(file.accountId ?? file.fingerprint)}`
 }
 
-door function preferStoredKey(): bool uses secrets {
+door function preferStoredKey(): bool uses secrets, files, shell {
   try {
-    if (secrets.get(ACCESS) != null) {
+    if (secureStorage.get(ACCESS) != null) {
       secrets.mark(PREFERS_KEY)
     }
   } catch {
@@ -134,8 +134,8 @@ door function preferStoredKey(): bool uses secrets {
 
 door function keep(tokens: NousTokens): string uses files, shell, secrets {
   try {
-    secrets.set(ACCESS, tokens.accessToken)
-    secrets.set(REFRESH, tokens.refreshToken)
+    secureStorage.set(ACCESS, tokens.accessToken)
+    secureStorage.set(REFRESH, tokens.refreshToken)
   } catch (e: secrets.Exposed) {
     return "the sign-in store is not private"
   } catch (e: secrets.Denied) {
@@ -148,8 +148,8 @@ door function writeNousTokens(tokens: NousTokens): string uses files, shell, sec
   refreshedAt = 0
   refreshTrouble = ""
   try {
-    if (secrets.marked(PREFERS_KEY)) {
-      secrets.remove(PREFERS_KEY)
+    if (secureStorage.marked(PREFERS_KEY)) {
+      secureStorage.remove(PREFERS_KEY)
     }
   } catch (e: secrets.Exposed) {
     return "the sign-in store is not private"
@@ -161,8 +161,8 @@ door function writeNousTokens(tokens: NousTokens): string uses files, shell, sec
 
 door function clearStoredNousSignin() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
   for (const name of [ACCESS, REFRESH, PREFERS_KEY]) {
-    if (secrets.marked(name)) {
-      secrets.remove(name)
+    if (secureStorage.marked(name)) {
+      secureStorage.remove(name)
     }
   }
   writeAuth({ version: 1 })
@@ -170,10 +170,10 @@ door function clearStoredNousSignin() uses files, shell, secrets fails secrets.E
   refreshTrouble = ""
 }
 
-door function accessToken(): string uses secrets fails modelaccess.Unsigned {
+door function accessToken(): string uses secrets, files, shell fails modelaccess.Unsigned {
   try {
-    const token = secrets.get(ACCESS)
-    if (token == null || secrets.get(REFRESH) == null) {
+    const token = secureStorage.get(ACCESS)
+    if (token == null || secureStorage.get(REFRESH) == null) {
       fail modelaccess.Unsigned { why: `${NOUS_SIGNIN_EXPIRED_LINE}.` }
     }
     if (refreshTrouble != "") {
@@ -187,7 +187,7 @@ door function accessToken(): string uses secrets fails modelaccess.Unsigned {
   }
 }
 
-function signed(): Map<string, string> uses secrets fails modelaccess.Unsigned {
+function signed(): Map<string, string> uses secrets, files, shell fails modelaccess.Unsigned {
   let headers: Map<string, string> = new Map()
   headers.set("authorization", `Bearer ${accessToken()}`)
   return headers
@@ -364,7 +364,7 @@ door function refresh(now: int): string uses files, shell, network, secrets {
     return ""
   }
   try {
-    const old = secrets.get(REFRESH)
+    const old = secureStorage.get(REFRESH)
     const refused = nousSigninRefusal()
     if (old == null || refused != null) {
       return refused != null ? nousSigninRefusalNote(refused.status, refused.code, refused.message) : NOUS_SIGNIN_EXPIRED_LINE
@@ -395,7 +395,7 @@ door function refresh(now: int): string uses files, shell, network, secrets {
       const verdict = code != "" ? code : "invalid_grant"
       const kept = words.trim().slice(0, 256)
       refreshTrouble = ""
-      secrets.remove(REFRESH)
+      secureStorage.remove(REFRESH)
       writeAuth({ ...file, refused: { fingerprint: file.fingerprint ?? "", status: result.status, code: verdict, message: kept != "" ? kept : `HTTP ${result.status}`, observedAtMs: now } })
       return nousSigninRefusalNote(result.status, verdict, words)
     }

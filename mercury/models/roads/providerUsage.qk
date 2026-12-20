@@ -338,10 +338,10 @@ function bindingWindowOf(view: ActiveSourceUsage, model: string): UsageBindingVi
   return { window: worst, windowName: usageWindowWord(worst) }
 }
 
-door function keyed(account: string): bool uses secrets {
+door function keyed(account: string): bool uses secrets, files, shell {
   try {
     const name = modelaccess.variable(account)
-    return (name != null && secrets.env(name) != null) || secrets.get(account) != null
+    return (name != null && secrets.env(name) != null) || secureStorage.get(account) != null
   } catch {
     return false
   }
@@ -527,9 +527,9 @@ function openaiSubscriptionUsage(): ActiveSourceUsage uses files, shell {
   }
 }
 
-door function held(name: string): bool uses secrets {
+door function held(name: string): bool uses secrets, files, shell {
   try {
-    return secrets.get(name) != null
+    return secureStorage.get(name) != null
   } catch {
     return false
   }

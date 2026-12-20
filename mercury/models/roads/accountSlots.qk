@@ -95,9 +95,9 @@ door function geminiEnvKey(name: string): string uses secrets {
   return (secrets.env(name) ?? "").trim()
 }
 
-door function geminiStoredKey(): string uses secrets {
+door function geminiStoredKey(): string uses secrets, files, shell {
   try {
-    return (secrets.get("gemini") ?? "").trim()
+    return (secureStorage.get("gemini") ?? "").trim()
   } catch {
     return ""
   }

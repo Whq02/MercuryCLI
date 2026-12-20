@@ -53,26 +53,26 @@ function xaiManagementBase(): string uses shell {
   return base
 }
 
-door function resolveXaiManagementApiKey(): compatRoadAccounts.ResolvedKey | null uses secrets {
+door function resolveXaiManagementApiKey(): compatRoadAccounts.ResolvedKey | null uses secrets, files, shell {
   try {
     const key = (secrets.env("XAI_MANAGEMENT_API_KEY") ?? "").trim()
     if (key != "") {
       return { key, source: "env" }
     }
-    const stored = (secrets.get("xai-management") ?? "").trim()
+    const stored = (secureStorage.get("xai-management") ?? "").trim()
     return stored == "" ? null : { key: stored, source: "stored" }
   } catch {
     return null
   }
 }
 
-door function resolveXaiApiKey(): compatRoadAccounts.ResolvedKey | null uses secrets {
+door function resolveXaiApiKey(): compatRoadAccounts.ResolvedKey | null uses secrets, files, shell {
   try {
     const key = (secrets.env("XAI_API_KEY") ?? "").trim()
     if (key != "") {
       return { key, source: "env" }
     }
-    const stored = (secrets.get("xai") ?? "").trim()
+    const stored = (secureStorage.get("xai") ?? "").trim()
     return stored == "" ? null : { key: stored, source: "stored" }
   } catch {
     return null

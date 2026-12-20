@@ -19,7 +19,7 @@ function zenGoWindowViews(observation: zenUsageState.ZenGoObservation): provider
   return views
 }
 
-function zenUsageView(): providerUsage.ActiveSourceUsage uses secrets {
+function zenUsageView(): providerUsage.ActiveSourceUsage uses secrets, files, shell {
   if (!compatRoadAccounts.keyed("zen")) {
     return providerUsageShared.unconnected("zen", "OpenCode Zen usage")
   }

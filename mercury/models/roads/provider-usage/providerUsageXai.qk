@@ -97,7 +97,7 @@ function teamFigures(used: xaiUsageState.XaiObservedUsage): providerUsage.UsageF
   return figures
 }
 
-door function xaiApiUsage(): providerUsage.ActiveSourceUsage uses shell, secrets {
+door function xaiApiUsage(): providerUsage.ActiveSourceUsage uses shell, secrets, files {
   const api = xaiAccounts.resolveXaiApiKey()
   if (api == null) return providerUsage.absent("xai")
   const base = providerUsage.keyUsage("xai")

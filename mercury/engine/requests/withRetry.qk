@@ -330,7 +330,7 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
   return { ...plain, thinkingPrefix: again.thinkingPrefix, sentOn: plainCharge.sentOn, settledPrice: plainCharge.price }
 }
 
-function bedrockKey(account: string): string | null uses secrets {
+function bedrockKey(account: string): string | null uses secrets, files, shell {
   const key = signin.credential(account) catch {
     return null
   }

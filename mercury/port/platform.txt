@@ -225,7 +225,7 @@ src/platform/shell/bash/pathValidation.ts -> mercury/platform/shell/bash/bashPat
 src/platform/shell/bash/prefix.ts -> mercury/platform/shell/bash/commandPrefix.qk (named commandPrefix: a module named prefix would take every local named prefix)
 src/platform/shell/bash/quotedScripts.ts -> mercury/platform/shell/bash/quotedScripts.qk
 src/platform/shell/bash/readOnlyValidation.ts -> mercury/platform/shell/bash/readOnlyValidation.qk (prepareBashReadOnly is not needed: the parse is synchronous here, so preparedBashReadsOnly reads the command when asked)
-src/platform/secure-storage/macOsKeychainHelpers.ts -> mercury/platform/secure-storage/macOsKeychainHelpers.qk (the service names; the keychain store comes with secure storage)
+src/platform/secure-storage/macOsKeychainHelpers.ts -> mercury/platform/secure-storage/macOsKeychainHelpers.qk (the service names)
 src/platform/shell/windowsShellRoad.ts -> mercury/platform/shell/windowsShellRoad.qk (the world handed to settleWindowsShell carries fails shell.NotStarted, as the language asks of a function value that reaches a shell function)
 src/platform/git-graph/plan.ts -> mercury/platform/git-graph/gitPlan.qk
 src/platform/git-graph/conflictRegions.ts -> mercury/platform/git-graph/conflictRegions.qk
@@ -375,9 +375,9 @@ src/platform/update-channel/nixInstallRoot.ts -> mercury/platform/update-channel
 src/platform/health/sections/settings/prompt.ts -> mercury/platform/health/sections/healthSettings.qk (folded)
 src/platform/health/sections/crew/crewmates.ts -> mercury/platform/health/sections/healthCrew.qk (folded)
 src/platform/health/sections/crew/daemon.ts -> mercury/platform/health/sections/healthCrew.qk (folded)
-src/platform/secure-storage/index.ts -> not needed: the secrets door is the credential store here (secrets.get, set and remove, one named secret a field, so removing one field keeps the rest and a failed read is secrets.Denied at the caller)
+src/platform/secure-storage/index.ts -> mercury/platform/secure-storage/secureStorage.qk (get, set, remove and marked by name: on macOS with a keychain the Anthropic key, the subscription tokens, MCP sign-ins, extension secrets and browser secrets are in the login keychain under today's item names; every other name, and every name elsewhere, is in the secrets door)
 src/platform/secure-storage/types.ts -> not needed: the secrets door's get, set and remove are the store's whole interface
-src/platform/secure-storage/fallbackStorage.ts -> not needed: there is one store, the secrets door, with nothing to fall back to
+src/platform/secure-storage/fallbackStorage.ts -> mercury/platform/secure-storage/secureStorage.qk (the keychain first and the secrets door second, a name at a time; a failed keychain write keeps the value in the door)
 src/platform/secure-storage/fileStorage.ts -> not needed: the secrets door keeps each value in a file of its own under its store
 src/platform/secure-storage/plainTextStorage.ts -> not needed: the secrets door's store on macOS and Linux is a folder only its owner may enter (~/.quicksilver/secrets), where today's writes .credentials.json at 0600
 src/platform/secure-storage/sealedFileStorage.ts -> not needed: on Windows the secrets door seals each value to the user itself
@@ -385,8 +385,8 @@ src/platform/secure-storage/sealedRecord.ts -> not needed: on Windows the secret
 src/platform/secure-storage/sealedStoreStart.ts -> not needed: on Windows the secrets door seals each value to the user itself
 src/platform/secure-storage/systemProtector.ts -> not needed: on Windows the secrets door seals each value to the user itself
 src/platform/secure-storage/windowsDpapiProtector.ts -> not needed: on Windows the secrets door seals each value to the user (%LOCALAPPDATA%\Quicksilver\Secrets)
-src/platform/secure-storage/macOsKeychainStorage.ts -> not needed: credentials live in the secrets door's owner-only folder on macOS too, not the login keychain (held for the user: keychain or the door)
-src/platform/secure-storage/keychainPrefetch.ts -> not needed: it warms node's keychain read of the legacy API key at boot; there is no keychain read here
+src/platform/secure-storage/macOsKeychainStorage.ts -> mercury/platform/secure-storage/macOsKeychainStorage.qk
+src/platform/secure-storage/keychainPrefetch.ts -> not needed: the first credential read asks the keychain itself and macOsKeychainStorage.qk keeps the item 30 s
 src/platform/secure-storage/otherBuildsRegistry.ts -> not needed: a registration hook that breaks node's import cycle; nothing here asks another build whether it is alive through it
 src/platform/logs/crashReport.ts -> mercury/platform/logs/crashReport.qk (a fault is the crash: its words are the message and its file and line the stack; a surface that stops writes one, the notice at the next chat start and its resume card come with the chat's boot)
 src/platform/observability/invocationTrace.ts -> mercury/platform/observability/invocationTrace.qk (each record is appended in the call that makes it, kept pending when the append fails; a refused or killed call reads ok false with its duration, where today's writes neither duration nor killed for those)

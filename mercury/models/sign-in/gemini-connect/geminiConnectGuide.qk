@@ -31,7 +31,7 @@ function geminiGuideStep(number: int): Step {
   return STEPS[max(1, min(6, number)) - 1]
 }
 
-function keySourceOf(): string uses secrets {
+function keySourceOf(): string uses secrets, files, shell {
   const key = geminiCatalogue.resolveGeminiApiKey()
   return key == null ? "" : key.source
 }

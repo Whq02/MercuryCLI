@@ -26,14 +26,14 @@ door function commandKey(lane: string): string | null {
   return providerKeyCommand.kept(lane, signInLedger.signInLedgerEpoch())?.key
 }
 
-door function keyed(lane: string): bool uses secrets {
+door function keyed(lane: string): bool uses secrets, files, shell {
   try {
     for (const name of route.lane(lane)?.envKeys ?? []) {
       if (secrets.env(name) != null) {
         return true
       }
     }
-    return commandKey(lane) != null || secrets.get(lane) != null
+    return commandKey(lane) != null || secureStorage.get(lane) != null
   } catch {
     return false
   }
@@ -51,7 +51,7 @@ door function accountLabel(lane: string): string uses secrets {
 
 type ResolvedKey = { key: string, source: "env" | "command" | "stored" }
 
-door function resolveApiKey(lane: string): ResolvedKey | null uses secrets {
+door function resolveApiKey(lane: string): ResolvedKey | null uses secrets, files, shell {
   try {
     for (const name of route.lane(lane)?.envKeys ?? []) {
       const key = (secrets.env(name) ?? "").trim()
@@ -61,7 +61,7 @@ door function resolveApiKey(lane: string): ResolvedKey | null uses secrets {
     }
     const command = commandKey(lane)
     if (command != null) return { key: command, source: "command" }
-    const stored = (secrets.get(lane) ?? "").trim()
+    const stored = (secureStorage.get(lane) ?? "").trim()
     return stored == "" ? null : { key: stored, source: "stored" }
   } catch {
     return null
