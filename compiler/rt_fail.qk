@@ -4,7 +4,7 @@ function say(first: int, second: int, third: int, size: int): int {
     store(page, first)
     store(page + 8, second)
     store(page + 16, third)
-    rt_stream.send(2, page, size)
+    rt_os.bare(2, page, size)
   }
   return 0
 }
@@ -17,8 +17,14 @@ function bounds(index: int, length: int): int {
 }
 
 function depleted(): int {
-  rt_screen.cooked(heap())
-  rt_stream.send(2, literal("out of memory\n") + layout.TEXT, 14)
+  const h = heap()
+  rt_fault.entered(h, literal("out of memory"), 71)
+  return deplete(h)
+}
+
+function deplete(h: int): int {
+  rt_screen.bare(h)
+  rt_os.bare(2, literal("out of memory\n") + layout.TEXT, 14)
   return rt_os.leave(71)
 }
 

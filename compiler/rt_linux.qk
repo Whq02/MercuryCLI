@@ -205,14 +205,20 @@ function sender(address: int): int {
 }
 
 function leave(status: int): int {
-  rt_segment.report(heap())
-  rt_screen.cooked(heap())
-  rt_journal.spilled(heap())
-  return syscall(EXIT, status, 0, 0, 0, 0, 0)
+  rt_screen.bare(heap())
+  return quit(rt_journal.flushed(heap(), status))
 }
 
 function write(fd: int, ptr: int, size: int): int {
   return retrying(WRITE, fd, ptr, size, 0)
+}
+
+function bare(fd: int, ptr: int, size: int): int {
+  return write(fd, ptr, size)
+}
+
+function quit(status: int): int {
+  return syscall(EXIT, status, 0, 0, 0, 0, 0)
 }
 
 function openRead(h: int, path: int): int {

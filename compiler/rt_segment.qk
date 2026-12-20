@@ -334,6 +334,11 @@ function note(r: int, ticks: int, from: int, to: int, id: int) {
   }
 }
 
+function exit(status: int): int {
+  report(heap())
+  return rt_os.leave(status)
+}
+
 function report(h: int) {
   const r = load(h + layout.SEGMENTS)
   if (r <= OFF) { return }

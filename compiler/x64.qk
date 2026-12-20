@@ -63,7 +63,7 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   }
   x64call.direct(a, "main.main")
   out(a, 0x150)
-  x64call.direct(a, "rt_os.leave")
+  x64call.direct(a, "rt_segment.exit")
   dwarf.routine(a, "start", start, 0, 0, [], [])
   let specs: string[] = []
   places.reserve(a)
@@ -336,6 +336,8 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
     move(a, 0x18d, R11, RSP, 0 - need)
     move(a, 0x13b, R11, HEAP, layout.STACK_LOW)
     rel(a, 0x1820f, assembly.named(a, "rt_fault.overflow"))
+  } else {
+    a.frameBytes.set(f.name, 8 * (f.slots - f.argc + (a.debug ? 2 : 1)) + a.saved)
   }
   if (a.debug) {
     out(a, 0x155)

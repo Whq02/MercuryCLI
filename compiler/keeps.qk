@@ -8,6 +8,8 @@ const GIVERS = ["rt_heap.free", "rt_heap.file"]
 
 const LENT = "rt_heap.lent"
 
+const GUARD = "rt_fault.entered"
+
 const DEPTH = 6
 
 function runtime(t: schema.Tree, fn: int): bool {
@@ -36,7 +38,7 @@ function stored(t: schema.Tree, call: int): int {
 function faulting(t: schema.Tree, call: int): bool {
   const fn = callee(t, call)
   const home = fn < 0 ? "" : bindings.moduleOf(t, fn)
-  return home == "rt_fail" || home == "rt_fault"
+  return (home == "rt_fail" || home == "rt_fault") && named(t, fn) != GUARD
 }
 
 function ending(t: schema.Tree, facts: Map<int, Fact>, id: int): bool {

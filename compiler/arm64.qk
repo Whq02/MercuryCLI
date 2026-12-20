@@ -124,7 +124,7 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
     word(a, 0xf9000380 | ((layout.ENVIRONMENT >> 3) << 10))
   }
   call(a, "main.main")
-  call(a, "rt_os.leave")
+  call(a, "rt_segment.exit")
   word(a, 0xd4200000)
 }
 
@@ -284,6 +284,8 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
       word(a, 0xeb10023f)
       word(a, 0x54000042)
       fixup(a, assembly.BRANCH26, assembly.named(a, "rt_fault.overflow"), 0x14000000)
+    } else {
+      a.frameBytes.set(p.name, s.frame)
     }
     if (target.system == "windows" && s.frame >= 4096) {
       windowsFrame(a, s.frame)
