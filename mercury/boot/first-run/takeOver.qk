@@ -14,6 +14,7 @@ function takeOver() uses files, shell, clock, random, screen, secrets {
   }
   savedKeys(paths.join(style, theirs, ".provider-secrets.json"))
   const claude = claudeSubscription(theirs)
+  chatgptSubscription(paths.join(style, theirs, ".openai-auth.json"))
   for (const name of CARRIED) {
     const to = paths.join(style, ours, name)
     if (folders.exists(to)) {
@@ -85,4 +86,15 @@ function claudeSubscription(theirs: string): oauthShapesTypes.OAuthTokens | null
     return null
   }
   return taken ? tokens : null
+}
+
+function chatgptSubscription(path: string) uses files, shell, clock, secrets {
+  const record = theirStore.readFile(path)
+  const tokens = record == null ? null : openaiAccounts.theirTokens(record)
+  if (record == null || tokens == null || !openaiAccounts.takenOver(tokens, clock.now())) {
+    return
+  }
+  if (wirecore.text({ kind: "map", map: record }, "preferredSource") == "api-key") {
+    openaiAccounts.preferKey(true) catch { }
+  }
 }

@@ -125,7 +125,7 @@ function based(flag: flagNames.Flag, home: string): string uses shell {
   return base
 }
 
-door function listed(sourceKind: OpenaiAccountSourceKind, now: int): fetchDeadline.Answered uses files, shell, network, secrets {
+door function listed(sourceKind: OpenaiAccountSourceKind, now: int): fetchDeadline.Answered uses files, shell, clock, network, secrets {
   const query = `/models?client_version=${requestHeaders.VERSION}`
   let headers: Map<string, string> = { "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()), accept: "*/*", "accept-language": "*", "sec-fetch-mode": "cors" }
   if (sourceKind == "api-key") {
@@ -147,7 +147,7 @@ door function listed(sourceKind: OpenaiAccountSourceKind, now: int): fetchDeadli
   return fetchDeadline.fetchWithProviderDeadline("openai", CATALOGUE_FETCH_TIMEOUT_MS, "GET", `${based("MERCURY_OPENAI_CHATGPT_BASE", OPENAI_CHATGPT_BASE)}${query}`, headers, "")
 }
 
-function fetchOpenaiLiveModels(sourceKind: OpenaiAccountSourceKind, now: int): Listed uses files, shell, network, secrets {
+function fetchOpenaiLiveModels(sourceKind: OpenaiAccountSourceKind, now: int): Listed uses files, shell, clock, network, secrets {
   const answered = listed(sourceKind, now)
   if (answered.status == 0) {
     return { models: [], error: answered.error }
@@ -212,7 +212,7 @@ door function forget() {
   cache = new Map()
 }
 
-function refreshOpenaiCatalogue(sourceKind: OpenaiAccountSourceKind, force: bool, now: int): bool uses files, shell, network, secrets {
+function refreshOpenaiCatalogue(sourceKind: OpenaiAccountSourceKind, force: bool, now: int): bool uses files, shell, clock, network, secrets {
   if (!due(sourceKind, force, now)) {
     return false
   }
