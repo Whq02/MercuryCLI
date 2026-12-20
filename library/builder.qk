@@ -117,7 +117,8 @@ function sourceIssue(given: Map<string, string>, host: schema.Target): string {
   if (look != "") return look
   const issue = misplacedPin(given, host)
   if (issue != "") return issue
-  return modelCatalogue.check(given, host)
+  const words = modelCatalogue.check(given, host)
+  return words != "" ? words : modelCatalogue.resultWeights(given, host)
 }
 
 function wholeIssue(given: Map<string, string>, host: schema.Target): string {
