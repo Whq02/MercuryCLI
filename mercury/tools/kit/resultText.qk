@@ -13,6 +13,9 @@ function fill(template: string, values: Slots): string {
       if (key == name) {
         out += template.slice(at, match.start) + value
         at = match.end
+        if (value.endsWith(".") && template.slice(at, at + 1) == "." && template.slice(at + 1, at + 2) != ".") {
+          at += 1
+        }
         break
       }
     }

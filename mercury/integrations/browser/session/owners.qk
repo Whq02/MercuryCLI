@@ -592,7 +592,7 @@ function sessionOver(mut w: sessionShapes.World, gone: bool) uses clock {
 }
 
 function holdGone(mut w: sessionShapes.World, h: int, reason: string) uses files, network, shell, clock, random, secrets {
-  if (h < 0 || h >= w.holds.length) {
+  if (h < 0 || h >= w.holds.length || w.holds[h].gone) {
     return
   }
   const id = w.holds[h].id
@@ -668,6 +668,7 @@ function leaveHold(mut w: sessionShapes.World, t: int, moved: bool): CloseOutcom
     if (moved && w.holds[h].arriving.length > 0) {
       return "closed"
     }
+    w.holds[h].gone = true
     closeHoldNetwork(w, h)
     browserTransfers.endDownloads(w, h)
     return endHold(w, h)
