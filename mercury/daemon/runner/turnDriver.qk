@@ -210,9 +210,6 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
       runnerRows.noticed("warning", briefWarning, "", clock.now())
     }
   }
-  if (input?.mode == "prompt") {
-    fileHistory.fileHistoryMakeSnapshot(item.id != "" ? item.id : turnId)
-  }
   const first = item.parts.at(0)
   const directTool = input?.mode == "prompt" && (line == "/tool" || line.startsWith("/tool ")) && item.parts.length == 1 && first != null && first.kind == "text"
   let asked: dialog.Part[] = directTool ? [] : item.parts
@@ -233,6 +230,9 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
     if (chatting.prompted.length > 0) {
       asked = processSlashCommand.promptParts(chatting.prompted, [])
     }
+  }
+  if (input?.mode == "prompt") {
+    fileHistory.fileHistoryMakeSnapshot(item.id != "" ? item.id : turnId)
   }
   if (input != null) {
     lineage.asked(line, clock.now())
