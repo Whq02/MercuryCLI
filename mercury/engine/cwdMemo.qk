@@ -1,0 +1,20 @@
+const DEFAULT_CWD_MEMO_CAP = 64
+
+type Contexts = { values: Map<string, string[][]>, newest: string | null }
+
+function empty(): Contexts {
+  return { values: new Map(), newest: null }
+}
+
+function remember(mut entries: Contexts, key: string, value: string[][]) {
+  if (entries.newest != key) entries.values.delete(key)
+  entries.values.set(key, value)
+  entries.newest = key
+  if (entries.values.size > DEFAULT_CWD_MEMO_CAP) entries.values.delete(entries.values.keys()[0])
+}
+
+function get(mut entries: Contexts, key: string): string[][] | null {
+  const value = entries.values.get(key)
+  if (value != null && entries.newest != key) remember(entries, key, value)
+  return value
+}
