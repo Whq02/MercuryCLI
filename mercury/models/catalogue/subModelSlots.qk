@@ -74,10 +74,9 @@ function subModelConnectHome(route: string): SubModelConnect {
 }
 
 function composeSubModelRegistry(): SubModelRegistry uses files, screen, shell, clock, random, secrets {
-  const providers = modelRegistry.buildProviderSnapshot().map(row => row.id)
-  const presences = providerUsage.providerFamilyPresences(providers, "")
+  const presences = providerUsage.familyPresences()
   agyModel.refreshAgyModelOptions()
-  const credentialed = (route: string): bool => presences.some(presence => presence.id == route && presence.usage.sourceKind != "none")
+  const credentialed = (route: string): bool => presences.some(presence => presence.id == route && presence.credentialed)
   let entries: SubModelEntry[] = []
   let seen: string[] = []
   for (const option of modelOptions.getModelOptions()) {
@@ -107,7 +106,7 @@ function composeSubModelRegistry(): SubModelRegistry uses files, screen, shell, 
       continue
     }
     const home = subModelConnectHome(route)
-    const signedIn = presence.usage.sourceKind != "none"
+    const signedIn = presence.credentialed
     const name = routeLaw.providerDisplayName(route)
     entries.push({
       kind: "connect",
@@ -115,7 +114,7 @@ function composeSubModelRegistry(): SubModelRegistry uses files, screen, shell, 
       displayName: signedIn ? `${name} \u{2014} no models listed` : `${name} \u{2014} ${home.command != null ? "sign in" : "configure"}`,
       source: route,
       state: signedIn ? "refused" : "signed-out",
-      reason: signedIn ? presence.usage.whyNot ?? "no models in the live catalogue" : CATALOGUE_GATED.includes(route) ? catalogueGate.connectToBrowseReason(route) : "not signed in",
+      reason: signedIn ? presence.reason ?? "no models in the live catalogue" : CATALOGUE_GATED.includes(route) ? catalogueGate.connectToBrowseReason(route) : "not signed in",
       connect: signedIn ? null : home,
       description: home.note
     })
@@ -126,17 +125,9 @@ function composeSubModelRegistry(): SubModelRegistry uses files, screen, shell, 
       continue
     }
     const presence = presences.find(each => each.id == entry.source)
-    families.push({ source: entry.source, label: routeLaw.providerDisplayName(entry.source), credentialed: presence != null && presence.usage.sourceKind != "none", credentialLabel: presence != null && entry.source == "anthropic" ? anthropicCredentialLabel(presence) : presence?.keyLabel })
+    families.push({ source: entry.source, label: routeLaw.providerDisplayName(entry.source), credentialed: presence?.credentialed ?? false, credentialLabel: presence?.credentialLabel })
   }
   return { entries, families }
-}
-
-function anthropicCredentialLabel(presence: providerUsage.ProviderFamilyPresence): string | null uses files, shell, secrets {
-  if (presence.subscriptionLabel != null) {
-    const plan = oauthLifecycle.subscriptionType() ?? ""
-    return plan != "" ? `Claude subscription (${plan})` : "Claude subscription"
-  }
-  return presence.keyLabel != null ? "Anthropic API key" : null
 }
 
 function setSubModel(container: string, modelId: string | null): SubModelSetResult uses files, screen, shell, clock, random, secrets {
