@@ -107,7 +107,7 @@ type HeadPart = { name: string, budget: int, words: string[], only: string, decl
 
 const HEAD_PROMPTS = "mercury/prompts.qk"
 const HEAD: HeadPart[] = [
-  { name: "the tools sent in full", budget: 8500, words: ["bash", "glob", "grep", "read", "edit", "write", "eval", "toolSearch"], only: "", declared: [] },
+  { name: "the tools sent in full", budget: 9800, words: ["bash", "powerShell", "glob", "grep", "read", "edit", "write", "eval", "toolSearch"], only: "", declared: [] },
   { name: "the deferred tool list", budget: 3800, words: ["deferred"], only: "", declared: [] },
   { name: "the skill list", budget: 2700, words: ["skill*"], only: "DESCRIPTION", declared: [] },
   { name: "the system text", budget: 16200, words: [], only: "", declared: ["MERCURY_CONSTITUTION", "MERCURY_HEADLESS_CONSTITUTION", "MERCURY_SHORT_MAIN", "MODEL_CURRENCY_NOTE", "PROVIDER_SKILL_PRECEDENCE", "CHECK_AFTER_CHANGE", "ESTATE_INSTRUCTION_FILE", "estateRecord", "estatePin", "estateConvention", "ESTATE_HOOKS", "OCULUS_POSTURE_LINE", "RUNNER_POSTURE_LINE", "RUN_POSTURE_LINE", "gitRulesHead", "gitRulesCommit", "gitRulesGithub"] }
