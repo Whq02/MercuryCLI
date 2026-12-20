@@ -1,3 +1,6 @@
+const HEAD_LABEL = "Working directory: "
+const MEMORY_HEADING = "# Memory"
+
 function prependBullets(items: string[]): string[] {
   let result: string[] = []
   for (const item of items) {
@@ -42,7 +45,7 @@ function computeEnvInfo(modelId: string, agentId: string | null): string uses fi
 
 function computeSimpleEnvInfo(modelId: string): string uses files, shell, random, clock {
   let items: string[] = []
-  if (routeLaw.declaredRouteOf(modelId) == "local") {
+  if (routeLaw.declaredRouteOf(modelId) == "local" && !localPromptProfile.localPromptProfileApplies(modelId)) {
     items.push(prompts.localFilesItem(filesCwd.getOriginalCwd()))
   }
   for (const line of environmentLines(null, false)) {
@@ -133,7 +136,7 @@ function headingBody(textIn: string, heading: string): string {
 }
 
 function isFirstTurnSegment(segment: string): bool {
-  return segment.startsWith(entryKnapsack.MEMORY_AT_START_HEADING) || segment.startsWith(prompts.ENTRY_PAGE_HEADING) || segment.startsWith(prompts.SCRATCHPAD_LINE_HEAD)
+  return segment.startsWith(HEAD_LABEL) || segment.startsWith(`${MEMORY_HEADING}\n`) || segment.startsWith(entryKnapsack.MEMORY_AT_START_HEADING) || segment.startsWith(prompts.ENTRY_PAGE_HEADING) || segment.startsWith(prompts.SCRATCHPAD_LINE_HEAD)
 }
 
 function withSystemContext(systemPrompt: string[], context: string[][], model: string): string[] uses shell {
@@ -145,6 +148,12 @@ function withSystemContext(systemPrompt: string[], context: string[][], model: s
 
 function localFirstTurnFacts(agentId: string | null, task: string): string[][] uses files, clock, shell, screen, random {
   let facts: string[][] = []
+  const memoryPage = systemPromptSections.resolveSystemPromptSections([memorySection()])[0]
+  if (memoryPage != null && memoryPage != "") {
+    facts.push([MEMORY_HEADING.slice(2), headingBody(memoryPage, MEMORY_HEADING)])
+  }
+  const cwd = filesCwd.getOriginalCwd()
+  facts.push([HEAD_LABEL.slice(0, HEAD_LABEL.length - 2), `${cwd}\n${prompts.localFilesItem(cwd)}`])
   if (agentId == null) {
     const page = lineage.page()
     const resolved = systemPromptSections.resolveSystemPromptSections([memoryAtStartSpec(localStartTask(task)), entryPageSpec(page == "" ? null : page)])
@@ -264,7 +273,7 @@ function getSystemPrompt(toolNames: string[], model: string, entryPage: string |
     lineage.noteSessionEngine(model, clock.now())
     return recorded
   }
-  const liveHead = `Working directory: ${filesCwd.getOriginalCwd()}`
+  const liveHead = `${HEAD_LABEL}${filesCwd.getOriginalCwd()}`
   const bare = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE"))
   if (localPromptProfile.localPromptProfileApplies(model)) {
     const resolvedLocalLaw = systemPromptSections.resolveSystemPromptSections([
