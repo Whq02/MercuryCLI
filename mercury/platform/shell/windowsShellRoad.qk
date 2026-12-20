@@ -354,7 +354,10 @@ function initialShellEngine(): ShellEngineBinary | null uses files, shell {
 }
 
 function firstWindowsBashRoad(): WindowsBashRoad uses files, shell {
-  return composeWindowsBashRoad(windowsPaths.locateGitBash(), shippedWindowsBash(), initialShellEngine())
+  const engine = initialShellEngine()
+  const git = windowsPaths.locateGitBash()
+  const shipped = git.path == null && (engine == null || engine.arm == "no-bash") ? shippedWindowsBash() : null
+  return composeWindowsBashRoad(git, shipped, engine)
 }
 
 function roadOfRecord(first: WindowsBashRoad, settled: shellRecord.ShellRecord | null, noneStarts: bool): WindowsBashRoad {
