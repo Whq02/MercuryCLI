@@ -34,13 +34,23 @@ door function unbind() {
   bound += 1
 }
 
-const PROJECTION_FOLDERS = ["session-facts/", "session-asks/", "session-tail/", "session-progress/"]
+const PROJECTION_FOLDERS = ["session-facts", "session-asks", "session-tail", "session-progress"]
 
-function projectionsWatch(): watchRoot.WatchedRoot | null uses files, shell {
+function projectionsWatches(): watchRoot.WatchedRoot[] uses files, shell {
   const dir = seatProjections.daemonDirOr(null)
-  return watchRoot.watchDirectory(dir, true) catch {
-    return null
+  let watches: watchRoot.WatchedRoot[] = []
+  for (const folder of PROJECTION_FOLDERS) {
+    const path = `${dir}/${folder}`
+    try {
+      files.mkdir(path)
+    } catch (e: files.NotFound | files.Denied) {
+    }
+    const w = catch watchRoot.watchDirectory(path, false)
+    if (w.ok) {
+      watches.push(w.value)
+    }
   }
+  return watches
 }
 
 let projectionsSeen = 0
@@ -72,7 +82,7 @@ function projectionMoves(mine: int, w: watchRoot.WatchedRoot): int uses files, s
     if (read.gone) {
       break
     }
-    if (read.changes.some(change => PROJECTION_FOLDERS.some(folder => change.name.split("\\").join("/").startsWith(folder)))) {
+    if (read.changes.length > 0) {
       projectionsMoved()
       chat.mirrorDue()
     }
@@ -84,9 +94,11 @@ function projectionMoves(mine: int, w: watchRoot.WatchedRoot): int uses files, s
 }
 
 door function watchProjections(mine: int) uses files, shell, clock {
-  const w = projectionsWatch()
-  if (w != null) {
+  const watches = projectionsWatches()
+  if (watches.length > 0) {
     watchFor = mine
+  }
+  for (const w of watches) {
     jobs.kept(spawn projectionMoves(mine, w))
   }
 }
