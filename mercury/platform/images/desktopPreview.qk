@@ -1,15 +1,35 @@
-type Encodings = { lossless: string, photo: string }
+type Encoded = { buffer: string, mediaType: string }
 
-function encode(original: string, width: int, height: int): Encodings uses shell fails imageProcessor.ProcessorFault {
-  const header = imageProcessorJs.imageDimensionsFromHeader(original)
-  const keep = header != null && header.width == width && header.height == height
-  const native = systemEncodings(original, width, height, keep)
-  if (native != null && sized(native.photo, "jpeg", width, height) && sized(native.lossless, "png", width, height)) {
-    return native
+function photographic(frame: png.Pixels32): bool {
+  let palette: Map<int, bool> = new Map()
+  const dx = max(1, frame.width / 64)
+  const dy = max(1, frame.height / 64)
+  for (let y = 0; y < frame.height; y += dy) {
+    for (let x = 0; x < frame.width; x += dx) {
+      const at = y * frame.stride + x * 4
+      const color = (frame.bytes.charCodeAt(at + frame.red) << 16) | (frame.bytes.charCodeAt(at + frame.green) << 8) | frame.bytes.charCodeAt(at + frame.blue)
+      palette.set(color, true)
+      if (palette.size > 256) return true
+    }
   }
-  const source = imageProcessor.decodeImage(original)
-  const frame = keep ? source : imageProcessor.resizeExact(source, width, height)
-  return { lossless: keep ? original : imageProcessor.encodePng(frame, false), photo: imageProcessor.encodeJpeg(frame, 80) }
+  return false
+}
+
+function encode(original: string, width: int, height: int, photo: bool): Encoded uses shell fails imageProcessor.ProcessorFault {
+  const keep = sized(original, "png", width, height)
+  if (keep && !photo) return { buffer: original, mediaType: "png" }
+  const mediaType = photo ? "jpeg" : "png"
+  const native = systemEncoding(original, width, height, keep, photo)
+  let buffer = ""
+  if (native != null && sized(native, mediaType, width, height)) {
+    buffer = native
+  } else {
+    const source = imageProcessor.decodeImage(original)
+    const frame = keep ? source : imageProcessor.resizeExact(source, width, height)
+    buffer = photo ? imageProcessor.encodeJpeg(frame, 80) : imageProcessor.encodePng(frame, false)
+  }
+  if (keep && original.length <= buffer.length) return { buffer: original, mediaType: "png" }
+  return { buffer, mediaType }
 }
 
 function sized(data: string, format: string, width: int, height: int): bool {
@@ -17,15 +37,11 @@ function sized(data: string, format: string, width: int, height: int): bool {
   return head != null && head.format == format && head.width == width && head.height == height
 }
 
-function systemEncodings(original: string, width: int, height: int, keep: bool): Encodings | null uses shell {
+function systemEncoding(original: string, width: int, height: int, keep: bool, photo: bool): string | null uses shell {
   if (files.system() == "linux") {
-    return pixbuf(original, width, height, keep) catch { return null }
+    return pixbuf(original, width, height, keep, photo) catch { return null }
   }
-  const photo = nativeImage.resize(original, width, height, "jpeg")
-  if (photo == null) { return null }
-  const lossless = keep ? original : nativeImage.resize(original, width, height, "png")
-  if (lossless == null) { return null }
-  return { lossless, photo }
+  return nativeImage.resize(original, width, height, photo ? "jpeg" : "png")
 }
 
 door function gdk(name: string): int uses shell fails system.Missing {
@@ -52,7 +68,7 @@ door function save(pixels: int, encoder: int, free: int, photo: bool): string | 
   return bytes
 }
 
-door function pixbuf(original: string, width: int, height: int, keep: bool): Encodings | null uses shell fails system.Missing {
+door function pixbuf(original: string, width: int, height: int, keep: bool, photo: bool): string | null uses shell fails system.Missing {
   const create = gdk("gdk_pixbuf_loader_new_with_type")
   const write = gdk("gdk_pixbuf_loader_write")
   const finish = gdk("gdk_pixbuf_loader_close")
@@ -77,10 +93,7 @@ door function pixbuf(original: string, width: int, height: int, keep: bool): Enc
     if (!keep) { scaled = system.call(resize, "pppp>p", [source, width, height, 2]) }
     const frame = keep ? source : scaled
     if (frame == 0) { return null }
-    const lossless = keep ? original : save(frame, encoder, free, false)
-    const photo = save(frame, encoder, free, true)
-    if (lossless == null || photo == null) { return null }
-    return { lossless, photo }
+    return save(frame, encoder, free, photo)
   } finally {
     if (scaled != 0) { system.call(unref, "p>v", [scaled]) }
     system.call(unref, "p>v", [loader])

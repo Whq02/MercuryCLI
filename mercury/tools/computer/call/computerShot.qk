@@ -178,7 +178,7 @@ function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, hist
   let inlinePath: string | null = null
   let inlineMediaType: string | null = null
   if (factsCapabilities.modelReceivesImageBlocks(model)) {
-    const resized = imageResizer.desktopScreenshot(capture.png, dimensions, region != null, model) catch (e: imageResizer.ImageResizeError | imageProcessor.ProcessorFault) {
+    const resized = imageResizer.desktopScreenshot(capture.png, dimensions, region != null, model, capture.photo ?? false) catch (e: imageResizer.ImageResizeError | imageProcessor.ProcessorFault) {
       return failedShot(resultText.format(computerResultWords.SHOT_PREPARE, [["reason", e.message]]))
     }
     const header = imageProcessorJs.imageDimensionsFromHeader(resized.buffer)

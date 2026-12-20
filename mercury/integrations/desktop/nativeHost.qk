@@ -16,7 +16,7 @@ type ValueRead = { set: bool, value: string | null, reason: string | null }
 
 type ClickRead = { x: float | null, y: float | null, road: string | null, reason: string | null }
 
-type CaptureRead = { png?: string, width: int, height: int, scale: float, display: int, displayId: string, originX: float, originY: float }
+type CaptureRead = { png?: string, photo: bool, width: int, height: int, scale: float, display: int, displayId: string, originX: float, originY: float }
 
 type CursorRead = { x: float, y: float, display: int | null }
 
@@ -790,10 +790,11 @@ function captureReply(ask: HostAsk): string uses files, shell, network fails Hos
     }
   }
   const image = backendCapture(display, region)
-  const encoded = png.encode32(image, true)
+  const photo = desktopPreview.photographic(image)
+  const encoded = desktopPng.encode(image)
   const pointWidth = region == null ? display.width : region.width
   const wide: float = image.width
-  const read: CaptureRead = { width: image.width, height: image.height, scale: pointWidth > 0.0 ? wide / pointWidth : display.scale, display: display.index, displayId: display.id, originX: region == null ? display.originX : region.x, originY: region == null ? display.originY : region.y }
+  const read: CaptureRead = { photo, width: image.width, height: image.height, scale: pointWidth > 0.0 ? wide / pointWidth : display.scale, display: display.index, displayId: display.id, originX: region == null ? display.originX : region.x, originY: region == null ? display.originY : region.y }
   if (listening()) {
     return replied(`${json.stringify(read)}\n${encoded}`)
   }
