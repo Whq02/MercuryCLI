@@ -172,6 +172,9 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
       rolled += heard.name == "up" ? step : -step
       continue
     }
+    if (covered && PopupGutter.dragged(heard, s.popup, s.columns, s.rows)) {
+      continue
+    }
     const beyond = covered && PopupGutter.outside(heard, s.popup)
     let key = beyond ? PopupGutter.OUTSIDE_PRESS : Messages.notch(heard) != 0 && (covered || composer.suggesting(s.state.composer, useComposerState.facts(s.state))) ? keysMatch.wheelArrow(heard) : heard
     if (key.name == "mouse") {
