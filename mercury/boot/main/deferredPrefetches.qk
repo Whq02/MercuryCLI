@@ -15,6 +15,7 @@ door function startDeferredPrefetches() uses files, shell, clock, random, screen
   if (!loadSkillsDir.isBareMode()) {
     jobs.kept(spawn clientContractLearned.peekClientContract())
     jobs.kept(spawn antigravityClientContract.startAntigravityClientPeek())
+    jobs.kept(spawn zenClientContract.startZenClientPeek())
     signInFreshness.startSignInsCheckAtOpen()
     compatRoadCatalogue.primed()
     openaiCatalogue.primed()
