@@ -1,6 +1,6 @@
 type SkillListing = { content: string, skillCount: int, isInitial: bool, removedNames: string[], truncated: bool, budgetChars: int, nameOnly: int, withheld: int, sentNames: string[], text: string }
 
-function getSkillListingAttachments(commands: loadSkillsDir.Skill[], sentNames: string[], seat: string, contextWindowTokens: int, suppress: bool, refresh: bool): SkillListing | null uses shell {
+function getSkillListingAttachments(commands: loadSkillsDir.Skill[], sentNames: string[], seat: string, model: string, suppress: bool, refresh: bool): SkillListing | null uses files, shell {
   let skills = commands
   if (seat != "") {
     skills = skills.filter(skill => skill.context != "fork")
@@ -34,7 +34,7 @@ function getSkillListingAttachments(commands: loadSkillsDir.Skill[], sentNames: 
   let nameOnly = 0
   let withheld = 0
   if (added.length > 0) {
-    const formatted = skillListingFormat.formatCommandsWithinBudgetDetailed(added, contextWindowTokens)
+    const formatted = skillListingFormat.formatCommandsWithinBudgetDetailed(added, factsCapabilities.getContextWindowForModel(model))
     content = formatted.content
     truncated = formatted.truncated
     budgetChars = formatted.budgetChars
