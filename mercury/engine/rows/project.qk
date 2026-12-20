@@ -66,6 +66,7 @@ function sessionRow(scope: RowScope, facts: SessionFacts): json.Value {
   }
   fields.set("mcp_servers", { kind: "list", list: facts.mcpServers })
   fields.set("commands", texts(facts.commands))
+  fields.set("agents", texts([crewmate.MERCURY_CREW_AGENT_TYPE]))
   fields.set("skills", texts(facts.skills))
   fields.set("extensions", { kind: "list", list: facts.extensions })
   return scoped({ session_id: scope.session_id, turn: 0, parent_call_id: "" }, fields)
