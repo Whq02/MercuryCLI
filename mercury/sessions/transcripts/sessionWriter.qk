@@ -13,6 +13,18 @@ door function hold(path: string, lock: int) {
   held.set(path, lock)
 }
 
+door function releaseHeld(): int[] {
+  const locks = held.values()
+  held = new Map()
+  return locks
+}
+
+function releaseAll() uses files {
+  for (const lock of releaseHeld()) {
+    files.unlock(lock)
+  }
+}
+
 function writerLock(transcriptPath: string): string uses files fails storeHealth.StoreUnwritable {
   const style = filesPath.style()
   const directory = paths.dirname(style, transcriptPath)

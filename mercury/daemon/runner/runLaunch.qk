@@ -106,6 +106,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   engineSession.endAll()
   dapActor.reap()
   lspActor.reap()
+  sessionWriter.releaseAll()
   if (document) {
     return structuredIO.writeDocument(status)
   }
@@ -186,6 +187,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
   engineSession.endAll()
   dapActor.reap()
   lspActor.reap()
+  sessionWriter.releaseAll()
   return status
 }
 
