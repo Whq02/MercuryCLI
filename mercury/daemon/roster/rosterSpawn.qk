@@ -55,6 +55,12 @@ function hooksFor(generation: int, opts: rosterTypes.RosterOptions): runnerConne
         hookFailed(s, "onApplied", `${e.path} could not be used`)
       }
     },
+    onFactsMoved: s => {
+      const moved = roster.rosterOptions().onFactsMoved
+      if (moved != null) {
+        moved(s)
+      }
+    },
     onScheduleEdit: opts.onScheduleEdit,
     onCloudSeatAsk: opts.onCloudSeatAsk,
     onProtocolError: (s, error) => {

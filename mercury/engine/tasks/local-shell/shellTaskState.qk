@@ -63,6 +63,7 @@ door function forget(id: string): LocalShellTaskState | null {
   children.delete(id)
   wake(listeners, id)
   views.delete(id)
+  runnerRows.factsMoved()
   return task
 }
 
@@ -101,6 +102,7 @@ door function running(id: string, pid: int, child?: int) {
     }
     tasks.set(id, { ...task, status: "running", pid })
     wake(listeners, id)
+    runnerRows.factsMoved()
   }
 }
 
@@ -119,6 +121,7 @@ door function settle(id: string, code: int, killedBy: string, now: int): Glance 
   tasks.set(id, settled)
   wake(listeners, id)
   views.delete(id)
+  runnerRows.factsMoved()
   return { status, backgrounded: task.backgrounded, code, killedBy, stop: task.stop, capAt: task.capAt, notified: task.notified }
 }
 
@@ -134,6 +137,7 @@ door function background(id: string, capAt: int): bool {
     runnerRows.shellTaskStarted(id, task.toolUseId, task.description, task.startTime)
   }
   tasks.set(id, { ...task, backgrounded: true, listed: true, capAt })
+  runnerRows.factsMoved()
   return true
 }
 
@@ -141,6 +145,7 @@ door function list(id: string) {
   const task = tasks.get(id)
   if (task != null && !task.listed) {
     tasks.set(id, { ...task, listed: true })
+    runnerRows.factsMoved()
   }
 }
 

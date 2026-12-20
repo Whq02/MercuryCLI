@@ -20,6 +20,7 @@ let foldOpen = ""
 let foldTrigger: foldStatus.FoldTrigger = "auto"
 let foldStampedAt = 0
 let hookRowsArmed = false
+let factsMovedSince = false
 cache(100) let updates: Map<string, Update> = new Map()
 
 const TOOL_UPDATE_BEAT_MS = 250
@@ -78,7 +79,20 @@ function emitRow(mut queue: json.Value[], row: json.Value) {
 }
 
 door function hasRows(): bool {
-  return rows.length != 0
+  return rows.length != 0 || factsMovedSince
+}
+
+door function factsMoved() {
+  if (armed && !factsMovedSince) {
+    factsMovedSince = true
+    structuredIO.wakeWriter()
+  }
+}
+
+door function takeFactsMoved(): bool {
+  const moved = factsMovedSince
+  factsMovedSince = false
+  return moved
 }
 
 door function take(): json.Value[] uses clock {

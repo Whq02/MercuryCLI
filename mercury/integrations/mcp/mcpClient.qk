@@ -80,6 +80,7 @@ door function connection(name: string): Conn | null {
 door function keep(conn: Conn) {
   conns.set(conn.name, conn)
   clientsChanged += 1
+  runnerRows.factsMoved()
 }
 
 door function catalogueGeneration(): int {
@@ -92,6 +93,7 @@ door function clientsGeneration(): int {
 
 door function forget(name: string) {
   clientsChanged += 1
+  runnerRows.factsMoved()
   conns.delete(name)
   toolDefs.delete(name)
   resourceLists.delete(name)
@@ -121,6 +123,7 @@ door function connections(): Conn[] {
 door function keepTools(name: string, defs: ToolDef[]) {
   toolDefs.set(name, defs)
   toolRevision += 1
+  runnerRows.factsMoved()
 }
 
 door function toolsOf(name: string): ToolDef[] {

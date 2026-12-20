@@ -107,6 +107,7 @@ function printLines(lines: string[]) uses screen {
 
 function flush(p: int) uses screen, clock {
   if (plainRows()) {
+    runnerRows.takeFactsMoved()
     const rows = runnerRows.take()
     if (!kept(rows)) {
       printLines(rows.map(row => ndjsonSafeStringify.ndjsonSafeStringify(row)))
@@ -115,6 +116,9 @@ function flush(p: int) uses screen, clock {
   }
   for (const row of runnerRows.take()) {
     peer.notify(p, "row", row)
+  }
+  if (runnerRows.takeFactsMoved()) {
+    peer.notify(p, "session/facts_moved", { kind: "map", map: new Map() })
   }
   printLines(peer.takeOut(p))
 }

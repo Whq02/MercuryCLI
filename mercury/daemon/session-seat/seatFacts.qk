@@ -1,11 +1,9 @@
 const FACTS_DEBOUNCE_MS = 250
-const WORK_POLL_MS = 1000
 
 type Refresh = { kind: "waiting", ticket: int } | { kind: "ready", ticket: int } | { kind: "asking", ticket: int, generation: int, again: bool }
 
 let refreshes: Map<string, Refresh> = new Map()
 let lastTicket = 0
-let polled: Map<string, bool> = new Map()
 
 function zeroUsage(): json.Value {
   let out: Map<string, json.Value> = new Map()
@@ -132,20 +130,6 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   phoneDoor.factsPublished(rec.sessionId)
 }
 
-door function armPoll(short: string): bool {
-  if (polled.has(short)) {
-    return false
-  }
-  polled.set(short, true)
-  return true
-}
-
-door function disarmPoll(short: string): bool {
-  const armed = polled.has(short)
-  polled.delete(short)
-  return armed
-}
-
 door function requestSessionFacts(short: string, immediate: bool) uses files, shell, screen, network, clock, random, secrets {
   const current = refreshes.get(short)
   if (current != null) {
@@ -217,50 +201,6 @@ function fire(short: string, ticket: int, delayMs: int): int uses files, shell, 
     finishRefresh(short, ticket)
   }
   return 0
-}
-
-function workRuns(answer: json.Value): bool {
-  for (const row of wirecore.list(answer, "work")) {
-    const status = wirecore.text(row, "status")
-    if (status == "running" || status == "pending") {
-      return true
-    }
-  }
-  for (const server of wirecore.list(answer, "mcp")) {
-    if (wirecore.text(server, "type") == "pending") {
-      return true
-    }
-  }
-  return false
-}
-
-door function pollLater(short: string) uses files, shell, screen, network, clock, random, secrets {
-  jobs.kept(spawn poll(short))
-}
-
-function poll(short: string): int uses files, shell, screen, network, clock, random, secrets {
-  clock.sleep(WORK_POLL_MS)
-  if (!disarmPoll(short)) {
-    return 0
-  }
-  if (seatState.hasSeat(short)) {
-    requestSessionFacts(short, true)
-    armWorkPoll(short)
-  }
-  return 0
-}
-
-function armWorkPoll(short: string) uses files, shell, screen, network, clock, random, secrets {
-  if (!seatState.hasSeat(short)) {
-    return
-  }
-  if (!workRuns(seatState.seatOf(short).lastAnswer)) {
-    disarmPoll(short)
-    return
-  }
-  if (armPoll(short)) {
-    pollLater(short)
-  }
 }
 
 function seatScheduleDeps(): saturn.ScheduleOpDepsV1 {
@@ -340,7 +280,6 @@ function onFactsAnswer(short: string, result: json.Value) uses files, shell, scr
   maybeResolveSessionKit(short, answer)
   applySessionScheduleAnswer(short, answer)
   publishSeatFacts(short)
-  armWorkPoll(short)
 }
 
 function scheduleOp(raw: json.Value): string {

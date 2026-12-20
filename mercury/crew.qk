@@ -175,6 +175,7 @@ door function requesting(name: string, now: int): helmLanesModelTypes.CrewSeat |
   }
   seat.phase = crewmateWait.requestSent(seat.phase, now)
   roster.set(name, seat)
+  runnerRows.factsMoved()
   return seat
 }
 
@@ -185,6 +186,7 @@ door function asking(name: string, budgetMs: int, now: int): helmLanesModelTypes
   }
   seat.phase = crewmateWait.firstByte(crewmateWait.requestSent(seat.phase, now), budgetMs, now)
   roster.set(name, seat)
+  runnerRows.factsMoved()
   return seat
 }
 
@@ -195,6 +197,7 @@ door function headed(name: string, now: int): helmLanesModelTypes.CrewSeat | nul
   }
   seat.phase = crewmateWait.headed(seat.phase, now)
   roster.set(name, seat)
+  runnerRows.factsMoved()
   return seat
 }
 
@@ -215,6 +218,7 @@ door function spent(name: string, context: int, input: int, output: int, source:
   crewBilling.add(sources, source)
   seat = { ...seat, tokens: context + output, input: seat.input + input, output: seat.output + output, spent: seat.spent + source.totalTokens, costUSD: seat.costUSD + source.costUSD, unpriced: seat.unpriced + source.unpricedTurns, sentOn: source.sentOn, billingSources: sources }
   roster.set(name, seat)
+  runnerRows.factsMoved()
   return seat
 }
 
@@ -325,6 +329,7 @@ door function setCompact(name: string, wanted: bool): bool {
     return false
   }
   agents.set(name, { ...agent, compactOnResume: wanted })
+  runnerRows.factsMoved()
   return true
 }
 
@@ -439,6 +444,7 @@ door function outputAt(name: string, path: string) {
   const agent = agents.get(name)
   if (agent != null) {
     agents.set(name, { ...agent, output: path })
+    runnerRows.factsMoved()
   }
 }
 
@@ -521,6 +527,7 @@ door function flowed(name: string, batch: dialog.Event[], now: int): helmLanesMo
   }
   seat.phase = phase
   roster.set(name, seat)
+  runnerRows.factsMoved()
   return seat
 }
 
@@ -611,8 +618,10 @@ function brief(text: string): string {
 
 door function enrol(name: string, model: string, effort: string, selector: string, description: string, task: string, now: int): helmLanesModelTypes.CrewSeat {
   roster.delete(name)
+  runnerRows.factsMoved()
   const seat: helmLanesModelTypes.CrewSeat = { name, model, effort, state: "running", doing: THINKING, tokens: 0, tools: 0, task, last: "", began: now, since: now, ended: 0, selector, input: 0, output: 0, spent: 0, costUSD: 0.0, unpriced: 0, phase: null, reason: "", wait: "", next: "", description, cleared: false }
   roster.set(name, seat)
+  runnerRows.factsMoved()
   return seat
 }
 
@@ -623,6 +632,7 @@ door function nestedToolStarted(name: string): helmLanesModelTypes.CrewSeat | nu
   }
   const next: helmLanesModelTypes.CrewSeat = { ...seat, tools: seat.tools + 1 }
   roster.set(name, next)
+  runnerRows.factsMoved()
   return next
 }
 
@@ -635,6 +645,7 @@ door function worked(name: string, doing: string, counted: bool, now: int, did: 
   const recent = did == null ? had : had.concat([did]).slice(max(0, had.length + 1 - MAX_RECENT_ACTIVITIES))
   seat = { ...seat, doing, tools: seat.tools + (counted ? 1 : 0), phase: crewmateWait.toolCalled(seat.phase, now), recent, lastDoing: doing == "" || doing == THINKING ? seat.lastDoing : doing }
   roster.set(name, seat)
+  runnerRows.factsMoved()
   return seat
 }
 
@@ -642,8 +653,10 @@ door function cleared(name: string): helmLanesModelTypes.CrewSeat[] {
   const seat = roster.get(name)
   if (seat != null && agents.has(name)) {
     roster.set(name, { ...seat, cleared: seat.state != "running" })
+    runnerRows.factsMoved()
   } else {
     roster.delete(name)
+    runnerRows.factsMoved()
   }
   return roster.values()
 }
@@ -788,6 +801,7 @@ door function change(name: string, to: Change): helmLanesModelTypes.CrewSeat | n
     cleared: seat.cleared && to.state != "running", recent: to.state == "running" ? [] : seat.recent
   }
   roster.set(name, seat)
+  runnerRows.factsMoved()
   return seat
 }
 
@@ -797,6 +811,7 @@ door function admit(agent: Agent) {
     ids.delete(prior.id)
   }
   agents.set(agent.name, agent)
+  runnerRows.factsMoved()
   ids.set(agent.id, agent.name)
 }
 
@@ -808,6 +823,7 @@ door function revive(name: string) {
   const agent = agents.get(name)
   if (agent != null) {
     agents.set(name, { ...agent, foreground: false, background: true, status: "running", stopReason: "", stoppedByUser: false })
+    runnerRows.factsMoved()
   }
 }
 
@@ -815,6 +831,7 @@ door function resumedBy(name: string, toolUseId: string) {
   const agent = agents.get(name)
   if (agent != null) {
     agents.set(name, { ...agent, toolUseId, resumed: true, rowCallId: toolUseId != "" ? toolUseId : agent.rowCallId ?? agent.toolUseId })
+    runnerRows.factsMoved()
   }
 }
 
@@ -823,6 +840,7 @@ door function ended(name: string, status: string) {
   const agent = agents.get(name)
   if (agent != null) {
     agents.set(name, { ...agent, status })
+    runnerRows.factsMoved()
   }
 }
 
@@ -899,6 +917,7 @@ door function stopping(name: string, reason: string) {
   const agent = agents.get(name)
   if (agent != null) {
     agents.set(name, { ...agent, stopReason: reason })
+    runnerRows.factsMoved()
   }
 }
 
@@ -1055,6 +1074,7 @@ door function markStopped(name: string) {
   const agent = agents.get(name)
   if (agent != null) {
     agents.set(name, { ...agent, stoppedByUser: true })
+    runnerRows.factsMoved()
   }
   queued.delete(name)
   queued.delete(`say:${name}`)
@@ -1130,6 +1150,7 @@ door function nextOrEnd(name: string): SeatTurn | null {
     cuts.delete(name)
     if (agent != null && agent.stopReason != "") {
       agents.set(name, { ...agent, status: "running", stopReason: "" })
+      runnerRows.factsMoved()
     }
     if (pulse != null) {
       pulses.delete(name)
@@ -1146,6 +1167,7 @@ door function nextOrEnd(name: string): SeatTurn | null {
     queued.set(`turn:${name}`, "operator")
     if (agent != null && agent.stopReason != "") {
       agents.set(name, { ...agent, status: "running", stopReason: "" })
+      runnerRows.factsMoved()
     }
     return { kind: "message", text: said }
   }
@@ -1172,6 +1194,7 @@ door function forkDropped(name: string) {
   }
   forks.delete(name)
   agents.delete(name)
+  runnerRows.factsMoved()
   talks.delete(name)
   configs.delete(name)
   halts.delete(name)
