@@ -32,9 +32,14 @@ function parse(text: string): Parse {
   let i = 0
   while (i < end && blank(text.charCodeAt(i))) i += 1
   let p: Parse = { text: text, end: end, start: i, kinds: [], ats: [], ends: [], values: [], marks: [0], counts: [0], flags: [0], prevs: [-1], nexts: [-1], opened: [0], closed: [0], openers: [], bottoms: [], dead: 0, urls: [], last: 0, runs: new Map(), counted: false }
+  let pathEnd = 0
   while (i < end) {
     switch (text.charCodeAt(i)) {
-      case 92: i = escape(p, i)
+      case 92:
+        if (i >= pathEnd) pathEnd = windowsPathEnd(text, i, end)
+        if (i + 1 < pathEnd && punctuation(text.charCodeAt(i + 1))) {
+          i += 2
+        } else i = escape(p, i)
       case 96: i = code(p, i)
       case 42:
       case 95:
@@ -66,6 +71,26 @@ function add(mut p: Parse, kind: int, at: int, end: int, value: int): int {
   p.values.push(value)
   p.start = end
   return p.kinds.length - 1
+}
+
+function windowsPathEnd(s: string, slash: int, end: int): int {
+  const drive = slash >= 2 && s.charCodeAt(slash - 1) == 58 && letter(s.charCodeAt(slash - 2))
+  const unc = !drive && slash + 2 < end && s.charCodeAt(slash + 1) == 92 && s.charCodeAt(slash + 2) != 92
+  const relative = !drive && !unc && slash > 0 && s.charCodeAt(slash - 1) == 46
+  if (!drive && !unc && !relative) return slash
+  const start = drive ? slash - 2 : unc ? slash : slash >= 2 && s.charCodeAt(slash - 2) == 46 ? slash - 2 : slash - 1
+  const before = start == 0 ? 0 : s.charCodeAt(start - 1)
+  if (alphanumeric(before) || before == 92) return slash
+  const quote = before == 34 || before == 39 ? before : 0
+  let i = slash + (unc ? 2 : 1)
+  let share = false
+  while (i < end) {
+    const c = s.charCodeAt(i)
+    if (c < 32 || c == quote || c == 34 || c == 60 || c == 62 || c == 96 || c == 124 || (c == 32 && quote == 0)) break
+    if (c == 92 && i > slash + 2 && i + 1 < end && !blank(s.charCodeAt(i + 1))) share = true
+    i += 1
+  }
+  return unc && !share ? slash : i
 }
 
 function escape(mut p: Parse, i: int): int {
