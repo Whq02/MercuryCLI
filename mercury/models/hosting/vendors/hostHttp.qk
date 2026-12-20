@@ -17,10 +17,10 @@ type Gate = { nextRequest: int, nextLaunch: int, blockedUntil: int }
 
 type Sent = { status: int, text: string }
 
-let gates: Map<string, Gate> = new Map()
-let policies: Map<string, string> = new Map()
+growing let gates: Map<string, Gate> = new Map()
+growing let policies: Map<string, string> = new Map()
 let busy: string[] = []
-let uncertain: Map<string, Map<string, int>> = new Map()
+growing let uncertain: Map<string, Map<string, int>> = new Map()
 
 door function gateOf(account: string): Gate {
   return gates.get(account) ?? { nextRequest: 0, nextLaunch: 0, blockedUntil: 0 }

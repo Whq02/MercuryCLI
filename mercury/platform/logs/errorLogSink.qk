@@ -2,7 +2,7 @@ const LOG_FILE_BYTE_CEILING = 8388608
 
 const LOG_RECORD_MESSAGE_CEILING = 16384
 
-let closedPaths: string[] = []
+growing let closedPaths: string[] = []
 
 let mcpLogFileName = ""
 

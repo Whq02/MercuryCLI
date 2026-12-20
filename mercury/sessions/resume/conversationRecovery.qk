@@ -1,4 +1,4 @@
-let openedHere: string[] = []
+growing let openedHere: string[] = []
 
 door function firstOpen(record: string): bool {
   if (openedHere.includes(record)) {

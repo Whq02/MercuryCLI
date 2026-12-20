@@ -14,7 +14,7 @@ let tiles: Map<string, Tile> = new Map()
 
 let previous: Map<string, Tile> = new Map()
 
-let chips: Map<string, Held> = new Map()
+growing let chips: Map<string, Held> = new Map()
 
 door function beginFrame() {
   previous = tiles

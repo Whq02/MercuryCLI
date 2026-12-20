@@ -4,7 +4,7 @@ const SNAPSHOT_PER_ENTRY_BYTES = 1048576
 
 type RingEntry = { content: string, path: string, at: int }
 
-let rings: Map<string, Map<string, RingEntry>> = new Map()
+growing let rings: Map<string, Map<string, RingEntry>> = new Map()
 
 door function rememberAnchoredSnapshot(owner: string, anchor: string, content: string, path: string, now: int) {
   if (content.length > SNAPSHOT_PER_ENTRY_BYTES) {

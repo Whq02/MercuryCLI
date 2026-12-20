@@ -8,7 +8,7 @@ type Material = { content: string | null, error: MTLSReadError | null }
 
 type Loaded = { config: MTLSConfig | null, errors: MTLSReadError[] }
 
-let reported: string[] = []
+growing let reported: string[] = []
 
 door function firstReport(mark: string): bool {
   if (reported.includes(mark)) {

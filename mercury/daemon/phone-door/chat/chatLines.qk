@@ -5,7 +5,7 @@ type Sent = { device: string, proved: ReadTo | null }
 type Switch = { chat: string, model: string, at: string }
 
 let sent: Map<string, Sent> = new Map()
-let switches: Map<string, Switch> = new Map()
+growing let switches: Map<string, Switch> = new Map()
 let whole = false
 let asOldAsItsDoor = false
 let file = ""

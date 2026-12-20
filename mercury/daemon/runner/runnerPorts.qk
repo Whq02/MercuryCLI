@@ -40,7 +40,7 @@ type Live = {
   wire: bool,
 }
 
-let live: Live = {
+growing(live.received) let live: Live = {
   peer: 0,
   sessionId: "",
   awaitingClaim: true,

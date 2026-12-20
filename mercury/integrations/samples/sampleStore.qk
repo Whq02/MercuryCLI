@@ -18,7 +18,7 @@ const SPACES = regex.compile("\\s+", "")
 
 let listenerAddress: ListenerAddress | null = null
 
-let sessionOfId: Map<string, string> = new Map()
+growing let sessionOfId: Map<string, string> = new Map()
 
 let lastStampMs = 0
 

@@ -13,7 +13,7 @@ type Parts = { user: string | null, host: string, port: string | null }
 failure RemotePathError { message: string }
 
 let generations: Map<string, string> = new Map()
-let resolvedAuthorities: Map<string, RemoteAuthorityFacts> = new Map()
+growing let resolvedAuthorities: Map<string, RemoteAuthorityFacts> = new Map()
 
 function isRemotePath(value: string): bool {
   return value.trimStart().toLowerCase().startsWith("ssh://")

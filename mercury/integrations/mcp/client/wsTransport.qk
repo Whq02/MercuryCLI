@@ -97,13 +97,7 @@ door function launch(name: string, serial: int, at: network.Target, headers: Map
 }
 
 door function close(name: string) {
-  const held = links.get(name)
-  if (held != null && !held.ended) {
-    let link = held
-    link.ended = true
-    link.why = "WebSocket closed"
-    links.set(name, link)
-  }
+  links.delete(name)
 }
 
 function failure(s: websocket.Socket): string {

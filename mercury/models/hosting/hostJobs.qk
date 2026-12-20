@@ -106,7 +106,7 @@ function hostLogTail(record: hostStore.HostRecord): string uses files {
 const QUOTA = regex.compile("\"(minute|hour|day)\";q=(\\d+)", "")
 const STALL_MS = 600000
 
-let sweepStops: Map<string, bool> = new Map()
+growing let sweepStops: Map<string, bool> = new Map()
 
 function quota(policy: string): string {
   let parts: string[] = []

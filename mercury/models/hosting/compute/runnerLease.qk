@@ -75,7 +75,7 @@ const GLANCE_MS = 200
 
 const CLOSE_BOX_MS = 30000
 
-let lives: Map<string, Live> = new Map()
+growing let lives: Map<string, Live> = new Map()
 
 let watches: Map<int, bool> = new Map()
 

@@ -16,9 +16,9 @@ const BOUND_MS = 45000
 
 const OFFER_RE = regex.compile("^(?:[1-9][0-9]*)?$", "")
 
-let agentRunners: Map<int, string> = new Map()
+growing let agentRunners: Map<int, string> = new Map()
 
-let agentEnded: Map<int, bool> = new Map()
+growing let agentEnded: Map<int, bool> = new Map()
 
 let agentRuns = 0
 
@@ -333,7 +333,7 @@ function addBox(ask: llmHost.LlmHostAsk): string uses files, shell, clock, rando
   return parts.join(" \u{b7} ")
 }
 
-let bounds: Map<int, bool> = new Map()
+growing let bounds: Map<int, bool> = new Map()
 
 let boundCount = 0
 
@@ -746,7 +746,7 @@ function agentRun(run: int, args: string[], repo: string, ask: llmHost.LlmHostAs
   agentFinished(run)
 }
 
-let agentTails: Map<int, string> = new Map()
+growing let agentTails: Map<int, string> = new Map()
 
 door function agentLines(run: int, tail: string) {
   agentTails.set(run, tail)

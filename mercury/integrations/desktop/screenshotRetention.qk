@@ -8,7 +8,7 @@ const SCREENSHOT_BYTES_LOW_WATER = 0.5
 
 const UNPAIRED: string[] = []
 
-let retiredByConversation: Map<string, string[]> = new Map()
+growing let retiredByConversation: Map<string, string[]> = new Map()
 
 const SCREENSHOT_LINE = regex.compile("screenshot: (.+?) \u{2014} display \\d", "")
 const STUB_PARTS = computerResultWords.TRANSCRIPT.today.split("{path}")

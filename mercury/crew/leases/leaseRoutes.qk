@@ -14,8 +14,8 @@ const FACTS_LIMIT = 2048
 
 let pathFacts: Map<string, PathFacts> = new Map()
 let pathFactsBornAt = 0
-let plainRoots: string[] = []
-let caseFolding: Map<string, bool> = new Map()
+growing let plainRoots: string[] = []
+growing let caseFolding: Map<string, bool> = new Map()
 
 door function knownFacts(absolute: string, now: int): PathFacts | null {
   if (now - pathFactsBornAt > FACTS_TTL_MS || pathFacts.size > FACTS_LIMIT) {

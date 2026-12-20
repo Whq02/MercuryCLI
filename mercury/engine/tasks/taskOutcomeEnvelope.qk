@@ -32,7 +32,7 @@ type ShellOutcomeReading = { state: TaskOutcomeState, terminationReason?: string
 
 failure OutcomesUnreadable { why: string }
 
-let cacheBySession: Map<string, TaskOutcomeEnvelope[]> = new Map()
+growing let cacheBySession: Map<string, TaskOutcomeEnvelope[]> = new Map()
 
 door function cachedOutcomes(sessionId: string): TaskOutcomeEnvelope[] | null {
   return cacheBySession.get(sessionId) ?? null

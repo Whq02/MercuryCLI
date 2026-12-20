@@ -74,7 +74,7 @@ function evaluateStopAttempt(history: dialog.Turn[], opts: RunStopAdapterOptions
   return { decision, allowStop: true }
 }
 
-let deliveredRuns: Set<string> = new Set()
+growing let deliveredRuns: Set<string> = new Set()
 
 door function firstDelivery(runId: string): bool {
   if (deliveredRuns.has(runId)) {

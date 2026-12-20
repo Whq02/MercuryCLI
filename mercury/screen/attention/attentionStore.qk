@@ -1,6 +1,6 @@
 type AttentionStoreSnapshot = { attention: attentionContracts.AttentionState, relations: attentionRelations.RelationState, version: int }
 
-let snapshot: AttentionStoreSnapshot = { attention: attentionContracts.emptyAttentionState(), relations: attentionRelations.emptyRelationState(), version: 0 }
+growing(snapshot.attention.items, snapshot.relations.edges) let snapshot: AttentionStoreSnapshot = { attention: attentionContracts.emptyAttentionState(), relations: attentionRelations.emptyRelationState(), version: 0 }
 
 door function publishAttention(attention: attentionContracts.AttentionItem[], relations: attentionRelations.RelationEdge[]) {
   const nextAttention = attentionContracts.foldAttention(snapshot.attention, attention)

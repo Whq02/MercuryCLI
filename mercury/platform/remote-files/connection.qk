@@ -87,6 +87,9 @@ door function freshResolve(key: string, now: int): bool {
 }
 
 door function noteResolved(key: string, now: int) {
+  for (const [prior, stamp] of resolvedAt) {
+    if (now - stamp >= RESOLVE_FRESH_MS) resolvedAt.delete(prior)
+  }
   resolvedAt.set(key, now)
 }
 

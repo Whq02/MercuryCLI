@@ -23,7 +23,7 @@ type Changed = { key: string, was: json.Value, now: json.Value }
 type ReadRecord = { record: RepositoryConsent | null, unreadable: bool }
 
 let toldPending: Map<string, string> = new Map()
-let records: Map<string, RepositoryConsent> = new Map()
+growing(records, records[].paths) let records: Map<string, RepositoryConsent> = new Map()
 let unwritten: string[] = []
 let notes: string[] = []
 let flushArmed = false

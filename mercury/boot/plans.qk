@@ -1,4 +1,4 @@
-let slugBySession: Map<string, string> = new Map()
+growing let slugBySession: Map<string, string> = new Map()
 
 door function heldSlug(sessionId: string): string | null {
   return slugBySession.get(sessionId)

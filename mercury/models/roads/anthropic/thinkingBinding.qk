@@ -178,10 +178,10 @@ type ForeignThinking = { count: int, models: string[] }
 
 type Receipt = { key: string, text: string }
 
-let dropStates: Map<string, OwnerDropState> = new Map()
-let rewriteNoticed: Set<string> = new Set()
-let droppedMarks: Map<string, int[]> = new Map()
-let switchReceipts: Set<string> = new Set()
+growing let dropStates: Map<string, OwnerDropState> = new Map()
+growing let rewriteNoticed: Set<string> = new Set()
+growing(droppedMarks, droppedMarks[]) let droppedMarks: Map<string, int[]> = new Map()
+growing let switchReceipts: Set<string> = new Set()
 
 door function firstReceipt(key: string): bool {
   if (switchReceipts.has(key)) {

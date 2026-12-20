@@ -1,4 +1,4 @@
-let usageLimitNoticed: string[] = []
+growing let usageLimitNoticed: string[] = []
 
 door function noticedUsageLimit(key: string): bool {
   if (usageLimitNoticed.includes(key)) {

@@ -26,7 +26,7 @@ const EPSILON: float = 2.220446049250313e-16
 
 const WITHDRAWN = "The operator took the CI budget back."
 
-let ledgers: Map<int, Ledger> = new Map()
+growing let ledgers: Map<int, Ledger> = new Map()
 
 let handles = 0
 

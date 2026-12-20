@@ -9,8 +9,8 @@ type Projection = { name: string, kinds: string[], tree: treesitter.Tree }
 type Worker = { projection: Projection | null, engine: grammarFacility.LoadedEngine, confined: bool, channel: rpcChild.Channel, languages: Map<string, Language> }
 
 let idle: Worker | null = null
-let auditioned: string[] = []
-let quarantined: Map<string, string> = new Map()
+growing let auditioned: string[] = []
+growing let quarantined: Map<string, string> = new Map()
 
 door function quarantineOf(name: string): string | null {
   return quarantined.get(name) ?? null

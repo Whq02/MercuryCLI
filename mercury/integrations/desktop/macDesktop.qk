@@ -82,8 +82,8 @@ const ANSI_PLAIN_CODES = [0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 
 const ANSI_SHIFTED = "!@#$^%+(&_*)}{\":|<?>~"
 const ANSI_SHIFTED_CODES = [0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x21, 0x27, 0x29, 0x2a, 0x2b, 0x2c, 0x2f, 0x32]
 
-let libraries: Map<string, int> = new Map()
-let symbols: Map<string, int> = new Map()
+growing let libraries: Map<string, int> = new Map()
+growing let symbols: Map<string, int> = new Map()
 
 door function library(path: string): int uses shell fails system.Missing {
   const held = libraries.get(path)
@@ -614,7 +614,7 @@ function clipped(text: string, cap: int): string {
   return text
 }
 
-let attributeLists: Map<string, int> = new Map()
+growing let attributeLists: Map<string, int> = new Map()
 const ELEMENT_ATTRIBUTES = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPosition", "AXSize"]
 const NODE_ATTRIBUTES = [...ELEMENT_ATTRIBUTES, "AXChildren"]
 const WINDOW_ATTRIBUTES = ["AXTitle", "AXPosition", "AXSize"]

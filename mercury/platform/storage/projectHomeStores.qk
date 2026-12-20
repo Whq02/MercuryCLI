@@ -1,6 +1,6 @@
 const PROJECT_HOME_STORES = [["workflows", "runs"], ["test-runs"], ["agent-memory-local"], ["ide-transactions"], ["reviews"], ["health"]]
 
-let migrated: string[] = []
+growing let migrated: string[] = []
 
 door function firstMove(key: string): bool {
   if (migrated.includes(key)) {

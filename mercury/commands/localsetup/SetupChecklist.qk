@@ -30,7 +30,7 @@ const ASK_STEP_MS = 50
 const REPAINT_MS = 100
 const INPUT_MAX = 400
 
-let checklist: ChecklistState = fresh(0, "")
+growing(checklist.lines) let checklist: ChecklistState = fresh(0, "")
 
 function fresh(epoch: int, title: string): ChecklistState {
   let lines: Map<string, LineShown> = new Map()

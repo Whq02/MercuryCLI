@@ -18,7 +18,7 @@ type Live = { key: string, client: string, mode: string, busy: bool }
 
 failure Failed { message: string, issues: string[] }
 
-let children: Map<string, Child> = new Map()
+growing(children, children[].rows) let children: Map<string, Child> = new Map()
 let cancelledCalls: string[] = []
 let interruptedCalls: string[] = []
 let live: Map<string, Live> = new Map()

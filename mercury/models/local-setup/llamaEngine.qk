@@ -24,7 +24,7 @@ const COMMIT_SAID = regex.compile("\\bcommit ([0-9a-f]{7,40})\\b", "")
 const VERSION_COMMIT = regex.compile("\\bversion:\\s*\\d+\\s*\\(([0-9a-f]{7,40})\\)", "")
 const FLAG_SAID = regex.compile("(?:^|[\\s,])(--[a-z0-9][a-z0-9-]*)", "m")
 
-let read: Map<string, LlamaEngine> = new Map()
+growing let read: Map<string, LlamaEngine> = new Map()
 
 function whereWords(where: LlamaWhere): string {
   match (where) {

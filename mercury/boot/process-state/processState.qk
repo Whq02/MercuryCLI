@@ -405,7 +405,7 @@ door function addToToolDuration(duration: int) {
   totalToolDuration += duration
 }
 
-let pricingBases: Map<string, string> = new Map()
+growing let pricingBases: Map<string, string> = new Map()
 
 door function recordPricingBasis(modelName: string, basis: string) {
   pricingBases.set(modelName, basis)
