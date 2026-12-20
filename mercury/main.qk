@@ -179,6 +179,7 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
     argv = moved.args
   }
   debugLog.noteLaunchArgs(argv)
+  takeOver.takeOver()
   mdmSettings.loadMdmSettingsAtBoot()
   const desktopReader = files.system() == "windows" && argv.length == 2 && argv[0] == "desktop-host" && argv[1] == "stream"
   const roadRefused = windowsShellRoad.armWindowsShellRoad(!desktopReader)
