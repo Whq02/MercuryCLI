@@ -19,6 +19,7 @@ failure X11Fault { note: string }
 const CONNECT_MS = 3000
 const REPLY_MS = 5000
 const WIRE_CHUNK = 65536
+const REPLY_PACKET = 1024
 const KEY_PRESS_EVENT = 2
 const KEY_RELEASE_EVENT = 3
 const BUTTON_PRESS_EVENT = 4
@@ -145,7 +146,7 @@ function cookie(number: string): XAuth uses files, shell {
 function receiveExactly(fd: int, mut pending: int[], size: int): int[] uses network fails X11Fault {
   if (size == 0) return []
   while (pending.length < size) {
-    const chunk = network.receive(fd, max(WIRE_CHUNK, size - pending.length), REPLY_MS) catch {
+    const chunk = network.receive(fd, max(REPLY_PACKET, size - pending.length), REPLY_MS) catch {
       fail X11Fault { note: "the X server stopped answering" }
     }
     if (chunk.length == 0) {
