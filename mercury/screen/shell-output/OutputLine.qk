@@ -1,5 +1,4 @@
-const DISPLAY_LINE_CAP = 10
-const VIRTUAL_LIST_LINE_CAP = 25
+const DISPLAY_LINE_CAP = 25
 
 type Folded = { text: string, hidden: int }
 
@@ -40,13 +39,13 @@ function formatted(text: string): string {
   return text.split("\n").map(line => formatLine(line)).join("\n")
 }
 
-function foldKeepingMarker(text: string, inVirtualList: bool): Folded {
+function foldKeepingMarker(text: string): Folded {
   const found = regex.find(MARKER, text, 0)
   if (found == null) {
-    return truncateForDisplay(text, inVirtualList)
+    return truncateForDisplay(text)
   }
   const marker = text.slice(found.start, found.end)
-  const shown = truncateForDisplay(text.slice(0, found.start) + text.slice(found.end), inVirtualList)
+  const shown = truncateForDisplay(text.slice(0, found.start) + text.slice(found.end))
   const body = shown.text.trimEnd()
   if (body.includes(marker)) {
     return { text: body, hidden: shown.hidden }
@@ -54,20 +53,19 @@ function foldKeepingMarker(text: string, inVirtualList: bool): Folded {
   return { text: body + "\n" + marker, hidden: max(0, shown.hidden - 1) }
 }
 
-function truncateForDisplay(content: string, inVirtualList: bool): Folded {
-  const cap = inVirtualList ? VIRTUAL_LIST_LINE_CAP : DISPLAY_LINE_CAP
+function truncateForDisplay(content: string): Folded {
   const lines = content.split("\n")
-  if (lines.length <= cap) {
+  if (lines.length <= DISPLAY_LINE_CAP) {
     return { text: content, hidden: 0 }
   }
-  return { text: lines.slice(0, cap).join("\n"), hidden: lines.length - cap }
+  return { text: lines.slice(0, DISPLAY_LINE_CAP).join("\n"), hidden: lines.length - DISPLAY_LINE_CAP }
 }
 
 function OutputLine(content: string, verbose: bool, ink: int, width: int): string[] {
   let text = wrap.plain(formatted(content.trim()))
   let hidden = 0
   if (!verbose) {
-    const folded = foldKeepingMarker(text, terminalExperience.inVirtualList())
+    const folded = foldKeepingMarker(text)
     text = folded.text
     hidden = folded.hidden
   }

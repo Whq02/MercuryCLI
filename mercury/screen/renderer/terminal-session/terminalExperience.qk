@@ -2,7 +2,7 @@ type ExperienceSource = "canonical-env" | "default"
 
 type ResolvedExperienceControl = { effective: bool, source: ExperienceSource }
 
-type TerminalExperienceResolution = { terminalTitle: ResolvedExperienceControl, accessibility: ResolvedExperienceControl, virtualScroll: ResolvedExperienceControl }
+type TerminalExperienceResolution = { terminalTitle: ResolvedExperienceControl, accessibility: ResolvedExperienceControl }
 
 function positiveControl(canonical: flagNames.Flag, defaultOn: bool): ResolvedExperienceControl uses shell {
   const c = flagRegistry.flagEnv(canonical)
@@ -23,21 +23,14 @@ function positiveOptIn(canonical: flagNames.Flag, defaultOn: bool): ResolvedExpe
 function resolveTerminalExperience(): TerminalExperienceResolution uses shell {
   return {
     terminalTitle: positiveControl("MERCURY_TERMINAL_TITLE", true),
-    accessibility: positiveOptIn("MERCURY_ACCESSIBILITY", false),
-    virtualScroll: positiveControl("MERCURY_VIRTUAL_SCROLL", true)
+    accessibility: positiveOptIn("MERCURY_ACCESSIBILITY", false)
   }
 }
 
 let titled = true
-let virtual = true
 
 door function arm(experience: TerminalExperienceResolution) {
   titled = experience.terminalTitle.effective
-  virtual = experience.virtualScroll.effective
-}
-
-door function inVirtualList(): bool {
-  return virtual
 }
 
 door function titles(): bool {
