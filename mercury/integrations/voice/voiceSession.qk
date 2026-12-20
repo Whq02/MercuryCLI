@@ -2,7 +2,7 @@ type VoicePhase = "idle" | "recording" | "transcribing"
 
 type VoiceReceipt = { seq: int, text: string, tone: "info" | "error" }
 
-type VoiceSnapshot = { enabled: bool, phase: VoicePhase, startedAt: int | null, backend: capture.CaptureBackendKind | null, receipt: VoiceReceipt | null }
+type VoiceSnapshot = { enabled: bool, phase: VoicePhase, startedAt: int | null, receipt: VoiceReceipt | null }
 
 type Take = { capture: capture.CaptureHandle, stream: int, transcriber: string }
 
@@ -29,7 +29,7 @@ const TRAILING_SPACE = regex.compile("\\s$", "")
 
 const BOUND_NAP = 250
 
-let snapshot: VoiceSnapshot = { enabled: false, phase: "idle", startedAt: null, backend: null, receipt: null }
+let snapshot: VoiceSnapshot = { enabled: false, phase: "idle", startedAt: null, receipt: null }
 let receiptSeq = 0
 let active: Take | null = null
 let lastHeard: transcribe.LiveWords | null = null
@@ -77,8 +77,8 @@ function voiceInputEnabled(): bool uses files, shell {
   return globalConfig.getGlobalConfig().voiceInputEnabled == true
 }
 
-door function publish(enabled: bool, phase: VoicePhase, startedAt: int | null, backend: capture.CaptureBackendKind | null) {
-  snapshot = { ...snapshot, enabled, phase, startedAt, backend }
+door function publish(enabled: bool, phase: VoicePhase, startedAt: int | null) {
+  snapshot = { ...snapshot, enabled, phase, startedAt }
 }
 
 door function receipted(enabled: bool, text: string, tone: "info" | "error") {
@@ -121,7 +121,7 @@ function receipt(text: string, tone: "info" | "error") uses files, shell {
 }
 
 function idle() uses files, shell {
-  publish(voiceInputEnabled(), "idle", null, null)
+  publish(voiceInputEnabled(), "idle", null)
 }
 
 function voiceSnapshot(): VoiceSnapshot uses files, shell {
@@ -226,7 +226,7 @@ door function finishing(reason: "key" | "bound") uses files, shell, clock, rando
   if (before.phase != "recording") { return }
   const take = activeTake()
   lastHeard = take == null ? null : transcribe.liveWords(take.stream)
-  publish(before.enabled, "transcribing", before.startedAt, before.backend)
+  publish(before.enabled, "transcribing", before.startedAt)
   jobs.kept(spawn finishCapture(reason))
 }
 
@@ -282,8 +282,7 @@ function preroll() uses files, shell, clock, random, screen {
   if (activeTake() != null || current().phase != "idle" || !voiceInputEnabled() || transcribe.localDecodesInFlight() > 0) {
     return
   }
-  const env = hostEnv.hostEnv()
-  const backend = capture.resolveCaptureBackend(env)
+  const backend = capture.resolveCapture()
   match (backend) {
     { state: "none" } => {
       return
@@ -293,7 +292,7 @@ function preroll() uses files, shell, clock, random, screen {
   match (transcribe.resolveTranscriber()) {
     { state: "ok", choice } => {
       const stream = transcribe.openLocalStream(choice) catch (e: transcribe.TranscribeError) { return }
-      const handle = capture.startCapture(env, backend, pcm => transcribe.feed(stream, pcm)) catch (e: capture.CaptureError) {
+      const handle = capture.startCapture(backend, pcm => transcribe.feed(stream, pcm)) catch (e: capture.CaptureError) {
         transcribe.cancelStream(stream)
         return
       }
@@ -318,7 +317,6 @@ door function liveWords(): transcribe.LiveWords | null {
 }
 
 function startVoiceCapture(road: VoiceRoad): VoiceToggleOutcome uses files, shell, clock, random, screen {
-  const env = hostEnv.hostEnv()
   const phase = current().phase
   if (phase == "transcribing") {
     receipt(BUSY_RECEIPT, "info")
@@ -330,15 +328,15 @@ function startVoiceCapture(road: VoiceRoad): VoiceToggleOutcome uses files, shel
   }
   const rolling = activeTake()
   if (road == "hold" && rolling != null) {
-    publish(voiceInputEnabled(), "recording", rolling.capture.startedAt, rolling.capture.backend)
+    publish(voiceInputEnabled(), "recording", rolling.capture.startedAt)
     watchBound(rolling)
-    debugLog.logForDebugging(`voice: capture started on ${rolling.capture.backend} at the press; transcriber on-device (${rolling.transcriber})`, "debug")
+    debugLog.logForDebugging(`voice: capture started on vendored at the press; transcriber on-device (${rolling.transcriber})`, "debug")
     return { kind: "started", text: `recording \u{2014} release space to stop, esc cancels (${rolling.transcriber} transcribes)` }
   }
   if (!voiceInputEnabled()) {
     return refuse(VOICE_OFF_RECEIPT)
   }
-  const backend = capture.resolveCaptureBackend(env)
+  const backend = capture.resolveCapture()
   match (backend) {
     { state: "none", note } => {
       return refuse(note)
@@ -361,16 +359,16 @@ function startVoiceCapture(road: VoiceRoad): VoiceToggleOutcome uses files, shel
     return refuse(ENGINE_BUSY_RECEIPT)
   }
   const stream = transcribe.openLocalStream(choice) catch (e: transcribe.TranscribeError) { return refuse(e.message) }
-  const handle = capture.startCapture(env, backend, pcm => transcribe.feed(stream, pcm)) catch (e: capture.CaptureError) {
+  const handle = capture.startCapture(backend, pcm => transcribe.feed(stream, pcm)) catch (e: capture.CaptureError) {
     transcribe.cancelStream(stream)
     return refuse(e.message)
   }
   const take: Take = { capture: handle, stream, transcriber: choice.label }
   setActive(take)
   armCleanup()
-  publish(voiceInputEnabled(), "recording", handle.startedAt, handle.backend)
+  publish(voiceInputEnabled(), "recording", handle.startedAt)
   watchBound(take)
-  debugLog.logForDebugging(`voice: capture started on ${handle.backend}; transcriber on-device (${choice.label})`, "debug")
+  debugLog.logForDebugging(`voice: capture started on vendored; transcriber on-device (${choice.label})`, "debug")
   const stop = road == "command" ? "/voice again stops it, esc cancels" : "release space to stop, esc cancels"
   return { kind: "started", text: `recording \u{2014} ${stop} (${choice.label} transcribes)` }
 }
@@ -399,7 +397,7 @@ function releaseVoiceCaptureOnExit(): bool uses files, shell, clock {
   return true
 }
 
-function backendWords(backend: capture.CaptureBackendResolution): string {
+function backendWords(backend: capture.CaptureResolution): string {
   match (backend) {
     { state: "ok", detail } => {
       return detail
@@ -459,7 +457,6 @@ function onDeviceCostWords(transcriber: transcribe.TranscriberResolution): strin
 }
 
 function describeVoiceStatus(): string uses files, shell {
-  const env = hostEnv.hostEnv()
   const on = voiceInputEnabled()
   const transcriber = transcribe.resolveTranscriber()
   const door = downloadDoorWords(transcriber)
@@ -472,7 +469,7 @@ function describeVoiceStatus(): string uses files, shell {
   if (door != null) {
     lines.push(door)
   }
-  lines.push(`backend: ${backendWords(capture.resolveCaptureBackend(env))}`)
+  lines.push(`backend: ${backendWords(capture.resolveCapture())}`)
   if (stream != null) {
     lines.push(stream)
   }
@@ -480,8 +477,7 @@ function describeVoiceStatus(): string uses files, shell {
 }
 
 function describeVoiceReadiness(): VoiceReadiness uses files, shell {
-  const env = hostEnv.hostEnv()
-  const backend = capture.resolveCaptureBackend(env)
+  const backend = capture.resolveCapture()
   const transcriber = transcribe.resolveTranscriber()
   const on = voiceInputEnabled()
   const permission = files.system() == "macos" ? "microphone permission: macOS asks for the terminal on the first capture \u{2014} not knowable before it" : "microphone permission: the operating system decides at the first capture"
@@ -491,8 +487,8 @@ function describeVoiceReadiness(): VoiceReadiness uses files, shell {
   let detail: string[] = []
   let ready = false
   match (backend) {
-    { state: "ok", detail: said, pinned } => {
-      detail.push(`capture: ${said}${pinned ? " (MERCURY_VOICE_BACKEND)" : ""}`)
+    { state: "ok", detail: said } => {
+      detail.push(`capture: ${said}`)
       ready = true
     },
     { state: "none", note } => {
