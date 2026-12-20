@@ -28,7 +28,7 @@ const KIND_ALIASES: Map<string, string> = {
 
 const VERDICT_LABELS: Map<string, string> = { "approved": "Approved", "changes-needed": "Changes needed", "warning": "Warning", "halted": "Halted", "info": "Summary" }
 
-const CHECK_SIGILS: Map<string, string> = { "done": "\u{2713}", "pending": "\u{25cb}", "failed": "\u{d7}", "skipped": "\u{2014}" }
+const CHECK_SIGILS: Map<string, string> = { "done": "\u{2713}", "pending": "\u{2824}", "failed": "\u{d7}", "skipped": "\u{2014}" }
 
 const CHECK_PREFIX: Map<string, string> = { " ": "pending", "!": "failed", "-": "skipped", "\u{2013}": "skipped", "\u{2014}": "skipped" }
 

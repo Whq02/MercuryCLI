@@ -791,7 +791,7 @@ function listData(a: Agents, data: splashCore.BootMenuData): splashCore.BootMenu
     detail = agentsFace.agentFaceDetailLines(row, built.estate, eff, agent == null ? null : agentModelPicker.agentModelAvailabilityNote(model))
   }
   const entries = rows.length > 0 ? rows.map(row => agentsFace.agentFaceEntryOf(row)) : [agentsFace.entry("no agents in this workspace yet \u{2014} n creates one", "agents", "", "\u{2014}", true, true)]
-  const status = a.defs == null ? "\u{25d3} reading definitions \u{2026}" : a.listNote ?? a.note ?? agentsFace.agentFaceStatusLine(counts(a))
+  const status = a.defs == null ? "\u{280b} reading definitions \u{2026}" : a.listNote ?? a.note ?? agentsFace.agentFaceStatusLine(counts(a))
   return { ...data, entries, selIdx: rows.length > 0 ? a.sel : -1, statusRight: status, legend: confirm != null ? agentsFace.AGENT_FACE_LEGEND_CONFIRM : agentsFace.AGENT_FACE_LEGEND, detailOverride: detail }
 }
 

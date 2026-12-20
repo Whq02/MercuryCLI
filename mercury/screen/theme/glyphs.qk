@@ -30,12 +30,10 @@ type Glyphs = {
   drifting: string,
   check: string,
   typing: string,
-  circledBullet: string,
-  fisheye: string,
+  crew: string,
   diamond: string,
   squareOpen: string,
-  circledDash: string,
-  circledSlash: string,
+  killed: string,
   uptri: string,
   barFull: string,
   barEmpty: string,
@@ -65,10 +63,10 @@ const GLYPH: Glyphs = {
   turns: "\u{2933}",
   conflict: "\u{2a2f}",
   failed: "\u{2715}",
-  ok: "\u{25cf}",
+  ok: "\u{28ff}",
   warn: "\u{25b2}",
-  info: "\u{25cb}",
-  read: "\u{25cc}",
+  info: "\u{2802}",
+  read: "\u{2810}",
   handoff: "\u{21c4}",
   trace: "\u{27e1}",
   spark: "\u{25c6}",
@@ -78,20 +76,18 @@ const GLYPH: Glyphs = {
   cloud: "\u{229b}",
   cursor: "\u{25b8}",
   tokens: "\u{25c8}",
-  pending: "\u{25cb}",
-  inProgress: "\u{25d0}",
-  done: "\u{25cf}",
+  pending: "\u{2824}",
+  inProgress: "\u{280b}",
+  done: "\u{28ff}",
   idle: " ",
-  busy: "\u{25d0}",
-  drifting: "\u{25d3}",
+  busy: "\u{280b}",
+  drifting: "\u{282d}",
   check: "\u{2713}",
   typing: "\u{270e}",
-  circledBullet: "\u{25c9}",
-  fisheye: "\u{29bf}",
+  crew: "\u{283f}",
   diamond: "\u{25c7}",
   squareOpen: "\u{25a1}",
-  circledDash: "\u{229d}",
-  circledSlash: "\u{2298}",
+  killed: "\u{28c0}",
   uptri: "\u{25b2}",
   barFull: "\u{2501}",
   barEmpty: "\u{2501}",
@@ -101,16 +97,92 @@ const GLYPH: Glyphs = {
   chevronDown: "\u{25b8}",
   foldOpen: "\u{25be}",
   chevronRight: "\u{203a}",
-  modeDefault: "\u{25e6}",
+  modeDefault: "\u{2802}",
   modeFlow: "\u{226b}",
   modeDontAsk: "\u{ac}",
-  modeSovereign: "\u{22a0}",
+  modeSovereign: "\u{2200}",
   modeScribe: "\u{270e}",
   thinking: "\u{2234}",
   compacted: "\u{2261}"
 }
 
-const WORKING = ["\u{25d0}", "\u{25d3}", "\u{25d1}", "\u{25d2}"]
+type StateMarks = {
+  working: string,
+  done: string,
+  partial: string,
+  waiting: string,
+  held: string,
+  paused: string,
+  queued: string,
+  stopped: string,
+  failed: string,
+  parked: string,
+  stalled: string,
+  unknown: string,
+  idle: string
+}
+
+const STATE: StateMarks = {
+  working: "\u{280b}",
+  done: "\u{28ff}",
+  partial: "\u{28f6}",
+  waiting: "\u{2812}",
+  held: "\u{283f}",
+  paused: "\u{2836}",
+  queued: "\u{2824}",
+  stopped: "\u{28c0}",
+  failed: "\u{2895}",
+  parked: "\u{28e4}",
+  stalled: "\u{282d}",
+  unknown: "\u{2810}",
+  idle: "\u{2802}"
+}
+
+function stateMark(state: string): string {
+  switch (state) {
+    case "running":
+    case "working":
+    case "starting":
+      return STATE.working
+    case "landed":
+    case "done":
+    case "ended":
+    case "completed":
+    case "ready":
+    case "live":
+      return STATE.done
+    case "idle":
+      return STATE.idle
+    case "paused":
+      return STATE.paused
+    case "waiting":
+    case "needs-you":
+      return STATE.waiting
+    case "held":
+    case "blocked":
+    case "gated":
+      return STATE.held
+    case "queued":
+    case "pending":
+      return STATE.queued
+    case "stopped":
+    case "interrupted":
+    case "cancelled":
+    case "killed":
+      return STATE.stopped
+    case "failed":
+      return STATE.failed
+    case "parked":
+      return STATE.parked
+    case "stalled":
+    case "stale":
+      return STATE.stalled
+    case "partial":
+    case "degraded":
+      return STATE.partial
+  }
+  return STATE.unknown
+}
 
 const ORBIT = ["\u{280b}", "\u{2819}", "\u{2839}", "\u{2838}", "\u{283c}", "\u{2834}", "\u{2826}", "\u{2827}", "\u{2807}", "\u{280f}"]
 

@@ -121,7 +121,7 @@ function DaemonView(start: State, columns: int, slotRows: int, isCompact: bool, 
   const dirBudget = max(40, columns - 22)
   let body: string[] = []
   if (v.empty != "") {
-    body = ["", ...widgetsComponents.EmptyStateWith("\u{25cb}", "no daemon running", v.empty, "idle", t), color.paint("  the daemon starts headless; nothing is fabricated here", mercuryPalette.FAINT)]
+    body = ["", ...widgetsComponents.EmptyStateWith("\u{2824}", "no daemon running", v.empty, "idle", t), color.paint("  the daemon starts headless; nothing is fabricated here", mercuryPalette.FAINT)]
   } else {
     body = ["", widgetsComponents.StateBadge(v.badge, v.badgeLabel, false, t) + color.paint(`${itemGap.GAP}localhost-only \u{25c6} safe`, mercuryPalette.FAINT)]
     if (v.daemonLine != "") {

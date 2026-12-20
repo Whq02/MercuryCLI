@@ -29,8 +29,8 @@ function noteLabel(n: contracts.ControlNote): string {
   const nxt = n.next != null ? `${itemGap.GAP}${n.next}` : ""
   return match (n.state) {
     "pending" => "pending\u{2026}",
-    "applied" => `\u{25cf} applied${why}`,
-    "held" => `\u{25cb} held${why}${nxt}`,
+    "applied" => `\u{28ff} applied${why}`,
+    "held" => `\u{283f} held${why}${nxt}`,
     "failed" => `\u{2715} failed${why}${nxt}`,
     _ => `\u{2715} refused${why}${nxt}`
   }

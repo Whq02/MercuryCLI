@@ -109,9 +109,40 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
 }
 
 function sourceIssue(given: Map<string, string>, host: schema.Target): string {
+  const circle = circleMark(given)
+  if (circle != "") return circle
   const issue = misplacedPin(given, host)
   if (issue != "") return issue
   return modelCatalogue.check(given, host)
+}
+
+const CIRCLES = [0x25cf, 0x25cb, 0x25d0, 0x25d1, 0x25d2, 0x25d3, 0x25cc, 0x25c9, 0x25ce, 0x25ef, 0x25e6, 0x29bf, 0x2b24]
+const READS_CIRCLES = ["mercury/tools/", "mercury/integrations/ide/", "mercury/integrations/lsp/", "mercury/integrations/skills/bundled/", "mercury/model-text/", "mercury/sessions/mneme/", "mercury/platform/substrate/flagList.qk"]
+
+function circleMark(given: Map<string, string>): string {
+  let needles: string[] = []
+  for (const point of CIRCLES) {
+    const hex = point.toString(16)
+    needles.push(String.fromCodePoint(point))
+    needles.push(`\\u{${hex}}`)
+    needles.push(`\\u{${hex.toUpperCase()}}`)
+  }
+  for (const [path, text] of given) {
+    if (!path.startsWith("mercury/") || !path.endsWith(".qk") || READS_CIRCLES.some(prefix => path.startsWith(prefix))) {
+      continue
+    }
+    for (const needle of needles) {
+      const at = text.indexOf(needle)
+      if (at < 0) {
+        continue
+      }
+      const before = text.slice(0, at)
+      const line = before.split("\n").length
+      const column = at - before.lastIndexOf("\n")
+      return `${path}:${line}:${column}: a circle is not a mark on this screen: write glyphs.STATE.<state> for a state (done, waiting, held, paused, queued, stopped, failed, parked, stalled, partial, unknown, idle), glyphs.stateMark(state) for a state held in a variable, and glyphs.ORBIT for work in progress`
+    }
+  }
+  return ""
 }
 
 const ROUTES = "mercury/routetable.qk"

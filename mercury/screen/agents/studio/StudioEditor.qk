@@ -402,7 +402,7 @@ function view(e: studioEditorModel.Editor, ctx: Context, width: int, tok: mercur
     return head.concat(["", color.paint("an unsaved draft from a previous session exists for this target.", mercuryPalette.AMBER), color.paint(`y / \u{21b5} recover it${itemGap.GAP}n discard it`, mercuryPalette.FAINT)])
   }
   if (e.busy) {
-    return head.concat(["", color.paint("\u{25d3} working \u{2026} (esc cancels generation)", mercuryPalette.SECOND)])
+    return head.concat(["", color.paint("\u{280b} working \u{2026} (esc cancels generation)", mercuryPalette.SECOND)])
   }
   const conflict = e.conflict
   if (conflict != null) {

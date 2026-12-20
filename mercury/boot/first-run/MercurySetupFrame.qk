@@ -29,7 +29,7 @@ function railGlyph(step: SetupRailStep, t: mercuryTokens.Tokens): string {
   if (step.state == "done") {
     return color.paint(glyphs.GLYPH.done, t.success)
   }
-  return step.state == "current" ? color.paint("\u{25d0}", t.success) : color.paint("\u{25cb}", t.textMuted)
+  return step.state == "current" ? color.paint("\u{280b}", t.success) : color.paint("\u{2824}", t.textMuted)
 }
 
 function railLine(steps: SetupRailStep[], inner: int, t: mercuryTokens.Tokens): string {

@@ -325,7 +325,7 @@ function libraryRow(row: studioData.StudioRow, active: bool, accent: int): strin
     return marker
   }
   const disabled = agent.disabled ?? false
-  const glyph = disabled ? "\u{25cb}" : row.shadowed ? "\u{25cc}" : "\u{25cf}"
+  const glyph = disabled ? "\u{2824}" : row.shadowed ? "\u{2810}" : "\u{28ff}"
   const glyphColor = disabled ? mercuryPalette.FAINT : row.shadowed ? mercuryPalette.AMBER : mercuryPalette.TEAL
   const overridden = agent.operatorOverride != null
   return marker + color.paint(`${glyph} `, glyphColor) + color.paint(glyphs.padTo(agent.agentType, 24), disabled ? mercuryPalette.FAINT : mercuryPalette.IVORY) + color.paint(glyphs.padTo(sourceShort(agent.source), 9), mercuryPalette.FAINT) + color.paint(fit(`${agent.model ?? "inherit"}${overridden ? " (override)" : ""}${row.shadowed ? `${itemGap.GAP}shadowed` : ""}`, 30), overridden ? mercuryPalette.AMBER : mercuryPalette.SECOND)
@@ -337,7 +337,7 @@ function LibraryPane(s: State, width: int, tok: mercuryTokens.Tokens): string[] 
   const rows = rowsOf(s).rows
   if (rows.length == 0) {
     out.push("")
-    return out.concat(widgetsComponents.EmptyStateWith("\u{25cb}", s.query != "" ? "nothing matches" : "no agents in this view", s.query != "" ? "different words, or esc clears" : `N creates one${itemGap.GAP}tab widens the scope`, "idle", tok))
+    return out.concat(widgetsComponents.EmptyStateWith("\u{2824}", s.query != "" ? "nothing matches" : "no agents in this view", s.query != "" ? "different words, or esc clears" : `N creates one${itemGap.GAP}tab widens the scope`, "idle", tok))
   }
   const at = selectedIndex(s, rows)
   const win = paneWindow.paneWindow(rows.length, at, MAX_ROWS)
@@ -432,7 +432,7 @@ function InspectorPane(s: State, row: studioData.StudioRow, tok: mercuryTokens.T
     out.push("", color.paint("shadow chain:", mercuryPalette.FAINT))
     for (const candidate of entry.candidates) {
       const where = candidate.agent.filePath
-      out.push(color.paint(fit(`  ${candidate.winner ? "\u{25cf} wins" : `\u{25cc} ${candidate.shadowReason != "" ? candidate.shadowReason : "shadowed"}`} \u{2014} ${agentsUtils.getAgentSourceDisplayName(candidate.agent.source)}${where != null ? `${itemGap.GAP}${where}` : ""}`, 76), candidate.winner ? mercuryPalette.TEAL : mercuryPalette.FAINT))
+      out.push(color.paint(fit(`  ${candidate.winner ? "\u{28ff} wins" : `\u{2810} ${candidate.shadowReason != "" ? candidate.shadowReason : "shadowed"}`} \u{2014} ${agentsUtils.getAgentSourceDisplayName(candidate.agent.source)}${where != null ? `${itemGap.GAP}${where}` : ""}`, 76), candidate.winner ? mercuryPalette.TEAL : mercuryPalette.FAINT))
     }
   }
   return out
@@ -459,7 +459,7 @@ function TestDrivePane(s: State, agent: agentDefinition.AgentDefinition, buffer:
 function TrashView(s: State, width: int, tok: mercuryTokens.Tokens): string[] {
   const entries = s.trash
   if (entries.length == 0) {
-    return [""].concat(widgetsComponents.EmptyStateWith("\u{25cb}", "trash is empty", "deleted agents land here, restorable", "idle", tok))
+    return [""].concat(widgetsComponents.EmptyStateWith("\u{2824}", "trash is empty", "deleted agents land here, restorable", "idle", tok))
   }
   const sel = min(s.trashSel, entries.length - 1)
   const win = popupList.popupListWindow(entries.length, sel, TRASH_ROWS)

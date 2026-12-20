@@ -20,7 +20,7 @@ function boardListView(tok: mercuryTokens.Tokens, g: LiveGlyphs.Glyphs, model: B
       out.push(ThemedText.dimColor(`+${inProgress.length - rows.MISSION_IN_PROGRESS_CAP} more in progress`))
     }
     for (const task of pending.slice(0, rows.MISSION_PENDING_CAP)) {
-      out.push(ThemedText.dimColor(`\u{25cb} ${wrap.plain(task.subject)}`))
+      out.push(ThemedText.dimColor(`\u{2824} ${wrap.plain(task.subject)}`))
     }
     if (pending.length > rows.MISSION_PENDING_CAP) {
       out.push(ThemedText.dimColor(`+${pending.length - rows.MISSION_PENDING_CAP} more pending`))

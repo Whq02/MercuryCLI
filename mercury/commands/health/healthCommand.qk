@@ -54,7 +54,7 @@ function labelCell(label: string): string {
 function badge(verdict: string): string {
   const live = verdict == "certified"
   const ink = live ? mercuryPalette.TEAL : verdict == "caution" ? mercuryPalette.AMBER : mercuryPalette.CRIMSON
-  const mark = live ? "\u{25cf}" : verdict == "caution" ? glyphs.GLYPH.fisheye : glyphs.GLYPH.failed
+  const mark = live ? "\u{28ff}" : verdict == "caution" ? glyphs.STATE.waiting : glyphs.GLYPH.failed
   return color.paint(`${mark} ${live ? "OK" : verdict == "caution" ? "ATTENTION" : "FAILED"}`, ink)
 }
 

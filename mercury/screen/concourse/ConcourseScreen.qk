@@ -369,9 +369,9 @@ function selectedRowLineOf(b: Board, sel: contracts.ConcourseRowV1 | null, nowCe
     const reason = note.reason ?? note.state
     const words = `${reason}${note.next != null ? `${itemGap.GAP}${note.next}` : ""}`
     return match (note.state) {
-      "applied" => { glyph: "\u{25cf}", words, tone: "success" },
-      "pending" => { glyph: "\u{25cb}", words, tone: "instruction" },
-      "held" => { glyph: "\u{25cb}", words, tone: "warning" },
+      "applied" => { glyph: glyphs.STATE.done, words, tone: "success" },
+      "pending" => { glyph: glyphs.STATE.queued, words, tone: "instruction" },
+      "held" => { glyph: glyphs.STATE.held, words, tone: "warning" },
       _ => { glyph: "\u{2715}", words, tone: "failure" }
     }
   }
@@ -386,7 +386,7 @@ function selectedRowLineOf(b: Board, sel: contracts.ConcourseRowV1 | null, nowCe
   }
   const chip = liveTiles.useWorkChip(sel.sessionId, sel.workspaceDir != null && sel.state != "parked", clock.now())
   if (chip != null) {
-    return { glyph: "\u{25cf}", words: chip, tone: "warning" }
+    return { glyph: "\u{28ff}", words: chip, tone: "warning" }
   }
   return null
 }

@@ -41,33 +41,33 @@ function crewmateTurnFacts(facts: crewFacts.CrewmateFacts | null): streamToScree
 
 function staticRowPresentation(facts: crewFacts.CrewmateFacts, operatorPaused: bool, tokens: mercuryTokens.Tokens, nowMs: int): StaticRow {
   if (operatorPaused) {
-    return { glyph: glyphs.GLYPH.pending, color: tokens.warning, label: `Paused by operator${itemGap.GAP}p resumes` }
+    return { glyph: glyphs.STATE.paused, color: tokens.warning, label: `Paused by operator${itemGap.GAP}p resumes` }
   }
   if (facts.running) {
     if (facts.pendingAsks > 0) {
-      return { glyph: glyphs.GLYPH.pending, color: tokens.warning, label: crewFacts.CREW_ASK_WAIT_WORDS }
+      return { glyph: glyphs.STATE.waiting, color: tokens.warning, label: crewFacts.CREW_ASK_WAIT_WORDS }
     }
     if (facts.state == "idle") {
-      return { glyph: glyphs.GLYPH.pending, color: tokens.textMuted, label: crewFacts.crewStateLabel(facts) }
+      return { glyph: glyphs.STATE.idle, color: tokens.textMuted, label: crewFacts.crewStateLabel(facts) }
     }
     const waitWords = crewFacts.crewPhaseWords(facts, nowMs)
     if (waitWords != null) {
-      return { glyph: glyphs.GLYPH.pending, color: tokens.warning, label: waitWords }
+      return { glyph: glyphs.STATE.waiting, color: tokens.warning, label: waitWords }
     }
   }
   if (facts.state == "paused") {
-    return { glyph: glyphs.GLYPH.pending, color: tokens.warning, label: "Paused" }
+    return { glyph: glyphs.STATE.paused, color: tokens.warning, label: "Paused" }
   }
   if (facts.state == "failed") {
-    return { glyph: glyphs.GLYPH.failed, color: tokens.failure, label: "Failed" }
+    return { glyph: glyphs.STATE.failed, color: tokens.failure, label: "Failed" }
   }
   if (facts.state == "stopped") {
-    return { glyph: glyphs.GLYPH.failed, color: tokens.warning, label: "Stopped" }
+    return { glyph: glyphs.STATE.stopped, color: tokens.warning, label: "Stopped" }
   }
   if (facts.state == "interrupted") {
-    return { glyph: glyphs.GLYPH.failed, color: tokens.warning, label: "Interrupted" }
+    return { glyph: glyphs.STATE.stopped, color: tokens.warning, label: "Interrupted" }
   }
-  return { glyph: glyphs.GLYPH.done, color: tokens.textMuted, label: "Done" }
+  return { glyph: glyphs.STATE.done, color: tokens.textMuted, label: "Done" }
 }
 
 function CrewmateStatusRow(crewmate: useCrewmateView.CrewmateInView, compact: bool, now: int, columns: int, inWorkCapsule: bool): string[] {

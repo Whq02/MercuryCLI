@@ -181,7 +181,7 @@ function centreView(c: MemoryCentreView.Centre, width: int): Drawn {
     }
     out = windowed(out, openLines, pageWin, textWidth, accent, tok)
   } else if (c.rows == null) {
-    out.push(color.paint("\u{25d3} reading memory stores \u{2026}", tok.textMuted))
+    out.push(color.paint("\u{280b} reading memory stores \u{2026}", tok.textMuted))
   } else if (c.loadError != null) {
     out.push(color.paint(`\u{25b2} memory unreadable \u{2014} ${glyphs.truncateToWidth(c.loadError, inner - 22)}`, mercuryPalette.AMBER))
     out.push(color.paint(`the stores are unknown, not empty${itemGap.GAP}r retries`, tok.textMuted))
@@ -201,7 +201,7 @@ function centreView(c: MemoryCentreView.Centre, width: int): Drawn {
     if (list.length == 0) {
       out.push("")
       const filtering = searching || c.query != ""
-      out.push(color.paint("\u{25cb} ", tok.textMuted) + color.paint(filtering ? "nothing matches" : "nothing here yet", tok.textSecondary))
+      out.push(color.paint("\u{2824} ", tok.textMuted) + color.paint(filtering ? "nothing matches" : "nothing here yet", tok.textSecondary))
       const hint = filtering ? "different words, or esc to clear the search" : c.view == "overview" ? "" : centreRefs.emptyWords(c.view)
       if (hint != "") {
         out.push(color.paint(hint, tok.textMuted))

@@ -112,22 +112,22 @@ function rowNeedsOperator(row: contracts.ConcourseRowV1, ask: string | null): bo
 
 function stateGlyphOf(state: string): StateGlyph {
   return match (state) {
-    "ready-to-review" => { glyph: "\u{25cf}", ink: "success" },
-    "working" => { glyph: "\u{25cb}", ink: "info" },
-    "needs-you" => { glyph: "\u{25c6}", ink: "warning" },
-    "attached" => { glyph: "\u{25a3}", ink: "infoText" },
-    "stalled" => { glyph: "\u{25b2}", ink: "warning" },
-    "failed" => { glyph: "\u{2715}", ink: "failure" },
-    "queued" => { glyph: "\u{25a1}", ink: "textMuted" },
-    "starting" => { glyph: "\u{25d0}", ink: "textMuted" },
-    "paused" => { glyph: "\u{25cc}", ink: "textMuted" },
-    "stopped" => { glyph: "\u{25c7}", ink: "textMuted" },
-    "completed" => { glyph: "\u{25cf}", ink: "textMuted" },
-    "cancelled" => { glyph: "\u{2298}", ink: "textMuted" },
+    "ready-to-review" => { glyph: glyphs.STATE.done, ink: "success" },
+    "working" => { glyph: glyphs.STATE.working, ink: "info" },
+    "needs-you" => { glyph: glyphs.STATE.waiting, ink: "warning" },
+    "attached" => { glyph: glyphs.STATE.held, ink: "infoText" },
+    "stalled" => { glyph: glyphs.STATE.stalled, ink: "warning" },
+    "failed" => { glyph: glyphs.STATE.failed, ink: "failure" },
+    "queued" => { glyph: glyphs.STATE.queued, ink: "textMuted" },
+    "starting" => { glyph: glyphs.STATE.working, ink: "textMuted" },
+    "paused" => { glyph: glyphs.STATE.paused, ink: "textMuted" },
+    "stopped" => { glyph: glyphs.STATE.stopped, ink: "textMuted" },
+    "completed" => { glyph: glyphs.STATE.done, ink: "textMuted" },
+    "cancelled" => { glyph: glyphs.STATE.stopped, ink: "textMuted" },
     "draft" => { glyph: "\u{270e}", ink: "textMuted" },
-    "parked" => { glyph: glyphs.GLYPH.sparkFaint, ink: "textMuted" },
+    "parked" => { glyph: glyphs.STATE.parked, ink: "textMuted" },
     "elsewhere" => { glyph: "\u{21c4}", ink: "info" },
-    _ => { glyph: "\u{25cc}", ink: "textMuted" }
+    _ => { glyph: glyphs.STATE.unknown, ink: "textMuted" }
   }
 }
 
@@ -441,7 +441,7 @@ function sessionRowLine(v: View, r: contracts.ConcourseRowV1, width: int, colPro
   const base = stateGlyphOf(r.state)
   let sg = base
   if (r.state == "working" && isSel) {
-    sg = { glyph: "\u{25cf}", ink: "info" }
+    sg = { glyph: "\u{28ff}", ink: "info" }
   } else if (r.finishedUnseen == true) {
     sg = { glyph: base.glyph, ink: "warning" }
   }
@@ -590,7 +590,7 @@ function listHeaderRow(v: View, width: int, t: mercuryTokens.Tokens): string {
     } else if (note.state == "refused" || note.state == "failed") {
       right = color.paint(`\u{2715} ${note.reason ?? "refused"}${note.next != null ? `${itemGap.GAP}${note.next}` : ""}`, t.failureText)
     } else if (note.state == "applied") {
-      right = color.paint(`\u{25cf} ${note.reason ?? "entering"}`, t.success)
+      right = color.paint(`\u{28ff} ${note.reason ?? "entering"}`, t.success)
     } else {
       right = color.paint(note.reason ?? "starting\u{2026}", t.textInstruction)
     }

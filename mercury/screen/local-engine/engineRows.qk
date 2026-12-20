@@ -281,12 +281,12 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: localEng
     if (words != null) {
       card.push(kvPart("", words, "secondary"))
     }
-    card.push(runPart(willRunOf(facts, row, at), "\u{25d0}"))
+    card.push(runPart(willRunOf(facts, row, at), "\u{280b}"))
     return { ...base, engine: { state: { text: percent == null ? "pulling" : `pulling ${percent}%`, tone: "info" }, memory: memory(fitTone), card, keys: { stop: { words: "s stops, the download resumes next time", act: stop, confirm: false }, legend: ["s stops, the download resumes next time", "esc closes, it keeps pulling"] } } }
   }
   if ((act != null && act.phase == "starting") || row.state == "loading") {
     const lines = willRunOf(facts, row, at)
-    return { ...base, engine: { state: { text: "starting", tone: "info" }, memory: memory(fitTone), card: [runPart(lines.slice(max(0, lines.length - 1)), "\u{25d0}")], keys: { stop: { words: STOP_WORDS, act: stop, confirm: false }, legend: [STOP_WORDS, "esc closes, it keeps starting"] } } }
+    return { ...base, engine: { state: { text: "starting", tone: "info" }, memory: memory(fitTone), card: [runPart(lines.slice(max(0, lines.length - 1)), "\u{280b}")], keys: { stop: { words: STOP_WORDS, act: stop, confirm: false }, legend: [STOP_WORDS, "esc closes, it keeps starting"] } } }
   }
   if (act != null && act.phase == "refused") {
     return { ...base, engine: { state: { text: "refused", tone: "failure" }, memory: memory("faint"), card: [kvPart("refused", act.line, "failure"), strip(row, at, act.strip ?? "\u{2190}\u{2192} changes it", "faint"), runPart(willRunOf(facts, row, at), "")], keys: { enter: { words: `\u{21b5} serve at ${tok(at)} and switch`, act: serve }, window } } }
@@ -377,7 +377,7 @@ function installChoice(install: EngineInstallFacts): modelPickerChoice.ModelChoi
     if (replaces != null) {
       card.push(kvPart("replaces", replaces, "amber"))
     }
-    card.push(runPart(install.commands, installing ? "\u{25d0}" : ""))
+    card.push(runPart(install.commands, installing ? "\u{280b}" : ""))
     const progress = install.progress
     if (installing && progress != null) {
       card.push(kvPart("fetch", progress, "secondary"))
@@ -385,7 +385,7 @@ function installChoice(install: EngineInstallFacts): modelPickerChoice.ModelChoi
   }
   let choice: EngineChoice = { words: unavailable ? `${localEngineIdentity.ENGINE_WORDS} needs it` : engineInstall.llamaCppInstallWords(), card, keys: installing ? { legend: ["esc closes, it keeps installing"] } : unavailable ? {} : { enter: { words: "\u{21b5} install", act: { kind: "install" } } } }
   if (installing) {
-    choice.state = { text: "\u{25d0} installing", tone: "info" }
+    choice.state = { text: "\u{280b} installing", tone: "info" }
   } else if (unavailable) {
     choice.state = { text: "unavailable", tone: "sand" }
   }

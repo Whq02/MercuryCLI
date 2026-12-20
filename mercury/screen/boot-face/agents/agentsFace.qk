@@ -73,7 +73,7 @@ function agentFaceDetailLines(row: studioData.StudioRow, estate: Map<string, age
     lines.push("")
     lines.push("shadow chain:")
     for (const c of found.candidates) {
-      lines.push(`  ${c.winner ? "\u{25cf} wins" : `\u{25cc} ${c.shadowReason != "" ? c.shadowReason : "shadowed"}`} \u{2014} ${agentsUtils.getAgentSourceDisplayName(c.agent.source)}`)
+      lines.push(`  ${c.winner ? "\u{28ff} wins" : `\u{2810} ${c.shadowReason != "" ? c.shadowReason : "shadowed"}`} \u{2014} ${agentsUtils.getAgentSourceDisplayName(c.agent.source)}`)
     }
   }
   return lines
@@ -85,7 +85,7 @@ function agentFaceSummaryRows(counts: FaceCounts): splashCore.BootMenuSummaryRow
   return [
     { key: "Agents", value: `${counts.active} active${itemGap.GAP}${counts.disabled} off`, tone: "" },
     { key: "Issues", value: counts.issues > 0 ? `${counts.issues} need attention` : "none", tone: "" },
-    { key: "Applies", value: "\u{25cf} live sessions see new agents", tone: "teal" }
+    { key: "Applies", value: "\u{28ff} live sessions see new agents", tone: "teal" }
   ]
 }
 
@@ -120,7 +120,7 @@ function agentFormDetailLines(editor: studioEditorModel.Editor, validation: stud
     return ["revision conflict", "", "the file changed on disk while you edited.", "", "L load theirs + re-apply your edits", "esc keep editing (save will keep refusing)"]
   }
   if (editor.busy) {
-    return [editor.mode == "create" ? "create agent" : "edit agent", "", "\u{25d3} working \u{2026} (esc cancels generation)"]
+    return [editor.mode == "create" ? "create agent" : "edit agent", "", "\u{280b} working \u{2026} (esc cancels generation)"]
   }
   let lines = [editor.mode == "create" ? "create agent" : `edit ${editor.doc.fields.name}`, "", `\u{2192} ${destination}`]
   if (effectiveLine != null) {

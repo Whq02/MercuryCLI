@@ -127,7 +127,7 @@ function deckPaneView(d: Deck, tok: mercuryTokens.Tokens, width: int): string[] 
       if (i > 0) {
         taskRow += dot
       }
-      taskRow += isActive ? LiveGlyphs.WorkingGlyph(glyphCol, true, d.glyphs) : color.paint(isDone ? glyphs.GLYPH.done : "\u{25cb}", glyphCol)
+      taskRow += isActive ? LiveGlyphs.WorkingGlyph(glyphCol, true, d.glyphs) : color.paint(isDone ? glyphs.GLYPH.done : "\u{2824}", glyphCol)
       taskRow += isActive ? color.bold(" ", glyphCol) + color.bold(label, labelCol) : color.paint(" ", glyphCol) + color.paint(label, labelCol)
     }
   }
