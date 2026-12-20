@@ -1,4 +1,4 @@
-function say(first: int, second: int, third: int, size: int): int {
+function say(first: int, second: int, third: int, size: number): int {
   const page = rt_os.reserve(24)
   if (page != 0) {
     store(page, first)
@@ -9,7 +9,7 @@ function say(first: int, second: int, third: int, size: int): int {
   return 0
 }
 
-function bounds(index: int, length: int): int {
+function bounds(index: number, length: number): int {
   const h = heap()
   const first = rt_text.joined(h, literal("index out of range: index "), rt_num.text(h, index))
   const what = rt_text.joined(h, rt_text.joined(h, first, literal(", length ")), rt_num.text(h, length))

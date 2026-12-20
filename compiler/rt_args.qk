@@ -1,6 +1,6 @@
 const MULTI_BYTE_TO_WIDE_CHAR = 35
 
-function vector(h: block, count: int, vector: block): int {
+function vector(h: block, count: number, vector: block): int {
   const list = rt_list.make(h, 1, count)
   for (let i = 1; i < count; i += 1) {
     const ptr = load(vector + i * 8)
@@ -197,11 +197,11 @@ function unit(at: block): int {
   return load8(at) + load8(at + 1) * 256
 }
 
-function fold(code: int): int {
+function fold(code: number): int {
   return code >= 65 && code <= 90 ? code + 32 : code
 }
 
-function parent(system: int, size: int): int {
+function parent(system: int, size: number): int {
   let i = size - 1
   while (i > 0 && unit(system + i * 2) != 92) {
     i -= 1

@@ -136,7 +136,7 @@ function take(h: block, token: number): int {
   return open(h, native)
 }
 
-function keepJob(h: block, job: int, tag: int): int {
+function keepJob(h: block, job: int, tag: number): int {
   const place = rt_job.tokens(h)
   if (place == 0) {
     return CLOSED
@@ -192,7 +192,7 @@ function leaveJob(h: block, token: int): int {
   return 0
 }
 
-function endedJob(h: block, token: int, tag: int): int {
+function endedJob(h: block, token: int, tag: number): int {
   const place = rt_job.tokens(h)
   const table = place == 0 ? 0 : load(place)
   if (table != 0 && token >= 0x4000000000000000) {
@@ -206,7 +206,7 @@ function endedJob(h: block, token: int, tag: int): int {
   return 1
 }
 
-function cancelJob(h: block, token: int, tag: int): int {
+function cancelJob(h: block, token: int, tag: number): int {
   const place = rt_job.tokens(h)
   const table = place == 0 ? 0 : load(place)
   if (table != 0 && token >= 0x4000000000000000) {
@@ -233,7 +233,7 @@ function shut(place: int, native: int): int {
   return rt_network.shut(native)
 }
 
-function takeJob(h: block, token: int, tag: int): int {
+function takeJob(h: block, token: int, tag: number): int {
   const place = rt_job.tokens(h)
   const table = place == 0 ? 0 : load(place)
   if (table != 0 && token >= 0x4000000000000000) {

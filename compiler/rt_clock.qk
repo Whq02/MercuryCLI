@@ -1,4 +1,4 @@
-function sleep(h: block, ms: int): int {
+function sleep(h: block, ms: number): int {
   const end = rt_os.steady(h) / 1000000 + ms
   let left = ms
   while (left > 0) {

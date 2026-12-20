@@ -17,7 +17,7 @@ function spread(h: block, ptr: list, from: list): int {
   return extend(h, ptr, from)
 }
 
-function get(ptr: list, index: int): int {
+function get(ptr: list, index: number): int {
   return load(spot(ptr, index))
 }
 
@@ -28,7 +28,7 @@ function spot(ptr: list, index: number): slot {
   return load(ptr + layout.DATA) + index * 8
 }
 
-function set(ptr: list, index: int, value: int): int {
+function set(ptr: list, index: number, value: int): int {
   const at = spot(ptr, index)
   const old = load(at)
   store(at, value)
@@ -54,7 +54,7 @@ function add(ptr: list, value: int, h: block): int {
   return 0
 }
 
-function kept(ptr: list, value: int, h: block, limit: int): int {
+function kept(ptr: list, value: int, h: block, limit: number): int {
   const length = load(ptr + layout.LENGTH)
   if (length == limit) {
     const data = load(ptr + layout.DATA)
@@ -66,7 +66,7 @@ function kept(ptr: list, value: int, h: block, limit: int): int {
   return add(ptr, value, h)
 }
 
-function keptAll(h: block, ptr: list, from: list, limit: int): int {
+function keptAll(h: block, ptr: list, from: list, limit: number): int {
   const count = load(from + layout.LENGTH)
   const take = count > limit ? limit : count
   const length = load(ptr + layout.LENGTH)
@@ -144,7 +144,7 @@ function codes(h: block, ptr: list, text: text): int {
   return 0
 }
 
-function room(h: block, ptr: list, need: int): block {
+function room(h: block, ptr: list, need: number): block {
   const capacity = load(ptr + layout.CAPACITY)
   if (need > capacity) {
     const doubled = capacity * 2 + 8

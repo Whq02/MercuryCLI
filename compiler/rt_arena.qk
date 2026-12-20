@@ -9,7 +9,7 @@ const SAVED_SHELF = 40
 const TABLE = 48
 const MOVED = 1
 
-function region(h: block, total: int): int {
+function region(h: block, total: number): int {
   const r = load(h + layout.ARENA)
   if (r == 0) return rt_heap.region(h, total)
   const chunk = take(h, total)
@@ -70,7 +70,7 @@ function high(h: block, chunk: block): int {
   return 0
 }
 
-function take(h: block, need: int): int {
+function take(h: block, need: number): int {
   const chunk = load(h + rt_heap.EMPTY_REGIONS)
   if (chunk != 0 && load(chunk + rt_heap.REGION_SIZE) <= rt_heap.REGION && load(chunk + rt_heap.REGION_SIZE) - HEAD >= need) {
     store(h + rt_heap.EMPTY_REGIONS, load(chunk + LINK))
@@ -158,7 +158,7 @@ function relocated(h: block, v: int, shape: int, text: bool, kind: number): int 
   return q
 }
 
-function fields(h: block, s: list, origin: int, q: int, shape: block, kind: int): int {
+function fields(h: block, s: list, origin: int, q: int, shape: block, kind: number): int {
   let later = false
   for (let i = 0; i < kind; i += 1) {
     const v = load(shape + 16 + i * 16) != 0 ? load(q + layout.FIELDS + i * 8) : 0
@@ -214,7 +214,7 @@ function scan(h: block, s: int, origin: int, q: int): int {
   return 0
 }
 
-function copied(h: block, s: list, v: int, shape: int, kind: int): int {
+function copied(h: block, s: list, v: int, shape: int, kind: number): int {
   let q = 0
   if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
     const length = load(v + layout.LENGTH)
@@ -446,7 +446,7 @@ function freeze(h: block, frozen: list, root: int): int {
   return scrap(h, todo)
 }
 
-function children(h: block, todo: list, at: block, count: int): int {
+function children(h: block, todo: list, at: block, count: number): int {
   for (let k = 0; k < count; k += 1) {
     rt_list.push(h, todo, load(at + k * 8))
   }

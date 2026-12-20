@@ -188,7 +188,7 @@ function level(cell: slot, a: int, b: text): int {
   return 1
 }
 
-function fields(cell: slot, a: int, b: int, count: int): int {
+function fields(cell: slot, a: int, b: int, count: number): int {
   const left = load(a + layout.SHAPE)
   const right = load(b + layout.SHAPE)
   let i = 0

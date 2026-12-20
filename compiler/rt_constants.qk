@@ -44,7 +44,7 @@ function fix(h: block, value: int): int {
   return 0
 }
 
-function each(h: block, pending: list, at: block, count: int): int {
+function each(h: block, pending: list, at: block, count: number): int {
   for (let i = 0; i < count; i += 1) {
     rt_list.push(h, pending, load(at + i * 8))
   }

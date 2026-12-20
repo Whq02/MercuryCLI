@@ -5,7 +5,7 @@ function make(h: block, stringKeys: int, heap: int): map {
   return ptr
 }
 
-function cached(h: block, ptr: map, key: text, value: int, limit: int): int {
+function cached(h: block, ptr: map, key: text, value: int, limit: number): int {
   if (load(ptr + layout.LENGTH) >= limit && load(rt_hash.find(ptr, key, 0)) == 0) {
     const first = load(load(settle(ptr) + layout.DATA))
     erase(h, ptr, first)
@@ -125,7 +125,7 @@ function copy(h: block, source: map): map {
   return resize(h, ptr, fresh, load(ptr + layout.CAPACITY))
 }
 
-function each(at: block, count: int): int {
+function each(at: block, count: number): int {
   for (let i = 0; i < count; i += 1) {
     store(at + i * 8, rt_share.gain(load(at + i * 8)))
   }

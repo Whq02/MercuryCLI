@@ -285,7 +285,7 @@ function folder(h: block, dir: text, name: text, create: bool): int {
   return cut(h, path, size)
 }
 
-function private(h: block, fd: int): int {
+function private(h: block, fd: handle): int {
   const owner = user(h)
   const need = rt_heap.scratch(h, 8)
   let size = 512
@@ -368,7 +368,7 @@ function named(name: text): bool {
   return true
 }
 
-function contents(h: block, fd: int): int {
+function contents(h: block, fd: handle): int {
   const info = rt_heap.scratch(h, 56)
   if ((syscall(GET_FILE_INFORMATION, fd, info, 0, 0, 0, 0) & 0xffffffff) == 0) {
     return -2
@@ -393,7 +393,7 @@ function contents(h: block, fd: int): int {
   return blobs
 }
 
-function replace(h: block, path: block, data: int, size: int): int {
+function replace(h: block, path: block, data: int, size: number): int {
   const target = widen(h, path)
   const end = rt_bytes.strlen(path)
   const noise = rt_heap.scratch(h, 8)
@@ -502,7 +502,7 @@ function missing(): bool {
   return error == 2 || error == 3
 }
 
-function hex(at: block, source: block, count: int) {
+function hex(at: block, source: block, count: number) {
   for (let i = 0; i < count; i += 1) {
     const byte = load8(source + i)
     store8(at + 2 * i, digit(byte >> 4))

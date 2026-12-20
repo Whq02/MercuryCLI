@@ -37,7 +37,7 @@ function keys(h: block, ptr: map): int {
   return listed(h, load(ptr + layout.DATA), load(ptr + layout.LENGTH), load(ptr + layout.STRING_KEYS))
 }
 
-function listed(h: block, from: int, count: int, heap: int): int {
+function listed(h: block, from: int, count: number, heap: int): int {
   const out = rt_list.make(h, heap, count)
   rt_list.fill(out, load(out + layout.DATA), from, count)
   store(out + layout.LENGTH, count)

@@ -120,7 +120,7 @@ function readUntil(h: block, path: text, stop: int): int {
   return text
 }
 
-function part(h: block, path: text, at: int, most: int): int {
+function part(h: block, path: text, at: int, most: number): int {
   if (at < 0 || most < 0) {
     return REFUSED
   }
@@ -137,7 +137,7 @@ function part(h: block, path: text, at: int, most: int): int {
   return text
 }
 
-function upto(h: block, fd: handle, most: int, left: int): int {
+function upto(h: block, fd: handle, most: number, left: int): int {
   const want = left >= 0 && left < most ? left : most
   let room = left >= 0 ? want : most < CHUNK ? most : CHUNK
   let text = rt_text.make(h, room)
@@ -157,7 +157,7 @@ function upto(h: block, fd: handle, most: int, left: int): int {
   return got < 0 ? rt_heap.freed(h, text, got) : text
 }
 
-function parts(h: block, paths: text, most: int): int {
+function parts(h: block, paths: text, most: number): int {
   if (most < 0) {
     return REFUSED
   }
@@ -193,7 +193,7 @@ function parts(h: block, paths: text, most: int): int {
   return rt_heap.freed(h, names, packed)
 }
 
-function shelve(h: block, names: block, size: int, tasks: int, count: int, dirs: block): int {
+function shelve(h: block, names: block, size: number, tasks: int, count: number, dirs: block): int {
   let shelves = 0
   let dir = -1
   let folder = 0
@@ -229,7 +229,7 @@ function shelve(h: block, names: block, size: int, tasks: int, count: int, dirs:
   return shelves
 }
 
-function spread(h: block, slots: int, tasks: block, count: number, most: int, guard: block): int {
+function spread(h: block, slots: int, tasks: block, count: number, most: number, guard: block): int {
   let shelved = 0
   for (let k = 0; k < count; k += 1) {
     shelved += load(tasks + k * TASK) >= 0 ? 1 : 0
@@ -294,7 +294,7 @@ function share(data: block): int {
   return 0
 }
 
-function bundle(h: block, names: block, tasks: block, count: int, most: int): list {
+function bundle(h: block, names: block, tasks: block, count: number, most: number): list {
   const list = rt_list.make(h, 1, count)
   const items = load(list + layout.DATA)
   let total = 0
@@ -407,7 +407,7 @@ function ending(h: block, fd: handle, repair: bool): int {
   return repair && rt_os.jobTrim(fd, 0) != 0 ? REFUSED : 0
 }
 
-function whole(fd: handle, at: block, most: int): int {
+function whole(fd: handle, at: block, most: number): int {
   let size = 0
   let got = 1
   while (got > 0 && size < most) {
@@ -540,7 +540,7 @@ function program(h: block, path: text, list: list): int {
   return !rt_fileops.plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? REFUSED : publish(h, path, 0x1ed, load(list + layout.DATA), load(list + layout.LENGTH), 1)
 }
 
-function words(h: block, path: text, list: list, size: int): int {
+function words(h: block, path: text, list: list, size: number): int {
   const count = (size + 3) >> 2
   if (size < 0 || count > load(list + layout.LENGTH) || !rt_fileops.plain(path) || !rt_ospath.abroad(h, path, false)) {
     return rt_fail.stop(5)
@@ -548,7 +548,7 @@ function words(h: block, path: text, list: list, size: int): int {
   return publish(h, path, 0x1ed, list, size, 2) < 0 ? rt_fail.stop(5) : 0
 }
 
-function laid(h: block, fd: handle, list: block, size: int): int {
+function laid(h: block, fd: handle, list: block, size: number): int {
   const buffer = rt_heap.scratch(h, LAID)
   const words = load(list + layout.DATA)
   let failed = 0
@@ -573,7 +573,7 @@ function laid(h: block, fd: handle, list: block, size: int): int {
   return failed
 }
 
-function publish(h: block, path: text, bits: int, from: block, size: int, form: int): int {
+function publish(h: block, path: text, bits: number, from: block, size: number, form: int): int {
   const raw = path + layout.TEXT
   let cut = load(path + layout.LENGTH)
   while (cut > 0 && load8(raw + cut - 1) != 47 && load8(raw + cut - 1) != 92) {
@@ -605,7 +605,7 @@ function publish(h: block, path: text, bits: int, from: block, size: int, form: 
   return failed
 }
 
-function pack(h: block, fd: handle, words: int, count: int): int {
+function pack(h: block, fd: handle, words: int, count: number): int {
   const buffer = rt_heap.scratch(h, CHUNK)
   let failed = 0
   let done = 0

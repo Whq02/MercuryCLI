@@ -41,12 +41,12 @@ function found(h: block, path: block, state: block, sorted: bool): int {
   return packed
 }
 
-function pack(h: block, items: list, size: int): text {
+function pack(h: block, items: list, size: number): text {
   rt_sequence.order(h, load(items + layout.DATA), load(items + layout.LENGTH), 0, 1)
   return laid(h, items, size)
 }
 
-function laid(h: block, items: list, size: int): text {
+function laid(h: block, items: list, size: number): text {
   const count = load(items + layout.LENGTH)
   const data = load(items + layout.DATA)
   const packed = rt_text.make(h, size)
@@ -94,7 +94,7 @@ function watch(h: block, path: text, recursive: int): int {
   return state < 0 ? state : rt_handles.open(h, state + WATCHER)
 }
 
-function changes(h: block, id: int, limit: int): int {
+function changes(h: block, id: int, limit: number): int {
   const native = rt_handles.held(h, id)
   return native < WATCHER || native >= rt_network.LISTENER ? -9 : rt_os.watchRead(h, native - WATCHER, limit < 0 ? 0 : limit < rt_network.LONGEST ? limit : rt_network.LONGEST)
 }
@@ -117,7 +117,7 @@ function stat(h: block, path: text): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.stat(h, path + layout.TEXT)
 }
 
-function known(h: block, kind: int, size: int, modified: int): text {
+function known(h: block, kind: number, size: number, modified: int): text {
   const packed = rt_text.make(h, 89)
   store8(packed + layout.TEXT, kind)
   store(packed + layout.TEXT + 1, size)
@@ -133,7 +133,7 @@ function put(packed: text, at: int, value: int): text {
   return packed
 }
 
-function kind(code: int): string {
+function kind(code: number): string {
   return code == 8 ? "file" : code == 4 ? "folder" : code == 10 ? "link" : code == 1 ? "pipe" : code == 12 ? "socket" : code == 2 || code == 6 ? "device" : "other"
 }
 
@@ -216,7 +216,7 @@ function kept(h: block, fd: handle, named: int): handle {
   return fd
 }
 
-function lockRange(h: block, path: text, at: int, size: int, exclusive: int): int {
+function lockRange(h: block, path: text, at: int, size: number, exclusive: int): int {
   const recording = rt_job.active(h) != 0
   const actual = recording && load(load(h + rt_journal.STATE) + rt_journal.SIMULATION) != 0 ? 0 : !plain(path) ? -2 : at < 0 || size <= 0 || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.lockRange(h, path + layout.TEXT, at, size, exclusive)
   const fd = recording ? rt_journal.lockResult(h, path, at, size, exclusive, actual) : actual
@@ -242,7 +242,7 @@ function held(h: block, path: text): int {
   return cell == 0 ? 0 : 1
 }
 
-function unlock(h: block, fd: int): int {
+function unlock(h: block, fd: handle): int {
   let cell = load(h + layout.LOCKS)
   while (cell != 0 && load(cell) != fd) {
     cell = load(cell + 8)
@@ -261,11 +261,11 @@ function lstat(h: block, path: text): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.lstat(h, path + layout.TEXT)
 }
 
-function chmod(h: block, path: text, bits: int): int {
+function chmod(h: block, path: text, bits: number): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.chmod(h, path + layout.TEXT, bits)
 }
 
-function truncate(h: block, path: text, size: int): int {
+function truncate(h: block, path: text, size: number): int {
   return !plain(path) ? -2 : size < 0 || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.truncate(h, path + layout.TEXT, size)
 }
 

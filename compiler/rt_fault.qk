@@ -28,7 +28,7 @@ function sp(): int {
   return 0
 }
 
-function stack(h: block, size: int): int {
+function stack(h: block, size: number): int {
   const bytes = size > 0 && size < layout.STACK_BYTES ? size : layout.STACK_BYTES
   store(h + layout.STACK_LOW, load(h + layout.FLOOR) - bytes + layout.FAULT_STACK)
   return h
@@ -68,7 +68,7 @@ function described(line: int, number: int, address: int, pc: int): int {
   return worded(line, size, literal(")"))
 }
 
-function struck(h: block, line: block, size: int, pc: int, sp: int): int {
+function struck(h: block, line: block, size: number, pc: int, sp: int): int {
   if (load(h + rt_arena.TEAM) > 0 || handler(h) != 0) {
     return raise(h, rt_text.from(h, line, size), pc, sp)
   }
@@ -90,13 +90,13 @@ function written(h: int, line: int, size: int, pc: int, sp: int, joint: int): in
   return rt_os.leave(70)
 }
 
-function worded(line: int, size: int, text: text): int {
+function worded(line: int, size: number, text: text): int {
   const length = load(text + layout.LENGTH)
   rt_bytes.copy(line + size, text + layout.TEXT, length)
   return size + length
 }
 
-function counted(line: int, size: int, value: int): int {
+function counted(line: int, size: number, value: int): int {
   let digits = 1
   let rest = value / 10
   while (rest != 0) {
@@ -111,7 +111,7 @@ function counted(line: int, size: int, value: int): int {
   return size + digits
 }
 
-function hexed(line: block, size: int, value: int): int {
+function hexed(line: block, size: number, value: int): int {
   let digits = 1
   let rest = value >> 4 & 0x0fffffffffffffff
   while (rest != 0) {
@@ -129,7 +129,7 @@ function hexed(line: block, size: int, value: int): int {
   return size + digits + 2
 }
 
-function entered(h: block, what: text, status: int): int {
+function entered(h: block, what: text, status: number): int {
   if (h == 0) {
     return 0
   }
@@ -140,7 +140,7 @@ function entered(h: block, what: text, status: int): int {
   return 0
 }
 
-function nested(h: block, what: text, status: int): int {
+function nested(h: block, what: text, status: number): int {
   rt_screen.bare(h)
   rt_os.bare(2, what + layout.TEXT, load(what + layout.LENGTH))
   rt_os.bare(2, literal("\n") + layout.TEXT, 1)

@@ -18,7 +18,7 @@ function state(h: block): int {
   return current
 }
 
-function consoleBuffer(h: block, size: int): int {
+function consoleBuffer(h: block, size: number): int {
   const cell = state(h) + CONSOLE_BUFFER
   if (load(cell) == 0) {
     store(cell, rt_heap.alloc(h, size))
@@ -71,7 +71,7 @@ function line(h: block): int {
   }
 }
 
-function query(fd: int, cell: int, linux: bool, set: bool): int {
+function query(fd: handle, cell: int, linux: bool, set: bool): int {
   let result = -4
   while (result == -4) {
     result = syscall(linux ? 0x1d0010 : 54, fd, linux ? (set ? 0x5410 : 0x540f) : (set ? 0x80047476 : 0x40047477), cell, 0, 0, 0)
@@ -79,7 +79,7 @@ function query(fd: int, cell: int, linux: bool, set: bool): int {
   return result
 }
 
-function reclaim(fd: int, cell: block, linux: bool): int {
+function reclaim(fd: handle, cell: block, linux: bool): int {
   const own = syscall(linux ? 0x9b0079 : 81, 0, 0, 0, 0, 0, 0)
   const previous = load(cell) & 0xffffffff
   if (own <= 0) {
@@ -145,7 +145,7 @@ function show(h: block, prompt: text): int {
   return saved
 }
 
-function connecting(h: block, prompt: text, host: int, port: int, limit: int): int {
+function connecting(h: block, prompt: text, host: int, port: int, limit: number): int {
   let saved = rt_journal.hidden(h)
   if (saved == 0) {
     if (asking(h) == 0) {
@@ -328,7 +328,7 @@ function heard(h: block): int {
   return 0
 }
 
-function keys(h: block, limit: int): int {
+function keys(h: block, limit: number): int {
   const state = rt_screen.state(h)
   if (load(state + 16) == 0) {
     store(state + 16, CHUNK)

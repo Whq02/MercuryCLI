@@ -68,14 +68,14 @@ function byte(h: block, value: int): int {
   return rt_search.character(h, value)
 }
 
-function charAt(h: block, text: text, index: int): int {
+function charAt(h: block, text: text, index: number): int {
   if (index < 0 || index >= load(text + layout.LENGTH)) {
     return literal("")
   }
   return rt_search.character(h, load8(text + layout.TEXT + index))
 }
 
-function at(h: block, text: text, index: int): int {
+function at(h: block, text: text, index: number): int {
   const length = load(text + layout.LENGTH)
   const place = index < 0 ? index + length : index
   if (place < 0 || place >= length) {

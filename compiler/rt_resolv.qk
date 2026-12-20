@@ -109,7 +109,7 @@ function address(at: int, end: int): int {
   return -1
 }
 
-function contents(h: block, first: int, second: int, size: int): int {
+function contents(h: block, first: int, second: int, size: number): int {
   const path = rt_text.make(h, size)
   store(path + layout.TEXT, first)
   store(path + layout.TEXT + 8, second)

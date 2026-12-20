@@ -8,7 +8,7 @@ const FULL = -11
 const LIVE = -1
 const MOST = 0x7fffffff
 
-function run(h: block, command: text, limit: int, vars: int, confined: int, keep: bool): int {
+function run(h: block, command: text, limit: number, vars: int, confined: int, keep: bool): int {
   if (limit < 1) {
     return keep ? blank(h, EXPIRED) : EXPIRED
   }
@@ -45,7 +45,7 @@ function collect(h: block, child: block, wait: int, first: bool): int {
   return got == EXPIRED ? 0 : 1
 }
 
-function conclude(h: block, child: block, limit: int, keep: bool): int {
+function conclude(h: block, child: block, limit: number, keep: bool): int {
   if (child < 0) {
     return child
   }
@@ -107,12 +107,12 @@ function settled(h: block, id: int, child: block, result: int): int {
   return release(h, child, result)
 }
 
-function read(h: block, id: int, limit: int): int {
+function read(h: block, id: int, limit: number): int {
   const child = held(h, id)
   return child < 0 ? again(h, id, limit < 0) : settled(h, id, child, readChild(h, borrow(child), limit))
 }
 
-function readChild(h: block, child: block, limit: int): int {
+function readChild(h: block, child: block, limit: number): int {
   if (limit < 0) {
     return EXPIRED
   }
@@ -134,7 +134,7 @@ function readChild(h: block, child: block, limit: int): int {
   return code < 0 ? code : take(h, child, code)
 }
 
-function wait(h: block, id: int, limit: int): int {
+function wait(h: block, id: int, limit: number): int {
   const child = held(h, id)
   return child < 0 ? again(h, id, limit < 1) : settled(h, id, child, gather(h, borrow(child), limit))
 }
@@ -214,11 +214,11 @@ function begin(h: block, command: text, vars: map, confined: int): int {
   return child
 }
 
-function placed(text: block, size: int): int {
+function placed(text: block, size: number): int {
   return size < 4 || load8(text) != 0 || load8(text + 1) != 0 ? 0 : 3 + rt_bytes.strlen(text + 2)
 }
 
-function counted(at: block, size: int): int {
+function counted(at: block, size: number): int {
   let parts = 1
   for (let i = 1; i < size; i += 1) {
     if (load8(at + i) == 0) {
@@ -332,7 +332,7 @@ function hush(process: block): int {
   return 0
 }
 
-function gather(h: block, child: block, limit: int): int {
+function gather(h: block, child: block, limit: number): int {
   const process = load(child)
   hush(process)
   if (limit < 1) {
@@ -351,7 +351,7 @@ function gather(h: block, child: block, limit: int): int {
   return code < 0 ? code : take(h, child, code)
 }
 
-function next(h: block, process: int, begun: int, limit: int): int {
+function next(h: block, process: int, begun: int, limit: number): int {
   let got = EXPIRED
   let rest = left(h, begun, limit)
   while ((got > 0 || got == EXPIRED) && (limit == 0 || rest > 0)) {
@@ -368,7 +368,7 @@ function next(h: block, process: int, begun: int, limit: int): int {
   return got > 0 ? EXPIRED : got
 }
 
-function reap(h: block, child: block, begun: int, limit: int): int {
+function reap(h: block, child: block, begun: int, limit: number): int {
   const process = load(child)
   let exited = limit == 0 ? rt_os.ended(h, process, 0) : 0
   let rest = left(h, begun, limit)
@@ -388,7 +388,7 @@ function reap(h: block, child: block, begun: int, limit: int): int {
   return code
 }
 
-function left(h: block, begun: int, limit: int): int {
+function left(h: block, begun: int, limit: number): int {
   const rest = limit - (rt_os.steady(h) - begun) / 1000000
   return rest < MOST ? rest : MOST
 }
@@ -397,7 +397,7 @@ function waiting(child: block): bool {
   return load(load(child + 8) + layout.LENGTH) > 0 || load(load(child + 16) + layout.LENGTH) > 0
 }
 
-function take(h: block, child: block, code: int): int {
+function take(h: block, child: block, code: number): int {
   const empty = rt_text.make(h, 0)
   const outs = load(child + 8)
   const errs = load(child + 16)
@@ -414,14 +414,14 @@ function take(h: block, child: block, code: int): int {
   return packed
 }
 
-function blank(h: block, code: int): int {
+function blank(h: block, code: number): int {
   const empty = rt_text.make(h, 0)
   const packed = pack(h, code, empty, empty)
   rt_share.lose(h, empty)
   return packed
 }
 
-function pack(h: block, code: int, out: text, err: text): int {
+function pack(h: block, code: number, out: text, err: text): int {
   const first = load(out + layout.LENGTH)
   const second = load(err + layout.LENGTH)
   const packed = rt_text.make(h, 16 + first + second)
@@ -437,7 +437,7 @@ function pid(h: block, id: int): int {
   return child < 0 ? 0 : rt_os.pid(load(child))
 }
 
-function signal(h: block, pid: int, name: text): int {
+function signal(h: block, pid: handle, name: text): int {
   if (pid == 0 || pid == -1 || pid < -0x7fffffff || pid > 0x7fffffff) {
     return 0
   }

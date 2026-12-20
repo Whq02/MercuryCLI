@@ -70,12 +70,12 @@ function begin(): int {
   return h
 }
 
-function alloc(h: block, size: int): block {
+function alloc(h: block, size: number): block {
   if (load(h + HANDOFF) != 0) trimIdle(h)
   return clearedBlock(h, size)
 }
 
-function clearedBlock(h: block, size: int): block {
+function clearedBlock(h: block, size: number): block {
   const total = (size + 15) & -8
   if ((size - 1 | total | (SMALL - total)) >= 0) {
     const bin = load(h + layout.SHELF) + total
@@ -98,7 +98,7 @@ function clearedBlock(h: block, size: int): block {
   return grow(h, size, 1)
 }
 
-function spare(h: block, size: int): block {
+function spare(h: block, size: number): block {
   if (load(h + HANDOFF) != 0) trimIdle(h)
   const total = (size + 15) & -8
   if ((size - 1 | total | (SMALL - total)) < 0) {
@@ -117,7 +117,7 @@ function spare(h: block, size: int): block {
   return block
 }
 
-function grow(h: block, size: int, zero: int): int {
+function grow(h: block, size: number, zero: int): int {
   const total = sized(size)
   if ((size | total) < 0 || total >= WIDE) {
     return rt_fail.stop(4)
@@ -162,7 +162,7 @@ function detach(base: block) {
   store(base + BACK, 0)
 }
 
-function newSpan(h: block, total: int, bin: slot): int {
+function newSpan(h: block, total: number, bin: slot): int {
   const compact = total <= 2048
   const pool = h + (compact ? EMPTY_SMALL : EMPTY_LARGE)
   let base = load(pool)
@@ -178,7 +178,7 @@ function newSpan(h: block, total: int, bin: slot): int {
   return base
 }
 
-function takeSpan(h: block, total: int, bin: int, zero: int): int {
+function takeSpan(h: block, total: number, bin: int, zero: int): int {
   const head = load(bin)
   const base = head != 0 ? head : newSpan(h, total, bin)
   const block = load(base + FREE)
@@ -197,7 +197,7 @@ function takeSpan(h: block, total: int, bin: int, zero: int): int {
   return zero != 0 && at < load(base + WATER) ? clear(at + 8, total) : at + 8
 }
 
-function putSpan(h: block, ptr: slot, word: int, total: int): int {
+function putSpan(h: block, ptr: slot, word: int, total: number): int {
   const base = ptr - 8 - ((word & (SPANNED - 1)) >> OFFSET)
   const left = load(base + LIVE) - total
   store(base + LIVE, left)
@@ -216,7 +216,7 @@ function putSpan(h: block, ptr: slot, word: int, total: int): int {
   return 0
 }
 
-function carve(h: block, size: int): int {
+function carve(h: block, size: number): int {
   let at = load(h + CARVE)
   if (at + size > load(h + CARVE_END)) {
     const chunk = fit(h, COMPACT + size, CARVED)
@@ -297,7 +297,7 @@ function retire(h: block, first: int, last: block) {
   store(h + EMPTY_REGIONS, first)
 }
 
-function handoff(h: block, base: block, size: int) {
+function handoff(h: block, base: block, size: number) {
   const tail = load(h + HANDOFF)
   store(base + REGION_SIZE, size)
   store(base + LINK, tail == 0 ? base : load(tail + LINK))
@@ -341,7 +341,7 @@ function trimIdle(h: block): int {
   return pending(h)
 }
 
-function region(h: block, total: int): int {
+function region(h: block, total: number): int {
   if (total >= MAPS) {
     const base = fresh(total)
     store(h + layout.SPENT, load(h + layout.SPENT) + total)
@@ -357,11 +357,11 @@ function region(h: block, total: int): int {
   return slab + 8
 }
 
-function span(size: int): int {
+function span(size: number): int {
   return size == 0 ? 16 : (size + 15) & -8
 }
 
-function sized(size: int): int {
+function sized(size: number): int {
   const exact = span(size)
   return exact > SMALL && exact < MAPS ? rounded(exact) : exact
 }
@@ -383,7 +383,7 @@ function slot(total: number): int {
   return LARGE + ((shift - 7) * 4 + (total >> shift) - 4) * 8
 }
 
-function clear(block: int, total: int): int {
+function clear(block: int, total: number): int {
   const end = block + total - 8
   let at = block
   while (at < end) {
@@ -429,7 +429,7 @@ function file(h: block, ptr: block): int {
   return 0
 }
 
-function scratch(h: block, size: int): block {
+function scratch(h: block, size: number): block {
   return noted(h, alloc(h, size))
 }
 
@@ -470,12 +470,12 @@ function freed(h: block, ptr: block, value: int): int {
   return value
 }
 
-function fits(ptr: block, size: int): bool {
+function fits(ptr: block, size: number): bool {
   const word = load(ptr - 8)
   return span(size) <= word - (word & -WIDE)
 }
 
-function resize(h: block, ptr: block, old: int, size: int): block {
+function resize(h: block, ptr: block, old: int, size: number): block {
   if (size <= old || fits(ptr, size)) {
     return size < 0 ? rt_fail.stop(4) : ptr
   }
@@ -484,7 +484,7 @@ function resize(h: block, ptr: block, old: int, size: int): block {
   return out
 }
 
-function regrow(h: block, list: list, old: int, size: int): block {
+function regrow(h: block, list: list, old: int, size: number): block {
   const ptr = load(list + layout.DATA)
   const inline = ptr == list + layout.ITEMS
   if (size <= old || (inline ? fits(list, layout.ITEMS + size) : fits(ptr, size))) {
@@ -497,7 +497,7 @@ function regrow(h: block, list: list, old: int, size: int): block {
   return out
 }
 
-function trim(h: block, ptr: block, old: int, size: int): block {
+function trim(h: block, ptr: block, old: int, size: number): block {
   const word = load(ptr - 8)
   const born = word & -WIDE
   const slack = word - born - sized(size)
@@ -524,13 +524,13 @@ function unbox(value: int): int {
   return load(value + layout.FIELDS)
 }
 
-function fresh(size: int): int {
+function fresh(size: number): int {
   charge(heap(), size)
   const got = rt_os.reserve(size)
   return got == 0 ? rt_fail.stop(4) : got
 }
 
-function charge(h: block, size: int): int {
+function charge(h: block, size: number): int {
   if (size > load(h + layout.CAP) - load(h + layout.HELD)) {
     while (size > room(h)) {
       if (trimIdle(h) == 0 && size > room(h)) return full(h, size)
@@ -540,7 +540,7 @@ function charge(h: block, size: int): int {
   return 0
 }
 
-function fit(h: block, need: int, most: int): int {
+function fit(h: block, need: number, most: number): int {
   let left = room(h) & -STEP
   while (left < need && trimIdle(h) != 0) {
     left = room(h) & -STEP
@@ -622,7 +622,7 @@ function tell(text: text): int {
   return rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH))
 }
 
-function full(h: block, size: int): int {
+function full(h: block, size: number): int {
   rt_fault.entered(h, literal("out of memory"), 71)
   const cap = load(h + layout.CAP)
   if (cap == NONE || rt_fault.handler(h) != 0 || load(h + rt_arena.TEAM) > 0) {

@@ -1,11 +1,11 @@
-function make(h: block, size: int): text {
+function make(h: block, size: number): text {
   const out: text = rt_heap.alloc(h, layout.TEXT + size + 1)
   store(out + layout.SHAPE, h + layout.STRING_SHAPE)
   store(out + layout.LENGTH, size)
   return out
 }
 
-function from(h: block, ptr: block, size: int): text {
+function from(h: block, ptr: block, size: number): text {
   const out = make(h, size)
   rt_bytes.copy(out + layout.TEXT, ptr, size)
   return out
@@ -110,7 +110,7 @@ function differ(left: text, right: text): int {
   return left == 0 || right == 0 ? left - right : compare(left, right)
 }
 
-function clip(index: int, size: int): int {
+function clip(index: number, size: number): int {
   const at = index < 0 ? index + size : index
   if (at < 0) {
     return 0
@@ -155,7 +155,7 @@ function bytes(h: block, text: text, start: int, end: int): list {
   return out
 }
 
-function replaceCodes(list: list, text: text, count: int): int {
+function replaceCodes(list: list, text: text, count: number): int {
   if (count <= 0) { return 1 }
   if (load(list + layout.SHARED) != 0 || count > load(list + layout.LENGTH) || count > load(text + layout.LENGTH)) {
     return 0
@@ -164,7 +164,7 @@ function replaceCodes(list: list, text: text, count: int): int {
   return 1
 }
 
-function expand(data: block, from: block, count: int) {
+function expand(data: block, from: block, count: number) {
   let i = 0
   while (i <= count - 8) {
     const dst = data + i * 8
@@ -313,7 +313,7 @@ function jsonEscape(c: int): int {
   return c == 10 ? 110 : c == 9 ? 116 : c == 13 ? 114 : c == 8 ? 98 : c == 12 ? 102 : 0
 }
 
-function jsonWidth(text: text, base: block, length: int): int {
+function jsonWidth(text: text, base: block, length: number): int {
   let size = length + 2
   let i = 0
   while (i < length) {

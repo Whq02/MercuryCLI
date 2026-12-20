@@ -25,7 +25,7 @@ function secret(h: block, n: int): int {
   return draw
 }
 
-function connected(h: block, n: int, fd: int): int {
+function connected(h: block, n: int, fd: handle): int {
   const native = rt_network.connection(h, fd)
   if (native < 0) { return rt_fail.stop(13) }
   const draw = protectedBytes(h, n)

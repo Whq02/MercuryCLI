@@ -1,8 +1,8 @@
-function at(h: block, text: text, index: int): int {
+function at(h: block, text: text, index: number): int {
   return character(h, code(text, index))
 }
 
-function code(text: text, index: int): int {
+function code(text: text, index: number): int {
   if (index < 0 || index >= load(text + layout.LENGTH)) {
     return rt_fail.bounds(index, load(text + layout.LENGTH))
   }
@@ -39,7 +39,7 @@ function find(text: text, part: text): int {
   return findFrom(text, part, 0)
 }
 
-function startsAt(text: text, prefix: text, index: int): int {
+function startsAt(text: text, prefix: text, index: number): int {
   const size = load(prefix + layout.LENGTH)
   const start = index > 0 ? index : 0
   if (size == 0 || size <= load(text + layout.LENGTH) - start && rt_bytes.compare(text + layout.TEXT + start, prefix + layout.TEXT, size) == 0) {
@@ -48,7 +48,7 @@ function startsAt(text: text, prefix: text, index: int): int {
   return 0
 }
 
-function findFrom(text: text, part: text, index: int): int {
+function findFrom(text: text, part: text, index: number): int {
   const size = load(part + layout.LENGTH)
   const length = load(text + layout.LENGTH)
   const last = length - size
@@ -116,7 +116,7 @@ function findFrom(text: text, part: text, index: int): int {
   return -1
 }
 
-function findLast(text: text, part: text, index: int): int {
+function findLast(text: text, part: text, index: number): int {
   const size = load(part + layout.LENGTH)
   const length = load(text + layout.LENGTH)
   let i = index > 0 ? index : 0
@@ -133,7 +133,7 @@ function findLast(text: text, part: text, index: int): int {
   return back < 0 ? -1 : i - back
 }
 
-function twoWay(base: block, length: int, needle: block, size: int, from: int, step: number): int {
+function twoWay(base: block, length: number, needle: block, size: number, from: int, step: number): int {
   const up = suffix(needle, size, 1, step)
   const down = suffix(needle, size, -1, step)
   const pick = up >> 32 > down >> 32 ? up : down
@@ -168,7 +168,7 @@ function twoWay(base: block, length: int, needle: block, size: int, from: int, s
   return -1
 }
 
-function suffix(needle: block, size: int, order: number, step: number): int {
+function suffix(needle: block, size: number, order: number, step: number): int {
   let ms = -1
   let j = 0
   let k = 1

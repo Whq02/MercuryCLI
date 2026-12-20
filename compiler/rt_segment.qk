@@ -334,7 +334,7 @@ function note(r: block, ticks: int, from: int, to: int, id: int) {
   }
 }
 
-function exit(status: int): int {
+function exit(status: number): int {
   report(heap())
   return rt_os.leave(status)
 }

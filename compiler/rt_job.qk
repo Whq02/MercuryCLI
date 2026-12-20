@@ -167,7 +167,7 @@ function queue(pair: block, task: block): int {
   return 0
 }
 
-function frame(h: block, code: int, words: number, parent: int): int {
+function frame(h: block, code: number, words: number, parent: int): int {
   const bytes = layout.JOB_FRAME + words * 8
   const depth = (parent == 0 ? 0 : load(parent - 16)) + bytes
   if (depth > layout.STACK_BYTES) {
@@ -294,7 +294,7 @@ function registry(h: block): int {
   return load(load(h + STATE) + SHAPES)
 }
 
-function begin(h: block, args: list, program: int, code: int, words: int, namedRoots: int, shapes: int): int {
+function begin(h: block, args: list, program: int, code: number, words: int, namedRoots: int, shapes: int): int {
   let input = args
   const first = load(args + layout.LENGTH) == 0 ? 0 : rt_list.get(args, 0)
   const simulate = first != 0 && rt_text.alike(first, literal("--simulate")) != 0
@@ -353,7 +353,7 @@ function parked(task: block): bool {
   return record != 0 && load(record + KIND) != 0
 }
 
-function arguments(f: int, child: block, count: int): int {
+function arguments(f: int, child: block, count: number): int {
   let i = count
   while (i > 0) {
     i -= 1
@@ -362,19 +362,19 @@ function arguments(f: int, child: block, count: int): int {
   return 0
 }
 
-function enter(h: block, f: int, code: int, count: int, words: int, pc: int): int {
+function enter(h: block, f: int, code: number, count: number, words: int, pc: int): int {
   const child = frame(h, code, words, f)
   arguments(f, child, count)
   store(load(load(h + STATE) + CURRENT) + FRAME, child)
   return again(h, f, pc)
 }
 
-function call(h: block, f: int, word: int, count: int, pc: int): int {
+function call(h: block, f: int, word: int, count: number, pc: int): int {
   const packed = -1 - word
   return enter(h, f, packed & 0xffffff, count, packed >> 24, pc)
 }
 
-function launch(h: block, f: int, code: int, count: int, words: int, gives: int, heaps: int, pc: int): int {
+function launch(h: block, f: int, code: number, count: number, words: int, gives: int, heaps: int, pc: int): int {
   const parent = load(load(h + STATE) + CURRENT)
   const child = frame(h, code, words, 0)
   arguments(f, child, count)
@@ -409,7 +409,7 @@ function disown(h: block, task: block): int {
   return 0
 }
 
-function named(h: block, f: int, code: int, count: int, words: int, gives: int, heaps: int, site: int, pc: int): int {
+function named(h: block, f: int, code: number, count: number, words: int, gives: int, heaps: int, site: int, pc: int): int {
   if (load(load(h + STATE) + SIMULATION) != 0) return rt_simulation.refuse(h, literal("nested record"))
   const key = pop(f)
   const path = pop(f)
@@ -480,7 +480,7 @@ function worded(state: block, shape: int): int {
   return 0
 }
 
-function listed(allowed: text, text: block, size: int): bool {
+function listed(allowed: text, text: block, size: number): bool {
   const room = load(allowed + layout.LENGTH)
   const from = allowed + layout.TEXT
   for (let at = 0; at + size + 2 <= room; at += 1) {
@@ -1471,7 +1471,7 @@ function parks(h: block, operation: int, a: int, b: int): bool {
   return false
 }
 
-function park(h: block, state: block, kind: int, handle: int, limit: int, operation: int, a: int, b: int): bool {
+function park(h: block, state: block, kind: number, handle: int, limit: number, operation: int, a: int, b: int): bool {
   const task = load(state + CURRENT)
   let record = load(task + PARK)
   if (record == 0) {
@@ -1495,7 +1495,7 @@ function park(h: block, state: block, kind: int, handle: int, limit: int, operat
   return true
 }
 
-function borrowsChild(kind: int, operation: int): bool {
+function borrowsChild(kind: number, operation: int): bool {
   return kind == OUTPUT || (kind == PROCESS && (operation & layout.OPERATION) == 38)
 }
 
@@ -1616,7 +1616,7 @@ function aside(h: block): bool {
   return state != 0 && load(state + ASIDE) != 0 && load(state + HOLD) == 0
 }
 
-function slice(h: block, ms: int): int {
+function slice(h: block, ms: number): int {
   rt_journal.spilled(h)
   if (!aside(h)) {
     return ms

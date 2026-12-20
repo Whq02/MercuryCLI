@@ -60,7 +60,7 @@ function guarded(h: block): int {
   return 0
 }
 
-function fetch(h: block, dir: handle, path: block, cut: int, most: int, guard: block): int {
+function fetch(h: block, dir: handle, path: block, cut: int, most: number, guard: block): int {
   return rt_safeopen.fetch(h, 0, dir, path + cut, most)
 }
 

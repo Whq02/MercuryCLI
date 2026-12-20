@@ -63,7 +63,7 @@ function reading(word: int, fd: int, ms: int): int fails TimedOut | Closed {
   fail Closed { fd }
 }
 
-function sending(word: int, fd: int): int fails Closed {
+function sending(word: int, fd: handle): int fails Closed {
   fail Closed { fd }
 }
 

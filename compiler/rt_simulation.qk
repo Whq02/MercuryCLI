@@ -103,7 +103,7 @@ function unrecorded(h: block, call: int): int {
   return refuse(h, literal(" outside record"))
 }
 
-function request(h: block, j: block, past: int, frame: block, size: int): bool {
+function request(h: block, j: block, past: int, frame: block, size: number): bool {
   const state = load(j + rt_journal.SIMULATION)
   const index = load(state + STEP) + 1
   store(state + STEP, index)

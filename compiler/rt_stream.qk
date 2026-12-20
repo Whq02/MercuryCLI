@@ -1,4 +1,4 @@
-function send(fd: handle, ptr: block, size: int): int {
+function send(fd: handle, ptr: block, size: number): int {
   let done = 0
   while (done < size) {
     const wrote = rt_os.write(fd, ptr + done, size - done)

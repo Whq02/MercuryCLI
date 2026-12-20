@@ -20,7 +20,7 @@ function scale(a: int, by: number, extra: int) {
   }
 }
 
-function power(a: int, base: number, count: int) {
+function power(a: int, base: number, count: number) {
   const step = base == 2 ? 29 : 9
   let left = count
   while (left >= step) {
@@ -189,7 +189,7 @@ function parse(h: block, text: text): int {
   return sign | (((e + 1022) << 52) + m)
 }
 
-function put(end: int, value: int, size: int, dot: int): int {
+function put(end: int, value: int, size: number, dot: int): int {
   let at = end
   let rest = value
   for (let i = 0; i < size || rest > 0; i += 1) {

@@ -331,7 +331,7 @@ function walk(h: block, linux: int, root: text, relative: text, name: block, kee
   return fd
 }
 
-function parts(text: block, size: int, keep: int): bool {
+function parts(text: block, size: number, keep: int): bool {
   if (size == 0) {
     return keep == 0
   }
@@ -349,7 +349,7 @@ function parts(text: block, size: int, keep: int): bool {
   return true
 }
 
-function allowed(at: block, size: int): bool {
+function allowed(at: block, size: number): bool {
   if (size == 0 || (load8(at) == 46 && (size == 1 || (size == 2 && load8(at + 1) == 46)))) {
     return false
   }
@@ -506,7 +506,7 @@ function stowed(h: block, linux: int, fd: handle): bool {
   return where < 0 || hidden(h, where + layout.TEXT, load(where + layout.LENGTH))
 }
 
-function hidden(h: block, path: block, size: int): bool {
+function hidden(h: block, path: block, size: number): bool {
   const pair = rt_heap.noted(h, rt_posixstore.under(h, path, 0)) + layout.TEXT
   for (let at = 0; at + 21 <= size; at += 1) {
     let matched = 0
@@ -616,7 +616,7 @@ function same(h: block, linux: int, fd: handle, found: block): bool {
   return opened >= 0 && sole(h, linux, opened) && device(linux, opened) == device(linux, found) && inode(linux, opened) == inode(linux, found)
 }
 
-function metadata(dir: handle, name: block, flags: int, mask: int, facts: block): int {
+function metadata(dir: handle, name: block, flags: number, mask: number, facts: block): int {
   const status = retry(LINUX_STATX, dir, name, flags, mask, facts)
   if (status != -38) {
     return status
@@ -772,7 +772,7 @@ function shelf(h: block, linux: int, at: block, cut: int): int {
   return again(h, linux, load(block + NEAR) - 1)
 }
 
-function fetch(h: block, linux: int, dir: handle, name: block, most: int): int {
+function fetch(h: block, linux: int, dir: handle, name: block, most: number): int {
   const fd = retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, dir, name, linux == 0 ? MAC_READ : LINUX_READ, 0, 0)
   if (fd < 0) {
     return rt_files.AGAIN
@@ -906,7 +906,7 @@ function abroad(h: block, linux: int, path: text, whole: bool): bool {
   return there >= 0 && where >= 0 && homeless(h, linux, there, where + layout.TEXT, load(where + layout.LENGTH))
 }
 
-function homeless(h: block, linux: int, there: block, path: block, size: int): bool {
+function homeless(h: block, linux: int, there: block, path: block, size: number): bool {
   const block = guard(h)
   if (marked(h, linux, there) || load(block + VAULT) != 0 && device(linux, there) == load(block + VAULT_DEVICE) && inode(linux, there) == load(block + VAULT_INODE) || hidden(h, path, size)) {
     return false
@@ -953,7 +953,7 @@ function alone(h: block, linux: int, found: block, dir: text, fd: handle): bool 
   return clear && (name == 0 || name == MISSING || name == NOT_FOLDER)
 }
 
-function joined(h: block, dir: block, size: int, name: block, length: int): block {
+function joined(h: block, dir: block, size: number, name: block, length: number): block {
   const path = rt_heap.scratch(h, size + length + 2)
   rt_bytes.copy(path, dir, size)
   store8(path + size, 47)
