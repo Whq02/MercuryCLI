@@ -50,16 +50,21 @@ function freeDestination(requested: string, cwd: string): string | null uses fil
   return kindOf(path) == "" ? path : null
 }
 
-function refusal(code: string, message: string, recovery: string, failures: changeSetContracts.ChangeSetMemberFailure[]): changeSetContracts.ChangeSetRefusal {
-  return { code, message, failures, recovery }
+function refusal(code: string, message: resultText.Words, recovery: resultText.Pair, failures: changeSetContracts.ChangeSetMemberFailure[]): changeSetContracts.ChangeSetRefusal {
+  const words = resultText.pair(message)
+  return { code, message: words.today, modelMessage: words.text, failures, recovery: recovery.today, modelRecovery: recovery.text }
+}
+
+function memberFailure(path: string, code: string, words: resultText.Pair): changeSetContracts.ChangeSetMemberFailure {
+  return { path, code, message: words.today, modelMessage: words.text }
 }
 
 function refusalWords(r: changeSetContracts.ChangeSetRefusal): resultText.Pair {
-  let lines = [resultText.compose([resultText.format(coverageResultWords.REFUSED, [["code", r.code]]), r.message])]
+  let lines = [resultText.compose([resultText.format(coverageResultWords.REFUSED, [["code", r.code]]), { today: r.message, text: r.modelMessage ?? r.message }])]
   for (const f of r.failures) {
     lines.push(resultText.compose([`  ${f.path}: [${f.code}] `, { today: f.message, text: f.modelMessage ?? f.message }]))
   }
-  lines.push(resultText.compose([coverageResultWords.NOT_WRITTEN, r.recovery]))
+  lines.push(resultText.compose([coverageResultWords.NOT_WRITTEN, { today: r.recovery, text: r.modelRecovery ?? r.recovery }]))
   return resultText.join(lines, "\n")
 }
 
@@ -209,10 +214,10 @@ function wellFormed(text: string): bool {
 
 function memberBoundsRefusal(members: changeSetContracts.ChangeSetMemberInput[]): changeSetContracts.ChangeSetRefusal | null {
   if (members.length == 0) {
-    return refusal("schema", "changes is empty — provide at least one file member", "Add one or more { file_path, expected_anchor, hunks or edits } members.", [])
+    return refusal("schema", changePlanResultWords.EMPTY, changePlanResultWords.EMPTY_NEXT, [])
   }
   if (members.length > changeSetContracts.CHANGESET_MAX_FILES) {
-    return refusal("bounds", `the set names ${members.length} files — the limit is ${changeSetContracts.CHANGESET_MAX_FILES} files per change set`, `Split the change into ${(members.length + changeSetContracts.CHANGESET_MAX_FILES - 1) / changeSetContracts.CHANGESET_MAX_FILES} sets of at most ${changeSetContracts.CHANGESET_MAX_FILES} files.`, [])
+    return refusal("bounds", resultText.format(changePlanResultWords.FILES, [["count", `${members.length}`], ["limit", `${changeSetContracts.CHANGESET_MAX_FILES}`]]), resultText.format(changePlanResultWords.FILES_NEXT, [["sets", `${(members.length + changeSetContracts.CHANGESET_MAX_FILES - 1) / changeSetContracts.CHANGESET_MAX_FILES}`], ["limit", `${changeSetContracts.CHANGESET_MAX_FILES}`]]), [])
   }
   let suppliedHunks = 0
   for (const m of members) {
@@ -221,59 +226,59 @@ function memberBoundsRefusal(members: changeSetContracts.ChangeSetMemberInput[])
       invalid = filesPath.controlCharacterPathRefusal(m.new_path)
     }
     if (invalid != null) {
-      return refusal("schema", invalid, "Use a regular file path.", [])
+      return refusal("schema", invalid, changePlanResultWords.PATH_NEXT, [])
     }
     if (m.op == "create") {
       const content = m.content ?? ""
       if (content.includes("\0")) {
-        return refusal("binary", `${m.file_path}: content contains NUL bytes`, "Create only text files.", [])
+        return refusal("binary", resultText.format(changePlanResultWords.NUL, [["path", `${m.file_path}`]]), changePlanResultWords.NUL_NEXT, [])
       }
       if (!wellFormed(content)) {
-        return refusal("encoding", `${m.file_path}: content cannot be encoded as UTF-8`, "Supply valid text.", [])
+        return refusal("encoding", resultText.format(changePlanResultWords.UTF8, [["path", `${m.file_path}`]]), changePlanResultWords.UTF8_NEXT, [])
       }
       continue
     }
     const op = m.op ?? "edit"
     const anchor = m.expected_anchor ?? ""
     if ((op == "move" || op == "delete") && !anchor.startsWith("fa:")) {
-      return refusal("schema", `${m.file_path}: ${op} needs a full-file anchor (fa:…)`, "Read the whole file and pass its fa:… anchor.", [])
+      return refusal("schema", resultText.format(changePlanResultWords.FULL, [["path", `${m.file_path}`], ["op", `${op}`]]), changePlanResultWords.FULL_NEXT, [])
     }
     const hunks = m.hunks ?? []
     const edits = m.edits ?? []
     const carried = hunks.length > 0 ? "hunks" : "edits"
     if (hunks.length > 0 && edits.length > 0) {
-      return refusal("schema", `${m.file_path}: hunks and edits are mutually exclusive — use one edit mode per member`, "Keep the hunks or the edits, not both.", [])
+      return refusal("schema", resultText.format(changePlanResultWords.MODE, [["path", `${m.file_path}`]]), changePlanResultWords.MODE_NEXT, [])
     }
     if (hunks.length > 0 && m.expected_anchor == null) {
-      return refusal("schema", `${m.file_path}: hunks address the lines of a read snapshot and need its expected_anchor — only exact-string edits go without one`, "Pass the anchor a Read of those lines returned, or send the change as edits.", [])
+      return refusal("schema", resultText.format(changePlanResultWords.ANCHOR, [["path", `${m.file_path}`]]), changePlanResultWords.ANCHOR_NEXT, [])
     }
     if (op == "delete" && (hunks.length > 0 || edits.length > 0)) {
-      return refusal("schema", `${m.file_path}: a delete member carries ${carried} — deleting a file discards its edits`, `Drop the ${carried} or split the edit into its own member.`, [])
+      return refusal("schema", resultText.format(changePlanResultWords.DELETE, [["path", `${m.file_path}`], ["carried", `${carried}`]]), resultText.format(changePlanResultWords.DELETE_NEXT, [["carried", `${carried}`]]), [])
     }
     if (op == "delete" && m.new_path != null) {
-      return refusal("schema", `${m.file_path}: a delete member carries new_path — delete and move are different ops`, "Use op \"move\" to rename, or drop new_path.", [])
+      return refusal("schema", resultText.format(changePlanResultWords.RENAME, [["path", `${m.file_path}`]]), changePlanResultWords.RENAME_NEXT, [])
     }
     if (op == "move" && (m.new_path ?? "") == "") {
-      return refusal("schema", `${m.file_path}: a move member needs new_path`, "Name the destination path.", [])
+      return refusal("schema", resultText.format(changePlanResultWords.NEW_PATH, [["path", `${m.file_path}`]]), changePlanResultWords.NEW_PATH_NEXT, [])
     }
     if (op == "edit" && m.new_path != null) {
-      return refusal("schema", `${m.file_path}: new_path is only meaningful on a move member`, "Set op: \"move\" or drop new_path.", [])
+      return refusal("schema", resultText.format(changePlanResultWords.NOT_MOVE, [["path", `${m.file_path}`]]), changePlanResultWords.NOT_MOVE_NEXT, [])
     }
     if (op == "edit" && hunks.length == 0 && edits.length == 0) {
-      return refusal("schema", `${m.file_path}: hunks and edits are empty — every edit member needs at least one hunk or edit`, "Drop the empty member or give it a hunk or an edit.", [])
+      return refusal("schema", resultText.format(changePlanResultWords.NO_EDITS, [["path", `${m.file_path}`]]), changePlanResultWords.NO_EDITS_NEXT, [])
     }
     for (let i = 0; i < edits.length; i += 1) {
       if (edits[i].old_string == "") {
-        return refusal("schema", `${m.file_path}: edit ${i + 1} has an empty old_string — use op "create" with content for a new file`, "Give the edit the text to replace, as the file spells it.", [])
+        return refusal("schema", resultText.format(changePlanResultWords.OLD, [["path", `${m.file_path}`], ["index", `${i + 1}`]]), changePlanResultWords.OLD_NEXT, [])
       }
     }
     if (hunks.length + edits.length > changeSetContracts.CHANGESET_MAX_HUNKS_PER_FILE) {
-      return refusal("bounds", `${m.file_path}: ${hunks.length + edits.length} ${carried} — the limit is ${changeSetContracts.CHANGESET_MAX_HUNKS_PER_FILE} ${carried} per file`, `Merge adjacent ${carried}${carried == "hunks" ? " into range hunks" : ""}, or split the file across two change sets.`, [])
+      return refusal("bounds", resultText.format(changePlanResultWords.PER_FILE, [["path", `${m.file_path}`], ["count", `${hunks.length + edits.length}`], ["kind", `${carried}`], ["limit", `${changeSetContracts.CHANGESET_MAX_HUNKS_PER_FILE}`]]), resultText.format(changePlanResultWords.PER_FILE_NEXT, [["kind", `${carried}`], ["suffix", `${carried == "hunks" ? " into range hunks" : ""}`]]), [])
     }
     suppliedHunks += hunks.length + edits.length
   }
   if (suppliedHunks > changeSetContracts.CHANGESET_MAX_HUNKS_TOTAL) {
-    return refusal("bounds", `the set carries ${suppliedHunks} hunks — the limit is ${changeSetContracts.CHANGESET_MAX_HUNKS_TOTAL} hunks per change set`, "Split the change into smaller sets.", [])
+    return refusal("bounds", resultText.format(changePlanResultWords.TOTAL, [["count", `${suppliedHunks}`], ["limit", `${changeSetContracts.CHANGESET_MAX_HUNKS_TOTAL}`]]), changePlanResultWords.TOTAL_NEXT, [])
   }
   return null
 }
@@ -285,9 +290,9 @@ function resolveMembers(members: changeSetContracts.ChangeSetMemberInput[], cwd:
     if (m.op == "create") {
       const canonical = freeDestination(m.file_path, cwd)
       if (canonical == null) {
-        failures.push({ path: m.file_path, code: "destination", message: "already exists — read it and send an edit instead" })
+        failures.push(memberFailure(m.file_path, "destination", changePlanResultWords.CREATE_EXISTS))
       } else if (canonical.endsWith(".ipynb")) {
-        failures.push({ path: m.file_path, code: "notebook", message: "Jupyter notebooks stay with the NotebookEdit tool" })
+        failures.push(memberFailure(m.file_path, "notebook", changePlanResultWords.USE_NOTEBOOK))
       } else {
         resolved.push({ member: m, canonical, destination: null })
       }
@@ -296,19 +301,19 @@ function resolveMembers(members: changeSetContracts.ChangeSetMemberInput[], cwd:
     const canonical = canonicalize(m.file_path, cwd)
     const kind = kindOf(canonical)
     if (kind == "") {
-      failures.push({ path: m.file_path, code: "missing", message: "file does not exist — use op \"create\" with content for a new file" })
+      failures.push(memberFailure(m.file_path, "missing", changePlanResultWords.NOT_FOUND))
     } else if (kind == "denied") {
-      failures.push({ path: m.file_path, code: "io", message: `unreadable — EACCES: permission denied, realpath '${canonical}'` })
+      failures.push(memberFailure(m.file_path, "io", resultText.format(changePlanResultWords.DENIED, [["path", `${canonical}`]])))
     } else if (kind == "folder") {
-      failures.push({ path: m.file_path, code: "directory", message: "path is a directory — ChangeSet edits text files" })
+      failures.push(memberFailure(m.file_path, "directory", changePlanResultWords.DIRECTORY))
     } else if (canonical.endsWith(".ipynb")) {
-      failures.push({ path: m.file_path, code: "notebook", message: "Jupyter notebooks stay with the NotebookEdit tool" })
+      failures.push(memberFailure(m.file_path, "notebook", changePlanResultWords.USE_NOTEBOOK))
     } else {
       resolved.push({ member: m, canonical, destination: null })
     }
   }
   if (failures.length > 0) {
-    return { resolved: [], refusal: refusal(failures[0].code, `${failures.length} member(s) name targets this tool does not own`, "Correct each named member, then re-plan the set.", failures) }
+    return { resolved: [], refusal: refusal(failures[0].code, resultText.format(changePlanResultWords.TARGETS, [["count", `${failures.length}`]]), changePlanResultWords.TARGETS_NEXT, failures) }
   }
   return { resolved, refusal: null }
 }
@@ -319,7 +324,7 @@ function destinationRefusal(mut resolved: Resolved[], cwd: string): changeSetCon
     const key = canonicalPathKey(r.canonical)
     const prior = seen.get(key)
     if (prior != null) {
-      return refusal("duplicate-path", `'${r.member.file_path}' and '${prior}' resolve to the same file — one member per file`, "Merge the two members into one member with disjoint hunks.", [])
+      return refusal("duplicate-path", resultText.format(changePlanResultWords.DUPLICATE, [["path", `${r.member.file_path}`], ["other", `${prior}`]]), changePlanResultWords.DUPLICATE_NEXT, [])
     }
     seen.set(key, r.member.file_path)
   }
@@ -332,19 +337,19 @@ function destinationRefusal(mut resolved: Resolved[], cwd: string): changeSetCon
     const newPath = r.member.new_path ?? ""
     const canonicalDest = freeDestination(newPath, cwd)
     if (canonicalDest == null) {
-      return refusal("destination", `${r.member.file_path}: move destination '${newPath}' already exists — nothing is overwritten by a move`, "Pick a free destination path, or delete the existing file first (explicitly).", [])
+      return refusal("destination", resultText.format(changePlanResultWords.OCCUPIED, [["path", `${r.member.file_path}`], ["dest", `${newPath}`]]), changePlanResultWords.OCCUPIED_NEXT, [])
     }
     if (canonicalDest.endsWith(".ipynb")) {
-      return refusal("destination", `${r.member.file_path}: move destination '${newPath}' is a notebook path — notebooks stay with NotebookEdit`, "Pick a non-notebook destination.", [])
+      return refusal("destination", resultText.format(changePlanResultWords.NOTEBOOK, [["path", `${r.member.file_path}`], ["dest", `${newPath}`]]), changePlanResultWords.NOTEBOOK_NEXT, [])
     }
     const destKey = canonicalPathKey(canonicalDest)
     const collides = seen.get(destKey)
     if (collides != null) {
-      return refusal("destination", `${r.member.file_path}: move destination collides with member '${collides}'`, "A destination cannot also be an edited/deleted source in the same set.", [])
+      return refusal("destination", resultText.format(changePlanResultWords.COLLISION, [["path", `${r.member.file_path}`], ["member", `${collides}`]]), changePlanResultWords.COLLISION_NEXT, [])
     }
     const priorDest = destinations.get(destKey)
     if (priorDest != null) {
-      return refusal("destination", `'${r.member.file_path}' and '${priorDest}' move to the same destination`, "Give each move its own destination.", [])
+      return refusal("destination", resultText.format(changePlanResultWords.SAME, [["path", `${r.member.file_path}`], ["other", `${priorDest}`]]), changePlanResultWords.SAME_NEXT, [])
     }
     destinations.set(destKey, r.member.file_path)
     resolved[i].destination = canonicalDest
@@ -361,7 +366,7 @@ function destinationRefusal(mut resolved: Resolved[], cwd: string): changeSetCon
     let parent = paths.dirname(system, file)
     while (parent != paths.dirname(system, parent)) {
       if (all.has(parent)) {
-        return refusal("destination", `${requested} needs ${parent} as a directory and as a file`, "Choose separate paths.", [])
+        return refusal("destination", resultText.format(changePlanResultWords.PARENT, [["path", `${requested}`], ["parent", `${parent}`]]), changePlanResultWords.PARENT_NEXT, [])
       }
       parent = paths.dirname(system, parent)
     }
@@ -370,7 +375,7 @@ function destinationRefusal(mut resolved: Resolved[], cwd: string): changeSetCon
 }
 
 function sizeRefusal(file: string): changeSetContracts.ChangeSetRefusal {
-  return refusal("bounds", `the set stages more than ${changeSetContracts.CHANGESET_MAX_STAGED_BYTES / 1000000}MB of content (at ${file})`, "Split the change into smaller sets, or edit the largest file with the Edit tool directly.", [])
+  return refusal("bounds", resultText.format(changePlanResultWords.LIMIT, [["limit", `${changeSetContracts.CHANGESET_MAX_STAGED_BYTES / 1000000}`], ["file", `${file}`]]), changePlanResultWords.LIMIT_NEXT, [])
 }
 
 function refused(r: changeSetContracts.ChangeSetRefusal): changeSetContracts.ChangeSetPlanResult {
@@ -435,12 +440,12 @@ function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: 
     try {
       raw = files.read(canonical)
     } catch (e: files.NotFound | files.Denied) {
-      failures.push({ path: member.file_path, code: "io", message: `unreadable — ENOENT: no such file or directory, open '${canonical}'` })
+      failures.push(memberFailure(member.file_path, "io", resultText.format(changePlanResultWords.MISSING, [["path", `${canonical}`]])))
       continue
     }
     const encoding = syncFileRead.detectEncodingOf(raw)
     if (encoding == "utf8" && raw.slice(0, 4096).includes("\0")) {
-      failures.push({ path: member.file_path, code: "binary", message: "content is binary (NUL bytes) — ChangeSet edits text files only; binary edits have no text owner" })
+      failures.push(memberFailure(member.file_path, "binary", changePlanResultWords.BINARY))
       continue
     }
     if (encoding == "utf16le" || !utf8.valid(raw)) {
@@ -549,7 +554,7 @@ function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: 
     }
     const diskContent = filesFile.preserveUntouchedLineEndings(raw, plannedContent, lineEndings, endingChanges)
     if (!utf8.valid(diskContent)) {
-      failures.push({ path: member.file_path, code: "encoding", message: "The result cannot be encoded as UTF-8. Supply valid text." })
+      failures.push(memberFailure(member.file_path, "encoding", changePlanResultWords.INVALID))
       continue
     }
     stagedBytes += raw.length + diskContent.length
@@ -583,7 +588,7 @@ function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: 
     originalContentByPath.set(canonical, content)
   }
   if (failures.length > 0) {
-    return refused(refusal(failures[0].code, `${failures.length} of ${members.length} member(s) failed preflight — the whole set is refused`, "Fix every named member (re-read for fresh anchors where stale), then re-plan. The valid subset was NOT written.", failures))
+    return refused(refusal(failures[0].code, resultText.format(changePlanResultWords.PREFLIGHT, [["count", `${failures.length}`], ["total", `${members.length}`]]), changePlanResultWords.PREFLIGHT_NEXT, failures))
   }
   targets.sort((a, b) => a.canonicalPath < b.canonicalPath ? -1 : a.canonicalPath > b.canonicalPath ? 1 : 0)
   let diffBudgetLeft = changeSetContracts.CHANGESET_MAX_DIFF_LINES

@@ -1,0 +1,113 @@
+const EMPTY: resultText.Pair = { today: "changes is empty — provide at least one file member", text: "`changes` is empty. Supply one or more file members." }
+
+const EMPTY_NEXT: resultText.Pair = { today: "Add one or more { file_path, expected_anchor, hunks or edits } members.", text: "Add one or more `{ file_path, expected_anchor, hunks or edits }` members." }
+
+const FILES: resultText.Pair = { today: "the set names {count} files — the limit is {limit} files per change set", text: "Files in this set: {count}. Maximum per change set: {limit}." }
+
+const FILES_NEXT: resultText.Pair = { today: "Split the change into {sets} sets of at most {limit} files.", text: "Split the change into {sets} sets of {limit} files or less." }
+
+const PATH_NEXT: resultText.Pair = { today: "Use a regular file path.", text: "Use a regular file path." }
+
+const NUL: resultText.Pair = { today: "{path}: content contains NUL bytes", text: "{path}: NUL bytes in content." }
+
+const NUL_NEXT: resultText.Pair = { today: "Create only text files.", text: "Create only text files." }
+
+const UTF8: resultText.Pair = { today: "{path}: content cannot be encoded as UTF-8", text: "{path}: cannot encode the content as UTF-8." }
+
+const UTF8_NEXT: resultText.Pair = { today: "Supply valid text.", text: "Supply valid text." }
+
+const FULL: resultText.Pair = { today: "{path}: {op} needs a full-file anchor (fa:…)", text: "{path}: {op} requires a full-file anchor (`fa:…`)." }
+
+const FULL_NEXT: resultText.Pair = { today: "Read the whole file and pass its fa:… anchor.", text: "Read the complete file. Supply its `fa:…` anchor." }
+
+const MODE: resultText.Pair = { today: "{path}: hunks and edits are mutually exclusive — use one edit mode per member", text: "{path}: use one edit mode per member. Do not combine `hunks` and `edits`." }
+
+const MODE_NEXT: resultText.Pair = { today: "Keep the hunks or the edits, not both.", text: "Keep `hunks` or `edits`, not both." }
+
+const ANCHOR: resultText.Pair = { today: "{path}: hunks address the lines of a read snapshot and need its expected_anchor — only exact-string edits go without one", text: "{path}: `hunks` apply to lines in a read snapshot and require its `expected_anchor`. Only exact-string edits can omit the anchor." }
+
+const ANCHOR_NEXT: resultText.Pair = { today: "Pass the anchor a Read of those lines returned, or send the change as edits.", text: "Supply the anchor from a Read of those lines or send `edits`." }
+
+const DELETE: resultText.Pair = { today: "{path}: a delete member carries {carried} — deleting a file discards its edits", text: "{path}: `delete` includes {carried}. File deletion removes all file changes." }
+
+const DELETE_NEXT: resultText.Pair = { today: "Drop the {carried} or split the edit into its own member.", text: "Remove {carried} or use a separate member for the edit." }
+
+const RENAME: resultText.Pair = { today: "{path}: a delete member carries new_path — delete and move are different ops", text: "{path}: `delete` includes `new_path`. `delete` and `move` are different operations." }
+
+const RENAME_NEXT: resultText.Pair = { today: "Use op \"move\" to rename, or drop new_path.", text: "To rename, use `op: \"move\"`. Otherwise, remove `new_path`." }
+
+const NEW_PATH: resultText.Pair = { today: "{path}: a move member needs new_path", text: "{path}: `move` requires `new_path`." }
+
+const NEW_PATH_NEXT: resultText.Pair = { today: "Name the destination path.", text: "Specify the destination path." }
+
+const NOT_MOVE: resultText.Pair = { today: "{path}: new_path is only meaningful on a move member", text: "{path}: `new_path` applies only to `move`." }
+
+const NOT_MOVE_NEXT: resultText.Pair = { today: "Set op: \"move\" or drop new_path.", text: "Set `op: \"move\"` or remove `new_path`." }
+
+const NO_EDITS: resultText.Pair = { today: "{path}: hunks and edits are empty — every edit member needs at least one hunk or edit", text: "{path}: `hunks` and `edits` are empty. Each edit member requires one or more hunks or edits." }
+
+const NO_EDITS_NEXT: resultText.Pair = { today: "Drop the empty member or give it a hunk or an edit.", text: "Remove the empty member or supply a hunk or edit." }
+
+const OLD: resultText.Pair = { today: "{path}: edit {index} has an empty old_string — use op \"create\" with content for a new file", text: "{path}: empty `old_string` in edit {index}. For a new file, use `op: \"create\"` with `content`." }
+
+const OLD_NEXT: resultText.Pair = { today: "Give the edit the text to replace, as the file spells it.", text: "Supply the exact text to replace in the file." }
+
+const PER_FILE: resultText.Pair = { today: "{path}: {count} {kind} — the limit is {limit} {kind} per file", text: "{path}: {count} {kind}. Maximum per file: {limit} {kind}." }
+
+const PER_FILE_NEXT: resultText.Pair = { today: "Merge adjacent {kind}{suffix}, or split the file across two change sets.", text: "Merge consecutive {kind}{suffix} or split the file across two change sets." }
+
+const TOTAL: resultText.Pair = { today: "the set carries {count} hunks — the limit is {limit} hunks per change set", text: "Hunks in the change set: {count}. Maximum: {limit}." }
+
+const TOTAL_NEXT: resultText.Pair = { today: "Split the change into smaller sets.", text: "Split the change into smaller sets." }
+
+const TARGETS: resultText.Pair = { today: "{count} member(s) name targets this tool does not own", text: "Members with targets outside this tool: {count}." }
+
+const TARGETS_NEXT: resultText.Pair = { today: "Correct each named member, then re-plan the set.", text: "Correct each specified member. Then create a new plan for the set." }
+
+const DUPLICATE: resultText.Pair = { today: "'{path}' and '{other}' resolve to the same file — one member per file", text: "'{path}' and '{other}' refer to the same file. Use one member per file." }
+
+const DUPLICATE_NEXT: resultText.Pair = { today: "Merge the two members into one member with disjoint hunks.", text: "Merge the members into one with disjoint hunks." }
+
+const OCCUPIED: resultText.Pair = { today: "{path}: move destination '{dest}' already exists — nothing is overwritten by a move", text: "{path}: move destination '{dest}' already exists. A move operation replaces no file." }
+
+const OCCUPIED_NEXT: resultText.Pair = { today: "Pick a free destination path, or delete the existing file first (explicitly).", text: "Select an unused destination path or explicitly delete the file there first." }
+
+const NOTEBOOK: resultText.Pair = { today: "{path}: move destination '{dest}' is a notebook path — notebooks stay with NotebookEdit", text: "{path}: move destination '{dest}' is a notebook path. Use NotebookEdit for notebooks." }
+
+const NOTEBOOK_NEXT: resultText.Pair = { today: "Pick a non-notebook destination.", text: "Select a destination that is not a notebook." }
+
+const COLLISION: resultText.Pair = { today: "{path}: move destination collides with member '{member}'", text: "{path}: move destination conflicts with member '{member}'." }
+
+const COLLISION_NEXT: resultText.Pair = { today: "A destination cannot also be an edited/deleted source in the same set.", text: "Do not edit or delete the destination as a source in the same set." }
+
+const SAME: resultText.Pair = { today: "'{path}' and '{other}' move to the same destination", text: "'{path}' and '{other}' have the same move destination." }
+
+const SAME_NEXT: resultText.Pair = { today: "Give each move its own destination.", text: "Use a different destination for each move." }
+
+const PARENT: resultText.Pair = { today: "{path} needs {parent} as a directory and as a file", text: "{path} requires {parent} as both a directory and a file." }
+
+const PARENT_NEXT: resultText.Pair = { today: "Choose separate paths.", text: "Choose separate paths." }
+
+const LIMIT: resultText.Pair = { today: "the set stages more than {limit}MB of content (at {file})", text: "Staged content exceeds {limit}MB at {file}." }
+
+const LIMIT_NEXT: resultText.Pair = { today: "Split the change into smaller sets, or edit the largest file with the Edit tool directly.", text: "Split the change into smaller sets or use Edit directly on the largest file." }
+
+const PREFLIGHT: resultText.Pair = { today: "{count} of {total} member(s) failed preflight — the whole set is refused", text: "Members that failed preflight: {count} of {total}. Complete set refused." }
+
+const PREFLIGHT_NEXT: resultText.Pair = { today: "Fix every named member (re-read for fresh anchors where stale), then re-plan. The valid subset was NOT written.", text: "Correct all specified members. If the anchors are stale, read again for new anchors. Then create a new plan. No valid members written." }
+
+const CREATE_EXISTS: resultText.Pair = { today: "already exists — read it and send an edit instead", text: "File already exists. Read it. Then send an edit instead." }
+
+const USE_NOTEBOOK: resultText.Pair = { today: "Jupyter notebooks stay with the NotebookEdit tool", text: "Use NotebookEdit for Jupyter notebooks." }
+
+const NOT_FOUND: resultText.Pair = { today: "file does not exist — use op \"create\" with content for a new file", text: "No file. For a new file, use `op: \"create\"` with `content`." }
+
+const DENIED: resultText.Pair = { today: "unreadable — EACCES: permission denied, realpath '{path}'", text: "Cannot read. `EACCES: permission denied, realpath '{path}'`" }
+
+const DIRECTORY: resultText.Pair = { today: "path is a directory — ChangeSet edits text files", text: "Path is a directory. ChangeSet edits text files." }
+
+const MISSING: resultText.Pair = { today: "unreadable — ENOENT: no such file or directory, open '{path}'", text: "Cannot read. `ENOENT: no such file or directory, open '{path}'`" }
+
+const BINARY: resultText.Pair = { today: "content is binary (NUL bytes) — ChangeSet edits text files only; binary edits have no text owner", text: "Binary content (NUL bytes). ChangeSet edits only text files. Binary edits have no text owner." }
+
+const INVALID: resultText.Pair = { today: "The result cannot be encoded as UTF-8. Supply valid text.", text: "Cannot encode the result as UTF-8. Supply valid text." }

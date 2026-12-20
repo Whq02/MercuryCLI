@@ -72,7 +72,7 @@ type ChangeSetPlan = {
 
 type ChangeSetMemberFailure = { path: string, code: string, message: string, modelMessage?: string }
 
-type ChangeSetRefusal = { code: string, message: string, failures: ChangeSetMemberFailure[], recovery: string }
+type ChangeSetRefusal = { code: string, message: string, modelMessage?: string, failures: ChangeSetMemberFailure[], recovery: string, modelRecovery?: string }
 
 type ChangeSetPlanResult = { ok: bool, plan: ChangeSetPlan | null, bytes: Map<string, ChangeSetTargetBytes>, refusal: ChangeSetRefusal | null }
 
