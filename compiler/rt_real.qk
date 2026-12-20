@@ -108,6 +108,55 @@ function maybe(h: block, text: text): block {
   return rt_num.unordered(value) ? 0 : rt_heap.box(h, value)
 }
 
+function intWidth(value: int): int {
+  let n = value
+  let w = 1
+  if (n >= 1 << 32) { n = n >> 32; w += 32 }
+  if (n >= 1 << 16) { n = n >> 16; w += 16 }
+  if (n >= 1 << 8) { n = n >> 8; w += 8 }
+  if (n >= 1 << 4) { n = n >> 4; w += 4 }
+  if (n >= 1 << 2) { n = n >> 2; w += 2 }
+  if (n >= 1 << 1) { w += 1 }
+  return w
+}
+
+function shortDecimal(mantissa: int, ten: int): int {
+  const fives = 5 ** (ten < 0 ? -ten : ten)
+  let n = mantissa
+  let d = 1
+  if (ten < 0) {
+    d = fives
+  } else {
+    if (n > ((1 << 61) - 1) / fives) return 0
+    n *= fives
+  }
+  let e = intWidth(n) - intWidth(d)
+  if (e < 0) {
+    n = n << -e
+  } else {
+    d = d << e
+  }
+  if (n < d) {
+    e -= 1
+    n *= 2
+  }
+  let remainder = n - d
+  let m = 1
+  let left = 52
+  const capacity = 63 - intWidth(d)
+  while (left > 0 && remainder != 0) {
+    const count = left < capacity ? left : capacity
+    const wide = remainder << count
+    const part = wide / d
+    m = (m << count) | part
+    remainder = wide - part * d
+    left -= count
+  }
+  m = m << left
+  if (2 * remainder > d || 2 * remainder == d && (m & 1) != 0) m += 1
+  return (((e + ten + 1022) << 52) + m)
+}
+
 function parse(h: block, text: text): int {
   const size = load(text + layout.LENGTH)
   let at = text + layout.TEXT
@@ -163,6 +212,11 @@ function parse(h: block, text: text): int {
   if (order > 309) return sign | INF
   if (order < -323) return sign
   const ten = order - (digits < 800 ? digits : 800)
+  if (digits <= 16 && ten >= -22 && ten <= 22) {
+    const mantissa = (load(n + 16) << 30) | load(n + 8)
+    const bits = shortDecimal(mantissa, ten)
+    if (bits != 0) return sign | bits
+  }
   start(d, 1)
   power(n, 10, ten)
   power(d, 10, -ten)
