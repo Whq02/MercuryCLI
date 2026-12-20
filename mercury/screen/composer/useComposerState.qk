@@ -141,6 +141,18 @@ function wayBack(): bool uses files, shell {
   return set == null || set.kind != "bool" || set.bool
 }
 
+let questionEditor: { id: string, label: string } | null = null
+
+door function editorForQuestion(asking: PermissionRequest.State | null): string uses files, shell {
+  if (asking == null || asking.question == null) return ""
+  const held = questionEditor
+  if (held != null && held.id == asking.ask.id) return held.label
+  const editor = externalEditor.getExternalEditor()
+  const label = editor == null ? "" : externalEditor.editorDisplayName(editor)
+  questionEditor = { id: asking.ask.id, label }
+  return label
+}
+
 function facts(state: AppStateStore.AppState): Facts uses files, shell {
   const composerCrewmate = useCrewmateView.useComposerCrewmate(state)
   const viewedCrewmate = useCrewmateView.useViewedCrewmate(state)
@@ -185,7 +197,7 @@ function facts(state: AppStateStore.AppState): Facts uses files, shell {
     motionState: state.motion,
     seats: state.crew,
     selected: selection.held(state.pointer.selection) || composerSelection.text(state.composer) != "",
-    editor: state.homeFacts.editor,
+    editor: editorForQuestion(state.composer.permission),
     strip: state.strip,
     wayBack: wayBack(),
     deck: state.deck,
