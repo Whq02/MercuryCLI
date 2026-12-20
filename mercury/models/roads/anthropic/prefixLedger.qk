@@ -370,6 +370,12 @@ door function consulted(owner: string): bool {
   return false
 }
 
+door function forgetOwner(owner: string) {
+  records.delete(owner)
+  verdicts.delete(owner)
+  sideVerdicts.delete(owner)
+}
+
 door function recordFor(owner: string): PrefixRecord | null {
   return records.get(owner)
 }

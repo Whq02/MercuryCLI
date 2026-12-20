@@ -42,6 +42,14 @@ door function forgetEmitted(key: string) {
   emittedKeys.delete(key)
 }
 
+door function forgetOwner(owner: string) {
+  for (const key of [...emittedKeys.keys()]) {
+    if (key.startsWith(`${owner}|`)) {
+      emittedKeys.delete(key)
+    }
+  }
+}
+
 function contextMap(pairs: string[][]): Map<string, string> {
   let out: Map<string, string> = new Map()
   for (const pair of pairs) {
