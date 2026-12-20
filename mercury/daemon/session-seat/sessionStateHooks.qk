@@ -1,4 +1,4 @@
-let lastStates: Map<string, recordState.RowState> = new Map()
+growing let lastStates: Map<string, recordState.RowState> = new Map()
 let askingSessions: string[] = []
 
 door function asking(sessionId: string): bool {

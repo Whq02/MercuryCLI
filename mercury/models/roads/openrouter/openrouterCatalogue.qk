@@ -34,8 +34,8 @@ type Availability = { ready: bool, why: string, reason: string, modelCount: int,
 
 type Seen = { identity: string, refusal: string, pinned: string, off: string }
 
-let cache: Map<string, OpenrouterCatalogueSnapshot> = new Map()
-let seen: Map<string, Seen> = new Map()
+growing let cache: Map<string, OpenrouterCatalogueSnapshot> = new Map()
+growing let seen: Map<string, Seen> = new Map()
 
 door function cached(identity: string): OpenrouterCatalogueSnapshot | null {
   return cache.get(identity)

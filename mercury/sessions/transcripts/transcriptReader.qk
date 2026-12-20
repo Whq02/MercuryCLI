@@ -18,7 +18,7 @@ type Past = {
   ledger: foldLedger.FoldLedger | null,
 }
 
-let toldDamaged: Set<string> = new Set()
+growing let toldDamaged: Set<string> = new Set()
 
 door function firstTelling(record: string): bool {
   if (toldDamaged.has(record)) {

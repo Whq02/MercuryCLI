@@ -155,8 +155,8 @@ const COINIT_MULTITHREADED = 0
 const CLSCTX_INPROC_SERVER = 1
 const FORMAT_MESSAGE_SYSTEM = 0x1200
 
-let windowsLibraries: Map<string, int> = new Map()
-let windowsSymbols: Map<string, int> = new Map()
+growing let windowsLibraries: Map<string, int> = new Map()
+growing let windowsSymbols: Map<string, int> = new Map()
 
 door function lib(name: string): int uses shell fails system.Missing {
   const held = windowsLibraries.get(name)

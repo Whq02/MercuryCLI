@@ -10,7 +10,7 @@ type ReadFailure = { label: string, operation: string, elapsed: int, counts: Map
 
 type Trouble = { unanswered: bool, kind: string, retryAfterSeconds: float, status: int | null }
 
-let failures: Map<string, ReadFailure> = new Map()
+growing let failures: Map<string, ReadFailure> = new Map()
 
 door function noteFailure(message: string, failure: ReadFailure) {
   failures.set(message, failure)

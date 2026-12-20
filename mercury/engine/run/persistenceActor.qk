@@ -1,7 +1,7 @@
 type CommitContext = { generation: int, epoch: int, writerId: string }
 
 let writer: string | null = null
-let generations: Map<string, int> = new Map()
+growing let generations: Map<string, int> = new Map()
 
 door function writerId(): string uses shell, random {
   const held = writer

@@ -31,10 +31,10 @@ type VerdaPrepared = { key: string, script: string }
 type VerdaSearch = { offers: runpod.HostOffer[], shapes: runpod.HostOffer[] }
 
 let clients = 0
-let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
-let placements: Map<string, VerdaPlacement> = new Map()
-let roots: Map<string, string> = new Map()
-let tokens: Map<int, VerdaToken> = new Map()
+growing let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
+growing let placements: Map<string, VerdaPlacement> = new Map()
+growing let roots: Map<string, string> = new Map()
+growing let tokens: Map<int, VerdaToken> = new Map()
 
 door function nextClient(): int {
   clients += 1

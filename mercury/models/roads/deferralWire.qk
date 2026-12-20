@@ -164,7 +164,7 @@ function supportsToolDeferral(model: string, form: string): bool uses shell {
   return (family != null && family != "anthropic") || !thinkingPolicy.thinkingCarryRides()
 }
 
-let refusedSearch: string[] = []
+growing let refusedSearch: string[] = []
 
 door function searchRefused(model: string): bool {
   return refusedSearch.includes(model)

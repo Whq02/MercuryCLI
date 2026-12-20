@@ -10,7 +10,7 @@ type Messages = { seat: string, parts: Supplement[] }
 
 let confining = false
 let messages: Messages[] = []
-let askWaits: Map<string, int> = new Map()
+growing let askWaits: Map<string, int> = new Map()
 let unansweredAsks: unansweredAsk.UnansweredAsk[] = []
 let unansweredCalls: string[] = []
 let recoveredUnansweredAsk = false

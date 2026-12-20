@@ -55,9 +55,9 @@ const OBJECT_ATTRIBUTES_SIZE = 48
 const PROCESS_BASIC_INFORMATION_SIZE = 48
 const PARENT_AT = 40
 
-let libraries: Map<string, int> = new Map()
-let symbols: Map<string, int> = new Map()
-let jobs: int[] = []
+growing let libraries: Map<string, int> = new Map()
+growing let symbols: Map<string, int> = new Map()
+growing let jobs: int[] = []
 let handed: Handed[] = []
 
 door function fn(library: string, name: string): int uses shell fails system.Missing {

@@ -33,6 +33,7 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
       alone(t, b, root, known)
     }
   }
+  if (b.error == "") { b.error = arena growth.check(t, b.functions) }
 }
 
 function callable(t: schema.Tree, b: schema.Table, ty: int, mut seen: Map<int, bool>): bool {

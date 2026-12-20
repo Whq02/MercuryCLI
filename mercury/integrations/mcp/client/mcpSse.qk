@@ -244,19 +244,16 @@ function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: in
   return { kind: "timeout", frame: null, code: -1, oversized: 0, status: 0 }
 }
 
+door function takeLink(name: string): Link | null {
+  const link = links.get(name)
+  links.delete(name)
+  return link
+}
+
 function close(name: string) uses network {
-  const held = linkOf(name)
-  if (held == null) {
-    return
-  }
-  let link = held
-  let lines = link.lines
-  if (lines != null) {
-    network.stop(lines)
-  }
-  link.ended = true
-  link.lines = null
-  setLink(name, link)
+  const held = takeLink(name)
+  let lines = held?.lines
+  if (lines != null) network.stop(lines)
 }
 
 function connect(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {

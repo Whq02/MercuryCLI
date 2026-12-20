@@ -5,7 +5,7 @@ type Machine = { id: string, name: string }
 
 type ListedMachine = { id: string, name: string, door: string, reachable: bool }
 
-let known: Map<string, Machine> = new Map()
+growing let known: Map<string, Machine> = new Map()
 let missedUntil: Map<string, int> = new Map()
 let loadedFrom = ""
 

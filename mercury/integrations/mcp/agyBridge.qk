@@ -17,7 +17,7 @@ type AgyBridge = { id: int, entry: json.Value }
 
 type Lent = { turn: AgyBridgeTurn, serial: int }
 
-type BridgeState = { expected: string, listener: int, hosts: string[], current: Lent | null, lends: int, calls: Map<int, string>, callsMade: int, closed: bool }
+type BridgeState = { expected: string, listener: int, hosts: string[], current: Lent | null, lends: int, calls: Map<int, string>, callsMade: int }
 
 type Answered = { status: int, body: string, sse: bool }
 
@@ -78,13 +78,11 @@ door function unlent(id: int, serial: int): bool {
   return true
 }
 
-door function closing(id: int): bool {
+door function takeListener(id: int): int | null {
   const found = bridges.get(id)
-  if (found == null || found.closed) {
-    return false
-  }
-  bridges.set(id, { ...found, closed: true, current: null })
-  return true
+  if (found == null) return null
+  bridges.delete(id)
+  return found.listener
 }
 
 door function callOpened(id: int): int {
@@ -245,7 +243,7 @@ function startAgyBridge(): AgyBridge uses files, shell, screen, network, clock, 
     network.close(listening)
     fail AgyBridgeFailed { message: "the agy bridge has no TCP address" }
   }
-  const id = kept({ expected: hash.sha256Hex(`Bearer ${token}`), listener: listening, hosts: [`127.0.0.1:${port}`, `localhost:${port}`], current: null, lends: 0, calls: new Map(), callsMade: 0, closed: false })
+  const id = kept({ expected: hash.sha256Hex(`Bearer ${token}`), listener: listening, hosts: [`127.0.0.1:${port}`, `localhost:${port}`], current: null, lends: 0, calls: new Map(), callsMade: 0 })
   accepted(id, listening)
   const origin = `http://127.0.0.1:${port}`
   return { id, entry: obj([["type", jsonvalue.text("http")], ["name", jsonvalue.text("mercury")], ["url", jsonvalue.text(`${origin}/mcp`)], ["headers", { kind: "list", list: [obj([["name", jsonvalue.text("Authorization")], ["value", jsonvalue.text(`Bearer ${token}`)]])] }]]) }
@@ -262,12 +260,8 @@ function unlend(bridge: AgyBridge, serial: int) {
 }
 
 function close(bridge: AgyBridge) uses network {
-  const state = stateOf(bridge.id)
-  if (state == null || !closing(bridge.id)) {
-    return
-  }
-  abortAll(bridge.id, CLOSED_WORDS)
-  network.close(state.listener)
+  const listener = takeListener(bridge.id)
+  if (listener != null) network.close(listener)
 }
 
 door function accepted(id: int, listening: int) uses files, shell, screen, network, clock, random, secrets {
@@ -286,8 +280,7 @@ function accepting(id: int, listening: int): int uses files, shell, screen, netw
     } catch (e: network.Closed) {
       break
     }
-    const state = stateOf(id)
-    if (state == null || state.closed) {
+    if (stateOf(id) == null) {
       break
     }
   }

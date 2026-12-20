@@ -26,7 +26,7 @@ function moonshotAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | n
   return { ...verdict, notes: [...(verdict.notes ?? []), `Kimi lists ${retirement} for retirement of ${verdict.model}. Use /model to choose a newer model.`] }
 }
 
-let retirementNotices: string[] = []
+growing let retirementNotices: string[] = []
 
 door function firstRetirementNotice(id: string): bool {
   if (retirementNotices.includes(id)) {

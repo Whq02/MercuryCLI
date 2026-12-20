@@ -15,7 +15,7 @@ type PreparedResolution = { plan: ResolutionPlan | null, reason: string }
 
 type AppliedResolution = { ok: bool, detail: string, changedPaths: string[], reason: string }
 
-let plansByOwner: Map<string, Map<string, ResolutionPlan>> = new Map()
+growing let plansByOwner: Map<string, Map<string, ResolutionPlan>> = new Map()
 
 door function plansOf(owner: string): Map<string, ResolutionPlan> {
   return plansByOwner.get(owner) ?? new Map()

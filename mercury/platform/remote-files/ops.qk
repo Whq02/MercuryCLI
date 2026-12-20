@@ -30,10 +30,10 @@ failure RemoteChangedError { message: string }
 
 failure FileTooLarge { sizeInBytes: int, maxSizeBytes: int, lineCount: int }
 
-let factsKept: Map<string, RemoteFacts> = new Map()
-let factsOpening: Map<string, int> = new Map()
-let homesKept: Map<string, string> = new Map()
-let homesOpening: Map<string, int> = new Map()
+growing let factsKept: Map<string, RemoteFacts> = new Map()
+growing let factsOpening: Map<string, int> = new Map()
+growing let homesKept: Map<string, string> = new Map()
+growing let homesOpening: Map<string, int> = new Map()
 
 door function keptFacts(key: string, opening: int): RemoteFacts | null {
   return factsOpening.get(key) == opening ? factsKept.get(key) : null

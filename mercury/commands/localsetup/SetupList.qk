@@ -28,7 +28,7 @@ const SETUP_MACHINE_READING = "reading this machine\u{2026}"
 const SEARCH_PAUSE_MS = 400
 const SEARCH_NAP_MS = 50
 
-let list: ListState = fresh(0)
+growing(list.picker.folds, list.reads) let list: ListState = fresh(0)
 
 function fresh(epoch: int): ListState {
   return { epoch, open: false, reads: new Map(), machine: null, search: "", searchDue: 0, opened: { search: "", turn: 0 }, picker: null, props: null, pickerTurn: -1, legend: "", line: "", picked: null, closing: false, current: null, moveWords: "" }

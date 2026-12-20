@@ -49,9 +49,9 @@ type SessionOpened = { ok: bool, sessionId: string, reason: string }
 
 type ReplyFields = { reply?: string, replyChars?: int, replySavedChars?: int, replyOmittedChars?: int, replyTruncated?: bool, replyOverflowPath?: string, replySaveError?: string }
 
-let conns: Map<int, Conn> = new Map()
+growing let conns: Map<int, Conn> = new Map()
 let connsMade = 0
-let transports: Map<int, AcpClientState> = new Map()
+growing let transports: Map<int, AcpClientState> = new Map()
 let transportsMade = 0
 
 function num(value: int): json.Value {

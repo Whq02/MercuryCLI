@@ -1,6 +1,6 @@
 const ACCELERATE = "/System/Library/Frameworks/Accelerate.framework/Accelerate"
 
-let symbols: Map<string, int> = new Map()
+growing let symbols: Map<string, int> = new Map()
 let library = 0
 
 door function accelerate(name: string): int uses files, shell {

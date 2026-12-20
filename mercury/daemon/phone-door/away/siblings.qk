@@ -6,7 +6,7 @@ const TAIL = regex.compile("^[a-z0-9-]+\\.([a-z0-9-]+\\.ts\\.net)\\.?$", "")
 
 type SiblingDoor = { id: string, origin: string, online: bool }
 
-let missedUntil: Map<string, int> = new Map()
+growing let missedUntil: Map<string, int> = new Map()
 
 door function patienceFor(owner: string, peer: SiblingDoor, known: bool, now: int): int {
   if (known) {

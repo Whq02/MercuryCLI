@@ -2,7 +2,7 @@ const OVERAGE_KEY = "limit-reached"
 const WARNING_KEY = "rate-limit-warning"
 
 let overageShown = false
-let warningKeys: string[] = []
+growing let warningKeys: string[] = []
 
 door function overageSeen(using: bool): bool {
   if (!using) {

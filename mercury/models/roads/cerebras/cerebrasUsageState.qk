@@ -1,6 +1,6 @@
 type CerebrasReading = { at: int, retryAt?: int, limited: bool }
 
-let readings: Map<string, CerebrasReading> = new Map()
+growing let readings: Map<string, CerebrasReading> = new Map()
 
 door function cerebrasRecordHeaders(headers: Map<string, string>, status: int, _stated: string, key: string, url: string, now: int) {
   const wait = status == 429 ? retryAfter.retryAfterHeaderMs(retryAfter.headerValue(headers, "retry-after"), now) : null

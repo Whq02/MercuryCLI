@@ -47,11 +47,11 @@ const SNAPSHOT_OPTIONS = [
 
 let settled: ShellRecord | null = null
 let noneStarts = false
-let passedOver: string[] = []
-let whyNoAnswer: Map<string, string> = new Map()
+growing let passedOver: string[] = []
+growing let whyNoAnswer: Map<string, string> = new Map()
 let loginFilesAbsence: LoginFilesAbsence | null = null
 let loginExportsAbsence: LoginFilesAbsence | null = null
-let toldOfLoginFiles: string[] = []
+growing let toldOfLoginFiles: string[] = []
 let shellWordTold = false
 
 door function settledSystemShell(): ShellRecord | null {

@@ -511,7 +511,7 @@ function hfRowLabel(model: HfModel, width: int): string {
   return words.join(" \u{b7} ")
 }
 
-let derivedRecipes: Map<string, recipes.HostRecipe> = new Map()
+growing let derivedRecipes: Map<string, recipes.HostRecipe> = new Map()
 
 door function derivedRecipe(id: string): recipes.HostRecipe | null {
   return derivedRecipes.get(id)

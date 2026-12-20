@@ -189,7 +189,7 @@ door function entryOf(key: string): ProbeEntry {
 }
 
 door function succeeded(key: string) {
-  probeEntries.set(key, { failures: 0, notBefore: 0 })
+  probeEntries.delete(key)
 }
 
 door function failed(key: string, at: int, fault: string): string | null {

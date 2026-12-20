@@ -1,4 +1,4 @@
-let runs: Map<string, int> = new Map()
+growing let runs: Map<string, int> = new Map()
 
 door function ran(agentId: string, run: int) {
   runs.set(agentId, run)

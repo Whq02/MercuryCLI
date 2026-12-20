@@ -19,7 +19,7 @@ type Mark = { name: string, at: int, used: int }
 
 const BANNER = "================================================================"
 
-let marks: Mark[] = []
+growing let marks: Mark[] = []
 let began = 0
 let reported = false
 

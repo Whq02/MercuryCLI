@@ -1,6 +1,6 @@
 failure NotYet { asked: string }
 
-let extracted: Map<string, string> = new Map()
+growing let extracted: Map<string, string> = new Map()
 
 function blank(name: string, description: string, modelDescription: string): loadSkillsDir.Skill {
   return {

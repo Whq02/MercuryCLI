@@ -33,7 +33,7 @@ const WORKSPACE_REGIONS = [
   ["workspace-tokyo", "Japan (Tokyo) workspace", "ap-northeast-1"],
 ]
 
-let boundBases: Map<string, string> = new Map()
+growing let boundBases: Map<string, string> = new Map()
 
 door function boundFor(identity: string): string | null {
   return boundBases.get(identity)

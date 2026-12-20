@@ -25,9 +25,9 @@ type Serving = { api: hostVendors.HostVendor, recipe: recipes.HostRecipe, endpoi
 
 type Answer = { ok: bool, why: string }
 
-let jobSecrets: Map<string, string[]> = new Map()
-let jobStops: Map<string, bool> = new Map()
-let jobsOver: Map<string, bool> = new Map()
+growing(jobSecrets, jobSecrets[]) let jobSecrets: Map<string, string[]> = new Map()
+growing let jobStops: Map<string, bool> = new Map()
+growing let jobsOver: Map<string, bool> = new Map()
 let jobTargets: Map<string, hostSsh.SshTarget> = new Map()
 let keyRefusals: Map<string, string> = new Map()
 
@@ -55,6 +55,11 @@ door function jobStopped(id: string): bool {
 
 door function endJob(id: string) {
   jobsOver.set(id, true)
+  watchRuns.delete(id)
+  neededInput.delete(id)
+  engineLogs.delete(id)
+  keyRefusals.delete(id)
+  jobTargets.delete(id)
 }
 
 door function jobOver(id: string): bool {

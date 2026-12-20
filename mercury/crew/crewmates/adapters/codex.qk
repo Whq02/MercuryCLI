@@ -2,7 +2,7 @@ const HANDSHAKE_TIMEOUT_MS = 20000
 
 type CodexState = { child: int, eventSeq: int, seatId: string | null }
 
-let states: Map<int, CodexState> = new Map()
+growing let states: Map<int, CodexState> = new Map()
 let made = 0
 
 function codexDeclaredCapabilities(): Map<string, crewCapabilities.Declared> {

@@ -5,7 +5,7 @@ type CrewWorktreeLeftoverV1 = { name: string, path: string, branch: string | nul
 
 type Fold = { line: string, words: string }
 
-let noted: Map<string, CrewWorktreeLeftoverV1> = new Map()
+growing let noted: Map<string, CrewWorktreeLeftoverV1> = new Map()
 let folded: Map<string, Fold> = new Map()
 
 door function crewWorktreeLeftWords(path: string): string {

@@ -2,7 +2,7 @@ const ZEN_API_BASE_URL = "https://opencode.ai/zen/v1"
 const ZEN_GO_API_BASE_URL = "https://opencode.ai/zen/go/v1"
 const ZEN_ENV_KEY = "OPENCODE_API_KEY"
 
-let goneBases: string[] = []
+growing let goneBases: string[] = []
 
 function zenFallbackBase(base: string): string | null {
   if (base.endsWith("/zen/go/v1")) {

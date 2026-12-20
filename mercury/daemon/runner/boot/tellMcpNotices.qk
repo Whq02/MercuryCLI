@@ -1,5 +1,5 @@
-let failedTold: string[] = []
-let skippedTold: string[] = []
+growing let failedTold: string[] = []
+growing let skippedTold: string[] = []
 
 door function freshFailed(name: string): bool {
   if (failedTold.includes(name)) {

@@ -10,7 +10,7 @@ const FRICTION_BUDGET_MS = 250
 
 const MAX_SAMPLES = 50
 
-let slots: Map<string, TransitionSlot> = new Map()
+growing let slots: Map<string, TransitionSlot> = new Map()
 
 door function markTransitionStart(name: FrictionTransition, now: int) {
   const slot = slots.get(name) ?? { samples: [], pendingStartMs: null }

@@ -29,10 +29,10 @@ let coolDowns: Map<string, CoolDown> = new Map()
 let cache: Map<string, CachedSearch> = new Map()
 let keyedDoorHintSpent = false
 let groupSeq = 0
-let requestTimes: Map<string, int[]> = new Map()
-let nextRequestAt: Map<string, int> = new Map()
+growing let requestTimes: Map<string, int[]> = new Map()
+growing let nextRequestAt: Map<string, int> = new Map()
 let attempts: Map<string, int> = new Map()
-let searchNotices: string[] = []
+growing let searchNotices: string[] = []
 
 door function coolDownOf(door: string): CoolDown | null {
   return coolDowns.get(door)

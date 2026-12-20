@@ -2,7 +2,7 @@ const LSP_TOOL_NAMES = ["LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", 
 
 type MatchedHook = { id: string, event: string, entry: hookSchema.HookEntry, source: hookAnswer.HookSource }
 
-let spent: string[] = []
+growing let spent: string[] = []
 
 function nameMatches(name: string, value: string): bool {
   if (name == value || (name == "LSP" && LSP_TOOL_NAMES.includes(value))) {

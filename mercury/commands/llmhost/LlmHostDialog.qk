@@ -32,7 +32,7 @@ type Taken = { answered: bool, answer: string | null, stopped: bool, query: stri
 
 type ListRows = { models: modelPickerChoice.ModelChoice[], headings: Map<string, modelPickerGroups.ProviderHeading>, groups: string[], folded: string[] }
 
-let hosting: DialogState = fresh(llmHostFace())
+growing(hosting.picker.folds) let hosting: DialogState = fresh(llmHostFace())
 
 function llmHostFace(): HostDialogFace {
   return { reading: READING, ended: llmhostWords.word("ended"), searching: llmhostWords.word("listSearching"), refresh: llmhostWords.word("listRefresh") }

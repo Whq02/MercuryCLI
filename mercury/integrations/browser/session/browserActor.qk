@@ -3,7 +3,7 @@ type Census = { owner: string, lane: string, url: string | null, live: bool }
 const IDLE_STEP = 40
 const DISPOSE = "dispose"
 
-let enlisted: string[] = []
+growing let enlisted: string[] = []
 let census: Census[] = []
 let profiles: Map<string, string> = new Map()
 

@@ -1,4 +1,4 @@
-let told: Set<string> = new Set()
+growing let told: Set<string> = new Set()
 
 door function firstTelling(missing: string): bool {
   if (told.has(missing)) {

@@ -45,7 +45,7 @@ let pending: Map<string, PendingAsk> = new Map()
 let pendingCloudSeat: Map<string, PendingCloudSeatAsk> = new Map()
 let answers: Map<string, json.Value> = new Map()
 let retired: Map<string, string> = new Map()
-let gitOfferGeneration: Map<string, int> = new Map()
+growing let gitOfferGeneration: Map<string, int> = new Map()
 
 door function held(requestId: string): PendingAsk | null {
   return pending.get(requestId)

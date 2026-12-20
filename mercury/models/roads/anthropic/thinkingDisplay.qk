@@ -4,7 +4,7 @@ type ThinkingDisplaySetting = { display: ThinkingDisplay | null, explicit: bool 
 
 const THINKING_SUMMARIES_REFUSED_LINE = "Thinking summaries are unavailable on this sign-in; thinking stays hidden."
 
-let refusedRoutes: string[] = []
+growing let refusedRoutes: string[] = []
 let noticeOwed = false
 
 function resolveThinkingDisplaySetting(raw: string | null): ThinkingDisplaySetting {

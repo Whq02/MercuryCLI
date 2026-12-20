@@ -12,8 +12,8 @@ type Edit = { block: dialog.Block, side: int }
 let sized: Map<string, dialog.Picture> = new Map()
 let omitted: Map<string, bool> = new Map()
 let sizedBytes = 0
-let byOwner: Map<string, Map<string, int>> = new Map()
-let lengths: Map<int, bool> = new Map()
+growing(byOwner, byOwner[]) let byOwner: Map<string, Map<string, int>> = new Map()
+growing let lengths: Map<int, bool> = new Map()
 
 door function knownLength(size: int): bool {
   return lengths.has(size)
