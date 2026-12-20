@@ -11,8 +11,8 @@ const RSP = 4
 const RBP = 5
 const R11 = 11
 const HEAP = 15
-const POOL = 30667
-const PINNABLE = [3, 12, 13, 14, 6, 7]
+const POOL = 1987
+const PINNABLE = [3, 12, 13, 14]
 
 type Cell = { kind: int, n: int, k: int }
 
@@ -213,6 +213,7 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
   for (let k = 0; k < f.labels; k += 1) {
     s.depths.push(-1)
   }
+  a.saved = 0
   assembly.enter(a, f.name, f.labels)
   if (f.name == parallel.START) {
     if (target.system == "windows") {
@@ -275,8 +276,12 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
   if (f.name == "rt_native.positional" && f.argc == 0 && target.system == "windows") {
     for (const each of [0xb8, 0x01, 0x00, 0x00, 0x00, 0x31, 0xd2, 0xc3]) { a.stage.push(each) }
   }
+  if (!f.name.startsWith("rt_") && f.name != parallel.START) {
+    pin(s, f)
+    a.saved = 8 * kept(s).length
+  }
   if (!f.name.startsWith("rt_")) {
-    const need = 8 * (f.slots - f.argc + jobs.peak(f) + (a.debug ? 2 : 1))
+    const need = 8 * (f.slots - f.argc + jobs.peak(f) + (a.debug ? 2 : 1)) + a.saved
     if (!stackUse.frame(a, f.name, need)) { return s }
     move(a, 0x18d, R11, RSP, 0 - need)
     move(a, 0x13b, R11, HEAP, layout.STACK_LOW)
@@ -289,20 +294,21 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
     out(a, 0x1e58948)
     dwarf.step(a, dwarf.REGISTER, 6, 0)
   }
-  const size = 8 * (f.slots - f.argc)
+  const size = 8 * (f.slots - f.argc) + a.saved
   if (target.system == "windows" && size >= 4096) {
     windowsFrame(a, size)
   } else {
     stack(a, 0 - size)
   }
   a.depth = 0
+  const regs = kept(s)
+  for (let k = 0; k < regs.length; k += 1) {
+    move(a, 0x189, regs[k], RSP, 8 * k)
+  }
   for (const each of f.locals) {
     if (each.slot >= f.argc) { store(a, cell(IMM, 0), slot(a, f, each.slot), false) }
   }
-  if (!f.name.startsWith("rt_") && f.name != parallel.START) {
-    pin(s, f)
-    reload(a, s, f)
-  }
+  reload(a, s, f)
   let i = 0
   while (i < f.ops.length) {
     if (s.live || (f.ops[i] & 127) == opcode.LABEL) {
@@ -425,11 +431,13 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
         x64call.direct(a, text)
         a.depth -= 8 * n
         result(s)
-        reload(a, s, f)
+        if (clobbers(text)) {
+          reload(a, s, f)
+        }
       }
     case opcode.INTR:
       intrinsic(a, s, n, text, target)
-      if (text == "syscall" || text == "invoke") {
+      if (text == "invoke") {
         reload(a, s, f)
       }
     case opcode.RETURN:
@@ -556,7 +564,7 @@ function pin(mut s: Stack, f: schema.Piece) {
       gain[n] += weight
     } else if (code == opcode.ADDR) {
       gain[n] = -1
-    } else if (code == opcode.CALL && !x64call.spared(ilist.text(f, f.ops[i])) || code == opcode.INTR && (ilist.text(f, f.ops[i]) == "syscall" || ilist.text(f, f.ops[i]) == "invoke")) {
+    } else if (code == opcode.CALL && clobbers(ilist.text(f, f.ops[i])) || code == opcode.INTR && ilist.text(f, f.ops[i]) == "invoke") {
       cost += weight
     }
   }
@@ -566,7 +574,7 @@ function pin(mut s: Stack, f: schema.Piece) {
   for (const r of PINNABLE) {
     let best = -1
     for (let k = 0; k < f.slots; k += 1) {
-      if (s.homes[k] < 0 && gain[k] > cost && (best < 0 || gain[k] > gain[best])) {
+      if (s.homes[k] < 0 && gain[k] > cost + 2 && (best < 0 || gain[k] > gain[best])) {
         best = k
       }
     }
@@ -578,6 +586,20 @@ function pin(mut s: Stack, f: schema.Piece) {
   if (s.pins == 0) {
     s.homes = []
   }
+}
+
+function clobbers(name: string): bool {
+  return name.startsWith("rt_vector.") || name == bulk.DOT || name == "rt_fault.arm"
+}
+
+function kept(s: Stack): int[] {
+  let regs: int[] = []
+  for (const r of PINNABLE) {
+    if (((s.pins >> r) & 1) != 0) {
+      regs.push(r)
+    }
+  }
+  return regs
 }
 
 function reload(mut a: schema.Code, s: Stack, f: schema.Piece) {
@@ -605,9 +627,16 @@ function save(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int): int {
   if (v.kind != SLOT || v.n != n) {
     store(a, v, slot(a, f, n), false)
   }
-  if (mine(v) && i + 1 < f.ops.length && (f.ops[i + 1] & 127) == opcode.LOAD && f.ops[i + 1] >> 32 == n) {
+  let next = i + 1
+  while (next < f.ops.length && (f.ops[next] & 127) == opcode.LINE) {
+    next += 1
+  }
+  if (mine(v) && next < f.ops.length && (f.ops[next] & 127) == opcode.LOAD && f.ops[next] >> 32 == n) {
+    for (let k = i + 1; k < next; k += 1) {
+      dwarf.row(a, f, f.ops[k])
+    }
     hold(s, v.n)
-    return 2
+    return next - i + 1
   }
   release(s, v)
   return 1
@@ -904,15 +933,19 @@ function leave(mut a: schema.Code, mut s: Stack, f: schema.Piece, r: int) {
   if (r == RAX && s.clears) {
     out(a, 0x1d231)
   }
-  exit(a, f)
+  exit(a, s, f)
   s.cells = []
   s.used = 0
   s.live = false
 }
 
-function exit(mut a: schema.Code, f: schema.Piece) {
+function exit(mut a: schema.Code, s: Stack, f: schema.Piece) {
   dwarf.step(a, dwarf.REMEMBER, 0, 0)
-  stack(a, a.depth + 8 * (f.slots - f.argc))
+  const regs = kept(s)
+  for (let k = 0; k < regs.length; k += 1) {
+    move(a, 0x18b, regs[k], RSP, a.depth + 8 * k)
+  }
+  stack(a, a.depth + 8 * (f.slots - f.argc) + a.saved)
   if (a.debug) {
     out(a, 0x15d)
     dwarf.step(a, dwarf.CFA, 7, 8)
@@ -932,7 +965,7 @@ function check(mut a: schema.Code, mut s: Stack, f: schema.Piece, handler: int) 
   out(a, 0x10074d28548)
   const at = (a.size + a.stage.length)
   if (handler < 0) {
-    exit(a, f)
+    exit(a, s, f)
   } else {
     stack(a, a.depth)
     out(a, 0x152)
@@ -1157,7 +1190,7 @@ function homes(f: schema.Piece): int[] {
 }
 
 function slot(a: schema.Code, f: schema.Piece, n: int): Cell {
-  return { kind: SLOT, n: n, k: n < f.argc ? 8 * (f.slots - n) + (a.debug ? 8 : 0) : 8 * (f.slots - n - 1) }
+  return { kind: SLOT, n: n, k: a.saved + (n < f.argc ? 8 * (f.slots - n) + (a.debug ? 8 : 0) : 8 * (f.slots - n - 1)) }
 }
 
 function imm(mut a: schema.Code, value: int, size: int) {

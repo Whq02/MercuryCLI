@@ -914,7 +914,12 @@ function step(mut g: Gen, mut c: Cursor) {
     const name = `l${index}`
     keep(g, name, -1)
     const value = pop(g)
-    assign(g, name, value, false)
+    const last = g.out.length - 1
+    if (value == slot(g.stack.length) && last >= 0 && g.targets[last] == value) {
+      g.targets[last] = name
+    } else {
+      assign(g, name, value, false)
+    }
     if (op == 34) {
       push(g, name, "", name)
     }
