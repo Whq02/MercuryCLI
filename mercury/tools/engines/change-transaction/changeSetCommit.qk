@@ -96,7 +96,31 @@ function listJournal(): JournalEntry[] uses files, shell {
   return entries.sorted((a, b) => a.at - b.at)
 }
 
-function restoreTarget(t: JournalTarget, bundleDir: string): bool uses files {
+function replaceBytes(path: string, expected: string, contents: string): bool uses files, shell, clock, random fails files.NotFound | files.Denied {
+  const mode = files.stat(path).mode & 0o777
+  const tmp = durablePublish.durableTempName(path)
+  const readOnlyAttribute = files.system() == "windows" && (mode & 0o200) == 0
+  files.bufferedWrite(tmp, contents)
+  let landed = false
+  try {
+    if (!readOnlyAttribute) files.chmod(tmp, mode)
+    files.sync(tmp)
+    if (readOnlyAttribute) files.chmod(tmp, mode)
+    if (hash.sha256Hex(files.read(path)) != expected) return false
+    durablePublish.renameWithWin32RetrySync(tmp, path)
+    landed = true
+    return true
+  } finally {
+    if (!landed) {
+      if (readOnlyAttribute) {
+        files.chmod(tmp, 0o600) catch {}
+      }
+      durablePublish.removeTemp(tmp)
+    }
+  }
+}
+
+function restoreTarget(t: JournalTarget, bundleDir: string): bool uses files, shell, clock, random {
   const current = readOrNull(t.path)
   const state = classifyDiskState(t.kind, current, t.originalDigest, t.plannedDigest)
   if (state == "original") {
@@ -114,7 +138,11 @@ function restoreTarget(t: JournalTarget, bundleDir: string): bool uses files {
     if (hash.sha256Hex(original) != t.originalDigest) {
       return false
     }
-    files.write(t.path, original)
+    if (t.kind == "write") {
+      if (!replaceBytes(t.path, t.plannedDigest, original)) return false
+    } else {
+      files.write(t.path, original)
+    }
     const reread = readOrNull(t.path)
     return reread != null && hash.sha256Hex(reread) == t.originalDigest
   } catch (e: files.NotFound | files.Denied) {
@@ -133,7 +161,7 @@ function removeEmptyParents(made: string[]) uses files {
   }
 }
 
-function recoverChangeSetJournal(): operationJournal.JournalRecoverySummary uses files, shell, clock {
+function recoverChangeSetJournal(): operationJournal.JournalRecoverySummary uses files, shell, clock, random {
   let summary: operationJournal.JournalRecoverySummary = { scanned: 0, rolledForward: [], compensated: [], waiting: [], unrecoverable: [] }
   for (const entry of listJournal()) {
     if (entry.kind != TEXT_CHANGE_SET_KIND) {
@@ -280,18 +308,15 @@ function savePreimages(bundleDir: string, targets: CommitTarget[], journal: Jour
   return ""
 }
 
-function replaceExisting(target: CommitTarget): string uses files {
+function replaceExisting(target: CommitTarget): string uses files, shell, clock, random {
   const path = target.canonicalPath
-  if (classifyDiskState(target.kind, readOrNull(path), target.originalDigest, target.plannedDigest) != "original") {
-    return `${path} drifted before it could be written`
-  }
-  files.write(path, target.plannedBytes) catch (e) {
+  const landed = replaceBytes(path, target.originalDigest, target.plannedBytes) catch (e) {
     return `${path} could not be written (${e.path})`
   }
-  return ""
+  return landed ? "" : `${path} drifted before it could be written`
 }
 
-function replaceBatch(targets: CommitTarget[], journal: JournalTarget[], start: int, end: int, mut touched: JournalTarget[]): string uses files {
+function replaceBatch(targets: CommitTarget[], journal: JournalTarget[], start: int, end: int, mut touched: JournalTarget[]): string uses files, shell, clock, random {
   let pending: Job<string>[] = []
   for (let i = start; i < end; i += 1) {
     pending.push(spawn replaceExisting(targets[i]))
@@ -405,8 +430,8 @@ function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, s
   let touched: JournalTarget[] = []
   for (let i = 0; i < req.targets.length && failure == ""; i += 1) {
     const t = req.targets[i]
-    if (t.kind == "write" && i + 1 < req.targets.length && req.targets[i + 1].kind == "write") {
-      let end = i + 2
+    if (t.kind == "write") {
+      let end = i + 1
       while (end < req.targets.length && end - i < changeSetContracts.CHANGESET_MAX_FILES && req.targets[end].kind == "write") end += 1
       failure = replaceBatch(req.targets, journalTargets, i, end, touched)
       i = end - 1
@@ -420,14 +445,12 @@ function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, s
       if (t.kind == "delete") {
         files.remove(t.canonicalPath)
       } else {
-        if (t.kind == "create") {
-          const before = made.length
-          makeParents(t.canonicalPath, made)
-          if (made.length != before) {
-            entry = { ...entry, made }
-            failure = writeJournal(entry)
-            if (failure != "") break
-          }
+        const before = made.length
+        makeParents(t.canonicalPath, made)
+        if (made.length != before) {
+          entry = { ...entry, made }
+          failure = writeJournal(entry)
+          if (failure != "") break
         }
         files.write(t.canonicalPath, t.plannedBytes)
       }
