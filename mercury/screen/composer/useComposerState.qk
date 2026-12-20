@@ -1,5 +1,6 @@
 type Facts = {
   model: string,
+  pendingModel: string,
   effort: string,
   folder: string,
   branch: string,
@@ -157,6 +158,7 @@ function facts(state: AppStateStore.AppState): Facts uses files, shell {
   const viewedCrewmate = useCrewmateView.useViewedCrewmate(state)
   return {
     model: state.model,
+    pendingModel: state.pendingModel,
     effort: state.effort,
     folder: state.folder,
     branch: state.branch,

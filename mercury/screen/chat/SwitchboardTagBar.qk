@@ -202,7 +202,7 @@ function backHintOf(facts: useComposerState.Facts): string {
 
 function modelWordsOf(facts: useComposerState.Facts): string {
   const crewmate = facts.crewmate
-  const modelName = crewmate == null ? engineModel.renderModelChip(facts.model) : crewmate.model
+  const modelName = crewmate == null ? useDisplayedSessionModel.compactModel(facts.model, facts.pendingModel) : crewmate.model
   const shownEffort = crewmate == null ? facts.effort : (crewmate.effort ?? "")
   return modelStatusWords(modelName, shownEffort) + (crewmate == null ? "" : crewmate.next)
 }
@@ -217,7 +217,7 @@ function FocusedSessionStatusRow(facts: useComposerState.Facts, columns: int): s
   const crewmate = facts.crewmate
   const line = crewmate == null ? statusLine(facts) : `${crewmate.address}${itemGap.GAP}${crewmate.running} crewmate${crewmate.running == 1 ? "" : "s"} running`
   const backHint = backHintOf(facts)
-  const modelName = crewmate == null ? engineModel.renderModelChip(facts.model) : crewmate.model
+  const modelName = crewmate == null ? useDisplayedSessionModel.compactModel(facts.model, facts.pendingModel) : crewmate.model
   const shownEffort = crewmate == null ? facts.effort : (crewmate.effort ?? "")
   const modelWords = modelWordsOf(facts)
   const seat = facts.seat

@@ -667,13 +667,14 @@ door function moded(mode: permissionMode.PermissionMode) {
   }
 }
 
-door function seated(model: string, effort: string, mode: permissionMode.PermissionMode | null, chosen: permissionMode.PermissionMode | null, awaitingEffort: bool): permissionMode.PermissionMode | null {
+door function seated(model: string, pending: string, effort: string, mode: permissionMode.PermissionMode | null, chosen: permissionMode.PermissionMode | null, awaitingEffort: bool): permissionMode.PermissionMode | null {
   if (app == null) {
     return null
   }
   if (model != "") {
     app.state.model = model
   }
+  app.state.pendingModel = pending
   app.state.effort = effort
   if (awaitingEffort) {
     app.state.composer.effortBaseline = null

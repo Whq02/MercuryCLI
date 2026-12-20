@@ -2,6 +2,7 @@ type Seat = { live: seatLive.SessionLiveV1, status: seatLive.SeatStatusV1 }
 
 type AppState = {
   model: string,
+  pendingModel: string,
   effort: string,
   folder: string,
   branch: string,
@@ -76,6 +77,7 @@ type AppState = {
 function getDefaultAppState(): AppState {
   return {
     model: "",
+    pendingModel: "",
     effort: "",
     folder: "",
     branch: "",

@@ -2,8 +2,17 @@ type DisplayedSessionModel = { label: string, compact: string, pendingNext: stri
 
 const CONTEXT_SOURCES: factsCapabilities.ContextSource[] = ["operator", "suffix-1m", "live-current", "static-pin", "capability", "beta-header", "fallback"]
 
+function pendingWords(pendingSwitch: { setting: string | null } | null): string {
+  return pendingSwitch == null ? "" : pendingSwitch.setting == null ? "Default" : engineModel.renderModelChip(pendingSwitch.setting)
+}
+
+function compactModel(model: string, pending: string): string {
+  const name = model == "" ? "model unreported" : engineModel.renderModelChip(model)
+  return pending == "" ? name : `${name} \u{2192} ${pending}`
+}
+
 function resolveDisplayedSessionModel(mainModel: string, pendingSwitch: { setting: string | null } | null, ride: string | null): DisplayedSessionModel {
-  const pendingNext = pendingSwitch == null ? null : pendingSwitch.setting == null ? "Default" : engineModel.renderModelChip(pendingSwitch.setting)
+  const pendingNext = pendingSwitch == null ? null : pendingWords(pendingSwitch)
   const base = engineModel.renderModelChip(mainModel)
   const name = ride == null || ride == "" ? base : `${base} \u{25b8} ${ride}`
   return {
