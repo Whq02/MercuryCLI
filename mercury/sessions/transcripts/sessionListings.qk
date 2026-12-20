@@ -259,16 +259,20 @@ function getProjectsDirOrEmpty(): string uses files, shell {
 }
 
 function listSessionsAcrossProjectsProgressive(nowMs: int): SessionPage uses files, shell {
+  return progressivePage(allProjectSessionStats(), INITIAL_ENRICH_COUNT, null, nowMs)
+}
+
+function allProjectSessionStats(): transcriptEntries.SessionListing[] uses files, shell {
   const projectsDir = getProjectsDirOrEmpty()
   const projectDirs = projectsDir == "" ? null : projectDirectories(projectsDir)
   if (projectDirs == null) {
-    return { logs: [], allStatLogs: [], nextIndex: 0, readFailures: null }
+    return []
   }
   let all: transcriptEntries.SessionListing[] = []
   for (const dir of projectDirs) {
     all = [...all, ...sessionFilesLite(dir, null)]
   }
-  return progressivePage(numbered(newestPerSession(all)), INITIAL_ENRICH_COUNT, null, nowMs)
+  return numbered(newestPerSession(all))
 }
 
 function searchSessionsByCustomTitle(query: string, exact: bool, nowMs: int): transcriptEntries.SessionListing[] uses files, shell {

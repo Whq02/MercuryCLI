@@ -1588,6 +1588,7 @@ function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
         rt_journal.lose(h, call, 0)
       } else if (parks(h, operation, a, b)) {
         store(load(task + PARK) + NOTED, operation)
+        rt_journal.spilled(h)
         return 0
       } else {
         result = rt_journal.answer(h, rt_door.perform(h, call, a, b), operation)

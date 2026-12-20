@@ -891,6 +891,9 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       fit(t, b, first, ty, other)
       return other
     }
+    if (other == t.nulls[ty] && floats.parsed(t, second) >= 0) {
+      return either(t, b, id, ty, other, t.nulls[ty])
+    }
     return nullable(t, b, second, other, ty) ? either(t, b, id, ty, other, t.nulls[ty]) : ty
   }
   if (expected == 0 && ty == typekey.NONE) {
