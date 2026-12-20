@@ -2,7 +2,7 @@ type Letter = { kind: string, input: opsSchema.Input, rules?: opsPermissions.Bro
 
 const TOOL: tool.Tool = { name: namesBrowser.BROWSER_TOOL_NAME, maxResultSizeChars: 20000, description: deferredPrompts.BROWSER_DESCRIPTION, modelDescription: browserModelWords.DESCRIPTION.text, schema: deferredPrompts.BROWSER_SCHEMA, call, enabled: opsSchema.browserToolEnabled, deferred: true, manual, searchHint: deferredWords.BROWSER, isReadOnly: (given, _seat) => metaBrowser.isReadOnlyGiven(given), validateInput: validated, checkPermissions, searchKeywords: ["playwright", "puppeteer", "selenium", "end-to-end", "e2e", "automation", "test", "verify", "web app", "frontend UI journey", "localhost dev server", "website", "fill", "submit", "form", "log in", "page", "reproduce", "UI bug", "click", "type", "scroll", "wait", "selector", "text", "navigation", "extract", "render", "accessibility tree", "DOM", "console errors", "screenshot", "headless", "chrome", "edge", "chromium", "provenance", "status", "emulate", "emulation", "mobile", "device", "iphone", "android", "responsive", "timezone", "locale", "geolocation", "offline", "throttle", "dark mode", "tab", "tabs", "several pages", "popup", "new window", "attach", "remote debugging", "running browser"] }
 
-function owner(seat: string): string {
+function lane(seat: string): string {
   return seat == "" ? "main" : seat
 }
 
@@ -25,8 +25,7 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
       listed.push({ content, rule, words: ruleReason.ruleWords(rule) })
     }
   }
-  const who = owner(seat)
-  const checked = browserActor.ask(who, who, json.stringify({ kind: "check", input: asked, rules: listed }), seat)
+  const checked = browserActor.ask(resolveOwner.processOwnerForLane(seat), lane(seat), json.stringify({ kind: "check", input: asked, rules: listed }), seat)
   const decision = json.parse<permissions.PermissionResult>(checked) catch {
     return { behavior: "deny", message: browserActionText.noOp(asked.op).today, decisionReason: { type: "other", reason: browserActionText.noOp(asked.op).today } }
   }
@@ -42,8 +41,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, network
     return dialog.result(use.id, prompts.toolUseError(why.today), true, prompts.toolUseError(why.text))
   }
   const startedAt = clock.now()
-  const who = owner(use.seat)
-  const reply = browserActor.ask(who, who, json.stringify({ kind: "op", input: asked }), use.seat)
+  const reply = browserActor.ask(resolveOwner.processOwnerForLane(use.seat), lane(use.seat), json.stringify({ kind: "op", input: asked }), use.seat)
   const out = json.parse<opsSchema.Output>(reply) catch {
     const why = browserActionText.noOp(asked.op)
     return dialog.result(use.id, why.today, true, why.text)

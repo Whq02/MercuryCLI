@@ -154,8 +154,8 @@ function serve(mut w: sessionShapes.World, body: string): string uses files, net
 }
 
 function search(request: searchContract.SearchRequest, use: tool.Use): searchContract.SearchOutcome uses files, network, shell, clock, random, secrets {
-  const lane = BrowserTool.owner(use.seat)
-  const reply = browserActor.ask(ownerFor(lane), lane, json.stringify(request), use.seat)
+  const owner = resolveOwner.processOwnerForLane(use.seat)
+  const reply = browserActor.ask(ownerFor(owner), BrowserTool.lane(use.seat), json.stringify(request), use.seat)
   return json.parse<searchContract.SearchOutcome>(reply) catch {
     return searchContract.searchFailure("network", "google", webSearchResultWords.UNREAD)
   }
