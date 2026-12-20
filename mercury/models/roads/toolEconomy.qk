@@ -150,8 +150,9 @@ function seedRosterLatchFromRestore(latchKey: string, restore: RosterRestore, to
     }
     names.push(mark.name)
     const promoted = mark.deferred && wire.form == "openai-native" && restore.toolSteps.some(step => step.additions.some(t => t.name == mark.name))
-    seeded.push(promoted ? { ...tool, deferred: true } : tool)
-    if (wire.form == "openai-native" ? promoted || tool.deferred == true : mark.deferred) {
+    const delayed = wire.form == "openai-native" ? promoted || tool.deferred == true : mark.deferred
+    seeded.push({ ...tool, deferred: delayed })
+    if (delayed) {
       deferred.push(mark.name)
     }
   }
@@ -327,8 +328,8 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
       }
     }
   }
-  if (!inline && wire.form == "openai-native" && enabled) {
-    deferredNames = deferredNames.filter(name => !responseGroups.eager(name))
+  if (!inline && enabled && (wire.form == "openai-native" || wire.form == "block")) {
+    deferredNames = deferredNames.filter(name => !toolSearchPrompt.crewBoardInUse(name))
   }
   if (latched == null && enabled && deferredNames.length == 0 && !lateOnly) {
     enabled = false
@@ -373,7 +374,7 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
   }
   const serverSearch = deferralWire.deferralSearchIsServerSide(wire.form)
   let admittedNames = enabled && !serverSearch ? discoveredToolNames(messages) : []
-  if (enabled && wire.form == "openai-native") {
+  if (enabled && inline) {
     for (const step of toolSteps) {
       for (const added of step.additions) {
         if (deferredNames.includes(added.name) && !admittedNames.includes(added.name)) admittedNames.push(added.name)

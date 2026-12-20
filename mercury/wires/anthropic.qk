@@ -198,8 +198,14 @@ function toolChange(r: dialog.Request, change: dialog.ToolStep, mut out: string[
     gap = ","
   }
   for (const addition of change.additions) {
-    out.push(gap + '{"type":"tool_addition","tool":{"type":"tool_definition","definition":')
-    if (!toolJson(r, addition, out)) return false
+    const declared = r.tools.find(t => t.name == addition.name)
+    if (declared?.deferred == true && declared.schema == addition.schema && declared.description == addition.description && (declared.strict == true) == (addition.strict == true)) {
+      out.push(gap + '{"type":"tool_addition","tool":{"type":"tool_reference","name":')
+      json.quote(addition.name, out)
+    } else {
+      out.push(gap + '{"type":"tool_addition","tool":{"type":"tool_definition","definition":')
+      if (!toolJson(r, addition, out)) return false
+    }
     out.push("}}")
     gap = ","
   }
