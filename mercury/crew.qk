@@ -243,9 +243,14 @@ door function spent(name: string, input: int, output: int, source: crewBilling.S
   return seat
 }
 
-function spoken(crew: Crew, history: dialog.Turn[]) uses files {
+function postOnly(parts: dialog.Part[]): bool {
+  return parts.length > 0 && parts.every(part => part.kind == "call" && part.name == crewBoard.CREW_BOARD_TOOL_NAME && wirecore.text(wirecore.parse(part.text), "op") == "post")
+}
+
+function spoken(crew: Crew, history: dialog.Turn[], awaitingResult: dialog.Part[] = []) uses files {
   if (crew.name != LEAD && record(crew.name, history)) {
     chat.talked(crew.name, history)
+    if (postOnly(awaitingResult)) return
     const record = attached()
     if (record == "") {
       return
