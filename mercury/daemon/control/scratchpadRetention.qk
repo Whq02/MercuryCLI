@@ -17,14 +17,25 @@ function ownerText(path: string): string | null uses files {
   return text
 }
 
-function recordedOwners(includeStale: bool): OwnerCensus uses files, shell {
+function writtenBefore(path: string, before: int | null): bool uses files {
+  if (before == null) {
+    return true
+  }
+  const facts = files.stat(path) catch {
+    return false
+  }
+  return facts.modified / 1000000 <= before
+}
+
+function recordedOwners(includeStale: bool, before: int | null): OwnerCensus uses files, shell {
   const home = settings.home() ?? ""
   const ownersDir = scratchpad.scratchpadOwnersDir()
   let owners: scratchpad.ScratchpadOwner[] = []
   let stale: string[] = []
-  const names = files.list(ownersDir) catch {
+  const listed = files.list(ownersDir) catch {
     return { owners, stale }
   }
+  const names = listed.filter(entry => writtenBefore(filesystem.joinWithSep(ownersDir, entry.name), before))
   let texts: (string | null)[] = []
   for (let at = 0; at < names.length; at += OWNER_READ_BATCH) {
     let batch: Job<string | null>[] = []
@@ -84,8 +95,8 @@ function workerOwners(): scratchpad.ScratchpadOwner[] uses files, shell {
   return owners
 }
 
-function readScratchpadCensus(includeStale: bool): ScratchpadCensus uses files, shell {
-  const recorded = recordedOwners(includeStale)
+function readScratchpadCensus(includeStale: bool, before: int | null = null): ScratchpadCensus uses files, shell {
+  const recorded = recordedOwners(includeStale, before)
   const owners = [...recorded.owners, ...workerOwners()]
   if (owners.length == 0) {
     return { idle: [], staleOwnerRecords: recorded.stale }
