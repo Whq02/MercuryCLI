@@ -48,12 +48,19 @@ function defersOnLocalFor(t: tool.Tool, model: string): bool uses shell {
   return localPromptProfile.localPromptProfileApplies(model)
 }
 
+function crewBoardInUse(name: string): bool {
+  return name == CrewBoardTool.TOOL.name && boardStore.hasCrew()
+}
+
 function deferredAtStart(t: tool.Tool, model: string, form: string): bool uses shell {
   if (form == "text-late") {
     return false
   }
   if (form == "openai-native") {
     return !responseGroups.eager(t.name) && t.alwaysLoad != true
+  }
+  if (form == "block" && (t.name == CrewBoardTool.TOOL.name || t.name == ChangeSetTool.TOOL.name)) {
+    return isDeferredTool(t) && !crewBoardInUse(t.name)
   }
   return (isDeferredTool(t) && !loadsInFullFor(t, model)) || defersOnCloudFor(t, model) || defersOnLocalFor(t, model)
 }
