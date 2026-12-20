@@ -12,6 +12,8 @@ function completeIntentionalStop(short: string) uses files, shell, screen, netwo
     park.completeFencedRetirement(short)
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     screen.error(`[daemon] ${short}: the stop was not stamped on its session record, which still reads stopping: ${e.words}`)
+  } catch (e) {
+    screen.error(`[daemon] ${short}: the stop was not stamped on its session record, which still reads stopping: ${e}`)
   }
   roster.stopSettled(short)
 }
