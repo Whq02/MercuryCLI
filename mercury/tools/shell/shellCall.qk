@@ -151,7 +151,7 @@ function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
   while (true) {
     const state = shellTaskState.glance(p.id)
     if (state == null || taskBase.isTerminalTaskStatus(state.status)) {
-      return finished(toolUseId, p)
+      return cutFirst(toolUseId, p.seat, state, "Bash", finished(toolUseId, p))
     }
     const now = clock.now()
     const elapsed = now - p.launched
@@ -188,6 +188,13 @@ function readOutputSoFar(path: string, cap: int): Seen uses files, shell {
   } catch (e: NotFound | Denied) {
     return { stdout: "", isTail: false }
   }
+}
+
+function cutFirst(toolUseId: string, seat: string, state: shellTaskState.Glance | null, toolName: string, part: dialog.Part): dialog.Part {
+  if (seat != "" || state == null || state.killedBy != "interrupt" || processBashCommand.isOperatorCall(toolUseId)) {
+    return part
+  }
+  return dialog.result(toolUseId, turnCut.turnCutResultText(turnCut.turnCutOf(crew.haltReason(seat)), toolName), true)
 }
 
 function cutWordsFor(seat: string): string {

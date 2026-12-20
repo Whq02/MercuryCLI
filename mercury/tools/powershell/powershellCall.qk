@@ -215,7 +215,7 @@ function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
   while (true) {
     const state = shellTaskState.glance(p.id)
     if (state == null || taskBase.isTerminalTaskStatus(state.status)) {
-      return finished(toolUseId, p)
+      return shellCall.cutFirst(toolUseId, p.seat, state, "PowerShell", finished(toolUseId, p))
     }
     const now = clock.now()
     const elapsed = now - launched
