@@ -25,7 +25,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
   opened(args.trim())
   if (!chat.popup({ ...settingsPopup.request("localsetup", LocalSetupDialog.LOCAL_SETUP_OPENING_LINE, LocalSetupDialog.LOCAL_SETUP_POPUP_HINT, LocalSetupDialog.LOCAL_SETUP_POPUP_WIDTH, LocalSetupDialog.LOCAL_SETUP_POPUP_ROWS), bodyOwnsEscape: true })) {
     chatting.status = 1
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
     return "done"
   }
   started()

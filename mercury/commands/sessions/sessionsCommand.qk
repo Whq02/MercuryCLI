@@ -63,7 +63,7 @@ function call(command: commands.Command, args: string): processSlashCommand.Answ
   }
   const here = focusedConnector.conversationIdHere()
   if (!chat.modal({ kind: "sessions", sessions: SessionManagerView.start(SessionManagerView.ownSessionStateWords(SessionManagerView.ownSessionRecord(here)), "project") })) {
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
     return "done"
   }
   enrich(here)

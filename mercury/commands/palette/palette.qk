@@ -1,6 +1,6 @@
 function call(command: commands.Command): processSlashCommand.Answer uses screen, files, shell {
   if (!chat.modal(panes.palette(PaletteView.PaletteView(commands.getCommands(filesCwd.getCwd("")))))) {
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
   }
   return "done"
 }
