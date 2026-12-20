@@ -168,13 +168,129 @@ function draw(previous: Frame, next: Frame, measured: Measured | null = null): s
   return body.startsWith(HIDE) ? HOLD + body + RELEASE : body
 }
 
+type Pen = { known: bool, attrs: string[], fg: string, bg: string }
+
+const UNKNOWN_PEN: Pen = { known: false, attrs: [], fg: "", bg: "" }
+const CLEAN_PEN: Pen = { known: true, attrs: [], fg: "", bg: "" }
+const PEN_ATTRS = ["1", "2", "3", "4", "5", "7", "8", "9"]
+
+function digits(part: string): bool {
+  return part != "" && part.split("").every(ch => ch >= "0" && ch <= "9")
+}
+
+function penAfter(base: Pen, params: string): Pen {
+  const parts = params == "" ? ["0"] : params.split(";")
+  let pen: Pen = base
+  let i = 0
+  while (i < parts.length) {
+    const part = parts[i]
+    if (!digits(part)) {
+      return UNKNOWN_PEN
+    }
+    const n = parseInt(part)
+    if (part == "38" || part == "48") {
+      const kind = parts[i + 1] ?? ""
+      const span = kind == "2" ? 5 : kind == "5" ? 3 : 0
+      if (span == 0 || i + span > parts.length || !parts.slice(i + 1, i + span).every(each => digits(each))) {
+        return UNKNOWN_PEN
+      }
+      const value = parts.slice(i, i + span).join(";")
+      pen = part == "38" ? { ...pen, fg: value } : { ...pen, bg: value }
+      i += span
+      continue
+    }
+    if (n == 0) {
+      pen = CLEAN_PEN
+    } else if (!pen.known) {
+      return UNKNOWN_PEN
+    } else if (PEN_ATTRS.includes(part)) {
+      pen = pen.attrs.includes(part) ? pen : { ...pen, attrs: [...pen.attrs, part].sort() }
+    } else if ((n >= 30 && n <= 37) || (n >= 90 && n <= 97)) {
+      pen = { ...pen, fg: part }
+    } else if (n == 39) {
+      pen = { ...pen, fg: "" }
+    } else if ((n >= 40 && n <= 47) || (n >= 100 && n <= 107)) {
+      pen = { ...pen, bg: part }
+    } else if (n == 49) {
+      pen = { ...pen, bg: "" }
+    } else {
+      return UNKNOWN_PEN
+    }
+    i += 1
+  }
+  return pen
+}
+
+function penMove(from: Pen, to: Pen): string {
+  if (from.known && from.fg == to.fg && from.bg == to.bg && from.attrs.join(";") == to.attrs.join(";")) {
+    return ""
+  }
+  let codes: string[] = []
+  if (!from.known || from.attrs.some(attr => !to.attrs.includes(attr))) {
+    codes.push("0")
+    codes.push(...to.attrs)
+    if (to.fg != "") codes.push(to.fg)
+    if (to.bg != "") codes.push(to.bg)
+  } else {
+    codes.push(...to.attrs.filter(attr => !from.attrs.includes(attr)))
+    if (to.fg != from.fg) codes.push(to.fg == "" ? "39" : to.fg)
+    if (to.bg != from.bg) codes.push(to.bg == "" ? "49" : to.bg)
+  }
+  return `\x1b[${codes.join(";")}m`
+}
+
+function leanColours(row: string): string {
+  if (!row.includes("\x1b[")) {
+    return row
+  }
+  let out = ""
+  let pen = UNKNOWN_PEN
+  let pending = UNKNOWN_PEN
+  let raw = ""
+  let held = false
+  let at = 0
+  let text = 0
+  while (at < row.length) {
+    if (row.charCodeAt(at) == 27 && row[at + 1] == "[") {
+      let end = at + 2
+      while (end < row.length && row.charCodeAt(end) >= 0x30 && row.charCodeAt(end) <= 0x3f) {
+        end += 1
+      }
+      if (end < row.length && row[end] == "m") {
+        out += row.slice(text, at)
+        if (!held) {
+          pending = pen
+          raw = ""
+          held = true
+        }
+        pending = penAfter(pending, row.slice(at + 2, end))
+        raw += row.slice(at, end + 1)
+        at = end + 1
+        text = at
+        continue
+      }
+    }
+    if (held) {
+      out += pending.known ? penMove(pen, pending) : raw
+      pen = pending
+      held = false
+    }
+    at += 1
+  }
+  out += row.slice(text)
+  if (held) {
+    out += pending.known ? penMove(pen, pending) : raw
+  }
+  return out
+}
+
 function compose(previous: Frame, next: Frame, measured: Measured | null = null): string {
   const whole = previous.width != next.width || previous.height != next.height
   let body: string[] = []
   for (let i = 0; i < next.rows.length; i += 1) {
     if (whole || previous.rows[i] != next.rows[i]) {
       body.push(`\x1b[${i + 1};1H`)
-      body.push(anchored(next.rows[i], next.width, measured ?? UNMEASURED))
+      body.push(anchored(leanColours(next.rows[i]), next.width, measured ?? UNMEASURED))
     }
   }
   if (body.length == 0 && previous.row == next.row && previous.column == next.column) {
