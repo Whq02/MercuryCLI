@@ -164,7 +164,7 @@ function fetchMinimaxPlanUsage(key: string): MinimaxPlanProbe uses shell, networ
   } else {
     const body = wirecore.parse(got.body)
     const bodyParseFailed = body == null && got.body.trim() != "null"
-    const vendor = minimaxCatalogue.minimaxBaseRespFailure(body)
+    const vendor = completions.minimaxBaseRespFailure(body)
     const verdict = minimaxCatalogue.minimaxPlanAnswerVerdict(vendor)
     if (verdict == "refused") {
       probe = { state: "refused", status: 401, detail: vendor?.message }
