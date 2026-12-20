@@ -1,4 +1,4 @@
-type HeldPrompt = { errorUuid: string, text: string, mode: "prompt" | "bash", epoch: int, model: string }
+type HeldPrompt = { errorUuid: string, text: string, mode: "prompt" | "bash", wall: authWallHold.Wall, epoch: int, model: string }
 
 type ResendDoor = "logins" | "model"
 
@@ -38,7 +38,7 @@ function decideResend(hold: HeldPrompt | null, facts: ResendFacts): "send" | "ke
   if (hold == null) {
     return "none"
   }
-  if (facts.walled) {
+  if (facts.walled || hold.wall != "sign-in" && facts.door != "model") {
     return "keep"
   }
   if (facts.door == "logins" && facts.epoch == hold.epoch) {
@@ -47,7 +47,7 @@ function decideResend(hold: HeldPrompt | null, facts: ResendFacts): "send" | "ke
   if (facts.door == "model" && facts.model == hold.model) {
     return "keep"
   }
-  if (facts.composerText.trim() != hold.text.trim()) {
+  if (facts.composerText.trim() != (hold.wall == "switch" ? "" : hold.text.trim())) {
     return "keep"
   }
   return "send"
@@ -55,7 +55,12 @@ function decideResend(hold: HeldPrompt | null, facts: ResendFacts): "send" | "ke
 
 function currentModel(): string uses files, shell, secrets {
   const id = focusedConnector.focusedSessionId()
-  return id != "" ? daemonConnector.modelFacts(id).effective : chat.readAppState(state => state.model) ?? ""
+  if (id == "") {
+    return chat.readAppState(state => state.model) ?? ""
+  }
+  const facts = daemonConnector.modelFacts(id)
+  const pending = facts.pendingSwitch
+  return pending == null ? facts.effective : pending.setting ?? facts.main
 }
 
 function composerText(): string {
@@ -63,12 +68,18 @@ function composerText(): string {
 }
 
 function observed(history: dialog.Turn[]) uses files, shell, secrets {
-  const hold = authWallHold.promptBehindAuthWall(history, openedAtMs())
-  if (hold == null || !firstSight(hold.errorUuid)) {
+  const hold = authWallHold.promptBehindAuthWall(history, openedAtMs()) ?? authWallHold.promptBehindSwitch(history, openedAtMs())
+  if (hold == null) {
+    if (heldPrompt()?.wall == "switch") {
+      keep(null)
+    }
+    return
+  }
+  if (!firstSight(hold.errorUuid)) {
     return
   }
   keep({ ...hold, epoch: signInLedger.signInLedgerEpoch(), model: currentModel() })
-  if (composerText().trim() == "") {
+  if (hold.wall != "switch" && composerText().trim() == "") {
     chat.setAppState(state => ({ ...state, composer: { ...state.composer, input: input.insert(input.clear(state.composer.input), hold.text) } }))
   }
 }
