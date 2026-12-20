@@ -22,6 +22,7 @@ const ROOT = "@callbackContext"
 const EPOCH = "@callback:@epoch"
 const CONSOLE = "@callback:@console"
 const SIZE = 40
+const BIND = SIZE
 
 function observer(name: string): bool {
   return name == EPOCH || name == CONSOLE
