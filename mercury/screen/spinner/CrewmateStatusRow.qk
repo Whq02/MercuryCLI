@@ -41,7 +41,7 @@ function crewmateTurnFacts(facts: crewFacts.CrewmateFacts | null): streamToScree
 
 function staticRowPresentation(facts: crewFacts.CrewmateFacts, operatorPaused: bool, tokens: mercuryTokens.Tokens, nowMs: int): StaticRow {
   if (operatorPaused) {
-    return { glyph: glyphs.STATE.paused, color: tokens.warning, label: `Paused by operator${itemGap.GAP}p resumes` }
+    return { glyph: glyphs.STATE.paused, color: tokens.warning, label: `Paused${itemGap.GAP}p resumes` }
   }
   if (facts.running) {
     if (facts.pendingAsks > 0) {

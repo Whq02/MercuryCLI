@@ -15,7 +15,7 @@ function CONFIG_ROW_MARK(): string {
 }
 
 function configPopupLine(folder: string, count: int, setByYou: int): string {
-  return `${folder}${itemGap.GAP}${count} setting${count == 1 ? "" : "s"}${itemGap.GAP}${setByYou} set by you`
+  return `${folder}${itemGap.GAP}${count} setting${count == 1 ? "" : "s"}${itemGap.GAP}${setByYou} set`
 }
 
 function configPopupFolder(): string uses files, shell {

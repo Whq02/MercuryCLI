@@ -59,7 +59,7 @@ door function heldFor(keySource: string): OpenrouterCatalogueSnapshot | null {
 }
 
 function signedOutReason(): string {
-  return `${catalogueGate.connectToBrowseReason("openrouter")} \u{2014} /logins connects`
+  return "/logins connects"
 }
 
 function str(value: json.Value): string | null {

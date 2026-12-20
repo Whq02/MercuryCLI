@@ -132,7 +132,7 @@ function MercuryHome(state: AppStateStore.AppState, width: int, columns: int, ro
     out.push(homeRow(color.paint("  memory  ", tok.textMuted) + color.paint(memory, tok.textSecondary), width, "/memory", tok))
   }
   if (state.homeFacts.signpost) {
-    out.push(homeRow(color.paint(`  no MERCURY.md here${itemGap.GAP}`, tok.textMuted) + color.paint("/orient", tok.info) + color.paint(" studies the repo and writes it", tok.textMuted), width, "/orient", tok))
+    out.push(homeRow(color.paint(`  no MERCURY.md${itemGap.GAP}`, tok.textMuted) + color.paint("/orient", tok.info) + color.paint(" studies the repo and writes it", tok.textMuted), width, "/orient", tok))
   }
   out.push("")
   out.push(" " + wrap.clip(color.paint(`  ${crewmateWords.CREW_VIEW_DOOR}  /schedule  /health  /trace`, tok.textMuted), max(1, width - 2), "\u{2026}"))

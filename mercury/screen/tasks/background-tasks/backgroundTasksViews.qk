@@ -33,7 +33,7 @@ function boardListView(tok: mercuryTokens.Tokens, g: LiveGlyphs.Glyphs, model: B
     if (model.mission.length > 0) {
       out.push("")
     }
-    out.push(ThemedText.dimColor(ledgerOpen == 0 && model.mission.length == 0 ? "no mission tasks and no background runs" : "no background runs"))
+    out.push(ThemedText.dimColor(ledgerOpen == 0 && model.mission.length == 0 ? "no tasks, no runs" : "no runs"))
   } else {
     out.push(`${runningCount} running${color.paint(itemGap.GAP, tok.textMuted)}${pendingCount} pending`)
     const total = items.length

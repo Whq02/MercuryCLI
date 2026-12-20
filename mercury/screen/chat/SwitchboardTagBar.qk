@@ -85,7 +85,7 @@ function runnerStatusWords(runner: seatProjections.RunnerStateFactV1, nowMs: int
   const since = statusDuration(max(0, nowMs - runner.sinceMs))
   switch (runner.state) {
     case "starting":
-      return runner.respawns == 0 ? `the runner is starting${itemGap.GAP}${since}` : `the runner is restarting (${runner.respawns}/${runner.maxRespawns})${itemGap.GAP}${since}`
+      return runner.respawns == 0 ? `runner starting${itemGap.GAP}${since}` : `runner restarting (${runner.respawns}/${runner.maxRespawns})${itemGap.GAP}${since}`
     case "crashed":
       const reason = runner.reason
       return `the runner crashed${reason != null ? ` (${reason})` : ""} \u{2014} restarting (${runner.respawns}/${runner.maxRespawns})`

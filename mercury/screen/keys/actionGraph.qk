@@ -19,7 +19,7 @@ const ACTION_GRAPH: ActionMeta[] = [
   { action: "history:search", description: "Search command history", contexts: ["Global"], rebindOnly: "" },
   { action: "chat:cancel", description: "Cancel the current input or close the transient surface", contexts: ["Chat"], rebindOnly: "" },
   { action: "chat:killAgents", description: "Stop all running crewmates", contexts: ["Chat"], rebindOnly: "" },
-  { action: "chat:backgroundShell", description: "background the command", contexts: ["Chat"], rebindOnly: "" },
+  { action: "chat:backgroundShell", description: "background", contexts: ["Chat"], rebindOnly: "" },
   { action: "chat:cycleMode", description: "Cycle the permission mode", contexts: ["Chat"], rebindOnly: "" },
   { action: "chat:modelPicker", description: "Open the model picker", contexts: ["Chat"], rebindOnly: "" },
   { action: "chat:newline", description: "Insert a newline in the composer", contexts: ["Chat"], rebindOnly: "the editor already inserts newlines via shift+enter/backslash-enter; bind a chord if your terminal delivers neither" },

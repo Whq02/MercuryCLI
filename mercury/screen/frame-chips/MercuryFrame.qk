@@ -6,7 +6,7 @@ function modeBand(mode: permissionMode.PermissionMode, width: int): string[] {
   const symbol = permissionMode.permissionModeSymbol(mode)
   const line = mode == "sovereign"
     ? color.bold(`${symbol} sovereign on - all tools approved`, tok.failure)
-    : color.paint(`${symbol} ${permissionMode.permissionModeTitle(mode).toLowerCase()} on`, permissionMode.modeColorOf(mode, useMercuryTokens.theme())) + color.paint(" (shift+tab to cycle)", tok.textMuted)
+    : color.paint(`${symbol} ${permissionMode.permissionModeTitle(mode).toLowerCase()} on`, permissionMode.modeColorOf(mode, useMercuryTokens.theme())) + color.paint(" (shift+tab cycles)", tok.textMuted)
   return [" " + wrap.clip(line, max(0, width - 2), "\u{2026}")]
 }
 

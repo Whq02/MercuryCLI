@@ -15,7 +15,7 @@ door function workingThisCloseStops(): int {
 function exitChordNoticeText(keyName: string): string {
   const count = workingThisCloseStops()
   const stops = count == 0 ? "" : ` and stop ${count} working ${count == 1 ? "session" : "sessions"}`
-  return `press ${keyName == "Ctrl-D" ? "ctrl+d" : "ctrl+c"} again to close Mercury${stops}`
+  return `${keyName == "Ctrl-D" ? "ctrl+d" : "ctrl+c"} again closes Mercury${stops}`
 }
 
 function ExitChordNotice(keyName: string): string {
