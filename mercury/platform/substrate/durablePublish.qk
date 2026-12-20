@@ -161,6 +161,14 @@ function failedTemp(path: string, tmp: string, phase: string, fsCode: string, ca
   return { phase, targetPath: path, fsCode, attempts, elapsedMs, tempCleanup, message: `durable publish failed at ${phase} for ${path}: ${cause}${tail}` }
 }
 
+function durableAtomicPublish(path: string, contents: string, opts: DurablePublishOptions): DurablePublishReport uses files, shell, clock, random fails DurablePublishError {
+  try {
+    return await spawn durableAtomicPublishSync(path, contents, opts)
+  } catch (e: Fault) {
+    fail DurablePublishError { phase: "write", targetPath: path, fsCode: "", attempts: 0, elapsedMs: 0, tempCleanup: "", message: `durable publish failed for ${path}: ${e.what} at ${e.at}` }
+  }
+}
+
 function durableAtomicPublishSync(path: string, contents: string, opts: DurablePublishOptions): DurablePublishReport uses files, shell, clock, random fails DurablePublishError {
   const startedAt = clock.now()
   const dir = paths.dirname(style(), path)

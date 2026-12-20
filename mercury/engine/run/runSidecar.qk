@@ -66,7 +66,7 @@ function saveRunSidecar(owner: string, snapshot: runKernel.RunSnapshot, context:
     return
   }
   const record: SidecarFile = { schema: runKernel.RUN_SCHEMA_VERSION, writeSeq: nextWriteSeq(owner, path), writerEpoch: context.epoch, writerId: context.writerId, operationId: oauthLifecycle.uuid(random.bytes(16)), committedAt: dates.iso(clock.now()), snapshot }
-  durablePublish.durableAtomicPublishSync(path, json.stringify(record, 2), {})
+  durablePublish.durableAtomicPublish(path, json.stringify(record, 2), {})
 }
 
 function loadRunSidecar(owner: string): RunSidecarLoad uses files, shell {
