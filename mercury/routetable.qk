@@ -6,7 +6,7 @@ const FAMILIES: route.Family[] = [
   { name: "local", choose: localfamily.choose },
   { name: "qwen", choose: qwenfamily.choose, account: qwenfamily.account },
   { name: "devin", choose: devinfamily.choose },
-  { name: "bedrock", choose: bedrockfamily.choose },
+  { name: "bedrock", choose: bedrockfamily.choose, account: bedrockfamily.account },
 ]
 
 const ACCOUNTS = [
