@@ -1045,6 +1045,10 @@ function patchSeatEffort(short: string, effort: string): bool {
   return retarget.patchSeatEffort(short, effort)
 }
 
+function patchSeatMode(short: string, mode: string): bool {
+  return retarget.patchSeatMode(short, mode)
+}
+
 function patchSeatClaim(short: string, patch: rosterTypes.SeatClaimPatch): headlessRun.RunnerChildSpec | null uses files, shell, screen, network, clock, random, secrets {
   return retarget.patchSeatClaim(short, patch)
 }

@@ -122,7 +122,7 @@ function resumeAdmitFields(sessionId: string, workspaceDir: string, opts: Resume
   if (effort != null) {
     asked.set("effort", { kind: "string", string: effort })
   }
-  const permissionMode = opts.permissionMode ?? facts.permissionMode
+  const permissionMode = opts.permissionMode ?? (facts.permissionModeTyped ? facts.permissionMode : null)
   if (permissionMode != null) {
     asked.set("permissionMode", { kind: "string", string: permissionMode })
     if (facts.permissionModeTyped && facts.permissionMode == permissionMode) {

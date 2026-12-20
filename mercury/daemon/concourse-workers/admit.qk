@@ -295,12 +295,13 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   const priors = records.values().filter(r => resumeSessionId != null && r.sessionId == resumeSessionId).sorted((a, b) => b.spawnedAt - a.spawnedAt)
   const spoken = effort ?? priors.find(r => r.effort != null)?.effort ?? (resumeSessionId == null ? null : admitModel.resumeEffortOf(resumeSessionId, workspaceId)) ?? "high"
   const argv = options.length > 0 ? options : priors.find(r => r.runnerArgv != null)?.runnerArgv ?? []
+  const kept = req.permissionMode == null ? priors.find(r => r.permissionMode != null) : null
   if (resumeSessionId != null && worktreePath != null) {
     revive.migrateTranscriptHomeToLaw({ schema: 1, runnerId, sessionId, workspaceId, isolation: effectiveIsolation, modelKey, spawnedAt: 0, lastLiveAt: 0, worktreePath })
   }
   const built = spec.buildConcourseWorkerSpec({
-    runnerId, sessionId, workspaceId, modelKey, modelSignOuts, keyless, effort: spoken, title, resume: resumeSessionId != null, cwd: workerCwd, permissionMode: req.permissionMode,
-    permissionModeTyped: req.permissionModeTyped, bypassConsent: req.bypassConsent, runnerArgv: argv, warm: false, kit, restartReason: null, kind
+    runnerId, sessionId, workspaceId, modelKey, modelSignOuts, keyless, effort: spoken, title, resume: resumeSessionId != null, cwd: workerCwd, permissionMode: kept == null ? req.permissionMode : kept.permissionMode,
+    permissionModeTyped: kept == null ? req.permissionModeTyped : kept.permissionModeTyped == true, bypassConsent: req.bypassConsent, runnerArgv: argv, warm: false, kit, restartReason: null, kind
   })
   carryBuildNotices(records, workspaceId, vacating, sessionId)
   const reg = rosterSpawn.registerLongLived(runnerId, built)
