@@ -16,15 +16,21 @@ function skillDirsIn(root: string): string[] uses files {
   return SKILL_HOMES.map(home => paths.join(style, root, `${home}/skills`))
 }
 
-function resolveProjectConfigPath(root: string, segment: string): string | null uses files {
+type Located = { path: string, modified: int, size: int }
+
+function locateProjectConfig(root: string, segment: string): Located | null uses files {
   const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
   for (const home of PROJECT_CONFIG_DIR_NAMES) {
     const candidate = paths.join(style, root, `${home}/${segment}`)
     try {
-      files.stat(candidate)
-      return candidate
+      const file = files.stat(candidate)
+      return { path: candidate, modified: file.modified, size: file.size }
     } catch (e: NotFound | Denied) {
     }
   }
   return null
+}
+
+function resolveProjectConfigPath(root: string, segment: string): string | null uses files {
+  return locateProjectConfig(root, segment)?.path
 }
