@@ -90,6 +90,19 @@ function resolveTerminalProfile(): TerminalProfileResolution uses files, shell, 
   }
 }
 
+function plainConsole(): bool uses files, shell {
+  if (files.system() != "windows") {
+    return false
+  }
+  const program = shell.env("TERM_PROGRAM")
+  const minttyLike = program == "mintty" || (shell.env("MSYSTEM") ?? "") != ""
+  return !(set("WT_SESSION") || program == "vscode" || (capabilities.syncOutputCapabilityNow() && !minttyLike))
+}
+
+function fitMarks() uses files, shell {
+  compositor.plainMarks(plainConsole() ? glyphs.PLAIN : [])
+}
+
 function unrecognisedTerminalNotice(): string | null uses files, shell, screen, clock {
   const profile = resolveTerminalProfile()
   if (profile.verdict != "unsupported") {

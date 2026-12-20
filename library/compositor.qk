@@ -44,10 +44,34 @@ function frame(rows: string[], width: int, height: int, row: int, column: int, g
       painted.push(reuse.frame.rows[i])
       continue
     }
-    const laid = style.paint(text == "" ? spaces(width) : fit(text, width), ground)
+    const laid = style.paint(text == "" ? spaces(width) : fit(drawable(text), width), ground)
     painted.push(depth == "rgb" ? laid : style.fit(laid, depth))
   }
   return { rows: painted, width, height, row: shown ? row : -1, column: shown ? column : 0 }
+}
+
+let plain: Map<string, string> = new Map()
+
+door function plainMarks(pairs: string[][]) {
+  let next: Map<string, string> = new Map()
+  for (const pair of pairs) {
+    next.set(pair[0], pair[1])
+  }
+  plain = next
+}
+
+door function drawable(text: string): string {
+  if (plain.size == 0 || simple(text)) {
+    return text
+  }
+  let out: string[] = []
+  let swapped = false
+  for (const mark of text) {
+    const form = plain.get(mark)
+    swapped = swapped || form != null
+    out.push(form ?? mark)
+  }
+  return swapped ? out.join("") : text
 }
 
 function depth(): style.Depth uses shell {
