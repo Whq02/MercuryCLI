@@ -200,7 +200,11 @@ function utf16Length(text: string): int {
   return n
 }
 
-function parseCommandRaw(command: string): RawParse {
+door function parseCommandRaw(command: string): RawParse {
+  const previous = scopedParse
+  if (previous != null && previous.command == command) {
+    return { kind: "tree", root: previous.root }
+  }
   if (command == "" || utf16Length(command) > LONGEST_PARSEABLE_COMMAND) {
     return { kind: "none" }
   }
@@ -222,6 +226,9 @@ function parseCommandRaw(command: string): RawParse {
     root.type = "ERROR"
   }
   rememberTree(command, root)
+  if (parseScopeDepth > 0) {
+    scopedParse = { command, root }
+  }
   return { kind: "tree", root }
 }
 
@@ -236,6 +243,7 @@ door function preparedCommandRoot(command: string): bashParser.TsNode | null {
 }
 
 let parseScopeDepth = 0
+let scopedParse: { command: string, root: bashParser.TsNode } | null = null
 
 door function openParseScope(): bool {
   const outermost = parseScopeDepth == 0
@@ -248,6 +256,9 @@ door function openParseScope(): bool {
 
 door function closeParseScope() {
   parseScopeDepth -= 1
+  if (parseScopeDepth == 0) {
+    scopedParse = null
+  }
 }
 
 function rememberNodes(node: bashParser.TsNode) {
