@@ -236,6 +236,7 @@ function single(target: route.Target, selector: string, allowCommands: bool, inp
     }
     kept = startTurn.run(target, selector, allowCommands, kept, null, attachmentDrain.wakingNotices(lines, clock.now()), "")
   }
+  readStream.finishHeadless()
   crew.close()
   left(record, kept == null ? 70 : kept.status)
   sessionStart.runSessionEndHooks("quit", processState.getSessionId())
