@@ -270,7 +270,6 @@ src/models/roads/credentialWall.ts -> mercury/models/roads/credentialWall.qk
 src/models/roads/anthropicRefusal.ts -> mercury/models/roads/anthropicRefusal.qk
 src/models/roads/usageTiers.ts -> mercury/models/roads/usageTiers.qk
 src/models/roads/laneBillingState.ts -> mercury/models/roads/laneBillingState.qk
-src/models/roads/capFailover.ts -> mercury/models/roads/capFailover.qk (hosted usage observations: 282ebd9d7; reset and return by active account: 3bf574c23)
 src/models/roads/slotSwitch.ts -> mercury/models/roads/slotSwitch.qk
 src/models/roads/anthropic/rateLimitMessages.ts -> mercury/models/roads/anthropic/rateLimitMessages.qk
 src/models/roads/anthropic/modelRefusal.ts -> mercury/models/roads/anthropic/modelRefusal.qk
@@ -677,7 +676,6 @@ src/models/roads/gemini/documentCount.ts -> mercury/models/roads/gemini/geminiDo
 src/models/local-engine/server/llama.ts -> mercury/models/local-engine/server/localEngineLlama.qk (the download's byte count is read from the part file as it grows)
 src/models/roads/workloadContext.ts -> mercury/models/roads/workloadContext.qk (getWorkload and runWithWorkload: the workload rides on dialog.Request.workload, which each caller sets, where today's carries it in the owner context)
 src/models/roads/openai/streamCutForensics.ts -> mercury/models/roads/openai/streamCutForensics.qk (the tally is transport/driver.qk's; the line is logged by attemptSettle.settledCut, and the detail waits for a fault row that carries error details)
-src/models/roads/slotSwitchReceipt.ts -> mercury/screen/composer/composerModelDoorsParts.qk (folded: paintSlotSwitchReceipt)
 src/models/roads/slotSwitchReceipt.ts -> mercury/models/roads/slotSwitchReceipt.qk (the receipt rides the seat receipts the focused chat draws)
 src/models/catalogue/utilityModel.ts -> mercury/models/catalogue/utilityModel.qk (labelCallFor's pick on a road waits for providerFrontier labelModelOnRoute)
 src/models/roads/anthropic/documentCount.ts -> mercury/models/roads/anthropic/anthropicDocumentCount.qk (named apart from models/roads/documentCount.qk)

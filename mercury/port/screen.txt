@@ -727,7 +727,6 @@ src/screen/widgets/useGreetingShimmer.ts -> mercury/screen/boot-face/splashCore.
 src/screen/widgets/useSplashCoreAccent.ts -> mercury/screen/boot-face/BootSplashScreen.qk (folded: the accent and the 16-colour art rows)
 src/screen/widgets/useStableSelection.ts -> mercury/screen/widgets/faces/CrewView.qk (folded: each list keeps its selected row's id, as SessionManagerView.settled)
 src/screen/widgets/needsYouJump.ts -> mercury/screen/widgets/needsYouJump.qk
-src/screen/widgets/FailoverMark.tsx -> mercury/screen/widgets/FailoverMark.qk
 src/screen/widgets/appearanceSnapshot.ts -> mercury/screen/widgets/appearanceSnapshot.qk
 src/screen/widgets/TrimChip.tsx -> mercury/screen/widgets/TrimChip.qk (its snapshot is effectiveSize.getTrimChipSnapshot(); nothing draws it until the frame's chip row and the deck pane are ported)
 src/screen/widgets/EffortChip.tsx -> mercury/screen/model-picker/useDisplayedSessionModel.qk (folded: focusedEffortLabelOf, the seat's sent effort, else its stamped one, else the model's own label, for the status row and the composer's effort notice; the born effort of a window with no session, EffortChip and RecordedEffortChip wait)
@@ -885,10 +884,6 @@ src/screen/cockpit-gauges/mcpGauge.ts -> mercury/screen/cockpit-gauges/mcpGauge.
 src/screen/cockpit-gauges/substrateSnapshot.ts -> mercury/screen/cockpit-gauges/substrateSnapshot.qk
 src/screen/cockpit-gauges/harnessMap.ts -> mercury/screen/cockpit-gauges/harnessMap.qk
 src/screen/cockpit-gauges/index.ts -> not needed: a barrel; each gauge is named by its own module
-src/screen/composer/useComposerModelDoors.tsx -> mercury/screen/composer/useComposerModelDoors.qk (the slot and cap watch runs in the chat's own job once a second; picking a model and its transition preview are mercuryModel's, reached through mercuryModel.select)
-src/screen/composer/composerModelDoorsParts.tsx -> mercury/screen/composer/composerModelDoorsParts.qk (the cards' answers come back as orders)
-src/screen/composer/CapOfferCard.tsx -> mercury/screen/composer/CapOfferCard.qk
-src/screen/composer/SlotOfferCard.tsx -> mercury/screen/composer/SlotOfferCard.qk
 src/screen/cockpit/traceSnapshot.ts -> mercury/screen/cockpit/traceSnapshot.qk
 src/screen/cockpit/awaySummary.ts -> mercury/screen/cockpit/awaySummary.qk (collectAwayWork is engine/compaction/foldEntries.qk foldedWorkOf; the fold's prior work is handed in)
 src/screen/composer/useComposerVoice.ts -> mercury/screen/composer/useComposerVoice.qk (the hold-to-talk filter runs on the keys ChatKeys.press reads; holdToTalk's edits and a take's landed words are taken there; tick and the receipt run in the window's loop)
