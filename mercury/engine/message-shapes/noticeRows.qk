@@ -42,9 +42,13 @@ function summaryNoticeBlock(status: string, summary: string): TaskNotice {
   return { plate: summary.split("\n")[0], outcome: "", status, lines, count: lines.length, last: "", detail: "", folded: false }
 }
 
+function partialKept(status: string, result: string): string[] {
+  return (status == "failed" || status == "killed") && result != "" ? [`partial result kept (${utf8.count(result)} chars) \u{2014} send it a message to resume`] : []
+}
+
 function taskNoticeBlock(description: string, status: string, result: string, details: string = ""): TaskNotice {
   const lines = noticeLines(result != "" ? result : details)
-  const kept = (status == "failed" || status == "killed") && result != "" ? [`partial result kept (${utf8.count(result)} chars) \u{2014} send it a message to resume`] : []
+  const kept = partialKept(status, result)
   return { plate: `[Crewmate] ${description}`, outcome: status == "killed" ? "stopped" : status, status, lines: kept.concat(lines), count: kept.length + lines.length, last: "", detail: "", folded: false }
 }
 
@@ -84,7 +88,7 @@ function taskNoticeBlocks(text: string): TaskNotice[] {
       found.push(taskNoticeBlock(summary.slice(head.length, named), status, result, details.join("\n")))
       continue
     }
-    const lines = noticeLines(result != "" ? result : details.join("\n"))
+    const lines = partialKept(status, result).concat(noticeLines(result != "" ? result : details.join("\n")))
     found.push({
       plate: named < 0 ? summary.split("\n")[0] : `[Background] ${summary.slice(head.length, named)}`,
       outcome: named < 0 ? "" : status == "completed" ? "done" : status == "killed" ? "stopped" : status != "" ? status : said,
