@@ -79,7 +79,7 @@ type CaseIds = { passedIds: string[], failedIds: string[] }
 
 type ChangedSelection = { state: "ok", argv: string[], label: string } | { state: "unavailable", reason: string, remedy: string }
 
-type RunnerRunOptions = { from: string, selection?: string, selectionKind?: "node" | "path", selectionLabel?: string, argvOverride?: string[], timeoutMs?: int, env?: Map<string, string>, provenance?: pythonTests.TestRunProvenance, seat?: string, progress?: string }
+type RunnerRunOptions = { from: string, selection?: string, selectionKind?: "node" | "path", selectionLabel?: string, argvOverride?: string[], timeoutMs?: int, env?: Map<string, string>, provenance?: pythonTests.TestRunProvenance, seat?: string }
 
 type RunnerRunOutcome = { state: "ok", record: pythonTests.TestRunRecord } | { state: "unavailable", reason: string, remedy: string } | { state: "stale-profile", reason: string, profiles: RunnerProfile[] }
 
@@ -776,8 +776,8 @@ function changedRunnerSelection(profile: RunnerProfile): ChangedSelection uses f
   return { state: "unavailable", reason: `runner '${profile.runner}' has no changed-file selection`, remedy: "run the full profile" }
 }
 
-function runCombined(bin: string, args: string[], root: string, env: Map<string, string>, timeoutMs: int, seat: string | null, progress: childSettle.Progress | null): Combined uses files, shell, clock {
-  const run = childSettle.settleChildRun({ argv: [bin, ...args], cwd: root, env, timeoutMs, headCap: MAX_OUTPUT_BYTES / 4, tailCap: MAX_OUTPUT_BYTES - MAX_OUTPUT_BYTES / 4, apart: false, seat, progress })
+function runCombined(bin: string, args: string[], root: string, env: Map<string, string>, timeoutMs: int, seat: string | null): Combined uses files, shell, clock {
+  const run = childSettle.settleChildRun({ argv: [bin, ...args], cwd: root, env, timeoutMs, headCap: MAX_OUTPUT_BYTES / 4, tailCap: MAX_OUTPUT_BYTES - MAX_OUTPUT_BYTES / 4, apart: false, seat })
   const errMsg = run.spawnError != null ? run.spawnError : run.timedOut ? `timed out after ${Math.round(timeoutMs / 1000)}s \u{2014} the run was abandoned and its process tree ended` : run.aborted ? "the run was interrupted \u{2014} its process tree was ended" : run.signal != null ? `killed by ${run.signal}` : null
   const code = run.timedOut || run.aborted ? null : run.code
   const combined = run.dropped > 0 ? `${run.head}\n${cutOutput.formatCutMarker(textFormat.formatFileSize(run.dropped), "", "", "", "", "head and tail retained")}\n${run.tail}` : run.head + run.tail
@@ -866,8 +866,7 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
   for (const [k, v] of opts.env ?? new Map()) {
     env.set(k, v)
   }
-  const callId = opts.progress ?? ""
-  const result = runCombined(bin, args, profile.root, env, timeoutMs, opts.seat ?? null, callId == "" ? null : { callId, runner: profile.runner })
+  const result = runCombined(bin, args, profile.root, env, timeoutMs, opts.seat ?? null)
   const combined = result.combined
   const reporter = readReporter(profile, nodeCases ? null : reporterFile, combined)
   const identities: CaseIds | null = nodeCases && reporterFile != null ? nodeCaseIds(profile.root, reporterFile) : reporter != null ? { passedIds: reporter.passedIds, failedIds: reporter.failedIds } : null

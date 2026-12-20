@@ -1,9 +1,6 @@
 const HALT_POLL_MS = 250
-const PROGRESS_BEAT_MS = 2000
 
-type ChildSpec = { argv: string[], cwd: string, env: Map<string, string>, timeoutMs: int, headCap: int, tailCap: int, apart: bool, seat?: string, progress?: Progress }
-
-type Progress = { callId: string, runner: string }
+type ChildSpec = { argv: string[], cwd: string, env: Map<string, string>, timeoutMs: int, headCap: int, tailCap: int, apart: bool, seat?: string }
 
 type ChildRun = { code: int | null, signal: string | null, timedOut: bool, aborted: bool, spawnError: string | null, head: string, tail: string, dropped: int, lines: int, stdout: string, stderr: string }
 
@@ -25,16 +22,6 @@ function commandLine(argv: string[], cwd: string): string uses files {
     return `cd /d ${hostSpawn.quoteForWindowsShell(cwd)} && ${argv.map(hostSpawn.quoteForWindowsShell).join(" ")} <NUL`
   }
   return `cd ${shellRecord.quoted(cwd)} && exec ${argv.map(shellRecord.quoted).join(" ")} </dev/null`
-}
-
-function lastLine(text: string): string {
-  const lines = text.split("\n")
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    if (lines[i].trim() != "") {
-      return lines[i].trim()
-    }
-  }
-  return ""
 }
 
 function lineEnds(text: string): int {
@@ -62,19 +49,9 @@ function settleChildRun(spec: ChildSpec): ChildRun uses files, shell, clock {
   }
   let tails: string[] = []
   let tailBytes = 0
-  const started = clock.now()
-  const deadline = started + spec.timeoutMs
+  const deadline = clock.now() + spec.timeoutMs
   const seat = spec.seat
-  const progress = seat == null || seat == "" ? spec.progress : null
-  let beat = started
-  let recent = ""
   while (true) {
-    const now = clock.now()
-    if (progress != null && now - beat >= PROGRESS_BEAT_MS) {
-      beat = now
-      const seconds = (now - started) / 1000
-      runnerRows.toolUpdate(progress.callId, "shell", [progress.runner, `${seconds}s`, `${run.lines} output line(s)`, utf8.slice(lastLine(recent), 0, 80)].join(itemGap.GAP), seconds, run.lines, null, 0, now)
-    }
     const left = deadline - clock.now()
     if (left <= 0) {
       shell.stop(child)
@@ -86,7 +63,7 @@ function settleChildRun(spec: ChildSpec): ChildRun uses files, shell, clock {
       run.aborted = true
       break
     }
-    const piece = shell.read(child, seat == null && progress == null ? left : min(left, HALT_POLL_MS)) catch {
+    const piece = shell.read(child, seat == null ? left : min(left, HALT_POLL_MS)) catch {
       TimedOut => {
         continue
       }
@@ -103,9 +80,6 @@ function settleChildRun(spec: ChildSpec): ChildRun uses files, shell, clock {
         continue
       }
       run.lines += lineEnds(part)
-      if (part.trim() != "") {
-        recent = part
-      }
       if (spec.apart) {
         continue
       }

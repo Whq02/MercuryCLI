@@ -100,14 +100,6 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
     for (const row of toolViewsEval.progress(call.id, use.now, max(1, width - 2))) {
       rows.push(`  ${row}`)
     }
-  } else if (use.running && call.name == "Test") {
-    const session = focusedConnector.focusedSessionId()
-    const line = session == "" ? null : daemonConnector.progress(session).get(call.id)?.latestLine ?? null
-    if (line != null) {
-      for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(glyphs.truncateToWidth(line, max(1, width - 6))), max(1, width - 2), 1)) {
-        rows.push(`  ${row}`)
-      }
-    }
   } else if (use.running) {
     const words = call.name == "Crewmate" ? toolViewsCrewmate.CrewmateFactsOrInitialising(use.crewmate, use.now) : toolViewsRegistry.progressWords(call.name)
     if (words != null) {

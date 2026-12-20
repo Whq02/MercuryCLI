@@ -320,7 +320,7 @@ function runRoute(p: launchProfiles.LaunchProfile, route: Route, use: tool.Use, 
     const input = json.parse<testCall.Input>(json.stringify(route.input)) catch {
       return said(prompts.FIELDS, "failed")
     }
-    const ran = testCall.runTestOperation(input, here, use.seat, use.id)
+    const ran = testCall.runTestOperation(input, here, use.seat)
     result = ran.result
     modelResult = ran.modelResult ?? null
     outcome = ran.outcome
