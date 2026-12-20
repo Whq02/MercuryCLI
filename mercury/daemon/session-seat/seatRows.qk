@@ -258,7 +258,7 @@ function onSeatSpawned(short: string) uses files, shell, screen, network, clock,
   const sessionId = seatState.liveRecordByShort(short)?.sessionId
   let seat = seatState.seatOf(short)
   seat.lastAnswer = null
-  seat.generation += 1
+  seat.generation = seatState.newGeneration()
   seat.heldModel = null
   seat.heldEffort = null
   seat.heldSpawnSwitches = new Map()
@@ -287,7 +287,6 @@ function onSeatSpawned(short: string) uses files, shell, screen, network, clock,
   }
   seatStream.clearSeatProgress(seat, now)
   seatState.putSeat(seat)
-  seatState.setGeneration(short, seat.generation)
   seatStream.drain()
   try {
     seatKit.drainPendingKitDials(short)

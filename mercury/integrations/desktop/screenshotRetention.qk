@@ -8,7 +8,11 @@ const SCREENSHOT_BYTES_LOW_WATER = 0.5
 
 const UNPAIRED: string[] = []
 
-growing with retiredScreenshots let retiredByConversation: Map<string, string[]> = new Map()
+let retiredByConversation: Map<string, string[]> = new Map()
+
+door function forgetConversation(conversation: string) {
+  retiredByConversation.delete(conversation)
+}
 
 const SCREENSHOT_LINE = regex.compile("screenshot: (.+?) \u{2014} display \\d", "")
 const STUB_PARTS = computerResultWords.TRANSCRIPT.today.split("{path}")
@@ -319,8 +323,12 @@ function retireOlderScreenshots(turns: dialog.Turn[], owner: string | null, maxR
       }
     }
   }
-  if (conversation != null && retiring.length > 0) {
-    keepRetired(conversation, retiring)
+  if (conversation != null && (retiring.length > 0 || remembered.length > 0)) {
+    if (retiring.length == 0) {
+      forgetConversation(conversation)
+    } else {
+      keepRetired(conversation, retiring)
+    }
   }
   if (!live.some(entry => retiring.includes(entry.toolUseId))) {
     return { turns, firstEdited: -1 }

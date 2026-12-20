@@ -3,13 +3,16 @@ type Sizing = { directory: string, files: string[], engine: llamaEngine.LlamaEng
 const GGUF_ASKS_AT_ONCE = 4
 const GATE_NAP = 50
 
-growing with storedProjections let kept: Map<string, localEngineProjection.LlamaProjection> = new Map()
+cache(512) let kept: Map<string, localEngineProjection.LlamaProjection> = new Map()
 let keptFrom = ""
 let asking = 0
 
 door function loadKept(store: string) uses files {
   if (keptFrom != store) {
-    kept = localEngineProjection.readLlamaProjections(store)
+    kept = new Map()
+    for (const [key, row] of localEngineProjection.readLlamaProjections(store)) {
+      kept.set(key, row)
+    }
     keptFrom = store
   }
 }

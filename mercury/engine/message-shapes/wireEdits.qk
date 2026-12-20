@@ -4,7 +4,11 @@ type SettledWireEdits = { turns: dialog.Turn[], firstEdited: int }
 
 type AppliedEdit = { lastAssistantRow: string | null }
 
-growing(appliedByOwner, appliedByOwner[]) with messages let appliedByOwner: Map<string, Map<string, AppliedEdit>> = new Map()
+let appliedByOwner: Map<string, Map<string, AppliedEdit>> = new Map()
+
+door function forgetConversation(conversation: string) {
+  appliedByOwner.delete(conversation)
+}
 
 function lastAssistantRowOf(turns: dialog.Turn[]): string | null {
   for (let index = turns.length - 1; index >= 0; index -= 1) {

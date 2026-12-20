@@ -228,6 +228,9 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
     foldAttachments.restoreReadState(input.seat, held)
     fail foldLimits.Failed { message: foldLimits.ERROR_MESSAGE_USER_ABORT, cause: "abort" }
   }
+  const conversation = wireEdits.conversationEditKey(owner, history)
+  wireEdits.forgetConversation(conversation)
+  screenshotRetention.forgetConversation(conversation)
   const byItself = input.auto || overflow != null
   contextEpochs.advanceContextEpoch(owner, { kind: byItself ? "auto-compact" : "manual-compact", reason: byItself ? "auto-compact threshold" : "operator /compact", at: clock.now(), tokensBefore: preFoldTokenCount, tokensAfter, preservedTailCount: landed.keep }, skipped != null ? { version: 1, state: "degraded", reason: skipped } : summarised.rawSummary.trim().length < foldLimits.DEGRADED_SUMMARY_LENGTH ? { version: 1, state: "degraded", reason: `semantic summary under ${foldLimits.DEGRADED_SUMMARY_LENGTH} chars` } : capsule != null ? { version: 1, state: "installed", reason: "summary + capsule" } : { version: 1, state: "none", reason: "no substantive run" })
   const facts: foldResult.Fold = {

@@ -59,9 +59,9 @@ const BOARD_BODY_LIMIT_BYTES = 65536
 
 const NDJSON_HEAD = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
 
-growing(relays, relays[].counted) with openClients let relays: Map<int, Relay> = new Map()
+let relays: Map<int, Relay> = new Map()
 
-growing with openClients let watches: Map<int, RelayWatch> = new Map()
+let watches: Map<int, RelayWatch> = new Map()
 
 let lastRelay = 0
 
@@ -134,9 +134,12 @@ door function relayCalls(id: int): int {
 
 door function takeRelayDown(id: int) {
   let relay = relays.get(id)
-  if (relay != null) {
+  if (relay != null && relay.inFlight != 0) {
     relay.running = false
     relays.set(id, relay)
+  } else {
+    relays.delete(id)
+    watches.delete(id)
   }
 }
 
@@ -150,7 +153,7 @@ function heldOf(relay: Relay): float {
 
 door function takeSlot(id: int): bool {
   let relay = relays.get(id)
-  if (relay == null || relay.inFlight >= relay.policy.maxInFlight) {
+  if (relay == null || !relay.running || relay.inFlight >= relay.policy.maxInFlight) {
     return false
   }
   relay.inFlight += 1
@@ -162,7 +165,12 @@ door function freeSlot(id: int) {
   let relay = relays.get(id)
   if (relay != null) {
     relay.inFlight = Math.max(0, relay.inFlight - 1)
-    relays.set(id, relay)
+    if (!relay.running && relay.inFlight == 0) {
+      relays.delete(id)
+      watches.delete(id)
+    } else {
+      relays.set(id, relay)
+    }
   }
 }
 
@@ -352,8 +360,8 @@ function startModelRelay(policy: RelayPolicy, opening: RelayLedger, board: cloud
 }
 
 function closeModelRelay(relay: ModelRelay) uses files {
-  takeRelayDown(relay.id)
   const kept = relayOf(relay.id)
+  takeRelayDown(relay.id)
   if (kept == null) {
     return
   }
@@ -456,6 +464,9 @@ function answer(id: int, relay: Relay, fd: int, r: listener.Request, board: clou
     fail Refusal { status: 404, words: "This relay answers model calls only." }
   }
   while (!takeSlot(id)) {
+    if (!runs(id)) {
+      fail Refusal { status: 503, words: `Runner ${relay.policy.lease} was taken down; no model call was started.` }
+    }
     clock.sleep(ROOM_BEAT_MS)
   }
   const serial = nextCall()
