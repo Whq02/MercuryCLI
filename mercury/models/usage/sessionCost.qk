@@ -96,9 +96,14 @@ function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, w
   const current: modelOverrides.Snapshot | null = read.ok ? read.value : null
   const pricedAs = pricingModel(requested, reply.served, current)
   const model = routeLaw.declaredRouteOf(pricedAs) == routeLaw.declaredRouteOf(requested) ? pricedAs : requested
-  const price = catch billedPrice(credential, pricedAs, usage, statedCostUSD(told.statedCost ?? ""), current)
+  const stated = statedCostUSD(told.statedCost ?? "")
+  const price = catch billedPrice(credential, pricedAs, usage, stated, current)
   if (price.ok) {
     const settled = catch addToTotalSessionCost(price.value.costUSD, usage, model, price.value.basis, credential, workload, current)
+    if (settled.ok && credential == "sign-in") {
+      const listed = catch modelCost.priceRequest(pricedAs, usage, stated, current)
+      return { sentOn: credential, price: listed.ok ? { costUSD: listed.value.costUSD, unpriced: listed.value.basis == "unpriced" } : null }
+    }
     if (settled.ok) {
       return { sentOn: credential, price: { costUSD: settled.value, unpriced: price.value.basis == "unpriced" } }
     }
