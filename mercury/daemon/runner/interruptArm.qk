@@ -3,6 +3,10 @@ const INTERRUPT_DEDUPE_CAP = 200
 let outcomes: Map<string, bool> = new Map()
 let outcomeOrder: string[] = []
 
+door function haltHostedCrew() {
+  for (const name of crew.names()) crew.halt(name)
+}
+
 door function interruptArm(params: json.Value): bool uses files, shell, random {
   const opId = wirecore.text(params, "op_id")
   const known = opId == "" ? null : outcomes.get(opId)
@@ -13,7 +17,8 @@ door function interruptArm(params: json.Value): bool uses files, shell, random {
   if (turnId != "" && turnId != runnerPorts.state().turnId && !runnerRows.holdsTurn(turnId)) {
     return false
   }
-  const interrupted = runnerPorts.interrupt(hostCut.hostCutWords(flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1"))
+  const leaving = hostCut.hostCutWords(flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1")
+  const interrupted = runnerPorts.interrupt(leaving)
   if (opId != "") {
     outcomes.set(opId, interrupted)
     outcomeOrder.push(opId)
@@ -29,6 +34,7 @@ door function interruptArm(params: json.Value): bool uses files, shell, random {
   }
   const hard = wirecore.at(params, "hard")
   if (hard.kind == "bool" && hard.bool) {
+    if (leaving != null) haltHostedCrew()
     for (const task of shellTaskState.all()) {
       if (task.seat == "" && task.kind == "bash" && task.backgrounded && (task.status == "running" || task.status == "starting")) {
         shellTaskState.stopping(task.id, "operator")

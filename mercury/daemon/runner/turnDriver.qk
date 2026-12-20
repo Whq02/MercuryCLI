@@ -43,12 +43,13 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
   let settleAt = 0
   while (true) {
     const signalled = ownSignals.signalled()
-    if (signalled != 0) {
+    const host = runnerPorts.state()
+    if (signalled != 0 || host.wire && host.inputClosed && host.exitCode == 0) {
       idleRefresh.cancel()
       structuredIO.flush(p)
       return signalled
     }
-    if (runnerPorts.state().settling) {
+    if (host.settling) {
       clock.sleep(IDLE_NAP)
       continue
     }

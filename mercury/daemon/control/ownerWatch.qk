@@ -1,5 +1,5 @@
 const OWNER_PID_ENV = "MERCURY_DAEMON_OWNER_PID"
-const OWNER_WATCH_INTERVAL_MS = 4000
+const OWNER_WATCH_INTERVAL_MS = 250
 const OWNER_WATCH_GRACE_CHECKS = 2
 
 type OwnerWatch = { ownerPid: int, baselineToken: string | null, deadStreak: int, stopped: bool, reaped: string }

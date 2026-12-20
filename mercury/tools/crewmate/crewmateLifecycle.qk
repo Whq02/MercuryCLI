@@ -112,7 +112,7 @@ door function withdraw(name: string, generation: int | null): pauseCarry.Record 
 }
 
 function disarm(name: string): bool uses files, clock {
-  if (withdraw(name, null) == null) {
+  if (withdraw(name, null) == null && crew.seatFacts(name)?.pause == null) {
     return false
   }
   pauseCarry.clear(name)
@@ -218,15 +218,13 @@ door function schedule(name: string, generation: int, saved: pauseCarry.Record) 
   jobs.kept(spawn timer(name, generation, saved))
 }
 
-function arm(name: string, saved: pauseCarry.Record, restoring: bool) uses files, shell, screen, network, clock, random, secrets {
+function arm(name: string, saved: pauseCarry.Record) uses files, shell, screen, network, clock, random, secrets {
   const generation = register(name, saved)
   crew.ended(name, "failed")
   chat.crewed(crew.change(name, { state: "failed", pause: saved.pause, last: saved.pause.words, doing: "", wait: "", ended: saved.armedAt }))
   crew.writeSeatMeta(name, false, "failed")
   if (saved.pause.retried != true && (saved.pause.resumesAtMs != null || saved.episode != null)) {
-    if (!restoring) {
-      pauseCarry.write(name, saved)
-    }
+    pauseCarry.write(name, saved)
     schedule(name, generation, saved)
   }
 }

@@ -274,7 +274,7 @@ src/daemon/runner/boot/registerBootCleanup.ts -> not needed: every watch it stop
 src/daemon/runner/boot/watchLiveMcp.ts -> missing: an MCP server's list_changed read again in the runner
 src/daemon/runner/runnerRunEnd.ts -> mercury/daemon/runner/structuredIO.qk (folded: the outcome written last; missing: the unwritten-record notice and the broken-pipe exit)
 src/daemon/runner/resume.ts -> mercury/daemon/runner/runLaunch.qk (folded: the record read for --resume and --continue)
-src/daemon/runner/restartCarry.ts -> mercury/daemon/runner/restartCarry.qk (queue ids across transcript parts, held completions and crewmate relaunch)
+src/daemon/runner/restartCarry.ts -> mercury/daemon/runner/restartCarry.qk (queue ids across transcript parts, held completions and saved crew restored without starting a turn)
 src/daemon/runner/messageQueueManager.ts -> mercury/engine/command-queue/commandQueue.qk (folded)
 src/daemon/runner/turn-driver/queue.ts -> mercury/daemon/runner/turnDriver.qk (folded: queued prompts batch, outside reports ride the next words, notices settle in a one-second window)
 src/daemon/runner/runArgs.ts -> not needed: it names boot/sessionArgs' inspectSessionArgs again
