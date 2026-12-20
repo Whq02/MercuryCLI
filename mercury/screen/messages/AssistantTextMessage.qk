@@ -1,10 +1,12 @@
 const NO_RESPONSE_REQUESTED = "No response requested."
 const ANTHROPIC_BILLING_PAGE = "platform.claude.com/settings/billing"
 
-type Facts = { otherProviders: string[], switchTarget: string, timeoutConfigured: string | null, timeoutParsed: int | null, opus1m: bool, sonnet1m: bool }
+const KEYCHAIN_LOCKED_WORDS = "The macOS keychain is locked \u{2014} run `security unlock-keychain` in another terminal, then retry."
+
+type Facts = { otherProviders: string[], switchTarget: string, timeoutConfigured: string | null, timeoutParsed: int | null, opus1m: bool, sonnet1m: bool, keychainLocked: bool }
 
 function idleFacts(): Facts {
-  return { otherProviders: [], switchTarget: "their models", timeoutConfigured: null, timeoutParsed: null, opus1m: false, sonnet1m: false }
+  return { otherProviders: [], switchTarget: "their models", timeoutConfigured: null, timeoutParsed: null, opus1m: false, sonnet1m: false, keychainLocked: false }
 }
 
 function readFacts(): Facts uses files, shell, secrets {
@@ -24,7 +26,7 @@ function readFacts(): Facts uses files, shell, secrets {
     }
   }
   const configured = flagRegistry.flagEnv("MERCURY_API_TIMEOUT_MS")
-  return { otherProviders, switchTarget, timeoutConfigured: configured == "" ? null : configured, timeoutParsed: envValidation.apiTimeoutMsOverride(configured), opus1m: check1mAccess.checkOpus1mAccess(), sonnet1m: check1mAccess.checkSonnet1mAccess() }
+  return { otherProviders, switchTarget, timeoutConfigured: configured == "" ? null : configured, timeoutParsed: envValidation.apiTimeoutMsOverride(configured), opus1m: check1mAccess.checkOpus1mAccess(), sonnet1m: check1mAccess.checkSonnet1mAccess(), keychainLocked: macOsKeychainStorage.isMacOsKeychainLocked() }
 }
 
 function errored(theme: themeTheme.Theme, text: string, width: int): string[] {
@@ -54,13 +56,15 @@ function AssistantTextMessage(theme: themeTheme.Theme, tok: mercuryTokens.Tokens
     return errored(theme, `Anthropic says this account's credit balance is too low${itemGap.GAP}Add funds at https://${ANTHROPIC_BILLING_PAGE}`, width)
   }
   if (text == apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE) {
+    const locked = facts.keychainLocked ? dimmed(KEYCHAIN_LOCKED_WORDS, width) : []
     if (facts.otherProviders.length == 0) {
-      return errored(theme, `Not logged in${itemGap.GAP}Run /logins`, width)
+      return [...errored(theme, `Not logged in${itemGap.GAP}Run /logins`, width), ...locked]
     }
     const key = credentialEnvSpellings.PROVIDER_CREDENTIAL_ENV_VARS["anthropic"][0]
     return [
       ...errored(theme, `No ${routeLaw.providerDisplayName("anthropic")} account for this model`, width),
-      ...dimmed(`${facts.otherProviders.join(itemGap.GAP)} ${facts.otherProviders.length > 1 ? "are" : "is"} connected \u{2014} /model switches to ${facts.switchTarget}, or /logins anthropic or ${key} adds one.`, width)
+      ...dimmed(`${facts.otherProviders.join(itemGap.GAP)} ${facts.otherProviders.length > 1 ? "are" : "is"} connected \u{2014} /model switches to ${facts.switchTarget}, or /logins anthropic or ${key} adds one.`, width),
+      ...locked
     ]
   }
   if (apiErrorRows.isInvalidCredentialWords(text) || text == chooseAModel.CHOOSE_A_MODEL_DOOR) {

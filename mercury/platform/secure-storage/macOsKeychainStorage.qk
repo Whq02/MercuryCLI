@@ -9,6 +9,8 @@ type Looked = { failed: bool, raw: string | null, parts: int }
 type Held = { raw: string | null, parts: int, at: int }
 
 let held: Map<string, Held> = new Map()
+let refused = false
+let locked: bool | null = null
 
 function runSecurity(args: string[], input: string | null): int uses files, shell {
   if (!authPortable.keychainReachable()) {
@@ -130,13 +132,20 @@ door function readKeychainServiceSync(service: string): string | null uses files
   if (known != null && now - known.at < KEYCHAIN_CACHE_TTL_NS) {
     return known.raw
   }
+  if (refused) {
+    return known?.raw ?? null
+  }
   const looked = lookup(service)
+  refused = looked.failed
   const kept = looked.failed && known != null ? known : { raw: looked.raw, parts: looked.parts, at: now }
   held.set(service, { raw: kept.raw, parts: kept.parts, at: now })
   return kept.raw
 }
 
 door function writeKeychainService(service: string, value: string): bool uses files, shell {
+  if (refused) {
+    return false
+  }
   const had = held.get(service)?.parts ?? lookup(service).parts
   held.delete(service)
   const parts = store(service, value)
@@ -149,6 +158,9 @@ door function writeKeychainService(service: string, value: string): bool uses fi
 }
 
 door function deleteKeychainService(service: string): bool uses files, shell {
+  if (refused) {
+    return false
+  }
   const had = held.get(service)?.parts ?? lookup(service).parts
   held.delete(service)
   if (!erase(service)) {
@@ -212,4 +224,14 @@ function delete(): bool uses files, shell {
   const canonical = deleteKeychainService(credentialsService())
   const rawService = macOsKeychainHelpers.getRawSpellingKeychainStorageServiceName(macOsKeychainHelpers.CREDENTIALS_SERVICE_SUFFIX)
   return (rawService == null || deleteKeychainService(rawService)) && canonical
+}
+
+door function isMacOsKeychainLocked(): bool uses files, shell {
+  const known = locked
+  if (known != null) {
+    return known
+  }
+  const answer = authPortable.keychainReachable() && runSecurity(["show-keychain-info"], null) == 36
+  locked = answer
+  return answer
 }
