@@ -69,6 +69,19 @@ function actDetail(input: opsSchema.Input): string {
 
 type BrowserRule = { content: string, rule: permissions.PermissionRule, words: string }
 
+type SentRules = { mode: permissionMode.PermissionMode, alwaysAllowRules: Map<string, string[]>, alwaysDenyRules: Map<string, string[]>, alwaysAskRules: Map<string, string[]>, ruleReasons?: Map<string, Map<string, string>>, isBypassPermissionsModeAvailable: bool }
+
+function sentRules(context: permissions.ToolPermissionContext): SentRules {
+  return { mode: context.mode, alwaysAllowRules: context.alwaysAllowRules, alwaysDenyRules: context.alwaysDenyRules, alwaysAskRules: context.alwaysAskRules, ruleReasons: context.ruleReasons, isBypassPermissionsModeAvailable: context.isBypassPermissionsModeAvailable }
+}
+
+function receivedRules(sent: SentRules | null): permissions.ToolPermissionContext {
+  if (sent == null) {
+    return permissions.getEmptyToolPermissionContext()
+  }
+  return { mode: sent.mode, alwaysAllowRules: sent.alwaysAllowRules, alwaysDenyRules: sent.alwaysDenyRules, alwaysAskRules: sent.alwaysAskRules, ruleReasons: sent.ruleReasons, isBypassPermissionsModeAvailable: sent.isBypassPermissionsModeAvailable }
+}
+
 function ruleFor(rules: BrowserRule[], content: string): BrowserRule | null {
   for (const behavior of ["deny", "ask", "allow"]) {
     for (const each of rules) {
@@ -98,7 +111,7 @@ function guarded(message: string, reason: string, suggest: string): Decision {
   return { behavior: "ask", message, decisionReason: { type: "safetyCheck", reason, operatorOnly: true }, suggestions: suggest == "" ? [] : shellRuleMatching.suggestionForExactCommand("Browser", suggest) }
 }
 
-function checkBrowserPermissions(mut w: sessionShapes.World, asked: opsSchema.Input, rules: BrowserRule[]): Decision uses files, network, shell, clock, random, secrets {
+function checkBrowserPermissions(mut w: sessionShapes.World, asked: opsSchema.Input, rules: BrowserRule[], context: permissions.ToolPermissionContext): Decision uses files, network, shell, clock, random, secrets {
   const input = downloads.downloadAct(asked)
   const url = input.url
   if (url != null) {
@@ -139,7 +152,7 @@ function checkBrowserPermissions(mut w: sessionShapes.World, asked: opsSchema.In
   const inTab = tab == null ? "" : prompts.browserInTab(tab)
   let sourceAsk: upload.SourceAsk | null = null
   if (input.op == "upload") {
-    const judged = upload.judgeUploadSources(w.owner, input, owners.cwdOf(w))
+    const judged = upload.judgeUploadSources(w.owner, input, owners.cwdOf(w), context)
     if (judged.deny != "") {
       return denied(judged.deny, judged.deny)
     }
