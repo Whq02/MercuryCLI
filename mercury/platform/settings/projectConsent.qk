@@ -32,7 +32,10 @@ door function heldRecord(path: string): RepositoryConsent | null {
   return records.get(path)
 }
 
-door function holdRecord(path: string, record: RepositoryConsent): bool {
+door function holdRecord(path: string, record: RepositoryConsent, initial: bool): bool {
+  if (initial && records.has(path)) {
+    return false
+  }
   records.set(path, record)
   if (!unwritten.includes(path)) {
     unwritten.push(path)
@@ -42,21 +45,11 @@ door function holdRecord(path: string, record: RepositoryConsent): bool {
   return arm
 }
 
-door function takeUnwritten(): string[] {
-  const taken = unwritten
-  unwritten = []
-  return taken
-}
 
 door function note(line: string) {
   notes.push(line)
 }
 
-door function takeNotes(): string[] {
-  const taken = notes
-  notes = []
-  return taken
-}
 
 door function told(): Map<string, string> {
   return toldPending
@@ -412,7 +405,11 @@ function approvedText(record: RepositoryConsent, at: string): string | null {
 }
 
 function save(repository: Repository, record: RepositoryConsent) uses files, shell {
-  if (holdRecord(recordPath(repository), record)) {
+  rememberRecord(repository, record, false)
+}
+
+function rememberRecord(repository: Repository, record: RepositoryConsent, initial: bool) uses files, shell {
+  if (holdRecord(recordPath(repository), record, initial)) {
     cleanupRegistry.registerCleanup(() => {
       try {
         flushProjectConsent()
@@ -422,12 +419,25 @@ function save(repository: Repository, record: RepositoryConsent) uses files, she
   }
 }
 
-function flushProjectConsent() uses files, shell, clock, random, screen {
-  for (const line of takeNotes()) {
+door function flushProjectConsent() uses files, shell, clock, random, screen {
+  const messages = notes
+  notes = []
+  for (const line of messages) {
     debugLog.logForDebugging(line.slice(1), line.startsWith("w") ? "warn" : "error")
   }
-  for (const path of takeUnwritten()) {
-    let record = heldRecord(path)
+  if (unwritten.length == 0) {
+    return
+  }
+  const folder = consentFolder()
+  folders.make(folder) catch {}
+  try {
+    files.chmod(folder, 0o700)
+  } catch (e: NotFound | Denied) {
+  }
+  const pathsToWrite = unwritten
+  unwritten = []
+  for (const path of pathsToWrite) {
+    let record = records.get(path)
     if (record == null) {
       continue
     }
@@ -437,14 +447,8 @@ function flushProjectConsent() uses files, shell, clock, random, screen {
         record.paths.set(at, { ...consent, at: clock.now() })
       }
     }
-    holdRecord(path, record)
-    takeUnwritten()
+    records.set(path, record)
     try {
-      folders.make(consentFolder()) catch {}
-      try {
-        files.chmod(consentFolder(), 0o700)
-      } catch (e: NotFound | Denied) {
-      }
       fileStore.publishAtomicSync(path, recordJson(record), { mode: 0o600 })
     } catch (e: durablePublish.DurablePublishError) {
       debugLog.logForDebugging(`project consent: the record for ${record.repository} could not be written (${e.message})`, "error")
@@ -499,8 +503,8 @@ function recordOf(place: Place): RepositoryConsent uses files, shell {
     return record
   }
   const sealed = sealedRecord(place.repository, chainFiles(paths.dirname(style(), paths.dirname(style(), place.path)), place.repository.top))
-  save(place.repository, sealed)
-  return sealed
+  rememberRecord(place.repository, sealed, true)
+  return heldRecord(recordPath(place.repository)) ?? sealed
 }
 
 function consentedText(path: string, text: string | null): string | null uses files, shell {
@@ -622,6 +626,25 @@ function readPlaces(cwd: string): string[] uses files {
     current = paths.dirname(style(), current)
   }
   return found
+}
+
+function prepareOpeningRecords(cwd: string) uses files, shell, clock, random, screen {
+  let previous: Place | null = null
+  for (const path of readPlaces(cwd)) {
+    const place = placeWithSibling(path, "held", previous)
+    previous = place
+    if (place == null) {
+      continue
+    }
+    if (readText(path) == null) {
+      recordOf(place)
+    }
+  }
+  flushProjectConsent()
+}
+
+door function prepareProjectConsent() uses files, shell, clock, random, screen {
+  jobs.kept(spawn prepareOpeningRecords(processState.getOriginalCwd()))
 }
 
 function pendingProjectChanges(cwd: string): ConsentChange[] uses files, shell {
