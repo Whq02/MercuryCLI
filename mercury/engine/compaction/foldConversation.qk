@@ -1,4 +1,6 @@
 
+type Notes = { summary: string, keep: int }
+
 type FoldInput = {
   target: route.Target,
   selector: string,
@@ -17,7 +19,8 @@ type FoldInput = {
   partial?: bool,
   refold: foldResult.RefoldInfo | null,
   overflow: overflowSignal.OverflowSignal | null,
-  zone: localtime.Zone
+  zone: localtime.Zone,
+  notes?: Notes
 }
 
 function obligationsOverThresholdMessage(estimate: int, threshold: int): string {
@@ -78,6 +81,19 @@ function firstWorking(history: dialog.Turn[]): int {
 
 type Wrote = { id: string }
 
+function chosenTail(wants: foldTail.Needs): foldTail.Choice fails foldLimits.Failed {
+  return foldTail.chooseFoldTail(wants) catch (e: foldLimits.Failed) {
+    fail foldLimits.Failed { message: `${foldLimits.ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD}: ${e.message}`, cause: "error" }
+  }
+}
+
+function notesChoice(history: dialog.Turn[], notes: Notes, tokenBudget: int): foldTail.Choice {
+  if (notes.keep <= 0) {
+    return { tail: null, foldTarget: null }
+  }
+  return { tail: { keep: notes.keep, roundsKept: 1, tokenBudget, estimatedTokens: pruneToolResults.estimateMessageTokens(history.slice(history.length - notes.keep)), reason: "session-notes" }, foldTarget: null }
+}
+
 function foldConversation(input: FoldInput): foldResult.FoldResult uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
   let wrote: Wrote = { id: "" }
   const result = catch foldWith(input, wrote)
@@ -112,7 +128,8 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   const overflow = input.overflow
   const refold = input.refold
   const trigger = overflow != null ? "overflow" : input.auto ? "auto" : "manual"
-  const beforeHooks = hooks.foldBeforeHooks(trigger, input.instructions, preFoldTokenCount, input.seat)
+  const notes = input.notes ?? null
+  const beforeHooks = notes == null ? hooks.foldBeforeHooks(trigger, input.instructions, preFoldTokenCount, input.seat) : hookFire.nothingFired("compaction.before")
   const beforeHookRows = toolHooks.hookContexts(beforeHooks)
   const instructions = hooks.mergeHookInstructions(input.instructions, beforeHooks.answer.instructions)
   foldStatusAndRestore.progress(input.seat, { kind: "compact_start" })
@@ -144,7 +161,7 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   const instructed = input.instructions.trim() != ""
   const s: summarise.Summariser = { target: input.target, base: { ...input.request, history: [] }, seat: input.seat, family: input.target.family, rules: operatorRules.block(input.rules), instructed }
   const priorBase = foldMeasure.count(meter, [recapTurn(input.entries, input.now, "", [], null, ledger), ...attachedTurns(beforeHookRows, 0)])
-  const summarised = foldSummary.summariseForFold(s, {
+  const summarised: foldSummary.Summarised = notes != null ? { splitRounds: 0, response: null, rawSummary: notes.summary, input: [], proseSkipped: null, proseSkippedReceipt: null } : foldSummary.summariseForFold(s, {
     messages: history,
     seated,
     fixedTokens: fixed,
@@ -175,15 +192,13 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   const memory = foldRetirement.renderFoldMemory(retired.envelope)
   const base = foldMeasure.count(meter, [recapTurn([...input.entries, { from: sample, to: sample, text: parts.entry, capsule, memory }], now, closes, [], null, ledger), ...attachedTurns(beforeHookRows, 0)])
   const wants: foldTail.Needs = { keepTail, tokenBudget, density, ask, selectTail, fitsUnder, base, landing, ceiling, wall }
-  const choice = foldTail.chooseFoldTail(wants) catch (e: foldLimits.Failed) {
-    fail foldLimits.Failed { message: `${foldLimits.ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD}: ${e.message}`, cause: "error" }
-  }
+  const choice = notes != null ? notesChoice(history, notes, tokenBudget) : chosenTail(wants)
   const chosen = choice.tail
   const preserved = history.slice(history.length - (chosen == null ? 0 : chosen.keep))
   const held = foldAttachments.heldReads(input.seat)
   fileStateCache.clear(input.seat)
   nestedInstructions.forgetLoaded(input.seat)
-  let attached = foldAttachments.assembleAttachments(input.request, held, preserved, [recapTurn(input.entries, now, closes, [], null, ledger), ...preserved])
+  let attached = notes != null ? foldAttachments.notesAttachments(input.request, held, preserved) : foldAttachments.assembleAttachments(input.request, held, preserved, [recapTurn(input.entries, now, closes, [], null, ledger), ...preserved])
   const weighed = (parts: dialog.Part[]): int => parts.length == 0 ? 0 : requestGauge.weightedEstimate([{ role: "user", parts }], density)
   const estimateWith = (parts: dialog.Part[]): int => foldLanding.estimate(history, preserved.length, { ...wants, base: base + weighed(parts) }, new Map())
   const room = landing ?? ceiling
@@ -223,7 +238,7 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   foldAttachments.pruneReadFileState(input.seat, attached, tail)
   const kept = foldLedger.withKeptLedgerRows(ledger, foldLedger.rowsOf(tail))
   const tokensAfter = mustShrink ? foldMeasure.afterFold(meter, landed.truePostFoldTokenCount) : landed.truePostFoldTokenCount
-  const posted = [...attached, ...beforeHookRows, ...hooks.foldAfterHooks("summary", trigger, preFoldTokenCount, tokensAfter, answer, input.seat)]
+  const posted = [...attached, ...beforeHookRows, ...hooks.foldAfterHooks(notes == null ? "summary" : "notes", trigger, preFoldTokenCount, tokensAfter, notes == null ? answer : "", input.seat)]
   if (crew.halted(input.seat)) {
     foldAttachments.restoreReadState(input.seat, held)
     fail foldLimits.Failed { message: foldLimits.ERROR_MESSAGE_USER_ABORT, cause: "abort" }
