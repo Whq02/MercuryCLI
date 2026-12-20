@@ -197,9 +197,21 @@ function fresh(path: string, key: string, image: string): bool uses files {
   return key != "" && image != "" && kept(path + ".built") == key + image
 }
 
-function remember(path: string, key: string, image: string) uses files fails NotFound | Denied {
+function memo(path: string, data: string) uses files, clock fails NotFound | Denied {
+  const task = `memo-${clock.ticks()}`
+  const stage = `.mercury/${task}`
+  files.mkdir(stage)
+  try {
+    files.appendIn(files.realpath(".mercury"), `${task}/value`, data)
+    files.rename(`${stage}/value`, path)
+  } finally {
+    clear(stage)
+  }
+}
+
+function remember(path: string, key: string, image: string) uses files, clock fails NotFound | Denied {
   if (key != "") {
-    files.write(path + ".built", key + image)
+    memo(path + ".built", key + image)
   }
 }
 
@@ -374,7 +386,7 @@ function keep() uses files fails NotFound | Denied {
   clear(next)
   folders(next)
   for (const path of mercurySources.compiler()) {
-    files.write(`${next}/${path.slice(9, path.length)}`, files.read(path))
+    files.copy(path, `${next}/${path.slice(9, path.length)}`)
   }
   clear(".mercury/quick.src")
   files.rename(next, ".mercury/quick.src")
@@ -394,8 +406,8 @@ function stands(runtime: string, host: schema.Target): bool uses files, screen, 
     screen.error(door.error)
     return false
   }
-  files.write(list, names)
-  files.write(stamp, current)
+  memo(list, names)
+  memo(stamp, current)
   return true
 }
 
@@ -1056,9 +1068,9 @@ function relinked(path: string, given: Map<string, string>, host: schema.Target,
   return { image: image, base: object.base, digest: digest }
 }
 
-function storeObject(cache: string, image: schema.Image, object: relink.ObjectFile, data: string) uses files fails NotFound | Denied {
-  files.write(cache + ".data", data)
-  files.write(cache + ".key", imageKey(image.words, object.base, checksum(data)))
+function storeObject(cache: string, image: schema.Image, object: relink.ObjectFile, data: string) uses files, clock fails NotFound | Denied {
+  memo(cache + ".data", data)
+  memo(cache + ".key", imageKey(image.words, object.base, checksum(data)))
 }
 
 function application(path: string, paths: string[], given: Map<string, string>, runtime: string, host: schema.Target, started: times.Meter, basis: string, prior: Snapshot | null): bool uses files, screen, clock fails NotFound | Denied {
@@ -1070,7 +1082,7 @@ function application(path: string, paths: string[], given: Map<string, string>, 
   times.mark(timing, "restore")
   if (linked != null && linked.image.error == "") {
     if (!written(path, linked.image)) { return false }
-    files.write(CACHE + ".key", imageKey(linked.image.words, linked.base, linked.digest)) catch { return true }
+    memo(CACHE + ".key", imageKey(linked.image.words, linked.base, linked.digest)) catch { return true }
     times.mark(timing, "write")
     times.report(timing)
     return true
