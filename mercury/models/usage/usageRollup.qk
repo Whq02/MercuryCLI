@@ -91,7 +91,7 @@ function countedRowOf(entry: Map<string, json.Value>, seq: int): CountedRow | nu
   return row
 }
 
-function scanned(path: string): Scanned uses files {
+function scanned(path: string): Scanned uses files, clock {
   const there = catch files.stat(path)
   if (!there.ok) {
     return { rows: [], read: false }
@@ -194,7 +194,10 @@ function rollupTranscriptUsage(mut rollup: TranscriptUsageRollup, path: string):
   if (scan.rows.length == 0) return true
   const read = catch modelOverrides.snapshot()
   const current: modelOverrides.Snapshot | null = read.ok ? read.value : null
+  let priced = 0
   for (const row of scan.rows) {
+    priced += 1
+    if (priced % 256 == 0) clock.sleep(0)
     foldResponse(rollup, row, current)
   }
   return true

@@ -14,7 +14,7 @@ function operatorTurnAt(history: dialog.Turn[], messageId: string): int {
 
 type OperatorPoint = { beforeFold: bool, removed: int }
 
-function foldedPoint(record: string, id: string): OperatorPoint | null uses files {
+function foldedPoint(record: string, id: string): OperatorPoint | null uses files, clock {
   if (record == "" || id == "") return null
   let beforeFold = false
   let removed = 0

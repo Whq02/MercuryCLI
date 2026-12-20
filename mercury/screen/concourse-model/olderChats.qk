@@ -121,7 +121,7 @@ door function keepFact(file: string, fact: OlderFact) {
   olderFactCache.set(file, fact)
 }
 
-function olderFactOf(projectDir: string, file: string, mtimeMs: int, size: int, nowMs: int): FactRead uses files, shell {
+function olderFactOf(projectDir: string, file: string, mtimeMs: int, size: int, nowMs: int): FactRead uses files, shell, clock {
   const held = heldFact(file)
   if (held != null && held.mtimeMs == mtimeMs && held.size == size) {
     let lastUsedMs: int | null = null
@@ -144,7 +144,7 @@ function olderFactOf(projectDir: string, file: string, mtimeMs: int, size: int, 
   return { husk, title, lastUsedMs }
 }
 
-function olderChatsCensus(projectDir: string, excludedSessionIds: string[], nowMs: int, excludeSessionId: string, entryCap: int, sessions: bootCardFacts.ParkedSessionFact[] | null): OlderChatsCensusV1 uses files, shell {
+function olderChatsCensus(projectDir: string, excludedSessionIds: string[], nowMs: int, excludeSessionId: string, entryCap: int, sessions: bootCardFacts.ParkedSessionFact[] | null): OlderChatsCensusV1 uses files, shell, clock {
   const cap = max(0, entryCap)
   const skip = excludeSessionId != "" ? `${excludeSessionId}.jsonl` : ""
   let candidates: Candidate[] = []

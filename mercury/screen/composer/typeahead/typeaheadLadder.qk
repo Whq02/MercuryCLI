@@ -139,7 +139,7 @@ door function titleSettled(query: string, items: fileSuggestions.SuggestionItem[
   titleItems = items
 }
 
-function customTitleItems(query: string, nowMs: int): fileSuggestions.SuggestionItem[] uses files, shell {
+function customTitleItems(query: string, nowMs: int): fileSuggestions.SuggestionItem[] uses files, shell, clock {
   return sessionListings.searchSessionsByCustomTitle(query, false, nowMs).slice(0, RESUME_TITLE_LIMIT).map(session => {
     const label = session.customTitle ?? session.sessionId ?? ""
     return { id: `custom-title-${session.sessionId ?? label}`, displayText: label, description: textFormat.formatListingMetadata(SessionBrowser.metadataOf(session), nowMs) }

@@ -27,7 +27,7 @@ function projected(record: string, at: string, state: transcriptsFold.FoldState,
   return { past: seen.past, cursor }
 }
 
-function extended(prior: Cursor, at: string, entries: Map<string, json.Value>[]): Cursor | null fails json.BadJson | json.Mismatch {
+function extended(prior: Cursor, at: string, entries: Map<string, json.Value>[]): Cursor | null uses clock fails json.BadJson | json.Mismatch {
   let state = transcriptsFold.freshFold()
   state.past = prior.past
   state.turns = prior.turn

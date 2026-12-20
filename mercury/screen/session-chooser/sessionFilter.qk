@@ -1,4 +1,4 @@
-function isProjectSession(log: transcriptEntries.SessionListing, root: string, nowMs: int): bool uses files, shell {
+function isProjectSession(log: transcriptEntries.SessionListing, root: string, nowMs: int): bool uses files, shell, clock {
   const raw = (log.projectPath ?? "").trim()
   if (raw == "") {
     return true
@@ -15,7 +15,7 @@ function isProjectSession(log: transcriptEntries.SessionListing, root: string, n
   return sessionStoragePortable.projectSlugMatches(paths.basename(gitRoot.style(), dir), bare)
 }
 
-function partitionByProject(logs: transcriptEntries.SessionListing[], root: string, nowMs: int): transcriptEntries.SessionListing[][] uses files, shell {
+function partitionByProject(logs: transcriptEntries.SessionListing[], root: string, nowMs: int): transcriptEntries.SessionListing[][] uses files, shell, clock {
   let inProject: transcriptEntries.SessionListing[] = []
   let elsewhere: transcriptEntries.SessionListing[] = []
   for (const l of logs) {

@@ -63,7 +63,7 @@ function compareListedSessions(a: transcriptEntries.SessionListing, b: transcrip
   return first != 0 ? first : compareStampDesc(a.date, b.date)
 }
 
-function readListedSessions(lite: transcriptEntries.SessionListing[], count: int, nowMs: int): transcriptEntries.SessionListing[] uses files {
+function readListedSessions(lite: transcriptEntries.SessionListing[], count: int, nowMs: int): transcriptEntries.SessionListing[] uses files, clock {
   if (count <= 0) {
     return []
   }

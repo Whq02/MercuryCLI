@@ -112,7 +112,7 @@ function missingHistoryPart(file: string): string | null uses files {
   return oldest > 0 ? sealedFile(file, oldest) : null
 }
 
-function historyLines(file: string, from: int, until: int, visit: (line: string) => bool) uses files fails HistoryChanged | files.NotFound | files.Denied {
+function historyLines(file: string, from: int, until: int, visit: (line: string) => bool) uses files, clock fails HistoryChanged | files.NotFound | files.Denied {
   const head = historyHead(file)
   const extents = from < head.before ? [...sealedExtents(head), head] : [head]
   for (const extent of extents) {
@@ -130,11 +130,11 @@ function historyLines(file: string, from: int, until: int, visit: (line: string)
   }
 }
 
-function allHistoryLines(file: string, visit: (line: string) => bool) uses files fails HistoryChanged | files.NotFound | files.Denied {
+function allHistoryLines(file: string, visit: (line: string) => bool) uses files, clock fails HistoryChanged | files.NotFound | files.Denied {
   historyLines(file, 0, EVERYTHING, visit)
 }
 
-function historyLinesBackwards(file: string, visit: (line: string) => bool) uses files fails HistoryChanged | files.NotFound | files.Denied {
+function historyLinesBackwards(file: string, visit: (line: string) => bool uses clock) uses files, clock fails HistoryChanged | files.NotFound | files.Denied {
   const head = historyHead(file)
   if (transcriptBytes.transcriptLinesInReverse(file, head.start, head.end, -1, visit)) {
     return
@@ -149,7 +149,7 @@ function historyLinesBackwards(file: string, visit: (line: string) => bool) uses
   }
 }
 
-function historyIndex(extent: HistoryExtent): HistoryIndexRow[] uses files fails InvalidHistory | files.NotFound | files.Denied {
+function historyIndex(extent: HistoryExtent): HistoryIndexRow[] uses files, clock fails InvalidHistory | files.NotFound | files.Denied {
   const path = `${extent.path}.index`
   let rows: HistoryIndexRow[] = []
   let header = true

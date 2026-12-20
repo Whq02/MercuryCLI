@@ -33,7 +33,7 @@ function resumable(logs: transcriptEntries.SessionListing[]): transcriptEntries.
   return logs.filter(log => !log.isSidechain)
 }
 
-function load(mut r: Resume, nowMs: int) uses files, shell, screen {
+function load(mut r: Resume, nowMs: int) uses files, shell, screen, clock {
   const page = r.showAllProjects ? sessionListings.listSessionsAcrossProjectsProgressive(nowMs) : sessionListings.listRepoSessionsProgressive(r.worktreePaths, nowMs)
   r.allStatLogs = page.allStatLogs
   r.nextIndex = page.nextIndex
@@ -42,7 +42,7 @@ function load(mut r: Resume, nowMs: int) uses files, shell, screen {
   r.browser = logs.length == 0 ? null : SessionBrowser.start(logs, screen.rows(), r.showAllProjects, true, r.initialQuery)
 }
 
-function loadMore(mut r: Resume, count: int, nowMs: int) uses files {
+function loadMore(mut r: Resume, count: int, nowMs: int) uses files, clock {
   const browser = r.browser
   if (browser == null || r.nextIndex >= r.allStatLogs.length) {
     return
