@@ -22,5 +22,5 @@ function ExternalInstructionIncludesDialog(includes: discovery.HeldShare[], sele
   out.push(color.paint(`↑↓ choose${itemGap.GAP}↵ answers${itemGap.GAP}esc answers No — the answer is saved for this project`, t.textMuted))
   out.push("")
   out.push(color.paint(`↑↓ move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}↵ confirm${itemGap.GAP}esc cancel`, t.textMuted))
-  return Pane.Pane(out, columns, true, t.warning, t)
+  return Pane.Pane(out, columns, false, t.warning, t)
 }
