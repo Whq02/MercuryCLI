@@ -55,6 +55,7 @@ let persistedDrops: json.Value = null
 let pendingWrite: PendingRecordWrite | null = null
 let heldForWire = false
 let queuedLand: PendingRecordWrite | null = null
+let landing = false
 let landingJob = 0
 let flushRegistered = false
 
@@ -442,24 +443,28 @@ door function releaseForWire(): PendingRecordWrite | null {
   return take
 }
 
-door function land(take: PendingRecordWrite) uses files, shell, clock, random, screen {
+door function land(take: PendingRecordWrite): int uses files, shell, clock, random, screen {
   queuedLand = take
-  if (landingJob == 0) {
-    landingJob = jobs.kept(spawn landRecordWrites())
+  if (landing) {
+    return 0
   }
+  const before = landingJob
+  landing = true
+  landingJob = jobs.kept(spawn landRecordWrites())
+  return before
 }
 
 door function nextLand(): PendingRecordWrite | null {
   const take = queuedLand
   queuedLand = null
   if (take == null) {
-    landingJob = 0
+    landing = false
   }
   return take
 }
 
 door function landed(): bool {
-  return landingJob == 0 || jobs.ended(landingJob)
+  return !landing || jobs.ended(landingJob)
 }
 
 door function firstFlush(): bool {
@@ -515,7 +520,18 @@ function scheduleRecordWrite(take: PendingRecordWrite) uses files, shell, clock,
   if (firstFlush()) {
     cleanupRegistry.registerCleanup(() => flushPrefixLedger())
   }
-  land(take)
+  reaped(land(take))
+}
+
+door function reaped(token: int) uses files, shell, clock, random, screen {
+  const job: Job<int> | null = jobs.taken(token)
+  if (job != null) {
+    try {
+      await job
+    } catch (e: Fault) {
+      debugLog.logForDebugging(`prefix ledger: a record write failed \u{2014} ${e.what} at ${e.at}`, "warn")
+    }
+  }
 }
 
 function landRecordWrites(): int uses files, shell, clock, random, screen {
