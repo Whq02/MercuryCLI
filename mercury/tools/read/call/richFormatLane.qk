@@ -28,7 +28,7 @@ function readRichFormatLane(resolvedContainerPath: string, subtarget: string, in
   const stats = files.stat(resolvedContainerPath)
   const mtimeMs = stats.modified / 1000000
   const totalLines = rendering.book?.totalLines ?? readSource.realLineTotal(sliceOf(rendering, 0, 0, 0, mtimeMs))
-  const anchored = lineAnchors.lineAnchorsEnabled() && input.line_anchors
+  const anchored = input.line_anchors
   const displayPath = subtarget != "" ? `${resolvedContainerPath}:${subtarget}` : resolvedContainerPath
   const records = rendering.ownBytes && subtarget != ""
   if (parsedRanges.length > 0) {

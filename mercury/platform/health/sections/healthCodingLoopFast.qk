@@ -17,10 +17,7 @@ function projectServices(): healthReport.CheckResult uses files, shell, clock, r
   return { status: "ok", evidence: `${records.length} record(s), ${live.length} live after reconciliation${live.length > 0 ? `: ${live.map(r => r.spec.name).join(", ")}` : ""}` }
 }
 
-function changeReceipts(): healthReport.CheckResult uses shell {
-  if (!lineAnchors.changeTransactionEnabled()) {
-    return { status: "off", evidence: healthReport.flagAsSet("MERCURY_CHANGE_RECEIPTS") }
-  }
+function changeReceipts(): healthReport.CheckResult {
   return { status: "ok", evidence: "anchors + receipt ring armed" }
 }
 

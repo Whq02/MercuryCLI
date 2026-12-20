@@ -6,7 +6,7 @@ const TOOL: tool.Tool = { validateInput: validated, name: TRANSACTION_TOOL_NAME,
 type Output = { op: string, result: resultText.Pair, outcome: dialog.ToolEffectOutcome }
 
 function mounted(): bool uses shell {
-  return ideTransaction.ideLoopEnabled() && lineAnchors.changeTransactionEnabled() && txAutoCapture.txAutoCaptureEnabled()
+  return ideTransaction.ideLoopEnabled() && txAutoCapture.txAutoCaptureEnabled()
 }
 
 function refLine(id: string): string {

@@ -6,10 +6,6 @@ type Recovery = { ok: bool, hunks: editHunks.EditHunkInput[], warnings: string[]
 
 type Moved = { hunk: editHunks.EditHunkInput, note: string, newStart: int, newEnd: int }
 
-function staleEditRecoveryEnabled(): bool uses shell {
-  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_EDIT_STALE_RECOVERY"))
-}
-
 function linesOf(text: string): string[] {
   let lines = text.split("\n")
   if (text.endsWith("\n")) {
@@ -107,9 +103,6 @@ function recoverStaleHunks(staleAnchor: string, snapshotContent: string, current
 }
 
 function relocateStaleHunksFromRing(owner: string, staleAnchor: string, currentBody: string, hunks: editHunks.EditHunkInput[], displayPath: string): Relocated | null uses shell {
-  if (!staleEditRecoveryEnabled()) {
-    return null
-  }
   const recalled = snapshotRing.recallAnchoredSnapshot(owner, staleAnchor)
   if (recalled == null) {
     return null

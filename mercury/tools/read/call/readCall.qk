@@ -199,7 +199,7 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
   }
   const entry = fileStateCache.shown(seat, fullFilePath)
   if (request.calledByProgram != true && !ideToolBridge.ideReadTextAvailable() && unchanged(entry, request, fullFilePath)) {
-    const anchor = entry != null && entry.offset == 0 && entry.limit == null && lineAnchors.changeTransactionEnabled() ? snapshotAnchor.mintFileAnchor(entry.content) : ""
+    const anchor = entry != null && entry.offset == 0 && entry.limit == null ? snapshotAnchor.mintFileAnchor(entry.content) : ""
     return { type: "file_unchanged", filePath: fullFilePath, anchor }
   }
   let parsedRanges: readCallTarget.ParsedLineRange[] = []

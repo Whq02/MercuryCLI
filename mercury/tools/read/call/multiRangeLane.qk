@@ -32,8 +32,8 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
     lines = counted.content.split("\n")
   }
   let totalLines = counted != null ? readSource.realLineTotal(counted) : 0
-  const anchor = counted != null && wholeLines < 0 && lineAnchors.changeTransactionEnabled() ? snapshotAnchor.mintFileAnchor(counted.content) : ""
-  const anchored = lineAnchors.lineAnchorsEnabled() && input.line_anchors
+  const anchor = counted != null && wholeLines < 0 ? snapshotAnchor.mintFileAnchor(counted.content) : ""
+  const anchored = input.line_anchors
   let blocks: string[] = []
   let modelBlocks: string[] = []
   let pieces: readWindow.RangePiece[] = []
@@ -121,7 +121,7 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
   if (!target.isRemotePath(keyPath)) {
     nestedInstructions.trigger(seat, keyPath)
   }
-  if (anchor != "" && counted != null && (anchorPatch.anchorPatchEnabled() || stalePatchRecovery.staleEditRecoveryEnabled())) {
+  if (anchor != "" && counted != null) {
     snapshotRing.rememberAnchoredSnapshot(seat, anchor, counted.content, resolvedPath, clock.now())
   }
   let file = readSchema.textFile(resolvedPath, joinedContent != "" ? joinedContent : blocks.join("\n"), totalShownLines, firstStartLine, totalLines)

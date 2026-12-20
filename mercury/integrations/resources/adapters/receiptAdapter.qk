@@ -10,9 +10,6 @@ function wholeNumber(text: string): int | null {
 }
 
 function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, clock, random {
-  if (!lineAnchors.changeTransactionEnabled()) {
-    return resourceContracts.missing("unavailable", "change receipts are disabled (MERCURY_CHANGE_RECEIPTS=0)")
-  }
   const owner = ownerOf(ctx)
   const all = receipts.receiptsFor(owner)
   const cursor = receipts.receiptCursor(owner)
