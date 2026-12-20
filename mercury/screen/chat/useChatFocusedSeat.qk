@@ -143,6 +143,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
         daemonConnector.followTail(id, now)
       }
       daemonConnector.followRecord(id, now)
+      daemonConnector.probeCarrier(id, now)
     }
     hopIntoSession.resumeRecapTick(id)
     chat.seatSeen(displayedLive(id), daemonConnector.status(id, now))
