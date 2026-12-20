@@ -1522,10 +1522,11 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
     }
   }
   let shapes: KnownShape[] = []
+  const reads = hostDoor.current().reads
   for (const id of connected) {
     const client = clients.get(id)
     if (client != null) {
-      for (const row of hostVendors.shapes(client)) {
+      for (const row of vastDisk != null ? hostVendors.shapes(client) : reads.get(id)?.shapes ?? []) {
         if (hostDoor.modelTitle(row.recipe) == chosenModel && (vastDisk == null || row.machineId == vastDisk.machineId)) {
           shapes.push({ vendor: id, row })
         }
