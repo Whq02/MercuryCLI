@@ -242,7 +242,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         }
         continue
       }
-      const board = boardSeam.boundaryParts(seat)
+      const board = boardSeam.boundaryParts(seat, boardSeam.seenIds([...request.history, { role: "user", parts: results }]))
       if (seat != "" && board.length == 0 && structuredResult.settles(request.history, reply.parts, results, crew.contractOf(seat))) {
         request.history.push({ role: "user", parts: results, at: clock.now() })
         crew.spoken(session.crew, request.history)
@@ -407,7 +407,7 @@ function boarded(mut request: dialog.Request) uses files, shell, network, clock 
     return
   }
   const parts = request.history[last].parts
-  const packets = boardSeam.boundaryParts(request.seat ?? "", boardSeam.deliveredIds(parts))
+  const packets = boardSeam.boundaryParts(request.seat ?? "", boardSeam.seenIds(request.history))
   if (packets.length == 0) {
     return
   }

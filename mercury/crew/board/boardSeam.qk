@@ -266,6 +266,7 @@ function opened() uses random {
   if (boardStore.wave() == "") {
     boardStore.open(processState.getSessionId(), uuid())
   }
+  boardStore.execute(LEAD, uuid())
 }
 
 function activate() uses random, clock {
@@ -311,12 +312,30 @@ function notice(agent: string, name: string, kind: "launched" | "joined" | "park
   crew.boardChanged()
 }
 
-function deliveredIds(parts: dialog.Part[]): string[] {
+function seenIds(history: dialog.Turn[]): string[] {
+  let reads: string[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "call" && part.name == "CrewBoard") {
+        reads.push(part.id)
+      }
+    }
+  }
   let seen: string[] = []
-  for (const part of parts) {
-    if (part.kind == "text" && part.attachment == "queued_command" && part.meta == true) {
-      for (const id of wirecore.list(part.fields ?? null, "boardEventIds")) {
-        if (id.kind == "string") seen.push(id.string)
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == "queued_command" && part.meta == true) {
+        for (const id of wirecore.list(part.fields ?? null, "boardEventIds")) {
+          if (id.kind == "string") seen.push(id.string)
+        }
+      } else if (part.kind == "result" && reads.includes(part.id)) {
+        const packet = wirecore.parse(part.text)
+        if (wirecore.text(packet, "packetId") != "") {
+          for (const event of wirecore.list(packet, "events")) {
+            const id = wirecore.text(event, "eventId")
+            if (id != "") seen.push(id)
+          }
+        }
       }
     }
   }
@@ -423,18 +442,30 @@ function running(agent: string, name: string) uses random, clock {
   opened()
   const joined = boardStore.seats().some(seat => seat.agent == agent)
   boardStore.enroll(agent, name, uuid())
+  boardStore.execute(agent, uuid())
   boardStore.running(agent)
   if (!joined) {
     notice(agent, name, "joined", prompts.BOARD_JOINED, "", "")
   }
 }
 
-function settled(agent: string, name: string, status: string, report: string) uses random, clock {
+function settled(agent: string, name: string, status: string, report: string, description: string) uses random, clock {
   opened()
   boardStore.settle(agent, status == "stopped" ? "stopped" : status)
   const seat = boardStore.seats().find(one => one.agent == agent)
   const wait = status == "completed" ? seat?.wait : null
-  notice(agent, name, "parked", report, status, report, wait == null ? "" : boardStore.waitWords(wait.predicate))
+  const summary = `Crewmate "${description}" ${status}`
+  if (report.trim() == "" && wait == null) {
+    const now = clock.now()
+    try {
+      boardStore.post({ agent, name }, { ...emptyPost(`notice:${uuid()}`, "notice", summary), taskId: agent }, uuid(), uuid(), now, dates.iso(now), true)
+    } catch (e: tools.Refused) {
+      return
+    }
+    crew.boardChanged()
+    return
+  }
+  notice(agent, name, "parked", report.trim() == "" ? summary : report, status, report, wait == null ? "" : boardStore.waitWords(wait.predicate))
 }
 
 function leadWakeFree(): systemNotice.Notice[] {

@@ -12,7 +12,7 @@ function fireCrewmateStart(name: string, agent: crew.Agent, prompt: string, mode
   fields.set("prompt", prompt)
   fields.set("model", model)
   fields.set("directory", directory)
-  const started = hookFire.fireHooks("crewmate.start", fields, { scope, budgetMs: 0, permissionMode: "", crewmateType: agent.agentType })
+  const started = hookFire.fireHooks("crewmate.start", fields, { scope, budgetMs: 0, permissionMode: hookFire.modeOf(""), crewmateType: agent.agentType })
   const definition = crew.definitionOf(name)
   const hooks = definition == null ? null : definition.hooks
   if (definition != null && hooks != null && (!extensionOnlyPolicy.isRestrictedToExtensionsOnly("hooks") || extensionOnlyPolicy.isSourceAdminTrusted(definition.source))) {
