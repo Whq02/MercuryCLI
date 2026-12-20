@@ -41,7 +41,7 @@ function set(h: block, ptr: map, key: text, value: int): int {
   return 0
 }
 
-function erase(h: block, ptr: map, key: int): int {
+function erase(h: block, ptr: map, key: text): int {
   const found = rt_hash.drop(ptr, key)
   if (found < 0) {
     return 0

@@ -8,14 +8,14 @@ const FULL = -11
 const LIVE = -1
 const MOST = 0x7fffffff
 
-function run(h: block, command: text, limit: number, vars: int, confined: int, keep: bool): int {
+function run(h: block, command: text, limit: number, vars: map, confined: int, keep: bool): int {
   if (limit < 1) {
     return keep ? blank(h, EXPIRED) : EXPIRED
   }
   return conclude(h, begin(h, command, vars, confined), limit, keep)
 }
 
-function launch(h: block, command: text, vars: int, confined: int): int {
+function launch(h: block, command: text, vars: map, confined: int): int {
   const child = begin(h, command, vars, confined)
   if (child >= 0) {
     hush(load(child))
@@ -27,7 +27,7 @@ function progress(h: block, child: int, wait: int): int {
   return collect(h, child, wait, false)
 }
 
-function collect(h: block, child: block, wait: int, first: bool): int {
+function collect(h: block, child: block, wait: number, first: bool): int {
   const process = load(child)
   let got = rt_os.output(h, process, wait)
   while (got > 0) {
@@ -56,7 +56,7 @@ function conclude(h: block, child: block, limit: number, keep: bool): int {
   return release(h, child, keep && result == EXPIRED ? take(h, child, EXPIRED) : result)
 }
 
-function start(h: block, command: text, vars: int, confined: int): int {
+function start(h: block, command: text, vars: map, confined: int): int {
   return opened(h, begin(h, command, vars, confined))
 }
 

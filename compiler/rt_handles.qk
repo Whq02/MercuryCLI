@@ -24,7 +24,7 @@ function retire(h: block, id: int): int {
   return next == id ? 0 : CLOSED
 }
 
-function find(h: block, id: int): int {
+function find(h: block, id: number): int {
   return at(rt_job.handles(h), id)
 }
 

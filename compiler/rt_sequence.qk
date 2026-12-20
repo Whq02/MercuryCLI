@@ -1,4 +1,4 @@
-function slice(h: block, ptr: int, start: int, end: int): int {
+function slice(h: block, ptr: int, start: number, end: number): int {
   const size = load(ptr + layout.LENGTH)
   const low = rt_text.clip(start, size)
   const high = rt_text.clip(end, size)

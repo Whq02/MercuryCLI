@@ -1,4 +1,4 @@
-function secret(h: block, linux: int, op: int, dir: int, name: text, value: int): int {
+function secret(h: block, linux: int, op: int, dir: text, name: text, value: int): int {
   switch (op) {
     case rt_secrets.ROOT:
       return root(h)
@@ -326,7 +326,7 @@ function passes(h: block, path: int): bool {
   return found
 }
 
-function replace(h: block, linux: int, folder: int, name: text, value: text): int {
+function replace(h: block, linux: int, folder: handle, name: text, value: text): int {
   const size = load(name + layout.LENGTH)
   const temp = rt_text.make(h, size + 18)
   const at = temp + layout.TEXT
@@ -357,7 +357,7 @@ function replace(h: block, linux: int, folder: int, name: text, value: text): in
   return rt_heap.freed(h, temp, flush(linux, folder) < 0 ? -2 : 0)
 }
 
-function tidy(h: block, linux: int, folder: int, wait: bool): int {
+function tidy(h: block, linux: int, folder: handle, wait: bool): int {
   const held = lock(linux, folder, wait ? 2 : 6)
   if (held < 0) {
     return held
@@ -523,7 +523,7 @@ function counted(start: block, from: int): int {
   return n
 }
 
-function ours(h: block, data: block, live: int, at: int, start: block, from: int, mine: int): int {
+function ours(h: block, data: block, live: number, at: int, start: block, from: int, mine: int): int {
   let kept = at
   for (let i = 0; i < mine; i += 1) {
     const own = load(start + (from + i) * 8)

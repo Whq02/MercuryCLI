@@ -157,7 +157,7 @@ function piece(vars: int, at: int, text: text): int {
   return at + wide(vars + at, text)
 }
 
-function copied(vars: int, at: int, from: int, bytes: int): int {
+function copied(vars: int, at: int, from: int, bytes: number): int {
   rt_bytes.copy(vars + at, from, bytes)
   return at + bytes
 }

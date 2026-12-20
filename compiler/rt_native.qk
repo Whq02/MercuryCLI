@@ -287,7 +287,7 @@ function expandQ8(h: block, source: int, output: int, count: number, entry: int)
   return rt_heap.freed(h, group, 0)
 }
 
-function gemvQ5(h: block, x: int, weights: int, out: int, rows: int, width: number, entry: int): int {
+function gemvQ5(h: block, x: int, weights: int, out: int, rows: number, width: number, entry: int): int {
   if (width <= 0 || width % 32 != 0) { return 0 }
   return matrix(h, x, weights, out, 1, rows, width, width, width / 32 * 6, rows, 1, 0, 4, entry)
 }
@@ -297,7 +297,7 @@ const ROW_GELU = 2
 const ROW_SOFTMAX = 3
 const ROW_BYTES = 80
 
-function normalize(h: block, src: int, output: int, weights: int, bias: int, rows: int, n: int, epsilon: int, entry: int): int {
+function normalize(h: block, src: int, output: int, weights: int, bias: int, rows: number, n: number, epsilon: int, entry: int): int {
   return runRows(h, src, output, weights, bias, rows, n, epsilon, entry, ROW_NORM)
 }
 
@@ -305,7 +305,7 @@ function activate(h: block, x: int, length: number, entry: int): int {
   return runRows(h, x, 0, 0, 0, length, 1, 0, entry, ROW_GELU)
 }
 
-function probabilities(h: block, x: int, n: int, rows: int, entry: int): int {
+function probabilities(h: block, x: int, n: number, rows: number, entry: int): int {
   return runRows(h, x, 0, 0, 0, rows, n, 0, entry, ROW_SOFTMAX)
 }
 

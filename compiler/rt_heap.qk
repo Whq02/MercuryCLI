@@ -178,7 +178,7 @@ function newSpan(h: block, total: number, bin: slot): int {
   return base
 }
 
-function takeSpan(h: block, total: number, bin: int, zero: int): int {
+function takeSpan(h: block, total: number, bin: slot, zero: int): int {
   const head = load(bin)
   const base = head != 0 ? head : newSpan(h, total, bin)
   const block = load(base + FREE)

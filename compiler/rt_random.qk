@@ -1,4 +1,4 @@
-function bytes(h: block, n: int): int {
+function bytes(h: block, n: number): int {
   if (n < 0) {
     return rt_fail.stop(13)
   }

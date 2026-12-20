@@ -102,7 +102,7 @@ function exchange(h: block, fd: handle, area: int, length: number, end: int, six
   return rt_heap.freed(h, other, bag != 0 && sixth >= 0 ? 0 : fourth)
 }
 
-function answer(area: int, length: number, size: number, six: int, bag: int): int {
+function answer(area: int, length: number, size: number, six: slot, bag: int): int {
   const reply = area + REPLY
   const flags = pair(reply + 2)
   if (size < length || pair(reply) != pair(area) || (flags & 0xf800) != 0x8000 || pair(reply + 4) != 1 || !alike(reply + 12, area + 12, length - 12)) {

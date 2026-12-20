@@ -98,11 +98,11 @@ function ident(task: block): int {
   return task == 0 ? 0 : load(task + rt_job.ID) + 1
 }
 
-function way(r: int, task: number): int {
+function way(r: int, task: block): int {
   return r + CACHE + ((task >> 4) & (WAYS - 1)) * WAY
 }
 
-function known(r: int, task: int): int {
+function known(r: int, task: block): int {
   const at = way(r, task)
   return task != 0 && load(at) == task ? load(at + 16) : 0
 }
@@ -134,7 +134,7 @@ function due(r: block, now: int, to: int) {
   store(r + LIMIT, 0)
 }
 
-function stopped(r: block, task: int, now: int) {
+function stopped(r: block, task: block, now: int) {
   if (load(r + LIMIT) != 0 && load(r + OWNER) == task) {
     const at = way(r, task)
     due(r, now, load(at) == task ? load(at + 8) : WAIT)
@@ -188,7 +188,7 @@ function closed(h: block, alive: bool) {
   store(r + OWN, load(r + OWN) + tick() - now)
 }
 
-function settling(h: block, task: int) {
+function settling(h: block, task: block) {
   const r = load(h + layout.SEGMENTS)
   if (r <= OFF) { return }
   const now = tick()
@@ -223,7 +223,7 @@ function opened(h: block, alive: bool) {
   store(r + OWN, load(r + OWN) + tick() - now)
 }
 
-function resumed(h: block, task: int) {
+function resumed(h: block, task: block) {
   const r = load(h + layout.SEGMENTS)
   if (r <= OFF) { return }
   const now = tick()

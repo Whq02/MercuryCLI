@@ -179,7 +179,7 @@ function fields(h: block, s: list, origin: int, q: int, shape: block, kind: numb
   return 0
 }
 
-function slots(h: block, s: int, origin: int, at: int, count: number): int {
+function slots(h: block, s: list, origin: int, at: int, count: number): int {
   const end = at + count * 8
   let p = at
   while (p < end) {

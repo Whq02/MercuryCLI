@@ -502,7 +502,7 @@ function awaited(h: block, ms: number): int {
   return waitMany(h, cell, 1, ms) > 0 ? 1 : 0
 }
 
-function waitEntry(fd: int, _pipe: bool): int {
+function waitEntry(fd: handle, _pipe: bool): int {
   return (fd & 0xffffffff) | 1 << 32
 }
 
@@ -513,7 +513,7 @@ function waitMany(_h: int, cells: int, count: number, ms: number): int {
   return retrying(POLL, cells, count, timeout, 0)
 }
 
-function readyGroup(h: block, cells: int, count: number, total: number, wait: int): bool {
+function readyGroup(h: block, cells: int, count: number, total: number, wait: number): bool {
   if (waitMany(h, cells, total, wait) < 0) { return false }
   for (let i = 0; i < count; i += 1) {
     const at = cells + i * 8
@@ -771,7 +771,7 @@ function netAccept(h: block, fd: handle, limit: number): int {
   return peer < 0 ? peer : settle(peer, limited(h, peer, SEND_LIMIT, limit))
 }
 
-function datagram(h: block, address: int, port: int): int {
+function datagram(h: block, address: int, port: number): int {
   const fd = syscall(SOCKET, INET, DATAGRAM, 0, 0, 0, 0)
   return fd < 0 ? fd : settle(fd, reach(h, fd, address, port))
 }
@@ -823,7 +823,7 @@ function first(h: block, a: int, b: int, left: int, reading: bool): int {
   return ready <= 0 ? (ready == 0 ? -110 : ready) : selected
 }
 
-function stream(h: block, address: int, port: int, six: slot): int {
+function stream(h: block, address: int, port: number, six: slot): int {
   const fd = syscall(SOCKET, six == 0 ? INET : 10, STREAM | NONBLOCKING, 0, 0, 0, 0)
   if (fd < 0) return fd
   if (six != 0) store(six, 10 | (port >> 8 & 255) << 16 | (port & 255) << 24)
@@ -927,7 +927,7 @@ function terminal(h: block, process: block, cols: int, rows: int): int {
   return high(slave)
 }
 
-function start(h: block, command: int, env: int, confined: int, folder: int): int {
+function start(h: block, command: int, env: map, confined: number, folder: int): int {
   const shielded = shield(h)
   const guard = shielded < 0 ? shielded : watch(h)
   if (guard < 0) {
@@ -939,7 +939,7 @@ function start(h: block, command: int, env: int, confined: int, folder: int): in
   return rt_heap.drained(h, result)
 }
 
-function launch(h: block, command: int, vars: int, confined: number, folder: int, guard: int): int {
+function launch(h: block, command: int, vars: int, confined: number, folder: int, guard: handle): int {
   const parts = confined >> 48 & 0x7fff
   const found = parts == 0 ? 0 : rt_heldprocess.located(h, command, vars)
   if (found < 0) {
@@ -1223,7 +1223,7 @@ function fence(h: block, abi: int, first: text, second: text): int {
   return ruleset
 }
 
-function walls(h: block, ruleset: int, handled: int, place: text, first: int, second: int) {
+function walls(h: block, ruleset: int, handled: int, place: text, first: text, second: text) {
   const size = place == 0 ? 0 : load(place + layout.LENGTH)
   for (let at = 0; at < size; at += 1) {
     if (load8(place + layout.TEXT + at) == 47) {
@@ -1606,7 +1606,7 @@ function repay(h: block, address: int): int {
   return unreserve(base, load(base))
 }
 
-function secret(h: block, op: int, dir: int, name: int, value: int): int {
+function secret(h: block, op: int, dir: int, name: text, value: int): int {
   if (shield(h) < 0) {
     return op == rt_secrets.ENV ? 0 : rt_secrets.DENIED
   }
@@ -1887,7 +1887,7 @@ function lockRange(h: block, path: int, at: int, size: number, exclusive: int): 
   return lockSpan(h, fd, at, size, exclusive)
 }
 
-function lockSpan(h: block, opened: int, at: int, size: number, exclusive: int): int {
+function lockSpan(h: block, opened: handle, at: int, size: number, exclusive: int): int {
   const fd = high(opened)
   if (fd < 0) { return fd }
   const span = stackBytes(32)
@@ -1956,7 +1956,7 @@ function detach(h: block, command: int, env: map, parts: int, folder: int, log: 
   return rt_heap.drained(h, result)
 }
 
-function detached(h: block, command: int, vars: int, parts: int, folder: int, log: int): int {
+function detached(h: block, command: int, vars: int, parts: number, folder: int, log: int): int {
   const found = parts == 0 ? 0 : rt_heldprocess.located(h, command, vars)
   if (found < 0) {
     return found
@@ -2446,7 +2446,7 @@ function watchVisit(h: block, state: block, rel: block, size: number, old: int, 
   }
 }
 
-function watchListed(h: block, listing: block, entry: int, name: int, part: int): int {
+function watchListed(h: block, listing: block, entry: int, name: int, part: number): int {
   const used = load(listing)
   const out = used + 9 + part > load(listing + 8) ? watchWider(h, listing, (used + 9 + part) * 2) : listing
   store(out + used, entry)
@@ -2456,7 +2456,7 @@ function watchListed(h: block, listing: block, entry: int, name: int, part: int)
   return out
 }
 
-function watchWider(h: block, listing: int, room: int): int {
+function watchWider(h: block, listing: int, room: number): int {
   const wider = rt_heap.alloc(h, room)
   rt_bytes.copy(wider, listing, load(listing))
   store(wider + 8, room)
@@ -2464,7 +2464,7 @@ function watchWider(h: block, listing: int, room: int): int {
   return wider
 }
 
-function watchFound(listing: int, name: int, part: int): int {
+function watchFound(listing: int, name: int, part: number): int {
   if (listing == 0) {
     return 0
   }
@@ -2501,7 +2501,7 @@ function watchDiff(h: block, state: int, rel: int, size: number, earlier: int, l
   }
 }
 
-function watchNamed(h: block, state: int, kind: number, rel: int, size: number, name: int, part: int) {
+function watchNamed(h: block, state: int, kind: number, rel: int, size: number, name: int, part: number) {
   const length = size == 0 ? part : size + 1 + part
   const path = rt_heap.alloc(h, length + 1)
   if (size > 0) {
@@ -2666,7 +2666,7 @@ function watchOne(h: block, state: block, name: int, size: number, above: int, p
   return watch
 }
 
-function watchNote(h: block, state: block, kind: number, lead: int, name: int, part: int) {
+function watchNote(h: block, state: block, kind: number, lead: int, name: int, part: number) {
   const base = lead == 0 ? 0 : load(lead)
   const length = base == 0 || part == 0 ? base + part : base + 1 + part
   const size = load(state + 48)
@@ -2735,7 +2735,7 @@ function watchDrain(h: block, state: block, events: int) {
   }
 }
 
-function watchEvent(h: block, state: block, watch: number, mask: number, name: int, named: int) {
+function watchEvent(h: block, state: block, watch: number, mask: number, name: int, named: number) {
   const lead = watch < load(state + 24) ? load(load(state + 16) + watch * 8) : 0
   if (lead == 0) {
     return
@@ -2784,7 +2784,7 @@ function watchRead(h: block, state: block, _limit: int): int {
   return packed
 }
 
-function watchMoved(h: block, state: block, lead: int, name: int, part: int) {
+function watchMoved(h: block, state: block, lead: int, name: int, part: number) {
   const base = load(lead)
   const length = base == 0 ? part : base + 1 + part
   for (let watch = 0; watch < load(state + 24); watch += 1) {

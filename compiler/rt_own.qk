@@ -1,4 +1,4 @@
-function keep(ptr: int): int {
+function keep(ptr: map): int {
   if (ptr == 0) {
     return 0
   }

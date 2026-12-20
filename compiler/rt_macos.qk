@@ -547,7 +547,7 @@ function awaited(h: block, ms: number): int {
   return retry(230, cell, 1, ms) > 0 ? 1 : 0
 }
 
-function waitEntry(fd: int, _pipe: bool): int {
+function waitEntry(fd: handle, _pipe: bool): int {
   return (fd & 0xffffffff) | 1 << 32
 }
 
@@ -555,7 +555,7 @@ function waitMany(_h: int, cells: int, count: number, ms: number): int {
   return retry(230, cells, count, ms)
 }
 
-function readyGroup(h: block, cells: int, count: number, total: number, wait: int): bool {
+function readyGroup(h: block, cells: int, count: number, total: number, wait: number): bool {
   if (waitMany(h, cells, total, wait) < 0) { return false }
   for (let i = 0; i < count; i += 1) {
     const at = cells + i * 8
@@ -735,7 +735,7 @@ function netAccept(h: block, fd: handle, limit: number): int {
   return failed
 }
 
-function datagram(h: block, address: int, port: int): int {
+function datagram(h: block, address: int, port: number): int {
   return socket(h, 2, address, port, 0)
 }
 
@@ -786,7 +786,7 @@ function wire(word: int): int {
   return word
 }
 
-function established(h: block, fd: handle, left: int, limit: number): int {
+function established(h: block, fd: handle, left: number, limit: number): int {
   const ready = poll(h, fd, 4, left)
   if (ready < 0) {
     return ready
@@ -828,7 +828,7 @@ function first(h: block, a: int, b: int, left: int, reading: bool): int {
   return load(cell) >> 48 != 0 ? a : b
 }
 
-function stream(h: block, address: int, port: int, six: slot): int {
+function stream(h: block, address: int, port: number, six: slot): int {
   return socket(h, 1, address, port, six)
 }
 
@@ -924,7 +924,7 @@ function resize(h: block, process: int, cols: int, rows: int): int {
   return load(process) < 0 ? -9 : syscall(54, load(process), 0x80087467, cell, 0, 0, 0)
 }
 
-function start(h: block, command: int, env: int, confined: int, folder: int): int {
+function start(h: block, command: int, env: map, confined: number, folder: int): int {
   return launch(h, command, env, confined, false, folder)
 }
 
@@ -1122,7 +1122,7 @@ function confine(h: block): int {
   return text
 }
 
-function profiled(h: block, first: int, second: int): int {
+function profiled(h: block, first: text, second: text): int {
   const text = rt_text.make(h, profile(0, first, second))
   profile(text + layout.TEXT, first, second)
   return text
@@ -1501,7 +1501,7 @@ function repay(h: block, address: int): int {
   return drop == 0 ? 0 : rt_native.direct(h, drop, address, 0, 0)
 }
 
-function secret(h: block, op: int, dir: int, name: int, value: int): int {
+function secret(h: block, op: int, dir: int, name: text, value: int): int {
   if (shield(h) < 0) {
     return op == rt_secrets.ENV ? 0 : rt_secrets.DENIED
   }
@@ -1797,7 +1797,7 @@ function lockRange(h: block, path: int, at: int, size: number, exclusive: int): 
   return lockSpan(h, fd, at, size, exclusive)
 }
 
-function lockSpan(h: block, opened: int, at: int, size: number, exclusive: int): int {
+function lockSpan(h: block, opened: handle, at: int, size: number, exclusive: int): int {
   const fd = lift(opened)
   if (fd < 0) { return fd }
   const span = stackBytes(24)

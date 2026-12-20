@@ -294,7 +294,7 @@ function registry(h: block): int {
   return load(load(h + STATE) + SHAPES)
 }
 
-function begin(h: block, args: list, program: int, code: number, words: int, namedRoots: int, shapes: int): int {
+function begin(h: block, args: list, program: int, code: number, words: number, namedRoots: int, shapes: int): int {
   let input = args
   const first = load(args + layout.LENGTH) == 0 ? 0 : rt_list.get(args, 0)
   const simulate = first != 0 && rt_text.alike(first, literal("--simulate")) != 0
@@ -362,7 +362,7 @@ function arguments(f: int, child: block, count: number): int {
   return 0
 }
 
-function enter(h: block, f: int, code: number, count: number, words: int, pc: int): int {
+function enter(h: block, f: int, code: number, count: number, words: number, pc: int): int {
   const child = frame(h, code, words, f)
   arguments(f, child, count)
   store(load(load(h + STATE) + CURRENT) + FRAME, child)
@@ -374,7 +374,7 @@ function call(h: block, f: int, word: int, count: number, pc: int): int {
   return enter(h, f, packed & 0xffffff, count, packed >> 24, pc)
 }
 
-function launch(h: block, f: int, code: number, count: number, words: int, gives: int, heaps: int, pc: int): int {
+function launch(h: block, f: int, code: number, count: number, words: number, gives: int, heaps: int, pc: int): int {
   const parent = load(load(h + STATE) + CURRENT)
   const child = frame(h, code, words, 0)
   arguments(f, child, count)
@@ -409,7 +409,7 @@ function disown(h: block, task: block): int {
   return 0
 }
 
-function named(h: block, f: int, code: number, count: number, words: int, gives: int, heaps: int, site: int, pc: int): int {
+function named(h: block, f: int, code: number, count: number, words: number, gives: int, heaps: int, site: int, pc: int): int {
   if (load(load(h + STATE) + SIMULATION) != 0) return rt_simulation.refuse(h, literal("nested record"))
   const key = pop(f)
   const path = pop(f)
@@ -569,7 +569,7 @@ function join(h: block, f: block, source: block, path: int, line: int, allowed: 
   return queue(source + WAITING, task)
 }
 
-function stuck(h: block, state: block, task: block, what: int): int {
+function stuck(h: block, state: block, task: block, what: text): int {
   const at = load(task + LINED) == 0 ? literal("") : rt_text.joined(h, rt_text.join(h, load(task + PATH), literal(":")), rt_num.text(h, load(task + LINED)))
   return task == load(state + ROOT) ? rt_fault.ended(h, what, at) : fell(h, state, task, what, at)
 }
@@ -958,7 +958,7 @@ function dispatchReady(h: block, state: block, first: int, group: block): int {
   return woke
 }
 
-function waitTogether(h: block, state: block, count: number, grouped: int, over: bool, wait: int): int {
+function waitTogether(h: block, state: block, count: number, grouped: number, over: bool, wait: number): int {
   const cells = rt_heap.alloc(h, count * 16 + 16)
   let used = grouped
   let index = 0
@@ -1058,7 +1058,7 @@ function idle(h: block, state: block): int {
   return 0
 }
 
-function check(h: block, record: block, wait: int): bool {
+function check(h: block, record: block, wait: number): bool {
   const kind = load(record + KIND)
   const handle = load(record + HANDLE)
   if (kind == PRINT) {
@@ -1237,7 +1237,7 @@ function dropInput(state: block, record: block): int {
   return 0
 }
 
-function publish(h: block, state: int, operation: int, path: int, line: int): bool {
+function publish(h: block, state: int, operation: int, path: text, line: int): bool {
   const data = rt_heap.alloc(h, FENCE_BYTES)
   store(data + FILE_INPUT, 0)
   const journal = load(h + JOURNAL)
@@ -1315,7 +1315,7 @@ function finishWrite(h: block, state: int, queue: block): int {
   return result
 }
 
-function written(h: block, state: int, queue: int, scratch: slot, wait: int): bool {
+function written(h: block, state: int, queue: int, scratch: slot, wait: number): bool {
   const data = load(queue)
   const handle = load(data + WRITE_HANDLE)
   if (handle >= 0 && rt_os.arrived(h, scratch, handle, wait) == 0) { return false }

@@ -147,7 +147,7 @@ function nested(h: block, what: text, status: number): int {
   return rt_os.quit(status)
 }
 
-function raise(h: block, what: int, pc: int, sp: int): int {
+function raise(h: block, what: text, pc: int, sp: int): int {
   entered(h, what, 70)
   return throwing(h, what, place(h, pc, sp))
 }
@@ -176,7 +176,7 @@ function exhaust(h: block): int {
   return throwing(h, literal("out of memory"), place(h, 0, sp()))
 }
 
-function thrown(h: block, what: int, at: int): int {
+function thrown(h: block, what: text, at: text): int {
   entered(h, what, 70)
   return throwing(h, what, at)
 }

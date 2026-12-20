@@ -464,7 +464,7 @@ function base(path: text): int {
   return cut == 0 && size > 2 && load8(text + 1) == 58 ? 2 : cut
 }
 
-function parent(h: block, block: block, path: text, cut: int): int {
+function parent(h: block, block: block, path: text, cut: number): int {
   const folder = rt_heap.scratch(h, cut + 2)
   store8(folder, 46)
   rt_bytes.copy(folder, path + layout.TEXT, cut)

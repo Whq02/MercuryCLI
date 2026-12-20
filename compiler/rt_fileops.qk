@@ -281,7 +281,7 @@ function readlink(h: block, path: text): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.readlink(h, path + layout.TEXT)
 }
 
-function setTimes(h: block, path: text, accessed: int, modified: int): int {
+function setTimes(h: block, path: text, accessed: number, modified: number): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.setTimes(h, path + layout.TEXT, accessed, modified)
 }
 

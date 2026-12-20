@@ -26,7 +26,7 @@ const SMALLEST_BLOB = 48
 const LARGEST_BLOB = 0x20000
 const LONGEST_WAIT = 1000
 
-function secret(h: block, op: int, dir: int, name: text, value: int): int {
+function secret(h: block, op: int, dir: text, name: text, value: int): int {
   switch (op) {
     case rt_secrets.ROOT:
       return root(h)

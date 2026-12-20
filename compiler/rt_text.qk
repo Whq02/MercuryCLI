@@ -118,7 +118,7 @@ function clip(index: number, size: number): int {
   return at < size ? at : size
 }
 
-function slice(h: block, text: text, start: int, end: int): text {
+function slice(h: block, text: text, start: number, end: number): text {
   const size = load(text + layout.LENGTH)
   const a = clip(start, size)
   const b = clip(end, size)
@@ -126,7 +126,7 @@ function slice(h: block, text: text, start: int, end: int): text {
   return b <= a ? literal("") : from(h, text + layout.TEXT + a, b - a)
 }
 
-function codes(h: block, list: list, start: int, end: int): text {
+function codes(h: block, list: list, start: number, end: number): text {
   const size = load(list + layout.LENGTH)
   const a = clip(start, size)
   const b = clip(end, size)
@@ -144,7 +144,7 @@ function codes(h: block, list: list, start: int, end: int): text {
   return out
 }
 
-function bytes(h: block, text: text, start: int, end: int): list {
+function bytes(h: block, text: text, start: number, end: number): list {
   const size = load(text + layout.LENGTH)
   const a = clip(start, size)
   const b = clip(end, size)

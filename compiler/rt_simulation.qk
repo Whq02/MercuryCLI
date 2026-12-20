@@ -20,7 +20,7 @@ function usage(): int {
   return rt_segment.exit(2)
 }
 
-function argument(h: block, args: list, at: int): int {
+function argument(h: block, args: list, at: number): int {
   if (load(args + layout.LENGTH) <= at) return 0
   const value = rt_num.read(h, rt_list.get(args, at), 10)
   if (value == 0 || rt_heap.unbox(value) < 0) return usage()

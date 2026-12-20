@@ -520,7 +520,7 @@ function hidden(h: block, path: block, size: number): bool {
   return false
 }
 
-function whereabouts(h: block, linux: int, fd: handle, room: int): int {
+function whereabouts(h: block, linux: int, fd: handle, room: number): int {
   const path = rt_heap.scratch(h, room)
   const size = linux != 0 ? retry(LINUX_READ_LINK, LINUX_HERE, proc(h, fd), path, room, 0) : retry(MAC_CONTROL, fd, MAC_GET_PATH, path, 0, 0) < 0 ? REFUSED : rt_bytes.strlen(path)
   if (size < 0 || size >= room) {
@@ -562,7 +562,7 @@ function base(path: text): int {
   return cut
 }
 
-function parent(h: block, linux: int, path: text, cut: int): int {
+function parent(h: block, linux: int, path: text, cut: number): int {
   const folder = rt_heap.scratch(h, cut + 2)
   store8(folder, 46)
   rt_bytes.copy(folder, path + layout.TEXT, cut)
@@ -760,7 +760,7 @@ function reading(h: block, linux: int, path: text, size: slot, stop: int): int {
   return fd
 }
 
-function shelf(h: block, linux: int, at: block, cut: int): int {
+function shelf(h: block, linux: int, at: block, cut: number): int {
   const block = guard(h)
   const folder = rt_heap.scratch(h, cut + 2)
   store8(folder, 46)

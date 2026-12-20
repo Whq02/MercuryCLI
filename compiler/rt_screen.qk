@@ -145,7 +145,7 @@ function show(h: block, prompt: text): int {
   return saved
 }
 
-function connecting(h: block, prompt: text, host: int, port: int, limit: number): int {
+function connecting(h: block, prompt: text, host: text, port: int, limit: number): int {
   let saved = rt_journal.hidden(h)
   if (saved == 0) {
     if (asking(h) == 0) {
@@ -389,7 +389,7 @@ function sizeChanged(h: block, screen: block): bool {
   return true
 }
 
-function inputReady(h: block, scratch: slot, handle: int, wait: int): bool {
+function inputReady(h: block, scratch: slot, handle: handle, wait: int): bool {
   const current = state(h)
   if (buffered(h) || newSize(h, current) != 0) {
     return true

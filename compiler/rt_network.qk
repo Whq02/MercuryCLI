@@ -158,7 +158,7 @@ function connect(h: block, host: text, port: int, limit: number): int {
   return connectBy(h, host, port, limit, rt_clock.deadline(h, limit), takeDial(h, host, port))
 }
 
-function connectBy(h: block, host: int, port: int, limit: number, deadline: int, slot: block): int {
+function connectBy(h: block, host: text, port: int, limit: number, deadline: int, slot: block): int {
   if (rt_clock.remaining(h, deadline) <= 0) {
     if (slot != 0) drop(h, slot)
     return -110
@@ -283,7 +283,7 @@ function shut(native: int): int {
   return rt_os.netClose(native < LISTENER ? native : native - LISTENER)
 }
 
-function listen(h: block, host: text, port: int): int {
+function listen(h: block, host: text, port: number): int {
   if (port < 0 || port > 65535) {
     return -22
   }

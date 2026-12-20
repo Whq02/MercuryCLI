@@ -39,7 +39,7 @@ function signal(h: block): int {
   return ticket
 }
 
-function adopt(h: block, state: block, ticket: int) {
+function adopt(h: block, state: block, ticket: text) {
   const task = load(state + rt_job.CURRENT)
   if (task == 0 || ticket <= 0 || load(task + rt_job.TICKET) != 0) { return }
   const signals = load(state + rt_job.SIGNALS)
@@ -52,7 +52,7 @@ function adopt(h: block, state: block, ticket: int) {
   rt_map.set(h, signals, ticket, task)
 }
 
-function wake(h: block, ticket: int): int {
+function wake(h: block, ticket: text): int {
   const state = load(h + rt_job.STATE)
   if (state == 0 || ticket <= 0) {
     return 0
