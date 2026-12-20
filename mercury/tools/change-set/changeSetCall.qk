@@ -194,8 +194,8 @@ function rederiveBytes(plan: changeSetContracts.ChangeSetPlan, cwd: string): Roa
   return { answer: null, plan, bytes }
 }
 
-function staleRefusalText(plan: changeSetContracts.ChangeSetPlan, stalePaths: string[]): string uses files, shell {
-  let lines = [`Stale plan ${plan.id} — ${stalePaths.length} file(s) changed since the plan was made. Nothing was written.`]
+function staleRefusalText(plan: changeSetContracts.ChangeSetPlan, stalePaths: string[]): resultText.Pair uses files, shell {
+  let lines: resultText.Words[] = [resultText.format(changeResultWords.STALE, [["id", `${plan.id}`], ["count", `${stalePaths.length}`]])]
   for (const p of stalePaths) {
     let created = false
     let unanchored = false
@@ -206,15 +206,15 @@ function staleRefusalText(plan: changeSetContracts.ChangeSetPlan, stalePaths: st
       }
     }
     if (created) {
-      lines.push(`  ${p}: destination no longer free — if it already exists, read it and send an edit instead`)
+      lines.push(resultText.format(changeResultWords.TAKEN, [["path", `${p}`]]))
     } else if (unanchored) {
-      lines.push(`  ${displayPath(p)}: changed since the plan — read the lines its edits touch again`)
+      lines.push(resultText.format(changeResultWords.READ, [["path", `${displayPath(p)}`]]))
     } else {
-      lines.push(`  ${displayPath(p)}: changed since the plan — re-read ${p} (full file) to refresh the anchor`)
+      lines.push(resultText.format(changeResultWords.REFRESH, [["path", `${displayPath(p)}`], ["file", `${p}`]]))
     }
   }
-  lines.push("Re-read the drifted files, then re-plan with op:\"preview\" (plans are immutable).")
-  return lines.join("\n")
+  lines.push(changeResultWords.AGAIN)
+  return resultText.compose(lines, "\n")
 }
 
 function targetLabel(t: changeSetContracts.ChangeSetTargetPlan): string uses files, shell {
@@ -258,7 +258,7 @@ function runPreview(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpR
     const resolved = resolvePatchInput(patch, use.seat, cwd)
     lowered = resolved.lowered
     if (lowered == null) {
-      return { op: "preview", result: `${resolved.error}\nNothing was written.`, failed: true }
+      return { op: "preview", result: resultText.compose([resolved.error, changeResultWords.NOT_WRITTEN]), failed: true }
     }
     members = lowered.members
   }
@@ -272,37 +272,37 @@ function runPreview(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpR
   if (lowered != null) {
     stashLowered(plan.id, lowered)
   }
-  let lines = [`Prepared plan ${plan.id} (digest ${plan.digest.slice(0, 12)}) — ${plan.changedPaths.length} file(s) to change, ${plan.totalHunks} hunk(s).`]
+  let lines: resultText.Words[] = [resultText.format(changeResultWords.PREVIEW, [["id", `${plan.id}`], ["digest", `${plan.digest.slice(0, 12)}`], ["count", `${plan.changedPaths.length}`], ["hunks", `${plan.totalHunks}`]])]
   for (const t of plan.targets) {
     if (t.changed) {
       lines.push(`  ${targetLabel(t)}`)
     }
   }
   if (plan.noChangePaths.length > 0) {
-    lines.push(`already satisfied (will not be written): ${displayPaths(plan.noChangePaths)}`)
+    lines.push(resultText.format(changeResultWords.DONE, [["paths", `${displayPaths(plan.noChangePaths)}`]]))
   }
-  lines.push(...loweredNotes(lowered))
-  lines.push(...recoveryNotes(plan))
-  lines.push(`Nothing was written. Apply with { op: "apply", plan_id: "${plan.id}" } within ${changeSetContracts.CHANGESET_PLAN_TTL_MS / 60000} minutes; the plan refuses if any file drifts.`)
-  return { op: "preview", result: lines.join("\n"), failed: false }
+  for (const note of loweredNotes(lowered)) lines.push(note)
+  for (const note of recoveryNotes(plan)) lines.push(note)
+  lines.push(resultText.format(changeResultWords.APPLY, [["id", `${plan.id}`], ["minutes", `${changeSetContracts.CHANGESET_PLAN_TTL_MS / 60000}`]]))
+  return { op: "preview", result: resultText.compose(lines, "\n"), failed: false }
 }
 
 function storedPlanRoad(input: ChangeSetTool.Input, owner: string, cwd: string): Road uses files, shell, clock {
   const id = input.plan_id ?? ""
   const stored = changeSetStore.getChangeSetPlan(owner, id)
   if (stored == null) {
-    const message = changeSetStore.changeSetPlanEvicted(owner, id) ? `Plan ${id} expired from the bounded plan ring (${changeSetContracts.CHANGESET_PLAN_RING} retained) — re-plan with op:"preview". Nothing was written.` : `No plan '${id}' in this conversation — plan ids come from op:"preview". Nothing was written.`
+    const message = changeSetStore.changeSetPlanEvicted(owner, id) ? resultText.format(changeResultWords.EXPIRED, [["id", `${id}`], ["max", `${changeSetContracts.CHANGESET_PLAN_RING}`]]) : resultText.format(changeResultWords.NO_PLAN, [["id", `${id}`]])
     return { answer: { op: "apply", result: message, failed: true }, plan: null, bytes: new Map() }
   }
   if (stored.ownerKey != owner) {
-    return { answer: { op: "apply", result: `Plan ${id} belongs to a different owner — plans never cross conversations. Re-plan with op:"preview". Nothing was written.`, failed: true }, plan: null, bytes: new Map() }
+    return { answer: { op: "apply", result: resultText.format(changeResultWords.OWNER, [["id", `${id}`]]), failed: true }, plan: null, bytes: new Map() }
   }
   if (stored.state == "discarded") {
-    return { answer: { op: "apply", result: `Plan ${id} was discarded — re-plan with op:"preview". Nothing was written.`, failed: true }, plan: null, bytes: new Map() }
+    return { answer: { op: "apply", result: resultText.format(changeResultWords.DISCARDED, [["id", `${id}`]]), failed: true }, plan: null, bytes: new Map() }
   }
   if (changeSetStore.changeSetPlanExpired(stored, clock.now())) {
     changeSetStore.setChangeSetPlanState(owner, id, "expired", null, null, null)
-    return { answer: { op: "apply", result: `Plan ${id} expired (${changeSetContracts.CHANGESET_PLAN_TTL_MS / 60000} minute lifetime) — re-read the files and re-plan with op:"preview". Nothing was written.`, failed: true }, plan: null, bytes: new Map() }
+    return { answer: { op: "apply", result: resultText.format(changeResultWords.LIFETIME, [["id", `${id}`], ["minutes", `${changeSetContracts.CHANGESET_PLAN_TTL_MS / 60000}`]]), failed: true }, plan: null, bytes: new Map() }
   }
   if (stored.state == "applied") {
     let drifted: string[] = []
@@ -318,13 +318,14 @@ function storedPlanRoad(input: ChangeSetTool.Input, owner: string, cwd: string):
       }
     }
     if (drifted.length > 0) {
-      return { answer: { op: "apply", result: `Plan ${id} was already applied, and ${drifted.length} file(s) have since changed again (${displayPaths(drifted)}). Nothing was written. Re-read and re-plan with op:"preview".`, failed: true }, plan: null, bytes: new Map() }
+      return { answer: { op: "apply", result: resultText.format(changeResultWords.DRIFTED, [["id", `${id}`], ["count", `${drifted.length}`], ["paths", `${displayPaths(drifted)}`]]), failed: true }, plan: null, bytes: new Map() }
     }
-    return { answer: { op: "apply", result: `Plan ${id} was already committed — replayed the prior result without writing twice (files: ${displayPaths(stored.changedPaths)}; still verified on disk).`, failed: false }, plan: null, bytes: new Map() }
+    return { answer: { op: "apply", result: resultText.format(changeResultWords.REPLAY, [["id", `${id}`], ["paths", `${displayPaths(stored.changedPaths)}`]]), failed: false }, plan: null, bytes: new Map() }
   }
   if (stored.state == "stale" || stored.state == "failed" || stored.state == "cancelled" || stored.state == "indeterminate") {
     const note = stored.note
-    return { answer: { op: "apply", result: `Plan ${id} is '${stored.state}'${note != null && note != "" ? ` — ${note}` : ""}. Re-read the files and re-plan with op:"preview". Nothing was written.`, failed: true }, plan: null, bytes: new Map() }
+    const message = resultText.format(changeResultWords.REJECTED, [["id", id], ["state", stored.state], ["note", note != null && note != "" ? ` — ${note}` : ""]])
+    return { answer: { op: "apply", result: message, failed: true }, plan: null, bytes: new Map() }
   }
   const derived = rederiveBytes(stored, cwd)
   if (derived.answer != null) {
@@ -342,20 +343,22 @@ function uncommittedAnswer(owner: string, plan: changeSetContracts.ChangeSetPlan
     }
     case "cancelled": {
       changeSetStore.setChangeSetPlanState(owner, plan.id, "cancelled", "cancelled before commit", null, null)
-      return { op: "apply", result: "Cancelled before commit — nothing was written.", failed: true }
+      return { op: "apply", result: changeResultWords.CANCEL, failed: true }
     }
     case "in-flight":
-      return { op: "apply", result: `Another live Mercury process is applying this exact plan right now (operation ${outcome.operationId}). Nothing was written here — wait for it to settle, then op:"status".`, failed: true }
+      return { op: "apply", result: resultText.format(changeResultWords.BUSY, [["operation", `${outcome.operationId}`]]), failed: true }
     case "failed-restored": {
       changeSetStore.setChangeSetPlanState(owner, plan.id, "failed", outcome.reason, null, null)
-      return { op: "apply", result: `Apply FAILED — ${outcome.reason}. Every written path was restored to its original bytes and verified by reread; the working tree is unchanged.`, failed: true }
+      return { op: "apply", result: resultText.format(changeResultWords.FAILED, [["reason", `${outcome.reason}`]]), failed: true }
     }
     case "indeterminate": {
       changeSetStore.setChangeSetPlanState(owner, plan.id, "indeterminate", outcome.reason, null, null)
-      return { op: "apply", result: `Apply INDETERMINATE — ${outcome.reason}.\nFinal state differs from both plan and original at: ${displayPaths(outcome.divergedPaths)}.\n${outcome.landedPaths.length > 0 ? `Landed as planned: ${displayPaths(outcome.landedPaths)}.\n` : ""}Re-read the named files before relying on their content; the recovery bundle is retained.`, failed: false, outcome: "indeterminate", changedPaths: outcome.landedPaths }
+      const first = resultText.format(changeResultWords.INDETERMINATE, [["reason", outcome.reason], ["paths", displayPaths(outcome.divergedPaths)]])
+      const landed = outcome.landedPaths.length > 0 ? resultText.format(changeResultWords.LANDED, [["paths", displayPaths(outcome.landedPaths)]]) : resultText.data("")
+      return { op: "apply", result: resultText.compose([first, landed, changeResultWords.RECOVERY]), failed: false, outcome: "indeterminate", changedPaths: outcome.landedPaths }
     }
     case "replayed":
-      return { op: "apply", result: `Plan ${plan.id} was already committed — replayed the prior result without writing twice (files: ${displayPaths(outcome.changedPaths)}).`, failed: false }
+      return { op: "apply", result: resultText.format(changeResultWords.ALREADY, [["id", `${plan.id}`], ["paths", `${displayPaths(outcome.changedPaths)}`]]), failed: false }
     case "committed":
       return { op: "apply", result: "", failed: false }
   }
@@ -393,7 +396,7 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
       const resolved = resolvePatchInput(patch, owner, cwd)
       lowered = resolved.lowered
       if (lowered == null) {
-        return { op: "apply", result: `${resolved.error}\nNothing was written.`, failed: true }
+        return { op: "apply", result: resultText.compose([resolved.error, changeResultWords.NOT_WRITTEN]), failed: true }
       }
       members = lowered.members
     }
@@ -431,7 +434,7 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
   }
   if (changedTargets.length == 0) {
     changeSetStore.setChangeSetPlanState(owner, plan.id, "no-change", null, null, null)
-    return { op: "apply", result: `No changes needed — every member of plan ${plan.id} is already satisfied (${displayPaths(plan.noChangePaths)}). Nothing was written.`, failed: false }
+    return { op: "apply", result: resultText.format(changeResultWords.SATISFIED, [["id", `${plan.id}`], ["paths", `${displayPaths(plan.noChangePaths)}`]]), failed: false }
   }
   let denied: string[] = []
   for (const path of plan.changedPaths) {
@@ -441,7 +444,7 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
     }
   }
   if (denied.length > 0) {
-    return { op: "apply", result: `Apply refused (${denied.length} file(s) not writable):\n${denied.join("\n")}\nNothing was written (a denied path refuses the full set). Adjust permission rules, then re-apply.`, failed: true }
+    return { op: "apply", result: resultText.format(changeResultWords.DENIED, [["count", `${denied.length}`], ["paths", `${denied.join("\n")}`]]), failed: true }
   }
   for (const path of plan.changedPaths) {
     fileHistory.fileHistoryTrackEdit(path, use.id)
@@ -539,9 +542,9 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
     for (const f of syncFailures) {
       rows.push(`  ${f}`)
     }
-    return { op: "apply", result: `Applied plan ${plan.id} — ${changedTargets.length} file(s) written and verified by reread, but editor/language-server sync did not complete:\n${rows.join("\n")}\nThe files ARE written; the servers' view is unconfirmed. Verify with a real check.${noChangeNote}${parseNote}`, failed: false, outcome: "indeterminate", changedPaths: outcome.changedPaths }
+    return { op: "apply", result: resultText.format(changeResultWords.SYNC, [["id", `${plan.id}`], ["count", `${changedTargets.length}`], ["rows", `${rows.join("\n")}`], ["noChange", `${noChangeNote}`], ["parse", `${parseNote}`]]), failed: false, outcome: "indeterminate", changedPaths: outcome.changedPaths }
   }
-  return { op: "apply", result: `Applied plan ${plan.id} — ${changedTargets.length} file(s), ${plan.totalHunks} hunk(s), verified by reread:\n${listed.join("\n")}${noteBlock}${noChangeNote}${parseNote}`, failed: false, outcome: "succeeded", changedPaths: outcome.changedPaths }
+  return { op: "apply", result: resultText.format(changeResultWords.COMMITTED, [["id", `${plan.id}`], ["count", `${changedTargets.length}`], ["hunks", `${plan.totalHunks}`], ["paths", `${listed.join("\n")}`], ["notes", `${noteBlock}`], ["noChange", `${noChangeNote}`], ["parse", `${parseNote}`]]), failed: false, outcome: "succeeded", changedPaths: outcome.changedPaths }
 }
 
 function runStatus(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, shell, clock {
@@ -549,13 +552,13 @@ function runStatus(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRe
   const id = input.plan_id ?? ""
   const plan = changeSetStore.getChangeSetPlan(owner, id)
   if (plan == null) {
-    return { op: "status", result: changeSetStore.changeSetPlanEvicted(owner, id) ? `Plan ${id} expired from the bounded plan ring (${changeSetContracts.CHANGESET_PLAN_RING} retained).` : `No plan '${id}' in this conversation.`, failed: false }
+    return { op: "status", result: changeSetStore.changeSetPlanEvicted(owner, id) ? resultText.format(changeResultWords.OLD, [["id", `${id}`], ["max", `${changeSetContracts.CHANGESET_PLAN_RING}`]]) : resultText.format(changeResultWords.MISSING, [["id", `${id}`]]), failed: false }
   }
   const expired = plan.state == "prepared" && changeSetStore.changeSetPlanExpired(plan, clock.now())
   if (expired) {
     changeSetStore.setChangeSetPlanState(owner, id, "expired", null, null, null)
   }
-  let lines = [`Plan ${plan.id} [${expired ? "expired" : plan.state}] — ${plan.changedPaths.length} to change, ${plan.noChangePaths.length} already satisfied, ${plan.totalHunks} hunk(s).`]
+  let lines: resultText.Words[] = [resultText.format(changeResultWords.STATUS, [["id", plan.id], ["state", expired ? "expired" : plan.state], ["count", `${plan.changedPaths.length}`], ["unchanged", `${plan.noChangePaths.length}`], ["hunks", `${plan.totalHunks}`]])]
   for (const t of plan.targets) {
     let fresh = false
     if (t.fileOp == "create") {
@@ -565,7 +568,7 @@ function runStatus(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRe
       const moved = t.newPath
       fresh = raw != null && hash.sha256Hex(raw) == t.originalDigest && (moved == null || stillFree(moved, cwd))
     }
-    lines.push(`  ${displayPath(t.canonicalPath)}: ${fresh ? "unchanged since plan" : "DRIFTED since plan"}${t.changed ? "" : " · already satisfied"}`)
+    lines.push(resultText.compose([`  ${displayPath(t.canonicalPath)}: `, fresh ? changeResultWords.FRESH : changeResultWords.STALE_PATH, t.changed ? resultText.data("") : changeResultWords.UNCHANGED]))
   }
   const note = plan.note
   if (note != null && note != "") {
@@ -575,7 +578,7 @@ function runStatus(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRe
   if (operation != null && operation != "") {
     lines.push(`operation: ${operation}`)
   }
-  return { op: "status", result: lines.join("\n"), failed: false }
+  return { op: "status", result: resultText.compose(lines, "\n"), failed: false }
 }
 
 function runDiscard(input: ChangeSetTool.Input, use: tool.Use): OpResult {
@@ -583,19 +586,19 @@ function runDiscard(input: ChangeSetTool.Input, use: tool.Use): OpResult {
   const id = input.plan_id ?? ""
   const plan = changeSetStore.getChangeSetPlan(owner, id)
   if (plan == null) {
-    return { op: "discard", result: `No plan '${id}' in this conversation — nothing to discard.`, failed: false }
+    return { op: "discard", result: resultText.format(changeResultWords.ABSENT, [["id", `${id}`]]), failed: false }
   }
   if (plan.state == "applied") {
-    return { op: "discard", result: `Plan ${id} was already applied — discard changes nothing on disk. Use file history to rewind if needed.`, failed: true }
+    return { op: "discard", result: resultText.format(changeResultWords.TOO_LATE, [["id", `${id}`]]), failed: true }
   }
   if (plan.state == "discarded") {
-    return { op: "discard", result: `Plan ${id} is already discarded.`, failed: false }
+    return { op: "discard", result: resultText.format(changeResultWords.GONE, [["id", `${id}`]]), failed: false }
   }
   changeSetStore.setChangeSetPlanState(owner, id, "discarded", "discarded by the caller", null, null)
-  return { op: "discard", result: `Discarded plan ${id} — it can no longer be applied. Nothing was written.`, failed: false }
+  return { op: "discard", result: resultText.format(changeResultWords.DISCARD, [["id", `${id}`]]), failed: false }
 }
 
-function validateInput(input: ChangeSetTool.Input, cwd: string): string uses files, shell {
+function validateInput(input: ChangeSetTool.Input, cwd: string): resultText.Pair uses files, shell {
   const patch = input.patch
   let touched: string[] = []
   for (const change of input.changes ?? []) {
@@ -620,14 +623,14 @@ function validateInput(input: ChangeSetTool.Input, cwd: string): string uses fil
   for (const path of touched) {
     const pathRefusal = filesPath.controlCharacterPathRefusal(path)
     if (pathRefusal != null) {
-      return pathRefusal
+      return resultText.data(pathRefusal)
     }
     if (target.isRemotePath(path) || sqliteTargetPreview.isStructuredWriteTarget(path)) {
-      return `${path}: ChangeSet takes local text files only; use Write for remote or structured targets.`
+      return resultText.format(changeResultWords.LOCAL, [["path", `${path}`]])
     }
     const memory = memoryFileDetection.memoryWriteRefusal(filesPath.expandPath(path, cwd))
     if (memory != null) {
-      return memory
+      return resultText.data(memory)
     }
   }
   const changes = input.changes
@@ -636,10 +639,10 @@ function validateInput(input: ChangeSetTool.Input, cwd: string): string uses fil
   const plan = input.plan_id
   if (input.op == "preview") {
     if (hasChanges == hasPatch) {
-      return "preview takes one of changes (one member per file) or patch (the dialect string)."
+      return changeResultWords.PREVIEW_ONE
     }
     if (plan != null) {
-      return "preview takes changes/patch, not plan_id — plans are minted BY preview."
+      return changeResultWords.PREVIEW_INPUT
     }
   }
   if (input.op == "apply") {
@@ -655,38 +658,38 @@ function validateInput(input: ChangeSetTool.Input, cwd: string): string uses fil
       present.push("plan_id")
     }
     if (present.length != 1) {
-      return `apply takes one of changes (the fast path), patch (the dialect string), or plan_id (a previewed plan); got ${present.length == 0 ? "this call provided none of them (empty values count as absent)" : `this call provided ${present.join(" and ")}`}.`
+      return resultText.append(changeResultWords.ONE, present.length == 0 ? changeResultWords.NONE : resultText.format(changeResultWords.SEVERAL, [["values", present.join(" and ")]]))
     }
   }
   if (input.op == "status" || input.op == "discard") {
     if (patch != null) {
-      return `${input.op} takes plan_id only.`
+      return resultText.format(changeResultWords.ID_ONLY, [["op", `${input.op}`]])
     }
     if (plan == null || plan == "") {
-      return `${input.op} requires plan_id.`
+      return resultText.format(changeResultWords.ID_REQUIRED, [["op", `${input.op}`]])
     }
     if (changes != null) {
-      return `${input.op} takes plan_id only.`
+      return resultText.format(changeResultWords.ID_ONLY, [["op", `${input.op}`]])
     }
   }
-  return ""
+  return resultText.data("")
 }
 
-function checkInput(given: json.Value, use: tool.Use): string uses files, shell {
+function checkInput(given: json.Value, use: tool.Use): tool.Validation uses files, shell {
   const input = json.parse<ChangeSetTool.Input>(json.stringify(given)) catch {
-    return prompts.FIELDS
+    return tool.validation(grepResultWords.FIELDS)
   }
-  return validateInput(input, filesCwd.getCwd(use.seat))
+  return tool.validation(validateInput(input, filesCwd.getCwd(use.seat)))
 }
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
   const input = json.parse<ChangeSetTool.Input>(json.stringify(given)) catch {
-    fail tools.Refused { why: prompts.FIELDS }
+    fail tools.Refused { why: grepResultWords.FIELDS.today, modelWhy: grepResultWords.FIELDS.text }
   }
   const cwd = filesCwd.getCwd(use.seat)
   const invalid = validateInput(input, cwd)
-  if (invalid != "") {
-    fail tools.Refused { why: invalid }
+  if (invalid.today != "") {
+    fail tools.Refused { why: invalid.today, modelWhy: invalid.text }
   }
   const startedAt = clock.now()
   let done: OpResult = { op: input.op, result: "", failed: false }
