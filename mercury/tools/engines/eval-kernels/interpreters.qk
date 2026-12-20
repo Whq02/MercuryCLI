@@ -154,11 +154,9 @@ function choice(language: string, cwd: string, settle: bool): Availability uses 
     return pack == null ? unavailable(language, prompts.adapterNoPack("node", optionalAdapters.hostPlatform())) : { ...available(language, pack.entry, `v${pack.version}`), carried: true }
   }
   let candidates = pythonCandidates(cwd)
-  if (pack == null) {
-    for (const path of files.system() == "windows" ? ["python3", "python", "py"] : ["python3"]) {
-      if (!candidates.includes(path)) {
-        candidates.push(path)
-      }
+  for (const path of files.system() == "windows" ? ["python3", "python", "py"] : ["python3"]) {
+    if (!candidates.includes(path)) {
+      candidates.push(path)
     }
   }
   const key = [cwd, shell.env("PATH") ?? "", pack?.entry ?? "", ...candidates].join("\x00")

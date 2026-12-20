@@ -42,7 +42,7 @@ src/tools/engines/project-services/serviceManager.ts -> mercury/tools/engines/pr
 src/tools/engines/project-services/ptyHost.ts -> mercury/tools/engines/project-services/ptyHost.qk (the host is this binary's hidden `pty-host` verb, written in Quicksilver, with no Python: a session-lifecycle service uses the shell door's pseudo-terminal directly; a project-lifecycle one runs the verb detached, which reads input frames from a file beside the log and leaves its exit code there; Linux and Windows wait for the door's pseudo-terminal)
 src/tools/engines/project-services/terminalText.ts -> mercury/tools/engines/project-services/terminalText.qk
 src/tools/engines/eval-kernels/runnerCache.ts -> mercury/tools/engines/eval-kernels/runnerCache.qk
-src/tools/engines/eval-kernels/interpreters.ts -> mercury/tools/engines/eval-kernels/interpreters.qk
+src/tools/engines/eval-kernels/interpreters.ts -> mercury/tools/engines/eval-kernels/interpreters.qk (the carried Python serves a cell only where today's order finds no Python at all)
 src/tools/service/ServiceTool.ts -> mercury/tools/service/ServiceTool.qk
 src/tools/service/call.ts -> mercury/tools/service/serviceCall.qk
 src/tools/kit/names/service.ts -> mercury/tools/kit/names/namesService.qk
