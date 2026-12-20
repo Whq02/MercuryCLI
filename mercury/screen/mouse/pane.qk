@@ -62,12 +62,12 @@ function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
     items = [...items.slice(0, anchor), -1, ...items.slice(anchor)]
     lines = [...lines.slice(0, anchor), 0, ...lines.slice(anchor)]
   }
+  const notices = StatusNotices.StatusNotices(state.statusNotices, width, useMercuryTokens.tokens())
   if (rows.length == 0 && state.chrome.cockpit) {
-    const home = MercuryHome.MercuryHome(state, width, state.columns, state.rows).slice(0, room)
+    const home = [...MercuryHome.MercuryHome(state, width, state.columns, state.rows), ...notices].slice(0, room)
     const quiet: Pane = { top: 0, left: 0, width, height, lead: band.length, items: [], lines: [], rows: home, scroll: 0, scrollable: false, hold: null }
     return { rows: [...band, ...home], pane: quiet }
   }
-  const notices = StatusNotices.StatusNotices(state.statusNotices, width, useMercuryTokens.tokens())
   if (state.chrome.cockpit && !realConversation.hasRealConversation(state.history)) {
     const home = [...MercuryHome.MercuryHome(state, width, state.columns, state.rows), ...notices]
     rows = [...home, "", ...rows]
