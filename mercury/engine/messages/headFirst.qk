@@ -1,0 +1,31 @@
+const CONSTANT = ["deferred_tools_delta", "mcp_instructions_delta", "skill_listing"]
+const SESSION = "session_context"
+
+type Laid = { system: dialog.TextBlockParam[], history: dialog.Turn[] }
+
+function constant(part: dialog.Part): bool {
+  return part.kind == "text" && CONSTANT.includes(part.attachment ?? "")
+}
+
+function lay(system: dialog.TextBlockParam[], history: dialog.Turn[]): Laid {
+  let first = 0
+  while (first < history.length && history[first].parts.length == 0) first += 1
+  const session = system.find(block => block.session == true)
+  if (session == null || first >= history.length || history[first].role != "user") {
+    return { system, history }
+  }
+  const turn = history[first]
+  const said: dialog.Part = { kind: "text", id: "", text: text.wrapInSystemReminder(session.text.trimEnd()), meta: true, attachment: SESSION }
+  const parts = [...turn.parts.filter(constant), said, ...turn.parts.filter(part => !constant(part))]
+  return { system: system.filter(block => block.session != true), history: [...history.slice(0, first), { ...turn, parts }, ...history.slice(first + 1)] }
+}
+
+function constantEnd(turn: dialog.Turn): int {
+  for (let i = 1; i < turn.parts.length; i += 1) {
+    const part = turn.parts[i]
+    if (part.kind == "text" && part.attachment == SESSION) {
+      return i - 1
+    }
+  }
+  return -1
+}

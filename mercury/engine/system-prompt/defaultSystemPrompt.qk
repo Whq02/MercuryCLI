@@ -231,7 +231,7 @@ function composed(law: string, liveHead: string, frozenHead: string | null, dyna
     resolved.push({ text: dynamicResolved[i] })
   }
   return systemPromptComposer.composeSystemPrompt({
-    staticSections: [{ name: "constitution", cacheClass: "product", text: law }, { name: "head", cacheClass: "project", text: frozenHead ?? liveHead }],
+    staticSections: [{ name: "constitution", cacheClass: "product", text: law }, { name: "head", cacheClass: "session", text: frozenHead ?? liveHead }],
     dynamicBoundary: [],
     dynamicSpecs: specs,
     dynamicResolved: resolved,
@@ -242,11 +242,11 @@ function composed(law: string, liveHead: string, frozenHead: string | null, dyna
 }
 
 function frozenHeadFor(model: string, liveHead: string): string | null uses files, clock, shell, screen, random {
-  return systemPromptSections.resolveSystemPromptSections([systemPromptSections.keyedSystemPromptSection("head", () => model, () => liveHead, "project")])[0]
+  return systemPromptSections.resolveSystemPromptSections([systemPromptSections.keyedSystemPromptSection("head", () => model, () => liveHead, "session")])[0]
 }
 
 function memorySection(): systemPromptSections.SystemPromptSection {
-  return systemPromptSections.keyedSystemPromptSection("memory", memorySwitchKey, () => mnemeFrontPage.loadMemoryPrompt("all", "main"), "project")
+  return systemPromptSections.keyedSystemPromptSection("memory", memorySwitchKey, () => mnemeFrontPage.loadMemoryPrompt("all", "main"), "session")
 }
 
 function environmentSection(model: string, local: bool): systemPromptSections.SystemPromptSection {

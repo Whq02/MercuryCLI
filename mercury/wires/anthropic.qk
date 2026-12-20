@@ -51,6 +51,7 @@ function body(r: dialog.Request, road: anthropicClient.Road): string fails dialo
   out.push(",\"messages\":[")
   const prefix = r.prefix
   const marker: dialog.CacheMarker | null = prefix == null ? null : prefix.marker
+  const head: dialog.CacheMarker | null = prefix == null ? null : prefix.head ?? null
   let gap = ""
   let sent = 0
   const steps = r.effortSteps ?? []
@@ -67,7 +68,7 @@ function body(r: dialog.Request, road: anthropicClient.Road): string fails dialo
       gap = ","
       for (let i = 0; i < turn.parts.length; i += 1) {
         out.push(i == 0 ? "" : ",")
-        const mark = marker != null && marker.turn == sent && marker.part == i ? control(marker.cacheControl) : ""
+        const mark = marker != null && marker.turn == sent && marker.part == i ? control(marker.cacheControl) : head != null && head.turn == sent && head.part == i ? control(head.cacheControl) : ""
         if (!wire(turn.parts[i], turn.role, i == 0 || turn.parts[i - 1].kind == "result", mark, r.deferral ?? "", out)) {
           fail wirecore.fault("bad_request", `${r.model}: invalid ${turn.parts[i].kind} at message ${at + 1}, block ${i + 1}`)
         }
