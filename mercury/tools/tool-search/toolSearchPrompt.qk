@@ -1,5 +1,5 @@
 const ECONOMY_DEFERRED = ["Crewmate", "Skill", "Test", "LspRead", "AstSearch"]
-const MESSAGE_DEFERRED = ["Edit", "Write", "Grep", "Glob"]
+const MESSAGE_DEFERRED = ["Edit", "Write", "Grep", "Glob", "Eval"]
 const LOCAL_CORE = ["Bash", "PowerShell", "Read", "Edit", "Write", "Glob", "Grep", "ToolSearch", "StructuredOutput"]
 const ANNOUNCED_WITH_PURPOSE = ["Crewmate", "Skill", "Test", "LspRead", "AstSearch", "Eval", "ChangeSet"]
 const ANNOUNCEMENT_LINE_HINT_LIMIT = 100
