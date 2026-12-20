@@ -793,6 +793,7 @@ function searchElsewhere(input: GrepTool.Input, use: tool.Use): GrepTool.Output 
       fail tools.Refused { why: e.message }
     }
     let answer = grepCall(local, use, mirror.rules)
+    answer.modelContent = renamed(mirror, answer.modelContent ?? answer.content)
     answer.content = renamed(mirror, answer.content)
     answer.filenames = answer.filenames.map(name => renamed(mirror, name))
     answer.cappedFiles = answer.cappedFiles.map(name => renamed(mirror, name))
