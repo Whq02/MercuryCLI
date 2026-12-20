@@ -1,7 +1,7 @@
 function buildTogetherExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
   let extras: Map<string, json.Value> = new Map()
   extras.set("stream_options", compatWire.includeUsage())
-  extras.set("prompt_cache_key", cacheDomain.mintConversationCacheKey(args.conversationKey))
+  extras.set("prompt_cache_key", args.cacheDomainKey)
   if (togetherPins.togetherThinkingDial(args.wireModel) == "toggle") {
     let reasoning: Map<string, json.Value> = new Map()
     reasoning.set("enabled", args.thinkingEnabled)
