@@ -131,7 +131,7 @@ function holdShownRows(use: tool.Use, window: astPatternSearch.AstMatch[]) uses 
       }
     }
     if (shown.length > 0) {
-      seenLines.holdShownRows({ toolUseId: use.id }, use.seat, { path: m.abs, generation, rows, lines: shown })
+      seenLines.holdShownRows({ toolUseId: use.id, calledByProgram: use.program != null }, use.seat, { path: m.abs, generation, rows, lines: shown })
     }
   }
 }

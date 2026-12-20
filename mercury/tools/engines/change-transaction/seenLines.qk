@@ -66,17 +66,11 @@ door function putSessionWrites(session: string, files: Map<string, FileLedger>) 
   }
 }
 
-door function heldRowsOf(key: string): ShownRows[] | null {
-  return heldRows.get(key)
-}
-
-door function putHeldRows(key: string, rows: ShownRows[]) {
-  const fresh = !heldRows.has(key)
-  heldRows.set(key, rows)
-  if (fresh) {
-    while (heldRows.size > SEEN_LINES_HELD_USES) {
-      heldRows.delete(heldRows.keys()[0])
-    }
+door function addHeldRow(key: string, shown: ShownRows) {
+  let rows = heldRows.get(key)
+  if (rows != null && rows.length < SEEN_LINES_HELD_ROWS) {
+    rows.push(shown)
+    heldRows.set(key, rows)
   }
 }
 
@@ -366,20 +360,30 @@ function recordShownRows(owner: string, shown: ShownRows, reach: int) {
   }
 }
 
-function reachIn(text: string, shown: ShownRows): int {
-  if (shown.rows.length == 0) {
-    return 0
-  }
+type Display = { lines: string[], starts: Map<string, int[]> }
+
+function displayed(text: string): Display {
   const lines = text.split("\n")
+  let starts: Map<string, int[]> = new Map()
+  for (let i = 0; i < lines.length; i += 1) {
+    let positions = starts.get(lines[i]) ?? []
+    positions.push(i)
+    starts.set(lines[i], positions)
+  }
+  return { lines, starts }
+}
+
+function reachIn(display: Display, shown: ShownRows): int {
+  if (shown.rows.length == 0) return 0
+  const starts = display.starts.get(shown.rows[0])
+  if (starts == null) return 0
   let reach = 0
-  for (let start = 0; start < lines.length; start += 1) {
-    if (lines[start] != shown.rows[0]) {
-      continue
-    }
+  for (const start of starts) {
     let count = 1
-    while (count < shown.rows.length && start + count < lines.length && lines[start + count] == shown.rows[count]) {
+    while (count < shown.rows.length && start + count < display.lines.length && display.lines[start + count] == shown.rows[count]) {
       count += 1
     }
+    if (count == shown.rows.length) return count
     reach = math.max(reach, count)
   }
   return reach
@@ -387,8 +391,9 @@ function reachIn(text: string, shown: ShownRows): int {
 
 function recordDeliveredRows(owner: string, held: ShownRows[], text: string | null) uses files {
   let current: Map<string, string | null> = new Map()
+  const display = text == null ? null : displayed(text)
   for (const shown of held) {
-    const reach = text == null ? shown.rows.length : reachIn(text, shown)
+    const reach = display == null ? shown.rows.length : reachIn(display, shown)
     if (reach == 0) {
       continue
     }
@@ -411,12 +416,7 @@ function holdShownRows(use: ShownUse, owner: string, shown: ShownRows) {
     recordShownRows(owner, shown, shown.rows.length)
     return
   }
-  const key = heldKey(owner, id)
-  let held = heldRowsOf(key)
-  if (held != null && held.length < SEEN_LINES_HELD_ROWS) {
-    held.push(shown)
-    putHeldRows(key, held)
-  }
+  addHeldRow(heldKey(owner, id), shown)
 }
 
 function openShownRows(owner: string, toolUseId: string) {
@@ -441,8 +441,9 @@ function shownRowsHandedOn(owner: string, toolUseId: string, words: string, repe
     return
   }
   let rows: ShownRows[] = []
+  const display = displayed(words)
   for (const each of shown) {
-    const count = reachIn(words, each)
+    const count = reachIn(display, each)
     if (count > 0) {
       rows.push({ ...each, rows: each.rows.slice(0, count) })
     }
