@@ -436,15 +436,18 @@ function live(mut w: Web, mut p: schema.Piece, k: int) {
     again = false
     const kept = p.ops
     let aimed: bool[] = []
+    let markAt = 0
     for (const word of kept) {
       const code = word & 127
       const n = word >> 32
-      if (code > opcode.LABEL && n >= 0 && (code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK)) {
+      const fallthrough = code == opcode.JUMP && markAt + 1 < kept.length && kept[markAt + 1] == (opcode.LABEL | n << 32)
+      if (code > opcode.LABEL && n >= 0 && (code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK) && !fallthrough) {
         while (aimed.length <= n) {
           aimed.push(false)
         }
         aimed[n] = true
       }
+      markAt += 1
     }
     let next: int[] = []
     let on = true
@@ -461,7 +464,6 @@ function live(mut w: Web, mut p: schema.Piece, k: int) {
         next.push(word)
       } else if (on && !label) {
         if (code == opcode.JUMP && i + 1 < kept.length && kept[i + 1] == (opcode.LABEL | n << 32)) {
-          again = true
         } else if (calling) {
           const c = w.calls[from] >> 1
           let to = c
