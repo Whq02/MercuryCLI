@@ -1,8 +1,6 @@
 type LeaseHolder = { sessionId: string, agentId: string, pid: int, procStart?: string, seat?: string }
 
-type LeaseScope = { requireOwned: bool, scratchpad: string | null }
-
-type Acting = { holder: LeaseHolder, scope: LeaseScope, directory: string }
+type Acting = { holder: LeaseHolder, scratchpad: string | null, directory: string }
 
 type Token = { token: string | null, at: int }
 
@@ -103,7 +101,7 @@ function acting(seat: string): Acting uses files, shell, clock, random {
   const holder = projectLeaseHolder(agentId)
   return {
     holder: seat == "" ? holder : { ...holder, seat },
-    scope: { requireOwned: requireOwnedBySetting(), scratchpad: filesystem.getScratchpadDir(agentId) },
+    scratchpad: filesystem.getScratchpadDir(agentId),
     directory: filesCwd.getCwd(seat)
   }
 }

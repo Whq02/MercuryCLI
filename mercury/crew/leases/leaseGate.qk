@@ -280,9 +280,9 @@ function refusalAmong(root: string, targetPaths: string[], acting: leaseHolders.
   if (!leaseHolders.validHolder(holder)) {
     return null
   }
-  const strict = reach != "named" && (leaseStore.leaseHolderStrictHere(holder) || acting.scope.requireOwned)
+  const strict = reach != "named" && (leaseStore.leaseHolderStrictHere(holder) || leaseHolders.requireOwnedBySetting())
   const home = strict ? homeOf(acting.directory) : null
-  const owned: Owned | null = home == null ? null : { home, scratchpad: acting.scope.scratchpad }
+  const owned: Owned | null = home == null ? null : { home, scratchpad: acting.scratchpad }
   const fence = fenceOf(holder, acting.directory)
   for (const target of targetPaths) {
     const refusal = verdictFor(absoluteTarget(root, target), holder, owned, fence, reach)
@@ -321,7 +321,7 @@ function leasesMayBind(directory: string, acting: leaseHolders.Acting): bool use
       return true
     }
   }
-  return acting.scope.requireOwned || leaseStore.leaseHolderStrictHere(acting.holder)
+  return leaseHolders.requireOwnedBySetting() || leaseStore.leaseHolderStrictHere(acting.holder)
 }
 
 function leaseNoticeFor(root: string, holder: leaseHolders.LeaseHolder): string | null uses files {
