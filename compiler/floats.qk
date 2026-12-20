@@ -237,6 +237,14 @@ function parsed(t: schema.Tree, id: int): int {
       call = t.nodes[call].kids[0]
     }
   }
+  return parseSite(t, call)
+}
+
+function parseSite(t: schema.Tree, call: int): int {
+  if (t.nodes[call].tag == tag.TERNARY) {
+    const yes = parseSite(t, t.nodes[call].kids[1])
+    return yes >= 0 ? yes : parseSite(t, t.nodes[call].kids[2])
+  }
   const target = t.nodes[call].tag == tag.CALL ? t.nodes[call].target : ""
   const named = (target == "#shell.env" || target == "#secrets.env") && t.nodes[t.nodes[call].kids[1]].tag == tag.STRING_LIT
   return target == builtin.PARSE || target == builtin.MAYBE_REAL || named ? t.nodes[call].tok : -1
