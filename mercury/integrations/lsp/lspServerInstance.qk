@@ -52,6 +52,32 @@ function ensurePacks(config: lspTypes.ServerConfig) uses files, shell, network, 
   }
 }
 
+let packsBehind: string[] = []
+
+door function layOutBehind(packs: string[]) uses files, shell, network, clock {
+  const fresh = packs.filter(pack => !packsBehind.includes(pack))
+  if (fresh.length > 0) {
+    packsBehind = [...packsBehind, ...fresh]
+    jobs.kept(spawn laidOut(fresh))
+  }
+}
+
+door function laidBehind(pack: string) {
+  packsBehind = packsBehind.filter(each => each != pack)
+}
+
+function laidOut(packs: string[]): int uses files, shell, network, clock {
+  for (const pack of packs) {
+    optionalAdapters.ensureCarried(pack) catch (e: optionalAdapters.AdapterInstall) {}
+    laidBehind(pack)
+  }
+  return 0
+}
+
+function missingPacks(config: lspTypes.ServerConfig): string[] uses files, shell {
+  return config.packs.filter(pack => optionalAdapters.installedOptionalAdapter(pack) == null)
+}
+
 function start(mut w: lspServerManager.World, i: int) uses files, shell, network, clock fails lspServerManager.LspError {
   if (w.servers[i].state == "running") {
     return
@@ -59,11 +85,15 @@ function start(mut w: lspServerManager.World, i: int) uses files, shell, network
   assertStartAllowed(w, i)
   const name = w.servers[i].name
   const config = w.servers[i].config
+  const missing = missingPacks(config)
+  if (missing.length > 0) {
+    layOutBehind(missing)
+    fail { ...lspServerManager.failure(prompts.lspPacksLayingOut(name, missing)), server: name, aborted: true }
+  }
   w.servers[i].state = "starting"
   let spawned = false
   try {
     const folder = config.workspaceFolder != "" ? config.workspaceFolder : w.cwd
-    ensurePacks(config)
     lspClient.startClient(w, i, config.command, config.args, serverEnv(config), folder, [])
     spawned = true
     initialize(w, lspServerManager.find(w, name), initializeParams.buildInitializeParams(folder, config.initializationOptions, w.servers[i].rust, config.dynamicPull), config.startupTimeout)

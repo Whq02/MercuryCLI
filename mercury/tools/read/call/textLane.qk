@@ -110,6 +110,10 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
   if (!target.isRemotePath(keyPath)) {
     nestedInstructions.trigger(seat, keyPath)
     lspActor.warm(resolvedPath)
+    const grammar = grammarFacility.languageForFile(resolvedPath)
+    if (grammar != null) {
+      grammarHost.warm(grammar)
+    }
   }
   let anchor = ""
   const anchoredContent = coveredWholeFile ? readContent : shown.content
