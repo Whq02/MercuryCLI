@@ -605,12 +605,12 @@ function loaderOf(w: sessionShapes.World, h: int, p: int, frame: string): string
   return f < 0 ? "" : w.holds[h].pages[p].frames[f].loader
 }
 
-type Watch = { target: string, frame: string, initial: string, mark: int, newDocumentOnly: bool, expected: string[], until: int, timeoutMs: int }
+type Watch = { target: string, frame: string, initial: string, mark: int, newDocumentOnly: bool, inPlace: bool, expected: string[], until: int, timeoutMs: int }
 
 function watching(w: sessionShapes.World, h: int, target: string, waitUntil: string, timeoutMs: int): Watch uses clock {
   const p = pageAt(w, h, target)
   const frame = mainFrame(w, h, p)
-  return { target, frame, initial: loaderOf(w, h, p, frame), mark: w.holds[h].pages[p].wiring.nav.seq, newDocumentOnly: false, expected: lifecycleNames(waitUntil), until: clock.now() + timeoutMs, timeoutMs }
+  return { target, frame, initial: loaderOf(w, h, p, frame), mark: w.holds[h].pages[p].wiring.nav.seq, newDocumentOnly: false, inPlace: false, expected: lifecycleNames(waitUntil), until: clock.now() + timeoutMs, timeoutMs }
 }
 
 function watch(mut w: sessionShapes.World, h: int, x: Watch): Response | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
@@ -623,6 +623,9 @@ function watch(mut w: sessionShapes.World, h: int, x: Watch): Response | null us
       fail cdp.Protocol { method: "Page.navigate", message: prompts.browserDriverConnectionClosed("Page.navigate") }
     }
     if (lifecycleDone(w, h, p, x.frame, x.expected)) {
+      if (x.inPlace) {
+        return null
+      }
       const now = loaderOf(w, h, p, x.frame)
       if (now != x.initial) {
         return navigationResponse(w, h, p, now)
@@ -663,6 +666,18 @@ function goto(mut w: sessionShapes.World, h: int, target: string, url: string, w
   }
   x.newDocumentOnly = cdp.text(answer, "loaderId") != ""
   return watch(w, h, x)
+}
+
+function setContent(mut w: sessionShapes.World, h: int, target: string, html: string, timeoutMs: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
+  let x = watching(w, h, target, "load", timeoutMs)
+  x.inPlace = true
+  const p = pageAt(w, h, target)
+  const f = frameAt(w, h, p, x.frame)
+  if (f >= 0) {
+    w.holds[h].pages[p].frames[f].events = []
+  }
+  bounded(w, h, w.holds[h].pages[p].session, "Page.setDocumentContent", `{"frameId":${cdp.quote(x.frame)},"html":${cdp.quote(html)}}`, x)
+  watch(w, h, x)
 }
 
 function waitNavigation(mut w: sessionShapes.World, h: int, target: string, waitUntil: string, timeoutMs: int): Response | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
