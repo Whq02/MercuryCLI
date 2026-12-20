@@ -12,8 +12,24 @@ function armStallWatchdog(now: int): Watch {
   return { size: 0, quietSince: now, told: false }
 }
 
+function settled(raw: string): string {
+  if (!raw.includes("\r")) {
+    return raw
+  }
+  let lines: string[] = []
+  for (const line of raw.split("\r\n").join("\n").split("\n")) {
+    let last = line
+    while (last.endsWith("\r")) {
+      last = last.slice(0, last.length - 1)
+    }
+    const at = last.lastIndexOf("\r")
+    lines.push(at < 0 ? last : last.slice(at + 1))
+  }
+  return lines.join("\n")
+}
+
 function clean(raw: string): string {
-  const plain = wrap.plain(raw)
+  const plain = wrap.plain(settled(raw))
   let start = 0
   let at = 0
   while (at < plain.length && (plain.charCodeAt(at) == 32 || plain.charCodeAt(at) == 9 || plain.charCodeAt(at) == 10)) {

@@ -80,7 +80,8 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
 }
 
 function answered(toolUseId: string, out: BashTool.Out, p: Plan, notes: resultBlock.Notices, explanation?: resultText.Pair, modelStdout?: string): dialog.Part {
-  const env = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
+  const notice = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
+  const env: resultText.Pair = { today: notice.today, text: "" }
   const clamp = out.backgroundTaskId != "" && out.timeoutAutoBackgroundedAfterMs == 0 ? resultBlock.same("") : p.clamp
   const exitNote = explanation ?? resultBlock.same("")
   const data = { ...out, scrubbedSessionEnv: p.scrubbed, sessionEnvNotice: env.today, exitNote: exitNote.today, timeoutClampNotice: clamp.today, outputBudgetNotice: notes.budget.today, outputCopyNotice: notes.copy.today }
@@ -343,8 +344,10 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
     return { ...dialog.result(toolUseId, words, true), shellRan: false, toolUseResult: BashTool.failedValue(code, words, true) }
   }
   if (read.isError) {
-    const notice = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
-    const thrown = resultBlock.failedOutput(filtered, p.budget, windowed, persistedPath, persistedSize)
+    const scrubbed = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
+    const notice: resultText.Pair = { today: scrubbed.today, text: "" }
+    const settledOutput: resultText.Pair = { today: filtered.today, text: shellTask.clean(filtered.text) }
+    const thrown = resultBlock.failedOutput(settledOutput, p.budget, windowed, persistedPath, persistedSize)
     const text = resultBlock.join([{ today: p.web + thrown.today, text: p.web + thrown.text }, clause, copyNotice], "\n")
     const part = resultBlock.failure(toolUseId, code, text, p.budget.requested != null || persistedPath != "", notice, "")
     return { ...part, shellRan: true, toolUseResult: BashTool.failedValue(code, text.today, false, persistedPath) }
