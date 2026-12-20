@@ -144,7 +144,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   if (arg.length > mission.MISSION_CONDITION_MAX_LENGTH) {
     return processSlashCommand.closed("goal", args, `A goal is limited to ${mission.MISSION_CONDITION_MAX_LENGTH} characters (got ${arg.length})`, "system", false, chatting)
   }
-  const directive = mission.setActiveMission(sessionId, arg, clock.now(), chatting.target, chatting.selector)
+  const directive = mission.setActiveMission(sessionId, arg, clock.now(), chatting.selector)
   chatting.prompted = [{ kind: "text", id: "", text: directive, meta: true }]
   processSlashCommand.closed("goal", args, `Goal set: ${arg}`, "user", false, chatting)
   return "raw"

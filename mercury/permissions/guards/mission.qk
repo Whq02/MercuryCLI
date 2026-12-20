@@ -245,7 +245,7 @@ function holdWords(mission: ActiveMission, verdict: goalJudge.GoalVerdict): stri
   return prompts.missionHoldWords(mission.condition, verdict.reason)
 }
 
-function judgeMission(sessionId: string, setAt: int, target: route.Target, selector: string, history: dialog.Turn[]): guards.TurnVerdict uses files, shell, screen, network, clock, random, secrets {
+function judgeMission(sessionId: string, setAt: int, selector: string, history: dialog.Turn[]): guards.TurnVerdict uses files, shell, screen, network, clock, random, secrets {
   const found = getActiveMission(sessionId)
   if (found == null || found.setAt != setAt || found.met) {
     return { hold: false, words: "", note: null }
@@ -260,7 +260,7 @@ function judgeMission(sessionId: string, setAt: int, target: route.Target, selec
     mission = resumeMission(sessionId, mission, "the operator spoke")
   }
   const evidence = gatherGoalEvidence(history, mission)
-  const verdict = goalJudge.judgeGoal(target, selector, mission.goal, evidence)
+  const verdict = goalJudge.judgeGoal(selector, mission.goal, evidence)
   const still = getActiveMission(sessionId)
   if (still == null || still.setAt != setAt) {
     return { hold: false, words: "", note: null }
@@ -293,7 +293,7 @@ function judgeMission(sessionId: string, setAt: int, target: route.Target, selec
   return { hold: true, words: holdWords(mission, verdict), note: saveWarning == null ? null : { level: "warning", text: saveWarning } }
 }
 
-function setActiveMission(sessionId: string, condition: string, setAt: int, target: route.Target, selector: string): string uses files, shell, clock {
+function setActiveMission(sessionId: string, condition: string, setAt: int, selector: string): string uses files, shell, clock {
   const prior = getActiveMission(sessionId)
   if (prior != null) {
     guards.disengageTurnGuard(sessionId, prior.hookId)
@@ -301,7 +301,7 @@ function setActiveMission(sessionId: string, condition: string, setAt: int, targ
   }
   const hookId = `mission-${sessionId}-${setAt}`
   const record: ActiveMission = { condition, goal: goal.compileGoal(condition), iterations: 0, idleTurns: 0, lastReason: null, met: false, closed: "", outcome: null, paused: null, verdict: null, setAt, hookId }
-  guards.engageTurnGuard(sessionId, { id: hookId, silent: false, timeoutMs: goalJudge.GOAL_CHECK_TIMEOUT_MS, judge: (history: dialog.Turn[]) => judgeMission(sessionId, setAt, target, selector, history) })
+  guards.engageTurnGuard(sessionId, { id: hookId, silent: false, timeoutMs: goalJudge.GOAL_CHECK_TIMEOUT_MS, judge: (history: dialog.Turn[]) => judgeMission(sessionId, setAt, selector, history) })
   storeMission(sessionId, record)
   const saveWarning = persistCard(sessionId, record, "armed")
   const directive = buildMissionDirective(condition)
@@ -319,7 +319,7 @@ function clearActiveMission(sessionId: string): string | null uses files, shell,
   return saveWarning == null ? mission.condition : `${mission.condition} \u{2014} ${saveWarning}`
 }
 
-function rearmMissionFromCard(sessionId: string, target: route.Target, selector: string): bool uses files, shell, clock {
+function rearmMissionFromCard(sessionId: string, selector: string): bool uses files, shell, clock {
   if (getActiveMission(sessionId) != null) {
     return false
   }
@@ -330,7 +330,7 @@ function rearmMissionFromCard(sessionId: string, target: route.Target, selector:
   const armedAt = dates.parse(card.setAt) catch {
     return false
   }
-  setActiveMission(sessionId, card.goal, armedAt, target, selector)
+  setActiveMission(sessionId, card.goal, armedAt, selector)
   const mission = getActiveMission(sessionId)
   if (mission != null) {
     if (card.state == "paused") {

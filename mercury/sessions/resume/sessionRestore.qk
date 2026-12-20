@@ -9,6 +9,5 @@ function restoreSessionStateFromListing(record: string, past: transcriptReader.P
 
 function restoreMissionContinuity(adopted: string, selector: string): bool uses files, shell, clock {
   missionCard.migrateOrphanedMissionCard(adopted, clock.now())
-  const target = route.pick(selector)
-  return target != null && mission.rearmMissionFromCard(adopted, target, selector)
+  return route.pick(selector) != null && mission.rearmMissionFromCard(adopted, selector)
 }
