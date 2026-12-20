@@ -19,6 +19,9 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
   if (focusedConnector.hasFocusedSession()) {
     const outcome = hopIntoSession.clearFocusedSession()
     if (outcome.cleared) {
+      const record = daemonConnector.recordPathOf(focusedConnector.focusedSessionId())
+      chatting.kept = { ...chatting.kept, record, status: 0, last: "" }
+      crew.attach(record)
       chat.entitled("")
     }
     return outcome.ok ? "done" : processSlashCommand.said("clear", "", outcome.reason, false, chatting)
