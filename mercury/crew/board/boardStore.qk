@@ -1557,6 +1557,10 @@ door function events(): Event[] {
   return display?.events ?? board.events
 }
 
+door function viewHasEvents(): bool {
+  return board.events.some(event => event.post.lifecycle.kind != "launched" && event.post.lifecycle.kind != "joined")
+}
+
 function launchOf(b: Board): int {
   for (const event of b.events) {
     if (event.post.lifecycle.kind == "launched") {

@@ -350,7 +350,7 @@ function readAnswer(p: boardStore.Principal, input: Input): Answer uses random f
   if (packet.packetId != "") {
     out.set("packetId", packet.packetId)
   }
-  if (packet.events.length == 0 && boardStore.events().filter(e => !e.mirror).length == 0) {
+  if (packet.events.length == 0 && !boardStore.viewHasEvents()) {
     const hint = p.agent == boardStore.LEAD ? crewResultWords.BOARD_LAUNCH_HINT : crewResultWords.BOARD_LEAD_LAUNCHES
     out.set("hint", hint.today)
     replacements.push(["hint", hint.text])
