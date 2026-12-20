@@ -50,8 +50,11 @@ function fetchSingle(input: Single, maxPageBytes: int, use: tool.Use): FetchResu
     const kind = page.contentType.includes("application/pdf") ? webResultText.raw("PDF") : fetchResultText.webFetchBinaryKind(page.contentType)
     let lines = [fetchResultText.webFetchSource(input.url), fetchResultText.webFetchSaved(kind, textFormat.formatFileSize(page.persistedSize), page.persistedPath)]
     if (page.content != "") {
+      const slice = pageBudget.pageSlice(normaliseForMatch.normaliseForMatch(page.content), input.from, maxPageBytes)
       lines.push(webResultWords.WEB_CONTENT_NOTICE)
-      lines.push(webResultText.raw(normaliseForMatch.normaliseForMatch(page.content)))
+      lines.push(slice.notice)
+      const body = input.prompt == "" ? webResultText.raw(slice.text) : fetchContent.applyPromptToMarkdown(input.prompt, slice.text, fetchContent.isPreapprovedUrl(input.url))
+      return { bytes: page.bytes, code: page.code, codeText: page.codeText, result: webResultText.join([webResultText.join(lines, "\n"), body], "\n\n"), durationMs: clock.now() - startTime, url: input.url }
     } else {
       lines.push(page.notice.today == "" ? webFetchResultWords.TEXT_NOT_EXTRACTED : page.notice)
     }

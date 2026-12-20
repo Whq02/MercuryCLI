@@ -29,7 +29,7 @@ function downloadOp(mut w: sessionShapes.World, id: string, deadline: int): brow
 }
 
 function attachOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
-  const endpoint = sessionAttach.parseAttachEndpoint(run.input.endpoint)
+  const endpoint = sessionAttach.attachEndpoint(run.input.endpoint)
   if (endpoint.kind == "refused") {
     return { result: endpoint.refusal, outcome: "failed" }
   }

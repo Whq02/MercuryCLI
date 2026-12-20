@@ -63,6 +63,8 @@ const EMULATION_OBJECT: resultText.Pair = { today: "emulation takes an object of
 
 const EMULATION_UNKNOWN: resultText.Pair = { today: "emulation takes {names} — not {unknown}", text: "For emulation, use {names}, not {unknown}." }
 
+const ATTACH_NO_RUNNING: resultText.Pair = { today: "no running Chrome has remote debugging on: in Chrome 144 or later the user opens chrome://inspect/#remote-debugging and turns it on, then attach again; Chrome asks the user to allow the connection", text: "No open Chrome has remote debugging on. Tell the user to open chrome://inspect/#remote-debugging in Chrome 144 or later and turn on remote debugging. Then attach again. Chrome asks the user to allow the connection." }
+
 const ATTACH_NEEDS_ENDPOINT: resultText.Pair = { today: "attach requires endpoint: http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it", text: "attach needs endpoint: http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it." }
 
 const ATTACH_NO_CREDENTIALS: resultText.Pair = { today: "attach refused: a debugging port takes no credentials — endpoint is http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it", text: "attach refused: Debug ports do not take credentials. Use endpoint http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it." }
