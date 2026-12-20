@@ -504,7 +504,9 @@ door function finished(parent: string, result: dialog.Part, now: int) {
   if (armed && parent != "") {
     emitRow(rows, project.stamp(project.toolResultRow(crewScope(session, flight, parent), dialog.idOf(result), dialog.failedOf(result) ? "error" : "ok", dialog.textOf(result)), now))
   } else if (armed && f != null) {
-    emitRow(rows, project.stamp(project.toolResultRow(scopeOf(session, f.turn), dialog.idOf(result), dialog.failedOf(result) ? "error" : "ok", dialog.textOf(result)), now))
+    const id = dialog.idOf(result)
+    emitRow(rows, project.stamp(project.toolResultRow(scopeOf(session, f.turn), id, dialog.failedOf(result) ? "error" : "ok", dialog.textOf(result)), now))
+    flight = { ...f, called: f.called.filter(each => each != id) }
   }
 }
 
@@ -513,7 +515,9 @@ door function cutOff(parent: string, result: dialog.Part, now: int) {
   if (armed && parent != "") {
     emitRow(rows, project.stamp(project.toolResultRow(crewScope(session, flight, parent), dialog.idOf(result), "aborted", dialog.textOf(result)), now))
   } else if (armed && f != null) {
-    emitRow(rows, project.stamp(project.toolResultRow(scopeOf(session, f.turn), dialog.idOf(result), "aborted", dialog.textOf(result)), now))
+    const id = dialog.idOf(result)
+    emitRow(rows, project.stamp(project.toolResultRow(scopeOf(session, f.turn), id, "aborted", dialog.textOf(result)), now))
+    flight = { ...f, called: f.called.filter(each => each != id) }
   }
 }
 
