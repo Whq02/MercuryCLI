@@ -130,6 +130,7 @@ function voiceSnapshot(): VoiceSnapshot uses files, shell {
 
 function setVoiceInputEnabled(on: bool) uses files, shell, clock {
   globalConfig.saveGlobalConfig("voiceInputEnabled", { kind: "bool", bool: on })
+  if (!on) { transcriberEngine.release() }
   if (!on && activeTake() != null) {
     cancelVoiceCapture()
   }
@@ -334,6 +335,7 @@ function cancelVoiceCapture(notify: bool = true): bool uses files, shell, clock 
 }
 
 function releaseVoiceCaptureOnExit(): bool uses files, shell, clock {
+  transcriberEngine.release()
   const take = takeActive()
   if (take == null) {
     return false

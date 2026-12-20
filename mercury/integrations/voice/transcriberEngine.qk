@@ -70,6 +70,55 @@ door function probe(file: string): string uses files, shell fails nativeLoader.N
   return ready
 }
 
+type Recorder = { child: int, path: string, epoch: int }
+let readyRecorder: Recorder | null = null
+let recorderEpoch = 0
+
+function launchRecorder(path: string, epoch: int): Recorder uses shell fails transcribe.TranscribeError {
+  const child = shell.start([shell.program(), listen.FLAG, path, "hold"]) catch (e: shell.NotStarted) {
+    fail transcribe.TranscribeError { message: "the on-device transcriber could not be started" }
+  }
+  return { child, path, epoch }
+}
+
+door function warm(local: transcribe.LocalTranscriberRead) uses files, shell {
+  if (local.state != "ok") { return }
+  const parked = readyRecorder
+  if (parked != null && parked.path == local.path) { return }
+  if (parked != null) { shell.stop(parked.child) }
+  readyRecorder = null
+  recorderEpoch += 1
+  if (!tensor.accepts(local.path)) { return }
+  readyRecorder = launchRecorder(local.path, recorderEpoch) catch (e: transcribe.TranscribeError) { null }
+}
+
+door function acquire(path: string, language: string): Recorder uses files, shell fails transcribe.TranscribeError {
+  const parked = readyRecorder
+  readyRecorder = null
+  if (parked != null) {
+    if (parked.path == path) { return parked }
+    shell.stop(parked.child)
+    recorderEpoch += 1
+  }
+  if (tensor.accepts(path)) { return launchRecorder(path, recorderEpoch) }
+  return { child: launch(path, language, "stream"), path: "", epoch: recorderEpoch }
+}
+
+door function park(recorder: Recorder) uses shell {
+  if (recorder.epoch != recorderEpoch || readyRecorder != null) {
+    shell.stop(recorder.child)
+  } else {
+    readyRecorder = recorder
+  }
+}
+
+door function release() uses shell {
+  recorderEpoch += 1
+  const parked = readyRecorder
+  readyRecorder = null
+  if (parked != null) { shell.stop(parked.child) }
+}
+
 function launch(path: string, language: string, mode: string): int uses files, shell fails transcribe.TranscribeError {
   if (tensor.accepts(path)) {
     return shell.start([shell.program(), listen.FLAG, path, mode]) catch (e: shell.NotStarted) {
@@ -110,16 +159,51 @@ function receive(child: int, deadlineMs: int, late: string, cancelled: () => boo
   }
 }
 
-function finish(child: int, deadlineMs: int, late: string, cancelled: () => bool): TranscriptAnswer uses shell, clock fails transcribe.TranscribeError {
+function reply(child: int, deadlineMs: int, late: string, cancelled: () => bool): string uses shell, clock fails transcribe.TranscribeError {
+  const until = clock.now() + deadlineMs
+  let answer = ""
+  let errors = ""
+  for (;;) {
+    const left = until - clock.now()
+    if (left <= 0 || cancelled()) {
+      shell.stop(child)
+      fail transcribe.TranscribeError { message: left <= 0 ? late : transcribe.CANCELLED }
+    }
+    try {
+      const piece = shell.read(child, Math.min(left, transcribe.DECODE_NAP))
+      if (piece.stderr != "") { errors += piece.stderr }
+      answer += piece.stdout
+      if (answer.endsWith("\n")) { return answer.trimEnd() }
+      if (piece.code >= 0) {
+        const detail = errors.trim()
+        fail transcribe.TranscribeError { message: detail == "" ? "the on-device transcriber stopped" : detail }
+      }
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      fail transcribe.TranscribeError { message: "the on-device transcriber stopped" }
+    }
+  }
+}
+
+function endTake(recorder: Recorder, deadlineMs: int, late: string, cancelled: () => bool): string uses shell, clock fails transcribe.TranscribeError {
+  if (recorder.path == "") { return receive(recorder.child, deadlineMs, late, cancelled) }
+  send(recorder.child, "0\n")
+  return reply(recorder.child, deadlineMs, late, cancelled)
+}
+
+function finish(recorder: Recorder, deadlineMs: int, late: string, cancelled: () => bool): TranscriptAnswer uses shell, clock fails transcribe.TranscribeError {
   transcribe.held(1)
-  const result = receive(child, deadlineMs, late, cancelled) catch (e: transcribe.TranscribeError) {
+  const result = endTake(recorder, deadlineMs, late, cancelled) catch (e: transcribe.TranscribeError) {
     transcribe.held(-1)
     fail e
   }
   transcribe.held(-1)
-  return json.parse<TranscriptAnswer>(result) catch {
+  const parsed = json.parse<TranscriptAnswer>(result) catch {
+    if (recorder.path != "") { shell.stop(recorder.child) }
     fail transcribe.TranscribeError { message: "the on-device transcriber did not return a transcript" }
   }
+  if (recorder.path != "") { park(recorder) }
+  return parsed
 }
 
 function clip(path: string, language: string, pcm: string, deadlineMs: int, cancelled: () => bool): string uses files, shell, clock fails transcribe.TranscribeError {
