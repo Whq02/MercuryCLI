@@ -48,6 +48,7 @@ type AutoFolded = {
 }
 
 type Asking = {
+  record: string,
   target: route.Target,
   seated: autoFoldWindow.Seated,
   seat: string,
@@ -185,6 +186,7 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
         return { result: fromNotes, consecutiveFailures: priorFailures, consecutiveRapidRefills, rapidRefillBreakerTripped, measuredRawTokenCount, refusal: null, paused: false }
       }
     }
+    foldBound.sealOnDispatch(a.seat, a.record)
     const result = foldConversation.foldConversation({
       target: a.target,
       selector: foldModelFor(s.model),

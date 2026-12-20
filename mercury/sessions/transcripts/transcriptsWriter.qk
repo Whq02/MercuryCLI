@@ -12,8 +12,8 @@ type TailAt = { at: string, tail: Tail }
 
 let tails: Map<string, TailAt> = new Map()
 
-function keep(record: string, line: string): bool uses files, shell, screen, clock, random {
-  const fault = fault(record, line)
+function keep(record: string, line: string, fold?: foldResult.FoldResult): bool uses files, shell, screen, clock, random {
+  const fault = fault(record, line, fold)
   if (fault != "") {
     const sentence = storeHealth.describeTranscriptStoreFailure(record, fault)
     storeHealth.setStoreHealth({ failing: true, sentence })
@@ -28,12 +28,17 @@ function kept(record: string, line: string): bool uses files, shell, clock, rand
   return fault(record, line) == ""
 }
 
+<<<<<<< Updated upstream
 door function fault(record: string, line: string): string uses files, shell, clock, random {
   if (processState.isSessionPersistenceDisabled()) return ""
+=======
+door function fault(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
+>>>>>>> Stashed changes
   const part = !line.includes("\n") && (line.startsWith(`{"kind":"part",`) || line.startsWith(`{"kind":"queue",`) || line.startsWith(`{"kind":"fileHistory",`) || line.startsWith(`{"kind":"begin",`))
-  const held = part ? tails.get(record) : null
-  if (held != null && held.at == standing(record)) {
-    let tail = held.tail
+  const held = part || fold != null ? tails.get(record) : null
+  const current = held != null && held.at == standing(record) ? held.tail : null
+  if (part && current != null) {
+    let tail = current
     const written = recordsOf(tail, "", line) catch {
       return "the record is damaged"
     }
@@ -54,7 +59,7 @@ door function fault(record: string, line: string): string uses files, shell, clo
     files.Denied => return "permission denied"
   }
   let text = had ?? ""
-  let tail = tailOf(record, text)
+  let tail = current ?? tailOf(record, text)
   let first = true
   for (const note of line.split("\n")) {
     if (note == "") {
@@ -64,7 +69,7 @@ door function fault(record: string, line: string): string uses files, shell, clo
       tail = tailOf(record, text)
     }
     first = false
-    const written = recordsOf(tail, text, note) catch {
+    const written = recordsOf(tail, text, note, fold) catch {
       return "the record is damaged"
     }
     let batch: string[] = []
@@ -77,7 +82,7 @@ door function fault(record: string, line: string): string uses files, shell, clo
         }
         text += batch.map(row => `${row}\n`).join("")
         batch = []
-        const sealed = sealPart.sealHistoryPart(record, text, each, boundary) catch (e) {
+        const sealed = sealPart.sealHistoryPart(record, text, each, boundary, fold?.preparedSeal) catch (e) {
           return e.message
         }
         if (sealed != null) {
@@ -263,7 +268,7 @@ function savesInput(id: string | null, parts: dialog.Part[]): bool {
   return id != null && id != "" && parts.length > 0
 }
 
-function recordsOf(mut tail: Tail, text: string, line: string): string[] uses files, shell, clock, random fails json.BadJson | json.Mismatch {
+function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult.FoldResult): string[] uses files, shell, clock, random fails json.BadJson | json.Mismatch {
   const note: transcriptEntries.Note = json.parse(line)
   const now = clock.now()
   let out: string[] = []
@@ -333,7 +338,8 @@ function recordsOf(mut tail: Tail, text: string, line: string): string[] uses fi
       fields.set("sessionId", tail.sessionId)
       out.push(encoded(tail, meta("clear", fields), now))
     case "fold":
-      folds(text, line, tail, now, out)
+      if (fold == null) fail json.Mismatch
+      folds(text, line, note, fold.history, tail, now, out)
     case "rewound":
       tail.parent = note.turn
       messagesOf(tail, note.turns, now, out)
@@ -554,14 +560,9 @@ function closeAsksLeftStanding(record: string): int uses files, shell, clock, ra
   return closed
 }
 
-function folds(text: string, line: string, mut tail: Tail, now: int, mut out: string[]) uses files, shell, random fails json.BadJson | json.Mismatch {
-  const note: transcriptEntries.Note = json.parse(line)
-  if (note.kind != "fold") {
-    return
-  }
-  const folded = transcriptsFold.fold(text, note.fromMessageId)
-  let past = folded.past
-  foldResult.recalled(past, note)
+function folds(text: string, line: string, note: transcriptEntries.Note, history: dialog.Turn[], mut tail: Tail, now: int, mut out: string[]) uses files, shell, random fails json.BadJson | json.Mismatch
+  requires note.kind == "fold"
+{
   let compact: Map<string, json.Value> = new Map()
   compact.set("trigger", note.trigger ?? "manual")
   compact.set("preTokens", note.before ?? 0)
@@ -590,8 +591,8 @@ function folds(text: string, line: string, mut tail: Tail, now: int, mut out: st
   }
   const kept = note.ledger
   const uuid = kept == null ? transcriptMessages.mint() : kept.boundary
-  const prefix = folded.prefix
   if (note.fromMessageId != null) {
+    const prefix = transcriptsFold.fold(text, note.fromMessageId).prefix
     if (prefix == null) {
       fail json.Mismatch
     }
@@ -610,8 +611,8 @@ function folds(text: string, line: string, mut tail: Tail, now: int, mut out: st
   out.push(encoded(tail, boundary, now))
   tail.parent = uuid
   let chain = chainOf(tail, now)
-  for (let i = 0; i < past.history.length; i += 1) {
-    const entries = transcriptMessages.entriesOfTurn(chain, past.history[i])
+  for (let i = 0; i < history.length; i += 1) {
+    const entries = transcriptMessages.entriesOfTurn(chain, history[i])
     for (let j = 0; j < entries.length; j += 1) {
       let entry = entries[j]
       if (i == 0 && j == 0) {

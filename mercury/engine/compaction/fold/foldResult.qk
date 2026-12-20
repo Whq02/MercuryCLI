@@ -5,6 +5,7 @@ type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, 
 type RefoldInfo = { isRefold: bool, turnsSincePreviousFold: int, autoFoldThreshold: int, previousFoldTurnId: string, mustShrink: bool }
 
 type FoldResult = {
+  preparedSeal?: sealPart.Prepared,
   fromMessageId?: string,
   summary: string,
   folded: int,
@@ -84,8 +85,8 @@ function foldNote(at: int, result: FoldResult): string {
   return out.join("")
 }
 
-function folded(kept: transcriptsWriter.Kept, at: int, result: FoldResult): bool uses files, shell, screen, clock, random {
-  return transcriptsWriter.keep(kept.record, foldNote(at, result))
+function folded(record: string, at: int, result: FoldResult): bool uses files, shell, screen, clock, random {
+  return transcriptsWriter.keep(record, foldNote(at, result), result)
 }
 
 function recalled(mut past: transcriptReader.Past, note: transcriptEntries.Note) {
