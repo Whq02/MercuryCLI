@@ -116,6 +116,7 @@ type Table = {
   escaping: Map<int, bool>,
   needed: int[],
   issued: int[],
+  repeated: int[],
   sharing: int[],
   callbacks: Map<int, int>,
   forwards: Map<int, int[]>,

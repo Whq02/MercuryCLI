@@ -145,6 +145,9 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       needs.end(b, start)
   }
   t.nodes[id].ty = t.plains[actual]
+  if (s.loops > 0 && actual > 0 && b.error == "" && (t.nodes[id].tag == tag.RECORD_LIT || t.nodes[id].target == builtin.SLICE)) {
+    copied.repeated(t, b, s.fn, id)
+  }
   if (b.open == id && expected != 0 && expected != actual) {
     if (nullable(t, b, id, actual, expected)) {
       b.wide = id

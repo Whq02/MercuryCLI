@@ -187,3 +187,61 @@ function used(t: schema.Tree, id: int, decl: int, mut up: int[], mut loops: int[
   up.pop()
   return found
 }
+
+function repeated(t: schema.Tree, mut b: schema.Table, fn: int, id: int) {
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.RECORD_LIT) {
+    if (t.nodes[id].ref >= 0 || kids.length == 0 || t.nodes[kids[0]].text != "...") { return }
+    const arm = records.only(t, b, t.nodes[id].ty)
+    if (arm < 0) { return }
+    let dynamic = false
+    for (const field of t.nodes[arm].kids) {
+      const form = t.forms[typekey.base(t, t.nodes[field].ty)]
+      if (form == typekey.LIST || form == typekey.MAP) { dynamic = true }
+    }
+    if (!dynamic) { return }
+  } else {
+    if (t.nodes[id].tag != tag.CALL || kids.length == 0 || t.nodes[kids[0]].tag != tag.MEMBER) { return }
+    const source = t.nodes[kids[0]].kids[0]
+    if (t.nodes[source].tag != tag.NAME || kids.length > 1 && (t.nodes[kids[1]].tag != tag.INTEGER || t.nodes[kids[1]].text != "0")) { return }
+    if (kids.length > 2) {
+      const end = kids[2]
+      if (t.nodes[end].tag != tag.MEMBER || t.nodes[end].text != "length" || t.nodes[t.nodes[end].kids[0]].ref != t.nodes[source].ref) { return }
+    }
+  }
+  b.repeated.push(fn)
+  b.repeated.push(id)
+}
+
+function notes(t: schema.Tree, b: schema.Table): string[] {
+  let out: string[] = []
+  let seen: Map<string, int> = new Map()
+  for (let i = 0; i < b.repeated.length; i += 2) {
+    const fn = b.repeated[i]
+    const id = b.repeated[i + 1]
+    const ty = t.nodes[id].ty
+    const value = t.nodes[t.nodes[id].kids[0]].kids[0]
+    const name = t.nodes[value].text
+    if (t.nodes[id].tag == tag.CALL) {
+      out.push(diag.at(t, t.nodes[id].tok, `copy: this loop copies all of ${name} with slice; use ${name} directly, or let work = ${name} to change a private value`))
+    } else {
+      const body = t.nodes[fn].tag == tag.ARROW ? t.nodes[fn].kids[1] : t.nodes[fn].kids[3]
+      let parents: int[] = []
+      if (!loophandles.locate(t, body, id, parents)) { continue }
+      let loop = -1
+      for (const parent of parents) {
+        if (looping(t, parent)) { loop = parent }
+      }
+      if (loop < 0) { continue }
+      const key = `${loop}:${ty}`
+      const first = seen.get(key)
+      if (first == null) {
+        seen.set(key, id)
+      } else if (first != id) {
+        const where = diag.where(t, t.nodes[first].tok)
+        out.push(diag.at(t, t.nodes[id].tok, `copy: this loop copies the whole ${t.types[ty]} record again (first at ${where}); keep one let value and assign only the changed fields`))
+      }
+    }
+  }
+  return out
+}

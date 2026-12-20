@@ -62,7 +62,7 @@ function settled(mut t: schema.Tree, runtime: string, pack: int, built: front.Fr
   }
   let named: string[] = []
   inputs.settle(t, named, runtime, pack, false)
-  return { program: built.program, error: t.error, lacks: "", claims: true, meter: built.meter, doors: built.doors, origin: built.origin }
+  return { program: built.program, error: t.error, lacks: "", claims: true, meter: built.meter, doors: built.doors, origin: built.origin, copyNotes: built.copyNotes }
 }
 
 function verdict(sources: string[], given: Map<string, string>, target: schema.Target, runtime: string, prior: freshcheck.Receipt | null): front.Front uses files, clock fails NotFound | Denied {

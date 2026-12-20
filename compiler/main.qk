@@ -41,6 +41,8 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
     times.report(meter)
     return built.error == "" ? 0 : 1
   }
+  const notes = built.copyNotes
+  if ((counting || check) && notes != null && notes != "") { screen.error(notes) }
   if (built.error != "") {
     screen.error(built.error)
     times.report(meter)
