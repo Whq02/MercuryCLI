@@ -346,7 +346,7 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
       typingNotice.edited(empty, now)
     }
     if (pressed.composer.exit.key != "" && pressed.composer.exit.until != exitBefore.until) {
-      ExitChordNotice.armed(pressed.act == "interrupt" ? focusedConnector.focusedSessionId() : "")
+      ExitChordNotice.armed()
     }
     switch (pressed.act) {
       case "submit":
@@ -356,7 +356,7 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
         if (s.state.busy) {
           s.closing = true
         } else {
-          s.state.order = exitCommand.ASK
+          s.state.order = exitCommand.ORDER
         }
       case "interrupt":
         if (!viewing) {
