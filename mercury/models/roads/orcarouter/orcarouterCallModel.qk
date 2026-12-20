@@ -43,3 +43,22 @@ function orcarouterPolicyFaultNote(fault: dialog.Fault): string {
   }
   return fault.code == "api-pre_consume_token_quota_failed" ? " Raise this key\u{2019}s quota in the OrcaRouter console." : ""
 }
+
+const POLICY_CODES = ["api-budget_exceeded", "api-pre_consume_token_quota_failed", "api-access_denied", "api-free_quota_exhausted", "api-model_not_yet_available", "api-byok:key_unavailable"]
+
+const FINAL_CODES = ["api-byok:key_unavailable", "api-model_not_yet_available", "api-violation_fee.grok.csam"]
+
+function orcarouterServed(headers: Map<string, string>): string | null {
+  return headers.get("x-orca-fallback-model") ?? headers.get("x-orca-resolved-model")
+}
+
+function orcarouterRefault(fault: dialog.Fault, _headers: Map<string, string>): dialog.Fault {
+  const code = fault.code ?? ""
+  if (code == "api-insufficient_user_quota") {
+    return { ...fault, kind: "billing", retryable: false, retryMs: -1 }
+  }
+  if (fault.status == 403 || POLICY_CODES.includes(code)) {
+    return { ...fault, kind: "bad_request", retryable: false, retryMs: -1 }
+  }
+  return FINAL_CODES.includes(code) ? { ...fault, retryable: false } : fault
+}
