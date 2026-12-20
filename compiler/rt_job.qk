@@ -1456,7 +1456,12 @@ function park(h: int, state: int, kind: int, handle: int, limit: int, operation:
     store(record + KIND, 0)
     return false
   }
+  if (borrowsChild(kind, operation)) rt_heldprocess.borrow(handle)
   return true
+}
+
+function borrowsChild(kind: int, operation: int): bool {
+  return kind == OUTPUT || (kind == PROCESS && (operation & layout.OPERATION) == 38)
 }
 
 function queued(state: int): bool {
@@ -1474,6 +1479,7 @@ function settled(h: int, value: int): int fails Interrupted {
   const record = load(task + PARK)
   const kind = load(record + KIND)
   const noted = load(record + NOTED)
+  if (borrowsChild(kind, load(record + CALL))) rt_heldprocess.release(h, load(record + HANDLE), 0)
   store(record + KIND, 0)
   store(record + NOTED, 0)
   if (load(state + READING) == task) {
@@ -1732,6 +1738,8 @@ function cancel(h: int, task: int): int {
           }
         } else if (load(record + KIND) == SOCKET) {
           rt_handles.shut(h + 80, load(record + HANDLE))
+        } else if (borrowsChild(load(record + KIND), load(record + CALL))) {
+          rt_heldprocess.release(h, load(record + HANDLE), 0)
         } else if (load(record + KIND) == PROCESS) {
           const operation = load(record + CALL) & layout.OPERATION
           if (operation == 13 || operation == 48) {
