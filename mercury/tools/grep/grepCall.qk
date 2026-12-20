@@ -434,20 +434,6 @@ function grepCall(input: GrepTool.Input, use: tool.Use, given?: permissions.Tool
   const searchRoot = realSearchRoot(givenRoot)
   const mode = input.output_mode == "" ? "files_with_matches" : input.output_mode
   const withholding = envFilesWithheld(rules, givenRoot)
-  if (mode == "ranked") {
-    const refusal = documentText.isSearchableDocument(searchRoot) ? prompts.rankedDocumentRefusal(input.path == "" ? givenRoot : input.path) : rankedSearch.rankedRefusal(input.pattern)
-    if (refusal != "") fail tools.Refused { why: refusal }
-    const plain = { ...input, pattern: "x", output_mode: "files_with_matches", literal: false, caseless: false, multiline: false }
-    let scope = documentSearch.discoveryArgs(buildArgs(plain, searchRoot, withholding), "x").slice(1)
-    for (const ext of documentText.SEARCHABLE_DOCUMENT_EXTENSIONS) scope.push("--iglob", `!*.${ext}`)
-    try {
-      return rankedSearch.rankedSearch(input, scope, searchRoot, givenRoot, base, rules, withholding, seat)
-    } catch (e: ripgrep.RipgrepUsageError) {
-      fail tools.Refused { why: searchResultText.ripgrepRejected(e.diagnostic), modelWhy: searchResultText.ripgrepRejected(e.diagnostic, true) }
-    } catch (e: ripgrep.RipgrepAbortError) {
-      fail tools.Refused { why: e.message, modelWhy: e.modelMessage }
-    }
-  }
   const args = buildArgs(input, searchRoot, withholding)
   const searchPattern = input.literal ? input.pattern : quoteTolerantPattern(input.pattern)
   const isDirectory = globPattern.kindOf(searchRoot) == "folder"
@@ -770,7 +756,7 @@ function searchElsewhere(input: GrepTool.Input, use: tool.Use): GrepTool.Output 
     const plain = found.filter(file => !documentText.isSearchableDocument(file))
     let matched: string[] | null = null
     try {
-      matched = input.output_mode == "ranked" ? null : bridge.mirrorMatching(mirror, input.caseless, input.literal, input.multiline, pattern, plain)
+      matched = bridge.mirrorMatching(mirror, input.caseless, input.literal, input.multiline, pattern, plain)
     } catch (e: target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError) {
       fail tools.Refused { why: e.message }
     }
