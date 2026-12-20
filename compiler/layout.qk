@@ -85,6 +85,7 @@ function doors(): string[] {
     "8 network.send(int, int[]): int raise rt_netfail.sending ask rt_door.sending word scalar link",
     "8 network.send.timed(int, int[], int): int raise rt_netfail.reading last ask rt_door.sending word scalar link",
     "9 network.receive(int, int, int): int[] raise rt_netfail.reading last word pair link",
+    "107 network.receiveText(int, int, int): string raise rt_netfail.reading last word pair link",
     "10 network.close(int): void word scalar link",
     "11 clock.now(): int scalar quiet",
     "12 clock.sleep(int): void word quiet",
