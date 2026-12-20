@@ -181,6 +181,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
     fileHistory.fileHistoryRestoreStateFromSnapshots(past.fileHistorySnapshots)
     const history = past.history
     if (commandLine.text(given, "resume") != null) {
+      sessionCost.restoreCostStateForSession(pinned, record)
       runnerPorts.resumed(pinned)
       runnerRows.resumedAt(claimSession.priorTurnCount(history))
       restoreRecordedModel.restoreRecordedModel(history, true)
