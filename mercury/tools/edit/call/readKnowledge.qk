@@ -416,10 +416,10 @@ function knowledgeBeforeWrite(owner: string, expandedPath: string, displayPath: 
   return readThrough.coalesceLineRanges(ranges)
 }
 
-function noMatchWords(owner: string, expandedPath: string, displayPath: string, expectedAnchor: string, currentContent: string, oldString: string, newString: string): string uses files, shell, random {
+function noMatchWords(owner: string, expandedPath: string, displayPath: string, expectedAnchor: string, currentContent: string, oldString: string, newString: string): resultText.Pair uses files, shell, random {
   const read = knowledgeBeforeWrite(owner, expandedPath, displayPath, currentContent, expectedAnchor, seenLines.fileGeneration(expandedPath), seenLines.seenLinesOf(owner, expandedPath, null))
   const hint = editResult.noMatchHint(currentContent, oldString, newString, read, expandedPath)
-  return hint == "" ? "" : `\n${hint}`
+  return hint.today == "" ? hint : resultText.compose(["\n", hint])
 }
 
 function authoredLinesOf(hunks: diff.StructuredPatchHunk[]): readThrough.LineRange[] {

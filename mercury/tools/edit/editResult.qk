@@ -296,12 +296,26 @@ function matchRangesOf(content: string, actual: string): readThrough.LineRange[]
   return ranges
 }
 
-function notUniqueMessage(count: int, road: string, same: bool, replaceAll: bool, matches: readThrough.LineRange[], lineCount: int, oldString: string): string {
-  if (matches.length == 0) {
-    return prompts.notUniqueMessage(count, road, same, replaceAll, spellNamedRanges(matches), -1, 0, oldString)
+function matchingRule(road: string): resultText.Pair {
+  if (road == "quotes") return exactResultWords.QUOTES
+  if (road == "characters") return exactResultWords.CHARACTERS
+  if (road == "whitespace") return exactResultWords.WHITESPACE
+  if (road == "indentation") return exactResultWords.INDENTATION
+  if (road == "escapes") return exactResultWords.ESCAPES
+  return resultText.data("")
+}
+
+function notUniqueMessage(count: int, road: string, same: bool, replaceAll: bool, matches: readThrough.LineRange[], lineCount: int, oldString: string): resultText.Pair {
+  const first = same ? exactResultWords.SAME : replaceAll ? exactResultWords.DIFFERENT_ALL : exactResultWords.DIFFERENT
+  const opening = resultText.format(first, [["count", `${count}`]])
+  const where = resultText.format(exactResultWords.AT, [["matches", spellNamedRanges(matches)]])
+  let shown = exactResultWords.READ
+  if (matches.length > 0) {
+    const next = readNext(matches[0], lineCount)
+    shown = resultText.format(exactResultWords.NEAR, [["offset", `${next.offset}`], ["limit", `${next.limit}`]])
   }
-  const next = readNext(matches[0], lineCount)
-  return prompts.notUniqueMessage(count, road, same, replaceAll, spellNamedRanges(matches), next.offset, next.limit, oldString)
+  const advice = same ? exactResultWords.ADVICE : exactResultWords.SPELLING
+  return resultText.compose([opening, exactResultWords.LOCATIONS, matchingRule(road), where, shown, ". ", advice, "\n", exactResultWords.STRING, oldString])
 }
 
 function foldWhitespace(line: string): string {
@@ -551,10 +565,10 @@ function presentAt(content: string, newString: string, read: readThrough.LineRan
   return out
 }
 
-function differenceWords(lines: string[], fileKeys: string[], spelling: Spelling, start: int): string {
+function differenceWords(lines: string[], fileKeys: string[], spelling: Spelling, start: int): resultText.Pair {
   for (let i = 0; i < spelling.keys.length; i += 1) {
     if (start + i >= fileKeys.length || spelling.keys[i] != fileKeys[start + i]) {
-      return ""
+      return resultText.data("")
     }
   }
   let differing: int[] = []
@@ -564,7 +578,7 @@ function differenceWords(lines: string[], fileKeys: string[], spelling: Spelling
     }
   }
   if (differing.length == 0) {
-    return spelling.escaped ? prompts.differOnlyEscaping() : prompts.DIFFER_ONLY_NEWLINE
+    return spelling.escaped ? exactResultWords.ESCAPED : exactResultWords.NEWLINE
   }
   const named = differing.slice(0, NO_MATCH_PAIRS)
   const rest = differing.length - named.length
@@ -576,10 +590,12 @@ function differenceWords(lines: string[], fileKeys: string[], spelling: Spelling
     at.push({ start: start + i + 1, end: start + i + 1 })
   }
   const where = prompts.differenceWhere(named.length == 1, readThrough.spellLineRanges(readThrough.coalesceLineRanges(at)), rest)
-  return [prompts.differencePairs(where, named.length == 1 && rest == 0 ? "differs" : "differ", spelling.escaped)].concat(pairs).join("\n")
+  const one = named.length == 1 && rest == 0
+  const template = spelling.escaped ? (one ? exactResultWords.ONE_ESCAPED : exactResultWords.MANY_ESCAPED) : (one ? exactResultWords.ONE_SPACE : exactResultWords.MANY_SPACE)
+  return resultText.compose([resultText.format(template, [["where", where]]), pairs.join("\n")], "\n")
 }
 
-function noMatchHint(content: string, oldString: string, newString: string, readRanges: readThrough.LineRange[], path: string): string {
+function noMatchHint(content: string, oldString: string, newString: string, readRanges: readThrough.LineRange[], path: string): resultText.Pair {
   const lines = linesOfText(content)
   const lineCount = lines.length
   let clamped: readThrough.LineRange[] = []
@@ -588,12 +604,13 @@ function noMatchHint(content: string, oldString: string, newString: string, read
   }
   const read = readThrough.coalesceLineRanges(clamped)
   if (lineCount == 0 || read.length == 0) {
-    return ""
+    return resultText.data("")
   }
-  let parts: string[] = []
+  let parts: resultText.Words[] = []
   const present = presentAt(content, newString, read)
   if (present.length > 0) {
-    parts.push(prompts.newStringStands(present.length == 1 && present[0].start == present[0].end, spellNamedRanges(present)))
+    const one = present.length == 1 && present[0].start == present[0].end
+    parts.push(resultText.format(one ? exactResultWords.PRESENT : exactResultWords.PRESENT_MANY, [["ranges", spellNamedRanges(present)]]))
   }
   let readAt = repeat(false, lineCount)
   for (const range of read) {
@@ -673,13 +690,13 @@ function noMatchHint(content: string, oldString: string, newString: string, read
       charsLeft -= block.length
     }
     if (blocks.length > 0) {
-      parts.push(prompts.CLOSEST_READ_LINES)
+      parts.push(exactResultWords.CLOSEST)
       parts.push(blocks.join("\n\n"))
       const difference = differenceWords(lines, fileKeys, bestSpelling, bestWindows[0].start)
-      if (difference != "") {
+      if (difference.today != "") {
         parts.push(difference)
       }
     }
   }
-  return parts.join("\n")
+  return resultText.compose(parts, "\n")
 }
