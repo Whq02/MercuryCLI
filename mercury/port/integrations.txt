@@ -14,7 +14,7 @@ src/integrations/browser/session/owners.ts -> mercury/integrations/browser/sessi
 src/integrations/browser/session/sessionCap.ts -> mercury/integrations/browser/session/sessionCap.qk
 src/integrations/browser/session/stealth.ts -> mercury/integrations/browser/session/stealth.qk
 src/integrations/browser/session/wiring.ts -> mercury/integrations/browser/session/wiring.qk
-src/integrations/browser/session/attach.ts -> mercury/integrations/browser/session/sessionAttach.qk
+src/integrations/browser/session/attach.ts -> mercury/integrations/browser/session/sessionAttach.qk (attach with no endpoint joins the Chrome the user has open, found by the DevToolsActivePort file Chrome 144 and later writes when remote debugging is turned on at chrome://inspect; today's needs an endpoint)
 src/integrations/browser/session/launch.ts -> mercury/integrations/browser/session/sessionLaunch.qk
 src/integrations/browser/session/navigation.ts -> mercury/integrations/browser/session/sessionNavigation.qk
 src/integrations/browser/session/shapes.ts -> mercury/integrations/browser/session/sessionShapes.qk
