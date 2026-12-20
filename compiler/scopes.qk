@@ -1,5 +1,5 @@
 function empty(t: schema.Tree, id: int, file: int): schema.Scope {
-  return { module: t.files[file].name, unit: file, root: id, fn: id, top: 0, narrow: new Map(), loops: 0, switches: 0, lifts: [] }
+  return { module: t.files[file].name, unit: file, root: id, fn: id, top: 0, narrow: new Map(), loops: 0, rounds: 0, settled: 0, switches: 0, lifts: [] }
 }
 
 function begin(mut t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
@@ -40,6 +40,12 @@ function bind(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   t.nodes[id].ty = ty
   ast.locate(t, id, ast.home(t, s.fn))
   ast.locate(t, s.fn, ast.home(t, s.fn) + 1)
+}
+
+function step(t: schema.Tree, mut s: schema.Scope) {
+  if (s.rounds == 0) {
+    s.settled = t.writes
+  }
 }
 
 function read(mut t: schema.Tree, mut b: schema.Table, id: int) {

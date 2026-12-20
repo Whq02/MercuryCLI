@@ -2,7 +2,7 @@ type RetainItemInput = { content: string, context?: string, topic?: string, pin?
 
 type Replaced = { seq: int, via: string }
 
-type RetainItemOutcome = { index: int, status: "stored" | "already-staged" | "refused", id: string, reason: string, replaced?: Replaced }
+type RetainItemOutcome = { index: int, status: "stored" | "already-staged" | "refused", id: string, reason: string, replaced?: Replaced, conflict?: string }
 
 type Provenance = { session: string, crewmate: string, pinIntent: memoryApplicability.PinIntent | null, authority: string, source?: string, pin?: bool, asked?: bool }
 
@@ -155,7 +155,7 @@ function retainItems(items: RetainItemInput[], provenance: Provenance, dir: stri
     }
     const conflicts = guarded ? mnemeContradiction.contradictionCandidates(content, mnemePaths.libraryDirs(), replacement == null ? [] : [`seq:${replacement.seq}`]) : []
     if (conflicts.length > 0) {
-      outcomes.push(refused(index, mnemeContradiction.conflictReason(conflicts[0])))
+      outcomes.push({ ...refused(index, mnemeContradiction.conflictReason(conflicts[0])), conflict: mnemeContradiction.conflictNotice(conflicts[0]) })
       continue
     }
     if (replacement != null && replacement.asked && provenance.authority != "") {
@@ -488,7 +488,7 @@ function readMemoryRecord(id: string, dirs: string[], sessions: ledger.Entry[]):
 
 type CorrectInput = { op: string, id: string, content: string, replacementId: string, reason: string, session: string, authority: string }
 
-type CorrectOutcome = { ok: bool, op: string, newSeq: int, targetSeq: int, slug: string, via: string, draft: bool, targetId: string, newId: string | null, replacedBy: int | null, code: string, message: string }
+type CorrectOutcome = { ok: bool, op: string, newSeq: int, targetSeq: int, slug: string, via: string, draft: bool, targetId: string, newId: string | null, replacedBy: int | null, code: string, message: string, conflict?: string }
 
 type LiveSeq = { ok: bool, seq: int, code: string, message: string }
 
@@ -631,7 +631,7 @@ function correctPending(input: CorrectInput, ts: string, reason: string, source:
   }
   const conflict = amendConflict(input.id, content)
   if (conflict != null) {
-    return correctRefused(op, "conflict", `amend refused: the new wording ${mnemeContradiction.conflictReason(conflict)}`)
+    return { ...correctRefused(op, "conflict", `amend refused: the new wording ${mnemeContradiction.conflictReason(conflict)}`), conflict: mnemeContradiction.conflictNotice(conflict) }
   }
   return pendingLanded(input, mnemeCorrect.replacePendingRow(ts, said(content, "amended"), source, dir, byUser, now), null)
 }
@@ -682,7 +682,7 @@ function correctMemory(input: CorrectInput, dir: string, now: int): CorrectOutco
     }
     const conflict = amendConflict(input.id, content)
     if (conflict != null) {
-      return correctRefused(op, "conflict", `amend refused: the new wording ${mnemeContradiction.conflictReason(conflict)}`)
+      return { ...correctRefused(op, "conflict", `amend refused: the new wording ${mnemeContradiction.conflictReason(conflict)}`), conflict: mnemeContradiction.conflictNotice(conflict) }
     }
     result = mnemeCorrect.correctFact(targetSeq, said(content, "amended"), source, dir, byUser, now)
   }

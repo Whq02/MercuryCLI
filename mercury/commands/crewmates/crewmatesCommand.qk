@@ -26,7 +26,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     chatting.status = 1
     return processSlashCommand.closed("crewmates", args, USAGE, "user", false, chatting)
   } else if (!chat.crewViewed()) {
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
   }
   return "done"
 }

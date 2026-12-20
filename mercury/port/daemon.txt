@@ -238,9 +238,9 @@ src/daemon/runner/boot/seedReadFileCache.ts -> mercury/screen/chat/useChatSessio
 src/daemon/runner/boot/resolveRequestedModel.ts -> mercury/daemon/runner/runLaunch.qk (folded: booted resolves --model through callModelRouter; missing: the refused-outcome line on the rows door and the boot model refusal carried into the session)
 src/daemon/runner/boot/recordBootRefusal.ts -> mercury/daemon/runner/boot/restoreRecordedModel.qk (folded: an unusable model is told as a notice; missing: the refusal kept in the transcript and --title saved at boot)
 src/daemon/runner/boot/refuseEmptyPrompt.ts -> mercury/boot/main/runPrompt.qk (folded: "No prompt reached run")
-src/daemon/runner/boot/refuseBadOptions.ts -> missing: --replay-to and --restore-files without --resume are not refused in the runner
-src/daemon/runner/boot/restoreFilesAlone.ts -> missing: --restore-files as a standalone run
-src/daemon/runner/boot/refuseClaimlessRowsDoor.ts -> missing: a rows-door run as a session worker with no session named is not refused
+src/daemon/runner/boot/refuseBadOptions.ts -> mercury/daemon/runner/runLaunch.qk (badOptions; --replay-to itself is not built and is refused as such)
+src/daemon/runner/boot/restoreFilesAlone.ts -> mercury/daemon/runner/runLaunch.qk (restoredAlone)
+src/daemon/runner/boot/refuseClaimlessRowsDoor.ts -> mercury/daemon/runner/runLaunch.qk (claimlessRowsDoor)
 src/daemon/runner/boot/takeSessionWriter.ts -> mercury/daemon/runner/boot/takeSessionWriter.qk (direct, pinned, resumed and deferred claims)
 src/daemon/runner/boot/ownSignals.ts -> mercury/daemon/runner/boot/ownSignals.qk (TERM, INT, HUP and Windows BREAK stop the turn in flight and the runner leaves with 143, 130, 129 or 149 once it has settled; missing: the five-second limit on that settle and the session costs saved at exit)
 src/daemon/runner/hostCut.ts -> mercury/daemon/runner/hostCut.qk

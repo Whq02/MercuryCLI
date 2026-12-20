@@ -58,11 +58,12 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
   if (!credentialed(target.family)) {
     return { refusal: "", kind: "", target: { ...target, model: id, variant: flags(lane, id, request.model) } }
   }
-  if (!(lane.readsHeld ?? false)) {
+  const held = lane.readsHeld ?? false
+  if (!held) {
     compatRoadCatalogue.readIfPending(target.family, now)
   }
   const snapshot = compatRoadCatalogue.held(target.family)
-  const verdict = own == null ? pinned(target.family, label, id, snapshot, lane.pinsNote ?? false) : own(id, snapshot)
+  const verdict = own != null ? own(id, snapshot) : held ? { refusal: "", kind: "", model: compatRoadCatalogue.listedModel(target.family, snapshot, id)?.id ?? id } : pinned(target.family, label, id, snapshot, lane.pinsNote ?? false)
   if (verdict.refusal != "") {
     return { refusal: verdict.refusal, kind: verdict.kind, target }
   }

@@ -5,7 +5,7 @@ function call(command: commands.Command): processSlashCommand.Answer uses files,
   const cwd = processState.getOriginalCwd()
   const view: panes.Modal = session != "" ? { kind: "sessionSkills", dial: SessionSkillsDial.open(), session } : { kind: "skills", skills: SkillsMenu.open(loadSkillsDir.getSkillDirCommands(cwd), cwd, filesPath.toTildePath(settings.home() ?? "")) }
   if (!chat.modal(view)) {
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
   }
   return "done"
 }

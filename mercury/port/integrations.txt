@@ -257,7 +257,7 @@ src/integrations/mcp/membership.ts -> mercury/integrations/mcp/membership.qk
 src/integrations/mcp/toolsAnswer.ts -> mercury/integrations/mcp/toolsAnswer.qk
 src/integrations/mcp/mercuryServerConfig.ts -> mercury/integrations/mcp/mercuryServerConfig.qk
 src/integrations/mcp/mercuryServer.ts -> mercury/integrations/mcp/mercuryServer.qk (served in the process by a direct call from mcpClient, with the acting agent taken from the call's seat; its tool list and words are in prompts.qk)
-src/integrations/mcp/renderTuiTool.ts -> mercury/integrations/mcp/mercuryServer.qk (NotYet inside: render_tui is listed and answers unavailable until a terminal screen is drawn to pixels in Quicksilver)
+src/integrations/mcp/renderTuiTool.ts -> mercury/integrations/mcp/renderTui.qk (the capture of scripts/ui/render-tui.ts and vshot.py is in it and in renderTuiGrid.qk: ours runs itself on a pseudo-terminal and draws the cells with the system's monospaced face, on all three systems)
 src/integrations/media-video/registry.ts -> mercury/integrations/media-video/videoRegistry.qk (a videoProvider setting that does not read is named by its path and problem, where today's prints zod's list of issues)
 src/integrations/media-video/minimax.ts -> mercury/integrations/media-video/minimaxVideo.qk
 src/integrations/media-video/generate.ts -> mercury/integrations/media-video/videoGenerate.qk (built against MiniMax's live docs of 2026-12-18: each of the seven H3 models is held to its own resolutions, MiniMax-H3 takes 480P, MiniMax-H3-Max and -Max-Turbo take 1080P and extra.prompt_expansion_mode)
@@ -429,3 +429,5 @@ src/integrations/blender/headlessRunner.ts -> mercury/integrations/blender/blend
 src/integrations/blender-protocol/blenderProject.ts -> mercury/integrations/blender/blenderProject.qk
 src/integrations/blender-protocol/bridgeGates.ts -> mercury/integrations/blender/blenderProject.qk (folded: the extension switch is the gate)
 src/integrations/blender-protocol/bridgeProtocol.ts -> mercury/integrations/blender/blenderProtocol.qk
+src/integrations/ide/blenderBridgeSession.ts -> mercury/integrations/ide/blenderBridgeSession.qk (listed and read only while blender@mercury is on; no lane-arming field, the extension switch is the arming)
+src/integrations/ide/blenderDebug.ts -> mercury/integrations/ide/blenderDebug.qk

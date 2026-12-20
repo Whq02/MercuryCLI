@@ -4,7 +4,7 @@ function call(command: commands.Command, chatting: chat.Chatting): processSlashC
   const now = clock.now()
   const state = AccountView.opened(AccountView.gathered(chatting.target.model, now))
   if (!chat.modal({ kind: "accounts", accounts: state })) {
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
     return "done"
   }
   settle(state, now)

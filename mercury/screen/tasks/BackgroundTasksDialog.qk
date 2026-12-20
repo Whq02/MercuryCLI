@@ -259,10 +259,9 @@ function press(key: keys.Key, facts: useComposerState.Facts, viewing: string): P
       select(model, items, at - 1)
     case "down":
       select(model, items, at + 1)
-    case "pageup":
-      select(model, items, at - rows.WINDOW)
-    case "pagedown":
-      select(model, items, at + rows.WINDOW)
+    case "pageup", "pagedown", "mouse":
+      const target = popupList.usePopupListPaging(key, at, items.length, rows.WINDOW)
+      if (target != null) select(model, items, target)
     case "text":
       if (item != null) {
         if (key.text == "x") {

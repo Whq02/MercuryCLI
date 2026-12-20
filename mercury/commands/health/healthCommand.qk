@@ -193,7 +193,8 @@ function body(request: settingsPopup.SettingsPopupRequest, frame: settingsPopup.
   const all = whole.length > budget ? leading.concat(lines(sections, cursor, request.note, max(1, width - 1), t)) : whole
   const first = all.findIndex(line => line.check == cursor)
   const from = cursor == 0 ? 0 : max(0, min(max(0, first - 2), all.length - budget))
-  const selected = all.slice(from, from + budget).map(line => line.text)
+  const room = all.length > budget ? max(1, width - 1) : width
+  const selected = all.slice(from, from + budget).map(line => popupList.row(line.text, line.check, room))
   const shown = popupList.PopupListViewport(selected, width, from, all.length - from - selected.length)
   rows = rows.concat(compositor.block(shown, width, budget))
   if (shape.gap) rows.push("")
@@ -207,6 +208,8 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
   const sections = run.cert?.sections ?? (run.failed || progress.turn != run.turn ? [] : progress.sections)
   const total = healthCertCore.flattenChecks(sections).length
   const at = max(0, min(request.position, total - 1))
+  const target = popupList.clicked(key, total)
+  if (target != null && target != at) return { position: target, note: request.note }
   if (key.name == "escape") {
     return { position: at, close: true }
   }
@@ -220,7 +223,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
   if (key.name == "home" || key.name == "end") {
     return { position: key.name == "home" ? 0 : max(0, total - 1), note: request.note }
   }
-  if ((key.name == "enter" || key.name == "right" || key.name == "left") && total > 0) {
+  if ((target == at || key.name == "enter" || key.name == "right" || key.name == "left") && total > 0) {
     const id = healthCertCore.flattenChecks(sections)[at].id
     return { position: at, note: request.note == id ? "" : id }
   }

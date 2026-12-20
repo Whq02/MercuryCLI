@@ -188,24 +188,6 @@ function settlerOf(how: json.Value, by: json.Value): json.Value {
   return who.startsWith(BY_PHONE) && who.length > BY_PHONE.length ? { kind: "map", map: { kind: jsonvalue.text("phone"), device: jsonvalue.text(who.slice(BY_PHONE.length)) } } : { kind: "map", map: { kind: jsonvalue.text("terminal") } }
 }
 
-function errorClassOf(error: string): vocabulary.ErrorClass {
-  switch (error) {
-    case "authentication_failed":
-      return "auth"
-    case "billing_error":
-      return "billing"
-    case "rate_limit":
-      return "rate_limit"
-    case "invalid_request":
-      return "invalid_request"
-    case "server_error":
-      return "server"
-    case "max_output_tokens":
-      return "output_limit"
-  }
-  return "model"
-}
-
 function scopeOf(p: Projection): project.RowScope {
   return { session_id: p.session, turn: p.open == null ? 0 : p.turns, parent_call_id: "" }
 }
@@ -489,7 +471,7 @@ function assistant(mut p: Projection, stored: Map<string, json.Value>, fresh: bo
     if (fresh && p.open != null && words != null) {
       let turn = p.open
       if (turn != null) {
-        turn.error = project.outcomeError(words, errorClassOf(wirecore.text({ kind: "map", map: stored }, "error")))
+        turn.error = project.outcomeError(words, vocabulary.errorClassOf(wirecore.text({ kind: "map", map: stored }, "error")))
         p.open = turn
       }
     }

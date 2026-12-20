@@ -179,6 +179,20 @@ function lastAnchor(turns: dialog.Turn[], key: string): Anchored | null {
   return null
 }
 
+function newestAnchorOnly(mut turns: dialog.Turn[], written: int) {
+  let newest = true
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    if (turns[index].contextGauge == null) {
+      continue
+    }
+    if (newest) {
+      newest = false
+    } else if (index < written) {
+      turns[index].contextGauge = null
+    }
+  }
+}
+
 function modelOfKey(key: string): string {
   const colon = key.indexOf(":")
   const tail = key.lastIndexOf(":c")

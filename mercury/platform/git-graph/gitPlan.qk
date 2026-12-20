@@ -133,19 +133,19 @@ function parseRawPatches(raw: string): RawFilePatch[] {
 }
 
 function ran(root: string, args: string[], env: Map<string, string>, input: string | null): Ran uses files, shell, random {
-  const argv = ["git", ...spawnArgs.gitArgs(args, root)]
+  const shown = ["git", ...spawnArgs.gitArgs(args, root)].join(" ")
   let inputFile = ""
   if (input != null) {
-    inputFile = paths.join(filesPath.style(), pdf.tmpdir(), `mercury-gitplan-input-${transactionPlane.hex(random.bytes(8))}`)
+    inputFile = paths.join(filesPath.style(), filesPath.tmpdir(), `mercury-gitplan-input-${transactionPlane.hex(random.bytes(8))}`)
     files.write(inputFile, input) catch {
-      return { status: -1, stdout: "", message: `Command failed: ${argv.join(" ")}` }
+      return { status: -1, stdout: "", message: `Command failed: ${shown}` }
     }
   }
-  const fed = inputFile == "" ? "</dev/null" : `< ${shellQuote.quoteOne(inputFile)}`
-  let out: Ran = { status: -1, stdout: "", message: `Command failed: ${argv.join(" ")}` }
+  const argv = ["git", ...spawnArgs.gitArgs(inputFile == "" ? args : args.map(arg => arg == "-" || arg == "--stdin" ? inputFile : arg), root)]
+  let out: Ran = { status: -1, stdout: "", message: `Command failed: ${shown}` }
   try {
-    const run = shell.run({ command: `cd ${shellQuote.quoteOne(root)} && ${shellQuote.quote(argv)} ${fed}`, timeout: GIT_TIMEOUT_MS, env })
-    out = { status: run.code, stdout: run.stdout, message: run.code == 0 ? "" : `Command failed: ${argv.join(" ")}\n${run.stderr}` }
+    const run = shell.run(argv, { cwd: root, timeout: GIT_TIMEOUT_MS, env })
+    out = { status: run.code, stdout: run.stdout, message: run.code == 0 ? "" : `Command failed: ${shown}\n${run.stderr}` }
   } catch (e: shell.TimedOut | shell.NotStarted) {
   }
   if (inputFile != "") {
@@ -175,7 +175,7 @@ function chosenHunks(patch: RawFilePatch, ids: string[]): RawHunk[] {
 }
 
 function tempIndex(kind: string): string uses shell, random, files {
-  return paths.join(filesPath.style(), pdf.tmpdir(), `mercury-gitplan-${kind}-${transactionPlane.hex(random.bytes(8))}`)
+  return paths.join(filesPath.style(), filesPath.tmpdir(), `mercury-gitplan-${kind}-${transactionPlane.hex(random.bytes(8))}`)
 }
 
 function simulateHunkSequence(root: string, groups: gitGraphContracts.GitPlanGroup[], patches: Map<string, RawFilePatch>): string | null uses files, shell, random {

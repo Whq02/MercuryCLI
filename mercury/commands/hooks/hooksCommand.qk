@@ -32,7 +32,7 @@ function sessionToolNames(): string[] uses files, shell, clock, secrets {
 
 function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen, clock, random, secrets {
   if (!chat.modal({ kind: "hooks", hooks: HooksConfigMenu.open(sessionToolNames()) })) {
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
   }
   return "done"
 }

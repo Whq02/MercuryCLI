@@ -666,17 +666,11 @@ function quiet(pid: int | null, budget: int): bool uses files, shell, clock {
 }
 
 function settledObservation(driver: desktopDriver.DesktopDriver, before: DesktopObservation, settleMs: int, verify: bool): { observation: DesktopObservation, changed: bool } uses files, shell, clock, screen {
-  const end = clock.now() + settleMs
-  const app = before.app
-  const identity = app == null ? null : app.identity
-  let observation = readObservation(driver, verify, identity, null)
-  while (clock.now() < end && !chat.stopped()) {
-    const next = readObservation(driver, verify, identity, null)
-    if (observation == next) {
-      break
-    }
-    observation = next
+  if (settleMs > 0 && !desktopTransport.pause(settleMs)) {
+    return { observation: { app: null, tree: null }, changed: false }
   }
+  const app = before.app
+  const observation = readObservation(driver, verify, app == null ? null : app.identity, null)
   return { observation, changed: observationChanged(before, observation) }
 }
 

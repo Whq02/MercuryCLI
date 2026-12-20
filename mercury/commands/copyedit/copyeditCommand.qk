@@ -102,7 +102,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
   }
   if (words == "") {
     if (!CopyeditPanel.open()) {
-      chat.note(processSlashCommand.unavailableCommandLine(command))
+      processSlashCommand.refuseUnavailable(command)
     }
     return "done"
   }

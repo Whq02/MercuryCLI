@@ -22,7 +22,7 @@ function call(command: commands.Command, mut chatting: chat.Chatting): processSl
     modelId = held[1]
   }
   if (!chat.modal({ kind: "submodels", picker: SubModelPicker.open(SubModelPicker.facts(chatting.target.model), note, modelId) })) {
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
   }
   return "done"
 }

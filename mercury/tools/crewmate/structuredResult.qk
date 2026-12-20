@@ -147,7 +147,7 @@ function endedOnAReply(history: dialog.Turn[]): bool {
   return false
 }
 
-function repairOwed(history: dialog.Turn[], contract: structuredOutputContract.StructuredContract): Yield | null {
+function repairOwed(history: dialog.Turn[], contract: structuredOutputContract.StructuredContract, parked: bool): Yield | null {
   if (!endedOnAReply(history)) {
     return null
   }
@@ -159,7 +159,7 @@ function repairOwed(history: dialog.Turn[], contract: structuredOutputContract.S
   for (const turn of stretchOf(history)) {
     called = called || calls(turn)
   }
-  if (contract.source == "built-in" && contract.mode == "permissive" && !called) {
+  if (contract.source == "built-in" && contract.mode == "permissive" && (parked || !called)) {
     return null
   }
   return settled

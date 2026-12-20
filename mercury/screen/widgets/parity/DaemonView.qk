@@ -91,7 +91,7 @@ function workerLines(s: State, columns: int, g: LiveGlyphs.Glyphs, t: mercuryTok
     const activity = activityOf(w)
     const leadInk = failed ? mercuryPalette.CRIMSON : settledRow ? mercuryPalette.FAINT : w.stalled ? mercuryPalette.AMBER : w.busy ? mercuryPalette.TEAL : mercuryPalette.SECOND
     const detail = `${w.state} \u{b7} ${activity} \u{b7} respawns ${w.respawns} \u{b7} ctx ${w.ctx} \u{b7} ${w.model}/${w.effort}`
-    out.push(LiveGlyphs.CursorCell(active, accent, 0, g) + color.paint(`${failed ? glyphs.GLYPH.failed : w.busy ? glyphs.GLYPH.inProgress : glyphs.GLYPH.done} `, leadInk) + color.paint(glyphs.padTo(w.short, 14), mercuryPalette.IVORY) + color.paint(glyphs.truncateToWidth(detail, detailBudget), failed ? mercuryPalette.CRIMSON : w.stalled ? mercuryPalette.AMBER : mercuryPalette.FAINT))
+    out.push(popupList.row(LiveGlyphs.CursorCell(active, accent, 0, g) + color.paint(`${failed ? glyphs.GLYPH.failed : w.busy ? glyphs.GLYPH.inProgress : glyphs.GLYPH.done} `, leadInk) + color.paint(glyphs.padTo(w.short, 14), mercuryPalette.IVORY) + color.paint(glyphs.truncateToWidth(detail, detailBudget), failed ? mercuryPalette.CRIMSON : w.stalled ? mercuryPalette.AMBER : mercuryPalette.FAINT), winStart + i, columns))
     if (active && s.detailOpen) {
       const drill: widgetsComponents.KVRow[] = [
         { k: "model", v: w.model, tone: mercuryPalette.IVORY, note: "", fit: "" },

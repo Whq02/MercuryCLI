@@ -213,7 +213,7 @@ function centreView(c: MemoryCentreView.Centre, width: int): Drawn {
     for (let i = win.start; i < win.end; i += 1) {
       const row = list[i]
       const active = i == absSel
-      out.push(row.cells != null ? tableRow(row, active, widths, accent, tok) : listRow(row, active, inner, accent, tok))
+      out.push(popupList.row(row.cells != null ? tableRow(row, active, widths, accent, tok) : listRow(row, active, inner, accent, tok), i, inner))
     }
     if (win.below > 0) {
       out.push(color.paint(`  +${win.below} more below`, tok.textMuted))

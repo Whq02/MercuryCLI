@@ -263,6 +263,11 @@ function entryName(entry: RecordEntry): string {
   return entry.kind == "fact" ? `fact ${entry.seq}` : "a pending fact"
 }
 
+function conflictNotice(candidate: ContradictionCandidate): string {
+  const entry = candidate.entry
+  return `not stored: it conflicts with ${entryName(entry)}, "${mnemeText.firstWords(factOf(entry.text), 8)}"${entry.kind == "rule" ? " \u{2014} the rule stands" : ""}`
+}
+
 function conflictReason(candidate: ContradictionCandidate): string {
   const entry = candidate.entry
   const head = `conflicts with ${entryName(entry)}: "${mnemeText.firstWords(factOf(entry.text), 8)}"`

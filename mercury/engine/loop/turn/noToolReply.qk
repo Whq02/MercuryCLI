@@ -75,10 +75,8 @@ function recovery(words: resultText.Pair): dialog.Part {
   return { kind: "text", id: "", text: words.today, modelText: words.text, meta: true }
 }
 
-function noted(session: chat.Session, level: "info" | "warning" | "suggestion", words: string) uses screen {
-  if (session.crew.name == crew.LEAD) {
-    chat.noticed(level, words)
-  }
+function noted(mut request: dialog.Request, session: chat.Session, level: "info" | "warning" | "suggestion", words: string) uses files, clock {
+  pushed(request, session, [{ kind: "text", id: "", text: words, meta: true, virtual: true, level }])
 }
 
 function pushed(mut request: dialog.Request, session: chat.Session, parts: dialog.Part[]) uses files, clock {
@@ -87,10 +85,14 @@ function pushed(mut request: dialog.Request, session: chat.Session, parts: dialo
 }
 
 function lastIsEmptyReplyNudge(history: dialog.Turn[]): bool {
-  if (history.length == 0) {
+  let at = history.length - 1
+  while (at >= 0 && history[at].parts.length > 0 && history[at].parts.every(part => part.kind == "text" && part.level != null)) {
+    at -= 1
+  }
+  if (at < 0) {
     return false
   }
-  const last = history[history.length - 1]
+  const last = history[at]
   if (last.role != "user" || last.parts.length == 0) {
     return false
   }
@@ -108,12 +110,12 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
   if (reply.stop == "pause_turn" && reply.parts.length > 0) {
     const paused = judgements.decidePauseTurnContinuation(state.pauseTurnContinuations)
     if (paused.kind == "continue") {
-      noted(session, "suggestion", `the provider paused the turn mid-work \u{2014} sending it back to continue (${paused.attempt} of ${judgements.PAUSE_TURN_CONTINUATION_LIMIT}); it counts as a turn`)
+      noted(request, session, "suggestion", `the provider paused the turn mid-work \u{2014} sending it back to continue (${paused.attempt} of ${judgements.PAUSE_TURN_CONTINUATION_LIMIT}); it counts as a turn`)
       state.pauseTurnContinuations += 1
       state.stopHookActive = false
       return AGAIN
     }
-    noted(session, "warning", `the provider paused the turn ${state.pauseTurnContinuations} times in a row; the reply stands as it is and the turn ends here`)
+    noted(request, session, "warning", `the provider paused the turn ${state.pauseTurnContinuations} times in a row; the reply stands as it is and the turn ends here`)
   }
 
   if (reasoningOnly != null) {
@@ -127,20 +129,20 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     if (decision.kind == "continue") {
       const fewerWords = capped && decision.attempt == judgements.REASONING_CUT_RECOVERY_LIMIT
       const action = !capped ? "asked it once to say its reply or call the tool it meant" : fewerWords ? "continuing, asking for fewer words" : "continuing"
-      noted(session, "warning", apiErrorRows.reasoningOnlyNoticeLine(limitWords, decision.attempt > 1, action))
+      noted(request, session, "warning", apiErrorRows.reasoningOnlyNoticeLine(limitWords, decision.attempt > 1, action))
       pushed(request, session, [recovery(apiErrorRows.reasoningOnlyRecoveryNudge(fewerWords))])
       state.reasoningOnlyRecoveryCount = recoveryCount + 1
       state.stopHookActive = false
       return AGAIN
     }
-    noted(session, "warning", apiErrorRows.reasoningOnlyNoticeLine(limitWords, true, capped ? `the turn ends here after ${recoveryCount} continuations; the next step is yours` : "the turn ends here"))
+    noted(request, session, "warning", apiErrorRows.reasoningOnlyNoticeLine(limitWords, true, capped ? `the turn ends here after ${recoveryCount} continuations; the next step is yours` : "the turn ends here"))
   }
 
   if (reply.stop == "max_tokens" && chant == null && reasoningOnly == null && refused.length == 0) {
     if (!continuationAdded(state.lastOutputLimitReply, said)) {
-      noted(session, "warning", OUTPUT_LIMIT_STOP_REPEAT)
+      noted(request, session, "warning", OUTPUT_LIMIT_STOP_REPEAT)
     } else if (crew.halted(seat)) {
-      noted(session, "warning", OUTPUT_LIMIT_STOP_BUDGET)
+      noted(request, session, "warning", OUTPUT_LIMIT_STOP_BUDGET)
     } else {
       pushed(request, session, [recovery(providerResultWords.OUTPUT_LIMIT_RECOVERY_TEXT)])
       state.maxOutputTokensRecoveryCount += 1
@@ -153,8 +155,8 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
   if (silentAlone) {
     const empty = judgements.decideEmptyReplyRecovery(state.emptyReplyRecoveryCount)
     if (empty.kind == "continue") {
-      noted(session, "warning", emptyReply.emptyReplyNoticeLine(`asked the model for its answer (retry ${empty.attempt} of ${judgements.EMPTY_REPLY_RECOVERY_LIMIT})`))
       request.history = request.history.slice(0, request.history.length - 1)
+      noted(request, session, "warning", emptyReply.emptyReplyNoticeLine(`asked the model for its answer (retry ${empty.attempt} of ${judgements.EMPTY_REPLY_RECOVERY_LIMIT})`))
       if (lastIsEmptyReplyNudge(request.history)) {
         crew.spoken(session.crew, request.history)
       } else {
@@ -164,23 +166,23 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
       state.stopHookActive = false
       return AGAIN
     }
-    noted(session, "warning", emptyReply.emptyReplyEndedLine(state.emptyReplyRecoveryCount))
+    noted(request, session, "warning", emptyReply.emptyReplyEndedLine(state.emptyReplyRecoveryCount))
   }
 
   if (refused.length > 0) {
     const names = toolCallGate.distinctNames(refused.map(refusal => ({ ...refusal, name: refusal.name == "" ? "unnamed" : refusal.name }))).join(", ")
     const decision = judgements.decideToolCallRefusalRecovery(refused.length, state.toolCallRefusalRecoveryCount)
     if (decision.kind == "continue") {
-      noted(session, "warning", `Tool call refused before execution (${names}) \u{2014} asking the model to correct it (${decision.attempt}/${judgements.TOOL_CALL_REFUSAL_RECOVERY_LIMIT}).`)
+      noted(request, session, "warning", `Tool call refused before execution (${names}) \u{2014} asking the model to correct it (${decision.attempt}/${judgements.TOOL_CALL_REFUSAL_RECOVERY_LIMIT}).`)
       pushed(request, session, [recovery(toolCallGate.toolCallRefusalCorrection(refused))])
       state.toolCallRefusalRecoveryCount += 1
       state.stopHookActive = false
       return AGAIN
     }
-    noted(session, "warning", `Tool call refused before execution (${names}) \u{2014} the model was asked to correct it ${state.toolCallRefusalRecoveryCount} times and could not; the turn ends without an answer.`)
+    noted(request, session, "warning", `Tool call refused before execution (${names}) \u{2014} the model was asked to correct it ${state.toolCallRefusalRecoveryCount} times and could not; the turn ends without an answer.`)
     const lost = toolCallGate.memoryWriteRefusals(refused)
     if (lost.length > 0) {
-      noted(session, "warning", toolCallGate.memoryWriteLostNotice(lost))
+      noted(request, session, "warning", toolCallGate.memoryWriteLostNotice(lost))
     }
     return { kind: "end", status: 1 }
   }
@@ -190,7 +192,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     const last = request.history.length - 1
     request.history[last] = { ...request.history[last], parts: chantGuard.trimChantedReplyParts(request.history[last].parts, chant) }
     if (chanted.kind == "continue") {
-      noted(session, "warning", chantGuard.chantNoticeLine(chant, `asked the model to continue past it (continuation ${chanted.attempt} of ${chantGuard.CHANT_RECOVERY_LIMIT})`))
+      noted(request, session, "warning", chantGuard.chantNoticeLine(chant, `asked the model to continue past it (continuation ${chanted.attempt} of ${chantGuard.CHANT_RECOVERY_LIMIT})`))
       pushed(request, session, [recovery(chantGuard.chantNudgeText(chant))])
       state.chantRecoveryCount += 1
       state.stopHookActive = false
@@ -203,7 +205,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
       chantEnds = "nobody is at this run"
     }
     if (chantEnds != null) {
-      noted(session, "warning", chantGuard.chantNoticeLine(chant, `the reply repeated itself again after the loop notice; the turn is ended (${chantEnds})`))
+      noted(request, session, "warning", chantGuard.chantNoticeLine(chant, `the reply repeated itself again after the loop notice; the turn is ended (${chantEnds})`))
       let fields: Map<string, json.Value> = new Map()
       fields.set("toolUseID", "")
       fields.set("cycle", { kind: "list", list: ["reply"] })
@@ -211,23 +213,23 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
       pushed(request, session, [{ kind: "text", id: "", text: text.wrapInSystemReminder(chantGuard.chantStopText(chant)), meta: true, attachment: "loop_stopped", fields: { kind: "map", map: fields } }])
       return STANDS
     }
-    noted(session, "warning", chantGuard.chantNoticeLine(chant, `the reply repeated itself again after the loop notice; the reply stands, and the loop guard ends no turn without ${loopGuard.LOOP_GUARD_STOP_SETTING}`))
+    noted(request, session, "warning", chantGuard.chantNoticeLine(chant, `the reply repeated itself again after the loop notice; the reply stands, and the loop guard ends no turn without ${loopGuard.LOOP_GUARD_STOP_SETTING}`))
   }
 
   if (chant == null && reasoningOnly == null && reply.stop == "end_turn" && runLeftAlone(seat) && completionEvaluator.announcesNextStep(said)) {
     if (state.announcedStepNudges < ANNOUNCED_STEP_NUDGE_LIMIT) {
       state.announcedStepNudges += 1
-      noted(session, "warning", ANNOUNCED_STEP_NOTICE)
+      noted(request, session, "warning", ANNOUNCED_STEP_NOTICE)
       pushed(request, session, [recovery(providerResultWords.ANNOUNCED_STEP_NUDGE)])
       state.stopHookActive = false
       return AGAIN
     }
-    noted(session, "warning", ANNOUNCED_STEP_AGAIN_NOTICE)
+    noted(request, session, "warning", ANNOUNCED_STEP_AGAIN_NOTICE)
   }
 
   const settled = stopHooks.handleStopHooks(request.history, request.tools, said, state.stopHookActive, turnId, seat)
   for (const note of settled.notes) {
-    noted(session, note.level, note.text)
+    noted(request, session, note.level, note.text)
   }
   for (const line of settled.shown) {
     chat.told(seat, line)

@@ -126,7 +126,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   }
   const request = main.launch(opts)
   const said = prompt != null && prompt.trim() != "" ? prompt : request.message
-  if ((headless && (rowsIn || said != null)) || request.message != null) {
+  if ((headless && (rowsIn || said != null || (commandLine.text(opts, "restoreFiles") != null && (opts.has("resume") || opts.has("continue"))))) || request.message != null) {
     if (worktreeAsk.enabled) {
       const entered = sessionSetup.enterSessionWorktree(filesCwd.getOriginalCwd(), worktreeAsk, true)
       if (entered.refusal != "") {

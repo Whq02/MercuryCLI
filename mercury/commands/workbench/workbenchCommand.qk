@@ -47,7 +47,7 @@ function withDrafts(loaded: savedPromptsStore.Loaded | null): panelParts.Facts u
 
 function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen, random {
   if (!chat.modal({ kind: "workbench", workbench: PromptsPanel.opened(gathered(), "prompts") })) {
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
   }
   return "done"
 }

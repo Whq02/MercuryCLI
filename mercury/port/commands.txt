@@ -26,7 +26,7 @@ src/commands/browser/browserCommand.ts -> mercury/commands/browser/browserComman
 src/commands/browser/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/capabilities/capabilities.tsx -> mercury/commands/capabilities/capabilitiesCommand.qk (NotYet inside)
 src/commands/capabilities/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/cloud/index.ts -> mercury/commands/cloud/cloudVerb.qk (missing: platform/settings/readOnce's withFrozenSettings, so a ci or agent run reads its settings as it goes)
+src/commands/cloud/index.ts -> mercury/commands/cloud/cloudVerb.qk (the cloud verb holds its settings for ci, agent and attach; a /cloud run inside a chat reads them as it goes, wave3/holes/C8-1.qk)
 src/commands/cloud/slash.ts -> mercury/commands/catalogue/commandList.qk (folded: the registration; its call is commands/cloud/panel)
 src/commands/codemode/codemode.ts -> mercury/commands/codemode/codemodeCommand.qk
 src/commands/codemode/index.ts -> mercury/commands/catalogue/commandList.qk (folded)

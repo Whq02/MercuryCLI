@@ -213,7 +213,7 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
   while (runnerPorts.state().settling) {
     clock.sleep(5)
   }
-  mcpClient.awaitLaunch()
+  mcpClient.awaitLaunch(true)
   const live = runnerPorts.state()
   let queue: json.Value[] = []
   let pending: json.Value[] = []
@@ -263,6 +263,9 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
   out.set("skills", { kind: "list", list: loadSkillsDir.skillsRosterOf(filesCwd.getOriginalCwd()) })
   out.set("mcp", { kind: "list", list: mcpRoster() })
   out.set("permissionMode", jsonvalue.text(live.mode))
+  if (processState.isSessionPersistenceDisabled()) {
+    out.set("recordsOff", { kind: "bool", bool: true })
+  }
   const target = live.target
   if (target != null) {
     const sent = seatProjections.effortSentOf(modelEffort.resolveEffortTruth(target, live.effort))

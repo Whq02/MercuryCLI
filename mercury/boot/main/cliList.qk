@@ -11,7 +11,7 @@ function run(command: string, rest: string[], given: Map<string, string[]>): int
     case "health": return verbActions.healthAction(rest)
     case "help": return commandHelp.showCommandHelp(rest.length == 1 && commandLine.helpAsked(rest) ? ["help"] : rest)
     case "host": return hostCommand.hostCommand(rest)
-    case "cloud": return cloudVerb.cloudCommand(rest, cloudVerb.options())
+    case "cloud": return cloudVerb.cloudCommand(rest, { ...cloudVerb.options(), holdSettings: true })
     case "lsp": return subcommands.runGroup(lspVerb.GROUP, rest)
     case "mcp": return subcommands.runGroup(mcp.GROUP, rest)
     case "mcp-server": return subcommands.runAlone(mcpServerVerb.MCP_SERVER, rest)

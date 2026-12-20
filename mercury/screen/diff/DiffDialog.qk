@@ -240,10 +240,10 @@ function press(key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry): Pr
         order = `${ORDER}${action == "diff:copy" ? "copy" : "open"}`
       }
   }
-  if (key.name == "pageup" || key.name == "pagedown") {
-    if (model.viewMode == "list" && files.length > 0) {
-      const page = max(1, diffDialogViews.listRowsOf(geometry))
-      next.selectedPath = files[max(0, min(files.length - 1, now.selectedIndex + (key.name == "pageup" ? -page : page)))].path
+  if (model.viewMode == "list" && files.length > 0) {
+    const target = popupList.usePopupListPaging(key, now.selectedIndex, files.length, diffDialogViews.listRowsOf(geometry))
+    if (target != null) {
+      next.selectedPath = files[target].path
       next.hunkIndex = 0
       next.note = null
     }

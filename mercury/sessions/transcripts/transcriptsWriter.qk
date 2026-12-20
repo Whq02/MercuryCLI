@@ -69,6 +69,10 @@ door function heldRows(record: string): string[] {
 }
 
 door function holdRows(record: string, rows: string[]) uses files, clock {
+  if (processState.isSessionPersistenceDisabled()) {
+    unlanded.delete(record)
+    return
+  }
   const fresh = !unlanded.has(record)
   unlanded.set(record, rows)
   if (fresh) {
@@ -104,7 +108,7 @@ function heldText(record: string): string {
 
 function retryHeld(record: string): int uses files, clock {
   let streak = 1
-  while (heldRows(record).length > 0) {
+  while (heldRows(record).length > 0 && !processState.isSessionPersistenceDisabled()) {
     clock.sleep(Math.min(100 * 2 ** Math.min(streak, 6), 5000))
     let ticket = claimWriter(record)
     while (ticket != 0) {
@@ -134,7 +138,7 @@ function landed(record: string, rows: string[]): bool uses files, clock {
 }
 
 function fault(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
-  if (processState.isSessionPersistenceDisabled()) return ""
+  if (processState.isSessionPersistenceDisabled()) return heldNotes(record, line, fold)
   let ticket = claimWriter(record)
   while (ticket != 0) {
     clock.wait(ticket, clock.NO_DEADLINE)
@@ -145,6 +149,19 @@ function fault(record: string, line: string, fold?: foldResult.FoldResult): stri
   } finally {
     releaseWriter(record)
   }
+}
+
+function heldNotes(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
+  for (const note of line.split("\n")) {
+    if (note == "") continue
+    const text = heldRecords.textOf(record)
+    let tail = tailOf(record, text)
+    const written = recordsOf(tail, text, note, fold) catch {
+      return "the record is damaged"
+    }
+    heldRecords.append(record, written)
+  }
+  return ""
 }
 
 function writeNotes(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
@@ -435,8 +452,11 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       fields.set("turnId", tail.turnId)
       fields.set("quicksilver", entryCodec.value(own))
       out.push(encoded(tail, meta("turn-start", fields), now))
+      const riding = note.riding ?? []
       if (savesInput(note.id, note.parts)) {
-        messagesOf(tail, [{ role: "user", parts: note.parts, id: note.id, at: note.sentAt ?? now }], now, out)
+        messagesOf(tail, [{ role: "user", parts: riding.concat(note.parts), id: note.id, at: note.sentAt ?? now }], now, out)
+      } else if (riding.length > 0) {
+        messagesOf(tail, [{ role: "user", parts: riding, at: note.sentAt ?? now }], now, out)
       }
     case "end":
       messagesOf(tail, note.turns, now, out)
@@ -482,7 +502,7 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
         folds(line, note, past.history, source.prefix ?? null, tail, now, out)
       } else {
         const prefix = note.fromMessageId == null ? null : transcriptsFold.fold(text, note.fromMessageId).prefix
-        folds(line, note, fold.history, prefix ?? null, tail, now, out)
+        folds(line, note, recorded(text, fold.history), prefix ?? null, tail, now, out)
       }
     case "rewound":
       tail.parent = note.turn
@@ -702,6 +722,44 @@ function closeAsksLeftStanding(record: string): int uses files, shell, clock, ra
     }
   }
   return closed
+}
+
+function recorded(text: string, history: dialog.Turn[]): dialog.Turn[] {
+  let results: Map<string, json.Value> = new Map()
+  let anchors: Map<string, dialog.RequestGaugeAnchor> = new Map()
+  for (const raw of text.split("\n")) {
+    if (!raw.includes("\"toolUseResult\"") && !raw.includes("\"contextGauge\"")) {
+      continue
+    }
+    const parsed = json.parse(raw) catch {
+      continue
+    }
+    const row = entryCodec.object(parsed)
+    if (row == null || !transcriptDecode.validLine(raw, parsed)) {
+      continue
+    }
+    const anchor = requestGauge.anchorOf(row.get("contextGauge") ?? null)
+    if (anchor != null) {
+      anchors.set(rowGraph.messageIdOf(row), anchor)
+    }
+    const shaped = row.get("toolUseResult") ?? null
+    const content = rowGraph.messageOf(row).get("content") ?? null
+    if (shaped == null || shaped.kind == "string" || content == null || content.kind != "list") {
+      continue
+    }
+    for (const block of content.list) {
+      if (wirecore.text(block, "type") == "tool_result") {
+        results.set(wirecore.text(block, "tool_use_id"), shaped)
+      }
+    }
+  }
+  return history.map(turn => {
+    if (turn.role == "assistant") {
+      const anchor = turn.contextGauge == null ? anchors.get(turn.id ?? "") : null
+      return anchor == null ? turn : { ...turn, contextGauge: anchor }
+    }
+    return turn.role != "user" ? turn : { ...turn, parts: turn.parts.map(part => part.kind == "result" && results.has(part.id) ? { ...part, toolUseResult: results.get(part.id) ?? null } : part) }
+  })
 }
 
 function folds(line: string, note: transcriptEntries.Note, history: dialog.Turn[], prefix: string[] | null, mut tail: Tail, now: int, mut out: string[]) uses files, shell, random fails json.BadJson | json.Mismatch
@@ -1063,6 +1121,10 @@ function parts(given: dialog.Part[], mut out: string[]) {
         }
         if (p.roadNote == true) {
           out.push(",\"roadNote\":true")
+        }
+        const level = p.level
+        if (level != null) {
+          text("level", level, out)
         }
       case "thinking":
         text("id", p.id, out)

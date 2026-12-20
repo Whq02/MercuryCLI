@@ -55,7 +55,7 @@ function landModel(rec: concourseRecord.ConcourseWorkerRecordV1, model: string, 
     fields.set("model", { kind: "map", map: now })
     seat.lastAnswer = { kind: "map", map: fields }
   }
-  seatState.putSeat(seat)
+  seatState.putHeld(seat)
   roster.patchSeatModel(rec.runnerId, model, signOuts)
   stampOnRecord(rec, model, signOuts)
   seatFacts.publishSeatFacts(rec.runnerId)
@@ -139,7 +139,7 @@ function forwardModel(rec: concourseRecord.ConcourseWorkerRecordV1, model: strin
   const id = runnerConnection.send(rec.runnerId, sessionVerbs.runnerName("setModel"), { kind: "map", map: params })
   let seat = seatState.seatOf(rec.runnerId)
   seat.heldModel = { requestId: id, value: model }
-  seatState.putSeat(seat)
+  seatState.putHeld(seat)
   const reply = seatDoor.awaitSeat(rec.runnerId, id, sessionVerbs.runnerName("setModel"), action, seatDoor.SEAT_VERB_ANSWER_DEADLINE_MS)
   if (seatDoor.runnerAnswered(reply)) {
     seatFacts.requestSessionFacts(rec.runnerId, true)
@@ -157,7 +157,7 @@ function forwardModel(rec: concourseRecord.ConcourseWorkerRecordV1, model: strin
   const heldModel = seat.heldModel
   if (heldModel != null && heldModel.requestId == id) {
     seat.heldModel = null
-    seatState.putSeat(seat)
+    seatState.putHeld(seat)
   }
   if (!reply.ok && !word.silent) {
     if (parked) {

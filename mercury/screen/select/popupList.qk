@@ -1,5 +1,21 @@
 const POPUP_PAGE_HINT = "pgup/pgdn page"
 
+const ROW_ACTION = "listrow "
+
+function action(index: int): string {
+  return `${ROW_ACTION}${index}`
+}
+
+function row(text: string, index: int, width: int): string {
+  return index < 0 || text == "" ? text : click.bare(compositor.fit(text, width), action(index))
+}
+
+function clicked(key: keys.Key, total: int): int | null {
+  if (key.name != "mouse" || !key.text.startsWith(ROW_ACTION)) return null
+  const index = parseInt(key.text.slice(ROW_ACTION.length)) ?? -1
+  return index >= 0 && index < total ? index : null
+}
+
 function popupListWindow(total: int, cursor: int, rows: int): paneWindow.PaneWindow {
   return paneWindow.paneWindow(total, cursor, max(1, rows))
 }
@@ -7,7 +23,7 @@ function popupListWindow(total: int, cursor: int, rows: int): paneWindow.PaneWin
 function popupListMotion(key: keys.Key, cursor: int, total: int, rows: int): int | null {
   const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
   if (action == null) {
-    return null
+    return clicked(key, total)
   }
   const origin = cursor < 0 && action == "movePrevious" ? total : cursor
   return navSemantics.applyNavMotion(action, origin, total, 1, max(1, rows))
@@ -28,7 +44,7 @@ function PopupListViewport(body: string[], width: int, above: int, below: int): 
 
 function usePopupListNavigation(key: keys.Key, cursor: int, total: int, rows: int, pagesOnly: bool): int | null {
   if (pagesOnly && key.name != "pageup" && key.name != "pagedown") {
-    return null
+    return clicked(key, total)
   }
   return popupListMotion(key, cursor, total, rows)
 }

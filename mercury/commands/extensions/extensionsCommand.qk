@@ -30,7 +30,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
   const section: "installed" | "sources" = route.kind == "board" ? route.section : "installed"
   const s = extensionBoardActions.routed(ExtensionsBoard.opened(section, extensionBoardActions.heldFacts(), extensionBindings.resolveExtensionsBindings(), extensionBoardActions.busy()), route)
   if (!chat.modal({ kind: "extensions", extensions: s })) {
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
   }
   return "done"
 }

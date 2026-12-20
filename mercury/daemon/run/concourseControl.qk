@@ -34,7 +34,7 @@ function unknownControlActionError(): string {
     }
   }
   for (const action of all) {
-    if (!advertised.includes(action) && action != sessionVerbs.daemonAction("mcpAction") && action != sessionVerbs.daemonAction("mcpTools") && action != sessionVerbs.daemonAction("slackChannels") && action != sessionVerbs.daemonAction("typing")) {
+    if (!advertised.includes(action) && action != sessionVerbs.daemonAction("mcpAction") && action != sessionVerbs.daemonAction("mcpTools") && action != sessionVerbs.daemonAction("typing")) {
       advertised.push(action)
     }
   }
@@ -269,9 +269,6 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     }
     return seated(seatVerbs.actOnSessionMcp(sessionId, protocol.text(asked.map, "name"), protocol.text(asked.map, "action")))
   }
-  if (action == sessionVerbs.daemonAction("slackChannels")) {
-    return seated(seatVerbs.slackChannels(sessionId, protocol.text(raw, "query")))
-  }
   if (action == sessionVerbs.daemonAction("mcpTools")) {
     const server = protocol.text(raw, "mcpServer")
     if (server == "") {
@@ -326,6 +323,9 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
   }
   if (action == sessionVerbs.daemonAction("sessionFacts")) {
     return seated(seatVerbs.refreshSessionFacts(sessionId))
+  }
+  if (action == sessionVerbs.daemonAction("sessionRecord")) {
+    return seated(seatVerbs.readSessionRecord(sessionId, protocol.text(raw, "path").slice(0, 4096), protocol.number(raw, "from") ?? 0))
   }
   if (sessionVerbs.agentVerbKey(action) != "") {
     const agentId = protocol.text(raw, "agentId").slice(0, 128)

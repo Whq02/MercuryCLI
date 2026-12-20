@@ -814,6 +814,21 @@ function getSkillToolCommands(cwd: string): Skill[] uses files, shell {
   return out
 }
 
+function slashCommandToolSkills(cwd: string): Skill[] uses files, shell {
+  let out: Skill[] = []
+  let names: Set<string> = new Set()
+  for (const skill of skillCommands(cwd)) {
+    if (names.has(skill.name) || !skill.userInvocable || (!skill.hasUserSpecifiedDescription && skill.whenToUse == null)) {
+      continue
+    }
+    if (skill.loadedFrom == "skills" || skill.loadedFrom == "extension" || skill.loadedFrom == "bundled" || skill.disableModelInvocation) {
+      names.add(skill.name)
+      out.push(skill)
+    }
+  }
+  return out
+}
+
 function skillsRosterOf(cwd: string): json.Value[] uses files, shell {
   const builtin = commands.builtInCommandNames()
   let rows: json.Value[] = []

@@ -18,7 +18,8 @@ type Flow = {
   blocks: Map<int, int>,
   carriers: Map<int, int>,
   arguments: Map<int, int>,
-  lent: Map<int, bool>
+  lent: Map<int, bool>,
+  lends: int[]
 }
 
 function carries(mut flow: Flow, to: int, from: int) {
@@ -57,6 +58,8 @@ function sent(t: schema.Tree, mut flow: Flow, call: int, at: int): int {
     if (closures.shared(t, param) && t.nodes[arg].tag == tag.NAME && t.nodes[arg].ref >= 0) {
       const actual = t.nodes[arg].ref
       flow.lent.set(actual, true)
+      flow.lends.push(param)
+      flow.lends.push(actual)
       carries(flow, t.nodes.length + param, t.nodes.length + actual)
     }
     return LEAVES
@@ -142,14 +145,15 @@ function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, region
 }
 
 function frames(mut t: schema.Tree, b: schema.Table) {
-  if (!t.sharing || t.arrows.length == 0) {
+  if (!t.sharing && t.shared.size == 0 || t.arrows.length == 0) {
     return
   }
-  let flow: Flow = { sources: new Map(), incoming: [], out: [], owners: new Map(), terminal: new Map(), region: new Map(), used: new Map(), madeAt: new Map(), blocks: new Map(), carriers: new Map(), arguments: new Map(), lent: new Map() }
+  let flow: Flow = { sources: new Map(), incoming: [], out: [], owners: new Map(), terminal: new Map(), region: new Map(), used: new Map(), madeAt: new Map(), blocks: new Map(), carriers: new Map(), arguments: new Map(), lent: new Map(), lends: [] }
   for (const root of b.functions) {
     trace(t, flow, root, t.nodes[root].kids[3], LEAVES, root, root, root, false)
   }
   let users: Map<int, int[]> = new Map()
+  let kept: int[] = []
   for (const arrow of t.arrows) {
     if (t.nodes[arrow].ty == 0) {
       continue
@@ -160,6 +164,7 @@ function frames(mut t: schema.Tree, b: schema.Table) {
       }
       if (t.nodes[decl].tag == tag.MUT_PARAM) {
         carries(flow, arrow, t.nodes.length + decl)
+        kept.push(decl)
       }
       if (flow.owners.has(decl)) {
         const known = users.get(decl)
@@ -183,6 +188,17 @@ function frames(mut t: schema.Tree, b: schema.Table) {
           flow.out.push(from)
         }
       }
+    }
+  }
+  const fixed = rooted(t, flow.lends)
+  for (const decl of flow.lent.keys()) {
+    if (far.has(t.nodes.length + decl) && fixed.has(decl)) {
+      t.cells.set(decl, closures.LENT)
+    }
+  }
+  for (const param of kept) {
+    if (far.has(t.nodes.length + param) && !fixed.has(param)) {
+      t.cells.set(param, closures.HELD)
     }
   }
   for (const decl of flow.owners.keys()) {
@@ -217,6 +233,28 @@ function frames(mut t: schema.Tree, b: schema.Table) {
       }
     }
   }
+}
+
+function rooted(t: schema.Tree, lends: int[]): Map<int, bool> {
+  let fixed: Map<int, bool> = new Map()
+  for (let i = 0; i < lends.length; i += 2) {
+    const kind = t.nodes[lends[i + 1]].tag
+    if (kind != tag.LET_DECL && kind != tag.CONST_DECL && kind != tag.PARAM && kind != tag.MUT_PARAM && kind != tag.FOR_OF) {
+      fixed.set(lends[i], true)
+    }
+  }
+  let grew = fixed.size > 0
+  while (grew) {
+    grew = false
+    for (let i = 0; i < lends.length; i += 2) {
+      if (fixed.has(lends[i]) != fixed.has(lends[i + 1])) {
+        fixed.set(lends[i], true)
+        fixed.set(lends[i + 1], true)
+        grew = true
+      }
+    }
+  }
+  return fixed
 }
 
 function freshToken(t: schema.Tree, id: int, path: int[]): bool {

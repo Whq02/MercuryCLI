@@ -765,7 +765,7 @@ function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: comp
   const remaining = quiet ? 0 : max(0, deadline - clock.now())
   if (inSequence && factsOwed(input)) {
     if (remaining > 0) {
-      fastRoad.settledObservation(driver, { app: ready.value, tree: plan.beforeTree }, remaining, false)
+      desktopTransport.pause(remaining)
     }
     call.run.result = act.words
     return finish(call)

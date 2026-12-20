@@ -18,6 +18,24 @@ type ErrorClass = "model" | "auth" | "billing" | "rate_limit" | "invalid_request
 
 const ERROR_CLASSES: ErrorClass[] = ["model", "auth", "billing", "rate_limit", "invalid_request", "server", "output_limit", "context_overflow", "context_limit", "image", "refill_breaker", "idle_timeout", "cut", "internal", "option", "command", "hook", "load", "interrupt", "turn_limit", "budget_limit", "time_limit", "schema_unmet", "loop_stopped", "blocked"]
 
+function errorClassOf(error: string): ErrorClass {
+  switch (error) {
+    case "authentication_failed":
+      return "auth"
+    case "billing_error":
+      return "billing"
+    case "rate_limit":
+      return "rate_limit"
+    case "invalid_request":
+      return "invalid_request"
+    case "server_error":
+      return "server"
+    case "max_output_tokens":
+      return "output_limit"
+  }
+  return "model"
+}
+
 const HOOK_ENDING_CLASSES = ["cancelled", "timed_out", "exit", "spawn", "answer"]
 
 const TOOL_WITHHELD_CODE = "tool_withheld"

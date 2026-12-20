@@ -11,7 +11,7 @@ function call(command: commands.Command, chatting: chat.Chatting): processSlashC
   const empty: agentDefinition.AgentDefinitionsResult = { activeAgents: [], allAgents: [], failedFiles: [] }
   const studio = AgentStudio.start(cwd, useAgentsChange.reloadAgentDefinitions(cwd, empty, false), sessionTools(), chatting.selector, chatting.effort, crewmateDefaults.defaultCrewmateModel(), chat.sovereignConsent(), agentStore.listAgentTrash())
   if (!chat.modal({ kind: "agents", agents: studio })) {
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
   }
   return "done"
 }

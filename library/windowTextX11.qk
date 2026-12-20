@@ -5,7 +5,7 @@ door function cairo(name: string): int uses shell fails system.Missing {
 door function paint(frame: canvas.Frame | null, text: string, font: canvas.Font, label: canvas.Label | null): float uses shell fails system.Missing {
   const surface = frame == null ? system.call(cairo("image_surface_create"), "ppp>p", [0, 1, 1]) : system.call(cairo("image_surface_create_for_data"), "ppppp>p", [frame.pixels, 0, frame.width, frame.height, frame.width * 4])
   const context = system.call(cairo("create"), "p>p", [surface])
-  const name = windowNative.bytes("sans-serif")
+  const name = windowNative.bytes(font.mono == true ? "monospace" : "sans-serif")
   system.call(cairo("select_font_face"), "pppp>v", [context, name, 0, font.weight >= 0.2 ? 1 : 0])
   system.release(name)
   if (frame != null) { system.call(cairo("scale"), "pdd>v", [context], [frame.scale, frame.scale]) }

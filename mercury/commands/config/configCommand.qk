@@ -70,7 +70,7 @@ function call(command: commands.Command, chatting: chat.Chatting): processSlashC
   localWindow.readLocalWindowSettings()
   Config.opened(facts(chatting, config), config, useMercuryTokens.themeSetting(), LocalServer.opened())
   if (!chat.popup(Config.request())) {
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
     return "done"
   }
   Config.watch()

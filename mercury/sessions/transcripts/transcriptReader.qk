@@ -48,12 +48,7 @@ function empty(): Past {
 
 function recordText(record: string): string | null uses files fails files.NotFound | files.Denied {
   if (!processState.isSessionPersistenceDisabled()) return files.notes(record)
-  try {
-    const view = files.notesFrom(record, 0)
-    return view.text
-  } catch (e: NotFound) {
-    return ""
-  }
+  return heldRecords.textOf(record)
 }
 
 function opened(record: string): string | null uses files, shell, screen, clock, random {

@@ -25,7 +25,7 @@ function made(t: schema.Tree, id: int): bool {
   const ref = t.nodes[id].ref
   switch (t.nodes[id].tag) {
     case tag.NAME:
-      return ref >= 0 && (t.nodes[ref].m & 15) == builtin.FOUND
+      return ref >= 0 && (t.nodes[ref].m & 15) == builtin.FOUND || t.nodes[id].target.startsWith("json.t")
     case tag.MEMBER:
       return t.nodes[id].target.startsWith("json.t")
     case tag.OPTIONAL_MEMBER:

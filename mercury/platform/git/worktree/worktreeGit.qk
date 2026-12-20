@@ -4,7 +4,7 @@ type GitRun = { code: int, stdout: string, stderr: string }
 
 function runProgram(argv: string[], cwd: string, env: Map<string, string>, timeout: int, input: string): GitRun uses files, shell {
   try {
-    const child = shell.start(`cd ${shellQuote.quoteOne(cwd)} && ${shellQuote.quote(argv)}`, { env })
+    const child = shell.start(argv, { cwd, env })
     if (input != "") {
       shell.write(child, input)
     }

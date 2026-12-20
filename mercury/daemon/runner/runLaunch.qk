@@ -64,8 +64,67 @@ function booted(given: Map<string, string[]>, chosen: Chosen | null): int uses f
   return 0
 }
 
+const NO_CLAIM_ON_THE_ROWS_DOOR = "run was started as a session worker (MERCURY_CONCOURSE_WORKER=1) with no session named, so it waits for a session/claim, and a claim arrives only on the wire of"
+
+function claimlessRowsDoor(given: Map<string, string[]>): string uses shell {
+  if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" || given.has("sessionId") || given.has("continue") || given.has("resume")) return ""
+  const name = product.binaryName()
+  return `${name} ${NO_CLAIM_ON_THE_ROWS_DOOR} ${name} runner: name the session with --session-id, --continue or --resume, or unset MERCURY_CONCOURSE_WORKER`
+}
+
+function badOptions(given: Map<string, string[]>, prompt: string | null): string {
+  if (commandLine.text(given, "restoreFiles") == null) return ""
+  if (!given.has("resume")) return "--restore-files requires --resume"
+  return prompt != null && prompt.trim() != "" ? "--restore-files is a standalone operation and cannot be combined with a prompt" : ""
+}
+
+function messageTypeOf(record: string, id: string): string uses files, clock {
+  let found = ""
+  historyParts.historyLinesBackwards(record, line => {
+    for (const row of transcriptDecode.decodeTranscriptBuffer(line).entries) {
+      if (rowGraph.uuidOf(row) == id) {
+        found = rowGraph.typeOf(row)
+        return true
+      }
+    }
+    return false
+  }) catch {
+    return ""
+  }
+  return found
+}
+
+function restoredAlone(record: string, id: string): int uses files, shell, screen, clock, random {
+  const kind = messageTypeOf(record, id)
+  if (kind != "user") {
+    const message = kind == "assistant" || kind == "attachment" || kind == "system"
+    screen.error(`Cannot rewind files to ${id}: ${message ? "the target is not a user message (file snapshots are only taken at user messages)" : "no message with that uuid exists in the loaded session"}`)
+    return 1
+  }
+  if (!fileHistory.fileHistoryEnabled()) {
+    screen.error("File rewinding is not enabled.")
+    return 1
+  }
+  if (!fileHistory.fileHistoryCanRestore(id)) {
+    screen.error("No file checkpoint found for this message.")
+    return 1
+  }
+  const result = controlHandlers.restoreFiles(id, { dryRun: false, ownerKey: `rewind:${id}`, seat: "", filePath: null, undo: false }, "")
+  if (!result.ok) {
+    screen.error(`Failed to rewind: ${result.detail}`)
+    return 1
+  }
+  screen.print(`Rewound files to message ${id}`)
+  return 0
+}
+
 function rows(given: Map<string, string[]>, prompt: string | null, record: string, resumeOf: string | null, chosen: Chosen | null): int uses files, shell, screen, network, clock, random, secrets, memory {
   startupProfiler.profileCheckpoint("run_session_open")
+  const bad = badOptions(given, prompt)
+  if (bad != "") {
+    screen.error(bad)
+    return 1
+  }
   if (retentionSweep.transcriptWritingOff()) {
     processState.setSessionPersistenceDisabled(true)
   }
@@ -80,6 +139,11 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   const refused = booted(given, chosen)
   if (refused != 0) {
     return refused
+  }
+  const claimless = claimlessRowsDoor(given)
+  if (claimless != "") {
+    screen.error(claimless)
+    return 2
   }
   runtimePosture.markSessionPosture("run")
   const sid = transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId()
@@ -100,6 +164,10 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
     if (unusable != 0) {
       return unusable
     }
+    const restoring = commandLine.text(given, "restoreFiles")
+    if (restoring != null) {
+      return restoredAlone(record, restoring)
+    }
   }
   startupProfiler.profileCheckpoint("run_hooks")
   sessionStart.runSessionStartHooks(resumeOf != null ? "resumed" : "new", sid, runnerPorts.state().selector)
@@ -114,7 +182,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   const input = commandLine.text(given, "input") == "rows"
   processState.setHeadlessOneShot(!input)
   if (prompt != null && prompt.trim() != "") {
-    runnerPorts.enqueue({ id: "", kind: "input", input: operatorInput.prompt(prompt), parts: [dialog.text(prompt)], priority: "", at: clock.now(), literal: said != null && prompt == said })
+    runnerPorts.enqueue({ id: uuid.randomUUID(), kind: "input", input: operatorInput.prompt(prompt), parts: [dialog.text(prompt)], priority: "", at: clock.now(), literal: said != null && prompt == said })
   }
   if (!input) {
     runnerPorts.closeInput()
@@ -146,7 +214,7 @@ function startSessionServices() uses files, network, shell, clock, random, secre
 }
 
 function runLaunch(given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
-  processState.setSessionPersistenceDisabled(commandLine.on(given, "ephemeral"))
+  processState.setSessionPersistenceDisabled(commandLine.on(given, "ephemeral") || retentionSweep.transcriptWritingOff())
   const mcpRefused = mcpConfigs.resolveMcpConfigs(given)
   if (mcpRefused != null) {
     screen.error(mcpRefused.message)
@@ -209,6 +277,8 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
   runnerMethods.bindRunnerMethods(p)
   structuredIO.open(p)
   const status = turnDriver.drive(p)
+  const record = runnerPorts.state().record
+  lineage.close(status, record == "" ? "" : transcriptReader.past(record).title, clock.now())
   engineSession.endAll()
   dapActor.reap()
   lspActor.reap()

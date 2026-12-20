@@ -108,6 +108,14 @@ function retainCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
   let shown: Map<string, json.Value> = new Map()
   shown.set("stored", { kind: "int", int: stored })
   shown.set("refused", { kind: "int", int: refusedCount })
+  let conflicts: json.Value[] = []
+  for (const outcome of outcomes) {
+    const notice = outcome.conflict
+    if (outcome.status == "refused" && notice != null) {
+      conflicts.push({ kind: "string", string: notice })
+    }
+  }
+  shown.set("conflicts", { kind: "list", list: conflicts })
   if (pinnedItemStored(items, outcomes)) {
     const landed = mnemeMaintenance.runDueMaintenance("retain", false)
     shown.set("shelf", { kind: "bool", bool: landed.consolidated })
@@ -241,27 +249,48 @@ function correctCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
   }
   const verb = op == "retract" ? "unpinned and struck" : "corrected"
   if (!outcome.ok && outcome.code == "user-kept-rule") {
-    return reply(use, joined({ today: outcome.message, text: outcome.message }, followed), false)
+    return correctReply(use, joined({ today: outcome.message, text: outcome.message }, followed), false, outcome)
   }
   if (outcome.ok && outcome.draft) {
     const newId = outcome.newId
     const replacedBy = outcome.replacedBy
     const tail = newId != null ? resultText.format(recallResultWords.REPLACED_DRAFT, [["newId", newId]]) : replacedBy != null ? resultText.format(recallResultWords.SUPERSEDED_DRAFT, [["replacedBy", `${replacedBy}`]]) : recallResultWords.REMOVED_DRAFT
     const message: resultText.Pair = { today: resultText.fill(recallResultWords.PENDING.today, [["op", op], ["id", outcome.targetId], ["tail", tail.today]]), text: resultText.fill(recallResultWords.PENDING.text, [["op", op], ["id", outcome.targetId], ["tail", tail.text]]) }
-    return reply(use, joined(message, ruleAnswerWords(outcome.via, verb, false)), false)
+    return correctReply(use, joined(message, ruleAnswerWords(outcome.via, verb, false)), false, outcome)
   }
   if (outcome.ok) {
     const message = resultText.format(recallResultWords.SAVED, [["op", op], ["old", `${outcome.targetSeq}`], ["new", `${outcome.newSeq}`], ["slug", outcome.slug]])
-    return reply(use, joined(joined(message, ruleAnswerWords(outcome.via, verb, true)), followed), false)
+    return correctReply(use, joined(joined(message, ruleAnswerWords(outcome.via, verb, true)), followed), false, outcome)
   }
   const message = `${op} refused (${outcome.code}): ${outcome.message}`
-  return reply(use, joined({ today: message, text: message }, followed), true)
+  return correctReply(use, joined({ today: message, text: message }, followed), true, outcome)
+}
+
+function correctReply(use: tool.Use, words: resultText.Pair, failed: bool, outcome: memoryVerbs.CorrectOutcome): dialog.Part {
+  let shown: Map<string, json.Value> = new Map()
+  shown.set("op", { kind: "string", string: outcome.op })
+  shown.set("ok", { kind: "bool", bool: outcome.ok })
+  shown.set("draft", { kind: "bool", bool: outcome.draft })
+  shown.set("targetSeq", { kind: "int", int: outcome.targetSeq })
+  shown.set("newSeq", { kind: "int", int: outcome.newSeq })
+  shown.set("targetId", { kind: "string", string: outcome.targetId })
+  const newId = outcome.newId
+  shown.set("newId", newId == null ? null : { kind: "string", string: newId })
+  shown.set("code", { kind: "string", string: outcome.code })
+  const conflict = outcome.conflict
+  if (conflict != null) {
+    shown.set("conflict", { kind: "string", string: conflict })
+  }
+  return { ...reply(use, words, failed), toolUseResult: { kind: "map", map: shown } }
 }
 
 function recallOnly(use: tool.Use, reason: string, hits: memoryVerbs.RecallHit[]): dialog.Part uses files {
   const lines = hits.map(hit => `- [${hit.id}] ${memoryEvidence.recordGrade(hit.id, hit.signature, hit.dir)} (${hit.label}) ${hit.preview}`).join("\n")
   const words = resultText.format(recallResultWords.NO_SYNTHESIS, [["reason", reason]])
-  return reply(use, joined(words, lines == "" ? recallResultWords.NO_RECALL : { today: lines, text: lines }), false)
+  let shown: Map<string, json.Value> = new Map()
+  shown.set("mode", { kind: "string", string: "recall-only" })
+  shown.set("degradedReason", { kind: "string", string: reason })
+  return { ...reply(use, joined(words, lines == "" ? recallResultWords.NO_RECALL : { today: lines, text: lines }), false), toolUseResult: { kind: "map", map: shown } }
 }
 
 function reflectCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
@@ -306,5 +335,13 @@ function reflectCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
   if (own != null) {
     mnemeFootnotes.confirmCitedFacts(answer, own, clock.now())
   }
-  return dialog.result(use.id, `${memoryEvidence.gradeLines(answer, "[memory synthesis \u{b7} unverified]")}\n\n[cited: ${cited.join(", ")}]`, false)
+  let shown: Map<string, json.Value> = new Map()
+  shown.set("mode", { kind: "string", string: "synthesis" })
+  shown.set("answer", { kind: "string", string: answer })
+  let citedIds: json.Value[] = []
+  for (const id of cited) {
+    citedIds.push({ kind: "string", string: id })
+  }
+  shown.set("citedIds", { kind: "list", list: citedIds })
+  return { ...dialog.result(use.id, `${memoryEvidence.gradeLines(answer, "[memory synthesis \u{b7} unverified]")}\n\n[cited: ${cited.join(", ")}]`, false), toolUseResult: { kind: "map", map: shown } }
 }

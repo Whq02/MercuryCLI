@@ -48,7 +48,7 @@ function call(args: string, command: commands.Command): processSlashCommand.Answ
   McpPopup.keep(McpPopup.opened(token, session, flagRegistry.flagEnabled("MERCURY_COORDINATION_MCP")))
   if (!chat.commandPopped(true)) {
     lowered(token)
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
   }
   return "done"
 }

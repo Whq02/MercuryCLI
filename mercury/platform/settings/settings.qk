@@ -10,7 +10,12 @@ type Stamp = { path: string, seen: string }
 let mergedCache: Parsed | null = null
 let mergedStamps: Stamp[] = []
 let watcherTrusted = false
+let cacheGeneration = 0
 cache(32) let parsedFiles: Map<string, Parsed> = new Map()
+let held = false
+cache(32) let heldFiles: Map<string, Parsed> = new Map()
+cache(16) let heldSources: Map<string, json.Value> = new Map()
+let heldMerged: Parsed | null = null
 
 function homePin(): string | null uses shell {
   const pin = shell.env("QUICKSILVER_CONFIG_DIR") ?? ""
@@ -132,6 +137,16 @@ function settingsFromText(filePath: string, raw: string): Parsed uses files, she
 }
 
 function parseSettingsFile(filePath: string): Parsed uses files, shell {
+  const holding = heldFile(filePath)
+  if (holding != null) {
+    return holding
+  }
+  const parsed = readSettingsFile(filePath)
+  holdFile(filePath, parsed)
+  return parsed
+}
+
+function readSettingsFile(filePath: string): Parsed uses files, shell {
   let raw = ""
   try {
     raw = files.read(filePath)
@@ -146,6 +161,44 @@ function parseSettingsFile(filePath: string): Parsed uses files, shell {
   const parsed = settingsFromRead(filePath, raw)
   keepParsedFile(key, parsed)
   return parsed
+}
+
+door function heldFile(filePath: string): Parsed | null {
+  return held ? heldFiles.get(filePath) : null
+}
+
+door function holdFile(filePath: string, parsed: Parsed) {
+  if (held) {
+    heldFiles.set(filePath, parsed)
+  }
+}
+
+door function sourceHeld(source: string): bool {
+  return held && heldSources.has(source)
+}
+
+door function heldSource(source: string): json.Value {
+  return heldSources.get(source) ?? null
+}
+
+door function holdSource(source: string, value: json.Value) {
+  if (held && !heldSources.has(source)) {
+    heldSources.set(source, value)
+  }
+}
+
+door function heldSettings(): Parsed | null {
+  return held ? heldMerged : null
+}
+
+door function holdSettings(merged: Parsed) {
+  if (held && heldMerged == null) {
+    heldMerged = merged
+  }
+}
+
+door function holdFromNowOn() {
+  held = true
 }
 
 door function parsedFile(key: string): Parsed | null {
@@ -254,6 +307,15 @@ function validInlineFlagSettings(): json.Value uses files, shell {
 }
 
 function getSettingsForSource(source: settingSources.SettingSource): json.Value uses files, shell {
+  if (sourceHeld(source)) {
+    return heldSource(source)
+  }
+  const value = readSettingsForSource(source)
+  holdSource(source, value)
+  return value
+}
+
+function readSettingsForSource(source: settingSources.SettingSource): json.Value uses files, shell {
   if (source == "policySettings") {
     return selectPolicySettings().settings
   }
@@ -328,20 +390,31 @@ door function trustedMerged(): Parsed | null {
   return watcherTrusted ? mergedCache : null
 }
 
+door function watchedGeneration(): int {
+  return watcherTrusted ? cacheGeneration : -1
+}
+
 door function resetSettingsCache() {
+  cacheGeneration += 1
   mergedCache = null
   mergedStamps = []
   parsedFiles = new Map()
 }
 
 function getSettingsWithErrors(): Parsed uses files, shell {
+  const holding = heldSettings()
+  if (holding != null) {
+    return holding
+  }
   const trusted = trustedMerged()
   if (trusted != null) {
+    holdSettings(trusted)
     return trusted
   }
   const stamps = freshStamps()
   const cached = cachedMerged(stamps)
   if (cached != null) {
+    holdSettings(cached)
     return cached
   }
   let settings = emptyMap()
@@ -378,6 +451,7 @@ function getSettingsWithErrors(): Parsed uses files, shell {
   }
   const merged = { settings, errors }
   keepMerged(stamps, merged)
+  holdSettings(merged)
   return merged
 }
 

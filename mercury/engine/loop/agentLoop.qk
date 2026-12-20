@@ -85,6 +85,8 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       if (oversized != null) {
         request.history.push({ role: "assistant", parts: [dialog.text(apiErrorRows.getImageTooLargeErrorMessage(processState.getIsNonInteractiveSession()))], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true })
         crew.spoken(session.crew, request.history)
+        turn.error = project.outcomeError("The turn failed: an image in the conversation could not be sent to the model (too large, or it could not be resized)", "image")
+        if (session.crew.name == crew.LEAD) runnerPorts.recordFailure(turn.error)
         ended.reason = "image_error"
         return 1
       }
@@ -139,25 +141,30 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         }
         if (partial.length > 0) {
           request.history.push({ role: "assistant", parts: partial, at: clock.now(), stop: received.stop })
+          if (session.crew.name == crew.LEAD) {
+            runnerRows.continuing(partial, clock.now())
+          }
         }
         if (crew.halted(request.seat ?? "")) {
           request.history.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(request.seat ?? "")), false))], at: clock.now() })
           crew.spoken(session.crew, request.history)
           return 130
         }
-        if (partial.length > 0 && apiErrorRows.isContinuableStreamFaultText(fault.message) && streamFaultRecovered(request, session, state, partial, fault.message)) {
+        const stopped = partial.length > 0 && apiErrorRows.isContinuableStreamFaultText(fault.message) ? streamFaultStopped(request, session, state, partial, fault.message) : null
+        if (stopped == "") {
           continue
         }
         if (session.crew.name != crew.LEAD) {
           crewmateLifecycle.remember(session.crew.name, crewmatePause.pauseOf(fault, request.model, clock.now()))
         }
-        if (session.crew.name != crew.LEAD || !chat.screened()) {
-          crew.failed(session.crew, fault.message)
-        }
-        const errorClass = fault.error ?? (fault.kind == "auth" ? "authentication_failed" : "unknown")
+        const errorClass = turnSettle.assistantError(target, fault)
+        turn.error = turnSettle.modelFailure(target, fault, errorClass)
+        turnSettle.reportFailure(session.crew, fault.message, turn.error)
         request.history.push({ role: "assistant", parts: [dialog.text(fault.error != null || apiErrorPrefix.startsWithApiErrorPrefix(fault.message) ? fault.message : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${fault.message}`)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true, error: errorClass, mediaRefusal: fault.mediaRefusal, imageSidePx: fault.imageSidePx ?? requestImages.statedManyImageLimit(fault.said ?? fault.message) })
+        if (stopped != null) {
+          noToolReply.noted(request, session, "warning", stopped)
+        }
         crew.spoken(session.crew, request.history)
-        turn.error = fault.message
         ended.reason = "model_error"
         return 1
       }
@@ -333,7 +340,7 @@ function refreshedTools(request: dialog.Request): dialog.Tool[] uses files, shel
   return tools.catalogue(request.model, "")
 }
 
-function streamFaultRecovered(mut request: dialog.Request, session: chat.Session, mut state: turnState.TurnState, partial: dialog.Part[], faultText: string): bool uses files, shell, screen, clock {
+function streamFaultStopped(mut request: dialog.Request, session: chat.Session, mut state: turnState.TurnState, partial: dialog.Part[], faultText: string): string uses files, shell, screen, clock {
   const said = noToolReply.replyTextOf(partial)
   const now = clock.now()
   const startedAt = state.streamFaultStartedAtMs ?? now
@@ -343,9 +350,6 @@ function streamFaultRecovered(mut request: dialog.Request, session: chat.Session
   if (decision.kind == "continue") {
     const cut = request.history.length - 1
     request.history[cut] = { ...request.history[cut], stop: "stream_cut", recoveryLine: `Continued after ${decision.attempt} stream cut${decision.attempt == 1 ? "" : "s"} \u{b7} context sent again`, recoveryDetail: apiErrorRows.streamFaultNoticeLine(faultText, `asked the model to continue from where it stopped (continuation ${decision.attempt})`) }
-    if (session.crew.name == crew.LEAD) {
-      runnerRows.continuing(partial, now)
-    }
     let parts: dialog.Part[] = []
     for (const words of apiErrorRows.streamFaultRecoveryContent(said)) {
       parts.push(noToolReply.recovery(words))
@@ -354,12 +358,11 @@ function streamFaultRecovered(mut request: dialog.Request, session: chat.Session
     state.streamFaultRecoveryCount += 1
     state.streamFaultNoProgressCount = noProgressStreak
     state.stopHookActive = false
-    return true
+    return ""
   }
   const count = state.streamFaultRecoveryCount
   const why = decision.why == "budget" ? " (patience budget spent)" : decision.why == "limit" ? " (the most for one reply)" : ""
-  noToolReply.noted(session, "warning", apiErrorRows.streamFaultNoticeLine(faultText, `stopped after ${count} continuation${count == 1 ? "" : "s"}${why}; the reply so far stands`))
-  return false
+  return apiErrorRows.streamFaultNoticeLine(faultText, `stopped after ${count} continuation${count == 1 ? "" : "s"}${why}; the reply so far stands`)
 }
 
 function boundPrefixRow(request: dialog.Request): dialog.Part | null uses files, shell, random {

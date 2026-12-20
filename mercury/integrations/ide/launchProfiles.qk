@@ -13,12 +13,15 @@ const ATTACH_FIELDS = ["name", "type", "request", "connect", "port", "host", "ad
 const ENV_LINE = regex.compile("^(?:export\\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\\s*=\\s*(.*)$", "")
 const LINE_BREAK = regex.compile("\\r?\\n", "")
 const DIGITS = regex.compile("^\\d+$", "")
+const BLEND_PROFILE_FILE_CAP = 10
+const BLENDER_ORDER_NOTE = "blender arguments execute IN ORDER (output is set before the frame renders \u{2014} reversed, the render lands in the wrong place); runs are yours to start: these profiles are printed, never run for you (the Blender tool starts Blender itself, with no window)."
+const BLENDER_HERMETIC_NOTE = "hermetic run: --factory-startup skips the user startup.blend; --python-exit-code 1 makes a raised Python exception exit 1 (zero disables \u{2014} the doc string). Runs are yours to start."
 
-type LaunchProfileSource = "vscode" | "python-tests" | "cmake" | "runners"
+type LaunchProfileSource = "vscode" | "python-tests" | "cmake" | "blender" | "runners"
 
 type LaunchProfileKind = "debug" | "run" | "test" | "build"
 
-type LaunchLanguage = "python" | "cpp" | "js" | "go" | "dotnet" | "ruby" | "other"
+type LaunchLanguage = "python" | "cpp" | "js" | "go" | "dotnet" | "ruby" | "blender" | "other"
 
 type TypeFamily = { types: string[], adapter: string, language: LaunchLanguage }
 
@@ -34,9 +37,11 @@ type LaunchBuild = { preset?: string, conventional?: bool }
 
 type RunnerRef = { profileId: string, runner: string }
 
+type BlenderHeadless = { blenderPath?: string, args: string[], commandLine: string, note: string }
+
 type RunnerIdPayload = { rp: string, cmd: string[] }
 
-type LaunchProfile = { id: string, source: LaunchProfileSource, kind: LaunchProfileKind, label: string, language: LaunchLanguage, debug?: LaunchDebug, attach?: LaunchAttach, test?: LaunchTest, build?: LaunchBuild, runnerRef?: RunnerRef, preLaunchTask?: launchTasks.PreLaunchTask, provenance: string, droppedFields?: string[] }
+type LaunchProfile = { id: string, source: LaunchProfileSource, kind: LaunchProfileKind, label: string, language: LaunchLanguage, debug?: LaunchDebug, attach?: LaunchAttach, test?: LaunchTest, build?: LaunchBuild, blenderHeadless?: BlenderHeadless, runnerRef?: RunnerRef, preLaunchTask?: launchTasks.PreLaunchTask, provenance: string, droppedFields?: string[] }
 
 type Skipped = { name: string, reason: string }
 
@@ -368,6 +373,31 @@ function cmakeProfiles(from: string, mut profiles: LaunchProfile[], mut sourceEr
   }
 }
 
+function blenderProfile(ctx: blenderProject.ContextProfile, bin: string | null, kind: LaunchProfileKind, label: string, args: string[], note: string): LaunchProfile {
+  const commandLine = [bin ?? "<blender>"].concat(args).map(a => a.includes(" ") ? `"${a}"` : a).join(" ")
+  const payload: BlenderHeadless = bin != null ? { blenderPath: bin, args, commandLine, note } : { args, commandLine, note }
+  return { id: profileId("blender", kind, json.stringify(payload)), source: "blender", kind, label, language: "blender", blenderHeadless: payload, provenance: `blender context at ${ctx.from} \u{2014} ${ctx.detail}` }
+}
+
+function blenderProfiles(from: string, mut profiles: LaunchProfile[], mut sourceErrors: SourceError[]) uses files, shell, clock {
+  if (!blenderProject.blenderExtensionOn()) {
+    return
+  }
+  const ctx = blenderProject.contextProfile(from)
+  const bin = ctx.blender?.path ?? null
+  for (const rel of ctx.blendFiles.files.slice(0, BLEND_PROFILE_FILE_CAP)) {
+    const abs = paths.join(filesPath.style(), ctx.from, rel)
+    profiles.push(blenderProfile(ctx, bin, "run", `blender render frame 1 \u{2014} ${rel}`, ["-b", abs, "-o", "//render/", "-f", "1"], BLENDER_ORDER_NOTE))
+    profiles.push(blenderProfile(ctx, bin, "run", `blender render animation \u{2014} ${rel}`, ["-b", abs, "-o", "//render/", "-a"], BLENDER_ORDER_NOTE))
+  }
+  if (ctx.blendFiles.files.length > BLEND_PROFILE_FILE_CAP) {
+    sourceErrors.push({ source: "blender", error: `${ctx.blendFiles.files.length - BLEND_PROFILE_FILE_CAP} more .blend file(s) beyond the profile cap were not profiled (bounded listing, not an error)` })
+  }
+  profiles.push(blenderProfile(ctx, bin, "run", "blender hermetic python run (--factory-startup: substitute YOUR script)", ["--background", "--factory-startup", "--python", "<your-script.py>", "--python-exit-code", "1"], BLENDER_HERMETIC_NOTE))
+  const recipe = blenderDebug.recipe(bin ?? "<blender>")
+  profiles.push(blenderProfile(ctx, bin, "debug", `blender debugpy attach recipe (listen :${recipe.port}, then Debug attach \u{2014} ${recipe.debugpySource} debugpy)`, ["--python-expr", recipe.expr], recipe.steps.join("\n")))
+}
+
 function runnerProfiles(from: string, mut profiles: LaunchProfile[]) uses files, shell {
   for (const r of projectRunners.discoverRunnerProfiles(from).profiles) {
     const idPayload: RunnerIdPayload = { rp: r.id, cmd: r.command }
@@ -398,6 +428,7 @@ function discoverLaunchProfiles(from: string): LaunchDiscovery uses files, shell
     sourceErrors.push({ source: "python-tests", error: e.message })
   }
   cmakeProfiles(from, profiles, sourceErrors)
+  blenderProfiles(from, profiles, sourceErrors)
   runnerProfiles(from, profiles)
   return { profiles: profiles.slice(0, PROFILE_CAP), skipped, sourceErrors, collectedAt: clock.now() }
 }

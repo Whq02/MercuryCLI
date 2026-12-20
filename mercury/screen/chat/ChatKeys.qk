@@ -168,7 +168,7 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
       continue
     }
     const beyond = covered && pointer.outside(heard, s.popup)
-    const key = beyond ? ESCAPE : Messages.notch(heard) != 0 && (covered || composer.suggesting(s.state.composer, useComposerState.facts(s.state))) ? keysMatch.wheelArrow(heard) : heard
+    let key = beyond ? ESCAPE : Messages.notch(heard) != 0 && (covered || composer.suggesting(s.state.composer, useComposerState.facts(s.state))) ? keysMatch.wheelArrow(heard) : heard
     if (key.name == "mouse") {
       const m = key.mouse
       notches += Messages.notch(key)
@@ -203,7 +203,10 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
       if (did.copy && derived.isCopyOnSelectEnabled()) {
         s.copying = pane.text(CrewmateTranscript.TranscriptSwap(s.state), s.pane.width)
       }
-      if (did.action != "") {
+      if (did.action == "") continue
+      if (covered && did.action.startsWith(popupList.ROW_ACTION)) {
+        key = { ...key, text: did.action }
+      } else {
         let state = s.state
         const before = state.composer
         const line = pointer.clicked(state, did.action)
@@ -212,8 +215,8 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
         if (line != null) {
           queued(s, line, true)
         }
+        continue
       }
-      continue
     }
     const typed = composerSelection.text(s.state.composer)
     if (typed != "" && key.name == "text" && key.ctrl && key.text == "c" && !key.alt) {

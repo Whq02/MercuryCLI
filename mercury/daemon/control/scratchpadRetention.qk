@@ -1,5 +1,7 @@
 const SCRATCHPAD_WALK_ENTRIES = 20000
 
+const OWNER_READ_BATCH = 64
+
 type OwnerCensus = { owners: scratchpad.ScratchpadOwner[], stale: string[] }
 
 type ScratchpadCensus = { idle: string[], staleOwnerRecords: string[] }
@@ -7,6 +9,13 @@ type ScratchpadCensus = { idle: string[], staleOwnerRecords: string[] }
 type ScratchpadFootprint = { bytes: int, entries: int, newestMs: int, whole: bool }
 
 type ScratchpadSweepReceipt = { swept: string[], kept: string[] }
+
+function ownerText(path: string): string | null uses files {
+  const text: string | null = files.read(path) catch {
+    null
+  }
+  return text
+}
 
 function recordedOwners(includeStale: bool): OwnerCensus uses files, shell {
   const home = settings.home() ?? ""
@@ -16,9 +25,23 @@ function recordedOwners(includeStale: bool): OwnerCensus uses files, shell {
   const names = files.list(ownersDir) catch {
     return { owners, stale }
   }
-  for (const entry of names) {
-    const path = filesystem.joinWithSep(ownersDir, entry.name)
-    const text = files.read(path) catch {
+  let texts: (string | null)[] = []
+  for (let at = 0; at < names.length; at += OWNER_READ_BATCH) {
+    let batch: Job<string | null>[] = []
+    for (let i = at; i < min(at + OWNER_READ_BATCH, names.length); i += 1) {
+      batch.push(spawn ownerText(filesystem.joinWithSep(ownersDir, names[i].name)))
+    }
+    for (const job of batch) {
+      const text: string | null = await job catch (e: Fault) {
+        null
+      }
+      texts.push(text)
+    }
+  }
+  for (let i = 0; i < names.length; i += 1) {
+    const path = filesystem.joinWithSep(ownersDir, names[i].name)
+    const text = texts[i]
+    if (text == null) {
       continue
     }
     const record = json.parse<scratchpad.ScratchpadOwner>(text) catch {

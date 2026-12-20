@@ -220,8 +220,9 @@ function listKeys(mut c: MemoryCentreView.Centre, key: keys.Key): MemoryCentreVi
     return closeList(c)
   }
   const rows = c.rows ?? []
-  if (action != null && action != "activate") {
-    const target = navSemantics.applyNavMotion(action, c.sel, rows.length, 1, MemoryCentreView.maxRowsOf(c))
+  const tapped = popupList.clicked(key, rows.length)
+  if (tapped != null || (action != null && action != "activate")) {
+    const target = action == null ? tapped : navSemantics.applyNavMotion(action, c.sel, rows.length, 1, MemoryCentreView.maxRowsOf(c))
     if (target != null) {
       c.sel = target
       c.selKey = rows.length > 0 ? rows[target].id : null

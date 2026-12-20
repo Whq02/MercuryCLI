@@ -104,6 +104,7 @@ function killTask(taskId: string, killedBy: string): KillSettlement uses files, 
     const state = shellTaskState.glance(taskId)
     if (state != null && state.status != "running" && state.status != "starting") {
       const survivors = reaped(targets)
+      shellTaskState.delivered(taskId)
       return {
         settled: true, running: true, exitCode: state.code, interrupted: state.killedBy == "operator" || state.killedBy == "agent-end",
         counted: targets.length > 0, processesEnded: targets.length - survivors.length, processSurvivors: survivors.length

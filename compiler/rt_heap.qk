@@ -497,7 +497,7 @@ function trim(h: int, ptr: int, old: int, size: int): int {
   const word = load(ptr - 8)
   const born = word & -WIDE
   const slack = word - born - sized(size)
-  if (size >= old || slack <= 0 || born == MAPPED && slack < MAPS) {
+  if (size >= old || slack <= 0 || born == MAPPED && slack < MAPS && size >= MAPS) {
     return ptr
   }
   const out = rt_bytes.copy(spare(h, size), ptr, size)

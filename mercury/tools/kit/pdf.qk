@@ -78,16 +78,8 @@ door function isPdftoppmAvailable(): bool uses shell {
   return pdftoppmAvailable == 1
 }
 
-function tmpdir(): string uses shell {
-  const given = shell.env("TMPDIR") ?? ""
-  if (given == "") {
-    return "/tmp"
-  }
-  return given.endsWith("/") && given.length > 1 ? given.slice(0, given.length - 1) : given
-}
-
-function pdfPageOutputDir(): string uses shell, random {
-  return `${tmpdir()}/mercury-pdf-${oauthLifecycle.uuid(random.bytes(16))}`
+function pdfPageOutputDir(): string uses files, shell, random {
+  return paths.join(filesPath.style(), filesPath.tmpdir(), `mercury-pdf-${oauthLifecycle.uuid(random.bytes(16))}`)
 }
 
 function removePDFPages(outputDir: string) uses files {

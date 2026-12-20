@@ -28,7 +28,33 @@ function unknownCommandLine(name: string, list: commands.Command[]): string {
 }
 
 function unavailableCommandLine(command: commands.Command): string {
-  return `The /${commands.getCommandName(command)} command is an interactive surface \u{2014} it needs the foreground session and has no headless form.`
+  const name = commands.getCommandName(command)
+  if (command.type == "local" && commands.commandSeat(command) == "session") {
+    return `The /${name} command is interactive-only \u{2014} run it in the foreground session.`
+  }
+  const hint = command.argumentHint.trim()
+  if (commands.runsPromptWithArgs(command, hint != "" ? hint : "words")) {
+    return `The /${name} command is an interactive surface \u{2014} it needs the foreground session; with words it runs here too${hint != "" ? `: /${name} ${hint}` : ""}.`
+  }
+  return `The /${name} command is an interactive surface \u{2014} it needs the foreground session and has no headless form.`
+}
+
+let refusal = ""
+
+door function refused(line: string) {
+  refusal = line
+}
+
+door function takeRefusal(): string {
+  const line = refusal
+  refusal = ""
+  return line
+}
+
+function refuseUnavailable(command: commands.Command) uses screen {
+  const line = unavailableCommandLine(command)
+  refused(line)
+  chat.note(line)
 }
 
 function stdoutWrapped(text: string): string {
@@ -161,6 +187,10 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     chatting.status = 1
     const sentence = surfaceRoute.concourseOffSentence()
     return failed(command.name, args, `The /${command.name} command opens a Session Manager surface \u{2014} ${sentence != "" ? sentence : "the Session Manager is off in this boot"}.`, chatting)
+  }
+  if (!chat.screened() && flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" && commands.isCommandEnabled(command) && !commands.answersHeadless(command, args)) {
+    refuseUnavailable(command)
+    return "done"
   }
   if (commands.runsPromptWithArgs(command, args)) {
     const skill = skillCall.findCommand(command.name, loadSkillsDir.skillCommands(filesCwd.getOriginalCwd()))

@@ -23,12 +23,6 @@ function orcarouterHeaders(_conversationKey: string, sessionKey: string): Map<st
 }
 
 
-function orcarouterAdmit(id: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict {
-  if (orcarouterCatalogue.isOrcarouterModelId(id) && !(snapshot?.lastError ?? "").includes("refused the credential")) {
-    return { refusal: "", kind: "", model: id }
-  }
-  return compatChatCallModel.pinned("orcarouter", "OrcaRouter", id, snapshot, false)
-}
 
 function orcarouterPolicyFaultNote(fault: dialog.Fault): string {
   if (fault.code == "api-budget_exceeded") {

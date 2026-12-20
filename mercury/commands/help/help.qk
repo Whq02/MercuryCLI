@@ -2,7 +2,7 @@ function call(command: commands.Command): processSlashCommand.Answer uses screen
   const bindings = loadUserBindings.getKeybindingsPath()
   const opened: Help.Opened = { commands: commands.builtinCommands().filter(each => !each.isHidden && commands.isCommandEnabled(each)), chatOnly: surfaceRoute.chatOnlyBoot(), bindingsPath: bindings == null ? "" : filesPath.toTildePath(bindings) }
   if (!chat.modal(panes.help(opened))) {
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
   }
   return "done"
 }

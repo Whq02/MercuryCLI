@@ -58,7 +58,7 @@ function boardListView(tok: mercuryTokens.Tokens, g: LiveGlyphs.Glyphs, model: B
         const isSelected = selected != null && item.id == selected.id
         const pointer = style.paint(isSelected ? "\u{276f} " : "  ", isSelected ? { ...color.ink(tok.textPrimary), bold: true } : style.plain())
         if (item.kind == "lead") {
-          out.push(pointer + glyphs.truncateToWidth(rows.LeadRowLine(tok), max(1, width - 2)))
+          out.push(popupList.row(pointer + glyphs.truncateToWidth(rows.LeadRowLine(tok), max(1, width - 2)), i, width))
           continue
         }
         const shell = item.shell
@@ -68,7 +68,7 @@ function boardListView(tok: mercuryTokens.Tokens, g: LiveGlyphs.Glyphs, model: B
         const age = rows.AgeCell(item, now)
         const room = max(1, width - 2 - wrap.width(age))
         const kept = glyphs.truncateToWidth(line, room)
-        out.push(pointer + kept + glyphs.padTo("", max(0, room - wrap.width(kept))) + age)
+        out.push(popupList.row(pointer + kept + glyphs.padTo("", max(0, room - wrap.width(kept))) + age, i, width))
       }
     }
     if (end < total) {

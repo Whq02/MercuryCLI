@@ -83,8 +83,9 @@ function laid(s: State, snap: runKernel.RunSnapshot | null, rows: runInspectorMo
   let to = 0
   for (let i = 0; i < rows.length; i += 1) {
     const row = rows[i]
+    const first = body.length
     if (i == s.sel) {
-      from = body.length
+      from = first
     }
     body.push(LiveGlyphs.CursorCell(i == s.sel, accent, 0, g) + color.paint(glyphs.padTo(row.section, SECTION_W), mercuryPalette.FAINT) + color.paint(glyphs.truncateToWidth(row.line, lineW), toneInk(row.tone)))
     if (s.open == i && row.detail.length > 0) {
@@ -95,6 +96,11 @@ function laid(s: State, snap: runKernel.RunSnapshot | null, rows: runInspectorMo
         body.push(`    ${color.paint(`\u{2026} +${row.detail.length - 16} more`, mercuryPalette.FAINT)}`)
       }
       body.push("")
+    }
+    if (!s.confirm) {
+      for (let part = first; part < body.length; part += 1) {
+        body[part] = popupList.row(body[part], i, width)
+      }
     }
     if (i == s.sel) {
       to = body.length - 1

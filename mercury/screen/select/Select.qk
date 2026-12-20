@@ -106,6 +106,10 @@ function press(s: State, p: Props, key: keys.Key, termCols: int): Pressed {
     return told(s, "cancel", "")
   }
   const listed = optionMap.navOptions(p.options)
+  const target = popupList.clicked(key, listed.length)
+  if (target != null && !listed[target].disabled) {
+    return moved(s, useSelectNavigation.focusIndex(s.nav, listed, p.visibleOptionCount, target))
+  }
   if (key.name == "pageup") {
     return moved(s, useSelectNavigation.focusPreviousPage(s.nav, listed, p.visibleOptionCount))
   }
@@ -180,6 +184,11 @@ function described(text: string, ink: int | null, dim: bool): string {
   return dim ? ThemedText.dimColor(text) : (ink == null ? text : color.paint(text, ink))
 }
 
+function rowIndex(s: State, p: Props, index: int): int {
+  const paged = s.nav.visibleFromIndex > 0 || s.nav.visibleToIndex < p.options.length
+  return p.isDisabled || p.options[index].disabled || (!paged && p.layout == "compact") ? -1 : index
+}
+
 function twoColumn(s: State, p: Props, room: int): string[] {
   const options = p.options
   const indexWidth = p.hideIndexes ? 0 : `${options.length}`.length + 2
@@ -201,8 +210,9 @@ function twoColumn(s: State, p: Props, room: int): string[] {
     const left = inked(cell, ink, option.disabled)
     const lead = wrap.width(cell) + 2
     const lines = option.description == "" ? [" "] : wrap.lines(option.description, max(1, room - lead))
+    const target = rowIndex(s, p, i)
     for (let k = 0; k < lines.length; k += 1) {
-      rows.push(`${k == 0 ? left : compositor.spaces(wrap.width(cell))}  ${described(lines[k], ink, option.dimDescription)}`)
+      rows.push(popupList.row(`${k == 0 ? left : compositor.spaces(wrap.width(cell))}  ${described(lines[k], ink, option.dimDescription)}`, target, room))
     }
   }
   return rows
@@ -261,16 +271,17 @@ function view(s: State, p: Props, termCols: int, width: int): string[] {
   let rows: string[] = []
   for (let i = from; i < to; i += 1) {
     const option = options[i]
+    const target = rowIndex(s, p, i)
     if (option.kind == "input") {
       const held = s.inputs.get(option.value) ?? SelectInputOption.field("")
       const isFocused = !p.isDisabled && s.nav.focused == i
       const isSelected = s.value != null && s.value == option.value
       for (const row of SelectInputOption.SelectInputOption(option, held, isFocused, isSelected, p.hideIndexes ? 0 : digits, i + 1, p.layout, "", termCols, room)) {
-        rows.push(row)
+        rows.push(popupList.row(row, target, room))
       }
     } else {
       for (const row of textRows(s, p, i, room)) {
-        rows.push(row)
+        rows.push(popupList.row(row, target, room))
       }
     }
   }

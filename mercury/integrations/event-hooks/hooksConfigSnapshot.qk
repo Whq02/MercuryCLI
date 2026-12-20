@@ -24,6 +24,10 @@ function layerOfSource(source: settingSources.SettingSource): string {
 }
 
 function stampNow(): string uses files, shell {
+  const generation = settings.watchedGeneration()
+  if (generation >= 0) {
+    return `settings\u{0}${generation}\n${trust.untrustedWorkspaceHeadless() ? "untrusted" : "trusted"}`
+  }
   let parts: string[] = []
   let watched: string[] = [managedPath.getManagedSettingsDropInDir()]
   for (const source of settingSources.getLaunchSettingSources()) {

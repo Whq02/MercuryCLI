@@ -60,6 +60,11 @@ function mcpPopupShapeFor(serverCount: int): commandPopup.CommandPopupShape {
   return { view: VIEW, cap: WIDTH, reserve: 2, least: 24, rows: MCP_POPUP_CHROME_ROWS + max(1, serverCount) + MCP_POPUP_UNFOLD_ROWS }
 }
 
+function rosterRows(): int {
+  const h = kept()
+  return h == null || h.view != null ? 0 : mcpPopupShapeFor(mcpRoute.rosterOf(h.session).length).rows
+}
+
 function loadingWords(loading: string): string {
   if (loading == "deferred") {
     return "deferred \u{b7} schema loads on demand"
@@ -235,9 +240,9 @@ function filteredTools(view: ToolView, filter: string): connectorTypes.McpToolEn
   return view.tools.filter(tool => inertLine(tool.name).toLowerCase().includes(needle) || inertLine(tool.description).toLowerCase().includes(needle))
 }
 
-function listRow(label: string, selected: bool, inner: int, t: mercuryTokens.Tokens): string {
+function listRow(label: string, index: int, selected: bool, inner: int, t: mercuryTokens.Tokens): string {
   const text = color.paint((selected ? "\u{203a} " : "  ") + menuFold.cutToWidth(label, max(1, inner - 2)), selected ? t.accent : t.textPrimary)
-  return InteractiveRow.InteractiveRow([text], inner, InteractiveRow.row(selected, false), "", t)[0]
+  return InteractiveRow.InteractiveRow([text], inner, InteractiveRow.row(selected, false), popupList.action(index), t)[0]
 }
 
 function moreLine(win: paneWindow.PaneWindow, t: mercuryTokens.Tokens): string {
@@ -302,7 +307,7 @@ function toolsView(view: ToolView, h: Held, inner: int, height: int, plain: bool
     let list: string[] = []
     for (let i = win.start; i < win.end; i += 1) {
       const oneLine = inertLine(filtered[i].description)
-      list.push(listRow(oneLine != "" ? `${inertLine(filtered[i].name)} \u{b7} ${oneLine}` : inertLine(filtered[i].name), i == at, inner, t))
+      list.push(listRow(oneLine != "" ? `${inertLine(filtered[i].name)} \u{b7} ${oneLine}` : inertLine(filtered[i].name), i, i == at, inner, t))
     }
     for (const line of popupList.PopupListViewport(list, inner, win.above, win.below)) {
       top.push(line)
@@ -340,7 +345,7 @@ function serversView(h: Held, now: int, inner: int, height: int, plain: bool, t:
     const label = rows[i].action != ""
       ? `  ${actionWords(rows[i].action)}`
       : `${server.name} \u{b7} ${stateOf(h, server)}${added != null && added > 0 && now - added < ADDED_JUST_NOW_MS ? " \u{b7} added just now" : ""}${h.expanded == server.name && server.type == "connected" ? ` \u{b7} ${server.toolCount ?? 0} tools` : ""}`
-    list.push(listRow(label, i == at, inner, t))
+    list.push(listRow(label, i, i == at, inner, t))
   }
   for (const line of popupList.PopupListViewport(list, inner, win.above, win.below)) {
     top.push(line)
@@ -432,7 +437,7 @@ function pressedTools(h: Held, view: ToolView, key: keys.Key, typed: string, inn
   const filtered = filteredTools(view, h.toolFilter)
   const at = min(h.toolCursor, max(0, filtered.length - 1))
   const paged = popupList.usePopupListPaging(key, at, filtered.length, rows)
-  if (paged != null) {
+  if (paged != null && (key.name != "mouse" || paged != at)) {
     keep({ ...h, toolCursor: paged })
     return
   }
@@ -440,7 +445,7 @@ function pressedTools(h: Held, view: ToolView, key: keys.Key, typed: string, inn
     keep({ ...h, toolCursor: max(0, min(filtered.length - 1, at + (key.name == "down" ? 1 : -1))) })
     return
   }
-  if (key.name == "enter") {
+  if (key.name == "enter" || paged == at) {
     if (at < filtered.length) {
       keep({ ...h, detailScroll: 0, view: { ...view, tool: filtered[at] } })
     }
@@ -489,11 +494,11 @@ function pressed(key: keys.Key, width: int, height: int, outside: bool): string 
   const rows = rowsOf(h, mcpRoute.mcpRosterRowsFailedFirst(mcpRoute.rosterOf(h.session)))
   const at = min(h.cursor, max(0, rows.length - 1))
   const paged = popupList.usePopupListPaging(key, at, rows.length, height - MCP_POPUP_CHROME_ROWS)
-  if (paged != null) {
+  if (paged != null && (key.name != "mouse" || paged != at)) {
     keep({ ...h, cursor: paged })
   } else if (key.name == "up" || key.name == "down") {
     keep({ ...h, cursor: max(0, min(rows.length - 1, at + (key.name == "down" ? 1 : -1))) })
-  } else if (key.name == "enter") {
+  } else if (key.name == "enter" || paged == at) {
     return at < rows.length ? ran(h, rows[at]) : ""
   } else if (h.filterFocus) {
     if (key.name == "backspace" || key.name == "delete") {

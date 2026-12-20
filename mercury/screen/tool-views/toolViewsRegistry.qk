@@ -73,7 +73,7 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
       return null
     case "Sleep":
       return toolViewsSleep.paintedSleepWait(input) ?? ""
-    case "Retain", "Recall":
+    case "Retain", "Recall", "Reflect", "Correct":
       return toolViewsMemory.renderToolUseMessage(name, input)
     case "CronCreate":
       return toolViewsCron.renderCreateToolUseMessage(input)
@@ -144,7 +144,7 @@ function checkpointNote(output: json.Value): string {
 
 function hasResultView(name: string): bool {
   switch (name) {
-    case "Bash", "PowerShell", "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "Retain", "Recall", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval", "Computer", "Blender":
+    case "Bash", "PowerShell", "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "Retain", "Recall", "Reflect", "Correct", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval", "Computer", "Blender":
       return true
   }
   return false
@@ -196,6 +196,10 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       return output == null ? [] : toolViewsMemory.retainResult(tok, output, width)
     case "Recall":
       return output == null ? [] : toolViewsMemory.recallResult(output, width)
+    case "Reflect":
+      return output == null ? [] : toolViewsMemory.reflectResult(output, width)
+    case "Correct":
+      return output == null ? [] : toolViewsMemory.correctResult(tok, output, width)
     case "CronCreate":
       return toolViewsCron.renderCreateResultMessage(output, width)
     case "CronDelete":

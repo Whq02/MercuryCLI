@@ -165,7 +165,7 @@ function laid(h: Held, position: int, inner: int, tokens: mercuryTokens.Tokens):
   for (let i = 0; i < h.rows.length; i += 1) {
     starts.push(rows.length)
     for (const line of block(h, h.rows[i], i == position, inner, tokens)) {
-      rows.push(line)
+      rows.push(position < 0 ? line : popupList.row(line, i, inner))
     }
   }
   starts.push(rows.length)

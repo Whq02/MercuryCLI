@@ -535,6 +535,7 @@ function reapLookup(h: int) {
       }
       syscall(CLOSE_HANDLE, event, 0, 0, 0, 0, 0)
       store(h + layout.PENDING_LOOKUP, 0)
+      rt_heap.free(h, query)
     }
   }
 }
@@ -551,7 +552,7 @@ function lookup(h: int, host: int, end: int, six: int, bag: int): int {
   syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, host + layout.TEXT, -1, query + 120, units)
   const event = syscall(CREATE_EVENT, 0, 1, 0, 0, 0, 0)
   if (event == 0) {
-    return failure()
+    return rt_heap.freed(h, query, failure())
   }
   store(query, 0)
   store(query + 8, 1 | 6 << 32)
@@ -569,10 +570,11 @@ function lookup(h: int, host: int, end: int, six: int, bag: int): int {
     status = syscall(ADDR_INFO_RESULT, query + 72, 0, 0, 0, 0, 0) & 0xffffffff
   }
   syscall(CLOSE_HANDLE, event, 0, 0, 0, 0, 0)
+  const info = load(query + 104)
+  rt_heap.free(h, query)
   if (status != 0) {
     return -status
   }
-  const info = load(query + 104)
   let address = -11004
   let row = info
   while (row != 0 && (bag != 0 || address < 0 || load(six) == 0)) {
@@ -1474,7 +1476,7 @@ function widen(h: int, path: int): int {
   if (units < 2) {
     return 0
   }
-  const wide = rt_heap.alloc(h, units * 2)
+  const wide = rt_heap.scratch(h, units * 2)
   syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, path, -1, wide, units)
   return wide
 }
@@ -1488,7 +1490,7 @@ function pathName(h: int, path: int): int {
   if (start == 0x005c003f005c005c || start == 0x005c002e005c005c) return wide
   const space = syscall(FULL_PATH_NAME, wide, 0, 0, 0, 0, 0) & 0xffffffff
   if (space == 0 || space > 32768) return wide
-  const full = rt_heap.alloc(h, space * 2 + 16) + 16
+  const full = rt_heap.scratch(h, space * 2 + 16) + 16
   const used = syscall(FULL_PATH_NAME, wide, space, full, 0, 0, 0) & 0xffffffff
   if (used == 0 || used >= space) return wide
   if (used < 248) return full
@@ -1866,7 +1868,6 @@ function shaStart(h: int, state: int): bool {
     return false
   }
   const opened = syscall(OPEN_ALGORITHM, state, name, 0, 0, 0, 0)
-  rt_heap.free(h, name)
   if ((opened & 0xffffffff) != 0) {
     return false
   }
@@ -2348,7 +2349,6 @@ function lock(h: int, path: int): int {
     return -2
   }
   const fd = moved(syscall(CREATE_WIDE_FILE, name, 0xc0000000, 7, 0, 4, 0x80, 0))
-  rt_heap.free(h, name)
   if (fd < 0) {
     return fd == -32 || fd == -33 ? -11 : fd
   }
@@ -2382,7 +2382,6 @@ function nameLock(h: int, wide: int, size: int): int {
   }
   const event = syscall(CREATE_EVENT, 0, 1, 0, key, 0, 0)
   const error = syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff
-  rt_heap.free(h, key)
   if (event == 0) {
     return linux(error)
   }
@@ -2604,8 +2603,6 @@ function setenv(h: int, name: int, value: int): int {
   if (wide != 0) {
     syscall(SET_ENVIRONMENT_VARIABLE, wide, text, 0, 0, 0, 0)
   }
-  if (text != 0 && text != empty) { rt_heap.free(h, text) }
-  if (wide != 0) { rt_heap.free(h, wide) }
   return 0
 }
 
@@ -2783,7 +2780,8 @@ function startSync(h: int, data: int, entry: int): int {
 }
 
 function notifySync(data: int): int {
-  if (load(data + rt_job.FILE_INPUT) == rt_job.CONNECT_INPUT) {
+  const input = load(data + rt_job.FILE_INPUT)
+  if (input == rt_job.CONNECT_INPUT || input == rt_job.RESOLVE_INPUT) {
     const heap = load(data + rt_job.PRIVATE_HEAP)
     const query = load(heap + layout.PENDING_LOOKUP)
     if (query != 0) {

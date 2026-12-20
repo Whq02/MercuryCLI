@@ -8,7 +8,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
   BugReport.opened(kind, initial)
   if (!chat.popup({ ...settingsPopup.inputCard("feedback"), bodyOwnsEscape: true })) {
     chatting.status = 1
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
     return "done"
   }
   BugReport.started()

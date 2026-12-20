@@ -24,6 +24,9 @@ function ensureTrailing(path: string, sep: string): string {
 
 function containingDirectoryName(filePath: string): string uses files, shell {
   const cwd = filesCwd.getOriginalCwd()
+  if (regex.test(WINDOWS_ABS, filePath)) {
+    return windowsDirectoryName(filePath, cwd)
+  }
   const dir = filesystem.getDirectoryForPath(filePath)
   if (dir == "") {
     return "this directory"
@@ -39,6 +42,31 @@ function containingDirectoryName(filePath: string): string uses files, shell {
     return "~/"
   }
   return ensureTrailing(filesPath.toTildePath(dir), "/")
+}
+
+function windowsDirectoryName(filePath: string, cwd: string): string uses shell {
+  const dir = paths.normalize("windows", paths.dirname("windows", filePath))
+  if (regex.test(WINDOWS_ABS, cwd)) {
+    const rel = paths.relative("windows", paths.normalize("windows", cwd), dir) ?? ".."
+    if (rel == "" || rel == ".") {
+      return ".\\"
+    }
+    if (!rel.startsWith("..") && !paths.isAbsolute("windows", rel)) {
+      return ensureTrailing(rel, "\\")
+    }
+  }
+  const profile = shell.env("USERPROFILE") ?? ""
+  const winHome = profile != "" ? profile : (shell.env("HOME") ?? "")
+  if (regex.test(WINDOWS_ABS, winHome)) {
+    const relHome = paths.relative("windows", paths.normalize("windows", winHome), dir) ?? ".."
+    if (relHome == "" || relHome == ".") {
+      return "~/"
+    }
+    if (!relHome.startsWith("..") && !paths.isAbsolute("windows", relHome)) {
+      return ensureTrailing(`~/${relHome.split("\\").join("/")}`, "/")
+    }
+  }
+  return ensureTrailing(dir, "\\")
 }
 
 function ownSettings(rules: permissions.PermissionUpdate[]): SessionOption {

@@ -189,8 +189,12 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     return reply
   }
   if (fault != null && compatChatCallModel.onLane(target)) {
+    const ended = compatFaults.terminationNoteOf(target.family, fault)
+    if (ended != null) {
+      reply.parts.push({ kind: "text", id: "", text: ended, roadNote: true })
+    }
     const visible = reply.parts.some(part => part.kind == "text" && part.text != "")
-    const worded = fault.kind == "provider-termination" && fault.retryable != false && visible ? { ...fault, message: apiErrorRows.streamFaultAfterPartialText(compatChatCallModel.providerLabel(target), fault.code ?? "", fault.said ?? fault.message) } : compatChatCallModel.worded(target, fault, compatChatCallModel.remedyOf(target, way?.authRemedy), recovery, request)
+    const worded = fault.kind == "provider-termination" && visible && streamFaultPolicy.roadStreamFaultPolicy(target.family).afterVisible != "stop" ? { ...fault, message: apiErrorRows.streamFaultAfterPartialText(compatChatCallModel.providerLabel(target), fault.code ?? "", fault.said ?? fault.message) } : compatChatCallModel.worded(target, fault, compatChatCallModel.remedyOf(target, way?.authRemedy), recovery, request)
     const spent = fault.busy
     reply.fault = spent == null ? worded : { ...worded, message: openaiCallModel.busyPrefix(compatChatCallModel.providerLabel(target), worded.message, spent.waits, spent.busyMs) }
   } else if (fault != null && target.family == "bedrock") {

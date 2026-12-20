@@ -65,7 +65,7 @@ function onSeatVerbApplied(short: string, frame: json.Value) uses files, shell, 
     }
     if (held != null) {
       seat.heldModel = null
-      seatState.putSeat(seat)
+      seatState.putHeld(seat)
     }
     seatModel.landModel(rec, model, rec.pendingModelKey == model, said == "" ? null : said)
     return
@@ -95,7 +95,7 @@ function onSeatVerbApplied(short: string, frame: json.Value) uses files, shell, 
   }
   if (held != null) {
     seat.heldEffort = null
-    seatState.putSeat(seat)
+    seatState.putHeld(seat)
   }
   seatEffort.landEffort(rec, effort)
 }

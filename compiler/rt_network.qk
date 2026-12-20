@@ -2,6 +2,7 @@ type Peer = { pid: int, uid: int, port: int, address: string }
 
 const CHUNK = 65536
 const LONGEST = 0x7fffffff
+const LOOKUP_MS = 10000
 const NEVER = 0x7fffffffffffffff
 const LISTENER = 0x4000000000000000
 const NO_ADDRESS = -97
@@ -26,49 +27,46 @@ function discard(h: int): int {
 
 function drop(h: int, slot: int) {
   if (load(slot) >= 0) rt_os.netClose(load(slot))
-  if (load(slot + 32) == 1) {
-    if (load(slot + 40) >= 0) rt_os.netClose(load(slot + 40))
-    const pending = load(slot + 80)
-    if (pending != 0) rt_os.netClose(load(pending))
-  }
   rt_share.lose(h, load(slot + 8))
+  rt_heap.free(h, slot)
 }
 
 function prepare(h: int, host: int, port: int, limit: int): int {
   discard(h)
-  const size = load(host + layout.LENGTH)
-  if (load(h + rt_job.JOURNAL) != 0 || limit < 1 || port < 1 || port > 65535 || size == 0 || rt_bytes.strlen(host + layout.TEXT) != size) {
+  return limit > 0 ? speculate(h, host, port, 15000, true) : 0
+}
+
+function dial(h: int, host: int, port: int, limit: int): int {
+  return speculate(h, host, port, limit, false)
+}
+
+function speculate(h: int, host: int, port: int, limit: int, prompt: bool): int {
+  if (load(h + rt_job.JOURNAL) != 0 || limit < 1 || limit > LONGEST || port < 1 || port > 65535) {
     return 0
   }
-  const fd = connect(h, host, port, limit < 1000 ? limit : 1000)
-  if (fd >= 0) {
+  const at = host + layout.TEXT
+  if (rt_resolv.address(at, at + load(host + layout.LENGTH)) < 0) { return 0 }
+  const place = rt_screen.state(h) + 32
+  if (load(place) == 0) {
+    const end = rt_clock.deadline(h, limit)
+    const fd = start(h, host, port, end, stackBytes(48))
+    if (fd < 0) { return 0 }
     const slot = rt_heap.alloc(h, 40)
     store(slot, fd)
     store(slot + 8, rt_share.gain(host))
     store(slot + 16, port)
-    store(slot + 24, rt_clock.deadline(h, 15000))
-    store(slot + 32, 0)
-    store(rt_screen.state(h) + 32, slot)
+    store(slot + 24, end)
+    store(slot + 32, prompt ? 1 : 0)
+    store(place, slot)
   }
   return 0
 }
 
-function dial(h: int, host: int, port: int, limit: int): int {
-  if (load(h + rt_job.JOURNAL) != 0 || limit < 1 || limit > LONGEST || port < 1 || port > 65535 || load(host + layout.LENGTH) == 0 || rt_bytes.strlen(host + layout.TEXT) != load(host + layout.LENGTH)) {
-    return 0
-  }
-  const place = rt_screen.state(h) + 32
-  if (load(place) == 0) {
-    const end = rt_clock.deadline(h, limit)
-    const slot = rt_heap.alloc(h, 88)
-    store(slot, start(h, host, port, end, slot + 40))
-    store(slot + 8, rt_share.gain(host))
-    store(slot + 16, port)
-    store(slot + 24, end)
-    store(slot + 32, 1)
-    store(place, slot)
-  }
-  return 0
+function numeric(host: int): bool {
+  const at = host + layout.TEXT
+  const end = at + load(host + layout.LENGTH)
+  const out = stackBytes(16)
+  return quad(at, end, out) || sixteen(at, end, out)
 }
 
 function start(h: int, host: int, port: int, end: int, other: int): int {
@@ -150,20 +148,8 @@ function takeDial(h: int, host: int, port: int): int {
 function moveDial(h: int, heap: int, host: int, port: int): int {
   const slot = takeDial(h, host, port)
   if (slot == 0) return 0
-  const active = load(slot + 32) == 1
-  const size = active ? 88 : 40
-  const own = rt_heap.alloc(heap, size)
-  rt_bytes.copy(own, slot, size)
-  if (active && load(slot + 80) != 0) {
-    const query = load(slot + 80)
-    const copy = rt_heap.alloc(heap, 24)
-    const area = rt_heap.alloc(heap, rt_dns.AREA)
-    rt_bytes.copy(area, load(query + 8), rt_dns.AREA)
-    store(copy, load(query))
-    store(copy + 8, area)
-    store(copy + 16, load(query + 16))
-    store(own + 80, copy)
-  }
+  const own = rt_heap.alloc(heap, 40)
+  rt_bytes.copy(own, slot, 40)
   rt_heap.free(h, slot)
   return own
 }
@@ -178,15 +164,15 @@ function connectBy(h: int, host: int, port: int, limit: int, deadline: int, slot
     return -110
   }
   if (slot != 0) {
-    const fd = load(slot)
     const end = load(slot + 24)
-    if (load(slot + 32) == 1) {
-      return choose(h, fd, slot + 40, port, end < deadline ? end : deadline, limit)
+    const prompt = load(slot + 32) != 0
+    const fd = finish(h, load(slot), -1, end < deadline ? end : deadline, limit)
+    rt_heap.free(h, slot)
+    if (!prompt) return fd
+    if (fd >= 0) {
+      if (limit > 1 && idle(h, fd)) return fd
+      rt_os.netClose(fd)
     }
-    if (limit > 1 && rt_clock.remaining(h, end) > 0 && idle(h, fd)) {
-      return fd
-    }
-    drop(h, slot)
   }
   const other = rt_heap.alloc(h, 48)
   const fd = start(h, host, port, deadline, other)
@@ -513,6 +499,10 @@ function addAddress(bag: int, data: int, size: int) {
 }
 
 function addresses(h: int, name: int): int {
+  return addressesBy(h, name, rt_clock.deadline(h, LOOKUP_MS))
+}
+
+function addressesBy(h: int, name: int, end: int): int {
   const length = load(name + layout.LENGTH)
   if (length == 0 || rt_bytes.strlen(name + layout.TEXT) != length) { return -22 }
   const bag = rt_heap.alloc(h, 16)
@@ -526,7 +516,7 @@ function addresses(h: int, name: int): int {
   } else if (sixteen(at, at + length, literal)) {
     addAddress(bag, literal, 16)
   } else {
-    const found = rt_os.resolve(h, name, rt_clock.deadline(h, 10000), area, bag)
+    const found = rt_os.resolve(h, name, end, area, bag)
     if (found < 0) {
       rt_share.lose(h, load(bag + 8))
       rt_heap.free(h, area)

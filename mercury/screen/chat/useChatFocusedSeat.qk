@@ -59,7 +59,7 @@ function projectionMoved(mut watched: watchRoot.WatchedRoot | null, limitMs: int
   return read.changes.some(change => PROJECTION_FOLDERS.some(folder => change.name.split("\\").join("/").startsWith(folder)))
 }
 
-function seatViewed(id: string, viewing: string | null, was: SeatView): SeatView uses files, shell {
+function seatViewed(id: string, viewing: string | null, was: SeatView, now: int): SeatView uses files, shell, network, clock {
   if (viewing == null) {
     return NO_SEAT_VIEW
   }
@@ -71,6 +71,15 @@ function seatViewed(id: string, viewing: string | null, was: SeatView): SeatView
       return { agent: viewing, file: "", stamp: "" }
     }
     file = crewmateTranscriptReader.crewmateTranscriptFileIn(record, meta.name)
+  }
+  if (daemonConnector.recordsOff(id)) {
+    const held = daemonConnector.followHeldFile(id, file, now)
+    const stamp = held.generation == 0 ? "absent" : `held:${held.generation}:${held.end}`
+    if (was.agent == viewing && was.stamp == stamp) {
+      return was
+    }
+    chat.talked(viewing, crewmateTranscriptReader.turnsOf(held.text))
+    return { agent: viewing, file, stamp }
   }
   const stat = files.stat(file) catch {
     if (was.agent != viewing || was.stamp != "absent") {
@@ -87,12 +96,13 @@ function seatViewed(id: string, viewing: string | null, was: SeatView): SeatView
   return { agent: viewing, file, stamp }
 }
 
-function savedSeats(record: string): helmLanesModelTypes.CrewSeat[] uses files {
+function savedSeats(record: string): helmLanesModelTypes.CrewSeat[] uses files, clock {
   let saved: helmLanesModelTypes.CrewSeat[] = []
   if (record == "") return saved
+  const found = clock.now()
   for (const meta of crew.seatMetas(record)) {
     const status = meta.running || meta.stoppedByUser == true ? "stopped" : meta.status
-    saved.push(crewFacts.hostedSeatOf({ id: meta.agentId, agentId: meta.agentId, seatName: meta.name, name: meta.description == "" ? meta.name : meta.description, kind: "agent", status, model: meta.selector, effort: meta.effort, startTime: meta.launchedAt, endTime: meta.endedAt, contextTokens: meta.contextTokens, toolUseId: meta.toolUseId }))
+    saved.push(crewFacts.hostedSeatOf({ id: meta.agentId, agentId: meta.agentId, seatName: meta.name, name: meta.description == "" ? meta.name : meta.description, kind: "agent", status, model: meta.selector, effort: meta.effort, startTime: meta.launchedAt, endTime: meta.endedAt ?? found, contextTokens: meta.contextTokens, toolUseId: meta.toolUseId }))
   }
   return saved
 }
@@ -143,7 +153,8 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
     }
     const previousBoard = boardStamp
     if (version != shown || boardFor != id || beatAt == now || displayedLive(id).inFlight) {
-      boardStamp = boardSeam.follow(daemonConnector.recordPathOf(id), boardStamp, boardFor != id)
+      const record = daemonConnector.recordPathOf(id)
+      boardStamp = daemonConnector.recordsOff(id) ? boardSeam.followHeld(record, daemonConnector.followHeldFile(id, boardSeam.boardFileOf(record), now), boardStamp, boardFor != id) : boardSeam.follow(record, boardStamp, boardFor != id)
       boardFor = id
     }
     if (version != shown) {
@@ -189,7 +200,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
     } else if (boardStamp != "" && boardStamp != previousBoard) {
       chat.repaint(now)
     }
-    seat = seatViewed(id, chat.viewingCrewmate(), seat)
+    seat = seatViewed(id, chat.viewingCrewmate(), seat, now)
     const asks = daemonConnector.asks(id)
     for (const ask of asks) {
       if (ask.toolName == QuestionPermissionRequest.ASK_USER_QUESTION && !presented.includes(ask.id)) {

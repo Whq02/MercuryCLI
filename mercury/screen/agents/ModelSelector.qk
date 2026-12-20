@@ -57,6 +57,8 @@ function press(initialModel: string | null, focus: int, key: keys.Key): Picked {
   const nav = useSelectNavigation.createNavigationState(options, VISIBLE, focus)
   let next = nav
   switch (key.name) {
+    case "mouse":
+      next = useSelectNavigation.focusIndex(nav, options, VISIBLE, popupList.clicked(key, options.length) ?? -1)
     case "up":
       next = useSelectNavigation.focusPreviousOption(nav, options, VISIBLE)
     case "down":

@@ -25,7 +25,7 @@ type Live = {
   inputClosed: bool,
   interrupted: bool,
   cutWords: string | null,
-  overflow: json.Value,
+  terminalError: json.Value,
   idleCut: bool,
   heldModel: string,
   heldWords: string,
@@ -61,7 +61,7 @@ growing(live.received) with receivedMessages let live: Live = {
   inputClosed: false,
   interrupted: false,
   cutWords: null,
-  overflow: null,
+  terminalError: null,
   idleCut: false,
   heldModel: "",
   heldWords: "",
@@ -227,7 +227,7 @@ door function flying(turnId: string) {
   live.turnId = turnId
   live.interrupted = false
   live.cutWords = null
-  live.overflow = null
+  live.terminalError = null
   live.idleCut = false
 }
 
@@ -236,7 +236,7 @@ door function landed() {
   live.turnId = ""
   live.interrupted = false
   live.cutWords = null
-  live.overflow = null
+  live.terminalError = null
   live.idleCut = false
 }
 
@@ -264,14 +264,14 @@ door function interrupted(): bool {
   return live.interrupted
 }
 
-door function refusedForLength(detail: string) {
-  if (live.inFlight) {
-    live.overflow = project.contextOverflow(detail)
-  }
+door function recordFailure(error: json.Value): bool {
+  if (!live.inFlight) return false
+  live.terminalError = error
+  return true
 }
 
-door function overflowError(): json.Value {
-  return live.overflow
+door function terminalError(): json.Value {
+  return live.terminalError
 }
 
 door function cutError(): json.Value | null {
