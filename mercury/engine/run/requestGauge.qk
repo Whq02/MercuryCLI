@@ -62,8 +62,24 @@ function estimateRequestGauge(turns: dialog.Turn[], fixed: dialog.RequestGaugeFi
   return fixed.tokens + weightedEstimate(turns, density.ratio)
 }
 
+cache(4) let fixedGauges: Map<string, dialog.RequestGaugeFixed> = new Map()
+
+door function fixedGaugeKnown(material: string): dialog.RequestGaugeFixed | null {
+  return fixedGauges.get(material)
+}
+
+door function keepFixedGauge(material: string, fixed: dialog.RequestGaugeFixed) {
+  fixedGauges.set(material, fixed)
+}
+
 function requestGaugeFixed(material: string): dialog.RequestGaugeFixed {
-  return { digest: sha(material), tokens: roughTokenEstimation.estimateContentTokens(material) }
+  const known = fixedGaugeKnown(material)
+  if (known != null) {
+    return known
+  }
+  const fixed = { digest: sha(material), tokens: roughTokenEstimation.estimateContentTokens(material) }
+  keepFixedGauge(material, fixed)
+  return fixed
 }
 
 function partJson(part: dialog.Part): string {

@@ -31,8 +31,25 @@ function readsThinkingOf(target: string, writer: string): bool uses files, shell
   return reads != null && reads.includes(from)
 }
 
+cache(4) let prefixDigests: Map<string, string> = new Map()
+
+door function prefixDigestKnown(prefix: string): string | null {
+  return prefixDigests.get(prefix)
+}
+
+door function keepPrefixDigest(prefix: string, digest: string) {
+  prefixDigests.set(prefix, digest)
+}
+
 function thinkingPrefixDigest(system: dialog.TextBlockParam[], r: dialog.Request): string {
-  return hash.sha256Hex(anthropic.prefixJson(system, r)).slice(0, 32)
+  const prefix = anthropic.prefixJson(system, r)
+  const known = prefixDigestKnown(prefix)
+  if (known != null) {
+    return known
+  }
+  const digest = hash.sha256Hex(prefix).slice(0, 32)
+  keepPrefixDigest(prefix, digest)
+  return digest
 }
 
 function unsigned(part: dialog.Part): bool {
