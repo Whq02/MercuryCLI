@@ -6,7 +6,7 @@ type Kept = {
   effort: string,
 }
 
-type Tail = { ordinal: string, parent: string, source: string, turnId: string, setting: string, line: string, sessionId: string }
+type Tail = { asksClear: bool, ordinal: string, parent: string, source: string, turnId: string, setting: string, line: string, sessionId: string }
 
 type TailAt = { at: string, tail: Tail }
 
@@ -37,9 +37,10 @@ door function fault(record: string, line: string, fold?: foldResult.FoldResult):
   const notes = line.split("\n")
   const multiple = notes.length > 1
   const part = !notes.some(note => !appendOnly(note))
-  const held = part || fold != null ? tails.get(record) : null
+  const closing = !multiple && line.startsWith(`{"kind":"end",`)
+  const held = part || closing || fold != null ? tails.get(record) : null
   const current = held != null && held.at == standing(record) ? held.tail : null
-  if (part && (current != null || multiple)) {
+  if ((part && (current != null || multiple)) || (closing && current != null && current.asksClear)) {
     let prior = ""
     if (current == null) {
       const previous = files.notes(record) catch {
@@ -106,7 +107,7 @@ door function fault(record: string, line: string, fold?: foldResult.FoldResult):
       }
       batch.push(each)
     }
-    const receipt = appended(record, batch, part)
+    const receipt = appended(record, batch, part || closing)
     if (receipt.fault != "") {
       return receipt.fault
     }
@@ -159,7 +160,7 @@ function migrated(record: string, notes: string): string | null uses files, shel
 }
 
 function tailOf(record: string, text: string): Tail uses files, shell, random {
-  let tail: Tail = { ordinal: "", parent: "", source: "", turnId: "", setting: "", line: "", sessionId: transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId() }
+  let tail: Tail = { asksClear: !text.includes("\"metaKind\":\"ask\""), ordinal: "", parent: "", source: "", turnId: "", setting: "", line: "", sessionId: transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId() }
   let parentFound = false
   let sourceFound = false
   let turnFound = false
@@ -323,7 +324,8 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       }
     case "end":
       messagesOf(tail, note.turns, now, out)
-      out.push(encoded(tail, turnEnd(tail, note.turn, note.status, note.user, note.model, "", standingAsks(text, tail.sessionId).length == 0), now))
+      tail.asksClear = tail.asksClear || standingAsks(text, tail.sessionId).length == 0
+      out.push(encoded(tail, turnEnd(tail, note.turn, note.status, note.user, note.model, "", tail.asksClear), now))
       if (tail.line != "") {
         let fields: Map<string, json.Value> = new Map()
         fields.set("lastPrompt", tail.line)
