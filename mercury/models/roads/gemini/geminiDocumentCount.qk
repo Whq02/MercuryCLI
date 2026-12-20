@@ -1,4 +1,4 @@
-function countGeminiDocuments(model: string, documents: dialog.Part[]): documentCount.DocumentCount uses files, shell, network, clock, secrets fails documentCount.CountAnswered {
+function countGeminiDocuments(model: string, documents: dialog.Part[]): documentCount.DocumentCount uses files, shell, network, clock, secrets, random, screen fails documentCount.CountAnswered {
   let files: string[] = []
   for (const document of documents) {
     const data = pdfBlock.pdfBlockData(document)

@@ -1,21 +1,25 @@
 const GEMINI_KEY_RIDES = "requests ride generativelanguage.googleapis.com"
 const GEMINI_ACCOUNT_RIDES = "requests ride Google's native generation endpoint"
 const GEMINI_PLAN_RIDES = "requests ride Google's Code Assist endpoint under Google's own Antigravity client, on your plan's quota"
+const GEMINI_AI_PLAN_RIDES = "requests ride the Gemini API on your plan's own daily quota and follow the Gemini API Unpaid Services Terms"
 const GEMINI_CONNECT_CANCELLED_RECEIPT = "Gemini connect cancelled \u{2014} nothing stored."
 const GEMINI_CONNECT_STOPPED_RECEIPT = "Gemini connect cancelled \u{2014} if the exchange was already completing, the Google sign-in still lands; /accounts shows and removes it."
 
-type Facts = { keySource: string, oauthConnected: bool, planConnected: bool, active: string }
+type Facts = { keySource: string, oauthConnected: bool, planConnected: bool, aiPlanConnected: bool, active: string }
 
 function liveFacts(): Facts uses files, shell, secrets {
   const key = geminiCatalogue.resolveGeminiApiKey()
   const keySource: string = key == null ? "" : key.source
-  return { keySource, oauthConnected: geminiAccounts.geminiOauthConnected(), planConnected: geminiAccounts.geminiPlanConnected(), active: geminiAccounts.resolveGeminiAccount()?.kind ?? "" }
+  return { keySource, oauthConnected: geminiAccounts.geminiOauthConnected(), planConnected: geminiAccounts.geminiPlanConnected(), aiPlanConnected: geminiAccounts.geminiAiPlanConnected(), active: geminiAccounts.resolveGeminiAccount()?.kind ?? "" }
 }
 
 function storedKinds(facts: Facts): string[] {
   let kinds: string[] = []
   if (facts.planConnected) {
     kinds.push("plan")
+  }
+  if (facts.aiPlanConnected) {
+    kinds.push("ai-plan")
   }
   if (facts.oauthConnected) {
     kinds.push("oauth")
@@ -27,14 +31,14 @@ function storedKinds(facts: Facts): string[] {
 }
 
 function otherStoredWords(kind: string): string {
-  return kind == "api-key" ? "an API key" : kind == "plan" ? "the Google sign-in" : "the Google account"
+  return kind == "api-key" ? "an API key" : kind == "plan" ? "the Google sign-in" : kind == "ai-plan" ? `the ${geminiAiPlan.GEMINI_AI_PLAN_LABEL}` : "the Google account"
 }
 
 function sourceWords(kind: string, facts: Facts): string {
   if (kind == "api-key") {
     return facts.keySource == "env-google" ? "the API key (GOOGLE_API_KEY)" : facts.keySource == "env-gemini" ? "the API key (GEMINI_API_KEY)" : "the API key"
   }
-  return kind == "plan" ? "the Google sign-in" : "the Google account"
+  return kind == "plan" ? "the Google sign-in" : kind == "ai-plan" ? `the ${geminiAiPlan.GEMINI_AI_PLAN_LABEL}` : "the Google account"
 }
 
 function listed(words: string[], one: string, many: string): string {
@@ -66,7 +70,7 @@ function otherSourceTail(active: string): string uses files, shell, secrets {
 }
 
 function geminiSourceRides(kind: string): string {
-  return kind == "api-key" ? GEMINI_KEY_RIDES : kind == "plan" ? GEMINI_PLAN_RIDES : GEMINI_ACCOUNT_RIDES
+  return kind == "api-key" ? GEMINI_KEY_RIDES : kind == "plan" ? GEMINI_PLAN_RIDES : kind == "ai-plan" ? GEMINI_AI_PLAN_RIDES : GEMINI_ACCOUNT_RIDES
 }
 
 function activateGeminiSource(kind: string): compatRoadLogin.Stored uses files, shell, secrets {
@@ -151,6 +155,11 @@ function finishGeminiPlanConnect(): string uses files, shell, network, clock, se
   }
   const email = facts?.email
   return `Gemini connected: Google sign-in${email != null ? ` as ${email}` : ""} on ${geminiPlanAccess.geminiPlanTierWords(facts?.tier)} \u{2014} the active source, ${GEMINI_PLAN_RIDES}${rosterNote}. The roster rows join /model; /accounts manages the sign-in.${otherSourceTail("plan")}`
+}
+
+function finishGeminiAiPlanConnect(): string uses files, shell, secrets {
+  const email = geminiAccounts.geminiAiPlanFacts()?.email
+  return `Gemini connected: ${geminiAiPlan.GEMINI_AI_PLAN_LABEL}${email != null ? ` as ${email}` : ""} \u{2014} the active source; ${GEMINI_AI_PLAN_RIDES}: Google may use your prompts, code and replies to improve its products, and reviewers may read them. /accounts manages the sign-in.${otherSourceTail("ai-plan")}`
 }
 
 function geminiConnectFailedReceipt(message: string): string {

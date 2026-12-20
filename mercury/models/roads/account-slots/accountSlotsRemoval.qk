@@ -168,6 +168,9 @@ function signedRemoval(route: accountSlotsShapes.SignInRoute): RemovalOutcome us
     case "gemini-plan":
       geminiAccounts.disconnectGeminiPlan()
       return { note: "Google sign-in dropped \u{2014} full revocation lives at myaccount.google.com \u{2192} Security \u{2192} Third-party access", mutated: true }
+    case "gemini-ai-plan":
+      geminiAccounts.disconnectGeminiAiPlan()
+      return { note: `${geminiAiPlan.GEMINI_AI_PLAN_LABEL} dropped \u{2014} full revocation lives at ${geminiAiPlan.GEMINI_AI_PLAN_CONNECTIONS_PAGE}`, mutated: true }
     case "moonshot-oauth":
       return forgot(signin.forgot("moonshot", "subscription"), "Kimi sign-in disconnected \u{2014} tokens dropped (the region choice stays remembered for the next /logins moonshot).")
     case "xai-oauth":

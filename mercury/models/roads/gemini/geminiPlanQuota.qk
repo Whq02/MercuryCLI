@@ -125,7 +125,7 @@ function geminiPlanQuotaFoldWords(count: int, expanded: bool): string {
   return `${count} other roster model${count == 1 ? "" : "s"} \u{2014} \u{21b5} ${expanded ? "folds them" : "lists them"}`
 }
 
-function refreshGeminiPlanQuota(reason: string, force: bool, now: int): bool uses files, shell, network, clock, secrets {
+function refreshGeminiPlanQuota(reason: string, force: bool, now: int): bool uses files, shell, network, clock, secrets, random, screen {
   if (geminiAccounts.resolveGeminiAccount()?.kind != "plan") {
     return false
   }

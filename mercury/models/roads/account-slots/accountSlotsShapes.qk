@@ -1,6 +1,6 @@
 type StoredKeyRoute = "openai-stored-key" | "zai-stored-key" | "openrouter-stored-key" | "gemini-stored-key" | "moonshot-stored-key" | "deepseek-stored-key" | "xai-stored-key" | "meta-stored-key" | "zen-stored-key" | "minimax-stored-key" | "together-stored-key" | "cohere-stored-key" | "groq-stored-key" | "melious-stored-key" | "orcarouter-stored-key" | "cerebras-stored-key" | "fireworks-stored-key" | "qwen-stored-key" | "devin-stored-key" | "bedrock-stored-key" | "huggingface-stored-key" | "local-stored-key" | "mistral-stored-key" | "nous-stored-key" | "xai-management-key" | "mistral-admin-key"
 
-type SignInRoute = "anthropic-managed-key" | "openai-subscription" | "openrouter-oauth-key" | "gemini-oauth" | "gemini-plan" | "moonshot-oauth" | "xai-oauth" | "meta-muse-code" | "devin-signin" | "huggingface-oauth" | "nous-signin"
+type SignInRoute = "anthropic-managed-key" | "openai-subscription" | "openrouter-oauth-key" | "gemini-oauth" | "gemini-plan" | "gemini-ai-plan" | "moonshot-oauth" | "xai-oauth" | "meta-muse-code" | "devin-signin" | "huggingface-oauth" | "nous-signin"
 
 type NotedRoute = "settings" | "owner" | "excluded"
 
