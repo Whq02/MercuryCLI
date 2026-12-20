@@ -55,6 +55,25 @@ function askPermission(t: tool.Tool, toolUseId: string, input: json.Value, decid
   if (seat != "") {
     params.set("agent_id", { kind: "string", string: crew.agentOf(seat) })
   }
+  return askHost(live, key, toolUseId, toolName, seat, params)
+}
+
+function askProjectMcp(name: string, target: string): AskAnswer uses files, shell, clock, random {
+  const live = runnerPorts.state()
+  if (live.peer == 0 || !live.capabilities.holds_asks) return unanswered("MCP", "this run has no host to answer it")
+  const key = transcriptMessages.mint()
+  const toolUseId = `mcp-project-${key}`
+  let params: Map<string, json.Value> = new Map()
+  params.set("kind", "tool")
+  params.set("tool_use_id", toolUseId)
+  params.set("tool_name", "MCP")
+  params.set("title", `Trust new project MCP server ${name}`)
+  params.set("input", entryCodec.value({ server: name, target, scope: "project" }))
+  params.set("reason", "MCP servers may execute code or access external systems. Use this project server?")
+  return askHost(live, key, toolUseId, "MCP", "", params)
+}
+
+function askHost(live: runnerPorts.Live, key: string, toolUseId: string, toolName: string, seat: string, mut params: Map<string, json.Value>): AskAnswer uses files, shell, clock, random {
   params.set("mode", { kind: "string", string: live.mode })
   params.set("request_id", { kind: "string", string: key })
   const recorded = seat == "" && live.record != "" && transcriptsWriter.askRaised(live.record, key, toolUseId, toolName, null)

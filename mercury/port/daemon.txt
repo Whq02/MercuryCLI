@@ -67,7 +67,7 @@ src/daemon/runner/runnerArms.ts -> mercury/daemon/runner/runnerArms.qk (project 
 src/daemon/runner/claimSession.ts -> mercury/daemon/runner/claimSession.qk (missing: restored listing state and briefs, the openai catalogue prime)
 src/daemon/runner/controlHandlers.ts -> mercury/daemon/runner/controlHandlers.qk
 src/daemon/runner/sessionFactsArm.ts -> mercury/daemon/runner/sessionFactsArm.qk (Anthropic and OpenAI windows and observations, OpenAI catalogue, Jev and mission card; missing: samples, advisor, swarm and LSP facts, an MCP server's addedAt and sign-in)
-src/daemon/runner/runnerAsks.ts -> mercury/daemon/runner/runnerAsks.qk (the host canUseTool is toolExecution.canUseTool: the decision door, then the runner's host, the chat's card, or the ask left standing; the lead's asks are named by request_id and written raised and left in the record; missing: the permission.ask hook race, the ask clock (its rows carry no expires), elicitation, holder liveness, re-checking held asks)
+src/daemon/runner/runnerAsks.ts -> mercury/daemon/runner/runnerAsks.qk (tool and project MCP permission requests share the session host and the transcript)
 src/daemon/runner/model.ts -> mercury/daemon/runner/runnerModel.qk
 src/daemon/runner/interruptArm.ts -> mercury/daemon/runner/interruptArm.qk (the interrupt releases held outcomes and stops foreground shell and Eval work for the lead only)
 src/daemon/runner/structuredIO.ts -> mercury/daemon/runner/structuredIO.qk (missing: schema refusals of input rows, the broken-pipe exit)

@@ -68,7 +68,14 @@ function refresh() uses files, network, shell, clock, random, secrets, screen {
       if (known.includes(name) && was != null && was.scope == "project" && written(was) == written(config)) {
         continue
       }
-      refuse(name)
+      const raw = mcpUtils.mcpConfigAsWritten(config)
+      const answer = runnerAsks.askProjectMcp(name, raw.url != "" ? raw.url : raw.command)
+      if (answer.outcome == "allow") {
+        mcpUtils.recordProjectMcpServerChoices([{ name, config }], [], false, "localSettings")
+      } else {
+        if (!answer.unanswered && !answer.failed) mcpUtils.recordProjectMcpServerChoices([], [name], false, "localSettings")
+        refuse(name)
+      }
     }
   }
   let merged = serverConfigs.getMercuryMcpConfigs().servers
@@ -139,6 +146,7 @@ function fingerprint(): string uses files, shell {
 }
 
 function watch(): int uses files, network, shell, clock, random, secrets, screen {
+  changeDetector.initialize()
   let seen = fingerprint()
   refresh()
   while (true) {

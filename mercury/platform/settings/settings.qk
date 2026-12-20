@@ -470,10 +470,24 @@ function settingsWriteBase(text: string | null): Map<string, json.Value> | null 
   return parsed != null && parsed.kind == "map" ? parsed.map : null
 }
 
+type SettingsWrite = { error: string, path?: string, before?: string, after?: string }
+
 function updateSettingsForSource(source: settingSources.EditableSettingSource, patch: Map<string, json.Value>): string uses files, shell {
+  return writeSettingsPatch(source, patch).error
+}
+
+function updateSettingsByOperator(source: settingSources.EditableSettingSource, patch: Map<string, json.Value>): string uses files, shell, clock, random, screen {
+  const saved = writeSettingsPatch(source, patch)
+  const path = saved.path
+  const after = saved.after
+  if (path != null && after != null) projectConsent.recordOperatorWrite(path, saved.before ?? null, after)
+  return saved.error
+}
+
+function writeSettingsPatch(source: settingSources.EditableSettingSource, patch: Map<string, json.Value>): SettingsWrite uses files, shell {
   const writePath = getSettingsWriteFilePathForSource(source)
   if (writePath == null) {
-    return ""
+    return { error: "" }
   }
   folders.make(paths.dirname(filesPath.style(), writePath)) catch {}
   let before: string | null = null
@@ -482,11 +496,11 @@ function updateSettingsForSource(source: settingSources.EditableSettingSource, p
   } catch (e: NotFound) {
     before = null
   } catch (e: Denied) {
-    return `Failed to update settings file ${writePath}: EACCES: permission denied, open '${writePath}'`
+    return { error: `Failed to update settings file ${writePath}: EACCES: permission denied, open '${writePath}'` }
   }
   let base = settingsWriteBase(before)
   if (base == null) {
-    return `Invalid JSON in ${writePath} \u{2014} refusing to overwrite a file mid-edit`
+    return { error: `Invalid JSON in ${writePath} \u{2014} refusing to overwrite a file mid-edit` }
   }
   applyWriteMerge(base, patch)
   const schemaPath = source == "userSettings" ? localSchema.ensureLocalSettingsSchema() : null
@@ -502,13 +516,13 @@ function updateSettingsForSource(source: settingSources.EditableSettingSource, p
   try {
     files.write(writePath, text)
   } catch (e: Denied | NotFound) {
-    return `Could not save settings: ${writePath} could not be written (EACCES); nothing was written. Close what holds the file, then try again.`
+    return { error: `Could not save settings: ${writePath} could not be written (EACCES); nothing was written. Close what holds the file, then try again.` }
   }
   resetSettingsCache()
   if (source == "localSettings") {
     gitignore.addFileGlobRuleToGitignore(getRelativeSettingsFilePathForSource("localSettings"))
   }
-  return ""
+  return { error: "", path: writePath, before, after: text }
 }
 
 function removeSettingsFileIfEmpty(source: settingSources.EditableSettingSource) uses files, shell {

@@ -35,7 +35,7 @@ function approvalCard(select: Select.State, serverName: string, columns: int): s
   return boxed(content, columns, t.warning)
 }
 
-function record(choice: string, serverName: string, config: mcpServerRecords.ServerConfig) uses files, shell {
+function record(choice: string, serverName: string, config: mcpServerRecords.ServerConfig) uses files, shell, screen, clock, random {
   if (choice == "enable-all") {
     mcpUtils.recordProjectMcpServerChoices([{ name: serverName, config }], [], true, "localSettings")
   } else if (choice == "enable") {
@@ -45,7 +45,7 @@ function record(choice: string, serverName: string, config: mcpServerRecords.Ser
   }
 }
 
-function MCPServerApprovalDialog(serverName: string, config: mcpServerRecords.ServerConfig) uses files, shell, screen, clock {
+function MCPServerApprovalDialog(serverName: string, config: mcpServerRecords.ServerConfig) uses files, shell, screen, clock, random {
   let select = Select.start(approvalOptions(), 5, null, "enable")
   let reader = keys.start(1048576)
   let previous = setupScreens.paintCard(approvalCard(select, serverName, screen.columns()), compositor.start())

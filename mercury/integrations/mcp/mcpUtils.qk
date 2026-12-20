@@ -322,7 +322,7 @@ function projectMcpApprovalEntry(serverName: string, config: mcpServerRecords.Se
   return `${serverName}#${projectMcpServerDefinitionDigest(config)}`
 }
 
-function recordProjectMcpServerChoices(approved: ApprovedServer[], rejected: string[], trustAll: bool, source: settingSources.EditableSettingSource) uses files, shell {
+function recordProjectMcpServerChoices(approved: ApprovedServer[], rejected: string[], trustAll: bool, source: settingSources.EditableSettingSource) uses files, shell, clock, random, screen {
   const current = wirecore.at(settings.getSettingsForSource(source), "kit")
   let kit: Map<string, json.Value> = new Map()
   if (approved.length > 0) {
@@ -361,6 +361,6 @@ function recordProjectMcpServerChoices(approved: ApprovedServer[], rejected: str
   if (kit.size > 0) {
     let patch: Map<string, json.Value> = new Map()
     patch.set("kit", { kind: "map", map: kit })
-    settings.updateSettingsForSource(source, patch)
+    settings.updateSettingsByOperator(source, patch)
   }
 }

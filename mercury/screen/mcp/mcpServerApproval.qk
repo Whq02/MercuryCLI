@@ -1,4 +1,4 @@
-function handleProjectMcpServerApprovals() uses files, shell, screen, clock {
+function handleProjectMcpServerApprovals() uses files, shell, screen, clock, random {
   let pending: Map<string, mcpServerRecords.ServerConfig> = new Map()
   for (const [name, config] of serverConfigs.getProjectMcpConfigsFromCwd().servers) {
     if (mcpUtils.getProjectMcpServerStatus(name, config) == "pending") {

@@ -22,7 +22,7 @@ function multiCard(select: SelectMulti.State, serverNames: string[], columns: in
   return MCPServerApprovalDialog.boxed(content, columns, t.warning)
 }
 
-function commit(enabled: string[], disabled: string[], configs: Map<string, mcpServerRecords.ServerConfig>) uses files, shell {
+function commit(enabled: string[], disabled: string[], configs: Map<string, mcpServerRecords.ServerConfig>) uses files, shell, screen, clock, random {
   let approved: mcpUtils.ApprovedServer[] = []
   for (const name of enabled) {
     const config = configs.get(name)
@@ -33,7 +33,7 @@ function commit(enabled: string[], disabled: string[], configs: Map<string, mcpS
   mcpUtils.recordProjectMcpServerChoices(approved, disabled, false, "localSettings")
 }
 
-function MCPServerMultiselectDialog(serverNames: string[], configs: Map<string, mcpServerRecords.ServerConfig>) uses files, shell, screen, clock {
+function MCPServerMultiselectDialog(serverNames: string[], configs: Map<string, mcpServerRecords.ServerConfig>) uses files, shell, screen, clock, random {
   const p = SelectMulti.props(multiOptions(serverNames))
   let select = SelectMulti.start(p.options, 5, serverNames, null)
   let reader = keys.start(1048576)
