@@ -11,7 +11,7 @@ function transcriptLinesInReverse(path: string, start: int, end: int, maxBytes: 
     const from = max(floor, to - REVERSE_CHUNK)
     const chunk = files.part(path, from, to - from)
     if (chunk.length != to - from) {
-      fail files.Denied { path }
+      fail files.Denied { path, code: "EIO" }
     }
     let right = chunk.length
     let nl = chunk.lastIndexOf("\n")
@@ -43,7 +43,7 @@ function transcriptLineBytes(path: string, start: int, end: int, visit: (line: s
     const to = min(from + PIECE_BYTES, end)
     const chunk = files.part(path, from, to - from)
     if (chunk.length != to - from) {
-      fail files.Denied { path }
+      fail files.Denied { path, code: "EIO" }
     }
     from = to
     let at = 0

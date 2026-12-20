@@ -200,14 +200,14 @@ function extractSkillFiles(written: [string, string][], baseDir: string): string
   for (const folder of foldersUnder(baseDir, written)) {
     makeFolder(folder)
     if (!standsAsFolder(folder)) {
-      fail files.Denied { path: folder }
+      fail files.Denied { path: folder, code: "ENOTDIR" }
     }
   }
   for (const [relative, content] of written) {
     const path = joined(baseDir, relative)
     const present = catch files.lstat(path)
     if (present.ok) {
-      fail files.Denied { path }
+      fail files.Denied { path, code: "EEXIST" }
     }
     files.write(path, content)
     files.chmod(path, content.startsWith("#!") ? 0o700 : 0o600)

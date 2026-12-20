@@ -182,7 +182,7 @@ function writeSwitch(engine: string | null) uses files, shell, clock, random fai
     folders.make(folder)
     files.chmod(folder, 0o700)
   } catch (e: files.NotFound) {
-    fail files.Denied { path: folder }
+    fail files.Denied { path: folder, code: "ENOENT" }
   }
   let row: Map<string, json.Value> = new Map()
   row.set("engine", chosen)

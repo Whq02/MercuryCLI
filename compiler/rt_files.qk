@@ -9,11 +9,91 @@ function unwatched(word: int, watch: int): int fails NotFound {
   fail NotFound { path: `watch ${watch}` }
 }
 
+function denialCode(word: int): string {
+  switch (word) {
+    case -1:
+      return "EPERM"
+    case -4:
+      return "EINTR"
+    case -5:
+      return "EIO"
+    case -6:
+      return "ENXIO"
+    case -7:
+      return "E2BIG"
+    case -9:
+      return "EBADF"
+    case -11:
+      return "EAGAIN"
+    case -12:
+      return "ENOMEM"
+    case -13:
+      return "EACCES"
+    case -14:
+      return "EFAULT"
+    case -16:
+      return "EBUSY"
+    case -17:
+      return "EEXIST"
+    case -18:
+      return "EXDEV"
+    case -19:
+      return "ENODEV"
+    case -20:
+      return "ENOTDIR"
+    case -21:
+      return "EISDIR"
+    case -22:
+      return "EINVAL"
+    case -23:
+      return "ENFILE"
+    case -24:
+      return "EMFILE"
+    case -26:
+      return "ETXTBSY"
+    case -27:
+      return "EFBIG"
+    case -28:
+      return "ENOSPC"
+    case -29:
+      return "ESPIPE"
+    case -30:
+      return "EROFS"
+    case -31:
+      return "EMLINK"
+    case -32:
+      return "EPIPE"
+    case -34:
+      return "ERANGE"
+    case -36:
+      return "ENAMETOOLONG"
+    case -37:
+      return "ENOLCK"
+    case -38:
+      return "ENOSYS"
+    case -39:
+      return "ENOTEMPTY"
+    case -40:
+      return "ELOOP"
+    case -75:
+      return "EOVERFLOW"
+    case -95:
+      return "ENOTSUP"
+    case -110:
+      return "ETIMEDOUT"
+    case -116:
+      return "ESTALE"
+    case -122:
+      return "EDQUOT"
+  }
+  return "UNKNOWN"
+}
+
 function fault(word: int, path: string): int fails NotFound | Denied {
-  if (word == -2 || word == -20 || word == -36 || word == -40) {
+  if (word == -2 || word == -20) {
     fail NotFound { path }
   }
-  fail Denied { path }
+  fail Denied { path, code: denialCode(word) }
 }
 
 function read(h: int, path: int): int {

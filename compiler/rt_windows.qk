@@ -749,10 +749,47 @@ function ready(h: int, s: int, wait: int, connecting: int): int {
 }
 
 function linux(error: int): int {
-  if (error == 2 || error == 3 || error == 123 || error == 161 || error == 206 || error == 267) {
-    return -2
+  switch (error) {
+    case 2, 3, 161:
+      return -2
+    case 4:
+      return -24
+    case 5, 65:
+      return -13
+    case 6:
+      return -9
+    case 8, 14:
+      return -12
+    case 17:
+      return -18
+    case 19:
+      return -30
+    case 32, 33, 170:
+      return -16
+    case 39, 112:
+      return -28
+    case 80, 183:
+      return -17
+    case 87, 123:
+      return -22
+    case 145:
+      return -39
+    case 206:
+      return -36
+    case 267:
+      return -20
+    case 995:
+      return -4
+    case 1117:
+      return -5
+    case 1142:
+      return -31
+    case 1314:
+      return -1
+    case 1921:
+      return -40
   }
-  return -error
+  return -5
 }
 
 const CERT_RESYNC = 113
