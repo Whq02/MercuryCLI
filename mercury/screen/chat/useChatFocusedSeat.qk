@@ -161,7 +161,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
       const feedback = answer.feedback == "" ? null : answer.feedback
       daemonConnector.answerAsk(id, done.id, answer.outcome == "deny" ? { kind: "deny", feedback } : { kind: "allow", feedback, updatedInput: answer.input, permissionUpdates: answer.rules, contentBlocks: answer.contentBlocks })
     }
-    moved = projectionMoved(watched, NAP)
+    moved = projectionMoved(watched, displayedLive(id).inFlight && boardStamp != "" ? ChatKeys.TICK : NAP)
   }
   const w = watched
   if (w != null) {

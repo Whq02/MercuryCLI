@@ -17,9 +17,10 @@ function runColor(tok: mercuryTokens.Tokens, crewmate: bool, said: string): int 
   return crewmate ? statusColor(tok, said) : said == "completed" ? tok.success : said == "failed" ? tok.failure : null
 }
 
-function UserCrewmateNotificationMessage(tok: mercuryTokens.Tokens, zone: localtime.Zone, block: noticeRows.TaskNotice, completedAt: int | null, deliveredAt: int | null, expanded: bool, width: int): string[] {
+function UserCrewmateNotificationMessage(tok: mercuryTokens.Tokens, zone: localtime.Zone, block: noticeRows.TaskNotice, completedAt: int | null, deliveredAt: int | null, expanded: bool, width: int, held: bool = false): string[] {
   const column = TranscriptNameplate.clockColumnOf(zone, { at: completedAt, agent: false, queued: false })
-  const clock = column == null ? "" : color.paint(column, mercuryPalette.FAINT)
+  const label = held ? `${TranscriptNameplate.HELD_PLATE} ${column == null ? "" : `since ${column}`}` : column ?? ""
+  const clock = label == "" ? "" : color.paint(label, mercuryPalette.FAINT)
   const late = completedAt != null && deliveredAt != null && deliveredAt - completedAt >= noticeRows.ROW_SECOND_CLOCK_GAP_MS
   const deliveredClock: string | null = late ? TranscriptNameplate.formatClock(zone, deliveredAt) : null
   const crewmate = block.plate.startsWith("[Crewmate]")
