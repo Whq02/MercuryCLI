@@ -8,10 +8,21 @@ type ToolShell = { at: int, owner: int }
 
 type RecordedWindow = { pid: int, folder: string, recordedAtMs: int }
 
+type WindowsSeen = { stamp: string, windows: RecordedWindow[] }
+
 const PRIVATE_FILE = 0o600
 
 growing with recordedShellGroups let ownShells: int[] = []
 let ownRecordStaysUntil: cleanupRegistry.Cleanup | null = null
+let windowsSeen: WindowsSeen = { stamp: "", windows: [] }
+
+door function seenWindows(stamp: string): RecordedWindow[] | null {
+  return stamp != "" && windowsSeen.stamp == stamp ? windowsSeen.windows : null
+}
+
+door function keepSeenWindows(stamp: string, windows: RecordedWindow[]) {
+  windowsSeen = { stamp, windows }
+}
 
 door function keepOwnRecordUntil(settled: cleanupRegistry.Cleanup) {
   ownRecordStaysUntil = settled
@@ -148,8 +159,15 @@ function recordedToolShell(leader: int, kept: int[]): ToolShell | null uses file
 }
 
 function recordedWindows(): RecordedWindow[] uses files, shell {
+  const dir = sessionsDir()
+  const found = catch files.stat(dir)
+  const stamp = found.ok ? `${found.value.modified}:${found.value.size}:${found.value.inode}` : ""
+  const seen = seenWindows(stamp)
+  if (seen != null) {
+    return seen
+  }
   let windows: RecordedWindow[] = []
-  const names = files.list(sessionsDir()) catch {
+  const names = files.list(dir) catch {
     return windows
   }
   for (const entry of names) {
@@ -158,7 +176,7 @@ function recordedWindows(): RecordedWindow[] uses files, shell {
       continue
     }
     const pid = int(name.slice(0, name.length - 5))
-    const record = recordAt(`${sessionsDir()}/${name}`)
+    const record = recordAt(`${dir}/${name}`)
     const startedAt = record?.startedAt
     const folder = record?.cwd
     if (pid != null && record != null && record.pid == pid && startedAt != null && record.sessionId != null && record.kind == "interactive" && folder != null && folder != "") {
@@ -166,6 +184,7 @@ function recordedWindows(): RecordedWindow[] uses files, shell {
     }
   }
   windows.sort((a, b) => a.recordedAtMs - b.recordedAtMs)
+  keepSeenWindows(stamp, windows)
   return windows
 }
 

@@ -135,6 +135,15 @@ door function seatShorts(): string[] {
   return out
 }
 
+door function anyTurnOpen(): bool {
+  for (const seat of seats.values()) {
+    if (seat.lastBusy) {
+      return true
+    }
+  }
+  return false
+}
+
 door function newGeneration(): int {
   nextGeneration += 1
   return nextGeneration
