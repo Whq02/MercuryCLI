@@ -1,8 +1,8 @@
-type Turn = { id: string, started: int, cost: float, unpriced: int, steps: int, usage: dialog.Usage, stop: string, answer: string, calls: Map<string, string>, error: string }
+type Turn = { id: string, watched: bool, started: int, cost: float, unpriced: int, steps: int, usage: dialog.Usage, stop: string, answer: string, calls: Map<string, string>, error: string }
 
 function open(standalone: bool = false): Turn uses clock, random {
   const current = standalone ? "" : runnerPorts.currentTurnId()
-  return { id: current != "" ? current : uuid.randomUUID(), started: clock.now(), cost: processState.getTotalCostUSD(), unpriced: processState.getTotalUnpricedTurns(), steps: 0, usage: emptyUsage.EMPTY_USAGE, stop: "", answer: "", calls: new Map(), error: "" }
+  return { id: current != "" ? current : uuid.randomUUID(), watched: false, started: standalone ? 0 : clock.now(), cost: standalone ? 0.0 : processState.getTotalCostUSD(), unpriced: standalone ? 0 : processState.getTotalUnpricedTurns(), steps: 0, usage: emptyUsage.EMPTY_USAGE, stop: "", answer: "", calls: new Map(), error: "" }
 }
 
 function replied(mut turn: Turn, parts: dialog.Part[], stop: string, usage: dialog.Usage) {
@@ -29,8 +29,8 @@ function returned(mut turn: Turn, parts: dialog.Part[]) {
 }
 
 function finish(turn: Turn, code: int, blocked: bool): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
+  if (!turn.watched) return []
   const scope = hookFire.scopeOf("")
-  if (!hookMatching.hasHooksFor("turn.end", scope)) return []
   const cut = code == 130 || runnerPorts.interrupted()
   const limit = blocked ? null : budgetGuard.reachedLimit()
   const why = runnerPorts.cutWords()

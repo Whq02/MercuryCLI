@@ -1,10 +1,14 @@
 type TurnStart = { blocked: string, block: string, stopped: bool, contexts: dialog.Part[], shown: string[] }
 
-function turnStartHooks(prompt: string, turnId: string, seat: string): TurnStart uses files, shell, clock, random, screen, network, secrets {
+function turnStartHooks(prompt: string, mut turn: end.Turn, seat: string): TurnStart uses files, shell, clock, random, screen, network, secrets {
   let fields: Map<string, json.Value> = new Map()
-  fields.set("turn_id", turnId)
+  fields.set("turn_id", turn.id)
   fields.set("prompt", prompt)
-  const result = hookFire.fireHooks("turn.start", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode: "", crewmateType: "" })
+  if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE"))) return { blocked: "", block: "", stopped: false, contexts: [], shown: [] }
+  const scope = hookFire.scopeOf(seat)
+  const settings = hooksConfigSnapshot.hooksSnapshot()
+  turn.watched = hookMatching.hooksFor("turn.end", scope, settings).length > 0
+  const result = hookFire.runPrepared(hookFire.prepareHooks("turn.start", fields, { scope, budgetMs: 0, permissionMode: "", crewmateType: "" }, settings))
   const shown = toolHooks.hookLines(result)
   const block = result.answer.block
   if (block != null) {

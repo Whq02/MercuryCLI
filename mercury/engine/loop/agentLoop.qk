@@ -15,8 +15,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
   }
   skillTurn.begin(seat, request.history)
   let turn = leadTurn ?? end.open(true)
-  const watched = seat == "" && hookMatching.hasHooksFor("turn.end", hookFire.scopeOf(""))
-  let status = answered(target, request, session, allowed, ended, turn, watched)
+  let status = answered(target, request, session, allowed, ended, turn)
   skillTurn.end(seat)
   requestGauge.releaseHistory()
   if (seat == "" && status == 0) {
@@ -42,7 +41,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
   }
   runTurnObserver.observeTurnEnd(request.querySource ?? null, seat, ended.reason, aborted)
   if (seat == "") {
-    if (watched) {
+    if (turn.watched) {
       const rows = end.finish(turn, status, false)
       if (rows.length > 0) request.history.push({ role: "user", parts: rows, at: clock.now() })
     }
@@ -53,7 +52,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
   return status
 }
 
-function answered(given: route.Target, mut request: dialog.Request, mut session: chat.Session, allowed: bool, mut ended: Ended, mut turn: end.Turn, watched: bool): int uses files, shell, screen, network, clock, random, secrets {
+function answered(given: route.Target, mut request: dialog.Request, mut session: chat.Session, allowed: bool, mut ended: Ended, mut turn: end.Turn): int uses files, shell, screen, network, clock, random, secrets {
   let target = given
   let backups = backupEngines.backupEngineLadder()
   const turnId = turn.id
@@ -182,7 +181,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         request.history.push({ role: "user", parts: [prefixRow], at: clock.now() })
       }
       makeRequest.flush(request, session, request.history.length)
-      if (watched) end.replied(turn, said, reply.stop, reply.usage)
+      if (turn.watched) end.replied(turn, said, reply.stop, reply.usage)
       runnerRows.replied(crew.parentCall(request.seat ?? ""), reply.id ?? "", reply.served ?? request.model, said, reply.usage, reply.stop, clock.now())
       crew.replied(session.crew, reply, request.model)
       crew.spoken(session.crew, request.history, reply.parts)
@@ -210,7 +209,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       const seat = request.seat ?? ""
       rounds += 1
       let results = runToolCalls.runToolCalls(reply, request, session, allowed, target, halted, turnId, roundID)
-      if (watched) end.returned(turn, results)
+      if (turn.watched) end.returned(turn, results)
       if (seat == "") idleRefresh.cancel(true)
       results = results.concat(toolExecution.takenMessages(request.seat ?? ""))
       const guarded = loopGuard.closeRound(seat, roundID, seat != "" || noToolReply.runLeftAlone(""), loopGuard.isLoopGuardStopEnabled())

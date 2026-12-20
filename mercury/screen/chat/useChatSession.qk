@@ -78,7 +78,7 @@ function warnedBeforeTurn() uses files, shell, screen, clock, random {
   }
 }
 
-function promptHooks(prompt: dialog.Part[], turnId: string): dialog.Part[] | null uses files, shell, screen, clock, random, network, secrets {
+function promptHooks(prompt: dialog.Part[], mut turn: end.Turn): dialog.Part[] | null uses files, shell, screen, clock, random, network, secrets {
   warnedBeforeTurn()
   let words: string[] = []
   for (const part of prompt) {
@@ -86,7 +86,7 @@ function promptHooks(prompt: dialog.Part[], turnId: string): dialog.Part[] | nul
       words.push(part.text)
     }
   }
-  const started = processUserInput.turnStartHooks(words.join("\n"), turnId, "")
+  const started = processUserInput.turnStartHooks(words.join("\n"), turn, "")
   if (started.blocked != "") {
     if (processState.getIsNonInteractiveSession()) {
       chat.say(started.block)
@@ -119,8 +119,8 @@ function once(target: route.Target, selector: string, allowCommands: bool, wake:
   sessionStart.runSessionStartHooks("new", processState.getSessionId(), selector)
   const hooked = sessionStart.takeFirstPrompt()
   const prompt = attachmentDrain.noticeParts(hooked == null ? [wake] : [hooked, wake], clock.now())
-  const turn = end.open()
-  const started = promptHooks(prompt, turn.id)
+  let turn = end.open()
+  const started = promptHooks(prompt, turn)
   if (started == null) {
     end.finish(turn, 0, true)
     sessionStart.runSessionEndHooks("quit", processState.getSessionId())
@@ -151,8 +151,8 @@ function turn(target: route.Target, selector: string, allowed: bool, record: str
   if (note.parts.length == 0 && processBashCommand.written(note.line)) {
     status = processBashCommand.direct(note.line, note.id ?? "", request, session, allowed, target)
   } else {
-    const turn = end.open()
-    const started = promptHooks(note.parts, turn.id)
+    let turn = end.open()
+    const started = promptHooks(note.parts, turn)
     if (started == null) {
       const rows = end.finish(turn, 0, true)
       const nothing: dialog.Turn[] = rows.length == 0 ? [] : [{ role: "user", parts: rows, at: clock.now() }]
