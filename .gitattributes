@@ -1,4 +1,3 @@
-compiler/faults.qk merge=union
 mercury/integrations/lsp/web-sidecar/sidecar.mjs linguist-generated linguist-vendored
 build linguist-vendored linguist-detectable=false
 build.cmd linguist-vendored linguist-detectable=false
