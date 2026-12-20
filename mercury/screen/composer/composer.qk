@@ -317,6 +317,9 @@ function press(c: useComposerState.Composer, key: keys.Key, facts: useComposerSt
     const edit = asked.edit
     return edit == null ? edited(asked.composer) : { composer: asked.composer, act: "externalEditor", text: edit }
   }
+  if (c.exit.key != "" && key.mouse == null && key.name != "focus" && key.name != "blur" && !(key.name == "text" && key.ctrl && (key.text == "c" || key.text == "d"))) {
+    c = { ...c, exit: useDoublePress.idle() }
+  }
   const shown = c.modal
   const atlasOpen = shown != null && shown.kind == "atlas"
   if (atlasOpen && shown != null && keyCapture.currentKeyCapture() != "") {
@@ -534,18 +537,20 @@ function interrupt(c: useComposerState.Composer, facts: useComposerState.Facts):
   if (useDoublePress.pending(c.exit, "Ctrl-C", facts.now)) {
     return { composer: { ...c, exit: useDoublePress.idle() }, act: "close", text: "" }
   }
-  const armed = { ...c, exit: useDoublePress.armed("Ctrl-C", facts.now, useDoublePress.EXIT_CHORD_WINDOW_MS) }
   if (facts.busy) {
-    return { composer: armed, act: "interrupt", text: "" }
+    return { composer: { ...c, exit: useDoublePress.idle() }, act: "interrupt", text: "" }
   }
-  return edited(armed.input.text == "" || covered(c) ? armed : { ...armed, input: input.clear(armed.input), recall: useArrowKeyHistory.resetHistory(armed.recall) })
+  if (c.input.text != "" && !covered(c)) {
+    return edited({ ...c, exit: useDoublePress.idle(), input: input.clear(c.input), recall: useArrowKeyHistory.resetHistory(c.recall) })
+  }
+  return edited({ ...c, exit: useDoublePress.armed("Ctrl-C", facts.now, useDoublePress.QUIT_LINE_MS) })
 }
 
 function exit(c: useComposerState.Composer, key: string, now: int): Pressed {
   if (useDoublePress.pending(c.exit, key, now)) {
     return { composer: { ...c, exit: useDoublePress.idle() }, act: "close", text: "" }
   }
-  return edited({ ...c, exit: useDoublePress.armed(key, now, useDoublePress.EXIT_CHORD_WINDOW_MS) })
+  return edited({ ...c, exit: useDoublePress.armed(key, now, useDoublePress.QUIT_LINE_MS) })
 }
 
 function escape(c: useComposerState.Composer, facts: useComposerState.Facts): Pressed {

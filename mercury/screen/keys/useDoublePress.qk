@@ -1,5 +1,6 @@
 const DOUBLE_PRESS_TIMEOUT_MS = 800
 const EXIT_CHORD_WINDOW_MS = 3000
+const QUIT_LINE_MS = 2000
 
 type Press = { key: string, until: int }
 
