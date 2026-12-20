@@ -42,7 +42,9 @@ type Live = {
   wire: bool,
 }
 
-growing(live.received) with receivedMessages let live: Live = {
+const RECEIVED_ID_CAP = 10000
+
+let live: Live = {
   peer: 0,
   sessionId: "",
   awaitingClaim: true,
@@ -180,13 +182,17 @@ door function seen(id: string): bool {
 }
 
 door function fresh(id: string): bool {
-  if (id == "") {
-    return true
-  }
-  if (live.received.includes(id)) {
+  return id == "" || admitted(live.received, id)
+}
+
+function admitted(mut received: string[], id: string): bool {
+  if (received.includes(id)) {
     return false
   }
-  live.received.push(id)
+  received.push(id)
+  while (received.length > RECEIVED_ID_CAP) {
+    received.shift()
+  }
   return true
 }
 
@@ -203,11 +209,8 @@ function enqueueSummary(item: SummaryItem): bool {
 }
 
 door function place(item: Queued): bool {
-  if (item.id != "") {
-    if (live.received.includes(item.id)) {
-      return false
-    }
-    live.received.push(item.id)
+  if (item.id != "" && !admitted(live.received, item.id)) {
+    return false
   }
   if (item.priority == "now") {
     live.queue = [item, ...live.queue]
