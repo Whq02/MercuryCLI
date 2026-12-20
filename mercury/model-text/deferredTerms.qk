@@ -1,6 +1,5 @@
 const TERMS = [
   "Backspace",
-  "Bing",
   "CMake",
   "Chrome-for-Testing",
   "Chromium",

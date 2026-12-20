@@ -1,10 +1,10 @@
 type SearchTier = "chromium" | "keyed" | "keyless"
 
-type SearchBackendId = "google" | "bing" | "brave" | "tavily" | "perplexity" | "duckduckgo" | "duckduckgo-lite" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng"
+type SearchBackendId = "google" | "brave" | "tavily" | "perplexity" | "duckduckgo" | "duckduckgo-lite" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng"
 
-type SearchVia = "none" | "google" | "bing" | "brave" | "tavily" | "perplexity" | "duckduckgo" | "duckduckgo-lite" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng"
+type SearchVia = "none" | "google" | "brave" | "tavily" | "perplexity" | "duckduckgo" | "duckduckgo-lite" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng"
 
-const SEARCH_BACKEND_IDS: SearchBackendId[] = ["google", "bing", "brave", "tavily", "perplexity", "duckduckgo", "duckduckgo-lite", "stackexchange", "npm", "pypi", "crates", "github", "hackernews", "wikipedia", "searxng"]
+const SEARCH_BACKEND_IDS: SearchBackendId[] = ["google", "brave", "tavily", "perplexity", "duckduckgo", "duckduckgo-lite", "stackexchange", "npm", "pypi", "crates", "github", "hackernews", "wikipedia", "searxng"]
 
 const TOOL_SUMMARY_MAX_LENGTH = 50
 
@@ -12,8 +12,6 @@ function searchBackendLabel(id: SearchBackendId): string {
   switch (id) {
     case "google":
       return "Google"
-    case "bing":
-      return "Bing"
     case "brave":
       return "Brave Search"
     case "tavily":
