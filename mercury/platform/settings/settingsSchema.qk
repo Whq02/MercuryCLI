@@ -128,7 +128,7 @@ const SETTINGS: schemaOutput.SettingKey[] = [
   { path: "routing.openrouter.requireParameters", shape: "{\"type\":\"boolean\"}" },
   { path: "routing.openrouter.allowFallbacks", shape: "{\"type\":\"boolean\"}" },
   { path: "routing.openrouter.zeroDataRetention", shape: "{\"type\":\"boolean\"}" },
-  { path: "routing.openai", shape: "{\"description\":\"The OpenAI API-key road: promptCacheTtl is how long OpenAI keeps the shared prefix Mercury marks on GPT-5.6+ API-key requests, 30m (the default, 1.25x write rate) or 12h (2.5x write rate)\",\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}" },
+  { path: "routing.openai", shape: "{\"description\":\"The OpenAI API-key road: promptCacheTtl is how long OpenAI keeps the shared prefix Mercury marks on GPT-5.6+ API-key requests, 12h (the default, 2.5x write rate) or 30m (1.25x write rate)\",\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}" },
   { path: "routing.openai.promptCacheTtl", shape: "{\"type\":\"string\",\"enum\":[\"30m\",\"12h\"]}" },
   { path: "fold", shape: "{\"description\":\"The fold queue: how a finished lane's work is merged back, verified and landed; off until fold.auto, a launch's merge_back or ExitWorktree merge asks for it\",\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}" },
   { path: "fold.auto", shape: "{\"description\":\"Fold a finished crewmate's isolated worktree back onto the branch it was cut from, by itself (default off): its work is captured on mercury/lane/<lane>, merged away from your checkout, checked with fold.verifyCmd and landed only when that passes; a launch's merge_back outranks it\",\"type\":\"boolean\"}" },

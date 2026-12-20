@@ -69,7 +69,7 @@ function familyRows(openaiKeeps12h: bool): FamilyCachingRow[] {
       route: "openai",
       lines: [
         "automatic for prompts \u{2265}1,024 tokens \u{2014} no code changes",
-        openaiKeeps12h ? `GPT-5.6+ with an API key: shared prefix marked, kept 12h (routing.openai.promptCacheTtl)${itemGap.GAP}writes 2.5\u{d7}` : `GPT-5.6+ with an API key: shared prefix marked, kept 30m${itemGap.GAP}routing.openai.promptCacheTtl 12h keeps it 12h`,
+        openaiKeeps12h ? `GPT-5.6+ with an API key: shared prefix marked, kept 12h${itemGap.GAP}routing.openai.promptCacheTtl 30m keeps it 30m` : `GPT-5.6+ with an API key: shared prefix marked, kept 30m (routing.openai.promptCacheTtl)${itemGap.GAP}writes 1.25\u{d7}`,
         `cached input 0.1\u{d7} (GPT-6.3 Astra, 6.2 Astra/Sol and 6.1 Sol/Terra: 0.05\u{d7})${itemGap.GAP}GPT-5.6+ cache writes 1.25\u{d7} for 30m, 2.5\u{d7} for 12h (observed 2026-12-12)`
       ]
     },
@@ -182,7 +182,7 @@ function press(request: settingsPopup.SettingsPopupRequest, geometry: settingsPo
 }
 
 function opened(position: int, top: int): settingsPopup.SettingsPopupRequest uses files, shell {
-  const keeps = wirecore.text(wirecore.at(wirecore.at(settings.getInitialSettings(), "routing"), "openai"), "promptCacheTtl") == "12h"
+  const keeps = wirecore.text(wirecore.at(wirecore.at(settings.getInitialSettings(), "routing"), "openai"), "promptCacheTtl") != "30m"
   const h: Held = { rows: familyRows(keeps), top }
   return { ...settingsPopup.inputCard(VIEW), position, note: kept(h) }
 }
