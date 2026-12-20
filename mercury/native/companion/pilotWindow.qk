@@ -19,21 +19,17 @@ function receive(): companionWire.ToBar | null uses screen {
   return json.parse<companionWire.ToBar>(line) catch { return null }
 }
 
-type Feedback = { hidden: bool, point: pilotSignal.View | null, serial: int, ring: pilotOverlay.Pulse | null, monitor: pilotMonitor.Monitor | null, linux: pilotX11.Watch | null }
+type Feedback = { hidden: bool, point: pilotSignal.View | null, serial: int, monitor: pilotMonitor.Monitor | null, linux: pilotX11.Watch | null }
 
-function feedback(mut state: Feedback, mut scene: pilotUi.Scene, now: float) uses files, shell, clock fails system.Missing {
+function avoid(mut state: Feedback, mut scene: pilotUi.Scene, now: float) uses shell, clock {
   const view = state.point
   if (view != null && scene.active) {
     const point = pilotSignal.read(view, state.serial)
     if (point != null) {
       state.serial = point.serial
-      const xy: canvas.Point = { x: point.x, y: point.y }
-      state.ring = pilotOverlay.begin(state.ring, xy, now)
       pilotUi.request(scene, { type: "avoid", x: point.x, y: point.y }, now)
     }
   }
-  const ring = state.ring
-  if (ring != null) { state.ring = pilotOverlay.tick(ring, now) }
 }
 
 function capture(pane: window.Pane, mut state: Feedback, mut scene: pilotUi.Scene): bool uses shell fails system.Missing {
@@ -42,11 +38,6 @@ function capture(pane: window.Pane, mut state: Feedback, mut scene: pilotUi.Scen
   const camera = pilotSignal.capturing(view)
   if (camera != state.hidden) {
     if (camera) {
-      const ring = state.ring
-      if (ring != null) {
-        const overlay = ring.pane
-        if (overlay.platform == "linux") { windowX11.hide(overlay) }
-      }
       windowX11.hide(pane)
     } else {
       scene.changed = true
@@ -88,7 +79,7 @@ function live(pane: window.Pane, hello: Hello, access: bool, mut state: Feedback
       }
     }
     const hidden = capture(pane, state, scene)
-    if (!hidden) { feedback(state, scene, now) }
+    if (!hidden) { avoid(state, scene, now) }
     if (!hidden && (scene.changed || due != null && now >= due)) {
       scene.changed = false
       const p = pilotPaint.draw(pane, scene, now)
@@ -127,7 +118,7 @@ function run(hello: Hello, pointFile: string) uses files, shell, screen, clock f
     fail system.Missing { name: "the work area is too small for the bar" }
   }
   const monitor = pane.platform == "macos" ? pilotMonitor.mac() : null
-  let state: Feedback = { hidden: false, point: pilotSignal.open(pointFile, false), serial: 0, ring: null, monitor, linux: null }
+  let state: Feedback = { hidden: false, point: pilotSignal.open(pointFile, false), serial: 0, monitor, linux: null }
   let mac: pilotMac.Watch | null = null
   let win: pilotWin.Watch | null = null
   if (pane.platform == "macos") { mac = pilotMac.attach() catch { null } }
@@ -141,8 +132,6 @@ function run(hello: Hello, pointFile: string) uses files, shell, screen, clock f
   }
   pilotSignal.watch(null)
   pilotInput.hold(null)
-  const ring = state.ring
-  if (ring != null) { window.close(ring.pane) }
   if (monitor != null) { pilotMonitor.end(monitor) }
   if (mac != null) { pilotMac.detach(mac) }
   if (win != null) { pilotWin.detach(win) }

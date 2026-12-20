@@ -411,7 +411,6 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - Open local media setup and check a download before it starts · /imagesetup → p → Esc · commands/imagesetup · equal: runtime, model rows, download size, source and licence · 60cd508d5
 - Search the web in Chromium and read the page text without menus or cookie banners · WebSearch · tools/engines/web-search · Google, then Bing if Google refuses, then the configured sources and keyless DuckDuckGo (276112040, 37f801f30).
 - Computer Pilot · /computerpilot off and /computerpilot · native/companion · equal, 54c37c8f0 (same command replies and same bar pixels on macOS)
-- Computer · mark the action point · native/companion/pilotOverlay · d932f1fdc
 - Keep Python and JavaScript values in a session. Reset one language without losing the other. · Eval · tools/eval, tools/engines/eval-kernels · equal (9777b6e7a, A2-joined/001)
 - Read a file, run three searches in parallel and use the results in the next step. · Eval · tools/engines/eval-kernels/evalBridge.qk · equal (9777b6e7a, A2-joined/003)
 - Get a plot and Markdown from a Python cell. · Eval · tools/eval/EvalTool.qk · equal (9777b6e7a, A2-joined/007)
