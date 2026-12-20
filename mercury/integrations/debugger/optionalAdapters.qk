@@ -677,9 +677,14 @@ function settledInstall(plan: OptionalAdapterPlan): string | null uses files, sh
   return null
 }
 
+function stagedPacksDir(): string uses files, shell {
+  const style = filesPath.style()
+  return paths.join(style, paths.dirname(style, shell.program()), "packs")
+}
+
 function beside(plan: OptionalAdapterPlan): Source uses files, shell {
   const style = filesPath.style()
-  const folder = paths.join(style, paths.dirname(style, shell.program()), "packs")
+  const folder = stagedPacksDir()
   for (const asset of plan.assets) {
     if (!isFile(paths.join(style, folder, asset.archive))) {
       return { kind: "origin", at: "" }
