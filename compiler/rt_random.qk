@@ -1,6 +1,6 @@
 function bytes(h: int, n: int): int {
   if (n < 0) {
-    return rt_fail.stop(1)
+    return rt_fail.stop(13)
   }
   if (n > 0x07ffffffffffffff) {
     return rt_fail.stop(4)

@@ -4,7 +4,7 @@ function at(h: int, text: int, index: int): int {
 
 function code(text: int, index: int): int {
   if (index < 0 || index >= load(text + layout.LENGTH)) {
-    return rt_fail.stop(1)
+    return rt_fail.bounds(index, load(text + layout.LENGTH))
   }
   return load8(text + layout.TEXT + index)
 }

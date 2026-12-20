@@ -148,14 +148,20 @@ function bucket(state: int, code: int): int {
 }
 
 function frame(h: int, code: int, words: int, parent: int): int {
+  const bytes = LOCALS + (words + 2) * 8
+  const depth = (parent == 0 ? 0 : load(parent - 16)) + bytes
+  if (depth > layout.STACK_BYTES) {
+    return rt_fault.raise(h, literal("stack overflow"), 0, rt_fault.sp())
+  }
   const pool = bucket(load(h + STATE), code)
   let f = load(pool)
   if (f == 0 || load(f - 8) < words) {
-    f = rt_heap.alloc(h, LOCALS + (words + 1) * 8) + 8
+    f = rt_heap.alloc(h, bytes) + 16
     store(f - 8, words)
   } else {
     store(pool, load(f))
   }
+  store(f - 16, depth)
   store(f, code)
   store(f + PC, 0)
   store(f + PARENT, parent)

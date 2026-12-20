@@ -56,6 +56,7 @@ const BINS = 600
 const ASKED = 1984
 const LOCKS = 1992
 const FLOOR = 2000
+const STACK_BYTES = 0x800000
 const REALS = 0x7E0
 const COPIES = 0xFE0
 const OPERATION = 127

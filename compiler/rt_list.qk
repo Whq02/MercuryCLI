@@ -23,16 +23,13 @@ function get(ptr: int, index: int): int {
 
 function spot(ptr: int, index: int): int {
   if (index < 0 || index >= load(ptr + layout.LENGTH)) {
-    return rt_fail.stop(1)
+    return rt_fail.bounds(index, load(ptr + layout.LENGTH))
   }
   return load(ptr + layout.DATA) + index * 8
 }
 
 function set(ptr: int, index: int, value: int): int {
-  if (index < 0 || index >= load(ptr + layout.LENGTH)) {
-    return rt_fail.stop(1)
-  }
-  const at = load(ptr + layout.DATA) + index * 8
+  const at = spot(ptr, index)
   const old = load(at)
   store(at, value)
   if (load(load(ptr + layout.SHAPE)) == layout.REFS_TAG) {
