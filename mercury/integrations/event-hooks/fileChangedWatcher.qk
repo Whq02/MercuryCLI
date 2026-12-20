@@ -138,7 +138,7 @@ function handleWatchEvent(event: string, path: string, watchedPaths: string[]) u
   let fields: Map<string, json.Value> = new Map()
   fields.set("path", shown)
   fields.set("change", changeWords(event))
-  const result = hookFire.fireHooks("file.changed", fields, { scope: scope(), budgetMs: 0, permissionMode: "", crewmateType: "" })
+  const result = hookFire.fireHooks("file.changed", fields, { scope: scope(), budgetMs: 0, permissionMode: "" })
   if (result.outcomes.length > 0) {
     sessionEnvironment.invalidateSessionEnvCache()
   }

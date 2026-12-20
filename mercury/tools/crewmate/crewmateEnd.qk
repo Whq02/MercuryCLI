@@ -41,7 +41,7 @@ function fireCrewmateEnd(name: string, agent: crew.Agent, outcome: crew.Outcome,
   if (answer != "") {
     turn.set("answer", answer)
   }
-  hookFire.fireHooks("turn.end", turn, { scope: hookFire.scopeOf(name), budgetMs: interrupted ? contract.HOOK_CUT_BUDGET_MS : 0, permissionMode: hookFire.modeOf(name), crewmateType: agent.agentType })
+  hookFire.fireHooks("turn.end", turn, { scope: hookFire.scopeOf(name), budgetMs: interrupted ? contract.HOOK_CUT_BUDGET_MS : 0, permissionMode: hookFire.modeOf(name) })
   let fields: Map<string, json.Value> = new Map()
   const launchName = crewmateStart.named(agent)
   if (launchName != null) {
@@ -62,6 +62,6 @@ function fireCrewmateEnd(name: string, agent: crew.Agent, outcome: crew.Outcome,
   const record = crew.attached()
   fields.set("crewmate_transcript_path", record == "" ? "" : crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
   fields.set("usage", usage)
-  const ended = hookFire.fireHooks("crewmate.end", fields, { scope: { sessionId: hookFire.scopeOf("").sessionId, crewmateId: "", cwd: "" }, budgetMs: 0, permissionMode: hookFire.modeOf(""), crewmateType: agent.agentType })
+  const ended = hookFire.fireHooks("crewmate.end", fields, { scope: { sessionId: hookFire.scopeOf("").sessionId, crewmateId: "", cwd: "" }, budgetMs: 0, permissionMode: hookFire.modeOf("") })
   background.bankHookOutcomes(ended.outcomes)
 }

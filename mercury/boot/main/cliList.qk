@@ -17,7 +17,6 @@ function run(command: string, rest: string[], given: Map<string, string[]>): int
     case "image": return subcommands.runAlone(verbActions.IMAGE, rest)
     case "pty-host": return ptyHost.ptyHostMain(rest)
     case "models": return subcommands.runAlone(modelsVerb.MODELS, rest)
-    case "roster": return subcommands.runAlone(agents.ROSTER, rest)
     case "run": return sessionDoors.run(rest, given)
     case "runner": return runLaunch.runner(rest, given)
     case "sessions": return subcommands.runGroup(sessionsVerb.GROUP, rest)

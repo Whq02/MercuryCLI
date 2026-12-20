@@ -52,7 +52,7 @@ function ladderPaths(input: string, cursor: int, mode: textInput.InputMode, wind
     return []
   }
   const search = typeaheadTokens.extractSearchToken(token)
-  return pathCompletion.isPathLikeToken(search) ? pathCompletion.getPathCompletions(search, pathCompletion.DEFAULT_MAX_RESULTS, windows, home, now) : unifiedSuggestions.generateUnifiedSuggestions(search, false, windows, home)
+  return pathCompletion.isPathLikeToken(search) ? pathCompletion.getPathCompletions(search, pathCompletion.DEFAULT_MAX_RESULTS, windows, home, now) : search == "" ? [] : fileSuggestions.generateFileSuggestions(search, false, windows, home)
 }
 
 function mentionByte(c: int): bool {

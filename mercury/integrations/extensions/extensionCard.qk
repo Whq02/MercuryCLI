@@ -60,9 +60,6 @@ function reachLines(manifest: json.Value, resolution: extensionContributions.Res
   if (skills.length > 0) {
     lines.push(plain(`skills    ${skills.join(itemGap.GAP)}`))
   }
-  if (resolution.agents.length > 0) {
-    lines.push(plain(`agents    ${resolution.agents.map(a => a.agentType).join(itemGap.GAP)}`))
-  }
   for (const key of jsonvalue.mapOf(given.get("servers")).keys()) {
     lines.push(plain(`tools     the ${key} server's tools, asking by your permission mode like any MCP tool`))
   }
@@ -151,7 +148,7 @@ function approvalCardLines(manifest: json.Value, root: string, kind: string, lab
   out = out.concat(runs.length > 0 ? render(runs, "  ") : ["    nothing \u{2014} no hooks, servers or language servers"])
   out.push("")
   out.push("reaches the model")
-  out = out.concat(reach.length > 0 ? render(reach, "  ") : ["    nothing \u{2014} no skills, commands, agents or tools"])
+  out = out.concat(reach.length > 0 ? render(reach, "  ") : ["    nothing \u{2014} no skills, commands or tools"])
   out.push("")
   out.push("needs")
   out = out.concat(needed.length > 0 ? render(needed, "  ") : ["    nothing"])

@@ -1,6 +1,6 @@
 type AtMentionedFileLines = { filename: string, lineStart: int | null, lineEnd: int | null }
 
-type ParsedMentions = { files: string[], agents: string[], resources: string[] }
+type ParsedMentions = { files: string[], resources: string[] }
 
 function isSpace(c: string): bool {
   return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\u{b}" || c == "\u{c}"
@@ -28,33 +28,14 @@ function atStarts(content: string): int[] {
   return starts
 }
 
-function agentWord(name: string): bool {
-  for (let i = 0; i < name.length; i += 1) {
-    const c = name[i]
-    if (!isWord(c) && c != ":" && c != "." && c != "@" && c != "-") {
-      return false
-    }
-  }
-  return name != ""
-}
-
 function parseMentions(content: string): ParsedMentions {
   let quotedFiles: string[] = []
-  let quotedAgents: string[] = []
   let words: string[] = []
   for (const start of atStarts(content)) {
     if (start < content.length && content[start] == "\"") {
       const close = content.indexOf("\"", start + 1)
       if (close > start + 1) {
-        const inner = content.slice(start + 1, close)
-        if (inner.endsWith(" (agent)")) {
-          const name = inner.slice(0, inner.length - " (agent)".length)
-          if (agentWord(name)) {
-            quotedAgents.push(name)
-          }
-        } else {
-          quotedFiles.push(inner)
-        }
+        quotedFiles.push(content.slice(start + 1, close))
       }
     }
     let end = start
@@ -69,20 +50,8 @@ function parseMentions(content: string): ParsedMentions {
     }
   }
   const plainFiles = words.filter(word => !word.startsWith("\""))
-  let plainAgents: string[] = []
-  for (const word of words) {
-    if (word.startsWith("agent-")) {
-      let end = 6
-      while (end < word.length && (isWord(word[end]) || word[end] == ":" || word[end] == "." || word[end] == "@" || word[end] == "-")) {
-        end += 1
-      }
-      if (end > 6) {
-        plainAgents.push(word.slice(0, end))
-      }
-    }
-  }
   const resources = words.filter(word => word.indexOf(":") > 0 && word.indexOf(":") < word.length - 1)
-  return { files: [...new Set([...quotedFiles, ...plainFiles])], agents: [...new Set([...quotedAgents, ...plainAgents])], resources: [...new Set(resources)] }
+  return { files: [...new Set([...quotedFiles, ...plainFiles])], resources: [...new Set(resources)] }
 }
 
 function extractAtMentionedFiles(content: string): string[] {
@@ -91,10 +60,6 @@ function extractAtMentionedFiles(content: string): string[] {
 
 function extractMcpResourceMentions(content: string): string[] {
   return parseMentions(content).resources
-}
-
-function extractAgentMentions(content: string): string[] {
-  return parseMentions(content).agents
 }
 
 function digitsAt(textIn: string, at: int): int {

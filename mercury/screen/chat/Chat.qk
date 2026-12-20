@@ -175,7 +175,6 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   notifications.watchNotices()
   vitalsBus.watchVitals()
   quietUpdateNotice.scheduleQuietUpdateNotice()
-  agentWatch.startAgentWatch(filesCwd.getOriginalCwd())
   recents(focusedConnector.conversationIdHere())
   KeybindingProviderSetup.KeybindingSetup()
   chat.boarded(crew.boardLines())
@@ -477,9 +476,6 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
       chat.repaint(clock.now())
     }
     if (SamplesListView.refresh(clock.now())) {
-      chat.repaint(clock.now())
-    }
-    if (agentWatch.changedFor("screen") && agentsCommand.refreshed()) {
       chat.repaint(clock.now())
     }
     obligationsBridge.publishObligationsAttention(clock.now())

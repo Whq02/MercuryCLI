@@ -81,26 +81,6 @@ door function readWithinCeiling(seat: string, wanted: Mentioned[], model: string
   return out
 }
 
-function processAgentMentions(input: string): contextCapsule.Raw[] uses files, shell, clock {
-  if (!input.includes("agent-") && !input.includes(" (agent)")) {
-    return []
-  }
-  const words = mentions.extractAgentMentions(input)
-  if (words.length == 0) {
-    return []
-  }
-  const agents = CrewmateTool.offered()
-  let out: contextCapsule.Raw[] = []
-  for (const word of words) {
-    const name = word.startsWith("agent-") ? word.slice(6) : word
-    if (agents.some(agent => agent.agentType == name)) {
-      const fields = entryCodec.value({ agentType: name })
-      out.push({ type: "agent_mention", text: attachmentText.agentMention(name), fields })
-    }
-  }
-  return out
-}
-
 function processAtMentionedFiles(input: string, seat: string, model: string): contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
   let wanted: Mentioned[] = []
   for (const word of mentions.extractAtMentionedFiles(input)) {

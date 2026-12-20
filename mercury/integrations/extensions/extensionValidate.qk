@@ -33,9 +33,6 @@ function validateExtensionFolder(root: string): ValidationReport uses files, she
   if (resolution.commands.length > 0) {
     counts.push(plural(resolution.commands.length, "command"))
   }
-  if (resolution.agents.length > 0) {
-    counts.push(plural(resolution.agents.length, "agent"))
-  }
   if (resolution.hooks.length > 0) {
     counts.push(plural(resolution.hooks.length, "hook"))
   }

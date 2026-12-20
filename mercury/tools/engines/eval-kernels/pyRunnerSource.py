@@ -295,10 +295,9 @@ def display_image(data, mime="image/png"):
 tool = _ToolProxy()
 
 
-def agent(prompt, agent_type=None, label=None, schema=None, strict=True, worktree=False):
+def agent(prompt, label=None, schema=None, strict=True, worktree=False):
     return _bridge("agent", {
         "prompt": prompt,
-        "agentType": agent_type,
         "label": label,
         "schema": schema,
         "strict": bool(strict),

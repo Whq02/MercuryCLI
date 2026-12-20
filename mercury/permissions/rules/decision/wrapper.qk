@@ -24,7 +24,7 @@ function hookFields(call: Call, suggestions: permissions.PermissionUpdate[] | nu
 }
 
 function consultHeadlessPermissionHooks(call: Call, read: engine.ContextRead, permissionMode: string, suggestions: permissions.PermissionUpdate[] | null): permissions.PermissionResult | null uses files, shell, clock, random, screen, network, secrets {
-  const fired = hookFire.fireHooks("permission.ask", hookFields(call, suggestions), { scope: hookFire.scopeOf(call.seat), budgetMs: 0, permissionMode, crewmateType: "" })
+  const fired = hookFire.fireHooks("permission.ask", hookFields(call, suggestions), { scope: hookFire.scopeOf(call.seat), budgetMs: 0, permissionMode })
   const names = fired.outcomes.map(outcome => outcome.name).join(", ")
   const answer = fired.answer
   const stop = answer.stop

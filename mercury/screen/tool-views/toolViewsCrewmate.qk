@@ -143,7 +143,7 @@ function CrewmateRows(launched: GroupedMember[], now: int, width: int): string[]
     const receiptTokens = wirecore.number(output, "totalTokens")
     const tokensLabel: string | null = facts != null ? crewFacts.crewTokensSummary(facts) : receiptTokens > 0 ? `${textFormat.formatTokens(receiptTokens)} spent` : null
     const description = toolViewsRegistry.field(input, "description")
-    rows = rows.concat(CrewmateProgressLine.CrewmateProgressLine({ agentType: metaCrewmate.GENERIC_CREWMATE_LABEL, name: null, description: description == "" ? null : description, color: null, hideType: false, model: facts == null ? null : crewFacts.crewModelLabel(facts), timeWords: facts == null ? null : crewFacts.crewTimeWords(facts, now), tokensLabel, statusLine: facts == null ? null : crewFacts.crewPhaseWords(facts, now), lastToolInfo: null, isLast: i == entries.length - 1, isResolved: true, isAsync: false }, width))
+    rows = rows.concat(CrewmateProgressLine.CrewmateProgressLine({ description: description == "" ? null : description, model: facts == null ? null : crewFacts.crewModelLabel(facts), timeWords: facts == null ? null : crewFacts.crewTimeWords(facts, now), tokensLabel, statusLine: facts == null ? null : crewFacts.crewPhaseWords(facts, now), lastToolInfo: null, isLast: i == entries.length - 1, isResolved: true, isAsync: false }, width))
   }
   return rows
 }

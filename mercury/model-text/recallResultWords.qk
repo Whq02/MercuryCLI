@@ -38,4 +38,3 @@ const NO_SYNTHESIS: resultText.Pair = { today: "[no synthesis — {reason}]\n", 
 
 const NO_RECALL: resultText.Pair = { today: "(nothing recalled; elidable)", text: "(No memory records. You can omit this result.)" }
 
-const NO_AGENT: resultText.Pair = { today: "No agent definition is available to run this forked command.", text: "No agent definition can run this forked command." }

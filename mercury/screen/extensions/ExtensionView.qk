@@ -1,4 +1,4 @@
-const KIND_LETTERS: string[][] = [["skills", "s"], ["agents", "g"], ["hooks", "h"], ["servers", "m"], ["language", "l"], ["keybindings", "k"]]
+const KIND_LETTERS: string[][] = [["skills", "s"], ["hooks", "h"], ["servers", "m"], ["language", "l"], ["keybindings", "k"]]
 
 const FACT_WIDTH = 11
 
@@ -68,9 +68,6 @@ function addLinesOf(r: extensionContributions.Resolution, root: string | null): 
   if (skills.length > 0) {
     lines.push({ kind: "skills", what: skills.join(itemGap.GAP) })
   }
-  if (r.agents.length > 0) {
-    lines.push({ kind: "agents", what: r.agents.map(a => a.agentType).join(itemGap.GAP) })
-  }
   for (const hook of r.hooks) {
     const node: json.Value = { kind: "map", map: hook.hook }
     const match = wirecore.text(node, "match")
@@ -98,9 +95,6 @@ function declaredOf(r: extensionContributions.Resolution): string[] {
   let kinds: string[] = []
   if (r.skills.length > 0 || r.commands.length > 0) {
     kinds.push("skills")
-  }
-  if (r.agents.length > 0) {
-    kinds.push("agents")
   }
   if (r.hooks.length > 0) {
     kinds.push("hooks")

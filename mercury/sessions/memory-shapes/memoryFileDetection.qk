@@ -62,10 +62,7 @@ function isAutoManagedMemoryFile(filePath: string): bool uses files, shell {
     return true
   }
   const path = comparable(filePath)
-  if (mercuryHomes().some(home => underDirectory(path, home)) && ((path.includes("/session-memory/") && path.endsWith(".md")) || (path.includes("/projects/") && path.endsWith(".jsonl")))) {
-    return true
-  }
-  return mnemePaths.isMnemeEnabled() && agentMemory.isAgentMemoryPath(filePath)
+  return mercuryHomes().some(home => underDirectory(path, home)) && ((path.includes("/session-memory/") && path.endsWith(".md")) || (path.includes("/projects/") && path.endsWith(".jsonl")))
 }
 
 function isMemoryDirectory(dirPath: string): bool uses files, shell {

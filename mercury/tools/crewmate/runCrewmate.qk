@@ -7,14 +7,13 @@ function seatTurn(name: string, first: crew.SeatTurn): int uses files, shell, sc
   if (agent != null) {
     worktreeReadiness.holdHooks(name, agent.worktreePath)
   }
-  let opening: dialog.Part[] = agent == null || kept == null ? [] : crewmateStart.fireCrewmateStart(name, agent, prompt, kept.on.selector, filesCwd.getCwd(name)).concat(crewmateStart.preloadSkills(name, { id: "", seat: name, allowed: kept.allowed, target: kept.on.target, model: kept.on.selector, offered: [], history: [] }))
+  let opening: dialog.Part[] = agent == null || kept == null ? [] : crewmateStart.fireCrewmateStart(name, agent, prompt, kept.on.selector, filesCwd.getCwd(name))
   while (true) {
     const turn = spawn oneTurn(name, input, opening)
     opening = []
     try {
       status = await turn
     } catch (e: Fault) {
-      crewmateMcp.disconnect(name)
       status = faulted(name, `${e.what} at ${e.at}`)
     }
     const next = crew.nextOrEnd(name)
@@ -47,7 +46,7 @@ function forkedTurn(name: string, text: string): string uses files, shell, scree
     return ""
   }
   const began = clock.now()
-  const opening = crewmateStart.fireCrewmateStart(name, agent, text, first.on.selector, filesCwd.getCwd(name)).concat(crewmateStart.preloadSkills(name, { id: "", seat: name, allowed: first.allowed, target: first.on.target, model: first.on.selector, offered: [], history: [] }))
+  const opening = crewmateStart.fireCrewmateStart(name, agent, text, first.on.selector, filesCwd.getCwd(name))
   crewmateWatch.guarded(name, crewmateWatch.armed(name, crewmateWatch.crewmateIdleLimitMs(), began))
   boardSeam.running(agent.id, agent.agentType)
   const parent = agent.toolUseId == "" ? forkedAgent.getLastCacheSafeParams(processState.getSessionId()) : null
@@ -95,13 +94,9 @@ function bareTurn(name: string, text: string): BareEnd uses files, shell, screen
 }
 
 function bare(run: Bare): BareEnd uses files, shell, screen, network, clock, random, secrets {
-  const base = CrewmateTool.offered().find(each => each.agentType == crewmate.MERCURY_CREW_AGENT_TYPE)
-  if (base == null) {
-    return { answered: false, answer: null, turns: 0, cut: false, detail: "No agent definition is available to run this forked command." }
-  }
-  crew.defined(run.seat, { ...base, permissionMode: "dontAsk", maxTurns: run.turnCap })
+  crew.configure(run.seat, { permissionMode: "dontAsk", maxTurns: run.turnCap })
   crew.admit({
-    id: run.seat, name: run.seat, description: run.seat, agentType: base.agentType, outputSchema: run.schema, schemaMode: "strict", worktreePath: "", worktreeBranch: "", gitRoot: "",
+    id: run.seat, name: run.seat, description: run.seat, agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema: run.schema, schemaMode: "strict", worktreePath: "", worktreeBranch: "", gitRoot: "",
     background: false, toolUseId: run.parentCall, began: clock.now(), turnBegan: 0, team: "", captain: false, foreground: true, status: "running", stopReason: "", fork: true, bare: true, prompt: run.systemPrompt, kitNames: run.tools
   })
   crew.keep(run.seat, run.on, run.wanted, run.allowed, [])
@@ -144,18 +139,6 @@ function faulted(name: string, what: string): int uses files, shell, screen, net
 }
 
 function oneTurn(name: string, input: crew.SeatTurn, opening: dialog.Part[]): int uses files, shell, screen, network, clock, random, secrets {
-  const definition = crew.definitionOf(name)
-  try {
-    if (definition != null) {
-      crewmateMcp.connect(name, definition)
-    }
-    return connectedTurn(name, input, opening)
-  } finally {
-    crewmateMcp.disconnect(name)
-  }
-}
-
-function connectedTurn(name: string, input: crew.SeatTurn, opening: dialog.Part[]): int uses files, shell, screen, network, clock, random, secrets {
   const first = crew.current(name)
   const agent = crew.agentNamed(name)
   if (first == null || agent == null) {

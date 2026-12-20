@@ -140,30 +140,6 @@ function getDenyRuleForMcpServer(context: permissions.ToolPermissionContext, ser
   return getDenyRuleForTool(context, target.name, target.mcpInfo)
 }
 
-function getDenyRuleForAgent(context: permissions.ToolPermissionContext, agentToolName: string, agentType: string): permissions.PermissionRule | null {
-  const found = buildRuleTable(context).contentScoped.get(contentBucketKey("deny", agentToolName))
-  if (found == null) {
-    return null
-  }
-  for (const rule of found) {
-    if (rule.ruleValue.ruleContent == agentType) {
-      return rule
-    }
-  }
-  return null
-}
-
-function deniedAgentTypes(context: permissions.ToolPermissionContext, agentToolName: string): string[] {
-  let denied: string[] = []
-  for (const rule of buildRuleTable(context).contentScoped.get(contentBucketKey("deny", agentToolName)) ?? []) {
-    const content = rule.ruleValue.ruleContent
-    if (content != null && !denied.includes(content)) {
-      denied.push(content)
-    }
-  }
-  return denied
-}
-
 function getRuleByContentsForToolName(context: permissions.ToolPermissionContext, toolName: string, behavior: permissions.PermissionBehavior): Map<string, permissions.PermissionRule> {
   let found: Map<string, permissions.PermissionRule> = new Map()
   for (const rule of buildRuleTable(context).contentScoped.get(contentBucketKey(behavior, toolName)) ?? []) {

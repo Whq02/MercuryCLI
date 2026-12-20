@@ -2,8 +2,8 @@ const NAME_RULE = "lowercase letters, digits and hyphens, 1\u{2013}40 characters
 const RESERVED_LABELS = ["project", "session", "mercury"]
 const RESERVED_MODULE_REASON = "this build loads declarative extensions; `module` is reserved"
 const DESCRIPTION_MAX = 200
-const SWITCH_KINDS = ["hooks", "servers", "language", "agents", "skills", "keybindings"]
-const CONTRIBUTION_KINDS = ["skills", "commands", "agents", "hooks", "servers", "language", "keybindings"]
+const SWITCH_KINDS = ["hooks", "servers", "language", "skills", "keybindings"]
+const CONTRIBUTION_KINDS = ["skills", "commands", "hooks", "servers", "language", "keybindings"]
 const KNOWN_TOP_LEVEL_KEYS = ["name", "version", "description", "author", "homepage", "license", "mercury", "contributes", "needs", "module"]
 const COMPANION_KINDS = ["computer"]
 const COMPANION_REFUSAL = "contributes.companion: a companion for computer use comes only with an extension that ships inside Mercury, never with one that is installed"
@@ -269,7 +269,7 @@ function checkContributes(mut errors: string[], value: json.Value) {
   }
   const contributes = value.map
   strictKeys(errors, path, contributes, CONTRIBUTION_KINDS)
-  for (const kind of ["skills", "commands", "agents"]) {
+  for (const kind of ["skills", "commands"]) {
     stringList(errors, path, contributes, kind, 1)
   }
   const hooks = contributes.get("hooks")
@@ -503,7 +503,7 @@ function strings(value: json.Value): string[] {
 function manifestPathErrors(manifest: json.Value, root: string): string[] uses files {
   let errors: string[] = []
   const given = contributes(manifest)
-  for (const kind of ["skills", "commands", "agents"]) {
+  for (const kind of ["skills", "commands"]) {
     let index = 0
     for (const dir of strings(given.get(kind))) {
       if (resolveInsideRoot(root, dir) == null) {
@@ -586,7 +586,7 @@ function isReservedLabel(label: string): bool {
 function contributionCounts(manifest: json.Value): Map<string, int> {
   const given = contributes(manifest)
   let counts: Map<string, int> = new Map()
-  for (const kind of ["skills", "commands", "agents"]) {
+  for (const kind of ["skills", "commands"]) {
     const count = strings(given.get(kind)).length
     if (count > 0) {
       counts.set(kind, count)

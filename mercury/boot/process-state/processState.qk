@@ -417,7 +417,6 @@ door function getPricingBasis(modelName: string): string | null {
 
 let sessionSovereign = false
 let sessionPermissionModeResolution: permissionSetup.SessionPermissionModeResolution | null = null
-let mainThreadAgentType: string | null = null
 
 door function setSessionSovereign(value: bool) {
   sessionSovereign = value
@@ -433,14 +432,6 @@ door function getSessionPermissionModeResolution(): permissionSetup.SessionPermi
 
 door function setSessionPermissionModeResolution(resolution: permissionSetup.SessionPermissionModeResolution) {
   sessionPermissionModeResolution = resolution
-}
-
-door function getMainThreadAgentType(): string | null {
-  return mainThreadAgentType
-}
-
-door function setMainThreadAgentType(agentType: string | null) {
-  mainThreadAgentType = agentType
 }
 
 door function holdStepForTrust(step: () => void uses files, shell, clock, random, screen, secrets) {

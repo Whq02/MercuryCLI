@@ -69,12 +69,6 @@ function renderContextUsageMarkdown(data: analyzeContext.ContextData): string {
       lines.push(`| ${tool.name} | ${tool.serverName} | ${textFormat.formatTokens(tool.tokens)} |`)
     }
   }
-  if (data.agents.length > 0) {
-    lines = lines.concat(["", "### Custom Agents", "", "| Agent Type | Source | Tokens |", "|------------|--------|--------|"])
-    for (const agent of data.agents) {
-      lines.push(`| ${agent.agentType} | ${agent.source == "policySettings" ? "Policy" : settingSources.getSourceDisplayName(agent.source)} | ${textFormat.formatTokens(agent.tokens)} |`)
-    }
-  }
   if (data.memoryFiles.length > 0) {
     lines = lines.concat(["", "### Memory Files", "", "| Type | Path | Tokens |", "|------|------|--------|"])
     for (const file of data.memoryFiles) {

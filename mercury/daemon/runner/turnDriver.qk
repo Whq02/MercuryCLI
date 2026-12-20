@@ -327,7 +327,6 @@ function sessionRow(live: runnerPorts.Live) uses files, shell, clock, secrets, r
   const cwd = processState.getOriginalCwd()
   const commandNames = flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1" ? [] : commands.headlessCommands(cwd).map(command => command.name)
   const skillNames = loadSkillsDir.slashCommandToolSkills(cwd).map(skill => skill.name)
-  const agentTypes = loadAgentsDir.getAgentDefinitionsWithOverrides(cwd, processState.getIsNonInteractiveSession()).activeAgents.map(agent => agent.agentType)
   mcpClient.awaitLaunch()
   let mcpServers: json.Value[] = []
   for (const conn of mcpClient.connections()) {
@@ -337,7 +336,7 @@ function sessionRow(live: runnerPorts.Live) uses files, shell, clock, secrets, r
   for (const ext of extensionBoot.ensureExtensionsLoaded().active) {
     extensions.push({ kind: "map", map: { name: { kind: "string", string: wirecore.text(ext.manifest, "name") }, path: { kind: "string", string: ext.root }, id: { kind: "string", string: ext.entry.id } } })
   }
-  runnerRows.opened(live.sessionId, { version: product.MERCURY_VERSION, build: artifactIdentity.runningBuildTree() ?? "", resumeOf: live.resumeOf, cwd, model: live.selector, mode: live.mode, tools: offered, mcpServers, commands: commandNames, agents: agentTypes, skills: skillNames, extensions, toolsWithheld }, clock.now())
+  runnerRows.opened(live.sessionId, { version: product.MERCURY_VERSION, build: artifactIdentity.runningBuildTree() ?? "", resumeOf: live.resumeOf, cwd, model: live.selector, mode: live.mode, tools: offered, mcpServers, commands: commandNames, skills: skillNames, extensions, toolsWithheld }, clock.now())
   for (const entry of withheld) {
     runnerRows.noticed("warning", ruleReason.withheldByRuleWords(entry.tool, entry.rule), vocabulary.TOOL_WITHHELD_CODE, clock.now())
   }

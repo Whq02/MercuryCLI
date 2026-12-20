@@ -160,11 +160,6 @@ function ContextVisualization(data: analyzeContext.ContextData, plan: contextHea
     mcpRows.push({ label: `${tool.serverName}${itemGap.GAP}${tool.name}`, tokens: tool.tokens, note: "" })
   }
   lines = lines.concat(DetailSection("MCP tools", "/mcp", mcpRows, deferredMcp.length > 0 ? style.paint(` (${deferredMcp.length} load on demand)`, dim) : ""))
-  let agentRows: DetailRow[] = []
-  for (const agent of bySourceThenTokens(data.agents.map(agent => ({ name: agent.agentType, source: agent.source, tokens: agent.tokens })))) {
-    agentRows.push({ label: `${agent.name} (${agent.source})`, tokens: agent.tokens, note: "" })
-  }
-  lines = lines.concat(DetailSection("Custom agents", "/agents", agentRows, ""))
   let memoryRows: DetailRow[] = []
   for (const file of data.memoryFiles) {
     memoryRows.push({ label: file.path, tokens: file.tokens, note: "" })

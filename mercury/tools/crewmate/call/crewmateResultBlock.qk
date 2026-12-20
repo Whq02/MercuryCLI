@@ -2,7 +2,7 @@ const RESULT_WHOLE_CHARS = 100000
 
 type Launched = { agentId: string, agentName: string, modelNote: string, modelEngine?: string, outputFile: string, canReadOutputFile: bool, backgroundReason: string }
 
-type Finished = { billingSources?: crewBilling.Source[], status: "completed" | "failed", oneShot: bool, agentId: string, prompt: string, content: string, error: string, totalTokens: int, costUSD: float, unpricedTurns: int, contextTokens: int, toolUses: int, durationMs: int, envelope: string, envelopeWhole: string, structuredBlock: string, kept: resultText.Pair, lastCalls: string[] }
+type Finished = { billingSources?: crewBilling.Source[], status: "completed" | "failed", agentId: string, prompt: string, content: string, error: string, totalTokens: int, costUSD: float, unpricedTurns: int, contextTokens: int, toolUses: int, durationMs: int, envelope: string, envelopeWhole: string, structuredBlock: string, kept: resultText.Pair, lastCalls: string[] }
 
 function continuationHint(agentId: string, name: string): resultText.Pair {
   return resultText.format(name == "" ? crewResultWords.CONTINUE_ID : crewResultWords.CONTINUE_NAME, [["agentId", agentId], ["name", name]])
@@ -56,27 +56,26 @@ function finishedPart(callId: string, f: Finished): dialog.Part {
   } else {
     parts.push(failed && f.error.startsWith("paused — ") ? crewResultWords.PAUSED : failed ? crewResultWords.CREWMATE_FAILED_EMPTY : crewResultWords.CREWMATE_FINISHED_EMPTY)
   }
-  if (failed || !f.oneShot) {
-    let trailer: resultText.Pair[] = []
-    if (failed) {
-      trailer.push(prose(resultText.format(crewResultWords.FAILED, [["error", f.error == "" ? prompts.UNKNOWN_ERROR : f.error]])))
-      trailer.push(crewResultWords.CREWMATE_PARTIAL_WORK)
-    }
-    trailer.push(continuationHint(f.agentId, ""))
-    if (f.kept.today != "") {
-      trailer.push(prose(f.kept))
-    }
-    if (failed && f.lastCalls.length > 0) {
-      trailer.push(prose(resultText.format(crewResultWords.LAST_CALLS, [["calls", f.lastCalls.map(call => `  ${call}`).join("\n")]])))
-    }
-    trailer.push(crewResult.words(usageBlock(f)))
-    const whole = !failed && f.content != "" && f.content.length <= RESULT_WHOLE_CHARS
-    const envelope = whole ? f.envelopeWhole : f.envelope
-    if (envelope != "") {
-      trailer.push(crewResult.words(envelope))
-    }
-    parts.push(crewResult.join(trailer, "\n"))
+  let trailer: resultText.Pair[] = []
+  if (failed) {
+    trailer.push(prose(resultText.format(crewResultWords.FAILED, [["error", f.error == "" ? prompts.UNKNOWN_ERROR : f.error]])))
+    trailer.push(crewResultWords.CREWMATE_PARTIAL_WORK)
   }
+  trailer.push(continuationHint(f.agentId, ""))
+  if (f.kept.today != "") {
+    trailer.push(prose(f.kept))
+  }
+  if (failed && f.lastCalls.length > 0) {
+    trailer.push(prose(resultText.format(crewResultWords.LAST_CALLS, [["calls", f.lastCalls.map(call => `  ${call}`).join("\n")]])))
+  }
+  trailer.push(crewResult.words(usageBlock(f)))
+  const whole = !failed && f.content != "" && f.content.length <= RESULT_WHOLE_CHARS
+  const envelope = whole ? f.envelopeWhole : f.envelope
+  if (envelope != "") {
+    trailer.push(crewResult.words(envelope))
+  }
+  parts.push(crewResult.join(trailer, "\n"))
+
   let blocks: dialog.Block[] = []
   for (const part of parts) {
     blocks.push({ kind: "text", text: part.today, modelText: resultText.changed(part.today, part.text) })

@@ -126,7 +126,7 @@ function pickCurrent(form: BootSaturnScreen.SaturnFormStateV1, field: string, op
 }
 
 function pickEntries(form: BootSaturnScreen.SaturnFormStateV1, pick: FormPick): splashCore.BootMenuEntry[] {
-  return pick.options.map(o => agentsFace.entryIn(pick.field == "workspace" && o != BootSaturnScreen.SATURN_WORKSPACE_CUSTOM_ROW ? `${bootCardFacts.projectDisplayName(o)}  ${BootSaturnScreen.clampText(o, 40)}` : o, pick.field, pickTitle(pick.field), pickSummary(pick.field, o), pickCurrent(form, pick.field, o) ? "current" : "", true, false))
+  return pick.options.map(o => BootSaturnScreen.entryIn(pick.field == "workspace" && o != BootSaturnScreen.SATURN_WORKSPACE_CUSTOM_ROW ? `${bootCardFacts.projectDisplayName(o)}  ${BootSaturnScreen.clampText(o, 40)}` : o, pick.field, pickTitle(pick.field), pickSummary(pick.field, o), pickCurrent(form, pick.field, o) ? "current" : "", true, false))
 }
 
 type Menu = { entries: splashCore.BootMenuEntry[], selIdx: int, status: string, legend: string, subtitle: string, empty: string[] }

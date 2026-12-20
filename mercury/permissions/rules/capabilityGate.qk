@@ -109,8 +109,8 @@ function mcpServerOfTool(toolName: string): string | null {
   return server == "" ? null : server
 }
 
-function agentKey(agentType: string | null): string uses shell {
-  return agentType ?? processState.getMainThreadAgentType() ?? ""
+function agentKey(agentType: string | null): string {
+  return agentType ?? ""
 }
 
 function setKillsTool(set: string[], toolName: string): bool {

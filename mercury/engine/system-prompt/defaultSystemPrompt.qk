@@ -70,18 +70,12 @@ function languageSection(): string | null uses files, shell {
   return prompts.languageSection(language.string)
 }
 
-function shortSeat(blocks: string[]): string[] uses files, shell {
-  const scout = builtInAgents.buildScoutPrompt()
-  const isScout = blocks.includes(scout)
-  const note = isScout ? builtInAgents.searchToolGuidance().trim() : ""
+function shortSeat(blocks: string[]): string[] {
   let out: string[] = []
   for (const block of blocks) {
     if (block == mercuryContract.MERCURY_CONSTITUTION) {
-      out.push(isScout ? mercuryContract.MERCURY_SHORT_SCOUT : mercuryContract.MERCURY_SHORT_CREWMATE)
-      if (note != "") {
-        out.push(note)
-      }
-    } else if (!block.startsWith("<subagent-doctrine>") && block != scout) {
+      out.push(mercuryContract.MERCURY_SHORT_CREWMATE)
+    } else if (!block.startsWith("<subagent-doctrine>")) {
       out.push(block)
     }
   }

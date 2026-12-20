@@ -225,9 +225,9 @@ src/tools/web-fetch/reader.ts -> mercury/tools/web-fetch/reader.qk
 src/tools/web-fetch/robots.ts -> mercury/tools/web-fetch/robots.qk
 src/tools/web-fetch/structuredHosts.ts -> mercury/tools/web-fetch/structuredHosts.qk
 src/tools/web-fetch/tableRule.ts -> mercury/tools/web-fetch/turndown.qk (folded, with turndown 7.2.4 itself; its DOM is htmlDom.qk, its URL parsing webUrl.qk)
-src/tools/crewmate/scoutPolicy.ts -> mercury/tools/crewmate/scoutPolicy.qk
-src/tools/crewmate/builtInAgents.ts -> mercury/tools/crewmate/builtInAgents.qk
-src/tools/crewmate/built-in/mercuryScoutAgent.ts -> mercury/tools/crewmate/builtInAgents.qk (folded)
+src/tools/crewmate/scoutPolicy.ts -> not needed: one crewmate kind, so no agent definitions
+src/tools/crewmate/builtInAgents.ts -> not needed: one crewmate kind, so no agent definitions
+src/tools/crewmate/built-in/mercuryScoutAgent.ts -> not needed: one crewmate kind, so no agent definitions
 src/tools/kit/names/lsp.ts -> mercury/tools/kit/names/lsp.qk (LSP_TOOL_NAMES; the search hints and descriptions come with the Lsp tools)
 src/tools/task-create/TaskCreateTool.ts -> mercury/tools/task-create/TaskCreateTool.qk
 src/tools/task-create/call.ts -> mercury/tools/task-create/taskCreateCall.qk
@@ -397,11 +397,10 @@ src/tools/ask-question/call.ts -> mercury/tools/ask-question/AskUserQuestionTool
 src/tools/ask-question/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/engines/change-transaction/contracts.ts -> mercury/tools/engines/change-transaction/changeContracts.qk
 src/tools/engines/change-transaction/receipts.ts -> mercury/tools/engines/change-transaction/receipts.qk
-src/tools/crewmate/agentColors.ts -> mercury/tools/crewmate/agentColors.qk
+src/tools/crewmate/agentColors.ts -> not needed: one crewmate kind, so no agent definitions
 src/tools/crewmate/agentToolRules.ts -> mercury/tools/crewmate/agentToolRules.qk
-src/tools/crewmate/loadAgentsDir.ts -> mercury/tools/crewmate/loadAgentsDir.qk (extension agents wait on integrations/extensions/load/agents)
+src/tools/crewmate/loadAgentsDir.ts -> not needed: one crewmate kind, so no agent definitions
 src/tools/crewmate/crewmateLifecycle.ts -> mercury/tools/crewmate/crewmateLifecycle.qk (resolveAgentTools only; the rest of the lifecycle lives in crew.qk)
-src/tools/crewmate/built-in/mercuryCrewAgent.ts -> mercury/tools/crewmate/builtInAgents.qk (folded: crewAgent)
 src/tools/kit/sqliteRowTarget.ts -> mercury/tools/kit/sqliteRowTarget.qk
 src/tools/shell/leaseTargets.ts -> mercury/tools/shell/leaseTargets.qk (a PowerShell stage is never counted read-only, since the PowerShell read-only validation is not ported; the command is tested once, where Bash asks permission)
 src/tools/engines/structure/pattern.ts -> mercury/tools/engines/structure/structurePattern.qk

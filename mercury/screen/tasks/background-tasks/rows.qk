@@ -68,10 +68,6 @@ function RosterWorkDetail(tok: mercuryTokens.Tokens, work: connectorTypes.WorkRo
   if (phase != null) {
     grid.push(detailRow("phase", phase, tok.textSecondary))
   }
-  const agentType = work.agentType
-  if (agentType != null) {
-    grid.push(detailRow("agent", agentType, tok.textPrimary))
-  }
   const team = work.crew
   if (team != null) {
     grid.push(detailRow("crew", team, tok.textPrimary))

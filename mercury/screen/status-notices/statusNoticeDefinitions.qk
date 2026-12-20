@@ -1,6 +1,6 @@
 type StatusNoticeType = "warning" | "info"
 
-type StatusNoticeContext = { memoryFiles: instructionContracts.InstructionSourceEntry[], agentDefinitions: agentDefinition.AgentDefinitionsResult | null, model: string }
+type StatusNoticeContext = { memoryFiles: instructionContracts.InstructionSourceEntry[], model: string }
 
 type NoticePiece = { text: string, tone: "warning" | "bold" | "dim" | "plain" }
 
@@ -52,16 +52,6 @@ const largeInstructionFilesNotice: StatusNoticeDefinition = {
     indent: 0,
     middle: true
   }))
-}
-
-const largeAgentDescriptionsNotice: StatusNoticeDefinition = {
-  id: "large-agent-descriptions",
-  type: "warning",
-  isActive: (context: StatusNoticeContext) => agentDescriptionTokens.getAgentDescriptionsTotalTokens(context.agentDefinitions) > agentDescriptionTokens.AGENT_DESCRIPTIONS_THRESHOLD,
-  render: (context: StatusNoticeContext) => [line([
-    warning(`${glyphs.GLYPH.warn} Large cumulative agent descriptions slow every session (~${textFormat.formatNumber(agentDescriptionTokens.getAgentDescriptionsTotalTokens(context.agentDefinitions))} tokens > ${textFormat.formatNumber(agentDescriptionTokens.AGENT_DESCRIPTIONS_THRESHOLD)}) `),
-    { text: "See /agents", tone: "dim" }
-  ])]
 }
 
 const claudeAiExternalTokenNotice: StatusNoticeDefinition = {
@@ -152,7 +142,7 @@ const pinnedOverLimitNotice: StatusNoticeDefinition = {
   }
 }
 
-const DEFINITIONS: StatusNoticeDefinition[] = [largeInstructionFilesNotice, largeAgentDescriptionsNotice, pinnedOverLimitNotice, claudeAiExternalTokenNotice, apiKeyConflictNotice, bothAuthMethodsNotice]
+const DEFINITIONS: StatusNoticeDefinition[] = [largeInstructionFilesNotice, pinnedOverLimitNotice, claudeAiExternalTokenNotice, apiKeyConflictNotice, bothAuthMethodsNotice]
 
 function getActiveNotices(context: StatusNoticeContext): StatusNoticeDefinition[] uses files, shell, secrets fails files.Denied {
   return DEFINITIONS.filter(notice => notice.isActive(context))
