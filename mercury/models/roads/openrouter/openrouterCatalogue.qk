@@ -197,6 +197,9 @@ function refreshOpenrouterCatalogue(keySource: string, force: bool, now: int): O
     after = fetched.error != "" ? { keySource, models: before?.models ?? [], fetchedAtMs: before?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: fetched.error } : { keySource, models: fetched.models, fetchedAtMs: now, lastError: fetched.incomplete != "" ? fetched.incomplete : null }
   }
   store(identity, after)
+  if (after.lastError == null && after.fetchedAtMs == now) {
+    catalogueKeep.keep("openrouter", json.stringify(after))
+  }
   compatRoadCatalogue.mirror("openrouter", after.models.map(model => openrouterCallModel.liveOf(model)), { fetchedAtMs: after.fetchedAtMs, lastAttemptAtMs: after.lastAttemptAtMs, lastError: after.lastError, tally: 0 })
   if (after.lastError != before?.lastError || after.models != (before?.models ?? [])) {
     catalogueEpoch.bumpCatalogueEpoch()
@@ -204,6 +207,22 @@ function refreshOpenrouterCatalogue(keySource: string, force: bool, now: int): O
   return after
 }
 
+
+function primed() uses files, shell, secrets {
+  const text = catalogueKeep.kept("openrouter")
+  if (text == null) {
+    return
+  }
+  try {
+    const shot: OpenrouterCatalogueSnapshot = json.parse(text)
+    const identity = catalogueIdentity(shot.keySource)
+    if (cached(identity) == null && shot.models.length > 0) {
+      store(identity, { keySource: shot.keySource, models: shot.models, fetchedAtMs: shot.fetchedAtMs })
+      compatRoadCatalogue.mirror("openrouter", shot.models.map(model => openrouterCallModel.liveOf(model)), { fetchedAtMs: shot.fetchedAtMs, tally: 0 })
+    }
+  } catch {
+  }
+}
 
 function overrideBase(): string uses shell {
   return (flagRegistry.flagEnv("MERCURY_OPENROUTER_API_BASE") ?? "").trim()
