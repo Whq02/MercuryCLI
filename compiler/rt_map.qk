@@ -1,5 +1,5 @@
 function make(h: int, stringKeys: int, heap: int): map {
-  const ptr = rt_heap.alloc(h, layout.HOLES + 8)
+  const ptr: map = rt_heap.alloc(h, layout.HOLES + 8)
   store(ptr + layout.SHAPE, h + (heap == 1 ? layout.MAP_REFS_SHAPE : layout.MAP_INTS_SHAPE))
   store(ptr + layout.STRING_KEYS, stringKeys)
   return ptr

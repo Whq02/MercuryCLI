@@ -1,5 +1,5 @@
 function make(h: int, size: int): text {
-  const out = rt_heap.alloc(h, layout.TEXT + size + 1)
+  const out: text = rt_heap.alloc(h, layout.TEXT + size + 1)
   store(out + layout.SHAPE, h + layout.STRING_SHAPE)
   store(out + layout.LENGTH, size)
   return out

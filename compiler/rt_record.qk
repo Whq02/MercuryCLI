@@ -1,5 +1,5 @@
 function make(h: int, shape: int): record {
-  const ptr = rt_heap.alloc(h, layout.FIELDS + load(shape) * 8)
+  const ptr: record = rt_heap.alloc(h, layout.FIELDS + load(shape) * 8)
   store(ptr + layout.SHAPE, shape)
   return ptr
 }
