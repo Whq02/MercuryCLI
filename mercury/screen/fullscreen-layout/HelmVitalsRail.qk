@@ -93,7 +93,7 @@ function paintRow(spec: helmVitalsModel.VitalsRowSpec, rowW: int, selected: bool
   }
 }
 
-type VitalsPaint = { model: helmVitalsModel.VitalsModel, width: int, height: int, cursor: string, hover: string, tokens: mercuryTokens.Tokens, depth: style.Depth }
+type VitalsPaint = { model: helmVitalsModel.VitalsModel, width: int, height: int, cursor: string, hover: string, tokens: mercuryTokens.Tokens, depth: style.Depth, joiner: int }
 
 let priorFrame: { paint: VitalsPaint, drawn: HelmLanesRail.Drawn } | null = null
 
@@ -132,7 +132,7 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
     tok
   })
   const cursor = helmFocus.selectedSig(state.helm, "vitals")
-  const paint: VitalsPaint = { model, width, height, cursor, hover: state.pointer.hover, tokens: tok, depth: state.depth }
+  const paint: VitalsPaint = { model, width, height, cursor, hover: state.pointer.hover, tokens: tok, depth: state.depth, joiner: wrap.joinerCells() }
   const prior = reusable(paint, state.now)
   if (prior != null) return prior
   let out: string[] = []
@@ -161,7 +161,7 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
       out.push(color.paint(line, tok.textMuted))
     }
   }
-  const result: HelmLanesRail.Drawn = { rows: out, published: model.rows }
+  const result: HelmLanesRail.Drawn = { rows: compositor.block(out, width, height), published: model.rows }
   keepFrame(paint, result, state.now)
   return result
 }

@@ -20,6 +20,14 @@ function centre(a: Args, shown: AppStateStore.AppState, width: int, height: int)
   return { rows: compositor.box(padded, width, height, color.ink(useMercuryTokens.tokens().borderStrong), 1), pane: pane.placed(drawn.pane, 1, width < 4 ? 1 : 2, lead), band: 0 }
 }
 
+let previousPaint: compositor.Painted | null = null
+
+door function raster(rows: string[], width: int, height: int, row: int, column: int, ground: style.Style, depth: style.Depth): compositor.Frame {
+  const frame = compositor.frame(rows, width, height, row, column, ground, depth, previousPaint)
+  previousPaint = { source: rows, frame, ground, depth, joiner: wrap.joinerCells() }
+  return frame
+}
+
 function fullscreenFrame(a: Args): Shown uses files, shell {
   const band = MercuryFrame.rows(a.state, a.columns, a.rows, a.isCompact)
   const facts = useComposerState.facts(a.state)
@@ -37,14 +45,14 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
   let helm: helmFocus.Published = { lanes: [], vitals: [], cockpit: a.cockpit, modalUp, vitalsAvailable: vitalsW > 0 && !modalUp }
   if (lanesW > 0) {
     const lanes = HelmLanesRail.drawn(a.state, lanesW, height)
-    columns.push(compositor.block(lanes.rows, lanesW, height))
+    columns.push(lanes.rows)
     helm.lanes = lanes.published
   }
   const middle = centre(a, shown, centreW, height)
   columns.push(middle.rows)
   if (vitalsW > 0) {
     const vitals = HelmVitalsRail.drawn(a.state, vitalsW, height)
-    columns.push(compositor.block(vitals.rows, vitalsW, height))
+    columns.push(vitals.rows)
     helm.vitals = vitals.published
   }
   let rows = compositor.beside(columns)
@@ -118,7 +126,7 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
   const row = caret != null ? caret.row : below.row < 0 || card != null ? -1 : height + below.overlay.length + working.length + band.length + below.row
   const drawn = click.read(rows)
   const lit = click.lit(drawn.rows, drawn.zones, a.state.pointer.hover, celltint.ground(tokens.surface2))
-  const framed = compositor.frame(lit, a.columns, a.rows, row, caret != null ? caret.column : below.column, mercuryTokens.estateGroundBg(tokens, depth), depth)
+  const framed = raster(lit, a.columns, a.rows, row, caret != null ? caret.column : below.column, mercuryTokens.estateGroundBg(tokens, depth), depth)
   const searched = { ...framed, rows: useChatSearch.highlighted(framed.rows, drawn.zones, a.state, pane.shifted(middle.pane, lanesW), a.columns) }
   const backdrop = a.state.composer.surface?.kind == "rewind" ? null : seen ?? raised
   const frame = backdrop == null || target == null ? searched : { ...searched, rows: recessBackdrop.applyRecessPass(searched.rows, a.columns, backdrop, target) }

@@ -267,11 +267,34 @@ function lanesInput(state: AppStateStore.AppState, width: int, height: int, merg
   }
 }
 
+type LanesPaint = {
+  model: helmLanesModel.LanesModel, width: int, height: int, cursor: string, hover: string,
+  tokens: mercuryTokens.Tokens, depth: style.Depth, joiner: int, glyph: string, pulse: int
+}
+
+let priorFrame: { paint: LanesPaint, drawn: Drawn } | null = null
+
+door function reusable(paint: LanesPaint): Drawn | null {
+  const previous = priorFrame
+  return previous != null && previous.paint == paint ? previous.drawn : null
+}
+
+door function keepFrame(paint: LanesPaint, drawn: Drawn) {
+  priorFrame = { paint, drawn }
+}
+
 function drawn(state: AppStateStore.AppState, width: int, height: int): Drawn uses files, shell {
   const tok = useMercuryTokens.tokens()
   const model = helmLanesModel.buildLanesModel(lanesInput(state, width, height, !state.chrome.vitals, tok))
   phoneGlance.onRail(model.sections.some(section => section.key == "phone"))
   const cursor = helmFocus.selectedSig(state.helm, "lanes")
+  const pulse = model.runsLive > 0 ? runColor(state.now, state.motion.reducedMotion, tok) : 0
+  const paint: LanesPaint = {
+    model, width, height, cursor, hover: state.pointer.hover, tokens: tok, depth: state.depth,
+    joiner: wrap.joinerCells(), glyph: workGlyphForTime(state.now), pulse
+  }
+  const previous = reusable(paint)
+  if (previous != null) return previous
   let published: helmFocus.HelmRow[] = []
   let out: string[] = []
   for (let i = 0; i < model.sections.length; i += 1) {
@@ -312,5 +335,7 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): Drawn us
       out.push(color.paint(line, tok.textMuted))
     }
   }
-  return { rows: out, published }
+  const drawn: Drawn = { rows: compositor.block(out, width, height), published }
+  keepFrame(paint, drawn)
+  return drawn
 }

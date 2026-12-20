@@ -32,11 +32,19 @@ function leave(): string {
   return LEAVE
 }
 
-function frame(rows: string[], width: int, height: int, row: int, column: int, ground: style.Style, depth: style.Depth): Frame {
+type Painted = { source: string[], frame: Frame, ground: style.Style, depth: style.Depth, joiner: int }
+
+function frame(rows: string[], width: int, height: int, row: int, column: int, ground: style.Style, depth: style.Depth, previous?: Painted): Frame {
   const shown = row >= 0 && row < height && column >= 0 && column < width
+  const reuse = previous != null && previous.frame.width == width && previous.ground == ground && previous.depth == depth && previous.joiner == wrap.joinerCells() ? previous : null
   let painted: string[] = []
-  for (const fitted of block(rows, width, height)) {
-    const laid = style.paint(fitted, ground)
+  for (let i = 0; i < height; i += 1) {
+    const text = i < rows.length ? rows[i] : ""
+    if (reuse != null && i < reuse.frame.rows.length && text == (i < reuse.source.length ? reuse.source[i] : "")) {
+      painted.push(reuse.frame.rows[i])
+      continue
+    }
+    const laid = style.paint(text == "" ? spaces(width) : fit(text, width), ground)
     painted.push(depth == "rgb" ? laid : style.fit(laid, depth))
   }
   return { rows: painted, width, height, row: shown ? row : -1, column: shown ? column : 0 }
