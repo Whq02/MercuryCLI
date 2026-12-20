@@ -35,6 +35,12 @@ door function rememberQuery(owner: string, result: structureContracts.StructureQ
   byOwner.set(owner, o)
 }
 
+door function latestQueryId(owner: string): string | null {
+  const o = byOwner.get(owner)
+  if (o == null || o.queryOrder.length == 0) return null
+  return o.queryOrder[o.queryOrder.length - 1]
+}
+
 door function getQuery(owner: string, id: string): structureContracts.StructureQueryResult | null {
   const o = byOwner.get(owner)
   return o == null ? null : o.queries.get(id)

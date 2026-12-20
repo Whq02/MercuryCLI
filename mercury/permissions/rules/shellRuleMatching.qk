@@ -11,7 +11,7 @@ const WILDCARD_MARK = "\u{0}MERCURY_WILD\u{0}"
 
 type ShellPermissionRule = { type: "exact", command: string } | { type: "wildcard", pattern: string }
 
-let compiledCache: Map<string, regex.Regex> = new Map()
+cache(256) let compiledCache: Map<string, regex.Regex> = new Map()
 
 door function cachedPattern(key: string): regex.Regex | null {
   return compiledCache.get(key)

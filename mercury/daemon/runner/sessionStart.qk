@@ -35,6 +35,7 @@ function runSessionStartHooks(reason: "new" | "resumed", sessionId: string, mode
   fields.set("model", model)
   const result = hookFire.fireHooks("session.start", fields, { scope: { sessionId, crewmateId: "", cwd: "" }, budgetMs: 0, permissionMode: "", crewmateType: "" })
   toolHooks.shown("", { ...result, outcomes: result.outcomes.filter(outcome => outcome.state.kind != "text") })
+  sessionEnvironment.invalidateSessionEnvCache()
   const parts = toolHooks.hookContexts(result)
   keepStart(reason == "new" ? result.answer.prompt : null, parts)
   const watch = result.answer.watch

@@ -14,10 +14,9 @@ const RICH_CONTAINER_MAX_BYTES = 16 * 1024 * 1024;
 const RICH_ENTRY_MAX_BYTES = 4 * 1024 * 1024;
 function findEocdOffset(buf) {
     const minOffset = Math.max(0, buf.length - 65557);
-    for(let i = buf.length - 22; i >= minOffset; i--){
-        if (buf[i] === 0x50 && buf[i + 1] === 0x4b && buf[i + 2] === 0x05 && buf[i + 3] === 0x06) {
-            return i;
-        }
+    const tail = buf.subarray(minOffset, buf.length);
+    for (let i = tail.length - 22; i >= 0; --i) {
+        if (tail.readUInt32LE(i) === 0x06054b50) return minOffset + i;
     }
     return -1;
 }

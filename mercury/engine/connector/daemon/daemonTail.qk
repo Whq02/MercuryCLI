@@ -60,11 +60,12 @@ function read(s: State): string | null {
   return s.store.fresh
 }
 
+function published(rows: daemonTranscript.RowFacts, id: string | null): bool {
+  return id != null && (rows.texts.has(id) || rows.foldedTextIds?.has(id) == true)
+}
+
 function computeTailRelease(rows: daemonTranscript.RowFacts, current: string | null, settled: string | null): Release {
-  return {
-    publishedShown: current != null && (rows.texts.get(current) ?? []).length > 0,
-    settledShown: settled != null && (rows.texts.get(settled) ?? []).length > 0
-  }
+  return { publishedShown: published(rows, current), settledShown: published(rows, settled) }
 }
 
 function textRowLanded(rows: daemonTranscript.RowFacts, messageId: string, text: string): bool {
@@ -207,6 +208,7 @@ function retireTextRows(mut s: State, rows: daemonTranscript.RowFacts, now: int)
   }
   let kept: CommittedTextRow[] = []
   for (const row of s.textRows) {
+    if (rows.foldedTextIds?.has(row.messageId) == true) continue
     if (now - row.atMs <= daemonShared.ECHO_RETIRE_MS && !landedAt(s, rows, row.messageId, row.text, row.seq)) {
       kept.push(row)
     }

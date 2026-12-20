@@ -274,7 +274,7 @@ function recallOnly(use: tool.Use, reason: string, hits: memoryVerbs.RecallHit[]
 function reflectCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   const query = wirecore.text(given, "query")
   const framing = wirecore.text(given, "context")
-  const recall = memoryVerbs.recallQuery(query, 12, mnemePaths.libraryDirs(), clock.now())
+  const recall = memoryVerbs.recallQuery(query, 12, mnemePaths.libraryDirs().map(dir => mnemeRetrieval.readLibrary(dir)), clock.now())
   if (recall.hits.length == 0) {
     return recallOnly(use, "nothing recalled \u{2014} nothing to synthesize", recall.hits)
   }

@@ -71,7 +71,7 @@ type DataCenters = { dataCenters: HostDataCenter[] }
 type Response = { status: int, text: string }
 
 let clients = 0
-let lastShapes: Map<int, HostOffer[]> = new Map()
+cache(16) let lastShapes: Map<int, HostOffer[]> = new Map()
 let policies: Map<int, string> = new Map()
 let clusterFailures: Map<int, string> = new Map()
 

@@ -62,12 +62,16 @@ door function profileHeldElsewhere(owner: string, dir: string): bool {
 }
 
 door function summon(actor: string, owner: string, lane: string) uses files, network, shell, clock, random, secrets {
+  if (!enlisted.includes(owner)) {
+    enlisted.push(owner)
+  }
   if (!rpcMail.alive(actor)) {
-    if (!enlisted.includes(owner)) {
-      enlisted.push(owner)
-    }
     rpcMail.enlist(actor, jobs.kept(spawn run(actor, owner, lane)))
   }
+}
+
+door function dismissed(owner: string) {
+  enlisted = enlisted.filter(each => each != owner)
 }
 
 door function abandon(owner: string) {
@@ -86,6 +90,7 @@ function disposeOwner(owner: string) uses clock {
       abandon(owner)
     }
   }
+  dismissed(owner)
 }
 
 function liveBrowserSessionCensus(): Census[] {
@@ -146,7 +151,7 @@ function idle(mut w: sessionShapes.World) uses files, network, shell, clock, ran
   if (live.length == 0) {
     const ticket = rpcMail.watch(address(w.owner))
     if (ticket != 0) {
-      clock.wait(ticket, 2147483647)
+      clock.wait(ticket, clock.NO_DEADLINE)
     }
   } else {
     const step = IDLE_STEP / live.length

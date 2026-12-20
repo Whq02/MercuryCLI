@@ -41,7 +41,7 @@ type OpenId = { id: string | null }
 failure TxFault { message: string, modelMessage?: string }
 
 let rootMemo: Map<string, string> = new Map()
-let openIndex: Map<string, OpenId> = new Map()
+cache(64) let openIndex: Map<string, OpenId> = new Map()
 
 door function rememberedRoot(key: string): string | null {
   return rootMemo.get(key)
@@ -596,6 +596,24 @@ function outstandingPairs(record: TxRecord): resultText.Pair[] uses files {
   return out
 }
 
+function completionGap(record: TxRecord, owner: string): resultText.Pair | null uses files, shell, clock, random, screen {
+  const last = lastLandedChangeIndex(record.steps)
+  const check = record.steps.slice(last + 1).filter(isCheckStep).at(-1)
+  if (check != null) {
+    const gap = evidenceGapOf(check)
+    return gap == null ? null : resultText.data(gap)
+  }
+  if (last < 0) return null
+  const step = shortStep(record.steps[last])
+  if (verificationState.workspaceVerifiable(record.projectRoot, owner)) {
+    return resultText.format(txResultWords.NO_CHECK, [["step", step]])
+  }
+  const gap = resultText.format(txResultWords.NEED_READ, [["step", step]])
+  const unread = verificationState.unreadChanges(owner, record.projectRoot)
+  if (unread.length == 0) return gap
+  return resultText.append(gap, resultText.format(txResultWords.UNREAD, [["files", unread.join("; ")]]))
+}
+
 function finishTransaction(opts: FinishTransactionOptions): NoteStepResult uses files, shell, clock, random, screen fails TxFault {
   const root = resolveRoot(opts.from)
   let record = getTransaction(opts.id, root)
@@ -608,13 +626,10 @@ function finishTransaction(opts: FinishTransactionOptions): NoteStepResult uses 
     return { record: null, reason: words.today, modelReason: words.text }
   }
   const outstanding = outstandingPairs(record)
-  if (opts.verdict == "completed" && outstanding.length > 0) {
+  const gap = opts.verdict == "completed" ? completionGap(record, opts.owner) : null
+  if (opts.verdict == "completed" && (outstanding.length > 0 || gap != null)) {
     let missing = outstanding
-    const latest = record.steps.slice(lastLandedChangeIndex(record.steps) + 1).filter(isCheckStep).at(-1)
-    if (latest != null && latest.outcome == "failed") {
-      const gap = evidenceGapOf(latest)
-      if (gap != null) missing.push(resultText.data(gap))
-    }
+    if (gap != null) missing.push(gap)
     let refusal = [resultText.format(txResultWords.COMPLETION_REFUSED, [["id", opts.id], ["count", `${missing.length}`]])]
     for (const item of missing) {
       refusal.push(resultText.append(resultText.data("  - "), item))

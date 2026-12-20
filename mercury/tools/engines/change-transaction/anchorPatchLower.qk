@@ -230,12 +230,13 @@ function lowerAnchorPatch(parse: anchorPatch.AnchorPatchParse, owner: string, cw
     }
     let member: changeSetContracts.ChangeSetMemberInput = { file_path: group.absPath, expected_anchor: prep.memberAnchor, hunks: memberHunks }
     if (prep.recovered) {
-      member = { ...member, relocated: true }
+      member.relocated = true
     }
     if (fileOp == "move") {
-      member = { ...member, op: "move", new_path: newPath }
+      member.op = "move"
+      member.new_path = newPath
     } else if (fileOp == "delete") {
-      member = { ...member, op: "delete" }
+      member.op = "delete"
     }
     members.push(member)
     memberMeta.set(group.absPath, { recovered: prep.recovered, blockNotes })

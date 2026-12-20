@@ -196,6 +196,10 @@ function backendPermissions(request: bool): desktopDriver.DesktopPermissions use
   if (onLinux()) {
     return x11Desktop.permissions()
   }
+  return windowsPermissions()
+}
+
+function windowsPermissions(): desktopDriver.DesktopPermissions uses shell {
   const read = winDesktop.permissions() catch (e: system.Missing) {
     return { session: "unknown", screenCapture: "unknown", input: "unknown", reason: missingNote(e) }
   }
@@ -505,6 +509,10 @@ function displayHolding(at: desktopDriver.DesktopPoint): desktopDriver.DesktopDi
   const list = backendDisplays() catch {
     return null
   }
+  return holdingPoint(at, list)
+}
+
+function holdingPoint(at: desktopDriver.DesktopPoint, list: desktopDriver.DesktopDisplay[]): desktopDriver.DesktopDisplay | null {
   for (const d of list) {
     if (at.x >= d.originX && at.x < d.originX + d.width && at.y >= d.originY && at.y < d.originY + d.height) {
       return d
@@ -617,10 +625,14 @@ function click(mut held: desktopDriver.DesktopHeld, at: desktopDriver.DesktopPoi
   if (count < 1 || count > 3) {
     fail HostFault { note: `a click count is 1, 2 or 3 (got ${count})` }
   }
-  if (onLinux()) {
+  if (onLinux() || onWindows()) {
     if (!held.buttons.includes(button)) held.buttons.push(button)
-    x11Desktop.click(at, button, count) catch (e: x11Desktop.X11Fault) {
-      fail HostFault { note: e.note }
+    if (onWindows()) {
+      winAct(() => winDesktop.click(at, button, count))
+    } else {
+      x11Desktop.click(at, button, count) catch (e: x11Desktop.X11Fault) {
+        fail HostFault { note: e.note }
+      }
     }
     held.buttons = held.buttons.filter(b => b != button)
     return
@@ -1074,7 +1086,16 @@ function readRequest(line: string, stream: bool): HostAsk | null {
 
 function desktopHostMain(rest: string[]): int uses files, shell, screen, network, clock {
   if (rest.length == 1 && rest[0] == "pilot") { return pilotBar.start() }
-  const stream = rest.length > 0 && rest[0] == "stream"
+  try {
+    return serveDesktop(rest.length > 0 && rest[0] == "stream")
+  } finally {
+    if (onWindows()) {
+      winDesktop.closeAutomation() catch {}
+    }
+  }
+}
+
+function serveDesktop(stream: bool): int uses files, shell, screen, network, clock {
   if (stream) {
     listen()
   }

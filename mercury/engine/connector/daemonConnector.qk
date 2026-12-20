@@ -51,7 +51,7 @@ type InterruptPress = "idle" | "first" | "repeat"
 
 type AnswerSent = { id: string, askId: string, answer: connectorTypes.AskAnswerV1 }
 
-let seats: Map<string, Seat> = new Map()
+growing(seats, seats[].tail.landings) with connectedSessions let seats: Map<string, Seat> = new Map()
 let latestHop = -1
 let latestHopSession = ""
 let answerChain: AnswerSent[] = []

@@ -2,7 +2,7 @@ type FireworksReading = { at: int, figures: providerUsage.UsageFigureView[], lim
 
 const LIMITS = [["x-ratelimit-limit-tokens-prompt", "Total prompt TPM limit"], ["x-ratelimit-limit-tokens-uncached-prompt", "Uncached prompt TPM limit"], ["x-ratelimit-limit-tokens-cache-adjusted-prompt", "Cache-adjusted prompt TPM limit"], ["x-ratelimit-limit-tokens-generated", "Generated TPM limit"]]
 
-let readings: Map<string, FireworksReading> = new Map()
+cache(32) let readings: Map<string, FireworksReading> = new Map()
 
 door function fireworksRecordHeaders(headers: Map<string, string>, status: int, _stated: string, key: string, url: string, now: int) {
   let figures: providerUsage.UsageFigureView[] = []

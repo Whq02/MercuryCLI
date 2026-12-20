@@ -336,34 +336,20 @@ function body(mod: Module, b: Binding, k: int): string {
     params.push(read.has(`l${i}`) ? `l${i}` : `_l${i}`)
   }
   let text = signature(b, `f${index}`, params)
-  let slots = shape.params.length
   for (let i = shape.params.length; i < locals; i += 1) {
     if (read.has(`l${i}`)) {
       text += `  let l${i} = 0\n`
-      slots += 1
     }
   }
   for (const name of read.keys()) {
     if (!name.startsWith("l")) {
       text += `  let ${name} = 0\n`
-      slots += 1
     }
   }
-  let labels = 0
-  for (const each of g.out) {
-    if (each.endsWith(": while (true) {")) {
-      labels += 1
-    }
-  }
-  const frame = 8 * slots + 16 * labels + 64
-  text += `  s.stack -= ${frame}\n  if (s.stack < 0) {\n    fail wasm.Trap { reason: "call stack exhausted" }\n  }\n`
   for (let i = 0; i < g.out.length; i += 1) {
     const target = g.targets[i]
     const one = g.out[i]
     const at = indent(one)
-    if (target == "" && one.slice(at, at + 7) == "return ") {
-      text += one.slice(0, at) + `s.stack += ${frame}\n`
-    }
     if (target == "" || read.has(target) || target.startsWith("s.")) {
       text += target == "" ? one : one.slice(0, at) + target + " = " + one.slice(at, one.length)
       text += "\n"

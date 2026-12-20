@@ -1,4 +1,4 @@
-type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, stop: string, denials: json.Value[], notices: json.Value[], usage: dialog.Usage, model: string, costAtStart: float, unpricedAtStart: int }
+type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, stop: string, denials: json.Value[], notices: json.Value[], usage: dialog.Usage, model: string, atStart: ledgerMark.LedgerMark }
 
 let armed = false
 let partial = false
@@ -18,10 +18,9 @@ let foldOpen = ""
 let foldTrigger: foldStatus.FoldTrigger = "auto"
 let foldStampedAt = 0
 let hookRowsArmed = false
-let updates: Map<string, Update> = new Map()
+cache(100) let updates: Map<string, Update> = new Map()
 
 const TOOL_UPDATE_BEAT_MS = 250
-const TOOL_UPDATE_MAP_CAP = 100
 const TOOL_UPDATE_LINE_MAX = 300
 
 type Update = { lastEmitMs: int, tick: int }
@@ -169,7 +168,6 @@ function latestLineOf(text: string): string | null {
 door function updateTick(key: string, now: int, shellOutput: bool, minimum: int): int {
   const state = updates.get(key)
   if (shellOutput && state != null && now - state.lastEmitMs < TOOL_UPDATE_BEAT_MS) return 0
-  if (state == null && updates.size >= TOOL_UPDATE_MAP_CAP) updates.delete([...updates.keys()][0])
   const tick = max(minimum, (state?.tick ?? 0) + 1)
   updates.set(key, { lastEmitMs: shellOutput ? now : 0, tick })
   return tick
@@ -289,7 +287,7 @@ door function began(turnId: string, model: string, messageIds: string[], now: in
   waitOpen = false
   lastTurnId = turnId
   turns += 1
-  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", callId: "", steps: 0, startedAt: now, apiMs: 0, answer: "", stop: "", denials: [], notices: [], usage: emptyUsage.EMPTY_USAGE, model, costAtStart: processState.getTotalCostUSD(), unpricedAtStart: processState.getTotalUnpricedTurns() }
+  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", callId: "", steps: 0, startedAt: now, apiMs: 0, answer: "", stop: "", denials: [], notices: [], usage: emptyUsage.EMPTY_USAGE, model, atStart: ledgerMark.ledgerMark() }
   emitRow(rows, project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, messageIds, model), now))
 }
 
@@ -465,6 +463,14 @@ door function nestedCall(parent: string, part: dialog.Part, now: int) {
   emitRow(rows, project.stamp(project.toolStartRow(scope, part.id), now))
 }
 
+door function nestedResult(parent: string, result: dialog.Part, now: int) {
+  if (!armed) {
+    return
+  }
+  const scope = crewScope(session, flight, parent)
+  emitRow(rows, project.stamp(messageRows.cellResultRow(scope, result), now))
+}
+
 door function running(parent: string, callId: string, now: int) {
   const f = flight
   if (armed && f != null && parent == "") {
@@ -512,12 +518,8 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
     waitOpen = false
   }
   lastOutcome = status
-  let models: Map<string, json.Value> = new Map()
-  models.set(f.model, vocabulary.usageOf(f.usage))
-  const spent = processState.getTotalCostUSD() - f.costAtStart
-  const costKnown = processState.getTotalUnpricedTurns() == f.unpricedAtStart || spent > 0.0
-  const costUsd: float | null = costKnown ? Math.max(0.0, spent) : null
-  const outcome = project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: f.stop == "" ? null : f.stop, answer: f.answer, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: f.apiMs > 0 ? f.apiMs : -1, costUsd, usage: f.usage, models: { kind: "map", map: models }, denials: f.denials, notices: f.notices }), now)
+  const billed = project.modelUsageRows(f.atStart, f.usage.reasoning)
+  const outcome = project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: f.stop == "" ? null : f.stop, answer: f.answer, structured: status == "completed" ? structuredOutputCall.turnResult() : null, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: f.apiMs > 0 ? f.apiMs : -1, costUsd: billed.costUsd, usage: billed.usage, models: billed.models, denials: f.denials, notices: f.notices }), now)
   if (agents > 0 && !holdReleased) {
     held.push(outcome)
   } else {

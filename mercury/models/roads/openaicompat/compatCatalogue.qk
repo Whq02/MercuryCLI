@@ -2,8 +2,8 @@ const STALE_MS = 300000
 
 type Catalogue = { models: string[], contextWindows: Map<string, int>, efforts: Map<string, string[]>, capabilities: Map<string, compatProbe.Caps>, dialect?: string, fetchedAtMs: int, attemptedAtMs: int, error?: string }
 
-let cache: Map<string, Catalogue> = new Map()
-let currentByName: Map<string, string> = new Map()
+cache(16) let cache: Map<string, Catalogue> = new Map()
+cache(64) let currentByName: Map<string, string> = new Map()
 
 door function active(name: string, id: string): string {
   currentByName.set(name, id)

@@ -137,7 +137,7 @@ function reconcileConcourseWorkers(rosterLiveShorts: string[]): ConcourseReconci
           continue
         }
         if (intent != null && rec.pid != intent.pid) {
-          rec = { ...rec, parkIntent: null }
+          rec.parkIntent = null
           workers.set(rec.runnerId, rec)
         }
       }
@@ -151,7 +151,8 @@ function reconcileConcourseWorkers(rosterLiveShorts: string[]): ConcourseReconci
         continue
       }
       if (rosterLive || workerIdentity.workerPidAlive(rec)) {
-        workers.set(rec.runnerId, { ...rec, lastLiveAt: now })
+        rec.lastLiveAt = now
+        workers.set(rec.runnerId, rec)
         receipt.live.push(rec.runnerId)
         continue
       }
@@ -163,11 +164,13 @@ function reconcileConcourseWorkers(rosterLiveShorts: string[]): ConcourseReconci
       if (crash != null) {
         if (crash.respawning) {
           receipt.settled.push(rec.runnerId)
-          workers.set(rec.runnerId, { ...rec, crash: { at: crash.at, reason: CRASHED_WORDS, respawning: false } })
+          rec.crash = { at: crash.at, reason: CRASHED_WORDS, respawning: false }
+          workers.set(rec.runnerId, rec)
         }
         continue
       }
-      workers.set(rec.runnerId, { ...rec, crash: { at: now, reason: CRASHED_WORDS, respawning: false } })
+      rec.crash = { at: now, reason: CRASHED_WORDS, respawning: false }
+      workers.set(rec.runnerId, rec)
       receipt.settled.push(rec.runnerId)
     }
     return workers

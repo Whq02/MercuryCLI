@@ -82,6 +82,10 @@ function expandCapsule(part: dialog.Part): dialog.Part[] {
   return parts
 }
 
+function agentMention(name: string): string {
+  return reminder(`The user's message names the agent "${name}" \u{2014} invoke that agent for this work, passing it the context it needs.`)
+}
+
 function droppedMention(fields: json.Value): string {
   const filename = wirecore.text(fields, "filename")
   const unread = wirecore.text(fields, "unread")
@@ -124,6 +128,8 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
     return null
   }
   switch (kind) {
+    case "agent_mention":
+      return agentMention(wirecore.text(fields, "agentType"))
     case "user_context":
       const body = wirecore.text(fields, "body")
       return body == "" ? null : body

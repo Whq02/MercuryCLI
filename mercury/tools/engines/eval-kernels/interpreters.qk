@@ -2,7 +2,7 @@ const PROBE_TTL_MS = 30000
 const PROBE_TIMEOUT_MS = 4000
 const PYTHON_VERSION = regex.compile("Python\\s+(\\d+)\\.(\\d+)", "")
 
-type Availability = { language: string, available: bool, version: string, interpreterPath: string, whyNot: string, pending?: string }
+type Availability = { language: string, available: bool, version: string, interpreterPath: string, whyNot: string, pending?: string, carried?: bool }
 type Probe = { key: string, at: int, row: Availability }
 
 let recent: Probe | null = null
@@ -151,7 +151,7 @@ function choice(language: string, cwd: string, settle: bool): Availability uses 
   }
   const pack = optionalAdapters.carriedPack(packKey(language))
   if (language == "js") {
-    return pack == null ? unavailable(language, prompts.adapterNoPack("node", optionalAdapters.hostPlatform())) : available(language, pack.entry, `v${pack.version}`)
+    return pack == null ? unavailable(language, prompts.adapterNoPack("node", optionalAdapters.hostPlatform())) : { ...available(language, pack.entry, `v${pack.version}`), carried: true }
   }
   let candidates = pythonCandidates(cwd)
   if (pack == null) {
@@ -162,7 +162,7 @@ function choice(language: string, cwd: string, settle: bool): Availability uses 
     }
   }
   const key = [cwd, shell.env("PATH") ?? "", pack?.entry ?? "", ...candidates].join("\x00")
-  const fallback = pack == null ? unavailable(language, "no python3 found on PATH") : available(language, pack.entry, `Python ${pack.version}`)
+  const fallback = pack == null ? unavailable(language, "no python3 found on PATH") : { ...available(language, pack.entry, `Python ${pack.version}`), carried: true }
   return probed(key, candidates, fallback, settle)
 }
 
@@ -170,10 +170,10 @@ function evalAvailability(cwd: string, settle?: bool): Availability[] uses files
   return [choice("py", cwd, settle == true), choice("js", cwd, settle == true)]
 }
 
-function resolve(language: string, cwd: string): Availability uses files, shell, network, clock {
-  const row = choice(language, cwd, true)
+function resolve(row: Availability): Availability uses files, shell, network, clock {
+  const language = row.language
   const key = packKey(language)
-  if (!row.available || row.interpreterPath != optionalAdapters.carriedPack(key)?.entry) {
+  if (!row.available || row.carried != true) {
     return row
   }
   const entry = optionalAdapters.ensureCarried(key) catch (e: optionalAdapters.AdapterInstall) {

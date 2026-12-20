@@ -8,7 +8,7 @@ let watchedCwd = ""
 let generation = 0
 let changes = 0
 let selfWrites: Map<string, int> = new Map()
-let read: Map<string, int> = new Map()
+cache(64) let read: Map<string, int> = new Map()
 
 function selfWriteKey(path: string): string uses files {
   const style = gitRoot.style()
@@ -154,8 +154,9 @@ function awaited(root: string, turn: int): bool uses files, shell, clock, random
       clock.sleep(ROOT_PROBE_INTERVAL_MS)
       continue
     }
-    if (!folders.exists(root) && nearestExistingAncestor(root) == nearest) {
-      watchRoot.readWatch(above, ROOT_PROBE_INTERVAL_MS)
+    while (current(turn) && !folders.exists(root) && nearestExistingAncestor(root) == nearest) {
+      const read = watchRoot.readWatch(above, ROOT_PROBE_INTERVAL_MS)
+      if (read.gone || !folders.exists(nearest)) break
     }
     watchRoot.stopWatch(above)
   }

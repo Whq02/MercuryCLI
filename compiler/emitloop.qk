@@ -2,7 +2,9 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const kids = t.nodes[id].kids
   switch (t.nodes[id].tag) {
     case tag.WHILE_STMT:
-      repeat(t, b, p, kids[0], kids[1], -1, -1, id)
+      if (!bulk.prefix(t, b, p, kids[0], kids[1])) {
+        repeat(t, b, p, kids[0], kids[1], -1, -1, id)
+      }
     case tag.FOR_STMT:
       if (!bulk.loop(t, b, p, id)) {
         if (kids[0] != -1) {

@@ -16,7 +16,7 @@ type RestoreOptions = { dryRun: bool, ownerKey: string, seat: string, filePath: 
 
 type RestoreResult = { ok: bool, changed: string[], insertions: int, deletions: int, dryRun: bool, kind: "" | "no-checkpoint" | "drift" | "backup-missing" | "restore-failed", paths: string[], detail: string }
 
-let history: FileHistoryState = { snapshots: [], trackedFiles: [], snapshotSequence: 0, rewindUndo: null }
+growing(history.trackedFiles) with trackedFiles let history: FileHistoryState = { snapshots: [], trackedFiles: [], snapshotSequence: 0, rewindUndo: null }
 
 door function fileHistoryState(): FileHistoryState {
   return history

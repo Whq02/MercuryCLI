@@ -37,7 +37,7 @@ const NEWLINES = regex.compile("[\\r\\n]+", "")
 let lastTickAt = 0
 let storeStamp = ""
 let pendingFires = -1
-let loopChains: Map<string, loopFire.LoopFireChainStateV1> = new Map()
+growing with scheduledSessions let loopChains: Map<string, loopFire.LoopFireChainStateV1> = new Map()
 
 function saturnCatchupWindowMs(): int uses shell {
   if (!flagRegistry.flagEnabled("MERCURY_DAEMON_CATCHUP")) {

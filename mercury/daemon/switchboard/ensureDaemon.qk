@@ -380,7 +380,7 @@ function ensureOwnedDaemon(): bool uses files, shell, network, clock, random, se
   return ensureOwnedDaemonWithOutcome(false).ok
 }
 
-function warmSessionRunner(workspaceDir: string, retiring: string | null): bool uses files, shell, network, clock, random, secrets, screen {
+function warmSessionRunner(workspaceDir: string): bool uses files, shell, network, clock, random, secrets, screen {
   if (!ensureOwnedDaemon()) {
     return false
   }
@@ -388,9 +388,6 @@ function warmSessionRunner(workspaceDir: string, retiring: string | null): bool 
   let asked: Map<string, json.Value> = new Map()
   asked.set("op", { kind: "string", string: "concourseWarm" })
   asked.set("workspaceDir", { kind: "string", string: workspaceDir })
-  if (retiring != null) {
-    asked.set("retiring", { kind: "string", string: retiring })
-  }
   if (birth.bypassConsent) {
     asked.set("bypassConsent", { kind: "bool", bool: true })
   }
@@ -409,10 +406,13 @@ function warmSessionRunner(workspaceDir: string, retiring: string | null): bool 
   return reply.ok && (state == "warmed" || state == "kept")
 }
 
-function ensureAndWarm(workspaceDir: string): bool uses files, shell, network, clock, random, secrets, screen {
-  return ensureOwnedDaemon() && warmSessionRunner(workspaceDir, null)
-}
+let warming: { workspace: string, token: int } | null = null
 
-door function ensureAtBoot(): int uses files, shell, network, clock, random, secrets, screen {
-  return jobs.kept(spawn ensureAndWarm(filesCwd.getCwd("")))
+door function ensureAtBoot() uses files, shell, network, clock, random, secrets, screen {
+  const workspace = filesCwd.getCwd("")
+  const prior = warming
+  if (prior != null && prior.workspace == workspace && !jobs.ended(prior.token)) {
+    return
+  }
+  warming = { workspace, token: jobs.kept(spawn warmSessionRunner(workspace)) }
 }

@@ -9,7 +9,7 @@ const EMPTY_SMALL = 0x1010
 const EMPTY_LARGE = 0x1018
 const SPANS = 0x1020
 const EMPTY_REGIONS = 0x1588
-const START = 0x1590
+const START = layout.SITE + 8
 const REGION = 0x40000
 const REGION_SIZE = 8
 const REGION_HIGH = 16
@@ -33,7 +33,7 @@ const MAPPED = 0x4000000000000000
 function begin(): int {
   const h = rt_os.reserve(BIG)
   if (h == 0) {
-    rt_fail.stop(4)
+    return rt_fail.depleted()
   }
   store(h + layout.HELD, BIG)
   store(h + layout.NEXT, h + START)
@@ -284,15 +284,23 @@ function file(h: int, ptr: int): int {
   const born = word & -WIDE
   const total = word - born
   if ((born & SPANNED) != 0) return putSpan(h, ptr, word, total)
-  if (born == MAPPED && rt_os.unreserve(ptr - 8, total) == 0) {
-    store(h + layout.HELD, load(h + layout.HELD) - total)
-    store(h + layout.FREED, load(h + layout.FREED) + total)
-    return 0
-  }
   if (born != 0 && born != MAPPED && born != load(h + layout.ROOM)) {
     return 0
   }
   store(h + layout.FREED, load(h + layout.FREED) + total)
+  if (born == MAPPED) {
+    const base = ptr - 8
+    if (total > REGION && load(h + rt_job.STATE) != 0) {
+      store(base + REGION_SIZE, total)
+      store(base + REGION_HIGH, base + total)
+      retire(h, base, base)
+      return 0
+    }
+    if (rt_os.unreserve(base, total) == 0) {
+      store(h + layout.HELD, load(h + layout.HELD) - total)
+      return 0
+    }
+  }
   if (born == load(h + layout.ROOM) && ptr - 8 + total == load(h + layout.NEXT)) {
     clear(ptr - 8, total + 8)
     store(h + layout.NEXT, ptr - 8)
@@ -325,7 +333,7 @@ function drained(h: int, value: int): int {
     const data = load(log + layout.DATA)
     const end = data + load(log + layout.LENGTH) * 8
     for (let at = data; at < end; at += 8) {
-      free(h, load(at))
+      file(h, load(at))
     }
     store(log + layout.LENGTH, 0)
   }
@@ -488,6 +496,9 @@ function tell(text: int): int {
 }
 
 function full(h: int, size: int): int {
+  if (rt_fault.handler(h) != 0 || load(h + rt_arena.TEAM) > 0) {
+    return rt_fault.exhausted(h)
+  }
   const cap = load(h + layout.CAP)
   const held = load(h + layout.HELD)
   if (cap == NONE) {
@@ -560,6 +571,9 @@ function limited(h: int, bytes: int): int {
   }
   room(h)
   if (load(h + layout.GIVEN) == 0) {
+    if (bytes != 0 && bytes < load(h + layout.HELD) && rt_fault.handler(h) != 0) {
+      return rt_fault.exhausted(h)
+    }
     store(h + layout.CAP, bytes == 0 ? NONE : bytes)
   }
   return room(h) < 0 ? full(h, 0) : 0

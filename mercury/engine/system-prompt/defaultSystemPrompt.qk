@@ -115,7 +115,7 @@ function enhanceSystemPromptWithEnvDetails(existing: string[], model: string, en
   return [...(short ? shortSeat(filtered) : filtered), notesBlock, computeEnvInfo(model, agentId)]
 }
 
-let localStartTasks: Map<string, string> = new Map()
+cache(64) let localStartTasks: Map<string, string> = new Map()
 
 door function localStartTask(task: string): string uses shell, random {
   const session = processState.getSessionId()
@@ -259,6 +259,7 @@ function scratchpadSpec(local: bool): systemPromptSections.SystemPromptSection {
 
 function prepareForRunner(model: string) uses files, shell, clock, random, screen {
   if (model == "" || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE")) || turnPrompt.briefs().custom != null) return
+  tools.builtins()
   const local = localPromptProfile.localPromptProfileApplies(model)
   systemPromptSections.resolveSystemPromptSections([languageSpec(), memorySection(), environmentSection(model, local), contractSection(), scratchpadSpec(local)])
 }

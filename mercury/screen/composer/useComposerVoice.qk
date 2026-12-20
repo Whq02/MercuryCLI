@@ -54,11 +54,13 @@ function heldEdits(c: useComposerState.Composer): useComposerState.Composer {
   let next = c
   for (const change of holdToTalk.takeEdits()) {
     if (change.kind == "insert") {
-      next = { ...next, input: input.insert(next.input, change.text) }
+      next.input = input.insert(next.input, change.text)
     } else {
       const at = next.input.at
       if (at > 0 && next.input.text[at - 1] == " ") {
-        next = { ...next, input: { ...next.input, text: next.input.text.slice(0, at - 1) + next.input.text.slice(at), at: at - 1, goal: -1 } }
+        next.input.text = next.input.text.slice(0, at - 1) + next.input.text.slice(at)
+        next.input.at = at - 1
+        next.input.goal = -1
       }
     }
   }

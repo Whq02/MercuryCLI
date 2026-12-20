@@ -23,35 +23,82 @@ door function finished() {
 }
 
 type Entry = { kernel: procKernel.Kernel, usedAt: int }
-type Held = { current: procKernel.Kernel | null, idle: int | null, interrupted: bool }
+type Preparing = { ticket: int, at: int }
+type Held = { ticket: int | null, current: procKernel.Kernel | null, idle: int | null, interrupted: bool }
 
+let preparing: Map<string, Preparing> = new Map()
 let retained: Map<string, Entry> = new Map()
 let reaped: Map<string, int> = new Map()
 let interrupted: Map<string, bool> = new Map()
 let sweeping = false
 
 door function checkout(key: string): Held {
+  const pending = preparing.get(key)
+  preparing.delete(key)
   const current = retained.get(key)
   retained.delete(key)
   const idle = reaped.get(key)
   reaped.delete(key)
   const cut = interrupted.delete(key)
-  return { current: current?.kernel, idle: idle, interrupted: cut }
+  return { ticket: pending?.ticket, current: current?.kernel, idle: idle, interrupted: cut }
 }
 
 door function cut(key: string) {
   interrupted.set(key, true)
 }
 
-door function put(key: string, kernel: procKernel.Kernel) uses clock, shell, network {
+function identity(seat: string, language: string, cwd: string, interpreter: string, confined: bool): string {
+  return `${seat}\0${language}\0${cwd}\0${interpreter}\0${confined}`
+}
+
+door function warm(key: string): bool {
+  return retained.has(key) || preparing.has(key)
+}
+
+function prepare(text: string, use: tool.Use) uses files, shell, screen, network, clock, random, secrets {
+  const input = json.parse<evalCall.Input>(text) catch { return }
+  if ((input.language != "py" && input.language != "js") || input.reset == true) return
+  const cwd = filesCwd.getCwd(use.seat)
+  const confined = toolExecution.confined()
+  const choice = interpreters.choice(input.language, cwd, false)
+  if (choice.carried != true || choice.pending != null) return
+  const key = identity(use.seat, input.language, cwd, choice.interpreterPath, confined)
+  if (warm(key)) return
+  const given = json.parse(text) catch { return }
+  const checked = toolErrors.checked("Eval", evalPrompt.SCHEMA, given, true)
+  if (checked.problem != "") return
+  const decision = toolExecution.permissionWithoutPrompt(EvalTool.TOOL, checked.value, use)
+  if (decision.behavior != "allow" || offeredInput.isChangedInput(decision.updatedInput ?? null, checked.value)) return
+  if (optionalAdapters.installedOptionalAdapter(interpreters.packKey(input.language)) != choice.interpreterPath) return
+  begin(key, input.language, choice.interpreterPath, cwd, confined)
+}
+
+door function begin(key: string, language: string, interpreter: string, cwd: string, confined: bool) uses files, shell, clock, network, random {
+  if (retained.has(key) || preparing.has(key)) return
+  const ticket = procKernel.starting(language, interpreter, cwd, confined)
+  preparing.set(key, { ticket, at: clock.ticks() / 1000000 })
+  armSweep()
+}
+
+function retire(ticket: int): int uses files, shell, clock, network, random {
+  const kernel = procKernel.started(ticket, "").kernel
+  if (kernel != null) procKernel.dispose(kernel)
+  return 0
+}
+
+door function put(key: string, kernel: procKernel.Kernel) uses clock, shell, network, files, random {
   retained.set(key, { kernel, usedAt: (clock.ticks() / 1000000) })
+  armSweep()
+}
+
+door function armSweep() uses clock, shell, network, files, random {
   if (!sweeping) {
     sweeping = true
     jobs.kept(spawn sweepIdle())
   }
 }
 
-door function sweep(): bool uses shell, network {
+door function sweep(): bool uses shell, network, clock, files, random {
   const now = (clock.ticks() / 1000000)
   for (const key of retained.keys()) {
     const entry = retained.get(key)
@@ -61,11 +108,18 @@ door function sweep(): bool uses shell, network {
       jobs.kept(spawn release(entry.kernel))
     }
   }
-  sweeping = retained.size > 0
+  for (const key of preparing.keys()) {
+    const pending = preparing.get(key)
+    if (pending != null && now - pending.at >= evalContracts.EVAL_IDLE_TTL_MS) {
+      preparing.delete(key)
+      jobs.kept(spawn retire(pending.ticket))
+    }
+  }
+  sweeping = retained.size > 0 || preparing.size > 0
   return sweeping
 }
 
-function sweepIdle(): int uses clock, shell, network {
+function sweepIdle(): int uses clock, shell, network, files, random {
   do {
     clock.sleep(60000)
   } while (sweep())
@@ -77,8 +131,15 @@ function release(kernel: procKernel.Kernel): int uses shell, network {
   return 0
 }
 
-door function disposeOwner(owner: string) uses shell, network {
+door function disposeOwner(owner: string) uses shell, network, files, clock, random {
   const prefix = `${owner}\0`
+  for (const key of preparing.keys()) {
+    const pending = preparing.get(key)
+    if (key.startsWith(prefix) && pending != null) {
+      preparing.delete(key)
+      jobs.kept(spawn retire(pending.ticket))
+    }
+  }
   for (const key of retained.keys()) {
     const entry = retained.get(key)
     if (key.startsWith(prefix) && entry != null) {
@@ -113,7 +174,9 @@ function languageName(language: string): string {
 
 function runCell(input: evalCall.Input, use: tool.Use, cwd: string, confined: bool): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   const lang = input.language
-  const available = interpreters.resolve(lang, cwd)
+  const chosen = interpreters.choice(lang, cwd, true)
+  const key = identity(use.seat, lang, cwd, chosen.interpreterPath, confined)
+  const available = input.reset != true && warm(key) ? chosen : interpreters.resolve(chosen)
   if (!available.available) {
     const options = interpreters.evalAvailability(cwd).filter(a => a.available && a.language != lang).map(a => languageName(a.language))
     const rest: resultText.Pair = options.length > 0 ? { today: `${options.join(" and ")} is available.`, text: `${options.join(" and ")} is available.` } : evalResultWords.NO_RUNTIME
@@ -122,7 +185,6 @@ function runCell(input: evalCall.Input, use: tool.Use, cwd: string, confined: bo
     return refusal(use, input, { today: resultText.fill(evalResultWords.UNAVAILABLE.today, [["lang", who], ["why", why], ["rest", rest.today]]), text: resultText.fill(evalResultWords.UNAVAILABLE.text, [["lang", who], ["why", why], ["rest", rest.text]]) }, [])
   }
   const interpreter = available.interpreterPath
-  const key = `${use.seat}\0${lang}\0${cwd}\0${interpreter}\0${confined}`
   const held = checkout(key)
   let current = held.current
   let notes: resultText.Pair[] = []
@@ -148,10 +210,13 @@ function runCell(input: evalCall.Input, use: tool.Use, cwd: string, confined: bo
       notes.push(evalResultWords.DEAD)
     }
   }
+  let ticket = held.ticket
   let retry = false
   while (true) {
     if (current == null) {
-      const started = procKernel.start(lang, interpreter, cwd, confined)
+      const ready = ticket ?? procKernel.starting(lang, interpreter, cwd, confined)
+      ticket = null
+      const started = procKernel.started(ready, interpreter)
       current = started.kernel
       if (current == null) {
         return refusal(use, input, started.error, notes)

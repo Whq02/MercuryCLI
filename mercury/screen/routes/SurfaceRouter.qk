@@ -50,7 +50,7 @@ function hopInto(record: string, kind: "bind" | "switch" = "switch") uses files,
     processState.switchSession(opened)
   }
   chat.hopTo(record, kind)
-  chat.hopDue(HOP)
+  chat.orderDue(HOP)
 }
 
 function seatWaitTick() uses files, shell, screen, network, clock, random, secrets {
@@ -124,7 +124,7 @@ function overChat(route: string, now: int): bool uses files, shell, screen, netw
       } else {
         processState.switchSession(uuid.randomUUID())
         chat.hopTo(transcriptsPaths.begin() ?? "")
-        chat.hopDue(HOP)
+        chat.orderDue(HOP)
       }
     },
     _ => {}

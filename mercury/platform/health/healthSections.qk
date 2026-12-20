@@ -1,5 +1,6 @@
 const HEALTH_SECTIONS: healthReport.HealthSectionRows[] = [
   { id: "identity", title: "IDENTITY", checks: healthIdentity.identityChecks },
+  { id: "proofs", title: "PROOFS", checks: healthProofs.checks },
   { id: "git", title: "GIT", checks: healthGit.gitChecks },
   { id: "crew", title: "CREW & DAEMONS", checks: healthCrew.crewChecks },
   { id: "memory", title: "MEMORY & CONTEXT", checks: healthMemory.memoryChecks },
@@ -11,5 +12,7 @@ const HEALTH_SECTIONS: healthReport.HealthSectionRows[] = [
   { id: "native-ownership", title: "TERMINAL RUNTIME", checks: healthNativeOwnership.nativeOwnershipChecks },
   { id: "profile", title: "PROFILE", checks: healthProfile.profileChecks },
   { id: "coding-loop-fast", title: "CODING LOOP", checks: healthCodingLoopFast.codingLoopFastChecks },
+  { id: "flux", title: "TERMINAL FLUIDITY", checks: healthFlux.checks },
   { id: "tool-capability-fast", title: "TOOL CAPABILITY", checks: healthToolCapabilityFast.toolCapabilityFastChecks },
+  { id: "architecture-fast", title: "ARCHITECTURE PRIMITIVES", checks: healthArchitectureFast.checks },
 ]

@@ -190,11 +190,10 @@ function citedAsOfNow(owner: string, agentId: string): json.Value | null uses fi
       facts.push(citation.fact)
       continue
     }
-    const now = files.read(file) catch {
-      facts.push({ ...citation.fact, changedSince: true })
-      continue
-    }
-    facts.push({ ...citation.fact, changedSince: hash.sha256Hex(now) != citation.fact.sha256 })
+    const now: string | null = files.read(file) catch { null }
+    let fact = citation.fact
+    fact.changedSince = now == null || hash.sha256Hex(now) != fact.sha256
+    facts.push(fact)
   }
   try {
     return observedPayloads.observedCitedSource(taken.record, facts)

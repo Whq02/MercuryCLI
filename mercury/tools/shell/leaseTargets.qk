@@ -1935,6 +1935,16 @@ function layerShown(mut stage: Stage, layer: reading.Layer) uses files, shell, c
   }
 }
 
+function unreadLayer(layer: reading.Layer, token: string | null): reading.Layer {
+  let unread = layer
+  if (token == null) {
+    unread.argv.push(reading.UNREAD_PART)
+  } else {
+    unread.argv = layer.argv.map(word => word.split(token).join(reading.UNREAD_PART))
+  }
+  return unread
+}
+
 function stageShown(mut stage: Stage) uses files, shell, clock, random, screen {
   const found = layers.layersOf(wordsAsPrinted(stage.read, stage.at), null)
   const acting = stage.acting
@@ -1958,10 +1968,9 @@ function stageShown(mut stage: Stage) uses files, shell, clock, random, screen {
       continue
     }
     const token = inFind ? "{}" : xargs == null ? null : xargs.token
-    const unfed: reading.Layer = token == null ? { ...layer, argv: layer.argv.concat([reading.UNREAD_PART]) } : { ...layer, argv: layer.argv.map(word => word.split(token).join(reading.UNREAD_PART)) }
     const reached = (inFind && finder != null ? finder.roots : []).concat(inXargs ? feederPaths(stage.read, stage.feeders, stage.here) : [])
     if (!binds(stage) && !reached.some(root => leaseGate.leasesMayBind(root, acting))) {
-      layerShown(stage, unfed)
+      layerShown(stage, unreadLayer(layer, token))
       continue
     }
     let items: string[] | null = null
@@ -1976,7 +1985,7 @@ function stageShown(mut stage: Stage) uses files, shell, clock, random, screen {
     }
     if (items == null) {
       unless(stage, reached, layer.argv, "written")
-      layerShown(stage, unfed)
+      layerShown(stage, unreadLayer(layer, token))
       continue
     }
     const fed: string[] = items
@@ -1985,7 +1994,9 @@ function stageShown(mut stage: Stage) uses files, shell, clock, random, screen {
       unless(stage, fed.map(item => resolve(here, item)), layer.argv, "written")
     }
     if (token == null) {
-      layerShown(stage, { ...layer, argv: layer.argv.concat(fed) })
+      let filled = layer
+      filled.argv.push(...fed)
+      layerShown(stage, filled)
     } else {
       for (const item of fed) {
         layerShown(stage, { ...layer, argv: layer.argv.map(word => word.split(token).join(item)) })

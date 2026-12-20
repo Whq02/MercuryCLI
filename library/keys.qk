@@ -11,8 +11,9 @@ type Action = "press" | "release" | "move" | "wheelup" | "wheeldown" | "wheellef
 
 type Button = "left" | "middle" | "right" | "back" | "forward" | "none"
 
-type Reader = { pending: string, pasting: bool, pasted: string[], size: int, limit: int, cursor: bool, extended: bool }
+type Reader = { pending: string, flushedHead?: string, pasting: bool, pasted: string[], size: int, limit: int, cursor: bool, extended: bool }
 
+const PASTE_OPEN = "\x1b[200~"
 const PASTED = "\x1b[201~"
 const CONTINUED = "\x1b_quicksilver:continue\x1b\\"
 const KEYPAD = "0123456789./*-+\r=,"
@@ -73,10 +74,25 @@ function scrollOff(): string {
 }
 
 function feed(mut r: Reader, bytes: string): Key[] {
+  const head = r.flushedHead
+  if (head != null && bytes != "") {
+    r.flushedHead = null
+    const prefix = head + bytes.slice(0, PASTE_OPEN.length)
+    if (prefix.startsWith("\x1b[I") || prefix.startsWith("\x1b[O") || prefix.startsWith("\x1b[<") || prefix.startsWith(PASTE_OPEN) || PASTE_OPEN.startsWith(prefix)) {
+      return run(r, head + bytes, false)
+    }
+  }
   return run(r, r.pending == "" ? bytes : r.pending + bytes, false)
 }
 
 function flush(mut r: Reader): Key[] {
+  if (!r.pasting && r.pending != "" && PASTE_OPEN.startsWith(r.pending)) {
+    r.flushedHead = r.pending
+    if (r.pending != "\x1b") {
+      r.pending = ""
+      return []
+    }
+  }
   return run(r, r.pending, true)
 }
 

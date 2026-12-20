@@ -9,7 +9,7 @@ type OwnedSpawnHistory = { lastAt: int, count: int }
 
 type Spawned = { ok: bool, pid: int, logPath: string, logOffset: int, refusal: "" | "cooldown" | "capped" | "spawn-error", detail: string }
 
-let spawnHistory: Map<string, OwnedSpawnHistory> = new Map()
+cache(64) let spawnHistory: Map<string, OwnedSpawnHistory> = new Map()
 
 function decideOwnedSpawn(history: OwnedSpawnHistory | null, now: int): "spawn" | "cooldown" | "capped" {
   if (history == null) {

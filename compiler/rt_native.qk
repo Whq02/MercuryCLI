@@ -239,10 +239,9 @@ function widen(bits: int): int {
 
 function mapFile(h: int, path: int, size: int): int {
   if (size <= 0 || !rt_fileops.plain(path)) { return 0 }
-  const length = rt_heap.alloc(h, 8)
+  const length = stackBytes(8)
   store(length, -1)
   const fd = rt_ospath.reading(h, path, length)
-  rt_heap.free(h, length)
   if (fd < 0) { return 0 }
   const facts = rt_os.stated(h, fd)
   let address = 0

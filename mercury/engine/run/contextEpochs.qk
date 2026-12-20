@@ -20,7 +20,7 @@ type ContextEpochState = {
   degraded: string[],
 }
 
-let epochs: Map<string, ContextEpochState> = new Map()
+growing with contextOwners let epochs: Map<string, ContextEpochState> = new Map()
 
 function created(): ContextEpochState {
   return {

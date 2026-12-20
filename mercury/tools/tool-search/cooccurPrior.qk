@@ -4,7 +4,7 @@ const MAX_PAIRS = 400
 
 const MAX_BOOST = 3.0
 
-let sessionDiscovered: string[] = []
+ring(256) let sessionDiscovered: string[] = []
 
 let tableCache: Map<string, float> | null = null
 

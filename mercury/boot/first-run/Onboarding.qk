@@ -526,7 +526,8 @@ function Onboarding(withTrust: bool, onboarding: bool): string uses files, shell
       found = keys.feed(reader, bytes)
       b.fed = clock.now()
     } else if (clock.now() - b.fed >= HELD) {
-      found = keys.flush(reader)
+      found = keyCarry.expire(reader)
+      if (reader.pending != "" || reader.pasting) b.fed = clock.now()
     }
     b.reader = reader
     if (instanceStopContinue.suspended(found, setupScreens.enterSetup())) {

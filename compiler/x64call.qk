@@ -65,10 +65,11 @@ function inline(mut a: schema.Code, mut s: x64.Stack, n: int, text: string): boo
     s.cells.push(x64.cell(x64.IMM, 0))
     return true
   }
+  const byte = text == "rt_search.code"
   const spot = text == "rt_list.spot"
   const lone = text == "rt_share.unique"
   const owned = (lone || text == "rt_share.own") && n == 2 && count >= 2 && s.cells[count - 2].kind == x64.REG && s.cells[count - 2].n == x64.HEAP
-  if (!(owned || (spot || text == "rt_list.get") && n == 2) || count < 2) {
+  if (!(owned || (byte || spot || text == "rt_list.get") && n == 2) || count < 2) {
     return false
   }
   x64.flush(a, s, count - 2)
@@ -99,12 +100,22 @@ function inline(mut a: schema.Code, mut s: x64.Stack, n: int, text: string): boo
     }
     x64.branch(a, s, constant ? 6 : 3, slow)
     const t = p.n
-    x64.move(a, 0x18b, t, t, layout.DATA)
-    if (!constant) {
+    if (byte && constant) {
+      x64.move(a, 0x1b60f, t, t, layout.TEXT + i.n)
+    } else if (byte) {
+      a.stage.push(0x48 | ((t >> 3) << 2) | ((i.n >> 3) << 1) | (t >> 3))
+      x64.out(a, 0x1b60f)
+      a.stage.push(0x44 | ((t & 7) << 3))
+      a.stage.push(((i.n & 7) << 3) | (t & 7))
+      a.stage.push(layout.TEXT)
+    } else {
+      x64.move(a, 0x18b, t, t, layout.DATA)
+    }
+    if (!byte && !constant) {
       a.stage.push(0x48 + ((t >> 3) << 2) + ((i.n >> 3) << 1) + (t >> 3))
       x64.out(a, 0x1c00000 + (spot ? 0x8d : 0x8b) + ((((t & 7) == 5 ? 0x44 : 0x04) + (t & 7) * 8) << 8) + (((i.n & 7) * 8 + (t & 7)) << 16))
       x64.out(a, (t & 7) == 5 ? 0x100 : 0x1)
-    } else if (!spot) {
+    } else if (!byte && !spot) {
       x64.move(a, 0x18b, t, t, 8 * i.n)
     }
     s.stubs.push(key(text, [p, i]))

@@ -16,33 +16,30 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     return false
   }
   let spots: string[][] = []
-  for (let i = 0; i < functions.length; i += 1) {
-    spots.push(asked(functions[i]))
-    for (const word of functions[i].ops) {
-      const index = word >> 8 & 0xffffff
-      if ((word & 127) == opcode.INTR && functions[i].texts[index].startsWith(closures.INVOKE)) {
-        functions[i].texts[index] = closures.INVOKE
-      }
-    }
-  }
   let codes: Map<string, int> = new Map()
   let sizes: Map<string, int> = new Map()
   let gives: Map<string, int> = new Map()
   let named = 0
-  for (const p of functions) {
-    for (const word of p.ops) {
-      const code = word & 127
-      if ((code == opcode.SPAWN || code == opcode.NAMED) && !codes.has(ilist.text(p, word))) {
-        codes.set(ilist.text(p, word), codes.size)
-      }
-      if (code == opcode.NAMED) {
-        named = 1
-      }
-    }
-  }
   let index: Map<string, int> = new Map()
   for (let i = 0; i < functions.length; i += 1) {
     index.set(functions[i].name, i)
+    let shapes: string[] = []
+    for (const word of functions[i].ops) {
+      const code = word & 127
+      if (code == opcode.INTR) {
+        const at = word >> 8 & 0xffffff
+        const text = functions[i].texts[at]
+        if (text.length > closures.INVOKE.length && text.startsWith(closures.INVOKE)) {
+          shapes.push(text.slice(closures.INVOKE.length + 1, text.length))
+          functions[i].texts[at] = closures.INVOKE
+        }
+      } else if (code == opcode.SPAWN || code == opcode.NAMED) {
+        const name = ilist.text(functions[i], word)
+        if (!codes.has(name)) { codes.set(name, codes.size) }
+        if (code == opcode.NAMED) { named = 1 }
+      }
+    }
+    spots.push(shapes)
   }
   let values: Map<string, int> = new Map()
   for (const id of t.arrows) {
@@ -90,9 +87,12 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
       diag.reject(t, b, order, "order with a comparator that does not wait: sort calls it between two items, where no job can pause")
     }
   }
+  let levels: int[][] = []
   for (const piece of functions) {
     if (codes.has(piece.name)) {
-      sizes.set(piece.name, piece.slots + depths(piece)[piece.ops.length] + 2)
+      const before = depths(piece)
+      levels.push(before)
+      sizes.set(piece.name, piece.slots + before[piece.ops.length] + 2)
     }
   }
   let heaps: Map<string, int> = new Map()
@@ -111,9 +111,11 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
       heaps.set(t.nodes[root].target, mask)
     }
   }
+  let next = 0
   for (let i = 0; i < functions.length; i += 1) {
     if (codes.has(functions[i].name)) {
-      functions[i] = step(t, functions[i], codes, sizes, gives, heaps, spots[i], waiting)
+      functions[i] = step(t, functions[i], codes, sizes, gives, heaps, spots[i], waiting, levels[next])
+      next += 1
     }
   }
   functions.push(holds.bare(driver(t, b, codes, at(sizes, "main.main"), named)))
@@ -124,7 +126,9 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
       const word = functions[i].ops[k]
       const index = word >> 8 & 0xffffff
       if ((word & 127) == opcode.CALL) {
-        functions[i].texts[index] = target(opcode.CALL, functions[i].texts[index])
+        const name = functions[i].texts[index]
+        const next = target(opcode.CALL, name)
+        if (next != name) { functions[i].texts[index] = next }
       } else if ((word & 127) == opcode.FUNC && codes.has(functions[i].texts[index])) {
         const name = functions[i].texts[index]
         const packed = -1 - (at(codes, name) | at(sizes, name) << 24)
@@ -355,19 +359,6 @@ function taken(held: Map<string, int[]>, key: string): int[] {
   return found == null ? [] : found
 }
 
-function asked(p: schema.Piece): string[] {
-  let shapes: string[] = []
-  for (const word of p.ops) {
-    if ((word & 127) == opcode.INTR) {
-      const text = ilist.text(p, word)
-      if (text.length > closures.INVOKE.length && text.startsWith(closures.INVOKE)) {
-        shapes.push(text.slice(closures.INVOKE.length + 1, text.length))
-      }
-    }
-  }
-  return shapes
-}
-
 function compatible(t: schema.Tree, waiting: Map<string, int[]>, shape: string, open: string[]): bool {
   const candidates = waiting.get(shape)
   if (candidates != null) {
@@ -440,6 +431,7 @@ function shift(word: int): int {
     case opcode.SHAPE:
     case opcode.FUNC:
     case opcode.LOAD:
+    case opcode.STACK:
     case opcode.ADDR:
     case opcode.DUP:
       return 1
@@ -461,6 +453,11 @@ function shift(word: int): int {
       return -1 - (word >> 32)
   }
   return 0
+}
+
+function peak(p: schema.Piece): int {
+  let known: Map<int, int> = new Map()
+  return survey(p, known, false)[0]
 }
 
 function depths(p: schema.Piece): int[] {
@@ -627,11 +624,11 @@ function route(mut q: schema.Piece, stops: int[], low: int, high: int) {
   route(q, stops, middle, high)
 }
 
-function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>, gives: Map<string, int>, heaps: Map<string, int>, shapes: string[], waiting: Map<string, int[]>): schema.Piece {
-  const levels = depths(p)
+function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>, gives: Map<string, int>, heaps: Map<string, int>, shapes: string[], waiting: Map<string, int[]>, levels: int[]): schema.Piece {
   const words = at(sizes, p.name)
   let asks = 0
   let q = lower.piece(p.name + "#", 1, 2)
+  q.jobBytes = layout.JOB_FRAME + words * 8
   q.shows = p.shows
   q.labels = p.labels
   const pick = ilist.label(q)
@@ -698,6 +695,7 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
       ilist.number(q, n)
       ilist.number(q, at(sizes, text))
       if (code == opcode.CALL) {
+        q.jobCalls.push(text + "#")
         pause(q, stops, to, 6)
         settle(q, words, depth - n, handler)
       } else {
@@ -763,19 +761,18 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
 }
 
 function driver(t: schema.Tree, b: schema.Table, codes: Map<string, int>, words: int, named: int): schema.Piece {
-  let q = lower.piece("main.main", 1, 2)
+  let q = lower.piece("main.main", 1, 1)
   const top = ilist.label(q)
   const done = ilist.label(q)
-  let stops: int[] = []
   ilist.heap(q)
   ilist.load(q, 0)
   ilist.number(q, t.stamp)
   ilist.number(q, at(codes, "main.main"))
   ilist.number(q, words)
   ilist.number(q, named)
-  ilist.call(q, "rt_job.begin", 6)
+  ilist.shape(q, assembly.REGISTRY)
+  ilist.call(q, "rt_job.begin", 7)
   ilist.drop(q)
-  jobemit.shapes(t, q)
   jobemit.faults(t, q)
   jobemit.words(t, b, q)
   ilist.heap(q)
@@ -787,15 +784,6 @@ function driver(t: schema.Tree, b: schema.Table, codes: Map<string, int>, words:
   ilist.call(q, "rt_job.landing", 1)
   ilist.call(q, "rt_fault.arm", 1)
   ilist.drop(q)
-  ilist.jump(q, top)
-  for (const name of codes.keys()) {
-    stops.push(ilist.label(q))
-    ilist.here(q, stops[stops.length - 1])
-    ilist.load(q, 0)
-    ilist.call(q, name + "#", 1)
-    ilist.drop(q)
-    ilist.jump(q, top)
-  }
   ilist.here(q, top)
   ilist.heap(q)
   ilist.call(q, "rt_job.next", 1)
@@ -803,9 +791,9 @@ function driver(t: schema.Tree, b: schema.Table, codes: Map<string, int>, words:
   ilist.save(q, 0)
   ilist.zero(q, done)
   ilist.load(q, 0)
-  ilist.read(q)
-  ilist.save(q, 1)
-  route(q, stops, 0, stops.length - 1)
+  ilist.call(q, STEP, 1)
+  ilist.drop(q)
+  ilist.jump(q, top)
   ilist.here(q, done)
   jobemit.finish(t, b, q)
   return q

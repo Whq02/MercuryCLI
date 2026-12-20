@@ -118,13 +118,15 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   for (const f of targets) {
     let fileInput: Map<string, json.Value> = new Map()
     fileInput.set("file_path", { kind: "string", string: f.abs })
-    const decision = filesystem.checkWritePermissionForTool({ name: namesAstEdit.AST_EDIT_TOOL_NAME, path: f.abs, seat }, { kind: "map", map: fileInput }, context, null)
+    let decision = filesystem.checkWritePermissionForTool({ name: namesAstEdit.AST_EDIT_TOOL_NAME, path: f.abs, seat }, { kind: "map", map: fileInput }, context, null)
     const reason = decision.decisionReason
     if (decision.behavior == "deny") {
       if (reason != null && reason.type == "rule") {
-        return { ...decision, message: ruleReason.refusalWithReason(prompts.astEditDeniedByRule(f.rel, ruleReason.ruleWords(reason.rule)), ruleReason.reasonForRule(context, reason.rule)) }
+        decision.message = ruleReason.refusalWithReason(prompts.astEditDeniedByRule(f.rel, ruleReason.ruleWords(reason.rule)), ruleReason.reasonForRule(context, reason.rule))
+      } else {
+        decision.message = `${decision.message} ${prompts.AST_EDIT_DENIED_ZERO_WRITES}`
       }
-      return { ...decision, message: `${decision.message} ${prompts.AST_EDIT_DENIED_ZERO_WRITES}` }
+      return decision
     }
     if (decision.behavior != "allow") {
       needsAsk = true

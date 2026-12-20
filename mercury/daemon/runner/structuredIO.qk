@@ -1,25 +1,29 @@
 const INPUT_REFUSED_CODE = "input_refused"
 
 function reader(p: int): int uses files, shell, screen, network, clock, random, secrets {
-  while (true) {
+  let desync = 0
+  while (desync == 0 || screen.ready()) {
     const line = screen.readLine()
-    if (line == null) {
-      peer.deliver(p, peer.finish(p, "input ended"))
-      runnerPorts.closeInput()
-      if (watchBuildBehind.concourseWorker()) {
-        interruptArm.haltHostedCrew()
-        runnerPorts.interrupt(hostCut.hostCutWords(true))
-        runnerPorts.endWith(0)
-      }
-      return 0
+    if (line == null) break
+    const calls = peer.feed(p, `${line}\n`)
+    if (desync == 0) {
+      peer.deliver(p, calls)
+      desync = peer.takeDesync(p)
+    } else {
+      for (const call of calls) peer.runDispatch(p, call)
     }
-    peer.deliver(p, peer.feed(p, `${line}\n`))
-    const bad = peer.takeDesync(p)
-    if (bad > 0) {
-      screen.error(`mercury runner: ${bad} consecutive unreadable lines on stdin — the stream is out of step`)
-      runnerPorts.closeInput()
-      return 1
-    }
+  }
+  if (desync > 0) {
+    screen.error(`mercury runner: ${desync} consecutive unreadable lines on stdin — the stream is out of step`)
+    runnerPorts.endWith(1)
+    return 1
+  }
+  peer.deliver(p, peer.finish(p, "input ended"))
+  runnerPorts.closeInput()
+  if (watchBuildBehind.concourseWorker()) {
+    interruptArm.haltHostedCrew()
+    runnerPorts.interrupt(hostCut.hostCutWords(true))
+    runnerPorts.endWith(0)
   }
   return 0
 }
@@ -30,6 +34,16 @@ let lastOutcome: json.Value | null = null
 
 door function plainRows(): bool {
   return plain
+}
+
+function promptSchemaRefusal(row: json.Value): string {
+  if (wirecore.text(row, "type") != "prompt") return ""
+  const schema = wirecore.at(row, "schema")
+  if (schema == null) return ""
+  const compiled = jsonSchemaEngine.compileJsonSchema(schema)
+  if (compiled.ok) return ""
+  const id = wirecore.text(row, "id")
+  return `the prompt row${id == "" ? "" : " " + id} carries a schema that is not a JSON schema — ${compiled.error}`
 }
 
 function inputRefusal(row: json.Value): string {
@@ -47,6 +61,8 @@ function inputRefusal(row: json.Value): string {
   if (type == "prompt" && inputDoor.contentText(inputDoor.contentParts(content)).trim() == "") {
     return "input refused: a prompt row with no content"
   }
+  const schemaIssue = promptSchemaRefusal(row)
+  if (schemaIssue != "") return `input refused: ${schemaIssue}`
   if (type == "shell" && wirecore.text(row, "command").trim() == "") {
     return "input refused: a shell row with no command"
   }

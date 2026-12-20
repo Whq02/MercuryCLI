@@ -19,13 +19,39 @@ function collect(tree: schema.Tree, mut names: string[]): string {
   return ""
 }
 
+function slotNames(text: string): string[] {
+  let names: string[] = []
+  for (let start = text.indexOf("{"); start >= 0; start = text.indexOf("{", start + 1)) {
+    if (start > 0 && text[start - 1] == "{") continue
+    let end = start + 1
+    if (end >= text.length || !(ste100.alpha(text[end]) || text[end] == "_")) continue
+    end += 1
+    while (end < text.length && (ste100.alpha(text[end]) || ste100.digit(text[end]) || text[end] == "_")) end += 1
+    if (end >= text.length || text[end] != "}" || end + 1 < text.length && text[end + 1] == "}") continue
+    const name = text.slice(start, end + 1)
+    if (!names.includes(name)) names.push(name)
+  }
+  return names
+}
+
 function entry(tree: schema.Tree, i: int, terms: ste100.Terms): string {
   if (i < 4 || i + 3 >= tree.ready || syntax.at(tree, i + 3) != "}" || syntax.at(tree, i - 4) != "today" || syntax.at(tree, i - 3) != ":" || kind(tree, i - 2) != tokenkind.STRING || syntax.at(tree, i - 1) != "," || syntax.at(tree, i + 1) != ":" || kind(tree, i + 2) != tokenkind.STRING) {
     return diag.at(tree, tree.tokens[i] >> 24, "write the original and model text together as { today: \"...\", text: \"...\" }")
   }
-  const findings = ste100.checkWith(syntax.at(tree, i + 2), "auto", terms)
-  if (findings.length == 0) return ""
+  const original = syntax.at(tree, i - 2)
+  const model = syntax.at(tree, i + 2)
+  const findings = ste100.checkWith(model, "auto", terms)
   let messages: string[] = []
+  if (original != "" && original != model && (original.includes("{") || model.includes("{"))) {
+    const before = slotNames(original)
+    const after = slotNames(model)
+    for (const name of before) {
+      if (!after.includes(name)) messages.push(diag.at(tree, tree.tokens[i + 2] >> 24, `keep ${name} in the model text so the model receives the original value`))
+    }
+    for (const name of after) {
+      if (!before.includes(name)) messages.push(diag.at(tree, tree.tokens[i + 2] >> 24, `remove ${name} from the model text or use the name in today`))
+    }
+  }
   for (const issue of findings) {
     messages.push(diag.at(tree, tree.tokens[i + 2] >> 24, `model text ${issue.line}:${issue.column}, rule ${issue.rule}: ${issue.message}`))
   }
@@ -68,8 +94,9 @@ function outside(tree: schema.Tree): string {
     const previous = syntax.at(tree, i - 1)
     const name = syntax.at(tree, i - 2)
     const field = previous == ":" && modelField(name) && (registration || name == "modelText" || name == "modelDescription" || name == "modelWhy" || name == "searchHint" || skill)
+    const schemaDescription = previous == "=" && name.endsWith("_SCHEMA") && word.includes("\"description\":\"")
     const prompt = previous == "=" && (name.endsWith("_SEARCH_HINT") || name.endsWith("_SKILL_DESCRIPTION") || name.endsWith("_SKILL_PROMPT"))
-    if ((field || prompt) && !word.startsWith("{\"") || field && word.includes("\"description\":\"")) {
+    if (schemaDescription || (field || prompt) && !word.startsWith("{\"") || field && word.includes("\"description\":\"")) {
       return diag.at(tree, tree.tokens[i] >> 24, `move ${name} into ${FOLDER} as { today: \"...\", text: \"...\" } and use its text field`)
     }
   }
@@ -90,8 +117,8 @@ function check(given: Map<string, string>, host: schema.Target): string {
       if (!path.endsWith("Words.qk")) return `${path}:1:1: put code in the tool kit, paired wording in *Words.qk and technical names in *Terms.qk`
       const issue = records(unit(path, text, host), terms)
       if (issue != "") return issue
-    } else if (path.startsWith("mercury/tools/") || path.startsWith("mercury/integrations/skills/bundled/") || path == "mercury/prompts.qk" || path == "mercury/crew/board/CrewBoardTool.qk") {
-      if (!text.includes(": tool.Tool =") && !text.includes("modelText:") && !text.includes("modelWhy:") && !text.includes("_SEARCH_HINT") && !text.includes("_SKILL_")) continue
+    } else if (path.startsWith("mercury/tools/") || path.startsWith("mercury/integrations/skills/bundled/") || path == "mercury/prompts.qk" || path == "mercury/crew/board/CrewBoardTool.qk" || path == "mercury/models/agent-host/remote/relayBoard.qk") {
+      if (!text.includes(": tool.Tool =") && !text.includes("_SCHEMA") && !text.includes("modelDescription:") && !text.includes("modelText:") && !text.includes("modelWhy:") && !text.includes("_SEARCH_HINT") && !text.includes("_SKILL_")) continue
       const issue = arena outside(unit(path, text, host))
       if (issue != "") return issue
     }

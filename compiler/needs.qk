@@ -690,7 +690,7 @@ function lacking(t: schema.Tree, b: schema.Table, fn: int, id: int, allowed: Map
 
 function opens(t: schema.Tree, target: string): string[] {
   const called = doortable.called(t.doors, target)
-  if (called.name == "" || called.name == "files.system" || called.name == "vow.broken" || called.name.startsWith("jobs.")) {
+  if (called.name == "" || called.name == "files.system" || called.name == "clock.budget" || called.name == "vow.broken" || called.name.startsWith("jobs.")) {
     return []
   }
   return called.name == "screen.readHiddenConnecting" ? ["screen", "network"] : called.name.startsWith("system.") ? ["shell"] : [doorFor(t, target)]

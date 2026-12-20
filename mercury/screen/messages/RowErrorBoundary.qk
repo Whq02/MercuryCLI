@@ -1,4 +1,4 @@
-let broken: Map<string, string> = new Map()
+cache(256) let broken: Map<string, string> = new Map()
 
 door function broke(key: string, summary: string) {
   broken.set(key, summary)

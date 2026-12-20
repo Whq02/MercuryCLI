@@ -46,7 +46,7 @@ src/engine/run-owner/resolveOwner.ts -> mercury/engine/run-owner/resolveOwner.qk
 src/engine/run/requestGauge.ts -> mercury/engine/run/requestGauge.qk (one live prefix and its checkpoints; 3aa6ac0ab)
 src/engine/system-prompt/behaviourContract.ts -> mercury/engine/system-prompt/behaviourContract.qk
 src/engine/system-prompt/codeMode.ts -> mercury/engine/system-prompt/codeMode.qk
-src/engine/system-prompt/defaultSystemPrompt.ts -> mercury/engine/system-prompt/defaultSystemPrompt.qk · Prepare the scratchpad section for the active session. Use a separate key for each session.
+src/engine/system-prompt/defaultSystemPrompt.ts -> mercury/engine/system-prompt/defaultSystemPrompt.qk · Prepare the scratchpad section for the active session. Use a separate key for each session. · Build the tool order once before the first model request.
 src/engine/system-prompt/recordedComposition.ts -> mercury/engine/system-prompt/recordedComposition.qk
 src/engine/task-framework/diskOutput.ts -> mercury/engine/task-framework/diskOutput.qk
 src/engine/task-framework/tasks.ts -> mercury/engine/task-framework/tasks.qk
@@ -141,7 +141,7 @@ src/engine/connector/daemon/verbs.ts -> mercury/engine/connector/daemon/daemonVe
 src/engine/connector/daemon/dials.ts -> mercury/engine/connector/daemon/dials.qk
 src/engine/run/contextCalibration.ts -> mercury/engine/run/contextCalibration.qk
 src/engine/run/contextEpochs.ts -> mercury/engine/run/contextEpochs.qk
-src/engine/command-queue/commandQueue.ts -> mercury/engine/command-queue/commandQueue.qk (the drain takes its commands in one step, so markDraining has nothing to mark; the queue-operation record rows wait for sessions/transcripts/writer.recordQueueOperation, the consumption listeners for their subscribers)
+src/engine/command-queue/commandQueue.ts -> mercury/engine/command-queue/commandQueue.qk (the drain takes its commands in one step, so markDraining has nothing to mark; the queue-operation record rows wait for sessions/transcripts/writer.recordQueueOperation, the consumption listeners for their subscribers) · Leave the empty list in place until the next operation.
 src/engine/user-input/processBashCommand.ts -> mercury/engine/user-input/processBashCommand.qk
 src/engine/attachments/contextCapsule.ts -> mercury/engine/attachments/contextCapsule.qk (ordered text and image blocks, kept on resume)
 src/engine/attachments/fileAttachments.ts -> mercury/engine/attachments/fileAttachments.qk (image mentions follow image limits, not a text cap; a PDF over ten pages becomes a reference)
@@ -201,7 +201,7 @@ src/engine/loop/budget-guard.ts -> mercury/engine/loop/budgetGuard.qk (holds the
 src/engine/rows/turn/prompt.ts -> mercury/engine/rows/turn/turnPrompt.qk (the brief, the added brief and the host's note, settled as daemon/runner/boot/settleBriefs.ts does each time a session is joined; the memory mechanics behind a brief wait for sessions/mneme)
 src/daemon/runner/boot/settleBriefs.ts -> mercury/engine/rows/turn/turnPrompt.qk (folded; a main agent's own prompt waits for --agent)
 src/engine/connector/workRoster.ts -> mercury/engine/connector/workRoster.qk (crewmates and shells; a crewmate's cost, context fill, phase and pause, a monitor's own kind and workflow rows are not carried yet)
-src/engine/tool-dispatch/toolPool.ts -> mercury/tools.qk (folded: tools.all orders the pool)
+src/engine/tool-dispatch/toolPool.ts -> mercury/tools.qk (folded: tools.all orders the pool) · Prepare the fixed order of built-in tools when the runner starts. Apply the current model rules and server tools when a request needs them.
 src/engine/tool-dispatch/withheldTools.ts -> mercury/platform/health/sections/healthToolCapabilityFast.qk (folded there; the tools a deny rule withholds are tools.toolsWithheldByDeny)
 src/daemon/runner/boot/watchMode.ts -> mercury/engine/posture/runtimePosture.qk (folded: noteOperatorMode, takeModeNotice; the mode row is runnerRows')
 src/engine/system-prompt/apolloMode.ts -> not in this port: the mode was removed by the user (a resumed record that was in it is told it ended: prompts.exitedApollo)
@@ -253,14 +253,14 @@ src/engine/rows/storage.ts -> mercury/sessions/transcripts/transcriptEntries.qk 
 src/engine/rows/turn.ts -> mercury/daemon/runner/turnDriver.qk (folded: the conversation a runner drives is turnDriver over engine/loop/agentLoop, its rows runnerRows')
 src/engine/rows/turn/answer.ts -> mercury/daemon/runner/runnerRows.qk (folded: the outcome's answer is the last reply's text, kept in replied)
 src/engine/rows/turn/asks.ts -> mercury/engine/tool-dispatch/toolExecution.qk (folded: denials and unanswered asks are noted where the decision is made; the outcome's denials are runnerRows')
-src/engine/rows/turn/close.ts -> mercury/daemon/runner/runnerRows.qk (folded: cost unknown when a turn ran unpriced, in settled)
+src/engine/rows/turn/close.ts -> mercury/engine/rows/project.qk (folded: per-model unknown costs in modelUsageRows)
 src/engine/rows/turn/command.ts -> mercury/daemon/runner/runnerRows.qk (folded: a slash command's output row is commanded; the command runs through engine/user-input/processSlashCommand)
 src/engine/rows/turn/context.ts -> mercury/daemon/runner/turnDriver.qk (folded: the turn's tools, model and options are the runner's seat)
 src/engine/rows/turn/cut.ts -> mercury/engine/loop/agentLoop.qk (folded: open calls a limit cuts get turnCut's result text)
 src/engine/rows/turn/end.ts -> mercury/daemon/runner/runnerRows.qk (folded: settled writes the outcome, held while crewmates still run)
 src/engine/rows/turn/guards.ts -> mercury/engine/loop/agentLoop.qk (folded: the run-stop guard is armed per turn; the wards guard is permissions/guards/wardsGuard's; missing: the structured-output guard and the worker parent watch)
-src/engine/rows/turn/ledgerMark.ts -> mercury/daemon/runner/runnerRows.qk (folded: cost and unpriced turns since the turn began, in settled; missing: per-model usage when a turn changed engine)
-src/engine/rows/turn/messageRows.ts -> mercury/engine/rows/project.qk (folded: itemRowsOf, fed by runnerRows.replied)
+src/engine/rows/turn/ledgerMark.ts -> mercury/engine/rows/turn/ledgerMark.qk (per-model turn deltas in project.modelUsageRows)
+src/engine/rows/turn/messageRows.ts -> mercury/engine/rows/turn/messageRows.qk (cell result previews; project.itemRowsOf supplies message items)
 src/engine/rows/turn/modelRows.ts -> mercury/daemon/runner/runnerRows.qk (folded: the stream's block starts and deltas in relay, the step row in replied; missing: partial-block rows beyond text, reasoning and tool input)
 src/engine/rows/turn/outcome.ts -> mercury/daemon/runner/runnerRows.qk (folded: settled builds the outcome's facts; missing: api_ms and recoveries)
 src/engine/rows/turn/state.ts -> mercury/daemon/runner/runnerRows.qk (folded: the Flight a turn keeps in door memory)

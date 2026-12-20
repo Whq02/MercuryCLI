@@ -520,14 +520,21 @@ function start(now: int, overChat: bool, ready: Home | null = null): Face uses f
   }
 }
 
-function BootSplashScreen(): Landing uses files, shell, screen, network, clock, random, secrets {
+function BootSplashScreen(): Landing uses files, shell, screen, network, clock, random, secrets, memory {
   if (!screen.isTerminal() || !oasisBg.openTerminal(chat.terminalLeave(capabilities.keyboardModes()))) {
     return { kind: "new", record: "", dir: "" }
   }
   screen.write(compositor.enter() + keys.mouseOn() + paste.on())
-  ensureDaemon.ensureAtBoot()
+  earlyInput.captureBeforeFirstScreen()
+  const editor = spawn Chat.prepareRoot()
   let f = start(clock.now(), false)
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
+  startupProfiler.profileCheckpoint("home_facts_ready")
+  paint(f, clock.now())
+  startupProfiler.profileCheckpoint("home_frame_visible")
+  ensureDaemon.ensureAtBoot()
+  f.root = await editor
+  startupProfiler.profileCheckpoint("home_editor_ready")
   const landing = faceLoop(f)
   if (landing.kind == "quit") {
     oasisBg.finishTerminal()
@@ -546,24 +553,19 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
 
 function BootSplashOverChat(bootMenu: bool, ready: Home | null = null): Landing uses files, shell, screen, network, clock, random, secrets {
   let f = start(clock.now(), true, ready)
-  f.menu = bootMenu
+  if (bootMenu) {
+    visitMenu(f)
+  }
+  paint(f, clock.now())
   return faceLoop(f)
 }
 
 function faceLoop(mut f: Face): Landing uses files, shell, screen, network, clock, random, secrets {
-  if (f.menu) {
-    visitMenu(f)
-  }
-  if (!f.overChat) {
-    earlyInput.captureBeforeFirstScreen()
-    f.root = Chat.prepareRoot()
-  }
-  paint(f, clock.now())
   const resume = f.facts.cwdProject ?? f.facts.recentLast
   if (resume != null) {
     Chat.warmOpening(resume.transcriptPath ?? "", resume.dir, "", "")
   }
-  ConcourseScreen.warm()
+  ConcourseScreen.warm(f.overChat)
   while (f.landing == null) {
     const now = clock.now()
     if (f.updateLine != null && now - f.updateAt >= quietUpdateNotice.UPDATE_NOTICE_STAY_MS) {
@@ -585,7 +587,8 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
       found = keys.feed(reader, bytes)
       f.fed = clock.now()
     } else if (clock.now() - f.fed >= HELD) {
-      found = keys.flush(reader)
+      found = keyCarry.expire(reader)
+      if (reader.pending != "" || reader.pasting) f.fed = clock.now()
     }
     f.reader = reader
     found = ahead.concat(found)

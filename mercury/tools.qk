@@ -57,14 +57,21 @@ function selection(model: string, seat: string): Selection uses files, shell, cl
     const enabled = tool.on(t, model) catch {
       continue
     }
-    if (enabled) pool.push(t)
+    if (enabled) {
+      if (t.name == StructuredOutputTool.TOOL.name) {
+        const schema = structuredOutputCall.turnSchema()
+        if (seat == "" && schema != null) pool.push({ ...t, schema: json.stringify(schema) })
+      } else {
+        pool.push(t)
+      }
+    }
   }
   const form = deferralWire.deferralWireFormFor(model).form
   let deferred: string[] = []
   let searching = deferralWire.supportsToolDeferral(model, form) && toolSearchOn(model, pool, form)
   if (searching) {
     for (const t of pool) {
-      if (toolSearchPrompt.deferredAtStart(t, model, form)) {
+      if (t.name != StructuredOutputTool.TOOL.name && toolSearchPrompt.deferredAtStart(t, model, form)) {
         deferred.push(t.name)
       }
     }
@@ -75,11 +82,13 @@ function selection(model: string, seat: string): Selection uses files, shell, cl
 
 function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell, clock, secrets {
   const roster = selection(model, seat)
+  let deferred: Set<string> = new Set()
+  for (const name of roster.deferred) deferred.add(name)
   let offered: dialog.Tool[] = []
   for (const t of roster.tools) {
     try {
       const form = localPromptProfile.localToolForm(t.name, model, tool.describe(t, model), normalizeToolSchema.wireSchema(t, model))
-      offered.push({ name: t.name, description: form.description, schema: form.schema, deferred: roster.deferred.includes(t.name), searchHint: t.searchHint?.text })
+      offered.push({ name: t.name, description: form.description, schema: form.schema, deferred: deferred.has(t.name), searchHint: t.searchHint?.text })
     } catch (e: FileError | ShellError) {
     }
   }
@@ -100,7 +109,7 @@ door function builtins(): tool.Tool[] {
   if (ranked != null) return ranked
   const ordered = toolList.TOOLS.sorted((a, b) => toolOrder.rank(a.name) - toolOrder.rank(b.name))
   let pool: tool.Tool[] = []
-  let taken: string[] = []
+  let taken: Set<string> = new Set()
   join(pool, taken, ordered)
   rankedTools = pool
   return pool
@@ -112,21 +121,23 @@ function all(seat?: string): tool.Tool[] {
   const base = builtins()
   if (servers.length == 0 && !cloud) return base
   let pool: tool.Tool[] = []
-  let taken: string[] = []
+  let taken: Set<string> = new Set()
+  let inserted = false
   for (const t of base) {
     if (t.name == ReadMcpResourceTool.TOOL.name) {
       join(pool, taken, servers)
+      inserted = true
     }
     join(pool, taken, [cloud && t.name == CrewBoardTool.TOOL.name ? relayBoard.TOOL : t])
   }
-  join(pool, taken, servers)
+  if (!inserted) join(pool, taken, servers)
   return pool
 }
 
-function join(mut pool: tool.Tool[], mut taken: string[], more: tool.Tool[]) {
+function join(mut pool: tool.Tool[], mut taken: Set<string>, more: tool.Tool[]) {
   for (const t of more) {
-    if (!taken.includes(t.name)) {
-      taken.push(t.name)
+    if (!taken.has(t.name)) {
+      taken.add(t.name)
       pool.push(t)
     }
   }
@@ -142,9 +153,11 @@ function localeOrder(a: string, b: string): int {
 }
 
 function records(names: string[], seat?: string): tool.Tool[] {
+  let wanted: Set<string> = new Set()
+  for (const name of names) wanted.add(name)
   let found: tool.Tool[] = []
   for (const t of all(seat)) {
-    if (names.includes(t.name)) {
+    if (wanted.has(t.name)) {
       found.push(t)
     }
   }
@@ -157,41 +170,47 @@ function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Ta
   return invokeWith(part, seat, allowed, target, model, offered, history, null, "")
 }
 
-function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string, program?: tool.ProgramCall): dialog.Part uses files, shell, screen, network, clock, random, secrets
+function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
   for (const t of all(seat)) {
     if (t.name == part.name) {
-      try {
-        const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.parsing(t), json.parse(part.text), t.mcpInfo == null && program == null)
-        if (checked.problem != "") {
-          return schemaNotSentHint.refusal(part.id, t, history, offered, model, program == null && target.wire == "responses" && target.family == "openai", { today: checked.problem, text: checked.problem })
-        }
-        const validate = t.validateInput
-        if (validate != null) {
-          const invalid = validate(checked.value, { id: part.id, seat, allowed, target, model, offered, history, program })
-          const original = typeof invalid == "string" ? invalid : invalid.today
-          if (original != "") {
-            if (typeof invalid != "string" && invalid.schemaIssue == true) {
-              return schemaNotSentHint.refusal(part.id, t, history, offered, model, program == null && target.wire == "responses" && target.family == "openai", { today: invalid.today, text: invalid.text })
-            }
-            const modelText = typeof invalid == "string" ? null : cut(prompts.toolUseError(invalid.text))
-            return dialog.result(part.id, cut(prompts.toolUseError(original)), true, modelText)
-          }
-        }
-        const seen = observable(t.name, checked.value, seat)
-        const refused = guardRefusal(part, seen, seat, offered, history)
-        if (refused != null) {
-          return refused
-        }
-        const path = t.name == namesRead.READ_TOOL_NAME ? offeredInput.backfilledPath(checked.value, seen) : null
-        return toolHooks.around(part, seen, seat, permissionDoor.toolPermissionContext().mode, given => offeredCall(t, part, seen, path, given, { id: part.id, seat, allowed, target, model, offered, history, program }, keeps, changed))
-      } catch (e: json.BadJson) {
-        return dialog.result(part.id, prompts.unreadable(e.at), true)
-      }
+      return invokeNamed(t, part, seat, allowed, target, model, offered, history, keeps, changed)
     }
   }
   return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
+}
+
+function invokeNamed(t: tool.Tool, part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string, program?: tool.ProgramCall): dialog.Part uses files, shell, screen, network, clock, random, secrets
+  requires part.kind == "call"
+{
+  try {
+    const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.parsing(t), json.parse(part.text), t.mcpInfo == null && program == null)
+    if (checked.problem != "") {
+      return schemaNotSentHint.refusal(part.id, t, history, offered, model, program == null && target.wire == "responses" && target.family == "openai", { today: checked.problem, text: checked.problem })
+    }
+    const validate = t.validateInput
+    if (validate != null) {
+      const invalid = validate(checked.value, { id: part.id, seat, allowed, target, model, offered, history, program })
+      const original = typeof invalid == "string" ? invalid : invalid.today
+      if (original != "") {
+        if (typeof invalid != "string" && invalid.schemaIssue == true) {
+          return schemaNotSentHint.refusal(part.id, t, history, offered, model, program == null && target.wire == "responses" && target.family == "openai", { today: invalid.today, text: invalid.text })
+        }
+        const modelText = typeof invalid == "string" ? null : cut(prompts.toolUseError(invalid.text))
+        return dialog.result(part.id, cut(prompts.toolUseError(original)), true, modelText)
+      }
+    }
+    const seen = observable(t.name, checked.value, seat)
+    const refused = guardRefusal(part, seen, seat, offered, history)
+    if (refused != null) {
+      return refused
+    }
+    const path = t.name == namesRead.READ_TOOL_NAME ? offeredInput.backfilledPath(checked.value, seen) : null
+    return toolHooks.around(part, seen, seat, permissionDoor.toolPermissionContext().mode, given => offeredCall(t, part, seen, path, given, { id: part.id, seat, allowed, target, model, offered, history, program }, keeps, changed))
+  } catch (e: json.BadJson) {
+    return dialog.result(part.id, prompts.unreadable(e.at), true)
+  }
 }
 
 function observable(name: string, input: json.Value, seat: string): json.Value uses files, shell {

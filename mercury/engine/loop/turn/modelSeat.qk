@@ -3,7 +3,7 @@ function take(request: dialog.Request, session: chat.Session): string | null use
   if (seated != "") {
     let ticket = messageStarts.arrival(seated)
     while (ticket != 0) {
-      clock.wait(ticket, 2147483647)
+      clock.wait(ticket, clock.NO_DEADLINE)
       ticket = messageStarts.arrival(seated)
     }
   }

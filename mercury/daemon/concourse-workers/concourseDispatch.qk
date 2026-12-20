@@ -403,7 +403,8 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
   let living = targetRec
   let reviveRefusal = ""
   let revivePermanent = false
-  if (!report && living != null && !workerIdentity.workerPidAlive(living) && living.stoppedAt == null && living.attachedAt == null) {
+  const liveOnEntry = !report && living != null && workerIdentity.workerPidAlive(living)
+  if (!report && living != null && !liveOnEntry && living.stoppedAt == null && living.attachedAt == null) {
     const rev = revive.reviveConcourseWorker(target, "auto-revive", revive.plainRevive(false))
     if (rev.outcome == "applied") {
       seatRows.onSeatSpawned(rev.runnerId)
@@ -416,7 +417,7 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
     }
   }
   const reached = living
-  if (reached == null || !workerIdentity.workerPidAlive(reached)) {
+  if (reached == null || (!liveOnEntry && !workerIdentity.workerPidAlive(reached))) {
     const stopped = reached?.stoppedAt != null
     if (reached != null && !stopped && operatorSpoke && reviveRefusal == "" && rec.state == "queued" && roster.has(reached.runnerId).alive) {
       if (rec.heldReason == WAITING_FOR_RUNNER) return answered(rec, true)

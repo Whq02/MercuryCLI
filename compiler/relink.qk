@@ -19,7 +19,7 @@ function wide(stamp: int, arm: bool): bool {
   return true
 }
 
-function capture(mut object: ObjectFile, a: schema.Code, scheduled: bool, target: schema.Target, plan: pe.Plan | null) {
+function capture(mut object: ObjectFile, a: schema.Code, scheduled: bool, target: schema.Target, plan: pe.Plan | null, bound: stackUse.Bound) {
   if (a.trace.marks.length != (scheduled ? 1 : 0) || a.texts.length == 0) { return }
   if (scheduled) {
     if (!wide(a.trace.stamp, target.chip == "arm64")) { return }
@@ -49,6 +49,9 @@ function capture(mut object: ObjectFile, a: schema.Code, scheduled: bool, target
     }
   }
   if (site != a.trace.sites.length) { return }
+  object.header.push(bound.native)
+  object.header.push(bound.job)
+  object.header.push(bound.checked)
   if (plan != null) {
     object.header.push(plan.slots)
     object.header.push(plan.table)
@@ -84,7 +87,8 @@ function prefix(code: string): int[] {
   return words
 }
 
-function bind(object: ObjectFile, words: int[], changes: Map<int, string>, stamp: int, chosen: schema.Target): schema.Image | null {
+function bind(object: ObjectFile, words: int[], changes: Map<int, string>, stamp: int, chosen: schema.Target): schema.Image | null uses screen {
+  if (object.header.length < 3) { return null }
   let target = chosen
   target.start = object.start
   target.iat = object.iat
@@ -140,9 +144,11 @@ function bind(object: ObjectFile, words: int[], changes: Map<int, string>, stamp
     assembly.put(a, start + 4, start >> 32)
   }
   let plan: pe.Plan | null = null
-  if (object.header.length != 0) {
-    const values = object.header
+  if (object.header.length > 3) {
+    const values = object.header.slice(3, object.header.length)
     plan = { bytes: values.slice(3, values.length), iat: object.iat, slots: values[0], lazy: object.slots, table: values[1], runs: values[2], start: object.start, error: "" }
   }
-  return targets.finish(a, target, plan, false)
+  const image = targets.finish(a, target, plan, false)
+  if (image.error == "") { screen.error("stack: " + stackUse.text(object.header[0], object.header[1], object.header[2])) }
+  return image
 }

@@ -19,7 +19,7 @@ const ADVISOR_BYTES_PER_TOKEN = 4
 const ADVISOR_ROW_TOKEN_OVERHEAD = 8
 const FOLD_TRANSCRIPT_MAX_CHARS = 60000
 
-let contexts: Map<string, AdvisorContext> = new Map()
+cache(32) let contexts: Map<string, AdvisorContext> = new Map()
 
 function advisorContextPath(agentId: string): string uses files, shell, random {
   const projectDir = processState.getSessionProjectDir() ?? transcriptsPaths.activeProjectDir()

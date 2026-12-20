@@ -78,7 +78,10 @@ function collapsedGroupView(tok: mercuryTokens.Tokens, group: collapseReadSearch
   }
   for (const member of group.members) {
     if (isDenied(member)) {
-      for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(rejectionText.denialLineOf(memberResultText(member))), room, 0)) {
+      const raw = memberResultText(member)
+      const interrupted = dialog.nameOf(member.call) == "Bash" && rejectionText.standsAsInterrupt(rejectionText.unwrapToolUseError(raw))
+      const reason = rejectionText.denialLineOf(interrupted ? turnCut.interruptedResultText("Bash") : raw)
+      for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(reason), room, 0)) {
         rows.push(`  ${row}`)
       }
     }

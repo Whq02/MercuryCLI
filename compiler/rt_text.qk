@@ -136,8 +136,21 @@ function bytes(h: int, text: int, start: int, end: int): int {
   const b = clip(end, size)
   const count = b > a ? b - a : 0
   const out = rt_list.make(h, 0, count)
-  const data = load(out + layout.DATA)
-  const from = text + layout.TEXT + a
+  expand(load(out + layout.DATA), text + layout.TEXT + a, count)
+  store(out + layout.LENGTH, count)
+  return out
+}
+
+function replaceCodes(list: int, text: int, count: int): int {
+  if (count <= 0) { return 1 }
+  if (load(list + layout.SHARED) != 0 || count > load(list + layout.LENGTH) || count > load(text + layout.LENGTH)) {
+    return 0
+  }
+  expand(load(list + layout.DATA), text + layout.TEXT, count)
+  return 1
+}
+
+function expand(data: int, from: int, count: int) {
   let i = 0
   while (i <= count - 8) {
     const dst = data + i * 8
@@ -157,8 +170,6 @@ function bytes(h: int, text: int, start: int, end: int): int {
     store(data + i * 8, load8(from + i))
     i += 1
   }
-  store(out + layout.LENGTH, count)
-  return out
 }
 
 function cased(h: int, text: int, first: int): int {

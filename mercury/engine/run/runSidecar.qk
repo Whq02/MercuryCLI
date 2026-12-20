@@ -8,7 +8,7 @@ type SidecarFile = { schema: int, writeSeq: int, writerEpoch?: int, writerId?: s
 
 type SidecarHead = { schema: int | null, writeSeq: int | null, snapshot: json.Value }
 
-let writeSeqByOwner: Map<string, int> = new Map()
+cache(256) let writeSeqByOwner: Map<string, int> = new Map()
 
 function runSidecarPath(owner: string): string | null uses files, shell {
   const id = ownerKey.parseOwnerKey(owner) catch {
@@ -51,8 +51,13 @@ door function noteWriteSeq(owner: string, seq: int) {
   }
 }
 
-door function runRevision(owner: string): int {
-  return writeSeqByOwner.get(owner) ?? 0
+door function runRevision(owner: string): int uses files, shell {
+  const known = writeSeqByOwner.get(owner)
+  if (known != null) {
+    return known
+  }
+  const path = runSidecarPath(owner)
+  return path == null ? 0 : priorWriteSeq(path)
 }
 
 function saveRunSidecar(owner: string, snapshot: runKernel.RunSnapshot, context: persistenceActor.CommitContext) uses files, shell, clock, random fails durablePublish.DurablePublishError {

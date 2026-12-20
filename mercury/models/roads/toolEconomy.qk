@@ -346,11 +346,16 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
     if (decides) latch(latchKey, { ...latched, toolSteps })
   } else if (latched != null) {
     let grown = latched
+    let known: Set<string> = new Set()
+    for (const name of grown.names) known.add(name)
+    let byName: Map<string, dialog.Tool> = new Map()
     for (const tool of tools) {
-      if (grown.names.includes(tool.name)) {
+      byName.set(tool.name, tool)
+      if (known.has(tool.name)) {
         continue
       }
       if (grown.enabled && (lateOnly || tool.deferred == true)) {
+        known.add(tool.name)
         grown.names.push(tool.name)
         grown.tools.push(tool)
         grown.deferred.push(tool.name)
@@ -361,7 +366,7 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
     }
     latch(latchKey, grown)
     for (const latchedTool of grown.tools) {
-      ordered.push(tools.find(t => t.name == latchedTool.name) ?? latchedTool)
+      ordered.push(byName.get(latchedTool.name) ?? latchedTool)
     }
     if (held.length > 0) {
       debugLog.logForDebugging(`tool roster frozen: ${held.length} tool(s) joined after the first request and stay out until the next compaction or /clear (${held.join(", ")})`, "debug")
@@ -381,7 +386,9 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
       }
     }
   }
-  let roster = ordered.filter(tool => tool.name != namesToolSearch.TOOL_SEARCH_TOOL_NAME || enabled).map(tool => ({ ...tool, deferred: enabled && deferredNames.includes(tool.name) }))
+  let deferredSet: Set<string> = new Set()
+  for (const name of deferredNames) deferredSet.add(name)
+  let roster = ordered.filter(tool => tool.name != namesToolSearch.TOOL_SEARCH_TOOL_NAME || enabled).map(tool => ({ ...tool, deferred: enabled && deferredSet.has(tool.name) }))
   let admissionDeclarations: AdmissionDeclaration[] = []
   if (enabled && (wire.form == "text" || lateOnly || wire.form == "text-append")) {
     const carried = boundaryAdmittedNames(messages)

@@ -245,6 +245,11 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
   if (f.name == "rt_native.setReal" && f.argc == 4) {
     for (const each of [0x48, 0x83, 0x7c, 0x24, 0x10, 0x2, 0x74, 0x2b, 0x48, 0x8b, 0x4c, 0x24, 0x18, 0x48, 0x8b, 0x44, 0x24, 0x8, 0x48, 0x83, 0x7c, 0x24, 0x10, 0x4, 0x75, 0xf, 0x66, 0x48, 0xf, 0x6e, 0xc0, 0xf2, 0xf, 0x5a, 0xc0, 0xf3, 0xf, 0x11, 0x1, 0xeb, 0x3, 0x48, 0x89, 0x1, 0x31, 0xc0, 0x31, 0xd2, 0xc2, 0x20, 0x0]) { a.stage.push(each) }
   }
+  if (f.name == "rt_segment.tick" && f.argc == 0) {
+    out(a, 0x120e2c148310f)
+    out(a, 0x1c3d231d00948)
+    return s
+  }
   if (f.name.startsWith("rt_fault.") && fault(a, f, target)) { return s }
   if (f.name == "rt_native.image" && f.argc == 0 && target.system == "macos") {
     out(a, 0x1058d48)
@@ -268,6 +273,13 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
   if (f.name == "rt_native.positional" && f.argc == 0 && target.system == "windows") {
     for (const each of [0xb8, 0x01, 0x00, 0x00, 0x00, 0x31, 0xd2, 0xc3]) { a.stage.push(each) }
   }
+  if (!f.name.startsWith("rt_")) {
+    const need = 8 * (f.slots - f.argc + jobs.peak(f) + (a.debug ? 2 : 1))
+    if (!stackUse.frame(a, f.name, need)) { return s }
+    move(a, 0x18d, R11, RSP, 0 - need)
+    move(a, 0x13b, R11, HEAP, layout.STACK_LOW)
+    rel(a, 0x1820f, assembly.named(a, "rt_fault.overflow"))
+  }
   if (a.debug) {
     out(a, 0x155)
     dwarf.step(a, dwarf.CFA, 7, 16)
@@ -275,7 +287,12 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
     out(a, 0x1e58948)
     dwarf.step(a, dwarf.REGISTER, 6, 0)
   }
-  stack(a, 8 * (f.argc - f.slots))
+  const size = 8 * (f.slots - f.argc)
+  if (target.system == "windows" && size >= 4096) {
+    windowsFrame(a, size)
+  } else {
+    stack(a, 0 - size)
+  }
   a.depth = 0
   for (const each of f.locals) {
     if (each.slot >= f.argc) { store(a, cell(IMM, 0), slot(a, f, each.slot), false) }
@@ -394,6 +411,11 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
     case opcode.CALL:
       if (!x64call.inline(a, s, n, text)) {
         settled(a, s)
+        if (text == "rt_door.call" || text == "rt_job.door" || text == "rt_segment.budget") {
+          out(a, 0x1000000001d8d4c)
+          out(a, 0x19f894d)
+          imm(a, layout.SITE, 4)
+        }
         x64call.direct(a, text)
         a.depth -= 8 * n
         result(s)
@@ -1013,6 +1035,18 @@ function memory(mut a: schema.Code, reg: int, base: int, disp: int) {
     a.stage.push(0x24)
   }
   imm(a, disp, mode == 0x40 ? 1 : mode == 0x80 ? 4 : 0)
+}
+
+function windowsFrame(mut a: schema.Code, size: int) {
+  pair(a, 0x18b, R11, RSP)
+  constant(a, RAX, size >> 12)
+  const loop = a.stage.length
+  immediate(a, 0x83, 0, cell(REG, R11), -4096)
+  move(a, 0x185, RAX, R11, 0)
+  out(a, 0x1c8ff)
+  out(a, 0x175)
+  imm(a, loop - a.stage.length - 1, 1)
+  move(a, 0x18d, RSP, R11, 0 - (size & 4095))
 }
 
 function stack(mut a: schema.Code, delta: int) {

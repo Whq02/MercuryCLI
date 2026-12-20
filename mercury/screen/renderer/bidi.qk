@@ -45,7 +45,7 @@ function eachStretch(characters: BidiChar[], shape: bool, marks: bool, caret: in
     const ordered = shape ? shapeStretch(stretch, marks, caret - from) : reorderStretch(stretch)
     if (ordered != null) {
       if (!changed) {
-        out = characters.slice()
+        out = characters
         changed = true
       }
       for (let k = 0; k < ordered.length; k += 1) {

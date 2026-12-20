@@ -140,26 +140,20 @@ const LANGUAGE_PATTERN_EXAMPLES: Map<string, string[]> = {
   diff: ["-int old(void);", "+int renamed(void);"],
 }
 
-function availableAstLanguages(): grammarRegistry.GrammarRegistryEntry[] {
-  let carried: grammarRegistry.GrammarRegistryEntry[] = []
-  for (const lang of grammarFacility.POLYGLOT_LANGUAGES) {
-    if (grammarFacility.grammarBytes(lang.wasm) != null) {
-      carried.push(lang)
-    }
-  }
-  return carried
+function hasAstLanguages(): bool {
+  return grammarFacility.POLYGLOT_LANGUAGES.some(lang => isCarried(lang))
 }
 
 function astLanguageNames(): string[] {
   let names: string[] = []
-  for (const lang of availableAstLanguages()) {
-    names.push(lang.name)
+  for (const lang of grammarFacility.POLYGLOT_LANGUAGES) {
+    if (isCarried(lang)) names.push(lang.name)
   }
   return names
 }
 
 function isCarried(lang: grammarRegistry.GrammarRegistryEntry): bool {
-  return astLanguageNames().includes(lang.name)
+  return grammarFacility.grammarBytes(lang.wasm) != null
 }
 
 function uncarriedRefusal(lang: grammarRegistry.GrammarRegistryEntry, what: string): ideResult.Note {

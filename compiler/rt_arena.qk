@@ -303,6 +303,7 @@ function borrowed(h: int, value: int): bool {
 function run(data: int): int {
   const h = heap()
   store(h + layout.FLOOR, rt_fault.sp())
+  rt_fault.stack(h, 0x80000)
   store(h + TEAM, data)
   store(h + layout.ROOM, PRIVATE)
   if (rt_fault.arm(data + ESCAPE) == 0) {

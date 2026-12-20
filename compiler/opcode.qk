@@ -27,3 +27,4 @@ const AWAIT = 25
 const FUNC = 26
 const LINE = 27
 const HOLD = 28
+const STACK = 29

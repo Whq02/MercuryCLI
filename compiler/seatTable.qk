@@ -1,0 +1,125 @@
+type Size = { bytes: int, unknown: string }
+type Sum = { lines: string[], rows: int, bounded: int, fixed: int, recursive: int, unknownSize: int, unknownCount: int, overflow: int, symbolic: int, roots: int, slots: int }
+type Owner = { site: string, root: int, seen: Map<int, string>, paths: Map<string, bool> }
+
+function report(t: schema.Tree, b: schema.Table): string {
+  let total: Sum = { lines: ["declaration\tcollection\ttype\tentries\tpolicy\tentry_B\theader_B\tslot_B\tbounded_B\tunknown"], rows: 0, bounded: 0, fixed: 0, recursive: 0, unknownSize: 0, unknownCount: 0, overflow: 0, symbolic: 0, roots: 0, slots: 0 }
+  for (const root of t.roots) {
+    if (t.nodes[root].tag != tag.MEMORY) { continue }
+    total.slots += 8
+    const before = total.rows
+    let owner: Owner = { site: diag.where(t, t.nodes[root].tok), root: root, seen: new Map(), paths: new Map() }
+    walk(t, b, owner, total, t.nodes[root].ty, t.nodes[root].text, false)
+    if (total.rows > before) { total.roots += 1 }
+  }
+  total.lines.push(`seat\troots=${total.roots}\troot-slots=${total.slots / 8}\tcollections=${total.rows}\tbounded=${total.bounded}\tinput-dependent=${total.symbolic}\tunknown-count=${total.unknownCount}\tunknown-entry=${total.unknownSize}\trecursive=${total.recursive}`)
+  const numeric = total.overflow > 0 || total.fixed > 0x7fffffffffffffff - total.slots ? "overflow" : String(total.fixed + total.slots)
+  const fixed = total.overflow > 0 ? "overflow" : String(total.fixed)
+  total.lines.push(`sum\t${numeric} known B (${total.slots} root slot B + ${fixed} bounded B) + sum(other headers + capacity * slot_B + entries * fixed payload_B) + unknown payloads`)
+  total.lines.push("scope\tDoor memory for one process, not RSS. Nested rows repeat per parent. Entry size includes one storage slot. Bounded bytes include headers, capacity and fixed payloads. A '?' marks an unknown count or payload. No allowance for allocator rounding, sharing, stacks or temporaries.")
+  return total.lines.join("\n")
+}
+
+function walk(t: schema.Tree, b: schema.Table, mut owner: Owner, mut total: Sum, input: int, path: string, repeated: bool) {
+  if (input <= 0) { return }
+  const ty = typekey.base(t, input)
+  const form = t.forms[ty]
+  if (form == typekey.LIST || form == typekey.MAP) {
+    const key = `${path}:${ty}`
+    if (owner.paths.has(key)) { return }
+    owner.paths.set(key, true)
+    row(t, b, owner, total, ty, path, repeated)
+    const item = form == typekey.LIST ? typekey.element(t, ty) : typekey.value(t, ty)
+    walk(t, b, owner, total, item, path + "[]", true)
+  } else if (form == typekey.NAMED) {
+    const prior = owner.seen.get(ty)
+    if (prior != null) {
+      if (growth.inside(path, prior)) {
+        total.lines.push(`${owner.site}\t${path}\t${t.types[ty]}\t?\trecursive:${prior}\t?\t?\t?\t?\trecursive values`)
+        total.recursive += 1
+      }
+      return
+    }
+    owner.seen.set(ty, path)
+    for (const decl of tagged.decls(t, b, t.types[ty])) {
+      for (const arm of ast.typeDeclArms(t, decl)) {
+        if (t.nodes[arm].tag == tag.ARM) {
+          for (const field of t.nodes[arm].kids) {
+            if (field >= 0 && t.nodes[field].tag == tag.FIELD) {
+              walk(t, b, owner, total, t.nodes[field].ty, path + "." + t.nodes[field].text, repeated)
+            }
+          }
+        }
+      }
+    }
+    owner.seen.delete(ty)
+  }
+}
+
+function payload(t: schema.Tree, b: schema.Table, given: int): Size {
+  const ty = typekey.base(t, given)
+  if (typekey.scalar(ty)) { return { bytes: given == ty ? 0 : layout.FIELDS + 8, unknown: "" } }
+  if (ty == typekey.STRING) { return { bytes: layout.TEXT + 1, unknown: "text bytes" } }
+  const arm = t.forms[ty] == typekey.NAMED ? records.only(t, b, ty) : -1
+  if (arm < 0) { return { bytes: 0, unknown: t.types[given] } }
+  const fields = t.nodes[arm].kids
+  let variable = ""
+  for (const field of fields) {
+    if (field >= 0 && typekey.heap(t.nodes[field].ty)) { variable = "referenced fields" }
+  }
+  return { bytes: layout.FIELDS + fields.length * 8, unknown: variable }
+}
+
+function storage(map: bool, limit: int): int {
+  if (map) {
+    let slots = 4
+    while (slots * 3 <= (limit - 1) * 4) { slots *= 2 }
+    return layout.HOLES + 8 + slots * 32
+  }
+  let slots = 8
+  while (slots < limit) { slots = slots * 2 + 8 }
+  return layout.ITEMS + (slots + (slots - 8) / 2) * 8
+}
+
+function row(t: schema.Tree, b: schema.Table, owner: Owner, mut total: Sum, ty: int, path: string, repeated: bool) {
+  const map = t.forms[ty] == typekey.MAP
+  const header = map ? layout.HOLES + 8 : layout.ITEMS
+  const slot = map ? 32 : 8
+  const value = payload(t, b, map ? typekey.value(t, ty) : typekey.element(t, ty))
+  const textKey = map && typekey.key(t, ty) == typekey.STRING
+  const content = value.bytes + (textKey ? layout.TEXT + 1 : 0)
+  const entry = slot + content
+  let missing = textKey ? "key bytes" : ""
+  if (value.unknown != "") { missing = missing == "" ? value.unknown : missing + ", " + value.unknown }
+  let count = "?"
+  let policy = "no static count"
+  let known = "?"
+  const spec = t.retention.get(owner.root)
+  if (spec != null && spec.maximum > 0 && path == t.nodes[owner.root].text) {
+    count = String(spec.maximum)
+    policy = spec.kind
+    const base = storage(map, spec.maximum)
+    if (content > 0 && spec.maximum > (0x7fffffffffffffff - base) / content) {
+      known = "overflow"
+      total.overflow += 1
+    } else {
+      const bytes = base + spec.maximum * content
+      known = String(bytes)
+      if (total.fixed > 0x7fffffffffffffff - bytes) { total.overflow += 1 } else { total.fixed += bytes }
+    }
+    total.bounded += 1
+  } else {
+    const stated = t.growing.get(owner.root)
+    if (spec != null && stated != null && stated.indexOf(path) >= 0) {
+      count = spec.driver
+      policy = "growing"
+      total.symbolic += 1
+    }
+    if (repeated) { policy = policy + " per parent" }
+  }
+  if (missing != "") { total.unknownSize += 1 }
+  if (count == "?") { total.unknownCount += 1 }
+  const per = missing == "" ? String(entry) : `${entry}+?`
+  total.lines.push(`${owner.site}\t${path}\t${t.types[ty]}\t${count}\t${policy}\t${per}\t${header}\t${slot}\t${known}\t${missing}`)
+  total.rows += 1
+}

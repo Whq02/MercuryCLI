@@ -268,6 +268,8 @@ function intrinsic(name: string): string {
       return builtin.STORE8
     case "syscall":
       return builtin.SYSCALL
+    case "stackBytes":
+      return builtin.STACK_BYTES
     case "literal":
       return builtin.LITERAL
     case "invoke":
@@ -291,6 +293,20 @@ function intrinsic(name: string): string {
 function machine(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, code: string): int {
   const callee = t.nodes[id].kids[0]
   const args = ast.tail(t, id, 1)
+  if (code == builtin.STACK_BYTES) {
+    if (args.length != 1 || t.nodes[args[0]].tag != tag.INTEGER) {
+      diag.reject(t, b, callee, "give stackBytes one positive integer literal, as in stackBytes(256)")
+      return 0
+    }
+    const bytes = emitexpr.integer(t.nodes[args[0]].text)
+    if (bytes <= 0 || bytes >= layout.STACK_BYTES) {
+      diag.reject(t, b, args[0], "give stackBytes a positive byte count smaller than the native stack; use a heap buffer for larger storage")
+      return 0
+    }
+    expressions.infer(t, b, s, args[0], typekey.INT)
+    t.nodes[id].target = code
+    return typekey.INT
+  }
   if (code == builtin.LITERAL) {
     if (args.length != 1 || t.nodes[args[0]].tag != tag.STRING_LIT) {
       diag.reject(t, b, callee, "give literal one string literal")

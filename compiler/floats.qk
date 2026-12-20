@@ -230,14 +230,15 @@ function parsed(t: schema.Tree, id: int): int {
   const decl = t.nodes[id].tag == tag.NAME ? t.nodes[id].ref : -1
   let call = ast.initializer(t, decl, id)
   if (call != id) {
-    if (t.nodes[decl].kids[0] >= 0 || tested(t, decl)) {
+    if (t.nodes[decl].kids[0] >= 0) {
       return -1
     }
     while (t.nodes[call].tag == tag.CATCH) {
       call = t.nodes[call].kids[0]
     }
   }
-  return parseSite(t, call)
+  const site = parseSite(t, call)
+  return site >= 0 && call != id && tested(t, decl) ? -1 : site
 }
 
 function parseSite(t: schema.Tree, call: int): int {

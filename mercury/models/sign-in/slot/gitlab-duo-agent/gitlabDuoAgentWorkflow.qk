@@ -148,7 +148,7 @@ const WORKFLOWS = "/api/v4/ai/duo_workflows"
 type Link = { at: route.Origin, headers: Map<string, string> }
 type Workflow = { id: string, root: string, projectId: string, model: string, link: Link, group: string }
 
-let groupState: Map<string, string> = new Map()
+cache(32) let groupState: Map<string, string> = new Map()
 
 function change(run: slotSignIn.Run, token: string, method: string, path: string, body: string): slotSignIn.Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
   return slotIo.fetch(run, method, GITLAB + path, { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${token}` }, body)

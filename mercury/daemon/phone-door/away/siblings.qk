@@ -12,21 +12,31 @@ door function patienceFor(owner: string, peer: SiblingDoor, known: bool, now: in
   if (known) {
     return DOOR_ANSWER_MS
   }
-  const until = missedUntil.get(`${owner}:${peer.id}`) ?? 0
-  return now < until ? 0 : FIRST_ANSWER_MS
+  const key = `${owner}:${peer.id}`
+  const until = missedUntil.get(key) ?? 0
+  if (now < until) {
+    return 0
+  }
+  missedUntil.delete(key)
+  return FIRST_ANSWER_MS
 }
 
 door function answeredWithin(owner: string, peer: SiblingDoor, answered: bool, now: int) {
   const key = `${owner}:${peer.id}`
-  if (missedUntil.has(key)) {
-    missedUntil.set(key, answered ? 0 : now + RECENT_MISS_MS)
+  if (answered) {
+    missedUntil.delete(key)
+  } else {
+    missedUntil.set(key, now + RECENT_MISS_MS)
   }
 }
 
 door function heard(current: Map<string, int>) {
   let next: Map<string, int> = new Map()
   for (const key of current.keys()) {
-    next.set(key, missedUntil.get(key) ?? 0)
+    const until = missedUntil.get(key)
+    if (until != null) {
+      next.set(key, until)
+    }
   }
   missedUntil = next
 }

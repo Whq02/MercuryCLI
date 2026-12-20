@@ -79,7 +79,7 @@ function imagesSupported(model: string): bool uses files, shell, secrets {
 
 type Turned = { idSlot: int | null, prefill: int | null, dialect: string }
 
-let turned: Map<string, Turned> = new Map()
+cache(32) let turned: Map<string, Turned> = new Map()
 
 door function keepTurned(key: string, turn: Turned) {
   turned.set(key, turn)

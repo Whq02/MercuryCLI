@@ -73,7 +73,7 @@ function nodeFailure(denied: bool, call: string, path: string): string {
   return denied ? `EACCES: permission denied, ${call} '${path}'` : `ENOENT: no such file or directory, ${call} '${path}'`
 }
 
-function walk(mut found: Discovered, root: string, dir: string, globs: string[] | null) uses files {
+function walk(mut found: Discovered, root: string, dir: string, prefix: string, globs: string[] | null) uses files {
   if (found.truncatedWalk) {
     return
   }
@@ -97,24 +97,25 @@ function walk(mut found: Discovered, root: string, dir: string, globs: string[] 
     if (entry.name.startsWith(".")) {
       continue
     }
-    const full = paths.join(filesPath.style(), dir, entry.name)
     let kind = entry.kind
+    const rel = prefix + entry.name
     if (kind == "link") {
+      const full = paths.join(filesPath.style(), dir, entry.name)
       try {
         kind = files.stat(full).kind
       } catch (e: files.NotFound) {
         if (tsFacility.isSupportedSourceFile(entry.name)) {
-          found.readFailures.push({ file: structureScanPaths.posixRelative(root, full), message: nodeFailure(false, "stat", full) })
+          found.readFailures.push({ file: rel, message: nodeFailure(false, "stat", full) })
         }
         continue
       } catch (e: files.Denied) {
-        found.readFailures.push({ file: structureScanPaths.posixRelative(root, full), message: nodeFailure(true, "stat", full) })
+        found.readFailures.push({ file: rel, message: nodeFailure(true, "stat", full) })
         continue
       }
     }
     if (kind == "folder") {
       if (!SKIP_DIRS.includes(entry.name)) {
-        walk(found, root, full, globs)
+        walk(found, root, paths.join(filesPath.style(), dir, entry.name), `${rel}/`, globs)
       }
     } else if (kind == "file") {
       found.scanned += 1
@@ -125,7 +126,6 @@ function walk(mut found: Discovered, root: string, dir: string, globs: string[] 
       if (!tsFacility.isSupportedSourceFile(entry.name)) {
         continue
       }
-      const rel = structureScanPaths.posixRelative(root, full)
       if (admitsScannedFile(rel, globs)) {
         found.files.push(rel)
       }
@@ -135,7 +135,7 @@ function walk(mut found: Discovered, root: string, dir: string, globs: string[] 
 
 function discoverSourceFiles(root: string, fileGlobs: string[] | null): Discovered uses files {
   let found: Discovered = { files: [], scanned: 0, truncatedWalk: false, readFailures: [] }
-  walk(found, root, root, structureScanPaths.normalizeFileGlobs(fileGlobs))
+  walk(found, root, root, "", structureScanPaths.normalizeFileGlobs(fileGlobs))
   found.files.sort()
   return found
 }
@@ -151,15 +151,6 @@ function preFilterToken(query: structureContracts.StructureQuery): string | null
     }
   }
   return null
-}
-
-function ascii(text: string): bool {
-  for (let i = 0; i < text.length; i += 1) {
-    if (text.charCodeAt(i) >= 128) {
-      return false
-    }
-  }
-  return true
 }
 
 function units(text: string): int {
@@ -314,34 +305,50 @@ function withinOk(t: tsNative.Source, i: int, within: string): bool {
   return false
 }
 
-function queryMatches(tree: tsNative.Source, text: string, rel: string, query: structureContracts.StructureQuery, limit: int): Found[] {
+function queryMatches(tree: tsNative.Source, text: string, rel: string, query: structureContracts.StructureQuery, limit: int, wanted: string[]): Found[] {
   const anchor = snapshotAnchor.mintFileAnchor(text)
-  const plain = ascii(text)
+  let remaining: Set<string> = new Set()
+  for (const id of wanted) remaining.add(id)
   let found: Found[] = []
+  let cursor = 0
+  let start = 0
   for (let i = 1; i < tree.nodes.length && found.length < limit; i += 1) {
     const verdict = matchNode(tree, i, query)
     if (!verdict.matched || !withinOk(tree, i, query.within ?? "")) continue
     const n = tree.nodes[i]
+    if (n.start < cursor) {
+      cursor = 0
+      start = 0
+    }
+    start += workspaceEditApply.bytesToUnits(text, cursor, n.start)
+    cursor = n.start
+    const length = workspaceEditApply.bytesToUnits(text, n.start, n.end)
+    const kind = tsNative.displayKind(n.kind)
+    const nodeText = text.slice(n.start, n.end)
+    const id = matchId(rel, start, start + length, kind, nodeText)
+    if (wanted.length > 0) {
+      if (!remaining.has(id)) continue
+      remaining.delete(id)
+    }
     const p = tsNative.position(tree, n.start)
     const endPos = tsNative.position(tree, n.end)
-    const s: Seen = { at: i, kind: tsNative.displayKind(n.kind), start: n.start, end: n.end, startRow: p.line, startColumn: p.character, endRow: endPos.line, endColumn: endPos.character, synthetic: false }
-    const nodeText = text.slice(s.start, s.end)
-    const start = plain ? s.start : units(text.slice(0, s.start))
-    const end = plain ? s.end : start + units(nodeText)
+    const s: Seen = { at: i, kind, start: n.start, end: n.end, startRow: p.line, startColumn: p.character, endRow: endPos.line, endColumn: endPos.character, synthetic: false }
     const name = verdict.name ?? ""
-    found.push({ match: { id: matchId(rel, start, end, s.kind, nodeText), file: rel, range: { startLine: p.line + 1, startCol: p.character + 1, endLine: endPos.line + 1, endCol: endPos.character + 1 }, kind: s.kind, text: units(nodeText) > MAX_MATCH_TEXT ? `${prefix(nodeText, MAX_MATCH_TEXT)}\u{2026}` : nodeText, context: `${name != "" ? `${name} \u{2014} ` : ""}${prefix(nodeText.split("\n")[0].trim(), 160)}`, anchor }, seen: s })
+    found.push({ match: { id, file: rel, range: { startLine: p.line + 1, startCol: p.character + 1, endLine: endPos.line + 1, endCol: endPos.character + 1 }, kind, text: length > MAX_MATCH_TEXT ? `${prefix(nodeText, MAX_MATCH_TEXT)}\u{2026}` : nodeText, context: `${name != "" ? `${name} \u{2014} ` : ""}${prefix(nodeText.split("\n")[0].trim(), 160)}`, anchor }, seen: s })
+    if (wanted.length > 0 && remaining.size == 0) break
   }
   return found
 }
 
 type Parsed = { tree: tsNative.Source, parseErrors: string[] }
 
-function nativeParse(mut session: tsNative.Session, fileName: string, text: string): Parsed uses shell, network, clock fails lspServerManager.LspError {
-  const tree = tsNative.parse(session, fileName, text)
-  session.recent = tree
+function nativeParse(mut compiler: Compiler, fileName: string, text: string): Parsed uses shell, network, clock fails lspServerManager.LspError {
+  const prior = compiler.parsed.get(fileName)
+  if (prior != null && prior.tree.text == text) return prior
+  const tree = tsNative.parse(compiler.session, fileName, text)
   let parseErrors: string[] = []
   if ((tree.nodes[1].flags & 0x28000) != 0) {
-    const response = tsNative.request(session, "transpileModule", `{"input":${json.stringify(text)},"options":{"fileName":${json.stringify(fileName)},"reportDiagnostics":true}}`)
+    const response = tsNative.request(compiler.session, "transpileModule", `{"input":${json.stringify(text)},"options":{"fileName":${json.stringify(fileName)},"reportDiagnostics":true}}`)
     for (const d of wirecore.list(response, "diagnostics")) {
       if (wirecore.number(d, "category") != 1) continue
       const pos = wirecore.at(d, "startPosition")
@@ -350,19 +357,40 @@ function nativeParse(mut session: tsNative.Session, fileName: string, text: stri
       if (parseErrors.length == 5) break
     }
   }
-  return { tree, parseErrors }
+  const parsed: Parsed = { tree, parseErrors }
+  if (prior != null) {
+    compiler.weight -= syntaxWeight(prior.tree)
+    compiler.parsed.delete(fileName)
+  }
+  const weight = syntaxWeight(tree)
+  if (weight <= SYNTAX_BUDGET) {
+    while (compiler.weight + weight > SYNTAX_BUDGET) {
+      const oldest = compiler.parsed.keys()[0]
+      compiler.weight -= syntaxWeight(compiler.parsed[oldest].tree)
+      compiler.parsed.delete(oldest)
+    }
+    compiler.parsed.set(fileName, parsed)
+    compiler.weight += weight
+  }
+  return parsed
 }
 
-type Compiler = { root: string, session: tsNative.Session }
+const SYNTAX_BUDGET = 16777216
+
+function syntaxWeight(tree: tsNative.Source): int {
+  return tree.text.length + tree.lines.length * 8 + tree.nodes.length * 192
+}
+
+type Compiler = { root: string, session: tsNative.Session, parsed: Map<string, Parsed>, weight: int }
 
 let parked: Compiler | null = null
 
-door function acquire(root: string): tsNative.Session uses files, shell, network, clock fails grammarFacility.Unavailable {
+door function acquire(root: string): Compiler uses files, shell, network, clock fails grammarFacility.Unavailable {
   let old = parked
   parked = null
   if (old != null) {
     if (old.root == root && !old.session.channel.ended && old.session.confined == toolExecution.confined()) {
-      return old.session
+      return old
     }
     rpcChild.close(old.session.channel)
   }
@@ -370,36 +398,36 @@ door function acquire(root: string): tsNative.Session uses files, shell, network
     fail grammarFacility.Unavailable { note: e.message }
   }
   session.retained = true
-  return session
+  return { root, session, parsed: new Map(), weight: 0 }
 }
 
-door function park(root: string, session: tsNative.Session) uses shell, network {
+door function park(compiler: Compiler) uses shell, network {
   let old = parked
-  parked = { root, session }
+  parked = compiler
   if (old != null) rpcChild.close(old.session.channel)
 }
 
 function nativeFile(root: string, fileName: string, text: string): Parsed uses files, shell, network, clock fails grammarFacility.Unavailable {
-  let session = acquire(root)
-  const parsed = nativeParse(session, fileName, text) catch (e: lspServerManager.LspError) {
-    rpcChild.close(session.channel)
+  let compiler = acquire(root)
+  const parsed = nativeParse(compiler, fileName, text) catch (e: lspServerManager.LspError) {
+    rpcChild.close(compiler.session.channel)
     fail grammarFacility.Unavailable { note: e.message }
   }
-  park(root, session)
+  park(compiler)
   return parsed
 }
 
 function scan(root: string, rels: string[], query: structureContracts.StructureQuery, limit: int): Scan uses files, shell, network, clock fails grammarFacility.Unavailable {
-  let session = acquire(root)
-  const result = scanWith(session, root, rels, query, limit) catch (e: lspServerManager.LspError) {
-    rpcChild.close(session.channel)
+  let compiler = acquire(root)
+  const result = scanWith(compiler, rels, query, limit) catch (e: lspServerManager.LspError) {
+    rpcChild.close(compiler.session.channel)
     fail grammarFacility.Unavailable { note: e.message }
   }
-  park(root, session)
+  park(compiler)
   return result
 }
 
-function scanWith(mut session: tsNative.Session, root: string, rels: string[], query: structureContracts.StructureQuery, limit: int): Scan uses files, shell, network, clock fails lspServerManager.LspError {
+function scanWith(mut compiler: Compiler, rels: string[], query: structureContracts.StructureQuery, limit: int): Scan uses files, shell, network, clock fails lspServerManager.LspError {
   const preToken = preFilterToken(query)
   let made: Scan = { matches: [], parsed: 0, parseFailures: [], truncated: false }
   for (const rel of rels) {
@@ -407,7 +435,7 @@ function scanWith(mut session: tsNative.Session, root: string, rels: string[], q
       made.truncated = true
       break
     }
-    const full = paths.join(filesPath.style(), root, rel)
+    const full = paths.join(filesPath.style(), compiler.root, rel)
     let text = ""
     try {
       text = files.read(full)
@@ -422,12 +450,12 @@ function scanWith(mut session: tsNative.Session, root: string, rels: string[], q
       continue
     }
     made.parsed += 1
-    const parsed = nativeParse(session, full, text)
+    const parsed = nativeParse(compiler, full, text)
     if (parsed.parseErrors.length > 0) {
       made.parseFailures.push({ file: rel, message: parsed.parseErrors[0] })
       continue
     }
-    for (const hit of queryMatches(parsed.tree, text, rel, query, limit - made.matches.length)) {
+    for (const hit of queryMatches(parsed.tree, text, rel, query, limit - made.matches.length, [])) {
       made.matches.push(hit.match)
     }
   }
@@ -451,12 +479,8 @@ function plan(root: string, rel: string, text: string, query: structureContracts
     return { parseError: parsed.parseErrors[0], located: [] }
   }
   let located: Located[] = []
-  let taken: string[] = []
-  for (const hit of queryMatches(parsed.tree, text, rel, query, text.length + 1)) {
-    if (wanted.includes(hit.match.id) && !taken.includes(hit.match.id)) {
-      taken.push(hit.match.id)
-      located.push(structureTransform.editsForMatch(parsed.tree, text, hit.seen, hit.match, transform))
-    }
+  for (const hit of queryMatches(parsed.tree, text, rel, query, wanted.length, wanted)) {
+    located.push(structureTransform.editsForMatch(parsed.tree, text, hit.seen, hit.match, transform))
   }
   return { parseError: "", located }
 }
@@ -466,10 +490,7 @@ function explain(root: string, rel: string, text: string, query: structureContra
   if (parsed.parseErrors.length > 0) {
     return { parseError: parsed.parseErrors[0], ancestry: null }
   }
-  for (const hit of queryMatches(parsed.tree, text, rel, query, text.length + 1)) {
-    if (hit.match.id != id) {
-      continue
-    }
+  for (const hit of queryMatches(parsed.tree, text, rel, query, 1, [id])) {
     let chain = [hit.seen.kind]
     let cur = parsed.tree.nodes[hit.seen.at].parent
     while (cur > 1) {

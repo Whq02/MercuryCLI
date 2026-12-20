@@ -1,0 +1,47 @@
+const HEADING: resultText.Pair = { today: "section must be a Markdown heading line (\"## Name\", up to six #), got: {quoted}", text: "For `section`, use a Markdown heading line (`## Name`, maximum six `#` characters). Received: {quoted}." }
+
+const MISSING: resultText.Pair = { today: "section heading not found in the file: {quoted}", text: "No section heading in the file for {quoted}." }
+
+const DUPLICATE: resultText.Pair = { today: "the heading {quoted} occurs {count} times (lines {lines}) — make it unique before editing by section", text: "The heading {quoted} occurs {count} times (lines {lines}). Make it unique before a section edit." }
+
+const NO_APPEND: resultText.Pair = { today: "append is empty — there is nothing to add to the section", text: "Empty `append`. Nothing to add to the section." }
+
+const NOT_WRITTEN: resultText.Pair = { today: " Nothing was written.", text: " Nothing written." }
+
+const OUTCOMES: resultText.Pair = { today: " Outcomes: ", text: " Outcomes: " }
+
+const EMPTY: resultText.Pair = { today: "hunks is empty — provide at least one hunk or use old_string/new_string", text: "Empty `hunks`. Supply one or more hunks or use `old_string` and `new_string`." }
+
+const HASH_RANGE: resultText.Pair = { today: "'{spelling}' does not parse — a hash-qualified range is \"N#hhhh-M#gggg\" (one dash)", text: "Cannot parse '{spelling}'. Use `N#hhhh-M#gggg` with one dash for a range with anchors." }
+
+const HASH_LINE: resultText.Pair = { today: "'{spelling}' does not parse — a hash-qualified line is \"N#hhhh\" ({count} lowercase hex from the anchored read)", text: "Cannot parse '{spelling}'. Use `N#hhhh` with {count} lowercase hex digits from the read with anchors." }
+
+const ENDPOINTS: resultText.Pair = { today: "'{spelling}' half-qualifies its range — carry BOTH endpoint anchors (\"N#hhhh-M#gggg\"), exactly as the anchored read presented them", text: "Only one anchor in '{spelling}'. Supply both endpoints (`N#hhhh-M#gggg`) exactly as shown in the read with anchors." }
+
+const REVERSED: resultText.Pair = { today: "'{spelling}' ends before it starts", text: "'{spelling}' ends before it starts." }
+
+const STALE_INDEX: resultText.Pair = { today: "hunk {n}: stale line anchor — '{spelling}' addresses line {line}, but the file has {count} line(s).", text: "hunk {n}: stale line anchor. '{spelling}' specifies line {line}. File line count: {count}." }
+
+const STALE_HASH: resultText.Pair = { today: "hunk {n}: stale line anchor — line {line} no longer carries #{hash} (current: {line}#{current}).", text: "hunk {n}: stale line anchor. Line {line} no longer has `#{hash}`. Current anchor: `{line}#{current}`." }
+
+const CURRENT: resultText.Pair = { today: "current anchors (lines {start}-{end}):", text: "Current anchors (lines {start}-{end}):" }
+
+const RETRY: resultText.Pair = { today: "Re-aim at the anchors above (or re-read the file if the drift is wider).", text: "Use the anchors above. If more lines changed, read the file again." }
+
+const PARSE: resultText.Pair = { today: "hunk {n}: lines '{lines}' does not parse — use \"N\" or \"N-M\" (1-based, inclusive)", text: "hunk {n}: cannot parse `lines` '{lines}'. Use `N` or `N-M` (1-based, inclusive)." }
+
+const BASE: resultText.Pair = { today: "hunk {n}: lines are 1-based — '{lines}' starts below 1", text: "hunk {n}: '{lines}' starts below 1. Line numbers start at 1." }
+
+const REVERSE: resultText.Pair = { today: "hunk {n}: range '{lines}' ends before it starts", text: "hunk {n}: range '{lines}' ends before it starts." }
+
+const INSERT: resultText.Pair = { today: "hunk {n}: insert takes a single anchor line, not a range ('{lines}') — drop the insert flag to replace lines {start}-{end}, or give one anchor line to insert {where}", text: "hunk {n}: `insert` requires one anchor line, not a range ('{lines}'). To replace lines {start}-{end}, remove `insert`. Or supply one anchor line to insert {where}." }
+
+const NO_BODY: resultText.Pair = { today: "hunk {n}: insert with an empty body does nothing — drop the hunk", text: "hunk {n}: `insert` with an empty body has no effect. Remove the hunk." }
+
+const TAIL: resultText.Pair = { today: "hunk {n}: line {line} is the empty tail after the final newline, not a line — the file has {total} line(s); to add at the end, insert after line {total}", text: "hunk {n}: {line} is after the final newline, not a line. File line count: {total}. To append text, insert after line {total}." }
+
+const BOUNDS: resultText.Pair = { today: "hunk {n}: lines '{lines}' out of bounds — the file has {total} line(s)", text: "hunk {n}: lines '{lines}' outside file limits. File line count: {total}." }
+
+const WINDOW: resultText.Pair = { today: "hunk {n}: lines '{lines}' fall outside the read window L{start}-L{end} the range anchor covers — re-read the wider range first", text: "hunk {n}: lines '{lines}' outside the read window L{start}-L{end} of the range anchor. Read the larger range first." }
+
+const OVERLAP: resultText.Pair = { today: "hunk {a} and hunk {b} overlap (lines {first}-{last} vs {start}-{end}) — hunks must be disjoint", text: "hunk {a} and hunk {b} overlap (lines {first}-{last} and {start}-{end}). Use disjoint hunks." }

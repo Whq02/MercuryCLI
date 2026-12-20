@@ -77,14 +77,15 @@ function errorsAt(pattern: string, text: string, start: int): int {
   return best
 }
 
-function bitapScore(pattern: string, text: string): float | null {
+function bitapScore(pattern: string, text: string, threshold?: float): float | null {
+  const cutoff = threshold ?? THRESHOLD
   if (pattern == text) {
     return 0
   }
   let best: float | null = null
-  for (let start = 0; start < text.length && start * 100 <= 30 * DISTANCE; start += 1) {
+  for (let start = 0; start < text.length && start <= cutoff * DISTANCE; start += 1) {
     const score = ratio(errorsAt(pattern, text, start), pattern.length) + ratio(start, DISTANCE)
-    if (score <= THRESHOLD && (best == null || score < best)) {
+    if (score <= cutoff && (best == null || score < best)) {
       best = score
     }
   }
@@ -103,12 +104,12 @@ function power(score: float, exponent: int): float {
   return out
 }
 
-function root(product: float): float {
+function root(product: float, degree?: int): float {
   let low: float = 0
   let high: float = 1
   for (let i = 0; i < 80; i += 1) {
     const middle = (low + high) / 2
-    if (power(middle, 15) < product) {
+    if (power(middle, degree ?? 15) < product) {
       low = middle
     } else {
       high = middle

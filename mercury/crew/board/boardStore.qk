@@ -84,10 +84,10 @@ type Board = {
 }
 
 const EMPTY_BOARD: Board = { sessionId: "", waveId: "", events: [], members: [], teams: new Map(), captains: [], enrollments: [], retirements: new Map(), deliveries: [], seen: new Map(), wakeSeats: [], waits: new Map(), wakeEvents: [], claims: new Map(), notices: [], chat: { filter: "all", team: "" }, screenCursor: 0, leadPainted: 0, turns: 0 }
-let board = EMPTY_BOARD
+growing(board.members, board.teams, board.cloud.joinNotices, board.events, board.deliveries, board.seen, board.chat.windows) with crewMembersAndPosts let board = EMPTY_BOARD
 
 type Display = { wave: string, events: Event[], seats: Seat[], chat: Chat, launchedAt: int }
-let display: Display | null = null
+growing(display.chat.windows) with chatWindows let display: Display | null = null
 
 type Inboxes = { through: int, pending: Map<string, int[]> }
 
@@ -1184,8 +1184,29 @@ door function waiting(): Map<string, int> {
   return counts
 }
 
-door function snapshot(): string {
-  return json.stringify(board)
+door function snapshot(): Board {
+  return board
+}
+
+type Incoming = { wave: string, start: int, after: string, events: Event[] }
+
+door function incoming(text: string) {
+  const shown = display
+  if (shown == null) return
+  let events = shown.events
+  for (const line of text.split("\n")) {
+    if (line == "") continue
+    const next = json.parse<Incoming>(line) catch { continue }
+    const start = next.start
+    if (next.wave != shown.wave || start < 0 || start > events.length || start + next.events.length <= events.length) continue
+    if (start > 0 && events[start - 1].eventId != next.after) continue
+    const skip = events.length - start
+    if (skip > 0 && events[events.length - 1].eventId != next.events[skip - 1].eventId) continue
+    for (let i = skip; i < next.events.length; i += 1) {
+      events.push(next.events[i])
+    }
+  }
+  display = { ...shown, events }
 }
 
 type DisplaySnapshot = {

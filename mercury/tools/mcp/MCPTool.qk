@@ -1,6 +1,25 @@
 const LOOSE_OBJECT = "{\"type\":\"object\"}"
 
+type Catalogue = { generation: int, tools: tool.Tool[] }
+
+let catalogue: Catalogue | null = null
+
+door function published(generation: int): tool.Tool[] | null {
+  const current = catalogue
+  return current != null && current.generation == generation ? current.tools : null
+}
+
+door function publish(generation: int, tools: tool.Tool[]) {
+  if (generation == mcpClient.catalogueGeneration()) catalogue = { generation, tools }
+}
+
 function tools(seat?: string): tool.Tool[] {
+  const lead = (seat ?? "") == ""
+  const generation = mcpClient.catalogueGeneration()
+  if (lead) {
+    const found = published(generation)
+    if (found != null) return found
+  }
   let out: tool.Tool[] = []
   for (const def of mcpClient.allTools(seat)) {
     if (def.ceiling != "blocked") {
@@ -12,7 +31,9 @@ function tools(seat?: string): tool.Tool[] {
       out.push(McpAuthTool.createMcpAuthTool(conn.name, conn.config))
     }
   }
-  return out.sorted((a, b) => tools.localeOrder(a.name, b.name))
+  const ordered = out.sorted((a, b) => tools.localeOrder(a.name, b.name))
+  if (lead) publish(generation, ordered)
+  return ordered
 }
 
 function record(def: mcpClient.ToolDef): tool.Tool {

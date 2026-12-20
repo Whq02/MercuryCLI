@@ -116,7 +116,8 @@ function recordPermissionPosture(bypassArmed: bool, envArmed: bool, flagArmed: b
   }
   record.set("trustDialogAccepted", checkHasTrustDialogAccepted())
   record.set("recordedAtMs", now)
-  configProjectConfig.saveCurrentProjectConfig(current => {
+  const key = configProjectConfig.getProjectPathForConfig()
+  const update = configProjectConfig.projectUpdate(key, current => {
     const prev = current.get("permissionPosture")
     const same = ["mode", "armedBy", "consentDialog", "trustDialogAccepted"].every(key => wirecore.at(prev, key) == record.get(key))
     if (prev != null && same) {
@@ -126,4 +127,5 @@ function recordPermissionPosture(bypassArmed: bool, envArmed: bool, flagArmed: b
     next.set("permissionPosture", { kind: "map", map: record })
     return next
   })
+  globalConfig.saveGlobalConfigDeferred(update)
 }

@@ -23,7 +23,10 @@ const NUMBER_FLOAT64 = 13
 const AX_VALUE_POINT = 1
 const AX_VALUE_SIZE = 2
 const AX_VALUE_RANGE = 4
+const AX_VALUE_ERROR = 5
 const AX_CANNOT_COMPLETE = -25204
+const AX_ATTRIBUTE_UNSUPPORTED = -25205
+const AX_NO_VALUE = -25212
 const WINDOW_LIST_OPTION_ON_SCREEN_ONLY = 1
 const WINDOW_LIST_INCLUDE_WINDOW = 8
 const WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS = 16
@@ -82,28 +85,8 @@ const ANSI_PLAIN_CODES = [0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 
 const ANSI_SHIFTED = "!@#$^%+(&_*)}{\":|<?>~"
 const ANSI_SHIFTED_CODES = [0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x21, 0x27, 0x29, 0x2a, 0x2b, 0x2c, 0x2f, 0x32]
 
-let libraries: Map<string, int> = new Map()
-let symbols: Map<string, int> = new Map()
-
-door function library(path: string): int uses shell fails system.Missing {
-  const held = libraries.get(path)
-  if (held != null) {
-    return held
-  }
-  const opened = system.open(path)
-  libraries.set(path, opened)
-  return opened
-}
-
 door function symbol(path: string, name: string): int uses shell fails system.Missing {
-  const key = `${path}\n${name}`
-  const held = symbols.get(key)
-  if (held != null) {
-    return held
-  }
-  const found = system.find(library(path), name)
-  symbols.set(key, found)
-  return found
+  return windowNative.symbol(path, name)
 }
 
 door function cf(name: string): int uses shell fails system.Missing {
@@ -343,7 +326,7 @@ door function cursor(): desktopDriver.DesktopPoint uses shell fails system.Missi
 }
 
 door function objc(name: string): int uses shell fails system.Missing {
-  library(APP_KIT)
+  windowNative.load(APP_KIT)
   return symbol(OBJC, name)
 }
 
@@ -614,13 +597,14 @@ function clipped(text: string, cap: int): string {
   return text
 }
 
-let attributeLists: Map<string, int> = new Map()
+cache(64) let attributeLists: Map<string, int> = new Map()
 const ELEMENT_ATTRIBUTES = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPosition", "AXSize"]
 const NODE_ATTRIBUTES = [...ELEMENT_ATTRIBUTES, "AXChildren"]
 const WINDOW_ATTRIBUTES = ["AXTitle", "AXPosition", "AXSize"]
+const FOCUS_ATTRIBUTES = ["AXRole", "AXFocusedUIElement", "AXFocusedWindow"]
 
-door function readAttributes(element: int, part: "window" | "element" | "node"): int uses shell fails system.Missing {
-  const attributes = part == "window" ? WINDOW_ATTRIBUTES : part == "node" ? NODE_ATTRIBUTES : ELEMENT_ATTRIBUTES
+door function readAttributes(element: int, part: "window" | "element" | "node" | "focus"): int uses shell fails system.Missing {
+  const attributes = part == "focus" ? FOCUS_ATTRIBUTES : part == "window" ? WINDOW_ATTRIBUTES : part == "node" ? NODE_ATTRIBUTES : ELEMENT_ATTRIBUTES
   let keys = attributeLists.get(part) ?? 0
   if (keys == 0) {
     const words = system.memory(8 * attributes.length)
@@ -657,6 +641,16 @@ door function elementAt(values: int, index: int): int uses shell fails system.Mi
 
 type Children = { list: int[], unanswered: bool }
 const NO_CHILDREN: Children = { list: [], unanswered: false }
+
+door function retainedFocus(app: int, values: int, index: int): int uses shell fails system.Missing {
+  if (values != 0) {
+    const item = elementAt(values, index)
+    if (item != 0 && typeOf(item) == system.call(ax("AXUIElementGetTypeID"), ">p", [])) {
+      return system.call(cf("CFRetain"), "p>p", [item])
+    }
+  }
+  return axAttribute(app, FOCUS_ATTRIBUTES[index])
+}
 
 door function treeElement(element: int, depth: int, focused: int): desktopDriver.DesktopTreeElement uses shell fails system.Missing {
   return treeNode(element, depth, focused, false).made
@@ -705,10 +699,23 @@ door function childrenRead(element: int): Children uses shell fails system.Missi
 }
 
 door function nodeChildren(element: int, children: int): Children uses shell fails system.Missing {
-  if (children == 0 || typeOf(children) != system.call(cf("CFArrayGetTypeID"), ">p", [])) {
+  if (children == 0) {
     return childrenRead(element)
   }
-  return retainedChildren(children)
+  const kind = typeOf(children)
+  if (kind == system.call(cf("CFArrayGetTypeID"), ">p", [])) {
+    return retainedChildren(children)
+  }
+  if (kind == system.call(ax("AXValueGetTypeID"), ">p", [])) {
+    const out = system.memory(4)
+    const read = system.call(ax("AXValueGetValue"), "ppp>b", [children, AX_VALUE_ERROR, out]) != 0
+    const code = read ? system.word(out, 4) - 4294967296 : 0
+    system.release(out)
+    if (code == AX_ATTRIBUTE_UNSUPPORTED || code == AX_NO_VALUE) {
+      return NO_CHILDREN
+    }
+  }
+  return childrenRead(element)
 }
 
 door function retainedChildren(children: int): Children uses shell fails system.Missing {
@@ -765,7 +772,9 @@ door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: s
   if (app == 0) {
     return refusedTree("the application has no accessibility element")
   }
-  if (axString(app, "AXRole") == null) {
+  const context = requestWeb ? 0 : readAttributes(app, "focus")
+  if ((context == 0 || axText(elementAt(context, 0)) == null) && axString(app, "AXRole") == null) {
+    release(context)
     release(app)
     return refusedTree("the application answered no accessibility element (no such process, or it is not responding)")
   }
@@ -778,8 +787,9 @@ door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: s
       release(key)
     }
   }
-  const focused = axAttribute(app, "AXFocusedUIElement")
-  const window = axAttribute(app, "AXFocusedWindow")
+  const focused = retainedFocus(app, context, 1)
+  const window = retainedFocus(app, context, 2)
+  release(context)
   if (scope == "window" && window == 0) {
     release(focused)
     release(app)
@@ -789,6 +799,7 @@ door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: s
   let elements: desktopDriver.DesktopTreeElement[] = []
   let truncated = false
   let reason: string | null = null
+  let focusedElement: desktopDriver.DesktopTreeElement | null = null
   let stack: int[] = [app]
   let depths: int[] = [0]
   while (stack.length > 0) {
@@ -811,6 +822,9 @@ door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: s
     }
     const node = treeNode(element, depth, focused, depth < maxDepth)
     elements.push(node.made)
+    if (node.made.focused == true) {
+      focusedElement = { ...node.made, depth: 0 }
+    }
     if (depth < maxDepth) {
       const read = node.children
       let children = read.list
@@ -847,7 +861,9 @@ door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: s
     }
     release(element)
   }
-  const focusedElement = focused == 0 ? null : treeElement(focused, 0, focused)
+  if (focusedElement == null && focused != 0) {
+    focusedElement = treeElement(focused, 0, focused)
+  }
   const number = scope == "window" && window != 0 ? axWindowNumber(window) : null
   release(focused)
   release(window)
@@ -863,8 +879,10 @@ door function accessibilityObservation(pid: int): nativeHost.HostTree uses shell
   if (app == 0) {
     return refusedTree("the application has no accessibility element")
   }
-  const window = axAttribute(app, "AXFocusedWindow")
-  const focused = axAttribute(app, "AXFocusedUIElement")
+  const context = readAttributes(app, "focus")
+  const window = retainedFocus(app, context, 2)
+  const focused = retainedFocus(app, context, 1)
+  release(context)
   release(app)
   if (window == 0) {
     release(focused)

@@ -1,6 +1,6 @@
 type CapsuleState = { generation: string, sentSkillNames: string[], skillPrint?: string, suppressNextSkills: bool, lastDate: string }
 
-let states: Map<string, CapsuleState> = new Map()
+growing with conversationOwners let states: Map<string, CapsuleState> = new Map()
 
 function capsuleGeneration(history: dialog.Turn[]): string {
   const generation = systemMessages.foldGeneration(history)

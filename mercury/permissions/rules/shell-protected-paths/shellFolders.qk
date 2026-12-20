@@ -256,7 +256,7 @@ function foldersRead(read: reading.ShellRead, at: int, cwd: string): FoldersReac
     const pattern = regex.test(DRIVE_ROOTED, spelled) ? spelled : (placed != target ? placed : filesPath.expandPath(spelled, before))
     const named = regex.test(storeHomes.GLOB_PART, pattern) ? foldersNamedBy(pattern) : (canBeEntered(pattern) ? [pattern] : [])
     const gated = insideGates(simple.gates, index)
-    let folders = named.slice(0)
+    let folders = named
     if (!named.includes(pattern)) {
       folders.push(pattern)
     }

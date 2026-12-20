@@ -540,7 +540,8 @@ function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, d
       found = keys.feed(reader, bytes)
       l.fed = clock.now()
     } else if (clock.now() - l.fed >= HELD) {
-      found = keys.flush(reader)
+      found = keyCarry.expire(reader)
+      if (reader.pending != "" || reader.pasting) l.fed = clock.now()
     }
     l.reader = reader
     for (const key of found) {

@@ -4,16 +4,21 @@ function opening(history: dialog.Turn[]): bool {
 
 function told(history: dialog.Turn[], kind: string): string[] {
   let names: string[] = []
+  let present: Set<string> = new Set()
   for (const turn of history) {
     for (const part of turn.parts) {
       if (part.kind == "text" && part.attachment == kind && part.fields != null) {
         for (const name of jsonvalue.strings(wirecore.at(part.fields, "addedNames"))) {
-          if (!names.includes(name)) {
+          if (!present.has(name)) {
             names.push(name)
+            present.add(name)
           }
         }
         const removed = jsonvalue.strings(wirecore.at(part.fields, "removedNames"))
-        names = names.filter(name => !removed.includes(name))
+        if (removed.length > 0) {
+          for (const name of removed) present.delete(name)
+          names = names.filter(name => present.has(name))
+        }
       }
     }
   }
@@ -286,7 +291,7 @@ function getAttachmentParts(request: dialog.Request, seat: string, input: string
       }
     }
   }
-  let collected: contextCapsule.Raw[] = [...(input == null ? [] : mentionResolvers.processAtMentionedFiles(input, seat, request.model)), ...(input == null ? [] : samplesRoadAttachment(input, request.history)), ...(input == null ? [] : notice.remoteFilesNotice(input, request.history)), ...dateChange(request, seat), ...deferredToolsDelta(request), ...toolSchemaDelta.getToolSchemaDeltaAttachment(request), ...mcpInstructionsDelta(request.history), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat), ...diagnostics.getLSPDiagnosticAttachments(request.tools, seat), ...nestedInstructions.getNestedInstructionAttachments(seat, request.model), ...skillListingAttachment(request, seat), ...(seat == "" ? modePack(request.history) : []), ...workingSet(request, seat, input), ...(opens ? reminders.getTaskReminderAttachments(request.history, request.tools) : []), ...context]
+  let collected: contextCapsule.Raw[] = [...(input == null ? [] : mentionResolvers.processAtMentionedFiles(input, seat, request.model)), ...(input == null ? [] : samplesRoadAttachment(input, request.history)), ...(input == null ? [] : notice.remoteFilesNotice(input, request.history)), ...(input == null ? [] : mentionResolvers.processAgentMentions(input)), ...dateChange(request, seat), ...deferredToolsDelta(request), ...toolSchemaDelta.getToolSchemaDeltaAttachment(request), ...mcpInstructionsDelta(request.history), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat), ...diagnostics.getLSPDiagnosticAttachments(request.tools, seat), ...nestedInstructions.getNestedInstructionAttachments(seat, request.model), ...skillListingAttachment(request, seat), ...(seat == "" ? modePack(request.history) : []), ...workingSet(request, seat, input), ...(opens ? reminders.getTaskReminderAttachments(request.history, request.tools) : []), ...context]
   collected = collected.concat(toolManuals.getToolManualAttachments(request))
   collected = collected.concat(sessionNotices.getCriticalSystemReminderAttachment(seat, request.history))
   if (seat == "") {
@@ -299,7 +304,7 @@ function getAttachmentParts(request: dialog.Request, seat: string, input: string
     temporary = collected.filter(temporaryNotice)
     collected = collected.filter(each => !temporaryNotice(each))
   }
-  let parts: dialog.Part[] = []
+  let parts: dialog.Part[] = seat == "" ? sessionStart.takeSessionStartParts() : []
   for (const each of contextCapsule.foldAttachmentsIntoCapsule(collected, request.history, input)) {
     parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type, fields: each.fields })
   }

@@ -1,4 +1,4 @@
-let stated: Map<string, int> = new Map()
+cache(32) let stated: Map<string, int> = new Map()
 
 function untagged(model: string): string {
   let out = ""

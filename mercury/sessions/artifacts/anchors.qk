@@ -32,7 +32,7 @@ function listMdBlocks(markdown: string): MdBlock[] {
       const text = current.join("\n").trim()
       current = []
       if (text.length > 0) {
-        blocks.push({ headingPath: headingPath.slice(), text, digest: contentDigest(text) })
+        blocks.push({ headingPath, text, digest: contentDigest(text) })
       }
     }
     if (level > 0) {
@@ -41,7 +41,7 @@ function listMdBlocks(markdown: string): MdBlock[] {
       }
       headingPath = headingPath.slice(0, level - 1)
       headingPath.push(line.slice(level).trim())
-      blocks.push({ headingPath: headingPath.slice(), text: line.trim(), digest: contentDigest(line.trim()) })
+      blocks.push({ headingPath, text: line.trim(), digest: contentDigest(line.trim()) })
       continue
     }
     if (line.trim() != "") {
@@ -50,7 +50,7 @@ function listMdBlocks(markdown: string): MdBlock[] {
   }
   const text = current.join("\n").trim()
   if (text.length > 0) {
-    blocks.push({ headingPath: headingPath.slice(), text, digest: contentDigest(text) })
+    blocks.push({ headingPath, text, digest: contentDigest(text) })
   }
   return blocks
 }

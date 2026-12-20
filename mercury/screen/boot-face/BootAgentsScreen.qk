@@ -870,7 +870,8 @@ function BootAgentsScreen(core: splashCore.Core, motion: bool) uses files, shell
       found = keys.feed(reader, bytes)
       a.fed = clock.now()
     } else if (clock.now() - a.fed >= HELD) {
-      found = keys.flush(reader)
+      found = keyCarry.expire(reader)
+      if (reader.pending != "" || reader.pasting) a.fed = clock.now()
     }
     a.reader = reader
     if (instanceStopContinue.suspended(found, compositor.enter() + keys.mouseOn() + paste.on())) {

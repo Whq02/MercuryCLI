@@ -22,7 +22,7 @@ const DEFAULT_GUARD_TIMEOUT_MS = 5000
 const GUARD_NAP = 1
 const GUARD_CUT = "the guard was cut"
 
-let unjudgedSaid: Set<string> = new Set()
+cache(256) let unjudgedSaid: Set<string> = new Set()
 let toolGuards: Map<string, ToolGuard[]> = new Map()
 let turnGuards: Map<string, TurnGuard[]> = new Map()
 let turnNotes: Map<string, TurnNote[]> = new Map()

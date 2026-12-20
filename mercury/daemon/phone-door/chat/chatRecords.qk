@@ -97,15 +97,17 @@ function readTranscript(file: string, from: int, budgetBytes: int): TranscriptRe
       }
       const line = piece.slice(at, nl + 1)
       advanced = true
-      const stored = recordOf(line.slice(0, line.length - 1), next)
+      let stored = recordOf(line.slice(0, line.length - 1), next)
       if (stored != null) {
+        stored.bytes = line.length
         if (text(stored.row, "type") == "ask" && text(stored.row, "step") == "raised" && stored.row.has("child")) {
           const call = childCallOf(file, stored.row)
           if (call != null) {
-            records.push({ ...stored, bytes: line.length, childCall: call })
+            stored.childCall = call
+            records.push(stored)
           }
         } else {
-          records.push({ ...stored, bytes: line.length })
+          records.push(stored)
         }
       }
       next += line.length

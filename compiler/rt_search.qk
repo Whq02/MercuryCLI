@@ -9,6 +9,18 @@ function code(text: int, index: int): int {
   return load8(text + layout.TEXT + index)
 }
 
+function matchEnd(text: int, left: int, right: int, start: int, end: int): int {
+  if (end <= start) { return start }
+  const size = load(text + layout.LENGTH)
+  if (start < 0 || left < 0 || right < 0 || end > size - left || end > size - right) { return -1 }
+  const a = text + layout.TEXT + left
+  const b = text + layout.TEXT + right
+  let i = start
+  while (end - i >= 8 && load(a + i) == load(b + i)) { i += 8 }
+  while (i < end && load8(a + i) == load8(b + i)) { i += 1 }
+  return i
+}
+
 function character(h: int, value: int): int {
   const out = rt_text.make(h, 1)
   store8(out + layout.TEXT, value)

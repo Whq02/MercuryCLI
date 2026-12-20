@@ -69,9 +69,9 @@ function invalidateRemovedReads(owner: string, seat: string, before: dialog.Turn
     if (!retainedLatest.includes(path)) {
       fileStateCache.delete(seat, path)
     }
-    seenLines.dropSeenLines(owner, path)
+    seenLines.dropSeenLines(seat, path)
   }
-  seenLines.rebuildSeenLinesFromTranscript(owner, view, removed)
+  seenLines.rebuildSeenLinesFromTranscript(seat, view, removed)
 }
 
 function plannedHistory(seat: string, history: dialog.Turn[], offered: string[], model: string, pruning: bool): dialog.Turn[] uses files, shell, random, clock, screen {

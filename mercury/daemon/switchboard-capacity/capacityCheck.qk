@@ -12,7 +12,7 @@ type HeldReading = { seats: int, sample: SeatReadingSample | null }
 
 type CapacityProbe = { cores: int, totalMemBytes: int, availableMemBytes: int, otherAgentClis: int }
 
-type CapacityDecision = { allowed: bool, recommendedSeats: int }
+type CapacityDecision = { allowed: bool, recommendedSeats: int, saved: bool }
 
 type SeatCeilingSource = "operator" | "consented" | "machine"
 
@@ -400,13 +400,13 @@ function recordCapacityDecision(allowed: bool): CapacityDecision uses files, she
   changes.set("askedAt", { kind: "int", int: clock.now() })
   changes.set("allowed", { kind: "bool", bool: allowed })
   if (!allowed) {
-    globalConfig.saveGlobalConfig("switchboardCapacity", blockWith(changes, ["recommendedSeats"]))
-    return { allowed: false, recommendedSeats: heldMachineSeatReading() }
+    const said = globalConfig.saveGlobalConfig("switchboardCapacity", blockWith(changes, ["recommendedSeats"]))
+    return { allowed: false, recommendedSeats: heldMachineSeatReading(), saved: said == "" }
   }
   const recommendedSeats = recommendSeats(probeCapacity())
   changes.set("recommendedSeats", { kind: "int", int: recommendedSeats })
-  globalConfig.saveGlobalConfig("switchboardCapacity", blockWith(changes, []))
-  return { allowed: true, recommendedSeats }
+  const said = globalConfig.saveGlobalConfig("switchboardCapacity", blockWith(changes, []))
+  return { allowed: true, recommendedSeats, saved: said == "" }
 }
 
 function resolveSeatCeiling(): int uses files, shell, clock {

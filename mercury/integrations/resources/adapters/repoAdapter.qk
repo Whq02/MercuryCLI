@@ -99,7 +99,7 @@ function run(root: string, id: string): resourceContracts.ResourceResult uses fi
   return resourceContracts.found({ ref: `mercury://repo/run/${r.id}`, kind: "repo", title: `run ${r.id} (${r.workflow})`, summary: `${state} · ${r.title}`, version: r.id, mutable: r.status != "completed", structured: wirecore.parse(json.stringify(r)), text: lines.join("\n") })
 }
 
-function review(root: string, sub: string): resourceContracts.ResourceResult uses files, shell, clock, random, screen {
+function review(root: string, sub: string): resourceContracts.ResourceResult uses files, shell, clock, random, screen, network {
   if (sub == "context") {
     const out = repoHost.composeReviewContext(root, null)
     if (out.state != "ok") return unavailable(out)
@@ -138,7 +138,7 @@ function review(root: string, sub: string): resourceContracts.ResourceResult use
   return resourceContracts.found({ ref: "mercury://repo/review/latest", kind: "repo", title: `review ${record.id} (${record.scope})`, summary: `${record.findings.length} finding(s) · inspected ${record.inspected.length} item(s)`, version: record.id, mutable: false, structured: wirecore.parse(json.stringify(record)), text: lines.join("\n") })
 }
 
-function resolveRepo(ref: resourceContracts.ParsedRef, root: string): resourceContracts.ResourceResult uses files, shell, clock, random, screen {
+function resolveRepo(ref: resourceContracts.ParsedRef, root: string): resourceContracts.ResourceResult uses files, shell, clock, random, screen, network {
   if (!repoHost.repoHostEnabled()) return resourceContracts.missing("unavailable", "repository-host resources are disabled (MERCURY_REPO_HOST=0)")
   const parts = ref.id.split("/")
   const head = parts[0]

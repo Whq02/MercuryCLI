@@ -2,9 +2,9 @@ type EditHunkInput = { lines: string, replace: string, insert?: "before" | "afte
 
 type HunkSpan = { index: int, start: int, end: int, insert?: "before" | "after", replace: string }
 
-type HunkOutcome = { index: int, lines: string, ok: bool, message: string }
+type HunkOutcome = { index: int, lines: string, ok: bool, message: string, modelMessage?: string }
 
-type HunkPlan = { ok: bool, spans: HunkSpan[], totalLines: int, message: string, outcomes: HunkOutcome[] }
+type HunkPlan = { ok: bool, spans: HunkSpan[], totalLines: int, message: string, modelMessage?: string, outcomes: HunkOutcome[] }
 
 type EndingChange = { start: int, removed: int, added: int }
 
@@ -14,13 +14,22 @@ function editHunksEnabled(): bool uses shell {
   return lineAnchors.changeTransactionEnabled() && !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_EDIT_HUNKS"))
 }
 
-function formatHunkOutcomes(outcomes: HunkOutcome[]): string {
-  let parts: string[] = []
-  for (const o of outcomes) {
-    const prefix = `hunk ${o.index}: `
-    parts.push(`hunk ${o.index} (${o.lines}): ${o.ok ? "ok" : o.message.startsWith(prefix) ? o.message.slice(prefix.length) : o.message}`)
+function outcomeText(index: int, lines: string, ok: bool, message: string): string {
+  const prefix = `hunk ${index}: `
+  return `hunk ${index} (${lines}): ${ok ? "ok" : message.startsWith(prefix) ? message.slice(prefix.length) : message}`
+}
+
+function refusalText(plan: HunkPlan): resultText.Pair {
+  const reason: resultText.Pair = { today: plan.message, text: plan.modelMessage ?? plan.message }
+  const lead = resultText.append(reason, hunkResultWords.NOT_WRITTEN)
+  if (plan.outcomes.length <= 1) return lead
+  let parts: resultText.Pair[] = []
+  for (const o of plan.outcomes) {
+    const today = outcomeText(o.index, o.lines, o.ok, o.message)
+    const model = o.modelMessage
+    parts.push({ today, text: model == null ? today : outcomeText(o.index, o.lines, o.ok, model) })
   }
-  return parts.join(" · ")
+  return resultText.compose([lead, hunkResultWords.OUTCOMES, resultText.join(parts, " · "), "."])
 }
 
 function digitsOnly(text: string): bool {
@@ -54,13 +63,13 @@ function countLines(content: string): int {
   return content.endsWith("\n") ? lines - 1 : lines
 }
 
-function failed(message: string, outcomes: HunkOutcome[]): HunkPlan {
-  return { ok: false, spans: [], totalLines: 0, message, outcomes }
+function failed(message: resultText.Pair, outcomes: HunkOutcome[]): HunkPlan {
+  return { ok: false, spans: [], totalLines: 0, message: message.today, modelMessage: message.text, outcomes }
 }
 
 function planHunks(content: string, hunks: EditHunkInput[], expectedAnchor: string | null): HunkPlan uses shell {
   if (hunks.length == 0) {
-    return failed("hunks is empty — provide at least one hunk or use old_string/new_string", [])
+    return failed(hunkResultWords.EMPTY, [])
   }
   const anchorsOn = lineAnchors.lineAnchorsEnabled()
   let domainLines: string[] | null = null
@@ -69,7 +78,7 @@ function planHunks(content: string, hunks: EditHunkInput[], expectedAnchor: stri
   const window: Range | null = parsedAnchor != null && parsedAnchor.kind == "range" ? { start: parsedAnchor.startLine, end: parsedAnchor.startLine + parsedAnchor.lineCount - 1 } : null
   let spans: HunkSpan[] = []
   let outcomes: HunkOutcome[] = []
-  let failures: string[] = []
+  let failures: resultText.Pair[] = []
   for (let i = 0; i < hunks.length; i += 1) {
     const h = hunks[i]
     const n = i + 1
@@ -78,8 +87,9 @@ function planHunks(content: string, hunks: EditHunkInput[], expectedAnchor: stri
     const hashed = anchorsOn ? lineAnchors.parseHashedLinesSpelling(h.lines) : null
     if (hashed != null) {
       if (!hashed.ok) {
-        outcomes.push({ index: n, lines: h.lines, ok: false, message: `hunk ${n}: ${hashed.message}` })
-        failures.push(`hunk ${n}: ${hashed.message}`)
+        const problem = resultText.compose([`hunk ${n}: `, hashed.message])
+        outcomes.push({ index: n, lines: h.lines, ok: false, message: problem.today, modelMessage: problem.text })
+        failures.push(problem)
         continue
       }
       range = { start: hashed.start.line, end: hashed.end.line }
@@ -87,25 +97,25 @@ function planHunks(content: string, hunks: EditHunkInput[], expectedAnchor: stri
     } else {
       range = parseHunkRange(h.lines)
     }
-    let message = ""
+    let message = resultText.data("")
     if (range == null) {
-      message = `hunk ${n}: lines '${h.lines}' does not parse — use "N" or "N-M" (1-based, inclusive)`
+      message = resultText.format(hunkResultWords.PARSE, [["n", `${n}`], ["lines", `${h.lines}`]])
     } else if (range.start < 1) {
-      message = `hunk ${n}: lines are 1-based — '${h.lines}' starts below 1`
+      message = resultText.format(hunkResultWords.BASE, [["n", `${n}`], ["lines", `${h.lines}`]])
     } else if (range.end < range.start) {
-      message = `hunk ${n}: range '${h.lines}' ends before it starts`
+      message = resultText.format(hunkResultWords.REVERSE, [["n", `${n}`], ["lines", `${h.lines}`]])
     } else if (h.insert != null && range.end != range.start) {
-      message = `hunk ${n}: insert takes a single anchor line, not a range ('${h.lines}') — drop the insert flag to replace lines ${range.start}-${range.end}, or give one anchor line to insert ${h.insert == "before" ? "before" : "after"}`
+      message = resultText.format(hunkResultWords.INSERT, [["n", `${n}`], ["lines", `${h.lines}`], ["start", `${range.start}`], ["end", `${range.end}`], ["where", `${h.insert == "before" ? "before" : "after"}`]])
     } else if (h.insert != null && h.replace == "") {
-      message = `hunk ${n}: insert with an empty body does nothing — drop the hunk`
+      message = resultText.format(hunkResultWords.NO_BODY, [["n", `${n}`]])
     } else if (refs == null && content.endsWith("\n") && range.end == totalLines + 1) {
       if (range.start > totalLines) {
-        message = `hunk ${n}: line ${range.end} is the empty tail after the final newline, not a line — the file has ${totalLines} line(s); to add at the end, insert after line ${totalLines}`
+        message = resultText.format(hunkResultWords.TAIL, [["n", `${n}`], ["line", `${range.end}`], ["total", `${totalLines}`]])
       } else {
         range = { start: range.start, end: totalLines }
       }
     }
-    if (message == "" && range != null && refs != null) {
+    if (message.today == "" && range != null && refs != null) {
       let lines = domainLines ?? lineAnchors.anchorDomainLines(content)
       domainLines = lines
       for (const ref of refs) {
@@ -116,16 +126,16 @@ function planHunks(content: string, hunks: EditHunkInput[], expectedAnchor: stri
         }
       }
     }
-    if (message == "" && range != null) {
+    if (message.today == "" && range != null) {
       const emptyInsert = totalLines == 0 && range.start == 1 && range.end == 1 && h.insert == "before" && refs == null
       if (range.end > totalLines && !emptyInsert) {
-        message = `hunk ${n}: lines '${h.lines}' out of bounds — the file has ${totalLines} line(s)`
+        message = resultText.format(hunkResultWords.BOUNDS, [["n", `${n}`], ["lines", `${h.lines}`], ["total", `${totalLines}`]])
       } else if (window != null && (range.start < window.start || range.end > window.end)) {
-        message = `hunk ${n}: lines '${h.lines}' fall outside the read window L${window.start}-L${window.end} the range anchor covers — re-read the wider range first`
+        message = resultText.format(hunkResultWords.WINDOW, [["n", `${n}`], ["lines", `${h.lines}`], ["start", `${window.start}`], ["end", `${window.end}`]])
       }
     }
-    if (message != "" || range == null) {
-      outcomes.push({ index: n, lines: h.lines, ok: false, message })
+    if (message.today != "" || range == null) {
+      outcomes.push({ index: n, lines: h.lines, ok: false, message: message.today, modelMessage: message.text })
       failures.push(message)
       continue
     }
@@ -140,10 +150,10 @@ function planHunks(content: string, hunks: EditHunkInput[], expectedAnchor: stri
     const prev = sorted[i - 1]
     const cur = sorted[i]
     if (cur.start <= prev.end) {
-      const message = `hunk ${prev.index} and hunk ${cur.index} overlap (lines ${prev.start}-${prev.end} vs ${cur.start}-${cur.end}) — hunks must be disjoint`
+      const message = resultText.format(hunkResultWords.OVERLAP, [["a", `${prev.index}`], ["b", `${cur.index}`], ["first", `${prev.start}`], ["last", `${prev.end}`], ["start", `${cur.start}`], ["end", `${cur.end}`]])
       let marked: HunkOutcome[] = []
       for (const o of outcomes) {
-        marked.push(o.index == prev.index || o.index == cur.index ? { index: o.index, lines: o.lines, ok: false, message } : o)
+        marked.push(o.index == prev.index || o.index == cur.index ? { index: o.index, lines: o.lines, ok: false, message: message.today, modelMessage: message.text } : o)
       }
       return failed(message, marked)
     }

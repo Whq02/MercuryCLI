@@ -14,6 +14,7 @@ type QueuePriority = "now" | "next" | "later"
 type Command<T> = {
   value: T,
   priority?: QueuePriority,
+  schema?: json.Value,
   queueId?: string,
   uuid?: string,
   agentId?: string,
@@ -58,7 +59,7 @@ let parkedQueues: Map<string, QueuedCommand[]> = new Map()
 let endNoticesOwed: Map<string, EndNoticeOwner> = new Map()
 let endNoticeSeq = 0
 let takenUuids: string[] = []
-let triedFold: string[] = []
+ring(256) let triedFold: string[] = []
 let operations: messageQueueTypes.QueueOperationMessage[] = []
 
 function priorityOrder(priority: QueuePriority | null): int {
@@ -300,7 +301,7 @@ door function logOperation(operation: messageQueueTypes.QueueOperation, cmd: Que
 
 door function takeQueueOperations(): messageQueueTypes.QueueOperationMessage[] {
   const taken = operations
-  operations = []
+  if (taken.length > 0) operations = []
   return taken
 }
 

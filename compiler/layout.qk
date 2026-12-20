@@ -57,8 +57,16 @@ const ASKED = 1984
 const LOCKS = 1992
 const FLOOR = 2000
 const STACK_BYTES = 0x800000
+const JOB_FRAME = 48
+const STACK_LOW = 0x1590
+const VECTOR_LEVEL = STACK_LOW + 8
+const ACTIVATED_LISTENERS = VECTOR_LEVEL + 8
+const FAULT_STACK = 0x10000
 const REALS = 0x7E0
 const COPIES = 0xFE0
+const NO_DEADLINE = 0x7fffffff
+const SEGMENTS = 0x15B0
+const SITE = 0x15B8
 const OPERATION = 127
 const WORD = 0x80
 const PAIR = 0x100
@@ -224,6 +232,7 @@ function direct(): string[] {
     "0 jobs.cancel(int): bool call rt_handles.cancelJob",
     "0 vow.broken(string, string): void call rt_fault.thrown",
     "0 memory.limit.timed(int): void call rt_heap.limited",
+    "0 clock.budget(int): void call rt_segment.budget",
     "0 files.lock(string): int raise rt_files.locking call rt_fileops.lock",
     "0 files.held(string): bool call rt_fileops.held",
     "0 files.chdir(string): void raise rt_files.fault call rt_fileops.chdir",

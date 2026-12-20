@@ -4,7 +4,7 @@ type Replaced = { seq: int, via: string }
 
 type RetainItemOutcome = { index: int, status: "stored" | "already-staged" | "refused", id: string, reason: string, replaced?: Replaced }
 
-type Provenance = { session: string, crewmate: string, pinIntent: memoryApplicability.PinIntent | null, authority: string, source?: string }
+type Provenance = { session: string, crewmate: string, pinIntent: memoryApplicability.PinIntent | null, authority: string, source?: string, pin?: bool, asked?: bool }
 
 type Replacement = { seq: int, slug: string, asked: bool, reason: string }
 
@@ -22,10 +22,10 @@ const DOC_RENDER_BUDGET_CHARS = 38000
 const PLAIN_WORDS = regex.compile("^[a-z0-9_\\s-]+$", "i")
 const PENDING_FIELDS = regex.compile("^\\[unconsolidated, ([^,]+), ([^\\]]+)\\]$", "s")
 
-let sessionRetained: Map<string, string> = new Map()
+growing with retainedMemoryKeys let sessionRetained: Map<string, string> = new Map()
 
-let seenFullRows: int[] = []
-let seenPendingRows: string[] = []
+ring(1024) let seenFullRows: int[] = []
+ring(1024) let seenPendingRows: string[] = []
 
 door function noteSeen(seq: int) {
   if (!seenFullRows.includes(seq)) {
@@ -106,7 +106,7 @@ function refused(index: int, reason: string): RetainItemOutcome {
   return { index, status: "refused", id: "", reason }
 }
 
-function retainItems(items: RetainItemInput[], provenance: Provenance, dir: string): RetainItemOutcome[] uses files, shell, clock, random {
+function retainItems(items: RetainItemInput[], provenance: Provenance, dir: string, guarded: bool = true): RetainItemOutcome[] uses files, shell, clock, random {
   let outcomes: RetainItemOutcome[] = []
   const crewmate = provenance.crewmate
   const sourceBase = provenance.source ?? `tool:Retain s:${provenance.session.slice(0, 8)}${crewmate == "" ? "" : ` a:${crewmate.slice(0, 12)}`}`
@@ -123,7 +123,8 @@ function retainItems(items: RetainItemInput[], provenance: Provenance, dir: stri
     const replaces = (item.replaces ?? "").trim()
     const requestedPin = (item.pin ?? false) && replaces == ""
     const intent = usersOwnChat ? memoryPinIntent.pinIntentSpan(provenance.pinIntent, content) : null
-    if (requestedPin && intent == null && provenance.authority == "") {
+    const pinnedAsked = (provenance.pin ?? false) && (provenance.asked ?? false)
+    if (requestedPin && intent == null && provenance.authority == "" && !pinnedAsked) {
       outcomes.push(refused(index, usersOwnChat ? "pin needs the originating owner message asking for these words as a standing rule (none found in this turn); nothing was stored \u{2014} retain the fact without pin, or the owner pins it in /memory" : "a crewmate cannot pin: a standing rule needs the owner's own words in the main chat; nothing was stored \u{2014} retain the fact without pin"))
       continue
     }
@@ -152,7 +153,7 @@ function retainItems(items: RetainItemInput[], provenance: Provenance, dir: stri
       }
       replacement = target
     }
-    const conflicts = mnemeContradiction.contradictionCandidates(content, mnemePaths.libraryDirs(), replacement == null ? [] : [`seq:${replacement.seq}`])
+    const conflicts = guarded ? mnemeContradiction.contradictionCandidates(content, mnemePaths.libraryDirs(), replacement == null ? [] : [`seq:${replacement.seq}`]) : []
     if (conflicts.length > 0) {
       outcomes.push(refused(index, mnemeContradiction.conflictReason(conflicts[0])))
       continue
@@ -168,8 +169,8 @@ function retainItems(items: RetainItemInput[], provenance: Provenance, dir: stri
       lineage.noteRetained(id, true)
       continue
     }
-    const pin = (item.pin ?? false) || replacement != null
-    const askedByUser = (requestedPin || replacement != null) && (intent != null || provenance.authority != "")
+    const pin = (provenance.pin ?? false) || (item.pin ?? false) || replacement != null
+    const askedByUser = pinnedAsked || (requestedPin || replacement != null) && (intent != null || provenance.authority != "")
     const before = mnemeBuffer.pendingRows(dir).length
     const written = mnemeBuffer.appendObservation({ text, source: sourceBase, topicHint: topic != "" ? topic : replacement == null ? "" : replacement.slug, pin, asked: askedByUser, replaces: replacement == null ? 0 : replacement.seq, applicability: askedByUser && intent != null ? memoryApplicability.applicabilityOf(provenance.pinIntent) : null }, dir)
     if (!written) {
@@ -198,11 +199,11 @@ function historyStarts(dir: string, slug: string): int uses files {
   return mnemeRetrieval.historyStartLine(raw.split("\n"))
 }
 
-function recallQuery(query: string, limit: int, dirs: string[], now: int): RecallResult uses files, shell, clock, random {
+function recallQuery(query: string, limit: int, readings: mnemeRetrieval.LibraryRead[], now: int): RecallResult uses files, shell, clock, random {
   const cap = limit < 1 ? 1 : limit > 50 ? 50 : limit
   let hits: RecallHit[] = []
   let starts: Map<string, int> = new Map()
-  for (const hit of mnemeRetrieval.grepAll(query, dirs, -1)) {
+  for (const hit of mnemeRetrieval.grepAll(query, readings, -1)) {
     if (hit.pending) {
       hits.push({ id: `pending:${hit.ts}`, label: "pending", slug: mnemeRetrieval.PENDING_SLUG, preview: clip(hit.text), signature: `time=${hit.ts}, source=${hit.source}`, dir: hit.dir })
       continue
@@ -223,10 +224,12 @@ function recallQuery(query: string, limit: int, dirs: string[], now: int): Recal
     hits.push({ id: `doc:${hit.slug}:${hit.line}`, label: "consolidated", slug: hit.slug, preview: clip(hit.text.trim()), signature: `doc=${hit.slug} line=${hit.line}`, dir: hit.dir })
   }
   if (hits.length == 0 || regex.test(PLAIN_WORDS, query)) {
-    let pool = mnemeLookup.candidates(dirs)
-    for (const dir of dirs) {
-      const pins = mnemeUsage.readPins(dir).map(pin => pin.seq)
-      for (const doc of mnemeLibrary.listArchiveDocs(dir)) {
+    let pool = mnemeLookup.candidates(readings)
+    for (const reading of readings) {
+      const dir = reading.dir
+      const pins = reading.pins.map(pin => pin.seq)
+      for (const page of reading.archives) {
+        const doc = page.doc
         for (const section of doc.sections) {
           for (const entry of section.entries) {
             pool.push({ id: `seq:${entry.seq}`, text: entry.text, signature: mnemeTopicDocs.serializeSignature(entry), slug: recallSlug(doc), dir, seq: entry.seq, pending: false, time: entry.time, pinned: pins.includes(entry.seq), kind: "fact", useCount: 0 })
@@ -246,11 +249,12 @@ function recallQuery(query: string, limit: int, dirs: string[], now: int): Recal
     let ordered: RecallHit[] = []
     const own = mnemePaths.mnemeLibraryDir() ?? ""
     let usage: Map<string, mnemeUsage.UsageRecord> = new Map()
-    if (own != "") {
-      usage = mnemeLinks.recallUsage(own)
+    const primary = readings.find(reading => reading.dir == own)
+    if (primary != null) {
+      usage = mnemeLinks.recallUsage(primary)
     }
     const used = pool.map(c => ({ ...c, useCount: c.seq >= 0 && c.dir == own ? usage.get(`${c.seq}`)?.count ?? 0 : c.useCount }))
-    for (const id of mnemeLinks.liftRulingLinks(mnemeLookup.fuseRecallRankings(query, used, hits.map(hit => hit.id), now, own), used, own, mnemeFootnotes.currentLedger(), processState.getSessionId())) {
+    for (const id of mnemeLinks.liftRulingLinks(mnemeLookup.fuseRecallRankings(query, used, hits.map(hit => hit.id), now, own), used, primary, mnemeFootnotes.currentLedger(), processState.getSessionId())) {
       const hit = byId.get(id)
       if (hit != null) {
         ordered.push(hit)
@@ -260,8 +264,9 @@ function recallQuery(query: string, limit: int, dirs: string[], now: int): Recal
   }
   const lowered = query.toLowerCase()
   let catalog: CatalogRow[] = []
-  for (const dir of dirs) {
-    for (const doc of mnemeLibrary.listTopicDocs(dir)) {
+  for (const reading of readings) {
+    for (const page of reading.topics) {
+      const doc = page.doc
       if (catalog.length < 6 && (doc.slug.includes(lowered) || doc.summary.toLowerCase().includes(lowered))) {
         catalog.push({ slug: doc.slug, summary: doc.summary })
       }

@@ -82,7 +82,11 @@ function computerAnswer(given: json.Value, use: tool.Use, inSequence: bool, fron
     return refused(call, badRegion)
   }
   if (input.action == "sequence") {
-    return sequenceRoad(call, driver, computerSchema.stepsOf(given))
+    const answer = sequenceRoad(call, driver, computerSchema.stepsOf(given))
+    if (nativeHost.onLinux()) {
+      x11Desktop.finishReads()
+    }
+    return answer
   }
   if (input.action == "focusApp") {
     call.run.outcome = "failed"
@@ -707,7 +711,7 @@ function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: comp
     return refused(call, computerResult.reason(computerResultWords.REFUSED, "computer", desktopClaim.desktopClaimBusyNote(claim.holder)))
   }
   call.run.claimedForAct = true
-  const ready = driver.frontmostApplication()
+  const ready = inSequence ? driver.sequenceFront(false) : driver.frontmostApplication()
   if (ready.state != "ok" || !fastRoad.sameWindow(ready.value, front)) {
     return refused(call, resultText.format(computerResultWords.ACT_FRONT, [["action", input.action]]))
   }

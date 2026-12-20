@@ -12,7 +12,7 @@ let seenEvents = -1
 let refreshAt = 0
 let lastArtifacts: workbenchSelectors.ArtifactHeadFact[] | null = null
 let lastWorktrees: workbenchSelectors.GitWorktreeLaneFact[] | null = null
-let crewmateMetaCache: Map<string, workbenchSelectors.CrewmateMetaFact> = new Map()
+cache(256) let crewmateMetaCache: Map<string, workbenchSelectors.CrewmateMetaFact> = new Map()
 let oneShotVersion = 0
 
 function withLiveAttention(snap: workbenchContracts.WorkbenchSnapshot, now: int): workbenchContracts.WorkbenchSnapshot {

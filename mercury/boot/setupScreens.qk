@@ -6,7 +6,7 @@ function leaveSetup(): string {
   return keys.mouseOff() + keys.scrollOff() + keys.focusOff() + paste.off() + compositor.leave()
 }
 
-function showSetupScreens(allowSovereign: bool): string uses files, shell, screen, network, clock, random, secrets {
+function showSetupScreens(allowSovereign: bool): string uses files, shell, screen, network, clock, random, secrets, memory {
   if (flagRegistry.flagEnv("MERCURY_DEMO") != null || !screen.isTerminal()) {
     return "done"
   }
@@ -32,6 +32,7 @@ function showSetupScreens(allowSovereign: bool): string uses files, shell, scree
   }
   if (trust.isPathTrusted(cwd)) {
     projectConsent.sealProjectSettings(cwd)
+    startupProfiler.profileCheckpoint("workspace_consent_loaded")
     const changes = projectConsent.pendingProjectChanges(cwd)
     if (changes.length > 0) {
       const inside = operatorCaller.callerInsideMercury() catch {
@@ -50,6 +51,7 @@ function showSetupScreens(allowSovereign: bool): string uses files, shell, scree
         }
       }
     }
+    startupProfiler.profileCheckpoint("before_workspace_instructions")
     const includes = instructionFiles.pendingExternalInstructionIncludes()
     if (includes.length > 0) {
       const inside = operatorCaller.callerInsideMercury() catch {
@@ -68,12 +70,15 @@ function showSetupScreens(allowSovereign: bool): string uses files, shell, scree
       }
     }
   }
+  startupProfiler.profileCheckpoint("workspace_instructions_ready")
   if (settingsFaultsAtLaunch() == "exit") {
     return "stopped-quiet"
   }
+  startupProfiler.profileCheckpoint("workspace_settings_ready")
   if (settings.getSettingsWithErrors().errors.length == 0) {
     mcpServerApproval.handleProjectMcpServerApprovals()
   }
+  startupProfiler.profileCheckpoint("workspace_servers_ready")
   return launchCards(allowSovereign)
 }
 
@@ -153,7 +158,7 @@ function nextKeys(mut reader: keys.Reader): keys.Key[] | null uses screen {
   if (bytes == null) {
     return null
   }
-  return bytes != "" ? keys.feed(reader, bytes) : keys.flush(reader)
+  return bytes != "" ? keys.feed(reader, bytes) : keyCarry.expire(reader)
 }
 
 function keyApprovalCard(tail: string): bool uses files, shell, screen, clock {
@@ -260,7 +265,7 @@ function sovereignConsentCard(): string uses files, shell, screen, clock {
   return "exit"
 }
 
-function launchCards(allowSovereign: bool): string uses files, shell, screen, clock, secrets {
+function launchCards(allowSovereign: bool): string uses files, shell, screen, clock, secrets, memory {
   const tail = Onboarding.envKeyTail()
   const keyNew = tail != "" && Onboarding.keyIsNew(tail)
   const envArmed = flagRegistry.flagEnabled("MERCURY_SKIP_PERMISSIONS")
@@ -281,6 +286,7 @@ function launchCards(allowSovereign: bool): string uses files, shell, screen, cl
     oasisBg.finishTerminal()
   }
   if (ending == "done") {
+    startupProfiler.profileCheckpoint("launch_consent_settled")
     trust.recordPermissionPosture(bypassArmed, envArmed, allowSovereign, suppressed, clock.now())
   }
   return ending

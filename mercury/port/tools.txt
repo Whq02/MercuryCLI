@@ -408,11 +408,11 @@ src/tools/engines/structure/pattern.ts -> mercury/tools/engines/structure/struct
 src/tools/engines/structure/polyglotQuery.ts -> mercury/tools/engines/structure/polyglotQuery.qk
 src/tools/engines/structure/scanPaths.ts -> mercury/tools/engines/structure/structureScanPaths.qk
 src/tools/engines/structure/contracts.ts -> mercury/tools/engines/structure/structureContracts.qk
-src/tools/engines/structure/ast-patterns/languages.ts -> mercury/tools/engines/structure/ast-patterns/astLanguages.qk
+src/tools/engines/structure/ast-patterns/languages.ts -> mercury/tools/engines/structure/ast-patterns/astLanguages.qk · Check the selected grammar directly. Read the full list only when the names are needed.
 src/tools/engines/structure/ast-patterns/scope.ts -> mercury/tools/engines/structure/ast-patterns/astScope.qk
 src/tools/engines/structure/ast-patterns/search.ts -> mercury/tools/engines/structure/ast-patterns/astPatternSearch.qk
 src/tools/engines/structure/ast-patterns/render.ts -> mercury/tools/engines/structure/ast-patterns/astRender.qk
-src/tools/ast-search/AstSearchTool.ts -> mercury/tools/ast-search/AstSearchTool.qk
+src/tools/ast-search/AstSearchTool.ts -> mercury/tools/ast-search/AstSearchTool.qk · Stop at the first installed grammar when the tool tests for support.
 src/tools/ast-search/call.ts -> mercury/tools/ast-search/astSearchCall.qk
 src/tools/ast-search/prompt.ts -> mercury/tools/ast-search/astSearchPrompt.qk
 src/tools/kit/names/astSearch.ts -> mercury/tools/kit/names/namesAstSearch.qk

@@ -5,6 +5,14 @@ function make(h: int, stringKeys: int, heap: int): int {
   return ptr
 }
 
+function cached(h: int, ptr: int, key: int, value: int, limit: int): int {
+  if (load(ptr + layout.LENGTH) >= limit && load(rt_hash.find(ptr, key, 0)) == 0) {
+    const first = load(load(settle(ptr) + layout.DATA))
+    erase(h, ptr, first)
+  }
+  return set(h, ptr, key, value)
+}
+
 function set(h: int, ptr: int, key: int, value: int): int {
   let used = load(ptr + layout.LENGTH) + load(ptr + layout.HOLES)
   if (used == load(ptr + layout.CAPACITY) && load(rt_hash.find(ptr, key, 0)) == 0) {

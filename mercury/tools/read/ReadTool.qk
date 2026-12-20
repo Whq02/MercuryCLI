@@ -34,6 +34,9 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     const output = readCall.readCall(given, use.seat, use.model, use.history, use)
     const answer = readCall.answer(output)
     const result = readCall.toolUseResult(output)
+    if (output.type == "text" && output.shown.readBack != null) {
+      verificationState.observeRead(use.seat, output.file.filePath, output.shown.readBack)
+    }
     if (answer.images.length == 0) {
       return { kind: "result", id: use.id, text: answer.text, modelText: answer.modelText, failed: false, toolUseResult: result }
     }

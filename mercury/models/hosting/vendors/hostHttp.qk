@@ -17,8 +17,8 @@ type Gate = { nextRequest: int, nextLaunch: int, blockedUntil: int }
 
 type Sent = { status: int, text: string }
 
-let gates: Map<string, Gate> = new Map()
-let policies: Map<string, string> = new Map()
+growing with vendorAccounts let gates: Map<string, Gate> = new Map()
+growing with vendorAccounts let policies: Map<string, string> = new Map()
 let busy: string[] = []
 let uncertain: Map<string, Map<string, int>> = new Map()
 
@@ -61,7 +61,11 @@ door function pendingCreates(account: string): Map<string, int> {
 }
 
 door function keepPending(account: string, pending: Map<string, int>) {
-  uncertain.set(account, pending)
+  if (pending.size == 0) {
+    uncertain.delete(account)
+  } else {
+    uncertain.set(account, pending)
+  }
 }
 
 function originOf(url: webUrl.Url): string {

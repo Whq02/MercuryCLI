@@ -25,9 +25,9 @@ const BASH_READS: LoginFilesRead = { files: LOGIN_FILES, only: INTERACTIVE_ONLY,
 let carriedFromZsh: Map<string, string> | null = null
 let zshSettled = false
 let zshAliasLines: string[] = []
-let carriedFromBash: Map<string, Map<string, string>> = new Map()
-let loginRunsThatFailed: string[] = []
-let agentsOfTheSession: string[] = []
+cache(32) let carriedFromBash: Map<string, Map<string, string>> = new Map()
+ring(256) let loginRunsThatFailed: string[] = []
+growing with shellAgents let agentsOfTheSession: string[] = []
 
 door function loginRunFailed(shellPath: string): bool {
   return loginRunsThatFailed.includes(shellPath)
@@ -133,12 +133,18 @@ function runBounded(line: string, env: Map<string, string>, timeoutMs: int, logi
     const left = deadline - clock.now()
     if (left <= 0) {
       shell.stop(child)
-      return { ...run, stdout: "", stderr: "", killed: true }
+      run.stdout = ""
+      run.stderr = ""
+      run.killed = true
+      return run
     }
     const piece = shell.read(child, left) catch {
       TimedOut => {
         shell.stop(child)
-        return { ...run, stdout: "", stderr: "", killed: true }
+        run.stdout = ""
+        run.stderr = ""
+        run.killed = true
+        return run
       }
       Closed => {
         run.exitCode = 1

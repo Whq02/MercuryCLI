@@ -56,6 +56,10 @@ function boxWrap(words: string, room: int): string[] {
   return lines
 }
 
+function invoked(words: string): string {
+  return words.split("{program}").join(product.binaryName())
+}
+
 function item(term: string, widest: int, words: string, helpWidth: int): string {
   if (words == "") {
     return `  ${term}`
@@ -125,13 +129,13 @@ function page(p: commandLine.Page, wide: int): string {
   out.push("")
   out.push("Options:")
   for (const each of options) {
-    out.push(item(each.flags, widest, described(each), wide))
+    out.push(item(each.flags, widest, invoked(described(each)), wide))
   }
   if (commands.length > 0) {
     out.push("")
     out.push("Commands:")
     for (const each of commands) {
-      out.push(item(each.term, widest, each.words, wide))
+      out.push(item(each.term, widest, invoked(each.words), wide))
     }
   }
   return out.join("\n")
@@ -144,7 +148,7 @@ function ofTerm(found: commandLine.Term): commandLine.Page {
   }
   const after = found.term.slice(found.term.indexOf(" ") < 0 ? found.term.length : found.term.indexOf(" "))
   const rest = after.startsWith(" [options]") ? after.slice(10) : after
-  return { usage: `${product.binaryName()} ${found.term.slice(0, found.term.length - after.length)} [options]${rest}`, words: found.words, arguments: [], options: [], commands: [] }
+  return { usage: `${product.binaryName()} ${found.term.slice(0, found.term.length - after.length)} [options]${rest}`, words: invoked(found.words), arguments: [], options: [], commands: [] }
 }
 
 function showCommandHelp(words: string[]): int uses screen {

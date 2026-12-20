@@ -4,7 +4,7 @@ type Setting = { lang: string, zone: localtime.Zone }
 
 type Io = { read: (most: int) => string uses files, clock, write: (channel: int, bytes: string) => bool uses files, clock }
 
-type Job = { m: wasm.Machine, hosts: string[], room: int, setting: Setting, words: string[], open: int[], io: Io, stack: int, ended: bool, code: int }
+type Job = { m: wasm.Machine, hosts: string[], room: int, setting: Setting, words: string[], open: int[], io: Io, ended: bool, code: int }
 
 type Outcome = { code: int, memory: int }
 
@@ -17,7 +17,6 @@ type Wanted = { year: int, month: int, day: int, hour: int, min: int, sec: int, 
 const BINARY = carried("vendor/json-query/dist/build/jq.wasm")
 const FIRST_PAGES = 256
 const MOST_PAGES = 32768
-const STACK_BYTES = 4194304
 const DAY = 86400000
 const FAR = 8640000000000000
 const DIRECTORY = 1
@@ -60,7 +59,7 @@ function load(): Engine fails wasm.BadModule | wasm.Trap {
 }
 
 function run(e: Engine, expression: string, flags: string[], setting: Setting, io: Io): Outcome uses files, clock fails wasm.Trap {
-  let job: Job = { m: e.m, hosts: e.hosts, room: e.room, setting, words: ["./this.program"], open: [0, 1, 2], io, stack: STACK_BYTES, ended: false, code: 0 }
+  let job: Job = { m: e.m, hosts: e.hosts, room: e.room, setting, words: ["./this.program"], open: [0, 1, 2], io, ended: false, code: 0 }
   if (!flags.includes("-M")) {
     job.words.push("-M")
   }

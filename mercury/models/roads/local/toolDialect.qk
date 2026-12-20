@@ -55,8 +55,7 @@ function renderToolDialectHistory(history: dialog.Turn[]): dialog.Turn[] {
         out.push({ role: "user", parts: [dialog.text(pending.join("\n\n"))] })
         pending = []
       }
-      const calls = turn.parts.filter(part => part.kind == "call")
-      if (calls.length == 0) {
+      if (!turn.parts.some(part => part.kind == "call")) {
         out.push(turn)
         continue
       }
@@ -78,6 +77,10 @@ function renderToolDialectHistory(history: dialog.Turn[]): dialog.Turn[] {
       out.push({ ...turn, parts: kept })
       continue
     }
+    if (pending.length == 0 && turn.parts.length > 0 && !turn.parts.some(part => part.kind == "result")) {
+      out.push(turn)
+      continue
+    }
     let rest: dialog.Part[] = []
     for (const part of turn.parts) {
       if (part.kind == "result") {
@@ -90,12 +93,10 @@ function renderToolDialectHistory(history: dialog.Turn[]): dialog.Turn[] {
     if (rest.length == 0) {
       continue
     }
-    if (pending.length > 0) {
-      out.push({ ...turn, parts: withResults(rest, pending.join("\n\n")) })
-      pending = []
-    } else {
-      out.push({ ...turn, parts: rest })
-    }
+    let next = turn
+    next.parts = withResults(rest, pending.join("\n\n"))
+    out.push(next)
+    pending = []
   }
   if (pending.length > 0) {
     out.push({ role: "user", parts: [dialog.text(pending.join("\n\n"))] })

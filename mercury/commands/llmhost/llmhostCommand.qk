@@ -8,9 +8,14 @@ function running(title: string | null) uses files, shell, network, clock, random
   chat.repaint(clock.now())
 }
 
-function opened(title: string | null): bool uses files, shell, screen, network, clock, random, secrets {
+function opening(): settingsPopup.SettingsPopupRequest {
   LlmHostDialog.begin(LlmHostDialog.llmHostFace())
-  if (!chat.popup({ ...settingsPopup.request("llmhost", llmhostWords.word("opening"), llmhostWords.word("hint"), 1000, 33), bodyOwnsEscape: true })) {
+  return { ...settingsPopup.request("llmhost", llmhostWords.word("opening"), llmhostWords.word("hint"), 1000, 33), bodyOwnsEscape: true }
+}
+
+function opened(title: string | null): bool uses files, shell, screen, network, clock, random, secrets {
+  const reserved = title == null && (chat.readAppState(state => state.composer.popup?.view == "llmhost") ?? false)
+  if (!reserved && !chat.popup(opening())) {
     return false
   }
   started(title)

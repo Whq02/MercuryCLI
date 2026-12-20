@@ -48,7 +48,7 @@ const FIXED_HELD = 8
 let records: Map<string, PrefixRecord> = new Map()
 let verdicts: Map<string, PrefixVerdict> = new Map()
 let sideVerdicts: Map<string, PrefixVerdict> = new Map()
-let consultedOwners: Set<string> = new Set()
+cache(64) let consultedOwners: Set<string> = new Set()
 let describedHeld: Described[] = []
 let fixedHeld: Fixed[] = []
 let persistedDrops: json.Value = null
@@ -316,14 +316,21 @@ function compareThinking(previous: PrefixRecord, current: PrefixRecord): PrefixM
       }
     }
   }
-  let priorPositions: Map<string, int> = new Map()
-  for (let position = 0; position < priorThinking.length; position += 1) {
-    priorPositions.set(priorThinking[position].digest, position)
+  let priorPositions: Map<string, int[]> = new Map()
+  for (let position = priorThinking.length - 1; position >= 0; position -= 1) {
+    const digest = priorThinking[position].digest
+    let positions = priorPositions.get(digest) ?? []
+    positions.push(position)
+    priorPositions.set(digest, positions)
   }
   let preceding = -1
   for (let messageIndex = 0; messageIndex < current.messages.length; messageIndex += 1) {
     for (const block of current.messages[messageIndex].thinking) {
-      const position = priorPositions.get(block.digest)
+      let positions = priorPositions.get(block.digest) ?? []
+      const position = positions.pop()
+      if (position != null) {
+        priorPositions.set(block.digest, positions)
+      }
       if (position == null) {
         const original = messageIndex < previous.messages.length ? previous.messages[messageIndex].thinking.find(item => item.index == block.index) : null
         if (original != null && original.digest != block.digest) {

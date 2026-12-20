@@ -117,28 +117,24 @@ function getDeferredToolsDelta(offered: dialog.Tool[], history: dialog.Turn[], m
       }
     }
   }
-  let pool: string[] = []
+  let pool: Set<string> = new Set()
+  let known: Set<string> = new Set()
+  for (const name of announced) known.add(name)
+  for (const name of loaded) known.add(name)
   let selected: string[] = []
   for (const t of offered) {
-    pool.push(t.name)
-    if (t.deferred == true && !loaded.includes(t.name)) {
-      selected.push(t.name)
-    }
+    pool.add(t.name)
+    if (t.deferred == true && !known.has(t.name)) selected.push(t.name)
   }
   let addedNames: string[] = []
   let addedLines: string[] = []
-  for (const t of tools.records(selected, seat)) {
-    if (!announced.includes(t.name)) {
+  if (selected.length > 0) {
+    for (const t of tools.records(selected, seat)) {
       addedNames.push(t.name)
       addedLines.push(toolSearchPrompt.formatDeferredToolLine(t, unattended, model))
     }
   }
-  let removedNames: string[] = []
-  for (const name of announced) {
-    if (!pool.includes(name) && !selected.includes(name)) {
-      removedNames.push(name)
-    }
-  }
+  const removedNames = announced.filter(name => !pool.has(name))
   if (addedNames.length == 0 && removedNames.length == 0) {
     return null
   }

@@ -9,6 +9,10 @@ const CREW = 80
 const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
 const SUSPEND_NOTICE = "\nMercury suspended \u{2014} `fg` brings it back (ctrl+z suspends, ctrl+_ undoes input)\n"
 
+function awaitingMouse(s: chat.Screen): bool {
+  return !s.reader.pasting && pointer.torn(s.reader.pending, s.moused, s.fed, s.state.viewingCrewmateTaskId != null || crewView.isCrewViewOpen(s.state) || s.state.pointer.down)
+}
+
 function advance(mut s: chat.Screen, bytes: string, now: int, root: bool): int uses files, shell, screen, clock, network, random {
   press(s, bytes, now, root)
   terminalQuerier.settleTerminalProbe(s, now)
@@ -21,7 +25,8 @@ function advance(mut s: chat.Screen, bytes: string, now: int, root: bool): int u
   const moving = s.lines.length > 0 || s.opening != "" || s.state.crewOrders.length > 0 || pointer.drifting(s.state.pointer, s.pane) != 0
   const active = s.state.busy || moving
   let wait = min(useBlink.wait(now), pasteWait < 0 ? IDLE : pasteWait)
-  if (s.reader.pending != "") {
+  const waiting = s.reader.pending != "" && !awaitingMouse(s)
+  if (waiting) {
     wait = min(wait, HELD)
   }
   if (s.reader.pasting) {
@@ -30,7 +35,7 @@ function advance(mut s: chat.Screen, bytes: string, now: int, root: bool): int u
   if (active) {
     const frame = s.state.live.mode == "requesting" ? liveGlyphs.FOCAL_TICK_MS : liveGlyphs.WORK_TICK_MS
     const smooth = min(TICK, motionGovernor.frameWait(now, frame))
-    const still = !moving && bytes == "" && s.reader.pending == "" && !s.reader.pasting && !composer.covered(s.state.composer)
+    const still = !moving && bytes == "" && !waiting && !s.reader.pasting && !composer.covered(s.state.composer)
     return min(wait, still ? Spinner.quietFrameWait(s.state.live, now, smooth) : smooth)
   }
   const crew = s.state.crew.some(seat => seat.state == "running")
@@ -63,6 +68,9 @@ function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, past
         crew.handOverForegroundCrewmatesToQueuedMessage()
       }
     } else {
+      if (forward.trim() == "/llmhost" && s.state.composer.popup == null && selectors.composerTargetTaskId(s.state) == null) {
+        s.state.composer = composer.popped(s.state.composer, llmhostCommand.opening())
+      }
       s.lines.push({ input, pastedContents, landingId })
       chat.inputQueued()
     }
@@ -81,7 +89,7 @@ function heard(mut s: chat.Screen, event: dialog.Event, now: int) uses screen, c
   }
 }
 
-function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses files, shell, clock, network, random {
+function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses files, shell, screen, clock, network, random {
   s.state.now = now
   let reader = s.reader
   reader.extended = s.keyboard.on != ""
@@ -89,15 +97,9 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
   if (bytes != "") {
     found = keys.feed(reader, bytes)
     s.fed = now
-    s.rearmed = 0
-  } else if (now - s.fed >= (reader.pasting ? PASTE_HELD : reader.pending.startsWith("\x1b[") ? CSI_HELD : HELD)) {
-    if (pointer.torn(reader.pending, s.rearmed, s.moused, now)) {
-      s.rearmed += 1
-      s.fed = now
-    } else {
-      s.rearmed = 0
-      found = keys.flush(reader)
-    }
+  } else if (!awaitingMouse(s) && now - s.fed >= (reader.pasting ? PASTE_HELD : reader.pending.startsWith("\x1b[") ? CSI_HELD : HELD)) {
+    found = keyCarry.expire(reader)
+    if (reader.pending != "" || reader.pasting) s.fed = now
   }
   s.reader = reader
   found = keyCarry.take().concat(found)
@@ -110,16 +112,13 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
   let rolled = 0
   let rest: keys.Key[] = []
   for (const heard of found) {
-    if (s.routing != "") {
+    if (s.routing != "" || (s.state.composer.popup?.view == "llmhost" && LlmHostDialog.carryUntilReady(heard, s.popup != null))) {
       rest.push(heard)
       continue
     }
     if (heard.name == "reply") {
       terminalQuerier.terminalReply(heard.text, now)
       continue
-    }
-    if (heard.name == "mouse") {
-      s.moused = now
     }
     if (heard.name == "focus" || heard.name == "blur") {
       s.focusSeen = true
@@ -142,6 +141,7 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
       s.suspending = true
       continue
     }
+    s.moused = heard.name == "mouse" ? now : 0
     s.interacted = now
     const covered = composer.covered(s.state.composer)
     if (!covered && s.state.messages.expanded) {
@@ -254,15 +254,17 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
     if (viewing && key.name == "escape") {
       const listed = composer.suggested(s.state.composer, useComposerState.facts(s.state))
       let state = s.state
-      if (listed.suggestions.length == 0 && listed.files.length == 0 && useComposerRawKeys.escape(state)) {
+      if (listed.suggestions.length == 0 && listed.files.length == 0 && useComposerRawKeys.escape(state, heard)) {
         s.state = state
         continue
       }
     }
-    if (viewing && key.name == "text" && key.ctrl && key.text == "c" && !key.alt) {
+    if (viewing && key.ctrl) {
       let state = s.state
-      crewmateInterrupt.interruptCrewmate(state, state.viewingCrewmateTaskId ?? "")
-      s.state = state
+      if (crewmateInterrupt.interruptViewedCrewmate(state, key)) {
+        s.state = state
+        continue
+      }
     }
     if (!covered && s.system == "macos" && key.name == "text" && !key.ctrl && !key.alt && useComposerRawKeys.OPTION_META_CHARS.includes(key.text)) {
       let state = s.state

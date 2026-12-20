@@ -324,6 +324,13 @@ function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   const row = count != plain.takes.length && timed.name != "" && count == timed.takes.length ? timed : plain
   const gives = typekey.id(t, b, row.gives)
   if (count == row.takes.length) {
+    if (row.name == "clock.wait") {
+      const limit = t.nodes[id].kids[2]
+      if (t.nodes[limit].tag == tag.INTEGER && t.nodes[limit].text == String(layout.NO_DEADLINE)) {
+        diag.reject(t, b, limit, "write clock.NO_DEADLINE to wait for a ticket without a deadline")
+        return gives
+      }
+    }
     const takes = typekey.ids(t, b, row.takes)
     apply(t, b, s, id, op, takes, "#" + row.name, gives)
     if (row.name == "shell.signal" && b.error == "") {

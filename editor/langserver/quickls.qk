@@ -1,3 +1,5 @@
+const CHECKED_RECURSION = true
+
 function main(args: string[]): int uses files, screen, clock {
   const runtime = files.catalog()
   const target = targets.choose(files.target())

@@ -3,7 +3,7 @@ const RECOVERY_STEP_MS = 25
 
 failure AlreadyOpen { words: string }
 
-let held: Map<string, int> = new Map()
+growing with lockedTranscripts let held: Map<string, int> = new Map()
 
 door function holding(path: string): bool {
   return held.has(path)
@@ -11,6 +11,18 @@ door function holding(path: string): bool {
 
 door function hold(path: string, lock: int) {
   held.set(path, lock)
+}
+
+door function releaseHeld(): int[] {
+  const locks = held.values()
+  held = new Map()
+  return locks
+}
+
+function releaseAll() uses files {
+  for (const lock of releaseHeld()) {
+    files.unlock(lock)
+  }
 }
 
 function writerLock(transcriptPath: string): string uses files fails storeHealth.StoreUnwritable {

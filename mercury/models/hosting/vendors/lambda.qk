@@ -45,9 +45,9 @@ type LambdaSearch = { offers: runpod.HostOffer[], shapes: runpod.HostOffer[], un
 type LambdaGpu = { id: string, memory: float }
 
 let clients = 0
-let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
-let notes: Map<int, string> = new Map()
-let placements: Map<string, string> = new Map()
+cache(16) let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
+cache(32) let notes: Map<int, string> = new Map()
+cache(32) let placements: Map<string, string> = new Map()
 
 door function nextClient(): int {
   clients += 1

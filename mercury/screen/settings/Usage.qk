@@ -4,11 +4,13 @@ function families(state: AppStateStore.AppState): providerUsage.ProviderFamilyPr
   let live: providerUsage.ProviderFamilyPresence[] = []
   for (const family of state.usageFamilies) {
     const spend = providerUsageSpend.spendForRoute(family.id)
+    let shown = family
     if (family.id == "anthropic" && family.usage.sourceKind == "subscription-oauth") {
-      live.push({ ...family, usage: { ...providerUsage.anthropicSubscriptionUsage(state.model), spend, readerNote: anthropicUsageState.anthropicUsageReaderNote(state.now, false) } })
-    } else {
-      live.push({ ...family, usage: { ...family.usage, spend } })
+      shown.usage = providerUsage.anthropicSubscriptionUsage(state.model)
+      shown.usage.readerNote = anthropicUsageState.anthropicUsageReaderNote(state.now, false)
     }
+    shown.usage.spend = spend
+    live.push(shown)
   }
   return live
 }

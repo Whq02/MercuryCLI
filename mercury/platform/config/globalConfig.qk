@@ -566,6 +566,9 @@ function updateGlobalConfig(updater: Updater): string uses files, shell, clock {
 }
 
 function saveGlobalConfigDeferred(updater: Updater): string uses files, shell, clock {
+  if (diagnosticReadOnly.isReadOnlyDiagnostic()) {
+    return ""
+  }
   const had = current() catch {
     return EXIT_FLUSH_HELD_LINE
   }

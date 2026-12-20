@@ -128,17 +128,19 @@ function usageWarningEmissionKey(warning: LimitWarningView): string | null {
   return tier == null ? null : `${warning.provider}|${rest}|${tier}`
 }
 
-function takeUsageWarning(mut seen: string[], warning: LimitWarningView | null): bool {
+ring(256) let warningKeys: string[] = []
+
+door function takeUsageWarning(warning: LimitWarningView | null): bool {
   if (warning == null) {
     return false
   }
   const key = usageWarningEmissionKey(warning)
-  if (key == null || seen.includes(key)) {
+  if (key == null || warningKeys.includes(key)) {
     return false
   }
-  seen.push(key)
+  warningKeys.push(key)
   if (key.endsWith(`|${usageTiers.SECOND_WARNING_PCT}`)) {
-    seen.push(`${key.slice(0, key.lastIndexOf("|"))}|${usageTiers.FIRST_WARNING_PCT}`)
+    warningKeys.push(`${key.slice(0, key.lastIndexOf("|"))}|${usageTiers.FIRST_WARNING_PCT}`)
   }
   return true
 }

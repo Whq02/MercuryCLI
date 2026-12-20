@@ -1,4 +1,4 @@
-let refused: string[] = []
+ring(256) let refused: string[] = []
 
 door function openaiCacheBreakpointRefused(model: string): bool {
   return refused.includes(model)

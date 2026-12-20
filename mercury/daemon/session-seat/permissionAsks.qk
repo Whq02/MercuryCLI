@@ -45,6 +45,7 @@ let pending: Map<string, PendingAsk> = new Map()
 let pendingCloudSeat: Map<string, PendingCloudSeatAsk> = new Map()
 let answers: Map<string, json.Value> = new Map()
 let retired: Map<string, string> = new Map()
+let nextGitOffer = 0
 let gitOfferGeneration: Map<string, int> = new Map()
 
 door function held(requestId: string): PendingAsk | null {
@@ -56,7 +57,8 @@ door function hold(ask: PendingAsk) {
 }
 
 door function holdGitOffer(ask: PendingAsk) {
-  gitOfferGeneration.set(ask.requestId, (gitOfferGeneration.get(ask.requestId) ?? 0) + 1)
+  nextGitOffer += 1
+  gitOfferGeneration.set(ask.requestId, nextGitOffer)
   pending.set(ask.requestId, ask)
 }
 
@@ -570,10 +572,17 @@ function mintGitRefusedReceipt(clientMessageId: string, folder: string, refusal:
   }
 }
 
+door function retireGitOffer(requestId: string, generation: int) {
+  if (gitOfferGeneration.get(requestId) == generation) {
+    gitOfferGeneration.delete(requestId)
+  }
+}
+
 function settleGitOffer(requestId: string, kind: obligations.ObligationSettlementKind, by: string, ask: PendingAsk | null) uses files, shell, clock, random, screen {
   const generation = generationOfGitOffer(requestId)
   if (ask != null && ask.obligationId != null) {
     settleAskObligation(ask, kind, by, generation)
+    retireGitOffer(requestId, generation)
     return
   }
   try {
@@ -581,6 +590,7 @@ function settleGitOffer(requestId: string, kind: obligations.ObligationSettlemen
   } catch (e: storeLock.LockBusy) {
     debugLog.logForDebugging(`[daemon] git offer ${requestId} obligation settle failed: ${e.words}`, "debug")
   }
+  retireGitOffer(requestId, generation)
 }
 
 function namesOf(starting: Starting[]): string[] {

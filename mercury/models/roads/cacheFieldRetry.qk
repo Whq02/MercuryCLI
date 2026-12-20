@@ -3,7 +3,7 @@ const FIELD_LIMIT = 65536
 
 type Qualifier = { start: int, end: int, refusing: bool }
 
-let refusedFields: string[] = []
+ring(256) let refusedFields: string[] = []
 
 function wordByte(c: int): bool {
   return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 45

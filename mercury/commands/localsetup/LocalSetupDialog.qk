@@ -314,7 +314,7 @@ door function begin() {
 
 door function switchAsked(model: string) {
   dialog.switched = null
-  chat.hopDue(`${ORDER}${model}`)
+  chat.orderDue(`${ORDER}${model}`)
 }
 
 door function switchedTo(outcome: setupTypes.SessionSwitch) {

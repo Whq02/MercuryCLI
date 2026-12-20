@@ -19,7 +19,7 @@ type Resolved = { member: changeSetContracts.ChangeSetMemberInput, canonical: st
 
 type Placement = { edit: int, at: int, end: int, replacement: string }
 
-type Placed = { placements: Placement[], matched: changeSetContracts.MatchedEdit[], failures: string[] }
+type Placed = { placements: Placement[], matched: changeSetContracts.MatchedEdit[], failures: resultText.Pair[] }
 
 type Resolution = { resolved: Resolved[], refusal: changeSetContracts.ChangeSetRefusal | null }
 
@@ -99,12 +99,12 @@ function lineAtOffset(starts: int[], offset: int): int {
 function placeEdits(body: string, edits: changeSetContracts.ChangeSetMemberEdit[], ctx: PlanContext, target: ExactTarget): Placed uses files, shell, random {
   let placements: Placement[] = []
   let matched: changeSetContracts.MatchedEdit[] = []
-  let failures: string[] = []
+  let failures: resultText.Pair[] = []
   for (let i = 0; i < edits.length; i += 1) {
     const edit = edits[i]
     const outcome = ctx.exactEdit(target, edit)
     if (!outcome.ok) {
-      failures.push(`edit ${i + 1}: ${outcome.message}`)
+      failures.push(resultText.compose([`edit ${i + 1}: `, { today: outcome.message, text: outcome.modelMessage ?? outcome.message }]))
       continue
     }
     matched.push({ actual: outcome.actual, replaceAll: edit.replace_all == true })
@@ -129,7 +129,7 @@ function placeEdits(body: string, edits: changeSetContracts.ChangeSetMemberEdit[
     for (let k = 1; k < placements.length; k += 1) {
       const cur = placements[k]
       if (cur.at < reach.end) {
-        failures.push(`edit ${reach.edit} and edit ${cur.edit} overlap (lines ${spell(reach)} vs ${spell(cur)}) — edits must address disjoint text`)
+        failures.push(resultText.format(exactResultWords.OVERLAP, [["a", `${reach.edit}`], ["b", `${cur.edit}`], ["first", `${spell(reach)}`], ["last", `${spell(cur)}`]]))
       }
       if (cur.end > reach.end) {
         reach = cur
@@ -521,7 +521,7 @@ function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: 
     } else if (placed != null) {
       if (placed.failures.length > 0) {
         for (const message of placed.failures) {
-          failures.push({ path: member.file_path, code: "edits", message })
+          failures.push(memberFailure(member.file_path, "edits", message))
         }
         continue
       }
@@ -535,7 +535,7 @@ function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: 
     } else if (memberHunks.length > 0) {
       const hunkPlan = editHunks.planHunks(body, memberHunks, memberAnchor)
       if (!hunkPlan.ok) {
-        failures.push({ path: member.file_path, code: "hunks", message: hunkPlan.message })
+        failures.push({ path: member.file_path, code: "hunks", message: hunkPlan.message, modelMessage: hunkPlan.modelMessage })
         continue
       }
       hunkSpans = hunkPlan.spans

@@ -1,12 +1,33 @@
 const LOOSE = "{\"type\":\"object\"}"
 
+let required: json.Value | null = null
+let supplied: json.Value | null = null
+
+door function beginTurn(schema: json.Value | null) {
+  required = schema
+  supplied = null
+}
+
+door function turnSchema(): json.Value | null {
+  return required
+}
+
+door function turnResult(): json.Value | null {
+  return supplied
+}
+
+door function recordResult(value: json.Value) {
+  if (required != null) supplied = value
+}
+
 function enabled(): bool {
-  return false
+  return turnSchema() != null
 }
 
 function call(given: json.Value, use: tool.Use): dialog.Part {
   const contract = crew.contractOf(use.seat)
-  const schema = json.parse(contract.schema) catch {
+  const required = use.seat == "" ? turnSchema() : null
+  const schema = json.parse(required != null ? json.stringify(required) : contract.schema) catch {
     return dialog.result(use.id, prompts.STRUCTURED_OUTPUT_PROVIDED, false)
   }
   const conformed = enumCase.conformEnumCase(schema, given)
@@ -14,6 +35,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part {
   if (issues.length > 0) {
     return dialog.result(use.id, prompts.toolUseError(prompts.structuredSchemaMismatch(jsonSchemaEngine.formatSchemaIssues(issues))), true)
   }
+  if (required != null) recordResult(conformed)
   if (crew.agentNamed(use.seat)?.bare == true) {
     crew.halt(use.seat)
   }

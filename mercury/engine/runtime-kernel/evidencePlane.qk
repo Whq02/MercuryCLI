@@ -8,6 +8,10 @@ type RecordEvidenceInput = { owner: string, kind: runtimeEvidence.EvidenceKind, 
 
 let owners: Map<string, OwnerEvidence> = new Map()
 
+door function ownerKeys(): string[] {
+  return owners.keys()
+}
+
 door function peek(owner: string): OwnerEvidence | null {
   return owners.get(owner)
 }

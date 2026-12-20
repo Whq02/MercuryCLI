@@ -1,0 +1,31 @@
+const FIELD_OP: resultText.Pair = { today: "read fetches unacknowledged posts sent to this seat; post sends a board post.", text: "`read` gets posts for this seat that it did not acknowledge. `post` sends a board post." }
+
+const FIELD_CLIENT_OP_ID: resultText.Pair = { today: "Optional idempotency key for post (letters, digits, dashes, underscores).", text: "Optional idempotency key for `post`. Use letters, digits, dashes and underscores." }
+
+const FIELD_KIND: resultText.Pair = { today: "Kind of post.", text: "Post type." }
+
+const FIELD_TEXT: resultText.Pair = { today: "Post body (at most 8 KB).", text: "Post body. Maximum: 8 KB." }
+
+const FIELD_MENTIONS: resultText.Pair = { today: "Addressed seats or your team (main, your captain, your team, or author of a post sent to you).", text: "Recipients: `main`, your captain, your team or the author of a post sent to you." }
+
+const FIELD_ABOUT: resultText.Pair = { today: "Short subject (at most 200 characters).", text: "Short subject. Maximum: 200 characters." }
+
+const FIELD_REPLY_TO: resultText.Pair = { today: "Event id of a post sent to this seat.", text: "Event ID of a post sent to this seat." }
+
+const FIELD_CORRECTS: resultText.Pair = { today: "Event id of one of your own earlier posts.", text: "Event ID of one of your earlier posts." }
+
+const FIELD_ACKNOWLEDGE: resultText.Pair = { today: "Event ids delivered to this seat to acknowledge on read.", text: "Event IDs sent to this seat to acknowledge on `read`." }
+
+const DESCRIPTION: resultText.Pair = { today: "Read posts delivered to this cloud seat and post to the session crew board.", text: "Read posts for this cloud seat. Post to the session crew board." }
+
+const PROMPT: resultText.Pair = { today: "Read or post on the session crew board. You receive only posts naming you, naming your team, or replying to your own posts. Address recipients in mentions (main, your captain, your team, or the author of a post sent to you; never @all). Plain output reaches no other seat.", text: "Read or post on the session crew board. You get only posts that name you or your team, or replies to your posts. Use `mentions` for recipients: `main`, your captain, your team or the author of a post sent to you. Never use `@all`. No other seat gets plain output." }
+
+const RELAY: resultText.Pair = { today: "This cloud seat has no active board relay.", text: "No active board relay for this cloud seat." }
+
+const TIMEOUT: resultText.Pair = { today: "The cloud board tunnel did not come back in time.", text: "The cloud board tunnel did not reconnect in time." }
+
+const STATUS: resultText.Pair = { today: "The cloud board relay answered {status}.", text: "Cloud board relay response: {status}." }
+
+const NO_STATUS: resultText.Pair = { today: "The cloud board relay answered with no status.", text: "No status in the cloud board relay response." }
+
+const POST: resultText.Pair = { today: "A post needs kind and text; nothing was posted.", text: "A post requires `kind` and `text`. No post sent." }

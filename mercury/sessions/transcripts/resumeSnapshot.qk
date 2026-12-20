@@ -2,12 +2,11 @@ const SNAPSHOT_SCHEMA = 12
 const DIGEST_TAIL_BYTES = 4096
 const SNAPSHOT_MIN_BYTES = 256 * 1024
 const RECORD_ID_SCAN_CHUNK = 1024 * 1024
-const RECENT_MAX = 2
 
 type Snapshot = { schemaVersion: int, historyPart: string | null, byteCursor: int, prefixDigest: string, fold: transcriptsFold.FoldState }
 type View = { identity: string, modified: int, snap: Snapshot, result: transcriptReader.Past }
 
-let views: Map<string, View> = new Map()
+cache(2) let views: Map<string, View> = new Map()
 
 door function cached(path: string): View | null {
   const hit = views.get(path)
@@ -20,7 +19,6 @@ door function cached(path: string): View | null {
 
 door function keep(path: string, view: View) {
   views.delete(path)
-  if (views.size >= RECENT_MAX) views.delete(views.keys()[0])
   views.set(path, view)
 }
 

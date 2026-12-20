@@ -68,15 +68,25 @@ door function prime(model: tensor.Model, state: speechnet.State, blocked: int[])
 door function recognize(model: tensor.Model, state: speechnet.State, plan: acoustic.Plan, blocked: int[], framed: bool): recognizer.Result | null uses files, shell, screen, clock fails tensor.ModelFault {
   let input: Input = { pending: "", closed: false }
   let chunks: string[] = []
+  let size = 0
+  let prepared: recognizer.Prepared | null = null
+  const second = wav.VOICE_SAMPLE_RATE * 2
+  let nextWindow = second
   while (true) {
     const piece = framed ? next(input) : screen.keys(60000)
     if (input.closed) { return null }
     if (piece == null) { break }
     if (piece == "") { continue }
     chunks.push(piece)
+    size += piece.length
+    if (framed && size >= nextWindow && nextWindow <= model.frames * 2 * 160 * 2) {
+      const pcm = chunks.join("")
+      prepared = recognizer.prepare(model, state, plan, blocked, pcm.slice(0, size - size % 2), prepared)
+      nextWindow = (size / second + 1) * second
+    }
   }
   const pcm = chunks.join("")
-  return recognizer.decode(model, state, plan, blocked, pcm.length % 2 == 0 ? pcm : pcm.slice(0, pcm.length - 1))
+  return recognizer.decode(model, state, plan, blocked, pcm.length % 2 == 0 ? pcm : pcm.slice(0, pcm.length - 1), prepared)
 }
 
 function mainOfWorker(args: string[]): int uses files, shell, screen, clock {

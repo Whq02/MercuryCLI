@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { enableCompileCache } from 'node:module'
 import { pathToFileURL } from 'node:url'
 
 function pageLines(items) {
@@ -37,7 +36,6 @@ const diagnostics = []
 console.log = console.warn = (...args) => diagnostics.push(args.map(String).join(' '))
 try {
   const root = process.cwd()
-  enableCompileCache(join(root, 'compile-cache'))
   const bytes = new Uint8Array(readFileSync(0))
   const api = await import(pathToFileURL(join(root, 'legacy/build/pdf.mjs')).href)
   api.GlobalWorkerOptions.workerSrc = pathToFileURL(join(root, 'legacy/build/pdf.worker.mjs')).href

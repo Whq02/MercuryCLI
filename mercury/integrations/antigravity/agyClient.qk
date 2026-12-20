@@ -294,6 +294,10 @@ function exitHandler(aid: int): ndjsonChild.ExitListener {
   return (code, reason) => exitedNow(aid, code, reason)
 }
 
+door function released(aid: int) {
+  clients.delete(aid)
+}
+
 function stop(aid: int) uses files, shell, clock, random, screen fails AgyError {
   const state = stateOf(aid)
   if (state == null) {
@@ -305,6 +309,7 @@ function stop(aid: int) uses files, shell, clock, random, screen fails AgyError 
   ndjsonChild.killAndWait(state.child, ndjsonChild.KILL_ESCALATION_GRACE_MS) catch (e: ndjsonChild.NotExited) {
     fail AgyError { message: e.message }
   }
+  released(aid)
 }
 
 function initializeParams(): json.Value {

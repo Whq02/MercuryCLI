@@ -159,7 +159,11 @@ function unfold(mut t: schema.Tree, b: schema.Table, name: string, scheduled: bo
       n = key
       text = ""
     }
-    ilist.op(p, code, n, scheduled ? jobs.target(code, text) : text)
+    if (code == opcode.STACK) {
+      emitcall.storage(p, t.target.chip, n)
+    } else {
+      ilist.op(p, code, n, scheduled ? jobs.target(code, text) : text)
+    }
   }
   return p
 }
@@ -215,10 +219,22 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
       }
     }
   }
+  let specific: Map<string, int> = new Map()
+  specific.set("rt_os", 1)
+  specific.set("rt_ospath", 1)
+  let before = 0
+  while (before != specific.size) {
+    before = specific.size
+    for (const node of t.nodes) {
+      if (node.tag == tag.MEMBER && node.ref >= 0 && t.nodes[node.ref].tag == tag.GLOBAL && specific.has(bindings.moduleOf(t, node.ref))) {
+        specific.set(t.files[syntax.unit(t, node.tok)].name, 1)
+      }
+    }
+  }
   let start = 0
   for (let unit = 0; unit < t.files.length; unit += 1) {
     const name = t.files[unit].name
-    const system = name == "rt_os" || name == "rt_ospath"
+    const system = specific.has(name)
     if (first || system) {
       stringOut(bytes, system ? target.system : name.startsWith("rt_") ? "" : "*")
       stringOut(bytes, name)
@@ -240,6 +256,18 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
             return "unresolved runtime shape in " + p.name
           }
           bytebuf.put32(bytes, mark, bytes.length - mark - 4)
+          for (const other of targets.all()) {
+            if (other.name != target.name && (!system || other.system == target.system)) {
+              t.target = other
+              let again = [lower.lowered(t, b, root)]
+              let rival: int[] = []
+              const fits = holds.lower(again, false) == "" && body(rival, words, arms, order, again[0]) && same(bytes, mark + 4, rival)
+              t.target = target
+              if (!fits) {
+                return `${p.name} lowers differently for ${other.name} than for ${target.name}: the runtime is lowered once for every target that shares it, so lower a target-neutral op and resolve it in shelf.unfold`
+              }
+            }
+          }
         }
       }
       put(bytes, 0)
@@ -249,6 +277,18 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
   put(bytes, 0)
   put(bytes, 0)
   return ""
+}
+
+function same(bytes: int[], from: int, rival: int[]): bool {
+  if (bytes.length - from != rival.length) {
+    return false
+  }
+  for (let i = 0; i < rival.length; i += 1) {
+    if (bytes[from + i] != rival[i]) {
+      return false
+    }
+  }
+  return true
 }
 
 function create(mut t: schema.Tree, raw: string): string uses files, clock fails NotFound | Denied {

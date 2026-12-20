@@ -1,4 +1,4 @@
-type Ask = { path: string, at: int, links?: bool, review?: bool }
+type Ask = { path: string, at: int, links?: bool, review?: bool, seat?: bool }
 
 type Found = { path: string, at: int, shown: string }
 

@@ -16,9 +16,9 @@ const BOUND_MS = 45000
 
 const OFFER_RE = regex.compile("^(?:[1-9][0-9]*)?$", "")
 
-let agentRunners: Map<int, string> = new Map()
+type Launch = { runner: string, tail: string, ended: bool, read: bool }
 
-let agentEnded: Map<int, bool> = new Map()
+let launches: Map<int, Launch> = new Map()
 
 let agentRuns = 0
 
@@ -340,6 +340,7 @@ let boundCount = 0
 door function boundStarted(): int uses clock {
   boundCount += 1
   const token = boundCount
+  bounds.set(token, false)
   jobs.kept(spawn boundAfter(token))
   return token
 }
@@ -350,15 +351,27 @@ function boundAfter(token: int) uses clock {
 }
 
 door function boundPassed(token: int) {
-  bounds.set(token, true)
+  if (bounds.has(token)) {
+    bounds.set(token, true)
+  }
 }
 
 door function boundOver(token: int): bool {
-  return bounds.has(token)
+  return bounds.get(token) != false
 }
 
 function ready(machine: Machine, maxSeconds: int): Ready uses files, shell, network, clock, random, secrets {
   const bound = boundStarted()
+  const result = readyWithin(machine, maxSeconds, bound)
+  boundFinished(bound)
+  return result
+}
+
+door function boundFinished(token: int) {
+  bounds.delete(token)
+}
+
+function readyWithin(machine: Machine, maxSeconds: int, bound: int): Ready uses files, shell, network, clock, random, secrets {
   const stopped = (): bool => boundOver(bound)
   const quiet: computeTransport.RunInput = { cwd: null, inputFile: null, outputFile: null }
   if (machine.target.startsWith("box:")) {
@@ -706,24 +719,42 @@ function setUpCi(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next uses 
 door function agentStarted(args: string[], repo: string, ask: llmHost.LlmHostAsk): int uses files, shell, network, clock, random, secrets, screen {
   agentRuns += 1
   const run = agentRuns
+  launches.set(run, { runner: "", tail: "", ended: false, read: false })
   jobs.kept(spawn agentRun(run, args, repo, ask))
   return run
 }
 
 door function agentLeased(run: int, runner: string) {
-  agentRunners.set(run, runner)
+  const held = launches.get(run)
+  if (held != null) {
+    launches.set(run, { ...held, runner })
+  }
 }
 
-door function agentFinished(run: int) {
-  agentEnded.set(run, true)
+door function agentFinished(run: int, tail: string): string {
+  const held = launches.get(run)
+  if (held == null) {
+    return ""
+  }
+  if (held.read) {
+    launches.delete(run)
+  } else {
+    launches.set(run, { ...held, ended: true, tail })
+  }
+  return held.runner
 }
 
-door function agentRunner(run: int): string {
-  return agentRunners.get(run) ?? ""
-}
-
-door function agentDone(run: int): bool {
-  return agentEnded.has(run)
+door function takeLaunch(run: int): Launch | null {
+  const held = launches.get(run)
+  if (held == null || !held.ended && held.runner == "") {
+    return null
+  }
+  if (held.ended) {
+    launches.delete(run)
+  } else {
+    launches.set(run, { ...held, read: true })
+  }
+  return held
 }
 
 function agentRun(run: int, args: string[], repo: string, ask: llmHost.LlmHostAsk) uses files, shell, network, clock, random, secrets, screen {
@@ -738,22 +769,10 @@ function agentRun(run: int, args: string[], repo: string, ask: llmHost.LlmHostAs
       agentLeased(run, runner)
     }
   } })
-  const runner = agentRunner(run)
+  const runner = agentFinished(run, lines.slice(-3).join(" \u{b7} "))
   if (runner != "") {
     focusedConnector.sendNotice(systemNotice.reminder(cloudWords.agentEnded(runner, lines.at(-1) ?? "no closing line")), clock.now())
   }
-  agentLines(run, lines.slice(-3).join(" \u{b7} "))
-  agentFinished(run)
-}
-
-let agentTails: Map<int, string> = new Map()
-
-door function agentLines(run: int, tail: string) {
-  agentTails.set(run, tail)
-}
-
-door function agentTail(run: int): string {
-  return agentTails.get(run) ?? ""
 }
 
 function startAgent(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next uses files, shell, network, clock, random, screen, secrets {
@@ -822,12 +841,14 @@ function startAgent(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next us
   }
   args.push("--", task)
   const run = agentStarted(args, repo, ask)
-  while (agentRunner(run) == "" && !agentDone(run)) {
+  let launch = takeLaunch(run)
+  while (launch == null) {
     clock.sleep(100)
+    launch = takeLaunch(run)
   }
-  const id = agentRunner(run)
+  const id = launch.runner
   if (id == "") {
-    const tail = agentTail(run)
+    const tail = launch.tail
     return { result: null, note: tail != "" ? tail : "Nothing was started." }
   }
   focusedConnector.sendNotice(systemNotice.reminder(cloudWords.agentStarted(id, machine.target)), clock.now())

@@ -285,7 +285,11 @@ function parsedPost(raw: string | null): Parsed fails Unfit {
   if (kind.string == "answer" && replyTo == null) {
     fail Unfit { reason: REPLY_REFUSAL }
   }
-  return { key: key.string, kind: kind.string, text, about, mentions, replyTo, corrects }
+  const addressed = boardStore.unique(mentions.concat(boardStore.namesIn(text)))
+  if (addressed.length > CLOUD_MENTIONS_MAX) {
+    fail Unfit { reason: `A cloud post may carry at most ${CLOUD_MENTIONS_MAX} mentions; nothing was posted.` }
+  }
+  return { key: key.string, kind: kind.string, text, about, mentions: addressed, replyTo, corrects }
 }
 
 function parsedRead(raw: string | null): string[] fails Unfit {

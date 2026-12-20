@@ -1,16 +1,38 @@
 const REPLY_TEXT_KEEP = 200
+const ANTHROPIC_KEY = regex.compile("sk-ant-[A-Za-z0-9_-]{8,}", "g")
+const PROJECT_KEY = regex.compile("sk-proj-[A-Za-z0-9_-]{8,}", "g")
+const ROUTER_KEY = regex.compile("sk-or-v1-[A-Za-z0-9_-]{8,}", "g")
+const OTHER_KEY = regex.compile("\\bsk-(?!ant-|proj-|or-v1-)[A-Za-z0-9_-]{12,}", "g")
+const BEARER = regex.compile("Bearer\\s+[A-Za-z0-9._~+/=-]{8,}", "g")
+const BASIC = regex.compile("Basic\\s+[A-Za-z0-9+/=]{8,}", "g")
+const WEB_TOKEN = regex.compile("\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}", "g")
+const CAPTURE_SECRET = regex.compile("^(?:authorization|proxy-authorization|x-api-key|x-goog-api-key|chatgpt-account-id|cookie|set-cookie|.*(?:[_-]api[_-]?key|[_-]auth[_-]?token|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|private[_-]?key|api[_-]?key|secret|password))$", "i")
+const BEARER_HEAD = regex.compile("^Bearer\\s+", "i")
+const BASIC_HEAD = regex.compile("^Basic\\s+", "i")
 
 type Rejected = { sent: string, url: string, headers: Map<string, json.Value>, response?: string }
+
+function scrubCredentials(text: string): string {
+  let out = regex.replace(ANTHROPIC_KEY, text, "sk-ant-***")
+  out = regex.replace(PROJECT_KEY, out, "sk-proj-***")
+  out = regex.replace(ROUTER_KEY, out, "sk-or-v1-***")
+  out = regex.replace(OTHER_KEY, out, "sk-***")
+  out = regex.replace(BEARER, out, "Bearer ***")
+  out = regex.replace(BASIC, out, "Basic ***")
+  return regex.replace(WEB_TOKEN, out, "eyJ***")
+}
+
+function redacted(key: string, text: string): string | null {
+  if (!regex.test(CAPTURE_SECRET, key)) {
+    return null
+  }
+  return regex.test(BEARER_HEAD, text) ? "Bearer ***" : regex.test(BASIC_HEAD, text) ? "Basic ***" : "[redacted]"
+}
 
 function rejection(sent: string, at: route.Origin, headers: Map<string, string>): Rejected {
   let safe: Map<string, json.Value> = new Map()
   for (const [name, value] of headers) {
-    const key = name.toLowerCase()
-    if (key == "authorization" || key == "proxy-authorization") {
-      safe.set(key, jsonvalue.text(value.toLowerCase().startsWith("bearer ") ? "Bearer ***" : value.toLowerCase().startsWith("basic ") ? "Basic ***" : "[redacted]"))
-    } else if (key == "chatgpt-account-id" || key == "x-api-key" || key == "cookie") {
-      safe.set(key, jsonvalue.text("[redacted]"))
-    }
+    safe.set(name, jsonvalue.text(redacted(name, value) ?? scrubCredentials(value)))
   }
   const port = at.port == (at.plain ? 80 : 443) ? "" : `:${at.port}`
   return { sent, headers: safe, url: `${at.plain ? "http" : "https"}://${at.host}${port}${at.path.split("?")[0]}` }

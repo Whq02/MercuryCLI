@@ -734,7 +734,7 @@ function isDapToolCatalogEnabled(cwd: string): bool uses files, shell {
 }
 
 let probing: Map<string, bool> = new Map()
-let inventory: Map<string, bool> = new Map()
+cache(64) let inventory: Map<string, bool> = new Map()
 
 door function availableOrProbing(cwd: string, path: string): bool uses files, shell {
   const key = `${cwd}\x00${path}`

@@ -188,10 +188,6 @@ function hide(h: int, bytes: int): int {
   return bytes
 }
 
-function register(h: int, shape: int): int {
-  return rt_list.push(h, rt_job.registry(h), shape)
-}
-
 function start(h: int, key: int): int {
   const data = rt_list.make(h, 0, 0)
   const text = rt_text.make(h, 128)
@@ -211,11 +207,22 @@ function bytes(h: int, data: int): int {
   return ptr - layout.TEXT
 }
 
+function shapeAt(arms: int, index: int): int {
+  return arms + load(arms + 8 + index * 8)
+}
+
 function ordinal(h: int, shape: int): int {
   const arms = rt_job.registry(h)
-  for (let i = 0; i < load(arms + layout.LENGTH); i += 1) {
-    if (rt_list.get(arms, i) == shape) {
-      return i + ARM
+  let low = 0
+  let high = load(arms)
+  while (low < high) {
+    const middle = (low + high) >> 1
+    const found = shapeAt(arms, middle)
+    if (found == shape) { return middle + ARM }
+    if (found < shape) {
+      low = middle + 1
+    } else {
+      high = middle
     }
   }
   return damaged()
@@ -349,10 +356,10 @@ function unpack(h: int, cursor: int, heap: int): int {
   }
   if (kind >= ARM) {
     const arms = rt_job.registry(h)
-    if (kind - ARM >= load(arms + layout.LENGTH)) {
+    if (kind - ARM >= load(arms)) {
       return damaged()
     }
-    const shape = rt_list.get(arms, kind - ARM)
+    const shape = shapeAt(arms, kind - ARM)
     const item = rt_record.make(h, shape)
     const made = load(shape) > 0 && load(shape + 8) == layout.CODE_KEY
     for (let i = 0; i < load(shape); i += 1) {

@@ -1,6 +1,21 @@
 const IDLE_NAP = 10
 const SETTLE_WINDOW_MS = 1000
 
+let waitingForWords = 0
+
+door function awaitWords(): int {
+  if (commandQueue.queuedOperatorLines().length != 0) return 0
+  waitingForWords = jobs.signal()
+  return waitingForWords
+}
+
+door function wordsArrived() {
+  if (waitingForWords != 0) {
+    jobs.wake(waitingForWords)
+    waitingForWords = 0
+  }
+}
+
 function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null uses files, clock, shell, screen, random {
   const live = runnerPorts.state()
   if (live.awaitingClaim || live.settling || live.wire && (live.inputClosed || !runnerRows.isArmed())) return null
@@ -86,25 +101,36 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
       if (live.inputClosed && live.queue.length == 0 && crew.names().length == 0) {
         idleRefresh.cancel()
         structuredIO.flush(p)
-        return 0
+        return live.wire && !runnerRows.completed() ? 1 : 0
       }
-      clock.sleep(IDLE_NAP)
+      const ticket = awaitWords()
+      if (ticket != 0) clock.wait(ticket, IDLE_NAP)
       continue
     }
     runnerRows.agentsWaiting(0, false, clock.now())
     settleAt = 0
+    const schema = next.kind == "input" ? next.schema : null
+    if (schema != null) {
+      structuredOutputCall.beginTurn(schema)
+      structuredOutput.registerStructuredOutputGuard(processState.getSessionId())
+    }
     runTurn(next)
+    if (schema != null) {
+      structuredOutput.releaseStructuredOutputGuard(processState.getSessionId())
+      structuredOutputCall.beginTurn(null)
+    }
     structuredIO.flush(p)
   }
   return 0
 }
 
 function queueRows() uses files, shell, screen, clock, random {
+  const pending = commandQueue.takeQueueOperations()
+  if (pending.length == 0) return
   const record = runnerPorts.state().record
-  for (const queueOp of commandQueue.takeQueueOperations()) {
-    if (record != "") {
-      transcriptsWriter.recordQueueOperation(record, queueOp)
-    }
+  if (record == "") return
+  for (const queueOp of pending) {
+    transcriptsWriter.recordQueueOperation(record, queueOp)
   }
 }
 
@@ -115,12 +141,12 @@ function nextUp(): runnerPorts.Queued | null uses clock {
     const line = commandQueue.dequeueOperatorLine(clock.now())
     if (line != null) {
       let item = inputDoor.queuedWords(line)
-      if (line.value.mode == "prompt" && line.localCommand != true && !commandQueue.isSlashCommand(line)) {
+      if (line.value.mode == "prompt" && line.schema == null && line.localCommand != true && !commandQueue.isSlashCommand(line)) {
         let ids: string[] = item.id == "" ? [] : [item.id]
         let inputs: json.Value[] = [entryCodec.value({ id: item.id, text: item.input.text })]
         for (let i = 1; i < words.length; i += 1) {
           const after = words[i]
-          if (after.value.mode != "prompt" || after.localCommand == true || commandQueue.isSlashCommand(after) || after.workload != line.workload || after.isMeta != line.isMeta || (waiting.length > 0 && (after.sentAt ?? 0) > waiting[0].at)) break
+          if (after.value.mode != "prompt" || after.schema != null || after.localCommand == true || commandQueue.isSlashCommand(after) || after.workload != line.workload || after.isMeta != line.isMeta || (waiting.length > 0 && (after.sentAt ?? 0) > waiting[0].at)) break
           const taken = commandQueue.dequeueOperatorLine(clock.now())
           if (taken == null) break
           const joined = inputDoor.queuedWords(taken)
@@ -200,9 +226,6 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
       runnerRows.noticed("warning", briefWarning, "", clock.now())
     }
   }
-  if (input?.mode == "prompt") {
-    fileHistory.fileHistoryMakeSnapshot(item.id != "" ? item.id : turnId)
-  }
   const first = item.parts.at(0)
   const directTool = input?.mode == "prompt" && (line == "/tool" || line.startsWith("/tool ")) && item.parts.length == 1 && first != null && first.kind == "text"
   let asked: dialog.Part[] = directTool ? [] : item.parts
@@ -223,6 +246,9 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
     if (chatting.prompted.length > 0) {
       asked = processSlashCommand.promptParts(chatting.prompted, [])
     }
+  }
+  if (input?.mode == "prompt") {
+    fileHistory.fileHistoryMakeSnapshot(item.id != "" ? item.id : turnId)
   }
   if (input != null) {
     lineage.asked(line, clock.now())

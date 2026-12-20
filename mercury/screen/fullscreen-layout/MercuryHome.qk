@@ -8,8 +8,8 @@ function idle(): HomeFacts {
 
 const READ_STALE_NS = 10000000000
 
-let held: Map<string, HomeFacts> = new Map()
-let projects: Map<string, HomeFacts> = new Map()
+cache(16) let held: Map<string, HomeFacts> = new Map()
+cache(16) let projects: Map<string, HomeFacts> = new Map()
 
 let reading: Map<string, int> = new Map()
 

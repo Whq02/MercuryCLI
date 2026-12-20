@@ -464,7 +464,11 @@ function stopped(request: dialog.Request): bool uses screen {
   return crew.halted(request.seat ?? "") || relayServer.dropped(request.relayCall ?? 0)
 }
 
-function notice(fault: dialog.Fault, waitMs: int, attempt: int, total: int, show: bool, request: dialog.Request) uses screen, clock, network, files, shell {
+function notice(original: dialog.Fault, waitMs: int, attempt: int, total: int, show: bool, request: dialog.Request, message?: string) uses screen, clock, network, files, shell {
+  let fault = original
+  if (message != null) {
+    fault.message = message
+  }
   const event: dialog.Event = { kind: "retry", index: attempt, id: "", name: "", text: "", usage: null, fault, retry: { attempt, total, waitMs } }
   const relayed = request.relayCall
   if (relayed != null) {
@@ -515,9 +519,9 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
   let attempt = 1
   while (true) {
     const attemptStartedAtMs = clock.now()
-    const reply = passed(target, asking, show, account, typed, road, attempt)
+    let reply = passed(target, asking, show, account, typed, road, attempt)
     apiCallLogging.logAPIDuration(attemptStartedAtMs, startedAtMs)
-    const fault = reply.fault
+    let fault = reply.fault
     if (fault != null && fault.kind == "transport" && fault.status == null) {
       transportEvidence.recordTransportFailure(fault, clock.now())
     }
@@ -545,7 +549,9 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
         attempt += 1
         continue
       }
-      return { ...reply, fault: { ...fault, said: (fault.said ?? fault.message) + recovery.suffix } }
+      fault.said = (fault.said ?? fault.message) + recovery.suffix
+      reply.fault = fault
+      return reply
     }
     const policy = retryRoad.policy(target, fault, clock.now())
     if (policy.disposition == "billing") {
@@ -561,9 +567,12 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       let ladder = reconnect ?? reconnectLadder.openReconnectLadder(now, outage, capMs < recoveryBudget.UNBOUNDED ? capMs - (now - waitStartedAtMs) : capMs)
       const step = reconnectLadder.nextReconnect(ladder, outage, now)
       reconnect = ladder
-      notice({ ...fault, message: recoveryBudget.outageWaitWords(step) }, step.waitMs, step.reconnect, step.of, show, request)
+      notice(fault, step.waitMs, step.reconnect, step.of, show, request, recoveryBudget.outageWaitWords(step))
       if (step.waitMs <= 0) {
-        return { ...reply, fault: { ...fault, kind: "outage", message: reconnectLadder.reconnectBudgetSpentWords(ladder, now) } }
+        fault.kind = "outage"
+        fault.message = reconnectLadder.reconnectBudgetSpentWords(ladder, now)
+        reply.fault = fault
+        return reply
       }
       if (!paused(step.waitMs, request)) {
         return reply
@@ -586,17 +595,18 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       const promptTokens = streamIdleBudget.estimateRequestTokens(request)
       if (silent && !sawFirstEvent && !preEventReissued) {
         preEventReissued = true
-        notice({ ...fault, message: `${preEventSilenceWords(fault, model, idleMs, promptTokens)}; reissuing the stream` }, 0, 1, 2, show, request)
+        notice(fault, 0, 1, 2, show, request, `${preEventSilenceWords(fault, model, idleMs, promptTokens)}; reissuing the stream`)
         continue
       }
       if (fault.code == "read-failed" && !cutReissued) {
         cutReissued = true
-        notice({ ...fault, message: `${transportEvidence.transportCutWords("Anthropic", fault)}; the request was sent again on a fresh connection (reissue 1 of 1)` }, 0, 1, 1, show, request)
+        notice(fault, 0, 1, 1, show, request, `${transportEvidence.transportCutWords("Anthropic", fault)}; the request was sent again on a fresh connection (reissue 1 of 1)`)
         continue
       }
       const asked = asking.maxOutput == 0 ? wireParams.getMaxOutputTokensForModel(target.model) : asking.maxOutput
-      asking = { ...asking, oneShot: true, maxOutput: min(asked, MAX_NON_STREAMING_TOKENS) }
-      notice({ ...fault, message: oneShotNoticeWords(fault, sawFirstEvent, cutReissued, model, idleMs, promptTokens) }, 0, 1, 1, show, request)
+      asking.oneShot = true
+      asking.maxOutput = min(asked, MAX_NON_STREAMING_TOKENS)
+      notice(fault, 0, 1, 1, show, request, oneShotNoticeWords(fault, sawFirstEvent, cutReissued, model, idleMs, promptTokens))
       continue
     }
     if (fault.kind == "cut_off" && (fault.status ?? 0) == 0 && (target.wire == "anthropic" ? nothingSettled : reply.id == null)) {
@@ -612,9 +622,11 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
         const step = streamFaultPolicy.nextStreamCutStep(ladder, bounded ? capMs - (clock.now() - waitStartedAtMs) : capMs, bounded, spread())
         afterHeaders = ladder
         if (step == null) {
-          return { ...reply, fault: { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${streamIdleBudget.streamReconnectSpentLine(provider, silentMs)}` } }
+          fault.message = `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${streamIdleBudget.streamReconnectSpentLine(provider, silentMs)}`
+          reply.fault = fault
+          return reply
         }
-        notice({ ...fault, message: streamIdleBudget.streamReconnectingLine(step.attempt, step.of, silentMs) }, step.waitMs, step.attempt, step.of, show, request)
+        notice(fault, step.waitMs, step.attempt, step.of, show, request, streamIdleBudget.streamReconnectingLine(step.attempt, step.of, silentMs))
         if (!paused(step.waitMs, request)) {
           return reply
         }
@@ -623,10 +635,12 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       emptyStreamEnds += 1
       hadInvisible = hadInvisible || sawFirstEvent
       if (emptyStreamEnds >= emptyStreamRetry.EMPTY_STREAM_TRIES) {
-        return { ...reply, fault: { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${emptyStreamRetry.emptyStreamSpentWords(provider, clock.now() - startedAtMs, emptyStreamRetry.EMPTY_STREAM_TRIES, hadInvisible)} \u{2014} ${emptyStreamRetry.EMPTY_CLOSE_DETAIL}; try again shortly` } }
+        fault.message = `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${emptyStreamRetry.emptyStreamSpentWords(provider, clock.now() - startedAtMs, emptyStreamRetry.EMPTY_STREAM_TRIES, hadInvisible)} \u{2014} ${emptyStreamRetry.EMPTY_CLOSE_DETAIL}; try again shortly`
+        reply.fault = fault
+        return reply
       }
       const emptyWaitMs = emptyStreamRetry.emptyStreamRetryWaitMs(spread())
-      notice({ ...fault, message: emptyStreamRetry.emptyStreamEndWords(provider, emptyStreamRetry.EMPTY_CLOSE_DETAIL, sawFirstEvent) }, emptyWaitMs, emptyStreamEnds + 1, emptyStreamRetry.EMPTY_STREAM_TRIES, show, request)
+      notice(fault, emptyWaitMs, emptyStreamEnds + 1, emptyStreamRetry.EMPTY_STREAM_TRIES, show, request, emptyStreamRetry.emptyStreamEndWords(provider, emptyStreamRetry.EMPTY_CLOSE_DETAIL, sawFirstEvent))
       if (!paused(emptyWaitMs, request)) {
         return reply
       }
@@ -674,7 +688,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       if (target.family == "openai" && attempt < openaiFaults.OPENAI_MAX_ATTEMPTS && !window) {
         const served = faultReissue.reissueAtServedEffort(target.model, asking.effort, asking.effortAsked ?? "", fault, road.kind == "chatgpt" ? "chatgpt-subscription" : "api-key", now)
         if (served != null) {
-          asking = { ...asking, effort: served }
+          asking.effort = served
           const reissueMs = max(openaiFaults.openaiRetryDelayMs(attempt), max(asked, 0))
           notice(fault, reissueMs, attempt, 1, show, request)
           if (!paused(reissueMs, request)) {
@@ -720,13 +734,19 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       }
       if (target.family != "openai") {
         const spent = busy
-        return spent != null && busyRetry.takesBusyLadder(fault) ? { ...reply, fault: { ...fault, busy: { waits: spent.waitsMs.length, busyMs: now - spent.startedAtMs } } } : reply
+        if (spent != null && busyRetry.takesBusyLadder(fault)) {
+          fault.busy = { waits: spent.waitsMs.length, busyMs: now - spent.startedAtMs }
+          reply.fault = fault
+        }
+        return reply
       }
       const subscription = road.kind == "chatgpt"
       const label = prepareTurn.sourceOf(subscription, typed != null).label
       const line = (fault.status ?? 0) == 429 ? usageLimitWords(fault, label, request.model, subscription ? "chatgpt-subscription" : "api-key") : openaiCallModel.refusalWords(fault, label, subscription)
       const stayed = busy
-      return { ...reply, fault: { ...fault, message: stayed != null && busyRetry.takesBusyLadder(fault) ? openaiCallModel.busyPrefix("OpenAI", line, stayed.waitsMs.length, now - stayed.startedAtMs) : line } }
+      fault.message = stayed != null && busyRetry.takesBusyLadder(fault) ? openaiCallModel.busyPrefix("OpenAI", line, stayed.waitsMs.length, now - stayed.startedAtMs) : line
+      reply.fault = fault
+      return reply
     }
     const overloaded = policy.busy
     if (overloaded) {
@@ -743,9 +763,17 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       busy = ladder
       if (step == null) {
         if (consecutive529Errors >= MAX_CONSECUTIVE_529_ERRORS) {
-          return { ...reply, fault: { ...fault, message: prompts.REPEATED_529_ERROR_MESSAGE } }
+          fault.wire = null
+          fault.retryable = false
+          fault.message = prompts.REPEATED_529_ERROR_MESSAGE
+          reply.fault = fault
+          return reply
         }
-        return target.family == "local" || target.family == "openai-compat" || target.family == "qwen" ? { ...reply, fault: { ...fault, busy: { waits: ladder.waitsMs.length, busyMs: clock.now() - ladder.startedAtMs } } } : reply
+        if (target.family == "local" || target.family == "openai-compat" || target.family == "qwen") {
+          fault.busy = { waits: ladder.waitsMs.length, busyMs: clock.now() - ladder.startedAtMs }
+          reply.fault = fault
+        }
+        return reply
       }
       if (!step.quiet || show && runnerRows.isArmed()) {
         notice(fault, step.waitMs, step.attempt, step.total, show, request)
@@ -765,7 +793,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       if (available < outputFit.OUTPUT_FIT_FLOOR_TOKENS) {
         return reply
       }
-      asking = { ...asking, maxOutput: max(outputFit.OUTPUT_FIT_FLOOR_TOKENS, available) }
+      asking.maxOutput = max(outputFit.OUTPUT_FIT_FLOOR_TOKENS, available)
       attempt += 1
       continue
     }

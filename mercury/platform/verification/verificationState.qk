@@ -403,7 +403,9 @@ type CheckProgress = { outstanding: checkCoverage.CheckObservation[], latest: La
 
 type VerificationSnapshot = { state: checkCoverage.VerificationState, detail: string, receipt: EvidenceReceipt, latest: LatestCheck | null, outstanding: checkCoverage.CheckObservation[] }
 
-type OwnerVerification = { mutationSeq: int, lastMutationAt: int | null, sessionRecords: EvidenceRecord[], progress: CheckProgress | null, persistedLoaded: bool, pendingUnknownMutation: bool }
+type ReadCoverage = { ranges: seenLines.SeenRange[], totalLines: int }
+
+type OwnerVerification = { pendingReads: Map<string, ReadCoverage>, mutationSeq: int, lastMutationAt: int | null, sessionRecords: EvidenceRecord[], progress: CheckProgress | null, persistedLoaded: bool, pendingUnknownMutation: bool }
 
 type SavedEvidence = { schema: int, records: EvidenceRecord[], progress?: CheckProgress }
 
@@ -417,8 +419,8 @@ type VerificationSubscriber = () => void uses files, shell, clock, random, scree
 
 type EvidenceRecordedSubscriber = (owner: string, record: EvidenceRecord, cwd: string, step: checkCoverage.CheckObservation) => void uses files, shell, network, clock, random, screen, secrets fails shell.NotStarted
 
-let ownerStates: Map<string, OwnerVerification> = new Map()
-let verificationSubscribers: VerificationSubscriber[] = []
+growing(ownerStates, ownerStates[].progress.outstanding, ownerStates[].pendingReads) with ownerVerificationTargets let ownerStates: Map<string, OwnerVerification> = new Map()
+growing with subscriptions let verificationSubscribers: VerificationSubscriber[] = []
 let evidenceSubscribers: EvidenceRecordedSubscriber[] = []
 let verifiableCache: Map<string, Verifiable> = new Map()
 
@@ -427,7 +429,7 @@ door function peekOwnerState(owner: string): OwnerVerification | null {
 }
 
 door function ownerState(owner: string): OwnerVerification {
-  return ownerStates.get(owner) ?? { mutationSeq: 0, lastMutationAt: null, sessionRecords: [], progress: null, persistedLoaded: false, pendingUnknownMutation: false }
+  return ownerStates.get(owner) ?? { pendingReads: new Map(), mutationSeq: 0, lastMutationAt: null, sessionRecords: [], progress: null, persistedLoaded: false, pendingUnknownMutation: false }
 }
 
 door function keepOwnerState(owner: string, state: OwnerVerification) {
@@ -602,10 +604,63 @@ function markMutation(owner: string | null, changedPaths: string[] | null, cwd: 
   state.lastMutationAt = clock.now()
   if (changedPaths == null || changedPaths.length == 0) {
     state.pendingUnknownMutation = true
+  } else {
+    for (const path of changedPaths) {
+      const key = fileStateCache.cacheKey(filesPath.expandPath(path, cwd ?? filesCwd.getCwd("")))
+      state.pendingReads.set(key, { ranges: [], totalLines: 0 })
+    }
   }
   keepOwnerState(who, state)
   forgetMeasured(cwd)
   notify()
+}
+
+function missingLines(read: ReadCoverage): seenLines.SeenRange[] {
+  let missing: seenLines.SeenRange[] = []
+  let start = 1
+  for (const range of read.ranges) {
+    if (range.start > start) missing.push({ start, end: range.start - 1 })
+    start = range.end + 1
+  }
+  if (start <= read.totalLines) missing.push({ start, end: read.totalLines })
+  return missing
+}
+
+function unreadChanges(owner: string, root: string): string[] uses files {
+  const state = peekOwnerState(owner)
+  let unread: string[] = []
+  if (state == null) return unread
+  for (const path of state.pendingReads.keys()) {
+    const read = state.pendingReads.get(path)
+    if (read == null) continue
+    const missing = missingLines(read)
+    const spans = missing.map(seenLines.spellRange).join(", ")
+    const label = filesPath.toRelativePath(path, root)
+    unread.push(spans == "" ? label : `${label} lines ${spans}`)
+  }
+  return unread
+}
+
+function observeRead(seat: string, path: string, read: ReadCoverage) uses files, shell, clock, random, screen, network, secrets {
+  if (!verifyEvidenceEnabled()) return
+  const owner = resolveOwner.processOwnerForLane(seat)
+  let state = peekOwnerState(owner)
+  if (state == null || state.pendingUnknownMutation || state.pendingReads.size == 0) return
+  const key = fileStateCache.cacheKey(path)
+  const prior = state.pendingReads.get(key)
+  if (prior == null) return
+  const cwd = filesCwd.getCwd(seat)
+  if (workspaceVerifiable(cwd, owner)) return
+  const current: ReadCoverage = { ...read, ranges: seenLines.coalesce(prior.ranges.concat(read.ranges)) }
+  if (missingLines(current).length == 0) {
+    state.pendingReads.delete(key)
+  } else {
+    state.pendingReads.set(key, current)
+  }
+  keepOwnerState(owner, state)
+  if (state.pendingReads.size == 0) {
+    recordEvidence(cwd, "(read-back)", true, { scope: "read-back", coverage: "changed files read back (no verification machinery in this workspace)" }, owner, null)
+  }
 }
 
 function verifyEvidenceEnabled(): bool uses shell {
@@ -1144,7 +1199,10 @@ function recordEvidence(cwd: string, command: string, ok: bool, cls: VerifyClass
   if (start != null) {
     record.startedAt = start.startedAt
   }
-  state.pendingUnknownMutation = false
+  if (record.seq == state.mutationSeq) {
+    state.pendingUnknownMutation = false
+    state.pendingReads = new Map()
+  }
   state.sessionRecords.push(record)
   if (state.sessionRecords.length > MAX_RECORDS) {
     state.sessionRecords = state.sessionRecords.slice(state.sessionRecords.length - MAX_RECORDS)

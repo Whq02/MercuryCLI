@@ -38,8 +38,22 @@ function watchDirectory(root: string, recursive: bool): WatchedRoot uses files f
   return { watch: files.watch(resolveWatchRoot(root), recursive), root }
 }
 
+let limitReached = false
+
+door function watchLimitReached(): bool {
+  return limitReached
+}
+
+door function noteLimit(changes: rt_fileops.Change[]): rt_fileops.Change[] {
+  const kept = changes.filter(change => change.name.length == 0 || change.name.charCodeAt(0) != 1)
+  if (kept.length != changes.length) {
+    limitReached = true
+  }
+  return kept
+}
+
 function readWatch(w: WatchedRoot, limitMs: int): WatchRead uses files, clock {
-  const changes = files.changes(w.watch, limitMs)
+  const changes = noteLimit(files.changes(w.watch, limitMs))
   if (files.system() == "windows" && !folders.exists(w.root)) {
     files.unwatch(w.watch)
     return { gone: true, changes: [] }

@@ -132,7 +132,7 @@ type ListRoad = { url: string, headers: Map<string, string> }
 
 type Listed = { models: Live[], tally: int, error: string, status: int, unread?: bool, said?: string }
 
-let lives: Map<string, Live[]> = new Map()
+cache(16) let lives: Map<string, Live[]> = new Map()
 
 function fetchLiveWith(lane: string, typed: string | null): Listed uses files, shell, network, secrets {
   return fetchLiveOn(lane, typed, null)

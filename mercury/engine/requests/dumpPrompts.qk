@@ -1,11 +1,3 @@
-const ANTHROPIC_KEY = regex.compile("sk-ant-[A-Za-z0-9_-]{8,}", "g")
-const PROJECT_KEY = regex.compile("sk-proj-[A-Za-z0-9_-]{8,}", "g")
-const ROUTER_KEY = regex.compile("sk-or-v1-[A-Za-z0-9_-]{8,}", "g")
-const OTHER_KEY = regex.compile("\\bsk-(?!ant-|proj-|or-v1-)[A-Za-z0-9_-]{12,}", "g")
-const BEARER = regex.compile("Bearer\\s+[A-Za-z0-9._~+/=-]{8,}", "g")
-const BASIC = regex.compile("Basic\\s+[A-Za-z0-9+/=]{8,}", "g")
-const WEB_TOKEN = regex.compile("\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}", "g")
-
 type WireDumpResponse = {
   status: int,
   ms: int,
@@ -26,16 +18,6 @@ let wireSeq = 0
 function wireDumpDir(): string | null uses shell {
   const raw = (flagRegistry.flagEnv("MERCURY_WIRE_DUMP") ?? "").trim()
   return raw == "" ? null : raw
-}
-
-function scrubCredentials(text: string): string {
-  let out = regex.replace(ANTHROPIC_KEY, text, "sk-ant-***")
-  out = regex.replace(PROJECT_KEY, out, "sk-proj-***")
-  out = regex.replace(ROUTER_KEY, out, "sk-or-v1-***")
-  out = regex.replace(OTHER_KEY, out, "sk-***")
-  out = regex.replace(BEARER, out, "Bearer ***")
-  out = regex.replace(BASIC, out, "Basic ***")
-  return regex.replace(WEB_TOKEN, out, "eyJ***")
 }
 
 function responseOf(r: wireDumpReader.WireReader, fault: dialog.Fault | null, now: int): WireDumpResponse {
@@ -80,7 +62,7 @@ function appendWireRow(dir: string, row: string) uses files, shell, random {
 
 function recordWireRequest(dir: string, r: wireDumpReader.WireReader, fault: dialog.Fault | null, now: int) uses files, shell, random {
   const seq = nextWireSeq()
-  let parsed = wirecore.parse(scrubCredentials(r.sent))
+  let parsed = wirecore.parse(wireDumpReader.scrubCredentials(r.sent))
   if (parsed == null) {
     let marker: Map<string, json.Value> = new Map()
     marker.set("unparseable", { kind: "bool", bool: true })
@@ -91,7 +73,6 @@ function recordWireRequest(dir: string, r: wireDumpReader.WireReader, fault: dia
   appendWireRow(dir, json.stringify(row))
 }
 
-const CAPTURE_SECRET = regex.compile("^(?:authorization|proxy-authorization|x-api-key|x-goog-api-key|chatgpt-account-id|cookie|set-cookie|.*(?:[_-]api[_-]?key|[_-]auth[_-]?token|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|private[_-]?key|api[_-]?key|secret|password))$", "i")
 const CAPTURE_NAME = regex.compile("^openai-[0-9]{3}-[0-9]+-[0-9]+[.]json$", "")
 const CAPTURE_BYTES = 48 * 1024
 let captureSequence = 0
@@ -128,9 +109,9 @@ function captureSlice(s: string, start: int, end: int): string {
 }
 
 function captureText(text: string, path: string, key: string, mut notes: json.Value[]): string {
-  if (regex.test(CAPTURE_SECRET, key)) {
-    const prefix = text.slice(0, 7).toLowerCase()
-    return prefix == "bearer " ? "Bearer ***" : prefix.startsWith("basic ") ? "Basic ***" : "[redacted]"
+  const secret = wireDumpReader.redacted(key, text)
+  if (secret != null) {
+    return secret
   }
   const blob = key == "encrypted_content" || key == "file_data" || (key == "image_url" && text.startsWith("data:"))
   const chars = captureUnits(text)
@@ -138,7 +119,7 @@ function captureText(text: string, path: string, key: string, mut notes: json.Va
   if (text.length > 16384 && key != "instructions" && notes.length < 16) {
     notes.push(jsonvalue.map(new Map([["path", jsonvalue.text(path)], ["kind", jsonvalue.text("oversized-part")], ["detail", jsonvalue.text(detail)]])))
   }
-  const safe = scrubCredentials(text)
+  const safe = wireDumpReader.scrubCredentials(text)
   const length = captureUnits(safe)
   if (blob) {
     return length <= 48 ? safe : `${captureSlice(safe, 0, 48)}… [truncated: ${detail}]`
@@ -259,18 +240,19 @@ function captureRejectedOpenaiRequest(capture: wireDumpReader.Rejected, fault: d
   const file = paths.join(filesPath.style(), dir, `openai-${status}-${now}-${nextCapture()}.json`)
   let notes: json.Value[] = []
   const shaped = captureShape(request, "request", "request", 0, notes)
+  const headers = capture.headers.size > 0 ? captureShape(jsonvalue.map(capture.headers), "headers", "headers", 0, notes) : null
   const reply = captureShape(wirecore.parse(capture.response), "responseBody", "responseBody", 0, notes)
   let record: Map<string, json.Value> = new Map()
   record.set("status", jsonvalue.number(status))
   record.set("at", jsonvalue.number(now))
   record.set("sessionId", jsonvalue.text(sid))
-  record.set("url", jsonvalue.text(scrubCredentials(capture.url)))
+  record.set("url", jsonvalue.text(wireDumpReader.scrubCredentials(capture.url)))
   record.set("requestBytes", jsonvalue.number(capture.sent.length))
   if (notes.length > 0) {
     record.set("anomalies", { kind: "list", list: notes })
   }
-  if (capture.headers.size > 0) {
-    record.set("headers", jsonvalue.map(capture.headers))
+  if (headers != null) {
+    record.set("headers", headers)
   }
   if (reply != null) {
     record.set("responseBody", reply)

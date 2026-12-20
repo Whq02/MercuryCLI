@@ -1,4 +1,4 @@
-type InputItem = { kind: "input", input: operatorInput.Input, id: string, parts: dialog.Part[], priority: string, at: int, ids?: string[] }
+type InputItem = { kind: "input", input: operatorInput.Input, id: string, parts: dialog.Part[], priority: string, at: int, ids?: string[], schema?: json.Value }
 
 type NotificationItem = { kind: "notification", notices: systemNotice.Notice[], id: string, parts: dialog.Part[], priority: string, at: int }
 
@@ -40,7 +40,7 @@ type Live = {
   wire: bool,
 }
 
-let live: Live = {
+growing(live.received) with receivedMessages let live: Live = {
   peer: 0,
   sessionId: "",
   awaitingClaim: true,
@@ -212,6 +212,10 @@ door function dequeue(): Queued | null {
   const next = live.queue[0]
   live.queue = live.queue.slice(1)
   return next
+}
+
+door function currentTurnId(): string {
+  return live.turnId
 }
 
 door function flying(turnId: string) {

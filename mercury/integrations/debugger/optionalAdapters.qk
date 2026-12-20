@@ -179,7 +179,11 @@ function optionalAdapterPlan(key: string): OptionalAdapterPlan | null uses files
     const entry = windows && ["codelldb", "typescript", "go", "dotnet"].includes(key) ? `${pin.entry}.exe` : windows && key == "node" ? "node.exe" : windows && key == "python" ? "python.exe" : pin.entry
     const style = filesPath.style()
     const licenseFiles = key == "node" && platform.startsWith("linux-") ? pin.licenseFiles.concat(NODE_LIBRARY_LICENSES) : pin.licenseFiles
-    return { key, title: pin.title, version, licenseFiles, licenseText: pin.licenseText, home, platform, destination: paths.join(style, paths.join(style, paths.join(style, home, "vendor"), key), `${version}-${platform}`), entry, hosts: pin.hosts, bytes, sha256: digests.length == 1 ? digests[0] : hash.sha256Hex(digests.join("\n")), assets }
+    const plan: OptionalAdapterPlan = { key, title: pin.title, version, licenseFiles, licenseText: pin.licenseText, home, platform, destination: paths.join(style, paths.join(style, paths.join(style, home, "vendor"), key), `${version}-${platform}`), entry, hosts: pin.hosts, bytes, sha256: digests.length == 1 ? digests[0] : hash.sha256Hex(digests.join("\n")), assets }
+    const bin = paths.dirname(style, shell.program())
+    const installed = paths.join(style, paths.join(style, paths.join(style, bin, "vendor"), key), paths.basename(style, plan.destination))
+    const carried = { ...plan, destination: installed }
+    return installedEntry(carried) == null ? plan : carried
   }
   return null
 }
@@ -210,6 +214,10 @@ function installedOptionalAdapter(key: string): string | null uses files, shell 
   if (plan == null) {
     return null
   }
+  return installedEntry(plan)
+}
+
+function installedEntry(plan: OptionalAdapterPlan): string | null uses files {
   const manifest = readManifest(plan.destination)
   if (manifest == null || manifest.sha256 != plan.sha256 || manifest.version != plan.version) {
     return null

@@ -18,7 +18,7 @@ type Past = {
   ledger: foldLedger.FoldLedger | null,
 }
 
-let toldDamaged: Set<string> = new Set()
+cache(256) let toldDamaged: Set<string> = new Set()
 
 door function firstTelling(record: string): bool {
   if (toldDamaged.has(record)) {
@@ -46,11 +46,21 @@ function empty(): Past {
   }
 }
 
+function recordText(record: string): string | null uses files fails files.NotFound | files.Denied {
+  if (!processState.isSessionPersistenceDisabled()) return files.notes(record)
+  try {
+    const view = files.notesFrom(record, 0)
+    return view.text
+  } catch (e: NotFound) {
+    return ""
+  }
+}
+
 function opened(record: string): string | null uses files, shell, screen, clock, random {
   let found: string | null = ""
   let text = ""
   try {
-    found = files.notes(record)
+    found = recordText(record)
   } catch (e: NotFound) {
     chat.say(`cannot open the record: the folder for ${record} does not exist`)
     return null
@@ -68,6 +78,7 @@ function opened(record: string): string | null uses files, shell, screen, clock,
     text = found
   }
   if (text == "") {
+    if (processState.isSessionPersistenceDisabled()) return ""
     if (!transcriptsWriter.keep(record, "{\"kind\":\"chat\"}")) {
       return null
     }
@@ -93,6 +104,18 @@ function begun(fields: Map<string, json.Value>): string {
   return json.stringify(entryCodec.value(note))
 }
 
+type ReadCursor = { read: Read, line: string, today: bool }
+
+cache(1) let cursors: Map<string, ReadCursor> = new Map()
+
+door function cursorOf(record: string): ReadCursor | null {
+  return cursors.get(record)
+}
+
+door function keepCursor(record: string, cursor: ReadCursor) {
+  cursors.set(record, cursor)
+}
+
 function read(record: string): Read | null uses files, shell, screen, clock, random {
   const text = opened(record)
   if (text == null) {
@@ -103,7 +126,15 @@ function read(record: string): Read | null uses files, shell, screen, clock, ran
   let today = false
   let at = 0
   let damaged = false
-  for (const each of text.split("\n")) {
+  const cursor = cursorOf(record)
+  if (cursor != null && text.startsWith(cursor.read.text)) {
+    read = { ...cursor.read, text }
+    at = cursor.read.text.length
+    if (at == text.length) return read
+    line = cursor.line
+    today = cursor.today
+  }
+  for (const each of text.slice(at).split("\n")) {
     const from = at
     at += each.length + 1
     if (each != "") {
@@ -149,6 +180,9 @@ function read(record: string): Read | null uses files, shell, screen, clock, ran
       }
     }
   }
+  if (!damaged && text.endsWith("\n")) {
+    keepCursor(record, { read, line, today })
+  }
   if (damaged && firstTelling(record)) {
     const decoded = transcriptDecode.decodeTranscriptBuffer(text)
     chat.say(decoded.refusal != "" ? `transcript refused on load: ${decoded.refusal} \u{2014} ${record} \u{b7} this session resumed WITHOUT its prior records (nothing was repaired)` : `transcript degraded on load: ${decoded.malformed.length} malformed, ${decoded.invalid.length} invalid of ${decoded.totalLines} line(s) \u{2014} ${record} \u{b7} the valid records loaded; nothing was repaired`)
@@ -187,7 +221,7 @@ function readPast(record: string): Past uses files fails files.NotFound | files.
   const view = resumeSnapshot.read(record, false)
   if (view != null) return view.result
   const empty = empty()
-  const text = files.notes(record)
+  const text = recordText(record)
   if (text == null) {
     return empty
   }

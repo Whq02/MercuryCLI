@@ -68,6 +68,10 @@ type RepeatedResult = { words: string, modelWords: string, earlier: string }
 
 let states: Map<string, LoopGuardState> = new Map()
 
+door function endTurn(key: string) {
+  states.delete(key)
+}
+
 function freshState(boundary: string): LoopGuardState {
   return {
     boundary,

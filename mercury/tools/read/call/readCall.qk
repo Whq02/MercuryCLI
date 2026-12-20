@@ -195,6 +195,9 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
     if (e.code == "ELOOP") {
       fail textLane.Failed { message: "ELOOP: too many symbolic links encountered, open '" + e.path + "'" }
     }
+    if (e.code == "ENAMETOOLONG") {
+      fail textLane.Failed { message: "ENAMETOOLONG: name too long, open '" + e.path + "'" }
+    }
   } catch (e: files.NotFound) {
   }
   const entry = fileStateCache.shown(seat, fullFilePath)
@@ -294,7 +297,7 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
     return pdfLane.readPdfLane(resolvedPath, keyPath, request, parsedRanges, seat, declared, model)
   }
   if (richTarget != null) {
-    const lane = richFormatLane.readRichFormatLane(resolvedPath, richTarget.subtarget, request, parsedRanges, seat, declared, richFormatLane.renderTarget(resolvedPath, richTarget))
+    const lane = richFormatLane.readRichFormatLane(resolvedPath, richTarget.subtarget, request, parsedRanges, seat, declared, richFormatLane.renderTarget(resolvedPath, richTarget, request, parsedRanges, declared, seat))
     return richTarget.subtarget != "" && lane.type == "text" ? { type: "text", file: lane.file, shown: { ...lane.shown, withoutProfileHint: true } } : lane
   }
   if (parsedRanges.length > 0) {
