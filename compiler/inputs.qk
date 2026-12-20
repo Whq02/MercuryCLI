@@ -130,6 +130,10 @@ function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>
       }
     }
   }
+  translate(t, given)
+  if (t.error != "") {
+    return
+  }
   for (let i = 0; i < t.files.length; i += 1) {
     const file = t.files[i]
     t.spaces.set(file.name, i)
@@ -242,6 +246,26 @@ function carried(data: string, pack: int): Unit[] {
     at += size + 1
   }
   return found
+}
+
+function translate(mut t: schema.Tree, given: Map<string, string>) uses files fails NotFound | Denied {
+  for (const b of wasmsource.bundled()) {
+    const mark = b.space + "."
+    let named = false
+    for (const file of t.files) {
+      named = named || file.supplied && file.name != b.space && file.text.indexOf(mark) >= 0
+    }
+    if (named && supplied(t, b.space) < 0) {
+      const held = given.get(b.path)
+      const text = wasmsource.source(held != null ? held : files.read(b.path), b)
+      if (text.startsWith("!")) {
+        const why = text.slice(1, text.length)
+        t.error = `${b.path}: ${why}`
+        return
+      }
+      add(t, { name: b.space, path: b.path, text: text, supplied: true })
+    }
+  }
 }
 
 function supplied(t: schema.Tree, name: string): int {

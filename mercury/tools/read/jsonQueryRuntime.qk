@@ -256,114 +256,133 @@ function failedRun(exhausted: bool, e: wasm.Trap): JsonQueryFailed {
 }
 
 function firstRun(mut e: jq.Engine, mut s: Source, mut p: Paged, expression: string, setting: jq.Setting, began: int, mut memory: int): Ran uses files, clock fails JsonQueryFailed {
-  let job = jq.start(e, expression, ["-c"], setting) catch (t: wasm.Trap) {
-    fail failedRun(false, t)
-  }
-  let given = ""
   let diagnostics = ""
   let diagnosticBytes = 0
   let exhausted = false
-  let status = 0
   let stopped = false
-  while (true) {
-    if (clock.now() - began > QUERY_BOUND_MS) {
-      fail JsonQueryFailed { message: readResultText.jsonQueryTooLong(QUERY_BOUND_MS / 60000), modelMessage: readResultText.jsonQueryTooLong(QUERY_BOUND_MS / 60000, true) }
-    }
-    const step = jq.next(job, given) catch (t: wasm.Trap) {
-      fail failedRun(exhausted, t)
-    }
-    given = ""
-    if (step.kind == "read") {
-      given = readSource(s, step.most)
-    } else if (step.kind == "write") {
-      if (step.channel == 1) {
-        const stop = p.framed ? framedOutput(p, step.bytes) : accept(p, step.bytes)
-        if (stop) {
-          stopped = true
-          break
-        }
-      } else {
-        if (step.bytes.includes("cannot allocate memory")) {
-          exhausted = true
-        }
-        diagnosticBytes += step.bytes.length
-        if (diagnostics.length < DIAGNOSTIC_ROOM) {
-          diagnostics += step.bytes.slice(0, DIAGNOSTIC_ROOM - diagnostics.length)
-        }
+  let late = false
+  let broken: JsonQueryFailed | null = null
+  const io: jq.Io = {
+    read: (most: int): string => {
+      late = late || clock.now() - began > QUERY_BOUND_MS
+      if (late || broken != null) {
+        return ""
       }
-    } else {
-      status = step.code
-      break
+      const given = readSource(s, most) catch (failed: JsonQueryFailed) {
+        broken = failed
+        ""
+      }
+      return given
+    },
+    write: (channel: int, bytes: string): bool => {
+      late = late || clock.now() - began > QUERY_BOUND_MS
+      if (late || broken != null) {
+        return true
+      }
+      if (channel == 1) {
+        if (!p.framed) {
+          stopped = accept(p, bytes)
+          return stopped
+        }
+        stopped = framedOutput(p, bytes) catch (failed: JsonQueryFailed) {
+          broken = failed
+          true
+        }
+        return stopped
+      }
+      if (bytes.includes("cannot allocate memory")) {
+        exhausted = true
+      }
+      diagnosticBytes += bytes.length
+      if (diagnostics.length < DIAGNOSTIC_ROOM) {
+        diagnostics += bytes.slice(0, DIAGNOSTIC_ROOM - diagnostics.length)
+      }
+      return false
     }
   }
-  memory = math.max(memory, jq.memoryBytes(job))
-  return { status, stopped, diagnostics: clean(diagnostics) + (diagnosticBytes > DIAGNOSTIC_ROOM ? "\n[diagnostic truncated]" : "") }
+  const outcome = jq.run(e, expression, ["-c"], setting, io) catch (t: wasm.Trap) {
+    fail failedRun(exhausted, t)
+  }
+  const failed = broken
+  if (failed != null) {
+    fail failed
+  }
+  if (late || clock.now() - began > QUERY_BOUND_MS) {
+    fail JsonQueryFailed { message: readResultText.jsonQueryTooLong(QUERY_BOUND_MS / 60000), modelMessage: readResultText.jsonQueryTooLong(QUERY_BOUND_MS / 60000, true) }
+  }
+  memory = math.max(memory, outcome.memory)
+  return { status: outcome.code, stopped, diagnostics: clean(diagnostics) + (diagnosticBytes > DIAGNOSTIC_ROOM ? "\n[diagnostic truncated]" : "") }
 }
 
-function renderRun(mut e: jq.Engine, input: string, expression: string, flags: string[], array: bool, setting: jq.Setting, began: int, mut memory: int, mut r: Rendered): Ran uses clock fails JsonQueryFailed {
-  let job = jq.start(e, expression, flags, setting) catch (t: wasm.Trap) {
-    fail failedRun(false, t)
-  }
-  let given = ""
+function renderRun(mut e: jq.Engine, input: string, expression: string, flags: string[], array: bool, setting: jq.Setting, began: int, mut memory: int, mut r: Rendered): Ran uses files, clock fails JsonQueryFailed {
   let at = 0
   let diagnostics = ""
   let diagnosticBytes = 0
   let exhausted = false
-  let status = 0
-  while (true) {
-    if (clock.now() - began > QUERY_BOUND_MS) {
-      fail JsonQueryFailed { message: readResultText.jsonQueryTooLong(QUERY_BOUND_MS / 60000), modelMessage: readResultText.jsonQueryTooLong(QUERY_BOUND_MS / 60000, true) }
-    }
-    const step = jq.next(job, given) catch (t: wasm.Trap) {
-      fail failedRun(exhausted, t)
-    }
-    given = ""
-    if (step.kind == "read") {
-      given = input.slice(at, at + math.min(math.max(step.most, 1), BLOCK))
+  let late = false
+  let bad = false
+  const io: jq.Io = {
+    read: (most: int): string => {
+      late = late || clock.now() - began > QUERY_BOUND_MS
+      if (late) {
+        return ""
+      }
+      const given = input.slice(at, at + math.min(math.max(most, 1), BLOCK))
       at += given.length
-    } else if (step.kind == "write") {
-      if (step.channel == 1) {
-        let bytes = step.bytes
-        if (array && r.counting) {
-          const end = bytes.indexOf("\n")
-          if (end < 0) {
-            r.countText += bytes
-            continue
-          }
-          r.countText += bytes.slice(0, end)
-          r.counting = false
-          const count = int(r.countText)
-          if (count == null || count < 0) {
-            fail JsonQueryFailed { message: readResultWords.JSON_QUERY_BAD_LENGTH.today, modelMessage: readResultWords.JSON_QUERY_BAD_LENGTH.text }
-          }
-          r.arrayCount = count
-          bytes = bytes.slice(end + 1)
-        }
-        if (bytes == "") {
-          continue
-        }
-        r.output += bytes
-        let newline = bytes.indexOf("\n")
-        while (newline >= 0) {
-          r.lines += 1
-          newline = bytes.indexOf("\n", newline + 1)
-        }
-      } else {
-        if (step.bytes.includes("cannot allocate memory")) {
+      return given
+    },
+    write: (channel: int, bytes: string): bool => {
+      late = late || clock.now() - began > QUERY_BOUND_MS
+      if (late || bad) {
+        return true
+      }
+      if (channel != 1) {
+        if (bytes.includes("cannot allocate memory")) {
           exhausted = true
         }
-        diagnosticBytes += step.bytes.length
+        diagnosticBytes += bytes.length
         if (diagnostics.length < DIAGNOSTIC_ROOM) {
-          diagnostics += step.bytes.slice(0, DIAGNOSTIC_ROOM - diagnostics.length)
+          diagnostics += bytes.slice(0, DIAGNOSTIC_ROOM - diagnostics.length)
         }
+        return false
       }
-    } else {
-      status = step.code
-      break
+      let shown = bytes
+      if (array && r.counting) {
+        const end = shown.indexOf("\n")
+        if (end < 0) {
+          r.countText += shown
+          return false
+        }
+        r.countText += shown.slice(0, end)
+        r.counting = false
+        const count = int(r.countText)
+        if (count == null || count < 0) {
+          bad = true
+          return true
+        }
+        r.arrayCount = count
+        shown = shown.slice(end + 1)
+      }
+      r.output += shown
+      let newline = shown.indexOf("\n")
+      while (newline >= 0) {
+        r.lines += 1
+        newline = shown.indexOf("\n", newline + 1)
+      }
+      return false
     }
   }
-  memory = math.max(memory, jq.memoryBytes(job))
-  return { status, stopped: false, diagnostics: clean(diagnostics) + (diagnosticBytes > DIAGNOSTIC_ROOM ? "\n[diagnostic truncated]" : "") }
+  const outcome = jq.run(e, expression, flags, setting, io) catch (t: wasm.Trap) {
+    fail failedRun(exhausted, t)
+  }
+  if (bad) {
+    fail JsonQueryFailed { message: readResultWords.JSON_QUERY_BAD_LENGTH.today, modelMessage: readResultWords.JSON_QUERY_BAD_LENGTH.text }
+  }
+  if (late || clock.now() - began > QUERY_BOUND_MS) {
+    fail JsonQueryFailed { message: readResultText.jsonQueryTooLong(QUERY_BOUND_MS / 60000), modelMessage: readResultText.jsonQueryTooLong(QUERY_BOUND_MS / 60000, true) }
+  }
+  memory = math.max(memory, outcome.memory)
+  return { status: outcome.code, stopped: false, diagnostics: clean(diagnostics) + (diagnosticBytes > DIAGNOSTIC_ROOM ? "\n[diagnostic truncated]" : "") }
 }
 
 door function runJsonQuery(request: RunRequest): JsonQueryRun uses files, shell, clock, random fails JsonQueryFailed {

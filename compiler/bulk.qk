@@ -174,7 +174,7 @@ function prefix(t: schema.Tree, b: schema.Table, mut p: schema.Piece, test: int,
   ilist.save(p, ast.home(t, cursor))
   ilist.jump(p, done)
   ilist.here(p, slow)
-  emitloop.repeat(t, b, p, test, body, -1, -1)
+  emitloop.repeat(t, b, p, test, body, -1, -1, -1)
   ilist.here(p, done)
   return true
 }
@@ -201,7 +201,7 @@ function overwriteCodes(t: schema.Tree, b: schema.Table, mut p: schema.Piece, lo
   ilist.unary(p, "!")
   ilist.zero(p, done)
   emitstmt.walk(t, b, p, loop[0])
-  emitloop.repeat(t, b, p, loop[1], loop[3], loop[2], -1)
+  emitloop.repeat(t, b, p, loop[1], loop[3], loop[2], -1, -1)
   ilist.here(p, done)
   return true
 }
@@ -260,7 +260,7 @@ function update(t: schema.Tree, b: schema.Table, mut p: schema.Piece, loop: int[
   ilist.zero(p, top)
   ilist.jump(p, done)
   ilist.here(p, slow)
-  emitloop.repeat(t, b, p, loop[1], loop[3], loop[2], -1)
+  emitloop.repeat(t, b, p, loop[1], loop[3], loop[2], -1, -1)
   ilist.here(p, done)
   return true
 }
