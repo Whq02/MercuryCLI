@@ -1218,6 +1218,15 @@ function closed(run: RoadRun, pod: runpod.HostPod): llmHost.LlmHostResult {
   return saved != null ? { ...saved, words } : { ok: true, words }
 }
 
+function tunePod(api: hostVendors.HostVendor, record: hostStore.HostRecord, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit) uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed {
+  runpodOnly.runpodOnly(api, "Tune reload")
+  const listed = recipesFile.currentHostRecipes()
+  const recipe = listed.find(row => row.id == record.recipe)
+  if (recipe != null) {
+    hostTune.runTune(hostDoor.modelTitle(recipe), listed, [], null, record, ask, emit)
+  }
+}
+
 function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
   let run = start
   const api = run.api
@@ -1262,7 +1271,12 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
       continue
     }
     if (action == "tune") {
-      emit({ title: "Tune", words: "not built yet \u{2014} waits for src/models/hosting/tune.ts (reload in place) and ssh.ts" })
+      const held = run.record
+      if (held != null) {
+        tunePod(api, held, ask, emit) catch (e: hostStore.HostFailed) {
+          return { ok: false, words: e.message }
+        }
+      }
       continue
     }
     if (action == "resume") {
