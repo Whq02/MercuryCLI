@@ -1,40 +1,4 @@
-const DEFAULT_AUTO_PERCENT = 10
-
 type DeferredToolsDelta = { addedNames: string[], addedLines: string[], removedNames: string[] }
-
-function parseAutoPercentage(value: string): int {
-  if (!value.startsWith("auto:")) {
-    return DEFAULT_AUTO_PERCENT
-  }
-  const parsed = parseInt(value.slice(5).trim())
-  if (parsed == null) {
-    return DEFAULT_AUTO_PERCENT
-  }
-  return parsed < 0 ? 0 : parsed > 100 ? 100 : parsed
-}
-
-function getToolSearchMode(): string uses shell {
-  if (!flagRegistry.flagEnabled("MERCURY_TOOL_DEFER")) {
-    return "standard"
-  }
-  const value = flagRegistry.flagEnv("MERCURY_TOOL_SEARCH")
-  if (value == null || value == "") {
-    return "tst"
-  }
-  if (value.startsWith("auto")) {
-    const percent = parseAutoPercentage(value)
-    return percent == 0 ? "tst" : percent == 100 ? "standard" : "tst-auto"
-  }
-  return envUtils.isEnvDefinedFalsy(value) ? "standard" : "tst"
-}
-
-function getAutoPercent(): int uses shell {
-  const value = flagRegistry.flagEnv("MERCURY_TOOL_SEARCH")
-  if (value == null || value == "" || !value.startsWith("auto")) {
-    return DEFAULT_AUTO_PERCENT
-  }
-  return parseAutoPercentage(value)
-}
 
 function modelSupportsToolReference(model: string): bool uses files, shell {
   return !model.toLowerCase().includes("haiku") || haikuTakesToolReferences(model)
@@ -45,48 +9,15 @@ function haikuTakesToolReferences(model: string): bool uses files, shell {
   return canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || canonical.includes(firstPartyIds.CLAUDE_HAIKU_4_5.value)
 }
 
-function isToolSearchEnabledOptimistic(): bool uses shell {
-  return getToolSearchMode() != "standard"
-}
-
 function isToolSearchToolAvailable(names: string[]): bool {
   return names.includes(namesToolSearch.TOOL_SEARCH_TOOL_NAME)
 }
 
-function characterHeuristic(deferrable: tool.Tool[], model: string): int uses files, shell, clock fails FileError | ShellError {
-  let total = 0
-  for (const t of deferrable) {
-    total += t.name.length + tool.describe(t, model).length + tool.shape(t).length
-  }
-  return total
-}
-
-function isToolSearchEnabled(model: string, pool: tool.Tool[], form: string): bool uses files, shell, clock fails FileError | ShellError {
+function isToolSearchEnabled(model: string, pool: tool.Tool[], form: string): bool uses files, shell {
   if (form == "block" && !modelSupportsToolReference(model)) {
     return false
   }
-  let names: string[] = []
-  for (const t of pool) {
-    names.push(t.name)
-  }
-  if (!isToolSearchToolAvailable(names)) {
-    return false
-  }
-  const mode = getToolSearchMode()
-  if (mode == "tst") {
-    return true
-  }
-  if (mode == "standard") {
-    return false
-  }
-  let deferrable: tool.Tool[] = []
-  for (const t of pool) {
-    if (toolSearchPrompt.isDeferredToolFor(t, model)) {
-      deferrable.push(t)
-    }
-  }
-  const tokenThreshold = factsCapabilities.getContextWindowForModel(model) * getAutoPercent() / 100
-  return characterHeuristic(deferrable, model) >= tokenThreshold * 5 / 2
+  return isToolSearchToolAvailable(pool.map(t => t.name))
 }
 
 function extractDiscoveredToolNames(history: dialog.Turn[]): string[] {

@@ -96,10 +96,7 @@ function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell
 }
 
 function toolSearchOn(model: string, pool: tool.Tool[], form: string): bool uses files, shell, clock {
-  const enabled = toolSearch.isToolSearchEnabled(model, pool, form) catch {
-    return false
-  }
-  return enabled
+  return toolSearch.isToolSearchEnabled(model, pool, form)
 }
 
 let rankedTools: tool.Tool[] | null = null

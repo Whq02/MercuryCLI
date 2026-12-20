@@ -1,9 +1,5 @@
 const ERR_WORDS = ["error", "exception", "traceback", "faile", "failed", "panic", "fatal"]
 
-function isPruneDigestEnabled(): bool uses shell {
-  return flagRegistry.flagEnabled("MERCURY_MC_DIGEST")
-}
-
 function isClearedOrDigested(content: string): bool {
   return content.startsWith(prompts.PRUNE_CLEARED_PLACEHOLDER) || content.startsWith(prompts.PRUNE_DIGEST_PREFIX)
 }

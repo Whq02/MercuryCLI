@@ -160,7 +160,7 @@ function measureOverflow(signal: overflowSignal.OverflowSignal, history: dialog.
 }
 
 function pruneSaving(history: dialog.Turn[], seat: string, now: int): int uses shell {
-  const projected = pruneToolResults.projectTimeBasedPrune(history, seat == "", pruneToolResults.pressure(), timeBasedPruneConfig.getTimeBasedPruneConfig(), pruneDigest.isPruneDigestEnabled(), now)
+  const projected = pruneToolResults.projectTimeBasedPrune(history, seat == "", pruneToolResults.pressure(), timeBasedPruneConfig.getTimeBasedPruneConfig(), now)
   return projected == null ? 0 : projected.tokensSaved
 }
 
