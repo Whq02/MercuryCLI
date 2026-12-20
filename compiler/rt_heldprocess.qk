@@ -39,6 +39,9 @@ function collect(h: int, child: int, wait: int, first: bool): int {
     }
     got = rt_os.output(h, process, 0)
   }
+  if (got == 0) {
+    return rt_os.ended(h, process, wait) == 0 ? 0 : 1
+  }
   return got == EXPIRED ? 0 : 1
 }
 

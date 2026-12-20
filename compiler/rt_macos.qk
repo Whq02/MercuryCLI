@@ -1011,6 +1011,7 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool, fol
     return launched(h, cell, env, vars, profile, failed)
   }
   const process = rt_heap.alloc(h, 56)
+  store(process + 32, -1)
   store(process + 48, 0)
   store(process, out & 0xffffffff)
   store(process + 8, err & 0xffffffff)
@@ -1335,6 +1336,32 @@ function ended(h: int, process: int, limit: int): int {
   return got <= 0 ? got : error == 0 || error == 3 ? 1 : -error
 }
 
+function exitEntry(_h: int, process: int): int {
+  const pid = load(process + 16)
+  if (pid == 0) {
+    return -1
+  }
+  if (load(process + 32) < 0) {
+    const queue = syscall(362, 0, 0, 0, 0, 0, 0)
+    if (queue < 0) {
+      return -1
+    }
+    const cell = stackBytes(48)
+    store(cell, pid)
+    store(cell + 8, 0x800000000001fffb)
+    store(cell + 16, 0)
+    store(cell + 24, 0)
+    store(cell + 32, 0)
+    store(cell + 40, 0)
+    if (syscall(363, queue, cell, 1, 0, 0, cell + 32) < 0) {
+      close(queue)
+      return -1
+    }
+    store(process + 32, queue)
+  }
+  return waitEntry(load(process + 32), false)
+}
+
 function finish(h: int, process: int, childOnly: bool): int {
   const pid = load(process + 16)
   if (pid == 0) {
@@ -1353,6 +1380,9 @@ function finish(h: int, process: int, childOnly: bool): int {
   shut(process + 8)
   if (load(process + 40) >= 0) {
     shut(process + 40)
+  }
+  if (load(process + 32) >= 0) {
+    shut(process + 32)
   }
   const reported = load(cell)
   const signal = reported & 0x7f

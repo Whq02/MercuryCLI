@@ -1514,6 +1514,10 @@ function ended(h: int, process: int, limit: int): int {
   return waited == 0 ? 1 : waited == 258 ? 0 : failure()
 }
 
+function exitEntry(_h: int, process: int): int {
+  return load(process + 16) == -1 ? -1 : load(process + 16) | EVENT
+}
+
 function finish(h: int, process: int, childOnly: bool): int {
   const child = load(process + 16)
   if (child != -1) {

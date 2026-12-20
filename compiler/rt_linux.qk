@@ -1437,6 +1437,10 @@ function ended(h: int, process: int, limit: int): int {
   return waitMany(h, cell, 1, limit)
 }
 
+function exitEntry(_h: int, process: int): int {
+  return load(process + 16) == 0 || load(process + 32) < 0 ? -1 : waitEntry(load(process + 32), false)
+}
+
 function stopGroup(group: int) {
   if (group > 1 && group <= 0x7fffffff) {
     syscall(KILL, -group, 9, 0, 0, 0, 0)
