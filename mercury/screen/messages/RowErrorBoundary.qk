@@ -1,27 +1,29 @@
-let broken: Map<string, bool> = new Map()
+let broken: Map<string, string> = new Map()
 
-door function broke(key: string) {
-  broken.set(key, true)
+door function broke(key: string, summary: string) {
+  broken.set(key, summary)
 }
 
-door function isBroken(key: string): bool {
-  return broken.has(key)
+door function brokenSummary(key: string): string | null {
+  return broken.get(key) ?? null
 }
 
 function RowErrorBoundary(key: string, drawn: Job<string[]>, origin: crashReport.CrashOrigin = "message-boundary"): string[] uses files, shell, clock, random, screen {
-  if (isBroken(key)) {
-    return [fallen()]
+  const failure = brokenSummary(key)
+  if (failure != null) {
+    return [fallen(failure)]
   }
   try {
     return await drawn
   } catch (e: Fault) {
-    broke(key)
+    const summary = ErrorOverview.summarize(e.what)
+    broke(key, summary)
     errorLog.logError(`${e.what} at ${e.at}`)
     crashReport.persistCrashReport(e.what, e.at, origin)
-    return [fallen()]
+    return [fallen(summary)]
   }
 }
 
-function fallen(): string uses files, shell {
-  return color.paint(`${glyphs.GLYPH.warn} a part of this view could not be rendered \u{b7} crash report: ${crashReport.crashReportDirDisplay()}`, mercuryPalette.FAINT)
+function fallen(summary: string): string uses files, shell {
+  return color.paint(`${glyphs.GLYPH.warn} a part of this view could not be rendered: ${summary} \u{b7} crash report: ${crashReport.crashReportDirDisplay()}`, mercuryPalette.FAINT)
 }

@@ -1,0 +1,14 @@
+const SUMMARY_LIMIT = 200
+
+function summarize(message: string): string {
+  const line = wrap.plain(message.split("\n")[0])
+  let units = 0
+  let end = 0
+  for (const c of line) {
+    units += c.codePointAt(0) >= 0x10000 ? 2 : 1
+    if (units > SUMMARY_LIMIT) break
+    end += c.length
+  }
+  const summary = line.slice(0, end)
+  return summary.trim() == "" ? "an unexpected render failure" : summary
+}
