@@ -1233,7 +1233,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       body = GroupedToolUseContent.GroupedToolUseContent(tok, row.members.map(member => ({ call: member.call, result: member.result, facts: byCall.get(dialog.idOf(member.call)), enlisted: state.crewmatePlate == null && crewmateNamed(member.call) })), plate, now, width)
     }
     case "group": {
-      const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
+      const plate = !isAssistantContinuationRow(list, index) ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
       const backgroundChord = !transcriptScreen && row.group.members.some(member => member.running && dialog.nameOf(member.call) == "Bash") ? interruptKeys.backgroundHintChord(state) : null
       body = CollapsedReadSearchContent.CollapsedReadSearchContent(tok, theme, row.group, plate, expanded, true, backgroundChord, now, width, !mirror)
       clickable = !verbose
