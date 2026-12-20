@@ -621,6 +621,8 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
       refuse(t, b, id, name != "" && name != "main" && name.indexOf("[") < 0 ? `write door function ${name} to call ${held} there: ${held} is reached only inside a door function` : `call ${held} only inside a door function, as in door function key(): string uses secrets { return secrets.env("KEY") ?? "" }`)
     } else if (called.fixed && !pinned(t, ast.tail(t, id, 1)[0])) {
       refuse(t, b, ast.tail(t, id, 1)[0], `write a literal here: ${called.name} takes only a value fixed in the source`)
+    } else if (called.call == "rt_random.secret" && drawFix(t, ast.tail(t, id, 1)[0], called.name) != "") {
+      refuse(t, b, ast.tail(t, id, 1)[0], drawFix(t, ast.tail(t, id, 1)[0], called.name))
 
     }
   }
@@ -752,6 +754,20 @@ function runtime(t: schema.Tree, id: int): bool {
 function doorFor(t: schema.Tree, target: string): string {
   const name = doortable.called(t.doors, target).name
   return name == "" ? "" : name.slice(0, name.indexOf("."))
+}
+
+function drawFix(t: schema.Tree, id: int, name: string): string {
+  if (t.nodes[id].tag != tag.INTEGER) {
+    return ""
+  }
+  const size = emitexpr.integer(t.nodes[id].text)
+  if (size > 65536) {
+    return `${name} draws 16 to 65536 bytes: draw 65536 or fewer in each call and join the draws`
+  }
+  if (size < 1) {
+    return `${name} draws 16 to 65536 bytes: write a count from 16 to 65536`
+  }
+  return size < 16 ? `${name} draws 16 to 65536 bytes: write ${name}(16).slice(0, ${size}) for ${size}` : ""
 }
 
 function pinned(t: schema.Tree, id: int): bool {
