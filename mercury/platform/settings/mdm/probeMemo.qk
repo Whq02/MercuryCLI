@@ -34,10 +34,6 @@ function writeMdmProbeMemo(present: bool) uses files, shell, clock {
   }
   const memo: Map<string, json.Value> = { schema: 1, present, checkedAt: clock.now() }
   try {
-    files.mkdir(paths.dirname(filesPath.style(), path))
-  } catch {
-  }
-  try {
     files.write(path, `${json.stringify(memo)}\n`)
   } catch {
   }

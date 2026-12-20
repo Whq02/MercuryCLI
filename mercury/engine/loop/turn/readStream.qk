@@ -20,11 +20,12 @@ function closeStream(mut stream: driver.Stream) uses files, shell, clock, networ
 
 
 function credentialRefusal(target: route.Target, problem: modelaccess.Unsigned): dialog.Reply {
-  if (target.family == "openai" && problem.missing == true) {
-    const reason = "no OpenAI account source is connected \u{2014} /logins signs in to this account or attaches an API key."
-    return withRetry.problem("auth", apiErrorPrefix.API_ERROR_MESSAGE_PREFIX + ": " + reason + " Model '" + target.model + "' cannot run.")
+  if (problem.missing != true) {
+    return withRetry.problem("auth", problem.why)
   }
-  return withRetry.problem("auth", problem.why)
+  const reason = "no OpenAI account source is connected \u{2014} /logins signs in to this account or attaches an API key."
+  const message = target.family == "openai" ? apiErrorPrefix.API_ERROR_MESSAGE_PREFIX + ": " + reason + " Model '" + target.model + "' cannot run." : apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE
+  return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: "auth", message, retryMs: -1, error: "authentication_failed" } }
 }
 
 door function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
