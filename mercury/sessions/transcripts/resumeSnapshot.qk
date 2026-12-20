@@ -132,7 +132,7 @@ function prime(path: string) uses files, shell, clock, random {
   durablePublish.durableAtomicPublishSync(snapshotPathFor(path), json.stringify(view.snap), { mode: 0o600, parent: "must-stand" }) catch { return }
 }
 
-function beforeTurn(path: string, before: string): transcriptReader.Past fails json.BadJson | json.Mismatch {
+function beforeTurn(path: string, before: string): transcriptReader.Past uses clock fails json.BadJson | json.Mismatch {
   const hit = cached(path)
   if (hit != null && hit.snap.byteCursor <= before.length) {
     const cut = hit.snap.byteCursor

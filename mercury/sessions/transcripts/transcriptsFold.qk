@@ -48,7 +48,7 @@ function freshFold(): FoldState {
   return { past: transcriptReader.empty(), rows: new Map(), order: [], bridge: new Map(), prunes: [], asking: null, turns: 0, ownLast: false, snapshots: new Map(), turnEnd: null, turnOpen: false }
 }
 
-function fold(text: string, until?: string): Folded fails json.BadJson | json.Mismatch {
+function fold(text: string, until?: string): Folded uses clock fails json.BadJson | json.Mismatch {
   let st = freshFold()
   stepAll(st, text)
   return finished(st, until)
@@ -148,11 +148,14 @@ function step(mut st: FoldState, entry: Map<string, json.Value>) fails json.BadJ
   }
 }
 
-function finished(st: FoldState, until?: string): Folded fails json.BadJson | json.Mismatch {
+function finished(st: FoldState, until?: string): Folded uses clock fails json.BadJson | json.Mismatch {
   let past = st.past
   let g = rowGraph.build(st.rows, st.order)
+  clock.sleep(0)
   rowGraph.finish(g)
+  clock.sleep(0)
   const elected = conversationEnd.electConversationEnd(g)
+  clock.sleep(0)
   let chain: Map<string, json.Value>[] = []
   if (elected != null) {
     chain = elected.rows
@@ -160,9 +163,12 @@ function finished(st: FoldState, until?: string): Folded fails json.BadJson | js
   if (!st.ownLast) {
     chain = conversationRecovery.deserializeMessages(chain, st.turnEnd, st.turnOpen)
   }
+  clock.sleep(0)
   past.fileHistorySnapshots = fileHistorySnapshotChain(st.snapshots, chain)
   chain = withoutOperatorRewinds(chain)
+  clock.sleep(0)
   let history = transcriptMessages.turnsOfRows(chain)
+  clock.sleep(0)
   const summary = chain.find(row => rowGraph.typeOf(row) == "user" && !entryCodec.yes(row.get("isVirtual")))
   if (past.entries.length > 0 && history.length > 0 && summary != null && entryCodec.yes(summary.get("isCompactSummary")) && history[0].parts.length > 0) {
     history[0].parts[0] = foldConversation.recapTurn(past.entries, past.now, past.closes, [], null, past.ledger).parts[0]
@@ -224,7 +230,7 @@ function withoutOperatorRewinds(chain: Map<string, json.Value>[]): Map<string, j
   return kept
 }
 
-function recall(before: string): transcriptReader.Past fails json.BadJson | json.Mismatch {
+function recall(before: string): transcriptReader.Past uses clock fails json.BadJson | json.Mismatch {
   return fold(before).past
 }
 

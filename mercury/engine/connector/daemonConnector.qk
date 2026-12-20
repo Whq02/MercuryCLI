@@ -735,7 +735,7 @@ function followTail(sessionId: string, now: int) uses files, shell {
   }
 }
 
-function followRecord(sessionId: string, now: int) uses files, shell {
+function followRecord(sessionId: string, now: int) uses files, shell, clock {
   const record = recordPathOf(sessionId)
   const at = daemonTranscript.fingerprint(record)
   if (at != "" && at != recordFingerprint(sessionId)) {
