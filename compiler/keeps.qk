@@ -464,8 +464,7 @@ function block(t: schema.Tree, mut w: Walk, id: int) {
     return
   }
   if (kind == tag.FAIL_STMT) {
-    w.owned = new Map()
-    w.live = false
+    leave(t, w, id, -1)
     return
   }
   if (kind == tag.IF_STMT) {

@@ -1519,10 +1519,18 @@ function settled(h: int, value: int): int fails Interrupted {
   const pending = load(state + PENDING)
   if (pending != 0) {
     store(state + PENDING, 0)
+    unwanted(h, result, load(record + CALL))
     const lost = fault(pending)
     fail Interrupted { door: lost.door, call: lost.call }
   }
   return result
+}
+
+function unwanted(h: int, result: int, word: int): int {
+  if ((word & layout.SCALAR) == 0 && result > 0) {
+    rt_share.lose(h, result)
+  }
+  return 0
 }
 
 function resumed(h: int, record: int): int {
@@ -1871,6 +1879,7 @@ function crossing(h: int, operation: int, a: int, b: int): int fails Interrupted
   const pending = load(state + PENDING)
   if (pending != 0) {
     store(state + PENDING, 0)
+    unwanted(h, result, operation)
     const lost = fault(pending)
     fail Interrupted { door: lost.door, call: lost.call }
   }
@@ -2031,6 +2040,7 @@ function inspect(h: int, request: int, name: string): int fails Interrupted {
   rt_heap.free(h, request)
   if (load(state + PENDING) != 0) {
     store(state + PENDING, 0)
+    rt_share.lose(h, answer)
     fail Interrupted { door: "function", call: name }
   }
   if (answer != 0 && rt_codec.failed(answer) == FELL) {
