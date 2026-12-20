@@ -1,7 +1,6 @@
 const SUCCESSOR_LOCK_WAIT_MS = 10000
 const MAX_INFLIGHT = 4
 const ACCEPT_BEAT_MS = 100
-const REST_BEAT_MS = 1000
 const HOME_BEAT_MS = 1000
 const ANSWERS_OUT_MS = 250
 
@@ -392,7 +391,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
       controlServer.reap()
       continue
     }
-    controlServer.serveOne(seatState.anyTurnOpen() || phoneDoor.standingBy() != 0 || handover.active() ? ACCEPT_BEAT_MS : REST_BEAT_MS)
+    controlServer.serveOne(ACCEPT_BEAT_MS)
     const now = clock.now()
     seatStream.flush(now)
     if (concourseStore.writeCount() != observedWrites) {
