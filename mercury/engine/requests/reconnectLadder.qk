@@ -1,3 +1,4 @@
+const CONNECT_TIMEOUT_RING_WINDOW_MS = 2000
 const RECONNECT_FIRST_WAIT_MS = 5000
 const RECONNECT_WAIT_CEILING_MS = 60000
 const CONNECT_TIMEOUT_WORDS = "connect timed out"
@@ -46,11 +47,20 @@ function outageCauseOfCode(code: string): OutageCause | null {
   return words == null ? null : { code, words }
 }
 
-function outageCauseOf(fault: dialog.Fault): OutageCause | null {
-  if (fault.kind != "transport" || (fault.status ?? 0) > 0) {
-    return null
+function outageCauseOf(fault: dialog.Fault): OutageCause | null uses clock {
+  if ((fault.status ?? 0) > 0) { return null }
+  if (fault.kind == "timeout" && (fault.code ?? "") == "" && fault.retryable != false) {
+    const recent = transportEvidence.recentTransportFailure(clock.now(), CONNECT_TIMEOUT_RING_WINDOW_MS)
+    if (recent == null || !CONNECT_TIMEOUT_CODES.includes(recent.detail.code)) { return null }
+    return connectCause(recent.detail)
   }
-  return outageCauseOfCode(fault.code ?? "")
+  if (fault.kind != "transport") { return null }
+  return connectCause(transportEvidence.deepestErrorDetail(fault))
+}
+
+function connectCause(detail: transportEvidence.Detail): OutageCause | null {
+  if (detail.code == "ETIMEDOUT" && detail.syscall != "" && detail.syscall != "connect") { return null }
+  return outageCauseOfCode(detail.code)
 }
 
 function outageCauseWords(cause: OutageCause): string {

@@ -14,7 +14,7 @@ function outside(t: schema.Tree, decl: int, s: schema.Scope): string {
 }
 
 function held(t: schema.Tree, b: schema.Table, s: schema.Scope, id: int): int {
-  const file = t.nodes[id].tag == tag.NAME ? s.module : bindings.home(t, s, t.nodes[id].kids[0])
+  const file = t.nodes[id].tag == tag.NAME ? s.module : bindings.home(t, s, t.nodes[id].kids[0], t.nodes[id].text)
   const decl = file == "" ? -1 : bindings.found(b, syntax.named(file, t.nodes[id].text))
   return decl >= 0 && t.nodes[decl].tag == tag.MEMORY ? decl : -1
 }
