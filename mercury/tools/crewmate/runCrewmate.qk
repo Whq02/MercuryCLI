@@ -186,7 +186,7 @@ function connectedTurn(name: string, input: crew.SeatTurn, opening: dialog.Part[
   let status = answered(name, first.on.target, request, session)
   while (status == 0) {
     const contract = crew.contractOf(name)
-    const owed = structuredResult.repairOwed(request.history, contract)
+    const owed = structuredResult.repairOwed(request.history, contract, boardStore.seats().some(seat => seat.agent == agent.id && seat.wait != null))
     if (owed == null) {
       break
     }
