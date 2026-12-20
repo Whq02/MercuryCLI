@@ -205,8 +205,8 @@ function mapGrepResultToBlock(output: Output, model?: bool): string {
 
 function grepAnswer(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, secrets, network fails tools.Refused {
   const output = grepCall.grepCall(read(given), use)
-  const text = tools.cut(mapGrepResultToBlock(output))
-  const modelText = resultText.changed(text, tools.cut(mapGrepResultToBlock(output, true)))
+  const text = mapGrepResultToBlock(output)
+  const modelText = resultText.changed(text, mapGrepResultToBlock(output, true))
   return { kind: "result", id: use.id, text, modelText, failed: false, toolUseResult: toolUseResultOf(output) }
 }
 
