@@ -1,0 +1,88 @@
+type Encodings = { lossless: string, photo: string }
+
+function encode(original: string, width: int, height: int): Encodings uses shell fails imageProcessor.ProcessorFault {
+  const header = imageProcessorJs.imageDimensionsFromHeader(original)
+  const keep = header != null && header.width == width && header.height == height
+  const native = systemEncodings(original, width, height, keep)
+  if (native != null && sized(native.photo, "jpeg", width, height) && sized(native.lossless, "png", width, height)) {
+    return native
+  }
+  const source = imageProcessor.decodeImage(original)
+  const frame = keep ? source : imageProcessor.resizeExact(source, width, height)
+  return { lossless: keep ? original : imageProcessor.encodePng(frame, false), photo: imageProcessor.encodeJpeg(frame, 80) }
+}
+
+function sized(data: string, format: string, width: int, height: int): bool {
+  const head = imageProcessorJs.imageDimensionsFromHeader(data)
+  return head != null && head.format == format && head.width == width && head.height == height
+}
+
+function systemEncodings(original: string, width: int, height: int, keep: bool): Encodings | null uses shell {
+  if (files.system() == "linux") {
+    return pixbuf(original, width, height, keep) catch { return null }
+  }
+  const photo = nativeImage.resize(original, width, height, "jpeg")
+  if (photo == null) { return null }
+  const lossless = keep ? original : nativeImage.resize(original, width, height, "png")
+  if (lossless == null) { return null }
+  return { lossless, photo }
+}
+
+door function gdk(name: string): int uses shell fails system.Missing {
+  return windowNative.symbol("libgdk_pixbuf-2.0.so.0", name)
+}
+
+door function save(pixels: int, encoder: int, free: int, photo: bool): string | null uses shell {
+  const format = windowNative.bytes(photo ? "jpeg" : "png")
+  const key = windowNative.bytes("quality")
+  const quality = windowNative.bytes("80")
+  const out = system.memory(48)
+  system.setWord(out + 16, 8, photo ? key : 0)
+  system.setWord(out + 24, 8, 0)
+  system.setWord(out + 32, 8, photo ? quality : 0)
+  system.setWord(out + 40, 8, 0)
+  const ok = system.call(encoder, "ppppppp>i", [pixels, out, out + 8, format, out + 16, out + 32, 0])
+  const data = ok == 0 ? 0 : system.word(out, 8)
+  const bytes = data == 0 ? null : system.read(data, system.word(out + 8, 8))
+  if (data != 0) { system.call(free, "p>v", [data]) }
+  system.release(out)
+  system.release(quality)
+  system.release(key)
+  system.release(format)
+  return bytes
+}
+
+door function pixbuf(original: string, width: int, height: int, keep: bool): Encodings | null uses shell fails system.Missing {
+  const create = gdk("gdk_pixbuf_loader_new_with_type")
+  const write = gdk("gdk_pixbuf_loader_write")
+  const finish = gdk("gdk_pixbuf_loader_close")
+  const image = gdk("gdk_pixbuf_loader_get_pixbuf")
+  const resize = gdk("gdk_pixbuf_scale_simple")
+  const encoder = gdk("gdk_pixbuf_save_to_bufferv")
+  const unref = windowNative.symbol("libgobject-2.0.so.0", "g_object_unref")
+  const free = windowNative.symbol("libglib-2.0.so.0", "g_free")
+  const kind = windowNative.bytes("png")
+  const loader = system.call(create, "pp>p", [kind, 0])
+  system.release(kind)
+  if (loader == 0) { return null }
+  let scaled = 0
+  try {
+    const data = windowNative.bytes(original)
+    const written = system.call(write, "pppp>i", [loader, data, original.length, 0])
+    system.release(data)
+    const closed = system.call(finish, "pp>i", [loader, 0])
+    if (written == 0 || closed == 0) { return null }
+    const source = system.call(image, "p>p", [loader])
+    if (source == 0) { return null }
+    if (!keep) { scaled = system.call(resize, "pppp>p", [source, width, height, 2]) }
+    const frame = keep ? source : scaled
+    if (frame == 0) { return null }
+    const lossless = keep ? original : save(frame, encoder, free, false)
+    const photo = save(frame, encoder, free, true)
+    if (lossless == null || photo == null) { return null }
+    return { lossless, photo }
+  } finally {
+    if (scaled != 0) { system.call(unref, "p>v", [scaled]) }
+    system.call(unref, "p>v", [loader])
+  }
+}

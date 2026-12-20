@@ -219,6 +219,22 @@ function limitWords(caps: Caps, role: ImageRole): string {
   return prompts.imageLimitWords(caps.limits.family == "generic" ? prompts.STRICTEST_DOCUMENTED : caps.limits.family, parts.join(", "), caps.limits.doc)
 }
 
+const DESKTOP_PREVIEW_WIDTH = 1280
+
+function desktopScreenshot(original: string, requested: Size, zoom: bool, model: string): ResizeResult uses shell fails ImageResizeError | imageProcessor.ProcessorFault {
+  const options: ResizeOptions = { role: "tool-result", model, imagesInRequest: 0 }
+  const caps = resolveCaps(options)
+  const preview = !zoom && requested.width > DESKTOP_PREVIEW_WIDTH ? scaled(requested.width, requested.height, (DESKTOP_PREVIEW_WIDTH * 1.0) / requested.width) : requested
+  const target = fitDimensions(preview.width, preview.height, caps) ?? preview
+  const pair = desktopPreview.encode(original, target.width, target.height)
+  const usePhoto = pair.photo.length < pair.lossless.length
+  const buffer = usePhoto ? pair.photo : pair.lossless
+  if (buffer.length > caps.rawBytes) {
+    return maybeResizeAndDownsampleImageBuffer(pair.lossless, pair.lossless.length, "png", options)
+  }
+  return { buffer, mediaType: usePhoto ? "jpeg" : "png", dimensions: { originalWidth: requested.width, originalHeight: requested.height, displayWidth: target.width, displayHeight: target.height } }
+}
+
 function maybeResizeAndDownsampleImageBuffer(imageBuffer: string, originalSize: int, ext: string, options: ResizeOptions): ResizeResult fails ImageResizeError {
   if (imageBuffer.length == 0) {
     fail ImageResizeError { message: prompts.IMAGE_BUFFER_EMPTY }
