@@ -480,10 +480,6 @@ function childOnly(confined: int, one: number): int {
   return confined | one << 4
 }
 
-function apart(confined: int, session: number): int {
-  return confined | session << 1
-}
-
 function ours(confined: int, inherit: number): int {
   return confined | inherit << 3
 }

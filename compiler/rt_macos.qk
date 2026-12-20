@@ -1057,7 +1057,7 @@ function spawnChild(h: block, path: int, argv: block, vars: int, folder: block, 
   }
   if (status == 0 && folder != 0) { status = rt_native.direct(h, directory, actions, folder, 0) & 0xffffffff }
   const suspended = 0x0080
-  const group = tty ? 0x0400 : inherit ? 0 : (confined & 2) == 0 ? 0x0002 : 0x0400
+  const group = inherit && !tty ? 0 : 0x0400
   let flags = suspended | group
   if (status == 0 && load(h + layout.ASKED) != 0) {
     const signals = stackBytes(8)
@@ -1574,7 +1574,7 @@ function warden(h: block, fd: handle) {
     syscall(46, signals & 0xff, cell, 0, 0, 0, 0)
     signals = signals >> 8
   }
-  syscall(82, 0, 0, 0, 0, 0, 0)
+  syscall(147, 0, 0, 0, 0, 0, 0)
   store(cell + 24, 0x2f)
   syscall(12, cell + 24, 0, 0, 0, 0, 0)
   syscall(90, fd, 0, 0, 0, 0, 0)

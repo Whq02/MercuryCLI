@@ -1032,7 +1032,7 @@ function launch(h: block, command: block, vars: int, confined: number, folder: b
       syscall(MOVE, tty ? feed : err, 2, 0, 0, 0, 0)
     }
     if (!tty && (confined & 8) == 0) {
-      syscall((confined & 2) == 0 ? GROUP : SESSION, 0, 0, 0, 0, 0, 0)
+      syscall(SESSION, 0, 0, 0, 0, 0, 0)
     }
     store(words + 64, tether(parent))
     if (load(words + 64) == 0) {
@@ -1731,7 +1731,7 @@ function warden(h: block, fd: handle) {
     syscall(ACTION, signals & 0xff, cell, 0, 8, 0, 0)
     signals = signals >> 8
   }
-  syscall(GROUP, 0, 0, 0, 0, 0, 0)
+  syscall(SESSION, 0, 0, 0, 0, 0, 0)
   store(cell + 32, 0x2f)
   syscall(SETTLE, cell + 32, 0, 0, 0, 0, 0)
   syscall(MOVE, fd, 0, 0, 0, 0, 0)
