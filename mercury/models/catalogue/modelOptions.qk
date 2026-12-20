@@ -81,9 +81,9 @@ type KeyLaneListState = { kind: "live" | "pin" | "unread", count: int, reading: 
 
 type KeyLaneRead = { pins: KeyLanePin[], state?: KeyLaneListState }
 
-type Custom = { value: string, name: string, description: string, disabled: string[], roster: string[] | null, pins: string[][], refused: string[][] }
+type Custom = { value: string, name: string, description: string, disabled: string[], roster: string[] | null, pins: string[][], refused: string[][], gateway: bool }
 
-let custom: Custom = { value: "", name: "", description: "", disabled: [], roster: null, pins: [], refused: [] }
+let custom: Custom = { value: "", name: "", description: "", disabled: [], roster: null, pins: [], refused: [], gateway: false }
 
 door function noted(next: Custom) {
   custom = next
@@ -130,7 +130,7 @@ function read() uses files, shell, secrets {
       disabled.push(item.string.trim().toLowerCase())
     }
   }
-  noted({ value: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION") ?? "", name: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION_NAME") ?? "", description: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION_DESCRIPTION") ?? "", disabled , roster: modelAllowlist.rosterEntries(), pins: pinnedModelIds.readOverrides(), refused: standingRefusals() })
+  noted({ value: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION") ?? "", name: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION_NAME") ?? "", description: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION_DESCRIPTION") ?? "", disabled , roster: modelAllowlist.rosterEntries(), pins: pinnedModelIds.readOverrides(), refused: standingRefusals(), gateway: !providers.isFirstPartyAnthropicBaseUrl() })
 }
 
 function anthropicNotSignedInReason(): string {
@@ -683,6 +683,9 @@ function liveServes(keys: string[], key: string): bool {
 function anthropicRows(): ModelOption[] {
   if (!accountSlots.credentialed("anthropic")) {
     return []
+  }
+  if (stated().gateway) {
+    return dedupOneModelOneRow(baseTierRows())
   }
   const live = anthropicCatalogue.anthropicLiveUnion()
   if (live.length > 0) {
