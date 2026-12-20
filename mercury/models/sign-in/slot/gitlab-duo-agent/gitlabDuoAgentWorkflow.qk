@@ -205,10 +205,12 @@ function projectJson(place: Rooted): string {
   return p == null ? "" : `,"project_id":${wirecore.quote(p.ref)}`
 }
 
-function opened(run: slotSignIn.Run, token: string, place: Rooted, group: string): Link uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+failure WorkflowRefused { message: string, status: int }
+
+function opened(run: slotSignIn.Run, token: string, place: Rooted, group: string): Link uses network fails slotSignIn.Failed | slotSignIn.Stopped | WorkflowRefused {
   const answer = change(run, token, "POST", WORKFLOWS + "/direct_access", `{"workflow_definition":"ambient","root_namespace_id":${wirecore.quote(graphId(place.root))}${projectJson(place)}}`)
   if (answer.status < 200 || answer.status >= 300) {
-    fail slotSignIn.Failed { message: withGroup(refusal(answer, "open GitLab Duo Agent"), group, answer.status) }
+    fail WorkflowRefused { status: answer.status, message: withGroup(refusal(answer, "open GitLab Duo Agent"), group, answer.status) }
   }
   const data = wirecore.parse(answer.text)
   const service = wirecore.at(data, "duo_workflow_service")
@@ -278,7 +280,7 @@ function withGroup(words: string, group: string, status: int): string {
   return words
 }
 
-function begin(run: slotSignIn.Run, login: slotSignIn.Login, asked: string): Workflow uses shell, network fails slotSignIn.Failed | slotSignIn.Stopped {
+function begin(run: slotSignIn.Run, login: slotSignIn.Login, asked: string): Workflow uses shell, network fails slotSignIn.Failed | slotSignIn.Stopped | WorkflowRefused {
   const token = login.accessToken
   const place = placeOf(run, token)
   const group = settle(run, token, place.root, login.fields?.get("groupSettings") == "yes")
@@ -286,7 +288,7 @@ function begin(run: slotSignIn.Run, login: slotSignIn.Login, asked: string): Wor
   const where = place.project == null ? `,"namespace_id":${wirecore.quote(place.root)}` : projectJson(place)
   const answer = change(run, token, "POST", WORKFLOWS + "/workflows", `{"workflow_definition":"ambient","environment":"ide","allow_agent_to_request_user":false,"agent_privileges":[6],"pre_approved_agent_privileges":[6],"requires_duo_cli_enabled":false${where},"goal":""}`)
   if (answer.status < 200 || answer.status >= 300) {
-    fail slotSignIn.Failed { message: withGroup(refusal(answer, "start a GitLab Duo Agent workflow"), group, answer.status) }
+    fail WorkflowRefused { status: answer.status, message: withGroup(refusal(answer, "start a GitLab Duo Agent workflow"), group, answer.status) }
   }
   const data = wirecore.parse(answer.text)
   const id = textOf(wirecore.at(data, "id")) ?? textOf(wirecore.at(data, "workflow_id")) ?? textOf(wirecore.at(data, "workflowId"))
@@ -340,7 +342,12 @@ door function turn(shape: slotRoad.Shape, target: route.Target, request: dialog.
   }
   const run: slotSignIn.Run = { id: shape.id, label: "GitLab Duo Agent", card: false, fields: login.fields ?? new Map() }
   const flow = begin(run, login, target.model) catch (e) {
-    stream.fault = wirecore.fault("bad_request", e.kind == "Failed" ? e.message : "cancelled before response")
+    if (e.kind == "WorkflowRefused") {
+      const fault = wirecore.fault("bad_request", e.message)
+      stream.fault = { ...fault, status: e.status, code: `http-${e.status}`, said: e.message }
+    } else {
+      stream.fault = wirecore.fault("bad_request", e.kind == "Failed" ? e.message : "cancelled before response")
+    }
     stream.done = true
     return stream
   }
