@@ -461,14 +461,14 @@ function stopped(request: dialog.Request): bool uses screen {
   return crew.halted(request.seat ?? "") || relayServer.dropped(request.relayCall ?? 0)
 }
 
-function notice(fault: dialog.Fault, waitMs: int, attempt: int, total: int, show: bool, request: dialog.Request) uses screen, clock, network, files, shell {
-  const event: dialog.Event = { kind: "retry", index: attempt, id: "", name: "", text: "", usage: null, fault, retry: { attempt, total, waitMs } }
+function notice(fault: dialog.Fault, waitMs: int, attempt: int, total: int, show: bool, request: dialog.Request, reconnecting: bool = false) uses screen, clock, network, files, shell {
+  const event: dialog.Event = { kind: "retry", index: attempt, id: "", name: "", text: "", usage: null, fault, retry: { attempt, total, waitMs, reconnecting } }
   const relayed = request.relayCall
   if (relayed != null) {
     relayServer.forward(relayed, [event])
   } else if (show) {
     if (runnerRows.isArmed()) {
-      runnerRows.retrying(fault, waitMs, attempt, total, clock.now())
+      runnerRows.retrying(fault, waitMs, attempt, total, clock.now(), reconnecting)
     } else {
       chat.relay(event)
     }
@@ -558,7 +558,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       let ladder = reconnect ?? reconnectLadder.openReconnectLadder(now, outage, capMs < recoveryBudget.UNBOUNDED ? capMs - (now - waitStartedAtMs) : capMs)
       const step = reconnectLadder.nextReconnect(ladder, outage, now)
       reconnect = ladder
-      notice({ ...fault, message: recoveryBudget.outageWaitWords(step) }, step.waitMs, step.reconnect, step.of, show, request)
+      notice({ ...fault, message: recoveryBudget.outageWaitWords(step) }, step.waitMs, step.reconnect, step.of, show, request, true)
       if (step.waitMs <= 0) {
         return { ...reply, fault: { ...fault, kind: "outage", message: reconnectLadder.reconnectBudgetSpentWords(ladder, now) } }
       }
