@@ -1,6 +1,23 @@
 const REPAIR_TURNS = 2
 const FORCED_REFUSALS = 3
 const TOOL = "StructuredOutput"
+const FINAL_TURN_UNSENT = "the turn ended before its request was sent"
+const FINAL_TURN_CLOSING = "the helper reached its turn limit, and the closing request can call no tool"
+const FINAL_TURN_GIVEN_UP = `the ask was given up: the schema refused ${FORCED_REFUSALS} outcome calls in the last repair turn, and the request after them named no tool`
+
+type FinalTurn = { forced: bool, why?: string }
+
+let finalTurns: Map<string, FinalTurn> = new Map()
+
+door function settleFinalTurn(seat: string, turn: FinalTurn) {
+  finalTurns.set(seat, turn)
+}
+
+door function takeFinalTurn(seat: string): FinalTurn | null {
+  const turn = finalTurns.get(seat)
+  finalTurns.delete(seat)
+  return turn
+}
 
 type Yield = { status: "valid" | "repaired" | "missing" | "invalid", data: json.Value, issues: string, repairTurns: int }
 
@@ -148,7 +165,7 @@ function endedOnAReply(history: dialog.Turn[]): bool {
   return false
 }
 
-function yieldForced(history: dialog.Turn[]): bool {
+function yieldAsk(history: dialog.Turn[]): "forced" | "given up" | "over" {
   let asked = -1
   for (let i = history.length - 1; i >= 0; i -= 1) {
     if (history[i].role == "assistant" || isRepairRow(history[i])) {
@@ -157,7 +174,7 @@ function yieldForced(history: dialog.Turn[]): bool {
     }
   }
   if (asked < 0 || history.slice(asked + 1).some(turn => sendsOn(turn))) {
-    return false
+    return "over"
   }
   let since = 0
   for (let i = history.length - 1; i >= 0; i -= 1) {
@@ -180,13 +197,13 @@ function yieldForced(history: dialog.Turn[]): bool {
     for (const part of turn.parts) {
       if (part.kind == "result" && ids.includes(part.id)) {
         if (!part.failed) {
-          return false
+          return "over"
         }
         refused += 1
       }
     }
   }
-  return refused < FORCED_REFUSALS
+  return refused < FORCED_REFUSALS ? "forced" : "given up"
 }
 
 function recordOnly(turn: dialog.Turn): bool {
