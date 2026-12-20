@@ -66,6 +66,7 @@ door function network(m: tensor.Model, g: int, queue: int): Program uses files, 
   const positions = graphMac.weight(g, tensor.weight(m, "encoder.positional_embedding"), dims)
   let x = graphMac.add(g, first, positions)
   for (let i = 0; i < m.layers; i += 1) {
+    const token = graphMac.pool()
     const prefix = "encoder.blocks." + String(i) + "."
     const ln = norm(m, g, x, prefix + "attn_ln")
     const q = heads(m, g, affine(m, g, ln, prefix + "attn.query"))
@@ -77,12 +78,15 @@ door function network(m: tensor.Model, g: int, queue: int): Program uses files, 
     const hidden = norm(m, g, next, prefix + "mlp_ln")
     const up = graphMac.gelu(g, affine(m, g, hidden, prefix + "mlp.0"))
     x = graphMac.add(g, next, affine(m, g, up, prefix + "mlp.2"))
+    graphMac.close(token)
   }
   x = norm(m, g, x, "encoder.ln_post")
   const outputs: int[] = []
   for (let i = 0; i < m.layers; i += 1) {
+    const token = graphMac.pool()
     const key = "decoder.blocks." + String(i) + ".cross_attn."
     outputs.push(affine(m, g, x, key + "key"), affine(m, g, x, key + "value"))
+    graphMac.close(token)
   }
   const targets = graphMac.msg(graphMac.array(outputs), "retain", [])
   return { file: m.file, graph: g, queue, input, targets, outputs }
@@ -178,6 +182,7 @@ door function encode(m: tensor.Model, s: speechnet.State, mel: int): bool uses f
       fail e
     }
     graphMac.close(token)
+    tensor.settle(m)
     if (next == null) { return false }
     if (program != null) { discard(program) }
     compiled = next
