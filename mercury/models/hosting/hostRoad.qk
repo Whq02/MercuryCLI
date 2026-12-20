@@ -1262,7 +1262,14 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
       continue
     }
     if (action == "tune") {
-      emit({ title: "Tune", words: "not built yet \u{2014} waits for src/models/hosting/tune.ts (reload in place) and ssh.ts" })
+      const record = run.record
+      if (record != null) {
+        const listed = recipesFile.currentHostRecipes()
+        const recipe = listed.find(row => row.id == record.recipe)
+        if (recipe != null) {
+          hostTune.runTune(hostDoor.modelTitle(recipe), listed, [], null, record, ask, emit)
+        }
+      }
       continue
     }
     if (action == "resume") {
