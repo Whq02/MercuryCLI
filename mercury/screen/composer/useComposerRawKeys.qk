@@ -53,13 +53,8 @@ function escape(mut state: AppStateStore.AppState): bool {
   if (viewed == null || state.composer.mode != "prompt" || state.composer.help) {
     return false
   }
-  const road = crewmateInterrupt.interruptCrewmate(state, viewed.taskId)
-  if (road == "idle") {
-    crewmateView.exitCrewmateView(state)
-    const facts = viewed.facts
-    notifyCrew(state, crewmateWords.crewmateEscBackWords(viewed.name, facts != null ? crewFacts.crewStateLabel(facts) : "between turns"), false)
-  } else {
-    notifyCrew(state, crewmateWords.crewmateInterruptedWords(viewed.name), false)
-  }
+  crewmateView.exitCrewmateView(state)
+  const facts = viewed.facts
+  notifyCrew(state, crewmateWords.crewmateEscBackWords(viewed.name, facts != null ? crewFacts.crewStateLabel(facts) : "between turns"), false)
   return true
 }

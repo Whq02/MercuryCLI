@@ -259,10 +259,12 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
         continue
       }
     }
-    if (viewing && key.name == "text" && key.ctrl && key.text == "c" && !key.alt) {
+    if (viewing && key.ctrl) {
       let state = s.state
-      crewmateInterrupt.interruptCrewmate(state, state.viewingCrewmateTaskId ?? "")
-      s.state = state
+      if (crewmateInterrupt.interruptViewedCrewmate(state, key)) {
+        s.state = state
+        continue
+      }
     }
     if (!covered && s.system == "macos" && key.name == "text" && !key.ctrl && !key.alt && useComposerRawKeys.OPTION_META_CHARS.includes(key.text)) {
       let state = s.state
