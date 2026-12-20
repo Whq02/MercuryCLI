@@ -535,6 +535,7 @@ function reapLookup(h: int) {
       }
       syscall(CLOSE_HANDLE, event, 0, 0, 0, 0, 0)
       store(h + layout.PENDING_LOOKUP, 0)
+      rt_heap.free(h, query)
     }
   }
 }
@@ -551,7 +552,7 @@ function lookup(h: int, host: int, end: int, six: int, bag: int): int {
   syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, host + layout.TEXT, -1, query + 120, units)
   const event = syscall(CREATE_EVENT, 0, 1, 0, 0, 0, 0)
   if (event == 0) {
-    return failure()
+    return rt_heap.freed(h, query, failure())
   }
   store(query, 0)
   store(query + 8, 1 | 6 << 32)
@@ -569,10 +570,11 @@ function lookup(h: int, host: int, end: int, six: int, bag: int): int {
     status = syscall(ADDR_INFO_RESULT, query + 72, 0, 0, 0, 0, 0) & 0xffffffff
   }
   syscall(CLOSE_HANDLE, event, 0, 0, 0, 0, 0)
+  const info = load(query + 104)
+  rt_heap.free(h, query)
   if (status != 0) {
     return -status
   }
-  const info = load(query + 104)
   let address = -11004
   let row = info
   while (row != 0 && (bag != 0 || address < 0 || load(six) == 0)) {
@@ -2783,7 +2785,8 @@ function startSync(h: int, data: int, entry: int): int {
 }
 
 function notifySync(data: int): int {
-  if (load(data + rt_job.FILE_INPUT) == rt_job.CONNECT_INPUT) {
+  const input = load(data + rt_job.FILE_INPUT)
+  if (input == rt_job.CONNECT_INPUT || input == rt_job.RESOLVE_INPUT) {
     const heap = load(data + rt_job.PRIVATE_HEAP)
     const query = load(heap + layout.PENDING_LOOKUP)
     if (query != 0) {

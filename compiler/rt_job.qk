@@ -113,6 +113,7 @@ const READ_STOP = 176
 const READ_BYTES = 184
 const CONNECT_INPUT = -1
 const SYNC_INPUT = -2
+const RESOLVE_INPUT = -3
 const CONNECT_HOST = READ_BYTES
 const CONNECT_PORT = CONNECT_HOST + 8
 const CONNECT_LIMIT = CONNECT_PORT + 8
@@ -901,7 +902,7 @@ function dispatchReady(h: int, state: int, first: int, group: int): int {
     const pressed = key && rt_screen.inputReady(h, record + SCRATCH, load(record + HANDLE), 0)
     let ready = false
     if (group != 0 && batched(record)) {
-      ready = load(group + index * 8) != 0 || (load(record + KIND) == SOCKET && observed >= load(record + END))
+      ready = load(group + index * 8) != 0 || observed >= load(record + END)
       index += 1
     } else if (group != 0 && load(record + KIND) == TIMER) {
       ready = observed >= load(record + END)
@@ -1037,7 +1038,12 @@ function check(h: int, record: int, wait: int): bool {
     if (load(queue) != data && load(load(queue) + WRITE_RECORD) != 0) { return false }
     return written(h, state, queue, record + SCRATCH, wait)
   }
-  if (kind == WORK) { return handle != FILE_WAIT && (handle < 0 || rt_os.arrived(h, record + SCRATCH, handle, wait) != 0) }
+  if (kind == WORK) {
+    if (handle == FILE_WAIT) { return false }
+    if (handle < 0 || rt_os.arrived(h, record + SCRATCH, handle, wait) != 0) { return true }
+    const deadline = load(record + END)
+    return deadline != NEVER && rt_os.steady(h) >= deadline
+  }
   let ready = false
   if (kind == INPUT) {
     ready = (load(record + CALL) & layout.OPERATION) == LINE ? rt_screen.held(rt_screen.state(h)) || rt_os.arrived(h, record + SCRATCH, handle, wait) != 0 : rt_screen.inputReady(h, record + SCRATCH, handle, wait)
@@ -1070,6 +1076,11 @@ function flushWorker(data: int): int {
   const path = load(data + FILE_INPUT)
   if (path == SYNC_INPUT) {
     store(data + OUTCOME, rt_fileops.sync(load(data + PRIVATE_HEAP), load(data + NOTE_PATH)))
+  } else if (path == RESOLVE_INPUT) {
+    const heap = load(data + PRIVATE_HEAP)
+    const end = load(data + CONNECT_END)
+    const stopped = load(data + READ_STOP) != 0 || rt_clock.remaining(heap, end) <= 0
+    store(data + OUTCOME, stopped ? -110 : rt_network.addressesBy(heap, load(data + CONNECT_HOST), end))
   } else if (path == CONNECT_INPUT) {
     const heap = load(data + PRIVATE_HEAP)
     const deadline = load(data + READ_STOP) == 0 ? load(data + CONNECT_END) : 0
@@ -1283,19 +1294,22 @@ function written(h: int, state: int, queue: int, scratch: int, wait: int): bool 
   return true
 }
 
-function startConnect(h: int, state: int, operation: int, host: int, pair: int): bool {
-  const port = load(pair)
-  const limit = rt_network.openLimit(host, port, load(pair + 8))
+function startNetwork(h: int, state: int, operation: int, host: int, pair: int): bool {
+  const lookup = (operation & layout.OPERATION) == 105
+  if (lookup && rt_network.numeric(host)) { return false }
+  const port = lookup ? 0 : load(pair)
+  const limit = lookup ? rt_network.LOOKUP_MS : rt_network.openLimit(host, port, load(pair + 8))
   if (limit < 0) return false
   const deadline = rt_clock.deadline(h, limit)
   const heap = rt_heap.begin()
+  store(heap + layout.COUNTED, 1)
   const data = rt_heap.alloc(heap, CONNECT_BYTES)
-  store(data + FILE_INPUT, CONNECT_INPUT)
+  store(data + FILE_INPUT, lookup ? RESOLVE_INPUT : CONNECT_INPUT)
   store(data + CONNECT_HOST, rt_text.from(heap, host + layout.TEXT, load(host + layout.LENGTH)))
   store(data + CONNECT_PORT, port)
   store(data + CONNECT_LIMIT, limit)
   store(data + CONNECT_END, deadline)
-  const slot = rt_network.moveDial(h, heap, host, port)
+  const slot = lookup ? 0 : rt_network.moveDial(h, heap, host, port)
   store(data + CONNECT_SLOT, slot)
   const handle = startWorker(h, state, data, heap)
   if (handle < 0) {
@@ -1304,7 +1318,9 @@ function startConnect(h: int, state: int, operation: int, host: int, pair: int):
   }
   store(data + READ_HANDLE, handle)
   park(h, state, WORK, handle < 0 ? -1 : handle, layout.NO_DEADLINE, operation, host, pair)
-  store(load(load(state + CURRENT) + PARK) + FENCE, data)
+  const record = load(load(state + CURRENT) + PARK)
+  store(record + END, deadline)
+  store(record + FENCE, data)
   return true
 }
 
@@ -1352,7 +1368,8 @@ function finishInput(h: int, data: int, deliver: bool): int {
   const text = load(data + OUTCOME)
   const result = !deliver || text <= 0 ? text : rt_text.from(h, text + layout.TEXT, load(text + layout.LENGTH))
   if (text > 0) { rt_heap.free(heap, text) }
-  rt_heap.free(heap, load(data + FILE_INPUT))
+  const input = load(data + FILE_INPUT)
+  rt_heap.free(heap, input == RESOLVE_INPUT ? load(data + CONNECT_HOST) : input)
   rt_heap.finish(heap)
   return deliver ? result : 0
 }
@@ -1386,8 +1403,8 @@ function parks(h: int, operation: int, a: int, b: int): bool {
       return publish(h, state, operation, a, b)
     case 80:
       return syncFile(h, state, operation, a)
-    case 7:
-      return startConnect(h, state, operation, a, b)
+    case 7, 105:
+      return startNetwork(h, state, operation, a, b)
     case 9: {
       const native = rt_network.connection(h, a)
       return native >= 0 && load(b + 8) > 0 && park(h, state, SOCKET, native, load(b + 8), operation, a, b)
@@ -1514,8 +1531,14 @@ function resumed(h: int, record: int): int {
     }
     case 2, 16, 50, 108, 109:
       return rt_door.spent(h, word, b, finishPublish(h, record))
-    case 7, 80: {
+    case 7, 80, 105: {
       const data = load(record + FENCE)
+      const handle = load(record + HANDLE)
+      if (left <= 0 && handle >= 0 && rt_os.arrived(h, record + SCRATCH, handle, 0) == 0) {
+        store(data + READ_STOP, 1)
+        dropInput(load(h + STATE), record)
+        return rt_door.spent(h, word, b, -110)
+      }
       store(record + FENCE, 0)
       return rt_door.spent(h, word, b, finishInput(h, data, true))
     }
@@ -1698,9 +1721,10 @@ function cancel(h: int, task: int): int {
           store(load(record + FENCE) + WRITE_RECORD, 0)
           store(record + FENCE, 0)
         } else if (load(record + KIND) == WORK) {
-          if ((load(record + CALL) & layout.OPERATION) == 1) {
+          const operation = load(record + CALL) & layout.OPERATION
+          if (operation == 1) {
             cancelRead(h, state, record)
-          } else if ((load(record + CALL) & layout.OPERATION) == 7 || (load(record + CALL) & layout.OPERATION) == 80) {
+          } else if (operation == 7 || operation == 105 || operation == 80) {
             store(load(record + FENCE) + READ_STOP, 1)
             dropInput(state, record)
           } else {
@@ -1797,7 +1821,7 @@ function crossing(h: int, operation: int, a: int, b: int): int fails Interrupted
   const call = operation & layout.OPERATION
   let result = 0
   const deferPublish = publishes(call) && load(state + HOLD) == 0
-  if (deferPublish || call == 80 || call == 1 || call == 4 || call == 5 || call == 15 || call == 7 || call == 9 || call == 12 || call == 104 || call == 13 || call == 37 || call == 38 || call == 45 || call == 48 || call == 96 || call == LINE && load(load(task + GROUP) + MEMBERS) > 1) {
+  if (deferPublish || call == 80 || call == 1 || call == 4 || call == 5 || call == 15 || call == 7 || call == 105 || call == 9 || call == 12 || call == 104 || call == 13 || call == 37 || call == 38 || call == 45 || call == 48 || call == 96 || call == LINE && load(load(task + GROUP) + MEMBERS) > 1) {
     const found = rt_journal.ask(h, load(task + ID), operation, a, b, deferPublish)
     if (found > 0) {
       if (call == 104) { rt_clock.consume(h, a) }

@@ -31,7 +31,7 @@ function read(h: int): int {
     at = stop + 1
   }
   store(conf, n > 0 ? n : 1)
-  return conf
+  return rt_heap.freed(h, text, conf)
 }
 
 function host(h: int, name: int, last: int, six: int, spare: int, bag: int): int {
@@ -62,7 +62,7 @@ function host(h: int, name: int, last: int, six: int, spare: int, bag: int): int
     }
     at = line(stop, end, 10) + 1
   }
-  return listed
+  return rt_heap.freed(h, text, listed)
 }
 
 function address(at: int, end: int): int {
@@ -114,6 +114,7 @@ function contents(h: int, first: int, second: int, size: int): int {
   store(path + layout.TEXT, first)
   store(path + layout.TEXT + 8, second)
   const text = rt_files.raw(h, path)
+  rt_heap.free(h, path)
   return text > 0 ? text : rt_text.make(h, 0)
 }
 
