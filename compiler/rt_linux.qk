@@ -1999,7 +1999,7 @@ function watchOpen(h: int, path: int, recursive: int): int {
     store(table + at, 0)
   }
   store(state, fd)
-  store(state + 8, recursive)
+  store(state + 8, recursive == rt_fileops.ENTRY_WATCH ? 0 : recursive)
   store(state + 16, table)
   store(state + 24, 64)
   store(state + 32, root)

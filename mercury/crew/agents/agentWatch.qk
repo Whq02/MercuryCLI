@@ -150,7 +150,7 @@ function awaited(root: string, turn: int): bool uses files, shell, clock, random
       return true
     }
     const nearest = nearestExistingAncestor(root)
-    const above = watchRoot.watchDirectory(nearest, false) catch {
+    const above = watchRoot.watchArrival(nearest) catch {
       clock.sleep(ROOT_PROBE_INTERVAL_MS)
       continue
     }

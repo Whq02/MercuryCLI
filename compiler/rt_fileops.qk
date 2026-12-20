@@ -3,6 +3,7 @@ type Change = { event: string, name: string }
 type Notes = { text: string, from: int, end: int }
 
 const WATCHER = 0x2000000000000000
+const ENTRY_WATCH = 2
 type Stat = { kind: string, size: int, modified: int, mode: int, accessed: int, changed: int, created: int, device: int, inode: int, links: int, owner: int, blocks: int }
 
 const STATE = 8192

@@ -23,7 +23,7 @@ function arm(dirs: string[]): Arm[] uses files {
     if (active.some(entry => entry.watched.root == root && entry.recursive == recursive)) {
       continue
     }
-    const watched = watchRoot.watchDirectory(root, recursive) catch {
+    const watched = (recursive ? watchRoot.watchDirectory(root, true) : watchRoot.watchArrival(root)) catch {
       continue
     }
     active.push({ watched, recursive })

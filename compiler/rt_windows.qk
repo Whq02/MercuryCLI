@@ -2537,7 +2537,7 @@ function watchOpen(h: int, path: int, recursive: int): int {
   }
   const state = rt_heap.alloc(h, 104)
   store(state, dir)
-  store(state + 8, recursive)
+  store(state + 8, recursive == rt_fileops.ENTRY_WATCH ? 0 : recursive)
   store(state + 16, event)
   store(state + 24, rt_heap.alloc(h, 65536))
   store(state + 64, 0)

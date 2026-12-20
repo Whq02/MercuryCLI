@@ -168,6 +168,7 @@ function doors(): string[] {
     "93 memory.free(): int scalar quiet",
     "94 files.release(): string quiet",
     "95 files.watch(string, bool): int raise rt_files.fault pair scalar issues",
+    "106 files.watchFolder(string): int raise rt_files.fault scalar issues",
     "96 files.changes(int, int): rt_fileops.Change[] raise rt_files.unwatched then rt_fileops.changed word pair link",
     "97 files.unwatch(int): void word scalar link",
     "98 shell.adoptOrphans(): string|null quiet",

@@ -2145,7 +2145,7 @@ function watchOpen(h: int, path: int, recursive: int): int {
   }
   const streamed = rt_heap.alloc(h, STREAM_BYTES)
   store(streamed, queue)
-  store(streamed + 8, recursive)
+  store(streamed + 8, recursive == rt_fileops.ENTRY_WATCH ? 0 : recursive)
   if (watchStream(h, streamed, root)) {
     close(root)
     return streamed
@@ -2241,6 +2241,10 @@ function watchAdd(h: int, state: int, parent: int, name: int, size: int, inode: 
 }
 
 function watchScan(h: int, state: int, dir: int, silent: bool) {
+  if (load(state + 8) == rt_fileops.ENTRY_WATCH) {
+    if (!silent) { watchNote(h, state, 114, dir) }
+    return
+  }
   const room = load(state + 24)
   let children = 0
   for (let fd = 0; fd < room; fd += 1) {

@@ -211,6 +211,8 @@ function done(h: int, operation: int, a: int, b: int): int {
       return rt_os.kernel(h)
     case 95:
       return rt_fileops.watch(h, a, load(b))
+    case 106:
+      return rt_fileops.watch(h, a, rt_fileops.ENTRY_WATCH)
     case 96:
       return rt_fileops.changes(h, a, load(b))
     case 97:

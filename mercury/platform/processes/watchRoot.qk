@@ -30,6 +30,10 @@ function resolveWatchRoot(p: string): string uses files {
   return real
 }
 
+function watchArrival(root: string): WatchedRoot uses files fails files.NotFound | files.Denied {
+  return { watch: files.watchFolder(resolveWatchRoot(root)), root }
+}
+
 function watchDirectory(root: string, recursive: bool): WatchedRoot uses files fails files.NotFound | files.Denied {
   return { watch: files.watch(resolveWatchRoot(root), recursive), root }
 }
