@@ -448,8 +448,11 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       fields.set("turnId", tail.turnId)
       fields.set("quicksilver", entryCodec.value(own))
       out.push(encoded(tail, meta("turn-start", fields), now))
+      const riding = note.riding ?? []
       if (savesInput(note.id, note.parts)) {
-        messagesOf(tail, [{ role: "user", parts: note.parts, id: note.id, at: note.sentAt ?? now }], now, out)
+        messagesOf(tail, [{ role: "user", parts: riding.concat(note.parts), id: note.id, at: note.sentAt ?? now }], now, out)
+      } else if (riding.length > 0) {
+        messagesOf(tail, [{ role: "user", parts: riding, at: note.sentAt ?? now }], now, out)
       }
     case "end":
       messagesOf(tail, note.turns, now, out)

@@ -10,7 +10,7 @@ type Turning = {
   rules: operatorRules.Rule[],
   asked: transcriptReader.Asked[],
   openerAt: int,
-  submitted?: { id: string, extra: dialog.Part[] },
+  submitted?: { id: string | null, extra: dialog.Part[] },
   ledger: foldLedger.FoldLedger | null,
   recorded: int,
   turn: int,
@@ -42,7 +42,7 @@ function opened(mut session: chat.Session, history: dialog.Turn[]) {
 function unwritten(history: dialog.Turn[], fold: Turning, upTo: int): dialog.Turn[] {
   const from = fold.recorded
   const submitted = fold.submitted
-  if (submitted == null || from >= upTo || history[from].id != submitted.id) {
+  if (submitted == null || from >= upTo || from != fold.openerAt || history[from].id != submitted.id) {
     return history.slice(from, upTo)
   }
   const later = history.slice(from + 1, upTo)

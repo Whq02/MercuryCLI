@@ -430,7 +430,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
             const from = w.rows.length
             const when = transcriptMessages.sentAtOf(fields) ?? turn.at
             if (queued != null && wirecore.text(fields, "commandMode") == "task-notification") {
-              noticeText(w, board, systemNotice.task(queued), waking ? wakeTime(fields, when) : when)
+              noticeText(w, board, systemNotice.task(queued), deliveredTime(fields, when))
             } else if (queued != null && userText(w, board, queued, false, when)) {
               w.rows.push({ kind: "fold", text: queued })
               break
@@ -824,10 +824,11 @@ function reminderOnly(said: string): bool {
   return trimmed.startsWith("<system-reminder>") && trimmed.endsWith("</system-reminder>")
 }
 
-function wakeTime(fields: json.Value, sent: int | null): int | null {
-  return dates.parse(wirecore.text(fields, "deliveredAt")) catch {
+function deliveredTime(fields: json.Value, sent: int | null): int | null {
+  const delivered = dates.parse(wirecore.text(fields, "deliveredAt")) catch {
     return sent
   }
+  return sent == null || delivered >= sent ? delivered : sent
 }
 
 function noticeText(mut w: Walk, board: crew.Line[] | null, notice: systemNotice.Notice, at: int | null, held: bool = false) {

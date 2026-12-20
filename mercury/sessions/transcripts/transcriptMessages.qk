@@ -417,7 +417,9 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
         }
         continue
       }
-      if (!worded && (kind == "user_context" || (kind != "" && part.fields != null))) {
+      if ((!worded || kind == "queued_command") && (kind == "user_context" || (kind != "" && part.fields != null))) {
+        said(chain, at, blocks, out, turn.origin, id, row)
+        blocks = []
         out.push(attachmentEntry(chain, at, kind, part.text, part.fields, part.row ?? null))
       } else if (kind == "user_context" || (kind != "" && part.fields != null)) {
         attached.push(part)

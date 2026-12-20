@@ -1,4 +1,4 @@
-type Begin = { turn: int, line: string, parts: dialog.Part[], effort?: string, id?: string, sentAt?: int }
+type Begin = { turn: int, line: string, parts: dialog.Part[], riding?: dialog.Part[], effort?: string, id?: string, sentAt?: int }
 
 function run(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, input: operatorInput.Input | null, given: dialog.Part[], id: string, submittedAt?: int, snapshot?: string, consumed?: string[]): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   const line = input == null ? "" : operatorInput.line(input)
@@ -12,6 +12,12 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
   }
   const turn = found.turn + 1
   let out: string[] = [`{"kind":"begin","turn":${turn}`]
+  const riding = given.length > 0 || !processBashCommand.written(line) ? ridingParts(clock.now()) : []
+  if (riding.length > 0) {
+    out.push(",\"riding\":[")
+    transcriptsWriter.parts(riding, out)
+    out.push("]")
+  }
   const sentAt = submittedAt ?? input?.sentAt
   if (sentAt != null && sentAt > 0) {
     out.push(`,"sentAt":${sentAt}`)
@@ -37,6 +43,17 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
     return null
   }
   return pick(target, selector, allowed, kept, found.text, begun, line)
+}
+
+function ridingParts(now: int): dialog.Part[] uses clock {
+  let riding: dialog.Part[] = []
+  for (const notice of commandQueue.takeRidingNotices(now)) {
+    riding = riding.concat(attachmentDrain.queuedParts(notice, now))
+  }
+  for (const raw of shellTaskState.drain("")) {
+    riding.push({ kind: "text", id: "", text: prompts.backgroundFinished(raw.text), meta: true, attachment: "queued_command" })
+  }
+  return riding
 }
 
 door function keptTurn(target: route.Target, selector: string, allowed: bool, record: string, before: string, begun: string): int uses files, shell, screen, network, clock, random, secrets {

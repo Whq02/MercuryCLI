@@ -159,28 +159,17 @@ function turn(target: route.Target, selector: string, allowed: bool, record: str
       const nothing: dialog.Turn[] = rows.length == 0 ? [] : [{ role: "user", parts: rows, at: clock.now() }]
       return transcriptsWriter.ended(note.turn, 0, nothing, session.user, session.model)
     }
-    const ended = shellTaskState.drain("")
-    let parts: dialog.Part[] = []
-    for (const notice of commandQueue.takeRidingNotices(clock.now())) {
-      parts = parts.concat(attachmentDrain.queuedParts(notice, clock.now()))
-    }
-    for (const raw of ended) {
-      parts.push({ kind: "text", id: "", text: prompts.backgroundFinished(raw.text), meta: true, attachment: "queued_command" })
-    }
-    parts = parts.concat(modeNotice)
-    const beforeInput = parts.concat(turnAttachments.getAttachmentParts(request, "", note.line))
-    request.history.push({ role: "user", parts: [...beforeInput, ...note.parts, ...started], at: note.sentAt ?? clock.now(), id: note.id })
-    const submitted = note.id
-    if (submitted != null && transcriptsWriter.savesInput(submitted, note.parts)) {
-      session.fold.submitted = { id: submitted, extra: beforeInput.concat(started) }
+    const riding = note.riding ?? []
+    const beforeInput = modeNotice.concat(turnAttachments.getAttachmentParts(request, "", note.line))
+    request.history.push({ role: "user", parts: [...riding, ...beforeInput, ...note.parts, ...started], at: note.sentAt ?? clock.now(), id: note.id })
+    const saved = transcriptsWriter.savesInput(note.id ?? null, note.parts)
+    if (saved || riding.length > 0) {
+      session.fold.submitted = { id: note.id ?? null, extra: saved ? beforeInput.concat(started) : beforeInput.concat(note.parts, started) }
     }
     makeRequest.opened(session, request.history)
     status = agentLoop.answer(target, request, session, allowed, turn)
     if (status != 0 && request.history.length == session.fold.recorded + 1 && session.fold.openerAt == session.fold.recorded) {
       request.history.pop()
-      for (const raw of ended) {
-        shellTaskState.queue("", raw, "")
-      }
     }
   }
   return transcriptsWriter.ended(note.turn, status, makeRequest.unwritten(request.history, session.fold, request.history.length), session.user, session.model)
