@@ -124,7 +124,7 @@ function lift(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     holds.keep(t, p, body)
   }
   if (!sure) {
-    if (typekey.scalar(t.nodes[body].ty)) {
+    if (typekey.scalar(t.nodes[body].ty) && (t.nodes[body].m & 15) != builtin.WRAP) {
       box(p)
     }
     ilist.jump(p, done)

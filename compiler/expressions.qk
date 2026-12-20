@@ -311,19 +311,10 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expe
     ast.convert(t, id, builtin.COPY)
     return true
   }
-  const through = t.forms[actual] == typekey.OPTIONAL && t.forms[expected] == typekey.OPTIONAL && (t.nodes[id].m & 15) == 0 ? records.copied(t, b, id, expected, typekey.base(t, actual), []) : -1
+  const both = t.forms[actual] == typekey.OPTIONAL && t.forms[expected] == typekey.OPTIONAL && (t.nodes[id].m & 15) == 0
+  const through = both ? records.copied(t, b, id, expected, typekey.base(t, actual), []) : -1
   if (through >= 0) {
-    const inner = ast.twin(t, id, t.nodes[id].kids)
-    const hole = ast.add(t, tag.HOLE, "", t.nodes[id].tok, t.emptyKids)
-    t.nodes[hole].ty = typekey.base(t, actual)
-    ast.locate(t, hole, through)
-    ast.convert(t, hole, builtin.COPY)
-    t.nodes[id].tag = tag.LIFT
-    t.nodes[id].text = ""
-    t.nodes[id].target = ""
-    t.nodes[id].ref = -1
-    t.nodes[id].kids = [inner, hole]
-    t.nodes[id].ty = t.plains[expected]
+    present(t, b, id, actual, expected, through, builtin.COPY)
     return true
   }
   const each = t.forms[want] == typekey.LIST && t.forms[actual] == typekey.LIST ? records.copied(t, b, id, typekey.element(t, want), typekey.element(t, actual), []) : -1
@@ -352,6 +343,12 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expe
   if (alike(t, b, actual, expected) || t.forms[actual] != typekey.OPTIONAL && alike(t, b, actual, want)) {
     return true
   }
+  const member = both ? records.held(t, b, expected, typekey.base(t, actual)) : -1
+  if (member >= 0) {
+    if (!records.editable(t, b, id, expected)) { return false }
+    present(t, b, id, actual, expected, member, builtin.WRAP)
+    return true
+  }
   if (b.error == "") {
     b.misfit = id
     b.wanted = expected
@@ -368,6 +365,21 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expe
   }
   diag.reject(t, b, id, `use ${t.types[expected]} here, not ${t.types[actual]}${floats.since(t, id)}${remedy(t, b, id, actual, expected)}`)
   return false
+}
+
+function present(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expected: int, home: int, convert: int) {
+  const inner = ast.twin(t, id, t.nodes[id].kids)
+  needs.follow(t, b, id, inner)
+  const hole = ast.add(t, tag.HOLE, "", t.nodes[id].tok, t.emptyKids)
+  t.nodes[hole].ty = typekey.base(t, actual)
+  ast.locate(t, hole, home)
+  ast.convert(t, hole, convert)
+  t.nodes[id].tag = tag.LIFT
+  t.nodes[id].text = ""
+  t.nodes[id].target = ""
+  t.nodes[id].ref = -1
+  t.nodes[id].kids = [inner, hole]
+  t.nodes[id].ty = t.plains[expected]
 }
 
 function remedy(t: schema.Tree, b: schema.Table, id: int, actual: int, expected: int): string {
