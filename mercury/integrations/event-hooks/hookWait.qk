@@ -27,6 +27,15 @@ function activeLine(waits: (HookWait | null)[], now: int): string | null {
   return hookWaitLineOf(frames)
 }
 
+function answerLine(waits: Map<string, HookWait>): string | null {
+  for (const [_, wait] of waits) {
+    if (wait.event == "turn.answer") {
+      return wait.names.length == 1 ? "running answer hook" : `running answer hooks${itemGap.GAP}0/${wait.names.length}`
+    }
+  }
+  return null
+}
+
 function hookWaitLineOf(frames: (hookProgress.HookProgress | null)[]): string | null {
   for (let index = frames.length - 1; index >= 0; index -= 1) {
     const data = frames[index]
