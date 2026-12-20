@@ -25,7 +25,7 @@ src/sessions/mneme/mnemeUsage.ts -> mercury/sessions/mneme/mnemeUsage.qk
 src/sessions/mneme/memoryEvidence.ts -> mercury/sessions/mneme/memoryEvidence.qk
 src/sessions/mneme/mnemeArchive.ts -> mercury/sessions/mneme/mnemeArchive.qk
 src/sessions/mneme/mnemeFrontPage.ts -> mercury/sessions/mneme/mnemeFrontPage.qk
-src/sessions/transcripts/concurrentSessions.ts -> mercury/sessions/transcripts/concurrentSessions.qk (a Windows session without its process job is refused by jobRefusal, which the chat and the runner ask before they register)
+src/sessions/transcripts/concurrentSessions.ts -> mercury/sessions/transcripts/concurrentSessions.qk (unchanged string fields keep the on-disk record; a Windows session without its process job is refused by jobRefusal, which the chat and the runner ask before they register)
 src/sessions/mneme/mnemeBuffer.ts -> mercury/sessions/mneme/mnemeBuffer.qk
 src/sessions/mneme/mnemeSecretGuard.ts -> mercury/sessions/mneme/mnemeSecretGuard.qk
 src/sessions/mneme/memoryPinIntent.ts -> mercury/sessions/mneme/memoryPinIntent.qk
