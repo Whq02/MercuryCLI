@@ -9,13 +9,57 @@ const PING_TIMEOUT_MS = 5000
 const PING_TTL_MS = 15000
 
 let pingVerdict: PingVerdict | null = null
+let pingJob = 0
+let pingKey = ""
 
-door function heldPing(): PingVerdict | null {
-  return pingVerdict
+door function takeVerdict(key: string): int {
+  if (key != pingKey) {
+    if (pingJob != 0) {
+      jobs.cancel(pingJob)
+      pingJob = 0
+    }
+    pingVerdict = null
+    pingKey = key
+  }
+  if (pingJob == 0 || !jobs.ended(pingJob)) {
+    return 0
+  }
+  const token = pingJob
+  pingJob = 0
+  return token
 }
 
-door function keepPing(next: PingVerdict | null) {
-  pingVerdict = next
+door function remember(verdict: PingVerdict) {
+  if (verdict.key == pingKey) {
+    pingVerdict = verdict
+  }
+}
+
+door function freshPing(key: string, now: int): PingVerdict | null uses files, shell, network, clock {
+  const verdict = pingVerdict
+  if (verdict != null && verdict.key == key && now - verdict.at <= PING_TTL_MS) {
+    return verdict
+  }
+  if (pingJob == 0 && pingKey == key) {
+    pingJob = jobs.kept(spawn ping(key))
+  }
+  return null
+}
+
+door function verdictFor(key: string, now: int): PingVerdict | null uses files, shell, network, clock {
+  const token = takeVerdict(key)
+  if (token != 0) {
+    const job: Job<PingVerdict> | null = jobs.taken(token)
+    if (job != null) {
+      try {
+        const answer = await job
+        remember(answer)
+      } catch (fault: Fault) {
+        remember({ key, ok: false, at: now })
+      }
+    }
+  }
+  return freshPing(key, now)
 }
 
 function whole(v: json.Value | null): int | null {
@@ -32,9 +76,9 @@ function versionNoteFor(proto: int | null): string uses files, shell {
   return ` \u{b7} protocol v${proto} (this Mercury speaks v${protocol.MERCURY_DAEMON_PROTO}) \u{2014} /daemon restart when ready`
 }
 
-function ping(key: string) uses files, shell, network, clock {
+function ping(key: string): PingVerdict uses files, shell, network, clock {
   const reply = controlSocket.daemonControlRpc(controlSocket.request("ping"), { timeoutMs: PING_TIMEOUT_MS })
-  keepPing({ key, ok: reply.ok, at: clock.now() })
+  return { key, ok: reply.ok, at: clock.now() }
 }
 
 function daemonSnapshot(): DaemonSnapshot uses files, shell, network, clock {
@@ -62,20 +106,16 @@ function daemonSnapshot(): DaemonSnapshot uses files, shell, network, clock {
       const now = clock.now()
       const base = startedAt != null && startedAt > 0 ? `running \u{b7} pid ${pid} \u{b7} v${ver} (up ${Math.max(0, Math.round(float(`${now - startedAt}`) / 1000.0))}s)` : `running \u{b7} pid ${pid} \u{b7} v${ver}`
       const key = `${pid}:${startedAt != null ? `${startedAt}` : ""}`
-      const verdict = heldPing()
-      const fresh = verdict != null && verdict.key == key && now - verdict.at <= PING_TTL_MS
-      if (fresh && verdict != null && !verdict.ok) {
+      const verdict = verdictFor(key, now)
+      if (verdict != null && !verdict.ok) {
         return { state: "unavailable", reason: `pid ${pid} alive but control socket unresponsive \u{2014} wedged? (restart: \`${command} daemon\`)`, source: "daemon" }
       }
-      const reason = `${fresh ? `${base} \u{b7} rpc \u{2713}` : `${base} \u{b7} verifying rpc\u{2026}`}${versionNoteFor(whole(rec.proto ?? null))}`
-      if (!fresh) {
-        ping(key)
-      }
+      const reason = `${verdict != null ? `${base} \u{b7} rpc \u{2713}` : `${base} \u{b7} verifying rpc\u{2026}`}${versionNoteFor(whole(rec.proto ?? null))}`
       return { state: "live", reason, source: "daemon" }
     }
-    keepPing(null)
+    takeVerdict("")
     return { state: "unavailable", reason: `stale record \u{b7} pid ${pid} not running (run \`${command} daemon\` to restart)`, source: "daemon" }
   }
-  keepPing(null)
+  takeVerdict("")
   return { state: "off", reason: namesCron.isSaturnSchedulingEnabled() ? `opt-in: run \`${command} daemon\` (cron substrate ready)` : `opt-in: run \`${command} daemon\``, source: "daemon" }
 }

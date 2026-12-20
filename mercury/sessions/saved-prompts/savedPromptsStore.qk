@@ -79,14 +79,15 @@ function readDrafts(parsed: json.Value): SavedPromptV1[] {
   return out.slice(0, MAX_SAVED_PROMPTS)
 }
 
-function getSavedPromptsSnapshot(projectPath: string): SavedPromptV1[] uses files, shell {
-  const path = savedPromptsPath(projectPath)
-  return path == null ? [] : readResult(path).drafts
-}
+type Loaded = { drafts: SavedPromptV1[], problem: string | null }
 
-function getSavedPromptsProblem(projectPath: string): string | null uses files, shell {
+function loadSavedPrompts(projectPath: string): Loaded uses files, shell {
   const path = savedPromptsPath(projectPath)
-  return path == null ? null : readResult(path).problem
+  if (path == null) {
+    return { drafts: [], problem: null }
+  }
+  const read = readResult(path)
+  return { drafts: read.drafts, problem: read.problem }
 }
 
 function newSavedPromptId(): string uses random {
