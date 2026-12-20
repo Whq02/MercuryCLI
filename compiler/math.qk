@@ -315,10 +315,10 @@ function pow(x: float, y: float): float {
   let t2 = 0.0
   if (iy > 0x41e00000) {
     if (ix < 0x3fefffff) {
-      return y < 0 ? (minus ? 0.0 - up : up) : 0.0
+      return y < 0 ? (minus ? 0.0 - up : up) : (minus ? -0.0 : 0.0)
     }
     if (ix > 0x3ff00000) {
-      return y > 0 ? (minus ? 0.0 - up : up) : 0.0
+      return y > 0 ? (minus ? 0.0 - up : up) : (minus ? -0.0 : 0.0)
     }
     const t = ax - 1.0
     const w = t * t * (0.5 - t * (float.of(0x3fd5555555555555) - t * 0.25))
