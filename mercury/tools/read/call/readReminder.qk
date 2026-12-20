@@ -38,17 +38,14 @@ function contextCarriesReminder(history: dialog.Turn[]): bool {
   return false
 }
 
-function takeReminder(history: dialog.Turn[], parent?: string): bool {
+function roundOf(seat: string, history: dialog.Turn[]): string {
+  const last = history.length > 0 ? history[history.length - 1].id ?? "" : ""
+  return `${seat}#${history.length}#${last}`
+}
+
+function takeReminder(history: dialog.Turn[], parent: string): bool {
   if (contextCarriesReminder(history)) {
     return false
   }
-  if (parent != null) {
-    return !takenBy(parent)
-  }
-  for (let at = history.length - 1; at >= 0; at -= 1) {
-    if (history[at].role == "assistant") {
-      return !takenBy(history[at].id ?? `#${at}`)
-    }
-  }
-  return true
+  return !takenBy(parent)
 }
