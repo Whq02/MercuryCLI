@@ -22,7 +22,7 @@ const TOKENS = 96
 const ASIDE = 104
 const STEPPER = 112
 const PARKED = 120
-const TURNS = 128
+const QUANTUM = 128
 const TAPED = 136
 const LAND = 144
 const FAULTS = 152
@@ -36,11 +36,12 @@ const WORDS = SYNC_ENTRY + 8
 const DROPPED_INPUTS = WORDS + 8
 const STDOUT = DROPPED_INPUTS + 8
 const STDERR = STDOUT + 16
-const EMPTY_TICK = STDERR + 16
-const SIMULATION = EMPTY_TICK + 8
+const LOOKED = STDERR + 16
+const SIMULATION = LOOKED + 8
 const FILES = SIMULATION + 8
 const RESCUE = FILES + 8
-const KEYS = RESCUE + 8
+const SINCE = RESCUE + 8
+const BEGUN = SINCE + 8
 const RESCUE_BYTES = 0x4000
 const INSIDE = 0x100000000
 
@@ -147,7 +148,7 @@ const LATE = 7
 const CUT = 8
 const SLICE = 10
 const NEVER = 0x7fffffffffffffff
-const ROUSE = 8
+const RATING = 16
 const FELL = 2
 
 const PC = 8
@@ -301,10 +302,10 @@ function begin(h: block, args: list, program: int, code: number, words: number, 
   if (simulate || namedRoots == 0 || first != 0 && rt_text.alike(first, literal("--record")) != 0) {
     input = rt_journal.begin(h, args, program, simulate)
   }
-  const state = rt_heap.alloc(h, KEYS + 8)
-  store(state + KEYS, 0)
+  const state = rt_heap.alloc(h, BEGUN + 8)
   store(state + SIMULATION, simulate ? 1 : 0)
-  store(state + EMPTY_TICK, -1)
+  store(state + SINCE, rt_segment.tick())
+  store(state + BEGUN, rt_os.steady(h))
   store(h + STATE, state)
   store(state + SIGNALS, rt_map.make(h, 0, 0))
   store(state + NEXT_SIGNAL, 0)
@@ -342,7 +343,6 @@ function again(h: block, f: block, pc: int): int {
     const list = state + (load(record + KIND) == TAPE ? TAPED : PARKED)
     store(task + NEXT, load(list))
     store(list, task)
-    store(state + EMPTY_TICK, -1)
     return 0
   }
   return ready(state, task)
@@ -647,18 +647,8 @@ function next(h: block): int {
   if (load(state + TAPED) != 0 && load(state + OPEN) == 0) {
     recall(h, state)
   }
-  if (load(state + PARKED) != 0 && load(state + HOLD) == 0) {
-    const turns = load(state + TURNS) + 1
-    store(state + TURNS, turns < ROUSE ? turns : 0)
-    if (turns >= ROUSE) {
-      const tick = rt_os.steady(h) / 1000000
-      if (load(state + EMPTY_TICK) != tick) {
-        store(state + EMPTY_TICK, tick)
-        rouse(h, state)
-      }
-    } else if (keyed(h, state)) {
-      rouse(h, state)
-    }
+  if (load(state + PARKED) != 0 && load(state + HOLD) == 0 && looked(h, state)) {
+    rouse(h, state)
   }
   let task = pick(state)
   while (task == 0 && (load(state + HOLD) == 0 && idle(h, state) != 0 || broke(h, state))) {
@@ -887,19 +877,24 @@ function pollGroup(h: block, first: int, count: number): int {
   return rt_os.readyGroup(h, group, used, used, 0) ? group : rt_heap.freed(h, group, 0)
 }
 
-function keyed(h: block, state: block): bool {
-  if (load(state + KEYS) == 0) {
+function looked(h: block, state: block): bool {
+  const now = rt_segment.tick()
+  if (now - load(state + LOOKED) < load(state + QUANTUM)) {
     return false
   }
-  let task = load(state + PARKED)
-  while (task != 0) {
-    const record = load(task + PARK)
-    if (load(record + KIND) == INPUT && !reads(task)) {
-      return rt_screen.inputReady(h, record + SCRATCH, load(record + HANDLE), 0)
+  store(state + LOOKED, now)
+  if (load(state + QUANTUM) == 0) {
+    const spent = (rt_os.steady(h) - load(state + BEGUN)) / 1000000
+    if (spent >= RATING) {
+      store(state + QUANTUM, (now - load(state + SINCE)) / spent)
     }
-    task = load(task + NEXT)
   }
-  return false
+  return true
+}
+
+function stir(state: block): int {
+  store(state + LOOKED, load(state + LOOKED) - load(state + QUANTUM))
+  return 0
 }
 
 function rouse(h: block, state: block): int {
@@ -926,7 +921,6 @@ function dispatchReady(h: block, state: block, first: int, group: block): int {
     const rest = load(task + NEXT)
     const record = load(task + PARK)
     const key = load(record + KIND) == INPUT && !reads(task)
-    if (key) { store(state + EMPTY_TICK, -1) }
     const pressed = key && rt_screen.inputReady(h, record + SCRATCH, load(record + HANDLE), 0)
     let ready = false
     if (group != 0 && batched(record)) {
@@ -953,7 +947,6 @@ function dispatchReady(h: block, state: block, first: int, group: block): int {
     }
     task = rest
   }
-  if (woke != 0) { store(state + EMPTY_TICK, -1) }
   if (group != 0) { rt_heap.free(h, group) }
   return woke
 }
@@ -1480,9 +1473,6 @@ function park(h: block, state: block, kind: number, handle: int, limit: number, 
   }
   store(record + KIND, kind)
   store(record + HANDLE, handle)
-  if (kind == INPUT && (operation & layout.OPERATION) != LINE) {
-    store(state + KEYS, 1)
-  }
   store(record + END, limit < layout.NO_DEADLINE ? rt_clock.deadline(h, limit) : NEVER)
   store(record + CALL, operation)
   store(record + FIRST, a)
