@@ -68,7 +68,9 @@ function walletEntries(): WalletEntry[] uses files, shell, secrets {
   if (found.claude) {
     entries.push(claudeEntry())
   }
-  if (found.anthropicKey != "" && !found.claude) {
+  if (found.anthropicKey != "ANTHROPIC_API_KEY" && !found.claude && providerKeyCommand.configuredProviderKeyCommand("anthropic") != null) {
+    entries.push({ id: "anthropic:api-key:helper", provider: "anthropic", kind: "api-key", label: "Anthropic API key (credentials.keyCommand)", keyTail: null, custodian: "anthropic-auth" })
+  } else if (found.anthropicKey != "" && !found.claude) {
     entries.push({ id: `anthropic:api-key:${found.anthropicKey == "ANTHROPIC_API_KEY" ? "env" : "managed"}`, provider: "anthropic", kind: "api-key", label: `Anthropic API key (${found.anthropicKey})`, keyTail: tailOf(found, "anthropic"), custodian: "anthropic-auth" })
   }
   if (found.chatgpt) {

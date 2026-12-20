@@ -44,6 +44,10 @@ door function credential(id: string): string uses secrets fails modelaccess.Unsi
       return muse
     }
   }
+  if (id == "anthropic" && selected != id && secrets.env("ANTHROPIC_API_KEY") == null) {
+    const helper = providerKeyCommand.kept("anthropic", signInLedger.signInLedgerEpoch())?.key
+    if (helper != null) return helper
+  }
   if (id == "anthropic" && selected != id && !credentialsAuth.environmentApiKeyHonoured()) {
     return modelaccess.credential(id, true)
   }
