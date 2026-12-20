@@ -2,6 +2,96 @@ const DEFAULT_GRACEFUL_TIMEOUT_MS = 2000
 const STDERR_TAIL_LINES = 5
 const STDERR_LINE_CHARS = 200
 const STEP_MS = 20
+const READ_REST_MS = 60000
+
+type Inbox = { out: string, err: string, code: int, closed: bool, ticket: int }
+
+let inboxes: Map<int, Inbox> = new Map()
+
+door function attach(child: int) uses shell, clock {
+  if (!inboxes.has(child)) {
+    inboxes.set(child, { out: "", err: "", code: -1, closed: false, ticket: 0 })
+    jobs.kept(spawn reading(child))
+  }
+}
+
+door function arrived(child: int, out: string, err: string, code: int, closed: bool) {
+  const box = inboxes.get(child)
+  if (box == null) {
+    return
+  }
+  inboxes.set(child, { out: box.out + out, err: box.err + err, code: code >= 0 ? code : box.code, closed: box.closed || closed, ticket: 0 })
+  if (box.ticket != 0) {
+    jobs.wake(box.ticket)
+  }
+  rpcMail.nudge("lsp")
+}
+
+door function listenInbox(child: int): int {
+  const box = inboxes.get(child)
+  if (box == null || box.out != "" || box.err != "" || box.code >= 0 || box.closed) {
+    return 0
+  }
+  const ticket = jobs.signal()
+  inboxes.set(child, { ...box, ticket })
+  return ticket
+}
+
+door function takeInbox(child: int): Inbox | null {
+  const box = inboxes.get(child)
+  if (box == null) {
+    return null
+  }
+  if (box.code >= 0 || box.closed) {
+    inboxes.delete(child)
+  } else {
+    inboxes.set(child, { out: "", err: "", code: -1, closed: false, ticket: 0 })
+  }
+  return box
+}
+
+function reading(child: int): int uses shell, clock {
+  while (true) {
+    try {
+      const got = shell.read(child, READ_REST_MS)
+      if (got.code >= 0) {
+        arrived(child, "", "", got.code, false)
+        return 0
+      }
+      arrived(child, got.stdout, got.stderr, -1, false)
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      arrived(child, "", "", -1, true)
+      return 0
+    }
+  }
+  return 0
+}
+
+function fromInbox(mut c: rpcChild.Channel, limitMs: int): rpcChild.Pumped uses shell, clock {
+  let out: rpcChild.Pumped = { frames: rpcChild.frames(c), stderr: "", stdout: "" }
+  if (out.frames.length > 0 || c.ended) {
+    return out
+  }
+  attach(c.child)
+  const ticket = listenInbox(c.child)
+  if (ticket != 0 && limitMs > 0) {
+    clock.wait(ticket, limitMs)
+  }
+  const box = takeInbox(c.child)
+  if (box != null) {
+    c.buffer += box.out
+    rpcChild.keep(c, box.err)
+    out.stderr = box.err
+    if (box.code >= 0) {
+      rpcChild.end(c, box.code, "")
+    } else if (box.closed) {
+      rpcChild.end(c, -1, "")
+    }
+  }
+  out.frames = rpcChild.frames(c)
+  return out
+}
 
 function quoteCommand(command: string, args: string[], cwd: string, fds: string[]): string uses files {
   if (files.system() == "windows") {
@@ -123,7 +213,7 @@ function pump(mut w: lspServerManager.World, i: int, limitMs: int): bool uses fi
     return false
   }
   let c = w.servers[i].channel
-  const got = rpcChild.pump(c, limitMs)
+  const got = c.fd < 0 && c.child >= 0 ? fromInbox(c, limitMs) : rpcChild.pump(c, limitMs)
   w.servers[i].channel = c
   if (got.stderr != "") {
     tail(w, i, got.stderr)
