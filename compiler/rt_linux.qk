@@ -513,7 +513,6 @@ function close(fd: int): int {
 
 function args(h: int, count: int, vector: int): int {
   store(h + layout.ENVIRONMENT, vector + 8 * count + 8)
-  acceptActivation(h, load(h + layout.ENVIRONMENT))
   return rt_args.vector(h, count, vector)
 }
 
@@ -698,72 +697,7 @@ function netClose(fd: int): int {
   return close(fd)
 }
 
-function activationNumber(value: int): int {
-  let p = value
-  let n = 0
-  while (load8(p) != 0) {
-    const digit = load8(p) - 48
-    if (digit < 0 || digit > 9 || n > (0x7fffffff - digit) / 10) return -1
-    n = n * 10 + digit
-    p += 1
-  }
-  return n
-}
-
-function acceptActivation(h: int, env: int) {
-  let process = 0
-  let count = 0
-  let at = env
-  while (load(at) != 0) {
-    const entry = load(at)
-    if (rt_posixstore.named(entry, literal("LISTEN_PID") + layout.TEXT, 10, false)) {
-      process = activationNumber(entry + 11)
-    } else if (rt_posixstore.named(entry, literal("LISTEN_FDS") + layout.TEXT, 10, false)) {
-      count = activationNumber(entry + 11)
-    }
-    at += 8
-  }
-  if (count <= 0 || process != self(h)) return
-  let fd = FIRST_ACTIVATED_FD
-  while (fd - FIRST_ACTIVATED_FD < count) {
-    if (syscall(CONTROL, fd, SET_DESCRIPTOR_FLAGS, CLOSE_ON_EXEC, 0, 0, 0) < 0) return
-    fd += 1
-  }
-  store(h + layout.ACTIVATED_LISTENERS, FIRST_ACTIVATED_FD)
-  store(h + layout.ACTIVATED_LISTENERS + 8, fd)
-}
-
-const FIRST_ACTIVATED_FD = 3
-const SET_DESCRIPTOR_FLAGS = 2
-const CLOSE_ON_EXEC = 1
-const ACCEPTING_CONNECTIONS = 30
-
-function activatedLoopback(h: int, address: int, size: int, port: int): int {
-  const slot = h + layout.ACTIVATED_LISTENERS
-  let fd = load(slot)
-  if (fd == 0 || size != 4 || port != 0 || (load(address) & 0xffffffff) != 0x0100007f) return -1
-  const record = stackBytes(24)
-  while (fd < load(slot + 8)) {
-    store(slot, fd + 1)
-    store(record, 16)
-    const got = syscall(SOCKET_NAME, fd, record + 8, record, 0, 0, 0)
-    if (got == 0 && (load(record + 8) & 0xffffffff0000ffff) == 0x0100007f00000002) {
-      store(record, 4)
-      store(record + 8, 0)
-      if (syscall(GET_OPTION, fd, SOCKET_LEVEL, ACCEPTING_CONNECTIONS, record + 8, record, 0) == 0 && load(record + 8) != 0) {
-        const flags = syscall(CONTROL, fd, SET_FLAGS, NONBLOCKING, 0, 0, 0)
-        return settle(fd, flags)
-      }
-    }
-    fd += 1
-  }
-  store(slot, 0)
-  return -1
-}
-
 function netListen(h: int, address: int, size: int, port: int): int {
-  const activated = activatedLoopback(h, address, size, port)
-  if (activated >= 0) return activated
   const six = size == 16
   const fd = syscall(SOCKET, six ? INET6 : INET, STREAM | NONBLOCKING, 0, 0, 0, 0)
   if (fd < 0) {
