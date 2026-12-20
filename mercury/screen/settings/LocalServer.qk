@@ -5,35 +5,97 @@ type State = {
   plan: localServerApply.LocalServerApplyPlan,
   request: "" | "preview" | "review" | "apply",
   message: string,
-  scroll: int
+  scroll: int,
+  probingOff: bool,
+  home: string
 }
 
 function opened(): State uses files, shell, clock, network {
   const now = clock.now()
   const truth = localServerTruth.refreshLocalServerTruth(false, now)
   const initial = localServerKnobs.readLocalServerSettings()
-  return { truth, initial, draft: initial, plan: localServerApply.planLocalServerApply(truth, initial, now), request: "", message: "", scroll: 0 }
+  return { truth, initial, draft: initial, plan: localServerApply.planLocalServerApply(truth, initial, now), request: "", message: "", scroll: 0, probingOff: localServerTruth.localServerProbingOff(), home: shell.env("HOME") ?? shell.env("USERPROFILE") ?? "" }
 }
 
-function serverWords(truth: localServerTruth.LocalServerTruth): string {
+function tildePath(path: string, home: string): string {
+  return home != "" && path.startsWith(home) ? `~${path.slice(home.length)}` : path
+}
+
+function expiryWords(expiresAt: string | null, now: int): string | null {
+  if (expiresAt == null || expiresAt == "") return null
+  const at = dates.parse(expiresAt) catch {
+    return null
+  }
+  const left = at - now
+  if (left > 10 * 365 * 24 * 3600 * 1000) return "kept loaded"
+  if (left <= 0) return "unloading"
+  const minutes = (left + 30000) / 60000
+  if (minutes >= 120) return `unloads in ${(minutes + 30) / 60} h`
+  return `unloads in ${max(1, minutes)} min`
+}
+
+function serverRowWords(truth: localServerTruth.LocalServerTruth, probingOff: bool): string {
   const server = truth.server
-  if (server == null) return truth.launchForm.note
+  if (server == null) return probingOff ? "probing off (MERCURY_LOCAL_PROBE_TARGETS=none)" : "no local server answering \u{2014} start one or MERCURY_LOCAL_BASE_URL"
+  const host = server.root.replace("http://", "").replace("https://", "")
+  const launch = truth.launchForm
   const process = truth.process
-  const address = server.root.replace("http://", "").replace("https://", "")
-  const version = server.version
-  return `${server.label}${version == null ? "" : " " + version} \u{b7} ${address}${process == null ? "" : ` \u{b7} pid ${process.pid}`}`
+  const form = launch.kind == "launch-agent" ? `launch agent ${launch.label ?? ""}`.trim() : launch.kind == "homebrew" ? "Homebrew service" : launch.kind == "app" ? "the Ollama app" : launch.kind == "systemd" ? "systemd service" : launch.kind == "windows" ? "Windows" : process != null ? `pid ${process.pid}` : "launch form unknown"
+  return `${server.label} \u{b7} ${host} \u{b7} ${form}`
+}
+
+function loadedRowWords(truth: localServerTruth.LocalServerTruth, now: int): string {
+  if (truth.server == null) return "\u{2014}"
+  if (truth.loaded.length == 0) return "none loaded"
+  return truth.loaded.map(model => {
+    let parts = [model.name]
+    const window = model.contextLength
+    if (window != null) parts.push(`${localServerMemory.tokensWords(window)} window`)
+    const size = model.sizeBytes
+    if (size != null) parts.push(localServerMemory.gibWords(size))
+    const expiry = expiryWords(model.expiresAt ?? null, now)
+    if (expiry != null) parts.push(expiry)
+    return parts.join(" \u{b7} ")
+  }).join(" | ")
+}
+
+function runnerRowWords(truth: localServerTruth.LocalServerTruth): string {
+  if (truth.server == null) return "\u{2014}"
+  const runner = truth.runners.at(0)
+  if (runner == null) return truth.loaded.length == 0 ? "no runner (nothing loaded)" : truth.process != null ? "runner not readable from the process list" : "server process not readable"
+  let parts: string[] = []
+  const slots = runner.slots
+  if (slots != null) parts.push(`${slots} slot${slots == 1 ? "" : "s"}`)
+  const context = runner.context
+  if (context != null) parts.push(`${localServerMemory.tokensWords(context)} context`)
+  const cache = runner.cacheTypeK ?? ""
+  if (cache != "") parts.push(`${cache} cache`)
+  const flash = runner.flashAttention ?? ""
+  if (flash != "") parts.push(`flash attention ${flash}`)
+  const longest = runner.maxModelLength
+  if (longest != null) parts.push(`max model length ${localServerMemory.tokensWords(longest)}`)
+  const sequences = runner.maxSequences
+  if (sequences != null) parts.push(`${sequences} sequences`)
+  if (parts.length == 0) return "runner flags not readable"
+  return `${parts.join(" \u{b7} ")}${truth.runners.length > 1 ? ` \u{b7} +${truth.runners.length - 1} more` : ""}`
+}
+
+function formRowWords(truth: localServerTruth.LocalServerTruth, home: string): string {
+  if (truth.server == null) return "\u{2014}"
+  const form = truth.launchForm
+  const envWords = truth.process?.envReadable == true ? "env read from the running server" : "env not readable from the process"
+  const path = form.path ?? ""
+  if (path != "") return `${tildePath(path, home)}${form.confirmed == false ? " (not the running agent)" : ""} \u{b7} ${envWords}`
+  return `${form.note} \u{b7} ${envWords}`
 }
 
 function localServerConfigItems(s: State): configItems.SettingsItem[] {
   const truth = s.truth
-  const loaded = truth.loaded.map(model => model.name)
-  const runner = truth.runners.at(0)
-  const running = runner == null ? (loaded.length == 0 ? "no runner (nothing loaded)" : "no runner") : runner.command
   let rows = [
-    configItems.item("local.server", "Local server", "local ollama server", "info", serverWords(truth)),
-    configItems.item("local.loaded", "Loaded models", "local server models", "info", loaded.length == 0 ? "none loaded" : loaded.join(", ")),
-    configItems.item("local.runner", "Runner", "local server runner", "info", running),
-    configItems.item("local.form", "Launch form", "local server launch", "info", truth.launchForm.note)
+    configItems.item("local.server", "Local server", "local ollama server", "info", serverRowWords(truth, s.probingOff)),
+    configItems.item("local.loaded", "Loaded models", "local server models", "info", loadedRowWords(truth, truth.readAtMs)),
+    configItems.item("local.runner", "Runner", "local server runner", "info", runnerRowWords(truth)),
+    configItems.item("local.form", "Launch form", "local server launch", "info", formRowWords(truth, s.home))
   ]
   const facts = localServerKnobs.memoryFactsOf(truth)
   const chosen = localServerKnobs.chosenKnobs(truth, s.draft)
@@ -43,7 +105,7 @@ function localServerConfigItems(s: State): configItems.SettingsItem[] {
     const detail = localServerKnobs.knobDetailWords(reading.id, facts, chosen)
     rows.push({ ...row, warning: `${detail} \u{b7} \u{2190}/\u{2192} move it`, setByYou: reading.setting != null })
   }
-  const summary = s.message == "" ? localServerApply.planWords(s.plan) : s.message
+  const summary = s.message != "" ? s.message : truth.server != null ? localServerApply.planWords(s.plan) : s.probingOff ? "probing off" : "no server to apply to"
   rows.push(configItems.item("local.server.apply", "Apply to the server", "local server apply restart", "enum", summary))
   return rows
 }
