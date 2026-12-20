@@ -504,7 +504,7 @@ function settleRequest(owner: string, request: string, turns: dialog.Turn[]) use
     if (turns[i].role != "user") continue
     for (const part of turns[i].parts) {
       if (part.kind == "result" && ids.includes(part.id) && !bodies.has(part.id)) {
-        bodies.set(part.id, part.modelText ?? part.text)
+        bodies.set(part.id, dialog.said(part.text, part.modelText))
       }
     }
   }

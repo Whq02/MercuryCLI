@@ -383,6 +383,19 @@ function prepend(mut b: schema.Table, start: int, id: int) {
   order(b, start, b.needed.length - 1)
 }
 
+function follow(t: schema.Tree, mut b: schema.Table, from: int, to: int) {
+  for (let i = 0; i < b.needed.length; i += 1) {
+    const id = b.needed[i]
+    if (id == from) {
+      b.needed[i] = to
+    }
+    const kind = t.nodes[id].tag
+    if (kind == tag.TRY_STMT || kind == tag.ARROW || kind == tag.UNARY && t.nodes[id].text == "catch") {
+      i += 1
+    }
+  }
+}
+
 function order(mut b: schema.Table, start: int, split: int) {
   if (start < split && split < b.needed.length) {
     const items = b.needed.slice(start, b.needed.length)

@@ -1,4 +1,4 @@
-type Answer = { text: string, modelText?: string, images: dialog.Picture[] }
+type Answer = { text: string, modelText?: string | dialog.Lent, images: dialog.Picture[] }
 
 const PROFILE_NAME = regex.compile("\\.(?:cpuprofile|sample\\.txt)$", "i")
 
@@ -355,9 +355,13 @@ function answer(data: readSchema.Output): Answer {
     case "text": {
       const body = readSerialize.serializeTextResult(data.file, data.shown)
       const reminder = data.file.content == "" ? "" : data.file.reminder ?? readResultWords.CYBER_RISK_MITIGATION_REMINDER.today
+      const modelReminder = reminder == "" ? "" : readResultWords.CYBER_RISK_MITIGATION_REMINDER.text
       const text = body.today + reminder
-      const model = body.text + (reminder == "" ? "" : readResultWords.CYBER_RISK_MITIGATION_REMINDER.text)
-      return { text, modelText: resultText.changed(text, model), images: [] }
+      const model = body.model
+      if (model == null) {
+        return { text, modelText: reminder == modelReminder ? null : dialog.lend(text, 0, body.today.length, "", modelReminder), images: [] }
+      }
+      return { text, modelText: typeof model == "string" ? resultText.changed(text, model + modelReminder) : dialog.lend(text, model.from, model.count, model.head, model.tail + modelReminder), images: [] }
     }
   }
   return { text: "", images: [] }

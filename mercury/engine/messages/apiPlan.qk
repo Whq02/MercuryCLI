@@ -226,7 +226,7 @@ function forModel(part: dialog.Part): dialog.Part {
     return { ...part, text: part.modelText, modelText: null }
   }
   if (part.kind != "result" || part.modelText == null) return part
-  const text = part.modelText
+  const text = dialog.words(part.modelText)
   const blocks = part.blocks
   if (blocks == null || blocks.length == 0) return { ...part, text, modelText: null }
   let projected: dialog.Block[] = []
@@ -382,7 +382,7 @@ function withoutImages(part: dialog.Part): dialog.Part {
     let visible: dialog.Block[] = []
     let text = ""
     for (const block of blocks) {
-      const words = block.kind == "image" ? elided : block.modelText ?? (block.text == part.text ? part.modelText ?? block.text : block.text)
+      const words = block.kind == "image" ? elided : block.modelText ?? (block.text == part.text ? dialog.said(block.text, part.modelText) : block.text)
       visible.push({ kind: "text", text: words })
       text += words
     }
@@ -390,7 +390,7 @@ function withoutImages(part: dialog.Part): dialog.Part {
   }
   const images = part.images ?? []
   if (images.length == 0) return part
-  const text = (part.modelText ?? part.text) + elided.repeat(images.length)
+  const text = dialog.said(part.text, part.modelText) + elided.repeat(images.length)
   return { ...part, images: null, text, modelText: null }
 }
 

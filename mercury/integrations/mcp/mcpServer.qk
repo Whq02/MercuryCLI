@@ -132,9 +132,9 @@ function called(params: json.Value, callId: string): ServedCall uses files, shel
     }
     const data = part.toolUseResult
     if (part.failed) {
-      return textResult(describeToolError(part.modelText ?? part.text), true)
+      return textResult(describeToolError(dialog.said(part.text, part.modelText)), true)
     }
-    return textResult(data != null ? json.stringify(data) : part.modelText ?? part.text, false)
+    return textResult(data != null ? json.stringify(data) : dialog.said(part.text, part.modelText), false)
   } catch (e: tools.Refused) {
     return textResult(describeToolError(e.modelWhy ?? e.why), true)
   } catch (e: FileError | ShellError | NetError) {
