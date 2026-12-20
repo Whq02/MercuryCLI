@@ -165,7 +165,7 @@ function confinedVerification(command: string, worktree: string, receipt: string
   folders.make(home)
   const pinned = flagRegistry.flagEnv("MERCURY_BUN") ?? ""
   const bun = pinned != "" ? pinned : which.whichSync("bun") ?? ""
-  let environment = [`HOME=${home}`, `TMPDIR=${scratch}`, `MERCURY_CONFIG_DIR=${home}`, "MERCURY_CREDENTIAL_STORE=file", `XDG_CACHE_HOME=${paths.join(style, scratch, "cache")}`]
+  let environment = [`HOME=${home}`, `TMPDIR=${scratch}`, `MERCURY_CONFIG_DIR=${home}`, `XDG_CACHE_HOME=${paths.join(style, scratch, "cache")}`]
   if (bun != "") {
     environment.push(`MERCURY_BUN=${bun}`, `BUN=${bun}`)
   }
