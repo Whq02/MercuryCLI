@@ -160,20 +160,20 @@ function mcpRequestBudgetMs(body: string, limitMs: int): int {
   return jsonRpcMethodOf(body) == "tools/call" ? limitMs : min(limitMs, REQUEST_TIMEOUT_MS)
 }
 
-function exchange(conn: mcpClient.Conn, message: string, id: string, given: int, seat: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {
+function exchange(conn: mcpClient.Conn, message: string, id: string, given: int, halt: mcpClient.Halt): mcpClient.Answer uses files, shell, network, clock, random, secrets {
   const limitMs = mcpRequestBudgetMs(message, given)
   if (proxied(conn.config)) {
-    return viaProxy(conn, message, id, limitMs, seat)
+    return viaProxy(conn, message, id, limitMs, halt)
   }
-  return mcpOAuth.stored(conn.name, conn.config) ? signed(conn, message, id, limitMs, seat) : carried(conn, message, id, limitMs, seat, "")
+  return mcpOAuth.stored(conn.name, conn.config) ? signed(conn, message, id, limitMs, halt) : carried(conn, message, id, limitMs, halt, "")
 }
 
-function viaProxy(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {
+function viaProxy(conn: mcpClient.Conn, message: string, id: string, limitMs: int, halt: mcpClient.Halt): mcpClient.Answer uses files, shell, network, clock, random, secrets {
   oauthLifecycle.checkAndRefreshOAuthTokenIfNeeded(clock.now())
   const sent = oauthLifecycle.accessToken() catch {
     return { kind: "http", frame: { kind: "string", string: "No claude.ai OAuth token available for the MCP proxy" }, code: 0, oversized: 0, status: 0 }
   }
-  const answer = carried(conn, message, id, limitMs, seat, `Bearer ${sent}`)
+  const answer = carried(conn, message, id, limitMs, halt, `Bearer ${sent}`)
   if (answer.kind != "auth" || answer.status != 401) {
     return answer
   }
@@ -184,14 +184,14 @@ function viaProxy(conn: mcpClient.Conn, message: string, id: string, limitMs: in
   if (!refreshed && next == sent) {
     return answer
   }
-  return carried(conn, message, id, limitMs, seat, `Bearer ${next}`)
+  return carried(conn, message, id, limitMs, halt, `Bearer ${next}`)
 }
 
-door function signed(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {
-  return carried(conn, message, id, limitMs, seat, mcpOAuth.authorization(conn.name, conn.config))
+door function signed(conn: mcpClient.Conn, message: string, id: string, limitMs: int, halt: mcpClient.Halt): mcpClient.Answer uses files, shell, network, clock, random, secrets {
+  return carried(conn, message, id, limitMs, halt, mcpOAuth.authorization(conn.name, conn.config))
 }
 
-function carried(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string, bearer: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {
+function carried(conn: mcpClient.Conn, message: string, id: string, limitMs: int, halt: mcpClient.Halt, bearer: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {
   const handshake = message.includes("\"method\":\"initialize\"")
   const watch = id == "" ? null : mcpProgress.watchOf(`${conn.name}\t${id}`)
   const readLimit = watch != null && watch.idleMs > 0 && watch.idleMs < limitMs ? watch.idleMs : limitMs
@@ -228,7 +228,7 @@ function carried(conn: mcpClient.Conn, message: string, id: string, limitMs: int
       return matched(wirecore.parse(rest(s)), id)
     }
     if (media == "text/event-stream") {
-      return events(conn, s, id, seat)
+      return events(conn, s, id, halt)
     }
     stopped(s)
     return { kind: "http", frame: { kind: "string", string: `Unexpected content type: ${header(s, "content-type")}` }, code: s.status, oversized: 0, status: s.status }
@@ -271,11 +271,11 @@ function matched(body: json.Value, id: string): mcpClient.Answer {
   return { kind: "frame", frame: body, code: 0, oversized: 0, status: 200 }
 }
 
-function events(conn: mcpClient.Conn, s: network.Stream, id: string, seat: string): mcpClient.Answer uses files, shell, network, clock, random, secrets fails network.TimedOut | network.Closed {
+function events(conn: mcpClient.Conn, s: network.Stream, id: string, halt: mcpClient.Halt): mcpClient.Answer uses files, shell, network, clock, random, secrets fails network.TimedOut | network.Closed {
   let lines = s.lines
   let data: string[] = []
   while (true) {
-    if (seat != "" && crew.halted(seat)) {
+    if (halt != null && crew.halted(halt.seat)) {
       network.stop(lines)
       return { kind: "interrupted", frame: null, code: -1, oversized: 0, status: 200 }
     }
@@ -317,7 +317,7 @@ function handle(conn: mcpClient.Conn, message: json.Value, id: string): mcpClien
     mcpActor.notice({ server: conn.name, kind: method, params: wirecore.at(message, "params") })
     return null
   }
-  exchange(conn, elicitationHandler.answered(method, json.stringify(given)), "", 30000, "")
+  exchange(conn, elicitationHandler.answered(method, json.stringify(given)), "", 30000, null)
   return null
 }
 
@@ -326,7 +326,7 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
   const deadline = clock.now() + timeoutMs
   let conn = mcpClient.fresh(name, config, "pending")
   mcpClient.keep(conn)
-  const probe = exchange(conn, protocolClient.probeRequest(mcpClient.PROBE_ID, protocolClient.MODERN_PROTOCOL_VERSION), json.stringify({ kind: "string", string: mcpClient.PROBE_ID }), timeoutMs + 1000, "")
+  const probe = exchange(conn, protocolClient.probeRequest(mcpClient.PROBE_ID, protocolClient.MODERN_PROTOCOL_VERSION), json.stringify({ kind: "string", string: mcpClient.PROBE_ID }), timeoutMs + 1000, null)
   if (probe.kind == "auth") {
     mcpClient.keep(mcpAuth.needsAuth(name, config))
     return

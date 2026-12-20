@@ -12,7 +12,7 @@ function listAllTools(name: string): json.Value[] uses files, network, shell, cl
     }
     let result: json.Value = null
     try {
-      result = mcpClient.request(name, "tools/list", { kind: "map", map: params }, mcpLimits.connectTimeoutMs(), "")
+      result = mcpClient.request(name, "tools/list", { kind: "map", map: params }, mcpLimits.connectTimeoutMs(), null)
     } catch (e: mcpClient.Failed) {
       if (page == 0) {
         fail e

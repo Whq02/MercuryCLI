@@ -237,13 +237,15 @@ function letter(fields: Map<string, json.Value>): string {
   return json.stringify({ kind: "map", map: fields })
 }
 
-function awaited(serial: int, deadline: int, seat: string, watchKey: string): string | null uses clock {
+type Halt = { seat: string } | null
+
+function awaited(serial: int, deadline: int, halt: Halt, watchKey: string): string | null uses clock {
   while (true) {
     const reply = rpcMail.collect(serial)
     if (reply != null) {
       return reply
     }
-    if (seat != "" && crew.halted(seat)) {
+    if (halt != null && crew.halted(halt.seat)) {
       return "{\"interrupted\":true}"
     }
     if (watchKey != "" && mcpProgress.idleOver(watchKey, clock.now())) {
@@ -257,10 +259,10 @@ function awaited(serial: int, deadline: int, seat: string, watchKey: string): st
   return null
 }
 
-function actorCall(fields: Map<string, json.Value>, server: string, deadline: int, seat: string): string | null uses files, network, shell, clock, random, screen {
+function actorCall(fields: Map<string, json.Value>, server: string, deadline: int, halt: Halt): string | null uses files, network, shell, clock, random, screen {
   mcpActor.ensure()
   const serial = rpcMail.post(mcpActor.ACTOR, server, letter(fields))
-  return awaited(serial, deadline, seat, "")
+  return awaited(serial, deadline, halt, "")
 }
 
 function answerOf(reply: string | null): Answer {
@@ -287,7 +289,7 @@ function answerOf(reply: string | null): Answer {
   return { kind: "sent", frame: null, code: 0, oversized: 0, status: 0 }
 }
 
-function exchange(conn: Conn, message: string, id: string, limitMs: int, seat: string): Answer uses files, network, shell, clock, random, secrets, screen {
+function exchange(conn: Conn, message: string, id: string, limitMs: int, halt: Halt): Answer uses files, network, shell, clock, random, secrets, screen {
   const deadline = clock.now() + limitMs
   if (mcpServerRecords.transportOf(conn.config) == "stdio") {
     const held = lazyStdio.heldFor(conn.name)
@@ -316,20 +318,20 @@ function exchange(conn: Conn, message: string, id: string, limitMs: int, seat: s
     fields.set("message", jsonvalue.text(message))
     fields.set("id", jsonvalue.text(id))
     mcpActor.ensure()
-    const answer = answerOf(awaited(rpcMail.post(mcpActor.ACTOR, conn.name, letter(fields)), deadline, seat, id == "" ? "" : `${conn.name}\t${id}`))
+    const answer = answerOf(awaited(rpcMail.post(mcpActor.ACTOR, conn.name, letter(fields)), deadline, halt, id == "" ? "" : `${conn.name}\t${id}`))
     if (answer.kind == "timeout" || answer.kind == "interrupted" || answer.kind == "idle") {
       let drop: Map<string, json.Value> = new Map()
       drop.set("op", jsonvalue.text("drop"))
       drop.set("server", jsonvalue.text(conn.name))
       drop.set("id", jsonvalue.text(id))
-      actorCall(drop, conn.name, clock.now() + 1000, "")
+      actorCall(drop, conn.name, clock.now() + 1000, null)
     }
     return answer
   }
   if (mcpServerRecords.transportOf(conn.config) == "ws") {
-    return wsTransport.exchange(conn, message, id, limitMs, seat)
+    return wsTransport.exchange(conn, message, id, limitMs, halt)
   }
-  const answer = mcpServerRecords.transportOf(conn.config) == "sse" ? mcpSse.exchange(conn, message, id, limitMs, seat) : mcpHttp.exchange(conn, message, id, limitMs, seat)
+  const answer = mcpServerRecords.transportOf(conn.config) == "sse" ? mcpSse.exchange(conn, message, id, limitMs, halt) : mcpHttp.exchange(conn, message, id, limitMs, halt)
   const streak = noteTransportError(conn.name, transportErrorOf(answer))
   if (streak >= mcpLimits.TERMINAL_ERROR_LIMIT) {
     clearServerCache(conn.name)
@@ -387,14 +389,14 @@ function errorText(error: json.Value): string {
   return code != null && code.kind == "int" ? `MCP error ${code.int}: ${message}` : message
 }
 
-function request(name: string, method: string, params: json.Value, limitMs: int, seat: string): json.Value uses files, network, shell, clock, random, secrets, screen fails Failed {
+function request(name: string, method: string, params: json.Value, limitMs: int, halt: Halt): json.Value uses files, network, shell, clock, random, secrets, screen fails Failed {
   const found = connection(name)
   if (found == null || found.type != "connected") {
     fail Failed { message: prompts.mcpNotConnected(name) }
   }
   const conn = found
   const id = nextId(name)
-  const answer = exchange(conn, protocolClient.request(method, params, id, conn.era, conn.version), `${id}`, limitMs, seat)
+  const answer = exchange(conn, protocolClient.request(method, params, id, conn.era, conn.version), `${id}`, limitMs, halt)
   return settled(answer)
 }
 
@@ -452,7 +454,7 @@ function startStdio(name: string, config: mcpServerRecords.ServerConfig, deadlin
   fields.set("server", jsonvalue.text(name))
   fields.set("line", jsonvalue.text(stdioLine(config)))
   fields.set("max", { kind: "int", int: mcpLimits.mcpStdioMaxMessageBytes() })
-  const reply = actorCall(fields, name, deadline, "")
+  const reply = actorCall(fields, name, deadline, null)
   const error = wirecore.text(wirecore.parse(reply ?? "{}"), "error")
   if (error != "") {
     fail Failed { message: error }
@@ -463,14 +465,14 @@ function stopStdio(name: string): json.Value uses files, network, shell, clock, 
   let fields: Map<string, json.Value> = new Map()
   fields.set("op", jsonvalue.text("stop"))
   fields.set("server", jsonvalue.text(name))
-  return wirecore.parse(actorCall(fields, name, clock.now() + 5000, "") ?? "{}")
+  return wirecore.parse(actorCall(fields, name, clock.now() + 5000, null) ?? "{}")
 }
 
 function stderrOf(name: string): json.Value uses files, network, shell, clock, random, screen {
   let fields: Map<string, json.Value> = new Map()
   fields.set("op", jsonvalue.text("stderr"))
   fields.set("server", jsonvalue.text(name))
-  return wirecore.parse(actorCall(fields, name, clock.now() + 2000, "") ?? "{}")
+  return wirecore.parse(actorCall(fields, name, clock.now() + 2000, null) ?? "{}")
 }
 
 function redactedTail(config: mcpServerRecords.ServerConfig, stderr: json.Value): string {
@@ -628,7 +630,7 @@ function connectStdio(name: string, config: mcpServerRecords.ServerConfig) uses 
     startStdio(name, config, deadline)
     if (!prior) {
       const probeLimit = math.max(1000, timeoutMs / 3)
-      const probe = exchange(conn, protocolClient.probeRequest(PROBE_ID, protocolClient.MODERN_PROTOCOL_VERSION), json.stringify(jsonvalue.text(PROBE_ID)), math.min(probeLimit, math.max(1, deadline - clock.now())), "")
+      const probe = exchange(conn, protocolClient.probeRequest(PROBE_ID, protocolClient.MODERN_PROTOCOL_VERSION), json.stringify(jsonvalue.text(PROBE_ID)), math.min(probeLimit, math.max(1, deadline - clock.now())), null)
       if (probe.kind == "frame" && modernResult(wirecore.at(probe.frame, "result"))) {
         conn.era = "modern"
         conn.version = protocolClient.MODERN_PROTOCOL_VERSION
@@ -675,7 +677,7 @@ function handshake(mut conn: Conn, deadline: int) uses files, network, shell, cl
   conn.version = protocolClient.LATEST_PROTOCOL_VERSION
   conn.nextId = 1
   keep(conn)
-  const answer = exchange(conn, protocolClient.initializeRequest(0), "0", math.max(1, deadline - clock.now()), "")
+  const answer = exchange(conn, protocolClient.initializeRequest(0), "0", math.max(1, deadline - clock.now()), null)
   const kept = connection(conn.name)
   if (kept != null) {
     conn.session = kept.session
@@ -689,7 +691,7 @@ function handshake(mut conn: Conn, deadline: int) uses files, network, shell, cl
   settle(conn, result)
   conn.type = "connected"
   keep(conn)
-  exchange(conn, protocolClient.notification("notifications/initialized", null, "legacy", version), "", math.max(1, deadline - clock.now()), "")
+  exchange(conn, protocolClient.notification("notifications/initialized", null, "legacy", version), "", math.max(1, deadline - clock.now()), null)
   if (mcpServerRecords.transportOf(conn.config) == "http") {
     mcpSse.listenHttp(conn)
   }
@@ -781,7 +783,7 @@ function discover(name: string) uses files, network, shell, clock, random, secre
 
 function fetchList(conn: Conn, method: string, field: string): json.Value[] uses files, network, shell, clock, random, secrets, screen {
   try {
-    return wirecore.list(request(conn.name, method, emptyObject(), mcpLimits.connectTimeoutMs(), ""), field)
+    return wirecore.list(request(conn.name, method, emptyObject(), mcpLimits.connectTimeoutMs(), null), field)
   } catch (e: Failed) {
     return []
   }
@@ -1065,15 +1067,15 @@ function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: str
   const id = nextId(conn.name)
   const watchKey = `${conn.name}\t${id}`
   mcpProgress.watchCall(watchKey, conn.name, toolUseId, mcpLimits.mcpCallIdleLimitMs(), clock.now())
-  const answer = exchange(conn, protocolClient.request("tools/call", { kind: "map", map: params }, id, conn.era, conn.version), `${id}`, timeoutMs, seat)
+  const answer = exchange(conn, protocolClient.request("tools/call", { kind: "map", map: params }, id, conn.era, conn.version), `${id}`, timeoutMs, { seat })
   mcpProgress.unwatchCall(watchKey)
   if (answer.kind == "idle" || answer.kind == "timeout") {
     const why = answer.kind == "idle" ? "no result and no progress notification within the idle limit" : "timed out"
-    exchange(conn, protocolClient.cancelled(id, why, conn.era, conn.version), "", 1000, "")
+    exchange(conn, protocolClient.cancelled(id, why, conn.era, conn.version), "", 1000, null)
     fail Failed { message: prompts.mcpToolUnknownOutcome(tool, conn.name) }
   }
   if (answer.kind == "interrupted") {
-    exchange(conn, protocolClient.cancelled(id, "interrupted", conn.era, conn.version), "", 1000, "")
+    exchange(conn, protocolClient.cancelled(id, "interrupted", conn.era, conn.version), "", 1000, null)
     fail Failed { message: prompts.mcpToolInterrupted(tool, conn.name) }
   }
   if (answer.kind == "closed") {

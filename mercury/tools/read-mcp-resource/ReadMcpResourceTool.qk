@@ -64,7 +64,7 @@ function readMcpResourceCall(given: json.Value, use: tool.Use): dialog.Part uses
     mcpClient.ensureConnectedClient(transport, found.config)
     let params: Map<string, json.Value> = new Map()
     params.set("uri", { kind: "string", string: uri })
-    const response = mcpClient.request(transport, "resources/read", { kind: "map", map: params }, mcpLimits.toolTimeoutMs(), use.seat)
+    const response = mcpClient.request(transport, "resources/read", { kind: "map", map: params }, mcpLimits.toolTimeoutMs(), { seat: use.seat })
     let contents: json.Value[] = []
     let index = 0
     for (const entry of wirecore.list(response, "contents")) {
