@@ -280,6 +280,35 @@ function savePreimages(bundleDir: string, targets: CommitTarget[], journal: Jour
   return ""
 }
 
+function replaceExisting(target: CommitTarget): string uses files {
+  const path = target.canonicalPath
+  if (classifyDiskState(target.kind, readOrNull(path), target.originalDigest, target.plannedDigest) != "original") {
+    return `${path} drifted before it could be written`
+  }
+  files.write(path, target.plannedBytes) catch (e) {
+    return `${path} could not be written (${e.path})`
+  }
+  return ""
+}
+
+function replaceBatch(targets: CommitTarget[], journal: JournalTarget[], start: int, end: int, mut touched: JournalTarget[]): string uses files {
+  let pending: Job<string>[] = []
+  for (let i = start; i < end; i += 1) {
+    pending.push(spawn replaceExisting(targets[i]))
+  }
+  let failure = ""
+  for (let i = 0; i < pending.length; i += 1) {
+    const member = journal[start + i]
+    const error = await pending[i] catch (e: Fault) {
+      touched.push(member)
+      `${member.path} could not be written (${e.what} at ${e.at})`
+    }
+    if (error == "") touched.push(member)
+    else if (failure == "") failure = error
+  }
+  return failure
+}
+
 function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, shell, clock, random {
   let seen: Set<string> = new Set()
   for (const t of req.targets) {
@@ -376,6 +405,13 @@ function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, s
   let touched: JournalTarget[] = []
   for (let i = 0; i < req.targets.length && failure == ""; i += 1) {
     const t = req.targets[i]
+    if (t.kind == "write" && i + 1 < req.targets.length && req.targets[i + 1].kind == "write") {
+      let end = i + 2
+      while (end < req.targets.length && end - i < changeSetContracts.CHANGESET_MAX_FILES && req.targets[end].kind == "write") end += 1
+      failure = replaceBatch(req.targets, journalTargets, i, end, touched)
+      i = end - 1
+      continue
+    }
     if (classifyDiskState(t.kind, readOrNull(t.canonicalPath), t.originalDigest, t.plannedDigest) != "original") {
       failure = `${t.canonicalPath} drifted before it could be written`
       break
