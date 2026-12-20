@@ -1011,6 +1011,11 @@ function runRequest(p: int, id: int, method: string, params: json.Value) uses fi
   } catch {
     settle(p, id, null, wireErrors.shapeOf(wireErrors.internal(`${method} failed`)))
   }
+  if (method == "initialize") {
+    for (const d of initWaitersReady(p)) {
+      launch(p, d)
+    }
+  }
 }
 
 function runNotification(p: int, method: string, params: json.Value) uses files, shell, screen, network, clock, random, secrets {
@@ -1052,10 +1057,6 @@ door function launch(p: int, d: Dispatch) uses files, shell, screen, network, cl
 
 function deliver(p: int, dispatches: Dispatch[]) uses files, shell, screen, network, clock, random, secrets {
   for (const d of dispatches) {
-    launch(p, d)
-  }
-  const ready = initWaitersReady(p)
-  for (const d of ready) {
     launch(p, d)
   }
 }
