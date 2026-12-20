@@ -57,13 +57,18 @@ const WORD = 4
 const END = 8
 const OTHER = 16
 const WIDE_WORD = 32
-const FLAGS = 64
+const CARRIAGE = 64
+const FLAGS = 128
 const ROW = 256
 const LIMIT = 2048
 const SPACE = 4096
 const ROOM = 1048576
 
 function start(re: regex.Regex): Scanner {
+  return configured(re, false)
+}
+
+function configured(re: regex.Regex, crlf: bool): Scanner {
   let s: Scanner = {
     caps: [],
     temp: [],
@@ -116,6 +121,7 @@ function start(re: regex.Regex): Scanner {
     words: re.back.words,
     back: re.back
   }
+  s.back.crlf = crlf
   const p = re.program
   if (p != null) {
     arm(s, p)
@@ -133,6 +139,8 @@ function arm(mut s: Scanner, p: regexprog.Program) {
       const look = p.ys[k]
       if (look == regexprog.LINE_START) {
         mask = mask | START | NEWLINE
+      } else if (look == regexprog.LINE_END && s.back.crlf) {
+        mask = mask | CARRIAGE
       } else if (look == regexprog.TEXT_START) {
         mask = mask | START
       } else if (look >= regexprog.WIDE) {
@@ -451,7 +459,7 @@ function closure(mut re: Scanner, at: int, after: int): bool {
         re.stack[top] = re.ys[s]
         top += 1
         s = re.xs[s]
-      } else if (op == regexprog.SAVE || holds(re.ys[s], prior, after)) {
+      } else if (op == regexprog.SAVE || holds(re.ys[s], prior, after, re.back.crlf)) {
         s = re.xs[s]
       }
     }
@@ -670,7 +678,7 @@ function add(mut re: Scanner, half: int, first: int, pos: int, prior: int, next:
         top += 2
         re.temp[slot] = pos
         s = re.xs[s]
-      } else if (holds(re.ys[s], prior, next)) {
+      } else if (holds(re.ys[s], prior, next, re.back.crlf)) {
         s = re.xs[s]
       }
     }
@@ -714,11 +722,14 @@ function narrow(text: string, low: int, hit: int): bool {
   return true
 }
 
-function holds(look: int, prior: int, next: int): bool {
+function holds(look: int, prior: int, next: int, crlf: bool): bool {
   if (look == regexprog.LINE_START) {
     return (prior & (START | NEWLINE)) != 0
   }
   if (look == regexprog.LINE_END) {
+    if (crlf) {
+      return next == END || next == CARRIAGE || next == NEWLINE && prior != CARRIAGE
+    }
     return (next & (END | NEWLINE)) != 0
   }
   if (look == regexprog.TEXT_START) {
@@ -739,6 +750,7 @@ function kind(c: int): int {
   if (c == 10) {
     return NEWLINE
   }
+  if (c == 13) return CARRIAGE
   if (c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95) {
     return WORD | WIDE_WORD
   }

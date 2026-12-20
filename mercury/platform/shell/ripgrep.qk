@@ -389,7 +389,7 @@ function compiled(o: Options): regexscan.Scanner fails Exit {
     if (!o.multiline && !o.pcre2 && newlined(regexparse.parse(source, o.caseless ? "tumi" : "tum").root)) {
       fail Exit { stderr: "rg: the literal \"\\n\" is not allowed in a regex\n\nConsider enabling multiline mode with the --multiline flag (or -U for short).\nWhen multiline mode is enabled, new line characters can be matched." }
     }
-    return regexscan.start(regex.compile(source, flags))
+    return regexscan.configured(regex.compile(source, flags), true)
   } catch (e: regexparse.BadPattern) {
     if (o.pcre2) {
       fail Exit { stderr: `rg: PCRE2: error compiling pattern at offset ${e.at}: ${e.reason}` }
