@@ -70,7 +70,7 @@ function described(line: int, number: number, address: block, pc: block): int {
 }
 
 function struck(h: block, line: block, size: number, pc: block, sp: block): int {
-  if (load(h + rt_arena.TEAM) > 0 || handler(h) != 0) {
+  if (load(h + rt_arena.TEAM) > 0 || handler(h) != 0 || load(h + layout.WORKER) != 0) {
     return raise(h, rt_text.from(h, line, size), pc, sp)
   }
   return written(h, line, size, pc, sp, literal(" at "))
@@ -182,7 +182,7 @@ function exhaust(h: block): int {
   const state = handler(h)
   if (state != 0) {
     rt_job.rescue(h, state)
-  } else if (load(h + rt_arena.TEAM) <= 0) {
+  } else if (load(h + rt_arena.TEAM) <= 0 && load(h + layout.WORKER) == 0) {
     return rt_fail.deplete(h)
   }
   return throwing(h, literal("out of memory"), place(h, 0, sp()))
@@ -203,7 +203,7 @@ function throwing(h: block, what: text, at: text): int {
   }
   const state = handler(h)
   if (state == 0) {
-    return ended(h, what, at)
+    return load(h + layout.WORKER) != 0 ? parted(h, what) : ended(h, what, at)
   }
   const buf = load(state + rt_job.LAND)
   if (load(h + layout.ARENA) == 0) {
@@ -220,6 +220,13 @@ function throwing(h: block, what: text, at: text): int {
   }
   store(h + layout.FAULTING, 0)
   return land(buf, 1)
+}
+
+function parted(h: block, what: text): int {
+  const landing = load(h + layout.WORKER)
+  store(h + layout.WORKER, what)
+  store(h + layout.FAULTING, 0)
+  return land(landing, 1)
 }
 
 function ended(h: block, what: text, at: text): int {

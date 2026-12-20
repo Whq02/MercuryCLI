@@ -132,6 +132,8 @@ const CONNECT_LIMIT = CONNECT_PORT + 8
 const CONNECT_END = CONNECT_LIMIT + 8
 const CONNECT_SLOT = CONNECT_END + 8
 const CONNECT_BYTES = CONNECT_SLOT + 8
+const FAULTED = -0x46415554
+const FAULT_WORDS = PRIVATE_HEAP
 const WORK = 9
 const SCRATCH = 64
 const FILE_WAIT = -2
@@ -1122,7 +1124,7 @@ function flush(data: block): int {
   return 0
 }
 
-function flushWorker(data: block): int {
+function work(data: block): int {
   const path = load(data + FILE_INPUT)
   if (path == SYNC_INPUT) {
     store(data + OUTCOME, rt_fileops.sync(load(data + PRIVATE_HEAP), load(data + NOTE_PATH)))
@@ -1153,6 +1155,19 @@ function flushWorker(data: block): int {
     rt_heap.drained(heap, text)
     store(data + OUTCOME, text)
   }
+  return 0
+}
+
+function flushWorker(data: block): int {
+  const heap = load(data + PRIVATE_HEAP)
+  const landing = stackBytes(104)
+  if (rt_fault.arm(landing) == 0) {
+    store(heap + layout.WORKER, landing)
+    work(data)
+    store(heap + layout.WORKER, 0)
+  } else {
+    store(data + OUTCOME, FAULTED)
+  }
   return rt_os.notifySync(data)
 }
 
@@ -1163,7 +1178,27 @@ function startWorker(h: block, state: block, data: block, workerHeap: int): int 
 
 function finishWorker(h: block, data: block, handle: int): int {
   if (handle >= 0) { rt_os.finishSync(h, data, handle) }
-  return rt_heap.finish(load(data + PRIVATE_HEAP))
+  const heap = load(data + PRIVATE_HEAP)
+  store(data + FAULT_WORDS, faultOf(h, data))
+  return rt_heap.finish(heap)
+}
+
+function faultOf(h: block, data: block): int {
+  if (load(data + OUTCOME) != FAULTED) {
+    return 0
+  }
+  const words = load(load(data + PRIVATE_HEAP) + layout.WORKER)
+  return rt_text.from(h, words + layout.TEXT, load(words + layout.LENGTH))
+}
+
+function fallen(h: block, words: int, result: int, deliver: bool): int {
+  if (words == 0) {
+    return result
+  }
+  if (!deliver) {
+    return rt_heap.freed(h, words, result)
+  }
+  return rt_fault.thrown(h, words, rt_fault.place(h, 0, rt_fault.sp()))
 }
 
 function publishes(call: int): bool {
@@ -1271,11 +1306,12 @@ function publish(h: block, state: int, operation: int, path: text, line: int): b
   return parkDisk(h, state, operation, path, line, data)
 }
 
-function finishPublish(h: block, record: block): int {
+function finishPublish(h: block, record: block, deliver: bool): int {
   const data = load(record + FENCE)
   finishDisk(h, load(h + STATE), load(record + FIRST), record)
   store(record + FENCE, 0)
-  return rt_heap.freed(h, data, load(data + OUTCOME))
+  const words = load(data + FAULT_WORDS)
+  return fallen(h, words, rt_heap.freed(h, data, load(data + OUTCOME)), deliver)
 }
 
 function startWrite(h: block, state: block, data: block): int {
@@ -1316,10 +1352,11 @@ function writeStream(h: block, state: block, operation: int, text: text): bool {
   return true
 }
 
-function finishWrite(h: block, state: int, queue: block): int {
+function finishWrite(h: block, state: int, queue: block, deliver: bool): int {
   const data = load(queue)
   const handle = load(data + WRITE_HANDLE)
   finishWorker(h, data, handle)
+  const words = load(data + FAULT_WORDS)
   const result = load(data + OUTCOME)
   let next = load(data + WRITE_NEXT)
   rt_heap.free(h, data)
@@ -1334,7 +1371,7 @@ function finishWrite(h: block, state: int, queue: block): int {
   } else {
     startWrite(h, state, next)
   }
-  return result
+  return fallen(h, words, result, deliver)
 }
 
 function written(h: block, state: int, queue: int, scratch: slot, wait: number): bool {
@@ -1342,7 +1379,7 @@ function written(h: block, state: int, queue: int, scratch: slot, wait: number):
   const handle = load(data + WRITE_HANDLE)
   if (handle >= 0 && rt_os.arrived(h, scratch, handle, wait) == 0) { return false }
   if (load(data + WRITE_RECORD) == 0) {
-    finishWrite(h, state, queue)
+    finishWrite(h, state, queue, false)
     return false
   }
   return true
@@ -1404,6 +1441,11 @@ function readFile(h: block, state: int, operation: int, path: text): bool {
 function finishInput(h: block, data: block, deliver: bool): int {
   const handle = load(data + READ_HANDLE)
   if (handle >= 0) { rt_os.finishSync(h, data, handle) }
+  const words = deliver ? faultOf(h, data) : 0
+  return fallen(h, words, delivered(h, data, deliver), deliver)
+}
+
+function delivered(h: block, data: block, deliver: bool): int {
   const heap = load(data + PRIVATE_HEAP)
   if (load(data + FILE_INPUT) == SYNC_INPUT) {
     const result = load(data + OUTCOME)
@@ -1588,7 +1630,7 @@ function resumed(h: block, record: block): int {
       const fd = load(load(record + FENCE) + SINK)
       const state = load(h + STATE)
       store(record + FENCE, 0)
-      const sent = finishWrite(h, state, state + (fd == 1 ? STDOUT : STDERR))
+      const sent = finishWrite(h, state, state + (fd == 1 ? STDOUT : STDERR), true)
       return rt_door.spent(h, word, b, rt_stream.written(fd, sent))
     }
     case 1: {
@@ -1598,7 +1640,7 @@ function resumed(h: block, record: block): int {
       return rt_door.spent(h, word, b, finishInput(h, data, true))
     }
     case 2, 16, 50, 108, 109:
-      return rt_door.spent(h, word, b, finishPublish(h, record))
+      return rt_door.spent(h, word, b, finishPublish(h, record, true))
     case 7, 80, 105: {
       const data = load(record + FENCE)
       const handle = load(record + HANDLE)
@@ -1801,7 +1843,7 @@ function cancel(h: block, task: block): int {
             store(load(record + FENCE) + READ_STOP, 1)
             dropInput(state, record)
           } else {
-            finishPublish(h, record)
+            finishPublish(h, record, false)
           }
         } else if (load(record + KIND) == SOCKET) {
           rt_handles.shut(h + 80, load(record + HANDLE))
