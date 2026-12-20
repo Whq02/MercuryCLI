@@ -90,6 +90,21 @@ function permittedConfig(name: string): mcpServerRecords.ServerConfig | null use
   return bulkParts.fenceMcpPrefixCollisions(serverConfigs.getAllMcpConfigs().servers).survivors.get(name)
 }
 
+function extensionStates(kit: sessionKit.SessionKitV1 | null): string {
+  let states: string[] = []
+  for (const [name, state] of kit?.extensions ?? new Map()) {
+    states.push(`${name}=${state}`)
+  }
+  for (const name of kit?.deltas?.extensionsOn ?? []) {
+    states.push(`${name}+on`)
+  }
+  for (const name of kit?.deltas?.extensionsOff ?? []) {
+    states.push(`${name}+off`)
+  }
+  states.sort()
+  return states.join(",")
+}
+
 function setSessionKit(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   const verdict = sessionKit.validateSessionKit(seatWire.sessionKitFromWire(wirecore.at(params, "kit")))
   if (!verdict.ok) {
@@ -102,6 +117,11 @@ function setSessionKit(params: json.Value): json.Value uses files, shell, screen
   if (!pinned.ok || kit == null) {
     const refusal = wireErrors.refused(`kit refused \u{2014} ${pinned.reason}`, "kit", new Map())
     fail refusal
+  }
+  if (extensionStates(before) != extensionStates(kit)) {
+    const serversBefore = extensionServers.getExtensionMcpServers()
+    const reloaded = extensionReload.reloaded(filesCwd.getOriginalCwd())
+    extensionReload.reconnectServers(serversBefore, reloaded.set.servers.servers)
   }
   const names = mcpClient.connections().map(row => row.name)
   const delta = kitDial.kitEditMcpDelta(before, kit, kitDial.kitDialCandidates(before, kit, names))

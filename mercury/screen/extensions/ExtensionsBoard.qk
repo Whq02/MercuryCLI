@@ -2,7 +2,7 @@ const ORDER = "extensions:"
 
 type Route = { kind: "board", section: "installed" | "sources" } | { kind: "open", name: string } | { kind: "add", raw: string } | { kind: "install", target: string }
 
-type Facts = { entries: extensionRoster.RosterEntry[], health: Map<string, extensionHealth.Health>, problems: string[], sources: extensionSources.SourceRow[], pending: bool, blocked: Map<string, string>, subtitle: string, now: int, chatOff: string[] }
+type Facts = { entries: extensionRoster.RosterEntry[], health: Map<string, extensionHealth.Health>, problems: string[], sources: extensionSources.SourceRow[], pending: bool, blocked: Map<string, string>, subtitle: string, now: int, chatOff: string[], chatOn: string[] }
 
 type State = {
   facts: Facts,

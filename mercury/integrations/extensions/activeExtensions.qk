@@ -14,8 +14,28 @@ type ActiveSet = { roster: extensionRoster.RosterResult, healthById: HealthById[
 
 let current: ActiveSet | null = null
 
+function chatTurnedOn(entry: extensionRoster.RosterEntry): bool {
+  return !entry.switchedOn && entry.approved && !entry.changedSinceApproval && entry.blockedBy == null && sessionKitPin.processKitExtensionTurnedOn(entry.name)
+}
+
 function computeActiveSet(cwd: string): ActiveSet uses files, shell, clock, random, secrets {
-  const roster = extensionRoster.computeRoster(cwd, processState.getSessionExtensions())
+  const computed = extensionRoster.computeRoster(cwd, processState.getSessionExtensions())
+  let entries: extensionRoster.RosterEntry[] = []
+  let problems = computed.problems
+  for (const entry of computed.entries) {
+    if (!chatTurnedOn(entry)) {
+      entries.push(entry)
+      continue
+    }
+    for (const def of entry.home == "bundled" ? bundledExtensions.bundledRoster() : []) {
+      const problem = def.name == entry.name ? bundledExtensions.materialize(def) : ""
+      if (problem != "") {
+        problems.push(problem)
+      }
+    }
+    entries.push({ ...entry, switchedOn: true, switchScope: "project" })
+  }
+  const roster: extensionRoster.RosterResult = { entries, problems }
   let healthById: HealthById[] = []
   let active: ActiveExtension[] = []
   const contributing = extensionRoster.activeEntries(roster.entries).map(e => e.id)

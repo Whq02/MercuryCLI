@@ -97,6 +97,10 @@ function validateKitDeltas(raw: json.Value): DeltasValidation {
   if (!extensionsOff.ok) {
     return { ok: false, deltas: empty, reason: extensionsOff.reason }
   }
+  const extensionsOn = raw.map.has("extensionsOn") ? validateNames(raw.map.get("extensionsOn"), "deltas.extensionsOn", EXTENSION_GRAMMAR, isKitExtensionName) : { ok: true, names: [], reason: "" }
+  if (!extensionsOn.ok) {
+    return { ok: false, deltas: empty, reason: extensionsOn.reason }
+  }
   const states = raw.map.get("skillStates")
   if (states == null || states.kind != "map") {
     return { ok: false, deltas: empty, reason: "deltas.skillStates must be an object" }
@@ -114,7 +118,7 @@ function validateKitDeltas(raw: json.Value): DeltasValidation {
     }
     skillStates.set(name, state.string)
   }
-  return { ok: true, deltas: { mcpOff: mcpOff.names, skillStates, extensionsOff: extensionsOff.names }, reason: "" }
+  return { ok: true, deltas: { mcpOff: mcpOff.names, skillStates, extensionsOff: extensionsOff.names, extensionsOn: extensionsOn.names }, reason: "" }
 }
 
 function refusedKit(reason: string): KitValidation {
@@ -381,7 +385,7 @@ function validateSessionKitEdit(raw: json.Value): KitEditValidation {
 }
 
 function materializedWholeConfigKit(mcpOff: string[]): SessionKitV1 {
-  return { schema: 1, mcp: [], skills: [], invocable: [], resolved: false, deltas: { mcpOff: mcpOff.filter(name => isKitMcpName(name)), skillStates: new Map(), extensionsOff: [] } }
+  return { schema: 1, mcp: [], skills: [], invocable: [], resolved: false, deltas: { mcpOff: mcpOff.filter(name => isKitMcpName(name)), skillStates: new Map(), extensionsOff: [], extensionsOn: [] } }
 }
 
 function materializedKitForWorkspace(workspaceDir: string): SessionKitV1 uses files, shell, clock, random, screen {
@@ -426,11 +430,10 @@ function applyKitEdit(kit: SessionKitV1, edit: SessionKitEditV1): SessionKitV1 {
     }
     for (const dial of edit.extensions ?? []) {
       const off = deltas.extensionsOff.includes(dial.name)
-      if (dial.on && off) {
-        deltas.extensionsOff = without(deltas.extensionsOff, dial.name)
-        changed = true
-      } else if (!dial.on && !off) {
-        deltas.extensionsOff.push(dial.name)
+      const on = deltas.extensionsOn.includes(dial.name)
+      if (dial.on ? off || !on : on || !off) {
+        deltas.extensionsOff = dial.on ? without(deltas.extensionsOff, dial.name) : without(deltas.extensionsOff, dial.name).concat([dial.name])
+        deltas.extensionsOn = dial.on ? without(deltas.extensionsOn, dial.name).concat([dial.name]) : without(deltas.extensionsOn, dial.name)
         changed = true
       }
     }
@@ -468,11 +471,11 @@ function applyKitEdit(kit: SessionKitV1, edit: SessionKitEditV1): SessionKitV1 {
   }
   for (const dial of edit.extensions ?? []) {
     let extensions = next.extensions ?? new Map()
-    const standingOn = (extensions.get(dial.name) ?? "on") == "on"
-    if (standingOn == dial.on) {
+    const state = dial.on ? "on" : "off"
+    if (extensions.get(dial.name) == state) {
       continue
     }
-    extensions.set(dial.name, dial.on ? "on" : "off")
+    extensions.set(dial.name, state)
     next.extensions = extensions
     changed = true
   }

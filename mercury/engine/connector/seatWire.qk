@@ -32,7 +32,7 @@ function scheduleEditSpec(): WireSpec {
 }
 
 function kitSpec(): WireSpec {
-  return obj({ mcpKnown: "mcp_known", skillsOff: "skills_off" }, { deltas: obj({ mcpOff: "mcp_off", skillStates: "skill_states", extensionsOff: "extensions_off" }, {}) })
+  return obj({ mcpKnown: "mcp_known", skillsOff: "skills_off" }, { deltas: obj({ mcpOff: "mcp_off", skillStates: "skill_states", extensionsOff: "extensions_off", extensionsOn: "extensions_on" }, {}) })
 }
 
 function catalogueSpec(): WireSpec {

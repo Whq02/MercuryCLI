@@ -109,6 +109,17 @@ function processKitExtensionOn(name: string): bool {
   return (kit.extensions?.get(name) ?? "on") != "off"
 }
 
+function processKitExtensionTurnedOn(name: string): bool {
+  const kit = sessionKitOf()
+  if (kit == null) {
+    return false
+  }
+  if (kit.resolved == false) {
+    return (kit.deltas?.extensionsOn ?? []).includes(name)
+  }
+  return kit.extensions?.get(name) == "on"
+}
+
 function noteRefusedKitOnSessionReceipt(home: string, sessionId: string): bool uses files, clock {
   const held = latchedReceipt()
   if (held == null || held.outcome != "refused" || !noteRefusal()) {
