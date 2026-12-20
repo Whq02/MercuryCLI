@@ -308,13 +308,13 @@ function restingLook(given: Map<string, string>): string {
   return ""
 }
 
-const REFRESH_GRANTS = ["grant_type=refresh_token", "\"grant_type\", \"refresh_token\"", "grant_type: \"refresh_token\"", "x-nous-refresh-token"]
+const REFRESH_GRANTS = ["grant_type=refresh_token", "\"grant_type\", \"refresh_token\"", "grant_type: \"refresh_token\"", "\"grant_type\":\"refresh_token\"", "\\\"grant_type\\\":\\\"refresh_token\\\"", "x-nous-refresh-token"]
 const OWN_REFRESH_LOCK = ["mercury/models/sign-in/oauth/oauthRefresh.qk"]
 const REFRESH_UNTURNED = [
-  "mercury/integrations/mcp/automationGateway.qk",
   "mercury/integrations/mcp/mcpOAuthSdk.qk",
   "mercury/models/roads/gemini/geminiAccounts.qk",
   "mercury/models/roads/gemini/geminiAiPlan.qk",
+  "mercury/models/sign-in/slot/cursor/cursorSignIn.qk",
   "mercury/models/sign-in/slot/google-vertex/googleVertexAdc.qk",
   "mercury/models/sign-in/slot/slotRenewals.qk"
 ]
