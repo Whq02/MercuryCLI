@@ -536,6 +536,17 @@ function failureWords(failed: () => void fails VendorFailure): string {
   return ""
 }
 
+function failureReason(failed: () => void fails VendorFailure): string {
+  try {
+    failed()
+  } catch (e: hostHttp.HostVendorNetworkError) {
+    return e.reason
+  } catch (e: hostHttp.HostCreateError | hostHttp.HostVendorHttpError | hostHttp.HostVendorShapeError | hostStore.HostFailed | runpod.RunpodHttpError | NotYet) {
+    return ""
+  }
+  return ""
+}
+
 function failureStatus(failed: () => void fails VendorFailure): int | null {
   try {
     failed()

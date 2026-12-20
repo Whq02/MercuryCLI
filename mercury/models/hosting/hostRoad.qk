@@ -1,4 +1,8 @@
-type ReadFailure = { credential: string, detail: string, parked: bool, status: int | null }
+type ReadFailure = { credential: string, detail: string, parked: bool, status: int | null, reason: string }
+
+type Unread = { operation: string, failure: ReadFailure }
+
+type VendorTrouble = { id: hostVendors.HostVendorId, summary: string, detail: string, parked: bool, permission: bool, volumesOnly: bool, stock: bool }
 
 type Picked = { title: string, words: string }
 
@@ -48,10 +52,56 @@ function hasHttp(text: string): bool {
   return false
 }
 
-function failedRead(vendor: hostVendors.HostVendorId, operation: string, words: string, status: int | null) uses files, shell, secrets {
+function failedRead(vendor: hostVendors.HostVendorId, operation: string, words: string, status: int | null, reason: string) uses files, shell, secrets {
   const text = scrubbed(vendor, words)
   const detail = status != null && !hasHttp(text) ? `HTTP ${status}${itemGap.GAP}${text}` : text
-  noteFailure(`${vendor}::${operation}`, { credential: credentialOf(vendor), detail, parked: status == 401 || status == 403, status })
+  noteFailure(`${vendor}::${operation}`, { credential: credentialOf(vendor), detail, parked: status == 401 || status == 403, status, reason })
+}
+
+function permissionOf(vendor: hostVendors.HostVendorId, failure: ReadFailure): bool {
+  return vendor == "huggingface" && failure.status == 403 && (failure.detail.includes("inference.endpoints") || failure.detail.includes("/provider/") || failure.detail.includes("/endpoint/"))
+}
+
+function unreadWords(vendor: hostVendors.HostVendorId, row: Unread): string {
+  if (permissionOf(vendor, row.failure)) {
+    return `Hugging Face: Inference Endpoints permission required (HTTP 403)${itemGap.GAP}select the row for details`
+  }
+  const scope = row.operation == "volumes" ? "weights disks unread; storage may still bill" : row.operation == "stock" ? "stock unread" : "could not be read"
+  const status = row.failure.status
+  const reason = status != null ? `HTTP ${status}` : row.failure.reason
+  const parked = row.failure.parked ? (vendor == "huggingface" ? `${itemGap.GAP}sign in again with /logins huggingface` : `${itemGap.GAP}replace the key to reconnect`) : ""
+  return `${hostVendors.vendorLabel(vendor)}: ${scope}${reason != "" ? ` (${reason})` : ""}${parked}`
+}
+
+function troubles(): VendorTrouble[] uses files, shell, secrets {
+  let found: VendorTrouble[] = []
+  for (const id of hostVendors.HOST_VENDORS) {
+    if (hostVendors.vendorKey(id) == null) {
+      continue
+    }
+    const credential = credentialOf(id)
+    let entries: Unread[] = []
+    for (const operation of ["machines", "volumes", "stock"]) {
+      const failure = failureOf(`${id}::${operation}`, credential)
+      if (failure != null) {
+        entries.push({ operation, failure })
+      }
+    }
+    if (entries.length == 0) {
+      continue
+    }
+    const shown = entries.filter(row => !(row.operation == "stock" && row.failure.parked && entries.some(other => other.operation == "machines" && other.failure.status == row.failure.status)))
+    const permission = entries.some(row => permissionOf(id, row.failure))
+    const help = permission ? "\nHugging Face Inference Endpoints need a token with the Inference Endpoints permission \u{2014} create one at https://huggingface.co/settings/tokens and paste it with /logins huggingface." : ""
+    found.push({ id, summary: [...new Set(shown.map(row => unreadWords(id, row)))].join("\n"), detail: `${entries.map(row => row.failure.detail).join("\n")}${help}`, parked: entries.every(row => row.failure.parked), permission, volumesOnly: entries.every(row => row.operation == "volumes"), stock: entries.some(row => row.operation == "stock" && !row.failure.parked) })
+  }
+  return found
+}
+
+function troubleLabel(row: VendorTrouble): string {
+  const disks = row.volumesOnly ? `${itemGap.GAP}weights disks` : ""
+  const act = row.permission ? `${itemGap.GAP}token permission${itemGap.GAP}details \u{2192}` : row.parked ? `${itemGap.GAP}sign in again` : `${itemGap.GAP}read error${itemGap.GAP}Retry / details \u{2192}`
+  return `${hostVendors.vendorLabel(row.id)}${disks}${act}`
 }
 
 function readVendor<T, D>(vendor: hostVendors.HostVendorId, operation: string, work: () => T uses D fails hostVendors.VendorFailure): T uses files, shell, clock, secrets, D fails hostVendors.VendorFailure {
@@ -71,7 +121,9 @@ function readVendor<T, D>(vendor: hostVendors.HostVendorId, operation: string, w
   })
   failedRead(vendor, operation, hostVendors.failureWords(() => {
     fail got.failure
-  }), status)
+  }), status, hostVendors.failureReason(() => {
+    fail got.failure
+  }))
   const noted = failureOf(key, credential)
   const detail = noted?.detail ?? ""
   if (status != null) {
@@ -91,7 +143,7 @@ function machinesOf(vendor: hostVendors.HostVendorId): hostDoor.MachinesRead use
   const read = readVendor(vendor, "machines", () => hostCluster.listHostResources(client, true))
   const incomplete = read.incomplete
   if (incomplete != null) {
-    failedRead(vendor, "machines", incomplete, null)
+    failedRead(vendor, "machines", incomplete, null, "")
   }
   return { pods: read.pods.map(pod => ({ pod, vendor })), complete: incomplete == null }
 }
@@ -501,7 +553,7 @@ function paidPods(): PaidRead uses files, shell, network, clock, random, screen,
     if (incomplete != null) {
       complete = false
       errors.push(hostVendors.vendorLabel(id))
-      failedRead(id, "machines", incomplete, null)
+      failedRead(id, "machines", incomplete, null, "")
     }
     for (const pod of read.pods) {
       pods.push({ pod, vendor: id })
@@ -634,8 +686,26 @@ function podsRoad(door: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
     for (const pod of read.pods) {
       rows.push({ value: paidValue(pod), label: paidWords(pod) })
     }
+    const unread = troubles()
+    for (const row of unread) {
+      rows.push({ value: `vendor-error:${row.id}`, label: troubleLabel(row) })
+    }
     const keys: llmHost.LlmHostKey[] = diskRows.length > 0 ? [{ key: "d", value: "delete", label: "delete" }, { key: "w", value: "watch", label: "watch stock" }] : []
-    id = door.startsWith("pod:") ? door.slice(4) : ask({ step: "paid-pods", title: llmhostWords.word("paid"), found: paidSummary(read), willRun: "", keys, rows })
+    const found = [...unread.map(row => row.summary), paidSummary(read)].join("\n")
+    id = door.startsWith("pod:") ? door.slice(4) : ask({ step: "paid-pods", title: llmhostWords.word("paid"), found, willRun: "", keys, rows })
+    const chosen = id ?? ""
+    if (chosen.startsWith("vendor-error:")) {
+      const trouble = unread.find(row => row.id == chosen.slice(13))
+      if (trouble != null) {
+        let actions: llmHost.LlmHostRow[] = trouble.parked ? [] : [{ value: "retry", label: "Retry" }]
+        actions.push({ value: "back", label: "Back" })
+        const action = ask({ step: "door-vendor-error", title: hostVendors.vendorLabel(trouble.id), found: trouble.detail, willRun: trouble.volumesOnly ? "Weights disks unread; storage may still bill." : "", rows: actions })
+        if (action == "retry" && trouble.stock) {
+          stockOf(trouble.id) catch {}
+        }
+      }
+      continue
+    }
     if (id != "refresh") {
       break
     }
