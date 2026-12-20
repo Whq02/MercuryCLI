@@ -81,6 +81,7 @@ function faulty(h: int, entry: int): int {
 }
 
 function leave(status: int): int {
+  rt_segment.report(heap())
   rt_screen.cooked(heap())
   rt_journal.spilled(heap())
   return syscall(1, status, 0, 0, 0, 0, 0)

@@ -1,5 +1,8 @@
 function call(h: int, operation: int, a: int, b: int): int fails Interrupted {
-  return spent(h, operation, b, perform(h, operation, a, b))
+  if (load(h + layout.SEGMENTS) != rt_segment.OFF) { rt_segment.closed(h, false) }
+  const value = spent(h, operation, b, perform(h, operation, a, b))
+  if (load(h + layout.SEGMENTS) > rt_segment.OFF) { rt_segment.opened(h, false) }
+  return value
 }
 
 function spent(h: int, operation: int, b: int, value: int): int {

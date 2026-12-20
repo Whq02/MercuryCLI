@@ -1002,11 +1002,14 @@ function idle(h: int, state: int): int {
       if (rt_heap.trimIdle(h) != 0) { wait = 0 }
     }
     let group = 0
+    const timed = wait > 0 && load(h + layout.SEGMENTS) > rt_segment.OFF
+    if (timed) { rt_segment.waiting(h) }
     if (count == 1 && grouped == 0) {
       check(h, chosen, wait)
     } else if (wait > 0) {
       group = waitTogether(h, state, count, grouped, over, wait)
     }
+    if (timed) { rt_segment.woken(h) }
     const woke = group == 0 ? rouse(h, state) : dispatchReady(h, state, load(state + READING) == 0 ? first : 0, group)
     if (woke != 0) {
       return 1
@@ -1369,6 +1372,8 @@ function settled(h: int, value: int): int fails Interrupted {
   if (!parked(task)) {
     return value
   }
+  const timed = load(h + layout.SEGMENTS) > rt_segment.OFF
+  if (timed) { rt_segment.settling(h, task) }
   const record = load(task + PARK)
   const kind = load(record + KIND)
   const noted = load(record + NOTED)
@@ -1396,6 +1401,7 @@ function settled(h: int, value: int): int fails Interrupted {
       }
     }
   }
+  if (timed) { rt_segment.opened(h, true) }
   const pending = load(state + PENDING)
   if (pending != 0) {
     store(state + PENDING, 0)
@@ -1500,11 +1506,13 @@ function step(h: int): int {
     turn(h, state, held)
   }
   store(state + CURRENT, current)
+  if (load(h + layout.SEGMENTS) > rt_segment.OFF) { rt_segment.yielded(h) }
   attend(h, journal)
   return 1
 }
 
 function turn(h: int, state: int, task: int): int {
+  if (load(h + layout.SEGMENTS) > rt_segment.OFF) { rt_segment.resumed(h, task) }
   store(state + CURRENT, task)
   attend(h, load(load(task + GROUP)))
   const outer = load(state + LAND)
@@ -1675,6 +1683,13 @@ function hold(h: int, delta: int): int {
 }
 
 function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
+  if (load(h + layout.SEGMENTS) != rt_segment.OFF) { rt_segment.closed(h, true) }
+  const result = crossing(h, operation, a, b)
+  if (load(h + layout.SEGMENTS) > rt_segment.OFF) { rt_segment.opened(h, true) }
+  return result
+}
+
+function crossing(h: int, operation: int, a: int, b: int): int fails Interrupted {
   const state = load(h + STATE)
   const op = operation & layout.OPERATION
   if (state != 0 && load(state + HOLD) != 0 && (op == 1 || publishes(op))) { finishDisk(h, state, a, 0) }
