@@ -468,6 +468,7 @@ function listed(h: int, linux: int): int {
   if (text < 0) {
     return MISSING
   }
+  rt_heap.noted(h, text)
   const user = retry(linux == 0 ? MAC_USER : LINUX_USER, 0, 0, 0, 0, 0)
   const raw = text + layout.TEXT
   const size = load(text + layout.LENGTH)
