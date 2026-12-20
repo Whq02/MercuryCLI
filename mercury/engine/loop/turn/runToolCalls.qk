@@ -69,12 +69,12 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
           const shown: seenLines.Repeat | null = pointer == null ? null : { words: pointer.modelWords, earlier: pointer.earlier }
           seenLines.shownRowsHandedOn(seat, result.id, result.modelText ?? result.text, shown, roundID)
         }
+        loopGuard.recordToolCall(seat, turnId, roundID, call.ordinal, dialog.nameOf(call.part), dialog.idOf(call.part), args, result)
         if (pointer != null && result.kind == "result") {
           const kept = toolResultStorage.persistToolResult(result.text, false, dialog.idOf(call.part))
           const suffix = kept.kind == "saved" ? resultText.format(loopResultWords.KEPT, [["path", kept.saved.filepath]]) : resultText.data("")
           result = { ...result, text: pointer.words + suffix.today, modelText: pointer.modelWords + suffix.text }
         }
-        loopGuard.recordToolCall(seat, turnId, roundID, call.ordinal, dialog.nameOf(call.part), dialog.idOf(call.part), args, result)
       }
       landed[i] = result
     }
