@@ -1,11 +1,12 @@
 const SOCKET_CONNECT_TIMEOUT_MS = 15000
 const SOCKET_ROTATION_MS = 3300000
 const SOCKET_IDLE_CLOSE_MS = 1800000
+const SOCKET_SLEEP_CLOSE_MS = 120000
 const SOCKET_FAULTS_BEFORE_REST = 3
 const SOCKET_REST_MS = 600000
 const SOCKET_MESSAGE_TOO_LARGE_CLOSE = 1009
 
-type Held = { settingsKey: string, token: int, openedAtMs: int, lastUsedMs: int, responseId: string, input: string[] | null }
+type Held = { settingsKey: string, token: int, openedAtMs: int, lastUsedMs: int, lastUsedTicks: int, responseId: string, input: string[] | null }
 
 type SocketFailures = { faults: int, restUntilMs: int }
 
@@ -116,6 +117,10 @@ function socketCreateFrame(body: string, previousResponseId: string, input: json
   return json.stringify({ kind: "map", map: frame })
 }
 
+function slept(entry: Held, now: int): bool uses clock {
+  return now - entry.lastUsedMs - (clock.ticks() - entry.lastUsedTicks) / 1000000 >= SOCKET_SLEEP_CLOSE_MS
+}
+
 function dropped(entry: Held) uses clock, network, random {
   const socket = websocket.resume(entry.token)
   if (socket != null) {
@@ -137,7 +142,7 @@ function ride(request: dialog.Request, variant: string, at: route.Origin, header
   let socket: websocket.Socket | null = null
   const found = entry
   if (found != null) {
-    if (now - found.openedAtMs >= SOCKET_ROTATION_MS || now - found.lastUsedMs >= SOCKET_IDLE_CLOSE_MS) {
+    if (now - found.openedAtMs >= SOCKET_ROTATION_MS || now - found.lastUsedMs >= SOCKET_IDLE_CLOSE_MS || slept(found, now)) {
       dropped(found)
       entry = null
     } else {
@@ -199,7 +204,7 @@ function settled(riding: Riding, socket: websocket.Socket, responseId: string, r
   if (token == 0) {
     return
   }
-  const displaced = kept(riding.key, { token, settingsKey: riding.settingsKey, openedAtMs: riding.openedAtMs, lastUsedMs: now, responseId, input: replay == null ? null : [...riding.input, ...replay] })
+  const displaced = kept(riding.key, { token, settingsKey: riding.settingsKey, openedAtMs: riding.openedAtMs, lastUsedMs: now, lastUsedTicks: clock.ticks(), responseId, input: replay == null ? null : [...riding.input, ...replay] })
   if (displaced != null) {
     dropped(displaced)
   }
