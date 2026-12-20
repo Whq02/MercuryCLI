@@ -18,6 +18,7 @@ function takeOver() uses files, shell, clock, random, screen, secrets {
   const claude = claudeSubscription(theirs)
   chatgptSubscription(paths.join(style, theirs, ".openai-auth.json"))
   googleSignIn(paths.join(style, theirs, ".gemini-auth.json"))
+  openrouterSignIn(paths.join(style, theirs, ".openrouter-auth.json"))
   ledger(paths.join(style, theirs, LEDGER), paths.join(style, ours, LEDGER))
   refusals(paths.join(style, theirs, REFUSALS), paths.join(style, ours, REFUSALS))
   for (const name of CARRIED) {
@@ -171,6 +172,13 @@ function chatgptSubscription(path: string) uses files, shell, clock, secrets {
   if (wirecore.text({ kind: "map", map: record }, "preferredSource") == "api-key") {
     openaiAccounts.preferKey(true) catch { }
   }
+}
+
+function openrouterSignIn(path: string) uses files, shell, secrets {
+  const text = files.read(path) catch {
+    return
+  }
+  openrouterAccounts.takenOver(text)
 }
 
 function googleSignIn(path: string) uses files, shell, secrets {
