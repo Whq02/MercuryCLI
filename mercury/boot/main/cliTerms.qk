@@ -5,7 +5,7 @@ const COMMANDS: commandLine.Term[] = [
   { term: "cloud [subcommand]", words: "Run a command or an agent on a Linux computer you rent or own: mode | ci | agent | ls | logs | attach | down" },
   { term: "daemon [subcommand]", words: "The background process that hosts your sessions and runs scheduled jobs (the daemon): run | status | stop | restart" },
   { term: "extension-api [options]", words: "JSON operations for external programs" },
-  { term: "extensions", words: "Install extensions and manage their sources" },
+  { term: "extensions", words: "Install extensions and manage their sources", page: extensionsPage },
   { term: "health [options] [topic]", words: "Check the installation health: configured MCP servers are validated WITHOUT starting them; `health processes` lists Mercury's own processes as JSON" },
   { term: "help [command...]", words: "Show help: this page, or one command's page (help mcp serve reaches a sub-command)" },
   { term: "host [subcommand]", words: "Run a model on one of your computers: start | status | stop | restart | logs | uninstall | add | remove | recipes" },
@@ -33,6 +33,10 @@ const COMMANDS: commandLine.Term[] = [
   { term: "pty-host", words: "", hidden: true },
   { term: "desktop-host", words: "", hidden: true },
 ]
+
+function extensionsPage(): commandLine.Page {
+  return subcommands.groupPage(extensionsCli.GROUP)
+}
 
 function mcpPage(): commandLine.Page {
   return subcommands.groupPage(mcp.GROUP)

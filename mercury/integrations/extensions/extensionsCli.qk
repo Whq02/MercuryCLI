@@ -1,6 +1,111 @@
 const README_TEMPLATE = "# {{SOURCE_NAME}}\n\nA source of Mercury extensions.\n\n## What this source offers\n\n{{EXTENSION_LINES}}\n\n## Add it\n\n```sh\nmercury extensions add {{SOURCE_URL}}\n```\n\nThen open `/extensions` in Mercury (or run `mercury extensions list --source {{SOURCE_NAME}}`)\nto see what it offers, press `i` on an extension to read exactly what it will run on your\nmachine and what it adds to the model's reach, and approve it. Nothing runs until you approve.\n\n## What each extension needs\n\n{{NEEDS_LINES}}\n\n## Updates\n\nRefresh the source (`u` on its row, or `mercury extensions refresh {{SOURCE_NAME}}`) to learn of a\nnewer version; `U` on the extension's row (or `mercury extensions update <name>@{{SOURCE_NAME}}`)\napplies it. Mercury never updates on its own.\n\n## Maintained by\n\n{{MAINTAINER}}\n\n## Licence\n\n{{LICENSE}}\n"
 
-type Parsed = { verb: string, words: string[], json: bool, project: bool, source: string, label: string | null, andExtensions: bool, yes: bool, all: bool, previous: bool, keepData: bool, asSource: bool, dir: string | null }
+const GROUP: subcommands.Group = {
+  name: "extensions",
+  words: "Install extensions and manage their sources",
+  options: [],
+  subs: [
+    {
+      name: "list", args: "",
+      words: "The installed extensions, each with its state and the first reason behind it; --source lists what one source offers",
+      options: [{ flags: "--json", words: "JSON output" }, { flags: "--source <label>", words: "List what one source offers, by the name you filed it under (its label)" }],
+      run: listAction,
+    },
+    {
+      name: "sources", args: "",
+      words: "Your sources, each with its state",
+      options: [{ flags: "--json", words: "JSON output" }],
+      run: (_args, given) => sourcesVerb(commandLine.on(given, "json")),
+    },
+    {
+      name: "add", args: "<source>",
+      words: "Add a source: a git URL on any host, a folder, or an archive (nothing is installed)",
+      options: [{ flags: "--label <label>", words: "The name to file the source under (its label)" }, { flags: "--json", words: "JSON output" }],
+      run: (args, given) => addVerb(args[0], commandLine.text(given, "label"), commandLine.on(given, "json")),
+    },
+    {
+      name: "remove", args: "<label>",
+      words: "Remove a source (its installed copies keep working)",
+      arguments: [["label", "The name you filed the source under (its label)"]],
+      options: [{ flags: "--and-extensions", words: "Also uninstall the extensions installed from it" }],
+      run: (args, given) => removeVerb(args[0], commandLine.on(given, "andExtensions")),
+    },
+    {
+      name: "refresh", args: "[label]",
+      words: "Refresh one or every source; prints the updates found (installs nothing)",
+      arguments: [["label", "The name you filed the source under (its label); none means every source"]],
+      options: [{ flags: "--json", words: "JSON output" }],
+      run: (args, given) => checkVerb(args.at(0), commandLine.on(given, "json")),
+    },
+    {
+      name: "install", args: "<name>",
+      words: "Install an extension: fetch it, show what it will run on your machine and what it needs (the card), then approve it (on a TTY-less run, --yes is the approval)",
+      arguments: [["name", "The extension to install; name@label takes it from the one source filed under that name (its label)"]],
+      options: [{ flags: "--yes", words: "Approve without asking (the only scripted approval)" }, { flags: "--project", words: "Switch on for this project only" }],
+      run: (args, given) => installVerb(args[0], commandLine.on(given, "yes"), commandLine.on(given, "project")),
+    },
+    {
+      name: "trust", args: "<id>",
+      words: "Show what an installed-but-off or newly found extension will run and needs, then approve it",
+      options: [{ flags: "--yes", words: "Approve without asking" }, { flags: "--project", words: "Switch on for this project only" }],
+      run: (args, given) => approveVerb(args[0], commandLine.on(given, "yes"), commandLine.on(given, "project")),
+    },
+    {
+      name: "enable", args: "<id>",
+      words: "Turn an installed extension on",
+      options: [{ flags: "--project", words: "For this project only" }],
+      run: (args, given) => enableVerb(args[0], commandLine.on(given, "project"), true),
+    },
+    {
+      name: "disable", args: "<id>",
+      words: "Turn an installed extension off (its switch)",
+      options: [{ flags: "--project", words: "For this project only" }],
+      run: (args, given) => enableVerb(args[0], commandLine.on(given, "project"), false),
+    },
+    {
+      name: "update", args: "[id]",
+      words: "Update to the version the source lists (after a check); --previous swaps back",
+      options: [{ flags: "--all", words: "Every installed extension with a known update" }, { flags: "--yes", words: "Approve without asking when the update changes what the extension contributes" }, { flags: "--previous", words: "Swap back to the kept previous version" }],
+      run: (args, given) => updateVerb(args.at(0), commandLine.on(given, "all"), commandLine.on(given, "yes"), commandLine.on(given, "previous")),
+    },
+    {
+      name: "uninstall", args: "<id>",
+      words: "Uninstall, leaving no residue",
+      options: [{ flags: "--keep-data", words: "Keep the extension's data folder" }, { flags: "--yes", words: "Do not ask" }],
+      run: (args, given) => uninstallVerb(args[0], commandLine.on(given, "keepData"), commandLine.on(given, "yes")),
+    },
+    {
+      name: "fence", args: "<entry>",
+      words: "Add an entry to the blocklist (the fence): an extension id, the name a source is filed under (its label), a URL or a host",
+      options: [],
+      run: (args, _given) => fenceVerb(args[0], true),
+    },
+    {
+      name: "unfence", args: "<entry>",
+      words: "Remove an entry from the blocklist",
+      options: [],
+      run: (args, _given) => fenceVerb(args[0], false),
+    },
+    {
+      name: "inspect", args: "<path>",
+      words: "The maker's linter — checks an extension's manifest, or a source's list of extensions (its catalogue), and what each contributes",
+      options: [{ flags: "--json", words: "JSON output" }],
+      run: (args, given) => validateVerb(args[0], commandLine.on(given, "json")),
+    },
+    {
+      name: "scaffold", args: "<name>",
+      words: "Scaffold an extension folder (or, with --source, a source root) that validates clean",
+      options: [{ flags: "--source", words: "Scaffold a source root with its list of extensions (a catalogue) and the README template" }, { flags: "--dir <dir>", words: "Where to create it (default: the current directory)" }],
+      run: (args, given) => initVerb(args[0], commandLine.on(given, "source"), commandLine.text(given, "dir")),
+    },
+  ],
+}
+
+function listAction(_args: string[], given: Map<string, string[]>): int uses files, shell, screen, clock, random, secrets {
+  const source = commandLine.text(given, "source")
+  const asJson = commandLine.on(given, "json")
+  return source == null ? listVerb(asJson) : sourceListVerb(source, asJson)
+}
 
 function pad(text: string, width: int): string {
   let out = text
@@ -151,116 +256,6 @@ function fenceVerb(entry: string, fence: bool): int uses files, shell, screen {
   }
   screen.print(`${fence ? "blocked" : "unblocked"} ${entry}`)
   return 0
-}
-
-function parse(rest: string[]): Parsed {
-  let words: string[] = []
-  let json = false
-  let project = false
-  let source = ""
-  let label: string | null = null
-  let andExtensions = false
-  let yes = false
-  let all = false
-  let previous = false
-  let keepData = false
-  let asSource = false
-  let dir: string | null = null
-  for (let i = 1; i < rest.length; i += 1) {
-    const word = rest[i]
-    if (word == "--json") {
-      json = true
-    } else if (word == "--project") {
-      project = true
-    } else if (word == "--source" && rest.length > 0 && rest[0] == "scaffold") {
-      asSource = true
-    } else if (word == "--source" && i + 1 < rest.length) {
-      source = rest[i + 1]
-      i += 1
-    } else if (word == "--dir" && i + 1 < rest.length) {
-      dir = rest[i + 1]
-      i += 1
-    } else if (word == "--all") {
-      all = true
-    } else if (word == "--previous") {
-      previous = true
-    } else if (word == "--keep-data") {
-      keepData = true
-    } else if (word == "--label" && i + 1 < rest.length) {
-      label = rest[i + 1]
-      i += 1
-    } else if (word == "--and-extensions") {
-      andExtensions = true
-    } else if (word == "--yes") {
-      yes = true
-    } else {
-      words.push(word)
-    }
-  }
-  return { verb: rest.length > 0 ? rest[0] : "", words, json, project, source, label, andExtensions, yes, all, previous, keepData, asSource, dir }
-}
-
-function extensionsMain(rest: string[]): int uses files, shell, screen, network, clock, random, secrets {
-  const given = parse(rest)
-  switch (given.verb) {
-    case "list":
-      return given.source != "" ? sourceListVerb(given.source, given.json) : listVerb(given.json)
-    case "sources":
-      return sourcesVerb(given.json)
-    case "refresh":
-      return checkVerb(given.words.length > 0 ? given.words[0] : null, given.json)
-    case "update":
-      return updateVerb(given.words.length > 0 ? given.words[0] : null, given.all, given.yes, given.previous)
-    case "uninstall":
-      if (given.words.length != 1) {
-        screen.error(`error: missing required argument 'id'`)
-        return 1
-      }
-      return uninstallVerb(given.words[0], given.keepData, given.yes)
-    case "inspect":
-      if (given.words.length != 1) {
-        screen.error(`error: missing required argument 'path'`)
-        return 1
-      }
-      return validateVerb(given.words[0], given.json)
-    case "scaffold":
-      if (given.words.length != 1) {
-        screen.error(`error: missing required argument 'name'`)
-        return 1
-      }
-      return initVerb(given.words[0], given.asSource, given.dir)
-    case "add":
-      if (given.words.length != 1) {
-        screen.error(`error: missing required argument 'source'`)
-        return 1
-      }
-      return addVerb(given.words[0], given.label, given.json)
-    case "remove":
-      if (given.words.length != 1) {
-        screen.error(`error: missing required argument 'label'`)
-        return 1
-      }
-      return removeVerb(given.words[0], given.andExtensions)
-    case "enable", "disable":
-      if (given.words.length != 1) {
-        screen.error(`error: missing required argument 'id'`)
-        return 1
-      }
-      return enableVerb(given.words[0], given.project, given.verb == "enable")
-    case "install", "trust":
-      if (given.words.length != 1) {
-        screen.error(given.verb == "install" ? "error: missing required argument 'target'" : "error: missing required argument 'id'")
-        return 1
-      }
-      return given.verb == "install" ? installVerb(given.words[0], given.yes, given.project) : approveVerb(given.words[0], given.yes, given.project)
-    case "fence", "unfence":
-      if (given.words.length != 1) {
-        screen.error(`error: missing required argument 'entry'`)
-        return 1
-      }
-      return fenceVerb(given.words[0], given.verb == "fence")
-  }
-  return commandHelp.showCommandHelp(["extensions"])
 }
 
 function sourceRowJson(row: extensionSources.SourceRow): json.Value uses files, shell {
