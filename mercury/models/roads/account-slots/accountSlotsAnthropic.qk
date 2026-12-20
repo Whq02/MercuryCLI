@@ -28,7 +28,7 @@ function anthropicSlots(email: string, now: int | null): accountSlots.AccountSlo
     if (!(authed || scope.unreadError != null || scope.email != null || scope.uuid != null || scope.foreignHarness)) {
       continue
     }
-    const own = authed && !scope.foreignHarness && scope.isCurrent && email != "" ? email : null
+    const own = authed && !scope.foreignHarness && scope.isCurrent ? (email != "" ? email : scope.email) : null
     const expired = scope.isCurrent && authed && !scope.foreignHarness && signInExpired(now)
     const unread = scope.unreadError
     const unreadNote = !authed && !scope.foreignHarness && unread != null ? `credentials could not be read (${unread})` : null
