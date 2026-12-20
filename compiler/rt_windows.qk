@@ -64,6 +64,10 @@ function discardPages(base: int, size: int): int {
   return syscall(VIRTUAL_FREE, base, size, 0x4000, 0, 0, 0) != 0 ? 0 : -1
 }
 
+function reusePages(base: int, size: int): int {
+  return syscall(VIRTUAL_ALLOC, base, size, 0x1000, 4, 0, 0) != 0 ? 0 : -1
+}
+
 function unreserve(base: int, size: int): int {
   return syscall(VIRTUAL_FREE, base, 0, 0x8000, 0, 0, 0) != 0 ? 0 : -1
 }
