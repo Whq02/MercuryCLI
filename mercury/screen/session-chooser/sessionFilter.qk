@@ -10,7 +10,9 @@ function isProjectSession(log: transcriptEntries.SessionListing, root: string, n
   if (bare == "") {
     return true
   }
-  return bootCardFacts.workspaceRecognizedByGround(root, raw, nowMs)
+  if (bootCardFacts.workspaceRecognizedByGround(root, raw, nowMs)) return true
+  const dir = paths.dirname(gitRoot.style(), log.fullPath)
+  return sessionStoragePortable.projectSlugMatches(paths.basename(gitRoot.style(), dir), bare)
 }
 
 function partitionByProject(logs: transcriptEntries.SessionListing[], root: string, nowMs: int): transcriptEntries.SessionListing[][] uses files, shell {

@@ -86,6 +86,9 @@ function unquoted(quoted: string): string | null {
 
 function workspaceOfTranscript(transcriptPath: string | null): string uses files, shell {
   if (transcriptPath != null) {
+    if (paths.dirname(gitRoot.style(), transcriptPath) == transcriptsPaths.activeProjectDir()) {
+      return processState.getOriginalCwd()
+    }
     const extent = historyParts.historyHead(transcriptPath)
     const size = extent.before + extent.end - extent.start
     if (size > 0) {

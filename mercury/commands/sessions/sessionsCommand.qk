@@ -30,7 +30,7 @@ door function enrich(here: string): int uses files, shell, screen, clock {
   return jobs.kept(spawn enriching(here))
 }
 
-function byArgument(argument: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
+function byArgument(argument: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   const now = clock.now()
   const logs = sessionListings.listRepoSessionsProgressive(worktreePaths.getWorktreePaths(processState.getOriginalCwd()), now).logs
   const active = transcriptsPaths.activeProjectDir()
@@ -39,8 +39,8 @@ function byArgument(argument: string): processSlashCommand.Answer uses files, sh
     const matches = transcriptEntries.sortSessionListings(logs.filter(log => sessionListings.sessionIdOfListing(log) == uuid))
     const record = matches.length > 0 ? matches[0].fullPath : sessionListings.findSessionRecord(uuid)
     if (record != null) {
-      chat.hopTo(record)
-      return "close"
+      SurfaceRouter.hopInto(record)
+      return "done"
     }
   }
   const titled = sessionListings.searchSessionsByCustomTitle(argument, true, now)
@@ -49,14 +49,14 @@ function byArgument(argument: string): processSlashCommand.Answer uses files, sh
     return "done"
   }
   if (titled.length == 1 && (sessionListings.sessionIdOfListing(titled[0]) ?? "") != "") {
-    chat.hopTo(titled[0].fullPath)
-    return "close"
+    SurfaceRouter.hopInto(titled[0].fullPath)
+    return "done"
   }
   chat.note(logs.length == 0 ? "No conversations found to resume." : `No session found matching "${argument}".`)
   return "done"
 }
 
-function call(command: commands.Command, args: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
+function call(command: commands.Command, args: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   const trimmed = args.trim()
   if (trimmed != "") {
     return byArgument(trimmed)
@@ -70,15 +70,15 @@ function call(command: commands.Command, args: string): processSlashCommand.Answ
   return "done"
 }
 
-function obey(order: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
+function obey(order: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   if (order.startsWith(SessionManagerView.SWITCH)) {
     const log = chat.sessionsTarget(parseInt(order.slice(SessionManagerView.SWITCH.length)) ?? -1)
     if (log == null || (sessionListings.sessionIdOfListing(log) ?? "") == "") {
       chat.sessionsFailed("Could not switch to that session (the session file carries no session id)")
       return "done"
     }
-    chat.hopTo(log.fullPath)
-    return "close"
+    SurfaceRouter.hopInto(log.fullPath)
+    return "done"
   }
   if (order == SessionManagerView.PRUNE || order == SessionManagerView.COMMIT_PRUNE) {
     const open = chat.openModal()
