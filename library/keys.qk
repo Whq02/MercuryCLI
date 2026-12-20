@@ -409,8 +409,24 @@ function csi(s: string, at: int, size: int): Key | null {
   }
   if (last == 117) {
     const code = p.length > 0 ? p[0] : -1
-    const base = code > 127 && m > 1 && ((m - 1) & 4) != 0 ? baseLayoutKey(s, at + 2, end) : -1
-    return coded(s, at, size, base >= 32 && base < 127 ? base : code, m)
+    const bits = m > 1 ? m - 1 : 0
+    const chord = (bits & 14) != 0
+    if (!chord && p.length > 2) {
+      return reportedText(s, at, size, m)
+    }
+    if (chord && code > 127) {
+      const base = alternateKey(s, at + 2, end, 2)
+      const fallback = base >= 32 && base < 127 ? base : alternateKey(s, at + 2, end, 1)
+      if (fallback >= 32 && fallback < 127) {
+        return coded(s, at, size, fallback, m)
+      }
+    } else if (!chord && (bits & 1) != 0) {
+      const shifted = alternateKey(s, at + 2, end, 1)
+      if (shifted >= 32 && shifted != 127 && shifted <= 0x10ffff && (shifted < 0xe000 || shifted > 0xf8ff)) {
+        return coded(s, at, size, shifted, m)
+      }
+    }
+    return coded(s, at, size, code, m)
   }
   if (last == 90) {
     return { ...modified("tab", "", m), shift: true }
@@ -655,12 +671,31 @@ function parameters(s: string, from: int, to: int): int[] {
   return out
 }
 
-function baseLayoutKey(s: string, from: int, to: int): int {
+function reportedText(s: string, at: int, size: int, m: int): Key {
+  const fields = s.slice(at + 2, at + size - 1).split(";")
+  if (fields.length != 3) {
+    return unknown(s, at, size)
+  }
+  let value = ""
+  for (const digits of fields[2].split(":")) {
+    const point = int(digits)
+    if (point == null || point < 32 || point == 127) {
+      return unknown(s, at, size)
+    }
+    const ch = utf8.char(point) catch {
+      return unknown(s, at, size)
+    }
+    value += ch
+  }
+  return modified("text", value, m)
+}
+
+function alternateKey(s: string, from: int, to: int, field: int): int {
   let fields = 0
   for (let i = from; i < to && s.charCodeAt(i) != 59; i += 1) {
     if (s.charCodeAt(i) == 58) {
       fields += 1
-      if (fields == 2) return digits(s, i + 1, to)
+      if (fields == field) return digits(s, i + 1, to)
     }
   }
   return -1

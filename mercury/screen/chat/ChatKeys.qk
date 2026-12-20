@@ -2,6 +2,7 @@ const TICK = 16
 const HELD = 30
 const IDLE = 250
 const PASTE_HELD = 500
+const CSI_HELD = 150
 const CREW = 80
 const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
 const SUSPEND_NOTICE = "\nMercury suspended \u{2014} `fg` brings it back (ctrl+z suspends, ctrl+_ undoes input)\n"
@@ -82,7 +83,7 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
     found = keys.feed(reader, bytes)
     s.fed = now
     s.rearmed = 0
-  } else if (now - s.fed >= (reader.pasting ? PASTE_HELD : HELD)) {
+  } else if (now - s.fed >= (reader.pasting ? PASTE_HELD : reader.pending.startsWith("\x1b[") ? CSI_HELD : HELD)) {
     if (pointer.torn(reader.pending, s.rearmed, s.moused, now)) {
       s.rearmed += 1
       s.fed = now
