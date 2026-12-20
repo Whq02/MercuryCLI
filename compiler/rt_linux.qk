@@ -2113,274 +2113,34 @@ function room(h: int, process: int, ms: int): int {
 const WATCH_START = 0x1a0126
 const WATCH_ADD = 0x1b00fe
 const WATCH_REMOVE = 0x1c00ff
-const TICKER_MAKE = 0x55011b
-const TICKER_SET = 0x56011e
-const WATCH_STATE = 168
-const POLL_SECONDS = 2
-const QUIET_MS = 900000
-const WALK_CAP = 2048
 
 function watchOpen(h: int, path: int, recursive: int): int {
-  const probe = syscall(OPEN, HERE, path, 0x90000, 0, 0, 0)
-  if (probe < 0) {
-    return probe
+  const fd = high(syscall(WATCH_START, 0x80800, 0, 0, 0, 0, 0))
+  if (fd < 0) {
+    return fd
   }
-  close(probe)
   const length = rt_bytes.strlen(path)
-  const state = rt_heap.alloc(h, WATCH_STATE)
-  for (let at = 0; at < WATCH_STATE; at += 8) {
-    store(state + at, 0)
-  }
+  const state = rt_heap.alloc(h, 64)
   const root = rt_heap.alloc(h, length + 1)
   rt_bytes.copy(root, path, length + 1)
   const table = rt_heap.alloc(h, 512)
   for (let at = 0; at < 512; at += 8) {
     store(table + at, 0)
   }
-  store(state, -1)
+  store(state, fd)
   store(state + 8, recursive == rt_fileops.ENTRY_WATCH ? 0 : recursive)
   store(state + 16, table)
   store(state + 24, 64)
   store(state + 32, root)
   store(state + 40, rt_heap.alloc(h, 1024))
+  store(state + 48, 0)
   store(state + 56, 1024)
-  store(state + 64, -1)
-  store(state + 128, now(h))
-  const empty = literal("") + layout.TEXT
-  const fd = high(syscall(WATCH_START, 0x80800, 0, 0, 0, 0, 0))
-  if (fd < 0) {
-    watchSpill(h, state, empty, 0, true)
-    return state
-  }
-  store(state, fd)
   const planted = watchAdd(h, state, root, 0, 0)
   if (planted < 0) {
-    if (planted == -28 || planted == -12 || planted == -24) {
-      close(fd)
-      store(state, -1)
-      watchSpill(h, state, empty, 0, true)
-      return state
-    }
     watchClose(h, state)
     return planted
   }
   return state
-}
-
-function procNumber(path: int): int {
-  const fd = syscall(OPEN, HERE, path, 0x80000, 0, 0, 0)
-  if (fd < 0) {
-    return -1
-  }
-  const text = stackBytes(32)
-  const got = read(fd, text, 31)
-  close(fd)
-  let value = 0
-  for (let at = 0; at < got; at += 1) {
-    const digit = load8(text + at)
-    if (digit < 48 || digit > 57) {
-      return at == 0 ? -1 : value
-    }
-    value = value * 10 + digit - 48
-  }
-  return got > 0 ? value : -1
-}
-
-function watchAppend(h: int, state: int, at: int, from: int, size: int) {
-  const used = load(state + at + 8)
-  if (used + size > load(state + at + 16)) {
-    const room = (used + size) * 2 + 64
-    const wider = rt_heap.alloc(h, room)
-    if (used > 0) {
-      rt_bytes.copy(wider, load(state + at), used)
-    }
-    if (load(state + at) != 0) {
-      rt_heap.free(h, load(state + at))
-    }
-    store(state + at, wider)
-    store(state + at + 16, room)
-  }
-  rt_bytes.copy(load(state + at) + used, from, size)
-  store(state + at + 8, used + size)
-}
-
-function watchTicker(state: int) {
-  if (load(state + 64) >= 0) {
-    return
-  }
-  const fd = high(syscall(TICKER_MAKE, 1, 0x80800, 0, 0, 0, 0))
-  if (fd < 0) {
-    return
-  }
-  const spec = stackBytes(32)
-  store(spec, POLL_SECONDS)
-  store(spec + 8, 0)
-  store(spec + 16, POLL_SECONDS)
-  store(spec + 24, 0)
-  syscall(TICKER_SET, fd, 0, spec, 0, 0, 0)
-  store(state + 64, fd)
-}
-
-function watchSpill(h: int, state: int, rel: int, size: int, refused: bool) {
-  const end = stackBytes(8)
-  store(end, 0)
-  watchAppend(h, state, 72, rel, size)
-  watchAppend(h, state, 72, end, 1)
-  watchTicker(state)
-  store(state + 152, 0)
-  watchFolder(h, state, rel, size, 0, 0, false)
-  if (refused && load(state + 136) == 0) {
-    store(state + 136, 1)
-    const word = literal("watch-limit") + layout.TEXT
-    const name = stackBytes(16)
-    store8(name, 1)
-    rt_bytes.copy(name + 1, word, 11)
-    watchNote(h, state, 99, 0, name, 12)
-  }
-}
-
-function watchMix(print: int, value: int): int {
-  return (print ^ value) * 0x100000001b3
-}
-
-function watchFolder(h: int, state: int, rel: int, size: int, old: int, oldBytes: int, noting: bool) {
-  if (load(state + 152) >= WALK_CAP) {
-    return
-  }
-  store(state + 152, load(state + 152) + 1)
-  const root = load(state + 32)
-  const base = rt_bytes.strlen(root)
-  const full = rt_heap.alloc(h, base + size + 2)
-  rt_bytes.copy(full, root, base)
-  store8(full + base, size == 0 ? 0 : 47)
-  rt_bytes.copy(full + base + 1, rel, size)
-  store8(full + base + 1 + size, 0)
-  const fd = syscall(OPEN, HERE, full, 0x90000, 0, 0, 0)
-  rt_heap.free(h, full)
-  if (fd < 0) {
-    return
-  }
-  let print = 0xcbf29ce484222325
-  const list = stackBytes(8192)
-  const facts = stackBytes(256)
-  let got = syscall(LIST, fd, list, 8192, 0, 0, 0)
-  while (got > 0) {
-    let at = 0
-    while (at < got) {
-      const record = list + at
-      const name = record + 19
-      const part = rt_bytes.strlen(name)
-      const kind = load8(record + 18)
-      at += load(record + 16) & 0xffff
-      const dots = load8(name) == 46 && (part == 1 || part == 2 && load8(name + 1) == 46)
-      if (!dots) {
-        for (let byte = 0; byte < part; byte += 1) {
-          print = watchMix(print, load8(name + byte))
-        }
-        print = watchMix(print, kind)
-        if ((kind == 8 || kind == 10 || kind == 0) && rt_safeopen.metadata(fd, name, NO_FOLLOW, 0xfff, facts) >= 0) {
-          print = watchMix(print, load(facts + 40))
-          print = watchMix(print, load(facts + 112))
-          print = watchMix(print, load(facts + 120) & 0xffffffff)
-        }
-        if (kind == 4 && load(state + 8) != 0) {
-          const length = size == 0 ? part : size + 1 + part
-          const child = rt_heap.alloc(h, length + 1)
-          if (size > 0) {
-            rt_bytes.copy(child, rel, size)
-            store8(child + size, 47)
-          }
-          rt_bytes.copy(child + length - part, name, part)
-          store8(child + length, 0)
-          watchFolder(h, state, child, length, old, oldBytes, noting)
-          rt_heap.free(h, child)
-        }
-      }
-    }
-    got = syscall(LIST, fd, list, 8192, 0, 0, 0)
-  }
-  close(fd)
-  let key = 0xcbf29ce484222325
-  for (let byte = 0; byte < size; byte += 1) {
-    key = watchMix(key, load8(rel + byte))
-  }
-  const pair = stackBytes(16)
-  store(pair, key)
-  store(pair + 8, print)
-  watchAppend(h, state, 96, pair, 16)
-  if (!noting) {
-    return
-  }
-  for (let o = 0; o < oldBytes; o += 16) {
-    if (load(old + o) == key) {
-      if (load(old + o + 8) != print) {
-        watchNote(h, state, 99, 0, rel, size)
-      }
-      return
-    }
-  }
-  watchNote(h, state, 99, 0, rel, size)
-}
-
-function watchPoll(h: int, state: int) {
-  const old = load(state + 96)
-  const oldBytes = load(state + 104)
-  store(state + 96, 0)
-  store(state + 104, 0)
-  store(state + 112, 0)
-  store(state + 152, 0)
-  const roots = load(state + 72)
-  const used = load(state + 80)
-  let at = 0
-  while (at < used) {
-    const rel = roots + at
-    const size = rt_bytes.strlen(rel)
-    watchFolder(h, state, rel, size, old, oldBytes, true)
-    at += size + 1
-  }
-  if (old != 0) {
-    rt_heap.free(h, old)
-  }
-  if (load(state + 160) == 1 && load(state + 48) != 0) {
-    watchWake(h, state)
-  }
-}
-
-function watchRest(h: int, state: int) {
-  const table = load(state + 16)
-  for (let watch = 0; watch < load(state + 24); watch += 1) {
-    if (load(table + watch * 8) != 0) {
-      rt_heap.free(h, load(table + watch * 8))
-      store(table + watch * 8, 0)
-    }
-  }
-  close(load(state))
-  store(state, -1)
-  store(state + 120, 0)
-  store(state + 160, 1)
-  store(state + 80, 0)
-  store(state + 104, 0)
-  watchSpill(h, state, literal("") + layout.TEXT, 0, false)
-}
-
-function watchWake(h: int, state: int) {
-  const fd = high(syscall(WATCH_START, 0x80800, 0, 0, 0, 0, 0))
-  if (fd < 0) {
-    return
-  }
-  store(state, fd)
-  store(state + 160, 0)
-  store(state + 80, 0)
-  store(state + 104, 0)
-  close(load(state + 64))
-  store(state + 64, -1)
-  store(state + 128, now(h))
-  if (watchAdd(h, state, load(state + 32), 0, 0) < 0) {
-    close(fd)
-    store(state, -1)
-    store(state + 160, 1)
-    watchSpill(h, state, literal("") + layout.TEXT, 0, false)
-  }
 }
 
 function watchAdd(h: int, state: int, name: int, size: int, above: int): int {
@@ -2402,9 +2162,6 @@ function watchAdd(h: int, state: int, name: int, size: int, above: int): int {
   rt_bytes.copy(full + base + 1, held + 8, length + 1)
   const watch = syscall(WATCH_ADD, load(state), full, length == 0 ? 0xfc6 : 0x3000fc6, 0, 0, 0)
   if (watch < 0) {
-    if (length > 0 && (watch == -28 || watch == -12 || watch == -24)) {
-      watchSpill(h, state, held + 8, length, true)
-    }
     rt_heap.free(h, full)
     return rt_heap.freed(h, held, watch)
   }
@@ -2422,8 +2179,6 @@ function watchAdd(h: int, state: int, name: int, size: int, above: int): int {
   const spot = load(state + 16) + watch * 8
   if (load(spot) != 0) {
     rt_heap.free(h, load(spot))
-  } else {
-    store(state + 120, load(state + 120) + 1)
   }
   store(spot, held)
   if (load(state + 8) != 0) {
@@ -2476,9 +2231,9 @@ function watchNote(h: int, state: int, kind: int, lead: int, name: int, part: in
 function watchReset(h: int, state: int, scratch: int): int {
   const next = watchOpen(h, load(state + 32), load(state + 8))
   if (next >= 0) {
-    rt_bytes.copy(scratch, state, WATCH_STATE)
-    rt_bytes.copy(state, next, WATCH_STATE)
-    rt_bytes.copy(next, scratch, WATCH_STATE)
+    rt_bytes.copy(scratch, state, 64)
+    rt_bytes.copy(state, next, 64)
+    rt_bytes.copy(next, scratch, 64)
     watchClose(h, next)
   }
   store(state + 48, 0)
@@ -2486,59 +2241,36 @@ function watchReset(h: int, state: int, scratch: int): int {
   return rt_text.from(h, load(state + 40), 2)
 }
 
-function watchDrain(h: int, state: int, events: int): bool {
-  let got = read(load(state), events, 65536)
-  while (got > 0) {
-    let at = 0
-    while (at + 16 <= got) {
-      const record = events + at
-      const watch = load(record) & 0xffffffff
-      const mask = load(record) >> 32 & 0xffffffff
-      if ((mask & 0x4000) != 0) { return true }
-      const part = load(record + 8) >> 32 & 0xffffffff
-      const named = part == 0 ? 0 : rt_bytes.strlen(record + 16)
-      at += 16 + part
-      const lead = watch < load(state + 24) ? load(load(state + 16) + watch * 8) : 0
-      if ((mask & 0x8000) != 0 && lead != 0) {
-        rt_heap.free(h, lead)
-        store(load(state + 16) + watch * 8, 0)
-        store(state + 120, load(state + 120) - 1)
-      } else if (lead != 0 && (named > 0 || load(lead) == 0)) {
-        watchNote(h, state, (mask & 0xfc0) == 0 ? 99 : 114, lead, record + 16, named)
-        if (named > 0 && (mask & 0x40000040) == 0x40000040) {
-          watchMoved(h, state, lead, record + 16, named)
-        }
-        if (named > 0 && load(state + 8) != 0 && (mask & 0x40000000) != 0 && (mask & 0x180) != 0) {
-          watchAdd(h, state, record + 16, named, lead)
-        }
-      }
-    }
-    got = read(load(state), events, 65536)
-  }
-  return false
-}
-
 function watchRead(h: int, state: int, limit: int): int {
   if (load(state + 48) == 0) {
     const events = stackBytes(65536)
-    if (load(state + 64) >= 0) {
-      waited(h, load(state + 64), READABLE, limit)
-      read(load(state + 64), events, 8)
-      if (load(state) >= 0 && watchDrain(h, state, events)) {
-        return watchReset(h, state, events)
+    waited(h, load(state), READABLE, limit)
+    let got = read(load(state), events, 65536)
+    while (got > 0) {
+      let at = 0
+      while (at + 16 <= got) {
+        const record = events + at
+        const watch = load(record) & 0xffffffff
+        const mask = load(record) >> 32 & 0xffffffff
+        if ((mask & 0x4000) != 0) { return watchReset(h, state, events) }
+        const part = load(record + 8) >> 32 & 0xffffffff
+        const named = part == 0 ? 0 : rt_bytes.strlen(record + 16)
+        at += 16 + part
+        const lead = watch < load(state + 24) ? load(load(state + 16) + watch * 8) : 0
+        if ((mask & 0x8000) != 0 && lead != 0) {
+          rt_heap.free(h, lead)
+          store(load(state + 16) + watch * 8, 0)
+        } else if (lead != 0 && (named > 0 || load(lead) == 0)) {
+          watchNote(h, state, (mask & 0xfc0) == 0 ? 99 : 114, lead, record + 16, named)
+          if (named > 0 && (mask & 0x40000040) == 0x40000040) {
+            watchMoved(h, state, lead, record + 16, named)
+          }
+          if (named > 0 && load(state + 8) != 0 && (mask & 0x40000000) != 0 && (mask & 0x180) != 0) {
+            watchAdd(h, state, record + 16, named, lead)
+          }
+        }
       }
-      watchPoll(h, state)
-    } else {
-      waited(h, load(state), READABLE, limit)
-      if (watchDrain(h, state, events)) {
-        return watchReset(h, state, events)
-      }
-      if (load(state + 48) == 0 && now(h) - load(state + 128) > QUIET_MS) {
-        watchRest(h, state)
-      }
-    }
-    if (load(state + 48) != 0) {
-      store(state + 128, now(h))
+      got = read(load(state), events, 65536)
     }
   }
   const packed = rt_text.from(h, load(state + 40), load(state + 48))
@@ -2558,7 +2290,7 @@ function watchMoved(h: int, state: int, lead: int, name: int, part: int) {
 }
 
 function watchWait(state: int): int {
-  return load(state + 48) != 0 ? -1 : load(state + 64) >= 0 ? load(state + 64) : load(state)
+  return load(state + 48) != 0 ? -1 : load(state)
 }
 
 function watchClose(h: int, state: int): int {
@@ -2568,23 +2300,31 @@ function watchClose(h: int, state: int): int {
       rt_heap.free(h, load(table + watch * 8))
     }
   }
-  if (load(state) >= 0) {
-    close(load(state))
-  }
-  if (load(state + 64) >= 0) {
-    close(load(state + 64))
-  }
-  if (load(state + 72) != 0) {
-    rt_heap.free(h, load(state + 72))
-  }
-  if (load(state + 96) != 0) {
-    rt_heap.free(h, load(state + 96))
-  }
+  close(load(state))
   rt_heap.free(h, table)
   rt_heap.free(h, load(state + 32))
   rt_heap.free(h, load(state + 40))
   rt_heap.free(h, state)
   return 0
+}
+
+function procNumber(path: int): int {
+  const fd = syscall(OPEN, HERE, path, 0x80000, 0, 0, 0)
+  if (fd < 0) {
+    return -1
+  }
+  const text = stackBytes(32)
+  const got = read(fd, text, 31)
+  close(fd)
+  let value = 0
+  for (let at = 0; at < got; at += 1) {
+    const digit = load8(text + at)
+    if (digit < 48 || digit > 57) {
+      return at == 0 ? -1 : value
+    }
+    value = value * 10 + digit - 48
+  }
+  return got > 0 ? value : -1
 }
 
 function startSync(h: int, data: int, entry: int): int {

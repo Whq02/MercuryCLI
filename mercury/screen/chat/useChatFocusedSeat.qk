@@ -41,7 +41,7 @@ function projectionsWatch(): watchRoot.WatchedRoot | null uses files, shell {
   }
 }
 
-function projectionMoved(mut watched: watchRoot.WatchedRoot | null, limitMs: int): bool uses files, shell, clock, random, screen {
+function projectionMoved(mut watched: watchRoot.WatchedRoot | null, limitMs: int): bool uses files, shell, clock {
   const w = watched
   if (w == null) {
     watched = projectionsWatch()
