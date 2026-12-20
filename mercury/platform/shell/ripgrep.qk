@@ -6,7 +6,7 @@ const DEFAULT_TIMEOUT_S = 20
 const WSL_TIMEOUT_S = 60
 const BUFFER = 65536
 const PIECE = 8388608
-const BATCH = 1024
+const BATCH = 256
 const FOLDERS = 64
 const SPAN = 8388608
 const SHARES = 16
@@ -841,14 +841,13 @@ function emit(mut run: Run, line: string) {
   run.out.push(line)
 }
 
-function gather(mut pending: string[], mut ready: Ready) uses files, clock {
+function gather(mut pending: string[], mut ready: Ready) uses files {
   let got: files.Part[] = []
   try {
     got = files.parts(pending.join("\0"), PIECE)
   } catch (e: NotFound | Denied) {
     got = []
   }
-  clock.sleep(0)
   for (let i = 0; i < pending.length; i += 1) {
     const part: files.Part = i < got.length ? got[i] : { text: "", read: false }
     ready.paths.push(pending[i])
@@ -871,7 +870,6 @@ function batch(mut run: Run, mut re: regexscan.Scanner, mut ready: Ready) uses f
         end += 1
       }
       spread(run, re, ready, i, end)
-      clock.sleep(0)
       i = end
     } else {
       if (ready.parts[i].read) {
