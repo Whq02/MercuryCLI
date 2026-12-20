@@ -1,4 +1,5 @@
 const STEP = "main.main$step"
+const TURNABLE = 0x100000000
 
 function signalRoot(functions: schema.Piece[]): bool {
   for (const p of functions) {
@@ -553,8 +554,8 @@ function enter(mut q: schema.Piece, words: int, depth: int) {
   ilist.load(q, 0)
 }
 
-function pause(mut q: schema.Piece, mut stops: int[], call: string, argc: int) {
-  ilist.number(q, stops.length)
+function pause(mut q: schema.Piece, mut stops: int[], call: string, argc: int, mark: int) {
+  ilist.number(q, stops.length | mark)
   stops.push(ilist.label(q))
   ilist.call(q, call, argc)
   ilist.finish(q)
@@ -677,7 +678,7 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
       ilist.binary(q, "<")
       ilist.zero(q, direct)
       ilist.number(q, n - 1)
-      pause(q, stops, "rt_job.call", 5)
+      pause(q, stops, "rt_job.call", 5, 0)
       settle(q, words, depth - n + 1, handler)
       ilist.swap(q)
       ilist.drop(q)
@@ -699,7 +700,7 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
       ilist.number(q, at(sizes, text))
       if (code == opcode.CALL) {
         q.jobCalls.push(text + "#")
-        pause(q, stops, to, 6)
+        pause(q, stops, to, 6, 0)
         settle(q, words, depth - n, handler)
       } else {
         ilist.number(q, at(gives, text))
@@ -707,7 +708,7 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
         if (code == opcode.NAMED) {
           ilist.data(q, line == 0 ? "" : path + ":" + String(line))
         }
-        pause(q, stops, to, code == opcode.NAMED ? 9 : 8)
+        pause(q, stops, to, code == opcode.NAMED ? 9 : 8, 0)
         unpark(q, words, depth - n + (code == opcode.SPAWN ? 1 : -1))
       }
     } else if (code == opcode.AWAIT) {
@@ -717,7 +718,7 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
       ilist.data(q, path)
       ilist.number(q, line)
       ilist.data(q, text)
-      pause(q, stops, "rt_job.join", 7)
+      pause(q, stops, "rt_job.join", 7, depth == 1 ? TURNABLE : 0)
       settle(q, words, depth - 1, handler)
     } else if (code == opcode.LOAD) {
       cell(q, n)
@@ -741,7 +742,7 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
         park(q, words, depth - 3)
         ilist.heap(q)
         ilist.load(q, 0)
-        pause(q, stops, "rt_job.again", 3)
+        pause(q, stops, "rt_job.again", 3, depth - 3 == 1 ? TURNABLE : 0)
         unpark(q, words, depth - 3)
         ilist.heap(q)
         ilist.swap(q)

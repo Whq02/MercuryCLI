@@ -43,6 +43,10 @@ const RESCUE = FILES + 8
 const SINCE = RESCUE + 8
 const BEGUN = SINCE + 8
 const QUIETED = BEGUN + 8
+const KEYED = QUIETED + 8
+const FAULT_LAST = KEYED + 8
+const FAULT_RUN = FAULT_LAST + 8
+const HEARD = FAULT_RUN + 8
 const RESCUE_BYTES = 0x4000
 const INSIDE = 0x100000000
 
@@ -81,7 +85,9 @@ const ABACK = 200
 const ALLOW = 208
 const TICKET = 216
 const ORIGIN = 224
-const TASK = 232
+const TURNS = 232
+const BIRTH = 240
+const TASK = 248
 
 const KIND = 0
 const HANDLE = 8
@@ -269,6 +275,8 @@ function create(h: block, f: int, g: block, inner: int, gives: int): int {
   store(task + ALLOW, 0)
   store(task + ORIGIN, 0)
   store(task + TICKET, 0)
+  store(task + TURNS, 0)
+  store(task + BIRTH, 0)
   const first = load(state + ALL)
   store(task + AHEAD, first)
   store(task + ABACK, 0)
@@ -305,7 +313,7 @@ function begin(h: block, args: list, program: int, code: number, words: number, 
   if (simulate || first != 0 && rt_text.alike(first, literal("--record")) != 0) {
     input = rt_journal.begin(h, args, program, simulate)
   }
-  const state = rt_heap.alloc(h, QUIETED + 8)
+  const state = rt_heap.alloc(h, HEARD + 8)
   store(state + SIMULATION, simulate ? 1 : 0)
   store(state + SINCE, rt_segment.tick())
   store(state + BEGUN, rt_os.steady(h))
@@ -336,7 +344,14 @@ function enqueue(state: block, task: block, foreground: bool): int {
 function again(h: block, f: block, pc: int): int {
   const state = load(h + STATE)
   const task = load(state + CURRENT)
-  store(f + PC, pc)
+  const at = pc & 0xffffffff
+  store(f + PC, at)
+  if (load(state + KEYED) != 0) {
+    store(state + KEYED, 0)
+    if (at != pc && load(task + HELD) == 0 && load(state + OPEN) == 0) {
+      held(h, task, f, at, 0, 0, 0, 0)
+    }
+  }
   if (parked(task)) {
     const record = load(task + PARK)
     const journal = load(h + JOURNAL)
@@ -383,6 +398,9 @@ function launch(h: block, f: int, code: number, count: number, words: number, gi
   arguments(f, child, count)
   const task = create(h, child, load(parent + GROUP), load(parent + ATOMIC), gives)
   own(h, task, child, count, heaps)
+  if (parent == load(load(h + STATE) + ROOT)) {
+    store(task + BIRTH, born(h, child, code, count, words, gives, heaps))
+  }
   push(f, task)
   return again(h, f, pc)
 }
@@ -551,7 +569,24 @@ function planned(h: block, state: block, task: block, failure: int): int {
 function join(h: block, f: block, source: block, path: int, line: int, allowed: int, pc: int): int {
   const state = load(h + STATE)
   const task = load(state + CURRENT)
-  store(f + PC, pc)
+  const at = pc & 0xffffffff
+  store(f + PC, at)
+  if (at != pc && task == load(state + ROOT)) {
+    const birth = load(source + BIRTH)
+    store(source + BIRTH, 0)
+    if (birth != 0 && load(task + HELD) == 0 && load(state + OPEN) == 0) {
+      held(h, task, f, at, birth, path, line, allowed)
+    } else {
+      if (birth != 0) {
+        unborn(h, birth)
+      }
+      const top = load(task + TURNS)
+      if (top != 0 && load(top) == f) {
+        store(task + TURNS, load(top + 16))
+        unheld(h, top)
+      }
+    }
+  }
   store(source + SEEN, 1)
   store(task + ALLOW, allowed)
   store(task + PATH, path)
@@ -612,6 +647,10 @@ function settle(h: block, state: block, task: block, value: int): int {
   }
   store(task + WAITING, 0)
   disown(h, task)
+  if (load(task + BIRTH) != 0) {
+    unborn(h, load(task + BIRTH))
+    store(task + BIRTH, 0)
+  }
   const owner = load(task + OWNER)
   store(task + OWNER, 0)
   rt_share.lose(h, owner)
@@ -635,6 +674,21 @@ function raise(h: block, f: int, failure: int): int {
 function leave(h: block, f: block, failure: int, value: int): int {
   const state = load(h + STATE)
   const task = load(state + CURRENT)
+  const top = load(task + TURNS)
+  if (top != 0 && load(top) == f) {
+    if (failure != 0 && load(top + 16) == 0 && load(failure + layout.SHAPE) == load(state + FAULTS) && turnable(state, task)) {
+      const what = load(failure + layout.FIELDS)
+      const at = load(failure + layout.FIELDS + 8)
+      if (repeated(h, state, what, at) >= 3) {
+        return rt_fault.ended(h, what, at)
+      }
+      const mark = faultMark(h, what, at)
+      rt_share.lose(h, failure)
+      return rejoined(h, state, task, mark)
+    }
+    store(task + TURNS, load(top + 16))
+    unheld(h, top)
+  }
   const parent = load(f + PARENT)
   recycle(state, f)
   if (parent == 0) {
@@ -1785,6 +1839,11 @@ function fell(h: block, state: block, task: block, what: text, at: text): int {
   store(failure + layout.FIELDS, what)
   store(failure + layout.FIELDS + 8, at)
   drop(state, task, failure)
+  released(h, state, task, failure)
+  return settle(h, state, task, 0)
+}
+
+function released(h: block, state: block, task: block, failure: record) {
   store(state + HOLD, load(state + HOLD) - load(task + HELD))
   store(task + HELD, 0)
   if (load(state + OPEN) == task) {
@@ -1814,7 +1873,176 @@ function fell(h: block, state: block, task: block, what: text, at: text): int {
     rt_heap.free(h, packet)
     rt_handles.closeFrom(h, load(task + OPENED))
   }
-  return settle(h, state, task, 0)
+}
+
+function turning(h: block): bool {
+  const state = load(h + STATE)
+  const task = state == 0 ? 0 : load(state + CURRENT)
+  if (task == 0 || !turnable(state, task)) {
+    return false
+  }
+  const keep = load(bottom(task))
+  let f = load(task + FRAME)
+  while (f != 0 && f != keep) {
+    f = load(f + PARENT)
+  }
+  return f != 0
+}
+
+function turnable(state: block, task: block): bool {
+  return load(task + TURNS) != 0 && (task != load(state + ROOT) || load(state + HEARD) != 0)
+}
+
+function bottom(task: block): block {
+  let entry = load(task + TURNS)
+  while (load(entry + 16) != 0) {
+    entry = load(entry + 16)
+  }
+  return entry
+}
+
+function held(h: block, task: block, f: block, pc: int, birth: block, path: int, line: int, allowed: int) {
+  let top = load(task + TURNS)
+  if (top == 0 || load(top) != f) {
+    const fresh = rt_heap.alloc(h, 56)
+    store(fresh, f)
+    store(fresh + 16, top)
+    store(fresh + 24, 0)
+    store(task + TURNS, fresh)
+    top = fresh
+  }
+  if (load(top + 24) != 0 && load(top + 24) != birth) {
+    unborn(h, load(top + 24))
+  }
+  store(top + 8, pc)
+  store(top + 24, birth)
+  store(top + 32, path)
+  store(top + 40, line)
+  store(top + 48, allowed)
+}
+
+function unheld(h: block, top: block) {
+  if (load(top + 24) != 0) {
+    unborn(h, load(top + 24))
+  }
+  rt_heap.free(h, top)
+}
+
+function born(h: block, child: block, code: number, count: number, words: number, gives: int, heaps: int): block {
+  const birth = rt_heap.alloc(h, 40 + count * 8)
+  store(birth, code)
+  store(birth + 8, words)
+  store(birth + 16, count)
+  store(birth + 24, heaps)
+  store(birth + 32, gives)
+  for (let i = 0; i < count; i += 1) {
+    const value = load(child + LOCALS + i * 8)
+    store(birth + 40 + i * 8, (heaps >> i & 1) != 0 ? rt_share.gain(value) : value)
+  }
+  return birth
+}
+
+function unborn(h: block, birth: block) {
+  for (let i = 0; i < load(birth + 16); i += 1) {
+    if ((load(birth + 24) >> i & 1) != 0) {
+      rt_share.lose(h, load(birth + 40 + i * 8))
+    }
+  }
+  rt_heap.free(h, birth)
+}
+
+function reborn(h: block, state: block, task: block, birth: block): block {
+  const count = load(birth + 16)
+  const heaps = load(birth + 24)
+  const child = frame(h, load(birth), load(birth + 8), 0)
+  for (let i = 0; i < count; i += 1) {
+    const value = load(birth + 40 + i * 8)
+    store(child + LOCALS + i * 8, (heaps >> i & 1) != 0 ? rt_share.gain(value) : value)
+  }
+  const twin = create(h, child, load(task + GROUP), 0, load(birth + 32))
+  own(h, twin, child, count, heaps)
+  return twin
+}
+
+function repeated(h: block, state: block, what: text, at: text): int {
+  const half = rt_text.join(h, what, literal(" at "))
+  const told = rt_text.join(h, half, at)
+  rt_share.lose(h, half)
+  const last = load(state + FAULT_LAST)
+  if (last != 0 && rt_text.alike(last, told) != 0) {
+    rt_share.lose(h, told)
+    store(state + FAULT_RUN, load(state + FAULT_RUN) + 1)
+  } else {
+    if (last != 0) {
+      rt_share.lose(h, last)
+    }
+    store(state + FAULT_LAST, told)
+    store(state + FAULT_RUN, 1)
+  }
+  return load(state + FAULT_RUN)
+}
+
+function heard(h: block) {
+  const state = load(h + STATE)
+  if (state != 0) {
+    store(state + FAULT_RUN, 0)
+    store(state + HEARD, 1)
+  }
+}
+
+function turned(h: block, what: text, at: text): int {
+  const state = load(h + STATE)
+  const task = load(state + CURRENT)
+  const base = bottom(task)
+  while (load(task + TURNS) != base) {
+    const top = load(task + TURNS)
+    store(task + TURNS, load(top + 16))
+    unheld(h, top)
+  }
+  let f = load(task + FRAME)
+  while (f != load(base)) {
+    const parent = load(f + PARENT)
+    recycle(state, f)
+    f = parent
+  }
+  if (load(state + OPEN) == task) {
+    const failure = rt_record.make(h, load(state + FAULTS))
+    store(failure + layout.SHARED, 0)
+    store(failure + layout.FIELDS, rt_share.gain(what))
+    store(failure + layout.FIELDS + 8, rt_share.gain(at))
+    released(h, state, task, failure)
+    rt_share.lose(h, failure)
+  } else {
+    released(h, state, task, 0)
+  }
+  return rejoined(h, state, task, faultMark(h, what, at))
+}
+
+function rejoined(h: block, state: block, task: block, mark: text): int {
+  const top = load(task + TURNS)
+  const f = load(top)
+  const parent = load(f + PARENT)
+  const words = (load(f - 16) - (parent == 0 ? 0 : load(parent - 16)) - layout.JOB_FRAME) / 8
+  store(task + FRAME, f)
+  store(f + STACK, f + LOCALS + words * 8)
+  rt_screen.inject(h, mark)
+  const birth = load(top + 24)
+  if (birth != 0) {
+    rt_share.lose(h, mark)
+    return join(h, f, reborn(h, state, task, birth), load(top + 32), load(top + 40), load(top + 48), load(top + 8))
+  }
+  store(f + PC, load(top + 8))
+  store(f + LOCALS + (words - 1) * 8, rt_text.from(h, mark + layout.TEXT, 0))
+  rt_share.lose(h, mark)
+  return ready(state, task)
+}
+
+function faultMark(h: block, what: text, at: text): text {
+  let told = rt_share.gain(what)
+  if (load(at + layout.LENGTH) > 0) {
+    told = rt_text.joined(h, rt_text.joined(h, told, literal(" at ")), rt_share.gain(at))
+  }
+  return rt_text.joined(h, rt_text.joined(h, literal("\x1b_quicksilver:fault "), told), literal("\x1b\\"))
 }
 
 function cancel(h: block, task: block): int {
@@ -1912,6 +2140,10 @@ function hold(h: block, delta: int): int {
 }
 
 function door(h: block, operation: int, a: int, b: int): int fails Interrupted {
+  const state = load(h + STATE)
+  if (state != 0) {
+    store(state + KEYED, (operation & layout.OPERATION) == 56 ? 1 : 0)
+  }
   if (load(h + layout.SEGMENTS) != rt_segment.OFF) { rt_segment.closed(h, true) }
   const result = crossing(h, operation, a, b)
   if (load(h + layout.SEGMENTS) > rt_segment.OFF) { rt_segment.opened(h, true) }

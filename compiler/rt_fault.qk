@@ -211,11 +211,27 @@ function throwing(h: block, what: text, at: text): int {
   }
   const state = handler(h)
   if (state == 0) {
-    return load(h + layout.WORKER) != 0 ? parted(h, what) : ended(h, what, at)
+    if (load(h + layout.WORKER) != 0) {
+      return parted(h, what)
+    }
+    const root = rooted(h)
+    return root != 0 ? dropped(h, root, what, at) : ended(h, what, at)
   }
+  return dropped(h, state, what, at)
+}
+
+function rooted(h: block): int {
+  const state = load(h + rt_job.STATE)
+  if (state == 0 || load(state + rt_job.LAND) == 0 || able() == 0 || load(state + rt_job.FAULTS) == 0 || !rt_job.turning(h)) {
+    return 0
+  }
+  return state
+}
+
+function dropped(h: block, state: block, what: text, at: text): int {
   const buf = load(state + rt_job.LAND)
   if (load(h + layout.ARENA) == 0) {
-    rt_job.faulted(h, state, what, at)
+    fell(h, state, what, at)
   } else {
     const token = rt_arena.pause(h)
     const kept = rt_text.from(h, what + layout.TEXT, load(what + layout.LENGTH))
@@ -224,10 +240,20 @@ function throwing(h: block, what: text, at: text): int {
     while (load(h + layout.ARENA) != 0) {
       rt_arena.close(h, 0, 0)
     }
-    rt_job.faulted(h, state, kept, where)
+    fell(h, state, kept, where)
   }
   store(h + layout.FAULTING, 0)
   return land(buf, 1)
+}
+
+function fell(h: block, state: block, what: text, at: text): int {
+  if (!rt_job.turning(h)) {
+    return rt_job.faulted(h, state, what, at)
+  }
+  if (rt_job.repeated(h, state, what, at) >= 3) {
+    return ended(h, what, at)
+  }
+  return rt_job.turned(h, what, at)
 }
 
 function parted(h: block, what: text): int {
