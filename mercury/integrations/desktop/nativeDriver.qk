@@ -1122,6 +1122,7 @@ function nativeDriverRecord(): desktopDriver.DesktopDriver uses files {
     requestPermissions: nativeRequestPermissions,
     displays: nativeDisplays,
     capture: nativeCapture,
+    captureRegion: nativeCaptureRegion,
     focusedText: nativeFocusedText,
     readElement: nativeReadElement,
     scrollToVisible: nativeScrollToVisible,
@@ -1148,9 +1149,6 @@ function nativeDriverRecord(): desktopDriver.DesktopDriver uses files {
     releaseAll: nativeReleaseAll,
     companion: pilotBar.launch,
     close: nativeClose,
-  }
-  if (files.system() == "macos") {
-    return { ...base, captureRegion: nativeCaptureRegion }
   }
   return base
 }

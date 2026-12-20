@@ -250,13 +250,14 @@ function backendCapture(display: desktopDriver.DesktopDisplay, region: desktopDr
       fail HostFault { note: missingNote(e) }
     }
   }
+  const area: desktopDriver.DesktopDisplay = region == null ? display : { ...display, originX: region.x, originY: region.y, width: region.width, height: region.height }
   if (onLinux()) {
-    const image = x11Desktop.capture({ id: display.id, x: display.originX, y: display.originY, width: display.width, height: display.height, primary: display.primary }, display.index) catch (e: x11Desktop.X11Fault) {
+    const image = x11Desktop.capture({ id: display.id, x: area.originX, y: area.originY, width: area.width, height: area.height, primary: display.primary }, display.index) catch (e: x11Desktop.X11Fault) {
       fail HostFault { note: e.note }
     }
     return image
   }
-  return winRead(() => winDesktop.capture(display))
+  return winRead(() => winDesktop.capture(area))
 }
 
 function backendFrontmost(): HostApp uses files, shell, network fails HostFault {
