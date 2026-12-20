@@ -1,10 +1,12 @@
 const MERCURY_TS_SERVER_NAME = "mercury-ts"
 const TS_SETTINGS = `{"format":{"tabSize":2,"indentSize":2,"convertTabsToSpaces":true,"newLineCharacter":"\\n","insertSpaceAfterCommaDelimiter":true,"insertSpaceAfterKeywordsInControlFlowStatements":true,"insertSpaceBeforeAndAfterBinaryOperators":true,"semicolons":"ignore"},"reportStyleChecksAsWarnings":false}`
 const MERCURY_WEB_SERVER_NAME = "mercury-web"
+const MERCURY_QK_SERVER_NAME = "quickls"
 
 const TS_IDLE_STOP_MS = 600000
 const TS_EXTENSION_TO_LANGUAGE: Map<string, string> = { ".ts": "typescript", ".tsx": "typescriptreact", ".mts": "typescript", ".cts": "typescript", ".js": "javascript", ".jsx": "javascriptreact", ".mjs": "javascript", ".cjs": "javascript" }
 const WEB_EXTENSION_TO_LANGUAGE: Map<string, string> = { ".html": "html", ".htm": "html", ".css": "css", ".scss": "scss", ".less": "less", ".json": "json", ".jsonc": "jsonc", ".yaml": "yaml", ".yml": "yaml" }
+const QK_EXTENSION_TO_LANGUAGE: Map<string, string> = { ".qk": "quicksilver" }
 
 type Named = { name: string, config: lspTypes.ServerConfig }
 
@@ -127,6 +129,24 @@ function builtinWebServer(cwd: string): Named[] uses files, shell {
   return [{ name: MERCURY_WEB_SERVER_NAME, config }]
 }
 
+function quickls(): string uses files, shell {
+  const style = filesPath.style()
+  const program = paths.join(style, paths.dirname(style, shell.program()), files.system() == "windows" ? "quickls.exe" : "quickls")
+  return folders.exists(program) ? program : ""
+}
+
+function builtinQuicksilverServer(cwd: string): Named[] uses files, shell {
+  const program = quickls()
+  if (program == "") {
+    return []
+  }
+  let config = lspTypes.blank(program, ["--stdio"], QK_EXTENSION_TO_LANGUAGE, "mercury-builtin")
+  config.workspaceFolder = cwd
+  config.startupTimeout = 30000
+  config.maxRestarts = 2
+  return [{ name: MERCURY_QK_SERVER_NAME, config }]
+}
+
 function builtinImplementationInfo(name: string, cwd: string): Implementation | null uses files, shell {
   if (name == MERCURY_TS_SERVER_NAME) {
     const p = probeBuiltinTsServer(cwd)
@@ -143,7 +163,7 @@ function builtinImplementationInfo(name: string, cwd: string): Implementation | 
   if (name == clangdLane.MERCURY_CLANGD_SERVER_NAME) {
     return clangdLane.probeBuiltinClangd().available ? { source: "path", version: "" } : null
   }
-  if (name == MERCURY_WEB_SERVER_NAME) {
+  if (name == MERCURY_WEB_SERVER_NAME || name == MERCURY_QK_SERVER_NAME) {
     return { source: "packaged", version: "" }
   }
   return null
@@ -198,6 +218,9 @@ function builtin(cwd: string): Named[] uses files, shell {
     out.push(row)
   }
   for (const row of builtinWebServer(cwd)) {
+    out.push(row)
+  }
+  for (const row of builtinQuicksilverServer(cwd)) {
     out.push(row)
   }
   return out
