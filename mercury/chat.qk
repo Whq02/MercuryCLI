@@ -335,7 +335,6 @@ door function imagePasted(image: imagePaste.ImageWithDimensions, filename: strin
     app.processingImage = { ...pending, at: inserted, prefix: after.input.text.slice(0, inserted) }
     if (caret != before.input.at) {
       after.input.at = caret > before.input.at ? caret + after.input.text.length - before.input.text.length : caret
-      after.deferredSpace = false
     }
   }
   app.state.composer = after
