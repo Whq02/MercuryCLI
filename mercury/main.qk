@@ -1,56 +1,5 @@
 const NATIVE_ORDER = carried("mercury/boot/launch.qkorder")
 
-type Launch = {
-  given: Map<string, string[]>, confining: bool, account: string | null, message: string | null,
-  starting: bool, scheduling: bool, at: int, fixed: bool, opening?: string
-}
-
-function usage(): string {
-  return [
-    "usage: quicksilver [--secrets DIR] [--confine] [--say TEXT]",
-    "       quicksilver [--secrets DIR] [--confine] [--login NAME] [--say TEXT] chat RECORD MODEL",
-    "       quicksilver [--secrets DIR] [--confine] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT",
-    "       quicksilver [--secrets DIR] login [NAME [--browser | --device]]",
-    "       quicksilver [--secrets DIR] logout NAME",
-    "       quicksilver prompt [local WIRE] MODEL [CREWMATE]"
-  ].join("\n")
-}
-
-function invalid(): int uses screen {
-  screen.error(usage())
-  return 2
-}
-
-function port(text: string): int {
-  if (text.length == 0 || text.length > 5) {
-    return 0
-  }
-  let value = 0
-  for (let i = 0; i < text.length; i += 1) {
-    const digit = text.charCodeAt(i) - 48
-    if (digit < 0 || digit > 9) {
-      return 0
-    }
-    value = value * 10 + digit
-  }
-  return value > 65535 ? 0 : value
-}
-
-function endpoint(args: string[]): route.Target | null uses shell {
-  if (args[0] == "chat") {
-    return route.pick(callModelRouter.named(args[2]))
-  }
-  const number = port(args[args.length - 1])
-  if (args.length == 5) {
-    return route.local(args[2], args[3], number)
-  }
-  const selected = route.pick(args[2])
-  if (selected == null) {
-    return null
-  }
-  return route.local(selected.wire, selected.model, number)
-}
-
 function enroll(): bool uses files, screen {
   try {
     files.enroll(".")
@@ -65,19 +14,13 @@ const STARTS_NOTHING = ["auth", "cloud", "health", "help", "host", "install", "m
 
 const OUTLIVES_ITS_CALLER = ["update", "upgrade"]
 
-const TAKES_OVER = ["acp", "chat", "local", "login", "logout", "mcp-server", "prompt", "run", "runner", "schedule"]
+const TAKES_OVER = ["acp", "mcp-server", "run", "runner"]
 
 const CLOUD_STARTS = ["agent", "attach", "ci"]
 
 const SIGN_IN_WRITES = ["login", "logout", "mint"]
 
 const OUTPUT_REQUESTS = ["--help", "-h", "--version", "-v", "-V"]
-
-const OWN: commandLine.Option[] = [
-  { flags: "--confine", words: "", hidden: true },
-  { flags: "--login <name>", words: "", hidden: true },
-  { flags: "--say <text>", words: "", hidden: true },
-]
 
 function takesOver(parsed: commandLine.Parsed, argv: string[]): bool uses files, screen {
   if (parsed.fault != "" || commandLine.helpAsked(parsed.unknown) || argv.some(word => OUTPUT_REQUESTS.includes(word.split("=")[0]))) {
@@ -99,14 +42,6 @@ function takesOver(parsed: commandLine.Parsed, argv: string[]): bool uses files,
   }
   const first = parsed.unknown.find(each => !each.startsWith("-")) ?? ""
   return TAKES_OVER.includes(name) || name == "cloud" && CLOUD_STARTS.includes(first) || name == "auth" && SIGN_IN_WRITES.includes(first)
-}
-
-function launch(given: Map<string, string[]>): Launch {
-  processState.setSessionExtensions(given.get("extension") ?? [])
-  if (commandLine.on(given, "chat")) {
-    surfaceRoute.markChatBoot()
-  }
-  return { given, confining: commandLine.on(given, "confine"), account: commandLine.text(given, "login"), message: commandLine.text(given, "say"), starting: false, scheduling: false, at: 0, fixed: false }
 }
 
 function rootPage(): commandLine.Page {
@@ -213,7 +148,7 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
     argv = moved.args
   }
   debugLog.noteLaunchArgs(argv)
-  const parsed = commandLine.parse(rootOptions.OPTIONS.concat(OWN), commandHelp.names(), argv)
+  const parsed = commandLine.parse(rootOptions.OPTIONS, commandHelp.names(), argv)
   if (takesOver(parsed, argv)) {
     takeOver.takeOver()
   }
@@ -334,137 +269,12 @@ function version(): int uses screen {
   return 0
 }
 
-function scheduled(rest: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
-  const once = given.has("say")
-  const starting = !once && rest.length > 1 && rest[0] == "start"
-  if (starting && (given.has("login") || (rest[1] != "chat" && rest[1] != "local"))) {
-    screen.error("Use quicksilver schedule start chat RECORDS MODEL or quicksilver schedule start local RECORDS [WIRE] MODEL PORT. Sign in separately before starting.")
-    return 2
-  }
-  const fixed = !once && rest.length > 1 && rest[0] == "--at"
-  if (!starting && !fixed && (once || rest.length < 2 || (rest[0] != "chat" && rest[0] != "local"))) {
-    return enroll() ? schedule.command(rest) : 1
-  }
-  const at = fixed ? schedule.moment(rest[1]) : 0
-  if (at == null) {
-    screen.error("Pass --at an RFC 3339 instant such as 2026-12-17T09:00:00Z.")
-    return 2
-  }
-  const args = rest.slice(fixed ? 2 : starting ? 1 : 0, rest.length)
-  if (args.length == 0 || (args[0] != "chat" && args[0] != "local")) {
-    return invalid()
-  }
-  return ended(talk(args, args[0] == "chat", { ...launch(given), starting, scheduling: true, at, fixed }))
-}
-
 function ended(status: int): int uses files, clock, shell, screen, network, random, secrets {
   if (chat.alive()) {
     chat.end()
   }
   cleanupRegistry.runCleanupFunctions()
   return status
-}
-
-function told(words: string[]): int uses files, shell, screen, random, clock, network, secrets {
-  const loopback = words.length > 0 && words[0] == "local"
-  const given = loopback ? words.slice(1, words.length) : words
-  const named = loopback ? 2 : 1
-  if (given.length < named || given.length > named + 1) {
-    return invalid()
-  }
-  const model = given[named - 1]
-  const seat = given.length > named ? given[named] : ""
-  const target = loopback ? route.local(given[0], model, 1) : route.pick(model)
-  if (target == null) {
-    screen.error("Unknown model.")
-    return 2
-  }
-  const request = seat == "" ? useChatSession.initial(model) : crew.asked(model, seat, "")
-  screen.print(`${model}${seat == "" ? "" : `, crewmate ${seat}`}: the ${target.wire} wire to ${target.host}${target.path}`)
-  if (target.wire == "anthropic" && route.account(target) == "anthropic") {
-    screen.print("")
-    screen.print("system, a first block sent only on the Claude subscription road: the chat's first message sets the three hex digits after the version, and --say sends cc_entrypoint=headless")
-    screen.print(attributionHeader.getAttributionHeader(fingerprint.computeFingerprintFromMessages([]), "cli", oauth.getAnthropicClientContractVersion()))
-  }
-  screen.print("")
-  screen.print("system")
-  screen.print(dialog.instructions(request))
-  if (target.wire == "duowire") {
-    screen.print("")
-    screen.print("system, once the chat holds more than its first message: the text above, a blank line and")
-    screen.print(prompts.DUO_FRAME)
-  }
-  for (const tool of request.tools) {
-    screen.print("")
-    screen.print(`tool ${tool.name}`)
-    screen.print(tool.description)
-    screen.print(tool.schema)
-  }
-  return 0
-}
-
-function signIn(args: string[]): int uses files, shell, screen, network, clock, random, secrets {
-  if (args.length == 1) { return signin.list() }
-  if (args.length != 2 && (args.length != 3 || (args[2] != "--browser" && args[2] != "--device"))) { return invalid() }
-  if (!signin.validate(args[1])) {
-    return 2
-  }
-  if (!enroll()) {
-    return 1
-  }
-  return args.length == 3 ? browser.signIn(args[1], args[2] == "--device") : signin.choose(args[1])
-}
-
-function talk(args: string[], remote: bool, request: Launch): int uses files, shell, screen, network, clock, random, secrets, memory {
-  const valid = remote ? args.length == 3 : args.length == 4 || args.length == 5
-  if (!valid || args[1] == "") { return invalid() }
-  const target = endpoint(args)
-  if (target == null) {
-    if (!remote && args.length == 4 && route.knownFamily(args[2])) {
-      screen.error("Expected a model, not a provider. Use FAMILY/MODEL or supply WIRE MODEL.")
-    } else {
-      screen.error(!remote ? "Unknown model or invalid local endpoint. Specify WIRE for an unregistered model." : "Unknown model.")
-    }
-    return 2
-  }
-  if (remote && target.family == "local" && target.port != 0) {
-    screen.error("Use quicksilver local RECORD [WIRE] MODEL PORT for loopback models.")
-    return 2
-  }
-  providers.servedOnAnthropicWire(target)
-  const name = request.account
-  if (name != null) {
-    const account = signin.identify(name)
-    if (account == null) {
-      return 2
-    }
-    if (remote && (route.account(target) != account || (target.auth != "bearer" && target.auth != "x-api-key" && target.auth != "x-goog-api-key" && target.auth != "basic"))) {
-      screen.error("Choose the sign-in provider for this model.")
-      return 2
-    }
-    signin.prepare(account)
-  }
-  if (!enroll()) {
-    return 1
-  }
-  const selector = remote ? callModelRouter.named(args[2]) : target.model
-  const refused = sessionChoices.resolvePermissions(request.given, false)
-  if (refused != "") {
-    screen.error(refused)
-    return 1
-  }
-  const allowed = processState.getSessionSovereign()
-  if (request.confining) {
-    toolExecution.confine()
-  }
-  if (request.starting) {
-    return schedule.background(target, selector, allowed, args[1])
-  }
-  if (request.scheduling) {
-    return schedule.run(target, selector, allowed, args[1], request.at, request.fixed)
-  }
-  processState.setEngineModelOverride(target.family == "local" ? localfamily.name(target) : selector)
-  return converse(target, selector, args[1], `${args[0]} ${args.slice(2, args.length).join(" ")}`, request)
 }
 
 function armInteractiveWindow() uses files, shell, network, clock, random, screen, secrets, memory {
@@ -478,15 +288,7 @@ function armInteractiveWindow() uses files, shell, network, clock, random, scree
   bootBeacon.clearBootAttempts()
 }
 
-function converse(target: route.Target, selector: string, record: string, setting: string, request: Launch): int uses files, shell, screen, network, clock, random, secrets, memory {
-  const message = request.message
-  if (message != null) {
-    if (request.account != null) {
-      screen.planHidden(signin.notice())
-    }
-    const resumeOf = transcriptReader.read(record) == null ? null : transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId()
-    return runLaunch.rows(request.given, message, record, resumeOf, { target, selector })
-  }
+function converse(target: route.Target, selector: string, record: string, setting: string, opening: string): int uses files, shell, screen, network, clock, random, secrets, memory {
   receipts.installChangeReceiptObserver()
   txAutoCapture.installTxAutoCapture()
   factsCapabilities.noteStatedContextWindow(selector)
@@ -495,7 +297,7 @@ function converse(target: route.Target, selector: string, record: string, settin
   }
   let at = record
   while (true) {
-    const status = Chat.run(target, selector, processState.getSessionSovereign(), at, setting, at == record ? request.opening ?? "" : "")
+    const status = Chat.run(target, selector, processState.getSessionSovereign(), at, setting, at == record ? opening : "")
     const next = chat.takeHop()
     if (next == "") {
       processSweepRun.stopCockpitRegistry()

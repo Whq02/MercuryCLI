@@ -41,23 +41,15 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     return problem(admitted.kind, apiErrorPrefix.startsWithApiErrorPrefix(admitted.refusal) ? admitted.refusal : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${admitted.refusal}`)
   }
   target = admitted.target
-  const joining = show ? signin.claim() : ""
   let account = ""
   if (target.family != "local" && target.family != "openai-compat" && target.family != "qwen") {
     const id = route.account(target)
-    if (id == null || (joining != "" && id != joining)) {
+    if (id == null) {
       return problem("bad_request", "No registered sign-in matches this provider and host.")
     }
     account = id
   }
-  let typed: string | null = null
-  if (joining != "") {
-    typed = signin.read(joining, target)
-    if (typed == null) {
-      return problem("auth", "No request sent.")
-    }
-  }
-  const road = target.family == "local" || target.family == "openai-compat" || target.family == "qwen" || typed != null ? anthropicClient.keyRoad() : signin.road(account, request.seat ?? "")
+  const road = target.family == "local" || target.family == "openai-compat" || target.family == "qwen" ? anthropicClient.keyRoad() : signin.road(account, request.seat ?? "")
   const way = roadList.way(road.kind)
   if (way != null) {
     way.before(clock.now())
@@ -78,7 +70,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     conversation = resumeTrim.conversation4xxKey(request)
     request = { ...request, history: resumeTrim.applyPrunedToolResults(request.history, resumeTrim.storedReplacements(conversation)) }
     prior4xx = resumeTrim.priorTurn4xxCodeOf(request.history, conversation)
-    const prepared = prepareTurn.prepareOpenaiTurn(target, request, road.kind == "chatgpt", typed != null, clock.now())
+    const prepared = prepareTurn.prepareOpenaiTurn(target, request, road.kind == "chatgpt", clock.now())
     if (prepared.refusal != "") {
       return problem("bad_request", prepared.refusal)
     }
@@ -97,20 +89,20 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       relayNote(note)
     }
   }
-  let reply = retried(target, request, show, account, typed, road)
+  let reply = retried(target, request, show, account, null, road)
   let recovery = ""
   if (compatChatCallModel.credentialRefused(target, reply)) {
     const recovered = compatChatCallModel.recoverCredential(target, clock.now())
     if (recovered.attempted) {
       recovery = recovered.fresh ? "retried" : "no-new-credential"
       if (recovered.fresh && !stopped(request)) {
-        reply = retried(target, request, show, account, typed, road)
+        reply = retried(target, request, show, account, null, road)
       }
     }
   }
   const other = compatChatCallModel.elsewhere(target, reply)
   if (other != null) {
-    const again = retried(other, request, show, account, typed, road)
+    const again = retried(other, request, show, account, null, road)
     if (compatChatCallModel.elsewhere(other, again) == null) {
       reply = again
       target = other
@@ -128,7 +120,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
         relayNote(trimmed.note)
       }
       noted.push(trimmed.note)
-      const again = retried(target, { ...request, history: trimmed.history }, show, account, typed, road)
+      const again = retried(target, { ...request, history: trimmed.history }, show, account, null, road)
       reply = again.fault == null ? again : { ...again, parts: [{ kind: "text", id: "", text: trimmed.note, roadNote: true }, ...again.parts] }
     }
     resumeTrim.settleConversation(conversation, reply.fault, request.querySource ?? "", carriedImage)
@@ -156,7 +148,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   }
   if (way != null && fault != null && fault.kind == "auth" && reply.parts.length == 0) {
     const why = way.refused(clock.now())
-    reply = retried(target, request, show, account, typed, way.fresh ? signin.road(account, request.seat ?? "") : road)
+    reply = retried(target, request, show, account, null, way.fresh ? signin.road(account, request.seat ?? "") : road)
     fault = reply.fault
     if (fault != null && fault.kind == "auth" && target.family == "openai") {
       reply.fault = { ...fault, message: `${fault.message}${openaiCallModel.recoveryWords(why == "")}` }
@@ -169,7 +161,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     }
   }
   if (target.family == "openai" && target.wire == "responses" && fault != null && fault.kind == "cut_off" && reply.parts.some(part => part.kind == "text" && part.text != "")) {
-    return attemptSettle.settledCut(reply, prepareTurn.sourceOf(road.kind == "chatgpt", typed != null).label)
+    return attemptSettle.settledCut(reply, prepareTurn.sourceOf(road.kind == "chatgpt", false).label)
   }
   if (target.wire == "anthropic" && fault != null && fault.kind == "cut_off" && reply.parts.length > 0) {
     const cut = fault.cut
@@ -201,12 +193,9 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     const spent = fault.busy
     reply.fault = spent == null ? worded : { ...worded, message: openaiCallModel.busyPrefix(compatChatCallModel.providerLabel(target), worded.message, spent.waits, spent.busyMs) }
   } else if (fault != null && target.family == "bedrock") {
-    reply.fault = bedrockCallModel.worded(target, fault, request, typed ?? bedrockKey(account))
+    reply.fault = bedrockCallModel.worded(target, fault, request, bedrockKey(account))
   } else if (target.family != "local" && target.family != "openai" && fault != null && fault.kind == "auth") {
     reply.fault = { kind: fault.kind, message: `${fault.message} Sign in again.`, retryMs: fault.retryMs }
-  }
-  if (typed != null && fault == null && signin.store(joining, typed) != 0) {
-    reply.fault = { kind: "auth", message: "Reply received, but sign-in was not saved.", retryMs: -1 }
   }
   const departed = servedModel.departure(target, reply)
   if (departed != null && departed.blocked) {

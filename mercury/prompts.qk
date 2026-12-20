@@ -883,7 +883,7 @@ const CUT_OFF = "The reply ended before the provider finished it."
 
 function connectionFailed(reason: string): string { return `The connection failed: ${reason}.` }
 
-function signInWith(login: string): string { return `Sign in with quicksilver login ${login}. Use the same --secrets directory.` }
+function signInWith(login: string): string { return `Sign in with quicksilver auth login ${login}.` }
 
 const STORE_EXPOSED = "The sign-in store is not private."
 

@@ -257,7 +257,7 @@ door function accessToken(): string uses secrets fails modelaccess.Unsigned {
   try {
     const token = secrets.get(ACCESS)
     if (token == null) {
-      fail modelaccess.Unsigned { why: "Sign in to your ChatGPT subscription with quicksilver login openai. Use the same --secrets directory." }
+      fail modelaccess.Unsigned { why: `Sign in to your ChatGPT subscription with ${product.binaryName()} auth login openai.` }
     }
     return token
   } catch (e: secrets.Exposed) {
@@ -274,7 +274,7 @@ function signed(): Map<string, string> uses secrets fails modelaccess.Unsigned {
 }
 
 function refusal(message: string, why: string): string {
-  return `${message}${why == "" ? "" : ` ${why}.`} OpenAI rejected the ChatGPT subscription credential \u{2014} quicksilver login openai signs in to the ChatGPT account again.${why == "" ? " The stored token was refreshed and the call retried once before this refusal." : " A token refresh was attempted first and produced no new credential."}`
+  return `${message}${why == "" ? "" : ` ${why}.`} OpenAI rejected the ChatGPT subscription credential \u{2014} ${product.binaryName()} auth login openai signs in to the ChatGPT account again.${why == "" ? " The stored token was refreshed and the call retried once before this refusal." : " A token refresh was attempted first and produced no new credential."}`
 }
 
 function tokensFresh(file: OpenaiAuthFile, now: int): bool {
