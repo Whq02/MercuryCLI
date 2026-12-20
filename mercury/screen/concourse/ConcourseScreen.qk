@@ -386,7 +386,7 @@ function selectedRowLineOf(b: Board, sel: contracts.ConcourseRowV1 | null, nowCe
   }
   const chip = liveTiles.useWorkChip(sel.sessionId, sel.workspaceDir != null && sel.state != "parked", clock.now())
   if (chip != null) {
-    return { glyph: "\u{28ff}", words: chip, tone: "warning" }
+    return { glyph: "\u{283f}", words: chip, tone: "warning" }
   }
   return null
 }

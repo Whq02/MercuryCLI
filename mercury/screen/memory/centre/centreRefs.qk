@@ -52,12 +52,12 @@ function noteColor(kind: NoteKind): int {
 
 function statusTone(status: memoryRefs.MemoryStatus): Tone {
   switch (status) {
-    case "current": return { glyph: "\u{28ff}", color: mercuryPalette.TEAL }
+    case "current": return { glyph: "\u{283f}", color: mercuryPalette.TEAL }
     case "unconsolidated": return { glyph: "\u{2810}", color: mercuryPalette.SECOND }
     case "needs-review": return { glyph: "\u{25b2}", color: mercuryPalette.AMBER }
     case "stale": return { glyph: "\u{2810}", color: mercuryPalette.SECOND }
   }
-  return { glyph: "\u{28ff}", color: mercuryPalette.TEAL }
+  return { glyph: "\u{283f}", color: mercuryPalette.TEAL }
 }
 
 function viewWords(view: View): string {

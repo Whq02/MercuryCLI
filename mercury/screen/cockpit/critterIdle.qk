@@ -2,7 +2,7 @@ type SwayAnchor = { phase: int, at: int }
 
 type FrameKey = { pupil: string, swayPhase: int, sleepPhase: int | null }
 
-const EYE_OPEN = "\u{28ff}"
+const EYE_OPEN = "\u{283f}"
 const EYE_SHUT = "\u{2014}"
 
 const BLINK_CYCLE = 5200

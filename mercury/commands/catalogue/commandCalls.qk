@@ -71,7 +71,6 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "swarm": return swarmCommand.call(args)
     case "swarmchat": return swarmchatCommand.call(args, chatting)
     case "team": return teamCommand.call(args, chatting)
-    case "trace": return traceCommand.call()
     case "update-notes": return updateNotesCommand.call(args, chatting)
     case "verify": return verifyCommand.call(command, args, chatting)
     case "vim": return vimCommand.call(args, chatting)

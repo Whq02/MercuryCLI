@@ -441,7 +441,7 @@ function sessionRowLine(v: View, r: contracts.ConcourseRowV1, width: int, colPro
   const base = stateGlyphOf(r.state)
   let sg = base
   if (r.state == "working" && isSel) {
-    sg = { glyph: "\u{28ff}", ink: "info" }
+    sg = { glyph: "\u{283f}", ink: "info" }
   } else if (r.finishedUnseen == true) {
     sg = { glyph: base.glyph, ink: "warning" }
   }
@@ -590,7 +590,7 @@ function listHeaderRow(v: View, width: int, t: mercuryTokens.Tokens): string {
     } else if (note.state == "refused" || note.state == "failed") {
       right = color.paint(`\u{2715} ${note.reason ?? "refused"}${note.next != null ? `${itemGap.GAP}${note.next}` : ""}`, t.failureText)
     } else if (note.state == "applied") {
-      right = color.paint(`\u{28ff} ${note.reason ?? "entering"}`, t.success)
+      right = color.paint(`\u{283f} ${note.reason ?? "entering"}`, t.success)
     } else {
       right = color.paint(note.reason ?? "starting\u{2026}", t.textInstruction)
     }

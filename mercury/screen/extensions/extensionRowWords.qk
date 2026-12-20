@@ -11,12 +11,12 @@ function trustWord(state: string, health: extensionHealth.Health | null): StateW
     case "on": {
       const outcome = health?.outcome ?? "loads"
       if (outcome == "partial") {
-        return { glyph: "\u{28f6}", word: "partial", role: "warning" }
+        return { glyph: "\u{2836}", word: "partial", role: "warning" }
       }
       if (outcome == "broken") {
         return { glyph: "\u{2715}", word: "broken", role: "failure" }
       }
-      return { glyph: "\u{28ff}", word: extensionHealth.healthWord("loads"), role: "success" }
+      return { glyph: "\u{283f}", word: extensionHealth.healthWord("loads"), role: "success" }
     }
     case "pending":
       return { glyph: "\u{280b}", word: "reload", role: "warning" }
@@ -25,7 +25,7 @@ function trustWord(state: string, health: extensionHealth.Health | null): StateW
     case "found":
       return { glyph: "\u{25c7}", word: "found", role: "textSecondary" }
     case "blocked":
-      return { glyph: "\u{283f}", word: "blocked", role: "failure" }
+      return { glyph: "\u{281b}", word: "blocked", role: "failure" }
   }
   return { glyph: "\u{2014}", word: "", role: "textMuted" }
 }
@@ -92,7 +92,7 @@ function noteWords(entry: extensionRoster.RosterEntry, health: extensionHealth.H
 function sourceStateWord(state: string): StateWord {
   switch (state) {
     case "ok":
-      return { glyph: "\u{28ff}", word: "ok", role: "success" }
+      return { glyph: "\u{283f}", word: "ok", role: "success" }
     case "stale":
       return { glyph: "\u{21bb}", word: "stale", role: "warning" }
     case "unreachable":

@@ -119,7 +119,7 @@ function stateCell(entry: extensionRoster.RosterEntry, health: string | null): s
   const state = extensionRoster.trustStateOf(entry)
   switch (state) {
     case "on":
-      return health ?? "\u{28ff} on"
+      return health ?? "\u{283f} on"
     case "pending":
       return `\u{280b} reload${itemGap.GAP}${entry.pending == "on" ? "turned on" : entry.pending == "off" ? "turned off" : entry.version}${itemGap.GAP}r reloads`
     case "off":
@@ -127,7 +127,7 @@ function stateCell(entry: extensionRoster.RosterEntry, health: string | null): s
     case "found":
       return `\u{25c7} found${itemGap.GAP}${entry.home == "proposal" ? `proposed${itemGap.GAP}i fetches` : `${projectConfig.MERCURY_PROJECT_DIR}/${extensionPaths.PROJECT_EXTENSIONS_DIR}${itemGap.GAP}i installs`}`
     case "blocked":
-      return `\u{283f} blocked${itemGap.GAP}${entry.blockedBy == "policy" ? "blocked by policy" : "unfence lifts it"}`
+      return `\u{281b} blocked${itemGap.GAP}${entry.blockedBy == "policy" ? "blocked by policy" : "unfence lifts it"}`
   }
   return "\u{2014}"
 }
@@ -331,7 +331,7 @@ function sourcesVerb(json: bool): int uses files, shell, screen, clock {
     return 0
   }
   for (const row of rows) {
-    const glyph = row.state == "ok" ? "\u{28ff} ok" : row.state == "stale" ? "\u{21bb} stale" : row.state == "unreachable" ? "\u{2715} unreach" : "\u{2824} unchecked"
+    const glyph = row.state == "ok" ? "\u{283f} ok" : row.state == "stale" ? "\u{21bb} stale" : row.state == "unreachable" ? "\u{2715} unreach" : "\u{2824} unchecked"
     const reason = row.reason
     screen.print(`${pad(glyph, 12)} ${pad(row.label, 16)} ${pad(extensionRecords.textOr(row.record, "kind"), 8)} ${extensionRecords.textOr(row.record, "where")}${itemGap.GAP}${row.offered} offered${itemGap.GAP}${row.installed} installed${row.updates > 0 ? `${itemGap.GAP}${row.updates} update${row.updates == 1 ? "" : "s"}` : ""}${reason != null ? `${itemGap.GAP}${reason}` : ""}`)
   }
@@ -417,7 +417,7 @@ function checkVerb(label: string | null, json: bool): int uses files, shell, scr
     results.push({ kind: "map", map: shape })
     if (!json) {
       const count = outcome.updates.length
-      screen.print(`\u{28ff} ${each}: ${catalogue.extensions.length} offered${count > 0 ? `${itemGap.GAP}${count} update${count == 1 ? "" : "s"}` : ""}`)
+      screen.print(`\u{283f} ${each}: ${catalogue.extensions.length} offered${count > 0 ? `${itemGap.GAP}${count} update${count == 1 ? "" : "s"}` : ""}`)
       for (const u of outcome.updates) {
         screen.print(`  \u{2191} ${u.id}: ${u.from} \u{2192} ${u.to} available`)
       }

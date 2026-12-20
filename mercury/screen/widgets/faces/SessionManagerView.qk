@@ -40,7 +40,7 @@ function ownSessionStateWords(rec: concourseRecord.ConcourseWorkerRecordV1 | nul
     const reason = (rec.parkReason ?? "").trim()
     return { glyph: glyphs.STATE.parked, state: reason != "" ? olderChats.sanitizeLabel(reason) : "parked", tail: `${itemGap.GAP}the next prompt resumes it${itemGap.GAP}browsing never closes it`, parked: true }
   }
-  return { glyph: "\u{28ff}", state: "active", tail: `${itemGap.GAP}browsing never closes it${itemGap.GAP}switching pauses the current, state kept`, parked: false }
+  return { glyph: "\u{283f}", state: "active", tail: `${itemGap.GAP}browsing never closes it${itemGap.GAP}switching pauses the current, state kept`, parked: false }
 }
 
 function ownSessionRecord(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell {

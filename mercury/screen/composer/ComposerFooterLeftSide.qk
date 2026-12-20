@@ -10,7 +10,7 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
   }
   const phase = voiceSession.current().phase
   if (phase == "recording") {
-    return [color.paint("\u{28ff}", tokens.failure) + " " + voiceSession.RECORDING_FOOTER]
+    return [color.paint("\u{283f}", tokens.failure) + " " + voiceSession.RECORDING_FOOTER]
   }
   if (phase == "transcribing") {
     return [footerLeftSideView.dim(voiceSession.TRANSCRIBING_FOOTER)]
@@ -19,7 +19,7 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
     const local = desktopSession.desktopSnapshot()
     const desktop = local.phase == "driving" ? local : desktopClaim.desktopClaimFileSnapshot()
     if (desktop.phase == "driving") {
-      return [color.paint("\u{28ff}", tokens.warning) + " " + desktopSession.drivingFooter(desktop.app)]
+      return [color.paint("\u{283f}", tokens.warning) + " " + desktopSession.drivingFooter(desktop.app)]
     }
   }
   const currentNotice = c.notifications.current

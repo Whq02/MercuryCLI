@@ -236,12 +236,11 @@ function editorDoor(): healthReport.CheckResult uses files, shell {
 
 function substrateTrace(): healthReport.CheckResult uses files, shell, network, clock {
   const s = substrateSnapshot.substrateSnapshot()
-  const trace = invocationTrace.isInvocationTraceEnabled()
   const data = s.data
   if (s.state != "live" || data == null) {
     return { status: "unknown", evidence: s.reason ?? "substrate gates unreadable" }
   }
-  return { status: "info", evidence: `${data.active}/${data.total} capabilities on${itemGap.GAP}trace ${trace ? "recording" : "off"}`, link: trace ? "/trace" : "/capabilities" }
+  return { status: "info", evidence: `${data.active}/${data.total} capabilities on`, link: "/capabilities" }
 }
 
 function mcpPolicy(): healthReport.CheckResult uses files, shell, clock, secrets {

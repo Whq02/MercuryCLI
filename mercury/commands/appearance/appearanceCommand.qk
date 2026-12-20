@@ -99,7 +99,7 @@ function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPop
   }
   rows.push("")
   rows.push(heading("ACCENT", t))
-  rows.push(`  ${color.paint("\u{28ff} ", accent)}${color.paint(accentText(), t.textPrimary)}${color.paint(` \u{2014} /critter picks the creature${itemGap.GAP}/appearance accent overrides (name, #hex, reset)`, t.textMuted)}`)
+  rows.push(`  ${color.paint("\u{283f} ", accent)}${color.paint(accentText(), t.textPrimary)}${color.paint(` \u{2014} /critter picks the creature${itemGap.GAP}/appearance accent overrides (name, #hex, reset)`, t.textMuted)}`)
   rows.push("")
   rows.push(heading("MOTION", t))
   rows.push(`  ${color.paint(reduced ? "reduced" : "full", t.textPrimary)}${color.paint(note != "" ? ` \u{2014} ${note}` : ` \u{2014} m toggles${itemGap.GAP}reduced keeps progress visible without decorative animation`, t.textMuted)}`)
