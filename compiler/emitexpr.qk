@@ -325,6 +325,11 @@ function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ab
   const ref = t.nodes[id].ref
   const receiver = t.nodes[id].kids[0]
   value(t, b, p, receiver)
+  if (absent >= 0 && fresh.bare(t, receiver)) {
+    const slot = ilist.temp(p)
+    ilist.save(p, slot)
+    ilist.load(p, slot)
+  }
   let ty = t.nodes[receiver].ty
   const missing = absent >= 0 ? ilist.label(p) : -1
   if (absent >= 0) {

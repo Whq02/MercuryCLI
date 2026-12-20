@@ -42,6 +42,10 @@ const FILES = SIMULATION + 8
 const RESCUE = FILES + 8
 const SINCE = RESCUE + 8
 const BEGUN = SINCE + 8
+const TURNED = BEGUN + 8
+const SETTING = TURNED + 8
+const CANCELLED = SETTING + 8
+const BUDGET = 4096
 const RESCUE_BYTES = 0x4000
 const INSIDE = 0x100000000
 
@@ -302,7 +306,8 @@ function begin(h: block, args: list, program: int, code: number, words: number, 
   if (simulate || first != 0 && rt_text.alike(first, literal("--record")) != 0) {
     input = rt_journal.begin(h, args, program, simulate)
   }
-  const state = rt_heap.alloc(h, BEGUN + 8)
+  const state = rt_heap.alloc(h, CANCELLED + 8)
+  store(h + layout.TURN, BUDGET)
   store(state + SIMULATION, simulate ? 1 : 0)
   store(state + SINCE, rt_segment.tick())
   store(state + BEGUN, rt_os.steady(h))
@@ -661,6 +666,8 @@ function next(h: block): int {
     return 0
   }
   store(state + CURRENT, task)
+  store(state + TURNED, rt_segment.tick())
+  store(h + layout.TURN, BUDGET)
   const g = load(task + GROUP)
   if (load(task + ATOMIC) == 0) {
     store(g + WENT, load(g + WENT) + 1)
@@ -918,7 +925,7 @@ function dispatchReady(h: block, state: block, first: int, group: block): int {
   let woke = 0
   let before = 0
   let task = load(state + PARKED)
-  const observed = group == 0 ? 0 : rt_os.steady(h)
+  const observed = rt_os.steady(h)
   let index = 0
   while (task != 0) {
     const rest = load(task + NEXT)
@@ -929,10 +936,10 @@ function dispatchReady(h: block, state: block, first: int, group: block): int {
     if (group != 0 && batched(record)) {
       ready = load(group + index * 8) != 0 || observed >= load(record + END)
       index += 1
-    } else if (group != 0 && load(record + KIND) == TIMER) {
+    } else if (load(record + KIND) == TIMER) {
       ready = observed >= load(record + END)
     } else {
-      ready = pressed || (key ? rt_os.steady(h) >= load(record + END) : (!reads(task) || task == first) && check(h, record, 0))
+      ready = pressed || (key ? observed >= load(record + END) : (!reads(task) || task == first) && check(h, record, 0, observed))
     }
     if (ready) {
       if (before == 0) {
@@ -1058,7 +1065,7 @@ function idle(h: block, state: block): int {
     const timed = wait > 0 && load(h + layout.SEGMENTS) > rt_segment.OFF
     if (timed) { rt_segment.waiting(h) }
     if (count == 1 && grouped == 0) {
-      check(h, chosen, wait)
+      check(h, chosen, wait, 0)
     } else if (wait > 0) {
       group = waitTogether(h, state, count, grouped, over, wait)
     }
@@ -1071,7 +1078,7 @@ function idle(h: block, state: block): int {
   return 0
 }
 
-function check(h: block, record: block, wait: number): bool {
+function check(h: block, record: block, wait: number, now: int): bool {
   const kind = load(record + KIND)
   const handle = load(record + HANDLE)
   if (kind == PRINT) {
@@ -1085,7 +1092,7 @@ function check(h: block, record: block, wait: number): bool {
     if (handle == FILE_WAIT) { return false }
     if (handle < 0 || rt_os.arrived(h, record + SCRATCH, handle, wait) != 0) { return true }
     const deadline = load(record + END)
-    return deadline != NEVER && rt_os.steady(h) >= deadline
+    return deadline != NEVER && (now == 0 ? rt_os.steady(h) : now) >= deadline
   }
   let ready = false
   if (kind == INPUT) {
@@ -1099,7 +1106,7 @@ function check(h: block, record: block, wait: number): bool {
   } else if (wait > 0) {
     rt_os.pause(h, wait)
   }
-  return ready || rt_os.steady(h) >= load(record + END)
+  return ready || (now == 0 ? rt_os.steady(h) : now) >= load(record + END)
 }
 
 function flush(data: block): int {
@@ -1499,7 +1506,7 @@ function park(h: block, state: block, kind: number, handle: int, limit: number, 
   store(record + CALL, operation)
   store(record + FIRST, a)
   store(record + SECOND, b)
-  if ((kind == SOCKET || kind == INPUT || kind == OUTPUT) && !(reads(task) && queued(state)) && check(h, record, 0)) {
+  if ((kind == SOCKET || kind == INPUT || kind == OUTPUT) && !(reads(task) && queued(state)) && check(h, record, 0, 0)) {
     store(record + KIND, 0)
     return false
   }
@@ -1701,6 +1708,46 @@ function turn(h: block, state: block, task: block): int {
   return result
 }
 
+function turned(h: block): int {
+  store(h + layout.TURN, BUDGET)
+  const state = load(h + STATE)
+  if (state == 0 || load(state + HOLD) != 0 || load(state + SETTING) != 0 || load(state + SIMULATION) != 0 || load(h + layout.ARENA) != 0 || load(h + layout.ROOM) != 0) {
+    return 0
+  }
+  if (load(state + QUANTUM) == 0) {
+    looked(h, state)
+  }
+  const current = load(state + CURRENT)
+  if (current == 0 || load(state + QUANTUM) == 0) {
+    return 0
+  }
+  const began = rt_segment.tick()
+  const slice = load(state + QUANTUM) * SLICE
+  if (began - load(state + TURNED) < slice) {
+    return 0
+  }
+  const journal = load(h + JOURNAL)
+  store(state + SETTING, current)
+  if (load(state + PARKED) != 0) {
+    rouse(h, state)
+  }
+  let task = pick(state)
+  while (task != 0) {
+    turn(h, state, task)
+    task = rt_segment.tick() - began < slice ? pick(state) : 0
+  }
+  store(state + CURRENT, current)
+  store(state + SETTING, 0)
+  if (load(h + layout.SEGMENTS) > rt_segment.OFF) { rt_segment.yielded(h) }
+  attend(h, journal)
+  store(state + TURNED, rt_segment.tick())
+  if (load(state + CANCELLED) != 0 && load(state + CANCELLED) == load(current + GROUP)) {
+    store(state + CANCELLED, 0)
+    return rt_fault.raise(h, literal("cancelled"), 0, rt_fault.sp())
+  }
+  return 0
+}
+
 function faults(h: block, shape: int): int {
   store(load(h + STATE) + FAULTS, shape)
   return 0
@@ -1777,10 +1824,14 @@ function cancel(h: block, task: block): int {
   if (load(load(state + CURRENT) + GROUP) == g) {
     return 0
   }
+  const aside = load(state + SETTING)
+  if (aside != 0 && load(aside + GROUP) == g) {
+    store(state + CANCELLED, g)
+  }
   let each = load(state + ALL)
   while (each != 0) {
     const rest = load(each + AHEAD)
-    if (load(each + GROUP) == g && load(each + FRAME) != 0) {
+    if (load(each + GROUP) == g && load(each + FRAME) != 0 && each != aside) {
       const record = load(each + PARK)
       if (record != 0) {
         if (load(record + KIND) == PRINT) {

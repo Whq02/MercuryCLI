@@ -9,12 +9,27 @@ type Notice = { server: string, kind: string, params: json.Value }
 let notices: Notice[] = []
 let changedTools: Set<string> = new Set()
 let gone: Map<string, string> = new Map()
+let listening = 0
 
 door function notice(n: Notice) {
   if (n.kind == "notifications/tools/list_changed") {
     changedTools.add(n.server)
   } else {
     notices.push(n)
+  }
+  rouse()
+}
+
+door function listen(): int {
+  if (notices.length > 0 || changedTools.size > 0) return 0
+  listening = jobs.signal()
+  return listening
+}
+
+door function rouse() {
+  if (listening != 0) {
+    jobs.wake(listening)
+    listening = 0
   }
 }
 
@@ -214,6 +229,11 @@ function idle(mut world: Map<string, Live>) uses files, network, shell, clock, r
     if (!live.channel.ended) {
       names.push(name)
     }
+  }
+  if (names.length == 0) {
+    const ticket = rpcMail.watch(ACTOR)
+    if (ticket != 0) clock.wait(ticket, clock.NO_DEADLINE)
+    return
   }
   let moved = false
   for (const name of names) {
