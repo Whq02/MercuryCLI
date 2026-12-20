@@ -5,7 +5,7 @@ const CREWMATE_COMMAND_RECEIPT_MS = 8000
 const CREWMATE_IMAGE_DETAIL = `a crewmate cannot read images; send the image to ${crewmateWords.LEAD_ROW_NAME}, or describe it in words`
 
 function notifyCrewmate(mut state: AppStateStore.AppState, noticeText: string, warning: bool, ms: int) {
-  state.composer.notifications = notificationQueue.enqueueNotification(state.composer.notifications, { key: "crewmate-send", text: noticeText, priority: "medium", timeoutMs: ms, color: warning ? "warning" : null }, state.now)
+  state.composer.notifications = notificationQueue.enqueueNotification(state.composer.notifications, { key: "crewmate-send", text: noticeText, priority: "medium", timeoutMs: ms, fold: true, color: warning ? "warning" : null }, state.now)
 }
 
 function restoreDraft(mut state: AppStateStore.AppState, text: string) {

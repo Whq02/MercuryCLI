@@ -80,10 +80,6 @@ function waitsBehind(entry: Notification, incoming: Notification): bool {
   return !standsUntilRemoved(entry) && (incoming.priority != "immediate" || standsUntilRemoved(incoming))
 }
 
-function folded(current: Notification, incoming: Notification): Notification {
-  return { ...incoming, invalidates: incoming.invalidates ?? current.invalidates, timeoutMs: incoming.timeoutMs ?? current.timeoutMs, wayOut: incoming.wayOut ?? current.wayOut, detail: incoming.detail ?? current.detail, color: incoming.color ?? current.color, block: incoming.block ?? current.block }
-}
-
 function enqueueNotification(n: Notifications, incoming: Notification, now: int): Notifications {
   const current = n.current
   if (incoming.priority == "immediate") {
@@ -92,13 +88,12 @@ function enqueueNotification(n: Notifications, incoming: Notification, now: int)
   }
   if (incoming.fold ?? false) {
     if (current != null && current.key == incoming.key) {
-      const merged = folded(current, incoming)
-      return { current: merged, queue: n.queue, expires: armed(merged, now) }
+      return { current: incoming, queue: n.queue, expires: armed(incoming, now) }
     }
     for (let at = 0; at < n.queue.length; at += 1) {
       if (n.queue[at].key == incoming.key) {
         let queue = n.queue
-        queue[at] = folded(queue[at], incoming)
+        queue[at] = incoming
         return promoteNotification({ current, queue, expires: n.expires }, now)
       }
     }

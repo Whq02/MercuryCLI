@@ -8,7 +8,7 @@ function optionMetaHint(mut state: AppStateStore.AppState, produced: string) {
 }
 
 function notifyCrew(mut state: AppStateStore.AppState, text: string, warning: bool) {
-  state.composer.notifications = notificationQueue.enqueueNotification(state.composer.notifications, { key: "crewmate-send", text, priority: "medium", timeoutMs: CREW_NOTICE_MS, color: warning ? "warning" : null }, state.now)
+  state.composer.notifications = notificationQueue.enqueueNotification(state.composer.notifications, { key: "crewmate-send", text, priority: "medium", timeoutMs: CREW_NOTICE_MS, fold: true, color: warning ? "warning" : null }, state.now)
 }
 
 function lanesKey(mut state: AppStateStore.AppState, key: keys.Key, now: int): bool {
