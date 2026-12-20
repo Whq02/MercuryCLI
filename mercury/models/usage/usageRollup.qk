@@ -137,8 +137,8 @@ function foldUsage(record: processState.ModelUsage, usage: modelCost.UsageLike, 
   }
 }
 
-function foldResponse(mut rollup: TranscriptUsageRollup, row: CountedRow) uses files, shell, screen, clock, random, secrets {
-  const priced = catch sessionCost.billedPrice(row.credential, row.model, row.usage, row.stated)
+function foldResponse(mut rollup: TranscriptUsageRollup, row: CountedRow, current: modelOverrides.Snapshot | null) uses files, shell, screen, clock, random, secrets {
+  const priced = catch sessionCost.billedPrice(row.credential, row.model, row.usage, row.stated, current)
   const cost = priced.ok ? priced.value.costUSD : 0.0
   const unpriced = !priced.ok || priced.value.basis == "unpriced"
   rollup.modelUsage.set(row.model, foldUsage(rollup.modelUsage.get(row.model) ?? processState.noUsage(), row.usage, cost))
@@ -191,8 +191,11 @@ function rollupTranscriptUsage(mut rollup: TranscriptUsageRollup, path: string):
     return false
   }
   rollup.files += 1
+  if (scan.rows.length == 0) return true
+  const read = catch modelOverrides.snapshot()
+  const current: modelOverrides.Snapshot | null = read.ok ? read.value : null
   for (const row of scan.rows) {
-    foldResponse(rollup, row)
+    foldResponse(rollup, row, current)
   }
   return true
 }
