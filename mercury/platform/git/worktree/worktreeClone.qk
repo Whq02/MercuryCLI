@@ -192,9 +192,14 @@ function staysBehind(entries: files.Entry[], leaveOut: bool): bool {
   return entries.some(entry => entry.kind == "file" && (entry.name == POINTER_NAME || (leaveOut && SOURCE_BOUND_NAMES.includes(entry.name))))
 }
 
-function makeLink(target: string, at: string): bool uses files, shell {
-  const made = worktreeGit.runGitProgram(["ln", "-s", "--", target, at], ".", 30000)
-  return made.code == 0
+function makeLink(target: string, at: string): bool uses files {
+  if (pathPresent(at)) {
+    return false
+  }
+  files.symlink(target, at) catch {
+    return false
+  }
+  return true
 }
 
 function admitPair(pair: ClonePair, index: int, checkout: string, road: string, stage: string, held: HeldBack | null): Admission uses files, shell {
@@ -393,13 +398,31 @@ function clonefileBatch(jobs: HelperJob[], answerBoundMs: int): int[] | null use
   return null
 }
 
-function removeTree(path: string) uses files, shell {
-  const gone = worktreeGit.runGitProgram(["rm", "-rf", "--", path], ".", 600000)
-  if (gone.code == 0) {
+function openFolders(folder: string) uses files {
+  const entry = files.lstat(folder) catch {
     return
   }
-  worktreeGit.runGitProgram(["find", path, "-type", "d", "-exec", "chmod", "700", "{}", "+"], ".", 600000)
-  worktreeGit.runGitProgram(["rm", "-rf", "--", path], ".", 600000)
+  if (entry.kind != "folder") {
+    return
+  }
+  files.chmod(folder, 0o700) catch {}
+  const entries = files.list(folder) catch {
+    return
+  }
+  for (const child of entries) {
+    if (child.kind == "folder") {
+      openFolders(join(folder, child.name))
+    }
+  }
+}
+
+function removeTree(path: string) uses files {
+  try {
+    folders.remove(path)
+  } catch (e: Denied) {
+    openFolders(path)
+    folders.remove(path) catch {}
+  }
 }
 
 function removeStaging(stage: string) uses files, shell, clock, random, screen {

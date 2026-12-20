@@ -131,11 +131,11 @@ function getDebugLogPath(): string uses files, shell, random {
   return paths.join(style(), paths.join(style(), settings.home() ?? ".", "debug"), `${processState.getSessionId()}.txt`)
 }
 
-function linkLatest(target: string, latest: string, symbolic: bool) uses shell {
-  const words = symbolic ? ["ln", "-s", target, latest] : ["ln", target, latest]
-  try {
-    shell.run(shellQuote.quote(words))
-  } catch (e: shell.NotStarted) {
+function linkLatest(target: string, latest: string, symbolic: bool) uses files {
+  if (symbolic) {
+    files.symlink(target, latest) catch {}
+  } else {
+    files.link(target, latest) catch {}
   }
 }
 
@@ -150,7 +150,7 @@ function latestNamesThisLog(logPath: string): bool uses files {
   }
 }
 
-function relinkLatest(logPath: string) uses files, shell {
+function relinkLatest(logPath: string) uses files {
   const latest = paths.join(style(), paths.dirname(style(), logPath), "latest")
   try {
     files.append(logPath, "")
@@ -161,7 +161,7 @@ function relinkLatest(logPath: string) uses files, shell {
   linkLatest(logPath, latest, false)
 }
 
-function refreshLatestSymlink(logPath: string, logDir: string) uses files, shell {
+function refreshLatestSymlink(logPath: string, logDir: string) uses files {
   if (latestRefreshedOnce()) {
     return
   }

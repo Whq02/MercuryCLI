@@ -713,7 +713,7 @@ function copyDirectoryWithHoldback(sourceRoot: string, source: string, target: s
   if (copyTreeHolding(source, target, isHeld)) {
     return true
   }
-  worktreeGit.runGitProgram(["rm", "-rf", "--", target], ".", 600000)
+  folders.remove(target) catch {}
   log(`worktree symlink failed for ${relPath}: EEXIST`, "warn")
   return false
 }
