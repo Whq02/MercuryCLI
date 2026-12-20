@@ -14,7 +14,7 @@ function userFacingName(name: string, input: json.Value): string {
     case "Edit":
       return metaEdit.userFacingName(input)
     case "Crewmate":
-      return metaCrewmate.userFacingName(input)
+      return metaCrewmate.GENERIC_CREWMATE_LABEL
     case "TaskStop", "KillShell":
       return "Stop Task"
     case "Grep", "Glob":

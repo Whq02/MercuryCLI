@@ -1,7 +1,6 @@
 type Input = {
   description: string,
   prompt: string,
-  crewmate_type?: string,
   model?: string,
   effort?: string,
   run_in_background?: bool,
@@ -79,24 +78,12 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
     fail crewResult.refusal(crewResult.reason(crewResultWords.DISPATCH, brief.reason, brief.modelReason))
   }
   const prompt = payloadContracts.messageWithPayloads(input.prompt, brief.payloads)
-  const asking = input.crewmate_type ?? ""
-  const kind = asking == "" ? crewmate.MERCURY_CREW_AGENT_TYPE : asking
-  const standing = permissionDoor.toolPermissionContext()
-  const offered = CrewmateTool.offered().filter(agent => rules.getDenyRuleForAgent(standing, crewmate.CREWMATE_TOOL_NAME, agent.agentType) == null)
-  const definition = offered.find(agent => agent.agentType == kind)
-  if (definition == null) {
-    const denied = rules.getDenyRuleForAgent(standing, crewmate.CREWMATE_TOOL_NAME, kind)
-    if (denied != null) {
-      fail tools.Refused { why: ruleReason.refusalWithReason(ruleReason.ruleSentence(`The ${kind} crewmate`, "deny", denied), ruleReason.reasonForRule(standing, denied)) }
-    }
-    fail crewResult.refusal(resultText.format(crewResultWords.NO_TYPE, [["kind", kind], ["offered", offered.map(agent => agent.agentType).join(", ")]]))
-  }
+  const definition = builtInAgents.crewAgent()
   const outputSchema = input.output_schema == null ? "" : json.stringify(input.output_schema)
-  const declared = definition.outputSchema
-  if (outputSchema != "" || declared != null) {
-    const compiled = jsonSchemaEngine.compileJsonSchema(outputSchema != "" ? input.output_schema : declared)
+  if (outputSchema != "") {
+    const compiled = jsonSchemaEngine.compileJsonSchema(input.output_schema)
     if (!compiled.ok) {
-      fail crewResult.refusal(resultText.format(outputSchema != "" ? crewResultWords.OUTPUT_SCHEMA : crewResultWords.DECLARED_SCHEMA, [["error", compiled.error], ["kind", kind]]))
+      fail crewResult.refusal(resultText.format(crewResultWords.OUTPUT_SCHEMA, [["error", compiled.error]]))
     }
   }
   const named = input.name ?? ""
@@ -183,7 +170,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   boardStore.reserve(agentId, name, input.team ?? "", input.captain == true, boardStore.LEAD, crew.liveAgents())
   const foreground = input.run_in_background != true && definition.background != true
   crew.defined(name, definition)
-  let admitted: crew.Agent = { id: agentId, name, description: crew.brief(input.description), agentType: kind, outputSchema, schemaMode: input.schema_mode ?? "", worktreePath: lane == null ? "" : lane.worktreePath, worktreeBranch: lane == null ? "" : lane.worktreeBranch ?? "", gitRoot: lane == null ? "" : lane.gitRoot ?? "", background: !foreground, toolUseId: callId, began: clock.now(), turnBegan: 0, team: input.team ?? "", captain: input.captain == true, foreground, status: "running", stopReason: "" }
+  let admitted: crew.Agent = { id: agentId, name, description: crew.brief(input.description), agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema, schemaMode: input.schema_mode ?? "", worktreePath: lane == null ? "" : lane.worktreePath, worktreeBranch: lane == null ? "" : lane.worktreeBranch ?? "", gitRoot: lane == null ? "" : lane.gitRoot ?? "", background: !foreground, toolUseId: callId, began: clock.now(), turnBegan: 0, team: input.team ?? "", captain: input.captain == true, foreground, status: "running", stopReason: "" }
   if (input.leases != null) {
     admitted.leases = input.leases
   }

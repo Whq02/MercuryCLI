@@ -32,8 +32,7 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   }
   const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(resolved, errored, false))
   const settled = showCompactMeta ? toolViewsRegistry.settledToolUseHead(call.name, input, rawResult) : null
-  const nameGround = toolViewsRegistry.userFacingNameBackgroundColor(theme, call.name, input)
-  const nameStyle: style.Style = nameGround == null ? { ...style.plain(), bold: true } : { ...color.ink(theme.inverseText), bold: true, bg: { kind: "rgb", value: nameGround } }
+  const nameStyle: style.Style = { ...style.plain(), bold: true }
   let head = style.paint(settled != null ? settled.verb : displayName, nameStyle)
   if (settled != null && settled.count >= 0) {
     head += ` ${color.bold(`${settled.count}`, theme.text)}`

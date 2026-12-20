@@ -1229,7 +1229,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "crewgroup": {
       const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
       const byCall = crewByCall(state.crew)
-      body = GroupedToolUseContent.GroupedToolUseContent(tok, theme, row.members.map(member => ({ call: member.call, result: member.result, facts: byCall.get(dialog.idOf(member.call)), enlisted: state.crewmatePlate == null && crewmateNamed(member.call) })), plate, now, width)
+      body = GroupedToolUseContent.GroupedToolUseContent(tok, row.members.map(member => ({ call: member.call, result: member.result, facts: byCall.get(dialog.idOf(member.call)), enlisted: state.crewmatePlate == null && crewmateNamed(member.call) })), plate, now, width)
     }
     case "group": {
       const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""

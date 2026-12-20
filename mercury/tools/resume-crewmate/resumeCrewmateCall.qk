@@ -83,8 +83,7 @@ function recordedSeat(record: string, to: string): crew.SeatMeta | null uses fil
   if (launch == null) {
     return null
   }
-  const asked = wirecore.text(launch.input, "crewmate_type")
-  return { agentId: launch.agentId, name: launch.name, description: crew.brief(wirecore.text(launch.input, "description")), agentType: asked == "" ? crewmate.MERCURY_CREW_AGENT_TYPE : asked, selector: wirecore.text(launch.input, "model"), effort: wirecore.text(launch.input, "effort"), worktreePath: "", gitRoot: "", toolUseId: "", launchedAt: 0, running: false, status: "completed" }
+  return { agentId: launch.agentId, name: launch.name, description: crew.brief(wirecore.text(launch.input, "description")), agentType: crewmate.MERCURY_CREW_AGENT_TYPE, selector: wirecore.text(launch.input, "model"), effort: wirecore.text(launch.input, "effort"), worktreePath: "", gitRoot: "", toolUseId: "", launchedAt: 0, running: false, status: "completed" }
 }
 
 function restored(to: string, allowed: bool): string | null uses files, shell, screen, network, clock, random, secrets {
