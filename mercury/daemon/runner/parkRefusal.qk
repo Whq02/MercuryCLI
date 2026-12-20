@@ -1,3 +1,11 @@
+function backgroundCount(): int {
+  let busy = shellTaskState.owned("").length
+  for (const seat of crew.seated()) {
+    busy += shellTaskState.owned(seat.name).length + (seat.state == "running" ? 1 : 0)
+  }
+  return busy
+}
+
 function runnerParkRefusal(): string | null uses files, shell, clock {
   const live = runnerPorts.state()
   if (live.inFlight) {
@@ -6,10 +14,7 @@ function runnerParkRefusal(): string | null uses files, shell, clock {
   if (live.queue.length > 0) {
     return "a prompt is queued"
   }
-  let busy = shellTaskState.owned("").length
-  for (const seat of crew.seated()) {
-    busy += shellTaskState.owned(seat.name).length + (seat.state == "running" ? 1 : 0)
-  }
+  const busy = backgroundCount()
   if (busy > 0) {
     return `${busy} background task(s) still running`
   }

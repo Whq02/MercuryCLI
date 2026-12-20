@@ -27,16 +27,18 @@ door function interruptArm(params: json.Value): bool uses files, shell, random {
       outcomeOrder = outcomeOrder.slice(1)
     }
   }
-  runnerRows.releaseHold()
+  const hard = wirecore.at(params, "hard")
+  const stopTasks = hard.kind == "bool" && hard.bool
+  const closing = stopTasks && leaving != null
+  runnerRows.interruptHold(closing)
   if (interrupted) {
     shellTaskState.interruptLead()
     kernelManager.interruptLead()
   }
-  const hard = wirecore.at(params, "hard")
-  if (hard.kind == "bool" && hard.bool) {
-    if (leaving != null) haltHostedCrew()
+  if (stopTasks) {
+    if (closing) haltHostedCrew()
     for (const task of shellTaskState.all()) {
-      if (task.seat == "" && task.kind == "bash" && task.backgrounded && (task.status == "running" || task.status == "starting")) {
+      if (task.seat == "" && (closing || task.kind == "bash") && task.backgrounded && (task.status == "running" || task.status == "starting")) {
         shellTaskState.stopping(task.id, "operator")
       }
     }
