@@ -90,22 +90,28 @@ function promptBehindSwitch(records: dialog.Turn[], notBefore: int | null): Auth
   let told = ""
   for (let j = records.length - 1; j >= 0; j -= 1) {
     const row = records[j]
-    if (row.role != "user") {
+    if (row.role != "user" || row.parts.some(part => part.kind == "result")) {
       continue
     }
-    if (told == "" && (notBefore == null || (row.at ?? 0) >= notBefore) && row.parts.some(part => part.kind == "text" && part.virtual == true && part.level == "warning" && servedModel.says(part.text))) {
-      told = row.row ?? `${row.at ?? 0}`
-      continue
+    const origin = row.origin
+    const human = origin == null || wirecore.text(origin, "kind") == "human"
+    for (let k = row.parts.length - 1; k >= 0; k -= 1) {
+      const part = row.parts[k]
+      if (part.kind != "text") {
+        continue
+      }
+      if (part.virtual == true) {
+        if (told == "" && part.level == "warning" && servedModel.says(part.text) && (notBefore == null || (part.rowAt ?? row.at ?? 0) >= notBefore)) {
+          told = part.row ?? `${part.rowAt ?? row.at ?? 0}`
+        }
+        continue
+      }
+      if (part.meta == true || !human || regex.test(HARNESS_ROW, part.text) || noticeRows.isMonitorText(part.text)) {
+        continue
+      }
+      const words = told == "" || regex.test(FINISHED_LOCAL_COMMAND, part.text) ? null : textForResubmit(part.text)
+      return words == null || words.text.trim() == "" ? null : { ...words, errorUuid: told, wall: "switch" }
     }
-    if (row.parts.some(part => part.kind == "result")) {
-      continue
-    }
-    const content = userWords(row)
-    if (content == null || isHarnessRow(row, content)) {
-      continue
-    }
-    const words = told == "" || regex.test(FINISHED_LOCAL_COMMAND, content) ? null : textForResubmit(content)
-    return words == null || words.text.trim() == "" ? null : { ...words, errorUuid: told, wall: "switch" }
   }
   return null
 }
