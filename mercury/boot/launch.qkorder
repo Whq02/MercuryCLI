@@ -57,7 +57,7 @@ settingSources getEnabledSettingSources getLaunchSettingSources
 processState getAllowedSettingSources getIsNonInteractiveSession getSessionTrustAccepted
 trust untrustedWorkspaceHeadless checkHasTrustDialogAccepted trustAcceptedSoFar trustDialogAnswer isHomeDirectory grantedUnder noteTrustAccepted
 globalConfig getGlobalConfigRaw heldRaw current getGlobalMercuryFile globalConfigFileIn stampOf heldNow getConfig stripBOM decodeGlobalConfigFields createDefaultGlobalConfig DEFAULT_ORDER fieldOf fallbackOf fitsShape shapeOf noteDrops withDefaults typedOf keepHeld
-json parse next code quoted stop scalar numeral digits grow stringify appendValue quote r4298 t4298x0 t4046x19 t4043x9 t4043x12 t4043x16 t4222x1 t4083x1 t4043x10 t4048x4 t4061x10 rune escape
+json parse next code quoted stop scalar numeral digits grow stringify appendValue quote rune escape
 configFields GLOBAL_CONFIG_FIELDS
 filesCwd getCwd
 paths normalize dirname basename
@@ -88,7 +88,7 @@ mdmSettings getMdmSettings getHkcuSettings
 memoryLimit chosen
 relayArm armRelay armedRelay
 relayBoard remoteCloudSeatInfo noteCloudSeat
-rootOptions OPTIONS =>4
+rootOptions OPTIONS
 main OWN stampEntrypoint
 commandHelp names nameOf term
 cliTerms COMMANDS
@@ -153,13 +153,13 @@ engineModel hasContext1mSuffix parseUserSpecifiedModelRaw parseUserSpecifiedMode
 route pick lane resolve bare called dispatch
 laneList LANES
 modelIds DEEPSEEK_V4_1_FLASH_1017
-routetable SPACES FAMILIES =>1
+routetable SPACES FAMILIES
 anthropicfamily choose homeLane
 familyPins messagesVariant
 accountSlots activeSlot familySlotGroup deriveFamilySlotGroups sendingSlot
 cataloguePins ALIASES DISPLAY_NAMES
 engineModel renderModelName getPublicModelDisplayName DISPLAY_NAMES declaredIds parseUserSpecifiedModel
-modelOptions previousGenerationRows literalRow dedupOneModelOneRow =>5 isSentinelValue stripContext1m mergeAnthropicLiveRows withRefusalWords getQualifiedGptOptions pushIfAbsent keyLaneProviderRows keyLanes keyLaneRead pinOf listStateOf keyLaneGroupRows keyConnectValue compatRows heldCompat applyModelAllowlist providerOfModelOption signInFamilyOfRow parseKeyConnectValue wrapped slug KEY_LANES anthropicNotSignedInReason sectionRank SECTION_ORDER isProviderActionRow isCatalogueDoorRow
+modelOptions previousGenerationRows literalRow dedupOneModelOneRow isSentinelValue stripContext1m mergeAnthropicLiveRows withRefusalWords getQualifiedGptOptions pushIfAbsent keyLaneProviderRows keyLanes keyLaneRead pinOf listStateOf keyLaneGroupRows keyConnectValue compatRows heldCompat applyModelAllowlist providerOfModelOption signInFamilyOfRow parseKeyConnectValue wrapped slug KEY_LANES anthropicNotSignedInReason sectionRank SECTION_ORDER isProviderActionRow isCatalogueDoorRow
 builtInModelTable previousGenerationKeys firstPartyOf configOf
 bareFamilyWords heldHeadId BARE_FAMILY_WORDS
 anthropicCatalogue anthropicLiveUnion anthropicDoors ANTHROPIC_DOORS
@@ -170,7 +170,7 @@ accountSlots credentialed
 geminiCatalogue getGeminiModelOptions availability seenNow signedOutReason
 huggingfaceCatalogue getHuggingfaceModelOptions
 compatChatCallModel road
-laneRoads LANE_ROADS =>130 =>131 =>157 =>158 =>121 =>122
+laneRoads LANE_ROADS
 compatRoadCatalogue rows getCached pins pinOf unread
 zaiCatalogue zaiPinRows zaiPin
 glmPins GLM_STATIC_FLOOR_IDS glmDisplayPin GLM_DISPLAY_PINS
@@ -187,7 +187,6 @@ localDiscovery getCachedLocalDiscovery
 nousCatalogue getNousModelOptions availability signedOutReason
 agyModel cachedAgyModelOptions
 route laneTarget origin address
-routetable =>13
 bedrockfamily choose
 familyPins BEDROCK_VARIANT
 modelNameMatcher matchModelName ids
@@ -287,8 +286,7 @@ projectConfig projectConfigDirs
 filesystem pathInWorkingPath normalizeForWorkingDirCompare foldMacSymlinks toPosixPath windows normalizeCaseForComparison relativePath foldHostPathCase relativePathEscapes
 peer feed feedSplitter onLine rpcId onRequestLine dispatch serves deliver launch runDispatch runRequest stillAsked requestHandlerOf initWaitersReady takeDesync settle answer resultLine idValue
 wireMethods methodOf given paramsFit
-json ist4615x0 t4615x0 t4615x1 t4615x2
-runnerMethods =>4 checkProtocol initializeResultOf
+runnerMethods checkProtocol initializeResultOf
 runnerArms arm initialize
 runnerPorts capable
 runnerRows arm armHookRows claimHookRows
@@ -350,13 +348,11 @@ regexparse anchor
 gptPins gptDisplayPin stripGptServedWindowSuffix GPT_DISPLAY_PINS
 windowHold knownFoldLine knownFoldLineIn
 contextFill contextFillPercent
-json r4689 t4689x0 t4050x3 t4689x1 t4109x1 t4052x3
 sessionFactsArm valueOf
 processState getTotalCostUSD getTotalAPIDuration getTotalDuration getTotalLinesAdded getTotalLinesRemoved getTotalInputTokens getTotalOutputTokens getTotalCacheReadInputTokens getTotalCacheCreationInputTokens hasUnknownModelCost getTotalUnpricedTurns getModelUsage getUnpricedTurns getWorkloadUsage getWorkloadUnpricedTurns getCredentialUsage
 jsonvalue number
 modelSpendFacts sessionModelSpendRows modelSpendRowsOf names
 processState getCredentialUnpricedTurns
-json r4690 t4674x54 r4695 t4367x1 t4367x2 t4049x1 t4367x4
 limitWarning providerLimitWarning providerLimitWarningFacts
 providerUsage activeSourceUsage usageForProvider keyed keyUsage noSpend bindingWindowOf worstLiveWindow usageCarryWords
 route accounts variable
@@ -438,7 +434,6 @@ seatProjections effortSentOf
 spawnSwitches spawnSwitchFacts spawnSwitch latchedSwitch bornSpawnSwitch spawnSwitchEnv latchSwitch WIRE_WORKFLOWS
 hostEnv hostEnv
 flagRegistry flagSpellings
-json r4697 t4697x0 t4697x1
 boxLock boxReading boxLockDir rememberedBoxLockDir boxLoadReading
 processes logicalCores loadAverageSupported windows loadAverageOne
 capacityCheck lastMemorySample heldMemorySample claimRefresh keepRefresh
@@ -448,7 +443,6 @@ regexparse perl ascii
 regexprog group nullable
 regex find found patience group
 regexback start search attempt holds forward bit span push width retreat taken
-json r4306 t4306x0 t4306x1 t4306x2 r4698 t4674x39 r4699 t4674x43 r4259 t4259x0 t4050x16 t4049x4 t4259x1 t4259x2 t4053x2
 commandQueue getCommandQueue
 workRoster projectWorkRoster
 crew everyAgent
@@ -460,7 +454,7 @@ processes availableMemoryReader
 mission missionCardView getActiveMission
 missionCard readMissionCard inspectMissionCard missionCardPath missionCardsDir inspectCard
 transcriptsPaths activeProjectDir
-sessionStoragePortable getProjectDir projectDirIn getProjectsDir =>1 foldProjectConfigHomeTail projectSlug sanitizePath capSanitizedName shortProjectHash
+sessionStoragePortable getProjectDir projectDirIn getProjectsDir foldProjectConfigHomeTail projectSlug sanitizePath capSanitizedName shortProjectHash
 projectStoreIdentity projectDirectoryIdentity resolveDirectoryIdentity resolveProjectStore olderSpellingStore
 availableCores availableCores memoCores countFrom
 sessionScheduleBridge takePendingScheduleEdits markScheduleSeatObserved
@@ -483,7 +477,6 @@ skillChangeDetector changed
 localWarm settleCurrent settle currentModel resolveRecord live waitedLive nextSettle
 adoptOrphans childZombies
 agentWatch startAgentWatch began agentWatchRoots armed watching current awaited
-json ist4617x0 t4617x0 t4203x0 t4203x1 t4204x0 t4204x1 t4205x0 t4206x0 r4198 t4198x0
 peer runLane nextScoped
 runnerArms claim
 claimSession claimSession reserveIdentity settleLater settle
@@ -497,14 +490,13 @@ processState isSessionPersistenceDisabled
 sessionWriter claimSessionWriter writerLock holding hold
 ledger ensured
 runnerRows claimed
-crewIdentity bootCrewIdentity crewDirectoryEnabled bootTaken refreshCrewSessionRegistration mainIdentity ensureAgentIdentity assertBindablePrincipal underLock crewStoreRoot storePath =>1 ensureAgentIdentityLocked readStore empty bindingKeyOf mintAgentIdFor visualTokenFor bindingRecord writeStore registerAgentSession =>5 registerAgentSessionLocked decode
+crewIdentity bootCrewIdentity crewDirectoryEnabled bootTaken refreshCrewSessionRegistration mainIdentity ensureAgentIdentity assertBindablePrincipal underLock crewStoreRoot storePath ensureAgentIdentityLocked readStore empty bindingKeyOf mintAgentIdFor visualTokenFor bindingRecord writeStore registerAgentSession registerAgentSessionLocked decode
 identity assistantPrincipal
 obligations crewStoreRoot projectKey hex
 storeLock withDaemonStoreLock acquire lockIdentityOf release stillHeld
 wirecore isKind
-json r4199 t4199x0 t4199x1 t4206x1 t4044x1 t4238x0 t4238x1 ist4823x0 t4823x0 r4201 t4201x0 t4205x1 r4200 t4200x0 t4200x1 t4207x0 t4207x1 t4044x6 r4513 t4513x0 t4191x0 t4191x1 t4191x2 t4191x6 t4191x3 t4191x4 t4192x0
-descriptor publishSessionDescriptor underLock storePath =>2 publishedLocked readStore writeStore
-crewIdentity migrateLegacyIdentities linkAgentRole =>3 linkAgentRoleLocked =>10 migrationKept
+descriptor publishSessionDescriptor underLock storePath publishedLocked readStore writeStore
+crewIdentity migrateLegacyIdentities linkAgentRole linkAgentRoleLocked migrationKept
 identity operatorPrincipal
 operatorKey operatorKeyId knownKey operatorKeyPath readOrBirthKey mintSeed parseKeyFile deriveOperatorIdFromPublicKey keepKey
 ed25519 public clamped times table place double sum less join packed climb
@@ -513,7 +505,7 @@ shash384 run
 x25519 power canonical
 wirebase64 url encode letter fromUrl decode valid value
 slowOperations jsonStringify jsonStringifyIndented written
-conversations mintConversation underLock storePath =>3 mintConversationLocked readStore writeStore
+conversations mintConversation underLock storePath mintConversationLocked readStore writeStore
 systemPromptSections clearSystemPromptSections
 processState clearSystemPromptSectionState switchSession
 entryKnapsack forgetComposed
@@ -535,7 +527,7 @@ extensionBoot ensureExtensionsLoaded
 extensionReload reloaded reloadLine
 activeExtensions computeActiveSet publishActiveSet
 processState getSessionExtensions
-extensionRoster computeRoster =>1 exists blank applyApproval applySwitch heldByUntrustedFolder applyBlock isActiveByRecords activeSnapshot compareEntries trustStateOf stateRank activeEntries setActiveSnapshot
+extensionRoster computeRoster exists blank applyApproval applySwitch heldByUntrustedFolder applyBlock isActiveByRecords activeSnapshot compareEntries trustStateOf stateRank activeEntries setActiveSnapshot
 bundledExtensions bundledRoster companionOf manifestOf payloadRoot companionPlatform declaredManifest
 bundledContent BUNDLED_METADATA
 extensionManifest contributes field extensionId textOf SWITCH_KINDS
@@ -566,7 +558,7 @@ projectConsent prepareProjectConsent
 turnPrompt briefs
 localPromptProfile localPromptProfileApplies onLocalPromptRoute
 projectConsent prepareOpeningRecords readPlaces
-defaultSystemPrompt languageSpec memorySection environmentSection contractSection scratchpadSpec =>9 languageSection
+defaultSystemPrompt languageSpec memorySection environmentSection contractSection scratchpadSpec languageSection
 systemPromptSections systemPromptSection keyedSystemPromptSection resolveSystemPromptSections resolvedSection
 contextCapsule prepareOpeningProject readOpeningProject
 processState getSystemPromptSectionCacheEntry
@@ -616,7 +608,7 @@ serverConfigs getAllMcpConfigs getMercuryMcpConfigs getUserMcpConfigs emptyRead 
 mcpConfigs dynamicMcpConfig onlyMcp
 spawnArgs gitArgs spawnShape gitSubcommandIndex VALUE_GLOBALS PATCH_COMMANDS settingAmongGlobals GIT_SPAWN_CONFIG FILTER_COMMANDS filterArgsOf networkConfig NETWORK_COMMANDS
 processState setSystemPromptSectionCacheEntry
-defaultSystemPrompt =>2 memorySwitchKey =>14
+defaultSystemPrompt memorySwitchKey
 mnemePaths isMnemeEnabled libraryDirs mnemeLibraryDir getMnemeHome readMnemeDirectoryOverride
 configPaths projectMcpFilePath
 mnemeFrontPage loadMemoryPrompt
@@ -650,8 +642,8 @@ crewmateMcp label visible
 toolCard annotationsOf hint withMcpToolCardHeader mcpToolCardHeader isTrustedMcpServer
 mcpToolNames wireSafeMcpToolName buildMcpToolName getMcpPrefix
 normalization normalizeNameForMCP wordByte
-repoSurfaceMap readmeHeadline HEADING_MARK packageFacts =>2 DOC_FILES
-mnemePaths validateMemoryPathOverride mnemeProjectKey mnemeProjectKeyFor getMemoryBaseDir projectKeyIn =>1 foldMemoryRoot
+repoSurfaceMap readmeHeadline HEADING_MARK packageFacts DOC_FILES
+mnemePaths validateMemoryPathOverride mnemeProjectKey mnemeProjectKeyFor getMemoryBaseDir projectKeyIn foldMemoryRoot
 toolPolicy mcpToolAllowed effectiveToolRisk classifyMcpToolRisk isUntrustedMcpHardeningOn rank effectiveExposureCeiling getMaxExposedRiskForServer parseRiskPolicy stripStrayQuotes
 projectSnapshot gitFacts
 observe gitStatus statusArgs tryGit runGit gitEnv noteProbeFailure notARepo probeFailure
@@ -684,7 +676,7 @@ transcriptMessages turnsOfRows appendRows reordered
 prompts emptyMemoryPage
 sessionKitPin applyProcessSessionKitEdit
 sessionKit applyKitEdit stringsJson
-defaultSystemPrompt =>15 =>16 computeSimpleEnvInfo environmentLines platformName
+defaultSystemPrompt computeSimpleEnvInfo environmentLines platformName
 shellRecord shellLineWords shellRecordIfAny shellRecord armedEngineRecord settledSystemShell systemShellRecord noSystemShellStarts posixSystemRecord
 engineSession shellEngineSetting shellSetting resolveShellEngine servingShellWords
 lspServerInstance idle
@@ -692,7 +684,6 @@ windowsShellRoad windowsBashAbsent
 shellEngineArm shellEngineRequest shellEngineArmWords
 bashPack resolveBashPackDir settledPack bashPackPlatform laidOut CARRIED_MANIFEST checkBashPackDir readBashPackManifest CARRIED_BINARY
 programs packPlatformFor
-json r4088 t4088x0 t4048x7
 zstd decompress little frame block tree described bitsAt high build unpack LENGTH_SHARES chosen OFFSET_SHARES MATCH_SHARES MATCH_BITS MATCH_BASE LENGTH_BITS LENGTH_BASE put
 bashPack CARRIED_COPYING CARRIED_SOURCE CARRIED_MUSL hex HEX64 bashPackIsFetched bashPackTreeDigest walkDigests settlePack
 regexparse counted bound blank white
@@ -704,9 +695,8 @@ factsCapabilities getModelKnowledgeCutoff
 xaiPins isXaiModelId
 pinnedModelIds readOverrides
 prompts knowledgeCutoffLine scratchpadPromptLine
-defaultSystemPrompt prependBullets =>10 =>17 =>18 scratchpadLineFor
+defaultSystemPrompt prependBullets scratchpadLineFor
 mercuryContract getMercuryContractSections
-json r4234 t4234x0 r4657 t4657x0
 scratchpad ensureScratchpadDir recorded noteRecorded writeOwnerRecord scratchpadOwnersDir scratchpadOwnerRecord
 filesystem getScratchpadDir getProjectTempDir projectTempName boundedProjectTempName joinWithSep ensureTrailingSep
 mercuryTempDir getMercuryTempDir remembered mercuryTempDirName remember
@@ -727,8 +717,6 @@ changeDetector sweep
 changeDetector dropInNow watchedNow sourceForPath committedStamp release mdmDue
 helperModel activeHelperModelId readHelperModelSetting settingOf servedSize
 peer onNotificationLine runNotification notificationHandlerOf
-json ist4825x0 t4825x0 r4188 t4188x0
-runnerMethods =>2
 idleRefresh typing idle preparing cancel
 wireMethods rowShaped
 runnerArms queueAdd
@@ -756,7 +744,7 @@ memorySwitchTurn declareMemorySwitchMove switched
 tools selection all localeOrder builtins
 rules getDenyRules buildRuleTable
 permissions rulesOf RULE_SOURCES
-MCPTool tools record =>1
+MCPTool tools record
 mcpClient allTools
 relayBoard cloudSeat
 toolList TOOLS
@@ -788,7 +776,6 @@ globWords DESCRIPTION FIELD_PATTERN FIELD_PATH
 prompts GLOB_DESCRIPTION GLOB_SCHEMA grepSchema
 GrepTool TOOL
 grepWords DESCRIPTION FIELD_OUTPUT_MODE FIELD_PATTERN FIELD_PATH FIELD_GLOB FIELD_BEFORE FIELD_AFTER FIELD_BOTH FIELD_CONTEXT FIELD_LINE_NUMBERS FIELD_IGNORE_CASE FIELD_TYPE FIELD_HEAD_LIMIT FIELD_OFFSET FIELD_MULTILINE FIELD_LITERAL
-json r4074
 InspectTool TOOL
 inspectWords FIELD_REF
 ListMcpResourcesTool TOOL
@@ -905,87 +892,64 @@ ExitWorktreeTool TOOL
 exitWorktreeWords DESCRIPTION FIELD_DISCARD_CHANGES
 ScheduleWakeupTool TOOL
 scheduleWakeupWords DESCRIPTION FIELD_DELAY_SECONDS FIELD_PROMPT FIELD_REASON
-TransactionTool TOOL =>3 mounted
+TransactionTool TOOL mounted
 transactionWords DESCRIPTION FIELD_OP FIELD_VERDICT FIELD_UNRESOLVED
 AskUserQuestionTool TOOL
 askUserQuestionWords DESCRIPTION FIELD_QUESTIONS_ID FIELD_QUESTIONS_DECISION_ID FIELD_QUESTIONS_QUESTION FIELD_QUESTIONS_HEADER FIELD_QUESTIONS_OPTIONS_ID FIELD_QUESTIONS_OPTIONS_LABEL FIELD_QUESTIONS_OPTIONS_DESCRIPTION FIELD_QUESTIONS_OPTIONS_PREVIEW FIELD_QUESTIONS_OPTIONS FIELD_QUESTIONS_MULTI_SELECT
 paraphraseTools PARAPHRASE_TOOL PARAPHRASE_SCHEMA externalHint PARAPHRASE_STATUS_TOOL STATUS_DESCRIPTION STATUS_SCHEMA
 paraphraseWords FIELD_TEXT
 paraphraseStatusWords DESCRIPTION FIELD_OFFLINE
-tools =>2 join denied included
+tools join denied included
 toolOrder rank ORDER
 rules firstWholeToolRule
 mcpToolNames getToolNameForPermissionCheck
 tool on
-CrewmateTool =>5
 crewmateCall enabled
 crew offers
-TaskCreateTool =>2
 tasks isTaskToolsEnabled
-TaskGetTool =>2
-TaskUpdateTool =>2
-TaskListTool =>2
-lspTools =>2 enabled =>4 =>6 =>8 =>10 =>12 =>14
+lspTools enabled
 lspFacts isLspToolMounted
-InspectTool =>3 inspectEnabled
+InspectTool inspectEnabled
 resourceContracts mercuryRefsEnabled
-ServiceTool =>5
 serviceContracts servicesEnabled
-DebugTool =>2 enabled
+DebugTool enabled
 dapAdapters isDapToolCatalogEnabled mercuryDapEnabled
-EvalTool =>6
 evalPrompt enabled
 evalContracts evalEnabled
 interpreters evalAvailability choice packKey pythonCandidates available probed completed
 pythonProject venvPythonPath
 ideTransaction ideLoopEnabled
 txAutoCapture txAutoCaptureEnabled
-StructureTool =>1
 structureContracts structureEnabled structurePolyglotEnabled
-AstSearchTool =>2 enabled
+AstSearchTool enabled
 astLanguages availableAstLanguages
 grammarFacility POLYGLOT_LANGUAGES grammarBytes
 grammarRegistry GRAMMAR_REGISTRY AUDITIONED
-AstEditTool =>1
-ChangeSetTool =>5
 changeSetContracts changeSetEnabled
 editHunks editHunksEnabled
-GitTool =>2 gitEnabled
+GitTool gitEnabled
 gitGraphContracts gitGraphEnabled
-JourneyTool =>5
 JourneyTool journeysOn
 journeyContracts journeysEnabled
-BrowserTool =>2
 opsSchema browserToolEnabled
-ComputerTool =>3
 computerSchema computerToolEnabled
 resolveDriver resolveDesktopDriver heldResolution keepResolution
-nativeDriver resolveNativeDesktopDriver markClosed nativeDriverRecord =>1
+nativeDriver resolveNativeDesktopDriver markClosed nativeDriverRecord
 nativeHost packFacts
-VideoTool =>1
 videoRegistry videoToolEnabled configuredVideoProviders
-CopyeditTool =>2
 copyeditSession copyeditOn heldNow switchFile
-paraphraseTools =>1 paraphraseExtensionOn =>5
+paraphraseTools paraphraseExtensionOn
 activeExtensions hasActiveSet
 bundledExtensions metadataOf
-JevEvalTool =>1 jevEvalEnabled
-AskAdvisorTool =>1
+JevEvalTool jevEvalEnabled
 advisorSettings advisorEnabled readAdvisorSettings advisorSettingsFromStored minutesOf advisorSeatRefusal
-CronCreateTool =>4 cronToolsMountable
+CronCreateTool cronToolsMountable
 processState getIsSessionOneShotHeadless
-CronDeleteTool =>4
-CronListTool =>3
-ScheduleWakeupTool =>3
-MemoryTools =>2 memoryOn =>7 =>16 =>11
+MemoryTools memoryOn
 memoryVerbs memoryVerbsEnabled
-JournalTool =>1
 journal journalEnabled journalSettingOn
-PowerShellTool =>2
 shellTools isPowerShellToolEnabled
-ToolSearchTool =>3
 toolSearch isToolSearchEnabledOptimistic getToolSearchMode isToolSearchEnabled isToolSearchToolAvailable
-StructuredOutputTool =>3
 structuredOutputCall enabled
 deferralWire deferralWireFormFor DEFERRAL_WIRE_CAPABILITY homeLaneWireForm gatewayHost supportsToolDeferral
 providers isFirstPartyAnthropicBaseUrl
@@ -1030,7 +994,6 @@ bornSession firstBirthPending
 lineage join asked page
 mnemePaths lineagePath
 ledger openEntry readLedger ledgerEntryOf appendLine writeLine asEntry strings recordAsked updated
-json r4393 t4393x0 t4393x1 t4393x3 t4393x2 t4188x1 t4188x13 r4711 t4711x0
 entryPage composeEntryPage
 mnemeMaintenance scheduleMnemeMaintenance runDueMaintenance dueForMaintenance lockView
 mnemeBuffer readConsumingRows readBuffer currentBufferPath
@@ -1044,12 +1007,11 @@ runtimePosture takeModeNotice
 tools catalogue
 tool describe shape
 normalizeToolSchema wireSchema
-CrewmateTool =>1
 cloudSeat inputSchema cloudRunnersMode
 localPromptProfile localToolForm LOCAL_TOOL_FORMS
 localWords BASH_DESCRIPTION BASH_COMMAND BASH_CWD BASH_TIMEOUT BASH_FIELD_DESCRIPTION BASH_RUN_IN_BACKGROUND READ_DESCRIPTION READ_FILE_PATH READ_OFFSET READ_LIMIT READ_PAGES READ_OUTLINE EDIT_DESCRIPTION EDIT_FORM EDIT_FILE_PATH EDIT_OLD_STRING EDIT_NEW_STRING EDIT_REPLACE_ALL EDIT_APPEND WRITE_DESCRIPTION WRITE_FILE_PATH WRITE_CONTENT GLOB_DESCRIPTION GLOB_PATTERN GLOB_PATH
 localWords GREP_DESCRIPTION GREP_PATTERN GREP_PATH GREP_GLOB GREP_OUTPUT_MODE GREP_BOTH GREP_LINE_NUMBERS GREP_IGNORE_CASE GREP_TYPE GREP_HEAD_LIMIT TOOLSEARCH_DESCRIPTION TOOLSEARCH_QUERY TOOLSEARCH_MAX_RESULTS
-BashTool =>4 description
+BashTool description
 shellRecord shellRecordNow profileShellWords loginFilesNotCarried
 outputLimits getMaxOutputLength getMinOutputLength
 timeouts parsePositiveInteger getDefaultBashTimeoutMs getMaxBashTimeoutMs
@@ -1057,17 +1019,17 @@ prompts bashDescription bashSchema GREP_DESCRIPTION READ_LINE_FORMAT_INSTRUCTION
 bashWords PROFILE DESCRIPTION FIELD_COMMAND FIELD_CWD FIELD_TIMEOUT FIELD_DESCRIPTION FIELD_RUN_IN_BACKGROUND FIELD_INHERIT_SESSION_ENV FIELD_MAX_OUTPUT_CHARS
 spelt replace
 editForm forcedShortForm forcedEditForm
-GrepTool =>2 =>3 inputSchema
+GrepTool inputSchema
 grepPrompt getDescription rankedModeEnabled
-ReadTool =>1 prompt =>2 inputSchema
+ReadTool prompt inputSchema
 readWords LINE TARGETS PICTURE PAGES DESCRIPTION
 factsCapabilities modelReceivesImageBlocks catalogueDeclaresImages
 routeLaw qualifiedWireId
 readTarget readTargetsEnabled
 lineAnchors lineAnchorsEnabled
-EditTool =>1 inputSchema
-InspectTool =>2 inspectPrompt
-resourceRegistry resourceAdapterKinds adapters =>1
+EditTool inputSchema
+InspectTool inspectPrompt
+resourceRegistry resourceAdapterKinds adapters
 fileAdapter ADAPTER
 runAdapter ADAPTER
 receiptAdapter ADAPTER
@@ -1095,43 +1057,39 @@ transcriptAdapter ADAPTER
 workbenchAdapter ADAPTER
 deferredPrompts inspectDescription astLanguageField astSearchSchema AST_PATTERN_FIELD AST_PATH_FIELD AST_GLOB_FIELD astEditDescription astEditSchema AST_REWRITE_FIELD
 inspectWords DESCRIPTION
-EvalTool =>2 =>3
 evalPrompt prompt WIRE languages schema
 evalWords DESCRIPTION
 sampleContracts samplesEnabled
-AstSearchTool =>1
 astSearchPrompt astLanguageField LANGUAGES_NAMED_FIRST
 astLanguages astLanguageNames
 astSearchWords FIELD_LANG FIELD_PATTERN FIELD_PATH FIELD_GLOB FIELD_MODE FIELD_LIMIT FIELD_OFFSET
 astEditWords ANCHORED FIELD_REWRITE FIELD_RULES
-AstEditTool =>2
 astEditWords FIELD_APPLY FIELD_PLAN
-ChangeSetTool =>1 description =>2 inputSchema
+ChangeSetTool description inputSchema
 anchorPatch anchorPatchEnabled
 prompts CHANGESET_DESCRIPTION TOOL_SEARCH_LOCATION TOOL_SEARCH_IN_LIST toolSearchPrompt estateRecord estatePin estateConvention harnessDiscoveryLine posturePushUnruled postureNeeds
-GitTool =>1 gitPrompt repoHostDiscoveryEnabled
+GitTool gitPrompt repoHostDiscoveryEnabled
 deferredPrompts GIT_DESCRIPTION COMPUTER_PROMPT sleepWorkerLimitNote RETAIN_PROMPT RECALL_PROMPT REFLECT_PROMPT CORRECT_PROMPT
 gitWords DESCRIPTION
-ComputerTool =>1 computerPrompt
+ComputerTool computerPrompt
 computerModelWords DESCRIPTION
-SleepTool =>2 sleepPrompt
+SleepTool sleepPrompt
 sleepWords WORKER
-MemoryTools =>1 retainPrompt =>6 recallPrompt =>15 reflectPrompt =>10 correctPrompt
+MemoryTools retainPrompt recallPrompt reflectPrompt correctPrompt
 retainWords DESCRIPTION
 recallWords DESCRIPTION
 reflectWords DESCRIPTION
 correctWords DESCRIPTION
-ToolSearchTool =>2
 runtimePosture isUnattendedRun isSessionMarkedNonInteractive canAnswerAsks sessionKindOf getRuntimePostureSection said marked composeOperatorNeedsLine pushClause
 toolSearchPrompt getPrompt
 toolSearchWords LOCATION IN_LIST DESCRIPTION
 normalizeToolSchema isMap schemaLaneFor normalizeToolSchemaFor rootForLane objectBranches walkLane emptyTree legalPropertyKey PROPERTY_KEY_PATTERN treeUsed rememberRenamedArgumentKeys
 inlineSchemaRefs inlineLocalSchemaRefs isMap
 useChatSession composed composition
-defaultSystemPrompt getSystemPrompt =>24 frozenHeadFor =>12 =>13 missionSpec memoryAtStartSpec entryPageSpec composed =>4 =>25 projectEstateSection =>26 modelCurrencySection =>27 =>28 =>29 =>30 =>31
+defaultSystemPrompt getSystemPrompt frozenHeadFor missionSpec memoryAtStartSpec entryPageSpec composed projectEstateSection modelCurrencySection
 recordedComposition recordedComposition recordCurrentStaticComposition staticSet
 mercuryContract MERCURY_CONSTITUTION MERCURY_HEADLESS_CONSTITUTION
-promptTier mainSeatLaw promptTierOf makerShapeOf =>1 stripBrackets anthropicRow gptRow geminiRow carbonShape
+promptTier mainSeatLaw promptTierOf makerShapeOf stripBrackets anthropicRow gptRow geminiRow carbonShape
 gptPins parseGptModelId
 lineage noteSessionEngine
 ledger recordEngine
@@ -1142,7 +1100,7 @@ prompts postureModeRoad
 capabilityGate listCapabilityKills seedFromEnv stripQuotes seedOnce killStoreNow
 toolPolicy isMcpPolicyActive
 runtimePosture say
-defaultSystemPrompt =>7 =>8 =>5 =>1 =>6 =>11 wrapperSectionsOf withSystemContext
+defaultSystemPrompt wrapperSectionsOf withSystemContext
 mission servedMission
 served missionSectionKey missionSection
 entryKnapsack memoryAtStartKey memoryAtStartForSession composedFor composeMemoryAtStart pinnedNow libraryCandidates keepStatus keepComposed
@@ -1150,7 +1108,6 @@ mnemeBuffer pendingRows
 mnemeUsage readUsage
 ledger lastThatAsked noteGivenBy
 antiSycophancy getAntiSycophancyAlwaysOnSection
-json r4233 t4233x0
 systemPromptComposer composeSystemPrompt
 behaviourContract buildBehaviourContract section scopeFor ANTHROPIC_ONLY_SECTION_NAMES OPENAI_ONLY_SECTION_NAMES ownerFor SECTION_OWNERS GROUP_OWNERS byCacheClass CACHE_CLASSES findSharedPrefixViolations isSharedPrefixClass namesScratchpad namesLineage digitAt USER_TEXT_SECTIONS namesTimestamp namesUuid wordAt hexes digestOf hex registerComposedContract renderAnthropicSections renderContractSections sectionsFor contentKey
 promptProvenance recordPromptComposition readPromptProvenance keepPromptProvenance
@@ -1187,7 +1144,7 @@ turnAttachments samplesRoadAttachment mentionsSamples dateChange deferredToolsDe
 notice remoteFilesNotice namesARemoteFile
 capsuleState capsuleGeneration capsuleStateFor keepCapsuleState
 systemMessages foldGeneration
-toolEconomy planToolPayloadUnseeded planRoster conversationRosterKey firstConversationRow latchAt freshlyEnabled boundaryAdmittedNames discoveredToolNames =>16
+toolEconomy planToolPayloadUnseeded planRoster conversationRosterKey firstConversationRow latchAt freshlyEnabled boundaryAdmittedNames discoveredToolNames
 resolveOwner processOwnerForLane processMainOwner
 deferralWire formForRequest deferralSurvivesFold deferralSearchIsServerSide
 toolSearch extractDiscoveredToolNames getDeferredToolsDelta
@@ -1214,11 +1171,10 @@ wrap width extent step measure
 verificationState markTreeSuspectAfterTurn
 contextCapsule getContextCapsuleAttachment taskTextOf CARRIER_PREFIXES quoted quotedList sha12 visibleCapsule
 pins getContextMarks
-capsule assembleContextCapsule pathTokens PATHISH_RE SYMBOL collectCodeFiles walk =>1 SKIPPED_FOLDERS CODE_FILE definedIn SCRIPT_FILE headOf DECLARED existsFile NOT_WORD DOC_EXTENSION nameOf
+capsule assembleContextCapsule pathTokens PATHISH_RE SYMBOL collectCodeFiles walk SKIPPED_FOLDERS CODE_FILE definedIn SCRIPT_FILE headOf DECLARED existsFile NOT_WORD DOC_EXTENSION nameOf
 mnemeLookup lookupTokens lookupTerms tokenByte edgeByte STOPWORDS
 mnemeText stemLookupToken letters lower
 regex expand
-json r4118 t4118x0
 hash sha1Hex sha1Digest sha1Start sha1Absorb sha1Blocks sha1Finish
 hash rotl32
 reminders getTaskReminderAttachments
@@ -1281,7 +1237,6 @@ foldWarningSuppression getSnapshot
 TokenWarning TokenWarning
 chat gauged
 transcriptsWriter partNote turned
-json t4188x2 t4188x14 t4188x26 t4188x27
 transcriptMessages attachmentEntry
 entryCodec text
 sessionFactsArm committed
@@ -1289,7 +1244,7 @@ requestGauge matches partJson requestGaugeFixed sha bindRequestGauge requestGaug
 agentLoop requestForRound boundGauge
 requestContextPlan plannedHistory
 checkpointRewind projectRewoundWindows agentRewindExclusions rewindRecordIndexes textOf operatorRewindExclusions keep
-contextSelection resolveSelectionPolicy candidateIndexFor emptyIndex resolveSelectionBudget runSelectionStage updateCandidateIndex uuidOf computeRequiredClosure isRealUserMessage isMetaTurn toolResultIdsOf =>4 toolUsesOf filePathsOf selectionDigest
+contextSelection resolveSelectionPolicy candidateIndexFor emptyIndex resolveSelectionBudget runSelectionStage updateCandidateIndex uuidOf computeRequiredClosure isRealUserMessage isMetaTurn toolResultIdsOf toolUsesOf filePathsOf selectionDigest
 toolResultStorage budgetStateFor createContentReplacementState applyToolResultBudget candidatesOf
 pruneProtections PROTECTED_TOOL_NAMES
 operatorRules tailed
@@ -1321,7 +1276,7 @@ interruptArm cut
 runnerPorts interrupted
 forkedAgent recordSentRequest
 thinkingRound opening
-thinkingBinding modelSwitchReceipt servedModelOf stripUnsignedThinkingBlocks =>2
+thinkingBinding modelSwitchReceipt servedModelOf stripUnsignedThinkingBlocks
 withRetry ask receive stopped retried getDefaultMaxRetries passed
 homeLaneAdmission homeLaneAdmissionRefusal
 catalogueAdmission anthropicCatalogueRefusal
@@ -1375,7 +1330,6 @@ cacheDiagnostics cacheDiagnosticsParam cacheDiagnosticsEnabled cacheDiagnosticsR
 prefixLedger judgeAndRecordPrefix recordOf referencedToolNames fixedPart sectionsOf SECTION describedTurns readSessionRecord consulted ownsSessionRecord recordFor lastThinkingMessageIndex keepRecord keepVerdict markRecordDirty markDirty
 prefixMessages prefixHash prefixMessage isThinkingBlock
 anthropic toolEntries fixedJson control toolList normalizeAnthropicToolIds wireMessage wire blockKind prefixJson
-json r4540 t4540x0
 prefixRecordStore prefixLedgerPath sessionRecordsRoot sessionSegment
 compatChatCallModel prepared
 readStream attempt
@@ -1440,7 +1394,7 @@ dialog call
 resultRoom windowHoldsNoWholeResult
 toolBatching batchClaimOf
 tool findToolByName toolMatchesName
-BashTool =>2 commandReadsOnly
+BashTool commandReadsOnly
 readOnlyValidation preparedBashReadsOnly checkReadOnlyConstraints readOnlyFromParse cutPart
 bashAst openParseScope forgetPreparedCommands parseForSecurity rememberCommands rememberCommandText checkSemantics semanticReason subscriptOperands subscriptFlags arithmeticComparison bareNameOperands newlineComment jqProgram evaluatingBuiltin processEnvironment
 parser openParseScope parseCommandRaw utf16Length statements statementsIn skip blank stopsAt andOr unit bodyOf at nextWord wordLength special space DECLARATION_WORDS namesFunction command enter assignmentAhead identLength identStart identPart redirectAhead digit endsWords literal primary numberLength take node concatenates put hereStringAhead dashBeforeHeredoc leave branch misreadWordList WORD_LISTS wordListFault rememberTree rememberNodes rememberTreeText preparedCommandRoot
@@ -1456,7 +1410,7 @@ bashParser SHELL_KEYWORDS
 quotedScripts quotedScripts
 commandSpans quotedArguments
 commandSpans placeIn quotedIn NOT_WORDS
-quotedScripts =>1 scriptIndexes
+quotedScripts scriptIndexes
 bashPathValidation scriptArgumentIndexes
 uncPath uncPathRisk
 windowsPath containsWindowsDevicePath windows
@@ -1490,11 +1444,11 @@ bedrockCallModel usageOptionRefused
 streamEvents observeStreamEnd
 prefixLedger noteRequestOnWire releaseForWire writeSessionRecord
 toolErrors checked dropEmptyOptionalArgs node KEEP_EMPTY_INPUTS walk preprocess semanticKind SEMANTIC word object joined sizeBounds bound issues
-BashTool =>1 validated read
+BashTool validated read
 filesPath controlCharacterPathRefusal
 GrepTool semanticNumber absent optional semanticBoolean
 wardsGuard registerWardsGuard wardsEnabled wardsLevel OUTER_QUOTES engagedFor
-wardsGuard loadProjectWardsWithReport deleteWardActive keepEngaged =>6 judged judge realTargetPath deepestExisting realAt joined shellCommandOf
+wardsGuard loadProjectWardsWithReport deleteWardActive keepEngaged judged judge realTargetPath deepestExisting realAt joined shellCommandOf
 wards compiled BUILTIN compiledWard wardPattern AUTONOMOUS ALLOWED wardHomes realTargetHome DRIVE_PATH withoutTrailing ownHomeNames PATH_BREAK
 wardRules BUILTIN_WARDS AUTONOMOUS_WARDS
 regexunicode word decode symbol
@@ -1503,7 +1457,6 @@ guards engageToolGuard guardKeysOf judgeToolCall toolGuardsOf toolJudgement tool
 permissionSetup exactOperatorAllows
 spelt ran1
 prefixLedger drops
-json r4541 t4541x0 t4541x1 t4541x2 t4541x7 t4541x3 t4541x8 t4541x11 t4541x13 t4541x4 t4541x9 t4541x5 t4541x10 t4541x12 t4541x14 t4541x6
 durablePublish renameWithWin32RetrySync
 sessionCost recordReply replyUsage replyCounted pricingModel statedCostUSD billedPrice
 BashTool commandOf
@@ -1517,10 +1470,10 @@ modelCost priceRequest statedChargeUSD resolveModelPricing firstPartyCosts MODEL
 emptyUsage usageCount
 pricePins MODEL_COSTS COST_HAIKU_45 tierFromInputOutput COST_HAIKU_55 COST_TIER_3_15 COST_TIER_2_10 COST_SONNET_5_5 readAt COST_TIER_15_75 COST_TIER_5_25
 pricePins COST_OPUS_5_5 COST_TIER_10_50 COST_FABLE_5_1 COST_FABLE_5_2
-modelCost utcDayOf owned PRICING_OWNERS =>1 firstPartyPricing modelPricingBasis finite
+modelCost utcDayOf owned PRICING_OWNERS firstPartyPricing modelPricingBasis finite
 total shellRead
 sessionCost addToTotalSessionCost
-wardsRefusals windowsStanding judgeVerdict judgeShellRead FETCHERS DOWNLOAD_CALL haltWard formatWard remoteExecWard operandsOf pinnedInstall PINNED_AT PINNED_HASH pipProgram brokeredStartWard inlineNewSession INLINE_PROGRAMS =>41 LINUX_TERMINALS writtenBy deleteOf DELETE_PROGRAMS SCRIPT_RUNNERS forkBomb wardOrder verdictOf
+wardsRefusals windowsStanding judgeVerdict judgeShellRead FETCHERS DOWNLOAD_CALL haltWard formatWard remoteExecWard operandsOf pinnedInstall PINNED_AT PINNED_HASH pipProgram brokeredStartWard inlineNewSession INLINE_PROGRAMS LINUX_TERMINALS writtenBy deleteOf DELETE_PROGRAMS SCRIPT_RUNNERS forkBomb wardOrder verdictOf
 wardHost wardTracksWindowsStandingFolder
 layers wordKnown
 scripts stdinProgram STDIN_PROGRAMS
@@ -1544,8 +1497,6 @@ thinkingRound settled
 thinkingBinding spellOperatorSettings settleDroppedThinking droppedThinkingMarks freshDrops prefixMarkOf classifyThinkingDrops priorDropState heldDropState holdDropState keepDropState
 prefixLedger takePrefixVerdict takeVerdict persistedDropState
 lawfulPrefixChange consumeLawfulPrefixChange
-json r4737
-json t4737x0 t4737x1 r4100 t4100x0 r4102 t4102x0 t4102x1 r4103 r4598 t4598x0 t4598x1 t4598x2 t4178x1 t4598x3 r4210 t4050x7 t4188x44 r4597 t4597x0 t4597x1 t4597x2 t4048x6 t4381x3 t4597x3
 prefixLedger rememberDropState keepDrops
 guards toolJudged
 thinkingBinding turnOrdinalOfWirePath wireMessageIndex describeThinkingDrops marksFromDrops
@@ -1571,7 +1522,7 @@ vocabulary stopWordOf STOP_WORDS usageOf nonNegative
 dialog addUsage addedCount
 budgetGuard closing
 runToolCalls runToolCalls
-tools =>3 offeredCall called
+tools offeredCall called
 offeredInput readOfferedInput isChangedInput
 loopGuard canonicalArguments
 toolExecution canUseTool decidedCall permissionWithoutPrompt permissionGranting
@@ -1583,15 +1534,11 @@ engine decideToolPermission runDecisionChain composedInstructionImportsRead
 instructionFiles generationOf
 engine composedInstructionsDue recordPass
 filesystem noteComposedInstructionImports noteComposedInstructionImportForms
-wrapper =>2
-toolExecution =>4
 skillTurn permissionContext allowedTools
 crewmatePermissionPosture withAllowedCommandRules
 lateAllowRules allowRulesThatPreAuthorise
 capabilityGate isToolKilled isCapabilityKilled agentKey killsOf setKillsTool agentPolicyReason
 rules getDenyRuleForTool findWholeToolRule byBehavior getAskRuleForTool
-tool =>3
-BashTool =>3
 bashPermissions bashToolHasPermission bashInputOf stringField shellTextVerdict scopedVerdict decideWithDenyRuleReach decideBashPermission
 fsOperations openPathDecision getPathsForPermissionCheck resolvedInPathDecision pathsForPermissionCheck keepResolvedInPathDecision deepestExistingAncestor
 storeHomes shellFloor floorsWorld currentUser mercuryHomes
@@ -1607,7 +1554,7 @@ crew running rowed agentNamed seatFacts
 chat running
 earlyStarts wasStarted take takenToken landed
 shellProtectedPaths shellSelfProtectionReason
-selfProtection readSelfProtection namedSelfProtectionReason =>9 selfProtectionFromRead feedsKill
+selfProtection readSelfProtection namedSelfProtectionReason selfProtectionFromRead feedsKill
 runtimeProtection runtimeProcessRefusal KILLS name PATH_BREAK placedUnder
 inlineScripts inlineScriptOfArgv SCRIPT_LANGUAGES
 envUtils homesGuarded getAuthScope
@@ -1622,7 +1569,7 @@ shellWords writtenLayerArgv unquoteWritten BRACED_NAME expandedLayerArgvs spelle
 written wordsAsWritten
 inlineScripts inlineScriptOf
 selfProtection runtimeTargetsOf ATTRIBUTE_WRITERS
-credentialWrite TREE_REMOVERS readCredentialWrite credentialWriteWalked =>2 credentialWriteFromRead OUTPUT_OPS redirectedWords listedRoots unreadWriteAdvice
+credentialWrite TREE_REMOVERS readCredentialWrite credentialWriteWalked credentialWriteFromRead OUTPUT_OPS redirectedWords listedRoots unreadWriteAdvice
 leaseTargets shellLeaseDenial refusalShownBy writesShownBy printedTo shows stageShown wordsAsPrinted layerShown MAKERS launched LAUNCHERS PACKAGE_RUNNERS readFormOf PYTHON EVAL_JOINED RUNNERS readFormFor wordAt pathsNamedBy PRINTERS unless SHELLS SEPARATOR SCRIPTED scriptWrites ranOperand JOINED_FLAG URL SPACE shellOperandPaths unquoted homeExpanded braceForms GLOB
 leaseHolders acting projectLeaseHolder startTokenOf waitForOwnToken ownToken probeOwnToken publishOwnToken
 processLiveness procStartToken
@@ -1632,7 +1579,7 @@ hostPaths msysDrivePathToNative windowsHost resolveLexicalOperandPath joinPosixL
 commandContent credentialUploadReason programName
 destructiveCommandWarning shellCommandSegments flushWord flushSegment
 shellProtectedPaths shellMercurySecretPath shellCredentialWritePath
-secretReach readSecretReach namedMercurySecretPath literalSecretToken LITERAL_TOKEN groupOf =>1 secretReachFromRead plainTrackedCwd fedIndexes placesOf handedToReader
+secretReach readSecretReach namedMercurySecretPath literalSecretToken LITERAL_TOKEN groupOf secretReachFromRead plainTrackedCwd fedIndexes placesOf handedToReader
 shellWordPaths mercurySecretPath
 runtimeProtection driveFolder
 protectedPaths mercurySecretPath withoutLineSuffix driveAbsolute secretName
@@ -1660,7 +1607,6 @@ denyRuleReach denyRuleReach
 fsOperations closePathDecision
 rules toolAlwaysAllowedRule
 engine decideAt
-json t4228x0 t4228x1 t4228x2 t4229x0 t4229x1
 toolExecution askedCall confined
 unansweredAsk askNobodyAnswered
 leaseDoor denialForTool writtenPathsOf
@@ -1708,7 +1654,7 @@ verificationState captureVerificationStart verifyEvidenceEnabled classifyVerific
 verificationState PYTHON_HEAD NOOP_COMMAND_HEADS leadingShellCommandToken
 shellTaskState enrol look glance waitForChange listen running wake viewOf viewed settle forget
 shellProcess begin watched sized sampleFileProgress policyNoticeFor
-subprocessEnv handedOnSecrets =>6
+subprocessEnv handedOnSecrets
 shellCall awaited watched listedAfterQuiet progressed finished dropped answered
 backgroundRequest registerShellRun requested unregisterShellRun
 taskBase isTerminalTaskStatus
@@ -1745,14 +1691,14 @@ effectObserver observeToolTerminal terminalListeners
 verificationState observeCompletedToolCall MUTATION_TOOLS recordShellCommandOutcome
 runCoordinator noteToolTerminal declaredPathOf noteRunEvent
 runKernel toolEffected isMutatingEffect MUTATING_OPERATION boundedEffects
-receipts =>1 observed
-txAutoCapture =>1 onTerminal
+receipts observed
+txAutoCapture onTerminal
 crew finished noted leadSelector
 chat finished history drained
 runnerRows finished
 dialog failedOf
 project toolResultRow
-loopGuard repeatedResultPointer isBookkeepingTool BOOKKEEPING_NAMES BOOKKEEPING_PREFIXES recordToolCall stateFor freshState failureText toolCallKey shortHash resultDigest isUnchangedReadAnswer argumentPreview =>3 ADDRESS_KEYS valueShape isLoopGuardStopEnabled closeRound walkEntry IDENTICAL_CALL_REMINDER_STEPS detectCycle quiet
+loopGuard repeatedResultPointer isBookkeepingTool BOOKKEEPING_NAMES BOOKKEEPING_PREFIXES recordToolCall stateFor freshState failureText toolCallKey shortHash resultDigest isUnchangedReadAnswer argumentPreview ADDRESS_KEYS valueShape isLoopGuardStopEnabled closeRound walkEntry IDENTICAL_CALL_REMINDER_STEPS detectCycle quiet
 toolOrchestration ended inEndOrder
 earlyStarts closeRound
 noToolReply runLeftAlone
@@ -1765,11 +1711,10 @@ commandQueue takeDrainable getDrainableCommands
 summaryRoom fitCompletionNotices
 agentLoop refreshedTools
 mcpClient toolsRevised
-toolSchemaDelta recordedDefinitions =>2
+toolSchemaDelta recordedDefinitions
 toolManuals deliveredHeads
 prompts toolManualHead
 budgetGuard maxTurnsExceeded
-json t4188x22 t4188x23 t4188x24 t4188x25
 transcriptMessages resultBlock userEntry
 advisorRoads advisorMainRound advisorRound
 turnState afterTools
@@ -1784,4 +1729,3 @@ cacheClock cacheClockSnapshot
 cacheClockCore ttlMs
 anthropic safeToolId
 prefixLedger sameOnWire requestsBehind compareRecords compareSystem compareTools compareMessages compareThinking
-json t4540x1 t4674x73
