@@ -121,6 +121,20 @@ function lineRangesOverlap(a: json.Value, b: workspaceEditApply.Range): bool {
   return start <= b.end.line && end >= b.start.line
 }
 
+function asServerSent(w: lspServerManager.World, item: json.Value): json.Value {
+  const source = wirecore.text(item, "source")
+  if (source == "" || item == null || item.kind != "map" || !w.servers.some(s => s.config.diagnosticSource == source)) {
+    return item
+  }
+  let row: Map<string, json.Value> = new Map()
+  for (const [key, value] of item.map) {
+    if (key != "source") {
+      row.set(key, value)
+    }
+  }
+  return row
+}
+
 function formatActionRows(actions: json.Value[]): string {
   let rows: string[] = []
   for (let i = 0; i < actions.length; i += 1) {
@@ -336,7 +350,7 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
       if (pulled.kind == "fresh" || pulled.kind == "unchanged") {
         for (const item of pulled.items) {
           if (lineRangesOverlap(item, range)) {
-            contextDiagnostics.push(item)
+            contextDiagnostics.push(asServerSent(w, item))
           }
         }
       }
