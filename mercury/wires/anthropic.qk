@@ -118,7 +118,7 @@ function body(r: dialog.Request, road: anthropicClient.Road): string fails dialo
     }
   }
   out.push("],\"tools\":[")
-  if (!toolList(r, out)) {
+  if (!toolList(r, prefix == null ? null : toolsMark(prefix.system), out)) {
     fail wirecore.fault("bad_request", `invalid input schema for a tool`)
   }
   out.push("]")
@@ -172,7 +172,7 @@ function tail(r: dialog.Request, refresh: bool): string {
 
 type ToolEntry = { name: string, deferred: bool, description: string, schema: string, json: string }
 
-function toolJson(r: dialog.Request, tool: dialog.Tool, mut out: string[]): bool {
+function toolJson(r: dialog.Request, tool: dialog.Tool, mark: string, mut out: string[]): bool {
   out.push("{\"name\":")
   json.quote(tool.name, out)
   out.push(",\"description\":")
@@ -184,7 +184,8 @@ function toolJson(r: dialog.Request, tool: dialog.Tool, mut out: string[]): bool
   out.push(tool.schema)
   out.push(tool.eager == true ? ",\"eager_input_streaming\":true" : "")
   out.push(r.deferral == "block" && tool.deferred == true ? ",\"defer_loading\":true" : "")
-  out.push(tool.strict == true ? ",\"strict\":true}" : "}")
+  out.push(tool.strict == true ? ",\"strict\":true" : "")
+  out.push(`${mark}}`)
   return true
 }
 
@@ -204,7 +205,7 @@ function toolChange(r: dialog.Request, change: dialog.ToolStep, mut out: string[
       json.quote(addition.name, out)
     } else {
       out.push(gap + '{"type":"tool_addition","tool":{"type":"tool_definition","definition":')
-      if (!toolJson(r, addition, out)) return false
+      if (!toolJson(r, addition, "", out)) return false
     }
     out.push("}}")
     gap = ","
@@ -213,10 +214,20 @@ function toolChange(r: dialog.Request, change: dialog.ToolStep, mut out: string[
   return true
 }
 
-function toolList(r: dialog.Request, mut out: string[]): bool {
+function toolsMark(system: dialog.TextBlockParam[]): dialog.CacheControl | null {
+  const marked = system.filter(block => block.cacheControl != null)
+  return marked.length == 0 || marked.length > 2 ? null : marked[0].cacheControl
+}
+
+function toolList(r: dialog.Request, mark: dialog.CacheControl | null, mut out: string[]): bool {
+  let last = -1
+  for (let i = 0; i < r.tools.length; i += 1) {
+    if (mark != null && !(r.deferral == "block" && r.tools[i].deferred == true)) last = i
+  }
+  const held = mark == null ? "" : control(mark)
   for (let i = 0; i < r.tools.length; i += 1) {
     out.push(i == 0 ? "" : ",")
-    if (!toolJson(r, r.tools[i], out)) {
+    if (!toolJson(r, r.tools[i], i == last ? held : "", out)) {
       return false
     }
   }
@@ -227,7 +238,7 @@ function toolEntries(r: dialog.Request): ToolEntry[] {
   let entries: ToolEntry[] = []
   for (const tool of r.tools) {
     let out: string[] = []
-    toolJson(r, tool, out)
+    toolJson(r, tool, "", out)
     entries.push({ name: tool.name, deferred: r.deferral == "block" && tool.deferred == true, description: tool.description, schema: tool.schema, json: out.join("") })
   }
   return entries
@@ -277,7 +288,7 @@ function fixedJson(system: dialog.TextBlockParam[], r: dialog.Request): string {
     out.push(held == null ? "}" : `${control(held)}}`)
   }
   out.push("],\"tools\":[")
-  toolList(r, out)
+  toolList(r, toolsMark(system), out)
   out.push("]}")
   return out.join("")
 }
@@ -290,7 +301,7 @@ function prefixJson(system: dialog.TextBlockParam[], r: dialog.Request): string 
     out.push("}")
   }
   out.push("],\"tools\":[")
-  toolList(r, out)
+  toolList(r, null, out)
   out.push("]}")
   return out.join("")
 }

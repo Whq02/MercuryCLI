@@ -153,7 +153,7 @@ function toolsJson(model: string, tools: dialog.Tool[]): string {
   let out: string[] = ["["]
   for (let i = 0; i < tools.length; i += 1) {
     out.push(i == 0 ? "" : ",")
-    anthropic.toolJson(asked, tools[i], out)
+    anthropic.toolJson(asked, tools[i], "", out)
   }
   out.push("]")
   return out.join("")
