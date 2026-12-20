@@ -36,6 +36,10 @@ function never(): bool {
   return false
 }
 
+function isSessionVerb(args: string): bool {
+  return VERBS.includes(regex.split(BLANKS, args.trim())[0])
+}
+
 function runCopyeditVerb(raw: string): string uses files, shell, network, clock, random, screen {
   const parts = regex.split(BLANKS, raw.trim())
   const verb = parts.at(0) ?? ""
@@ -102,7 +106,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     }
     return "done"
   }
-  if (!VERBS.includes(regex.split(BLANKS, words)[0])) {
+  if (!isSessionVerb(words)) {
     return processSlashCommand.closed("copyedit", args, USAGE, "system", false, chatting)
   }
   if (!focusedConnector.hasFocusedSession()) {

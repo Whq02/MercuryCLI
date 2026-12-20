@@ -20,6 +20,9 @@ function seatedInSession(text: string): bool {
   }
   const space = text.indexOf(" ")
   const command = commands.findCommand(space < 0 ? text.slice(1) : text.slice(1, space), commands.builtinCommands())
+  if (command != null && command.name == "copyedit" && space >= 0) {
+    return copyeditCommand.isSessionVerb(text.slice(space + 1))
+  }
   return command != null && commands.commandSeat(command) == "session"
 }
 
