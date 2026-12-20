@@ -43,7 +43,7 @@ type Slot = { rows: int, columns: int, width: int | null }
 type Event =
   | { kind: "select", id: string, door?: string }
   | { kind: "close" }
-  | { kind: "effort", level: string }
+  | { kind: "effort", level: string, before: string }
   | { kind: "engine", act: engineRows.EngineAct }
   | { kind: "window", model: string, setting: localWindow.LocalWindowSetting | null }
   | { kind: "truth", server: compatWire.LocalServerKind }
