@@ -37,7 +37,27 @@ function fixedTokens(system: dialog.TextBlockParam[], tools: dialog.Tool[]): int
   for (const tool of tools) {
     schemas.push(`{"name":${json.stringify(tool.name)},"description":${json.stringify(tool.description)},"input_schema":${tool.schema}}`)
   }
-  return roughTokenEstimation.estimateContentTokens(`{"system":[${blocks.join(",")}],"tools":[${schemas.join(",")}]}`)
+  return fixedEstimate(`{"system":[${blocks.join(",")}],"tools":[${schemas.join(",")}]}`)
+}
+
+cache(4) let fixedEstimates: Map<string, int> = new Map()
+
+door function fixedEstimateKnown(fixed: string): int | null {
+  return fixedEstimates.get(fixed)
+}
+
+door function keepFixedEstimate(fixed: string, tokens: int) {
+  fixedEstimates.set(fixed, tokens)
+}
+
+function fixedEstimate(fixed: string): int {
+  const known = fixedEstimateKnown(fixed)
+  if (known != null) {
+    return known
+  }
+  const tokens = roughTokenEstimation.estimateContentTokens(fixed)
+  keepFixedEstimate(fixed, tokens)
+  return tokens
 }
 
 function outsideMarkedPrefix(messages: dialog.Turn[]): int {
