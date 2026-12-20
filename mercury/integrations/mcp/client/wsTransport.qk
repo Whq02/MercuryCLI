@@ -230,7 +230,7 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
   while (true) {
     const link = linkOf(name)
     if (link == null || link.ended) {
-      mcpClient.keep(mcpClient.failedConn(name, config, link == null ? "WebSocket closed" : link.why))
+      mcpClient.keep(mcpClient.connectFailedConn(name, config, link == null ? "WebSocket closed" : link.why))
       return
     }
     if (link.opened) {
@@ -238,7 +238,7 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
     }
     if (clock.now() >= deadline) {
       close(name)
-      mcpClient.keep(mcpClient.failedConn(name, config, mcpClient.connectTimeoutMessage(name, config, "ws", timeoutMs, null)))
+      mcpClient.keep(mcpClient.connectFailedConn(name, config, mcpClient.connectTimeoutMessage(name, config, "ws", timeoutMs, null)))
       return
     }
     clock.sleep(10)
@@ -255,6 +255,6 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
     mcpClient.handshake(conn, deadline)
   } catch (e: mcpClient.Failed) {
     close(name)
-    mcpClient.keep(mcpClient.failedConn(name, config, e.message))
+    mcpClient.keep(mcpClient.connectFailedConn(name, config, e.message))
   }
 }

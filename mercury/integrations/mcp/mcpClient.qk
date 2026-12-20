@@ -16,6 +16,7 @@ type Conn = {
   version: string,
   session: string,
   nextId: int,
+  connectError: bool,
 }
 
 type ToolDef = { server: string, name: string, wire: string, qualified: string, description: string, title: string, schema: json.Value, annotations: toolCard.Annotations | null, searchHint: string | null, alwaysLoad: bool, ceiling: string | null }
@@ -153,12 +154,18 @@ function emptyObject(): json.Value {
 }
 
 function fresh(name: string, config: mcpServerRecords.ServerConfig, state: string): Conn {
-  return { name, type: state, config, key: mcpServerRecords.cacheKey(name, config), capabilities: null, serverInfo: null, instructions: null, error: null, era: "legacy", version: protocolClient.LATEST_PROTOCOL_VERSION, session: "", nextId: 0 }
+  return { name, type: state, config, key: mcpServerRecords.cacheKey(name, config), capabilities: null, serverInfo: null, instructions: null, error: null, era: "legacy", version: protocolClient.LATEST_PROTOCOL_VERSION, session: "", nextId: 0, connectError: false }
 }
 
 function failedConn(name: string, config: mcpServerRecords.ServerConfig, error: string): Conn {
   let conn = fresh(name, config, "failed")
   conn.error = error
+  return conn
+}
+
+function connectFailedConn(name: string, config: mcpServerRecords.ServerConfig, error: string): Conn {
+  let conn = failedConn(name, config, error)
+  conn.connectError = true
   return conn
 }
 
@@ -613,7 +620,7 @@ function connectStdio(name: string, config: mcpServerRecords.ServerConfig) uses 
     const stderr = stderrOf(name)
     stopStdio(name)
     const why = clock.now() >= deadline || e.message == "MCP error -32001: Request timed out" ? connectTimeoutMessage(name, config, "stdio", timeoutMs, stderr) : mcpUtils.describeMcpConnectFailure(e.message, "stdio", mcpUtils.mcpConfigAsWritten(config).command, "", redactedTail(config, stderr))
-    keep(failedConn(name, config, why))
+    keep(connectFailedConn(name, config, why))
   }
 }
 

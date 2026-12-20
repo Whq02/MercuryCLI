@@ -1,4 +1,4 @@
-type Probe = { outcome: "connected" | "needs-authentication" | "disabled" | "failed-to-connect", reason: string }
+type Probe = { outcome: "connected" | "needs-authentication" | "disabled" | "failed-to-connect" | "connection-error", reason: string }
 
 const SCOPE_OPTION: commandLine.Option = { flags: "-s, --scope <scope>", words: "Configuration scope" }
 
@@ -42,7 +42,7 @@ function probeServer(name: string, config: mcpServerRecords.ServerConfig): Probe
   if (conn != null && conn.type == "needs-auth") {
     return { outcome: "needs-authentication", reason: "" }
   }
-  return { outcome: "failed-to-connect", reason: conn?.error ?? "" }
+  return { outcome: conn != null && conn.connectError ? "connection-error" : "failed-to-connect", reason: conn?.error ?? "" }
 }
 
 function renderStatus(result: Probe): string {
@@ -51,6 +51,7 @@ function renderStatus(result: Probe): string {
     case "connected": return `${glyphs.GLYPH.ok} connected`
     case "needs-authentication": return "- needs authentication"
     case "disabled": return "- disabled (enable from /mcp)"
+    case "connection-error": return `${glyphs.GLYPH.failed} connection error${reason}`
   }
   return `${glyphs.GLYPH.failed} failed to connect${reason}`
 }

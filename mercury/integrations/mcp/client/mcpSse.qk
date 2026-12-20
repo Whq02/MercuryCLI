@@ -283,7 +283,7 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
       return
     }
     if (link != null && link.ended) {
-      mcpClient.keep(mcpClient.failedConn(name, config, mcpUtils.describeMcpConnectFailure(link.why, "sse", "", url, "")))
+      mcpClient.keep(mcpClient.connectFailedConn(name, config, mcpUtils.describeMcpConnectFailure(link.why, "sse", "", url, "")))
       return
     }
     if (link != null && link.endpoint != "") {
@@ -291,7 +291,7 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
     }
     if (clock.now() >= deadline) {
       close(name)
-      mcpClient.keep(mcpClient.failedConn(name, config, mcpClient.connectTimeoutMessage(name, config, "sse", timeoutMs, null)))
+      mcpClient.keep(mcpClient.connectFailedConn(name, config, mcpClient.connectTimeoutMessage(name, config, "sse", timeoutMs, null)))
       return
     }
     clock.sleep(10)
@@ -317,7 +317,7 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
       return
     }
     close(name)
-    mcpClient.keep(mcpClient.failedConn(name, config, mcpUtils.describeMcpConnectFailure(e.message, "sse", "", url, "")))
+    mcpClient.keep(mcpClient.connectFailedConn(name, config, mcpUtils.describeMcpConnectFailure(e.message, "sse", "", url, "")))
   }
 }
 
