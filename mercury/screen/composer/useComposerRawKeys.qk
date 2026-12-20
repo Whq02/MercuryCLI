@@ -50,7 +50,7 @@ function lanesKey(mut state: AppStateStore.AppState, key: keys.Key, now: int): b
 
 function escape(mut state: AppStateStore.AppState, key: keys.Key): bool {
   const viewed = useCrewmateView.useViewedCrewmate(state)
-  if (viewed == null || state.composer.mode != "prompt" || state.composer.help) {
+  if (viewed == null || state.composer.mode != "prompt") {
     return false
   }
   if (crewmateInterrupt.interruptViewedCrewmate(state, key)) {

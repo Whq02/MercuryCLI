@@ -1,6 +1,6 @@
-const TAB_IDS = ["general", "commands", "custom-commands", "shortcuts"]
+const TAB_IDS = ["general", "commands", "custom-commands"]
 
-type Opened = { commands: commands.Command[], chatOnly: bool, bindingsPath: string }
+type Opened = { commands: commands.Command[] }
 
 type State = { tab: int, headerFocused: bool, nav: useSelectNavigation.NavigationState, scroll: int, opened: Opened }
 
@@ -47,10 +47,8 @@ function laid(s: State, facts: useComposerState.Facts, columns: int, termRows: i
           focusRow += listed[i].description == "" ? 1 : 2
         }
       }
-    case 2:
-      content = helpCommands.Commands([], nav, s.headerFocused, "Browse custom commands", "This project has no custom commands yet.", inner)
     default:
-      content = ShortcutsTab.ShortcutsTab(facts.system, s.opened.chatOnly, s.opened.bindingsPath)
+      content = helpCommands.Commands([], nav, s.headerFocused, "Browse custom commands", "This project has no custom commands yet.", inner)
   }
   for (const line of content) {
     body.push(line)
@@ -71,7 +69,7 @@ function topOf(s: State, l: Laid, bodyCap: int): int {
 }
 
 function centerOf(s: State, facts: useComposerState.Facts, scrolls: bool, exitNotice: string): widgetsComponents.Center {
-  const tabRowSelectable = s.tab == 0 || s.tab == 3
+  const tabRowSelectable = s.tab == 0
   const footer = exitNotice != "" ? exitNotice : (tabRowSelectable && !scrolls ? "\u{2191}\u{2193} switch tabs" : facts.folder)
   return { view: "help", subtitle: "", footer, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: scrolls && tabRowSelectable }
 }
@@ -118,7 +116,7 @@ function press(s: State, key: keys.Key, facts: useComposerState.Facts, columns: 
     return { state: selected(s.opened, s.tab - 1), stage: "" }
   }
   const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
-  if (s.tab == 0 || s.tab == 3) {
+  if (s.tab == 0) {
     const bodyCap = bodyCapOf(centerOf(s, facts, false, ""), facts, columns, slotRows)
     if (l.body.length <= bodyCap) {
       const delta = key.name == "down" || key.name == "pagedown" ? 1 : (key.name == "up" || key.name == "pageup" ? -1 : 0)

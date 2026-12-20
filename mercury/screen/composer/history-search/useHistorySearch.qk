@@ -23,7 +23,7 @@ function applyMatch(c: useComposerState.Composer, entry: configSchema.HistoryEnt
 }
 
 function handleStartSearch(c: useComposerState.Composer): useComposerState.Composer {
-  return { ...c, help: false, search: { ...idle(), searching: true, original: { input: c.input.text, cursorOffset: c.input.at, mode: c.mode, pastedContents: c.pastedContents } } }
+  return { ...c, search: { ...idle(), searching: true, original: { input: c.input.text, cursorOffset: c.input.at, mode: c.mode, pastedContents: c.pastedContents } } }
 }
 
 function runScan(c: useComposerState.Composer, query: string, continueScan: bool): useComposerState.Composer {
