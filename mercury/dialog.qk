@@ -130,6 +130,7 @@ type Request = {
   skipCacheWrite?: bool,
   prefix?: WirePrefix,
   thinking?: string,
+  keepThinking?: bool,
   betas?: string,
   extra?: string,
   extraHeaders?: Map<string, string>,

@@ -106,9 +106,14 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   }
   const sent = thinkingParam(target.model, request.effort, config, display, maxTokens)
   const bound = config.type == "disabled" ? sent : thinkingPolicy.applyThinkingBinding(sent, requested)
+  const keepThinking = target.family == "anthropic" && (road.kind == "key" || road.kind == "claude") && config.type != "disabled" && bound != "" &&
+    cataloguePins.KEEP_PRIOR_THINKING.value.includes(target.model)
+  if (keepThinking) {
+    betas.added(requested, betaHeaders.CONTEXT_MANAGEMENT_BETA_HEADER)
+  }
   const tools = strictTools.withStrictTool(offered, requested, target.model, request.strictTool, request.seat ?? "", plain)
   const temperature: int | null = config.type != "disabled" || !betas.modelSupportsTemperature(target.model) ? null : 1
-  const wired = { ...request, turnScope: messages.reminders.length > 0, history: planned.messagesForAPI, tools, deferral: plan.form, maxOutput: maxTokens, thinking: bound, betas: requested.join(","), prefix, metadata: requestParams.getAPIMetadata(road), diagnostics: cacheDiagnostics.cacheDiagnosticsParam(planned.messagesForAPI, request.querySource ?? null), temperature, effortSteps, toolSteps: plan.toolSteps }
+  const wired = { ...request, turnScope: messages.reminders.length > 0, history: planned.messagesForAPI, tools, deferral: plan.form, maxOutput: maxTokens, thinking: bound, keepThinking, betas: requested.join(","), prefix, metadata: requestParams.getAPIMetadata(road), diagnostics: cacheDiagnostics.cacheDiagnosticsParam(planned.messagesForAPI, request.querySource ?? null), temperature, effortSteps, toolSteps: plan.toolSteps }
   prefixLedger.judgeAndRecordPrefix(rosterOwnerKey, planned.prefixKey, prefix.system, wired, planned.turnOwning)
   return {
     request: wired,

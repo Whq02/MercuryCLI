@@ -1,3 +1,9 @@
+const KEEP_PRIOR_THINKING: fallbackPins.Observation<string[]> = {
+  source: "https://platform.claude.com/docs/en/build-with-claude/context-editing",
+  observedAt: "2026-12-19",
+  value: ["claude-haiku-4-5", "claude-haiku-4-5-20251001"]
+}
+
 const DISPLAY_NAMES: fallbackPins.Observation<Map<string, string>> = {
   source: "src/models/catalogue/engineModel.ts",
   observedAt: "2026-12-19",

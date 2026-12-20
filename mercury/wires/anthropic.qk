@@ -141,6 +141,9 @@ function tail(r: dialog.Request, refresh: bool): string {
   const thinking = r.thinking
   if (thinking != null && thinking != "") {
     out.push(`,"thinking":${thinking}`)
+    if (r.keepThinking ?? false) {
+      out.push(',"context_management":{"edits":[{"type":"clear_thinking_20251015","keep":"all"}]}')
+    }
   }
   const temperature = r.temperature
   if (temperature != null) {
