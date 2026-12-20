@@ -7,7 +7,7 @@ function queuedWordsHint(row: int | null): string {
 }
 
 function isSeedableInput(key: keys.Key): bool {
-  if (key.name != "text" || key.text.trim() == "" || key.ctrl || key.alt) {
+  if (key.name != "text" || key.text == "" || key.ctrl || key.alt) {
     return false
   }
   if (key.text.split("").every(c => c >= "0" && c <= "9")) {
