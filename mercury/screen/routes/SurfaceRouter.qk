@@ -43,7 +43,7 @@ function hopInto(record: string, kind: "bind" | "switch" = "switch") uses files,
     if (focusedConnector.hasFocusedSession() && focusedConnector.focusedSessionId() != opened) {
       const back = hopIntoSession.openResumedSession(opened, record, { title: null, permissionMode: null, model: null, effort: null, restart: false })
       if (!back.ok) {
-        chat.warned(hopIntoSession.resumeFailedLine(opened, back.reason), clock.now())
+        chat.toast({ key: "resume-hop", text: `the session could not be opened \u{2014} ${back.reason}`, priority: "high", color: "error", timeoutMs: 8000 }, clock.now())
         return
       }
     }

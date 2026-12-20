@@ -66,6 +66,7 @@ type SessionFactsV1 = {
   effort?: string,
   pendingSpawnSwitches?: { kind: string, on: bool }[],
   modelSettled?: { from: string, to: string, atMs: int },
+  effortSettled?: { value: string, atMs: int },
   busy: bool,
   turnStartedAt?: int,
   turnOpenedAt?: int,

@@ -20,6 +20,11 @@ function landEffort(rec: concourseRecord.ConcourseWorkerRecordV1, effort: string
     }
     return workers
   })
+  if (rec.pendingEffort == effort) {
+    let seat = seatState.seatOf(rec.runnerId)
+    seat.lastEffortSettle = { value: effort, atMs: clock.now() }
+    seatState.putSeat(seat)
+  }
   seatFacts.publishSeatFacts(rec.runnerId)
   seatFacts.requestSessionFacts(rec.runnerId, true)
 }

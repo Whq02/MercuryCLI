@@ -97,6 +97,10 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   if (pendingSwitches.length > 0) {
     facts.set("pendingSpawnSwitches", { kind: "list", list: pendingSwitches.map(p => ({ kind: "map", map: { kind: jsonvalue.text(p.kind), on: { kind: "bool", bool: p.on } } })) })
   }
+  const appliedEffort = seat.lastEffortSettle
+  if (appliedEffort != null) {
+    facts.set("effortSettled", { kind: "map", map: { value: jsonvalue.text(appliedEffort.value), atMs: jsonvalue.number(appliedEffort.atMs) } })
+  }
   const settle = seat.lastModelSettle
   if (settle != null) {
     facts.set("modelSettled", { kind: "map", map: { from: jsonvalue.text(settle.from), to: jsonvalue.text(settle.to), atMs: jsonvalue.number(settle.atMs) } })

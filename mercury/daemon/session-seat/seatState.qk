@@ -34,6 +34,7 @@ type SeatState = {
   progressDue: int,
   progressDirty: bool,
   lastModelSettle: ModelSettle | null,
+  lastEffortSettle?: { value: string, atMs: int },
   heldModel: HeldVerb | null,
   heldEffort: HeldVerb | null,
   heldSpawnSwitches: Map<string, HeldVerb>,
