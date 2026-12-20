@@ -16,6 +16,7 @@ const ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
 const CRC = crcTable()
 const WINDOW = 32768
 const CHAIN = 128
+const ZERO_RUN = "\x00".repeat(259)
 const BLOCK = 32768
 const ROOM = 65536
 
@@ -50,9 +51,17 @@ function adler32(data: string): int {
   while (i < data.length) {
     const end = i + 5552 < data.length ? i + 5552 : data.length
     while (i < end) {
-      a += data.charCodeAt(i)
-      b += a
-      i += 1
+      if (i + ZERO_RUN.length <= end && data.startsWith(ZERO_RUN, i)) {
+        b += a * ZERO_RUN.length
+        i += ZERO_RUN.length
+      } else {
+        const stop = min(end, i + ZERO_RUN.length)
+        while (i < stop) {
+          a += data.charCodeAt(i)
+          b += a
+          i += 1
+        }
+      }
     }
     a = a % 65521
     b = b % 65521
@@ -473,6 +482,13 @@ function squeeze(mut w: Writer, data: string, window?: int) {
       let from = head[key]
       const most = size - at < 258 ? size - at : 258
       let tries = held >= 0 && (held & 511) >= 32 ? CHAIN >> 2 : CHAIN
+      if (held >= 0 && (held & 511) >= most) {
+        tries = 0
+      } else if (key == 0 && from >= 0 && from == at - 1 && reach > 0 && data.startsWith(ZERO_RUN, from)) {
+        best = 258
+        where = 1
+        tries = 0
+      }
       while (from >= 0 && at - from <= reach && tries > 0) {
         if (data.charCodeAt(from + best) == data.charCodeAt(at + best)) {
           let same = 0
@@ -509,6 +525,15 @@ function squeeze(mut w: Writer, data: string, window?: int) {
         n += 1
         const end = heldAt + earlier
         at += 1
+        if ((held >> 9) == 1 && at + 2 < end) {
+          const byte = data.charCodeAt(at)
+          const key = ((byte << 10) ^ (byte << 5) ^ byte) & 32767
+          while (at + 2 < end) {
+            prev[at & (WINDOW - 1)] = at - 1
+            at += 1
+          }
+          head[key] = at - 1
+        }
         while (at < end) {
           if (at + 3 <= size) {
             const key = ((data.charCodeAt(at) << 10) ^ (data.charCodeAt(at + 1) << 5) ^ data.charCodeAt(at + 2)) & 32767
