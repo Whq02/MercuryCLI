@@ -1,5 +1,3 @@
-const MISSION_ACTIVE_GLYPH = "\u{283f}"
-
 type StandingMission = { paused: bool, setAt: int | null }
 
 function standingMission(): StandingMission | null {
@@ -22,5 +20,5 @@ function MercuryMissionIndicator(standing: StandingMission, now: int): string {
   const at = standing.setAt
   const elapsed = at == null ? 0 : now - at
   const suffix = elapsed < 1000 ? "" : color.paint(` (${textFormat.formatDuration(elapsed, true)})`, mercuryPalette.FAINT)
-  return color.paint(MISSION_ACTIVE_GLYPH, theme.info) + color.paint(` /goal ${standing.paused ? "paused" : "active"}`, mercuryPalette.IVORY) + suffix
+  return color.paint(glyphs.stateMark(standing.paused ? "paused" : "working"), theme.info) + color.paint(` /goal ${standing.paused ? "paused" : "active"}`, mercuryPalette.IVORY) + suffix
 }
