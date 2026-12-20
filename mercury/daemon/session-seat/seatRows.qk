@@ -33,6 +33,7 @@ function seatWaitOf(row: json.Value): json.Value {
   }
   if (state == "retry") {
     wait.set("kind", jsonvalue.text("retry"))
+    if (seatStream.flag(row, "reconnecting")) wait.set("reconnecting", yes())
     wait.set("attempt", jsonvalue.number(seatStream.number(row, "attempt") ?? 1))
     wait.set("of", jsonvalue.number(seatStream.number(row, "of") ?? 1))
     wait.set("reason", jsonvalue.text(seatStream.text(row, "reason") ?? ""))

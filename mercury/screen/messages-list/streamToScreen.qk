@@ -5,7 +5,7 @@ type SpinnerMode = "requesting" | "thinking" | "responding" | "tool-input" | "to
 
 type Block = { kind: "thinking" | "text" | "call" | "queued", round: int, index: int, id: string, name: string, text: string, at?: int }
 
-type Retrying = { message: string, attempt: int, total: int, waitMs: int, at: int }
+type Retrying = { message: string, attempt: int, total: int, waitMs: int, at: int, reconnecting?: bool }
 
 type Live = {
   busy: bool,
@@ -32,6 +32,7 @@ type Live = {
   starts: int[],
   results: dialog.Part[],
   retry: Retrying | null,
+  wait?: json.Value,
   prompt: int,
   tip: string
 }
@@ -118,7 +119,7 @@ function handle(mut l: Live, e: dialog.Event, now: int) {
       const fault = e.fault
       const retry = e.retry
       if (fault != null && retry != null) {
-        l.retry = { message: fault.message, attempt: retry.attempt, total: retry.total, waitMs: retry.waitMs, at: now }
+        l.retry = { message: fault.message, attempt: retry.attempt, total: retry.total, waitMs: retry.waitMs, at: now, reconnecting: retry.reconnecting }
       }
     }
     case "thinking":
@@ -181,6 +182,7 @@ function mirroredFacts(mut l: Live, facts: seatLive.LiveTurnFactsV1, now: int) {
   l.thinking = thinking
   l.outputTokens = facts.wireOutputTokens ?? 0
   l.first = facts.firstByteAtMs ?? 0
+  l.wait = facts.wait
 }
 
 function drained(mut l: Live, text: string, at: int) {

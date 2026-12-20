@@ -6,7 +6,7 @@ const LOADING_PHASE_WORD = "loading the model"
 
 const RETRY_PHASE_WORD = "retrying"
 
-type LiveCounterWords = { count: string, clock: string, phase: string }
+type LiveCounterWords = { count: string, clock: string, phase: string, promise: string }
 
 function formatDuration(ms: int): string {
   if (ms <= 0) {
@@ -69,12 +69,23 @@ function liveCounterWords(l: streamToScreen.Live, now: int): LiveCounterWords {
   } else if (l.first == 0) {
     count = "\u{2193} 0"
   }
+  const retry = l.retry
+  const wait = l.wait
+  if (retry != null || wirecore.text(wait, "kind") == "retry") {
+    const reconnecting = retry != null ? retry.reconnecting == true : entryCodec.yes(wirecore.at(wait, "reconnecting"))
+    const phase = reconnecting ? "reconnecting" : RETRY_PHASE_WORD
+    const attempt = retry?.attempt ?? wirecore.number(wait, "attempt")
+    const total = retry?.total ?? wirecore.number(wait, "of")
+    return { count, clock: formatDuration(max(0, now - l.began)), phase, promise: `${phase} ${attempt} of ${total}` }
+  }
   const waiting = liveCounterPhaseOf(l.mode) == "waiting" || (l.mode == "thinking" && l.first == 0 && total == 0)
-  return { count, clock: formatDuration(max(0, now - l.began)), phase: waiting ? "waiting for the first token" : liveCounterPhaseOf(l.mode) }
+  return { count, clock: formatDuration(max(0, now - l.began)), phase: waiting ? "waiting for the first token" : liveCounterPhaseOf(l.mode), promise: "" }
 }
 
 function liveCounterLine(words: LiveCounterWords, budget: int, separator: string, otps: int): string {
-  const ladder = [[words.clock, words.count, otps >= 1 ? `~${otps} tok/s` : ""], [words.clock, words.count], [words.clock]]
+  let ladder = [[words.clock, words.count, otps >= 1 ? `~${otps} tok/s` : "", words.promise], [words.clock, words.count, words.promise]]
+  if (words.promise != "") ladder.push([words.clock, words.promise], [words.promise])
+  ladder.push([words.clock, words.count], [words.clock])
   for (const rung of ladder) {
     const parts = rung.filter(segment => segment != "")
     if (parts.length == 0) {

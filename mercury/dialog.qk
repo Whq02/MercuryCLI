@@ -217,7 +217,7 @@ type Ending = { reason: string, detail: string, refused: bool, unknown: string[]
 
 type InputTransformation = { type: string, path: string, reason: string }
 
-type Retry = { attempt: int, total: int, waitMs: int }
+type Retry = { attempt: int, total: int, waitMs: int, reconnecting?: bool }
 
 type Event = {
   kind: string,

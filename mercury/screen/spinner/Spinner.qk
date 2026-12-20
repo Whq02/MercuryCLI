@@ -98,7 +98,7 @@ door function noteStacked(epoch: int, stacked: bool) {
   stacking = { epoch, stacked }
 }
 
-type SpinnerTail = { mission: tasks.Task[], expanded: bool, seats: helmLanesModelTypes.CrewSeat[], columns: int, rows: int }
+type SpinnerTail = { still: bool, verbose: bool, mission: tasks.Task[], expanded: bool, seats: helmLanesModelTypes.CrewSeat[], columns: int, rows: int }
 
 function nextPendingTask(mission: tasks.Task[]): tasks.Task | null {
   const pending = mission.filter(task => task.status == "pending")
@@ -131,17 +131,19 @@ function quietFrameWait(l: streamToScreen.Live, now: int, smooth: int): int {
 
 function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: int, columns: int, compact: bool, inWorkCapsule: bool, reduced: bool, tail: SpinnerTail | null): string[] {
   const elapsedMs = l.began == 0 ? 0 : max(0, now - l.began)
-  const message = messageFor(l, elapsedMs)
+  const still = tail?.still == true
+  const message = still ? foldStatus.FOLD_ROW_HEAD : messageFor(l, elapsedMs)
   const isWorkMode = l.mode != "requesting"
   const messageColor = isWorkMode ? theme.brand : theme.info
   const shimmerColor = isWorkMode ? theme.brandShimmer : theme.infoShimmer
   const words = liveCounterWords.liveCounterWords(l, now)
-  const otps = !reduced && (l.mode == "responding" || l.mode == "tool-input") ? l.rate : 0
+  const otps = !still && words.promise == "" && !reduced && (l.mode == "responding" || l.mode == "tool-input") ? l.rate : 0
   const frame = now / WORK_TICK_MS
   const cadence = message.split(" \u{b7} ")[0].replace("\u{2026}", "").trim()
-  const mark = reduced ? "\u{25cf}" : glyphAt(frame, spinnerVerbs.isQuicksilverLine(cadence))
+  const mark = still ? glyphs.GLYPH.spark : reduced ? "\u{25cf}" : glyphAt(frame, spinnerVerbs.isQuicksilverLine(cadence))
   if (compact) {
     noteStacked(l.began, false)
+    if (still) return [color.paint(glyphs.truncateToWidth(`${mark} ${message}`, columns), messageColor)]
     const detail = liveCounterWords.liveCounterLine(words, max(0, columns - 5), " \u{b7} ", otps)
     const headBudget = max(0, columns - 2 - (detail != "" ? wrap.width(detail) + 3 : 0))
     const head = headBudget > 0 ? glyphs.truncateToWidth(strings.collapseWhitespace(message), headBudget) : ""
@@ -149,12 +151,12 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
     const figures = detail == "" ? "" : ThemedText.dimColor(head != "" ? ` \u{b7} ${detail}` : detail)
     return [wrap.clip((sessionAccentState.isCritterShown() ? lead : click.bare(lead, VERB_CLICK)) + figures, columns, "\u{2026}")]
   }
-  const plan = spinnerHud.planSpinnerHud({ mode: l.mode, message, columns, verbose: false, still: false, suffixText: "", timerText: words.clock, tokensText: words.count, attentionText: "", effectiveElapsedMs: elapsedMs, otps, wasStacked: wasStacked(l.began) }, wanted => stripHeight.turnStripLines(l.began, wanted))
+  const plan = spinnerHud.planSpinnerHud({ mode: l.mode, message, columns, verbose: tail?.verbose == true, still, suffixText: "", timerText: words.clock, tokensText: words.count, attentionText: words.promise, effectiveElapsedMs: elapsedMs, otps, wasStacked: wasStacked(l.began) }, wanted => stripHeight.turnStripLines(l.began, wanted))
   noteStacked(l.began, plan.stacked)
   const attention = attentionIntensity(l, now, reduced)
   const tinted = attention > 0 ? themeTheme.lerpHex(messageColor, theme.warning, attention) : messageColor
   const glyph = color.paint(`${mark} `, reduced ? messageColor : tinted)
-  const painted = attention > 0 ? color.paint(message, tinted) : reduced ? color.paint(message, messageColor) : l.mode == "tool-use" ? color.paint(message, themeTheme.lerpHex(messageColor, shimmerColor, flash(now))) : shimmer(message, messageColor, shimmerColor, shimmerIndex(elapsedMs, wrap.width(message), l.mode == "requesting"))
+  const painted = still ? color.paint(message, messageColor) : attention > 0 ? color.paint(message, tinted) : reduced ? color.paint(message, messageColor) : l.mode == "tool-use" ? color.paint(message, themeTheme.lerpHex(messageColor, shimmerColor, flash(now))) : shimmer(message, messageColor, shimmerColor, shimmerIndex(elapsedMs, wrap.width(message), l.mode == "requesting"))
   let figures = ""
   if (plan.metaVisible) {
     const shown = plan.ordered.map(segment => segment.text).join(" \u{b7} ")
