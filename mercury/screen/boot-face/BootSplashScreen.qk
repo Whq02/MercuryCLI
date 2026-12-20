@@ -166,8 +166,8 @@ function paint(mut f: Face, now: int) uses screen, files, shell {
       lines.push(wrap.clip("  " + splashCore.faint(f.core) + note + splashCore.R, columns, "\u{2026}"))
       continue
     }
-    if (i == rows - 1 && built.lastRowFree && f.keyMapHint != "") {
-      const bottom = face.bottomRowWithNotice(f.core, columns, f.keyMapHint, null, false) ?? face.keyMapRow(f.core, f.keyMapHint)
+    if (i == rows - 1 && built.lastRowFree && (f.keyMapHint != "" || f.updateLine != null)) {
+      const bottom = face.bottomRowWithNotice(f.core, columns, f.keyMapHint, f.updateLine, false) ?? (f.keyMapHint != "" ? face.keyMapRow(f.core, f.keyMapHint) : "")
       lines.push(compact ? wrap.clip(bottom, columns, "\u{2026}") : bottom)
       continue
     }
