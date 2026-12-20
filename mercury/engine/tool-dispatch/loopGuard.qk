@@ -22,7 +22,7 @@ type RoundEntry = {
   unchangedRead: bool,
   preview: string,
   failureKey: string | null,
-  errorText: string | null,
+  errorText: resultText.Pair | null,
   bookkeeping: bool,
 }
 
@@ -56,13 +56,15 @@ type LoopGuardVerdict = {
   cycle: CycleDetection | null,
   endTurn: bool,
   reminder: string,
+  modelReminder?: string,
   stopText: string,
+  modelStopText?: string,
   stopToolUseID: string,
   row: string,
   rowLevel: "info" | "warning",
 }
 
-type RepeatedResult = { words: string, earlier: string }
+type RepeatedResult = { words: string, modelWords: string, earlier: string }
 
 let states: Map<string, LoopGuardState> = new Map()
 
@@ -128,12 +130,13 @@ function resultDigest(result: dialog.Part | null, toolUseID: string): string {
   return shortHash(toolUseID.length > 0 ? material.split(toolUseID).join("") : material)
 }
 
-function failureText(result: dialog.Part | null): string | null {
+function failureText(result: dialog.Part | null): resultText.Pair | null {
   if (result == null || result.kind != "result" || !result.failed) {
     return null
   }
   const said = rejectionText.unwrapToolUseError(result.text)
-  return said == "" ? "tool returned an error" : said
+  const model = result.modelText == null ? said : rejectionText.unwrapToolUseError(result.modelText)
+  return { today: said == "" ? loopResultWords.ERROR.today : said, text: model == "" ? loopResultWords.ERROR.text : model }
 }
 
 function isUnchangedReadAnswer(result: dialog.Part | null): bool {
@@ -191,28 +194,24 @@ function detectCycle(ring: string[]): FoundCycle | null {
   return null
 }
 
-function reminderText(toolName: string, run: int, preview: string): string {
-  if (run <= 3) {
-    return prompts.LOOP_CHECK_THIRD_CALL
-  }
-  if (run <= 5) {
-    return prompts.loopNoticeRepeated(toolName, run, preview)
-  }
-  return prompts.loopNoticeStop(toolName, run, preview)
+function reminderText(toolName: string, run: int, preview: string): resultText.Pair {
+  if (run <= 3) return loopResultWords.THIRD
+  return resultText.format(run <= 5 ? loopResultWords.REPEAT : loopResultWords.STOP, [["tool", toolName], ["run", `${run}`], ["preview", preview]])
 }
 
 function cycleShape(cycle: CycleDetection): string {
-  return cycle.length == 1 ? `the same ${cycle.tools[0]} call` : `the same cycle of tool calls (${cycle.tools.join(" -> ")})`
+  return cycle.length == 1 ? resultText.fill(loopResultWords.SINGLE.today, [["tool", cycle.tools[0]]]) : resultText.fill(loopResultWords.MULTI.today, [["tools", cycle.tools.join(" -> ")]])
 }
 
-function cycleNudgeText(cycle: CycleDetection, run: int, stopEnabled: bool): string {
+function cycleNudgeText(cycle: CycleDetection, run: int, stopEnabled: bool): resultText.Pair {
   if (cycle.length == 1) {
-    return prompts.loopNoticeSameResult(cycle.tools[0], run)
+    return resultText.format(loopResultWords.SAME, [["tool", cycle.tools[0]], ["run", `${run}`]])
   }
   if (cycle.detection == 1) {
-    return prompts.loopNoticeCycle(cycle.length * CYCLE_REPEATS, cycle.tools.join(" -> "), stopEnabled)
+    const notice = resultText.format(loopResultWords.CYCLE, [["span", `${cycle.length * CYCLE_REPEATS}`], ["tools", cycle.tools.join(" -> ")]])
+    return stopEnabled ? resultText.append(notice, loopResultWords.ENDS) : notice
   }
-  return prompts.loopNoticeCycleAgain(cycleShape(cycle), cycle.detection)
+  return resultText.format(loopResultWords.AGAIN, [["shape", cycleShape(cycle)], ["detection", `${cycle.detection}`]])
 }
 
 function rowText(cycle: CycleDetection, endTurn: bool, stopEnabled: bool): string {
@@ -355,7 +354,10 @@ door function repeatedResultPointer(owner: string, boundary: string, roundID: st
     return null
   }
   states.set(owner, state)
-  return { earlier: known.toolUseID, words: prompts.repeatedResultWords(toolLimits.REPEATED_RESULT_TAG, toolName, argumentPreview(args), said.length, known.toolUseID) }
+  const slots: resultText.Slots = [["tag", toolLimits.REPEATED_RESULT_TAG], ["tool", toolName], ["preview", argumentPreview(args)], ["earlier", known.toolUseID]]
+  const words = resultText.fill(loopResultWords.POINTER.today, slots.concat([["chars", `${said.length}`]]))
+  const modelWords = resultText.fill(loopResultWords.POINTER.text, slots.concat([["chars", `${(result.modelText ?? said).length}`]]))
+  return { earlier: known.toolUseID, words, modelWords }
 }
 
 door function closeRound(owner: string, roundID: string, stopFailedCalls: bool, stopEnabled: bool): LoopGuardVerdict {
@@ -372,7 +374,7 @@ door function closeRound(owner: string, roundID: string, stopFailedCalls: bool, 
     return quiet(state.run)
   }
   let seen: string[] = []
-  let reminders: string[] = []
+  let reminders: resultText.Pair[] = []
   let rows: string[] = []
   let step: int | null = null
   let last = entries[0]
@@ -382,9 +384,10 @@ door function closeRound(owner: string, roundID: string, stopFailedCalls: bool, 
     state.failureRun = entry.failureKey == null ? 0 : state.failureKey == entry.failureKey ? state.failureRun + 1 : 1
     state.failureKey = entry.failureKey
     if (state.failureRun == 2) {
-      const message = `Loop check: ${entry.toolName} failed again with the same arguments (${entry.preview}); change something before sending it again.\n${entry.errorText ?? ""}`
+      const lead = resultText.format(loopResultWords.FAILED, [["tool", entry.toolName], ["preview", entry.preview]])
+      const message = resultText.append(lead, entry.errorText ?? resultText.data(""))
       reminders.push(message)
-      rows.push(message)
+      rows.push(message.today)
       failureReminder = true
     }
     if (stopFailedCalls && state.failureRun >= FAILED_CALL_LIMIT && failing == null) {
@@ -404,9 +407,10 @@ door function closeRound(owner: string, roundID: string, stopFailedCalls: bool, 
   }
   const failed = failing
   if (failed != null) {
-    const message = `Stopped after ${FAILED_CALL_LIMIT} failed ${failed.toolName} calls with the same arguments (${failed.preview}):\n${failed.errorText ?? ""}`
+    const lead = resultText.format(loopResultWords.STOPPED, [["limit", `${FAILED_CALL_LIMIT}`], ["tool", failed.toolName], ["preview", failed.preview]])
+    const message = resultText.append(lead, failed.errorText ?? resultText.data(""))
     states.set(owner, freshState(state.boundary))
-    return { run: FAILED_CALL_LIMIT, step, cycle: { length: 1, tools: [failed.toolName], detection: 1 }, endTurn: true, reminder: "", stopText: message, stopToolUseID: failed.toolUseID, row: message, rowLevel: "warning" }
+    return { run: FAILED_CALL_LIMIT, step, cycle: { length: 1, tools: [failed.toolName], detection: 1 }, endTurn: true, reminder: "", stopText: message.today, modelStopText: message.text, stopToolUseID: failed.toolUseID, row: message.today, rowLevel: "warning" }
   }
   const found = detectCycle(state.ring)
   let cycle: CycleDetection | null = null
@@ -422,7 +426,8 @@ door function closeRound(owner: string, roundID: string, stopFailedCalls: bool, 
   if (detected != null && detected.length > 1 && detected.detection >= 2 && stopEnabled) {
     const run = state.run
     states.set(owner, freshState(state.boundary))
-    return { run, step, cycle: detected, endTurn: true, reminder: "", stopText: prompts.loopGuardEndedTurn(cycleShape(detected)), stopToolUseID: last.toolUseID, row: rowText(detected, true, stopEnabled), rowLevel: "warning" }
+    const ended = resultText.format(loopResultWords.ENDED, [["shape", cycleShape(detected)]])
+    return { run, step, cycle: detected, endTurn: true, reminder: "", stopText: ended.today, modelStopText: ended.text, stopToolUseID: last.toolUseID, row: rowText(detected, true, stopEnabled), rowLevel: "warning" }
   }
   let parts = [...reminders]
   if (detected != null && !(detected.length == 1 && step != null)) {
@@ -436,5 +441,6 @@ door function closeRound(owner: string, roundID: string, stopFailedCalls: bool, 
     }
   }
   states.set(owner, state)
-  return { run: state.run, step, cycle: detected, endTurn: false, reminder: parts.join(" "), stopText: "", stopToolUseID: "", row: rows.join("; "), rowLevel: failureReminder ? "warning" : "info" }
+  const words = resultText.join(parts, " ")
+  return { run: state.run, step, cycle: detected, endTurn: false, reminder: words.today, modelReminder: words.text, stopText: "", stopToolUseID: "", row: rows.join("; "), rowLevel: failureReminder ? "warning" : "info" }
 }
