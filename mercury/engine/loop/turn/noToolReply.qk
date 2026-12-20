@@ -193,8 +193,6 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
 
   if (chant != null) {
     const chanted = chantGuard.decideChantRecovery(state.chantRecoveryCount)
-    const last = request.history.length - 1
-    request.history[last] = { ...request.history[last], parts: chantGuard.trimChantedReplyParts(request.history[last].parts, chant) }
     if (chanted.kind == "continue") {
       noted(request, session, "warning", chantGuard.chantNoticeLine(chant, `asked the model to continue past it (continuation ${chanted.attempt} of ${chantGuard.CHANT_RECOVERY_LIMIT})`))
       pushed(request, session, [recovery(chantGuard.chantNudgeText(chant))])
