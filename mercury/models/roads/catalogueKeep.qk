@@ -39,3 +39,14 @@ function drop(name: string) uses files, shell {
     files.remove(at) catch { }
   }
 }
+
+function loadKept() uses files, shell, clock, random, screen, secrets {
+  compatRoadCatalogue.primed()
+  openaiCatalogue.primed()
+  anthropicCatalogue.primed()
+  openrouterCatalogue.primed()
+  geminiCatalogue.primed()
+  qwenCatalogue.primed()
+  devinCatalogue.primed()
+  compatCatalogue.primed()
+}

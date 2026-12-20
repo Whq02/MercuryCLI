@@ -214,6 +214,9 @@ function refreshQwenCatalogue(force: bool, now: int): Snapshot | null uses files
       } else {
         snapshot.lastError = probe.kind == "refused" ? `No ${qwenAccounts.QWEN_CONSOLES} endpoint accepted the credential: ${probe.words}` : probe.words
         refused = probe.kind == "refused"
+        if (!refused && cached != null) {
+          snapshot = { ...snapshot, baseUrl: cached.baseUrl, endpointLabel: cached.endpointLabel, models: cached.models, otherLines: cached.otherLines, fetchedAtMs: cached.fetchedAtMs }
+        }
         if (probe.kind == "needs-binding") {
           snapshot.needsBinding = true
         }

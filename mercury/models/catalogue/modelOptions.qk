@@ -676,8 +676,32 @@ function sectionRank(opt: ModelOption): int {
   return SECTION_ORDER.indexOf(opt.group ?? ANTHROPIC_MODEL_GROUP) + 1
 }
 
+function liveServes(keys: string[], key: string): bool {
+  return keys.includes(key) || keys.includes(undated(key)) || keys.some(id => undated(id) == key)
+}
+
+function anthropicRows(): ModelOption[] {
+  if (!accountSlots.credentialed("anthropic")) {
+    return []
+  }
+  const live = anthropicCatalogue.anthropicLiveUnion()
+  if (live.length > 0) {
+    const keys = live.map(row => row.id.trim().toLowerCase())
+    return dedupOneModelOneRow(baseTierRows()).filter(row => liveServes(keys, resolvedOf(row)))
+  }
+  const error = anthropicCatalogue.anthropicListError()
+  return [{
+    value: ANTHROPIC_CONNECT_OPTION_VALUE,
+    label: error == null ? "Claude \u{2014} reading model list\u{2026}" : "Claude \u{2014} list unavailable",
+    description: error == null ? "rows appear when the account's model list lands \u{2014} \u{21b5} reads it again" : `model list unavailable: ${error} \u{2014} \u{21b5} retries now`,
+    descriptionForModel: error == null
+      ? "The Anthropic account is signed in and its live model list is being read; no Claude model is selectable until the list lands."
+      : `The Anthropic account is signed in but its live model list could not be read (${error}); no Claude model is selectable until a read lands.`
+  }]
+}
+
 function getModelOptions(): ModelOption[] {
-  let options = dedupOneModelOneRow(baseTierRows())
+  let options = anthropicRows()
   const own = stated()
   if (own.value != "") {
     pushIfAbsent(options, { value: own.value, label: own.name != "" ? own.name : own.value, description: own.description })

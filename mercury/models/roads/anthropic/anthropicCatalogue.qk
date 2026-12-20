@@ -31,9 +31,9 @@ function decodeAnthropicModel(raw: json.Value): AnthropicLiveModel | null {
   return { id, displayName: displayName.trim() == "" ? null : displayName, createdAt: createdAt.trim() == "" ? null : createdAt }
 }
 
-function ask(after: string, headers: Map<string, string>): fetchDeadline.Answered uses network {
+function ask(after: string, headers: Map<string, string>): fetchDeadline.Answered uses shell, network {
   const page = after == "" ? "" : `&after_id=${after}`
-  return fetchDeadline.fetchWithProviderDeadline("anthropic", CATALOGUE_FETCH_TIMEOUT_MS, "GET", `${oauth.BASE_API_URL}/v1/models?limit=${ANTHROPIC_PAGE_LIMIT}${page}`, headers, "")
+  return fetchDeadline.fetchWithProviderDeadline("anthropic", CATALOGUE_FETCH_TIMEOUT_MS, "GET", `${oauth.anthropicAccountApiBase()}/v1/models?limit=${ANTHROPIC_PAGE_LIMIT}${page}`, headers, "")
 }
 
 function common(): Map<string, string> {
@@ -178,6 +178,16 @@ function refreshAnthropicCatalogue(door: AnthropicDoor, force: bool, now: int): 
     catalogueEpoch.bumpCatalogueEpoch()
   }
   return changed
+}
+
+function anthropicListError(): string | null {
+  for (const door of anthropicDoors()) {
+    const failed = getCachedAnthropicDoorCatalogue(door)?.lastError ?? ""
+    if (failed != "") {
+      return failed
+    }
+  }
+  return null
 }
 
 function anthropicLiveUnion(): AnthropicLiveRow[] {
