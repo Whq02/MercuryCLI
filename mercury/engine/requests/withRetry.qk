@@ -747,7 +747,12 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       attempt += 1
       continue
     }
-    const delayMs = getRetryDelay(attempt, policy.askedMs)
+    const capMs = recoveryBudget.recoveryBudgetMs()
+    const rawDelayMs = getRetryDelay(attempt, policy.askedMs)
+    const delayMs = capMs < recoveryBudget.UNBOUNDED ? min(rawDelayMs, max(0, capMs - (clock.now() - waitStartedAtMs))) : rawDelayMs
+    if (delayMs <= 0) {
+      return reply
+    }
     notice(fault, delayMs, attempt, maxRetries, show, request)
     if (!paused(delayMs, request)) {
       return reply
