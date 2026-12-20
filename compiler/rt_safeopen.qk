@@ -419,20 +419,20 @@ function spelt(a: int, b: int): bool {
 
 function kept(h: int, linux: int, fd: int): bool {
   const block = guard(h)
-  const found = describe(h, linux, fd)
-  if (found < 0) {
-    return false
-  }
-  if (load(block + VAULT) == 0) {
+  const found = rt_heap.alloc(h, STAT)
+  let known = measured(linux, fd, found) >= 0
+  if (known && load(block + VAULT) == 0) {
     const pin = again(h, linux, fd)
-    if (pin < 0) {
-      return false
+    known = pin >= 0
+    if (known) {
+      store(block + VAULT, pin + 1)
+      store(block + VAULT_DEVICE, device(linux, found))
+      store(block + VAULT_INODE, inode(linux, found))
     }
-    store(block + VAULT, pin + 1)
-    store(block + VAULT_DEVICE, device(linux, found))
-    store(block + VAULT_INODE, inode(linux, found))
   }
-  return device(linux, found) == load(block + VAULT_DEVICE) && inode(linux, found) == load(block + VAULT_INODE)
+  const same = known && device(linux, found) == load(block + VAULT_DEVICE) && inode(linux, found) == load(block + VAULT_INODE)
+  rt_heap.free(h, found)
+  return same
 }
 
 function vaulted(h: int): bool {
@@ -667,8 +667,12 @@ function kind(h: int, linux: int, fd: int): int {
 
 function describe(h: int, linux: int, fd: int): int {
   const buffer = rt_heap.scratch(h, STAT)
-  const done = linux == 0 ? retry(MAC_STAT, fd, buffer, 0, 0, 0) : metadata(fd, buffer + STAT - 8, LINUX_EMPTY, LINUX_TIMED, buffer)
+  const done = measured(linux, fd, buffer)
   return done < 0 ? spelled(linux, done) : buffer
+}
+
+function measured(linux: int, fd: int, buffer: int): int {
+  return linux == 0 ? retry(MAC_STAT, fd, buffer, 0, 0, 0) : metadata(fd, buffer + STAT - 8, LINUX_EMPTY, LINUX_TIMED, buffer)
 }
 
 function mark(linux: int, found: int): int {
