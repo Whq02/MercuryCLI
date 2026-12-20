@@ -128,7 +128,7 @@ function buildExecCommand(record: shellRecord.ShellRecord, command: string, id: 
     parts.push(globPreambleLine)
   }
   const commandToEval = pipelineStatusPath != null
-    ? `${preparedCommand}\n__mercury_status=$? __mercury_pipeline=("${shellRecord.PIPELINE_STATUS_ARRAY}")\n{ printf '%s\\n' "\${__mercury_pipeline[@]}" >| ${q(pipelineStatusPath)}; } 2>/dev/null\n(exit "$__mercury_status")`
+    ? `${preparedCommand}\n__mercury_status=$? __mercury_pipeline=("${shellRecord.PIPELINE_STATUS_ARRAY}")\n{ printf '%s\\n' "\${__mercury_pipeline[@]}" >| ${q(pipelineStatusPath)}; } 2>/dev/null\n__mercury_exit() { return "$1"; }\n__mercury_exit "$__mercury_status"`
     : preparedCommand
   const addStdin = shellQuoting.shouldAddStdinRedirect(commandToEval)
   const quotedCommand = addStdin && commandToEval.includes("|") ? bashPipeCommand.rearrangePipeCommand(commandToEval) : shellQuoting.quoteShellCommand(commandToEval, addStdin)
