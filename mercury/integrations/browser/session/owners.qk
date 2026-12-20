@@ -526,9 +526,19 @@ function noteEmulatedPage(mut w: sessionShapes.World, page: string | null, tab: 
     }
   }
   if (page != null) {
-    kept.push({ tab, page })
+    const at = browserEmulation.locate(w, page)
+    kept.push({ tab, page, summary: at.h < 0 ? "" : browserEmulation.emulationSummary(w, at.h, at.p) })
   }
   w.emulated = kept
+}
+
+function emulatedSummaryOf(w: sessionShapes.World, tab: string): string {
+  for (const e of w.emulated) {
+    if (e.tab == tab) {
+      return e.summary
+    }
+  }
+  return ""
 }
 
 function emulatedPageOf(w: sessionShapes.World, tab: string): string | null {

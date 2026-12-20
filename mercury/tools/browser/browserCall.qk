@@ -36,6 +36,9 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
   const entryTarget = sessionAtEntry < 0 ? "" : w.tabs[sessionAtEntry].target
   const networkMark = networkCount(w, sessionAtEntry).count
   const crashedAtEntry = sessionAtEntry >= 0 && w.tabs[sessionAtEntry].crashed
+  if (sessionAtEntry >= 0 && !crashedAtEntry) {
+    w.call.watch = entryTarget
+  }
   let downloadsAtEntry = 0
   if (sessionAtEntry >= 0) {
     const wired = opsSettle.wiringOf(w, sessionAtEntry)
@@ -66,7 +69,8 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
       outcome = done.outcome
     }
   } catch (e: cdp.Halted) {
-    result = browserActionText.interrupted(input.op)
+    const crashed = cdp.crashedMidOp(w)
+    result = crashed >= 0 ? failures.crashedWords(w, crashed, input.tab != null, input.op) : browserActionText.interrupted(input.op)
     outcome = "failed"
   } catch (e: failures.Failed) {
     result = failed(w, input, tab, sessionAtEntry, entryTarget, crashedAtEntry, startedAt, e.message)
@@ -75,6 +79,7 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
     result = failed(w, input, tab, sessionAtEntry, entryTarget, crashedAtEntry, startedAt, webResultText.raw(e.message))
     outcome = "failed"
   }
+  w.call.watch = ""
   const sought = input.op == asked.op || outcome == "failed" ? -1 : owners.activeSession(w, tab)
   if (sought >= 0) {
     result = webResultText.join([result, downloads.downloadSought(w, sought, w.tabs[sought].target == entryTarget ? downloadsAtEntry : 0, asked.timeoutMs)], "")

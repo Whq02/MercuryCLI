@@ -33,10 +33,7 @@ function pumpTab(mut w: sessionShapes.World, t: int, until: int) uses files, net
     clock.sleep(until - clock.now() < 20 ? 1 : 20)
     return
   }
-  if (browserActor.halting(w.owner)) {
-    w.halted = true
-    fail cdp.Halted
-  }
+  cdp.checkLife(w)
   cdp.pump(w, h, until)
 }
 

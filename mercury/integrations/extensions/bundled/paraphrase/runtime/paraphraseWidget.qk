@@ -138,10 +138,7 @@ function rest(mut w: sessionShapes.World, t: int, ms: int) uses files, network, 
   const until = clock.now() + ms
   const h = owners.holdOf(w, t)
   while (clock.now() < until) {
-    if (browserActor.halting(w.owner)) {
-      w.halted = true
-      fail cdp.Halted
-    }
+    cdp.checkLife(w)
     cdp.pump(w, h, min(until, clock.now() + 20))
   }
 }

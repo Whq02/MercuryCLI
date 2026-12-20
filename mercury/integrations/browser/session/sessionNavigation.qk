@@ -60,10 +60,7 @@ function firstNavigation(mut w: sessionShapes.World, t: int, url: string, waitUn
       }
       if (starts > 1) {
         while (clock.now() < startedAt + sessionShapes.FIRST_NAVIGATION_SILENCE_MS) {
-          if (browserActor.halting(w.owner)) {
-            w.halted = true
-            fail cdp.Halted
-          }
+          cdp.checkLife(w)
           cdp.pump(w, h, clock.now() + 50)
         }
         if (underWay(w, h, target, pagesBefore, downloadsBefore, proxy, url)) {

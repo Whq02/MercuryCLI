@@ -175,7 +175,7 @@ function carriedEmulation(mut w: sessionShapes.World, s: int, run: browserOps.Op
       }
     }
   } else {
-    environment = browserActionText.emulationLost(owners.browserTabs(w).length > 1, run.tab, before.h < 0 ? "" : browserEmulation.emulationSummary(w, before.h, before.p))
+    environment = browserActionText.emulationLost(owners.browserTabs(w).length > 1, run.tab, before.h < 0 ? owners.emulatedSummaryOf(w, run.tab) : browserEmulation.emulationSummary(w, before.h, before.p))
   }
   const now = page.where(w, s)
   let active: string | null = null

@@ -426,10 +426,7 @@ function waitContext(mut w: sessionShapes.World, h: int, target: string, frame: 
     if (clock.now() >= until) {
       fail cdp.Protocol { method: "Runtime.callFunctionOn", message: prompts.browserDriverTimedOutWaiting(until - started) }
     }
-    if (browserActor.halting(w.owner)) {
-      w.halted = true
-      fail cdp.Halted
-    }
+    cdp.checkLife(w)
     cdp.pump(w, h, clock.now() + 50)
   }
   return -1
@@ -638,10 +635,7 @@ function watch(mut w: sessionShapes.World, h: int, x: Watch): Response | null us
     if (left <= 0) {
       fail NavigationTimeout { message: prompts.browserDriverNavigationTimeout(x.timeoutMs) }
     }
-    if (browserActor.halting(w.owner)) {
-      w.halted = true
-      fail cdp.Halted
-    }
+    cdp.checkLife(w)
     cdp.pump(w, h, clock.now() + (left < 100 ? left : 100))
   }
   return null

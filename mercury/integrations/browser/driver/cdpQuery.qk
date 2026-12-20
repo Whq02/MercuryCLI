@@ -574,10 +574,7 @@ function ariaWait(mut w: sessionShapes.World, h: int, target: string, frame: str
     if (clock.now() >= until) {
       fail WaitTimeout { message: prompts.browserDriverSelectorWait(selector, timeoutMs) }
     }
-    if (browserActor.halting(w.owner)) {
-      w.halted = true
-      fail cdp.Halted
-    }
+    cdp.checkLife(w)
     cdp.pump(w, h, clock.now() + 16)
   }
   return null
@@ -598,10 +595,7 @@ function locate(mut w: sessionShapes.World, h: int, target: string, frame: strin
     }
     const pause = clock.now() + 100
     while (clock.now() < pause) {
-      if (browserActor.halting(w.owner)) {
-        w.halted = true
-        fail cdp.Halted
-      }
+      cdp.checkLife(w)
       cdp.pump(w, h, pause)
     }
   }

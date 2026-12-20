@@ -4,6 +4,28 @@ failure Halted
 
 const SLICE = 100
 
+function crashedMidOp(w: sessionShapes.World): int {
+  if (w.call.watch == "") {
+    return -1
+  }
+  for (let t = 0; t < w.tabs.length; t += 1) {
+    if (w.tabs[t].target == w.call.watch && w.tabs[t].crashed) {
+      return t
+    }
+  }
+  return -1
+}
+
+function checkLife(mut w: sessionShapes.World) fails Halted {
+  if (browserActor.halting(w.owner)) {
+    w.halted = true
+    fail Halted
+  }
+  if (crashedMidOp(w) >= 0) {
+    fail Halted
+  }
+}
+
 function hold(w: sessionShapes.World, id: int): int {
   for (let i = 0; i < w.holds.length; i += 1) {
     if (w.holds[i].id == id && !w.holds[i].gone) {
@@ -54,10 +76,7 @@ function callWithin(mut w: sessionShapes.World, h: int, session: string, method:
     if (now >= until) {
       fail Protocol { method, message: prompts.browserDriverTimedOut(method) }
     }
-    if (browserActor.halting(w.owner)) {
-      w.halted = true
-      fail Halted
-    }
+    checkLife(w)
     const got = pumpFor(w, at, now + SLICE < until ? now + SLICE : until, id)
     if (got != null) {
       const error = field(got, "error")
@@ -101,10 +120,7 @@ function callSoft(mut w: sessionShapes.World, h: int, session: string, method: s
     if (now >= until) {
       fail Protocol { method, message: prompts.browserDriverTimedOut(method) }
     }
-    if (browserActor.halting(w.owner)) {
-      w.halted = true
-      fail Halted
-    }
+    checkLife(w)
     const next = !checked && soft < until ? soft : until
     const got = pumpFor(w, at, now + SLICE < next ? now + SLICE : next, id)
     if (got != null) {

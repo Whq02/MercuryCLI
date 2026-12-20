@@ -10,10 +10,7 @@ function downloadOp(mut w: sessionShapes.World, id: string, deadline: int): brow
     if (at < 0 || w.transfers.list[at].state != "pending" || clock.now() >= until) {
       break
     }
-    if (browserActor.halting(w.owner)) {
-      w.halted = true
-      fail cdp.Halted
-    }
+    cdp.checkLife(w)
     let pumped = false
     for (let h = 0; h < w.holds.length; h += 1) {
       if (!w.holds[h].gone && w.holds[h].connected) {

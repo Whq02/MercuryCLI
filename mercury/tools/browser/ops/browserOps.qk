@@ -86,9 +86,8 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
       if (s < 0) {
         return noSession(w, run.tab)
       }
-      if (input.emulationGiven && browserActor.halting(w.owner)) {
-        w.halted = true
-        fail cdp.Halted
+      if (input.emulationGiven) {
+        cdp.checkLife(w)
       }
       const at = page.where(w, s)
       const held = browserEmulation.heldDevice(w, at.h, at.p)

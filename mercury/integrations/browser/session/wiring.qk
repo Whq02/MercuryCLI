@@ -361,7 +361,7 @@ function listenPage(mut w: sessionShapes.World, h: int, p: int, t: int, method: 
     }
     case "Log.entryAdded": {
       const entry = cdp.field(params, "entry")
-      if (cdp.text(entry, "source") != "worker") {
+      if (cdp.text(entry, "source") != "worker" && cdp.number(entry, "timestamp") >= w.holds[h].pages[p].wiring.since) {
         const url = cdp.text(entry, "url")
         const level = cdp.text(entry, "level")
         said(w, h, p, level == "warning" ? "warn" : level, `${cdp.text(entry, "text")}${url == "" ? "" : ` @ ${redactUrl(url)}:${cdp.whole(entry, "lineNumber")}`}`, w.holds[h].pages[p].shown)

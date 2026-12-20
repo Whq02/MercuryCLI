@@ -35,7 +35,7 @@ type NavWatch = { pendingUrl: string | null, frames: int, abortedAt: int }
 
 type DocResponse = { url: string, type: string | null }
 
-type Wiring = { consoleRing: ConsoleEntry[], nav: Nav, popups: Popups, navFailure: NavFailure | null, policyBlocks: PolicyBlock[], downloads: Downloads, navWatch: NavWatch, docResponses: DocResponse[] }
+type Wiring = { consoleRing: ConsoleEntry[], nav: Nav, popups: Popups, navFailure: NavFailure | null, policyBlocks: PolicyBlock[], downloads: Downloads, navWatch: NavWatch, docResponses: DocResponse[], since: int }
 
 type AttachedBrowser = { endpoint: string, product: string, opened: string[], adopted: int, opensBehind: bool }
 
@@ -150,13 +150,13 @@ type CheckedAct = { op: string, origin: string, bound: CheckedTarget | null }
 
 type Ended = { tab: string, reason: string }
 
-type Emulated = { tab: string, page: string }
+type Emulated = { tab: string, page: string, summary: string }
 
 type Acted = { tab: string, popups: int }
 
 type HeldSecret = { ref: string, value: string }
 
-type CallState = { acted: Acted[], imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null, unread: string }
+type CallState = { acted: Acted[], imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null, unread: string, watch: string }
 
 type World = {
   owner: string, lane: string, holds: Hold[], tabs: Tab[], ended: Ended[], emulated: Emulated[], pages: int, popups: int,
@@ -165,7 +165,7 @@ type World = {
 }
 
 function freshCall(): CallState {
-  return { acted: [], imagePath: null, inlinePath: null, inlineMediaType: null, unread: "" }
+  return { acted: [], imagePath: null, inlinePath: null, inlineMediaType: null, unread: "", watch: "" }
 }
 
 const BROWSER_CLOSE_BOUND_MS = 3000
@@ -178,10 +178,10 @@ type Ensured = { tab: int, state: string, note: string, modelNote?: string }
 
 type EnsureBrowserSessionOptions = { origin: string | null, headless: bool | null, tab: string, births: bool, downloads: DownloadHome | null }
 
-function newWiring(): Wiring {
+function newWiring(since: int): Wiring {
   return {
     consoleRing: [], nav: { seq: 0, seen: 0, web: 0 }, popups: { count: 0, last: "", log: [] }, navFailure: null, policyBlocks: [],
-    downloads: { count: 0, last: null, late: [] }, navWatch: { pendingUrl: null, frames: 0, abortedAt: 0 }, docResponses: []
+    downloads: { count: 0, last: null, late: [] }, navWatch: { pendingUrl: null, frames: 0, abortedAt: 0 }, docResponses: [], since
   }
 }
 

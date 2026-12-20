@@ -458,7 +458,7 @@ function object(mut w: Walk, schema: json.Value, v: json.Value, path: string, sh
     }
     if (closed) {
       w.lines.push(prompts.toolErrorUnexpected(key, standIn(w.tool, key)))
-    } else if (item != null) {
+    } else {
       out.set(key, item)
     }
   }
