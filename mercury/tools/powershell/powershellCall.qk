@@ -260,12 +260,7 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   let spilled = false
   try {
     if (size > cap) {
-      const tail = max(4096, cap * (100 - outputLimits.OUTPUT_HEAD_SHARE) / 100)
-      let o = cutOutput.options(cap, outputLimits.OUTPUT_HEAD_SHARE)
-      o.noun = "output"
-      o.path = p.output
-      o.totalBytes = size
-      text = cutOutput.cutFileHeadAndTail(files.part(p.output, 0, cap), files.part(p.output, size - tail, tail), o).text
+      text = outputLimits.spillPreview(p.output, size, cap)
       spilled = true
     } else if (size > 0) {
       text = files.read(p.output)

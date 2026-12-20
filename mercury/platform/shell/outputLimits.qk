@@ -31,3 +31,12 @@ function resolveOutputBudget(requested: int | null): OutputBudget uses shell {
   }
   return { effective: requested, requested, clampedTo: "" }
 }
+
+function spillPreview(path: string, size: int, cap: int): string uses files fails NotFound | Denied {
+  const tail = min(size, max(4096, cap * (100 - OUTPUT_HEAD_SHARE) / 100))
+  let o = cutOutput.options(cap, OUTPUT_HEAD_SHARE)
+  o.noun = "output"
+  o.path = path
+  o.totalBytes = size
+  return cutOutput.cutFileHeadAndTail(files.part(path, 0, cap), files.part(path, size - tail, tail), o).text
+}
