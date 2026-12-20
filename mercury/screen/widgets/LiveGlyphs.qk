@@ -19,13 +19,6 @@ function AttentionPulse(text: string, active: bool, bold: bool, g: Glyphs): stri
   return style.paint(text, { ...color.ink(shade), bold })
 }
 
-function ReadyBreath(deep: int, to: int, text: string, active: bool, dim: bool, g: Glyphs): string {
-  const tick = liveGlyphs.glyphTickMs(g.level, liveGlyphs.READY_TICK_MS)
-  const animate = active && !g.reducedMotion && !g.typing && tick != null
-  const shade = animate ? themeTheme.lerpHex(deep, to, liveGlyphs.readyBucket(sampled(g.now, tick ?? liveGlyphs.READY_TICK_MS)) * 100 / liveGlyphs.READY_BUCKETS) : to
-  return style.paint(text, dim ? ThemedText.dim() : color.ink(shade))
-}
-
 function TwinkleSpark(hue: int, active: bool, g: Glyphs): string {
   const tick = liveGlyphs.glyphTickMs(g.level, liveGlyphs.TWINKLE_TICK_MS)
   const animate = active && !g.reducedMotion && !g.typing && tick != null
