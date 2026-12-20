@@ -13,7 +13,7 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
     if (carriesImage(request.history)) {
       compatProbe.refreshCompatModelImageReading(request.model)
     }
-    return compatCallModel.admit(target, request, now)
+    return compatCallModel.admit(target, request, now, show)
   }
   if (target.family == "local" && target.port == 0) {
     return localCallModel.admit(target, request, now, show)

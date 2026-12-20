@@ -192,6 +192,11 @@ function refreshCompatCatalogues(force: bool, name: string | null, now: int) use
     }
     const id = identity(endpoint)
     const held = cached(id)
+    const sleeping = wake.sleepingHostReading(endpoint)
+    if (sleeping != null) {
+      if (held == null) remember(id, catalogueOf(sleeping, now, now, null))
+      continue
+    }
     if (!force && held != null && now - held.attemptedAtMs < STALE_MS) {
       continue
     }
@@ -280,15 +285,16 @@ function namedCompatModelOptions(now: int): modelOptions.ModelOption[] uses file
     }
     const error = snapshot?.error
     const unlisted = (endpoint.builtIn ?? false) && error != null && models.length > 0 ? `${hostOf(endpoint.baseUrl)} did not list its models (${error}); these come with Mercury` : null
-    const unavailable = error != null && unlisted == null
+    const boxNotice = boxService.boxEndpointNotice(endpoint.name, endpoint.baseUrl, error != null && error != "")
+    const unavailable = (error != null && unlisted == null) || compatEndpointPodTerminated(endpoint)
     if (models.length == 0 || unavailable) {
-      const words = compatCatalogueStatusWords(endpoint)
+      const words = boxNotice ?? compatCatalogueStatusWords(endpoint)
       out.push({ value: `__mercury_connect__:compat/${endpoint.name}`, label: words, group, description: words })
       continue
     }
     const keyed = keyText(endpoint.name) != null
     for (const id of models) {
-      out.push({ value: `compat/${endpoint.name}/${id}`, label: id, description: unlisted ?? (keyed ? "" : "no key (local/auth-free endpoint)"), group })
+      out.push({ value: `compat/${endpoint.name}/${id}`, label: id, description: unlisted ?? (keyed ? "" : "no key (local/auth-free endpoint)"), group, unavailable: boxNotice })
     }
   }
   return out

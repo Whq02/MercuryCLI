@@ -296,7 +296,7 @@ src/models/roads/catalogueOnDemand.ts -> mercury/models/roads/catalogueOnDemand.
 src/models/roads/modelRegistry.ts -> mercury/models/roads/modelRegistry.qk (the providers half; resolve/listAvailable ride modelOptions)
 src/models/roads/providerAdapter.ts -> skipped (26 adapters folded into laneRoads.qk and modelRegistry.qk)
 src/models/roads/signInRefusal.ts -> mercury/models/roads/signInRefusal.qk
-src/models/roads/openaicompat/compatAccounts.ts -> mercury/models/roads/openaicompat/compatAccounts.qk (NotYet inside: compatCatalogue's listed ids; a rented machine's words wait on hosting/store)
+src/models/roads/openaicompat/compatAccounts.ts -> mercury/models/roads/openaicompat/compatAccounts.qk (endpoint ownership, host rental prices and stopped-box refusal)
 src/models/sign-in/slot/store.ts -> mercury/models/sign-in/slot/slotStore.qk (the token in the secrets store, the facts in .signin-<id>-auth.json)
 src/models/sign-in/slot/switch.ts -> mercury/models/sign-in/slot/slotStore.qk
 src/models/catalogue/modelFamilies.ts -> mercury/models/catalogue/modelFamilies.qk
@@ -467,8 +467,8 @@ src/models/roads/gemini/geminiRedirect.ts -> mercury/models/roads/gemini/geminiR
 src/models/sign-in/gemini-connect/geminiConnectGuide.ts -> mercury/models/sign-in/gemini-connect/geminiConnectGuide.qk (the AI Ultra rows wait with geminiAiPlan; the plan's active quota words wait for the plan's usage reader)
 src/models/sign-in/gemini-connect/clientSteps.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: step 5's client id and secret, the browser wait)
 src/models/sign-in/flow-cards/GeminiConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the rows, the plan's terms gate, the key leg, the six steps; the agy row waits for agyConnectRow)
-src/models/roads/openaicompat/compatCallModel.ts -> mercury/models/roads/openaicompat/compatCallModel.qk (the rented-machine branches and the self-hosted liveness wait wait on hosting and the stream's silence watch)
-src/models/roads/openaicompat/compatCatalogue.ts -> mercury/models/roads/openaicompat/compatCatalogue.qk (a rented machine's sleeping reading and the box notice wait on hosting)
+src/models/roads/openaicompat/compatCallModel.ts -> mercury/models/roads/openaicompat/compatCallModel.qk (host wake before sending; self-hosted stream liveness remains on the stream silence watch)
+src/models/roads/openaicompat/compatCatalogue.ts -> mercury/models/roads/openaicompat/compatCatalogue.qk (sleeping rentals use the saved recipe; stopped boxes and ended rentals report their status)
 src/models/roads/openaicompat/compatProbe.ts -> mercury/models/roads/openaicompat/compatProbe.qk (self-hosted slot and health reads use the request’s endpoint, headers, model and pinned slot)
 src/models/roads/openaicompat/compatEffort.ts -> mercury/models/roads/openaicompat/compatEffort.qk
 src/models/roads/openaicompat/hostRequest.ts -> mercury/models/roads/openaicompat/hostRequest.qk

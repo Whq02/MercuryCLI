@@ -258,6 +258,14 @@ function accountOfKey(endpoint: compatEndpoints.CompatEndpoint, key: CompatKey |
   if ((endpoint.builtIn ?? false) || providerKeyCommand.configuredProviderKeyCommand(`compat:${endpoint.name}`) != null) {
     return null
   }
+  const pod = endpoint.hostPodId
+  if (pod != null && pod != "") {
+    const record = hostStore.readHostRecord(pod) catch { null }
+    if (record != null) {
+      const machine = llmhostWords.hostMachineName(record.vendor ?? "runpod", record.id)
+      return { kind: "keyless", label: `${endpoint.label} \u{2014} ${machine} \u{b7} ${record.price.toFixed(2)}/hr (no key)` }
+    }
+  }
   return { kind: "keyless", label: `${endpoint.label} \u{2014} no key (local/auth-free endpoint)` }
 }
 
@@ -366,6 +374,8 @@ function compatModelRefusal(model: string): string | null uses files, shell, clo
     }
     return `Model '${model}' has no configured endpoint in compatProvider; mercury://models lists the available endpoint models.`
   }
+  const notice = boxService.boxEndpointNotice(resolved.endpoint.name, resolved.endpoint.baseUrl, false)
+  if (notice != null) return notice
   if (!resolved.endpoint.named) {
     return null
   }

@@ -75,7 +75,7 @@ function hostWaking(endpoint: compatEndpoints.CompatEndpoint, key: string | null
   }
 }
 
-function hostAwake(endpoint: compatEndpoints.CompatEndpoint, key: string | null, waking: HostWaking, stopped: () => bool): bool uses network, clock {
+function hostAwake(endpoint: compatEndpoints.CompatEndpoint, key: string | null, waking: HostWaking, stopped: () => bool uses screen): bool uses network, clock, screen {
   const until = waking.wait.sinceMs + waking.wait.budgetMs
   while (!stopped()) {
     const answer = answerOf(endpoint, key)

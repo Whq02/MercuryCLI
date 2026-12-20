@@ -54,10 +54,10 @@ function engineLoading(wire: string, now: int): EngineLoading | null uses files,
   return null
 }
 
-function reportLoading(loading: EngineLoading) uses screen {
-  runnerRows.loading(loading.model, 1, loading.sinceMs, loading.budgetMs, 0, false, 0, loading.sinceMs, false)
+function reportLoading(model: string, sinceMs: int, budgetMs: int) uses screen {
+  runnerRows.loading(model, 1, sinceMs, budgetMs, 0, false, 0, sinceMs, false)
   if (!runnerPorts.state().wire) {
-    const line = streamIdleBudget.loadingDeadlineLine({ kind: "first-byte", cold: false, promptTokens: 0, model: loading.model, budgetMs: loading.budgetMs, sinceMs: loading.sinceMs, attempt: 1, phase: "loading" })
+    const line = streamIdleBudget.loadingDeadlineLine({ kind: "first-byte", cold: false, promptTokens: 0, model: model, budgetMs: budgetMs, sinceMs: sinceMs, attempt: 1, phase: "loading" })
     if (line != null) screen.error(line)
   }
 }

@@ -94,7 +94,7 @@ function seatOf(request: dialog.Request): string | null {
   return seat == "" || seat == crew.LEAD ? null : seat
 }
 
-function admit(target: route.Target, request: dialog.Request, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
+door function admit(target: route.Target, request: dialog.Request, now: int, show: bool): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
   const model = `${idSpaces.COMPAT_MODEL_PREFIX}${target.model}`
   const modelId = engineModel.normalizeModelStringForAPI(model)
   const resolved = compatAccounts.compatModelEndpoint(model) catch (e: compatEndpoints.CompatSettingsError) {
@@ -159,6 +159,17 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
     words.push("replay")
   }
   let idSlot: int | null = null
+  if (road.endpoint.hostPodId != null) {
+    const waking = wake.hostWaking(road.endpoint, key.key)
+    if (waking != null) {
+      const publish = show && request.oneShot != true && runnerRows.isArmed()
+      if (publish) engineLoading.reportLoading(waking.wait.model, waking.wait.sinceMs, waking.wait.budgetMs)
+      const awake = wake.hostAwake(road.endpoint, key.key, waking, () => withRetry.stopped(request))
+      if (publish) runnerRows.waited(clock.now())
+      if (withRetry.stopped(request)) return { refusal: "", kind: "", target }
+      if (!awake) return refused(waking.lateWords, "server_error", target)
+    }
+  }
   if (road.dialect == "llamacpp") {
     const total = compatProbe.resolveLlamacppTotalSlots(road.endpoint, key.key, road.wireId)
     const seat = seatOf(request)
