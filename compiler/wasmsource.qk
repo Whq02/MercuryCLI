@@ -941,7 +941,12 @@ function step(mut g: Gen, mut c: Cursor) {
     const name = `l${index}`
     keep(g, name, -1)
     const value = pop(g)
-    assign(g, name, value, false)
+    const last = g.out.length - 1
+    if (value == slot(g.stack.length) && last >= 0 && g.targets[last] == value) {
+      g.targets[last] = name
+    } else {
+      assign(g, name, value, false)
+    }
     if (op == 34) {
       push(g, name, "", name)
     }
@@ -1042,19 +1047,19 @@ function numeric(mut g: Gen, op: int) {
   } else if (op == 71 || op == 82) {
     binary(g, "A != B", true)
   } else if (op == 72) {
-    binary(g, "(A ^ 2147483648) < (B ^ 2147483648)", true)
+    binary(g, "(A << 32) < (B << 32)", true)
   } else if (op == 73) {
     binary(g, "A < B", true)
   } else if (op == 74) {
-    binary(g, "(A ^ 2147483648) > (B ^ 2147483648)", true)
+    binary(g, "(A << 32) > (B << 32)", true)
   } else if (op == 75) {
     binary(g, "A > B", true)
   } else if (op == 76) {
-    binary(g, "(A ^ 2147483648) <= (B ^ 2147483648)", true)
+    binary(g, "(A << 32) <= (B << 32)", true)
   } else if (op == 77) {
     binary(g, "A <= B", true)
   } else if (op == 78) {
-    binary(g, "(A ^ 2147483648) >= (B ^ 2147483648)", true)
+    binary(g, "(A << 32) >= (B << 32)", true)
   } else if (op == 79) {
     binary(g, "A >= B", true)
   } else if (op == 83) {
