@@ -21,7 +21,17 @@ function composerInputBody(c: useComposerState.Composer, facts: useComposerState
       selected = [selected[0] >= at ? selected[0] + by : selected[0], selected[1] > at ? selected[1] + by : selected[1]]
     }
   }
-  const drawn = BaseTextInput.BaseTextInput(value, c.input.at, geometry.textColumns, geometry.maxVisibleLines, placeholder, BaseTextInput.argumentHintText(c.input.text, argumentHint), useMercuryTokens.tokens().accentSoft, focused, selected, highlights, ghosted)
+  const heard = ghosted == null && focused ? voiceSession.liveWords() : null
+  let cursor = c.input.at
+  if (heard != null && heard.confirmed + heard.tail != "") {
+    const kept = value + voiceSession.joint(value) + heard.confirmed + (heard.confirmed == "" || heard.tail == "" ? "" : " ")
+    if (cursor == value.length) {
+      cursor = kept.length + heard.tail.length
+    }
+    value = kept + heard.tail
+    ghosted = [kept.length, value.length]
+  }
+  const drawn = BaseTextInput.BaseTextInput(value, cursor, geometry.textColumns, geometry.maxVisibleLines, placeholder, BaseTextInput.argumentHintText(c.input.text, argumentHint), useMercuryTokens.tokens().accentSoft, focused, selected, highlights, ghosted)
   const indicator = ComposerModeIndicator.ComposerModeIndicator(c.mode, facts.busy, 2)
   let rows: string[] = []
   for (let i = 0; i < drawn.rows.length; i += 1) {

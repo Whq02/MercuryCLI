@@ -32,6 +32,7 @@ const BOUND_NAP = 250
 let snapshot: VoiceSnapshot = { enabled: false, phase: "idle", startedAt: null, backend: null, receipt: null }
 let receiptSeq = 0
 let active: Take | null = null
+let lastHeard: transcribe.LiveWords | null = null
 let lastStreamErrors: capture.CaptureStreamErrors | null = null
 let landed: string[] = []
 let cleanupArmed = false
@@ -160,10 +161,14 @@ door function takeLanded(): string[] {
   return words
 }
 
+function joint(draft: string): string {
+  return draft == "" || regex.test(TRAILING_SPACE, draft) ? "" : " "
+}
+
 function landedWords(draft: string): string {
   let text = draft
   for (const words of takeLanded()) {
-    text += (text == "" || regex.test(TRAILING_SPACE, text) ? "" : " ") + words
+    text += joint(text) + words
   }
   return text.slice(draft.length)
 }
@@ -219,6 +224,8 @@ function finishCapture(reason: "key" | "bound"): int uses files, shell, clock, r
 door function finishing(reason: "key" | "bound") uses files, shell, clock, random, screen {
   const before = current()
   if (before.phase != "recording") { return }
+  const take = activeTake()
+  lastHeard = take == null ? null : transcribe.liveWords(take.stream)
   publish(before.enabled, "transcribing", before.startedAt, before.backend)
   jobs.kept(spawn finishCapture(reason))
 }
@@ -304,6 +311,7 @@ function dropPreroll() uses files, shell, clock {
 }
 
 door function liveWords(): transcribe.LiveWords | null {
+  if (snapshot.phase == "transcribing") { return lastHeard }
   const take = active
   if (take == null || snapshot.phase != "recording") { return null }
   return transcribe.liveWords(take.stream)
