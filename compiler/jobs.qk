@@ -431,6 +431,7 @@ function shift(word: int): int {
     case opcode.SHAPE:
     case opcode.FUNC:
     case opcode.LOAD:
+    case opcode.STACK:
     case opcode.ADDR:
     case opcode.DUP:
       return 1

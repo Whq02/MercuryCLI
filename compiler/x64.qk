@@ -287,7 +287,12 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
     out(a, 0x1e58948)
     dwarf.step(a, dwarf.REGISTER, 6, 0)
   }
-  stack(a, 8 * (f.argc - f.slots))
+  const size = 8 * (f.slots - f.argc)
+  if (target.system == "windows" && size >= 4096) {
+    windowsFrame(a, size)
+  } else {
+    stack(a, 0 - size)
+  }
   a.depth = 0
   for (const each of f.locals) {
     if (each.slot >= f.argc) { store(a, cell(IMM, 0), slot(a, f, each.slot), false) }
@@ -1030,6 +1035,18 @@ function memory(mut a: schema.Code, reg: int, base: int, disp: int) {
     a.stage.push(0x24)
   }
   imm(a, disp, mode == 0x40 ? 1 : mode == 0x80 ? 4 : 0)
+}
+
+function windowsFrame(mut a: schema.Code, size: int) {
+  pair(a, 0x18b, R11, RSP)
+  constant(a, RAX, size >> 12)
+  const loop = a.stage.length
+  immediate(a, 0x83, 0, cell(REG, R11), -4096)
+  move(a, 0x185, RAX, R11, 0)
+  out(a, 0x1c8ff)
+  out(a, 0x175)
+  imm(a, loop - a.stage.length - 1, 1)
+  move(a, 0x18d, RSP, R11, 0 - (size & 4095))
 }
 
 function stack(mut a: schema.Code, delta: int) {

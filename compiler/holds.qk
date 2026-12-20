@@ -422,6 +422,7 @@ function walk(p: schema.Piece): Walk {
       case opcode.DATA:
       case opcode.SHAPE:
       case opcode.FUNC:
+      case opcode.STACK:
       case opcode.ADDR:
         push(w, [], [])
       case opcode.LOAD:

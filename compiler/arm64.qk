@@ -271,7 +271,11 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
       word(a, 0x54000042)
       fixup(a, assembly.BRANCH26, assembly.named(a, "rt_fault.overflow"), 0x14000000)
     }
-    if (s.frame > 512) { stack(a, 0xd1000000, s.frame) }
+    if (target.system == "windows" && s.frame >= 4096) {
+      windowsFrame(a, s.frame)
+    } else if (s.frame > 512) {
+      stack(a, 0xd1000000, s.frame)
+    }
     word(a, (s.frame > 512 ? 0xa90003e0 : 0xa98003e0 | ((((0 - s.frame) >> 3) & 0x7f) << 15)) | record(a, s))
     dwarf.step(a, dwarf.CFA, 31, s.frame)
     dwarf.step(a, dwarf.SAVED, 29, s.frame)
@@ -1194,6 +1198,17 @@ function point(mut a: schema.Code, reg: int, at: int) {
     move(a, reg, (at >> 5) << 3)
     word(a, 0x8b206000 | (reg << 16) | ((at & 31) << 5) | reg)
   }
+}
+
+function windowsFrame(mut a: schema.Code, size: int) {
+  word(a, 0x910003f0)
+  move(a, 17, size >> 12)
+  const loop = a.size
+  word(a, 0xd1400610)
+  word(a, 0xf940021f)
+  word(a, 0xf1000631)
+  word(a, 0x54000001 | (((loop - a.size) >> 2 & 0x7ffff) << 5))
+  word(a, 0xd100021f | ((size & 4095) << 10))
 }
 
 function stack(mut a: schema.Code, base: int, size: int) {

@@ -159,7 +159,11 @@ function unfold(mut t: schema.Tree, b: schema.Table, name: string, scheduled: bo
       n = key
       text = ""
     }
-    ilist.op(p, code, n, scheduled ? jobs.target(code, text) : text)
+    if (code == opcode.STACK) {
+      emitcall.storage(p, t.target.chip, n)
+    } else {
+      ilist.op(p, code, n, scheduled ? jobs.target(code, text) : text)
+    }
   }
   return p
 }

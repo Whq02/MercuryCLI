@@ -61,11 +61,11 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const target = t.nodes[id].target
   if (target == builtin.STACK_BYTES) {
     const bytes = emitexpr.integer(t.nodes[kids[1]].text)
-    const arm = t.target.chip == "arm64"
-    const stride = arm ? 16 : 8
-    const first = p.slots
-    p.slots += (bytes + stride - 1) / stride
-    ilist.address(p, arm ? first : p.slots - 1)
+    if (t.catalog == "") {
+      ilist.op(p, opcode.STACK, bytes, "")
+    } else {
+      storage(p, t.target.chip, bytes)
+    }
     ilist.number(p, bytes + 8)
     ilist.call(p, "rt_heap.clear", 2)
   } else if (target == builtin.LITERAL) {
@@ -153,4 +153,12 @@ function check(t: schema.Tree, mut p: schema.Piece, fn: int, handler: int) {
   if (ast.isDoor(t, fn) || t.nodes[fn].kids.length > 4 || t.nodes[t.nodes[fn].kids[2]].kids.length > 0) {
     ilist.check(p, handler)
   }
+}
+
+function storage(mut p: schema.Piece, chip: string, bytes: int) {
+  const arm = chip == "arm64"
+  const stride = arm ? 16 : 8
+  const first = p.slots
+  p.slots += (bytes + stride - 1) / stride
+  ilist.address(p, arm ? first : p.slots - 1)
 }
