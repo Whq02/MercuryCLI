@@ -385,7 +385,7 @@ type MirrorSource = { face: SessionMirror.Mirror, fold: SessionMirror.Fold, rece
 
 type BoardPane = { rows: string[], scroll: int, source?: MirrorSource }
 
-function mirrorRows(mut b: Board, sel: contracts.ConcourseRowV1 | null, rows: contracts.ConcourseRowV1[], paneRows: int, paneWidth: int, now: int, t: mercuryTokens.Tokens): BoardPane uses files, shell, clock, random, screen {
+function mirrorRows(mut b: Board, sel: contracts.ConcourseRowV1 | null, rows: contracts.ConcourseRowV1[], paneRows: int, paneWidth: int, now: int, t: mercuryTokens.Tokens, bare: bool = false): BoardPane uses files, shell, clock, random, screen {
   const anySessions = rows.length > 0 || b.snapshot.counts.live > 0
   if (!anySessions) {
     let art: string[] = []
@@ -433,12 +433,12 @@ function mirrorRows(mut b: Board, sel: contracts.ConcourseRowV1 | null, rows: co
   }
   const fold = SessionMirror.readFold(sel.sessionId, workspace, b.fold)
   b.fold = fold
-  const drawn = mirrorOf(b, sel, workspace, fold, paneRows, paneWidth, b.region == "live", b.hover == "mirror-enter", b.controlNotes.get("board:open"), b.mirrorScroll, b.mirrorScroll > 0 ? max(0, fold.history.length - b.mirrorSeen) : 0, now, t)
+  const drawn = mirrorOf(b, sel, workspace, fold, paneRows, paneWidth, b.region == "live", b.hover == "mirror-enter", b.controlNotes.get("board:open"), b.mirrorScroll, b.mirrorScroll > 0 ? max(0, fold.history.length - b.mirrorSeen) : 0, now, t, bare)
   b.mirrorScroll = drawn.scroll
   return drawn
 }
 
-function mirrorOf(b: Board, sel: contracts.ConcourseRowV1, workspace: string, fold: SessionMirror.Fold, paneRows: int, paneWidth: int, focused: bool, hover: bool, note: contracts.ControlNote | null, scroll: int, newSince: int, now: int, t: mercuryTokens.Tokens): BoardPane uses files, shell, clock, random, screen {
+function mirrorOf(b: Board, sel: contracts.ConcourseRowV1, workspace: string, fold: SessionMirror.Fold, paneRows: int, paneWidth: int, focused: bool, hover: bool, note: contracts.ControlNote | null, scroll: int, newSince: int, now: int, t: mercuryTokens.Tokens, bare: bool = false): BoardPane uses files, shell, clock, random, screen {
   const store = sessionStoragePortable.getProjectDir(workspace)
   let receipts: sessionReceipts.SessionReceiptEntry[] = []
   if (store != null) {
@@ -469,7 +469,7 @@ function mirrorOf(b: Board, sel: contracts.ConcourseRowV1, workspace: string, fo
     state: sel.state,
     nowLabel: sel.nowLabel,
     nowLive: sel.nowLive == true,
-    bare: false,
+    bare,
     liveTailLine: null,
     scroll,
     newSince
@@ -652,7 +652,7 @@ function paintCompact(mut b: Board, rows: contracts.ConcourseRowV1[], cols: int,
   }
   const geo = compactBoard.compactConcourseGeometry(cols, termRows, rows.length, !b.reduced, b.reduced ? 0 : max(1, draftRowsFor(b)))
   const sel = selectedRow(b, rows)
-  const drawn = catch mirrorRows(b, sel, rows, max(0, geo.mirrorRows), max(0, geo.live.inner - 2), now, t)
+  const drawn = catch mirrorRows(b, sel, rows, max(0, geo.mirrorRows), max(0, geo.live.inner - 2), now, t, true)
   const gate = liveComposerGate(b, sel)
   const door = sel != null && sel.door != null
   let note: CompactConcourse.FootNote | null = null

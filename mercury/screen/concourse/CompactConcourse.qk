@@ -77,7 +77,7 @@ function listRows(c: Compact, single: bool, t: mercuryTokens.Tokens): string[] {
     const name = isSel ? color.bold(cells.name, t.textPrimary) : color.paint(cells.name, t.textSecondary)
     const tail = cells.state.length > 0 ? color.paint(` ${cells.state}`, ink) + color.paint(` ${cells.age} `, t.textInstruction) : ""
     const leftW = geo.list.inner - wrap.width(tail)
-    const left = glyphs.padTo(glyphs.truncateToWidth(color.paint(cells.lead.slice(0, 3), isSel ? (c.region == "list" ? t.info : t.textPrimary) : t.textMuted) + glyph + " " + name, leftW), leftW)
+    const left = glyphs.padTo(glyphs.truncateToWidth(color.paint(wrap.clip(cells.lead, 3, ""), isSel ? (c.region == "list" ? t.info : t.textPrimary) : t.textMuted) + glyph + " " + name, leftW), leftW)
     out.push(InteractiveRow.InteractiveRow([left + tail], geo.list.inner, { ...InteractiveRow.row(isSel, false), focused: c.region == "list" }, `row:${r.sessionId}`, t)[0])
   }
   if (win.moreRow > 0) {
