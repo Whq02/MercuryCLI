@@ -20,8 +20,25 @@ function hasPrimaryProjectFile(conventions: instructionContracts.InstructionConv
   return conventions.some(convention => !convention.fallback && dirs.some(dir => projectGuidesAt(convention, dir).length > 0))
 }
 
+cache(4) let homes: Map<string, string> = new Map()
+
+door function resolvedHome(home: string): string | null {
+  return homes.get(home)
+}
+
+door function keepHome(home: string, resolved: string) {
+  homes.set(home, resolved)
+}
+
 function folderSources(start: string): Own uses files, shell {
-  return { start, home: fsOperations.safeResolvePath(filesPath.homedir()).resolvedPath }
+  const home = filesPath.homedir()
+  const known = resolvedHome(home)
+  if (known != null) {
+    return { start, home: known }
+  }
+  const resolved = fsOperations.safeResolvePath(home).resolvedPath
+  keepHome(home, resolved)
+  return { start, home: resolved }
 }
 
 function reachOf(own: Own, convention: instructionContracts.InstructionConvention, dir: string): string uses files {
