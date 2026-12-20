@@ -104,6 +104,8 @@ function fits(node: json.Value, value: json.Value): bool {
   return declared == got
 }
 
+const CONTINUING = ["unrecognized_keys", "invalid_format", "too_small", "too_big", "custom"]
+
 function check(node: json.Value, value: json.Value, path: string[], mut issues: Issue[]) {
   if (node == null || node.kind != "map") {
     return
@@ -114,6 +116,7 @@ function check(node: json.Value, value: json.Value, path: string[], mut issues: 
   const anyOf = field(node, "anyOf")
   if (anyOf != null && anyOf.kind == "list") {
     let branches: Issue[] = []
+    let continuing: Issue[][] = []
     for (const branch of anyOf.list) {
       let found: Issue[] = []
       check(branch, value, path, found)
@@ -121,6 +124,15 @@ function check(node: json.Value, value: json.Value, path: string[], mut issues: 
         return
       }
       branches.push(found[0])
+      if (found.every(one => CONTINUING.includes(one.code))) {
+        continuing.push(found)
+      }
+    }
+    if (continuing.length == 1) {
+      for (const one of continuing[0]) {
+        issues.push(one)
+      }
+      return
     }
     let union = issue("invalid_union", path, "Invalid input")
     union.branches = branches
