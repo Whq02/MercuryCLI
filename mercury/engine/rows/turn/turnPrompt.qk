@@ -16,6 +16,10 @@ door function asked(): Given {
   return given
 }
 
+door function codeModeRefused() {
+  given.codeMode = false
+}
+
 door function settle(next: Briefs) {
   settled = next
 }
@@ -91,7 +95,7 @@ function settleSessionBriefs(record: string, history: dialog.Turn[], folded: boo
       codeMode.saveCodeModeSwitch(record, true)
     } else {
       warning = begun ? prompts.CODE_MODE_FLAG_BEGUN : prompts.codeModeFlagNotOn(permissionMode.permissionModeTitle(mode))
-      gave({ ...flags, codeMode: false })
+      codeModeRefused()
     }
   }
   settle({ custom: brief ?? (flags.defaultBrief ? null : kept.brief), append: appended(flags.host, briefAdd ?? kept.briefAdd) })

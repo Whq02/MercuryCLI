@@ -161,6 +161,13 @@ door function invite(next: Opening | null) {
   opening = next
 }
 
+door function invitationPaired(setup: string, device: string) {
+  const held = opening
+  if (held != null && held.setup == setup) {
+    opening = { ...held, paired: true, device }
+  }
+}
+
 door function wrongCode(): bool {
   const was = opening
   if (was == null) {
@@ -445,7 +452,7 @@ function pairRoute(asked: requests.Asked, body: string): listener.Answer uses fi
   const folder = door.folderOf()
   const known = pairedNode(who)
   if (known != null) {
-    invite({ ...attempt, paired: true, device: known.device })
+    invitationPaired(attempt.setup, known.device)
     return requests.bare(204)
   }
   const paired = saved().some(phone => phone.device == requested) ? oauthLifecycle.uuid(random.bytes(16)) : requested
@@ -458,7 +465,7 @@ function pairRoute(asked: requests.Asked, body: string): listener.Answer uses fi
   } catch (e: phoneState.Unwritten) {
     return requests.bare(500)
   }
-  invite({ ...attempt, paired: true, device: paired })
+  invitationPaired(attempt.setup, paired)
   door.phonesPaired(phoneCount())
   return requests.sent(204, null, [["Set-Cookie", `${cookieName(asked.via)}=${secret}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict${asked.via == "serve" ? "; Secure" : ""}`]])
 }

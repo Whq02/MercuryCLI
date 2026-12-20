@@ -51,26 +51,33 @@ door function known(dir: string): Map<string, connectorTypes.UsageFactsV1> {
   return facts
 }
 
-door function keepKnown(next: Map<string, connectorTypes.UsageFactsV1>) {
-  facts = next
+door function unknownOf(dir: string, names: string[]): string[] {
+  if (factsDir != dir) {
+    factsDir = dir
+    facts = new Map()
+  }
+  for (const session of facts.keys()) {
+    if (!names.includes(session)) facts.delete(session)
+  }
+  return names.filter(session => !facts.has(session))
+}
+
+door function learned(dir: string, session: string, usage: connectorTypes.UsageFactsV1) {
+  if (factsDir == dir) {
+    facts.set(session, usage)
+  }
 }
 
 function factsOfThisHome(daemonDir: string): connectorTypes.UsageFactsV1[] uses files, shell {
-  let held = known(daemonDir)
   let names: string[] = []
   for (const entry of record.listed(seatProjections.sessionFactsDir(daemonDir))) {
     if (entry.name.endsWith(".json")) names.push(entry.name.slice(0, entry.name.length - 5))
   }
-  for (const session of held.keys()) {
-    if (!names.includes(session)) held.delete(session)
-  }
-  for (const session of names) {
-    if (held.has(session)) continue
+  for (const session of unknownOf(daemonDir, names)) {
     const read = seatProjections.readSessionFacts(session, daemonDir)
-    if (read != null) held.set(session, read.usage)
+    if (read != null) learned(daemonDir, session, read.usage)
   }
-  keepKnown(held)
-  return held.values()
+  return known(daemonDir).values()
 }
 
 door function historyKept(now: int, rows: usageHistory.UsageObservation[] | null): usageHistory.UsageObservation[] {

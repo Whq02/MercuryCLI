@@ -80,8 +80,13 @@ door function current(prep: Preparation): bool {
   return now != null && now.token == prep.token && now.revision == prep.revision && runner.revision == prep.revision
 }
 
-door function markReady(prep: Preparation) {
-  runner.preparation = { token: prep.token, revision: prep.revision, ready: true }
+door function markReady(token: string, revision: int): bool {
+  const now = runner.preparation
+  if (now == null || now.token != token || now.revision != revision || runner.revision != revision) {
+    return false
+  }
+  runner.preparation = { token, revision, ready: true }
+  return true
 }
 
 door function commitWith(token: string) {
@@ -143,8 +148,7 @@ function request(request: QuiescenceRequest, refusal: (() => string | null uses 
     return refusedAnswer(token, after)
   }
   if (action == "prepare") {
-    markReady(prep)
-    return answered(token, "prepared")
+    return markReady(prep.token, prep.revision) ? answered(token, "prepared") : refusedAnswer(token, "new activity invalidated preparation")
   }
   commitWith(token)
   return answered(token, "committed")

@@ -36,6 +36,13 @@ door function setLifetime(key: string, lifetime: LaneLifetime) {
   lifetimes.set(key, lifetime)
 }
 
+door function leasesGranted(key: string, strict: bool, untilSettled: bool) {
+  const held = lifetimes.get(key)
+  if (held != null) {
+    lifetimes.set(key, { ...held, strict, untilSettled })
+  }
+}
+
 door function nextRun(): int {
   runs += 1
   return runs
@@ -606,8 +613,7 @@ function grantLaunchLeases(agentId: string, root: string, leases: string[] | nul
     const holding = conflict.holder.seat
     return { ok: false, strict, leases: [], conflict, message: `the launch's leases were not granted: ${taken.message}${holding == null || holding == "" ? "" : `, seated as ${holding}`}. Launch with other paths, or have that holder release them or hand them over (lease_release, lease_transfer)` }
   }
-  const now = lifetimeOf(key) ?? lifetime
-  setLifetime(key, { ...now, strict, untilSettled })
+  leasesGranted(key, strict, untilSettled)
   return { ok: true, strict, leases: taken.leases, message: "" }
 }
 
