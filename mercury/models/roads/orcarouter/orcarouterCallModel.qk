@@ -42,10 +42,10 @@ function orcarouterServed(headers: Map<string, string>): string | null {
 function orcarouterRefault(fault: dialog.Fault, _headers: Map<string, string>, _started: bool): dialog.Fault {
   const code = (fault.code ?? "").toLowerCase()
   if (code == "api-insufficient_user_quota") {
-    return { ...fault, kind: "billing", retryable: false, retryMs: -1 }
+    return { ...fault, kind: "billing", classification: "billing_error", retryable: false, retryMs: -1 }
   }
   if (fault.status == 403 || POLICY_CODES.includes(code) || code.startsWith("api-byok_") || code.startsWith("api-byok:")) {
-    return { ...fault, kind: "bad_request", retryable: false, retryMs: -1 }
+    return { ...fault, kind: "bad_request", classification: "invalid_request", retryable: false, retryMs: -1 }
   }
   return fault
 }

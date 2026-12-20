@@ -382,14 +382,6 @@ function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy, recov
   if (fault.code == null) {
     return fault
   }
-  if (target.family == "orcarouter" && fault.code == "api-insufficient_user_quota") {
-    const said = fault.said ?? fault.message
-    return { ...fault, kind: "billing", retryable: false, message: `OrcaRouter reports the account out of credit: ${said}` }
-  }
-  if (target.family == "orcarouter" && fault.kind == "bad_request") {
-    const said = fault.said ?? fault.message
-    return { ...fault, message: `OrcaRouter: ${said}${orcarouterCallModel.orcarouterPolicyFaultNote(fault)}` }
-  }
   if (target.family == "melious" && fault.code == "finish:blocked") return fault
   const wall = walled(target, fault, label, null, null, recovery, clock.now())
   if (wall != null) {
