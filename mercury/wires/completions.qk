@@ -381,9 +381,9 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
     state.served = model
     out.push(wirecore.event("served-model", -1, "", "", model))
   }
-  const error = wirecore.at(chunk, "error")
+  const error = wirecore.at(chunk, "error") ?? (e.event == "error" ? chunk : null)
   if (e.event == "error" || error != null) {
-    return failed(state, out, sort(error))
+    return failed(state, out, sort(error), error)
   }
   if (wirecore.number(wirecore.at(chunk, "base_resp"), "status_code") > 0) {
     return failed(state, out, "overloaded")
@@ -394,6 +394,7 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
     return out
   }
   let kind = ""
+  let reported: json.Value = null
   let terminated = ""
   for (const choice of wirecore.list(chunk, "choices")) {
     if (wirecore.number(choice, "index") > 0) {
@@ -423,6 +424,7 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
     const problem = wirecore.at(choice, "error")
     const reason = wirecore.text(choice, "finish_reason")
     if (problem != null) {
+      reported = problem
       kind = sort(problem)
     } else if (family != "zai" && PROVIDER_TERMINATIONS.includes(reason)) {
       terminated = reason
@@ -445,7 +447,7 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
     state.done = true
     out.push({ ...wirecore.event("error", -1, "", "", ""), fault: fault })
   } else if (kind != "") {
-    failed(state, out, kind)
+    failed(state, out, kind, reported)
     if (!strict && state.stop != "" && state.stop != "error") {
       out.push(wirecore.event("stop", -1, "", "", state.stop))
     }
@@ -826,7 +828,7 @@ function sort(error: json.Value): string {
     case "project_spend_limit_exceeded":
     case "api_key_spend_limit_exceeded":
     case "organization_usage_limit_exceeded":
-      return "auth"
+      return "billing"
   }
   switch (wirecore.text(error, "type")) {
     case "invalid_request_error":
@@ -836,10 +838,9 @@ function sort(error: json.Value): string {
     case "rate_limit_exceeded":
       return "rate_limit"
     case "quote_exceeded":
-      return "billing"
     case "insufficient_quota":
     case "billing_error":
-      return "auth"
+      return "billing"
   }
   const word = wirecore.text(error, "code")
   const parsed = word.length == 3 ? parseInt(word) : null
@@ -847,7 +848,10 @@ function sort(error: json.Value): string {
   if (status == 429) {
     return "rate_limit"
   }
-  if (status == 401 || status == 402 || status == 403) {
+  if (status == 402) {
+    return "billing"
+  }
+  if (status == 401 || status == 403) {
     return "auth"
   }
   if (status == 413) {
@@ -856,9 +860,23 @@ function sort(error: json.Value): string {
   return status >= 400 && status < 500 && status != 408 ? "bad_request" : "overloaded"
 }
 
-function failed(mut state: Stream, mut out: dialog.Event[], kind: string): dialog.Event[] {
+function reportedFault(fault: dialog.Fault, error: json.Value): dialog.Fault {
+  if (error == null) {
+    return fault
+  }
+  const word = wirefault.vendorWord(error)
+  const number = wirecore.number(error, "code")
+  const said = error.kind == "string" ? error.string : wirecore.text(error, "message")
+  if (word == "" && number <= 0 && said == "") {
+    return fault
+  }
+  const code = number > 0 ? `api-${number}` : word != "" ? `api-${word}` : "api-error"
+  return { ...fault, code, said }
+}
+
+function failed(mut state: Stream, mut out: dialog.Event[], kind: string, error: json.Value = null): dialog.Event[] {
   flush(state, out)
-  const fault = wirecore.fault(kind, kind == "protocol" ? BROKEN : kind == "cut_off" ? CUT : FAILED)
+  const fault = reportedFault(wirecore.fault(kind, kind == "protocol" ? BROKEN : kind == "cut_off" ? CUT : FAILED), error)
   state.fault = fault
   state.done = true
   out.push({ ...wirecore.event("error", -1, "", "", ""), fault: fault })
@@ -935,7 +953,7 @@ function finite(mut state: Stream, text: string, family: string): dialog.Event[]
   }
   const error = wirecore.at(reply, "error")
   if (error != null) {
-    return failed(state, out, sort(error))
+    return failed(state, out, sort(error), error)
   }
   const choices = wirecore.list(reply, "choices")
   if (choices.length != 1) {
@@ -944,7 +962,7 @@ function finite(mut state: Stream, text: string, family: string): dialog.Event[]
   const choice = choices[0]
   const problem = wirecore.at(choice, "error")
   if (problem != null) {
-    return failed(state, out, sort(problem))
+    return failed(state, out, sort(problem), problem)
   }
   const message = wirecore.at(choice, "message")
   const reason = wirecore.text(choice, "finish_reason")
