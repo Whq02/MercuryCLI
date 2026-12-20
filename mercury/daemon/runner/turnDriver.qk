@@ -294,7 +294,7 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   commandQueue.holdQueuedWordsForTurnEnd(false)
 }
 
-function sessionRow(live: runnerPorts.Live) uses files, shell, clock, secrets {
+function sessionRow(live: runnerPorts.Live) uses files, shell, clock, secrets, random {
   const roster = tools.selection(live.selector, "")
   const offered = roster.tools.map(t => t.name)
   const withheld = roster.withheld
@@ -302,7 +302,20 @@ function sessionRow(live: runnerPorts.Live) uses files, shell, clock, secrets {
   for (const entry of withheld) {
     toolsWithheld.push({ kind: "map", map: { tool: { kind: "string", string: entry.tool }, rule: { kind: "string", string: ruleReason.ruleSpelling(entry.rule.ruleValue) }, source: { kind: "string", string: prompts.ruleSourceWords(entry.rule.source) } } })
   }
-  runnerRows.opened(live.sessionId, { version: product.MERCURY_VERSION, build: artifactIdentity.runningBuildTree() ?? "", resumeOf: live.resumeOf, cwd: processState.getOriginalCwd(), model: live.selector, mode: live.mode, tools: offered, mcpServers: [], commands: [], agents: [], skills: [], extensions: [], toolsWithheld }, clock.now())
+  const cwd = processState.getOriginalCwd()
+  const commandNames = flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1" ? [] : commands.headlessCommands(cwd).map(command => command.name)
+  const skillNames = loadSkillsDir.slashCommandToolSkills(cwd).map(skill => skill.name)
+  const agentTypes = loadAgentsDir.getAgentDefinitionsWithOverrides(cwd, processState.getIsNonInteractiveSession()).activeAgents.map(agent => agent.agentType)
+  mcpClient.awaitLaunch()
+  let mcpServers: json.Value[] = []
+  for (const conn of mcpClient.connections()) {
+    mcpServers.push({ kind: "map", map: { name: { kind: "string", string: conn.name }, status: { kind: "string", string: conn.type } } })
+  }
+  let extensions: json.Value[] = []
+  for (const ext of extensionBoot.ensureExtensionsLoaded().active) {
+    extensions.push({ kind: "map", map: { name: { kind: "string", string: wirecore.text(ext.manifest, "name") }, path: { kind: "string", string: ext.root }, id: { kind: "string", string: ext.entry.id } } })
+  }
+  runnerRows.opened(live.sessionId, { version: product.MERCURY_VERSION, build: artifactIdentity.runningBuildTree() ?? "", resumeOf: live.resumeOf, cwd, model: live.selector, mode: live.mode, tools: offered, mcpServers, commands: commandNames, agents: agentTypes, skills: skillNames, extensions, toolsWithheld }, clock.now())
   for (const entry of withheld) {
     runnerRows.noticed("warning", ruleReason.withheldByRuleWords(entry.tool, entry.rule), vocabulary.TOOL_WITHHELD_CODE, clock.now())
   }
