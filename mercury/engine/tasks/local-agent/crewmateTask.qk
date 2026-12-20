@@ -34,6 +34,7 @@ function summaryOf(n: Notification): string {
 }
 
 function enqueueCrewmateReceiptRow(taskId: string, summary: string, status: string) uses files, shell, random, clock {
+  crew.landOutput(taskId)
   crew.notify(systemNotice.task(`<task-notification>\n${crewFrames.crewElement("task-id", taskId)}\n${crewFrames.crewElement("output-file", diskOutput.getTaskOutputPath(taskId))}\n${crewFrames.crewElement("status", status)}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(summary))}\n</task-notification>`), clock.now())
 }
 
