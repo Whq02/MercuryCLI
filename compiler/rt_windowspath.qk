@@ -45,7 +45,7 @@ const MISSING = -2
 const REFUSED = -13
 const NOT_FOLDER = -20
 
-function enroll(h: int, root: int): int {
+function enroll(h: int, root: text): int {
   if (rt_bytes.strlen(root + layout.TEXT) != load(root + layout.LENGTH)) {
     return MISSING
   }
@@ -53,15 +53,15 @@ function enroll(h: int, root: int): int {
   return fd < 0 ? fd : shut(fd, 0)
 }
 
-function record(h: int, path: int): int {
+function record(h: int, path: text): int {
   return opened(h, path, false)
 }
 
-function reader(h: int, path: int): int {
+function reader(h: int, path: text): int {
   return opened(h, path, true)
 }
 
-function opened(h: int, path: int, reading: bool): int {
+function opened(h: int, path: text, reading: bool): int {
   const block = rt_heap.scratch(h, BLOCK)
   const cut = base(path)
   const dir = parent(h, block, path, cut)
@@ -110,17 +110,17 @@ function opened(h: int, path: int, reading: bool): int {
   return fd
 }
 
-function released(h: int, fd: int): int {
+function released(h: int, fd: handle): int {
   const block = rt_heap.scratch(h, BLOCK)
   return describe(block, fd) ? rt_safeopen.unmark(load(guard(h) + MARKS), serial(block), index(block)) : 0
 }
 
-function listless(h: int, fd: int): bool {
+function listless(h: int, fd: handle): bool {
   const facts = rt_heap.scratch(h, 80)
   return (syscall(QUERY_VOLUME, fd, facts + 64, facts, 64, 5, 0) & 0xffffffff) < 0x80000000 && (load(facts) & 8) == 0
 }
 
-function discard(h: int, dir: int, name: int, length: int, volume: int, file: int) {
+function discard(h: int, dir: handle, name: block, length: int, volume: int, file: int) {
   const block = rt_heap.scratch(h, BLOCK)
   const fd = openAt(block, dir, name, length, 0x110080, 0x200060, 1)
   if (fd < 0) {
@@ -133,7 +133,7 @@ function discard(h: int, dir: int, name: int, length: int, volume: int, file: in
   rt_os.close(fd)
 }
 
-function journal(block: int, dir: int, name: int, length: int): int {
+function journal(block: block, dir: handle, name: block, length: int): int {
   const units = widen(block, name, length)
   if (units == 0) {
     return MISSING
@@ -146,11 +146,11 @@ function journal(block: int, dir: int, name: int, length: int): int {
   return load(block)
 }
 
-function matches(block: int, fd: int, made: bool): bool {
+function matches(block: block, fd: handle, made: bool): bool {
   return describe(block, fd) && (load(block + INFO) & 0x410) == 0 && (load(block + INFO + 40) & 0xffffffff) == 1 && (made || serial(block) == load(block + SEEN + 16) && index(block) == load(block + SEEN + 24))
 }
 
-function readIn(h: int, root: int, relative: int): int {
+function readIn(h: int, root: text, relative: text): int {
   const count = parts(relative)
   if (count <= 0) {
     return count == 0 ? REFUSED : count
@@ -179,13 +179,13 @@ function readIn(h: int, root: int, relative: int): int {
   return shut(fd, same(block, fd) && only(h, block, fd, folder) ? rt_files.unrecorded(h, fd) : REFUSED)
 }
 
-function only(h: int, block: int, fd: int, folder: int): bool {
+function only(h: int, block: block, fd: handle, folder: int): bool {
   const links = rt_heap.scratch(h, LINKS)
   const status = syscall(ASK, fd, block + STATUS, links, LINKS, 46, 0) & 0xffffffff
   return status < 0x80000000 && (load(links + 4) & 0xffffffff) == 1 && load(links + 16) == folder
 }
 
-function writeIn(h: int, root: int, relative: int, text: int, exclusive: bool): int {
+function writeIn(h: int, root: text, relative: text, text: text, exclusive: bool): int {
   const count = parts(relative)
   if (count <= 0) {
     return count == 0 ? REFUSED : count
@@ -208,7 +208,7 @@ function writeIn(h: int, root: int, relative: int, text: int, exclusive: bool): 
   return done
 }
 
-function listIn(h: int, root: int, relative: int): int {
+function listIn(h: int, root: text, relative: text): int {
   const count = parts(relative)
   if (count < 0) {
     return count
@@ -244,7 +244,7 @@ function listIn(h: int, root: int, relative: int): int {
   return error == 18 ? rt_fileops.pack(h, items, size) : REFUSED
 }
 
-function mkdirIn(h: int, root: int, relative: int): int {
+function mkdirIn(h: int, root: text, relative: text): int {
   const count = parts(relative)
   if (count <= 0) {
     return count == 0 ? REFUSED : count
@@ -263,7 +263,7 @@ function mkdirIn(h: int, root: int, relative: int): int {
   return child < 0 ? child : shut(child, outside(h, block, child) ? 0 : REFUSED)
 }
 
-function parts(relative: int): int {
+function parts(relative: text): int {
   const size = load(relative + layout.LENGTH)
   const text = relative + layout.TEXT
   let count = 0
@@ -284,7 +284,7 @@ function parts(relative: int): int {
   return count
 }
 
-function reserved(name: int, length: int): bool {
+function reserved(name: block, length: int): bool {
   let end = 0
   while (end < length && load8(name + end) != 46) {
     end += 1
@@ -309,11 +309,11 @@ function reserved(name: int, length: int): bool {
   return c == 0xc2 && (d == 0xb9 || d == 0xb2 || d == 0xb3)
 }
 
-function spells(at: int, code: int): bool {
+function spells(at: block, code: int): bool {
   return (load8(at) | 32) == code >> 16 && (load8(at + 1) | 32) == (code >> 8 & 0xff) && (load8(at + 2) | 32) == (code & 0xff)
 }
 
-function walk(h: int, block: int, root: int, relative: int, through: int, access: int): int {
+function walk(h: int, block: block, root: text, relative: text, through: int, access: int): int {
   if (rt_bytes.strlen(root + layout.TEXT) != load(root + layout.LENGTH)) {
     return MISSING
   }
@@ -334,7 +334,7 @@ function walk(h: int, block: int, root: int, relative: int, through: int, access
   return fd
 }
 
-function held(h: int, block: int, root: int, access: int): int {
+function held(h: int, block: block, root: text, access: int): int {
   const kept = guard(h)
   const admitted = load(kept) == 0 ? admit(h, block, kept, root) : 0
   if (admitted < 0) {
@@ -355,7 +355,7 @@ function guard(h: int): int {
   return load(h + layout.WORKSPACE)
 }
 
-function admit(h: int, block: int, kept: int, root: int): int {
+function admit(h: int, block: block, kept: block, root: text): int {
   const fd = rooted(h, block, root + layout.TEXT)
   if (fd < 0) {
     return fd
@@ -371,7 +371,7 @@ function admit(h: int, block: int, kept: int, root: int): int {
   return 0
 }
 
-function shelter(h: int, block: int, kept: int) {
+function shelter(h: int, block: block, kept: block) {
   const dir = vault(h)
   const store = dir <= 0 ? MISSING : rooted(h, block, dir + layout.TEXT)
   if (dir > 0) {
@@ -384,7 +384,7 @@ function shelter(h: int, block: int, kept: int) {
   }
 }
 
-function spelt(a: int, b: int): bool {
+function spelt(a: text, b: text): bool {
   const size = load(a + layout.LENGTH)
   return size == load(b + layout.LENGTH) && rt_bytes.compare(a + layout.TEXT, b + layout.TEXT, size) == 0
 }
@@ -394,7 +394,7 @@ function vault(h: int): int {
   return named == 0 ? rt_winstore.root(h) : rt_share.gain(named)
 }
 
-function outside(h: int, block: int, fd: int): bool {
+function outside(h: int, block: block, fd: handle): bool {
   const kept = guard(h)
   if (!describe(block, fd) || marked(h, serial(block), index(block)) || load(kept + VAULT) != 0 && serial(block) == load(kept + VAULT_SERIAL) && index(block) == load(kept + VAULT_INDEX)) {
     return false
@@ -416,7 +416,7 @@ function outside(h: int, block: int, fd: int): bool {
   return describe(block, fd) && (serial(block) != volume || index(block) != file)
 }
 
-function pin(h: int, folder: int): int {
+function pin(h: int, folder: handle): int {
   const kept = guard(h)
   const block = rt_heap.scratch(h, BLOCK)
   const pinned = load(kept + VAULT) != 0
@@ -454,7 +454,7 @@ function slash(byte: int): bool {
   return byte == 47 || byte == 92
 }
 
-function base(path: int): int {
+function base(path: text): int {
   const text = path + layout.TEXT
   const size = load(path + layout.LENGTH)
   let cut = size
@@ -464,20 +464,20 @@ function base(path: int): int {
   return cut == 0 && size > 2 && load8(text + 1) == 58 ? 2 : cut
 }
 
-function parent(h: int, block: int, path: int, cut: int): int {
+function parent(h: int, block: block, path: text, cut: int): int {
   const folder = rt_heap.scratch(h, cut + 2)
   store8(folder, 46)
   rt_bytes.copy(folder, path + layout.TEXT, cut)
   return rooted(h, block, folder)
 }
 
-function again(block: int, dir: int, access: int): int {
+function again(block: block, dir: handle, access: int): int {
   aim(block, dir, 0, 0x40)
   const status = syscall(CREATE, block, access, block + ATTRIBUTES, block + STATUS, 0, 0, 7, 1, 0x21, 0, 0) & 0xffffffff
   return status >= 0x80000000 ? word(status) : load(block)
 }
 
-function rooted(h: int, block: int, raw: int): int {
+function rooted(h: int, block: block, raw: block): int {
   const wide = rt_os.pathName(h, raw)
   if (wide == 0) return MISSING
   const fd = syscall(CREATE_FILE, wide, FOLDER, 7, 0, 3, 0x2000000, 0)
@@ -487,7 +487,7 @@ function rooted(h: int, block: int, raw: int): int {
   return describe(block, fd) && (load(block + INFO) & 0x10) != 0 ? fd : shut(fd, NOT_FOLDER)
 }
 
-function writable(h: int, block: int, parent: int, name: int, length: int, exclusive: bool): int {
+function writable(h: int, block: block, parent: handle, name: block, length: int, exclusive: bool): int {
   const found = look(block, parent, name, length)
   if (found < 0 || exclusive || !sole(h, block)) {
     return found < 0 ? found : REFUSED
@@ -499,7 +499,7 @@ function writable(h: int, block: int, parent: int, name: int, length: int, exclu
   return shut(fd, same(block, fd) ? acl(h, block, fd) : REFUSED)
 }
 
-function acl(h: int, block: int, fd: int): int {
+function acl(h: int, block: block, fd: handle): int {
   let size = 512
   let kept = rt_heap.scratch(h, size)
   let status = syscall(READ_ACL, fd, 4, kept, size, block + STATUS, 0) & 0xffffffff
@@ -517,15 +517,15 @@ function acl(h: int, block: int, fd: int): int {
   return kept
 }
 
-function sole(h: int, block: int): bool {
+function sole(h: int, block: block): bool {
   return load(block + SEEN) == FILE && load(block + SEEN + 8) == 1 && !marked(h, load(block + SEEN + 16), load(block + SEEN + 24))
 }
 
-function same(block: int, fd: int): bool {
+function same(block: block, fd: handle): bool {
   return describe(block, fd) && (load(block + INFO) & 0x10) == 0 && serial(block) == load(block + SEEN + 16) && index(block) == load(block + SEEN + 24)
 }
 
-function look(block: int, dir: int, name: int, length: int): int {
+function look(block: block, dir: handle, name: block, length: int): int {
   const fd = beneath(block, dir, name, length, FOLDER, 0x200020)
   if (fd < 0) {
     return fd
@@ -542,7 +542,7 @@ function look(block: int, dir: int, name: int, length: int): int {
   return 0
 }
 
-function tagged(block: int, fd: int, at: int): bool {
+function tagged(block: block, fd: handle, at: slot): bool {
   if ((syscall(QUERY, fd, 9, at, 8, 0, 0) & 0xffffffff) != 0) {
     return true
   }
@@ -553,23 +553,23 @@ function tagged(block: int, fd: int, at: int): bool {
   return true
 }
 
-function describe(block: int, fd: int): bool {
+function describe(block: block, fd: handle): bool {
   return (syscall(GET_FILE_INFORMATION, fd, block + INFO, 0, 0, 0, 0) & 0xffffffff) != 0
 }
 
-function serial(block: int): int {
+function serial(block: block): int {
   return load(block + INFO + 28) & 0xffffffff
 }
 
-function index(block: int): int {
+function index(block: block): int {
   return (load(block + INFO + 44) & 0xffffffff) << 32 | load(block + INFO + 48) & 0xffffffff
 }
 
-function beneath(block: int, parent: int, name: int, length: int, access: int, options: int): int {
+function beneath(block: block, parent: handle, name: block, length: int, access: int, options: int): int {
   return openAt(block, parent, name, length, access, options, 1)
 }
 
-function openAt(block: int, parent: int, name: int, length: int, access: int, options: int, disposition: int): int {
+function openAt(block: block, parent: handle, name: block, length: int, access: int, options: int, disposition: int): int {
   const units = widen(block, name, length)
   if (units == 0) {
     return MISSING
@@ -589,7 +589,7 @@ function openAt(block: int, parent: int, name: int, length: int, access: int, op
   return fd
 }
 
-function replace(h: int, block: int, parent: int, units: int, text: int, kept: int, exclusive: bool): int {
+function replace(h: int, block: block, parent: handle, units: int, text: text, kept: int, exclusive: bool): int {
   const target = rt_heap.scratch(h, 24 + units * 2)
   store(target, exclusive ? 0 : 1)
   store(target + 8, parent)
@@ -628,7 +628,7 @@ function replace(h: int, block: int, parent: int, units: int, text: int, kept: i
   return done
 }
 
-function aim(block: int, parent: int, units: int, flags: int) {
+function aim(block: block, parent: handle, units: int, flags: int) {
   store(block + NAME, units * 2 | units * 2 << 16)
   store(block + NAME + 8, block + WIDE)
   store(block + ATTRIBUTES, 48)
@@ -637,11 +637,11 @@ function aim(block: int, parent: int, units: int, flags: int) {
   store(block + ATTRIBUTES + 24, flags)
 }
 
-function widen(block: int, name: int, length: int): int {
+function widen(block: block, name: block, length: int): int {
   return syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, name, length, block + WIDE, LONGEST) & 0xffffffff
 }
 
-function tail(relative: int): int {
+function tail(relative: text): int {
   let at = load(relative + layout.LENGTH)
   while (at > 0 && load8(relative + layout.TEXT + at - 1) != 47) {
     at -= 1
@@ -649,7 +649,7 @@ function tail(relative: int): int {
   return at
 }
 
-function item(h: int, items: int, at: int): int {
+function item(h: int, items: list, at: block): int {
   const units = (load(at + 60) & 0xffffffff) >> 1
   const head = load(at + 68)
   if (units == 1 && (head & 0xffff) == 46 || units == 2 && (head & 0xffffffff) == 0x2e002e) {
@@ -688,7 +688,7 @@ function word(status: int): int {
   return status == 0xc0000035 ? -17 : status == 0xc0000043 || status == 0xc0000054 || status == 0xc0000055 ? BUSY : REFUSED
 }
 
-function shut(fd: int, result: int): int {
+function shut(fd: handle, result: int): int {
   rt_os.close(fd)
   return result
 }
@@ -701,24 +701,24 @@ function releaseIdle(h: int) {
   }
 }
 
-function thaw(slot: int) {
+function thaw(slot: slot) {
   if (load(slot) != 0) {
     rt_os.close(load(slot) - 1)
     store(slot, 0)
   }
 }
 
-function reading(h: int, path: int, size: int): int {
+function reading(h: int, path: text, size: slot): int {
   return readUntil(h, path, size, 0)
 }
 
-function readUntil(h: int, path: int, size: int, stop: int): int {
+function readUntil(h: int, path: text, size: slot, stop: int): int {
   if (stop != 0 && load(stop) != 0) { return -4 }
   const fd = rt_os.openRead(h, path + layout.TEXT)
   return fd < 0 || measured(h, fd, size) ? fd : shut(fd, REFUSED)
 }
 
-function shelf(h: int, at: int, cut: int): int {
+function shelf(h: int, at: block, cut: int): int {
   return 0
 }
 
@@ -726,7 +726,7 @@ function unshelve(token: int): int {
   return 0
 }
 
-function guarded(h: int): int {
+function guarded(h: int): block {
   const kept = guard(h)
   const marks = load(kept + MARKS)
   const pairs = load(marks + layout.LENGTH) / 2
@@ -753,7 +753,7 @@ function guarded(h: int): int {
   return out
 }
 
-function remembered(h: int, out: int, n: int, dir: int): int {
+function remembered(h: int, out: block, n: int, dir: text): int {
   if (dir <= 0) {
     return n
   }
@@ -768,7 +768,7 @@ function remembered(h: int, out: int, n: int, dir: int): int {
   return rt_heap.freed(h, block, n + 1)
 }
 
-function fetch(h: int, dir: int, path: int, cut: int, most: int, guard: int): int {
+function fetch(h: int, dir: handle, path: block, cut: int, most: int, guard: block): int {
   const fd = rt_os.openRead(h, path)
   if (fd < 0) {
     return rt_files.AGAIN
@@ -783,7 +783,7 @@ function fetch(h: int, dir: int, path: int, cut: int, most: int, guard: int): in
   return text < 0 ? rt_files.AGAIN : text
 }
 
-function kept(h: int, fd: int, size: int, guard: int): bool {
+function kept(h: int, fd: handle, size: slot, guard: block): bool {
   const block = rt_heap.scratch(h, BLOCK)
   if (!describe(block, fd) || (load(block + INFO) & 0x10) != 0) {
     return false
@@ -819,16 +819,16 @@ function listed(guard: int, volume: int, file: int): bool {
   return false
 }
 
-function stopRead(h: int, handle: int, stop: int): int {
+function stopRead(h: int, handle: int, stop: slot): int {
   store(stop, 1)
   return handle < 0 ? 0 : rt_os.cancelSync(handle)
 }
 
-function away(h: int, fd: int, path: int): bool {
+function away(h: int, fd: handle, path: text): bool {
   return measured(h, fd, 0)
 }
 
-function measured(h: int, fd: int, size: int): bool {
+function measured(h: int, fd: handle, size: slot): bool {
   const block = rt_heap.scratch(h, BLOCK)
   if (!describe(block, fd)) {
     return false
@@ -859,7 +859,7 @@ function measured(h: int, fd: int, size: int): bool {
   return true
 }
 
-function abroad(h: int, path: int, whole: bool): bool {
+function abroad(h: int, path: text, whole: bool): bool {
   const block = rt_heap.scratch(h, BLOCK)
   const dir = parent(h, block, path, whole ? load(path + layout.LENGTH) : base(path))
   if (dir < 0) {
@@ -889,7 +889,7 @@ function stored(h: int, volume: int, file: int): bool {
   return !(given > 0 && home > 0 && spelt(given, home)) && named(h, kept + GIVEN, given, volume, file)
 }
 
-function house(h: int, kept: int): int {
+function house(h: int, kept: block): int {
   if (load(kept + HOME_NAME) == 0) {
     const home = rt_winstore.root(h)
     if (home <= 0) {
@@ -900,7 +900,7 @@ function house(h: int, kept: int): int {
   return load(kept + HOME_NAME)
 }
 
-function named(h: int, slot: int, dir: int, volume: int, file: int): bool {
+function named(h: int, slot: block, dir: text, volume: int, file: int): bool {
   if (load(slot) != 0) {
     return load(slot + 8) == volume && (file < 0 || load(slot + 16) == file)
   }
@@ -924,7 +924,7 @@ function named(h: int, slot: int, dir: int, volume: int, file: int): bool {
   return serial(block) == volume && (file < 0 || index(block) == file)
 }
 
-function frozen(h: int, block: int, raw: int): int {
+function frozen(h: int, block: block, raw: block): int {
   const wide = rt_os.pathName(h, raw)
   if (wide == 0) return MISSING
   const fd = syscall(CREATE_FILE, wide, FOLDER, 3, 0, 3, 0x2200000, 0)
@@ -934,7 +934,7 @@ function frozen(h: int, block: int, raw: int): int {
   return describe(block, fd) && (load(block + INFO) & 0x410) == 0x10 ? fd : shut(fd, NOT_FOLDER)
 }
 
-function appendIn(h: int, root: int, relative: int, text: int): int {
+function appendIn(h: int, root: text, relative: text, text: text): int {
   const old = readIn(h, root, relative)
   if (old < 0 && old != MISSING) {
     return old

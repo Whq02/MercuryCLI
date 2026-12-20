@@ -1,38 +1,38 @@
 const BUSY = -35
 
-function readIn(h: int, root: int, relative: int): int {
+function readIn(h: int, root: text, relative: text): int {
   return rt_safeopen.read(h, 0, root, relative)
 }
 
-function writeIn(h: int, root: int, relative: int, text: int, exclusive: bool): int {
+function writeIn(h: int, root: text, relative: text, text: text, exclusive: bool): int {
   return rt_safeopen.write(h, 0, root, relative, text, exclusive)
 }
 
-function listIn(h: int, root: int, relative: int): int {
+function listIn(h: int, root: text, relative: text): int {
   return rt_safeopen.list(h, 0, root, relative)
 }
 
-function mkdirIn(h: int, root: int, relative: int): int {
+function mkdirIn(h: int, root: text, relative: text): int {
   return rt_safeopen.mkdir(h, 0, root, relative)
 }
 
-function enroll(h: int, root: int): int {
+function enroll(h: int, root: text): int {
   return rt_safeopen.enroll(h, 0, root)
 }
 
-function record(h: int, path: int): int {
+function record(h: int, path: text): int {
   return rt_safeopen.record(h, 0, path, false)
 }
 
-function reader(h: int, path: int): int {
+function reader(h: int, path: text): int {
   return rt_safeopen.record(h, 0, path, true)
 }
 
-function released(h: int, fd: int): int {
+function released(h: int, fd: handle): int {
   return rt_safeopen.released(h, 0, fd)
 }
 
-function away(h: int, fd: int, path: int): bool {
+function away(h: int, fd: handle, path: text): bool {
   return rt_safeopen.away(h, 0, fd, path)
 }
 
@@ -40,15 +40,15 @@ function releaseIdle(h: int) {
   rt_safeopen.releaseParent(load(h + layout.WORKSPACE))
 }
 
-function reading(h: int, path: int, size: int): int {
+function reading(h: int, path: text, size: slot): int {
   return readUntil(h, path, size, 0)
 }
 
-function readUntil(h: int, path: int, size: int, stop: int): int {
+function readUntil(h: int, path: text, size: slot, stop: int): int {
   return rt_safeopen.reading(h, 0, path, size, stop)
 }
 
-function shelf(h: int, at: int, cut: int): int {
+function shelf(h: int, at: block, cut: int): int {
   return rt_safeopen.shelf(h, 0, at, cut)
 }
 
@@ -60,19 +60,19 @@ function guarded(h: int): int {
   return 0
 }
 
-function fetch(h: int, dir: int, path: int, cut: int, most: int, guard: int): int {
+function fetch(h: int, dir: handle, path: block, cut: int, most: int, guard: block): int {
   return rt_safeopen.fetch(h, 0, dir, path + cut, most)
 }
 
-function stopRead(h: int, handle: int, stop: int): int {
+function stopRead(h: int, handle: int, stop: slot): int {
   store(stop, 1)
   return 0
 }
 
-function abroad(h: int, path: int, whole: bool): bool {
+function abroad(h: int, path: text, whole: bool): bool {
   return rt_safeopen.abroad(h, 0, path, whole)
 }
 
-function appendIn(h: int, root: int, relative: int, text: int): int {
+function appendIn(h: int, root: text, relative: text, text: text): int {
   return rt_safeopen.append(h, 0, root, relative, text)
 }
