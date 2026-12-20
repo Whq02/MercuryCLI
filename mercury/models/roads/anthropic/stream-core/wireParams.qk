@@ -74,7 +74,7 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   const model = engineModel.parseUserSpecifiedModel(request.model)
   const rosterOwnerKey = resolveOwner.processOwnerForLane(request.seat ?? null)
   const plan = toolEconomy.planToolPayload(request, model)
-  const eager = providers.isFirstPartyAnthropicBaseUrl() && flagRegistry.flagEnabled("MERCURY_FGTS")
+  const eager = providers.isFirstPartyAnthropicBaseUrl()
   const offered = eager ? plan.tools.map(tool => ({ ...tool, eager: true })) : plan.tools
   const planned = requestPlan.wireRequestOf(request, model, road, rosterOwnerKey, { ...request, tools: offered, deferral: plan.form }, config.type == "disabled")
   const messages = apiPlan.scopeMessages(planned.messagesForAPI, scoped)
