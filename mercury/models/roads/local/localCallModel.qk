@@ -282,12 +282,18 @@ function prepared(target: route.Target, asked: dialog.Request): dialog.Request u
     effortValue = gptPins.nearestSupportedWireEffort(wanted, stated)
   }
   const ceiling = record.server == "mercury" ? mercuryEngineOutputCeiling(record) : record.server == "ollama" ? wireParams.getMaxOutputTokensForModel(nameOf(target)) : null
+  const asked = request.maxOutput > 0 ? request.maxOutput : ceiling
+  const output = asked == null ? null : fittedOutput(asked, request, nameOf(target))
   if (record.server == "ollama") {
-    return { ...request, extra: ollamaExtras(record, request, effortValue, ceiling ?? 0) }
+    return { ...request, extra: ollamaExtras(record, request, effortValue, output ?? 0) }
   }
   const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
-  const args: compatWire.LaneExtrasArgs = { wireModel: target.model, effortValue, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: request.maxOutput > 0 ? request.maxOutput : ceiling, conversationKey: "", session: processState.getSessionId(), owner, cacheDomainKey: "", policy: null }
+  const args: compatWire.LaneExtrasArgs = { wireModel: target.model, effortValue, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: output, conversationKey: "", session: processState.getSessionId(), owner, cacheDomainKey: "", policy: null }
   return { ...request, extra: json.stringify(compatWire.buildLocalExtras(args, record.server, localModelAcceptsEffort(record), null, stated)) }
+}
+
+function fittedOutput(asked: int, request: dialog.Request, model: string): int uses files, shell {
+  return outputFit.fitOutputTokensForRequest(asked, request.history, model, outputFit.requestFixedTokens(request), 0).tokens
 }
 
 function ollamaThinkingValue(record: localDiscovery.LocalModelRecord, effortValue: string | null, thinkingEnabled: bool): json.Value {
@@ -314,7 +320,7 @@ function thinkingWire(value: localDiscovery.ThinkingValue): json.Value {
   return value
 }
 
-function ollamaExtras(record: localDiscovery.LocalModelRecord, request: dialog.Request, effortValue: string | null, ceiling: int): string uses files, shell {
+function ollamaExtras(record: localDiscovery.LocalModelRecord, request: dialog.Request, effortValue: string | null, output: int): string uses files, shell {
   const knobs = localWindow.heldLocalKnobs(record)
   let extras: Map<string, json.Value> = new Map()
   const think = ollamaThinkingValue(record, effortValue, request.thinking != "" && thinking.sessionThinkingEnabled())
@@ -327,7 +333,6 @@ function ollamaExtras(record: localDiscovery.LocalModelRecord, request: dialog.R
     options.set("num_ctx", numCtx)
   }
   options.set("num_batch", knobs.numBatch)
-  const output = request.maxOutput > 0 ? request.maxOutput : ceiling
   if (output > 0) {
     options.set("num_predict", output)
   }
