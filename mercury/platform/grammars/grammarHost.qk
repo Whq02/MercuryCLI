@@ -144,7 +144,7 @@ function request(mut session: Worker, lang: grammarRegistry.GrammarRegistryEntry
   if (grammar == null) {
     fail grammarFacility.Unavailable { note: `grammar '${name}' missing (${lang.wasm} not in vendor/treesitter)` }
   }
-  const baseline = lang.baseline == true && flagRegistry.flagEnabled("MERCURY_GRAMMAR_BASELINE")
+  const baseline = lang.baseline == true
   const warmup = baseline && session.languages.size == 0 ? grammarFacility.grammarBytes("tree-sitter-python.wasm") ?? "" : ""
   const header = `[${json.stringify(name)},${runtime.length},${grammar.length},${json.stringify(candidates)},${baseline},${warmup.length}]\n`
   if (rpcChild.send(session.channel, `${header}${runtime}${grammar}${warmup}${source}`)) {
