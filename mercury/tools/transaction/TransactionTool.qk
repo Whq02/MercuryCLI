@@ -77,6 +77,14 @@ function describeRecord(record: ideTransaction.TxRecord, owner: string, seat: st
       lines.push(resultText.append(resultText.data("  - "), item))
     }
   }
+  if (outstanding.length > 0) {
+    lines.push(txResultWords.COMPLETION_BLOCKED)
+  } else {
+    const lastCheck = after.filter(ideTransaction.isCheckStep).at(-1)
+    if (lastCheck != null && lastCheck.outcome == "ok" && lastCheck.check != null && lastCheck.check.tree == null) {
+      lines.push(txResultWords.TREE_UNMEASURED)
+    }
+  }
   lines.push(record.id != "" ? resultText.data(refLine(record.id)) : txResultWords.SAVE)
   return resultText.join(lines, "\n")
 }

@@ -607,10 +607,24 @@ function finishTransaction(opts: FinishTransactionOptions): NoteStepResult uses 
     const words = resultText.format(txResultWords.ALREADY, [["id", opts.id], ["verdict", record.verdict]])
     return { record: null, reason: words.today, modelReason: words.text }
   }
-  let unresolved = record.unresolved.map(resultText.data)
-  if (opts.verdict != "completed") {
-    unresolved = unresolved.concat(outstandingPairs(record))
+  const outstanding = outstandingPairs(record)
+  if (opts.verdict == "completed" && outstanding.length > 0) {
+    let missing = outstanding
+    const latest = record.steps.slice(lastLandedChangeIndex(record.steps) + 1).filter(isCheckStep).at(-1)
+    if (latest != null && latest.outcome == "failed") {
+      const gap = evidenceGapOf(latest)
+      if (gap != null) missing.push(resultText.data(gap))
+    }
+    let refusal = [resultText.format(txResultWords.COMPLETION_REFUSED, [["id", opts.id], ["count", `${missing.length}`]])]
+    for (const item of missing) {
+      refusal.push(resultText.append(resultText.data("  - "), item))
+    }
+    refusal.push(txResultWords.STILL_OPEN)
+    refusal.push(resultText.data(`mercury://ide/transaction/${opts.id}`))
+    const words = resultText.join(refusal, "\n")
+    return { record: null, reason: words.today, modelReason: words.text }
   }
+  let unresolved = record.unresolved.map(resultText.data).concat(outstanding)
   unresolved = unresolved.concat((opts.unresolved ?? []).map(resultText.data))
   record.unresolved = unresolved.map(row => row.today)
   record.verdict = opts.verdict

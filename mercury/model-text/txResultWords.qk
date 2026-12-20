@@ -63,3 +63,11 @@ const INVALID: resultText.Pair = { today: "invalid transaction test coverage", t
 const CORRUPT: resultText.Pair = { today: "corrupt transaction record {path}: {detail}", text: "Corrupt transaction record {path}: {detail}" }
 
 const SCHEMA: resultText.Pair = { today: "corrupt transaction record {path}: invalid schema", text: "Invalid schema in corrupt transaction record {path}" }
+
+const COMPLETION_BLOCKED: resultText.Pair = { today: "\"completed\" cannot land yet: clear the outstanding checks above.", text: "Clear the outstanding checks above before you use \"completed\"." }
+
+const COMPLETION_REFUSED: resultText.Pair = { today: "\"completed\" refused on {id}: {count} thing(s) missing.", text: "Cannot complete {id}. Items to clear: {count}." }
+
+const STILL_OPEN: resultText.Pair = { today: "The record stays open and keeps recording. To close it now, finish with verdict \"failed\" or \"abandoned\" and name what is left in unresolved.", text: "The record stays open and continues to record changes. To close it now, use verdict \"failed\" or \"abandoned\" and list the items to clear in `unresolved`." }
+
+const TREE_UNMEASURED: resultText.Pair = { today: "The working tree could not be measured when the newest check ran (no git repository here, or one too large or too slow to scan), so a file changed outside Mercury after that check would go unseen.", text: "Mercury did not measure the working tree at the last check. There was no Git repository, or the repository exceeded the size or time limit. Mercury cannot find subsequent external file changes." }
