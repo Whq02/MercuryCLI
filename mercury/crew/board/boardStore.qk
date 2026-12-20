@@ -1184,8 +1184,8 @@ door function waiting(): Map<string, int> {
   return counts
 }
 
-door function snapshot(): string {
-  return json.stringify(board)
+door function snapshot(): Board {
+  return board
 }
 
 type DisplaySnapshot = {

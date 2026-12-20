@@ -80,14 +80,51 @@ function follow(record: string, previous: string, changedSession: bool): string 
   return stamp
 }
 
-function saved() uses files {
+type Publication = { path: string, image: boardStore.Board, waiting: int[] }
+
+let waiting: Publication[] = []
+let publishing = false
+
+door function queuePublication(path: string): int uses files {
+  const ticket = jobs.signal()
+  const last = waiting.length - 1
+  if (last >= 0 && waiting[last].path == path) {
+    waiting[last].image = boardStore.snapshot()
+    waiting[last].waiting.push(ticket)
+  } else {
+    waiting.push({ path, image: boardStore.snapshot(), waiting: [ticket] })
+  }
+  if (!publishing) {
+    publishing = true
+    jobs.kept(spawn publishBoards())
+  }
+  return ticket
+}
+
+door function nextPublication(): Publication | null {
+  if (waiting.length == 0) {
+    publishing = false
+    return null
+  }
+  const next = waiting[0]
+  waiting = waiting.slice(1)
+  return next
+}
+
+function publishBoards(): int uses files {
+  while (true) {
+    const next = nextPublication()
+    if (next == null) return 0
+    files.write(next.path, json.stringify(next.image)) catch { }
+    for (const ticket of next.waiting) jobs.wake(ticket)
+  }
+  return 0
+}
+
+function saved() uses files, clock {
   const path = boardFile()
-  if (path == "" || boardStore.wave() == "") {
-    return
-  }
-  files.write(path, boardStore.snapshot()) catch {
-    return
-  }
+  if (path == "" || boardStore.wave() == "") return
+  clock.wait(queuePublication(path), clock.NO_DEADLINE)
 }
 
 function legacyReceipts(words: string, events: boardStore.Event[], mut received: Map<string, bool>) {
