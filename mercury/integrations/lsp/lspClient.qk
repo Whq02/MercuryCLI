@@ -116,11 +116,11 @@ function tail(mut w: lspServerManager.World, i: int, text: string) {
   }
 }
 
-function pump(mut w: lspServerManager.World, i: int, limitMs: int) uses files, shell, network, clock {
+function pump(mut w: lspServerManager.World, i: int, limitMs: int): bool uses files, shell, network, clock {
   const name = w.servers[i].name
   if (w.servers[i].channel.ended) {
     clock.sleep(limitMs < 1 ? 1 : limitMs)
-    return
+    return false
   }
   let c = w.servers[i].channel
   const got = rpcChild.pump(c, limitMs)
@@ -131,7 +131,7 @@ function pump(mut w: lspServerManager.World, i: int, limitMs: int) uses files, s
   for (const frame of got.frames) {
     const k = lspServerManager.find(w, name)
     if (k < 0) {
-      return
+      return false
     }
     const m = wirecore.parse(frame)
     if (m != null && m.kind == "map") {
@@ -142,6 +142,7 @@ function pump(mut w: lspServerManager.World, i: int, limitMs: int) uses files, s
   if (k >= 0 && w.servers[k].channel.ended && !w.servers[k].stopping) {
     exited(w, k)
   }
+  return got.frames.length > 0 || got.stderr != "" || c.buffer != "" || c.ended
 }
 
 function exited(mut w: lspServerManager.World, i: int) uses shell, network {
