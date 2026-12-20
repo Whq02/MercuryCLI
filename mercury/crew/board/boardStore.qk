@@ -1275,6 +1275,15 @@ door function follow(text: string, changedSession: bool): bool {
   return true
 }
 
+type SavedBoard = { events: Event[], chat: Chat, launchedAt: int }
+
+function savedBoard(text: string): SavedBoard | null {
+  const view = json.parse<DisplaySnapshot>(text) catch {
+    return null
+  }
+  return { events: view.events, chat: view.chat, launchedAt: launchOf({ ...EMPTY_BOARD, events: view.events }) }
+}
+
 door function restore(text: string): bool {
   const kept: Board = json.parse(text) catch {
     return false

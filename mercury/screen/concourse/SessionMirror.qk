@@ -14,7 +14,9 @@ type HeaderFit = { factsShown: string, nowText: string | null, cluster: int }
 
 type Started = { modified: int, size: int, calls: Map<string, int> | null }
 
-type Fold = { record: string, size: int, modified: int, history: dialog.Turn[], shed: int, error: string | null, started: Started }
+type Board = { stamp: string, lines: crew.Line[], launchedAt: int }
+
+type Fold = { record: string, size: int, modified: int, history: dialog.Turn[], shed: int, error: string | null, started: Started, board: Board }
 
 const RECORD_CAP = 500
 
@@ -97,30 +99,48 @@ function mirrorHeaderFit(titleShown: string, facts: string[], paneWidth: int, hi
   return { factsShown, nowText, cluster }
 }
 
+function readBoard(record: string, held: Board | null): Board uses files, shell {
+  const path = boardSeam.boardFileOf(record)
+  const st = catch files.stat(path)
+  if (!st.ok) {
+    return { stamp: "", lines: [], launchedAt: 0 }
+  }
+  const stamp = `${st.value.size}:${st.value.modified}`
+  if (held != null && held.stamp == stamp) {
+    return held
+  }
+  const text = files.read(path) catch {
+    return held ?? { stamp: "", lines: [], launchedAt: 0 }
+  }
+  const saved = crew.savedLines(text)
+  return { stamp, lines: saved.lines, launchedAt: saved.launchedAt }
+}
+
 function readFold(sessionId: string, workspaceId: string, held: Fold | null): Fold uses files, shell, clock {
   const record = workerTranscript.workerTranscriptPath(sessionId, workspaceId)
   const started = readStarted(sessionId, held?.started ?? null)
+  const board = readBoard(record, held != null && held.record == record ? held.board : null)
   const st = catch files.stat(record)
   if (!st.ok) {
-    return { record, size: 0, modified: 0, history: [], shed: 0, error: null, started }
+    return { record, size: 0, modified: 0, history: [], shed: 0, error: null, started, board }
   }
   if (held != null && held.record == record && held.size == st.value.size && held.modified == st.value.modified) {
-    return held.started == started ? held : { ...held, started }
+    return held.started == started && held.board == board ? held : { ...held, started, board }
   }
   const view = resumeSnapshot.read(record, false)
   if (view != null) {
     const history = view.result.history
     const shed = max(0, history.length - RECORD_CAP)
-    return { record, size: view.snap.byteCursor, modified: view.modified, history: history.slice(shed), shed, error: null, started }
+    return { record, size: view.snap.byteCursor, modified: view.modified, history: history.slice(shed), shed, error: null, started, board }
   }
   const text = files.read(record) catch (e) {
-    return { record, size: st.value.size, modified: st.value.modified, history: held?.history ?? [], shed: held?.shed ?? 0, error: e.kind == "Denied" ? "permission denied" : e.kind, started }
+    return { record, size: st.value.size, modified: st.value.modified, history: held?.history ?? [], shed: held?.shed ?? 0, error: e.kind == "Denied" ? "permission denied" : e.kind, started, board }
   }
   const whole = text.endsWith("\n") ? text : text.slice(0, text.lastIndexOf("\n") + 1)
   const past = catch transcriptsFold.recall(whole)
   const history = past.ok ? past.value.history : []
   const shed = max(0, history.length - RECORD_CAP)
-  return { record, size: st.value.size, modified: st.value.modified, history: history.slice(shed), shed, error: null, started }
+  return { record, size: st.value.size, modified: st.value.modified, history: history.slice(shed), shed, error: null, started, board }
 }
 
 function readStarted(sessionId: string, held: Started | null): Started uses files, shell {
@@ -219,6 +239,8 @@ function emptyWords(state: string): string {
 function transcriptRows(fold: Fold, m: Mirror, app: AppStateStore.AppState, want: int): string[] {
   let state = app
   state.history = fold.history
+  state.boardLines = fold.board.lines
+  state.swarmLaunchedAt = fold.board.launchedAt
   state.columns = m.paneWidth
   state.live = runningCalls(fold.history, fold.started.calls)
   const found = Messages.pieces(state, m.paneWidth, want, Messages.TOP, true)

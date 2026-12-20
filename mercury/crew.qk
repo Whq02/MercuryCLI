@@ -1296,6 +1296,13 @@ function boardLines(): Line[] uses files, shell {
   return projectedLines(boardStore.lineSource())
 }
 
+type SavedLines = { lines: Line[], launchedAt: int }
+
+function savedLines(text: string): SavedLines uses files, shell {
+  const saved = boardStore.savedBoard(text)
+  return saved == null ? { lines: [], launchedAt: 0 } : { lines: appendBoardLines([], saved.events, saved.chat), launchedAt: saved.launchedAt }
+}
+
 door function projectedLines(source: boardStore.LineSource): Line[] uses files, shell from crew {
   const saved = timeline
   let lines: Line[] = []
