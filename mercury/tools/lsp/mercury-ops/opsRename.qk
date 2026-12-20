@@ -12,7 +12,7 @@ function opRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId: str
   const params = `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${env.line - 1},"character":${env.character - 1}},"newName":${json.stringify(newName)}}`
   let prepared = opsPrepare.prepareApply(w, env, opsPrepare.managerRequest("textDocument/rename", params), false, "")
   const i = lspServerManager.getServerForFile(w, env.absolutePath)
-  if (prepared.ok && i >= 0 && w.servers[i].name == builtinServers.MERCURY_TS_SERVER_NAME && w.servers[i].config.pullIsPush) {
+  if (prepared.ok && i >= 0 && w.servers[i].name == builtinServers.MERCURY_TS_SERVER_NAME) {
     const problem = renameSafety.check(w, i, prepared, newName)
     if (problem != "") {
       prepared = opsPrepare.refusedPrepare(prompts.lspRequestFailed("textDocument/rename", builtinServers.MERCURY_TS_SERVER_NAME, problem))

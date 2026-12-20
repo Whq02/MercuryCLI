@@ -1,5 +1,3 @@
-const TS_SIDECAR = carried("mercury/integrations/lsp/ts-sidecar/sidecar.mjs")
-const TS_SIDECAR_DIGEST = hash.sha256Hex(TS_SIDECAR)
 const WEB_SIDECAR = carried("mercury/integrations/lsp/web-sidecar/sidecar.mjs")
 const WEB_SIDECAR_DIGEST = hash.sha256Hex(WEB_SIDECAR)
 
@@ -30,8 +28,4 @@ function laidOut(name: string, text: string, digest: string): Entry uses files, 
 
 function webSidecarEntry(): Entry uses files, shell {
   return laidOut("web-sidecar.mjs", WEB_SIDECAR, WEB_SIDECAR_DIGEST)
-}
-
-function tsSidecarEntry(): Entry uses files, shell {
-  return laidOut("ts-sidecar.mjs", TS_SIDECAR, TS_SIDECAR_DIGEST)
 }

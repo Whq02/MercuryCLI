@@ -1356,7 +1356,7 @@ function lspNotificationFailed(method: string, name: string, message: string): s
 function lspNotificationUnhealthy(method: string, name: string): string { return `Cannot send notification ${method}: LSP server ${name} is not healthy` }
 function lspNotInitialized(name: string): string { return `LSP server ${name} not initialized` }
 function lspNotStarted(name: string): string { return `LSP server ${name} not started` }
-const LSP_NO_SIDECAR_HOME = "no home folder to lay the language sidecars out in"
+const LSP_NO_SIDECAR_HOME = "no home folder to lay the language sidecar out in"
 function lspSidecarNotWritten(path: string): string { return `${path} could not be written` }
 function lspNoRuntimePack(platform: string): string { return `no Node.js pack exists for ${platform}` }
 function lspPackNotFetched(pack: string, cause: string): string { return `the ${pack} pack could not be fetched: ${cause}` }

@@ -38,7 +38,7 @@ src/boot/entrypoints/app.ts -> not needed: lazy module loaders; the program is o
 src/boot/entrypoints/cli.tsx -> mercury/main.qk (folded: --version, help and the start-folder rule; --local-engine is models/local-engine's, --tool-shell-parent is platform/shell's)
 src/boot/entrypoints/daemon.ts -> not needed: lazy module loaders
 src/boot/entrypoints/daemonDispatch.ts -> mercury/boot/main/cliList.qk (folded: daemon goes to daemonMain)
-src/boot/entrypoints/dispatch.ts -> mercury/boot/main/cliList.qk (folded: acp and its --login refusal in integrations/acp/acpServer.qk; host and cloud are commands/host and commands/cloud; the language-server sidecars are the built-in typescript server's, held; the host job is models/hosting's)
+src/boot/entrypoints/dispatch.ts -> mercury/boot/main/cliList.qk (folded: acp and its --login refusal in integrations/acp/acpServer.qk; host and cloud are commands/host and commands/cloud; the language-server sidecar is the mercury-web lane's, held; the host job is models/hosting's)
 src/boot/entrypoints/dispatchStart.ts -> mercury/main.qk (folded: the settings environment is applied before any verb; the built-in command names are the catalogue's own list)
 src/boot/entrypoints/init.ts -> mercury/main.qk (folded: settings environment, project root, boot menu, memory limit; the CA certificates, proxy and mTLS wait for platform/network; the scratchpad sweep for platform/files/scratchpad)
 src/boot/entrypoints/localEngine.ts -> not needed: the local engine is its own verb of models/local-engine
