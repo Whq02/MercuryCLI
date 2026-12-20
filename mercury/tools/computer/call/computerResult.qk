@@ -7,10 +7,15 @@ function pair(value: Words): resultText.Pair {
 function join(values: Words[], separator: string = ""): resultText.Pair {
   let original: string[] = []
   let model: string[] = []
+  let ended = false
   for (const value of values) {
     const item = pair(value)
     original.push(item.today)
-    model.push(item.text)
+    const text = separator == "" && ended && item.text.startsWith(".") ? item.text.slice(1) : item.text
+    model.push(text)
+    if (text != "") {
+      ended = text.endsWith(".")
+    }
   }
   return { today: original.join(separator), text: model.join(separator) }
 }
