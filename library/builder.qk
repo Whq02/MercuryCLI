@@ -127,7 +127,9 @@ function sourceIssue(given: Map<string, string>, host: schema.Target): string {
 
 function wholeIssue(given: Map<string, string>, host: schema.Target): string {
   const issue = sourceIssue(given, host)
-  return issue != "" ? issue : modelCatalogue.head(given, host)
+  if (issue != "") return issue
+  const holders = refreshHolders(given)
+  return holders != "" ? holders : modelCatalogue.head(given, host)
 }
 
 const CIRCLES = [0x25cf, 0x25cb, 0x25d0, 0x25d1, 0x25d2, 0x25d3, 0x25cc, 0x25c9, 0x25ce, 0x25ef, 0x25e6, 0x29bf, 0x2b24]
@@ -321,13 +323,17 @@ const REFRESH_UNTURNED = [
   "mercury/models/roads/gemini/geminiAiPlan.qk"
 ]
 
-function refreshGrant(given: Map<string, string>): string {
+function refreshHolders(given: Map<string, string>): string {
   for (const [sender, holder] of OWN_REFRESH_LOCK) {
     const held = given.get(holder) ?? ""
     if (!held.includes("files.lock(") && !held.includes("storeLock.acquire(")) {
       return `${holder}:1:1: OWN_REFRESH_LOCK in library/builder.qk says this file holds the lock under which ${sender} sends its refresh grant, and it takes no files.lock or storeLock.acquire: send the grant through refreshTurn.taken and remove the row`
     }
   }
+  return ""
+}
+
+function refreshGrant(given: Map<string, string>): string {
   for (const [path, text] of given) {
     if (!path.startsWith("mercury/") || !path.endsWith(".qk") || OWN_REFRESH_LOCK.some(row => row[0] == path) || REFRESH_UNTURNED.includes(path) || text.includes("refreshTurn.taken(")) {
       continue
@@ -371,7 +377,9 @@ function editedIssue(given: Map<string, string>, dirty: Map<string, string>, hos
     if (sharedInput(path)) { changed.set(path, text) }
   }
   const issue = sourceIssue(changed, host)
-  return issue != "" ? issue : modelCatalogue.head(given, host)
+  if (issue != "") return issue
+  const holders = refreshHolders(given)
+  return holders != "" ? holders : modelCatalogue.head(given, host)
 }
 
 function checked(runtime: string, host: schema.Target, watch: bool): int uses files, screen, clock fails NotFound | Denied {
