@@ -185,7 +185,7 @@ door function forget(path: string) {
   facts.delete(path)
 }
 
-door function readRecord(path: string): Reading | null uses files {
+door function readRecord(path: string): Reading | null uses files, clock {
   const stat = files.stat(path) catch {
     return null
   }
