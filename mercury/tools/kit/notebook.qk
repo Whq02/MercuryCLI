@@ -3,6 +3,8 @@ const DEFAULT_LANGUAGE = "python"
 
 type NotFound = { id: string }
 
+type InvalidNotebook = { at: int, message: string }
+
 function at(value: json.Value, key: string): json.Value {
   return value != null && value.kind == "map" ? value.map.get(key) ?? null : null
 }
@@ -105,8 +107,11 @@ function processCell(cell: json.Value, index: int, language: string, includeLarg
   return out
 }
 
-function readNotebook(notebookPath: string, cellId: string): readSchema.NotebookCell[] uses files, shell fails json.BadJson | NotFound {
-  const notebook = json.parse(utf8.repair(files.read(notebookPath)))
+function readNotebook(notebookPath: string, cellId: string): readSchema.NotebookCell[] uses files, shell fails InvalidNotebook | NotFound {
+  const source = utf8.repair(files.read(notebookPath))
+  const notebook = json.parse(source) catch (e: json.BadJson) {
+    fail InvalidNotebook { at: e.at, message: jsonfault.message(source) ?? readResultText.notebookUnreadable(e.at) }
+  }
   const languageName = at(at(at(notebook, "metadata"), "language_info"), "name")
   const language = languageName != null && languageName.kind == "string" ? languageName.string : DEFAULT_LANGUAGE
   const cells = at(notebook, "cells")
