@@ -104,7 +104,7 @@ function liveSearchDoorReads(): SearchDoorReads uses files, shell, clock, secret
 function searchDoorLabel(d: SearchDoor): string {
   switch (d.kind) {
     case "chromium":
-      return "Google → Bing (Chromium)"
+      return "Google → DuckDuckGo (Chromium)"
     case "keyed":
       return `${backendLabel(d.backend)} (${d.backend == "perplexity" && d.keySource == "stored" ? "signed in" : `keyed, ${d.keySource == "env" ? "env key" : "stored key"}`})`
     case "official":
@@ -217,6 +217,7 @@ function performWebSearch(input: searchContract.SearchRequest, use: tool.Use): W
   }
   let failures: searchContract.SearchFailure[] = []
   let empties: bool[] = []
+  let fromChromium: bool[] = []
   for (const d of plan.doors) {
     if (d.kind == "keyed") {
       const left = searchPacing.coolDownRemainingMs(d.backend, clock.now())
@@ -224,6 +225,7 @@ function performWebSearch(input: searchContract.SearchRequest, use: tool.Use): W
         const via: metaWebSearch.SearchVia = d.backend == "brave" ? "brave" : d.backend == "tavily" ? "tavily" : "perplexity"
         failures.push({ kind: "rate-limited", via, message: resultText.format(webSearchResultWords.WAIT, [["time", searchPacing.secondsLeftLabel(left)]]) })
         empties.push(false)
+        fromChromium.push(false)
         continue
       }
     }
@@ -265,6 +267,7 @@ function performWebSearch(input: searchContract.SearchRequest, use: tool.Use): W
         }
         failures.push({ kind: "no-backend", via: success.via, message: webResultText.join(said, " ") })
         empties.push(true)
+        fromChromium.push(d.kind == "chromium")
         continue
       }
       const queries = success.queries ?? [request.query]
@@ -289,7 +292,7 @@ function performWebSearch(input: searchContract.SearchRequest, use: tool.Use): W
       }
       let notes = success.notes ?? []
       for (let i = 0; i < failures.length; i += 1) {
-        if (failures[i].via == "google" || failures[i].via == "bing") {
+        if (fromChromium[i]) {
           continue
         }
         notes.push(empties[i] ? emptyAnswerLine(failures[i], true) : searchContract.failureLine(failures[i]))
@@ -305,6 +308,7 @@ function performWebSearch(input: searchContract.SearchRequest, use: tool.Use): W
     }
     failures.push(failure)
     empties.push(false)
+    fromChromium.push(d.kind == "chromium")
   }
   return { run: null, failure: walkFailureLine(failures, empties, plan) }
 }

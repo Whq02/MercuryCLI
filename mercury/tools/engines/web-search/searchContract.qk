@@ -2,7 +2,7 @@ const DEFAULT_MAX_RESULTS = 10
 const MAX_SNIPPET_CHARS = 400
 const TITLE_MAX_CHARS = 160
 
-type SearchSourceType = "google" | "bing" | "brave" | "tavily" | "perplexity" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng" | "duckduckgo"
+type SearchSourceType = "google" | "brave" | "tavily" | "perplexity" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng" | "duckduckgo"
 
 type SearchHit = { title: string, url: string, snippet: string, source_type: SearchSourceType }
 

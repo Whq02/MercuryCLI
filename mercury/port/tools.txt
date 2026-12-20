@@ -289,7 +289,7 @@ src/tools/engines/web-search/duckduckgo.ts -> mercury/tools/engines/web-search/d
 src/tools/engines/web-search/brave.ts -> mercury/tools/engines/web-search/brave.qk
 src/tools/engines/web-search/tavily.ts -> mercury/tools/engines/web-search/tavily.qk
 src/tools/engines/web-search/officialSearch.ts -> mercury/tools/engines/web-search/officialSearch.qk
-src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk (Google and Bing in chromiumSearch.qk; searchExcerpts.qk reads the permitted pages with WebFetch)
+src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk (Google and DuckDuckGo's results page in chromiumSearch.qk; searchExcerpts.qk reads the permitted pages with WebFetch)
 src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk
 src/tools/engines/web-search/nativeSearchFamily.ts -> not in this port: the provider's own search does not come back
 src/tools/engines/web-search/nativeSearchRequest.ts -> not in this port: the provider's own search does not come back
