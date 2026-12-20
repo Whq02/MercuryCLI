@@ -11,7 +11,7 @@ type State = { selected: string, last: int, boardTab: bool, stopArm: crewStopCho
 
 type Widths = { name: int, status: int }
 
-type RowStatus = { status: string, cell: string, waitingOn: string | null }
+type RowStatus = { status: string, cell: string, waitingOn: string | null, parked: bool }
 
 type Laid = { rows: Row[], sel: int, win: paneWindow.PaneWindow, footer: string, armedWarning: string, rowRoom: int, sectionRows: int, pauseChip: string | null, width: int }
 
@@ -32,7 +32,7 @@ function crewRowStatus(facts: crewFacts.CrewmateFacts, seat: boardStore.Seat | n
   const wait = seat?.wait
   const waitingOn = !lost && facts.status == "completed" && seat != null && seat.state == "parked" && wait != null ? `waiting on ${boardStore.waitWords(wait.predicate)}` : null
   const status = lost ? `parked${itemGap.GAP}worktree missing` : waitingOn != null ? "parked" : crewFacts.crewStatusWords(facts)
-  return { status, cell: facts.state == "paused" ? "paused" : status, waitingOn }
+  return { status, cell: facts.state == "paused" ? "paused" : status, waitingOn, parked: lost || waitingOn != null }
 }
 
 function rowsOf(state: AppStateStore.AppState): Row[] {
@@ -136,7 +136,7 @@ function CrewmateRow(facts: crewFacts.CrewmateFacts, boardSeat: boardStore.Seat 
   const pending = facts.status == "pending"
   const settled = crewFacts.crewSettled(facts)
   const tone = facts.running ? tokens.success : failed ? tokens.failure : stopped || paused ? tokens.warning : tokens.textMuted
-  const glyph = pending ? glyphs.STATE.queued : facts.running && !paused ? glyphs.ORBIT[(now / liveGlyphs.WORK_TICK_MS) % glyphs.ORBIT.length] : glyphs.stateMark(facts.state)
+  const glyph = pending ? glyphs.STATE.queued : facts.running && !paused ? glyphs.ORBIT[(now / liveGlyphs.WORK_TICK_MS) % glyphs.ORBIT.length] : glyphs.stateMark(shown.parked ? "parked" : facts.state)
   const nameColor = on ? tokens.textPrimary : settled ? tokens.textMuted : tokens.textSecondary
   const wait = crewFacts.crewWaitLine(facts)
   const unread = crewFacts.crewUnreadLabel(facts)
