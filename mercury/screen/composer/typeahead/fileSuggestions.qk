@@ -13,6 +13,10 @@ let indexedFiles: string[] = []
 let wanted = true
 let refreshInFlight = false
 let lastRefreshAt = 0
+let indexHome: string | null = null
+let indexCwd = ""
+let gitDirectory: string | null = null
+let indexStamp: int | null = null
 let builds = 0
 let cachedQuery = ""
 let cachedBuild = -1
@@ -151,10 +155,46 @@ door function files(): string[] {
   return indexedFiles
 }
 
-door function startBackgroundCacheRefresh(now: int): bool {
-  if (!wanted || refreshInFlight || (index != null && now - lastRefreshAt < REFRESH_FLOOR_MS)) {
+function stamp(dir: string | null): int | null uses files {
+  if (dir == null) {
+    return null
+  }
+  const info = files.stat(gitFilesystem.under(dir, "index")) catch {
+    return null
+  }
+  return info.modified
+}
+
+door function entered() {
+  wanted = true
+}
+
+door function startBackgroundCacheRefresh(now: int): bool uses files, shell {
+  if (refreshInFlight || !wanted) {
     return false
   }
+  const cwd = filesCwd.getCwd("")
+  const home = settings.home()
+  const moved = indexCwd != cwd || indexHome != home
+  if (moved) {
+    indexCwd = cwd
+    indexHome = home
+    index = null
+    indexedFiles = []
+    cachedItems = []
+    cachedBuild = -1
+    suggesterQuery = null
+    suggesterItems = []
+  }
+  const due = index == null || now - lastRefreshAt >= REFRESH_FLOOR_MS
+  if (due) {
+    gitDirectory = gitFilesystem.resolveGitDir(cwd)
+  }
+  const current = stamp(gitDirectory)
+  if (!due && current == indexStamp) {
+    return false
+  }
+  indexStamp = current
   wanted = false
   refreshInFlight = true
   return true

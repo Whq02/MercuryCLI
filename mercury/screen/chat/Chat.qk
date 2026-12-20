@@ -974,6 +974,7 @@ door function index(): int uses files, shell, screen, clock {
 }
 
 function indexing(): int uses files, shell, screen, clock {
+  fileSuggestions.entered()
   while (chat.alive()) {
     if (fileSuggestions.startBackgroundCacheRefresh(clock.now())) {
       fileSuggestions.refresh()
