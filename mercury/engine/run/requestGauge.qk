@@ -1,11 +1,3 @@
-type RequestGaugeFixed = { digest: string, tokens: int }
-
-type RequestGaugeDensity = { ratio: float, samples: int, residuals: int[] }
-
-type RequestGaugeSample = { eligible: bool, denominator: int, measured: int, reason: string }
-
-type RequestGaugeAnchor = { version: int, key: string, epoch: int, digest: string, sourceDigest: string, rawTokens: int, fixed: RequestGaugeFixed, density: RequestGaugeDensity, sample: RequestGaugeSample }
-
 type RequestGaugeView = {
   key: string,
   epoch: int,
@@ -13,8 +5,8 @@ type RequestGaugeView = {
   sourceDigest: string,
   rebase: bool,
   rawTokens: int,
-  fixed: RequestGaugeFixed,
-  density: RequestGaugeDensity,
+  fixed: dialog.RequestGaugeFixed,
+  density: dialog.RequestGaugeDensity,
   tokens: int,
   source: contextUsageLive.ContextFillSource,
   transition: "cold" | "continued" | "rebased",
@@ -23,9 +15,9 @@ type RequestGaugeView = {
   anchorTokens: int
 }
 
-type Binding = { digest: string, key: string, epoch: int, fixed: RequestGaugeFixed, rebase: bool }
+type Binding = { digest: string, key: string, epoch: int, fixed: dialog.RequestGaugeFixed, rebase: bool }
 
-type Anchored = { index: int, anchor: RequestGaugeAnchor }
+type Anchored = { index: int, anchor: dialog.RequestGaugeAnchor }
 
 type Lead = { turns: int, mid: shash256.Mid, digest: string, weight: roughTokenEstimation.MessageWeight }
 
@@ -39,7 +31,7 @@ door function endTurn(key: string) {
 let digested: dialog.Turn[] = []
 let checkpoints: Lead[] = []
 
-function freshDensity(): RequestGaugeDensity {
+function freshDensity(): dialog.RequestGaugeDensity {
   return { ratio: 1.0, samples: 0, residuals: [] }
 }
 
@@ -66,11 +58,11 @@ function weightedEstimate(turns: dialog.Turn[], ratio: float): int {
   return calibrated(roughTokenEstimation.messageWeight(turns), ratio)
 }
 
-function estimateRequestGauge(turns: dialog.Turn[], fixed: RequestGaugeFixed, density: RequestGaugeDensity): int {
+function estimateRequestGauge(turns: dialog.Turn[], fixed: dialog.RequestGaugeFixed, density: dialog.RequestGaugeDensity): int {
   return fixed.tokens + weightedEstimate(turns, density.ratio)
 }
 
-function requestGaugeFixed(material: string): RequestGaugeFixed {
+function requestGaugeFixed(material: string): dialog.RequestGaugeFixed {
   return { digest: sha(material), tokens: roughTokenEstimation.estimateContentTokens(material) }
 }
 
@@ -162,11 +154,11 @@ function turnsFeed(turns: dialog.Turn[], from: int): string {
   return feed
 }
 
-function anchorOf(value: json.Value): RequestGaugeAnchor | null {
+function anchorOf(value: json.Value): dialog.RequestGaugeAnchor | null {
   if (value == null || value.kind != "map") {
     return null
   }
-  const anchor: RequestGaugeAnchor = json.parse(json.stringify(value)) catch (e: json.BadJson | json.Mismatch) {
+  const anchor: dialog.RequestGaugeAnchor = json.parse(json.stringify(value)) catch (e: json.BadJson | json.Mismatch) {
     return null
   }
   return anchor
@@ -175,11 +167,11 @@ function anchorOf(value: json.Value): RequestGaugeAnchor | null {
 function lastAnchor(turns: dialog.Turn[], key: string): Anchored | null {
   for (let index = turns.length - 1; index >= 0; index -= 1) {
     const turn = turns[index]
-    if (turn.role != "assistant" || (turn.stop ?? "") == "" || turn.contextGauge == null) {
+    const anchor = turn.contextGauge
+    if (turn.role != "assistant" || (turn.stop ?? "") == "" || anchor == null) {
       continue
     }
-    const anchor = anchorOf(turn.contextGauge)
-    if (anchor == null || anchor.version != 1 || key != "" && anchor.key != key || anchor.density.ratio <= 0.0) {
+    if (anchor.version != 1 || key != "" && anchor.key != key || anchor.density.ratio <= 0.0) {
       return null
     }
     return { index, anchor }
@@ -193,13 +185,13 @@ function modelOfKey(key: string): string {
   return colon < 0 || tail <= colon ? "" : key.slice(colon + 1, tail)
 }
 
-door function bindRequestGauge(seat: string, turns: dialog.Turn[], key: string, epoch: int, fixed: RequestGaugeFixed, rebase: bool): RequestGaugeView {
+door function bindRequestGauge(seat: string, turns: dialog.Turn[], key: string, epoch: int, fixed: dialog.RequestGaugeFixed, rebase: bool): RequestGaugeView {
   const whole = measureLead(turns, true)
   bindings.set(seat, { digest: whole.digest, key, epoch, fixed, rebase })
   return requestGaugeView(turns, whole, key, epoch, fixed, rebase)
 }
 
-function requestGaugeView(given: dialog.Turn[], whole: Lead, key: string, epoch: int, fixed: RequestGaugeFixed, rebase: bool, kept: bool = true): RequestGaugeView {
+function requestGaugeView(given: dialog.Turn[], whole: Lead, key: string, epoch: int, fixed: dialog.RequestGaugeFixed, rebase: bool, kept: bool = true): RequestGaugeView {
   const turns = systemMessages.getMessagesAfterFoldBoundary(given)
   const previous = lastAnchor(turns, key)
   const density = previous == null ? freshDensity() : previous.anchor.density
@@ -245,7 +237,7 @@ function readRequestGauge(given: dialog.Turn[], model: string, kept: bool = true
   const previous = lastAnchor(turns, "")
   let key = ""
   let epoch = 0
-  let fixed: RequestGaugeFixed = { digest: "", tokens: 0 }
+  let fixed: dialog.RequestGaugeFixed = { digest: "", tokens: 0 }
   let rebase = false
   if (bound != null) {
     key = bound.key
@@ -263,7 +255,7 @@ function readRequestGauge(given: dialog.Turn[], model: string, kept: bool = true
   return requestGaugeView(given, whole, key, epoch, fixed, rebase, kept)
 }
 
-function learnRequestGauge(density: RequestGaugeDensity, denominator: int, measured: int): RequestGaugeDensity {
+function learnRequestGauge(density: dialog.RequestGaugeDensity, denominator: int, measured: int): dialog.RequestGaugeDensity {
   if (denominator < 1000 || measured <= 0) {
     return density
   }
@@ -275,7 +267,7 @@ function learnRequestGauge(density: RequestGaugeDensity, denominator: int, measu
   return { ratio, samples: density.samples + 1, residuals: [...kept, residual] }
 }
 
-function settleRequestGauge(view: RequestGaugeView, reply: dialog.Reply): json.Value {
+function settleRequestGauge(view: RequestGaugeView, reply: dialog.Reply): dialog.RequestGaugeAnchor | null {
   if (reply.stop == "" || reply.fault != null) {
     return null
   }
@@ -287,6 +279,5 @@ function settleRequestGauge(view: RequestGaugeView, reply: dialog.Reply): json.V
   const eligible = view.transition == "continued" && view.tailCalibratable && residual > 0
   const density = eligible ? learnRequestGauge(view.density, view.tailTokens, residual) : view.density
   const reason = eligible ? "matched-request-tail" : view.transition != "continued" ? view.transition : "insufficient-tail-evidence"
-  const anchor: RequestGaugeAnchor = { version: 1, key: view.key, epoch: view.epoch, digest: view.digest, sourceDigest: view.sourceDigest, rawTokens: view.rawTokens, fixed: view.fixed, density, sample: { eligible, denominator: view.tailTokens, measured: residual, reason } }
-  return wirecore.parse(json.stringify(anchor))
+  return { version: 1, key: view.key, epoch: view.epoch, digest: view.digest, sourceDigest: view.sourceDigest, rawTokens: view.rawTokens, fixed: view.fixed, density, sample: { eligible, denominator: view.tailTokens, measured: residual, reason } }
 }

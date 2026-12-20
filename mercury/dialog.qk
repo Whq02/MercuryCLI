@@ -60,13 +60,21 @@ type ToolEffectOutcome = "succeeded" | "failed" | "no-change" | "indeterminate"
 
 type ToolEffect = { outcome: ToolEffectOutcome, operation: string, changedPaths: string[], evidence: string, startedAt: int, completedAt: int, check?: json.Value, details?: json.Value }
 
+type RequestGaugeFixed = { digest: string, tokens: int }
+
+type RequestGaugeDensity = { ratio: float, samples: int, residuals: int[] }
+
+type RequestGaugeSample = { eligible: bool, denominator: int, measured: int, reason: string }
+
+type RequestGaugeAnchor = { version: int, key: string, epoch: int, digest: string, sourceDigest: string, rawTokens: int, fixed: RequestGaugeFixed, density: RequestGaugeDensity, sample: RequestGaugeSample }
+
 type Turn = {
   role: string,
   parts: Part[],
   id?: string,
   model?: string,
   stop?: string,
-  contextGauge?: json.Value,
+  contextGauge?: RequestGaugeAnchor,
   at?: int,
   usage?: Usage,
   origin?: json.Value,
