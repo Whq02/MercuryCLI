@@ -54,7 +54,7 @@ const RESUME_CREWMATE: Hint = { today: "give a crewmate of this session a new tu
 
 const NOTEBOOK_EDIT: Hint = { today: "edit Jupyter notebook .ipynb cells", text: "Edit cells in a Jupyter notebook (.ipynb)." }
 
-const CHECKPOINT: Hint = { today: "mark the conversation state before an exploration, for a later rewind", text: "Before you examine a new task, mark the conversation state for a later Rewind." }
+const CHECKPOINT: Hint = { today: "mark the conversation state before an exploration, for a later rewind", text: "Mark the conversation state before an exploration, for a later Rewind." }
 
 const REWIND: Hint = { today: "rewind context to the checkpoint, carry a report back", text: "Restore the checkpoint context with a report." }
 
@@ -84,7 +84,7 @@ const INSPECT: Hint = { today: "read Mercury records by mercury:// reference", t
 
 const CRON_CREATE: Hint = { today: "schedule a prompt once (after a delay or at a time) or repeating on cron; answers id and fire time", text: "Set a prompt for later, a specified time or a cron cycle. Get its id. Get its start time." }
 
-const CRON_DELETE: Hint = { today: "cancel a scheduled job by id", text: "Cancel a cron job by id." }
+const CRON_DELETE: Hint = { today: "cancel a scheduled job by id", text: "Cancel a scheduled job by ID." }
 
 const CRON_LIST: Hint = { today: "list the active schedules", text: "List active schedules." }
 

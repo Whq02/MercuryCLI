@@ -38,7 +38,7 @@ const BOARD_MAIN_RESERVED: resultText.Pair = { today: "Main is reserved for the 
 
 const BOARD_OWNER_RESERVED: resultText.Pair = { today: "Owner is reserved for the operator.", text: "Only the operator can use Owner." }
 
-const BOARD_ALL_RESERVED: resultText.Pair = { today: "All is reserved for the whole crew.", text: "All means the whole crew." }
+const BOARD_ALL_RESERVED: resultText.Pair = { today: "All is reserved for the whole crew.", text: "The name All is reserved for the whole crew." }
 
 const BOARD_NAME_CHARS: resultText.Pair = { today: "A seat name cannot carry @, *, brackets or angle brackets.", text: "Do not use @, *, brackets or angle brackets in a seat name." }
 

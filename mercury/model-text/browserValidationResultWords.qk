@@ -30,7 +30,7 @@ const CLICK_NEEDS: resultText.Pair = { today: "click requires selector, or both 
 
 const TEXT_OR_SECRET: resultText.Pair = { today: "type takes text OR secretRef, never both", text: "For type, use text or secretRef, never both." }
 
-const SECRET_NEEDS_SELECTOR: resultText.Pair = { today: "secretRef requires an explicit selector target (secrets are never aimed at \"whatever is focused\")", text: "secretRef needs an explicit selector. Secrets never go to the current focus by default." }
+const SECRET_NEEDS_SELECTOR: resultText.Pair = { today: "secretRef requires an explicit selector target (secrets are never aimed at \"whatever is focused\")", text: "secretRef needs an explicit selector. Secrets never go to the current focus." }
 
 const TYPE_NEEDS: resultText.Pair = { today: "type requires text (the characters to type) or secretRef", text: "type needs text (characters to type) or secretRef." }
 
