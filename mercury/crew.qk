@@ -291,7 +291,7 @@ function shelfOf(record: string, name: string): string {
 function shelve(name: string) uses files, shell, random {
   const kept = current(name)
   const record = attached()
-  if (kept == null || kept.history.length == 0 || record == "") {
+  if (kept == null || kept.history.length == 0 || record == "" || processState.isSessionPersistenceDisabled()) {
     return
   }
   const path = shelfOf(record, name)
