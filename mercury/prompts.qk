@@ -2027,7 +2027,13 @@ function structuredRepair(tool: string, turn: int, total: int, fault: string, as
 
 function structuredContractBuiltIn(tool: string, stakes: string): string { return `When the work is done, write your report, then call ${tool} once as your last step: say whether you finished, summarise in one paragraph, and list the findings, what is unresolved, the checks you ran and the next step${stakes}. The caller reads the report as prose and the call as data.` }
 
-function resumeDirectWords(text: string): string { return `${text.length > 400 ? text.slice(0, 400) : text}\u{2026} (sent directly)` }
+function resumeDirectWords(text: string): string {
+  let end = 0
+  for (let n = 0; n < 400 && end < text.length; n += 1) {
+    end = utf8.next(text, end)
+  }
+  return `${text.slice(0, end)}\u{2026} (sent directly)`
+}
 
 function crewmateCwdAsk(dir: string): string { return `Allow the crewmate to start in ${dir}, outside this session's starting folder?` }
 
