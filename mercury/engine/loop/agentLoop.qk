@@ -242,7 +242,8 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         }
         continue
       }
-      if ((request.seat ?? "") != "" && structuredResult.settles(request.history, reply.parts, results, crew.contractOf(request.seat ?? ""))) {
+      const board = boardSeam.boundaryParts(seat)
+      if (seat != "" && board.length == 0 && structuredResult.settles(request.history, reply.parts, results, crew.contractOf(seat))) {
         request.history.push({ role: "user", parts: results, at: clock.now() })
         crew.spoken(session.crew, request.history)
         return 0
@@ -259,15 +260,18 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         results = results.concat(background.getBackgroundHookAttachments())
       }
       const cut = halted || crew.halted(request.seat ?? "")
-      const board = boardSeam.boundaryParts(seat)
-      results = results.concat(attachmentDrain.noticeParts(board, clock.now()))
-      if (!cut) {
+      const posts = attachmentDrain.noticeParts(board, clock.now())
+      if (cut) {
+        results = results.concat(posts)
+      } else {
         results = results.concat(attachmentDrain.atToolBoundary(seat, reply.parts.some(part => part.kind == "call" && part.name == "Sleep"), awaitingReply))
       }
       if (seat == "") {
         request.tools = refreshedTools(request)
       }
-      results = results.concat(turnAttachments.getAttachmentParts({ ...request, history: [...request.history, { role: "user", parts: results }] }, request.seat ?? "", null))
+      if (!cut) {
+        results = results.concat(turnAttachments.getAttachmentParts({ ...request, history: [...request.history, { role: "user", parts: results }] }, request.seat ?? "", null, posts))
+      }
       if (guarded.endTurn) {
         let fields: Map<string, json.Value> = new Map()
         fields.set("toolUseID", guarded.stopToolUseID)

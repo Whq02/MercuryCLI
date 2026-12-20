@@ -281,7 +281,9 @@ function temporaryNotice(each: contextCapsule.Raw): bool {
   return each.type == "budget_usd" || each.type == "usage_limit_notice"
 }
 
-function getAttachmentParts(request: dialog.Request, seat: string, input: string | null): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
+const AFTER_BOARD = ["user_context", "critical_system_reminder", "budget_usd", "usage_limit_notice", "mission_status"]
+
+function getAttachmentParts(request: dialog.Request, seat: string, input: string | null, board: dialog.Part[] = []): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
   const opens = opening(request.history)
   let context: contextCapsule.Raw[] = []
   if (seat == "") {
@@ -313,5 +315,7 @@ function getAttachmentParts(request: dialog.Request, seat: string, input: string
     fields.set("lifetime", "step")
     parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type, fields: entryCodec.value(fields) })
   }
-  return parts.concat(advisorRoads.advisorNoteParts(request))
+  const slot = parts.findIndex(part => part.kind == "text" && AFTER_BOARD.includes(part.attachment ?? ""))
+  const placed = slot < 0 ? parts.concat(board) : [...parts.slice(0, slot), ...board, ...parts.slice(slot)]
+  return placed.concat(advisorRoads.advisorNoteParts(request))
 }
