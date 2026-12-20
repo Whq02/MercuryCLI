@@ -72,7 +72,6 @@ function configViewRows(kit: configItems.ConfigRowKit): configItems.SettingsItem
   const seatWarning = capacityCheck.seatCostWarning(seats)
   items.push({ ...configItems.item("seats", "Seats", "seats seat ceiling capacity concurrency sessions crewmates in flight", "enum", capacityCheck.seatCeilingValueWords(seats)), setByYou: seats.source == "operator", warning: seatWarning ?? `a seat is one model call in flight; ${seats.readingSentence}${itemGap.GAP}\u{2190}/\u{2192} move the ceiling by one${itemGap.GAP}doors: ${capacityCheck.SEAT_DOORS}` })
   items.push({ ...configItems.item("tips", "Tips", "", "boolean", configItems.boolValue(!configItems.isFalse(kit.config, ["activity", "tips", "enabled"]), tokens)), setByYou: configItems.isSet(kit.config, ["activity", "tips", "enabled"]) })
-  items.push({ ...configItems.item("reducedMotion", "Reduced motion", "", "boolean", configItems.boolValue(configItems.isTrue(kit.config, ["view", "reducedMotion"]), tokens)), setByYou: configItems.isSet(kit.config, ["view", "reducedMotion"]) })
   items.push({ ...configItems.item("ping", "Ping", "ping terminal bell iterm2 notification turn finished away", "boolean", configItems.boolValue(!configItems.isFalse(kit.config, ["view", "ping"]), tokens)), setByYou: configItems.isSet(kit.config, ["view", "ping"]), warning: "Notify when a turn finishes while you are away: iTerm2 notification or terminal bell." })
   const shown = !configItems.isFalse(kit.config, ["view", "accountIdentity"])
   items.push({ ...configItems.item("accountIdentity", "Account identity", "account identity email address username key tail hide hidden shown recording privacy", "boolean", color.paint(shown ? "shown" : "hidden", shown ? tokens.success : tokens.textSecondary)), setByYou: configItems.isSet(kit.config, ["view", "accountIdentity"]), warning: "Hide addresses, usernames and key tails for recording. Logins, /accounts and /health still show them." })
@@ -122,11 +121,6 @@ function changeView(id: string, direction: int, mut s: Config.ConfigState): bool
       const tipsOn = configItems.isFalse(s.config, ["activity", "tips", "enabled"])
       useConfigWrites.writeSource(s, "localSettings", ["activity", "tips", "enabled"], tipsOn ? null : false)
       useConfigWrites.recordToggle(s, "tips", `set tips to ${tipsOn ? "on" : "off"}`)
-      return true
-    case "reducedMotion":
-      const reduce = !configItems.isTrue(s.config, ["view", "reducedMotion"])
-      useConfigWrites.writeSource(s, "localSettings", ["view", "reducedMotion"], reduce ? true : null)
-      useConfigWrites.recordToggle(s, "reducedMotion", `set reduced motion to ${reduce ? "on" : "off"}`)
       return true
     case "ping":
       const pingOn = configItems.isFalse(s.config, ["view", "ping"])
