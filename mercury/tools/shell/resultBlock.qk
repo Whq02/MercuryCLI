@@ -35,10 +35,13 @@ function mapResultToBlock(output: BashTool.Out, stdout: resultText.Pair, exit: r
   }
   const background = output.backgroundTaskId == "" ? same("") : backgroundNoticeFor(output)
   const block = join([shown, same(wrap.plain(output.stderr).trimEnd()), exit, clamp, notes.budget, notes.copy, background, env], "\n")
-  if (block.today != "") {
+  if (block.today != "" && block.text != "") {
     return block
   }
   const empty = resultText.format(shellResultWords.NO_OUTPUT, [["tool", "Bash"]])
+  if (block.today != "") {
+    return { today: block.today, text: empty.text }
+  }
   return block.text == "" ? empty : { today: empty.today, text: `${empty.text}\n${block.text}` }
 }
 
