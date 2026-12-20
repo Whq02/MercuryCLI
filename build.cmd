@@ -8,6 +8,13 @@ if exist .mercury\quick.exe if exist .mercury\quick.src\main.qk (
     set quick=.mercury\quick.exe
     set from=.mercury\quick.src
 )
+set stale=
+if /i not "!from!"=="compiler" for %%f in (!from!\*.qk) do if not exist "compiler\%%~nxf" set stale=1
+if /i not "!from!"=="compiler" for %%f in (compiler\rt_*.qk) do if not exist "!from!\%%~nxf" set stale=1
+if defined stale (
+    set quick=quick.exe
+    set from=compiler
+)
 set list=
 for %%f in (compiler\*.qk) do (
   set name=%%~nxf
