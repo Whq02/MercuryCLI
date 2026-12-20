@@ -146,6 +146,10 @@ door function dropStreamChant(seat: string) {
   streamChants.delete(seat)
 }
 
+door function streamChantOf(seat: string): ChantDetection | null {
+  return streamChants.get(seat)
+}
+
 door function takeStreamChant(seat: string): ChantDetection | null {
   const detection = streamChants.get(seat)
   streamChants.delete(seat)

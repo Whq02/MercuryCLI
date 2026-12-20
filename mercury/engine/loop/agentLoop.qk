@@ -191,7 +191,8 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       awaitingReply = []
       const prefixRow = boundPrefixRow(request)
       const replay = target.wire == "responses" ? (noted.length == 0 ? incoming : [...noted, ...incoming]) : said
-      request.history.push({ role: "assistant", parts: replay, at: clock.now(), usage: reply.usage, id: reply.id ?? runnerRows.messageId(), model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply), inReplyTo, thinkingPrefix: reply.thinkingPrefix, sentOn: reply.sentOn, recoveryLine: reply.recoveryLine, recoveryDetail: reply.recoveryDetail })
+      const chant = reply.parts.some(part => part.kind == "call") ? null : chantGuard.streamChantOf(request.seat ?? "") ?? chantGuard.detectChant(noToolReply.replyTextOf(reply.parts))
+      request.history.push({ role: "assistant", parts: chant == null ? replay : chantGuard.trimChantedReplyParts(replay, chant), at: clock.now(), usage: reply.usage, id: reply.id ?? runnerRows.messageId(), model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply), inReplyTo, thinkingPrefix: reply.thinkingPrefix, sentOn: reply.sentOn, recoveryLine: reply.recoveryLine, recoveryDetail: reply.recoveryDetail })
       if (prefixRow != null) {
         request.history.push({ role: "user", parts: [prefixRow], at: clock.now() })
       }
