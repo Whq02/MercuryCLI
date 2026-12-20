@@ -1,11 +1,12 @@
 function main(args: string[]): int uses files, screen, shell, clock fails NotFound | Denied {
   const runtime = files.catalog()
+  const compiler = args.length == 1 && args[0] == "compiler"
   const deploy = args.length == 1 && args[0] == "deploy"
   const ready = args.length == 3 && args[0] == "ready"
   const cross = args.length == 2 && args[0] == "--target"
   const watch = args.length == 2 && args[0] == "check" && args[1] == "--watch"
   const checking = watch || args.length == 1 && args[0] == "check"
-  if (args.length != 0 && !ready && !cross && !checking && !deploy) {
+  if (args.length != 0 && !compiler && !ready && !cross && !checking && !deploy) {
     screen.error("usage: build | build deploy | build ready FOLDER URL")
     return 2
   }
@@ -33,11 +34,13 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     if (ready) {
       again = `${again} ready ${quote(host, args[1])} ${quote(host, args[2])}`
     }
+    if (compiler) { again += " compiler" }
     if (watch) { return 75 }
     if (deploy) { again += " deploy" }
     if (checking) { again += " check" }
     return said(shell.run(again))
   }
+  if (compiler) { return 0 }
   if (checking) { return checked(runtime, host, watch) }
   const mode = shell.env("QK_BUILD_TIMES")
   let timing = times.start(mode == "1" || mode == "files")
@@ -229,7 +232,8 @@ function current(runtime: string, host: schema.Target, quick: string): bool uses
 }
 
 function climb(runtime: string, host: schema.Target, quick: string): int uses files, screen, shell, clock fails NotFound | Denied {
-  if (host.system != "windows") {
+  const fresh = catalogued(files.read("compiler/inputs.qk"))
+  if (host.system != "windows" && inputs.catalogue() == fresh) {
     const checked = shell.run("seed/build check")
     if (checked.code != 0) {
       const stop = checked.stderr.split("\n")[0]
@@ -246,7 +250,6 @@ function climb(runtime: string, host: schema.Target, quick: string): int uses fi
     screen.error("this quick carries no runtime catalogue to climb from")
     return 1
   }
-  const fresh = catalogued(files.read("compiler/inputs.qk"))
   let given: Map<string, string> = new Map()
   for (const name of inputs.catalogue()) {
     const text = old.get(name)

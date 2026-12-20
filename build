@@ -52,17 +52,6 @@ if [ ! -x "$quick" ] || [ ! -d "$from" ]; then
         from=compiler
     fi
 fi
-if [ "$from" != compiler ]; then
-  for source in "$from"/*.qk compiler/rt_*.qk; do
-    name=${source##*/}
-    if [ ! -f "compiler/$name" ] || [ ! -f "$from/$name" ]; then
-      seed/build
-      quick=$d/seed/quick
-      from=compiler
-      break
-    fi
-  done
-fi
 helpers="library/builder.qk library/mercurySources.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk"
 saved=$d/builder.src
 builder=$d/bin/builder
@@ -77,14 +66,8 @@ same_builder() {
 if ! same_builder; then
     set_builder() {
         set -- $helpers
-        for source in compiler/*.qk; do
-          case "$source" in
-            */main.qk|*/rt_*.qk|*/layout.qk|*/faults.qk|*/shell.qk) continue ;;
-          esac
-          set -- "$@" "$source"
-        done
-        for source in "$from"/rt_*.qk "$from"/layout.qk "$from"/faults.qk "$from"/shell.qk; do
-          if [ -f "$source" ]; then set -- "$@" "$source"; fi
+        for source in "$from"/*.qk; do
+            if [ "${source##*/}" != main.qk ]; then set -- "$@" "$source"; fi
         done
         "$quick" "$builder.next" "$@"
     }

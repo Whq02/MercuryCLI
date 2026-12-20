@@ -8,19 +8,8 @@ if exist .mercury\quick.exe if exist .mercury\quick.src\main.qk (
     set quick=.mercury\quick.exe
     set from=.mercury\quick.src
 )
-set stale=
-if /i not "!from!"=="compiler" for %%f in (!from!\*.qk) do if not exist "compiler\%%~nxf" set stale=1
-if /i not "!from!"=="compiler" for %%f in (compiler\rt_*.qk) do if not exist "!from!\%%~nxf" set stale=1
-if defined stale (
-    set quick=quick.exe
-    set from=compiler
-)
 set list=
-for %%f in (compiler\*.qk) do (
-  set name=%%~nxf
-  if /i not "!name!"=="main.qk" if /i not "!name:~0,3!"=="rt_" if /i not "!name!"=="layout.qk" if /i not "!name!"=="shell.qk" if /i not "!name!"=="faults.qk" set list=!list! %%f
-)
-for %%f in (!from!\rt_*.qk !from!\layout.qk !from!\faults.qk !from!\shell.qk) do if exist "%%f" set list=!list! %%f
+for %%f in (!from!\*.qk) do if /i not "%%~nxf"=="main.qk" set list=!list! %%f
 set helpers=library\builder.qk library\mercurySources.qk library\seedstop.qk library\modelCatalogue.qk library\ste100.qk library\steWords.qk
 set saved=.mercury\builder.src
 set builder=.mercury\bin\builder.exe
