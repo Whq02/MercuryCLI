@@ -144,10 +144,12 @@ function resolveAstScope(path: string | null, glob: string | null, langName: str
   const discovered = polyglotQuery.discoverPolyglotFiles(target, alternatives, lang, trackLinks)
   let skippedDenied = 0
   let uncarried: Map<string, int> = new Map()
+  let carried: Map<string, bool> = new Map()
   let scoped: AstScopeFile[] = []
   for (const f of discovered.files) {
-    const abs = paths.join(filesPath.style(), target, f.rel)
-    if (!astLanguages.isCarried(f.lang)) {
+    const abs = f.abs
+    if (!carried.has(f.lang.name)) carried.set(f.lang.name, astLanguages.isCarried(f.lang))
+    if (!carried[f.lang.name]) {
       const ext = extname(f.rel).toLowerCase()
       const key = ext == "" ? paths.basename(filesPath.style(), f.rel) : ext
       uncarried.set(key, (uncarried.get(key) ?? 0) + 1)

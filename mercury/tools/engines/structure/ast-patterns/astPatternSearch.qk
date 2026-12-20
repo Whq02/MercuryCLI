@@ -69,10 +69,12 @@ door function searchAstPattern(scope: astScope.AstScope, opts: SearchOptions): A
       fail astScope.AstRefused { refused: ideResult.verbatim(e.note) }
     }
   }
-  return searchWith(grammarEngine, scope, opts)
+  let trees: Map<string, treesitter.Tree> = new Map()
+  return searchWith(grammarEngine, scope, opts, trees)
 }
 
-function searchWith(mut engine: grammarFacility.LoadedEngine, scope: astScope.AstScope, opts: SearchOptions): AstSearchResult uses files, shell, network, clock {
+function searchWith(mut engine: grammarFacility.LoadedEngine, scope: astScope.AstScope, opts: SearchOptions, mut trees: Map<string, treesitter.Tree>): AstSearchResult uses files, shell, network, clock {
+  let retained = 0
   const cap = math.max(1, opts.matchCap)
   const encoded = structurePattern.encodePattern(opts.pattern)
   const preToken = preFilterToken(opts.pattern)
@@ -182,6 +184,13 @@ function searchWith(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
     if (found.count > 0) {
       if (opts.countOnly == true) counts.set(file.rel, (counts.get(file.rel) ?? 0) + found.count)
       filesWithMatches += 1
+      if (opts.retainSource && !spent) {
+        const weight = source.length + parsed.tree.nodes.length * 192
+        if (retained + weight <= 16777216) {
+          trees.set(file.rel, parsed.tree)
+          retained += weight
+        }
+      }
       if (broken && opts.retainSource && !spent) {
         recovered[recovered.length - 1].source = source
         recovered[recovered.length - 1].errors = parsed.errorRegions
