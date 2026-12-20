@@ -24,9 +24,9 @@ function fresh(): LedgerState {
   return { spendUsd: 0.0, lastCostUsd: null, lastRequestId: null, calls: 0, attempts: 0, inputTokens: 0, unconfirmedCharges: 0, attemptTimes: [], subagentAttemptTimes: [], subagentAttempts: new Map(), lastWire: null, holdUntil: 0, refusals: 0, lastRefusalAt: 0, notices: [], lastAnsweredAt: null, lastModel: null }
 }
 
-growing(official.subagentAttempts) let official: LedgerState = { spendUsd: 0.0, lastCostUsd: null, lastRequestId: null, calls: 0, attempts: 0, inputTokens: 0, unconfirmedCharges: 0, attemptTimes: [], subagentAttemptTimes: [], subagentAttempts: new Map(), lastWire: null, holdUntil: 0, refusals: 0, lastRefusalAt: 0, notices: [], lastAnsweredAt: null, lastModel: null }
+growing(official.subagentAttempts) with committedBudgets let official: LedgerState = { spendUsd: 0.0, lastCostUsd: null, lastRequestId: null, calls: 0, attempts: 0, inputTokens: 0, unconfirmedCharges: 0, attemptTimes: [], subagentAttemptTimes: [], subagentAttempts: new Map(), lastWire: null, holdUntil: 0, refusals: 0, lastRefusalAt: 0, notices: [], lastAnsweredAt: null, lastModel: null }
 
-growing(openrouter.subagentAttempts) let openrouter: LedgerState = { spendUsd: 0.0, lastCostUsd: null, lastRequestId: null, calls: 0, attempts: 0, inputTokens: 0, unconfirmedCharges: 0, attemptTimes: [], subagentAttemptTimes: [], subagentAttempts: new Map(), lastWire: null, holdUntil: 0, refusals: 0, lastRefusalAt: 0, notices: [], lastAnsweredAt: null, lastModel: null }
+growing(openrouter.subagentAttempts) with committedBudgets let openrouter: LedgerState = { spendUsd: 0.0, lastCostUsd: null, lastRequestId: null, calls: 0, attempts: 0, inputTokens: 0, unconfirmedCharges: 0, attemptTimes: [], subagentAttemptTimes: [], subagentAttempts: new Map(), lastWire: null, holdUntil: 0, refusals: 0, lastRefusalAt: 0, notices: [], lastAnsweredAt: null, lastModel: null }
 
 door function stateOf(road: jevContract.JevRoad): LedgerState {
   return road == "openrouter" ? openrouter : official

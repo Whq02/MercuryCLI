@@ -16,7 +16,7 @@ type Engaged = { attended: wards.Ward[], unattended: wards.Ward[] }
 
 let wardFirings: Map<string, WardFiring[]> = new Map()
 let engaged: Map<string, Engaged> = new Map()
-growing let unjudgedSaid: string[] = []
+ring(256) let unjudgedSaid: string[] = []
 
 door function noteWardFiring(sessionId: string, firing: WardFiring) {
   let kept = wardFirings.get(sessionId) ?? []

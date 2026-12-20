@@ -54,7 +54,7 @@ type TmuxOutcome = { handled: bool, error?: string }
 type TmuxCreated = { created: bool, error?: string }
 
 let creating: string[] = []
-growing let refusalCountsByDirectory: Map<string, int> = new Map()
+cache(64) let refusalCountsByDirectory: Map<string, int> = new Map()
 
 door function claimRepository(key: string): bool {
   if (creating.includes(key)) {

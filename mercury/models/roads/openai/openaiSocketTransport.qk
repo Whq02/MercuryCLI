@@ -14,7 +14,7 @@ type Riding = { key: string, settingsKey: string, subscription: bool, chained: b
 type Ridden = { socket: websocket.Socket | null, riding: Riding | null, why: string }
 
 let held: Map<string, Held> = new Map()
-growing let failuresByRoad: Map<string, SocketFailures> = new Map()
+cache(32) let failuresByRoad: Map<string, SocketFailures> = new Map()
 let notes: string[] = []
 
 door function taken(key: string): Held | null {

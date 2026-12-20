@@ -59,9 +59,9 @@ const BOARD_BODY_LIMIT_BYTES = 65536
 
 const NDJSON_HEAD = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
 
-growing(relays, relays[].counted) let relays: Map<int, Relay> = new Map()
+growing(relays, relays[].counted) with openClients let relays: Map<int, Relay> = new Map()
 
-growing let watches: Map<int, RelayWatch> = new Map()
+growing with openClients let watches: Map<int, RelayWatch> = new Map()
 
 let lastRelay = 0
 

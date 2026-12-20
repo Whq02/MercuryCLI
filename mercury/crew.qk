@@ -28,11 +28,11 @@ let faults: Map<string, string> = new Map()
 let halts: Map<string, bool> = new Map()
 let cuts: Map<string, bool> = new Map()
 let talks: Map<string, Kept> = new Map()
-growing let inked: Map<string, int> = new Map()
+cache(256) let inked: Map<string, int> = new Map()
 let recorded = ""
 let agents: Map<string, Agent> = new Map()
 let ids: Map<string, string> = new Map()
-growing let outcomes: Map<string, Outcome> = new Map()
+growing with crewEvents let outcomes: Map<string, Outcome> = new Map()
 let queued: Map<string, string> = new Map()
 let pulses: Map<string, systemNotice.Notice[]> = new Map()
 let notes: Note[] = []
@@ -1208,7 +1208,7 @@ function asked(selector: string, name: string, effort: string): dialog.Request u
 
 type Timeline = { wave: string, chat: boardStore.Chat, lines: Line[] }
 
-growing(timeline.lines) let timeline: Timeline | null = null
+growing(timeline.lines) with crewEvents let timeline: Timeline | null = null
 
 function boardLines(): Line[] uses files, shell {
   return projectedLines(boardStore.lineSource())

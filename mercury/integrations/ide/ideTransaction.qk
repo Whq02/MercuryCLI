@@ -41,7 +41,7 @@ type OpenId = { id: string | null }
 failure TxFault { message: string, modelMessage?: string }
 
 let rootMemo: Map<string, string> = new Map()
-growing let openIndex: Map<string, OpenId> = new Map()
+cache(64) let openIndex: Map<string, OpenId> = new Map()
 
 door function rememberedRoot(key: string): string | null {
   return rootMemo.get(key)

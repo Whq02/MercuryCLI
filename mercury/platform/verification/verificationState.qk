@@ -419,8 +419,8 @@ type VerificationSubscriber = () => void uses files, shell, clock, random, scree
 
 type EvidenceRecordedSubscriber = (owner: string, record: EvidenceRecord, cwd: string, step: checkCoverage.CheckObservation) => void uses files, shell, network, clock, random, screen, secrets fails shell.NotStarted
 
-growing(ownerStates, ownerStates[].progress.outstanding, ownerStates[].pendingReads) let ownerStates: Map<string, OwnerVerification> = new Map()
-growing let verificationSubscribers: VerificationSubscriber[] = []
+growing(ownerStates, ownerStates[].progress.outstanding, ownerStates[].pendingReads) with verificationTargets let ownerStates: Map<string, OwnerVerification> = new Map()
+growing with subscriptions let verificationSubscribers: VerificationSubscriber[] = []
 let evidenceSubscribers: EvidenceRecordedSubscriber[] = []
 let verifiableCache: Map<string, Verifiable> = new Map()
 

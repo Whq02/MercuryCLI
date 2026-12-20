@@ -6,7 +6,7 @@ const TRANSCRIPT_STORE_KEY = "transcript-store"
 const RESUME_HOP_KEY = "resume-hop"
 const LOST_LINE_KEY = "lost-line"
 
-growing let painted: Map<string, string> = new Map()
+cache(64) let painted: Map<string, string> = new Map()
 let lostPaintedAt = 0
 
 door function paintedAs(key: string): string {

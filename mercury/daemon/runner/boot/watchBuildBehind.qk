@@ -6,7 +6,7 @@ let checkedAt = 0
 let seen: string | null = null
 let confirmAt = 0
 let nextFloor = 0
-growing let toldFor: string[] = []
+ring(256) let toldFor: string[] = []
 
 door function throttled(now: int, forced: bool): bool {
   if (!forced && now - checkedAt < BUILD_BEHIND_THROTTLE_MS) {

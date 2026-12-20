@@ -1,6 +1,6 @@
 type AttachedInstruction = { path: string, convention: string | null, globs: string[] | null }
 
-growing let attached: Map<string, AttachedInstruction> = new Map()
+growing with attachedInstructions let attached: Map<string, AttachedInstruction> = new Map()
 
 door function attachedInstructions(): AttachedInstruction[] {
   return attached.values()

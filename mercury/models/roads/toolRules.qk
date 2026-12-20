@@ -26,8 +26,8 @@ const STRICT_LEAF_TYPES = ["string", "number", "integer", "boolean"]
 const STRICT_DEPTH = 5
 const ENGINES_THAT_FORCE = ["vllm", "sglang", "llamacpp"]
 
-growing let strictRefusals: Map<string, string> = new Map()
-growing let namedRefusals: Map<string, string> = new Map()
+cache(256) let strictRefusals: Map<string, string> = new Map()
+cache(256) let namedRefusals: Map<string, string> = new Map()
 
 function refusalKey(model: string, schema: string | null): string {
   return schema == null ? model : model + "\n" + schema

@@ -115,7 +115,7 @@ function enhanceSystemPromptWithEnvDetails(existing: string[], model: string, en
   return [...(short ? shortSeat(filtered) : filtered), notesBlock, computeEnvInfo(model, agentId)]
 }
 
-growing let localStartTasks: Map<string, string> = new Map()
+cache(64) let localStartTasks: Map<string, string> = new Map()
 
 door function localStartTask(task: string): string uses shell, random {
   const session = processState.getSessionId()

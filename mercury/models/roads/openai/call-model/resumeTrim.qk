@@ -7,7 +7,7 @@ const FOLD_SOURCES = ["compact", "session_memory", "away_summary", "advisor_fold
 const IMAGE_REFUSED_WORDS = "refused an image in the last request"
 
 let priorConversation4xx: Map<string, string> = new Map()
-growing let prunedToolResultsByConversation: Map<string, Map<string, string>> = new Map()
+cache(128) let prunedToolResultsByConversation: Map<string, Map<string, string>> = new Map()
 
 door function priorCode(key: string): string | null {
   return priorConversation4xx.get(key)

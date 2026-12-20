@@ -30,8 +30,8 @@ type DoPlacement = { size: string, region: string, scratch: bool }
 type DoSearch = { offers: runpod.HostOffer[], shapes: runpod.HostOffer[] }
 
 let clients = 0
-growing let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
-growing let placements: Map<string, DoPlacement> = new Map()
+cache(16) let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
+cache(32) let placements: Map<string, DoPlacement> = new Map()
 
 door function nextClient(): int {
   clients += 1

@@ -24,7 +24,7 @@ type Rental = { vendor: hostVendors.HostVendorId, offer: runpod.HostOffer, troub
 type Finished = { done: bool, generation: int, found: hostDoorList.DoorPod[] }
 
 let screen: Screen = { generation: 0, reads: new Map(), machines: new Map(), keys: new Map(), settled: [], notices: [], pending: 0, complete: true, found: [] }
-growing let searches: Map<string, hfRecipes.HfSearchOutcome> = new Map()
+cache(16) let searches: Map<string, hfRecipes.HfSearchOutcome> = new Map()
 let searching: string[] = []
 
 door function begin(held: Map<string, string>): int {

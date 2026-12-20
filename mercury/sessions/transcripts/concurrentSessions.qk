@@ -10,7 +10,7 @@ type RecordedWindow = { pid: int, folder: string, recordedAtMs: int }
 
 const PRIVATE_FILE = 0o600
 
-growing let ownShells: int[] = []
+growing with activeProcesses let ownShells: int[] = []
 let ownRecordStaysUntil: cleanupRegistry.Cleanup | null = null
 
 door function keepOwnRecordUntil(settled: cleanupRegistry.Cleanup) {

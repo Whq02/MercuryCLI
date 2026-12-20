@@ -12,8 +12,8 @@ type InterviewSettlement = { sessionId: string, generation: int, state: "settled
 
 type PersistenceHealth = { pendingIdentities: int, degradedIdentities: int, lastDegraded: InterviewSettlement | null }
 
-growing let liveEvents: interviewContracts.InterviewEvent[] = []
-growing(liveState.seenEventIds, liveState.questionOrder, liveState.questions, liveState.questions[].priorCommits, liveState.context) let liveState: interviewContracts.InterviewSessionState = { schema: 1, sessionId: null, mission: "", phase: "preparing", round: 0, questionOrder: [], questions: new Map(), context: [], contextScope: new Map(), focus: null, discussing: null, outcome: null, seenEventIds: [] }
+growing with interviewEvents let liveEvents: interviewContracts.InterviewEvent[] = []
+growing(liveState.seenEventIds, liveState.questionOrder, liveState.questions, liveState.questions[].priorCommits, liveState.context) with interviewEvents let liveState: interviewContracts.InterviewSessionState = { schema: 1, sessionId: null, mission: "", phase: "preparing", round: 0, questionOrder: [], questions: new Map(), context: [], contextScope: new Map(), focus: null, discussing: null, outcome: null, seenEventIds: [] }
 let revision = 0
 let generation = 0
 let lastDegraded: InterviewSettlement | null = null

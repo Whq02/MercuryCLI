@@ -3,7 +3,7 @@ const LICENSES = "/LICENSES.txt"
 
 type BuiltFile = { path: string, bytes: string, size: int, tag: string }
 
-growing let opened: Map<string, BuiltFile> = new Map()
+cache(16) let opened: Map<string, BuiltFile> = new Map()
 let parsed: json.Value = null
 
 function built(path: string, bytes: string): BuiltFile {

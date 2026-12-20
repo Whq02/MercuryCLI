@@ -40,6 +40,10 @@ function observeTurnEnd(querySource: string | null, seat: string, reason: string
     return
   }
   const owner = resolveOwner.processOwnerForLane(seat)
+  continuationLatch.endTurn(owner)
+  loopGuard.endTurn(seat)
+  requestGauge.endTurn(seat)
+  toolExecution.endTurn(seat)
   runCoordinator.noteTurnEnd(owner, reason, aborted)
   canonicalStream.settleModelTurnExecution(owner, aborted, reason)
   verificationState.markTreeSuspectAfterTurn()

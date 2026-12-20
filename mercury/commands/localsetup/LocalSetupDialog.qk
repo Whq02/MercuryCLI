@@ -45,7 +45,7 @@ type DialogState = {
   switched: setupTypes.SessionSwitch | null
 }
 
-growing(dialog.steps) let dialog: DialogState = fresh()
+let dialog: DialogState = fresh()
 
 function fresh(): DialogState {
   return { steps: [], stopRequested: false, ended: false, summary: null, error: null, tail: false, scroll: null, answer: null, waiting: false, switched: null }

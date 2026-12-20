@@ -1,6 +1,6 @@
 const OUTPUT_CONFIG_WORD = regex.compile("\\boutput_config\\b", "")
 
-growing let refusals: string[] = []
+ring(256) let refusals: string[] = []
 
 door function refusedFor(model: string): bool {
   return refusals.includes(model)

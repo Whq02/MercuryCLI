@@ -58,7 +58,7 @@ type NotedHeal = { key: string, heal: ClientContractHeal }
 
 type Presented = { presented: string, source: ClientContractSource, constant: string }
 
-growing let presentedByHome: Map<string, Presence> = new Map()
+cache(64) let presentedByHome: Map<string, Presence> = new Map()
 let readsThisProcess: Map<string, ClientContractRead> = new Map()
 let readsInFlight: Map<string, int> = new Map()
 let troubleByHome: Map<string, string> = new Map()

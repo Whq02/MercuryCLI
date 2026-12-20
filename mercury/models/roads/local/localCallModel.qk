@@ -77,7 +77,7 @@ function recordOf(target: route.Target): localDiscovery.LocalModelRecord | null 
 type Settled = { refusal: string, notes?: string[], record: localDiscovery.LocalModelRecord }
 
 let confirming: Map<string, bool> = new Map()
-growing let dialectTools: Map<string, dialog.Tool[]> = new Map()
+cache(16) let dialectTools: Map<string, dialog.Tool[]> = new Map()
 
 door function confirmAfter(key: string, confirm: bool) {
   confirming.set(key, confirm)

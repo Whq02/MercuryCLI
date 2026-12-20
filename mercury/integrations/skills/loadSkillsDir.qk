@@ -56,7 +56,7 @@ let pendingConditional: Map<string, Skill> = new Map()
 let conditionalBases: Map<string, string> = new Map()
 let activatedSkillNames: string[] = []
 let dynamicSkills: Map<string, Skill> = new Map()
-growing let examined: Map<string, DynamicDir> = new Map()
+cache(64) let examined: Map<string, DynamicDir> = new Map()
 
 const DYNAMIC_PROBE_TTL_MS = 30000
 

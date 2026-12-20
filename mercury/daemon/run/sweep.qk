@@ -3,7 +3,7 @@ const RECONCILE_TICK_MS = 60000
 let reconcileRosterSig = ""
 let reconcileRecordsStamp = ""
 let reconcileHadLive = true
-growing let namedReconcileFailures: string[] = []
+ring(256) let namedReconcileFailures: string[] = []
 
 door function reconcileDue(rosterSig: string, stamp: string): bool {
   return rosterSig != reconcileRosterSig || stamp != reconcileRecordsStamp || reconcileHadLive

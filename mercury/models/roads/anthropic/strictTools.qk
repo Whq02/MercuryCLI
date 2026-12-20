@@ -2,7 +2,7 @@ type AskState = { held?: toolRules.StrictHeld, accepted: bool, flagged: int, pla
 
 const MOVING_WORDS = regex.compile("(?<![0-9a-z])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![0-9a-z])|(?<![0-9a-z])req_[0-9a-z]+|(?<![0-9a-z])(?=[0-9a-z]*[a-z])(?=[0-9a-z]*[0-9])[0-9a-z]{8,}(?![0-9a-z])|(?<![0-9a-z])[0-9a-f]{12,}(?![0-9a-z])|[0-9]+", "i")
 
-growing let asks: Map<string, AskState> = new Map()
+cache(64) let asks: Map<string, AskState> = new Map()
 let gatewayTookTheFlag = false
 
 function askKey(ask: dialog.StrictAsk, seat: string): string {

@@ -25,9 +25,9 @@ const BASH_READS: LoginFilesRead = { files: LOGIN_FILES, only: INTERACTIVE_ONLY,
 let carriedFromZsh: Map<string, string> | null = null
 let zshSettled = false
 let zshAliasLines: string[] = []
-growing let carriedFromBash: Map<string, Map<string, string>> = new Map()
-growing let loginRunsThatFailed: string[] = []
-growing let agentsOfTheSession: string[] = []
+cache(32) let carriedFromBash: Map<string, Map<string, string>> = new Map()
+ring(256) let loginRunsThatFailed: string[] = []
+growing with activeProcesses let agentsOfTheSession: string[] = []
 
 door function loginRunFailed(shellPath: string): bool {
   return loginRunsThatFailed.includes(shellPath)

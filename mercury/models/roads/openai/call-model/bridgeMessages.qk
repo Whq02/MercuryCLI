@@ -1,5 +1,5 @@
-growing let reconstructionNoted: Set<string> = new Set()
-growing let foreignRecordNoted: Set<string> = new Set()
+cache(256) let reconstructionNoted: Set<string> = new Set()
+cache(256) let foreignRecordNoted: Set<string> = new Set()
 
 door function firstReconstruction(threadKey: string): bool {
   if (reconstructionNoted.has(threadKey)) {

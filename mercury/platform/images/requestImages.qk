@@ -12,21 +12,20 @@ type Edit = { block: dialog.Block, side: int }
 let sized: Map<string, dialog.Picture> = new Map()
 let omitted: Map<string, bool> = new Map()
 let sizedBytes = 0
-growing(byOwner, byOwner[]) let byOwner: Map<string, Map<string, int>> = new Map()
-growing let lengths: Map<int, bool> = new Map()
+cache(1024) let rememberedSides: Map<string, int> = new Map()
+cache(1024) let lengths: Map<int, bool> = new Map()
 
 door function knownLength(size: int): bool {
   return lengths.has(size)
 }
 
 door function remembered(owner: string, digest: string): int | null {
-  return byOwner.get(owner)?.get(digest) ?? null
+  return rememberedSides.get(`${owner}\u{0}${digest}`)
 }
 
 door function remember(owner: string, digest: string, length: int, side: int) {
-  let entries: Map<string, int> = byOwner.get(owner) ?? new Map()
-  entries.set(digest, min(side, entries.get(digest) ?? side))
-  byOwner.set(owner, entries)
+  const key = `${owner}\u{0}${digest}`
+  rememberedSides.set(key, min(side, rememberedSides.get(key) ?? side))
   lengths.set(length, true)
 }
 

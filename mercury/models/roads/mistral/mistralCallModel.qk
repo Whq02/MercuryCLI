@@ -45,7 +45,7 @@ function mistralAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | nu
   return { refusal: "", kind: "", model: model, notes: notes.length > 0 ? notes : null }
 }
 
-growing let retirementNotices: string[] = []
+ring(256) let retirementNotices: string[] = []
 
 door function firstRetirementNotice(id: string): bool {
   if (retirementNotices.includes(id)) {

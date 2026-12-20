@@ -3,7 +3,7 @@ type Sizing = { directory: string, files: string[], engine: llamaEngine.LlamaEng
 const GGUF_ASKS_AT_ONCE = 4
 const GATE_NAP = 50
 
-growing let kept: Map<string, localEngineProjection.LlamaProjection> = new Map()
+growing with storedProjections let kept: Map<string, localEngineProjection.LlamaProjection> = new Map()
 let keptFrom = ""
 let asking = 0
 

@@ -16,7 +16,7 @@ type IdleSweep = { verdicts: IdleVerdict[], watched: Map<string, IdleMark> }
 type MediaActivity = { at?: float }
 
 let idleReadFailing: string[] = []
-growing let idleReadEpisodes: Map<string, int> = new Map()
+cache(64) let idleReadEpisodes: Map<string, int> = new Map()
 
 door function readFailing(id: string): bool {
   return idleReadFailing.includes(id)

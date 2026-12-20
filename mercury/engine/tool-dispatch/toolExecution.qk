@@ -10,7 +10,11 @@ type Messages = { seat: string, parts: Supplement[] }
 
 let confining = false
 let messages: Messages[] = []
-growing let askWaits: Map<string, int> = new Map()
+let askWaits: Map<string, int> = new Map()
+
+door function endTurn(key: string) {
+  askWaits.delete(key)
+}
 let unansweredAsks: unansweredAsk.UnansweredAsk[] = []
 let unansweredCalls: string[] = []
 let recoveredUnansweredAsk = false

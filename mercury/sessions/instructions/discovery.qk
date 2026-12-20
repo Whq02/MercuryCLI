@@ -22,7 +22,7 @@ type RulesDir = {
 }
 
 let heldLinks: Map<string, HeldInstructionLink> = new Map()
-growing let toldLinks: Map<string, bool> = new Map()
+cache(256) let toldLinks: Map<string, bool> = new Map()
 
 function walk(): Walk {
   return { processed: new Map(), diagnostics: [], heldShares: [] }

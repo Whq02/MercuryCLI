@@ -2,7 +2,7 @@ const QUOTED = regex.compile("[\"\\p{Cc}]", "u")
 
 let standing = ""
 let real = ""
-growing let seated: Map<string, string> = new Map()
+growing with activeSessions let seated: Map<string, string> = new Map()
 
 door function known(): string {
   return standing

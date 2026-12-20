@@ -46,8 +46,9 @@ type SeatState = {
 }
 
 let seats: Map<string, SeatState> = new Map()
-growing let seatGenerations: Map<string, int> = new Map()
-growing let factsClaims: Map<string, int> = new Map()
+growing with activeSessions let seatGenerations: Map<string, int> = new Map()
+let nextClaim = 0
+let factsClaims: Map<string, int> = new Map()
 
 function freshSeat(short: string, generation: int): SeatState {
   return { short, lastAnswer: null, generation, lastBusy: false, lastFactsAtMs: 0, sessionId: null, tail: null, tailMessageId: null, tailBlock: null, tailBlockAt: 0, tailPhase: null, tailWithdrawn: null, tailDue: 0, tailDirty: false, streamedThisTurn: false, turnChars: 0, turnOutputTokens: null, messageOutputTokens: 0, turnThinkingChars: 0, turnThinkingBlocks: 0, firstByteAtMs: null, stateWord: null, waitingOnAgents: 0, fold: null, wait: null, progress: new Map(), started: new Map(), calls: new Map(), progressDue: 0, progressDirty: false, lastModelSettle: null, heldModel: null, heldEffort: null, heldSpawnSwitches: new Map(), lastEventAtMs: null, streamBlock: null, blockSinceMs: null, livenessDue: 0, livenessDirty: false }
@@ -68,13 +69,17 @@ door function putSeat(seat: SeatState) {
 }
 
 door function factsClaimed(short: string): int {
-  const claim = (factsClaims.get(short) ?? 0) + 1
-  factsClaims.set(short, claim)
-  return claim
+  nextClaim += 1
+  factsClaims.set(short, nextClaim)
+  return nextClaim
 }
 
 door function factsClaimStands(short: string, claim: int): bool {
-  return factsClaims.get(short) == claim
+  if (factsClaims.get(short) != claim) {
+    return false
+  }
+  factsClaims.delete(short)
+  return true
 }
 
 door function factsStamped(short: string, now: int, busy: bool): int {
@@ -97,6 +102,7 @@ door function hasSeat(short: string): bool {
 
 door function dropSeat(short: string) {
   seats.delete(short)
+  factsClaims.delete(short)
 }
 
 door function seatShorts(): string[] {

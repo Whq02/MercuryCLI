@@ -44,9 +44,9 @@ const CLONES_FILENAME = "WORKTREE_CLONES"
 const JUNCTIONS_FILENAME = "WORKTREE_JUNCTIONS"
 const CLONEFILE_SCRIPT = "function run() {\n  ObjC.import('Foundation')\n  ObjC.bindFunction('clonefile', ['int', ['char *', 'char *', 'int']])\n  ObjC.bindFunction('copyfile', ['int', ['char *', 'char *', 'void *', 'int']])\n  ObjC.bindFunction('mkdir', ['int', ['char *', 'int']])\n  ObjC.bindFunction('__error', ['int *', []])\n  var data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile\n  var jobs = JSON.parse(ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding)))\n  var codes = []\n  for (var i = 0; i < jobs.length; i++) {\n    var job = jobs[i], code = 0, at\n    for (at = 0; code === 0 && at < job.folders.length; at++) if ($.mkdir(job.to + job.folders[at], 448) !== 0) code = $.__error()[0] || -1\n    for (at = 0; (job.loose || code === 0) && at < job.clones.length; at++) if ($.clonefile(job.from + job.clones[at], job.to + job.clones[at], 1) !== 0) { var failed = $.__error()[0] || -1; if (code === 0 && !(job.loose && failed === 17)) code = failed }\n    for (at = 0; code === 0 && at < job.folders.length; at++) if ($.copyfile(job.from + job.folders[at], job.to + job.folders[at], null, 262151) !== 0) code = $.__error()[0] || -1\n    codes.push(code)\n  }\n  return JSON.stringify(codes)\n}"
 
-growing let volumesThatCannotClone: string[] = []
-growing let volumesThatClone: string[] = []
-growing let cpAnswers: Map<string, bool> = new Map()
+ring(64) let volumesThatCannotClone: string[] = []
+ring(64) let volumesThatClone: string[] = []
+cache(64) let cpAnswers: Map<string, bool> = new Map()
 let stagings = 0
 
 door function cannotClone(volumes: string): bool {

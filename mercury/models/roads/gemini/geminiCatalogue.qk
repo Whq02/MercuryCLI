@@ -27,7 +27,7 @@ type Fetched = { models: GeminiLiveModel[], error: string, status: int, said: st
 
 type Availability = { ready: bool, why: string, reason: string, source: string }
 
-growing let cache: Map<string, GeminiCatalogueSnapshot> = new Map()
+cache(16) let cache: Map<string, GeminiCatalogueSnapshot> = new Map()
 let seen: Seen | null = null
 
 door function cached(identity: string): GeminiCatalogueSnapshot | null {

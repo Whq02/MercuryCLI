@@ -1,7 +1,7 @@
 type CommitContext = { generation: int, epoch: int, writerId: string }
 
 let writer: string | null = null
-growing let generations: Map<string, int> = new Map()
+let generation = 0
 
 door function writerId(): string uses shell, random {
   const held = writer
@@ -13,12 +13,11 @@ door function writerId(): string uses shell, random {
   return minted
 }
 
-door function nextGeneration(owner: string): int {
-  const next = (generations.get(owner) ?? 0) + 1
-  generations.set(owner, next)
-  return next
+door function nextGeneration(): int {
+  generation += 1
+  return generation
 }
 
-function commitContext(owner: string): CommitContext uses files, shell, clock, random {
-  return { generation: nextGeneration(owner), epoch: writerEpoch.writerEpoch(), writerId: writerId() }
+function commitContext(_owner: string): CommitContext uses files, shell, clock, random {
+  return { generation: nextGeneration(), epoch: writerEpoch.writerEpoch(), writerId: writerId() }
 }

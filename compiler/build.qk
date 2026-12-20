@@ -36,16 +36,20 @@ function read(sources: string[], given: Map<string, string>, target: schema.Targ
 }
 
 function links(sources: string[], target: schema.Target, runtime: string, doors: string): front.Front uses files, clock fails NotFound | Denied {
-  let built = linked(sources, target, runtime, doors)
+  return query(sources, target, runtime, doors, { path: "", at: 0, links: true })
+}
+
+function query(sources: string[], target: schema.Target, runtime: string, doors: string, ask: probe.Ask): front.Front uses files, clock fails NotFound | Denied {
+  let built = linked(sources, target, runtime, doors, ask)
   let door = doors
   while (built.lacks != "" && (" " + door).indexOf(" " + built.lacks + ".") < 0) {
     door = door + built.lacks + ". "
-    built = linked(sources, target, runtime, door)
+    built = linked(sources, target, runtime, door, ask)
   }
   return built
 }
 
-function linked(sources: string[], target: schema.Target, runtime: string, door: string): front.Front uses files, clock fails NotFound | Denied {
+function linked(sources: string[], target: schema.Target, runtime: string, door: string, ask: probe.Ask): front.Front uses files, clock fails NotFound | Denied {
   let t = schema.empty([], target)
   shelf.open(t, sources, new Map(), runtime, door)
   if (t.error != "") {
@@ -53,7 +57,7 @@ function linked(sources: string[], target: schema.Target, runtime: string, door:
     return { program: nothing, error: t.error, lacks: "", claims: false, meter: times.start(false), doors: [] }
   }
   t.whole = true
-  return front.examine(t, true, false, times.start(false), { path: "", at: 0, links: true })
+  return front.examine(t, true, false, times.start(false), ask)
 }
 
 function settled(mut t: schema.Tree, runtime: string, pack: int, built: front.Front): front.Front uses files fails NotFound | Denied {

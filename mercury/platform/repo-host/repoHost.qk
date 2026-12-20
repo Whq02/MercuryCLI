@@ -104,7 +104,7 @@ type RunReadOk = { state: "ok", run: RunView }
 
 type RunRead = RunReadOk | Unavailable
 
-growing let ghCache: Map<string, CachedGh> = new Map()
+cache(64) let ghCache: Map<string, CachedGh> = new Map()
 
 function repoHostEnabled(): bool uses shell {
   return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_REPO_HOST"))

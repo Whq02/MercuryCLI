@@ -34,7 +34,7 @@ type HeldStartToken = { token: string | null, at: int }
 
 type StartTokenRead = { fresh: bool, token: string | null }
 
-growing let startTokens: Map<string, HeldStartToken> = new Map()
+cache(64) let startTokens: Map<string, HeldStartToken> = new Map()
 
 let startProbes: Map<string, int> = new Map()
 

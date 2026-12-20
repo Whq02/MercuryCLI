@@ -33,6 +33,7 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
       alone(t, b, root, known)
     }
   }
+  if (b.error == "") { retention.check(t, b) }
   if (b.error == "") { b.error = arena growth.check(t, b.functions) }
 }
 

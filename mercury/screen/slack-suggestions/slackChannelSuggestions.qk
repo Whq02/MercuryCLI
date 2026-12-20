@@ -9,7 +9,7 @@ type Position = { start: int, end: int }
 
 let responseCache: Map<string, string[]> = new Map()
 let responseOrder: string[] = []
-growing let knownChannels: Map<string, bool> = new Map()
+cache(256) let knownChannels: Map<string, bool> = new Map()
 let wantedQuery: string | null = null
 let askedQuery: string | null = null
 

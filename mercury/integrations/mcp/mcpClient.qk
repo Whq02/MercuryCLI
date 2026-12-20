@@ -36,7 +36,7 @@ let watching = false
 let toolRead = -1
 let toolRevision = 0
 let seenRevision = 0
-growing let listReads: Map<string, int> = new Map()
+cache(64) let listReads: Map<string, int> = new Map()
 let clientsChanged = 0
 let terminalStreaks: Map<string, int> = new Map()
 

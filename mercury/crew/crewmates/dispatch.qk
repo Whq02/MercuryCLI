@@ -38,7 +38,7 @@ type Reservation = { kind: "existing", receipt: DeliveryReceiptV1 } | { kind: "s
 
 type AttachmentAuth = { attachment: seatBridge.SeatAttachment, ok: bool, reason: string }
 
-growing let droppedReceiptRowsNamed: string[] = []
+ring(256) let droppedReceiptRowsNamed: string[] = []
 let pendingDispatches: string[] = []
 
 door function dropNamed(path: string): bool {

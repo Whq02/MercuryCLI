@@ -32,7 +32,7 @@ type DaemonMoveReceipt = { state: "absent" | "current" | "moved" | "moving" | "w
 
 let last: DaemonHandshakeVerdict | null = null
 let handoverInFlight = 0
-growing let handoverAsked: Map<int, int> = new Map()
+cache(64) let handoverAsked: Map<int, int> = new Map()
 let lastHealPid = 0
 let lastHealAt = 0
 

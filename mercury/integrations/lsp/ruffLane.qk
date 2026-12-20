@@ -4,7 +4,7 @@ const VERSION_TIMEOUT_MS = 8000
 
 type RuffProbe = { available: bool, ruffPath: string, source: string, version: string, reason: string }
 
-growing let versions: Map<string, string> = new Map()
+cache(64) let versions: Map<string, string> = new Map()
 
 function versionAtLeast(v: string, floor: int[]): bool {
   const parts = v.split(".")

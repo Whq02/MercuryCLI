@@ -2,7 +2,7 @@ const DECIDERS = ["rule", "mode", "hook", "operator", "safety", "other"]
 
 type HookPermissionOutcome = { behavior: "allow" | "ask" | "deny", message: string }
 
-growing let notifiedUnread: string[] = []
+ring(256) let notifiedUnread: string[] = []
 
 door function firstNotice(key: string): bool {
   if (notifiedUnread.includes(key)) {

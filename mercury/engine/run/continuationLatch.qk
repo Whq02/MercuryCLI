@@ -1,6 +1,10 @@
 type LatchState = { claimedAttemptId: string | null, turnIdx: int, continuationsThisTurn: int }
 
-growing let latches: Map<string, LatchState> = new Map()
+let latches: Map<string, LatchState> = new Map()
+
+door function endTurn(key: string) {
+  latches.delete(key)
+}
 
 function stopAttemptId(turnIdx: int, messageCount: int): string {
   return `${turnIdx}:${messageCount}`

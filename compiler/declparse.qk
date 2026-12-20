@@ -94,6 +94,9 @@ function declaration(mut t: schema.Tree): int {
   if (syntax.eat(t, lex.CONST)) {
     return binding(t, tag.GLOBAL)
   }
+  if (syntax.text(t) == "cache" || syntax.text(t) == "ring") {
+    return retention.declare(t)
+  }
   if (syntax.text(t) == "growing") {
     syntax.advance(t, 1)
     return growth.declare(t)

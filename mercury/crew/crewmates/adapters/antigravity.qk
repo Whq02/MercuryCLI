@@ -25,7 +25,7 @@ type SeatState = {
   askSeq: int
 }
 
-growing let seats: Map<int, SeatState> = new Map()
+let seats: Map<int, SeatState> = new Map()
 let made = 0
 
 function note(words: string) uses files, shell, clock, random, screen {
@@ -459,6 +459,10 @@ function cancelTurn(gid: int): seatBridge.SeatDeliveryOutcome uses files, shell,
   return { result: "accepted", disposition: "steered-current", attachments: [], adapterOutcome: "acp:session/cancel" }
 }
 
+door function retired(gid: int) {
+  seats.delete(gid)
+}
+
 function detach(gid: int) uses files, shell, screen, network, clock, random, secrets fails seatBridge.TransportFailed {
   const state = stateOf(gid)
   if (state == null) {
@@ -477,9 +481,11 @@ function detach(gid: int) uses files, shell, screen, network, clock, random, sec
   }
   if (c != null) {
     agyClient.close(c) catch (e: agyClient.AgyError) {
+      retired(gid)
       fail seatBridge.TransportFailed { message: e.message }
     }
   }
+  retired(gid)
 }
 
 function runsOn(gid: int): RunsOn {

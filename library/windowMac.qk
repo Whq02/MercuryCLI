@@ -5,8 +5,8 @@ const CORE = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation
 const GRAPHICS = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
 const TEXT = "/System/Library/Frameworks/CoreText.framework/CoreText"
 
-growing let selectors: Map<string, int> = new Map()
-growing let classes: Map<string, int> = new Map()
+cache(256) let selectors: Map<string, int> = new Map()
+cache(256) let classes: Map<string, int> = new Map()
 
 door function objc(name: string): int uses shell fails system.Missing {
   return windowNative.symbol(RUNTIME, name)

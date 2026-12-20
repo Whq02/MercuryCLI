@@ -58,7 +58,7 @@ type Shot = {
   lines: string[], offered: string, typed: string, note: string, running: bool, status: int, account: AccountView | null, regionLine: string, arms: string[][], held: int
 }
 
-growing let legRows: Map<string, string[][]> = new Map()
+cache(32) let legRows: Map<string, string[][]> = new Map()
 
 type Guide = { step: int, note: string, field: string, clientId: string, back: string, gateAt: int, gatePresses: int }
 
@@ -142,7 +142,7 @@ door function legged(name: string, rows: string[][]) {
   legRows.set(name, rows)
 }
 
-growing(flow.lines) let flow: Flow = {
+let flow: Flow = {
   level: "idle", name: "", id: "", filter: "", searching: false, cursor: 0, offset: 0, leg: 0, way: "", next: "",
   lines: [], offered: "", receipt: "", field: "", line: "", pending: "", note: "",
   cancel: false, running: false, status: -1, changed: "", page: "", opened: "", accounts: new Map(), armed: "", armedAt: 0, regionLine: "", regionHeld: "", wait: { phase: "starting", code: "", url: "", expiresAt: 0, note: "" }

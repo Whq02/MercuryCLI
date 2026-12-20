@@ -4,7 +4,7 @@ failure OperatorKeyRefused { message: string }
 
 const OPERATOR_KEY_VERSION = 1
 
-growing let keyByHome: Map<string, string> = new Map()
+cache(64) let keyByHome: Map<string, string> = new Map()
 
 door function knownKey(home: string): string | null {
   return keyByHome.get(home)

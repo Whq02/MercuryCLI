@@ -2,7 +2,7 @@ type GroqRateWindow = { key: string, label: string, limit?: float, remaining?: f
 
 type GroqRateObservation = { observedAtMs: int, windows: GroqRateWindow[] }
 
-growing let readings: Map<string, GroqRateObservation> = new Map()
+cache(32) let readings: Map<string, GroqRateObservation> = new Map()
 
 function durationMs(value: string | null): float | null {
   if (value == null || value == "") {

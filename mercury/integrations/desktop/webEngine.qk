@@ -1,7 +1,7 @@
 const ENGINE_LIBRARIES = ["xul", "xul.dll", "libxul.so", "webview2loader.dll", "microsoft.web.webview2.core.dll"]
 const VERSION_FOLDER = regex.compile("^\\d+(?:\\.\\d+)+$", "")
 
-growing let read: Map<string, bool> = new Map()
+cache(64) let read: Map<string, bool> = new Map()
 
 door function heldEngine(bundlePath: string): bool | null {
   return read.get(bundlePath)

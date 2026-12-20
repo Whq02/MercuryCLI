@@ -1,6 +1,6 @@
 type Pace = { next: int, until: int, refusals: int, lastRefusal: int }
 
-growing let paces: Map<string, Pace> = new Map()
+growing with searchServices let paces: Map<string, Pace> = new Map()
 
 door function held(key: string): Pace {
   return paces.get(key) ?? { next: 0, until: 0, refusals: 0, lastRefusal: 0 }

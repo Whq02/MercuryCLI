@@ -29,9 +29,9 @@ const WRITER_LOCK = ".writer.lock"
 let closed = false
 let grantsRequested = false
 let heldNow: desktopDriver.DesktopHeld = { buttons: [], keys: [] }
-growing let webRequests: Map<string, WebAsk> = new Map()
-growing let pageWindows: string[] = []
-growing let pageApplications: string[] = []
+cache(256) let webRequests: Map<string, WebAsk> = new Map()
+ring(256) let pageWindows: string[] = []
+ring(256) let pageApplications: string[] = []
 let spans: Map<string, bool> = new Map()
 
 door function isClosed(): bool {

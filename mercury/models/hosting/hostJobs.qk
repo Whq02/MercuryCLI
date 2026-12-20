@@ -106,7 +106,8 @@ function hostLogTail(record: hostStore.HostRecord): string uses files {
 const QUOTA = regex.compile("\"(minute|hour|day)\";q=(\\d+)", "")
 const STALL_MS = 600000
 
-growing let sweepStops: Map<string, bool> = new Map()
+let nextSweep = 0
+let sweeps: Set<string> = new Set()
 
 function quota(policy: string): string {
   let parts: string[] = []
@@ -219,16 +220,17 @@ function sweepHostJobs(records: hostStore.HostRecord[]) uses files, shell, clock
 }
 
 door function sweepStopped(key: string): bool {
-  return sweepStops.get(key) ?? false
+  return !sweeps.has(key)
 }
 
 door function stopHostJobSweep(key: string) {
-  sweepStops.set(key, true)
+  sweeps.delete(key)
 }
 
 door function startHostJobSweep(): string uses files, shell, network, clock, random, screen, secrets {
-  const key = `sweep-${sweepStops.size + 1}`
-  sweepStops.set(key, false)
+  nextSweep += 1
+  const key = `sweep-${nextSweep}`
+  sweeps.add(key)
   jobs.kept(spawn hostJobSweep(key))
   return key
 }

@@ -4,7 +4,7 @@ type SessionCloseAsk = { line: string, tools: string[] }
 
 type Ran = { ran: int, failed: int, skipped: bool }
 
-growing let ranFor: string[] = []
+growing with activeSessions let ranFor: string[] = []
 
 door function firstRun(sessionId: string): bool {
   if (ranFor.includes(sessionId)) {

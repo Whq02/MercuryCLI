@@ -8,7 +8,7 @@ let watchedCwd = ""
 let generation = 0
 let changes = 0
 let selfWrites: Map<string, int> = new Map()
-growing let read: Map<string, int> = new Map()
+cache(64) let read: Map<string, int> = new Map()
 
 function selfWriteKey(path: string): string uses files {
   const style = gitRoot.style()

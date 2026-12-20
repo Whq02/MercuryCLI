@@ -1,4 +1,4 @@
-type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[], found?: probe.Found, links?: string[], receipt?: freshcheck.Receipt, origin?: relink.Origin, copyNotes?: string }
+type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[], found?: probe.Found, links?: string[], receipt?: freshcheck.Receipt, origin?: relink.Origin, copyNotes?: string, seat?: string }
 
 type Outcome = { pieces: schema.Piece[], whole: bool, claims: bool, notes: string[] }
 
@@ -226,6 +226,10 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   }
   if (b.error == "" && b.locals.length > 0) {
     statements.finish(tree, b)
+  }
+  if (b.error == "" && ask.seat == true) {
+    const rows = arena seatTable.report(tree, b)
+    return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: [], seat: rows })
   }
   let lowered = program
   if (b.error == "") {

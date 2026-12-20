@@ -25,6 +25,14 @@ function declare(mut t: schema.Tree): int {
     }
     syntax.want(t, lex.RP)
   }
+  if (syntax.text(t) != "with") {
+    diag.bad(t, t.cursor, "name what grows, as in growing with messages let history")
+    return -1
+  }
+  syntax.advance(t, 1)
+  const driver = syntax.name(t)
+  if (t.error != "") { return -1 }
+  const reason = syntax.at(t, driver)
   syntax.want(t, lex.LET)
   t.remembering = true
   const root = declparse.binding(t, tag.MEMORY)
@@ -35,6 +43,7 @@ function declare(mut t: schema.Tree): int {
       if (!inside(field, name)) { diag.located(t, t.nodes[root].tok, `name a collection inside ${name}, not ${field}`) }
     }
     t.growing.set(root, names)
+    t.retention.set(root, { kind: "growing", maximum: 0, driver: reason })
   }
   return root
 }
@@ -53,12 +62,12 @@ function check(t: schema.Tree, functions: int[]): string {
     const cuts: string[] = removed == null ? [] : removed
     for (const add of adds) {
       if (pruned(cuts, add.path) || registered(effects, add.site)) { continue }
-      if (add.path == "" && effects.renewed.has(root)) { continue }
+      if (add.path == "" && (effects.renewed.has(root) || retention.limit(t, root) > 0)) { continue }
       const name = t.nodes[root].text
       const full = name + add.path
       const stated = t.growing.get(root)
       if (stated != null && stated.indexOf(full) >= 0) { continue }
-      const allow = full == name ? `growing let ${name}` : `growing(${full}) let ${name}`
+      const allow = full == name ? `growing with messages let ${name}` : `growing(${full}) with messages let ${name}`
       const at = diag.where(t, t.nodes[add.site].tok)
       const fix = `session collection ${full} only grows (add at ${at}): bound its size before adding, evict old entries, or write ${allow} for intentional session growth`
       errors.push(diag.at(t, t.nodes[root].tok, fix))
@@ -415,20 +424,39 @@ function append(mut out: Flow[], values: Flow[]) {
 }
 
 function reset(t: schema.Tree, mut effects: Effects, mut scope: Scope, target: Place, id: int) {
+  resetValue(t, effects, scope, target, id, [])
+}
+
+function resetValue(t: schema.Tree, mut effects: Effects, mut scope: Scope, target: Place, id: int, path: int[]) {
   if (id < 0 || target.root < 0) { return }
   const kind = t.nodes[id].tag
   const kids = t.nodes[id].kids
   if (kind == tag.NONE_LIT || kind == tag.MAP_LIT || kind == tag.LIST_LIT && kids.length == 0) {
     mutation(t, effects, scope, target, -id)
-  } else if (kind == tag.NAME) {
-    const source = ast.initializer(t, t.nodes[id].ref, -1)
+    return
+  }
+  if (kind != tag.NAME && kind != tag.CALL && kind != tag.RECORD_LIT) { return }
+  if (path.indexOf(id) >= 0) { return }
+  let seen = path
+  seen.push(id)
+  if (kind == tag.NAME) {
+    const decl = t.nodes[id].ref
+    if (decl < 0 || t.nodes[decl].tag == tag.MEMORY) { return }
+    const source = ast.initializer(t, decl, -1)
     if (source >= 0 && (t.nodes[source].tag == tag.LIST_LIT || t.nodes[source].tag == tag.MAP_LIT)) {
-      reset(t, effects, scope, target, source)
+      resetValue(t, effects, scope, target, source, seen)
     }
+  } else if (kind == tag.CALL) {
+    const record = freshRecord(t, id)
+    if (record >= 0) { resetValue(t, effects, scope, target, record, seen) }
   } else if (kind == tag.RECORD_LIT) {
     for (const entry of kids) {
-      if (t.nodes[entry].text != "..." && t.nodes[entry].kids.length == 1) {
-        reset(t, effects, scope, { root: target.root, path: target.path + "." + t.nodes[entry].text }, t.nodes[entry].kids[0])
+      if (t.nodes[entry].kids.length != 1) { continue }
+      const from = t.nodes[entry].kids[0]
+      if (t.nodes[entry].text != "...") {
+        resetValue(t, effects, scope, { root: target.root, path: target.path + "." + t.nodes[entry].text }, from, seen)
+      } else if (from >= 0 && t.nodes[from].tag == tag.CALL) {
+        resetValue(t, effects, scope, target, from, seen)
       }
     }
   }
@@ -448,7 +476,12 @@ function visit(t: schema.Tree, mut effects: Effects, mut scope: Scope, id: int):
       const before = effects.written.get(target.root)
       effects.written.set(target.root, before == null ? 1 : before + 1)
     }
-    if (kind == tag.ASSIGN && values.length == 0 && t.nodes[id].text == "=") { reset(t, effects, scope, target, kids[1]) }
+    if (kind == tag.ASSIGN && t.nodes[id].text == "=") {
+      const rhs = t.nodes[kids[1]].tag
+      if (values.length == 0 || target.root >= 0 && t.nodes[target.root].tag == tag.MEMORY && (rhs == tag.RECORD_LIT || rhs == tag.CALL)) {
+        reset(t, effects, scope, target, kids[1])
+      }
+    }
     store(t, effects, scope, target, values)
     return []
   }

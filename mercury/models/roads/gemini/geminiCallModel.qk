@@ -4,9 +4,9 @@ const HEX = "0123456789abcdef"
 const GEMINI_PLAN_BARE_INVALID_ARGUMENT = "Request contains an invalid argument."
 const GEMINI_KEY_INTERACTIONS_MODELS = routePins.GEMINI_KEY_INTERACTIONS_MODELS.value
 
-growing let routedModelsTold: string[] = []
-growing let planLastGoodBase: Map<string, string> = new Map()
-growing let planOrderedBases: Map<string, string[]> = new Map()
+ring(256) let routedModelsTold: string[] = []
+cache(32) let planLastGoodBase: Map<string, string> = new Map()
+cache(32) let planOrderedBases: Map<string, string[]> = new Map()
 
 door function orderedGeminiPlanBases(projectId: string, bases: string[]): string[] {
   const lastGood = planLastGoodBase.get(projectId)

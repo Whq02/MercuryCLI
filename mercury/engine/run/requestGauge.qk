@@ -31,7 +31,11 @@ type Lead = { turns: int, mid: shash256.Mid, digest: string, weight: roughTokenE
 
 const DIGESTS_HELD = 16
 
-growing let bindings: Map<string, Binding> = new Map()
+let bindings: Map<string, Binding> = new Map()
+
+door function endTurn(key: string) {
+  bindings.delete(key)
+}
 let digested: dialog.Turn[] = []
 let checkpoints: Lead[] = []
 

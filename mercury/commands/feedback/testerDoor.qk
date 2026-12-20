@@ -1,7 +1,7 @@
 const TESTER_DOOR_URL = "https://mercury-cli.ai/report"
 const TESTER_DOOR_LINE = `Something broke? ${TESTER_DOOR_URL}`
 
-growing let shown: Set<string> = new Set()
+cache(256) let shown: Set<string> = new Set()
 
 function toolErroredOutsideADenial(history: dialog.Turn[]): bool {
   for (const turn of history) {

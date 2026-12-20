@@ -84,10 +84,10 @@ type Board = {
 }
 
 const EMPTY_BOARD: Board = { sessionId: "", waveId: "", events: [], members: [], teams: new Map(), captains: [], enrollments: [], retirements: new Map(), deliveries: [], seen: new Map(), wakeSeats: [], waits: new Map(), wakeEvents: [], claims: new Map(), notices: [], chat: { filter: "all", team: "" }, screenCursor: 0, leadPainted: 0, turns: 0 }
-growing(board.members, board.teams, board.cloud.joinNotices, board.events, board.deliveries, board.seen, board.chat.windows) let board = EMPTY_BOARD
+growing(board.members, board.teams, board.cloud.joinNotices, board.events, board.deliveries, board.seen, board.chat.windows) with crewEvents let board = EMPTY_BOARD
 
 type Display = { wave: string, events: Event[], seats: Seat[], chat: Chat, launchedAt: int }
-growing(display.chat.windows) let display: Display | null = null
+growing(display.chat.windows) with crewEvents let display: Display | null = null
 
 type Inboxes = { through: int, pending: Map<string, int[]> }
 

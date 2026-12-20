@@ -1,6 +1,6 @@
 const DISK_RULE_SOURCES: permissions.PermissionRuleSource[] = ["userSettings", "projectSettings", "localSettings"]
 
-growing(held.alwaysAllowRules, held.alwaysDenyRules, held.alwaysAskRules) let held: permissions.ToolPermissionContext = { mode: "default", alwaysAllowRules: new Map(), alwaysDenyRules: new Map(), alwaysAskRules: new Map(), isBypassPermissionsModeAvailable: false }
+growing(held.alwaysAllowRules, held.alwaysDenyRules, held.alwaysAskRules) with permissionRules let held: permissions.ToolPermissionContext = { mode: "default", alwaysAllowRules: new Map(), alwaysDenyRules: new Map(), alwaysAskRules: new Map(), isBypassPermissionsModeAvailable: false }
 
 door function toolPermissionContext(): permissions.ToolPermissionContext {
   return held
