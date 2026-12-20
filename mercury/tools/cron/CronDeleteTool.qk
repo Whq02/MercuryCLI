@@ -5,13 +5,13 @@ function onKnownRoster(id: string): bool {
   return roster == null || roster.some(row => row.id == id)
 }
 
-function validateInput(given: json.Value, _use: tool.Use): string uses files, shell {
+function validateInput(given: json.Value, _use: tool.Use): tool.Validation uses files, shell {
   const id = given != null && given.kind == "map" ? deleteCall.idOf(given.map) : ""
   if (!secretRefusal.saturnIdValid(id)) {
-    return prompts.CRON_DELETE_BAD_ID
+    return tool.validation(cronResultWords.BAD_ID)
   }
   if (!onKnownRoster(id)) {
-    return prompts.cronDeleteUnknown(id)
+    return tool.validation(cronResult.cronDeleteUnknown(id))
   }
   return ""
 }
@@ -21,6 +21,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part fails tools.Refused
   const note = deleteCall.cronDeleteCall(id)
   let out: Map<string, json.Value> = new Map()
   out.set("id", { kind: "string", string: id })
-  out.set("note", { kind: "string", string: note })
-  return { ...dialog.result(use.id, prompts.cronDeleteSubmitted(id, note), false), toolUseResult: { kind: "map", map: out } }
+  out.set("note", { kind: "string", string: note.today })
+  const words = resultText.append(resultText.format(cronResultWords.CANCEL, [["id", id]]), note)
+  return { ...dialog.result(use.id, words.today, false, words.text), toolUseResult: { kind: "map", map: out } }
 }

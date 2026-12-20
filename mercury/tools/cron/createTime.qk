@@ -20,7 +20,7 @@ const ZONE_NAMES = [
 
 type WhenInput = { cron: string | null, at: string | null, delayMinutes: float | null, recurring: bool | null }
 
-type CreateTime = { refusal: string, when: json.Value, recurring: bool, humanSchedule: string }
+type CreateTime = { refusal: string, modelRefusal?: string, when: json.Value, recurring: bool, humanSchedule: string }
 
 type Parts = { weekday: string, day: string, month: string, year: string, hour: string, minute: string, zone: string }
 
@@ -119,8 +119,8 @@ function ago(ms: int): string {
   return hours < 48 ? amount(hours, "hour") : amount(hours / 24, "day")
 }
 
-function refused(words: string): CreateTime {
-  return { refusal: words, when: null, recurring: false, humanSchedule: "" }
+function refused(words: resultText.Pair): CreateTime {
+  return { refusal: words.today, modelRefusal: words.text, when: null, recurring: false, humanSchedule: "" }
 }
 
 function once(atMs: int): CreateTime uses files, shell {
@@ -159,14 +159,14 @@ function resolveCreateTime(input: WhenInput, now: int): CreateTime uses files, s
     chosen.push("delayMinutes")
   }
   if (chosen.length == 0) {
-    return refused(prompts.CRON_SAY_WHEN)
+    return refused(cronResultWords.SAY_WHEN)
   }
   if (chosen.length > 1) {
     const listed = chosen.length == 2 ? chosen.join(" and ") : `${chosen.slice(0, chosen.length - 1).join(", ")} and ${chosen[chosen.length - 1]}`
-    return refused(prompts.cronOnlyOne(listed))
+    return refused(cronResult.cronOnlyOne(listed))
   }
   if (input.cron == null && input.recurring == true) {
-    return refused(prompts.CRON_RECURRING_NEEDS_CRON)
+    return refused(cronResultWords.RECURRING_NEEDS_CRON)
   }
   let atMs = 0
   const expr = input.cron
@@ -175,21 +175,21 @@ function resolveCreateTime(input: WhenInput, now: int): CreateTime uses files, s
   if (expr != null) {
     const problem = cron.cronFieldProblem(expr)
     if (problem != null && problem.kind == "count") {
-      return refused(prompts.cronFieldCount(expr, problem.n))
+      return refused(cronResult.cronFieldCount(expr, problem.n))
     }
     if (problem != null && problem.kind == "field") {
-      return refused(prompts.cronFieldUnsupported(expr, FIELD_NAMES[problem.index], problem.part, FIELD_RANGES[problem.index]))
+      return refused(cronResult.cronFieldUnsupported(expr, FIELD_NAMES[problem.index], problem.part, FIELD_RANGES[problem.index]))
     }
     const fields = cron.parseCronExpression(expr)
     if (fields == null) {
-      return refused(prompts.cronNoDate(expr))
+      return refused(cronResult.cronNoDate(expr))
     }
     const next = cron.computeNextCronRun(fields, now)
     if (next == null) {
-      return refused(prompts.cronNoDate(expr))
+      return refused(cronResult.cronNoDate(expr))
     }
     if (input.recurring == false && next - now > 366 * DAY) {
-      return refused(prompts.cronNoDateSoon(expr))
+      return refused(cronResult.cronNoDateSoon(expr))
     }
     if (input.recurring != false) {
       const humanSchedule = cron.cronToHuman(expr)
@@ -208,14 +208,14 @@ function resolveCreateTime(input: WhenInput, now: int): CreateTime uses files, s
       if (pinned <= now && atMs - now > DAY) {
         const p = parts(pinned)
         const time = `${p.hour}:${p.minute}`
-        return refused(prompts.cronPinnedPassed(expr, time, p.day, p.month, nowWords(now), dateWords(atMs), localDate(now + DAY), localDate(atMs)))
+        return refused(cronResult.cronPinnedPassed(expr, time, p.day, p.month, nowWords(now), dateWords(atMs), localDate(now + DAY), localDate(atMs)))
       }
     }
   } else if (delay != null) {
     const delayMs: int = Math.round(delay * 60000.0)
     atMs = (now + delayMs + MINUTE - 1) / MINUTE * MINUTE
   } else if (at != null) {
-    const invalid = prompts.cronAtInvalid(at, localDate(now))
+    const invalid = cronResult.cronAtInvalid(at, localDate(now))
     const y = digitsAt(at, 0, 4)
     const mo = digitsAt(at, 5, 2)
     const d = digitsAt(at, 8, 2)
@@ -246,7 +246,7 @@ function resolveCreateTime(input: WhenInput, now: int): CreateTime uses files, s
       return refused(invalid)
     }
     if (mo < 1 || mo > 12 || d < 1 || d > dates.length(y, mo)) {
-      return refused(prompts.cronAtNotReal(at))
+      return refused(cronResult.cronAtNotReal(at))
     }
     if (offset != "") {
       const hours = offset == "Z" ? 0 : digitsAt(offset, 1, 2) ?? 0
@@ -260,15 +260,15 @@ function resolveCreateTime(input: WhenInput, now: int): CreateTime uses files, s
       const local = cron.localInstant(y, mo - 1, d, h, mi, s, 0)
       const back = dates.civil(cron.localWall(local))
       if (back == null || back.year != y || back.month != mo || back.day != d || back.hour != h || back.minute != mi) {
-        return refused(prompts.cronAtSkipped(at, cron.timeZone()))
+        return refused(cronResult.cronAtSkipped(at, cron.timeZone()))
       }
       atMs = cron.nextLocalInstant(local, now)
     }
     if (atMs < now - MINUTE) {
-      return refused(prompts.cronAtPast(at, ago(now - atMs), nowWords(now)))
+      return refused(cronResult.cronAtPast(at, ago(now - atMs), nowWords(now)))
     }
     if (atMs - now > 366 * DAY) {
-      return refused(prompts.cronAtFar(at, (atMs - now) / DAY))
+      return refused(cronResult.cronAtFar(at, (atMs - now) / DAY))
     }
   }
   return once(atMs)

@@ -1,9 +1,10 @@
 const TOOL: tool.Tool = { isReadOnly: (_given, _seat) => true, checkPermissions: tool.allows, name: namesCron.CRON_LIST_TOOL_NAME, isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: deferredPrompts.CRON_LIST_DESCRIPTION, modelDescription: cronListWords.DESCRIPTION.text, schema: prompts.CRON_LIST_SCHEMA, call, enabled: CronCreateTool.cronToolsMountable, deferred: true, searchHint: deferredWords.CRON_LIST }
 
-function rowLine(row: saturn.SaturnFactsRowV1, now: int): string {
+function rowLine(row: saturn.SaturnFactsRowV1, now: int, model: bool): string {
   const due = row.nextFireMs
-  const next = due == null ? (row.paused == true ? "paused" : "no future fire") : `${due <= now ? "due" : "next"} ${dates.format(due) ?? ""}`
-  return prompts.cronListRow(row.id, row.title ?? "", row.when, row.kind, next)
+  const next = due == null ? (row.paused == true ? "paused" : resultText.select(cronResultWords.NO_NEXT, model)) : `${due <= now ? "due" : "next"} ${dates.format(due) ?? ""}`
+  const title = row.title ?? ""
+  return resultText.render(cronResultWords.ROW, [["id", row.id], ["title", title == "" ? "" : ` · ${title}`], ["when", row.when], ["kind", row.kind], ["next", next]], model)
 }
 
 function shaped(listed: listCall.ListOutput): json.Value {
@@ -37,19 +38,19 @@ function shaped(listed: listCall.ListOutput): json.Value {
   return { kind: "map", map: out }
 }
 
-function text(listed: listCall.ListOutput, now: int): string {
+function text(listed: listCall.ListOutput, now: int, model: bool): string {
   if (!listed.rosterKnown) {
-    return prompts.CRON_LIST_NO_ROSTER
+    return resultText.select(cronResultWords.NO_ROSTER, model)
   }
   const pushedAt = listed.pushedAtMs
-  const pushed = pushedAt == null ? "" : prompts.cronListPushed(dates.format(pushedAt) ?? "")
-  const hidden = listed.pastDueHidden > 0 ? prompts.cronListHidden(listed.pastDueHidden) : ""
+  const pushed = pushedAt == null ? "" : resultText.select(cronResult.cronListPushed(dates.format(pushedAt) ?? ""), model)
+  const hidden = listed.pastDueHidden > 0 ? resultText.render(listed.pastDueHidden == 1 ? cronResultWords.ONE_HIDDEN : cronResultWords.HIDDEN, [["count", `${listed.pastDueHidden}`]], model) : ""
   if (listed.schedules.length == 0) {
-    return prompts.cronListEmpty(pushed, hidden)
+    return resultText.select(cronResultWords.EMPTY, model) + pushed + hidden
   }
   let lines: string[] = []
   for (const row of listed.schedules) {
-    lines.push(rowLine(row, now))
+    lines.push(rowLine(row, now, model))
   }
   const footer = pushed != "" || hidden != "" ? `\n${pushed.trimStart()}${hidden}` : ""
   return `${lines.join("\n")}${footer}`
@@ -58,5 +59,6 @@ function text(listed: listCall.ListOutput, now: int): string {
 function call(_: json.Value, use: tool.Use): dialog.Part uses clock {
   const now = clock.now()
   const listed = listCall.cronListCall(use.history, now)
-  return { ...dialog.result(use.id, text(listed, now), false), toolUseResult: shaped(listed) }
+  const original = text(listed, now, false)
+  return { ...dialog.result(use.id, original, false, resultText.changed(original, text(listed, now, true))), toolUseResult: shaped(listed) }
 }

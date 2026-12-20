@@ -1,0 +1,121 @@
+const PROMPT_EMPTY: resultText.Pair = { today: "prompt is empty: pass the words to run when the schedule fires. Nothing was scheduled.", text: "Empty `prompt`. Specify the words to run at the scheduled time. Nothing was scheduled." }
+
+const SAY_WHEN: resultText.Pair = { today: "Say when: pass exactly one of delayMinutes (one run, N minutes from now), at (one run at a local date and time, \"YYYY-MM-DDTHH:MM\"), or cron (a repeating schedule, e.g. \"0 9 * * 1-5\"). Nothing was scheduled.", text: "Specify one time option. For one run, use `delayMinutes` (N minutes from now) or `at` (local date and time, `YYYY-MM-DDTHH:MM`). For a recurring schedule, use `cron` (example: `0 9 * * 1-5`). Nothing was scheduled." }
+
+const RECURRING_NEEDS_CRON: resultText.Pair = { today: "recurring: true needs cron; at and delayMinutes always schedule a single run. For a repeating schedule pass cron; for a single run leave recurring out. Nothing was scheduled.", text: "`recurring: true` requires `cron`. `at` and `delayMinutes` always schedule one run. Use `cron` for a recurring schedule. Omit `recurring` for one run. Nothing was scheduled." }
+
+const NO_SEAT: resultText.Pair = { today: "CronCreate: nothing was scheduled. This run has no session record on the Mercury daemon, and schedules live on that record (sessions the daemon hosts have one; this run does not). Tell the user. Inside this run, ScheduleWakeup may still arm one wake of 1 to 60 minutes that ends with the run. Nothing was scheduled.", text: "CronCreate: the Mercury daemon has no session record for this run. Schedules require that record. Sessions on the daemon have one. Tell the user.\n\nScheduleWakeup can still set one wake time in 1 to 60 minutes. It ends with this run. Nothing was scheduled." }
+
+const EDITS_WAITING: resultText.Pair = { today: "CronCreate: nothing was scheduled. 20 schedule edits are already waiting for the daemon; wait a few seconds, then call CronCreate again. Nothing was scheduled.", text: "CronCreate: 20 schedule edits already wait for the daemon. Wait a few seconds. Then call CronCreate again. Nothing was scheduled." }
+
+const BAD_ID: resultText.Pair = { today: "A schedule id is eight hex characters — CronList shows them.", text: "A schedule id has eight hex characters. CronList shows the ids." }
+
+const REMOVAL: resultText.Pair = { today: "Removal submitted — the daemon applies it at the facts beat; the session receipt confirms.", text: "Removal submitted. The daemon applies it at the facts beat. The session receipt confirms removal." }
+
+const NO_ROSTER: resultText.Pair = { today: "No roster yet — the daemon pushes this session's schedules at the facts beat (a CronCreate submission appears here once applied; a run without a session record holds none).", text: "No roster available. The daemon sends the schedules for this session at the facts beat. A CronCreate submission appears after the daemon applies it. A run without a session record has none." }
+
+const PROMPT_TOO_LONG: resultText.Pair = { today: "prompt is {count} characters; a schedule holds at most 20,000. Put the long instructions in a file and schedule a short prompt that names the file. Nothing was scheduled.", text: "`prompt` has {count} characters. The maximum is 20,000. Put long instructions in a file. Use a short schedule prompt that names the file. Nothing was scheduled." }
+
+const TITLE_SHAPE: resultText.Pair = { today: "The title must be {shape}: shorten it, or leave title out. Nothing was scheduled.", text: "The title must be {shape}. Use a shorter title or omit `title`. Nothing was scheduled." }
+
+const AT_CAP: resultText.Pair = { today: "This session already holds {cap} schedules (the cap). Call CronList, remove one with CronDelete, then call CronCreate again. Nothing was scheduled.", text: "This session has the maximum of {cap} schedules. Call CronList. Remove one with CronDelete. Then call CronCreate again. Nothing was scheduled." }
+
+const ONLY_ONE: resultText.Pair = { today: "Pass only one of cron, at and delayMinutes; this call has {chosen}. Use cron for a repeating schedule, at or delayMinutes for a single run. Nothing was scheduled.", text: "The request has {chosen}. Use only one of `cron`, `at` and `delayMinutes`. Use `cron` for a recurring schedule. Use `at` or `delayMinutes` for one run. Nothing was scheduled." }
+
+const FIELD_COUNT: resultText.Pair = { today: "cron \"{cron}\" has {n} fields; it needs exactly 5: minute hour day-of-month month day-of-week (e.g. \"0 9 * * 1-5\"). Nothing was scheduled.", text: "`cron` \"{cron}\" has {n} fields. Use exactly 5: `minute hour day-of-month month day-of-week` (example: `0 9 * * 1-5`). Nothing was scheduled." }
+
+const FIELD_UNSUPPORTED: resultText.Pair = { today: "cron \"{cron}\": the {name} field \"{part}\" is not supported. Fields take numbers ({name} {range}), *, ranges (1-5), lists (1,15) and steps (*/10, 0-30/5); no names (MON, JAN) and no L, W, # or ?. Nothing was scheduled.", text: "`cron` \"{cron}\": unsupported {name} field \"{part}\". Fields accept numbers ({name} {range}), `*`, ranges (`1-5`), lists (`1,15`) and steps (`*/10`, `0-30/5`). No names (`MON`, `JAN`), `L`, `W`, `#` or `?`. Nothing was scheduled." }
+
+const NO_DATE: resultText.Pair = { today: "cron \"{cron}\" matches no calendar date; check the day-of-month and month fields. Nothing was scheduled.", text: "No calendar date matches `cron` \"{cron}\". Verify the `day-of-month` and `month` fields. Nothing was scheduled." }
+
+const NO_DATE_SOON: resultText.Pair = { today: "cron \"{cron}\" matches no date in the next 366 days; a single run can be at most 366 days out. Nothing was scheduled.", text: "No date in the next 366 days matches `cron` \"{cron}\". A single run must be within 366 days. Nothing was scheduled." }
+
+const PINNED_PASSED: resultText.Pair = { today: "cron \"{cron}\" with recurring: false pins {time} on {day} {month}, which has already passed (it is now {now}); its next match would be {next}. For a run later today or tomorrow pass delayMinutes or at (e.g. \"{tomorrow}T{time}\"); to mean {next}, pass at: \"{nextDate}T{time}\". Nothing was scheduled.", text: "`cron` \"{cron}\" with `recurring: false` specifies {time} on {day} {month}. That time passed. Now: {now}. Next match: {next}.\n\nFor a later time on the current or next day, use `delayMinutes` or `at` (example: \"{tomorrow}T{time}\"). For {next}, use `at: \"{nextDate}T{time}\"`. Nothing was scheduled." }
+
+const AT_INVALID: resultText.Pair = { today: "at \"{at}\" is not a date and time. Pass the local date and time as \"YYYY-MM-DDTHH:MM\" (today is {today}), optionally with an offset (\"Z\" or \"+01:00\"). For a run N minutes from now, pass delayMinutes. Nothing was scheduled.", text: "Invalid date and time for `at`: \"{at}\". Use the local date and time as `YYYY-MM-DDTHH:MM` (current date: {today}). An offset (`Z` or `+01:00`) is optional. For a run in N minutes, use `delayMinutes`. Nothing was scheduled." }
+
+const AT_NOT_REAL: resultText.Pair = { today: "at \"{at}\" is not a real calendar date; check the day and month. Nothing was scheduled.", text: "Invalid calendar date for `at`: \"{at}\". Verify the day and month. Nothing was scheduled." }
+
+const AT_SKIPPED: resultText.Pair = { today: "at \"{at}\" does not exist in {zone}: the clocks skip that time that night. Pass a time outside the skipped hour, or delayMinutes. Nothing was scheduled.", text: "No local time \"{at}\" in {zone}. The clock change skips this time. Use `at` outside that hour or use `delayMinutes`. Nothing was scheduled." }
+
+const AT_PAST: resultText.Pair = { today: "at \"{at}\" is {ago} in the past (it is now {now}). Pass a future time, or delayMinutes for a run N minutes from now. Nothing was scheduled.", text: "`at` \"{at}\" was {ago} before now. Now: {now}. Specify a future time or use `delayMinutes` for a run in N minutes. Nothing was scheduled." }
+
+const AT_FAR: resultText.Pair = { today: "at \"{at}\" is {days} days ahead; a single run can be at most 366 days out. Check the year. Nothing was scheduled.", text: "`at` \"{at}\" is {days} days from now. A single run must be within 366 days. Verify the calendar year. Nothing was scheduled." }
+
+const CREATE_REFUSED: resultText.Pair = { today: "CronCreate: {why}. Nothing was scheduled.", text: "CronCreate: {why}. Nothing was scheduled." }
+
+const NO_ACCOUNT: resultText.Pair = { today: "The schedule would run on this session's model, and no {family} account is connected: tell the user, and call CronCreate again once one is.", text: "The schedule uses the model for this session. No {family} account connected. Tell the user. Call CronCreate again after an account connects." }
+
+const SCHEDULED_RECURRING: resultText.Pair = { today: "Scheduled {id}{named}, recurring: {cadence}, read in {zone}.\nNext fire: {instant}.", text: "Scheduled {id}{named}, recurring schedule: {cadence} in {zone}.\nNext fire: {instant}." }
+
+const SCHEDULED_ONCE: resultText.Pair = { today: "Scheduled {id}{named}, one run: {instant}; then it removes itself.", text: "Scheduled {id}{named}, one run: {instant}. The schedule then removes itself." }
+
+const DELETE_UNKNOWN: resultText.Pair = { today: "No schedule '{id}' on the daemon's latest roster — CronList shows what stands.", text: "No schedule '{id}' on the latest daemon roster. CronList shows current schedules." }
+
+const DELETE_REFUSED: resultText.Pair = { today: "CronDelete: {reason}", text: "CronDelete: {reason}" }
+
+const LIST_PUSHED: resultText.Pair = { today: " Roster as the daemon pushed it at {iso}.", text: " The daemon sent this roster at {iso}." }
+
+const NEXT_0: resultText.Pair = { today: "This session's model names no provider Mercury can schedule on: tell the user; retrying on this session will not help.", text: "The model for this session has no provider for schedules. Tell the user. A retry in this session will not work." }
+
+const NEXT_1: resultText.Pair = { today: "The local model server is not answering: tell the user, and call CronCreate again once it answers.", text: "The local model server does not answer. Tell the user. Call CronCreate again when it answers." }
+
+const NEXT_2: resultText.Pair = { today: "Call CronList, remove one with CronDelete, then call CronCreate again.", text: "Call CronList. Remove one with CronDelete. Then call CronCreate again." }
+
+const NEXT_3: resultText.Pair = { today: "The daemon holds no live record for this session (it has ended): tell the user; nothing can be scheduled on it.", text: "This session ended. The daemon has no active record for it. Tell the user. No schedules are possible for this session." }
+
+const NEXT_4: resultText.Pair = { today: "Call CronCreate once more.", text: "Call CronCreate once more." }
+
+const NEXT_5: resultText.Pair = { today: "Fix what it names, then call CronCreate again.", text: "Correct the specified error. Then call CronCreate again." }
+
+const WHY_0: resultText.Pair = { today: "The daemon did not answer within 10 seconds", text: "The daemon did not answer within 10 seconds" }
+
+const WHY_1: resultText.Pair = { today: "The connection to the daemon closed before it answered", text: "The connection closed before the daemon response" }
+
+const WHY_2: resultText.Pair = { today: "The daemon did not return a usable answer", text: "The daemon did not return a usable answer" }
+
+const WHY_3: resultText.Pair = { today: "The daemon answered without the schedule id or fire time", text: "The daemon did not give a schedule id or fire time" }
+
+const WHY_4: resultText.Pair = { today: "The daemon answered with an unreadable fire time", text: "The daemon gave an unreadable fire time" }
+
+const UNCONFIRMED: resultText.Pair = { today: "CronCreate: NOT confirmed. {reason}, so this call cannot tell whether the schedule landed. Call CronList next: a row reading \"{when}\" is this schedule and carries its id. Call CronCreate again only if no such row appears.", text: "CronCreate: NOT confirmed. {reason}. The schedule status is unknown.\n\nCall CronList next. The row \"{when}\" identifies this schedule and gives its id. Only if that row is absent, call CronCreate again." }
+
+const DAEMON: resultText.Pair = { today: "CronCreate: the daemon refused this schedule, so nothing was scheduled. It said: \"{detail}\". {next} Nothing was scheduled.", text: "CronCreate: the daemon refused this schedule. Nothing was scheduled. Daemon response: \"{detail}\". {next}" }
+
+const QUEUED: resultText.Pair = { today: "Queued, not confirmed: the daemon hosting this session {reason}, so this call has no id and cannot see a refusal. Do not tell the user it is scheduled yet. Call CronList in a few seconds: a row reading \"{when}\" is this schedule, with its id; if none appears, the daemon refused it. Tell the user.", text: "Queued, not confirmed. {reason}. This tool call has no id and cannot show a refusal. Do not tell the user that the daemon scheduled it.\n\nCall CronList in a few seconds. The row \"{when}\" gives this schedule and its id. No row means the daemon refused the schedule. Tell the user." }
+
+const OLD: resultText.Pair = { today: "is an older build that cannot answer schedule requests", text: "The daemon for this session is an earlier build that cannot answer schedule requests" }
+
+const OFFLINE: resultText.Pair = { today: "could not be asked directly", text: "Mercury cannot ask the daemon for this session directly" }
+
+const EXPIRING: resultText.Pair = { today: "Warning: the {family} sign-in expires {until}, before {fire}; a fire due after that is held (not dropped) until /logins renews the sign-in. Tell the user.", text: "Warning: Tell the user: the {family} sign-in expires {until}, before {fire}. The daemon keeps later runs on hold until sign-in renewal with /logins." }
+
+const EXPIRED: resultText.Pair = { today: "Warning: the {family} sign-in has expired; every fire is held (not dropped) until /logins renews it. Tell the user.", text: "Warning: Tell the user: the {family} sign-in expired. The daemon keeps all runs on hold until sign-in renewal with /logins." }
+
+const SIGNED_OUT: resultText.Pair = { today: "Warning: no {family} account is signed in; every fire is held (not dropped) until /logins connects one. Tell the user.", text: "Warning: Tell the user: no {family} account signed in. The daemon keeps all runs on hold until /logins connects one." }
+
+const UNREACHABLE: resultText.Pair = { today: "Warning: the local model server is not answering; a fire due while it is down is held (not dropped) until it answers. Tell the user.", text: "Warning: Tell the user: the local model server does not answer. The daemon keeps runs scheduled during the server outage on hold until the server answers." }
+
+const LIMIT: resultText.Pair = { today: "Warning: {family} is rate-limited right now; a fire due while it is limited is held and released after.", text: "Warning: If a run is scheduled during the current {family} rate limit, the daemon holds it. It starts after the rate limit ends." }
+
+const LIMIT_UNTIL: resultText.Pair = { today: "Warning: {family} is rate-limited until {until}; a fire due before then is held and released after.", text: "Warning: If a run is scheduled before {until}, the daemon holds it. It starts after the {family} rate limit ends at {until}." }
+
+const SCHEDULED: resultText.Pair = { today: "The daemon fires it within 30 seconds after {which} time, once the session is idle. Cancel: CronDelete with id \"{id}\". The user sees it on the /schedule board.", text: "The daemon starts the run within 30 seconds after {which} time when the session is idle. To cancel, use CronDelete with id \"{id}\". The /schedule board shows it to the user." }
+
+const SUBMITTED: resultText.Pair = { today: "{kind} schedule{named} submitted: {when}. ", text: "{kind} schedule{named} submitted: {when}. " }
+
+const CANCEL: resultText.Pair = { today: "Cancel submitted for schedule {id}. ", text: "Cancellation submitted for schedule {id}. " }
+
+const ONE_HIDDEN: resultText.Pair = { today: " {count} fire row whose fire time has passed is not shown.", text: " Hidden: {count} fire row after its fire time." }
+
+const HIDDEN: resultText.Pair = { today: " {count} fire rows whose fire time has passed are not shown.", text: " Hidden: {count} fire rows after their fire times." }
+
+const EMPTY: resultText.Pair = { today: "No schedules on this session.", text: "No schedules in this session." }
+
+const ROW: resultText.Pair = { today: "{id}{title}: {when} ({kind}) — {next}", text: "{id}{title}: {when} ({kind}) — {next}" }
+
+const NO_NEXT: resultText.Pair = { today: "no future fire", text: "no future run" }
+
+const NO_CHANGE: resultText.Pair = { today: "no schedule was applied", text: "no schedule applied" }
+
+const CREATE: resultText.Pair = { today: "CronCreate: {reason}", text: "CronCreate: {reason}" }
