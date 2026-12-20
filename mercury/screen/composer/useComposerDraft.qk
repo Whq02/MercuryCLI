@@ -19,37 +19,19 @@ function pruned(pastes: Map<int, configSchema.PastedContent>, text: string): Map
   return kept
 }
 
-function deferredSpaced(before: useComposerState.Composer, after: useComposerState.Composer): useComposerState.Composer {
-  if (!after.deferredSpace) {
-    return after
-  }
-  const prevText = before.input.text
-  const next = after.input.text
-  const disarmed = { ...after, deferredSpace: false }
-  if (before.input.at != prevText.length || prevText.length == 0 || !next.startsWith(prevText)) {
-    return disarmed
-  }
-  const appended = next.slice(prevText.length)
-  if (utf8.next(appended, 0) != appended.length || input.blank(appended.charCodeAt(0))) {
-    return disarmed
-  }
-  return { ...disarmed, input: { ...after.input, text: `${prevText} ${appended}`, at: after.input.at + 1, goal: -1 } }
-}
-
 function onChange(before: useComposerState.Composer, changed: useComposerState.Composer, facts: useComposerState.Facts): useComposerState.Composer {
-  const after = deferredSpaced(before, changed)
   const prevText = before.input.text
-  const actual = after.input.text
-  let peak = max(after.peakLength, max(prevText.length, actual.length))
+  const actual = changed.input.text
+  let peak = max(changed.peakLength, max(prevText.length, actual.length))
   const chord = shortcutFormat.getShortcutDisplay("chat:stash", "Chat", "ctrl+s", facts.system)
   const hint = `${chord} stashes the draft for later`
-  let notifications = notificationQueue.removeNotification(after.notifications, "stash-hint", facts.now)
-  if (peak >= STASH_HINT_PEAK_THRESHOLD && actual.length <= STASH_HINT_SHRINK_MAX && prevText.length < STASH_HINT_PEAK_THRESHOLD && !after.hasUsedStash) {
+  let notifications = notificationQueue.removeNotification(changed.notifications, "stash-hint", facts.now)
+  if (peak >= STASH_HINT_PEAK_THRESHOLD && actual.length <= STASH_HINT_SHRINK_MAX && prevText.length < STASH_HINT_PEAK_THRESHOLD && !changed.hasUsedStash) {
     notifications = notificationQueue.enqueueNotification(notifications, { key: "stash-hint", text: hint, priority: "low", timeoutMs: STASH_HINT_MS }, facts.now)
     peak = 0
   }
   if (actual.length == 0) {
     peak = 0
   }
-  return { ...after, peakLength: peak, notifications, pastedContents: pruned(after.pastedContents, actual) }
+  return { ...changed, peakLength: peak, notifications, pastedContents: pruned(changed.pastedContents, actual) }
 }

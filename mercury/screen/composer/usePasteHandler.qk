@@ -37,7 +37,7 @@ function wrappedOnInput(c: useComposerState.Composer, found: keys.Key[], windows
     if (chunks.length > 0 || run.length > imagePaste.PASTE_THRESHOLD || (run.length > 1 && useComposerAttachments.hasImageCandidate(run, windows))) {
       chunks.push(run)
       flushAt = now + QUIET_FLUSH_MS
-    } else if ((i == 0 && j == found.length && j > 1 && !run.includes("\r") && !c.vim.enabled && c.chords.pending.length == 0 && !c.search.searching && !composer.covered(c) && (c.deferredSpace || (c.input.at == 0 && c.input.text != "" && inputModes.isInputModeCharacter(k.text))))) {
+    } else if ((i == 0 && j == found.length && j > 1 && !run.includes("\r") && !c.vim.enabled && c.chords.pending.length == 0 && !c.search.searching && !composer.covered(c) && c.input.at == 0 && c.input.text != "" && inputModes.isInputModeCharacter(k.text))) {
       out.push({ ...k, text: run })
     } else {
       for (let at = i; at < j; at += 1) {
