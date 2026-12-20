@@ -540,7 +540,7 @@ function unavailableOp(note: string, remedy: string): OpAnswer {
   return failedOp(resultText.data(`${note}\nremedy: ${remedy}`))
 }
 
-function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, clock, shell, screen, random {
+function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, clock, shell, screen, random, network {
   const pr = whole(args, "pr")
   switch (op) {
     case "reviewContext": {
@@ -664,7 +664,7 @@ function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: 
   }
 }
 
-function runOp(op: string, args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, clock, shell, screen, random {
+function runOp(op: string, args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, clock, shell, screen, random, network {
   switch (op) {
     case "status":
       return statusOp(root)
@@ -726,7 +726,7 @@ function runOp(op: string, args: Map<string, json.Value>, root: string, owner: s
   return hostOp(op, args, root, owner)
 }
 
-function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, clock, shell, screen, random fails tools.Refused {
+function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, clock, shell, screen, random, network fails tools.Refused {
   if (given == null || given.kind != "map") {
     fail tools.Refused { why: prompts.FIELDS }
   }

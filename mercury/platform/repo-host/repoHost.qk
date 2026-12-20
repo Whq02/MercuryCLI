@@ -268,7 +268,7 @@ function recordReview(input: RecordReviewInput): RecordReviewOutcome uses files,
   return { state: "ok", record }
 }
 
-function composeReviewContext(root: string, pr: int | null): ReviewContextRead uses files, shell, clock {
+function composeReviewContext(root: string, pr: int | null): ReviewContextRead uses files, shell, clock, network, random {
   if (!observe.isGitRepo(root)) {
     return { state: "unavailable", note: "not a git repository", remedy: "run inside a checkout" }
   }
@@ -307,7 +307,7 @@ function composeReviewContext(root: string, pr: int | null): ReviewContextRead u
   } else {
     unavailable.push("project-intel impact (MERCURY_PROJECT_INTEL=0)")
   }
-  return { state: "ok", context: { scope, root, files, hunkCount, truncated, prTitle, prBody, impactRef, diagnosticsNote: "no live diagnostics provider", unavailable } }
+  return { state: "ok", context: { scope, root, files, hunkCount, truncated, prTitle, prBody, impactRef, diagnosticsNote: `${lspActor.pendingCount()} pending LSP diagnostic(s)`, unavailable } }
 }
 
 function localRepoSummary(root: string): LocalRepoSummary uses files, shell {
