@@ -1,5 +1,6 @@
 const CARRIED = ["settings.json", ".mercury.json"]
 const KEY_SUFFIX = "ApiKey"
+const REFUSALS = ".sign-in-refusals"
 
 function takeOver() uses files, shell, clock, random, screen, secrets {
   const ours = settings.home()
@@ -34,6 +35,30 @@ function takeOver() uses files, shell, clock, random, screen, secrets {
   }
   if (claude != null) {
     oauthLifecycle.noteGrant(claude)
+  }
+  refusals(paths.join(style, theirs, REFUSALS), paths.join(style, ours, REFUSALS))
+  unknownKeyRemoval.removeUnknownKeys(unknownKeyRemoval.removableUnknownKeys(settings.getSettingsWithErrors().errors).filter(each => each.source == "userSettings"))
+}
+
+function refusals(from: string, to: string) uses files {
+  const names = files.list(from) catch {
+    return
+  }
+  for (const entry of names) {
+    const name = entry.name
+    if (!name.endsWith(".json")) {
+      continue
+    }
+    const text = files.read(paths.join(filesPath.style(), from, name)) catch {
+      continue
+    }
+    try {
+      folders.make(to)
+      files.chmod(to, 0o700)
+      files.writeNew(paths.join(filesPath.style(), to, name), text, 0o600)
+    } catch {
+      return
+    }
   }
 }
 
