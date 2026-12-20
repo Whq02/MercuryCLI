@@ -1262,6 +1262,10 @@ door function enroll(agent: string, name: string, id: string) {
   enrolling(board, agent, name, id)
 }
 
+door function hasCrew(): bool {
+  return board.members.some(one => one.enrolled && one.agent != LEAD)
+}
+
 door function seats(): Seat[] {
   return display?.seats ?? seatsOf(board)
 }

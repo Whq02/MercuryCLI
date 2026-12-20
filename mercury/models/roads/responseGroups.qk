@@ -19,7 +19,7 @@ const GROUPS: Group[] = [
 const EAGER = ["Bash", "Glob", "Grep", "Read", "Edit", "Write", "Eval", "ToolSearch", "StructuredOutput"]
 
 function eager(toolName: string): bool {
-  return EAGER.includes(toolName)
+  return EAGER.includes(toolName) || (toolName == CrewBoardTool.TOOL.name && boardStore.hasCrew())
 }
 
 function name(toolName: string): string {
