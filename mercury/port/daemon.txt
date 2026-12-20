@@ -137,7 +137,7 @@ src/daemon/concourse-workers/revive.ts -> mercury/daemon/concourse-workers/reviv
 src/daemon/concourse-workers/archive.ts -> mercury/daemon/concourse-workers/archive.qk
 src/daemon/runner/boot/markSessionPosture.ts -> mercury/daemon/runner/runLaunch.qk (folded: the kind from MERCURY_SESSION_KIND, the mode and rules at boot; --max-time is budgetGuard's)
 src/daemon/run/saturn.ts -> mercury/daemon/run/armSaturn.qk (pulsed on the daemon's beat; a plane another daemon serves and a handover's held runners are not told apart until daemon/control/handover; the sign-in reads are fresh at each call)
-src/daemon/runner/boot/openWireDoor.ts -> mercury/daemon/runner/runLaunch.qk (folded: the peer and the schedule edit door; the cloud seat ask door and the editor's tool door are not ported yet)
+src/daemon/runner/boot/openWireDoor.ts -> mercury/daemon/runner/runLaunch.qk (folded: the peer, schedule edits and cloud-seat approval on the runner wire; the editor's tool door is not ported yet)
 src/daemon/process-sweep/processTree.ts -> mercury/daemon/process-sweep/processTree.qk
 src/engine/connector/rosterTerms.ts -> mercury/integrations/skills/loadSkillsDir.qk (folded: skillsRosterOf; mcpRosterEntriesOf is sessionFactsArm.mcpRoster)
 src/daemon/runner/boot/sourceRows.ts -> mercury/daemon/runner/boot/sourceRows.qk (with runnerRows.qk, load, retry, stream silence, heartbeat and compaction rows)

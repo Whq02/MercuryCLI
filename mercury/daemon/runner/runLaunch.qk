@@ -174,6 +174,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
   const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
   runnerPorts.opened(p)
   sessionScheduleBridge.registerScheduleEditDoor((edit, deadlineMs) => scheduleEdited(p, edit, deadlineMs))
+  seatAsk.registerCloudSeatAskDoor((card, stopped) => cloudSeatAsked(p, card, stopped))
   if (runnerPorts.state().awaitingClaim) {
     peer.holdScope(p, "queue")
   }
@@ -184,6 +185,22 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
   dapActor.reap()
   lspActor.reap()
   return status
+}
+
+function cloudSeatAsked(p: int, card: seatAsk.CloudSeatCardPlan, stopped: () => bool): seatAsk.CloudSeatAskOutcome uses clock {
+  let params: Map<string, json.Value> = new Map()
+  params.set("card", wirecore.parse(json.stringify(card)))
+  const answer = peer.requestUnless(p, sessionVerbs.runnerName("answerCloudSeatAsk"), { kind: "map", map: params }, stopped) catch {
+    return { outcome: "no-screen", reason: seatAsk.CLOUD_SEAT_NO_SCREEN_REFUSAL }
+  }
+  const status = wirecore.text(answer, "outcome")
+  if (status == "approved") {
+    return { outcome: "approved", reason: "" }
+  }
+  if (status == "declined") {
+    return { outcome: "declined", reason: wirecore.text(answer, "reason") ?? seatAsk.DECLINED }
+  }
+  return { outcome: "no-screen", reason: seatAsk.CLOUD_SEAT_NO_SCREEN_REFUSAL }
 }
 
 function scheduleEdited(p: int, edit: saturn.ScheduleOpRequestV1, deadlineMs: int): wireMethods.ScheduleEditResult uses clock fails wireErrors.RpcError | peer.PeerClosed | peer.PeerDeadline {
