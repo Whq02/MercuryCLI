@@ -396,6 +396,11 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           w.rows.push({ kind: "notice", level: "warning", text: turnCut.interruptedToolsLine(called) })
           continue
         }
+        const level = part.kind == "text" ? part.level : null
+        if (part.kind == "text" && level != null) {
+          w.rows.push({ kind: "notice", level, text: part.text })
+          continue
+        }
         if (part.kind == "text" && part.meta == true) {
           const fields = part.fields
           const origin = part.attachment == "queued_command" && fields != null ? wirecore.at(fields, "origin") : null

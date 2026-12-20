@@ -348,6 +348,17 @@ function systemEntry(mut chain: Chain, at: int | null, content: string, asWritte
   return entry
 }
 
+function noticeEntry(mut chain: Chain, at: int | null, content: string, level: string): Map<string, json.Value> uses random {
+  let extra: Map<string, json.Value> = new Map()
+  extra.set("isMeta", false)
+  let entry = annotated(chain, at, mint(), extra)
+  entry.set("content", content)
+  entry.set("level", level)
+  entry.set("type", "system")
+  entry.set("subtype", "informational")
+  return entry
+}
+
 function commandEntries(mut chain: Chain, at: int, echo: string, echoed: "user" | "system", said: string, answered: "user" | "system", caveat: bool, asWritten: bool, id: string | null, virtual: bool): Map<string, json.Value>[] uses random {
   let out: Map<string, json.Value>[] = []
   if (caveat) {
@@ -388,6 +399,13 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
     if (part.kind == "text") {
       const kind = part.attachment ?? ""
       if (kind == "operator_rules") {
+        continue
+      }
+      const level = part.level
+      if (level != null) {
+        said(chain, at, blocks, out, turn.origin, id, row)
+        blocks = []
+        out.push(noticeEntry(chain, at, part.text, level))
         continue
       }
       const inputs = wirecore.list(part.fields, "queuedInputs")
@@ -803,11 +821,14 @@ function appendRows(given: dialog.Turn[], prior: string, rows: Map<string, json.
       continue
     }
     const command = kind == "system" && rowGraph.subtypeOf(row) == "local_command"
-    if (kind != "user" && kind != "assistant" && kind != "attachment" && !command) {
+    const level = kind == "system" && rowGraph.subtypeOf(row) == "informational" ? noticeLevel(entryCodec.string(row.get("level"))) : null
+    if (kind != "user" && kind != "assistant" && kind != "attachment" && !command && level == null) {
       continue
     }
     let parts: dialog.Part[] = []
-    if (kind == "attachment") {
+    if (level != null) {
+      parts.push({ kind: "text", id: "", text: rowGraph.str(row.get("content")), meta: true, virtual: true, level })
+    } else if (kind == "attachment") {
       const said = attachmentText(row)
       if (said != null) {
         parts.push(said)
@@ -916,6 +937,16 @@ function appendRows(given: dialog.Turn[], prior: string, rows: Map<string, json.
     lastId = role == "assistant" ? id : ""
   }
   return turns
+}
+
+function noticeLevel(level: string | null): "info" | "warning" | "error" | "suggestion" | null {
+  return match (level ?? "") {
+    "info" => "info",
+    "warning" => "warning",
+    "error" => "error",
+    "suggestion" => "suggestion",
+    _ => null
+  }
 }
 
 function rowed(part: dialog.Part, row: string, at?: int): dialog.Part {

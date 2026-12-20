@@ -1077,6 +1077,10 @@ function parts(given: dialog.Part[], mut out: string[]) {
         if (p.roadNote == true) {
           out.push(",\"roadNote\":true")
         }
+        const level = p.level
+        if (level != null) {
+          text("level", level, out)
+        }
       case "thinking":
         text("id", p.id, out)
         text("binding", p.binding, out)
