@@ -4,7 +4,7 @@ type CommandScope = "session" | "agent"
 
 type CommandSeat = "session" | "screen"
 
-type Command = { type: CommandType, name: string, aliases: string[], description: string, argumentHint: string, immediate: bool, isHidden: bool, scope?: CommandScope, seat?: CommandSeat, userPrivate?: bool, waits?: string, needsConcourse?: bool, source?: string, argNames?: string[], displayName?: string, extensionName?: string, menuDescription?: string, promptWithArgs?: bool, runsHeadless?: bool, headlessVerbs?: string[], uiRouteAlias?: string }
+type Command = { type: CommandType, name: string, aliases: string[], description: string, argumentHint: string, immediate: bool, isHidden: bool, scope?: CommandScope, seat?: CommandSeat, userPrivate?: bool, waits?: string, needsConcourse?: bool, source?: string, argNames?: string[], displayName?: string, extensionName?: string, menuDescription?: string, promptWithArgs?: bool, sendsPrompt?: bool, runsHeadless?: bool, headlessVerbs?: string[], uiRouteAlias?: string }
 
 function builtinCommands(): Command[] {
   return commandList.COMMANDS
@@ -50,6 +50,15 @@ function commandSeat(command: Command): CommandSeat {
 
 function runsPromptWithArgs(command: Command | null, args: string): bool {
   return command != null && command.type == "local-jsx" && (command.promptWithArgs ?? false) && args.trim() != ""
+}
+
+function lineSendsModelRequest(text: string): bool {
+  const parsed = slashCommandParsing.parseSlashCommand(text)
+  if (parsed == null) {
+    return true
+  }
+  const command = findCommand(parsed.commandName, builtinCommands())
+  return command == null || command.type == "prompt" || runsPromptWithArgs(command, parsed.args) || (command.sendsPrompt ?? false)
 }
 
 function getCommandName(command: Command): string {

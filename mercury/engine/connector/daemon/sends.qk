@@ -446,7 +446,7 @@ function queuedEchoIds(s: State): string[] {
 function deliveredSinceMs(s: State): int | null {
   let since: int | null = null
   for (const send of s.sends) {
-    if (send.state == "delivered" && (since == null || send.sentAtMs < since)) {
+    if (send.state == "delivered" && send.command != true && (since == null || send.sentAtMs < since)) {
       since = send.sentAtMs
     }
   }
