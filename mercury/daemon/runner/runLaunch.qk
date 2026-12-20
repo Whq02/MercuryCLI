@@ -111,6 +111,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   structuredIO.openRows(p, input, written)
   startupProfiler.profileCheckpoint("run_drive")
   const status = turnDriver.drive(p)
+  lineage.close(status, title, clock.now())
   engineSession.endAll()
   dapActor.reap()
   lspActor.reap()
