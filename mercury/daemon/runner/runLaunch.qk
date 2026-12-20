@@ -210,7 +210,11 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
 }
 
 function startSessionServices() uses files, network, shell, clock, random, secrets, screen {
-  defaultSystemPrompt.prepareRunnerSections(runnerPorts.state().selector)
+  const selector = runnerPorts.state().selector
+  if (localCatalogue.isLocalModelId(selector)) {
+    localDiscovery.refreshLocalDiscovery(false, clock.now())
+  }
+  defaultSystemPrompt.prepareRunnerSections(selector)
   projectConsent.prepareProjectConsent()
   wireProcess.wireProcess()
   contextCapsule.prepareOpeningProject()
