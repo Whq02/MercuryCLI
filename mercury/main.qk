@@ -126,6 +126,8 @@ function cfUserTextEncoding(): string uses files, shell {
   return `${uid}:${kept.trim() != "" ? kept.trim() : "0x0:0x0"}`
 }
 
+const CHECKED_RECURSION = true
+
 function main(given: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
   product.startedAs(shell.program(), files.system() == "windows")
   if (files.system() == "windows" && given.at(0) == sessionJobName.HOLD_SESSION_JOB) {

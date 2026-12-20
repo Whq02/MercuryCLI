@@ -1,9 +1,11 @@
+const CHECKED_RECURSION = true
+
 function main(args: string[]): int uses files, screen, clock fails NotFound | Denied {
   const runtime = files.catalog()
   let first = 0
   let name = files.target()
   let flags = ""
-  while (first + 1 < args.length && (args[first] == "--copies" || args[first] == "--carry" || args[first] == "--times" || args[first] == "--debug" || args[first] == "--own" || args[first] == "--proved" || args[first] == "--target")) {
+  while (first + 1 < args.length && (args[first] == "--copies" || args[first] == "--carry" || args[first] == "--times" || args[first] == "--debug" || args[first] == "--own" || args[first] == "--proved" || args[first] == "--checked-recursion" || args[first] == "--target")) {
     flags = flags + args[first]
     if (args[first] == "--target") {
       first += 1
@@ -12,7 +14,7 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
     first += 1
   }
   if (args.length < first + 2) {
-    screen.error("usage: quick [--target NAME] [--copies] [--carry] [--times] [--debug] [--own] [--proved] OUTPUT|--check|--stack|--effects|--diagnostics PROGRAM.qk ...")
+    screen.error("usage: quick [--target NAME] [--copies] [--carry] [--times] [--debug] [--own] [--proved] [--checked-recursion] OUTPUT|--check|--stack|--effects|--diagnostics PROGRAM.qk ...")
     return 1
   }
   let meter = times.start(flags.indexOf("--times") >= 0)
@@ -48,16 +50,6 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
     times.report(meter)
     return 1
   }
-  if (output == "--stack") {
-    const report = stackUse.report(counting ? copies.link(built.program) : built.program, target)
-    times.report(meter)
-    if (report.error != "") {
-      screen.error(report.error)
-      return 1
-    }
-    screen.print(`native ${report.native} bytes, job ${report.job} bytes`)
-    return 0
-  }
   if (output == "--effects") {
     let doors: string[] = []
     for (const door of syntax.sorted(built.doors)) {
@@ -72,15 +64,20 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
     times.report(meter)
     return 0
   }
-  const image = targets.build(counting ? copies.link(built.program) : built.program, target)
+  let program = counting ? copies.link(built.program) : built.program
+  if (flags.indexOf("--checked-recursion") >= 0) { program.checkedRecursion = true }
+  let object = relink.empty(false, 0)
+  const image = targets.generate(program, target, object, output == "--stack")
   times.mark(meter, "emit")
   if (image.error != "") {
     screen.error(image.error)
     times.report(meter)
     return 1
   }
-  files.image(output, image.words, image.size)
-  times.mark(meter, "write")
+  if (output != "--stack") {
+    files.image(output, image.words, image.size)
+    times.mark(meter, "write")
+  }
   times.report(meter)
   return 0
 }

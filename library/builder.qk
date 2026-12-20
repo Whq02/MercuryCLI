@@ -1,3 +1,5 @@
+const CHECKED_RECURSION = true
+
 function main(args: string[]): int uses files, screen, shell, clock fails NotFound | Denied {
   const runtime = files.catalog()
   const compiler = args.length == 1 && args[0] == "compiler"
@@ -216,7 +218,7 @@ function languageServer(path: string, runtime: string, host: schema.Target, quic
   return true
 }
 
-function current(runtime: string, host: schema.Target, quick: string): bool uses files, clock fails NotFound | Denied {
+function current(runtime: string, host: schema.Target, quick: string): bool uses files, screen, clock fails NotFound | Denied {
   const saved = kept(quick)
   if (saved == "") {
     return false
@@ -426,7 +428,7 @@ function written(path: string, image: schema.Image): bool uses files, screen fai
   return true
 }
 
-function compiled(paths: string[], given: Map<string, string>, runtime: string, target: schema.Target, carrying: bool): schema.Image uses files, clock fails NotFound | Denied {
+function compiled(paths: string[], given: Map<string, string>, runtime: string, target: schema.Target, carrying: bool): schema.Image uses files, screen, clock fails NotFound | Denied {
   const built = build.program(paths, given, target, runtime, true, carrying, false, false, times.start(false))
   if (built.error != "") {
     return { words: [], size: 0, error: built.error }
@@ -1003,7 +1005,7 @@ function snapshot(paths: string[], given: Map<string, string>, basis: string): S
   return { receipt: receipt, digest: digest, saved: saved, dirty: dirty }
 }
 
-function relinked(path: string, given: Map<string, string>, host: schema.Target, runtime: string, prior: Snapshot | null): Rebuilt | null uses files, clock fails InvalidUnit {
+function relinked(path: string, given: Map<string, string>, host: schema.Target, runtime: string, prior: Snapshot | null): Rebuilt | null uses files, screen, clock fails InvalidUnit {
   if (prior == null) { return null }
   let saved = prior.saved
   const dirty = prior.dirty

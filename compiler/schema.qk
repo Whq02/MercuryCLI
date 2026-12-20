@@ -186,10 +186,9 @@ type Piece = {
   jobCalls: string[]
 }
 
-type Program = { functions: Piece[], shapes: Shape[], scheduled: bool, own: bool, views: dwarfvalues.Table }
+type Program = { functions: Piece[], shapes: Shape[], scheduled: bool, own: bool, views: dwarfvalues.Table, checkedRecursion?: bool }
 
 type Code = {
-  measuring: bool,
   frameBytes: Map<string, int>,
   trace: relink.Trace,
   words: int[],

@@ -47,17 +47,16 @@ function front(target: schema.Target): int {
   return target.format == "pe" ? target.start - pe.PAGE + pe.FILE : target.start
 }
 
-function build(program: schema.Program, chosen: schema.Target): schema.Image {
+function build(program: schema.Program, chosen: schema.Target): schema.Image uses screen {
   let object = relink.empty(false, 0)
   return assemble(program, chosen, object)
 }
 
-function assemble(program: schema.Program, chosen: schema.Target, mut object: relink.ObjectFile): schema.Image {
-  let frames: Map<string, int> = new Map()
-  return generate(program, chosen, object, false, frames)
+function assemble(program: schema.Program, chosen: schema.Target, mut object: relink.ObjectFile): schema.Image uses screen {
+  return generate(program, chosen, object, false)
 }
 
-function generate(program: schema.Program, chosen: schema.Target, mut object: relink.ObjectFile, measuring: bool, mut frames: Map<string, int>): schema.Image {
+function generate(program: schema.Program, chosen: schema.Target, mut object: relink.ObjectFile, listing: bool): schema.Image uses screen {
   let writes: elf.Span[] = []
   let status: int | null = null
   if (chosen.format != "macho" && !chosen.debug) { status = elf.direct(program, writes) }
@@ -68,7 +67,6 @@ function generate(program: schema.Program, chosen: schema.Target, mut object: re
     target.start += elf.loader(program) ? 280 : callbackAbi.present(program) ? 56 : 0
   }
   let a = assembly.begin(program, front(target), target.debug)
-  a.measuring = measuring
   a.trace = relink.trace(object.active && status == null && !target.debug, object.stamp)
   if (status != null) {
     elf.stream(a, target, writes, status)
@@ -82,9 +80,15 @@ function generate(program: schema.Program, chosen: schema.Target, mut object: re
   if (a.error != "") {
     return { words: [], size: 0, error: a.error }
   }
-  if (measuring) { frames = a.frameBytes }
-  if (a.trace.active) { relink.capture(object, a, program.scheduled, target, plan) }
-  return finish(a, target, plan, status != null)
+  const bound = stackUse.report(program, target, a.frameBytes)
+  if (bound.error != "") { return { words: [], size: 0, error: bound.error } }
+  if (a.trace.active) { relink.capture(object, a, program.scheduled, target, plan, bound) }
+  const image = finish(a, target, plan, status != null)
+  if (image.error == "") {
+    const line = stackUse.text(bound.native, bound.job, bound.checked)
+    if (listing) { screen.print(line) } else { screen.error("stack: " + line) }
+  }
+  return image
 }
 
 function finish(mut a: schema.Code, target: schema.Target, plan: pe.Plan | null, direct: bool): schema.Image {

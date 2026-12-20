@@ -1,108 +1,124 @@
-type Bound = { native: int, job: int, error: string }
-type Call = { name: string, at: string }
+type Bound = { native: int, job: int, checked: int, error: string }
+
+const NATIVE = 1
+const JOB = 2
+
+function requested(t: schema.Tree, b: schema.Table): bool {
+  if (b.mains.length == 0) { return false }
+  const name = syntax.named(bindings.moduleOf(t, b.mains[0]), "CHECKED_RECURSION")
+  const decl = b.symbols.get(name)
+  if (decl == null || t.nodes[decl].tag != tag.GLOBAL) { return false }
+  const value = t.nodes[decl].kids[1]
+  return t.nodes[value].tag == tag.BOOL_LIT && t.nodes[value].text == "true"
+}
 
 function frame(mut a: schema.Code, name: string, need: int): bool {
   if (need >= layout.STACK_BYTES - layout.FAULT_STACK) {
     a.error = `${name} needs ${need} stack bytes: move local data into a list or divide the expression`
     return false
   }
-  if (a.measuring) { a.frameBytes.set(name, need) }
+  a.frameBytes.set(name, need)
   return true
 }
 
 function refused(message: string): Bound {
-  return { native: 0, job: 0, error: message }
+  return { native: 0, job: 0, checked: 0, error: message }
 }
 
-function report(program: schema.Program, target: schema.Target): Bound {
-  let object = relink.empty(false, 0)
-  let frames: Map<string, int> = new Map()
-  const image = targets.generate(program, target, object, true, frames)
-  if (image.error != "") { return refused(image.error) }
-  let calls: Map<string, Call[]> = new Map()
+function place(p: schema.Piece, at: int): string {
+  for (let i = at; i >= 0; i -= 1) {
+    const op = p.ops[i]
+    if ((op & 127) == opcode.LINE) { return `${ilist.text(p, op)}:${op >> 32}` }
+  }
+  return p.name
+}
+
+function text(native: int, job: int, checked: int): string {
+  const first = (checked & NATIVE) != 0 ? " (checked recursion)" : ""
+  const second = (checked & JOB) != 0 ? " (checked recursion)" : ""
+  return `native ${native} bytes${first}, job ${job} bytes${second}`
+}
+
+function report(program: schema.Program, target: schema.Target, frames: Map<string, int>): Bound {
+  const limit = layout.STACK_BYTES - (target.system == "windows" ? 0 : layout.STACK_BYTES >> 2) - layout.FAULT_STACK
+  let names: Map<string, int> = new Map()
+  let state: int[] = []
+  let cursor: int[] = []
+  let entered: int[] = []
+  let native: int[] = []
+  let job: int[] = []
   for (const p of program.functions) {
-    if (p.name.startsWith("rt_")) { continue }
-    let edges: Call[] = []
-    let at = p.name
-    let next = 0
-    for (const op of p.ops) {
-      const code = op & 127
-      if (code == opcode.LINE) {
-        at = `${ilist.text(p, op)}:${op >> 32}`
-      } else if (code == opcode.INTR && ilist.text(p, op).startsWith("invoke")) {
-        return refused(`${at}: cannot bound an indirect call: call the function by name`)
-      } else if (code == opcode.CALL) {
-        const name = ilist.text(p, op)
-        if (name == "rt_job.enter" && next < p.jobCalls.length) {
-          edges.push({ name: p.jobCalls[next], at: at })
-          next += 1
-        } else if (!name.startsWith("rt_")) {
-          edges.push({ name: name, at: at })
-        }
-      }
-    }
-    calls.set(p.name, edges)
+    const runtime = p.name.startsWith("rt_")
+    if (!runtime) { names.set(p.name, state.length) }
+    state.push(runtime ? 2 : 0)
+    cursor.push(0)
+    entered.push(0)
+    native.push(0)
+    job.push(0)
   }
-  let known: Map<string, Bound> = new Map()
-  let native = 0
-  let job = 0
-  while (known.size < calls.size) {
-    const count = known.size
-    let blocked = ""
-    for (const p of program.functions) {
-      if (p.name.startsWith("rt_") || known.has(p.name)) { continue }
-      const edges = calls.get(p.name)
-      let nested = 0
-      let chain = 0
-      let ready = true
-      if (edges != null) {
-        for (const edge of edges) {
-          const child = known.get(edge.name)
-          if (child == null) {
-            ready = false
-            blocked = p.name
-            break
-          }
-          if (!edge.name.endsWith("#") || p.jobBytes == 0) {
-            nested = child.native > nested ? child.native : nested
-          }
-          if (child.job > chain) { chain = child.job }
-        }
-      }
-      if (ready) {
+  let high = 0
+  let depth = 0
+  let checked = 0
+  let path: int[] = []
+  for (let root = 0; root < state.length; root += 1) {
+    if (state[root] != 0) { continue }
+    path.push(root)
+    while (path.length > 0) {
+      const i = path[path.length - 1]
+      const p = program.functions[i]
+      state[i] = 1
+      let k = cursor[i]
+      while (k < p.ops.length && (p.ops[k] & 127) != opcode.CALL && (p.ops[k] & 127) != opcode.INTR) { k += 1 }
+      if (k == p.ops.length) {
         const size = frames.get(p.name)
-        const bytes = nested + (size == null ? 0 : size)
-        const suspended = p.jobBytes + chain
-        known.set(p.name, { native: bytes, job: suspended, error: "" })
-        if (bytes > native) { native = bytes }
-        if (suspended > job) { job = suspended }
+        native[i] += size == null ? 0 : size
+        job[i] += p.jobBytes
+        if (native[i] > high) { high = native[i] }
+        if (job[i] > depth) { depth = job[i] }
+        state[i] = 2
+        path.pop()
+        continue
       }
-    }
-    if (known.size == count) { return cycle(calls, known, blocked) }
-  }
-  if (native > layout.STACK_BYTES - layout.FAULT_STACK || job > layout.STACK_BYTES) {
-    return refused(`stack bound exceeds available space: native ${native} bytes, job ${job} bytes; split the call chain`)
-  }
-  return { native: native, job: job, error: "" }
-}
-
-function cycle(calls: Map<string, Call[]>, known: Map<string, Bound>, start: string): Bound {
-  let seen: Map<string, bool> = new Map()
-  let name = start
-  while (!seen.has(name)) {
-    seen.set(name, true)
-    const list = calls.get(name)
-    if (list == null) { return refused(`cannot bound the call to ${name}: use a function with a known body`) }
-    for (const edge of list) {
-      if (!known.has(edge.name)) {
-        if (seen.has(edge.name)) {
-          const target = edge.name.endsWith("#") ? edge.name.slice(0, edge.name.length - 1) : edge.name
-          return refused(`${edge.at}: cannot bound recursion through ${target}: use a loop or compile without --stack for checked recursion`)
+      const op = p.ops[k]
+      const call = ilist.text(p, op)
+      cursor[i] = k + 1
+      const intrinsic = (op & 127) == opcode.INTR
+      if (intrinsic || call == "rt_job.call") {
+        if (!intrinsic || call.startsWith(closures.INVOKE)) {
+          if (program.checkedRecursion != true) {
+            return refused(`${place(p, k)}: cannot bound an indirect call: call the function by name or use --checked-recursion`)
+          }
+          checked = checked | (intrinsic ? NATIVE : JOB)
         }
-        name = edge.name
-        break
+        continue
       }
+      const suspended = call == "rt_job.enter"
+      if (!suspended && call.startsWith("rt_")) { continue }
+      if (suspended && entered[i] >= p.jobCalls.length) { return refused(`${place(p, k)}: missing job call target`) }
+      const name = suspended ? p.jobCalls[entered[i]] : call
+      const to = names.get(name)
+      if (to == null) { return refused(`${place(p, k)}: cannot bound the call to ${name}: use a function with a known body`) }
+      if (state[to] == 0) {
+        cursor[i] = k
+        path.push(to)
+        continue
+      }
+      if (state[to] == 1) {
+        if (program.checkedRecursion != true) {
+          const callee = suspended ? name.slice(0, name.length - 1) : name
+          return refused(`${place(p, k)}: cannot bound recursion through ${callee}: use a loop or compile with --checked-recursion`)
+        }
+        checked = checked | (suspended ? JOB : NATIVE)
+      } else if (suspended) {
+        if (job[to] > job[i]) { job[i] = job[to] }
+      } else if (native[to] > native[i]) {
+        native[i] = native[to]
+      }
+      if (suspended) { entered[i] += 1 }
     }
   }
-  return refused(`cannot bound ${name}: use a direct call`)
+  if (high > limit || depth > layout.STACK_BYTES) {
+    return refused(`stack bound exceeds available space: native ${high} bytes, job ${depth} bytes; split the call chain`)
+  }
+  return { native: (checked & NATIVE) != 0 ? limit : high, job: (checked & JOB) != 0 ? layout.STACK_BYTES : depth, checked: checked, error: "" }
 }
