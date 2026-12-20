@@ -75,7 +75,7 @@ function resolveCaps(options: ResizeOptions): Caps {
   let longEdgePx: int | null = null
   let patches = limits.maxPatchesPerImage
   const native = limits.nativePatches
-  if (limits.family == "anthropic" || (options.role == "tool-result" && limits.toolResultRejectsAboveNative)) {
+  if (options.role == "tool-result" && limits.toolResultRejectsAboveNative) {
     const tier = limits.family == "anthropic" ? anthropicResolutionTier(options.model) : "standard"
     longEdgePx = tier == "highResolution" ? limits.nativeLongEdgePx.highResolution : limits.nativeLongEdgePx.standard
     if (native != null) {
