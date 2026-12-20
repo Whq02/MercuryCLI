@@ -82,17 +82,26 @@ door function halting(owner: string): bool {
   return halts.includes(owner)
 }
 
-door function report(row: Census) {
+door function report(row: Census, cap?: int): string[] {
   let kept: Census[] = []
+  let others: string[] = []
+  const parent = cap == null || row.lane == "main" ? "" : sessionCap.parent(row.owner)
   for (const c of census) {
     if (c.owner != row.owner) {
       kept.push(c)
+      if (parent != "" && c.lane != "main" && sessionCap.parent(c.owner) == parent) {
+        others.push(c.lane)
+      }
     }
+  }
+  if (cap != null && others.length >= cap) {
+    return others
   }
   if (row.live) {
     kept.push(row)
   }
   census = kept
+  return []
 }
 
 door function rows(): Census[] {
@@ -151,8 +160,8 @@ function run(owner: string, lane: string): int uses files, network, shell, clock
       owners.compact(w)
       const reply = owner.startsWith(chromiumSearch.OWNER_PREFIX) ? chromiumSearch.serve(w, letter.body) : BrowserTool.serve(w, letter.body)
       owners.compact(w)
-      answer(letter.serial, reply)
       reportWorld(w)
+      answer(letter.serial, reply)
     } else {
       idle(w)
     }
@@ -198,6 +207,9 @@ function idle(mut w: sessionShapes.World) uses files, network, shell, clock, ran
     }
   }
   owners.reapDeadHolds(w)
+  if (live.length > 0 && owners.liveTabs(w) == 0) {
+    reportWorld(w)
+  }
   if (w.idleDue != 0 && clock.now() >= w.idleDue) {
     owners.idleLapse(w)
     reportWorld(w)

@@ -357,20 +357,14 @@ function placeTab(mut w: sessionShapes.World, tab: string, opts: sessionShapes.E
   let resolution: sessionShapes.Resolution | null = null
   if (home < 0) {
     const cap = sessionCap.browserSessionCap()
-    if (cap != null && w.lane != "main") {
-      let others: string[] = []
-      for (const row of browserActor.liveBrowserSessionCensus()) {
-        if (row.owner != w.owner && row.lane != "main") {
-          others.push(row.lane)
-        }
-      }
-      if (others.length >= cap) {
-        return refused("at-capacity", browserPageText.atCapacity(others.length, cap, others.join(", ")))
-      }
+    const others = browserActor.report({ owner: w.owner, lane: w.lane, url: null, live: true }, cap)
+    if (cap != null && others.length >= cap) {
+      return refused("at-capacity", browserPageText.atCapacity(others.length, cap, others.join(", ")))
     }
     const found = browserResolver.resolveBrowser()
     const missing = found.unavailable
     if (missing != null) {
+      browserActor.reportWorld(w)
       return refused("unavailable", webResultText.join([missing.report, webResultText.join(missing.steps, "; ")], " — "))
     }
     resolution = found.ok
@@ -524,6 +518,7 @@ function cleanup(mut w: sessionShapes.World, launchedHold: int, strayHold: int, 
 
 function finishPlacing(mut w: sessionShapes.World, landed: int, moving: string) uses clock {
   w.launching = false
+  browserActor.reportWorld(w)
   owners.armIdleLease(w)
   if (landed < 0 && moving != "" && owners.liveTabs(w) > 0) {
     owners.noteEnded(w, moving, prompts.BROWSER_MOVE_FAILED)

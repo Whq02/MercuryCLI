@@ -14,3 +14,11 @@ function browserSessionCap(): int | null uses shell {
   const parsed = parseInt(text.slice(0, end))
   return parsed != null && parsed > 0 ? parsed : null
 }
+
+function parent(owner: string): string {
+  const key = owner.startsWith(chromiumSearch.OWNER_PREFIX) ? owner.slice(chromiumSearch.OWNER_PREFIX.length) : owner
+  const identity = ownerKey.parseOwnerKey(key) catch {
+    return owner
+  }
+  return ownerKey.makeOwnerKey({ workspace: identity.workspace, sessionId: identity.sessionId, lane: ownerKey.MAIN_LANE })
+}

@@ -3,8 +3,9 @@ function disposeOwnerProcesses(owner: string) uses files, shell, network, clock,
   dapActor.disposeOwner(owner)
   serviceManager.stopServicesOf(owner)
   kernelManager.disposeOwner(owner)
-  browserActor.disposeOwner(owner)
-  browserActor.disposeOwner(chromiumSearch.ownerFor(owner))
+  const browser = resolveOwner.processOwnerForLane(owner)
+  browserActor.disposeOwner(browser)
+  browserActor.disposeOwner(chromiumSearch.ownerFor(browser))
 }
 
 function disposeAllOwnersForShutdown() uses clock {
