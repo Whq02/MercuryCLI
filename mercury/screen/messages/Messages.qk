@@ -584,7 +584,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     }
   }
   const retry = live.retry
-  if (retry != null) {
+  if (retry != null && retry.message != "") {
     w.rows.push({ kind: "retry", retry })
   }
   for (let rest = noticed; rest < notices.length; rest += 1) {
