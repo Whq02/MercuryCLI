@@ -606,7 +606,7 @@ function quotedInCode(text: string): string[] {
   return quoted.slice(0, 64)
 }
 
-function operandPaths(args: string[]): string[] {
+function operandPaths(args: string[], inside: bool): string[] {
   let found: string[] = []
   for (const arg of args) {
     if (arg == "" || arg == "-" || arg == "--") {
@@ -640,7 +640,9 @@ function operandPaths(args: string[]): string[] {
       out.push(plain.slice(named.groups[2], named.groups[3]))
     } else {
       out.push(plain)
-      out = out.concat(quotedInCode(plain))
+      if (inside) {
+        out = out.concat(quotedInCode(plain))
+      }
     }
   }
   return out
@@ -691,6 +693,8 @@ const GIT_ALIAS = regex.compile("^alias\\.([^=]+)=([\\s\\S]*)\$", "")
 const BASH_ENV_FILES = regex.compile("(?:^|[\\s;&|(])(?:export\\s+)?BASH_ENV=(\"[^\"]*\"|'[^']*'|[^\\s;&|)]*)", "g")
 const ENV_FILES = regex.compile("(?:^|[\\s;&|(])(?:export\\s+)?ENV=(\"[^\"]*\"|'[^']*'|[^\\s;&|)]*)", "g")
 const QUOTED_WHOLE = regex.compile("^([\"'])([\\s\\S]*)\\1\$", "")
+const CODE_OPTION = regex.compile("^(?:-[A-Za-z]{0,2}c|-e|-ex|--?(?:command|Command|cmd|eval|exec|execute|run)|/[cCkK])\$", "")
+const CODE_ASSIGNED = regex.compile("^--?(?:command|Command|cmd|eval|exec|execute|run)=", "")
 
 type DenyRuleReachPorts = {
   judge: (command: string, cwd: string, budget: ReachBudget) => DenyRuleReach uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied,
@@ -1209,7 +1213,7 @@ function gitNamedPaths(mut reach: Reach, view: commandViews.View, words: string[
       operands.push(rest[index])
     }
   }
-  for (const path of operandPaths(operands)) {
+  for (const path of operandPaths(operands, true)) {
     named.push(path)
     if (path.includes(":") && !path.startsWith("/")) {
       named.push(path.slice(path.indexOf(":") + 1))
@@ -1245,6 +1249,15 @@ function printedDenial(reach: Reach, question: gitPrintedNames.GitPatchQuestion,
   return { ...said, message: `${said.message} To leave it out, name what to print: ${gitPrintedNames.gitLeavingOut(question, refusedNames.slice(0, 12))}` }
 }
 
+function takesCode(base: string, option: string, word: string): bool {
+  return regex.test(CODE_ASSIGNED, word) || regex.test(CODE_OPTION, option) || wardsRefusals.inlineCodeOption(base, option)
+}
+
+function onDisk(written: string, stand: commandViews.Stand): bool uses files, shell {
+  const placed = commandViews.placedPath(written, stand)
+  return placed.folders.some(folder => folders.exists(resolvedIn(folder, placed.path)))
+}
+
 function unfollowed(mut reach: Reach, view: commandViews.View, base: string, words: string[], ports: DenyRuleReachPorts) uses files, shell, random {
   for (let i = 0; i < words.length; i += 1) {
     const word = words[i]
@@ -1261,9 +1274,14 @@ function unfollowed(mut reach: Reach, view: commandViews.View, base: string, wor
       break
     }
   }
-  let named = operandPaths(words)
-  for (const word of words) {
-    named = named.concat(pathsInside(word))
+  let named: string[] = []
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i]
+    if (!regex.test(HAS_SPACE, word) || takesCode(base, i == 0 ? "" : words[i - 1], word)) {
+      named = named.concat(operandPaths([word], true), pathsInside(word))
+    } else {
+      named = named.concat(operandPaths([word], false).filter(path => onDisk(path, standOf(view))))
+    }
   }
   for (const path of named) {
     const found = pathFound(reach, path, standOf(view), ["read", "edit"])

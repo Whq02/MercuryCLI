@@ -72,7 +72,6 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   x64call.direct(a, "rt_segment.exit")
   dwarf.routine(a, "start", start, 0, 0, [], [])
   let specs: string[] = []
-  places.reserve(a)
   let stubs: int[] = []
   assemblyBatch.emit(a, program, target, specs, stubs)
   x64call.shared(a, specs)
@@ -231,7 +230,7 @@ function fault(mut a: schema.Code, f: schema.Piece, target: schema.Target): bool
     const away = assembly.fresh(a, 1)
     move(a, 0x18b, RDX, RCX, 8)
     move(a, 0x18b, RAX, RDX, 0xf8)
-    rel(a, 0x1058d4c, assembly.literal(a, "@places"))
+    rel(a, 0x1058d4c, assembly.named(a, places.key()))
     out(a, 0x11010788349)
     rel(a, 0x1820f, away)
     move(a, 0x18b, 9, 8, layout.TEXT)

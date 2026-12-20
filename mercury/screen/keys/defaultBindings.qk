@@ -38,7 +38,7 @@ function DEFAULT_BINDINGS(system: string): keysTypes.KeybindingBlock[] {
   select.set("enter", "select:accept")
   select.set("escape", "select:cancel")
   return [
-    block("Global", { "ctrl+c": "app:interrupt", "ctrl+d": "app:exit", "ctrl+l": "app:redraw", "ctrl+t": "app:toggleTasks", "ctrl+pagedown": "app:cycleSurfaceForward", "ctrl+pageup": "app:cycleSurfaceBack", "shift+right": "app:surfaceRight", "shift+left": "app:surfaceLeft", "ctrl+x f": "app:fileOpen", "ctrl+x g": "app:contentSearch", "ctrl+x k": "command:workbench", "ctrl+x s": "command:sessions", "ctrl+x y": "command:copy", "ctrl+x c": "app:openSurfaceSwitcher", "ctrl+x ctrl+x": "concourse:closeSession", "ctrl+o": "app:toggleTranscript", "ctrl+r": "history:search" }),
+    block("Global", { "ctrl+c": "app:interrupt", "ctrl+d": "app:exit", "ctrl+l": "app:redraw", "ctrl+t": "app:toggleTasks", "ctrl+pagedown": "app:cycleSurfaceForward", "ctrl+pageup": "app:cycleSurfaceBack", "shift+right": "app:surfaceRight", "shift+left": "app:surfaceLeft", "ctrl+x f": "app:fileOpen", "ctrl+x g": "app:contentSearch", "ctrl+x k": "command:workbench", "ctrl+x y": "command:copy", "ctrl+x c": "app:openSurfaceSwitcher", "ctrl+x ctrl+x": "concourse:closeSession", "ctrl+o": "app:toggleTranscript", "ctrl+r": "history:search" }),
     block("Chat", chat),
     block("Autocomplete", { tab: "autocomplete:accept", escape: "autocomplete:dismiss", up: "autocomplete:previous", down: "autocomplete:next" }),
     block("Settings", settings),

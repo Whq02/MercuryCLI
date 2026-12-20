@@ -1428,7 +1428,7 @@ function osascriptReaches(argv: string[]): bool {
   return code.split("\r").join("\n").split("\u{ac}").join("\n").split("\n").some(line => line.trim() != "" && !regex.test(OSASCRIPT_FORMS, line))
 }
 
-function inlineNewSession(program: string, argv: string[]): bool {
+function inlineCodeOption(program: string, word: string): bool {
   let base = program
   while (base.length > 0 && ((base[base.length - 1] >= "0" && base[base.length - 1] <= "9") || base[base.length - 1] == ".")) {
     base = base.slice(0, base.length - 1)
@@ -1437,11 +1437,12 @@ function inlineNewSession(program: string, argv: string[]): bool {
   if (at < 0 && program != "osascript") {
     at = INLINE_PROGRAMS.indexOf(program)
   }
-  if (at < 0) {
-    return false
-  }
+  return at >= 0 && regex.test(INLINE_FLAGS[at], word)
+}
+
+function inlineNewSession(program: string, argv: string[]): bool {
   for (let i = 1; i < argv.length; i += 1) {
-    if (regex.test(INLINE_FLAGS[at], argv[i]) && regex.test(NEW_SESSION, i + 1 < argv.length ? argv[i + 1] : "")) {
+    if (inlineCodeOption(program, argv[i]) && regex.test(NEW_SESSION, i + 1 < argv.length ? argv[i + 1] : "")) {
       return true
     }
   }

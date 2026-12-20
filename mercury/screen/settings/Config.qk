@@ -124,10 +124,6 @@ door function body(geometry: settingsPopup.SettingsPopupGeometry, verbose: bool)
     return { rows: [] }
   }
   view.geometry = geometry
-  const engine = configRowsEngine.shellEngineOf(view.config)
-  if (view.facts.engine.setting != engine) {
-    view.facts = { ...view.facts, engine: configRowFacts.engineFacts(engine) }
-  }
   const s = view
   const tokens = useMercuryTokens.tokens()
   const kit = { ...kitOf(s, tokens), verbose }

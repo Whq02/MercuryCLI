@@ -33,7 +33,7 @@ const ROLE_HEAD = regex.compile("^MERCURY_", "")
 
 let handles: Map<string, rosterTypes.WorkerHandle> = new Map()
 let degradedSeats: Map<string, string> = new Map()
-let options: rosterTypes.RosterOptions = { dir: "", maxInflight: 0, onDegraded: null, onIdle: null, onRow: null, onApplied: null, onChildRelaunched: null, onChildReady: null, onChildCrashed: null, onAsk: null, onScheduleEdit: null, onCloudSeatAsk: null }
+let options: rosterTypes.RosterOptions = { dir: "", maxInflight: 0, onDegraded: null, onIdle: null, onRow: null, onApplied: null, onFactsMoved: null, onChildRelaunched: null, onChildReady: null, onChildCrashed: null, onAsk: null, onScheduleEdit: null, onCloudSeatAsk: null }
 let inFlight = 0
 let asked: Map<string, int> = new Map()
 let respawnTokens = 0

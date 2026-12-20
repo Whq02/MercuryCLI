@@ -198,6 +198,7 @@ door function end(): string uses screen {
     oasisBg.finishTerminal()
   }
   app = null
+  workDue()
   return last
 }
 
@@ -694,40 +695,6 @@ door function sovereignConsent(): bool {
   return app != null && permissionMode.modeBypassesPermissions(app.state.permissionMode)
 }
 
-door function sessionsOpen(): bool {
-  const open = app == null ? null : app.state.composer.modal
-  return open != null && open.kind == "sessions"
-}
-
-door function sessionsListed(project: sessionPickerModel.Projected, all: sessionPickerModel.Projected, pendingMore: int, readNotice: string | null) {
-  if (app != null) {
-    const open = app.state.composer.modal
-    if (open != null && open.kind == "sessions") {
-      app.state.composer.modal = { kind: "sessions", sessions: SessionManagerView.listed(open.sessions, project, all, pendingMore, readNotice) }
-    }
-  }
-}
-
-door function highlightedSession(): string {
-  const open = app == null ? null : app.state.composer.modal
-  if (open == null || open.kind != "sessions") return ""
-  return SessionManagerView.target(open.sessions, open.sessions.sel)?.fullPath ?? ""
-}
-
-door function sessionsTarget(index: int): transcriptEntries.SessionListing | null {
-  const open = app == null ? null : app.state.composer.modal
-  return open != null && open.kind == "sessions" ? SessionManagerView.target(open.sessions, index) : null
-}
-
-door function sessionsFailed(message: string) {
-  if (app != null) {
-    const open = app.state.composer.modal
-    if (open != null && open.kind == "sessions") {
-      app.state.composer.modal = { kind: "sessions", sessions: SessionManagerView.failed(open.sessions, message) }
-    }
-  }
-}
-
 door function routeTo(stop: string) {
   if (app != null) {
     app.routing = stop
@@ -898,12 +865,20 @@ door function pass(bytes: string | null, now: int): int uses files, shell, scree
     app.closing = true
     app.stopping = true
     governor.interrupt("")
+    inputQueued()
+    workDue()
     return -1
   }
   if (hop != null || inputStage == "unmounted") {
     return ChatKeys.leaving(app, bytes)
   }
   const wait = ChatKeys.advance(app, bytes, now, inputStage == "root")
+  if (app.state.order != "" || readyLine(app.lines)) {
+    inputQueued()
+  }
+  if (bytes != "") {
+    workDue()
+  }
   const length = app.state.history.length
   if (useChatScroll.followed(length, length > 0 ? app.state.history[length - 1] : null)) {
     app.state.messages.scroll = 0
@@ -948,6 +923,29 @@ door function inputQueued() {
     jobs.wake(inputTicket)
     inputTicket = 0
   }
+}
+
+door function lineHeld(): bool {
+  return app != null && app.lines.length > 0
+}
+
+let workTickets: int[] = []
+
+door function listenForWork(): int {
+  const ticket = jobs.signal()
+  workTickets.push(ticket)
+  return ticket
+}
+
+door function workDue() {
+  for (const ticket of workTickets) {
+    jobs.wake(ticket)
+  }
+  workTickets = []
+}
+
+door function draftPending(): bool {
+  return app != null && app.draft.seen != app.draft.saved
 }
 
 door function taken(): Act {
@@ -1089,6 +1087,7 @@ door function stopDriving() {
   if (app != null) {
     app.stopping = true
     governor.interrupt("")
+    inputQueued()
   }
 }
 

@@ -18,7 +18,10 @@ door function cached(dir: string, now: int): PathEntry[] {
   if (held != null && now - held.at < CACHE_TTL_MS) {
     return held.entries
   }
-  wantedDir = dir
+  if (wantedDir != dir) {
+    wantedDir = dir
+    chat.workDue()
+  }
   return []
 }
 

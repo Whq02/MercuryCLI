@@ -154,6 +154,25 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     const right = t.nodes[id].kids[1]
     const lt = t.nodes[left].ty
     const rt = t.nodes[right].ty
+    if (op == "/" && lt == typekey.INT && rt == typekey.INT && t.nodes[right].tag == tag.INTEGER) {
+      const d = emitexpr.integer(t.nodes[right].text)
+      if (d > 0 && (d & (d - 1)) == 0) {
+        emitexpr.value(t, b, p, left)
+        if (d == 1) { return }
+        let shift = 0
+        let rest = d
+        while (rest > 1) { rest = rest >> 1; shift += 1 }
+        ilist.dup(p)
+        ilist.number(p, 63)
+        ilist.binary(p, ">>")
+        ilist.number(p, d - 1)
+        ilist.binary(p, "&")
+        ilist.binary(p, "+")
+        ilist.number(p, shift)
+        ilist.binary(p, ">>")
+        return
+      }
+    }
     if ((op == "==" || op == "!=") && lt == typekey.STRING && rt == typekey.STRING) {
       const fixed = short(t, left) >= 0 ? short(t, left) : short(t, right)
       if (fixed >= 0) {

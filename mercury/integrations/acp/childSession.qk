@@ -328,7 +328,7 @@ function ended(child: int) uses shell {
 }
 
 function dispatch(p: int, dispatches: peer.Dispatch[]) uses files, shell, screen, network, clock, random, secrets {
-  for (const d of dispatches.concat(peer.initWaitersReady(p))) {
+  for (const d of dispatches) {
     const handler = d.kind == "notification" ? peer.notificationHandlerOf(p, d.method) : null
     if (handler != null) {
       try {

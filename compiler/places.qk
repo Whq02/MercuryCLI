@@ -2,11 +2,6 @@ function key(): string {
   return ["@", "places"].join("")
 }
 
-function reserve(mut a: schema.Code) {
-  const id = assembly.fresh(a, 1)
-  a.pool.set(key(), id)
-}
-
 function close(mut a: schema.Code, rows: int) {
   if (!a.debug && a.rows.length > rows) {
     a.rows.push(a.size + a.stage.length)
@@ -16,7 +11,7 @@ function close(mut a: schema.Code, rows: int) {
 }
 
 function attach(mut a: schema.Code) {
-  const id = a.pool.get(key())
+  const id = a.names.get(key())
   let named = false
   for (const patch of a.patches) {
     named = named || (patch >> 3 & 0x1fffffff) == id

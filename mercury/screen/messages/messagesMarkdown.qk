@@ -1,23 +1,17 @@
 const STREAM_CARET = "\u{258d}"
 
 let hyperlinks = false
-let caret = false
 
-door function settle(links: bool, caretArmed: bool) {
+door function settle(links: bool) {
   hyperlinks = links
-  caret = caretArmed
 }
 
 door function linksOn(): bool {
   return hyperlinks
 }
 
-door function caretOn(): bool {
-  return caret
-}
-
 function detect() uses shell, files {
-  settle(capabilities.supportsHyperlinks(), flagRegistry.flagEnabled("MERCURY_STREAM_CARET"))
+  settle(capabilities.supportsHyperlinks())
   FilePathLink.settleHome(filesPath.homedir())
 }
 
@@ -43,9 +37,6 @@ function StreamingMarkdown(theme: themeTheme.Theme, text: string, leadingInline:
   let out = markdown.feed(s, text)
   for (const row of markdown.draft(s)) {
     out.push(row)
-  }
-  if (!caretOn()) {
-    return out
   }
   const tail = text.length - text.trimEnd().length
   const runs = text.slice(text.length - tail).split("\n")

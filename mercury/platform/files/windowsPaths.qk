@@ -8,7 +8,7 @@ const CLASSIC_BASH_PATHS = ["C:\\Program Files\\Git\\bin\\bash.exe", "C:\\Progra
 
 const GIT_TOOLCHAIN_FOLDERS = ["mingw64", "mingw32", "ucrt64", "clang64", "clangarm64", "usr"]
 
-const GIT_BASH_REMEDY = "Mercury found no bash for the Bash tool on this Windows machine. Download Git for Windows from https://git-scm.com/downloads/win, set MERCURY_GIT_BASH_PATH=<path to bash.exe> (for example C:\\Program Files\\Git\\bin\\bash.exe) if one is already installed, or turn the shell engine on."
+const GIT_BASH_REMEDY = "Mercury found no bash for the Bash tool on this Windows machine. Download Git for Windows from https://git-scm.com/downloads/win, set MERCURY_GIT_BASH_PATH=<path to bash.exe> (for example C:\\Program Files\\Git\\bin\\bash.exe) if one is already installed, or reinstall Mercury to restore the bash it ships."
 
 const WINDOWS_STARTS_A_PROGRAM_IN = 258
 

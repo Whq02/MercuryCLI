@@ -770,7 +770,7 @@ src/screen/widgets/useCursorFollow.ts -> mercury/screen/widgets/paneWindow.qk (f
 src/screen/widgets/useFlatList.ts -> missing: the memory centre waits on the user
 src/screen/attention/needsYouCount.ts -> mercury/screen/attention/needsYouCount.qk
 src/screen/attention/agentStateHeuristic.ts -> mercury/screen/attention/agentStateHeuristic.qk
-src/screen/attention/agentNeedsYou.ts -> mercury/screen/attention/agentNeedsYou.qk (NotYet inside: MERCURY_AGENT_NEEDS_YOU_LLM's model refinement waits for models/catalogue/utilityModel)
+src/screen/attention/agentNeedsYou.ts -> mercury/screen/attention/agentNeedsYou.qk (the costed model refinement is not carried: the heuristic alone classifies)
 src/screen/attention/useAgentNeedsYou.ts -> mercury/screen/attention/useAgentNeedsYou.qk
 src/screen/attention/contracts.ts -> mercury/screen/attention/attentionContracts.qk
 src/screen/attention/relations.ts -> mercury/screen/attention/attentionRelations.qk

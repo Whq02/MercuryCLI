@@ -1,7 +1,0 @@
-function call(): processSlashCommand.Answer uses shell, screen {
-  const note = routeAliases.performUiRouteAlias("concourse")
-  if (note != "") {
-    chat.note(note)
-  }
-  return "done"
-}

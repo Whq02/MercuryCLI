@@ -119,7 +119,7 @@ function seedConfig(home: string, root: string) uses files, shell fails Failed {
   capacity.set("allowed", true)
   capacity.set("recommendedSeats", 5)
   let config: Map<string, json.Value> = new Map()
-  config.set("theme", "dark")
+  config.set("theme", storedThemeSetting.DEFAULT_THEME_SETTING)
   config.set("hasCompletedOnboarding", true)
   config.set("switchboardCapacity", { kind: "map", map: capacity })
   config.set("projects", { kind: "map", map: trusted })

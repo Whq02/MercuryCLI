@@ -85,7 +85,6 @@ function contextResume(): healthReport.CheckResult uses files, shell, secrets {
     autoFoldWindow.foldSettingsText(autoFoldWindow.seated(model)),
     `keep-tail ${verbatimTail.isMercuryFoldKeepTailEnabled() ? "on" : "off"}`,
     `away-summary ${awaySummary.isAwaySummaryEnabled() ? "on" : "off"}`,
-    `forecast ${ctxForecast.ctxForecastEnabled() ? "on" : "off"}`,
   ].join(itemGap.GAP)
   const used = usage.usedPct
   if (used == null) {

@@ -39,7 +39,7 @@ door function highlightText(language: string, prepared: string): string {
     return prepared
   }
   const name = useMercuryTokens.themeName()
-  const dark = name == "dark" || name == "true-black"
+  const dark = name == "true-black" || name == "dark"
   return grammarInk.highlight(language, prepared, dark)
 }
 

@@ -52,6 +52,10 @@ function currentCredential(family: string): Credential | null uses secrets, file
       return token == null ? null : { identity: credentialIdentity.credentialFingerprint(token), key: token, noun: "sign-in" }
     }
   }
+  if (family == "openrouter") {
+    const key = openrouterAccounts.resolveOpenrouterApiKey()
+    return key == null || key.source == "env" ? null : keyCredential(key.key)
+  }
   if (route.lane(family) != null) {
     const key = compatRoadAccounts.resolveApiKey(family)
     return key == null || key.source == "env" ? null : keyCredential(key.key)

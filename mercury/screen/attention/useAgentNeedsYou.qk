@@ -29,9 +29,7 @@ function turnEnded(history: dialog.Turn[], now: int) uses shell, random {
   if (text == null) {
     return
   }
-  const verdict = agentNeedsYou.classifyAgentState(text) catch {
-    return
-  }
+  const verdict = agentStateHeuristic.classifyAgentStateHeuristic(text)
   if (verdict != null) {
     agentNeedsYou.recordAgentStateVerdict(processState.getSessionId(), verdict, now)
   }

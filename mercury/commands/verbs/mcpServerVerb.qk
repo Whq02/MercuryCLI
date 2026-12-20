@@ -84,7 +84,7 @@ function startMcpServer(given: Map<string, string[]>) uses files, shell, screen,
   if (transport == "stdio" && (bindGiven != null || portGiven != null || originGiven != null)) {
     fail refused("--bind, --port and --origin require --transport http")
   }
-  const resolved = permissionSetup.initialPermissionModeFromCLI(commandLine.text(given, "maxMode"), false)
+  const resolved = permissionSetup.initialPermissionModeFromCLI(commandLine.text(given, "maxMode"), false, false)
   const notification = resolved.notification
   if (notification != null) {
     fail refused(notification)

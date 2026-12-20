@@ -1,119 +1,31 @@
-failure CaptureError { kind: string, message: string }
+failure CaptureError { message: string }
 
-type CaptureBackendKind = "vendored" | "sox" | "arecord" | "ffmpeg"
-
-type CaptureBackendResolution = { state: "ok", kind: CaptureBackendKind, detail: string, pinned: bool } | { state: "none", note: string, tried: string[] }
+type CaptureResolution = { state: "ok", detail: string } | { state: "none", note: string }
 
 type CaptureStreamErrors = { transient: int, lastTransient: string | null, fatal: string | null }
 
-type CaptureResult = { durationMs: int, silent: bool, autoStopped: bool, backend: CaptureBackendKind, streamErrors: CaptureStreamErrors }
+type CaptureResult = { durationMs: int, silent: bool, autoStopped: bool, streamErrors: CaptureStreamErrors }
 
-type CaptureHandle = { id: int, backend: CaptureBackendKind, startedAt: int }
+type CaptureHandle = { id: int, startedAt: int }
 
 type Recording = { startedAt: int, bytes: int, silent: bool, stderr: string, ending: "record" | "finish" | "cancel", ended: bool, waiter: int, autoStopped: bool }
 
 const CAPTURE_BOUND_MS = 300000
 
-const CAPTURE_BACKEND_KINDS = ["vendored", "sox", "arecord", "ffmpeg"]
-
-const NO_BACKEND_RECEIPT_RELEASE = "no microphone backend \u{2014} this install carries no voice pack; put ffmpeg or sox on PATH"
-
 const NO_STREAM_ERRORS: CaptureStreamErrors = { transient: 0, lastTransient: null, fatal: null }
-
-const VOICE_SAMPLE_RATE = "16000"
 
 const READ_NAP = 4
 
 const END_GRACE_MS = 3000
 
-const DSHOW_AUDIO = regex.compile("\"([^\"]+)\"\\s*\\((audio)\\)", "")
-
 let recordings: Map<int, Recording> = new Map()
 let started = 0
 
-function recorderInstallHint(): string uses files {
-  const system = files.system()
-  if (system == "macos") {
-    return "brew install ffmpeg"
-  }
-  if (system == "windows") {
-    return "winget install ffmpeg"
-  }
-  return "apt install ffmpeg, or your package manager"
-}
-
-function noBackendReceipt(): string uses files {
-  return `${NO_BACKEND_RECEIPT_RELEASE} (${recorderInstallHint()})`
-}
-
-function findOnPath(name: string, env: Map<string, string>): string | null uses files {
-  return programs.resolveProgramInPath(name, env.get("PATH") ?? "", files.system())
-}
-
-function vendoredResolution(): CaptureBackendResolution uses files, shell {
+function resolveCapture(): CaptureResolution uses files, shell {
   const pack = nativeLoader.resolve("voice") catch (e: nativeLoader.NativeRefusal) {
-    return { state: "none", note: e.note, tried: ["vendored"] }
+    return { state: "none", note: e.note }
   }
-  return { state: "ok", kind: "vendored", detail: `vendored pack ${pack.record.version} ${optionalAdapters.hostPlatform()} (${pack.where})`, pinned: false }
-}
-
-function pathToolResolution(kind: CaptureBackendKind, env: Map<string, string>): CaptureBackendResolution uses files {
-  if (kind == "arecord" && files.system() != "linux") {
-    return { state: "none", note: "arecord captures through ALSA \u{2014} Linux only", tried: [kind] }
-  }
-  const found = findOnPath(kind, env)
-  if (found == null) {
-    return { state: "none", note: `${kind} is not on PATH`, tried: [kind] }
-  }
-  return { state: "ok", kind, detail: `${kind} on PATH (${found})`, pinned: false }
-}
-
-function resolutionOf(kind: CaptureBackendKind, env: Map<string, string>): CaptureBackendResolution uses files, shell {
-  return kind == "vendored" ? vendoredResolution() : pathToolResolution(kind, env)
-}
-
-function backendKind(word: string): CaptureBackendKind | null {
-  match (word) {
-    "vendored" => { return "vendored" },
-    "sox" => { return "sox" },
-    "arecord" => { return "arecord" },
-    "ffmpeg" => { return "ffmpeg" },
-    _ => { return null }
-  }
-}
-
-function resolveCaptureBackend(env: Map<string, string>): CaptureBackendResolution uses files, shell {
-  const pin = (flagRegistry.flagEnv("MERCURY_VOICE_BACKEND") ?? "").trim().toLowerCase()
-  if (pin != "") {
-    const kind = backendKind(pin)
-    if (kind == null) {
-      return { state: "none", note: `MERCURY_VOICE_BACKEND=${pin} is not one of ${CAPTURE_BACKEND_KINDS.join(itemGap.GAP)}`, tried: [pin] }
-    }
-    match (resolutionOf(kind, env)) {
-      { state: "ok", kind: found, detail } => {
-        return { state: "ok", kind: found, detail, pinned: true }
-      },
-      { state: "none", note } => {
-        return { state: "none", note: `MERCURY_VOICE_BACKEND=${kind} \u{2014} ${note}`, tried: [kind] }
-      }
-    }
-  }
-  let tried: string[] = []
-  let notes: string[] = []
-  for (const word of CAPTURE_BACKEND_KINDS) {
-    const kind = backendKind(word) ?? "ffmpeg"
-    const resolved = resolutionOf(kind, env)
-    match (resolved) {
-      { state: "ok" } => {
-        return resolved
-      },
-      { state: "none", note } => {
-        tried.push(kind)
-        notes.push(`${kind}: ${note}`)
-      }
-    }
-  }
-  return { state: "none", note: `${noBackendReceipt()} (${notes.join("; ")})`, tried }
+  return { state: "ok", detail: `vendored pack ${pack.record.version} ${optionalAdapters.hostPlatform()} (${pack.where})` }
 }
 
 function microphonePermissionHint(): string uses files {
@@ -125,31 +37,6 @@ function microphonePermissionHint(): string uses files {
     return "if Windows never asked, allow desktop apps under Settings \u{2192} Privacy & security \u{2192} Microphone"
   }
   return "check the operating system microphone permission for your terminal"
-}
-
-function firstDshowAudioDevice(ffmpeg: string, env: Map<string, string>): string | null uses shell {
-  const probe = shell.run([ffmpeg, "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"], { env, timeout: 10000 }) catch {
-    return null
-  }
-  for (const line of `${probe.stdout}\n${probe.stderr}`.split("\n")) {
-    const m = regex.find(DSHOW_AUDIO, line, 0)
-    if (m != null) {
-      return regex.group(m, line, 1)
-    }
-  }
-  return null
-}
-
-function recorderArgv(kind: CaptureBackendKind, exe: string, env: Map<string, string>): string[] uses files, shell {
-  if (kind == "sox") {
-    return ["-q", "-d", "-t", "raw", "-r", VOICE_SAMPLE_RATE, "-c", "1", "-b", "16", "-e", "signed-integer", "-"]
-  }
-  if (kind == "arecord") {
-    return ["-q", "--period-time=20000", "-f", "S16_LE", "-r", VOICE_SAMPLE_RATE, "-c", "1", "-t", "raw", "-"]
-  }
-  const system = files.system()
-  const input = system == "macos" ? ["-f", "avfoundation", "-i", ":0"] : system == "windows" ? ["-f", "dshow", "-i", `audio=${firstDshowAudioDevice(exe, env) ?? "default"}`] : ["-f", "alsa", "-i", "default"]
-  return ["-hide_banner", "-loglevel", "error", "-nostats", ...input, "-ar", VOICE_SAMPLE_RATE, "-ac", "1", "-f", "s16le", "-"]
 }
 
 door function opened(now: int): int {
@@ -236,7 +123,7 @@ function wholeSamples(half: string, chunk: string): string[] {
   return [bytes.slice(0, whole), bytes.slice(whole)]
 }
 
-function recording(id: int, child: int, vendored: bool, sink: (pcm: string) => void uses shell): int uses files, shell, clock {
+function recording(id: int, child: int, sink: (pcm: string) => void uses shell): int uses files, shell, clock {
   let half = ""
   while (!endAsked(id)) {
     let seen: shell.Output | null = null
@@ -261,13 +148,8 @@ function recording(id: int, child: int, vendored: bool, sink: (pcm: string) => v
   }
   try {
     const r = look(id)
-    shell.write(child, vendored && (r == null || r.ending == "cancel") ? "x\n" : "q\n")
+    shell.write(child, r == null || r.ending == "cancel" ? "x\n" : "q\n")
   } catch (e: shell.Closed) {
-  }
-  const signal = processes.killSignalForChild("INT")
-  if (!vendored && signal != null) {
-    const pid = shell.pid(child)
-    if (pid > 1) { shell.signal(pid, signal) }
   }
   let rest: shell.Output | null = null
   try {
@@ -285,38 +167,25 @@ function recording(id: int, child: int, vendored: bool, sink: (pcm: string) => v
   return 0
 }
 
-door function watch(id: int, child: int, vendored: bool, sink: (pcm: string) => void uses shell) uses files, shell, clock {
-  jobs.kept(spawn recording(id, child, vendored, sink))
+door function watch(id: int, child: int, sink: (pcm: string) => void uses shell) uses files, shell, clock {
+  jobs.kept(spawn recording(id, child, sink))
 }
 
 const CAPTURE = carried("mercury/integrations/voice/capture.cjs")
 
-function recorder(kind: CaptureBackendKind, env: Map<string, string>): int uses files, shell fails CaptureError {
-  if (kind == "vendored") {
-    return nativeLoader.open("voice", CAPTURE, []) catch (e: nativeLoader.NativeRefusal) {
-      fail CaptureError { kind, message: e.note }
-    }
-  }
-  const exe = findOnPath(kind, env)
-  if (exe == null) {
-    fail CaptureError { kind, message: `${kind} left PATH between the resolution and the capture` }
-  }
-  return shell.start([exe, ...recorderArgv(kind, exe, env)], { env }) catch (e: shell.NotStarted) {
-    fail CaptureError { kind, message: `${kind} could not be started: ${e.command} (code ${e.code})` }
-  }
-}
-
-function startCapture(env: Map<string, string>, backend: CaptureBackendResolution, sink: (pcm: string) => void uses shell): CaptureHandle uses files, shell, clock fails CaptureError {
-  match (backend) {
+function startCapture(capture: CaptureResolution, sink: (pcm: string) => void uses shell): CaptureHandle uses files, shell, clock fails CaptureError {
+  match (capture) {
     { state: "none", note } => {
-      fail CaptureError { kind: "none", message: note }
+      fail CaptureError { message: note }
     },
-    { state: "ok", kind } => {
-      const child = recorder(kind, env)
+    { state: "ok" } => {
+      const child = nativeLoader.open("voice", CAPTURE, []) catch (e: nativeLoader.NativeRefusal) {
+        fail CaptureError { message: e.note }
+      }
       const now = clock.now()
       const id = opened(now)
-      watch(id, child, kind == "vendored", sink)
-      return { id, backend: kind, startedAt: now }
+      watch(id, child, sink)
+      return { id, startedAt: now }
     }
   }
 }
@@ -326,9 +195,8 @@ function settledOf(handle: CaptureHandle): bool {
 }
 
 function stop(handle: CaptureHandle): CaptureResult uses files, clock fails CaptureError {
-  const kind = handle.backend
   if (!askEnd(handle.id, "finish")) {
-    fail CaptureError { kind, message: "the take was cancelled \u{2014} nothing to stop" }
+    fail CaptureError { message: "the take was cancelled \u{2014} nothing to stop" }
   }
   let ticket = waitForEnd(handle.id)
   while (ticket != 0) {
@@ -338,21 +206,21 @@ function stop(handle: CaptureHandle): CaptureResult uses files, clock fails Capt
   const r = look(handle.id)
   forget(handle.id)
   if (r == null) {
-    fail CaptureError { kind, message: "the take was cancelled \u{2014} nothing to stop" }
+    fail CaptureError { message: "the take was cancelled \u{2014} nothing to stop" }
   }
-  if (kind == "vendored" && !r.stderr.startsWith("ready\n") && r.stderr.trim() != "") {
-    fail CaptureError { kind, message: `the microphone could not be opened (${r.stderr.trim()}) \u{2014} ${microphonePermissionHint()}` }
+  if (!r.stderr.startsWith("ready\n") && r.stderr.trim() != "") {
+    fail CaptureError { message: `the microphone could not be opened (${r.stderr.trim()}) \u{2014} ${microphonePermissionHint()}` }
   }
   let errors = NO_STREAM_ERRORS
-  if (kind == "vendored" && r.stderr.startsWith("ready\n")) {
+  if (r.stderr.startsWith("ready\n")) {
     errors = json.parse<CaptureStreamErrors>(r.stderr.slice(6)) catch { NO_STREAM_ERRORS }
   }
   if (r.bytes == 0) {
     const said = r.stderr.trim()
     const last = said == "" ? "" : ` (${said.split("\n").at(-1) ?? ""})`
-    fail CaptureError { kind, message: `${kind} produced no audio${last} \u{2014} ${microphonePermissionHint()}` }
+    fail CaptureError { message: `vendored produced no audio${last} \u{2014} ${microphonePermissionHint()}` }
   }
-  return { durationMs: wav.durationForBytes(r.bytes, 16000, 1), silent: r.silent, autoStopped: r.autoStopped, backend: kind, streamErrors: errors }
+  return { durationMs: wav.durationForBytes(r.bytes, 16000, 1), silent: r.silent, autoStopped: r.autoStopped, streamErrors: errors }
 }
 
 function cancel(handle: CaptureHandle) {

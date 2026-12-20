@@ -64,6 +64,7 @@ type RosterOptions = {
   onIdle: ((short: string) => void uses files, shell, screen, network, clock, random, secrets) | null,
   onRow: ((short: string, row: json.Value) => void uses files, shell, screen, network, clock, random, secrets) | null,
   onApplied: ((short: string, params: json.Value) => void uses files, shell, screen, network, clock, random, secrets) | null,
+  onFactsMoved: ((short: string) => void uses files, shell, screen, network, clock, random, secrets) | null,
   onChildRelaunched: ((short: string, pid: int) => void uses files, shell, screen, network, clock, random, secrets) | null,
   onChildReady: ((short: string) => void uses files, shell, screen, network, clock, random, secrets) | null,
   onChildCrashed: ((short: string) => void uses files, shell, screen, network, clock, random, secrets) | null,

@@ -77,7 +77,7 @@ function gatherFrontierFacts(): FrontierFacts uses files, shell, secrets {
     allowlistPermitsFable: true,
     claudeAiSubscriber: oauthLifecycle.subscribed(),
     maxSubscriber: accountSlots.claudePlan() == "max",
-    rateLimitTier: null,
+    rateLimitTier: oauthLifecycle.rateLimitTier(),
     oneMDisabled: factsCapabilities.is1mContextDisabled(),
     opusFallbackSetting: engineModel.getDefaultOpusModel()
   }

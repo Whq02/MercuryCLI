@@ -223,6 +223,7 @@ function paramsFit(name: string, params: json.Value): bool {
     case "terminal/release": return v is TerminalIdParams
     case "row": return rowShaped(v)
     case "session/applied": return positive(v, "request_id") && v is SessionAppliedParams
+    case "session/facts_moved": return jsonvalue.isMap(v)
     case "elicitation/complete": return v is ElicitationCompleteParams
   }
   return false

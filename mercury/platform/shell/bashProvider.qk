@@ -98,32 +98,51 @@ function marksAnEndOnOne(endedOnOnePath: string, id: string): string {
   return `{ for ${other} in \${?#1}; do ${leaves}; done 2>/dev/null && ! { ${RUNS_NOTHING} 2>/dev/null >| ${q(endedOnOnePath)} || ${RUNS_NOTHING}; }; }`
 }
 
+function heredocInsideHeredoc(node: bashParser.TsNode, inside: bool): bool {
+  const here = node.type == "heredoc_redirect"
+  if (here && inside) {
+    return true
+  }
+  for (const child of node.children) {
+    if (heredocInsideHeredoc(child, inside || here)) {
+      return true
+    }
+  }
+  return false
+}
+
+function closesItsHeredocs(command: string): bool {
+  if (!command.includes("<<")) {
+    return true
+  }
+  const read = parser.parseCommandRaw(command)
+  const root: bashParser.TsNode | null = read.kind == "tree" ? read.root : null
+  return root != null && root.type != "ERROR" && !heredocInsideHeredoc(root, false)
+}
+
 function buildExecCommand(record: shellRecord.ShellRecord, command: string, id: string, closingAsked: ClosingPlace | null, folder: string): Built uses files, shell, clock, random {
   const usableSnapshot = snapshotFor(record)
   const directory = files.system() == "windows" ? folder.split("\\").join("/") : folder
   const cwdFileInShell = `${directory}/${cwdFileName(id)}`
-  let closing = closingAsked
-  if (record.origin == "engine") {
-    closing = null
-  }
+  const closing = closingAsked
   let closingMarks: ClosingMarks | null = null
   if (closing != null) {
     closingMarks = { reached: `${cwdFileInShell}-closing`, endedOnOne: `${cwdFileInShell}-closing-1` }
   }
   const preparedCommand = shellQuoting.rewriteWindowsNullRedirect(closing == null || closingMarks == null ? command : `${command.slice(0, closing.at)}${marksTheClosing(closingMarks.reached, closing.after)}${command.slice(closing.at)}`)
   let pipelineStatusPath: string | null = null
-  if (command.includes("|")) {
+  if (command.includes("|") && closesItsHeredocs(command)) {
     pipelineStatusPath = `${cwdFileInShell}-pipeline`
   }
   let parts: string[] = []
   if (usableSnapshot != null) {
     parts.push(`source ${q(usableSnapshot)} 2>/dev/null || true`)
   }
-  const sessionEnvScript = sessionEnvironment.getSessionEnvironmentScript(record.origin != "engine")
+  const sessionEnvScript = sessionEnvironment.getSessionEnvironmentScript()
   if (sessionEnvScript != null && sessionEnvScript != "") {
     parts.push(sessionEnvScript)
   }
-  const globPreambleLine = globPreamble.getGlobPreambleCommand(record.origin)
+  const globPreambleLine = globPreamble.getGlobPreambleCommand()
   if (globPreambleLine != null) {
     parts.push(globPreambleLine)
   }

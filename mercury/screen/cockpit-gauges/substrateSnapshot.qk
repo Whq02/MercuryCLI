@@ -34,12 +34,10 @@ function observabilitySection(substrate: bool): SubstrateSection uses shell {
   const compactAdvanceOn = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_CTX_COMPACTION"))
   const ctxOn = compactAdvanceOn || substrate
   const agentNeedsYouOn = agentStateHeuristic.agentNeedsYouEnabled()
-  const forecastOn = ctxForecast.ctxForecastEnabled()
   return { title: "Observability / perf", rows: [
     { name: "Invocation trace", on: traceOn, hint: traceOn ? `live${itemGap.GAP}/trace (opt out MERCURY_SUBSTRATE=0)` : `MERCURY_TRACE=1${itemGap.GAP}/trace` },
     { name: "Compact advance + breaker", on: ctxOn, hint: compactAdvanceOn ? "advance @85% + retry breaker" : ctxOn ? `retry breaker${itemGap.GAP}advance =1` : "MERCURY_CTX_COMPACTION=1" },
-    { name: "Agent needs-you", on: agentNeedsYouOn, hint: agentNeedsYouOn ? `live (opt out =0)${itemGap.GAP}heuristic` : "MERCURY_AGENT_NEEDS_YOU=0 set" },
-    { name: "ctx autocompact forecast", on: forecastOn, hint: forecastOn ? "\u{2248}N turns in the vitals rail (opt out =0)" : "MERCURY_CTX_FORECAST=0 set" }
+    { name: "Agent needs-you", on: agentNeedsYouOn, hint: agentNeedsYouOn ? `live (opt out =0)${itemGap.GAP}heuristic` : "MERCURY_AGENT_NEEDS_YOU=0 set" }
   ] }
 }
 
