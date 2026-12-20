@@ -413,7 +413,7 @@ function boarded(mut request: dialog.Request) uses files, shell, network, clock 
   }
   let at = 0
   for (const part of parts) {
-    if (part.kind != "text" || part.meta != true) {
+    if (part.kind != "text" || part.meta != true || part.text.startsWith("<task-notification>")) {
       break
     }
     at += 1

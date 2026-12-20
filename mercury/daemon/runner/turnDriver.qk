@@ -28,14 +28,15 @@ function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null
     keepHostNotices(hosted, now)
   }
   const pending = listed.filter(cmd => !commandQueue.isHostNotice(cmd))
-  if (pending.length == 0 && crew.pendingNotes().length == 0 && !shellTaskState.waitingFor("") && !boardStore.leadWakeDue()) {
+  const boardDue = !live.inputClosed && boardStore.leadWakeDue()
+  if (pending.length == 0 && crew.pendingNotes().length == 0 && !shellTaskState.waitingFor("") && !boardDue) {
     settleAt = 0
     return null
   }
   if (settleAt == 0) settleAt = now + SETTLE_WINDOW_MS
   if (now < settleAt && (crew.working() > 0 || shellTaskState.owned("").length > 0)) return null
   settleAt = 0
-  let notices = boardSeam.leadWakeFree()
+  let notices = boardDue ? boardSeam.leadWakeFree() : []
   let parts = attachmentDrain.wakingNotices(notices, now)
   for (const note of pending) {
     const value = note.value
