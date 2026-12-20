@@ -18,6 +18,8 @@ type PresetRowFact = { name: string, count: int | null }
 
 type Prompt = { open: bool, name: string, note: string | null }
 
+type Queued = { kind: "cycle" | "reset" | "wear" | "delete", row: kitTypes.KitRow | null, preset: string, shown: bool }
+
 type Kit = {
   core: splashCore.Core,
   workspaceDir: string,
@@ -44,6 +46,7 @@ type Kit = {
   fed: int,
   depth: style.Depth,
   ground: style.Style,
+  queued: Queued | null,
   done: bool
 }
 
@@ -147,8 +150,7 @@ function commitRow(mut k: Kit, row: kitTypes.KitRow, next: string): string uses 
   return res.receipt
 }
 
-function cycleRow(mut k: Kit, direction: int): string | null uses files, shell, clock {
-  const row = selected(k)
+function cycleRow(mut k: Kit, row: kitTypes.KitRow | null, direction: int): string | null uses files, shell, clock {
   if (row == null || !kitTypes.isKitMember(row)) {
     return null
   }
@@ -159,8 +161,7 @@ function cycleRow(mut k: Kit, direction: int): string | null uses files, shell, 
   return commitRow(k, row, kitTypes.cycleState(row, view.own, direction))
 }
 
-function resetRow(mut k: Kit): string | null uses files, shell, clock {
-  const row = selected(k)
+function resetRow(mut k: Kit, row: kitTypes.KitRow | null): string | null uses files, shell, clock {
   return row == null || !kitTypes.isKitMember(row) ? null : commitRow(k, row, "on")
 }
 
@@ -172,6 +173,52 @@ function wearOrDisarm(k: Kit, name: string): string uses files, shell {
   }
   const res = presetWear.wearPresetForNextSession(name, k.rows)
   return res.ok ? res.receipt : res.reason
+}
+
+function settle(mut k: Kit) uses files, shell, clock {
+  const q = k.queued
+  if (q == null) {
+    return
+  }
+  k.queued = null
+  if (q.kind == "cycle" || q.kind == "reset") {
+    const note = q.kind == "cycle" ? cycleRow(k, q.row, 1) : resetRow(k, q.row)
+    if (q.shown) {
+      k.note = note
+    }
+    return
+  }
+  if (q.kind == "wear") {
+    const note = wearOrDisarm(k, q.preset)
+    if (q.shown) {
+      k.layerNote = note
+    }
+    return
+  }
+  const res = presetStore.deleteKitPreset(q.preset)
+  k.facts = readPresetFacts()
+  k.layerSel = max(0, min(k.facts.length - 1, k.layerSel))
+  if (q.shown) {
+    k.layerNote = res.ok ? res.receipt : res.reason
+  }
+}
+
+function queue(mut k: Kit, kind: "cycle" | "reset" | "wear" | "delete", row: kitTypes.KitRow | null, preset: string) uses files, shell, clock {
+  hideQueued(k)
+  settle(k)
+  k.queued = { kind, row, preset, shown: true }
+  if (kind == "wear" || kind == "delete") {
+    k.layerNote = kind == "wear" ? "wearing\u{2026}" : "deleting\u{2026}"
+  } else {
+    k.note = "saving\u{2026}"
+  }
+}
+
+function hideQueued(mut k: Kit) {
+  const q = k.queued
+  if (q != null) {
+    k.queued = { ...q, shown: false }
+  }
 }
 
 function pressPrompt(mut k: Kit, key: keys.Key) uses files, shell, clock {
@@ -201,6 +248,7 @@ function pressLayer(mut k: Kit, key: keys.Key) uses files, shell, clock {
     k.layerOpen = false
     k.facts = []
     k.layerNote = null
+    hideQueued(k)
     return
   }
   if (action != null && action != "activate") {
@@ -208,6 +256,7 @@ function pressLayer(mut k: Kit, key: keys.Key) uses files, shell, clock {
     if (target != null && k.facts.length > 0) {
       k.layerSel = max(0, min(k.facts.length - 1, target))
       k.layerNote = null
+      hideQueued(k)
     }
     return
   }
@@ -215,13 +264,13 @@ function pressLayer(mut k: Kit, key: keys.Key) uses files, shell, clock {
   if (fact == null) {
     return
   }
+  if (action == "activate" && k.queued != null) {
+    return
+  }
   if (action == "activate" || (key.name == "text" && key.text == " " && !key.ctrl && !key.alt)) {
-    k.layerNote = wearOrDisarm(k, fact.name)
+    queue(k, "wear", null, fact.name)
   } else if (key.name == "backspace" || key.name == "delete") {
-    const res = presetStore.deleteKitPreset(fact.name)
-    k.facts = readPresetFacts()
-    k.layerSel = max(0, min(k.facts.length - 1, k.layerSel))
-    k.layerNote = res.ok ? res.receipt : res.reason
+    queue(k, "delete", null, fact.name)
   }
 }
 
@@ -237,6 +286,7 @@ function select(mut k: Kit, to: int) {
     k.sel = idx
   }
   k.note = null
+  hideQueued(k)
 }
 
 function press(mut k: Kit, key: keys.Key) uses files, shell, clock {
@@ -254,7 +304,9 @@ function press(mut k: Kit, key: keys.Key) uses files, shell, clock {
     k.hover = index ?? -1
     if (mouse.action == "press" && mouse.button == "left" && index != null && index < k.rows.length) {
       if (index == k.sel) {
-        k.note = cycleRow(k, 1)
+        if (k.queued == null && kitTypes.isKitMember(k.rows[index])) {
+          queue(k, "cycle", k.rows[index], "")
+        }
       } else {
         select(k, index)
       }
@@ -263,7 +315,7 @@ function press(mut k: Kit, key: keys.Key) uses files, shell, clock {
   }
   const row = selected(k)
   if ((key.name == "left" || key.name == "right") && row != null) {
-    k.note = cycleRow(k, key.name == "left" ? -1 : 1)
+    cycleRow(k, row, key.name == "left" ? -1 : 1)
     return
   }
   const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
@@ -282,19 +334,24 @@ function press(mut k: Kit, key: keys.Key) uses files, shell, clock {
     return
   }
   const typed = key.name == "text" ? key.text : ""
+  if (action == "activate" && k.queued != null) {
+    return
+  }
   if (action == "activate" || typed == " ") {
-    k.note = cycleRow(k, 1)
+    queue(k, "cycle", row, "")
   } else if (key.name == "backspace" || key.name == "delete") {
-    k.note = resetRow(k)
+    queue(k, "reset", row, "")
   } else if (typed == "p") {
     k.prompt = { open: true, name: "", note: null }
     k.note = null
+    hideQueued(k)
   } else if (typed == "w") {
     k.layerOpen = true
     k.facts = readPresetFacts()
     k.layerSel = 0
     k.layerNote = null
     k.note = null
+    hideQueued(k)
   }
 }
 
@@ -413,6 +470,7 @@ function KitMenuScreen(core: splashCore.Core, motion: bool) uses files, shell, s
     fed: now,
     depth,
     ground: mercuryTokens.estateGroundBg(tokens, depth),
+    queued: null,
     done: false
   }
   paint(k, clock.now())
@@ -451,7 +509,12 @@ function KitMenuScreen(core: splashCore.Core, motion: bool) uses files, shell, s
     }
     if (!k.done) {
       paint(k, clock.now())
+      if (k.queued != null) {
+        settle(k)
+        paint(k, clock.now())
+      }
     }
   }
+  settle(k)
   skillChangeDetector.close(detector)
 }

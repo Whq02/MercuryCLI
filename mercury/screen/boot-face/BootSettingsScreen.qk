@@ -6,6 +6,8 @@ const HELD = 30
 
 const PASTE = 1048576
 
+type Queued = { kind: "cycle" | "default", menu: startupMenu.MenuRow, shown: bool }
+
 type Menu = {
   core: splashCore.Core,
   ctx: settingsContext.SettingsContext,
@@ -25,6 +27,7 @@ type Menu = {
   fed: int,
   depth: style.Depth,
   ground: style.Style,
+  queued: Queued | null,
   done: bool,
   concourse: bool
 }
@@ -123,7 +126,7 @@ function selectedMenuRow(m: Menu): startupMenu.MenuRow | null {
   return m.sel >= 0 && m.sel < m.rows.length ? m.rows[m.sel].menu : null
 }
 
-function activate(mut m: Menu, direction: int, now: int) uses files, shell, clock, secrets, random, screen, network {
+function activate(mut m: Menu, direction: int, now: int, pending: bool) uses files, shell, clock, secrets, random, screen, network {
   if (m.sel < 0 || m.sel >= m.rows.length) {
     return
   }
@@ -140,21 +143,50 @@ function activate(mut m: Menu, direction: int, now: int) uses files, shell, cloc
     refresh(m, clock.now())
     return
   }
+  if (pending) {
+    queue(m, "cycle", menu, now)
+    return
+  }
   let ctx = m.ctx
-  m.note = settingsCommits.cycleRowOf(ctx, menu, direction, now)
+  settingsCommits.cycleRowOf(ctx, menu, direction, now)
   m.ctx = ctx
   refresh(m, now)
 }
 
 function toDefault(mut m: Menu, now: int) uses files, shell, network, clock, secrets, random, screen {
   const menu = selectedMenuRow(m)
-  if (menu == null) {
+  if (menu != null) {
+    queue(m, "default", menu, now)
+  }
+}
+
+function settle(mut m: Menu, now: int) uses files, shell, network, clock, secrets, random, screen {
+  const q = m.queued
+  if (q == null) {
     return
   }
+  m.queued = null
   let ctx = m.ctx
-  m.note = settingsCommits.commitRowOf(ctx, menu, null, now)
+  const note = q.kind == "cycle" ? settingsCommits.cycleRowOf(ctx, q.menu, 1, now) : settingsCommits.commitRowOf(ctx, q.menu, null, now)
   m.ctx = ctx
+  if (q.shown) {
+    m.note = note
+  }
   refresh(m, now)
+}
+
+function queue(mut m: Menu, kind: "cycle" | "default", menu: startupMenu.MenuRow, now: int) uses files, shell, network, clock, secrets, random, screen {
+  hideQueued(m)
+  settle(m, now)
+  m.queued = { kind, menu, shown: true }
+  m.note = "saving\u{2026}"
+}
+
+function hideQueued(mut m: Menu) {
+  const q = m.queued
+  if (q != null) {
+    m.queued = { ...q, shown: false }
+  }
 }
 
 function deliverSpawnSwitch(sessionId: string, receipt: startupMenu.ExplicitApplyReceipt): startupMenu.ExplicitApplyReceipt uses files, shell, network, clock {
@@ -208,6 +240,7 @@ function readApply(path: string): settingsContext.ApplyState uses files, shell, 
 function select(mut m: Menu, index: int) {
   if (index != m.sel) {
     m.note = null
+    hideQueued(m)
   }
   m.sel = max(0, min(m.rows.length - 1, index))
 }
@@ -219,7 +252,9 @@ function press(mut m: Menu, key: keys.Key, now: int) uses files, shell, network,
     m.hover = index ?? -1
     if (mouse.action == "press" && mouse.button == "left" && index != null) {
       if (index == m.sel) {
-        activate(m, 1, now)
+        if (m.queued == null) {
+          activate(m, 1, now, true)
+        }
       } else {
         select(m, index)
       }
@@ -231,7 +266,7 @@ function press(mut m: Menu, key: keys.Key, now: int) uses files, shell, network,
   }
   const plain = key.name == "text" && !key.ctrl && !key.alt
   if (m.apply.phase == "closed" && (key.name == "left" || key.name == "right") && selectedMenuRow(m) != null) {
-    activate(m, key.name == "left" ? -1 : 1, now)
+    activate(m, key.name == "left" ? -1 : 1, now, false)
     return
   }
   const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
@@ -244,7 +279,9 @@ function press(mut m: Menu, key: keys.Key, now: int) uses files, shell, network,
     return
   }
   if (action == "activate") {
-    activate(m, 1, now)
+    if (m.queued == null) {
+      activate(m, 1, now, true)
+    }
     return
   }
   if (action != null) {
@@ -259,7 +296,7 @@ function press(mut m: Menu, key: keys.Key, now: int) uses files, shell, network,
     return
   }
   if (plain && key.text == " ") {
-    activate(m, 1, now)
+    activate(m, 1, now, true)
   } else if (plain && key.text == "a") {
     m.apply = m.apply.phase == "closed" ? readApply(m.ctx.path) : { phase: "closed", workers: [], error: null }
   } else if (plain && key.text == "o" && fullscreen.isFullscreenEnvEnabled() && !surfaceRoute.chatBootMarked()) {
@@ -337,6 +374,7 @@ function BootSettingsScreen(core: splashCore.Core, motion: bool): bool uses file
     fed: now,
     depth,
     ground: mercuryTokens.estateGroundBg(tokens, depth),
+    queued: null,
     done: false,
     concourse: false
   }
@@ -365,7 +403,12 @@ function BootSettingsScreen(core: splashCore.Core, motion: bool): bool uses file
     }
     if (!m.done) {
       paint(m, clock.now())
+      if (m.queued != null) {
+        settle(m, clock.now())
+        paint(m, clock.now())
+      }
     }
   }
+  settle(m, clock.now())
   return m.concourse
 }
