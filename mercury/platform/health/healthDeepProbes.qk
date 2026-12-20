@@ -1,0 +1,111 @@
+function probeJsDebugBoot(): healthReport.CheckResult uses files, shell, network, random, clock {
+  const server = jsDebugResolver.resolveJsDebugServer()
+  if (server == null) {
+    return { status: "off", evidence: "no js-debug server resolved (no pin, no vendored bundle, no ~/.js-debug)" }
+  }
+  const node = optionalAdapters.installedOptionalAdapter("node")
+  if (node == null) {
+    return { status: "off", evidence: "the Node pack is not installed" }
+  }
+  const draw = random.bytes(3)
+  const port = 41000 + ((draw[0] << 16 | draw[1] << 8 | draw[2]) % 20000)
+  let child = rpcChild.startProgram([node, server.path, `${port}`, "127.0.0.1"], filesCwd.getCwd(""), "length", dapLaunch.adapterEnv(node), false) catch (e: shell.NotStarted) {
+    return { status: "fail", evidence: `the resolved js-debug server could not start — ${e.command}` }
+  }
+  let tail = ""
+  try {
+    const until = clock.now() + 8000
+    while (clock.now() < until) {
+      const out = rpcChild.unconnected(child, 150)
+      tail = (tail + out.stdout + out.stderr).slice(-300)
+      if (child.ended) {
+        return { status: "fail", evidence: `the resolved js-debug server exited ${child.code} before listening — ${tail.trim() == "" ? "no output" : tail.trim().slice(-180)} (${server.path})` }
+      }
+      try {
+        const fd = network.open("127.0.0.1", port, 150)
+        network.close(fd)
+        return { status: "ok", evidence: `functional: the resolved js-debug server booted and listened on 127.0.0.1:${port} (via ${jsDebugResolver.jsDebugSourceLabel(server.source)})` }
+      } catch (e: network.TimedOut | network.Unreachable | network.Untrusted | network.Closed) {
+      }
+    }
+    return { status: "fail", evidence: `the resolved js-debug server never listened on 127.0.0.1:${port} within 8s — ${tail.trim() == "" ? "no output" : tail.trim().slice(-180)}` }
+  } finally {
+    rpcChild.close(child)
+  }
+}
+
+const JOURNEY_SERVER = `import { createServer } from 'node:http'
+import { renameSync, writeFileSync } from 'node:fs'
+const server = createServer((req, res) => {
+  console.log('hit ' + req.url)
+  res.writeHead(200, {'content-type': 'application/json'})
+  res.end(JSON.stringify({ok: true}))
+})
+server.listen(0, '127.0.0.1', () => {
+  const addr = server.address()
+  const port = typeof addr === 'object' && addr !== null ? addr.port : 0
+  writeFileSync('port.tmp', String(port))
+  renameSync('port.tmp', 'port')
+  console.log('HEALTH FIXTURE READY')
+})
+`
+
+function fixtureUrl(root: string): string uses files {
+  const text = files.read(paths.join(filesPath.style(), root, "port")) catch { "" }
+  const port = int(text.trim()) ?? 0
+  return `http://127.0.0.1:${port > 0 && port <= 65535 ? port : 0}/health`
+}
+
+function probeJourneyLoop(): healthReport.CheckResult uses files, shell, network, clock, random, screen fails FileError {
+  if (!journeyContracts.journeysEnabled()) {
+    return { status: "off", evidence: "MERCURY_JOURNEYS=0" }
+  }
+  const node = optionalAdapters.installedOptionalAdapter("node")
+  if (node == null) {
+    return { status: "off", evidence: "the Node pack is not installed" }
+  }
+  const id = `health-journey-${journeyRunner.hexOf(random.bytes(12))}`
+  const temp = mercuryTempDir.getMercuryTempDir()
+  const root = paths.join(filesPath.style(), temp, id)
+  const owner = ownerKey.makeOwnerKey({ workspace: root, sessionId: id, lane: "main" })
+  folders.make(temp)
+  files.mkdir(root)
+  try {
+    files.write(paths.join(filesPath.style(), root, "server.mjs"), JOURNEY_SERVER)
+    const name = "health-journey-fixture"
+    const good = journeyRunner.runJourney({
+      objective: "health: verify the loopback fixture end to end",
+      steps: [
+        { kind: "service.start", name, command: node, args: ["server.mjs"], readiness: [{ kind: "log", regex: "HEALTH FIXTURE READY" }] },
+        { kind: "service.wait", name },
+        { kind: "http.request", expect: { kind: "map", map: { status: 200, bodyIncludes: "\"ok\":true" } } },
+        { kind: "log.match", service: name, pattern: "hit /health" },
+        { kind: "service.stop", name }
+      ]
+    }, owner, root, id, () => fixtureUrl(root))
+    if (good.state != "succeeded") {
+      const why = good.steps.find(s => s.state == "failed")?.detail ?? ""
+      return { status: "fail", evidence: `journey did not succeed: ${good.state} — ${why}`.slice(0, 200) }
+    }
+    if (executionPlane.getExecution(owner, good.id)?.state != "succeeded") {
+      return { status: "fail", evidence: "journey execution record did not settle succeeded" }
+    }
+    const bad = journeyRunner.runJourney({
+      objective: "health: a wrong expectation fails honestly",
+      steps: [
+        { kind: "command.run", command: node, args: ["-e", "process.exit(3)"] },
+        { kind: "file.inspect", path: "never-reached.txt", label: "skipped-step" }
+      ]
+    }, owner, root, id)
+    if (bad.state != "failed" || bad.failedStep != 0 || bad.steps[1].state != "skipped") {
+      return { status: "fail", evidence: `honest-failure leg broke: ${bad.state} step1=${bad.steps[1].state}` }
+    }
+    if (!bad.steps[0].detail.includes("3")) {
+      return { status: "fail", evidence: "the failure detail did not NAME the exit-code mismatch" }
+    }
+    return { status: "ok", evidence: `service→readiness→http→log→stop all passed (${good.steps.length} steps, evidence ×${good.evidenceRefs.length}, cleanup ${good.cleanup.length == 0 ? "explicit-stop" : "recorded"}) · failure leg honest (exit 3 named, later steps skipped)` }
+  } finally {
+    ownerLifecycle.disposeOwnerProcesses(owner)
+    folders.remove(root) catch {}
+  }
+}

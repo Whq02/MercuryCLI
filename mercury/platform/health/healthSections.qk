@@ -15,4 +15,6 @@ const HEALTH_SECTIONS: healthReport.HealthSectionRows[] = [
   { id: "flux", title: "TERMINAL FLUIDITY", checks: healthFlux.checks },
   { id: "tool-capability-fast", title: "TOOL CAPABILITY", checks: healthToolCapabilityFast.toolCapabilityFastChecks },
   { id: "architecture-fast", title: "ARCHITECTURE PRIMITIVES", checks: healthArchitectureFast.checks },
+  { id: "ide-loop", title: "IDE LOOP", checks: healthIdeLoop.checks },
+  { id: "arsenal-deep", title: "TOOL CAPABILITY", checks: healthArsenalDeep.checks },
 ]

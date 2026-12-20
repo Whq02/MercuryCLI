@@ -1,0 +1,5 @@
+function checks(): healthReport.CheckSpec[] {
+  return [
+    { id: "js-debugger", label: "JS debugger boot", depth: "deep", probe: "functional", timeoutMs: 15000, run: () => healthDeepProbes.probeJsDebugBoot() },
+  ]
+}

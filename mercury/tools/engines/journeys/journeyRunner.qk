@@ -415,7 +415,9 @@ function hexOf(bytes: int[]): string {
   return hex
 }
 
-function runJourney(spec: journeyContracts.JourneySpec, owner: string, root: string, sessionId: string | null): journeyContracts.JourneyRecord uses files, shell, network, clock, random {
+type RequestUrl = () => string uses files
+
+function runJourney(spec: journeyContracts.JourneySpec, owner: string, root: string, sessionId: string | null, requestUrl: RequestUrl | null = null): journeyContracts.JourneyRecord uses files, shell, network, clock, random {
   const id = `jy-${hash.sha256Hex(`${json.stringify(spec)}${hexOf(random.bytes(4))}`).slice(0, 12)}`
   try {
     executionPlane.registerExecution({ owner, id, kind: "journey", label: `journey: ${spec.objective.slice(0, 60)}`, lifecycle: "owner", cwd: root, initialState: "running" })
@@ -439,7 +441,8 @@ function runJourney(spec: journeyContracts.JourneySpec, owner: string, root: str
       continue
     }
     const startedAt = clock.now()
-    const out = runStep(step, ctx)
+    const current = step.kind == "http.request" && step.url == null && requestUrl != null ? { ...step, url: requestUrl() } : step
+    const out = runStep(current, ctx)
     if (executionPlane.stopRequested("journey", id) && !out.ok) {
       cancelled = true
       record.steps.push({ index, kind: step.kind, label, state: "cancelled", detail: out.detail, elapsedMs: clock.now() - startedAt })

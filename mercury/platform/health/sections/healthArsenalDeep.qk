@@ -1,0 +1,5 @@
+function checks(): healthReport.CheckSpec[] {
+  return [
+    { id: "journey-loop", label: "Application journey", depth: "deep", probe: "functional", timeoutMs: 45000, run: () => healthDeepProbes.probeJourneyLoop() },
+  ]
+}
