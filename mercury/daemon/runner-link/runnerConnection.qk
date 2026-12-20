@@ -1,5 +1,4 @@
 const SLOW_BOOT_FIRST_MARK_MS = 10000
-const WRITER_NAP = 2
 
 type RunnerHooks = {
   onRow: ((short: string, row: json.Value) => void uses files, shell, screen, network, clock, random, secrets),
@@ -22,6 +21,8 @@ type QueueAck = { accepted: bool, reason: string, pending: bool }
 let connections: Map<string, Connection> = new Map()
 
 door function track(c: Connection) {
+  const old = connections.get(c.short)
+  if (old != null) peer.wakeOutput(old.peer)
   connections.set(c.short, c)
 }
 
@@ -58,10 +59,13 @@ door function exitedAs(short: string, code: int) {
     c.exited = code
     c.closed = true
     connections.set(short, c)
+    peer.wakeOutput(c.peer)
   }
 }
 
 door function forget(short: string) {
+  const old = connections.get(short)
+  if (old != null) peer.wakeOutput(old.peer)
   connections.delete(short)
 }
 
@@ -71,6 +75,7 @@ door function noteLog(short: string, line: string) {
     let c: Connection = found
     c.logs.push(line)
     connections.set(short, c)
+    peer.wakeOutput(c.peer)
   }
 }
 
@@ -92,6 +97,7 @@ door function markBoot(short: string, since: int, wait: string) {
     let c: Connection = found
     c.mark = { since, wait, marks: 0 }
     connections.set(short, c)
+    peer.wakeOutput(c.peer)
   }
 }
 
@@ -101,6 +107,7 @@ door function clearBootMark(short: string) {
     let c: Connection = found
     c.mark = null
     connections.set(short, c)
+    peer.wakeOutput(c.peer)
   }
 }
 
@@ -184,7 +191,17 @@ function writer(short: string, p: int, child: int, hooks: RunnerHooks): int uses
     if (due != null) {
       hooks.log(short, due)
     }
-    clock.sleep(WRITER_NAP)
+    const ticket = peer.listenForOutput(p)
+    if (ticket < 0) return 0
+    if (ticket > 0) {
+      const current = connectionOf(short)
+      if (current == null || current.peer != p || current.closed) return 0
+      const mark = current.mark
+      if (current.logs.length == 0) {
+        const wait = mark == null ? 2147483647 : min(2147483647, max(1, mark.since + slowBootMarkMs(mark.marks) - clock.now()))
+        clock.wait(ticket, wait)
+      }
+    }
   }
   return 0
 }
