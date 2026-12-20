@@ -1272,10 +1272,6 @@ function resolveNativeDesktopDriver(): DesktopDriverLoad uses files {
   return { state: "ok", driver: nativeDriverRecord() }
 }
 
-function computerUseSwitchOn(): bool uses shell {
-  return flagRegistry.flagEnabled("MERCURY_COMPUTER_USE")
-}
-
 function drivingWords(): string uses files, shell, clock, random, screen {
   const holder = desktopClaim.probeDesktopLock()
   if (holder == null) {
@@ -1288,7 +1284,7 @@ function drivingWords(): string uses files, shell, clock, random, screen {
 }
 
 function describeDesktopDriver(): DesktopHealthFacts uses files, shell, clock, random, screen {
-  const onWords = `computer use ${computerUseSwitchOn() ? `on${itemGap.GAP}${computerAccess.computerAccessWords()}` : "off"}`
+  const onWords = `computer use ${computerAccess.computerUseOn() ? `on${itemGap.GAP}${computerAccess.computerAccessWords()}` : "off"}`
   const driving = drivingWords()
   const load = resolveNativeDesktopDriver()
   const facts = load.state == "ok" ? load.driver.describe() : nativeHost.packFacts()
@@ -1314,7 +1310,7 @@ function describeDesktopDriver(): DesktopHealthFacts uses files, shell, clock, r
   const frontmostWords = frontmost.state == "ok" ? `frontmost: ${frontmost.value.name} (${frontmost.value.identity})` : `frontmost: ${frontmost.error.note}`
   const permissionWords = p != null ? `screen capture ${p.screenCapture}${itemGap.GAP}input ${p.input}${itemGap.GAP}session ${p.session}${reasonTail(p)}` : `permissions: ${permissions.state == "ok" ? "unknown" : permissions.error.note}`
   const detail = [location, displayWords, frontmostWords, permissionWords, desktopGrantWords(), driving].join("\n")
-  const ready = p != null && p.session == "desktop" && granted(p.screenCapture) && granted(p.input) && computerUseSwitchOn()
+  const ready = p != null && p.session == "desktop" && granted(p.screenCapture) && granted(p.input) && computerAccess.computerUseOn()
   const denied = p != null && (p.screenCapture == "denied" || p.input == "denied" || p.session != "desktop")
   return { ready, line, detail, fix: denied ? desktopGrantWords() : null }
 }

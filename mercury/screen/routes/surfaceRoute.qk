@@ -6,7 +6,7 @@ const STRIP_ORDER: StripStop[] = ["boot-settings", "concourse", "repl"]
 
 const NO_CHAT_HINT = "no chat open"
 
-const FULLSCREEN_NEEDED = "the surface strip needs the fullscreen surface (MERCURY_FULLSCREEN=0 boots have no frame to claim) \u{2014} the standalone Boot Menu on the next launch carries the same rows"
+const FULLSCREEN_NEEDED = "the surface strip needs the fullscreen surface (MERCURY_FULLSCREEN=0 boots have no frame to claim)"
 
 function stripStops(concourseOn: bool, chatPresent: bool): StripStop[] {
   let stops: StripStop[] = ["boot-settings"]

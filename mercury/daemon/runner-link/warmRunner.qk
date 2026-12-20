@@ -127,7 +127,7 @@ function settingsFilesDigest(workspaceId: string): string uses files, shell {
 }
 
 function currentSnapshotId(workspaceId: string): string uses files, shell, clock {
-  return `${startupMenu.resolveEffectiveSettingsSnapshot("warm-unclaimed").snapshotId}+${settingsFilesDigest(workspaceId)}`
+  return settingsFilesDigest(workspaceId)
 }
 
 function sameKit(a: sessionKit.SessionKitV1, b: sessionKit.SessionKitV1): bool {

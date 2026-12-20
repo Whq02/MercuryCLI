@@ -832,7 +832,7 @@ function paint(mut a: Agents, now: int) uses files, shell, screen, secrets {
     const line = i < placed.placed.length ? placed.placed[i] : ""
     const at = entryAt.get(i)
     const label = at != null && at == a.hover && at != data.selIdx && at < data.entries.length && !data.entries[at].inert ? data.entries[at].label : null
-    lines.push(label != null ? BootSettingsScreen.settingsRowLine(a.core, line, label, true, a.info) : line)
+    lines.push(label != null ? splashCore.settingsRowLine(a.core, line, label, true, a.info) : line)
   }
   const next = compositor.frame(lines, columns, rows, -1, 0, a.ground, a.depth)
   const changed = compositor.draw(a.previous, next)
@@ -844,7 +844,7 @@ function paint(mut a: Agents, now: int) uses files, shell, screen, secrets {
 
 function visitLogins(mut a: Agents) uses files, shell, screen, network, clock, random, secrets {
   a.logins = false
-  BootLoginsScreen.BootLoginsScreen(a.core, a.motion, "", BootSettingsScreen.gitTail(a.workspaceDir))
+  BootLoginsScreen.BootLoginsScreen(a.core, a.motion, "", splashCore.gitTail(a.workspaceDir))
   a.previous = compositor.start()
   a.reader = keys.start(PASTE)
   const pick = a.formPick

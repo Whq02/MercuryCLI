@@ -41,9 +41,6 @@ function jsonOf(text: string): json.Value {
   }
 }
 
-function switchStateJson(state: spawnSwitches.SpawnSwitchState): json.Value {
-  return { kind: "map", map: { on: { kind: "bool", bool: state.on }, source: jsonvalue.text(state.source) } }
-}
 
 function runnerEntryOf(row: rosterTypes.WireRosterEntry | null): seatProjections.RunnerEntryV1 | null {
   if (row == null) {
@@ -90,12 +87,6 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   const effort = rec.effort
   if (effort != null) {
     facts.set("effort", jsonvalue.text(effort))
-  }
-  const switches = spawnSwitches.spawnSwitchFactsOfRecord(rec)
-  facts.set("spawnSwitches", { kind: "map", map: { subagents: switchStateJson(switches.subagents), workflows: switchStateJson(switches.workflows) } })
-  const pendingSwitches = rec.pendingSpawnSwitches ?? []
-  if (pendingSwitches.length > 0) {
-    facts.set("pendingSpawnSwitches", { kind: "list", list: pendingSwitches.map(p => ({ kind: "map", map: { kind: jsonvalue.text(p.kind), on: { kind: "bool", bool: p.on } } })) })
   }
   const appliedEffort = seat.lastEffortSettle
   if (appliedEffort != null) {

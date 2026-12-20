@@ -17,14 +17,11 @@ function assembleCardRows(continueTarget: ContinueTarget | null, menuAvailable: 
   if (concourse != null) {
     rows.push({ key: "concourse", label: "Session Manager", ctx: concourse.ctx, dim: concourse.dim })
   }
-  if (menuAvailable) {
-    rows.push({ key: "menu", label: "Boot Menu", ctx: "configure boot env", dim: false })
-  }
   return rows
 }
 
 function withProfilesRow(rows: BootRow[], boxed: (rows: BootRow[]) => bool): BootRow[] {
-  if (rows.length == 0 || rows[rows.length - 1].key != "menu") {
+  if (!rows.some(row => row.key == "logins")) {
     return rows
   }
   const more = [...rows, { key: "profiles", label: "Profiles", ctx: "separate logins and history", dim: false }]
@@ -61,7 +58,7 @@ function runRowOf(facts: bootCardFacts.BootCardFacts, row: BootRow | null): Outc
       }
       return { kind: "open", record, dir: target.dir, door: "" }
     }
-    case "menu", "logins", "concourse", "profiles":
+    case "logins", "concourse", "profiles":
       return { kind: "door", record: "", dir: "", door: row.key }
   }
   return nothing

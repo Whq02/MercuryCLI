@@ -1,3 +1,5 @@
+const SESSION_MANAGER_AT_START = ["off", "auto", "always"]
+
 const FOLD_TAIL_STEP_TOKENS = 5000
 
 function sessionSeated(kit: configItems.ConfigRowKit): autoFoldWindow.Seated {
@@ -26,6 +28,8 @@ function configFoldRows(kit: configItems.ConfigRowKit): configItems.SettingsItem
   const concourseOn = !configItems.isFalse(kit.config, ["concourseEnabled"])
   const concourseValue = kit.facts.chatBoot ? configItems.boolValue(concourseOn, tokens) + color.paint(`${itemGap.GAP}off this boot (--chat)`, tokens.textSecondary) : configItems.boolValue(concourseOn, tokens)
   items.push({ ...configItems.item("concourse", "Session Manager", "session manager session concourse live view concourse-off chat plain world", "boolean", concourseValue), setByYou: !concourseOn, warning: kit.facts.chatBoot ? "this boot is --chat: the plain world whatever the switch says \u{2014} the switch governs the next plain `${product.binaryName()}` boot" : null })
+  const atStart = configItems.validated(SESSION_MANAGER_AT_START, settings.valueAt(kit.config, ["sessionManagerAtStart"]), "off")
+  items.push({ ...configItems.item("sessionManagerAtStart", "Session Manager at start", "session manager start boot land board", "enum", atStart), setByYou: atStart != "off" })
   return items
 }
 
@@ -54,6 +58,11 @@ function changeFold(id: string, direction: int, mut s: Config.ConfigState, kit: 
       }
       useConfigWrites.writeGlobal(s, "compactTailTokens", next == autoFoldWindow.DEFAULT_FOLD_TAIL_TOKENS ? null : next)
       useConfigWrites.recordSet(s, "compactTailTokens", `set the turns kept on compact to ${textFormat.formatTokens(next)} tokens`)
+      return true
+    case "sessionManagerAtStart":
+      const atStartNext = configItems.cycleIn(SESSION_MANAGER_AT_START, configItems.validated(SESSION_MANAGER_AT_START, settings.valueAt(s.config, ["sessionManagerAtStart"]), "off"), direction)
+      useConfigWrites.writeGlobal(s, "sessionManagerAtStart", atStartNext == "off" ? null : atStartNext)
+      useConfigWrites.recordSet(s, "sessionManagerAtStart", `set the Session Manager at start to ${atStartNext}`)
       return true
     case "concourse":
       const concourseNext = configItems.isFalse(s.config, ["concourseEnabled"])

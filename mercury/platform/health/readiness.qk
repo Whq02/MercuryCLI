@@ -86,8 +86,8 @@ function drivingAgeWords(startedAt: int | null): string uses clock {
 function computerToolRecord(): ReadinessRecord uses files, shell, clock, screen {
   const label = "Computer tool"
   const source = "desktop driver resolver"
-  if (!flagRegistry.flagEnabled("MERCURY_COMPUTER_USE")) {
-    return record("tool:computer", "tool", label, "disabled", `${flagAsSet("MERCURY_COMPUTER_USE")} \u{2014} Computer tool absent from the catalog; no desktop driver is touched`, source)
+  if (!computerAccess.computerUseOn()) {
+    return record("tool:computer", "tool", label, "disabled", "Computer use is off in /config \u{2014} Computer tool absent from the catalog; no desktop driver is touched", source)
   }
   const t0 = clock.now()
   const resolution = resolveDriver.resolveDesktopDriver()
@@ -353,7 +353,7 @@ function skillRecords(): ReadinessRecord[] uses files, shell, clock {
 
 function flagReadinessRecord(spec: flagRegistry.FlagSpec): ReadinessRecord uses shell, clock {
   const effective = flagRegistry.held(spec.env)
-  const source = effective == null ? "default (unset)" : startupMenu.realEnvPin(spec.env) != null ? "environment" : "boot-env.json (boot menu)"
+  const source = effective == null ? "default (unset)" : "environment"
   let state: ReadinessState = "ready"
   let detail = ""
   if (spec.kind == "default-on" || spec.kind == "opt-in") {

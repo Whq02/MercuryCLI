@@ -27,10 +27,6 @@ type SeatCeilingFacts = {
   consented: int | null
 }
 
-type SeatsMenuDetail = { controls: string, on: string[], off: string[] }
-
-type SeatsMenuRow = { env: string, label: string, group: string, kind: string, options: string[], defaultLabel: string, applicationClass: string, summary: string, detail: SeatsMenuDetail }
-
 const MB = 1048576
 
 const GB = 1073741824
@@ -55,23 +51,7 @@ const PROCESS_LINE = regex.compile("^\\s*(\\d+)\\s+(.+)$", "")
 
 const SCRIPT_SUFFIX = regex.compile("\\.(mjs|cjs|js|ts)$", "")
 
-const SEAT_DOORS = "/seats N in a chat, the Seats row of the Boot Menu, or the Seats row of /config (one setting; /seats auto returns to the machine's reading)"
-
-const SEATS_MENU_ROW: SeatsMenuRow = {
-  env: "seats",
-  label: "Seats",
-  group: "miscellaneous",
-  kind: "string",
-  options: [],
-  defaultLabel: "auto",
-  applicationClass: "live",
-  summary: "how many model calls may be in flight at once across your sessions and crewmates \u{2014} the machine reads it; you can set it",
-  detail: {
-    controls: "Sessions and crewmates share this one number: how many model calls may be in flight at once. A seat is held only while a call is in flight. \u{2192} raises it by one, \u{2190} lowers it, \u{232b} returns to the machine's reading. Applies to the next admission at once.",
-    on: ["every seat runs a model call; past the machine's reading each seat may cost a runner process of memory the machine does not have"],
-    off: ["the machine's own reading decides \u{2014} it rises as memory frees and never falls under the seats already sitting"]
-  }
-}
+const SEAT_DOORS = "/seats N in a chat, or the Seats row of /config (one setting; /seats auto returns to the machine's reading)"
 
 let memorySampleMemo: HeldMemorySample | null = null
 let held: HeldReading | null = null
@@ -474,7 +454,7 @@ function seatCeilingDetailLines(facts: SeatCeilingFacts): string[] uses shell {
   if (seatCostWarning(facts) != null) {
     lines.push("above the reading \u{2014} the machine may swap")
   }
-  lines.push(`doors: /seats N${itemGap.GAP}Boot Menu${itemGap.GAP}/config`)
+  lines.push(`doors: /seats N${itemGap.GAP}/config`)
   lines.push("/seats auto returns to the reading")
   return lines
 }

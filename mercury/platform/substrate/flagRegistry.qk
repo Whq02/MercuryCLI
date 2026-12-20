@@ -3,8 +3,7 @@ type FlagKind = "default-on" | "opt-in" | "value" | "mixed"
 type FlagSpec = { env: string, kind: FlagKind, summary: string, off: string, selfStamped?: bool }
 
 function held(env: string): string | null uses shell {
-  const real = shell.env(env)
-  return real != null ? real : startupMenu.bootEnvValue(env)
+  return shell.env(env)
 }
 
 function flagEnv(env: flagNames.Flag): string | null uses shell {

@@ -2567,9 +2567,7 @@ const INVOKED_SKILLS_HEAD = "These skills were invoked earlier in the session an
 function invokedSkill(name: string, path: string, content: string): string { return `### ${name} (${path})\n\n${content}` }
 const SKILL_TRUNCATION_MARKER = "\n\n[Skill content truncated for compaction \u{2014} Read the skill path above for the full text.]"
 const NAME_SYSTEM_PROMPT = "Generate a short kebab-case name for this coding session: 2-4 words, lower-cased, joined by hyphens, capturing the main topic or goal.\nGood examples: \"fix-auth-tests\", \"billing-webhook-retries\", \"csv-export-reports\".\nBad examples: \"Coding Session\" (not kebab-case), \"fix-the-bug-where-the-login-page-throws\" (too long).\nRespond with JSON containing a single \"name\" field."
-function spawnSwitchOff(label: string, command: string): string { return `${label} are off for this session \u{2014} ${command} on, or the boot menu's Agents section` }
-function spawnSwitchTransition(label: string, on: bool, tool: string): string { return `you turned ${label} ${on ? "on" : "off"}: ${tool} ${on ? "is back on" : "has left"} the roster; reasoning restarts on the next turn` }
-function backgroundedLaunchRefusal(kind: string, label: string): string { return `this session is backgrounded \u{2014} ${kind} wait until the operator visits it, until it holds the crewmates-allowed tag (granted by choosing keep-and-background on leave, or the manual-start option), or until the operator turns on ${label} (/config, or the boot menu's Agents section). Keep working on the task single-handed.` }
+function backgroundedLaunchRefusal(kind: string, label: string): string { return `this session is backgrounded \u{2014} ${kind} wait until the operator visits it, until it holds the crewmates-allowed tag (granted by choosing keep-and-background on leave, or the manual-start option), or until the operator turns on ${label} in /config. Keep working on the task single-handed.` }
 function nestedGuideClipped(rest: int, cap: int, path: string): string { return `[the rest of this file, ${rest} characters, was not loaded: a folder guide is loaded up to ${cap} characters; read ${path} for the rest]` }
 
 

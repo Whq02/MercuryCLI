@@ -2,13 +2,9 @@ type LaunchPosture = "attached-or-plain" | "focused" | "tagged-background" | "ba
 
 type LaunchAuthority =
   | { kind: "allowed", posture: LaunchPosture }
-  | { kind: "refused", reason: string, cause: "session-switch" | "backgrounded" }
+  | { kind: "refused", reason: string, cause: "backgrounded" }
 
-function evaluateLaunchAuthority(kind: spawnSwitches.SpawnSwitchKind): LaunchAuthority uses files, shell, random, clock, screen {
-  const sessionSwitch = spawnSwitches.spawnSwitch(kind)
-  if (!sessionSwitch.on) {
-    return { kind: "refused", reason: spawnSwitches.spawnSwitchOffReceipt(kind), cause: "session-switch" }
-  }
+function evaluateLaunchAuthority(): LaunchAuthority uses files, shell, random, clock, screen {
   if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1") {
     return { kind: "allowed", posture: "attached-or-plain" }
   }
@@ -32,5 +28,5 @@ function evaluateLaunchAuthority(kind: spawnSwitches.SpawnSwitchKind): LaunchAut
   if (backgroundLaunch.backgroundSessionsLaunchCrewmates()) {
     return { kind: "allowed", posture: "background-by-setting" }
   }
-  return { kind: "refused", reason: prompts.backgroundedLaunchRefusal(kind, backgroundLaunch.BACKGROUND_LAUNCH_LABEL), cause: "backgrounded" }
+  return { kind: "refused", reason: prompts.backgroundedLaunchRefusal("subagents", backgroundLaunch.BACKGROUND_LAUNCH_LABEL), cause: "backgrounded" }
 }

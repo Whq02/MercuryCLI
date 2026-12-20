@@ -166,7 +166,7 @@ function ruleTools(): healthReport.CheckResult uses files, shell, clock, random,
 
 function contentWards(): healthReport.CheckResult uses files, shell {
   if (!wardsGuard.wardsEnabled()) {
-    return { status: "off", evidence: `${healthReport.flagAsSet("MERCURY_WARDS")} set \u{2014} content wards off for this session` }
+    return { status: "off", evidence: "content wards off (/config)" }
   }
   const report = wardsGuard.loadProjectWardsWithReport(filesCwd.getCwd(""))
   const evidence = `builtin ${wardRules.BUILTIN_WARDS.length}${itemGap.GAP}project ${report.rules.length} rule(s)${report.problems.length > 0 ? `${itemGap.GAP}${report.problems.length} problem(s): ${report.problems.slice(0, 3).join(" | ")}${report.problems.length > 3 ? "\u{2026}" : ""}` : ""}`
@@ -368,7 +368,6 @@ function envOverrides(): healthReport.CheckResult uses shell {
   let overrides: string[] = []
   let detail: string[] = []
   let stamped: string[] = []
-  let boot: string[] = []
   for (const spec of flagList.FLAG_REGISTRY) {
     const value = flagRegistry.held(spec.env)
     if (value == null) {
@@ -376,14 +375,12 @@ function envOverrides(): healthReport.CheckResult uses shell {
     }
     if (spec.selfStamped == true) {
       stamped.push(shortValue(spec.env, value))
-    } else if (shell.env(spec.env) == null) {
-      boot.push(shortValue(spec.env, value))
     } else {
       overrides.push(`${spec.env}=${value.length > 12 ? `${value.slice(0, 12)}\u{2026}` : value}`)
       detail.push(`${spec.env}=${value.slice(0, 40)} (${spec.kind})`)
     }
   }
-  const stampNote = (stamped.length > 0 ? `${itemGap.GAP}self-stamped (not an override): ${stamped.join(", ")}` : "") + (boot.length > 0 ? `${itemGap.GAP}saved boot defaults (boot-env.json, not an override): ${boot.join(", ")}` : "")
+  const stampNote = stamped.length > 0 ? `${itemGap.GAP}self-stamped (not an override): ${stamped.join(", ")}` : ""
   if (overrides.length == 0) {
     return { status: "ok", evidence: `no env overrides \u{2014} all ${flagList.FLAG_REGISTRY.length} registered flags at their defaults${stampNote}` }
   }

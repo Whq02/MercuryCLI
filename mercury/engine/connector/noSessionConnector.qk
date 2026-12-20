@@ -1,4 +1,4 @@
-const NO_CHAT_OPEN = "no chat is open \u{2014} \u{21b5} New Session on the boot menu starts one"
+const NO_CHAT_OPEN = "no chat is open \u{2014} \u{21b5} New Session on the first screen starts one"
 
 const REFUSED_NO_CHAT: connectorTypes.SendReceiptV1 = { state: "refused", detail: NO_CHAT_OPEN }
 
@@ -16,8 +16,6 @@ const ZERO_USAGE: connectorTypes.UsageFactsV1 = {
 }
 
 const NO_IDENTITY: connectorTypes.SeatIdentityV1 = { firstPartyApi: false, consoleBilling: false, claudeAiBilling: false, accountEmail: null }
-
-const NO_SPAWN_SWITCHES: seatProjections.SpawnSwitchFactsV1 = { subagents: { on: true, source: "default" }, workflows: { on: true, source: "default" } }
 
 const NO_CHECKPOINTS: connectorTypes.CheckpointFactsV1 = { capture: "off", restorable: [] }
 

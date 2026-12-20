@@ -26,14 +26,6 @@ function controlRefusal(action: string, raw: Map<string, json.Value>): string | 
       return "screen-companion requires { companion: { took: [1 to 64 times] } }"
     }
   }
-  const toggle = raw.get("spawnSwitch")
-  if (raw.has("spawnSwitch")) {
-    const kind = toggle != null && toggle.kind == "map" ? protocol.text(toggle.map, "kind") : ""
-    const on = toggle != null && toggle.kind == "map" ? toggle.map.get("on") : null
-    if ((kind != "subagents" && kind != "workflows") || on == null || on.kind != "bool") {
-      return "spawnSwitch refused \u{2014} { kind: subagents|workflows, on: boolean }"
-    }
-  }
   if (action == sessionVerbs.daemonAction("mcpAction")) {
     const m = raw.get("mcpAction")
     const name = m != null && m.kind == "map" ? protocol.text(m.map, "name") : ""

@@ -46,7 +46,7 @@ function reconcilerBrief(request: foldContracts.ReconcileRequest): string {
 
 function reconciled(ports: foldContracts.FoldPorts, request: foldContracts.ReconcileRequest) uses files, shell, screen, network, clock, random, secrets fails foldContracts.Stopped {
   const launcher = ports.reconciler
-  if (launcher == null || !crewmateCall.enabled()) {
+  if (launcher == null) {
     fail foldContracts.Stopped { words: "this session has no Crewmate tool to launch a reconciler with" }
   }
   const brief: Brief = { description: `Reconcile lane ${request.laneId}`, prompt: reconcilerBrief(request), cwd: request.worktreePath, leases: request.paths, strict_leases: true, run_in_background: false }

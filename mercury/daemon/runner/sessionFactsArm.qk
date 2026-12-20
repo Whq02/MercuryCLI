@@ -271,7 +271,6 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
     const sent = seatProjections.effortSentOf(modelEffort.resolveEffortTruth(target, live.effort))
     out.set("effortSent", sent == null ? null : jsonvalue.text(sent))
   }
-  out.set("spawnSwitches", valueOf(json.stringify(spawnSwitches.spawnSwitchFacts())))
   out.set("box", valueOf(json.stringify(boxLock.boxReading())))
   const cwd = processState.getOriginalCwd()
   out.set("workspace", { kind: "map", map: { cwd: jsonvalue.text(filesCwd.getCwd("")), originalCwd: jsonvalue.text(cwd), projectRoot: jsonvalue.text(cwd) } })

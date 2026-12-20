@@ -23,7 +23,6 @@ function crewChecks(): healthReport.CheckSpec[] {
     { id: "seats", label: "Seats", run: () => seatsRow() },
     { id: "swarm", label: "Swarm", run: () => swarm() },
     { id: "file-leases", label: "File leases", run: () => fileLeases() },
-    { id: "spawn-switches", label: "Crewmates", run: () => crewmatesSwitch() },
   ]
 }
 
@@ -183,7 +182,7 @@ function sovereignMode(): healthReport.CheckResult uses files, shell {
     if (envArmedNow) {
       return {
         status: "info",
-        evidence: "sovereign mode is armed by the Boot Menu's Sovereign mode row (standing consent) but NO posture record exists yet for this project \u{2014} the record is written by an interactive boot in the project's own folder",
+        evidence: "sovereign mode is armed by the environment (standing consent) but NO posture record exists yet for this project \u{2014} the record is written by an interactive boot in the project's own folder",
         fix: `Open Mercury interactively once in this project (${configProjectConfig.getProjectPathForConfig()}) \u{2014} its boot records the permission composition; an interactive Mercury open in another folder records that folder's.`
       }
     }
@@ -193,7 +192,7 @@ function sovereignMode(): healthReport.CheckResult uses files, shell {
   const trust = accepted != null && accepted.kind == "bool" && accepted.bool ? "trust dialog accepted" : "trust dialog NOT accepted"
   if (word(wirecore.at(posture, "mode")) == "bypass") {
     const armedBy = word(wirecore.at(posture, "armedBy"))
-    const armed = armedBy == "env-standing-consent" ? "saved in the Boot Menu's Sovereign mode row (standing consent)" : armedBy == "cli-flag" ? "armed by the launch flag" : "armed by the session's own choice"
+    const armed = armedBy == "env-standing-consent" ? "armed by the environment (standing consent)" : armedBy == "cli-flag" ? "armed by the launch flag" : "armed by the session's own choice"
     const dialog = word(wirecore.at(posture, "consentDialog")) == "suppressed-by-standing-consent" ? "consent dialog suppressed by settings" : "consent dialog shown and accepted"
     return { status: "ok", evidence: `sovereign mode on \u{2014} no permission question is asked, computer use included${itemGap.GAP}${armed}${itemGap.GAP}${dialog}${itemGap.GAP}${trust}` }
   }
@@ -447,24 +446,6 @@ function seatsRow(): healthReport.CheckResult uses files, shell, clock {
   }
 }
 
-function crewmatesSwitch(): healthReport.CheckResult uses files, shell {
-  const focused = focusedConnector.hasFocusedSession()
-  const subagents = focused ? focusedSpawnSwitch() : spawnSwitches.spawnSwitchFacts().subagents
-  const scope = focused ? "the focused session" : "this process \u{2014} the next session is born with it"
-  const backgrounded = backgroundLaunch.backgroundSessionsLaunchCrewmates() ? `${itemGap.GAP}backgrounded sessions launch too (${backgroundLaunch.BACKGROUND_LAUNCH_LABEL} on)` : ""
-  return {
-    status: subagents.on ? "ok" : "info",
-    evidence: `${spawnSwitches.spawnSwitchLine("subagents", subagents)} \u{2014} ${scope}${backgrounded}`,
-    detail: "Flip a running session with /crewmates on|off (at its next turn boundary); the boot menu's Agents section sets the next session's default. Off: the Crewmate tool is absent from the roster and every spawn road answers one receipt.",
-    link: "/bootmenu",
-  }
-}
-
-function focusedSpawnSwitch(): spawnSwitches.SpawnSwitchState uses files, shell {
-  const held = daemonConnector.spawnSwitches(focusedConnector.focusedSessionId()).subagents
-  const source: spawnSwitches.SpawnSwitchSource = held.source == "boot-menu" ? "boot-menu" : held.source == "env" ? "env" : held.source == "in-session" ? "in-session" : "default"
-  return { on: held.on, source }
-}
 
 function configFields(): healthReport.CheckResult uses files, shell {
   globalConfig.readGlobalConfigAgain()

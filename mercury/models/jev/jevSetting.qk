@@ -2,25 +2,9 @@ const JEV_DEFAULT_ALLOWANCE_USD = 20.0
 
 const JEV_DEFAULT_PACE_PER_MINUTE = 100
 
-const JEV_DOORS = "/jev, the JEV row of /config, or the JEV row of the Boot Menu (one switch)"
+const JEV_DOORS = "/jev, or the JEV row of /config (one switch)"
 
 type JevSettings = { enabled: bool, road: jevContract.JevRoad, allowanceUsd: float, pacePerMinute: int, requestCeiling: int | null, subagents: bool }
-
-const JEV_MENU_ROW: startupMenu.MenuRow = {
-  env: "jev",
-  label: "JEV",
-  group: "agents",
-  kind: "toggle",
-  options: ["on"],
-  defaultLabel: "off",
-  applicationClass: "live",
-  summary: "second-opinion scoring from TypeSafe's Jev (does not grant permissions); off by default; once on, crewmates get it by default, off by choice; /jev chooses official or OpenRouter, each with its own key, spend and cap",
-  detail: {
-    controls: "Whether JevEval is in the roster on the road saved in /jev. Official needs a TypeSafe key in /jev; OpenRouter uses its sign-in from /logins. It never answers a permission request. Applies at the next turn boundary.",
-    on: ["JevEval is offered to the main model; each call is one batched request, counted on the selected road in /jev and /usage", "each road has its own allowance ($20 by default), a runaway stop; the main pace (100 a minute by default) and optional request ceiling also apply", "no key for the selected road \u{21d2} the tool is absent; no fallback and nothing sent; sign-in alone never switches JEV on"],
-    off: ["JevEval is not in the roster; no request leaves the machine; nothing about permissions changes either way"]
-  }
-}
 
 function money(value: json.Value): float | null {
   if (value != null && value.kind == "decimal") {

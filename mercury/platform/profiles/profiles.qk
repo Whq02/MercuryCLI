@@ -353,9 +353,6 @@ function renameProfile(id: int, name: string): string uses files, shell, clock, 
 type Created = { profile: ProfileRow | null, reason: string }
 
 function inheritSavedMode(first: string, home: string) uses files, shell, clock, random fails ProfileRefused {
-  const choices = startupMenu.readBootEnvChoicesStrict(join(first, "boot-env.json"))
-  const saved = choices.env.get("MERCURY_SKIP_PERMISSIONS") ?? null
-  if (saved != null) startupMenu.writeBootEnvChoice("MERCURY_SKIP_PERMISSIONS", saved, join(home, "boot-env.json"))
   const mode = wirecore.at(wirecore.at(storedJson(join(first, "settings.json")), "guardrails"), "mode")
   if (mode != null && mode.kind == "string") {
     const record: json.Value = { kind: "map", map: { guardrails: { kind: "map", map: { mode } } } }
@@ -403,7 +400,7 @@ function createProfile(): Created uses files, shell, clock, random {
       files.remove(path) catch {}
     }
     if (fresh) {
-      for (const name of [HOME_MARKER, "boot-env.json", "settings.json"]) {
+      for (const name of [HOME_MARKER, "settings.json"]) {
         files.remove(join(home, name)) catch {}
       }
       files.remove(home) catch {}

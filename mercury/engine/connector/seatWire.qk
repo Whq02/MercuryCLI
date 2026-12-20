@@ -128,7 +128,6 @@ function factsSpec(): WireSpec {
       pendingScheduleEdits: "pending_schedule_edits",
       fileCheckpoints: "file_checkpoints",
       streamIdleTimeoutMs: "stream_idle_timeout_ms",
-      spawnSwitches: "spawn_switches",
       openaiCatalogue: "openai_catalogue",
       pauseGate: "pause_gate",
       editOutcomes: "edit_outcomes",

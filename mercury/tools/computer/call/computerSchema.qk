@@ -106,7 +106,7 @@ function asJson(input: ComputerInput): json.Value {
 }
 
 function computerToolEnabled(): bool uses files, shell {
-  if (!flagRegistry.flagEnabled("MERCURY_COMPUTER_USE")) {
+  if (!computerAccess.computerUseOn()) {
     return false
   }
   return resolveDriver.resolveDesktopDriver().state == "ok"

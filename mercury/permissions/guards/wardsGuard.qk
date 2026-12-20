@@ -2,7 +2,6 @@ const WARDS_HOOK_ID = "wards-content-rules"
 const TARGET_HEAD_BYTES = 2048
 const TARGET_PATH_MAX = 4096
 const WARD_FIRINGS_KEPT = 256
-const OUTER_QUOTES = regex.compile("^[\"']+|[\"']+\$", "")
 const DRIVE_ROOT = regex.compile("^[A-Za-z]:[\\\\/]?", "")
 const WINDOWS_BREAKS = regex.compile("[\\\\/]+", "")
 
@@ -153,15 +152,12 @@ function resolveTarget(path: string, cwd: string, fallback: string): wards.Resol
   return { path: resolved, root: fallback }
 }
 
-function wardsLevel(): "off" | "warn" | "enforce" uses shell {
-  if (!flagRegistry.flagEnabled("MERCURY_WARDS")) {
-    return "off"
-  }
-  const raw = flagRegistry.flagEnv("MERCURY_WARDS") ?? ""
-  return regex.replace(OUTER_QUOTES, raw, "").trim().toLowerCase() == "warn" ? "warn" : "enforce"
+function wardsLevel(): "off" | "warn" | "enforce" uses files, shell {
+  const saved = globalConfig.getGlobalConfig().wards
+  return saved == "off" ? "off" : saved == "warn" ? "warn" : "enforce"
 }
 
-function wardsEnabled(): bool uses shell {
+function wardsEnabled(): bool uses files, shell {
   return wardsLevel() != "off"
 }
 

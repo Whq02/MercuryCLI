@@ -245,7 +245,7 @@ function paint(mut p: Profiles, now: int) uses files, shell, screen {
     const entry = entryAt.get(i)
     const all = listed(p)
     const hover = entry != null && entry == p.hover && entry != p.sel && entry < all.length
-    lines.push(hover && entry != null ? BootSettingsScreen.settingsRowLine(p.core, line, `${all[entry].id}${itemGap.GAP}${all[entry].name}`, true, p.info) : line)
+    lines.push(hover && entry != null ? splashCore.settingsRowLine(p.core, line, `${all[entry].id}${itemGap.GAP}${all[entry].name}`, true, p.info) : line)
   }
   const next = compositor.frame(lines, columns, rows, -1, 0, p.ground, p.depth)
   const changed = compositor.draw(p.previous, next)

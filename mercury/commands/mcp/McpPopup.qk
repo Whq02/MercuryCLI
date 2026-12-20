@@ -177,7 +177,7 @@ function mcpToolsFailureWords(server: string, detail: string): string {
     return `The MCP server '${inertLine(server)}' is not connected. Reconnect it from the servers list, then open tools again.`
   }
   if (low.includes("no chat is open")) {
-    return "No chat is open. Choose New Session from the boot menu, then open /mcp."
+    return "No chat is open. Choose New Session on the first screen, then open /mcp."
   }
   const text = inert(detail).trim()
   if (text == "") {
@@ -321,13 +321,6 @@ function toolsView(view: ToolView, h: Held, inner: int, height: int, plain: bool
   return stacked(top, bottom, height - 2)
 }
 
-function actionWords(action: string): string {
-  if (action == "disable") {
-    return "disable for this session"
-  }
-  return action == "enable" ? "enable for this session" : action
-}
-
 function serversView(h: Held, now: int, inner: int, height: int, plain: bool, t: mercuryTokens.Tokens): string[] {
   const servers = mcpRoute.mcpRosterRowsFailedFirst(mcpRoute.rosterOf(h.session))
   const rows = rowsOf(h, servers)
@@ -342,7 +335,7 @@ function serversView(h: Held, now: int, inner: int, height: int, plain: bool, t:
     const server = rows[i].server
     const added = server.addedAt
     const label = rows[i].action != ""
-      ? `  ${actionWords(rows[i].action)}`
+      ? `  ${rows[i].action}`
       : `${server.name}${itemGap.GAP}${stateOf(h, server)}${added != null && added > 0 && now - added < ADDED_JUST_NOW_MS ? `${itemGap.GAP}added just now` : ""}${h.expanded == server.name && server.type == "connected" ? `${itemGap.GAP}${server.toolCount ?? 0} tools` : ""}`
     list.push(listRow(label, i, i == at, inner, t))
   }

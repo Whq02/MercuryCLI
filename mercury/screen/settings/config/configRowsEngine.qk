@@ -1,3 +1,5 @@
+const WARDS_LEVELS = ["on", "warn", "off"]
+
 const PROFILES = ["auto", "native"]
 
 const ENGINES = ["system", "brush"]
@@ -124,6 +126,12 @@ function configEngineRows(kit: configItems.ConfigRowKit): configItems.SettingsIt
   const differs = session.source != "session-choice" && session.mode != defaultMode
   const modeValue = differs ? permissionMode.permissionModeTitle(defaultMode) + color.paint(`${itemGap.GAP}this session: ${permissionMode.permissionModeTitle(session.mode)}`, tokens.textSecondary) : permissionMode.permissionModeTitle(defaultMode)
   items.push({ ...configItems.item("defaultPermissionMode", "Default permission mode", "", "enum", modeValue), setByYou: configItems.isSet(config, ["guardrails", "mode"]), warning: differs ? `this session: ${permissionSetup.describeSessionPermissionMode(session.mode, session.source)}; the saved switch governs the next boot, never this one` : null })
+  const wards = configItems.validated(WARDS_LEVELS, settings.valueAt(config, ["wards"]), "on")
+  items.push({ ...configItems.item("wards", "Wards", "wards content rules house rules refuse warn", "enum", wards), setByYou: wards != "on" })
+  const computerOff = configItems.isFalse(config, ["computerUse"])
+  items.push({ ...configItems.item("computerUse", "Computer use", "computer use screen mouse keyboard desktop", "boolean", configItems.boolValue(!computerOff, tokens)), setByYou: computerOff })
+  const access = configItems.validated(computerAccess.COMPUTER_ACCESS_VALUES, settings.valueAt(config, ["computerAccess"]), "asks")
+  items.push({ ...configItems.item("computerAccess", "Computer access", "computer access asks permissive full consent", "enum", access), setByYou: configItems.isSet(config, ["computerAccess"]) })
   items.push(memoryRow(kit))
   return items
 }
@@ -210,6 +218,21 @@ function changeEngine(id: string, direction: int, mut s: Config.ConfigState): bo
       const chosen = nextMode(defaultModeOf(s.config), direction)
       useConfigWrites.writeSource(s, "userSettings", ["guardrails", "mode"], chosen)
       useConfigWrites.recordSet(s, "defaultPermissionMode", `set default permission mode to ${permissionMode.permissionModeTitle(chosen)}`)
+      return true
+    case "wards":
+      const wardsNext = configItems.cycleIn(WARDS_LEVELS, configItems.validated(WARDS_LEVELS, settings.valueAt(s.config, ["wards"]), "on"), direction)
+      useConfigWrites.writeGlobal(s, "wards", wardsNext == "on" ? null : wardsNext)
+      useConfigWrites.recordSet(s, "wards", `set wards to ${wardsNext}`)
+      return true
+    case "computerUse":
+      const computerOn = configItems.isFalse(s.config, ["computerUse"])
+      useConfigWrites.writeGlobal(s, "computerUse", computerOn ? null : false)
+      useConfigWrites.recordToggle(s, "computerUse", `set computer use to ${computerOn ? "on" : "off"}`)
+      return true
+    case "computerAccess":
+      const accessNext = configItems.cycleIn(computerAccess.COMPUTER_ACCESS_VALUES, configItems.validated(computerAccess.COMPUTER_ACCESS_VALUES, settings.valueAt(s.config, ["computerAccess"]), "asks"), direction)
+      useConfigWrites.writeGlobal(s, "computerAccess", accessNext)
+      useConfigWrites.recordSet(s, "computerAccess", `set computer access to ${accessNext}`)
       return true
     case "memoryLimit":
       const limit = memoryLimit.beside(memoryLimit.chosen(settings.valueAt(s.config, ["engine", "memoryLimit"])), direction, s.facts.memory)

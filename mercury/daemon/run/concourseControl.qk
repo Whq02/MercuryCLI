@@ -4,7 +4,7 @@ type ControlResult = { outcome: "applied" | "noop" | "refused" | "queued" | "dra
 
 const BASE_ADVERTISED = [
   "pause", "resume", "interrupt", "attach", "detach", "grantWorkflows", "revokeWorkflows", "answerAsk", "answerCloudSeatAsk", "stop", "setModel", "setPermissionMode", "sessionFacts", "setTitle",
-  "focus", "blur", "park", "parkAll", "windowLeaves", "setEffort", "setKit", "setSchedule", "setSpawnSwitch", "stopAgent", "resumeAgent", "compactAgent", "withdrawSend", "backgroundShell", "pauseGate", "screenCompanion",
+  "focus", "blur", "park", "parkAll", "windowLeaves", "setEffort", "setKit", "setSchedule", "stopAgent", "resumeAgent", "compactAgent", "withdrawSend", "backgroundShell", "pauseGate", "screenCompanion",
   "sendNow", "postBoard"
 ]
 
@@ -303,16 +303,6 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
       return { outcome: "refused", detail: `${action} requires effort` }
     }
     return doored(seatEffort.setSessionEffort(sessionId, effort))
-  }
-  if (action == sessionVerbs.daemonAction("setSpawnSwitch")) {
-    const toggle = raw.get("spawnSwitch")
-    if (toggle == null || toggle.kind != "map") {
-      return { outcome: "refused", detail: `${action} requires { spawnSwitch: { kind: subagents|workflows, on } }` }
-    }
-    if (protocol.text(toggle.map, "kind") == "workflows") {
-      return { outcome: "noop", detail: "" }
-    }
-    return doored(seatSpawnSwitch.setSessionSpawnSwitch(sessionId, "subagents", protocol.flag(toggle.map, "on"), by))
   }
   if (action == sessionVerbs.daemonAction("setPermissionMode")) {
     const mode = protocol.text(raw, "mode").slice(0, 64)

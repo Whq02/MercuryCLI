@@ -22,7 +22,7 @@ const QUEUE_MOVE: ConcourseMoveV1 = { verb: "queue", label: "it queues and start
 
 const SEAT_FREEING_MOVES: ConcourseMoveV1[] = [
   { verb: "pause-holder", label: "stop or park a live session in the Session Manager to free a seat" },
-  { verb: "retry", label: "or raise the ceiling: /seats N in a chat, the Seats row of the Boot Menu or of /config" }
+  { verb: "retry", label: "or raise the ceiling: /seats N in a chat, or the Seats row of /config" }
 ]
 
 function slice16(text: string, units: int): string {

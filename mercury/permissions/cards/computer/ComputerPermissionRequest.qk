@@ -6,7 +6,7 @@ const CHALLENGE_QUESTION = "A human-verification challenge is on screen. Complet
 
 const CLIPBOARD_QUESTION = "Allow Mercury to read the clipboard text?"
 
-const ASK_NOTE = "A timed grant covers every application and asks again when it runs out; sovereign mode is saved in the Boot Menu and no permission is asked after it, computer use included."
+const ASK_NOTE = "A timed grant covers every application and asks again when it runs out; sovereign mode is saved as the default mode and no permission is asked after it, computer use included."
 
 const CHALLENGE_NOTE = "A Computer(captcha) allow rule in your settings answers yes without asking; a deny rule answers no."
 
@@ -135,14 +135,9 @@ function applied(effect: string, sessionId: string, now: int) uses files, shell,
         debugLog.logForDebugging(`computer ask: sovereign mode was not turned on \u{2014} ${SOVEREIGN_MODE_DISABLED}`, "debug")
         return
       }
-      const path = startupMenu.bootEnvPath()
-      if (path == null) {
-        debugLog.logForDebugging("computer ask: sovereign mode was not saved in the Boot Menu \u{2014} no home folder is set", "debug")
-        return
-      }
-      const written = startupMenu.writeBootEnvChoice("MERCURY_SKIP_PERMISSIONS", "1", path)
-      if (!written.ok) {
-        debugLog.logForDebugging(`computer ask: sovereign mode was not saved in the Boot Menu \u{2014} ${written.reason}`, "debug")
+      const trouble = settings.updateSettingsForSource("userSettings", { guardrails: { mode: "sovereign" } })
+      if (trouble != "") {
+        debugLog.logForDebugging(`computer ask: sovereign mode was not saved as the default mode \u{2014} ${trouble}`, "debug")
       }
     }
   }

@@ -22,7 +22,6 @@ type Note = { notice: systemNotice.Notice, at: int }
 type SeatTurn = { kind: "message", text: string } | { kind: "wake", notices: systemNotice.Notice[] }
 
 let seats: Map<string, int> = new Map()
-let offering = true
 let roster: Map<string, helmLanesModelTypes.CrewSeat> = new Map()
 let faults: Map<string, string> = new Map()
 let halts: Map<string, bool> = new Map()
@@ -114,16 +113,6 @@ door function seatHolder(seat: string): string {
 door function isScout(seat: string): bool {
   const agent = agents.get(seat)
   return agent != null && agent.agentType == crewmate.MERCURY_SCOUT_AGENT_TYPE
-}
-
-door function offers(): bool {
-  return offering
-}
-
-door function flip(on: bool): bool {
-  const changed = offering != on
-  offering = on
-  return changed
 }
 
 door function seated(): helmLanesModelTypes.CrewSeat[] {
