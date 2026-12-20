@@ -18,6 +18,10 @@ const HOLD = "\x1b[?2026h"
 
 const RELEASE = "\x1b[?2026l"
 
+const DOT = "\u{b7}"
+
+const KEPT = "\u{fdd0}"
+
 const BLANKS = "                                                                                                                                                                                                                                                                "
 
 function start(): Frame {
@@ -44,10 +48,79 @@ function frame(rows: string[], width: int, height: int, row: int, column: int, g
       painted.push(reuse.frame.rows[i])
       continue
     }
-    const laid = style.paint(text == "" ? spaces(width) : fit(text, width), ground)
+    const laid = style.paint(text == "" ? spaces(width) : fit(apart(text), width), ground)
     painted.push(depth == "rgb" ? laid : style.fit(laid, depth))
   }
   return { rows: painted, width, height, row: shown ? row : -1, column: shown ? column : 0 }
+}
+
+function kept(text: string): string {
+  return text.indexOf(DOT) < 0 ? text : text.replaceAll(DOT, KEPT)
+}
+
+function apart(text: string): string {
+  if (text.indexOf(DOT) < 0 && text.indexOf(KEPT) < 0) {
+    return text
+  }
+  const n = text.length
+  let out: string[] = []
+  let from = 0
+  let spaced = true
+  let held = -1
+  let i = 0
+  while (i < n) {
+    const c = text.charCodeAt(i)
+    if (c == 0x1B) {
+      const kind = i + 1 < n ? text.charCodeAt(i + 1) : 0
+      i += 2
+      if (kind == 0x5B) {
+        while (i < n && (text.charCodeAt(i) < 0x40 || text.charCodeAt(i) > 0x7E)) {
+          i += 1
+        }
+        i += 1
+      } else if (kind == 0x5D) {
+        while (i < n && text.charCodeAt(i) != 0x07 && !(text.charCodeAt(i) == 0x1B && i + 1 < n && text.charCodeAt(i + 1) == 0x5C)) {
+          i += 1
+        }
+        i += i < n && text.charCodeAt(i) == 0x1B ? 2 : 1
+      }
+      continue
+    }
+    if (c == 0xC2 && i + 1 < n && text.charCodeAt(i + 1) == 0xB7) {
+      held = spaced ? i : -1
+      spaced = false
+      i += 2
+      continue
+    }
+    if (c == 0xEF && i + 2 < n && text.charCodeAt(i + 1) == 0xB7 && text.charCodeAt(i + 2) == 0x90) {
+      out.push(text.slice(from, i))
+      out.push(DOT)
+      from = i + 3
+      held = -1
+      spaced = false
+      i += 3
+      continue
+    }
+    const cut = c == 0xE2 && i + 2 < n && text.charCodeAt(i + 1) == 0x80 && text.charCodeAt(i + 2) == 0xA6
+    if (held >= 0 && (c == 0x20 || cut)) {
+      out.push(text.slice(from, held))
+      out.push(" ")
+      from = held + 2
+    }
+    held = -1
+    spaced = c == 0x20 || cut
+    i += cut ? 3 : 1
+  }
+  if (held >= 0) {
+    out.push(text.slice(from, held))
+    out.push(" ")
+    from = held + 2
+  }
+  if (from == 0) {
+    return text
+  }
+  out.push(text.slice(from))
+  return out.join("")
 }
 
 function depth(): style.Depth uses shell {

@@ -103,7 +103,7 @@ function AssistantTextMessage(theme: themeTheme.Theme, tok: mercuryTokens.Tokens
   if (!hasProse) {
     return note == null ? [] : wrap.flowed(leadingPlate + ThemedText.dimColor(note), width)
   }
-  return [...messagesMarkdown.Markdown(theme, cleanProse, leadingPlate, theme.text, width), ...(note == null ? [] : dimmed(note, width))]
+  return [...messagesMarkdown.Markdown(theme, compositor.kept(cleanProse), leadingPlate, theme.text, width), ...(note == null ? [] : dimmed(note, width))]
 }
 
 const ERROR_CARD_TRUNCATE = 1000

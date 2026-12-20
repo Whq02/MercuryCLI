@@ -52,7 +52,7 @@ function failedWords(reason: string): string {
 
 function meterGlyph(square: analyzeContext.GridSquare): string {
   if (square.categoryName == FREE_SPACE_NAME) {
-    return "\u{b7}"
+    return compositor.kept("\u{b7}")
   }
   if (RESERVE_NAMES.includes(square.categoryName)) {
     return "\u{2592}"
@@ -142,7 +142,7 @@ function ContextVisualization(data: analyzeContext.ContextData, plan: contextHea
     side.push(style.paint(data.countsAvailable ? "nothing measured yet" : "unmeasured", dim))
   }
   if (freeSpace != null && freeSpace.tokens > 0) {
-    side.push(style.paint("\u{b7} ", dim) + FREE_SPACE_NAME + style.paint(` ${textFormat.formatNumber(freeSpace.tokens)}`, dim))
+    side.push(style.paint(compositor.kept("\u{b7} "), dim) + FREE_SPACE_NAME + style.paint(` ${textFormat.formatNumber(freeSpace.tokens)}`, dim))
   }
   for (const category of reserved) {
     if (category.tokens > 0) {

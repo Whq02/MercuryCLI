@@ -23,7 +23,7 @@ function ExpandHint(parens: bool): string {
 
 function CrewmatePromptDisplay(theme: themeTheme.Theme, prompt: string, width: int): string[] {
   let rows = [style.paint("Prompt:", { ...style.plain(), bold: true })]
-  for (const row of messagesMarkdown.Markdown(theme, prompt, "", theme.text, max(1, width - 2))) {
+  for (const row of messagesMarkdown.Markdown(theme, compositor.kept(prompt), "", theme.text, max(1, width - 2))) {
     rows.push(`  ${row}`)
   }
   return rows
@@ -70,7 +70,7 @@ function CrewmateResponseDisplay(theme: themeTheme.Theme, content: json.Value[],
       rows.push("")
     }
     first = false
-    for (const row of messagesMarkdown.Markdown(theme, text, "", theme.text, max(1, width - 2))) {
+    for (const row of messagesMarkdown.Markdown(theme, compositor.kept(text), "", theme.text, max(1, width - 2))) {
       rows.push(`  ${row}`)
     }
   }

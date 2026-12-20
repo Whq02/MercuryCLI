@@ -2,5 +2,5 @@ function LiveStreamingTail(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, t
   if (text.trim() == "") {
     return []
   }
-  return messagesMarkdown.StreamingMarkdown(theme, text, ChatLine.MercuryStreamingNameplate(tok), width)
+  return messagesMarkdown.StreamingMarkdown(theme, compositor.kept(text), ChatLine.MercuryStreamingNameplate(tok), width)
 }
