@@ -382,7 +382,7 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   } else {
     crew.writeSeatMeta(name, false, settledOutcome.status)
   }
-  boardSeam.settled(agent.id, name, settledOutcome.status, report)
+  boardSeam.settled(agent.id, name, settledOutcome.status, report, agent.description)
   boardSeam.saved()
   leaseDoor.finished(agent.id, status == 130)
   const hushed = crew.hushedFor(name)

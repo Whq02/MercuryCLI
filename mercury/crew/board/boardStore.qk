@@ -36,7 +36,8 @@ type Event = {
   payloadDigest: string,
   threadId: string,
   mirror: bool,
-  author: string
+  author: string,
+  execution?: string
 }
 type Reach = { running: string[], wakes: string[], held: string[], parked: int }
 type Receipt = { ok: bool, reason: string, modelReason?: string, modelNote?: string, eventId: string, seq: int, replay: bool, unknownMentions: string[], reach: Reach | null, note: string }
@@ -92,6 +93,10 @@ growing(display.chat.windows) with chatWindows let display: Display | null = nul
 type Inboxes = { through: int, pending: Map<string, int[]> }
 
 let inboxes: Inboxes = { through: 0, pending: new Map() }
+
+type Execution = { id: string, active: bool }
+
+growing with boardSeats let executions: Map<string, Execution> = new Map()
 
 function indexDeliveries(b: Board, mut boxes: Inboxes) {
   while (boxes.through < b.deliveries.length) {
@@ -638,7 +643,7 @@ function append(mut b: Board, event: Event): Event {
   return placed
 }
 
-function posting(mut b: Board, p: Principal, input: Post, eventId: string, threadSeed: string, now: int, stamp: string, mirror: bool): Receipt fails tools.Refused {
+function posting(mut b: Board, p: Principal, input: Post, eventId: string, threadSeed: string, now: int, stamp: string, mirror: bool, execution: string): Receipt fails tools.Refused {
   const lifecycle = input.lifecycle.kind != ""
   if (!lifecycle && !mirror && member(b, p.agent) == null) {
     return refused(crewResultWords.BOARD_NOT_ENROLLED)
@@ -713,7 +718,7 @@ function posting(mut b: Board, p: Principal, input: Post, eventId: string, threa
     post, seq: 0, eventId, agent: p.agent, authorName: p.name, team, captain: team != "" && captainOf(b, team) == p.agent,
     authorRole: lifecycle ? "system" : "peer", addresses: post.mentions, mentions, recipients, unknownMentions: unknown,
     taskId: post.taskId == "" && question != null ? question.taskId : post.taskId,
-    createdAt: stamp, at: now, payloadDigest: hash, threadId: thread, mirror, author: p.agent
+    createdAt: stamp, at: now, payloadDigest: hash, threadId: thread, mirror, author: p.agent, execution
   })
   if (mirror) {
     return { ok: true, reason: "", eventId, seq: event.seq, replay: false, unknownMentions: [], reach: null, note: "" }
@@ -783,7 +788,7 @@ function ownerRefused(reason: string, candidates: string[]): OwnerReceipt {
   return { ok: false, reason, eventId: "", seq: 0, replay: false, channel: { kind: "", target: "" }, recipients: [], candidates }
 }
 
-function ownerPosting(mut b: Board, input: OwnerPost, eventId: string, threadSeed: string, now: int, stamp: string): OwnerReceipt {
+function ownerPosting(mut b: Board, input: OwnerPost, eventId: string, threadSeed: string, now: int, stamp: string, execution: string): OwnerReceipt {
   const hash = hash.sha256Hex(json.stringify({ clientOpId: input.clientOpId, text: input.text, channel: input.channel, target: input.target }))
   for (const prior of b.events) {
     if (prior.agent == "owner" && prior.post.clientOpId == input.clientOpId) {
@@ -849,7 +854,7 @@ function ownerPosting(mut b: Board, input: OwnerPost, eventId: string, threadSee
   const event = append(b, {
     post, seq: 0, eventId, agent: "owner", authorName: "owner", team: "", captain: false, authorRole: "owner", channel, addresses: [address, LEAD], mentions,
     recipients: seats.filter(seat => seat.agent == LEAD || recipients.some(one => one.agent == seat.agent)), unknownMentions: [], taskId: "",
-    createdAt: stamp, at: now, payloadDigest: hash, threadId: threadSeed, mirror: false, author: "owner"
+    createdAt: stamp, at: now, payloadDigest: hash, threadId: threadSeed, mirror: false, author: "owner", execution
   })
   const waiting = wakeTargets(b, event, seats)
   let everyone: string[] = []
@@ -865,7 +870,7 @@ function ownerPosting(mut b: Board, input: OwnerPost, eventId: string, threadSee
 }
 
 door function postOwner(input: OwnerPost, eventId: string, threadSeed: string, now: int, stamp: string): OwnerReceipt {
-  return ownerPosting(board, input, eventId, threadSeed, now, stamp)
+  return ownerPosting(board, input, eventId, threadSeed, now, stamp, executions.get(LEAD)?.id ?? "")
 }
 
 function reading(mut b: Board, p: Principal, input: Read, packetId: string): Packet {
@@ -1351,7 +1356,7 @@ door function captain(team: string): string {
 }
 
 door function post(p: Principal, input: Post, eventId: string, threadSeed: string, now: int, stamp: string, mirror: bool): Receipt fails tools.Refused {
-  return posting(board, p, input, eventId, threadSeed, now, stamp, mirror)
+  return posting(board, p, input, eventId, threadSeed, now, stamp, mirror, executions.get(p.agent)?.id ?? "")
 }
 
 door function read(p: Principal, input: Read, packetId: string): Packet fails tools.Refused {
@@ -1424,7 +1429,18 @@ door function assignCaptain(p: Principal, team: string, seat: string, id: string
   return { ok: true, reason: "", name: found[0].name, team: found[0].team }
 }
 
+door function execute(agent: string, id: string) {
+  const held = executions.get(agent)
+  if (held == null || !held.active) {
+    executions.set(agent, { id, active: true })
+  }
+}
+
 door function settle(agent: string, outcome: string) {
+  const held = executions.get(agent)
+  if (held != null) {
+    executions.set(agent, { ...held, active: false })
+  }
   for (let i = 0; i < board.wakeSeats.length; i += 1) {
     if (board.wakeSeats[i].agent == agent) {
       board.wakeSeats[i] = { ...board.wakeSeats[i], state: "parked", outcome, parkedSeq: latest(board) }
@@ -1745,7 +1761,7 @@ function eventJson(e: Event, sessionId: string, waveId: string): json.Value {
   out.set("waveId", waveId)
   out.set("seq", e.seq)
   out.set("eventId", e.eventId)
-  out.set("author", { sessionId, agentId: e.agent, executionId: e.agent == LEAD ? waveId : e.eventId })
+  out.set("author", { sessionId, agentId: e.agent, executionId: e.execution ?? "" })
   out.set("authorName", e.authorName)
   out.set("createdAt", e.createdAt)
   out.set("payloadDigest", e.payloadDigest)

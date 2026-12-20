@@ -477,7 +477,7 @@ function opening(mut b: boardStore.Board, asked: Asked, ids: Ids, now: int, stam
   }
   b.cloud = cloud
   const joined: boardStore.Post = { clientOpId: `lifecycle:joined:${ids.event}`, kind: "notice", text: `Joined \u{b7} cloud \u{b7} ${asked.target}`, threadId: "", replyTo: "", corrects: "", taskId: "", about: "", mentions: [], relatedTasks: [], files: [], refs: [], lifecycle: { kind: "joined", event: "", result: "" } }
-  boardStore.posting(b, { agent: asked.agent, name: asked.name }, joined, ids.event, ids.thread, now, stamp, true) catch (e: tools.Refused) {
+  boardStore.posting(b, { agent: asked.agent, name: asked.name }, joined, ids.event, ids.thread, now, stamp, true, asked.lease) catch (e: tools.Refused) {
     return { name: asked.name, team, heldDelay: -1 }
   }
   return { name: asked.name, team, heldDelay: -1 }
@@ -684,7 +684,7 @@ function posting(mut b: boardStore.Board, own: Seated, parsed: Parsed, ids: Ids,
   const event = boardStore.append(b, {
     post, seq: 0, eventId: ids.event, agent, authorName: own.name, team, captain: false, authorRole: "cloud", target: row.target,
     addresses, mentions, recipients: seats.filter(one => resolved.includes(one.agent)), unknownMentions: [], taskId: "",
-    createdAt: stamp, at: now, payloadDigest: hash.sha256Hex(json.stringify(boardStore.postJson(post))), threadId, mirror: false, author: agent
+    createdAt: stamp, at: now, payloadDigest: hash.sha256Hex(json.stringify(boardStore.postJson(post))), threadId, mirror: false, author: agent, execution: own.lease
   })
   cloud.postTimes.push({ agent, at: now })
   let seatWaiters: Map<string, int> = new Map()
