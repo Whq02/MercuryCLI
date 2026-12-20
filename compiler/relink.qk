@@ -125,7 +125,7 @@ function prefix(code: string): int[] {
   return words
 }
 
-function bind(object: ObjectFile, words: int[], changes: Map<int, string>, stamp: int, chosen: schema.Target): schema.Image | null uses screen {
+function bind(object: ObjectFile, words: int[], changes: Map<int, string>, stamp: int, chosen: schema.Target): schema.Image | null {
   if (object.header.length < 3) { return null }
   let target = chosen
   target.start = object.start
@@ -200,6 +200,5 @@ function bind(object: ObjectFile, words: int[], changes: Map<int, string>, stamp
     plan = { bytes: values.slice(3, values.length), iat: object.iat, slots: values[0], lazy: object.slots, table: values[1], runs: values[2], start: object.start, error: "" }
   }
   const image = targets.finish(a, target, plan, false)
-  if (image.error == "") { screen.error("stack: " + stackUse.text(object.header[0], object.header[1], object.header[2])) }
   return image
 }
