@@ -75,7 +75,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - the samples list · /samples with MERCURY_SAMPLES=1 · screen/samples · equal with no samples (bbaa17598); not seen with samples in it
 - /zen · /zen · commands/zen · equal but the header's ◆ and the loopback's effort
 - /seats, /codemode · /seats, /codemode · commands/seats, codemode · equal but the machine's seat reading
-- --chat · `quicksilver --chat` · screen/routes/surfaceRoute · equal for /help and /crewmates (d15759b1); the face drops Session Manager
+- --chat · `quicksilver --chat` · screen/routes/surfaceRoute, screen/concourse/ConcourseScreen.qk · ⇧← goes home and ⇧→ returns to chat. /concourse shows the live sessions without a New Session row (ff5fa7f05).
 - /health · /health · commands/health · differs: no check reads unknown and the rows are today's but Node and the apps not in this port; seen hosted beside today's: Daemon sign-in view fails (the daemon has no anthropic credential from the window's env), no blank row under the title
 - /usage · /usage, pgup/pgdn, esc · screen/settings/Usage · equal: every card in today's order, the local models card (its servers, keyless) and the custom endpoint's among them; in the driver today's head reads 1 subscription because its keychain stand-in answers unreadable (with one answering not found both read 0)
 - /usage in a small window · /usage at 50x14 · screen/settings/usage/usageCompact · equal beside today's (o-small-usage3): each heading names its account as the card does (`Z.AI usage · no account`, `Local models usage · Ollama 0.40.5 (0) · …`, `Anthropic usage · API key · …-000`); the ≫ flow row takes one row of the list
