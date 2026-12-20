@@ -934,6 +934,10 @@ function openSessionPick(mut b: Board, sel: contracts.ConcourseRowV1) uses files
 function withModals(b: Board, drawn: string[], cols: int, termRows: int): Modals uses files, shell, screen, clock {
   const t = useMercuryTokens.tokens()
   const owner = modalOwner(b)
+  PopupGutter.within(cols, termRows)
+  if (owner == "") {
+    PopupGutter.rest()
+  }
   let out: Modals = { lines: drawn, raised: null }
   if (b.helpOpen) {
     const rows = sessionRowsOf(boardGroups(b))
@@ -2217,6 +2221,9 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
   const m = key.mouse
   const owner = modalOwner(b)
   if (owner != "") {
+    if (PopupGutter.dragged(key)) {
+      return
+    }
     if (PopupGutter.outside(key, b.raised)) {
       modalKeys(b, owner, PopupGutter.OUTSIDE_PRESS, true, now)
     } else if (m == null || Messages.notch(key) != 0) {

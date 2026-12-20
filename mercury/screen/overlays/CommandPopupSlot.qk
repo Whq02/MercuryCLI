@@ -19,7 +19,7 @@ function body(view: string, width: int, rows: int, now: int, plain: bool, tokens
   }
 }
 
-function CommandPopupSlot(under: string[], host: PopupGutter.PopupBounds, band: PopupGutter.PopupBand | null, terminalRows: int, now: int, plain: bool, tokens: mercuryTokens.Tokens): Raised | null {
+function CommandPopupSlot(under: string[], host: PopupGutter.PopupBounds, terminalRows: int, now: int, plain: bool, tokens: mercuryTokens.Tokens): Raised | null {
   const claim = commandPopup.commandPopupClaim()
   if (claim == null) {
     return null
@@ -29,14 +29,7 @@ function CommandPopupSlot(under: string[], host: PopupGutter.PopupBounds, band: 
   if (drawn.length == 0) {
     return null
   }
-  let rows = under
-  const cover = PopupGutter.popupCover(host, placed, band)
-  if (cover != null) {
-    for (let at = cover.top; at < min(rows.length, cover.top + cover.rows); at += 1) {
-      rows[at] = compositor.fit(rows[at], cover.left) + compositor.spaces(cover.width) + wrap.drop(rows[at], cover.left + cover.width)
-    }
-  }
-  return { rows: PopupGutter.PopupGutter(rows, drawn, placed), popup: { ...placed, rows: min(drawn.length, placed.rows) } }
+  return { rows: PopupGutter.PopupGutter(under, drawn, placed), popup: PopupGutter.shown(drawn, placed) }
 }
 
 function pressed(key: keys.Key, raised: PopupGutter.PopupGeometry | null, outside: bool): string {

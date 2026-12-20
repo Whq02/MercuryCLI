@@ -22,8 +22,8 @@ function settingsPopupGeometry(request: settingsPopup.SettingsPopupRequest, host
   }
   const available = PopupGutter.popupWidth(host.columns, host.columns)
   const requested = request.view == healthCommand.VIEW ? healthCommand.frameRows(terminalRows) : request.rows
-  const geometry = PopupGutter.popupGeometry(host, min(request.width, available), requested, null, true)
-  return { ...geometry, top: PopupGutter.popupTop(host, geometry.rows, centredTop(geometry.rows, terminalRows)) }
+  const tall = max(0, min(requested, host.rows - 2 * PopupGutter.POPUP_GUTTER))
+  return PopupGutter.popupGeometry(host, min(request.width, available), requested, centredTop(tall, terminalRows), true)
 }
 
 function SettingsPopupSlot(under: string[], request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, host: PopupGutter.PopupBounds, terminalRows: int, plain: bool): Raised uses files, shell {
