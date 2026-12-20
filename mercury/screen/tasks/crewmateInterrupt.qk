@@ -1,5 +1,6 @@
 function interruptViewedCrewmate(mut state: AppStateStore.AppState, key: keys.Key): bool {
-  if (key.name != "text" || !key.ctrl || key.alt || key.text != "c") {
+  const ctrlC = key.name == "text" && key.ctrl && !key.alt && key.text == "c"
+  if (key.name != "escape" && !ctrlC) {
     return false
   }
   const viewed = useCrewmateView.useViewedCrewmate(state)

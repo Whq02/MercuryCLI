@@ -48,10 +48,13 @@ function lanesKey(mut state: AppStateStore.AppState, key: keys.Key, now: int): b
   return false
 }
 
-function escape(mut state: AppStateStore.AppState): bool {
+function escape(mut state: AppStateStore.AppState, key: keys.Key): bool {
   const viewed = useCrewmateView.useViewedCrewmate(state)
   if (viewed == null || state.composer.mode != "prompt" || state.composer.help) {
     return false
+  }
+  if (crewmateInterrupt.interruptViewedCrewmate(state, key)) {
+    return true
   }
   crewmateView.exitCrewmateView(state)
   const facts = viewed.facts
