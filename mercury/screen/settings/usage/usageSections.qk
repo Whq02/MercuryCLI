@@ -44,6 +44,9 @@ function OpenaiUsageSection(family: providerUsage.ProviderFamilyPresence, look: 
   for (const row of usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", family.id, usage.spend, usage.shape == "api-spend" ? usage.absence : null, look)) {
     rows.push(row)
   }
+  const seat = openaiCatalogue.getGptSeatAvailability()
+  const models = seat.state == "ready" ? `Models: ${seat.ids.length} qualified via the live catalogue.` : `Models: ${seat.reason}.`
+  put(rows, usageLines.dim(models, look))
   return rows
 }
 

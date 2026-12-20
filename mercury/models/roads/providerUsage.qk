@@ -791,6 +791,8 @@ function refreshFamilyUsage(family: string | null, model: string, reason: anthro
   const force = paced != "open"
   const anthropic = (reason != "open" || family == "anthropic") && anthropicUsageState.refreshAnthropicUsage(paced)
   const openai = (reason != "open" || family == "openai") && openaiUsageState.refreshOpenaiUsage(paced)
+  const seat = reason == "pane" ? openaiCatalogue.resolveOpenaiAccount() : null
+  const catalogue = seat != null && openaiCatalogue.refreshOpenaiCatalogue(seat.kind, false, clock.now())
   const grok = (reason != "open" || family == "xai") && (xaiOauth.subscribed() ? xaiUsageState.refreshXaiSubscriptionCredits(paced) : xaiUsageState.refreshTeamUsage(force))
   const kimi = (reason != "open" || family == "moonshot") && (moonshotAccounts.subscribed() ? moonshotUsageState.refreshKimiManagedUsage(force) : moonshotUsageState.refreshMoonshotBalance(force) != null)
   const nous = (reason != "open" || family == "nous") && nousUsageState.refreshNousAccount(force)
@@ -829,7 +831,7 @@ function refreshFamilyUsage(family: string | null, model: string, reason: anthro
   if (reason != "open" || family == "minimax") {
     lanes = minimaxUsageState.refreshMinimaxPlanUsage(force).usage != null || lanes
   }
-  const refreshed = anthropic || openai || grok || kimi || nous || hub || muse || orca || lanes
+  const refreshed = anthropic || openai || catalogue || grok || kimi || nous || hub || muse || orca || lanes
   if (refreshed) {
     for (const provider of OBSERVED_FAMILIES) {
       if (reason != "open" || family == provider) {
