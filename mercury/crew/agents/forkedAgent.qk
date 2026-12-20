@@ -32,10 +32,6 @@ door function getLastCacheSafeParams(owner: string): dialog.Request | null {
   return { ...sent.request, history: sent.request.history.concat(sent.tail) }
 }
 
-function ownerKey(seat: string): string uses random {
-  return `${processState.getSessionId()}\u{0}${seat}`
-}
-
 function requestForFork(parent: dialog.Request, seat: string, model: string, effort: string): dialog.Request {
   return { ...parent, seat, model, effort, querySource: "main_thread", oneShot: false }
 }
