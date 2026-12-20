@@ -119,13 +119,13 @@ function reap() uses files, shell, screen, network, clock, random, secrets {
 function weightOf(prompt: json.Value): Weight {
   const content = wirecore.at(prompt, "content")
   if (content != null && content.kind == "string") {
-    return { words: content.string.length, pictures: 0 }
+    return { words: utf8.count(content.string), pictures: 0 }
   }
   let words = 0
   let pictures = 0
   for (const block of wireSession.blocksOf(content)) {
     if (wirecore.text(block, "type") == "text") {
-      words += wirecore.text(block, "text").length
+      words += utf8.count(wirecore.text(block, "text"))
     } else {
       pictures += wirecore.text(block, "data").length
     }
