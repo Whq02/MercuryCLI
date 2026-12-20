@@ -274,16 +274,19 @@ function latest(state: AppStateStore.AppState, width: int, want: int): string[] 
 type RowStyle = { width: int, tokens: mercuryTokens.Tokens, theme: themeTheme.Theme, zone: localtime.Zone, depth: style.Depth, verbose: bool, cursor: string, hover: string, opened: string[] }
 type RowPaint = { row: Row, previous: Row | null, lines: string[] }
 
-let lastViewport: { style: RowStyle, rows: Map<int, RowPaint> } | null = null
+type FixedPieces = { list: Row[], want: int, first: int, pieces: Piece[] }
 
-door function priorPaint(view: RowStyle): Map<int, RowPaint> {
+type Viewport = { style: RowStyle, rows: Map<int, RowPaint>, fixed: FixedPieces | null }
+
+let lastViewport: Viewport | null = null
+
+door function priorPaint(view: RowStyle): Viewport | null {
   const last = lastViewport
-  if (last != null && last.style == view) return last.rows
-  return new Map()
+  return last != null && last.style == view ? last : null
 }
 
-door function painted(view: RowStyle, rows: Map<int, RowPaint>) {
-  lastViewport = rows.size == 0 ? null : { style: view, rows }
+door function painted(view: RowStyle, rows: Map<int, RowPaint>, fixed: FixedPieces | null) {
+  lastViewport = rows.size == 0 ? null : { style: view, rows, fixed }
 }
 
 function pieces(state: AppStateStore.AppState, width: int, want: int, first: int, mirror: bool = false): Piece[] {
@@ -292,6 +295,8 @@ function pieces(state: AppStateStore.AppState, width: int, want: int, first: int
   const list = rows(state, mirror)
   const view: RowStyle = { width, tokens: tok, theme, zone: state.zone, depth: state.depth, verbose: state.verbose || state.messages.expanded, cursor: state.messages.cursor, hover: state.pointer.hover, opened: state.pointer.opened }
   const prior = priorPaint(view)
+  const fixed = prior?.fixed
+  if (fixed != null && fixed.want == want && fixed.first == first && fixed.list == list) return fixed.pieces
   let paintedRows: Map<int, RowPaint> = new Map()
   let found: Piece[] = []
   let count = 0
@@ -300,15 +305,16 @@ function pieces(state: AppStateStore.AppState, width: int, want: int, first: int
     const row = list[i]
     const stable = row.kind == "crew" && row.seat == "" || row.kind == "task"
     const previous: Row | null = row.kind == "task" && i > 0 ? list[i - 1] : null
-    const cached = stable ? prior.get(i) : null
+    const cached = stable && prior != null ? prior.rows.get(i) : null
     const drawn = cached != null && cached.row == row && cached.previous == previous ? cached.lines : draw(tok, theme, state, list, i, width, mirror)
     if (stable) paintedRows.set(i, { row, previous, lines: drawn })
     found.push({ index: i, rows: drawn })
     count += drawn.length
     i -= 1
   }
-  painted(view, paintedRows)
-  return found.reverse()
+  const pieces = found.reverse()
+  painted(view, paintedRows, paintedRows.size == pieces.length ? { list, want, first, pieces } : null)
+  return pieces
 }
 
 type TranscriptInputs = { history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], timeline: crew.Line[], focused: bool, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool }

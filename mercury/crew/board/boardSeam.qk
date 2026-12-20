@@ -63,7 +63,7 @@ function follow(record: string, previous: string, changedSession: bool): string 
     }
     return ""
   }
-  const stamp = `${path}:${stat.size}:${stat.modified}`
+  const stamp = `${path}:${stat.size}:${stat.modified}:${stat.inode}`
   if (stamp != previous || changedSession) {
     const text = files.read(path) catch {
       return ""
