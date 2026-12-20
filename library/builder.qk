@@ -95,6 +95,10 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   if (packs != 0) {
     return packs
   }
+  const archives = said(shell.run(`${quote(host, local(host, `${out}/quicksilver-${host.name}${end}`))} install --release-archives ${quote(host, local(host, out))}`))
+  if (archives != 0) {
+    return archives
+  }
   const download = `.mercury/bin/download${end}`
   if (!made(download, ["library/download.qk", "library/downloadunix.qk", "library/downloadwindows.qk", "secure/shash256.qk"], runtime, host, false)) {
     return 1
