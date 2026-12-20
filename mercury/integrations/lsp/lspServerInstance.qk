@@ -64,6 +64,11 @@ door function layOutBehind(packs: string[]) uses files, shell, network, clock {
 
 door function laidBehind(pack: string) {
   packsBehind = packsBehind.filter(each => each != pack)
+  rpcMail.nudge("lsp")
+}
+
+door function layingOut(): bool {
+  return packsBehind.length > 0
 }
 
 function laidOut(packs: string[]): int uses files, shell, network, clock {

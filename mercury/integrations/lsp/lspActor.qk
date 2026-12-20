@@ -23,6 +23,37 @@ const IDLE_STEP_MS = 40
 
 let reportsDue = false
 
+let pendingWrites: Wrote[] = []
+
+door function keepPending(wrote: Wrote) {
+  const was = pendingWrites.find(each => each.path == wrote.path)
+  pendingWrites = [...pendingWrites.filter(each => each.path != wrote.path), was == null ? wrote : { ...wrote, before: was.before }]
+}
+
+door function takePending(): Wrote[] {
+  const all = pendingWrites
+  pendingWrites = []
+  return all
+}
+
+door function pendingPaths(): string[] {
+  return pendingWrites.map(each => each.path)
+}
+
+function replayPending(mut w: lspServerManager.World) uses files, shell, network, clock {
+  if (lspServerInstance.layingOut() || pendingPaths().length == 0) {
+    return
+  }
+  for (const wrote of takePending()) {
+    w.seat = wrote.seat
+    primed(w, wrote.path, wrote.before)
+    try {
+      lspServerManager.changeAndSaveFile(w, wrote.path, wrote.after)
+    } catch (e: lspServerManager.LspError) {
+    }
+  }
+}
+
 
 door function reportsNoted(due: bool) {
   reportsDue = due
@@ -139,6 +170,7 @@ function run(): int uses files, network, clock, shell, screen, random {
       rpcMail.unhalt(ACTOR, letter.owner)
       rpcMail.answer(letter.serial, lspCall.serve(w, letter.owner, letter.body))
     } else {
+      replayPending(w)
       step(w)
     }
   }
@@ -223,7 +255,8 @@ function delivered(mut w: lspServerManager.World, seat: string): lspDiagnosticRe
   const resynced = lspServerManager.revalidateOpenDocuments(w).resynced
   const armed = lspDiagnosticRegistry.writesAwaitingReport(w, seat)
   const written = armed.filter(path => lspServerManager.isFileOpen(w, path))
-  lspDiagnosticRegistry.settleWritesAwaitingReport(w, seat, armed.filter(path => !written.includes(path)))
+  const behind = pendingPaths().map(path => hostPaths.documentPath(path))
+  lspDiagnosticRegistry.settleWritesAwaitingReport(w, seat, armed.filter(path => !written.includes(path) && !behind.includes(hostPaths.documentPath(path))))
   const asked = pulled(w, written)
   const pushed = written.filter(path => !asked.includes(path)).map(path => hostPaths.documentPath(path))
   const pulling = publishedDiagnostics.pullNow(w, [...written, ...resynced], asked)
@@ -285,6 +318,9 @@ function synced(mut w: lspServerManager.World, owner: string, body: string): boo
   try {
     lspServerManager.changeAndSaveFile(w, wrote.path, wrote.after)
   } catch (e: lspServerManager.LspError) {
+    if (lspServerInstance.layingOut()) {
+      keepPending(wrote)
+    }
   }
   return parseCheck.coveredByLsp(w, wrote.path)
 }
