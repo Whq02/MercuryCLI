@@ -17,6 +17,11 @@ const DOOR_CALLS_AT_ONCE = 8
 let calling = 0
 let waiting: int[] = []
 
+door function callsEnded() {
+  calling = 0
+  waiting = []
+}
+
 door function reserveCall(): int {
   if (calling < DOOR_CALLS_AT_ONCE) {
     calling += 1
