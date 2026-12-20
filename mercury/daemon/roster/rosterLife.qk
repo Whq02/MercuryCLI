@@ -31,8 +31,17 @@ function stampCrash(short: string, reason: string, respawning: bool) uses files,
   }
 }
 
+function statusWords(code: int): string {
+  const status = code & 0xffffffff
+  if (status < 0x80000000) {
+    return `${code}`
+  }
+  const name = status == 0xc0000409 ? " fail-fast" : status == 0xc0000374 ? " heap corruption" : status == 0xc0000005 ? " access violation" : status == 0xc00000fd ? " stack overflow" : ""
+  return `0x${status.toString(16)}${name}`
+}
+
 function crashWords(code: int | null, signal: string | null, keptText: string, respawning: bool): string {
-  const exitWords = `exit ${code == null ? "none" : `${code}`}${signal != null ? ` · signal ${signal}` : ""}`
+  const exitWords = `exit ${code == null ? "none" : statusWords(code)}${signal != null ? ` · signal ${signal}` : ""}`
   return `crashed mid-run (${exitWords})${keptText != "" ? ` — ${keptText}` : ""}${respawning ? " · resumed — the interrupted ask needs a re-send" : ""}`
 }
 
@@ -63,7 +72,7 @@ function handleExit(short: string, generation: int, exitCode: int) uses files, s
     concourseMarks.markConcourseWorkerTurnSettled(short)
   }
   const signalWords = signal == null ? "null" : `SIG${signal}`
-  const codeWords = code == null ? "null" : `${code}`
+  const codeWords = code == null ? "null" : statusWords(code)
   if (plan.kind == "respawn" && plan.reconfigure) {
     const ll = roster.seatOf(short)
     rosterSpawn.log(`[daemon] long-lived ${short} reconfiguring → immediate respawn (${ll == null ? "" : ll.spec.model}@${ll == null ? "" : ll.spec.effort}, no ceiling increment)`)
