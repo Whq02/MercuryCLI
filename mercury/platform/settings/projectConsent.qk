@@ -166,15 +166,20 @@ function repositoryOf(folder: string): Repository uses files {
 }
 
 function placeOf(path: string, scope: "held" | "all"): Place | null uses files, shell {
+  return placeWithSibling(path, scope, null)
+}
+
+function placeWithSibling(path: string, scope: "held" | "all", previous: Place | null): Place | null uses files, shell {
   const file = consentFileOf(path)
   if (file == null) {
     return null
   }
-  const root = paths.dirname(style(), paths.dirname(style(), path))
+  const folder = paths.dirname(style(), path)
+  const root = paths.dirname(style(), folder)
   if (scope == "held" && !heldUnderConsent(root)) {
     return null
   }
-  const repository = repositoryOf(root)
+  const repository = previous != null && paths.dirname(style(), previous.path) == folder ? previous.repository : repositoryOf(root)
   const rel = paths.relative(style(), repository.top, resolve(path)) ?? resolve(path)
   return { path, file, repository, at: fold(rel.split("\\").join("/")) }
 }
@@ -621,8 +626,10 @@ function readPlaces(cwd: string): string[] uses files {
 
 function pendingProjectChanges(cwd: string): ConsentChange[] uses files, shell {
   let changes: ConsentChange[] = []
+  let previous: Place | null = null
   for (const path of readPlaces(cwd)) {
-    const place = placeOf(path, "held")
+    const place = placeWithSibling(path, "held", previous)
+    previous = place
     if (place == null) {
       continue
     }
@@ -638,8 +645,10 @@ function pendingProjectChanges(cwd: string): ConsentChange[] uses files, shell {
 
 function lastProjectApproval(cwd: string): int | null uses files, shell {
   let latest: int | null = null
+  let previous: Place | null = null
   for (const path of readPlaces(cwd)) {
-    const place = placeOf(path, "all")
+    const place = placeWithSibling(path, "all", previous)
+    previous = place
     if (place == null) {
       continue
     }

@@ -253,10 +253,14 @@ function environmentSection(model: string, local: bool): systemPromptSections.Sy
   return systemPromptSections.keyedSystemPromptSection(local ? "local_env" : "env_info_simple", () => model, () => computeSimpleEnvInfo(model), "project")
 }
 
+function scratchpadSpec(local: bool): systemPromptSections.SystemPromptSection {
+  return systemPromptSections.keyedSystemPromptSection(local ? "local_scratchpad" : "scratchpad", () => processState.getSessionId(), () => scratchpadLineFor(null), "session")
+}
+
 function prepareForRunner(model: string) uses files, shell, clock, random, screen {
   if (model == "" || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE")) || turnPrompt.briefs().custom != null) return
   const local = localPromptProfile.localPromptProfileApplies(model)
-  systemPromptSections.resolveSystemPromptSections([languageSpec(), memorySection(), environmentSection(model, local), contractSection()])
+  systemPromptSections.resolveSystemPromptSections([languageSpec(), memorySection(), environmentSection(model, local), contractSection(), scratchpadSpec(local)])
 }
 
 door function prepareRunnerSections(model: string) uses files, shell, clock, random, screen {
@@ -290,7 +294,7 @@ function getSystemPrompt(toolNames: string[], model: string, entryPage: string |
       missionSpec(),
       memoryAtStartSpec(localStartTask(task)),
       entryPageSpec(entryPage),
-      systemPromptSections.systemPromptSection("local_scratchpad", () => scratchpadLineFor(null), "session")
+      scratchpadSpec(true)
     ])
   }
   const resolvedConstitution = systemPromptSections.resolveSystemPromptSections([
@@ -316,6 +320,6 @@ function getSystemPrompt(toolNames: string[], model: string, entryPage: string |
     missionSpec(),
     memoryAtStartSpec(task),
     entryPageSpec(entryPage),
-    systemPromptSections.systemPromptSection("scratchpad", () => scratchpadLineFor(null), "session")
+    scratchpadSpec(false)
   ])
 }

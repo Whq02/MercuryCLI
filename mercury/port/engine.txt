@@ -46,7 +46,7 @@ src/engine/run-owner/resolveOwner.ts -> mercury/engine/run-owner/resolveOwner.qk
 src/engine/run/requestGauge.ts -> mercury/engine/run/requestGauge.qk (one live prefix and its checkpoints; 3aa6ac0ab)
 src/engine/system-prompt/behaviourContract.ts -> mercury/engine/system-prompt/behaviourContract.qk
 src/engine/system-prompt/codeMode.ts -> mercury/engine/system-prompt/codeMode.qk
-src/engine/system-prompt/defaultSystemPrompt.ts -> mercury/engine/system-prompt/defaultSystemPrompt.qk
+src/engine/system-prompt/defaultSystemPrompt.ts -> mercury/engine/system-prompt/defaultSystemPrompt.qk · Prepare the scratchpad section for the active session. Use a separate key for each session.
 src/engine/system-prompt/recordedComposition.ts -> mercury/engine/system-prompt/recordedComposition.qk
 src/engine/task-framework/diskOutput.ts -> mercury/engine/task-framework/diskOutput.qk
 src/engine/task-framework/tasks.ts -> mercury/engine/task-framework/tasks.qk

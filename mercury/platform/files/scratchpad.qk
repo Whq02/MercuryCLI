@@ -41,7 +41,7 @@ function writeOwnerRecord(scratchpadDir: string) uses files, shell {
 function ensureScratchpadDir(agentId: string | null): string uses files, shell, random {
   const dir = filesystem.getScratchpadDir(agentId)
   folders.make(dir) catch {}
-  const session = filesystem.getScratchpadDir(null)
+  const session = agentId == null ? dir : filesystem.getScratchpadDir(null)
   if (recorded() != session) {
     noteRecorded(session)
     writeOwnerRecord(session)
