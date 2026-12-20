@@ -1,10 +1,10 @@
-type CallRun = { result: computerResult.Words, outcome: dialog.ToolEffectOutcome, imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null, screen: desktopSession.ScreenMap | null, claimedForAct: bool, contentShown: bool, matched?: bool, observed?: string }
+type CallRun = { result: computerResult.Words, outcome: dialog.ToolEffectOutcome, imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null, screen: desktopSession.ScreenMap | null, claimedForAct: bool, contentShown: bool }
 
 type OmittedShot = { line: resultText.Pair, imagePath: string }
 
-type Call = { run: CallRun, input: computerSchema.ComputerInput, ignored: string[], owner: string, use: tool.Use, toolUseId: string, sameMessage: string[], kept: desktopSession.DesktopFrame | null, shotLines: resultText.Pair[], omittedShots: OmittedShot[], activeShotLine: resultText.Pair | null, startedAt: int, position?: string }
+type Call = { run: CallRun, input: computerSchema.ComputerInput, ignored: string[], owner: string, use: tool.Use, toolUseId: string, sameMessage: string[], kept: desktopSession.DesktopFrame | null, shotLines: resultText.Pair[], omittedShots: OmittedShot[], activeShotLine: resultText.Pair | null, startedAt: int }
 
-type ComputerAnswer = { data: computerSchema.ComputerOutput, modelText?: string, effect: dialog.ToolEffect, matched?: bool, observed?: string }
+type ComputerAnswer = { data: computerSchema.ComputerOutput, modelText?: string, effect: dialog.ToolEffect }
 
 type ShotFront = { kind: "shot", shot: computerShot.Shot } | { kind: "none" }
 
@@ -16,9 +16,7 @@ function blankRun(): CallRun {
 }
 
 function refused(mut call: Call, text: computerResult.Words): ComputerAnswer uses files, shell, clock, random, screen {
-  const position = call.position
-  const observed = call.run.observed
-  call.run.result = position == null ? text : computerResult.join([text, position == "" ? "" : `\n${position}`, observed == null ? "" : `\n${observed}`])
+  call.run.result = text
   call.run.outcome = "failed"
   return finish(call)
 }
@@ -45,7 +43,7 @@ function wholeDisplay(value: float | null): int | null {
   return value == null ? null : Math.trunc(value)
 }
 
-function computerAnswer(given: json.Value, use: tool.Use, inSequence: bool, front: desktopDriver.DesktopApplication | null, test: bool = false): ComputerAnswer uses files, shell, screen, network, clock, random, secrets {
+function computerAnswer(given: json.Value, use: tool.Use, inSequence: bool, front: desktopDriver.DesktopApplication | null): ComputerAnswer uses files, shell, screen, network, clock, random, secrets {
   const settled = computerSchema.settledOf(given) catch (e: computerSchema.Unread) {
     let blank: Call = { run: blankRun(), input: { action: "" }, ignored: [], owner: "", use, toolUseId: use.id, sameMessage: [], kept: null, shotLines: [], omittedShots: [], activeShotLine: null, startedAt: clock.now() }
     return refused(blank, computerResultWords.UNREAD)
@@ -117,7 +115,7 @@ function computerAnswer(given: json.Value, use: tool.Use, inSequence: bool, fron
     case "screenshot":
       screenshotRoad(call, driver, turnFront)
     case "wait":
-      waitRoad(call, driver, turnFront, test)
+      waitRoad(call, driver, turnFront)
     case "cursor":
       cursorRoad(call, driver)
     case "displays":
@@ -191,7 +189,7 @@ function screenshotRoad(mut call: Call, driver: desktopDriver.DesktopDriver, tur
   call.run.outcome = "succeeded"
 }
 
-function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront: desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication>, test: bool) uses files, shell, clock, random, screen, secrets {
+function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront: desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication>) uses files, shell, clock, random, screen, secrets {
   const input = call.input
   const until = input.until
   const pause = Math.trunc(computerSchema.clamp(input.durationMs ?? (until != null ? 5000.0 : 1000.0), 0.0, 10000.0))
@@ -264,12 +262,6 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
       if (!fastRoad.waitForScreen(watch, min(100, left))) {
         return
       }
-    }
-    call.run.observed = fastRoad.treeObservation({ app, tree: lastTree })
-    if (test) {
-      call.run.matched = matched
-      call.run.outcome = "succeeded"
-      return
     }
     metAfterMs = clock.now() - waitStarted
     const captchaWords: computerResult.Words = lastTree == null ? "" : computerPlan.captchaLine(lastTree, app)
@@ -872,9 +864,6 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
   }
   let lines: computerResult.Words[] = []
   let owed: resultText.Pair | null = null
-  let cursor = computerProgram.start(raw)
-  const program = steps.some(step => step.action == "repeat" || step.action == "if")
-  let lastAction = ""
   let afterState = ""
   let anyChanged = false
   let anyScrolled = false
@@ -885,15 +874,7 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
   let readable: string[] = []
   const context: permissions.ToolPermissionContext = { ...permissionDoor.toolPermissionContext(), invocationHistory: call.use.history }
   const withFacts: tool.Tool = { ...ComputerTool.TOOL, checkPermissions: (given, ctx, seat) => ComputerTool.checkPermissions(given, ctx, seat, true) }
-  while (true) {
-    const instruction = computerProgram.nextStep(cursor)
-    if (instruction == null) {
-      break
-    }
-    const completed = cursor.stack[0].at - 1
-    if (program) {
-      call.position = cursor.position
-    }
+  for (let completed = 0; completed < steps.length; completed += 1) {
     if (chat.stopped()) {
       nativeDriver.releaseHeld()
       if (owed != null) {
@@ -902,20 +883,8 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
       }
       return refused(call, computerResult.join([computerResult.join([`sequence ${completed}/${steps.length} completed \u{b7} `, computerResult.interrupted("sequence")]), ...lines], "\n"))
     }
-    const stepJson = instruction.given
-    const step = program ? computerSchema.computerSchemaStep(stepJson) : steps[completed]
-    if (step == null) {
-      return refused(call, computerResultWords.UNREAD)
-    }
-    if (cursor.row > 0) {
-      const problem = computerSchema.tableRefusal(stepJson, desktopSession.screenOf(owner) != null)
-      if (problem != null) {
-        return refused(call, computerResult.join([`sequence ${completed}/${steps.length} completed \u{b7} `, computerResult.nothingFurther(problem)]))
-      }
-    }
-    if (!instruction.test) {
-      lastAction = step.action
-    }
+    const step = steps[completed]
+    const stepJson = raw[completed]
     if (shotInSequence && computerSchema.usesScreenshotPixels(step)) {
       if (owed != null) {
         lines.push(computerResult.join([owed, computerWords.factsLine(driver, desktopSession.screenOf(owner), null)], " \u{b7} "))
@@ -944,7 +913,7 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
       return refused(call, computerResult.join([stop, ...lines], "\n"))
     }
     const reads = computerSchema.ACT_ACTIONS.includes(step.action) || metaComputer.permissionAction(stepJson) == "tree"
-    const last = cursor.last
+    const last = completed == steps.length - 1
     let known: desktopDriver.DesktopApplication | null = check != null && !check.asked && UNASKED_REASONS.includes(reasonOf(decision)) ? check.front : null
     if (firstBefore == null) {
       let frontApp: desktopDriver.DesktopApplication | null = known
@@ -965,9 +934,6 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
         firstBefore = fastRoad.readObservation(driver, false, frontApp.identity, frontApp)
       }
       known = firstBefore.app
-      if (program && mayRead) {
-        call.run.observed = fastRoad.treeObservation(firstBefore)
-      }
     } else if (!mayRead && reads) {
       mayRead = true
     }
@@ -1027,14 +993,7 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
         ran.map.set("capture", false)
       }
     }
-    const answer = computerAnswer(ran, call.use, true, known, instruction.test)
-    if (program && answer.observed != null) {
-      call.run.observed = answer.observed
-    }
-    if (instruction.test && answer.data.outcome == "succeeded" && answer.matched != null) {
-      computerProgram.choose(cursor, instruction, answer.matched)
-      continue
-    }
+    const answer = computerAnswer(ran, call.use, true, known)
     const allLines = answer.data.result.split("\n")
     const stepLines = allLines.filter(line => line != webResultWords.WEB_CONTENT_NOTICE.today)
     call.run.contentShown = call.run.contentShown || stepLines.length != allLines.length
@@ -1066,7 +1025,7 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
     }
   }
   call.run.outcome = "succeeded"
-  const captures = input.capture != false && lastAction != "screenshot"
+  const captures = input.capture != false && steps[steps.length - 1].action != "screenshot"
   let closing: desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> | null = null
   if (owed != null) {
     if (chat.stopped()) {
@@ -1170,5 +1129,5 @@ function finish(mut call: Call): ComputerAnswer uses files, shell, clock, random
   }
   const evidence = text.split("\n")[0].slice(0, 160)
   const model = noted ? `${webResultWords.WEB_CONTENT_NOTICE.text}\n${result.text}` : result.text
-  return { data, modelText: resultText.changed(data.result, model), matched: run.matched, observed: run.observed, effect: { outcome: run.outcome, operation: `computer.${input.action}`, changedPaths, evidence, startedAt: call.startedAt, completedAt: clock.now() } }
+  return { data, modelText: resultText.changed(data.result, model), effect: { outcome: run.outcome, operation: `computer.${input.action}`, changedPaths, evidence, startedAt: call.startedAt, completedAt: clock.now() } }
 }
