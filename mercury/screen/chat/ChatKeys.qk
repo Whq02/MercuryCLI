@@ -6,6 +6,7 @@ const SEQUENCE_TIMEOUT_MS = 50
 const CSI_HOLD_FLUSHES = 2
 const CSI_HELD = SEQUENCE_TIMEOUT_MS * (CSI_HOLD_FLUSHES + 1)
 const CREW = 80
+const COMMAND_HOLD_MS = 2000
 const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
 const SUSPEND_NOTICE = "\nMercury suspended \u{2014} `fg` brings it back (ctrl+z suspends, ctrl+_ undoes input)\n"
 
@@ -22,7 +23,7 @@ function advance(mut s: chat.Screen, bytes: string, now: int, root: bool): int u
   }
   renderer.paint(s, now)
   const pasteWait = usePasteHandler.pendingFor(s.state.composer, now)
-  const moving = s.lines.length > 0 || s.opening != "" || s.state.crewOrders.length > 0 || pointer.drifting(s.state.pointer, s.pane) != 0
+  const moving = s.lines.length > 0 || keyCarry.waiting() || s.opening != "" || s.state.crewOrders.length > 0 || pointer.drifting(s.state.pointer, s.pane) != 0
   const active = s.state.busy || moving
   let wait = min(useBlink.wait(now), pasteWait < 0 ? IDLE : pasteWait)
   const waiting = s.reader.pending != "" && !awaitingMouse(s)
@@ -72,6 +73,9 @@ function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, past
         s.state.composer = composer.popped(s.state.composer, llmhostCommand.opening())
       }
       s.lines.push({ input, pastedContents, landingId })
+      if (forward.startsWith("/")) {
+        s.commanding = s.state.now
+      }
       chat.inputQueued()
     }
     if (useComposerSubmit.seatedInSession(forward)) {
@@ -111,8 +115,12 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
   let dragged = 0
   let rolled = 0
   let rest: keys.Key[] = []
+  if (s.commanding > 0 && now - s.commanding >= COMMAND_HOLD_MS) {
+    s.commanding = 0
+  }
   for (const heard of found) {
-    if (s.routing != "" || (s.state.composer.popup?.view == "llmhost" && LlmHostDialog.carryUntilReady(heard, s.popup != null))) {
+    const interrupting = heard.name == "text" && heard.ctrl && heard.text == "c" && !heard.alt
+    if (s.routing != "" || (s.commanding > 0 && !interrupting) || (s.state.composer.popup?.view == "llmhost" && LlmHostDialog.carryUntilReady(heard, s.popup != null))) {
       rest.push(heard)
       continue
     }
