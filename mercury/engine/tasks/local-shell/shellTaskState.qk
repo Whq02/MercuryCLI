@@ -4,7 +4,8 @@ type LocalShellTaskState = {
   status: string, backgrounded: bool, listed: bool, notified: bool,
   startTime: int, endTime: int, code: int,
   timeout: int, capAt: int, stop: string, killedBy: string, pid: int,
-  verifyCwd: string, verificationStart: verificationState.VerificationStart | null
+  verifyCwd: string, verificationStart: verificationState.VerificationStart | null,
+  recorded?: bool, delivered?: bool
 }
 
 type LiveView = { recent: string, all: string, lines: int, bytes: int, incomplete: bool, tail: string }
@@ -168,9 +169,29 @@ door function stopping(id: string, why: string): bool {
     return false
   }
   if (task.stop == "") {
-    tasks.set(id, { ...task, stop: why, notified: why == "operator" || why == "agent-end" ? true : task.notified })
+    tasks.set(id, { ...task, stop: why, notified: why == "operator" || why == "agent-end" ? true : task.notified, delivered: why == "agent-end" ? true : task.delivered })
   }
   return true
+}
+
+function done(task: LocalShellTaskState): bool {
+  return task.recorded == true && task.delivered == true && taskBase.isTerminalTaskStatus(task.status)
+}
+
+door function recordedEnd(id: string) {
+  const task = tasks.get(id)
+  if (task != null) {
+    const now = { ...task, recorded: true }
+    if (done(now)) tasks.delete(id) else tasks.set(id, now)
+  }
+}
+
+door function delivered(id: string) {
+  const task = tasks.get(id)
+  if (task != null) {
+    const now = { ...task, delivered: true }
+    if (done(now)) tasks.delete(id) else tasks.set(id, now)
+  }
 }
 
 door function notify(id: string): bool {
@@ -230,8 +251,9 @@ door function drain(seat: string): systemNotice.Notice[] uses clock {
       if (seat == "" && runnerRows.isArmed()) bindNotificationFrames.drained(notices[i], clock.now())
       taken.push(notices[i])
       const task = tasks.get(endings[i])
-      if (task != null && taskBase.isTerminalTaskStatus(task.status)) {
-        tasks.delete(task.id)
+      if (task != null) {
+        const now = { ...task, delivered: true }
+        if (done(now)) tasks.delete(task.id) else tasks.set(task.id, now)
       }
     } else {
       keptOwners.push(owners[i])

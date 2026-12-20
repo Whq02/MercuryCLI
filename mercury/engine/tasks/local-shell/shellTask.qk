@@ -113,6 +113,7 @@ function recordEnded(task: shellTaskState.LocalShellTaskState, kind: string | nu
     envelope.cwd = task.verifyCwd
   }
   taskOutcomeEnvelope.recordTaskOutcome(sessionId, envelope)
+  shellTaskState.recordedEnd(task.id)
 }
 
 function settleEndedShell(id: string) uses files, shell, clock, random, screen, network, secrets {
