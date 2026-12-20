@@ -568,6 +568,16 @@ door function enrol(name: string, model: string, effort: string, selector: strin
   return seat
 }
 
+door function nestedToolStarted(name: string): helmLanesModelTypes.CrewSeat | null {
+  const seat = roster.get(name)
+  if (seat == null) {
+    return null
+  }
+  const next: helmLanesModelTypes.CrewSeat = { ...seat, tools: seat.tools + 1 }
+  roster.set(name, next)
+  return next
+}
+
 door function worked(name: string, doing: string, counted: bool, now: int, did: renderToolActivity.ToolActivity | null): helmLanesModelTypes.CrewSeat | null {
   let seat = roster.get(name)
   if (seat == null) {
