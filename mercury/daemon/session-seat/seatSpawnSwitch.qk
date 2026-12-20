@@ -28,7 +28,7 @@ function dropHeldSpawnSwitch(short: string, kind: spawnSwitches.SpawnSwitchKind,
     return
   }
   seat.heldSpawnSwitches.delete(kind)
-  seatState.putSeat(seat)
+  seatState.putHeld(seat)
 }
 
 function landSpawnSwitchOnRecord(rec: concourseRecord.ConcourseWorkerRecordV1, kind: spawnSwitches.SpawnSwitchKind, on: bool, delivered: bool): seatDoor.SeatVerbOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
@@ -64,7 +64,7 @@ function forwardSpawnSwitchToBoundary(rec: concourseRecord.ConcourseWorkerRecord
   const id = runnerConnection.send(rec.runnerId, sessionVerbs.runnerName("setSpawnSwitch"), toggleParams(kind, on))
   let seat = seatState.seatOf(rec.runnerId)
   seat.heldSpawnSwitches.set(kind, { requestId: id, value: on ? "on" : "off" })
-  seatState.putSeat(seat)
+  seatState.putHeld(seat)
   const reply = seatDoor.awaitSeat(rec.runnerId, id, sessionVerbs.runnerName("setSpawnSwitch"), "spawn-switch", seatDoor.SEAT_VERB_ANSWER_DEADLINE_MS)
   if (seatDoor.runnerAnswered(reply)) {
     seatFacts.requestSessionFacts(rec.runnerId, true)

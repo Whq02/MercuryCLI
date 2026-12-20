@@ -428,17 +428,17 @@ function onSeatTextRow(mut seat: seatState.SeatState, row: json.Value, now: int)
 function flush(now: int) uses files, shell, clock, random, screen {
   for (const short of seatState.seatShorts()) {
     let seat = seatState.seatOf(short)
-    let moved = false
-    if ((seat.tailDirty && now >= seat.tailDue) || (seat.livenessDirty && now >= seat.livenessDue)) {
+    const rev = seat.rev
+    const tail = (seat.tailDirty && now >= seat.tailDue) || (seat.livenessDirty && now >= seat.livenessDue)
+    const progress = seat.progressDirty && now >= seat.progressDue
+    if (tail) {
       publishTailNow(seat, now)
-      moved = true
     }
-    if (seat.progressDirty && now >= seat.progressDue) {
+    if (progress) {
       publishProgressNow(seat, now)
-      moved = true
     }
-    if (moved) {
-      seatState.putSeat(seat)
+    if (tail || progress) {
+      seatState.streamPublished(short, rev, tail, progress)
     }
   }
   drain()

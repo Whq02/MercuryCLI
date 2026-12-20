@@ -118,19 +118,19 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
     case "tool_input_delta":
     case "retracted":
       seatStream.onSeatPartialRow(seat, row, now)
-      seatState.putSeat(seat)
+      seatState.putStream(seat)
       return
     case "tool_start":
       seatStream.onSeatToolStart(seat, row, now)
-      seatState.putSeat(seat)
+      seatState.putStream(seat)
       return
     case "tool_result":
       seatStream.onSeatToolResult(seat, row, now)
-      seatState.putSeat(seat)
+      seatState.putStream(seat)
       return
     case "tool_update":
       seatStream.onSeatToolUpdate(seat, row, now)
-      seatState.putSeat(seat)
+      seatState.putStream(seat)
       return
     case "task":
     case "mission_updated":
@@ -150,14 +150,14 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
         seat.wait = next
         seatStream.publishTailNow(seat, now)
       }
-      seatState.putSeat(seat)
+      seatState.putStream(seat)
       return
     }
     case "heartbeat":
     case "command_output":
     case "rate_limit":
       seatStream.noteSeatEvent(seat, now)
-      seatState.putSeat(seat)
+      seatState.putStream(seat)
       return
     case "turn":
     case "compaction": {
@@ -166,7 +166,7 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
         if (state == "started") {
           seatStream.scheduleProgressPublish(seat, now)
         }
-        seatState.putSeat(seat)
+        seatState.putStream(seat)
         return
       }
       let fold = seat.fold
@@ -191,7 +191,7 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
         seat.fold = fold
         seatStream.publishTailNow(seat, now)
       }
-      seatState.putSeat(seat)
+      seatState.putStream(seat)
       if (moved) {
         seatState.publishActivity(short, null)
       }
@@ -206,7 +206,7 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
       } else {
         seatStream.onSeatStepRow(seat, row, now)
       }
-      seatState.putSeat(seat)
+      seatState.putStream(seat)
       seatFacts.requestSessionFacts(short, false)
       return
     case "text":
@@ -219,7 +219,7 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
       if (!tagged && kind == "tool_call") {
         seatStream.onSeatToolCall(seat, row)
       }
-      seatState.putSeat(seat)
+      seatState.putStream(seat)
       if (!tagged) {
         seatState.publishActivity(short, now)
       }
@@ -246,7 +246,7 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
       seat.blockSinceMs = null
       seatStream.setSeatTail(seat, null, now)
       seatStream.clearSeatProgress(seat, now)
-      seatState.putSeat(seat)
+      seatState.putStream(seat)
       concourseMarks.markConcourseWorkerActivity(short, false, seatState.workOf(seat.lastAnswer), 0, now)
       return
   }

@@ -345,7 +345,7 @@ function onFactsAnswer(short: string, result: json.Value) uses files, shell, scr
   }
   let seat = seatState.seatOf(short)
   seat.lastAnswer = answer
-  seatState.putSeat(seat)
+  seatState.putHeld(seat)
   maybeResolveSessionKit(short, answer)
   applySessionScheduleAnswer(short, answer)
   publishSeatFacts(short)
