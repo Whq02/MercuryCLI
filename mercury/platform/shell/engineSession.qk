@@ -71,7 +71,8 @@ function resolveShellEngine(setting: string | null): ShellEngineResolution uses 
   return { engine: "brush", binaryPath: pack.binaryPath, version: manifest.version, platform: manifest.platform, source: pack.source, arm: request.arm }
 }
 
-function resetShellEngineResolution() {
+function resetShellEngineResolution() uses shell {
+  endAll()
   brushPack.settlePack(null)
 }
 
@@ -81,4 +82,396 @@ function perCommandEngineBinary(setting: string | null): string | null uses file
   }
   const resolution = resolveShellEngine(setting)
   return resolution.engine == "brush" ? resolution.binaryPath : null
+}
+
+const PARSE_GUARD_TIMEOUT_MS = 5000
+const CLEAR_OLD_FOLDER = "unset OLDPWD CDPATH 2>/dev/null || :; dirs -c 2>/dev/null || :"
+const ENGINE_LOOP = "IFS= read -r __brush_nonce\n__brush_run() { eval \"$__brush_cmd\"; }\nwhile IFS= read -r __brush_esc; do\n  __brush_probe=$(pwd -P 2>&1) || cd / 2>&1 || :\n  __brush_cmd=$(printf %b \"$__brush_esc\")\n  __brush_st=0\n  __brush_run <<'__BRUSH_STDIN__' 2>&1 || __brush_st=$?\n__BRUSH_STDIN__\n  __brush_cwd=$(pwd -P 2>&1) || __brush_cwd=''\n  printf '\\001%s %d\\002%s\\003' \"$__brush_nonce\" \"$__brush_st\" \"$__brush_cwd\"\ndone"
+const CEILING_WORDS = "the shell.sessions setting, or the MERCURY_SHELL_ENGINE_SESSIONS pin"
+const BETWEEN = "the shell engine session ended between commands and was restarted; variables, functions and shell options set earlier in this session were lost (the working directory is preserved)."
+const EXITED = "the shell session was reset after that command ended it; variables, functions and shell options set earlier in this session were lost (the working directory is preserved)."
+const TIMED_OUT = "the shell engine session was reset after the command hit its timeout; earlier variables, functions and options were lost (the working directory is preserved)."
+const INTERRUPTED = "the shell engine session was reset after the command was interrupted; earlier variables, functions and options were lost (the working directory is preserved)."
+const STOPPED = "the shell engine session was reset after the command was stopped; earlier variables, functions and options were lost (the working directory is preserved)."
+
+type Options = { record: shellRecord.ShellRecord, folder: string, asked: bool, follow: bool, ceiling: int }
+type Live = { handle: int, nonce: string, tail: string, confined: bool, binary: string }
+type Reply = { code: int, stopped: string, note: string }
+type Frame = { output: string, tail: string, done: bool, code: int, cwd: string }
+
+let parked: Map<string, Live> = new Map()
+let slots: Map<string, bool> = new Map()
+let resetNotes: Map<string, string> = new Map()
+let queues: Map<string, string[]> = new Map()
+let waits: Map<string, int> = new Map()
+
+door function enqueue(owner: string, id: string) {
+  let line: string[] = queues.get(owner) ?? []
+  line.push(id)
+  queues.set(owner, line)
+}
+
+door function first(owner: string, id: string): bool {
+  const line = queues.get(owner)
+  return line != null && line.length > 0 && line[0] == id
+}
+
+door function wakeAll() {
+  for (const ticket of waits.values()) { jobs.wake(ticket) }
+  waits = new Map()
+}
+
+door function leave(owner: string, id: string) {
+  const line = queues.get(owner)
+  if (line != null) {
+    const others = line.filter(item => item != id)
+    if (others.length == 0) { queues.delete(owner) } else { queues.set(owner, others) }
+  }
+  wakeAll()
+}
+
+door function waitTicket(id: string): int {
+  const ticket = jobs.signal()
+  waits.set(id, ticket)
+  return ticket
+}
+
+door function clearWait(id: string) {
+  waits.delete(id)
+}
+
+function sleepUntilChange(id: string, ms: int) uses clock {
+  clock.wait(waitTicket(id), ms)
+  clearWait(id)
+}
+
+function counted(active: Map<string, bool>): int {
+  return active.size - (active.has("") ? 1 : 0)
+}
+
+door function liveCrewmateSessions(): int {
+  return counted(slots)
+}
+
+door function admit(owner: string, ceiling: int): bool {
+  if (owner != "" && !slots.has(owner) && counted(slots) >= ceiling - 1) { return false }
+  slots.set(owner, true)
+  return true
+}
+
+door function take(owner: string): Live | null uses shell {
+  const saved = parked.get(owner)
+  if (saved == null) { return null }
+  parked.delete(owner)
+  return { ...saved, handle: shell.taken(saved.handle) }
+}
+
+door function occupied(owner: string): bool {
+  return slots.has(owner)
+}
+
+door function put(owner: string, live: Live) uses shell {
+  if (!occupied(owner)) {
+    shell.stop(live.handle)
+    return
+  }
+  const saved = shell.kept(live.handle)
+  if (saved < 0) {
+    shell.stop(live.handle)
+    lost(owner, BETWEEN)
+    return
+  }
+  parked.set(owner, { ...live, handle: saved })
+}
+
+door function resetNote(owner: string): string {
+  const note = resetNotes.get(owner) ?? ""
+  resetNotes.delete(owner)
+  return note
+}
+
+door function lost(owner: string, reason: string) {
+  if (slots.has(owner) && reason != "") { resetNotes.set(owner, reason) }
+  slots.delete(owner)
+  wakeAll()
+}
+
+door function endEngineSessionFor(owner: string) uses shell {
+  const live = take(owner)
+  if (live != null && live.handle >= 0) { shell.stop(live.handle) }
+  const line = queues.get(owner)
+  if (line != null) {
+    for (const id of line) { shellTaskState.stopping(id, "agent-end") }
+    queues.delete(owner)
+  }
+  slots.delete(owner)
+  resetNotes.delete(owner)
+  wakeAll()
+}
+
+door function engineOwners(): string[] {
+  return [...slots.keys(), ...queues.keys(), ...resetNotes.keys()]
+}
+
+function endAll() uses shell {
+  for (const owner of engineOwners()) { endEngineSessionFor(owner) }
+}
+
+function stopReason(task: shellTaskState.LocalShellTaskState): string {
+  const status = shellTaskState.glance(task.id)
+  if (status == null) { return "operator" }
+  if (status.stop != "") { return status.stop }
+  return crew.halted(task.seat) ? "interrupt" : ""
+}
+
+function admitCrewmateSession(task: shellTaskState.LocalShellTaskState, ceiling: int): string uses files, shell, clock {
+  const share = ceiling - 1
+  if (admit(task.seat, ceiling)) { return "" }
+  if (share <= 0) {
+    const one = windowsShellRoad.windowsBashAbsent() ? "engine process" : "system shell"
+    return `no shell engine session is free for a crewmate: the ceiling is ${ceiling} (${CEILING_WORDS}), the main conversation's own session; raise the ceiling, or run this call with run_in_background (its own ${one})`
+  }
+  const row = `waiting for a free shell engine session: ${liveCrewmateSessions()} of ${share} crewmate sessions are in use (the ceiling is ${ceiling}; a session frees when a crewmate ends)`
+  shellTaskState.viewed(task.id, { recent: row, all: row, lines: 1, bytes: row.length, incomplete: false, tail: row })
+  const until = clock.now() + task.timeout
+  while (stopReason(task) == "") {
+    const left = until - clock.now()
+    if (task.timeout > 0 && left <= 0) {
+      return `no shell engine session was free within ${textFormat.formatTimeLimit(task.timeout)}: ${liveCrewmateSessions()} of ${share} crewmate sessions stayed in use (the ceiling is ${ceiling}, ${CEILING_WORDS}); the command did not run`
+    }
+    sleepUntilChange(task.id, task.timeout > 0 ? min(left, 100) : 100)
+    if (admit(task.seat, ceiling)) { return "" }
+  }
+  return "Command was aborted before execution"
+}
+
+function nonce(): string uses random {
+  let word = ""
+  for (const b of random.bytes(16)) {
+    word += `${"0123456789abcdef"[b >> 4]}${"0123456789abcdef"[b & 15]}`
+  }
+  return word
+}
+
+function encodeFrame(payload: string): string {
+  let output = ""
+  let start = 0
+  for (let i = 0; i < payload.length; i += 1) {
+    const b = payload.charCodeAt(i)
+    if (b >= 32 && b <= 126 && b != 92) { continue }
+    output += payload.slice(start, i)
+    output += b == 92 ? "\\\\" : `\\x${"0123456789abcdef"[b >> 4]}${"0123456789abcdef"[b & 15]}`
+    start = i + 1
+  }
+  return output + payload.slice(start) + "\n"
+}
+
+function nextFrame(text: string, marker: string): Frame {
+  const at = text.indexOf(marker)
+  if (at < 0) {
+    const last = text.lastIndexOf("\u{1}")
+    const cut = last >= 0 && marker.startsWith(text.slice(last)) ? last : text.length
+    return { output: text.slice(0, cut), tail: text.slice(cut), done: false, code: -1, cwd: "" }
+  }
+  const begin = at + marker.length
+  const end = text.indexOf("\u{3}", begin)
+  if (end < 0) { return { output: text.slice(0, at), tail: text.slice(at), done: false, code: -1, cwd: "" } }
+  const record = text.slice(begin, end)
+  const sep = record.indexOf("\u{2}")
+  const code = sep < 0 ? 1 : parseInt(record.slice(0, sep), 10) ?? 1
+  return { output: text.slice(0, at), tail: text.slice(end + 1), done: true, code, cwd: sep < 0 ? "" : record.slice(sep + 1) }
+}
+
+function parseCheck(binary: string, command: string, syntax: bool): string uses shell, files {
+  const flags = syntax ? ["-n", "-c", command] : ["-c", command]
+  const env = windowsShellRoad.withoutWhatTheEngineRefuses(subprocessEnv.subprocessEnv(false))
+  const result = shell.run([binary, ...ENGINE_FLAGS, ...flags], { env, timeout: PARSE_GUARD_TIMEOUT_MS, childOnly: true, session: true }) catch (e: shell.NotStarted | shell.TimedOut) {
+    return ""
+  }
+  if (result.code == 0) { return "" }
+  const said = result.stderr.slice(0, 8192).trim()
+  return said == "" ? `shell parse error (exit ${result.code})` : said
+}
+
+function seeds(record: shellRecord.ShellRecord): string uses files, shell, clock, random {
+  let lines: string[] = []
+  const snapshot = bashProvider.snapshotFor(record)
+  if (snapshot != null) {
+    const path = bashProvider.q(snapshot)
+    if (parseCheck(record.path, `source ${path} || :`, false) == "") {
+      lines.push(`source ${path} 2>&1 || :`)
+    }
+  }
+  const script = sessionEnvironment.getSessionEnvironmentScript(false)
+  if (script != null && script != "") { lines.push(script) }
+  const preamble = globPreamble.getGlobPreambleCommand("engine")
+  if (preamble != null && preamble != "") { lines.push(preamble) }
+  return lines.join("\n")
+}
+
+function starting(record: shellRecord.ShellRecord): startingEnvironment.Starting uses files, shell {
+  let overrides: Map<string, string> = new Map()
+  overrides.set("SHELL", record.path)
+  const base = startingEnvironment.startingEnvironment(overrides, record.path, false)
+  const programs = windowsShellRoad.withGitPrograms(base.env)
+  return { env: windowsShellRoad.withoutWhatTheEngineRefuses(programs), scrubbed: base.scrubbed }
+}
+
+function wasLost(mut live: Live): bool uses shell {
+  if (live.handle < 0) { return true }
+  try {
+    const seen = shell.read(live.handle, 1)
+    live.tail += seen.stdout + seen.stderr
+    return seen.code != -1
+  } catch (e: shell.Closed) {
+    return true
+  } catch (e: shell.TimedOut) {
+    return false
+  }
+}
+
+function drainOneFrame(task: shellTaskState.LocalShellTaskState, mut live: Live): bool uses files, shell, clock {
+  const marker = "\u{1}" + live.nonce + " "
+  while (stopReason(task) == "") {
+    try {
+      const piece = shell.read(live.handle, 100)
+      if (piece.code != -1) { return false }
+      const frame = nextFrame(live.tail + piece.stdout, marker)
+      live.tail = frame.tail
+      if (frame.done) { return true }
+    } catch (e: shell.Closed) {
+      return false
+    } catch (e: shell.TimedOut) {
+      continue
+    }
+  }
+  return false
+}
+
+function start(task: shellTaskState.LocalShellTaskState, options: Options): Live | null uses files, shell, clock, random, secrets {
+  const seed = seeds(options.record)
+  const binary = options.record.path
+  const env = starting(options.record).env
+  const confined = task.confined
+  const handed = subprocessEnv.handedOnSecrets(false)
+  const child = shell.start([binary, ...ENGINE_FLAGS, "-c", ENGINE_LOOP], { cwd: options.folder, env, confine: confined, childOnly: true, session: true, secrets: handed }) catch (e: shell.NotStarted) { return null }
+  let live: Live = { handle: child, nonce: nonce(), tail: "", confined: task.confined, binary }
+  try {
+    shell.write(child, live.nonce + "\n" + (seed == "" ? "" : encodeFrame(seed)))
+  } catch (e: shell.Closed) {
+    shell.stop(child)
+    return null
+  }
+  if (seed != "" && !drainOneFrame(task, live)) {
+    shell.stop(child)
+    return null
+  }
+  return live
+}
+
+function payload(options: Options, command: string): string {
+  const directory = bashProvider.q(options.folder)
+  return options.asked ? `cd -- ${directory} && {\n${CLEAR_OLD_FOLDER}\n${command}\n}` : `cd -- ${directory} || :\n${CLEAR_OLD_FOLDER}\n${command}`
+}
+
+function interrupted(reason: string): Reply {
+  return { code: reason == "timeout" ? 143 : 137, stopped: reason, note: "" }
+}
+
+function ended(task: shellTaskState.LocalShellTaskState, live: Live, code: int, reason: string): Reply uses files, shell {
+  shellProcess.pumped(task.outputFile, live.tail)
+  shell.stop(live.handle)
+  lost(task.seat, reason == "" ? EXITED : reason == "timeout" ? TIMED_OUT : reason == "interrupt" ? INTERRUPTED : STOPPED)
+  if (reason != "") { return interrupted(reason) }
+  return { code, stopped: "", note: "" }
+}
+
+function exchange(task: shellTaskState.LocalShellTaskState, options: Options, mut live: Live): Reply uses files, shell, clock {
+  const id = task.id
+  const command = encodeFrame(payload(options, task.command))
+  const marker = "\u{1}" + live.nonce + " "
+  shellTaskState.running(id, shell.pid(live.handle))
+  const begin = clock.now()
+  try {
+    shell.write(live.handle, command)
+  } catch (e: shell.Closed) {
+    const reply = ended(task, live, 1, stopReason(task))
+    return { ...reply, note: "shell engine write failed: pipe closed" }
+  }
+  while (true) {
+    const stop = stopReason(task)
+    if (stop != "") { return ended(task, live, 137, stop) }
+    const elapsed = clock.now() - begin
+    const left = task.timeout - elapsed
+    if (task.timeout > 0 && left <= 0) { return ended(task, live, 143, "timeout") }
+    try {
+      const seen = shell.read(live.handle, task.timeout == 0 ? 100 : min(left, 100))
+      const frame = nextFrame(live.tail + seen.stdout, marker)
+      live.tail = frame.tail
+      const output = frame.output + seen.stderr
+      if (output != "") {
+        shellProcess.pumped(task.outputFile, output)
+        if (!frame.done) {
+          const size = shellProcess.sized(task.outputFile)
+          const view = shellProcess.sampleFileProgress(task.outputFile, size, shellTaskState.viewOf(id)?.lines ?? 0)
+          if (view != null) { shellTaskState.viewed(id, view) }
+        }
+      }
+      if (frame.done) {
+        if (options.follow && frame.cwd != "") { shellExec.followEngineCwd(task.seat, options.folder, frame.cwd) }
+        if (seen.code != -1) { return ended(task, live, frame.code, "") }
+        put(task.seat, live)
+        return { code: frame.code, stopped: "", note: "" }
+      }
+      if (seen.code != -1) { return ended(task, live, seen.code, stopReason(task)) }
+    } catch (e: shell.TimedOut) {
+      continue
+    } catch (e: shell.Closed) {
+      return ended(task, live, 1, stopReason(task))
+    }
+  }
+}
+
+function execute(task: shellTaskState.LocalShellTaskState, options: Options): Reply uses files, shell, clock, random, secrets {
+  const owner = task.seat
+  const parse = parseCheck(options.record.path, task.command, true)
+  if (parse != "") { return { code: 2, stopped: "", note: parse } }
+  const admission = admitCrewmateSession(task, options.ceiling)
+  if (admission != "") { return { code: 1, stopped: "", note: admission } }
+  let saved = take(owner)
+  let note = ""
+  if (saved != null) {
+    let prior = saved
+    if (prior.binary != options.record.path || prior.confined != task.confined || wasLost(prior)) {
+      if (prior.handle >= 0) { shell.stop(prior.handle) }
+      note = BETWEEN
+      saved = null
+    } else {
+      saved = prior
+    }
+  }
+  const live = saved ?? start(task, options)
+  if (live == null) {
+    lost(owner, "")
+    const stopped = stopReason(task)
+    if (stopped != "") { return interrupted(stopped) }
+    return { code: 1, stopped: "", note: "shell engine failed to start: the shell engine ended during its start" }
+  }
+  let current = live
+  const result = exchange(task, options, current)
+  if (note == "" || result.stopped != "") { return result }
+  return { ...result, note: result.note == "" ? note : note + " " + result.note }
+}
+
+function runEngineCommand(task: shellTaskState.LocalShellTaskState, options: Options): int uses files, shell, clock, random, secrets {
+  enqueue(task.seat, task.id)
+  while (!first(task.seat, task.id) && stopReason(task) == "") { sleepUntilChange(task.id, 100) }
+  const stop = stopReason(task)
+  const inherited = stop == "" ? resetNote(task.seat) : ""
+  const reply = stop == "" ? execute(task, options) : interrupted(stop)
+  const note = inherited == "" || reply.stopped != "" ? reply.note : reply.note == "" ? inherited : inherited + " " + reply.note
+  if (note != "") { shellTaskState.noteEngine(task.id, note) }
+  shellTaskState.settle(task.id, reply.code, reply.stopped, clock.now())
+  leave(task.seat, task.id)
+  return 0
 }

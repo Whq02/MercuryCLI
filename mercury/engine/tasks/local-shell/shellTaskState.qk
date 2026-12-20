@@ -1,6 +1,6 @@
 type LocalShellTaskState = {
   id: string, kind: "bash" | "monitor", command: string, description: string, seat: string, toolUseId: string,
-  launch: shellExec.Launch, confined: bool, outputFile: string, markFile: string,
+  launch: shellExec.Launch, confined: bool, outputFile: string, markFile: string, engineNote?: string,
   status: string, backgrounded: bool, listed: bool, notified: bool,
   startTime: int, endTime: int, code: int,
   timeout: int, capAt: int, stop: string, killedBy: string, pid: int,
@@ -90,6 +90,11 @@ door function glance(id: string): Glance | null {
   return { status: task.status, backgrounded: task.backgrounded, code: task.code, killedBy: task.killedBy, stop: task.stop, capAt: task.capAt, notified: task.notified }
 }
 
+door function noteEngine(id: string, note: string) {
+  const task = tasks.get(id)
+  if (task != null) { tasks.set(id, { ...task, engineNote: note }) }
+}
+
 door function running(id: string, pid: int, child?: int) {
   const task = tasks.get(id)
   if (task != null && task.status == "starting") {
@@ -121,7 +126,7 @@ door function settle(id: string, code: int, killedBy: string, now: int): Glance 
 
 door function background(id: string, capAt: int): bool {
   const task = tasks.get(id)
-  if (task == null || (task.status != "running" && task.status != "starting")) {
+  if (task == null || task.launch.kind == "engine" || (task.status != "running" && task.status != "starting")) {
     return false
   }
   if (task.stop != "") {

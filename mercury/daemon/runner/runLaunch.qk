@@ -103,6 +103,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   const document = commandLine.text(given, "format") == "json"
   structuredIO.openRows(p, input, document)
   const status = turnDriver.drive(p)
+  engineSession.endAll()
   dapActor.reap()
   lspActor.reap()
   if (document) {
@@ -179,6 +180,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
   runnerMethods.bindRunnerMethods(p)
   structuredIO.open(p)
   const status = turnDriver.drive(p)
+  engineSession.endAll()
   dapActor.reap()
   lspActor.reap()
   return status

@@ -1009,7 +1009,7 @@ function start(h: int, command: int, env: int, boxed: int, folder: int): int {
     shut(process + at)
   }
   if (failed != 0) {
-    finish(h, process)
+    finish(h, process, true)
     return failed
   }
   return process
@@ -1301,12 +1301,16 @@ function ended(h: int, process: int, limit: int): int {
   return waited == 0 ? 1 : waited == 258 ? 0 : failure()
 }
 
-function finish(h: int, process: int): int {
+function finish(h: int, process: int, childOnly: bool): int {
   const child = load(process + 16)
   if (child != -1) {
     const cell = rt_heap.alloc(h, 48)
-    while ((syscall(TERMINATE_JOB, load(process + 32), 1, 0, 0, 0, 0) & 0xffffffff) != 0 && (syscall(QUERY_JOB, load(process + 32), 1, cell, 48, 0, 0) & 0xffffffff) != 0 && (load(cell + 40) & 0xffffffff) != 0) {
-      syscall(SLEEP, 1, 0, 0, 0, 0, 0)
+    if (childOnly) {
+      syscall(TERMINATE_PROCESS, child, 1, 0, 0, 0, 0)
+    } else {
+      while ((syscall(TERMINATE_JOB, load(process + 32), 1, 0, 0, 0, 0) & 0xffffffff) != 0 && (syscall(QUERY_JOB, load(process + 32), 1, cell, 48, 0, 0) & 0xffffffff) != 0 && (load(cell + 40) & 0xffffffff) != 0) {
+        syscall(SLEEP, 1, 0, 0, 0, 0, 0)
+      }
     }
     syscall(WAIT, child, -1, 0, 0, 0, 0)
     const known = syscall(GET_EXIT_CODE, child, cell, 0, 0, 0, 0) & 0xffffffff

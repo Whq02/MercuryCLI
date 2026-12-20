@@ -962,7 +962,7 @@ function start(h: int, command: int, env: int, confined: int, folder: int): int 
   store(process + 32, syscall(PIDFD, pid, 0, 0, 0, 0, 0))
   const failed = load(words + 64) < 0 ? load(words + 64) : load(process + 32)
   if (failed < 0) {
-    finish(h, process)
+    finish(h, process, true)
     return failed
   }
   return process
@@ -1340,14 +1340,18 @@ function stopGroup(group: int) {
   }
 }
 
-function finish(h: int, process: int): int {
+function finish(h: int, process: int, childOnly: bool): int {
   const pid = load(process + 16)
   if (pid != 0) {
     if (load(process + 48) >= 0) {
       close(load(process + 48))
       store(process + 48, -1)
     }
-    stopGroup(pid)
+    if (childOnly) {
+      if (pid > 1 && pid <= 0x7fffffff) { signal(h, pid, 9) }
+    } else {
+      stopGroup(pid)
+    }
     forget(h, pid)
     const status = rt_heap.alloc(h, 16)
     retrying(REAP, pid, status, 0, 0)
