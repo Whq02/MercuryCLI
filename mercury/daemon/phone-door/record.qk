@@ -2,6 +2,7 @@ const RECORD = "door.json"
 const LOCK = "host.lock"
 const REVS = "revs.json"
 const REVS_RESERVED_AHEAD = 600000
+const COMPARED_AT_ONCE = 65536
 const APP = "app"
 const APP_PAGE = "index.html"
 const SET_UP_PAGE = "install.html"
@@ -399,10 +400,21 @@ function sameFolder(from: string, copy: string, into: CopyInto, above: string[])
 
 function sameBytes(one: string, other: string): bool uses files {
   try {
-    return files.read(one) == files.read(other)
+    let at = 0
+    while (true) {
+      const held = files.part(one, at, COMPARED_AT_ONCE)
+      if (held != files.part(other, at, COMPARED_AT_ONCE)) {
+        return false
+      }
+      if (held == "") {
+        return true
+      }
+      at += held.length
+    }
   } catch (e: NotFound | Denied) {
     return false
   }
+  return false
 }
 
 function unlockCopy(path: string) uses files {

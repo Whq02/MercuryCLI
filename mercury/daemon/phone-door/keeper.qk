@@ -1,5 +1,39 @@
 type PortKeeper = { by: "nobody" | "another program" | "a program not named" | "this version" | "the version before" | "a daemon of the family", profile: int }
 
+type Look = { port: int, pid: int, keeper: PortKeeper, home: string, askedAt: int }
+
+type Answered = { keeper: PortKeeper, open: bool }
+
+const KEEPER_ANSWERS_WITHIN_MS = 3000
+const UNANSWERED_KEPT_MS = 10000
+const FAMILY_TOLD_WITHIN_MS = 3000
+
+let lastLook: Look | null = null
+
+door function looked(): Look | null {
+  return lastLook
+}
+
+door function lookKept(next: Look | null) {
+  lastLook = next
+}
+
+function daemonPidIn(home: string): int uses files {
+  return wirecore.number(profiles.storedJson(record.joined(record.joined(home, "daemon"), "daemon.json")), "pid")
+}
+
+function told(member: profiles.Member) uses files, shell, network, clock {
+  controlSocket.forMember(member, doorAsk("state"), FAMILY_TOLD_WITHIN_MS)
+}
+
+door function tellTheFamily() uses files, shell, network, clock {
+  for (const member of profiles.familyHomes()) {
+    if (!member.own && !member.offTheList) {
+      jobs.kept(spawn told(member))
+    }
+  }
+}
+
 function keeperMember(): profiles.Member | null uses files, shell {
   const read = record.readDoorRecord(record.familyDoorFolder()) catch {
     return null
@@ -27,21 +61,37 @@ function doorAsk(what: string): Map<string, json.Value> {
   return m
 }
 
-function answerOf(member: profiles.Member): PortKeeper uses files, shell, network, clock {
-  const reply = controlSocket.forMember(member, doorAsk("state"), 3000)
+function answerOf(member: profiles.Member): Answered uses files, shell, network, clock {
+  const reply = controlSocket.forMember(member, doorAsk("state"), KEEPER_ANSWERS_WITHIN_MS)
   if (!reply.ok) {
-    if (reply.code == "EUNKNOWN") return { by: "the version before", profile: member.id }
-    return { by: "a daemon of the family", profile: member.id }
+    return { keeper: { by: reply.code == "EUNKNOWN" ? "the version before" : "a daemon of the family", profile: member.id }, open: false }
   }
-  const family = wirecore.at(reply.fields.get("door") ?? null, "family")
-  if (family != null && family.kind == "bool" && family.bool) return { by: "this version", profile: member.id }
-  return { by: "the version before", profile: member.id }
+  const door = reply.fields.get("door") ?? null
+  const family = wirecore.at(door, "family")
+  const open = wirecore.text(door, "state") == "open"
+  return { keeper: { by: family != null && family.kind == "bool" && family.bool ? "this version" : "the version before", profile: member.id }, open }
 }
 
 function whoKeepsThePort(port: int): PortKeeper uses files, shell, network, clock {
   if (!doorPlace.listensAt(port)) {
+    lookKept(null)
     return { by: "nobody", profile: 0 }
   }
+  const last = looked()
+  const before = last != null && last.port == port && shell.alive(last.pid) ? last : null
+  if (before != null) {
+    if (before.home == "" && !profiles.familyHomes().some(member => daemonPidIn(member.home) == before.pid)) return before.keeper
+    if (before.keeper.by == "a daemon of the family" && clock.now() - before.askedAt < UNANSWERED_KEPT_MS) return before.keeper
+    const member = before.home == "" ? null : profiles.familyHomes().find(row => row.home == before.home) ?? null
+    if (member != null) {
+      const again = answerOf(member)
+      if (again.open || again.keeper.by == "a daemon of the family") {
+        lookKept({ port, pid: before.pid, keeper: again.keeper, home: before.home, askedAt: clock.now() })
+        return again.keeper
+      }
+    }
+  }
+  lookKept(null)
   const pid = otherEnd.listenerOf(port)
   if (pid == null) {
     return { by: "a program not named", profile: 0 }
@@ -52,10 +102,13 @@ function whoKeepsThePort(port: int): PortKeeper uses files, shell, network, cloc
   if (pid == shell.self()) return { by: "this version", profile: profiles.currentProfileId() }
   for (const member of profiles.familyHomes()) {
     if (member.offTheList) continue
-    const dir = record.joined(member.home, "daemon")
-    const state = profiles.storedJson(record.joined(dir, "daemon.json"))
-    if (wirecore.number(state, "pid") == pid) return answerOf(member)
+    if (daemonPidIn(member.home) == pid) {
+      const answered = answerOf(member)
+      lookKept({ port, pid, keeper: answered.keeper, home: member.home, askedAt: clock.now() })
+      return answered.keeper
+    }
   }
+  lookKept({ port, pid, keeper: { by: "another program", profile: 0 }, home: "", askedAt: clock.now() })
   return { by: "another program", profile: 0 }
 }
 
