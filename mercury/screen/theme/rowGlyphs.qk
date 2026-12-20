@@ -1,4 +1,3 @@
-const BULLET_OPERATOR = "\u{2219}"
 const CHANNEL_ARROW = "\u{2190}"
 const DIAMOND_OPEN = "\u{25c7}"
 const FLAG_ICON = "\u{2691}"

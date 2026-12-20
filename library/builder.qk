@@ -111,6 +111,8 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
 function sourceIssue(given: Map<string, string>, host: schema.Target): string {
   const circle = circleMark(given)
   if (circle != "") return circle
+  const dot = middleDot(given)
+  if (dot != "") return dot
   const issue = misplacedPin(given, host)
   if (issue != "") return issue
   return modelCatalogue.check(given, host)
@@ -140,6 +142,37 @@ function circleMark(given: Map<string, string>): string {
       const line = before.split("\n").length
       const column = at - before.lastIndexOf("\n")
       return `${path}:${line}:${column}: a circle is not a mark on this screen: write glyphs.STATE.<state> for a state (done, waiting, held, paused, queued, stopped, failed, parked, stalled, partial, unknown, idle), glyphs.stateMark(state) for a state held in a variable, and glyphs.ORBIT for work in progress`
+    }
+  }
+  return ""
+}
+
+const DOTS = [0xb7, 0x2219, 0x22c5]
+const SCREEN_TEXT = ["mercury/screen/", "mercury/commands/", "mercury/boot/", "mercury/chat.qk"]
+const READS_DOTS = ["mercury/commands/context/contextCommand.qk", "mercury/screen/renderer/terminal-session/widthProbe.qk", "mercury/screen/boot-face/splashCore.qk", "mercury/screen/cockpit-gauges/helmLanesModel.qk"]
+
+function middleDot(given: Map<string, string>): string {
+  let needles: string[] = []
+  for (const point of DOTS) {
+    const hex = point.toString(16)
+    needles.push(String.fromCodePoint(point))
+    for (const digits of [hex, hex.toUpperCase(), `00${hex}`, `00${hex.toUpperCase()}`]) {
+      needles.push(`\\u{${digits}}`)
+    }
+  }
+  for (const [path, text] of given) {
+    if (!path.endsWith(".qk") || !SCREEN_TEXT.some(prefix => path.startsWith(prefix)) || READS_DOTS.includes(path)) {
+      continue
+    }
+    for (const needle of needles) {
+      const at = text.indexOf(needle)
+      if (at < 0) {
+        continue
+      }
+      const before = text.slice(0, at)
+      const line = before.split("\n").length
+      const column = at - before.lastIndexOf("\n")
+      return `${path}:${line}:${column}: a middle dot separates nothing on this screen: write itemGap.GAP between two items, itemGap.join(items) for a list, and nothing at a row's head (the row keeps its indent)`
     }
   }
   return ""
