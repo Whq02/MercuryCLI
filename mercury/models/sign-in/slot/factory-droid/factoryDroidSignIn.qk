@@ -2,7 +2,6 @@ const CLIENT = "client_01HNM792M5G5G1A2THWPXKFMXB"
 const DEVICE_URL = "https://api.workos.com/user_management/authorize/device"
 const TOKEN_URL = "https://api.workos.com/user_management/authenticate"
 const DAY_MS = 86400000
-const VERSION = "1.7.1"
 
 type Seat = { model: slotSignIn.SignInModel, global: string, us: string, eu: string }
 
@@ -37,8 +36,8 @@ function timed(login: slotSignIn.Login, now: int): slotSignIn.Login {
   return { ...login, expiresAtMs: expiry != null && expiry.kind == "int" && expiry.int > 0 ? expiry.int * 1000 : now + DAY_MS }
 }
 
-function identityHeaders(org: string | null): Map<string, string> {
-  let headers: Map<string, string> = { "user-agent": `factory-cli/${VERSION}`, "x-client-version": VERSION, "x-factory-client": "cli", "x-factory-request-surface": "cli_tui" }
+function identityHeaders(org: string | null, version: string): Map<string, string> {
+  let headers: Map<string, string> = { "user-agent": `factory-cli/${version}`, "x-client-version": version, "x-factory-client": "cli", "x-factory-request-surface": "cli_tui" }
   if (org != null) {
     headers.set("x-factory-org-id", org)
   }
@@ -128,7 +127,7 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
   return {
     baseUrl: `${apiOf(login.fields?.get("residency"))}/api/llm/o/v1`,
     dialect: "chat-completions",
-    headers: identityHeaders(login.fields?.get("org") ?? textOf(wirecore.at(claimsOf(login.accessToken), "external_org_id"))),
+    headers: identityHeaders(login.fields?.get("org") ?? textOf(wirecore.at(claimsOf(login.accessToken), "external_org_id")), slotClientRelease.releaseOf("factory-droid", login)),
     models,
     alwaysSend: '{"temperature":1}',
     needsReasoningBack: ["."],

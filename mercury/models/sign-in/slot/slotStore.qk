@@ -240,7 +240,8 @@ function presentLogin(signIn: signInList.SignIn): slotSignIn.Login | null uses f
   if (!signInOn(signIn)) {
     return null
   }
-  return ambientSignIn(signIn)?.login ?? storedSignIn(signIn.id)?.login
+  const login = ambientSignIn(signIn)?.login ?? storedSignIn(signIn.id)?.login
+  return login == null ? null : { ...login, release: slotClientRelease.presentedRelease(signIn.id) }
 }
 
 function signedInWords(signIn: signInList.SignIn, login: slotSignIn.Login, borrowed: bool): string {

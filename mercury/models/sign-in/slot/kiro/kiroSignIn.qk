@@ -301,5 +301,5 @@ function shape(login: slotSignIn.Login, sent: slotSignIn.Sent): slotSignIn.Shape
   if (extra != null) {
     out.set("additionalModelRequestFields", extra)
   }
-  return { body: json.stringify({ kind: "map", map: out }), headers: kiroIdentity.serviceHeadersOn("GenerateAssistantResponse", login.accessToken, system) }
+  return { body: json.stringify({ kind: "map", map: out }), headers: kiroIdentity.serviceHeadersOn("GenerateAssistantResponse", login.accessToken, system, slotClientRelease.releaseOf("kiro", login)) }
 }

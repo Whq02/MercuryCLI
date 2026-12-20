@@ -1,4 +1,4 @@
-type Login = { accessToken: string, refreshToken?: string, expiresAtMs?: int, who?: string, fields?: Map<string, string>, secrets?: Map<string, string> }
+type Login = { accessToken: string, refreshToken?: string, expiresAtMs?: int, who?: string, fields?: Map<string, string>, secrets?: Map<string, string>, release?: string }
 
 type SignInField = { name: string, label: string, hint?: string, secret?: "masked" | "one-time-code", optional?: bool, choices?: string[][], unasked?: string }
 

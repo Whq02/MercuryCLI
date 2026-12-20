@@ -64,7 +64,8 @@ function uuid(): string uses random {
   return out
 }
 
-function usableModels(run: slotSignIn.Run, token: string): UsableModel[] uses network, random fails slotSignIn.Failed | slotSignIn.Stopped {
+function usableModels(run: slotSignIn.Run, token: string, release: string): UsableModel[] uses network, random fails slotSignIn.Failed | slotSignIn.Stopped {
+  cursorIdentity.presentClientVersion(release)
   let headers = cursorIdentity.clientHeaders(token, "application/proto")
   headers.set("x-request-id", uuid())
   const answer = slotIo.fetch(run, "POST", `${cursorIdentity.API}${MODELS_ROUTE}`, headers, "")
@@ -86,5 +87,5 @@ function usableModels(run: slotSignIn.Run, token: string): UsableModel[] uses ne
 }
 
 function list(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.SignInModel[] uses network, random fails slotSignIn.Failed | slotSignIn.Stopped {
-  return usableModels(run, login.accessToken).map(usable => usable.model)
+  return usableModels(run, login.accessToken, slotClientRelease.releaseOf("cursor", login)).map(usable => usable.model)
 }

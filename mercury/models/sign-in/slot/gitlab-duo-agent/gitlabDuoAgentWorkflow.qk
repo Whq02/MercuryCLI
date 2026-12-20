@@ -142,7 +142,6 @@ function duoModels(run: slotSignIn.Run, token: string): slotSignIn.SignInModel[]
 
 const PROJECTS = "per_page=1&min_access_level=30&order_by=last_activity_at&sort=desc"
 const SETTINGS = '{"experiment_features_enabled":true,"ai_settings_attributes":{"duo_agent_platform_enabled":true,"duo_workflow_mcp_enabled":true}}'
-const VERSION = "8.104.0"
 const WORKFLOWS = "/api/v4/ai/duo_workflows"
 
 type Link = { at: route.Origin, headers: Map<string, string> }
@@ -207,7 +206,7 @@ function projectJson(place: Rooted): string {
 
 failure WorkflowRefused { message: string, status: int }
 
-function opened(run: slotSignIn.Run, token: string, place: Rooted, group: string): Link uses network fails slotSignIn.Failed | slotSignIn.Stopped | WorkflowRefused {
+function opened(run: slotSignIn.Run, token: string, place: Rooted, group: string, version: string): Link uses network fails slotSignIn.Failed | slotSignIn.Stopped | WorkflowRefused {
   const answer = change(run, token, "POST", WORKFLOWS + "/direct_access", `{"workflow_definition":"ambient","root_namespace_id":${wirecore.quote(graphId(place.root))}${projectJson(place)}}`)
   if (answer.status < 200 || answer.status >= 300) {
     fail WorkflowRefused { status: answer.status, message: withGroup(refusal(answer, "open GitLab Duo Agent"), group, answer.status) }
@@ -242,8 +241,8 @@ function opened(run: slotSignIn.Run, token: string, place: Rooted, group: string
   }
   headers.set("authorization", `Bearer ${access}`)
   headers.set("x-gitlab-client-type", "node-websocket")
-  headers.set("x-gitlab-language-server-version", VERSION)
-  headers.set("user-agent", `unknown/unknown unknown/unknown gitlab-language-server/${VERSION}`)
+  headers.set("x-gitlab-language-server-version", version)
+  headers.set("user-agent", `unknown/unknown unknown/unknown gitlab-language-server/${version}`)
   headers.set("origin", GITLAB)
   headers.set("x-gitlab-namespace-id", place.root)
   headers.set("x-gitlab-root-namespace-id", place.root)
@@ -284,7 +283,7 @@ function begin(run: slotSignIn.Run, login: slotSignIn.Login, asked: string): Wor
   const token = login.accessToken
   const place = placeOf(run, token)
   const group = settle(run, token, place.root, login.fields?.get("groupSettings") == "yes")
-  const link = opened(run, token, place, group)
+  const link = opened(run, token, place, group, slotClientRelease.releaseOf("gitlab-duo-agent", login))
   const where = place.project == null ? `,"namespace_id":${wirecore.quote(place.root)}` : projectJson(place)
   const answer = change(run, token, "POST", WORKFLOWS + "/workflows", `{"workflow_definition":"ambient","environment":"ide","allow_agent_to_request_user":false,"agent_privileges":[6],"pre_approved_agent_privileges":[6],"requires_duo_cli_enabled":false${where},"goal":""}`)
   if (answer.status < 200 || answer.status >= 300) {
