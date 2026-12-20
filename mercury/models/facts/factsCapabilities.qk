@@ -311,7 +311,7 @@ function pinnedOutputMaximum(model: string): int | null uses files, shell {
 
 function familyOutputTokens(model: string, pins: string[][]): OutputTokens uses files, shell {
   const target = route.pick(model)
-  const m = target == null || target.family != "anthropic" ? "" : modelNames.getCanonicalName(target.model.toLowerCase(), pins)
+  const m = target == null || target.family != "anthropic" ? "" : modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(target.model).toLowerCase(), pins)
   if (m.includes("fable-5") || m == firstPartyIds.CLAUDE_HAIKU_5_5.value || m.includes("sonnet-5") || m.includes("opus-5") || m.includes("opus-4-6") || m.includes("sonnet-4-6")) {
     return statedOutputTokens(128000)
   }
@@ -366,7 +366,7 @@ function modelSupportsThinking(model: string): bool uses files, shell {
 }
 
 function modelSupportsAdaptiveThinking(model: string): bool uses files, shell {
-  const canonical = modelNames.getCanonicalName(model)
+  const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
   if (canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || canonical.includes("sonnet-5") || canonical.includes("opus-5") || canonical.includes("fable-5") || canonical.includes("mythos-5") || canonical.includes("opus-4-6") || canonical.includes("sonnet-4-6")) {
     return true
   }
