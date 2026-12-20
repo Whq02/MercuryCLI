@@ -16,7 +16,6 @@ const CITE_NEEDS: resultText.Pair = { today: "cite requires references, bibtex o
 
 const CITE_OUTPUT_FORMATS: resultText.Pair = { today: "cite output must be md, html or docx", text: "Use \`md\`, \`html\` or \`docx\` for \`cite\` output." }
 
-const DOCUMENT_BROWSER_DISABLED: resultText.Pair = { today: "Browser rendering is disabled (MERCURY_BROWSER=0)", text: "Browser output off (\`MERCURY_BROWSER=0\`)" }
 
 const DOCUMENT_CONVERT_RENDERERS: resultText.Pair = { today: "LibreOffice and pandoc are convert renderers", text: "LibreOffice and pandoc are \`convert\` renderers." }
 

@@ -6,7 +6,6 @@ const UNEXPECTED: resultText.Pair = { today: "The parameter `{name}` was not exp
 
 const INVALID_INPUT: resultText.Pair = { today: "The parameter `{name}` is invalid: Invalid input", text: "Invalid input for parameter `{name}`." }
 
-const DISABLED: resultText.Pair = { today: "the Browser tool is disabled (MERCURY_BROWSER=0)", text: "Browser is off (MERCURY_BROWSER=0)." }
 
 const DOWNLOAD_ONE_OF: resultText.Pair = { today: "download takes one of downloadId, url or selector", text: "For download, use one of downloadId, url or selector." }
 

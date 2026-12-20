@@ -21,7 +21,6 @@ type ToolView = { server: string, tools: connectorTypes.McpToolEntryV1[], omitte
 type Held = {
   token: int,
   session: string,
-  organ: bool,
   cursor: int,
   filter: string,
   filterFocus: bool,
@@ -52,8 +51,8 @@ door function kept(): Held | null {
   return held
 }
 
-function opened(token: int, session: string, organ: bool): Held {
-  return { token, session, organ, cursor: 0, filter: "", filterFocus: false, expanded: "", busy: "", listing: "", signingIn: "", message: "", view: null, toolCursor: 0, toolFilter: "", toolFilterFocus: false, detailScroll: 0 }
+function opened(token: int, session: string): Held {
+  return { token, session, cursor: 0, filter: "", filterFocus: false, expanded: "", busy: "", listing: "", signingIn: "", message: "", view: null, toolCursor: 0, toolFilter: "", toolFilterFocus: false, detailScroll: 0 }
 }
 
 function mcpPopupShapeFor(serverCount: int): commandPopup.CommandPopupShape {
@@ -226,7 +225,7 @@ function rowsOf(h: Held, servers: connectorTypes.McpRosterEntryV1[]): Row[] {
       if (server.type == "connected") {
         rows.push({ server, action: "tools" })
       }
-      if (!(h.organ && server.name == membership.MERCURY_ORGAN_NAME)) {
+      if (server.name != membership.MERCURY_ORGAN_NAME) {
         rows.push({ server, action: server.type == "disabled" ? "enable" : "disable" })
       }
       rows.push({ server, action: "reconnect" })

@@ -32,10 +32,6 @@ const WAIT_CAP_MS = 30000
 
 const FIELD_NAMES = ["op", "tab", "url", "endpoint", "persist", "waitUntil", "selector", "frame", "force", "x", "y", "text", "secretRef", "clear", "enter", "dy", "timeoutMs", "state", "mode", "values", "key", "modifiers", "buildId", "width", "height", "deviceScaleFactor", "emulation", "offset", "limit", "fullPage", "downloadId", "files", "label"]
 
-function browserToolEnabled(): bool uses shell {
-  return flagRegistry.flagEnabled("MERCURY_BROWSER")
-}
-
 function kindOf(v: json.Value): string {
   if (v == null) {
     return "null"

@@ -14,7 +14,6 @@ function securitySection(activeKills: string[]): SubstrateSection uses shell {
   const trustedHint = trustedRaw != "" ? `always-on${itemGap.GAP}trusted: ${trustedRaw}` : "always-on"
   const agentCapPosture = flagRegistry.flagEnv("MERCURY_AGENT_CAP") ?? ""
   const agentCapRejects = agentCapPosture != "" ? capabilityGate.getAgentCapParseRejects() : []
-  const mercuryServer = mercuryServerConfig.isMercuryServerEnabled()
   const skillSelfAuth = !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_SKILL_SELF_AUTH"))
   const agentCapHint = agentCapPosture == "" ? "MERCURY_AGENT_CAP=worker:max-risk=low" : agentCapRejects.length > 0 ? `active${itemGap.GAP}${agentCapRejects.length} unreadable part(s) FAIL CLOSED (max-risk=low): ${truncate.truncateToWidth(agentCapRejects.join(", "), 24)}` : `active: ${truncate.truncateToWidth(agentCapPosture, 40)}`
   return { title: "Security", rows: [
@@ -22,7 +21,7 @@ function securitySection(activeKills: string[]): SubstrateSection uses shell {
     { name: "MCP policy gate", on: mcpPolicyOn, hint: mcpPolicyOn ? mcpPolicyHint : "MERCURY_MCP_MAX_RISK=low|medium" },
     { name: "MCP trust cards", on: true, hint: trustedHint },
     { name: "Capability manifest", on: true, hint: `always-on${itemGap.GAP}ToolSearch` },
-    { name: "In-process MCP server (mercury)", on: mercuryServer, hint: mercuryServer ? `live (opt out =0)${itemGap.GAP}the lease verbs + render_tui` : "MERCURY_COORDINATION_MCP=0 set" },
+    { name: "In-process MCP server (mercury)", on: true, hint: "the lease verbs + render_tui" },
     { name: "Agent-cap posture", on: agentCapPosture != "", hint: agentCapHint },
     { name: "Skill self-auth", on: skillSelfAuth, hint: skillSelfAuth ? "skill-declared allowlists merge (opt out =0)" : "MERCURY_SKILL_SELF_AUTH off \u{2014} skills prompt like any tool" }
   ] }

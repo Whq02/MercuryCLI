@@ -519,7 +519,7 @@ function deadlineLabel(ms: int): string {
 }
 
 function connectTransport(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
-  if (mercuryServerConfig.isMercuryServer(name) && mercuryServerConfig.isMercuryServerEnabled()) {
+  if (mercuryServerConfig.isMercuryServer(name)) {
     keep(mercuryServer.served(name, config))
     return
   }
@@ -871,8 +871,7 @@ function connectRoster() uses files, network, shell, clock, random, secrets, scr
   for (const [name, config] of fenced.survivors) {
     keep(fresh(name, config, membership.isMcpCatalogueMember(name) ? "pending" : "disabled"))
   }
-  const internal = mercuryServerConfig.isMercuryServerEnabled()
-  if (internal) keep(fresh(mercuryServerConfig.MERCURY_SERVER_NAME, mercuryServerConfig.mercuryServerConfig(), "pending"))
+  keep(fresh(mercuryServerConfig.MERCURY_SERVER_NAME, mercuryServerConfig.mercuryServerConfig(), "pending"))
   listedRoster()
   const size = mcpLimits.getMcpServerConnectionBatchSize()
   let batch: Job<int>[] = []
@@ -885,10 +884,8 @@ function connectRoster() uses files, network, shell, clock, random, secrets, scr
     }
   }
   joinConnections(batch)
-  if (internal) {
-    connectToServer(mercuryServerConfig.MERCURY_SERVER_NAME, mercuryServerConfig.mercuryServerConfig())
-    discover(mercuryServerConfig.MERCURY_SERVER_NAME)
-  }
+  connectToServer(mercuryServerConfig.MERCURY_SERVER_NAME, mercuryServerConfig.mercuryServerConfig())
+  discover(mercuryServerConfig.MERCURY_SERVER_NAME)
   watchLists()
   let initial: Map<string, mcpServerRecords.ServerConfig> = new Map()
   for (const row of connections()) {
@@ -900,7 +897,7 @@ function connectRoster() uses files, network, shell, clock, random, secrets, scr
 }
 
 function served(name: string): bool uses shell {
-  return mercuryServerConfig.isMercuryServer(name) && mercuryServerConfig.isMercuryServerEnabled()
+  return mercuryServerConfig.isMercuryServer(name)
 }
 
 function callServed(tool: string, args: json.Value, inputSchema: json.Value, seat: string): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets, screen fails Failed {

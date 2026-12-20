@@ -74,8 +74,8 @@ function resolveMcpConfigs(given: Map<string, string[]>): Refusal | null uses fi
     return { message: `Invalid MCP configuration:\n${parsed.errors.join("\n")}`, code: 2 }
   }
   let dynamic = parsed.servers
-  if (mercuryServerConfig.isMercuryServerEnabled() && dynamic.has(mercuryServerConfig.MERCURY_SERVER_NAME)) {
-    return { message: `The MCP server name '${mercuryServerConfig.MERCURY_SERVER_NAME}' is reserved while Mercury's in-process MCP server is enabled (MERCURY_COORDINATION_MCP).`, code: 1 }
+  if (dynamic.has(mercuryServerConfig.MERCURY_SERVER_NAME)) {
+    return { message: `The MCP server name '${mercuryServerConfig.MERCURY_SERVER_NAME}' is reserved for Mercury's in-process MCP server.`, code: 1 }
   }
   const allowed = serverConfigs.filterMcpServersByPolicy(dynamic)
   const blocked = dynamic.keys().filter(name => !allowed.has(name))

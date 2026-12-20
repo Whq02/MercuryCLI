@@ -291,9 +291,6 @@ function dapLaneRecords(cwd: string): ReadinessRecord[] uses files, shell, clock
 function browserLaneRecord(): ReadinessRecord uses files, shell, clock {
   const label = "browser lane"
   const source = "browser resolver (pin > installed > managed cache)"
-  if (!flagRegistry.flagEnabled("MERCURY_BROWSER")) {
-    return record("lane:browser", "lane", label, "disabled", `${flagAsSet("MERCURY_BROWSER")} \u{2014} Browser tool absent from the catalog`, source)
-  }
   const t0 = clock.now()
   const resolution = browserResolver.resolveBrowser()
   const ok = resolution.ok

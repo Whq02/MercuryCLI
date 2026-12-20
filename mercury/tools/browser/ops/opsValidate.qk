@@ -1,7 +1,4 @@
 function validateBrowserInput(asked: opsSchema.Input): resultText.Pair uses shell {
-  if (!opsSchema.browserToolEnabled()) {
-    return browserValidationResultWords.DISABLED
-  }
   if (asked.op == "download") {
     let given = 0
     for (const value of [asked.downloadId, asked.url, asked.selector]) {

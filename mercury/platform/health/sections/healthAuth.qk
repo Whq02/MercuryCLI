@@ -219,7 +219,7 @@ function webSearchDoor(): healthReport.CheckResult uses files, shell, clock, sec
   }
   let sources: string[] = []
   if (!reads.chromium) {
-    sources.push(opsSchema.browserToolEnabled() ? "Chromium (unavailable)" : "Chromium (off)")
+    sources.push("Chromium (unavailable)")
   }
   for (const source of plan.doors) {
     sources.push(searchDoor.searchDoorLabel(source))

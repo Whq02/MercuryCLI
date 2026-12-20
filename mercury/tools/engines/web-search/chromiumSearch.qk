@@ -55,7 +55,7 @@ function ownerFor(owner: string): string {
 }
 
 function available(): bool uses files, shell {
-  return opsSchema.browserToolEnabled() && browserResolver.resolveBrowser().ok != null
+  return browserResolver.resolveBrowser().ok != null
 }
 
 function refused(engine: Engine): searchContract.SearchOutcome uses clock, random {

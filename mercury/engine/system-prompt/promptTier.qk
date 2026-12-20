@@ -112,9 +112,6 @@ function promptTierOf(model: string | null): PromptTier uses files, shell {
   if (model == null || model.trim() == "" || localPromptProfile.onLocalPromptRoute(model)) {
     return "stock"
   }
-  if (flagRegistry.flagEnabled("MERCURY_LIGHT_PROMPT")) {
-    return "short"
-  }
   const shape = makerShapeOf(model)
   let row = anthropicRow(shape)
   if (row == null) {

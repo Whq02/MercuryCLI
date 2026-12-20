@@ -86,9 +86,8 @@ function configuredNames(): string[] uses files, shell fails Unreadable {
 function mcpGauge(): cockpitTypes.Snapshot<McpData> uses files, shell, clock {
   const runtimeStampedAt = clock.now()
   let byName: Map<string, connectorTypes.McpRosterEntryV1> = new Map()
-  const coordination = mercuryServerConfig.isMercuryServerEnabled()
   for (const c of mcpRoute.rosterOf(focusedConnector.focusedSessionId())) {
-    if (!coordination || !mercuryServerConfig.isMercuryServer(c.name)) {
+    if (!mercuryServerConfig.isMercuryServer(c.name)) {
       byName.set(c.name, c)
     }
   }

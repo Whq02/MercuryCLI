@@ -1,7 +1,7 @@
 const MERCURY_ORGAN_NAME = "mercury"
 
-function isMcpOrgan(name: string): bool uses shell {
-  return name == MERCURY_ORGAN_NAME && flagRegistry.flagEnabled("MERCURY_COORDINATION_MCP")
+function isMcpOrgan(name: string): bool {
+  return name == MERCURY_ORGAN_NAME
 }
 
 function recordMembership(name: string): bool uses files, shell {

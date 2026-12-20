@@ -703,8 +703,8 @@ function addMcpConfig(name: string, config: json.Value, scope: string) uses file
   if (name == "__proto__") {
     fail ConfigFault { message: `Invalid MCP server name "${name}": this name cannot be stored \u{2014} choose another` }
   }
-  if (mercuryServerConfig.isMercuryServerEnabled() && mercuryServerConfig.isMercuryServer(name)) {
-    fail ConfigFault { message: `"${name}" is reserved for Mercury's in-process MCP server (disable with MERCURY_COORDINATION_MCP=0)` }
+  if (mercuryServerConfig.isMercuryServer(name)) {
+    fail ConfigFault { message: `"${name}" is reserved for Mercury's in-process MCP server` }
   }
   if (doesEnterpriseMcpConfigExist()) {
     fail ConfigFault { message: `Cannot add MCP server: the managed MCP configuration file (${configPaths.getEnterpriseMcpFilePath()}) is in force and alone decides which MCP servers exist` }
