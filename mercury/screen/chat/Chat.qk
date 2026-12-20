@@ -798,6 +798,7 @@ function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState u
   if (seat != "") {
     const facts = daemonConnector.modelFacts(seat)
     state.model = facts.effective
+    state.pendingModel = useDisplayedSessionModel.pendingWords(facts.pendingSwitch)
     state.effort = useDisplayedSessionModel.focusedEffortLabelOf(facts, chatting.effort)
   }
   if (!landing) {

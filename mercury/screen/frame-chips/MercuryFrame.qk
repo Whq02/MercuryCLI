@@ -32,7 +32,7 @@ function compact(state: AppStateStore.AppState, columns: int, rows: int): string
     parts.push({ id: "attention", text: `${needs}${itemGap.GAP}${jump}`, priority: 3 })
   }
   if (band == 0) {
-    parts.push({ id: "model", text: glyphs.truncateToWidth(state.model == "" ? "model unreported" : engineModel.renderModelChip(state.model), columns), priority: 2 })
+    parts.push({ id: "model", text: glyphs.truncateToWidth(useDisplayedSessionModel.compactModel(state.model, state.pendingModel), columns), priority: 2 })
     parts.push({ id: "ctx", text: `ctx ${CompactIdentityBand.contextPercentLabel(state.contextUsedPct)}`, priority: 1 })
   }
   const chosen = geometry.shedToFit(parts, columns, itemGap.GAP)
