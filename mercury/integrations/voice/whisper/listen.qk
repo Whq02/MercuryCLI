@@ -1,4 +1,6 @@
 const FLAG = "--transcribe-pcm"
+const DISCARD = "x\n"
+const DISCARDED = "{\"discarded\":true}\n"
 
 let meters: Map<string, int> = new Map()
 
@@ -19,7 +21,7 @@ function release(model: tensor.Model, state: speechnet.State, plan: acoustic.Pla
   tensor.release(model)
 }
 
-type Input = { pending: string, closed: bool }
+type Input = { pending: string, closed: bool, discarded: bool }
 
 function next(mut input: Input): string | null uses screen {
   let newline = input.pending.indexOf("\n")
@@ -31,6 +33,11 @@ function next(mut input: Input): string | null uses screen {
     }
     input.pending += bytes
     newline = input.pending.indexOf("\n")
+  }
+  if (input.pending.startsWith(DISCARD)) {
+    input.pending = input.pending.slice(DISCARD.length)
+    input.discarded = true
+    return null
   }
   let length = 0
   for (let i = 0; i < newline; i += 1) {
@@ -63,10 +70,11 @@ door function prime(model: tensor.Model, state: speechnet.State, blocked: int[])
   }
   system.release(silence)
   if (encoded) { metalDecoder.step(model, state, blocked, 0, 0, model.frames * 2, 1, -1) }
+  tensor.shed()
 }
 
 door function recognize(model: tensor.Model, state: speechnet.State, plan: acoustic.Plan, blocked: int[], framed: bool): recognizer.Result | null uses files, shell, screen, clock fails tensor.ModelFault {
-  let input: Input = { pending: "", closed: false }
+  let input: Input = { pending: "", closed: false, discarded: false }
   let chunks: string[] = []
   let size = 0
   let prepared: recognizer.Prepared | null = null
@@ -75,13 +83,24 @@ door function recognize(model: tensor.Model, state: speechnet.State, plan: acous
   while (true) {
     const piece = framed ? next(input) : screen.keys(60000)
     if (input.closed) { return null }
+    if (input.discarded) {
+      input.discarded = false
+      chunks = []
+      size = 0
+      prepared = null
+      nextWindow = second
+      screen.write(DISCARDED)
+      continue
+    }
     if (piece == null) { break }
     if (piece == "") { continue }
     chunks.push(piece)
     size += piece.length
     if (framed && size >= nextWindow && nextWindow <= model.frames * 2 * 160 * 2) {
       const pcm = chunks.join("")
-      prepared = recognizer.prepare(model, state, plan, blocked, pcm.slice(0, size - size % 2), prepared)
+      const ready = recognizer.prepare(model, state, plan, blocked, pcm.slice(0, size - size % 2), prepared)
+      prepared = ready
+      screen.write(json.stringify({ partial: recognizer.spoken(model, ready.tokens.sequence) }) + "\n")
       nextWindow = (size / second + 1) * second
     }
   }
@@ -120,6 +139,7 @@ function mainOfWorker(args: string[]): int uses files, shell, screen, clock {
     } else {
       screen.write(json.stringify({ text: result.text, timedSegments: result.timedSegments, ms, language: result.language, engine: "whisper" }) + (framed ? "\n" : ""))
     }
+    if (files.system() == "macos") { tensor.shed() }
     if (!framed) { break }
   }
   release(model, state, plan)
