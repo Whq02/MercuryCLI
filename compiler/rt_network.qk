@@ -135,28 +135,62 @@ function choose(h: int, fd: int, pair: int, port: int, end: int, limit: int): in
   }
 }
 
-function connect(h: int, host: int, port: int, limit: int): int {
+function takeDial(h: int, host: int, port: int): int {
   const slot = pending(h)
+  if (slot == 0) return 0
+  if (load(slot + 16) != port || rt_text.compare(load(slot + 8), host) != 0) {
+    drop(h, slot)
+    return 0
+  }
+  rt_share.lose(h, load(slot + 8))
+  store(slot + 8, 0)
+  return slot
+}
+
+function moveDial(h: int, heap: int, host: int, port: int): int {
+  const slot = takeDial(h, host, port)
+  if (slot == 0) return 0
+  const active = load(slot + 32) == 1
+  const size = active ? 88 : 40
+  const own = rt_heap.alloc(heap, size)
+  rt_bytes.copy(own, slot, size)
+  if (active && load(slot + 80) != 0) {
+    const query = load(slot + 80)
+    const copy = rt_heap.alloc(heap, 24)
+    const area = rt_heap.alloc(heap, rt_dns.AREA)
+    rt_bytes.copy(area, load(query + 8), rt_dns.AREA)
+    store(copy, load(query))
+    store(copy + 8, area)
+    store(copy + 16, load(query + 16))
+    store(own + 80, copy)
+  }
+  rt_heap.free(h, slot)
+  return own
+}
+
+function connect(h: int, host: int, port: int, limit: int): int {
+  return connectBy(h, host, port, limit, rt_clock.deadline(h, limit), takeDial(h, host, port))
+}
+
+function connectBy(h: int, host: int, port: int, limit: int, deadline: int, slot: int): int {
+  if (rt_clock.remaining(h, deadline) <= 0) {
+    if (slot != 0) drop(h, slot)
+    return -110
+  }
   if (slot != 0) {
     const fd = load(slot)
-    if (load(slot + 16) == port && rt_text.compare(load(slot + 8), host) == 0) {
-      rt_share.lose(h, load(slot + 8))
-      store(slot + 8, 0)
-      const end = load(slot + 24)
-      if (load(slot + 32) == 1) {
-        const bound = rt_clock.deadline(h, limit)
-        return choose(h, fd, slot + 40, port, end < bound ? end : bound, limit)
-      }
-      if (limit > 1 && rt_clock.remaining(h, end) > 0 && idle(h, fd)) {
-        return fd
-      }
+    const end = load(slot + 24)
+    if (load(slot + 32) == 1) {
+      return choose(h, fd, slot + 40, port, end < deadline ? end : deadline, limit)
+    }
+    if (limit > 1 && rt_clock.remaining(h, end) > 0 && idle(h, fd)) {
+      return fd
     }
     drop(h, slot)
   }
-  const end = rt_clock.deadline(h, limit)
   const other = rt_heap.alloc(h, 48)
-  const fd = start(h, host, port, end, other)
-  return choose(h, fd, other, port, end, limit)
+  const fd = start(h, host, port, deadline, other)
+  return choose(h, fd, other, port, deadline, limit)
 }
 
 function idle(h: int, fd: int): bool {
@@ -164,7 +198,7 @@ function idle(h: int, fd: int): bool {
   return rt_heap.freed(h, probe, rt_os.netRead(h, fd, probe, 1, 1)) == -110
 }
 
-function open(h: int, host: int, port: int, limit: int): int {
+function openLimit(host: int, port: int, limit: int): int {
   const size = load(host + layout.LENGTH)
   if (port < 1 || port > 65535 || size == 0 || rt_bytes.strlen(host + layout.TEXT) != size) {
     return -22
@@ -172,7 +206,12 @@ function open(h: int, host: int, port: int, limit: int): int {
   if (limit < 1) {
     return -110
   }
-  const fd = connect(h, host, port, limit < LONGEST ? limit : LONGEST)
+  return limit < LONGEST ? limit : LONGEST
+}
+
+function open(h: int, host: int, port: int, limit: int): int {
+  const ms = openLimit(host, port, limit)
+  const fd = ms < 0 ? ms : connect(h, host, port, ms)
   return fd < 0 ? fd : rt_handles.open(h, fd)
 }
 

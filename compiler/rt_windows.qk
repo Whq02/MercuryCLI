@@ -2758,7 +2758,15 @@ function startSync(h: int, data: int, entry: int): int {
   return worker == 0 ? -1 : worker + EVENT
 }
 
-function notifySync(_data: int): int {
+function notifySync(data: int): int {
+  if (load(data + rt_job.FILE_INPUT) == rt_job.CONNECT_INPUT) {
+    const heap = load(data + rt_job.PRIVATE_HEAP)
+    const query = load(heap + layout.PENDING_LOOKUP)
+    if (query != 0) {
+      syscall(WAIT, load(query + 96), 0xffffffff, 0, 0, 0, 0)
+      reapLookup(heap)
+    }
+  }
   return 0
 }
 
