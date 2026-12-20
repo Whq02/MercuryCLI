@@ -47,6 +47,9 @@ function controlTempFolder(): string uses files, shell fails ControlFolder {
   if (entry.kind != "folder") {
     fail ControlFolder { words: `Cannot use the control socket folder ${folder}: it must be a real directory, not a link or a file.` }
   }
+  if (files.system() == "windows") {
+    return folder
+  }
   if (entry.owner != shell.uid()) {
     fail ControlFolder { words: `Cannot use the control socket folder ${folder}: it belongs to another user.` }
   }
