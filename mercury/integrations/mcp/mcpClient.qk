@@ -1013,8 +1013,8 @@ function configOf(name: string): mcpServerRecords.ServerConfig | null {
   return found == null ? null : found.config
 }
 
-function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: string, inputSchema: json.Value, seat: string): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets, screen fails Failed | McpSessionExpired | UrlElicitationRequired {
-  const timeoutMs = mcpLimits.toolTimeoutMs()
+function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: string, inputSchema: json.Value, seat: string, limitMs: int | null): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets, screen fails Failed | McpSessionExpired | UrlElicitationRequired {
+  const timeoutMs = limitMs ?? mcpLimits.toolTimeoutMs()
   let params: Map<string, json.Value> = new Map()
   params.set("name", jsonvalue.text(tool))
   params.set("arguments", nullOptionals.withoutNullOptionals(args, inputSchema))
@@ -1088,7 +1088,7 @@ failure McpSessionExpired { serverName: string }
 
 failure UrlElicitationRequired { message: string, error: json.Value }
 
-function callTool(server: string, tool: string, args: json.Value, toolUseId: string, inputSchema: json.Value, seat: string): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets, screen fails Failed {
+function callTool(server: string, tool: string, args: json.Value, toolUseId: string, inputSchema: json.Value, seat: string, limitMs?: int): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets, screen fails Failed {
   const config = configOf(server)
   if (config == null) {
     fail Failed { message: prompts.mcpNotConnected(server) }
@@ -1104,7 +1104,7 @@ function callTool(server: string, tool: string, args: json.Value, toolUseId: str
   while (true) {
     const conn = ensureConnectedClient(server, config)
     try {
-      return callToolOnce(conn, tool, args, toolUseId, inputSchema, seat)
+      return callToolOnce(conn, tool, args, toolUseId, inputSchema, seat, limitMs ?? null)
     } catch (e: McpSessionExpired) {
       clearServerCache(server)
       keep(fresh(server, config, "pending"))
