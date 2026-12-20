@@ -255,7 +255,7 @@ function readTranscriptTailSync(path: string, bytes: int): string uses files {
   return tail
 }
 
-function scanTranscriptLinesBackward(path: string, visit: (line: string) => bool, maxBytes: int) uses files {
+function scanTranscriptLinesBackward(path: string, visit: (line: string) => bool, maxBytes: int) uses files, clock {
   const size = files.stat(path).size catch {
     return
   }

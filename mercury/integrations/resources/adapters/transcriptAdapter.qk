@@ -63,7 +63,7 @@ function append(mut rows: string[], entry: Map<string, json.Value>, zone: localt
   }
 }
 
-function concise(file: string): string[] | null uses files, shell {
+function concise(file: string): string[] | null uses files, shell, clock {
   const zone = localtime.load()
   let rows: string[] = []
   let newline = false
@@ -92,7 +92,7 @@ function agentStatus(file: string, stem: string): string uses files {
   return crewmateTranscriptReader.transcriptEndWords(crewmateTranscriptReader.readCrewmateTranscript(file)?.end)
 }
 
-function resolveTranscript(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult uses files, shell {
+function resolveTranscript(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult uses files, shell, clock {
   if (!projectIntelContracts.projectIntelEnabled()) return resourceContracts.missing("unavailable", "project intelligence is disabled (MERCURY_PROJECT_INTEL=0)")
   const parts = ref.id.split("/")
   const sub = parts[0]

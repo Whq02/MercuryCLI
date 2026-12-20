@@ -195,7 +195,7 @@ function finished(st: FoldState, until?: string): Folded uses clock fails json.B
   return { past, own: st.ownLast, tip, lastId }
 }
 
-function withoutOperatorRewinds(chain: Map<string, json.Value>[]): Map<string, json.Value>[] {
+function withoutOperatorRewinds(chain: Map<string, json.Value>[]): Map<string, json.Value>[] uses clock {
   let excluded: int[] = []
   for (let at = 0; at < chain.length; at += 1) {
     if (rowGraph.typeOf(chain[at]) != "user" || !entryCodec.yes(chain[at].get("isMeta"))) {
@@ -234,7 +234,7 @@ function recall(before: string): transcriptReader.Past uses clock fails json.Bad
   return fold(before).past
 }
 
-function recovery(text: string): dialog.Turn[] fails json.BadJson | json.Mismatch {
+function recovery(text: string): dialog.Turn[] uses clock fails json.BadJson | json.Mismatch {
   let st = freshFold()
   stepAll(st, text)
   let g = rowGraph.build(st.rows, st.order)

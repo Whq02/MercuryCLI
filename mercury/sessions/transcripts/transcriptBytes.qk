@@ -1,6 +1,6 @@
 const REVERSE_CHUNK = 65536
 
-function transcriptLinesInReverse(path: string, start: int, end: int, maxBytes: int, visit: (line: string) => bool): bool uses files fails files.NotFound | files.Denied {
+function transcriptLinesInReverse(path: string, start: int, end: int, maxBytes: int, visit: (line: string) => bool uses clock): bool uses files, clock fails files.NotFound | files.Denied {
   if (end <= start) {
     return false
   }
@@ -36,10 +36,11 @@ function transcriptLinesInReverse(path: string, start: int, end: int, maxBytes: 
 
 const PIECE_BYTES = 262144
 
-function transcriptLineBytes(path: string, start: int, end: int, visit: (line: string) => bool): bool uses files fails files.NotFound | files.Denied {
+function transcriptLineBytes(path: string, start: int, end: int, visit: (line: string) => bool): bool uses files, clock fails files.NotFound | files.Denied {
   let pending = ""
   let from = start
   while (from < end) {
+    if (from > start) clock.sleep(0)
     const to = min(from + PIECE_BYTES, end)
     const chunk = files.part(path, from, to - from)
     if (chunk.length != to - from) {

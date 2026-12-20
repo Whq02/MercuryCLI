@@ -199,9 +199,12 @@ function choose(ordered: Point[]): Choice | null {
   return behindFence ?? chooseBehind(ordered, points, -1)
 }
 
-function electConversationEnd(g: rowGraph.Graph): Elected | null {
+function electConversationEnd(g: rowGraph.Graph): Elected | null uses clock {
   let facts: Point[] = []
+  let walked = 0
   for (const id of rowGraph.inOrder(g)) {
+    walked += 1
+    if (walked % 1024 == 0) clock.sleep(0)
     const row = g.rows.get(id) ?? new Map()
     if (row.get("isSidechain") == null || !entryCodec.yes(row.get("isSidechain"))) {
       facts.push(pointOf(row, rowGraph.positionOf(g, id)))
@@ -211,8 +214,10 @@ function electConversationEnd(g: rowGraph.Graph): Elected | null {
   if (choice == null) {
     return null
   }
+  clock.sleep(0)
   let seen: Map<string, bool> = new Map()
   const path = rowGraph.ancestry(g, choice.end, seen, choice.relinks)
+  clock.sleep(0)
   const rows = rowGraph.decorate(g, path, seen).filter(row => !entryCodec.yes(row.get("isSidechain")))
   return { primary: choice.primary, rows }
 }

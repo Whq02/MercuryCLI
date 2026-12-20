@@ -297,7 +297,7 @@ function lastConversationActivityMs(tail: string, nowMs: int): int | null {
   return clampAcceptedMs(scanTailActivity(tail, nowMs).rawLastUsedMs, nowMs)
 }
 
-function scanBackwardActivitySync(filePath: string, nowMs: int): ActivityScan uses files {
+function scanBackwardActivitySync(filePath: string, nowMs: int): ActivityScan uses files, clock {
   let found: int | null = null
   let recheckAtMs: int | null = null
   transcriptReader.scanTranscriptLinesBackward(filePath, (line: string): bool => {
@@ -315,11 +315,11 @@ function scanBackwardActivitySync(filePath: string, nowMs: int): ActivityScan us
   return { rawLastUsedMs: found, recheckAtMs }
 }
 
-function scanLastConversationActivityMsSync(filePath: string, nowMs: int): int | null uses files {
+function scanLastConversationActivityMsSync(filePath: string, nowMs: int): int | null uses files, clock {
   return clampAcceptedMs(scanBackwardActivitySync(filePath, nowMs).rawLastUsedMs, nowMs)
 }
 
-function resolveLastUsedFromTailOrBackward(filePath: string, fileSize: int, tail: string, nowMs: int): ActivityScan uses files {
+function resolveLastUsedFromTailOrBackward(filePath: string, fileSize: int, tail: string, nowMs: int): ActivityScan uses files, clock {
   const fromTail = scanTailActivity(tail, nowMs)
   if (fromTail.rawLastUsedMs != null) {
     return fromTail
@@ -342,7 +342,7 @@ door function keepLastUsed(filePath: string, held: LastUsed) {
   lastUsedCache.set(filePath, held)
 }
 
-function readSessionLastUsedMsCachedSync(filePath: string, mtimeMs: int, fileSize: int, preReadText: string | null, nowMs: int): int | null uses files {
+function readSessionLastUsedMsCachedSync(filePath: string, mtimeMs: int, fileSize: int, preReadText: string | null, nowMs: int): int | null uses files, clock {
   const held = heldLastUsed(filePath)
   if (held != null && held.mtimeMs == mtimeMs && held.size == fileSize && (held.recheckAtMs == null || nowMs < held.recheckAtMs) && (held.rawLastUsedMs == null || held.rawLastUsedMs <= nowMs + FUTURE_SKEW_GRACE_MS)) {
     return clampAcceptedMs(held.rawLastUsedMs, nowMs)
@@ -418,7 +418,7 @@ function sessionLabelFacts(head: string, tail: string, builtIn: (name: string) =
   }
 }
 
-function readSessionLabelFacts(filePath: string, fileSize: int, builtIn: (name: string) => bool, nowMs: int): SessionLabelFacts uses files {
+function readSessionLabelFacts(filePath: string, fileSize: int, builtIn: (name: string) => bool, nowMs: int): SessionLabelFacts uses files, clock {
   const window = sessionStoragePortable.readHeadAndTail(filePath, fileSize)
   const facts = sessionLabelFacts(window.head, window.tail, builtIn, nowMs)
   if (window.head == "") {
