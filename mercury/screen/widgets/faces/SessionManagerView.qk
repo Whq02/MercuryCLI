@@ -1,6 +1,13 @@
 type OwnSessionStateWords = { glyph: string, state: string, tail: string, parked: bool }
 
+type PruneStage =
+  | { stage: "card", offer: transcriptPruneDoor.PruneOffer, yes: bool }
+  | { stage: "deleting", offer: transcriptPruneDoor.PruneOffer }
+  | { stage: "receipt", receipt: transcriptPruneDoor.PruneReceipt }
+
 type State = {
+  prune?: PruneStage | null,
+  removed?: string[],
   scope: sessionPickerModel.SessionScope,
   loaded: bool,
   pendingMore: int,
@@ -21,6 +28,7 @@ const SWAPPING = "swapping"
 const CARD_WIDTH = 26
 const SWITCH = "switch "
 const PRUNE = "prune"
+const COMMIT_PRUNE = "commit-prune"
 
 function shellInteriorWidth(columns: int): int {
   return max(40, columns - 4)
@@ -79,7 +87,7 @@ function settled(s: State): State {
 }
 
 function listed(s: State, project: sessionPickerModel.Projected, all: sessionPickerModel.Projected, pendingMore: int, readNotice: string | null): State {
-  return settled({ ...s, loaded: true, project, all, pendingMore, readNotice })
+  return settled({ ...s, loaded: true, project: dropping(project, s.removed ?? []), all: dropping(all, s.removed ?? []), pendingMore, readNotice })
 }
 
 function failed(s: State, message: string): State {
@@ -119,8 +127,39 @@ function closed(): Pressed {
   return { state: null, order: "", run: "" }
 }
 
+function dropping(rows: sessionPickerModel.Projected, deleted: string[]): sessionPickerModel.Projected {
+  if (deleted.length == 0) return rows
+  const flat = rows.flat.filter(f => !deleted.includes(f.row.log.sessionId ?? ""))
+  return { ...rows, flat }
+}
+
+function pruned(s: State, receipt: transcriptPruneDoor.PruneReceipt): State {
+  const deleted = (s.removed ?? []).concat(receipt.deletedSessionIds)
+  return settled({ ...s, removed: deleted, prune: { stage: "receipt", receipt }, project: dropping(s.project, deleted), all: dropping(s.all, deleted) })
+}
+
+function pruneKey(s: State, stage: PruneStage, key: keys.Key, typed: string): Pressed {
+  if (stage.stage == "deleting") return kept(s)
+  if (key.name == "escape") return kept({ ...s, prune: null })
+  if (stage.stage == "receipt") {
+    return key.name == "enter" ? kept({ ...s, prune: null }) : kept(s)
+  }
+  if (typed == "n") return kept({ ...s, prune: null })
+  const any = stage.offer.candidates.length > 0
+  if (key.name == "up" || key.name == "down") {
+    return kept({ ...s, prune: { ...stage, yes: any && !stage.yes } })
+  }
+  if (key.name == "enter") {
+    if (!any || !stage.yes) return kept({ ...s, prune: null })
+    return { state: { ...s, prune: { stage: "deleting", offer: stage.offer } }, order: COMMIT_PRUNE, run: "" }
+  }
+  return kept(s)
+}
+
 function press(s: State, key: keys.Key): Pressed {
   const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  const prune = s.prune
+  if (prune != null) return pruneKey(s, prune, key, typed)
   const switching = s.switching
   if (switching != null) {
     if (key.name == "escape" || (switching != SWAPPING && key.name == "left")) {
@@ -178,7 +217,7 @@ function press(s: State, key: keys.Key): Pressed {
 }
 
 function clicked(s: State, index: int): State {
-  if (s.switching != null || index < 0 || index >= shown(s).flat.length) {
+  if (s.prune != null || s.switching != null || index < 0 || index >= shown(s).flat.length) {
     return s
   }
   if (index != s.sel) {
@@ -273,12 +312,51 @@ function listBody(s: State, columns: int, now: int, reducedMotion: bool, t: merc
   return body
 }
 
+function prunePane(prune: PruneStage, now: int, reducedMotion: bool): string[] {
+  if (prune.stage == "deleting") return ["", Spinner.Spinner(now, reducedMotion) + color.paint(" Deleting the named set\u{2026}", mercuryPalette.SECOND)]
+  if (prune.stage == "receipt") {
+    const r = prune.receipt
+    let result = ["", color.bold("pruned", mercuryPalette.IVORY) + color.paint(" \u{b7} the operator's own act", mercuryPalette.FAINT), "", color.paint(`deleted ${r.deleted} transcript${r.deleted == 1 ? "" : "s"} \u{b7} freed ${textFormat.formatFileSize(r.bytesFreed)} \u{b7} ${textFormat.formatRelativeTimeAgo(r.at, now, "short")} \u{b7} by the operator`, mercuryPalette.SECOND)]
+    if (r.failed > 0) result.push(color.paint(`${r.failed} could not be deleted \u{2014} still listed`, mercuryPalette.AMBER))
+    return result
+  }
+  const offer = prune.offer
+  let body = ["", color.bold("prune transcripts", mercuryPalette.AMBER) + color.paint(" \u{b7} the one deleting door \u{2014} nothing is ever deleted automatically", mercuryPalette.FAINT), "", color.paint("scope: ", mercuryPalette.SECOND) + color.paint(offer.scopeLabel, mercuryPalette.IVORY) + color.paint(" older than ", mercuryPalette.SECOND) + color.paint(`${offer.windowDays} days`, mercuryPalette.IVORY)]
+  const count = offer.candidates.length
+  if (count > 0) {
+    const oldest = offer.oldestModified
+    const newest = offer.newestModified
+    const from = oldest == null ? "\u{2014}" : textFormat.formatRelativeTimeAgo(oldest, now, "short")
+    const to = newest == null ? "\u{2014}" : textFormat.formatRelativeTimeAgo(newest, now, "short")
+    body.push(color.paint("would delete: ", mercuryPalette.SECOND) + color.bold(`${count} transcript${count == 1 ? "" : "s"}`, mercuryPalette.AMBER) + color.paint(" \u{b7} total ", mercuryPalette.SECOND) + color.paint(textFormat.formatFileSize(offer.totalBytes), mercuryPalette.IVORY))
+    body.push(color.paint("age range: ", mercuryPalette.SECOND) + color.paint(from, mercuryPalette.IVORY) + color.paint(" \u{2192} ", mercuryPalette.SECOND) + color.paint(to, mercuryPalette.IVORY))
+  } else {
+    body.push(color.paint(`nothing to prune \u{2014} no listed chat is older than ${offer.windowDays} days`, mercuryPalette.FAINT))
+  }
+  body.push("")
+  body.push(color.paint((prune.yes ? "  " : "\u{25b8} ") + "No \u{2014} keep everything", prune.yes ? mercuryPalette.SECOND : mercuryPalette.IVORY) + color.paint(" (default)", mercuryPalette.FAINT))
+  if (count > 0) body.push(color.paint((prune.yes ? "\u{25b8} " : "  ") + "Yes \u{2014} delete exactly this set, for good", prune.yes ? mercuryPalette.AMBER : mercuryPalette.SECOND))
+  body.push("")
+  body.push(color.paint("deletes exactly the set named above \u{b7} asked every time, never remembered", mercuryPalette.FAINT))
+  return body
+}
+
+function pruneFooter(prune: PruneStage): string {
+  if (prune.stage == "deleting") return "deleting the named set\u{2026}"
+  if (prune.stage == "receipt") return "\u{21b5} / esc back to the list"
+  return prune.offer.candidates.length > 0 ? "\u{2191}\u{2193} choose \u{b7} \u{21b5} commit (No is the default) \u{b7} esc / n keep everything" : "\u{21b5} / esc close"
+}
+
 function SessionManagerView(s: State, columns: int, rows: int, isCompact: bool, now: int, reducedMotion: bool): string[] {
   const t = useMercuryTokens.tokens()
   const switching = s.switching
   let footer = ""
   let body: string[] = []
-  if (switching != null && switching != SWAPPING) {
+  const prune = s.prune
+  if (prune != null) {
+    body = prunePane(prune, now, reducedMotion)
+    footer = pruneFooter(prune)
+  } else if (switching != null && switching != SWAPPING) {
     footer = "esc / \u{2190} back"
     body = ["", ...widgetsComponents.EmptyState(switching, "esc / \u{2190} back", "gated", t)]
   } else if (switching != null) {
@@ -290,7 +368,7 @@ function SessionManagerView(s: State, columns: int, rows: int, isCompact: bool, 
     footer = confirming(s) >= 0 ? "\u{21b5} yes, switch \u{b7} esc / n cancel" : navLen > 0 ? `\u{2191}\u{2193} / click browse \u{b7} pgup/pgdn page \u{b7} \u{21b5} switch \u{b7} n new \u{b7} d prune \u{b7} ${scopeHint} \u{b7} esc / \u{2190} close` : `n new \u{b7} d prune \u{b7} ${scopeHint} \u{b7} esc / \u{2190} close`
     body = listBody(s, columns, now, reducedMotion, t)
   }
-  const center: widgetsComponents.Center = { view: "sessions", subtitle: "", footer, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  const center: widgetsComponents.Center = { view: "sessions", subtitle: "", footer, footerWarning: "", captureInput: false, closeKeys: prune == null ? "esc" : prune.stage == "deleting" ? "none" : "esc-arrow", bodyScrolls: false }
   const inner = isCompact ? max(1, columns) : max(1, columns - 4)
   return widgetsComponents.CommandCenter(center, body.map(line => wrap.clip(line, inner, "\u{2026}")), columns, rows, isCompact, t)
 }

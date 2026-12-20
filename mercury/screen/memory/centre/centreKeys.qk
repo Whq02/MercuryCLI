@@ -5,6 +5,12 @@ function typedOf(key: keys.Key): string {
 }
 
 function asked(mut c: MemoryCentreView.Centre, w: MemoryCentreView.Want): MemoryCentreView.Done {
+  switch (w.kind) {
+    case "maintenance": c.note = { kind: "pending", text: "running memory maintenance \u{2026}" }
+    case "intake": c.note = { kind: "pending", text: "taking the existing notes into memory \u{2026}" }
+    case "pin": c.note = { kind: "pending", text: "pinning \u{2014} republishing the front page \u{2026}" }
+    case "unpin": c.note = { kind: "pending", text: "unpinning \u{2014} republishing the front page \u{2026}" }
+  }
   c.wants.push(w)
   return { close: false, load: true }
 }

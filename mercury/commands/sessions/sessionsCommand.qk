@@ -70,7 +70,7 @@ function call(command: commands.Command, args: string): processSlashCommand.Answ
   return "done"
 }
 
-function obey(order: string): processSlashCommand.Answer uses files, shell, screen, clock {
+function obey(order: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
   if (order.startsWith(SessionManagerView.SWITCH)) {
     const log = chat.sessionsTarget(parseInt(order.slice(SessionManagerView.SWITCH.length)) ?? -1)
     if (log == null || (sessionListings.sessionIdOfListing(log) ?? "") == "") {
@@ -80,8 +80,25 @@ function obey(order: string): processSlashCommand.Answer uses files, shell, scre
     chat.hopTo(log.fullPath)
     return "close"
   }
-  if (order == SessionManagerView.PRUNE) {
-    chat.note(cli.notBuilt("d prune", "daemon/switchboard/transcriptPruneDoor"))
+  if (order == SessionManagerView.PRUNE || order == SessionManagerView.COMMIT_PRUNE) {
+    const open = chat.openModal()
+    if (open == null || open.kind != "sessions") return "done"
+    const state = open.sessions
+    if (order == SessionManagerView.PRUNE) {
+      const label = state.scope == "project" ? "this project's listed chats" : "the full history (every project, cleared included)"
+      const listed = SessionManagerView.shown(state).flat.map(f => f.row.log)
+      const offer = transcriptPruneDoor.buildPruneOffer(listed, label, retentionSweep.retentionWindowDays(), focusedConnector.conversationIdHere(), queries.boardHomedSessionIds(), clock.now())
+      chat.modal({ kind: "sessions", sessions: { ...state, prune: { stage: "card", offer, yes: false } } })
+    } else {
+      const prune = state.prune
+      if (prune == null || prune.stage != "deleting") return "done"
+      chat.repaint(clock.now())
+      const receipt = transcriptPruneDoor.operatorPruneTranscripts(prune.offer)
+      const current = chat.openModal()
+      if (current != null && current.kind == "sessions") {
+        chat.modal({ kind: "sessions", sessions: SessionManagerView.pruned(current.sessions, receipt) })
+      }
+    }
   }
   return "done"
 }
