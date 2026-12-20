@@ -55,6 +55,10 @@ function hopIntoBoardSession(sessionId: string): HopOutcome uses files, shell, n
   focusedConnector.landingBegan()
   const outcome = hopIntoBoardSessionLanding(sessionId)
   focusedConnector.landingEnded()
+  const unsaved = writesHome.unsavedHomeLine()
+  if (outcome.ok && unsaved != null && writesHome.toldFirst(sessionId)) {
+    daemonConnector.addDisplayRow(sessionId, { kind: "seat_receipt", content: `\u{25b2} ${unsaved}`, level: "warning", previous: "", applied: "", atMs: clock.now() })
+  }
   return outcome
 }
 

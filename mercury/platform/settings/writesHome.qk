@@ -1,0 +1,99 @@
+const MIRROR_ENTRIES = 20000
+const COPIED_BYTES = 1048576
+const LEFT_BEHIND = ["daemon"]
+const TEMPORARY_PREFIX = "quicksilver-home-"
+
+ring(64) let told: string[] = []
+
+door function toldFirst(session: string): bool {
+  if (told.includes(session)) {
+    return false
+  }
+  told.push(session)
+  return true
+}
+
+function settleWritableHome() uses files, shell, random {
+  const held = settings.writesHome()
+  if (held != null) {
+    syncExit.registerSyncExit(_code => {
+      if (!ownerWatch.isProcessAlive(ownerOf(held))) {
+        folders.remove(held) catch {}
+      }
+    })
+    return
+  }
+  const named = settings.namedHome()
+  if (named == null || writable(named)) {
+    return
+  }
+  const style = filesPath.style()
+  const temporary = paths.join(style, filesPath.tmpdir(), `${TEMPORARY_PREFIX}${shell.self()}-${durablePublish.hex8()}`)
+  try {
+    folders.make(temporary)
+    files.chmod(temporary, 0o700)
+  } catch {
+    return
+  }
+  let left = [MIRROR_ENTRIES]
+  mirror(named, temporary, true, left)
+  shell.setenv(settings.WRITES_HOME, temporary)
+  syncExit.registerSyncExit(_code => {
+    folders.remove(temporary) catch {}
+  })
+}
+
+function ownerOf(temporary: string): int uses files {
+  const name = paths.basename(filesPath.style(), temporary)
+  return name.startsWith(TEMPORARY_PREFIX) ? int(name.slice(TEMPORARY_PREFIX.length).split("-")[0]) ?? 0 : 0
+}
+
+function writable(home: string): bool uses files, shell {
+  try {
+    folders.make(home)
+    const probe = paths.join(filesPath.style(), home, `.write-probe-${shell.self()}`)
+    files.write(probe, "")
+    files.remove(probe)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function mirror(from: string, to: string, top: bool, mut left: int[]) uses files {
+  const style = filesPath.style()
+  const entries = files.list(from) catch {
+    return
+  }
+  for (const entry of entries) {
+    if (top && LEFT_BEHIND.includes(entry.name)) {
+      continue
+    }
+    const source = paths.join(style, from, entry.name)
+    const target = paths.join(style, to, entry.name)
+    try {
+      if (entry.kind == "link") {
+        files.symlink(files.readlink(source), target)
+      } else if (entry.kind == "folder" && left[0] > 0) {
+        left[0] -= 1
+        folders.make(target)
+        files.chmod(target, (files.stat(source).mode & 0o777) | 0o700)
+        mirror(source, target, false, left)
+      } else if (entry.kind == "file" && left[0] > 0 && files.lstat(source).size <= COPIED_BYTES) {
+        left[0] -= 1
+        files.copy(source, target)
+        files.chmod(target, (files.stat(source).mode & 0o777) | 0o600)
+      } else {
+        files.symlink(source, target)
+      }
+    } catch {
+    }
+  }
+}
+
+function unsavedHomeLine(): string | null uses files, shell {
+  if (settings.writesHome() == null) {
+    return null
+  }
+  return `The home ${settings.namedHome() ?? ""} cannot be written, so this session is not saved: it goes on from memory, and what it changes lasts until Mercury closes.`
+}

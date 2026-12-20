@@ -153,6 +153,7 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
     argv = moved.args
   }
   debugLog.noteLaunchArgs(argv)
+  writesHome.settleWritableHome()
   const parsed = commandLine.parse(rootOptions.OPTIONS, commandHelp.names(), argv)
   if (takesOver(parsed, argv)) {
     takeOver.takeOver()
