@@ -5,9 +5,10 @@ type LedgerBasis = "wire-stated" | "same-attempt" | "recorded" | "floor" | "fami
 
 type Grouped = { inputTokens: int, outputTokens: int, cacheReadInputTokens: int, cacheCreationInputTokens: int, webSearchRequests: int, costUSD: float, unpricedTurns: int }
 
-function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: string, basis: LedgerBasis | null, credential: string | null, workload: string | null): float uses files, shell, screen, clock, random, secrets fails modelCost.NotYet {
-  const limits = factsCapabilities.modelLimits(model)
-  const standing: LedgerBasis = credential == "sign-in" ? "recorded" : modelCost.modelPricingBasis(model)
+function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: string, basis: LedgerBasis | null, credential: string | null, workload: string | null, given: modelOverrides.Snapshot | null = null): float uses files, shell, screen, clock, random, secrets fails modelCost.NotYet {
+  const current = given ?? modelOverrides.snapshot()
+  const limits = factsCapabilities.modelLimits(model, current)
+  const standing: LedgerBasis = credential == "sign-in" ? "recorded" : modelCost.modelPricingBasis(model, current)
   const now = clock.now()
   const costInvalid = !modelCost.finite(cost) || cost < 0.0 || !modelCost.finite(processState.getTotalCostUSD() + cost)
   const recordedCost = costInvalid ? 0.0 : cost
@@ -41,11 +42,11 @@ function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: s
   return recordedCost
 }
 
-function pricingModel(requested: string, served: string | null): string uses files, shell, screen, clock, random, secrets {
-  if (served == null || served == "" || served == requested || modelNames.getCanonicalName(served) == modelNames.getCanonicalName(requested)) {
+function pricingModel(requested: string, served: string | null, current: modelOverrides.Snapshot | null): string uses files, shell, screen, clock, random, secrets {
+  if (served == null || served == "" || served == requested || modelNames.getCanonicalName(served, current?.pins) == modelNames.getCanonicalName(requested, current?.pins)) {
     return requested
   }
-  const basis = catch modelCost.modelPricingBasis(served)
+  const basis = catch modelCost.modelPricingBasis(served, current)
   return basis.ok && basis.value == "recorded" ? served : requested
 }
 
@@ -75,11 +76,11 @@ function replyCounted(usage: modelCost.UsageLike): bool {
   return usage.input_tokens + usage.output_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) > 0
 }
 
-function billedPrice(credential: string | null, model: string, usage: modelCost.UsageLike, stated: float | null): modelCost.Priced uses files, shell, screen, clock, random, secrets fails modelCost.NotYet {
+function billedPrice(credential: string | null, model: string, usage: modelCost.UsageLike, stated: float | null, current: modelOverrides.Snapshot | null = null): modelCost.Priced uses files, shell, screen, clock, random, secrets fails modelCost.NotYet {
   if (credential == "sign-in") {
     return { costUSD: 0.0, basis: "recorded" }
   }
-  return modelCost.priceRequest(model, usage, stated)
+  return modelCost.priceRequest(model, usage, stated, current)
 }
 
 type ReplyCharge = { sentOn: string | null, price: dialog.ReplyPrice | null }
@@ -91,16 +92,18 @@ function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, w
     return { sentOn: null, price: null }
   }
   const credential = reply.sentOn ?? null
-  const pricedAs = pricingModel(requested, reply.served)
+  const read = catch modelOverrides.snapshot()
+  const current: modelOverrides.Snapshot | null = read.ok ? read.value : null
+  const pricedAs = pricingModel(requested, reply.served, current)
   const model = routeLaw.declaredRouteOf(pricedAs) == routeLaw.declaredRouteOf(requested) ? pricedAs : requested
-  const price = catch billedPrice(credential, pricedAs, usage, statedCostUSD(told.statedCost ?? ""))
+  const price = catch billedPrice(credential, pricedAs, usage, statedCostUSD(told.statedCost ?? ""), current)
   if (price.ok) {
-    const settled = catch addToTotalSessionCost(price.value.costUSD, usage, model, price.value.basis, credential, workload)
+    const settled = catch addToTotalSessionCost(price.value.costUSD, usage, model, price.value.basis, credential, workload, current)
     if (settled.ok) {
       return { sentOn: credential, price: { costUSD: settled.value, unpriced: price.value.basis == "unpriced" } }
     }
   }
-  addToTotalSessionCost(0.0, usage, model, "unpriced", credential, workload) catch {}
+  addToTotalSessionCost(0.0, usage, model, "unpriced", credential, workload, current) catch {}
   return { sentOn: credential, price: null }
 }
 

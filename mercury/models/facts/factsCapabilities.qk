@@ -335,8 +335,8 @@ function familyOutputTokens(model: string, pins: string[][]): OutputTokens uses 
 
 type ModelLimits = { window: int, output: OutputTokens }
 
-function modelLimits(model: string): ModelLimits uses files, shell {
-  const current = modelOverrides.snapshot()
+function modelLimits(model: string, given: modelOverrides.Snapshot | null = null): ModelLimits uses files, shell {
+  const current = given ?? modelOverrides.snapshot()
   const window = resolveContextWindowWith(model, is1mContextDisabled(), [], current).effectiveWindow
   return { window, output: getModelMaxOutputTokens(model, current) }
 }

@@ -357,19 +357,21 @@ function owned(route: string | null, asked: Asked): ResolvedModelPricing | null 
   return null
 }
 
-function resolveModelPricing(model: string, promptTokens: int | null, startedAtMs: int | null): ResolvedModelPricing uses files, shell, clock, random, screen, secrets fails NotYet {
+function resolveModelPricing(model: string, promptTokens: int | null, startedAtMs: int | null, given: modelOverrides.Snapshot | null = null): ResolvedModelPricing uses files, shell, clock, random, screen, secrets fails NotYet {
   const route = routeLaw.declaredRouteOf(model)
-  const canonical = modelNames.getCanonicalName(pinnedModelIds.resolveOverriddenModel(engineModel.normalizeModelStringForAPI(model)))
+  const current = given ?? modelOverrides.snapshot()
+  const resolved = pinnedModelIds.resolveOverriddenModel(engineModel.normalizeModelStringForAPI(model), current.pins)
+  const canonical = modelNames.getCanonicalName(resolved, current.pins)
   let firstPartyDefault: string | null = null
   if (route == "anthropic" && firstPartyCosts(canonical, promptTokens) == null && builtInModelTable.familyHeadOf(model) == null) {
     const byDefault = firstPartyDefaultSetting()
     if (byDefault != null) {
-      firstPartyDefault = pinnedModelIds.resolveOverriddenModel(engineModel.normalizeModelStringForAPI(byDefault))
+      firstPartyDefault = pinnedModelIds.resolveOverriddenModel(engineModel.normalizeModelStringForAPI(byDefault), current.pins)
     }
   }
   const qwenRegion = route == "qwen" ? qwenAccounts.qwenPricingRegion() : null
   const base = owned(route, { model, promptTokens, startedAtMs, canonical, today: utcDayOf(startedAtMs ?? clock.now()), firstPartyDefault, qwenRegion }) ?? { costs: COST_UNPRICED, basis: "unpriced" }
-  const prices = modelOverrides.operatorModelFacts(model, {})?.prices
+  const prices = modelOverrides.operatorModelFacts(model, {}, current)?.prices
   if (prices == null) {
     return base
   }
@@ -383,8 +385,8 @@ function resolveModelPricing(model: string, promptTokens: int | null, startedAtM
   return { costs, basis: missing != null || (prices.input != null && prices.output != null) ? "recorded" : base.basis }
 }
 
-function modelPricingBasis(model: string): PricingBasis uses files, shell, screen, clock, random, secrets fails NotYet {
-  return resolveModelPricing(model, null, null).basis
+function modelPricingBasis(model: string, given: modelOverrides.Snapshot | null = null): PricingBasis uses files, shell, screen, clock, random, secrets fails NotYet {
+  return resolveModelPricing(model, null, null, given).basis
 }
 
 function finite(value: float): bool {
@@ -395,7 +397,7 @@ function statedChargeUSD(value: float | null): float | null {
   return value != null && finite(value) && value >= 0.0 ? value : null
 }
 
-function priceRequest(resolvedModel: string, usage: UsageLike, stated: float | null): Priced uses files, shell, screen, clock, random, secrets fails NotYet {
+function priceRequest(resolvedModel: string, usage: UsageLike, stated: float | null, given: modelOverrides.Snapshot | null = null): Priced uses files, shell, screen, clock, random, secrets fails NotYet {
   const charge = statedChargeUSD(stated)
   if (charge != null) {
     return { costUSD: charge, basis: "wire-stated" }
@@ -406,14 +408,15 @@ function priceRequest(resolvedModel: string, usage: UsageLike, stated: float | n
   const writes = emptyUsage.usageCount(usage.cache_creation_input_tokens)
   const longWrites = min(writes, emptyUsage.usageCount(usage.cache_creation?.ephemeral_1h_input_tokens))
   const searches = emptyUsage.usageCount(usage.server_tool_use?.web_search_requests)
-  const pricing = resolveModelPricing(resolvedModel, input + reads + writes, usage.request_started_at_ms)
+  const current = given ?? modelOverrides.snapshot()
+  const pricing = resolveModelPricing(resolvedModel, input + reads + writes, usage.request_started_at_ms, current)
   const costs = pricing.costs
   const missing = pricing.missingCache
   const basis: PricingBasis = missing != null && !(missing.read && reads > 0) && !(missing.write && writes > 0) ? "recorded" : pricing.basis
   if (basis != "recorded") {
     processState.setHasUnknownModelCost()
   }
-  const longWritePrice = missing != null && missing.write ? 0.0 : modelOverrides.operatorModelFacts(resolvedModel, {})?.prices?.cacheWrite ?? (costs.longWritePerInput ?? 2.0) * costs.inputTokens
+  const longWritePrice = longWrites == 0 || (missing != null && missing.write) ? 0.0 : modelOverrides.operatorModelFacts(resolvedModel, {}, current)?.prices?.cacheWrite ?? (costs.longWritePerInput ?? 2.0) * costs.inputTokens
   const tokens = input * costs.inputTokens / 1000000.0 + output * costs.outputTokens / 1000000.0 + reads * costs.promptCacheReadTokens / 1000000.0 + (writes - longWrites) * costs.promptCacheWriteTokens / 1000000.0 + longWrites * longWritePrice / 1000000.0
   const multiplier = usage.service_tier == "priority" ? costs.fastMultiplier ?? 1.0 : 1.0
   return { costUSD: tokens * multiplier + searches * costs.webSearchRequests, basis }
