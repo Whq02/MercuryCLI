@@ -505,8 +505,9 @@ function openaiCreditsCarry(credits: openaiLimitState.OpenaiObservedCredits | nu
   return { state: "carries", display: `on credits${itemGap.GAP}${balance.display} left`, compact: `on credits ${balance.compact}`, source, observedAtMs: credits.observedAtMs, freshForMs }
 }
 
-function openaiSubscriptionUsage(): ActiveSourceUsage uses files, shell {
+function openaiSubscriptionUsage(now: int): ActiveSourceUsage uses files, shell {
   const observed = openaiLimitState.openaiObservedUsage()
+  const wall = openaiLimitState.openaiLimitWindow("chatgpt-subscription", now)
   const windows = openaiWindowViews(observed)
   const file = openaiAccounts.readAuthFile()
   const note = openaiUsageState.openaiUsageReaderNote()
@@ -523,7 +524,8 @@ function openaiSubscriptionUsage(): ActiveSourceUsage uses files, shell {
     spend: noSpend(),
     readerNote: note,
     readerNoteCompact: note,
-    absence: windows.length == 0 && openaiLimitState.openaiWindowsRead(observed) ? usageFreshness.NO_WINDOWS_STATED : null
+    absence: windows.length == 0 && openaiLimitState.openaiWindowsRead(observed) ? usageFreshness.NO_WINDOWS_STATED : null,
+    limited: wall.state == "limited" ? { resetsAtMs: wall.resetsAtMs } : null
   }
 }
 
@@ -540,7 +542,7 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
     return anthropicSubscriptionUsage(model)
   }
   if (provider == "openai" && openaiAccounts.subscribed()) {
-    return openaiSubscriptionUsage()
+    return openaiSubscriptionUsage(clock.now())
   }
   if (provider == "xai") {
     return xaiOauth.subscribed() ? providerUsageXai.grokSubscriptionUsage() : providerUsageXai.xaiApiUsage()
