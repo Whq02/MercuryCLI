@@ -104,6 +104,18 @@ function begun(fields: Map<string, json.Value>): string {
   return json.stringify(entryCodec.value(note))
 }
 
+type ReadCursor = { read: Read, line: string, today: bool }
+
+cache(1) let cursors: Map<string, ReadCursor> = new Map()
+
+door function cursorOf(record: string): ReadCursor | null {
+  return cursors.get(record)
+}
+
+door function keepCursor(record: string, cursor: ReadCursor) {
+  cursors.set(record, cursor)
+}
+
 function read(record: string): Read | null uses files, shell, screen, clock, random {
   const text = opened(record)
   if (text == null) {
@@ -114,7 +126,15 @@ function read(record: string): Read | null uses files, shell, screen, clock, ran
   let today = false
   let at = 0
   let damaged = false
-  for (const each of text.split("\n")) {
+  const cursor = cursorOf(record)
+  if (cursor != null && text.startsWith(cursor.read.text)) {
+    read = { ...cursor.read, text }
+    at = cursor.read.text.length
+    if (at == text.length) return read
+    line = cursor.line
+    today = cursor.today
+  }
+  for (const each of text.slice(at).split("\n")) {
     const from = at
     at += each.length + 1
     if (each != "") {
@@ -159,6 +179,9 @@ function read(record: string): Read | null uses files, shell, screen, clock, ran
         }
       }
     }
+  }
+  if (!damaged && text.endsWith("\n")) {
+    keepCursor(record, { read, line, today })
   }
   if (damaged && firstTelling(record)) {
     const decoded = transcriptDecode.decodeTranscriptBuffer(text)

@@ -142,7 +142,7 @@ function turn(target: route.Target, selector: string, allowed: bool, record: str
   factsCapabilities.noteStatedContextWindow(selector)
   const modeNotice = attachmentDrain.modeNoticeParts()
   let request = briefed(selector, note.line)
-  let past = transcriptsFold.recall(before)
+  let past = resumeSnapshot.beforeTurn(record, before)
   past.history = apiPlan.withoutVirtualParts(past.history)
   let session: chat.Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, allowed), rules: operatorRules.block(past.rules), fold: makeRequest.recalled(past, note.turn, record) }
   request.history = past.history
