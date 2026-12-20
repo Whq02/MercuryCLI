@@ -63,7 +63,7 @@ function xcrunFindClangd(): string uses files, shell {
 
 function clangdInstallWords(): string uses files {
   if (files.system() == "macos") {
-    return "xcode-select --install · brew install llvm"
+    return `xcode-select --install${itemGap.GAP}brew install llvm`
   }
   if (files.system() == "windows") {
     return "winget install LLVM.LLVM, then put its bin folder on PATH"

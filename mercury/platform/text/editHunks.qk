@@ -25,7 +25,7 @@ function refusalText(plan: HunkPlan): resultText.Pair {
     const model = o.modelMessage
     parts.push({ today, text: model == null ? today : outcomeText(o.index, o.lines, o.ok, model) })
   }
-  return resultText.compose([lead, hunkResultWords.OUTCOMES, resultText.join(parts, " · "), "."])
+  return resultText.compose([lead, hunkResultWords.OUTCOMES, resultText.join(parts, itemGap.GAP), "."])
 }
 
 function digitsOnly(text: string): bool {

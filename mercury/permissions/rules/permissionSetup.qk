@@ -291,7 +291,7 @@ function sessionPermissionModeSourceWords(source: SessionPermissionModeSource): 
 }
 
 function describeSessionPermissionMode(mode: permissionMode.PermissionMode, source: SessionPermissionModeSource): string {
-  return `${permissionMode.permissionModeTitle(mode)} \u{b7} from ${sessionPermissionModeSourceWords(source)}`
+  return `${permissionMode.permissionModeTitle(mode)}${itemGap.GAP}from ${sessionPermissionModeSourceWords(source)}`
 }
 
 function resolveSessionPermissionMode(permissionModeCli: string | null, dangerouslySkipPermissions: bool, envSovereignArmed: bool, interactive: bool): SessionPermissionModeResolution uses files, shell {

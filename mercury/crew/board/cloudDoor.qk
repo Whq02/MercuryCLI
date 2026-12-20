@@ -476,7 +476,7 @@ function opening(mut b: boardStore.Board, asked: Asked, ids: Ids, now: int, stam
     }
   }
   b.cloud = cloud
-  const joined: boardStore.Post = { clientOpId: `lifecycle:joined:${ids.event}`, kind: "notice", text: `Joined \u{b7} cloud \u{b7} ${asked.target}`, threadId: "", replyTo: "", corrects: "", taskId: "", about: "", mentions: [], relatedTasks: [], files: [], refs: [], lifecycle: { kind: "joined", event: "", result: "" } }
+  const joined: boardStore.Post = { clientOpId: `lifecycle:joined:${ids.event}`, kind: "notice", text: `Joined${itemGap.GAP}cloud${itemGap.GAP}${asked.target}`, threadId: "", replyTo: "", corrects: "", taskId: "", about: "", mentions: [], relatedTasks: [], files: [], refs: [], lifecycle: { kind: "joined", event: "", result: "" } }
   boardStore.posting(b, { agent: asked.agent, name: asked.name }, joined, ids.event, ids.thread, now, stamp, true, asked.lease) catch (e: tools.Refused) {
     return { name: asked.name, team, heldDelay: -1 }
   }

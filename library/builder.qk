@@ -148,8 +148,8 @@ function circleMark(given: Map<string, string>): string {
 }
 
 const DOTS = [0xb7, 0x2219, 0x22c5]
-const SCREEN_TEXT = ["mercury/screen/", "mercury/commands/", "mercury/boot/", "mercury/chat.qk"]
-const READS_DOTS = ["mercury/commands/context/contextCommand.qk", "mercury/screen/renderer/terminal-session/widthProbe.qk", "mercury/screen/boot-face/splashCore.qk", "mercury/screen/cockpit-gauges/helmLanesModel.qk"]
+const MODEL_TEXT = ["mercury/model-text/", "mercury/prompts.qk", "mercury/tools/", "mercury/integrations/resources/", "mercury/integrations/ide/", "mercury/integrations/mcp-shapes/", "mercury/integrations/skills/bundled/mercuryDocsPages.qk", "mercury/sessions/mneme/", "mercury/sessions/walkthrough/", "mercury/engine/attachments/", "mercury/engine/compaction/", "mercury/crew/agent-results/", "mercury/permissions/capability/"]
+const READS_DOTS = ["mercury/commands/context/contextCommand.qk", "mercury/screen/renderer/terminal-session/widthProbe.qk", "mercury/screen/boot-face/splashCore.qk", "mercury/screen/cockpit-gauges/helmLanesModel.qk", "mercury/models/hosting/recipesFile.qk", "mercury/engine/requests/apiErrorPrefix.qk"]
 
 function middleDot(given: Map<string, string>): string {
   let needles: string[] = []
@@ -161,7 +161,7 @@ function middleDot(given: Map<string, string>): string {
     }
   }
   for (const [path, text] of given) {
-    if (!path.endsWith(".qk") || !SCREEN_TEXT.some(prefix => path.startsWith(prefix)) || READS_DOTS.includes(path)) {
+    if (!path.endsWith(".qk") || !path.startsWith("mercury/") || MODEL_TEXT.some(prefix => path.startsWith(prefix)) || READS_DOTS.includes(path)) {
       continue
     }
     for (const needle of needles) {

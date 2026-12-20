@@ -36,9 +36,9 @@ function modelSwitchStdoutText(resolvedDisplay: string, facts: ModelSwitchFacts 
   const model = facts.model
   const lead = words != null && model != null && words != model ? `${words} \u{2192} ${model}` : `Model now: ${resolvedDisplay}`
   const at = facts.at
-  const when = at == null ? "" : ` \u{b7} ${at}`
+  const when = at == null ? "" : `${itemGap.GAP}${at}`
   if (chooseAModel.isChooseAModel(facts.previousModel)) {
-    return `${lead}${when} \u{b7} ${standing}`
+    return `${lead}${when}${itemGap.GAP}${standing}`
   }
-  return `${lead}${when} \u{b7} ${standing} \u{2014} /model ${facts.previousModel} ${replaced ? "switches this session back to" : "switches back to"} ${facts.previousDisplay}`
+  return `${lead}${when}${itemGap.GAP}${standing} \u{2014} /model ${facts.previousModel} ${replaced ? "switches this session back to" : "switches back to"} ${facts.previousDisplay}`
 }

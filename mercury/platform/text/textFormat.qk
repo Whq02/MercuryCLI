@@ -242,5 +242,5 @@ function formatListingMetadata(log: ListingMetadata, nowMs: int): string {
   if (log.endedOnError) {
     parts.push("✕ ended on error")
   }
-  return parts.join(" · ")
+  return parts.join(itemGap.GAP)
 }

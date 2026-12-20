@@ -142,7 +142,7 @@ function failureWords(message: string, root: string): string {
       lines.push(said)
     }
   }
-  const whole = lines.join(" \u{b7} ")
+  const whole = lines.join(itemGap.GAP)
   return payloadContracts.units(whole) <= 300 ? whole : `${headOf(whole, 190)} \u{2026} ${clipTail(lines.length == 0 ? "" : lines[lines.length - 1], 100)}`
 }
 

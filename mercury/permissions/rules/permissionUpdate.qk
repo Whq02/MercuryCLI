@@ -255,5 +255,5 @@ function createEditRuleSuggestion(dirPath: string, destination: permissions.Perm
 }
 
 function logUpdate(kind: string, destination: string, behavior: string, rules: string[]) uses files, shell, clock, random, screen {
-  debugLog.logForDebugging(`permission update ${kind} \u{b7} ${destination} \u{b7} ${behavior} \u{b7} ${rules.length} rule(s): ${rules.join(", ")}`, "debug")
+  debugLog.logForDebugging(`permission update ${kind}${itemGap.GAP}${destination}${itemGap.GAP}${behavior}${itemGap.GAP}${rules.length} rule(s): ${rules.join(", ")}`, "debug")
 }

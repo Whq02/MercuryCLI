@@ -38,7 +38,7 @@ function pauseResumeWords(p: Pause, now: int): string {
 
 function pauseStatusWords(p: Pause, now: int): string {
   const resume = pauseResumeWords(p, now)
-  return p.why == "provider overloaded" ? `paused — ${p.why} · ${resume}` : `paused — ${p.words} · ${resume} · r retries now`
+  return p.why == "provider overloaded" ? `paused — ${p.why}${itemGap.GAP}${resume}` : `paused — ${p.words}${itemGap.GAP}${resume}${itemGap.GAP}r retries now`
 }
 
 function pauseOf(fault: dialog.Fault, model: string, now: int): Pause | null uses files, shell {

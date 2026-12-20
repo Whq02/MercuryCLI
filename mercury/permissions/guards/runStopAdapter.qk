@@ -94,7 +94,7 @@ function mintDeliveryArtifact(owner: string, runId: string, hasChanges: bool) us
   }
   const minted = assembleWalkthrough.createWalkthroughArtifact(owner, processState.getSessionId(), verificationState.computeWorkingTreeDigest(filesCwd.getCwd(""), false))
   if (minted.ok) {
-    runCoordinator.noteRunEvent(owner, { type: "next-action", at: clock.now(), action: `review the delivered walkthrough v${minted.version} (/diff \u{b7} /workbench)` })
+    runCoordinator.noteRunEvent(owner, { type: "next-action", at: clock.now(), action: `review the delivered walkthrough v${minted.version} (/diff${itemGap.GAP}/workbench)` })
     return
   }
   debugLog.logForDebugging(`runStopAdapter: delivered walkthrough could not be saved: ${minted.reason}`, "error")

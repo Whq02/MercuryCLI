@@ -200,5 +200,5 @@ function ingestActivity(input: ActivityInput): AgentActivityV1[] {
 }
 
 function activityLineOf(row: AgentActivityV1, agentLabel: string | null): string {
-  return `${agentLabel == null || agentLabel == "" ? "" : `${agentLabel} \u{b7} `}${row.verb} \u{2192} ${row.objectLabel} \u{2192} ${row.outcomeLabel ?? row.phase}`
+  return `${agentLabel == null || agentLabel == "" ? "" : `${agentLabel}${itemGap.GAP}`}${row.verb} \u{2192} ${row.objectLabel} \u{2192} ${row.outcomeLabel ?? row.phase}`
 }

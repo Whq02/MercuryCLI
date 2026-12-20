@@ -94,7 +94,7 @@ function hiddenCharacterDetailLines(record: HiddenCharacterRecord): string[] {
   if (record.source == "mcp") {
     return [`${path}: ${record.findings.map(f => `${f.class} (${hiddenCodePoints.codePointLabel(f.codePoint)})`).join(", ")}${record.removed ? " \u{2014} removed before the model read it" : ""}`]
   }
-  return record.findings.map(f => `${path} \u{b7} ${hiddenCodePoints.describeHiddenCodePoint(f)}`)
+  return record.findings.map(f => `${path}${itemGap.GAP}${hiddenCodePoints.describeHiddenCodePoint(f)}`)
 }
 
 function recordKey(record: HiddenCharacterRecord): string {

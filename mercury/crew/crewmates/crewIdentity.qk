@@ -387,7 +387,7 @@ function displayLabelsOf(agents: AgentIdentityV1[]): Map<string, string> {
   }
   let out: Map<string, string> = new Map()
   for (const agent of agents) {
-    out.set(agent.agentId, (counts.get(agent.displayName) ?? 0) == 1 ? agent.displayName : `${agent.displayName} \u{b7} ${agent.agentId.slice(3, 7)}`)
+    out.set(agent.agentId, (counts.get(agent.displayName) ?? 0) == 1 ? agent.displayName : `${agent.displayName}${itemGap.GAP}${agent.agentId.slice(3, 7)}`)
   }
   return out
 }

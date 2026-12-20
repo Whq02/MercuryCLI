@@ -64,7 +64,7 @@ function unrecognisedModelWordRefusal(model: string): string | null uses files, 
   if (verdict.kind != "unrecognised" && verdict.kind != "carrier-shaped" && !modelOptions.isProviderDisabled(verdict.route)) {
     return null
   }
-  return `model '${word}' names no model: no provider family declares it. Pass a family word (${modelFamilies.modelFamilyWords().join(" \u{b7} ")}), a first-party alias, an exact id of a listed row, or an engine id (${ENGINE_ID_SHAPES}). mercury://models lists the providers the operator is signed into and the models each reaches. ${modelLookup.MODEL_LOOKUP_LADDER}`
+  return `model '${word}' names no model: no provider family declares it. Pass a family word (${modelFamilies.modelFamilyWords().join(", ")}), a first-party alias, an exact id of a listed row, or an engine id (${ENGINE_ID_SHAPES}). mercury://models lists the providers the operator is signed into and the models each reaches. ${modelLookup.MODEL_LOOKUP_LADDER}`
 }
 
 type Dispatch = { model: string, note?: string }

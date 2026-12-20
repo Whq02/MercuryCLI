@@ -106,11 +106,11 @@ function advisorMinutesWords(minutes: int): string {
 }
 
 function advisorFirstLine(origin: AdvisorOrigin): string {
-  return `${origin.model} \u{b7} ${advisorMinutesWords(origin.minutes)}`
+  return `${origin.model}${itemGap.GAP}${advisorMinutesWords(origin.minutes)}`
 }
 
 function advisorPlate(origin: AdvisorOrigin): string {
-  return `[advisor] \u{b7} ${advisorFirstLine(origin)}`
+  return `[advisor]${itemGap.GAP}${advisorFirstLine(origin)}`
 }
 
 function advisorOriginOf(origin: json.Value): AdvisorOrigin | null {
@@ -175,16 +175,16 @@ function saturnPlate(origin: SaturnOrigin): string {
   const name = (origin.title ?? "").trim()
   const id = origin.scheduleId ?? ""
   const title = name != "" ? name : id == "" ? "schedule" : `schedule ${id}`
-  let plate = wake ? "[Saturn] · self-paced wake" : `[Saturn] · ${title}`
+  let plate = wake ? `[Saturn]${itemGap.GAP}self-paced wake` : `[Saturn]${itemGap.GAP}${title}`
   const spelling = origin.spelling ?? ""
   if (spelling != "") {
     const cadence = wake ? cadenceWords(wakeDelayOfSpelling(spelling) ?? 0) : ""
     const lower = spelling.length > 1 && spelling[1] == spelling[1].toLowerCase()
     const words = lower ? spelling.slice(0, 1).toLowerCase() + spelling.slice(1) : spelling
-    plate += ` · ${cadence != "" ? cadence : words}`
+    plate += `${itemGap.GAP}${cadence != "" ? cadence : words}`
   }
   const reason = regex.replace(sessionScheduleBridge.NEWLINES, origin.reason ?? "", " ").trim()
-  if (wake && reason != "") plate += ` · reason: ${reason}`
+  if (wake && reason != "") plate += `${itemGap.GAP}reason: ${reason}`
   return plate
 }
 
@@ -320,7 +320,7 @@ function foldedSummary(run: TaskNotice[], queued: bool): string {
     parts.push(`${stopped.length} stopped`)
   }
   const named = [...failed, ...stopped].map(n => titleOf(n.detail))
-  return parts.join(" \u{b7} ") + (named.length > 0 ? ` \u{2014} ${named.join(", ")}` : "")
+  return parts.join(itemGap.GAP) + (named.length > 0 ? ` \u{2014} ${named.join(", ")}` : "")
 }
 
 function foldedBlock(run: TaskNotice[], queued: bool): TaskNotice {
@@ -342,8 +342,8 @@ function foldedSummaryRuns(summary: string): FoldedRun[] {
   const cut = summary.indexOf(" \u{2014} ")
   const head = cut < 0 ? summary : summary.slice(0, cut)
   let runs: FoldedRun[] = []
-  for (const piece of head.split(" \u{b7} ")) {
-    const glue = runs.length == 0 ? "" : " \u{b7} "
+  for (const piece of head.split(itemGap.GAP)) {
+    const glue = runs.length == 0 ? "" : itemGap.GAP
     const word = piece.slice(piece.indexOf(" ") + 1)
     const status = word == "done" || word == "completed" ? "completed" : word == "failed" ? "failed" : word == "stopped" ? "killed" : ""
     if (piece.endsWith(" completed")) {

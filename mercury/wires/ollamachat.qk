@@ -38,7 +38,7 @@ function reasoningOnly(s: Stream): bool {
 function dumpLine(model: string, s: Stream, ended: string): string {
   const shape = s.shape
   const kept = shape.head.replaceAll("\r\n", "\u{21b5}").replaceAll("\n", "\u{21b5}")
-  return `[compat:local] /api/chat stream from ${model}: ${shape.rows} rows \u{b7} thinking ${shape.thinking} chars \u{b7} content ${shape.content} chars \u{b7} tool calls ${s.calls} \u{b7} done_reason ${shape.reason} \u{b7} ${reasoningOnly(s) ? "reasoning-only" : "reply"} \u{b7} ended ${ended} \u{b7} head (first ${units(kept)} of ${shape.total} chars): ${kept}`
+  return `[compat:local] /api/chat stream from ${model}: ${shape.rows} rows, thinking ${shape.thinking} chars, content ${shape.content} chars, tool calls ${s.calls}, done_reason ${shape.reason}, ${reasoningOnly(s) ? "reasoning-only" : "reply"}, ended ${ended}, head (first ${units(kept)} of ${shape.total} chars): ${kept}`
 }
 
 type Stream = { shape: Shape, blocks: Block[], served: string, calls: int, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }

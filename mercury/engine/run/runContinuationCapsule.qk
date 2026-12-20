@@ -23,7 +23,7 @@ function buildRunContinuationCapsule(owner: string, recallPaths: string[]): stri
   let lines: string[] = []
   lines.push("## Active run (deterministic \u{2014} from the run kernel, not summarized)")
   lines.push(`Objective: ${snap.objective}`)
-  lines.push(`Lifecycle: ${snap.lifecycle} \u{00b7} phase ${snap.phase} (${snap.phaseReason})`)
+  lines.push(`Lifecycle: ${snap.lifecycle}${itemGap.GAP}phase ${snap.phase} (${snap.phaseReason})`)
   const open = runKernel.openDeliverables(snap)
   const done = snap.deliverables.filter(d => d.state == "done")
   if (open.length > 0) {

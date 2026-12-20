@@ -20,7 +20,7 @@ function promptLayerSet(): PromptLayerSet uses shell fails PromptLayers {
   if (raw is PromptLayerSet) {
     return raw
   }
-  fail PromptLayers { message: `MERCURY_PROMPT_LAYERS=${raw} names no layer set (stock · replace · whole)` }
+  fail PromptLayers { message: `MERCURY_PROMPT_LAYERS=${raw} names no layer set (stock, replace or whole)` }
 }
 
 function promptReplacementText(): string uses files, shell fails PromptLayers {

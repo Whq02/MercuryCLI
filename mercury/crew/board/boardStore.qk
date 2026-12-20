@@ -940,7 +940,7 @@ function packetText(e: Event): string {
   }
   if (e.authorRole == "cloud") {
     const target = e.target ?? ""
-    const header = crewFrames.proseForCaller(`[${e.authorName == "" ? e.agent : e.authorName}] ${target == "" ? "[cloud \u{b7} outside this computer]" : `[cloud \u{b7} ${target} \u{b7} outside this computer]`}${e.team == "" ? "" : ` [${e.team}]`} [${e.post.kind}]:`)
+    const header = crewFrames.proseForCaller(`[${e.authorName == "" ? e.agent : e.authorName}] ${target == "" ? `[cloud${itemGap.GAP}outside this computer]` : `[cloud${itemGap.GAP}${target}${itemGap.GAP}outside this computer]`}${e.team == "" ? "" : ` [${e.team}]`} [${e.post.kind}]:`)
     const quoted = regex.replace(LINE_ENDS, crewFrames.proseForCaller(text), "\n").split("\n").map(line => line == "" ? "\u{2502}" : `\u{2502} ${line}`).join("\n")
     return `${envelope}\n${header}\n${quoted}`
   }
@@ -977,7 +977,7 @@ function boundaryOf(b: Board, agent: string, seen: string[], pending: int[]): Bo
     for (const seat of seatsOf(b)) {
       if (seat.wait != null) {
         waits.push({ seat: seat.name, event: waitWords(seat.wait.predicate) })
-        words.push(crewFrames.proseForCaller(`${seat.name} \u{b7} waiting on ${waitWords(seat.wait.predicate)}`))
+        words.push(crewFrames.proseForCaller(`${seat.name}${itemGap.GAP}waiting on ${waitWords(seat.wait.predicate)}`))
       }
     }
     const id = `waits:${hash.sha256Hex(json.stringify(waits))}`

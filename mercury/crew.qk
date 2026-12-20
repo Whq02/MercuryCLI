@@ -763,7 +763,7 @@ function switched(name: string, on: callModelRouter.Opened, wanted: string) {
   }
   const shown = brief(engineModel.renderModelName(on.selector))
   if (busy(name)) {
-    chat.crewed(change(name, { next: on.label == "" ? shown : `${shown} \u{b7} ${on.label}` }))
+    chat.crewed(change(name, { next: on.label == "" ? shown : `${shown}${itemGap.GAP}${on.label}` }))
   } else {
     chat.crewed(change(name, { model: shown, effort: on.label, selector: on.selector }))
   }
