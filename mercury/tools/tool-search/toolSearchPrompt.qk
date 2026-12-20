@@ -1,6 +1,7 @@
 const ECONOMY_DEFERRED = ["Crewmate", "Skill", "Test", "LspRead", "AstSearch"]
 const LOCAL_CORE = ["Bash", "PowerShell", "Read", "Edit", "Write", "Glob", "Grep", "ToolSearch", "StructuredOutput"]
-const ANNOUNCED_WITH_PURPOSE = ["Crewmate", "Skill", "Test", "LspRead", "AstSearch", "Eval", "ChangeSet"]
+const ANNOUNCED_WITH_PURPOSE = ["Crewmate", "Eval", "ChangeSet"]
+const NAME_SAYS_NOT = ["Checkpoint", "Computer", "Correct", "CrewBoard", "Crewmate", "Document", "Eval", "ChangeSet", "Inspect", "JevEval", "Journey", "Launch", "Monitor", "Recall", "RecordConvention", "Reflect", "Retain", "Rewind", "Service", "Structure", "Transaction"]
 const ANNOUNCEMENT_LINE_HINT_LIMIT = 100
 
 function isMcpToolLike(t: tool.Tool): bool {
@@ -68,7 +69,7 @@ function isDeferredToolFor(t: tool.Tool, model: string): bool uses files, shell,
 
 function formatDeferredToolLine(t: tool.Tool, unattended: bool, model: string): string uses shell {
   const hint = collapsed(t.searchHint?.text ?? "")
-  if (hint == "" || ((unattended || localPromptProfile.localPromptProfileApplies(model)) && !ANNOUNCED_WITH_PURPOSE.includes(t.name))) {
+  if (hint == "" || !NAME_SAYS_NOT.includes(t.name) || ((unattended || localPromptProfile.localPromptProfileApplies(model)) && !ANNOUNCED_WITH_PURPOSE.includes(t.name))) {
     return t.name
   }
   if (hint.length <= ANNOUNCEMENT_LINE_HINT_LIMIT) {
