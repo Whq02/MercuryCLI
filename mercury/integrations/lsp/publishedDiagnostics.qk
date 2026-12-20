@@ -24,7 +24,7 @@ function openOn(w: lspServerManager.World, i: int): string[] {
   let uris: string[] = []
   for (const [uri, perDoc] of w.documents) {
     const doc = perDoc.get(name) ?? null
-    if (doc != null && doc.openGeneration == w.servers[i].generation) {
+    if (doc != null && doc.openGeneration == w.servers[i].generation && !doc.quiet) {
       uris.push(uri)
     }
   }
