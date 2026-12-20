@@ -103,23 +103,24 @@ door function xaiApiUsage(): providerUsage.ActiveSourceUsage uses shell, secrets
   const base = providerUsage.keyUsage("xai")
   const management = xaiAccounts.resolveXaiManagementApiKey()
   if (management == null) {
-    return { ...base, credits: { state: "unreported", reason: xaiUsageState.XAI_MANAGEMENT_KEY_HINT, compact: "needs management" } }
+    return { ...base, credits: { state: "unreported", reason: "not read \u{2014} a management key unlocks the team balance", compact: "needs management key" }, absence: xaiUsageState.XAI_MANAGEMENT_KEY_HINT }
   }
   const read = xaiUsageState.observedTeam(xaiUsageState.teamKey(api.key, management.key))
   const usage = read.usage
   if (usage == null) {
     const failure = read.failure
     if (failure == null) {
-      return { ...base, credits: { state: "unreported", reason: "not read yet \u{2014} /usage samples the Management API", compact: "not read" } }
+      return { ...base, credits: { state: "unreported", reason: "not read yet \u{2014} /usage samples the Management API", compact: "not read" }, absence: null }
     }
     const words = xaiUsageState.xaiUsageFailureWords(failure)
-    return { ...base, credits: { state: "unreported", reason: "not read \u{2014} see the usage reader note", compact: "not read" }, readerNote: words, readerNoteCompact: words }
+    return { ...base, credits: { state: "unreported", reason: "not read \u{2014} see the usage reader note", compact: "not read" }, absence: null, readerNote: words, readerNoteCompact: words }
   }
   const partial = usage.partial ? "usage query returned only part of the results \u{2014} this is not a spending-limit signal" : null
   return {
     ...base,
     credits: providerUsageShared.polledBalanceCredits(`USD ${spendSpelling.fixed(usage.prepaidBalanceUsd, 2)} prepaid`, usage.observedAtMs),
     figures: teamFigures(usage),
+    absence: null,
     readerNote: partial,
     readerNoteCompact: partial
   }
