@@ -435,7 +435,7 @@ type Missing = { debuggerMissing: string, remedy: string }
 
 type RunnerDebugPlan = { runner: string, adapterKey: string, program: string, args: string[], cwd: string, stop: testDebugPlans.TestStop | null, note: string, launchExtras: Map<string, json.Value> | null }
 
-const DEBUGGER_WORDS: Map<string, string> = { python: "Python debugger (debugpy)", js: "js-debug adapter", go: "Go debugger (dlv)", lldb: "native debugger (lldb-dap or gdb 14+)", gdb: "native debugger (lldb-dap or gdb 14+)" }
+const DEBUGGER_WORDS: Map<string, string> = { python: "Python debugger (debugpy)", js: "js-debug adapter", go: "Go debugger (dlv)", lldb: "native debugger (CodeLLDB)" }
 
 const DEBUG_SPLIT = " \u{2014} "
 

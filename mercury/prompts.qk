@@ -1412,9 +1412,6 @@ const DAP_FLUTTER_HINT = "install the Flutter SDK (docs.flutter.dev/install) —
 const DAP_FLUTTER_SHIPS = "flutter debug-adapter ships with the Flutter SDK (docs.flutter.dev/install)"
 const DAP_FUNCTION_BREAKPOINTS_CLEARED = "function breakpoints cleared on every session of the tree (a later child session inherits none)"
 const DAP_FUNCTION_BREAKPOINTS_NEEDS = "functionBreakpoints needs functions (empty array clears the set)"
-const DAP_GDB_HANGS = "gdb --version timed out after 5s — the binary hangs; check the install"
-const DAP_GDB_HINT = "install gdb 14+ (the first release with the native -i=dap interpreter)"
-const DAP_GDB_HINT_WINDOWS = "install gdb 14+ from MSYS2 (pacman -S mingw-w64-ucrt-x86_64-gdb) — the first release with the native -i=dap interpreter"
 const DAP_GO_HINT = "go install github.com/go-delve/delve/cmd/dlv@latest"
 const DAP_INSTRUCTION_BREAKPOINTS_CLEARED = "instruction breakpoints cleared"
 const DAP_INSTRUCTION_BREAKPOINTS_NEEDS = "instructionBreakpoints needs instructionBreakpoints (empty array clears the set)"
@@ -1422,16 +1419,12 @@ const DAP_JS_DORMANT = "point MERCURY_JS_DEBUG_DAP at dapDebugServer.js, or unpa
 const DAP_JS_USER_DIR = "the ~/.js-debug unpack"
 const DAP_KOTLIN_HINT = "download the kotlin-debug-adapter release (github.com/fwcd/kotlin-debug-adapter/releases) and put its bin directory on PATH"
 const DAP_LAUNCH_NEEDS_PROGRAM = "launch needs program"
-const DAP_LLDB_HINT_MACOS = "install the Xcode CommandLineTools (xcode-select --install) — they ship lldb-dap; older toolchains name it lldb-vscode"
-const DAP_LLDB_HINT_WINDOWS = "install LLVM for Windows (winget install LLVM.LLVM, or the llvm.org installer) — its bin directory ships lldb-dap.exe (LLVM 18+); put it on PATH — or gdb 14+ from MSYS2 (pacman -S mingw-w64-ucrt-x86_64-gdb) for -i=dap"
-const DAP_LLDB_HINT_LINUX = "install lldb from your distribution (apt install lldb · dnf install lldb) — the package ships lldb-dap (older releases name it lldb-vscode) — or gdb 14+ for -i=dap"
 const DAP_NETCOREDBG_MACOS = "brew install netcoredbg (or the Samsung/netcoredbg releases)"
 const DAP_NETCOREDBG_OTHER = "download netcoredbg from github.com/Samsung/netcoredbg/releases (the Windows and Linux archives ship the netcoredbg binary) and put it on PATH"
 const DAP_NEVER_INITIALIZED = "adapter never sent initialized (10s)"
 const DAP_NO_BUFFERED_OUTPUT = "(no buffered output)"
 const DAP_NO_COMPLETIONS = "(no completions)"
 const DAP_NO_FRAMES = "(no frames)"
-const DAP_NO_GDB = "no gdb on PATH"
 const DAP_NO_INSTRUCTIONS = "(no instructions returned)"
 const DAP_NO_LOADED_SOURCES = "(no loaded sources reported)"
 const DAP_NO_MODULES = "(no modules reported)"
@@ -1498,9 +1491,6 @@ function dapElixirOther(file: string): string { return `unpack the elixir-ls rel
 function dapEnvTableInvalid(detail: string): string { return `MERCURY_DAP_ADAPTERS is not valid JSON (${detail}), so the adapters it names are not used — fix or unset it` }
 function dapEvaluateNeedsStop(state: string): string { return `evaluate needs a stopped frame: the debuggee is ${state} and no frameId was given — ${state == "running" ? "op:\"pause\" first, or give frameId from op:\"stack\"" : "op:\"launch\" again"}` }
 function dapExceptionFilters(lines: string): string { return `available exception filters:\n${lines}\n\nRe-run with filters: ["<id>", …] to arm (empty array disarms all).` }
-function dapGdbHint(version: string, least: int): string { return `gdb ${version} -i=dap (native DAP floor: gdb ${least}+)` }
-function dapGdbTooOld(version: string, least: int): string { return `gdb ${version} predates the DAP interpreter — gdb ${least}+ provides -i=dap` }
-function dapGdbUnparseable(first: string): string { return `gdb --version unparseable: ${first}` }
 function dapJsDebugVia(label: string, path: string): string { return `js-debug via ${label}: ${path}` }
 function jsonParseFault(at: int): string { return `Unexpected token in JSON at position ${at}` }
 function dapLaunchFailed(message: string, hint: string, tail: string): string { return `${message}${hint != "" ? ` (${hint})` : ""}${tail != "" ? `\nadapter/debuggee output:\n${tail}` : ""}` }
@@ -1508,7 +1498,6 @@ function dapListenerClosed(host: string, port: int): string { return `the progra
 function dapListenerNeverInitialized(host: string, port: int): string { return `the program listening at ${host}:${port} never sent initialized (10s) — is it a debugpy --listen socket?` }
 function dapListenerRefused(host: string, port: int, refused: string, adapterKey: string): string { const where = `${host}:${port}`; return `nothing is listening at ${where} (${refused}) — ${adapterKey == "python" ? `start the program with its listener first — python -m debugpy --listen ${where} --wait-for-client <script> — then attach again` : `start the program with its debug listener on ${where} first, then attach again`}` }
 function dapListenerSilentInitialize(host: string, port: int, ms: int): string { return `the program listening at ${host}:${port} did not answer initialize within ${ms}ms — is it a debugpy --listen socket?` }
-function dapLldbDapVia(source: string, path: string): string { return `lldb-dap via ${source == "xcrun" ? "the darwin toolchain (xcrun -f lldb-dap)" : "PATH"}: ${path}` }
 function dapNeverOpened(host: string, port: int, ms: int): string { return `adapter never opened ${host}:${port} within ${ms}ms` }
 function dapNoAnswerFrom(host: string, port: int, ms: int): string { return `no answer from ${host}:${port} within ${ms}ms` }
 function dapNoExceptionFilters(key: string): string { return `adapter '${key}' advertises no exception filters` }

@@ -1,4 +1,3 @@
-const GDB_DAP_MIN_MAJOR = 14
 const XDEBUG_MODULE = regex.compile("^xdebug\\s*$", "im")
 const BASH_VERSION = regex.compile("version (\\d+)\\.", "")
 const PROBE_TIMEOUT_MS = 8000
@@ -23,17 +22,12 @@ type Adapter = {
 
 type Table = { rows: Map<string, Adapter>, errors: string[] }
 
-type Gdb = { viable: bool, version: string, reason: string }
-
 type ProbeMemo = { key: string, verdict: string }
 
 type Python = { ok: bool, command: string, args: string[], debuggee: string, hint: string, reason: string, remedy: string }
 
 type PycacheKey = { full: string, usedAt: int }
 
-let xcrunLldb: string | null = null
-let gdbMemo: Gdb | null = null
-let gdbKey = ""
 let pythonMemo: Python | null = null
 let pythonKey = ""
 let pythonAt = 0
@@ -49,82 +43,9 @@ function find(name: string): string uses files, shell {
   return which.whichSync(name) ?? ""
 }
 
-door function lldbPath(): string | null {
-  return xcrunLldb
-}
-
-door function keepLldb(path: string): string {
-  xcrunLldb = path
-  return path
-}
-
-function lldbDap(): string uses files, shell {
-  const onPath = find("lldb-dap")
-  if (onPath != "" || files.system() != "macos") {
-    return onPath
-  }
-  const memo = lldbPath()
-  if (memo != null) {
-    return memo
-  }
-  try {
-    const out = shell.run(["xcrun", "-f", "lldb-dap"], 5000)
-    const found = out.stdout.trim()
-    if (out.code == 0 && found != "") {
-      files.stat(found)
-      return keepLldb(found)
-    }
-  } catch {
-    return keepLldb("")
-  }
-  return keepLldb("")
-}
-
-door function knownGdb(bin: string): Gdb | null {
-  return gdbKey == bin ? gdbMemo : null
-}
-
-door function keepGdb(bin: string, result: Gdb): Gdb {
-  gdbMemo = result
-  gdbKey = bin
-  return result
-}
-
-function probeGdbDap(): Gdb uses files, shell {
-  const bin = find("gdb")
-  const memo = knownGdb(bin)
-  if (memo != null && memo.viable) {
-    return memo
-  }
-  let result: Gdb = { viable: false, version: "", reason: prompts.DAP_NO_GDB }
-  if (bin != "") {
-    try {
-      const out = shell.run([bin, "--version"], 5000)
-      const first = out.stdout.split("\n")[0]
-      let at = 0
-      while (at < first.length && !(first[at] >= "0" && first[at] <= "9")) {
-        at += 1
-      }
-      let dot = at
-      while (dot < first.length && first[dot] >= "0" && first[dot] <= "9") {
-        dot += 1
-      }
-      let end = dot + 1
-      while (end < first.length && first[end] >= "0" && first[end] <= "9") {
-        end += 1
-      }
-      if (out.code != 0 || at == first.length || dot >= first.length || first[dot] != "." || end == dot + 1) {
-        result = { viable: false, version: "", reason: prompts.dapGdbUnparseable(first.length > 0 ? first.slice(0, 80) : `exit ${out.code}`) }
-      } else {
-        const version = first.slice(at, end)
-        const major = int(first.slice(at, dot)) ?? 0
-        result = major < GDB_DAP_MIN_MAJOR ? { viable: false, version, reason: prompts.dapGdbTooOld(version, GDB_DAP_MIN_MAJOR) } : { viable: true, version, reason: "" }
-      }
-    } catch (e: shell.TimedOut) {
-      result = { viable: false, version: "", reason: prompts.DAP_GDB_HANGS }
-    }
-  }
-  return keepGdb(bin, result)
+function codelldb(): string uses files, shell {
+  const onPath = find("codelldb")
+  return onPath != "" ? onPath : optionalAdapters.carriedPack("codelldb")?.entry ?? ""
 }
 
 function pythonCandidates(cwd: string): string[] uses files, shell {
@@ -334,10 +255,10 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       return a
     }
     case "lldb": {
-      const found = lldbDap()
-      let a = row(found != "" ? found : "lldb-dap", [])
-      a.envShape = "pairs"
-      a.installHint = found != "" ? prompts.dapLldbDapVia(find("lldb-dap") == "" ? "xcrun" : "path", found) : lldbDapInstallHint()
+      const found = codelldb()
+      let a = row(found != "" ? found : "codelldb", [])
+      a.installHint = prompts.DAP_CODELLDB_HINT
+      a.launchDefaults.set("terminal", "console")
       return a
     }
     case "bash": {
@@ -374,17 +295,6 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       a.launchDefaults.set("port", 0)
       a.launchDefaults.set("runtimeArgs", { kind: "list", list: ["-dxdebug.start_with_request=yes"] })
       a.launchDefaults.set("env", { kind: "map", map: env })
-      return a
-    }
-    case "codelldb": {
-      const onPath = find("codelldb")
-      const found = onPath != "" ? onPath : optionalAdapters.carriedPack("codelldb")?.entry ?? ""
-      if (found == "") {
-        return null
-      }
-      let a = row(found, [])
-      a.rootMarkers = ["Cargo.toml"]
-      a.launchDefaults.set("terminal", "console")
       return a
     }
     case "go": {
@@ -482,22 +392,13 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       }
       return null
     }
-    case "gdb": {
-      const gdb = probeGdbDap()
-      if (!gdb.viable) {
-        return null
-      }
-      let a = row("gdb", ["-i=dap"])
-      a.installHint = prompts.dapGdbHint(gdb.version, GDB_DAP_MIN_MAJOR)
-      return a
-    }
   }
   return null
 }
 
 const JS_FILE_TYPES = [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]
 
-const BUILTIN_KEYS = ["python", "lldb", "bash", "php", "codelldb", "go", "js", "dotnet", "ruby", "dart", "flutter", "kotlin", "elixir", "gdb"]
+const BUILTIN_KEYS = ["python", "lldb", "bash", "php", "go", "js", "dotnet", "ruby", "dart", "flutter", "kotlin", "elixir"]
 
 function builtinKeys(cwd: string): string[] uses files, shell {
   let out: string[] = []
@@ -654,7 +555,7 @@ function reachableDapAdapterKeys(cwd: string): string[] uses files, shell {
         reachable.push(key)
       }
     } else if (key == "lldb") {
-      if (lldbDap() != "") {
+      if (codelldb() != "") {
         reachable.push(key)
       }
     } else {
@@ -686,9 +587,6 @@ function dormantBuiltinAdapterHints(cwd: string): string[] uses files, shell {
   if (!keys.includes("php")) {
     out.push(`php — ${prompts.DAP_PHP_HINT}`)
   }
-  if (!keys.includes("codelldb")) {
-    out.push(`codelldb — ${prompts.DAP_CODELLDB_HINT}`)
-  }
   if (!keys.includes("go")) {
     out.push(`go — ${prompts.DAP_GO_HINT}`)
   }
@@ -710,9 +608,6 @@ function dormantBuiltinAdapterHints(cwd: string): string[] uses files, shell {
   if (!keys.includes("elixir")) {
     out.push(`elixir — ${elixirDebugAdapterHint()}`)
   }
-  if (!keys.includes("gdb")) {
-    out.push(`gdb — ${gdbInstallHint()}`)
-  }
   return out
 }
 
@@ -720,7 +615,7 @@ function isDapToolCatalogEnabled(cwd: string): bool uses files, shell {
   if (optionalAdapters.carriedPack("python") != null && optionalAdapters.carriedPack("debugpy") != null) {
     return true
   }
-  if (fileTable().rows.size > 0 || envTable().rows.size > 0 || find("lldb-dap") != "") {
+  if (fileTable().rows.size > 0 || envTable().rows.size > 0 || codelldb() != "") {
     return true
   }
   return availableOrProbing(cwd, shell.env("PATH") ?? "")
@@ -818,9 +713,6 @@ function adapterKeyForExtension(ext: string, program: string, cwd: string): stri
   if (ext == ".dart") {
     return program != "" && isFlutterProgram(program) ? "flutter" : "dart"
   }
-  if (program != "" && ["", ".exe", ".rs", ".c", ".cc", ".cpp", ".cxx"].includes(ext) && projectFile(program, "Cargo.toml") != "" && resolveAdapter("codelldb", cwd) != null) {
-    return "codelldb"
-  }
   for (const key of BUILTIN_KEYS) {
     const a = builtin(key, cwd)
     if (a != null && a.fileTypes.includes(ext)) {
@@ -839,15 +731,7 @@ function inferAdapter(program: string, cwd: string): string uses files, shell {
   if (declared != "") {
     return declared
   }
-  if (find("lldb-dap") == "" && probeGdbDap().viable) {
-    return "gdb"
-  }
   return "lldb"
-}
-
-function lldbDapInstallHint(): string uses files {
-  const system = files.system()
-  return system == "macos" ? prompts.DAP_LLDB_HINT_MACOS : system == "windows" ? prompts.DAP_LLDB_HINT_WINDOWS : prompts.DAP_LLDB_HINT_LINUX
 }
 
 function netcoredbgInstallHint(): string uses files {
@@ -857,11 +741,6 @@ function netcoredbgInstallHint(): string uses files {
 function elixirDebugAdapterHint(): string uses files {
   const system = files.system()
   return system == "macos" ? prompts.DAP_ELIXIR_MACOS : prompts.dapElixirOther(system == "windows" ? "debug_adapter.bat" : "debug_adapter.sh")
-}
-
-function gdbInstallHint(): string uses files {
-  const system = files.system()
-  return system == "windows" ? prompts.DAP_GDB_HINT_WINDOWS : prompts.DAP_GDB_HINT
 }
 
 door function devToolsSecurity(): string uses files, shell {
@@ -881,7 +760,7 @@ function darwinDebuggerAuthorisationHint(): string | null uses files, shell {
 }
 
 function adapterSilenceMessage(base: string, adapterKey: string): string uses files, shell {
-  if (adapterKey != "lldb" && adapterKey != "gdb" && adapterKey != "codelldb") {
+  if (adapterKey != "lldb") {
     return base
   }
   const hint = darwinDebuggerAuthorisationHint()
@@ -988,7 +867,7 @@ function carriedPacks(key: string): string[] uses files, shell {
       return find("dlv") == "" ? ["go"] : []
     case "dotnet":
       return find("netcoredbg") == "" ? ["dotnet"] : []
-    case "codelldb":
+    case "lldb":
       return find("codelldb") == "" ? ["codelldb"] : []
     default:
       return []

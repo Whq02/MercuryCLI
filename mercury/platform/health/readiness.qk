@@ -249,12 +249,8 @@ function dapLaneRecords(cwd: string): ReadinessRecord[] uses files, shell, clock
     records.push(timed(record("lane:dap", "lane", "DAP debug lane", "unavailable", `python adapter unavailable: ${strings.collapseAndClip(python.reason, 140)}`, "debugpy resolver (the launch path probe)", python.remedy), t0))
     records.push(record("lane:dap:python", "lane", `DAP${itemGap.GAP}python`, "unavailable", `no viable Python debug adapter \u{2014} ${strings.collapseAndClip(python.reason, 140)}`, "debugpy resolver probe (pydevd import chain, the launch-path probe)", "bun run scripts/vendor/fetch-debugpy.ts && bun run build.ts (bundles the pinned adapter), or pip install debugpy"))
   }
-  const lldb = dapAdapters.lldbDap()
-  const askedXcrun = files.system() == "macos"
-  const viaXcrun = lldb != "" && which.whichSync("lldb-dap") == null
-  records.push(lldb != "" ? record("lane:dap:lldb", "lane", "lldb-dap adapter", "configured", `lldb-dap at ${lldb}${viaXcrun ? " (via the darwin toolchain \u{2014} xcrun -f lldb-dap)" : ""} \u{2014} launches on demand`, viaXcrun ? "shared lldb-dap resolver (xcrun)" : "shared lldb-dap resolver (PATH)") : record("lane:dap:lldb", "lane", "lldb-dap adapter", "unavailable", askedXcrun ? "no lldb-dap on PATH and the darwin toolchain resolver found none" : "no lldb-dap on PATH", askedXcrun ? "shared lldb-dap resolver (PATH + xcrun)" : "shared lldb-dap resolver (PATH)", dapAdapters.lldbDapInstallHint()))
-  const gdb = dapAdapters.probeGdbDap()
-  records.push(gdb.viable ? record("lane:dap:gdb", "lane", "gdb adapter", "configured", `gdb${gdb.version != "" ? ` ${gdb.version}` : ""} with the native DAP interpreter (-i=dap) \u{2014} launches on demand`, "gdb version probe") : record("lane:dap:gdb", "lane", "gdb adapter", "unavailable", gdb.reason != "" ? gdb.reason : "no gdb on PATH", "gdb version probe", "install gdb 14+ (the first release with the native -i=dap interpreter)"))
+  const native = dapAdapters.codelldb()
+  records.push(native != "" ? record("lane:dap:lldb", "lane", "CodeLLDB adapter", "configured", `CodeLLDB at ${native} \u{2014} launches on demand`, "CodeLLDB resolver (PATH, else the carried pack)") : record("lane:dap:lldb", "lane", "CodeLLDB adapter", "unavailable", "no CodeLLDB on PATH and no carried pack for this system", "CodeLLDB resolver (PATH, else the carried pack)", prompts.DAP_CODELLDB_HINT))
   const jsSource = "js-debug resolution (MERCURY_JS_DEBUG_DAP > vendored bundle > ~/.js-debug)"
   const jsDebug = jsDebugResolver.resolveJsDebugServer()
   const pinnedJsDebug = flagRegistry.flagEnv("MERCURY_JS_DEBUG_DAP") ?? ""

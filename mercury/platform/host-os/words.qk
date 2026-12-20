@@ -91,10 +91,6 @@ function mercuryInstallUpdateCommand(invokedPath: string, platform: string): str
   return platform == "win32" ? "irm https://mercury-cli.ai/install.ps1 | iex" : "curl -fsSL https://mercury-cli.ai/install.sh | sh"
 }
 
-function gdbInstallHintWords(platform: string): string {
-  return platform == "win32" ? "install gdb 14+ from MSYS2 (pacman -S mingw-w64-ucrt-x86_64-gdb) \u{2014} the first release with the native -i=dap interpreter" : "install gdb 14+ (the first release with the native -i=dap interpreter)"
-}
-
 function desktopGrantWordsForPlatform(platform: string): string {
   return match (platform) {
     "darwin" => "allow your terminal application under System Settings \u{2192} Privacy & Security \u{2192} Screen Recording and \u{2192} Accessibility, then restart the terminal application",

@@ -8,7 +8,7 @@ function harnessMapEnabled(): bool {
 function computeHarnessMapLines(): string[] uses files, shell {
   let lines = [prompts.harnessDiscoveryLine(flagRegistry.flagEnabled("MERCURY_HEALTH_CERT")), prompts.HARNESS_BANG_LINE]
   if (!dapAdapters.isDapToolCatalogEnabled(filesCwd.getOriginalCwd())) {
-    lines.push(prompts.debugWithheldLine(dapAdapters.lldbDapInstallHint()))
+    lines.push(prompts.debugWithheldLine(prompts.DAP_CODELLDB_HINT))
   }
   return lines
 }
