@@ -1,0 +1,56 @@
+const WINDOW = regex.compile("\\[[^\\]]*\\]$", "")
+const VENDOR = regex.compile("^(?:[a-z-]+\\.)+", "")
+const BUILD = regex.compile("-v\\d+:\\d+$", "")
+const SNAPSHOT = regex.compile("(?:-(?:\\d{8}|\\d{4}-\\d{2}-\\d{2}|\\d{2}-\\d{2}|\\d{3,4})|-latest)$", "")
+const OWN_NAMES = ["local", "openai-compat"]
+const ALIAS_ROADS = ["moonshot"]
+const ROUTER = "auto"
+
+type Departure = { asked: string, served: string, blocked: bool, words: string }
+
+let told: string[] = []
+
+function plain(id: string): string {
+  let name = regex.replace(WINDOW, id.trim().toLowerCase(), "")
+  name = name.slice(name.lastIndexOf("/") + 1).replaceAll("@", "-")
+  name = regex.replace(VENDOR, name, "")
+  name = regex.replace(BUILD, name, "")
+  name = regex.replace(SNAPSHOT, name, "")
+  return name.replaceAll(".", "-")
+}
+
+function same(asked: string, served: string): bool {
+  return plain(asked) == plain(served)
+}
+
+function departure(target: route.Target, reply: dialog.Reply): Departure | null {
+  if (reply.fault == null && reply.stop == "refusal") {
+    const refusal = reply.refusal
+    const said = refusal == null ? "" : refusal.explanation.trim()
+    return { asked: target.model, served: "", blocked: true, words: said != "" ? said : refusal == null ? "" : refusal.category }
+  }
+  const fallback = reply.fallback
+  const served = fallback != null && fallback.to != "" ? fallback.to : reply.served ?? reply.wireModel ?? ""
+  if (served == "" || OWN_NAMES.includes(target.family) || ALIAS_ROADS.includes(target.family) || plain(target.model) == ROUTER || same(target.model, served)) {
+    return null
+  }
+  return { asked: target.model, served, blocked: false, words: fallback == null || fallback.category == "" ? "" : `refusal: ${fallback.category}` }
+}
+
+function line(d: Departure, key: string): string {
+  const asked = engineModel.renderModelName(d.asked)
+  const out = `${key} picks another model`
+  if (d.blocked) {
+    return `${asked} blocked this turn${d.words == "" ? "" : `: ${d.words}`} \u{b7} ${out}`
+  }
+  return `asked ${asked} \u{b7} answered ${engineModel.renderModelName(d.served)}${d.words == "" ? "" : ` (${d.words})`} \u{b7} ${out}`
+}
+
+door function firstTold(seat: string, d: Departure): bool {
+  const key = `${seat}\u{1f}${plain(d.asked)}\u{1f}${plain(d.served)}`
+  if (told.includes(key)) {
+    return false
+  }
+  told.push(key)
+  return true
+}

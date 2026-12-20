@@ -2,7 +2,7 @@ const OUTPUT = 32000
 
 type Block = { kind: string, id: string, name: string, seal: string, pieces: string[] }
 
-type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, served: string, id: string, transformations: dialog.InputTransformation[], started: bool, settled: bool }
+type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, served: string, id: string, transformations: dialog.InputTransformation[], started: bool, settled: bool, refusal: dialog.Refusal | null, fallback: dialog.Fallback | null }
 
 function safeToolId(id: string): bool {
   for (let i = 0; i < id.length; i += 1) {
@@ -434,7 +434,7 @@ function quote(s: string): string {
 }
 
 function start(): Stream {
-  return { blocks: [], open: false, stop: "", done: false, usage: wirecore.unknown(), fault: null, served: "", id: "", transformations: [], started: false, settled: false }
+  return { blocks: [], open: false, stop: "", done: false, usage: wirecore.unknown(), fault: null, served: "", id: "", transformations: [], started: false, settled: false, refusal: null, fallback: null }
 }
 
 function feed(mut state: Stream, event: events.Event): dialog.Event[] {
@@ -541,6 +541,15 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       }
       state.open = true
       state.blocks.push({ kind: kind, id: id, name: called, seal: text(member(block, "data")), pieces: [lead] })
+      if (kind == "fallback") {
+        const to = text(member(member(block, "to"), "model"))
+        state.fallback = { from: text(member(member(block, "from"), "model")), to, category: text(member(member(block, "trigger"), "category")) }
+        if (to != "" && to != state.served) {
+          state.served = to
+          return [said("served-model", -1, "", "", to)]
+        }
+        return []
+      }
       if (kind == "tool_use") {
         return [said("call_start", index, id, called, "")]
       }
@@ -580,6 +589,10 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       const reason = text(member(member(data, "delta"), "stop_reason"))
       if (reason != "") {
         state.stop = reason
+      }
+      const details = member(member(data, "delta"), "stop_details") ?? member(data, "stop_details")
+      if (reason == "refusal" || text(member(details, "type")) == "refusal") {
+        state.refusal = { category: text(member(details, "category")), explanation: text(member(details, "explanation")) }
       }
       state.settled = true
       return tally(state, member(data, "usage"))
@@ -717,6 +730,14 @@ function finish(state: Stream): dialog.Reply {
   }
   if (state.transformations.length > 0) {
     reply.transformations = state.transformations
+  }
+  const refusal = state.refusal
+  if (refusal != null) {
+    reply.refusal = refusal
+  }
+  const fallback = state.fallback
+  if (fallback != null) {
+    reply.fallback = fallback
   }
   if (reply.fault == null && !state.done) {
     reply.fault = { kind: "cut_off", message: "the reply ended before the provider finished it", retryMs: -1, cut: { events: 0, blocks: state.blocks.length, silentMs: 0, words: "" } }
