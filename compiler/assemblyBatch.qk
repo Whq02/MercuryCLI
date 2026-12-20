@@ -1,4 +1,4 @@
-type Input = { program: schema.Program, target: schema.Target, checked: Map<string, bool>, counts: bool, workers: bool, trace: bool, stamp: int }
+type Input = { program: schema.Program, target: schema.Target, checked: Map<string, bool>, counts: bool, workers: bool, trace: bool, stamp: int, measuring: bool }
 type Span = { first: int, end: int }
 type Part = { code: schema.Code, specs: string[], stubs: int[] }
 
@@ -15,6 +15,7 @@ function one(mut a: schema.Code, input: Input, fn: schema.Piece, mut specs: stri
 function part(input: Input, span: Span): Part {
   const blank: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
   let a = assembly.begin(blank, 0, false)
+  a.measuring = input.measuring
   a.trace = relink.trace(input.trace, input.stamp)
   a.checked = input.checked
   a.counts = input.counts
@@ -69,6 +70,9 @@ function rows(mut a: schema.Code, block: schema.Code, base: int) {
 
 function join(mut a: schema.Code, block: schema.Code) {
   if (a.error == "") { a.error = block.error }
+  if (a.measuring) {
+    for (const name of block.frameBytes.keys()) { a.frameBytes.set(name, block.frameBytes[name]) }
+  }
   bytebuf.flush(a)
   const base = a.size
   let ids: int[] = [assembly.IMPORTS]
@@ -108,7 +112,7 @@ function join(mut a: schema.Code, block: schema.Code) {
 }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target, mut specs: string[], mut stubs: int[]) {
-  const input: Input = { program: program, target: target, checked: a.checked, counts: a.counts, workers: a.names.has(parallel.START), trace: a.trace.active, stamp: a.trace.stamp }
+  const input: Input = { program: program, target: target, checked: a.checked, counts: a.counts, workers: a.names.has(parallel.START), trace: a.trace.active, stamp: a.trace.stamp, measuring: a.measuring }
   let spans: Span[] = []
   let first = 0
   let weight = 0

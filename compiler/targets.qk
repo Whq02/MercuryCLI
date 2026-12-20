@@ -53,6 +53,11 @@ function build(program: schema.Program, chosen: schema.Target): schema.Image {
 }
 
 function assemble(program: schema.Program, chosen: schema.Target, mut object: relink.ObjectFile): schema.Image {
+  let frames: Map<string, int> = new Map()
+  return generate(program, chosen, object, false, frames)
+}
+
+function generate(program: schema.Program, chosen: schema.Target, mut object: relink.ObjectFile, measuring: bool, mut frames: Map<string, int>): schema.Image {
   let writes: elf.Span[] = []
   let status: int | null = null
   if (chosen.format != "macho" && !chosen.debug) { status = elf.direct(program, writes) }
@@ -63,6 +68,7 @@ function assemble(program: schema.Program, chosen: schema.Target, mut object: re
     target.start += elf.loader(program) ? 280 : callbackAbi.present(program) ? 56 : 0
   }
   let a = assembly.begin(program, front(target), target.debug)
+  a.measuring = measuring
   a.trace = relink.trace(object.active && status == null && !target.debug, object.stamp)
   if (status != null) {
     elf.stream(a, target, writes, status)
@@ -76,6 +82,7 @@ function assemble(program: schema.Program, chosen: schema.Target, mut object: re
   if (a.error != "") {
     return { words: [], size: 0, error: a.error }
   }
+  if (measuring) { frames = a.frameBytes }
   if (a.trace.active) { relink.capture(object, a, program.scheduled, target, plan) }
   return finish(a, target, plan, status != null)
 }

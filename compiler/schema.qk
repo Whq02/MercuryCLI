@@ -180,12 +180,16 @@ type Piece = {
   lends: int[],
   locals: dwarfvalues.Local[],
   caught: string[],
-  blind: int
+  blind: int,
+  jobBytes: int,
+  jobCalls: string[]
 }
 
 type Program = { functions: Piece[], shapes: Shape[], scheduled: bool, own: bool, views: dwarfvalues.Table }
 
 type Code = {
+  measuring: bool,
+  frameBytes: Map<string, int>,
   trace: relink.Trace,
   words: int[],
   size: int,
