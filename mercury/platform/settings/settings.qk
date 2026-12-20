@@ -1,5 +1,6 @@
 const FILE = "settings.json"
 const LOCAL_FILE = "settings.local.json"
+const WRITES_HOME = "QUICKSILVER_WRITES_HOME"
 
 type Parsed = { settings: json.Value, errors: validation.ValidationError[] }
 
@@ -25,7 +26,16 @@ function homePin(): string | null uses shell {
 }
 
 function home(): string | null uses files, shell {
+  return writesHome() ?? namedHome()
+}
+
+function namedHome(): string | null uses files, shell {
   return homeOf(primaryHome(), homePin())
+}
+
+function writesHome(): string | null uses shell {
+  const held = shell.env(WRITES_HOME) ?? ""
+  return held == "" ? null : held
 }
 
 function homeOf(first: string | null, pin: string | null): string | null {

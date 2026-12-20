@@ -522,7 +522,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           if (part.name == "Crewmate" && board != null && (result == null ? live.running.includes(part.id) : result.kind == "result" && !result.failed)) {
             enlists.push({ text: part.text, at: turn.at, launching: result == null, posted: false, agent: result != null && result.kind == "result" ? wirecore.text(result.toolUseResult ?? null, "agentId") : "" })
           }
-          if (part.name == crewBoard.CREW_BOARD_TOOL_NAME && result != null && result.kind == "result" && board != null && !result.failed) {
+          if ((part.name == crewBoard.CREW_BOARD_TOOL_NAME || part.name == resumeCrewmate.RESUME_CREWMATE_TOOL_NAME) && result != null && result.kind == "result" && board != null && !result.failed) {
             enlists.push({ text: part.text, at: turn.at, launching: false, posted: true, agent: "" })
           }
         }
@@ -593,7 +593,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       if (board != null && block.name == "Crewmate" && (result == null ? live.running.includes(block.id) : result.kind == "result" && !result.failed)) {
         liveEnlists.push({ text: block.text, at: result == null ? liveAt : null, launching: result == null, posted: false, agent: result != null && result.kind == "result" ? wirecore.text(result.toolUseResult ?? null, "agentId") : "" })
       }
-      if (board != null && block.name == crewBoard.CREW_BOARD_TOOL_NAME && result != null && result.kind == "result" && !result.failed) {
+      if (board != null && (block.name == crewBoard.CREW_BOARD_TOOL_NAME || block.name == resumeCrewmate.RESUME_CREWMATE_TOOL_NAME) && result != null && result.kind == "result" && !result.failed) {
         liveEnlists.push({ text: block.text, at: liveAt, launching: false, posted: true, agent: "" })
       }
     }
@@ -923,7 +923,8 @@ function groupedCrewCalls(calls: dialog.Part[], results: Map<string, dialog.Part
 }
 
 function leadPosted(mut w: Walk, board: crew.Line[], input: string) {
-  const text = toolViewsRegistry.field(toolViewsRegistry.parsed(input), "text")
+  const given = toolViewsRegistry.parsed(input)
+  const text = toolViewsRegistry.field(given, "text") != "" ? toolViewsRegistry.field(given, "text") : toolViewsRegistry.field(given, "message")
   const origin = crew.origin(board, { from: crew.LEAD, to: [], kind: "", text, at: 0, via: "" })
   if (text != "" && origin.at > 0 && origin.filtered != true) {
     w.rows.push({ kind: "crew", at: origin.at, name: crew.LEAD, slot: null, words: party.addressedWords(text, origin.to), seat: "", blocker: false })

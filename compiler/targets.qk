@@ -90,10 +90,7 @@ function generate(program: schema.Program, chosen: schema.Target, mut object: re
   if (bound.error != "") { return { words: [], size: 0, error: bound.error } }
   if (a.trace.active) { relink.capture(object, a, program.scheduled, target, plan, bound) }
   const image = finish(a, target, plan, status != null)
-  if (image.error == "") {
-    const line = stackUse.text(bound.native, bound.job, bound.checked)
-    if (listing) { screen.print(line) } else { screen.error("stack: " + line) }
-  }
+  if (image.error == "" && listing) { screen.print(stackUse.text(bound.native, bound.job, bound.checked)) }
   return image
 }
 

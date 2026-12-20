@@ -415,9 +415,17 @@ door function refreshUnderLock(now: int): string uses files, shell, clock, netwo
   }
 }
 
-function currentTokens(now: int): string uses files, shell, clock, network, secrets {
+function fresh(now: int): bool uses files, shell {
   const expires = readAuth().expiresAtMs
-  return expires != null && expires > now + REFRESH_SKEW_MS ? "" : refresh(now)
+  return expires != null && expires > now + REFRESH_SKEW_MS
+}
+
+door function refreshWhenDue(now: int): string uses files, shell, clock, network, secrets {
+  return fresh(now) ? "" : refreshUnderLock(now)
+}
+
+function currentTokens(now: int): string uses files, shell, clock, network, secrets {
+  return fresh(now) ? "" : refreshTurn.taken(".nous-refresh.lock", REFRESH, STILL_REFRESHING, now, refreshWhenDue)
 }
 
 function nousApiBase(signin: bool): string uses files, shell {

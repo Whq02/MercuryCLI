@@ -95,6 +95,10 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   if (packs != 0) {
     return packs
   }
+  const archives = said(shell.run(`${quote(host, local(host, `${out}/quicksilver-${host.name}${end}`))} install --release-archives ${quote(host, local(host, out))}`))
+  if (archives != 0) {
+    return archives
+  }
   const download = `.mercury/bin/download${end}`
   if (!made(download, ["library/download.qk", "library/downloadunix.qk", "library/downloadwindows.qk", "secure/shash256.qk"], runtime, host, false)) {
     return 1
@@ -113,6 +117,8 @@ function sourceIssue(given: Map<string, string>, host: schema.Target): string {
   if (circle != "") return circle
   const dot = middleDot(given)
   if (dot != "") return dot
+  const program = posixProgram(given)
+  if (program != "") return program
   const grant = refreshGrant(given)
   if (grant != "") return grant
   const look = restingLook(given)
@@ -187,6 +193,60 @@ function middleDot(given: Map<string, string>): string {
       const line = before.split("\n").length
       const column = at - before.lastIndexOf("\n")
       return `${path}:${line}:${column}: a middle dot separates nothing on this screen: write itemGap.GAP between two items, itemGap.join(items) for a list, and nothing at a row's head (the row keeps its indent)`
+    }
+  }
+  return ""
+}
+
+const POSIX_CALLS: [string, string][] = [
+  ["mkdir", "folders.make(path)"],
+  ["rm", "files.remove(path), or folders.remove(path) for a folder and all it holds"],
+  ["cp", "files.copy(from, to)"],
+  ["mv", "files.rename(from, to)"],
+  ["ln", "files.symlink(target, path), or files.link(existing, path) for a second name"],
+  ["cat", "files.read(path)"],
+  ["touch", "files.append(path, \"\"), or files.setTimes(path, accessed, modified) for its times"],
+  ["chmod", "files.chmod(path, mode)"]
+]
+const PROGRAM_STARTS = ["shell.run(", "shell.start(", "runProgram(", "runGitProgram(", "spawnPlanOf("]
+
+function startedProgram(given: string): string {
+  let first = given.trimStart()
+  if (first.startsWith("shellQuote.quote(")) {
+    first = first.slice("shellQuote.quote(".length)
+  }
+  if (first.startsWith("[")) {
+    first = first.slice(1).trimStart()
+  }
+  if (first.length < 2 || !["\"", "'", "`"].includes(first[0])) {
+    return ""
+  }
+  let end = 1
+  while (end < first.length && first[end] != first[0] && first[end] != " ") {
+    end += 1
+  }
+  return first.slice(1, end)
+}
+
+function posixProgram(given: Map<string, string>): string {
+  for (const [path, text] of given) {
+    if (!path.endsWith(".qk") || !path.startsWith("mercury/")) {
+      continue
+    }
+    const lines = text.split("\n")
+    for (let i = 0; i < lines.length; i += 1) {
+      for (const start of PROGRAM_STARTS) {
+        const at = lines[i].indexOf(start)
+        if (at < 0) {
+          continue
+        }
+        const program = startedProgram(lines[i].slice(at + start.length))
+        const call = POSIX_CALLS.find(row => row[0] == program)
+        if (call == null || (program == "cp" && lines[i].includes("--reflink"))) {
+          continue
+        }
+        return `${path}:${i + 1}:${at + 1}: this starts ${program}, which Windows does not have; the files door does it on every system: write ${call[1]}`
+      }
     }
   }
   return ""
@@ -317,10 +377,8 @@ const OWN_REFRESH_LOCK: [string, string][] = [
   ["mercury/models/sign-in/slot/cursor/cursorSignIn.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"],
   ["mercury/models/sign-in/slot/google-vertex/googleVertexAdc.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"],
   ["mercury/models/sign-in/slot/slotRenewals.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"],
-  ["mercury/models/roads/gemini/geminiAccounts.qk", "mercury/models/roads/gemini/geminiAccounts.qk"]
-]
-const REFRESH_UNTURNED = [
-  "mercury/models/roads/gemini/geminiAiPlan.qk"
+  ["mercury/models/roads/gemini/geminiAccounts.qk", "mercury/models/roads/gemini/geminiAccounts.qk"],
+  ["mercury/models/roads/gemini/geminiAiPlan.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"]
 ]
 
 function refreshHolders(given: Map<string, string>): string {
@@ -335,7 +393,7 @@ function refreshHolders(given: Map<string, string>): string {
 
 function refreshGrant(given: Map<string, string>): string {
   for (const [path, text] of given) {
-    if (!path.startsWith("mercury/") || !path.endsWith(".qk") || OWN_REFRESH_LOCK.some(row => row[0] == path) || REFRESH_UNTURNED.includes(path) || text.includes("refreshTurn.taken(")) {
+    if (!path.startsWith("mercury/") || !path.endsWith(".qk") || OWN_REFRESH_LOCK.some(row => row[0] == path) || text.includes("refreshTurn.taken(")) {
       continue
     }
     for (const grant of REFRESH_GRANTS) {
@@ -1305,7 +1363,6 @@ function relinked(path: string, given: Map<string, string>, host: schema.Target,
   const object = readObject(saved, assets)
   if (saved.data.at != saved.data.data.length) { return null }
   if (dirty.size == 0 && object.header.length >= 3 && installed(path, receipt, host)) {
-    screen.error("stack: " + stackUse.text(object.header[0], object.header[1], object.header[2]))
     return { kind: "current" }
   }
   let sites: Map<int, string> = new Map()

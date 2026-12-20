@@ -308,6 +308,7 @@ function borrowed(h: block, value: int): bool {
 
 function run(data: block): int {
   const h = heap()
+  const room = rt_os.guarded()
   store(h + layout.FLOOR, rt_fault.sp())
   rt_fault.stack(h, 0x80000)
   if (load(data + LOW) > load(h + layout.STACK_LOW)) {
@@ -320,6 +321,7 @@ function run(data: block): int {
     const result = invoke(load(data + 8), data)
     store(data + 32, result)
   }
+  rt_os.unguarded(room)
   return 0
 }
 

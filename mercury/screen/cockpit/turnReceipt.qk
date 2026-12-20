@@ -213,6 +213,39 @@ function createdLineCount(content: string): int {
   return lines[lines.length - 1] == "" ? lines.length - 1 : lines.length
 }
 
+function countChangeViewResult(mut c: TurnReceiptCounts, r: json.Value): bool {
+  const view = wirecore.at(r, "changeView")
+  const viewFiles = wirecore.at(view, "files")
+  if (viewFiles == null || viewFiles.kind != "list") {
+    return false
+  }
+  const state = wirecore.text(view, "state")
+  if (state != "applied" && state != "recovered") {
+    return true
+  }
+  const outcome = wirecore.text(r, "outcome")
+  const applied = wirecore.at(r, "applied")
+  const wrote = outcome == "succeeded" || outcome == "indeterminate" || outcome == "" && (wirecore.text(r, "state") == "applied" || applied != null && applied.kind == "bool" && applied.bool)
+  if (!wrote) {
+    return true
+  }
+  for (const file of viewFiles.list) {
+    if (wirecore.text(file, "file") == "") {
+      continue
+    }
+    c.fileEdits += 1
+    const added = wirecore.at(file, "added")
+    const removed = wirecore.at(file, "removed")
+    if (added != null && added.kind == "int" && removed != null && removed.kind == "int") {
+      c.adds += added.int
+      c.dels += removed.int
+    } else {
+      countHunkLines(wirecore.list(file, "hunks"), c)
+    }
+  }
+  return true
+}
+
 function countEditResult(mut c: TurnReceiptCounts, call: dialog.Part, result: dialog.Part): bool {
   if (call.kind != "call" || result.kind != "result") {
     return false
@@ -220,6 +253,10 @@ function countEditResult(mut c: TurnReceiptCounts, call: dialog.Part, result: di
   const r = result.toolUseResult
   if (r == null) {
     return false
+  }
+  const edits = c.fileEdits
+  if (countChangeViewResult(c, r)) {
+    return c.fileEdits > edits
   }
   const patch = wirecore.at(r, "structuredPatch")
   if (wirecore.text(r, "filePath") == "" || patch == null || patch.kind != "list") {

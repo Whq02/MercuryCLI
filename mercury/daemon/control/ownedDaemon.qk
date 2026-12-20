@@ -94,6 +94,7 @@ function spawnOwnedDaemonHandle(projectDir: string, label: string, allowRetry: b
   for (const name of without) {
     env.delete(name)
   }
+  envStamps.stampSpawnReceipt(env, [ownerWatch.OWNER_PID_ENV, ...extraEnv.keys()])
   let start = headlessRun.selfStart()
   if (script != "") {
     start[0] = script

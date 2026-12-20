@@ -10,6 +10,7 @@ const INSTALL_OPTIONS: commandLine.Option[] = [
   { flags: "--pack <key>", words: "Lay out one carried pack from the packs beside this command or from its origin, and nothing else", hidden: true },
   { flags: "--deploy-source", words: "Activate a local source build", hidden: true },
   { flags: "--collect-packs <folder>", words: "Write every carried pack's archives, for every system, into a release folder, and nothing else", hidden: true },
+  { flags: "--release-archives <folder>", words: "Write the six release archives, each with its system's packs, and SHA256SUMS.txt from a release folder into its archives folder, and nothing else", hidden: true },
   { flags: "--refresh-nix-release-pins <folder>", words: "Verify a finalized release and replace the Nix release pins", hidden: true },
   { flags: "--release-base <url>", words: "Release download URL", hidden: true },
   { flags: "--pins-out <path>", words: "Nix release file", hidden: true },
@@ -48,9 +49,9 @@ function describePathOutcome(path: installPath.PathEntryOutcome, isWindows: bool
   }
 }
 
-function performInstall(roots: installLayout.LayoutRoots, progress: updateService.Progress, force: bool, allowUnsigned: bool): InstallOutcome uses files, shell, clock, random, screen {
+function performInstall(roots: installLayout.LayoutRoots, command: string, progress: updateService.Progress, force: bool, allowUnsigned: bool): InstallOutcome uses files, shell, clock, random, screen {
   const startedAt = dates.format(clock.now()) ?? ""
-  let outcome = attemptInstall(roots, progress, force, allowUnsigned)
+  let outcome = attemptInstall(roots, command, progress, force, allowUnsigned)
   let receipt: Map<string, json.Value> = { schema: 1, txn: `${shell.self()}-${startedAt}`, startedAt, finishedAt: dates.format(clock.now()) ?? "", outcome: outcome.state, operation: "install", allowUnsigned, stage: outcome.stage }
   if (outcome.state == "installed") {
     receipt.set("signature", "unsigned")
@@ -65,7 +66,7 @@ function performInstall(roots: installLayout.LayoutRoots, progress: updateServic
   return outcome
 }
 
-function attemptInstall(roots: installLayout.LayoutRoots, progress: updateService.Progress, force: bool, allowUnsigned: bool): InstallOutcome uses files, shell, clock, random, screen {
+function attemptInstall(roots: installLayout.LayoutRoots, command: string, progress: updateService.Progress, force: bool, allowUnsigned: bool): InstallOutcome uses files, shell, clock, random, screen {
   const roots0 = roots
   const provenance = update.resolveInstallProvenance(roots0)
   const program = shell.program()
@@ -79,12 +80,12 @@ function attemptInstall(roots: installLayout.LayoutRoots, progress: updateServic
   if (lock.state != "acquired") {
     return refusedInstall("lock", "another install/update is already running", "wait for it to finish; if it crashed, remove <versions>/.update.lock and retry")
   }
-  const outcome = installTransaction(roots, progress, force, program)
+  const outcome = installTransaction(roots, command, progress, force, program)
   installLayout.releaseUpdateLock(lock.lock)
   return outcome
 }
 
-function installTransaction(roots: installLayout.LayoutRoots, progress: updateService.Progress, force: bool, program: string): InstallOutcome uses files, shell, clock, random, screen {
+function installTransaction(roots: installLayout.LayoutRoots, command: string, progress: updateService.Progress, force: bool, program: string): InstallOutcome uses files, shell, clock, random, screen {
   const version = product.MERCURY_VERSION
   const digest = files.digest(program) catch {
     return refusedInstall("staging", `${program} could not be read`, `rerun \`${product.binaryName()} install\``)
@@ -93,7 +94,7 @@ function installTransaction(roots: installLayout.LayoutRoots, progress: updateSe
   if (changed) {
     progress("staging", version)
   }
-  const installed = installLayout.installPayload(roots, changed ? program : "", version, digest, null, force, progress)
+  const installed = installLayout.installPayload(roots, changed ? program : "", version, digest, null, force, progress, null)
   if (installed.state == "failed") {
     const cmd = `${product.binaryName()} install`
     if (installed.stage == "staged-smoke") {
@@ -109,6 +110,9 @@ function installTransaction(roots: installLayout.LayoutRoots, progress: updateSe
       return refusedInstall("", `post-activation smoke failed: ${installed.note}`, "the previous pointer was restored")
     }
     return refusedInstall(installed.stage, installed.note, installed.restored ? "the previous pointer was restored" : `rerun \`${cmd}\``)
+  }
+  installLayout.recordCommand(roots, command) catch (e: files.NotFound | files.Denied) {
+    return refusedInstall("command", `${e.path} could not be written`, `rerun \`${product.binaryName()} install\``)
   }
   const shim = installLayout.settleShim(roots, force)
   const pruned = installLayout.pruneSupersededVersions(roots, program)
@@ -228,6 +232,15 @@ function installAction(rest: string[]): int uses files, shell, network, clock, r
   if (release != null) {
     return releasePacks.refresh(release, commandLine.text(parsed.given, "releaseBase") ?? "", commandLine.text(parsed.given, "pinsOut") ?? "nix/release.json")
   }
+  const archived = commandLine.text(parsed.given, "releaseArchives")
+  if (archived != null) {
+    const sums = releasePacks.archives(archived, paths.join(filesPath.style(), archived, "archives")) catch (e: optionalAdapters.AdapterInstall) {
+      screen.error(e.message)
+      return 1
+    }
+    screen.print(sums.join("\n"))
+    return 0
+  }
   const collected = commandLine.text(parsed.given, "collectPacks")
   if (collected != null) {
     return collectAction(collected, commandLine.on(parsed.given, "dryRun"))
@@ -238,10 +251,12 @@ function installAction(rest: string[]): int uses files, shell, network, clock, r
     screen.error(`${product.binaryName()} install: --dry-run and --uninstall are mutually exclusive`)
     return 2
   }
-  const roots = installLayout.resolveLayoutRoots()
+  const installed = installLayout.resolveLayoutRoots()
   if (removing) {
-    return uninstall(roots)
+    return uninstall(installed)
   }
+  const command = installLayout.launcherWord(product.binaryName(), files.target())
+  const roots = installLayout.withCommand(installed, command)
   if (dryRun) {
     const version = product.MERCURY_VERSION
     screen.print([
@@ -255,7 +270,7 @@ function installAction(rest: string[]): int uses files, shell, network, clock, r
   }
   const asJson = commandLine.on(parsed.given, "json")
   const progress = asJson ? update.quietProgress : update.progressToStderr
-  const result = performInstall(roots, progress, commandLine.on(parsed.given, "force"), commandLine.on(parsed.given, "allowUnsigned"))
+  const result = performInstall(roots, command, progress, commandLine.on(parsed.given, "force"), commandLine.on(parsed.given, "allowUnsigned"))
   if (asJson) {
     const out: Map<string, json.Value> = { mode: "install", state: result.state, stage: result.stage, reason: result.reason, remedy: result.remedy, version: result.version, versionDir: result.versionDir, changed: result.changed }
     if (result.receiptPath != null) out.set("receiptPath", result.receiptPath)
@@ -288,5 +303,16 @@ function installAction(rest: string[]): int uses files, shell, network, clock, r
   lines.push(`next: \`${product.binaryName()} update\` keeps this install current (no GitHub sign-in needed)`)
   screen.print(lines.join("\n"))
   const packs = besidePacks()
-  return packs == null ? 0 : packsAction(packs)
+  if (packs == null) {
+    return 0
+  }
+  const laid = shell.run([installLayout.commandPathOf(roots, result.version), "install", "--packs", packs]) catch (e: shell.NotStarted) {
+    screen.error(`${e.command} could not start (${e.code})`)
+    return 1
+  }
+  screen.write(laid.stdout)
+  if (laid.stderr != "") {
+    screen.error(laid.stderr.trimEnd())
+  }
+  return laid.code
 }

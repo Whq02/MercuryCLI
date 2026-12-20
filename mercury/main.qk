@@ -109,6 +109,8 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
     holdSessionJob.keepSessionJob(given.at(1))
     return 0
   }
+  const managed = installLayout.managedCommand(shell.program())
+  if (managed != null) { product.calledAs(managed) }
   if (given.at(0) == listen.FLAG) {
     return listen.mainOfWorker(given.slice(1))
   }
@@ -151,6 +153,7 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
     argv = moved.args
   }
   debugLog.noteLaunchArgs(argv)
+  writesHome.settleWritableHome()
   const parsed = commandLine.parse(rootOptions.OPTIONS, commandHelp.names(), argv)
   if (takesOver(parsed, argv)) {
     takeOver.takeOver()

@@ -1,21 +1,30 @@
-let working = 0
+let running = ""
 
-door function countWorking(count: int) {
-  working = count
+door function holdRunning(words: string) {
+  running = words
 }
 
-function armed(interrupted: string) uses files, shell {
-  countWorking(concourseWindowHold.workingWhereNoWindowStays(shell.self(), interrupted))
+door function stillRunning(): string {
+  return running
 }
 
-door function workingThisCloseStops(): int {
-  return working
+function armed() uses files, shell {
+  const counts = exitCommand.liveWorkAtExit()
+  const sessions = concourseWindowHold.workingWhereNoWindowStays(shell.self(), "")
+  let parts: string[] = []
+  if (counts.total > 0) {
+    parts.push(taskRegistry.liveWorkWords(counts))
+  }
+  if (sessions > 0) {
+    parts.push(`${sessions} working ${sessions == 1 ? "session" : "sessions"}`)
+  }
+  holdRunning(parts.length == 0 ? "" : `${parts.join(" and ")} still running`)
 }
 
 function exitChordNoticeText(keyName: string): string {
-  const count = workingThisCloseStops()
-  const stops = count == 0 ? "" : ` and stops ${count} working ${count == 1 ? "session" : "sessions"}`
-  return `${keyName == "Ctrl-D" ? "ctrl+d" : "ctrl+c"} again closes Mercury${stops}`
+  const line = `${keyName == "Ctrl-D" ? "ctrl+d" : "ctrl+c"} again to quit`
+  const work = stillRunning()
+  return work == "" ? line : `${work}${itemGap.GAP}${line}`
 }
 
 function ExitChordNotice(keyName: string): string {

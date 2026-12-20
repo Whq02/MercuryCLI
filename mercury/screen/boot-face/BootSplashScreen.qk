@@ -310,13 +310,17 @@ function press(mut f: Face, key: keys.Key, now: int) uses files, shell, screen, 
     pressPicker(f, picker, key, now)
     return
   }
-  if (key.name == "text" && key.ctrl && key.text == "c" && !key.alt) {
+  const chord = key.name == "text" && key.ctrl && key.text == "c" && !key.alt
+  if (!chord && key.mouse == null && key.name != "focus" && key.name != "blur") {
+    f.exitUntil = 0
+  }
+  if (chord) {
     if (f.exitUntil > now) {
       f.landing = { kind: "quit", record: "", dir: "" }
       return
     }
-    f.exitUntil = now + useDoublePress.EXIT_CHORD_WINDOW_MS
-    ExitChordNotice.armed("")
+    f.exitUntil = now + useDoublePress.QUIT_LINE_MS
+    ExitChordNotice.armed()
     return
   }
   const m = key.mouse

@@ -17,16 +17,16 @@ function printDocument(html: string, input: documentSchema.Input, seat: string):
       fail documentSchema.DocumentError { message: ensured.note == "" ? ensured.state : ensured.note }
     }
     const tab = w.tabs[ensured.tab]
-    const h = tab.hold
+    const h = owners.holdOf(w, ensured.tab)
     const p = cdpPage.pageAt(w, h, tab.target)
     const session = w.holds[h].pages[p].session
     cdp.call(w, h, session, "Emulation.setScriptExecutionDisabled", "{\"value\":true}")
-    cdpPage.goto(w, h, tab.target, `data:text/html;base64,${wirebase64.encode(httpwire.bytes(html))}`, "load", 30000)
+    cdpPage.setContent(w, h, tab.target, html, 30000)
     const margin = (input.margin ?? 54.0) / 72.0
     const letter = input.paper == "Letter"
     const pageNumbers = input.pageNumbers ?? false
     const footer = pageNumbers ? "<div style=\"font-size:9px;width:100%;text-align:center\"><span class=\"pageNumber\"></span></div>" : "<span></span>"
-    const params = `{"paperWidth":${letter ? 8.5 : 8.27},"paperHeight":${letter ? 11 : 11.7},"marginTop":${json.stringify(margin)},"marginBottom":${json.stringify(margin)},"marginLeft":${json.stringify(margin)},"marginRight":${json.stringify(margin)},"printBackground":true,"displayHeaderFooter":${pageNumbers},"headerTemplate":"<span></span>","footerTemplate":${json.stringify(footer)},"preferCSSPageSize":false}`
+    const params = `{"landscape":false,"displayHeaderFooter":${pageNumbers},"headerTemplate":"<span></span>","footerTemplate":${json.stringify(footer)},"printBackground":true,"scale":1,"paperWidth":${letter ? 8.5 : 8.2677},"paperHeight":${letter ? 11 : 11.6929},"marginTop":${json.stringify(margin)},"marginBottom":${json.stringify(margin)},"marginLeft":${json.stringify(margin)},"marginRight":${json.stringify(margin)},"pageRanges":"","preferCSSPageSize":false,"generateTaggedPDF":true,"generateDocumentOutline":false}`
     const printed = cdp.call(w, h, session, "Page.printToPDF", params)
     const data = cdp.text(printed, "data")
     sessionLaunch.closeBrowserSession(w)

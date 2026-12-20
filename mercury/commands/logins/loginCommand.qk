@@ -263,6 +263,9 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
         chat.orderDue("route:hop")
       }
       legs()
+    } else if (want.way == "ai-plan-off" && want.id == "gemini") {
+      SignInFlow.stored(geminiAccounts.disconnectGeminiAiPlanAtGoogle(), accounts())
+      legs()
     } else if (want.way == "switch" && want.id == "gemini") {
       SignInFlow.stored(geminiLogin.activateGeminiSource(want.plan == "key" ? "api-key" : want.plan == "google" ? "oauth" : want.plan), accounts())
       legs()

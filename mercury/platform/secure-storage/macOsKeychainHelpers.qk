@@ -5,7 +5,11 @@ function serviceName(serviceSuffix: string, home: string): string {
 }
 
 function getMacOsKeychainStorageServiceName(serviceSuffix: string): string uses files, shell {
-  return serviceName(serviceSuffix, unicodeNormalize.normalize(envUtils.getAuthConfigHomeDir(), "NFC"))
+  return serviceName(serviceSuffix, unicodeNormalize.normalize(namingHome(), "NFC"))
+}
+
+function namingHome(): string uses files, shell {
+  return envUtils.getAuthScope() ?? settings.namedHome() ?? ""
 }
 
 function getRawSpellingKeychainStorageServiceName(serviceSuffix: string): string | null uses files, shell {
@@ -13,7 +17,7 @@ function getRawSpellingKeychainStorageServiceName(serviceSuffix: string): string
     return null
   }
   const raw = envUtils.rawConfigHomePinSpelling()
-  if (raw == null || raw == unicodeNormalize.normalize(envUtils.getAuthConfigHomeDir(), "NFC")) {
+  if (raw == null || raw == unicodeNormalize.normalize(namingHome(), "NFC")) {
     return null
   }
   return serviceName(serviceSuffix, raw)

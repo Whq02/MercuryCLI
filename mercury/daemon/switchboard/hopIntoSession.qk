@@ -36,7 +36,8 @@ function focusedOnRecord(rec: concourseRecord.ConcourseWorkerRecordV1): string u
     branchLabel: rec.branchName,
     modelKey: rec.modelKey,
     effort: rec.effort,
-    worktreePath: rec.worktreePath
+    worktreePath: rec.worktreePath,
+    permissionMode: rec.permissionMode
   }, queries.sessionOwnedByLiveWorker(sessionId) != null, clock.now())
   return title
 }
@@ -55,6 +56,10 @@ function hopIntoBoardSession(sessionId: string): HopOutcome uses files, shell, n
   focusedConnector.landingBegan()
   const outcome = hopIntoBoardSessionLanding(sessionId)
   focusedConnector.landingEnded()
+  const unsaved = writesHome.unsavedHomeLine()
+  if (outcome.ok && unsaved != null && writesHome.toldFirst(sessionId)) {
+    daemonConnector.addDisplayRow(sessionId, { kind: "seat_receipt", content: `\u{25b2} ${unsaved}`, level: "warning", previous: "", applied: "", atMs: clock.now() })
+  }
   return outcome
 }
 
@@ -118,7 +123,7 @@ function resumeAdmitFields(sessionId: string, workspaceDir: string, opts: Resume
   if (effort != null) {
     asked.set("effort", { kind: "string", string: effort })
   }
-  const permissionMode = opts.permissionMode ?? facts.permissionMode
+  const permissionMode = opts.permissionMode ?? (facts.permissionModeTyped ? facts.permissionMode : null)
   if (permissionMode != null) {
     asked.set("permissionMode", { kind: "string", string: permissionMode })
     if (facts.permissionModeTyped && facts.permissionMode == permissionMode) {

@@ -1,5 +1,21 @@
 let foldStartedAt: Map<string, int> = new Map()
 
+function keepMode(short: string, mode: string) uses files, shell, screen, network, clock, random, secrets {
+  roster.patchSeatMode(short, mode)
+  try {
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      const w = workers.get(short)
+      if (w != null && w.endedAt == null && w.permissionMode != mode) {
+        workers.set(short, { ...w, permissionMode: mode, permissionModeTyped: true })
+      }
+      return workers
+    })
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    debugLog.logForDebugging(`[daemon] ${short}: the mode ${mode} is not kept on its record (${e.words})`, "debug")
+  }
+}
+
 function yes(): json.Value {
   return { kind: "bool", bool: true }
 }
@@ -93,7 +109,7 @@ door function foldEnded(short: string) {
   foldStartedAt.delete(short)
 }
 
-type After = { wrote: bool, facts: "none" | "soon" | "now", activity: "none" | "moved" | "said" | "ended" }
+type After = { wrote: bool, facts: "none" | "soon" | "now", activity: "none" | "moved" | "said" | "ended", mode?: string }
 
 function onSeatRow(short: string, row: json.Value) uses files, shell, screen, network, clock, random, secrets {
   rowTaken(short, row)
@@ -112,6 +128,10 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
     seatState.publishActivity(short, now)
   } else if (after.activity == "ended") {
     concourseMarks.markConcourseWorkerActivity(short, false, seatState.workOf(seatState.seatOf(short).lastAnswer), 0, now)
+  }
+  const mode = after.mode
+  if (mode != null) {
+    keepMode(short, mode)
   }
   if (after.facts != "none") {
     seatFacts.requestSessionFacts(short, after.facts == "now")
@@ -146,8 +166,9 @@ function applied(mut seat: seatState.SeatState, row: json.Value, now: int): Afte
     case "notice":
       return { wrote: false, facts: "soon", activity: "none" }
     case "session":
-    case "mode":
       return { wrote: false, facts: "now", activity: "none" }
+    case "mode":
+      return { wrote: false, facts: "now", activity: "none", mode: seatStream.text(row, "mode") }
     case "wait": {
       const next = seatWaitOf(row)
       seatStream.noteSeatEvent(seat, now)

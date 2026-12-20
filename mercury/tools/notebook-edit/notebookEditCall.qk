@@ -318,7 +318,9 @@ function notebookEdit(given: Input, use: tool.Use): Output uses files, shell, cl
   const edited: json.Value = { kind: "map", map: notebook }
   const plan: notebookText.NotebookEditPlan = { mode: effectiveMode == "delete" ? "delete" : effectiveMode == "insert" ? "insert" : "replace", index: cellIndex }
   const updatedFile = notebookText.notebookTextAfterEdit(content, edited, plan)
-  filesFile.writeTextContent(resolvedPath, updatedFile, meta.encoding, meta.lineEndings, false)
+  filesFile.writeTextContent(resolvedPath, updatedFile, meta.encoding, meta.lineEndings, false) catch (e: filesFile.AtomicWriteRefusal) {
+    return failedCall(given, resolvedPath, startedAt, resultBlock.same(e.message), null)
+  }
   fileStateCache.set(use.seat, resolvedPath, fileStateCache.held(updatedFile, files.stat(resolvedPath).modified / 1000000, null, null, false, false))
   const shownId = resultCellId ?? "undefined"
   const event = effectiveMode == "replace" ? notebookResultWords.UPDATED : effectiveMode == "insert" ? notebookResultWords.INSERTED : notebookResultWords.DELETED

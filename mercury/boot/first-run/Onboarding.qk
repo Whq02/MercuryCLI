@@ -47,7 +47,6 @@ const TICK = 80
 const IDLE = 500
 const HELD = 30
 const PASTE = 1048576
-const EXIT_CHORD_MS = 2000
 
 function oauthEnabled(): bool uses files, shell, secrets {
   for (const provider of modelRegistry.buildProviderSnapshot()) {
@@ -375,7 +374,7 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
       return
     }
     b.exitKey = name
-    b.exitUntil = now + EXIT_CHORD_MS
+    b.exitUntil = now + useDoublePress.QUIT_LINE_MS
     return
   }
   const id = b.steps[b.index]

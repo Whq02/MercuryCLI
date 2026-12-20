@@ -27,6 +27,7 @@ let roster: Map<string, helmLanesModelTypes.CrewSeat> = new Map()
 let faults: Map<string, string> = new Map()
 let halts: Map<string, bool> = new Map()
 let cuts: Map<string, bool> = new Map()
+let freeing: Map<string, int[]> = new Map()
 let launchGrants: Map<string, string> = new Map()
 let talks: Map<string, Kept> = new Map()
 cache(256) let inked: Map<string, int> = new Map()
@@ -724,6 +725,8 @@ function obey(order: string) uses files, shell, screen, network, clock, random, 
 function tell(name: string, text: string): Told uses files, shell, screen, network, clock, random, secrets {
   if (held(name)) {
     operatorLine(name, text)
+    unreadLedger.recordAgentMessage(agentNamed(name)?.id ?? name, text, clock.now())
+    runnerRows.factsMoved()
     pauseGate.lift(name)
     return { outcome: "queued", detail: "" }
   }
@@ -1152,7 +1155,24 @@ door function drop(name: string): int {
     return -1
   }
   seats.delete(name)
+  freed(freeing.get(name) ?? [])
+  freeing.delete(name)
   return token
+}
+
+function freed(tickets: int[]) {
+  for (const ticket of tickets) {
+    jobs.wake(ticket)
+  }
+}
+
+door function freeTicket(name: string): int {
+  if (!seats.has(name)) {
+    return 0
+  }
+  const ticket = jobs.signal()
+  freeing.set(name, (freeing.get(name) ?? []).concat([ticket]))
+  return ticket
 }
 
 door function names(): string[] {
@@ -1173,7 +1193,7 @@ door function enqueueWake(name: string, notices: systemNotice.Notice[]) {
   pulses.set(name, earlier.concat(notices))
 }
 
-door function nextOrEnd(name: string): SeatTurn | null {
+door function nextOrEnd(name: string): SeatTurn | null uses clock {
   const pulse = pulses.get(name)
   const next = queued.get(name)
   const agent = agents.get(name)
@@ -1182,6 +1202,8 @@ door function nextOrEnd(name: string): SeatTurn | null {
     queued.delete(name)
     queued.delete(`say:${name}`)
     seats.delete(name)
+    freed(freeing.get(name) ?? [])
+    freeing.delete(name)
     return null
   }
   if (pulse != null || next != null) {
@@ -1204,6 +1226,7 @@ door function nextOrEnd(name: string): SeatTurn | null {
   if (said != null && !halts.has(name)) {
     queued.delete(`say:${name}`)
     queued.set(`turn:${name}`, "operator")
+    unreadLedger.consumeAgentMessages(agent?.id ?? name, clock.now())
     if (agent != null && (agent.status != "running" || agent.stopReason != "")) {
       agents.set(name, { ...agent, status: "running", stopReason: "" })
       runnerRows.factsMoved()
@@ -1211,6 +1234,8 @@ door function nextOrEnd(name: string): SeatTurn | null {
     return { kind: "message", text: said }
   }
   seats.delete(name)
+  freed(freeing.get(name) ?? [])
+  freeing.delete(name)
   return null
 }
 

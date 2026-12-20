@@ -26,6 +26,10 @@ const VERSION_MANIFEST = "manifest.json"
 
 const SHIM_MARK = "managed by quicksilver update"
 
+const COMMAND_RECORD = "command.txt"
+
+const DEFAULT_COMMAND = "quicksilver"
+
 function join(dir: string, name: string): string uses files {
   return paths.join(filesPath.style(), dir, name)
 }
@@ -37,7 +41,53 @@ function resolveLayoutRoots(): LayoutRoots uses files, shell {
   const versionsDir = windowsPaths.stripExtendedLengthPrefix(pinned != "" ? pinned : join(home, "versions"))
   const localAppData = shell.env("LOCALAPPDATA") ?? ""
   const binDir = isWindows ? join(join(localAppData != "" ? localAppData : join(join(filesPath.homedir(), "AppData"), "Local"), WIN32_LAYOUT_FOLDER), "bin") : join(join(filesPath.homedir(), ".local"), "bin")
-  return { versionsDir, binDir, shimPath: join(binDir, isWindows ? "quicksilver.cmd" : "quicksilver"), isWindows }
+  return { versionsDir, binDir, shimPath: shimFor(binDir, isWindows, commandWord(versionsDir)), isWindows }
+}
+
+function shimFor(binDir: string, isWindows: bool, word: string): string uses files {
+  return join(binDir, isWindows ? `${word}.cmd` : word)
+}
+
+function plainWord(word: string): bool {
+  if (word == "" || word.startsWith("-") || word.startsWith(".")) {
+    return false
+  }
+  for (let i = 0; i < word.length; i += 1) {
+    if (!"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.".includes(word.slice(i, i + 1))) {
+      return false
+    }
+  }
+  return true
+}
+
+function commandWord(versionsDir: string): string uses files {
+  const recorded = (filesFile.readFileSafe(join(versionsDir, COMMAND_RECORD)) ?? "").trim()
+  return plainWord(recorded) ? recorded : DEFAULT_COMMAND
+}
+
+function managedCommand(program: string): string | null uses files, shell {
+  const versionsDir = resolveLayoutRoots().versionsDir
+  const style = filesPath.style()
+  const real = files.realpath(versionsDir) catch {
+    return null
+  }
+  return paths.dirname(style, paths.dirname(style, program)) == real ? commandWord(versionsDir) : null
+}
+
+function launcherWord(name: string, target: string): string {
+  const suffix = `-${target}`
+  const word = name.endsWith(suffix) ? name.slice(0, name.length - suffix.length) : name
+  return plainWord(word) ? word : DEFAULT_COMMAND
+}
+
+function withCommand(roots: LayoutRoots, word: string): LayoutRoots uses files {
+  let out = roots
+  out.shimPath = shimFor(roots.binDir, roots.isWindows, word)
+  return out
+}
+
+function recordCommand(roots: LayoutRoots, word: string) uses files fails files.NotFound | files.Denied {
+  files.write(join(roots.versionsDir, COMMAND_RECORD), `${word}\n`)
 }
 
 function pointerValueOf(raw: string): string {
@@ -388,7 +438,9 @@ function publish(roots: LayoutRoots, version: string, payload: Promotion | null,
   return { state: "failed", stage, note, held, previous: null, restored: false }
 }
 
-function installPayload(roots: LayoutRoots, source: string, version: string, sha256: string, signing: json.Value, force: bool, progress: updateService.Progress): InstallOutcome uses files, shell, clock, screen {
+type ArchiveVouch = { name: string, sha256: string }
+
+function installPayload(roots: LayoutRoots, source: string, version: string, sha256: string, signing: json.Value, force: bool, progress: updateService.Progress, archive: ArchiveVouch | null): InstallOutcome uses files, shell, clock, screen {
   const id = `${shell.self()}-${clock.now()}`
   const dir = versionDir(roots, version)
   const staging = join(roots.versionsDir, `.staging-${version}-${id}`)
@@ -415,6 +467,9 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
       let manifest: Map<string, json.Value> = { schema: 1, version: payloadVersion(roots, version), target: files.target(), sha256 }
       if (signing != null) {
         manifest.set("signing", signing)
+      }
+      if (archive != null) {
+        manifest.set("archive", { name: archive.name, sha256: archive.sha256 })
       }
       files.write(join(staging, VERSION_MANIFEST), `${json.stringify(manifest)}\n`)
     }

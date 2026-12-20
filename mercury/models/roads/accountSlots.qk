@@ -116,6 +116,12 @@ function geminiSlots(): AccountSlot[] uses files, shell, secrets {
   if (planRow != null) {
     slots.push({ family: "gemini", id: "gemini:plan", name: "google", kind: "subscription", kindLabel: "Google sign-in", identity: slotLabel([geminiAccounts.geminiPlanLabel(planRow), planRow.email]), signInEmail: planRow.email, active: active?.kind == "plan", envPinned: false, signedIn: plan != null, expired: plan == null ? true : null, stateNote: plan == null ? GEMINI_SIGNIN_EXPIRED_NOTE : null , removal: { kind: "signed", route: "gemini-plan" } })
   }
+  const aiPlan = geminiAccounts.geminiAiPlanFacts()
+  if (aiPlan != null || geminiAccounts.geminiAiPlanEnded()) {
+    const email = geminiAccounts.geminiAiPlanEmail()
+    const label = geminiAiPlan.GEMINI_AI_PLAN_LABEL
+    slots.push({ family: "gemini", id: "gemini:ai-plan", name: "google", kind: "subscription", kindLabel: label, identity: slotLabel([label, email == "" ? null : email]), signInEmail: email == "" ? null : email, active: active?.kind == "ai-plan", envPinned: false, signedIn: aiPlan != null, expired: aiPlan == null ? true : null, stateNote: aiPlan == null ? GEMINI_SIGNIN_EXPIRED_NOTE : null, removal: { kind: "signed", route: "gemini-ai-plan" } })
+  }
   const oauthEnded = geminiAccounts.geminiOauthEnded()
   if (oauthConnected || oauthEnded) {
     slots.push({ family: "gemini", id: "gemini:oauth", name: "google", kind: "oauth", kindLabel: "OAuth", identity: "Google account (OAuth)", active: active?.kind == "oauth", envPinned: false, signedIn: oauthConnected, expired: oauthConnected ? null : true, stateNote: oauthConnected ? null : GEMINI_SIGNIN_EXPIRED_NOTE , removal: { kind: "signed", route: "gemini-oauth" } })

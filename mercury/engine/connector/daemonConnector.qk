@@ -16,7 +16,8 @@ type DaemonSessionRecordV1 = {
   branchLabel?: string,
   modelKey?: string,
   effort?: string,
-  worktreePath?: string
+  worktreePath?: string,
+  permissionMode?: string
 }
 
 type Retained = { draftKey: string, id: string, sentAtMs: int }
@@ -1198,7 +1199,16 @@ function checkpointFacts(id: string): connectorTypes.CheckpointFactsV1 uses file
 }
 
 function permissionMode(id: string): permissionMode.PermissionMode | null {
-  return seatOf(id)?.facts?.facts?.permissionMode
+  const seat = seatOf(id)
+  if (seat == null) {
+    return null
+  }
+  const spoken = seat.facts.facts?.permissionMode
+  if (spoken != null) {
+    return spoken
+  }
+  const kept = seat.record.permissionMode
+  return kept == null ? null : permissionMode.permissionModeFromString(kept)
 }
 
 function stampedKit(id: string): sessionKit.SessionKitV1 | null uses files, shell {

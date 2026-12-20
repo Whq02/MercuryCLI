@@ -6,6 +6,9 @@ const GEMINI_KEY_BILLING_NOTE = "Cloud project: free Flash ~20/day, Pro 0; pay f
 const GEMINI_KEY_ROW = "API key \u{2014} the easiest: create one in AI Studio, paste it here"
 const GEMINI_PLAN_ROW = "Sign in with Google \u{2014} your plan's quota: AI Pro, AI Ultra or a free account"
 const GEMINI_AI_PLAN_ROW = "Sign in with Google (AI Ultra) \u{2014} Gemini on your Google AI Ultra plan's daily quota"
+const GEMINI_AI_PLAN_OFF_ROW = `Disconnect the ${geminiAiPlan.GEMINI_AI_PLAN_LABEL} \u{2014} Google revokes Mercury's access`
+const GEMINI_AI_PLAN_LEG_TITLE = "Sign in with Google (AI Ultra)"
+const GEMINI_AI_PLAN_LEG_DETAIL = "Google's sign-in page opens in your browser: pick the account with your Google AI Ultra plan and allow access. Requests follow the Gemini API Unpaid Services Terms: Google may use your prompts, code and replies to improve its products, and reviewers may read them."
 const GEMINI_PLAN_GATE_LINE = `Check Google's latest terms for your plan${itemGap.GAP}\u{21b5} twice signs in`
 const GEMINI_PLAN_GATE_MS = 20000
 const GEMINI_PLAN_GATE_PRESSES = 3
@@ -25,7 +28,7 @@ const STEPS: Step[] = [
   { number: 6, title: "Sign in with Google in the browser", detail: "Pick your account, choose Continue past \"Google hasn't verified this app\", then Allow \u{2014} Google sends the browser back here and the sign-in completes.", page: "", overviewPage: "" }
 ]
 
-type Facts = { keySource: string, clientSource: string, oauthConnected: bool, planConnected: bool, planTier: string, planTierReadAtMs: int, aiPlanClient: bool, active: string }
+type Facts = { keySource: string, clientSource: string, oauthConnected: bool, planConnected: bool, planTier: string, planTierReadAtMs: int, aiPlanClient: bool, aiPlanConnected: bool, aiPlanEmail: string, aiPlanEnded: bool, active: string }
 
 function geminiGuideStep(number: int): Step {
   return STEPS[max(1, min(6, number)) - 1]
@@ -47,12 +50,15 @@ function liveGeminiConnectFacts(): Facts uses files, shell, secrets {
     planTier: plan == null ? "" : geminiPlanAccess.geminiPlanTierWords(plan.tier),
     planTierReadAtMs: plan?.tierReadAtMs ?? 0,
     aiPlanClient: geminiAccounts.geminiAiPlanClient(),
+    aiPlanConnected: geminiAccounts.geminiAiPlanConnected(),
+    aiPlanEmail: geminiAccounts.geminiAiPlanEmail(),
+    aiPlanEnded: geminiAccounts.geminiAiPlanEnded(),
     active: active?.kind ?? ""
   }
 }
 
 function storedSourceCount(facts: Facts): int {
-  return (facts.planConnected ? 1 : 0) + (facts.oauthConnected ? 1 : 0) + (facts.keySource != "" ? 1 : 0)
+  return (facts.planConnected ? 1 : 0) + (facts.aiPlanConnected ? 1 : 0) + (facts.oauthConnected ? 1 : 0) + (facts.keySource != "" ? 1 : 0)
 }
 
 function geminiConnectRowAction(facts: Facts, value: string): string {
@@ -61,6 +67,9 @@ function geminiConnectRowAction(facts: Facts, value: string): string {
   }
   if (value == "plan") {
     return facts.planConnected && facts.active != "plan" ? "activate" : "enter"
+  }
+  if (value == "ai-plan") {
+    return facts.aiPlanConnected && facts.active != "ai-plan" ? "activate" : "enter"
   }
   if (value == "key") {
     return facts.keySource != "" && facts.active != "api-key" ? "activate" : "enter"
@@ -84,6 +93,18 @@ function planRowLabel(facts: Facts, now: int): string {
   return geminiConnectRowAction(facts, "plan") == "activate" ? `Sign in with Google \u{2014} connected (${tier}), not active${itemGap.GAP}\u{21b5} makes it active` : `Sign in with Google \u{2014} connected (${tier})${itemGap.GAP}\u{21b5} signs in again`
 }
 
+function aiPlanRowLabel(facts: Facts): string {
+  const label = geminiAiPlan.GEMINI_AI_PLAN_LABEL
+  if (facts.aiPlanEnded && !facts.aiPlanConnected) {
+    return `${label} \u{2014} the sign-in has ended${itemGap.GAP}\u{21b5} signs in again`
+  }
+  if (!facts.aiPlanConnected) {
+    return GEMINI_AI_PLAN_ROW
+  }
+  const who = facts.aiPlanEmail != "" ? ` (${facts.aiPlanEmail})` : ""
+  return geminiConnectRowAction(facts, "ai-plan") == "activate" ? `${label} \u{2014} connected${who}, not active${itemGap.GAP}\u{21b5} makes it active` : `${label} \u{2014} connected${who}${itemGap.GAP}\u{21b5} signs in again`
+}
+
 function envKeyName(source: string): string {
   return source == "env-google" ? "GOOGLE_API_KEY" : "GEMINI_API_KEY"
 }
@@ -94,10 +115,13 @@ function geminiConnectRows(facts: Facts, now: int): string[][] {
   const googleRow = facts.oauthConnected ? (activate("google") ? `Google account \u{2014} connected, not active${itemGap.GAP}\u{21b5} makes it active` : `Google account \u{2014} connected${itemGap.GAP}\u{21b5} signs in again (step 6)`) : facts.clientSource == "env" ? `Google account \u{2014} the client id comes from MERCURY_GEMINI_OAUTH_CLIENT_ID${itemGap.GAP}\u{21b5} signs in (step 6)` : facts.clientSource == "stored" ? `Google account \u{2014} the client id is stored${itemGap.GAP}\u{21b5} signs in (step 6)` : "Google account \u{2014} six steps, each opens its Console page"
   let rows = [[planRowLabel(facts, now), "plan"]]
   if (facts.aiPlanClient) {
-    rows.push([GEMINI_AI_PLAN_ROW, "ai-plan"])
+    rows.push([aiPlanRowLabel(facts), "ai-plan"])
   }
   rows.push([keyRow, "key"])
   rows.push([googleRow, "google"])
+  if (facts.aiPlanClient && facts.aiPlanConnected) {
+    rows.push([GEMINI_AI_PLAN_OFF_ROW, "ai-plan-off"])
+  }
   if (facts.clientSource == "stored") {
     rows.push(["Change the stored client id (step 5 again)", "client"])
   }
@@ -158,6 +182,14 @@ function geminiKeyLegLines(opened: string): string[] {
 
 function geminiPlanLegLines(opened: string): string[] {
   let lines = [GEMINI_PLAN_LEG_TITLE, GEMINI_PLAN_LEG_DETAIL]
+  if (opened != "") {
+    lines.push(geminiGuideOpenWords(opened))
+  }
+  return lines
+}
+
+function geminiAiPlanLegLines(opened: string): string[] {
+  let lines = [GEMINI_AI_PLAN_LEG_TITLE, GEMINI_AI_PLAN_LEG_DETAIL, geminiAiPlan.GEMINI_AI_PLAN_TERMS_PAGE]
   if (opened != "") {
     lines.push(geminiGuideOpenWords(opened))
   }

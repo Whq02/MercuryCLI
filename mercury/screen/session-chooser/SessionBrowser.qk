@@ -540,9 +540,9 @@ function press(mut b: Browser, key: keys.Key, columns: int, nowMs: int): Outcome
     if (b.exitUntil > nowMs && b.exitKey == chord) {
       return { kind: "cancel", listing: null, title: "" }
     }
-    b.exitUntil = nowMs + useDoublePress.EXIT_CHORD_WINDOW_MS
+    b.exitUntil = nowMs + useDoublePress.QUIT_LINE_MS
     b.exitKey = chord
-    ExitChordNotice.armed("")
+    ExitChordNotice.armed()
     return stay()
   }
   if (treeKeys(b, key, rows)) {

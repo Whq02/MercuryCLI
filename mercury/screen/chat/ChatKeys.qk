@@ -21,6 +21,9 @@ function advance(mut s: chat.Screen, bytes: string, now: int, root: bool): int u
   if (!root && s.routing != "") {
     return 0
   }
+  if (bytes != "" && s.reader.pasting && now - s.painted < TICK) {
+    return TICK - (now - s.painted)
+  }
   renderer.paint(s, now)
   const pasteWait = usePasteHandler.pendingFor(s.state.composer, now)
   const moving = s.lines.length > 0 || keyCarry.waiting() || s.opening != "" || s.state.crewOrders.length > 0 || pointer.drifting(s.state.pointer, s.pane) != 0
@@ -151,6 +154,10 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
     }
     if (heard.name == "continue") {
       s.continued = true
+      continue
+    }
+    if (heard.name == "fault") {
+      s.state.notices.push({ at: s.state.history.length + 2 * s.state.live.round, level: "warning", text: heard.text })
       continue
     }
     if (rootStopContinue.isSuspendKey(heard, s.system)) {
@@ -346,7 +353,7 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
       typingNotice.edited(empty, now)
     }
     if (pressed.composer.exit.key != "" && pressed.composer.exit.until != exitBefore.until) {
-      ExitChordNotice.armed(pressed.act == "interrupt" ? focusedConnector.focusedSessionId() : "")
+      ExitChordNotice.armed()
     }
     switch (pressed.act) {
       case "submit":
@@ -356,7 +363,7 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
         if (s.state.busy) {
           s.closing = true
         } else {
-          s.state.order = exitCommand.ASK
+          s.state.order = exitCommand.ORDER
         }
       case "interrupt":
         if (!viewing) {

@@ -1,18 +1,6 @@
 const FAREWELL = "Session saved. Reopen it any time with /sessions."
 const FAREWELLS = ["See you next time.", "Until next time.", "Happy shipping.", "Signing off.", "Take care."]
-const VIEW = "exit"
 const ORDER = "exit:quit"
-const ASK = "exit:ask"
-
-let testerDoorShown: string | null = null
-
-door function heldTesterDoor(): string | null {
-  return testerDoorShown
-}
-
-door function holdTesterDoor(line: string | null) {
-  testerDoorShown = line
-}
 
 function farewellAtThisClose(): string uses files, shell {
   const stopped = concourseWindowHold.workingWhereNoWindowStays(shell.self(), "")
@@ -29,31 +17,6 @@ function liveWorkAtExit(): taskRegistry.LiveWorkCounts {
   }
   const hosted = workCounts.workCounts(focusedConnector.workRoster().rows)
   return { ...counts, total: counts.total + hosted.shells + hosted.agents, shells: counts.shells + hosted.shells, agents: counts.agents + hosted.agents }
-}
-
-function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
-  const t = useMercuryTokens.tokens()
-  const counts = liveWorkAtExit()
-  const head = `${assets.SessionMark()} ${color.bold("Leave Mercury?", t.textPrimary)} ${color.paint(`${taskRegistry.liveWorkWords(counts)} still running`, t.textSecondary)}`
-  const second = color.paint(counts.total > 0 ? `quitting stops them${itemGap.GAP}see them with /runs${itemGap.GAP}the session itself stays resumable` : "the session itself stays resumable", t.textMuted)
-  const keysLine = `${color.paint("[y]", t.failure)} ${color.paint("quit", t.textSecondary)}${color.paint(`${itemGap.GAP}\u{21b5} quit`, t.textMuted)}   ${color.paint("[n]", t.success)} ${color.paint("stay", t.textSecondary)}${color.paint(`${itemGap.GAP}esc stay`, t.textMuted)}`
-  const door = heldTesterDoor()
-  const rows = [wrap.clip(head, geometry.inner, "\u{2026}"), wrap.clip(second, geometry.inner, "\u{2026}"), ...(door == null ? [] : [wrap.clip(color.paint(door, t.textMuted), geometry.inner, "\u{2026}")]), keysLine]
-  return { rows: ["", ...compositor.box(rows, geometry.width, rows.length + 2, color.ink(t.warning), 1)] }
-}
-
-function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
-  if (key.name != "escape" && !deliberateAnswerKey.deliberateAnswerKey(key)) {
-    return { position: request.position }
-  }
-  if (key.name == "escape" || (key.name == "text" && (key.text == "n" || key.text == "N"))) {
-    return { position: request.position, close: true }
-  }
-  if (key.name == "enter" || (key.name == "text" && (key.text == "y" || key.text == "Y"))) {
-    state.order = ORDER
-    return { position: request.position, close: true }
-  }
-  return { position: request.position }
 }
 
 function quit(): processSlashCommand.Answer uses files, shell, screen, clock, random {
@@ -85,12 +48,6 @@ function call(): processSlashCommand.Answer uses files, shell, screen, clock, ra
   if (session.getCurrentWorktreeSession() != null) {
     const done = WorktreeExitDialog.open()
     return done == null ? "done" : leave(done)
-  }
-  if (liveWorkAtExit().total > 0) {
-    holdTesterDoor(testerDoor.takeTesterDoor())
-    if (chat.popup(settingsPopup.inputCard(VIEW))) {
-      return "done"
-    }
   }
   return quit()
 }

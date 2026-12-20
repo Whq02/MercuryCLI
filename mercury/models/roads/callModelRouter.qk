@@ -53,7 +53,7 @@ door function signedIn(target: route.Target): string uses secrets, files, shell 
         return ""
       }
     }
-    if (secureStorage.get(id) != null || (id == "anthropic" && oauthLifecycle.subscribed()) || (id == "openai" && openaiAccounts.subscribed()) || (id == "xai" && xaiOauth.subscribed()) || (id == "moonshot" && moonshotAccounts.connected()) || (id == "nous" && nousOauth.connected()) || (id == "huggingface" && huggingfaceAccounts.connected()) || (id == "meta" && metaAccounts.connected()) || (id == "openrouter" && openrouterAccounts.mintedSecret() != null)) {
+    if (secureStorage.get(id) != null || (id == "anthropic" && oauthLifecycle.subscribed()) || (id == "openai" && openaiAccounts.subscribed()) || (id == "xai" && xaiOauth.subscribed()) || (id == "moonshot" && moonshotAccounts.connected()) || (id == "nous" && nousOauth.connected()) || (id == "huggingface" && huggingfaceAccounts.connected()) || (id == "meta" && metaAccounts.connected()) || (id == "openrouter" && openrouterAccounts.mintedSecret() != null) || (id == "gemini" && geminiAccounts.resolveGeminiAccount() != null)) {
       return ""
     }
   } catch {

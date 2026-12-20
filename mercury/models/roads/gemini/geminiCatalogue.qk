@@ -11,6 +11,7 @@ const GEMINI_PLAN_ROSTER_PREFIX = "google/"
 const GEMINI_TIER_SUFFIXES = cataloguePins.GEMINI_TIER_SUFFIXES.value
 const KEY_REFUSALS = ["API_KEY_INVALID", "API key not valid", "API key expired", "API_KEY_SERVICE_BLOCKED", "REFERRER_BLOCKED"]
 const NO_CHAT_WORDS = ["image", "imagen", "veo", "tts", "transcribe", "decision"]
+const AI_PLAN_IDENTITY = "ai-plan"
 
 type GeminiLiveModel = { id: string, displayName?: string, description?: string, version?: string, inputTokenLimit?: int, outputTokenLimit?: int, supportedGenerationMethods?: string[], thinking?: bool, images?: bool, disabled?: bool, quota?: geminiPlanAccess.GeminiPlanRosterQuota }
 
@@ -48,6 +49,30 @@ door function seenNow(): Seen | null {
 door function held(): GeminiCatalogueSnapshot | null {
   const at = seen
   return at == null ? null : cache.get(at.identity)
+}
+
+door function aiPlanRide(model: string): string | null {
+  return seen?.identity == AI_PLAN_IDENTITY && geminiAiPlanModels.geminiAiPlanModel(model) != null ? geminiAiPlan.GEMINI_AI_PLAN_LABEL : null
+}
+
+door function forgetAiPlan() {
+  if (seen?.identity == AI_PLAN_IDENTITY) {
+    seen = null
+  }
+}
+
+function heldAiPlan(): GeminiCatalogueSnapshot {
+  const before = cached(AI_PLAN_IDENTITY)
+  if (before != null) {
+    noted({ identity: AI_PLAN_IDENTITY, label: geminiAiPlan.GEMINI_AI_PLAN_LABEL, keySource: "", off: "" })
+    return before
+  }
+  const models: GeminiLiveModel[] = geminiAiPlanModels.GEMINI_AI_PLAN_MODELS.map(row => ({ id: row.id, displayName: row.name, inputTokenLimit: geminiAiPlanModels.GEMINI_AI_PLAN_CONTEXT_TOKENS, outputTokenLimit: geminiAiPlanModels.GEMINI_AI_PLAN_OUTPUT_TOKENS, supportedGenerationMethods: ["generateContent"], thinking: true, images: true }))
+  const snapshot: GeminiCatalogueSnapshot = { models, fetchedAtMs: 0 }
+  store(AI_PLAN_IDENTITY, snapshot)
+  noted({ identity: AI_PLAN_IDENTITY, label: geminiAiPlan.GEMINI_AI_PLAN_LABEL, keySource: "", off: "" })
+  catalogueEpoch.bumpCatalogueEpoch()
+  return snapshot
 }
 
 function signedOutReason(): string {
@@ -156,6 +181,9 @@ function fetchGeminiLiveModels(baseUrl: string, key: string): Fetched uses shell
 }
 
 function refreshGeminiCatalogue(force: bool, now: int): GeminiCatalogueSnapshot | null uses files, shell, network, secrets {
+  if (geminiAccounts.activeGeminiSource()?.kind == "ai-plan") {
+    return heldAiPlan()
+  }
   const key = resolveGeminiApiKey()
   if (key == null) {
     noted(null)
@@ -186,6 +214,10 @@ function refreshGeminiCatalogue(force: bool, now: int): GeminiCatalogueSnapshot 
 }
 
 function primed() uses files, shell, secrets {
+  if (geminiAccounts.activeGeminiSource()?.kind == "ai-plan") {
+    heldAiPlan()
+    return
+  }
   const key = resolveGeminiApiKey()
   const text = key == null ? null : catalogueKeep.kept("gemini")
   if (key == null || text == null) {
@@ -349,7 +381,7 @@ function getCachedGeminiPlanCatalogue(): GeminiCatalogueSnapshot | null uses fil
   return cached(planIdentity())
 }
 
-function refreshGeminiPlanCatalogue(force: bool, now: int): GeminiCatalogueSnapshot | null uses files, shell, network, clock, secrets {
+function refreshGeminiPlanCatalogue(force: bool, now: int): GeminiCatalogueSnapshot | null uses files, shell, network, clock, secrets, random, screen {
   const identity = planIdentity()
   const before = cached(identity)
   if (!catalogueGate.catalogueTrafficVerdict("gemini").allowed) {

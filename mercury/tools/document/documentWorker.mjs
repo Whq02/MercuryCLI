@@ -948,9 +948,9 @@ function selectedPages(ranges, count) {
     }, (_, i)=>i);
     const out = [];
     for (const part of ranges.split(',')){
-        const match = /^\s*(\d+)(?:\s*-\s*(\d+))?\s*$/.exec(part);
+        const match = /^\s*(\d+)(?:\s*-\s*(\d*))?\s*$/.exec(part);
         if (!match) throw new DocumentIssue('BAD_RANGE', ['part', String(part)]);
-        const start = Number(match[1]), end = Number(match[2] ?? match[1]);
+        const start = Number(match[1]), end = match[2] === '' ? count : Number(match[2] ?? match[1]);
         if (start < 1 || end > count || end < start) throw new DocumentIssue('PAGE_RANGE', ['part', String(part)], ['count', String(count)]);
         for(let n = start; n <= end; n++)out.push(n - 1);
     }
@@ -1248,6 +1248,11 @@ async function appendDocx(input, bytes, io) {
         ]
     };
 }
+function jsonCell(cell) {
+    const value = cell.value !== null && typeof cell.value === 'object' && 'result' in cell.value ? cell.value.result : cell.value;
+    if (typeof value === 'number' || typeof value === 'boolean') return value;
+    return value === null || value === undefined || cell.text === '' ? null : cell.text;
+}
 async function convertDocument(input, io) {
     if (!input.source || !input.output) throw new DocumentIssue('CONVERT_FILES');
     const from = extname(input.source).toLowerCase(), to = extname(input.output).toLowerCase();
@@ -1257,18 +1262,34 @@ async function convertDocument(input, io) {
         if (from !== '.docx' || to !== '.docx') throw new DocumentIssue('APPEND_FILES');
         return appendDocx(input, bytes, io);
     }
-    if (from === '.xlsx' && to === '.csv') {
+    if (from === '.xlsx' && (to === '.csv' || to === '.json')) {
         const book = await createWorkbook();
         await book.xlsx.load(bytes);
         if (book.worksheets.length > 1 && !input.sheet) throw new DocumentIssue('SHEET_SELECT', ['sheets', String(book.worksheets.map((s)=>s.name).join(', '))]);
         const sheet = input.sheet ? book.getWorksheet(input.sheet) : book.worksheets[0];
         if (!sheet) throw new DocumentIssue('SHEET_MISSING', ['sheet', String(input.sheet ?? '')]);
-        const rows = [];
-        for(let r = 1; r <= sheet.rowCount; r++){
-            const row = [];
-            for(let c = 1; c <= sheet.columnCount; c++)row.push(sheet.getRow(r).getCell(c).text);
-            rows.push(row);
+        const cells = (r)=>Array.from({
+                length: sheet.columnCount
+            }, (_, c)=>sheet.getRow(r).getCell(c + 1));
+        if (to === '.json') {
+            const keys = cells(1).map((cell, c)=>cell.text || `column${c + 1}`);
+            const records = [];
+            for(let r = 2; r <= sheet.rowCount; r++)records.push(Object.fromEntries(cells(r).map((cell, c)=>[
+                        keys[c],
+                        jsonCell(cell)
+                    ])));
+            return {
+                road: 'exceljs JSON',
+                files: [
+                    {
+                        path: documentPath(input.output),
+                        bytes: Buffer.from(`${JSON.stringify(records, null, 2)}\n`)
+                    }
+                ]
+            };
         }
+        const rows = [];
+        for(let r = 1; r <= sheet.rowCount; r++)rows.push(cells(r).map((cell)=>cell.text));
         return {
             road: 'exceljs CSV',
             files: [
