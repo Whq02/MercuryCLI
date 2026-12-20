@@ -27,6 +27,10 @@ door function keep(path: string, view: View) {
   views.set(path, view)
 }
 
+door function released(path: string) {
+  views.delete(path)
+}
+
 function snapshotPathFor(path: string): string {
   return `${path}.resume-snapshot.json`
 }
