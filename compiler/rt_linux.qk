@@ -534,11 +534,15 @@ function machine(h: int, built: int): int {
 }
 
 function randomFill(ptr: int, size: int): int {
-  if (size <= 0) {
-    return 0
+  let at = 0
+  while (at < size) {
+    const got = retrying(RANDOM, ptr + at, size - at, 0, 0)
+    if (got < 0) {
+      return got
+    }
+    at += got
   }
-  const got = retrying(RANDOM, ptr, size, 0, 0)
-  return got < 0 ? got : randomFill(ptr + got, size - got)
+  return 0
 }
 
 function retrying(n: int, a: int, b: int, c: int, d: int): int {
@@ -1142,18 +1146,20 @@ function pin(path: int): int {
 }
 
 function made(h: int, path: int) {
-  if (path != 0 && syscall(MAKE_FOLDER, HERE, path + layout.TEXT, 448, 0, 0, 0) == -2) {
-    let cut = load(path + layout.LENGTH) - 1
-    while (cut > 0 && load8(path + layout.TEXT + cut) != 47) {
-      cut -= 1
-    }
-    if (cut > 0) {
-      const parent = rt_text.from(h, path + layout.TEXT, cut)
-      made(h, parent)
-      rt_heap.free(h, parent)
-      syscall(MAKE_FOLDER, HERE, path + layout.TEXT, 448, 0, 0, 0)
+  if (path == 0 || syscall(MAKE_FOLDER, HERE, path + layout.TEXT, 448, 0, 0, 0) != -2) {
+    return
+  }
+  const size = load(path + layout.LENGTH)
+  const copy = rt_text.from(h, path + layout.TEXT, size)
+  for (let cut = 1; cut < size; cut += 1) {
+    if (load8(copy + layout.TEXT + cut) == 47) {
+      store8(copy + layout.TEXT + cut, 0)
+      syscall(MAKE_FOLDER, HERE, copy + layout.TEXT, 448, 0, 0, 0)
+      store8(copy + layout.TEXT + cut, 47)
     }
   }
+  rt_heap.free(h, copy)
+  syscall(MAKE_FOLDER, HERE, path + layout.TEXT, 448, 0, 0, 0)
 }
 
 function there(h: int, path: int): int {
@@ -1261,44 +1267,57 @@ function allow(h: int, ruleset: int, path: int, rights: int) {
   }
 }
 
-function real(h: int, path: int): int {
+function opened(h: int, path: int): int {
   const fd = syscall(OPEN, HERE, path + layout.TEXT, PATH_ONLY, 0, 0, 0)
-  if (fd >= 0) {
-    const number = rt_num.text(h, fd)
-    const link = rt_text.join(h, literal("/proc/self/fd/"), number)
-    rt_heap.free(h, number)
-    const named = rt_text.make(h, 4096)
-    const size = syscall(READ_LINK, HERE, link + layout.TEXT, named + layout.TEXT, 4095, 0, 0)
-    close(fd)
-    rt_heap.free(h, link)
-    if (size > 0 && load8(named + layout.TEXT) == 47) {
-      store(named + layout.LENGTH, size)
-      store8(named + layout.TEXT + size, 0)
-      return named
-    }
-    rt_heap.free(h, named)
-  }
-  const size = load(path + layout.LENGTH)
-  let cut = size - 1
-  while (cut >= 0 && load8(path + layout.TEXT + cut) != 47) {
-    cut -= 1
-  }
-  if (size == 0 || cut == size - 1 || size == 1 && load8(path + layout.TEXT) == 46) {
+  if (fd < 0) {
     return -1
   }
-  const prefix = cut > 0 ? rt_text.from(h, path + layout.TEXT, cut) : cut < 0 ? literal(".") : literal("/")
-  const parent = real(h, prefix)
-  if (cut > 0) { rt_heap.free(h, prefix) }
-  if (parent < 0) {
-    return parent
+  const number = rt_num.text(h, fd)
+  const link = rt_text.joined(h, literal("/proc/self/fd/"), number)
+  const named = rt_text.make(h, 4096)
+  const size = syscall(READ_LINK, HERE, link + layout.TEXT, named + layout.TEXT, 4095, 0, 0)
+  close(fd)
+  rt_heap.free(h, link)
+  if (size <= 0 || load8(named + layout.TEXT) != 47) {
+    return rt_heap.freed(h, named, -1)
   }
-  const length = load(parent + layout.LENGTH)
+  store(named + layout.LENGTH, size)
+  store8(named + layout.TEXT + size, 0)
+  return named
+}
+
+function real(h: int, path: int): int {
+  const size = load(path + layout.LENGTH)
+  let cut = size
+  let found = opened(h, path)
+  while (found < 0) {
+    const end = cut
+    let at = end - 1
+    while (at >= 0 && load8(path + layout.TEXT + at) != 47) {
+      at -= 1
+    }
+    if (end <= 0 || at == end - 1 || end == 1 && load8(path + layout.TEXT) == 46) {
+      return -1
+    }
+    cut = at
+    const inner = cut > 0 ? rt_text.from(h, path + layout.TEXT, cut) : cut < 0 ? literal(".") : literal("/")
+    found = opened(h, inner)
+    if (cut > 0) {
+      rt_heap.free(h, inner)
+    } else if (found < 0) {
+      return -1
+    }
+  }
+  if (cut == size) {
+    return found
+  }
+  const length = load(found + layout.LENGTH)
   const slash = length > 1 ? 1 : 0
   const joined = rt_text.make(h, length + slash + size - cut - 1)
-  rt_bytes.copy(joined + layout.TEXT, parent + layout.TEXT, length)
+  rt_bytes.copy(joined + layout.TEXT, found + layout.TEXT, length)
   store8(joined + layout.TEXT + length, 47)
   rt_bytes.copy(joined + layout.TEXT + length + slash, path + layout.TEXT + cut + 1, size - cut - 1)
-  return rt_heap.freed(h, parent, joined)
+  return rt_heap.freed(h, found, joined)
 }
 
 function linked(h: int, folder: int): bool {
@@ -2302,6 +2321,17 @@ function watchMix(print: int, value: int): int {
 }
 
 function watchFolder(h: int, state: int, rel: int, size: int, old: int, oldBytes: int, noting: bool) {
+  const pending = rt_list.make(h, 0, 8)
+  watchVisit(h, state, rel, size, old, oldBytes, noting, pending)
+  while (load(pending + layout.LENGTH) > 0) {
+    const child = rt_list.pop(h, pending, 0)
+    watchVisit(h, state, child + 8, load(child), old, oldBytes, noting, pending)
+    rt_heap.free(h, child)
+  }
+  rt_share.lose(h, pending)
+}
+
+function watchVisit(h: int, state: int, rel: int, size: int, old: int, oldBytes: int, noting: bool, pending: int) {
   if (load(state + 152) >= WALK_CAP) {
     return
   }
@@ -2348,15 +2378,15 @@ function watchFolder(h: int, state: int, rel: int, size: int, old: int, oldBytes
         listing = watchListed(h, listing, entry, name, part)
         if (kind == 4 && load(state + 8) != 0) {
           const length = size == 0 ? part : size + 1 + part
-          const child = rt_heap.alloc(h, length + 1)
+          const child = rt_heap.alloc(h, length + 9)
+          store(child, length)
           if (size > 0) {
-            rt_bytes.copy(child, rel, size)
-            store8(child + size, 47)
+            rt_bytes.copy(child + 8, rel, size)
+            store8(child + 8 + size, 47)
           }
-          rt_bytes.copy(child + length - part, name, part)
-          store8(child + length, 0)
-          watchFolder(h, state, child, length, old, oldBytes, noting)
-          rt_heap.free(h, child)
+          rt_bytes.copy(child + 8 + length - part, name, part)
+          store8(child + 8 + length, 0)
+          rt_list.push(h, pending, child)
         }
       }
     }
@@ -2392,19 +2422,20 @@ function watchFolder(h: int, state: int, rel: int, size: int, old: int, oldBytes
 
 function watchListed(h: int, listing: int, entry: int, name: int, part: int): int {
   const used = load(listing)
-  if (used + 9 + part > load(listing + 8)) {
-    const room = (used + 9 + part) * 2
-    const wider = rt_heap.alloc(h, room)
-    rt_bytes.copy(wider, listing, used)
-    store(wider + 8, room)
-    rt_heap.free(h, listing)
-    return watchListed(h, wider, entry, name, part)
-  }
-  store(listing + used, entry)
-  rt_bytes.copy(listing + used + 8, name, part)
-  store8(listing + used + 8 + part, 0)
-  store(listing, used + 9 + part)
-  return listing
+  const out = used + 9 + part > load(listing + 8) ? watchWider(h, listing, (used + 9 + part) * 2) : listing
+  store(out + used, entry)
+  rt_bytes.copy(out + used + 8, name, part)
+  store8(out + used + 8 + part, 0)
+  store(out, used + 9 + part)
+  return out
+}
+
+function watchWider(h: int, listing: int, room: int): int {
+  const wider = rt_heap.alloc(h, room)
+  rt_bytes.copy(wider, listing, load(listing))
+  store(wider + 8, room)
+  rt_heap.free(h, listing)
+  return wider
 }
 
 function watchFound(listing: int, name: int, part: int): int {
@@ -2526,6 +2557,18 @@ function watchWake(h: int, state: int) {
 }
 
 function watchAdd(h: int, state: int, name: int, size: int, above: int): int {
+  const pending = rt_list.make(h, 0, 8)
+  const first = watchOne(h, state, name, size, above, pending)
+  while (load(pending + layout.LENGTH) > 0) {
+    const child = rt_list.pop(h, pending, 0)
+    watchOne(h, state, child + 16, load(child + 8), load(child), pending)
+    rt_heap.free(h, child)
+  }
+  rt_share.lose(h, pending)
+  return first
+}
+
+function watchOne(h: int, state: int, name: int, size: int, above: int, pending: int): int {
   const root = load(state + 32)
   const base = rt_bytes.strlen(root)
   const lead = above == 0 ? 0 : load(above)
@@ -2580,7 +2623,11 @@ function watchAdd(h: int, state: int, name: int, size: int, above: int): int {
         const dots = load8(record + 19) == 46 && (part == 1 || part == 2 && load8(record + 20) == 46)
         at += load(record + 16) & 0xffff
         if (load8(record + 18) == 4 && !dots) {
-          watchAdd(h, state, record + 19, part, load(load(state + 16) + watch * 8))
+          const child = rt_heap.alloc(h, part + 17)
+          store(child, load(load(state + 16) + watch * 8))
+          store(child + 8, part)
+          rt_bytes.copy(child + 16, record + 19, part + 1)
+          rt_list.push(h, pending, child)
         }
       }
       got = syscall(LIST, reader, list, 8192, 0, 0, 0)
@@ -2631,7 +2678,7 @@ function watchReset(h: int, state: int): int {
 
 function watchDrain(h: int, state: int, events: int) {
   const hub = load(state + 192)
-  let got = read(load(state), events, 65536)
+  let got = read(load(state), events, 16384)
   while (got > 0) {
     let at = 0
     while (at + 16 <= got) {
@@ -2650,7 +2697,7 @@ function watchDrain(h: int, state: int, events: int) {
         }
       }
     }
-    got = read(load(state), events, 65536)
+    got = read(load(state), events, 16384)
   }
   const one = stackBytes(8)
   store(one, 1)
@@ -2685,7 +2732,7 @@ function watchEvent(h: int, state: int, watch: int, mask: int, name: int, named:
 function watchRead(h: int, state: int, _limit: int): int {
   store(state + 200, 0)
   if (load(state + 48) == 0) {
-    const events = stackBytes(65536)
+    const events = stackBytes(16384)
     read(load(state + 176), events, 8)
     const ticked = load(state + 64) >= 0 && read(load(state + 64), events, 8) == 8
     if (load(state) >= 0) {

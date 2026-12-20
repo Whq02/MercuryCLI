@@ -647,6 +647,17 @@ function same(past: int, frame: int, size: int): bool {
 }
 
 function span(value: int): int {
+  if (value == 0 || rt_share.kind(value) != layout.REFS_TAG) {
+    return single(value)
+  }
+  let size = 8
+  for (let i = 0; i < load(value + layout.LENGTH); i += 1) {
+    size += single(rt_list.get(value, i))
+  }
+  return size
+}
+
+function single(value: int): int {
   if (value == 0) {
     return 8
   }
@@ -659,16 +670,25 @@ function span(value: int): int {
     return 8 + (((count + 7) >> 3) << 3)
   }
   if (kind == layout.REFS_TAG) {
-    let size = 8
-    for (let i = 0; i < count; i += 1) {
-      size += span(rt_list.get(value, i))
-    }
-    return size
+    return rt_codec.damaged()
   }
   return 8 + count * 8
 }
 
 function put(h: int, at: int, value: int): int {
+  if (value == 0 || rt_share.kind(value) != layout.REFS_TAG) {
+    return placed(h, at, value)
+  }
+  const count = load(value + layout.LENGTH)
+  store(at, count * 4 + 7)
+  let p = at + 8
+  for (let i = 0; i < count; i += 1) {
+    p = placed(h, p, rt_list.get(value, i))
+  }
+  return p
+}
+
+function placed(h: int, at: int, value: int): int {
   if (value != 0) {
     const kind = rt_share.kind(value)
     const count = load(value + layout.LENGTH)
@@ -678,20 +698,16 @@ function put(h: int, at: int, value: int): int {
     } else if (kind == layout.STRING_TAG) {
       store(at, count * 4 + 1)
       rt_codec.guard(h, value + layout.TEXT, count)
-    rt_bytes.copy(at + 8, value + layout.TEXT, count)
+      rt_bytes.copy(at + 8, value + layout.TEXT, count)
     } else if (kind == layout.REFS_TAG) {
-      store(at, count * 4 + 7)
-      let p = at + 8
-      for (let i = 0; i < count; i += 1) {
-        p = put(h, p, rt_list.get(value, i))
-      }
+      return rt_codec.damaged()
     } else {
       store(at, count * 4 + 2)
       rt_codec.guard(h, load(value + layout.DATA), count * 8)
-    rt_bytes.copy(at + 8, load(value + layout.DATA), count * 8)
+      rt_bytes.copy(at + 8, load(value + layout.DATA), count * 8)
     }
   }
-  return at + span(value)
+  return at + single(value)
 }
 
 function get(h: int, at: int, end: int): int {

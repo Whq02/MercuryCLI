@@ -70,22 +70,27 @@ function settle(ptr: int): int {
   if (holes == 0) {
     return ptr
   }
-  const used = load(ptr + layout.LENGTH) + holes
-  const keys = load(ptr + layout.DATA)
-  if (rt_arena.borrowed(heap(), ptr)) {
-    const h = heap()
-    const copy = make(h, load(ptr + layout.STRING_KEYS), load(load(ptr + layout.SHAPE)) == layout.MAP_REFS_TAG ? 1 : 0)
-    const capacity = load(ptr + layout.CAPACITY)
-    const block = rt_heap.alloc(h, capacity * 32)
-    rt_bytes.copy(block, keys, capacity * 32)
-    store(copy + layout.LENGTH, used - holes)
-    store(copy + layout.HOLES, holes)
-    store(copy + layout.DATA, block)
-    store(copy + layout.CAPACITY, capacity)
-    store(copy + layout.VALUES, block + capacity * 8)
-    store(copy + layout.BUCKETS, block + capacity * 16)
-    return settle(rt_heap.lent(copy))
+  if (!rt_arena.borrowed(heap(), ptr)) {
+    return compact(ptr)
   }
+  const h = heap()
+  const used = load(ptr + layout.LENGTH) + holes
+  const copy = make(h, load(ptr + layout.STRING_KEYS), load(load(ptr + layout.SHAPE)) == layout.MAP_REFS_TAG ? 1 : 0)
+  const capacity = load(ptr + layout.CAPACITY)
+  const block = rt_heap.alloc(h, capacity * 32)
+  rt_bytes.copy(block, load(ptr + layout.DATA), capacity * 32)
+  store(copy + layout.LENGTH, used - holes)
+  store(copy + layout.HOLES, holes)
+  store(copy + layout.DATA, block)
+  store(copy + layout.CAPACITY, capacity)
+  store(copy + layout.VALUES, block + capacity * 8)
+  store(copy + layout.BUCKETS, block + capacity * 16)
+  return compact(rt_heap.lent(copy))
+}
+
+function compact(ptr: int): int {
+  const used = load(ptr + layout.LENGTH) + load(ptr + layout.HOLES)
+  const keys = load(ptr + layout.DATA)
   const values = load(ptr + layout.VALUES)
   const text = load(ptr + layout.STRING_KEYS) != 0
   let to = 0

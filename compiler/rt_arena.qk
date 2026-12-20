@@ -132,6 +132,14 @@ function forward(h: int, s: int, origin: int, v: int): int {
   if (kind < 0 && kind != layout.BOX_TAG) {
     return copied(h, s, v, shape, kind)
   }
+  const q = relocated(h, v, shape, text, kind)
+  if (kind > 0) {
+    fields(h, s, origin, q, shape, kind)
+  }
+  return q
+}
+
+function relocated(h: int, v: int, shape: int, text: bool, kind: int): int {
   const size = text ? layout.TEXT + load(v + layout.LENGTH) + 1 : kind < 0 ? layout.FIELDS + 8 : layout.FIELDS + kind * 8
   const q = rt_heap.spare(h, size)
   if (size > 64) {
@@ -147,9 +155,6 @@ function forward(h: int, s: int, origin: int, v: int): int {
   store(q, text ? h + layout.STRING_SHAPE : shape)
   store(v, MOVED)
   store(v + layout.SHARED, q)
-  if (kind > 0) {
-    fields(h, s, origin, q, shape, kind)
-  }
   return q
 }
 
@@ -162,7 +167,7 @@ function fields(h: int, s: int, origin: int, q: int, shape: int, kind: int): int
       if (mark == MOVED) {
         store(q + layout.FIELDS + i * 8, load(v + layout.SHARED))
       } else if (mark == 0 || mark == h + layout.STRING_SHAPE) {
-        store(q + layout.FIELDS + i * 8, forward(h, s, origin, v))
+        store(q + layout.FIELDS + i * 8, relocated(h, v, mark, true, 0))
       } else {
         later = true
       }

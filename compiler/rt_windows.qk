@@ -438,9 +438,13 @@ function now(h: int): int {
 
 function steady(h: int): int {
   const cell = stackBytes(8)
-  const bias = load(0x7ffe03b0)
-  const time = syscall(INTERRUPT_TIME, cell, 0, 0, 0, 0, 0)
-  return bias == load(0x7ffe03b0) ? (time - bias) * 100 : steady(h)
+  let bias = load(0x7ffe03b0)
+  let time = syscall(INTERRUPT_TIME, cell, 0, 0, 0, 0, 0)
+  while (bias != load(0x7ffe03b0)) {
+    bias = load(0x7ffe03b0)
+    time = syscall(INTERRUPT_TIME, cell, 0, 0, 0, 0, 0)
+  }
+  return (time - bias) * 100
 }
 
 function pause(h: int, ms: int): int {
@@ -1722,11 +1726,11 @@ function realpath(h: int, path: int): int {
   if (fd < 0) {
     return fd
   }
-  const wide = stackBytes(65544)
+  const wide = rt_heap.alloc(h, 65544)
   const units = syscall(FINAL_PATH, fd, wide, 32768, 0, 0, 0) & 0xffffffff
   close(fd)
   if (units == 0 || units >= 32768) {
-    return -2
+    return rt_heap.freed(h, wide, -2)
   }
   store(wide + units * 2, 0)
   const long = load(wide) == 0x5c003f005c005c
@@ -1735,6 +1739,7 @@ function realpath(h: int, path: int): int {
     store(wide + 12, 0x5c & 0xffff | load(wide + 12) >> 16 << 16)
   }
   const bytes = narrow(h, wide + (share ? 12 : long ? 8 : 0))
+  rt_heap.free(h, wide)
   const named = rt_text.from(h, bytes, rt_bytes.strlen(bytes))
   rt_heap.free(h, bytes)
   return named
@@ -2018,13 +2023,14 @@ function guard(h: int, saved: int, leave: int): int {
   store(told + 32, load(saved + 16))
   store(told + 40, load(saved + 24))
   rt_bytes.copy(told + 48, leave + layout.TEXT, size)
-  const app = stackBytes(65536)
+  const app = rt_heap.alloc(h, 65536)
   const length = syscall(MODULE_PATH, 0, app, 32768, 0, 0, 0) & 0xffffffff
   const cell = stackBytes(144)
   for (let at = 0; at < 144; at += 8) {
     store(cell + at, 0)
   }
   if (length == 0 || length >= 32768 || (syscall(CREATE_PIPE, cell, cell + 8, 0, 0, 0, 0) & 0xffffffff) == 0) {
+    rt_heap.free(h, app)
     return rt_heap.freed(h, told, 0)
   }
   store(cell + 16, 104)
@@ -2033,6 +2039,7 @@ function guard(h: int, saved: int, leave: int): int {
   store(cell + 88, told)
   store(cell + 96, load(cell))
   const made = (syscall(SET_HANDLE_INFORMATION, load(cell), 1, 1, 0, 0, 0) & 0xffffffff) != 0 && (syscall(CREATE_PROCESS, app, 0, 0, 0, 1, 0, 0, 0, cell + 16, cell + 120) & 0xffffffff) != 0
+  rt_heap.free(h, app)
   close(load(cell))
   if (!made) {
     close(load(cell + 8))
@@ -2258,19 +2265,21 @@ function scheduler(h: int, startRunner: int): int {
     }
     return existed ? 3 : 0
   }
-  const app = stackBytes(65536)
+  const app = rt_heap.alloc(h, 65536)
   const length = syscall(MODULE_PATH, 0, app, 32768, 0, 0, 0) & 0xffffffff
   const cell = stackBytes(128)
   store(cell, 104)
   store(cell + 56, 0x100 << 32)
   store(cell + 80, event)
   const raw = syscall(GET_COMMAND_LINE, 0, 0, 0, 0, 0, 0)
-  const line = stackBytes(65536)
+  const line = rt_heap.alloc(h, 65536)
   let at = 0
   while (at < 65534 && (load8(raw + at) | load8(raw + at + 1)) != 0) {
     at += 2
   }
   rt_bytes.copy(line, raw, at)
+  store8(line + at, 0)
+  store8(line + at + 1, 0)
   for (let stream = -10; stream >= -12; stream -= 1) {
     const inherited = syscall(GET_STD_HANDLE, stream, 0, 0, 0, 0, 0)
     if (inherited != 0 && inherited != -1) {
@@ -2278,6 +2287,8 @@ function scheduler(h: int, startRunner: int): int {
     }
   }
   const ok = length > 0 && length < 32768 && (syscall(SET_HANDLE_INFORMATION, event, 1, 1, 0, 0, 0) & 0xffffffff) != 0 && (syscall(CREATE_PROCESS, app, line, 0, 0, 1, 8, 0, 0, cell, cell + 104) & 0xffffffff) != 0
+  rt_heap.free(h, app)
+  rt_heap.free(h, line)
   close(event)
   if (!ok) {
     return -1
@@ -2384,11 +2395,12 @@ function lock(h: int, path: int): int {
   if (fd < 0) {
     return fd == -32 || fd == -33 ? -11 : fd
   }
-  const wide = stackBytes(65544)
+  const wide = rt_heap.alloc(h, 65544)
   const units = syscall(FINAL_PATH, fd, wide, 32768, 0, 0, 0) & 0xffffffff
   const failed = units == 0 ? failure() : units >= 32768 ? -206 : 0
   close(fd)
   const held = failed == 0 ? nameLock(h, wide, units * 2) : failed
+  rt_heap.free(h, wide)
   return held
 }
 
@@ -2467,10 +2479,11 @@ function user(h: int): int {
 }
 
 function program(h: int): int {
-  const app = stackBytes(65544)
+  const app = rt_heap.alloc(h, 65544)
   const length = syscall(MODULE_PATH, 0, app, 32768, 0, 0, 0) & 0xffffffff
   store(app + 2 * length, 0)
   const bytes = narrow(h, app)
+  rt_heap.free(h, app)
   return rt_heap.freed(h, bytes, rt_text.from(h, bytes, rt_bytes.strlen(bytes)))
 }
 

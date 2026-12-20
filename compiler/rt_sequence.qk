@@ -63,18 +63,25 @@ function sort(h: int, ptr: int, f: int, owned: int): int {
 
 function order(h: int, items: int, count: int, f: int, skip: int) {
   const work = rt_heap.spare(h, count * 8)
-  rt_bytes.copy(work, items, count * 8)
-  merge(f, skip, work, items, 0, count)
+  let from = items
+  let into = work
+  for (let width = 1; width < count; width = width * 2) {
+    for (let low = 0; low < count; low += width * 2) {
+      const middle = low + width < count ? low + width : count
+      const high = low + width * 2 < count ? low + width * 2 : count
+      merge(f, skip, from, into, low, middle, high)
+    }
+    const was = from
+    from = into
+    into = was
+  }
+  if (from != items) {
+    rt_bytes.copy(items, from, count * 8)
+  }
   rt_heap.free(h, work)
 }
 
-function merge(f: int, skip: int, from: int, into: int, low: int, high: int) {
-  if (high - low < 2) {
-    return
-  }
-  const middle = (low + high) >> 1
-  merge(f, skip, into, from, low, middle)
-  merge(f, skip, into, from, middle, high)
+function merge(f: int, skip: int, from: int, into: int, low: int, middle: int, high: int) {
   let left = low
   let right = middle
   for (let k = low; k < high; k += 1) {

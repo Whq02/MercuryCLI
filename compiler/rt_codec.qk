@@ -340,7 +340,133 @@ function put(h: int, out: int, value: int, heap: int): int {
   return 0
 }
 
+const FRAME = 80
+
 function walk(h: int, at: int, value: int, heap: int, room: int): int {
+  const whole = leaf(h, at, value, heap)
+  if (whole > 0) {
+    return whole
+  }
+  let frames = rt_heap.alloc(h, FRAME * 16)
+  let capacity = 16
+  let depth = 1
+  begin(h, frames, at, value, 0, room)
+  let total = 0
+  while (depth > 0) {
+    const f = frames + (depth - 1) * FRAME
+    const child = next(h, f)
+    if (child < 0) {
+      depth -= 1
+      if (depth == 0) {
+        total = load(f + 32)
+      } else {
+        const parent = f - FRAME
+        store(parent + 32, load(parent + 32) + load(f + 32))
+      }
+    } else {
+      const item = load(f + 64)
+      const flag = load(f + 72)
+      const offset = load(f + 40) + load(f + 32)
+      const place = at == 0 ? 0 : at + offset * 8
+      const words = leaf(h, place, item, flag)
+      if (words > 0) {
+        store(f + 32, load(f + 32) + words)
+      } else {
+        if (depth == capacity) {
+          const wider = rt_heap.alloc(h, FRAME * capacity * 2)
+          rt_bytes.copy(wider, frames, FRAME * capacity)
+          rt_heap.free(h, frames)
+          frames = wider
+          capacity = capacity * 2
+        }
+        const room = load(frames + (depth - 1) * FRAME + 48) - load(frames + (depth - 1) * FRAME + 32)
+        begin(h, frames + depth * FRAME, place, item, offset, room)
+        depth += 1
+      }
+    }
+  }
+  rt_heap.free(h, frames)
+  return total
+}
+
+function begin(h: int, f: int, at: int, value: int, base: int, room: int) {
+  const shape = load(value + layout.SHAPE)
+  const kind = rt_share.kind(value)
+  store(f, value)
+  store(f + 8, kind)
+  store(f + 16, 0)
+  store(f + 24, 0)
+  store(f + 40, base)
+  store(f + 48, room)
+  if (kind >= 0) {
+    if (at != 0) {
+      store(at, ordinal(h, shape))
+    }
+    store(f + 32, 1)
+    store(f + 56, shape)
+    return
+  }
+  const count = load(value + layout.LENGTH)
+  if (at != 0) {
+    store(at, kind)
+    store(at + 8, count)
+  }
+  const keys = kind == layout.REFS_TAG ? 1 : load(rt_map.settle(value) + layout.STRING_KEYS)
+  if (at != 0 && kind != layout.REFS_TAG) {
+    store(at + 16, keys)
+  }
+  store(f + 32, kind == layout.REFS_TAG ? 2 : 3)
+  store(f + 56, keys)
+}
+
+function next(h: int, f: int): int {
+  const value = load(f)
+  const kind = load(f + 8)
+  const i = load(f + 16)
+  const half = load(f + 24)
+  const n = load(f + 32)
+  const room = load(f + 48)
+  if (kind >= 0) {
+    if (i >= kind || n > room) {
+      return -1
+    }
+    const shape = load(f + 56)
+    const made = kind > 0 && load(shape + 8) == layout.CODE_KEY
+    const field = load(value + layout.FIELDS + i * 8)
+    const key = made ? load(shape + 8 + i * 16) : 0
+    store(f + 16, i + 1)
+    if (key == layout.CELL_KEY || key == layout.WORD_KEY) {
+      return rt_journal.stop(0x203a64726f636572, 0x6620646572616873, 0xa6e6f6974636e75, 24)
+    }
+    if (key == layout.CODE_KEY) {
+      return chosen(f, field < 0 ? field << 1 : ((field - anchor(h)) << 1) | 1, 0)
+    }
+    return chosen(f, field, load(shape + 16 + i * 16))
+  }
+  if (i >= load(value + layout.LENGTH) || half == 0 && n > room) {
+    return -1
+  }
+  const data = load(value + layout.DATA)
+  if (kind == layout.REFS_TAG) {
+    store(f + 16, i + 1)
+    return chosen(f, load(data + i * 8), 1)
+  }
+  if (half == 0) {
+    store(f + 24, 1)
+    return chosen(f, load(data + i * 8), load(f + 56))
+  }
+  store(f + 24, 0)
+  store(f + 16, i + 1)
+  return chosen(f, load(load(value + layout.VALUES) + i * 8), kind == layout.MAP_REFS_TAG ? 1 : 0)
+}
+
+function chosen(f: int, item: int, flag: int): int {
+  store(f + 64, item)
+  store(f + 72, flag)
+  return 0
+}
+
+function leaf(h: int, at: int, value: int, heap: int): int {
   if (heap == 0) {
     if (at != 0) {
       store(at, WORD)
@@ -354,26 +480,9 @@ function walk(h: int, at: int, value: int, heap: int, room: int): int {
     }
     return 1
   }
-  const shape = load(value + layout.SHAPE)
   const kind = rt_share.kind(value)
-  let n = 1
-  if (kind >= 0) {
-    if (at != 0) {
-      store(at, ordinal(h, shape))
-    }
-    const made = kind > 0 && load(shape + 8) == layout.CODE_KEY
-    for (let i = 0; i < kind && n <= room; i += 1) {
-      const field = load(value + layout.FIELDS + i * 8)
-      const key = made ? load(shape + 8 + i * 16) : 0
-      if (key == layout.CODE_KEY) {
-        n += walk(h, at == 0 ? 0 : at + n * 8, field < 0 ? field << 1 : ((field - anchor(h)) << 1) | 1, 0, room - n)
-      } else if (key == layout.CELL_KEY || key == layout.WORD_KEY) {
-        return rt_journal.stop(0x203a64726f636572, 0x6620646572616873, 0xa6e6f6974636e75, 24)
-      } else {
-        n += walk(h, at == 0 ? 0 : at + n * 8, field, load(shape + 16 + i * 16), room - n)
-      }
-    }
-    return n
+  if (kind >= 0 || kind == layout.REFS_TAG || kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
+    return 0
   }
   if (kind == layout.JOB_TAG) {
     if (at != 0) {
@@ -391,7 +500,7 @@ function walk(h: int, at: int, value: int, heap: int, room: int): int {
     return 2
   }
   if (kind == layout.STRING_TAG) {
-    n = 2 + ((count + 7) >> 3)
+    const n = 2 + ((count + 7) >> 3)
     if (at != 0) {
       guard(h, value + layout.TEXT, count)
       store(at + n * 8 - 8, 0)
@@ -400,25 +509,11 @@ function walk(h: int, at: int, value: int, heap: int, room: int): int {
     return n
   }
   const data = load(value + layout.DATA)
-  if (kind == layout.INTS_TAG) {
-    for (let i = 0; at != 0 && i < count; i += 1) {
-      store(at + 16 + i * 16, WORD)
-      store(at + 24 + i * 16, load(data + i * 8))
-    }
-    return 2 + count * 2
+  for (let i = 0; at != 0 && i < count; i += 1) {
+    store(at + 16 + i * 16, WORD)
+    store(at + 24 + i * 16, load(data + i * 8))
   }
-  const keys = kind == layout.REFS_TAG ? 1 : load(rt_map.settle(value) + layout.STRING_KEYS)
-  n = kind == layout.REFS_TAG ? 2 : 3
-  if (at != 0 && n == 3) {
-    store(at + 16, keys)
-  }
-  for (let i = 0; i < count && n <= room; i += 1) {
-    n += walk(h, at == 0 ? 0 : at + n * 8, load(data + i * 8), keys, room - n)
-    if (kind != layout.REFS_TAG) {
-      n += walk(h, at == 0 ? 0 : at + n * 8, load(load(value + layout.VALUES) + i * 8), kind == layout.MAP_REFS_TAG ? 1 : 0, room - n)
-    }
-  }
-  return n
+  return 2 + count * 2
 }
 
 function anchor(h: int): int {
