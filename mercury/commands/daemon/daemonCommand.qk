@@ -1,4 +1,16 @@
-function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen, network, clock, random {
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const said = args.trim()
+  const verb = said.split(" ")[0]
+  if (verb == "halt") {
+    const focused = focusedConnector.focusedSessionId()
+    if (focused != "" && daemonConnector.turnActive(focused)) {
+      focusedConnector.interrupt(focused, clock.now())
+    }
+    return processSlashCommand.said("daemon", said, `\u{2298} Hard stop \u{2014} ${haltDecide.summarizeHalt(haltAll.haltDaemon([], []))}.`, false, chatting)
+  }
+  if (verb == "restart") {
+    return processSlashCommand.closed("daemon", said, handshake.restartDaemon("operator", false, filesCwd.getCwd("")).line, "system", false, chatting)
+  }
   if (!chat.modal({ kind: "daemon", daemon: DaemonView.opened(status.getMercuryDaemonStatus(), flagRegistry.flagEnabled("MERCURY_DAEMON_COCKPIT_POLL"), clock.now()) })) {
     processSlashCommand.refuseUnavailable(command)
   }
