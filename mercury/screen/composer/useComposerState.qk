@@ -199,7 +199,7 @@ function facts(state: AppStateStore.AppState): Facts uses files, shell {
     selected: selection.held(state.pointer.selection) || composerSelection.text(state.composer) != "",
     editor: editorForQuestion(state.composer.permission),
     strip: state.strip,
-    wayBack: wayBack(),
+    wayBack: !state.chrome.cockpit && state.composer.notifications.current != null && wayBack(),
     deck: state.deck,
   }
 }
