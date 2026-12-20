@@ -53,12 +53,12 @@ function opsRow(tok: mercuryTokens.Tokens, vitals: vitalsBus.VitalsSnapshots): s
     out += color.paint(` ${glyphs.GLYPH.drifting}${fleet.drifting}`, tok.warning)
   }
   const traced = vitals.trace
-  const own = traced != null ? traceSnapshot.sessionTraceSnapshot(traced, focusedConnector.conversationIdHere()) : null
+  const own = traced != null ? traceSnapshot.sessionTrace(traced, focusedConnector.conversationIdHere()) : null
   out += color.paint(" \u{b7} trace ", tok.textMuted)
   let killed = 0
   if (own != null && own.state == "live") {
-    out += color.paint(`${own.data.total}`, tok.textPrimary)
-    killed = own.data.killed
+    out += color.paint(`${own.total}`, tok.textPrimary)
+    killed = own.killed
   } else if (own != null && own.state == "unavailable") {
     out += color.paint("0", tok.textMuted)
   } else {

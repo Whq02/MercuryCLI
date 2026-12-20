@@ -10,7 +10,7 @@ type VitalsSnapshots = {
   tasks: connectorTypes.MissionRowV1[],
   fleet: FleetGlance,
   fleetFull: cockpitTypes.Snapshot<fleetGauge.FleetData> | null,
-  trace: cockpitTypes.Snapshot<traceSnapshot.TraceData> | null,
+  trace: cockpitTypes.Snapshot<traceSnapshot.TraceCounts> | null,
   refreshedAt: int,
   version: int
 }
@@ -74,7 +74,7 @@ function refreshOnce(now: int): bool uses files, shell, clock, random, screen {
     tasks: focusedConnector.hasFocusedSession() ? focusedConnector.workRoster().mission : [],
     fleet: { state: fleetFull.state, crew: null, conflicts: 0, drifting: 0 },
     fleetFull,
-    trace: traceSnapshot.traceSnapshot(),
+    trace: traceSnapshot.traceCounts(),
     refreshedAt: now,
     version: 0
   }

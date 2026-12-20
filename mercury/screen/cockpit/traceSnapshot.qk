@@ -19,6 +19,12 @@ type VelocityPulse = { perMin: int[], bins: int, binMs: int, total: int, peakPer
 
 type Parsed = { records: InvocationTrace[], compaction: FoldTrace[] }
 
+type SessionCount = { sessionId: string, total: int, killed: int }
+
+type TraceCounts = { sessions: SessionCount[] }
+
+type SessionTrace = { state: cockpitTypes.SnapshotState, total: int, killed: int }
+
 type ToolTally = { tool: string, count: int, failed: int, surface: string, risk: string, totalMs: int, durSamples: int }
 
 function flagOf(rec: json.Value, key: string): bool | null {
@@ -178,6 +184,33 @@ function sessionTraceSnapshot(snapshot: cockpitTypes.Snapshot<TraceData>, sessio
   }
   const records = snapshot.data.records.filter(r => sessionId != null && r.sessionId == sessionId)
   return { ...snapshot, data: counted(records, snapshot.data.compaction) }
+}
+
+function bySession(records: InvocationTrace[]): TraceCounts {
+  let sessions: SessionCount[] = []
+  for (const r of records) {
+    const id = r.sessionId ?? ""
+    let at = sessions.findIndex(s => s.sessionId == id)
+    if (at < 0) {
+      sessions.push({ sessionId: id, total: 0, killed: 0 })
+      at = sessions.length - 1
+    }
+    sessions[at].total += 1
+    if (r.killed) {
+      sessions[at].killed += 1
+    }
+  }
+  return { sessions }
+}
+
+function traceCounts(): cockpitTypes.Snapshot<TraceCounts> uses files, shell {
+  const full = traceSnapshot()
+  return { state: full.state, reason: full.reason, source: full.source, data: bySession(full.data.records) }
+}
+
+function sessionTrace(snapshot: cockpitTypes.Snapshot<TraceCounts>, sessionId: string | null): SessionTrace {
+  const own = snapshot.data.sessions.find(s => sessionId != null && s.sessionId == sessionId)
+  return { state: snapshot.state, total: own?.total ?? 0, killed: own?.killed ?? 0 }
 }
 
 function traceSnapshot(): cockpitTypes.Snapshot<TraceData> uses files, shell {
