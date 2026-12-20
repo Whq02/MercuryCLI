@@ -671,6 +671,12 @@ function paintCompact(mut b: Board, rows: contracts.ConcourseRowV1[], cols: int,
   return CompactConcourse.CompactConcourse(view, t)
 }
 
+function showImage(image: string) uses screen {
+  if (image != "") {
+    screen.write(image)
+  }
+}
+
 function paint(mut b: Board, now: int) uses files, shell, screen, clock, random {
   liveTiles.beginFrame()
   const termRows = screen.rows()
@@ -680,6 +686,14 @@ function paint(mut b: Board, now: int) uses files, shell, screen, clock, random 
   const collapse = splitView.collapseSplitForFrame(screen.columns(), termRows)
   if (collapse.collapsed) {
     b.note = { tone: "warning", text: collapse.line }
+  }
+  showImage(boardImage(b, now))
+}
+
+function boardImage(mut b: Board, now: int): string uses files, shell, screen, clock, random {
+  const termRows = screen.rows()
+  if (screen.columns() < 1 || termRows < 1) {
+    return ""
   }
   if (splitGeoNow() == null && b.region == "chat") {
     b.region = "live"
@@ -695,8 +709,7 @@ function paint(mut b: Board, now: int) uses files, shell, screen, clock, random 
     while (lines.length < termRows) {
       lines.push("")
     }
-    present(b, lines.slice(0, termRows), cols, termRows, now)
-    return
+    return assemble(b, lines.slice(0, termRows), cols, termRows, now)
   }
   const geo = geometryOf(b, groups, rows, cols, termRows)
   if (b.olderList != null && geo.peekRows < 2) {
@@ -741,7 +754,7 @@ function paint(mut b: Board, now: int) uses files, shell, screen, clock, random 
     peek: peekRows(b, sel, drawn.ok ? drawn.value.source : null, geo.peekRows, max(16, ConcourseLayout.rightWidthOf(geo) - 7), now, t),
     third: reducedNotice(b, geo, t)
   }
-  present(b, ConcourseLayout.ConcourseLayout(view, cols, termRows, now, t), cols, termRows, now)
+  return assemble(b, ConcourseLayout.ConcourseLayout(view, cols, termRows, now, t), cols, termRows, now)
 }
 
 function overlay(under: string[], popup: string[], width: int, top: int, cols: int, termRows: int): string[] {
@@ -858,7 +871,7 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): string
   return lines
 }
 
-function present(mut b: Board, drawn: string[], cols: int, termRows: int, now: int) uses screen, files, shell, clock, random {
+function assemble(mut b: Board, drawn: string[], cols: int, termRows: int, now: int): string uses screen, files, shell, clock, random {
   let lines = withModals(b, drawn, cols, termRows)
   const split = splitGeoNow()
   let width = cols
@@ -879,17 +892,15 @@ function present(mut b: Board, drawn: string[], cols: int, termRows: int, now: i
   const read = click.read(lines)
   b.zones = read.zones
   b.plain = read.rows
-  showBoard(b, width, termRows)
+  return boardBytes(b, width, termRows)
 }
 
-function showBoard(mut b: Board, width: int, height: int) uses screen {
+function boardBytes(mut b: Board, width: int, height: int): string {
   const source = click.lit(b.plain, b.zones, b.hover, celltint.ground(useMercuryTokens.tokens().surface2))
   const frame = compositor.frame(source, width, height, -1, 0, b.ground, b.depth, b.previous)
   const changed = compositor.draw(b.previous?.frame ?? compositor.start(), frame)
-  if (changed != "") {
-    screen.write(changed)
-  }
   b.previous = { source, frame, ground: b.ground, depth: b.depth, joiner: wrap.joinerCells() }
+  return changed
 }
 
 function selectSession(mut b: Board, sessionId: string) {
@@ -2075,25 +2086,26 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
   }
 }
 
-let presentationCapsule: concourseCapsule.ConcourseCapsuleV2 | null = null
+type BoardVisit = { snapshot: contracts.ConcourseSnapshotV1, capsule: concourseCapsule.ConcourseCapsuleV2 }
+type Preview = { board: Board, image: string, stamp: string, theme: string, project: string }
+type Entry = { last: BoardVisit | null, preview: Preview | null }
 
-door function takeCapsule(): concourseCapsule.ConcourseCapsuleV2 | null {
-  const held = presentationCapsule
-  presentationCapsule = null
-  return held
-}
-
-let lastSnapshot: contracts.ConcourseSnapshotV1 | null = null
-
-door function takeSnapshot(): contracts.ConcourseSnapshotV1 | null {
-  const held = lastSnapshot
-  lastSnapshot = null
-  return held
-}
+let lastVisit: BoardVisit | null = null
+let previewVersion = 0
+let previewReady: Preview | null = null
 
 door function keepCapsule(b: Board) {
-  presentationCapsule = { region: b.region, filtering: b.filtering, filter: b.filter, boardSel: b.boardSel, railSel: b.railSel, boardScroll: b.boardScroll }
-  lastSnapshot = b.snapshot
+  previewVersion += 1
+  previewReady = null
+  lastVisit = { snapshot: b.snapshot, capsule: { region: b.region, filtering: b.filtering, filter: b.filter, boardSel: b.boardSel, railSel: b.railSel, boardScroll: b.boardScroll } }
+}
+
+door function takeEntry(): Entry {
+  previewVersion += 1
+  const entry = { last: lastVisit, preview: previewReady }
+  lastVisit = null
+  previewReady = null
+  return entry
 }
 
 function carriedRegion(carried: concourseCapsule.ConcourseCapsuleV2 | null): string uses screen {
@@ -2104,47 +2116,46 @@ function carriedRegion(carried: concourseCapsule.ConcourseCapsuleV2 | null): str
   return region ?? "list"
 }
 
-let previewVersion = 0
-let previewHost = ""
-let previewReady: contracts.ConcourseSnapshotV1 | null = null
-
-door function putPreview(version: int, host: string, snapshot: contracts.ConcourseSnapshotV1) {
+door function putPreview(version: int, ready: Preview) {
   if (version == previewVersion) {
-    previewHost = host
-    previewReady = snapshot
+    previewReady = ready
   }
 }
 
-function prefetch(version: int, host: string): int uses files, shell, clock, random, screen, secrets {
+function prefetch(version: int, host: string, chatPresent: bool, last: BoardVisit | null): int uses files, shell, clock, random, screen, secrets {
+  const project = processState.getOriginalCwd()
+  const stamp = stampOf()
+  const theme = useMercuryTokens.themeName()
   const snapshot = concourseSnapshot.buildConcourseSnapshot(host, host, localtime.load(), files.system(), clock.now())
-  putPreview(version, host, snapshot)
+  let board = start(clock.now(), host, last, snapshot, chatPresent)
+  const image = splitView.splitViewOn() ? "" : boardImage(board, clock.now())
+  putPreview(version, { board, image, stamp, theme, project })
   return 0
 }
 
-door function prepare(host: string) uses files, shell, clock, random, screen, secrets {
+door function prepare(host: string, chatPresent: bool = true) uses files, shell, clock, random, screen, secrets {
   previewVersion += 1
-  jobs.kept(spawn prefetch(previewVersion, host))
-}
-
-door function takePreview(host: string): contracts.ConcourseSnapshotV1 | null {
-  previewVersion += 1
-  const snapshot = previewReady
   previewReady = null
-  return previewHost == host ? snapshot : null
+  jobs.kept(spawn prefetch(previewVersion, host, chatPresent, lastVisit))
 }
 
-function start(now: int, held: contracts.ConcourseSnapshotV1 | null): Board uses files, shell, clock, random, secrets, screen {
+function matches(ready: Preview, host: string, chatPresent: bool): bool uses files, shell, screen {
+  const frame = ready.board.previous
+  return frame != null && ready.image != "" && ready.board.hostSessionId == host && ready.board.chatPresent == chatPresent && ready.project == processState.getOriginalCwd() && !splitView.splitViewOn() && frame.frame.width == screen.columns() && frame.frame.height == screen.rows() && frame.depth == compositor.depth() && frame.joiner == wrap.joinerCells() && ready.theme == useMercuryTokens.themeName() && ready.board.registryChanges == workerModels.heldRegistryChanges() && ready.stamp == stampOf()
+}
+
+function start(now: int, hostSessionId: string, last: BoardVisit | null, preview: contracts.ConcourseSnapshotV1 | null, chatPresent: bool): Board uses files, shell, clock, random, secrets, screen {
   const zone = localtime.load()
   const system = files.system()
   const depth = compositor.depth()
-  const hostSessionId = processState.getSessionId()
+  const held = last?.snapshot ?? null
   const previous = held != null && (!focusedConnector.hasFocusedSession() || sessionRowsOf(held.groups).find(r => r.sessionId == hostSessionId) != null) ? held : null
-  const known = takePreview(hostSessionId) ?? previous
+  const known = preview ?? previous
   const snapshot = known ?? concourseSnapshot.buildConcourseSnapshot("", hostSessionId, zone, system, now)
   const rows = sessionRowsOf(snapshot.groups)
   const first = rows.length > 0 ? rows[0].sessionId : null
   const left = held != null && previous == null && rows.find(r => r.sessionId == hostSessionId) != null ? hostSessionId : null
-  const carried = takeCapsule()
+  const carried = last?.capsule ?? null
   return {
     reduced: surfaceRoute.chatOnlyBoot(),
     doorNoteAt: 0,
@@ -2183,7 +2194,7 @@ function start(now: int, held: contracts.ConcourseSnapshotV1 | null): Board uses
     mirrorSeen: 0,
     exitUntil: 0,
     chordPending: false,
-    chatPresent: false,
+    chatPresent,
     groundPickerOpen: false,
     groundRows: [],
     groundSel: 0,
@@ -2245,31 +2256,8 @@ function reopenedPicker(mut b: Board) uses files, shell, clock, random, screen, 
   }
 }
 
-let warmed = false
-
-door function claimWarm(): bool {
-  if (warmed) {
-    return false
-  }
-  warmed = true
-  return true
-}
-
-function warmedFacts(): int uses files, shell, clock, random, screen, secrets {
-  capacityCheck.resolveSeatCeiling()
-  TranscriptNameplate.operatorName()
-  workerModels.heldWorkerModelRegistry()
-  return 0
-}
-
-door function keepWarm() uses files, shell, clock, random, screen, secrets {
-  jobs.kept(spawn warmedFacts())
-}
-
-function warm() uses files, shell, clock, random, screen, secrets {
-  if (claimWarm()) {
-    keepWarm()
-  }
+function warm(chatPresent: bool) uses files, shell, clock, random, screen, secrets {
+  prepare(processState.getSessionId(), chatPresent)
 }
 
 function motionOnly(mut b: Board, events: keys.Key[]): bool uses screen {
@@ -2296,7 +2284,7 @@ function motionOnly(mut b: Board, events: keys.Key[]): bool uses screen {
     return false
   }
   b.hover = next
-  showBoard(b, previous.frame.width, previous.frame.height)
+  showImage(boardBytes(b, previous.frame.width, previous.frame.height))
   return true
 }
 
@@ -2339,13 +2327,22 @@ function boardKeys(wait: int): string | null uses files, screen, clock {
 }
 
 function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, network, clock, random, secrets {
-  let b = start(clock.now(), takeSnapshot())
-  b.chatPresent = chatPresent
+  const entry = takeEntry()
+  const host = processState.getSessionId()
+  const ready = entry.preview
+  const hit = ready != null && matches(ready, host, chatPresent) ? ready : null
+  let b = hit == null ? start(clock.now(), host, entry.last, null, chatPresent) : hit.board
   reopenedPicker(b)
-  if (b.builtAt != 0) {
-    pumped(b, clock.now())
+  if (hit != null && b.defaultPick == null && b.sessionPick == null) {
+    liveTiles.beginFrame()
+    showImage(hit.image)
+  } else {
+    b.previous = null
+    if (b.builtAt != 0) {
+      pumped(b, clock.now())
+    }
+    paint(b, clock.now())
   }
-  paint(b, clock.now())
   const root = chatPresent && focusedConnector.hasFocusedSession() && !splitFrameStands() ? Chat.prepareRoot() : null
   const homeDir = processState.getOriginalCwd()
   let homeScan = chatPresent ? scanForHome(homeDir, b.hostSessionId, clock.now()) : 0

@@ -147,7 +147,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   if (unresumed != "") {
     chat.warned(unresumed, clock.now())
   }
-  ConcourseScreen.warm()
+  ConcourseScreen.warm(true)
   tipScheduler.tipPacing(clock.now())
   if (switchedOff != null) {
     chat.toast(switchedOff, clock.now())

@@ -565,7 +565,7 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
   if (resume != null) {
     Chat.warmOpening(resume.transcriptPath ?? "", resume.dir, "", "")
   }
-  ConcourseScreen.warm()
+  ConcourseScreen.warm(f.overChat)
   while (f.landing == null) {
     const now = clock.now()
     if (f.updateLine != null && now - f.updateAt >= quietUpdateNotice.UPDATE_NOTICE_STAY_MS) {
