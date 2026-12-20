@@ -54,6 +54,9 @@ let fixedHeld: Fixed[] = []
 let persistedDrops: json.Value = null
 let pendingWrite: PendingRecordWrite | null = null
 let heldForWire = false
+let queuedLand: PendingRecordWrite | null = null
+let landingJob = 0
+let flushRegistered = false
 
 function sectionsOf(text: string): Section[] {
   return regex.all(SECTION, text).map(m => ({ heading: (regex.group(m, text, 1) ?? "").trim(), at: m.start }))
@@ -433,6 +436,32 @@ door function releaseForWire(): PendingRecordWrite | null {
   return take
 }
 
+door function land(take: PendingRecordWrite) uses files, shell, clock, random, screen {
+  queuedLand = take
+  if (landingJob == 0) {
+    landingJob = jobs.kept(spawn landRecordWrites())
+  }
+}
+
+door function nextLand(): PendingRecordWrite | null {
+  const take = queuedLand
+  queuedLand = null
+  if (take == null) {
+    landingJob = 0
+  }
+  return take
+}
+
+door function landed(): bool {
+  return landingJob == 0 || jobs.ended(landingJob)
+}
+
+door function firstFlush(): bool {
+  const first = !flushRegistered
+  flushRegistered = true
+  return first
+}
+
 door function markDropped(owner: string, marks: string[]): int {
   const record = records.get(owner)
   if (record == null) {
@@ -462,7 +491,7 @@ function markRecordDirty(owner: string, hold: bool) uses files, shell, clock, ra
   }
   const take = markDirty({ owner, sessionId: processState.getSessionId() }, hold)
   if (take != null) {
-    writeSessionRecord(take)
+    scheduleRecordWrite(take)
   }
 }
 
@@ -472,8 +501,31 @@ function noteRequestOnWire(owner: string) uses files, shell, clock, random, scre
   }
   const take = releaseForWire()
   if (take != null) {
-    writeSessionRecord(take)
+    scheduleRecordWrite(take)
   }
+}
+
+function scheduleRecordWrite(take: PendingRecordWrite) uses files, shell, clock, random, screen {
+  if (firstFlush()) {
+    cleanupRegistry.registerCleanup(() => flushPrefixLedger())
+  }
+  land(take)
+}
+
+function landRecordWrites(): int uses files, shell, clock, random, screen {
+  let take = nextLand()
+  while (take != null) {
+    writeSessionRecord(take)
+    take = nextLand()
+  }
+  return 0
+}
+
+function flushPrefixLedger() uses files, shell, clock, random, screen {
+  while (!landed()) {
+    clock.sleep(5)
+  }
+  landRecordWrites()
 }
 
 function writeSessionRecord(take: PendingRecordWrite) uses files, shell, clock, random, screen {
@@ -485,7 +537,6 @@ function writeSessionRecord(take: PendingRecordWrite) uses files, shell, clock, 
     return
   }
   const path = prefixRecordStore.prefixLedgerPath(take.sessionId)
-  const staging = `${path}.${shell.self()}.tmp`
   const transcript = transcriptsPaths.getTranscriptPath()
   const body: PersistedPrefixLedger = {
     version: 1,
@@ -498,9 +549,10 @@ function writeSessionRecord(take: PendingRecordWrite) uses files, shell, clock, 
   }
   try {
     folders.make(paths.dirname(filesPath.style(), path)) catch { }
-    files.remove(staging) catch { }
-    files.writeNew(staging, json.stringify(body), 0o600)
-    durablePublish.renameWithWin32RetrySync(staging, path)
+    files.writeNew(path, "", 0o600) catch {
+      files.Exists => {}
+    }
+    diskFlush.write(path, json.stringify(body))
   } catch (e) {
     debugLog.logForDebugging(`preserved thinking: the prefix ledger's record could not be written beside the session (${e})`, "warn")
   }

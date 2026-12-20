@@ -86,7 +86,7 @@ function isJournalWriterAlive(op: DurableOperation): bool uses shell {
 
 function publishOp(dir: string, op: DurableOperation) uses files, shell, clock, random fails durablePublish.DurablePublishError {
   const next: DurableOperation = { ...op, updatedAt: dates.format(clock.now()) ?? "" }
-  durablePublish.durableAtomicPublishSync(opPath(dir, op.operationId), slowOperations.jsonStringify(json.parse(json.stringify(next)), 2), {})
+  durablePublish.durableAtomicPublish(opPath(dir, op.operationId), slowOperations.jsonStringify(json.parse(json.stringify(next)), 2), {})
 }
 
 function republishJournalOperation(dir: string, op: DurableOperation) uses files, shell, clock, random fails durablePublish.DurablePublishError {

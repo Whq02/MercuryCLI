@@ -69,7 +69,7 @@ function loadFile(sessionId: string): TaskLaunchRecord[] uses files, shell, cloc
 function publish(sessionId: string, launches: TaskLaunchRecord[]) uses files, shell, clock, random fails durablePublish.DurablePublishError {
   const path = taskLaunchesPath(sessionId)
   if (path != null) {
-    durablePublish.durableAtomicPublishSync(path, json.stringify({ v: TASK_LAUNCH_LEDGER_VERSION, launches }, 1), {})
+    durablePublish.durableAtomicPublish(path, json.stringify({ v: TASK_LAUNCH_LEDGER_VERSION, launches }, 1), {})
   }
 }
 
