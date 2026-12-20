@@ -10,6 +10,7 @@ const PREFERS_FIELD = "anthropicPrefersKey"
 const REFRESH_SETTLE_MS = 30000
 const MAX_LOCK_RETRIES = 5
 const SHARED_LOCK_WAIT_MS = 1000
+const STILL_REFRESHING = "The Claude sign-in is still refreshing in another session."
 
 let expiresAt = 0
 let refreshedAt = 0
@@ -184,7 +185,7 @@ door function refresh(now: int): string uses files, shell, clock, network, secre
         return result
       } catch (e: files.Locked) {
         if (attempt >= MAX_LOCK_RETRIES) {
-          return "The Claude sign-in is still refreshing in another session."
+          return STILL_REFRESHING
         }
         attempt += 1
         clock.sleep(1000 + (clock.now() + shell.self()) % 1000)
@@ -247,30 +248,33 @@ door function shared(home: string, seen: string, token: string, access: string |
     dir = theirStore.lock(home, clock.now())
   }
   if (dir == null) {
+    const theirs = newer(theirStore.read(home), home, seen, token)
+    if (theirs == null || oauthShapesScopes.isOAuthTokenExpired(theirs.expiresAt, clock.now())) {
+      return STILL_REFRESHING
+    }
+    follow(theirs)
+    landed(theirs.expiresAt, clock.now())
     return ""
   }
   try {
     const record = theirStore.read(home)
-    const kept = record == null ? null : theirStore.claude(record)
-    const theirs = kept == null ? null : theirStore.pair(kept)
-    if (record == null || theirs == null || theirs.refreshToken == "") {
+    if (record == null || theirStore.pairOf(record) == null || strangers(home)) {
       secrets.remove(SHARED)
       return exchanged(token, access, now)
     }
-    if (theirs.refreshToken != token && theirs.refreshToken != seen) {
-      const other = theirStore.account(home)
-      const mine = accountUuid()
-      if (other != "" && mine != "" && other != mine) {
-        secrets.remove(SHARED)
-        return exchanged(token, access, now)
+    let mine = token
+    let held = access
+    const theirs = newer(record, home, seen, token)
+    if (theirs != null) {
+      follow(theirs)
+      if (!oauthShapesScopes.isOAuthTokenExpired(theirs.expiresAt, now)) {
+        landed(theirs.expiresAt, now)
+        return ""
       }
-      secrets.set(ACCESS, theirs.accessToken)
-      secrets.set(REFRESH, theirs.refreshToken)
-      secrets.set(SHARED, theirs.refreshToken)
-      landed(theirs.expiresAt, now)
-      return ""
+      mine = theirs.refreshToken
+      held = theirs.accessToken
     }
-    const refused = exchanged(token, access, now)
+    const refused = exchanged(mine, held, now)
     if (refused != "") {
       return refused
     }
@@ -282,6 +286,26 @@ door function shared(home: string, seen: string, token: string, access: string |
   } finally {
     theirStore.unlock(dir)
   }
+}
+
+function strangers(home: string): bool uses files, shell {
+  const theirs = theirStore.account(home)
+  const mine = accountUuid()
+  return theirs != "" && mine != "" && theirs != mine
+}
+
+function newer(record: theirStore.Record | null, home: string, seen: string, token: string): theirStore.Pair | null uses files, shell {
+  const theirs = record == null ? null : theirStore.pairOf(record)
+  if (theirs == null || theirs.refreshToken == token || theirs.refreshToken == seen || strangers(home)) {
+    return null
+  }
+  return theirs
+}
+
+door function follow(theirs: theirStore.Pair) uses secrets fails secrets.Exposed | secrets.Denied {
+  secrets.set(ACCESS, theirs.accessToken)
+  secrets.set(REFRESH, theirs.refreshToken)
+  secrets.set(SHARED, theirs.refreshToken)
 }
 
 door function exchanged(token: string, access: string | null, now: int): string uses files, shell, clock, network, secrets {

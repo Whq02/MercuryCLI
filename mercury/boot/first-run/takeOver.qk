@@ -66,11 +66,8 @@ function savedKeys(path: string) uses files, shell, clock, random, screen, secre
 function claudeSubscription(theirs: string) uses files, shell, clock, secrets {
   const record = theirStore.read(theirs)
   const kept = record == null ? null : theirStore.claude(record)
-  if (kept == null) {
-    return
-  }
-  const held = theirStore.pair(kept)
-  if (held.accessToken == "" || held.refreshToken == "") {
+  const held = record == null ? null : theirStore.pairOf(record)
+  if (kept == null || held == null) {
     return
   }
   const whole: json.Value = { kind: "map", map: kept }
