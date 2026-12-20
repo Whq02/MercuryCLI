@@ -1127,8 +1127,8 @@ function modelFacts(id: string): connectorTypes.ModelFactsV1 uses files, shell, 
     return noSessionConnector.modelFacts()
   }
   const observed = seat.facts.facts?.usage
-  if (observed != null) {
-    anthropicLimits.adoptRunnerUsage(observed.anthropicWindow, observed.anthropicObserved)
+  if (observed != null && anthropicLimits.adoptRunnerUsage(observed.anthropicWindow, observed.anthropicObserved)) {
+    anthropicUsageState.recordMoved()
   }
   return daemonFacts.modelFacts(seat.facts, seat.admission.awaitingRunnerFacts, seat.record.modelKey, seat.record.effort, engineModel.getEngineModel())
 }

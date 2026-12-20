@@ -851,9 +851,9 @@ door function meterModel(mine: int): string | null {
 
 let meterWaiting = 0
 
-door function listenForMeter(): int {
+door function listenForMeter(seen: int): int {
   meterWaiting = jobs.signal()
-  return anthropicUsageState.listenForUsage(meterWaiting) ? 0 : meterWaiting
+  return anthropicUsageState.listenForUsage(meterWaiting, seen) ? 0 : meterWaiting
 }
 
 door function meterMoved() {

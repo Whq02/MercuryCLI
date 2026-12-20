@@ -600,11 +600,12 @@ door function runnerUsageIsNew(window: connectorTypes.AnthropicWindowFactV1 | nu
   return (window != null && window.observedAtMs > verdictObservedAtMs) || (observed != null && (observed.windowsAtMs ?? -1) > windowsAtMs)
 }
 
-function adoptRunnerUsage(window: connectorTypes.AnthropicWindowFactV1 | null, observed: connectorTypes.AnthropicObservedUsageV1 | null) uses files, shell, secrets {
+function adoptRunnerUsage(window: connectorTypes.AnthropicWindowFactV1 | null, observed: connectorTypes.AnthropicObservedUsageV1 | null): bool uses files, shell, secrets {
   if (!runnerUsageIsNew(window, observed)) {
-    return
+    return false
   }
   const owner = anthropicUsageOwner()
-  adoptAnthropicWindowFact(window, owner)
-  adoptAnthropicObservedUsage(observed, owner)
+  const verdictMoved = adoptAnthropicWindowFact(window, owner)
+  const windowsMoved = adoptAnthropicObservedUsage(observed, owner)
+  return verdictMoved || windowsMoved
 }

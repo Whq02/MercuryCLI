@@ -18,6 +18,7 @@ let plan = ""
 let profiled = false
 let wanted = "open"
 let usageWaiting = 0
+let recordVersion = 0
 
 function failureKind(kind: "ok" | "http" | "timeout" | "network" | "token"): "http" | "timeout" | "network" | "token" {
   switch (kind) {
@@ -113,9 +114,21 @@ door function want(reason: Reason) {
   }
 }
 
-door function listenForUsage(ticket: int): bool {
+door function recordMoved() {
+  recordVersion += 1
+  if (usageWaiting != 0) {
+    jobs.wake(usageWaiting)
+    usageWaiting = 0
+  }
+}
+
+door function usageRecordVersion(): int {
+  return recordVersion
+}
+
+door function listenForUsage(ticket: int, seen: int): bool {
   usageWaiting = ticket
-  return wanted != ""
+  return wanted != "" || recordVersion != seen
 }
 
 door function claimed(): Reason | null {

@@ -1047,16 +1047,21 @@ function metering(mine: int): int uses files, screen, shell, network, clock, ran
   let shown = ""
   let nextRead = 0
   let others: string[] = []
+  let seen = anthropicUsageState.usageRecordVersion()
   while (true) {
     const model = chat.meterModel(mine)
     if (model == null) {
       return 0
     }
     const reason = anthropicUsageState.claimed()
-    if (reason != null || model != shown || clock.now() >= nextRead) {
+    const version = anthropicUsageState.usageRecordVersion()
+    const moved = version != seen
+    seen = version
+    const due = reason != null || model != shown || clock.now() >= nextRead
+    if (due || moved) {
       const why: anthropicUsageState.Reason = reason ?? "open"
-      let refreshed = providerUsage.refreshProviderUsage(model, why)
-      if (why == "open" && model == shown) {
+      let refreshed = due && providerUsage.refreshProviderUsage(model, why)
+      if (due && why == "open" && model == shown) {
         for (const family of others) {
           if (chat.meterModel(mine) != model) {
             break
@@ -1065,17 +1070,19 @@ function metering(mine: int): int uses files, screen, shell, network, clock, ran
         }
       }
       if (chat.meterModel(mine) == model) {
-        if (refreshed || model != shown || reason != null) {
+        if (refreshed || moved || model != shown || reason != null) {
           const usage = providerUsage.activeSourceUsage(model)
           const families = usagePlan.byRecency(providerUsage.providerFamilyPresences(modelRegistry.PROVIDER_ORDER, model), usagePlan.liveSignInRecency())
           others = families.filter(f => f.id != usage.provider && helmVitalsModel.anyLive(f.usage)).map(f => f.id)
           chat.metered(mine, model, usage, families, clock.now())
         }
         shown = model
-        nextRead = clock.now() + usageFreshness.USAGE_POLL_TTL_MS
+        if (due) {
+          nextRead = clock.now() + usageFreshness.USAGE_POLL_TTL_MS
+        }
       }
     }
-    const ticket = chat.listenForMeter()
+    const ticket = chat.listenForMeter(seen)
     if (ticket != 0 && chat.meterModel(mine) == shown) clock.wait(ticket, max(1, nextRead - clock.now()))
   }
 }
