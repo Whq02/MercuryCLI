@@ -1188,6 +1188,20 @@ door function snapshot(): string {
   return json.stringify(board)
 }
 
+type DisplaySnapshot = {
+  waveId: string,
+  events: Event[],
+  members: Member[],
+  teams: Map<string, string>,
+  captains: Captain[],
+  enrollments: Enrollment[],
+  wakeSeats: WakeSeat[],
+  waits: Map<string, Wait>,
+  problems?: Map<string, WakeProblem>,
+  cloud?: Cloud,
+  chat: Chat
+}
+
 door function follow(text: string, changedSession: bool): bool {
   if (text == "") {
     if (changedSession) {
@@ -1195,8 +1209,13 @@ door function follow(text: string, changedSession: bool): bool {
     }
     return changedSession
   }
-  const saved = json.parse<Board>(text) catch {
+  const view = json.parse<DisplaySnapshot>(text) catch {
     return false
+  }
+  const saved: Board = {
+    ...EMPTY_BOARD, waveId: view.waveId, events: view.events, members: view.members, teams: view.teams,
+    captains: view.captains, enrollments: view.enrollments, wakeSeats: view.wakeSeats,
+    waits: view.waits, problems: view.problems, cloud: view.cloud, chat: view.chat
   }
   const selected = changedSession ? saved.chat : display?.chat ?? saved.chat
   display = { wave: saved.waveId, events: saved.events, seats: seatsOf(saved), chat: selected, launchedAt: launchOf(saved) }
