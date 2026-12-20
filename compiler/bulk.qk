@@ -130,6 +130,55 @@ function scalar(t: schema.Tree, id: int, init: int): bool {
   return kind == tag.PARAM || (kind == tag.CONST_DECL || kind == tag.LET_DECL) && !closures.shared(t, ref)
 }
 
+function prefixOffset(t: schema.Tree, call: int, cursor: int): int {
+  const arg = argument(t.nodes[call], builtin.CODE)
+  if (arg < 0 || (t.nodes[call].m & 15) != 0) { return -1 }
+  const add = t.nodes[arg]
+  if (add.tag != tag.BINARY || add.text != "+" || !named(t, add.kids[1], cursor) || !scalar(t, add.kids[0], cursor)) { return -1 }
+  return add.kids[0]
+}
+
+function prefix(t: schema.Tree, b: schema.Table, mut p: schema.Piece, test: int, body: int): bool {
+  const both = t.nodes[test]
+  if (both.tag != tag.BINARY || both.text != "&&") { return false }
+  const limit = t.nodes[both.kids[0]]
+  const equal = t.nodes[both.kids[1]]
+  if (limit.tag != tag.BINARY || limit.text != "<" || equal.tag != tag.BINARY || equal.text != "==") { return false }
+  if (!plain(t, limit.kids[0]) || t.nodes[limit.kids[0]].ty != typekey.INT) { return false }
+  const cursor = t.nodes[limit.kids[0]].ref
+  if (cursor < 0 || t.nodes[cursor].tag != tag.LET_DECL || closures.shared(t, cursor) || !scalar(t, limit.kids[1], cursor)) { return false }
+  const block = t.nodes[body]
+  if (block.tag != tag.BLOCK || block.kids.length != 1) { return false }
+  const step = t.nodes[block.kids[0]]
+  if (step.tag != tag.ASSIGN || step.text != "+=" || !named(t, step.kids[0], cursor) || !integer(t, step.kids[1], "1")) { return false }
+  const left = prefixOffset(t, equal.kids[0], cursor)
+  const right = prefixOffset(t, equal.kids[1], cursor)
+  if (left < 0 || right < 0) { return false }
+  const text = emitbuiltin.receiver(t, equal.kids[0])
+  const other = emitbuiltin.receiver(t, equal.kids[1])
+  if (!plain(t, text) || t.nodes[text].ty != typekey.STRING || !named(t, other, t.nodes[text].ref)) { return false }
+  const answer = ilist.temp(p)
+  const slow = ilist.label(p)
+  const done = ilist.label(p)
+  emitwrite.current(t, p, text)
+  emitwrite.current(t, p, left)
+  emitwrite.current(t, p, right)
+  emitwrite.current(t, p, limit.kids[0])
+  emitwrite.current(t, p, limit.kids[1])
+  ilist.call(p, "rt_search.matchEnd", 5)
+  copies.keep(p, answer)
+  ilist.number(p, 0)
+  ilist.binary(p, ">=")
+  ilist.zero(p, slow)
+  ilist.load(p, answer)
+  ilist.save(p, ast.home(t, cursor))
+  ilist.jump(p, done)
+  ilist.here(p, slow)
+  emitloop.repeat(t, b, p, test, body, -1, -1)
+  ilist.here(p, done)
+  return true
+}
+
 function overwriteCodes(t: schema.Tree, b: schema.Table, mut p: schema.Piece, loop: int[], assign: int[]): bool {
   const target = t.nodes[assign[0]]
   const read = assign[1]
