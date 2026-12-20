@@ -11,11 +11,11 @@ type Held = { identity: string, snapshot: DevinCatalogueSnapshot }
 
 let held: Held | null = null
 
-function fetchDevinModels(base: string, token: string): devinCodec.DevinModelConfig[] uses files, network fails devinClient.DevinUnaryError | devinCodec.Undecodable {
+function fetchDevinModels(base: string, token: string): devinCodec.DevinModelConfig[] uses shell, files, network fails devinClient.DevinUnaryError | devinCodec.Undecodable {
   return devinCodec.decodeDevinModelConfigs(devinClient.devinUnaryCall(base, MODEL_CONFIGS_PATH, token, "catalogue"))
 }
 
-function fetchDevinUserStatus(base: string, token: string): devinCodec.DevinUserStatus uses files, network fails devinClient.DevinUnaryError | devinCodec.Undecodable {
+function fetchDevinUserStatus(base: string, token: string): devinCodec.DevinUserStatus uses shell, files, network fails devinClient.DevinUnaryError | devinCodec.Undecodable {
   return devinCodec.decodeDevinUserStatus(devinClient.devinUnaryCall(base, USER_STATUS_PATH, token, "cli"))
 }
 

@@ -12,7 +12,8 @@ const RELEASES: ReleaseSource[] = [
   { road: "cursor", floor: "2026.12.15-99da7c2", url: "https://cursor.com/install", read: "cursor" },
   { road: "kiro", floor: "3.13.0", url: "https://desktop-release.q.us-east-1.amazonaws.com/latest/manifest.json", read: "manifest" },
   { road: "gitlab-duo-agent", floor: "10.11.0", url: "https://gitlab.com/api/v4/projects/gitlab-org%2Feditor-extensions%2Fgitlab-lsp/releases?per_page=1", read: "gitlab" },
-  { road: "xai", floor: "1.0.116", url: "https://registry.npmjs.org/@xai-official%2Fgrok/latest", read: "npm" }
+  { road: "xai", floor: "1.0.116", url: "https://registry.npmjs.org/@xai-official%2Fgrok/latest", read: "npm" },
+  { road: "devin", floor: connectwire.VERSION, url: "https://static.devin.ai/cli/current/manifest.json", read: "manifest" }
 ]
 
 type Learned = { version: string, learnedAtMs: int }
@@ -125,7 +126,7 @@ function peekRelease(source: ReleaseSource) uses files, shell, network, clock {
 }
 
 function held(road: string): bool uses files, shell, secrets {
-  return road == "xai" ? xaiOauth.subscriptionConnected() : slotStore.storedSignIn(road) != null
+  return road == "xai" ? xaiOauth.subscriptionConnected() : road == "devin" ? devinAccounts.signInToken() != null : slotStore.storedSignIn(road) != null
 }
 
 function startClientReleasePeeks() uses files, shell, network, clock, secrets {
