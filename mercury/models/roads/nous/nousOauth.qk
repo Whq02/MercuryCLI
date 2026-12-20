@@ -7,6 +7,7 @@ const NOUS_API_BASE_URL = "https://inference-api.nousresearch.com/v1"
 const NOUS_GRANT_DEAD_CODES = ["invalid_grant", "invalid_token", "refresh_token_reused"]
 const REFRESH_SKEW_MS = 120000
 const REFRESH_SETTLE_MS = 30000
+const STILL_REFRESHING = "The Nous sign-in is still refreshing in another session."
 const EXCHANGE_DEADLINE_MS = 15000
 const AUTH_FILE_NAME = "nous-auth.json"
 const ACCESS = "nous-signin"
@@ -359,7 +360,11 @@ function reused(words: string): bool {
   return words.toLowerCase().includes("reuse")
 }
 
-door function refresh(now: int): string uses files, shell, network, secrets {
+door function refresh(now: int): string uses files, shell, clock, network, secrets {
+  return refreshTurn.taken(".nous-refresh.lock", REFRESH, STILL_REFRESHING, now, refreshUnderLock)
+}
+
+door function refreshUnderLock(now: int): string uses files, shell, clock, network, secrets {
   if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {
     return ""
   }
@@ -410,7 +415,7 @@ door function refresh(now: int): string uses files, shell, network, secrets {
   }
 }
 
-function currentTokens(now: int): string uses files, shell, network, secrets {
+function currentTokens(now: int): string uses files, shell, clock, network, secrets {
   const expires = readAuth().expiresAtMs
   return expires != null && expires > now + REFRESH_SKEW_MS ? "" : refresh(now)
 }
@@ -430,7 +435,7 @@ function nousTarget(target: route.Target): route.Target uses files, shell {
   return home == null || (flagRegistry.flagEnv("MERCURY_NOUS_API_BASE") ?? "").trim() != "" ? target : { ...target, host: home.host, path: `${home.path}/chat/completions` }
 }
 
-function nousListRoad(now: int): compatRoadCatalogue.ListRoad | null uses files, shell, network, secrets {
+function nousListRoad(now: int): compatRoadCatalogue.ListRoad | null uses clock, files, shell, network, secrets {
   if (!wins()) {
     return null
   }

@@ -9,7 +9,6 @@ const LOGIN_EXCHANGE_TIMEOUT_MS = 15000
 const REFRESH_SKEW_MS = 300000
 const REFRESH_SETTLE_MS = 30000
 const SHARED_POLL_MS = 100
-const MAX_LOCK_RETRIES = 5
 const SHARED_STALE_MARGIN_MS = 2000
 const SHARED_PATIENCE_MARGIN_MS = 1000
 const ACCESS = "chatgpt-subscription"
@@ -296,56 +295,27 @@ door function landed(now: int) {
 }
 
 door function refresh(now: int): string uses files, shell, clock, network, secrets {
+  return refreshTurn.taken(".chatgpt-refresh.lock", REFRESH, STILL_REFRESHING, now, refreshUnderLock)
+}
+
+door function refreshUnderLock(now: int): string uses files, shell, clock, network, secrets {
   const settled = settledAt()
   if (settled > 0 && now - settled < REFRESH_SETTLE_MS && settled - now < REFRESH_SETTLE_MS) {
     return ""
   }
-  const home = envUtils.getAuthConfigHomeDir()
-  if (home == "") {
-    return "Cannot update the sign-in store."
-  }
-  const path = paths.join(filesPath.style(), home, ".chatgpt-refresh.lock")
   try {
     const token = secureStorage.get(REFRESH)
     if (token == null) {
       return "No ChatGPT subscription refresh token is saved."
     }
-    let attempt = 0
-    while (true) {
-      try {
-        const held = files.lock(path)
-        const result = refreshUnderLock(token, attempt == 0 ? now : clock.now())
-        files.unlock(held)
-        return result
-      } catch (e: files.Locked) {
-        if (attempt >= MAX_LOCK_RETRIES) {
-          return STILL_REFRESHING
-        }
-        attempt += 1
-        clock.sleep(1000 + (clock.now() + shell.self()) % 1000)
-        if (secureStorage.get(REFRESH) != token) {
-          return ""
-        }
-      }
-    }
+    const seen = secureStorage.get(SHARED)
+    const path = seen == null ? null : theirStore.authFile(THEIR_FILE)
+    return seen == null || path == null ? exchanged(token, null, now) : shared(path, seen, token, now)
   } catch (e: secrets.Exposed) {
     return "The sign-in store is not private."
   } catch (e: secrets.Denied) {
     return "Cannot update the sign-in store."
-  } catch (e: files.NotFound) {
-    return "Cannot update the sign-in store."
-  } catch (e: files.Denied) {
-    return "Cannot update the sign-in store."
   }
-}
-
-door function refreshUnderLock(token: string, now: int): string uses files, shell, clock, network, secrets fails secrets.Exposed | secrets.Denied {
-  if (secureStorage.get(REFRESH) != token) {
-    return ""
-  }
-  const seen = secureStorage.get(SHARED)
-  const path = seen == null ? null : theirStore.authFile(THEIR_FILE)
-  return seen == null || path == null ? exchanged(token, null, now) : shared(path, seen, token, now)
 }
 
 door function exchanged(token: string, theirs: string | null, now: int): string uses files, shell, clock, network, secrets fails secrets.Exposed | secrets.Denied {

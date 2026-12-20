@@ -3,6 +3,7 @@ const XAI_OAUTH_SCOPE = "openid profile email offline_access grok-cli:access api
 const EXCHANGE_DEADLINE_MS = 15000
 const REFRESH_SKEW_MS = 120000
 const REFRESH_SETTLE_MS = 30000
+const STILL_REFRESHING = "The Grok sign-in is still refreshing in another session."
 const AUTH_FILE_NAME = "xai-auth.json"
 const ACCESS = "grok-subscription"
 const REFRESH = "grok-subscription-refresh"
@@ -269,7 +270,11 @@ function refusal(message: string, why: string): string {
   return `${message} ${why != "" ? why : "/logins xai reconnects your Grok subscription; xAI decides eligibility for this account."}`
 }
 
-door function refresh(now: int): string uses files, shell, network, secrets {
+door function refresh(now: int): string uses files, shell, clock, network, secrets {
+  return refreshTurn.taken(".grok-refresh.lock", REFRESH, STILL_REFRESHING, now, refreshUnderLock)
+}
+
+door function refreshUnderLock(now: int): string uses files, shell, clock, network, secrets {
   if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {
     return ""
   }
@@ -306,7 +311,7 @@ door function refresh(now: int): string uses files, shell, network, secrets {
   }
 }
 
-function currentTokens(now: int): string uses files, shell, network, secrets {
+function currentTokens(now: int): string uses files, shell, clock, network, secrets {
   const expires = readAuthFile().expiresAtMs ?? 0
   return expires > now + REFRESH_SKEW_MS ? "" : refresh(now)
 }

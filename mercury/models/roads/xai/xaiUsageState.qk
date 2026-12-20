@@ -181,7 +181,7 @@ door function settled(read: Observed) {
   }
 }
 
-door function poolRead(now: int): Observed uses files, shell, network, secrets {
+door function poolRead(now: int): Observed uses clock, files, shell, network, secrets {
   xaiOauth.currentTokens(now)
   const signed = xaiOauth.signed() catch {
     return { credits: null, failure: { kind: "refused", endpoint: "subscription", atMs: now } }
