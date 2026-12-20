@@ -270,10 +270,7 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
   }
   if (!f.name.startsWith("rt_")) {
     const need = 8 * (f.slots - f.argc + jobs.peak(f) + (a.debug ? 2 : 1))
-    if (need >= layout.STACK_BYTES - layout.FAULT_STACK) {
-      a.error = `${f.name} needs ${need} stack bytes: move local data into a list or divide the expression`
-      return s
-    }
+    if (!stackUse.frame(a, f.name, need)) { return s }
     move(a, 0x18d, R11, RSP, 0 - need)
     move(a, 0x13b, R11, HEAP, layout.STACK_LOW)
     rel(a, 0x1820f, assembly.named(a, "rt_fault.overflow"))

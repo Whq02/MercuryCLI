@@ -149,7 +149,7 @@ function bucket(state: int, code: int): int {
 }
 
 function frame(h: int, code: int, words: int, parent: int): int {
-  const bytes = LOCALS + (words + 2) * 8
+  const bytes = layout.JOB_FRAME + words * 8
   const depth = (parent == 0 ? 0 : load(parent - 16)) + bytes
   if (depth > layout.STACK_BYTES) {
     return rt_fault.raise(h, literal("stack overflow"), 0, rt_fault.sp())

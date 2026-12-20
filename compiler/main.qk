@@ -12,7 +12,7 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
     first += 1
   }
   if (args.length < first + 2) {
-    screen.error("usage: quick [--target NAME] [--copies] [--carry] [--times] [--debug] [--own] [--proved] OUTPUT|--check|--effects|--diagnostics PROGRAM.qk ...")
+    screen.error("usage: quick [--target NAME] [--copies] [--carry] [--times] [--debug] [--own] [--proved] OUTPUT|--check|--stack|--effects|--diagnostics PROGRAM.qk ...")
     return 1
   }
   let meter = times.start(flags.indexOf("--times") >= 0)
@@ -47,6 +47,16 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
     screen.error(built.error)
     times.report(meter)
     return 1
+  }
+  if (output == "--stack") {
+    const report = stackUse.report(counting ? copies.link(built.program) : built.program, target)
+    times.report(meter)
+    if (report.error != "") {
+      screen.error(report.error)
+      return 1
+    }
+    screen.print(`native ${report.native} bytes, job ${report.job} bytes`)
+    return 0
   }
   if (output == "--effects") {
     let doors: string[] = []

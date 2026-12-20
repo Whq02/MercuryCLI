@@ -259,10 +259,7 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
     s.frame = 16 * (p.slots - s.above + cells(s.kept, s.base))
     if (!p.name.startsWith("rt_")) {
       const need = s.frame + 16 * jobs.peak(p)
-      if (need >= layout.STACK_BYTES - layout.FAULT_STACK) {
-        a.error = `${p.name} needs ${need} stack bytes: move local data into a list or divide the expression`
-        return true
-      }
+      if (!stackUse.frame(a, p.name, need)) { return true }
       word(a, 0xf9400390 | ((layout.STACK_LOW >> 3) << 10))
       word(a, 0xd10003f1 | ((need & 4095) << 10))
       if (need >= 4096) { word(a, 0xd1400231 | ((need >> 12) << 10)) }

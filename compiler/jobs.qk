@@ -637,6 +637,7 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
   const words = at(sizes, p.name)
   let asks = 0
   let q = lower.piece(p.name + "#", 1, 2)
+  q.jobBytes = layout.JOB_FRAME + words * 8
   q.shows = p.shows
   q.labels = p.labels
   const pick = ilist.label(q)
@@ -703,6 +704,7 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
       ilist.number(q, n)
       ilist.number(q, at(sizes, text))
       if (code == opcode.CALL) {
+        q.jobCalls.push(text + "#")
         pause(q, stops, to, 6)
         settle(q, words, depth - n, handler)
       } else {
