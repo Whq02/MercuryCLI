@@ -1,6 +1,6 @@
 type OutcomeHold = "waiting" | "released" | "draining"
 
-type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, stop: string, denials: json.Value[], notices: json.Value[], usage: dialog.Usage, model: string, atStart: ledgerMark.LedgerMark }
+type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, stop: string, denials: json.Value[], notices: json.Value[], usage: dialog.Usage, model: string, atStart: ledgerMark.LedgerMark, called: string[], early: string[] }
 
 let armed = false
 let partial = false
@@ -184,7 +184,7 @@ door function hookUpdate(callId: string, hook: hookWait.HookWait | null, now: in
 }
 
 door function toolUpdate(callId: string, source: "shell" | "powershell", output: string, elapsedS: int, lines: int, bytes: int | null, budgetMs: int, now: int) {
-  if (!armed) return
+  if (!armed || (flight?.early.includes(callId) ?? false)) return
   const tick = updateTick(`${session} ${callId}`, now, true, 1)
   if (tick == 0) return
   emitRow(rows, project.stamp(project.toolUpdateRow(crewScope(session, flight, ""), { callId, tick, source, line: latestLineOf(output), elapsedS, lines, bytes, budgetMs }), now))
@@ -292,7 +292,7 @@ door function began(turnId: string, model: string, messageIds: string[], now: in
   waitOpen = false
   lastTurnId = turnId
   turns += 1
-  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", callId: "", steps: 0, startedAt: now, apiMs: 0, answer: "", stop: "", denials: [], notices: [], usage: emptyUsage.EMPTY_USAGE, model, atStart: ledgerMark.ledgerMark() }
+  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", callId: "", steps: 0, startedAt: now, apiMs: 0, answer: "", stop: "", denials: [], notices: [], usage: emptyUsage.EMPTY_USAGE, model, atStart: ledgerMark.ledgerMark(), called: [], early: [] }
   emitRow(rows, project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, messageIds, model), now))
 }
 
@@ -374,6 +374,15 @@ door function replied(parent: string, named: string, model: string, parts: dialo
     emitRow(rows, project.stamp(row, now))
   }
   emitRow(rows, project.stamp(project.stepRow(scope, message, g.model, stop == "" ? null : stop, usage), now))
+  for (const part of parts) {
+    if (part.kind == "call") {
+      g.called.push(part.id)
+      if (g.early.includes(part.id)) {
+        emitRow(rows, project.stamp(project.toolStartRow(scope, part.id), now))
+      }
+    }
+  }
+  g.early = []
   let said = ""
   for (const part of parts) {
     if (part.kind == "text") {
@@ -478,11 +487,16 @@ door function nestedResult(parent: string, result: dialog.Part, now: int) {
   emitRow(rows, project.stamp(messageRows.cellResultRow(scope, result), now))
 }
 
-door function running(parent: string, callId: string, now: int) {
+door function running(parent: string, callId: string, now: int, early: bool) {
   const f = flight
-  if (armed && f != null && parent == "") {
-    emitRow(rows, project.stamp(project.toolStartRow(scopeOf(session, f.turn), callId), now))
+  if (!armed || f == null || parent != "") {
+    return
   }
+  if (early && !f.called.includes(callId)) {
+    flight = { ...f, early: [...f.early, callId] }
+    return
+  }
+  emitRow(rows, project.stamp(project.toolStartRow(scopeOf(session, f.turn), callId), now))
 }
 
 door function finished(parent: string, result: dialog.Part, now: int) {

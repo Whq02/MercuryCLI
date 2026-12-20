@@ -239,9 +239,9 @@ function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
       shellTaskState.stopping(p.id, "interrupt")
     }
     shellCall.listedAfterQuiet(p.id, p.seat, now - launched)
-    shellCall.progressed(toolUseId, p.id, p.seat, launched, p.effective, p.requested, "powershell", now, last)
+    shellCall.progressed(toolUseId, p.id, p.seat, launched, p.effective, p.requested, "powershell", false, now, last)
     const remaining = p.effective > elapsed ? p.effective - elapsed : 25
-    shellTaskState.waitForChange(p.id, false, min(25, remaining))
+    shellTaskState.waitForChange(p.id, false, min(shellCall.untilBeat(launched, last, now), min(25, remaining)))
   }
 }
 

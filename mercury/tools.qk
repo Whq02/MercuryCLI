@@ -284,7 +284,7 @@ function called(t: tool.Tool, given: json.Value, path: offeredInput.BackfilledPa
   }
   effectObserver.observeToolStart({ owner: resolveOwner.processOwnerForLane(use.seat), toolName: t.name, toolUseId: use.id })
   if (use.program == null && !processBashCommand.isOperatorCall(use.id)) {
-    runnerRows.running(crew.parentCall(use.seat), use.id, clock.now())
+    runnerRows.running(crew.parentCall(use.seat), use.id, clock.now(), earlyStarts.wasStarted(use.seat, use.id))
   }
   crewmateWatch.toolBegan(use.seat, t.name, clock.now())
   try {
