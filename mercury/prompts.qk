@@ -1,8 +1,8 @@
 const GREP_DESCRIPTION = grepWords.DESCRIPTION.text
 
-function grepSchema(ranked: bool): string {
-  const modes = ranked ? ["content", "files_with_matches", "count", "ranked"] : ["content", "files_with_matches", "count"]
-  const mode = ranked ? `${grepWords.FIELD_OUTPUT_MODE.text} ${grepWords.RANKED.text}` : grepWords.FIELD_OUTPUT_MODE.text
+function grepSchema(): string {
+  const modes = ["content", "files_with_matches", "count"]
+  const mode = grepWords.FIELD_OUTPUT_MODE.text
   return `{"type":"object","properties":{"pattern":{"type":"string"},"path":{"description":${json.stringify(grepWords.FIELD_PATH.text)},"type":"string"},"glob":{"type":"string"},"output_mode":{"description":${json.stringify(mode)},"type":"string","enum":${json.stringify(modes)}},"-B":{"type":"number"},"-A":{"type":"number"},"-C":{"type":"number"},"context":{"description":${json.stringify(grepWords.FIELD_CONTEXT.text)},"type":"number"},"-n":{"description":${json.stringify(grepWords.FIELD_LINE_NUMBERS.text)},"type":"boolean"},"-i":{"type":"boolean"},"type":{"description":${json.stringify(grepWords.FIELD_TYPE.text)},"type":"string"},"head_limit":{"description":${json.stringify(grepWords.FIELD_HEAD_LIMIT.text)},"type":"number"},"offset":{"description":${json.stringify(grepWords.FIELD_OFFSET.text)},"type":"number"},"multiline":{"type":"boolean"},"literal":{"type":"boolean"}},"required":["pattern"],"additionalProperties":false}`
 }
 
@@ -218,7 +218,6 @@ const FILE_NOT_FOUND_CWD_NOTE = "Note: your current working directory is"
 
 function pathDoesNotExist(path: string, cwd: string, suggestion: string): string { return `Path does not exist: ${path}. ${FILE_NOT_FOUND_CWD_NOTE} ${cwd}.${suggestion == "" ? "" : ` Did you mean ${suggestion}?`}` }
 
-function rankedDocumentRefusal(path: string): string { return `output_mode "ranked" ranks text files, and ${path} is a document: search its text with a pattern in another mode.` }
 
 const NO_DIAGNOSTIC = "no diagnostic"
 
@@ -255,7 +254,6 @@ function backgroundFinished(raw: string): string { return raw.startsWith("<monit
 const READ_VIEW_IDENTITY = "A query's result, not the file's bytes: it gives no edit anchor and does not count as reading the file."
 function readViewHead(kind: string, source: string, results: string, state: string): string { return `(target: ${kind} \u{b7} source: ${source} \u{b7} results: ${results} \u{b7} state: ${state})` }
 function withheldCount(file: string, count: int, matches: bool): string { return `${file} (${count} ${matches ? (count == 1 ? "match" : "matches") : (count == 1 ? "line" : "lines")})` }
-const GREP_RANKED_SENTENCE = grepWords.RANKED.text
 
 
 
