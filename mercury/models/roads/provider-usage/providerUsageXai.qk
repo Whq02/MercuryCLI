@@ -98,9 +98,9 @@ function teamFigures(used: xaiUsageState.XaiObservedUsage): providerUsage.UsageF
 }
 
 door function xaiApiUsage(): providerUsage.ActiveSourceUsage uses shell, secrets {
-  const base = providerUsage.keyUsage("xai")
   const api = xaiAccounts.resolveXaiApiKey()
-  if (api == null) return base
+  if (api == null) return providerUsage.absent("xai")
+  const base = providerUsage.keyUsage("xai")
   const management = xaiAccounts.resolveXaiManagementApiKey()
   if (management == null) {
     return { ...base, credits: { state: "unreported", reason: xaiUsageState.XAI_MANAGEMENT_KEY_HINT, compact: "needs management" } }
