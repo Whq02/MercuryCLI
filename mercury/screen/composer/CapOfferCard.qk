@@ -1,0 +1,121 @@
+const CAP_OFFER_ENTER_ARM_MS = 400
+const ORDER = "cap-offer:"
+const FIELD = "\u{1f}"
+
+type State = {
+  trigger: "rejected" | "reset",
+  windowName: string | null,
+  resetText: string | null,
+  carryWords: string | null,
+  targetModel: string,
+  homeRoute: string,
+  awayRoute: string,
+  homeUsability: providerUsability.ProviderUsability,
+  awayUsability: providerUsability.ProviderUsability,
+  rows: capFailover.CapFailoverListedFamily[],
+  usage: string[],
+  highlight: int,
+  openedAt: int
+}
+
+type Pressed = { state: State | null, order: string }
+
+type Chosen = { route: string, model: string, usable: bool, blockers: string[], name: string, spend: capFailover.LaneSpend }
+
+function start(trigger: "rejected" | "reset", windowName: string | null, resetText: string | null, carryWords: string | null, targetModel: string, homeRoute: string, awayRoute: string, homeUsability: providerUsability.ProviderUsability, awayUsability: providerUsability.ProviderUsability, rows: capFailover.CapFailoverListedFamily[], usage: string[], openedAt: int): State {
+  return { trigger, windowName, resetText, carryWords, targetModel, homeRoute, awayRoute, homeUsability, awayUsability, rows, usage, highlight: 0, openedAt }
+}
+
+function listed(s: State): capFailover.CapFailoverListedFamily[] | null {
+  return s.trigger != "reset" && s.rows.length > 1 ? s.rows : null
+}
+
+function chosenOf(s: State): Chosen {
+  const list = listed(s)
+  if (list != null) {
+    const row = list[min(s.highlight, list.length - 1)]
+    const name = routeLaw.providerDisplayName(row.route)
+    return { route: row.route, model: row.model, usable: row.usable && !row.atCap, blockers: row.blockers, name, spend: capFailover.laneSpendPosture(row.route, row.credential, name) }
+  }
+  const home = s.trigger == "reset"
+  const target = home ? s.homeUsability : s.awayUsability
+  const name = routeLaw.providerDisplayName(s.awayRoute)
+  return { route: home ? s.homeRoute : s.awayRoute, model: s.targetModel, usable: target.usable, blockers: target.usable ? [] : target.blockers, name, spend: capFailover.laneSpendPosture(s.awayRoute, s.awayUsability.credential, name) }
+}
+
+function typed(key: keys.Key, letter: string): bool {
+  return key.name == "text" && !key.ctrl && !key.alt && key.text.toLowerCase() == letter
+}
+
+function press(s: State, key: keys.Key, now: int): Pressed {
+  if (key.name == "escape" || typed(key, "n")) {
+    return { state: null, order: `${ORDER}dismiss` }
+  }
+  const list = listed(s)
+  if (list != null && key.name == "up") {
+    return { state: { ...s, highlight: (s.highlight - 1 + list.length) % list.length }, order: "" }
+  }
+  if (list != null && key.name == "down") {
+    return { state: { ...s, highlight: (s.highlight + 1) % list.length }, order: "" }
+  }
+  if (key.name == "enter" || typed(key, "y")) {
+    const chosen = chosenOf(s)
+    if (now - s.openedAt < CAP_OFFER_ENTER_ARM_MS || !chosen.usable) {
+      return { state: s, order: "" }
+    }
+    return { state: null, order: `${ORDER}accept${FIELD}${chosen.route}${FIELD}${chosen.model}` }
+  }
+  return { state: s, order: "" }
+}
+
+function CapOfferCard(s: State, columns: int, t: mercuryTokens.Tokens): string[] {
+  const home = s.trigger == "reset"
+  const list = listed(s)
+  const chosen = chosenOf(s)
+  const amber = mercuryPalette.AMBER
+  const faint = mercuryPalette.FAINT
+  const homeName = routeLaw.providerDisplayName(s.homeRoute)
+  const homeSpend = capFailover.laneSpendPosture(s.homeRoute, s.homeUsability.credential, homeName)
+  const title = home ? `${homeName} window reset \u{2014} return?` : `${homeName} usage window`
+  const choose = list != null ? `\u{2191}\u{2193} choose${itemGap.GAP}` : ""
+  const guide = chosen.usable ? `${choose}enter opens the transition preview${itemGap.GAP}esc stays put` : `${choose}esc dismisses${itemGap.GAP}the offer returns when ${chosen.name} is usable`
+  const windowNoun = s.windowName ?? "usage window"
+  const stateLine = home ? `the ${homeName} window has reset \u{2014} ${homeSpend.kind == "subscription" ? "your subscription" : homeName} is open again` : windowNoun == "credits" ? `the ${homeName} credits are exhausted \u{2014} ${homeName} requests are refused until reset` : `the ${homeName} ${windowNoun} is reached \u{2014} ${homeName} requests are refused until reset`
+  const spendLine = home ? (chosen.spend.kind == "local" ? `returning to ${homeName} \u{2014} the local model cost nothing to leave` : chosen.spend.kind == "subscription" ? `returning to ${homeName} \u{2014} the ${chosen.name} subscription stops carrying this session` : `returning to ${homeName} \u{2014} stops billing on ${chosen.name}`) : `${chosen.spend.words}; ${homeSpend.words}`
+  let rows: string[] = [`${color.paint(home ? glyphs.GLYPH.ok : glyphs.GLYPH.warn, home ? mercuryPalette.TEAL : amber)} ${stateLine}`]
+  const resetText = s.resetText
+  if (resetText != null && resetText != "") {
+    rows.push(color.paint(`  ${home ? "window reset confirmed" : `resets ${resetText}`}`, faint))
+  }
+  const carry = s.carryWords
+  if (!home && carry != null && carry != "") {
+    rows.push(color.paint(`  ${carry}`, faint))
+  }
+  if (list != null) {
+    rows.push("")
+    for (let i = 0; i < list.length; i += 1) {
+      const row = list[i]
+      const focused = i == min(s.highlight, list.length - 1)
+      const usage = i < s.usage.length ? s.usage[i] : capFailover.capUsageWords(row.window, null)
+      const usageInk = row.atCap || row.window?.state == "warning" ? amber : faint
+      const name = routeLaw.providerDisplayName(row.route)
+      const line = `${color.paint(focused ? glyphs.GLYPH.cursor : " ", mercuryPalette.TEAL)} ${focused ? color.bold(name, t.textPrimary) : name} ${glyphs.GLYPH.handoff} ${row.model}${itemGap.GAP}${color.paint(`${row.atCap ? `${glyphs.GLYPH.warn} ` : ""}${usage}`, usageInk)}`
+      rows.push(row.atCap && !focused ? ThemedText.dimColor(line) : line)
+    }
+    rows.push("")
+  }
+  rows.push(color.paint(`  ${spendLine}`, faint))
+  if (!chosen.usable) {
+    rows.push(`${color.paint(glyphs.GLYPH.warn, amber)} ${chosen.name} is not usable right now: ${chosen.blockers.length > 0 ? chosen.blockers.join(itemGap.GAP) : "at its own usage cap"}`)
+  }
+  if (s.trigger == "rejected" && s.homeRoute == "anthropic") {
+    rows.push(color.paint("  a capped window also caps Claude-backed delegation (crewmates are not failover candidates)", faint))
+  }
+  let body: string[] = []
+  for (const row of rows) {
+    for (const line of wrap.lines(row, max(1, columns - 4))) {
+      body.push(line)
+    }
+  }
+  return Dialog.Dialog(title, `${glyphs.GLYPH.handoff} ${chosen.model}`, body, columns, false, guide, t)
+}

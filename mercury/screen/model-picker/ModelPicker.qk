@@ -191,5 +191,5 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
     settings.updateSettingsForSource("userSettings", patch)
   }
   chatting.effort = persisted
-  return mercuryModel.select(chatting, finalModel)
+  return mercuryModel.select(chatting, finalModel, true)
 }
