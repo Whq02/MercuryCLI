@@ -3,7 +3,7 @@ const STATUS_ROW_WORDS_FLOOR = 12
 
 type StatusRowPlanV1 = { rest: string, right: string, folderShown: bool, branchShown: bool, fixedWidth: int }
 
-type StatusRowFit = { columns: int, head: string, rest: string, folder: string, branch: string, backHint: string }
+type StatusRowFit = { columns: int, head: string, rest: string, samples: connectorTypes.SampleRowV1[], folder: string, branch: string, backHint: string }
 
 function modelStatusWords(modelLabel: string, effortLabel: string): string {
   const model = modelLabel.trim()
@@ -35,8 +35,9 @@ function fixedWidthOf(fit: StatusRowFit, restFloor: int, right: string): int {
 }
 
 function statusRowPlan(fit: StatusRowFit): StatusRowPlanV1 {
+  const spoken = workCounts.withSampleWords(fit.rest, fit.samples)
   const clause = fit.rest.includes(" \u{2014} ") ? fit.rest.slice(fit.rest.lastIndexOf(" \u{2014} ")) : ""
-  const restFloor = fit.rest == "" ? 0 : min(wrap.width(fit.rest), max(STATUS_ROW_MIN_WORDS, wrap.width(clause) + 1))
+  const restFloor = spoken == "" ? 0 : min(wrap.width(spoken), max(STATUS_ROW_MIN_WORDS, wrap.width(clause) + 1))
   let folderShown = false
   let branchShown = false
   for (const shape of [[true, true], [false, true], [false, false]]) {
@@ -48,12 +49,17 @@ function statusRowPlan(fit: StatusRowFit): StatusRowPlanV1 {
   }
   const right = rightWords(fit, folderShown, branchShown)
   const fixedWidth = fixedWidthOf(fit, restFloor, right)
-  const fitted = fit.columns - fixedWidth < STATUS_ROW_WORDS_FLOOR ? "" : fitStatusLine(fit.rest, fit.columns, fixedWidth)
+  const fitted = fit.columns - fixedWidth < STATUS_ROW_WORDS_FLOOR ? "" : fitStatusWords(fit.rest, fit.samples, fit.columns, fixedWidth)
   return { rest: fitted, right, folderShown: folderShown && right != "", branchShown: branchShown && fit.branch != "" && right != "", fixedWidth }
 }
 
 function statusLineBudget(columns: int, fixedWidth: int): int {
   return max(12, columns - fixedWidth)
+}
+
+function fitStatusWords(line: string, samples: connectorTypes.SampleRowV1[], columns: int, fixedWidth: int): string {
+  const spoken = workCounts.withSampleWords(line, samples)
+  return wrap.width(spoken) <= statusLineBudget(columns, fixedWidth) ? spoken : fitStatusLine(line, columns, fixedWidth)
 }
 
 function fitStatusLine(line: string, columns: int, fixedWidth: int): string {
@@ -202,7 +208,8 @@ function modelWordsOf(facts: useComposerState.Facts): string {
 }
 
 function statusRowReceiptFits(facts: useComposerState.Facts, columns: int, text: string): bool {
-  return statusRowPlan({ columns, head: modelWordsOf(facts), rest: text, folder: facts.folder, branch: facts.branch, backHint: backHintOf(facts) }).rest == text
+  const plan = statusRowPlan({ columns, head: modelWordsOf(facts), rest: text, samples: facts.samples, folder: facts.folder, branch: facts.branch, backHint: backHintOf(facts) })
+  return plan.rest == text || plan.rest == workCounts.withSampleWords(text, facts.samples)
 }
 
 function FocusedSessionStatusRow(facts: useComposerState.Facts, columns: int): string {
@@ -219,7 +226,7 @@ function FocusedSessionStatusRow(facts: useComposerState.Facts, columns: int): s
   const signedOut = resting && crewmate == null ? sessionSignIn.signedOutStatusWords(facts.signIn) : null
   const head = signedOut != null ? [signedOut, modelWords].filter(words => words != "").join(itemGap.GAP) : resting ? restingStatusWords(modelName, shownEffort) : modelWords
   const rest = held != "" ? held : resting ? "" : line
-  const plan = statusRowPlan({ columns, head, rest, folder: facts.folder, branch: facts.branch, backHint })
+  const plan = statusRowPlan({ columns, head, rest, samples: facts.samples, folder: facts.folder, branch: facts.branch, backHint })
   let left = signedOut != null
     ? color.paint(` ${signedOut}`, t.warning) + color.paint(head.slice(signedOut.length), t.textMuted)
     : resting
