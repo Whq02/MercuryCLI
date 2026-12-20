@@ -1,6 +1,4 @@
 const FRAME_COLUMNS = 4
-const CHUNK_SIZE = 8192
-const MAX_READ_BYTES = 10485760
 
 type LoadedDiff = { hunks: diff.StructuredPatchHunk[], firstLine: string | null }
 
@@ -21,20 +19,22 @@ function loadDiff(filePath: string, edits: editMatching.FileEdit[]): LoadedDiff 
   if (edits.length == 0) {
     return { hunks: [], firstLine: null }
   }
-  if (edits.length == 1 && edits[0].old_string.length >= CHUNK_SIZE) {
+  if (edits.length == 1 && edits[0].old_string.length >= readEditContext.CHUNK_SIZE) {
     return diffToolInputs(filePath, edits)
   }
-  const content = files.read(filePath) catch {
+  const context = readEditContext.forEdits(filePath, edits) catch {
     return diffToolInputs(filePath, edits)
   }
-  if (content.length > MAX_READ_BYTES) {
+  if (context == null) {
     return diffToolInputs(filePath, edits)
   }
-  const text = content.split("\r\n").join("\n")
-  const patched = editMatching.getPatchForEdits(filePath, text, edits) catch {
+  const patched = editMatching.getPatchForEdits(filePath, context.content, edits) catch {
     return diffToolInputs(filePath, edits)
   }
-  return { hunks: patched.patch, firstLine: text.length > 0 ? text.split("\n")[0] : null }
+  const offset = context.lineOffset - 1
+  const hunks = offset == 0 ? patched.patch : patched.patch.map(hunk => ({ ...hunk, oldStart: hunk.oldStart + offset, newStart: hunk.newStart + offset }))
+  const firstLine = offset == 0 && context.content != "" ? context.content.split("\n")[0] : null
+  return { hunks, firstLine }
 }
 
 function EditDiff(theme: themeTheme.Theme, filePath: string, loaded: LoadedDiff, availableWidth: int, columns: int, budget: int | null): string[] {

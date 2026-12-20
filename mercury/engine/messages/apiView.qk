@@ -66,9 +66,9 @@ function normalizeToolInput(t: tool.Tool, input: Map<string, json.Value>, seat: 
       let edit: editMatching.FileEdit | null = null
       if (old != null && fresh != null) {
         try {
-          const content = files.read(filesPath.expandPath(path, filesCwd.getCwd(seat)))
+          const content = fileReadCache.readFile(filesPath.expandPath(path, filesCwd.getCwd(seat)))
           edit = editMatching.normalizeFileEdit(content, { old_string: old, new_string: fresh, replace_all: entryCodec.yes(parsed.get("replace_all")) })
-        } catch (e: files.NotFound | files.Denied) {
+        } catch (e: files.NotFound | files.Denied | syncFileRead.NotARegularFile) {
           edit = null
         }
       }
