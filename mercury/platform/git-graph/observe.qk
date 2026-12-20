@@ -5,6 +5,7 @@ const MAX_HUNK_LINES = 120
 const MAX_CONFLICT_LINES = 80
 const GIT_TIMEOUT_MS = 30000
 const CONTENT_DIGEST_FILES = 500
+const DIGEST_PART_BYTES = 65536
 const MAX_FILE_AT_REF_BYTES = 400000
 const MAX_TREE_ENTRIES = 500
 const MAX_COMPARE_COMMITS = 20
@@ -203,34 +204,49 @@ function commitIdentityLine(root: string): resultText.Pair | null uses files, sh
   return gitResult.gitNoCommitIdentity(missing.join(" and "))
 }
 
+function absorbFile(digest: hash.Sha1State, path: string): hash.Sha1State uses files {
+  const info = files.stat(path) catch {
+    return hash.sha1Absorb(digest, "DELETED".bytes())
+  }
+  let state = digest
+  let offset = 0
+  while (offset < info.size) {
+    const part = files.part(path, offset, min(DIGEST_PART_BYTES, info.size - offset)) catch {
+      return hash.sha1Absorb(state, "DELETED".bytes())
+    }
+    if (part == "") {
+      break
+    }
+    state = hash.sha1Absorb(state, part.bytes())
+    offset += part.length
+  }
+  return state
+}
+
 function gitStatus(root: string): StatusRead uses files, shell {
   const raw = tryGit(root, statusArgs(root))
   if (raw == null) {
     return { status: null, unavailable: notARepo() }
   }
   const parsed = parseStatusV2(raw)
-  let material = `${parsed.head}\n${raw}`
+  let digest = hash.sha1Absorb(hash.sha1Start(), `${parsed.head}\n${raw}`.bytes())
   const style = filesPath.style()
   const ordered = parsed.files.sorted((a, b) => tools.localeOrder(a.path, b.path))
   for (let at = 0; at < ordered.length; at += 1) {
     const f = ordered[at]
     const full = paths.join(style, root, f.path)
-    material += `\n${f.path}\u{0}`
+    digest = hash.sha1Absorb(digest, `\n${f.path}\u{0}`.bytes())
     if (at < CONTENT_DIGEST_FILES) {
-      const content = files.read(full) catch {
-        material += "DELETED"
-        continue
-      }
-      material += content
+      digest = absorbFile(digest, full)
     } else {
       const info = files.stat(full) catch {
-        material += "DELETED"
+        digest = hash.sha1Absorb(digest, "DELETED".bytes())
         continue
       }
-      material += `${info.size}:${info.modified / 1000000}`
+      digest = hash.sha1Absorb(digest, `${info.size}:${info.modified / 1000000}`.bytes())
     }
   }
-  return { status: { root, branch: parsed.branch, upstream: parsed.upstream, ahead: parsed.ahead, behind: parsed.behind, head: parsed.head, files: parsed.files, digest: hash.sha1Hex(material).slice(0, 16), clean: parsed.files.length == 0 }, unavailable: null }
+  return { status: { root, branch: parsed.branch, upstream: parsed.upstream, ahead: parsed.ahead, behind: parsed.behind, head: parsed.head, files: parsed.files, digest: hash.hexOf(hash.sha1Finish(digest)).slice(0, 16), clean: parsed.files.length == 0 }, unavailable: null }
 }
 
 function hunkId(file: string, header: string, body: string): string {
