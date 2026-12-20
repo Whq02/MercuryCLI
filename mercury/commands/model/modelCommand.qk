@@ -64,7 +64,7 @@ function focusedSwitchSentence(receipt: connectorTypes.ModelSwitchReceiptV1, lab
       return `Model set to ${label}${saved} \u{2014} this session's next message runs it${note != null ? ` (${note})` : ""}`
     }
     case "queued":
-      return `Model switch queued: ${label}${saved} \u{2014} takes effect when this session's turn settles, the running turn keeps its model`
+      return ""
     case "no-op":
       return saved == "" ? `Already on ${label} \u{2014} nothing to change.` : `Already on ${label}${saved}.`
     case "refused":
@@ -86,7 +86,7 @@ function seated(session: string, direct: Direct, effort: string): string uses fi
     return focusedSwitchSentence(receipt, label, "")
   }
   const base = focusedSwitchSentence(receipt, label, choice.sentence)
-  if (receipt.state == "no-op") {
+  if (receipt.state == "no-op" || receipt.state == "queued") {
     return base
   }
   const cross = modelTransition.providerFamilyOfSetting(before.effective) != modelTransition.providerFamilyOfSetting(target) ? modelTransition.crossProviderNote(target) : ""
@@ -118,7 +118,8 @@ function applyChoice(choice: Direct, mut chatting: chat.Chatting): processSlashC
   const said = choice.said
   const args = choice.args
   if (session != "") {
-    return processSlashCommand.closed("model", args, `${said}${seated(session, choice, chatting.effort)}`, "user", false, chatting)
+    const words = seated(session, choice, chatting.effort)
+    return words == "" ? "done" : processSlashCommand.closed("model", args, `${said}${words}`, "user", false, chatting)
   }
   const result = settled(current(chatting), next, chatting.effort)
   if (result.changed) {
