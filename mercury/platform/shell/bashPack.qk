@@ -6,8 +6,6 @@ const BASH_PACK_BINARY = "bash"
 
 const BASH_PACK_MANIFEST_FILE = ".vendor-manifest.json"
 
-const ENGINE_ABSENT = "this build carries no bundled engine"
-
 const BASH_PACK_PLATFORMS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "win-x64", "win-arm64"]
 
 const HEX64 = regex.compile("^[0-9a-f]{64}$", "")

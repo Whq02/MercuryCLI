@@ -6,10 +6,6 @@ type Presentation = { label: string, absent: string, manage: string }
 
 type Applicability = { applies: bool, naText: string, refuseNote: string }
 
-type EngineFact = { detail: string, unavailable: bool }
-
-type EngineFacts = { setting: string, fact: EngineFact }
-
 type ConfigProviderRow = { id: string, label: string, valueText: string, credentialed: bool }
 
 failure NotYet { asked: string }
@@ -71,14 +67,6 @@ function thinkingRowApplicability(model: string, route: string): Applicability u
     return { applies: false, naText: `n/a \u{2014} ${engineModel.renderModelName(model)} keeps thinking on`, refuseNote: "This model thinks on every request; the setting cannot turn it off \u{2014} /effort is the lever." }
   }
   return { applies: true, naText: "", refuseNote: "" }
-}
-
-function engineFacts(setting: string): EngineFacts uses files, shell {
-  const resolved = engineSession.resolveShellEngine(setting)
-  if (resolved.engine == "brush") {
-    return { setting, fact: { detail: `${itemGap.GAP}brush ${resolved.version}`, unavailable: false } }
-  }
-  return { setting, fact: setting == "brush" ? { detail: `${itemGap.GAP}unavailable, system shell in use`, unavailable: true } : { detail: "", unavailable: false } }
 }
 
 function mainLoopPointerText(selector: string, model: string, route: string): string {

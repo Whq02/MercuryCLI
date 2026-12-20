@@ -4,13 +4,12 @@ type ItemKind = "boolean" | "enum" | "managed-enum" | "info"
 
 type SettingsItem = { id: string, label: string, searchText: string, kind: ItemKind, value: string, warning: string | null, open: SubMenu, setByYou: bool, changes: bool }
 
-type ConfigFacts = { model: string, route: string, pointer: string, seated: autoFoldWindow.Seated, providers: configRowFacts.ConfigProviderRow[], folder: string, assistantTurn: bool, initialThinking: bool, advisorModel: subModelSlots.SubModelResolution, thinking: configRowFacts.Applicability, memory: memoryLimit.Facts, seats: capacityCheck.SeatCeilingFacts, motion: string, motionWords: string, motionDetail: string[], ddg: bool, ddgPinned: bool, jev: jevSetting.JevSettings, jevStatus: string, chatBoot: bool, fullscreen: bool, chatOpen: bool, checkpoints: connectorTypes.CheckpointFactsV1, engine: configRowFacts.EngineFacts, patiencePins: string[], sessionsPinned: int | null, windowsBashAbsent: bool, sessionMode: permissionSetup.SessionPermissionModeResolution, fanoutCap: int | null, apiKeyTail: string | null, models: mercuryModel.Facts, helperChoices: helperModel.HelperModelChoice[], helperServed: bool, mneme: configRowsMemory.MemoryFacts, media: Media.MediaState }
+type ConfigFacts = { model: string, route: string, pointer: string, seated: autoFoldWindow.Seated, providers: configRowFacts.ConfigProviderRow[], folder: string, assistantTurn: bool, initialThinking: bool, advisorModel: subModelSlots.SubModelResolution, thinking: configRowFacts.Applicability, memory: memoryLimit.Facts, seats: capacityCheck.SeatCeilingFacts, motion: string, motionWords: string, motionDetail: string[], ddg: bool, ddgPinned: bool, jev: jevSetting.JevSettings, jevStatus: string, chatBoot: bool, fullscreen: bool, chatOpen: bool, checkpoints: connectorTypes.CheckpointFactsV1, patiencePins: string[], sessionMode: permissionSetup.SessionPermissionModeResolution, fanoutCap: int | null, apiKeyTail: string | null, models: mercuryModel.Facts, helperChoices: helperModel.HelperModelChoice[], helperServed: bool, mneme: configRowsMemory.MemoryFacts, media: Media.MediaState }
 
 type ConfigRowKit = { config: Map<string, json.Value>, facts: ConfigFacts, tokens: mercuryTokens.Tokens, verbose: bool, thinkingWarning: bool, windowHeld: bool, windowRests: int | null, themeSetting: string, media: Media.MediaState, server: LocalServer.State }
 
 const CREWMATE_INHERIT_ROW: modelPickerChoice.ModelChoice = { id: "inherit", name: "Inherit", tag: "the parent's model", ctx: "", group: "Crewmate", choice: "uses the parent session's model when spawning a crewmate" }
 
-const SESSION_CEILING_LADDER = [1, 2, 4, 8, 12, 16, 24, 32]
 
 function THEME_LABELS(setting: string): string {
   return setting == "auto" ? "auto" : themeTheme.themeLabel(setting)
@@ -24,23 +23,6 @@ function cycleIn(list: string[], current: string, direction: int): string {
   const at = list.indexOf(current)
   const base = at < 0 ? 0 : at
   return list[(base + direction + list.length) % list.length]
-}
-
-function nextSessionCeiling(current: int, direction: int): int {
-  if (direction == 1) {
-    for (const rung of SESSION_CEILING_LADDER) {
-      if (rung > current) {
-        return rung
-      }
-    }
-    return SESSION_CEILING_LADDER[0]
-  }
-  for (let i = SESSION_CEILING_LADDER.length - 1; i >= 0; i -= 1) {
-    if (SESSION_CEILING_LADDER[i] < current) {
-      return SESSION_CEILING_LADDER[i]
-    }
-  }
-  return SESSION_CEILING_LADDER[SESSION_CEILING_LADDER.length - 1]
 }
 
 function validated(list: string[], value: json.Value, fallback: string): string {

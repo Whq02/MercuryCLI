@@ -2,7 +2,7 @@ const FRAME_UNREAD = "the shell has not read this command\n"
 
 type ExecOptions = { cwd: string | null, preventCwdChanges: bool, inheritSessionEnv: bool, closing: bashProvider.ClosingPlace | null, output: string, onStdout: bool, backgroundIntent?: bool, seat: string, powershell: string | null }
 
-type Launch = { kind: "shell", line: string, env: Map<string, string> | null, pump: bool } | { kind: "bash", argv: string[], env: Map<string, string>, pump: bool } | { kind: "program", argv: string[], cwd: string, env: Map<string, string>, frame?: string } | { kind: "engine", options: engineSession.Options }
+type Launch = { kind: "shell", line: string, env: Map<string, string> | null, pump: bool } | { kind: "bash", argv: string[], env: Map<string, string>, pump: bool } | { kind: "program", argv: string[], cwd: string, env: Map<string, string>, frame?: string }
 
 type Prepared = { refused: string, modelRefused?: string, launch: Launch, scrubbed: string[], folder: string, asked: string | null, notes: string[], built: bashProvider.Built, preventCwdChanges: bool, seat: string }
 
@@ -33,14 +33,11 @@ door function loginFilesAskedOnce(): bool {
 }
 
 function settleLoginFiles() uses files, shell, clock, random {
-  if (windowsShellRoad.windowsShellRoadActive() || engineSession.resolveShellEngine(engineSession.shellEngineSetting()).engine == "brush") {
+  if (windowsShellRoad.windowsShellRoadActive()) {
     return
   }
   const readOnly = diagnosticReadOnly.isReadOnlyDiagnostic()
   if (readOnly && !diagnosticReadOnly.diagnosticAsksFor("shell")) {
-    return
-  }
-  if (engineSession.perCommandEngineBinary(engineSession.shellEngineSetting()) != null) {
     return
   }
   const record = shellRecord.shellRecordIfAny()
@@ -141,9 +138,8 @@ function prepare(command: string, id: string, options: ExecOptions): Prepared us
   const pwsh = options.powershell
   let shellPath = pwsh ?? ""
   let record: shellRecord.ShellRecord | null = null
-  const persistent = !options.onStdout && options.backgroundIntent != true && !options.inheritSessionEnv
   if (pwsh == null) {
-    const found = (persistent ? shellRecord.shellRecord() : shellRecord.systemShellRecord()) catch (e: shellRecord.NoShell) {
+    const found = shellRecord.shellRecord() catch (e: shellRecord.NoShell) {
       return refusedWith(resultBlock.same(e.message), options.seat)
     }
     record = found
@@ -167,11 +163,6 @@ function prepare(command: string, id: string, options: ExecOptions): Prepared us
   }
   const outputDir = diskOutput.getTaskOutputDir()
   let built: bashProvider.Built = { commandString: "", cwdFilePath: "", closingMarks: null, pipelineStatusPath: null }
-  if (record != null && record.origin == "engine" && persistent) {
-    const engine: engineSession.Options = { record, folder, asked: asked != null, follow: !options.preventCwdChanges && asked == null, ceiling: engineSession.resolveEngineSessionCeiling(engineSession.shellSessionsSetting()) }
-    const scrubbed = envStamps.scrubSessionEnvStamps(subprocessEnv.subprocessEnv(false)).scrubbed
-    return { refused: "", launch: { kind: "engine", options: engine }, scrubbed, folder, asked, notes, built, preventCwdChanges: options.preventCwdChanges, seat: options.seat }
-  }
   let overrides: Map<string, string> = new Map()
   if (record != null) {
     built = bashProvider.buildExecCommand(record, command, id, options.closing, outputDir)
@@ -203,19 +194,15 @@ function invocation(record: shellRecord.ShellRecord | null, shellPath: string, f
     return { kind: "program", argv: [shellPath, ...powershellProvider.buildPowerShellArgs(built.commandString)], cwd: folder, env }
   }
   if (files.system() == "windows") {
-    const argv = record.origin == "engine" ? [shellPath, ...engineSession.ENGINE_FLAGS] : [shellPath]
     if (!msysArgv.msysArgvCarries(built.commandString, env)) {
       const frame = built.cwdFilePath + "-frame"
-      const path = record.origin == "engine" ? frame : windowsPaths.windowsPathToPosixPath(frame)
-      return { kind: "program", argv: argv.concat(["-c", msysArgv.msysSourceLine(path, null)]), cwd: folder, env, frame }
+      return { kind: "program", argv: [shellPath, "-c", msysArgv.msysSourceLine(windowsPaths.windowsPathToPosixPath(frame), null)], cwd: folder, env, frame }
     }
-    const command = record.origin == "engine" ? built.commandString : msysArgv.protectBackslashRunsFromMsysArgv(built.commandString)
-    return { kind: "program", argv: argv.concat(["-c", command]), cwd: folder, env }
+    return { kind: "program", argv: [shellPath, "-c", msysArgv.protectBackslashRunsFromMsysArgv(built.commandString)], cwd: folder, env }
   }
   const streams = options.onStdout ? `2>>${q(options.output)}` : `>${q(options.output)} 2>&1`
-  const flags = record.origin == "engine" ? engineSession.ENGINE_FLAGS : []
   const line = `exec </dev/null ${streams}; cd -- ${q(folder)} || exit; unset OLDPWD; ${built.commandString}`
-  return { kind: "bash", argv: [shellPath, ...flags, "-c", line], env, pump: options.onStdout }
+  return { kind: "bash", argv: [shellPath, "-c", line], env, pump: options.onStdout }
 }
 
 function dropped(path: string | null) uses files {
@@ -225,14 +212,6 @@ function dropped(path: string | null) uses files {
   try {
     files.remove(path)
   } catch (e: NotFound | Denied) {
-  }
-}
-
-function followEngineCwd(seat: string, folder: string, path: string) uses files, shell {
-  const next = files.system() == "windows" ? hostPaths.msysDrivePathToNative(path, true) : path
-  if (next != "" && next != folder) {
-    writeShellCwd(seat, next == sessionCwd(seat) ? null : next)
-    sessionEnvironment.invalidateSessionEnvCache()
   }
 }
 
@@ -246,10 +225,6 @@ function movedTo(p: Prepared): resultText.Pair | null uses files, shell {
 
 function afterTheCommand(p: Prepared, code: int, interrupted: bool, backgrounded: bool): After uses files, shell {
   let after: After = { code, lines: [], pipelineStatus: [], closingEndedOnOne: false }
-  if (p.launch.kind == "engine") {
-    for (const note of p.notes) { after.lines.push(resultBlock.same(note)) }
-    return after
-  }
   let text: string | null = null
   try {
     text = files.read(p.built.cwdFilePath)

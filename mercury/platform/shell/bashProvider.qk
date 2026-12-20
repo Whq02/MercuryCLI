@@ -102,10 +102,7 @@ function buildExecCommand(record: shellRecord.ShellRecord, command: string, id: 
   const usableSnapshot = snapshotFor(record)
   const directory = files.system() == "windows" ? folder.split("\\").join("/") : folder
   const cwdFileInShell = `${directory}/${cwdFileName(id)}`
-  let closing = closingAsked
-  if (record.origin == "engine") {
-    closing = null
-  }
+  const closing = closingAsked
   let closingMarks: ClosingMarks | null = null
   if (closing != null) {
     closingMarks = { reached: `${cwdFileInShell}-closing`, endedOnOne: `${cwdFileInShell}-closing-1` }
@@ -119,11 +116,11 @@ function buildExecCommand(record: shellRecord.ShellRecord, command: string, id: 
   if (usableSnapshot != null) {
     parts.push(`source ${q(usableSnapshot)} 2>/dev/null || true`)
   }
-  const sessionEnvScript = sessionEnvironment.getSessionEnvironmentScript(record.origin != "engine")
+  const sessionEnvScript = sessionEnvironment.getSessionEnvironmentScript()
   if (sessionEnvScript != null && sessionEnvScript != "") {
     parts.push(sessionEnvScript)
   }
-  const globPreambleLine = globPreamble.getGlobPreambleCommand(record.origin)
+  const globPreambleLine = globPreamble.getGlobPreambleCommand()
   if (globPreambleLine != null) {
     parts.push(globPreambleLine)
   }
