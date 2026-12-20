@@ -10,6 +10,30 @@ type RentalDecor = { willRun?: string, lines?: string[], confirmLabel?: string, 
 
 failure TuneRefused { message: string }
 
+type Retuned = { ok: bool, words: string }
+
+type Reload = { error: string, changed: bool, unchanged: string }
+
+type Rollback = { state: "restored" | "untouched" | "kept", healthy: bool, error: string }
+
+const RELOAD_TIMEOUT_MS = 1800000
+const RELOAD_PAUSE_MS = 3000
+const PROPS_TIMEOUT_MS = 30000
+
+let retuning: string[] = []
+
+door function retuningHere(id: string): bool {
+  return retuning.includes(id)
+}
+
+door function holdRetune(id: string) {
+  retuning = [...retuning.filter(each => each != id), id]
+}
+
+door function releaseRetune(id: string) {
+  retuning = retuning.filter(each => each != id)
+}
+
 const THINKING_RANK = checkpointPins.THINKING_RANK.value
 const ENGINE_ALLOWANCE_GB = 12.0
 const GIGA = 1000000000.0
@@ -339,12 +363,17 @@ function refusalOf(recipe: recipes.HostRecipe, prefs: HostTunePreferences): stri
   return ""
 }
 
-function runTune(modelTitle: string, listed: recipes.HostRecipe[], offers: runpod.HostOffer[], initial: HostTunePreferences | null, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): HostTunePreferences | null uses files, shell, clock, random, screen fails hostStore.HostFailed {
+function runTune(modelTitle: string, listed: recipes.HostRecipe[], offers: runpod.HostOffer[], initial: HostTunePreferences | null, given: hostStore.HostRecord | null, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): HostTunePreferences | null uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed {
+  if (given != null && given.vendor != null && given.vendor != "runpod") {
+    emit({ title: "Tune", words: "Tune reload is Runpod-only. Nothing was changed on this instance." })
+    return null
+  }
   const rows = listed.filter(row => titleOf(row) == modelTitle)
   if (rows.length == 0) {
     fail hostStore.HostFailed { message: `No recipes for ${modelTitle}` }
   }
-  const saved = initial ?? readTunePreferences(modelTitle)
+  const pod = given == null ? null : reconcileHostTune(given.id) ?? given
+  const saved = pod?.tune ?? initial ?? readTunePreferences(modelTitle)
   let recipe = rows.find(row => row.id == saved?.quality) ?? rows[0]
   let qualityRows: llmHost.LlmHostRow[] = []
   for (const row of rows) {
@@ -352,7 +381,7 @@ function runTune(modelTitle: string, listed: recipes.HostRecipe[], offers: runpo
     const window = defaultTune(row, 0).contextPerConversation
     qualityRows.push({ value: row.id, label: `${qualityWords(row)} \u{b7} ${row.count}\u{d7} ${row.gpu}${cheapest != null ? ` \u{b7} from ${rate(cheapest.price)}` : ""}${window != null ? ` \u{b7} ${tokens(window)}/conversation` : ""}` })
   }
-  const quality = ask({ step: "tune-quality", title: `QUALITY \u{b7} ${modelTitle}`, found: tuneBudget(recipe, recipe.vramGb, recipe.count, offers).words, willRun: "", initial: recipe.id, rows: qualityRows })
+  const quality = ask({ step: "tune-quality", title: `QUALITY \u{b7} ${modelTitle}`, found: tuneBudget(recipe, recipe.vramGb, recipe.count, offers).words, willRun: pod != null ? "Different quality applies at the next rental." : "", initial: recipe.id, rows: qualityRows })
   if (quality == null || quality == "") {
     return null
   }
@@ -362,7 +391,14 @@ function runTune(modelTitle: string, listed: recipes.HostRecipe[], offers: runpo
   }
   recipe = chosen
   const previous = saved != null && saved.quality == recipe.id ? saved : defaultTune(recipe, clock.now())
-  const budget = tuneBudget(recipe, recipe.vramGb, recipe.count, offers)
+  const target = pod?.target
+  const hardware = pod != null && target != null && recipe.id == pod.recipe ? hostSsh.inspectSsh(target, null) : null
+  const count = hardware != null ? hardware.gpus.length : recipe.count
+  let memory = hardware?.gpus.at(0)?.memory ?? recipe.vramGb
+  for (const gpu of hardware?.gpus ?? []) {
+    memory = min(memory, gpu.memory)
+  }
+  const budget = tuneBudget(recipe, memory, count, offers)
   const initialAt = budget.candidates.findIndex(row => row.conversations == previous.conversations && row.contextPerConversation == previous.contextPerConversation)
   const total = budget.totalTokens
   const maxContext = recipe.kvBytesPerToken?.maxContext ?? 0
@@ -384,12 +420,21 @@ function runTune(modelTitle: string, listed: recipes.HostRecipe[], offers: runpo
     fail hostStore.HostFailed { message: llmhostWords.word("inputError") }
   }
   const prefs: HostTunePreferences = { quality: recipe.id, conversations: candidate.conversations, contextPerConversation: candidate.contextPerConversation, effort, updatedAt: dates.format(clock.now()) ?? "" }
-  const confirm = ask({ step: "tune-confirm", title: `Confirm tune \u{b7} ${modelTitle}`, found: budget.words, willRun: tuneSummary(prefs, recipe), rows: [{ value: "confirm", label: "Confirm \u{b7} save for the next rental" }, { value: "cancel", label: llmhostWords.word("cancel") }] })
+  const inPlace = pod != null && pod.recipe == recipe.id && recipe.engine == "llamacpp"
+  const confirmLabel = inPlace ? "Confirm \u{b7} reload in place, no download or new pod" : pod != null ? "Confirm \u{b7} applies at the next rental \u{b7} no download now" : "Confirm \u{b7} save for the next rental"
+  const confirm = ask({ step: "tune-confirm", title: `Confirm tune \u{b7} ${modelTitle}`, found: budget.words, willRun: tuneSummary(prefs, recipe), rows: [{ value: "confirm", label: confirmLabel }, { value: "cancel", label: llmhostWords.word("cancel") }] })
   if (confirm != "confirm") {
     return null
   }
+  if (inPlace && pod != null) {
+    const result = retuneHostEngine(pod, prefs, emit)
+    if (!result.ok) {
+      emit({ title: "Tune failed", words: result.words })
+      return null
+    }
+  }
   saveTunePreferences(modelTitle, prefs)
-  emit({ title: "Tune", words: `${modelTitle} \u{b7} ${tuneSummary(prefs, recipe)} \u{b7} saved for next rental; no pod changed` })
+  emit({ title: "Tune", words: `${modelTitle} \u{b7} ${tuneSummary(prefs, recipe)}${inPlace ? " \u{b7} ready" : " \u{b7} saved for next rental; no pod changed"}` })
   return prefs
 }
 
@@ -447,7 +492,7 @@ function confirmTunedRental(initial: runpod.HostOffer, offers: runpod.HostOffer[
     }
     const confirm = ask(question)
     if (confirm == "tune") {
-      preferences = runTune(title, [recipe, ...recipesFile.currentHostRecipes().filter(row => row.id != recipe.id)], offers, prefs, ask, emit) ?? preferences
+      preferences = runTune(title, [recipe, ...recipesFile.currentHostRecipes().filter(row => row.id != recipe.id)], offers, prefs, null, ask, emit) ?? preferences
       continue
     }
     if (confirm != null && (decor.rows ?? []).some(row => row.value == confirm)) {
@@ -472,7 +517,7 @@ function hostRetuneLive(record: hostStore.HostRecord): bool uses shell, clock {
   if (claim == null || claim.pid <= 0 || !(clock.now() - claim.at < 7200000)) {
     return false
   }
-  return ownerWatch.isProcessAlive(claim.pid)
+  return claim.pid == shell.self() ? retuningHere(record.id) : ownerWatch.isProcessAlive(claim.pid)
 }
 
 function modelIds(endpoint: compatEndpoints.CompatEndpoint, models: string[]): string[] {
@@ -554,4 +599,138 @@ function patched(id: string, change: (record: hostStore.HostRecord) => hostStore
     null
   }
   return done
+}
+
+function reloadInPlace(target: hostSsh.SshTarget, next: recipes.HostRecipe, endpoint: compatEndpoints.CompatEndpoint, prefs: HostTunePreferences, token: string): Reload uses files, shell, network, clock, random, screen, secrets {
+  try {
+    hostSsh.restartHostScript(target, next, false, token)
+  } catch (e: hostSsh.HostTuneUnchanged) {
+    return { error: "", changed: false, unchanged: e.message }
+  } catch (e: hostStore.HostFailed) {
+    return { error: `Error: ${e.message}`, changed: true, unchanged: "" }
+  }
+  const failed = (message: string): Reload => ({ error: `Error: ${message}`, changed: true, unchanged: "" })
+  hostSsh.waitHostEngine(target, next, RELOAD_PAUSE_MS, RELOAD_TIMEOUT_MS, _text => {}, () => false) catch (e: hostStore.HostFailed) {
+    return failed(e.message)
+  }
+  const args = hostSsh.sshArguments(target) catch (e: hostStore.HostFailed) {
+    return failed(e.message)
+  }
+  const said = hostSsh.hostRun("ssh", [...args, "curl -fsS --max-time 10 http://127.0.0.1:30000/props"], PROPS_TIMEOUT_MS, null) catch (e: hostStore.HostFailed) {
+    return failed(e.message)
+  }
+  const props = wirecore.parse(said)
+  const window = wirecore.at(wirecore.at(props, "default_generation_settings"), "n_ctx")
+  const slots = wirecore.at(props, "total_slots")
+  if (window == null || window.kind != "int" || window.int != (prefs.contextPerConversation ?? 0) || slots == null || slots.kind != "int" || slots.int != (prefs.conversations ?? 0)) {
+    return failed("The engine returned a different context or conversation count.")
+  }
+  compatProbe.invalidateLlamacppTotalSlots(endpoint)
+  const reading = compatProbe.inspectCompatServer(endpoint, null, false) catch (e: compatProbe.ProbeFailed) {
+    return failed(e.message)
+  }
+  const wanted = prefs.contextPerConversation ?? 0
+  if (reading.models.length == 0 || reading.models.some(id => reading.contextWindows.get(id) != wanted)) {
+    return failed("The registered tunnel does not report the requested window.")
+  }
+  llmHost.registerHostWindow(modelIds(endpoint, reading.models), wanted) catch (e: llmHost.HostRefused) {
+    return failed(e.message)
+  }
+  compatCatalogue.rememberCompatCatalogue(endpoint, reading, clock.now())
+  return { error: "", changed: true, unchanged: "" }
+}
+
+function rollBack(target: hostSsh.SshTarget, recipe: recipes.HostRecipe, endpoint: compatEndpoints.CompatEndpoint, token: string): Rollback uses files, shell, network, clock, random, screen, secrets {
+  let state: "restored" | "untouched" | "kept" = "restored"
+  try {
+    hostSsh.restartHostScript(target, recipe, true, token)
+  } catch (e: hostSsh.HostTuneUnchanged) {
+    state = "untouched"
+  } catch (e: hostStore.HostFailed) {
+    return { state: "kept", healthy: false, error: ` \u{b7} Error: ${e.message}` }
+  }
+  hostSsh.waitHostEngine(target, recipe, RELOAD_PAUSE_MS, RELOAD_TIMEOUT_MS, _text => {}, () => false) catch (e: hostStore.HostFailed) {
+    return { state, healthy: false, error: ` \u{b7} Error: ${e.message}` }
+  }
+  compatProbe.invalidateLlamacppTotalSlots(endpoint)
+  const reading = compatProbe.inspectCompatServer(endpoint, null, false) catch (e: compatProbe.ProbeFailed) {
+    return { state, healthy: true, error: ` \u{b7} Error: ${e.message}` }
+  }
+  compatCatalogue.rememberCompatCatalogue(endpoint, reading, clock.now())
+  for (const id of reading.models) {
+    const window = reading.contextWindows.get(id)
+    if (window != null) {
+      llmHost.registerHostWindow(modelIds(endpoint, [id]), window) catch (e: llmHost.HostRefused) {
+        return { state, healthy: true, error: ` \u{b7} Error: ${e.message}` }
+      }
+    }
+  }
+  return { state, healthy: true, error: "" }
+}
+
+function retuneHostEngine(record: hostStore.HostRecord, prefs: HostTunePreferences, emit: llmHost.LlmHostEmit): Retuned uses files, shell, network, clock, random, screen, secrets {
+  if (record.vendor != null && record.vendor != "runpod") {
+    return { ok: false, words: "Tune reload is Runpod-only. Nothing was changed on this instance." }
+  }
+  const busy: Retuned = { ok: false, words: "This pod is already reloading its engine; no change made." }
+  if (retuningHere(record.id)) {
+    return busy
+  }
+  const current = reconcileHostTune(record.id) ?? record
+  if (current.retuning != null) {
+    return busy
+  }
+  const recipe = recipesFile.hostRecipeOfRecord(current.recipe, current.recipeRow)
+  const target = current.target
+  if (recipe == null || recipe.engine != "llamacpp" || target == null || current.provider == null) {
+    return { ok: false, words: "A registered llama.cpp pod with an SSH target is required; no pod changed." }
+  }
+  if (["queued", "starting", "running"].includes(current.jobState ?? "")) {
+    return { ok: false, words: "Setup is still running on this pod; Tune reloads the engine once setup is ready. No change made." }
+  }
+  const next = tunedRecipe(recipe, prefs) catch (e: TuneRefused) {
+    return { ok: false, words: `Error: ${e.message} \u{b7} no change made` }
+  }
+  const endpoints: compatEndpoints.CompatEndpoint[] = compatAccounts.configuredCompatEndpoints() catch {
+    []
+  }
+  const endpoint = endpoints.find(row => row.name == current.provider)
+  if (endpoint == null) {
+    return { ok: false, words: "The registered provider no longer exists; no change made." }
+  }
+  compatProbe.inspectCompatServer(endpoint, null, false) catch (e: compatProbe.ProbeFailed) {
+    return { ok: false, words: `The pod does not answer through its tunnel (Error: ${e.message}); Resume setup reconnects it. No change made.` }
+  }
+  const oldPrefs = current.tune ?? defaultTune(recipe, clock.now())
+  const claim: HostRetune = { pid: shell.self(), at: clock.now(), from: oldPrefs, to: prefs }
+  const before = current.step
+  patched(current.id, row => ({ ...row, retuning: claim, step: "reloading engine in place", advancedAt: claim.at }))
+  const read: hostStore.HostRecord | null = hostStore.readHostRecord(current.id) catch {
+    null
+  }
+  const claimed = read?.retuning
+  if (claimed == null || claimed.pid != claim.pid || claimed.at != claim.at) {
+    return busy
+  }
+  holdRetune(current.id)
+  emit({ title: "Tune", words: `${titleOf(recipe)} retuned: ${tuneSummary(prefs, recipe)} \u{b7} reloading the engine; it answers again once the weights are loaded` })
+  const token = uuid.randomUUID()
+  const reload = reloadInPlace(target, next, endpoint, prefs, token)
+  if (reload.unchanged != "") {
+    patched(current.id, row => ({ ...row, retuning: null, step: before }))
+    releaseRetune(current.id)
+    return { ok: false, words: `Tune made no change: ${reload.unchanged}` }
+  }
+  if (reload.error == "") {
+    patched(current.id, row => ({ ...row, tune: prefs, step: "ready", retuning: null, error: null }))
+    releaseRetune(current.id)
+    return { ok: true, words: `${titleOf(recipe)} retuned \u{b7} ready` }
+  }
+  const recovered: Rollback = reload.changed ? rollBack(target, recipe, endpoint, token) : { state: "kept", healthy: false, error: "" }
+  const healthy = recovered.healthy
+  const outcome = !reload.changed ? "no change made" : recovered.state == "untouched" ? `the launch script was never changed${healthy ? "; engine healthy" : "; server did not come back"}` : recovered.state == "restored" ? `old flags restored${healthy ? "; previous engine healthy" : "; server did not come back"}` : "old flags could not be restored; backup kept on pod"
+  const message = `Tune failed: ${reload.error} \u{b7} ${outcome}${recovered.error}`
+  patched(current.id, row => ({ ...row, retuning: null, step: healthy ? "ready" : reload.changed ? "engine reload failed" : before, error: message }))
+  releaseRetune(current.id)
+  return { ok: false, words: message }
 }
