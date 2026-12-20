@@ -315,6 +315,32 @@ function heartbeatRow(scope: RowScope): json.Value {
   return scoped(scope, { type: jsonvalue.text("heartbeat") })
 }
 
+function rateLimitRow(scope: RowScope, limits: anthropicLimits.AnthropicLimits): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", jsonvalue.text("rate_limit"))
+  fields.set("status", jsonvalue.text(rateStatus(limits.status)))
+  const window = limits.rateLimitType
+  if (window != null) fields.set("window", jsonvalue.text(window))
+  const resets = limits.resetsAt
+  if (resets != null) fields.set("resets_at", jsonvalue.number(resets))
+  const utilization = limits.utilization
+  if (utilization != null) fields.set("utilization", { kind: "decimal", literal: `${utilization}` })
+  const overage = limits.overageStatus
+  if (overage != null) fields.set("overage_status", jsonvalue.text(rateStatus(overage)))
+  const overageResets = limits.overageResetsAt
+  if (overageResets != null) fields.set("overage_resets_at", jsonvalue.number(overageResets))
+  const disabled = limits.overageDisabledReason
+  if (disabled != null) fields.set("overage_disabled_reason", jsonvalue.text(disabled))
+  fields.set("using_overage", { kind: "bool", bool: limits.isUsingOverage })
+  const crossed = limits.surpassedThreshold
+  if (crossed != null) fields.set("threshold_crossed", { kind: "bool", bool: crossed > 0.0 })
+  return scoped(scope, fields)
+}
+
+function rateStatus(status: string): string {
+  return status == "allowed_warning" ? "warning" : status
+}
+
 function modeRow(scope: RowScope, mode: string): json.Value {
   return scoped(scope, { type: jsonvalue.text("mode"), mode: jsonvalue.text(mode) })
 }
