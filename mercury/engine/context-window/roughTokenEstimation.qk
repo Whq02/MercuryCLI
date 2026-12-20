@@ -4,6 +4,7 @@ const MEDIA_BLOCK_TOKENS = 2000
 
 const PDF_BYTES_PER_PAGE = 102400
 const PDF_PAGE_TOKENS = 3500
+const PDF_FALLBACK_BYTES_PER_PAGE = 150000
 const PDF_FALLBACK_PAGE_CAP = 20
 const PDF_PAGE_COUNT_MEMO_LIMIT = 64
 const LINEARIZED_COUNT = regex.compile("/Linearized\\b[\\s\\S]{0,300}?/N\\s+(\\d+)", "")
@@ -36,7 +37,7 @@ door function pdfDocumentTokenWeight(data: string): int {
   const decoded = wirebase64.decode(data)
   if (decoded == null) return MEDIA_BLOCK_TOKENS
   const bytes = String.fromCharCode(...decoded)
-  const pages = pdfPageCountOf(bytes) ?? max(1, min(PDF_FALLBACK_PAGE_CAP, (bytes.length + PDF_BYTES_PER_PAGE - 1) / PDF_BYTES_PER_PAGE))
+  const pages = pdfPageCountOf(bytes) ?? max(1, min(PDF_FALLBACK_PAGE_CAP, (bytes.length + PDF_FALLBACK_BYTES_PER_PAGE / 2) / PDF_FALLBACK_BYTES_PER_PAGE))
   if (pdfPageCountMemo.size >= PDF_PAGE_COUNT_MEMO_LIMIT) {
     pdfPageCountMemo.delete(pdfPageCountMemo.keys()[0])
   }
