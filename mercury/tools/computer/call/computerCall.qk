@@ -1022,7 +1022,7 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
     anyChanged = anyChanged || afterState.startsWith("changed \u{b7} ")
     anyScrolled = anyScrolled || stepLines.some(line => line.includes("scrolled into view first"))
     const said = computerResult.stepWords(stepLines, answer.modelText)
-    if (answer.data.outcome == "succeeded" && computerSchema.ACT_ACTIONS.includes(step.action) && step.verify != true) {
+    if (answer.data.outcome == "succeeded" && factsOwed({ ...step, capture: false })) {
       owed = said
     } else {
       lines.push(said)
