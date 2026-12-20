@@ -48,7 +48,7 @@ function commitSeatsOf(mut ctx: settingsContext.SettingsContext, next: int | nul
   return words
 }
 
-function commitRowOf(mut ctx: settingsContext.SettingsContext, row: startupMenu.MenuRow, value: string | null, now: int): string uses files, shell, clock, secrets {
+function commitRowOf(mut ctx: settingsContext.SettingsContext, row: startupMenu.MenuRow, value: string | null, now: int): string uses files, shell, network, clock, random, screen, secrets {
   if (isSeatsRow(row)) {
     return commitSeatsOf(ctx, value == null ? null : parseInt(value))
   }
@@ -75,10 +75,15 @@ function commitRowOf(mut ctx: settingsContext.SettingsContext, row: startupMenu.
     return `save refused \u{2014} ${res.reason}`
   }
   ctx.lastReceipt = `r${res.revision} \u{b7} ${res.receipt}`
+  const kind = spawnSwitches.spawnSwitchKindOfEnv(row.env)
+  if (row.applicationClass == "live" && kind != null && focusedConnector.hasFocusedSession()) {
+    const receipt = dials.setSpawnSwitch(focusedConnector.focusedSessionId(), kind, spawnSwitches.spawnSwitchOnFromValue(value), now)
+    ctx.lastReceipt = `r${res.revision} \u{b7} saved for new sessions \u{b7} this session: ${receipt.detail ?? receipt.outcome}`
+  }
   return `r${res.revision} \u{b7} ${res.receipt}`
 }
 
-function cycleRowOf(mut ctx: settingsContext.SettingsContext, row: startupMenu.MenuRow, direction: int, now: int): string uses files, shell, clock, secrets {
+function cycleRowOf(mut ctx: settingsContext.SettingsContext, row: startupMenu.MenuRow, direction: int, now: int): string uses files, shell, network, clock, random, screen, secrets {
   if (isSeatsRow(row)) {
     const facts = ctx.seatFacts
     return facts == null ? "capacity reading is pending \u{2014} try again shortly" : commitSeatsOf(ctx, direction > 0 ? facts.seats + 1 : max(1, facts.seats - 1))
