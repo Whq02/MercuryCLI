@@ -17,7 +17,7 @@ function truncateLongPrompt(text: string): string {
 }
 
 function UserPromptMessage(tok: mercuryTokens.Tokens, nameplate: string, text: string, width: int): string[] {
-  const shown = truncateLongPrompt(wrap.plain(text))
+  const shown = truncateLongPrompt(compositor.kept(wrap.plain(text)))
   if (shown == "") {
     return []
   }
