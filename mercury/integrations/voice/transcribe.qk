@@ -72,7 +72,7 @@ function readWithModel(model: whisperModels.WhisperModelCheck): LocalTranscriber
   match (model) {
     { state: "present", path, name, language } => {
       if (tensor.accepts(path)) {
-        const pack: LocalPack = { floor: "", engine: "Whisper", where: "", version: "", platform: optionalAdapters.hostPlatform(), gpu: files.target() == "macos-arm64" ? "metal" : "none" }
+        const pack: LocalPack = { floor: transcriberEngine.tensorFloor(), engine: "Whisper", where: "", version: "", platform: optionalAdapters.hostPlatform(), gpu: files.target() == "macos-arm64" ? "metal" : "none" }
         return { state: "ok", label: `on-device transcriber (${name})`, model: name, language, path, pack }
       }
     },
