@@ -134,6 +134,13 @@ function packsAction(from: string): int uses files, shell, network, clock, scree
   let failed = false
   for (const row of optionalAdapters.layOut(from)) {
     if (row.key == "node" && row.state != "failed") {
+      try {
+        documentHost.prepare(pdfText.WORKER, pdfText.PACK)
+      } catch (e: documentHost.Failed) {
+        screen.error(prompts.packLaid(row.title, row.version, "failed", e.message))
+        failed = true
+        continue
+      }
       const entry = grammarHost.installedEntry()
       if (entry.script == "") {
         screen.error(prompts.packLaid(row.title, row.version, "failed", entry.reason))

@@ -31,18 +31,35 @@ function unpack(bytes: string, folder: string) uses files, shell, clock fails Fa
   }
 }
 
+type Prepared = { root: string, script: string }
+
+function prepare(source: string, pack: string | null): Prepared uses files, shell, clock fails Failed {
+  const style = filesPath.style()
+  if (pack == null) {
+    const root = home()
+    return { root, script: modulePath(source, root) }
+  }
+  const digest = hash.sha256Hex(pack)
+  const image = paths.join(style, paths.dirname(style, shell.program()), "vendor/documents")
+  const ready = paths.join(style, image, digest)
+  const entry = paths.join(style, ready, `${hash.sha256Hex(source)}.mjs`)
+  const installed = files.read(entry) catch { "" }
+  if (installed == source) return { root: ready, script: entry }
+  const root = paths.join(style, home(), digest)
+  unpack(pack, root)
+  return { root, script: modulePath(source, root) }
+}
+
 function open(source: string, pack: string | null): int uses files, shell, network, clock fails Failed {
   const node = optionalAdapters.ensureCarried("node") catch (e: optionalAdapters.AdapterInstall) {
     fail Failed { message: e.message }
   }
-  const root = pack == null ? home() : paths.join(filesPath.style(), home(), hash.sha256Hex(pack))
-  if (pack != null) unpack(pack, root)
-  const script = modulePath(source, root)
+  const prepared = prepare(source, pack)
   let env: Map<string, string> = new Map()
   compileCachePath.apply(env)
   const libraries = optionalAdapters.nodeLibraryPath()
   if (libraries != null) env.set("LD_LIBRARY_PATH", libraries)
-  return shell.start([node, "--no-warnings", script], { cwd: root, env })
+  return shell.start([node, "--no-warnings", prepared.script], { cwd: prepared.root, env })
 }
 
 function run(source: string, input: string, timeoutMs: int, seat?: string, pack?: string): string uses files, shell, network, clock fails Failed {
