@@ -175,7 +175,7 @@ function fileRow(seat: string, filename: string, offset: int | null, limit: int 
   }
   const answered = readCall.answer(read)
   let blocks = [attachmentText.reminder(attachmentNotes.mercuryRan(namesRead.READ_TOOL_NAME, `{"file_path":${json.stringify(filename)}}`)), attachmentText.reminder(attachmentNotes.toolReturned(namesRead.READ_TOOL_NAME, answered.modelText ?? answered.text))]
-  let content = `{"type":${json.stringify(read.type)}}`
+  let content = read.type == "notebook" ? json.stringify(readCall.toolUseResult(read)) : `{"type":${json.stringify(read.type)}}`
   if (read.type == "text") {
     const file = read.file
     content = `{"type":"text","file":{"filePath":${json.stringify(file.filePath)},"content":${json.stringify(file.content)},"numLines":${file.numLines},"startLine":${file.startLine},"totalLines":${file.totalLines}}}`
