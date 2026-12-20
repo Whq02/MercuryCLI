@@ -4,7 +4,7 @@ const FIELD_CHANGES = { today: "preview/apply: one entry per text file", text: "
 
 const FIELD_NEW_FILE_PATH = { today: "New text file; must not exist", text: "The new text file must not exist." }
 
-const FIELD_FILE_PATH = { today: "Absolute file path", text: "The absolute file path." }
+const FIELD_FILE_PATH = { today: "Absolute file path", text: "The file path: absolute, or relative to the working directory." }
 
 const FIELD_EXPECTED_ANCHOR = { today: "Bare fa:… or ra:… from this file's latest \"(anchor: …)\"; hunks need it, move and delete need fa:…, edits none", text: "The `fa:…` or `ra:…` value from the latest \"(anchor: …)\" for this file. Hunks need it. To move or delete a file, use `fa:…`. Edits need no anchor." }
 
@@ -26,7 +26,7 @@ const FIELD_REPLACE_ALL = { today: "Replace all occurrences", text: "Replace all
 
 const FIELD_OP = { today: "Default \"edit\"; \"move\" renames to new_path after any hunks/edits", text: "Default: \"edit\". After hunks or edits, \"move\" changes the path to new_path." }
 
-const FIELD_NEW_PATH = { today: "move: absolute destination path (must not exist)", text: "move: absolute destination path. It must not exist." }
+const FIELD_NEW_PATH = { today: "move: absolute destination path (must not exist)", text: "move: destination path, absolute or relative to the working directory. It must not exist." }
 
 const FIELD_PLAN_ID = { today: "apply/status/discard: plan id (cs-…) from preview", text: "apply/status/discard: plan id (`cs-…`) from preview." }
 
