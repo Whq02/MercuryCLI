@@ -201,16 +201,11 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     if (ended != null) {
       reply.parts.push({ kind: "text", id: "", text: ended, roadNote: true })
     }
-    const visible = reply.parts.some(part => part.kind == "text" && part.text != "")
-    const cut = fault.kind == "cut_off" && !reply.parts.some(part => part.kind == "call")
-    const continues = (fault.kind == "provider-termination" || cut) && visible && streamFaultPolicy.roadStreamFaultPolicy(target.family).afterVisible != "stop"
-    const code = fault.code ?? (cut ? "no-finish" : "")
-    const said = cut && fault.code == null ? "stream ended without finish_reason or [DONE]" : fault.said ?? fault.message
-    const worded = continues ? { ...fault, message: apiErrorRows.streamFaultAfterPartialText(compatChatCallModel.providerLabel(target), code, said) } : compatChatCallModel.worded(target, fault, compatChatCallModel.remedyOf(target, way?.authRemedy), recovery, request)
+    const worded = continuedCut(fault, reply, target.family, compatChatCallModel.providerLabel(target)) ?? compatChatCallModel.worded(target, fault, compatChatCallModel.remedyOf(target, way?.authRemedy), recovery, request)
     const spent = fault.busy
     reply.fault = spent == null ? worded : { ...worded, message: openaiCallModel.busyPrefix(compatChatCallModel.providerLabel(target), worded.message, spent.waits, spent.busyMs) }
   } else if (fault != null && target.family == "bedrock") {
-    reply.fault = bedrockCallModel.worded(target, fault, request, bedrockKey(account))
+    reply.fault = continuedCut(fault, reply, target.family, "Amazon Bedrock") ?? bedrockCallModel.worded(target, fault, request, bedrockKey(account))
   } else if (target.family != "local" && target.family != "openai" && fault != null && fault.kind == "auth") {
     reply.fault = { kind: fault.kind, message: `${fault.message} Sign in again.`, retryMs: fault.retryMs }
   }
@@ -222,6 +217,17 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
 }
 
 
+
+function continuedCut(fault: dialog.Fault, reply: dialog.Reply, family: string, label: string): dialog.Fault | null {
+  const cut = fault.kind == "cut_off" && !reply.parts.some(part => part.kind == "call")
+  const visible = reply.parts.some(part => part.kind == "text" && part.text != "")
+  if (!(fault.kind == "provider-termination" || cut) || !visible || streamFaultPolicy.roadStreamFaultPolicy(family).afterVisible == "stop") {
+    return null
+  }
+  const code = fault.code ?? (cut ? "no-finish" : "")
+  const said = cut && fault.code == null ? "stream ended without finish_reason or [DONE]" : fault.said ?? fault.message
+  return { ...fault, message: apiErrorRows.streamFaultAfterPartialText(label, code, said) }
+}
 function relayNote(note: string) uses screen, clock, files, shell {
   const event: dialog.Event = { kind: "text", index: -1, id: "", name: "", text: `${note}\n\n`, usage: null, fault: null }
   if (!runnerRows.relay(event, clock.now())) {
