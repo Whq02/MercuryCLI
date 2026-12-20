@@ -461,6 +461,7 @@ function guardian(h: block, fd: handle, saved: int, leave: text) {
   }
   syscall(90, fd, 2, 0, 0, 0, 0)
   shed(h, 3)
+  syscall(147, 0, 0, 0, 0, 0, 0)
   keeper(h, saved, leave)
   if (read(2, cell, 1) == 0) {
     write(1, leave + layout.TEXT, load(leave + layout.LENGTH))

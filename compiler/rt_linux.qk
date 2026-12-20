@@ -478,6 +478,7 @@ function guardian(h: block, fd: handle, saved: int, leave: text) {
   }
   syscall(MOVE, fd, 2, 0, 0, 0, 0)
   shed(h, 3)
+  syscall(SESSION, 0, 0, 0, 0, 0, 0)
   syscall(PROCESS_OPTION, 15, literal("terminal-keeper") + layout.TEXT, 0, 0, 0, 0)
   if (read(2, cell, 1) == 0) {
     write(1, leave + layout.TEXT, load(leave + layout.LENGTH))
