@@ -918,7 +918,7 @@ function dispatchReady(h: block, state: block, first: int, group: block): int {
   let woke = 0
   let before = 0
   let task = load(state + PARKED)
-  const observed = group == 0 ? 0 : rt_os.steady(h)
+  const observed = rt_os.steady(h)
   let index = 0
   while (task != 0) {
     const rest = load(task + NEXT)
@@ -929,10 +929,10 @@ function dispatchReady(h: block, state: block, first: int, group: block): int {
     if (group != 0 && batched(record)) {
       ready = load(group + index * 8) != 0 || observed >= load(record + END)
       index += 1
-    } else if (group != 0 && load(record + KIND) == TIMER) {
+    } else if (load(record + KIND) == TIMER) {
       ready = observed >= load(record + END)
     } else {
-      ready = pressed || (key ? rt_os.steady(h) >= load(record + END) : (!reads(task) || task == first) && check(h, record, 0))
+      ready = pressed || (key ? observed >= load(record + END) : (!reads(task) || task == first) && check(h, record, 0, observed))
     }
     if (ready) {
       if (before == 0) {
@@ -1058,7 +1058,7 @@ function idle(h: block, state: block): int {
     const timed = wait > 0 && load(h + layout.SEGMENTS) > rt_segment.OFF
     if (timed) { rt_segment.waiting(h) }
     if (count == 1 && grouped == 0) {
-      check(h, chosen, wait)
+      check(h, chosen, wait, 0)
     } else if (wait > 0) {
       group = waitTogether(h, state, count, grouped, over, wait)
     }
@@ -1071,7 +1071,7 @@ function idle(h: block, state: block): int {
   return 0
 }
 
-function check(h: block, record: block, wait: number): bool {
+function check(h: block, record: block, wait: number, now: int): bool {
   const kind = load(record + KIND)
   const handle = load(record + HANDLE)
   if (kind == PRINT) {
@@ -1085,7 +1085,7 @@ function check(h: block, record: block, wait: number): bool {
     if (handle == FILE_WAIT) { return false }
     if (handle < 0 || rt_os.arrived(h, record + SCRATCH, handle, wait) != 0) { return true }
     const deadline = load(record + END)
-    return deadline != NEVER && rt_os.steady(h) >= deadline
+    return deadline != NEVER && (now == 0 ? rt_os.steady(h) : now) >= deadline
   }
   let ready = false
   if (kind == INPUT) {
@@ -1099,7 +1099,7 @@ function check(h: block, record: block, wait: number): bool {
   } else if (wait > 0) {
     rt_os.pause(h, wait)
   }
-  return ready || rt_os.steady(h) >= load(record + END)
+  return ready || (now == 0 ? rt_os.steady(h) : now) >= load(record + END)
 }
 
 function flush(data: block): int {
@@ -1499,7 +1499,7 @@ function park(h: block, state: block, kind: number, handle: int, limit: number, 
   store(record + CALL, operation)
   store(record + FIRST, a)
   store(record + SECOND, b)
-  if ((kind == SOCKET || kind == INPUT || kind == OUTPUT) && !(reads(task) && queued(state)) && check(h, record, 0)) {
+  if ((kind == SOCKET || kind == INPUT || kind == OUTPUT) && !(reads(task) && queued(state)) && check(h, record, 0, 0)) {
     store(record + KIND, 0)
     return false
   }
