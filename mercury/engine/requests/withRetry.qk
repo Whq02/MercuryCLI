@@ -12,7 +12,10 @@ function problem(kind: string, message: string): dialog.Reply {
 }
 
 door function ask(target: route.Target, request: dialog.Request): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
-  return receive(target, request, true)
+  const started = clock.ticks()
+  const reply = receive(target, request, true)
+  runnerRows.apiElapsed((clock.ticks() - started) / 1000000)
+  return reply
 }
 
 door function receive(target: route.Target, request: dialog.Request, show: bool): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
