@@ -440,7 +440,7 @@ function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: 
       continue
     }
     if (encoding == "utf16le" || !utf8.valid(raw)) {
-      failures.push({ path: member.file_path, code: "encoding", message: prompts.LOSSY_DECODE_MESSAGE })
+      failures.push({ path: member.file_path, code: "encoding", message: editResultWords.LOSSY.today })
       continue
     }
     const lineEndings = syncFileRead.detectLineEndingsForString(raw.slice(0, 4096))

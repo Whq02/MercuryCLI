@@ -22,8 +22,8 @@ function splitLeadingBom(content: string): string {
   return content.startsWith("\u{feff}") ? content.slice(3) : content
 }
 
-function tooLargeToEdit(size: int): string {
-  return prompts.tooLargeToEdit(textFormat.formatFileSize(size), textFormat.formatFileSize(ONE_GIB))
+function tooLargeToEdit(size: int): resultText.Pair {
+  return resultText.format(editResultWords.SIZE, [["size", textFormat.formatFileSize(size)], ["most", textFormat.formatFileSize(ONE_GIB)]])
 }
 
 function patchLineCounts(patch: diff.StructuredPatchHunk[]): int[] {

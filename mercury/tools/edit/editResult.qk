@@ -11,11 +11,11 @@ type EditChange = { kind: "changed" | "added" | "removed", start: int, end: int,
 
 type ShownRange = { start: int, end: int, anchor: string }
 
-type EditedLines = { what: string, where: string, occurrences: int | null, changes: EditChange[], lineCount: int, endsWithNewline: bool, shown: ShownRange[], notShown: readThrough.LineRange[], readBack: "same" | "differs" | "failed", body: string }
+type EditedLines = { what: string, where: string, occurrences: int | null, changes: EditChange[], lineCount: int, endsWithNewline: bool, shown: ShownRange[], notShown: readThrough.LineRange[], readBack: "same" | "differs" | "failed", body: resultText.Pair }
 
 type EditedLinesResult = { editedLines: EditedLines, windows: readThrough.CarriedWindow[] }
 
-type ReadThroughPart = { sentence: string, windows: readThrough.LineRange[] }
+type ReadThroughPart = { sentence: resultText.Pair, windows: readThrough.LineRange[] }
 
 type Candidate = { start: int, score: float }
 
@@ -253,23 +253,23 @@ function buildEditedLines(written: string, patch: diff.StructuredPatchHunk[], wh
     shown.push({ start: window.start, end: window.end, anchor: window.anchor })
   }
   const notShown = readThrough.linesOutside(changedLines, shownRanges)
-  let body = freshAnchors
+  let body = resultText.data(freshAnchors)
   if (freshAnchors == "") {
-    let parts: string[] = []
+    let parts: resultText.Words[] = []
     if (through != null) {
       parts.push(through.sentence)
     } else if (shown.length > 0) {
       const spelled = readThrough.spellLineRanges(shownRanges)
-      parts.push(readBack == "differs" ? prompts.readBackDiffers(spelled) : wholeFile && shownRanges.length == 1 && shownRanges[0].start == 1 && shownRanges[0].end == lineCount ? prompts.WHOLE_FILE_READ_BACK : prompts.linesReadBack(spelled))
+      parts.push(readBack == "differs" ? resultText.format(editResultWords.CHANGED, [["spelled", spelled]]) : wholeFile && shownRanges.length == 1 && shownRanges[0].start == 1 && shownRanges[0].end == lineCount ? editResultWords.WHOLE : resultText.format(editResultWords.LINES, [["spelled", spelled]]))
     }
     if (shown.length > 0) {
       parts.push(renderShownWindows(windows))
     }
     if (notShown.length > 0) {
       const next = readNext(notShown[0], lineCount)
-      parts.push(prompts.notShownChanged(spellNamedRanges(notShown), next.offset, next.limit))
+      parts.push(resultText.format(editResultWords.NOT_SHOWN, [["ranges", spellNamedRanges(notShown)], ["offset", `${next.offset}`], ["limit", `${next.limit}`]]))
     }
-    body = parts.join("\n")
+    body = resultText.compose(parts, "\n")
   }
   return { editedLines: { what, where, occurrences, changes, lineCount, endsWithNewline, shown, notShown, readBack, body }, windows }
 }

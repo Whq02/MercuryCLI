@@ -92,7 +92,7 @@ function write(filePath: string, given: string, use: tool.Use, input: json.Value
     }
   }
   const remote = target.isRemotePath(filePath) ? remoteWrite.open("Write", filePath, input, use) : null catch (e: remoteWrite.Refused) {
-    fail Refusal { message: e.message }
+    fail Refusal { message: e.message, modelMessage: e.modelMessage }
   }
   const expandedPath = remote == null ? filesPath.expandPath(filePath, cwd) : remote.path
   let fileExists = true
@@ -154,7 +154,7 @@ function write(filePath: string, given: string, use: tool.Use, input: json.Value
   let writtenAt = 0
   if (remote != null) {
     const finished = remoteWrite.commit(remote, shaped, hadBom) catch (e: remoteWrite.Refused) {
-      fail Refusal { message: e.message }
+      fail Refusal { message: e.message, modelMessage: e.modelMessage }
     }
     writtenAt = finished.mtimeMs
     writtenContent = finished.finalContent
