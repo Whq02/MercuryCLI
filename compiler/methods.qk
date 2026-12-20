@@ -303,6 +303,10 @@ function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     return 0
   }
   b.needed.push(id)
+  if ((plain.word & layout.ISSUES) != 0) {
+    b.issued.push(s.fn)
+    b.issued.push(id)
+  }
   if (op == "clock.ticks" && t.nodes[id].kids.length == 1 && needs.stopwatch(t, s.fn, "#clock.ticks")) {
     t.nodes[id].target = "#clock.steady"
     return typekey.INT
