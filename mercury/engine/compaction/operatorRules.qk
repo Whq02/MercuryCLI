@@ -81,6 +81,7 @@ function tailed(request: dialog.Request, rules: string): dialog.Request {
   if (rules == "" || count == 0 || request.history[count - 1].role != "user") {
     return request
   }
-  const last = request.history[count - 1]
-  return { ...request, history: [...request.history.slice(0, count - 1), { ...last, parts: [...last.parts, { kind: "text", id: "", text: rules, meta: true, attachment: apiPlan.RULES_ATTACHMENT }] }] }
+  let result = request
+  result.history[count - 1].parts.push({ kind: "text", id: "", text: rules, meta: true, attachment: apiPlan.RULES_ATTACHMENT })
+  return result
 }

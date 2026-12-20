@@ -73,14 +73,8 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         return 1
       }
       makeRequest.flush(request, session, request.history.length)
-      const planned = requestContextPlan.plannedHistory(request.seat ?? "", request.history, request.tools.map(t => t.name), request.model, pruning)
-      const tailed = operatorRules.tailed({ ...request, history: planned }, session.rules)
-      const override = state.maxOutputTokensOverride
-      const bound = { ...tailed, tools: toolSchemaDelta.asFirstSent(request), toolRosterKey: toolSchemaDelta.conversationKey(request) }
-      const attached = turnAttachments.withFirstTurnContext(override == null ? bound : { ...bound, maxOutput: override })
-      const restored = imageStore.readStoredImageRefsForRequest(attached.history)
-      const images = requestImages.fitImagesToRequestCap(restored, request.model, `${processState.getSessionId()}:${request.seat ?? ""}`, requestImages.statedIn(request.history))
-      const asking = { ...attached, history: images.history }
+      const prepared = requestForRound(request, session.rules, state.maxOutputTokensOverride, pruning)
+      const asking = prepared.asking
       const oversized = imageValidation.validateImagesForAPI(asking.history, request.model)
       if (oversized != null) {
         request.history.push({ role: "assistant", parts: [dialog.text(apiErrorRows.getImageTooLargeErrorMessage(processState.getIsNonInteractiveSession()))], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true })
@@ -104,10 +98,10 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       const received = session.crew.name == crew.LEAD ? withRetry.ask(target, asking) : withRetry.receive(target, asking, false)
       thinkingRound.settled(target, request, received)
       modelSeat.giveBack(permit)
-      if (images.leftOut > 0 && !requestImages.leftOutMarked(request.history)) {
-        request.history.push({ role: "user", parts: [requestImages.leftOutReceipt(images)], at: clock.now() })
+      if (prepared.receipt != null && !requestImages.leftOutMarked(request.history)) {
+        request.history.push({ role: "user", parts: [prepared.receipt], at: clock.now() })
         if (processState.getIsNonInteractiveSession() && runnerRows.sessionId() == "" && session.crew.name == crew.LEAD) {
-          chat.noticed("warning", requestImages.imagesLeftOutNoticeLine(images.leftOut, images.images, images.sidePx))
+          chat.noticed("warning", prepared.notice)
         }
       }
       const fault = received.fault
@@ -299,6 +293,23 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       return 1
     }
   }
+}
+
+type RoundRequest = { asking: dialog.Request, receipt: dialog.Part | null, notice: string }
+
+function requestForRound(request: dialog.Request, rules: string, override: int | null, pruning: bool): RoundRequest uses files, shell, clock, screen, random, secrets {
+  let asking = request
+  asking.history = requestContextPlan.plannedHistory(request.seat ?? "", request.history, request.tools.map(t => t.name), request.model, pruning)
+  asking = operatorRules.tailed(asking, rules)
+  asking.tools = toolSchemaDelta.asFirstSent(request)
+  asking.toolRosterKey = toolSchemaDelta.conversationKey(request)
+  if (override != null) asking.maxOutput = override
+  asking = turnAttachments.withFirstTurnContext(asking)
+  asking.history = imageStore.readStoredImageRefsForRequest(asking.history)
+  const images = requestImages.fitImagesToRequestCap(asking.history, request.model, `${processState.getSessionId()}:${request.seat ?? ""}`, requestImages.statedIn(request.history))
+  asking.history = images.history
+  if (images.leftOut == 0) return { asking, receipt: null, notice: "" }
+  return { asking, receipt: requestImages.leftOutReceipt(images), notice: requestImages.imagesLeftOutNoticeLine(images.leftOut, images.images, images.sidePx) }
 }
 
 function refreshedTools(request: dialog.Request): dialog.Tool[] uses files, shell, clock, secrets, screen, network, random {
