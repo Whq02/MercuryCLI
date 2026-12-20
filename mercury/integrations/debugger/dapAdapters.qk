@@ -43,6 +43,33 @@ function find(name: string): string uses files, shell {
   return which.whichSync(name) ?? ""
 }
 
+type QuicksilverImage = { image: string, error: string }
+
+function quicksilverImage(program: string, cwd: string): QuicksilverImage uses files, shell {
+  const server = builtinServers.quickls()
+  const home = settings.home()
+  if (server == "" || home == null) {
+    return { image: "", error: prompts.DAP_QK_NO_QUICKLS }
+  }
+  const style = filesPath.style()
+  const name = paths.basename(style, program)
+  const folder = paths.join(style, home, "debug")
+  folders.make(folder) catch {}
+  const image = paths.join(style, folder, `${name.slice(0, name.length - 3)}${files.system() == "windows" ? ".exe" : ""}`)
+  const relative = paths.relative(style, cwd, program)
+  const inside = relative != null && !relative.startsWith("..")
+  const root = inside ? cwd : paths.dirname(style, program)
+  const source = inside ? relative ?? name : name
+  const built = catch shell.run([server, "--debug", image, source], { cwd: root, timeout: 300000 })
+  if (!built.ok) {
+    return { image: "", error: prompts.DAP_QK_NO_QUICKLS }
+  }
+  if (built.value.code != 0) {
+    return { image: "", error: `${built.value.stderr}${built.value.stdout}`.trim() }
+  }
+  return { image, error: "" }
+}
+
 function codelldb(): string uses files, shell {
   const onPath = find("codelldb")
   return onPath != "" ? onPath : optionalAdapters.carriedPack("codelldb")?.entry ?? ""
