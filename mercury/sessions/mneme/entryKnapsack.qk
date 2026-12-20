@@ -64,7 +64,7 @@ function pinnedNow(dirs: string[]): PinnedNow uses files {
   return { count, chars, excluded }
 }
 
-function libraryCandidates(dir: string, excluded: int[]): StartCandidate[] uses files {
+function libraryCandidates(dir: string, excluded: int[], pending: mnemeBuffer.MnemeObservation[]): StartCandidate[] uses files {
   const usage = mnemeUsage.readUsage(dir)
   const docs = mnemeLibrary.listTopicDocs(dir).concat(mnemeLibrary.listArchiveDocs(dir))
   let out: StartCandidate[] = []
@@ -79,7 +79,7 @@ function libraryCandidates(dir: string, excluded: int[]): StartCandidate[] uses 
       }
     }
   }
-  for (const row of mnemeBuffer.pendingRows(dir)) {
+  for (const row of pending) {
     if (texts.includes(row.text)) {
       continue
     }
@@ -231,9 +231,9 @@ function rodeWords(status: MemoryAtStartStatus, noteWord: string): string {
   return joinWords(parts)
 }
 
-function memoryAtStartLine(prompt: string, choice: StartChoice, status: MemoryAtStartStatus, state: entryState.ProjectState): string {
+function memoryAtStartLine(prompt: string, choice: StartChoice, status: MemoryAtStartStatus, state: entryState.ProjectState | null): string {
   const pins = status.pinnedCount == 0 ? "no pinned rule" : `${numerals.plural(status.pinnedCount, "pinned rule")} (${mnemeBuffer.withThousands(choice.pinnedChars)} characters)`
-  if (status.facts + status.notes == 0 && status.rodePending == 0) {
+  if (state == null || (status.facts + status.notes == 0 && status.rodePending == 0)) {
     return `Memory at start: ${pins}; nothing rode (${numerals.plural(status.pending, "fact")} pending); Recall finds them.`
   }
   let pool: string[] = []
@@ -290,28 +290,31 @@ function composeMemoryAtStart(prompt: string, sessionId: string, root: string, n
     entries = ledger.readLedger(path)
   }
   const previous = entries.filter(entry => entry.sessionId != sessionId)
-  const state = entryState.readProjectState(previous, root, now)
-  const zone = localtime.load()
   const pinned = pinnedNow(dirs)
   let facts: StartCandidate[] = []
   let pending = 0
   for (const dir of dirs) {
-    facts = facts.concat(libraryCandidates(dir, pinned.excluded))
-    pending += mnemeBuffer.pendingRows(dir).length
+    const rows = mnemeBuffer.pendingRows(dir)
+    facts = facts.concat(libraryCandidates(dir, pinned.excluded, rows))
+    pending += rows.length
   }
   const riding = ledger.lastThatAsked(entries, sessionId)
   const ridingOrdinal = ledger.noteGivenBy(riding) == null || riding == null ? -1 : riding.ordinal
   let notes: StartCandidate[] = []
-  for (const entry of previous) {
-    if (entry.ordinal == ridingOrdinal) {
-      continue
-    }
-    const note = noteCandidate(entry, zone)
-    if (note != null) {
-      notes.push(note)
+  const eligible = previous.filter(entry => entry.ordinal != ridingOrdinal && entry.handoff != null)
+  if (eligible.length > 0) {
+    const zone = localtime.load()
+    for (const entry of eligible) {
+      const note = noteCandidate(entry, zone)
+      if (note != null) {
+        notes.push(note)
+      }
     }
   }
-  const choice = chooseAtStart(facts.concat(notes), entryState.stateQuery(state, root), mnemeUsage.startTextLimit(), pinned.chars, now, prompt)
+  const state = facts.length + notes.length > 0 ? entryState.readProjectState(previous, root, now) : null
+  const choice: StartChoice = state == null
+    ? { rode: [], left: [], limit: 0, pinnedChars: pinned.chars, used: 0 }
+    : chooseAtStart(facts.concat(notes), entryState.stateQuery(state, root), mnemeUsage.startTextLimit(), pinned.chars, now, prompt)
   const consolidated = facts.filter(candidate => !candidate.lookup.pending).length
   const status: MemoryAtStartStatus = {
     limit: choice.limit,

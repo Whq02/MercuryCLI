@@ -40,7 +40,7 @@ src/sessions/mneme/mnemePolarity.ts -> mercury/sessions/mneme/mnemePolarity.qk
 src/tools/memory/MemoryTools.ts -> mercury/tools/memory/MemoryTools.qk (Retain and Recall; Correct, Reflect and the rule card next)
 src/tools/memory/calls.ts -> mercury/tools/memory/MemoryTools.qk (folded)
 src/tools/kit/names/memory.ts -> mercury/tools/kit/names/namesMemory.qk
-src/sessions/mneme/entryKnapsack.ts -> mercury/sessions/mneme/entryKnapsack.qk (the # Memory at start section; the meaning channel reads nothing until mnemeIndex has an engine; stale marks wait for memoryRefs)
+src/sessions/mneme/entryKnapsack.ts -> mercury/sessions/mneme/entryKnapsack.qk · Rank facts and earlier notes for the first prompt. Read the Git state only if there is a candidate. Count pins and pending facts even when no text fits.
 src/sessions/mneme/entryState.ts -> mercury/sessions/mneme/entryState.qk
 src/sessions/memory-shapes/memoryFileDetection.ts -> mercury/sessions/memory-shapes/memoryFileDetection.qk (ours' and today's homes both count as memory)
 src/sessions/transcripts/builtInCommands.ts -> mercury/sessions/transcripts/builtInCommands.qk
