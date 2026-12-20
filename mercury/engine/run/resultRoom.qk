@@ -94,7 +94,7 @@ function windowHoldsNoWholeResult(seated: autoFoldWindow.Seated): bool {
   return autoFoldWindow.foldWindowLimits(seated, autoFoldWindow.resolveAutoFoldWindow(seated, null).window, 0).foldLine < fileReadLimits.DEFAULT_MAX_OUTPUT_TOKENS
 }
 
-function openResultRoomForRound(seat: string, model: string, history: dialog.Turn[]): ResultRoom | null uses files, shell, clock, random, screen {
+function openResultRoomForRound(seat: string, model: string, history: dialog.Turn[], given: autoFoldWindow.Seated | null = null): ResultRoom | null uses files, shell, clock, random, screen {
   if (model == "" || history.length == 0) {
     bindResultRoomRound(seat, null)
     return null
@@ -103,7 +103,7 @@ function openResultRoomForRound(seat: string, model: string, history: dialog.Tur
   if (held != null) {
     return held
   }
-  const seated = autoFoldWindow.seated(model)
+  const seated = given ?? autoFoldWindow.seated(model)
   const gauge = messageContextFill.messageContextFillFor(history, model).tokens
   const resultCap = fileReadLimits.getDefaultFileReadingLimits().maxTokens
   const small = windowHoldsNoWholeResult(seated)

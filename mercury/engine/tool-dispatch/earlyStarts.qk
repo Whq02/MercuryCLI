@@ -82,13 +82,17 @@ function offerCall(seat: string, event: dialog.Event, usage: dialog.Usage | null
   }
   const part = dialog.call(event.id, event.name, event.text == "" ? "{}" : event.text)
   const round = currentRound(seat)
-  if (round == null || resultRoom.windowHoldsNoWholeResult(autoFoldWindow.seated(round.model))) {
+  if (round == null) {
+    return
+  }
+  const seated = autoFoldWindow.seated(round.model)
+  if (resultRoom.windowHoldsNoWholeResult(seated)) {
     return
   }
   const claim = toolBatching.batchClaimOf(part, round.offered.map(t => t.name), seat)
   if (admitted(round, part, claim)) {
     const parent: dialog.Turn = { role: "assistant", model: round.model, parts: [part], usage }
-    resultRoom.openResultRoomForRound(seat, round.model, [...round.history, parent])
+    resultRoom.openResultRoomForRound(seat, round.model, [...round.history, parent], seated)
   }
   offer(seat, part, claim)
 }
