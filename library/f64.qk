@@ -1,0 +1,3 @@
+door function dot(a: int, b: int, n: int): float uses shell {
+  return system.dot64(a, b, n)
+}
