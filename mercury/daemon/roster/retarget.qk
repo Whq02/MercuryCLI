@@ -95,6 +95,19 @@ function patchSeatModel(short: string, model: string, signOuts: int | null): boo
   return true
 }
 
+function patchSeatMode(short: string, mode: string): bool {
+  const ll = roster.seatOf(short)
+  if (ll == null) {
+    return false
+  }
+  let spec = ll.spec
+  spec.permissionMode = mode
+  spec.permissionModeTyped = true
+  const running = ll.running
+  roster.putSpec(short, spec, running == null ? null : { model: running.model, effort: running.effort })
+  return true
+}
+
 function patchSeatEffort(short: string, effort: string): bool {
   const ll = roster.seatOf(short)
   if (ll == null) {

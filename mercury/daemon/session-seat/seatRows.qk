@@ -1,5 +1,21 @@
 let foldStartedAt: Map<string, int> = new Map()
 
+function keepMode(short: string, mode: string) uses files, shell, screen, network, clock, random, secrets {
+  roster.patchSeatMode(short, mode)
+  try {
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      const w = workers.get(short)
+      if (w != null && w.endedAt == null && w.permissionMode != mode) {
+        workers.set(short, { ...w, permissionMode: mode, permissionModeTyped: true })
+      }
+      return workers
+    })
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    debugLog.logForDebugging(`[daemon] ${short}: the mode ${mode} is not kept on its record (${e.words})`, "debug")
+  }
+}
+
 function yes(): json.Value {
   return { kind: "bool", bool: true }
 }
@@ -139,9 +155,14 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
       seatFacts.requestSessionFacts(short, false)
       return
     case "session":
-    case "mode":
       seatFacts.requestSessionFacts(short, true)
       return
+    case "mode": {
+      const mode = seatStream.text(row, "mode")
+      if (mode != null) keepMode(short, mode)
+      seatFacts.requestSessionFacts(short, true)
+      return
+    }
     case "wait": {
       const next = seatWaitOf(row)
       seatStream.noteSeatEvent(seat, now)
