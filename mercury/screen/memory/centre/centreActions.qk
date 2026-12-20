@@ -123,15 +123,34 @@ function filePage(hit: memoryCentreLayout.ConventionHit, text: string, width: in
   return { kind: "file", crumb: `instruction files \u{203a} ${hit.file}`, title: hit.file, meta: `line ${hit.line} \u{b7} loads every session \u{b7} ${centreRefs.fileWords(hit.path)}`, lines, path: hit.path, focus }
 }
 
-function factPageLines(ref: memoryRefs.MemoryRef, missing: bool, width: int, lib: centreRows.Libraries, zone: localtime.Zone): memoryCentreLayout.PageLine[] {
+function factSignalLine(ref: memoryRefs.MemoryRef): string | null uses files, shell {
+  const seq = centreRefs.seqOf(ref)
+  const at = ref.capturedAt ?? ""
+  const id = seq != null ? `seq:${seq}` : ref.kind == "mneme-pending" && at != "" ? `pending:${at}` : null
+  if (id == null) {
+    return null
+  }
+  const dir = mnemePaths.mnemeLibraryDir()
+  const counts = (dir == null ? null : mnemeSignal.signalCounts(mnemeSignal.readSignalLog(dir)).get(id)) ?? { offered: 0, opened: 0, cited: 0 }
+  return `offered ${counts.offered} \u{b7} opened ${counts.opened} \u{b7} cited ${counts.cited} (last ${mnemeSignal.SIGNAL_TURN_LIMIT} turns)`
+}
+
+function factPageLines(ref: memoryRefs.MemoryRef, missing: bool, width: int, lib: centreRows.Libraries, zone: localtime.Zone): memoryCentreLayout.PageLine[] uses files, shell {
   if (missing) {
     return [{ kind: "meta", text: "pinned, but no topic page holds this fact any more \u{b7} u unpins it" }]
   }
   const slug = slugOf(ref)
+  const signal = factSignalLine(ref)
+  let signalLines: memoryCentreLayout.PageLine[] = []
+  if (signal != null) {
+    for (const text of memoryCentreLayout.wrapText(signal, width)) {
+      signalLines.push({ kind: "meta", text })
+    }
+  }
   if (slug == null) {
     const at = ref.capturedAt ?? ""
     const row = ref.kind == "mneme-pending" && at != "" ? lib.pending.find(r => r.ts == at) : null
-    let out: memoryCentreLayout.PageLine[] = []
+    let out: memoryCentreLayout.PageLine[] = [...signalLines]
     for (const text of memoryCentreLayout.wrapText(row?.text ?? ref.summary, max(8, width - 4))) {
       out.push({ kind: "text", text })
     }
@@ -143,7 +162,7 @@ function factPageLines(ref: memoryRefs.MemoryRef, missing: bool, width: int, lib
     return [{ kind: "meta", text: "(topic page unavailable)" }]
   }
   const seq = centreRefs.seqOf(ref)
-  let out: memoryCentreLayout.PageLine[] = [{ kind: "heading", text: page.title }, { kind: "meta", text: page.meta }, { kind: "blank", text: "" }]
+  let out: memoryCentreLayout.PageLine[] = [{ kind: "heading", text: page.title }, { kind: "meta", text: page.meta }, ...signalLines, { kind: "blank", text: "" }]
   for (const line of page.lines) {
     out.push(seq != null && line.seq == seq ? { ...line, marked: true } : line)
   }
