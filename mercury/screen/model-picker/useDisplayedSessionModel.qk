@@ -6,8 +6,14 @@ function pendingWords(pendingSwitch: { setting: string | null } | null): string 
   return pendingSwitch == null ? "" : pendingSwitch.setting == null ? "Default" : engineModel.renderModelChip(pendingSwitch.setting)
 }
 
+function modelChip(model: string): string {
+  const name = engineModel.renderModelChip(model)
+  const ride = geminiCatalogue.aiPlanRide(model)
+  return ride == null ? name : `${name} \u{25b8} ${ride}`
+}
+
 function compactModel(model: string, pending: string): string {
-  const name = model == "" ? "model unreported" : engineModel.renderModelChip(model)
+  const name = model == "" ? "model unreported" : modelChip(model)
   return pending == "" ? name : `${name} \u{2192} ${pending}`
 }
 
