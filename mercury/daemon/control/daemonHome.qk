@@ -22,6 +22,7 @@ type DaemonState = {
 type HomeObservation = "present" | "absent" | "refused"
 
 let watched = ""
+let watchedIdentity = ""
 let pendingRefusal = ""
 
 function daemonDir(): string uses files, shell {
@@ -56,9 +57,23 @@ function standInDaemonHome(dir: string): string | null uses files {
   return null
 }
 
-door function armDaemonHomeWatch(dir: string) {
+door function armDaemonHomeWatch(dir: string, identity: string) {
   watched = dir
+  watchedIdentity = identity
   pendingRefusal = ""
+}
+
+door function armedIdentity(): string {
+  return watchedIdentity
+}
+
+function homeIdentity(dir: string): string uses files {
+  try {
+    const st = files.stat(dir)
+    return `${st.device}:${st.inode}`
+  } catch (e: NotFound | Denied) {
+    return ""
+  }
 }
 
 door function homeWatched(): string {
@@ -96,7 +111,10 @@ function confirmMissing(dir: string): HomeObservation uses files {
 
 function observe(dir: string): HomeObservation uses files {
   try {
-    return files.stat(dir).kind == "folder" ? "present" : "refused"
+    const st = files.stat(dir)
+    if (st.kind != "folder") return "refused"
+    const armed = dir == homeWatched() ? armedIdentity() : ""
+    return armed == "" || armed == `${st.device}:${st.inode}` ? "present" : "absent"
   } catch (e: NotFound) {
     return confirmMissing(dir)
   } catch (e: Denied) {
