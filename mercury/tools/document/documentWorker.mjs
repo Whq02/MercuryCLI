@@ -948,9 +948,9 @@ function selectedPages(ranges, count) {
     }, (_, i)=>i);
     const out = [];
     for (const part of ranges.split(',')){
-        const match = /^\s*(\d+)(?:\s*-\s*(\d+))?\s*$/.exec(part);
+        const match = /^\s*(\d+)(?:\s*-\s*(\d*))?\s*$/.exec(part);
         if (!match) throw new DocumentIssue('BAD_RANGE', ['part', String(part)]);
-        const start = Number(match[1]), end = Number(match[2] ?? match[1]);
+        const start = Number(match[1]), end = match[2] === '' ? count : Number(match[2] ?? match[1]);
         if (start < 1 || end > count || end < start) throw new DocumentIssue('PAGE_RANGE', ['part', String(part)], ['count', String(count)]);
         for(let n = start; n <= end; n++)out.push(n - 1);
     }
