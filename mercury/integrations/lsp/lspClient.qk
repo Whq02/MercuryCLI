@@ -198,8 +198,24 @@ function dispatch(mut w: lspServerManager.World, i: int, m: json.Value) uses fil
   }
 }
 
-function answerServer(mut w: lspServerManager.World, i: int, m: json.Value, method: string, id: json.Value) uses files, shell, network {
+function answerServer(mut w: lspServerManager.World, i: int, m: json.Value, method: string, id: json.Value) uses files, shell, network, clock {
   const ref = json.stringify(id)
+  if (method == "client/registerCapability" || method == "client/unregisterCapability") {
+    const on = method == "client/registerCapability"
+    const entries = wirecore.list(wirecore.at(m, "params"), on ? "registrations" : "unregisterations")
+    if (entries.length > 0 && entries.every(entry => wirecore.text(entry, "method") == "textDocument/diagnostic")) {
+      for (const entry of entries) {
+        publishedDiagnostics.registered(w, i, wirecore.text(entry, "id"), on)
+      }
+      send(w, i, `{"jsonrpc":"2.0","id":${ref},"result":null}`)
+      return
+    }
+  }
+  if (method == "workspace/diagnostic/refresh" && publishedDiagnostics.pullPublishes(w.servers[i])) {
+    publishedDiagnostics.refreshed(w, i)
+    send(w, i, `{"jsonrpc":"2.0","id":${ref},"result":null}`)
+    return
+  }
   if (method == "workspace/configuration") {
     const params = wirecore.at(m, "params")
     let rows: string[] = []
@@ -277,6 +293,7 @@ function stopClient(mut w: lspServerManager.World, i: int, gracefulMs: int): Sto
   w.servers[k].channel = c
   w.servers[k].initialized = false
   w.servers[k].capabilities = null
+  w.servers[k].pullRegistrations = []
   w.servers[k].stopping = false
   w.servers[k].replies = new Map()
   if (graceful != "") {

@@ -5,7 +5,7 @@ type Summary = { state: string, errors: int, warnings: int, lead: string, text: 
 function pushOnlyNames(w: lspServerManager.World, path: string): string[] uses files {
   let names: string[] = []
   for (const i of lspServerManager.getServersForFile(w, path)) {
-    if (wirecore.at(w.servers[i].capabilities, "diagnosticProvider") == null) {
+    if (!publishedDiagnostics.pullable(w.servers[i])) {
       names.push(w.servers[i].name)
     }
   }

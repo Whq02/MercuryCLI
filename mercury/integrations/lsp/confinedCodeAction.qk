@@ -48,7 +48,7 @@ function request(mut w: lspServerManager.World, name: string, method: string, pa
 function initializeConfined(mut w: lspServerManager.World, name: string, root: string) uses files, shell, network, clock fails lspServerManager.LspError {
   const k = lspServerManager.find(w, name)
   const config = w.servers[k].config
-  const base = initializeParams.buildInitializeParams(root, config.initializationOptions, false)
+  const base = initializeParams.buildInitializeParams(root, config.initializationOptions, false, false)
   const params = base.split("\"workspace\":{").join("\"workspace\":{\"applyEdit\":true,\"workspaceEdit\":{\"documentChanges\":true,\"resourceOperations\":[\"create\"]},")
   const budget = config.startupTimeout > 0 ? config.startupTimeout : DEFAULT_STARTUP_MS
   let result: json.Value = null

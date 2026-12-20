@@ -148,7 +148,7 @@ function pullFileDiagnostics(mut w: lspServerManager.World, absolutePath: string
       }
     }
     const i = lspServerManager.find(w, name)
-    if (wirecore.at(w.servers[i].capabilities, "diagnosticProvider") == null) {
+    if (!publishedDiagnostics.pullable(w.servers[i])) {
       pushOnly.push(name)
       continue
     }
@@ -186,7 +186,7 @@ function pullFileDiagnostics(mut w: lspServerManager.World, absolutePath: string
       continue
     }
     const list = wirecore.list(response, "items")
-    if (w.servers[i].config.pullIsPush && !afterWrite && !w.servers[i].confined) {
+    if (publishedDiagnostics.pullPublishes(w.servers[i]) && !afterWrite && !w.servers[i].confined) {
       w.servers[i].publications.delete(uri)
       publishedDiagnostics.publish(w, i, uri, docVersion, list)
     }

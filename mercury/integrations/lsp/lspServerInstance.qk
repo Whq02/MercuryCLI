@@ -66,7 +66,7 @@ function start(mut w: lspServerManager.World, i: int) uses files, shell, network
     ensurePacks(config)
     lspClient.startClient(w, i, config.command, config.args, serverEnv(config), folder, [])
     spawned = true
-    initialize(w, lspServerManager.find(w, name), initializeParams.buildInitializeParams(folder, config.initializationOptions, w.servers[i].rust), config.startupTimeout)
+    initialize(w, lspServerManager.find(w, name), initializeParams.buildInitializeParams(folder, config.initializationOptions, w.servers[i].rust, config.dynamicPull), config.startupTimeout)
   } catch (e: lspServerManager.LspError) {
     const k = lspServerManager.find(w, name)
     if (spawned && k >= 0) {
@@ -112,6 +112,7 @@ function initialize(mut w: lspServerManager.World, i: int, params: string, start
         fail fault3
       }
       w.servers[k].capabilities = wirecore.at(wirecore.at(reply, "result"), "capabilities")
+      w.servers[k].pullRegistrations = []
       lspClient.notify(w, k, "initialized", "{}")
       w.servers[k].initialized = true
       return
