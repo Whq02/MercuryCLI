@@ -77,6 +77,9 @@ function recovery(words: resultText.Pair): dialog.Part {
 
 function noted(mut request: dialog.Request, session: chat.Session, level: "info" | "warning" | "suggestion", words: string) uses files, clock {
   pushed(request, session, [{ kind: "text", id: "", text: words, meta: true, virtual: true, level }])
+  if (level == "warning") {
+    runnerRows.noticed("warning", words, "", clock.now())
+  }
 }
 
 function pushed(mut request: dialog.Request, session: chat.Session, parts: dialog.Part[]) uses files, clock {
@@ -157,6 +160,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     if (empty.kind == "continue") {
       request.history = request.history.slice(0, request.history.length - 1)
       noted(request, session, "warning", emptyReply.emptyReplyNoticeLine(`asked the model for its answer (retry ${empty.attempt} of ${judgements.EMPTY_REPLY_RECOVERY_LIMIT})`))
+      runnerRows.recovered("empty_reply")
       if (lastIsEmptyReplyNudge(request.history)) {
         crew.spoken(session.crew, request.history)
       } else {
@@ -220,6 +224,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     if (state.announcedStepNudges < ANNOUNCED_STEP_NUDGE_LIMIT) {
       state.announcedStepNudges += 1
       noted(request, session, "warning", ANNOUNCED_STEP_NOTICE)
+      runnerRows.recovered("announced_step")
       pushed(request, session, [recovery(providerResultWords.ANNOUNCED_STEP_NUDGE)])
       state.stopHookActive = false
       return AGAIN
