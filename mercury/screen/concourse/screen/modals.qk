@@ -36,20 +36,20 @@ function CapacityAskModal(cols: int, hover: string, t: mercuryTokens.Tokens): st
   return GroundPicker.roundBox(body, PopupGutter.popupWidth(width, cols), 2, t.info)
 }
 
-function stageOpts(selection: controlManifest.BoardSelectionClass | null, chatSession: bool): controlManifest.RegionOpts {
-  return { newSession: true, selection, parkedAs: null, chatSession, landing: false, olderBrowse: false, armed: false, liveDraftHeld: false, chordStaged: false, modelDefault: false, newlineShift: false }
+function stageOpts(reduced: bool, selection: controlManifest.BoardSelectionClass | null, chatSession: bool): controlManifest.RegionOpts {
+  return { newSession: !reduced, selection, parkedAs: null, chatSession, landing: false, olderBrowse: false, armed: false, liveDraftHeld: false, chordStaged: false, modelDefault: false, newlineShift: false }
 }
 
-function atlasSections(cols: int, rows: int, chat: bool, splitOn: bool, selection: controlManifest.BoardSelectionClass | null): AtlasSection[] {
+function atlasSections(cols: int, rows: int, chat: bool, splitOn: bool, reduced: bool, selection: controlManifest.BoardSelectionClass | null): AtlasSection[] {
   const listSelection = selection != null && selection != "none" ? selection : null
   let sections: AtlasSection[] = [
     { title: "browse", keys: [...controlManifest.browseKeysFor(chat, null), controlManifest.CONCOURSE_HELP_KEY] },
-    { title: "needs you (rail)", keys: controlManifest.regionKeysFor("rail", stageOpts(null, false)) },
-    { title: "sessions (list)", keys: [...controlManifest.managerPaneKeysFor(true, selection == "paused"), ...controlManifest.withoutManagerPaneKeys(controlManifest.regionKeysFor("list", stageOpts(listSelection, false)))] },
-    { title: "live view (its composer)", keys: controlManifest.regionKeysFor("live", stageOpts(null, false)) }
+    { title: "needs you (rail)", keys: controlManifest.regionKeysFor("rail", stageOpts(reduced, null, false)) },
+    { title: "sessions (list)", keys: [...controlManifest.managerPaneKeysFor(!reduced, selection == "paused"), ...controlManifest.withoutManagerPaneKeys(controlManifest.regionKeysFor("list", stageOpts(reduced, listSelection, false)))] },
+    { title: "live view (its composer)", keys: controlManifest.regionKeysFor("live", stageOpts(reduced, null, false)) }
   ]
-  if (splitView.splitAvailableAt(cols, rows)) {
-    sections.push(splitOn ? { title: "split view (s toggles)", keys: controlManifest.regionKeysFor("chat", stageOpts(null, chat)) } : { title: "split view (s toggles)", keys: [{ keys: "s", label: "split view" }] })
+  if (!reduced && splitView.splitAvailableAt(cols, rows)) {
+    sections.push(splitOn ? { title: "split view (s toggles)", keys: controlManifest.regionKeysFor("chat", stageOpts(reduced, null, chat)) } : { title: "split view (s toggles)", keys: [{ keys: "s", label: "split view" }] })
   }
   return sections
 }
@@ -64,8 +64,8 @@ function composedHeight(list: AtlasSection[], marker: bool): int {
 
 type Atlas = { lines: string[], height: int, width: int }
 
-function ConcourseKeyAtlas(cols: int, rows: int, chat: bool, splitOn: bool, selection: controlManifest.BoardSelectionClass | null, system: string, t: mercuryTokens.Tokens): Atlas {
-  const sections = atlasSections(cols, rows, chat, splitOn, selection)
+function ConcourseKeyAtlas(cols: int, rows: int, chat: bool, splitOn: bool, reduced: bool, selection: controlManifest.BoardSelectionClass | null, system: string, t: mercuryTokens.Tokens): Atlas {
+  const sections = atlasSections(cols, rows, chat, splitOn, reduced, selection)
   const maxHeight = max(7, rows - 2)
   let shown = sections
   let hidden = 0

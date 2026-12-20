@@ -19,6 +19,7 @@ type RowLine = { glyph: string, words: string, tone: "info" | "success" | "instr
 type Landing = { kind: "face" | "chat" | "open" | "new" | "logins" | "quit", record: string, dir: string, root?: chat.RootWindow, home?: bootCardFacts.BootCardFacts }
 
 type Board = {
+  reduced: bool,
   doorNoteAt: int,
   doorCtx: string,
   snapshot: contracts.ConcourseSnapshotV1,
@@ -177,7 +178,7 @@ function sessionRowsOf(groups: contracts.GroupV1[]): contracts.ConcourseRowV1[] 
 }
 
 function newSessionLineNow(b: Board, rows: contracts.ConcourseRowV1[]): bool uses screen {
-  return ConcourseLayout.newSessionLineShown(!compactNow(screen.columns(), screen.rows()), rows.length, b.filter.text)
+  return ConcourseLayout.newSessionLineShown(!b.reduced && !compactNow(screen.columns(), screen.rows()), rows.length, b.filter.text)
 }
 
 function settleSelection(mut b: Board, rows: contracts.ConcourseRowV1[]) uses screen {
@@ -296,6 +297,31 @@ function rowLineInk(line: RowLine, t: mercuryTokens.Tokens): int {
   }
 }
 
+const REDUCED_NOTICE_ROWS = 5
+
+function noticeRows(b: Board): int {
+  return b.reduced ? REDUCED_NOTICE_ROWS : 0
+}
+
+function draftRowsFor(b: Board): int {
+  return b.reduced ? 0 : lineDraft.draftWindow(b.liveDraft, 3).bandRows
+}
+
+function reducedNotice(b: Board, geo: ConcourseLayout.Geometry, t: mercuryTokens.Tokens): string[] uses files, shell {
+  const count = ConcourseLayout.bandRows(geo.thirdBand)
+  if (!b.reduced || count == 0) return []
+  const width = ConcourseLayout.rightWidthOf(geo)
+  const hint = surfaceRoute.stripKeyMapHintOf("concourse", surfaceRoute.presentStripStops(b.chatPresent), b.system)
+  const lead = "your sessions run and show here \u{b7} \u{21b5} enters one"
+  const words = hint == "" ? lead : `${lead} \u{b7} ${hint}`
+  const content = [
+    color.paint("live view \u{2014} the Session Manager is off", t.textSecondary),
+    color.paint(wrap.clip(words, max(1, width - 4), "\u{2026}"), t.textMuted),
+    color.paint(surfaceRoute.concourseWayBack(), t.textMuted)
+  ]
+  return compositor.box(content, width, count, color.ink(t.borderSubtle), 1)
+}
+
 function rowLineWidths(b: Board, groups: contracts.GroupV1[], rows: contracts.ConcourseRowV1[], cols: int, termRows: int): int[] uses screen {
   const lineShown = newSessionLineNow(b, rows)
   let groupCount = 0
@@ -304,7 +330,7 @@ function rowLineWidths(b: Board, groups: contracts.GroupV1[], rows: contracts.Co
       groupCount += 1
     }
   }
-  const bare = ConcourseLayout.switchboardGeometry(cols, termRows, b.snapshot.needsYou.length, rows.length + (lineShown ? 1 : 0), groupCount, lineDraft.draftWindow(b.liveDraft, 3).bandRows, 0, b.region, 0)
+  const bare = ConcourseLayout.switchboardGeometry(cols, termRows, b.snapshot.needsYou.length, rows.length + (lineShown ? 1 : 0), groupCount, draftRowsFor(b), 0, b.region, noticeRows(b))
   const pane = bare.profile == "wide" ? ConcourseLayout.bandRows(bare.rightCols) : bare.interior
   return [max(16, pane - rowLine.ROW_LINE_INSET), rowLine.rowNowCellWidth(bare.constrained ? bare.interior : pane - 4)]
 }
@@ -319,11 +345,11 @@ function geometryOf(b: Board, groups: contracts.GroupV1[], rows: contracts.Conco
   }
   const older = b.olderList
   const olderRows = older != null ? max(2, min(ConcourseLayout.ROW_PEEK_DESIRED_ROWS, older.entries.length + 1)) : 0
-  const draftRows = lineDraft.draftWindow(b.liveDraft, 3).bandRows
+  const draftRows = draftRowsFor(b)
   const widths = rowLineWidths(b, groups, rows, cols, termRows)
   const line = selectedRowLineOf(b, selectedRow(b, rows), widths[1])
   const chipRows = !b.rowPeekOpen && line != null ? rowLine.rowLineRows(line.words, widths[0]) : 0
-  return ConcourseLayout.switchboardGeometry(cols, termRows, b.snapshot.needsYou.length, rows.length + (lineShown ? 1 : 0), groupCount, draftRows, b.rowPeekOpen ? ConcourseLayout.ROW_PEEK_DESIRED_ROWS : olderRows > 0 ? olderRows : chipRows, b.region, 0)
+  return ConcourseLayout.switchboardGeometry(cols, termRows, b.snapshot.needsYou.length, rows.length + (lineShown ? 1 : 0), groupCount, draftRows, b.rowPeekOpen ? ConcourseLayout.ROW_PEEK_DESIRED_ROWS : olderRows > 0 ? olderRows : chipRows, b.region, noticeRows(b))
 }
 
 function appStateOf(b: Board, now: int): AppStateStore.AppState {
@@ -340,7 +366,7 @@ function appStateOf(b: Board, now: int): AppStateStore.AppState {
 function splitGeoNow(): splitView.SplitGeometry | null uses files, shell, screen {
   const cols = screen.columns()
   const rows = screen.rows()
-  return splitView.splitActiveAt(cols, rows, compactNow(cols, rows)) ? splitView.splitGeometryAt(cols, splitView.splitViewRatio()) : null
+  return !surfaceRoute.chatOnlyBoot() && splitView.splitActiveAt(cols, rows, compactNow(cols, rows)) ? splitView.splitGeometryAt(cols, splitView.splitViewRatio()) : null
 }
 
 function boardCols(): int uses files, shell, screen {
@@ -348,7 +374,7 @@ function boardCols(): int uses files, shell, screen {
 }
 
 function splitFrameStands(): bool uses files, shell, screen {
-  return splitView.splitViewOn() && splitView.splitAvailableAt(screen.columns(), screen.rows())
+  return !surfaceRoute.chatOnlyBoot() && splitView.splitViewOn() && splitView.splitAvailableAt(screen.columns(), screen.rows())
 }
 
 function glyphsOf(b: Board, now: int): LiveGlyphs.Glyphs {
@@ -624,7 +650,7 @@ function paintCompact(mut b: Board, rows: contracts.ConcourseRowV1[], cols: int,
   if (b.region != "list" && b.region != "live") {
     b.region = "list"
   }
-  const geo = compactBoard.compactConcourseGeometry(cols, termRows, rows.length, true, max(1, lineDraft.draftWindow(b.liveDraft, 3).bandRows))
+  const geo = compactBoard.compactConcourseGeometry(cols, termRows, rows.length, !b.reduced, b.reduced ? 0 : max(1, draftRowsFor(b)))
   const sel = selectedRow(b, rows)
   const drawn = catch mirrorRows(b, sel, rows, max(0, geo.mirrorRows), max(0, geo.live.inner - 2), now, t)
   const gate = liveComposerGate(b, sel)
@@ -641,7 +667,7 @@ function paintCompact(mut b: Board, rows: contracts.ConcourseRowV1[], cols: int,
   }
   const composer: ConcourseStrips.Composer = { width: max(0, geo.live.inner - 2), bandRows: geo.composerBand, focused: b.region == "live", draft: b.liveDraft, pending: false, note: null, restHint: door ? compactBoard.COMPACT_DOOR_REST_HINT : gate == "" && sel != null ? `message ${sel.title}` : "", contextLine: null, composerNote: null, keysHint: "", minimal: false, foot: false, termRows, caretOn: ((now / 530) % 2) == 0 }
   const doorShown = b.doorNoteAt > 0 && now - b.doorNoteAt < compactBoard.COMPACT_DOOR_NOTE_MS && b.doorCtx == doorContext(b)
-  const view: CompactConcourse.Compact = { cols, rows: termRows, region: b.region, sessionRows: rows, selectedId: b.boardSel, filtering: b.filtering, filter: b.filter, reduced: false, liveDraftHeld: b.liveDraft.text.trim().length > 0, verbsFire: b.region != "live" || b.liveDraft.text.length == 0, note, composerNote: doorShown ? compactBoard.COMPACT_DOOR_NOTE : null, newSession: true, hover: b.hover, glyphs: glyphsOf(b, now), geo, mirror: drawn.ok ? drawn.value.rows : [], composer: geo.composerRows > 0 ? ConcourseStrips.ConcourseComposer(composer, glyphsOf(b, now), b.system, t, theme) : [] }
+  const view: CompactConcourse.Compact = { cols, rows: termRows, region: b.region, sessionRows: rows, selectedId: b.boardSel, filtering: b.filtering, filter: b.filter, reduced: b.reduced, liveDraftHeld: b.liveDraft.text.trim().length > 0, verbsFire: b.region != "live" || b.liveDraft.text.length == 0, note, composerNote: doorShown ? compactBoard.COMPACT_DOOR_NOTE : null, newSession: !b.reduced, hover: b.hover, glyphs: glyphsOf(b, now), geo, mirror: drawn.ok ? drawn.value.rows : [], composer: geo.composerRows > 0 ? ConcourseStrips.ConcourseComposer(composer, glyphsOf(b, now), b.system, t, theme) : [] }
   return CompactConcourse.CompactConcourse(view, t)
 }
 
@@ -692,7 +718,7 @@ function paint(mut b: Board, now: int) uses files, shell, screen, clock, random 
     filtering: b.filtering,
     filter: b.filter,
     liveDraftEmpty: b.liveDraft.text.length == 0,
-    newSession: true,
+    newSession: !b.reduced,
     rowPeekOpen: b.rowPeekOpen,
     olderRows: b.olderList == null ? 0 : geo.peekRows,
     armed: b.armed != null,
@@ -713,7 +739,7 @@ function paint(mut b: Board, now: int) uses files, shell, screen, clock, random 
     mirror,
     composer: liveComposerRows(b, sel, geo, termRows, now, t, theme),
     peek: peekRows(b, sel, drawn.ok ? drawn.value.source : null, geo.peekRows, max(16, ConcourseLayout.rightWidthOf(geo) - 7), now, t),
-    third: []
+    third: reducedNotice(b, geo, t)
   }
   present(b, ConcourseLayout.ConcourseLayout(view, cols, termRows, now, t), cols, termRows, now)
 }
@@ -784,7 +810,7 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): string
   let lines = drawn
   if (b.helpOpen) {
     const rows = sessionRowsOf(boardGroups(b))
-    const atlas = modals.ConcourseKeyAtlas(cols, termRows, focusedConnector.hasFocusedSession(), false, controlManifest.boardSelectionClassOf(selectedRow(b, rows)), b.system, t)
+    const atlas = modals.ConcourseKeyAtlas(cols, termRows, focusedConnector.hasFocusedSession(), false, b.reduced, controlManifest.boardSelectionClassOf(selectedRow(b, rows)), b.system, t)
     lines = overlay(lines, atlas.lines, atlas.width, (termRows - atlas.height) / 2, cols, termRows)
   }
   if (b.capacityAsk) {
@@ -923,6 +949,7 @@ function settleControlNotes(mut b: Board, now: int) {
 }
 
 function newSession(mut b: Board, now: int) uses files, shell, network, clock, random, screen, secrets {
+  if (b.reduced) return
   if (!focusedConnector.hasFocusedSession()) {
     b.landing = { kind: "new", record: "", dir: "" }
     return
@@ -983,7 +1010,7 @@ function unfoldOlderList(mut b: Board, row: contracts.ConcourseRowV1, rows: cont
       groupCount += 1
     }
   }
-  const wouldGrant = ConcourseLayout.switchboardGeometry(boardCols(), screen.rows(), b.snapshot.needsYou.length, rows.length + (newSessionLineNow(b, rows) ? 1 : 0), groupCount, lineDraft.draftWindow(b.liveDraft, 3).bandRows, wouldAsk, b.region, 0).peekRows
+  const wouldGrant = ConcourseLayout.switchboardGeometry(boardCols(), screen.rows(), b.snapshot.needsYou.length, rows.length + (newSessionLineNow(b, rows) ? 1 : 0), groupCount, draftRowsFor(b), wouldAsk, b.region, noticeRows(b)).peekRows
   if (wouldGrant < 2) {
     b.note = { tone: "muted", text: `no room to unfold the older chats \u{2014} this height gives the list ${wouldGrant} row${wouldGrant == 1 ? "" : "s"}, it needs 2` }
     return
@@ -1026,7 +1053,7 @@ function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId:
     return
   }
   const parked = row != null && row.state == "parked"
-  if (!parked && !pointer && b.armed != sessionId) {
+  if (!b.reduced && !parked && !pointer && b.armed != sessionId) {
     b.armed = sessionId
     return
   }
@@ -1095,7 +1122,7 @@ function escape(mut b: Board) {
 }
 
 function regionsInOrder(b: Board): string[] uses files, shell, screen {
-  let ring = ["live", "list"]
+  let ring = b.reduced || compactNow(screen.columns(), screen.rows()) ? ["list", "live"] : ["live", "list"]
   if (b.snapshot.needsYou.length > 0) {
     ring.push("rail")
   }
@@ -1572,6 +1599,7 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
     b.boardScroll = max(0, min(max(0, rows.length - 1), base + (key.name == "pagedown" ? page : 0 - page)))
     return true
   }
+  if (b.reduced && (plainText(key, "n") || plainText(key, "s") || plainText(key, "r") || plainText(key, " "))) return true
   if (plainText(key, "n")) {
     newSession(b, now)
     return true
@@ -1615,7 +1643,7 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
   }
   if (plainText(key, "m")) {
     if (rows.length == 0 || (b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID && newSessionLineNow(b, rows))) {
-      if (!b.filtering && b.filter.text.trim().length == 0 && b.snapshot.newSession.door != null && !compactNow(screen.columns(), screen.rows())) {
+      if (!b.reduced && !b.filtering && b.filter.text.trim().length == 0 && b.snapshot.newSession.door != null && !compactNow(screen.columns(), screen.rows())) {
         b.defaultPick = DefaultPicker.open(defaultPickerSlot(b, boardCols(), screen.rows()))
         return true
       }
@@ -1639,6 +1667,7 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
 }
 
 function liveKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, screen, network, clock, random, secrets {
+  if (b.reduced) return
   const sel = selectedRow(b, rows)
   if ((key.name == "up" || key.name == "down") && !b.liveDraft.text.includes("\n")) {
     const open = b.olderList
@@ -2112,6 +2141,7 @@ function start(now: int, held: contracts.ConcourseSnapshotV1 | null): Board uses
   const left = held != null && previous == null && rows.find(r => r.sessionId == hostSessionId) != null ? hostSessionId : null
   const carried = takeCapsule()
   return {
+    reduced: surfaceRoute.chatOnlyBoot(),
     doorNoteAt: 0,
     doorCtx: "",
     snapshot,
