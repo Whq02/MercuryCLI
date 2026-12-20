@@ -194,9 +194,8 @@ function cutWordsFor(seat: string): string {
   return turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(seat)), false)
 }
 
-function holderLeftWords(seat: string): string {
-  const cut = turnCut.turnCutOf(crew.haltReason(seat))
-  return turnCut.holderLeftOf(cut) != null ? turnCut.turnCutResultText(cut, "") : ""
+function cutResultFor(seat: string): string {
+  return turnCut.turnCutResultText(turnCut.turnCutOf(crew.haltReason(seat)), bash.BASH_TOOL_NAME)
 }
 
 type Kept = { path: string, why: string }
@@ -332,16 +331,16 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
     }
   }
   dropped(p.output)
-  const left = interrupted ? holderLeftWords(p.seat) : ""
-  if (left != "") {
-    return { ...dialog.result(toolUseId, left, true), shellRan: false, toolUseResult: BashTool.failedValue(code, left, true) }
+  if (interrupted) {
+    const words = cutResultFor(p.seat)
+    return { ...dialog.result(toolUseId, words, true), shellRan: false, toolUseResult: BashTool.failedValue(code, words, true) }
   }
   if (read.isError) {
     const notice = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
     const thrown = resultBlock.failedOutput(filtered, p.budget, windowed, persistedPath, persistedSize)
     const text = resultBlock.join([{ today: p.web + thrown.today, text: p.web + thrown.text }, clause, copyNotice], "\n")
-    const part = resultBlock.failure(toolUseId, code, text, p.budget.requested != null || persistedPath != "", notice, interrupted ? cutWordsFor(p.seat) : "")
-    return { ...part, shellRan: !interrupted, toolUseResult: BashTool.failedValue(code, text.today, interrupted, persistedPath) }
+    const part = resultBlock.failure(toolUseId, code, text, p.budget.requested != null || persistedPath != "", notice, "")
+    return { ...part, shellRan: true, toolUseResult: BashTool.failedValue(code, text.today, false, persistedPath) }
   }
   let result = BashTool.blank()
   result.isImage = image != null
