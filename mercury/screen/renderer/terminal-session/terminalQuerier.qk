@@ -331,6 +331,10 @@ door function closeProbeWindows() {
   closePlainCursorWindows(querier)
 }
 
+door function handoverSettle(now: int): QuerySettleOutcome uses shell {
+  return whenSettled(querier, now)
+}
+
 door function querierSettled(): bool {
   return settled(querier)
 }
