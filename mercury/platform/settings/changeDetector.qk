@@ -8,6 +8,8 @@ const MDM_POLL_MS = 1800000
 
 const DELETION_HOLD_MS = 1750
 
+const WATCH_REST_MS = 60000
+
 
 type Watched = { path: string, source: settingSources.SettingSource }
 
@@ -30,6 +32,9 @@ let listeners: Map<int, Listener> = new Map()
 let nextListener = 0
 let mdmSnapshot = ""
 let mdmPolledAt = 0
+let sweepTicket = 0
+let armedFor = 0
+let armed: string[] = []
 
 function stamp(path: string): string uses files {
   try {
@@ -196,13 +201,103 @@ function sweep() uses files, shell, clock {
   }
 }
 
+door function listenForSweep(): int {
+  sweepTicket = jobs.signal()
+  return sweepTicket
+}
+
+door function sweepDue() {
+  if (sweepTicket != 0) {
+    jobs.wake(sweepTicket)
+    sweepTicket = 0
+  }
+}
+
+door function anyHeld(): bool {
+  return held.size > 0
+}
+
+door function mdmWait(now: int): int {
+  return max(1, mdmPolledAt + MDM_POLL_MS - now)
+}
+
+door function armedFolders(id: int): string[] {
+  return armedFor == id ? armed : []
+}
+
+door function arm(id: int, folders: string[]) {
+  armedFor = id
+  armed = folders
+}
+
+function nearestFolder(path: string): string uses files {
+  let at = paths.dirname(filesPath.style(), path)
+  while (true) {
+    const seen = catch files.stat(at)
+    if (seen.ok && seen.value.kind == "folder") {
+      return at
+    }
+    const up = paths.dirname(filesPath.style(), at)
+    if (up == at) {
+      return at
+    }
+    at = up
+  }
+  return at
+}
+
+function wantedFolders() : string[] uses files {
+  let out: string[] = []
+  const dir = dropInNow()
+  for (const path of watchedNow().map(w => w.path).concat(dir == null ? [] : [paths.join(filesPath.style(), dir, "settings.json")])) {
+    const folder = nearestFolder(path)
+    if (!out.includes(folder)) {
+      out.push(folder)
+    }
+  }
+  return out
+}
+
+function folderMoves(id: int, folder: string): int uses files, clock {
+  const watch = files.watch(folder, false) catch {
+    return 0
+  }
+  while (running(id) && armedFolders(id).includes(folder)) {
+    const changed = files.changes(watch, WATCH_REST_MS) catch {
+      break
+    }
+    if (changed.length > 0) {
+      sweepDue()
+    }
+  }
+  files.unwatch(watch) catch {}
+  return 0
+}
+
+door function rearm(id: int) uses files, clock {
+  const wanted = wantedFolders()
+  const had = armedFolders(id)
+  arm(id, wanted)
+  for (const folder of wanted) {
+    if (!had.includes(folder)) {
+      jobs.kept(spawn folderMoves(id, folder))
+    }
+  }
+  if (wanted != had) {
+    sweepDue()
+  }
+}
+
 function watchLoop(id: int) uses files, shell, clock {
+  rearm(id)
   while (running(id)) {
-    clock.sleep(POLL_MS)
+    const ticket = listenForSweep()
+    clock.wait(ticket, anyHeld() ? POLL_MS : mdmWait(clock.now()))
     if (!running(id)) {
       return
     }
     sweep()
+    rearm(id)
   }
 }
 
