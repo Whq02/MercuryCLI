@@ -40,11 +40,6 @@ function compatSignInSlots(now: int | null): accountSlots.AccountSlot[] uses fil
       held.push(signIn)
     }
   }
-  for (const signIn of signInList.signIns()) {
-    if (signIn.feeds != null) {
-      held.push(signIn)
-    }
-  }
   let slots: accountSlots.AccountSlot[] = []
   for (const signIn of held) {
     try {

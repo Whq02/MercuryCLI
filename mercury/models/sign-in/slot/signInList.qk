@@ -12,7 +12,6 @@ type SignIn = {
   borrows?: string,
   into?: string,
   wired: bool,
-  feeds?: string,
 }
 
 const SIGN_INS: SignIn[] = [
@@ -30,7 +29,6 @@ const SIGN_INS: SignIn[] = [
   { id: "kilo", label: "Kilo Gateway", how: "device-code sign-in", env: ["KILO_API_KEY"], wired: true },
   { id: "kiro", label: "Kiro", how: "AWS, Google or GitHub sign-in, or a Kiro API key", sharedEnv: ["KIRO_API_KEY"], plainEnv: ["KIRO_API_REGION"], wired: true },
   { id: "otari", label: "Otari", how: "workspace API key, US, EU or your own gateway", env: ["OTARI_API_KEY"], plainEnv: ["OTARI_BASE_URL"], wired: true },
-  { id: "perplexity", label: "Perplexity", how: "Pro or Max, by an emailed code, for web search", env: ["PERPLEXITY_API_KEY"], wired: false, feeds: "web-search" },
   { id: "qwen-portal", label: "Qwen Portal", how: "device-code sign-in", env: ["QWEN_OAUTH_TOKEN", "QWEN_PORTAL_API_KEY"], note: "for a Qwen Plus or Pro plan from chat.qwen.ai", wired: true },
   { id: "snowflake", label: "Snowflake Cortex", how: "browser sign-in to your Snowflake account", note: "needs SNOWFLAKE$LOCAL_APPLICATION, which Snowflake is still adding to accounts", env: ["SNOWFLAKE_PAT"], plainEnv: ["SNOWFLAKE_ACCOUNT"], wired: true },
   { id: "xiaomi", label: "Xiaomi MiMo", how: "API key, pay-as-you-go or Token Plan", note: "an sk- pay-as-you-go key, or a Token Plan key on the cluster that takes it", env: ["MIMO_API_KEY", "XIAOMI_API_KEY"], wired: true },

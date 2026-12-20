@@ -282,19 +282,18 @@ src/tools/crewmate/worktreePrepareNotice.ts -> mercury/prompts.qk (folded)
 src/tools/engines/web-search/searchContract.ts -> mercury/tools/engines/web-search/searchContract.qk
 src/tools/engines/web-search/searchPayload.ts -> mercury/tools/engines/web-search/searchPayload.qk
 src/tools/engines/web-search/searchSetting.ts -> mercury/tools/engines/web-search/searchSetting.qk
-src/tools/engines/web-search/searchSources.ts -> mercury/tools/engines/web-search/searchSources.qk
-src/tools/engines/web-search/searxngInstances.ts -> mercury/tools/engines/web-search/searxngInstances.qk
-src/tools/engines/web-search/searxng.ts -> mercury/tools/engines/web-search/searxng.qk
+src/tools/engines/web-search/searchSources.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
+src/tools/engines/web-search/searxngInstances.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
+src/tools/engines/web-search/searxng.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
 src/tools/engines/web-search/duckduckgo.ts -> mercury/tools/engines/web-search/duckduckgo.qk
-src/tools/engines/web-search/brave.ts -> mercury/tools/engines/web-search/brave.qk
-src/tools/engines/web-search/tavily.ts -> mercury/tools/engines/web-search/tavily.qk
-src/tools/engines/web-search/officialSearch.ts -> mercury/tools/engines/web-search/officialSearch.qk
+src/tools/engines/web-search/brave.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
+src/tools/engines/web-search/tavily.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
+src/tools/engines/web-search/officialSearch.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
 src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk (Google and DuckDuckGo's results page in chromiumSearch.qk; searchExcerpts.qk reads the permitted pages with WebFetch)
 src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk
 src/tools/engines/web-search/nativeSearchFamily.ts -> not in this port: the provider's own search does not come back
 src/tools/engines/web-search/nativeSearchRequest.ts -> not in this port: the provider's own search does not come back
 src/tools/engines/web-search/nativeSearch.ts -> not in this port: the provider's own search does not come back
-src/tools/engines/web-search/perplexity.ts -> mercury/tools/engines/web-search/searchDoor.qk (NotYet inside: waits for models/sign-in/slot/feed)
 src/tools/engines/web-search/searchPacing.ts -> mercury/tools/engines/web-search/searchPacing.qk
 src/tools/kit/meta/webSearch.ts -> mercury/tools/kit/meta/metaWebSearch.qk
 src/tools/web-search/WebSearchTool.ts -> mercury/tools/web-search/WebSearchTool.qk
@@ -638,7 +637,7 @@ src/tools/computer/roads/act.ts -> mercury/tools/computer/call/computerCall.qk (
 src/tools/computer/roads/sequence.ts -> mercury/tools/computer/call/computerCall.qk (folded)
 src/tools/kit/meta/computer.ts -> mercury/tools/kit/meta/metaComputer.qk
 src/tools/lsp/mercury-ops/rustModule.ts -> mercury/tools/lsp/mercury-ops/rustModule.qk
-src/tools/engines/web-search/perplexity.ts -> mercury/tools/engines/web-search/perplexity.qk
+src/tools/engines/web-search/perplexity.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
 src/tools/context-left/constants.ts -> mercury/tools/context-left/contextLeftConstants.qk
 src/tools/edit/readEditContext.ts -> mercury/screen/tool-views/kit/EditDiff.qk (a re-export of platform/files/readEditContext.ts, folded there)
 src/tools/shell/commentLabel.ts -> mercury/platform/shell/bash/commentLabel.qk (a re-export)

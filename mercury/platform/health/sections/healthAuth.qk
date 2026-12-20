@@ -210,13 +210,7 @@ function unresolvedDefaultRow(): string | null uses files, shell, secrets {
 function webSearchDoor(): healthReport.CheckResult uses files, shell, clock, secrets {
   const model = unresolvedDefaultRow() ?? engineModel.getEngineModel()
   const reads = searchDoor.liveSearchDoorReads()
-  const plan = searchDoor.resolveSearchDoorPlan(reads, "")
-  const pinned = (reads.backendOverride ?? "").trim().toLowerCase()
-  if (pinned != "" && pinned != "auto") {
-    return plan.doors.length == 0
-      ? { status: "info", evidence: `${model}: WebSearch: ${webResultText.lines(plan.closed).join("; ")}` }
-      : { status: "ok", evidence: `${model}: ${searchDoor.searchDoorFact(plan)}` }
-  }
+  const plan = searchDoor.resolveSearchDoorPlan(reads)
   let sources: string[] = []
   if (!reads.chromium) {
     sources.push("Chromium (unavailable)")
@@ -227,7 +221,7 @@ function webSearchDoor(): healthReport.CheckResult uses files, shell, clock, sec
   if (!reads.keylessAllowed) {
     sources.push("DuckDuckGo (keyless, off)")
   }
-  const evidence = `${model}: WebSearch: ${sources.join(" → ")}${searchDoor.notInWalk(plan)}${searchDoor.searchDoorTail()}`
+  const evidence = `${model}: WebSearch: ${sources.join(" → ")}${searchDoor.notInWalk(plan)}`
   return plan.doors.length > 0 ? { status: "ok", evidence } : { status: "info", evidence, fix: "/browser install sets up Chromium; /config turns DuckDuckGo page scraping back on." }
 }
 
