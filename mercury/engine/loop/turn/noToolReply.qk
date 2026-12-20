@@ -210,6 +210,9 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
       fields.set("toolUseID", "")
       fields.set("cycle", { kind: "list", list: ["reply"] })
       fields.set("message", chantGuard.chantStopText(chant))
+      if (session.crew.name == crew.LEAD) {
+        budgetGuard.reach("loop_stopped", chantGuard.chantStopText(chant), ["reply"])
+      }
       pushed(request, session, [{ kind: "text", id: "", text: text.wrapInSystemReminder(chantGuard.chantStopText(chant)), meta: true, attachment: "loop_stopped", fields: { kind: "map", map: fields } }])
       return STANDS
     }
