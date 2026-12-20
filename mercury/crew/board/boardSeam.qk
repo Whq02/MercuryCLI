@@ -25,8 +25,14 @@ function boardFile(): string {
 
 function refreshView() uses files, shell {
   const id = focusedConnector.focusedSessionId()
-  if (id != "") {
-    follow(daemonConnector.recordPathOf(id), "", false)
+  if (id == "") {
+    return
+  }
+  const record = daemonConnector.recordPathOf(id)
+  if (daemonConnector.recordsOff(id)) {
+    followHeld(record, daemonConnector.heldFileOf(id, boardFileOf(record)), "", false)
+  } else {
+    follow(record, "", false)
   }
 }
 
@@ -82,9 +88,28 @@ function follow(record: string, previous: string, changedSession: bool): string 
   return stamp
 }
 
+function followHeld(record: string, held: daemonConnector.HeldFile, previous: string, changedSession: bool): string uses files, shell {
+  if (held.generation == 0) {
+    if (changedSession && boardStore.follow("", true)) {
+      restoreView(record)
+      chat.boarded([])
+      chat.swarmLaunched(0)
+    }
+    return ""
+  }
+  const stamp = `held:${held.generation}:${held.end}`
+  if (!changedSession && stamp == previous) return stamp
+  if (!boardStore.follow(held.text, changedSession)) return ""
+  if (changedSession) restoreView(record)
+  chat.boarded(crew.boardLines())
+  chat.swarmLaunched(boardStore.launchedAt())
+  return stamp
+}
+
 let announced = { wave: "", through: 0 }
 
 door function announce(path: string, image: boardStore.Board) uses files {
+  if (processState.isSessionPersistenceDisabled()) return
   const feed = `${path}.publishing`
   if (image.waveId != announced.wave) {
     files.remove(feed) catch { }
@@ -141,10 +166,14 @@ function publishBoards(): int uses files {
   while (true) {
     const next = nextPublication()
     if (next == null) return 0
-    try {
-      files.write(next.path, json.stringify(next.image))
-      committed(next.path, next.image)
-    } catch (e: NotFound | Denied) { }
+    if (processState.isSessionPersistenceDisabled()) {
+      heldRecords.replace(next.path, json.stringify(next.image))
+    } else {
+      try {
+        files.write(next.path, json.stringify(next.image))
+        committed(next.path, next.image)
+      } catch (e: NotFound | Denied) { }
+    }
     for (const ticket of next.waiting) jobs.wake(ticket)
   }
   return 0

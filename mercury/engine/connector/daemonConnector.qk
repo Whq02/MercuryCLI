@@ -319,14 +319,14 @@ type HeldAsk = { asking: bool, at: int }
 
 type HeldText = { text: string, from: int, end: int, generation: int }
 
-type HeldSeat = { path: string, text: string, end: int, generation: int, asking: bool, at: int }
+type HeldFile = { text: string, end: int, generation: int, asking: bool, at: int }
 
 const HELD_ASK_BUSY_MS = 100
 const HELD_ASK_IDLE_MS = 400
 const HELD_ROUNDS = 64
 
 let heldAsks: Map<string, HeldAsk> = new Map()
-let heldSeats: Map<string, HeldSeat> = new Map()
+let heldFiles: Map<string, HeldFile> = new Map()
 
 door function nextSeatNotice(): SeatNotice | null {
   if (seatNotices.length == 0) {
@@ -615,40 +615,48 @@ door function heldAnswered(sessionId: string) {
 
 door function forgetHeld(sessionId: string) {
   heldAsks.delete(sessionId)
-  heldSeats.delete(sessionId)
-}
-
-door function askHeldSeat(sessionId: string, path: string, now: int, busy: bool): HeldSeat uses files, shell, network, clock {
-  const was = heldSeats.get(sessionId)
-  const seat: HeldSeat = was != null && was.path == path ? was : { path, text: "", end: 0, generation: 0, asking: false, at: 0 }
-  if (seat.asking || now - seat.at < (busy ? HELD_ASK_BUSY_MS : HELD_ASK_IDLE_MS)) {
-    heldSeats.set(sessionId, seat)
-    return seat
+  for (const key of heldFiles.keys()) {
+    if (key.startsWith(`${sessionId}\n`)) {
+      heldFiles.delete(key)
+    }
   }
-  heldSeats.set(sessionId, { ...seat, asking: true, at: now })
-  jobs.kept(spawn fetchHeldSeat(sessionId, path, seat.end, seat.generation))
-  return seat
 }
 
-door function heldSeatTaken(sessionId: string, path: string, view: HeldText | null) {
-  const was = heldSeats.get(sessionId)
-  if (was == null || was.path != path) {
+door function askHeldFile(sessionId: string, path: string, now: int, busy: bool): HeldFile uses files, shell, network, clock {
+  const key = `${sessionId}\n${path}`
+  const file = heldFiles.get(key) ?? { text: "", end: 0, generation: 0, asking: false, at: 0 }
+  if (file.asking || now - file.at < (busy ? HELD_ASK_BUSY_MS : HELD_ASK_IDLE_MS)) {
+    return file
+  }
+  heldFiles.set(key, { ...file, asking: true, at: now })
+  jobs.kept(spawn fetchHeldFile(sessionId, path, file.end, file.generation))
+  return file
+}
+
+door function heldFileTaken(sessionId: string, path: string, view: HeldText | null) {
+  const key = `${sessionId}\n${path}`
+  const was = heldFiles.get(key)
+  if (was == null) {
     return
   }
   if (view == null) {
-    heldSeats.set(sessionId, { ...was, asking: false })
+    heldFiles.set(key, { ...was, asking: false })
     return
   }
   const text = view.from == 0 ? view.text : was.text + view.text
-  heldSeats.set(sessionId, { path, text, end: view.end, generation: view.generation, asking: false, at: was.at })
+  heldFiles.set(key, { text, end: view.end, generation: view.generation, asking: false, at: was.at })
 }
 
-function followHeldSeat(sessionId: string, path: string, now: int): HeldSeat uses files, shell, network, clock {
-  return askHeldSeat(sessionId, path, now, sessionLive(sessionId).inFlight)
+door function heldFileOf(sessionId: string, path: string): HeldFile {
+  return heldFiles.get(`${sessionId}\n${path}`) ?? { text: "", end: 0, generation: 0, asking: false, at: 0 }
 }
 
-function fetchHeldSeat(sessionId: string, path: string, from: int, generation: int): int uses files, shell, network, clock {
-  heldSeatTaken(sessionId, path, heldText(sessionId, path, from, generation))
+function followHeldFile(sessionId: string, path: string, now: int): HeldFile uses files, shell, network, clock {
+  return askHeldFile(sessionId, path, now, sessionLive(sessionId).inFlight)
+}
+
+function fetchHeldFile(sessionId: string, path: string, from: int, generation: int): int uses files, shell, network, clock {
+  heldFileTaken(sessionId, path, heldText(sessionId, path, from, generation))
   return 0
 }
 

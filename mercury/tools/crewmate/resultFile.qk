@@ -7,11 +7,19 @@ function crewmateResultFilePath(record: string, agentId: string): string {
 }
 
 function writeCrewmateResultFile(record: string, agentId: string, file: Map<string, json.Value>) uses files, shell, clock, random fails durablePublish.DurablePublishError {
-  fileStore.publishAtomic(crewmateResultFilePath(record, agentId), json.stringify({ kind: "map", map: file }))
+  const path = crewmateResultFilePath(record, agentId)
+  const text = json.stringify({ kind: "map", map: file })
+  if (processState.isSessionPersistenceDisabled()) {
+    heldRecords.replace(path, text)
+    return
+  }
+  fileStore.publishAtomic(path, text)
 }
 
 function readCrewmateResultFile(record: string, agentId: string): Map<string, json.Value> | null uses files {
-  const content = files.read(crewmateResultFilePath(record, agentId)) catch {
+  const path = crewmateResultFilePath(record, agentId)
+  const held = processState.isSessionPersistenceDisabled() ? heldRecords.heldOf(path) : null
+  const content = held != null ? held.text : files.read(path) catch {
     return null
   }
   const parsed = json.parse(content) catch {

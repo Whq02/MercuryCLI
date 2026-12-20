@@ -73,7 +73,7 @@ function seatViewed(id: string, viewing: string | null, was: SeatView, now: int)
     file = crewmateTranscriptReader.crewmateTranscriptFileIn(record, meta.name)
   }
   if (daemonConnector.recordsOff(id)) {
-    const held = daemonConnector.followHeldSeat(id, file, now)
+    const held = daemonConnector.followHeldFile(id, file, now)
     const stamp = held.generation == 0 ? "absent" : `held:${held.generation}:${held.end}`
     if (was.agent == viewing && was.stamp == stamp) {
       return was
@@ -153,7 +153,8 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
     }
     const previousBoard = boardStamp
     if (version != shown || boardFor != id || beatAt == now || displayedLive(id).inFlight) {
-      boardStamp = boardSeam.follow(daemonConnector.recordPathOf(id), boardStamp, boardFor != id)
+      const record = daemonConnector.recordPathOf(id)
+      boardStamp = daemonConnector.recordsOff(id) ? boardSeam.followHeld(record, daemonConnector.followHeldFile(id, boardSeam.boardFileOf(record), now), boardStamp, boardFor != id) : boardSeam.follow(record, boardStamp, boardFor != id)
       boardFor = id
     }
     if (version != shown) {
