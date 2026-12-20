@@ -737,6 +737,10 @@ function clicked(index: int, now: int): string {
   return pointed(index) ? pressed(ENTER, 1, 0, false, now).run ?? "" : ""
 }
 
+function entered(now: int): string {
+  return pressed(ENTER, 1, 0, false, now).run ?? ""
+}
+
 function clickable(row: string, index: int): string {
   return click.zone(row, `run ${PICK_LINE} ${index}`)
 }
