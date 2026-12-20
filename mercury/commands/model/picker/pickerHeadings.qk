@@ -160,7 +160,8 @@ function providerHeadingsOf(identityShown: bool): Map<string, modelPickerGroups.
   for (const lane of modelOptions.keyLanes()) {
     headings.set(lane.group, keyLaneHeading(lane.provider, identityShown))
   }
-  headings.set(openrouterCatalogue.OPENROUTER_MODEL_GROUP, doorHeading("openrouter", openrouterCatalogue.signedOutReason(), identityShown))
+  const router = openrouterCatalogue.getOpenrouterAvailability()
+  headings.set(openrouterCatalogue.OPENROUTER_MODEL_GROUP, router.ready ? readyHeading("openrouter", identityShown) : { name: nameOf("openrouter"), doors: [], reason: router.reason })
   headings.set(geminiCatalogue.GEMINI_MODEL_GROUP, doorHeading("gemini", geminiCatalogue.signedOutReason(), identityShown))
   headings.set(huggingfaceCatalogue.HUGGINGFACE_MODEL_GROUP, doorHeading("huggingface", huggingfaceCatalogue.signedOutReason(), identityShown))
   headings.set(nousCatalogue.NOUS_MODEL_GROUP, doorHeading("nous", nousCatalogue.signedOutReason(), identityShown))

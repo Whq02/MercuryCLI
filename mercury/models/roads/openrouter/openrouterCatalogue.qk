@@ -32,7 +32,7 @@ type Fetched = { models: OpenrouterLiveModel[], incomplete: string, error: strin
 
 type Availability = { ready: bool, why: string, reason: string, modelCount: int, source: string, keySource: string, fetchedAtMs: int }
 
-type Seen = { identity: string, refusal: string, pinned: string }
+type Seen = { identity: string, refusal: string, pinned: string, off: string }
 
 let cache: Map<string, OpenrouterCatalogueSnapshot> = new Map()
 let seen: Map<string, Seen> = new Map()
@@ -45,8 +45,8 @@ door function store(identity: string, snapshot: OpenrouterCatalogueSnapshot) {
   cache.set(identity, snapshot)
 }
 
-door function noted(keySource: string, identity: string, refusal: string, pinned: string) {
-  seen.set(keySource, { identity, refusal, pinned })
+door function noted(keySource: string, identity: string, refusal: string, pinned: string, off: string) {
+  seen.set(keySource, { identity, refusal, pinned, off })
 }
 
 door function seenOf(keySource: string): Seen | null {
@@ -171,9 +171,10 @@ function getCachedOpenrouterCatalogue(keySource: string): OpenrouterCatalogueSna
 function refreshOpenrouterCatalogue(keySource: string, force: bool, now: int): OpenrouterCatalogueSnapshot | null uses files, shell, network, secrets {
   const identity = catalogueIdentity(keySource)
   const refused = openrouterAccounts.openrouterKeyRefusal()
-  noted(keySource, identity, refused == null ? "" : openrouterAccounts.openrouterRefusalNote(refused), overrideBase())
+  const verdict = catalogueGate.catalogueTrafficVerdict("openrouter")
+  noted(keySource, identity, refused == null ? "" : openrouterAccounts.openrouterRefusalNote(refused), overrideBase(), verdict.why == "traffic-off" ? verdict.reason ?? "" : "")
   const before = cached(identity)
-  if (!catalogueGate.catalogueTrafficVerdict("openrouter").allowed) {
+  if (!verdict.allowed) {
     return before
   }
   const anchor = before?.lastAttemptAtMs ?? before?.fetchedAtMs ?? 0
@@ -222,6 +223,10 @@ function getOpenrouterAvailability(): Availability {
     return { ready: false, why: "auth-invalid", reason: refusal, modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
   }
   const snapshot = heldFor(account.keySource)
+  const off = seenOf(account.keySource)?.off ?? ""
+  if (off != "" && (snapshot == null || snapshot.models.length == 0)) {
+    return { ready: false, why: "traffic-off", reason: off, modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
+  }
   if (snapshot == null) {
     return { ready: false, why: "catalogue-pending", reason: "live catalogue not fetched yet \u{2014} retry shortly", modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
   }
