@@ -215,8 +215,11 @@ function onSeatPartialRow(mut seat: seatState.SeatState, row: json.Value, now: i
     if (seat.streamBlock == "thinking") {
       seat.turnThinkingBlocks += 1
     }
-    if (text(row, "of") == "text") {
+    if (seat.streamBlock == "text") {
       seat.tailPhase = textPhaseOf(text(row, "phase"))
+      seat.tailDue = now
+      seat.tailDirty = true
+      return
     }
     publishTailNow(seat, now)
     return
