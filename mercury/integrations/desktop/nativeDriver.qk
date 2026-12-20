@@ -430,7 +430,7 @@ function captureAnswer(display: int, region: desktopDriver.DesktopBounds | null)
   if (raw == null) {
     return { state: "error", error: unreadable("capture") }
   }
-  return { state: "ok", value: { png: reply.value.slice(at + 1), width: raw.width, height: raw.height, scale: raw.scale, display: raw.display, displayId: raw.displayId, originX: raw.originX, originY: raw.originY, capturedAt: clock.now() } }
+  return { state: "ok", value: { png: reply.value.slice(at + 1), photo: raw.photo, width: raw.width, height: raw.height, scale: raw.scale, display: raw.display, displayId: raw.displayId, originX: raw.originX, originY: raw.originY, capturedAt: clock.now() } }
 }
 
 function nativeCapture(display: int): desktopDriver.DesktopAnswer<desktopDriver.DesktopCapture> uses files, shell, clock, screen, random {

@@ -76,6 +76,16 @@ door function imageIO(buffer: string, width: int, height: int, jpegOut: bool): s
     const picture = system.call(macDesktop.cg("CGBitmapContextCreateImage"), "p>p", [context])
     if (picture == 0) return null
     refs.push(picture)
+    return pictureData(picture, jpegOut)
+  } finally {
+    for (let i = refs.length - 1; i >= 0; i -= 1) macDesktop.release(refs[i])
+    system.release(memory)
+  }
+}
+
+door function pictureData(picture: int, jpegOut: bool): string | null uses shell fails system.Missing {
+  let refs: int[] = []
+  try {
     const output = system.call(macDesktop.cf("CFDataCreateMutable"), "pp>p", [0, 0])
     const format = macDesktop.cfString(jpegOut ? "public.jpeg" : "public.png")
     refs.push(output, format)
@@ -92,7 +102,6 @@ door function imageIO(buffer: string, width: int, height: int, jpegOut: bool): s
     return system.read(system.call(macDesktop.cf("CFDataGetBytePtr"), "p>p", [output]), length)
   } finally {
     for (let i = refs.length - 1; i >= 0; i -= 1) macDesktop.release(refs[i])
-    system.release(memory)
   }
 }
 
@@ -113,12 +122,12 @@ door function writeQuality(properties: int) uses shell {
   system.release(fields)
 }
 
-door function wic(buffer: string, width: int, height: int, jpegOut: bool): string | null uses shell fails system.Missing {
+door function wic(buffer: string, width: int, height: int, jpegOut: bool, rawStride?: int): string | null uses shell fails system.Missing {
   const started = system.call(winDesktop.fn(OLE, "CoInitializeEx"), "pp>i", [0, 2])
   const factoryId = winDesktop.guid("cacaf262-9370-4615-a13b-9f5539da4c0a")
   const factoryInterface = winDesktop.guid("ec5ec8a9-c395-4314-9c77-54d7a935ff70")
   const container = winDesktop.guid(jpegOut ? "19e4a5aa-5662-4fc5-a0c0-1758028e1057" : "1b7cfaf4-713f-473c-bbcd-6137425faeaf")
-  const pixelFormat = winDesktop.guid(jpegOut ? "6fddc324-4e03-4bfe-b185-3d77768dc90c" : "6fddc324-4e03-4bfe-b185-3d77768dc90f")
+  const pixelFormat = winDesktop.guid(jpegOut || rawStride != null ? "6fddc324-4e03-4bfe-b185-3d77768dc90c" : "6fddc324-4e03-4bfe-b185-3d77768dc90f")
   const temp = system.memory(32)
   const bytes = system.memory(buffer.length)
   let refs: int[] = []
@@ -128,20 +137,30 @@ door function wic(buffer: string, width: int, height: int, jpegOut: bool): strin
     const factory = system.word(temp, 8)
     refs.push(factory)
     system.write(bytes, buffer)
-    const input = system.call(winDesktop.fn("shlwapi.dll", "SHCreateMemStream"), "pp>p", [bytes, buffer.length])
-    if (input == 0) return null
-    refs.push(input)
-    const decoder = winDesktop.outPointer(factory, 4, [input, 0, 0])
-    if (decoder == 0) return null
-    refs.push(decoder)
-    const frame = winDesktop.outPointer(decoder, 13, [0])
-    if (frame == 0) return null
-    refs.push(frame)
-    const scaler = winDesktop.outPointer(factory, 11, [])
-    if (scaler == 0) return null
-    refs.push(scaler)
-    if (!result(scaler, 8, [frame, width, height, 3])) return null
-    if (system.call(winDesktop.fn(CODECS, "WICConvertBitmapSource"), "ppp>i", [pixelFormat, scaler, temp]) < 0) return null
+    let source = 0
+    if (rawStride != null) {
+      const bgr = winDesktop.guid("6fddc324-4e03-4bfe-b185-3d77768dc90e")
+      source = winDesktop.outPointer(factory, 20, [width, height, bgr, rawStride, buffer.length, bytes])
+      system.release(bgr)
+      if (source == 0) return null
+      refs.push(source)
+    } else {
+      const input = system.call(winDesktop.fn("shlwapi.dll", "SHCreateMemStream"), "pp>p", [bytes, buffer.length])
+      if (input == 0) return null
+      refs.push(input)
+      const decoder = winDesktop.outPointer(factory, 4, [input, 0, 0])
+      if (decoder == 0) return null
+      refs.push(decoder)
+      const frame = winDesktop.outPointer(decoder, 13, [0])
+      if (frame == 0) return null
+      refs.push(frame)
+      const scaler = winDesktop.outPointer(factory, 11, [])
+      if (scaler == 0) return null
+      refs.push(scaler)
+      if (!result(scaler, 8, [frame, width, height, 3])) return null
+      source = scaler
+    }
+    if (system.call(winDesktop.fn(CODECS, "WICConvertBitmapSource"), "ppp>i", [pixelFormat, source, temp]) < 0) return null
     const converted = system.word(temp, 8)
     refs.push(converted)
     const encoder = winDesktop.outPointer(factory, 8, [container, 0])
