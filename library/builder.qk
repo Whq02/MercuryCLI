@@ -835,12 +835,10 @@ function localFunction(t: schema.Tree, id: int, first: int): bool {
   if (id < 0 || t.nodes[id].tag != tag.FN || t.nodes[id].text == "main" || ast.isDoor(t, id)) { return false }
   for (let i = first; i < t.nodes.length; i += 1) {
     const kind = t.nodes[i].tag
-    if (kind == tag.TYPE_NAME) {
-      const name = t.nodes[i].text
-      if (name != "int" && name != "string" && name != "float" && name != "bool" && name != "void") { return false }
-    } else if (kind == tag.DOOR || kind == tag.MUT_PARAM || kind == tag.FIELD || kind == tag.ARROW || kind == tag.GENERIC || kind == tag.CALL || kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER || kind == tag.FAIL_STMT || kind == tag.TRY_STMT || kind == tag.CATCH || kind == tag.RECORD_LIT || kind == tag.MAP_LIT || kind == tag.MATCH || kind == tag.NAMED || kind == tag.TEMPLATE) {
+    if (kind == tag.DOOR || kind == tag.MUT_PARAM || kind == tag.FIELD || kind == tag.ARROW || kind == tag.GENERIC || kind == tag.FAIL_STMT || kind == tag.TRY_STMT || kind == tag.CATCH || kind == tag.RECORD_LIT || kind == tag.MAP_LIT || kind == tag.MATCH || kind == tag.NAMED) {
       return false
     }
+    if (kind == tag.UNARY && (t.nodes[i].text == "spawn" || t.nodes[i].text == "await")) { return false }
   }
   return true
 }
@@ -848,6 +846,10 @@ function localFunction(t: schema.Tree, id: int, first: int): bool {
 function parametersOnly(t: schema.Tree, id: int, first: int): bool {
   const params = t.nodes[t.nodes[id].kids[0]].kids
   for (let i = first; i < t.nodes.length; i += 1) {
+    if (t.nodes[i].tag == tag.TYPE_NAME) {
+      const name = t.nodes[i].text
+      if (name != "int" && name != "string" && name != "float" && name != "bool" && name != "void") { return false }
+    }
     if (t.nodes[i].tag == tag.NAME) {
       let found = false
       for (const param of params) {
@@ -898,9 +900,38 @@ function localOnly(parts: UnitPart[], first: int, end: int, mut names: Map<strin
   return true
 }
 
+function declarationSlice(parts: UnitPart[], first: int, end: int, source: string): string {
+  let selected: Map<int, bool> = new Map()
+  let pending: int[] = []
+  for (let i = first; i < end; i += 1) {
+    selected.set(i, true)
+    pending.push(i)
+  }
+  for (let next = 0; next < pending.length; next += 1) {
+    const text = parts[pending[next]].text
+    for (let i = 0; i < parts.length; i += 1) {
+      if (!selected.has(i) && parts[i].name != "" && freshcheck.mentioned(text, parts[i].name)) {
+        selected.set(i, true)
+        pending.push(i)
+      }
+    }
+  }
+  let chunks: string[] = []
+  let from = 0
+  for (let i = 0; i < parts.length; i += 1) {
+    if (selected.has(i)) {
+      const start = parts[i].start
+      const gap = source.slice(from, start).split("\n")
+      chunks.push("\n".repeat(gap.length - 1) + " ".repeat(gap[gap.length - 1].length))
+      from = partition(parts, i + 1, source)
+      chunks.push(source.slice(start, from))
+    }
+  }
+  return chunks.join("")
+}
+
 function independent(path: string, old: string, given: Map<string, string>, runtime: string, host: schema.Target): bool uses files, clock fails InvalidUnit {
   const now = given[path]
-  if (now.includes("carried(\"") || old.includes("carried(\"")) { return false }
   const before = partsOf(path, old, host)
   const after = partsOf(path, now, host)
   if (before == null || after == null) { return false }
@@ -916,18 +947,18 @@ function independent(path: string, old: string, given: Map<string, string>, runt
   if (!localOnly(before, first, left, names) || !localOnly(after, first, right, names) || names.size == 0) { return false }
   const start = partition(after, first, now)
   const end = partition(after, right, now)
+  const prior = old.slice(partition(before, first, old), partition(before, left, old))
+  if (prior.includes("carried(\"") || now.slice(start, end).includes("carried(\"")) { return false }
   const retained = now.slice(0, start) + " " + now.slice(end, now.length)
-  const group = now.slice(start, end)
   for (const name of names.keys()) {
     if (freshcheck.mentioned(retained, name)) { return false }
     for (const [file, source] of given) {
       if (file != path && freshcheck.mentioned(source, name)) { return false }
     }
   }
-  if (group == "") { return true }
+  if (first == right) { return true }
   let isolated: Map<string, string> = new Map()
-  const prefix = now.slice(0, start).split("\n")
-  isolated.set(path, "\n".repeat(prefix.length - 1) + " ".repeat(prefix[prefix.length - 1].length) + group)
+  isolated.set(path, declarationSlice(after, first, right, now))
   const checked = build.program([path], isolated, host, runtime, false, false, true, false, times.start(false)) catch { return false }
   if (checked.error != "" && checked.lacks == "" && checked.error.startsWith(path + ":")) {
     for (let i = first; i < right; i += 1) {
