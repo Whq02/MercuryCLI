@@ -93,15 +93,31 @@ function toolSearchOn(model: string, pool: tool.Tool[], form: string): bool uses
   return enabled
 }
 
-function all(seat?: string): tool.Tool[] {
+let rankedTools: tool.Tool[] | null = null
+
+door function builtins(): tool.Tool[] {
+  const ranked = rankedTools
+  if (ranked != null) return ranked
+  const ordered = toolList.TOOLS.sorted((a, b) => toolOrder.rank(a.name) - toolOrder.rank(b.name))
   let pool: tool.Tool[] = []
   let taken: string[] = []
+  join(pool, taken, ordered)
+  rankedTools = pool
+  return pool
+}
+
+function all(seat?: string): tool.Tool[] {
   const servers = MCPTool.tools(seat)
-  for (const t of toolList.TOOLS.sorted((a, b) => toolOrder.rank(a.name) - toolOrder.rank(b.name))) {
+  const cloud = relayBoard.cloudSeat() != null
+  const base = builtins()
+  if (servers.length == 0 && !cloud) return base
+  let pool: tool.Tool[] = []
+  let taken: string[] = []
+  for (const t of base) {
     if (t.name == ReadMcpResourceTool.TOOL.name) {
       join(pool, taken, servers)
     }
-    join(pool, taken, [t.name == CrewBoardTool.TOOL.name && relayBoard.cloudSeat() != null ? relayBoard.TOOL : t])
+    join(pool, taken, [cloud && t.name == CrewBoardTool.TOOL.name ? relayBoard.TOOL : t])
   }
   join(pool, taken, servers)
   return pool
