@@ -12,8 +12,9 @@ function fit(buffer: string, options: imageResizer.ResizeOptions): imageResizer.
   const header = imageProcessorJs.imageDimensionsFromHeader(buffer)
   if (header == null || header.width <= 0 || header.height <= 0) return null
   const caps = imageResizer.resolveCaps(options)
-  const fitted = imageResizer.fitDimensions(header.width, header.height, caps)
-  if (fitted == null) return null
+  const box = imageResizer.fitDimensions(header.width, header.height, caps)
+  if (box == null) return null
+  const fitted = imageProcessor.insideSize(header.width, header.height, box.width, box.height) ?? box
   const bytes = resize(buffer, fitted.width, fitted.height, header.format)
   if (bytes == null || bytes.length > caps.rawBytes) return null
   const sized = imageProcessorJs.imageDimensionsFromHeader(bytes)

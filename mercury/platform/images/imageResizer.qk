@@ -140,32 +140,8 @@ function scaled(width: int, height: int, factor: float): Size {
   return { width: math.max(1, Math.round(w * factor)), height: math.max(1, Math.round(h * factor)) }
 }
 
-function nativeSize(width: int, height: int, edge: int, patches: mediaLimits.Patches): Size | null {
-  const longest = max(width, height)
-  if (longest <= edge && patchCountOf(width, height, patches.patchPx) <= patches.count) {
-    return null
-  }
-  const ratio = (longest * 1.0) / min(width, height)
-  let low = 1
-  let high = min(longest, edge + 1)
-  while (low + 1 < high) {
-    const side = (low + high) / 2
-    const other = max(1, Math.round(side / ratio))
-    if (patchCountOf(side, other, patches.patchPx) <= patches.count) {
-      low = side
-    } else {
-      high = side
-    }
-  }
-  const other = max(1, Math.round(low / ratio))
-  return { width: width >= height ? low : other, height: width >= height ? other : low }
-}
-
 function fitDimensions(width: int, height: int, caps: Caps): Size | null {
   const patches = caps.patches
-  if (caps.limits.family == "anthropic" && caps.longEdgePx != null && patches != null) {
-    return nativeSize(width, height, min(caps.sidePx ?? caps.longEdgePx, caps.longEdgePx), patches)
-  }
   let scale: float = 1.0
   const longest: float = math.max(width, height)
   const side = caps.sidePx
@@ -291,7 +267,7 @@ function maybeResizeAndDownsampleImageBuffer(imageBuffer: string, originalSize: 
     try {
       const next = candidate.target
       if (next != null && (atSize == null || atSize.width != next.width || atSize.height != next.height)) {
-        sized = imageProcessor.resizeExact(image, next.width, next.height)
+        sized = imageProcessor.resizeInside(image, next.width, next.height)
         atSize = next
       }
       const produced = processed(sized, sourceSubtype, null, candidate.encoding)
