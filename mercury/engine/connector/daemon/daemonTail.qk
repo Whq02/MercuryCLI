@@ -69,7 +69,7 @@ function computeTailRelease(rows: daemonTranscript.RowFacts, current: string | n
 }
 
 function textRowLanded(rows: daemonTranscript.RowFacts, messageId: string, text: string): bool {
-  return (rows.texts.get(messageId) ?? []).some(landed => landed.startsWith(text))
+  return (rows.texts.get(messageId) ?? []).some(landed => landed.startsWith(text) || landed.length >= text.length)
 }
 
 function landingsAfter(mut s: State, seq: int | null): Map<string, int> {
