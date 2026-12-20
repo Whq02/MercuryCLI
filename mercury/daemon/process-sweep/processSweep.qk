@@ -375,12 +375,19 @@ function noLiveness(): ProcessSweepLiveness {
 
 function composeProcessSweepFacts(table: ProcessSweepTable, records: ProcessSweepRecords): ProcessSweepFacts[] uses files, shell {
   const observations = table.observations
+  let byPid: Map<int, ProcessSweepObservation[]> = new Map()
+  for (const observation of observations) {
+    const pid = observation.process.pid
+    let group = byPid.get(pid) ?? []
+    group.push(observation)
+    byPid.set(pid, group)
+  }
   let facts: ProcessSweepFacts[] = []
   const recordedPids = recordedPidsOf(records)
   const drainElapsed = (sinceMs: int | null): ProcessSweepRead => sinceMs == null ? null : records.nowMs - sinceMs >= records.drainMs
   for (const observation of observations) {
     const row = observation.process
-    if (observations.some(parent => parent.process.pid == row.ppid && parent.process.exe == row.exe && parent.process.args.join(" ") == row.args.join(" "))) {
+    if ((byPid.get(row.ppid) ?? []).some(parent => parent.process.exe == row.exe && parent.process.args.join(" ") == row.args.join(" "))) {
       continue
     }
     const exeName = baseName(row.exe).toLowerCase()
@@ -420,7 +427,7 @@ function composeProcessSweepFacts(table: ProcessSweepTable, records: ProcessSwee
           if (entry.daemonDir != plane.daemonDir || entry.pid == row.pid) {
             continue
           }
-          const alive = observations.find(candidate => candidate.process.pid == entry.pid && !candidate.state.startsWith("Z"))
+          const alive = (byPid.get(entry.pid) ?? []).find(candidate => !candidate.state.startsWith("Z"))
           if (alive == null || !(records.nowMs - entry.heartbeatAt <= records.heartbeatAllowanceMs)) {
             continue
           }
