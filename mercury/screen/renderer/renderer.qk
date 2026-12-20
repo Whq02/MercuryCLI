@@ -41,6 +41,10 @@ function present(draw: Draw, now: int) uses screen, clock {
   }
 }
 
+function shrinkErase(previous: compositor.Frame, next: compositor.Frame): string uses shell {
+  return previous.width != 0 && (next.width < previous.width || next.height < previous.height) && shell.env("TERM_PROGRAM") == "Apple_Terminal" ? "\x1b[2J" : ""
+}
+
 function prepare(mut s: chat.Screen, asked: int): Draw | null uses screen, clock, files, shell {
   const now = max(max(asked, clock.now()), s.painted)
   const columns = screen.columns()
@@ -105,7 +109,7 @@ function prepare(mut s: chat.Screen, asked: int): Draw | null uses screen, clock
     const measured = widthProbe.readTerminalWidthMeasurements()
     const before = terminalBidiFrame.terminalBidiFrame(s.previous)
     const after = terminalBidiFrame.terminalBidiFrame(shown.frame)
-    changed = terminalBidiFrame.unorderedByTerminal(capabilities.syncDeliveryNow() ? compositor.draw(before, after, measured) : compositor.compose(before, after, measured), shown.frame)
+    changed = shrinkErase(s.previous, shown.frame) + terminalBidiFrame.unorderedByTerminal(capabilities.syncDeliveryNow() ? compositor.draw(before, after, measured) : compositor.compose(before, after, measured), shown.frame)
   }
   const diffed = clock.ticks()
   const initial = s.previous.width == 0
