@@ -3,7 +3,7 @@ type RouteLanding = { kind: "chat" | "open" | "new" | "quit", record: string, di
 function SurfaceRouter(start: surfaceRoute.StripStop, bootMenu: bool): RouteLanding uses files, shell, screen, network, clock, random, secrets {
   screen.write(keys.mouseOn() + paste.on())
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
-  let ready: bootCardFacts.BootCardFacts | null = null
+  let ready: BootSplashScreen.Home | null = null
   let at = start
   while (true) {
     if (at == "concourse") {

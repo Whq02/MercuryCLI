@@ -16,7 +16,7 @@ type ComposeContext = { kind: "chat" | "answer" | "rename", obligationId: string
 
 type RowLine = { glyph: string, words: string, tone: "info" | "success" | "instruction" | "warning" | "failure" }
 
-type Landing = { kind: "face" | "chat" | "open" | "new" | "logins" | "quit", record: string, dir: string, root?: chat.RootWindow, home?: bootCardFacts.BootCardFacts }
+type Landing = { kind: "face" | "chat" | "open" | "new" | "logins" | "quit", record: string, dir: string, root?: chat.RootWindow, home?: BootSplashScreen.Home }
 
 type Board = {
   reduced: bool,
@@ -2305,14 +2305,14 @@ function motionOnly(mut b: Board, events: keys.Key[]): bool uses screen {
   return true
 }
 
-door function scanForHome(cwd: string, host: string, now: int, previous: int = 0): int uses files, shell {
+door function scanForHome(cwd: string, host: string, now: int, previous: int = 0): int uses files, shell, secrets {
   if (previous != 0) {
     jobs.cancel(previous)
   }
-  return jobs.kept(spawn bootCardFacts.scanBootFaceFacts(cwd, host, now))
+  return jobs.kept(spawn BootSplashScreen.readHome(cwd, host, now))
 }
 
-door function homeIfReady(token: int, returning: bool): bootCardFacts.BootCardFacts | null uses files, shell {
+door function homeIfReady(token: int, returning: bool): BootSplashScreen.Home | null uses files, shell, secrets {
   if (token == 0) {
     return null
   }
@@ -2320,7 +2320,7 @@ door function homeIfReady(token: int, returning: bool): bootCardFacts.BootCardFa
     jobs.cancel(token)
     return null
   }
-  const job: Job<bootCardFacts.BootCardFacts> | null = jobs.taken(token)
+  const job: Job<BootSplashScreen.Home> | null = jobs.taken(token)
   if (job != null) {
     try {
       return await job

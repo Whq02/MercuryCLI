@@ -446,21 +446,39 @@ function visitConcourse(mut f: Face) uses files, shell, screen, network, clock, 
   }
 }
 
-function start(now: int, overChat: bool, ready: bootCardFacts.BootCardFacts | null = null): Face uses files, shell, clock, random, screen, secrets {
+type Home = {
+  facts: bootCardFacts.BootCardFacts,
+  chips: splashCore.Chips,
+  liveCount: int,
+  modelDefaultDoor: bool,
+  motion: bool
+}
+
+function readHome(cwd: string, host: string, now: int): Home uses files, shell, secrets {
+  const motion = motionGovernor.readMotion()
+  return {
+    facts: bootCardFacts.scanBootFaceFacts(cwd, host, now),
+    chips: chipsOf(cwd),
+    liveCount: queries.countLiveConcourseWorkers(),
+    modelDefaultDoor: sessionDefaultsKey.sessionDefaultsKeyOn(),
+    motion: !motion.reducedMotion && motionGovernor.idleMotionLevel(motion, "glyphs", true) != "off"
+  }
+}
+
+function start(now: int, overChat: bool, ready: Home | null = null): Face uses files, shell, clock, random, screen, secrets {
   if (overChat) {
     useMercuryTokens.loadTheme()
   }
   const tokens = useMercuryTokens.tokens()
   const depth = compositor.depth()
   const cwd = processState.getOriginalCwd()
-  const modelDefaultDoor = sessionDefaultsKey.sessionDefaultsKeyOn()
+  const home = ready ?? readHome(cwd, processState.getSessionId(), now)
   const stripHint = surfaceRoute.stripKeyMapHintOf("boot-settings", surfaceRoute.presentStripStops(overChat), files.system())
   const accent: splashCore.Accent = { ...splashCore.crab(), main: tokens.accent, soft: tokens.accentSoft, ramp: tokens.focalRamp, t256deep: 95 }
-  const motion = motionGovernor.readMotion()
   return {
     core: splashCore.create(false, accent, splashCore.groundOf(useMercuryTokens.themeName())),
     basic: depth == "basic" ? splashCore.create(true, { ...accent, t16: ansi16(accent.main), t16deep: ansi16(accent.deep), t16mid: ansi16(splashCore.mixc(accent.deep, accent.main, 0.5)) }, splashCore.groundOf(useMercuryTokens.themeName())) : null,
-    facts: ready ?? bootCardFacts.scanBootFaceFacts(cwd, processState.getSessionId(), now),
+    facts: home.facts,
     cardRows: [],
     sel: 0,
     cleared: false,
@@ -472,16 +490,16 @@ function start(now: int, overChat: bool, ready: bootCardFacts.BootCardFacts | nu
     previous: compositor.start(),
     fed: now,
     actionAt: new Map(),
-    chips: chipsOf(cwd),
+    chips: home.chips,
     stripHint,
-    keyMapHint: faceKeyMapHintOf(stripHint, modelDefaultDoor),
-    modelDefaultDoor,
-    motion: !motion.reducedMotion && motionGovernor.idleMotionLevel(motion, "glyphs", true) != "off",
+    keyMapHint: faceKeyMapHintOf(stripHint, home.modelDefaultDoor),
+    modelDefaultDoor: home.modelDefaultDoor,
+    motion: home.motion,
     info: tokens.info,
     ground: mercuryTokens.estateGroundBg(tokens, depth),
     depth,
     system: files.system(),
-    liveCount: queries.countLiveConcourseWorkers(),
+    liveCount: home.liveCount,
     concourse: false,
     menu: false,
     logins: false,
@@ -526,7 +544,7 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
   return landing
 }
 
-function BootSplashOverChat(bootMenu: bool, ready: bootCardFacts.BootCardFacts | null = null): Landing uses files, shell, screen, network, clock, random, secrets {
+function BootSplashOverChat(bootMenu: bool, ready: Home | null = null): Landing uses files, shell, screen, network, clock, random, secrets {
   let f = start(clock.now(), true, ready)
   f.menu = bootMenu
   return faceLoop(f)
