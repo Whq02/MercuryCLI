@@ -47,7 +47,7 @@ function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bo
     return dot(t, p, kids, act.kids)
   }
   if (!each && act.tag == tag.ASSIGN && act.text == "=") {
-    return update(t, b, p, kids, act.kids)
+    return overwriteCodes(t, b, p, kids, act.kids) || update(t, b, p, kids, act.kids)
   }
   if (act.tag != tag.CALL_STMT) { return false }
   const call = act.kids[0]
@@ -128,6 +128,33 @@ function scalar(t: schema.Tree, id: int, init: int): bool {
   if (!plain(t, id) || ref == init || t.nodes[ref].ty != typekey.INT) { return false }
   const kind = t.nodes[ref].tag
   return kind == tag.PARAM || (kind == tag.CONST_DECL || kind == tag.LET_DECL) && !closures.shared(t, ref)
+}
+
+function overwriteCodes(t: schema.Tree, b: schema.Table, mut p: schema.Piece, loop: int[], assign: int[]): bool {
+  const target = t.nodes[assign[0]]
+  const read = assign[1]
+  const index = argument(t.nodes[read], builtin.CODE)
+  if (target.tag != tag.INDEX || index < 0 || (t.nodes[read].m & 15) != 0) { return false }
+  const end = limit(t, loop, "0")
+  if (end < 0 || t.nodes[loop[0]].ty != typekey.INT || !named(t, index, loop[0]) || !named(t, target.kids[1], loop[0])) { return false }
+  const list = target.kids[0]
+  const text = emitbuiltin.receiver(t, read)
+  if (!plain(t, list) || t.nodes[list].ty != t.lists[typekey.INT] || !plain(t, text) || t.nodes[text].ty != typekey.STRING) { return false }
+  const root = t.nodes[list].ref
+  const kind = t.nodes[root].tag
+  if ((kind != tag.MUT_PARAM && kind != tag.LET_DECL) || closures.shared(t, root) || closures.shared(t, t.nodes[text].ref)) { return false }
+  if (!scalar(t, end, loop[0]) && codes(t, loop, read) < 0) { return false }
+  const done = ilist.label(p)
+  emitwrite.current(t, p, list)
+  emitwrite.current(t, p, text)
+  emitexpr.value(t, b, p, end)
+  ilist.call(p, "rt_text.replaceCodes", 3)
+  ilist.unary(p, "!")
+  ilist.zero(p, done)
+  emitstmt.walk(t, b, p, loop[0])
+  emitloop.repeat(t, b, p, loop[1], loop[3], loop[2], -1)
+  ilist.here(p, done)
+  return true
 }
 
 function update(t: schema.Tree, b: schema.Table, mut p: schema.Piece, loop: int[], assign: int[]): bool {
