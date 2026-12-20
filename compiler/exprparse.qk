@@ -80,17 +80,17 @@ function expr(mut t: schema.Tree, floor: int): int {
     }
   }
   let family = floor
-  let lifts: int[] = []
+  let lifts = t.emptyKids
   let loose = false
   while (t.error == "") {
     const tok = t.cursor
     const op = (t.tokens[tok] & 16777215)
     const chained = op >= lex.DOT && suffix != 0 && (op <= lex.LB || op == lex.OPTION || op == lex.LT && jsonform.given(t, left))
-    if (!chained) {
+    if (!chained && (loose || lifts.length > 0)) {
       for (let k = lifts.length - 1; k >= 0; k -= 1) {
         left = ast.put(t, tag.LIFT, "", -1, t.nodes[lifts[k]].tok, [lifts[k], left])
       }
-      lifts = []
+      lifts = t.emptyKids
       loose = false
     }
     if (op < lex.DOT) {
