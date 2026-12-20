@@ -86,7 +86,7 @@ type Board = {
 const EMPTY_BOARD: Board = { sessionId: "", waveId: "", events: [], members: [], teams: new Map(), captains: [], enrollments: [], retirements: new Map(), deliveries: [], seen: new Map(), wakeSeats: [], waits: new Map(), wakeEvents: [], claims: new Map(), notices: [], chat: { filter: "all", team: "" }, screenCursor: 0, leadPainted: 0, turns: 0 }
 let board = EMPTY_BOARD
 
-type Display = { events: Event[], seats: Seat[], chat: Chat, launchedAt: int }
+type Display = { wave: string, events: Event[], seats: Seat[], chat: Chat, launchedAt: int }
 let display: Display | null = null
 
 type Inboxes = { through: int, pending: Map<string, int[]> }
@@ -1191,7 +1191,7 @@ door function snapshot(): string {
 door function follow(text: string, changedSession: bool): bool {
   if (text == "") {
     if (changedSession) {
-      display = { events: [], seats: [], chat: EMPTY_BOARD.chat, launchedAt: 0 }
+      display = { wave: "", events: [], seats: [], chat: EMPTY_BOARD.chat, launchedAt: 0 }
     }
     return changedSession
   }
@@ -1199,7 +1199,7 @@ door function follow(text: string, changedSession: bool): bool {
     return false
   }
   const selected = changedSession ? saved.chat : display?.chat ?? saved.chat
-  display = { events: saved.events, seats: seatsOf(saved), chat: selected, launchedAt: launchOf(saved) }
+  display = { wave: saved.waveId, events: saved.events, seats: seatsOf(saved), chat: selected, launchedAt: launchOf(saved) }
   return true
 }
 
@@ -1460,6 +1460,14 @@ door function leadWakeDue(): bool {
     }
   }
   return false
+}
+
+type LineSource = { wave: string, events: Event[], chat: Chat }
+
+door function lineSource(): LineSource from crew {
+  const shown = display
+  if (shown != null) return { wave: shown.wave, events: shown.events, chat: shown.chat }
+  return { wave: board.waveId, events: board.events, chat: board.chat }
 }
 
 door function events(): Event[] {

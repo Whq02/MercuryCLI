@@ -1191,12 +1191,35 @@ function asked(selector: string, name: string, effort: string): dialog.Request u
   return { model: selector, systemPrompt: defaultSystemPrompt.withSystemContext(crewmateDoctrine.systemPrompt(agent == null ? name : agent.id, name, agentType, selector, offered.map(tool => tool.name)), context, selector), history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true), strictTool: { name: StructuredOutputTool.TOOL.name, schema: contractOf(name).schema } }
 }
 
+type Timeline = { wave: string, chat: boardStore.Chat, lines: Line[] }
+
+let timeline: Timeline | null = null
+
 function boardLines(): Line[] uses files, shell {
-  const chat = boardStore.chat()
+  return projectedLines(boardStore.lineSource())
+}
+
+door function projectedLines(source: boardStore.LineSource): Line[] uses files, shell from crew {
+  const saved = timeline
+  let lines: Line[] = []
+  if (saved != null && saved.wave == source.wave && saved.chat == source.chat && saved.lines.length <= source.events.length) {
+    const last = saved.lines.length - 1
+    if (last < 0 || saved.lines[last].eventId == source.events[last].eventId) {
+      if (saved.lines.length == source.events.length) return saved.lines
+      lines = saved.lines
+    }
+  }
+  const next = appendBoardLines(lines, source.events, source.chat)
+  timeline = { wave: source.wave, chat: source.chat, lines: next }
+  return next
+}
+
+function appendBoardLines(previous: Line[], events: boardStore.Event[], chat: boardStore.Chat): Line[] uses files, shell from crew {
+  let out = previous
   const windows = chat.windows ?? []
   let window = 0
-  let out: Line[] = []
-  for (const event of boardStore.events()) {
+  for (let i = out.length; i < events.length; i += 1) {
+    const event = events[i]
     while (window < windows.length && windows[window].through < event.seq) {
       window += 1
     }
