@@ -12,7 +12,7 @@ const RBP = 5
 const R11 = 11
 const HEAP = 15
 const POOL = 1987
-const PINNABLE = [3, 12, 13, 14]
+const PINNABLE = [3, 12, 13, 14, RBP]
 
 type Cell = { kind: int, n: int, k: int }
 
@@ -277,9 +277,14 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
     for (const each of [0xb8, 0x01, 0x00, 0x00, 0x00, 0x31, 0xd2, 0xc3]) { a.stage.push(each) }
   }
   if (!f.name.startsWith("rt_") && f.name != parallel.START) {
-    pin(s, f)
-    a.saved = 8 * kept(s).length
+    pin(s, f, a.debug)
   }
+  if (f.name != parallel.START && clobbered(f)) {
+    for (const r of PINNABLE) {
+      s.pins = s.pins | (1 << r)
+    }
+  }
+  a.saved = 8 * kept(s).length
   if (!f.name.startsWith("rt_")) {
     const need = 8 * (f.slots - f.argc + jobs.peak(f) + (a.debug ? 2 : 1)) + a.saved
     if (!stackUse.frame(a, f.name, need)) { return s }
@@ -530,7 +535,7 @@ function local(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int): int {
   return 1
 }
 
-function pin(mut s: Stack, f: schema.Piece) {
+function pin(mut s: Stack, f: schema.Piece, debug: bool) {
   let marks: int[] = []
   for (let k = 0; k < f.labels; k += 1) {
     marks.push(-1)
@@ -573,7 +578,7 @@ function pin(mut s: Stack, f: schema.Piece) {
   }
   for (const r of PINNABLE) {
     let best = -1
-    for (let k = 0; k < f.slots; k += 1) {
+    for (let k = 0; k < f.slots && !(debug && r == RBP); k += 1) {
       if (s.homes[k] < 0 && gain[k] > cost + 2 && (best < 0 || gain[k] > gain[best])) {
         best = k
       }
@@ -590,6 +595,15 @@ function pin(mut s: Stack, f: schema.Piece) {
 
 function clobbers(name: string): bool {
   return name.startsWith("rt_vector.") || name == bulk.DOT || name == "rt_fault.arm"
+}
+
+function clobbered(f: schema.Piece): bool {
+  for (const op of f.ops) {
+    if ((op & 127) == opcode.CALL && clobbers(ilist.text(f, op))) {
+      return true
+    }
+  }
+  return false
 }
 
 function kept(s: Stack): int[] {
@@ -660,15 +674,18 @@ function address(mut a: schema.Code, mut s: Stack, label: int) {
 }
 
 function fetch(mut a: schema.Code, mut s: Stack, byte: bool) {
-  const at = point(a, s, take(a, s))
-  const r = at.n == HEAP ? fresh(a, s) : at.n
+  const c = take(a, s)
+  const pinned = c.kind == PIN
+  const at = pinned ? cell(SUM, c.n) : point(a, s, c)
+  const r = pinned || at.n == HEAP ? fresh(a, s) : at.n
   access(a, byte, byte ? 0x1b60f : 0x18b, r, at)
   hold(s, r)
 }
 
 function deposit(mut a: schema.Code, mut s: Stack, byte: bool, answer: bool) {
   const v = settle(a, s, take(a, s))
-  const at = point(a, s, take(a, s))
+  const t = take(a, s)
+  const at = t.kind == PIN ? cell(SUM, t.n) : point(a, s, t)
   detach(a, s, true, -1)
   store(a, v, at, byte)
   release(s, v)
