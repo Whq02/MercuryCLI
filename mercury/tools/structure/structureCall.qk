@@ -90,11 +90,6 @@ function transformFrom(input: StructureTool.Input): structureContracts.Structure
   fail Lacking { error: ideResultWords.STRUCT_ACTION }
 }
 
-function latestQueryId(owner: string): string | null {
-  const all = structureStore.listQueries(owner)
-  return all.length > 0 ? all[all.length - 1].id : null
-}
-
 function describeQueryResult(r: structureContracts.StructureQueryResult): ideResult.Note {
   const head = `${r.id}: ${r.matches.length} match(es) \u{b7} parsed ${r.parsed}/${r.scanned} scanned \u{b7} ${r.elapsedMs}ms`
   let lines: string[] = []
@@ -157,7 +152,7 @@ function runOp(input: StructureTool.Input, owner: string, root: string): Ran use
     return { ...ran(summary.today, result.matches.length > 0 ? "succeeded" : "no-change"), modelText: resultText.changed(summary.today, summary.text) }
   }
   if (input.op == "preview") {
-    const queryId = input.queryId ?? latestQueryId(owner)
+    const queryId = input.queryId ?? structureStore.latestQueryId(owner)
     if (queryId == null || queryId == "") {
       return note(ideResultWords.STRUCT_NO_QUERY)
     }
@@ -220,7 +215,7 @@ function runOp(input: StructureTool.Input, owner: string, root: string): Ran use
     const modelText = [applied.text, ideStructureWords.PARSE.text].concat(lines).concat([record.text]).join("\n")
     return { result: body, modelText, outcome: "succeeded", changedPaths: outcome.changedPaths, previewId, changeView: target == null ? null : changeViewFromPreview(target, "applied", clean, outcome.diagnostics.length - clean) }
   }
-  const queryId = input.queryId ?? latestQueryId(owner)
+  const queryId = input.queryId ?? structureStore.latestQueryId(owner)
   const queryResult = queryId == null || queryId == "" ? null : structureStore.getQuery(owner, queryId)
   if (queryResult == null) {
     return note(ideResultWords.STRUCT_EXPLAIN_QUERY)
