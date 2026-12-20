@@ -93,7 +93,7 @@ door function announce(path: string, image: boardStore.Board) uses files {
   const start = announced.through
   if (start >= image.events.length) return
   const delta: boardStore.Incoming = { wave: image.waveId, start, after: start == 0 ? "" : image.events[start - 1].eventId, events: image.events.slice(start) }
-  files.append(feed, `${json.stringify(delta)}\n`) catch { return }
+  files.bufferedNote(feed, json.stringify(delta)) catch { return }
   announced.through = image.events.length
 }
 
