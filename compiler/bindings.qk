@@ -32,7 +32,6 @@ function finish(mut t: schema.Tree, mut b: schema.Table) {
     if (!b.symbols.has(key) && typekey.failures(b, module, name).length == 1 && typekey.qualifiedName(t, b, module, name) == key) {
       const tok = t.nodes[listed].tok
       const decl = ast.add(t, tag.TYPE_DECL, name, tok, [ast.add(t, tag.ARM, "", tok, [])])
-      t.nodes[decl].target = typekey.FAILURE
       t.roots.push(decl)
       declare(t, b, key, decl)
     }

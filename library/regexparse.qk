@@ -16,7 +16,7 @@ type Node =
 
 type Parsed = { root: Node, names: string[] }
 
-failure BadPattern { at: int, reason: string }
+type BadPattern = { at: int, reason: string }
 
 type Frame = { items: Node[], branches: Node[], at: int, index: int, flags: int, ready: int, mode: int }
 

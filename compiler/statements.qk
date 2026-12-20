@@ -914,6 +914,7 @@ function takes(t: schema.Tree, fn: int, ty: int): bool {
 function record(mut t: schema.Tree, mut b: schema.Table, id: int, ty: int): int {
   const decl = b.symbols.get(t.types[ty])
   if (decl != null && failnames.failure(t, b, t.types[ty])) {
+    typekey.failed(t, b, ty)
     return ast.typeDeclArms(t, decl)[0]
   }
   diag.reject(t, b, id, `fail and catch take a record type, or records told apart by a label; ${t.types[ty]} is neither`)

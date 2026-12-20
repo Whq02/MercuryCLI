@@ -6,7 +6,7 @@ type SessionWorkersSnapshot =
   | { state: "known", workers: Map<string, concourseRecord.ConcourseWorkerRecordV1> }
   | { state: "unavailable" }
 
-failure RecordsUnread { path: string, why: string, words: string }
+type RecordsUnread = { path: string, why: string, words: string }
 
 type Reading =
   | { kind: "known", workers: Map<string, concourseRecord.ConcourseWorkerRecordV1> }

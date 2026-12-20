@@ -1,4 +1,4 @@
-failure LockBusy { path: string, words: string }
+type LockBusy = { path: string, words: string }
 
 type Held = { lockDir: string, identity: int }
 
