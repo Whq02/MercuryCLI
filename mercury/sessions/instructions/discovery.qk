@@ -480,6 +480,10 @@ function processRulesDir(asked: RulesDir, mut visited: Map<string, bool>, mut w:
     return []
   }
   visited.set(normalizedDir, true)
+  const style = fsOperations.style()
+  if (adaptersIndex.absentAt(paths.dirname(style, rulesDir), paths.basename(style, rulesDir))) {
+    return []
+  }
   const resolvedDir = fsOperations.safeResolvePath(rulesDir)
   if (resolvedDir.isCanonical && instructionPathHeld(rulesDir, resolvedDir, asked.type, asked.external, w)) {
     return []
