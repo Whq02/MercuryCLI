@@ -27,7 +27,7 @@ src/crew/agents/overrides.ts -> mercury/crew/agents/agentOverrides.qk (renamed)
 src/crew/agents/resolver.ts -> mercury/crew/agents/agentResolver.qk (renamed)
 src/crew/agents/store.ts -> mercury/crew/agents/agentStore.qk (renamed)
 src/crew/agents/crewmateDefaults.ts -> mercury/crew/agents/crewmateDefaults.qk
-src/crew/crewmates/crewmateLaunchPlan.ts -> mercury/tools/crewmate/call/crewmateCall.qk (folded: the type's choice, its deny rule, model, effort, background and isolation; a type that declares hooks, mcpServers, skills or standingRule is refused NotYet)
+src/crew/crewmates/crewmateLaunchPlan.ts -> mercury/tools/crewmate/call/crewmateCall.qk (Resolve the model, effort, permissions and worktree at launch. Connect the MCP servers for that crewmate only. 2633f8f1a.)
 src/crew/agent-results/closeNote.ts -> mercury/crew/agent-results/closeNote.qk
 src/crew/leases/gate.ts -> mercury/crew/leases/leaseGate.qk (the store is read whole at each check and kept by its file's stamp; writeUnderLease's check is made where tools.qk dispatches a write tool)
 src/crew/leases/leaseDb.ts -> mercury/crew/leases/leaseDb.qk (a store of our own: <repo>/.quicksilver/project-leases.json, changed under a file lock and written by rename; no sqlite)
@@ -72,7 +72,7 @@ src/crew/agent-results/summaryRoom.ts -> mercury/crew/agent-results/summaryRoom.
 src/crew/agent-results/lifecycle.ts -> mercury/crew/agent-results/agentResultsLifecycle.qk (no caller yet: today's is screen/tasks/CrewmateDetailDialog)
 src/tools/crewmate/crewmatePermissionPosture.ts -> mercury/tools/crewmate/crewmatePermissionPosture.qk (composeCrewmateAppState is composeCrewmateContext on the permission context, read for a crewmate's calls in engine/tool-dispatch/toolExecution.decidedCall; a parent in Implement is no case: the mode was removed by the user; the effort is crew.qk's)
 src/tools/crewmate/run/crewmateEnd.ts -> mercury/tools/crewmate/crewmateEnd.qk (turn.end and crewmate.end for a crewmate; the turn id is the crewmate's id)
-src/tools/crewmate/run/prepare.ts -> mercury/tools/crewmate/crewmateStart.qk (the crewmate.start hooks with their context rows, a type's own hooks, its skills preloaded; the system prompt is tools/crewmate/crewmateDoctrine.qk, the tools crew.kit, the record crew.writeSeatMeta; missing: a type's own MCP servers, instruction profiles, omitProjectInstructions)
+src/tools/crewmate/run/prepare.ts -> mercury/tools/crewmate/crewmateStart.qk and mercury/tools/crewmate/run/crewmateMcp.qk (Start hooks, load skills and connect the declared servers for the turn. Close inline clients when the turn ends. Missing: instruction profiles, omitProjectInstructions.)
 src/tools/crewmate/continuationNote.ts -> mercury/tools/crewmate/continuationNote.qk (with resumeCrewmate.ts's existingDirectory and directory facts: a revived crewmate whose worktree or folder is gone runs in the session's, and both it and the lead are told)
 src/tools/crewmate/liveCrewmateOwner.ts -> mercury/tools/resume-crewmate/resumeCrewmateCall.qk (folded: crew.busy is the test; its sentence waits for the callers that say it, the board's own resume and the resume after an account change)
 src/tools/crewmate/run/repair.ts -> mercury/tools/crewmate/structuredResult.qk, mercury/tools/crewmate/resultFile.qk (folded: repairOwed, the repair row, publishCrewmateResult, the citing agent's own rules; missing: the one retry after a refused image, which needs a reply's media refusal stamp, and the final repair turn's forced tool choice with the strict ledger)

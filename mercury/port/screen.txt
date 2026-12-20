@@ -43,7 +43,7 @@ src/screen/composer/composerFrame.tsx -> mercury/screen/composer/composerFrame.q
 src/screen/composer/composerSurface.tsx -> mercury/screen/composer/composerSurface.qk
 src/screen/composer/composerText.ts -> mercury/screen/composer/composerText.qk
 src/screen/composer/composerView.tsx -> mercury/screen/composer/composerView.qk
-src/screen/composer/crewmateCommands.tsx -> mercury/screen/composer/crewmateCommands.qk (NotYet inside)
+src/screen/composer/crewmateCommands.tsx -> mercury/screen/composer/crewmateCommands.qk (Send /compact to the selected seat, not the lead. 11bb85d36.)
 src/screen/composer/footerLeftSideView.tsx -> mercury/screen/composer/footerLeftSideView.qk
 src/screen/composer/history-search/scan.ts -> mercury/screen/composer/history-search/scan.qk
 src/screen/composer/history-search/useHistorySearch.ts -> mercury/screen/composer/history-search/useHistorySearch.qk

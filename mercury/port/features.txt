@@ -475,3 +475,6 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - Reconnect a server and see its new tools in the running session · /mcp reconnect NAME · daemon/runner/runnerArms.qk, mcpArms.qk, commands/mcp/mcpCommand.qk
 - Open one MCP connection per server in a hosted session · New Session, /mcp · main.qk, daemon/runner/runLaunch.qk, engine/connector/daemon/dials.qk
 - Keep the health keys visible in a short window · /health · commands/health/healthCommand.qk · the footer stays on one line as the list resizes.
+- Compact one crewmate · /crewmates, Enter, /compact · screen/composer/crewmateCommands.qk, engine/compaction/autoFold.qk · the next turn or resume uses the standard summary (11bb85d36, A7-fold-built)
+- Use the MCP servers of a crewmate type · Crewmate with a type that declares mcpServers · tools/crewmate/run/crewmateMcp.qk · its own stdio tool returned the result to the seat (2633f8f1a, A7-map-dispatch3)
+- Keep stopped crewmates stopped after restart · TaskStop, x twice or confirmed Ctrl+X Ctrl+K · crew.qk, daemon/runner/restartCarry.qk · all three stopped seats kept their stop records (8d36d36c6, A7-stops-measured)

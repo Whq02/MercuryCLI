@@ -162,7 +162,7 @@ src/tools/crewmate/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/crewmate/agentRoster.ts -> mercury/prompts.qk (folded)
 src/tools/crewmate/built-in/mercuryCrewAgent.ts -> mercury/prompts.qk (folded)
 src/tools/crewmate/call/schema.ts -> mercury/prompts.qk (folded)
-src/tools/crewmate/call/call.ts -> mercury/tools/crewmate/call/crewmateCall.qk (NotYet inside)
+src/tools/crewmate/call/call.ts -> mercury/tools/crewmate/call/crewmateCall.qk (Resolve the selected type and its MCP tools. 2633f8f1a.)
 src/tools/crewmate/call/resultBlock.ts -> mercury/tools/crewmate/call/crewmateResultBlock.qk
 src/tools/crewmate/foregroundExecution.ts -> mercury/tools/crewmate/foregroundExecution.qk, mercury/tools/crewmate/call/crewmateCall.qk (Wake the caller on an interrupt or handover. Deliver the result to the current caller or to the background queue, not both. 3338bbb07.)
 src/tools/crewmate/crewmateLifecycle.ts -> mercury/tools/crewmate/runCrewmate.qk (folded)
@@ -171,7 +171,7 @@ src/tools/crewmate/crewmateDoctrine.ts -> mercury/tools/crewmate/crewmateDoctrin
 src/tools/crewmate/structuredResult.ts -> mercury/tools/crewmate/structuredResult.qk
 src/tools/resume-crewmate/ResumeCrewmateTool.ts -> mercury/tools/resume-crewmate/ResumeCrewmateTool.qk
 src/tools/resume-crewmate/prompt.ts -> mercury/prompts.qk (folded)
-src/tools/resume-crewmate/call.ts -> mercury/tools/resume-crewmate/resumeCrewmateCall.qk (NotYet inside)
+src/tools/resume-crewmate/call.ts -> mercury/tools/resume-crewmate/resumeCrewmateCall.qk (Restore the transcript and keep a pending compact request. 11bb85d36.)
 src/tools/resume-crewmate/crewAddress.ts -> mercury/tools/resume-crewmate/crewAddress.qk (the recorded launch by name or id; the rest folded into resumeCrewmateCall.qk; missing: payloads)
 src/tools/resume-crewmate/interrupt.ts -> mercury/tools/resume-crewmate/resumeCrewmateCall.qk (folded)
 src/tools/structured-output/StructuredOutputTool.ts -> mercury/tools/structured-output/StructuredOutputTool.qk
