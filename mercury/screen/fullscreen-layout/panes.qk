@@ -23,6 +23,10 @@ function help(opened: Help.Opened): Modal {
   return { kind: "help", help: Help.open(opened) }
 }
 
+function boxed(modal: Modal): bool {
+  return modal.kind == "skills" || modal.kind == "sessionSkills" || modal.kind == "extensions"
+}
+
 function pane(rows: string[]): composerSurface.Surface {
   return { rows, row: -1, column: 0 }
 }

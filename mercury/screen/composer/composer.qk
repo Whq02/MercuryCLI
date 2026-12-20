@@ -402,7 +402,8 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
   }
   const modal = c.modal
   if (modal != null) {
-    return modaled(c, panes.press(modal, key, facts, columns, rows, max(0, rows - 1)))
+    const box = panes.boxed(modal) && !facts.compact ? PopupGutter.placedNow() : null
+    return modaled(c, box != null ? panes.press(modal, key, facts, box.width, box.rows, box.rows) : panes.press(modal, key, facts, columns, rows, max(0, rows - 1)))
   }
   const surface = c.surface
   if (surface != null) {

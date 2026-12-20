@@ -46,6 +46,7 @@ let moved: Shift = { dx: 0, dy: 0 }
 let drag: Drag = STILL
 let room: Room = { columns: 0, rows: 0 }
 let home: PopupGeometry | null = null
+let placed: PopupGeometry | null = null
 let laid: PopupGeometry | null = null
 
 door function within(columns: int, rows: int) {
@@ -54,14 +55,21 @@ door function within(columns: int, rows: int) {
   laid = null
 }
 
+door function placedNow(): PopupGeometry | null {
+  return placed
+}
+
 door function settled(at: PopupGeometry): PopupGeometry {
   home = at
   if (room.columns <= 0 || room.rows <= 0) {
+    placed = at
     return at
   }
   const width = min(at.width, room.columns)
   const rows = min(at.rows, room.rows)
-  return { left: max(0, min(room.columns - width, at.left + moved.dx)), top: max(0, min(room.rows - rows, at.top + moved.dy)), width, rows }
+  const here: PopupGeometry = { left: max(0, min(room.columns - width, at.left + moved.dx)), top: max(0, min(room.rows - rows, at.top + moved.dy)), width, rows }
+  placed = here
+  return here
 }
 
 door function laidAt(popup: PopupGeometry) {
@@ -71,6 +79,7 @@ door function laidAt(popup: PopupGeometry) {
 door function rest() {
   moved = { dx: 0, dy: 0 }
   drag = STILL
+  placed = null
 }
 
 door function dragged(key: keys.Key): bool {
