@@ -187,7 +187,8 @@ function prepare(command: string, id: string, options: ExecOptions): Prepared us
     files.write(built.cwdFilePath, FRAME_UNREAD) catch {}
   } catch (e: NotFound | Denied) {
   }
-  const launch = invocation(record, shellPath, folder, built, options, starting.env)
+  const childEnv = record != null && record.origin == "shipped" ? windowsShellRoad.withShippedPrograms(starting.env, shellPath) : starting.env
+  const launch = invocation(record, shellPath, folder, built, options, childEnv)
   return { refused: "", launch, scrubbed: starting.scrubbed, folder, asked, notes, built, preventCwdChanges: options.preventCwdChanges, seat: options.seat }
 }
 
