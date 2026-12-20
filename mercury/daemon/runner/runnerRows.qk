@@ -540,16 +540,6 @@ door function noOutcome(now: int): json.Value uses random {
   return project.stamp(project.outcomeRow(scopeOf(session, max(1, turns)), { turnId, status: "failed", stopReason: null, answer: null, error: project.outcomeError("The run produced no outcome", "internal"), steps: 0, wallMs: 0, apiMs: -1, costUsd: null, usage: emptyUsage.EMPTY_USAGE, models: { kind: "map", map: new Map() }, denials: [], notices: [] }), now)
 }
 
-door function shellOutput(command: string, text: string, now: int) {
-  const f = flight
-  if (armed && f != null) {
-    emitRow(rows, project.stamp(project.commandOutputRow(scopeOf(session, f.turn), text, command), now))
-    let g: Flight = f
-    g.answer = text
-    flight = g
-  }
-}
-
 door function inTurn(): bool {
   return flight != null
 }

@@ -51,7 +51,7 @@ function processBashCommand(line: string, id: string, mut request: dialog.Reques
   const code: int | null = given != null && given.kind == "int" ? given.int : null
   const stdout = out != null ? wirecore.text(out, "stdout") : result.failed ? "" : result.text
   const stderr = out != null ? wirecore.text(out, "stderr") : result.failed ? result.text : ""
-  runnerRows.shellOutput(input, sliceAnsi.stripAnsi([stdout, stderr].filter(part => part != "").join("\n")).trim(), clock.now())
+  runnerRows.commanded(input, sliceAnsi.stripAnsi([stdout, stderr].filter(part => part != "").join("\n")).trim(), clock.now())
   request.history.push({ role: "user", parts: [dialog.text(outputText(stdout, stderr, code, max(0, clock.now() - at), out != null ? wirecore.text(out, "backgroundTaskId") : ""))], at: clock.now() })
   return result.failed ? 1 : 0
 }
