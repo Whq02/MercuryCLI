@@ -168,7 +168,7 @@ function codePoints(text: string): int {
 }
 
 function seatKey(raw: string): string {
-  return boardStore.labelKey(raw.trim())
+  return boardStore.seatKey(raw)
 }
 
 function checkSeatIdentity(agent: string, name: string) fails CloudDoorRefused {

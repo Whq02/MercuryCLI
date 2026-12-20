@@ -90,6 +90,10 @@ const CREWMATE_FINISHED_EMPTY: resultText.Pair = { today: "The crewmate finished
 
 const CREWMATE_NAME_ADDRESSABLE: resultText.Pair = { today: "A crewmate name must be addressable on the crew board and by ResumeCrewmate: it cannot contain \"@\" or be \"*\".", text: "Use a name that the crew board and ResumeCrewmate can address. Do not include \"@\" or use \"*\" as the name." }
 
+const CREWMATE_TEAM_PATTERN: resultText.Pair = { today: "The parameter `team` is invalid: Invalid string: must match pattern /^[\\p{L}\\p{N}_][\\p{L}\\p{N}_.-]{0,79}$/u", text: "The parameter `team` is invalid: Invalid string: must match pattern /^[\\p{L}\\p{N}_][\\p{L}\\p{N}_.-]{0,79}$/u" }
+
+const CREWMATE_TEAM_RESERVED: resultText.Pair = { today: "`team`: Invalid input", text: "Do not use all or general as the team label." }
+
 const CREWMATE_MERGE_BACK_NEEDS: resultText.Pair = { today: "merge_back needs isolation: 'worktree' without worktree_at: it folds a lane's own work, and a frozen worktree has none.", text: "Use merge_back with isolation: 'worktree' and no worktree_at. It folds lane changes. A frozen worktree has none." }
 
 const CREWMATE_REVIEW_RECEIPT_NEEDS: resultText.Pair = { today: "review_receipt requires worktree_at with worktree isolation, without a cwd override: a review reads a frozen worktree and writes one receipt.", text: "Use review_receipt with worktree_at and worktree isolation. Do not set cwd. The reviewer reads a frozen worktree and writes one receipt." }

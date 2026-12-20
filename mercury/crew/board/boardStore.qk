@@ -135,12 +135,37 @@ function labelKey(label: string): string {
   return label.toLowerCase()
 }
 
+const SEAT_IGNORABLE = regex.compile("[\\p{Default_Ignorable_Code_Point}\\p{Cf}\\p{Cc}\\p{Mn}]", "")
+const SEAT_DASHES = regex.compile("[\u{2010}-\u{2015}\u{2212}\u{fe58}\u{fe63}\u{ff0d}]", "")
+const SEAT_SPACES = regex.compile("\\s+", "")
+const SEAT_CONFUSABLE: string[] = ["\u{0430}", "\u{0432}", "\u{0441}", "\u{0435}", "\u{0455}", "\u{0456}", "\u{0458}", "\u{043a}", "\u{043c}", "\u{043d}", "\u{043e}", "\u{0440}", "\u{0442}", "\u{0445}", "\u{0443}", "\u{0501}", "\u{051b}", "\u{051d}", "\u{04cf}", "\u{0475}", "\u{0578}", "\u{03b1}", "\u{03b2}", "\u{03b5}", "\u{03b7}", "\u{03b9}", "\u{03ba}", "\u{03bc}", "\u{03bd}", "\u{03bf}", "\u{03c1}", "\u{03c4}", "\u{03c5}", "\u{03c7}", "\u{03c9}", "\u{0131}", "\u{0251}", "\u{0261}"]
+const SEAT_PLAIN = "abcesijkmhoptxydqwlvnabenikmvoptuxwiag"
+
+function seatKey(raw: string): string {
+  const decomposed = unicodeNormalize.normalize(unicodeNormalize.normalize(raw, "NFKC"), "NFD")
+  const folded = regex.replace(SEAT_DASHES, regex.replace(SEAT_IGNORABLE, decomposed, ""), "-").toLowerCase()
+  let out: string[] = []
+  let at = 0
+  while (at < folded.length) {
+    const next = utf8.next(folded, at)
+    const ch = folded.slice(at, next)
+    const plain = SEAT_CONFUSABLE.indexOf(ch)
+    out.push(plain < 0 ? ch : SEAT_PLAIN[plain])
+    at = next
+  }
+  return regex.replace(SEAT_SPACES, out.join(""), " ").trim()
+}
+
 function folded(word: string): string {
   return (word.startsWith("@") ? word.slice(1) : word).toLowerCase()
 }
 
 function validTeam(team: string): bool {
-  if (team.length == 0 || team.length > 80 || team.toLowerCase() == "all" || team.toLowerCase() == "general") {
+  return team.toLowerCase() != "all" && team.toLowerCase() != "general" && teamShaped(team)
+}
+
+function teamShaped(team: string): bool {
+  if (team.length == 0 || team.length > 80) {
     return false
   }
   for (let i = 0; i < team.length; i += 1) {
@@ -1269,29 +1294,29 @@ door function reserve(agent: string, name: string, team: string, captain: bool, 
   if (member(board, sender) == null) {
     fail crewResult.refusal(crewResultWords.BOARD_NOT_ON)
   }
-  const key = labelKey(name.trim())
+  const key = seatKey(name)
   if (key == LEAD || key == "owner" || key == "all" || name.includes("@") || name.includes("*") || name.includes("[") || name.includes("]") || name.includes("<") || name.includes(">")) {
     fail crewResult.refusal(key == LEAD ? crewResultWords.BOARD_MAIN_RESERVED : key == "owner" ? crewResultWords.BOARD_OWNER_RESERVED : key == "all" ? crewResultWords.BOARD_ALL_RESERVED : crewResultWords.BOARD_NAME_CHARS)
   }
   checkEnrollment(board, agent, team, captain)
   for (const one of board.enrollments) {
-    if (one.agent != agent && labelKey(one.name) == key && live.includes(one.agent)) {
+    if (one.agent != agent && seatKey(one.name) == key && live.includes(one.agent)) {
       fail crewResult.refusal(resultText.format(crewResultWords.SEAT_RUNNING, [["name", name]]))
     }
   }
   for (const one of board.members) {
-    if (one.enrolled && one.agent != LEAD && one.agent != agent && labelKey(one.name) == key && seatState(board, one.agent) == "running" && live.includes(one.agent)) {
+    if (one.enrolled && one.agent != LEAD && one.agent != agent && seatKey(one.name) == key && seatState(board, one.agent) == "running" && live.includes(one.agent)) {
       fail crewResult.refusal(resultText.format(crewResultWords.SEAT_RUNNING, [["name", name]]))
     }
   }
   for (let i = 0; i < board.members.length; i += 1) {
     const one = board.members[i]
-    if (one.enrolled && one.agent != LEAD && one.agent != agent && labelKey(one.name) == key) {
+    if (one.enrolled && one.agent != LEAD && one.agent != agent && seatKey(one.name) == key) {
       board.members[i].enrolled = false
       board.retirements.set(one.agent, agent)
     }
   }
-  board.enrollments = board.enrollments.filter(one => one.agent != agent && labelKey(one.name) != key)
+  board.enrollments = board.enrollments.filter(one => one.agent != agent && seatKey(one.name) != key)
   board.enrollments.push({ agent, name, team, captain })
 }
 
@@ -1726,6 +1751,10 @@ function eventJson(e: Event, sessionId: string, waveId: string): json.Value {
   out.set("payloadDigest", e.payloadDigest)
   out.set("threadId", e.threadId)
   out.set("policyRevision", 1)
+  const payloads = e.post.payloads ?? []
+  if (payloads.length > 0) {
+    out.set("payloads", payloads)
+  }
   return out
 }
 
