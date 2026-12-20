@@ -294,15 +294,129 @@ function stores(t: schema.Tree, fn: int, locals: Map<int, Kind>, sites: int[], m
   }
 }
 
+function handed(t: schema.Tree, takes: Map<int, bool>, id: int, mut gone: int[]) {
+  if (id < 0 || t.nodes[id].tag != tag.CALL) {
+    return
+  }
+  const args = ast.tail(t, id, 1)
+  for (const arg of args) {
+    handed(t, takes, arg, gone)
+  }
+  const called = callee(t, id)
+  if (called < 0) {
+    return
+  }
+  const heads = params(t, called)
+  for (let i = 0; i < args.length && i < heads.length; i += 1) {
+    if (takes.has(heads[i]) && t.nodes[args[i]].tag == tag.NAME && t.nodes[args[i]].ref >= 0) {
+      gone.push(args[i])
+      gone.push(called)
+      gone.push(heads[i])
+    }
+  }
+}
+
+function given(t: schema.Tree, takes: Map<int, bool>, fn: int): int[] {
+  let gone: int[] = []
+  for (const stmt of t.nodes[t.nodes[fn].kids[3]].kids) {
+    const node = t.nodes[stmt]
+    if ((node.tag == tag.CALL_STMT || node.tag == tag.RETURN_STMT) && node.kids.length > 0) {
+      handed(t, takes, node.kids[0], gone)
+    } else if (node.tag == tag.CONST_DECL || node.tag == tag.LET_DECL || node.tag == tag.ASSIGN) {
+      handed(t, takes, node.kids[1], gone)
+    }
+  }
+  return gone
+}
+
+function body(t: schema.Tree, root: int): bool {
+  return t.nodes[root].tag == tag.FN && t.nodes[root].kids[3] >= 0 && bindings.moduleOf(t, root).startsWith("rt_")
+}
+
+function taking(t: schema.Tree): Map<int, bool> {
+  let takes: Map<int, bool> = new Map()
+  for (const root of t.roots) {
+    if (body(t, root) && named(t, root) == "rt_share.lose") {
+      takes.set(params(t, root)[1], true)
+    }
+  }
+  let moving = takes.size > 0
+  for (let round = 0; moving && round < 8; round += 1) {
+    moving = false
+    for (const root of t.roots) {
+      if (!body(t, root) || named(t, root) == "rt_share.lose") {
+        continue
+      }
+      const gone = given(t, takes, root)
+      if (gone.length == 0) {
+        continue
+      }
+      let sites: int[] = []
+      gather(t, t.nodes[root].kids[3], sites)
+      const kept = held(t, sites)
+      for (let k = 0; k < gone.length; k += 3) {
+        const decl = t.nodes[gone[k]].ref
+        if (t.nodes[decl].tag == tag.PARAM && !takes.has(decl) && !kept.has(decl)) {
+          takes.set(decl, true)
+          moving = true
+        }
+      }
+    }
+  }
+  return takes
+}
+
+function held(t: schema.Tree, sites: int[]): Map<int, bool> {
+  let kept: Map<int, bool> = new Map()
+  for (const site of sites) {
+    const called = t.nodes[site].tag == tag.CALL ? callee(t, site) : -1
+    if (called >= 0 && bindings.moduleOf(t, called) == "rt_share" && t.nodes[called].text != "lose") {
+      for (const arg of ast.tail(t, site, 1)) {
+        if (t.nodes[arg].tag == tag.NAME && t.nodes[arg].ref >= 0) {
+          kept.set(t.nodes[arg].ref, true)
+        }
+      }
+    }
+  }
+  return kept
+}
+
+function immortal(t: schema.Tree, decl: int): bool {
+  const init = ast.initializer(t, decl, -1)
+  return init >= 0 && t.nodes[init].tag == tag.CALL && t.nodes[t.nodes[init].kids[0]].tag == tag.NAME && t.nodes[t.nodes[init].kids[0]].text == "literal"
+}
+
+function gives(t: schema.Tree, takes: Map<int, bool>, fn: int, sites: int[], mut found: string[]) {
+  const gone = given(t, takes, fn)
+  const kept = held(t, sites)
+  let first: Map<int, int> = new Map()
+  for (let k = 0; k < gone.length; k += 3) {
+    const use = gone[k]
+    const decl = t.nodes[use].ref
+    const kind = t.nodes[decl].tag
+    if (kind != tag.PARAM && kind != tag.CONST_DECL || kept.has(decl) || immortal(t, decl)) {
+      continue
+    }
+    const before = first.get(decl)
+    if (before == null) {
+      first.set(decl, k)
+    } else {
+      found.push(diag.at(t, t.nodes[use].tok, `give ${t.nodes[use].text} up once: ${named(t, gone[before + 1])} loses its ${t.nodes[gone[before + 2]].text}, and it was given ${t.nodes[use].text} at ${diag.where(t, t.nodes[gone[before]].tok)}; drop this second one, or take a second hold first with rt_share.gain(${t.nodes[use].text})`))
+    }
+  }
+}
+
 function check(t: schema.Tree, mut b: schema.Table) {
   let found: string[] = []
+  const takes = taking(t)
   for (const root of t.roots) {
-    if (t.nodes[root].tag == tag.FN && t.nodes[root].kids[3] >= 0 && bindings.moduleOf(t, root).startsWith("rt_")) {
+    if (body(t, root)) {
       let sites: int[] = []
       gather(t, t.nodes[root].kids[3], sites)
       const locals = settle(t, root, sites)
       calls(t, root, locals, sites, found)
       stores(t, root, locals, sites, found)
+      gives(t, takes, root, sites, found)
     }
   }
   if (found.length > 0 && b.error == "") {
