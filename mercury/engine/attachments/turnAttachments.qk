@@ -299,7 +299,7 @@ function getAttachmentParts(request: dialog.Request, seat: string, input: string
     temporary = collected.filter(temporaryNotice)
     collected = collected.filter(each => !temporaryNotice(each))
   }
-  let parts: dialog.Part[] = []
+  let parts: dialog.Part[] = seat == "" ? sessionStart.takeSessionStartParts() : []
   for (const each of contextCapsule.foldAttachmentsIntoCapsule(collected, request.history, input)) {
     parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type, fields: each.fields })
   }
