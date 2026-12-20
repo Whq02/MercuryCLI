@@ -157,15 +157,26 @@ function filtered(h: int, entry: int): int {
 }
 
 function strayed(): int {
-  return stray(0, 0, 0)
+  return stray(0, 0, 0, 0)
 }
 
-function stray(code: number, address: int, where: int): int {
+function stray(code: number, address: int, where: int, owner: block): int {
+  restored(owner)
   const line = stackBytes(640)
   const size = housed(line, rt_fault.described(line, code, address, where), where)
   store8(line + size, 10)
   syscall(LWRITE, syscall(GET_STD_HANDLE, -12, 0, 0, 0, 0, 0), line, size + 1, 0, 0, 0)
   return quit(70)
+}
+
+function restored(owner: block) {
+  const state = owner == 0 ? 0 : load(owner + layout.SCREEN)
+  const saved = state == 0 ? 0 : load(state + 40)
+  if (saved != 0) {
+    const leave = load(state + 48)
+    bare(1, leave + layout.TEXT, load(leave + layout.LENGTH))
+    screen(0, saved, 2)
+  }
 }
 
 function housed(line: block, size: number, where: int): int {

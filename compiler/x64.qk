@@ -31,7 +31,7 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   if (target.slots > 0) { lazy(a, target) }
   x64call.direct(a, "rt_heap.begin")
   out(a, 0x1c78949)
-  if (callbackAbi.present(program)) { callbackAbi.xBind(a, target) }
+  if (callbackAbi.present(program) || target.system == "windows") { callbackAbi.xBind(a, target) }
   move(a, 0x189, RSP, HEAP, layout.FLOOR)
   out(a, 0x15741)
   rel(a, 0x1058d48, assembly.named(a, "rt_fault.caught"))
@@ -272,6 +272,8 @@ function fault(mut a: schema.Code, f: schema.Piece, target: schema.Target): bool
     out(a, 0x151088b)
     out(a, 0x12870ff)
     out(a, 0x11070ff)
+    rel(a, 0x11d8d4c, assembly.named(a, callbackAbi.ROOT))
+    out(a, 0x133ff41)
     x64call.direct(a, "rt_os.stray")
     out(a, 0x10b0f)
   } else {

@@ -105,7 +105,7 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
   }
   call(a, "rt_heap.begin")
   word(a, 0xaa0003fc)
-  if (callbackAbi.present(program)) { callbackAbi.armBind(a, target) }
+  if (callbackAbi.present(program) || target.system == "windows") { callbackAbi.armBind(a, target) }
   word(a, 0x910003e9)
   word(a, 0xf9000000 | (layout.FLOOR >> 3) << 10 | 28 << 5 | 9)
   word(a, 0xaa1c03e0)
@@ -1472,6 +1472,8 @@ function fault(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
     word(a, 0xd4200000)
   } else if (p.name == "rt_os.strayed" && p.argc == 0 && target.system == "windows") {
     for (const w of [0xf9400009, 0xf81f0fff, 0xd1400000 | (layout.STACK_LOW >> 12) << 10 | 31 << 5 | 28, 0xd1000000 | (layout.STACK_LOW & 0xfff) << 10 | 28 << 5 | 28, 0xb9400120, 0xf9401521, 0xf9400922]) { word(a, w) }
+    locate(a, assembly.named(a, callbackAbi.ROOT), 3)
+    word(a, 0xf9400063)
     call(a, "rt_os.stray")
     word(a, 0xd4200000)
   }

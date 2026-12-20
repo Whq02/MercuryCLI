@@ -141,7 +141,7 @@ function plan(program: schema.Program, direct: bool, writing: bool, debug: bool)
       runs.push(k)
     }
   }
-  let ends = [direct || debug ? FILE : NT + 280 + (callbackAbi.present(program) ? 40 : 0), FILE]
+  let ends = [direct || debug ? FILE : NT + 280 + 40, FILE]
   let out: int[] = []
   const iat = spot(ends, (lazy ? 16 : 8) * slots)
   const lookup = direct ? spot(ends, 8 * slots) : iat
