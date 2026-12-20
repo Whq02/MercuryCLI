@@ -450,13 +450,12 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         }
         if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, part.rowAt ?? turn.at, part.id, part.system ?? false)) {
           w.rows.push({ kind: "fold", text: part.text })
-          const asked = at == 0 && fold != null ? fold.asked ?? null : null
-          if (asked != null) {
-            userText(w, board, asked.text, false, asked.at)
-            turnReceipt.addCounts(tally, asked.counts)
-            w.previousPrompt = -1
-            w.baselineUnknown = true
-          } else if (at == 0 && fold != null) {
+          if (at == 0 && fold != null) {
+            const asked = fold.asked
+            if (asked != null) {
+              userText(w, board, asked.text, false, asked.at)
+              turnReceipt.addCounts(tally, asked.counts)
+            }
             w.previousPrompt = fold.after
           }
           break
