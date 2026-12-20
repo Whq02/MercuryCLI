@@ -36,7 +36,8 @@ function focusedOnRecord(rec: concourseRecord.ConcourseWorkerRecordV1): string u
     branchLabel: rec.branchName,
     modelKey: rec.modelKey,
     effort: rec.effort,
-    worktreePath: rec.worktreePath
+    worktreePath: rec.worktreePath,
+    permissionMode: rec.permissionMode
   }, queries.sessionOwnedByLiveWorker(sessionId) != null, clock.now())
   return title
 }
