@@ -39,9 +39,12 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     return said(shell.run(again))
   }
   if (checking) { return checked(runtime, host, watch) }
+  let timing = times.start(shell.env("QK_BUILD_TIMES") == "1")
   const paths = mercurySources.application()
   const given = contents(paths)
+  times.mark(timing, "inputs")
   const issue = sourceIssue(given, host)
+  times.mark(timing, "policy")
   if (issue != "") {
     screen.error(issue)
     return 1
@@ -49,12 +52,13 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   if (!stands(runtime, host)) {
     return 1
   }
+  times.mark(timing, "models")
   if (cross) {
-    return application(".mercury/bin/quicksilver", paths, given, runtime, host) ? 0 : 1
+    return application(".mercury/bin/quicksilver", paths, given, runtime, host, timing) ? 0 : 1
   }
   if (!ready) {
     const app = `.mercury/bin/quicksilver${end}`
-    if (!application(app, paths, given, runtime, host) || !languageServer(`.mercury/bin/quickls${end}`, runtime, host, quick)) {
+    if (!application(app, paths, given, runtime, host, timing) || !languageServer(`.mercury/bin/quickls${end}`, runtime, host, quick)) {
       return 1
     }
     folders("quicksilver/references")
@@ -987,19 +991,24 @@ function storeObject(cache: string, image: schema.Image, object: relink.ObjectFi
   files.write(cache + ".key", imageKey(image.words, object.base, checksum(data)))
 }
 
-function application(path: string, paths: string[], given: Map<string, string>, runtime: string, host: schema.Target): bool uses files, screen, clock fails NotFound | Denied {
+function application(path: string, paths: string[], given: Map<string, string>, runtime: string, host: schema.Target, started: times.Meter): bool uses files, screen, clock fails NotFound | Denied {
+  let timing = started
   const cache = ".mercury/application"
   const basis = key(host, runtime)
   const linked = relinked(cache, path, paths, given, basis, host, runtime) catch (issue: InvalidUnit) {
     screen.error(issue.message)
     return false
   }
+  times.mark(timing, "restore")
   if (linked != null && linked.image.error == "") {
     if (!written(path, linked.image)) { return false }
     files.write(cache + ".key", imageKey(linked.image.words, linked.base, linked.digest)) catch { return true }
+    times.mark(timing, "write")
+    times.report(timing)
     return true
   }
-  const built = build.program(paths, given, host, runtime, true, false, false, false, times.start(false))
+  const built = build.program(paths, given, host, runtime, true, false, false, false, timing)
+  timing = built.meter
   if (built.error != "") {
     screen.error(built.error)
     return false
@@ -1008,10 +1017,14 @@ function application(path: string, paths: string[], given: Map<string, string>, 
   if (origin == null) { return written(path, targets.build(built.program, host)) }
   let object = relink.empty(true, origin.stamp)
   const image = targets.assemble(built.program, host, object)
+  times.mark(timing, "emit")
   if (!written(path, image)) { return false }
+  times.mark(timing, "write")
   if (object.base > 0) {
     const data = archive(paths, given, basis, origin, object)
     storeObject(cache, image, object, data) catch { return true }
   }
+  times.mark(timing, "store")
+  times.report(timing)
   return true
 }
