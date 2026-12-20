@@ -119,7 +119,7 @@ function flags(lane: laneRoad.LaneRoad, id: string, model: string): string {
     words.push("noimage")
   }
   const replays = lane.replays
-  if ((lane.replay ?? false) || (replays != null && replays(id))) {
+  if ((lane.replay ?? false) || (replays != null && replays(id)) || kimiReplay.isKimiK3WireModel(id)) {
     words.push("replay")
   }
   if (lane.details == true) {
