@@ -236,11 +236,17 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   if (item.kind == "summarize" || (input?.mode == "prompt" && line.startsWith("/"))) {
     let chatting: chat.Chatting = { target, selector: live.selector, allowed: live.allowed, kept, status: 0, pending: null, effort: live.effort, prompted: [], sendId: item.id == "" ? null : item.id }
     chat.listen()
+    processSlashCommand.takeRefusal()
     const answer = item.kind == "summarize" ? compactCommand.call(item.instructions, chatting, item.fromMessageId) : submitLine.commanded(chatting, line)
     const said = wrap.plain(chat.listened().join("\n")).trim()
+    const refusal = processSlashCommand.takeRefusal()
     if (answer != "raw") {
-      runnerRows.commanded(item.kind == "summarize" ? "/compact" : line.split(" ")[0], said, clock.now())
-      runnerRows.settled(chatting.status == 0 ? "completed" : "failed", chatting.status == 0 ? null : project.outcomeError(said, "command"), clock.now(), crew.working())
+      runnerRows.commanded(item.kind == "summarize" ? "/compact" : line.split(" ")[0], refusal != "" ? "" : said, clock.now())
+      if (refusal != "") {
+        runnerRows.settled("refused", project.outcomeError(refusal, "command"), clock.now(), crew.working())
+      } else {
+        runnerRows.settled(chatting.status == 0 ? "completed" : "failed", chatting.status == 0 ? null : project.outcomeError(said, "command"), clock.now(), crew.working())
+      }
       runnerPorts.landed()
       runnerModel.applyHeld()
       commandQueue.holdQueuedWordsForTurnEnd(false)

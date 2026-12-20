@@ -6,7 +6,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
   }
   if (!chat.popup({ ...settingsPopup.request("imagesetup", ImageSetupDialog.IMAGE_SETUP_LINE, ImageSetupDialog.IMAGE_SETUP_HINT, ImageSetupDialog.IMAGE_SETUP_WIDTH, ImageSetupDialog.IMAGE_SETUP_ROWS), bodyOwnsEscape: true })) {
     chatting.status = 1
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
     return "done"
   }
   ImageSetupDialog.opened()

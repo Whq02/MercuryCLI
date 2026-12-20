@@ -327,7 +327,7 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
   SignInFlow.opened(asked != "" ? asked : loginFamilyRows.loginFamilyFocusFor(facts.defaultFamily ?? ""), views, bedrockLogin.bedrockKeyStoreLine(), moonshotAccounts.moonshotLoginRegion())
   if (!chat.popup({ ...settingsPopup.request("logins", "", "esc or click outside closes", 100, 29), bodyOwnsEscape: true })) {
     chatting.status = 1
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
   }
   return "done"
 }

@@ -31,6 +31,24 @@ function unavailableCommandLine(command: commands.Command): string {
   return `The /${commands.getCommandName(command)} command is an interactive surface \u{2014} it needs the foreground session and has no headless form.`
 }
 
+let refusal = ""
+
+door function refused(line: string) {
+  refusal = line
+}
+
+door function takeRefusal(): string {
+  const line = refusal
+  refusal = ""
+  return line
+}
+
+function refuseUnavailable(command: commands.Command) uses screen {
+  const line = unavailableCommandLine(command)
+  refused(line)
+  chat.note(line)
+}
+
 function stdoutWrapped(text: string): string {
   return factories.tagged(messageTags.LOCAL_COMMAND_STDOUT_TAG, text)
 }

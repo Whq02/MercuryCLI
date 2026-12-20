@@ -52,7 +52,11 @@ function popupLineNow(): string uses files, shell {
   return memoryCentreLayout.memoryPopupLine(filesCwd.getOriginalCwd(), filesPath.toTildePath(home))
 }
 
-function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random, network {
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random, network {
+  if (!chat.screened()) {
+    processSlashCommand.refuseUnavailable(command)
+    return "done"
+  }
   const trimmed = args.trim()
   if (trimmed == "stats") {
     return processSlashCommand.closed("memory", args, statsReply(), "system", false, chatting)

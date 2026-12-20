@@ -7,7 +7,7 @@ function call(command: commands.Command, mut chatting: chat.Chatting): processSl
   LlmHostDialog.begin({ reading: cloudWords.READING, ended: cloudWords.OPENING, searching: cloudWords.SEARCHING, refresh: cloudWords.REFRESH })
   if (!chat.popup({ ...settingsPopup.request("cloud", cloudWords.OPENING, cloudWords.HINT, 1000, 33), bodyOwnsEscape: true })) {
     chatting.status = 1
-    chat.note(processSlashCommand.unavailableCommandLine(command))
+    processSlashCommand.refuseUnavailable(command)
     return "done"
   }
   started()
