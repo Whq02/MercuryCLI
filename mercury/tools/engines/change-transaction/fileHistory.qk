@@ -346,6 +346,23 @@ function driftedSinceLastTouch(seat: string, filePath: string, current: string) 
   return true
 }
 
+type RestorePair = { path: string, current: string | null, planned: string | null, error: string }
+
+function readPair(path: string, store: string, target: FileHistoryBackup | null): RestorePair uses files {
+  if (target == null) return { path, current: null, planned: null, error: "" }
+  let current: string | null = null
+  try {
+    current = files.read(path)
+  } catch (e: files.NotFound) {
+    current = null
+  } catch (e: files.Denied) {
+    return { path, current: null, planned: null, error: `EACCES: permission denied, open '${e.path}'` }
+  }
+  const name = target.backupFileName
+  const planned = name == null ? null : readOrNull(`${store}/${name}`)
+  return { path, current, planned, error: "" }
+}
+
 function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreResult uses files, shell, clock, random fails RestoreThrew {
   const state = fileHistoryState()
   let backupsOf: Map<string, FileHistoryBackup> | null = null
@@ -385,51 +402,55 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
   let missing: string[] = []
   let insertions = 0
   let deletions = 0
-  for (const key of keys) {
-    const filePath = maybeExpandFilePath(key)
-    const target = resolveTargetBackup(state, backupsOf, key)
-    if (target == null) {
-      missing.push(key)
-      continue
+  for (let start = 0; start < keys.length; start += changeSetContracts.CHANGESET_MAX_FILES) {
+    const end = min(start + changeSetContracts.CHANGESET_MAX_FILES, keys.length)
+    let batch: Job<RestorePair>[] = []
+    let wanted: (FileHistoryBackup | null)[] = []
+    for (let i = start; i < end; i += 1) {
+      const target = resolveTargetBackup(state, backupsOf, keys[i])
+      wanted.push(target)
+      batch.push(spawn readPair(maybeExpandFilePath(keys[i]), store, target))
     }
-    let current: string | null = null
-    try {
-      current = files.read(filePath)
-    } catch (e: files.NotFound) {
-      current = null
-    } catch (e: files.Denied) {
-      return restoreRefused("restore-failed", [key], `${key}: EACCES: permission denied, open '${e.path}' \u{2014} nothing was restored`)
-    }
-    if (opts.undo && undo != null && (undo.restoredDigests.get(key) ?? "") != (current == null ? "" : hash.sha256Hex(current))) {
-      drifted.push(key)
-      continue
-    }
-    let planned: string | null = null
-    const name = target.backupFileName
-    if (name != null) {
-      planned = readOrNull(`${store}/${name}`)
-      if (planned == null || (target.sourceSize != null && target.sourceSize != planned.length)) {
+    for (let i = 0; i < batch.length; i += 1) {
+      const key = keys[start + i]
+      const pair = await batch[i] catch (e: Fault) {
+        return restoreRefused("restore-failed", [key], `${key}: ${e.what} at ${e.at} — nothing was restored`)
+      }
+      if (pair.error != "") return restoreRefused("restore-failed", [key], `${key}: ${pair.error} — nothing was restored`)
+      const target = wanted[i]
+      if (target == null) {
         missing.push(key)
         continue
       }
+      const filePath = pair.path
+      const current = pair.current
+      const planned = pair.planned
+      if (opts.undo && undo != null && (undo.restoredDigests.get(key) ?? "") != (current == null ? "" : hash.sha256Hex(current))) {
+        drifted.push(key)
+        continue
+      }
+      if (target.backupFileName != null && (planned == null || (target.sourceSize != null && target.sourceSize != planned.length))) {
+        missing.push(key)
+        continue
+      }
+      if (current == null && planned == null) {
+        continue
+      }
+      if (current != null && planned != null && current == planned) {
+        continue
+      }
+      if (current != null && driftedSinceLastTouch(opts.seat, filePath, current)) {
+        drifted.push(key)
+        continue
+      }
+      const originalBytes = current ?? ""
+      const plannedBytes = planned ?? ""
+      if (!opts.dryRun) targets.push({ canonicalPath: filePath, originalDigest: hash.sha256Hex(originalBytes), plannedDigest: hash.sha256Hex(plannedBytes), originalBytes, plannedBytes, kind: current == null ? "create" : planned == null ? "delete" : "write" })
+      changed.push(key)
+      const counts = lineDiffCounts(key, originalBytes, plannedBytes)
+      insertions += counts[0]
+      deletions += counts[1]
     }
-    if (current == null && planned == null) {
-      continue
-    }
-    if (current != null && planned != null && current == planned) {
-      continue
-    }
-    if (current != null && driftedSinceLastTouch(opts.seat, filePath, current)) {
-      drifted.push(key)
-      continue
-    }
-    const originalBytes = current ?? ""
-    const plannedBytes = planned ?? ""
-    if (!opts.dryRun) targets.push({ canonicalPath: filePath, originalDigest: hash.sha256Hex(originalBytes), plannedDigest: hash.sha256Hex(plannedBytes), originalBytes, plannedBytes, kind: current == null ? "create" : planned == null ? "delete" : "write" })
-    changed.push(key)
-    const counts = lineDiffCounts(key, originalBytes, plannedBytes)
-    insertions += counts[0]
-    deletions += counts[1]
   }
   if (drifted.length > 0) {
     return restoreRefused("drift", drifted, `${listPaths(drifted)} changed outside this session since its last edit — nothing was restored; reconcile it, then /rewind again`)
