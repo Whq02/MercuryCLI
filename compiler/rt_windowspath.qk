@@ -744,7 +744,11 @@ function guarded(h: int): int {
     n += 1
   }
   n = remembered(h, out, n, load(h + rt_secrets.STORE))
-  n = remembered(h, out, n, rt_winstore.root(h))
+  const home = rt_winstore.root(h)
+  n = remembered(h, out, n, home)
+  if (home > 0) {
+    rt_share.lose(h, home)
+  }
   store(out, n)
   return out
 }

@@ -83,7 +83,7 @@ function local(t: schema.Tree, id: int): int {
 }
 
 function base(t: schema.Tree, id: int): int {
-  if (id >= 0 && t.nodes[id].tag == tag.BINARY && (t.nodes[id].text == "+" || t.nodes[id].text == "-")) {
+  if (id >= 0 && (t.nodes[id].tag == tag.BINARY || t.nodes[id].tag == tag.UNARY) && (t.nodes[id].text == "+" || t.nodes[id].text == "-")) {
     return base(t, t.nodes[id].kids[0])
   }
   return local(t, id)
@@ -190,7 +190,7 @@ function given(t: schema.Tree, mut w: Walk, value: int) {
     return
   }
   const kind = t.nodes[value].tag
-  if (kind == tag.NAME || kind == tag.BINARY) {
+  if (kind == tag.NAME || kind == tag.BINARY || kind == tag.UNARY) {
     hand(w, base(t, value))
     return
   }
