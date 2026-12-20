@@ -5,9 +5,6 @@ const DECOR_TICK_MS = 320
 const ATTENTION_PERIOD = 1800
 const ATTENTION_TICK_MS = 160
 const ATTENTION_BUCKETS = 5
-const READY_PERIOD = 3400
-const READY_TICK_MS = 160
-const READY_BUCKETS = 4
 const TWINKLE_CYCLE = 9200
 const TWINKLE_MS = 340
 const TWINKLE_TICK_MS = DECOR_TICK_MS
@@ -40,10 +37,6 @@ function wave(time: int, period: int): float {
   const phase = ((time % period) + period) % period
   const half = phase * 2 <= period ? phase : period - phase
   return (1.0 - cosine(2.0 * PI * half / period)) / 2.0
-}
-
-function readyBucket(time: int): int {
-  return Math.round(wave(time, READY_PERIOD) * READY_BUCKETS)
 }
 
 function twinkleBright(time: int): bool {

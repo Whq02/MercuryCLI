@@ -229,11 +229,6 @@ function shellCompleted(c: useComposerState.Composer, input: string, at: int, it
   return { ...c, typeahead: useTypeahead.shellPublished(input, items) }
 }
 
-function breathing(state: AppStateStore.AppState): bool {
-  const c = state.composer
-  return c.mode == "prompt" && !state.busy && c.input.text == "" && !state.motion.reducedMotionSetting && motionGovernor.idleMotionLevel(state.motion, "glyphs", state.pointer.focused) != "off"
-}
-
 function emptyPlainPrompt(c: useComposerState.Composer): bool {
   return c.input.text == "" && c.input.at == 0 && c.mode == "prompt" && !c.help && !c.search.searching
 }
