@@ -8,7 +8,6 @@ const ROUTER = "auto"
 const TOLD_CEILING = 64
 const ASKED = "asked "
 const ANSWERED = ", answered "
-const GAP = "   "
 const BLOCKED = " blocked this turn"
 
 type Departure = { asked: string, served: string, blocked: bool, words: string }
@@ -53,7 +52,7 @@ function named(id: string): string {
 
 function line(d: Departure, key: string): string {
   const asked = named(d.asked)
-  const out = key == "" ? "" : `${GAP}${key} picks another model`
+  const out = key == "" ? "" : `${itemGap.GAP}${key} picks another model`
   if (d.blocked) {
     return `${asked}${BLOCKED}${d.words == "" ? "" : `: ${d.words}`}${out}`
   }
