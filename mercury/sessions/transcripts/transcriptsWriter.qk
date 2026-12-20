@@ -629,6 +629,15 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       const entry = transcriptMessages.metaEntry(notice, note.at, note.content, "", null)
       out.push(encoded(tail, entry, now))
       tail.parent = notice.parent
+    case "notices":
+      let noticed = chainOf(tail, now)
+      let rows = transcriptMessages.entriesOfTurn(noticed, { role: "user", parts: note.parts, at: note.at })
+      for (let i = 0; i < rows.length; i += 1) {
+        rows[i].set("isVirtual", true)
+        out.push(encoded(tail, rows[i], now))
+      }
+      tail.parent = noticed.parent
+      tail.source = noticed.source
     case "command":
       let chain = chainOf(tail, now)
       for (const entry of transcriptMessages.commandEntries(chain, note.at, note.echo, note.echoed, note.said, note.answered, note.caveat, note.asWritten, note.id, note.virtual ?? false)) {

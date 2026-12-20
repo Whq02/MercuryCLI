@@ -22,7 +22,12 @@ function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null
   if (runnerRows.noticesAwaitOperator() && !live.inputClosed) {
     return null
   }
-  const pending = commandQueue.getCommandQueue().filter(cmd => cmd.value.kind == "notice" && cmd.agentId == null && cmd.origin != "outside-report")
+  const listed = commandQueue.getCommandQueue().filter(cmd => cmd.value.kind == "notice" && cmd.agentId == null && cmd.origin != "outside-report")
+  const hosted = listed.filter(cmd => commandQueue.isHostNotice(cmd))
+  if (hosted.length > 0) {
+    keepHostNotices(hosted, now)
+  }
+  const pending = listed.filter(cmd => !commandQueue.isHostNotice(cmd))
   if (pending.length == 0 && crew.pendingNotes().length == 0 && !shellTaskState.waitingFor("") && !boardStore.leadWakeDue()) {
     settleAt = 0
     return null
@@ -45,6 +50,22 @@ function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null
   if (parts.length == 0) return null
   queueRows()
   return { id: "", kind: "notification", notices, parts, priority: "", at: now }
+}
+
+function keepHostNotices(notices: commandQueue.QueuedCommand[], now: int) uses files, shell, screen, clock, random {
+  commandQueue.remove(notices, now)
+  const record = runnerPorts.state().record
+  if (record != "") {
+    let parts: dialog.Part[] = []
+    for (const note of notices) {
+      parts = parts.concat(attachmentDrain.wakingParts(note, now))
+    }
+    let out: string[] = [`{"kind":"notices","at":${now},"parts":[`]
+    transcriptsWriter.parts(parts, out)
+    out.push("]}")
+    transcriptsWriter.keep(record, out.join(""))
+  }
+  queueRows()
 }
 
 function drive(p: int): int uses files, shell, screen, network, clock, random, secrets, memory {
