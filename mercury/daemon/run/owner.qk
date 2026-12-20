@@ -31,9 +31,9 @@ function cutTurn(runnerId: string, stopped: string) uses files, shell, screen, c
   }
 }
 
-function stopWhatNoWindowHolds(by: string, left: concourseWindowHold.OpenWindow | null, everything: bool, gone: int | null, showing: string, holder: turnCut.HolderThatLeft) uses files, shell, screen, network, clock, random, secrets {
+function stopWhatNoWindowHolds(by: string, left: concourseWindowHold.OpenWindow | null, everything: bool, gone: int | null, showing: string, holder: turnCut.HolderThatLeft, only: string[] | null) uses files, shell, screen, network, clock, random, secrets {
   let shorts: string[] = []
-  for (const rec of whatNoWindowHolds(left, everything, gone, showing)) {
+  for (const rec of whatNoWindowHolds(left, everything, gone, showing).filter(rec => only == null || only.includes(rec.sessionId))) {
     const work = concourseWindowHold.workOfASessionNow(rec, SESSIONS_SAY_WHAT_RUNS_WITHIN_MS)
     const parked = park.parkConcourseSession(rec.sessionId, by, work == "nothing" ? null : holder.stopped, true)
     if (parked.outcome != "draining") {
@@ -56,7 +56,11 @@ function settleAfterAWindow(gone: int | null, signal: string, by: string, showin
   const left = concourseWindowHold.recordedWindow(gone)
   const windows = concourseWindowHold.openWindows(gone)
   warmRunner.retireWarmRunnersWhere(workspace => (left == null || concourseWindowHold.aWindowIsOn(workspace, [left])) && !concourseWindowHold.aWindowIsOn(workspace, windows), "no window is open on its folder")
-  stopWhatNoWindowHolds(by, concourseWindowHold.recordedWindow(gone), false, gone, showing, turnCut.WINDOW_CLOSED)
+  stopWhatNoWindowHolds(by, concourseWindowHold.recordedWindow(gone), false, gone, showing, turnCut.WINDOW_CLOSED, null)
+  settleTheDaemon(gone, signal, by, showing, turnCut.WINDOW_CLOSED)
+}
+
+function settleTheDaemon(gone: int | null, signal: string, by: string, showing: string, holder: turnCut.HolderThatLeft) uses files, shell, screen, network, clock, random, secrets {
   if (daemonRunState.isShuttingDown()) {
     return
   }
@@ -66,7 +70,10 @@ function settleAfterAWindow(gone: int | null, signal: string, by: string, showin
   }
   const open = concourseWindowHold.openWindows(gone)
   if (open.length == 0) {
-    stopWhatNoWindowHolds(by, null, true, gone, showing, turnCut.WINDOW_CLOSED)
+    stopWhatNoWindowHolds(by, null, true, gone, showing, holder, null)
+  }
+  if (daemonRunState.isShuttingDown()) {
+    return
   }
   const next = concourseFocus.nextLiveCockpitOwner(gone) ?? open.at(0)?.pid
   if (next != null) {
@@ -130,7 +137,8 @@ function titled(rec: concourseRecord.ConcourseWorkerRecordV1): string uses files
 }
 
 function thePhoneLetGo(why: string, sessions: string[]): hold.Settled uses files, shell, screen, network, clock, random, secrets {
-  const by = `daemon:phone-${why}`
+  const signal = `phone-${why}`
+  const by = `daemon:${signal}`
   const held = whatNoWindowHolds(null, true, null, "").filter(rec => sessions.includes(rec.sessionId))
   if (why == "idle") {
     for (const rec of held) {
@@ -148,10 +156,10 @@ function thePhoneLetGo(why: string, sessions: string[]): hold.Settled uses files
       unanswered.push(titled(rec))
     }
   }
-  stopWhatNoWindowHolds(by, null, true, null, "", why == "unpaired" ? turnCut.PHONE_UNPAIRED : turnCut.PHONE_DOOR_CLOSED)
-  if (!daemonRunState.isShuttingDown() && !daemonRunState.facts().persist && concourseWindowHold.openWindows(null).length == 0 && !phoneDoor.keepsTheDaemon()) {
-    daemonLogStamp.say(`[daemon] no window is open (phone-${why}) \u{2014} every session is parked and the daemon leaves`)
-    daemonRunState.askToLeave(`phone-${why}`, shell.here())
+  const holder = why == "unpaired" ? turnCut.PHONE_UNPAIRED : turnCut.PHONE_DOOR_CLOSED
+  stopWhatNoWindowHolds(by, null, true, null, "", holder, sessions)
+  if (daemonRunState.planeServedByOther() == null) {
+    settleTheDaemon(null, signal, by, "", holder)
   }
   return { stopped, unanswered }
 }
