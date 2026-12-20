@@ -12,6 +12,7 @@ failure NoShell { message: string }
 
 const SHELL_FALLBACK_DIRECTORIES = ["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"]
 const START_PROBE_TIMEOUT_MS = 5000
+const VERSION_ANSWER_LIMIT = 1024 * 1024
 
 const NO_SHELL_MESSAGE = "No shell found. Mercury runs commands in the bash it ships, then in the system bash, and neither starts here; reinstall Mercury or install bash, then restart Mercury."
 
@@ -134,6 +135,10 @@ function startedBashVersion(path: string): string | null uses files, shell {
       noAnswer(path, "it could not be started")
       return null
     }
+  }
+  if (asked.stdout.length > VERSION_ANSWER_LIMIT) {
+    noAnswer(path, "it printed more than 1 MiB")
+    return null
   }
   const version = asked.stdout.trim()
   if (asked.code == 0 && versionShaped(version)) {
