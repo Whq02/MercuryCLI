@@ -374,6 +374,9 @@ function admit(h: int, block: int, kept: int, root: int): int {
 function shelter(h: int, block: int, kept: int) {
   const dir = vault(h)
   const store = dir <= 0 ? MISSING : rooted(h, block, dir + layout.TEXT)
+  if (dir > 0) {
+    rt_share.lose(h, dir)
+  }
   if (store >= 0) {
     rt_list.push(h, load(kept + MARKS), serial(block))
     rt_list.push(h, load(kept + MARKS), index(block))
@@ -388,7 +391,7 @@ function spelt(a: int, b: int): bool {
 
 function vault(h: int): int {
   const named = load(h + rt_secrets.STORE)
-  return named == 0 ? rt_winstore.root(h) : named
+  return named == 0 ? rt_winstore.root(h) : rt_share.gain(named)
 }
 
 function outside(h: int, block: int, fd: int): bool {
@@ -398,6 +401,9 @@ function outside(h: int, block: int, fd: int): bool {
   }
   const dir = vault(h)
   const store = dir <= 0 ? MISSING : rooted(h, block, dir + layout.TEXT)
+  if (dir > 0) {
+    rt_share.lose(h, dir)
+  }
   if (store == MISSING || store == NOT_FOLDER) {
     return true
   }
@@ -738,7 +744,11 @@ function guarded(h: int): int {
     n += 1
   }
   n = remembered(h, out, n, load(h + rt_secrets.STORE))
-  n = remembered(h, out, n, rt_winstore.root(h))
+  const home = rt_winstore.root(h)
+  n = remembered(h, out, n, home)
+  if (home > 0) {
+    rt_share.lose(h, home)
+  }
   store(out, n)
   return out
 }
@@ -923,5 +933,12 @@ function appendIn(h: int, root: int, relative: int, text: int): int {
   if (old < 0 && old != MISSING) {
     return old
   }
-  return writeIn(h, root, relative, old < 0 ? text : rt_text.join(h, old, text), false)
+  if (old < 0) {
+    return writeIn(h, root, relative, text, false)
+  }
+  const whole = rt_text.join(h, old, text)
+  rt_share.lose(h, old)
+  const written = writeIn(h, root, relative, whole, false)
+  rt_share.lose(h, whole)
+  return written
 }

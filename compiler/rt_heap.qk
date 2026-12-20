@@ -461,6 +461,10 @@ function finish(h: int): int {
   return rt_os.unreserve(h, BIG)
 }
 
+function lent(ptr: int): int {
+  return ptr
+}
+
 function freed(h: int, ptr: int, value: int): int {
   free(h, ptr)
   return value

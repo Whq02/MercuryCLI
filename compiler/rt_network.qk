@@ -176,7 +176,13 @@ function connectBy(h: int, host: int, port: int, limit: int, deadline: int, slot
   }
   const other = rt_heap.alloc(h, 48)
   const fd = start(h, host, port, deadline, other)
-  return choose(h, fd, other, port, deadline, limit)
+  const chosen = choose(h, fd, other, port, deadline, limit)
+  const query = load(other + 40)
+  if (query != 0) {
+    rt_heap.free(h, load(query + 8))
+    rt_heap.free(h, query)
+  }
+  return rt_heap.freed(h, other, chosen)
 }
 
 function idle(h: int, fd: int): bool {
@@ -293,6 +299,7 @@ function listen(h: int, host: int, port: int): int {
 function extra(h: int): int {
   const named = rt_os.variable(h, literal("NODE_EXTRA_CA_CERTS"))
   const text = named == 0 ? -1 : rt_files.raw(h, named)
+  rt_share.lose(h, named)
   return text < 0 ? rt_text.make(h, 0) : text
 }
 

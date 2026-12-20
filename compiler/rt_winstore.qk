@@ -55,7 +55,7 @@ function root(h: int): int {
   store(tail + layout.TEXT, 0x69736b636975515c)
   store(tail + layout.TEXT + 8, 0x6365535c7265766c)
   store(tail + layout.TEXT + 16, 0x73746572)
-  return rt_text.join(h, base, tail)
+  return rt_text.joined(h, base, tail)
 }
 
 function listed(h: int, wide: int): bool {

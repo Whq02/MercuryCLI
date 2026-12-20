@@ -90,7 +90,7 @@ function kernel(h: int): int {
   const dot = literal(".")
   const major = rt_num.text(h, load(0x7ffe026c) & 0xffffffff)
   const minor = rt_num.text(h, load(0x7ffe0270) & 0xffffffff)
-  return rt_text.join(h, rt_text.join(h, major, dot), rt_text.join(h, rt_text.join(h, minor, dot), rt_num.text(h, load(0x7ffe0260) & 0xffffffff)))
+  return rt_text.joined(h, rt_text.joined(h, major, dot), rt_text.joined(h, rt_text.joined(h, minor, dot), rt_num.text(h, load(0x7ffe0260) & 0xffffffff)))
 }
 
 function available(h: int): int {
@@ -314,7 +314,13 @@ function args(h: int, count: int, vector: int): int {
     store(utf8 + 8 * n, narrow(h, out + 2 * start))
     n += 1
   }
-  return args(h, n, utf8)
+  rt_heap.free(h, out)
+  const listed = args(h, n, utf8)
+  for (let i = 1; i < n; i += 1) {
+    rt_heap.free(h, load(utf8 + 8 * i))
+  }
+  rt_heap.free(h, utf8)
+  return listed
 }
 
 function unit(wide: int, at: int): int {
@@ -854,7 +860,9 @@ function add(h: int, pool: int, cert: int, cell: int): bool {
     bad = bad | value >> 8
     store8(bytes + i, value)
   }
-  return bad == 0 && (syscall(CERT_ADD_ENCODED, pool, 0x10001, bytes, size, 4, cell) & 0xffffffff) != 0
+  const added = bad == 0 && (syscall(CERT_ADD_ENCODED, pool, 0x10001, bytes, size, 4, cell) & 0xffffffff) != 0
+  rt_heap.free(h, bytes)
+  return added
 }
 
 function chained(cells: int, leaf: int, pool: int): int {
@@ -980,12 +988,16 @@ function start(h: int, command: int, env: int, boxed: int, folder: int): int {
   const parts = boxed >> 48 & 0x7fff
   const given = parts > 0 ? 0 : order(h, command, units)
   const shelter = confined == 0 ? 0 : temp(h)
-  const vars = env == 0 ? 0 : rt_args.block(h, env, app, size, confined == 0 ? variable(h, literal("TEMP")) : shelter, given)
+  const temp = env == 0 || confined != 0 ? 0 : variable(h, literal("TEMP"))
+  const vars = env == 0 ? 0 : rt_args.block(h, env, app, size, confined == 0 ? temp : shelter, given)
+  rt_share.lose(h, temp)
   if (vars < 0) {
+    rt_share.lose(h, shelter)
     return rt_args.cleared(h, given, vars)
   }
   const line = parts > 0 ? spelled(h, command, parts) : outer(h, app, size)
   if (line == 0) {
+    rt_share.lose(h, shelter)
     return launched(h, given, vars, line, -22)
   }
   store(app + 2 * size, 0x64006d0063005c)
@@ -993,6 +1005,7 @@ function start(h: int, command: int, env: int, boxed: int, folder: int): int {
   store(app + 2 * size + 16, 0)
   const token = confined == 0 ? 0 : confine(h)
   if (token < 0) {
+    rt_share.lose(h, shelter)
     return launched(h, given, vars, line, token)
   }
   const before = shelter == 0 ? 0 : variable(h, literal("TEMP"))
@@ -1000,6 +1013,7 @@ function start(h: int, command: int, env: int, boxed: int, folder: int): int {
   if (shelter != 0) {
     point(h, shelter, shelter)
   }
+  rt_share.lose(h, shelter)
   const prior = given != 0 && vars == 0 ? variable(h, literal("QUICKSILVER_COMMAND")) : 0
   if (given != 0 && vars == 0) {
     syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), given, 0, 0, 0, 0)
@@ -1049,9 +1063,12 @@ function start(h: int, command: int, env: int, boxed: int, folder: int): int {
   if (shelter != 0) {
     point(h, before, after)
   }
+  rt_share.lose(h, before)
+  rt_share.lose(h, after)
   if (given != 0 && vars == 0) {
     syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), prior == 0 ? 0 : widen(h, prior + layout.TEXT), 0, 0, 0, 0)
   }
+  rt_share.lose(h, prior)
   launched(h, given, vars, line, 0)
   if (token != 0) {
     close(token)
@@ -1158,6 +1175,14 @@ function outer(h: int, system: int, size: int): int {
 function confine(h: int): int {
   const given = load(h + rt_secrets.STORE)
   const home = rt_winstore.root(h)
+  const done = fenced(h, given, home)
+  if (home > 0) {
+    rt_share.lose(h, home)
+  }
+  return done
+}
+
+function fenced(h: int, given: int, home: int): int {
   if (shared(h, given) || shared(h, home)) {
     return -31
   }
@@ -1201,8 +1226,9 @@ function shared(h: int, folder: int): bool {
   const info = stackBytes(56)
   let name = entry(folder + layout.TEXT, state)
   while (name > 0) {
-    const path = rt_text.join(h, rt_text.join(h, folder, literal("\\")), rt_text.from(h, name, rt_bytes.strlen(name)))
+    const path = rt_text.joined(h, rt_text.join(h, folder, literal("\\")), rt_text.from(h, name, rt_bytes.strlen(name)))
     const wide = pathName(h, path + layout.TEXT)
+    rt_share.lose(h, path)
     const fd = wide == 0 ? -1 : syscall(CREATE_WIDE_FILE, wide, 0, 7, 0, 3, 0x2200000, 0)
     const links = fd == -1 || (syscall(GET_FILE_INFORMATION, fd, info, 0, 0, 0, 0) & 0xffffffff) == 0 ? 1 : load(info + 40) & 0xffffffff
     if (fd != -1) {
@@ -1253,13 +1279,16 @@ function temp(h: int): int {
   if (base == 0) {
     return 0
   }
-  const folder = rt_text.join(h, base, literal("\\quicksilver-low"))
+  const folder = rt_text.joined(h, base, literal("\\quicksilver-low"))
   const wide = pathName(h, folder + layout.TEXT)
-  if (wide == 0) {
+  if (wide != 0) {
+    syscall(CREATE_DIRECTORY, wide, 0, 0, 0, 0, 0)
+  }
+  if (wide == 0 || label(h, folder, LOW, 1) != 0) {
+    rt_share.lose(h, folder)
     return 0
   }
-  syscall(CREATE_DIRECTORY, wide, 0, 0, 0, 0, 0)
-  return label(h, folder, LOW, 1) == 0 ? folder : 0
+  return folder
 }
 
 function point(h: int, temp: int, tmp: int) {
@@ -1707,6 +1736,7 @@ function realpath(h: int, path: int): int {
   }
   const bytes = narrow(h, wide + (share ? 12 : long ? 8 : 0))
   const named = rt_text.from(h, bytes, rt_bytes.strlen(bytes))
+  rt_heap.free(h, bytes)
   return named
 }
 
@@ -1732,6 +1762,7 @@ function readlink(h: int, path: int): int {
   store(data + 8 + length, 0)
   const bytes = narrow(h, data + 8)
   const named = rt_text.from(h, bytes, rt_bytes.strlen(bytes))
+  rt_heap.free(h, bytes)
   return named
 }
 
@@ -1994,7 +2025,7 @@ function guard(h: int, saved: int, leave: int): int {
     store(cell + at, 0)
   }
   if (length == 0 || length >= 32768 || (syscall(CREATE_PIPE, cell, cell + 8, 0, 0, 0, 0) & 0xffffffff) == 0) {
-    return 0
+    return rt_heap.freed(h, told, 0)
   }
   store(cell + 16, 104)
   store(cell + 72, 0x100 << 32)
@@ -2209,6 +2240,7 @@ function scheduler(h: int, startRunner: int): int {
     store8(name + size + i * 2 + 1, load8(digits + (byte & 15)))
   }
   const key = widen(h, name)
+  rt_heap.free(h, name)
   if (key == 0) {
     return -1
   }
@@ -2506,21 +2538,24 @@ function detachedStreams(h: int, cell: int, log: int): int {
   syscall(ATTRIBUTE_LIST, 0, 1, 0, cell + 136, 0, 0)
   const list = rt_heap.alloc(h, load(cell + 136) + 16)
   let failed = done(syscall(ATTRIBUTE_LIST, list, 1, 0, cell + 136, 0, 0))
-  if (failed == 0) {
+  if (failed != 0) {
+    rt_heap.free(h, list)
+  } else {
     store(cell + 104, list)
     failed = done(syscall(SET_HANDLE_INFORMATION, input, 1, 1, 0, 0, 0))
     if (failed == 0) { failed = done(syscall(SET_HANDLE_INFORMATION, output, 1, 1, 0, 0, 0)) }
     if (failed == 0) { failed = done(syscall(SET_ATTRIBUTE, list, 0, 0x20002, cell + 80, 16, 0, 0)) }
   }
   if (failed != 0) {
-    closeDetachedStreams(cell)
+    closeDetachedStreams(h, cell)
   }
   return failed
 }
 
-function closeDetachedStreams(cell: int) {
+function closeDetachedStreams(h: int, cell: int) {
   if (load(cell + 104) != 0) {
     syscall(DELETE_ATTRIBUTES, load(cell + 104), 0, 0, 0, 0, 0)
+    rt_heap.free(h, load(cell + 104))
   }
   close(load(cell + 80))
   close(load(cell + 88))
@@ -2537,7 +2572,9 @@ function detach(h: int, command: int, env: int, parts: int, folder: int, log: in
     return size == 0 ? failure() : -206
   }
   const given = parts > 0 ? 0 : order(h, command, units)
-  const vars = env == 0 ? 0 : rt_args.block(h, env, app, size, variable(h, literal("TEMP")), given)
+  const temp = env == 0 ? 0 : variable(h, literal("TEMP"))
+  const vars = env == 0 ? 0 : rt_args.block(h, env, app, size, temp, given)
+  rt_share.lose(h, temp)
   if (vars < 0) {
     return rt_args.cleared(h, given, vars)
   }
@@ -2569,8 +2606,9 @@ function detach(h: int, command: int, env: int, parts: int, folder: int, log: in
   if (given != 0 && vars == 0) {
     syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), prior == 0 ? 0 : widen(h, prior + layout.TEXT), 0, 0, 0, 0)
   }
+  rt_share.lose(h, prior)
   launched(h, given, vars, line, 0)
-  if (log != 0) { closeDetachedStreams(cell) }
+  if (log != 0) { closeDetachedStreams(h, cell) }
   if (failed != 0) {
     return failed
   }

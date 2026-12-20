@@ -591,6 +591,7 @@ function restore(h: int, j: int, frame: int): int {
   const source = load(frame + 16)
   const name = due(h, frame + 24, edge(frame), source == TYPED ? NOTHING : TEXT)
   const value = name == 0 ? 0 : source == STORED ? rt_secrets.get(h, name) : source == INHERITED ? rt_secrets.env(h, name) : 0
+  rt_share.lose(h, name)
   if (value <= 0) {
     store(j + MISSING, 1)
   }
