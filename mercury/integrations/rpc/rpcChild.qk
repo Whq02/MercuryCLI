@@ -53,12 +53,31 @@ function send(mut c: Channel, body: string): bool uses shell, network {
   }
 }
 
-function pump(mut c: Channel, limitMs: int): Pumped uses shell, network {
+type Overdue = { until: int }
+
+function pump(mut c: Channel, limitMs: int, until: int): Pumped uses shell, network, clock fails Overdue {
   let out: Pumped = { frames: frames(c), stderr: "", stdout: "" }
   if (out.frames.length > 0 || c.ended) {
     return out
   }
-  const wait = limitMs < 1 ? 1 : limitMs
+  const left = until - clock.now()
+  if (left <= 0) {
+    fail Overdue { until }
+  }
+  take(c, out, limitMs < 1 ? 1 : limitMs < left ? limitMs : left)
+  out.frames = frames(c)
+  return out
+}
+
+function alive(mut c: Channel): bool uses shell, network {
+  if (!c.ended) {
+    let out: Pumped = { frames: [], stderr: "", stdout: "" }
+    take(c, out, 1)
+  }
+  return !c.ended
+}
+
+function take(mut c: Channel, mut out: Pumped, wait: int) uses shell, network {
   if (c.fd >= 0) {
     try {
       const got = network.receive(c.fd, READ, wait)
@@ -89,8 +108,6 @@ function pump(mut c: Channel, limitMs: int): Pumped uses shell, network {
       end(c, -1, "")
     }
   }
-  out.frames = frames(c)
-  return out
 }
 
 function unconnected(mut c: Channel, limitMs: int): Pumped uses shell {

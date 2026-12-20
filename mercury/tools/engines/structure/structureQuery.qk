@@ -395,8 +395,7 @@ function acquire(root: string): Compiler uses files, shell, network, clock fails
   const held = unpark()
   if (held != null) {
     let old = held
-    rpcChild.pump(old.session.channel, 1)
-    if (old.root == root && !old.session.channel.ended && old.session.confined == toolExecution.confined()) {
+    if (old.root == root && rpcChild.alive(old.session.channel) && old.session.confined == toolExecution.confined()) {
       return old
     }
     rpcChild.close(old.session.channel)

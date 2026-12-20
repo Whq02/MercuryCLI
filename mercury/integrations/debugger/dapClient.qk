@@ -306,7 +306,10 @@ function step(mut w: World, limitMs: int) uses files, network, clock, shell, scr
 function pump(mut w: World, i: int, limitMs: int) uses files, network, clock, shell, screen, random {
   const serial = w.sessions[i].serial
   let c = w.sessions[i].channel
-  const got = w.sessions[i].spec.connect == "tcp" && c.fd < 0 && c.child >= 0 ? rpcChild.unconnected(c, limitMs) : rpcChild.pump(c, limitMs)
+  const wait = limitMs < 1 ? 1 : limitMs
+  const got = w.sessions[i].spec.connect == "tcp" && c.fd < 0 && c.child >= 0 ? rpcChild.unconnected(c, limitMs) : rpcChild.pump(c, wait, clock.now() + wait) catch (e: rpcChild.Overdue) {
+    return
+  }
   w.sessions[i].channel = c
   if (got.stderr != "") {
     pushOutput(w, i, `[adapter] ${got.stderr.trimEnd()}`)

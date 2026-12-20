@@ -34,8 +34,7 @@ function take(mut w: lspServerManager.World): Session uses files, shell, network
   const held = w.compiler
   if (held != null) {
     let live = held
-    rpcChild.pump(live.channel, 1)
-    if (!live.channel.ended && live.confined == toolExecution.confined()) {
+    if (rpcChild.alive(live.channel) && live.confined == toolExecution.confined()) {
       w.compiler = null
       return live
     }
@@ -63,11 +62,10 @@ function request(mut s: Session, method: string, params: string): json.Value use
   if (rpcChild.send(s.channel, body)) {
     const deadline = clock.now() + ANSWER_DEADLINE_MS
     while (!s.channel.ended) {
-      if (clock.now() > deadline) {
+      const read = rpcChild.pump(s.channel, 1000, deadline) catch (e: rpcChild.Overdue) {
         rpcChild.close(s.channel)
         fail lspServerInstance.timedOut(method, builtinServers.MERCURY_TS_SERVER_NAME, ANSWER_DEADLINE_MS)
       }
-      const read = rpcChild.pump(s.channel, 250)
       for (const frame of read.frames) {
         const reply = json.parse(frame) catch {
           fail lspServerManager.failure("invalid TypeScript API response")

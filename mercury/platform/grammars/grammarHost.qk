@@ -155,8 +155,7 @@ function parse(engine: grammarFacility.LoadedEngine, lang: grammarRegistry.Gramm
   }
   const confined = toolExecution.confined()
   let session = checkout(engine, confined) ?? start(engine, confined)
-  rpcChild.pump(session.channel, 1)
-  if (session.channel.ended) {
+  if (!rpcChild.alive(session.channel)) {
     rpcChild.close(session.channel)
     session = start(engine, confined)
   }
@@ -201,10 +200,9 @@ function request(mut session: Worker, lang: grammarRegistry.GrammarRegistryEntry
   if (rpcChild.send(session.channel, `${header}${runtime}${grammar}${warmup}${source}`)) {
     const deadline = clock.now() + ANSWER_DEADLINE_MS
     while (!session.channel.ended) {
-      if (clock.now() > deadline) {
+      const read = rpcChild.pump(session.channel, 1000, deadline) catch (e: rpcChild.Overdue) {
         fail grammarFacility.Unavailable { note: `the grammar host gave no ${name} tree within ${ANSWER_DEADLINE_MS / 1000} s` }
       }
-      const read = rpcChild.pump(session.channel, 250)
       if (read.frames.length == 0) continue
       const data = read.frames[0]
       const end = data.indexOf("\n")
