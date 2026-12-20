@@ -1664,7 +1664,7 @@ function reachOf(command: string, cwd: string, seat: string, context: permission
       }
       return base == "find" && reach.kinds.length > 0 && literal != null ? findDenial(reach, view, words) : null
     }
-    if (QUIET_COMMANDS.includes(base)) {
+    if (QUIET_COMMANDS.includes(base) || (!reach.kinds.includes("read") && bashPathValidation.writesNothing(base))) {
       return null
     }
     if (reach.kinds.length > 0 && !view.cwdKnown && (words.some(word => !word.startsWith("-")) || literal == null)) {
