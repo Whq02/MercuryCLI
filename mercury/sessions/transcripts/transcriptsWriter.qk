@@ -172,7 +172,7 @@ function tailOf(record: string, text: string): Tail uses files, shell, random {
       continue
     }
     const rec = entryCodec.object(parsed)
-    if (rec == null) {
+    if (rec == null || !transcriptDecode.validLine(lines[i], parsed)) {
       continue
     }
     if (tail.ordinal == "") {
@@ -231,7 +231,9 @@ function modelOf(setting: string): string {
 }
 
 function stringified(record: Map<string, json.Value>): string {
-  return json.stringify(entryCodec.value(record))
+  const raw = json.stringify(entryCodec.value(record))
+  const prefix = record.has("annotations") ? `${raw.slice(0, raw.length - 2)},` : `${raw.slice(0, raw.length - 1)},"annotations":{`
+  return transcriptDecode.checkedLine(prefix)
 }
 
 function encoded(mut tail: Tail, entry: Map<string, json.Value>, now: int): string uses random {
@@ -1037,7 +1039,21 @@ function forkRecord(record: string, sessionId: string): string | null uses files
   const text = files.read(record) catch {
     return null
   }
-  files.write(path, text.split(`"sessionId":"${from}"`).join(`"sessionId":"${sessionId}"`)) catch {
+  let lines: string[] = []
+  for (const raw of text.split("\n")) {
+    const renamed = raw.split(`"sessionId":"${from}"`).join(`"sessionId":"${sessionId}"`)
+    const at = raw.lastIndexOf(transcriptDecode.CHECK_TAG)
+    if (at >= 0 && renamed != raw) {
+      const parsed = wirecore.parse(raw)
+      if (!transcriptDecode.validLine(raw, parsed)) return null
+      if (wirecore.at(wirecore.at(parsed, "annotations"), "journalChecksum") != null) {
+        lines.push(transcriptDecode.checkedLine(renamed.slice(0, renamed.lastIndexOf(transcriptDecode.CHECK_TAG))))
+        continue
+      }
+    }
+    lines.push(renamed)
+  }
+  files.write(path, lines.join("\n")) catch {
     return null
   }
   files.chmod(path, 0o600) catch { }
