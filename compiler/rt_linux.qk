@@ -1310,7 +1310,7 @@ function output(h: int, process: int, limit: int): int {
   if (ready <= 0) {
     return rt_heap.freed(h, cells, ready == 0 ? EXPIRED : ready)
   }
-  const slot = load(cells) >> 48 == 0 ? 8 : 0
+  const slot = load(cells + 8) >> 48 != 0 && (load(process + 24) == 1 || load(cells) >> 48 == 0) ? 8 : 0
   const fd = load(process + slot)
   const asked = cells
   store(asked, 0)

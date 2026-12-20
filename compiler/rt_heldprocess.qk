@@ -22,11 +22,16 @@ function launch(h: int, command: int, vars: int, confined: int): int {
 }
 
 function progress(h: int, child: int, wait: int): int {
+  return collect(h, child, wait, false)
+}
+
+function collect(h: int, child: int, wait: int, first: bool): int {
   const process = load(child)
   let got = rt_os.output(h, process, wait)
   while (got > 0) {
     if (load(got + layout.LENGTH) > 0) {
       rt_list.push(h, load(child + 8 * load(process + 24)), got)
+      if (first) return 1
     } else {
       rt_share.lose(h, got)
     }
@@ -466,5 +471,5 @@ function died(h: int, id: int): int {
 }
 
 function readable(h: int, child: int, wait: int): bool {
-  return load(child + 24) != LIVE || waiting(child) || progress(h, child, wait) != 0 || waiting(child)
+  return load(child + 24) != LIVE || waiting(child) || collect(h, child, wait, true) != 0
 }
