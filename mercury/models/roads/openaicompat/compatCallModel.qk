@@ -185,10 +185,14 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
     idSlot = total == null ? null : compatSlots.assignLlamacppSlot(road.endpoint.baseUrl, resolveOwner.processOwnerForLane(seat), total, seat != null)
   }
   const token = key.key
+  const cursorRelease = cursor ? slotClientRelease.presentedRelease("cursor") : ""
+  if (cursor) {
+    cursorIdentity.presentClientVersion(cursorRelease)
+  }
   if (cursor && token != null && cursorTurn.keptModels() == null) {
     const run: slotSignIn.Run = { id: "cursor", label: "Cursor", card: false, fields: new Map() }
     try {
-      cursorTurn.keepModels(cursorModels.usableModels(run, token).map(usable => ({ id: usable.id, name: usable.name, maxMode: usable.maxMode })))
+      cursorTurn.keepModels(cursorModels.usableModels(run, token, cursorRelease).map(usable => ({ id: usable.id, name: usable.name, maxMode: usable.maxMode })))
     } catch (e: slotSignIn.Failed | slotSignIn.Stopped) {
     }
   }

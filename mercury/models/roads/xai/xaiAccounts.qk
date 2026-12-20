@@ -1,6 +1,5 @@
 const XAI_GROK_PROXY_BASE_URL = "https://cli-chat-proxy.grok.com/v1"
 const XAI_GROK_PROXY_HOST = "cli-chat-proxy.grok.com"
-const XAI_GROK_PROXY_CLIENT_VERSION = "1.0.4"
 const XAI_GROK_PROXY_CHAT_CLIENT_VERSION = "2026.9.7"
 const XAI_GROK_PROXY_TOKEN_AUTH = "xai-grok-cli"
 const GROK_SUBSCRIPTION_LABEL = "Grok subscription"
@@ -24,8 +23,8 @@ function xaiGrokProxyListHeaders(): Map<string, string> {
   return { "X-XAI-Token-Auth": XAI_GROK_PROXY_TOKEN_AUTH, "x-grok-client-version": XAI_GROK_PROXY_CHAT_CLIENT_VERSION }
 }
 
-function xaiGrokProxyBillingHeaders(): Map<string, string> {
-  return { "X-XAI-Token-Auth": XAI_GROK_PROXY_TOKEN_AUTH, "x-grok-client-mode": "cli", "x-grok-client-version": XAI_GROK_PROXY_CLIENT_VERSION }
+function xaiGrokProxyBillingHeaders(): Map<string, string> uses shell, files {
+  return { "X-XAI-Token-Auth": XAI_GROK_PROXY_TOKEN_AUTH, "x-grok-client-mode": "cli", "x-grok-client-version": slotClientRelease.presentedRelease("xai") }
 }
 
 function grokSubscriptionTarget(target: route.Target): route.Target {

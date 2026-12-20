@@ -1,4 +1,3 @@
-const APP_VERSION = "3.2.0"
 const SDK = "aws-sdk-rust/1.6.0 ua/2.1"
 const RUST = "lang/rust/1.94.1"
 const APP = "app/AmazonQ-For-CLI"
@@ -23,16 +22,16 @@ function oneAttempt(mut headers: Map<string, string>) uses random {
   headers.set("accept", "*/*")
 }
 
-function serviceHeaders(operation: string, token: string): Map<string, string> uses files, random {
-  return serviceHeadersOn(operation, token, files.system())
+function serviceHeaders(operation: string, token: string, release: string): Map<string, string> uses files, random {
+  return serviceHeadersOn(operation, token, files.system(), release)
 }
 
-function serviceHeadersOn(operation: string, token: string, system: string): Map<string, string> uses random {
+function serviceHeadersOn(operation: string, token: string, system: string, release: string): Map<string, string> uses random {
   const target = operation == "GenerateAssistantResponse" ? "AmazonCodeWhispererStreamingService.GenerateAssistantResponse" : operation == "ListAvailableModels" ? "KiroControlPlaneBearerService.ListAvailableModels" : "AmazonCodeWhispererService.ListAvailableProfiles"
   const api = operation == "GenerateAssistantResponse" ? "api/codewhispererstreaming/0.1.19636" : operation == "ListAvailableModels" ? "api/kirocontrolplanebearer/0.1.0" : "api/codewhispererruntime/0.1.19636"
   const features = operation == "ListAvailableModels" ? "F,C" : "F"
   const agent = sdkAgentOn(api, system)
-  let headers: Map<string, string> = { "content-type": "application/x-amz-json-1.0", "x-amz-target": target, "user-agent": `${agent} md/appVersion-${APP_VERSION} ${APP}`, "x-amz-user-agent": `${agent} m/${features} ${APP}`, "x-amzn-codewhisperer-optout": "true" }
+  let headers: Map<string, string> = { "content-type": "application/x-amz-json-1.0", "x-amz-target": target, "user-agent": `${agent} md/appVersion-${release} ${APP}`, "x-amz-user-agent": `${agent} m/${features} ${APP}`, "x-amzn-codewhisperer-optout": "true" }
   if (operation == "GenerateAssistantResponse") {
     headers.set("x-amzn-kiro-attempt", "1;max=1")
     headers.set("x-amzn-kiro-fallback", "0;max=0")

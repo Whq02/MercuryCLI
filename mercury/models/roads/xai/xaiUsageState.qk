@@ -128,7 +128,7 @@ function decodeXaiSubscriptionCredits(body: json.Value, observedAtMs: int): XaiS
   return credits
 }
 
-function fetchXaiSubscriptionCredits(signed: Map<string, string>, token: string, now: int): Observed uses shell, network {
+function fetchXaiSubscriptionCredits(signed: Map<string, string>, token: string, now: int): Observed uses files, shell, network {
   let headers = xaiAccounts.xaiGrokProxyBillingHeaders()
   headers.set("accept", "application/json")
   headers.set("authorization", signed.get("authorization") ?? "")

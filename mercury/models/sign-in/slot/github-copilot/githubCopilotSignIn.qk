@@ -1,15 +1,19 @@
 const OPENCODE_APP = "Ov23li8tweQw6odWQebz"
 const COPILOT_CLI_APP = "Ov23ctDVkRmgkPke0Mmm"
 const OAUTH_AGENT = "copilot-developer-action/0.0.1"
-const CLI = "copilot/1.0.82"
 const CHAT_SURFACE = "copilot-chat"
 const CLI_SURFACE = "copilot-developer-cli"
 const SURFACE = "copilot-integration-id"
 const PERSONAL_API = "https://api.githubcopilot.com"
 const PUBLIC_HOSTS = ["", "github.com", "www.github.com", "api.github.com"]
 const CONSENT_BATCH = 5
-function identity(): Map<string, string> {
-  return { "user-agent": CLI, "editor-version": CLI, "copilot-harness-id": "copilot-sdk", "openai-intent": "conversation-agent", "x-github-api-version": "2026-08-01" }
+
+function copilotCli(release: string): string {
+  return `copilot/${release}`
+}
+
+function identity(release: string): Map<string, string> {
+  return { "user-agent": copilotCli(release), "editor-version": copilotCli(release), "copilot-harness-id": "copilot-sdk", "openai-intent": "conversation-agent", "x-github-api-version": "2026-08-01" }
 }
 
 function hostOf(typed: string | null): string {
@@ -78,9 +82,9 @@ function readRow(run: slotSignIn.Run, url: string, headers: Map<string, string>)
 
 type Rows = { ok: bool, status: int, rows: json.Value[] }
 
-function modelRows(run: slotSignIn.Run, api: string, token: string): Rows uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+function modelRows(run: slotSignIn.Run, api: string, token: string, release: string): Rows uses network fails slotSignIn.Failed | slotSignIn.Stopped {
   let headers: Map<string, string> = { accept: "application/json", authorization: `Bearer ${token}` }
-  const named = identity()
+  const named = identity(release)
   for (const name in named) {
     headers.set(name, named.get(name) ?? "")
   }
@@ -93,7 +97,7 @@ function modelRows(run: slotSignIn.Run, api: string, token: string): Rows uses n
   return { ok: true, status: answer.status, rows: wirecore.list(wirecore.parse(answer.text), "data").filter(row => row != null && row.kind == "map" && wirecore.text(row, "id") != "") }
 }
 
-function consent(run: slotSignIn.Run, api: string, token: string, surface: string, rows: json.Value[]) uses network, clock fails slotSignIn.Stopped {
+function consent(run: slotSignIn.Run, api: string, token: string, surface: string, rows: json.Value[], release: string) uses network, clock fails slotSignIn.Stopped {
   let asking: string[] = []
   for (const row of rows) {
     const state = wirecore.at(wirecore.at(row, "policy"), "state")
@@ -102,7 +106,7 @@ function consent(run: slotSignIn.Run, api: string, token: string, surface: strin
     }
   }
   let headers: Map<string, string> = { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${token}` }
-  const named = identity()
+  const named = identity(release)
   for (const name in named) {
     headers.set(name, named.get(name) ?? "")
   }
@@ -131,12 +135,13 @@ function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network
   const granted = slotFlows.device(run, { deviceUrl: `https://${site}/login/device/code`, tokenUrl: `https://${site}/login/oauth/access_token`, clientId: tenant != null ? COPILOT_CLI_APP : OPENCODE_APP, scope: "read:user", headers: { "user-agent": OAUTH_AGENT } })
   const token = granted.login.accessToken
   const rest = `https://api.${site}`
-  const account = readRow(run, `${rest}/copilot_internal/user`, { authorization: `token ${token}`, "user-agent": CLI })
+  const release = slotClientRelease.presentedRelease("github-copilot")
+  const account = readRow(run, `${rest}/copilot_internal/user`, { authorization: `token ${token}`, "user-agent": copilotCli(release) })
   const user = readRow(run, `${rest}/user`, { accept: "application/vnd.github+json", authorization: `Bearer ${token}`, "x-github-api-version": "2022-11-28" })
   const api = planApi(account, tenant)
   slotRun.say("Turning on, in your GitHub account, the Copilot models that ask for consent\u{2026}")
-  const listed = modelRows(run, api, token)
-  consent(run, api, token, tenant != null ? CLI_SURFACE : CHAT_SURFACE, listed.rows)
+  const listed = modelRows(run, api, token, release)
+  consent(run, api, token, tenant != null ? CLI_SURFACE : CHAT_SURFACE, listed.rows, release)
   const who = wirecore.text(user, "login")
   let fields: Map<string, string> = new Map()
   if (tenant != null) {
@@ -204,7 +209,7 @@ function modelOf(row: json.Value): slotSignIn.SignInModel | null {
 }
 
 function list(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.SignInModel[] uses network, clock fails slotSignIn.Failed | slotSignIn.Stopped {
-  const listed = modelRows(run, apiOf(login), login.accessToken)
+  const listed = modelRows(run, apiOf(login), login.accessToken, slotClientRelease.releaseOf("github-copilot", login))
   if (!listed.ok) {
     fail slotSignIn.Failed { message: `GitHub Copilot did not list its models (HTTP ${listed.status}).` }
   }
@@ -219,7 +224,7 @@ function list(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.SignInMo
 }
 
 function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
-  let headers = identity()
+  let headers = identity(slotClientRelease.releaseOf("github-copilot", login))
   headers.set(SURFACE, tenantOf(login.fields?.get("domain")) != null ? CLI_SURFACE : CHAT_SURFACE)
   return {
     baseUrl: apiOf(login),
