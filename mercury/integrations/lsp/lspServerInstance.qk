@@ -223,9 +223,17 @@ function sourced(source: string, report: json.Value): json.Value {
   if (items == null || items.kind != "list") {
     return report
   }
+  const builtin = source == builtinServers.MERCURY_TS_SERVER_NAME
   let rows: json.Value[] = []
-  for (const item of source == builtinServers.MERCURY_TS_SERVER_NAME ? items.list.slice(0, publishedDiagnostics.DIAGNOSTIC_CAP_PER_FILE) : items.list) {
+  for (const item of items.list) {
+    if (builtin && rows.length == publishedDiagnostics.DIAGNOSTIC_CAP_PER_FILE) {
+      break
+    }
     if (item != null && item.kind == "map") {
+      const severity = item.map.get("severity") ?? null
+      if (builtin && severity != null && severity.kind == "int" && severity == 4) {
+        continue
+      }
       let row: Map<string, json.Value> = new Map()
       for (const [key, value] of item.map) {
         row.set(key, key == "source" ? source : value)
