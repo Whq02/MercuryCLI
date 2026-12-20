@@ -55,7 +55,12 @@ function decideResend(hold: HeldPrompt | null, facts: ResendFacts): "send" | "ke
 
 function currentModel(): string uses files, shell, secrets {
   const id = focusedConnector.focusedSessionId()
-  return id != "" ? daemonConnector.modelFacts(id).effective : chat.readAppState(state => state.model) ?? ""
+  if (id == "") {
+    return chat.readAppState(state => state.model) ?? ""
+  }
+  const facts = daemonConnector.modelFacts(id)
+  const pending = facts.pendingSwitch
+  return pending == null ? facts.effective : pending.setting ?? facts.main
 }
 
 function composerText(): string {
