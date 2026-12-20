@@ -50,6 +50,23 @@ function showSetupScreens(allowSovereign: bool): string uses files, shell, scree
         }
       }
     }
+    const includes = instructionFiles.pendingExternalInstructionIncludes()
+    if (includes.length > 0) {
+      const inside = operatorCaller.callerInsideMercury() catch {
+        null
+      }
+      if (inside == null && screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+        earlyInput.captureBeforeFirstScreen()
+        screen.write(enterSetup())
+        const approved = externalInstructionCard(includes)
+        screen.write(leaveSetup())
+        screen.cooked()
+        if (approved != null) {
+          const problem = instructionFiles.saveExternalInstructionChoice(approved)
+          if (problem != "") screen.error(problem)
+        }
+      }
+    }
   }
   if (settingsFaultsAtLaunch() == "exit") {
     return "stopped-quiet"
@@ -162,6 +179,30 @@ function keyApprovalCard(tail: string): bool uses files, shell, screen, clock {
     previous = paintCard(Onboarding.apiKeyCard(select, tail, screen.columns(), screen.columns()), previous)
   }
   return true
+}
+
+function externalInstructionCard(includes: discovery.HeldShare[]): bool | null uses files, shell, screen, clock {
+  const options = ExternalInstructionIncludesDialog.choices()
+  let select = Select.start(options, 5, null, null)
+  let reader = keys.start(1048576)
+  let previous = paintCard(ExternalInstructionIncludesDialog.ExternalInstructionIncludesDialog(includes, select, screen.columns()), compositor.start())
+  while (true) {
+    const found = nextKeys(reader)
+    if (found != null && instanceStopContinue.suspended(found, enterSetup())) {
+      previous = compositor.start()
+    }
+    if (found == null) {
+      return null
+    }
+    for (const key of found) {
+      const pressed = Select.press(select, Select.props(options), key, screen.columns())
+      select = pressed.state
+      if (pressed.event == "cancel" || key.name == "escape") return false
+      if (pressed.event == "change") return pressed.value == "yes"
+    }
+    previous = paintCard(ExternalInstructionIncludesDialog.ExternalInstructionIncludesDialog(includes, select, screen.columns()), previous)
+  }
+  return null
 }
 
 function projectSettingsCard(folder: string, changes: projectConsent.ConsentChange[]): bool uses files, shell, screen, clock {

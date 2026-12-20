@@ -28,7 +28,6 @@ type Walked = {
   digests: Map<string, bool>,
 }
 
-type ExternalInstructionInclude = { path: string, parent: string }
 
 type Slice = { instructionPrompt: string | null, bundle: instructionContracts.InstructionBundle }
 
@@ -299,28 +298,31 @@ function composeInstructionPrompt(memoryFiles: instructionContracts.InstructionS
   return sections.join("\n\n")
 }
 
-function getExternalInstructionIncludes(found: instructionContracts.InstructionSourceEntry[]): ExternalInstructionInclude[] uses files, shell {
-  let includes: ExternalInstructionInclude[] = []
-  for (const file of found) {
-    const parent = file.parent
-    if (file.type == "User" || parent == null || parent == "" || discovery.pathInInstructionRoots(file.path)) {
-      continue
-    }
-    includes.push({ path: file.path, parent })
-  }
-  return includes
-}
 
-function shouldShowExternalInstructionIncludesWarning(): bool uses files, shell {
+function pendingExternalInstructionIncludes(): discovery.HeldShare[] uses files, shell {
   const config = configProjectConfig.getCurrentProjectConfig()
   for (const key of ["hasExternalIncludesApproved", "hasExternalIncludesWarningShown"]) {
     const value = config.get(key)
     if (value != null && value.kind == "bool" && value.bool) {
-      return false
+      return []
     }
   }
   const walked = walkConventions(activeConventions(), true)
-  return getExternalInstructionIncludes(walked.entries).length > 0 || walked.heldShares.length > 0
+  return walked.heldShares
+}
+
+function saveExternalInstructionChoice(approved: bool): string uses files, shell, clock, random {
+  const problem = configProjectConfig.saveCurrentProjectConfig(current => {
+    let next = current
+    next.set("hasExternalIncludesApproved", approved)
+    next.set("hasExternalIncludesWarningShown", true)
+    return next
+  })
+  if (problem == "") {
+    if (approved) discovery.clearApprovedInstructionLinks()
+    clearInstructionFileCaches()
+  }
+  return problem
 }
 
 function isInstructionFilePath(filePath: string): bool uses files, shell {
