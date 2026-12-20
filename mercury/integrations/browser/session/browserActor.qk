@@ -138,7 +138,7 @@ function reportWorld(w: sessionShapes.World) {
       url = w.holds[h].pages[p].url
     }
   }
-  report({ owner: w.owner, lane: w.lane, url, live: live || w.launching })
+  report({ owner: w.owner, lane: owners.ownerLane(w), url, live: live || w.launching })
 }
 
 function idle(mut w: sessionShapes.World) uses files, network, shell, clock, random, secrets {

@@ -56,7 +56,7 @@ function browserProfileDirForOrigin(w: sessionShapes.World, urlOrOrigin: string)
   if (browserActor.profileHeldElsewhere(w.owner, candidate)) {
     let lane = ""
     let dashed = false
-    for (const piece of w.lane) {
+    for (const piece of owners.ownerLane(w)) {
       const c = piece.charCodeAt(0)
       const kept = piece.length == 1 && (c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 95 || c == 45)
       if (kept) {
@@ -357,7 +357,7 @@ function placeTab(mut w: sessionShapes.World, tab: string, opts: sessionShapes.E
   let resolution: sessionShapes.Resolution | null = null
   if (home < 0) {
     const cap = sessionCap.browserSessionCap()
-    const others = browserActor.report({ owner: w.owner, lane: w.lane, url: null, live: true }, cap)
+    const others = browserActor.report({ owner: w.owner, lane: owners.ownerLane(w), url: null, live: true }, cap)
     if (cap != null && others.length >= cap) {
       return refused("at-capacity", browserPageText.atCapacity(others.length, cap, others.join(", ")))
     }
