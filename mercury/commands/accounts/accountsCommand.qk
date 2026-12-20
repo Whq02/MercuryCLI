@@ -108,3 +108,9 @@ function obey(order: string): processSlashCommand.Answer uses files, shell, scre
   }
   return "done"
 }
+
+function reroute(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
+  const cut = order.indexOf("\n")
+  chat.note(order.slice(cut + 1))
+  return processSlashCommand.processSlashCommand(`/logins ${order.slice("reroute ".length, cut)}`, chatting)
+}

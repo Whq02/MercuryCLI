@@ -117,8 +117,8 @@ function noted(s: State, note: string): Pressed {
   return { state: { ...s, list: useInteractiveList.noted(s.list, note, false) }, act: "none", text: "" }
 }
 
-function rerouted(family: string): Pressed {
-  return { state: null, act: "run", text: `/logins ${family}` }
+function rerouted(family: string, why: string): Pressed {
+  return { state: null, act: "order", text: `${ORDER}reroute ${family}\n${why}` }
 }
 
 function activated(s: State, row: accountRows.BoardRow | null): Pressed {
@@ -136,12 +136,12 @@ function activated(s: State, row: accountRows.BoardRow | null): Pressed {
           return noted(s, "another tool's credential scope \u{2014} Mercury never bills through it; run under your Mercury home (no config-dir pin) to sign in")
         }
         if (scope.isCurrent) {
-          return rerouted("anthropic")
+          return rerouted("anthropic", `opening Logins for the ${scope.name} sign-in`)
         }
         return noted(s, `this login belongs to ${scope.name} \u{2014} run mercury there (MERCURY_CONFIG_DIR=${scope.dir}) and /logins; \u{232b} here signs it out`)
       }
       if (slot.family == "openai") {
-        return rerouted("openai")
+        return rerouted("openai", "opening Logins for the OpenAI sign-in")
       }
       if (slot.envPinned) {
         return noted(s, `${slot.identity} \u{2014} the shell owns this pin; Mercury reads it, never edits it`)
