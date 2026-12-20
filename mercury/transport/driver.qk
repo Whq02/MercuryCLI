@@ -2,6 +2,7 @@ const VERSION = "2023-06-01"
 const SSE = "text/event-stream"
 const RELAY_GLANCE_MS = 100
 const TOTAL_TIMEOUT_MS = 50 * 60000
+const REQUEST_TIMED_OUT = "Request timed out."
 
 type Http = { tls: secureio.Connection | null, loop: loophttp.Connection | null, deadline: int, localRoad?: bool }
 type Probe = { http: Http, body: string[], retried: bool, slotsStatus: int | null }
@@ -69,7 +70,8 @@ type Stream = {
   checkAt: int,
   retryAt: int,
   askedAt: int,
-  firstByteAt: int
+  firstByteAt: int,
+  budgeted: bool
 }
 
 type Follow = { url: string, method: string, headers: Map<string, string>, payload: string, limitMs: int, hops: int, secrets: string[], left?: string }
@@ -78,7 +80,7 @@ type Again = { headers: Map<string, string>, payload: string, limitMs: int, rest
 
 type Liveness = { probeUrl: string, headers: Map<string, string>, promiseMs: int, extendMs: int, recheckMs: int, retryGapMs: int, probeMs: int, capMs: int, idleMs: int, deadCode: string, capCode: string, dead: ((unansweredMs: int, phase: string) => string), cap: ((elapsedMs: int, phase: string) => string) }
 
-type Windows = { firstByteMs: int, quietMs: int, idleMs: int, liveness?: Liveness, selfHosted?: SelfHosted }
+type Windows = { firstByteMs: int, quietMs: int, idleMs: int, liveness?: Liveness, selfHosted?: SelfHosted, budgetMs?: int }
 
 const LIVENESS_CAP_SLACK_MS = 60000
 
@@ -140,7 +142,8 @@ function blank(r: dialog.Request, target: route.Target, wait: Windows): Stream u
     checkAt: clock.now() + (wait.liveness?.promiseMs ?? 0),
     retryAt: 0,
     askedAt: 0,
-    firstByteAt: 0
+    firstByteAt: 0,
+    budgeted: false
   }
 }
 
@@ -214,8 +217,15 @@ function timedHttp(target: route.Target): bool {
 function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, wait: Windows, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>, shaping: Shaping | null): Stream uses clock, network, random, secrets {
   const live = wait.liveness
   const plan = wait.selfHosted
-  const limitMs = live != null ? live.capMs + LIVENESS_CAP_SLACK_MS : plan != null ? TOTAL_TIMEOUT_MS : wait.firstByteMs
+  const budget = live == null && plan == null ? wait.budgetMs ?? 0 : 0
+  const budgeted = budget > 0 && budget < wait.firstByteMs
+  const limitMs = live != null ? live.capMs + LIVENESS_CAP_SLACK_MS : plan != null ? TOTAL_TIMEOUT_MS : budgeted ? budget : wait.firstByteMs
   let s = blank(r, target, wait)
+  s.budgeted = budgeted
+  if (budget > 0) {
+    s.idleMs = min(s.idleMs, budget)
+    s.quietMs = min(s.quietMs, budget)
+  }
   if (plan != null) {
     let bound = plan
     const auth = headers.get("authorization")
@@ -607,7 +617,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
       const silent = p.fault == "timeout" && (s.http.deadline == 0 || clock.now() < s.http.deadline)
       const code = !silent ? "read-failed" : s.heard ? "idle-timeout" : "silent-after-headers"
       const unreached = wirefault.transport(p.error)
-      let fault: dialog.Fault = s.head ? { ...cut, code, cut: { events: s.events, blocks: 0, silentMs: silent ? (s.heard || s.quietMs == 0 ? s.idleMs : s.quietMs) : 0, words: p.error } } : p.system == "" ? unreached : { ...unreached, code: p.system }
+      let fault: dialog.Fault = s.head ? { ...cut, code, cut: { events: s.events, blocks: 0, silentMs: silent ? (s.heard || s.quietMs == 0 ? s.idleMs : s.quietMs) : 0, words: p.error } } : s.budgeted && p.fault == "timeout" ? { kind: "timeout", message: REQUEST_TIMED_OUT, retryMs: -1 } : p.system == "" ? unreached : { ...unreached, code: p.system }
       if (s.target.wire == "responses" && s.target.family == "openai") {
         fault.forensics = streamCutForensics.streamCutForensicsWords(streamCutForensics.composeStreamCutForensics(s.tally, clock.now(), s.events, s.responses.items.filter(item => item.done).length, s.headers, p.system != "" ? `${p.error} (${p.system})` : p.error))
       }

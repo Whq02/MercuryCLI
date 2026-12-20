@@ -1,10 +1,10 @@
 const NO_RESPONSE_REQUESTED = "No response requested."
 const ANTHROPIC_BILLING_PAGE = "platform.claude.com/settings/billing"
 
-type Facts = { otherProviders: string[], switchTarget: string, opus1m: bool, sonnet1m: bool }
+type Facts = { otherProviders: string[], switchTarget: string, timeoutConfigured: string | null, timeoutParsed: int | null, opus1m: bool, sonnet1m: bool }
 
 function idleFacts(): Facts {
-  return { otherProviders: [], switchTarget: "their models", opus1m: false, sonnet1m: false }
+  return { otherProviders: [], switchTarget: "their models", timeoutConfigured: null, timeoutParsed: null, opus1m: false, sonnet1m: false }
 }
 
 function readFacts(): Facts uses files, shell, secrets {
@@ -23,7 +23,8 @@ function readFacts(): Facts uses files, shell, secrets {
       switchTarget = decision.row
     }
   }
-  return { otherProviders, switchTarget, opus1m: check1mAccess.checkOpus1mAccess(), sonnet1m: check1mAccess.checkSonnet1mAccess() }
+  const configured = flagRegistry.flagEnv("MERCURY_API_TIMEOUT_MS")
+  return { otherProviders, switchTarget, timeoutConfigured: configured == "" ? null : configured, timeoutParsed: envValidation.apiTimeoutMsOverride(configured), opus1m: check1mAccess.checkOpus1mAccess(), sonnet1m: check1mAccess.checkSonnet1mAccess() }
 }
 
 function errored(theme: themeTheme.Theme, text: string, width: int): string[] {
@@ -62,8 +63,17 @@ function AssistantTextMessage(theme: themeTheme.Theme, tok: mercuryTokens.Tokens
       ...dimmed(`${facts.otherProviders.join(itemGap.GAP)} ${facts.otherProviders.length > 1 ? "are" : "is"} connected \u{2014} /model switches to ${facts.switchTarget}, or /logins anthropic or ${key} adds one.`, width)
     ]
   }
-  if (apiErrorRows.isInvalidCredentialWords(text) || text == chooseAModel.CHOOSE_A_MODEL_DOOR || text == apiErrorRows.API_TIMEOUT_ERROR_MESSAGE) {
+  if (apiErrorRows.isInvalidCredentialWords(text) || text == chooseAModel.CHOOSE_A_MODEL_DOOR) {
     return errored(theme, text, width)
+  }
+  if (text == apiErrorRows.API_TIMEOUT_ERROR_MESSAGE) {
+    const configured = facts.timeoutConfigured
+    const hint = configured != null
+      ? (facts.timeoutParsed == null
+        ? `MERCURY_API_TIMEOUT_MS is set to ${configured}, which is not a whole number of milliseconds \u{2014} the default applied; unset it or set e.g. 120000.`
+        : `MERCURY_API_TIMEOUT_MS is set to ${configured} \u{2014} increase it to allow slower responses.`)
+      : `Set the MERCURY_API_TIMEOUT_MS environment variable to raise the request budget (current default: ${envValidation.DEFAULT_API_BUDGET_MS} ms).`
+    return [...errored(theme, text, width), ...dimmed(hint, width)]
   }
   if (text == apiErrorRows.CUSTOM_OFF_SWITCH_MESSAGE) {
     return wrap.flowed(color.paint(text, theme.warning), width)

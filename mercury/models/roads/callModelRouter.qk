@@ -107,7 +107,7 @@ function streamWindows(target: route.Target, request: dialog.Request): driver.Wi
       selfHosted = compatProbe.selfHosted(road.endpoint, turn.dialect, road.wireId, turn.idSlot, fenceMs, promptTokens, cold)
     }
   }
-  return { firstByteMs: streamIdleBudget.firstByteBudgetMs(cold, promptTokens, idleMs, streamIdleBudget.measuredPrefillMs(promptTokens, prefill)), quietMs: streamIdleBudget.silentAfterHeadersWindowMs(target.family, turn?.dialect, cold, promptTokens, idleMs, prefill) ?? 0, idleMs, selfHosted }
+  return { firstByteMs: streamIdleBudget.firstByteBudgetMs(cold, promptTokens, idleMs, streamIdleBudget.measuredPrefillMs(promptTokens, prefill)), quietMs: streamIdleBudget.silentAfterHeadersWindowMs(target.family, turn?.dialect, cold, promptTokens, idleMs, prefill) ?? 0, idleMs, selfHosted, budgetMs: envValidation.apiBudgetMs() }
 }
 
 type PromptDomain = { contract: behaviourContract.BehaviourContract, profileId: string }
