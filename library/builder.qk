@@ -311,14 +311,14 @@ function restingLook(given: Map<string, string>): string {
 const REFRESH_GRANTS = ["grant_type=refresh_token", "\"grant_type\", \"refresh_token\"", "grant_type: \"refresh_token\"", "\"grant_type\":\"refresh_token\"", "\\\"grant_type\\\":\\\"refresh_token\\\"", "x-nous-refresh-token"]
 const OWN_REFRESH_LOCK: [string, string][] = [
   ["mercury/models/sign-in/oauth/oauthRefresh.qk", "mercury/models/sign-in/lifecycle/oauthLifecycle.qk"],
-  ["mercury/integrations/mcp/mcpOAuthSdk.qk", "mercury/integrations/mcp/mcpOAuth.qk"]
+  ["mercury/integrations/mcp/mcpOAuthSdk.qk", "mercury/integrations/mcp/mcpOAuth.qk"],
+  ["mercury/models/sign-in/slot/cursor/cursorSignIn.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"],
+  ["mercury/models/sign-in/slot/google-vertex/googleVertexAdc.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"],
+  ["mercury/models/sign-in/slot/slotRenewals.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"]
 ]
 const REFRESH_UNTURNED = [
   "mercury/models/roads/gemini/geminiAccounts.qk",
-  "mercury/models/roads/gemini/geminiAiPlan.qk",
-  "mercury/models/sign-in/slot/cursor/cursorSignIn.qk",
-  "mercury/models/sign-in/slot/google-vertex/googleVertexAdc.qk",
-  "mercury/models/sign-in/slot/slotRenewals.qk"
+  "mercury/models/roads/gemini/geminiAiPlan.qk"
 ]
 
 function refreshGrant(given: Map<string, string>): string {
