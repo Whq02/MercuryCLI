@@ -12,8 +12,6 @@ const LEAVE = "\x1b[?25h\x1b[?1049l"
 
 const HIDE = "\x1b[?25l"
 
-const CLEAR = "\x1b[2J"
-
 const HOLD = "\x1b[?2026h"
 
 const RELEASE = "\x1b[?2026l"
@@ -173,9 +171,6 @@ function draw(previous: Frame, next: Frame, measured: Measured | null = null): s
 function compose(previous: Frame, next: Frame, measured: Measured | null = null): string {
   const whole = previous.width != next.width || previous.height != next.height
   let body: string[] = []
-  if (whole && previous.width > 0 && previous.height > 0) {
-    body.push(CLEAR)
-  }
   for (let i = 0; i < next.rows.length; i += 1) {
     if (whole || previous.rows[i] != next.rows[i]) {
       body.push(`\x1b[${i + 1};1H`)
