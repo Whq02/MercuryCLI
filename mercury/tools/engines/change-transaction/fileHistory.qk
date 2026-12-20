@@ -103,7 +103,7 @@ function hinted(version: int, name: string | null, now: int, stats: files.Stat |
   return { backupFileName: name, version, backupTime: now, sourceSize: stats.size, sourceMtimeMs: stats.modified / 1000000 }
 }
 
-function createBackup(filePath: string, version: int, now: int): FileHistoryBackup uses files, shell, random {
+function createBackup(filePath: string, version: int, now: int): FileHistoryBackup uses files, shell, random, clock {
   const stats = statOf(filePath)
   if (stats == null) {
     return { backupFileName: null, version, backupTime: now, sourceSize: null, sourceMtimeMs: null }
@@ -112,7 +112,7 @@ function createBackup(filePath: string, version: int, now: int): FileHistoryBack
   try {
     const bytes = files.read(filePath)
     tools.parents(backupDirectory(processState.getSessionId()))
-    files.write(backupPath(name), bytes)
+    diskFlush.write(backupPath(name), bytes)
   } catch (e: files.NotFound | files.Denied) {
     return { backupFileName: null, version, backupTime: now, sourceSize: null, sourceMtimeMs: null }
   }
@@ -128,35 +128,34 @@ function readOrNull(path: string): string | null uses files {
 }
 
 function fileHistoryTrackEdit(filePath: string, messageId: string) uses files, shell, clock, random {
-  if (!fileHistoryEnabled()) {
-    return
-  }
+  fileHistoryTrackEdits([filePath], messageId)
+}
+
+function fileHistoryTrackEdits(paths: string[], messageId: string) uses files, shell, clock, random {
+  if (!fileHistoryEnabled()) return
   const state = fileHistoryState()
-  if (state.snapshots.length == 0) {
-    return
+  const head = state.snapshots.at(-1)
+  if (head == null) return
+  let added: Map<string, FileHistoryBackup> = new Map()
+  for (const filePath of paths) {
+    const key = toTrackingKey(filePath)
+    if (head.trackedFileBackups.has(key) || added.has(key)) continue
+    added.set(key, createBackup(filePath, 1, clock.now()))
   }
-  const key = toTrackingKey(filePath)
-  if (state.snapshots[state.snapshots.length - 1].trackedFileBackups.has(key)) {
-    return
+  if (added.size == 0) return
+  const next = fileHistoryState()
+  const current = next.snapshots.at(-1)
+  if (current == null || current.messageId != head.messageId) return
+  let backups = current.trackedFileBackups
+  let tracked = next.trackedFiles
+  for (const [key, backup] of added) {
+    if (backups.has(key)) continue
+    backups.set(key, backup)
+    if (!tracked.includes(key)) tracked.push(key)
   }
-  const backup = createBackup(filePath, 1, clock.now())
-  let next = fileHistoryState()
-  if (next.snapshots.length == 0) {
-    return
-  }
-  let latest = next.snapshots[next.snapshots.length - 1]
-  if (latest.trackedFileBackups.has(key)) {
-    return
-  }
-  let backups = latest.trackedFileBackups
-  backups.set(key, backup)
-  latest = { ...latest, trackedFileBackups: backups }
+  const latest = { ...current, trackedFileBackups: backups }
   let snapshots = next.snapshots.slice(0, next.snapshots.length - 1)
   snapshots.push(latest)
-  let tracked = next.trackedFiles
-  if (!tracked.includes(key)) {
-    tracked.push(key)
-  }
   putFileHistoryState({ ...next, snapshots, trackedFiles: tracked })
   transcriptsWriter.recordFileHistorySnapshot(messageId, snapshotValue(latest), true)
 }
@@ -459,7 +458,7 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
           fail RestoreThrew { message: `EACCES: permission denied, mkdir '${e.path}'` }
         }
         try {
-          files.write(backupPath(name), t.originalBytes)
+          diskFlush.write(backupPath(name), t.originalBytes)
         } catch (e: files.NotFound) {
           fail RestoreThrew { message: `ENOENT: no such file or directory, open '${e.path}'` }
         } catch (e: files.Denied) {
