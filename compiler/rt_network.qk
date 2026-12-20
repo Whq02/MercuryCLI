@@ -273,6 +273,7 @@ function close(h: int, fd: int): int {
 }
 
 function shut(native: int): int {
+  if (native >= 0 && native < LISTENER) { rt_codec.detached(heap(), native) }
   return rt_os.netClose(native < LISTENER ? native : native - LISTENER)
 }
 

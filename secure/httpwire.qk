@@ -377,7 +377,7 @@ function streaming(r: Response): bool {
 }
 
 function reusable(r: Response): bool {
-  return r.done && r.error == "" && !r.closing && r.minor == 1 && successful(r.code) && (r.chunked == 1 || r.declared >= 0 || r.code == 204)
+  return r.done && r.error == "" && !r.closing && r.minor == 1 && (r.chunked == 1 || r.declared >= 0 || r.bare || r.code == 204 || r.code == 304)
 }
 
 function step(mut r: Response, b: int) {

@@ -17,6 +17,8 @@ type Connection = {
   sse: bool,
   raw: bool,
   origin: string,
+  lane: string,
+  retry: httpagent.Sent | null,
   messages: events.Event[],
   done: bool,
   fault: string,
@@ -39,14 +41,11 @@ function request(host: string, method: string, path: string, headers: Map<string
 
 function requestAt(host: string, port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int, direct: bool = false, addresses?: string[]): Connection uses network {
   const name = certnames.host(host)
-  let message: int[] = []
-  if (name != null) {
-    const built = httpwire.frame(authority(name, port), method, path, headers, body)
-    if (built != null) {
-      message = built
-    }
-  }
-  let c = connectAs(host, port, message, limitMs, tlshello.PROTOCOL, direct, addresses)
+  const closing = httpagent.closing(headers)
+  const message = name == null ? null : httpwire.compose(authority(name, port), method, path, headers, body, closing)
+  const lane = name == null || closing || message == null ? "" : httpagent.key(true, name, port, direct, addresses)
+  let c = connectAs(host, port, message ?? [], limitMs, tlshello.PROTOCOL, direct, addresses, lane)
+  c.http.bare = method == "HEAD"
   c.http.wanted = httpwire.wanted(headers)
   return c
 }
@@ -108,8 +107,8 @@ function againAt(mut c: Connection, host: string, port: int, method: string, pat
   return true
 }
 
-door function draw(): int[] uses network {
-  return network.fresh(192)
+door function draw(fd: int): int[] uses network {
+  return network.connectionBytes(192, fd)
 }
 
 function connect(host: string, port: int, message: int[], limitMs: int, addresses?: string[]): Connection uses network {
@@ -120,7 +119,7 @@ function connectBytes(host: string, port: int, message: int[], limitMs: int): Co
   return connectAs(host, port, message, limitMs, tlshello.PROTOCOL)
 }
 
-function connectAs(host: string, port: int, message: int[], limitMs: int, protocol: string, direct: bool = false, addresses?: string[]): Connection uses network {
+function connectAs(host: string, port: int, message: int[], limitMs: int, protocol: string, direct: bool = false, addresses?: string[], lane: string = ""): Connection uses network {
   let c: Connection = {
     fd: -1,
     host: "",
@@ -140,6 +139,8 @@ function connectAs(host: string, port: int, message: int[], limitMs: int, protoc
     sse: false,
     raw: false,
     origin: "",
+    lane: "",
+    retry: null,
     messages: [],
     done: false,
     fault: "",
@@ -165,21 +166,41 @@ function connectAs(host: string, port: int, message: int[], limitMs: int, protoc
     stop(c, -1, "unreachable", "invalid HTTP request")
     return c
   }
-  const fresh = draw()
   c.began = network.now()
   c.heard = c.began
-  const budget = c.silence < CAP ? c.silence : CAP
-  const deadline = c.began + budget
+  if (lane != "") {
+    const turn = httpagent.take(lane, c.began + c.silence)
+    if (turn == null) {
+      stop(c, -1, "timeout", `connecting to ${name} timed out`)
+      return c
+    }
+    c.lane = lane
+    const socket = turn.socket
+    if (socket != null) {
+      c.fd = socket.handle
+      c.read = socket.read
+      c.write = socket.write
+      c.retry = { host: name, port, direct, addresses, message }
+      emit(c, message, 0, c.began + c.silence)
+      if (c.done) { restart(c) }
+      return c
+    }
+  }
+  establish(c, name, port, message, protocol, direct, addresses)
+  return c
+}
+
+function establish(mut c: Connection, name: string, port: int, message: int[], protocol: string, direct: bool, addresses: string[] | null) uses network {
+  const now = network.now()
+  const budget = httpagent.budget(remaining(c, false, now))
+  if (budget <= 0) {
+    stop(c, -1, "timeout", `connecting to ${name} timed out`)
+    return
+  }
+  const deadline = now + budget
   if (addresses == null && (direct || tunnel.way(name, port) == null)) {
     network.beginDial(name, port, budget)
   }
-  const started = tlshandshake.begin(name, fresh.slice(0, 32), fresh.slice(32, 192), protocol)
-  if (started == null) {
-    network.cancelDial()
-    stop(c, -1, "unreachable", `the TLS handshake with ${name} could not start`)
-    return c
-  }
-  let s = started
   try {
     c.fd = tunnel.open(name, port, budget, addresses, direct)
   } catch (e: network.TimedOut) {
@@ -188,8 +209,35 @@ function connectAs(host: string, port: int, message: int[], limitMs: int, protoc
     stop(c, -1, "unreachable", `${name} is unreachable`)
     c.code = e.code
   }
+  if (c.done) { return }
+  const fresh = draw(c.fd)
+  const started = tlshandshake.begin(name, fresh.slice(0, 32), fresh.slice(32, 192), protocol)
+  if (started == null) {
+    network.cancelDial()
+    stop(c, -1, "unreachable", `the TLS handshake with ${name} could not start`)
+    return
+  }
+  let s = started
   handshake(c, s, message, deadline)
-  return c
+}
+
+function stale(mut c: Connection) uses network {
+  network.close(c.fd)
+  c.fd = -1
+  c.done = true
+}
+
+function restart(mut c: Connection) uses network {
+  const sent = c.retry
+  if (sent == null) { return }
+  c.retry = null
+  c.done = false
+  c.inbox = []
+  c.at = 0
+  c.partial = []
+  c.read = tlsrecord.inactive()
+  c.write = tlsrecord.inactive()
+  establish(c, sent.host, sent.port, sent.message, tlshello.PROTOCOL, sent.direct, sent.addresses)
 }
 
 function handshake(mut c: Connection, mut s: tlshandshake.State, message: int[], deadline: int) uses network {
@@ -252,6 +300,7 @@ function within(mut c: Connection, cap: int): int[] uses network {
       } else {
         waiting = pull(c, now + left, cap < 1 ? 0 : end > now ? end - now : 1)
       }
+      if (c.done && c.retry != null) { restart(c) }
     }
   }
   c.http = r
@@ -360,7 +409,9 @@ function pull(mut c: Connection, until: int, glance: int): bool uses network {
   const patient = glance > 0 && glance < wait
   try {
     const got = network.receive(c.fd, RECEIVE, patient ? glance : wait)
-    if (got.length == 0) {
+    if (got.length == 0 && c.retry != null && c.at == c.inbox.length) {
+      stale(c)
+    } else if (got.length == 0) {
       quit(c, 0, silent ? "untrusted" : cut, silent ? unanswered : `${c.host} closed the connection ${stage}`, until - network.now())
       c.code = silent || open ? "" : "ECONNRESET"
     } else if (c.at == c.inbox.length) {
@@ -377,7 +428,11 @@ function pull(mut c: Connection, until: int, glance: int): bool uses network {
     }
     stop(c, -1, "timeout", `${c.host} timed out ${stage}`)
   } catch (e: network.Closed) {
-    stop(c, -1, silent ? "untrusted" : cut, silent ? unanswered : `${c.host} reset the connection ${stage}`)
+    if (c.retry != null && c.at == c.inbox.length) {
+      stale(c)
+    } else {
+      stop(c, -1, silent ? "untrusted" : cut, silent ? unanswered : `${c.host} reset the connection ${stage}`)
+    }
   }
   return true
 }
@@ -395,6 +450,10 @@ function write(mut c: Connection, wire: int[], limit: int) uses network {
   } catch (e: network.TimedOut) {
     stop(c, -1, "timeout", `${c.host} timed out while data was being sent`)
   } catch (e: network.Closed) {
+    if (c.retry != null) {
+      stale(c)
+      return
+    }
     stop(c, -1, c.read.suite == 0 ? "unreachable" : "closed", `${c.host} closed the connection while data was being sent`)
     c.code = c.read.suite == 0 ? "ECONNRESET" : ""
   }
@@ -409,6 +468,11 @@ function stop(mut c: Connection, code: int, fault: string, error: string) uses n
 }
 
 function quit(mut c: Connection, code: int, fault: string, error: string, limit: int) uses network {
+  c.retry = null
+  if (c.lane != "") {
+    httpagent.failed(c.lane)
+    c.lane = ""
+  }
   if (c.fd >= 0 && code >= 0 && limit > 0) {
     let sending = c.write
     const wire = tlsrecord.seal(sending, 21, tlsalerts.encode(code))
@@ -477,6 +541,11 @@ function deliver(mut c: Connection, mut r: httpwire.Response, mut stream: events
   if (content == null) {
     return []
   }
+  if (content.kind == 21 && c.retry != null) {
+    stale(c)
+    return []
+  }
+  if (content.data.length > 0) { c.retry = null }
   let data = content.kind == 21 ? httpwire.finish(r) : httpwire.feed(r, content.data)
   c.status = r.status
   c.sse = r.sse
@@ -493,7 +562,13 @@ function deliver(mut c: Connection, mut r: httpwire.Response, mut stream: events
     c.messages = found
     data = []
   }
-  if (r.done && c.origin != "" && httpwire.reusable(r) && c.at == c.inbox.length && c.partial.length == 0) {
+  const idle = r.done && c.lane != "" && c.at == c.inbox.length && c.partial.length == 0 ? httpagent.idleMs(r) : 0
+  if (idle > 0) {
+    httpagent.release(c.lane, c.fd, c.read, c.write, idle)
+    c.lane = ""
+    c.fd = -1
+    c.done = true
+  } else if (r.done && c.origin != "" && httpwire.reusable(r) && c.at == c.inbox.length && c.partial.length == 0) {
     c.done = true
   } else if (r.done) {
     quit(c, 0, "", "", until - network.now())

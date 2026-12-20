@@ -63,6 +63,7 @@ function begin(h: int, args: int, program: int, simulate: bool): int {
     store(j + USED, 0)
     store(j + ROOM, 0)
     store(h + STATE, j)
+    rt_codec.recording(h, 1)
     store(j + FD, fd)
     store(j + AT, base)
     store(j + LIMIT, base + length)
@@ -404,7 +405,9 @@ function close(h: int): int {
   rt_heap.free(h, load(j + BASE) - layout.TEXT)
   rt_share.lose(h, load(j + KINDS))
   rt_heap.free(h, j)
-  return rt_os.close(fd)
+  const result = rt_os.close(fd)
+  rt_codec.recording(h, -1)
+  return result
 }
 
 function seek(h: int, task: int, operation: int, first: int, second: int, flush: int): int {

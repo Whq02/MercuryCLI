@@ -1,0 +1,195 @@
+type Socket = { handle: int, read: tlsrecord.Keys, write: tlsrecord.Keys, until: int }
+type Lane = { active: int, waiting: int[], idle: Socket[] }
+type Turn = { ticket: int, socket: Socket | null }
+type Alarm = { signal: int, wait: int }
+type Sent = { host: string, port: int, direct: bool, addresses?: string[], message: int[] }
+
+const IDLE = 30000
+const THRESHOLD = 2000
+const LONGEST = 600000
+
+let lanes: Map<string, Lane> = new Map()
+let maximum = 0
+let connectMs = 30000
+let running = false
+let wake = 0
+let due = 0
+
+door function configure(connections: int, connect: int) {
+  maximum = connections > 0 ? connections : 0
+  connectMs = connect > 0 ? connect : 30000
+}
+
+door function budget(ms: int): int {
+  return ms < connectMs ? ms : connectMs
+}
+
+function key(secure: bool, host: string, port: int, direct: bool, addresses: string[] | null): string uses network {
+  const via = direct ? null : tunnel.way(host, port)
+  const path = via == null ? "" : `${via.secure}:${via.host.length}:${via.host}:${via.port}:${via.auth}`
+  const pins = addresses == null ? "" : addresses.map(a => `${a.length}:${a}`).join(";") + ";"
+  const identity = secure ? clientcert.generation() : 0
+  return `${secure}:${host.length}:${host}:${port}:${identity}:${path.length}:${path}:${pins}`
+}
+
+function idleMs(response: httpwire.Response): int {
+  if (!httpwire.reusable(response)) { return 0 }
+  const hint = response.headers.get("keep-alive")
+  if (hint != null) {
+    for (const part of hint.toLowerCase().split(",")) {
+      const words = part.split("=")
+      if (words.length == 2 && words[0].trim() == "timeout") {
+        const seconds = parseInt(words[1].trim(), 10)
+        if (seconds != null && seconds >= 0) {
+          return seconds > (LONGEST + THRESHOLD) / 1000 ? LONGEST : seconds * 1000 - THRESHOLD
+        }
+      }
+    }
+  }
+  return IDLE
+}
+
+function closing(headers: Map<string, string>): bool {
+  for (const name of headers.keys()) {
+    if (name.toLowerCase() == "connection" && (headers.get(name) ?? "").toLowerCase().split(",").some(token => token.trim() == "close")) { return true }
+  }
+  return false
+}
+
+function take(key: string, until: int): Turn | null uses network {
+  let turn = reserve(key)
+  while (turn.ticket != 0) {
+    const left = until - network.now()
+    if (left <= 0 || !network.wait(turn.ticket, left)) {
+      withdraw(key, turn.ticket)
+      return null
+    }
+    turn = reserve(key)
+  }
+  return turn
+}
+
+door function reserve(key: string): Turn uses network {
+  let lane: Lane = lanes.get(key) ?? { active: 0, waiting: [], idle: [] }
+  if (maximum > 0 && lane.active >= maximum) {
+    const ticket = jobs.signal()
+    lane.waiting.push(ticket)
+    lanes.set(key, lane)
+    return { ticket, socket: null }
+  }
+  lane.active += 1
+  const now = clock.ticks() / 1000000
+  while (lane.idle.length > 0) {
+    const socket = lane.idle[lane.idle.length - 1]
+    lane.idle.pop()
+    const fd = network.taken(socket.handle)
+    if (fd >= 0 && socket.until > now) {
+      lanes.set(key, lane)
+      return { ticket: 0, socket: { ...socket, handle: fd } }
+    }
+    if (fd >= 0) { network.close(fd) }
+  }
+  lanes.set(key, lane)
+  return { ticket: 0, socket: null }
+}
+
+door function withdraw(key: string, ticket: int) {
+  const found = lanes.get(key)
+  if (found != null) {
+    let lane = found
+    lane.waiting = lane.waiting.filter(t => t != ticket)
+    lanes.set(key, lane)
+  }
+}
+
+function release(key: string, fd: int, read: tlsrecord.Keys, write: tlsrecord.Keys, idle: int) uses network {
+  if (key == "") { return }
+  if (put(key, fd, read, write, idle)) { launch() }
+}
+
+function failed(key: string) uses network {
+  if (key != "") { release(key, -1, tlsrecord.inactive(), tlsrecord.inactive(), 0) }
+}
+
+door function put(key: string, fd: int, read: tlsrecord.Keys, write: tlsrecord.Keys, idle: int): bool uses network {
+  const found = lanes.get(key)
+  if (found == null) {
+    if (fd >= 0) { network.close(fd) }
+    return false
+  }
+  let lane = found
+  lane.active -= 1
+  let launch = false
+  if (fd >= 0 && idle > 0) {
+    const handle = network.kept(fd)
+    if (handle < 0) {
+      network.close(fd)
+    } else {
+      const until = clock.ticks() / 1000000 + idle
+      lane.idle.push({ handle, read, write, until })
+      if (!running) {
+        running = true
+        launch = true
+      } else if (wake != 0 && until < due) {
+        jobs.wake(wake)
+        wake = 0
+      }
+    }
+  } else if (fd >= 0) {
+    network.close(fd)
+  }
+  while (lane.waiting.length > 0) {
+    const next = lane.waiting[0]
+    lane.waiting = lane.waiting.slice(1)
+    if (jobs.wake(next)) { break }
+  }
+  if (lane.active == 0 && lane.idle.length == 0 && lane.waiting.length == 0) {
+    lanes.delete(key)
+  } else {
+    lanes.set(key, lane)
+  }
+  return launch
+}
+
+door function launch() uses network {
+  jobs.kept(spawn reap())
+}
+
+function reap(): int uses network {
+  while (true) {
+    const next = expire()
+    if (next.wait == 0) { return 0 }
+    network.wait(next.signal, next.wait)
+  }
+  return 0
+}
+
+door function expire(): Alarm uses network {
+  const now = clock.ticks() / 1000000
+  due = 0
+  for (const key of lanes.keys()) {
+    const found = lanes.get(key)
+    if (found != null) {
+      let lane = found
+      let live: Socket[] = []
+      for (const socket of lane.idle) {
+        if (socket.until <= now) {
+          const fd = network.taken(socket.handle)
+          if (fd >= 0) { network.close(fd) }
+        } else {
+          live.push(socket)
+          if (due == 0 || socket.until < due) { due = socket.until }
+        }
+      }
+      if (live.length == 0 && lane.active == 0 && lane.waiting.length == 0) {
+        lanes.delete(key)
+      } else if (live.length != lane.idle.length) {
+        lane.idle = live
+        lanes.set(key, lane)
+      }
+    }
+  }
+  running = due != 0
+  wake = running ? jobs.signal() : 0
+  return { signal: wake, wait: running ? due - now : 0 }
+}

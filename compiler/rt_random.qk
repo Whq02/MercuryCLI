@@ -20,6 +20,20 @@ function bytes(h: int, n: int): int {
 }
 
 function secret(h: int, n: int): int {
+  const draw = protectedBytes(h, n)
+  rt_codec.hide(h, draw, false)
+  return draw
+}
+
+function connected(h: int, n: int, fd: int): int {
+  const native = rt_network.connection(h, fd)
+  if (native < 0) { return rt_fail.stop(13) }
+  const draw = protectedBytes(h, n)
+  rt_codec.attach(h, native, rt_codec.hide(h, draw, true))
+  return draw
+}
+
+function protectedBytes(h: int, n: int): int {
   if (n < 16 || n > 65536) {
     rt_fail.say(0x74206d6f646e6172, 0x2e36312073656b61, 0xa36333535362e, 23)
     return rt_os.leave(70)
@@ -28,5 +42,5 @@ function secret(h: int, n: int): int {
     rt_fail.say(0x3a73746572636573, 0x69727020746f6e20, 0xa65746176, 21)
     return rt_os.leave(70)
   }
-  return rt_codec.hide(h, bytes(h, n))
+  return bytes(h, n)
 }

@@ -19,7 +19,6 @@ type Downloaded = { status: int, bytes: int, sha256: string, whole: bool }
 type Parked = { cut: linecut.Cut, live: Held | null }
 
 const LIMIT = 300000
-const CONNECT = 30000
 
 let held: Map<int, Held> = new Map()
 let cuts: Map<int, linecut.Cut> = new Map()
@@ -486,7 +485,7 @@ function release(h: Held) uses network {
 
 function dial(at: Target, r: Request, whole: bool, addresses?: string[]): Held uses network fails Unreachable | TimedOut | Untrusted | Closed {
   const limit = timeout(r)
-  const connect = limit < CONNECT ? limit : CONNECT
+  const connect = httpagent.budget(limit)
   let headers: Map<string, string> = new Map()
   const given = r.headers
   if (given != null) {
@@ -498,7 +497,7 @@ function dial(at: Target, r: Request, whole: bool, addresses?: string[]): Held u
     body = sent
   }
   if (!at.secure) {
-    if (httpwire.frame(`${site(at)}:${at.port}`, r.method, at.path, headers, body) == null) {
+    if (httpwire.objection(`${site(at)}:${at.port}`, r.method, at.path, headers) != "") {
       fail Untrusted { host: at.host, reason: refusal(`${site(at)}:${at.port}`, r.method, at.path, headers) }
     }
     let c = loophttp.reach(at.host, at.port, r.method, at.path, headers, body, limit, false, addresses)
@@ -510,15 +509,14 @@ function dial(at: Target, r: Request, whole: bool, addresses?: string[]): Held u
     failed(c.fault, at.host, c.error, c.fd, connect, c.code)
     return { kind: "plain", loop: c, fd: c.fd, limit, ended: false }
   }
-  const message = httpwire.frame(at.port == 443 ? site(at) : `${site(at)}:${at.port}`, r.method, at.path, headers, body)
-  if (message == null) {
+  if (httpwire.objection(at.port == 443 ? site(at) : `${site(at)}:${at.port}`, r.method, at.path, headers) != "") {
     fail Untrusted { host: at.host, reason: refusal(at.port == 443 ? site(at) : `${site(at)}:${at.port}`, r.method, at.path, headers) }
   }
   if (at.bare) {
     network.close(tunnel.open(at.host, at.port, connect, addresses))
     fail Untrusted { host: at.host, reason: `ERR_TLS_CERT_ALTNAME_INVALID: https needs a host name with a dot in it: a certificate is not checked against ${at.host}` }
   }
-  let c = secureio.connect(at.host, at.port, message, limit, addresses)
+  let c = secureio.requestAt(at.host, at.port, r.method, at.path, headers, body, limit, false, addresses)
   c.raw = true
   c.http.bare = r.method == "HEAD"
   if (whole) {

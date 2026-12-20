@@ -5,6 +5,11 @@ const ISSUED = 112
 const LIST = 0
 const TABLE = 8
 const SHORT = 16
+const DRAWS = 24
+const RECORDS = 48
+const SOCKETS = 56
+const FREE = 64
+const DEFERRED = 72
 const USED = 8
 const SLOTS = 16
 const RAW = 0
@@ -29,7 +34,7 @@ function issue(h: int, value: int): int {
 function book(h: int): int {
   let cell = load(h + ISSUED)
   if (cell == 0) {
-    cell = rt_heap.alloc(h, 24)
+    cell = rt_heap.alloc(h, DEFERRED + 8)
     store(cell + LIST, rt_list.make(h, 1, 4))
     store(h + ISSUED, cell)
   }
@@ -41,10 +46,17 @@ function issued(h: int): int {
 }
 
 function listed(h: int, entry: int, form: int): int {
-  const cell = book(h)
+  return insert(h, book(h), entry, form, -1)
+}
+
+function insert(h: int, cell: int, entry: int, form: int, index: int): int {
   const entries = load(cell + LIST)
-  const at = load(entries + layout.LENGTH)
-  rt_list.push(h, entries, entry)
+  const at = index < 0 ? load(entries + layout.LENGTH) : index
+  if (at == load(entries + layout.LENGTH)) {
+    rt_list.push(h, entries, entry)
+  } else {
+    rt_list.set(entries, at, entry)
+  }
   if (form == RAW && load(entry + layout.LENGTH) < 8) {
     store(cell + SHORT, load(cell + SHORT) + 1)
     return 0
@@ -111,6 +123,14 @@ function guard(h: int, ptr: int, size: int): int {
   if (cell == 0) {
     return 0
   }
+  const result = check(cell, ptr, size)
+  if (result == 0 && load(cell + DRAWS + TABLE) != 0 && load(load(cell + DRAWS + TABLE) + USED) != 0) {
+    return check(cell + DRAWS, ptr, size)
+  }
+  return result
+}
+
+function check(cell: int, ptr: int, size: int): int {
   const entries = load(cell + LIST)
   if (load(cell + SHORT) != 0) {
     for (let i = 0; i < load(entries + layout.LENGTH); i += 1) {
@@ -172,7 +192,7 @@ function private(): int {
   return site != 0 && load(site + layout.LENGTH) != 0 ? rt_fault.thrown(h, what, site) : rt_fault.raise(h, what, 0, rt_fault.sp())
 }
 
-function hide(h: int, bytes: int): int {
+function hide(h: int, bytes: int, socket: bool): int {
   const count = load(bytes + layout.LENGTH)
   const data = load(bytes + layout.DATA)
   const raw = rt_text.make(h, count)
@@ -182,10 +202,85 @@ function hide(h: int, bytes: int): int {
     store(words + layout.TEXT + i * 16, WORD)
     store(words + layout.TEXT + i * 16 + 8, load(data + i * 8))
   }
-  listed(h, raw, RAW)
-  listed(h, rt_text.from(h, data, count * 8), INTS)
-  listed(h, words, WORDS)
-  return bytes
+  const cell = book(h)
+  const owner = socket ? cell + DRAWS : cell
+  if (load(owner + LIST) == 0) {
+    store(owner + LIST, rt_list.make(h, 1, 6))
+    store(cell + FREE, rt_list.make(h, 0, 4))
+    store(cell + DEFERRED, rt_list.make(h, 0, 4))
+    store(cell + SOCKETS, rt_map.make(h, 0, 0))
+  }
+  const free = socket ? rt_list.pop(h, load(cell + FREE), 0) : 0
+  const at = free == 0 ? load(load(owner + LIST) + layout.LENGTH) : free - 1
+  insert(h, owner, raw, RAW, at)
+  insert(h, owner, rt_text.from(h, data, count * 8), INTS, at + 1)
+  insert(h, owner, words, WORDS, at + 2)
+  return at + 1
+}
+
+function attach(h: int, native: int, handle: int) {
+  rt_map.set(h, load(book(h) + SOCKETS), native, handle)
+}
+
+function detached(h: int, native: int) {
+  const cell = load(h + ISSUED)
+  if (cell == 0 || load(cell + SOCKETS) == 0) { return }
+  const sockets = load(cell + SOCKETS)
+  const handle = rt_lookup.get(h, sockets, native, 0)
+  if (handle == 0) { return }
+  rt_map.erase(h, sockets, native)
+  if (load(cell + RECORDS) == 0) {
+    forget(h, cell, handle)
+  } else {
+    rt_list.push(h, load(cell + DEFERRED), handle)
+  }
+}
+
+function recording(h: int, change: int) {
+  const cell = book(h)
+  const active = load(cell + RECORDS) + change
+  store(cell + RECORDS, active)
+  const pending = load(cell + DEFERRED)
+  if (active == 0 && pending != 0) {
+    while (load(pending + layout.LENGTH) > 0) {
+      forget(h, cell, rt_list.pop(h, pending, 0))
+    }
+  }
+}
+
+function forget(h: int, cell: int, handle: int) {
+  const table = load(cell + DRAWS + TABLE)
+  const entries = load(cell + DRAWS + LIST)
+  const key = load(rt_list.get(entries, handle - 1) + layout.TEXT)
+  for (let form = 0; form < 3; form += 1) {
+    const at = handle - 1 + form
+    erase(table, key, at * 4 + form + 1)
+    rt_list.set(entries, at, 0)
+  }
+  rt_list.push(h, load(cell + FREE), handle)
+}
+
+function erase(table: int, key: int, tag: int) {
+  const mask = load(table) - 1
+  let i = spot(key) & mask
+  while (load(table + SLOTS + i * 16 + 8) != tag) {
+    if (load(table + SLOTS + i * 16 + 8) == 0) { return }
+    i = (i + 1) & mask
+  }
+  store(table + SLOTS + i * 16, 0)
+  store(table + SLOTS + i * 16 + 8, 0)
+  store(table + USED, load(table + USED) - 1)
+  i = (i + 1) & mask
+  while (load(table + SLOTS + i * 16 + 8) != 0) {
+    const slot = table + SLOTS + i * 16
+    const word = load(slot)
+    const mark = load(slot + 8)
+    store(slot, 0)
+    store(slot + 8, 0)
+    store(table + USED, load(table + USED) - 1)
+    placed(table, word, mark)
+    i = (i + 1) & mask
+  }
 }
 
 function start(h: int, key: int): int {

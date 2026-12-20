@@ -191,6 +191,7 @@ function doors(): string[] {
     "103 files.notesFrom(string, int): rt_fileops.Notes raise rt_files.fault pair then rt_fileops.noted quiet",
     "110 files.parts(string, int): rt_fileops.Part[] raise rt_files.fault pair then rt_fileops.parted quiet",
     "11 network.now(): int scalar quiet own",
+    "104 network.wait(int, int): bool last word pair scalar quiet own",
     "1 network.anchors(string): string raise rt_files.fault quiet own fixed",
     "34 network.judged(int[][]): int[][]|null quiet own"
   ]
@@ -223,6 +224,7 @@ function direct(): string[] {
     "0 network.beginDial(string, int, int): void call rt_network.dial own",
     "0 network.cancelDial(): void call rt_network.discard own",
     "0 network.fresh(int): int[] call rt_random.secret own fixed",
+    "0 network.connectionBytes(int, int): int[] call rt_random.connected own fixed",
     "0 shell.kept(int): int call rt_handles.park",
     "0 shell.taken(int): int call rt_handles.resume",
     "0 network.kept(int): int call rt_handles.keep own",

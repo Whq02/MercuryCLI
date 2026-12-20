@@ -5,9 +5,15 @@ type Proof = { scheme: int, signature: int[] }
 type Key = { kind: string, key: int[], reason: string }
 
 let held: Identity | null = null
+let revision = 0
+
+door function generation(): int {
+  return revision
+}
 
 door function set(certPem: string, keyPem: string): string {
   if (certPem == "" && keyPem == "") {
+    revision += 1
     held = null
     return ""
   }
@@ -23,6 +29,7 @@ door function set(certPem: string, keyPem: string): string {
   if (leaf != null && !fits(leaf, made.kind, made.key)) {
     return "the client key does not belong to the client certificate"
   }
+  revision += 1
   held = { chain, kind: made.kind, key: made.key }
   return ""
 }
