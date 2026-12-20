@@ -33,7 +33,7 @@ type Watch = { result: LineAwait | null, malformed: int }
 
 failure NotExited { message: string }
 
-growing with openClients let children: Map<int, ChildState> = new Map()
+growing with childProcesses let children: Map<int, ChildState> = new Map()
 let made = 0
 let listenersMade = 0
 let watches: Map<int, Watch> = new Map()

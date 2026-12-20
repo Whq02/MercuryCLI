@@ -13,9 +13,7 @@ function coolDownWindowMs(refusals: int): int uses random {
 }
 
 const STREAK_DECAY_MS = 1200000
-const SEARCH_CACHE_ENTRIES = 64
 const SEARCH_CACHE_TTL_MS = 600000
-const ATTEMPTS_KEPT = 128
 
 type CoolDown = { until: int, refusals: int, lastRefusalAt: int }
 
@@ -26,12 +24,12 @@ type SearchAnswer = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.Se
 type SearchRatePolicy = { intervalMs: int, coolDownWaitMs?: int, windowMs?: int, maxRequests?: int, why: string }
 
 let coolDowns: Map<string, CoolDown> = new Map()
-let cache: Map<string, CachedSearch> = new Map()
+cache(64) let cache: Map<string, CachedSearch> = new Map()
 let keyedDoorHintSpent = false
 let groupSeq = 0
 growing with searchServices let requestTimes: Map<string, int[]> = new Map()
 growing with searchServices let nextRequestAt: Map<string, int> = new Map()
-let attempts: Map<string, int> = new Map()
+cache(128) let attempts: Map<string, int> = new Map()
 ring(256) let searchNotices: string[] = []
 
 door function coolDownOf(door: string): CoolDown | null {
@@ -62,9 +60,6 @@ door function cachedEntry(key: string, now: int): CachedSearch | null {
 door function putCachedEntry(key: string, entry: CachedSearch) {
   cache.delete(key)
   cache.set(key, entry)
-  while (cache.size > SEARCH_CACHE_ENTRIES) {
-    cache.delete(cache.keys()[0])
-  }
 }
 
 door function spendKeyedDoorHint(): bool {
@@ -108,9 +103,6 @@ door function attemptAt(key: string): int | null {
 door function putAttempt(key: string, now: int) {
   attempts.delete(key)
   attempts.set(key, now)
-  while (attempts.size > ATTEMPTS_KEPT) {
-    attempts.delete(attempts.keys()[0])
-  }
 }
 
 door function noticeTaken(key: string): bool {

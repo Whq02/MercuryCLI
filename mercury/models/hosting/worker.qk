@@ -25,7 +25,7 @@ type Serving = { api: hostVendors.HostVendor, recipe: recipes.HostRecipe, endpoi
 
 type Answer = { ok: bool, why: string }
 
-growing(jobSecrets, jobSecrets[]) with redactions let jobSecrets: Map<string, string[]> = new Map()
+growing(jobSecrets, jobSecrets[]) with workerSecrets let jobSecrets: Map<string, string[]> = new Map()
 let runningJobs: Map<string, bool> = new Map()
 let jobTargets: Map<string, hostSsh.SshTarget> = new Map()
 let keyRefusals: Map<string, string> = new Map()

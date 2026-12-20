@@ -27,7 +27,7 @@ let zshSettled = false
 let zshAliasLines: string[] = []
 cache(32) let carriedFromBash: Map<string, Map<string, string>> = new Map()
 ring(256) let loginRunsThatFailed: string[] = []
-growing with activeProcesses let agentsOfTheSession: string[] = []
+growing with shellAgents let agentsOfTheSession: string[] = []
 
 door function loginRunFailed(shellPath: string): bool {
   return loginRunsThatFailed.includes(shellPath)

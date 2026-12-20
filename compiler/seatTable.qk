@@ -12,10 +12,11 @@ function report(t: schema.Tree, b: schema.Table): string {
     walk(t, b, owner, total, t.nodes[root].ty, t.nodes[root].text, false)
     if (total.rows > before) { total.roots += 1 }
   }
-  total.lines.push(`seat\troots=${total.roots}\tcollections=${total.rows}\tbounded=${total.bounded}\tinput-dependent=${total.symbolic}\tunknown-count=${total.unknownCount}\tunknown-entry=${total.unknownSize}\trecursive=${total.recursive}`)
+  total.lines.push(`seat\troots=${total.roots}\troot-slots=${total.slots / 8}\tcollections=${total.rows}\tbounded=${total.bounded}\tinput-dependent=${total.symbolic}\tunknown-count=${total.unknownCount}\tunknown-entry=${total.unknownSize}\trecursive=${total.recursive}`)
   const numeric = total.overflow > 0 || total.fixed > 0x7fffffffffffffff - total.slots ? "overflow" : String(total.fixed + total.slots)
-  total.lines.push(`sum\t${numeric} known B (${total.slots} root slot B + ${total.fixed} bounded B) + sum(other headers + capacity * slot_B + entries * fixed payload_B) + unknown payloads`)
-  total.lines.push("scope\tDoor memory for one process, not RSS. Nested rows repeat per parent. Sizes exclude allocator rounding, shared ownership, temporary allocations and stacks. A '?' marks a count or payload without a static bound.")
+  const fixed = total.overflow > 0 ? "overflow" : String(total.fixed)
+  total.lines.push(`sum\t${numeric} known B (${total.slots} root slot B + ${fixed} bounded B) + sum(other headers + capacity * slot_B + entries * fixed payload_B) + unknown payloads`)
+  total.lines.push("scope\tDoor memory for one process, not RSS. Nested rows repeat per parent. Entry size includes one storage slot. Bounded bytes include headers, capacity and fixed payloads. A '?' marks an unknown count or payload. No allowance for allocator rounding, sharing, stacks or temporaries.")
   return total.lines.join("\n")
 }
 
@@ -58,7 +59,7 @@ function walk(t: schema.Tree, b: schema.Table, mut owner: Owner, mut total: Sum,
 function payload(t: schema.Tree, b: schema.Table, given: int): Size {
   const ty = typekey.base(t, given)
   if (typekey.scalar(ty)) { return { bytes: given == ty ? 0 : layout.FIELDS + 8, unknown: "" } }
-  if (ty == typekey.STRING) { return { bytes: layout.TEXT, unknown: "text bytes" } }
+  if (ty == typekey.STRING) { return { bytes: layout.TEXT + 1, unknown: "text bytes" } }
   const arm = t.forms[ty] == typekey.NAMED ? records.only(t, b, ty) : -1
   if (arm < 0) { return { bytes: 0, unknown: t.types[given] } }
   const fields = t.nodes[arm].kids
@@ -86,7 +87,7 @@ function row(t: schema.Tree, b: schema.Table, owner: Owner, mut total: Sum, ty: 
   const slot = map ? 32 : 8
   const value = payload(t, b, map ? typekey.value(t, ty) : typekey.element(t, ty))
   const textKey = map && typekey.key(t, ty) == typekey.STRING
-  const content = value.bytes + (textKey ? layout.TEXT : 0)
+  const content = value.bytes + (textKey ? layout.TEXT + 1 : 0)
   const entry = slot + content
   let missing = textKey ? "key bytes" : ""
   if (value.unknown != "") { missing = missing == "" ? value.unknown : missing + ", " + value.unknown }

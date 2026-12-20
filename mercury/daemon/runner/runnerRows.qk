@@ -18,10 +18,9 @@ let foldOpen = ""
 let foldTrigger: foldStatus.FoldTrigger = "auto"
 let foldStampedAt = 0
 let hookRowsArmed = false
-let updates: Map<string, Update> = new Map()
+cache(100) let updates: Map<string, Update> = new Map()
 
 const TOOL_UPDATE_BEAT_MS = 250
-const TOOL_UPDATE_MAP_CAP = 100
 const TOOL_UPDATE_LINE_MAX = 300
 
 type Update = { lastEmitMs: int, tick: int }
@@ -169,7 +168,6 @@ function latestLineOf(text: string): string | null {
 door function updateTick(key: string, now: int, shellOutput: bool, minimum: int): int {
   const state = updates.get(key)
   if (shellOutput && state != null && now - state.lastEmitMs < TOOL_UPDATE_BEAT_MS) return 0
-  if (state == null && updates.size >= TOOL_UPDATE_MAP_CAP) updates.delete([...updates.keys()][0])
   const tick = max(minimum, (state?.tick ?? 0) + 1)
   updates.set(key, { lastEmitMs: shellOutput ? now : 0, tick })
   return tick

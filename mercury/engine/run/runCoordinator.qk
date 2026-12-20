@@ -13,7 +13,7 @@ type RunReconcileResult =
 
 type Applied = { snapshot: runKernel.RunSnapshot, save: bool }
 
-growing with activeSessions let runs: Map<string, runKernel.RunSnapshot> = new Map()
+growing with runOwners let runs: Map<string, runKernel.RunSnapshot> = new Map()
 let unsaved: string[] = []
 let resumeFoldNotice: ResumeFoldNotice | null = null
 

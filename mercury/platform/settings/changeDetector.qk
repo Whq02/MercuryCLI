@@ -8,7 +8,6 @@ const MDM_POLL_MS = 1800000
 
 const DELETION_HOLD_MS = 1750
 
-const CHANGES_KEPT = 64
 
 type Watched = { path: string, source: settingSources.SettingSource }
 
@@ -22,10 +21,10 @@ let initialized = false
 let disposed = false
 let loop = 0
 let generation = 0
-let changes: Change[] = []
+ring(64) let changes: Change[] = []
 let watched: Watched[] = []
 let dropInDir: string | null = null
-growing with activeSessions let committed: Map<string, string> = new Map()
+let committed: Map<string, string> = new Map()
 let held: Map<string, Held> = new Map()
 let listeners: Map<int, Listener> = new Map()
 let nextListener = 0
@@ -138,9 +137,6 @@ door function mdmMoved(next: string): bool {
 door function recordChange(source: settingSources.SettingSource): Listener[] {
   generation += 1
   changes.push({ generation, source })
-  if (changes.length > CHANGES_KEPT) {
-    changes = changes.slice(changes.length - CHANGES_KEPT)
-  }
   return listeners.values()
 }
 
@@ -294,6 +290,9 @@ function notifyChange(source: settingSources.SettingSource) uses files, shell {
 door function stopAll() {
   disposed = true
   loop += 1
+  committed = new Map()
+  watched = []
+  dropInDir = null
   held = new Map()
   mdmSnapshot = ""
   listeners = new Map()
@@ -310,6 +309,9 @@ door function stopForReground(): bool {
   }
   loop += 1
   initialized = false
+  committed = new Map()
+  watched = []
+  dropInDir = null
   held = new Map()
   mdmSnapshot = ""
   return true

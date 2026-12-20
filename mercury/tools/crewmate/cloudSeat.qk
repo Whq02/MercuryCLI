@@ -34,7 +34,7 @@ const WAIT_MS = 200
 
 const BLANK: Progress = { tokens: 0, toolUses: 0, costUSD: 0.0, unpriced: 0, reported: false, context: 0, lastText: "", offset: 0, head: "", ref: "", commits: 0, log: [], steers: [], links: [], collides: [], controlChars: [], uninspected: "" }
 
-growing with activeSessions let seatRecords: Map<string, CloudSeatRecord> = new Map()
+growing with cloudAgents let seatRecords: Map<string, CloudSeatRecord> = new Map()
 
 let activeSeats: Map<string, bool> = new Map()
 

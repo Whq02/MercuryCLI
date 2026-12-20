@@ -12,7 +12,7 @@ type Worker = { projections: Projection[], weight: int, engine: grammarFacility.
 
 let idle: Worker | null = null
 ring(256) let auditioned: string[] = []
-growing with grammarPacks let quarantined: Map<string, string> = new Map()
+growing with quarantinedGrammars let quarantined: Map<string, string> = new Map()
 
 door function quarantineOf(name: string): string | null {
   return quarantined.get(name) ?? null

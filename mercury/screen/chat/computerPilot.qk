@@ -4,7 +4,7 @@ type Said = { text: string, level: "info" | "warning" }
 
 type Pilot = { id: string, session: string, held: bool, driving: bool, open: bool, pointsSeen: string[], version: int }
 
-growing(pilot.pointsSeen) with messages let pilot: Pilot | null = null
+growing(pilot.pointsSeen) with observedPoints let pilot: Pilot | null = null
 
 let said: Said[] = []
 

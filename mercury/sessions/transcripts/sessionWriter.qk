@@ -3,7 +3,7 @@ const RECOVERY_STEP_MS = 25
 
 failure AlreadyOpen { words: string }
 
-growing with activeSessions let held: Map<string, int> = new Map()
+growing with lockedTranscripts let held: Map<string, int> = new Map()
 
 door function holding(path: string): bool {
   return held.has(path)

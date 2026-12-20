@@ -178,9 +178,9 @@ type ForeignThinking = { count: int, models: string[] }
 
 type Receipt = { key: string, text: string }
 
-growing with activeAccounts let dropStates: Map<string, OwnerDropState> = new Map()
+growing with conversationOwners let dropStates: Map<string, OwnerDropState> = new Map()
 cache(256) let rewriteNoticed: Set<string> = new Set()
-growing(droppedMarks, droppedMarks[]) with messages let droppedMarks: Map<string, int[]> = new Map()
+growing(droppedMarks, droppedMarks[]) with affectedMessages let droppedMarks: Map<string, int[]> = new Map()
 cache(256) let switchReceipts: Set<string> = new Set()
 
 door function firstReceipt(key: string): bool {

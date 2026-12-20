@@ -3,7 +3,7 @@ const OWN_GROUND_CREATED = "a path this session created"
 const OWN_GROUND_WORKING_FILES = "Mercury's own working files"
 const LEDGER_FILE = "created-paths.txt"
 
-growing(ledgers, ledgers[]) with ownedFiles let ledgers: Map<string, string[]> = new Map()
+growing(ledgers, ledgers[]) with projectFiles let ledgers: Map<string, string[]> = new Map()
 
 door function ledgerKept(path: string): string[] | null {
   return ledgers.get(path)

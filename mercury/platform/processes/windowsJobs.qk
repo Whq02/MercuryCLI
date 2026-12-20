@@ -55,7 +55,7 @@ const OBJECT_ATTRIBUTES_SIZE = 48
 const PROCESS_BASIC_INFORMATION_SIZE = 48
 const PARENT_AT = 40
 
-growing with nativeJobs let jobs: int[] = []
+growing with nativeJobHandles let jobs: int[] = []
 let handed: Handed[] = []
 
 door function fn(library: string, name: string): int uses shell fails system.Missing {

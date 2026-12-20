@@ -22,7 +22,7 @@ const DOC_RENDER_BUDGET_CHARS = 38000
 const PLAIN_WORDS = regex.compile("^[a-z0-9_\\s-]+$", "i")
 const PENDING_FIELDS = regex.compile("^\\[unconsolidated, ([^,]+), ([^\\]]+)\\]$", "s")
 
-growing with activeSessions let sessionRetained: Map<string, string> = new Map()
+growing with retainedMemoryKeys let sessionRetained: Map<string, string> = new Map()
 
 ring(1024) let seenFullRows: int[] = []
 ring(1024) let seenPendingRows: string[] = []

@@ -29,7 +29,7 @@ const IDLE_DESKTOP_SNAPSHOT: DesktopSnapshot = { phase: "idle", app: null, ident
 const DRIVING_FOOTER_PREFIX = "hands off \u{2014} Mercury is driving"
 const UNSAFE_LABEL = regex.compile("[^a-zA-Z0-9_-]+", "")
 
-growing(ownerStates, ownerStates[].approvedApps) with approvedApplications let ownerStates: Map<string, OwnerDesktopState> = new Map()
+growing(ownerStates, ownerStates[].approvedApps) with desktopOwnersAndApprovals let ownerStates: Map<string, OwnerDesktopState> = new Map()
 let screenshotRegistry: Map<string, ShotRegistration> = new Map()
 let snapshot: DesktopSnapshot = IDLE_DESKTOP_SNAPSHOT
 let listeners: Map<int, DesktopListener> = new Map()
