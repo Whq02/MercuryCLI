@@ -12,9 +12,8 @@ failure NoShell { message: string }
 
 const SHELL_FALLBACK_DIRECTORIES = ["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"]
 const START_PROBE_TIMEOUT_MS = 5000
-const OLDEST_BASH = 5
 
-const NO_SHELL_MESSAGE = "No shell found. Mercury runs commands in a bash 5: this machine's own when it is one, else the bash Mercury ships, and neither starts here; install bash 5, or reinstall Mercury to restore its bash, then restart Mercury."
+const NO_SHELL_MESSAGE = "No shell found. Mercury runs commands in the bash it ships, then in the system bash, and neither starts here; reinstall Mercury or install bash, then restart Mercury."
 
 const NO_WINDOWS_SHELL_MESSAGE = "No shell found. On Windows Mercury runs commands in a bash 5: one that is installed (Git for Windows ships one), else the bash Mercury ships, and neither starts here; install Git for Windows, set MERCURY_GIT_BASH_PATH to a bash.exe, or reinstall Mercury, then restart Mercury."
 
@@ -184,25 +183,7 @@ function systemBashCandidates(): string[] uses files, shell {
   return candidates
 }
 
-function majorOf(version: string): int {
-  return parseInt(version.split(".")[0], 10) ?? 0
-}
-
 function posixSystemRecord(): ShellRecord uses files, shell, clock fails NoShell {
-  const found = systemBashCandidates().filter(candidate => folders.exists(candidate))
-  for (const candidate of found) {
-    const version = startedBashVersion(candidate)
-    if (version == null) {
-      passOver(`${candidate} does not start`)
-    } else if (majorOf(version) < OLDEST_BASH) {
-      passOver(`${candidate} is bash ${version}, older than ${OLDEST_BASH}`)
-    } else {
-      return { path: candidate, dialect: "bash", version, origin: "system" }
-    }
-  }
-  if (found.length == 0) {
-    passOver(`no bash is on PATH or in ${SHELL_FALLBACK_DIRECTORIES.join(", ")}`)
-  }
   const pack = bashPack.resolveBashPackDir()
   if (pack.state == "ok") {
     const version = startedBashVersion(pack.binaryPath)
@@ -212,6 +193,17 @@ function posixSystemRecord(): ShellRecord uses files, shell, clock fails NoShell
     passOver(`the bash Mercury ships, ${pack.binaryPath}, does not start`)
   } else {
     passOver(`this install carries no bash of its own: ${pack.note}`)
+  }
+  const found = systemBashCandidates().filter(candidate => folders.exists(candidate))
+  for (const candidate of found) {
+    const version = startedBashVersion(candidate)
+    if (version != null) {
+      return { path: candidate, dialect: "bash", version, origin: "system" }
+    }
+    passOver(`${candidate} does not start`)
+  }
+  if (found.length == 0) {
+    passOver(`no bash is on PATH or in ${SHELL_FALLBACK_DIRECTORIES.join(", ")}`)
   }
   fail NoShell { message: NO_SHELL_MESSAGE }
 }
@@ -307,14 +299,14 @@ function shippedBashNote(): string uses files, shell {
 
 function describeShellRecord(record: ShellRecord): string uses files, shell {
   if (record.origin == "shipped") {
-    return `bash ${record.version} at ${record.path} — the bash Mercury ships; the Bash tool runs under it, this machine having no bash 5 of its own`
+    return `bash ${record.version} at ${record.path} — the bash Mercury ships; the Bash tool runs under it`
   }
-  return `bash ${record.version} at ${record.path} — this machine's own bash 5; the Bash tool runs under it`
+  return `bash ${record.version} at ${record.path} — the system's bash; the Bash tool runs under it because the shipped bash is absent or does not start (${shippedBashNote()})`
 }
 
 function shellRoadWordsNow(): string uses files, shell {
   const record = shellRecordNow()
-  return record == null ? "bash 5 — this machine's own when it is one, else the bash Mercury ships; which one is settled when the first command needs a shell" : describeShellRecord(record)
+  return record == null ? "bash — the bash Mercury ships, else the system's bash; which one is settled when the first command needs a shell" : describeShellRecord(record)
 }
 
 type AbsenceRow = { of: string, why: string, change: string }
