@@ -378,7 +378,7 @@ function file(h: int, ptr: int): int {
   store(h + layout.FREED, load(h + layout.FREED) + total)
   if (born == MAPPED) {
     const base = ptr - 8
-    if (total > REGION && load(h + rt_job.STATE) != 0) {
+    if (total > SLAB && load(h + rt_job.STATE) != 0) {
       store(base + REGION_SIZE, total)
       store(base + REGION_HIGH, base + total)
       retire(h, base, base)
