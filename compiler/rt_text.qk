@@ -109,7 +109,8 @@ function slice(h: int, text: int, start: int, end: int): int {
   const size = load(text + layout.LENGTH)
   const a = clip(start, size)
   const b = clip(end, size)
-  return from(h, text + layout.TEXT + a, b > a ? b - a : 0)
+  if (a == 0 && b == size) { return rt_share.gain(text) }
+  return b <= a ? literal("") : from(h, text + layout.TEXT + a, b - a)
 }
 
 function codes(h: int, list: int, start: int, end: int): int {
