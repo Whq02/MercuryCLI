@@ -877,7 +877,7 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
       return refused(call, computerResult.join([`sequence ${completed}/${steps.length} completed`, computerResult.join(lines, "\n"), computerResult.interrupted("sequence")], "\n"))
     }
     const stepJson = instruction.given
-    const step = computerSchema.computerSchemaStep(stepJson)
+    const step = program ? computerSchema.computerSchemaStep(stepJson) : steps[completed]
     if (step == null) {
       return refused(call, computerResultWords.UNREAD)
     }
@@ -1001,7 +1001,6 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
         ran.map.set("capture", false)
       }
     }
-    const ranStep = computerSchema.computerSchemaStep(ran) ?? step
     const answer = computerAnswer(ran, call.use, true, known, instruction.test)
     if (program && answer.observed != null) {
       call.run.observed = answer.observed
@@ -1023,7 +1022,7 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
     anyChanged = anyChanged || afterState.startsWith("changed \u{b7} ")
     anyScrolled = anyScrolled || stepLines.some(line => line.includes("scrolled into view first"))
     const said = computerResult.stepWords(stepLines, answer.modelText)
-    if (answer.data.outcome == "succeeded" && factsOwed(ranStep)) {
+    if (answer.data.outcome == "succeeded" && computerSchema.ACT_ACTIONS.includes(step.action) && step.verify != true) {
       owed = said
     } else {
       lines.push(said)
