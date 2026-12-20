@@ -172,7 +172,7 @@ function durableAtomicPublishSync(path: string, contents: string, opts: DurableP
   }
   const tmp = durableTempName(path)
   try {
-    files.write(tmp, contents)
+    files.bufferedWrite(tmp, contents)
   } catch (e: NotFound) {
     const failed = failedTemp(path, tmp, "create-temp", "ENOENT", `ENOENT: no such file or directory, open '${tmp}'`, startedAt, 1)
     fail failed
