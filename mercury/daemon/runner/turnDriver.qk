@@ -93,7 +93,16 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
     }
     runnerRows.agentsWaiting(0, false, clock.now())
     settleAt = 0
+    const schema = next.kind == "input" ? next.schema : null
+    if (schema != null) {
+      structuredOutputCall.beginTurn(schema)
+      structuredOutput.registerStructuredOutputGuard(processState.getSessionId())
+    }
     runTurn(next)
+    if (schema != null) {
+      structuredOutput.releaseStructuredOutputGuard(processState.getSessionId())
+      structuredOutputCall.beginTurn(null)
+    }
     structuredIO.flush(p)
   }
   return 0
@@ -116,12 +125,12 @@ function nextUp(): runnerPorts.Queued | null uses clock {
     const line = commandQueue.dequeueOperatorLine(clock.now())
     if (line != null) {
       let item = inputDoor.queuedWords(line)
-      if (line.value.mode == "prompt" && line.localCommand != true && !commandQueue.isSlashCommand(line)) {
+      if (line.value.mode == "prompt" && line.schema == null && line.localCommand != true && !commandQueue.isSlashCommand(line)) {
         let ids: string[] = item.id == "" ? [] : [item.id]
         let inputs: json.Value[] = [entryCodec.value({ id: item.id, text: item.input.text })]
         for (let i = 1; i < words.length; i += 1) {
           const after = words[i]
-          if (after.value.mode != "prompt" || after.localCommand == true || commandQueue.isSlashCommand(after) || after.workload != line.workload || after.isMeta != line.isMeta || (waiting.length > 0 && (after.sentAt ?? 0) > waiting[0].at)) break
+          if (after.value.mode != "prompt" || after.schema != null || after.localCommand == true || commandQueue.isSlashCommand(after) || after.workload != line.workload || after.isMeta != line.isMeta || (waiting.length > 0 && (after.sentAt ?? 0) > waiting[0].at)) break
           const taken = commandQueue.dequeueOperatorLine(clock.now())
           if (taken == null) break
           const joined = inputDoor.queuedWords(taken)

@@ -4,7 +4,7 @@ type ToolUpdateFacts = { callId: string, tick: int, source: "shell" | "powershel
 
 type SessionFacts = { version: string, build: string, resumeOf: string, cwd: string, model: string, mode: string, tools: string[], mcpServers: json.Value[], commands: string[], agents: string[], skills: string[], extensions: json.Value[], toolsWithheld?: json.Value[] }
 
-type OutcomeFacts = { turnId: string, status: vocabulary.OutcomeStatus, stopReason: string | null, answer: string | null, error: json.Value, steps: int, wallMs: int, apiMs: int, costUsd: float | null, usage: dialog.Usage, models: json.Value, denials: json.Value[], notices: json.Value[] }
+type OutcomeFacts = { turnId: string, status: vocabulary.OutcomeStatus, stopReason: string | null, answer: string | null, structured?: json.Value, error: json.Value, steps: int, wallMs: int, apiMs: int, costUsd: float | null, usage: dialog.Usage, models: json.Value, denials: json.Value[], notices: json.Value[] }
 
 let seq = 0
 
@@ -212,6 +212,8 @@ function outcomeRow(scope: RowScope, facts: OutcomeFacts): json.Value {
   if (stop != null) {
     fields.set("stop", jsonvalue.text(stop))
   }
+  const structured = facts.structured
+  if (structured != null) fields.set("structured", structured)
   const answer = facts.answer
   if ((facts.status == "completed" || facts.status == "blocked" || facts.status == "turn_limit") && answer != null) {
     fields.set("answer", jsonvalue.text(answer))

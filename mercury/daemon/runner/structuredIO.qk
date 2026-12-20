@@ -36,6 +36,16 @@ door function plainRows(): bool {
   return plain
 }
 
+function promptSchemaRefusal(row: json.Value): string {
+  if (wirecore.text(row, "type") != "prompt") return ""
+  const schema = wirecore.at(row, "schema")
+  if (schema == null) return ""
+  const compiled = jsonSchemaEngine.compileJsonSchema(schema)
+  if (compiled.ok) return ""
+  const id = wirecore.text(row, "id")
+  return `the prompt row${id == "" ? "" : " " + id} carries a schema that is not a JSON schema — ${compiled.error}`
+}
+
 function inputRefusal(row: json.Value): string {
   const type = wirecore.text(row, "type")
   if (type == "") {
@@ -51,6 +61,8 @@ function inputRefusal(row: json.Value): string {
   if (type == "prompt" && inputDoor.contentText(inputDoor.contentParts(content)).trim() == "") {
     return "input refused: a prompt row with no content"
   }
+  const schemaIssue = promptSchemaRefusal(row)
+  if (schemaIssue != "") return `input refused: ${schemaIssue}`
   if (type == "shell" && wirecore.text(row, "command").trim() == "") {
     return "input refused: a shell row with no command"
   }

@@ -520,8 +520,16 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
     waitOpen = false
   }
   lastOutcome = status
+<<<<<<< Updated upstream
   const billed = project.modelUsageRows(f.atStart, f.usage.reasoning)
   const outcome = project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: f.stop == "" ? null : f.stop, answer: f.answer, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: f.apiMs > 0 ? f.apiMs : -1, costUsd: billed.costUsd, usage: billed.usage, models: billed.models, denials: f.denials, notices: f.notices }), now)
+=======
+  const models = modelUsageRows(f)
+  const spent = processState.getTotalCostUSD() - f.costAtStart
+  const costKnown = processState.getTotalUnpricedTurns() == f.unpricedAtStart || spent > 0.0
+  const costUsd: float | null = costKnown ? Math.max(0.0, spent) : null
+  const outcome = project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: f.stop == "" ? null : f.stop, answer: f.answer, structured: status == "completed" ? structuredOutputCall.turnResult() : null, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: f.apiMs > 0 ? f.apiMs : -1, costUsd, usage: f.usage, models: { kind: "map", map: models }, denials: f.denials, notices: f.notices }), now)
+>>>>>>> Stashed changes
   if (agents > 0 && !holdReleased) {
     held.push(outcome)
   } else {
