@@ -420,3 +420,12 @@ native/companion/src/mac/letters.rs -> library/windowTextMac.qk
 native/companion/src/win.rs -> library/windowWin.qk
 native/companion/src/win/input.rs -> mercury/native/companion/pilotWin.qk
 native/companion/src/win/letters.rs -> library/windowTextWin.qk
+src/integrations/blender/addonHome.ts -> mercury/integrations/blender/blenderAddon.qk (folded)
+src/integrations/blender/bridgeClient.ts -> mercury/integrations/blender/blenderBridge.qk
+src/integrations/blender/bridgeFiles.generated.ts -> mercury/integrations/extensions/bundled/blender/ (the add-on and the headless driver ship as the payload of blender@mercury and are read from the extension root)
+src/integrations/blender/bridgeInstaller.ts -> mercury/integrations/blender/blenderAddon.qk
+src/integrations/blender/bridgeToken.ts -> mercury/integrations/blender/blenderAddon.qk (folded)
+src/integrations/blender/headlessRunner.ts -> mercury/integrations/blender/blenderHeadless.qk
+src/integrations/blender-protocol/blenderProject.ts -> mercury/integrations/blender/blenderProject.qk
+src/integrations/blender-protocol/bridgeGates.ts -> mercury/integrations/blender/blenderProject.qk (folded: the extension switch is the gate)
+src/integrations/blender-protocol/bridgeProtocol.ts -> mercury/integrations/blender/blenderProtocol.qk
