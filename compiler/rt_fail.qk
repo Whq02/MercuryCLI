@@ -67,12 +67,12 @@ function unwritten(): int {
   return rt_fault.raise(heap(), literal("cannot write standard output"), 0, rt_fault.sp())
 }
 
-function unread(text: int): int {
+function unread(text: text): int {
   const h = heap()
   return rt_fault.raise(h, rt_text.joined(h, literal("not a number: "), rt_text.quote(h, text)), 0, rt_fault.sp())
 }
 
-function unset(value: int, name: int): int {
+function unset(value: int, name: text): int {
   if (value != 0) {
     return value
   }

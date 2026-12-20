@@ -31,7 +31,7 @@ function under(h: int, home: int, size: int): int {
   return path
 }
 
-function env(h: int, name: int): int {
+function env(h: int, name: text): int {
   const size = load(name + layout.LENGTH)
   let entry = kept(h, name + layout.TEXT, size, true)
   if (entry == 0) {
@@ -60,13 +60,13 @@ function names(h: int): int {
   return found
 }
 
-function handed(h: int, name: int): int {
+function handed(h: int, name: text): int {
   const size = load(name + layout.LENGTH)
   const entry = lookup(h, name + layout.TEXT, size, true)
   return entry == 0 ? 0 : rt_text.from(h, entry + size + 1, rt_bytes.strlen(entry + size + 1))
 }
 
-function variable(h: int, name: int): int {
+function variable(h: int, name: text): int {
   const size = load(name + layout.LENGTH)
   const entry = current(h, name + layout.TEXT, size, false)
   return entry == 0 ? 0 : rt_text.from(h, entry + size + 1, rt_bytes.strlen(entry + size + 1))
@@ -199,7 +199,7 @@ function write(h: int, linux: int, dir: int, name: int, value: int): int {
   return done
 }
 
-function remove(h: int, linux: int, dir: int, name: int): int {
+function remove(h: int, linux: int, dir: int, name: text): int {
   const folder = opened(h, linux, dir, name)
   if (folder < 0) {
     return folder == -3 ? 0 : folder
@@ -210,7 +210,7 @@ function remove(h: int, linux: int, dir: int, name: int): int {
   return done
 }
 
-function opened(h: int, linux: int, dir: int, name: int): int {
+function opened(h: int, linux: int, dir: text, name: text): int {
   const size = load(name + layout.LENGTH)
   const length = load(dir + layout.LENGTH)
   if (size < 1 || size > 64 || length < 1 || load8(name + layout.TEXT) == 46 || load8(dir + layout.TEXT + length - 1) == 47 || rt_bytes.strlen(dir + layout.TEXT) != length) {
@@ -234,7 +234,7 @@ function opened(h: int, linux: int, dir: int, name: int): int {
   return fd
 }
 
-function open(linux: int, at: int, path: int, flags: int): int {
+function open(linux: int, at: int, path: text, flags: int): int {
   const fd = call(linux, 463, 0x380101, at, path + layout.TEXT, flags, 384, 0)
   if (fd >= 0) {
     return fd
@@ -284,7 +284,7 @@ function contents(h: int, fd: int, size: int): int {
   return part < 0 ? -2 : text
 }
 
-function make(h: int, linux: int, dir: int): int {
+function make(h: int, linux: int, dir: text): int {
   let cut = load(dir + layout.LENGTH) - 1
   while (cut > 0 && load8(dir + layout.TEXT + cut) != 47) {
     cut -= 1
@@ -326,7 +326,7 @@ function passes(h: int, path: int): bool {
   return found
 }
 
-function replace(h: int, linux: int, folder: int, name: int, value: int): int {
+function replace(h: int, linux: int, folder: int, name: text, value: text): int {
   const size = load(name + layout.LENGTH)
   const temp = rt_text.make(h, size + 18)
   const at = temp + layout.TEXT
@@ -467,7 +467,7 @@ function all(h: int): int {
   return packed
 }
 
-function set(h: int, name: int, value: int): int {
+function set(h: int, name: text, value: text): int {
   const start = load(h + layout.ENVIRONMENT)
   const size = load(name + layout.LENGTH)
   let count = 0

@@ -5,7 +5,7 @@ function issue(h: int, native: int): int {
   return add(h, rt_job.handles(h), native)
 }
 
-function add(h: int, place: int, native: int): int {
+function add(h: int, place: slot, native: int): int {
   let table = load(place)
   if (table == 0) {
     table = rt_list.make(h, 0, 8)

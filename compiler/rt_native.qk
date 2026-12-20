@@ -27,12 +27,12 @@ function missing(word: int, name: string): int fails faults.Missing {
   fail faults.Missing { name }
 }
 
-function open(h: int, name: int): int {
+function open(h: int, name: text): int {
   const found = !rt_fileops.plain(name) ? 0 : rt_os.library(h, name + layout.TEXT)
   return found == 0 ? -2 : found
 }
 
-function find(h: int, library: int, name: int): int {
+function find(h: int, library: int, name: text): int {
   const found = !rt_fileops.plain(name) ? 0 : rt_os.symbol(h, library, name + layout.TEXT)
   return found == 0 ? -2 : found
 }
@@ -73,12 +73,12 @@ function whole(block: int, kind: int): int {
   return kind == 112 ? value : kind == 105 ? (value & 0xffffffff ^ 0x80000000) - 0x80000000 : kind == 117 ? value & 0xffffffff : kind == 104 ? (value & 0xffff ^ 0x8000) - 0x8000 : kind == 98 ? value & 0xff : 0
 }
 
-function result(shape: int): int {
+function result(shape: text): int {
   const size = load(shape + layout.LENGTH)
   return size > 1 && load8(shape + layout.TEXT + size - 2) == 62 ? load8(shape + layout.TEXT + size - 1) : 0
 }
 
-function made(h: int, fn: int, shape: int, args: int, given: int): int {
+function made(h: int, fn: int, shape: text, args: int, given: int): int {
   const size = load(shape + layout.LENGTH) - 2
   const text = shape + layout.TEXT
   const count = args == 0 ? 0 : load(args + layout.LENGTH)
@@ -454,7 +454,7 @@ function read(h: int, address: int, size: int): int {
   return rt_text.from(h, address, size < 0 ? 0 : size)
 }
 
-function write(h: int, address: int, bytes: int): int {
+function write(h: int, address: int, bytes: text): int {
   rt_bytes.copy(address, bytes + layout.TEXT, load(bytes + layout.LENGTH))
   return 0
 }

@@ -137,7 +137,7 @@ function secret(h: int): int {
   return text
 }
 
-function show(h: int, prompt: int): int {
+function show(h: int, prompt: text): int {
   const saved = hide(h)
   if (saved != 0) {
     rt_stream.line(h, 2, prompt)
@@ -228,7 +228,7 @@ function ready(h: int): int {
   return held(rt_screen.state(h)) ? 1 : rt_os.waiting(h)
 }
 
-function raw(h: int, leave: int): int {
+function raw(h: int, leave: text): int {
   const state = rt_screen.state(h)
   if (load(state + 40) == 0) {
     const saved = rt_heap.alloc(h, 160)
@@ -406,7 +406,7 @@ function rows(h: int): int {
   return viewport(h, 0xffff) & 0xffff
 }
 
-function stream(h: int, name: int): int {
+function stream(h: int, name: text): int {
   const word = load(name + layout.TEXT) & 0xffffffffff
   const size = load(name + layout.LENGTH)
   const fd = size == 2 && (word & 0xffff) == 0x6e69 ? 0 : size == 3 && (word & 0xffffff) == 0x74756f ? 1 : size == 5 && word == 0x726f727265 ? 2 : -1

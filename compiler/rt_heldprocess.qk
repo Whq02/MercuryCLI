@@ -64,7 +64,7 @@ function opened(h: int, child: int): int {
   return child < 0 ? child : rt_handles.open(h, -child)
 }
 
-function write(h: int, id: int, text: int): int {
+function write(h: int, id: int, text: text): int {
   const child = held(h, id)
   if (child < 0) {
     return child
@@ -202,7 +202,7 @@ function word(packed: string, at: int): int {
   return value
 }
 
-function begin(h: int, command: int, vars: int, confined: int): int {
+function begin(h: int, command: text, vars: int, confined: int): int {
   const skip = placed(command + layout.TEXT, load(command + layout.LENGTH))
   const at = command + layout.TEXT + skip
   const parts = counted(at, load(command + layout.LENGTH) - skip)
@@ -294,7 +294,7 @@ function watching(h: int, process: int): int {
   return child
 }
 
-function named(vars: int): bool {
+function named(vars: map): bool {
   let i = 0
   while (vars != 0 && i < load(rt_map.settle(vars) + layout.LENGTH)) {
     const name = load(load(vars + layout.DATA) + i * 8)
@@ -307,7 +307,7 @@ function named(vars: int): bool {
   return true
 }
 
-function clean(text: int, stop: int): bool {
+function clean(text: text, stop: int): bool {
   const size = load(text + layout.LENGTH)
   let i = 0
   while (i < size && load8(text + layout.TEXT + i) != 0 && load8(text + layout.TEXT + i) != stop) {
@@ -421,7 +421,7 @@ function blank(h: int, code: int): int {
   return packed
 }
 
-function pack(h: int, code: int, out: int, err: int): int {
+function pack(h: int, code: int, out: text, err: text): int {
   const first = load(out + layout.LENGTH)
   const second = load(err + layout.LENGTH)
   const packed = rt_text.make(h, 16 + first + second)
@@ -437,7 +437,7 @@ function pid(h: int, id: int): int {
   return child < 0 ? 0 : rt_os.pid(load(child))
 }
 
-function signal(h: int, pid: int, name: int): int {
+function signal(h: int, pid: int, name: text): int {
   if (pid == 0 || pid == -1 || pid < -0x7fffffff || pid > 0x7fffffff) {
     return 0
   }
@@ -457,7 +457,7 @@ function asked(h: int): int {
   return number == 15 ? literal("TERM") : number == 2 ? literal("INT") : number == 1 ? literal("HUP") : number == 21 ? literal("BREAK") : 0
 }
 
-function detach(h: int, command: int, options: int): int {
+function detach(h: int, command: text, options: int): int {
   const vars = load(options + 16)
   const size = load(command + layout.LENGTH)
   const text = command + layout.TEXT

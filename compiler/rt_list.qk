@@ -66,7 +66,7 @@ function kept(ptr: list, value: int, h: int, limit: int): int {
   return add(ptr, value, h)
 }
 
-function keptAll(h: int, ptr: list, from: int, limit: int): int {
+function keptAll(h: int, ptr: list, from: list, limit: int): int {
   const count = load(from + layout.LENGTH)
   const take = count > limit ? limit : count
   const length = load(ptr + layout.LENGTH)
@@ -155,7 +155,7 @@ function room(h: int, ptr: list, need: int): block {
   return load(ptr + layout.DATA)
 }
 
-function find(ptr: list, value: int, from: int, text: int): int {
+function find(ptr: list, value: text, from: int, text: int): int {
   const length = load(ptr + layout.LENGTH)
   const data = load(ptr + layout.DATA)
   let i = from

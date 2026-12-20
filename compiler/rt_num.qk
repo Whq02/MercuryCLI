@@ -60,7 +60,7 @@ function unboxed(h: int, found: int): int {
   return value
 }
 
-function read(h: int, text: int, radix: int): int {
+function read(h: int, text: text, radix: int): int {
   let at = text + layout.TEXT
   let end = at + load(text + layout.LENGTH)
   while (radix < 0 && at < end && blank(load8(at))) {

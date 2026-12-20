@@ -9,7 +9,7 @@ function vector(h: int, count: int, vector: int): int {
   return list
 }
 
-function variable(h: int, name: int): int {
+function variable(h: int, name: text): int {
   const size = load(name + layout.LENGTH)
   for (let i = 0; i < size; i += 1) {
     const c = load8(name + layout.TEXT + i)
@@ -20,7 +20,7 @@ function variable(h: int, name: int): int {
   return size == 0 ? 0 : rt_os.variable(h, name)
 }
 
-function environment(h: int, env: int): int {
+function environment(h: int, env: map): int {
   const count = load(rt_map.settle(env) + layout.LENGTH)
   const names = load(env + layout.DATA)
   const values = load(env + layout.VALUES)
@@ -61,7 +61,7 @@ function environment(h: int, env: int): int {
   return vector
 }
 
-function handed(h: int, given: int): int {
+function handed(h: int, given: text): int {
   const size = load(given + layout.LENGTH)
   if (size == 0 || load8(given + layout.TEXT) != 0) {
     return given
@@ -75,7 +75,7 @@ function handed(h: int, given: int): int {
   return rt_heap.freed(h, name, found)
 }
 
-function blanked(h: int, text: int): int {
+function blanked(h: int, text: text): int {
   const size = load(text + layout.LENGTH)
   for (let i = 0; i < size; i += 1) {
     store8(text + layout.TEXT + i, 0)
@@ -91,7 +91,7 @@ function spent(h: int, env: int, vector: int): int {
   return rt_heap.freed(h, vector - 8, 0)
 }
 
-function block(h: int, env: int, system: int, size: int, temp: int, given: int): int {
+function block(h: int, env: map, system: int, size: int, temp: int, given: int): int {
   const count = load(rt_map.settle(env) + layout.LENGTH)
   const names = load(env + layout.DATA)
   const values = load(env + layout.VALUES)
@@ -168,7 +168,7 @@ function ended(vars: int, start: int, at: int): int {
   return repeated(vars, start) ? start : at + 2
 }
 
-function wide(target: int, text: int): int {
+function wide(target: int, text: text): int {
   const size = load(text + layout.LENGTH)
   const units = size == 0 ? 0 : syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, text + layout.TEXT, size, target, size) & 0xffffffff
   return size > 0 && units == 0 ? -1 : units * 2
@@ -223,7 +223,7 @@ function variables(packed: string): Map<string, string> {
   return found
 }
 
-function set(h: int, name: int, value: int): int {
+function set(h: int, name: text, value: text): int {
   const size = load(name + layout.LENGTH)
   let bad = size == 0 || rt_bytes.strlen(name + layout.TEXT) != size || value != 0 && rt_bytes.strlen(value + layout.TEXT) != load(value + layout.LENGTH)
   for (let i = 0; i < size; i += 1) {

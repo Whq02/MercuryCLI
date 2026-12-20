@@ -2,14 +2,14 @@ function at(h: int, text: int, index: int): int {
   return character(h, code(text, index))
 }
 
-function code(text: int, index: int): int {
+function code(text: text, index: int): int {
   if (index < 0 || index >= load(text + layout.LENGTH)) {
     return rt_fail.bounds(index, load(text + layout.LENGTH))
   }
   return load8(text + layout.TEXT + index)
 }
 
-function matchEnd(text: int, left: int, right: int, start: int, end: int): int {
+function matchEnd(text: text, left: int, right: int, start: int, end: int): int {
   if (end <= start) { return start }
   const size = load(text + layout.LENGTH)
   if (start < 0 || left < 0 || right < 0 || end > size - left || end > size - right) { return -1 }
@@ -27,7 +27,7 @@ function character(h: int, value: int): int {
   return out
 }
 
-function starts(text: int, prefix: int): int {
+function starts(text: text, prefix: text): int {
   const size = load(prefix + layout.LENGTH)
   if (size <= load(text + layout.LENGTH) && rt_bytes.compare(text + layout.TEXT, prefix + layout.TEXT, size) == 0) {
     return 1
@@ -39,7 +39,7 @@ function find(text: int, part: int): int {
   return findFrom(text, part, 0)
 }
 
-function startsAt(text: int, prefix: int, index: int): int {
+function startsAt(text: text, prefix: text, index: int): int {
   const size = load(prefix + layout.LENGTH)
   const start = index > 0 ? index : 0
   if (size == 0 || size <= load(text + layout.LENGTH) - start && rt_bytes.compare(text + layout.TEXT + start, prefix + layout.TEXT, size) == 0) {
@@ -48,7 +48,7 @@ function startsAt(text: int, prefix: int, index: int): int {
   return 0
 }
 
-function findFrom(text: int, part: int, index: int): int {
+function findFrom(text: text, part: text, index: int): int {
   const size = load(part + layout.LENGTH)
   const length = load(text + layout.LENGTH)
   const last = length - size
@@ -116,7 +116,7 @@ function findFrom(text: int, part: int, index: int): int {
   return -1
 }
 
-function findLast(text: int, part: int, index: int): int {
+function findLast(text: text, part: text, index: int): int {
   const size = load(part + layout.LENGTH)
   const length = load(text + layout.LENGTH)
   let i = index > 0 ? index : 0

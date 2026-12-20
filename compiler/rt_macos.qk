@@ -58,7 +58,7 @@ function available(h: int): int {
   return (counted(h, literal("vm.page_free_count")) + counted(h, literal("vm.page_speculative_count"))) * counted(h, literal("hw.pagesize"))
 }
 
-function counted(h: int, name: int): int {
+function counted(h: int, name: text): int {
   const cell = h + layout.SCRATCH
   store(cell, 0)
   store(cell + 8, 8)
@@ -451,7 +451,7 @@ function guard(h: int, saved: int, leave: int): int {
   return mine | pid << 32
 }
 
-function guardian(h: int, fd: int, saved: int, leave: int) {
+function guardian(h: int, fd: int, saved: int, leave: text) {
   const cell = stackBytes(32)
   store(cell, 1)
   let signals = 0x1615120f0d030201
@@ -469,7 +469,7 @@ function guardian(h: int, fd: int, saved: int, leave: int) {
   syscall(1, 0, 0, 0, 0, 0, 0)
 }
 
-function keeper(h: int, saved: int, leave: int) {
+function keeper(h: int, saved: int, leave: text) {
   const size = load(leave + layout.LENGTH)
   const text = rt_heap.alloc(h, size + 1)
   rt_bytes.copy(text, leave + layout.TEXT, size)
@@ -512,7 +512,7 @@ function keeper(h: int, saved: int, leave: int) {
   syscall(59, shell, argv, argv + 48, 0, 0, 0)
 }
 
-function noted(out: int, at: int, name: int, value: int, base: int): int {
+function noted(out: int, at: int, name: text, value: int, base: int): int {
   const size = load(name + layout.LENGTH)
   rt_bytes.copy(out + at, name + layout.TEXT, size)
   let digits = 1
@@ -564,7 +564,7 @@ function readyGroup(h: int, cells: int, count: int, total: int, wait: int): bool
   return true
 }
 
-function arrived(h: int, cell: int, fd: int, ms: int): int {
+function arrived(h: int, cell: slot, fd: int, ms: int): int {
   store(cell, fd | 1 << 32)
   return retry(230, cell, 1, ms) != 0 ? 1 : 0
 }
@@ -739,7 +739,7 @@ function datagram(h: int, address: int, port: int): int {
   return socket(h, 2, address, port, 0)
 }
 
-function socket(h: int, kind: int, address: int, port: int, six: int): int {
+function socket(h: int, kind: int, address: int, port: int, six: slot): int {
   const fd = lift(syscall(97, six == 0 ? 2 : 30, kind, 0, 0, 0, 0))
   if (fd < 0) {
     return fd
@@ -928,7 +928,7 @@ function start(h: int, command: int, env: int, confined: int, folder: int): int 
   return launch(h, command, env, confined, false, folder)
 }
 
-function generated(h: int, image: int): int {
+function generated(h: int, image: text): int {
   if (!rt_heldprocess.clean(image, 0)) {
     return -22
   }
@@ -1142,7 +1142,7 @@ function profile(out: int, first: int, second: int): int {
   return put(out, at, literal(")(deny file-mount file-unmount file-mount-update)(deny mach-lookup (global-name \"com.apple.DiskArbitration.diskarbitrationd\"))(deny file-read* file-write* (regex #\"^/dev/r?disk\"))"))
 }
 
-function put(out: int, at: int, text: int): int {
+function put(out: int, at: int, text: text): int {
   const size = load(text + layout.LENGTH)
   if (out != 0) {
     rt_bytes.copy(out + at, text + layout.TEXT, size)
@@ -1150,11 +1150,11 @@ function put(out: int, at: int, text: int): int {
   return at + size
 }
 
-function beneath(out: int, at: int, path: int): int {
+function beneath(out: int, at: int, path: text): int {
   return path == 0 ? at : quoted(out, put(out, at, literal(" (subpath \"")), path + layout.TEXT, load(path + layout.LENGTH))
 }
 
-function above(out: int, at: int, path: int): int {
+function above(out: int, at: int, path: text): int {
   if (path == 0) {
     return at
   }
@@ -1187,7 +1187,7 @@ function quoted(out: int, at: int, ptr: int, size: int): int {
   return put(out, next, literal("\")"))
 }
 
-function opened(h: int, path: int): int {
+function opened(h: int, path: text): int {
   const fd = retry(5, path + layout.TEXT, 0x1100000, 0)
   if (fd < 0) {
     return -1
@@ -1202,7 +1202,7 @@ function opened(h: int, path: int): int {
   return named
 }
 
-function real(h: int, path: int): int {
+function real(h: int, path: text): int {
   const size = load(path + layout.LENGTH)
   let cut = size
   let found = opened(h, path)
@@ -1236,7 +1236,7 @@ function real(h: int, path: int): int {
   return rt_heap.freed(h, found, joined)
 }
 
-function linked(h: int, folder: int): bool {
+function linked(h: int, folder: text): bool {
   if (folder == 0) {
     return false
   }
@@ -1393,7 +1393,7 @@ function finish(h: int, process: int, childOnly: bool): int {
   return status
 }
 
-function shut(at: int) {
+function shut(at: slot) {
   close(load(at))
   store(at, -1)
 }
@@ -1701,7 +1701,7 @@ function scheduler(h: int, startRunner: int): int {
   return pid < 0 ? -1 : 1
 }
 
-function local(cell: int, path: int): int {
+function local(cell: int, path: text): int {
   const size = load(path + layout.LENGTH)
   if (size == 0 || size > 103) {
     return 0
@@ -1720,7 +1720,7 @@ function netServe(h: int, path: int): int {
   return bound(path, name)
 }
 
-function bound(path: int, name: int): int {
+function bound(path: text, name: int): int {
   const size = load(path + layout.LENGTH) + 2
   const probe = lift(syscall(97, 1, 1, 0, 0, 0, 0))
   if (probe < 0) {
@@ -2408,7 +2408,7 @@ function watchScan(h: int, state: int, dir: int, silent: bool) {
   rt_share.lose(h, pending)
 }
 
-function watchList(h: int, state: int, dir: int, silent: bool, pending: int) {
+function watchList(h: int, state: int, dir: int, silent: bool, pending: list) {
   if (load(state + 8) == rt_fileops.ENTRY_WATCH) {
     if (!silent) { watchNote(h, state, 114, dir) }
     return

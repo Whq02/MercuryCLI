@@ -158,7 +158,7 @@ function relocated(h: int, v: int, shape: int, text: bool, kind: int): int {
   return q
 }
 
-function fields(h: int, s: int, origin: int, q: int, shape: int, kind: int): int {
+function fields(h: int, s: list, origin: int, q: int, shape: int, kind: int): int {
   let later = false
   for (let i = 0; i < kind; i += 1) {
     const v = load(shape + 16 + i * 16) != 0 ? load(q + layout.FIELDS + i * 8) : 0
@@ -214,7 +214,7 @@ function scan(h: int, s: int, origin: int, q: int): int {
   return 0
 }
 
-function copied(h: int, s: int, v: int, shape: int, kind: int): int {
+function copied(h: int, s: list, v: int, shape: int, kind: int): int {
   let q = 0
   if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
     const length = load(v + layout.LENGTH)
@@ -345,7 +345,7 @@ function discard(h: int): int {
   return rt_os.unreserve(h, rt_heap.BIG)
 }
 
-function batch(h: int, output: int, input: int, jobs: int, work: int, entry: int, refs: int): int {
+function batch(h: int, output: list, input: int, jobs: int, work: int, entry: int, refs: int): int {
   const count = load(jobs + layout.LENGTH)
   if (count == 0) { return 0 }
   const items = load(jobs + layout.DATA)

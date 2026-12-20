@@ -97,7 +97,7 @@ function env(h: int, name: int): int {
   return known != 0 ? known : variable(h, name, true)
 }
 
-function variable(h: int, name: int, take: bool): int {
+function variable(h: int, name: text, take: bool): int {
   const wide = widen(h, name + layout.TEXT)
   const units = wide < 0 ? 0 : syscall(GET_ENVIRONMENT_VARIABLE, wide, 0, 0, 0, 0, 0) & 0xffffffff
   if (units == 0) {
@@ -165,7 +165,7 @@ function asked(h: int): int {
   return value
 }
 
-function kept(h: int, name: int): int {
+function kept(h: int, name: text): int {
   const list = load(h + layout.ENVIRONMENT)
   for (let i = 0; list != 0 && i + 1 < load(list + layout.LENGTH); i += 2) {
     if (rt_text.compare(rt_list.get(list, i), name) == 0) {
@@ -175,7 +175,7 @@ function kept(h: int, name: int): int {
   return 0
 }
 
-function copyText(h: int, text: int): int {
+function copyText(h: int, text: text): int {
   return rt_text.from(h, text + layout.TEXT, load(text + layout.LENGTH))
 }
 
@@ -187,7 +187,7 @@ function remember(h: int, name: int, text: int): int {
   return rt_list.push(h, load(h + layout.ENVIRONMENT), copyText(h, text))
 }
 
-function read(h: int, dir: int, name: int): int {
+function read(h: int, dir: int, name: text): int {
   const path = place(h, dir, name)
   if (path <= 0) {
     return path
@@ -221,7 +221,7 @@ function read(h: int, dir: int, name: int): int {
   return text
 }
 
-function write(h: int, dir: int, name: int, value: int): int {
+function write(h: int, dir: int, name: text, value: text): int {
   const count = load(value + layout.LENGTH)
   const path = count > rt_secrets.LARGEST ? -2 : place(h, dir, name)
   if (path < 0) {
@@ -253,7 +253,7 @@ function remove(h: int, dir: int, name: int): int {
   return -2
 }
 
-function place(h: int, dir: int, name: int): int {
+function place(h: int, dir: text, name: text): int {
   const size = load(dir + layout.LENGTH)
   if (!named(name) || size == 0 || rt_bytes.strlen(dir + layout.TEXT) != size) {
     return -2
@@ -354,7 +354,7 @@ function same(sid: int, owner: int): bool {
   return load8(sid + 1) == load8(owner + 1) && rt_bytes.compare(sid, owner, 8 + 4 * load8(owner + 1)) == 0
 }
 
-function named(name: int): bool {
+function named(name: text): bool {
   const count = load(name + layout.LENGTH)
   if (count < 1 || count > LONGEST_NAME || load8(name + layout.TEXT) == 46) {
     return false
@@ -422,7 +422,7 @@ function replace(h: int, path: int, data: int, size: int): int {
   return -2
 }
 
-function tidy(h: int, dir: int, wait: bool): int {
+function tidy(h: int, dir: text, wait: bool): int {
   const size = load(dir + layout.LENGTH)
   const wide = rt_heap.scratch(h, 2 * size + 4 * LONGEST_NAME + 38)
   const found = rt_heap.scratch(h, 592)

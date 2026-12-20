@@ -146,7 +146,7 @@ function grow(h: int, size: int, zero: int): int {
   return rt_arena.region(h, total)
 }
 
-function attach(bin: int, base: int) {
+function attach(bin: slot, base: int) {
   const next = load(bin)
   store(base + LINK, next)
   store(base + BACK, bin)
@@ -618,7 +618,7 @@ function unread(h: int, asked: int): int {
   return rt_os.leave(2)
 }
 
-function tell(text: int): int {
+function tell(text: text): int {
   return rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH))
 }
 
@@ -648,7 +648,7 @@ function full(h: int, size: int): int {
   return rt_segment.exit(71)
 }
 
-function words(at: int, text: int): int {
+function words(at: int, text: text): int {
   const size = load(text + layout.LENGTH)
   for (let i = 0; i < size; i += 1) {
     store8(at + i, load8(text + layout.TEXT + i))

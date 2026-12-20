@@ -501,7 +501,7 @@ function pause(h: int, ms: int): int {
   return steady(h) / 1000000
 }
 
-function resolve(h: int, host: int, end: int, six: int, bag: int): int {
+function resolve(h: int, host: text, end: int, six: int, bag: int): int {
   reapLookup(h)
   const up = startup(h)
   if (up != 0) {
@@ -599,7 +599,7 @@ function reapLookup(h: int) {
   }
 }
 
-function lookup(h: int, host: int, end: int, six: int, bag: int): int {
+function lookup(h: int, host: text, end: int, six: int, bag: int): int {
   if (load(h + layout.PENDING_LOOKUP) != 0) {
     return -10035
   }
@@ -801,7 +801,7 @@ function startup(h: int): int {
   return -(syscall(WSA_STARTUP, 0x202, stackBytes(408), 0, 0, 0, 0) & 0xffffffff)
 }
 
-function opened(h: int, kind: int, address: int, port: int, six: int): int {
+function opened(h: int, kind: int, address: int, port: int, six: slot): int {
   const s = syscall(SOCKET, six == 0 ? 2 : 23, kind, 0, 0, 0, 0)
   if (s == -1) {
     return failure()
@@ -904,7 +904,7 @@ function syncTrust(h: int): int {
   return syscall(CERT_RESYNC, 1, 0, 0, 0, 0, 0)
 }
 
-function roots(h: int, chain: int): int {
+function roots(h: int, chain: list): int {
   const out = rt_list.make(h, 1, 1)
   const pool = syscall(CERT_OPEN_STORE, 2, 0, 0, 0, 0, 0)
   if (pool == 0) return out
@@ -961,7 +961,7 @@ function trusted(cells: int, context: int): bool {
   return (load(cells + 120) >> 32 & 0xffffffff) == 0
 }
 
-function path(h: int, out: int, chain: int, context: int) {
+function path(h: int, out: list, chain: int, context: int) {
   const simple = load(load(context + 16))
   const count = load(simple + 8) >> 32 & 0xffffffff
   if ((load(context + 8) >> 32 & 0xffffffff) != 1 || count == 0) return
@@ -973,7 +973,7 @@ function path(h: int, out: int, chain: int, context: int) {
   rt_list.push(h, out, der(h, load(load(elements + 8 * count - 8) + 8)))
 }
 
-function sent(chain: int, cert: int): bool {
+function sent(chain: list, cert: int): bool {
   const size = load(cert + 16) & 0xffffffff
   const bytes = load(cert + 8)
   const count = load(chain + layout.LENGTH)
@@ -1291,7 +1291,7 @@ function above(h: int): int {
   return (syscall(rt_ospath.WRITE_ACL, -1, 0x10, sd, 0, 0, 0) & 0xffffffff) == 0 ? 0 : -5
 }
 
-function shared(h: int, folder: int): bool {
+function shared(h: int, folder: text): bool {
   if (folder <= 0) {
     return false
   }
@@ -1316,7 +1316,7 @@ function shared(h: int, folder: int): bool {
   return false
 }
 
-function label(h: int, path: int, level: int, mask: int): int {
+function label(h: int, path: text, level: int, mask: int): int {
   const wide = path <= 0 ? 0 : pathName(h, path + layout.TEXT)
   if (wide == 0 || level == LOW && labelled(h, wide, LOW, 1)) {
     return 0
@@ -1330,7 +1330,7 @@ function label(h: int, path: int, level: int, mask: int): int {
   return error == 0 || error == 2 || error == 3 ? 0 : -error
 }
 
-function held(h: int, path: int): bool {
+function held(h: int, path: text): bool {
   const wide = path <= 0 ? 0 : pathName(h, path + layout.TEXT)
   return wide == 0 || (syscall(GET_ATTRIBUTES, wide, 0, 0, 0, 0, 0) & 0xffffffff) == 0xffffffff || labelled(h, wide, MEDIUM, 3)
 }
@@ -1364,7 +1364,7 @@ function temp(h: int): int {
   return folder
 }
 
-function point(h: int, temp: int, tmp: int) {
+function point(h: int, temp: text, tmp: text) {
   syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("TEMP") + layout.TEXT), temp == 0 ? 0 : widen(h, temp + layout.TEXT), 0, 0, 0, 0)
   syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("TMP") + layout.TEXT), tmp == 0 ? 0 : widen(h, tmp + layout.TEXT), 0, 0, 0, 0)
 }
@@ -1421,7 +1421,7 @@ function pipe(reader: int, writer: int, security: int, kept: int): bool {
   return (syscall(CREATE_PIPE, reader, writer, security, 65536, 0, 0) & 0xffffffff) != 0 && (syscall(SET_HANDLE_INFORMATION, load(kept), 1, 0, 0, 0, 0) & 0xffffffff) != 0
 }
 
-function shut(at: int) {
+function shut(at: slot) {
   if (load(at) != -1 && load(at) != 0) {
     close(load(at))
   }
@@ -1440,7 +1440,7 @@ const PIPE_DATA = 56
 const PIPE_SIZE = 65536
 const IO_PENDING = -997
 
-function outputPipe(h: int, reader: int, writer: int, security: int): bool {
+function outputPipe(h: int, reader: slot, writer: slot, security: int): bool {
   const prefix = literal("\\\\.\\pipe\\quicksilver-")
   const size = load(prefix + layout.LENGTH)
   const name = rt_heap.alloc(h, size + 49)
@@ -1486,7 +1486,7 @@ function armPipe(state: int) {
   if (status != IO_PENDING) syscall(SET_EVENT, event, 0, 0, 0, 0, 0)
 }
 
-function closePipe(h: int, at: int) {
+function closePipe(h: int, at: slot) {
   const state = load(at)
   if (state <= 0) return
   store(at, -1)
@@ -2086,7 +2086,7 @@ function window(h: int): int {
   return ((box >> 32 & 0xffff) - (box & 0xffff) + 1) << 16 | (box >> 48 & 0xffff) - (box >> 16 & 0xffff) + 1
 }
 
-function guard(h: int, saved: int, leave: int): int {
+function guard(h: int, saved: int, leave: text): int {
   const size = load(leave + layout.LENGTH) < 0xff00 ? load(leave + layout.LENGTH) : 0xff00
   const told = rt_heap.alloc(h, size + 48)
   store(told, GUARDIAN)
@@ -2385,7 +2385,7 @@ const PROCESS_ID = 125
 const ENVIRONMENT_STRINGS = 126
 const FREE_ENVIRONMENT_STRINGS = 127
 
-function local(cell: int, path: int): int {
+function local(cell: int, path: text): int {
   const size = load(path + layout.LENGTH)
   if (size == 0 || size > 107) {
     return 0
@@ -2411,7 +2411,7 @@ const NAMED_SERVED = 1
 const NAMED_REACHED = 2
 const NAMED_LISTENS = 3
 
-function piped(path: int): bool {
+function piped(path: text): bool {
   const prefix = literal("\\\\.\\pipe\\")
   const size = load(prefix + layout.LENGTH)
   return load(path + layout.LENGTH) > size && rt_bytes.compare(path + layout.TEXT, prefix + layout.TEXT, size) == 0
@@ -2500,7 +2500,7 @@ function namedGone(status: int): bool {
   return status == -109 || status == -232 || status == -233 || status == -38
 }
 
-function namedServe(h: int, path: int): int {
+function namedServe(h: int, path: text): int {
   const size = load(path + layout.LENGTH)
   if (size >= NAMED_BYTES - NAMED_NAME) {
     return -36
@@ -2563,7 +2563,7 @@ function namedAccept(h: int, state: int, limit: int): int {
   return -9
 }
 
-function namedReach(h: int, path: int, limit: int): int {
+function namedReach(h: int, path: text, limit: int): int {
   const end = rt_clock.deadline(h, limit)
   let made = -231
   while (made == -231) {
@@ -2674,7 +2674,7 @@ function namedPeer(state: int, out: int) {
   }
 }
 
-function netServe(h: int, path: int): int {
+function netServe(h: int, path: text): int {
   if (piped(path)) {
     return namedServe(h, path)
   }
@@ -3012,7 +3012,7 @@ function environ(h: int): int {
   return packed
 }
 
-function setenv(h: int, name: int, value: int): int {
+function setenv(h: int, name: text, value: text): int {
   const wide = widen(h, name + layout.TEXT)
   const empty = stackBytes(8)
   const text = value == 0 ? 0 : load(value + layout.LENGTH) == 0 ? empty : widen(h, value + layout.TEXT)

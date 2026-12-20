@@ -1,4 +1,4 @@
-function find(ptr: int, key: int, claim: int): int {
+function find(ptr: int, key: text, claim: int): int {
   if (load(ptr + layout.CAPACITY) == 0) {
     return ptr + layout.LENGTH
   }

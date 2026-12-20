@@ -121,7 +121,7 @@ function unique(h: int, ptr: int): int {
   return ptr
 }
 
-function own(h: int, at: int): int {
+function own(h: int, at: slot): int {
   const ptr = unique(h, load(at))
   store(at, ptr)
   return ptr
@@ -141,7 +141,7 @@ function same(a: int, b: int): int {
   return result
 }
 
-function level(cell: int, a: int, b: int): int {
+function level(cell: int, a: int, b: text): int {
   if (a == b) {
     return 1
   }
@@ -207,7 +207,7 @@ function fields(cell: int, a: int, b: int, count: int): int {
   return 1
 }
 
-function item(cell: int, x: int, y: int, deep: int): int {
+function item(cell: slot, x: int, y: int, deep: int): int {
   if (x == y) {
     return 1
   }

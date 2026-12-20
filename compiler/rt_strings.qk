@@ -1,4 +1,4 @@
-function split(h: int, text: int, sep: int, limit: int): int {
+function split(h: int, text: text, sep: text, limit: int): int {
   const most = limit & 0xffffffff
   const gap = load(sep + layout.LENGTH)
   const size = load(text + layout.LENGTH)
@@ -44,7 +44,7 @@ function ends(text: int, suffix: int): int {
   return rt_search.startsAt(text, suffix, load(text + layout.LENGTH) - load(suffix + layout.LENGTH))
 }
 
-function write(at: int, text: int): int {
+function write(at: int, text: text): int {
   const size = load(text + layout.LENGTH)
   rt_bytes.copy(at, text + layout.TEXT, size)
   return at + size

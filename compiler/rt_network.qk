@@ -40,7 +40,7 @@ function dial(h: int, host: int, port: int, limit: int): int {
   return speculate(h, host, port, limit, false)
 }
 
-function speculate(h: int, host: int, port: int, limit: int, prompt: bool): int {
+function speculate(h: int, host: text, port: int, limit: int, prompt: bool): int {
   if (load(h + rt_job.JOURNAL) != 0 || limit < 1 || limit > LONGEST || port < 1 || port > 65535) {
     return 0
   }
@@ -62,7 +62,7 @@ function speculate(h: int, host: int, port: int, limit: int, prompt: bool): int 
   return 0
 }
 
-function numeric(host: int): bool {
+function numeric(host: text): bool {
   const at = host + layout.TEXT
   const end = at + load(host + layout.LENGTH)
   const out = stackBytes(16)
@@ -133,7 +133,7 @@ function choose(h: int, fd: int, pair: int, port: int, end: int, limit: int): in
   }
 }
 
-function takeDial(h: int, host: int, port: int): int {
+function takeDial(h: int, host: text, port: int): int {
   const slot = pending(h)
   if (slot == 0) return 0
   if (load(slot + 16) != port || rt_text.compare(load(slot + 8), host) != 0) {
@@ -190,7 +190,7 @@ function idle(h: int, fd: int): bool {
   return rt_heap.freed(h, probe, rt_os.netRead(h, fd, probe, 1, 1)) == -110
 }
 
-function openLimit(host: int, port: int, limit: int): int {
+function openLimit(host: text, port: int, limit: int): int {
   const size = load(host + layout.LENGTH)
   if (port < 1 || port > 65535 || size == 0 || rt_bytes.strlen(host + layout.TEXT) != size) {
     return -22
@@ -283,7 +283,7 @@ function shut(native: int): int {
   return rt_os.netClose(native < LISTENER ? native : native - LISTENER)
 }
 
-function listen(h: int, host: int, port: int): int {
+function listen(h: int, host: text, port: int): int {
   if (port < 0 || port > 65535) {
     return -22
   }
@@ -330,7 +330,7 @@ function port(h: int, fd: int): int {
   return native < 0 ? 0 : rt_os.netPort(h, native < LISTENER ? native : native - LISTENER)
 }
 
-function address(at: int, length: int, out: int): int {
+function address(at: int, length: int, out: slot): int {
   if (length == 9 && (load(at) | 0x2020202020202020) == 0x736f686c61636f6c && (load8(at + 8) | 32) == 116) {
     store(out, 0x100007f)
     return 4
@@ -510,7 +510,7 @@ function addresses(h: int, name: int): int {
   return addressesBy(h, name, rt_clock.deadline(h, LOOKUP_MS))
 }
 
-function addressesBy(h: int, name: int, end: int): int {
+function addressesBy(h: int, name: text, end: int): int {
   const length = load(name + layout.LENGTH)
   if (length == 0 || rt_bytes.strlen(name + layout.TEXT) != length) { return -22 }
   const bag = rt_heap.alloc(h, 16)

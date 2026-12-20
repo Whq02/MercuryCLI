@@ -16,7 +16,7 @@ function slice(h: int, ptr: int, start: int, end: int): int {
   return out
 }
 
-function join(h: int, ptr: int, sep: int): int {
+function join(h: int, ptr: int, sep: text): int {
   const count = load(ptr + layout.LENGTH)
   if (count == 0) { return literal("") }
   const items = load(ptr + layout.DATA)
@@ -97,7 +97,7 @@ function merge(f: int, skip: int, from: int, into: int, low: int, middle: int, h
 
 const INDEX_KEYS = -2
 
-function position(key: int): int {
+function position(key: text): int {
   const last = 4294967295
   const n = load(key + layout.LENGTH)
   if (n == 0 || n > 10 || n > 1 && load8(key + layout.TEXT) == 48) { return last }
@@ -110,7 +110,7 @@ function position(key: int): int {
   return value < last ? value : last
 }
 
-function after(f: int, skip: int, a: int, b: int): bool {
+function after(f: int, skip: int, a: text, b: text): bool {
   if (f != 0) {
     return invoke(load(f + layout.FIELDS), f, a, b) > 0
   }

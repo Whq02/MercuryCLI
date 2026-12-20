@@ -90,7 +90,7 @@ function written(h: int, line: int, size: int, pc: int, sp: int, joint: int): in
   return rt_os.leave(70)
 }
 
-function worded(line: int, size: int, text: int): int {
+function worded(line: int, size: int, text: text): int {
   const length = load(text + layout.LENGTH)
   rt_bytes.copy(line + size, text + layout.TEXT, length)
   return size + length
@@ -140,7 +140,7 @@ function entered(h: int, what: int, status: int): int {
   return 0
 }
 
-function nested(h: int, what: int, status: int): int {
+function nested(h: int, what: text, status: int): int {
   rt_screen.bare(h)
   rt_os.bare(2, what + layout.TEXT, load(what + layout.LENGTH))
   rt_os.bare(2, literal("\n") + layout.TEXT, 1)
@@ -221,7 +221,7 @@ function ended(h: int, what: int, at: int): int {
   return rt_segment.exit(70)
 }
 
-function tell(text: int): int {
+function tell(text: text): int {
   return rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH))
 }
 
@@ -249,7 +249,7 @@ function sought(h: int, pc: int, sp: int, found: int): bool {
   return false
 }
 
-function uleb(cell: int): int {
+function uleb(cell: slot): int {
   let at = load(cell)
   let value = 0
   let shift = 0

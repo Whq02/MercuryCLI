@@ -227,7 +227,7 @@ function alike(a: int, b: int, size: int): bool {
   return true
 }
 
-function lookup(h: int, host: int, end: int, six: int, bag: int): int {
+function lookup(h: int, host: text, end: int, six: int, bag: int): int {
   const name = host + layout.TEXT
   const whole = load(host + layout.LENGTH)
   const size = whole > 1 && load8(name + whole - 1) == 46 ? whole - 1 : whole

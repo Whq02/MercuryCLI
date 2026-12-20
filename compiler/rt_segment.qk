@@ -414,7 +414,7 @@ function report(h: int) {
   store(r + SPENT, load(r + SPENT) + tick() - now)
 }
 
-function doors(h: int, r: int, text: int, rate: int): int {
+function doors(h: int, r: int, text: text, rate: int): int {
   let out = rt_text.append(h, text, literal("\ninside ms\tcalls\tlongest ms\theld ms\tdoor\n"))
   let below = 0x7fffffffffffffff
   for (let row = 0; row < ROWS; row += 1) {
@@ -439,7 +439,7 @@ function doors(h: int, r: int, text: int, rate: int): int {
   return out
 }
 
-function written(h: int, path: int, out: int) {
+function written(h: int, path: text, out: text) {
   const size = load(path + layout.LENGTH)
   const temp = rt_heap.alloc(h, size + 8)
   rt_bytes.copy(temp, path + layout.TEXT, size)

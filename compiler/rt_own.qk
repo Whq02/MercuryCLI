@@ -99,7 +99,7 @@ function each(h: int, at: int, count: int, rest: int): int {
   return todo
 }
 
-function child(h: int, at: int, rest: int): int {
+function child(h: int, at: slot, rest: int): int {
   const old = load(at)
   if (old == 0) {
     return rest

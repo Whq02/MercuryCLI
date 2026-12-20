@@ -122,7 +122,7 @@ function usage(h: int, pid: int): int {
   return packed
 }
 
-function pseudo(h: int, path: int): int {
+function pseudo(h: int, path: text): int {
   const fd = retrying(OPEN, HERE, path + layout.TEXT, 0x80000, 0)
   if (fd < 0) {
     return 0
@@ -139,7 +139,7 @@ function pseudo(h: int, path: int): int {
   return text
 }
 
-function labelled(text: int, label: int, skip: int): int {
+function labelled(text: text, label: text, skip: int): int {
   const end = text + layout.TEXT + load(text + layout.LENGTH)
   const size = load(label + layout.LENGTH)
   let at = text + layout.TEXT
@@ -468,7 +468,7 @@ function guard(h: int, saved: int, leave: int): int {
   return mine | pid << 32
 }
 
-function guardian(h: int, fd: int, saved: int, leave: int) {
+function guardian(h: int, fd: int, saved: int, leave: text) {
   const cell = stackBytes(32)
   store(cell, 1)
   let signals = 0x1615140f0d030201
@@ -823,7 +823,7 @@ function first(h: int, a: int, b: int, left: int, reading: bool): int {
   return ready <= 0 ? (ready == 0 ? -110 : ready) : selected
 }
 
-function stream(h: int, address: int, port: int, six: int): int {
+function stream(h: int, address: int, port: int, six: slot): int {
   const fd = syscall(SOCKET, six == 0 ? INET : 10, STREAM | NONBLOCKING, 0, 0, 0, 0)
   if (fd < 0) return fd
   if (six != 0) store(six, 10 | (port >> 8 & 255) << 16 | (port & 255) << 24)
@@ -1167,7 +1167,7 @@ function pin(path: int): int {
   return done
 }
 
-function made(h: int, path: int) {
+function made(h: int, path: text) {
   if (path == 0 || syscall(MAKE_FOLDER, HERE, path + layout.TEXT, 448, 0, 0, 0) != -2) {
     return
   }
@@ -1184,7 +1184,7 @@ function made(h: int, path: int) {
   syscall(MAKE_FOLDER, HERE, path + layout.TEXT, 448, 0, 0, 0)
 }
 
-function there(h: int, path: int): int {
+function there(h: int, path: text): int {
   if (path == 0) {
     return 0
   }
@@ -1223,7 +1223,7 @@ function fence(h: int, abi: int, first: int, second: int): int {
   return ruleset
 }
 
-function walls(h: int, ruleset: int, handled: int, place: int, first: int, second: int) {
+function walls(h: int, ruleset: int, handled: int, place: text, first: int, second: int) {
   const size = place == 0 ? 0 : load(place + layout.LENGTH)
   for (let at = 0; at < size; at += 1) {
     if (load8(place + layout.TEXT + at) == 47) {
@@ -1235,7 +1235,7 @@ function walls(h: int, ruleset: int, handled: int, place: int, first: int, secon
   }
 }
 
-function siblings(h: int, ruleset: int, handled: int, folder: int, first: int, second: int) {
+function siblings(h: int, ruleset: int, handled: int, folder: text, first: int, second: int) {
   const state = stackBytes(8192)
   let name = entry(folder + layout.TEXT, state)
   while (name > 0) {
@@ -1252,7 +1252,7 @@ function siblings(h: int, ruleset: int, handled: int, folder: int, first: int, s
   }
 }
 
-function beside(h: int, folder: int, name: int, length: int): int {
+function beside(h: int, folder: text, name: int, length: int): int {
   const base = load(folder + layout.LENGTH) == 1 ? 0 : load(folder + layout.LENGTH)
   const path = rt_text.make(h, base + 1 + length)
   rt_bytes.copy(path + layout.TEXT, folder + layout.TEXT, base)
@@ -1261,7 +1261,7 @@ function beside(h: int, folder: int, name: int, length: int): int {
   return path
 }
 
-function walled(path: int, place: int): bool {
+function walled(path: text, place: text): bool {
   if (place == 0) {
     return false
   }
@@ -1278,7 +1278,7 @@ function walled(path: int, place: int): bool {
   return true
 }
 
-function allow(h: int, ruleset: int, path: int, rights: int) {
+function allow(h: int, ruleset: int, path: text, rights: int) {
   const fd = syscall(OPEN, HERE, path + layout.TEXT, PATH_ONLY, 0, 0, 0)
   if (fd >= 0) {
     const beneath = stackBytes(16)
@@ -1289,7 +1289,7 @@ function allow(h: int, ruleset: int, path: int, rights: int) {
   }
 }
 
-function opened(h: int, path: int): int {
+function opened(h: int, path: text): int {
   const fd = syscall(OPEN, HERE, path + layout.TEXT, PATH_ONLY, 0, 0, 0)
   if (fd < 0) {
     return -1
@@ -1308,7 +1308,7 @@ function opened(h: int, path: int): int {
   return named
 }
 
-function real(h: int, path: int): int {
+function real(h: int, path: text): int {
   const size = load(path + layout.LENGTH)
   let cut = size
   let found = opened(h, path)
@@ -1342,7 +1342,7 @@ function real(h: int, path: int): int {
   return rt_heap.freed(h, found, joined)
 }
 
-function linked(h: int, folder: int): bool {
+function linked(h: int, folder: text): bool {
   if (folder == 0) {
     return false
   }
@@ -1362,7 +1362,7 @@ function shield(h: int): int {
   return syscall(PROCESS_OPTION, DUMPABLE, 0, 0, 0, 0, 0)
 }
 
-function pipe(h: int, at: int, ours: int): int {
+function pipe(h: int, at: slot, ours: int): int {
   const ends = stackBytes(16)
   const made = syscall(PIPE, ends, PRIVATE, 0, 0, 0, 0)
   store(at, made < 0 ? -1 : (load(ends) >> ours) & 0xffffffff)
@@ -1654,7 +1654,7 @@ function tether(parent: int): int {
   return set < 0 ? set : syscall(PARENT, 0, 0, 0, 0, 0, 0) == parent ? 0 : -3
 }
 
-function enroll(fd: int, at: int): int {
+function enroll(fd: int, at: slot): int {
   store(at, syscall(SELF, 0, 0, 0, 0, 0, 0))
   const sent = retrying(SEND, fd, at, 8, NO_SIGNAL)
   return sent == 8 ? 0 : sent < 0 ? sent : -5
@@ -1811,7 +1811,7 @@ function scheduler(h: int, startRunner: int): int {
 const SESSION = 0x9d0070
 const SIGNAL_FD = 0x4a0121
 
-function local(cell: int, path: int): int {
+function local(cell: int, path: text): int {
   const size = load(path + layout.LENGTH)
   if (size == 0 || size > 107) {
     return 0
@@ -1822,7 +1822,7 @@ function local(cell: int, path: int): int {
   return cell
 }
 
-function netServe(h: int, path: int): int {
+function netServe(h: int, path: text): int {
   const name = local(stackBytes(112), path)
   if (name == 0) {
     return -36
@@ -2357,7 +2357,7 @@ function watchFolder(h: int, state: int, rel: int, size: int, old: int, oldBytes
   rt_share.lose(h, pending)
 }
 
-function watchVisit(h: int, state: int, rel: int, size: int, old: int, oldBytes: int, noting: bool, pending: int) {
+function watchVisit(h: int, state: int, rel: int, size: int, old: int, oldBytes: int, noting: bool, pending: list) {
   if (load(state + 152) >= WALK_CAP) {
     return
   }
@@ -2594,7 +2594,7 @@ function watchAdd(h: int, state: int, name: int, size: int, above: int): int {
   return first
 }
 
-function watchOne(h: int, state: int, name: int, size: int, above: int, pending: int): int {
+function watchOne(h: int, state: int, name: int, size: int, above: int, pending: list): int {
   const root = load(state + 32)
   const base = rt_bytes.strlen(root)
   const lead = above == 0 ? 0 : load(above)

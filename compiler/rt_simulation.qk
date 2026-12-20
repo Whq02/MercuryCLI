@@ -20,14 +20,14 @@ function usage(): int {
   return rt_segment.exit(2)
 }
 
-function argument(h: int, args: int, at: int): int {
+function argument(h: int, args: list, at: int): int {
   if (load(args + layout.LENGTH) <= at) return 0
   const value = rt_num.read(h, rt_list.get(args, at), 10)
   if (value == 0 || rt_heap.unbox(value) < 0) return usage()
   return rt_heap.freed(h, value, rt_heap.unbox(value))
 }
 
-function plan(h: int, args: int): int {
+function plan(h: int, args: list): int {
   const state = rt_heap.alloc(h, PREVIOUS + 8)
   let action = STOP
   if (load(args + layout.LENGTH) == 5) {
@@ -72,13 +72,13 @@ function selectPoint(h: int, j: int) {
   store(state + POINT, 1 + rank % count)
 }
 
-function number(h: int, label: int, value: int): int {
+function number(h: int, label: text, value: int): int {
   rt_stream.send(2, label + layout.TEXT, load(label + layout.LENGTH))
   const text = rt_num.text(h, value)
   return rt_heap.freed(h, text, rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH)))
 }
 
-function report(h: int, why: int): int {
+function report(h: int, why: text): int {
   const journal = load(h + rt_journal.STATE)
   const state = journal == 0 ? 0 : load(journal + rt_journal.SIMULATION)
   if (state != 0) {
