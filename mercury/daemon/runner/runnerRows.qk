@@ -1,8 +1,4 @@
-<<<<<<< Updated upstream
-type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, stop: string, denials: json.Value[], notices: json.Value[], usage: dialog.Usage, model: string, usageAtStart: Map<string, processState.ModelUsage>, unpricedModelAtStart: Map<string, int>, costAtStart: float, unpricedAtStart: int }
-=======
 type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, stop: string, denials: json.Value[], notices: json.Value[], usage: dialog.Usage, model: string, atStart: ledgerMark.LedgerMark }
->>>>>>> Stashed changes
 
 let armed = false
 let partial = false
@@ -293,11 +289,7 @@ door function began(turnId: string, model: string, messageIds: string[], now: in
   waitOpen = false
   lastTurnId = turnId
   turns += 1
-<<<<<<< Updated upstream
-  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", callId: "", steps: 0, startedAt: now, apiMs: 0, answer: "", stop: "", denials: [], notices: [], usage: emptyUsage.EMPTY_USAGE, model, usageAtStart: processState.getModelUsage(), unpricedModelAtStart: processState.getUnpricedTurns(), costAtStart: processState.getTotalCostUSD(), unpricedAtStart: processState.getTotalUnpricedTurns() }
-=======
   flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", callId: "", steps: 0, startedAt: now, apiMs: 0, answer: "", stop: "", denials: [], notices: [], usage: emptyUsage.EMPTY_USAGE, model, atStart: ledgerMark.ledgerMark() }
->>>>>>> Stashed changes
   emitRow(rows, project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, messageIds, model), now))
 }
 
@@ -517,33 +509,6 @@ door function noticed(level: "warning" | "error", text: string, code: string, no
   }
 }
 
-function modelUsageRows(f: Flight): Map<string, json.Value> {
-  let rows: Map<string, json.Value> = new Map()
-  const totals = processState.getModelUsage()
-  const unpriced = processState.getUnpricedTurns()
-  for (const name of totals.keys()) {
-    const usage = totals.get(name)
-    if (usage == null) continue
-    const prior = f.usageAtStart.get(name)
-    const input = max(0, usage.inputTokens - (prior?.inputTokens ?? 0))
-    const output = max(0, usage.outputTokens - (prior?.outputTokens ?? 0))
-    const cached = max(0, usage.cacheReadInputTokens - (prior?.cacheReadInputTokens ?? 0))
-    const writes = max(0, usage.cacheCreationInputTokens - (prior?.cacheCreationInputTokens ?? 0))
-    const searches = max(0, usage.webSearchRequests - (prior?.webSearchRequests ?? 0))
-    const spent = Math.max(0.0, usage.costUSD - (prior?.costUSD ?? 0.0))
-    if (input + output + cached + writes + searches == 0 && spent == 0.0) continue
-    let fields: Map<string, json.Value> = new Map()
-    fields.set("input_tokens", { kind: "int", int: input })
-    fields.set("cached_input_tokens", { kind: "int", int: cached })
-    fields.set("cache_write_input_tokens", { kind: "int", int: writes })
-    fields.set("output_tokens", { kind: "int", int: output })
-    if ((unpriced.get(name) ?? 0) == (f.unpricedModelAtStart.get(name) ?? 0)) fields.set("cost_usd", sessionCost.amount(spent))
-    fields.set("web_searches", { kind: "int", int: searches })
-    rows.set(name, { kind: "map", map: fields })
-  }
-  return rows
-}
-
 door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: int, agents: int) {
   const f = flight
   if (!armed || f == null) {
@@ -555,16 +520,8 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
     waitOpen = false
   }
   lastOutcome = status
-<<<<<<< Updated upstream
-  const models = modelUsageRows(f)
-  const spent = processState.getTotalCostUSD() - f.costAtStart
-  const costKnown = processState.getTotalUnpricedTurns() == f.unpricedAtStart || spent > 0.0
-  const costUsd: float | null = costKnown ? Math.max(0.0, spent) : null
-  const outcome = project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: f.stop == "" ? null : f.stop, answer: f.answer, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: f.apiMs > 0 ? f.apiMs : -1, costUsd, usage: f.usage, models: { kind: "map", map: models }, denials: f.denials, notices: f.notices }), now)
-=======
   const billed = project.modelUsageRows(f.atStart, f.usage.reasoning)
   const outcome = project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: f.stop == "" ? null : f.stop, answer: f.answer, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: f.apiMs > 0 ? f.apiMs : -1, costUsd: billed.costUsd, usage: billed.usage, models: billed.models, denials: f.denials, notices: f.notices }), now)
->>>>>>> Stashed changes
   if (agents > 0 && !holdReleased) {
     held.push(outcome)
   } else {
