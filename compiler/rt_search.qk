@@ -64,6 +64,23 @@ function findFrom(text: int, part: int, index: int): int {
   const ones = 0x0101010101010101
   const highs = ones << 7
   const heads = first * ones
+  if (size == 1) {
+    while (i + 16 <= length) {
+      const x = load(base + i) ^ heads
+      const y = load(base + i + 8) ^ heads
+      if (((((x - ones) & (x ^ -1)) | ((y - ones) & (y ^ -1))) & highs) != 0) {
+        break
+      }
+      i += 16
+    }
+    while (i < length) {
+      if (load8(base + i) == first) {
+        return i
+      }
+      i += 1
+    }
+    return -1
+  }
   const ends = final * ones
   const begin = i
   let spent = 0

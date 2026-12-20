@@ -114,6 +114,15 @@ const READ_BYTES = 184
 const CONNECT_INPUT = -1
 const SYNC_INPUT = -2
 const RESOLVE_INPUT = -3
+const PARTS_INPUT = -4
+const PARTS_TASKS = READ_BYTES
+const PARTS_FROM = PARTS_TASKS + 8
+const PARTS_TO = PARTS_FROM + 8
+const PARTS_MOST = PARTS_TO + 8
+const PARTS_BUDGET = PARTS_MOST + 8
+const PARTS_GUARD = PARTS_BUDGET + 8
+const PARTS_HANDLE = PARTS_GUARD + 8
+const PARTS_BYTES = PARTS_HANDLE + 8
 const CONNECT_HOST = READ_BYTES
 const CONNECT_PORT = CONNECT_HOST + 8
 const CONNECT_LIMIT = CONNECT_PORT + 8
@@ -1091,6 +1100,8 @@ function flushWorker(data: int): int {
     } else {
       store(data + OUTCOME, socket)
     }
+  } else if (path == PARTS_INPUT) {
+    rt_files.share(data)
   } else if (path == 0 && load(data + SINK) != 0) {
     store(data + OUTCOME, rt_stream.send(load(data + SINK), data + WRITE_BYTES, load(data + WRITE_LENGTH)))
   } else if (path == 0) {

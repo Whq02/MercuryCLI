@@ -1,6 +1,7 @@
 type Entry = { name: string, kind: string }
 type Change = { event: string, name: string }
 type Notes = { text: string, from: int, end: int }
+type Part = { text: string, read: bool }
 
 const WATCHER = 0x2000000000000000
 const ENTRY_WATCH = 2
@@ -142,6 +143,18 @@ function facts(packed: string): Stat {
 
 function noted(packed: string): Notes {
   return { text: packed.slice(16, packed.length), from: word(packed, 0), end: word(packed, 8) }
+}
+
+function parted(packed: string): Part[] {
+  let found: Part[] = []
+  let at = 0
+  while (at + 8 <= packed.length) {
+    const size = word(packed, at)
+    const read = size >= 0
+    found.push({ text: read ? packed.slice(at + 8, at + 8 + size) : "", read })
+    at += 8 + (read ? size : 0)
+  }
+  return found
 }
 
 function word(packed: string, at: int): int {

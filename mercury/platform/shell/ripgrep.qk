@@ -6,6 +6,7 @@ const DEFAULT_TIMEOUT_S = 20
 const WSL_TIMEOUT_S = 60
 const BUFFER = 65536
 const PIECE = 8388608
+const BATCH = 256
 const EVERY = 1152921504606846976
 
 type RipgrepAnswer = { lines: string[], complete: bool, reason: string | null, modelReason?: string, documents?: string[] }
@@ -99,7 +100,7 @@ function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: str
       } else if (text.includes("\0")) {
         whole(run, re, target, text)
       } else {
-        streamed(run, re, target, text, true)
+        streamed(run, re, target, text, -1, true)
       }
       watch(run)
     }
@@ -476,11 +477,15 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string) uses files,
     parents(run, root)
   }
   let stack: Frame[] = []
+  let pending: string[] = []
   enter(run, stack, root, "", 0, false)
   while (stack.length > 0 && run.stopped == "") {
     const top = stack.length - 1
     const frame = stack[top]
     if (frame.at >= frame.entries.length) {
+      if (top == 0) {
+        batch(run, re, pending)
+      }
       stack.pop()
       run.dirs.pop()
       continue
@@ -519,7 +524,10 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string) uses files,
     } else if (o.files) {
       emit(run, path)
     } else {
-      file(run, re, path, false)
+      pending.push(path)
+      if (pending.length >= BATCH) {
+        batch(run, re, pending)
+      }
     }
     run.seen += 1
     if (run.seen % 16 == 0) {
@@ -808,14 +816,35 @@ function emit(mut run: Run, line: string) {
   run.out.push(line)
 }
 
+function batch(mut run: Run, mut re: regexscan.Scanner, mut pending: string[]) uses files, clock {
+  let got: files.Part[] = []
+  try {
+    got = files.parts(pending.join("\0"), PIECE)
+  } catch (e: NotFound | Denied) {
+    got = []
+  }
+  for (let i = 0; i < pending.length && run.stopped == ""; i += 1) {
+    if (i < got.length && got[i].read) {
+      scanned(run, re, pending[i], got[i].text, false)
+    } else {
+      file(run, re, pending[i], false)
+    }
+  }
+  pending = []
+}
+
 function file(mut run: Run, mut re: regexscan.Scanner, path: string, explicit: bool) uses files, clock {
-  const o = run.opts
   let head = ""
   try {
     head = files.part(path, 0, PIECE)
   } catch (e: NotFound | Denied) {
     return
   }
+  scanned(run, re, path, head, explicit)
+}
+
+function scanned(mut run: Run, mut re: regexscan.Scanner, path: string, head: string, explicit: bool) uses files, clock {
+  const o = run.opts
   run.searched += 1
   const first = head.indexOf("\0")
   if ((!explicit || run.groups.length > 0) && first >= 0 && first < BUFFER) {
@@ -837,7 +866,7 @@ function file(mut run: Run, mut re: regexscan.Scanner, path: string, explicit: b
     }
     return
   }
-  streamed(run, re, path, head)
+  streamed(run, re, path, head, first)
 }
 
 function labelled(run: Run, path: string, mark: string): string {
@@ -987,7 +1016,7 @@ function tallied(mut run: Run, path: string, count: int) {
   }
 }
 
-function streamed(mut run: Run, mut re: regexscan.Scanner, path: string, head: string, complete: bool = false) uses files, clock {
+function streamed(mut run: Run, mut re: regexscan.Scanner, path: string, head: string, first: int, complete: bool = false) uses files, clock {
   const o = run.opts
   let st = fresh()
   let text = head
@@ -997,8 +1026,10 @@ function streamed(mut run: Run, mut re: regexscan.Scanner, path: string, head: s
   let more = !complete && head.length == PIECE
   let fills: Fills = { end: 0, term: 0, room: BUFFER }
   let binary = -1
+  let known = first
   while (true) {
-    const nul = text.indexOf("\0", fed)
+    const nul = known >= -1 ? known : text.indexOf("\0", fed)
+    known = -2
     let end = more ? text.lastIndexOf("\n") + 1 : text.length
     if (nul >= 0) {
       binary = base + nul
