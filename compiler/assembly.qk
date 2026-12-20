@@ -1,4 +1,5 @@
 const IMPORTS = 0
+const REGISTRY = -1
 const REL32 = 0
 const REL8 = 1
 const BRANCH26 = 2
@@ -35,8 +36,20 @@ function begin(program: schema.Program, front: int, debug: bool): schema.Code {
   let labels: int[] = [-1]
   let shapes: Map<int, int> = new Map()
   let pooled: int[] = []
+  const registered = used.has(REGISTRY)
+  if (registered) {
+    shapes.set(REGISTRY, labels.length)
+    pooled.push(labels.length)
+    labels.push(data.length)
+    bytebuf.u64(data, program.shapes.length)
+    let offset = 8 + 8 * program.shapes.length
+    for (const shape of program.shapes) {
+      bytebuf.u64(data, offset)
+      offset += 8 + 16 * shape.keys.length
+    }
+  }
   for (const shape of program.shapes) {
-    if (used.has(shape.id)) {
+    if (registered || used.has(shape.id)) {
       shapes.set(shape.id, labels.length)
       pooled.push(labels.length)
       labels.push(data.length)

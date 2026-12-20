@@ -270,7 +270,7 @@ function registry(h: int): int {
   return load(load(h + STATE) + SHAPES)
 }
 
-function begin(h: int, args: int, program: int, code: int, words: int, namedRoots: int): int {
+function begin(h: int, args: int, program: int, code: int, words: int, namedRoots: int, shapes: int): int {
   let input = args
   const first = load(args + layout.LENGTH) == 0 ? 0 : rt_list.get(args, 0)
   const simulate = first != 0 && rt_text.alike(first, literal("--simulate")) != 0
@@ -284,7 +284,7 @@ function begin(h: int, args: int, program: int, code: int, words: int, namedRoot
   store(state + SIGNALS, rt_map.make(h, 0, 0))
   store(state + NEXT_SIGNAL, 0)
   store(state + PROGRAM, program)
-  store(state + SHAPES, rt_list.make(h, 0, 16))
+  store(state + SHAPES, shapes)
   const f = frame(h, code, words, 0)
   store(f + LOCALS, input)
   store(state + ROOT, create(h, f, group(h, 0), 0, 0))
