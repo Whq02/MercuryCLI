@@ -89,7 +89,7 @@ function configEngineRows(kit: configItems.ConfigRowKit): configItems.SettingsIt
   const profile = settings.valueAt(config, ["briefs", "profile"])
   items.push({ ...configItems.item("briefs.profile", "Instruction profile", "", "enum", profile != null && profile.kind == "string" ? profile.string : "auto"), setByYou: profile != null })
   const engineSetting = shellEngineOf(config)
-  const engine = engineSetting == "brush" ? kit.facts.engines.brush : kit.facts.engines.system
+  const engine = kit.facts.engine.fact
   items.push({ ...configItems.item("shell.engine", "Shell engine", "", "enum", engineSetting + engine.detail), setByYou: configItems.isSet(config, ["shell", "engine"]), warning: engine.unavailable ? "The vendored shell engine pack is not present in this build; the system shell runs instead." : null })
   const idle = patience.patienceOf(settings.valueAt(config, ["patience"]))
   const pins = kit.facts.patiencePins
