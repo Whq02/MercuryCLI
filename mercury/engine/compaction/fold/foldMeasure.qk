@@ -42,27 +42,10 @@ function uncarriedThinkingInUsage(history: dialog.Turn[]): int {
 function withoutSkillsList(rows: dialog.Turn[]): dialog.Turn[] {
   let out: dialog.Turn[] = []
   for (const turn of rows) {
-    if (!turn.parts.some(part => part.kind == "text" && (part.attachment == "skill_listing" || part.attachment == "context_capsule"))) {
+    const parts = turn.parts.filter(part => !(part.kind == "text" && part.attachment == "skill_listing"))
+    if (parts.length == turn.parts.length) {
       out.push(turn)
-      continue
-    }
-    let parts: dialog.Part[] = []
-    for (const part of turn.parts) {
-      if (part.kind == "text" && part.attachment == "skill_listing") {
-        continue
-      }
-      const fields = part.kind == "text" && part.attachment == "context_capsule" ? entryCodec.object(part.fields) : null
-      const sections = fields == null ? null : fields.get("sections")
-      if (part.kind == "text" && fields != null && sections != null && sections.kind == "list") {
-        let next: Map<string, json.Value> = fields
-        next.set("sections", { kind: "list", list: sections.list.filter(section => !jsonvalue.strings(wirecore.at(section, "kinds")).includes("skill_listing")) })
-        const without = entryCodec.value(next)
-        parts.push({ ...part, text: attachmentText.attachmentPart("context_capsule", without) ?? "", fields: without })
-        continue
-      }
-      parts.push(part)
-    }
-    if (parts.length > 0) {
+    } else if (parts.length > 0) {
       out.push({ ...turn, parts })
     }
   }
