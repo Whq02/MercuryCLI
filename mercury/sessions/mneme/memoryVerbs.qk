@@ -4,7 +4,7 @@ type Replaced = { seq: int, via: string }
 
 type RetainItemOutcome = { index: int, status: "stored" | "already-staged" | "refused", id: string, reason: string, replaced?: Replaced }
 
-type Provenance = { session: string, crewmate: string, pinIntent: memoryApplicability.PinIntent | null, authority: string, source?: string }
+type Provenance = { session: string, crewmate: string, pinIntent: memoryApplicability.PinIntent | null, authority: string, source?: string, pin?: bool, asked?: bool }
 
 type Replacement = { seq: int, slug: string, asked: bool, reason: string }
 
@@ -106,7 +106,7 @@ function refused(index: int, reason: string): RetainItemOutcome {
   return { index, status: "refused", id: "", reason }
 }
 
-function retainItems(items: RetainItemInput[], provenance: Provenance, dir: string): RetainItemOutcome[] uses files, shell, clock, random {
+function retainItems(items: RetainItemInput[], provenance: Provenance, dir: string, guarded: bool = true): RetainItemOutcome[] uses files, shell, clock, random {
   let outcomes: RetainItemOutcome[] = []
   const crewmate = provenance.crewmate
   const sourceBase = provenance.source ?? `tool:Retain s:${provenance.session.slice(0, 8)}${crewmate == "" ? "" : ` a:${crewmate.slice(0, 12)}`}`
@@ -123,7 +123,8 @@ function retainItems(items: RetainItemInput[], provenance: Provenance, dir: stri
     const replaces = (item.replaces ?? "").trim()
     const requestedPin = (item.pin ?? false) && replaces == ""
     const intent = usersOwnChat ? memoryPinIntent.pinIntentSpan(provenance.pinIntent, content) : null
-    if (requestedPin && intent == null && provenance.authority == "") {
+    const pinnedAsked = (provenance.pin ?? false) && (provenance.asked ?? false)
+    if (requestedPin && intent == null && provenance.authority == "" && !pinnedAsked) {
       outcomes.push(refused(index, usersOwnChat ? "pin needs the originating owner message asking for these words as a standing rule (none found in this turn); nothing was stored \u{2014} retain the fact without pin, or the owner pins it in /memory" : "a crewmate cannot pin: a standing rule needs the owner's own words in the main chat; nothing was stored \u{2014} retain the fact without pin"))
       continue
     }
@@ -152,7 +153,7 @@ function retainItems(items: RetainItemInput[], provenance: Provenance, dir: stri
       }
       replacement = target
     }
-    const conflicts = mnemeContradiction.contradictionCandidates(content, mnemePaths.libraryDirs(), replacement == null ? [] : [`seq:${replacement.seq}`])
+    const conflicts = guarded ? mnemeContradiction.contradictionCandidates(content, mnemePaths.libraryDirs(), replacement == null ? [] : [`seq:${replacement.seq}`]) : []
     if (conflicts.length > 0) {
       outcomes.push(refused(index, mnemeContradiction.conflictReason(conflicts[0])))
       continue
@@ -168,8 +169,8 @@ function retainItems(items: RetainItemInput[], provenance: Provenance, dir: stri
       lineage.noteRetained(id, true)
       continue
     }
-    const pin = (item.pin ?? false) || replacement != null
-    const askedByUser = (requestedPin || replacement != null) && (intent != null || provenance.authority != "")
+    const pin = (provenance.pin ?? false) || (item.pin ?? false) || replacement != null
+    const askedByUser = pinnedAsked || (requestedPin || replacement != null) && (intent != null || provenance.authority != "")
     const before = mnemeBuffer.pendingRows(dir).length
     const written = mnemeBuffer.appendObservation({ text, source: sourceBase, topicHint: topic != "" ? topic : replacement == null ? "" : replacement.slug, pin, asked: askedByUser, replaces: replacement == null ? 0 : replacement.seq, applicability: askedByUser && intent != null ? memoryApplicability.applicabilityOf(provenance.pinIntent) : null }, dir)
     if (!written) {
