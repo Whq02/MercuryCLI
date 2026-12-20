@@ -23,6 +23,8 @@ function resolveInstallProvenance(roots: installLayout.LayoutRoots): Provenance 
   const program = shell.program()
   const style = filesPath.style()
   const dir = paths.dirname(style, program)
+  const source = sourceDeployment.activeRoot(program)
+  if (source != null) { return { kind: "development", activeRoot: source } }
   const nix = nixInstallRoot.root(program)
   if (nix != null) { return { kind: "nix", activeRoot: dir } }
   if (program.startsWith(`${roots.versionsDir}${style == "windows" ? "\\" : "/"}`)) {

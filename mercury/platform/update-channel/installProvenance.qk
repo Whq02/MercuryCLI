@@ -116,6 +116,7 @@ function gatherInstallProbeFacts(): InstallProbeFacts uses files, shell {
       devCheckoutRoot = root
     }
   }
+  if (devCheckoutRoot == null) { devCheckoutRoot = sourceDeployment.activeRoot(invokedPath) }
   let managedCoResident: CoResident | null = null
   if (entryVersionDir == null && pointer.state == "ok" && target != null && pointerTargetExists) {
     managedCoResident = { root: versionsDir, current: target }

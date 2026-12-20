@@ -7,6 +7,7 @@ const INSTALL_OPTIONS: commandLine.Option[] = [
   { flags: "--force", words: "Overwrite unexpected files" },
   { flags: "--json", words: "JSON output" },
   { flags: "--packs <from>", words: "Lay out the carried packs from a release folder or URL, and nothing else", hidden: true },
+  { flags: "--deploy-source", words: "Activate a local source build", hidden: true },
   { flags: "--collect-packs <folder>", words: "Write every carried pack's archives, for every system, into a release folder, and nothing else", hidden: true },
   { flags: "--refresh-nix-release-pins <folder>", words: "Verify a finalized release and replace the Nix release pins", hidden: true },
   { flags: "--release-base <url>", words: "Release download URL", hidden: true },
@@ -185,6 +186,7 @@ function installAction(rest: string[]): int uses files, shell, network, clock, r
     screen.error(commandLine.unknownOption(parsed.unknown[0], INSTALL_OPTIONS))
     return 2
   }
+  if (commandLine.on(parsed.given, "deploySource")) { return sourceDeployment.deploy() }
   const packs = commandLine.text(parsed.given, "packs")
   if (packs != null) {
     return packsAction(packs)
