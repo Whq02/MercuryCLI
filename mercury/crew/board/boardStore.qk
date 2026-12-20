@@ -893,10 +893,12 @@ function reading(mut b: Board, p: Principal, input: Read, packetId: string): Pac
       chosen.push(event)
     }
   }
-  for (const event of chosen) {
-    markSeen(b, p.agent, event.eventId)
+  if (chosen.length > 0) {
+    for (const event of chosen) {
+      markSeen(b, p.agent, event.eventId)
+    }
+    advance(b, p.agent)
   }
-  advance(b, p.agent)
   return { events: chosen, snapshot: top, cursor: chosen.length > 0 ? chosen[chosen.length - 1].seq : from, skippedSeen: skipped, packetId: chosen.length > 0 ? packetId : "" }
 }
 
