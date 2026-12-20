@@ -2827,7 +2827,6 @@ function packFetching(title: string, version: string, bytes: int): string { retu
 function packLaid(title: string, version: string, state: string, note: string): string { return `${title} ${version}: ${state}${note != "" ? ` (${note})` : ""}` }
 function packsCollected(count: int, folder: string): string { return `${count} pack archive(s) written to ${folder}` }
 function adapterNoPack(key: string, platform: string): string { return `no ${key} pack exists for ${platform}` }
-function adapterLocked(path: string): string { return `EEXIST: file already exists, open '${path}'` }
 function adapterMissingEntry(file: string): string { return `Missing licence or adapter entry: ${file}` }
 function adapterInstallAsk(title: string, version: string, bytes: string, destination: string): string { return `Install ${title} ${version} (${bytes} bytes) to ${destination}?` }
 const DAP_PHP_HINT = "install PHP and check that php -m lists xdebug; install Xdebug with pie install xdebug/xdebug (xdebug.org/docs/install) and enable zend_extension=xdebug"

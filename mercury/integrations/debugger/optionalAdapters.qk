@@ -10,7 +10,6 @@ const NODE_HOSTS = ["nodejs.org", "launchpad.net", "launchpadlibrarian.net", "ra
 const NODE_LIBRARY_LICENSES = ["lib/COPYING3", "lib/COPYING.RUNTIME"]
 const NODE_MEMBERS = ["bin/node", "LICENSE"]
 const NODE_MEMBERS_WINDOWS = ["node.exe", "LICENSE"]
-const INSTALL_LOCK_STALE_MS = 900000
 const INSTALL_WAIT_STEP_MS = 200
 const TAR_BLOCK = 512
 const EMPTY_TAR_BLOCK = "\x00".repeat(512)
@@ -188,7 +187,7 @@ function optionalAdapterPlan(key: string): OptionalAdapterPlan | null uses files
     const bin = paths.dirname(style, shell.program())
     const installed = paths.join(style, paths.join(style, paths.join(style, bin, "vendor"), key), paths.basename(style, plan.destination))
     const carried = { ...plan, destination: installed }
-    return installedEntry(carried) != null || (installedEntry(plan) == null && localServerTruth.writable(bin)) ? carried : plan
+    return installedEntry(carried) != null || localServerTruth.writable(bin) ? carried : plan
   }
   return null
 }
@@ -203,10 +202,6 @@ door function layOutCarriedBehind() uses files, shell, network, clock {
 }
 
 function carriedLaidOut(): int uses files, shell, network, clock {
-  const style = filesPath.style()
-  if (!folders.exists(paths.join(style, paths.dirname(style, shell.program()), "packs"))) {
-    return 0
-  }
   for (const key of ["node", ...CARRIED.filter(each => each != "node")]) {
     if (optionalAdapterPlan(key) != null && installedOptionalAdapter(key) == null) {
       ensureCarried(key) catch (e: AdapterInstall) {}
@@ -895,40 +890,43 @@ function ensureFrom(plan: OptionalAdapterPlan, source: Source): Installed uses f
   }
   const style = filesPath.style()
   const parent = paths.dirname(style, plan.destination)
+  realDirectory(paths.dirname(style, parent))
+  realDirectory(parent)
+  folders.make(parent) catch {}
+  files.chmod(parent, 0o700) catch {}
+  realDirectory(parent)
   const lockPath = paths.join(style, parent, ".install-lock")
   for (;;) {
     const ready = installedOptionalAdapter(key)
     if (ready != null) {
       return { path: ready }
     }
-    const held = files.lstat(lockPath) catch {
-      break
+    try {
+      const lock = files.lock(lockPath)
+      const laid = catch laidUnder(plan, parent, source)
+      files.unlock(lock)
+      if (!laid.ok) {
+        fail laid.failure
+      }
+      return laid.value
+    } catch (e: files.Locked) {
+      clock.sleep(INSTALL_WAIT_STEP_MS)
+    } catch (e: files.NotFound | files.Denied) {
+      fail AdapterInstall { message: prompts.adapterUnreadableTree(parent) }
     }
-    if (clock.now() - held.modified / 1000000 > INSTALL_LOCK_STALE_MS) {
-      files.remove(lockPath) catch {}
-      break
-    }
-    clock.sleep(INSTALL_WAIT_STEP_MS)
   }
+}
+
+function laidUnder(plan: OptionalAdapterPlan, parent: string, source: Source): Installed uses files, shell, network, clock fails AdapterInstall {
   const settled = settledInstall(plan)
   if (settled != null) {
     return { path: settled }
   }
-  return fetchInstall(plan, paths.join(style, parent, `.stage-${hash.sha256Hex(`${clock.now()} ${plan.sha256}`).slice(0, 12)}`), source)
+  return fetchInstall(plan, paths.join(filesPath.style(), parent, `.stage-${hash.sha256Hex(`${clock.now()} ${plan.sha256}`).slice(0, 12)}`), source)
 }
 
 function fetchInstall(plan: OptionalAdapterPlan, stage: string, source: Source): Installed uses files, shell, network, clock fails AdapterInstall {
   const style = filesPath.style()
-  const parent = paths.dirname(style, plan.destination)
-  realDirectory(paths.dirname(style, parent))
-  realDirectory(parent)
-  folders.make(parent) catch {}
-  files.chmod(parent, 0o700)
-  realDirectory(parent)
-  const lockPath = paths.join(style, parent, ".install-lock")
-  files.writeNew(lockPath, "", 0o600) catch (e: files.Exists) {
-    fail AdapterInstall { message: prompts.adapterLocked(lockPath) }
-  }
   try {
     files.mkdir(stage)
     const unpack = paths.join(style, stage, "unpack")
@@ -979,15 +977,12 @@ function fetchInstall(plan: OptionalAdapterPlan, stage: string, source: Source):
     files.write(paths.join(style, unpack, MANIFEST), `${json.stringify(manifest)}\n`)
     files.rename(unpack, plan.destination)
     folders.remove(stage) catch {}
-    files.remove(lockPath)
     return { path: paths.join(style, plan.destination, plan.entry), timing: { transferUs: transfer / 1000, unpackUs: (checking - began - transfer) / 1000, validateUs: (publishing - checking) / 1000, publishUs: (clock.ticks() - publishing) / 1000 } }
   } catch (e: AdapterInstall) {
     folders.remove(stage) catch {}
-    files.remove(lockPath) catch {}
     fail AdapterInstall { message: e.message }
   } catch (e: files.NotFound | files.Denied) {
     folders.remove(stage) catch {}
-    files.remove(lockPath) catch {}
     fail AdapterInstall { message: prompts.adapterUnreadableTree(stage) }
   }
 }

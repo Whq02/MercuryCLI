@@ -1,3 +1,5 @@
+const ASK_WAIT_MS = 600000
+const END_WAIT_MS = 10000
 type Census = { owner: string, lane: string, url: string | null, live: bool }
 
 const IDLE_STEP = 40
@@ -86,7 +88,7 @@ door function abandon(owner: string) {
 function disposeOwner(owner: string) uses clock {
   const actor = address(owner)
   if (rpcMail.alive(actor)) {
-    rpcMail.wait(actor, owner, rpcMail.post(actor, owner, DISPOSE), "") catch (e: rpcMail.Fell) {
+    rpcMail.wait(actor, owner, rpcMail.post(actor, owner, DISPOSE), "", clock.now() + END_WAIT_MS) catch (e: rpcMail.Fell) {
       abandon(owner)
     }
   }
@@ -176,7 +178,7 @@ function ask(owner: string, lane: string, body: string, seat: string): string us
   const actor = address(owner)
   const serial = rpcMail.post(actor, owner, body)
   summon(actor, owner, lane)
-  return rpcMail.wait(actor, owner, serial, seat) catch (e: rpcMail.Fell) {
+  return rpcMail.wait(actor, owner, serial, seat, clock.now() + ASK_WAIT_MS) catch (e: rpcMail.Fell) {
     abandon(owner)
     fail e
   }

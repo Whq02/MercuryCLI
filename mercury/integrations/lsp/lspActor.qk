@@ -2,6 +2,9 @@ const ACTOR = "lsp"
 const REAP = "reap"
 const COVERS = "covers "
 const WROTE = "wrote "
+const SYNC_WAIT_MS = 10000
+const COMMAND_WAIT_MS = 60000
+const TOOL_WAIT_MS = 150000
 const LANDED = "landed "
 const REPORTS = "reports "
 const PUBLISHED = "published "
@@ -184,17 +187,17 @@ door function request() uses files, network, clock, shell, screen, random {
 }
 
 function commanded(verb: string, target: string): string uses files, network, clock, shell, screen, random {
-  return ask("", verb == "status" ? STATUS : `${RESTART} ${target}`, "") catch (e: rpcMail.Fell) {
+  return ask("", verb == "status" ? STATUS : `${RESTART} ${target}`, "", COMMAND_WAIT_MS) catch (e: rpcMail.Fell) {
     return lspCommand.notStarted(e.what)
   }
 }
 
-function ask(owner: string, body: string, seat: string): string uses files, network, clock, shell, screen, random fails rpcMail.Fell {
+function ask(owner: string, body: string, seat: string, within: int): string uses files, network, clock, shell, screen, random fails rpcMail.Fell {
   const serial = rpcMail.post(ACTOR, owner, body)
   if (!rpcMail.alive(ACTOR)) {
     summon()
   }
-  return rpcMail.wait(ACTOR, owner, serial, seat)
+  return rpcMail.wait(ACTOR, owner, serial, seat, clock.now() + within)
 }
 
 function pulled(mut w: lspServerManager.World, written: string[]): string[] uses files, shell, network, clock {
@@ -324,7 +327,7 @@ function landed(writes: afterWrite.Write[], closes: string[], seat: string): Set
     return unsynced
   }
   const letter: Landed = { writes, closes, seat }
-  const reply = ask(seat == "" ? "main" : seat, `${LANDED}${json.stringify(letter)}`, seat) catch {
+  const reply = ask(seat == "" ? "main" : seat, `${LANDED}${json.stringify(letter)}`, seat, SYNC_WAIT_MS) catch {
     return unsynced
   }
   return json.parse<Settled>(reply) catch {
@@ -339,7 +342,7 @@ function wrote(path: string, before: string | null, after: string, seat: string)
   }
   const owner = seat == "" ? "main" : seat
   const letter: Wrote = { path, before, after, seat }
-  const reply = ask(owner, `${WROTE}${json.stringify(letter)}`, seat) catch {
+  const reply = ask(owner, `${WROTE}${json.stringify(letter)}`, seat, SYNC_WAIT_MS) catch {
     return false
   }
   return reply == "true"
@@ -349,7 +352,7 @@ function diagnostics(seat: string): lspDiagnosticRegistry.Delivery[] uses files,
   if (!rpcMail.alive(ACTOR) || !reportsAwaited()) {
     return []
   }
-  const reply = rpcMail.wait(ACTOR, seat == "" ? "main" : seat, rpcMail.post(ACTOR, seat == "" ? "main" : seat, `${REPORTS}${seat}`), seat) catch {
+  const reply = rpcMail.wait(ACTOR, seat == "" ? "main" : seat, rpcMail.post(ACTOR, seat == "" ? "main" : seat, `${REPORTS}${seat}`), seat, clock.now() + SYNC_WAIT_MS) catch {
     return []
   }
   return json.parse<lspDiagnosticRegistry.Delivery[]>(reply) catch {
@@ -361,7 +364,7 @@ function published(path: string, seat: string): lspDiagnosticRegistry.PublishedR
   if (!rpcMail.alive(ACTOR)) {
     return []
   }
-  const reply = rpcMail.wait(ACTOR, seat == "" ? "main" : seat, rpcMail.post(ACTOR, seat == "" ? "main" : seat, `${PUBLISHED}${path}`), seat) catch {
+  const reply = rpcMail.wait(ACTOR, seat == "" ? "main" : seat, rpcMail.post(ACTOR, seat == "" ? "main" : seat, `${PUBLISHED}${path}`), seat, clock.now() + SYNC_WAIT_MS) catch {
     return []
   }
   return json.parse<lspDiagnosticRegistry.PublishedRow[]>(reply) catch {
@@ -373,7 +376,7 @@ function covers(path: string, seat: string): bool uses files, shell, network, cl
   if (!rpcMail.alive(ACTOR)) {
     return false
   }
-  const reply = rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", `${COVERS}${path}`), seat) catch {
+  const reply = rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", `${COVERS}${path}`), seat, clock.now() + SYNC_WAIT_MS) catch {
     return false
   }
   return reply == "true"
@@ -382,7 +385,7 @@ function covers(path: string, seat: string): bool uses files, shell, network, cl
 function reap() uses files, shell, network, clock, random {
   if (rpcMail.alive(ACTOR)) {
     try {
-      rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", REAP), "")
+      rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", REAP), "", clock.now() + SYNC_WAIT_MS)
     } catch {
     }
   }
@@ -392,7 +395,7 @@ function pendingCount(): int uses files, shell, network, clock, random {
   if (!rpcMail.alive(ACTOR)) {
     return 0
   }
-  const reply = rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", PENDING), "") catch {
+  const reply = rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", PENDING), "", clock.now() + SYNC_WAIT_MS) catch {
     return 0
   }
   return int(reply) ?? 0
@@ -403,7 +406,7 @@ function facts(): lspFacts.Facts uses files, shell, network, clock, random {
   if (!rpcMail.alive(ACTOR)) {
     return idle
   }
-  const reply = rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", FACTS), "") catch {
+  const reply = rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", FACTS), "", clock.now() + SYNC_WAIT_MS) catch {
     return idle
   }
   return json.parse<lspFacts.Facts>(reply) catch {
@@ -414,7 +417,7 @@ function facts(): lspFacts.Facts uses files, shell, network, clock, random {
 function reload() uses files, shell, network, clock, random {
   if (rpcMail.alive(ACTOR)) {
     try {
-      rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", RELOAD), "")
+      rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", RELOAD), "", clock.now() + SYNC_WAIT_MS)
     } catch {
     }
   }

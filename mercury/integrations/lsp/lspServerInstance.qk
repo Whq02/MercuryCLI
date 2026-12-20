@@ -1,5 +1,6 @@
 const DEFAULT_MAX_RESTARTS = 3
 const DEFAULT_REQUEST_TIMEOUT_MS = 30000
+const DEFAULT_STARTUP_TIMEOUT_MS = 30000
 const CONTENT_MODIFIED_CODE = -32801
 const TRANSIENT_RETRIES = 3
 const TRANSIENT_BASE_DELAY_MS = 500
@@ -131,7 +132,8 @@ function initialize(mut w: lspServerManager.World, i: int, params: string, start
   lspClient.requireConnection(w, i)
   const name = w.servers[i].name
   const id = lspClient.post(w, i, "initialize", params)
-  const deadline = startupTimeout > 0 ? clock.now() + startupTimeout : -1
+  const budget = startupTimeout > 0 ? startupTimeout : DEFAULT_STARTUP_TIMEOUT_MS
+  const deadline = clock.now() + budget
   while (true) {
     const k = lspServerManager.find(w, name)
     const reply = lspClient.taken(w, k, id)
@@ -152,8 +154,8 @@ function initialize(mut w: lspServerManager.World, i: int, params: string, start
       const fault4 = lspServerManager.failure(w.servers[k].startError)
       fail fault4
     }
-    if (deadline > 0 && clock.now() >= deadline) {
-      const fault5 = lspServerManager.failure(prompts.lspDidNotInitialize(name, startupTimeout))
+    if (clock.now() >= deadline) {
+      const fault5 = lspServerManager.failure(prompts.lspDidNotInitialize(name, budget))
       fail fault5
     }
     if (halted(w)) {

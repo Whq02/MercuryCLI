@@ -71,6 +71,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     if (!application(app, paths, given, runtime, host, timing, basis, prior) || !languageServer(`.mercury/bin/quickls${end}`, runtime, host, quick)) {
       return 1
     }
+    shell.run([local(host, app), "install", "--packs", carriedFrom()])
     folders("quicksilver/references")
     for (const name of ["LANGUAGE.md", "LIBRARY.md", "MEMORY.md"]) {
       files.write(`quicksilver/references/${name}`, files.read(name))
@@ -736,6 +737,13 @@ function folders(path: string) uses files {
       }
     }
   }
+}
+
+function carriedFrom(): string uses files {
+  files.lstat(".mercury/bin/packs") catch {
+    return "@origin"
+  }
+  return ".mercury/bin/packs"
 }
 
 function clear(path: string) uses files {
