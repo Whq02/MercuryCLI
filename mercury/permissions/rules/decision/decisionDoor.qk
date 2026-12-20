@@ -4,6 +4,6 @@ function hasPermissionsToUseTool(call: wrapper.Call, read: engine.ContextRead): 
   return outcome.decision
 }
 
-function checkRuleBasedPermissions(tool: permissions.PermissionTool, input: json.Value, read: engine.ContextRead, agentType: string | null): permissions.PermissionResult | null uses files, shell, clock, random, screen, network, secrets {
-  return engine.decideRuleBasedPermissions(tool, input, read, agentType).decision
+function checkRuleBasedPermissions(tool: permissions.PermissionTool, input: json.Value, read: engine.ContextRead): permissions.PermissionResult | null uses files, shell, clock, random, screen, network, secrets {
+  return engine.decideRuleBasedPermissions(tool, input, read).decision
 }

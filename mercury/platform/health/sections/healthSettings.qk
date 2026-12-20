@@ -10,7 +10,6 @@ function settingsChecks(): healthReport.CheckSpec[] {
     { id: "hidden-characters", label: "Hidden characters", run: () => hiddenCharacters() },
     { id: "request-context", label: "Request context", run: () => requestContextRow() },
     { id: "flags", label: "Env overrides", run: () => envOverrides() },
-    { id: "kills", label: "Killed tools", run: () => killedTools() },
     { id: "rule-tools", label: "Permission rules", run: () => ruleTools() },
     { id: "wards", label: "Content wards", run: () => contentWards() },
     { id: "memory-lifecycle", label: "Memory lifecycle", run: () => memoryLifecycle() },
@@ -76,43 +75,6 @@ function requestContextRow(): healthReport.CheckResult uses files, shell {
   return {
     status: oversized.length > 0 || duplicated.length > 0 ? "warn" : "info",
     evidence: `system prompt ${provenance.totalChars} chars / ${provenance.segmentCount} segments (digest ${provenance.digest})${itemGap.GAP}instructions ${instructionChars} chars / ${bundle.entries.length} source(s)${itemGap.GAP}top: ${top}${notes.length > 0 ? `${itemGap.GAP}${notes.join(itemGap.GAP)}` : ""}`,
-  }
-}
-
-function killedTools(): healthReport.CheckResult uses files, shell, clock, random, screen, secrets {
-  let builtins: string[] = []
-  for (const t of tools.all()) {
-    builtins.push(t.name.toLowerCase())
-    for (const alias of t.aliases ?? []) {
-      builtins.push(alias.toLowerCase())
-    }
-  }
-  let flat: string[] = []
-  let unmatched = 0
-  for (const [agent, killed] of capabilityGate.listCapabilityKills()) {
-    for (const tool of killed) {
-      const spelled = agent == "*" || agent == "" ? tool : `${agent}:${tool}`
-      if (tool != "*" && !tool.startsWith("mcp__") && !builtins.includes(tool.toLowerCase())) {
-        unmatched += 1
-        flat.push(`${spelled} (no such builtin \u{2014} read as an MCP server name)`)
-      } else {
-        flat.push(spelled)
-      }
-    }
-  }
-  const capRejects = capabilityGate.getAgentCapParseRejects()
-  const capClause = capRejects.length > 0 ? `${itemGap.GAP}agent-cap posture: ${capRejects.length} unreadable part(s) FAIL CLOSED at max-risk=low (${capRejects.slice(0, 3).map(t => json.stringify(t)).join(", ")}${capRejects.length > 3 ? "\u{2026}" : ""})` : ""
-  const capFix = "MERCURY_AGENT_CAP carries part(s) the parser cannot read; each clamps its agent to max-risk=low until fixed. Grammar: agent:max-risk=low|medium|high or agent:deny-cat=exec,net \u{2014} semicolon-separated."
-  if (flat.length == 0) {
-    if (capRejects.length > 0) {
-      return { status: "warn", evidence: `no tools killed (capabilityGate registry empty)${capClause}`, fix: capFix }
-    }
-    return { status: "ok", evidence: "no tools killed (capabilityGate registry empty)" }
-  }
-  return {
-    status: unmatched > 0 || capRejects.length > 0 ? "warn" : "info",
-    evidence: `${flat.length} killed: ${flat.slice(0, 4).join(", ")}${flat.length > 4 ? "\u{2026}" : ""}${capClause}`,
-    fix: unmatched > 0 ? "Operator-armed \u{2014} clear MERCURY_KILL to restore the listed tools. An entry marked \"no such builtin\" kills a builtin only if spelled like its name; scope a server kill unambiguously as mcp__<server>." : capRejects.length > 0 ? capFix : "Operator-armed \u{2014} clear MERCURY_KILL to restore the listed tools.",
   }
 }
 

@@ -52,13 +52,6 @@ function opsRow(tok: mercuryTokens.Tokens, vitals: vitalsBus.VitalsSnapshots): s
   if (fleet.drifting > 0) {
     out += color.paint(` ${glyphs.GLYPH.drifting}${fleet.drifting}`, tok.warning)
   }
-  let killCount = 0
-  for (const kills of capabilityGate.listCapabilityKills().values()) {
-    killCount += kills.length
-  }
-  if (killCount > 0) {
-    out += color.paint(`${itemGap.GAP}${glyphs.GLYPH.failed}kill ${killCount}`, tok.failure)
-  }
   return out
 }
 

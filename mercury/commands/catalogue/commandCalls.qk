@@ -47,8 +47,6 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "imagesetup": return imagesetupCommand.call(command, args, chatting)
     case "jev": return jevCommand.call(args, chatting)
     case "keysetup": return keysetupCommand.call(args, chatting)
-    case "kill": return killCommand.call(args, chatting)
-    case "unkill": return unkillCommand.call(args, chatting)
     case "llmhost": return llmhostCommand.call(command, chatting)
     case "localsetup": return localsetupCommand.call(command, args, chatting)
     case "lsp": return lspCommand.call(args, chatting)

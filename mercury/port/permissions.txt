@@ -16,7 +16,7 @@ src/permissions/rules/permissionsLoader.ts -> mercury/permissions/rules/permissi
 src/permissions/rules/permissionDoor.ts -> mercury/permissions/rules/permissionDoor.qk (the session's ToolPermissionContext is held here, today's AppState.toolPermissionContext)
 src/permissions/rules/dangerousPatterns.ts -> mercury/permissions/rules/dangerousPatterns.qk
 src/permissions/rules/permissionSetup.ts -> mercury/permissions/rules/permissionSetup.qk
-src/permissions/rules/capabilityGate.ts -> mercury/permissions/rules/capabilityGate.qk
+src/permissions/rules/capabilityGate.ts -> not needed: a deny rule turns a tool off
 src/permissions/rules/flowAsk.ts -> mercury/permissions/rules/flowAsk.qk
 src/permissions/rules/flowPolicy.ts -> mercury/permissions/rules/flowPolicy.qk
 src/permissions/rules/flowLaw.ts -> mercury/permissions/rules/flowLaw.qk

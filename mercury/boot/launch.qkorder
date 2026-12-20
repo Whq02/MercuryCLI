@@ -898,7 +898,6 @@ rules firstWholeToolRule
 mcpToolNames getToolNameForPermissionCheck
 tool on
 crewmateCall enabled
-crew offers
 tasks isTaskToolsEnabled
 lspTools enabled
 lspFacts isLspToolMounted
@@ -1090,7 +1089,6 @@ harnessMap getHarnessMapSection harnessMapEnabled computeHarnessMapLines
 bashRuleVerdict readBashRuleVerdict matchRules walkRules
 rules getRuleByContentsForToolName contentBucketKey
 prompts postureModeRoad
-capabilityGate listCapabilityKills seedFromEnv stripQuotes seedOnce killStoreNow
 toolPolicy isMcpPolicyActive
 runtimePosture say
 defaultSystemPrompt wrapperSectionsOf withSystemContext
@@ -1527,7 +1525,6 @@ filesystem noteComposedInstructionImports noteComposedInstructionImportForms
 skillTurn permissionContext allowedTools
 crewmatePermissionPosture withAllowedCommandRules
 lateAllowRules allowRulesThatPreAuthorise
-capabilityGate isToolKilled isCapabilityKilled agentKey killsOf setKillsTool agentPolicyReason
 rules getDenyRuleForTool findWholeToolRule byBehavior getAskRuleForTool
 bashPermissions bashToolHasPermission bashInputOf stringField shellTextVerdict scopedVerdict decideWithDenyRuleReach decideBashPermission
 fsOperations openPathDecision getPathsForPermissionCheck resolvedInPathDecision pathsForPermissionCheck keepResolvedInPathDecision deepestExistingAncestor
