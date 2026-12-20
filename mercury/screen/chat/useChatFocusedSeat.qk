@@ -211,6 +211,10 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
     }
     chat.sessionAsks(asks.map(ask => useChatAsks.ofSession(ask)))
     for (const done of chat.answersOf("session")) {
+      const effect = done.answer.effect
+      if (effect != null) {
+        ComputerPermissionRequest.applied(effect, id, clock.now())
+      }
       const given = asks.find(ask => ask.id == done.id)?.ask?.input ?? null
       const answer = QuestionPermissionRequest.settle(done.answer, given)
       const feedback = answer.feedback == "" ? null : answer.feedback
