@@ -93,19 +93,11 @@ function pcmDurationMs(pcm: string, sampleRate: int = 16000, channels: int = 1):
   return durationForBytes(pcm.length, sampleRate, channels)
 }
 
-const ENDPOINT_BYTES = 5120
-
-function quietTailBytes(pcm: string, peak: int = 8): int {
-  const samples = pcm.length / 2
-  let i = samples
-  while (i > 0) {
-    const v = sample(pcm, i - 1)
-    if (v > peak || v < -peak) { break }
-    i -= 1
-  }
-  return (samples - i) * 2
-}
-
 function pcmIsSilent(pcm: string, peak: int = 8): bool {
-  return quietTailBytes(pcm, peak) == pcm.length - pcm.length % 2
+  const samples = pcm.length / 2
+  for (let i = 0; i < samples; i += 1) {
+    const v = sample(pcm, i)
+    if (v > peak || v < -peak) { return false }
+  }
+  return true
 }

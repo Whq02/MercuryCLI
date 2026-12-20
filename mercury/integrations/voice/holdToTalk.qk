@@ -5,7 +5,7 @@ type Hold = { id: int, phase: HoldPhase, pressedAt: int, lastAt: int, repeats: i
 type HoldEdit = { kind: "withdrawSpace" } | { kind: "insert", text: string }
 
 const FIRST_REPEAT_WINDOW_MS = 1000
-const RELEASE_GAP_FLOOR_MS = 80
+const RELEASE_GAP_FLOOR_MS = 150
 const RELEASE_GAP_CEILING_MS = 1000
 const RELEASE_GAP_FACTOR = 2
 
