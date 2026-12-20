@@ -16,11 +16,11 @@ function began(seat: string, trigger: foldStatus.FoldTrigger, now: int) {
   }
 }
 
-function ended(seat: string, exit: foldStatus.FoldExit, now: int, reason: string, tokensBefore: int | null) {
+function ended(seat: string, exit: foldStatus.FoldExit, now: int, reason: string, tokensBefore: int | null, overflow: bool = false) {
   foldBound.dispose(seat)
   if (seat == "") {
     chat.foldEnded(exit, now, reason)
-    runnerRows.foldEnded(exit, now, reason, tokensBefore)
+    runnerRows.foldEnded(exit, now, reason, tokensBefore, overflow)
   }
 }
 

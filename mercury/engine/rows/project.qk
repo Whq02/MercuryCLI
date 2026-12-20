@@ -287,7 +287,7 @@ function compactionRow(scope: RowScope, fold: foldStatus.FoldStatus): json.Value
   return scoped(scope, fields)
 }
 
-function compactionEndedRow(scope: RowScope, trigger: foldStatus.FoldTrigger, tokensBefore: int | null): json.Value {
+function compactionEndedRow(scope: RowScope, trigger: "auto" | "manual" | "overflow", tokensBefore: int | null): json.Value {
   let fields: Map<string, json.Value> = new Map()
   fields.set("type", jsonvalue.text("compaction"))
   fields.set("state", jsonvalue.text("ended"))
