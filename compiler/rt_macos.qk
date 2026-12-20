@@ -103,7 +103,7 @@ function faulty(h: int, entry: int): int {
 }
 
 function posted(signal: int): bool {
-  return signal < 0
+  return signal >> 32 == 0
 }
 
 function sender(address: int): int {

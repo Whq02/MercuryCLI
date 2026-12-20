@@ -1436,7 +1436,7 @@ function fault(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
     for (let k = 0; k < 6; k += 1) { word(a, 0xa9400000 | (2 * k) << 15 | (20 + 2 * k) << 10 | (19 + 2 * k)) }
     for (const w of [0xf9400000 | 12 << 10 | 2, 0x9100005f, 0xaa0103e0, 0xd65f03c0]) { word(a, w) }
   } else if (p.name == "rt_fault.caught" && p.argc == 0 && target.system == "macos") {
-    for (const w of [0xf9400000 | 6 << 10 | 4 << 5 | 9, 0xf9400000 | 30 << 10 | 9 << 5 | 28, 0xf9400000 | 34 << 10 | 9 << 5 | 1, 0xf9400000 | 33 << 10 | 9 << 5 | 3, 0xf9400000 | 9 << 5 | 4, 0xaa1c03e0]) { word(a, w) }
+    for (const w of [0xf9400000 | 6 << 10 | 4 << 5 | 9, 0xb940092a, 0x531a7d4a, 0x7100555f, 0x1a9f07ea, 0xaa0a8042, 0xf9400000 | 30 << 10 | 9 << 5 | 28, 0xf9400000 | 34 << 10 | 9 << 5 | 1, 0xf9400000 | 33 << 10 | 9 << 5 | 3, 0xf9400000 | 9 << 5 | 4, 0xaa1c03e0]) { word(a, w) }
     call(a, "rt_fault.signalled")
     word(a, 0xd4200000)
   } else if (p.name == "rt_fault.caught" && p.argc == 0 && target.system == "linux") {
