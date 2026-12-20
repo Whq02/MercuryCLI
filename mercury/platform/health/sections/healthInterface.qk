@@ -65,11 +65,7 @@ function themeTokens(): healthReport.CheckResult uses files, shell {
 }
 
 function samplesRow(): healthReport.CheckResult uses files, shell {
-  const on = sampleContracts.samplesEnabled()
-  return {
-    status: on ? "ok" : "info",
-    evidence: on ? "samples on \u{2014} sample() in Eval cells keeps a page you asked to see; the listener starts on the first sample" : "samples off (the default) \u{2014} the Boot Menu's Samples row or MERCURY_SAMPLES=1 turns them on for new sessions",
-  }
+  return { status: "ok", evidence: "samples on \u{2014} sample() in Eval cells keeps a page you asked to see; the listener starts on the first sample" }
 }
 
 function voiceInput(): healthReport.CheckResult uses files, shell {

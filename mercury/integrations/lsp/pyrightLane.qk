@@ -4,10 +4,6 @@ const ROOT_WALK_LIMIT = 12
 
 type PyrightProbe = { available: bool, source: string, entry: string, version: string, reason: string }
 
-function mercuryLspPythonEnabled(): bool uses shell {
-  return mercuryLsp.mercuryLspEnabled() && flagRegistry.flagEnabled("MERCURY_LSP_PYTHON")
-}
-
 function findPythonProjectRoot(from: string): string uses files {
   const system = filesPath.style()
   let dir = paths.normalize(system, from)
@@ -79,9 +75,6 @@ function pyrightWorkspaceConfiguration(section: string): json.Value uses files, 
 }
 
 function builtinPyrightServer(cwd: string): builtinServers.Named[] uses files, shell {
-  if (!mercuryLspPythonEnabled()) {
-    return []
-  }
   const probe = probeBuiltinPyright(cwd)
   if (!probe.available) {
     return []

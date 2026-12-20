@@ -29,10 +29,6 @@ function cppExtensionToLanguage(): Map<string, string> {
   }
 }
 
-function mercuryLspCppEnabled(): bool uses shell {
-  return mercuryLsp.mercuryLspEnabled() && flagRegistry.flagEnabled("MERCURY_LSP_CPP")
-}
-
 function versionedClangdNames(): string[] {
   let out = ["clangd"]
   for (let i = 0; i < 10; i += 1) {
@@ -99,9 +95,6 @@ door function probeBuiltinClangd(): ClangdProbe uses files, shell {
 }
 
 function builtinClangdServer(cwd: string): builtinServers.Named[] uses files, shell {
-  if (!mercuryLspCppEnabled()) {
-    return []
-  }
   const probe = probeBuiltinClangd()
   if (!probe.available) {
     return []

@@ -5,9 +5,6 @@ const SAMPLE_DOC_REFUSAL = "sample() takes doc: { parts: [...] } \u{2014} raw ht
 const SPACES = regex.compile("\\s+", "")
 
 function handleSampleCall(payload: json.Value): sampleContracts.SampleItem uses files, shell, network, clock, random, screen fails renderDoc.SampleRefused | sampleStore.SampleStoreFailed {
-  if (!sampleContracts.samplesEnabled()) {
-    fail renderDoc.SampleRefused { message: "samples are off in this session (MERCURY_SAMPLES=0)" }
-  }
   return keepSample(processState.getSessionId(), specOf(payload))
 }
 

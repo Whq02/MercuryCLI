@@ -116,12 +116,8 @@ function builtinTsServer(cwd: string): Named[] uses files, shell {
   return [{ name: MERCURY_TS_SERVER_NAME, config }]
 }
 
-function mercuryLspWebEnabled(): bool uses shell {
-  return mercuryLsp.mercuryLspEnabled() && flagRegistry.flagEnabled("MERCURY_LSP_WEB")
-}
-
 function builtinWebServer(cwd: string): Named[] uses files, shell {
-  return mercuryLspWebEnabled() ? sidecar(cwd, "") : []
+  return sidecar(cwd, "")
 }
 
 function sidecar(cwd: string, typescriptPath: string): Named[] uses files, shell {
@@ -216,9 +212,6 @@ function operatorEnvServers(): Named[] uses shell {
 }
 
 function builtin(cwd: string): Named[] uses files, shell {
-  if (!mercuryLsp.mercuryLspEnabled()) {
-    return []
-  }
   let out: Named[] = builtinTsServer(cwd)
   for (const row of clangdLane.builtinClangdServer(cwd)) {
     out.push(row)
@@ -236,8 +229,5 @@ function builtin(cwd: string): Named[] uses files, shell {
 }
 
 function getMercuryLspServerSources(cwd: string): Named[][] uses files, shell {
-  if (!mercuryLsp.mercuryLspEnabled()) {
-    return [[], []]
-  }
   return [operatorEnvServers(), builtin(cwd)]
 }

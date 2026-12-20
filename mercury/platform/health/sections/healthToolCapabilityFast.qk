@@ -22,7 +22,7 @@ function skillsRefused(): healthReport.CheckResult uses files, shell {
 }
 
 function debugToolWithholding(cwd: string): WithheldTool | null uses files, shell {
-  if (!dapAdapters.mercuryDapEnabled() || dapAdapters.isDapToolCatalogEnabled(cwd)) {
+  if (dapAdapters.isDapToolCatalogEnabled(cwd)) {
     return null
   }
   let hints = ["python: pip install debugpy beside a python on PATH (or a build carrying the vendored adapter)", `lldb: ${dapAdapters.lldbDapInstallHint()}`]

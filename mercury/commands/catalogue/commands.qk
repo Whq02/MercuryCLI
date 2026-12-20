@@ -20,7 +20,6 @@ function isCommandEnabled(command: Command): bool uses files, shell {
     case "crew": return crewIdentity.crewDirectoryEnabled()
     case "logout": return flagRegistry.flagEnabled("MERCURY_LOGOUT_COMMAND")
     case "feedback": return flagRegistry.flagEnabled("MERCURY_FEEDBACK_COMMAND") && flagRegistry.flagEnabled("MERCURY_BUG_COMMAND") && !privacyLevel.isEssentialTrafficOnly()
-    case "samples": return sampleContracts.samplesEnabled()
     case "browser": return flagRegistry.flagEnabled("MERCURY_BROWSER")
     case "daemon": return flagRegistry.flagEnabled("MERCURY_DAEMON_UI")
     case "workbench": return workbenchContracts.workbenchEnabled()

@@ -103,9 +103,6 @@ function probeRuff(cwd: string): RuffProbe uses files, shell {
 }
 
 function builtinRuffServer(cwd: string): builtinServers.Named[] uses files, shell {
-  if (!pyrightLane.mercuryLspPythonEnabled()) {
-    return []
-  }
   const probe = probeRuff(cwd)
   if (!probe.available) {
     return []

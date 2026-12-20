@@ -134,11 +134,9 @@ function initialized(mut w: lspServerManager.World) uses files, shell {
 }
 
 door function warm(path: string) uses files, network, clock, shell, screen, random {
-  if (mercuryLsp.mercuryLspEnabled()) {
-    rpcMail.post(ACTOR, "", `${WARM}${path}`)
-    if (!rpcMail.alive(ACTOR)) {
-      summon()
-    }
+  rpcMail.post(ACTOR, "", `${WARM}${path}`)
+  if (!rpcMail.alive(ACTOR)) {
+    summon()
   }
 }
 
@@ -180,18 +178,13 @@ function warmed(mut w: lspServerManager.World, path: string) uses files, shell, 
 }
 
 door function request() uses files, network, clock, shell, screen, random {
-  if (mercuryLsp.mercuryLspEnabled()) {
-    rpcMail.post(ACTOR, "", INIT)
-    if (!rpcMail.alive(ACTOR)) {
-      summon()
-    }
+  rpcMail.post(ACTOR, "", INIT)
+  if (!rpcMail.alive(ACTOR)) {
+    summon()
   }
 }
 
 function commanded(verb: string, target: string): string uses files, network, clock, shell, screen, random {
-  if (!mercuryLsp.mercuryLspEnabled()) {
-    return lspCommand.NOT_RUNNING
-  }
   return ask("", verb == "status" ? STATUS : `${RESTART} ${target}`, "") catch (e: rpcMail.Fell) {
     return lspCommand.notStarted(e.what)
   }

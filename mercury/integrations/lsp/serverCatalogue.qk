@@ -118,9 +118,6 @@ function probeCatalogueEntry(entry: CatalogueEntry, cwd: string, cwdEntries: str
 }
 
 function catalogueServerConfigs(cwd: string): builtinServers.Named[] uses files, shell {
-  if (!mercuryLsp.mercuryLspEnabled()) {
-    return []
-  }
   const cwdEntries = listCwdEntries(cwd)
   let out: builtinServers.Named[] = []
   for (const entry of SERVER_CATALOGUE) {
@@ -140,9 +137,6 @@ function catalogueServerConfigs(cwd: string): builtinServers.Named[] uses files,
 }
 
 function serverCatalogueRecords(): readiness.ReadinessRecord[] uses files, shell, clock {
-  if (!mercuryLsp.mercuryLspEnabled()) {
-    return []
-  }
   const at = clock.now()
   const cwd = filesCwd.getCwd("")
   const cwdEntries = listCwdEntries(cwd)

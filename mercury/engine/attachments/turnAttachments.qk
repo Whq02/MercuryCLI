@@ -232,18 +232,17 @@ function samplesRoadAttachment(input: string, history: dialog.Turn[]): contextCa
   if (!mentionsSamples(input)) {
     return []
   }
-  const on = flagRegistry.flagEnabled("MERCURY_SAMPLES")
   for (const turn of systemMessages.getMessagesAfterFoldBoundary(history)) {
     for (const part of turn.parts) {
       if (part.kind == "text" && part.attachment == "samples_road" && part.fields != null) {
         const was = wirecore.at(part.fields, "on")
-        if (was != null && was.kind == "bool" && was.bool == on) {
+        if (was != null && was.kind == "bool" && was.bool) {
           return []
         }
       }
     }
   }
-  return [{ type: "samples_road", text: attachmentText.reminder(on ? prompts.SAMPLES_ROAD_ON : prompts.SAMPLES_ROAD_OFF), fields: wirecore.parse(json.stringify({ on })) }]
+  return [{ type: "samples_road", text: attachmentText.reminder(prompts.SAMPLES_ROAD_ON), fields: wirecore.parse(json.stringify({ on: true })) }]
 }
 
 function statusAlreadyThisTurn(history: dialog.Turn[], words: string): bool {

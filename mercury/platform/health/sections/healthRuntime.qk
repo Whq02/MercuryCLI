@@ -193,23 +193,16 @@ function nodeCheck(): healthReport.CheckResult uses files, shell {
 }
 
 function ideHands(): healthReport.CheckResult uses files, shell, network, clock, random {
-  if (!mercuryLsp.mercuryLspEnabled()) {
-    return { status: "off", evidence: `${healthReport.flagAsSet("MERCURY_LSP")} \u{2014} IDE-hands bridge disabled by flag` }
-  }
   const cwd = filesCwd.getCwd("")
   const probe = builtinServers.probeBuiltinTsServer(cwd)
   const tsEvidence = probe.typescriptPath != "" ? builtinServers.projectCompilerEvidence(probe) ?? `typescript@${probe.typescriptVersion != "" ? probe.typescriptVersion : "?"}` : "no workspace typescript"
   let lane = ""
-  if (!clangdLane.mercuryLspCppEnabled()) {
-    lane = `cpp lane off (${healthReport.flagAsSet("MERCURY_LSP_CPP")})`
+  const cpp = clangdLane.probeBuiltinClangd()
+  if (!cpp.available || cpp.clangdPath == "") {
+    lane = "no clangd"
   } else {
-    const cpp = clangdLane.probeBuiltinClangd()
-    if (!cpp.available || cpp.clangdPath == "") {
-      lane = "no clangd"
-    } else {
-      const db = clangdLane.probeCompileDb(cwd)
-      lane = db.compileDb != null ? `clangd ok${itemGap.GAP}compile DB found` : db.cmakeLists != null ? `clangd ok${itemGap.GAP}${clangdLane.compileDbRemedy(db)}` : "clangd ok"
-    }
+    const db = clangdLane.probeCompileDb(cwd)
+    lane = db.compileDb != null ? `clangd ok${itemGap.GAP}compile DB found` : db.cmakeLists != null ? `clangd ok${itemGap.GAP}${clangdLane.compileDbRemedy(db)}` : "clangd ok"
   }
   const invalidEnv = builtinServers.mercuryLspServersInvalidNote()
   const invalid = invalidEnv != null ? `${invalidEnv}${itemGap.GAP}` : ""

@@ -63,35 +63,6 @@ const STARTUP_MENU: MenuRow[] = [
     }
   },
   {
-    env: "MERCURY_DAP",
-    label: "Debug tool",
-    group: "trust combo",
-    kind: "toggle",
-    options: ["0"],
-    defaultLabel: "on",
-    applicationClass: "live",
-    summary: "a debugger the agent can drive (breakpoints, stepping, variables, evaluate) instead of print statements",
-    detail: {
-      controls: "The Debug tool speaks the Debug Adapter Protocol to debuggers (Python via debugpy, native code via lldb-dap). Launching a program under the debugger always asks permission first.",
-      on: ["the Debug tool joins the catalog", "launch asks permission like any command execution", "inspection (stacks, variables) rides the permitted session"],
-      off: ["the tool is absent \u{2014} identical to a build without it"]
-    }
-  },
-  {
-    env: "MERCURY_LSP_CPP",
-    label: "C/C++ IDE lane (clangd)",
-    group: "trust combo",
-    kind: "toggle",
-    options: ["0"],
-    defaultLabel: "on",
-    summary: "C/C++ diagnostics with clang-tidy, rename, and source \u{21c4} header navigation through clangd",
-    detail: {
-      controls: `The C/C++ language lane of the IDE bridge: finds clangd (PATH${itemGap.GAP}Xcode${itemGap.GAP}Homebrew llvm), starts it on the first C/C++ file touched, and answers through LspRead and LspRename. A compile database sharpens it when present (shown in /health).`,
-      on: [`C/C++ files get diagnostics${itemGap.GAP}rename${itemGap.GAP}code actions${itemGap.GAP}source \u{21c4} header jumps`, "clang-tidy findings ride the diagnostics", "no clangd installed \u{21d2} the lane is inactive"],
-      off: ["C/C++ files fall back to plain-text editing \u{2014} no language server"]
-    }
-  },
-  {
     env: "MERCURY_SKIP_PERMISSIONS",
     label: "Sovereign mode",
     group: "trust combo",
@@ -133,20 +104,6 @@ const STARTUP_MENU: MenuRow[] = [
       controls: "How the Computer tool gets your consent. asks (the default): the first act of the session shows the card, which names the application in front and the act; a Yes covers every application for the session, and the timed grants cover every application for their span. permissive: the application in front at the turn's first Computer call \u{2014} a screenshot counts \u{2014} is the turn's home application, and acts in it never ask; an act that lands in any other application asks once, the same card, a Yes covering every application for the session; a new turn records a new home application. full: nothing asks. With Sovereign mode on nothing asks whatever is saved here; the saved value applies when Sovereign mode is off. Whatever the value, a deny rule in a settings file refuses its application, the terminal running Mercury is never typed into, an application that moved in front between the check and the act is refused, and one session drives at a time.",
       on: ["asks: the first act of the session asks by the application's name (never under Sovereign mode, where nothing asks)", "permissive: acts in the application in front when the turn began never ask; any other application asks once (never under Sovereign mode)", "full: no act asks, in any application"],
       off: ["the default follows Sovereign mode: asks with it off, full with it on", "a deny rule in a settings file still refuses; the terminal running Mercury and an application that moved in front are still refused"]
-    }
-  },
-  {
-    env: "MERCURY_SAMPLES",
-    label: "Samples",
-    group: "samples",
-    kind: "toggle",
-    options: ["1"],
-    defaultLabel: "off",
-    summary: "a page the model draws when you ask to see something; your marks come back",
-    detail: {
-      controls: "Whether new sessions can keep samples. Off is the default: no sample can be made and nothing listens. On, the model draws a page in an Eval cell only when you ask to see something \u{2014} a design, a mockup, a report to look at \u{2014} keeps it under the session, and opens it in your browser; you click a spot and write a comment, add a note, approve or ask for changes, and the marks come back into the session as one message. Every version is kept per session; the same name is the next version.",
-      on: ["Eval cells gain sample(), and the tool is told to use it only when you ask to see something", "each sample is a row under the composer and in /samples; Enter opens it in your browser", "a loopback listener serves the page while the session runs, and your marks come back as one message"],
-      off: ["no sample can be made: the bridge call, the listener, the rows and /samples are absent", "identical to a build without samples, but for one note to the model, when a message says \"sample\", that Samples is off and how it turns on"]
     }
   },
   {

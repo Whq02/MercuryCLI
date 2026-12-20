@@ -173,9 +173,6 @@ function mcpRecords(): ReadinessRecord[] uses files, shell, clock, secrets {
 function lspLaneRecords(): ReadinessRecord[] uses files, shell, clock, network, random {
   const label = "LSP bridge"
   const source = "LSP manager"
-  if (!mercuryLsp.mercuryLspEnabled()) {
-    return [{ ...record("lane:lsp", "lane", label, "disabled", `${flagAsSet("MERCURY_LSP")} \u{2014} the IDE-hands bridge is off`, source, "unset MERCURY_LSP (default-on) and relaunch"), restartRequired: true }]
-  }
   const facts = lspFacts.sessionLspFacts()
   if (facts.manager == "not-started") {
     return [record("lane:lsp", "lane", label, "configured", "manager not initialized (no session here, or a bare run)", source)]
@@ -206,38 +203,30 @@ function lspLaneRecords(): ReadinessRecord[] uses files, shell, clock, network, 
 function pythonLaneRecord(cwd: string): ReadinessRecord uses files, shell, clock {
   const t0 = clock.now()
   const py = pythonProject.selectPythonInterpreter(cwd)
-  const pythonLspOn = pyrightLane.mercuryLspPythonEnabled()
-  const pyright = pythonLspOn ? pyrightLane.probeBuiltinPyright(cwd) : null
-  const ruff = pythonLspOn ? ruffLane.probeRuff(cwd) : null
+  const pyright = pyrightLane.probeBuiltinPyright(cwd)
+  const ruff = ruffLane.probeRuff(cwd)
   const label = "Python lane"
   const source = "pythonProject selection + pyright/ruff lane probes (the boot probes)"
   if (py.state != "ok") {
     return timed(record("lane:python", "lane", label, "unavailable", `python unavailable: ${strings.collapseAndClip(py.detail, 140)}`, source, py.remedy), t0)
   }
   let parts = [`${py.command} ${py.version} (${py.envKind}, ${py.source})`]
-  if (pythonLspOn) {
-    parts.push(pyright != null && pyright.available ? `pyright ${pyright.source}${pyright.version != "" ? ` ${pyright.version}` : ""}`.trim() : "pyright ABSENT")
-    parts.push(ruff != null && ruff.available ? `ruff ${ruff.version != "" ? ruff.version : "ok"}` : "ruff ABSENT")
-  } else {
-    parts.push(`python LSP lanes off (${flagAsSet(mercuryLsp.mercuryLspEnabled() ? "MERCURY_LSP_PYTHON" : "MERCURY_LSP")})`)
-  }
+  parts.push(pyright.available ? `pyright ${pyright.source}${pyright.version != "" ? ` ${pyright.version}` : ""}`.trim() : "pyright ABSENT")
+  parts.push(ruff.available ? `ruff ${ruff.version != "" ? ruff.version : "ok"}` : "ruff ABSENT")
   let remedies: string[] = []
-  if (pyright != null && !pyright.available && pyright.reason != "") {
+  if (!pyright.available && pyright.reason != "") {
     remedies.push(pyright.reason)
   }
-  if (ruff != null && !ruff.available && ruff.reason != "") {
+  if (!ruff.available && ruff.reason != "") {
     remedies.push(ruff.reason)
   }
   const remedy = remedies.length > 0 ? remedies.join(" \u{2014} and: ") : null
-  return timed(record("lane:python", "lane", label, pyright != null && !pyright.available ? "degraded" : "ready", parts.join(itemGap.GAP), source, remedy), t0)
+  return timed(record("lane:python", "lane", label, !pyright.available ? "degraded" : "ready", parts.join(itemGap.GAP), source, remedy), t0)
 }
 
 function cppLaneRecord(cwd: string): ReadinessRecord uses files, shell, clock {
   const label = "C/C++ lane"
   const source = "clangd PATH probe + compile-DB walk"
-  if (!clangdLane.mercuryLspCppEnabled()) {
-    return record("lane:cpp", "lane", label, "disabled", mercuryLsp.mercuryLspEnabled() ? `${flagAsSet("MERCURY_LSP_CPP")} \u{2014} clangd lane off` : `${flagAsSet("MERCURY_LSP")} \u{2014} the IDE-hands bridge is off`, source)
-  }
   const t0 = clock.now()
   const clangd = clangdLane.probeBuiltinClangd()
   if (!clangd.available) {
@@ -249,10 +238,6 @@ function cppLaneRecord(cwd: string): ReadinessRecord uses files, shell, clock {
 
 function dapLaneRecords(cwd: string): ReadinessRecord[] uses files, shell, clock {
   let records: ReadinessRecord[] = []
-  if (!dapAdapters.mercuryDapEnabled()) {
-    records.push(record("lane:dap", "lane", "DAP debug lane", "disabled", `${flagAsSet("MERCURY_DAP")} \u{2014} Debug tool absent from the catalog`, "debugpy resolver"))
-    return records
-  }
   const t0 = clock.now()
   const python = pythonProject.projectPythonDebugAdapter(cwd)
   const bundled = python.args.length > 0 && python.args[0] != "-m"

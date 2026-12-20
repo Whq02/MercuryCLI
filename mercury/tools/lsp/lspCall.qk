@@ -299,9 +299,6 @@ function positionParams(uri: string, input: lspSchemas.Input): string {
 }
 
 function bridged(mut w: lspServerManager.World, letter: Letter, input: lspSchemas.Input, operation: string, filePath: string, absolutePath: string, cwd: string): Ran uses files, network, clock, shell, screen, random {
-  if (!mercuryLsp.mercuryLspEnabled()) {
-    return failed(operation, ideLspText.lspBridgeDisabled(letter.tool), filePath)
-  }
   const env: opsTypes.OpEnv = { input, operation, filePath, line: input.line ?? 1, character: input.character ?? 1, absolutePath, cwd, seat: letter.seat, allowed: true }
   let oldName: string | null = null
   const line = input.line

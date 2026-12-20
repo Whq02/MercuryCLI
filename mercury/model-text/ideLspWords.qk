@@ -76,7 +76,6 @@ const lspSymbolsIncomplete: resultText.Pair = { today: "Workspace symbols may be
 
 const lspWorkspaceSymbolFailed: resultText.Pair = { today: "The workspaceSymbol search for \"{query}\" failed: {message}", text: "workspaceSymbol search failed for \"{query}\": {message}" }
 
-const lspBridgeDisabled: resultText.Pair = { today: "The {tool} operation requires the IDE bridge, which is disabled (MERCURY_LSP is off).", text: "{tool} needs the IDE bridge. MERCURY_LSP is off." }
 
 const lspNoTypeDefinition: resultText.Pair = { today: "No type definition found at {display}:{line}:{character}.", text: "No type definition at {display}:{line}:{character}." }
 
