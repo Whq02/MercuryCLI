@@ -193,6 +193,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   startupProfiler.profileCheckpoint("run_drive")
   const status = turnDriver.drive(p)
   lineage.close(status, title, clock.now())
+  sessionStart.runSessionEndHooks("closed", sid)
   engineSession.endAll()
   ownerLifecycle.disposeAllOwnersForShutdown()
   dapActor.reap()
@@ -280,6 +281,8 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
   const status = turnDriver.drive(p)
   const record = runnerPorts.state().record
   lineage.close(status, record == "" ? "" : transcriptReader.past(record).title, clock.now())
+  const seated = runnerPorts.state().sessionId
+  if (seated != "") sessionStart.runSessionEndHooks("closed", seated)
   engineSession.endAll()
   ownerLifecycle.disposeAllOwnersForShutdown()
   dapActor.reap()
