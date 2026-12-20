@@ -322,6 +322,9 @@ function start(rec: record.DoorRecord, held: record.HeldDoorLock): string | null
   } catch (e: record.Unreadable | durablePublish.DurablePublishError | controlSocket.ControlFolder) {
     say("the family\u{2019}s door record could not be written (this daemon keeps the door)")
   }
+  if (rec.on) {
+    keeper.tellTheFamily()
+  }
   return null
 }
 
@@ -420,6 +423,9 @@ function opened(held: record.HeldDoorLock, agreed: bool, app: string | null, por
     return answered({ kind: "map", map: m }, null)
   }
   record.writeDoorRecord(held, { on: "on" })
+  if (!now.on) {
+    keeper.tellTheFamily()
+  }
   wantLogins()
   let m = openAt()
   m.set("reach", jsonvalue.text(looked.address))
