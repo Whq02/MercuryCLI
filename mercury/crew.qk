@@ -227,18 +227,18 @@ function replied(crew: Crew, reply: dialog.Reply, requested: string) uses files,
   const usage = reply.usage
   if (crew.name != LEAD && dialog.inputTokens(usage) >= 0 && dialog.inputTokens(usage) + max(0, usage.output) > 0) {
     const source = crewBilling.reply(requested, reply)
-    chat.crewed(spent(crew.name, dialog.inputTokens(usage), max(0, usage.output), source))
+    chat.crewed(spent(crew.name, dialog.inputTokens(usage), max(0, usage.fresh), max(0, usage.output), source))
   }
 }
 
-door function spent(name: string, input: int, output: int, source: crewBilling.Source): helmLanesModelTypes.CrewSeat | null {
+door function spent(name: string, context: int, input: int, output: int, source: crewBilling.Source): helmLanesModelTypes.CrewSeat | null {
   let seat = roster.get(name)
   if (seat == null) {
     return null
   }
   let sources: crewBilling.Source[] = seat.billingSources ?? []
   crewBilling.add(sources, source)
-  seat = { ...seat, tokens: input + output, input: seat.input + input, output: seat.output + output, spent: seat.spent + source.totalTokens, costUSD: seat.costUSD + source.costUSD, unpriced: seat.unpriced + source.unpricedTurns, sentOn: source.sentOn, billingSources: sources }
+  seat = { ...seat, tokens: context + output, input: seat.input + input, output: seat.output + output, spent: seat.spent + source.totalTokens, costUSD: seat.costUSD + source.costUSD, unpriced: seat.unpriced + source.unpricedTurns, sentOn: source.sentOn, billingSources: sources }
   roster.set(name, seat)
   return seat
 }
