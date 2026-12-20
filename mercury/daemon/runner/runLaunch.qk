@@ -214,7 +214,7 @@ function startSessionServices() uses files, network, shell, clock, random, secre
 }
 
 function runLaunch(given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
-  processState.setSessionPersistenceDisabled(commandLine.on(given, "ephemeral"))
+  processState.setSessionPersistenceDisabled(commandLine.on(given, "ephemeral") || retentionSweep.transcriptWritingOff())
   const mcpRefused = mcpConfigs.resolveMcpConfigs(given)
   if (mcpRefused != null) {
     screen.error(mcpRefused.message)

@@ -30,10 +30,47 @@ function row(turn: dialog.Turn): string {
 }
 
 function readCrewmateTranscriptFile(file: string): dialog.Turn[] uses files {
+  if (processState.isSessionPersistenceDisabled()) {
+    return turnsOf(heldRecords.textOf(file))
+  }
   const kept = files.notes(file) catch {
     return []
   }
   return turnsOf(kept ?? "")
+}
+
+function noteSeat(file: string, rows: string[]): bool uses files, clock {
+  if (processState.isSessionPersistenceDisabled()) {
+    heldRecords.append(file, rows)
+    return true
+  }
+  diskFlush.note(file, rows.join("\n")) catch {
+    return false
+  }
+  return true
+}
+
+function writeSeat(file: string, rows: string[]): bool uses files {
+  if (processState.isSessionPersistenceDisabled()) {
+    heldRecords.replace(file, rows.map(row => `${row}\n`).join(""))
+    return true
+  }
+  files.write(file, rows.join("\n") + "\n") catch {
+    return false
+  }
+  return true
+}
+
+function removeSeat(file: string) uses files {
+  if (processState.isSessionPersistenceDisabled()) {
+    heldRecords.drop(file)
+    return
+  }
+  files.remove(file) catch { }
+}
+
+function seatHeld(file: string): bool {
+  return processState.isSessionPersistenceDisabled() && heldRecords.heldOf(file) != null
 }
 
 function turnsOf(text: string): dialog.Turn[] {
@@ -223,6 +260,9 @@ function viewOf(turns: dialog.Turn[], truncatedRead: bool = false): CrewmateTran
 type Window = { turns: dialog.Turn[], truncated: bool }
 
 function transcriptWindow(file: string): Window | null uses files {
+  if (seatHeld(file)) {
+    return { turns: turnsOf(heldRecords.textOf(file)), truncated: false }
+  }
   const stat = files.stat(file) catch {
     return null
   }

@@ -40,7 +40,7 @@ function contentPathFor(id: string, task: TaskRow | null): string | null uses fi
   }
   candidates.push(diskOutput.getTaskOutputPath(id))
   for (const path of candidates) {
-    if (folders.exists(path)) {
+    if (folders.exists(path) || crewmateTranscriptReader.seatHeld(path)) {
       return path
     }
   }
@@ -48,6 +48,15 @@ function contentPathFor(id: string, task: TaskRow | null): string | null uses fi
 }
 
 function readTailWindow(path: string): TailWindow uses files fails NotFound | Denied {
+  if (crewmateTranscriptReader.seatHeld(path)) {
+    const held = heldRecords.textOf(path)
+    if (held.length <= AGENT_TAIL_READ_CAP_BYTES) {
+      return { text: held, total: held.length, cut: false }
+    }
+    const tail = held.slice(held.length - AGENT_TAIL_READ_CAP_BYTES)
+    const newline = tail.indexOf("\n")
+    return { text: newline >= 0 ? tail.slice(newline + 1) : tail, total: held.length, cut: true }
+  }
   const resolved = files.realpath(path)
   const total = files.stat(resolved).size
   if (total <= AGENT_TAIL_READ_CAP_BYTES) {

@@ -260,6 +260,30 @@ function resumeAgent(params: json.Value): json.Value uses files, shell, screen, 
   return { kind: "map", map: { agent_id: jsonvalue.text(agentId), output_file: jsonvalue.text(crew.outputFile(name)) } }
 }
 
+const RECORD_CHUNK = 1048576
+
+function sessionRecord(params: json.Value): json.Value uses files fails wireErrors.RpcError {
+  const live = runnerPorts.state()
+  const asked = wirecore.text(params, "path")
+  const record = asked == "" ? live.record : asked
+  if (!processState.isSessionPersistenceDisabled() || live.record == "" || (record != live.record && !record.startsWith(`${live.record}.`))) {
+    const refusal = wireErrors.refused("this session keeps that record on disk, not here", "record", new Map())
+    fail refusal
+  }
+  heldRecords.textOf(record)
+  const kept = heldRecords.heldOf(record) ?? { text: "", generation: 0 }
+  const text = kept.text
+  const wanted = wirecore.number(params, "from")
+  const same = wirecore.number(params, "generation") == kept.generation
+  const from = same && wanted > 0 && wanted <= text.length && text.slice(wanted - 1, wanted) == "\n" ? wanted : 0
+  let cut = text.length
+  if (cut - from > RECORD_CHUNK) {
+    const line = text.lastIndexOf("\n", from + RECORD_CHUNK - 1)
+    cut = line >= from ? line + 1 : text.indexOf("\n", from + RECORD_CHUNK) + 1
+  }
+  return { kind: "map", map: { text: jsonvalue.text(text.slice(from, cut)), from: jsonvalue.number(from), end: jsonvalue.number(cut), size: jsonvalue.number(text.length), generation: jsonvalue.number(kept.generation) } }
+}
+
 function arm(method: string, asked: peer.Asked): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   switch (method) {
     case "initialize": return initialize(asked.params)
@@ -268,6 +292,7 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
     case "queue/withdraw": return queueWithdraw(asked.params)
     case "turn/interrupt": return interrupt(asked.params)
     case "session/facts": return sessionFacts()
+    case "session/record": return sessionRecord(asked.params)
     case "schedule/roster": return scheduleRoster(asked.params)
     case "session/set_model": return setModel(asked.params)
     case "session/set_effort": return setEffort(asked.params)
@@ -295,4 +320,4 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
   fail refusal
 }
 
-const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "session/set_kit", "mcp/action", "mcp/tools", "mcp/slack_channels", "shell/background", "session/send_now", "session/pause_gate", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "agent/stop", "agent/compact", "agent/resume"]
+const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "session/record", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "session/set_kit", "mcp/action", "mcp/tools", "mcp/slack_channels", "shell/background", "session/send_now", "session/pause_gate", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "agent/stop", "agent/compact", "agent/resume"]

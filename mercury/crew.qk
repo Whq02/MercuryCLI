@@ -262,7 +262,7 @@ function spoken(crew: Crew, history: dialog.Turn[], awaitingResult: dialog.Part[
       for (let i = start; i < history.length; i += 1) {
         rows.push(crewmateTranscriptReader.row(history[i]))
       }
-      diskFlush.note(file, rows.join("\n")) catch {
+      if (!crewmateTranscriptReader.noteSeat(file, rows)) {
         return
       }
       penned(crew.name, history.length)
@@ -277,11 +277,7 @@ function blank(name: string) uses files {
     return
   }
   files.remove(shelfOf(record, name)) catch { }
-  try {
-    files.remove(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
-  } catch (e: NotFound | Denied) {
-    return
-  }
+  crewmateTranscriptReader.removeSeat(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
 }
 
 function shelfOf(record: string, name: string): string {
@@ -391,8 +387,7 @@ function folded(seat: Crew, history: dialog.Turn[]) uses files, clock {
   const base = attached()
   if (base != "") {
     const path = crewmateTranscriptReader.crewmateTranscriptFileIn(base, seat.name)
-    const rows = history.map(turn => crewmateTranscriptReader.row(turn))
-    files.write(path, rows.join("\n") + "\n") catch {
+    if (!crewmateTranscriptReader.writeSeat(path, history.map(turn => crewmateTranscriptReader.row(turn)))) {
       return
     }
     penned(seat.name, history.length)
