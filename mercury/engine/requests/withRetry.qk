@@ -769,6 +769,5 @@ function usageLimitWords(fault: dialog.Fault, label: string, model: string, sour
   providerUsage.refreshProviderUsage(model, "operator")
   const carry = providerUsage.usageCarryProse(providerUsage.usageForProvider("openai", model).carry, clock.now())
   const advice = retryAfter.retryBeyondClock(fault.headers, now) != null ? " Pick another model via /model." : ` ${prompts.USAGE_LIMIT_RETURNS}${slot != "" ? slot : prompts.USAGE_LIMIT_OPTIONS}`
-  const lane = capFailover.crossFamilyLaneRemedy("openai", now)
-  return `API Error: the ${label} request was refused (${fault.code ?? "http-429"}) \u{2014} ${fault.message}${carry == null ? "" : `${itemGap.GAP}${carry}`}.${advice}${lane == null ? "" : ` ${lane}`}`
+  return `API Error: the ${label} request was refused (${fault.code ?? "http-429"}) \u{2014} ${fault.message}${carry == null ? "" : `${itemGap.GAP}${carry}`}.${advice}`
 }
