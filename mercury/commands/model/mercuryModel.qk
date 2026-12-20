@@ -99,6 +99,9 @@ door function pressed(key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens
   const out = MercuryModelPicker.press(held.props, held.state, key, outside, held.slot, tokens)
   held.state = out.state
   for (const event of out.events) {
+    if (event.kind == "effort") {
+      held.props.effort = event.level
+    }
     held.events.push(event)
   }
   return { open: true, order: held.events.length > 0 }
@@ -146,12 +149,6 @@ door function shown(effort: string, words: string) {
   if (held != null) {
     held.props.effort = effort
     held.props.notice = words
-  }
-}
-
-door function leveled(effort: string) {
-  if (held != null) {
-    held.props.effort = effort
   }
 }
 
@@ -451,7 +448,7 @@ function handleSelect(now: Held, mut chatting: chat.Chatting, id: string, door: 
   return "done"
 }
 
-function handleEffort(now: Held, mut chatting: chat.Chatting, mode: string) uses files, shell, screen, secrets, network, clock, random {
+function handleEffort(now: Held, mut chatting: chat.Chatting, mode: string, before: string) uses files, shell, screen, secrets, network, clock, random {
   if (now.seat != "") {
     shown(mode, crewmateCommands.setEffort(now.seat, mode))
     return
@@ -459,8 +456,7 @@ function handleEffort(now: Held, mut chatting: chat.Chatting, mode: string) uses
   const kept = persistModelChoice.persistEffortChoice(mode)
   const session = focusedConnector.focusedSessionId()
   if (session != "") {
-    leveled(mode)
-    effortOnSeat(session, mode, kept.sentence, now.props.effort)
+    effortOnSeat(session, mode, kept.sentence, before)
     return
   }
   chatting.effort = mode
@@ -478,7 +474,7 @@ function settlingEffort(session: string, level: string, standing: string, before
     shown(before, `The effort switch was refused: ${receipt.detail}`)
     return 0
   }
-  say(receipt.state == "queued" ? `Effort switch queued: ${level} applies when this session's turn settles` : receipt.state == "no-op" ? `Already on ${level}` : `Effort set to ${level} \u{2014} this session's next request runs it${standing}`)
+  shown(level, receipt.state == "queued" ? `Effort switch queued: ${level} applies when this session's turn settles` : receipt.state == "no-op" ? `Already on ${level}` : `Effort set to ${level} \u{2014} this session's next request runs it${standing}`)
   return 0
 }
 
@@ -562,7 +558,7 @@ function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
           return answer
         }
       case "effort":
-        handleEffort(now, chatting, event.level)
+        handleEffort(now, chatting, event.level, event.before)
       case "window":
         localWindow.setLocalModelWindow(event.model, event.setting)
       case "engine":
