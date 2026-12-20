@@ -145,14 +145,10 @@ function noted(packed: string): Notes {
   return { text: packed.slice(16, packed.length), from: word(packed, 0), end: word(packed, 8) }
 }
 
-function parted(packed: string): Part[] {
+function parted(texts: (string | null)[]): Part[] {
   let found: Part[] = []
-  let at = 0
-  while (at + 8 <= packed.length) {
-    const size = word(packed, at)
-    const read = size >= 0
-    found.push({ text: read ? packed.slice(at + 8, at + 8 + size) : "", read })
-    at += 8 + (read ? size : 0)
+  for (const text of texts) {
+    found.push({ text: text ?? "", read: text != null })
   }
   return found
 }

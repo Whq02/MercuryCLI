@@ -296,10 +296,11 @@ function outermost(r: int): int {
 
 const TEAM = 4088
 const PRIVATE = 0x1000000000000000
-const SLOT = 176
+const SLOT = 184
 const FAILURE = 48
 const PLACE = 56
 const ESCAPE = 64
+const LOW = 176
 
 function borrowed(h: int, value: int): bool {
   return load(h + TEAM) > 0 && value != 0 && (load(value + layout.SHARED) < 0 || (load(value - 8) & PRIVATE) == 0)
@@ -309,6 +310,9 @@ function run(data: int): int {
   const h = heap()
   store(h + layout.FLOOR, rt_fault.sp())
   rt_fault.stack(h, 0x80000)
+  if (load(data + LOW) > load(h + layout.STACK_LOW)) {
+    store(h + layout.STACK_LOW, load(data + LOW))
+  }
   store(h + TEAM, data)
   store(h + layout.ROOM, PRIVATE)
   if (rt_fault.arm(data + ESCAPE) == 0) {
@@ -351,6 +355,13 @@ function batch(h: int, output: int, input: int, jobs: int, work: int, entry: int
   const slots = rt_heap.alloc(h, SLOT * width)
   let error = 0
   let place = 0
+  const frozen = rt_list.make(h, 0, 64)
+  if ((refs & 2) != 0) {
+    freeze(h, frozen, input)
+  }
+  for (let j = 0; load(load(jobs + layout.SHAPE)) == layout.REFS_TAG && j < count; j += 1) {
+    freeze(h, frozen, load(items + j * 8))
+  }
   for (let base = 0; base < count && error == 0; base += width) {
     const n = count - base < width ? count - base : width
     for (let j = 0; j < n; j += 1) {
@@ -362,9 +373,13 @@ function batch(h: int, output: int, input: int, jobs: int, work: int, entry: int
       store(data + 16, input)
       store(data + 24, load(items + (base + j) * 8))
       store(data + FAILURE, 0)
+      store(data + LOW, 0)
       const thread = j + 1 == n ? 0 : rt_os.matrixStart(h, group, entry, data)
       store(data + 40, thread)
-      if (thread == 0) { rt_native.direct(h, entry, data, 0, 0) }
+      if (thread == 0) {
+        store(data + LOW, load(h + layout.STACK_LOW))
+        rt_native.direct(h, entry, data, 0, 0)
+      }
     }
     for (let j = 0; j < n; j += 1) {
       const data = slots + j * SLOT
@@ -378,14 +393,78 @@ function batch(h: int, output: int, input: int, jobs: int, work: int, entry: int
           place = rt_own.keep(load(data + PLACE))
         } else {
           const result = load(data + 32)
-          rt_list.push(h, output, refs == 0 ? result : rt_own.keep(result))
+          rt_list.push(h, output, (refs & 1) == 0 ? result : rt_own.keep(result))
         }
         store(h + TEAM, saved)
       }
       discard(load(data))
     }
   }
+  thaw(h, frozen)
   rt_heap.free(h, slots)
   rt_heap.free(h, group)
   return error == 0 ? 0 : rt_fault.thrown(h, error, place)
+}
+
+function freeze(h: int, frozen: int, root: int): int {
+  const todo = rt_list.make(h, 0, 16)
+  rt_list.push(h, todo, root)
+  while (load(todo + layout.LENGTH) > 0) {
+    const v = rt_list.pop(h, todo, 0)
+    if (v != 0 && load(v + layout.SHARED) >= 0) {
+      rt_list.push(h, frozen, v)
+      rt_list.push(h, frozen, load(v + layout.SHARED))
+      store(v + layout.SHARED, layout.STATIC)
+      const shape = load(v + layout.SHAPE)
+      const kind = shape == 0 ? layout.STRING_TAG : load(shape)
+      if (kind > 0) {
+        for (let i = 0; i < kind; i += 1) {
+          if (load(shape + 16 + i * 16) != 0) {
+            rt_list.push(h, todo, load(v + layout.FIELDS + i * 8))
+          }
+        }
+      } else if (kind == layout.REFS_TAG) {
+        children(h, todo, load(v + layout.DATA), load(v + layout.LENGTH))
+      } else if ((kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) && load(v + layout.DATA) != 0) {
+        const count = load(v + layout.LENGTH) + load(v + layout.HOLES)
+        if (load(v + layout.STRING_KEYS) != 0) {
+          children(h, todo, load(v + layout.DATA), count)
+        }
+        if (kind == layout.MAP_REFS_TAG) {
+          children(h, todo, load(v + layout.VALUES), count)
+        }
+      } else if (kind == layout.JOB_TAG) {
+        if (load(v + rt_job.GIVES) != 0) {
+          rt_list.push(h, todo, load(v + rt_job.VALUE))
+        }
+        rt_list.push(h, todo, load(v + rt_job.FAULT))
+        rt_list.push(h, todo, load(v + rt_job.OWNER))
+        rt_list.push(h, todo, load(v + rt_job.PROMPT))
+      }
+    }
+  }
+  return scrap(h, todo)
+}
+
+function children(h: int, todo: int, at: int, count: int): int {
+  for (let k = 0; k < count; k += 1) {
+    rt_list.push(h, todo, load(at + k * 8))
+  }
+  return 0
+}
+
+function thaw(h: int, frozen: int): int {
+  const at = load(frozen + layout.DATA)
+  for (let k = 0; k + 1 < load(frozen + layout.LENGTH); k += 2) {
+    store(load(at + k * 8) + layout.SHARED, load(at + k * 8 + 8))
+  }
+  return scrap(h, frozen)
+}
+
+function scrap(h: int, list: int): int {
+  const data = load(list + layout.DATA)
+  if (data != list + layout.ITEMS) {
+    rt_heap.free(h, data)
+  }
+  return rt_heap.freed(h, list, 0)
 }

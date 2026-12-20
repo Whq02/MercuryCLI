@@ -81,6 +81,12 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
       diag.reject(t, b, root, "return from a system callback without waiting: start or await a job after the system call returns")
     }
   }
+  for (const id of t.arenas) {
+    const call = t.nodes[id].kids[0]
+    if (t.nodes[id].target == arenas.RUNTIME && codes.has(t.nodes[call].target)) {
+      diag.reject(t, b, call, "call a function that cannot pause in arena: " + t.nodes[call].target + " waits for a door or a job")
+    }
+  }
   for (const order of t.orders) {
     const ty = t.nodes[order].ty
     if (t.nodes[order].tag == tag.ARROW ? codes.has(closures.ARROW + String(order)) : t.forms[ty] == typekey.FUNCTION && compatible(t, waiting, closures.shape(t, ty, false), t.sigs[t.outer[ty]].doors)) {
