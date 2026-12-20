@@ -82,12 +82,10 @@ function globMatches(pattern: string, cwd: string): string[] | null uses files, 
       }
       for (const entry of entries) {
         if (regex.test(matches, entry.name)) {
+          if (next.length == MAX_GLOB_MATCHES) return null
           next.push(paths.join(style, folder, entry.name))
         }
       }
-    }
-    if (next.length > MAX_GLOB_MATCHES) {
-      return null
     }
     folders = next
   }
@@ -819,15 +817,14 @@ function treeDenial(reach: Reach, roots: string[], stand: commandViews.Stand, wa
       }
     }
   }
-  let seen: string[] = []
+  let seen: Set<string> = new Set()
   const style = fsOperations.style()
   while (queue.length > 0) {
-    const folder = queue[queue.length - 1]
-    queue = queue.slice(0, queue.length - 1)
-    if (seen.includes(folder)) {
+    const folder = queue.pop()
+    if (folder == null || seen.has(folder)) {
       continue
     }
-    seen.push(folder)
+    seen.add(folder)
     if (names.length == 0) {
       const own = treeDenies(reach, folder, wanted)
       if (own != null) {
