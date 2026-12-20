@@ -332,7 +332,7 @@ function extractOdfText(buf, filePath) {
 }
 function stripHtmlToText(html) {
     const cleaned = html.replace(/<(?:script|style|head)\b[^>]*>[\s\S]*?<\/(?:script|style|head)>/gi, '').replace(/<br\b[^>]*\/?>/gi, '\n').replace(/<\/(?:p|div|h[1-6]|li|tr|blockquote|section|article)>/gi, '\n').replace(/<\/td>/gi, '\t').replace(/<[^>]+>/g, '');
-    return decodeXmlEntities(cleaned).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    return decodeXmlEntities(cleaned).replace(/(?<![ \t])[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 function extractEpubText(buf, filePath) {
     const allMeta = readZipEntries(buf, filePath);
@@ -521,7 +521,7 @@ function extractRtfText(rtf, filePath) {
         i++;
     }
     if (stack.length) throw new Error(`${filePath}: RTF has unbalanced groups.`);
-    return out.join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    return out.join('').replace(/(?<![ \t])[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 function renderDocumentBytes(buf, ext, filePath = `document.${ext}`) {
     if (buf.length > RICH_CONTAINER_MAX_BYTES) throw new Error(`Container file (${formatFileSize(buf.length)}) exceeds the maximum allowed container size (${formatFileSize(RICH_CONTAINER_MAX_BYTES)}): ${filePath}`);
