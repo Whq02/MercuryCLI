@@ -179,7 +179,7 @@ function turn(target: route.Target, selector: string, allowed: bool, record: str
     if (status != 0 && request.history.length == session.fold.recorded + 1 && session.fold.openerAt == session.fold.recorded) {
       request.history.pop()
       for (const raw of ended) {
-        shellTaskState.queue("", raw)
+        shellTaskState.queue("", raw, "")
       }
     }
   }
