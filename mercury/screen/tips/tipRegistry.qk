@@ -90,9 +90,9 @@ function tipContent(tip: Tip): string uses files, shell, screen {
     case "critter-on":
       return "/critter on for a friend to watch over your agents."
     case "sessions-switch":
-      return "/sessions switches or reopens a session in place \u{2014} the one you leave keeps working."
+      return "/sessions <id or title> reopens a session in place \u{2014} the one you leave keeps working."
     case "concourse-board":
-      return "/concourse opens the two-pane board \u{2014} live view left, session list right, n for a new chat."
+      return "/sessions opens the two-pane board \u{2014} live view left, session list right, n for a new chat."
     case "goal-end-state":
       return "/goal <end state> checks each turn's evidence until the goal is met or needs your word."
     case "compact-fold":

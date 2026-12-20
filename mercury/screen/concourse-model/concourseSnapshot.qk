@@ -298,7 +298,8 @@ function recordRowOf(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int, s
 }
 
 function olderChatsRow(projectDir: string, projectLabel: string, older: int): contracts.ConcourseRowV1 {
-  return { sessionId: `${OLDER_CHATS_ROW_PREFIX}${projectDir}`, title: `${older} older chat${older == 1 ? "" : "s"}${itemGap.GAP}\u{21b5} to browse`, state: "parked", projectLabel, ownerLabel: null, ageLabel: null }
+  const what = older == 0 ? "history" : `${older} older chat${older == 1 ? "" : "s"}`
+  return { sessionId: `${OLDER_CHATS_ROW_PREFIX}${projectDir}`, title: `${what}${itemGap.GAP}\u{21b5} to browse`, state: "parked", projectLabel, ownerLabel: null, ageLabel: null }
 }
 
 function parkedBoardRows(projectDir: string, liveSessionIds: string[], cleared: string[], nowMs: int, excludeSessionId: string, mut notices: string[]): contracts.ConcourseRowV1[] uses files, shell, clock {
@@ -328,7 +329,7 @@ function parkedBoardRows(projectDir: string, liveSessionIds: string[], cleared: 
   if (readError != null) {
     notices.push(`Older chats could not be read \u{2014} check transcript folder permissions (${readError}).`)
   }
-  if (census.total > 0) {
+  if (census.total > 0 || olderChats.chatsElsewhere(projectDir)) {
     rows.push(olderChatsRow(projectDir, projectLabel, census.total))
   }
   return rows
