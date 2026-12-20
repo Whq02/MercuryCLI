@@ -40,7 +40,7 @@ function sessionsListCli(all: bool, limitGiven: int | null): int uses files, she
   const cwd = filesCwd.getOriginalCwd()
   const projectStore = sessionStoragePortable.getProjectDir(cwd) ?? ""
   const projectsDir = transcriptsPaths.getProjectsDir() ?? ""
-  const lite = all ? sessionListings.listSessionsAcrossProjectsProgressive(now).allStatLogs : sessionListings.sessionFilesLite(projectStore, cwd)
+  const lite = all ? sessionListings.allProjectSessionStats() : sessionListings.sessionFilesLite(projectStore, cwd)
   const logs = listedSessions.readListedSessions(lite, limit, now)
   const live = queries.boardHomedSessionIds()
   if (logs.length == 0) {
