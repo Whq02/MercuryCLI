@@ -163,7 +163,7 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
     const figures = detail == "" ? "" : ThemedText.dimColor(head != "" ? `${itemGap.GAP}${detail}` : detail)
     return [wrap.clip((sessionAccentState.isCritterShown() ? lead : click.bare(lead, VERB_CLICK)) + figures, columns, "\u{2026}")]
   }
-  const suffixText = hookWait.activeLine(l.running.map(id => l.hooks.get(id)), now) ?? ""
+  const suffixText = hookWait.answerLine(l.hooks) ?? hookWait.activeLine(l.running.map(id => l.hooks.get(id)), now) ?? ""
   const plan = spinnerHud.planSpinnerHud({ mode: l.mode, message, columns, verbose: tail?.verbose == true, still, suffixText, timerText: words.clock, tokensText: words.count, attentionText: words.promise, effectiveElapsedMs: elapsedMs, otps, wasStacked: wasStacked(l.began) }, wanted => stripHeight.turnStripLines(l.began, wanted))
   noteStacked(l.began, plan.stacked)
   const attention = attentionIntensity(l, now, reduced)
