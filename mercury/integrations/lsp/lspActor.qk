@@ -225,6 +225,31 @@ function delivered(mut w: lspServerManager.World, seat: string): lspDiagnosticRe
   return lspDiagnosticRegistry.checkForLSPDiagnostics(w, seat)
 }
 
+function primed(mut w: lspServerManager.World, path: string, before: string | null) uses files, shell, network, clock {
+  if (before == null || lspServerManager.isFileOpen(w, path)) {
+    return
+  }
+  try {
+    lspServerManager.openFile(w, path, before)
+  } catch (e: lspServerManager.LspError) {
+    return
+  }
+  const uri = hostPaths.documentUri(path)
+  for (const i of lspServerManager.getServersForFile(w, path)) {
+    const s = w.servers[i]
+    if (s.state != "running" || s.confined || !publishedDiagnostics.pullPublishes(s) && !s.config.dynamicPull) {
+      continue
+    }
+    w.servers[i].publications.delete(uri)
+    const answer = lspServerInstance.sendRequest(w, i, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(uri)}}}`) catch (e: lspServerManager.LspError) {
+      continue
+    }
+    if (wirecore.text(answer, "kind") == "full") {
+      lspDiagnosticRegistry.recordPublishedReport(w, s.name, { uri: hostPaths.documentPath(path), diagnostics: publishedDiagnostics.convertDiagnostics(wirecore.list(answer, "items")) }, lspServerManager.getDocumentVersion(w, path))
+    }
+  }
+}
+
 function synced(mut w: lspServerManager.World, owner: string, body: string): bool uses files, shell, network, clock {
   const wrote = json.parse<Wrote>(body) catch {
     return false
@@ -235,6 +260,7 @@ function synced(mut w: lspServerManager.World, owner: string, body: string): boo
     lspServerManager.initialize(w)
     w.initState = "success"
   }
+  primed(w, wrote.path, wrote.before)
   lspDiagnosticRegistry.snapshotDiagnosticsBeforeWrite(w, wrote.path, wrote.before, wrote.after, lspServerManager.getDocumentVersion(w, wrote.path), wrote.seat)
   lspDiagnosticRegistry.clearDeliveredDiagnosticsForFile(w, wrote.path)
   try {
@@ -262,6 +288,7 @@ function settled(mut w: lspServerManager.World, owner: string, body: string): Se
     }
   }
   for (const write of landed.writes) {
+    primed(w, write.absolutePath, write.before)
     out.syncs = out.syncs.concat(afterWrite.syncServersAfterWrites(w, [write], landed.seat))
     out.covered.push(parseCheck.coveredByLsp(w, write.absolutePath))
   }
