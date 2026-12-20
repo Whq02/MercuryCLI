@@ -39,7 +39,84 @@ function text(native: int, job: int, checked: int): string {
   return `native ${native} bytes${first}, job ${job} bytes${second}`
 }
 
+function runtime(program: schema.Program, frames: Map<string, int>): string {
+  let names: Map<string, int> = new Map()
+  for (let i = 0; i < program.functions.length; i += 1) {
+    if (program.functions[i].name.startsWith("rt_")) { names.set(program.functions[i].name, i) }
+  }
+  let depth: Map<int, int> = new Map()
+  let next: Map<int, int> = new Map()
+  let path: int[] = []
+  let issues: string[] = []
+  let worst = -1
+  for (const name of names.keys()) {
+    const i = named(names, name)
+    deepest(program, frames, names, i, depth, next, path, issues)
+    if (worst < 0 || slot(depth, i) > slot(depth, worst)) { worst = i }
+  }
+  if (worst >= 0 && slot(depth, worst) > layout.FAULT_STACK) {
+    let chain: string[] = []
+    let at = worst
+    while (at >= 0) {
+      chain.push(`${program.functions[at].name} ${own(frames, program.functions[at].name)}`)
+      at = next.has(at) ? slot(next, at) : -1
+    }
+    issues.push(`the runtime call chain ${chain.join(" -> ")} needs ${slot(depth, worst)} stack bytes, more than the ${layout.FAULT_STACK} kept below every checked frame: take its large buffers from the heap with rt_heap.scratch, or call less deep`)
+  }
+  return issues.join("\n")
+}
+
+function own(frames: Map<string, int>, name: string): int {
+  const got = frames.get(name)
+  return got == null ? 0 : got
+}
+
+function named(m: Map<string, int>, key: string): int {
+  const got = m.get(key)
+  return got == null ? 0 : got
+}
+
+function slot(m: Map<int, int>, key: int): int {
+  const got = m.get(key)
+  return got == null ? 0 : got
+}
+
+function deepest(program: schema.Program, frames: Map<string, int>, names: Map<string, int>, i: int, mut depth: Map<int, int>, mut next: Map<int, int>, mut path: int[], mut issues: string[]) {
+  if (depth.has(i)) { return }
+  const p = program.functions[i]
+  const back = path.indexOf(i)
+  if (back >= 0) {
+    let chain: string[] = []
+    for (let k = back; k < path.length; k += 1) {
+      chain.push(program.functions[path[k]].name)
+    }
+    chain.push(p.name)
+    issues.push(`the runtime call chain ${chain.join(" -> ")} comes back to ${p.name} before it returns, so its stack has no bound: write it as a loop`)
+    return
+  }
+  path.push(i)
+  let most = 0
+  for (let k = 0; k < p.ops.length; k += 1) {
+    if ((p.ops[k] & 127) == opcode.CALL) {
+      const to = names.get(ilist.text(p, p.ops[k]))
+      if (to != null) {
+        deepest(program, frames, names, to, depth, next, path, issues)
+        if (slot(depth, to) > most) {
+          most = slot(depth, to)
+          next.set(i, to)
+        }
+      }
+    }
+  }
+  path.pop()
+  depth.set(i, own(frames, p.name) + 16 + most)
+}
+
 function report(program: schema.Program, target: schema.Target, frames: Map<string, int>): Bound {
+  const chains = runtime(program, frames)
+  if (chains != "") {
+    return refused(chains)
+  }
   const limit = layout.STACK_BYTES - (target.system == "windows" ? 0 : layout.STACK_BYTES >> 2) - layout.FAULT_STACK
   let names: Map<string, int> = new Map()
   let state: int[] = []
