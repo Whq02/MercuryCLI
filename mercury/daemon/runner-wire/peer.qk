@@ -44,6 +44,7 @@ type PeerState = {
   holding: bool,
   held: Outgoing[],
   out: string[],
+  outputTicket?: int,
   ended: bool,
   splitter: LineSplitter,
   lanes: Map<string, ScopeLane>,
@@ -241,6 +242,34 @@ door function inFlightCount(p: int): int {
   return s == null ? 0 : s.inFlight.size
 }
 
+function signalOutput(mut state: PeerState) {
+  const ticket = state.outputTicket
+  if (ticket != null) {
+    state.outputTicket = null
+    jobs.wake(ticket)
+  }
+  if (state.side == "runner") structuredIO.wakeWriter()
+}
+
+door function wakeOutput(p: int) {
+  let state = peers.get(p)
+  if (state != null && state.outputTicket != null) {
+    signalOutput(state)
+    peers.set(p, state)
+  }
+}
+
+door function listenForOutput(p: int): int {
+  let state = peers.get(p)
+  if (state == null) return -1
+  if (state.out.length > 0) return 0
+  if (state.ended || state.closed) return -1
+  const ticket = jobs.signal()
+  state.outputTicket = ticket
+  peers.set(p, state)
+  return ticket
+}
+
 door function hasOutput(p: int): bool {
   const state = peers.get(p)
   return state != null && state.out.length > 0
@@ -308,7 +337,7 @@ function put(mut s: PeerState, line: string, requestId: int, bypassHold: bool) {
     return
   }
   s.out.push(line)
-  if (s.side == "runner" && s.out.length == 1) structuredIO.wakeWriter()
+  if (s.out.length == 1) signalOutput(s)
 }
 
 function release(mut s: PeerState) {
@@ -323,7 +352,7 @@ function release(mut s: PeerState) {
   for (const entry of s.held) {
     s.out.push(entry.line)
   }
-  if (s.side == "runner" && s.held.length > 0) structuredIO.wakeWriter()
+  if (s.held.length > 0) signalOutput(s)
   s.held = []
 }
 
@@ -530,6 +559,7 @@ function shutPeer(mut s: PeerState, reason: string) {
     return
   }
   s.closed = true
+  signalOutput(s)
   s.closedReason = reason
   for (const [id, entry] of s.pending) {
     if (entry.settled == null) {
@@ -568,6 +598,8 @@ door function end(p: int, reason: string) {
 }
 
 door function forget(p: int) {
+  const state = peers.get(p)
+  if (state != null && state.outputTicket != null) jobs.wake(state.outputTicket)
   peers.delete(p)
 }
 
