@@ -1,5 +1,3 @@
-const HANDOFF_SETTLE_MS = 300
-
 type EditorResult = { content: string | null, error: string }
 
 type Ran = { started: bool, code: int, error: string }
@@ -33,7 +31,9 @@ function inTerminal(launch: Launch, gui: bool): Ran uses files, shell, screen, c
   if (!chat.hold(true)) {
     return { started: false, code: -1, error: "Cannot pause rendering: no renderer instance is attached to stdout" }
   }
-  clock.sleep(HANDOFF_SETTLE_MS)
+  while (terminalQuerier.handoverSettle(clock.now()) == "waiting") {
+    clock.sleep(10)
+  }
   if (!gui) {
     chat.suspend()
   }
