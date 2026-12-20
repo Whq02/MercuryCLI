@@ -13,6 +13,7 @@ function takeOver() uses files, shell, clock, random, screen, secrets {
     return
   }
   savedKeys(paths.join(style, theirs, ".provider-secrets.json"))
+  claudeSubscription(theirs)
   for (const name of CARRIED) {
     const to = paths.join(style, ours, name)
     if (folders.exists(to)) {
@@ -60,4 +61,24 @@ function savedKeys(path: string) uses files, shell, clock, random, screen, secre
       signin.kept(id, key)
     }
   }
+}
+
+function claudeSubscription(theirs: string) uses files, shell, clock, secrets {
+  const record = theirStore.read(theirs)
+  const kept = record == null ? null : theirStore.claude(record)
+  if (kept == null) {
+    return
+  }
+  const held = theirStore.pair(kept)
+  if (held.accessToken == "" || held.refreshToken == "") {
+    return
+  }
+  const whole: json.Value = { kind: "map", map: kept }
+  let scopes: string[] = []
+  for (const scope of wirecore.list(whole, "scopes")) {
+    if (scope != null && scope.kind == "string") {
+      scopes.push(scope.string)
+    }
+  }
+  oauthLifecycle.takenOver({ accessToken: held.accessToken, refreshToken: held.refreshToken, expiresAt: held.expiresAt, scopes, subscriptionType: wirecore.text(whole, "subscriptionType"), rateLimitTier: wirecore.text(whole, "rateLimitTier"), email: "", accountUuid: theirStore.account(theirs) }) catch { }
 }
