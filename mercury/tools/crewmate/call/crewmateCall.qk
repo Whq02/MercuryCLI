@@ -120,7 +120,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
     fail tools.Refused { why: callModelRouter.words(e) }
   }
   const agentId = taskBase.generateTaskId("a")
-  const cloud = wirecore.at(given, "cloud")
+  const cloud = cloudSeat.cloudRunnersMode() == "off" ? null : wirecore.at(given, "cloud")
   if (cloud != null) {
     return cloudSeat.launchCloudCrewmate({ agentId, callId, name: input.name, description: input.description, team: input.team, captain: input.captain == true, background: input.run_in_background != false, prompt, on, wanted, allowed, cwd: folder == "" ? filesCwd.getCwd("") : folder }, cloud)
   }
