@@ -220,7 +220,7 @@ function clicked(mut state: AppStateStore.AppState, action: string): string | nu
     case "suggest":
       state.composer = composer.suggestionPicked(state.composer, parseInt(rest) ?? -1, useComposerState.facts(state))
     case "dismiss":
-      state.composer = composer.dismissed(state.composer)
+      state.composer = composer.dismissed(state.composer, state.now)
     case "help", "helptab", "sessions", "critter", "skills", "atlas", "submodels", "accounts":
       state.composer = composer.modalTapped(state.composer, verb, parseInt(rest) ?? -1)
     case "panessection", "panesrow", "paneshint":

@@ -181,8 +181,8 @@ function actionsBar(state: AppStateStore.AppState, width: int): string[] {
   return row == null ? [] : messageActions.MessageActionsBar(useMercuryTokens.theme(), row, pointer.open(state.pointer, state.messages.cursor), width)
 }
 
-function rows(state: AppStateStore.AppState): Row[] {
-  const list = allRows(state)
+function rows(state: AppStateStore.AppState, mirror: bool = false): Row[] {
+  const list = allRows(state, mirror)
   const start = state.messages.anchor?.index ?? 0
   return start == 0 ? list : list.slice(start)
 }
@@ -192,13 +192,13 @@ function anchorRows(mut state: AppStateStore.AppState) {
   state.messages.anchor = next
 }
 
-function allRows(state: AppStateStore.AppState): Row[] {
+function allRows(state: AppStateStore.AppState, mirror: bool = false): Row[] {
   const live = state.motion.reducedMotion ? { ...state.live, blocks: state.live.blocks.filter(block => block.kind != "text" || block.round < state.live.round) } : state.live
   const history = state.transcript.frozen >= 0 ? state.history.slice(0, state.transcript.frozen) : state.history
   const hosted = focusedConnector.hasFocusedSession()
   const board = state.crewmatePlate == null ? state.boardLines : null
   const launchedAt = hosted ? state.swarmLaunchedAt : boardStore.launchedAt()
-  let list = transcriptRows(history, live, noticesOf(state), board, state.messages.expanded, launchedAt, state.fold, state.composer.asks.length == 0, hosted && state.transcript.frozen < 0)
+  let list = transcriptRows(history, live, noticesOf(state), board, state.messages.expanded, launchedAt, state.fold, state.composer.asks.length == 0, hosted && state.transcript.frozen < 0, mirror)
   const folding = state.folding
   if (folding != null && foldStatus.foldRowVisible(folding, state.live.view != "", state.now)) {
     list.push({ kind: "folding", status: folding })
@@ -294,10 +294,10 @@ door function painted(view: RowStyle, rows: Map<int, RowPaint>) {
   lastViewport = rows.size == 0 ? null : { style: view, rows }
 }
 
-function pieces(state: AppStateStore.AppState, width: int, want: int, first: int): Piece[] {
+function pieces(state: AppStateStore.AppState, width: int, want: int, first: int, mirror: bool = false): Piece[] {
   const tok = useMercuryTokens.tokens()
   const theme = useMercuryTokens.theme()
-  const list = rows(state)
+  const list = rows(state, mirror)
   const view: RowStyle = { width, tokens: tok, theme, zone: state.zone, depth: state.depth, verbose: state.messages.expanded, cursor: state.messages.cursor, hover: state.pointer.hover, opened: state.pointer.opened }
   const prior = priorPaint(view)
   let paintedRows: Map<int, RowPaint> = new Map()
@@ -309,7 +309,7 @@ function pieces(state: AppStateStore.AppState, width: int, want: int, first: int
     const stable = row.kind == "crew" && row.seat == "" || row.kind == "task"
     const previous: Row | null = row.kind == "task" && i > 0 ? list[i - 1] : null
     const cached = stable ? prior.get(i) : null
-    const drawn = cached != null && cached.row == row && cached.previous == previous ? cached.lines : draw(tok, theme, state, list, i, width)
+    const drawn = cached != null && cached.row == row && cached.previous == previous ? cached.lines : draw(tok, theme, state, list, i, width, mirror)
     if (stable) paintedRows.set(i, { row, previous, lines: drawn })
     found.push({ index: i, rows: drawn })
     count += drawn.length
@@ -319,20 +319,20 @@ function pieces(state: AppStateStore.AppState, width: int, want: int, first: int
   return found.reverse()
 }
 
-type TranscriptInputs = { history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool }
+type TranscriptInputs = { history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool }
 
 let lastTranscript: { inputs: TranscriptInputs, list: Row[] } | null = null
 
-door function transcriptRows(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool): Row[] {
-  const inputs: TranscriptInputs = { history, live: { ...live, sampledAt: 0, sampled: 0, smoothed: 0.0, rate: 0 }, notices, board, verbose, launchedAt, fold, unblocked, follow }
+door function transcriptRows(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool): Row[] {
+  const inputs: TranscriptInputs = { history, live: { ...live, sampledAt: 0, sampled: 0, smoothed: 0.0, rate: 0 }, notices, board, verbose, launchedAt, fold, unblocked, follow, mirror }
   const last = lastTranscript
   if (last != null && last.inputs == inputs) return last.list
-  const list = compose(history, live, notices, board, verbose, launchedAt, fold, unblocked, follow)
+  const list = compose(history, live, notices, board, verbose, launchedAt, fold, unblocked, follow, mirror)
   lastTranscript = { inputs, list }
   return list
 }
 
-function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool): Row[] {
+function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool): Row[] {
   let results: Map<string, dialog.Part> = new Map()
   for (const turn of history) {
     if (turn.role == "user") {
@@ -373,6 +373,11 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       let attached: Row[] = []
       for (const part of turn.parts) {
         if (part.kind == "text" && part.text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
+          if (mirror) {
+            if (!settled) settle(w, tally)
+            settled = true
+            w.rows.push({ kind: "cut", why: "" })
+          }
           w.rows.push({ kind: "notice", level: "warning", text: turnCut.interruptedToolsLine(called) })
           continue
         }
@@ -1111,7 +1116,7 @@ function latestShellOutput(list: Row[], index: int): bool {
   return true
 }
 
-function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStateStore.AppState, list: Row[], index: int, width: int): string[]
+function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStateStore.AppState, list: Row[], index: int, width: int, mirror: bool = false): string[]
   requires index >= 0 && index < list.length
 {
   const row = list[index]
@@ -1185,7 +1190,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "group": {
       const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
       const backgroundChord = !transcriptScreen && row.group.members.some(member => member.running && dialog.nameOf(member.call) == "Bash") ? interruptKeys.backgroundHintChord(state) : null
-      body = CollapsedReadSearchContent.CollapsedReadSearchContent(tok, theme, row.group, plate, expanded, true, backgroundChord, now, width)
+      body = CollapsedReadSearchContent.CollapsedReadSearchContent(tok, theme, row.group, plate, expanded, true, backgroundChord, now, width, !mirror)
       clickable = !verbose
       skip = wrap.width(plate) + 2
       for (const member of row.group.members) {

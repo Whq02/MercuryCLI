@@ -82,7 +82,7 @@ function buildFragments(group: collapseReadSearch.CollapsedReadSearchGroup, acti
   return fragments
 }
 
-function CollapsedReadSearchContent(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, verbose: bool, isActiveGroup: bool, backgroundChord: string | null, now: int, width: int): string[] {
+function CollapsedReadSearchContent(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, verbose: bool, isActiveGroup: bool, backgroundChord: string | null, now: int, width: int, inVirtualList: bool): string[] {
   const shell = group.members.find(member => member.running && member.call.kind == "call" && dialog.nameOf(member.call) == "Bash")
   const shellId = shell == null ? null : dialog.idOf(shell.call)
   const shellHint = shell == null ? null : AssistantToolUseMessage.RunningShellBackgroundHint(backgroundChord, shell.started, now)
@@ -142,5 +142,5 @@ function CollapsedReadSearchContent(tok: mercuryTokens.Tokens, theme: themeTheme
     }
   }
   const key = group.members.length > 0 ? dialog.idOf(group.members[0].call) : ""
-  return collapsedReadSearchViews.collapsedGroupView(tok, group, plate, active, active ? sentence : color.paint(sentence, theme.subtle), tail, key == "" ? hint : useMinDisplayTime.useMinDisplayTime(key, hint, HINT_MIN_DISPLAY_MS, now), shellHint, width)
+  return collapsedReadSearchViews.collapsedGroupView(tok, group, plate, active, active ? sentence : color.paint(sentence, theme.subtle), tail, key == "" ? hint : useMinDisplayTime.useMinDisplayTime(key, hint, HINT_MIN_DISPLAY_MS, now), shellHint, width, inVirtualList)
 }

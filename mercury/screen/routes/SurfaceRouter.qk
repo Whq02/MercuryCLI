@@ -98,6 +98,7 @@ function overChat(route: string, now: int): bool uses files, shell, screen, netw
   } else if (route == "concourse") {
     start = "concourse"
   }
+  useFinishMarks.marked("", now)
   chat.hold(true)
   const landing = SurfaceRouter(start, route == "bootmenu")
   chat.regained()

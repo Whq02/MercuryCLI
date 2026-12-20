@@ -64,11 +64,11 @@ function memberResult(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: 
   return toolViewsRegistry.renderToolResultMessage(tok, theme, call.name, raw, verbose, false, width)
 }
 
-function collapsedGroupView(tok: mercuryTokens.Tokens, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, active: bool, sentence: string, tail: string, hint: string | null, shellHint: string | null, width: int): string[] {
+function collapsedGroupView(tok: mercuryTokens.Tokens, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, active: bool, sentence: string, tail: string, hint: string | null, shellHint: string | null, width: int, inVirtualList: bool): string[] {
   const anyErrored = group.members.some(member => isErrored(member))
   const anyDenied = group.members.some(member => isDenied(member))
   const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(!active, anyErrored, anyDenied))
-  const words = `${sentence}${active ? "\u{2026}" : ""} ${CtrlOToExpand.CtrlOToExpand(true)}${tail}`
+  const words = `${sentence}${active ? "\u{2026}" : ""} ${CtrlOToExpand.CtrlOToExpand(inVirtualList)}${tail}`
   let rows: string[] = [lead + plate + wrap.clip(words, max(1, width - wrap.width(lead) - wrap.width(plate)), "\u{2026}")]
   const room = max(1, width - 2)
   if (active && hint != null) {

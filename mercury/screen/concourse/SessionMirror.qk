@@ -184,7 +184,7 @@ function transcriptRows(fold: Fold, m: Mirror, app: AppStateStore.AppState, want
   let state = app
   state.history = fold.history
   state.columns = m.paneWidth
-  const found = Messages.pieces(state, m.paneWidth, want, Messages.TOP)
+  const found = Messages.pieces(state, m.paneWidth, want, Messages.TOP, true)
   let rows: string[] = found.length > 0 && found[0].index == 0 ? [""] : []
   for (const piece of found) {
     rows = rows.concat(piece.rows)
