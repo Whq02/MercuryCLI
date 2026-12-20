@@ -3,7 +3,8 @@ failure NativeRefusal { note: string }
 type File = { file: string, sha256: string, packs: string[] }
 type Engine = { name: string, version: string }
 type Record = { version: string, engine?: Engine, gpu?: string }
-type Manifest = { platform: string, treeDigest: string, files: File[], packs: Map<string, Record> }
+type Transcriber = { remedy?: string }
+type Manifest = { platform: string, treeDigest: string, files: File[], packs: Map<string, Record>, onDeviceTranscriber?: Transcriber }
 type Library = { file: string, record: Record, where: string }
 
 const PACK_DIR = "MERCURY_NATIVE_PACK_DIR"
@@ -12,10 +13,11 @@ const MANIFEST = carried("vendor/native/{target}/.vendor-manifest.json", "macos-
 const MANIFEST_FILE = ".vendor-manifest.json"
 const OPEN = "const addon = require(process.argv.splice(1,1)[0])[process.argv.splice(1,1)[0]];\n"
 
-function absent(pack: string): string uses files {
+function absent(pack: string, remedy: string = ""): string uses files {
   const platform = optionalAdapters.hostPlatform()
   if (pack == "whisper") {
-    return `this build carries no on-device transcriber for ${platform} \u{2014} install the complete Mercury archive for this platform`
+    const next = remedy == "" ? "install the complete Mercury archive for this platform" : remedy
+    return `this build carries no on-device transcriber for ${platform} \u{2014} ${next}`
   }
   return `this build carries no ${pack} pack for ${platform}`
 }
@@ -34,6 +36,9 @@ function locate(pack: string, dir: string, manifest: Manifest, where: string): L
   const row = manifest.files.find(f => f.packs.includes(pack))
   const record = manifest.packs.get(pack)
   if (row == null || record == null) {
+    if (pack == "whisper") {
+      fail NativeRefusal { note: absent(pack, manifest.onDeviceTranscriber?.remedy ?? "") }
+    }
     fail NativeRefusal { note: `the native pack at ${dir} was built without ${pack}` }
   }
   const style = filesPath.style()
