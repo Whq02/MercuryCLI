@@ -9,6 +9,10 @@ door function startedAs(program: string, windows: bool) {
   invoked = windows && name.toLowerCase().endsWith(".exe") ? name.slice(0, name.length - 4) : name
 }
 
+door function calledAs(name: string) {
+  invoked = name
+}
+
 door function binaryName(): string {
   return invoked
 }
