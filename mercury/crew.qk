@@ -725,6 +725,8 @@ function obey(order: string) uses files, shell, screen, network, clock, random, 
 function tell(name: string, text: string): Told uses files, shell, screen, network, clock, random, secrets {
   if (held(name)) {
     operatorLine(name, text)
+    unreadLedger.recordAgentMessage(agentNamed(name)?.id ?? name, text, clock.now())
+    runnerRows.factsMoved()
     pauseGate.lift(name)
     return { outcome: "queued", detail: "" }
   }
@@ -1191,7 +1193,7 @@ door function enqueueWake(name: string, notices: systemNotice.Notice[]) {
   pulses.set(name, earlier.concat(notices))
 }
 
-door function nextOrEnd(name: string): SeatTurn | null {
+door function nextOrEnd(name: string): SeatTurn | null uses clock {
   const pulse = pulses.get(name)
   const next = queued.get(name)
   const agent = agents.get(name)
@@ -1224,6 +1226,7 @@ door function nextOrEnd(name: string): SeatTurn | null {
   if (said != null && !halts.has(name)) {
     queued.delete(`say:${name}`)
     queued.set(`turn:${name}`, "operator")
+    unreadLedger.consumeAgentMessages(agent?.id ?? name, clock.now())
     if (agent != null && (agent.status != "running" || agent.stopReason != "")) {
       agents.set(name, { ...agent, status: "running", stopReason: "" })
       runnerRows.factsMoved()
