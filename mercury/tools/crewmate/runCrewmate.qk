@@ -151,7 +151,7 @@ function oneTurn(name: string, input: crew.SeatTurn, opening: dialog.Part[]): in
   const costBefore = facts == null ? 0.0 : facts.costUSD
   const unpricedBefore = facts == null ? 0 : facts.unpriced
   crew.writeSeatMeta(name, true, "running")
-  const ungranted = leaseDoor.takeLaunchLeases(agent.id, agent.worktreePath != "" ? agent.worktreePath : filesCwd.getCwd(name), agent.leases, agent.strictLeases, name, laneSettle.untilSettled(agent))
+  const ungranted = crew.launchGrant(name) ?? leaseDoor.takeLaunchLeases(agent.id, agent.worktreePath != "" ? agent.worktreePath : filesCwd.getCwd(name), agent.leases, agent.strictLeases, name, laneSettle.untilSettled(agent))
   if (ungranted != "") {
     crew.blame(name, ungranted)
     settle(name, agent, 1, first.history, began, 0, 0, 0.0, 0)
