@@ -1,5 +1,6 @@
 const READ_COMMANDS = ["cd", "ls", "find", "cat", "head", "tail", "sort", "uniq", "wc", "cut", "paste", "column", "tr", "file", "stat", "diff", "awk", "strings", "hexdump", "od", "base64", "nl", "grep", "rg", "git", "jq", "sha256sum", "sha1sum", "md5sum", "xargs", "tree", "fd", "fdfind", "du", "realpath", "readlink", "comm", "cmp", "tac", "rev", "fold", "fmt", "pr", "expand", "unexpand", "tsort", "info", "man", "date", "pyright", "test"]
 const CREATE_COMMANDS = ["mkdir", "touch", "tee", "dd"]
+const WRITES_NOTHING = ["ls", "cat", "head", "tail", "wc", "cut", "paste", "column", "tr", "stat", "diff", "strings", "hexdump", "od", "nl", "grep", "jq", "sha256sum", "sha1sum", "md5sum", "du", "realpath", "readlink", "comm", "cmp", "tac", "rev", "fold", "fmt", "pr", "expand", "unexpand", "tsort", "test"]
 const WRITE_COMMANDS = ["rm", "rmdir", "mv", "cp", "sed"]
 const COMMAND_ACTIONS = ["cd", "enter the directory", "ls", "list", "find", "search", "mkdir", "create the directory", "touch", "create", "rm", "remove", "rmdir", "remove the directory", "mv", "move", "cp", "copy", "cat", "read", "head", "read the start of", "tail", "read the end of", "sort", "read", "uniq", "read", "wc", "count", "cut", "read fields of", "paste", "merge", "column", "format", "tr", "read", "file", "inspect", "stat", "inspect", "diff", "compare", "awk", "process", "strings", "read strings from", "hexdump", "dump", "od", "dump", "base64", "encode", "nl", "number lines of", "grep", "search", "rg", "search", "sed", "edit", "git", "run git on", "jq", "query", "sha256sum", "hash", "sha1sum", "hash", "md5sum", "hash", "tee", "write", "dd", "write", "xargs", "read", "tree", "list", "fd", "search", "fdfind", "search", "du", "inspect", "realpath", "inspect", "readlink", "inspect", "comm", "compare", "cmp", "compare", "tac", "read", "rev", "read", "fold", "read", "fmt", "read", "pr", "read", "expand", "read", "unexpand", "read", "tsort", "read", "info", "read", "man", "read", "date", "inspect", "pyright", "read", "test", "inspect"]
 const FIND_PATH_PREDICATES = ["-newer", "-anewer", "-cnewer", "-mnewer", "-samefile", "-path", "-wholename", "-ilname", "-lname", "-ipath", "-iwholename"]
@@ -94,6 +95,10 @@ function operationTypeOf(command: string): pathValidation.FileOperationType | nu
 
 function isPathCommand(command: string): bool {
   return operationTypeOf(command) != null
+}
+
+function writesNothing(command: string): bool {
+  return WRITES_NOTHING.includes(command)
 }
 
 function actionOf(command: string): string {
