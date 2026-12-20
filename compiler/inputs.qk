@@ -366,7 +366,6 @@ function models(): string[] {
     "mercury/models/sign-in/slot/cursor/cursorTurn.qk",
     "mercury/engine/requests/wireDumpReader.qk",
     "mercury/models/roads/openai/streamCutForensics.qk",
-    "mercury/models/roads/openai/openaiSocketTransport.qk",
     "mercury/transport/relayStream.qk",
     "mercury/models/agent-host/remote/relayArm.qk",
     "mercury/models/roads/openai/openaiClient.qk",

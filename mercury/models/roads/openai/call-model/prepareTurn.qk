@@ -14,7 +14,6 @@ function sourceOf(subscription: bool, typed: bool): openaiCatalogue.OpenaiAccoun
 
 function prepareOpenaiTurn(target: route.Target, request: dialog.Request, subscription: bool, typed: bool, now: int): PreparedOpenaiTurn uses files, shell, network, secrets, clock, random {
   const account = sourceOf(subscription, typed)
-  const socket = openaiSocketRoadChosen(subscription || target.host == "api.openai.com")
   qualificationStore.load(now)
   const qualification = qualify.qualifyRequestedModel(target.model, account, now)
   if (qualification.kind == "refused") {
@@ -22,23 +21,15 @@ function prepareOpenaiTurn(target: route.Target, request: dialog.Request, subscr
   }
   const candidate = qualification.candidate
   if (candidate == null) {
-    return { refusal: "", target: { ...target, variant: socket ? "socket" : "" }, request: { ...request, effort: "" }, note: qualification.note }
+    return { refusal: "", target: { ...target, variant: "" }, request: { ...request, effort: "" }, note: qualification.note }
   }
   const profile = openaiCatalogue.resolveGptReasoningProfile(request.effort, candidate.live)
   const retired = screenshotRetention.retireOlderScreenshots(request.history, resolveOwner.processOwnerForLane(request.seat ?? null), null)
   const history = retired.firstEdited == -1 ? retired.turns : thinkingBinding.stripThinkingFromIndex(retired.turns, retired.firstEdited)
   return {
     refusal: "",
-    target: { ...target, model: qualification.modelId, variant: [images.imagesSupportedForLiveModel(candidate.live) ? "" : "noimage", socket ? "socket" : ""].filter(word => word != "").join("+") },
+    target: { ...target, model: qualification.modelId, variant: images.imagesSupportedForLiveModel(candidate.live) ? "" : "noimage" },
     request: { ...request, history, model: qualification.modelId, effort: profile.wireEffort ?? "", effortAsked: request.effort },
     note: ""
   }
-}
-
-function openaiSocketRoadChosen(firstParty: bool): bool uses files, shell {
-  const read = settings.getInitialSettings() catch {
-    return false
-  }
-  const selected = wirecore.text(wirecore.at(wirecore.at(read, "routing"), "openai"), "transport")
-  return selected == "websocket" || (firstParty && selected != "http")
 }
