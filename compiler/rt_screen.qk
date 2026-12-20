@@ -375,7 +375,33 @@ function keys(h: block, limit: number): text {
     }
   }
   const got = rt_os.read(0, data, CHUNK)
-  return got <= 0 ? 0 : rt_text.from(h, data, got)
+  if (got <= 0) {
+    return 0
+  }
+  rt_job.heard(h)
+  return rt_text.from(h, data, got)
+}
+
+function inject(h: block, mark: text): int {
+  const state = rt_screen.state(h)
+  if (load(state + 16) == 0) {
+    store(state + 16, CHUNK)
+    store(state + 24, rt_heap.alloc(h, CHUNK))
+  }
+  const data = load(state + 24)
+  const start = load(state)
+  const pending = load(state + 8) - start
+  const size = load(mark + layout.LENGTH)
+  if (pending + size > load(state + 16)) {
+    return 0
+  }
+  if (start > 0) {
+    rt_bytes.copy(data, data + start, pending)
+    store(state, 0)
+  }
+  rt_bytes.copy(data + pending, mark + layout.TEXT, size)
+  store(state + 8, pending + size)
+  return 1
 }
 
 function viewport(h: block, field: int): int {

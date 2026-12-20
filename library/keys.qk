@@ -1,7 +1,7 @@
 type Name = "text" | "paste" | "enter" | "tab" | "backspace" | "delete" | "insert" | "escape" |
   "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" |
   "f1" | "f2" | "f3" | "f4" | "f5" | "f6" | "f7" | "f8" | "f9" | "f10" |
-  "f11" | "f12" | "f13" | "f14" | "f15" | "f16" | "f17" | "f18" | "f19" | "f20" | "mouse" | "focus" | "blur" | "continue" | "reply" | "unknown"
+  "f11" | "f12" | "f13" | "f14" | "f15" | "f16" | "f17" | "f18" | "f19" | "f20" | "mouse" | "focus" | "blur" | "continue" | "fault" | "reply" | "unknown"
 
 type Key = { name: Name, text: string, ctrl: bool, alt: bool, shift: bool, mouse?: Mouse }
 
@@ -16,6 +16,7 @@ type Reader = { pending: string, flushedHead?: string, pasting: bool, pasted: st
 const PASTE_OPEN = "\x1b[200~"
 const PASTED = "\x1b[201~"
 const CONTINUED = "\x1b_quicksilver:continue\x1b\\"
+const FAULTED = "\x1b_quicksilver:fault "
 const KEYPAD = "0123456789./*-+\r=,"
 const APPLICATION = "*+,-./0123456789"
 const REPORTING = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h"
@@ -359,7 +360,14 @@ function escaped(s: string, at: int, size: int, extended: bool): Key | null {
     return ss3(s, at, size)
   }
   if (size > 2 && c == 95) {
-    return s.slice(at, at + size) == CONTINUED ? key("continue", "", false, false, false) : unknown(s, at, size)
+    const sequence = s.slice(at, at + size)
+    if (sequence == CONTINUED) {
+      return key("continue", "", false, false, false)
+    }
+    if (sequence.startsWith(FAULTED) && sequence.endsWith("\x1b\\")) {
+      return key("fault", sequence.slice(FAULTED.length, sequence.length - 2), false, false, false)
+    }
+    return unknown(s, at, size)
   }
   if (size > 2 && (c == 93 || c == 80)) {
     return key("reply", s.slice(at, at + size), false, false, false)

@@ -156,6 +156,10 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
       s.continued = true
       continue
     }
+    if (heard.name == "fault") {
+      s.state.notices.push({ at: s.state.history.length + 2 * s.state.live.round, level: "warning", text: heard.text })
+      continue
+    }
     if (rootStopContinue.isSuspendKey(heard, s.system)) {
       s.suspending = true
       continue
