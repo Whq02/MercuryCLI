@@ -125,6 +125,8 @@ door function anthropicSubscriptionType(): string {
 door function forgetAnthropicUsageRead() {
   anthropicLimits.resetLimitsForCredentialSwitch()
   lastAttemptAtMs = -1
+  currentEpisode = null
+  consecutiveFailures = 0
   failure = null
   retryAtMs = -1
   email = ""
@@ -169,23 +171,86 @@ door function profileRead(text: string) {
   }
 }
 
-door function settled(read: anthropicUsageFetch.Fetched, now: int) {
+type UsageReaderEpisode = { kind: string, status?: int, host: string, detail: string, failedAtMs: int, retryAfterMs?: int, recoveredAtMs?: int }
+type UsageReaderRecord = { version: int, families: { anthropic?: UsageReaderEpisode } }
+
+let currentEpisode: UsageReaderEpisode | null = null
+let consecutiveFailures = 0
+
+function recordPath(home: string): string uses files, shell {
+  return paths.join(filesPath.style(), home, "usage-reader.json")
+}
+
+function writeUsageReaderRecord(episode: UsageReaderEpisode) uses files, shell, clock, random, screen {
+  const home = envUtils.getMercuryHome()
+  if (home == null || home == "") return
+  const path = recordPath(home)
+  const stage = `${path}.${shell.self()}.tmp`
+  try {
+    files.mkdir(home) catch {}
+    const data: UsageReaderRecord = { version: 1, families: { anthropic: episode } }
+    files.write(stage, json.stringify(data, 2))
+    files.rename(stage, path)
+  } catch {
+    files.remove(stage) catch {}
+    debugLog.logForDebugging("[usage] the usage reader's record could not be written", "debug")
+  }
+}
+
+function episodeTime(zone: localtime.Zone, ms: int): string {
+  const at = dates.civil(localtime.local(zone, ms))
+  if (at == null) return "--:--"
+  return `${at.hour < 10 ? "0" : ""}${at.hour}:${at.minute < 10 ? "0" : ""}${at.minute}`
+}
+
+function usageReaderRecordWords(zone: localtime.Zone): string | null uses files, shell {
+  const home = envUtils.getMercuryHome()
+  if (home == null || home == "") return null
+  try {
+    const data = json.parse<UsageReaderRecord>(files.read(recordPath(home)))
+    const record = data.families.anthropic
+    if (data.version != 1 || record == null) return null
+    const wait = record.retryAfterMs
+    const what = record.kind == "http" && record.status == 429 && wait != null ? `the endpoint asked us to wait ${usageFreshness.formatUsageAge(wait)} (HTTP 429)` : record.detail
+    const recovered = record.recoveredAtMs
+    const tail = recovered == null ? "not yet recovered" : `recovered ${episodeTime(zone, recovered)}`
+    return `last usage read failure: ${what} from ${record.host} at ${episodeTime(zone, record.failedAtMs)} · ${tail}`
+  } catch {
+    return null
+  }
+}
+
+door function settled(read: anthropicUsageFetch.Fetched, now: int) uses files, shell, clock, random, screen {
   inFlight = false
   if (read.kind == "ok") {
     anthropicLimits.foldUtilizationFromEndpoint(read.body, now)
+    const prior = currentEpisode
+    if (prior != null) {
+      writeUsageReaderRecord({ ...prior, recoveredAtMs: now })
+      debugLog.logForDebugging(`[usage] the first-party usage endpoint answers again (${prior.host}) after ${consecutiveFailures} failed read(s)`, "debug")
+    }
+    currentEpisode = null
+    consecutiveFailures = 0
     failure = null
     retryAtMs = -1
     return
   }
   const next: AnthropicUsageReadFailure = { kind: failureKind(read.kind), status: read.status, host: anthropicUsageFetch.endpointHost(), detail: read.detail, atMs: now, refresh: read.refresh, retryAfterMs: read.retryAfterMs }
-  if (!sameEpisode(failure, next)) {
-    operatorAdmitted = false
-  }
+  const fresh = !sameEpisode(failure, next)
+  const wait = read.retryAfterMs ?? FAILURE_BACKOFF_CADENCES * usageFreshness.USAGE_POLL_TTL_MS
   failure = next
-  retryAtMs = now + (read.retryAfterMs ?? FAILURE_BACKOFF_CADENCES * usageFreshness.USAGE_POLL_TTL_MS)
+  retryAtMs = now + wait
+  consecutiveFailures += 1
+  if (!fresh) return
+  operatorAdmitted = false
+  const episode: UsageReaderEpisode = { kind: next.kind, status: next.status > 0 ? next.status : null, host: next.host, detail: next.detail, failedAtMs: now, retryAfterMs: next.retryAfterMs }
+  currentEpisode = episode
+  writeUsageReaderRecord(episode)
+  const when = usageFreshness.formatUsageAge(wait)
+  debugLog.logForDebugging(next.retryAfterMs != null ? `[usage] the first-party usage endpoint asked us to wait: ${next.detail} from ${next.host} — honouring its Retry-After of ${when}` : `[usage] the first-party usage endpoint read failed: ${next.detail} from ${next.host} — retrying in ${when}`, "debug")
 }
 
-function refreshAnthropicUsage(reason: Reason): bool uses network, secrets, clock, files, shell {
+function refreshAnthropicUsage(reason: Reason): bool uses network, secrets, clock, files, shell, random, screen {
   if (reason == "sign-in") {
     forgetAnthropicUsageRead()
   }

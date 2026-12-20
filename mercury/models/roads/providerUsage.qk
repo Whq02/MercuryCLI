@@ -992,6 +992,10 @@ function usageSummaryWords(view: ActiveSourceUsage, now: int): string uses files
   if (note != null) {
     parts.push(note)
   }
+  if (view.provider == "anthropic" && view.sourceKind == "subscription-oauth") {
+    const recorded = anthropicUsageState.usageReaderRecordWords(zone)
+    if (recorded != null) parts.push(recorded)
+  }
   const reached = usageReachedWords(zone, view, now)
   if (reached != null) {
     parts.push(reached)
