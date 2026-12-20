@@ -416,7 +416,7 @@ function reducedNotice(b: Board, geo: ConcourseLayout.Geometry, t: mercuryTokens
   if (!b.reduced || count == 0) return []
   const width = ConcourseLayout.rightWidthOf(geo)
   const hint = surfaceRoute.stripKeyMapHintOf("concourse", surfaceRoute.presentStripStops(b.chatPresent), b.system)
-  const lead = `your sessions run and show here${itemGap.GAP}\u{21b5} enters one`
+  const lead = `sessions run and show${itemGap.GAP}\u{21b5} enters one`
   const words = hint == "" ? lead : `${lead}${itemGap.GAP}${hint}`
   const content = [
     color.paint("live view \u{2014} the Session Manager is off", t.textSecondary),

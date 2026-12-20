@@ -52,7 +52,7 @@ door function held(): GeminiCatalogueSnapshot | null {
 }
 
 function signedOutReason(): string {
-  return `${catalogueGate.connectToBrowseReason("gemini")} \u{2014} /logins connects`
+  return "/logins connects"
 }
 
 door function resolveGeminiApiKey(): GeminiKey | null uses secrets {

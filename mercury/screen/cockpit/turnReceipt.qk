@@ -1,4 +1,4 @@
-const NO_TOOLS_RAN_WORDS = "no tools ran this turn"
+const NO_TOOLS_RAN_WORDS = "no tools"
 const OTHER_TOOLS_NAMED = 6
 
 type TurnReceiptCounts = {

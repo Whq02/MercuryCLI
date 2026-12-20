@@ -18,7 +18,7 @@ const MANAGER_CHROME_ROWS = 6
 
 const NEW_SESSION_ROW_ID = "new-session"
 
-const NEW_SESSION_DOOR_WORDS = "n starts a blank session in this project"
+const NEW_SESSION_DOOR_WORDS = "n starts a session"
 
 const MORE_BEYOND_ROW = "\u{22ee}"
 
@@ -409,7 +409,7 @@ function emptyBoardRows(v: View, width: int, t: mercuryTokens.Tokens): string[] 
   const inner = width - 2
   const wrapped = v.geo.listContentRows > 2
   let out = [blank(width)]
-  const lead = color.bold("no sessions yet", t.textSecondary) + color.paint(" \u{2014} this board fills as you start them", t.textMuted)
+  const lead = color.bold("no sessions yet", t.textSecondary)
   for (const line of wrapped ? inkWrap(lead, inner) : [glyphs.truncateToWidth(lead, inner)]) {
     out.push(padded(line, width))
   }
