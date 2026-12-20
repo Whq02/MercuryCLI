@@ -71,7 +71,8 @@ function afterToolHooks(tool: string, callId: string, input: json.Value, result:
   fields.set("input", input)
   const failed = result.kind == "result" && result.failed
   const text = result.kind == "result" ? result.text : ""
-  fields.set("output", failed ? null : text)
+  const data = result.kind == "result" ? result.toolUseResult ?? null : null
+  fields.set("output", data != null ? data : failed ? null : text)
   fields.set("call_id", callId)
   fields.set("ok", !failed)
   if (failed) {
