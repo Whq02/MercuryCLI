@@ -645,7 +645,7 @@ function tell(text: text): int {
 function full(h: block, size: number): int {
   rt_fault.entered(h, literal("out of memory"), 71)
   const cap = load(h + layout.CAP)
-  if (cap == NONE || rt_fault.handler(h) != 0 || load(h + rt_arena.TEAM) > 0) {
+  if (cap == NONE || rt_fault.handler(h) != 0 || load(h + rt_arena.TEAM) > 0 || load(h + layout.WORKER) != 0) {
     return rt_fault.exhaust(h)
   }
   const held = load(h + layout.HELD)
