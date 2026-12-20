@@ -322,6 +322,13 @@ function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   if (count == row.takes.length) {
     const takes = typekey.ids(t, b, row.takes)
     apply(t, b, s, id, op, takes, "#" + row.name, gives)
+    if (row.name == "shell.signal" && b.error == "") {
+      const target = t.nodes[id].kids[1]
+      const pid = vows.value(t, target, [], [])
+      if (pid.kind == 1 && (pid.n == 0 || pid.n == -1 || pid.n < -0x7fffffff || pid.n > 0x7fffffff)) {
+        diag.reject(t, b, target, "give shell.signal a positive process id or the negative id of a process group you started; use shell.stop(child) to end a command and its group")
+      }
+    }
     if ((op == "system.call" || op == "system.reals") && b.error == "") {
       nativeShape(t, b, id, op)
     }
