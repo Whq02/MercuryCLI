@@ -270,9 +270,10 @@ function runnerBand(band: connectorTypes.OpenaiObservedBandV1 | null): OpenaiObs
   return { source: band.source, usedPct: band.usedPct, windowMinutes: band.windowMinutes == null ? null : band.windowMinutes * 1.0, resetsAtMs: band.resetsAtMs, observedAtMs: band.observedAtMs }
 }
 
-function adoptRunnerUsage(record: connectorTypes.OpenaiObservedUsageV1 | null) {
-  if (record != null) {
-    const credits = record.credits
-    adoptOpenaiObservedUsage({ windowsAtMs: record.windowsAtMs, primary: runnerBand(record.primary), secondary: runnerBand(record.secondary), credits: credits == null ? null : { hasCredits: credits.hasCredits, unlimited: credits.unlimited, balance: credits.balance, observedAtMs: credits.observedAtMs, source: credits.source } })
+function adoptRunnerUsage(record: connectorTypes.OpenaiObservedUsageV1 | null): bool {
+  if (record == null) {
+    return false
   }
+  const credits = record.credits
+  return adoptOpenaiObservedUsage({ windowsAtMs: record.windowsAtMs, primary: runnerBand(record.primary), secondary: runnerBand(record.secondary), credits: credits == null ? null : { hasCredits: credits.hasCredits, unlimited: credits.unlimited, balance: credits.balance, observedAtMs: credits.observedAtMs, source: credits.source } })
 }
