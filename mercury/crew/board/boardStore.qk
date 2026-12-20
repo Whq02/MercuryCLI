@@ -1188,6 +1188,27 @@ door function snapshot(): Board {
   return board
 }
 
+type Incoming = { wave: string, start: int, after: string, events: Event[] }
+
+door function incoming(text: string) {
+  const shown = display
+  if (shown == null) return
+  let events = shown.events
+  for (const line of text.split("\n")) {
+    if (line == "") continue
+    const next = json.parse<Incoming>(line) catch { continue }
+    const start = next.start
+    if (next.wave != shown.wave || start < 0 || start > events.length || start + next.events.length <= events.length) continue
+    if (start > 0 && events[start - 1].eventId != next.after) continue
+    const skip = events.length - start
+    if (skip > 0 && events[events.length - 1].eventId != next.events[skip - 1].eventId) continue
+    for (let i = skip; i < next.events.length; i += 1) {
+      events.push(next.events[i])
+    }
+  }
+  display = { ...shown, events }
+}
+
 type DisplaySnapshot = {
   waveId: string,
   events: Event[],

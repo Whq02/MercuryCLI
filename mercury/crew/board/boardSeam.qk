@@ -63,21 +63,45 @@ function follow(record: string, previous: string, changedSession: bool): string 
     }
     return ""
   }
-  const stamp = `${path}:${stat.size}:${stat.modified}:${stat.inode}`
-  if (stamp != previous || changedSession) {
-    const text = files.read(path) catch {
-      return ""
-    }
-    if (!boardStore.follow(text, changedSession)) {
-      return ""
-    }
-    if (changedSession) {
-      restoreView(record)
-    }
-    chat.boarded(crew.boardLines())
-    chat.swarmLaunched(boardStore.launchedAt())
+  const base = `${path}:${stat.size}:${stat.modified}:${stat.inode}:`
+  const feed = `${path}.publishing`
+  const active: files.Stat | null = files.stat(feed) catch { null }
+  const stamp = active == null ? base : `${base}${active.inode}:${active.size}`
+  if (!changedSession && stamp == previous) return stamp
+  if (changedSession || !previous.startsWith(base) || active == null) {
+    const text = files.read(path) catch { return "" }
+    if (!boardStore.follow(text, changedSession)) return ""
+    if (changedSession) restoreView(record)
   }
+  if (active != null) {
+    const text = files.notes(feed) catch { null }
+    if (text != null) boardStore.incoming(text)
+  }
+  chat.boarded(crew.boardLines())
+  chat.swarmLaunched(boardStore.launchedAt())
   return stamp
+}
+
+let announced = { wave: "", through: 0 }
+
+door function announce(path: string, image: boardStore.Board) uses files {
+  const feed = `${path}.publishing`
+  if (image.waveId != announced.wave) {
+    files.remove(feed) catch { }
+    announced = { wave: image.waveId, through: 0 }
+  }
+  const start = announced.through
+  if (start >= image.events.length) return
+  const delta: boardStore.Incoming = { wave: image.waveId, start, after: start == 0 ? "" : image.events[start - 1].eventId, events: image.events.slice(start) }
+  files.append(feed, `${json.stringify(delta)}\n`) catch { return }
+  announced.through = image.events.length
+}
+
+door function committed(path: string, image: boardStore.Board) uses files {
+  if (announced.wave == image.waveId && announced.through <= image.events.length) {
+    files.remove(`${path}.publishing`) catch { }
+    announced.through = image.events.length
+  }
 }
 
 type Publication = { path: string, image: boardStore.Board, waiting: int[] }
@@ -87,12 +111,14 @@ let publishing = false
 
 door function queuePublication(path: string): int uses files {
   const ticket = jobs.signal()
+  const image = boardStore.snapshot()
+  announce(path, image)
   const last = waiting.length - 1
   if (last >= 0 && waiting[last].path == path) {
-    waiting[last].image = boardStore.snapshot()
+    waiting[last].image = image
     waiting[last].waiting.push(ticket)
   } else {
-    waiting.push({ path, image: boardStore.snapshot(), waiting: [ticket] })
+    waiting.push({ path, image, waiting: [ticket] })
   }
   if (!publishing) {
     publishing = true
@@ -115,7 +141,10 @@ function publishBoards(): int uses files {
   while (true) {
     const next = nextPublication()
     if (next == null) return 0
-    files.write(next.path, json.stringify(next.image)) catch { }
+    try {
+      files.write(next.path, json.stringify(next.image))
+      committed(next.path, next.image)
+    } catch (e: NotFound | Denied) { }
     for (const ticket of next.waiting) jobs.wake(ticket)
   }
   return 0
@@ -182,6 +211,11 @@ function restoreReceipts(history: dialog.Turn[]) {
   }
 }
 
+door function resumeFeed(path: string, image: boardStore.Board) uses files {
+  files.remove(`${path}.publishing`) catch { }
+  announced = { wave: image.waveId, through: image.events.length }
+}
+
 function kept(history: dialog.Turn[]): bool uses files {
   const path = boardFile()
   if (path == "" || boardStore.wave() != "") {
@@ -192,6 +226,7 @@ function kept(history: dialog.Turn[]): bool uses files {
   }
   const loaded = boardStore.restore(text)
   if (loaded) {
+    resumeFeed(path, boardStore.snapshot())
     restoreReceipts(history)
     restoreView(crew.attached())
   }
