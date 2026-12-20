@@ -141,7 +141,7 @@ function fresh(h: block): int {
   return 0x1a4 - (0x1a4 & mask)
 }
 
-function link(h: block, existing: int, path: int): int {
+function link(h: block, existing: int, path: block): int {
   return linux(retry(9, existing, path, 0))
 }
 
@@ -323,7 +323,7 @@ function readlink(h: block, path: int): int {
   return named
 }
 
-function symlink(h: block, target: int, path: int): int {
+function symlink(h: block, target: int, path: block): int {
   return linux(retry(57, target, path, 0))
 }
 
@@ -360,7 +360,7 @@ function remove(h: block, path: int): int {
   return linux(removed == -20 ? unlinked : removed)
 }
 
-function rename(h: block, from: int, to: int): int {
+function rename(h: block, from: int, to: block): int {
   return linux(retry(128, from, to, 0))
 }
 
@@ -403,7 +403,7 @@ function read(fd: handle, ptr: int, size: number): int {
   return retry(3, fd, ptr, size < 0x7fffffff ? size : 0x7fffffff)
 }
 
-function screen(fd: handle, saved: int, how: int): int {
+function screen(fd: handle, saved: block, how: int): int {
   if (how == 1 || how == 3) {
     const next = saved + 72
     rt_bytes.copy(next, saved, 72)
@@ -551,7 +551,7 @@ function waitEntry(fd: handle, _pipe: bool): int {
   return (fd & 0xffffffff) | 1 << 32
 }
 
-function waitMany(_h: int, cells: int, count: number, ms: number): int {
+function waitMany(_h: int, cells: block, count: number, ms: number): int {
   return retry(230, cells, count, ms)
 }
 
@@ -936,7 +936,7 @@ function generated(h: block, image: text): int {
   return rt_heldprocess.opened(h, rt_heldprocess.watching(h, process))
 }
 
-function launch(h: block, command: int, env: map, confined: number, direct: bool, folder: int): int {
+function launch(h: block, command: block, env: map, confined: number, direct: bool, folder: block): int {
   const shielded = shield(h)
   const guard = shielded < 0 ? shielded : watch(h)
   if (guard < 0) {
@@ -1150,11 +1150,11 @@ function put(out: int, at: int, text: text): int {
   return at + size
 }
 
-function beneath(out: int, at: int, path: text): int {
+function beneath(out: block, at: int, path: text): int {
   return path == 0 ? at : quoted(out, put(out, at, literal(" (subpath \"")), path + layout.TEXT, load(path + layout.LENGTH))
 }
 
-function above(out: int, at: int, path: text): int {
+function above(out: block, at: int, path: text): int {
   if (path == 0) {
     return at
   }
@@ -1915,7 +1915,7 @@ function unheed(h: block) {
   }
 }
 
-function detach(h: block, command: int, env: map, parts: int, folder: int, log: int): int {
+function detach(h: block, command: int, env: map, parts: number, folder: int, log: int): int {
   const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
   const cell = rt_heap.alloc(h, 96 + 8 * (parts + 1))
   const found = parts == 0 ? 0 : rt_heldprocess.located(h, command, vars)

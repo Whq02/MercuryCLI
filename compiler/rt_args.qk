@@ -91,7 +91,7 @@ function spent(h: block, env: int, vector: block): int {
   return rt_heap.freed(h, vector - 8, 0)
 }
 
-function block(h: block, env: map, system: int, size: number, temp: text, given: text): int {
+function block(h: block, env: map, system: text, size: number, temp: text, given: text): int {
   const count = load(rt_map.settle(env) + layout.LENGTH)
   const names = load(env + layout.DATA)
   const values = load(env + layout.VALUES)
@@ -185,7 +185,7 @@ function repeated(vars: int, at: int): bool {
   return other < at
 }
 
-function same(left: int, right: int): bool {
+function same(left: block, right: block): bool {
   let i = 0
   while (unit(left + i) != 61 && fold(unit(left + i)) == fold(unit(right + i))) {
     i += 2

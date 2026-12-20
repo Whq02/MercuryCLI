@@ -712,7 +712,7 @@ function reading(h: block, path: text, size: slot): int {
   return readUntil(h, path, size, 0)
 }
 
-function readUntil(h: block, path: text, size: slot, stop: int): int {
+function readUntil(h: block, path: text, size: slot, stop: block): int {
   if (stop != 0 && load(stop) != 0) { return -4 }
   const fd = rt_os.openRead(h, path + layout.TEXT)
   return fd < 0 || measured(h, fd, size) ? fd : shut(fd, REFUSED)

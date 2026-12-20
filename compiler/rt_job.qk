@@ -192,7 +192,7 @@ function frame(h: block, code: number, words: number, parent: int): int {
   return f
 }
 
-function recycle(state: int, f: slot): int {
+function recycle(state: block, f: slot): int {
   const pool = state + POOL + load(f - 8)
   store(f, load(pool))
   store(pool, f)

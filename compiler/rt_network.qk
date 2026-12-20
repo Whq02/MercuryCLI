@@ -40,7 +40,7 @@ function dial(h: block, host: text, port: int, limit: number): int {
   return speculate(h, host, port, limit, false)
 }
 
-function speculate(h: block, host: text, port: int, limit: number, prompt: bool): int {
+function speculate(h: block, host: text, port: number, limit: number, prompt: bool): int {
   if (load(h + rt_job.JOURNAL) != 0 || limit < 1 || limit > LONGEST || port < 1 || port > 65535) {
     return 0
   }
@@ -158,7 +158,7 @@ function connect(h: block, host: text, port: int, limit: number): int {
   return connectBy(h, host, port, limit, rt_clock.deadline(h, limit), takeDial(h, host, port))
 }
 
-function connectBy(h: block, host: text, port: int, limit: number, deadline: int, slot: block): int {
+function connectBy(h: block, host: text, port: number, limit: number, deadline: int, slot: block): int {
   if (rt_clock.remaining(h, deadline) <= 0) {
     if (slot != 0) drop(h, slot)
     return -110

@@ -44,7 +44,7 @@ function reading(h: block, path: text, size: slot): int {
   return readUntil(h, path, size, 0)
 }
 
-function readUntil(h: block, path: text, size: slot, stop: int): int {
+function readUntil(h: block, path: text, size: slot, stop: block): int {
   return rt_safeopen.reading(h, 1, path, size, stop)
 }
 

@@ -502,7 +502,7 @@ function take(h: block, fd: handle): int {
   return fill(h, fd, rt_text.make(h, CHUNK), 0, -1, CHUNK, 0)
 }
 
-function fill(h: block, fd: handle, start: int, had: int, known: int, space: int, stop: int): int {
+function fill(h: block, fd: handle, start: int, had: int, known: int, space: int, stop: block): int {
   let room = space
   let text = start
   let size = had

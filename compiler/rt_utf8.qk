@@ -29,7 +29,7 @@ function decode(text: text, at: int): int {
   return (value << 3) | size
 }
 
-function unit(h: block, text: text, at: int): int {
+function unit(h: block, text: text, at: number): int {
   const found = decode(text, at)
   return rt_text.from(h, text + layout.TEXT + at, found < 0 ? 0 - found : found & 7)
 }

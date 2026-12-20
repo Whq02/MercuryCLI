@@ -144,7 +144,7 @@ function number(at: int, end: int, high: int): int {
   return value < 1 ? 1 : value > high ? high : value
 }
 
-function same(at: int, end: int, other: int, last: int): bool {
+function same(at: int, end: int, other: block, last: block): bool {
   if (end - at != last - other) {
     return false
   }

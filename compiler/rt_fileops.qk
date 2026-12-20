@@ -94,17 +94,17 @@ function watch(h: block, path: text, recursive: int): int {
   return state < 0 ? state : rt_handles.open(h, state + WATCHER)
 }
 
-function changes(h: block, id: int, limit: number): int {
+function changes(h: block, id: handle, limit: number): int {
   const native = rt_handles.held(h, id)
   return native < WATCHER || native >= rt_network.LISTENER ? -9 : rt_os.watchRead(h, native - WATCHER, limit < 0 ? 0 : limit < rt_network.LONGEST ? limit : rt_network.LONGEST)
 }
 
-function watching(h: block, id: int): int {
+function watching(h: block, id: handle): int {
   const native = rt_handles.held(h, id)
   return native < WATCHER || native >= rt_network.LISTENER ? -1 : rt_os.watchWait(native - WATCHER)
 }
 
-function unwatch(h: block, id: int): int {
+function unwatch(h: block, id: handle): int {
   const native = rt_handles.held(h, id)
   if (native < WATCHER || native >= rt_network.LISTENER) {
     return 0

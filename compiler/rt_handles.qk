@@ -49,7 +49,7 @@ function release(h: block, id: int): int {
   return native
 }
 
-function replace(h: block, id: int, native: int) {
+function replace(h: block, id: handle, native: int) {
   const index = id - rt_job.inside(h)
   store(load(load(rt_job.handles(h)) + layout.DATA) + index * 8 - 8, native)
 }
@@ -82,7 +82,7 @@ function closeFrom(h: block, first: int): int {
   return 0
 }
 
-function park(h: block, id: int): int {
+function park(h: block, id: handle): int {
   const native = held(h, id)
   if (!rt_heldprocess.ended(native) && rt_heldprocess.held(h, id) < 0) {
     return CLOSED
@@ -118,7 +118,7 @@ function resume(h: block, token: int): int {
   return CLOSED
 }
 
-function keep(h: block, id: int): int {
+function keep(h: block, id: handle): int {
   const native = held(h, id)
   if (native < 0 || native >= rt_network.LISTENER) {
     return CLOSED

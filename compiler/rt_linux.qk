@@ -235,7 +235,7 @@ function fresh(h: block): int {
   return PLAIN - (PLAIN & mask)
 }
 
-function link(h: block, existing: int, path: int): int {
+function link(h: block, existing: int, path: block): int {
   return retrying(0x250109, HERE, existing, HERE, path)
 }
 
@@ -344,7 +344,7 @@ function readlink(h: block, path: int): int {
   return named
 }
 
-function symlink(h: block, target: int, path: int): int {
+function symlink(h: block, target: int, path: block): int {
   return retrying(0x24010a, target, HERE, path, 0)
 }
 
@@ -378,7 +378,7 @@ function remove(h: block, path: int): int {
   return emptied == NOT_FOLDER ? unlinked : emptied
 }
 
-function rename(h: block, from: int, to: int): int {
+function rename(h: block, from: int, to: block): int {
   return retrying(rt_safeopen.LINUX_RENAME_AT, HERE, from, HERE, to)
 }
 
@@ -423,7 +423,7 @@ function read(fd: handle, ptr: int, size: number): int {
   return retrying(READ, fd, ptr, size, 0)
 }
 
-function screen(fd: handle, saved: int, how: int): int {
+function screen(fd: handle, saved: block, how: int): int {
   if (how == 1 || how == 3) {
     const next = saved + 72
     rt_bytes.copy(next, saved, 36)
@@ -506,7 +506,7 @@ function waitEntry(fd: handle, _pipe: bool): int {
   return (fd & 0xffffffff) | 1 << 32
 }
 
-function waitMany(_h: int, cells: int, count: number, ms: number): int {
+function waitMany(_h: int, cells: block, count: number, ms: number): int {
   const timeout = cells + count * 8
   store(timeout, ms / 1000)
   store(timeout + 8, ms % 1000 * 1000000)
@@ -939,7 +939,7 @@ function start(h: block, command: int, env: map, confined: number, folder: int):
   return rt_heap.drained(h, result)
 }
 
-function launch(h: block, command: int, vars: int, confined: number, folder: int, guard: handle): int {
+function launch(h: block, command: block, vars: int, confined: number, folder: block, guard: handle): int {
   const parts = confined >> 48 & 0x7fff
   const found = parts == 0 ? 0 : rt_heldprocess.located(h, command, vars)
   if (found < 0) {
@@ -1551,7 +1551,7 @@ function matrixRelay(entry: int, lane: int, data: int): int {
   return 0
 }
 
-function matrixSubmit(h: block, group: block, worker: int, entry: int, data: int): int {
+function matrixSubmit(h: block, group: block, worker: int, entry: int, data: block): int {
   let link = load(group + 16)
   if (link == 0) {
     link = h + rt_heap.MATRIX_TEAM
@@ -1949,14 +1949,14 @@ function signalled(h: block): int {
   return got == 128 ? load(cell + 8) & 0xffffffff : 0
 }
 
-function detach(h: block, command: int, env: map, parts: int, folder: int, log: int): int {
+function detach(h: block, command: int, env: map, parts: number, folder: int, log: int): int {
   const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
   const result = detached(h, command, vars, parts, folder, log)
   if (env != 0) { rt_args.spent(h, env, vars) }
   return rt_heap.drained(h, result)
 }
 
-function detached(h: block, command: int, vars: int, parts: number, folder: int, log: int): int {
+function detached(h: block, command: block, vars: int, parts: number, folder: block, log: block): int {
   const found = parts == 0 ? 0 : rt_heldprocess.located(h, command, vars)
   if (found < 0) {
     return found
@@ -2292,7 +2292,7 @@ function procNumber(path: int): int {
   return got > 0 ? value : -1
 }
 
-function watchAppend(h: block, state: block, at: int, from: int, size: number) {
+function watchAppend(h: block, state: block, at: int, from: block, size: number) {
   const used = load(state + at + 8)
   if (used + size > load(state + at + 16)) {
     const room = (used + size) * 2 + 64
@@ -2346,7 +2346,7 @@ function watchMix(print: int, value: int): int {
   return (print ^ value) * 0x100000001b3
 }
 
-function watchFolder(h: block, state: int, rel: int, size: number, old: int, oldBytes: int, noting: bool) {
+function watchFolder(h: block, state: int, rel: block, size: number, old: int, oldBytes: int, noting: bool) {
   const pending = rt_list.make(h, 0, 8)
   watchVisit(h, state, rel, size, old, oldBytes, noting, pending)
   while (load(pending + layout.LENGTH) > 0) {
@@ -2501,7 +2501,7 @@ function watchDiff(h: block, state: int, rel: int, size: number, earlier: int, l
   }
 }
 
-function watchNamed(h: block, state: int, kind: number, rel: int, size: number, name: int, part: number) {
+function watchNamed(h: block, state: block, kind: number, rel: block, size: number, name: int, part: number) {
   const length = size == 0 ? part : size + 1 + part
   const path = rt_heap.alloc(h, length + 1)
   if (size > 0) {

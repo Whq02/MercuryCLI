@@ -19,13 +19,13 @@ function bytes(h: block, n: number): int {
   return out
 }
 
-function secret(h: block, n: int): int {
+function secret(h: block, n: number): int {
   const draw = protectedBytes(h, n)
   rt_codec.hide(h, draw, false)
   return draw
 }
 
-function connected(h: block, n: int, fd: handle): int {
+function connected(h: block, n: number, fd: handle): int {
   const native = rt_network.connection(h, fd)
   if (native < 0) { return rt_fail.stop(13) }
   const draw = protectedBytes(h, n)

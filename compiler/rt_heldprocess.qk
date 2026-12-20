@@ -87,7 +87,7 @@ function ended(native: int): bool {
   return native < 0 && (-native & 7) == EXIT_TAG
 }
 
-function again(h: block, id: int, late: bool): int {
+function again(h: block, id: handle, late: bool): int {
   const native = rt_handles.held(h, id)
   return !ended(native) ? CLOSED : late ? EXPIRED : blank(h, -native >> 11)
 }
@@ -97,7 +97,7 @@ function borrow(child: block): int {
   return child
 }
 
-function settled(h: block, id: int, child: block, result: int): int {
+function settled(h: block, id: handle, child: block, result: int): int {
   const code = load(child + 24)
   if ((code != LIVE || load(child + 32) != 0) && rt_handles.held(h, id) == -child) {
     const status = code == LIVE ? CLOSED : -(code << 11 | (rt_os.died(load(child)) & 255) << 3 | EXIT_TAG)
@@ -139,7 +139,7 @@ function wait(h: block, id: int, limit: number): int {
   return child < 0 ? again(h, id, limit < 1) : settled(h, id, child, gather(h, borrow(child), limit))
 }
 
-function stop(h: block, id: int): int {
+function stop(h: block, id: handle): int {
   const child = held(h, id)
   if (child >= 0) {
     rt_handles.replace(h, id, CLOSED)
@@ -231,7 +231,7 @@ function counted(at: block, size: number): int {
   return size > 1 && load8(at + 1) != 0 && parts < 0x7fff ? parts : -1
 }
 
-function vector(argv: block, command: int, parts: number) {
+function vector(argv: block, command: block, parts: number) {
   let at = command
   for (let i = 0; i < parts; i += 1) {
     store(argv + 8 * i, at)
@@ -316,7 +316,7 @@ function clean(text: text, stop: int): bool {
   return i == size
 }
 
-function held(h: block, id: int): int {
+function held(h: block, id: handle): int {
   const native = rt_handles.held(h, id)
   if (native >= 0 || (native & 7) != 0 || load(32 - native) != 0) {
     return CLOSED
@@ -493,7 +493,7 @@ function resize(h: block, id: int, cols: int, rows: int): int {
   return child >= 0 && load(child + 24) == LIVE && rt_os.resize(h, load(child), cols, rows) == 0 ? 1 : 0
 }
 
-function died(h: block, id: int): int {
+function died(h: block, id: handle): int {
   const child = held(h, id)
   const native = rt_handles.held(h, id)
   const number = child >= 0 ? rt_os.died(load(child)) : ended(native) ? (-native >> 3) & 255 : 0

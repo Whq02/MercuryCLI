@@ -59,7 +59,7 @@ function ask(h: block, server: int, area: int, length: number, end: int, six: bl
   return result
 }
 
-function exchange(h: block, fd: handle, area: int, length: number, end: int, six: block, bag: int): int {
+function exchange(h: block, fd: handle, area: block, length: number, end: int, six: block, bag: block): int {
   const seeded = rt_os.randomFill(area, 2)
   const sent = seeded < 0 ? seeded : rt_os.netSend(fd, area, length)
   if (sent != length) {
@@ -121,7 +121,7 @@ function answer(area: int, length: number, size: number, six: slot, bag: int): i
   return follow(area, size, length, pair(reply + 6), six, bag)
 }
 
-function follow(area: int, size: number, start: int, count: number, six: slot, bag: int): int {
+function follow(area: block, size: number, start: int, count: number, six: slot, bag: int): int {
   const reply = area + REPLY
   const target = area + TARGET
   const owner = area + OWNER

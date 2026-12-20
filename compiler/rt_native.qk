@@ -376,7 +376,7 @@ function joinMatrix(h: block, group: int, records: block, count: number) {
   }
 }
 
-function gemvBatch(h: block, x: int, weights: int, out: int, cols: number, depth: number, right: int, batches: number, xStep: number, weightStep: number, scale: number, entry: int): int {
+function gemvBatch(h: block, x: int, weights: int, out: int, cols: number, depth: number, right: number, batches: number, xStep: number, weightStep: number, scale: number, entry: int): int {
   if (cols <= 0 || depth < 0 || batches <= 0) { return 0 }
   const group = rt_heap.alloc(h, 24)
   const work = batches * cols * depth
