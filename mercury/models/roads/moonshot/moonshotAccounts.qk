@@ -7,6 +7,7 @@ const DEVICE_DEFAULT_INTERVAL_SEC = 5
 const REFRESH_MARGIN_MS = 900000
 const MIN_REFRESH_MARGIN_MS = 60000
 const REFRESH_SETTLE_MS = 30000
+const STILL_REFRESHING = "The Kimi sign-in is still refreshing in another session."
 const KIMI_REGIONS = ["global", "mainland-cn"]
 const AUTH_FILE_NAME = "moonshot-auth.json"
 const ACCESS = "kimi-signin"
@@ -320,7 +321,11 @@ function pollMoonshotDeviceToken(start: MoonshotDeviceAuthStart, now: int): Moon
   return { state: "denied", code, description: wirecore.text(posted.body, "error_description") }
 }
 
-door function refresh(now: int): string uses files, shell, network, secrets {
+door function refresh(now: int): string uses files, shell, clock, network, secrets {
+  return refreshTurn.taken(".kimi-refresh.lock", REFRESH, STILL_REFRESHING, now, refreshUnderLock)
+}
+
+door function refreshUnderLock(now: int): string uses files, shell, clock, network, secrets {
   if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {
     return ""
   }
@@ -359,7 +364,7 @@ door function refresh(now: int): string uses files, shell, network, secrets {
   }
 }
 
-function currentTokens(now: int): string uses files, shell, network, secrets {
+function currentTokens(now: int): string uses files, shell, clock, network, secrets {
   const file = readAuthFile()
   const expires = file.accessTokenExpiresAtMs
   if (expires == null || expires - now >= (file.refreshMarginMs ?? REFRESH_MARGIN_MS)) {
@@ -373,7 +378,7 @@ function kimiTarget(target: route.Target): route.Target uses files, shell {
   return home == null ? target : { ...target, host: home.host, path: `${home.path}/chat/completions` }
 }
 
-function kimiListRoad(now: int): compatRoadCatalogue.ListRoad | null uses files, shell, network, secrets {
+function kimiListRoad(now: int): compatRoadCatalogue.ListRoad | null uses clock, files, shell, network, secrets {
   if (!subscribed()) {
     return null
   }

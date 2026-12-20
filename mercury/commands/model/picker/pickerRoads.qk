@@ -9,7 +9,7 @@ function landedWords(account: openaiCatalogue.OpenaiAccount): string {
 
 const KEY_ROADS = [["huggingface", "Hugging Face"], ["orcarouter", "OrcaRouter"], ["nous", "Nous Portal"], ["moonshot", "Moonshot"], ["groq", "Groq"], ["cerebras", "Cerebras"], ["fireworks", "Fireworks"], ["cohere", "Cohere"], ["minimax", "MiniMax"], ["mistral", "Mistral"], ["meta", "Meta"], ["together", "Together AI"], ["melious", "Melious AI"], ["xai", "xAI"], ["deepseek", "DeepSeek"], ["zai", "Z.AI"], ["zen", "OpenCode Zen"]]
 
-function keyRoadRefreshed(lane: string, force: bool, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
+function keyRoadRefreshed(lane: string, force: bool, now: int): compatRoadCatalogue.Refreshed uses clock, files, shell, network, secrets {
   if (compatChatCallModel.road(lane) != null) {
     return compatRoadCatalogue.refresh(lane, force, now)
   }

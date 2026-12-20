@@ -217,7 +217,7 @@ function getCached(lane: string): Snapshot | null {
   return accountSlots.credentialed(lane) ? held(lane) : null
 }
 
-function refresh(lane: string, force: bool, now: int): Refreshed uses files, shell, network, secrets {
+function refresh(lane: string, force: bool, now: int): Refreshed uses clock, files, shell, network, secrets {
   if (!compatChatCallModel.credentialed(lane) || !catalogueGate.catalogueTrafficVerdict(lane).allowed || !due(lane, force, now)) {
     return "idle"
   }
@@ -256,7 +256,7 @@ function primed() uses files, shell {
   }
 }
 
-function readIfPending(lane: string, now: int) uses files, shell, network, secrets {
+function readIfPending(lane: string, now: int) uses clock, files, shell, network, secrets {
   if (reading(lane) == null && !contextWindowWarmup.refreshing(lane)) {
     refresh(lane, false, now)
   }

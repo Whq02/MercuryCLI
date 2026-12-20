@@ -44,7 +44,7 @@ function xaiAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null):
   return { refusal: "", kind: "", model: model, notes: compatChatCallModel.namedNote("xAI", model, snapshot, true, "provider") }
 }
 
-function xaiListRoad(now: int): compatRoadCatalogue.ListRoad | null uses files, shell, network, secrets {
+function xaiListRoad(now: int): compatRoadCatalogue.ListRoad | null uses clock, files, shell, network, secrets {
   if (!xaiOauth.subscribed()) {
     return null
   }

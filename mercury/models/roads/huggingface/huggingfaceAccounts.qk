@@ -10,6 +10,7 @@ const HF_CLIENT_NAME = "Mercury"
 const DEVICE_DEFAULT_INTERVAL_SEC = 5
 const REFRESH_MARGIN_MS = 900000
 const REFRESH_SETTLE_MS = 30000
+const STILL_REFRESHING = "The Hugging Face sign-in is still refreshing in another session."
 const WHOAMI_TIMEOUT_MS = 10000
 const AUTH_FILE_NAME = ".huggingface-auth.json"
 const ACCESS = "huggingface-signin"
@@ -354,7 +355,11 @@ function pollHuggingfaceDeviceToken(start: HuggingfaceDeviceAuthStart, now: int)
   return { state: "denied", code, description: wirecore.text(posted.body, "error_description") }
 }
 
-door function refresh(now: int): string uses files, shell, network, secrets {
+door function refresh(now: int): string uses files, shell, clock, network, secrets {
+  return refreshTurn.taken(".huggingface-refresh.lock", REFRESH, STILL_REFRESHING, now, refreshUnderLock)
+}
+
+door function refreshUnderLock(now: int): string uses files, shell, clock, network, secrets {
   if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {
     return ""
   }
@@ -397,7 +402,7 @@ door function refresh(now: int): string uses files, shell, network, secrets {
   }
 }
 
-function currentTokens(now: int): string uses files, shell, network, secrets {
+function currentTokens(now: int): string uses files, shell, clock, network, secrets {
   const expires = readAuthFile().accessTokenExpiresAtMs
   if (expires == null || expires - now >= REFRESH_MARGIN_MS) {
     return ""
@@ -405,7 +410,7 @@ function currentTokens(now: int): string uses files, shell, network, secrets {
   return refresh(now)
 }
 
-function huggingfaceListRoad(now: int): compatRoadCatalogue.ListRoad | null uses files, shell, network, secrets {
+function huggingfaceListRoad(now: int): compatRoadCatalogue.ListRoad | null uses clock, files, shell, network, secrets {
   if (!subscribed()) {
     return null
   }

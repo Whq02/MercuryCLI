@@ -295,6 +295,10 @@ door function landed(now: int) {
 }
 
 door function refresh(now: int): string uses files, shell, clock, network, secrets {
+  return refreshTurn.taken(".chatgpt-refresh.lock", REFRESH, STILL_REFRESHING, now, refreshUnderLock)
+}
+
+door function refreshUnderLock(now: int): string uses files, shell, clock, network, secrets {
   const settled = settledAt()
   if (settled > 0 && now - settled < REFRESH_SETTLE_MS && settled - now < REFRESH_SETTLE_MS) {
     return ""
