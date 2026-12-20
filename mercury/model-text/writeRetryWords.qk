@@ -1,0 +1,1 @@
+const READ_AGAIN: resultText.Pair = { today: " The file already matches this write. If you expected different content, re-read {path} (current anchor: {anchor}) before retrying.", text: " The file already matches this write. If you expected different content, read {path} again before another attempt (current anchor: {anchor})." }

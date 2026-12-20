@@ -286,7 +286,7 @@ function readKnowledge(owner: string, expandedPath: string, displayPath: string,
   failed.push(coverageResultWords.COVERAGE)
   const neverRead = unread && !read.earlier
   const words = readKnowledgeWords(displayPath, read, unread ? null : addressed, named == null ? coverageResultWords.OLD : named.missing)
-  const why = neverRead ? resultText.append(coverageResultWords.UNREAD, coverageResultWords.AFTER_REASON) : read.earlier ? coverageResultWords.CHANGED : resultText.data("")
+  const why = neverRead ? coverageResultWords.UNREAD : read.earlier ? coverageResultWords.CHANGED : resultText.data("")
   const others = why.today == "" ? resultText.data("") : otherSession.liveSessions()
   const normal = unread || (!anchorFailed && !outsideBound)
   const opening = normal ? resultText.append(coverageResultWords.BEFORE, why) : anchorFailed ? coverageResultWords.MISMATCH : resultText.format(coverageResultWords.BOUND, [["ranges", boundWords(bound)]])

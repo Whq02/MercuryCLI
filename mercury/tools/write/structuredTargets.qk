@@ -395,7 +395,7 @@ function write(filePath: string, target: sqliteTargetPreview.StructuredWriteTarg
   const path = target.canonicalPath
   const state = readZipEntryState(target.hostPath, target.entryName)
   if (state.exists && state.text == content) {
-    const words = writeResult.writeNoChange(path)
+    const words = writeResult.writeNoChange(path, state.text)
     return { text: words.today, modelText: words.text, result: writeCall.output("no-change", path, content, "[]", writeCall.quoted(state.text), null), effect: { outcome: "no-change", operation: "file.write", changedPaths: [], evidence: "the zip entry already holds the exact bytes; nothing was written", startedAt, completedAt: clock.now() } }
   }
   if (state.exists) {
@@ -602,7 +602,7 @@ function writeRow(target: sqliteTargetPreview.StructuredWriteTarget, content: st
   const path = target.canonicalPath
   if (state.same) {
     const unchanged: dialog.ToolEffect = { outcome: "no-change", operation: "file.write", changedPaths: [], evidence: "the row already holds these column values; nothing was written", startedAt, completedAt: clock.now() }
-    const words = writeResult.writeNoChange(path)
+    const words = writeResult.writeNoChange(path, state.text)
     return { text: words.today, modelText: words.text, result: writeCall.output("no-change", path, content, "[]", writeCall.quoted(state.text), null), effect: unchanged }
   }
   if (state.found) {
