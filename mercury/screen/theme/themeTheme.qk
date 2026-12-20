@@ -55,13 +55,13 @@ type Theme = {
   briefLabelAssistant: int
 }
 
-const THEME_NAMES = ["dark", "true-black", "mono"]
+const THEME_NAMES = ["true-black", "dark", "mono"]
 
-const THEME_SETTINGS = ["auto", "dark", "true-black", "mono"]
+const THEME_SETTINGS = ["true-black", "dark", "mono", "auto"]
 
-const REACHABLE_THEME_SETTINGS = ["dark", "true-black", "mono"]
+const REACHABLE_THEME_SETTINGS = ["true-black", "dark", "mono"]
 
-const DARK: Theme = {
+const TRUE_BLACK: Theme = {
   autoAccept: 0xDBA13D,
   bashBorder: 0x3F7E96,
   brand: 0xDD4444,
@@ -77,7 +77,7 @@ const DARK: Theme = {
   promptBorderShimmer: 0xE38681,
   promptBorderResting: 0x2F4B52,
   text: 0xEDE8DD,
-  inverseText: 0x0D181B,
+  inverseText: 0x000000,
   inactive: 0x71807B,
   inactiveShimmer: 0xA3AAA2,
   subtle: 0xA9B4AC,
@@ -92,8 +92,8 @@ const DARK: Theme = {
   cardBrown: 0xC8A882,
   diffAdded: 0x082620,
   diffRemoved: 0x301014,
-  diffAddedDimmed: 0x0A201E,
-  diffRemovedDimmed: 0x201417,
+  diffAddedDimmed: 0x041512,
+  diffRemovedDimmed: 0x1A090B,
   diffAddedWord: 0x0E4036,
   diffRemovedWord: 0x501A20,
   red_FOR_SUBAGENTS_ONLY: 0xE76F6F,
@@ -106,22 +106,22 @@ const DARK: Theme = {
   cyan_FOR_SUBAGENTS_ONLY: 0x63CAD1,
   professionalBlue: 0x3F7E96,
   chromeYellow: 0xDBA13D,
-  userMessageBackground: 0x1A2C31,
-  userMessageBackgroundHover: 0x233A40,
-  messageActionsBackground: 0x2F4B52,
-  selectionBg: 0x142327,
-  bashMessageBackgroundColor: 0x101D21,
-  memoryBackgroundColor: 0x142327,
+  userMessageBackground: 0x0E181B,
+  userMessageBackgroundHover: 0x132023,
+  messageActionsBackground: 0x1A292D,
+  selectionBg: 0x0B1315,
+  bashMessageBackgroundColor: 0x080F11,
+  memoryBackgroundColor: 0x0B1315,
   rate_limit_fill: 0x3F7E96,
-  rate_limit_empty: 0x233A40,
+  rate_limit_empty: 0x132023,
   briefLabelYou: 0xA9B4AC,
   briefLabelAssistant: 0xDD4444
 }
 
 function themeLabel(setting: string): string {
   return match (setting) {
-    "dark" => "Oasis dark",
     "true-black" => "True Black",
+    "dark" => "Oasis dark",
     "mono" => "Black and white",
     _ => setting
   }
@@ -136,21 +136,21 @@ function lerpHex(from: int, to: int, hundredths: int): int {
 }
 
 function base(themeName: string): Theme {
-  if (themeName != "true-black") {
-    return DARK
+  if (themeName == "true-black") {
+    return TRUE_BLACK
   }
   return {
-    ...DARK,
-    inverseText: 0x000000,
-    userMessageBackground: 0x0E181B,
-    userMessageBackgroundHover: 0x132023,
-    messageActionsBackground: 0x1A292D,
-    selectionBg: 0x0B1315,
-    bashMessageBackgroundColor: 0x080F11,
-    memoryBackgroundColor: 0x0B1315,
-    rate_limit_empty: 0x132023,
-    diffAddedDimmed: 0x041512,
-    diffRemovedDimmed: 0x1A090B
+    ...TRUE_BLACK,
+    inverseText: 0x0D181B,
+    userMessageBackground: 0x1A2C31,
+    userMessageBackgroundHover: 0x233A40,
+    messageActionsBackground: 0x2F4B52,
+    selectionBg: 0x142327,
+    bashMessageBackgroundColor: 0x101D21,
+    memoryBackgroundColor: 0x142327,
+    rate_limit_empty: 0x233A40,
+    diffAddedDimmed: 0x0A201E,
+    diffRemovedDimmed: 0x201417
   }
 }
 

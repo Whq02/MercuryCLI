@@ -19,7 +19,7 @@ type Board = {
   depth: style.Depth,
 }
 
-const THEME_ROWS = [["dark", `Oasis dark${itemGap.GAP}Oasis background`], ["true-black", `True Black${itemGap.GAP}the same palette on a pure black background`], ["mono", `Black and white${itemGap.GAP}no colour at all`]]
+const THEME_ROWS = [["true-black", `True Black${itemGap.GAP}a pure black background`], ["dark", `Oasis dark${itemGap.GAP}the same palette on the Oasis background`], ["mono", `Black and white${itemGap.GAP}no colour at all`]]
 
 const THEME_BUBBLE = "Choose your theme"
 
