@@ -58,7 +58,9 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
   if (!credentialed(target.family)) {
     return { refusal: "", kind: "", target: { ...target, model: id, variant: flags(lane, id, request.model) } }
   }
-  compatRoadCatalogue.readIfPending(target.family, now)
+  if (!(lane.readsHeld ?? false)) {
+    compatRoadCatalogue.readIfPending(target.family, now)
+  }
   const snapshot = compatRoadCatalogue.held(target.family)
   const verdict = own == null ? pinned(target.family, label, id, snapshot, lane.pinsNote ?? false) : own(id, snapshot)
   if (verdict.refusal != "") {
@@ -210,6 +212,9 @@ function observed(target: route.Target, reply: dialog.Reply, now: int, tools: di
   const key = compatRoadAccounts.resolveApiKey(target.family)
   if (seen != null && key != null) {
     seen(headers, fault == null ? 200 : fault.status ?? 0, reply.usage.stated ?? "", key.key, compatRoadAccounts.chatCompletionsUrl(target.family), now)
+  }
+  if (lane.readsHeld ?? false) {
+    contextWindowWarmup.sourceBehind(target.family, now)
   }
   const servedOf = lane.servedOf
   const named = servedOf == null ? null : servedOf(headers)
