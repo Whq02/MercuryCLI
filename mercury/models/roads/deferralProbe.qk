@@ -14,18 +14,47 @@ ring(256) let attempted: string[] = []
 
 type ProbeStoreFile = { version: int, hosts: Map<string, GatewayProbeRecord> }
 
+cache(4) let stores: Map<string, Map<string, GatewayProbeRecord>> = new Map()
+
+door function storeKnown(path: string): Map<string, GatewayProbeRecord> | null {
+  return stores.get(path)
+}
+
+door function keepStore(path: string, hosts: Map<string, GatewayProbeRecord>) {
+  stores.set(path, hosts)
+}
+
+function storedHosts(path: string): Map<string, GatewayProbeRecord> uses files {
+  const known = storeKnown(path)
+  if (known != null) {
+    return known
+  }
+  let raw = ""
+  try {
+    raw = files.read(path)
+  } catch (e: files.NotFound) {
+  } catch {
+    return new Map()
+  }
+  let hosts: Map<string, GatewayProbeRecord> = new Map()
+  if (raw != "") {
+    const store = json.parse<ProbeStoreFile>(raw) catch {
+      return hosts
+    }
+    if (store.version == 1) {
+      hosts = store.hosts
+    }
+  }
+  keepStore(path, hosts)
+  return hosts
+}
+
 function readGatewayProbeVerdict(host: string): string uses files, shell, clock {
   const home = settings.home()
   if (home == null) {
     return ""
   }
-  const text = files.read(`${home}/${STORE_FILE}`) catch {
-    return ""
-  }
-  const store = json.parse<ProbeStoreFile>(text) catch {
-    return ""
-  }
-  const record = store.version == 1 ? store.hosts.get(host) : null
+  const record = storedHosts(`${home}/${STORE_FILE}`).get(host)
   if (record == null) {
     return ""
   }
@@ -70,6 +99,7 @@ function recordGatewayProbe(host: string, record: GatewayProbeRecord) uses files
   } catch {
     files.remove(stage) catch { }
   }
+  keepStore(path, hosts)
 }
 
 function gatewayProbeBody(model: string): string {
