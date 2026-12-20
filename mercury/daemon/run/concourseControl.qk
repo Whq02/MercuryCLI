@@ -115,7 +115,7 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     return { outcome: "applied", detail: `parked ${dashed(all.parked)} \u{b7} draining ${dashed(all.draining)} \u{b7} released ${dashed(all.released)} \u{b7} skipped ${dashed(all.skipped)}` }
   }
   if (action == sessionVerbs.daemonAction("windowLeaves")) {
-    owner.windowLeaves(by)
+    owner.windowLeaves(by, protocol.text(raw, "showing"))
     return { outcome: "applied", detail: "" }
   }
   if (action == sessionVerbs.daemonAction("answerCloudSeatAsk")) {

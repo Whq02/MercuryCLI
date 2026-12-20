@@ -97,14 +97,16 @@ function workOfASessionNow(rec: concourseRecord.ConcourseWorkerRecordV1, withinM
   }
 }
 
-function heldByAWindow(rec: concourseRecord.ConcourseWorkerRecordV1, windows: OpenWindow[], gone: int | null): bool uses files, shell {
-  if (heldByThePhone(rec) || aWindowIsOn(rec.workspaceId, windows)) {
+function heldByAWindow(rec: concourseRecord.ConcourseWorkerRecordV1, windows: OpenWindow[], gone: int | null, showing: string): bool uses files, shell {
+  if (heldByThePhone(rec)) {
     return true
   }
-  return concourseRecord.terminalStampsOf(rec).some(stamp => {
-    const pid = concourseRecord.stampedTerminalPid(stamp)
-    return pid != null && pid != gone && ownerWatch.isProcessAlive(pid)
-  })
+  const shownBy = concourseRecord.terminalStampsOf(rec).map(stamp => concourseRecord.stampedTerminalPid(stamp))
+  if (shownBy.some(pid => pid != null && pid != gone && ownerWatch.isProcessAlive(pid))) {
+    return true
+  }
+  const itsOwn = rec.sessionId == showing || (gone != null && shownBy.some(pid => pid == gone))
+  return !itsOwn && aWindowIsOn(rec.workspaceId, windows)
 }
 
 function heldByThatWindow(rec: concourseRecord.ConcourseWorkerRecordV1, window: OpenWindow | null): bool uses files, shell {
@@ -117,5 +119,5 @@ function heldByThatWindow(rec: concourseRecord.ConcourseWorkerRecordV1, window: 
 function workingWhereNoWindowStays(gone: int, interrupted: string): int uses files, shell {
   const leaving = recordedWindow(gone)
   const windows = openWindows(gone)
-  return concourseStore.readSessionWorkers().values().filter(rec => rec.sessionId != interrupted && rec.endedAt == null && rec.parkedAt == null && rec.stoppedAt == null && concourseRecord.turnInFlightOf(rec) && heldByThatWindow(rec, leaving) && !heldByAWindow(rec, windows, gone)).length
+  return concourseStore.readSessionWorkers().values().filter(rec => rec.sessionId != interrupted && rec.endedAt == null && rec.parkedAt == null && rec.stoppedAt == null && concourseRecord.turnInFlightOf(rec) && heldByThatWindow(rec, leaving) && !heldByAWindow(rec, windows, gone, "")).length
 }

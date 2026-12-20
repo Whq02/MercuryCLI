@@ -26,6 +26,7 @@ function leaving(action: string): Map<string, json.Value> uses shell {
   frame.set("action", { kind: "string", string: action })
   frame.set("sessionId", { kind: "string", string: "all" })
   frame.set("by", { kind: "string", string: `operator:${shell.self()}` })
+  frame.set("showing", { kind: "string", string: focusedConnector.shownSessionId() })
   return frame
 }
 

@@ -1,4 +1,5 @@
 let focused = ""
+let shown = ""
 let hopEpoch = 0
 let landings = 0
 let changes = 0
@@ -15,6 +16,10 @@ door function hopEpochIsCurrent(epoch: int): bool {
 
 door function focusedSessionId(): string {
   return focused
+}
+
+door function shownSessionId(): string {
+  return shown
 }
 
 door function focusChanges(): int {
@@ -49,6 +54,9 @@ door function setFocusedSessionConnector(next: connectorTypes.EngineConnectorV1)
     return
   }
   focused = next.sessionId
+  if (focused != "") {
+    shown = focused
+  }
   released = false
   changes += 1
 }
