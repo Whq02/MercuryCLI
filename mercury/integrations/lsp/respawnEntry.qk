@@ -21,7 +21,7 @@ function laidOut(name: string, text: string, digest: string): Entry uses files, 
   }
   try {
     folders.make(dir) catch {}
-    files.write(script, text)
+    files.bufferedWrite(script, text)
   } catch (e: files.NotFound | files.Denied) {
     return { script: "", reason: prompts.lspSidecarNotWritten(e.path) }
   }

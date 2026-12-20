@@ -83,7 +83,7 @@ function registerCockpit(terminal: string | null): CockpitRegistrationHandle | n
     heartbeatAt: now,
   }
   ensureRecordsDir(home)
-  fileStore.publishAtomic(path, jsonPretty.pretty(json.parse(json.stringify(record)))) catch {
+  files.bufferedWrite(path, jsonPretty.pretty(json.parse(json.stringify(record)))) catch {
     return null
   }
   return { id, path }
@@ -375,7 +375,7 @@ function pruneDeadRegistrations(home: string, table: processSweep.ProcessSweepTa
 
 function recordCensus(home: string, census: processSweep.ProcessSweepCensus) uses files, shell, clock, random {
   ensureRecordsDir(home)
-  fileStore.publishAtomic(processSweepCensusPath(home), jsonPretty.pretty(json.parse(json.stringify(census)))) catch { }
+  files.bufferedWrite(processSweepCensusPath(home), jsonPretty.pretty(json.parse(json.stringify(census)))) catch { }
 }
 
 function freshEntry(entry: processSweep.ProcessSweepEntry, gathered: Gathered): processSweep.ProcessSweepEntry | null uses files, shell {
