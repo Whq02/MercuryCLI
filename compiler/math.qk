@@ -638,7 +638,7 @@ function atan2(y: float, x: float): float {
       return below ? 0.0 - corner : corner
     }
     const flat = left ? pi : 0.0
-    return below ? 0.0 - flat : flat
+    return below ? float.of(float.bits(flat) | 0x8000000000000000) : flat
   }
   if (float.bits(magnitude(y)) == 0x7ff0000000000000) {
     return below ? 0.0 - right : right
@@ -653,7 +653,7 @@ function atan2(y: float, x: float): float {
     z = atan(magnitude(y / x))
   }
   if (!mirrored) {
-    return below ? 0.0 - z : z
+    return below ? float.of(float.bits(z) | 0x8000000000000000) : z
   }
   return below ? z - low - pi : pi - (z - low)
 }
