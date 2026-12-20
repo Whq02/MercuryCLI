@@ -68,7 +68,7 @@ function keyOf(road: Road): Key uses files, shell, network, clock, random, scree
 
 function preservedReasoning(road: Road): bool uses files, shell, secrets {
   const id = road.wireId.toLowerCase()
-  return road.dialect == "vllm" || road.dialect == "sglang" || road.dialect == "llamacpp" || id == modelIds.KIMI_K3.value || id == modelIds.MOONSHOTAI_KIMI_K3.value || hostRequest.hostNeedsReasoningBack(hostRequest.hostRequestFacts(road.endpoint), road.wireId)
+  return road.dialect == "vllm" || road.dialect == "sglang" || road.dialect == "llamacpp" || kimiReplay.isKimiK3WireModel(id) || hostRequest.hostNeedsReasoningBack(hostRequest.hostRequestFacts(road.endpoint), road.wireId)
 }
 
 function imagesSupported(model: string): bool uses files, shell, secrets {
