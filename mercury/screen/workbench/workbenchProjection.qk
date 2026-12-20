@@ -1,5 +1,6 @@
 type Gathered = { inputs: workbenchSelectors.WorkbenchSourceInputs, artifacts: sourceState.SourceState<workbenchSelectors.ArtifactHeadFact[]>, gitWorktrees: sourceState.SourceState<workbenchSelectors.GitWorktreeLaneFact[]> }
 
+const REFRESH_DEBOUNCE_MS = 300
 const HEARTBEAT_MS = 20000
 
 const EXECUTIONS_MAX = 100
@@ -8,6 +9,7 @@ let snapshot: workbenchContracts.WorkbenchSnapshot | null = null
 let lane = serialCoalescer.serialCoalescer("workbench")
 let beat = 0
 let seenEvents = -1
+let refreshAt = 0
 let lastArtifacts: workbenchSelectors.ArtifactHeadFact[] | null = null
 let lastWorktrees: workbenchSelectors.GitWorktreeLaneFact[] | null = null
 let crewmateMetaCache: Map<string, workbenchSelectors.CrewmateMetaFact> = new Map()
@@ -246,11 +248,15 @@ door function taken(): Gathered | null uses files, shell, clock, random, screen 
 }
 
 door function beatDue(now: int, events: int): bool {
-  if (now - beat < HEARTBEAT_MS && events == seenEvents) {
+  if (events != seenEvents) {
+    seenEvents = events
+    refreshAt = now + REFRESH_DEBOUNCE_MS
+  }
+  if (now - beat < HEARTBEAT_MS && (refreshAt == 0 || now < refreshAt)) {
     return false
   }
   beat = now
-  seenEvents = events
+  refreshAt = 0
   lane = serialCoalescer.poke(lane)
   return serialCoalescer.due(lane)
 }

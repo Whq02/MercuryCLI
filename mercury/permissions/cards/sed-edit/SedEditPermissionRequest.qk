@@ -1,0 +1,21 @@
+function facts(command: string, cwd: string): FilePermissionDialog.FileFacts | null uses files, shell, random {
+  const info = sedEditParser.parseSedEditCommand(command)
+  if (info == null) return null
+  const path = filesPath.expandPath(info.filePath, cwd)
+  const before = FileEditPermissionRequest.contentOf(path)
+  if (before == null) return null
+  const after = sedEditParser.applySedSubstitution(before, info)
+  let body: FilePermissionDialog.FileBody = { kind: "note", path, hunks: [], lines: [], text: "" }
+  if (after == null) {
+    body.text = info.filePath + ": this sed pattern could not be previewed \u{2014} approving runs sed directly"
+  } else if (after == before) {
+    body.text = folders.exists(path) ? "The pattern did not match any content" : "The file does not exist"
+  } else {
+    const patch = editMatching.getPatchForEdits(path, before, [{ old_string: before, new_string: after, replace_all: false }]) catch {
+      return null
+    }
+    body = { kind: "edit", path, hunks: patch.patch, lines: [], text: "" }
+  }
+  const question = FilePermissionDialog.question("Do you want to edit " + FilePermissionDialog.basename(path) + "?")
+  return FilePermissionDialog.facts(path, "write", "Edit file", FileEditPermissionRequest.editSubtitle(path), question, body)
+}

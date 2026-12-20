@@ -1,5 +1,6 @@
 const CARD_KEY_HOLD_MS = 400
 
-function heldPastArrival(arrived: int, now: int, key: keys.Key): bool {
-  return now - arrived < CARD_KEY_HOLD_MS && !key.ctrl && key.mouse == null
+function heldPastFirstPaint(paintedAt: int | null, now: int, key: keys.Key): bool {
+  if (key.ctrl || key.mouse != null) return false
+  return paintedAt == null || now - paintedAt < CARD_KEY_HOLD_MS
 }

@@ -33,7 +33,7 @@ type Seed = { prefix: string | null, hadWildcard: bool }
 
 type Answered = { id: string, source: "local" | "session" | "seat", answer: Answer }
 
-type State = { ask: Ask, prompt: PermissionPrompt.State, canEdit: bool, hadWildcard: bool, question: QuestionPermissionRequest.State | null, expanded: bool, explaining: bool, explained: Explained, debug: bool, arrived: int }
+type State = { ask: Ask, prompt: PermissionPrompt.State, canEdit: bool, hadWildcard: bool, question: QuestionPermissionRequest.State | null, expanded: bool, explaining: bool, explained: Explained, debug: bool, paintedAt?: int }
 
 type Pressed = { state: State, answer: Answer | null, edit?: string, explain?: bool, seed?: string, trim?: bool }
 
@@ -113,24 +113,24 @@ function powershellSeed(command: string): Seed {
   return prefix == null ? { prefix: command, hadWildcard: false } : { prefix: `${prefix} *`, hadWildcard: true }
 }
 
-function start(ask: Ask, now: int): State {
+function start(ask: Ask): State {
   if (ask.toolName == QuestionPermissionRequest.ASK_USER_QUESTION) {
-    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: QuestionPermissionRequest.start(), expanded: false, explaining: false, explained: UNEXPLAINED, debug: false, arrived: now }
+    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: QuestionPermissionRequest.start(), expanded: false, explaining: false, explained: UNEXPLAINED, debug: false }
   }
   const facts = ask.shell
   if (facts == null || facts.suggestions.length == 0) {
-    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false, arrived: now }
+    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false }
   }
   if (ask.toolName == POWERSHELL_TOOL_NAME) {
     const seeded = powershellSeed(ask.text)
     const text = seeded.prefix
     const editable = text != null && editableCanRepresent(facts.suggestions, POWERSHELL_TOOL_NAME)
-    return { ask, prompt: PermissionPrompt.seeded(editable ? (text ?? "") : ""), canEdit: editable, hadWildcard: seeded.hadWildcard, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false, arrived: now }
+    return { ask, prompt: PermissionPrompt.seeded(editable ? (text ?? "") : ""), canEdit: editable, hadWildcard: seeded.hadWildcard, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false }
   }
   const seed = seedEditablePrefix(ask.text, facts.suggestions, facts.reasonType)
   const prefix = seed.prefix
   const canEdit = prefix != null && editableCanRepresent(facts.suggestions, SHELL_TOOL_NAME) && (facts.reasonType != "subcommandResults" || suggestedBashRuleContents(facts.suggestions).length <= 1)
-  return { ask, prompt: PermissionPrompt.seeded(canEdit ? (prefix ?? "") : ""), canEdit, hadWildcard: seed.hadWildcard, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false, arrived: now }
+  return { ask, prompt: PermissionPrompt.seeded(canEdit ? (prefix ?? "") : ""), canEdit, hadWildcard: seed.hadWildcard, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false }
 }
 
 function options(s: State): PermissionPrompt.Option[] {
@@ -179,8 +179,8 @@ function press(s: State, key: keys.Key, columns: int, now: int, words: string): 
     const out = QuestionPermissionRequest.press(question, key, columns)
     return { state: { ...s, question: out.state }, answer: out.answer, edit: out.edit }
   }
-  if (cardArrival.heldPastArrival(s.arrived, now, key)) {
-    return composerSeed.isSeedableInput(key) ? { state: s, answer: null, seed: key.text } : { state: s, answer: null }
+  if (cardArrival.heldPastFirstPaint(s.paintedAt ?? null, now, key)) {
+    return s.paintedAt == null && composerSeed.isSeedableInput(key) ? { state: s, answer: null, seed: key.text } : { state: s, answer: null }
   }
   const choices = options(s)
   const typing = choices.length > 0 && PermissionPrompt.focusedInInputMode(s.prompt, choices)
@@ -542,14 +542,16 @@ function askFor(t: tool.Tool, given: json.Value, use: tool.Use, decided: permiss
   const reasonType = reasonTypeOf(decided.decisionReason ?? null)
   const shellOf = t.shellCommandOf
   const command = shellOf == null ? null : shellOf(given)
-  const shell = shellCard(t.name) && command != null
   const cwd = wirecore.text(given, "cwd")
-  const folder = shell && t.name != "PowerShell" ? filesPath.toTildePath(shellExec.resolveShellCwd(cwd == "" ? null : cwd, use.seat)) : ""
+  const folderPath = t.name == "Bash" ? shellExec.resolveShellCwd(cwd == "" ? null : cwd, use.seat) : ""
+  const sed = t.name == "Bash" && command != null ? SedEditPermissionRequest.facts(command, folderPath) : null
+  const shell = sed == null && shellCard(t.name) && command != null
+  const folder = shell && t.name != "PowerShell" ? filesPath.toTildePath(folderPath) : ""
   const offered = decided.behavior == "ask" && permissionsLoader.shouldShowAlwaysAllowOptions() ? (decided.suggestions ?? []) : []
   if (t.name == QuestionPermissionRequest.ASK_USER_QUESTION) {
     QuestionPermissionRequest.present(given, use.id)
   }
-  const file = shell ? null : FilePermissionDialog.factsFor(t, given, use.seat)
+  const file = shell ? null : sed ?? FilePermissionDialog.factsFor(t, given, use.seat)
   const card = shell || file != null ? null : cardFor({ toolName: t.name, given, description: describedFor(t.name, given, t.description), command, seat: use.seat, suggestions: decided.suggestions ?? [], reasonType: reasonTypeOf(decided.decisionReason ?? null), reasonText: reasonTextOf(decided.decisionReason ?? null), message: decided.message })
   return { id: use.id, callId: use.id, source: "local", toolName: t.name, kind: shell ? "shell" : file != null ? "file" : "card", title: shell ? `${t.name} command` : "Tool use", text: shell ? command ?? "" : "", description: shell ? shellDescription(t.name, given) : "", folder, crewmate: use.seat, decided, debugHint: debugLog.isDebugMode(), input: given, shell: shell ? shellFacts(t.name, command ?? "", offered, reasonType, filesCwd.getOriginalCwd()) : null, file, card }
 }

@@ -586,7 +586,7 @@ door function transcriptEntered() {
 
 door function asked(ask: PermissionRequest.Ask) {
   if (app != null) {
-    app.state.composer = useChatAsks.queued(app.state.composer, ask, app.state.now)
+    app.state.composer = useChatAsks.queued(app.state.composer, ask)
   }
 }
 
@@ -664,13 +664,13 @@ door function answerOf(id: string): PermissionRequest.Answer | null {
 
 door function sessionAsks(asks: PermissionRequest.Ask[]) {
   if (app != null) {
-    app.state.composer = useChatAsks.synced(app.state.composer, asks, "session", app.state.now)
+    app.state.composer = useChatAsks.synced(app.state.composer, asks, "session")
   }
 }
 
 door function seatAsks(asks: PermissionRequest.Ask[]) {
   if (app != null) {
-    app.state.composer = useChatAsks.synced(app.state.composer, asks, "seat", app.state.now)
+    app.state.composer = useChatAsks.synced(app.state.composer, asks, "seat")
   }
 }
 
