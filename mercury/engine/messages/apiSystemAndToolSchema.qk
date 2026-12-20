@@ -48,7 +48,7 @@ function splitSystemPromptBlocks(systemPrompt: string[], crewSession: string | n
   return blocks
 }
 
-function appendSystemContext(systemPrompt: string[], context: string[][]): string[] {
+function appendSystemContext(systemPrompt: string[], context: string[][], closing: string): string[] {
   if (recordedComposition.isWholeRecordedComposition(systemPrompt)) {
     return systemPrompt
   }
@@ -67,5 +67,5 @@ function appendSystemContext(systemPrompt: string[], context: string[][]): strin
       sessionLines.push(`${name}: ${value}`)
     }
   }
-  return [...systemPrompt, projectLines.join("\n"), sessionLines.join("\n")].filter(segment => segment != "")
+  return [...systemPrompt, projectLines.join("\n"), closing, sessionLines.join("\n")].filter(segment => segment != "")
 }
