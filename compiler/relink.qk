@@ -65,7 +65,7 @@ function capture(mut object: ObjectFile, a: schema.Code, scheduled: bool, target
   const first = a.pooled.length - a.texts.length
   let order: Map<int, int> = new Map()
   for (let i = first; i < a.pooled.length; i += 1) { order.set(a.pooled[i], i - first) }
-  const faults = a.pool.get(places.key())
+  const faults = a.names.get(places.key())
   const callback = a.names.get(callbackAbi.ROOT)
   let site = 0
   for (const patch of a.patches) {
@@ -77,12 +77,12 @@ function capture(mut object: ObjectFile, a: schema.Code, scheduled: bool, target
       object.relocation.push(0)
     } else if (index != null) {
       if ((patch & 7) != (target.chip == "arm64" ? assembly.PAGE : assembly.REL32)) { return }
-      if (site >= a.trace.sites.length) { return }
+      const table = faults != null && label == faults
+      if (!table && site >= a.trace.sites.length) { return }
       object.relocation.push(patch >> 32)
       object.relocation.push(index)
-      object.relocation.push(a.trace.sites[site])
-      site += 1
-      if (faults != null && label == faults) { object.table = index }
+      object.relocation.push(table ? 0 : a.trace.sites[site])
+      if (table) { object.table = index } else { site += 1 }
     }
   }
   if (site != a.trace.sites.length) { return }
@@ -142,10 +142,7 @@ function bind(object: ObjectFile, words: int[], changes: Map<int, string>, stamp
   }
   let root = 0
   if (object.callbacks) { root = assembly.named(a, callbackAbi.ROOT) }
-  places.reserve(a)
-  const key = places.key()
-  const faults = a.pool.get(key)
-  if (faults == null) { return null }
+  const faults = assembly.named(a, places.key())
   const fingerprint = String(stamp)
   for (let i = 0; i < object.relocation.length; i += 3) {
     const at = object.relocation[i]
@@ -175,7 +172,6 @@ function bind(object: ObjectFile, words: int[], changes: Map<int, string>, stamp
       } else {
         const change = source > 0 ? changes.get(source) : null
         const text = change != null ? change : source == -1 ? fingerprint : object.literals[index]
-        if (text == key) { return null }
         label = assembly.literal(a, text)
       }
     }
