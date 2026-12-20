@@ -242,7 +242,7 @@ function runnerOutcome(out: projectRunners.RunnerRunOutcome, here: string, label
   }
 }
 
-function runRunnerOp(input: Input, anchor: Anchor, profile: projectRunners.RunnerProfile, provenance: pythonTests.TestRunProvenance, here: string, seat: string): Operation uses files, shell, clock, random, screen, network {
+function runRunnerOp(input: Input, anchor: Anchor, profile: projectRunners.RunnerProfile, provenance: pythonTests.TestRunProvenance, here: string, seat: string, callId: string): Operation uses files, shell, clock, random, screen, network {
   if (input.op == "discover") {
     const rel = paths.relative(filesPath.style(), paths.normalize(filesPath.style(), anchor.from), paths.normalize(filesPath.style(), profile.root)) ?? ""
     const below = rel != "" && rel != "." && !rel.startsWith("..") && !paths.isAbsolute(filesPath.style(), rel) ? `${rel.split("\\").join("/")}/` : null
@@ -265,12 +265,12 @@ function runRunnerOp(input: Input, anchor: Anchor, profile: projectRunners.Runne
     if (sel.state == "unavailable") {
       return unavailable("changed-file selection", sel.reason, sel.remedy)
     }
-    return runnerOutcome(projectRunners.runRunnerProfile("", profile, { from: anchor.from, argvOverride: sel.argv, selectionLabel: sel.label, provenance, seat }), here, "test run")
+    return runnerOutcome(projectRunners.runRunnerProfile("", profile, { from: anchor.from, argvOverride: sel.argv, selectionLabel: sel.label, provenance, seat, progress: callId }), here, "test run")
   }
   const node = input.node
   const selection = node ?? anchor.selection
   const label = node != null ? `nodes:${node}` : anchor.selection != null ? `file:${input.path ?? ""}` : "all"
-  let opts: projectRunners.RunnerRunOptions = { from: anchor.from, provenance, seat }
+  let opts: projectRunners.RunnerRunOptions = { from: anchor.from, provenance, seat, progress: callId }
   if (selection != null) {
     opts.selection = selection
     opts.selectionKind = node != null ? "node" : "path"
@@ -300,7 +300,7 @@ function pythonFramework(framework: string | null): pythonTests.TestFramework | 
   return framework == "pytest" ? "pytest" : framework == "unittest" ? "unittest" : null
 }
 
-function runOp(input: Input, here: string, seat: string, cases: Cases): Operation uses files, shell, clock, random, screen, network fails pythonTests.TestRecordFault {
+function runOp(input: Input, here: string, seat: string, callId: string, cases: Cases): Operation uses files, shell, clock, random, screen, network fails pythonTests.TestRecordFault {
   const anchor = anchorOf(input.path, here)
   const provenance = provenanceOf(input, anchor, seat, cases)
   const profileId = input.profile
@@ -316,7 +316,7 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
     if (profile.kind != "test") {
       return failedOp(resultText.format(testResultWords.BUILD, [["id", profileId], ["kind", `${profile.kind}`]]))
     }
-    return runRunnerOp(input, anchor, profile, provenance, here, seat)
+    return runRunnerOp(input, anchor, profile, provenance, here, seat, callId)
   }
   const framework = input.framework ?? ""
   const listing = input.op == "discover" || input.op == "run"
@@ -332,7 +332,7 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
       case "runner-missing":
         return failedOp(runnerMissingWords(lane.runner, lane.below ?? null, anchor))
       case "runner":
-        return runRunnerOp(input, anchor, lane.profile, provenance, here, seat)
+        return runRunnerOp(input, anchor, lane.profile, provenance, here, seat, callId)
       default:
     }
   }
@@ -488,7 +488,7 @@ function continueWords(session: string): resultText.Pair {
 }
 
 function ranWithoutStop(input: Input, here: string, seat: string, missing: Missing): Operation uses files, shell, clock, random, screen, network fails pythonTests.TestRecordFault {
-  const ran = runOp({ ...input, op: "run" }, here, seat, (_passed, _failed) => {})
+  const ran = runOp({ ...input, op: "run" }, here, seat, "", (_passed, _failed) => {})
   const before = debuggerMissingLine(missing.debuggerMissing, missing.remedy)
   return { ...ran, result: `${before.today}\n${ran.result}`, modelResult: `${before.text}\n${ran.modelResult ?? ran.result}` }
 }
@@ -1220,10 +1220,10 @@ function checkPermissions(given: json.Value, _context: permissions.ToolPermissio
   return { behavior: "passthrough", message, decisionReason: { type: "other", reason: message } }
 }
 
-function runTestOperation(input: Input, here: string, seat: string): TestOperation uses files, shell, clock, random, screen, network {
+function runTestOperation(input: Input, here: string, seat: string, callId: string): TestOperation uses files, shell, clock, random, screen, network {
   let names: pythonTests.CaseIdentities | null = null
   try {
-    const op = runOp(input, here, seat, (passed, failed) => {
+    const op = runOp(input, here, seat, callId, (passed, failed) => {
       names = { passed, failed }
     })
     return { result: op.result, modelResult: op.modelResult, outcome: op.outcome, record: op.record, check: checkOf(input, op, names, here) }
@@ -1248,7 +1248,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   } else if (input.op == "reproduce") {
     return reproduceCall(input, use, here, startedAt)
   } else {
-    const ran = runTestOperation(input, here, use.seat)
+    const ran = runTestOperation(input, here, use.seat, use.id)
     const taken = ran.record
     if (taken != null && input.op != "report") {
       observedLedger.noteObservedTestRun(use.seat, taken)
