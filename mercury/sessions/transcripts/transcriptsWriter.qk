@@ -30,7 +30,8 @@ function kept(record: string, line: string): bool uses files, shell, clock, rand
 
 door function fault(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
   if (processState.isSessionPersistenceDisabled()) return ""
-  const part = !line.includes("\n") && (line.startsWith(`{"kind":"part",`) || line.startsWith(`{"kind":"queue",`) || line.startsWith(`{"kind":"fileHistory",`) || line.startsWith(`{"kind":"begin",`))
+  const multiple = line.includes("\n")
+  const part = !multiple && (line.startsWith(`{"kind":"part",`) || line.startsWith(`{"kind":"queue",`) || line.startsWith(`{"kind":"fileHistory",`) || line.startsWith(`{"kind":"begin",`))
   const held = part || fold != null ? tails.get(record) : null
   const current = held != null && held.at == standing(record) ? held.tail : null
   if (part && current != null) {
@@ -91,6 +92,9 @@ door function fault(record: string, line: string, fold?: foldResult.FoldResult):
     const receipt = appended(record, batch, part)
     if (receipt.fault != "") {
       return receipt.fault
+    }
+    if (multiple && batch.length > 0) {
+      text += batch.join("\n") + "\n"
     }
     if (receipt.at != "") {
       tails.set(record, { at: receipt.at, tail })
