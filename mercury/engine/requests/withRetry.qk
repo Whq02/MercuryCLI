@@ -7,6 +7,16 @@ const FOREGROUND_QUERY_SOURCES = ["main_thread", "sdk", "agent:custom", "agent:d
 
 type Overflow = { inputTokens: int, maxTokens: int, contextLimit: int }
 
+function emptySpentTail(target: route.Target, provider: string): string {
+  if (target.family == "openai" || (target.wire == "responses" && target.family == "openrouter")) {
+    return `${provider} stream failed (no-terminal-event) \u{2014} stream ended without response.completed/failed/incomplete`
+  }
+  if (target.family == "zai" || target.family == "openai-compat" || compatChatCallModel.road(target.family) != null) {
+    return `${provider} stream failed (no-finish) \u{2014} stream ended without finish_reason or [DONE]`
+  }
+  return `${emptyStreamRetry.EMPTY_CLOSE_DETAIL}; try again shortly`
+}
+
 function problem(kind: string, message: string): dialog.Reply {
   return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: kind, message: message, retryMs: -1 } }
 }
@@ -575,7 +585,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       emptyStreamEnds += 1
       hadInvisible = hadInvisible || sawFirstEvent
       if (emptyStreamEnds >= emptyStreamRetry.EMPTY_STREAM_TRIES) {
-        fault.message = `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${emptyStreamRetry.emptyStreamSpentWords(provider, clock.now() - startedAtMs, emptyStreamRetry.EMPTY_STREAM_TRIES, hadInvisible)} \u{2014} ${emptyStreamRetry.EMPTY_CLOSE_DETAIL}; try again shortly`
+        fault.message = `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${emptyStreamRetry.emptyStreamSpentWords(provider, clock.now() - startedAtMs, emptyStreamRetry.EMPTY_STREAM_TRIES, hadInvisible)} \u{2014} ${emptySpentTail(target, provider)}`
         reply.fault = fault
         return reply
       }
