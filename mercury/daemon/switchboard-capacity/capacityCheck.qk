@@ -86,11 +86,11 @@ function availableFromMeminfo(text: string): int | null {
   return availableMemory.parseLinuxMemAvailable(text)
 }
 
-function availableFromCounter(bytes: int): int | null {
-  return bytes >= 0 ? bytes : null
-}
-
 function runtimeMemorySample(): MemorySample uses files, shell {
+  if (files.system() == "windows") {
+    const memory = availableMemory.windowsMemory()
+    return { ...memory, read: "free" }
+  }
   return { availableBytes: availableMemory.freemem(), totalBytes: availableMemory.totalmem(), read: "free" }
 }
 
@@ -104,9 +104,13 @@ door function heldMemorySample(): HeldMemorySample | null {
 }
 
 function takeMemorySample(): MemorySample uses files, shell {
-  const totalBytes = availableMemory.totalmem()
-  const fallback = runtimeMemorySample()
   const reader = processes.availableMemoryReader()
+  if (reader == "counter") {
+    const memory = availableMemory.windowsMemory()
+    return { ...memory, read: "counter" }
+  }
+  const fallback = runtimeMemorySample()
+  const totalBytes = fallback.totalBytes
   if (reader == "vm_stat") {
     try {
       const answer = shell.run("vm_stat", 2000)
@@ -123,10 +127,6 @@ function takeMemorySample(): MemorySample uses files, shell {
     } catch (e: NotFound | Denied) {
       return fallback
     }
-  }
-  if (reader == "counter") {
-    const available = availableFromCounter(availableMemory.freemem())
-    return available == null ? fallback : { availableBytes: available, totalBytes, read: "counter" }
   }
   return fallback
 }
