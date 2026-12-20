@@ -48,7 +48,7 @@ function stampBootAttempt() uses files, shell, clock {
   if (attempts.length > 20) {
     attempts = attempts.slice(attempts.length - 20, attempts.length)
   }
-  files.write(bootAttemptsPath(home), `${json.stringify({ version: 1, attempts })}\n`) catch {
+  files.bufferedWrite(bootAttemptsPath(home), `${json.stringify({ version: 1, attempts })}\n`) catch {
     return
   }
 }
