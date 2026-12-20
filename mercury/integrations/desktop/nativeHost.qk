@@ -1024,6 +1024,42 @@ door function listening(): bool {
   return streaming
 }
 
+type StreamClick = { held: desktopDriver.DesktopHeld, to: desktopDriver.DesktopPoint | null, button: string, clicks: int }
+
+type StreamTree = { pid: int, depth: int, count: int, scope: string, web: bool, observation: bool, withLayout?: bool }
+
+function plainRead(method: string): bool {
+  return method == "frontmost" || method == "cursor" || method == "displays" || method == "readClipboard" || method == "permissions"
+}
+
+function streamRequest(ask: HostAsk): string {
+  if (plainRead(ask.method) && !ask.request) return ask.method
+  if (ask.method == "click") {
+    const click: StreamClick = { held: ask.held, to: ask.to, button: ask.button, clicks: ask.clicks }
+    return `click ${json.stringify(click)}`
+  }
+  if (ask.method == "tree") {
+    const tree: StreamTree = { pid: ask.pid, depth: ask.depth, count: ask.count, scope: ask.scope, web: ask.web, observation: ask.observation, withLayout: ask.withLayout }
+    return `tree ${json.stringify(tree)}`
+  }
+  return json.stringify(ask)
+}
+
+function readRequest(line: string, stream: bool): HostAsk | null {
+  if (stream) {
+    if (plainRead(line)) return nativeDriver.hostAsk(line)
+    if (line.startsWith("click ")) {
+      const click = json.parse<StreamClick>(line.slice(6)) catch { return null }
+      return { ...nativeDriver.hostAsk("click"), held: click.held, to: click.to, button: click.button, clicks: click.clicks }
+    }
+    if (line.startsWith("tree ")) {
+      const tree = json.parse<StreamTree>(line.slice(5)) catch { return null }
+      return { ...nativeDriver.hostAsk("tree"), pid: tree.pid, depth: tree.depth, count: tree.count, scope: tree.scope, web: tree.web, observation: tree.observation, withLayout: tree.withLayout }
+    }
+  }
+  return json.parse<HostAsk>(line) catch { return null }
+}
+
 function desktopHostMain(rest: string[]): int uses files, shell, screen, network, clock {
   if (rest.length == 1 && rest[0] == "pilot") { return pilotBar.start() }
   const stream = rest.length > 0 && rest[0] == "stream"
@@ -1038,7 +1074,8 @@ function desktopHostMain(rest: string[]): int uses files, shell, screen, network
     if (stream && line == "stop") {
       continue
     }
-    const ask = json.parse<HostAsk>(line) catch {
+    const ask = readRequest(line, stream)
+    if (ask == null) {
       screen.write(erred("the desktop host read no request", null))
       return 1
     }

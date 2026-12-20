@@ -64,7 +64,7 @@ door function exchange(ask: nativeHost.HostAsk, limitMs: int | null): nativeDriv
   let length = -1
   const buffer = ask.method == "capture" ? CAPTURE_CHILD_BUFFER : TREE_SUBPROCESS_BUFFER
   try {
-    shell.write(child, `${json.stringify(ask)}\n`)
+    shell.write(child, `${nativeHost.streamRequest(ask)}\n`)
     while (true) {
       if (!ending && !stopping && interrupted()) {
         if (nativeHost.gateOf(ask.method) != "input" || ["tree", "readElement", "focusedText"].includes(ask.method)) {
