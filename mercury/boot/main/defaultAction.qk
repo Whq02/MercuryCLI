@@ -124,9 +124,9 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     screen.error(prompts.codeModeFlagRefused(permissionMode.permissionModeTitle(bootMode)))
     return 2
   }
-  const request = main.launch(opts)
-  const said = prompt != null && prompt.trim() != "" ? prompt : request.message
-  if ((headless && (rowsIn || said != null || (commandLine.text(opts, "restoreFiles") != null && (opts.has("resume") || opts.has("continue"))))) || request.message != null) {
+  processState.setSessionExtensions(opts.get("extension") ?? [])
+  const said = prompt != null && prompt.trim() != "" ? prompt : null
+  if (headless && (rowsIn || said != null || (commandLine.text(opts, "restoreFiles") != null && (opts.has("resume") || opts.has("continue"))))) {
     if (worktreeAsk.enabled) {
       const entered = sessionSetup.enterSessionWorktree(filesCwd.getOriginalCwd(), worktreeAsk, true)
       if (entered.refusal != "") {
@@ -168,7 +168,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
         return 1
       }
     }
-    return main.ended(session(request, prompt != null && prompt.trim() != "" ? prompt : null, named != null, resumed.record, opts))
+    return main.ended(session(said, named != null, resumed.record, opts))
   }
   if (prompt == null) {
     const swallowed = bootFlags.refuseSwallowedPrompt(opts, argv.at(-1) ?? "")
@@ -181,7 +181,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   return runMode ? 2 : 1
 }
 
-function session(request: main.Launch, prompt: string | null, named: bool, resumed: string, opts: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+function session(prompt: string | null, named: bool, resumed: string, opts: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
   if (screen.isTerminal()) {
     sessionSetup.recoverTerminalBackup()
   }
@@ -261,11 +261,8 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
       bornSession.startBirth({ workspaceDir: processState.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null }, true)
     }
   }
-  if (request.confining) {
-    toolExecution.confine()
-  }
   budgetGuard.armedBy(opts, clock.now())
-  return main.converse(opened.target, opened.selector, record, modelCommand.setting(opened.target, opened.selector, processState.getSessionSovereign()), prompt != null ? { ...request, opening: prompt } : request)
+  return main.converse(opened.target, opened.selector, record, modelCommand.setting(opened.target, opened.selector, processState.getSessionSovereign()), prompt ?? "")
 }
 
 function strayWord(argv: string[], prompt: string | null): bool uses screen {

@@ -152,7 +152,7 @@ door function accessToken(): string uses secrets fails modelaccess.Unsigned {
   try {
     const token = secrets.get(ACCESS)
     if (token == null) {
-      fail modelaccess.Unsigned { why: "Sign in to your Claude subscription with quicksilver login anthropic. Use the same --secrets directory." }
+      fail modelaccess.Unsigned { why: `Sign in to your Claude subscription with ${product.binaryName()} auth login anthropic.` }
     }
     return token
   } catch (e: secrets.Exposed) {
@@ -174,7 +174,7 @@ function signed(): Map<string, string> uses secrets fails modelaccess.Unsigned {
 }
 
 function refusal(message: string, why: string): string {
-  return `${message}${why == "" ? "" : ` ${why}.`} Sign in to your Claude subscription again: quicksilver login anthropic.`
+  return `${message}${why == "" ? "" : ` ${why}.`} Sign in to your Claude subscription again: ${product.binaryName()} auth login anthropic.`
 }
 
 door function refresh(now: int): string uses files, shell, clock, network, secrets {

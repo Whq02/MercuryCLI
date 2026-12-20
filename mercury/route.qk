@@ -12,10 +12,6 @@ function resolve(family: string, model: string): Target | null {
   return dispatch(family, bare(family, model)).target
 }
 
-function knownFamily(name: string): bool {
-  return dispatch(name, "").known
-}
-
 function called(word: string): Family | null {
   for (const each of routetable.FAMILIES) {
     if (each.name == word || each.alias == word) {

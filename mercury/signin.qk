@@ -25,22 +25,7 @@ function identify(name: string): string | null uses screen {
   return id
 }
 
-function validate(name: string): bool uses screen {
-  return identify(name) != null
-}
-
 let selected = ""
-let pending = ""
-
-door function prepare(id: string) {
-  pending = id
-}
-
-door function claim(): string {
-  const id = pending
-  pending = ""
-  return id
-}
 
 door function preferred(id: string): bool {
   return selected == id
@@ -135,12 +120,9 @@ function notice(): string uses files {
   return protection + "\nA command a model runs can read what you can read.\nInput is hidden. Cancel to leave sign-in unchanged."
 }
 
-door function read(id: string, target: route.Target | null): string | null uses files, screen, network {
-  const prompt = notice()
-  if (target == null) {
-    screen.error(prompt)
-  }
-  const key = target == null ? screen.readHidden() : screen.readHiddenConnecting(prompt, target.host, target.port, 350)
+door function read(id: string): string | null uses files, screen {
+  screen.error(notice())
+  const key = screen.readHidden()
   if (key == null) {
     screen.error("No key received. Type the key at a terminal. Sign-in unchanged.")
     return null
@@ -212,7 +194,7 @@ door function save(name: string): int uses files, screen, clock, secrets, networ
   if (id == null) {
     return 2
   }
-  const key = read(id, null)
+  const key = read(id)
   if (key == null) {
     return 1
   }
@@ -416,66 +398,6 @@ door function source(id: string): string uses secrets, files, shell fails secret
     }
   }
   return found
-}
-
-door function list(): int uses screen, secrets, files, shell {
-  let shown = 0
-  try {
-    for (const row of route.logins()) {
-      const found = source(row[0])
-      if (found != "") {
-        screen.print(`${modelaccess.loginName(row[0])}: ${found.startsWith("ChatGPT subscription") ? openaiClient.OPENAI_CHATGPT_HOST : row[1]}, ${found}`)
-        shown += 1
-      }
-    }
-  } catch (e: secrets.Exposed) {
-    screen.error("The sign-in store is not private.")
-    return 1
-  } catch (e: secrets.Denied) {
-    screen.error("Cannot read the sign-in store.")
-    return 1
-  }
-  if (shown == 0) {
-    screen.print("No sign-in is saved or set in the environment.")
-  }
-  return 0
-}
-
-door function remove(name: string): int uses files, shell, screen, clock, secrets {
-  const id = identify(name)
-  if (id == null) {
-    return 2
-  }
-  const anthropic = id == "anthropic"
-  const openai = id == "openai"
-  try {
-    const plan = anthropic ? secrets.get(oauthLifecycle.ACCESS) != null : openai && secrets.get(openaiAccounts.REFRESH) != null
-    if (secrets.get(id) == null && !plan) {
-      screen.error(`No saved sign-in for ${name}.`)
-    } else {
-      if (secrets.marked(id)) {
-        secrets.remove(id)
-      }
-      if (anthropic) {
-        oauthLifecycle.forget()
-      }
-      if (openai) {
-        openaiAccounts.disconnectOpenaiSubscription()
-      }
-      screen.error(!plan ? "Sign-in removed." : anthropic ? "Sign-in removed, the Claude subscription with it." : "Sign-in removed, the ChatGPT subscription with it.")
-    }
-  } catch (e: secrets.Exposed) {
-    screen.error("The sign-in store is not private.")
-    return 1
-  } catch (e: secrets.Denied) {
-    screen.error("Cannot update the sign-in store.")
-    return 1
-  }
-  const variable = modelaccess.variable(id)
-  if (variable != null && secrets.env(variable) != null) {
-    screen.error(`${variable} is still set, and requests use it.`)
-  }
-  return 0
 }
 
 function kept(id: string, key: string): string uses files, shell, clock, random, screen, secrets {
