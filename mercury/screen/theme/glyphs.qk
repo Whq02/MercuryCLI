@@ -49,7 +49,8 @@ type Glyphs = {
   modeSovereign: string,
   modeScribe: string,
   thinking: string,
-  compacted: string
+  compacted: string,
+  recording: string
 }
 
 const GLYPH: Glyphs = {
@@ -103,10 +104,12 @@ const GLYPH: Glyphs = {
   modeSovereign: "\u{2200}",
   modeScribe: "\u{270e}",
   thinking: "\u{2234}",
-  compacted: "\u{2261}"
+  compacted: "\u{2261}",
+  recording: "\u{223f}"
 }
 
 const PLAIN: string[][] = [
+  ["\u{223f}", "~"],
   ["\u{276f}", ">"],
   ["\u{21b5}", "\u{2518}"],
   ["\u{21d2}", "\u{2192}"],
