@@ -171,10 +171,13 @@ function resolvedCommit(ref: string, cwd: string): string uses files, shell fail
   return sha
 }
 
-function makeHome(home: string) uses files, shell fails WorktreeError {
-  const made = worktreeGit.runGitProgram(["mkdir", "-p", "--", home], ".", 30000)
-  if (made.code != 0) {
-    fail WorktreeError { message: made.stderr.trim() }
+function makeHome(home: string) uses files fails WorktreeError {
+  try {
+    folders.make(home)
+  } catch (e: NotFound) {
+    fail WorktreeError { message: prompts.lspNoSuchFile("mkdir", home) }
+  } catch (e: Denied) {
+    fail WorktreeError { message: prompts.lspNoAccess("mkdir", home) }
   }
 }
 
@@ -323,8 +326,8 @@ function isDirJustifiedByPatterns(dirNoSlash: string, patterns: string[], matche
   return false
 }
 
-function makeParents(path: string) uses files, shell {
-  worktreeGit.runGitProgram(["mkdir", "-p", "--", paths.dirname(style(), path)], ".", 30000)
+function makeParents(path: string) uses files {
+  folders.make(paths.dirname(style(), path)) catch {}
 }
 
 function copyWorktreeIncludeFiles(repoRoot: string, worktreePath: string, preserveExisting: bool): string[] uses files, shell, clock, random, screen {
