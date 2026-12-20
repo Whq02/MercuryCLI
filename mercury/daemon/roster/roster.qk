@@ -459,7 +459,7 @@ door function settleExit(short: string, generation: int, now: int): ExitPlan {
   if (ll.respawns == 2 && ll.stormNotified != true) {
     ll.stormNotified = true
   }
-  ll.spec = withRestartReason(ll.spec, "crash")
+  ll.spec = withRestartReason(ll.spec, launchReceipts.LIVE_CRASH)
   h.entry.state = "spawning"
   respawnTokens += 1
   ll.respawnDue = respawnTokens
