@@ -148,6 +148,27 @@ function unavailable(note: string): BashPackResolution {
   return { state: "unavailable", dir: "", binaryPath: "", note, manifest: null }
 }
 
+let memberSerial = 0
+
+door function stagingPath(dir: string): string uses shell {
+  const pid = shell.self()
+  memberSerial += 1
+  return `${dir}.member-${pid}-${memberSerial}`
+}
+
+function publishMember(dir: string, path: string, contents: string, program: bool = false) uses files, shell fails files.NotFound | files.Denied {
+  const stage = stagingPath(dir)
+  if (program) {
+    files.writeProgram(stage, contents.bytes())
+  } else {
+    files.write(stage, contents)
+  }
+  files.rename(stage, path) catch (e) {
+    files.remove(stage) catch {}
+    fail e
+  }
+}
+
 function laidOut(platform: string): BashPackResolution uses files, shell {
   const manifestText = CARRIED_MANIFEST
   if (manifestText == null) {
@@ -178,7 +199,7 @@ function laidOut(platform: string): BashPackResolution uses files, shell {
       for (const entry of entries) {
         const path = paths.join(filesPath.style(), dir, entry.name)
         folders.make(paths.dirname(filesPath.style(), path)) catch {}
-        files.write(path, entry.bytes)
+        publishMember(dir, path, entry.bytes)
       }
     } else {
       const packed = CARRIED_BINARY
@@ -188,15 +209,15 @@ function laidOut(platform: string): BashPackResolution uses files, shell {
       const binary = zstd.decompress(packed) catch {
         return unavailable(`no bash pack for ${platform}: the carried bash does not unpack`)
       }
-      files.write(`${dir}/COPYING`, CARRIED_COPYING ?? "")
-      files.write(`${dir}/SOURCE`, CARRIED_SOURCE ?? "")
+      publishMember(dir, `${dir}/COPYING`, CARRIED_COPYING ?? "")
+      publishMember(dir, `${dir}/SOURCE`, CARRIED_SOURCE ?? "")
       const musl = CARRIED_MUSL
       if (musl != null) {
-        files.write(`${dir}/LICENSE.musl`, musl)
+        publishMember(dir, `${dir}/LICENSE.musl`, musl)
       }
-      files.writeProgram(`${dir}/${manifest.binary}`, binary.bytes())
+      publishMember(dir, `${dir}/${manifest.binary}`, binary, true)
     }
-    files.write(`${dir}/${BASH_PACK_MANIFEST_FILE}`, manifestText)
+    publishMember(dir, `${dir}/${BASH_PACK_MANIFEST_FILE}`, manifestText)
   } catch (e: files.NotFound | files.Denied) {
     return unavailable(`no bash pack for ${platform}: ${e.path} could not be written`)
   }
