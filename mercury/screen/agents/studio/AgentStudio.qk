@@ -87,7 +87,7 @@ function typedChar(key: keys.Key): string {
 
 function moved(s: State, key: keys.Key, total: int): State | null {
   const at = selectedIndex(s, rowsOf(s).rows)
-  let next = -1
+  let next = popupList.clicked(key, total) ?? -1
   switch (key.name) {
     case "up":
       next = max(0, at - 1)
@@ -346,7 +346,7 @@ function LibraryPane(s: State, width: int, tok: mercuryTokens.Tokens): string[] 
     out.push(color.paint(`  +${win.above} above`, mercuryPalette.FAINT))
   }
   for (let i = win.start; i < win.end; i += 1) {
-    out.push(libraryRow(rows[i], i == at, accent))
+    out.push(popupList.row(libraryRow(rows[i], i == at, accent), i, width))
   }
   if (win.below > 0) {
     out.push(color.paint(`  +${win.below} more below`, mercuryPalette.FAINT))
@@ -466,7 +466,7 @@ function TrashView(s: State, width: int, tok: mercuryTokens.Tokens): string[] {
   let body: string[] = []
   for (let i = win.start; i < win.end; i += 1) {
     const e = entries[i]
-    body.push(color.paint(i == sel ? "\u{25b8} " : "  ", i == sel ? mercuryPalette.TEAL : mercuryPalette.FAINT) + color.paint(glyphs.padTo(e.agentType, 24), mercuryPalette.IVORY) + color.paint(fit(`${e.deletedAt.slice(0, 16)} \u{b7} was ${e.originalPath}`, 48), mercuryPalette.FAINT))
+    body.push(popupList.row(color.paint(i == sel ? "\u{25b8} " : "  ", i == sel ? mercuryPalette.TEAL : mercuryPalette.FAINT) + color.paint(glyphs.padTo(e.agentType, 24), mercuryPalette.IVORY) + color.paint(fit(`${e.deletedAt.slice(0, 16)} \u{b7} was ${e.originalPath}`, 48), mercuryPalette.FAINT), i, width))
   }
   return ["", widgetsComponents.SectionHeader("Deleted agents (restorable)", entries.length, width, tok)].concat(popupList.PopupListViewport(body, width, win.above, win.below))
 }

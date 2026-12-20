@@ -44,7 +44,7 @@ function DiffFileList(tok: mercuryTokens.Tokens, files: useDiffData.DiffFile[], 
     const selected = i == selectedIndex
     const name = style.paint(`${selected ? "\u{276f} " : "  "}${truncate.truncateStartToWidth(wrap.plain(file.path), maxPathWidth)}`, { ...style.plain(), bold: selected, inverse: selected })
     const stats = fileStats(tok, file, selected)
-    rows.push(name + glyphs.padTo("", max(1, rowWidth - wrap.width(name) - wrap.width(stats))) + stats)
+    rows.push(popupList.row(name + glyphs.padTo("", max(1, rowWidth - wrap.width(name) - wrap.width(stats))) + stats, i, rowWidth))
   }
   if (win.below > 0) {
     rows.push(color.paint(` \u{2193} ${win.below} more ${plural(win.below, "file")}`, tok.textMuted))

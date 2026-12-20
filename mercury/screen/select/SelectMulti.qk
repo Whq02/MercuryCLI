@@ -90,6 +90,11 @@ function press(s: State, p: Props, key: keys.Key, termCols: int): Pressed {
     return told(s, "", "")
   }
   const options = p.options
+  const target = popupList.clicked(key, options.length)
+  if (target != null && !options[target].disabled) {
+    const option = options[target]
+    return option.kind == "input" ? activateInputValue(s, p, option.value, "pointer") : toggleValue(focusOn({ ...s, submitFocused: false }, p, option.value), p, option.value)
+  }
   const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
   const control = key.name == "text" && key.ctrl ? key.text : ""
   const current = s.nav.focused
@@ -180,12 +185,13 @@ function view(s: State, p: Props, termCols: int, width: int): string[] {
   let rows: string[] = []
   for (let i = from; i < to; i += 1) {
     const option = options[i]
+    const target = p.isDisabled || option.disabled ? -1 : i
     const isFocused = !p.isDisabled && !s.submitFocused && s.nav.focused == i
     const checkbox = s.selected.includes(option.value) ? color.paint("\u{2612}", theme.success) : "\u{2610}"
     if (option.kind == "input") {
       const held = s.inputs.get(option.value) ?? SelectInputOption.field("")
       for (const row of SelectInputOption.SelectInputOption(option, held, isFocused, false, p.hideIndexes ? 0 : max(digitWidth, wrap.width(option.indexLabel)), i + 1, "compact", checkbox, termCols, room)) {
-        rows.push(row)
+        rows.push(popupList.row(row, target, room))
       }
       continue
     }
@@ -193,10 +199,10 @@ function view(s: State, p: Props, termCols: int, width: int): string[] {
     const indicator = isFocused ? color.paint("\u{276f}", theme.suggestion) : " "
     const label = option.disabled ? ThemedText.dimColor(option.label) : option.label
     const row = `${indicator} ${prefix == "" ? "" : `${ThemedText.dimColor(prefix)} `}${checkbox} ${label}`
-    rows.push(isFocused ? SelectInputOption.banded(row, room) : row)
+    rows.push(popupList.row(isFocused ? SelectInputOption.banded(row, room) : row, target, room))
     if (option.description != "") {
       for (const line of wrap.lines(option.description, max(1, room - 2))) {
-        rows.push("  " + color.paint(line, theme.inactive))
+        rows.push(popupList.row("  " + color.paint(line, theme.inactive), target, room))
       }
     }
   }

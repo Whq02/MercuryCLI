@@ -177,6 +177,8 @@ function press(s: State, key: keys.Key, columns: int): Pressed {
   const down = key.name == "down" || (key.ctrl && typed == "n") || (!key.ctrl && typed == "j")
   if (s.phase == "pick") {
     const last = max(0, entryCount(s) - 1)
+    const tapped = popupList.clicked(key, entryCount(s))
+    if (tapped != null) return kept({ ...s, index: tapped })
     if (up) {
       return kept({ ...s, index: key.shift || key.ctrl && key.name == "up" ? 0 : max(0, min(s.index, last) - 1) })
     }
@@ -204,6 +206,8 @@ function press(s: State, key: keys.Key, columns: int): Pressed {
     return { state: null, order: "" }
   }
   const options = confirmOptionsOf(s)
+  const target = popupList.clicked(key, options.length)
+  if (target != null) return kept({ ...s, focused: target })
   if (up) {
     const focused = max(0, s.focused - 1)
     return kept({ ...s, focused, optionTop: min(s.optionTop, focused) })
@@ -256,6 +260,7 @@ function pickView(s: State, columns: int, t: mercuryTokens.Tokens): string[] {
     rows.push(style.paint(historyOn(s) ? "Wind back to a saved point \u{2014} the files, the conversation, or both." : s.checkpoints.capture == "off" ? "File checkpoints are off for this session (Settings \u{203a} File checkpointing) \u{2014} the conversation can still be restored or forked." : "This session started before checkpoint capture (start a new session when ready); the conversation can still be restored or forked.", dim))
   }
   for (let at = start; at < min(count, start + VISIBLE_ROWS); at += 1) {
+    const first = rows.length
     const focused = at == index
     const pointer = focused ? `${glyphs.GLYPH.prompt} ` : "  "
     if (at == undoAt) {
@@ -269,6 +274,9 @@ function pickView(s: State, columns: int, t: mercuryTokens.Tokens): string[] {
       if (historyOn(s)) {
         rows.push(style.paint(`    ${betweenLine(s, at)}`, dim))
       }
+    }
+    for (let i = first; i < rows.length; i += 1) {
+      rows[i] = popupList.row(rows[i], at, max(1, columns - 2))
     }
   }
   rows.push(style.paint("\u{2191}\u{2193} select \u{b7} \u{21b5} choose \u{b7} esc close", dim))
@@ -310,7 +318,7 @@ function confirmView(s: State, turn: dialog.Turn, columns: int, now: int, t: mer
   let shown: string[] = []
   for (let i = top; i < min(listed.length, top + VISIBLE_OPTIONS); i += 1) {
     for (const row of PermissionPrompt.optionRows({ ...PermissionPrompt.start(), focused }, listed, i, top > 0 || below > 0 ? inner - 1 : inner, t, false)) {
-      shown.push(row)
+      shown.push(popupList.row(row, i, top > 0 || below > 0 ? inner - 1 : inner))
     }
   }
   const drawn = popupList.PopupListViewport(shown, inner, top, below)

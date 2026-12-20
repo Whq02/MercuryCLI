@@ -562,7 +562,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
           }
           const chosen = shape.cursor == at
           const text = `${part == first && chosen ? "\u{203a} " : "  "}${parts[part]}`
-          lines.push(chosen ? style.paint(color.paint(text, tok.textPrimary), { ...style.plain(), bold: true }) : color.paint(text, tok.textSecondary))
+          lines.push(popupList.row(chosen ? style.paint(color.paint(text, tok.textPrimary), { ...style.plain(), bold: true }) : color.paint(text, tok.textSecondary), at, width))
         }
       }
       for (const line of popupList.PopupListViewport(lines, width, shape.window.above, shape.window.below)) {
@@ -635,7 +635,7 @@ function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, now
     return { position: 0 }
   }
   const paging = key.name == "pageup" || key.name == "pagedown"
-  if (paging && shape.choicesPage) {
+  if ((paging && shape.choicesPage) || (key.name == "mouse" && shape.detailsFit && question.rows != null)) {
     const target = popupList.popupListMotion(key, cursor ?? 0, rows.length, max(1, shape.window.end - shape.window.start))
     if (target != null) {
       choose(rows.at(target)?.value)

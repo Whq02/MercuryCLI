@@ -14,6 +14,8 @@ function initialFocus(currentColor: string | null): int {
 function press(focus: int, key: keys.Key): Picked {
   const list = options()
   switch (key.name) {
+    case "mouse":
+      return { kind: "move", focus: popupList.clicked(key, list.length) ?? focus, color: null }
     case "escape":
       return { kind: "cancel", focus, color: null }
     case "up":
@@ -42,7 +44,7 @@ function ColorPicker(agentName: string, focus: int): string[] {
     const pointer = focused ? color.paint("\u{276f}", theme.suggestion) : " "
     const swatch = agentColors.themeColorOf(theme, option)
     const label = option == AUTOMATIC ? style.paint("automatic", { ...style.plain(), bold: true }) : `${swatch == null ? " " : celltint.paint(" ", 0, 1, celltint.ground(swatch), "49")} ${option.slice(0, 1).toUpperCase()}${option.slice(1)}`
-    out.push(`${pointer} ${focused && option != AUTOMATIC ? color.paint(label, theme.suggestion) : label}`)
+    out.push(click.bare(`${pointer} ${focused && option != AUTOMATIC ? color.paint(label, theme.suggestion) : label}`, popupList.action(i)))
   }
   const chosen = list[min(max(0, focus), list.length - 1)]
   const ground = chosen == AUTOMATIC ? theme.suggestion : agentColors.themeColorOf(theme, chosen) ?? theme.suggestion

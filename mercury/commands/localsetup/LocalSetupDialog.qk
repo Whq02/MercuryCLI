@@ -620,7 +620,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     out.push(color.paint(`\u{2191} ${window.above} more`, tok.textMuted))
   }
   for (const row of rows.slice(window.start, window.end)) {
-    out.push(paintRow(row, tok))
+    out.push(popupList.row(paintRow(row, tok), row.choice, geometry.inner))
   }
   if (window.below > 0) {
     out.push(color.paint(`\u{2193} ${window.below} more`, tok.textMuted))

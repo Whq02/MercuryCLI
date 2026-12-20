@@ -17,7 +17,8 @@ function compactVertical(options: useSelectNavigation.Option[], nav: useSelectNa
     rows.push(option.disabled || isDisabled ? banded : click.bare(banded, `${action} ${i}`))
     if (option.description != "") {
       const ink = isFocused ? ThemedText.dim() : quiet
-      rows.push(compositor.fit("    " + style.paint(wrap.clip(option.description, max(0, room - 4), "\u{2026}"), ink), room))
+      const detail = compositor.fit("    " + style.paint(wrap.clip(option.description, max(0, room - 4), "\u{2026}"), ink), room)
+      rows.push(option.disabled || isDisabled ? detail : click.bare(detail, `${action} ${i}`))
     }
   }
   if (!scrolls) {
@@ -50,7 +51,7 @@ function twoColumnList(options: useSelectNavigation.Option[], nav: useSelectNavi
     const room = max(1, width - wrap.width(label) - 2)
     const described = option.description == "" ? " " : wrap.clip(option.description, room, "\u{2026}")
     const right = ink == null ? ThemedText.dimColor(described) : color.paint(described, ink)
-    rows.push(`${left}  ${right}`)
+    rows.push(popupList.row(`${left}  ${right}`, option.disabled ? -1 : i, width))
   }
   return popupList.PopupListViewport(rows, width, nav.visibleFromIndex, options.length - nav.visibleToIndex)
 }
