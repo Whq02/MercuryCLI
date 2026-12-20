@@ -1,7 +1,6 @@
 const URL_CACHE_TTL_MS = 900000
 const URL_CACHE_MAX_SIZE = 52428800
 const MAX_URL_LENGTH = 2000
-const PDF_PREVIEW_MAX_CHARS = 4000
 
 type FetchedContent = {
   bytes: int,
@@ -169,10 +168,7 @@ function binary(bytes: string, contentType: string, response: fetchTransport.Fet
         if (recognised.ok) content = ocr.renderOcr(recognised)
         else notice = webResultText.raw(recognised.message)
       } else if (page != null) {
-        content = pdfText.renderPdfText(doc, 1, 1)
-      }
-      if (utf8.count(content) > PDF_PREVIEW_MAX_CHARS) {
-        content = cutOutput.cut(content, { ...cutOutput.options(PDF_PREVIEW_MAX_CHARS, 100), noun: "PDF", road: cutOutput.readFileCall(persisted.filepath, {}) }).text
+        content = pdfText.renderPdfText(doc, 1, doc.pageCount)
       }
     } catch (e: pdfText.PdfTextRefusal) {
       notice = fetchResultText.webFetchPdfFailed(e.message)
