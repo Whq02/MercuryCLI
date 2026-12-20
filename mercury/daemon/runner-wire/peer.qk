@@ -1,4 +1,5 @@
 const ANSWER_NAP_MOST = 40
+const ROW = "row"
 
 type PeerSide = "host" | "runner"
 
@@ -47,6 +48,8 @@ type PeerState = {
   ended: bool,
   splitter: LineSplitter,
   lanes: Map<string, ScopeLane>,
+  rows: Dispatch[],
+  rowing: bool,
   requestHandlers: Map<string, RequestHandler>,
   notificationHandlers: Map<string, NotificationHandler>,
   desynced: int,
@@ -170,6 +173,8 @@ door function open(side: PeerSide, maxLineBytes: int, badLineLimit: int): int {
     ended: false,
     splitter: lineSplitter(maxLineBytes),
     lanes: new Map(),
+    rows: [],
+    rowing: false,
     requestHandlers: new Map(),
     notificationHandlers: new Map(),
     desynced: 0,
@@ -1074,9 +1079,73 @@ door function launch(p: int, d: Dispatch) uses files, shell, screen, network, cl
   jobs.kept(spawn runDispatch(p, d))
 }
 
+door function rowQueued(p: int, d: Dispatch) uses files, shell, screen, network, clock, random, secrets {
+  const found = peers.get(p)
+  if (found == null) {
+    return
+  }
+  let s: PeerState = found
+  s.rows.push(d)
+  const idle = !s.rowing
+  s.rowing = true
+  peers.set(p, s)
+  if (idle) {
+    jobs.kept(spawn runRows(p))
+  }
+}
+
+door function rowsTaken(p: int): Dispatch[] {
+  const found = peers.get(p)
+  if (found == null) {
+    return []
+  }
+  let s: PeerState = found
+  const taken = s.rows
+  s.rows = []
+  s.rowing = taken.length > 0
+  peers.set(p, s)
+  return taken
+}
+
+door function rowFaulted(p: int, what: string, at: string) {
+  const found = peers.get(p)
+  if (found != null) {
+    let s: PeerState = found
+    s.log.push(`runner wire: a row was not taken: ${what} at ${at}`)
+    peers.set(p, s)
+  }
+}
+
+function runRow(p: int, d: Dispatch): int uses files, shell, screen, network, clock, random, secrets {
+  runNotification(p, d.method, d.params)
+  return 0
+}
+
+function runRows(p: int): int uses files, shell, screen, network, clock, random, secrets {
+  while (true) {
+    const taken = rowsTaken(p)
+    if (taken.length == 0) {
+      return 0
+    }
+    for (const d of taken) {
+      const row = spawn runRow(p, d)
+      try {
+        await row
+      } catch (e: Fault) {
+        rowFaulted(p, e.what, e.at)
+      }
+    }
+  }
+  return 0
+}
+
 function deliver(p: int, dispatches: Dispatch[]) uses files, shell, screen, network, clock, random, secrets {
   for (const d of dispatches) {
-    launch(p, d)
+    if (d.kind == "notification" && d.method == ROW) {
+      rowQueued(p, d)
+    } else {
+      launch(p, d)
+    }
   }
 }
 

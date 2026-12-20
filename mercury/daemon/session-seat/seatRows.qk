@@ -93,12 +93,7 @@ door function foldEnded(short: string) {
   foldStartedAt.delete(short)
 }
 
-function seatFor(short: string): seatState.SeatState uses files, shell {
-  if (seatState.seatOf(short).sessionId == null) {
-    seatState.sessionNoted(short, seatState.liveRecordByShort(short)?.sessionId)
-  }
-  return seatState.seatOf(short)
-}
+type After = { wrote: bool, facts: "none" | "soon" | "now", activity: "none" | "moved" | "said" | "ended" }
 
 function onSeatRow(short: string, row: json.Value) uses files, shell, screen, network, clock, random, secrets {
   rowTaken(short, row)
@@ -107,10 +102,27 @@ function onSeatRow(short: string, row: json.Value) uses files, shell, screen, ne
 
 function rowTaken(short: string, row: json.Value) uses files, shell, screen, network, clock, random, secrets {
   const now = clock.now()
+  if (!seatState.sessionKnown(short)) {
+    seatState.sessionNoted(short, seatState.liveRecordByShort(short)?.sessionId)
+  }
+  const after = seatState.rowApplied(short, row, now)
+  if (after.activity == "moved") {
+    seatState.publishActivity(short, null)
+  } else if (after.activity == "said") {
+    seatState.publishActivity(short, now)
+  } else if (after.activity == "ended") {
+    concourseMarks.markConcourseWorkerActivity(short, false, seatState.workOf(seatState.seatOf(short).lastAnswer), 0, now)
+  }
+  if (after.facts != "none") {
+    seatFacts.requestSessionFacts(short, after.facts == "now")
+  }
+}
+
+function applied(mut seat: seatState.SeatState, row: json.Value, now: int): After uses files, shell, clock, random, screen {
+  const short = seat.short
   const tagged = seatStream.text(row, "parent_call_id") != null
   const kind = seatStream.text(row, "type") ?? ""
   const state = seatStream.text(row, "state")
-  let seat = seatFor(short)
   switch (kind) {
     case "block_start":
     case "text_delta":
@@ -118,30 +130,24 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
     case "tool_input_delta":
     case "retracted":
       seatStream.onSeatPartialRow(seat, row, now)
-      seatState.putStream(seat)
-      return
+      return { wrote: true, facts: "none", activity: "none" }
     case "tool_start":
       seatStream.onSeatToolStart(seat, row, now)
-      seatState.putStream(seat)
-      return
+      return { wrote: true, facts: "none", activity: "none" }
     case "tool_result":
       seatStream.onSeatToolResult(seat, row, now)
-      seatState.putStream(seat)
-      return
+      return { wrote: true, facts: "none", activity: "none" }
     case "tool_update":
       seatStream.onSeatToolUpdate(seat, row, now)
-      seatState.putStream(seat)
-      return
+      return { wrote: true, facts: "none", activity: "none" }
     case "task":
     case "mission_updated":
     case "samples_updated":
     case "notice":
-      seatFacts.requestSessionFacts(short, false)
-      return
+      return { wrote: false, facts: "soon", activity: "none" }
     case "session":
     case "mode":
-      seatFacts.requestSessionFacts(short, true)
-      return
+      return { wrote: false, facts: "now", activity: "none" }
     case "wait": {
       const next = seatWaitOf(row)
       seatStream.noteSeatEvent(seat, now)
@@ -150,15 +156,13 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
         seat.wait = next
         seatStream.publishTailNow(seat, now)
       }
-      seatState.putStream(seat)
-      return
+      return { wrote: true, facts: "none", activity: "none" }
     }
     case "heartbeat":
     case "command_output":
     case "rate_limit":
       seatStream.noteSeatEvent(seat, now)
-      seatState.putStream(seat)
-      return
+      return { wrote: true, facts: "none", activity: "none" }
     case "turn":
     case "compaction": {
       if (kind == "turn" && state != "waiting") {
@@ -166,8 +170,7 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
         if (state == "started") {
           seatStream.scheduleProgressPublish(seat, now)
         }
-        seatState.putStream(seat)
-        return
+        return { wrote: true, facts: "none", activity: "none" }
       }
       let fold = seat.fold
       let foldLive = seat.stateWord == "compacting"
@@ -191,14 +194,7 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
         seat.fold = fold
         seatStream.publishTailNow(seat, now)
       }
-      seatState.putStream(seat)
-      if (moved) {
-        seatState.publishActivity(short, null)
-      }
-      if (kind == "compaction" && state == "ended") {
-        seatFacts.requestSessionFacts(short, false)
-      }
-      return
+      return { wrote: true, facts: kind == "compaction" && state == "ended" ? "soon" : "none", activity: moved ? "moved" : "none" }
     }
     case "step":
       if (tagged) {
@@ -206,9 +202,7 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
       } else {
         seatStream.onSeatStepRow(seat, row, now)
       }
-      seatState.putStream(seat)
-      seatFacts.requestSessionFacts(short, false)
-      return
+      return { wrote: true, facts: "soon", activity: "none" }
     case "text":
     case "reasoning":
     case "tool_call":
@@ -219,12 +213,7 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
       if (!tagged && kind == "tool_call") {
         seatStream.onSeatToolCall(seat, row)
       }
-      seatState.putStream(seat)
-      if (!tagged) {
-        seatState.publishActivity(short, now)
-      }
-      seatFacts.requestSessionFacts(short, false)
-      return
+      return { wrote: true, facts: "soon", activity: tagged ? "none" : "said" }
     case "outcome":
       seat.streamedThisTurn = false
       seat.turnChars = 0
@@ -246,19 +235,14 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
       seat.blockSinceMs = null
       seatStream.setSeatTail(seat, null, now)
       seatStream.clearSeatProgress(seat, now)
-      seatState.putStream(seat)
-      concourseMarks.markConcourseWorkerActivity(short, false, seatState.workOf(seat.lastAnswer), 0, now)
-      return
+      return { wrote: true, facts: "none", activity: "ended" }
   }
+  return { wrote: false, facts: "none", activity: "none" }
 }
 
-function onSeatSpawned(short: string) uses files, shell, screen, network, clock, random, secrets {
-  permissionAsks.retireWorkerAsks(short, permissionAsks.RUNNER_RESTARTED_ASK_CAUSE)
-  const now = clock.now()
-  const sessionId = seatState.liveRecordByShort(short)?.sessionId
-  let seat = seatState.seatOf(short)
+function respawned(mut seat: seatState.SeatState, sessionId: string | null, generation: int, now: int) uses files, shell, clock, random, screen {
   seat.lastAnswer = null
-  seat.generation = seatState.newGeneration()
+  seat.generation = generation
   seat.heldModel = null
   seat.heldEffort = null
   seat.sessionId = sessionId
@@ -285,7 +269,13 @@ function onSeatSpawned(short: string) uses files, shell, screen, network, clock,
     seatStream.setSeatTail(seat, null, now)
   }
   seatStream.clearSeatProgress(seat, now)
-  seatState.putSeat(seat)
+}
+
+function onSeatSpawned(short: string) uses files, shell, screen, network, clock, random, secrets {
+  permissionAsks.retireWorkerAsks(short, permissionAsks.RUNNER_RESTARTED_ASK_CAUSE)
+  const now = clock.now()
+  const sessionId = seatState.liveRecordByShort(short)?.sessionId
+  seatState.seatRespawned(short, sessionId, now)
   seatStream.drain()
   try {
     seatKit.drainPendingKitDials(short)
