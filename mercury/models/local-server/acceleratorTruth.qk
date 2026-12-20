@@ -5,7 +5,7 @@ const DRIVER = regex.compile("^\\d+(\\.\\d+)+$", "")
 const GLIBC = regex.compile("^glibc (\\d+(?:\\.\\d+)+)\\s*$", "")
 
 function runForOutput(file: string, args: string[]): string | null uses files, shell {
-  return availableMemory.runProbeOutput(spawnPlan.commandLineOf([file, ...args]))
+  return availableMemory.runProbeOutput([file, ...args])
 }
 
 function parseVulkanDevice(text: string | null): string | null {

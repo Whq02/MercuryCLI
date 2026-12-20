@@ -19,18 +19,16 @@ function inspectBoxMachine(target: SshTarget | null, os: string | null): BoxInsp
     return { ok: true, text: said, said: "" }
   }
   let env = subprocessEnv.subprocessEnv(false)
-  let line = ""
+  let words = ["/bin/sh", "-c", BOX_INSPECTION_SCRIPT]
   if (windows) {
     for (const key of env.keys()) {
       if (key.toUpperCase() == "PSMODULEPATH") {
         env.delete(key)
       }
     }
-    line = spawnPlan.commandLineOf(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", installPath.encodedPowerShell(WINDOWS_BOX_INSPECTION_SCRIPT)])
-  } else {
-    line = shellQuote.quote(["/bin/sh", "-c", BOX_INSPECTION_SCRIPT])
+    words = ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", installPath.encodedPowerShell(WINDOWS_BOX_INSPECTION_SCRIPT)]
   }
-  const ran = shell.run(line, { timeout: 60000, env }) catch (e) {
+  const ran = shell.run(words, { timeout: 60000, env }) catch (e) {
     return { ok: false, text: "", said: `${windows ? "powershell.exe" : "/bin/sh"} timed out.` }
   }
   if (ran.code != 0) {
