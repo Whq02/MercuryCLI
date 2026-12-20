@@ -1,7 +1,7 @@
 type ChatRow = { id: string, at: int, name: string, colorName: string, slot: int | null, kind: string, text: string, thread: string, reply: bool, traffic: bool, crowded: bool, cloud?: string }
 
 function parkedWords(event: string): string {
-  return `parked \u{b7} waiting on ${event}`
+  return `parked${itemGap.GAP}waiting on ${event}`
 }
 
 function chatSeatSlot(seats: string[], agent: string): int | null {
