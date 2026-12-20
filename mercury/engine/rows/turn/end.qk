@@ -65,7 +65,7 @@ function finish(turn: Turn, code: int, blocked: bool): dialog.Part[] uses files,
   }
   fields.set("usage", vocabulary.usageOf(turn.usage))
   if (status == "completed" || status == "blocked" || status == "turn_limit") fields.set("answer", turn.answer)
-  const result = hookFire.fireHooks("turn.end", fields, { scope, budgetMs: cut ? contract.HOOK_CUT_BUDGET_MS : 0, permissionMode: "", crewmateType: "" })
+  const result = hookFire.fireHooks("turn.end", fields, { scope, budgetMs: cut ? contract.HOOK_CUT_BUDGET_MS : 0, permissionMode: hookFire.modeOf(scope.crewmateId), crewmateType: "" })
   toolHooks.shown("", result)
   return toolHooks.hookRowParts(result)
 }

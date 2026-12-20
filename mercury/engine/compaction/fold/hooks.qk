@@ -5,7 +5,7 @@ function foldBeforeHooks(trigger: string, instructions: string, tokens: int, sea
     fields.set("instructions", instructions)
   }
   fields.set("tokens", tokens)
-  return hookFire.fireHooks("compaction.before", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode: "", crewmateType: "" })
+  return hookFire.fireHooks("compaction.before", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode: hookFire.modeOf(seat), crewmateType: "" })
 }
 
 function mergeHookInstructions(userInstructions: string, hookInstructions: string | null): string uses files, shell, random {
@@ -27,7 +27,7 @@ function foldAfterHooks(method: string, trigger: string, tokensBefore: int, toke
   if (summary != "") {
     fields.set("summary", summary)
   }
-  const result = hookFire.fireHooks("compaction.after", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode: "", crewmateType: "" })
+  const result = hookFire.fireHooks("compaction.after", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode: hookFire.modeOf(seat), crewmateType: "" })
   let parts = toolHooks.hookContexts(result)
   for (const words of result.answer.contexts) {
     parts.push(dialog.text(prompts.systemReminder(words)))

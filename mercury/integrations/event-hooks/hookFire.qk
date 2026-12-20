@@ -14,6 +14,10 @@ function scopeOf(seat: string): sessionHooks.HookScope uses random {
   return { sessionId: processState.getSessionId(), crewmateId: seat, cwd: "" }
 }
 
+function modeOf(seat: string): string {
+  return (seat == "" ? permissionDoor.toolPermissionContext() : crewmatePermissionPosture.contextFor(seat)).mode
+}
+
 function buildHookPayload(event: string, fields: Map<string, json.Value>, options: HookFireOptions): Map<string, json.Value> uses files, shell {
   let payload: Map<string, json.Value> = new Map()
   const sessionId = options.scope.sessionId
@@ -23,11 +27,13 @@ function buildHookPayload(event: string, fields: Map<string, json.Value>, option
   if (options.permissionMode != "") {
     payload.set("permission_mode", options.permissionMode)
   }
-  if (options.scope.crewmateId != "") {
-    payload.set("crewmate_id", options.scope.crewmateId)
-    if (options.crewmateType != "") {
-      payload.set("crewmate_type", options.crewmateType)
-    }
+  const crewmateId = options.scope.crewmateId
+  if (crewmateId != "") {
+    payload.set("crewmate_id", crewmateId)
+  }
+  const crewmateType = options.crewmateType != "" ? options.crewmateType : crewmateId == "" ? "" : crew.agentNamed(crewmateId)?.agentType ?? ""
+  if (crewmateType != "") {
+    payload.set("crewmate_type", crewmateType)
   }
   payload.set("event", event)
   for (const [key, value] of fields) {

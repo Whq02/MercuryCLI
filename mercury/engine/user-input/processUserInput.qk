@@ -8,7 +8,7 @@ function turnStartHooks(prompt: string, mut turn: end.Turn, seat: string): TurnS
   const scope = hookFire.scopeOf(seat)
   const settings = hooksConfigSnapshot.hooksSnapshot()
   turn.watched = hookMatching.hooksFor("turn.end", scope, settings).length > 0
-  const result = hookFire.runPrepared(hookFire.prepareHooks("turn.start", fields, { scope, budgetMs: 0, permissionMode: "", crewmateType: "" }, settings))
+  const result = hookFire.runPrepared(hookFire.prepareHooks("turn.start", fields, { scope, budgetMs: 0, permissionMode: hookFire.modeOf(seat), crewmateType: "" }, settings))
   const shown = toolHooks.hookLines(result)
   const block = result.answer.block
   if (block != null) {
