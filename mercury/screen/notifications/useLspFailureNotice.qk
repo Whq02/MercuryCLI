@@ -4,6 +4,10 @@ const NOTIFICATION_TIMEOUT_MS = 8000
 let nextPollAt = 0
 let serverTold: Map<string, string> = new Map()
 
+door function untilPoll(now: int): int {
+  return nextPollAt == 0 ? POLL_INTERVAL_MS : max(1, nextPollAt - now)
+}
+
 door function pollDue(now: int): bool {
   if (nextPollAt == 0) {
     nextPollAt = now + POLL_INTERVAL_MS

@@ -25,8 +25,18 @@ door function currentDaemonStartWait(): DaemonStartWaitStatus | null {
   return currentWait
 }
 
+let waitWatchers: int[] = []
+
 door function publishWait(next: DaemonStartWaitStatus | null) {
   currentWait = next
+  for (const ticket of waitWatchers) {
+    jobs.wake(ticket)
+  }
+  waitWatchers = []
+}
+
+door function wakeOnWait(ticket: int) {
+  waitWatchers.push(ticket)
 }
 
 door function beginEnsuring(): bool {
