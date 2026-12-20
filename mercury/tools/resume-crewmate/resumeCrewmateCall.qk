@@ -69,7 +69,7 @@ function leasesAsked(input: json.Value): string[] | null {
   return asked
 }
 
-function recordedSeat(record: string, to: string): crew.SeatMeta | null uses files {
+function recordedSeat(record: string, to: string): crew.SeatMeta | null uses files, clock {
   let found: crew.SeatMeta | null = null
   for (const meta of crew.seatMetas(record)) {
     if (meta.name == to || meta.agentId == to || meta.name.toLowerCase() == to.toLowerCase()) {

@@ -692,7 +692,7 @@ door function readyOpening(version: int, view: chat.RootWindow) {
   }
 }
 
-function openingHistory(record: string): transcriptReader.Past uses files {
+function openingHistory(record: string): transcriptReader.Past uses files, clock {
   const head = historyParts.historyHead(record)
   const span = sessionStoragePortable.LITE_READ_BUF_SIZE
   if (head.end - head.start > span) {

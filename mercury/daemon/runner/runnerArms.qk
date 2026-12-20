@@ -208,7 +208,7 @@ function stopAgent(params: json.Value): json.Value uses files, shell, screen, ne
   return { kind: "map", map: { receipt: jsonvalue.text("applied"), kind: jsonvalue.text(receipt.kind), status: jsonvalue.text(receipt.status) } }
 }
 
-function compactAgent(params: json.Value): json.Value uses files fails wireErrors.RpcError {
+function compactAgent(params: json.Value): json.Value uses files, clock fails wireErrors.RpcError {
   if (!(params is wireMethods.AgentParams)) {
     const refusal = wireErrors.invalidParams("agent/compact", { kind: "list", list: [] })
     fail refusal

@@ -494,7 +494,7 @@ function settlingEffort(session: string, level: string, standing: string, before
   return 0
 }
 
-function history(chatting: chat.Chatting): dialog.Turn[] uses files, shell {
+function history(chatting: chat.Chatting): dialog.Turn[] uses files, shell, clock {
   return focusedConnector.hasFocusedSession() ? focusedConnector.records() : transcriptReader.history(chatting.kept.record)
 }
 
