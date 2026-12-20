@@ -695,6 +695,7 @@ const ENV_FILES = regex.compile("(?:^|[\\s;&|(])(?:export\\s+)?ENV=(\"[^\"]*\"|'
 const QUOTED_WHOLE = regex.compile("^([\"'])([\\s\\S]*)\\1\$", "")
 const CODE_OPTION = regex.compile("^(?:-[A-Za-z]{0,2}c|-e|-ex|--?(?:command|Command|cmd|eval|exec|execute|run)|/[cCkK])\$", "")
 const CODE_ASSIGNED = regex.compile("^--?(?:command|Command|cmd|eval|exec|execute|run)=", "")
+const RUNS_ITS_ARGUMENTS = ["ssh", "sshpass", "mosh", "tmux", "screen", "sqlite3"]
 
 type DenyRuleReachPorts = {
   judge: (command: string, cwd: string, budget: ReachBudget) => DenyRuleReach uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied,
@@ -1250,7 +1251,7 @@ function printedDenial(reach: Reach, question: gitPrintedNames.GitPatchQuestion,
 }
 
 function takesCode(base: string, option: string, word: string): bool {
-  return regex.test(CODE_ASSIGNED, word) || regex.test(CODE_OPTION, option) || wardsRefusals.inlineCodeOption(base, option)
+  return RUNS_ITS_ARGUMENTS.includes(base) || regex.test(CODE_ASSIGNED, word) || regex.test(CODE_OPTION, option) || wardsRefusals.inlineCodeOption(base, option)
 }
 
 function onDisk(written: string, stand: commandViews.Stand): bool uses files, shell {
