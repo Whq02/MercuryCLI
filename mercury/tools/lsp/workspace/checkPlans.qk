@@ -72,14 +72,14 @@ function pyright(cwd: string): ProjectCheck uses files, shell {
       return { cwd, source: "pyright", argv: [...prefix, program, "./node_modules/pyright/index.js", "--outputjson"], packs: ["node"] }
     }
     const probe = pyrightLane.probeBuiltinPyright(cwd)
-    if (probe.available && probe.source != "path") {
+    if (probe.available) {
       const entry = paths.join(style, paths.dirname(style, probe.entry), "index.js")
       if (probe.source == "bundled" || exists(entry)) {
         return { cwd, source: "pyright", argv: [...prefix, program, entry, "--outputjson"], packs: probe.source == "bundled" ? ["node", "pyright"] : ["node"] }
       }
     }
   }
-  return { cwd, source: "pyright", argv: ["pyright", "--outputjson"], missing: which.whichSync("pyright") == null ? ideWorkspaceWords.CHECK_NO_PYRIGHT : null }
+  return { cwd, source: "pyright", argv: [], missing: ideWorkspaceWords.CHECK_NO_PYRIGHT }
 }
 
 function goModules(cwd: string, work: bool, recursive: bool, mut scope: workspaceScope.ReadScope, mut skipped: ideResult.Note[]): string[] uses files, shell, random fails workspaceFiles.WorkspaceRead {
