@@ -118,7 +118,7 @@ function acceptInputRow(row: json.Value): json.Value uses files, shell, screen, 
       if (runnerPorts.seen(id)) {
         return accepted(false)
       }
-      const directive = mission.setActiveMission(sessionId, goal, now, target, live.selector)
+      const directive = mission.setActiveMission(sessionId, goal, now, live.selector)
       return accepted(runnerPorts.enqueueNotice({ id, kind: "notification", notices: [systemNotice.reminder(directive)], parts: [{ kind: "text", id: "", text: directive, meta: true }], priority, at: now }))
     }
     return acceptWords(row, operatorInput.row(text, "prompt"), parts, now)
