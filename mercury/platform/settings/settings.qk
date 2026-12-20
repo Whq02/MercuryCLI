@@ -10,6 +10,7 @@ type Stamp = { path: string, seen: string }
 let mergedCache: Parsed | null = null
 let mergedStamps: Stamp[] = []
 let watcherTrusted = false
+let cacheGeneration = 0
 cache(32) let parsedFiles: Map<string, Parsed> = new Map()
 let held = false
 cache(32) let heldFiles: Map<string, Parsed> = new Map()
@@ -389,7 +390,12 @@ door function trustedMerged(): Parsed | null {
   return watcherTrusted ? mergedCache : null
 }
 
+door function watchedGeneration(): int {
+  return watcherTrusted ? cacheGeneration : -1
+}
+
 door function resetSettingsCache() {
+  cacheGeneration += 1
   mergedCache = null
   mergedStamps = []
   parsedFiles = new Map()
