@@ -77,6 +77,18 @@ function accepted(ok: bool): json.Value {
   return { kind: "map", map: { accepted: { kind: "bool", bool: false }, reason: { kind: "string", string: "duplicate" } } }
 }
 
+function shownBlocks(parts: dialog.Part[]): messageQueueTypes.QueueBlock[] {
+  let blocks: messageQueueTypes.QueueBlock[] = []
+  for (const part of parts) {
+    if (part.kind == "text") {
+      blocks.push({ type: "text", text: part.text })
+    } else if (part.kind == "image") {
+      blocks.push({ type: "image", media_type: part.media })
+    }
+  }
+  return blocks
+}
+
 function acceptWords(row: json.Value, input: operatorInput.Input, parts: dialog.Part[], now: int): json.Value uses files, screen, shell, clock, random {
   const id = wirecore.text(row, "id")
   if (!runnerPorts.fresh(id)) return accepted(false)
@@ -84,7 +96,8 @@ function acceptWords(row: json.Value, input: operatorInput.Input, parts: dialog.
   const when = restartCarry.sentTime(wirecore.text(row, "sent_at"))
   const origin = wirecore.text(wirecore.at(row, "origin"), "kind")
   const local = input.mode == "bash" || input.text.trim().startsWith("/")
-  commandQueue.enqueue({ value: input, schema: wirecore.at(row, "schema"), priority: priority == "now" || priority == "later" ? priority : "next", uuid: id == "" ? uuid.randomUUID() : id, sentAt: when ?? now, origin: origin == "" ? null : origin, localCommand: local, pastedContents: pastedImages(parts) }, now)
+  const content = wirecore.at(row, "content")
+  commandQueue.enqueue({ value: input, schema: wirecore.at(row, "schema"), priority: priority == "now" || priority == "later" ? priority : "next", uuid: id == "" ? uuid.randomUUID() : id, sentAt: when ?? now, origin: origin == "" ? null : origin, localCommand: local, pastedContents: pastedImages(parts), blocks: content != null && content.kind == "list" ? shownBlocks(parts) : null }, now)
   turnDriver.queueRows()
   turnDriver.wordsArrived()
   if (!local && runnerPorts.state().inFlight && priority != "later" && !commandQueue.queuedWordsWaitForTurnEnd()) {

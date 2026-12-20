@@ -522,6 +522,10 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       if (content != null) {
         fields.set("content", content)
       }
+      const blocks = note.blocks
+      if (blocks != null) {
+        fields.set("blocks", json.parse(json.stringify(blocks)))
+      }
       const commandUuid = note.commandUuid
       if (commandUuid != null) {
         fields.set("commandUuid", commandUuid)
@@ -873,6 +877,10 @@ function queueNote(queueOp: messageQueueTypes.QueueOperationMessage): string {
   const content = queueOp.content
   if (content != null) {
     text("content", content, out)
+  }
+  const blocks = queueOp.blocks
+  if (blocks != null) {
+    out.push(`,"blocks":${json.stringify(blocks)}`)
   }
   const commandUuid = queueOp.commandUuid
   if (commandUuid != null) {
