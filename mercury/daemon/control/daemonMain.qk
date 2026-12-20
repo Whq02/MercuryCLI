@@ -53,7 +53,7 @@ function daemonMain(args: string[]): int uses files, shell, screen, network, clo
 function leaves(code: int): int uses screen, clock {
   const word = daemonRunState.asked()
   const step = daemonRunState.isReady() ? "" : `, at the boot step ${daemonRunState.bootStepNow()}`
-  daemonLogStamp.say(`[daemon] leaves with ${code}: ${word != "" ? word : `no road said why${step}`}`)
+  daemonLogStamp.say(`[daemon] leaves with ${code}: ${word != "" ? `${word} (${daemonRunState.askedWhere()})` : `no road said why${step}`}`)
   return code
 }
 
@@ -162,7 +162,7 @@ function waitForFiles(mut wait: BootWait, home: string, where: string): bool use
   const missing = daemonHome.observe(home) == "absent"
   if (missing && wait.missing && wait.where == where) {
     daemonLogStamp.say(`[daemon] home-gone: the daemon directory ${home} is gone, noticed at ${where}`)
-    daemonRunState.askToLeave(`home-gone: the daemon directory ${home} is gone, noticed at ${where}`)
+    daemonRunState.askToLeave(`home-gone: the daemon directory ${home} is gone, noticed at ${where}`, shell.here())
     return false
   }
   if (wait.where != where) {
@@ -173,7 +173,7 @@ function waitForFiles(mut wait: BootWait, home: string, where: string): bool use
   clock.sleep(HOME_BEAT_MS)
   const signal = shell.asked()
   if (signal != null) {
-    daemonRunState.askToLeave(`SIG${signal}, while it waited for ${where}`)
+    daemonRunState.askToLeave(`SIG${signal}, while it waited for ${where}`, shell.here())
   }
   return signal == null
 }
@@ -246,7 +246,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
     }
     if (decision.road == "stand-down") {
       daemonLogStamp.say(`[daemon] ${stamp}: ${decision.why} \u{2014} standing down`)
-      daemonRunState.askToLeave(`stand-down: ${decision.why}`)
+      daemonRunState.askToLeave(`stand-down: ${decision.why}`, shell.here())
       return 0
     }
     if (decision.road == "handover") {
@@ -260,7 +260,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
       continue
     }
     daemonLogStamp.say(`[daemon] ${stamp}: ${decision.road == "wait-lock" ? `after ${SUCCESSOR_LOCK_WAIT_MS / 1000}s: ${waitingFor}` : decision.why} (${home}) \u{2014} refusing to start so the live one is not clobbered \u{b7} ${freeThePlaneWords()}`)
-    daemonRunState.askToLeave(`refused to start: ${decision.road == "wait-lock" ? waitingFor : decision.why}`)
+    daemonRunState.askToLeave(`refused to start: ${decision.road == "wait-lock" ? waitingFor : decision.why}`, shell.here())
     return 1
   }
   if (lock != null) {
@@ -354,14 +354,14 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   while (true) {
     const signal = shell.asked()
     if (signal != null) {
-      daemonRunState.askToLeave(`SIG${signal}`)
+      daemonRunState.askToLeave(`SIG${signal}`, shell.here())
     }
     const checkAt = clock.now()
     const refused = daemonHome.takeRefusal()
     if (checkAt >= nextHome || (refused != "" && previous == "present")) {
       const checked = daemonHome.beat(home)
       if (checked == "absent" && previous == "absent") {
-        daemonRunState.askToLeave(`home-gone: the daemon directory ${home} is gone, noticed at the daemon's beat; the world ended and nothing more is written`)
+        daemonRunState.askToLeave(`home-gone: the daemon directory ${home} is gone, noticed at the daemon's beat; the world ended and nothing more is written`, shell.here())
       }
       if (checked == "refused" && deniedAt == 0) {
         deniedAt = checkAt
@@ -439,7 +439,7 @@ function persistDaemonRecord(): bool uses files, shell {
 function giveHomeBack(why: string): int uses files, shell, screen, clock {
   const lock = daemonRunState.lockHeld()
   daemonLogStamp.say(`[daemon] \u{25b2} control layer FAILED to start at "${daemonRunState.bootStepNow()}": ${why}`)
-  daemonRunState.askToLeave(`the control layer failed to start at "${daemonRunState.bootStepNow()}"`)
+  daemonRunState.askToLeave(`the control layer failed to start at "${daemonRunState.bootStepNow()}"`, shell.here())
   daemonHome.removed(controlSocket.controlKeyPath())
   if (lock != null) {
     files.unlock(lock)

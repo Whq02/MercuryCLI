@@ -247,6 +247,7 @@ function direct(): string[] {
     "0 files.lockRange(string, int, int, bool): int raise rt_files.locking call rt_fileops.lockRange",
     "0 files.unlockRange(int): void call rt_fileops.unlock",
     "0 shell.asked(): string|null call rt_heldprocess.asked",
+    "0 shell.here(): string call rt_heldprocess.here",
     "0 shell.setenv(string, string|null): void call rt_args.set",
     "0 shell.secrets(): string[] call rt_os.kept",
     "0 system.callback(function): int",

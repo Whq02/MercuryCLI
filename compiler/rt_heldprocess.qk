@@ -457,6 +457,10 @@ function asked(h: block): int {
   return number == 15 ? literal("TERM") : number == 2 ? literal("INT") : number == 1 ? literal("HUP") : number == 21 ? literal("BREAK") : 0
 }
 
+function here(h: block): int {
+  return rt_fault.place(h, 0, rt_fault.sp())
+}
+
 function detach(h: block, command: text, options: block): int {
   const vars = load(options + 16)
   const size = load(command + layout.LENGTH)

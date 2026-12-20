@@ -148,9 +148,9 @@ door function settleLater(claimed: Claimed): int uses files, shell, screen, netw
   return jobs.kept(spawn settle(claimed))
 }
 
-function endAsColdRunnerWould(message: string) uses screen {
+function endAsColdRunnerWould(message: string) uses screen, shell {
   screen.error(message)
-  runnerPorts.endWith(1)
+  runnerPorts.endWith(1, shell.here())
 }
 
 function readHistory(record: string): transcriptReader.Past uses files, shell, screen, clock {
