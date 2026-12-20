@@ -36,7 +36,7 @@ function port(text: string): int {
   return value > 65535 ? 0 : value
 }
 
-function endpoint(args: string[]): route.Target | null {
+function endpoint(args: string[]): route.Target | null uses shell {
   if (args[0] == "chat") {
     return route.pick(callModelRouter.named(args[2]))
   }

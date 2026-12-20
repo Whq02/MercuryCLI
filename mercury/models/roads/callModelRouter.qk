@@ -6,7 +6,7 @@ function declaredRouteOf(model: string): route.Target | null {
   return route.pick(engineModel.parseUserSpecifiedModel(model))
 }
 
-function named(model: string): string {
+function named(model: string): string uses shell {
   const matched = modelNameRoad.matchReachableModelName(model, "pass")
   return matched != null && (matched.kind == "exact" || matched.kind == "match") ? matched.id : model
 }

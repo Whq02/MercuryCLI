@@ -12,13 +12,18 @@ function reachableModelEntries(): modelNameMatcher.ModelNameEntry[] {
   return entries
 }
 
-function entriesOnRoadOf(typed: string): modelNameMatcher.ModelNameEntry[] {
-  const road = route.pick(typed)
+function routeOf(id: string): string uses shell {
+  const recognition = idSpaces.recognizeModelId(id)
+  return recognition.kind == "declared" ? recognition.route : ""
+}
+
+function entriesOnRoadOf(typed: string): modelNameMatcher.ModelNameEntry[] uses shell {
+  const road = routeOf(typed)
   const entries = reachableModelEntries()
-  if (road == null) {
+  if (road == "") {
     return entries
   }
-  return entries.filter(entry => (route.pick(entry.id)?.family ?? "") == road.family)
+  return entries.filter(entry => routeOf(entry.id) == road)
 }
 
 function isIdShapedModelWord(word: string): bool {
@@ -34,7 +39,7 @@ function isIdShapedModelWord(word: string): bool {
   return lowered.includes("-") || lowered.includes(".") || lowered.includes("/")
 }
 
-function matchReachableModelName(typed: string, unlistedIds: "ask" | "pass"): modelNameMatcher.ModelNameMatch | null {
+function matchReachableModelName(typed: string, unlistedIds: "ask" | "pass"): modelNameMatcher.ModelNameMatch | null uses shell {
   const lowered = typed.trim().toLowerCase()
   if (lowered == "" || modelAliases.isModelAlias(lowered) || modelFamilies.isModelFamilyWord(lowered) || CLASS_WORDS.includes(lowered)) {
     return null
