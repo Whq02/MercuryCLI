@@ -159,6 +159,48 @@ function stepRow(scope: RowScope, messageId: string, model: string, stopReason: 
   return scoped(scope, fields)
 }
 
+type TurnUsage = { models: json.Value, usage: dialog.Usage, costUsd: float | null }
+
+function modelUsageRows(start: ledgerMark.LedgerMark, reasoning: int): TurnUsage {
+  const current = ledgerMark.ledgerMark()
+  let models: Map<string, json.Value> = new Map()
+  let usage: dialog.Usage = { fresh: 0, output: 0, cached: 0, written: 0, reasoning, total: 0 }
+  let cost = 0.0
+  let priced = false
+  let unknown = false
+  for (const name of current.models.keys()) {
+    const row = ledgerMark.usageSince(current.models[name], start.models.get(name))
+    if (row == null) {
+      continue
+    }
+    const read = row.cacheReadInputTokens
+    const written = row.cacheCreationInputTokens
+    const input = row.inputTokens + read + written
+    usage.fresh += row.inputTokens
+    usage.cached += read
+    usage.written += written
+    usage.output += row.outputTokens
+    usage.total += input + row.outputTokens
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("input_tokens", jsonvalue.number(input))
+    fields.set("cached_input_tokens", jsonvalue.number(read))
+    fields.set("cache_write_input_tokens", jsonvalue.number(written))
+    fields.set("output_tokens", jsonvalue.number(row.outputTokens))
+    fields.set("web_searches", jsonvalue.number(row.webSearchRequests))
+    const signed = current.signIn.get(name)
+    const subscriber = signed != null && routeLaw.declaredRouteOf(name) == "anthropic" && ledgerMark.usageSince(signed, start.signIn.get(name)) != null
+    if ((current.unpriced.get(name) ?? 0) > (start.unpriced.get(name) ?? 0) || subscriber) {
+      unknown = true
+    } else {
+      priced = true
+      fields.set("cost_usd", sessionCost.amount(row.costUSD))
+    }
+    if (!subscriber) cost += row.costUSD
+    models.set(name, { kind: "map", map: fields })
+  }
+  return { models: { kind: "map", map: models }, usage, costUsd: !unknown || priced || cost > 0.0 ? cost : null }
+}
+
 function outcomeRow(scope: RowScope, facts: OutcomeFacts): json.Value {
   let fields: Map<string, json.Value> = new Map()
   fields.set("type", jsonvalue.text("outcome"))
