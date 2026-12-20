@@ -87,7 +87,13 @@ function readTranscript(file: string, from: int, budgetBytes: int): TranscriptRe
   let records: StoredRecord[] = []
   let next = start
   while (next < end) {
-    const piece = historyParts.historyRange(head, next, min(end, next + budgetBytes + 65536))
+    let reach = min(end, next + budgetBytes + 65536)
+    let piece = historyParts.historyRange(head, next, reach)
+    while (reach < end && piece.indexOf("\n") < 0) {
+      const more = min(end, reach + budgetBytes + 65536)
+      piece += historyParts.historyRange(head, reach, more)
+      reach = more
+    }
     let at = 0
     let advanced = false
     while (at < piece.length) {
