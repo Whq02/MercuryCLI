@@ -86,7 +86,7 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
       if (live.inputClosed && live.queue.length == 0 && crew.names().length == 0) {
         idleRefresh.cancel()
         structuredIO.flush(p)
-        return 0
+        return live.wire && !runnerRows.completed() ? 1 : 0
       }
       clock.sleep(IDLE_NAP)
       continue

@@ -2,6 +2,13 @@ const MERCURY_VERSION = "1.1.9"
 
 const PACKAGE_URL = carried(".mercury/package-url")
 
-function binaryName(): string {
-  return "quicksilver"
+let invoked = ""
+
+door function startedAs(program: string, windows: bool) {
+  const name = paths.basename(windows ? "windows" : "posix", program)
+  invoked = windows && name.toLowerCase().endsWith(".exe") ? name.slice(0, name.length - 4) : name
+}
+
+door function binaryName(): string {
+  return invoked
 }
