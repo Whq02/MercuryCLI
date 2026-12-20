@@ -185,4 +185,5 @@ door function encode(m: tensor.Model, s: speechnet.State, mel: int, offset: int)
   convolve(m, input, s.block, matrix, "encoder.conv1", 2 * m.frames, 80, 1)
   convolve(m, s.block, s.enc, matrix, "encoder.conv2", m.frames, m.dim, 2)
   speechnet.encode(m, s)
+  metalDecoder.wrote("cpu")
 }
