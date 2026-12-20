@@ -775,6 +775,7 @@ function recall(h: int, state: int): int {
 }
 
 function attend(h: int, journal: int) {
+  if (load(h + rt_heap.HANDOFF) != 0) rt_heap.trimIdle(h)
   if (load(h + JOURNAL) != journal) {
     rt_journal.spilled(h)
     store(h + JOURNAL, journal)

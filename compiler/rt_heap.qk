@@ -14,7 +14,8 @@ const CARVE_END = layout.SITE + 16
 const CARVE_HOME = layout.SITE + 24
 const RESTING_SMALL = layout.SITE + 32
 const RESTING_LARGE = layout.SITE + 40
-const START = layout.SITE + 48
+const HANDOFF = layout.SITE + 56
+const START = HANDOFF + 8
 const CARVED = 0x400000
 const NEXT_SMALL = 0
 const NEXT_LARGE = 8
@@ -70,6 +71,11 @@ function begin(): int {
 }
 
 function alloc(h: int, size: int): int {
+  if (load(h + HANDOFF) != 0) trimIdle(h)
+  return clearedBlock(h, size)
+}
+
+function clearedBlock(h: int, size: int): int {
   const total = (size + 15) & -8
   if ((size - 1 | total | (SMALL - total)) >= 0) {
     const bin = load(h + layout.SHELF) + total
@@ -93,6 +99,7 @@ function alloc(h: int, size: int): int {
 }
 
 function spare(h: int, size: int): int {
+  if (load(h + HANDOFF) != 0) trimIdle(h)
   const total = (size + 15) & -8
   if ((size - 1 | total | (SMALL - total)) < 0) {
     return grow(h, size, 0)
@@ -103,7 +110,7 @@ function spare(h: int, size: int): int {
     if (load(h + layout.COUNTED) == MANAGED && load(h + layout.ROOM) == 0 && load(h + layout.NEXT) + total > load(h + layout.LIMIT)) {
       return takeSpan(h, total, h + SPANS + total, 0)
     }
-    return alloc(h, size)
+    return clearedBlock(h, size)
   }
   store(bin, load(block))
   store(h + layout.REUSED, load(h + layout.REUSED) + total)
@@ -282,7 +289,7 @@ function rest(h: int): int {
 }
 
 function pending(h: int): int {
-  return load(h + EMPTY_REGIONS) != 0 || load(h + EMPTY_SMALL) != 0 || load(h + EMPTY_LARGE) != 0 ? 1 : 0
+  return load(h + HANDOFF) != 0 || load(h + EMPTY_REGIONS) != 0 || load(h + EMPTY_SMALL) != 0 || load(h + EMPTY_LARGE) != 0 ? 1 : 0
 }
 
 function retire(h: int, first: int, last: int) {
@@ -290,8 +297,18 @@ function retire(h: int, first: int, last: int) {
   store(h + EMPTY_REGIONS, first)
 }
 
+function handoff(h: int, base: int, size: int) {
+  const tail = load(h + HANDOFF)
+  store(base + REGION_SIZE, size)
+  store(base + REGION_HIGH, base + size)
+  store(base + LINK, tail == 0 ? base : load(tail + LINK))
+  if (tail != 0) store(tail + LINK, base)
+  store(h + HANDOFF, base)
+}
+
 function trimIdle(h: int): int {
-  const base = load(h + EMPTY_REGIONS)
+  const tail = load(h + HANDOFF)
+  const base = tail == 0 ? load(h + EMPTY_REGIONS) : load(tail + LINK)
   if (base == 0) return rest(h)
   const next = load(base + LINK)
   const size = load(base + REGION_SIZE)
@@ -306,7 +323,13 @@ function trimIdle(h: int): int {
     }
   }
   if (rt_os.unreserve(base, size) != 0) return 0
-  store(h + EMPTY_REGIONS, next)
+  if (tail == 0) {
+    store(h + EMPTY_REGIONS, next)
+  } else if (base == tail) {
+    store(h + HANDOFF, 0)
+  } else {
+    store(tail + LINK, next)
+  }
   store(h + layout.HELD, load(h + layout.HELD) - size)
   return pending(h)
 }
@@ -378,10 +401,8 @@ function file(h: int, ptr: int): int {
   store(h + layout.FREED, load(h + layout.FREED) + total)
   if (born == MAPPED) {
     const base = ptr - 8
-    if (total > SLAB && load(h + rt_job.STATE) != 0) {
-      store(base + REGION_SIZE, total)
-      store(base + REGION_HIGH, base + total)
-      retire(h, base, base)
+    if (total > REGION && load(h + rt_job.STATE) != 0) {
+      handoff(h, base, total)
       return 0
     }
     if (rt_os.unreserve(base, total) == 0) {
