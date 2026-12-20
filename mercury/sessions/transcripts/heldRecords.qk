@@ -1,0 +1,23 @@
+growing with messages let held: Map<string, string> = new Map()
+
+door function heldText(record: string): string | null {
+  return held.get(record)
+}
+
+door function hold(record: string, text: string) {
+  held.set(record, text)
+}
+
+function textOf(record: string): string uses files {
+  const kept = heldText(record)
+  if (kept != null) return kept
+  const disk = files.notesFrom(record, 0) catch {
+    return ""
+  }
+  hold(record, disk.text)
+  return disk.text
+}
+
+function append(record: string, rows: string[]) uses files {
+  hold(record, textOf(record) + rows.map(row => `${row}\n`).join(""))
+}
