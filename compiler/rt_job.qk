@@ -40,6 +40,7 @@ const EMPTY_TICK = STDERR + 16
 const SIMULATION = EMPTY_TICK + 8
 const FILES = SIMULATION + 8
 const RESCUE = FILES + 8
+const KEYS = RESCUE + 8
 const RESCUE_BYTES = 0x4000
 const INSIDE = 0x100000000
 
@@ -300,7 +301,8 @@ function begin(h: int, args: int, program: int, code: int, words: int, namedRoot
   if (simulate || namedRoots == 0 || first != 0 && rt_text.alike(first, literal("--record")) != 0) {
     input = rt_journal.begin(h, args, program, simulate)
   }
-  const state = rt_heap.alloc(h, RESCUE + 8)
+  const state = rt_heap.alloc(h, KEYS + 8)
+  store(state + KEYS, 0)
   store(state + SIMULATION, simulate ? 1 : 0)
   store(state + EMPTY_TICK, -1)
   store(h + STATE, state)
@@ -654,6 +656,8 @@ function next(h: int): int {
         store(state + EMPTY_TICK, tick)
         rouse(h, state)
       }
+    } else if (keyed(h, state)) {
+      rouse(h, state)
     }
   }
   let task = pick(state)
@@ -881,6 +885,21 @@ function pollGroup(h: int, first: int, count: int): int {
     task = load(task + NEXT)
   }
   return rt_os.readyGroup(h, group, used, used, 0) ? group : rt_heap.freed(h, group, 0)
+}
+
+function keyed(h: int, state: int): bool {
+  if (load(state + KEYS) == 0) {
+    return false
+  }
+  let task = load(state + PARKED)
+  while (task != 0) {
+    const record = load(task + PARK)
+    if (load(record + KIND) == INPUT && !reads(task)) {
+      return rt_screen.inputReady(h, record + SCRATCH, load(record + HANDLE), 0)
+    }
+    task = load(task + NEXT)
+  }
+  return false
 }
 
 function rouse(h: int, state: int): int {
@@ -1459,6 +1478,9 @@ function park(h: int, state: int, kind: int, handle: int, limit: int, operation:
   }
   store(record + KIND, kind)
   store(record + HANDLE, handle)
+  if (kind == INPUT && (operation & layout.OPERATION) != LINE) {
+    store(state + KEYS, 1)
+  }
   store(record + END, limit < layout.NO_DEADLINE ? rt_clock.deadline(h, limit) : NEVER)
   store(record + CALL, operation)
   store(record + FIRST, a)
