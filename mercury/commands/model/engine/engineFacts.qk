@@ -294,7 +294,7 @@ function feedPulled(label: string, bytes: int): string {
 }
 
 function feedStopped(name: string): string {
-  return `\u{25cc} ${localEngineIdentity.ENGINE_WORDS} stopped ${name}${itemGap.GAP}/model serves it again`
+  return `\u{2810} ${localEngineIdentity.ENGINE_WORDS} stopped ${name}${itemGap.GAP}/model serves it again`
 }
 
 function feedRefused(name: string, window: int, refusal: localEngineRefusal.EngineRefusal): string {

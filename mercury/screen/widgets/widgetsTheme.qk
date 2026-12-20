@@ -20,31 +20,31 @@ function roleColor(t: mercuryTokens.Tokens, role: StateRole): int {
 function stateStyleOf(t: mercuryTokens.Tokens, state: cockpitTypes.SnapshotState): StateStyle {
   switch (state) {
     case "live":
-      return { glyph: "\u{25cf}", color: roleColor(t, "success"), label: "live" }
+      return { glyph: glyphs.STATE.done, color: roleColor(t, "success"), label: "live" }
     case "ready":
-      return { glyph: "\u{25cf}", color: roleColor(t, "success"), label: "ready" }
+      return { glyph: glyphs.STATE.done, color: roleColor(t, "success"), label: "ready" }
     case "starting":
-      return { glyph: "\u{25d0}", color: roleColor(t, "warning"), label: "starting" }
+      return { glyph: glyphs.STATE.working, color: roleColor(t, "warning"), label: "starting" }
     case "configured":
-      return { glyph: "\u{25cc}", color: roleColor(t, "textSecondary"), label: "configured" }
+      return { glyph: glyphs.STATE.unknown, color: roleColor(t, "textSecondary"), label: "configured" }
     case "degraded":
-      return { glyph: "\u{25d1}", color: roleColor(t, "warning"), label: "degraded" }
+      return { glyph: glyphs.STATE.partial, color: roleColor(t, "warning"), label: "degraded" }
     case "stale":
-      return { glyph: "\u{21bb}", color: roleColor(t, "warning"), label: "stale" }
+      return { glyph: glyphs.STATE.stalled, color: roleColor(t, "warning"), label: "stale" }
     case "off":
-      return { glyph: "\u{25cb}", color: roleColor(t, "textMuted"), label: "off" }
+      return { glyph: glyphs.STATE.queued, color: roleColor(t, "textMuted"), label: "off" }
     case "disabled":
-      return { glyph: "\u{25cb}", color: roleColor(t, "textMuted"), label: "disabled" }
+      return { glyph: glyphs.STATE.stopped, color: roleColor(t, "textMuted"), label: "disabled" }
     case "gated":
-      return { glyph: "\u{29bf}", color: roleColor(t, "warning"), label: "gated" }
+      return { glyph: glyphs.STATE.held, color: roleColor(t, "warning"), label: "gated" }
     case "unavailable":
       return { glyph: "\u{2014}", color: roleColor(t, "textMuted"), label: "unavailable" }
     case "blocked":
-      return { glyph: "\u{25c9}", color: roleColor(t, "failure"), label: "blocked" }
+      return { glyph: glyphs.STATE.held, color: roleColor(t, "failure"), label: "blocked" }
     case "failed":
-      return { glyph: "\u{2715}", color: roleColor(t, "failure"), label: "failed" }
+      return { glyph: glyphs.STATE.failed, color: roleColor(t, "failure"), label: "failed" }
     case "excluded":
-      return { glyph: "\u{229d}", color: roleColor(t, "textMuted"), label: "excluded" }
+      return { glyph: glyphs.STATE.stopped, color: roleColor(t, "textMuted"), label: "excluded" }
     case "planned":
       return { glyph: "\u{25c7}", color: roleColor(t, "textSecondary"), label: "planned" }
   }

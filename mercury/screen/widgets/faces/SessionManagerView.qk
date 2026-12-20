@@ -38,9 +38,9 @@ function ownSessionStateWords(rec: concourseRecord.ConcourseWorkerRecordV1 | nul
   const parkedAt = rec == null ? null : rec.parkedAt
   if (rec != null && rec.endedAt == null && parkedAt != null) {
     const reason = (rec.parkReason ?? "").trim()
-    return { glyph: "\u{25cc}", state: reason != "" ? olderChats.sanitizeLabel(reason) : "parked", tail: `${itemGap.GAP}the next prompt resumes it${itemGap.GAP}browsing never closes it`, parked: true }
+    return { glyph: glyphs.STATE.parked, state: reason != "" ? olderChats.sanitizeLabel(reason) : "parked", tail: `${itemGap.GAP}the next prompt resumes it${itemGap.GAP}browsing never closes it`, parked: true }
   }
-  return { glyph: "\u{25cf}", state: "active", tail: `${itemGap.GAP}browsing never closes it${itemGap.GAP}switching pauses the current, state kept`, parked: false }
+  return { glyph: "\u{28ff}", state: "active", tail: `${itemGap.GAP}browsing never closes it${itemGap.GAP}switching pauses the current, state kept`, parked: false }
 }
 
 function ownSessionRecord(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell {
@@ -285,7 +285,7 @@ function listBody(s: State, columns: int, now: int, reducedMotion: bool, t: merc
     body.push(Spinner.Spinner(now, reducedMotion) + color.paint(" Loading sessions\u{2026}", mercuryPalette.SECOND))
   } else if (flat.length == 0) {
     const elsewhere = s.scope == "project" && view.elsewhereCount > 0
-    for (const line of widgetsComponents.EmptyStateWith("\u{29bf}", s.scope == "project" ? "No other sessions in this project" : "No other sessions anywhere", elsewhere ? `n starts a fresh session in-place${itemGap.GAP}${view.elsewhereCount} in other projects \u{2014} a shows them` : `n starts a fresh session in-place${itemGap.GAP}this is the only open session`, "idle", t)) {
+    for (const line of widgetsComponents.EmptyStateWith("\u{2812}", s.scope == "project" ? "No other sessions in this project" : "No other sessions anywhere", elsewhere ? `n starts a fresh session in-place${itemGap.GAP}${view.elsewhereCount} in other projects \u{2014} a shows them` : `n starts a fresh session in-place${itemGap.GAP}this is the only open session`, "idle", t)) {
       body.push(line)
     }
   } else {

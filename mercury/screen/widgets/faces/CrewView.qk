@@ -136,7 +136,7 @@ function CrewmateRow(facts: crewFacts.CrewmateFacts, boardSeat: boardStore.Seat 
   const pending = facts.status == "pending"
   const settled = crewFacts.crewSettled(facts)
   const tone = facts.running ? tokens.success : failed ? tokens.failure : stopped || paused ? tokens.warning : tokens.textMuted
-  const glyph = failed || stopped ? glyphs.GLYPH.failed : pending || paused ? glyphs.GLYPH.pending : facts.running ? glyphs.GLYPH.busy : glyphs.GLYPH.done
+  const glyph = pending ? glyphs.STATE.queued : facts.running && !paused ? glyphs.ORBIT[(now / liveGlyphs.WORK_TICK_MS) % glyphs.ORBIT.length] : glyphs.stateMark(facts.state)
   const nameColor = on ? tokens.textPrimary : settled ? tokens.textMuted : tokens.textSecondary
   const wait = crewFacts.crewWaitLine(facts)
   const unread = crewFacts.crewUnreadLabel(facts)

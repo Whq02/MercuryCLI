@@ -33,7 +33,7 @@ function GroundPicker(rows: GroundRow[], sel: int, currentGround: string, width:
     const isCurrent = r.dir == currentGround
     const zone = `ground-row:${i}`
     const ink = isCurrent ? t.success : selected || hover == zone ? t.textPrimary : t.textSecondary
-    const name = `${isCurrent ? "\u{25cf} " : "  "}${r.base}`
+    const name = `${isCurrent ? "\u{28ff} " : "  "}${r.base}`
     const line = (selected ? color.bold(name, ink) : color.paint(name, ink)) + color.paint(`${r.isBoot ? `${itemGap.GAP}boot folder` : ""}${itemGap.GAP}${r.dir}`, t.textMuted)
     body.push(InteractiveRow.InteractiveRow([line], inner, { ...InteractiveRow.row(selected, false), renders: true }, zone, t)[0])
   }

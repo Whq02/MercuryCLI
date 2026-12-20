@@ -274,7 +274,7 @@ function bodyLines(entry: extensionRoster.RosterEntry, health: extensionHealth.H
     const on = entry.switchedOn && switchOn(entry, line.kind)
     const tail = color.paint(`${on ? "on " : "off"} ${record != null ? letterOf(line.kind) : " "}`, t.textMuted)
     const room = max(1, inner - 15 - 6)
-    out.push(color.paint(on ? "\u{25cf} " : "\u{25cb} ", on ? t.success : t.textMuted) + color.paint(line.kind.padEnd(13), t.textSecondary) + compositor.fit(wrap.clip(color.paint(line.what, t.textPrimary), room, "\u{2026}"), room) + " " + tail)
+    out.push(color.paint(on ? "\u{28ff} " : "\u{2824} ", on ? t.success : t.textMuted) + color.paint(line.kind.padEnd(13), t.textSecondary) + compositor.fit(wrap.clip(color.paint(line.what, t.textPrimary), room, "\u{2026}"), room) + " " + tail)
   }
   out.push("", sectionRule("needs", inner, t))
   if (facts.binaries != "") {

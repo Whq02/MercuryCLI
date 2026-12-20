@@ -106,7 +106,7 @@ function computeHealth(entry: extensionRoster.RosterEntry): HealthComputation us
 }
 
 function healthGlyph(outcome: string): string {
-  return outcome == "loads" ? "\u{25cf}" : outcome == "partial" ? "\u{25d1}" : "\u{2715}"
+  return outcome == "loads" ? "\u{28ff}" : outcome == "partial" ? "\u{28f6}" : "\u{2715}"
 }
 
 function healthWord(outcome: string): string {

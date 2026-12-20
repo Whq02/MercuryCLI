@@ -12,7 +12,7 @@ function FoldStatusRow(tok: mercuryTokens.Tokens, status: foldStatus.FoldStatus,
   let cells: string[] = []
   for (const cell of foldStatus.foldBarCells(status)) {
     if (cell == "pulse") {
-      cells.push(color.paint(glyphs.WORKING[(nowMs / Spinner.WORK_TICK_MS) % glyphs.WORKING.length], tok.textSecondary))
+      cells.push(color.paint(glyphs.ORBIT[(nowMs / Spinner.WORK_TICK_MS) % glyphs.ORBIT.length], tok.textSecondary))
     } else if (cell == "empty") {
       cells.push(color.paint(glyphs.GLYPH.barEmpty, tok.textMuted))
     } else {

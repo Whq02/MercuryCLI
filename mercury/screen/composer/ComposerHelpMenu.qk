@@ -10,7 +10,7 @@ function formatShortcut(shortcut: string): string {
   return shortcut.split("+").join(" + ")
 }
 
-const DECK_CHIPS = ["subs N/M caps on/total", "trace N", "\u{2715}N = killed by a gate", "mcp \u{2264}X risk ceiling", "saturn \u{2014} scheduler pulse", "\u{25cf} on", "\u{25cb} off", "\u{25d0} busy", "\u{25b2} warn", "\u{2715} killed"]
+const DECK_CHIPS = ["subs N/M caps on/total", "trace N", "\u{2715}N = killed by a gate", "mcp \u{2264}X risk ceiling", "saturn \u{2014} scheduler pulse", "\u{28ff} on", "\u{2824} off", "\u{280b} busy", "\u{25b2} warn", "\u{2715} killed"]
 
 function chipRows(chips: string[], width: int): string[] {
   let rows: string[] = []

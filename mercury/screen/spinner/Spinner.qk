@@ -140,7 +140,7 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
   const otps = !still && words.promise == "" && !reduced && (l.mode == "responding" || l.mode == "tool-input") ? l.rate : 0
   const frame = now / WORK_TICK_MS
   const cadence = message.split(itemGap.GAP)[0].replace("\u{2026}", "").trim()
-  const mark = still ? glyphs.GLYPH.spark : reduced ? "\u{25cf}" : glyphAt(frame, spinnerVerbs.isQuicksilverLine(cadence))
+  const mark = still ? glyphs.GLYPH.spark : reduced ? "\u{28ff}" : glyphAt(frame, spinnerVerbs.isQuicksilverLine(cadence))
   if (compact) {
     noteStacked(l.began, false)
     if (still) return [color.paint(glyphs.truncateToWidth(`${mark} ${message}`, columns), messageColor)]
@@ -208,7 +208,7 @@ function textActive(l: streamToScreen.Live): bool {
 function StreamingHoldRow(l: streamToScreen.Live, now: int, columns: int): string[] {
   const tok = useMercuryTokens.tokens()
   const words = liveCounterWords.liveCounterWords(l, now)
-  let row = color.paint(glyphs.WORKING[(now / (WORK_TICK_MS / 4)) % glyphs.WORKING.length], tok.textSecondary) + color.paint(` ${words.clock}`, tok.textMuted)
+  let row = color.paint(glyphs.ORBIT[(now / (WORK_TICK_MS / 4)) % glyphs.ORBIT.length], tok.textSecondary) + color.paint(` ${words.clock}`, tok.textMuted)
   if (words.count != "") {
     row += color.paint(`${itemGap.GAP}${words.count}`, tok.textMuted)
   }
@@ -223,5 +223,5 @@ function StreamingHoldRow(l: streamToScreen.Live, now: int, columns: int): strin
 }
 
 function Spinner(now: int, reducedMotion: bool): string {
-  return color.paint(`${reducedMotion ? "\u{25cf}" : glyphAt(now / WORK_TICK_MS, false)} `, mercuryPalette.CLAW)
+  return color.paint(`${reducedMotion ? "\u{28ff}" : glyphAt(now / WORK_TICK_MS, false)} `, mercuryPalette.CLAW)
 }

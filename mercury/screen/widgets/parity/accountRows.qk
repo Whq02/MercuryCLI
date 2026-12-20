@@ -27,7 +27,7 @@ function affordanceOf(slot: accountSlots.AccountSlot): string {
 }
 
 function renderAccountRow(row: BoardRow, selected: bool, identities: accountSlotsSignin.SlotIdentities, accent: int, credits: string | null, tailWidth: int): string[] {
-  let glyph = "\u{29bf}"
+  let glyph = "\u{2812}"
   let ink = mercuryPalette.AMBER
   let name = ""
   let kindLabel = "absent"
@@ -42,11 +42,11 @@ function renderAccountRow(row: BoardRow, selected: bool, identities: accountSlot
       kindLabel = slot.kindLabel
       if (slot.scope != null) {
         const state = accountSlotsSignin.slotSigninState(slot, identities)
-        glyph = state.basis == "excluded" ? "\u{2298}" : state.signedIn ? "\u{25cf}" : "\u{29bf}"
+        glyph = state.basis == "excluded" ? "\u{28c0}" : state.signedIn ? "\u{28ff}" : "\u{2812}"
         ink = state.basis == "excluded" ? mercuryPalette.FAINT : state.signedIn ? mercuryPalette.TEAL : mercuryPalette.AMBER
         tail = accountSlotsSignin.scopeSlotTail(state, identities.get(slot.id), slot)
       } else {
-        glyph = slot.active ? "\u{25cf}" : "\u{25cb}"
+        glyph = slot.active ? "\u{28ff}" : "\u{2824}"
         ink = slot.active ? mercuryPalette.TEAL : slot.envPinned ? mercuryPalette.SECOND : mercuryPalette.AMBER
         let parts: string[] = []
         for (const part of [slot.identity, slot.active && slot.kind != "oauth" ? "active source" : "", slot.stateNote ?? "", affordanceOf(slot)]) {

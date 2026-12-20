@@ -1150,7 +1150,7 @@ function detailItemsOf(core: Core, m: BootMenuData, r2: BootMenuEntry, textW: in
       for (const b of items) {
         const wrapped = wrapWords(b, textW - 2)
         for (let j = 0; j < wrapped.length; j += 1) {
-          rows2.push(fixed(" " + fa + (j == 0 ? "\u{25e6} " : "  ") + R + mid + wrapped[j] + R))
+          rows2.push(fixed(" " + fa + (j == 0 ? "\u{2802} " : "  ") + R + mid + wrapped[j] + R))
         }
       }
     }

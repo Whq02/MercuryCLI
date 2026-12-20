@@ -72,8 +72,8 @@ function presetLayerEntryOf(fact: PresetRowFact, armed: string | null): splashCo
 function presetLayerSummaryRows(saved: int, armed: string | null): splashCore.BootMenuSummaryRow[] {
   return [
     { key: "Saved", value: `${saved} preset${saved == 1 ? "" : "s"}`, tone: "" },
-    armed != null ? { key: "Armed", value: `\u{25cf} '${armed}' \u{2014} one session`, tone: "teal" } : { key: "Armed", value: "\u{2014} the menu\u{2019}s default", tone: "" },
-    { key: "Applies", value: "\u{25cf} the next session", tone: "teal" }
+    armed != null ? { key: "Armed", value: `\u{28ff} '${armed}' \u{2014} one session`, tone: "teal" } : { key: "Armed", value: "\u{2014} the menu\u{2019}s default", tone: "" },
+    { key: "Applies", value: "\u{28ff} the next session", tone: "teal" }
   ]
 }
 
@@ -95,7 +95,7 @@ function kitSummaryRows(counts: kitTypes.KitCounts): splashCore.BootMenuSummaryR
   return [
     { key: "MCPs", value: `${counts.mcp.on} on${itemGap.GAP}${counts.mcp.off} off`, tone: "" },
     { key: "Skills", value: `${counts.skill.on} on${itemGap.GAP}${counts.skill.invocable} invocable${itemGap.GAP}${counts.skill.off} off`, tone: "" },
-    { key: "Applies", value: "\u{25cf} the next session", tone: "teal" }
+    { key: "Applies", value: "\u{28ff} the next session", tone: "teal" }
   ]
 }
 
