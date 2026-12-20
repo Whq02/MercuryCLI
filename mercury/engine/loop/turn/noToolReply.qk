@@ -53,7 +53,7 @@ function continuationAdded(previous: string | null, next: string): bool {
 }
 
 function reasoningOnlyTurnOf(reply: dialog.Reply): ReasoningOnlyTurn | null {
-  let thought = false
+  let thought = reply.reasoningOnly == true
   for (const part of reply.parts) {
     if (part.kind == "thinking") {
       thought = true

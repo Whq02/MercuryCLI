@@ -233,6 +233,7 @@ type Event = {
 type ReplyPrice = { costUSD: float, unpriced: bool }
 
 type Reply = {
+  reasoningOnly?: bool,
   recoveryLine?: string,
   recoveryDetail?: string,
   parts: Part[],

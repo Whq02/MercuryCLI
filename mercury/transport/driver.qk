@@ -858,6 +858,13 @@ function deliver(mut s: Stream, p: Pull): dialog.Event[] uses clock, network, ra
       s.connectwire = wire
       return said
     case "ollamachat":
+      if (s.ollamachat.shape.capture) {
+        let local = s.ollamachat
+        let capture = local.shape
+        ollamachat.countChunk(capture, p.body)
+        local.shape = capture
+        s.ollamachat = local
+      }
       let lines = s.lines
       const fed = jsonlines.feed(lines, p.body)
       const rest = p.done && p.error == "" ? jsonlines.finish(lines) : []

@@ -19,6 +19,24 @@ door function finishHeadless() uses screen {
   }
 }
 
+function markLocalDebug(mut stream: driver.Stream) uses shell {
+  if (stream.target.wire == "ollamachat" && debugLog.isDebugMode()) {
+    let local = stream.ollamachat
+    let shape = local.shape
+    shape.capture = true
+    local.shape = shape
+    stream.ollamachat = local
+  }
+}
+
+function closeStream(mut stream: driver.Stream) uses files, shell, clock, network, random, screen {
+  driver.close(stream)
+  if (stream.target.wire != "ollamachat" || !stream.ollamachat.shape.capture) { return }
+  const fault = stream.fault ?? stream.ollamachat.fault
+  const ended = stream.ollamachat.done ? "finish" : fault == null ? "abandoned" : fault.kind == "cancelled" ? "cancelled" : `fault ${fault.code ?? fault.kind}`
+  debugLog.logForDebugging(ollamachat.dumpLine(stream.target.model, stream.ollamachat, ended), "debug")
+}
+
 function display(text: string) uses screen {
   let start = 0
   for (let i = 0; i < text.length; i += 1) {
@@ -66,6 +84,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   }
   let openingSettled = false
   let stream = first.stream
+  markLocalDebug(stream)
   let sentOn = first.sentOn
   crewmateWatch.opened(crewmate, false)
   let usage: dialog.Usage | null = null
@@ -82,7 +101,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
     }
     if (crewmateWatch.resendOwed(crewmate)) {
       debugLog.logForDebugging(`runAgent: ${crew.agentOf(crewmate)} stalled request \u{2014} retrying the same request once on ${request.model}`, "warn")
-      driver.close(stream)
+      closeStream(stream)
       crewmateWatch.opened(crewmate, true)
       const reopened = callModelRouter.routedCallModel(target, dumpDir == null ? request : { ...request, wireDump: true }, account, typed, road) catch (e: modelaccess.Unsigned) {
         if (hosted) runnerRows.waited(clock.now())
@@ -91,11 +110,12 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
         return withRetry.problem("auth", e.why)
       }
       stream = reopened.stream
+      markLocalDebug(stream)
       sentOn = reopened.sentOn
       continue
     }
     if (probeUntil > 0 && clock.now() >= probeUntil) {
-      driver.close(stream)
+      closeStream(stream)
       return withRetry.problem("timeout", "timeout")
     }
     const batch = driver.within(stream, GLANCE)
@@ -104,7 +124,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
       messageStarts.release(crewmate)
     }
     if (probeUntil > 0 && stream.heard && stream.fault == null) {
-      driver.close(stream)
+      closeStream(stream)
       return { parts: [], stop: "end_turn", usage: wirecore.unknown(), fault: null }
     }
     const relayed = request.relayCall
@@ -165,7 +185,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   if (hosted && post != null && expired == null && !chanted && modelEffort.isTurnOwningQuerySource(request.querySource ?? null)) {
     idleRefresh.offered(post, request.model, reply, credentialEpoch)
   }
-  driver.close(stream)
+  closeStream(stream)
   const tapped = stream.dump
   if (dumpDir != null && tapped != null) {
     dumpPrompts.recordWireRequest(dumpDir, tapped, stream.fault, clock.now())
