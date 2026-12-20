@@ -242,19 +242,12 @@ function rewriteWithoutPcre2(construct: string, model?: bool): string {
   return `${look}; ${back}`
 }
 
-function modeOf(input: GrepTool.Input): string {
-  if (input.output_mode != "") {
-    return input.output_mode
-  }
-  return input.before.given || input.after.given || input.around.given || input.context.given ? "content" : "files_with_matches"
-}
-
 function numberOf(count: GrepTool.Count, otherwise: int): int {
   return count.given ? count.whole : otherwise
 }
 
 function buildArgs(input: GrepTool.Input, searchRoot: string, withholdEnvFiles: bool): string[] uses files {
-  const mode = modeOf(input)
+  const mode = input.output_mode == "" ? "content" : input.output_mode
   let args: string[] = ["--hidden", ...documentSearch.documentTypeArgs()]
   for (const dir of VCS_EXCLUDED_DIRECTORIES) {
     args.push("--glob")
@@ -439,7 +432,7 @@ function grepCall(input: GrepTool.Input, use: tool.Use, given?: permissions.Tool
   const base = filesCwd.getCwd(seat)
   const givenRoot = input.path == "" ? base : filesPath.expandPath(input.path, base)
   const searchRoot = realSearchRoot(givenRoot)
-  const mode = modeOf(input)
+  const mode = input.output_mode == "" ? "content" : input.output_mode
   const withholding = envFilesWithheld(rules, givenRoot)
   const args = buildArgs(input, searchRoot, withholding)
   const searchPattern = input.literal ? input.pattern : quoteTolerantPattern(input.pattern)

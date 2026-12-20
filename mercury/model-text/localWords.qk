@@ -48,7 +48,7 @@ const GLOB_PATTERN = { today: "The glob pattern, such as \"src/**/*.ts\"", text:
 
 const GLOB_PATH = { today: "Directory to search; the working directory when omitted", text: "Search directory (default: working directory)." }
 
-const GREP_DESCRIPTION = { today: "Searches file contents with ripgrep. Lists the matching files by default; output_mode \"content\" shows the matching lines.", text: "Search file contents with ripgrep. Get files by default or lines with output_mode \"content\"." }
+const GREP_DESCRIPTION = { today: "Searches file contents with ripgrep. Lists the matching files by default; output_mode \"content\" shows the matching lines.", text: "Search file contents with ripgrep. Get lines by default or files with output_mode \"files_with_matches\"." }
 
 const GREP_PATTERN = { today: "The regular expression to search for", text: "Regular expression to find." }
 
@@ -56,7 +56,7 @@ const GREP_PATH = { today: "File or directory to search; the working directory w
 
 const GREP_GLOB = { today: "Only files matching this glob", text: "Only files that match this glob." }
 
-const GREP_OUTPUT_MODE = { today: "\"files_with_matches\" (default), \"content\" (matching lines) or \"count\"", text: "\"files_with_matches\" (default), \"content\" (lines with matches) or \"count\"." }
+const GREP_OUTPUT_MODE = { today: "\"files_with_matches\" (default), \"content\" (matching lines) or \"count\"", text: "\"content\" (default, lines with matches), \"files_with_matches\" or \"count\"." }
 
 const GREP_BOTH = { today: "Lines around each match (content mode)", text: "Context lines before and after matches (content mode)." }
 
