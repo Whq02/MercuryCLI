@@ -217,6 +217,9 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
   const live = runnerPorts.state()
   let queue: json.Value[] = []
   let pending: json.Value[] = []
+  for (const waiting of shellTaskState.held("")) {
+    pending.push(pendingNotice(waiting.notice, waiting.at))
+  }
   for (const item of live.queue) {
     if (item.kind == "notification") {
       for (const notice of item.notices) pending.push(pendingNotice(notice, item.at))

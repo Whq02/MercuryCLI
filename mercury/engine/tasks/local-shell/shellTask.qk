@@ -164,7 +164,7 @@ function wordByte(c: int): bool {
   return c >= 48 && c <= 57 || c >= 97 && c <= 122 || c == 95
 }
 
-function stalled(watch: Watch, task: shellTaskState.LocalShellTaskState, size: int, now: int): Watch uses files {
+function stalled(watch: Watch, task: shellTaskState.LocalShellTaskState, size: int, now: int): Watch uses files, clock {
   if (watch.told) {
     return watch
   }

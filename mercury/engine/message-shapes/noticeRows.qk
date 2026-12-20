@@ -297,14 +297,14 @@ function titleOf(detail: string): string {
   return detail
 }
 
-function foldedSummary(run: TaskNotice[]): string {
+function foldedSummary(run: TaskNotice[], queued: bool): string {
   const done = run.filter(n => n.status == "completed").length
   const failed = run.filter(n => n.status == "failed")
   const stopped = run.filter(n => n.status == "killed")
-  if (failed.length == 0 && stopped.length == 0) {
+  if (!queued && failed.length == 0 && stopped.length == 0) {
     return `${run.length} background commands completed`
   }
-  let parts = [`${run.length} background commands`]
+  let parts = [queued ? `${run.length} queued for the next turn` : `${run.length} background commands`]
   if (done > 0) {
     parts.push(`${done} done`)
   }
@@ -318,13 +318,13 @@ function foldedSummary(run: TaskNotice[]): string {
   return parts.join(" \u{b7} ") + (named.length > 0 ? ` \u{2014} ${named.join(", ")}` : "")
 }
 
-function foldedBlock(run: TaskNotice[]): TaskNotice {
+function foldedBlock(run: TaskNotice[], queued: bool): TaskNotice {
   const status = run.some(n => n.status == "failed") ? "failed" : run.some(n => n.status == "killed") ? "killed" : "completed"
   let lines: string[] = []
   for (const notice of run) {
-    lines = lines.concat(notice.lines)
+    lines = lines.concat(notice.count < 0 ? [`Background command ${notice.detail}`] : notice.lines)
   }
-  return { plate: foldedSummary(run), outcome: "", status, lines, count: lines.length, last: "", detail: "", folded: true }
+  return { plate: foldedSummary(run, queued), outcome: "", status, lines, count: lines.length, last: "", detail: "", folded: true }
 }
 
 function isShellNotice(block: TaskNotice): bool {
