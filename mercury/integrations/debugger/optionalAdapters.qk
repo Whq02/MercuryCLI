@@ -187,9 +187,29 @@ function optionalAdapterPlan(key: string): OptionalAdapterPlan | null uses files
     const bin = paths.dirname(style, shell.program())
     const installed = paths.join(style, paths.join(style, paths.join(style, bin, "vendor"), key), paths.basename(style, plan.destination))
     const carried = { ...plan, destination: installed }
-    return installedEntry(carried) != null || localServerTruth.writable(bin) ? carried : plan
+    return installedEntry(carried) != null || packsBeside(bin) ? carried : plan
   }
   return null
+}
+
+cache(8) let besideBinary: Map<string, bool> = new Map()
+
+door function knownBeside(bin: string): bool | null {
+  return besideBinary.get(bin)
+}
+
+door function keepBeside(bin: string, fits: bool) {
+  besideBinary.set(bin, fits)
+}
+
+function packsBeside(bin: string): bool uses files, shell {
+  const known = knownBeside(bin)
+  if (known != null) {
+    return known
+  }
+  const fits = writesHome.writable(paths.join(filesPath.style(), bin, "vendor"))
+  keepBeside(bin, fits)
+  return fits
 }
 
 let carriedBehind = false
