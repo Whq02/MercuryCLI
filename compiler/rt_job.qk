@@ -295,11 +295,11 @@ function registry(h: block): int {
   return load(load(h + STATE) + SHAPES)
 }
 
-function begin(h: block, args: list, program: int, code: number, words: number, namedRoots: int, shapes: int): int {
+function begin(h: block, args: list, program: int, code: number, words: number, shapes: int): int {
   let input = args
   const first = load(args + layout.LENGTH) == 0 ? 0 : rt_list.get(args, 0)
   const simulate = first != 0 && rt_text.alike(first, literal("--simulate")) != 0
-  if (simulate || namedRoots == 0 || first != 0 && rt_text.alike(first, literal("--record")) != 0) {
+  if (simulate || first != 0 && rt_text.alike(first, literal("--record")) != 0) {
     input = rt_journal.begin(h, args, program, simulate)
   }
   const state = rt_heap.alloc(h, BEGUN + 8)

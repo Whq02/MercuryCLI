@@ -111,7 +111,7 @@ at(xs, i) requires i >= 0 && i < xs.length at unseen.qk:9
 ## Jobs
 
 - `spawn f(x)` starts a job. `await job` gives the result of the job.
-- A program that spawns keeps a record of its jobs. Write `spawn f(x) record path`, or give `--record PATH` as the first two arguments of the program.
+- A program keeps a record of its jobs only when asked: write `spawn f(x) record path`, or give `--record PATH` as the first two arguments of the program. Without either, its jobs keep no record.
 - `arena f(x)` calls `f` in memory of its own and keeps only the result.
 
 ## Before you stop
