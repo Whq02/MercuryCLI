@@ -16,7 +16,7 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
     case "rules": return RulesView.body(request, geometry)
     case "saturn": return saturnCommand.body(request, geometry)
     case "caching": return caching.body(request, geometry)
-    case "config": return Config.body(geometry, state.messages.expanded)
+    case "config": return Config.body(geometry, state.verbose)
     case "memory": return MemoryCentreView.body(geometry)
     case "memory-files": return InstructionFileSelector.body(geometry)
     case "samples": return SamplesListView.body(geometry, state.now)

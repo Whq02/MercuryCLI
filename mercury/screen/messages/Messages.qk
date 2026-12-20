@@ -103,7 +103,7 @@ function working(state: AppStateStore.AppState, width: int): string[] {
   const theme = useMercuryTokens.theme()
   const reduced = state.motion.reducedMotion
   const still = state.seat?.live?.phase == "compacting" || (state.folding != null && state.folding?.exit == null)
-  const tail: Spinner.SpinnerTail = { still, verbose: state.messages.expanded, mission: state.mission, expanded: state.expandedView == "tasks", seats: state.crew, columns: state.columns, rows: state.rows }
+  const tail: Spinner.SpinnerTail = { still, verbose: state.verbose, mission: state.mission, expanded: state.expandedView == "tasks", seats: state.crew, columns: state.columns, rows: state.rows }
   if (!state.chrome.cockpit) {
     return Spinner.SpinnerWithVerb(live, theme, state.now, width, true, false, reduced, tail)
   }
@@ -199,7 +199,7 @@ function allRows(state: AppStateStore.AppState, mirror: bool = false): Row[] {
   const history = state.transcript.frozen >= 0 ? state.history.slice(0, state.transcript.frozen) : state.history
   const hosted = focusedConnector.hasFocusedSession()
   const launchedAt = hosted ? state.swarmLaunchedAt : boardStore.launchedAt()
-  let list = transcriptRows(history, live, noticesOf(state), state.boardLines, state.crewmatePlate != null, state.messages.expanded, launchedAt, state.fold, state.composer.asks.length == 0, hosted && state.transcript.frozen < 0, mirror)
+  let list = transcriptRows(history, live, noticesOf(state), state.boardLines, state.crewmatePlate != null, state.verbose || state.messages.expanded, launchedAt, state.fold, state.composer.asks.length == 0, hosted && state.transcript.frozen < 0, mirror)
   const folding = state.folding
   if (folding != null && foldStatus.foldRowVisible(folding, state.live.view != "", state.now)) {
     list.push({ kind: "folding", status: folding })
@@ -299,7 +299,7 @@ function pieces(state: AppStateStore.AppState, width: int, want: int, first: int
   const tok = useMercuryTokens.tokens()
   const theme = useMercuryTokens.theme()
   const list = rows(state, mirror)
-  const view: RowStyle = { width, tokens: tok, theme, zone: state.zone, depth: state.depth, verbose: state.messages.expanded, cursor: state.messages.cursor, hover: state.pointer.hover, opened: state.pointer.opened }
+  const view: RowStyle = { width, tokens: tok, theme, zone: state.zone, depth: state.depth, verbose: state.verbose || state.messages.expanded, cursor: state.messages.cursor, hover: state.pointer.hover, opened: state.pointer.opened }
   const prior = priorPaint(view)
   let paintedRows: Map<int, RowPaint> = new Map()
   let found: Piece[] = []
@@ -1149,7 +1149,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   const user = state.user
   const now = state.now
   const key = keyOf(list, index)
-  const verbose = state.messages.expanded
+  const verbose = state.verbose || state.messages.expanded
   const opened = key != "" && pointer.open(state.pointer, key)
   const expanded = verbose || opened
   const addMargin = index > 0 && !bare(row) && row.kind != "cut" && row.kind != "crew" && row.kind != "group" && row.kind != "crewgroup" && row.kind != "retry" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" ? !answeredByUser(list[index - 1]) : attachmentBorn(row) || attachmentBorn(list[index - 1]) || !(userSide(row) && userSide(list[index - 1]) && (list[index - 1].kind != "command" || answeredByUser(list[index - 1]))))
@@ -1255,7 +1255,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       body = SystemAPIErrorMessage.SystemAPIErrorMessage(tok, theme, row.retry, now, verbose, width)
     case "notice":
       const detail = row.detail
-      body = detail == null ? SystemTextMessage.renderFallbackSystemRow(tok, row.level, row.text, state.messages.expanded, width) : SystemTextMessage.recoveryRow(row.text, detail, state.messages.expanded, width)
+      body = detail == null ? SystemTextMessage.renderFallbackSystemRow(tok, row.level, row.text, verbose, width) : SystemTextMessage.recoveryRow(row.text, detail, verbose, width)
     case "system":
       body = SystemTextMessage.SystemTextMessage(tok, row.note, row.level, row.text, width)
     case "folding":
