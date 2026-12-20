@@ -154,7 +154,7 @@ function tipContent(tip: Tip): string uses files, shell, screen {
     case "appearance-command":
       return "/appearance holds the look \u{2014} theme, accent, and motion in one place."
     case "skills-location":
-      return "Skills load on their own from .quicksilver/skills/ or ~/.quicksilver/skills/ \u{2014} drop one in."
+      return "Skills load on their own from .mercury/skills/ or ~/.quicksilver/skills/ \u{2014} drop one in."
     case "powershell-tool":
       return "Set MERCURY_USE_POWERSHELL_TOOL=1 to run Windows commands through PowerShell."
   }

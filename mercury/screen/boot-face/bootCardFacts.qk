@@ -67,7 +67,7 @@ function isTmpPath(p: string, tmp: string): bool {
 
 function projectDisplayName(dir: string): string {
   const base = paths.basename("posix", dir)
-  if (base == ".mercury" || base == ".quicksilver") {
+  if (projectConfig.PROJECT_CONFIG_DIR_NAMES.includes(base)) {
     const parent = paths.basename("posix", paths.dirname("posix", dir))
     if (parent.length > 0 && parent != base) {
       return parent

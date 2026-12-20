@@ -466,7 +466,7 @@ type SkippedLine = { name: string, line: string }
 
 failure ConfigFault { message: string }
 
-const PROJECT_MCP_FILE_SPELLING = ".quicksilver/mcp.json"
+const PROJECT_MCP_FILE_SPELLING = ".mercury/mcp.json"
 const SERVER_NAME = regex.compile("^[a-zA-Z0-9_-]+$", "")
 
 function getMcpConfigsByScope(scope: string): ScopeRead uses files, shell {

@@ -111,7 +111,7 @@ function readOrEmpty(path: string): string uses files {
 
 function settingsFilesDigest(workspaceId: string): string uses files, shell {
   const home = settings.home() ?? ""
-  const projectDir = paths.join(filesPath.style(), workspaceId, ".quicksilver")
+  const projectDir = paths.join(filesPath.style(), workspaceId, projectConfig.MERCURY_PROJECT_DIR)
   let text = ""
   for (const path of [`${home}/settings.json`, `${projectDir}/settings.json`, `${projectDir}/settings.local.json`]) {
     text += `${path}\u{0}${readOrEmpty(path)}\u{0}`
