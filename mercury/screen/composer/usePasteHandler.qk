@@ -30,7 +30,7 @@ function wrappedOnInput(c: useComposerState.Composer, found: keys.Key[], windows
     }
     let j = i
     let run = ""
-    while (j < found.length && joinable(found[j])) {
+    while (j < found.length && joinable(found[j]) && !(j > i && j + 1 == found.length && found[j].name == "enter")) {
       run += found[j].name == "enter" ? "\r" : found[j].text
       j += 1
     }
