@@ -23,14 +23,14 @@ function withFetchDefaults(given: Map<string, string>): Map<string, string> {
   return headers
 }
 
-function fetchWithProviderDeadline(provider: string, ms: int, method: string, url: string, given: Map<string, string>, body: string): Answered uses network {
+function fetchWithProviderDeadline(provider: string, ms: int, method: string, url: string, given: Map<string, string>, body: string, addresses?: string[]): Answered uses network {
   const headers = withFetchDefaults(given)
   const at = route.address(url)
   if (at == null || at.path == "") {
     return { status: 0, body: "", error: `${url} is not an http or https address`, headers: new Map() }
   }
   if (at.plain) {
-    let plain = loophttp.reach(at.host, at.port, method, at.path, headers, body, ms)
+    let plain = loophttp.reach(at.host, at.port, method, at.path, headers, body, ms, false, addresses)
     let read: string[] = []
     while (!plain.done) {
       const got = loophttp.next(plain)
@@ -44,7 +44,7 @@ function fetchWithProviderDeadline(provider: string, ms: int, method: string, ur
     loophttp.close(plain)
     return { status: code, body: read.join(""), error: code == 0 && failed == "" ? `${provider} did not answer` : failed, headers: answered }
   }
-  let c = at.port == 443 ? secureio.request(at.host, method, at.path, headers, body, ms) : secureio.requestAt(at.host, at.port, method, at.path, headers, body, ms)
+  let c = secureio.requestAt(at.host, at.port, method, at.path, headers, body, ms, false, addresses)
   let parts: string[] = []
   while (!c.done) {
     const got = secureio.next(c)

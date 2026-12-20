@@ -53,7 +53,7 @@ function request(port: int, method: string, path: string, headers: Map<string, s
   return reach(HOST, port, method, path, headers, body, limitMs)
 }
 
-function reach(host: string, port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int, direct: bool = false): Connection uses network {
+function reach(host: string, port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int, direct: bool = false, addresses?: string[]): Connection uses network {
   const limit = limitMs == 0 ? IDLE : limitMs < LONGEST ? limitMs : LONGEST
   let c: Connection = {
     fd: -1,
@@ -86,7 +86,7 @@ function reach(host: string, port: int, method: string, path: string, headers: M
   const until = c.began + (c.idle < CAP ? c.idle : CAP)
   try {
     const remaining = until - network.now()
-    c.fd = direct ? network.open(host, port, remaining) : tunnel.open(host, port, remaining)
+    c.fd = tunnel.open(host, port, remaining, addresses, direct)
     network.send(c.fd, message, until - network.now())
   } catch (e: network.TimedOut) {
     stop(c, "timeout", `${c.host} timed out before the request was sent`)

@@ -80,6 +80,10 @@ const BAD_DESTINATION: resultText.Pair = { today: "The site returned an invalid 
 
 const EGRESS_BLOCKED: resultText.Pair = { today: "Access to {domain} is blocked by the network egress proxy.", text: "The network egress proxy blocks access to {domain}." }
 
+const METADATA_DNS_FAILED: resultText.Pair = { today: "DNS lookup for {host} failed; the destination could not be checked for cloud metadata, so no request was sent.", text: "DNS lookup for {host} failed. No cloud metadata check was possible for the destination. Mercury sent no request." }
+
+const METADATA_ADDRESS_REFUSED: resultText.Pair = { today: "Cloud metadata destination for {host} is refused in every permission mode.", text: "All permission modes refuse the cloud metadata destination for {host}." }
+
 const METADATA_REFUSED: resultText.Pair = { today: "Cloud metadata destination {host} is refused in every permission mode.", text: "All permission modes refuse cloud metadata destination {host}." }
 
 const READER_COOLING: resultText.Pair = { today: "r.jina.ai is cooling down for {seconds}s; no reader request was sent. These are the page’s sparse words; do not retry before that wait ends.", text: "Wait {seconds}s for r.jina.ai. No reader request sent. This is the sparse page text. Do not retry before then." }

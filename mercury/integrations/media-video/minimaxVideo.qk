@@ -33,27 +33,28 @@ function vendorError(value: json.Value): string | null {
   return message != null && message.kind == "string" ? message.string : null
 }
 
-function safe(address: string) fails Failed {
+function safe(address: string): string[] uses network fails Failed {
   const url = webUrl.parse(address)
   if (url == null) {
     fail Failed { message: "Invalid URL", refusal: false }
   }
-  privateHost.metadataSafeAddresses(url) catch (e: fetchErrors.FetchRefused) {
+  const addresses = privateHost.metadataSafeAddresses(url.hostname) catch (e: fetchErrors.FetchRefused) {
     fail Failed { message: e.message.today, refusal: false }
   }
+  return addresses
 }
 
 door function request(base: string, path: string, job: string | null, limitMs: int): json.Value uses network, clock, secrets fails Failed {
   const key = signin.credential("minimax") catch (e: modelaccess.Unsigned) {
     fail Failed { message: prompts.VIDEO_KEY_NEEDED, refusal: true }
   }
-  safe(base)
+  const addresses = safe(base)
   let headers: Map<string, string> = new Map()
   headers.set("authorization", `Bearer ${key}`)
   if (job != null) {
     headers.set("content-type", "application/json")
   }
-  const answered = fetchDeadline.fetchWithProviderDeadline("MiniMax video", limitMs, job == null ? "GET" : "POST", `${base}${path}`, headers, job ?? "")
+  const answered = fetchDeadline.fetchWithProviderDeadline("MiniMax video", limitMs, job == null ? "GET" : "POST", `${base}${path}`, headers, job ?? "", addresses)
   if (answered.status == 0 || (answered.status >= 300 && answered.status < 400)) {
     fail Failed { message: "fetch failed", refusal: false }
   }
@@ -114,8 +115,8 @@ function download(base: string, address: string, limitMs: int): fetchDeadline.An
   if (target.username != "" || target.password != "" || (target.protocol != "https:" && !localFixture)) {
     fail Failed { message: prompts.VIDEO_UNSAFE_DOWNLOAD, refusal: false }
   }
-  safe(address)
-  const answered = fetchDeadline.fetchWithProviderDeadline("MiniMax video", limitMs, "GET", address, new Map(), "")
+  const addresses = safe(address)
+  const answered = fetchDeadline.fetchWithProviderDeadline("MiniMax video", limitMs, "GET", address, new Map(), "", addresses)
   if (answered.status == 0 || (answered.status >= 300 && answered.status < 400)) {
     fail Failed { message: "fetch failed", refusal: false }
   }

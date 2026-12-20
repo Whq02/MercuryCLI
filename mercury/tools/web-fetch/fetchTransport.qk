@@ -152,7 +152,7 @@ function fetchPageUntil(raw: string, robots: bool, depth: int, until: int): Fetc
   if (wait > 0) {
     fail fetchErrors.FetchRefused { code: 429, message: cooling(url, wait) }
   }
-  privateHost.metadataSafeAddresses(url)
+  const addresses = privateHost.metadataSafeAddresses(url.hostname)
   const href = webUrl.href(url)
   const timeoutMs = until == 0 ? 60000 : until - clock.now()
   if (timeoutMs <= 0) {
@@ -161,7 +161,7 @@ function fetchPageUntil(raw: string, robots: bool, depth: int, until: int): Fetc
   let response: network.Response = { status: 0, headers: new Map(), body: "" }
   let cause = ""
   try {
-    response = network.request({ method: "GET", url: href, headers: { Accept: robots ? "text/plain" : "text/markdown, text/html, */*", "User-Agent": webUserAgent.webUserAgent() }, timeoutMs })
+    response = network.request({ method: "GET", url: href, headers: { Accept: robots ? "text/plain" : "text/markdown, text/html, */*", "User-Agent": webUserAgent.webUserAgent() }, timeoutMs }, addresses)
     if (response.body.length > (robots ? ROBOTS_MAX_BYTES : PAGE_MAX_BYTES)) {
       cause = "network failure (ERR_BAD_RESPONSE)"
     }
@@ -205,7 +205,7 @@ function fetchPageUntil(raw: string, robots: bool, depth: int, until: int): Fetc
     if (target == null) {
       fail fetchErrors.FetchRefused { code: status, message: fetchResultText.webFetchBadDestination(readerDecision(url)) }
     }
-    privateHost.metadataSafeAddresses(target)
+    privateHost.metadataSafeAddresses(target.hostname)
     const next = webUrl.href(target)
     if (!permittedFetchRedirect(href, next)) {
       return { redirect: true, url: href, status, statusText: "", headers: new Map(), body: "", originalUrl: href, redirectUrl: next }
