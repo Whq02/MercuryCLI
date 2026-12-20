@@ -40,3 +40,5 @@
 ;
 
 :mtstop #d2800030 emit #d4001001 emit ;
+
+:mtsize #54 ;

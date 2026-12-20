@@ -89,3 +89,21 @@
  @c image #150 + v @r image #158 + v
  @r #400 +
 ;
+
+:mtboot
+ #48f0e48348e58948 #8 mtbytes #25348b486520ec83 #8 mtbytes #10768b4800000060 #8 mtbytes #4121000000bac931 #8 mtbytes
+ #4b94100003000b8 #8 mtbytes #24096ff000000 #8 mtbytes #a5840fc0854800 #8 mtbytes #bac931c389480000 #8 mtbytes
+ #3000b84100030000 #8 mtbytes #4b9410000 #8 mtbytes #85480000024096ff #8 mtbytes #4900000080840fc0 #8 mtbytes
+ #25096ffc489 #8 mtbytes #24ac8d4dc68949 #8 mtbytes #8a41ff3145000200 #8 mtbytes #74203c4b74c08406 #8 mtbytes
+ #2c894f3e74093c42 #8 mtbytes #8a41d231c7ff49fc #8 mtbytes #75223c2474c08406 #8 mtbytes #ebc6ff4901f28308 #8 mtbytes
+ #74203c0875d285ed #8 mtbytes #4588410c74093c10 #8 mtbytes #ebc6ff49c5ff4900 #8 mtbytes #ff49000045c641d5 #8 mtbytes
+ #aeebc6ff49b3ebc5 #8 mtbytes #4c00000800bb894c #8 mtbytes #8d4800000808a389 #8 mtbytes #b923eb21000000a3 #8 mtbytes
+ #48ec894800000001 #8 mtbytes #6520ec8348f0e483 #8 mtbytes #6025048b48 #8 mtbytes #21090ff10408b48 #8 mtbytes
+ #0 #2 mtbytes
+;
+
+:mtstop
+ #e48348ec8948c189 #8 mtbytes #8b486520ec8348f0 #8 mtbytes #8b48000000602504 #8 mtbytes #21090ff1040 #8 mtbytes
+;
+
+:mtsize #131 ;
