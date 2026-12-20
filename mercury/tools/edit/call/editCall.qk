@@ -231,7 +231,7 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
     if (mode != "append") {
       const missing = mode == "section" ? coverageResultWords.SECTION : mode == "hunks" ? coverageResultWords.HUNK : coverageResultWords.OLD
       const asked: readKnowledge.CarryAsk = { generation: generationAtStat, oldString: mode == "exact" ? (located.kind == "found" ? located.actual : oldString) : null }
-      const knowledge = readKnowledge.carriedWhereReadIsFree(seat, readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "read", { lines: touched, missing, hunks: mode == "hunks" }, asked), expandedPath, content, oldString)
+      const knowledge = readKnowledge.carriedByExactText(readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "read", { lines: touched, missing, hunks: mode == "hunks" }, asked), content, oldString)
       const refusedUnread = knowledge.verdict == "refused" && knowledge.unread
       if (located.kind != "none" && !refusedUnread) {
         const notUnique = exactMatch.notUniqueRefusal(content, oldString, given.replace_all, located)
@@ -352,7 +352,7 @@ function sameCallKnowledge(seat: string, given: Input, mode: fileFacts.EditMode,
     return null
   }
   const asked: readKnowledge.CarryAsk = { generation: seenLines.fileGeneration(expandedPath), oldString: null }
-  const knowledge = readKnowledge.carriedWhereReadIsFree(seat, readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "content", null, asked), expandedPath, content, given.old_string ?? "")
+  const knowledge = readKnowledge.carriedByExactText(readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "content", null, asked), content, given.old_string ?? "")
   if (knowledge.verdict == "refused") {
     fail refusedWords(otherSession.modified())
   }
