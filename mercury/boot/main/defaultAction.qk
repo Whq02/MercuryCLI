@@ -4,6 +4,9 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     return 0
   }
   agyFailures.liftAgySuspensionAtStart(main.stampedEntrypoint())
+  if (!runMode) {
+    verifyArtifactStandalone.launcherNotice(argv)
+  }
   const headless = runMode || !screen.isTerminal()
   if (runMode) processState.setSessionPersistenceDisabled(commandLine.on(opts, "ephemeral"))
   if (headless) {

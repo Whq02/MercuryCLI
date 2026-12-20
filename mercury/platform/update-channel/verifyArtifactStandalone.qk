@@ -1,0 +1,34 @@
+const LAUNCHER_SKIP_FLAGS = ["-h", "--help", "-v", "-V", "--version"]
+
+function launcherNotice(argv: string[]) uses files, shell, screen, clock {
+  if ((argv.length > 0 && argv[0].startsWith("-")) || argv.some(arg => LAUNCHER_SKIP_FLAGS.includes(arg))) {
+    return
+  }
+  if (!screen.isTerminal("in") || !screen.isTerminal("error")) {
+    return
+  }
+  const splash = flagRegistry.flagEnv("MERCURY_SPLASH") ?? ""
+  if (screen.isTerminal("out") && flagRegistry.flagEnv("MERCURY_NO_BANNER") != "1" && splash != "off" && splash != "static") {
+    return
+  }
+  const style = filesPath.style()
+  const dir = paths.dirname(style, provenanceNotice.realpathSafe(shell.program()))
+  if (!folders.exists(paths.join(style, dir, "manifest.json"))) {
+    return
+  }
+  const verdict = artifactVerify.verifyInstalledVersion(dir)
+  const state = verdict.state
+  if (state == "signed") {
+    return
+  }
+  const once = provenanceNotice.provenanceNoticeIsOnce(state)
+  if (once && provenanceNotice.provenanceNoticeSaid(dir, state)) {
+    return
+  }
+  const name = product.binaryName()
+  const onceWords = once && provenanceNotice.provenanceNoticeMarkerPath(dir) != null ? "said once for this install; " : ""
+  screen.error(state == "unsigned" ? `${name}: this installation is unsigned \u{2014} ${name} health` : `${name}: provenance \u{2014} ${artifactVerify.describeSignatureVerdict(verdict)} (${onceWords}\`${name} health\` shows the full record)`)
+  if (once) {
+    provenanceNotice.recordProvenanceNotice(dir, state)
+  }
+}
