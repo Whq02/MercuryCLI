@@ -236,7 +236,7 @@ class BridgeServer:
                         "error": {
                             "code": "AUTH_FAILED",
                             "message": "bad token",
-                            "hint": 'op:"blender_bridge_install" rewrites the token file beside the add-on',
+                            "hint": 'blender_bridge_install rewrites the token file beside the add-on',
                         },
                     },
                 )
@@ -251,7 +251,7 @@ class BridgeServer:
                             "code": "VERSION_SKEW",
                             "message": "the bridge add-on speaks protocol %d but the client sent %s"
                             % (state.PROTOCOL_VERSION, frame.get("version")),
-                            "hint": 'op:"blender_bridge_install" refreshes the bundled add-on so both halves match',
+                            "hint": 'blender_bridge_install refreshes the bundled add-on so both halves match',
                         },
                     },
                 )
