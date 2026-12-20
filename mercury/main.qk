@@ -247,6 +247,7 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
     return 2
   }
   if (found != null) {
+    processState.setSessionExtensions(commandLine.list(parsed.given, "extension"))
     return commanded(found, parsed.unknown, parsed.given)
   }
   if (commandLine.helpAsked(parsed.unknown)) {
