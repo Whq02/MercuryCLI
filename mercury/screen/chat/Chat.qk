@@ -3,7 +3,7 @@ const PR_STATUS_IDLE_MS = 1000
 const NAP = 20
 const LISTEN = 500
 const METER = 250
-const INDEX = 100
+const WORK_REST = 5000
 
 type Asked = { act: chat.Act, released: bool }
 
@@ -341,8 +341,9 @@ function asked(holding: streamToScreen.Live | null, awaitOperator: bool, target:
     }
     const ticket = chat.listenForInput()
     if (ticket != null) {
-      clock.wait(ticket, NAP)
-      waited += NAP
+      const since = clock.now()
+      clock.wait(ticket, held != null || chat.lineHeld() ? NAP : LISTEN)
+      waited += max(1, clock.now() - since)
     }
     act = chat.taken()
   }
@@ -917,6 +918,7 @@ door function suggest(): int uses files, shell, screen, clock, random, network, 
 
 function suggesting(): int uses files, shell, screen, clock, random, network, secrets {
   while (chat.alive()) {
+    const work = chat.listenForWork()
     const command = fileSuggestions.activeFileSuggesterCommand()
     fileSuggestions.noteSuggester(command)
     const query = command == "" ? null : fileSuggestions.suggesterClaimed()
@@ -934,7 +936,7 @@ function suggesting(): int uses files, shell, screen, clock, random, network, se
       slackChannelSuggestions.settled(channel, slackChannelSuggestions.fetchSlackChannels(channel))
       chat.repaint(clock.now())
     }
-    clock.sleep(INDEX)
+    clock.wait(work, WORK_REST)
   }
   return 0
 }
@@ -988,6 +990,7 @@ door function index(): int uses files, shell, screen, clock {
 function indexing(): int uses files, shell, screen, clock {
   fileSuggestions.entered()
   while (chat.alive()) {
+    const work = chat.listenForWork()
     if (fileSuggestions.startBackgroundCacheRefresh(clock.now())) {
       fileSuggestions.refresh()
       chat.repaint(clock.now())
@@ -1007,7 +1010,7 @@ function indexing(): int uses files, shell, screen, clock {
     if (draft != null) {
       promptDraft.saveDraft(promptDraft.owner(), draft)
     }
-    clock.sleep(INDEX)
+    clock.wait(work, chat.draftPending() ? promptDraft.SAVE_DEBOUNCE_MS : WORK_REST)
   }
   return 0
 }

@@ -122,6 +122,7 @@ door function ladderCustomTitles(query: string): fileSuggestions.SuggestionItem[
   }
   if (titleAsked != query) {
     titleWanted = query
+    chat.workDue()
   }
   return []
 }

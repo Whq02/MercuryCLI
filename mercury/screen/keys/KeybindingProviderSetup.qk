@@ -5,7 +5,7 @@ const CHORD_TIMEOUT_GRACE_MS = 2000
 const WARNING_NOTIFICATION_KEY = "keybinding-warnings"
 const WARNING_NOTIFICATION_TIMEOUT_MS = 60000
 
-const WATCH_POLL_MS = 500
+const WATCH_REST_MS = 5000
 
 type Chords = { pending: keysTypes.ParsedKeystroke[], until: int }
 
@@ -69,25 +69,55 @@ function load() uses files, shell, clock {
   }
 }
 
-function KeybindingSetup(): int uses files, shell, screen, clock {
+function KeybindingSetup() uses files, shell, screen, clock {
   load()
-  return watch()
+  const user = loadUserBindings.getKeybindingsPath()
+  if (user != null) {
+    watch(user)
+  }
+  watch(loadUserBindings.getProjectKeybindingsPath())
 }
 
-door function watch(): int uses files, shell, screen, clock {
-  return jobs.kept(spawn watching())
+door function watch(path: string): int uses files, shell, screen, clock {
+  return jobs.kept(spawn watching(path))
 }
 
-function watching(): int uses files, shell, screen, clock {
-  let last = loadUserBindings.stamp()
+function armed(folder: string): int | null uses files {
+  const watch = catch files.watch(folder, false)
+  return watch.ok ? watch.value : null
+}
+
+function watching(path: string): int uses files, shell, screen, clock {
+  const style = filesPath.style()
+  const folder = paths.dirname(style, path)
+  const name = paths.basename(style, path)
+  let last = loadUserBindings.modifiedOf(path)
+  let watch = armed(folder)
   while (chat.alive()) {
-    clock.sleep(WATCH_POLL_MS)
-    const now = loadUserBindings.stamp()
+    const held = watch
+    if (held != null) {
+      const moved = catch files.changes(held, WATCH_REST_MS)
+      if (!moved.ok) {
+        files.unwatch(held) catch {}
+        clock.sleep(WATCH_REST_MS)
+        watch = armed(folder)
+      } else if (!moved.value.some(change => change.name == name)) {
+        continue
+      }
+    } else {
+      clock.sleep(WATCH_REST_MS)
+      watch = armed(folder)
+    }
+    const now = loadUserBindings.modifiedOf(path)
     if (now != last) {
       last = now
       load()
       chat.repaint(clock.now())
     }
+  }
+  const left = watch
+  if (left != null) {
+    files.unwatch(left) catch {}
   }
   return 0
 }

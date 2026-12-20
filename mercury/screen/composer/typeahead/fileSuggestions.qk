@@ -74,10 +74,14 @@ door function generateFileSuggestions(partialPath: string, showOnEmpty: bool, wi
     }
     if (suggesterAsked != partialPath) {
       suggesterWanted = partialPath
+      chat.workDue()
     }
     return []
   }
-  wanted = true
+  if (!wanted) {
+    wanted = true
+    chat.workDue()
+  }
   const held = index
   if (held == null) {
     return []
