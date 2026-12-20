@@ -9,6 +9,10 @@ function refused(words: string, kind: string, target: route.Target): compatChatC
   return { refusal: apiErrorPrefix.startsWithApiErrorPrefix(words) ? words : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${words}`, kind, target }
 }
 
+function machineRefused(words: string, target: route.Target): compatChatCallModel.Admitted {
+  return { refusal: words, kind: "server_error", target, worded: true }
+}
+
 function wiredSignIn(name: string): signInList.SignIn | null {
   const signIn = signInList.signInOf(name)
   return signIn == null || !signIn.wired || signIn.into != null ? null : signIn
@@ -77,7 +81,7 @@ function imagesSupported(model: string): bool uses files, shell, secrets {
   return factsCapabilities.modelReceivesImageBlocks(model) && desktopSession.imageRefusalOf(model) == null
 }
 
-type Turned = { idSlot: int | null, prefill: int | null, dialect: string }
+type Turned = { idSlot: int | null, prefill: int | null, dialect: string, sentMs: int }
 
 cache(32) let turned: Map<string, Turned> = new Map()
 
@@ -160,6 +164,8 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
   }
   let idSlot: int | null = null
   if (road.endpoint.hostPodId != null) {
+    const dead = deadEngineWords(road.endpoint)
+    if (dead != null) return machineRefused(dead, target)
     const waking = wake.hostWaking(road.endpoint, key.key)
     if (waking != null) {
       const publish = show && request.oneShot != true && runnerRows.isArmed()
@@ -167,7 +173,7 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
       const awake = wake.hostAwake(road.endpoint, key.key, waking, () => withRetry.stopped(request))
       if (publish) runnerRows.waited(clock.now())
       if (withRetry.stopped(request)) return { refusal: "", kind: "", target }
-      if (!awake) return refused(waking.lateWords, "server_error", target)
+      if (!awake) return machineRefused(waking.lateWords, target)
     }
   }
   if (road.dialect == "llamacpp") {
@@ -183,7 +189,7 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
     } catch (e: slotSignIn.Failed | slotSignIn.Stopped) {
     }
   }
-  keepTurned(`${road.endpoint.name}|${road.wireId}`, { idSlot, prefill: compatPrefill.readCompatPrefillSpeed(road.endpoint, road.wireId, key.key, now), dialect: road.dialect })
+  keepTurned(`${road.endpoint.name}|${road.wireId}`, { idSlot, prefill: compatPrefill.readCompatPrefillSpeed(road.endpoint, road.wireId, key.key, now), dialect: road.dialect, sentMs: now })
   return { refusal: "", kind: "", target: { family: "openai-compat", wire: duo ? "duowire" : kiro ? "kirowire" : cursor ? "cursor" : gemini ? "generatecontent" : responses ? "responses" : "completions", host: at.host, port: at.port, path: at.path, model: road.wireId, auth: key.key == null || !road.bearer ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: road.endpoint.name, guarded: road.signIn == null } }
 }
 
@@ -312,6 +318,19 @@ function observed(target: route.Target, reply: dialog.Reply, now: int): dialog.R
   }
   if (reply.fault == null && reply.stop != "") {
     compatPrefixCache.noteCompatPrefixCache(road.endpoint.baseUrl, road.wireId, reply.usage, now)
+    const sent = turnFacts(target)?.sentMs
+    if (sent != null) boxService.noteBoxTurn(road.endpoint.name, road.endpoint.baseUrl, road.wireId, reply.usage.output, now - sent)
   }
   return reply
+}
+
+function deadEngineWords(endpoint: compatEndpoints.CompatEndpoint): string | null uses files, shell {
+  const pod = endpoint.hostPodId
+  if (pod == null || pod == "") return null
+  const record = hostStore.readHostRecord(pod) catch {
+    return null
+  }
+  const death = record?.engineDeath
+  if (record == null || death == null || record.jobState == "ready") return null
+  return llmhostWords.hostEngineDeadChatWords(record.id, record.vendor, record.price, death)
 }
