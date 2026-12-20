@@ -157,11 +157,22 @@ function olderSpellingStore(projects: string, identity: StoreDirectoryIdentity, 
     if (name == candidate || spellingBody(name, rules) == null) {
       continue
     }
-    const store = paths.join(gitRoot.style(), projects, name)
-    const facts = files.stat(store) catch {
+    if (entry.kind != "folder" && entry.kind != "link") {
       continue
     }
-    if (facts.kind != "folder" || !storeOwnsIdentity(store, name, identity, rules)) {
+    const store = paths.join(gitRoot.style(), projects, name)
+    if (entry.kind == "link") {
+      const target = files.stat(store) catch {
+        continue
+      }
+      if (target.kind != "folder") {
+        continue
+      }
+    }
+    if (!storeOwnsIdentity(store, name, identity, rules)) {
+      continue
+    }
+    const facts = files.stat(store) catch {
       continue
     }
     if (chosen == "" || facts.modified > chosenAt || (facts.modified == chosenAt && name < chosen)) {
