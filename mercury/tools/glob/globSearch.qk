@@ -69,7 +69,7 @@ function newestFirst(list: string[]): string[] uses files {
 
 function answered(args: string[], target: string, seat: string): ripgrep.RipgrepAnswer uses files, shell, clock fails tools.Refused {
   try {
-    return ripgrep.ripGrepAnswer(args, target, 0, seat)
+    return ripgrep.ripGrepAnswer(args, target, 0, seat, [])
   } catch (e: ripgrep.RipgrepUsageError) {
     fail tools.Refused { why: searchResultText.ripgrepRejected(e.diagnostic), modelWhy: searchResultText.ripgrepRejected(e.diagnostic, true) }
   } catch (e: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
