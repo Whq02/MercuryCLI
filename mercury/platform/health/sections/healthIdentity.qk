@@ -119,7 +119,21 @@ function buildFresh(): healthReport.CheckResult uses files, shell, clock {
   return { status: "ok", evidence: `bundle (${healthCertCore.formatAge(now - built)}) is newer than the last committed src change (${healthCertCore.formatAge(now - commitMs)})` }
 }
 
-function deployedAssets(): healthReport.CheckResult {
+function deployedAssets(): healthReport.CheckResult uses files, shell {
+  const home = settings.primaryHome()
+  if (home != null) {
+    const r = sourceDeployment.roots(home)
+    const selected = installLayout.readCurrentVersionState(r)
+    if (selected.state == "ok") {
+      if (installLayout.versionDirIntact(r, selected.value) && sourceDeployment.launcherOwned(r, selected.value)) {
+        return { status: "ok", evidence: `${r.shimPath} \u{2192} ${selected.value}` }
+      }
+      return { status: "warn", evidence: `${r.shimPath} does not match ${selected.value}`, fix: "Redeploy: ./build deploy" }
+    }
+    if (selected.state != "absent") {
+      return { status: "warn", evidence: `cannot read ${installLayout.currentPath(r)}`, fix: "Redeploy: ./build deploy" }
+    }
+  }
   return { status: "info", evidence: "no source checkout above the running bundle \u{2014} deployed-asset drift n/a" }
 }
 

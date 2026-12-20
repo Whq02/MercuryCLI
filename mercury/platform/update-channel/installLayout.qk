@@ -1,4 +1,4 @@
-type LayoutRoots = { versionsDir: string, binDir: string, shimPath: string, isWindows: bool }
+type LayoutRoots = { versionsDir: string, binDir: string, shimPath: string, isWindows: bool, sourceRoot?: string }
 
 type PointerState = { state: "ok", value: string } | { state: "absent" } | { state: "empty" } | { state: "unreadable", note: string }
 
@@ -72,12 +72,47 @@ function readPointerFile(path: string): string | null uses files {
   return state.state == "ok" ? state.value : null
 }
 
+function currentPath(roots: LayoutRoots): string uses files {
+  const runtime = roots.sourceRoot
+  return runtime == null ? join(roots.versionsDir, "current.txt") : join(runtime, "current")
+}
+
 function readCurrentVersionState(roots: LayoutRoots): PointerState uses files {
-  return readPointerState(join(roots.versionsDir, "current.txt"))
+  if (roots.sourceRoot == null || roots.isWindows) { return readPointerState(currentPath(roots)) }
+  const path = currentPath(roots)
+  try {
+    const target = files.readlink(path)
+    const name = paths.basename(filesPath.style(), target)
+    if (target == `builds/${name}` && channelCore.parsePrivateVersion(name) != null) { return { state: "ok", value: name } }
+    return { state: "unreadable", note: path }
+  } catch (e: files.NotFound | files.Denied) {
+    files.lstat(path) catch { return { state: "absent" } }
+    return { state: "unreadable", note: path }
+  }
 }
 
 function readCurrentVersion(roots: LayoutRoots): string | null uses files {
-  return readPointerFile(join(roots.versionsDir, "current.txt"))
+  const found = readCurrentVersionState(roots)
+  return found.state == "ok" ? found.value : null
+}
+
+function writeCurrent(roots: LayoutRoots, version: string) uses files, shell, clock fails files.NotFound | files.Denied | PointerHeld {
+  const path = currentPath(roots)
+  if (roots.sourceRoot == null || roots.isWindows) {
+    writePointerFile(path, version)
+    return
+  }
+  const tmp = `${path}.new.${shell.self()}.${clock.now()}`
+  files.symlink(`builds/${version}`, tmp)
+  try {
+    files.rename(tmp, path)
+  } finally {
+    files.remove(tmp) catch {}
+  }
+}
+
+function payloadVersion(roots: LayoutRoots, version: string): string {
+  return roots.sourceRoot == null ? version : product.MERCURY_VERSION
 }
 
 function readPreviousVersion(roots: LayoutRoots): string | null uses files {
@@ -142,7 +177,7 @@ function switchCurrent(roots: LayoutRoots, version: string): PointerSwitch uses 
     writePointerFile(join(roots.versionsDir, "previous.txt"), previous)
   }
   try {
-    writePointerFile(join(roots.versionsDir, "current.txt"), version)
+    writeCurrent(roots, version)
   } catch (e: files.NotFound | files.Denied | PointerHeld) {
     if (movesPrevious) {
       try {
@@ -169,9 +204,9 @@ function writePreviousPointer(roots: LayoutRoots, version: string | null) uses f
 function restoreCurrent(roots: LayoutRoots, switched: PointerSwitch) uses files, shell, clock fails files.NotFound | files.Denied | PointerHeld {
   const previous = switched.previous
   if (previous == null) {
-    files.remove(join(roots.versionsDir, "current.txt"))
+    files.remove(currentPath(roots))
   } else {
-    writePointerFile(join(roots.versionsDir, "current.txt"), previous)
+    writeCurrent(roots, previous)
   }
   writePreviousPointer(roots, switched.priorPrevious)
 }
@@ -304,7 +339,7 @@ function publish(roots: LayoutRoots, version: string, payload: Promotion | null,
     }
     switched = switchCurrent(roots, version)
     stage = "post-switch-smoke"
-    note = trial(commandPathOf(roots, version), version)
+    note = trial(commandPathOf(roots, version), payloadVersion(roots, version))
     if (note == "") {
       if (native != null) {
         stage = "native-command"
@@ -377,7 +412,7 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
       if (fault != "") {
         return stopped("staging", fault)
       }
-      let manifest: Map<string, json.Value> = { schema: 1, version, target: files.target(), sha256 }
+      let manifest: Map<string, json.Value> = { schema: 1, version: payloadVersion(roots, version), target: files.target(), sha256 }
       if (signing != null) {
         manifest.set("signing", signing)
       }
@@ -394,7 +429,7 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
       native = { target: command, backup: `${command}.replaced-${id}`, staging: file }
       binary = file
     }
-    const note = trial(binary, version)
+    const note = trial(binary, payloadVersion(roots, version))
     if (note != "") {
       return stopped("staged-smoke", note)
     }

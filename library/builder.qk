@@ -1,11 +1,12 @@
 function main(args: string[]): int uses files, screen, shell, clock fails NotFound | Denied {
   const runtime = files.catalog()
+  const deploy = args.length == 1 && args[0] == "deploy"
   const ready = args.length == 3 && args[0] == "ready"
   const cross = args.length == 2 && args[0] == "--target"
   const watch = args.length == 2 && args[0] == "check" && args[1] == "--watch"
   const checking = watch || args.length == 1 && args[0] == "check"
-  if (args.length != 0 && !ready && !cross && !checking) {
-    screen.error("usage: build | build ready FOLDER URL")
+  if (args.length != 0 && !ready && !cross && !checking && !deploy) {
+    screen.error("usage: build | build deploy | build ready FOLDER URL")
     return 2
   }
   const host = targets.choose(cross ? args[1] : files.target())
@@ -33,6 +34,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
       again = `${again} ready ${quote(host, args[1])} ${quote(host, args[2])}`
     }
     if (watch) { return 75 }
+    if (deploy) { again += " deploy" }
     if (checking) { again += " check" }
     return said(shell.run(again))
   }
@@ -59,6 +61,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     for (const name of ["LANGUAGE.md", "LIBRARY.md", "MEMORY.md"]) {
       files.write(`quicksilver/references/${name}`, files.read(name))
     }
+    if (deploy) { return said(shell.run([local(host, app), "install", "--deploy-source"])) }
     screen.print(`${here(host)}${local(host, "/" + app)}`)
     return 0
   }
