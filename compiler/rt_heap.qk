@@ -8,7 +8,11 @@ const MATRIX_TEAM = 0x1000
 const EMPTY_SMALL = 0x1010
 const EMPTY_LARGE = 0x1018
 const SPANS = 0x1020
+const EMPTY_REGIONS = 0x1588
 const START = 0x1590
+const REGION = 0x40000
+const REGION_SIZE = 8
+const REGION_HIGH = 16
 const MANAGED = 2
 const COMPACT = 0x4000
 const SPANNED = 0x2000000000000000
@@ -119,7 +123,7 @@ function grow(h: int, size: int, zero: int): int {
   if (total < MAPS && load(h + layout.COUNTED) == MANAGED && load(h + layout.ROOM) == 0) {
     return takeSpan(h, total, h + SPANS + (total > SMALL ? slot(total) : total), zero)
   }
-  return region(h, total)
+  return rt_arena.region(h, total)
 }
 
 function attach(bin: int, base: int) {
@@ -192,16 +196,31 @@ function putSpan(h: int, ptr: int, word: int, total: int): int {
   return 0
 }
 
+function retire(h: int, first: int, last: int) {
+  store(last + LINK, load(h + EMPTY_REGIONS))
+  store(h + EMPTY_REGIONS, first)
+}
+
 function trimIdle(h: int): int {
-  const big = load(h + EMPTY_LARGE)
-  const base = big != 0 ? big : load(h + EMPTY_SMALL)
+  const pool = h + (load(h + EMPTY_REGIONS) != 0 ? EMPTY_REGIONS : load(h + EMPTY_LARGE) != 0 ? EMPTY_LARGE : EMPTY_SMALL)
+  const base = load(pool)
   if (base == 0) return 0
   const next = load(base + LINK)
-  const size = big != 0 ? STEP : COMPACT
+  const size = pool == h + EMPTY_REGIONS ? load(base + REGION_SIZE) : pool == h + EMPTY_LARGE ? STEP : COMPACT
+  if (size > REGION) {
+    const high = load(base + REGION_HIGH) - base
+    if (high > REGION) {
+      const start = (high - 1) & -REGION
+      if (rt_os.discardPages(base + start, high - start) == 0) {
+        store(base + REGION_HIGH, base + start)
+        return 1
+      }
+    }
+  }
   if (rt_os.unreserve(base, size) != 0) return 0
-  store(h + (big != 0 ? EMPTY_LARGE : EMPTY_SMALL), next)
+  store(pool, next)
   store(h + layout.HELD, load(h + layout.HELD) - size)
-  return next != 0 || load(h + EMPTY_SMALL) != 0 ? 1 : 0
+  return load(h + EMPTY_REGIONS) != 0 || load(h + EMPTY_SMALL) != 0 || load(h + EMPTY_LARGE) != 0 ? 1 : 0
 }
 
 function region(h: int, total: int): int {
@@ -388,7 +407,11 @@ function fresh(size: int): int {
 }
 
 function fit(h: int, need: int, most: int): int {
-  const left = room(h) & -STEP
+  let left = room(h) & -STEP
+  while (left < need && trimIdle(h) != 0) {
+    left = room(h) & -STEP
+  }
+  if (left < need) left = room(h) & -STEP
   if (left >= most) {
     return most
   }
