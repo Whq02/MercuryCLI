@@ -60,12 +60,13 @@ function caret(selected: bool, tok: mercuryTokens.Tokens): string {
 }
 
 function healthBody(verdict: healthCertCore.CertVerdict | null, age: string, stale: bool, tok: mercuryTokens.Tokens): string {
+  const mark = helmVitalsModel.certMark(verdict)
   if (verdict == null) {
-    return color.paint(`${glyphs.GLYPH.read} no cert /health`, tok.textMuted)
+    return color.paint(`${mark} no cert /health`, tok.textMuted)
   }
   const shown = verdict == "certified"
-    ? color.paint(`${glyphs.GLYPH.check} certified`, tok.success)
-    : verdict == "caution" ? color.paint(`${glyphs.GLYPH.warn} caution`, tok.warning) : color.paint(`${glyphs.GLYPH.failed} fault`, tok.failure)
+    ? color.paint(`${mark} certified`, tok.success)
+    : verdict == "caution" ? color.paint(`${mark} caution`, tok.warning) : color.paint(`${mark} fault`, tok.failure)
   return color.paint("health ", tok.textMuted) + shown + color.paint(` ${age}${stale ? " stale" : ""}`, stale ? tok.warning : tok.textMuted)
 }
 
