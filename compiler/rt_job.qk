@@ -970,6 +970,7 @@ function idle(h: int, state: int): int {
     }
     const left = rt_clock.remaining(h, soonest)
     const wait = left < 0 ? 0 : count == 1 || left < SLICE ? left : SLICE
+    if (wait > 0) { rt_ospath.releaseReadParent(h) }
     let group = 0
     if (count == 1 && grouped == 0) {
       check(h, chosen, wait)

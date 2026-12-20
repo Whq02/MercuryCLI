@@ -691,6 +691,9 @@ function shut(fd: int, result: int): int {
   return result
 }
 
+function releaseReadParent(_h: int) {
+}
+
 function reading(h: int, path: int, size: int): int {
   return readUntil(h, path, size, 0)
 }

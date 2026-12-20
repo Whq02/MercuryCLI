@@ -723,7 +723,7 @@ function reading(h: int, linux: int, path: int, size: int, stop: int): int {
 }
 
 function releaseParent(block: int) {
-  const cached = load(block + NEAR)
+  const cached = block == 0 ? 0 : load(block + NEAR)
   if (cached != 0) {
     rt_os.close(cached - 1)
     store(block + NEAR, 0)
