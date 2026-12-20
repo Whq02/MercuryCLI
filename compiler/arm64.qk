@@ -13,7 +13,7 @@ const LOST = -0x10000000000
 const SAVED = 0x100000
 const LATE = 0x200000
 
-type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, base: int, clears: bool, exit: int, live: bool, sites: int[], marks: int[], spots: int[] }
+type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, spilled: bool, base: int, clears: bool, exit: int, live: bool, sites: int[], marks: int[], spots: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   parallel.register(a, program)
@@ -200,7 +200,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
 }
 
 function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], framed: bool): bool {
-  let s: Stack = { name: p.name, items: [], held: 0, wide: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: -1, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], marks: [], spots: [] }
+  let s: Stack = { name: p.name, items: [], held: 0, wide: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: -1, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, spilled: false, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], marks: [], spots: [] }
   for (let k = 0; k < p.slots; k += 1) { s.homes.push(0) }
   let limit = 17
   let leaf = true
@@ -355,7 +355,7 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
     s.depth = s.base == 29 ? LOST : 0
     leave(a, s)
   }
-  if (s.base == 0) { return false }
+  if (s.base == 0 || s.frame == 0 && s.spilled && !p.name.startsWith("rt_")) { return false }
   arm64fast.trampolines(a, s, codes)
   return true
 }
@@ -453,7 +453,8 @@ function spill(mut a: schema.Code, mut s: Stack) {
   s.held -= 1
 }
 
-function out(mut a: schema.Code, s: Stack, item: int) {
+function out(mut a: schema.Code, mut s: Stack, item: int) {
+  s.spilled = true
   if ((item & 7) == VALUE) {
     push(a, (item >> 4) & 31)
   } else if (item == NUMBER) {

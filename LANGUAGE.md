@@ -147,13 +147,17 @@ Every other operation of a door, and each file of `library/` and `secure/`, is i
 
 ### It stops
 
-Index out of range, a key a map lacks, a field or method of `null`, integer division by zero, `int("x")` of text that is no number: the program prints why and where, as in `index out of range at tools/list.qk:41`, to standard error and exits 70. Floating-point division by zero gives `Infinity`, `-Infinity` or `NaN`.
+Index out of range, a key a map lacks, a field or method of `null`, integer division by zero, `int("x")` of text that is no number: the program prints why and where, as in `index out of range: index 5, length 3 at tools/list.qk:41`, to standard error and exits 70. Floating-point division by zero gives `Infinity`, `-Infinity` or `NaN`.
 
 In a program that spawns, such a stop ends only the job it happens in. So does a read of memory the program does not hold, and a private value met where a record is written. The job fails with `Fault { what: string, at: string }`, `at` being the file and line, and everything the job had not finished is dropped; every other job carries on. `await` raises the `Fault` where the job is awaited, to be caught as any failure is, as in `try { board = await job } catch (e: Fault) { note = `${e.what} at ${e.at}` }`. A function that awaits passes a `Fault` on by itself, with no `fails`, and a job's type does not name it. A wait no job can end is such a stop too, its `what` beginning `job deadlock` and its `at` the `await`: an `await` that would close a ring of jobs each waiting for the next fails where it is written, and when every job waits and none can run, the one that awaits inside a door function, or the one whose awaited job can never run again, is ended. A fault inside a door function gives back the door's memory, ends the jobs the function spawned, and is written down as the call's answer, so a later run of the record ends the job the same way. A `Fault` nothing catches ends the program as an escaping failure does, and one in `main` itself ends it with the line above; either way the terminal is given back first. Stack overflow and memory exhaustion also fail the job. A memory failure in the main program stops it with code 71. An index error gives the index and the length. Each program has a table that maps its code to source lines.
 
-Each build gives two upper bounds in bytes: native application frames and the suspended frames of one job. The bounds do not include the operating system, runtime routines, or external code. Use `quick --stack main.qk` to see the bounds without writing a program. Put `--target NAME` before `--stack` to select a machine.
+Each build shows two maximum values in bytes. `native` gives the space for application calls. `job` gives the space for the saved frames of one job. These values do not include system code, runtime routines, or external code.
 
-If the compiler cannot bound recursion, use a loop. For checked recursion, put `const CHECKED_RECURSION = true` in the file that declares `main`, or use `quick --checked-recursion OUTPUT main.qk`. The same rule applies to an indirect call with no known bound. A bound marked `checked recursion` is a limit, not a prediction. The program checks each frame before it uses the space. The system can supply less space.
+Use `quick --stack main.qk` to see the values without an output file. Put `--target NAME` before `--stack` to select a machine.
+
+If `quick` cannot find the maximum call depth, use a loop. If you call a function through a value, use the function name instead. To select `checked recursion`, put `const CHECKED_RECURSION = true` in the file that declares `main`. For one build, use `quick --checked-recursion OUTPUT main.qk`.
+
+A value with `checked recursion` gives the maximum space that the program permits. The program checks the space before it uses each frame. The system can supply less space.
 
 ### Vows
 
