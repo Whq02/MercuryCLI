@@ -5,16 +5,13 @@ const CREW_VIEW_CHROME = 4
 type Raised = { rows: string[], popup: PopupGutter.PopupGeometry }
 
 function crewPopupGeometry(host: PopupGutter.PopupBounds, terminalRows: int, wide: int): PopupGutter.PopupGeometry {
-  const shared = ModelPickerPopupSlot.modelPickerPopupGeometry(host, terminalRows, true)
-  const width = PopupGutter.popupWidth(wide, host.columns)
-  const left = max(0, (host.columns - width) / 2)
-  const rows = min(shared.rows, host.top + host.rows - shared.top)
-  return { left: host.left + left, top: host.top + max(0, shared.top - host.top), width, rows }
+  const tall = ModelPickerPopupSlot.tallOf(host, terminalRows)
+  return PopupGutter.popupGeometry(host, wide, tall.rows, tall.top, true)
 }
 
 function CrewViewSlot(under: string[], state: AppStateStore.AppState, host: PopupGutter.PopupBounds, terminalRows: int): Raised {
   const slot = crewPopupGeometry(host, terminalRows, CREW_POPUP_WIDTH)
-  const drawn = CrewView.CrewView(state, slot.width - CREW_VIEW_CHROME, slot.rows, slot.width).slice(0, slot.rows)
-  const popup = { ...slot, rows: drawn.length }
+  const drawn = CrewView.CrewView(state, slot.width - CREW_VIEW_CHROME, slot.rows, slot.width)
+  const popup = PopupGutter.shown(drawn, slot)
   return { rows: PopupGutter.PopupGutter(under, drawn, popup), popup }
 }

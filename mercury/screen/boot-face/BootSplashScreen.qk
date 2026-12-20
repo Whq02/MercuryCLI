@@ -180,7 +180,10 @@ function paint(mut f: Face, now: int) uses screen, files, shell {
   }
   const picker = f.picker
   f.pickerAt = null
-  if (picker != null) {
+  PopupGutter.within(columns, rows)
+  if (picker == null) {
+    PopupGutter.rest()
+  } else {
     const placed = pickerGeometry()
     const drawn = DefaultPicker.drawn({ ...picker, slot: { rows: placed.rows, columns, width: placed.width } }, useMercuryTokens.tokens())
     lines = PopupGutter.PopupGutter(lines, drawn.rows, placed)
@@ -276,6 +279,9 @@ function pickerSlot(): MercuryModelPicker.Slot uses screen {
 
 function pressPicker(mut f: Face, mut picker: DefaultPicker.DefaultPick, key: keys.Key, now: int) uses files, shell, screen, clock, secrets {
   const m = key.mouse
+  if (PopupGutter.dragged(key)) {
+    return
+  }
   if (PopupGutter.outside(key, f.pickerAt)) {
     DefaultPicker.press(picker, PopupGutter.OUTSIDE_PRESS, true, useMercuryTokens.tokens(), now)
   } else if (m == null) {
