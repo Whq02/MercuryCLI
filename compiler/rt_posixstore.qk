@@ -242,7 +242,8 @@ function open(linux: int, at: int, path: int, flags: int): int {
 function check(h: int, linux: int, fd: int, kind: int): int {
   const area = rt_heap.alloc(h, 264)
   store(area + 144, 44)
-  if (call(linux, 343, 0x123014c, fd, linux == 0 ? area : area + 256, linux == 0 ? area + 152 : 0x1000, linux == 0 ? area + 144 : 0x20b, area) < 0) {
+  const read = linux == 0 ? call(linux, 343, 0, fd, area, area + 152, area + 144, area) : rt_safeopen.metadata(fd, area + 256, 0x1000, 0x20b, area)
+  if (read < 0) {
     return rt_heap.freed(h, area, -2)
   }
   const mode = load(area + (linux == 0 ? 4 : 28)) & 0xffff
@@ -343,7 +344,7 @@ function replace(h: int, linux: int, folder: int, name: int, value: int): int {
   const sent = fresh < 0 ? fresh : rt_stream.send(fd, value + layout.TEXT, load(value + layout.LENGTH))
   const synced = sent < 0 ? sent : flush(linux, fd)
   const closed = rt_os.close(fd)
-  const moved = synced < 0 || closed < 0 ? -1 : call(linux, 465, 0x114013c, folder, at, folder, name + layout.TEXT, 0)
+  const moved = synced < 0 || closed < 0 ? -1 : call(linux, 465, rt_safeopen.LINUX_RENAME_AT, folder, at, folder, name + layout.TEXT, 0)
   if (moved < 0) {
     call(linux, 472, 0x230107, folder, at, 0, 0, 0)
     return fresh == -1 ? -1 : -2

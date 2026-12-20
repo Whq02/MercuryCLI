@@ -21,7 +21,6 @@ const ANONYMOUS = 0x22
 const PRIVATE = 0x80000
 const PLAIN = 0x1a4
 const UNLINK = 0x230107
-const RENAME = 0x114013c
 const MAKE_FOLDER = 0x220102
 const LIST = 0x3d00d9
 const APPEND = 0x80441
@@ -33,7 +32,6 @@ const FOLDER_MODE = 0x1ff
 const IS_FOLDER = -21
 const NOT_PERMITTED = -1
 const NOT_FOLDER = -20
-const DESCRIBE = 0x123014c
 const NO_FOLLOW = 0x100
 const KIND_ONLY = 1
 const BATCH = 7912
@@ -223,7 +221,7 @@ function spare(h: int, path: int): int {
 
 function runnable(h: int, path: int): int {
   const facts = stackBytes(256)
-  const described = syscall(DESCRIBE, HERE, path, 0, KIND_ONLY, facts, 0)
+  const described = rt_safeopen.metadata(HERE, path, 0, KIND_ONLY, facts)
   return described < 0 ? described : load8(facts + 29) >> 4 != 8 ? -13 : retrying(ACCESS, HERE, path, 1, 0)
 }
 
@@ -236,25 +234,25 @@ function permission(h: int, path: int): int {
     return allowed
   }
   const facts = stackBytes(256)
-  const found = syscall(DESCRIBE, HERE, path, 0, 2, facts, 0)
+  const found = rt_safeopen.metadata(HERE, path, 0, 2, facts)
   return found < 0 ? found : load(facts + 28) & 0x1ff
 }
 
 function stat(h: int, path: int): int {
   const facts = stackBytes(256)
-  const found = syscall(DESCRIBE, HERE, path, 0, 0xfff, facts, 0)
+  const found = rt_safeopen.metadata(HERE, path, 0, 0xfff, facts)
   return found < 0 ? found : described(h, facts)
 }
 
 function lstat(h: int, path: int): int {
   const facts = stackBytes(256)
-  const found = syscall(DESCRIBE, HERE, path, NO_FOLLOW, 0xfff, facts, 0)
+  const found = rt_safeopen.metadata(HERE, path, NO_FOLLOW, 0xfff, facts)
   return found < 0 ? found : described(h, facts)
 }
 
 function stated(h: int, fd: int): int {
   const facts = stackBytes(256)
-  const found = syscall(DESCRIBE, fd, literal("") + layout.TEXT, 0x1000, 0xfff, facts, 0)
+  const found = rt_safeopen.metadata(fd, literal("") + layout.TEXT, 0x1000, 0xfff, facts)
   return found < 0 ? found : described(h, facts)
 }
 
@@ -351,7 +349,7 @@ function remove(h: int, path: int): int {
 }
 
 function rename(h: int, from: int, to: int): int {
-  return retrying(RENAME, HERE, from, HERE, to)
+  return retrying(rt_safeopen.LINUX_RENAME_AT, HERE, from, HERE, to)
 }
 
 function mkdir(h: int, path: int): int {
@@ -360,7 +358,7 @@ function mkdir(h: int, path: int): int {
 
 function entry(path: int, state: int): int {
   if (load(state) == 0) {
-    const described = syscall(DESCRIBE, HERE, path, 0, KIND_ONLY, state + DETAILS, 0)
+    const described = rt_safeopen.metadata(HERE, path, 0, KIND_ONLY, state + DETAILS)
     if (described < 0) {
       return described
     }
@@ -385,7 +383,7 @@ function entry(path: int, state: int): int {
   }
   const record = state + 24 + at
   store(state + 8, at + (load(record + 16) & 0xffff))
-  if (load8(record + 18) == 0 && syscall(DESCRIBE, load(state) - 1, record + 19, NO_FOLLOW, KIND_ONLY, state + DETAILS, 0) == 0) {
+  if (load8(record + 18) == 0 && rt_safeopen.metadata(load(state) - 1, record + 19, NO_FOLLOW, KIND_ONLY, state + DETAILS) == 0) {
     store8(record + 18, load8(state + DETAILS + 29) >> 4)
   }
   return record + 19
@@ -886,6 +884,9 @@ const MOVE = 0x180124
 const GROUP = 0x9a006d
 const EXECUTE = 0xdd003b
 const PIDFD = 0x1b201b2
+const WAIT_ID = 0x5f00f7
+const EXIT_WITHOUT_REAP = 0x1000005
+const NOT_IMPLEMENTED = -38
 const POLL = 0x49010f
 const READABLE = 0x100000000
 const WRITABLE = 0x400000000
@@ -1051,8 +1052,9 @@ function launch(h: int, command: int, vars: int, confined: int, folder: int, gua
     return rt_heap.freed(h, process, pid)
   }
   store(process + 16, pid)
-  store(process + 32, syscall(PIDFD, pid, 0, 0, 0, 0, 0))
-  const failed = load(words + 64) < 0 ? load(words + 64) : load(process + 32)
+  const event = syscall(PIDFD, pid, 0, 0, 0, 0, 0)
+  store(process + 32, event)
+  const failed = load(words + 64) < 0 ? load(words + 64) : event == NOT_IMPLEMENTED ? 0 : event
   if (failed < 0) {
     finish(h, process, true)
     return rt_heap.freed(h, process, failed)
@@ -1217,7 +1219,7 @@ function there(h: int, path: int): int {
     return 0
   }
   const facts = stackBytes(256)
-  return syscall(DESCRIBE, HERE, path + layout.TEXT, 0, KIND_ONLY, facts, 0) == 0 && load8(facts + 29) >> 4 == 4 ? path + layout.TEXT : 0
+  return rt_safeopen.metadata(HERE, path + layout.TEXT, 0, KIND_ONLY, facts) == 0 && load8(facts + 29) >> 4 == 4 ? path + layout.TEXT : 0
 }
 
 function runtime(h: int): int {
@@ -1364,7 +1366,7 @@ function linked(h: int, folder: int): bool {
   const state = stackBytes(8192)
   let name = entry(folder + layout.TEXT, state)
   while (name > 0) {
-    if (load8(name - 1) != 4 && syscall(DESCRIBE, load(state) - 1, name, NO_FOLLOW, 5, state + DETAILS, 0) == 0 && (load(state + DETAILS + 16) & 0xffffffff) > 1) {
+    if (load8(name - 1) != 4 && rt_safeopen.metadata(load(state) - 1, name, NO_FOLLOW, 5, state + DETAILS) == 0 && (load(state + DETAILS + 16) & 0xffffffff) > 1) {
       close(load(state) - 1)
       return true
     }
@@ -1438,6 +1440,15 @@ function output(h: int, process: int, limit: int): int {
 }
 
 function ended(h: int, process: int, limit: int): int {
+  if (load(process + 32) == NOT_IMPLEMENTED) {
+    const status = stackBytes(128)
+    const pid = load(process + 16)
+    const seen = retrying(WAIT_ID, 1, pid, status, EXIT_WITHOUT_REAP)
+    if (seen < 0) { return seen }
+    if ((load(status + 16) & 0xffffffff) == pid) { return 1 }
+    if (limit > 0) { waitMany(h, status, 0, 1) }
+    return 0
+  }
   const cell = stackBytes(24)
   store(cell, load(process + 32) | READABLE)
   return waitMany(h, cell, 1, limit)
@@ -1466,7 +1477,7 @@ function finish(h: int, process: int, childOnly: bool): int {
     retrying(REAP, pid, status, 0, 0)
     close(load(process))
     close(load(process + 8))
-    close(load(process + 32))
+    if (load(process + 32) >= 0) { close(load(process + 32)) }
     if (load(process + 40) >= 0) {
       close(load(process + 40))
       store(process + 40, -1)
@@ -2304,7 +2315,7 @@ function watchFolder(h: int, state: int, rel: int, size: int, old: int, oldBytes
           print = watchMix(print, load8(name + byte))
         }
         print = watchMix(print, kind)
-        if ((kind == 8 || kind == 10 || kind == 0) && syscall(DESCRIBE, fd, name, NO_FOLLOW, 0xfff, facts, 0) >= 0) {
+        if ((kind == 8 || kind == 10 || kind == 0) && rt_safeopen.metadata(fd, name, NO_FOLLOW, 0xfff, facts) >= 0) {
           print = watchMix(print, load(facts + 40))
           print = watchMix(print, load(facts + 112))
           print = watchMix(print, load(facts + 120) & 0xffffffff)
