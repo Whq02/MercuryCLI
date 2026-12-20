@@ -6,7 +6,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     if (focused != "" && daemonConnector.turnActive(focused)) {
       focusedConnector.interrupt(focused, clock.now())
     }
-    return processSlashCommand.said("daemon", said, `\u{2298} Hard stop \u{2014} ${haltDecide.summarizeHalt(haltAll.haltDaemon([], []))}.`, false, chatting)
+    return processSlashCommand.painted("daemon", said, `\u{2298} Hard stop \u{2014} ${haltDecide.summarizeHalt(haltAll.haltDaemon([], []))}.`, chatting)
   }
   if (verb == "restart") {
     return processSlashCommand.closed("daemon", said, handshake.restartDaemon("operator", false, filesCwd.getCwd("")).line, "system", false, chatting)
