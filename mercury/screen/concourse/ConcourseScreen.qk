@@ -69,6 +69,7 @@ type Board = {
   defaultPick: DefaultPicker.DefaultPick | null,
   sessionPick: SessionPicker.SessionPick | null,
   raised: PopupGutter.PopupGeometry | null,
+  stopAwaiting: string[],
   splitFold: SessionMirror.Fold | null,
   gitPrompt: PermissionPrompt.State,
   broadcastArmed: bool,
@@ -233,6 +234,26 @@ function rebuild(mut b: Board, now: int) uses files, shell, clock, random, scree
   b.builtAt = now
   b.reading = 0
   b.failing = false
+  stampStops(b)
+}
+
+function stampStops(mut b: Board) uses clock {
+  for (const group of b.snapshot.groups) {
+    for (const row of group.rows) {
+      if (row.state == "stopped" && b.stopAwaiting.includes(row.sessionId)) {
+        b.stopAwaiting = b.stopAwaiting.filter(id => id != row.sessionId)
+        noteControl(b, "strip:composer", sessionControls.stoppedNote(b.system))
+      }
+    }
+  }
+}
+
+function stopRow(mut b: Board, sessionId: string) uses files, shell, network, clock, random, screen, secrets {
+  const note = sessionControls.stopSession(sessionId, b.system)
+  if (sessionControls.awaitsStamp(note, b.system) && !b.stopAwaiting.includes(sessionId)) {
+    b.stopAwaiting.push(sessionId)
+  }
+  noteControl(b, "strip:composer", note)
 }
 
 function boardGroups(b: Board): contracts.GroupV1[] {
@@ -1325,11 +1346,11 @@ function rowControl(mut b: Board, sel: contracts.ConcourseRowV1 | null, letter: 
     rowControls.startControl(control, sel.sessionId, action, b.zone)
     return
   }
-  const note = match (letter) {
-    "x" => sessionControls.stopSession(sel.sessionId, b.system),
-    _ => sessionControls.archiveSession(sel.sessionId, sessionRowsOf(boardGroups(b)), b.system, now)
+  if (letter == "x") {
+    stopRow(b, sel.sessionId)
+  } else {
+    noteControl(b, "strip:composer", sessionControls.archiveSession(sel.sessionId, sessionRowsOf(boardGroups(b)), b.system, now))
   }
-  noteControl(b, "strip:composer", note)
   rebuild(b, now)
 }
 
@@ -1614,12 +1635,12 @@ function closeChordGesture(mut b: Board, rows: contracts.ConcourseRowV1[], now: 
     case "stop":
       b.closeStageId = sel.sessionId
       b.closeStageAt = now
-      noteControl(b, "strip:composer", sessionControls.stopSession(sel.sessionId, b.system))
+      stopRow(b, sel.sessionId)
     case "resend-stop":
       if (receipt != null) {
         b.note = { tone: "muted", text: keyHintLabel.keyHintLabel(receipt, b.system) }
       }
-      noteControl(b, "strip:composer", sessionControls.stopSession(sel.sessionId, b.system))
+      stopRow(b, sel.sessionId)
     case "archive":
       b.closeStageId = sel.sessionId
       b.closeStageAt = now
@@ -2299,6 +2320,7 @@ function start(now: int, hostSessionId: string, last: BoardVisit | null, preview
     defaultPick: null,
     sessionPick: null,
     raised: null,
+    stopAwaiting: [],
     splitFold: null,
     gitPrompt: PermissionPrompt.start(),
     broadcastArmed: false,
@@ -2511,6 +2533,7 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
           noteControl(b, "strip:composer", { state: "failed", reason: read.error })
         } else {
           b.snapshot = next
+          stampStops(b)
           pumped(b, after)
         }
       }
