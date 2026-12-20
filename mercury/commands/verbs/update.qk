@@ -1,4 +1,4 @@
-type Provenance = { kind: "managed" | "development" | "extracted-release" | "unrecognized", activeRoot: string }
+type Provenance = { kind: "nix" | "managed" | "development" | "extracted-release" | "unrecognized", activeRoot: string }
 
 const UPDATE_OPTIONS: commandLine.Option[] = [
   { flags: "--allow-unsigned", words: "Explicitly allow an unsigned payload; invalid or untrusted signatures still refuse" },
@@ -23,6 +23,8 @@ function resolveInstallProvenance(roots: installLayout.LayoutRoots): Provenance 
   const program = shell.program()
   const style = filesPath.style()
   const dir = paths.dirname(style, program)
+  const nix = nixInstallRoot.root(program)
+  if (nix != null) { return { kind: "nix", activeRoot: dir } }
   if (program.startsWith(`${roots.versionsDir}${style == "windows" ? "\\" : "/"}`)) {
     return { kind: "managed", activeRoot: dir }
   }
@@ -37,6 +39,8 @@ function resolveInstallProvenance(roots: installLayout.LayoutRoots): Provenance 
 
 function provenanceStatusWords(p: Provenance): string {
   switch (p.kind) {
+    case "nix":
+      return nixInstallRoot.UPDATE_WORDS
     case "managed":
       return `installed by \`${cli()} install\` or the install script at ${p.activeRoot} \u{2014} \`${cli()} update\` manages it`
     case "extracted-release":
@@ -145,6 +149,13 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
   if (picked > 1) {
     screen.error(`${cli()} update: --check, --status and --rollback are mutually exclusive\n${reinstall}`)
     return 2
+  }
+  if (provenance.kind == "nix" && !status) {
+    if (asJson) {
+      const data: Map<string, json.Value> = { mode: check ? "check" : rollback ? "rollback" : "update", state: "nix", reason: nixInstallRoot.UPDATE_WORDS }
+      return emitJson(data, 0)
+    }
+    return ok(nixInstallRoot.UPDATE_WORDS)
   }
   const progress = asJson ? quietProgress : progressToStderr
   if (status) {

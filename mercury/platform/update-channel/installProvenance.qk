@@ -1,4 +1,4 @@
-type InstallProvenanceKind = "managed" | "development" | "unknown"
+type InstallProvenanceKind = "nix" | "managed" | "development" | "unknown"
 
 type CoResident = { root: string, current: string | null }
 
@@ -7,7 +7,7 @@ type InstallProvenanceV1 = {
   version: string,
   activeRoot: string,
   invokedPath: string,
-  updateOwner: "private-channel" | "source-build" | "none-known",
+  updateOwner: "nix" | "private-channel" | "source-build" | "none-known",
   evidence: string[],
   disagreements: string[],
   managedCoResident: CoResident | null
@@ -39,6 +39,10 @@ door function remember(p: InstallProvenanceV1) {
 
 function classifyInstallProvenance(f: InstallProbeFacts): InstallProvenanceV1 uses files {
   const dirOf = paths.dirname(filesPath.style(), f.invokedPath)
+  const nix = nixInstallRoot.root(f.invokedPath)
+  if (nix != null) {
+    return { kind: "nix", version: f.version, activeRoot: dirOf, invokedPath: f.invokedPath, updateOwner: "nix", evidence: [`${nix}/nix-support/mercury binds this payload \u{2014} Nix owns this install`], disagreements: [], managedCoResident: f.managedCoResident }
+  }
   const versionDir = f.entryVersionDir
   if (versionDir != null) {
     if (!f.entryManifestPresent) {
@@ -136,6 +140,7 @@ function isSourceCheckout(p: InstallProvenanceV1): bool {
 function provenanceGuidance(p: InstallProvenanceV1): string {
   const cli = product.binaryName()
   return match (p.kind) {
+    "nix" => nixInstallRoot.UPDATE_WORDS,
     "managed" => `update with \`${cli} update\` (check: \`${cli} update --check\`; rollback: \`${cli} update --rollback\`)`,
     "development" => "rebuild with `git pull && ./build`",
     "unknown" => `installation shape unrecognized \u{2014} adopt the managed layout with \`${cli} install\` for update support`
