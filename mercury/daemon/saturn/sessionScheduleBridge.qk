@@ -6,7 +6,7 @@ type ScheduleSubmitOutcome =
 
 type LocalWakeFacts = { spelling?: string, reason?: string }
 
-type LocalWake = { atMs: int, prompt: string, facts: LocalWakeFacts | null }
+type LocalWake = { atMs: int, prompt: string, facts: LocalWakeFacts | null, heldSince?: string }
 
 type ArmedWake =
   | { kind: "ok", atMs: int }
@@ -84,12 +84,12 @@ door function localWakeAvailable(): bool {
   return wakeSinkArmed
 }
 
-door function armLocalWake(delaySeconds: int, prompt: string, facts: LocalWakeFacts | null, now: int): ArmedWake {
+door function armLocalWake(delaySeconds: int, prompt: string, facts: LocalWakeFacts | null, now: int, heldSince?: string): ArmedWake {
   if (!wakeSinkArmed) {
     return { kind: "no", reason: "this surface has no wake queue — nothing can deliver a local wake here" }
   }
   const atMs = now + (delaySeconds < 1 ? 1 : delaySeconds) * 1000
-  localWakes.push({ atMs, prompt, facts })
+  localWakes.push({ atMs, prompt, facts, heldSince })
   return { kind: "ok", atMs }
 }
 

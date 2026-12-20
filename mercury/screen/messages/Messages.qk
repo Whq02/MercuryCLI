@@ -34,6 +34,7 @@ type Row =
   | { kind: "crew", at: int | null, name: string, slot: int | null, words: string, seat: string, blocker: bool, owner?: bool, cloud?: string, fold?: string[] }
   | { kind: "task", at: int | null, delivered: int | null, block: noticeRows.TaskNotice, held?: bool, attached?: bool }
   | { kind: "advisor", at: int | null, origin: noticeRows.AdvisorOrigin, lines: string[] }
+  | { kind: "saturn", at: int | null, origin: noticeRows.SaturnOrigin, block: noticeRows.TaskNotice }
   | { kind: "crewgroup", at: int | null, members: CrewCall[], withheld: bool }
 
 type CrewCall = { call: dialog.Part, result: dialog.Part }
@@ -143,7 +144,7 @@ function keyOf(list: Row[], index: int): string
       return row.seq < 0 ? "" : `thinking:${row.seq}`
     case "prompt", "reply":
       return `row:${index}`
-    case "task", "advisor":
+    case "task", "advisor", "saturn":
       return `task:${index}`
     case "crew":
       return (row.fold ?? []).length > 0 ? `crew:${index}` : ""
@@ -396,8 +397,14 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         }
         if (part.kind == "text" && part.meta == true) {
           const fields = part.fields
-          const advisor = part.attachment == "queued_command" && fields != null ? noticeRows.advisorOriginOf(wirecore.at(fields, "origin")) : null
-          if (advisor != null) {
+          const origin = part.attachment == "queued_command" && fields != null ? wirecore.at(fields, "origin") : null
+          const advisor = noticeRows.advisorOriginOf(origin)
+          const scheduled = noticeRows.saturnOriginOf(origin)
+          if (scheduled != null) {
+            const prompt = AttachmentMessage.queuedPrompt(fields, true) ?? ""
+            const when = transcriptMessages.sentAtOf(fields) ?? turn.at
+            w.rows.push({ kind: "saturn", at: when, origin: scheduled, block: noticeRows.saturnBlock(scheduled, prompt) })
+          } else if (advisor != null) {
             advised.push({ kind: "advisor", at: turn.at, origin: advisor, lines: noticeRows.advisorPromptLines(AttachmentMessage.queuedPrompt(fields, true) ?? "") })
           } else if (part.attachment == "images_left_out" && fields != null) {
             advised.push({ kind: "notice", level: "warning", text: requestImages.imagesLeftOutNoticeLine(wirecore.number(fields, "count"), wirecore.number(fields, "images"), wirecore.number(fields, "sidePx")) })
@@ -1259,6 +1266,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       body = CrewChatRow.CrewChatRow(tok, zone, { at, name: row.name, slot: row.slot, content: row.words, blocker: row.blocker, owner: row.owner == true, cloud: row.cloud, fold: row.fold ?? [], open: expanded }, facts, now, state.columns, width)
       clickable = !verbose && (row.fold ?? []).length > 0
     }
+    case "saturn":
+      body = UserNoticeMessage.SaturnNotice(zone, row.at, row.origin, row.block, expanded, width)
     case "advisor":
       body = UserNoticeMessage.AdvisorNotice(zone, row.at, row.origin, row.lines, width)
     case "task":

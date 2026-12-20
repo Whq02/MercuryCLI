@@ -136,6 +136,11 @@ function acceptInputRow(row: json.Value): json.Value uses files, shell, screen, 
   }
   if (kind == "note") {
     const content = wirecore.at(row, "content")
+    const scheduled = noticeRows.saturnOriginOf(wirecore.at(row, "origin"))
+    if (scheduled != null) {
+      const wake = systemNotice.wake(contentText(contentParts(content)), scheduled)
+      return accepted(runnerPorts.enqueueNotice({ id, kind: "notification", notices: [wake], parts: attachmentDrain.wakingNotices([wake], now), priority: "later", at: now }))
+    }
     let notices: systemNotice.Notice[] = []
     if (content != null && content.kind == "list") {
       for (const part of content.list) {

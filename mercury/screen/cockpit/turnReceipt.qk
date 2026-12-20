@@ -132,6 +132,7 @@ function isTurnBoundary(turn: dialog.Turn): bool {
     if (part.kind == "result") {
       return false
     }
+    if (part.kind == "text" && part.attachment == "queued_command" && wirecore.text(wirecore.at(part.fields, "origin"), "kind") == "saturn") return true
     if (part.kind == "text" && part.meta != true && part.text.trim() != "" && part.text != prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
       said = true
     }

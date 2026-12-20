@@ -1,5 +1,29 @@
 type PlateRun = { text: string, color: int | null }
 
+function saturnStamp(iso: string | null): int | null {
+  if (iso == null) return null
+  return dates.parse(iso) catch { return null }
+}
+
+function SaturnNotice(zone: localtime.Zone, at: int | null, origin: noticeRows.SaturnOrigin, block: noticeRows.TaskNotice, expanded: bool, width: int): string[] {
+  const column = TranscriptNameplate.clockColumnOf(zone, { at, agent: false, queued: false })
+  const clock = column == null ? "" : color.paint(column, mercuryPalette.FAINT)
+  let plate = block.plate
+  const held = TranscriptNameplate.formatClock(zone, saturnStamp(origin.heldSince))
+  if (held != null) {
+    plate += ` · held since ${held}`
+    if (origin.heldWhy == "window") plate += " · the usage window was closed"
+    if (origin.heldWhy == "parked") plate += " · the session was parked"
+  } else {
+    const fired = saturnStamp(origin.firedAt)
+    if (fired != null && at != null && at - fired >= noticeRows.ROW_SECOND_CLOCK_GAP_MS) {
+      const stamp = TranscriptNameplate.formatClock(zone, fired)
+      if (stamp != null) plate += ` · fired ${stamp}`
+    }
+  }
+  return UserNoticeMessage(clock, block, null, expanded, [{ text: plate, color: null }], null, width)
+}
+
 function AdvisorNotice(zone: localtime.Zone, at: int | null, origin: noticeRows.AdvisorOrigin, lines: string[], width: int): string[] {
   const column = TranscriptNameplate.clockColumnOf(zone, { at, agent: false, queued: false })
   const clock = column == null ? "" : color.paint(column, mercuryPalette.FAINT)

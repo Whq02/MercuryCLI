@@ -40,7 +40,10 @@ function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
   }
   fields.set("commandMode", commandQueue.mode(cmd.value))
   const from = cmd.origin
-  if (from != null) {
+  const scheduled = value.kind == "notice" ? value.scheduled : null
+  if (scheduled != null) {
+    fields.set("origin", wirecore.parse(json.stringify(scheduled)))
+  } else if (from != null) {
     let kind: Map<string, json.Value> = new Map()
     kind.set("kind", from)
     if (from == "outside-report") {
@@ -62,7 +65,7 @@ function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
     fields.set("deliveredAt", dates.iso(now))
   }
   const framed = origin == "outside-report" ? outsideReport.outsideReportText(cmd.value.text, { sender: cmd.sender ?? "", sentBy: cmd.sentBy }) : text.wrapCommandText(cmd.value.text, origin)
-  let parts: dialog.Part[] = [{ kind: "text", id: "", text: text.wrapInSystemReminder(framed), meta: true, attachment: "queued_command", fields: entryCodec.value(fields) }]
+  let parts: dialog.Part[] = [{ kind: "text", id: "", text: scheduled == null ? text.wrapInSystemReminder(framed) : value.text, meta: true, attachment: "queued_command", fields: entryCodec.value(fields) }]
   if (pastes != null) {
     for (const id of ids) {
       const paste = pastes.get(id)

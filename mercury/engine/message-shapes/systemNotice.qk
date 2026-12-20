@@ -1,6 +1,6 @@
 type Source = "task" | "monitor" | "wake" | "hook" | "reminder" | "report"
 
-sealed type Notice = { kind: "notice", source: Source, text: string, boardEventIds?: string[] }
+sealed type Notice = { kind: "notice", source: Source, text: string, boardEventIds?: string[], scheduled?: noticeRows.SaturnOrigin }
 
 function board(text: string, eventIds: string[]): Notice {
   return { kind: "notice", source: "wake", text, boardEventIds: eventIds }
@@ -14,8 +14,8 @@ function monitor(text: string): Notice {
   return { kind: "notice", source: "monitor", text }
 }
 
-function wake(text: string): Notice {
-  return { kind: "notice", source: "wake", text }
+function wake(text: string, scheduled?: noticeRows.SaturnOrigin): Notice {
+  return { kind: "notice", source: "wake", text, scheduled }
 }
 
 function hook(text: string): Notice {

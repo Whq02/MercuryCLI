@@ -293,6 +293,7 @@ function buildConcoursePromptRow(prompt: string, req: ConcourseDispatchRequest |
     const notices = req?.content
     row.set("content", notices == null ? jsonvalue.text(prompt) : entryCodec.list(notices))
     row.set("id", jsonvalue.text(id))
+    if (origin != null) row.set("origin", origin)
     return { kind: "map", map: row }
   }
   const note = groundNote != "" && mode != "bash" ? groundNote : ""

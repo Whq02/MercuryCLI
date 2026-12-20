@@ -149,6 +149,45 @@ function wakeDelayOfSpelling(spelling: string | null): int | null {
   return int(regex.group(match, spelling, 1) ?? "")
 }
 
+const WAKE_REASON = regex.compile("^\\[self-paced wake — why you woke: [^\\n]*\\]\\n*", "")
+const MINUTE_WORDS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"]
+
+function saturnOriginOf(origin: json.Value): SaturnOrigin | null {
+  if (wirecore.text(origin, "kind") != "saturn") return null
+  return json.parse<SaturnOrigin>(json.stringify(origin)) catch { return null }
+}
+
+function cadenceWords(seconds: int): string {
+  if (seconds <= 0) return ""
+  if (seconds % 60 != 0) return `${seconds}-second cadence`
+  const minutes = seconds / 60
+  const word = minutes <= 20 ? MINUTE_WORDS[minutes] : minutes == 30 ? "thirty" : minutes == 40 ? "forty" : minutes == 50 ? "fifty" : minutes == 60 ? "sixty" : `${minutes}`
+  return `${word}-minute cadence`
+}
+
+function saturnPlate(origin: SaturnOrigin): string {
+  const wake = origin.fire == "wake"
+  const name = (origin.title ?? "").trim()
+  const id = origin.scheduleId ?? ""
+  const title = name != "" ? name : id == "" ? "schedule" : `schedule ${id}`
+  let plate = wake ? "[Saturn] · self-paced wake" : `[Saturn] · ${title}`
+  const spelling = origin.spelling ?? ""
+  if (spelling != "") {
+    const cadence = wake ? cadenceWords(wakeDelayOfSpelling(spelling) ?? 0) : ""
+    const lower = spelling.length > 1 && spelling[1] == spelling[1].toLowerCase()
+    const words = lower ? spelling.slice(0, 1).toLowerCase() + spelling.slice(1) : spelling
+    plate += ` · ${cadence != "" ? cadence : words}`
+  }
+  const reason = regex.replace(sessionScheduleBridge.NEWLINES, origin.reason ?? "", " ").trim()
+  if (wake && reason != "") plate += ` · reason: ${reason}`
+  return plate
+}
+
+function saturnBlock(origin: SaturnOrigin, prompt: string): TaskNotice {
+  const lines = noticeLines(regex.replace(WAKE_REASON, prompt, ""))
+  return { ...plainNotice(lines), plate: saturnPlate(origin) }
+}
+
 const MONITOR_OPEN = regex.compile("^<monitor task=(\"(?:[^\"\\\\]|\\\\.)*\") name=(\"(?:[^\"\\\\]|\\\\.)*\")(?: lines=(\\d+) last=(\"(?:[^\"\\\\]|\\\\.)*\"))?>", "")
 
 const MONITOR_CLOSE = "</monitor>"
