@@ -219,6 +219,7 @@ function startSessionServices() uses files, network, shell, clock, random, secre
   wireProcess.wireProcess()
   contextCapsule.prepareOpeningProject()
   lspActor.request()
+  optionalAdapters.layOutCarriedBehind()
   if (!envUtils.isEnvTruthy(shell.env("MERCURY_BARE")) && !hooksConfigSnapshot.managedHooksOnly()) {
     extensionBoot.ensureExtensionsLoaded()
   }
