@@ -2,6 +2,7 @@ const SNAPSHOT_SCHEMA = 12
 const DIGEST_TAIL_BYTES = 4096
 const SNAPSHOT_MIN_BYTES = 256 * 1024
 const RECORD_ID_SCAN_CHUNK = 1024 * 1024
+const FOLD_SLICE = 64 * 1024
 
 type Snapshot = { schemaVersion: int, historyPart: string | null, byteCursor: int, prefixDigest: string, fold: transcriptsFold.FoldState }
 type View = { identity: string, modified: int, changed: int, snap: Snapshot, result: transcriptReader.Past, cursor: liveHistory.Cursor | null, rows: daemonTranscript.FactsState | null }
@@ -64,11 +65,12 @@ function readSaved(path: string): Snapshot | null uses files {
   }
 }
 
-function extend(path: string, start: int, end: int, mut fold: transcriptsFold.FoldState, mut rows: daemonTranscript.FactsState | null): int uses files fails json.BadJson | json.Mismatch {
+function extend(path: string, start: int, end: int, mut fold: transcriptsFold.FoldState, mut rows: daemonTranscript.FactsState | null): int uses files, clock fails json.BadJson | json.Mismatch {
   let at = start
   let rest = ""
   while (at < end) {
-    const bytes = files.part(path, at, min(RECORD_ID_SCAN_CHUNK, end - at))
+    if (at > start) clock.sleep(0)
+    const bytes = files.part(path, at, min(FOLD_SLICE, end - at))
     if (bytes.length == 0) return -1
     at += bytes.length
     rest += bytes
@@ -85,7 +87,7 @@ function extend(path: string, start: int, end: int, mut fold: transcriptsFold.Fo
   return at - rest.length
 }
 
-function read(path: string, restore: bool): View | null uses files {
+function read(path: string, restore: bool): View | null uses files, clock {
   const stat = files.stat(path) catch { return null }
   if (stat.size == 0) return null
   const identity = `${stat.device}:${stat.inode}`

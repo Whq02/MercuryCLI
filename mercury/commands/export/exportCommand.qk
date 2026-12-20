@@ -242,7 +242,7 @@ function sessionName(record: string): string {
   return name.endsWith(".jsonl") ? name.slice(0, name.length - 6) : name
 }
 
-function content(chatting: chat.Chatting, asJson: bool): string | null uses files, shell {
+function content(chatting: chat.Chatting, asJson: bool): string | null uses files, shell, clock {
   const cwd = shell.env("PWD") ?? "."
   const document = transcriptExport(transcriptReader.history(chatting.kept.record), sessionName(chatting.kept.record), cwd) catch {
     return null
@@ -260,7 +260,7 @@ function written(name: string, text: string): string uses files, shell {
   }
 }
 
-function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen {
+function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock {
   if (order == ExportDialog.CANCELLED) {
     chat.note("Export cancelled")
     return "done"

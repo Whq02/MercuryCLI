@@ -199,7 +199,7 @@ function read(record: string): Read | null uses files, shell, screen, clock, ran
   return read
 }
 
-function history(record: string): dialog.Turn[] uses files {
+function history(record: string): dialog.Turn[] uses files, clock {
   return past(record).history
 }
 
@@ -226,7 +226,7 @@ function sent(record: string): string[] uses files {
   return lines
 }
 
-function readPast(record: string): Past uses files fails files.NotFound | files.Denied {
+function readPast(record: string): Past uses files, clock fails files.NotFound | files.Denied {
   const view = resumeSnapshot.read(record, false)
   if (view != null) return view.result
   const empty = empty()
@@ -240,7 +240,7 @@ function readPast(record: string): Past uses files fails files.NotFound | files.
   return found
 }
 
-function past(record: string): Past uses files {
+function past(record: string): Past uses files, clock {
   return readPast(record) catch { return empty() }
 }
 

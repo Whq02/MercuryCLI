@@ -1068,7 +1068,7 @@ function fileHistoryNote(messageId: string, snapshot: json.Value, update: bool):
   return out.join("")
 }
 
-function forkRecord(record: string, sessionId: string): string | null uses files, shell {
+function forkRecord(record: string, sessionId: string): string | null uses files, shell, clock {
   const from = transcriptsPaths.sessionIdOf(record)
   const path = transcriptsPaths.getTranscriptPathForSession(sessionId)
   if (from == null || path == null) {

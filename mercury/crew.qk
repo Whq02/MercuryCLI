@@ -298,7 +298,7 @@ door function setCompact(name: string, wanted: bool): bool {
   return true
 }
 
-function requestCompact(to: string): string uses files {
+function requestCompact(to: string): string uses files, clock {
   const name = addressed(to)
   const agent = agentNamed(name)
   if (agent != null && setCompact(name, true)) {

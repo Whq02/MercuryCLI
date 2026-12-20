@@ -26,7 +26,7 @@ function tasksNow(): TaskRow[] {
   return rows
 }
 
-function contentPathFor(id: string, task: TaskRow | null): string | null uses files, shell, random {
+function contentPathFor(id: string, task: TaskRow | null): string | null uses files, shell, random, clock {
   let candidates: string[] = []
   const record = crew.attached()
   if (task == null && record != "") {
