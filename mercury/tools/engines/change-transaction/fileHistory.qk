@@ -161,11 +161,11 @@ function fileHistoryTrackEdit(filePath: string, messageId: string) uses files, s
   transcriptsWriter.recordFileHistorySnapshot(messageId, snapshotValue(latest), true)
 }
 
-function fileHistoryMakeSnapshot(messageId: string) uses files, shell, clock, random {
+function fileHistoryMakeSnapshot(messageId: string): string uses files, shell, clock, random {
   const cleared = fileHistoryState()
   putFileHistoryState({ ...cleared, rewindUndo: null })
   if (!fileHistoryEnabled()) {
-    return
+    return ""
   }
   const state = fileHistoryState()
   let backups: Map<string, FileHistoryBackup> = new Map()
@@ -216,7 +216,7 @@ function fileHistoryMakeSnapshot(messageId: string) uses files, shell, clock, ra
     snapshots = snapshots.slice(snapshots.length - MAX_SNAPSHOTS)
   }
   putFileHistoryState({ ...live, snapshots, snapshotSequence: live.snapshotSequence + 1 })
-  transcriptsWriter.recordFileHistorySnapshot(messageId, snapshotValue(committed), false)
+  return transcriptsWriter.fileHistoryNote(messageId, snapshotValue(committed), false)
 }
 
 function snapshotValue(snapshot: FileHistorySnapshot): json.Value {

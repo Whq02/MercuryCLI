@@ -1,6 +1,6 @@
 type Begin = { turn: int, line: string, parts: dialog.Part[], effort?: string, id?: string, sentAt?: int }
 
-function run(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, input: operatorInput.Input | null, given: dialog.Part[], id: string, submittedAt?: int): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
+function run(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, input: operatorInput.Input | null, given: dialog.Part[], id: string, submittedAt?: int, snapshot?: string, consumed?: string[]): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   const line = input == null ? "" : operatorInput.line(input)
   const found = transcriptReader.read(kept.record)
   if (found == null) {
@@ -30,7 +30,10 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
   }
   out.push("}")
   const begun = out.join("")
-  if (!transcriptsWriter.keep(kept.record, begun)) {
+  let opening: string[] = []
+  if (snapshot != null && snapshot != "") opening.push(snapshot)
+  opening.push(begun)
+  if (!transcriptsWriter.keep(kept.record, opening.concat(consumed ?? []).join("\n"))) {
     return null
   }
   return pick(target, selector, allowed, kept, found.text, begun, line)
