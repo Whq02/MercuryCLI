@@ -518,8 +518,8 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
             w.rows.push({ kind: "crewgroup", at: turn.at, members: grouped, withheld: false })
             w.work = w.rows.length - 1
           }
-          if (part.name == "Crewmate" && result != null && result.kind == "result" && board != null && !result.failed) {
-            enlists.push({ text: part.text, at: turn.at, launching: false, posted: false, agent: wirecore.text(result.toolUseResult ?? null, "agentId") })
+          if (part.name == "Crewmate" && board != null && (result == null ? live.running.includes(part.id) : result.kind == "result" && !result.failed)) {
+            enlists.push({ text: part.text, at: turn.at, launching: result == null, posted: false, agent: result != null && result.kind == "result" ? wirecore.text(result.toolUseResult ?? null, "agentId") : "" })
           }
           if (part.name == crewBoard.CREW_BOARD_TOOL_NAME && result != null && result.kind == "result" && board != null && !result.failed) {
             enlists.push({ text: part.text, at: turn.at, launching: false, posted: true, agent: "" })
