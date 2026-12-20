@@ -89,11 +89,36 @@ function lit(rows: string[], zones: Zone[], hover: string, on: string): string[]
   return out
 }
 
-function read(rows: string[]): Read {
+type ScreenRows = { input: string[], output: Read, joiner: int }
+
+let lastScreen: ScreenRows | null = null
+
+door function readScreen(rows: string[]): Read {
+  const joiner = wrap.joinerCells()
+  const last = lastScreen
+  const previous = last != null && last.joiner == joiner ? last : null
+  if (previous != null && previous.input == rows) return previous.output
+  const output = read(rows, previous)
+  lastScreen = { input: rows, output, joiner }
+  return output
+}
+
+function read(rows: string[], previous?: ScreenRows): Read {
   let out: string[] = []
   let zones: Zone[] = []
+  let at = 0
   for (let i = 0; i < rows.length; i += 1) {
-    out.push(rows[i].indexOf(OPEN) < 0 ? rows[i] : strip(rows[i], i, zones))
+    if (previous != null && i < previous.input.length && rows[i] == previous.input[i]) {
+      out.push(previous.output.rows[i])
+      const prior = previous.output.zones
+      while (at < prior.length && prior[at].row < i) at += 1
+      while (at < prior.length && prior[at].row == i) {
+        zones.push(prior[at])
+        at += 1
+      }
+    } else {
+      out.push(rows[i].indexOf(OPEN) < 0 ? rows[i] : strip(rows[i], i, zones))
+    }
   }
   return { rows: out, zones }
 }

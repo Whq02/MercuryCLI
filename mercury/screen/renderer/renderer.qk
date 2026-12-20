@@ -101,10 +101,13 @@ function prepare(mut s: chat.Screen, now: int): Draw | null uses screen, clock, 
       patches += 1
     }
   }
-  const measured = widthProbe.readTerminalWidthMeasurements()
-  const before = terminalBidiFrame.terminalBidiFrame(s.previous)
-  const after = terminalBidiFrame.terminalBidiFrame(shown.frame)
-  const changed = terminalBidiFrame.unorderedByTerminal(capabilities.syncDeliveryNow() ? compositor.draw(before, after, measured) : compositor.compose(before, after, measured), shown.frame)
+  let changed = ""
+  if (patches > 0 || whole || s.previous.row != shown.frame.row || s.previous.column != shown.frame.column) {
+    const measured = widthProbe.readTerminalWidthMeasurements()
+    const before = terminalBidiFrame.terminalBidiFrame(s.previous)
+    const after = terminalBidiFrame.terminalBidiFrame(shown.frame)
+    changed = terminalBidiFrame.unorderedByTerminal(capabilities.syncDeliveryNow() ? compositor.draw(before, after, measured) : compositor.compose(before, after, measured), shown.frame)
+  }
   const diffed = clock.ticks()
   const initial = s.previous.width == 0
   let suffix = ""
