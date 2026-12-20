@@ -1,9 +1,23 @@
 const TICK_MS = 250
+const LOCAL_ASK_MS = 1000
 const FIELD = "\u{1f}"
 
 type Held = { sessionId: string, token: int, answered: string[], painted: string }
 
 let held: Held = { sessionId: "", token: 0, answered: [], painted: "" }
+let looping = false
+
+door function loopTaken(): bool {
+  if (looping) {
+    return false
+  }
+  looping = true
+  return true
+}
+
+door function loopLet() {
+  looping = false
+}
 
 door function heldNow(): Held {
   return held
@@ -88,17 +102,53 @@ function tick() uses files, shell, clock, random, screen {
   keep(h)
 }
 
+function wanted(): bool uses files, shell, screen {
+  return screen.isTerminal() && isAskMode()
+}
+
+function asksWatch(): watchRoot.WatchedRoot | null uses files, shell {
+  const dir = seatProjections.sessionAsksDir(null)
+  try {
+    files.mkdir(dir)
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  return watchRoot.watchDirectory(dir, false) catch {
+    return null
+  }
+}
+
 function watching(): int uses files, shell, screen, clock, random {
-  while (chat.alive()) {
+  let w: watchRoot.WatchedRoot | null = null
+  while (chat.alive() && wanted()) {
     tick()
-    clock.sleep(TICK_MS)
+    if (w == null) {
+      w = asksWatch()
+    }
+    const watch = w
+    if (watch == null) {
+      clock.sleep(TICK_MS)
+      continue
+    }
+    const read = watchRoot.readWatch(watch, LOCAL_ASK_MS) catch {
+      watchRoot.stopWatch(watch)
+      w = null
+      continue
+    }
+    if (read.gone) {
+      w = null
+    }
+  }
+  const watch = w
+  if (watch != null) {
+    watchRoot.stopWatch(watch)
   }
   keep(stopped(heldNow()))
+  loopLet()
   return 0
 }
 
 door function started(): int uses files, shell, screen, clock, random {
-  return jobs.kept(spawn watching())
+  return wanted() && loopTaken() ? jobs.kept(spawn watching()) : 0
 }
 
 function obeyed(order: string): processSlashCommand.Answer uses files, shell, network, clock {
