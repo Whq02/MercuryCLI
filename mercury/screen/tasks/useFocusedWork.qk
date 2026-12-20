@@ -49,5 +49,5 @@ function compactWorkCounts(seats: helmLanesModelTypes.CrewSeat[]): CompactWorkCo
       agents += 1
     }
   }
-  return { sessionsOn: vitalsBus.activeSessions(), agentsHere: agents, monitorsHere: 0, samples: 0 }
+  return { sessionsOn: vitalsBus.activeSessions(), agentsHere: agents, monitorsHere: 0, samples: (focusedConnector.workRoster().samples ?? []).length }
 }
