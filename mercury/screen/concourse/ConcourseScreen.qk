@@ -1018,13 +1018,15 @@ function assemble(mut b: Board, drawn: string[], cols: int, termRows: int, now: 
   const read = click.read(lines)
   b.zones = read.zones
   b.plain = read.rows
-  return boardBytes(b, width, termRows)
+  return boardBytes(b, width, termRows, shell.env("TERM_PROGRAM") == "Apple_Terminal")
 }
 
-function boardBytes(mut b: Board, width: int, height: int): string {
+function boardBytes(mut b: Board, width: int, height: int, eraseOnShrink: bool): string {
   const source = click.lit(b.plain, b.zones, b.hover, celltint.ground(useMercuryTokens.tokens().surface2))
   const frame = compositor.frame(source, width, height, -1, 0, b.ground, b.depth, b.previous)
-  const changed = compositor.draw(b.previous?.frame ?? compositor.start(), frame)
+  const before = b.previous?.frame ?? compositor.start()
+  const shrunk = eraseOnShrink && before.width != 0 && (frame.width < before.width || frame.height < before.height)
+  const changed = (shrunk ? "\x1b[2J" : "") + compositor.draw(before, frame)
   b.previous = { source, frame, ground: b.ground, depth: b.depth, joiner: wrap.joinerCells() }
   return changed
 }
@@ -2518,7 +2520,7 @@ function motionOnly(mut b: Board, events: keys.Key[]): bool uses screen {
     return false
   }
   b.hover = next
-  showImage(boardBytes(b, previous.frame.width, previous.frame.height))
+  showImage(boardBytes(b, previous.frame.width, previous.frame.height, false))
   return true
 }
 
