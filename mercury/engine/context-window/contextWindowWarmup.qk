@@ -127,7 +127,7 @@ function refreshSource(lane: string, now: int): bool uses files, shell, network,
     }
   } else if (lane == "gemini") {
     geminiCatalogue.refreshGeminiCatalogue(false, now)
-  } else if (lane == "huggingface" || lane == "nous") {
+  } else if (lane == "huggingface" || lane == "nous" || lane == "orcarouter") {
     compatRoadCatalogue.refresh(lane, false, now)
   } else if (lane == "openai") {
     const account = openaiCatalogue.resolveOpenaiAccount()
