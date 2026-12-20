@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 function decode(text) {
     return text.replace(/&(#x[\da-f]+|#\d+|lt|gt|amp|quot|apos);/gi, (all, code)=>{
@@ -560,12 +559,43 @@ function renderDocumentBytes(buf, ext, filePath = `document.${ext}`) {
     }
     return `(document: ${ext})\n${body}`.trimEnd();
 }
-const data = readFileSync(0), end = data.indexOf(10);
-const { file, ext } = JSON.parse(data.subarray(0, end).toString());
-try {
-    const answer = renderDocumentBytes(data.subarray(end + 1), ext, file);
-    process.stdout.write(JSON.stringify(answer));
-} catch (error) {
-    process.stderr.write(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
+async function* documents() {
+    let header = Buffer.alloc(0);
+    let request;
+    let parts = [];
+    let remaining = 0;
+    for await (const bytes of process.stdin) {
+        let at = 0;
+        while (at < bytes.length) {
+            if (!request) {
+                const newline = bytes.indexOf(10, at);
+                if (newline === -1) {
+                    header = Buffer.concat([header, bytes.subarray(at)]);
+                    break;
+                }
+                request = JSON.parse(Buffer.concat([header, bytes.subarray(at, newline)]).toString());
+                header = Buffer.alloc(0);
+                remaining = request.bytes;
+                at = newline + 1;
+            }
+            const take = Math.min(bytes.length - at, remaining);
+            parts.push(bytes.subarray(at, at + take));
+            remaining -= take;
+            at += take;
+            if (remaining === 0) {
+                yield { ...request, data: Buffer.concat(parts, request.bytes) };
+                request = undefined;
+                parts = [];
+            }
+        }
+    }
+}
+for await (const { data, file, ext } of documents()) {
+    try {
+        const text = renderDocumentBytes(data, ext, file);
+        process.stdout.write(JSON.stringify({ text }) + '\n');
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        process.stdout.write(JSON.stringify({ text: '', error: message }) + '\n');
+    }
 }

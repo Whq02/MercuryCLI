@@ -135,32 +135,40 @@ function searchDocuments(root: string, args: string[], pattern: string, director
   let lines: string[] = []
   let skipped = 0
   let engine = ""
-  for (const path of candidates.slice(0, MAX_DOCUMENTS)) {
-    if (crew.halted(seat)) {
-      fail tools.Refused { why: grepResultWords.SEARCH_INTERRUPTED.today, modelWhy: grepResultWords.SEARCH_INTERRUPTED.text }
-    }
-    if (filesPath.controlCharacterPathRefusal(path) != null || filesystem.checkReadPermissionForTool({ name: "Read", path }, { file_path: path }, rules).behavior != "allow") {
-      skipped += 1
-      continue
-    }
-    const extracted = documentText.extractDocumentText(path) catch (e: documentText.DocumentRefusal) {
-      skipped += 1
-      continue
-    }
-    const text = normaliseForMatch.normaliseForMatch(extracted)
-    const result = grepCall.answerWithPcre2Fallback(pattern, search, path, seat, text)
-    if (engine == "") engine = result.engine
-    if (!result.answer.complete) {
-      skipped += 1
-    } else if (mode == "content") {
-      content(lines, result.answer.lines, path, text)
-    } else if (mode == "count") {
-      for (const count of result.answer.lines) {
-        lines.push(`${path}:${count}`)
+  let reader = rpcChild.closed("line")
+  try {
+    for (const path of candidates.slice(0, MAX_DOCUMENTS)) {
+      if (crew.halted(seat)) {
+        fail tools.Refused { why: grepResultWords.SEARCH_INTERRUPTED.today, modelWhy: grepResultWords.SEARCH_INTERRUPTED.text }
       }
-    } else if (result.answer.lines.length > 0) {
-      lines.push(path)
+      if (filesPath.controlCharacterPathRefusal(path) != null || filesystem.checkReadPermissionForTool({ name: "Read", path }, { file_path: path }, rules).behavior != "allow") {
+        skipped += 1
+        continue
+      }
+      const extracted = documentText.extractWithReader(reader, path, seat) catch (e: documentText.DocumentRefusal) {
+        skipped += 1
+        continue
+      }
+      const text = normaliseForMatch.normaliseForMatch(extracted)
+      const result = grepCall.answerWithPcre2Fallback(pattern, search, path, seat, text)
+      if (engine == "") engine = result.engine
+      if (!result.answer.complete) {
+        skipped += 1
+      } else if (mode == "content") {
+        content(lines, result.answer.lines, path, text)
+      } else if (mode == "count") {
+        for (const count of result.answer.lines) {
+          lines.push(`${path}:${count}`)
+        }
+      } else if (result.answer.lines.length > 0) {
+        lines.push(path)
+      }
     }
+  } finally {
+    rpcChild.close(reader)
+  }
+  if (crew.halted(seat)) {
+    fail tools.Refused { why: grepResultWords.SEARCH_INTERRUPTED.today, modelWhy: grepResultWords.SEARCH_INTERRUPTED.text }
   }
   return { lines, paths: candidates, note: coverage(candidates.length, listed.complete, skipped, false), modelNote: coverage(candidates.length, listed.complete, skipped, true), engine }
 }

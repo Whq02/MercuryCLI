@@ -18,11 +18,20 @@ function extensionOf(path: string): string {
 }
 
 function extractDocumentText(path: string): string uses files, shell, random, clock, network fails DocumentRefusal {
+  let reader = rpcChild.closed("line")
+  try {
+    return extractWithReader(reader, path)
+  } finally {
+    rpcChild.close(reader)
+  }
+}
+
+function extractWithReader(mut reader: rpcChild.Channel, path: string, seat?: string): string uses files, shell, random, clock, network fails DocumentRefusal {
   const ext = extensionOf(path)
   if (ext == "pdf") {
     let document: pdfText.PdfTextDocument = { pageCount: 0, pages: [], metadata: new Map() }
     try {
-      document = pdfText.extractPdfText(path, mediaLimits.PDF_MAX_EXTRACT_SIZE)
+      document = pdfText.extractPdfText(path, mediaLimits.PDF_MAX_EXTRACT_SIZE, seat)
     } catch (e: pdfText.PdfTextRefusal) {
       fail DocumentRefusal { message: e.message, modelMessage: e.modelMessage }
     }
@@ -67,7 +76,7 @@ function extractDocumentText(path: string): string uses files, shell, random, cl
   }
   let text = ""
   try {
-    text = readRichFormats.renderDocumentBytes(bytes, ext, path)
+    text = readRichFormats.renderDocumentBytes(reader, bytes, ext, path, seat)
   } catch (e: readRichFormats.RichRefusal) {
     fail DocumentRefusal { message: e.message, modelMessage: e.modelMessage }
   }

@@ -434,16 +434,37 @@ function numericCompare(a: string, b: string): int {
 const OFFICE = carried("mercury/tools/read/richZip.mjs") + "\n" + carried("mercury/tools/read/officeText.mjs")
 const SQLITE = carried("mercury/platform/files/sqliteTargetPreview.mjs") + "\n" + carried("mercury/tools/read/sqliteRead.mjs")
 
-function renderDocumentBytes(buf: string, ext: string, filePath: string): string uses files, shell, network, clock fails RichRefusal {
-  try {
-    const request = json.stringify({ file: filePath, ext })
-    const response = documentHost.run(OFFICE, `${request}\n${buf}`, 0)
-    return json.parse<string>(response)
-  } catch (e: JsonError) {
-    fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
-  } catch (e: documentHost.Failed) {
-    fail RichRefusal { message: e.message }
+type OfficeReply = { text: string, error?: string }
+
+function renderDocumentBytes(mut reader: rpcChild.Channel, buf: string, ext: string, filePath: string, seat?: string): string uses files, shell, network, clock fails RichRefusal {
+  if (reader.ended) {
+    rpcChild.close(reader)
+    reader = rpcChild.closed("line")
+    reader.child = documentHost.open(OFFICE, null) catch (e: documentHost.Failed) {
+      fail RichRefusal { message: e.message }
+    }
+    reader.ended = false
   }
+  const request = json.stringify({ file: filePath, ext, bytes: buf.length })
+  try {
+    shell.write(reader.child, `${request}\n${buf}`)
+    while (!reader.ended) {
+      if (seat != null && crew.halted(seat)) {
+        rpcChild.close(reader)
+        fail RichRefusal { message: grepResultWords.SEARCH_INTERRUPTED.today, modelMessage: grepResultWords.SEARCH_INTERRUPTED.text }
+      }
+      const response = rpcChild.pump(reader, 100)
+      if (response.frames.length > 0) {
+        const reply = json.parse<OfficeReply>(response.frames[0])
+        if (reply.error != null) fail RichRefusal { message: reply.error }
+        return reply.text
+      }
+    }
+  } catch (e: shell.Closed | JsonError) {
+    rpcChild.close(reader)
+  }
+  if (reader.errors != "") fail RichRefusal { message: reader.errors.trim() }
+  fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
 }
 
 type SqliteRead = { text: string, ownBytes: bool, sqliteRowIdentity?: string }
