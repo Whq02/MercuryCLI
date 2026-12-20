@@ -41,7 +41,8 @@ function present(draw: Draw, now: int) uses screen, clock {
   }
 }
 
-function prepare(mut s: chat.Screen, now: int): Draw | null uses screen, clock, files, shell {
+function prepare(mut s: chat.Screen, asked: int): Draw | null uses screen, clock, files, shell {
+  const now = max(max(asked, clock.now()), s.painted)
   const columns = screen.columns()
   const rows = screen.rows()
   if (columns < 1 || rows < 1 || s.away) {
