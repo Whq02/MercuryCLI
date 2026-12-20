@@ -164,6 +164,8 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
       }
       b.claims = b.claims || o.claims
     }
+    const held = lower.finish(pieces, tree.target.own)
+    if (held != "") { tree.error = held }
     const lowered = lower.close(tree, b, pieces, timing)
     times.mark(timing, "lower")
     if (check) {
