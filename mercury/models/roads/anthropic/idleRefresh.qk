@@ -6,6 +6,7 @@ let ready: Ticket | null = null
 let previous: Ticket | null = null
 let drafting = false
 let warming = false
+let waitingOnTools = false
 let flight = -1
 let epoch = 0
 
@@ -24,10 +25,12 @@ function allowance(model: string, tokens: int, hour: bool): int uses files, shel
   return max(0, Math.trunc(write * 1000000.0 + 0.5) / max(1, Math.trunc(costs.promptCacheReadTokens * 1000000.0 + 0.5)) - 1)
 }
 
-door function cancel() {
+door function cancel(toolsOnly?: bool) {
+  if (toolsOnly == true && !waitingOnTools) return
   epoch += 1
   drafting = false
   warming = false
+  waitingOnTools = false
   previous = null
   ready = null
   const active = flight
@@ -37,12 +40,15 @@ door function cancel() {
 
 door function offered(post: driver.CachePost, model: string, reply: dialog.Reply, credentialEpoch: int) uses files, shell from readStream {
   const live = runnerPorts.state()
-  if (credentialEpoch != signInLedger.signInLedgerEpoch() || !live.wire || !live.inFlight || live.inputClosed || live.awaitingClaim || live.interrupted || reply.fault != null || reply.stop != "end_turn" || !providers.isFirstPartyAnthropicBaseUrl()) return
+  const tools = reply.stop == "tool_use" && reply.parts.some(part => part.kind == "call")
+  if (credentialEpoch != signInLedger.signInLedgerEpoch() || !live.wire || !live.inFlight || live.inputClosed || live.awaitingClaim || live.interrupted || reply.fault != null || (!tools && reply.stop != "end_turn") || !providers.isFirstPartyAnthropicBaseUrl()) return
   const used = reply.usage
   if (max(0, used.cached) + max(0, used.written) == 0 || reply.sentOn == null) return
   const left = allowance(reply.served ?? model, dialog.inputTokens(used), post.hour)
   if (left < 1) return
+  waitingOnTools = tools
   ready = { post, model, selector: live.selector, effort: live.effort, session: live.sessionId, turn: live.turnId, credential: reply.sentOn, credentialEpoch, left, at: post.startedAt, due: post.startedAt + interval(post.hour, true) }
+  if (tools) structuredIO.wakeWriter()
 }
 
 door function settled(turnId: string, completed: bool) from turnDriver {
@@ -64,7 +70,12 @@ door function due(now: int): bool {
   return flight < 0 && (drafting || ticket != null && ticket.due <= now)
 }
 
-door function idle(now: int, held: bool) uses files, shell, clock, screen, network, random, secrets from turnDriver {
+door function toolDeadline(): int from structuredIO {
+  return waitingOnTools && flight < 0 ? ready?.due ?? 0 : 0
+}
+
+door function idle(now: int, held: bool, tools?: bool) uses files, shell, clock, screen, network, random, secrets from turnDriver, structuredIO {
+  if (waitingOnTools != (tools == true)) return
   const last = previous
   const cold = drafting && last != null && now >= last.at + window(last.post.hour)
   drafting = false
@@ -79,7 +90,9 @@ door function idle(now: int, held: bool) uses files, shell, clock, screen, netwo
     ready = null
     return
   }
-  if (held || live.inFlight || live.settling || live.queue.length != 0 || commandQueue.getCommandQueue().length != 0 || crew.pendingNotes().length != 0 || shellTaskState.waitingFor("") || boardStore.leadWakeDue()) return
+  if (waitingOnTools) {
+    if (!live.inFlight || live.turnId != ticket.turn || live.settling) return
+  } else if (held || live.inFlight || live.settling || live.queue.length != 0 || commandQueue.getCommandQueue().length != 0 || crew.pendingNotes().length != 0 || shellTaskState.waitingFor("") || boardStore.leadWakeDue()) return
   ready = null
   warming = cold
   if (cold) previous = null
@@ -115,7 +128,10 @@ door function finished(ticket: Ticket, generation: int, started: int, usage: dia
   warming = false
   if (usage == null || usage.output != 0 || (usage.cached <= 0 && usage.written <= 0)) return
   previous = { ...ticket, left: ticket.left - 1, at: started, due: started + interval(ticket.post.hour, false) }
-  if (!cold && usage.cached > 0 && usage.written == 0 && ticket.left > 1) ready = previous
+  if (!cold && usage.cached > 0 && usage.written == 0 && ticket.left > 1) {
+    ready = previous
+    if (waitingOnTools) structuredIO.wakeWriter()
+  }
 }
 
 function renew(ticket: Ticket, generation: int, cold: bool): int uses clock, network, files, shell, screen, random, secrets {

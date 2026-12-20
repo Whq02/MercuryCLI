@@ -120,12 +120,19 @@ door function waitForOutput(p: int): int {
   return writerTicket
 }
 
-function writer(p: int): int uses screen, clock {
+function writer(p: int): int uses files, shell, screen, network, clock, random, secrets {
   while (true) {
     flush(p)
     const ticket = waitForOutput(p)
     if (ticket != 0) {
-      clock.wait(ticket, min(hostAskLiveness.remainingMs(), watchMission.remainingMs()))
+      let wait = min(hostAskLiveness.remainingMs(), watchMission.remainingMs())
+      const deadline = idleRefresh.toolDeadline()
+      if (deadline != 0) {
+        const now = clock.now()
+        if (deadline <= now) idleRefresh.idle(now, false, true)
+        else wait = min(wait, deadline - now)
+      }
+      clock.wait(ticket, wait)
     }
   }
   return 0

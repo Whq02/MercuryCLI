@@ -206,6 +206,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       const seat = request.seat ?? ""
       rounds += 1
       let results = runToolCalls.runToolCalls(reply, request, session, allowed, target, halted, turnId, roundID)
+      if (seat == "") idleRefresh.cancel(true)
       results = results.concat(toolExecution.takenMessages(request.seat ?? ""))
       const guarded = loopGuard.closeRound(seat, roundID, seat != "" || noToolReply.runLeftAlone(""), loopGuard.isLoopGuardStopEnabled())
       if (results.length == 0) {
