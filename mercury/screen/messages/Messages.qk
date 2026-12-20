@@ -369,13 +369,20 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     }
     if (turn.role == "user") {
       let settled = turnReceipt.isTurnBoundary(turn)
+      let ahead = 0
       if (settled) {
+        while (ahead < turn.parts.length && leadsPrompt(turn.parts[ahead])) {
+          const row = levelRow(turn.parts[ahead], turn.at ?? null)
+          if (row != null) w.rows.push(row)
+          ahead += 1
+        }
         settle(w, tally)
         w.anchored = true
       }
       let advised: Row[] = []
       let attached: Row[] = []
-      for (const part of turn.parts) {
+      for (let index = 0; index < turn.parts.length; index += 1) {
+        const part = turn.parts[index]
         if (part.kind == "text" && part.text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
           if (mirror) {
             if (!settled) settle(w, tally)
@@ -385,10 +392,9 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           w.rows.push({ kind: "notice", level: "warning", text: turnCut.interruptedToolsLine(called) })
           continue
         }
-        const level = part.kind == "text" ? part.level : null
-        if (part.kind == "text" && level != null) {
-          const quiet = part.attachment == noticeRows.ADVISOR_QUIET_ATTACHMENT ? noticeRows.advisorOriginOf(wirecore.at(part.fields, "origin")) : null
-          w.rows.push(quiet != null ? { kind: "advisor", at: part.rowAt ?? turn.at ?? null, origin: quiet, lines: noticeRows.noticeLines(part.text) } : { kind: "notice", level, text: part.text })
+        const notice = levelRow(part, turn.at ?? null)
+        if (notice != null) {
+          if (index >= ahead) w.rows.push(notice)
           continue
         }
         if (part.kind == "text" && part.meta == true) {
@@ -1046,6 +1052,18 @@ function kept(history: dialog.Turn[], turn: dialog.Turn): bool {
 
 function typedPrompt(said: string): bool {
   return said.trim() != "" && turnCut.turnCutOfText(said) == null && !said.startsWith(prompts.TURNOVER_INTRO) && !said.startsWith(prompts.BACKGROUND_FINISHED_HEAD) && !said.startsWith("<system-reminder>") && !said.startsWith("<task-notification>")
+}
+
+function levelRow(part: dialog.Part, at: int | null): Row | null {
+  if (part.kind != "text") return null
+  const level = part.level
+  if (level == null) return null
+  const quiet = part.attachment == noticeRows.ADVISOR_QUIET_ATTACHMENT ? noticeRows.advisorOriginOf(wirecore.at(part.fields, "origin")) : null
+  return quiet != null ? { kind: "advisor", at: part.rowAt ?? at, origin: quiet, lines: noticeRows.noticeLines(part.text) } : { kind: "notice", level, text: part.text }
+}
+
+function leadsPrompt(part: dialog.Part): bool {
+  return part.kind == "text" && part.meta == true && part.attachment != "queued_command"
 }
 
 function settle(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts) {
