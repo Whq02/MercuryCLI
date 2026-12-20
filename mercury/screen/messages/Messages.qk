@@ -363,7 +363,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       placeNotice(w, tally, notices[noticed], board)
       noticed += 1
     }
-    showThrough(w, posts, sent, turn.at ?? 0)
+    if (turn.role == "user") showThrough(w, posts, sent, turn.at ?? 0)
     const recoveryLine = turn.recoveryLine
     if (recoveryLine != null && turn.stop != "stream_cut") {
       w.rows.push({ kind: "notice", level: "info", text: recoveryLine, detail: turn.recoveryDetail ?? "" })
@@ -514,6 +514,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         }
       }
     }
+    if (turn.role == "assistant") showThrough(w, posts, sent, turn.at ?? 0)
     if (recoveryLine != null && turn.stop == "stream_cut") {
       w.rows.push({ kind: "notice", level: "info", text: recoveryLine, detail: turn.recoveryDetail ?? "" })
     }
