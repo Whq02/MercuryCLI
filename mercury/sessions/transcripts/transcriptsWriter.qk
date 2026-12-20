@@ -134,7 +134,7 @@ function landed(record: string, rows: string[]): bool uses files, clock {
 }
 
 function fault(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
-  if (processState.isSessionPersistenceDisabled()) return ""
+  if (processState.isSessionPersistenceDisabled()) return heldNotes(record, line, fold)
   let ticket = claimWriter(record)
   while (ticket != 0) {
     clock.wait(ticket, clock.NO_DEADLINE)
@@ -145,6 +145,19 @@ function fault(record: string, line: string, fold?: foldResult.FoldResult): stri
   } finally {
     releaseWriter(record)
   }
+}
+
+function heldNotes(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
+  for (const note of line.split("\n")) {
+    if (note == "") continue
+    const text = heldRecords.textOf(record)
+    let tail = tailOf(record, text)
+    const written = recordsOf(tail, text, note, fold) catch {
+      return "the record is damaged"
+    }
+    heldRecords.append(record, written)
+  }
+  return ""
 }
 
 function writeNotes(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
