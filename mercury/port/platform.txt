@@ -175,11 +175,11 @@ src/platform/text/hyperlink.ts -> mercury/platform/text/hyperlink.qk
 src/platform/environment/agyRunGeneration.ts -> mercury/platform/environment/agyRunGeneration.qk
 src/platform/images/imageProcessor.ts -> mercury/platform/images/imageProcessor.qk (today's native road: PNG, GIF, BMP, JPEG and WebP decoded, crop before scaling, whole scales repeat pixels, fractional scales and a fit inside use Lanczos3, PNG, palette PNG, JPEG and lossless WebP written; nativeImage.qk uses ImageIO and WIC for large clipboard sources)
 src/platform/images/imagePackArm.ts -> not needed: it arms sharp's native pack, and the processor here is in the binary
-src/platform/settings/projectConsent.ts -> mercury/platform/settings/projectConsent.qk (projectConsentFolder; the consent records come with settings)
+src/platform/settings/projectConsent.ts -> mercury/platform/settings/projectConsent.qk (projectConsentFolder; the consent records come with settings) · Within one scan, files in the same folder share the repository lookup. Check the scope and the file text on each read.
 src/platform/files/sqliteTargetPreview.ts -> mercury/platform/files/sqliteTargetPreview.qk, mercury/platform/files/sqliteTargetPreview.mjs, mercury/tools/write/sqliteWrite.mjs (target syntax, row selection, identity, rendering and delete preview)
 src/platform/primitives/uuid.ts -> mercury/platform/primitives/uuid.qk
 src/platform/product/artifactIdentity.ts -> mercury/platform/product/artifactIdentity.qk
-src/platform/files/scratchpad.ts -> mercury/platform/files/scratchpad.qk (sweepScratchpadDir added)
+src/platform/files/scratchpad.ts -> mercury/platform/files/scratchpad.qk (sweepScratchpadDir added) · Use the session folder that the runner created for the owner record.
 src/platform/git-graph/contracts.ts -> mercury/platform/git-graph/gitGraphContracts.qk
 src/platform/git-graph/repoFolder.ts -> mercury/platform/git-graph/repoFolder.qk
 src/platform/git-graph/observe.ts -> mercury/platform/git-graph/observe.qk (each reading gives a record of the value or today's unavailable note; conflict stages read one object a call)
