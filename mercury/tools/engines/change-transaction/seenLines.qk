@@ -494,6 +494,21 @@ function settleHandedRows(owner: string, request: string, resultWords: Map<strin
   }
 }
 
+function settleRequest(owner: string, request: string, turns: dialog.Turn[]) uses files {
+  const ids = handedResultIds(owner, request)
+  if (ids.length == 0) return
+  let bodies: Map<string, string> = new Map()
+  for (let i = turns.length - 1; i >= 0 && bodies.size < ids.length; i -= 1) {
+    if (turns[i].role != "user") continue
+    for (const part of turns[i].parts) {
+      if (part.kind == "result" && ids.includes(part.id) && !bodies.has(part.id)) {
+        bodies.set(part.id, part.modelText ?? part.text)
+      }
+    }
+  }
+  settleHandedRows(owner, request, bodies)
+}
+
 function handedResultIds(owner: string, request: string): string[] {
   const state = peekState(owner)
   let ids: string[] = []

@@ -114,7 +114,11 @@ function unknownToolWords(requestedName: string, offered: dialog.Tool[], history
   return resultText.format(discoveryWords.UNKNOWN_NEAR, [["shownName", shownName], ["closestName", near.name]])
 }
 
-function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[]): dialog.Part uses files, shell, screen, network, clock, random, secrets
+function showsSourceRows(name: string): bool {
+  return name == GrepTool.TOOL.name || name == namesAstSearch.AST_SEARCH_TOOL_NAME
+}
+
+function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[], inRound: bool = false): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
   let names: string[] = []
@@ -129,6 +133,8 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
   const owner = resolveOwner.processOwnerForLane(seat)
   const started = clock.now()
   let result = dialog.result(part.id, prompts.interrupted(part.name), true)
+  const showing = showsSourceRows(named.name)
+  if (showing) seenLines.openShownRows(seat, part.id)
   const call = spawn tools.invoke(named.name == part.name ? part : { ...part, name: named.name }, seat, allowed, target, model, names, history)
   try {
     result = await call
@@ -144,6 +150,13 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
   result = toolResultStorage.processToolResult(result, named.name, named.maxResultSizeChars ?? toolLimits.DEFAULT_MAX_RESULT_SIZE_CHARS, model, resultRoom.shareFor(seat, part.id))
   if (result.kind == "result") {
     resultRoom.settle(seat, part.id, resultRoom.tokensOfResultText(result.text))
+  }
+  if (showing) {
+    if (result.kind != "result" || result.failed) {
+      seenLines.closeShownRows(seat, part.id)
+    } else if (!inRound) {
+      seenLines.shownRowsDelivered(seat, part.id, result.modelText ?? result.text)
+    }
   }
   const effect = result.kind == "result" ? result.effect ?? null : null
   const data = result.kind == "result" ? result.toolUseResult ?? null : null

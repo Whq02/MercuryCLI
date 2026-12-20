@@ -33,7 +33,7 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
       crew.running(session.crew, part)
       crew.rowed(seat, part, clock.now())
       const early = earlyStarts.wasStarted(seat, dialog.idOf(part)) ? earlyStarts.take(seat, dialog.idOf(part)) : null
-      const result = early ?? toolExecution.invoke(part, request.tools, allowed, target, request.model, seat, request.history)
+      const result = early ?? toolExecution.invoke(part, request.tools, allowed, target, request.model, seat, request.history, true)
       crew.finished(session.crew, result)
       runnerRows.finished(crew.parentCall(seat), result, clock.now())
       landed.push(result)
@@ -65,6 +65,9 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
       if (!halted) {
         const args = wirecore.parse(dialog.textOf(call.part))
         const pointer = loopGuard.repeatedResultPointer(seat, turnId, roundID, dialog.nameOf(call.part), dialog.idOf(call.part), args, result, request.history)
+        if (result.kind == "result" && !result.failed && toolExecution.showsSourceRows(dialog.nameOf(call.part))) {
+          seenLines.shownRowsHandedOn(seat, result.id, result.modelText ?? result.text, pointer, roundID)
+        }
         if (pointer != null && result.kind == "result") {
           const kept = toolResultStorage.persistToolResult(result.text, false, dialog.idOf(call.part))
           result = { ...result, text: kept.kind == "saved" ? `${pointer.words}${prompts.repeatedResultKeptAt(kept.saved.filepath)}` : pointer.words }
@@ -83,7 +86,7 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
 function settled(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[], who: crew.Crew, early: bool): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
-  const result = (early ? earlyStarts.take(seat, part.id) : null) ?? toolExecution.invoke(part, offered, allowed, target, model, seat, history)
+  const result = (early ? earlyStarts.take(seat, part.id) : null) ?? toolExecution.invoke(part, offered, allowed, target, model, seat, history, true)
   crew.finished(who, result)
   runnerRows.finished(crew.parentCall(seat), result, clock.now())
   toolOrchestration.end(seat, part.id)
