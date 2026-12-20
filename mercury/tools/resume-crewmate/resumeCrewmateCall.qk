@@ -93,9 +93,10 @@ function restored(to: string, allowed: bool): string | null uses files, shell, s
     return null
   }
   const meta = recordedSeat(record, to)
-  if (meta == null) {
-    return null
-  }
+  return meta == null ? null : restoreSeat(record, meta, allowed)
+}
+
+function restoreSeat(record: string, meta: crew.SeatMeta, allowed: bool): string | null uses files, shell, screen, network, clock, random, secrets {
   const name = meta.name
   const turns = crewmateTranscriptReader.readCrewmateTranscriptFile(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
   if (turns.length == 0) {
