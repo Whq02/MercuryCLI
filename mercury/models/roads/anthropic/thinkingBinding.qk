@@ -93,6 +93,25 @@ function carriesThinking(turn: dialog.Turn, target: string, prefix: string | nul
   return carriedBy(turn, writerReading(turn.model ?? "", target), prefix, dropped)
 }
 
+function stripThinkingBoundElsewhere(history: dialog.Turn[], prefix: string): dialog.Turn[] {
+  let last = -1
+  for (let i = 0; i < history.length; i += 1) {
+    const turn = history[i]
+    const bound = turn.thinkingPrefix
+    if (turn.role == "assistant" && bound != null && bound != prefix && turn.parts.some(part => part.kind == "thinking")) {
+      last = i
+    }
+  }
+  if (last < 0) {
+    return history
+  }
+  let out: dialog.Turn[] = []
+  for (let i = 0; i < history.length; i += 1) {
+    out.push(i <= last ? withoutThinking(history[i], null) : history[i])
+  }
+  return out
+}
+
 function stripThinkingFromOtherModels(history: dialog.Turn[], target: string, prefix: string | null, dropped: Map<string, int[]>): dialog.Turn[] uses files, shell {
   let readings: Map<string, WriterReading> = new Map()
   let out: dialog.Turn[] = []
@@ -857,7 +876,7 @@ function settleDroppedThinking(owner: string, rosterOwner: string, turnOwning: b
     const lawful = outcome.kind == "lawful"
     debugLog.logForDebugging(`preserved thinking: ${lawful ? "note" : "warning"}: ${dropNotice}`, "debug")
     chat.noticed(lawful ? "info" : "warning", dropNotice)
-  } else if (rewrite != null && outcome.kind == "none") {
+  } else if (rewrite != null && outcome.kind == "none" && !(thinkingPolicy.bindingBehavior() == null && (rewrite.path.startsWith("system") || rewrite.path.startsWith("tools")))) {
     const rewriteNotice = describePrefixRewrite(rewrite.part, rewrite.path)
     if (turnOwning) {
       recordPrefixRewriteLedger(rewrite.part, rewrite.path, model, rewriteNotice)
