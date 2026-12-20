@@ -62,7 +62,7 @@ function close(detector: Detector) uses files, shell {
   }
 }
 
-function changed(mut detector: Detector): bool uses files, shell, clock {
+function changed(mut detector: Detector): bool uses files, shell, clock, random, screen {
   const now = clock.now()
   const stream = detector.stream
   if (stream != null && directoryEvents.takeMac(stream) && detector.pendingAt == 0) {
