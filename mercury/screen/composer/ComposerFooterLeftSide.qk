@@ -62,7 +62,6 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
   const prBadge = pr != null && primaryBits < 2 && (primaryBits == 0 || columns >= 80) ? footerLeftSideView.PrBadge(pr, messagesMarkdown.linksOn()) : ""
   return footerLeftSideView.footerClusterOf({
     columns,
-    paletteChord: shortcutFormat.getShortcutDisplay("app:commandPalette", "Global", "ctrl+k", facts.system),
     noticeText,
     noticeDetail: noticeText == "" ? "" : Notifications.noticeRowDetail(currentNotice),
     noticeWayOut: noticeText == "" ? "" : Notifications.noticeRowWayOut(currentNotice),

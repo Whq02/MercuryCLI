@@ -146,8 +146,7 @@ function exitNotice(c: useComposerState.Composer, now: int): string {
 }
 
 function listing(c: useComposerState.Composer): picker.Picker | null {
-  const modal = c.modal
-  return c.picker ?? (modal != null && modal.kind == "palette" ? modal.palette : null)
+  return c.picker
 }
 
 function tapped(c: useComposerState.Composer, index: int, facts: useComposerState.Facts): Pressed {
@@ -164,7 +163,7 @@ function surfaced(c: useComposerState.Composer, pressed: composerSurface.Pressed
     return { composer: next, act: "submit", text: pressed.text }
   }
   if (pressed.act == "action") {
-    return invokeAction(next, pressed.text) ?? edited({ ...next, surface: composerSurface.unreachable(next.surface, pressed.text) })
+    return invokeAction(next, pressed.text) ?? edited(next)
   }
   if (pressed.act == "order") {
     return { composer: next, act: "order", text: pressed.text }

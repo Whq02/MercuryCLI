@@ -5,7 +5,6 @@ type Section = { head: string, rows: Row[] }
 const EVERYDAY: Section = {
   head: "everyday",
   rows: [
-    { action: "app:commandPalette", context: "Global", fallback: "ctrl+x p", label: "command palette \u{2014} every command, fuzzy-searched" },
     { action: "app:openSurfaceSwitcher", context: "Global", fallback: "ctrl+x c", label: "session manager \u{2014} every surface, one board", plainLabel: "live view of your sessions \u{2014} the session manager is off in this boot" },
     { action: "app:interrupt", context: "Global", fallback: "ctrl+c", label: "interrupt the turn" },
     { action: "history:search", context: "Global", fallback: "ctrl+r", label: "search prompt history" },

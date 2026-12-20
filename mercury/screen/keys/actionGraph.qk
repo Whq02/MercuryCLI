@@ -7,7 +7,6 @@ const ACTION_GRAPH: ActionMeta[] = [
   { action: "app:toggleTranscript", description: "Toggle the transcript viewer", contexts: ["Global"], rebindOnly: "" },
   { action: "app:toggleTerminal", description: "Toggle the integrated terminal pane", contexts: ["Global"], rebindOnly: "IDE-integration niche \u{2014} no chord is spent on it by default; bind one in keybindings.json" },
   { action: "app:redraw", description: "Force a full screen repaint", contexts: ["Global"], rebindOnly: "" },
-  { action: "app:commandPalette", description: "Open the command palette", contexts: ["Global"], rebindOnly: "" },
   { action: "app:fileOpen", description: "Open the file quick-open (insert @path)", contexts: ["Global"], rebindOnly: "" },
   { action: "app:contentSearch", description: "Search file contents (insert @file#Lline)", contexts: ["Global"], rebindOnly: "" },
   { action: "app:openSurfaceSwitcher", description: "Open the Session Manager \u{2014} every surface, one board", contexts: ["Global"], rebindOnly: "" },
