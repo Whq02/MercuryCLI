@@ -303,11 +303,24 @@ door function publish(v: DaemonHandshakeVerdict) {
     handoverInFlight = 0
   }
   const moved = last?.state != v.state || last?.daemon?.pid != pid
+  const lineMoved = last?.line != v.line
   last = v
   if (moved && keeperWaiting != 0) {
     jobs.wake(keeperWaiting)
     keeperWaiting = 0
   }
+  if (moved || lineMoved) {
+    for (const ticket of verdictWatchers) {
+      jobs.wake(ticket)
+    }
+    verdictWatchers = []
+  }
+}
+
+let verdictWatchers: int[] = []
+
+door function wakeOnVerdict(ticket: int) {
+  verdictWatchers.push(ticket)
 }
 
 door function lastDaemonHandshake(): DaemonHandshakeVerdict | null {

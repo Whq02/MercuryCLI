@@ -41,6 +41,10 @@ door function useChatBootLines(): int uses files, shell, screen, clock, random, 
 
 function watchingLines(): int uses files, shell, screen, clock, random, secrets {
   while (chat.alive()) {
+    const ticket = chat.listenForNotices()
+    handshake.wakeOnVerdict(ticket)
+    ensureDaemon.wakeOnWait(ticket)
+    storeHealth.wakeOnHealth(ticket)
     const now = clock.now()
     const handshake = handshake.lastDaemonHandshake()
     const version = handshake == null ? null : handshake.line
@@ -53,7 +57,7 @@ function watchingLines(): int uses files, shell, screen, clock, random, secrets 
     if (changed) {
       chat.repaint(now)
     }
-    clock.sleep(LINES_TICK_MS)
+    clock.wait(ticket, wait != null ? LINES_TICK_MS : clock.NO_DEADLINE)
   }
   chat.untoast(DAEMON_START_WAIT_KEY, clock.now())
   return 0

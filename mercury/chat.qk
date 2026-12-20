@@ -961,6 +961,7 @@ door function workDue() {
     jobs.wake(ticket)
   }
   workTickets = []
+  noticesDue()
   if (mirrorTicket != 0) {
     jobs.wake(mirrorTicket)
     mirrorTicket = 0
@@ -997,6 +998,22 @@ door function mirrorDue() {
     jobs.wake(mirrorTicket)
     mirrorTicket = 0
   }
+  noticesDue()
+}
+
+let noticeTickets: int[] = []
+
+door function listenForNotices(): int {
+  const ticket = jobs.signal()
+  noticeTickets.push(ticket)
+  return ticket
+}
+
+door function noticesDue() {
+  for (const ticket of noticeTickets) {
+    jobs.wake(ticket)
+  }
+  noticeTickets = []
 }
 
 door function draftPending(): bool {
