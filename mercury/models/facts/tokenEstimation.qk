@@ -171,6 +171,16 @@ function systemJson(system: dialog.TextBlockParam[]): string {
   return out.join("")
 }
 
+cache(512) let countedBodies: Map<string, int> = new Map()
+
+door function countedBefore(key: string): int | null {
+  return countedBodies.get(key)
+}
+
+door function countedNow(key: string, count: int) {
+  countedBodies.set(key, count)
+}
+
 function countMessagesWithAPI(messages: CountMessages, tools: dialog.Tool[], system: dialog.TextBlockParam[]): int | null uses files, shell, network, clock, random, secrets, screen {
   if (!firstPartyCountApplies()) {
     return null
@@ -184,7 +194,17 @@ function countMessagesWithAPI(messages: CountMessages, tools: dialog.Tool[], sys
   if (messages.thinking) {
     body += factsCapabilities.modelSupportsAdaptiveThinking(model) ? ",\"thinking\":{\"type\":\"adaptive\"}" : `,"thinking":{"type":"enabled","budget_tokens":${THINKING_BUDGET_TOKENS}}`
   }
-  return countWithBusyRetry(COUNT_SOURCE, `${body}}`, betas.getModelBetas(model, road.kind == "claude"))
+  const requested = betas.getModelBetas(model, road.kind == "claude")
+  const key = hash.sha256Hex(`${body}}\n${requested.join(",")}`)
+  const known = countedBefore(key)
+  if (known != null) {
+    return known
+  }
+  const count = countWithBusyRetry(COUNT_SOURCE, `${body}}`, requested)
+  if (count != null) {
+    countedNow(key, count)
+  }
+  return count
 }
 
 function countMessagesTokensWithAPI(history: dialog.Turn[], tools: dialog.Tool[], system: dialog.TextBlockParam[]): int | null uses files, shell, network, clock, random, secrets, screen {

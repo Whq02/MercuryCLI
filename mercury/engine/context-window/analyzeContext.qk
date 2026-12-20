@@ -1,4 +1,5 @@
 const TOOL_TOKEN_COUNT_OVERHEAD = 500
+const COUNT_FLIGHTS = 8
 const UNKNOWN_NAME = "unknown"
 const FREE_SPACE_NAME = "Free space"
 const AUTO_RESERVE_NAME = "Autocompact buffer"
@@ -56,7 +57,7 @@ type ContextData = {
 
 type Counter = { down: bool }
 
-type SystemCount = { tokens: int, sections: SystemPromptSectionDetail[], requestSystem: dialog.TextBlockParam[] }
+type Ask = { messages: tokenEstimation.CountMessages | null, tools: dialog.Tool[], system: dialog.TextBlockParam[], fallback: bool }
 
 type McpMeasure = { mcpToolTokens: int, mcpToolDetails: McpToolDetail[], deferredToolTokens: int, unmeasured: bool }
 
@@ -80,49 +81,57 @@ function noteCounterAnsweredNothing(mut counter: Counter): int | null uses files
   return null
 }
 
-function apiCount(mut counter: Counter, history: dialog.Turn[], tools: dialog.Tool[], system: dialog.TextBlockParam[]): int | null uses files, shell, network, clock, random, secrets, screen {
-  if (counter.down) {
-    return null
-  }
-  return tokenEstimation.countMessagesTokensWithAPI(history, tools, system) ?? noteCounterAnsweredNothing(counter)
+function textAsk(content: string): Ask {
+  return { messages: tokenEstimation.ofText(content), tools: [], system: [], fallback: true }
 }
 
-function countMessagesTokens(mut counter: Counter, messages: tokenEstimation.CountMessages, tools: dialog.Tool[]): int | null uses files, shell, network, clock, random, secrets, screen {
-  if (counter.down) {
+function toolsAsk(tools: dialog.Tool[]): Ask {
+  return { messages: tokenEstimation.ofNothing(), tools, system: [], fallback: true }
+}
+
+function requestAsk(history: dialog.Turn[], tools: dialog.Tool[], system: dialog.TextBlockParam[]): Ask {
+  return { messages: tokenEstimation.ofTurns(history), tools, system, fallback: false }
+}
+
+function askedOnce(ask: Ask): int | null uses files, shell, network, clock, random, secrets, screen {
+  const messages = ask.messages
+  if (messages == null) {
     return null
   }
-  const count = tokenEstimation.countMessagesWithAPI(messages, tools, [])
-  if (count != null) {
+  const count = tokenEstimation.countMessagesWithAPI(messages, ask.tools, ask.system)
+  if (count != null || !ask.fallback) {
     return count
   }
   debugLog.logForDebugging("analyzeContext: message token API returned nothing; trying secondary counter", "debug")
-  const fallback = tokenEstimation.countTokensViaHaikuFallback(messages, tools)
-  if (fallback != null) {
-    return fallback
+  const fallback = tokenEstimation.countTokensViaHaikuFallback(messages, ask.tools)
+  if (fallback == null) {
+    debugLog.logForDebugging("analyzeContext: secondary token counter returned nothing", "debug")
   }
-  debugLog.logForDebugging("analyzeContext: secondary token counter returned nothing", "debug")
-  return noteCounterAnsweredNothing(counter)
+  return fallback
 }
 
-function countStringTokens(mut counter: Counter, content: string): int | null uses files, shell, network, clock, random, secrets, screen {
-  return countMessagesTokens(counter, tokenEstimation.ofText(content), [])
-}
-
-function countToolDefinitionTokens(mut counter: Counter, tools: dialog.Tool[]): int uses files, shell, network, clock, random, secrets, screen {
-  return countMessagesTokens(counter, tokenEstimation.ofNothing(), tools) ?? 0
-}
-
-function countMessagesInRequest(mut counter: Counter, history: dialog.Turn[], roster: dialog.Tool[], requestSystem: dialog.TextBlockParam[]): int | null uses files, shell, network, clock, random, secrets, screen {
-  const request = apiCount(counter, history, roster, requestSystem)
-  if (request == null) {
-    return null
+function countAll(mut counter: Counter, asks: Ask[]): (int | null)[] uses files, shell, network, clock, random, secrets, screen {
+  let counts: (int | null)[] = []
+  while (counts.length < asks.length && !counter.down) {
+    let flights: Job<int | null fails files.Denied | files.NotFound | shell.NotStarted>[] = []
+    for (let i = counts.length; i < asks.length && flights.length < COUNT_FLIGHTS; i += 1) {
+      flights.push(spawn askedOnce(asks[i]))
+    }
+    for (const flight of flights) {
+      const count: int | null = await flight catch (e: Fault) {
+        debugLog.logForDebugging(`analyzeContext: a count failed: ${e.what} at ${e.at}`, "warn")
+        null
+      }
+      if (count == null) {
+        noteCounterAnsweredNothing(counter)
+      }
+      counts.push(count)
+    }
   }
-  const prefix = apiCount(counter, [], roster, requestSystem)
-  const placeholder = apiCount(counter, [], [], [])
-  if (prefix == null || placeholder == null) {
-    return null
+  while (counts.length < asks.length) {
+    counts.push(null)
   }
-  return max(0, request - prefix + placeholder)
+  return counts
 }
 
 function collectUsedToolNames(history: dialog.Turn[]): string[] {
@@ -148,11 +157,10 @@ function toolWeightJson(tool: dialog.Tool): string {
   return out.join("")
 }
 
-function measureMcpTools(mut counter: Counter, mcpTools: dialog.Tool[], usedToolNames: string[], searchEnabled: bool): McpMeasure uses files, shell, network, clock, random, secrets, screen {
+function measureMcpTools(rawTotal: int, mcpTools: dialog.Tool[], usedToolNames: string[], searchEnabled: bool): McpMeasure {
   if (mcpTools.length == 0) {
     return { mcpToolTokens: 0, mcpToolDetails: [], deferredToolTokens: 0, unmeasured: false }
   }
-  const rawTotal = countToolDefinitionTokens(counter, mcpTools)
   const bulkTotal = max(0, rawTotal - TOOL_TOKEN_COUNT_OVERHEAD)
   let weights: int[] = []
   let weightSum = 0
@@ -201,37 +209,32 @@ function sectionDisplayName(part: string): string {
   return firstLine.length > 40 ? `${firstLine.slice(0, 40)}\u{2026}` : firstLine
 }
 
-function countSystemPrompt(mut counter: Counter, history: dialog.Turn[], model: string, effectiveSystemPrompt: string[], systemContext: string[][], fullSystemPrompt: string[]): SystemCount uses files, shell, network, clock, random, secrets, screen {
-  let sections: SystemPromptSectionDetail[] = []
-  let tokens = 0
+function systemSections(effectiveSystemPrompt: string[], systemContext: string[][]): string[][] {
+  let sections: string[][] = []
   for (const part of effectiveSystemPrompt) {
     if (part != "") {
-      const counted = countStringTokens(counter, part) ?? 0
-      sections.push({ name: sectionDisplayName(part), tokens: counted })
-      tokens += counted
+      sections.push([sectionDisplayName(part), part])
     }
   }
   for (const pair of systemContext) {
     if (pair[1] != "") {
-      const counted = countStringTokens(counter, pair[1]) ?? 0
-      sections.push({ name: pair[0], tokens: counted })
-      tokens += counted
+      sections.push([pair[0], pair[1]])
     }
   }
-  const road = signin.road("anthropic", "")
-  const attribution = road.kind == "claude" ? attributionHeader.getAttributionHeader(fingerprint.computeFingerprintFromMessages(history), road.entrypoint, road.contract) : ""
-  return { tokens, sections, requestSystem: cacheAndUsage.buildTurnSystemBlocks(attribution, fullSystemPrompt, requestParams.getPromptCachingEnabled(model), null) }
+  return sections
 }
 
-function countInstructionFiles(mut counter: Counter): MemoryFile[] uses files, shell, network, clock, random, secrets, screen {
+function requestSystemOf(history: dialog.Turn[], model: string, fullSystemPrompt: string[]): dialog.TextBlockParam[] uses files, shell, secrets, random {
+  const road = signin.road("anthropic", "")
+  const attribution = road.kind == "claude" ? attributionHeader.getAttributionHeader(fingerprint.computeFingerprintFromMessages(history), road.entrypoint, road.contract) : ""
+  return cacheAndUsage.buildTurnSystemBlocks(attribution, fullSystemPrompt, requestParams.getPromptCachingEnabled(model), null)
+}
+
+function injectedInstructionFiles(): instructionContracts.InstructionSourceEntry[] uses files, shell {
   if (envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE"))) {
     return []
   }
-  let details: MemoryFile[] = []
-  for (const entry of instructionFiles.filterInjectedInstructionFiles(instructionFiles.getInstructionFiles())) {
-    details.push({ path: entry.path, type: `${entry.type}`, tokens: countStringTokens(counter, entry.content) ?? 0 })
-  }
-  return details
+  return instructionFiles.filterInjectedInstructionFiles(instructionFiles.getInstructionFiles())
 }
 
 function gridDimensions(contextWindow: int, terminalWidth: int): Grid {
@@ -432,47 +435,92 @@ function analyzeContextUsage(history: dialog.Turn[], request: dialog.Request, ef
   const contextWindow = served ?? factsCapabilities.getContextWindowForModel(model)
   const pruned = pruneToolResults.pruneMessages(history, true, pruneToolResults.timeBased(), clock.now())
   const prunedMessages = pruned == null ? history : pruned.messages
-  const system = countSystemPrompt(counter, history, model, effectiveSystemPrompt, systemContext, request.systemPrompt)
-  const memoryFiles = countInstructionFiles(counter)
-  let memoryTokens = 0
-  for (const file of memoryFiles) {
-    memoryTokens += file.tokens
-  }
+  const requestSystem = requestSystemOf(history, model, request.systemPrompt)
+  const sections = systemSections(effectiveSystemPrompt, systemContext)
+  const files = injectedInstructionFiles()
   const mcpTools = tools.filter(tool => tool.name.startsWith("mcp__"))
   const builtinTools = tools.filter(tool => !tool.name.startsWith("mcp__"))
   const deferredBuiltins = builtinTools.filter(tool => tool.deferred == true)
   const alwaysLoadedBuiltins = builtinTools.filter(tool => tool.deferred != true)
   const toolSearchActive = tools.some(tool => tool.name == namesToolSearch.TOOL_SEARCH_TOOL_NAME)
   const usedToolNames = collectUsedToolNames(history)
-  let builtinLoadedTokens = alwaysLoadedBuiltins.length == 0 ? 0 : countToolDefinitionTokens(counter, alwaysLoadedBuiltins)
+  const skillTool = tools.find(tool => tool.name == manifest.SKILL_TOOL_NAME)
+  let asks: Ask[] = []
+  for (const section of sections) {
+    asks.push(textAsk(section[1]))
+  }
+  for (const file of files) {
+    asks.push(textAsk(file.content))
+  }
+  const loadedAt = alwaysLoadedBuiltins.length == 0 ? -1 : asks.length
+  if (loadedAt >= 0) {
+    asks.push(toolsAsk(alwaysLoadedBuiltins))
+  }
+  const deferredAt = asks.length
+  if (deferredBuiltins.length > 0 && toolSearchActive) {
+    for (const tool of deferredBuiltins) {
+      asks.push(toolsAsk([tool]))
+    }
+  } else if (deferredBuiltins.length > 0) {
+    asks.push(toolsAsk(deferredBuiltins))
+  }
+  const mcpAt = mcpTools.length == 0 ? -1 : asks.length
+  if (mcpAt >= 0) {
+    asks.push(toolsAsk(mcpTools))
+  }
+  const skillAt = skillTool == null ? -1 : asks.length
+  if (skillTool != null) {
+    asks.push(toolsAsk([skillTool]))
+  }
+  const requestAt = prunedMessages.length == 0 ? -1 : asks.length
+  if (requestAt >= 0) {
+    const roster = toolSearchActive ? tools : tools.filter(tool => tool.name != namesToolSearch.TOOL_SEARCH_TOOL_NAME)
+    asks.push(requestAsk(prunedMessages, roster, requestSystem))
+    asks.push(requestAsk([], roster, requestSystem))
+    asks.push(requestAsk([], [], []))
+  }
+  const counts = countAll(counter, asks)
+  let systemPromptSections: SystemPromptSectionDetail[] = []
+  let systemTokens = 0
+  for (let i = 0; i < sections.length; i += 1) {
+    const counted = counts[i] ?? 0
+    systemPromptSections.push({ name: sections[i][0], tokens: counted })
+    systemTokens += counted
+  }
+  let memoryFiles: MemoryFile[] = []
+  let memoryTokens = 0
+  for (let i = 0; i < files.length; i += 1) {
+    const counted = counts[sections.length + i] ?? 0
+    memoryFiles.push({ path: files[i].path, type: `${files[i].type}`, tokens: counted })
+    memoryTokens += counted
+  }
+  let builtinLoadedTokens = loadedAt < 0 ? 0 : counts[loadedAt] ?? 0
   let builtinDeferredTokens = 0
-  if (deferredBuiltins.length > 0) {
-    if (!toolSearchActive) {
-      builtinLoadedTokens += countToolDefinitionTokens(counter, deferredBuiltins)
-    } else {
-      for (const tool of deferredBuiltins) {
-        const tokens = max(0, countToolDefinitionTokens(counter, [tool]) - TOOL_TOKEN_COUNT_OVERHEAD)
-        if (usedToolNames.includes(tool.name)) {
-          builtinLoadedTokens += tokens
-        } else {
-          builtinDeferredTokens += tokens
-        }
+  if (deferredBuiltins.length > 0 && toolSearchActive) {
+    for (let i = 0; i < deferredBuiltins.length; i += 1) {
+      const tokens = max(0, (counts[deferredAt + i] ?? 0) - TOOL_TOKEN_COUNT_OVERHEAD)
+      if (usedToolNames.includes(deferredBuiltins[i].name)) {
+        builtinLoadedTokens += tokens
+      } else {
+        builtinDeferredTokens += tokens
       }
     }
+  } else if (deferredBuiltins.length > 0) {
+    builtinLoadedTokens += counts[deferredAt] ?? 0
   }
-  const mcp = measureMcpTools(counter, mcpTools, usedToolNames, toolSearchActive)
-  const skillTool = tools.find(tool => tool.name == manifest.SKILL_TOOL_NAME)
-  const skillToolTokens = skillTool == null ? 0 : countToolDefinitionTokens(counter, [skillTool])
+  const mcp = measureMcpTools(mcpAt < 0 ? 0 : counts[mcpAt] ?? 0, mcpTools, usedToolNames, toolSearchActive)
+  const skillToolTokens = skillAt < 0 ? 0 : counts[skillAt] ?? 0
   const messageBreakdown = computeMessageBreakdown(prunedMessages)
   let messageTokens = 0
-  if (prunedMessages.length > 0) {
-    const roster = toolSearchActive ? tools : tools.filter(tool => tool.name != namesToolSearch.TOOL_SEARCH_TOOL_NAME)
-    const inRequest = countMessagesInRequest(counter, prunedMessages, roster, system.requestSystem)
-    if (inRequest != null) {
-      messageTokens = inRequest
+  if (requestAt >= 0) {
+    const inRequest = counts[requestAt]
+    const prefix = counts[requestAt + 1]
+    const placeholder = counts[requestAt + 2]
+    if (inRequest != null && prefix != null && placeholder != null) {
+      messageTokens = max(0, inRequest - prefix + placeholder)
     } else {
       const whole = tokenEstimation.ofTurns(prunedMessages)
-      messageTokens = whole == null ? 0 : countMessagesTokens(counter, whole, []) ?? 0
+      messageTokens = whole == null ? 0 : countAll(counter, [{ messages: whole, tools: [], system: [], fallback: true }])[0] ?? 0
     }
   }
   let skills: Skills | null = null
@@ -493,7 +541,7 @@ function analyzeContextUsage(history: dialog.Turn[], request: dialog.Request, ef
   const systemToolsTokens = max(0, builtinLoadedTokens - skillsTokens)
   let categories: Category[] = []
   const named: Category[] = [
-    { name: "System prompt", tokens: system.tokens, tint: theme.promptBorder, isDeferred: false },
+    { name: "System prompt", tokens: systemTokens, tint: theme.promptBorder, isDeferred: false },
     { name: "System tools", tokens: systemToolsTokens, tint: theme.inactive, isDeferred: false },
     { name: "MCP tools", tokens: mcp.mcpToolTokens, tint: theme.cyan_FOR_SUBAGENTS_ONLY, isDeferred: false },
     { name: "MCP tools (deferred)", tokens: mcp.deferredToolTokens, tint: theme.inactive, isDeferred: true },
@@ -536,13 +584,13 @@ function analyzeContextUsage(history: dialog.Turn[], request: dialog.Request, ef
     gridRows: buildContextGrid(categories, contextWindow, terminalWidth, theme.promptBorder),
     model,
     memoryFiles,
-    systemPromptSections: system.sections,
+    systemPromptSections,
     mcpTools: mcp.mcpToolDetails,
     slashCommands: skillToolTokens > 0 ? { totalCommands: skillCommandCount, includedCommands: skillCommandCount, tokens: skillToolTokens } : null,
     skills: skills != null && skills.tokens > 0 ? skills : null,
     isAutoFoldEnabled: autoFoldOn,
     autoFoldThreshold,
-    countsAvailable: system.tokens > 0 || builtinLoadedTokens > 0 || messageTokens > 0,
+    countsAvailable: systemTokens > 0 || builtinLoadedTokens > 0 || messageTokens > 0,
     toolDefinitionsUnmeasured: mcp.unmeasured,
     messageBlocksUnmeasured: false,
     messageBreakdown,

@@ -75,7 +75,7 @@ function call(args: string, mut chatting: chat.Chatting, fromMessageId?: string)
     ceiling,
     wall: null
   })
-  if (projected != null && (refold ? projection.manualFoldHasNothingToFold(projected) : projected.after >= projected.before)) {
+  if (projected != null && (refold ? projection.manualFoldHasNothingToFold(projected) : projected.workingRoundsFolded == 0 || projected.after >= projected.before)) {
     return refused(args, chatting, foldLimits.nothingToFoldLine(projected.context, projection.nothingToFoldReason(projected, refold)))
   }
   const started = clock.now()

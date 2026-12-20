@@ -198,6 +198,51 @@ function engineVersionLine(): string {
   return `Mercury engine ${ENGINE_VERSION}`
 }
 
+const LIB_SYSTEM = "/usr/lib/libSystem.B.dylib"
+const BRAND_KEY = "machdep.cpu.brand_string"
+const BRAND_BYTES = 256
+const CPU_KEY = "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"
+const CPU_NAME_VALUE = "ProcessorNameString"
+const HKEY_LOCAL_MACHINE = -2147483646
+const RRF_RT_REG_SZ = 2
+
+door function macCpuName(): string | null uses shell {
+  const key = system.memory(BRAND_KEY.length + 1)
+  const buffer = system.memory(BRAND_BYTES)
+  const size = system.memory(8)
+  try {
+    system.write(key, BRAND_KEY)
+    system.setWord(size, 8, BRAND_BYTES)
+    const read = system.call(windowNative.symbol(LIB_SYSTEM, "sysctlbyname"), "ppppp>i", [key, buffer, size, 0, 0]) catch {
+      return null
+    }
+    return read == 0 ? system.text(buffer) : null
+  } finally {
+    system.release(key)
+    system.release(buffer)
+    system.release(size)
+  }
+}
+
+door function windowsCpuName(): string | null uses shell {
+  const key = windowsJobs.wide(CPU_KEY)
+  const value = windowsJobs.wide(CPU_NAME_VALUE)
+  const buffer = system.memory(BRAND_BYTES * 2)
+  const size = system.memory(4)
+  try {
+    system.setWord(size, 4, BRAND_BYTES * 2)
+    const read = system.call(windowsJobs.fn("advapi32.dll", "RegGetValueW"), "ppppppp>i", [HKEY_LOCAL_MACHINE, key.at, value.at, RRF_RT_REG_SZ, 0, buffer, size]) catch {
+      return null
+    }
+    return read == 0 ? windowsJobs.unitsAt(buffer, max(0, system.word(size, 4) / 2 - 1)) : null
+  } finally {
+    system.release(key.at)
+    system.release(value.at)
+    system.release(buffer)
+    system.release(size)
+  }
+}
+
 function cpuModelName(): string | null uses files, shell {
   const system = files.system()
   if (system == "linux") {
@@ -212,12 +257,8 @@ function cpuModelName(): string | null uses files, shell {
     }
     return null
   }
-  const line = system == "macos" ? "/usr/sbin/sysctl -n machdep.cpu.brand_string" : "powershell.exe -NoProfile -NonInteractive -Command \"(Get-CimInstance Win32_Processor | Select-Object -First 1).Name\""
-  const ran = shell.run(line, 8000) catch {
-    return null
-  }
-  const said = ran.stdout.trim()
-  return ran.code == 0 && said != "" ? said : null
+  const said = (system == "macos" ? macCpuName() : windowsCpuName())?.trim() ?? ""
+  return said != "" ? said : null
 }
 
 function cpuModelWordsOf(model: string | null): string | null {
