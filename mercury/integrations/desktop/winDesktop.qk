@@ -599,6 +599,9 @@ door function ownTerminalApplication(): nativeHost.HostApp uses shell fails syst
   return applicationOf(console)
 }
 
+type AutomationClient = { api: int, request: int, walker: int }
+
+let client: AutomationClient | null = null
 let enteredAutomation = false
 
 door function enterAutomation() uses shell fails system.Missing {
@@ -636,6 +639,35 @@ door function treeCache(automation: int): int uses shell fails system.Missing | 
     system.call(method(cache, CACHE_ADD_PATTERN), "pp>i", [cache, pattern])
   }
   return cache
+}
+
+door function automationClient(): AutomationClient uses shell fails system.Missing | WinFault {
+  const existing = client
+  if (existing != null) return existing
+  const api = automation()
+  const request = treeCache(api) catch {
+    e => {
+      comRelease(api)
+      fail e
+    }
+  }
+  const made: AutomationClient = { api, request, walker: outPointer(api, AUTOMATION_CONTROL_WALKER, []) }
+  client = made
+  return made
+}
+
+door function closeAutomation() uses shell fails system.Missing {
+  const active = client
+  if (active != null) {
+    client = null
+    comRelease(active.walker)
+    comRelease(active.request)
+    comRelease(active.api)
+  }
+  if (enteredAutomation) {
+    enteredAutomation = false
+    system.call(fn(OLE32, "CoUninitialize"), ">v", [])
+  }
 }
 
 door function patternAs(element: int, slot: int, pattern: int, iid: string): int uses shell {
@@ -788,8 +820,9 @@ door function foregroundOf(pid: int): int uses shell fails system.Missing | WinF
 }
 
 door function uniqueElement(pid: int, wanted: desktopDriver.DesktopTreeElement): WinFound uses shell fails system.Missing | WinFault {
-  const automation = automation()
-  const cache = treeCache(automation)
+  const reader = automationClient()
+  const automation = reader.api
+  const cache = reader.request
   const front = foregroundOf(pid)
   const window = outPointer(automation, AUTOMATION_FROM_HANDLE_CACHED, [front, cache])
   if (window == 0) {
@@ -797,11 +830,13 @@ door function uniqueElement(pid: int, wanted: desktopDriver.DesktopTreeElement):
   }
   const condition = outPointer(automation, AUTOMATION_TRUE_CONDITION, [])
   if (condition == 0) {
+    comRelease(window)
     fail WinFault { note: "UI Automation refused a condition" }
   }
   const found = outPointer(window, ELEMENT_FIND_ALL_CACHED, [TREE_SCOPE_SUBTREE, condition, cache])
   comRelease(condition)
   if (found == 0) {
+    comRelease(window)
     fail WinFault { note: "the window tree could not be read" }
   }
   const count = outInt(found, ARRAY_LENGTH) ?? 0
@@ -818,13 +853,13 @@ door function uniqueElement(pid: int, wanted: desktopDriver.DesktopTreeElement):
     }
   }
   comRelease(found)
-  comRelease(cache)
   const nth = wanted.nth
   const chosen = nth != null ? (nth >= 0 && nth < matches.length ? nth : -1) : (matches.length == 1 ? 0 : -1)
   if (chosen < 0) {
     for (const element of matches) {
       comRelease(element)
     }
+    comRelease(window)
     fail WinFault { note: nativeHost.ELEMENT_NOT_UNIQUE }
   }
   for (let i = 0; i < matches.length; i += 1) {
@@ -985,9 +1020,10 @@ function treeAnswer(walk: WinWalk, focused: desktopDriver.DesktopTreeElement | n
 
 door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: string, observation: bool): nativeHost.HostTree uses shell, clock fails system.Missing | WinFault {
   enterDpi()
-  const automation = automation()
-  const cache = treeCache(automation)
-  const walker = outPointer(automation, AUTOMATION_CONTROL_WALKER, [])
+  const reader = automationClient()
+  const automation = reader.api
+  const cache = reader.request
+  const walker = reader.walker
   if (walker == 0) {
     fail WinFault { note: "UI Automation refused a tree walker" }
   }
@@ -1117,7 +1153,6 @@ door function scrollToVisible(pid: int, wanted: desktopDriver.DesktopTreeElement
   }
   comRelease(found.element)
   comRelease(found.window)
-  comRelease(found.automation)
   return answer
 }
 
@@ -1151,13 +1186,11 @@ door function clickablePoint(pid: int, wanted: desktopDriver.DesktopTreeElement)
   if (status != 0) {
     comRelease(found.element)
     comRelease(found.window)
-    comRelease(found.automation)
     return { x: null, y: null, road: null, reason: `the clickable point could not be read: ${systemMessage(status)}` }
   }
   if (gotIt) {
     comRelease(found.element)
     comRelease(found.window)
-    comRelease(found.automation)
     return { x: 0.0 + px, y: 0.0 + py, road: "native", reason: null }
   }
   const frame = elementFrame(found.element)
@@ -1184,7 +1217,6 @@ door function clickablePoint(pid: int, wanted: desktopDriver.DesktopTreeElement)
   }
   comRelease(found.element)
   comRelease(found.window)
-  comRelease(found.automation)
   return answer
 }
 
@@ -1200,7 +1232,6 @@ door function setValue(pid: int, wanted: desktopDriver.DesktopTreeElement, text:
   const pattern = patternAs(found.element, ELEMENT_CURRENT_PATTERN_AS, UIA_VALUE_PATTERN, IID_VALUE_PATTERN)
   comRelease(found.element)
   comRelease(found.window)
-  comRelease(found.automation)
   if (pattern == 0) {
     return { set: false, value: null, reason: nativeHost.VALUE_UNSUPPORTED }
   }
@@ -1293,10 +1324,22 @@ door function absolute(x: float, y: float): int[] uses shell fails system.Missin
   return [nx, ny]
 }
 
-door function mouseMove(at: desktopDriver.DesktopPoint) uses shell fails system.Missing | WinFault {
+door function moveInput(at: desktopDriver.DesktopPoint): int[] uses shell fails system.Missing {
   enterDpi()
   const n = absolute(at.x, at.y)
-  send([mouseInput(n[0], n[1], 0, MOUSE_MOVE | MOUSE_ABSOLUTE | MOUSE_VIRTUAL_DESK)])
+  return mouseInput(n[0], n[1], 0, MOUSE_MOVE | MOUSE_ABSOLUTE | MOUSE_VIRTUAL_DESK)
+}
+
+door function mouseMove(at: desktopDriver.DesktopPoint) uses shell fails system.Missing | WinFault {
+  send([moveInput(at)])
+}
+
+door function click(at: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int) uses shell fails system.Missing | WinFault {
+  let inputs = [moveInput(at)]
+  for (let i = 0; i < count; i += 1) {
+    inputs.push(mouseInput(0, 0, 0, buttonFlag(button, true)), mouseInput(0, 0, 0, buttonFlag(button, false)))
+  }
+  send(inputs)
 }
 
 function buttonFlag(button: desktopDriver.DesktopButton, down: bool): int {

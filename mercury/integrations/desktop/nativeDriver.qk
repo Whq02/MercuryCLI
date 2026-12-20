@@ -236,7 +236,26 @@ function answered(call: HostCall, method: string, unanswered: string): Answered 
   return { state: "ok", head, value: valueText(call.text) }
 }
 
+function liveWindowsRead<T>(read: () => T uses files, shell fails nativeHost.HostFault, displays: bool = false): desktopDriver.DesktopAnswer<T> uses files, shell, clock {
+  if (desktopHandoff.check() || desktopTransport.interrupted()) {
+    return { state: "error", error: classifyThrown("aborted") }
+  }
+  const value = read() catch (e: nativeHost.HostFault) {
+    if (displays) {
+      return { state: "error", error: { kind: "session", note: e.note, remedy: desktopGrantWords() } }
+    }
+    return { state: "error", error: { kind: "display", note: e.note } }
+  }
+  if (desktopTransport.interrupted()) {
+    return { state: "error", error: classifyThrown("aborted") }
+  }
+  return { state: "ok", value }
+}
+
 function readPermissions(): desktopDriver.DesktopAnswer<desktopDriver.DesktopPermissions> uses files, shell, clock {
+  if (nativeHost.onWindows()) {
+    return liveWindowsRead(() => nativeHost.windowsPermissions())
+  }
   const reply = answered(hostCall(hostAsk("permissions"), null), "permissions", NO_HOST_ANSWER)
   if (reply.state != "ok") {
     return { state: "error", error: reply.error }
@@ -262,6 +281,9 @@ function nativeRequestPermissions(): desktopDriver.DesktopAnswer<desktopDriver.D
   const refused = closedError()
   if (refused != null) {
     return { state: "error", error: refused }
+  }
+  if (nativeHost.onWindows()) {
+    return readPermissions()
   }
   let ask = hostAsk("permissions")
   ask.request = true
@@ -299,6 +321,13 @@ function nativeDisplays(): desktopDriver.DesktopAnswer<desktopDriver.DesktopDisp
   const refused = closedError()
   if (refused != null) {
     return { state: "error", error: refused }
+  }
+  if (nativeHost.onWindows()) {
+    return liveWindowsRead(() => {
+      const displays = nativeHost.ordered(nativeHost.winRead(() => winDesktop.displays()))
+      const value: desktopDriver.DesktopDisplays = { displays, fingerprint: desktopDriver.displaysFingerprint(displays), spanning: true }
+      return value
+    }, true)
   }
   const reply = answered(hostCall(hostAsk("displays"), null), "displays", NO_HOST_ANSWER)
   if (reply.state != "ok") {
@@ -460,7 +489,7 @@ function application(raw: nativeHost.HostApp): desktopDriver.DesktopApplication 
 }
 
 function sequenceFront(withCursor: bool): desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> uses files, shell, clock, screen, network {
-  if (!nativeHost.onLinux()) {
+  if (nativeHost.onMac()) {
     return nativeFrontmostApplication(withCursor)
   }
   const refused = closedError()
@@ -485,6 +514,9 @@ function nativeFrontmostApplication(withCursor: bool = false): desktopDriver.Des
   const refused = closedError()
   if (refused != null) {
     return { state: "error", error: refused }
+  }
+  if (nativeHost.onWindows()) {
+    return liveWindowsRead(() => application(nativeHost.winRead(() => winDesktop.frontmostApplication())))
   }
   const onMac = files.system() == "macos"
   const call = hostCall(hostAsk(withCursor ? "frontWithCursor" : "frontmost"), onMac ? FRONTMOST_TIMEOUT_MS : null)
@@ -997,6 +1029,14 @@ function nativeCursor(): desktopDriver.DesktopAnswer<desktopDriver.DesktopCursor
   const refused = closedError()
   if (refused != null) {
     return { state: "error", error: refused }
+  }
+  if (nativeHost.onWindows()) {
+    return liveWindowsRead(() => {
+      const at = nativeHost.winRead(() => winDesktop.cursor())
+      const list = winDesktop.displays() catch { [] }
+      const value: desktopDriver.DesktopCursor = { x: at.x, y: at.y, display: nativeHost.holdingPoint(at, nativeHost.ordered(list))?.index }
+      return value
+    })
   }
   const reply = answered(hostCall(hostAsk("cursor"), null), "cursor", NO_HOST_ANSWER)
   if (reply.state != "ok") {
