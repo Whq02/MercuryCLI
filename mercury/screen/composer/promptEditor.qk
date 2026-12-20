@@ -34,16 +34,14 @@ function inTerminal(launch: Launch, gui: bool): Ran uses files, shell, screen, c
   while (terminalQuerier.handoverSettle(clock.now()) == "waiting") {
     clock.sleep(10)
   }
-  if (!gui) {
-    chat.suspend()
-  }
+  chat.suspend()
   let ran: Ran = { started: true, code: 0, error: "" }
   try {
     let env = shell.environ()
     for (const [name, value] of launch.extraEnv) {
       env.set(name, value)
     }
-    const out = launch.line != "" ? shell.run(launch.line, { inherit: true }) : shell.run(launch.program, { inherit: true, env })
+    const out = launch.line != "" ? shell.run(launch.line, { inherit: true, env }) : shell.run(launch.program, { inherit: true, env })
     ran = { started: true, code: out.code, error: "" }
   } catch (e: shell.NotStarted) {
     ran = { started: false, code: e.code, error: `spawn ${e.command} failed (${e.code})` }

@@ -154,8 +154,7 @@ function promptEditorSpawnSpec(editorExe: string, args: string[], filePath: stri
       const psArgs = args.map(arg => ` ${psQuote(arg)}`).join("")
       return { shell: false, file: interpreter, args: ["-NoLogo", "-NoProfile", "-Command", `& ${psQuote(editorExe)}${psArgs} $env:MERCURY_EDITOR_FILE`], commandLine: "", extraEnv }
     }
-    const cmdLine = editorShellCommandLine(editorExe, args, "", "windows")
-    return { shell: false, file: interpreter, args: ["/d", "/v:off", "/s", "/c", `"${cmdLine}"`], commandLine: "", extraEnv }
+    return { shell: true, file: "", args: [], commandLine: `"${editorShellCommandLine(editorExe, args, "", "windows")}"`, extraEnv }
   }
   return { shell: true, file: "", args: [], commandLine: editorShellCommandLine(editorExe, args, filePath, files.system()), extraEnv }
 }
