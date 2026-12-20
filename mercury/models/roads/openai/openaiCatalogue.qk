@@ -296,7 +296,7 @@ function disabled(why: GptSeatDisabledWhy, reason: string): GptSeatAvailability 
 function getGptSeatAvailability(): GptSeatAvailability {
   const account = resolveOpenaiAccount()
   if (account == null) {
-    return disabled("no-account", `${catalogueGate.connectToBrowseReason("openai")} \u{2014} /logins connects`)
+    return disabled("no-account", "/logins connects")
   }
   const snapshot = getCachedOpenaiCatalogue(account.kind)
   if (snapshot == null) {
