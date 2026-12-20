@@ -150,6 +150,7 @@ function take(h: int, name: int, size: int): int {
   store(data + (live + held + 1) * 8, copy)
   store(vector + layout.LENGTH, live + held + 2)
   store(h + layout.ENVIRONMENT, data)
+  retire(h, start)
   return copy + layout.TEXT
 }
 
@@ -477,9 +478,8 @@ function set(h: int, name: int, value: int): int {
       tail += 1
     }
   }
-  const made = rt_heap.alloc(h, (count + tail + 4) * 8)
-  const next = made + 8
-  store(made, next)
+  const made = rt_list.make(h, 1, count + tail + 3)
+  const next = load(made + layout.DATA)
   let at = 0
   for (let i = 0; i < count; i += 1) {
     const entry = load(start + i * 8)
@@ -503,6 +503,14 @@ function set(h: int, name: int, value: int): int {
     store(next + (at + 1 + i) * 8, load(start + (count + 1 + i) * 8))
   }
   store(next + (at + 1 + tail) * 8, 0)
+  store(made + layout.LENGTH, at + tail + 2)
   store(h + layout.ENVIRONMENT, next)
+  retire(h, start)
   return 0
+}
+
+function retire(h: int, start: int) {
+  if (start != 0 && load(start - 8) == start) {
+    rt_heap.free(h, start - layout.ITEMS)
+  }
 }
