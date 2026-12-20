@@ -535,6 +535,7 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
   ensureDaemon.ensureAtBoot()
   f.root = await editor
   startupProfiler.profileCheckpoint("home_editor_ready")
+  f.concourse = concourseAtBoot(f.liveCount)
   const landing = faceLoop(f)
   if (landing.kind == "quit") {
     oasisBg.finishTerminal()
@@ -560,12 +561,46 @@ function BootSplashOverChat(bootMenu: bool, ready: Home | null = null): Landing 
   return faceLoop(f)
 }
 
+function concourseAtBoot(liveCount: int): bool uses files, shell {
+  if (!surfaceRoute.presentStripStops(false).includes("concourse")) return false
+  const policy = flagRegistry.flagEnv("MERCURY_CONCOURSE")
+  if (policy == "always") return true
+  return policy == "auto" && (liveCount > 1 || obligations.openObligations("switchboard", null, null, null).length > 0)
+}
+
+function visits(mut f: Face) uses files, shell, screen, network, clock, random, secrets {
+  const changed = f.menu || f.logins || f.profiles || f.concourse
+  while (f.landing == null && (f.menu || f.logins || f.profiles || f.concourse)) {
+    if (f.menu) {
+      visitMenu(f)
+    }
+    if (f.logins) {
+      visitLogins(f)
+    }
+    if (f.profiles) {
+      visitProfiles(f)
+    }
+    if (f.concourse) {
+      visitConcourse(f)
+    }
+  }
+  if (!f.overChat && (changed || !chat.rootFits(f.root)) && (f.landing == null || f.landing?.kind == "new")) {
+    f.root = Chat.prepareRoot()
+  }
+  if (f.landing == null) {
+    paint(f, clock.now())
+  }
+}
+
 function faceLoop(mut f: Face): Landing uses files, shell, screen, network, clock, random, secrets {
   const resume = f.facts.cwdProject ?? f.facts.recentLast
   if (resume != null) {
     Chat.warmOpening(resume.transcriptPath ?? "", resume.dir, "", "")
   }
   ConcourseScreen.warm(f.overChat)
+  if (f.concourse) {
+    visits(f)
+  }
   while (f.landing == null) {
     const now = clock.now()
     if (f.updateLine != null && now - f.updateAt >= quietUpdateNotice.UPDATE_NOTICE_STAY_MS) {
@@ -606,27 +641,7 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
         break
       }
     }
-    const changed = f.menu || f.logins || f.profiles || f.concourse
-    while (f.landing == null && (f.menu || f.logins || f.profiles || f.concourse)) {
-      if (f.menu) {
-        visitMenu(f)
-      }
-      if (f.logins) {
-        visitLogins(f)
-      }
-      if (f.profiles) {
-        visitProfiles(f)
-      }
-      if (f.concourse) {
-        visitConcourse(f)
-      }
-    }
-    if (!f.overChat && (changed || !chat.rootFits(f.root)) && (f.landing == null || f.landing?.kind == "new")) {
-      f.root = Chat.prepareRoot()
-    }
-    if (f.landing == null) {
-      paint(f, clock.now())
-    }
+    visits(f)
   }
   return f.landing ?? { kind: "quit", record: "", dir: "" }
 }
