@@ -603,7 +603,17 @@ function armed(j: int): int {
 }
 
 function unwritten(): int {
-  return stop(0x7720746f6e6e6163, 0x6568742065746972, 0xa64726f63657220, 24)
+  return rt_segment.exit(lost())
+}
+
+function lost(): int {
+  rt_fail.say(0x7720746f6e6e6163, 0x6568742065746972, 0xa64726f63657220, 24)
+  return 70
+}
+
+function flushed(h: int, status: int): int {
+  const j = load(h + STATE)
+  return j == 0 || load(j + USED) == 0 || spill(j) == 0 ? status : lost()
 }
 
 function append(h: int, j: int, frame: int, size: int, flush: int): int {
@@ -714,6 +724,23 @@ function get(h: int, at: int, end: int): int {
   const room = end - at - 8
   const cell = room < 0 ? -1 : load(at)
   const count = cell >> 2
+  if (count > 0 && (cell & 3) == 3 && count <= (room >> 3) + 1) {
+    const list = rt_list.make(h, 1, count - 1)
+    let p = at + 8
+    for (let i = 1; i < count; i += 1) {
+      const item = taken(h, p, end)
+      rt_list.push(h, list, item)
+      p += single(item)
+    }
+    return list
+  }
+  return taken(h, at, end)
+}
+
+function taken(h: int, at: int, end: int): int {
+  const room = end - at - 8
+  const cell = room < 0 ? -1 : load(at)
+  const count = cell >> 2
   if (cell == 0) {
     return 0
   }
@@ -724,16 +751,6 @@ function get(h: int, at: int, end: int): int {
     const list = rt_list.make(h, 0, count)
     rt_bytes.copy(load(list + layout.DATA), at + 8, count * 8)
     store(list + layout.LENGTH, count)
-    return list
-  }
-  if (count > 0 && (cell & 3) == 3 && count <= (room >> 3) + 1) {
-    const list = rt_list.make(h, 1, count - 1)
-    let p = at + 8
-    for (let i = 1; i < count; i += 1) {
-      const item = get(h, p, end)
-      rt_list.push(h, list, item)
-      p += span(item)
-    }
     return list
   }
   return damaged()
@@ -772,10 +789,10 @@ function strayed(operation: int): int {
     }
     rt_stream.send(2, page, line.length)
   }
-  return rt_os.leave(70)
+  return rt_segment.exit(70)
 }
 
 function stop(first: int, second: int, third: int, size: int): int {
   rt_fail.say(first, second, third, size)
-  return rt_os.leave(70)
+  return rt_segment.exit(70)
 }

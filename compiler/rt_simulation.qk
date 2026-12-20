@@ -17,7 +17,7 @@ const SWEEP = 5
 function usage(): int {
   const text = literal("usage: --simulate RECORD [SEED [POINT [kill|fail|delay|reorder|sweep]]]\n")
   rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH))
-  return rt_os.leave(2)
+  return rt_segment.exit(2)
 }
 
 function argument(h: int, args: int, at: int): int {
@@ -95,7 +95,7 @@ function report(h: int, why: int): int {
 
 function refuse(h: int, why: int): int {
   report(h, why)
-  return rt_os.leave(70)
+  return rt_segment.exit(70)
 }
 
 function unrecorded(h: int, call: int): int {
@@ -128,7 +128,7 @@ function request(h: int, j: int, past: int, frame: int, size: int): bool {
     }
     if (action == STOP) {
       report(h, literal(" stopped at requested door"))
-      rt_os.leave(71)
+      rt_segment.exit(71)
     }
     if (action == DELAY) store(state + SHIFT, 1 + load(state + SEED) % 0x7fffffff)
     if (action == REORDER) store(state + CHOOSE, 1)

@@ -124,7 +124,7 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
     word(a, 0xf9000380 | ((layout.ENVIRONMENT >> 3) << 10))
   }
   call(a, "main.main")
-  call(a, "rt_os.leave")
+  call(a, "rt_segment.exit")
   word(a, 0xd4200000)
 }
 

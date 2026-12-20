@@ -17,7 +17,7 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
     number(w, "rt_os.args", true)
   }
   number(w, "main.main", true)
-  number(w, "rt_os.leave", true)
+  number(w, "rt_segment.exit", true)
   const start = w.queue.length
   let held: schema.Piece[] = []
   let order: int[] = []

@@ -63,7 +63,7 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   }
   x64call.direct(a, "main.main")
   out(a, 0x150)
-  x64call.direct(a, "rt_os.leave")
+  x64call.direct(a, "rt_segment.exit")
   dwarf.routine(a, "start", start, 0, 0, [], [])
   let specs: string[] = []
   places.reserve(a)

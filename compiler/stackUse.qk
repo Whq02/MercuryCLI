@@ -2,6 +2,7 @@ type Bound = { native: int, job: int, checked: int, error: string }
 
 const NATIVE = 1
 const JOB = 2
+const GUARD = "rt_fault.entered"
 
 function requested(t: schema.Tree, b: schema.Table): bool {
   if (b.mains.length == 0) { return false }
@@ -44,26 +45,53 @@ function runtime(program: schema.Program, frames: Map<string, int>): string {
   for (let i = 0; i < program.functions.length; i += 1) {
     if (program.functions[i].name.startsWith("rt_")) { names.set(program.functions[i].name, i) }
   }
+  let issues: string[] = []
+  let entries: Map<int, bool> = new Map()
+  for (const name of names.keys()) {
+    const i = named(names, name)
+    if (guarded(program.functions[i], names, issues)) { entries.set(i, true) }
+  }
   let depth: Map<int, int> = new Map()
   let next: Map<int, int> = new Map()
   let path: int[] = []
-  let issues: string[] = []
   let worst = -1
   for (const name of names.keys()) {
-    const i = named(names, name)
-    deepest(program, frames, names, i, depth, next, path, issues)
-    if (worst < 0 || slot(depth, i) > slot(depth, worst)) { worst = i }
+    const at = named(names, name) * 2
+    deepest(program, frames, names, entries, at, depth, next, path, issues)
+    if (worst < 0 || slot(depth, at) > slot(depth, worst)) { worst = at }
   }
   if (worst >= 0 && slot(depth, worst) > layout.FAULT_STACK) {
     let chain: string[] = []
     let at = worst
     while (at >= 0) {
-      chain.push(`${program.functions[at].name} ${own(frames, program.functions[at].name)}`)
+      chain.push(`${label(program, at)} ${own(frames, program.functions[at >> 1].name)}`)
       at = next.has(at) ? slot(next, at) : -1
     }
     issues.push(`the runtime call chain ${chain.join(" -> ")} needs ${slot(depth, worst)} stack bytes, more than the ${layout.FAULT_STACK} kept below every checked frame: take its large buffers from the heap with rt_heap.scratch, or call less deep`)
   }
   return issues.join("\n")
+}
+
+function guarded(p: schema.Piece, names: Map<string, int>, mut issues: string[]): bool {
+  let first = true
+  for (let k = 0; k < p.ops.length; k += 1) {
+    if ((p.ops[k] & 127) == opcode.CALL) {
+      const call = ilist.text(p, p.ops[k])
+      if (call == GUARD) {
+        if (!first) {
+          issues.push(`${place(p, k)}: call ${GUARD} before any other runtime call in ${p.name}, so the rest of ${p.name} is bounded as the fault path`)
+        }
+        return first
+      }
+      if (names.has(call)) { first = false }
+    }
+  }
+  return false
+}
+
+function label(program: schema.Program, at: int): string {
+  const name = program.functions[at >> 1].name
+  return (at & 1) == 0 ? name : `${name} (fault path)`
 }
 
 function own(frames: Map<string, int>, name: string): int {
@@ -81,35 +109,47 @@ function slot(m: Map<int, int>, key: int): int {
   return got == null ? 0 : got
 }
 
-function deepest(program: schema.Program, frames: Map<string, int>, names: Map<string, int>, i: int, mut depth: Map<int, int>, mut next: Map<int, int>, mut path: int[], mut issues: string[]) {
-  if (depth.has(i)) { return }
-  const p = program.functions[i]
-  const back = path.indexOf(i)
+function deepest(program: schema.Program, frames: Map<string, int>, names: Map<string, int>, entries: Map<int, bool>, at: int, mut depth: Map<int, int>, mut next: Map<int, int>, mut path: int[], mut issues: string[]) {
+  if (depth.has(at)) { return }
+  const p = program.functions[at >> 1]
+  const back = path.indexOf(at)
   if (back >= 0) {
     let chain: string[] = []
     for (let k = back; k < path.length; k += 1) {
-      chain.push(program.functions[path[k]].name)
+      chain.push(label(program, path[k]))
     }
-    chain.push(p.name)
+    chain.push(label(program, at))
     issues.push(`the runtime call chain ${chain.join(" -> ")} comes back to ${p.name} before it returns, so its stack has no bound: write it as a loop`)
     return
   }
-  path.push(i)
+  path.push(at)
+  const fault = (at & 1) == 1
+  const entry = entries.has(at >> 1)
   let most = 0
-  for (let k = 0; k < p.ops.length; k += 1) {
-    if ((p.ops[k] & 127) == opcode.CALL) {
-      const to = names.get(ilist.text(p, p.ops[k]))
-      if (to != null) {
-        deepest(program, frames, names, to, depth, next, path, issues)
-        if (slot(depth, to) > most) {
-          most = slot(depth, to)
-          next.set(i, to)
+  if (fault && entry) {
+    const guard = names.get(GUARD)
+    if (guard != null) {
+      deepest(program, frames, names, entries, guard * 2 + 1, depth, next, path, issues)
+      most = slot(depth, guard * 2 + 1)
+      next.set(at, guard * 2 + 1)
+    }
+  } else {
+    const mode = fault || entry ? 1 : 0
+    for (let k = 0; k < p.ops.length; k += 1) {
+      if ((p.ops[k] & 127) == opcode.CALL) {
+        const to = names.get(ilist.text(p, p.ops[k]))
+        if (to != null) {
+          deepest(program, frames, names, entries, to * 2 + mode, depth, next, path, issues)
+          if (slot(depth, to * 2 + mode) > most) {
+            most = slot(depth, to * 2 + mode)
+            next.set(at, to * 2 + mode)
+          }
         }
       }
     }
   }
   path.pop()
-  depth.set(i, own(frames, p.name) + 16 + most)
+  depth.set(at, own(frames, p.name) + 16 + most)
 }
 
 function report(program: schema.Program, target: schema.Target, frames: Map<string, int>): Bound {

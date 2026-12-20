@@ -128,6 +128,20 @@ function own(h: int, at: int): int {
 }
 
 function same(a: int, b: int): int {
+  const cell = stackBytes(8)
+  store(cell, 0)
+  let result = level(cell, a, b)
+  while (result == 1 && load(cell) != 0 && load(load(cell) + layout.LENGTH) > 0) {
+    const y = rt_list.pop(heap(), load(cell), 0)
+    result = level(cell, rt_list.pop(heap(), load(cell), 0), y)
+  }
+  if (load(cell) != 0) {
+    lose(heap(), load(cell))
+  }
+  return result
+}
+
+function level(cell: int, a: int, b: int): int {
   if (a == b) {
     return 1
   }
@@ -137,7 +151,7 @@ function same(a: int, b: int): int {
   const shape = kind(a)
   const other = kind(b)
   if (shape >= 0 && other == shape) {
-    return fields(a, b, shape)
+    return fields(cell, a, b, shape)
   }
   if (shape == layout.STRING_TAG || other == layout.STRING_TAG) {
     return shape == other ? rt_text.alike(a, b) : 0
@@ -160,12 +174,12 @@ function same(a: int, b: int): int {
   let i = 0
   while (i < size) {
     if (list) {
-      if (item(load(load(a + layout.DATA) + i * 8), load(load(b + layout.DATA) + i * 8), deep) == 0) {
+      if (item(cell, load(load(a + layout.DATA) + i * 8), load(load(b + layout.DATA) + i * 8), deep) == 0) {
         return 0
       }
     } else {
       const entry = load(rt_hash.find(b, load(load(a + layout.DATA) + i * 8), 0))
-      if (entry == 0 || item(load(load(a + layout.VALUES) + i * 8), load(load(b + layout.VALUES) + (entry & 4294967295) * 8 - 8), deep) == 0) {
+      if (entry == 0 || item(cell, load(load(a + layout.VALUES) + i * 8), load(load(b + layout.VALUES) + (entry & 4294967295) * 8 - 8), deep) == 0) {
         return 0
       }
     }
@@ -174,7 +188,7 @@ function same(a: int, b: int): int {
   return 1
 }
 
-function fields(a: int, b: int, count: int): int {
+function fields(cell: int, a: int, b: int, count: int): int {
   const left = load(a + layout.SHAPE)
   const right = load(b + layout.SHAPE)
   let i = 0
@@ -185,7 +199,7 @@ function fields(a: int, b: int, count: int): int {
       j += 1
     }
     const deep = load(left + 16 + i * 16)
-    if (j == count || deep != load(right + 16 + j * 16) || item(load(a + layout.FIELDS + i * 8), load(b + layout.FIELDS + j * 8), deep) == 0) {
+    if (j == count || deep != load(right + 16 + j * 16) || item(cell, load(a + layout.FIELDS + i * 8), load(b + layout.FIELDS + j * 8), deep) == 0) {
       return 0
     }
     i += 1
@@ -193,9 +207,18 @@ function fields(a: int, b: int, count: int): int {
   return 1
 }
 
-function item(x: int, y: int, deep: int): int {
-  if (deep != 0) {
-    return same(x, y)
+function item(cell: int, x: int, y: int, deep: int): int {
+  if (x == y) {
+    return 1
   }
-  return x == y ? 1 : 0
+  if (deep == 0) {
+    return 0
+  }
+  const h = heap()
+  if (load(cell) == 0) {
+    store(cell, rt_list.make(h, 0, 8))
+  }
+  rt_list.push(h, load(cell), x)
+  rt_list.push(h, load(cell), y)
+  return 1
 }

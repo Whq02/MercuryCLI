@@ -121,8 +121,27 @@ function hexed(line: int, size: int, value: int): int {
   return size + digits + 2
 }
 
+function entered(h: int, what: int, status: int): int {
+  if (h == 0) {
+    return 0
+  }
+  if (load(h + layout.FAULTING) != 0) {
+    return nested(h, what, status)
+  }
+  store(h + layout.FAULTING, 1)
+  return 0
+}
+
+function nested(h: int, what: int, status: int): int {
+  rt_screen.bare(h)
+  rt_os.bare(2, what + layout.TEXT, load(what + layout.LENGTH))
+  rt_os.bare(2, literal("\n") + layout.TEXT, 1)
+  return rt_os.quit(status)
+}
+
 function raise(h: int, what: int, pc: int, sp: int): int {
-  return thrown(h, what, place(h, pc, sp))
+  entered(h, what, 70)
+  return throwing(h, what, place(h, pc, sp))
 }
 
 function handler(h: int): int {
@@ -135,20 +154,31 @@ function handler(h: int): int {
 }
 
 function exhausted(h: int): int {
+  entered(h, literal("out of memory"), 71)
+  return exhaust(h)
+}
+
+function exhaust(h: int): int {
   const state = handler(h)
   if (state != 0) {
     rt_job.rescue(h, state)
   } else if (load(h + rt_arena.TEAM) <= 0) {
-    return rt_fail.depleted()
+    return rt_fail.deplete(h)
   }
-  return raise(h, literal("out of memory"), 0, sp())
+  return throwing(h, literal("out of memory"), place(h, 0, sp()))
 }
 
 function thrown(h: int, what: int, at: int): int {
+  entered(h, what, 70)
+  return throwing(h, what, at)
+}
+
+function throwing(h: int, what: int, at: int): int {
   const task = load(h + rt_arena.TEAM)
   if (task > 0) {
     store(task + rt_arena.FAILURE, what)
     store(task + rt_arena.PLACE, at)
+    store(h + layout.FAULTING, 0)
     return land(task + rt_arena.ESCAPE, 1)
   }
   const state = handler(h)
@@ -157,6 +187,7 @@ function thrown(h: int, what: int, at: int): int {
   }
   const buf = load(state + rt_job.LAND)
   rt_job.faulted(h, state, what, at)
+  store(h + layout.FAULTING, 0)
   return land(buf, 1)
 }
 
@@ -168,7 +199,7 @@ function ended(h: int, what: int, at: int): int {
     tell(at)
   }
   tell(literal("\n"))
-  return rt_os.leave(70)
+  return rt_segment.exit(70)
 }
 
 function tell(text: int): int {

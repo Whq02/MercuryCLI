@@ -417,7 +417,7 @@ function record(t: schema.Tree, mut p: schema.Piece, arm: int, decl: int, slot: 
     ilist.number(p, 1)
   }
   if (leaves) {
-    ilist.call(p, "rt_os.leave", 1)
+    ilist.call(p, "rt_segment.exit", 1)
   }
   ilist.finish(p)
 }

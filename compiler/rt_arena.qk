@@ -241,7 +241,7 @@ function copied(h: int, s: int, v: int, shape: int, kind: int): int {
     }
   } else {
     rt_fail.say(0x75203a616e657261, 0x6b206e776f6e6b6e, 0xa646e69, 20)
-    return rt_os.leave(70)
+    return rt_segment.exit(70)
   }
   rt_list.push(h, s, q)
   store(v, MOVED)

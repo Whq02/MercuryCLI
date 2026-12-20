@@ -533,7 +533,31 @@ function take(cursor: int): int {
   return load(p)
 }
 
+const OPEN = 64
+
 function unpack(h: int, cursor: int, heap: int): int {
+  const stack = stackBytes(24)
+  store(stack, 0)
+  store(stack + 8, 0)
+  store(stack + 16, 0)
+  const value = opened(h, cursor, heap, stack)
+  while (load(stack + 16) > 0) {
+    const depth = load(stack + 16)
+    const flag = wanted(load(stack) + (depth - 1) * OPEN)
+    if (flag < 0) {
+      store(stack + 16, depth - 1)
+    } else {
+      const child = opened(h, cursor, flag, stack)
+      filled(h, load(stack) + (depth - 1) * OPEN, child)
+    }
+  }
+  if (load(stack) != 0) {
+    rt_heap.free(h, load(stack))
+  }
+  return value
+}
+
+function opened(h: int, cursor: int, heap: int, stack: int): int {
   const kind = take(cursor)
   if (heap == 0) {
     return kind == WORD ? take(cursor) : damaged()
@@ -551,17 +575,7 @@ function unpack(h: int, cursor: int, heap: int): int {
     }
     const shape = shapeAt(arms, kind - ARM)
     const item = rt_record.make(h, shape)
-    const made = load(shape) > 0 && load(shape + 8) == layout.CODE_KEY
-    for (let i = 0; i < load(shape); i += 1) {
-      const key = made ? load(shape + 8 + i * 16) : 0
-      if (key == layout.CODE_KEY) {
-        const word = unpack(h, cursor, 0)
-        store(item + layout.FIELDS, (word & 1) == 0 ? word >> 1 : (word >> 1) + anchor(h))
-      } else {
-        rt_record.put(item, i, unpack(h, cursor, load(shape + 16 + i * 16)))
-      }
-    }
-    return item
+    return deeper(h, stack, item, 1, load(shape), shape, 0)
   }
   const count = take(cursor)
   const at = load(cursor)
@@ -578,11 +592,7 @@ function unpack(h: int, cursor: int, heap: int): int {
   }
   if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
     const refs = kind == layout.REFS_TAG ? 1 : 0
-    const list = rt_list.make(h, refs, count)
-    for (let i = 0; i < count; i += 1) {
-      rt_list.push(h, list, unpack(h, cursor, refs))
-    }
-    return list
+    return deeper(h, stack, rt_list.make(h, refs, count), 2, count, refs, 0)
   }
   if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
     const keys = take(cursor)
@@ -590,14 +600,79 @@ function unpack(h: int, cursor: int, heap: int): int {
       return damaged()
     }
     const refs = kind == layout.MAP_REFS_TAG ? 1 : 0
-    const table = rt_map.make(h, keys, refs)
-    for (let i = 0; i < count; i += 1) {
-      const key = unpack(h, cursor, keys)
-      rt_map.set(h, table, key, unpack(h, cursor, refs))
-    }
-    return table
+    return deeper(h, stack, rt_map.make(h, keys, refs), 3, count, refs, keys)
   }
   return damaged()
+}
+
+function deeper(h: int, stack: int, value: int, kind: int, count: int, about: int, keys: int): int {
+  if (count == 0) {
+    return value
+  }
+  const depth = load(stack + 16)
+  if (depth == load(stack + 8)) {
+    const room = depth * 2 + 8
+    const wider = rt_heap.alloc(h, room * OPEN)
+    if (depth > 0) {
+      rt_bytes.copy(wider, load(stack), depth * OPEN)
+      rt_heap.free(h, load(stack))
+    }
+    store(stack, wider)
+    store(stack + 8, room)
+  }
+  const f = load(stack) + depth * OPEN
+  store(f, value)
+  store(f + 8, kind)
+  store(f + 16, 0)
+  store(f + 24, count)
+  store(f + 32, about)
+  store(f + 40, keys)
+  store(f + 48, 0)
+  store(f + 56, 0)
+  store(stack + 16, depth + 1)
+  return value
+}
+
+function wanted(f: int): int {
+  if (load(f + 16) >= load(f + 24)) {
+    return -1
+  }
+  const kind = load(f + 8)
+  if (kind == 2) {
+    return load(f + 32)
+  }
+  if (kind == 3) {
+    return load(f + 56) == 0 ? load(f + 40) : load(f + 32)
+  }
+  const shape = load(f + 32)
+  const i = load(f + 16)
+  const made = load(shape + 8) == layout.CODE_KEY
+  return made && load(shape + 8 + i * 16) == layout.CODE_KEY ? 0 : load(shape + 16 + i * 16)
+}
+
+function filled(h: int, f: int, child: int): int {
+  const value = load(f)
+  const kind = load(f + 8)
+  const i = load(f + 16)
+  if (kind == 2) {
+    rt_list.push(h, value, child)
+  } else if (kind == 3 && load(f + 56) == 0) {
+    store(f + 48, child)
+    store(f + 56, 1)
+    return 0
+  } else if (kind == 3) {
+    rt_map.set(h, value, load(f + 48), child)
+    store(f + 56, 0)
+  } else {
+    const shape = load(f + 32)
+    if (load(shape + 8) == layout.CODE_KEY && load(shape + 8 + i * 16) == layout.CODE_KEY) {
+      store(value + layout.FIELDS, (child & 1) == 0 ? child >> 1 : (child >> 1) + anchor(h))
+    } else {
+      rt_record.put(value, i, child)
+    }
+  }
+  store(f + 16, i + 1)
+  return 0
 }
 
 function failed(answer: int): int {

@@ -260,6 +260,19 @@ function cooked(h: int): int {
   return back(h, 0)
 }
 
+function bare(h: int): int {
+  const state = h == 0 ? 0 : load(h + layout.SCREEN)
+  const saved = state == 0 ? 0 : load(state + 40)
+  if (saved != 0) {
+    const leave = load(state + 48)
+    store(state + 40, 0)
+    rt_os.bare(1, leave + layout.TEXT, load(leave + layout.LENGTH))
+    rt_os.screen(0, saved, 2)
+    rt_os.unguard(h, load(state + 56))
+  }
+  return 0
+}
+
 function given(h: int): int {
   return back(h, OFF)
 }
@@ -286,7 +299,7 @@ function stopped(h: int, state: int) {
   const number = load(state + WATCHING) == 0 ? 0 : heard(h)
   if (number != 0) {
     cooked(h)
-    rt_os.leave(128 + number)
+    rt_segment.exit(128 + number)
   }
 }
 
