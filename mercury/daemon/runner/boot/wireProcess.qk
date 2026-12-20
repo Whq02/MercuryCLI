@@ -1,0 +1,30 @@
+let seen = -1
+
+door function seenGeneration(): int {
+  return seen
+}
+
+door function keepSeen(next: int) {
+  seen = next
+}
+
+function wireProcess() uses files, shell, clock {
+  changeDetector.initialize()
+  keepSeen(changeDetector.currentGeneration())
+}
+
+function settingsTaken() uses files, shell, clock, random, screen {
+  const at = seenGeneration()
+  if (at < 0) {
+    return
+  }
+  const now = changeDetector.currentGeneration()
+  if (now == at) {
+    return
+  }
+  const sources = changeDetector.changedSince(at)
+  keepSeen(now)
+  for (const source of sources) {
+    applySettingsChange.applySettingsChange(source, null)
+  }
+}

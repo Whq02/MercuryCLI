@@ -195,6 +195,7 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
     while (idleRefresh.preparing() && !runnerPorts.interrupted() && !runnerPorts.state().inputClosed && ownSignals.signalled() == 0) clock.sleep(IDLE_NAP)
   }
   idleRefresh.cancel()
+  wireProcess.settingsTaken()
   localWarm.cancelInFlight("a real turn takes the server")
   memorySwitchTurn.declareMemorySwitchMove()
   const live = runnerPorts.state()
