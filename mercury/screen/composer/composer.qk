@@ -450,7 +450,8 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
   }
   if (count > 0) {
     if (key.name == "escape") {
-      return edited({ ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } })
+      const dismissed = { ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } }
+      return facts.busy ? edited(dismissed) : escape(dismissed, facts)
     }
     if (key.name == "up" || (key.name == "text" && key.ctrl && key.text == "p")) {
       return edited({ ...c, typeahead: useTypeahead.moveSelection(c.typeahead, count, -1) })
