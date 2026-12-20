@@ -75,9 +75,6 @@ function sourceParseErrors(tree: treesitter.Tree): SourceParseError[] {
 }
 
 door function errorsIn(lang: grammarRegistry.GrammarRegistryEntry, text: string): SourceParseError[] uses files, shell, network, clock fails grammarFacility.Unavailable {
-  if (grammarHost.warmingNow()) {
-    fail grammarFacility.Unavailable { note: "the grammar host is starting" }
-  }
   if (grammarEngine == null) {
     grammarEngine = grammarFacility.loadGrammarEngine()
   }
@@ -90,6 +87,7 @@ function checkSourceParseError(filePath: string, before: string | null, after: s
   if (language == null) {
     return null
   }
+  grammarHost.awaitWarm()
   try {
     const afterErrors = errorsIn(language, after)
     if (afterErrors.length == 0) {
