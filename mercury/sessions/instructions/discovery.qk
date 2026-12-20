@@ -52,6 +52,17 @@ door function holdLink(resolved: fsOperations.Resolved, link: HeldInstructionLin
   }
 }
 
+door function holdImport(parent: string, target: string, inConfigFolder: bool) {
+  heldLinks.set(`${parent}\0${target}`, { link: parent, target, inConfigFolder })
+}
+
+door function clearApprovedInstructionLinks() {
+  for (const key of heldLinks.keys()) {
+    const row = heldLinks.get(key)
+    if (row != null && !row.inConfigFolder) heldLinks.delete(key)
+  }
+}
+
 door function heldInstructionLinks(): HeldInstructionLink[] {
   return heldLinks.values()
 }
@@ -342,13 +353,14 @@ function processInstructionFile(convention: instructionContracts.InstructionConv
       w.diagnostics.push({ kind: "import-cycle", path: includePath, parent: filePath, detail: "the @import names one of its own ancestors" })
       continue
     }
-    const isExternal = !pathInInstructionRoots(targetResolved) && !withinInstructionDir(targetResolved, holderDir)
+    const isExternal = fileType != "User" && fileType != "Managed" && !pathInInstructionRoots(targetResolved) && !withinInstructionDir(targetResolved, holderDir)
     if (isExternal) {
-      const share = fsOperations.isUncLikePath(includePath) || fsOperations.isUncLikePath(targetResolved)
-      if (external == "no" || (external == "hold" && share)) {
+      const inConfig = configHomes().some(home => withinInstructionDir(targetResolved, fsOperations.safeResolvePath(home).resolvedPath))
+      if (inConfig || external != "yes") {
+        holdImport(filePath, targetResolved, inConfig)
         w.diagnostics.push({ kind: "external-import-blocked", path: includePath, parent: filePath, detail: "outside the instruction roots \u{2014} composed only after operator approval" })
-        if (external == "hold" && !w.heldShares.some(entry => entry.path == includePath)) {
-          w.heldShares.push({ path: includePath, parent: filePath })
+        if (external == "hold" && !inConfig && !w.heldShares.some(entry => entry.path == targetResolved && entry.parent == filePath)) {
+          w.heldShares.push({ path: targetResolved, parent: filePath })
         }
         continue
       }
