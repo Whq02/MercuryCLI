@@ -322,7 +322,9 @@ function leaseList(given: json.Value, acting: leaseHolders.Acting): json.Value u
 function call(tool: string, given: json.Value, seat: string): json.Value uses files, shell, clock, random, screen fails ServerError {
   checked(tool, given)
   if (tool == "render_tui") {
-    fail ServerError { words: prompts.renderTuiUnavailable("the capture of this screen as a PNG is not built yet: it waits for a terminal screen drawn to pixels in Quicksilver") }
+    return renderTui.renderTui(given) catch (e: renderTui.Failed) {
+      fail ServerError { words: e.message }
+    }
   }
   const acting = leaseHolders.acting(seat)
   try {

@@ -39,7 +39,7 @@ What a program reaches the machine through, and the files of `library/` and `sec
 
 ## Library
 
-- Use `window.open({})` for a window above other windows. The window does not take focus. To receive input, set `input: true` and call `window.next(pane)`. Create a frame with `canvas.create(width, height, pane.display.scale)`. Use `canvas.fill` and `canvas.circle` for shapes. Use `window.measure` and `window.text` for text.
+- Use `window.open({})` for a window above other windows. The window does not take focus. To receive input, set `input: true` and call `window.next(pane)`. Create a frame with `canvas.create(width, height, pane.display.scale)`. Use `canvas.fill` and `canvas.circle` for shapes. Use `window.measure(platform, text, font)` and `window.text(platform, frame, label)` for text, with `pane.platform`, or `files.system()` to draw into a frame with no window; a font with `mono: true` is the system's monospaced face.
 - Call `window.present(pane, frame, x, y)` to show the frame. The window origin is at `pane.display.x` and `pane.display.y`. Call `canvas.drop(frame)` to release the pixels. Call `window.close(pane)` to close the window.
 
 - `library/edit.qk` gives `edit.replace(text, old, value)`: `text` with its one exact occurrence of `old` replaced by `value`. It fails `edit.NoMatch` when `old` occurs nowhere and `edit.Ambiguous { first: int, second: int }`, the lines where the first two occurrences start, when it occurs again. Overlapping occurrences count, and an empty `old` is ambiguous.

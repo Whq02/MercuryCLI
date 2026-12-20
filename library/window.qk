@@ -4,6 +4,7 @@ type Mac = { platform: "macos", handle: int, display: Display, view: int, space:
 type Win = { platform: "windows", handle: int, display: Display }
 type X11 = { platform: "linux", handle: int, display: Display, server: int, visual: int, depth: int, gc: int, colormap: int, composited: bool }
 type Pane = Mac | Win | X11
+type Platform = "macos" | "windows" | "linux"
 
 door function open(options: Options): Pane uses files, shell fails system.Missing {
   const os = files.system()
@@ -38,18 +39,18 @@ door function close(pane: Pane) uses shell fails system.Missing {
   }
 }
 
-door function measure(pane: Pane, text: string, font: canvas.Font): float uses shell fails system.Missing {
+door function measure(platform: Platform, text: string, font: canvas.Font): float uses shell fails system.Missing {
   if (text == "") { return 0.0 }
-  switch (pane.platform) {
+  switch (platform) {
     case "macos": return windowTextMac.measure(text, font)
     case "windows": return windowTextWin.measure(text, font)
     case "linux": return windowTextX11.paint(null, text, font, null)
   }
 }
 
-door function text(pane: Pane, frame: canvas.Frame, label: canvas.Label) uses shell fails system.Missing {
+door function text(platform: Platform, frame: canvas.Frame, label: canvas.Label) uses shell fails system.Missing {
   if (label.text == "" || label.alpha <= 0.0 || label.left >= label.right) { return }
-  switch (pane.platform) {
+  switch (platform) {
     case "macos": windowTextMac.draw(frame, label)
     case "windows": windowTextWin.draw(frame, label)
     case "linux": windowTextX11.paint(frame, label.text, label.font, label)

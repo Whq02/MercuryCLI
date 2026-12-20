@@ -45,7 +45,7 @@ door function get(): Renderer uses shell fails system.Missing {
 }
 
 door function format(r: Renderer, font: canvas.Font): int uses shell fails system.Missing {
-  const name = windowNative.wide(r.family)
+  const name = windowNative.wide(font.mono == true ? "Consolas" : r.family)
   const data = system.memory(16)
   system.call(method(r.factory, 15), "ppppppfpp>i", [r.factory, name, 0, font.weight >= 0.2 ? 600 : 400, 0, 5, data + 8, data], [font.size])
   const face = system.word(data, 8)
