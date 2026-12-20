@@ -174,16 +174,16 @@ function saturnPlate(origin: SaturnOrigin): string {
   const name = (origin.title ?? "").trim()
   const id = origin.scheduleId ?? ""
   const title = name != "" ? name : id == "" ? "schedule" : `schedule ${id}`
-  let plate = wake ? "[Saturn] · self-paced wake" : `[Saturn] · ${title}`
+  let plate = wake ? `[Saturn]${itemGap.GAP}self-paced wake` : `[Saturn]${itemGap.GAP}${title}`
   const spelling = origin.spelling ?? ""
   if (spelling != "") {
     const cadence = wake ? cadenceWords(wakeDelayOfSpelling(spelling) ?? 0) : ""
     const lower = spelling.length > 1 && spelling[1] == spelling[1].toLowerCase()
     const words = lower ? spelling.slice(0, 1).toLowerCase() + spelling.slice(1) : spelling
-    plate += ` · ${cadence != "" ? cadence : words}`
+    plate += `${itemGap.GAP}${cadence != "" ? cadence : words}`
   }
   const reason = regex.replace(sessionScheduleBridge.NEWLINES, origin.reason ?? "", " ").trim()
-  if (wake && reason != "") plate += ` · reason: ${reason}`
+  if (wake && reason != "") plate += `${itemGap.GAP}reason: ${reason}`
   return plate
 }
 
