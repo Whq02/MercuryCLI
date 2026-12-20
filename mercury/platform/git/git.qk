@@ -34,6 +34,7 @@ let probeNotice: string | null = null
 let probeEntries: Map<string, ProbeEntry> = new Map()
 let lastUpstream: UpstreamFact | null = null
 let lastClean: bool | null = null
+cache(50) let canonicalRoots: Map<string, gitRoot.RootMemo> = new Map()
 
 function resolved(base: string, declared: string): string uses files {
   const style = gitRoot.style()
@@ -47,7 +48,25 @@ function real(path: string): string uses files {
   return found
 }
 
+door function rememberedCanonical(startPath: string): gitRoot.RootMemo | null {
+  return canonicalRoots.get(startPath)
+}
+
+door function rememberCanonical(startPath: string, memo: gitRoot.RootMemo) {
+  canonicalRoots.set(startPath, memo)
+}
+
 function findCanonicalGitRoot(startPath: string): string | null uses files {
+  const memo = rememberedCanonical(startPath)
+  if (memo != null) {
+    return memo.root
+  }
+  const root = canonicalOf(startPath)
+  rememberCanonical(startPath, { root })
+  return root
+}
+
+function canonicalOf(startPath: string): string | null uses files {
   const inputRoot = gitRoot.findGitRoot(startPath)
   if (inputRoot == null) {
     return null
