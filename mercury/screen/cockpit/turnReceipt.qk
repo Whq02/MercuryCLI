@@ -44,7 +44,7 @@ function otherToolsLine(c: TurnReceiptCounts): string {
       named.push([name, n])
     }
   }
-  named.sort((a, b) => a[1] != b[1] ? b[1] - a[1] : a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)
+  named.sort((a, b) => a[1] != b[1] ? b[1] - a[1] : a[0].toLowerCase() < b[0].toLowerCase() ? -1 : a[0].toLowerCase() > b[0].toLowerCase() ? 1 : a[0] > b[0] ? -1 : a[0] < b[0] ? 1 : 0)
   let shown: string[] = []
   for (let i = 0; i < named.length && i < OTHER_TOOLS_NAMED; i += 1) {
     shown.push(`${named[i][0]} \u{d7}${named[i][1]}`)
