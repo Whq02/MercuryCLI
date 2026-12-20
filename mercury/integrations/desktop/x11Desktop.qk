@@ -189,6 +189,14 @@ door function returned(x: X11) {
   checkedOut = -1
 }
 
+door function finishReads() uses network {
+  const x = borrowed()
+  if (x != null) {
+    network.close(x.fd)
+    opened(-1)
+  }
+}
+
 function connect(): X11 uses files, shell, network fails X11Fault {
   const saved = borrowed()
   if (saved != null) {

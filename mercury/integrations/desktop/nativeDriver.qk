@@ -459,6 +459,28 @@ function application(raw: nativeHost.HostApp): desktopDriver.DesktopApplication 
   return made
 }
 
+function sequenceFront(withCursor: bool): desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> uses files, shell, clock, screen, network {
+  if (!nativeHost.onLinux()) {
+    return nativeFrontmostApplication(withCursor)
+  }
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  if (desktopHandoff.check() || desktopTransport.interrupted()) {
+    return { state: "error", error: classifyThrown("aborted") }
+  }
+  try {
+    const raw = withCursor ? nativeHost.frontWithCursor() : nativeHost.backendFrontmost()
+    if (desktopTransport.interrupted()) {
+      return { state: "error", error: classifyThrown("aborted") }
+    }
+    return { state: "ok", value: application(raw) }
+  } catch (e: nativeHost.HostFault) {
+    return { state: "error", error: { kind: "display", note: e.note } }
+  }
+}
+
 function nativeFrontmostApplication(withCursor: bool = false): desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> uses files, shell, clock, screen {
   const refused = closedError()
   if (refused != null) {
@@ -1175,7 +1197,7 @@ function nativeDriverRecord(): desktopDriver.DesktopDriver uses files {
     findApplication: nativeFindApplication,
     activateApplication: nativeActivateApplication,
     frontmostApplication: () => nativeFrontmostApplication(),
-    frontmostWithCursor: () => nativeFrontmostApplication(true),
+    sequenceFront,
     ownTerminalApplication: nativeOwnTerminalApplication,
     accessibilityTree: nativeAccessibilityTree,
     cursor: nativeCursor,
