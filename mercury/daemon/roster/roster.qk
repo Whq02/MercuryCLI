@@ -950,7 +950,7 @@ function reply(short: string, row: json.Value, policy: "bounded" | "confirm-writ
   }
   const worker = rosterSpawn.concourse(short)
   if (worker) {
-    concourseMarks.markConcourseWorkerDelivery(short)
+    concourseMarks.markDeliveryBehind(short)
   }
   const ack = runnerConnection.deliver(short, row, policy == "confirm-written")
   if (ack.pending) {
