@@ -217,6 +217,10 @@ function bare(fd: handle, ptr: block, size: number): int {
   return write(fd, ptr, size)
 }
 
+function controls(fd: handle): int {
+  return 0
+}
+
 function quit(status: number): int {
   return syscall(EXIT, status, 0, 0, 0, 0, 0)
 }

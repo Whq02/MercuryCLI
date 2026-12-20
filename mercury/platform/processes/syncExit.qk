@@ -1,0 +1,29 @@
+type ExitAction = (code: int) => void uses files, shell, network, clock, random, screen, secrets
+
+let actions: Map<int, ExitAction> = new Map()
+let registrations = 0
+
+door function registerSyncExit(action: ExitAction): () => void {
+  registrations += 1
+  const id = registrations
+  actions.set(id, action)
+  return () => {
+    unregister(id)
+  }
+}
+
+door function unregister(id: int) {
+  actions.delete(id)
+}
+
+door function leaving(): ExitAction[] {
+  const taken = actions.values()
+  actions = new Map()
+  return taken
+}
+
+function runSyncExit(code: int) uses files, shell, network, clock, random, screen, secrets {
+  for (const action of leaving()) {
+    action(code)
+  }
+}

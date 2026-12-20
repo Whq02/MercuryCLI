@@ -1261,17 +1261,19 @@ function startWrite(h: block, state: block, data: block): int {
 
 function writeStream(h: block, state: block, operation: int, text: text): bool {
   const call = operation & layout.OPERATION
-  const fd = call == 5 ? 2 : 1
+  const bare = call == 15 || call == 111
+  const fd = call == 5 || call == 111 ? 2 : 1
   const queue = state + (fd == 1 ? STDOUT : STDERR)
   const task = load(state + CURRENT)
   if (load(queue) == 0 && task == load(state + ROOT) && load(state + HEAD) == 0 && load(state + PARKED) == 0) { return false }
   const size = load(text + layout.LENGTH)
-  const length = call == 15 ? size : size + 1
+  const length = bare ? size : size + 1
   const data = rt_heap.alloc(h, WRITE_BYTES + length)
   store(data + SINK, fd)
   store(data + WRITE_LENGTH, length)
   rt_bytes.copy(data + WRITE_BYTES, text + layout.TEXT, size)
-  if (call != 15) { store8(data + WRITE_BYTES + size, 10) }
+  if (!bare) { store8(data + WRITE_BYTES + size, 10) }
+  if (call == 111) { rt_os.controls(2) }
   park(h, state, PRINT, -1, layout.NO_DEADLINE, operation, text, 0)
   const record = load(task + PARK)
   store(data + WRITE_RECORD, record)
@@ -1420,7 +1422,7 @@ function parks(h: block, operation: int, a: int, b: int): bool {
     return false
   }
   switch (operation & layout.OPERATION) {
-    case 4, 5, 15:
+    case 4, 5, 15, 111:
       return writeStream(h, state, operation, a)
     case 1:
       return readFile(h, state, operation, a)
@@ -1555,7 +1557,7 @@ function resumed(h: block, record: block): int {
   const left = load(record + END) == NEVER ? layout.NO_DEADLINE : rt_clock.remaining(h, load(record + END))
   const limit = left > 0 ? left : 0
   switch (operation) {
-    case 4, 5, 15: {
+    case 4, 5, 15, 111: {
       const fd = load(load(record + FENCE) + SINK)
       const state = load(h + STATE)
       store(record + FENCE, 0)
@@ -1867,7 +1869,7 @@ function crossing(h: block, operation: int, a: int, b: int): int fails Interrupt
   const call = operation & layout.OPERATION
   let result = 0
   const deferPublish = publishes(call) && load(state + HOLD) == 0
-  if (deferPublish || call == 80 || call == 1 || call == 4 || call == 5 || call == 15 || call == 7 || call == 105 || call == 9 || call == 12 || call == 104 || call == 13 || call == 37 || call == 38 || call == 45 || call == 48 || call == 96 || call == LINE && load(load(task + GROUP) + MEMBERS) > 1) {
+  if (deferPublish || call == 80 || call == 1 || call == 4 || call == 5 || call == 15 || call == 111 || call == 7 || call == 105 || call == 9 || call == 12 || call == 104 || call == 13 || call == 37 || call == 38 || call == 45 || call == 48 || call == 96 || call == LINE && load(load(task + GROUP) + MEMBERS) > 1) {
     const found = rt_journal.ask(h, load(task + ID), operation, a, b, deferPublish)
     if (found > 0) {
       if (call == 104) { rt_clock.consume(h, a) }

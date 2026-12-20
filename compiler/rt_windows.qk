@@ -208,6 +208,16 @@ function bare(fd: handle, ptr: block, size: number): int {
   return moved(syscall(LWRITE, handle(fd), ptr, capped(size), 0, 0, 0))
 }
 
+function controls(fd: handle): int {
+  const mode = stackBytes(8)
+  store(mode, 0)
+  const console = handle(fd)
+  if ((syscall(GET_CONSOLE_MODE, console, mode, 0, 0, 0, 0) & 0xffffffff) != 0 && (load(mode) & 4) == 0) {
+    syscall(SET_CONSOLE_MODE, console, load(mode) & 0xffffffff | 4, 0, 0, 0, 0)
+  }
+  return 0
+}
+
 function quit(status: number): int {
   return syscall(EXIT_PROCESS, status, 0, 0, 0, 0, 0)
 }
