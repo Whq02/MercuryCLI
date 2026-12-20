@@ -77,19 +77,6 @@ function describeRecord(record: ideTransaction.TxRecord, owner: string, seat: st
       lines.push(resultText.append(resultText.data("  - "), item))
     }
   }
-  const gap = record.verdict == "open" ? ideTransaction.completionGap(record, owner) : null
-  if (gap != null) {
-    lines.push(txResultWords.COMPLETION_PENDING)
-    lines.push(resultText.append(resultText.data("  - "), gap))
-  } else if (outstanding.length > 0) {
-    lines.push(txResultWords.COMPLETION_BLOCKED)
-  } else {
-    if (record.verdict == "open") lines.push(txResultWords.COMPLETION_READY)
-    const lastCheck = after.filter(ideTransaction.isCheckStep).at(-1)
-    if (lastCheck != null && lastCheck.outcome == "ok" && lastCheck.check != null && lastCheck.check.tree == null) {
-      lines.push(txResultWords.TREE_UNMEASURED)
-    }
-  }
   lines.push(record.id != "" ? resultText.data(refLine(record.id)) : txResultWords.SAVE)
   return resultText.join(lines, "\n")
 }
@@ -114,7 +101,7 @@ function runFinish(verdict: ideTransaction.TxVerdict, unresolved: string[] | nul
   if (id == null || id == "") {
     return { op: "finish", result: txResultWords.CLOSED, outcome: "no-change" }
   }
-  let opts: ideTransaction.FinishTransactionOptions = { id, owner, verdict, from }
+  let opts: ideTransaction.FinishTransactionOptions = { id, verdict, from }
   if (unresolved != null) {
     opts.unresolved = unresolved
   }

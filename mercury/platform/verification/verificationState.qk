@@ -626,21 +626,6 @@ function missingLines(read: ReadCoverage): seenLines.SeenRange[] {
   return missing
 }
 
-function unreadChanges(owner: string, root: string): string[] uses files {
-  const state = peekOwnerState(owner)
-  let unread: string[] = []
-  if (state == null) return unread
-  for (const path of state.pendingReads.keys()) {
-    const read = state.pendingReads.get(path)
-    if (read == null) continue
-    const missing = missingLines(read)
-    const spans = missing.map(seenLines.spellRange).join(", ")
-    const label = filesPath.toRelativePath(path, root)
-    unread.push(spans == "" ? label : `${label} lines ${spans}`)
-  }
-  return unread
-}
-
 function observeRead(seat: string, path: string, read: ReadCoverage) uses files, shell, clock, random, screen, network, secrets {
   if (!verifyEvidenceEnabled()) return
   const owner = resolveOwner.processOwnerForLane(seat)

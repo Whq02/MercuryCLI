@@ -63,21 +63,3 @@ const INVALID: resultText.Pair = { today: "invalid transaction test coverage", t
 const CORRUPT: resultText.Pair = { today: "corrupt transaction record {path}: {detail}", text: "Corrupt transaction record {path}: {detail}" }
 
 const SCHEMA: resultText.Pair = { today: "corrupt transaction record {path}: invalid schema", text: "Invalid schema in corrupt transaction record {path}" }
-
-const COMPLETION_READY: resultText.Pair = { today: "\"completed\" can land now: { op: \"finish\", verdict: \"completed\" }.", text: "You can now use `{ op: \"finish\", verdict: \"completed\" }`." }
-
-const COMPLETION_PENDING: resultText.Pair = { today: "\"completed\" cannot land yet:", text: "Before you use \"completed\":" }
-
-const NO_CHECK: resultText.Pair = { today: "no check has run since the last change ({step}) — run the project's tests or build through Bash or Test; the result is recorded here by itself", text: "No check after the last change ({step}). Run the project tests or build with Bash or Test. Mercury records the result automatically." }
-
-const NEED_READ: resultText.Pair = { today: "no check has run since the last change ({step}) — Mercury finds no test or build setup here, so read each changed file back in full (Read without offset or limit, and the rest of a file too long for one Read), or run a check through Bash or Test; either is recorded here by itself", text: "No check after the last change ({step}). Mercury found no test or build setup. Use Read without offset or limit for each changed file. For long files, read all other lines. Or run a check with Bash or Test. Mercury records the result automatically." }
-
-const UNREAD: resultText.Pair = { today: "; not read back since it changed: {files}", text: " Not read after the change: {files}" }
-
-const COMPLETION_BLOCKED: resultText.Pair = { today: "\"completed\" cannot land yet: clear the outstanding checks above.", text: "Clear the outstanding checks above before you use \"completed\"." }
-
-const COMPLETION_REFUSED: resultText.Pair = { today: "\"completed\" refused on {id}: {count} thing(s) missing.", text: "Cannot complete {id}. Items to clear: {count}." }
-
-const STILL_OPEN: resultText.Pair = { today: "The record stays open and keeps recording. To close it now, finish with verdict \"failed\" or \"abandoned\" and name what is left in unresolved.", text: "The record stays open and continues to record changes. To close it now, use verdict \"failed\" or \"abandoned\" and list the items to clear in `unresolved`." }
-
-const TREE_UNMEASURED: resultText.Pair = { today: "The working tree could not be measured when the newest check ran (no git repository here, or one too large or too slow to scan), so a file changed outside Mercury after that check would go unseen.", text: "Mercury did not measure the working tree at the last check. There was no Git repository, or the repository exceeded the size or time limit. Mercury cannot find subsequent external file changes." }
