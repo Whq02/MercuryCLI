@@ -191,6 +191,8 @@ function addUsage(byModel: Map<string, ModelUsage>, delta: ModelUsage, model: st
     cacheCreationInputTokens: entry.cacheCreationInputTokens + delta.cacheCreationInputTokens,
     webSearchRequests: entry.webSearchRequests + delta.webSearchRequests,
     costUSD: entry.costUSD + delta.costUSD,
+    contextWindow: delta.contextWindow ?? entry.contextWindow,
+    maxOutputTokens: delta.maxOutputTokens ?? entry.maxOutputTokens,
     lastUsedAtMs: last != null && last > (entry.lastUsedAtMs ?? 0) ? last : entry.lastUsedAtMs
   })
   return out
@@ -211,12 +213,12 @@ door function addToTotalDurationState(duration: int, durationWithoutRetries: int
   totalAPIDurationWithoutRetries += durationWithoutRetries
 }
 
-door function addToTotalCostState(cost: float, usageRecord: ModelUsage, modelName: string) uses clock {
+door function addToTotalCostState(modelName: string, delta: ModelUsage, now: int) {
   if (startTime == 0) {
-    startTime = clock.now()
+    startTime = now
   }
-  totalCostUSD += cost
-  modelUsage.set(modelName, usageRecord)
+  totalCostUSD += delta.costUSD
+  modelUsage = addUsage(modelUsage, delta, modelName)
 }
 
 door function getTotalCostUSD(): float {
@@ -297,10 +299,6 @@ door function getTotalWebSearchRequests(): int {
 
 door function getModelUsage(): Map<string, ModelUsage> {
   return modelUsage
-}
-
-door function getUsageForModel(modelName: string): ModelUsage | null {
-  return modelUsage.get(modelName)
 }
 
 door function setHasUnknownModelCost() {

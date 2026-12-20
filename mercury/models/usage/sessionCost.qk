@@ -6,6 +6,9 @@ type LedgerBasis = "wire-stated" | "same-attempt" | "recorded" | "floor" | "fami
 type Grouped = { inputTokens: int, outputTokens: int, cacheReadInputTokens: int, cacheCreationInputTokens: int, webSearchRequests: int, costUSD: float, unpricedTurns: int }
 
 function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: string, basis: LedgerBasis | null, credential: string | null, workload: string | null): float uses files, shell, screen, clock, random, secrets fails modelCost.NotYet {
+  const limits = factsCapabilities.modelLimits(model)
+  const standing: LedgerBasis = credential == "sign-in" ? "recorded" : modelCost.modelPricingBasis(model)
+  const now = clock.now()
   const costInvalid = !modelCost.finite(cost) || cost < 0.0 || !modelCost.finite(processState.getTotalCostUSD() + cost)
   const recordedCost = costInvalid ? 0.0 : cost
   const inputTokens = emptyUsage.usageCount(usage.input_tokens)
@@ -13,21 +16,8 @@ function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: s
   const cacheReadInputTokens = emptyUsage.usageCount(usage.cache_read_input_tokens)
   const cacheCreationInputTokens = emptyUsage.usageCount(usage.cache_creation_input_tokens)
   const webSearchRequests = emptyUsage.usageCount(usage.server_tool_use?.web_search_requests)
-  const existing = processState.getUsageForModel(model) ?? processState.noUsage()
-  const now = clock.now()
-  const updated: processState.ModelUsage = {
-    inputTokens: existing.inputTokens + inputTokens,
-    outputTokens: existing.outputTokens + outputTokens,
-    cacheReadInputTokens: existing.cacheReadInputTokens + cacheReadInputTokens,
-    cacheCreationInputTokens: existing.cacheCreationInputTokens + cacheCreationInputTokens,
-    webSearchRequests: existing.webSearchRequests + webSearchRequests,
-    costUSD: existing.costUSD + recordedCost,
-    contextWindow: factsCapabilities.getContextWindowForModel(model),
-    maxOutputTokens: factsCapabilities.getModelMaxOutputTokens(model).byDefault,
-    lastUsedAtMs: now
-  }
-  processState.addToTotalCostState(recordedCost, updated, model)
-  const standing: LedgerBasis = credential == "sign-in" ? "recorded" : modelCost.modelPricingBasis(model)
+  const spent: processState.ModelUsage = { inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens, webSearchRequests, costUSD: recordedCost }
+  processState.addToTotalCostState(model, { ...spent, contextWindow: limits.window, maxOutputTokens: limits.output.byDefault, lastUsedAtMs: now }, now)
   if (credential != "sign-in") {
     processState.recordPricingBasis(model, standing)
   }
@@ -41,7 +31,6 @@ function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: s
       processState.recordCredentialUnpricedTurn(credential, workload, model)
     }
   }
-  const spent: processState.ModelUsage = { inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens, webSearchRequests, costUSD: recordedCost }
   if (workload != null) {
     processState.addToWorkloadUsageState(workload, spent, model)
   }
@@ -53,7 +42,7 @@ function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: s
 }
 
 function pricingModel(requested: string, served: string | null): string uses files, shell, screen, clock, random, secrets {
-  if (served == null || served == "" || modelNames.getCanonicalName(served) == modelNames.getCanonicalName(requested)) {
+  if (served == null || served == "" || served == requested || modelNames.getCanonicalName(served) == modelNames.getCanonicalName(requested)) {
     return requested
   }
   const basis = catch modelCost.modelPricingBasis(served)
@@ -314,7 +303,8 @@ function withDerivedLimits(usage: Map<string, processState.ModelUsage>): Map<str
   for (const model of usage.keys()) {
     const record = usage.get(model)
     if (record != null) {
-      out.set(model, { ...record, contextWindow: factsCapabilities.getContextWindowForModel(model), maxOutputTokens: factsCapabilities.getModelMaxOutputTokens(model).byDefault })
+      const limits = factsCapabilities.modelLimits(model)
+      out.set(model, { ...record, contextWindow: limits.window, maxOutputTokens: limits.output.byDefault })
     }
   }
   return out
