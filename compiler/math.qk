@@ -107,21 +107,20 @@ function sqrt(x: float): float {
 }
 
 function hypot(a: float, b: float): float {
-  const x = magnitude(a)
-  const y = magnitude(b)
-  if (float.bits(x) == 0x7ff0000000000000 || float.bits(y) == 0x7ff0000000000000) {
-    return infinity()
+  const x = float.bits(a) & 0x7fffffffffffffff
+  const y = float.bits(b) & 0x7fffffffffffffff
+  const xLarger = x > y
+  const most = xLarger ? x : y
+  const least = xLarger ? y : x
+  if (most >= 0x7ff0000000000000) {
+    return most == 0x7ff0000000000000 || least == 0x7ff0000000000000 ? infinity() : nan()
   }
-  if (x != x || y != y) {
-    return nan()
+  const dominant = float.of(most)
+  if (least == 0) {
+    return dominant
   }
-  const most = x > y ? x : y
-  if (most == 0) {
-    return 0.0
-  }
-  const first = x / most
-  const second = y / most
-  return sqrt(first * first + second * second) * most
+  const ratio = float.of(least) / dominant
+  return sqrt(1.0 + ratio * ratio) * dominant
 }
 
 function exp(x: float): float {
