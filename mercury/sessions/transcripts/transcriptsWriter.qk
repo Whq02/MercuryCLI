@@ -29,6 +29,7 @@ function kept(record: string, line: string): bool uses files, shell, clock, rand
 }
 
 door function fault(record: string, line: string): string uses files, shell, clock, random {
+  if (processState.isSessionPersistenceDisabled()) return ""
   const part = !line.includes("\n") && (line.startsWith(`{"kind":"part",`) || line.startsWith(`{"kind":"queue",`) || line.startsWith(`{"kind":"fileHistory",`) || line.startsWith(`{"kind":"begin",`))
   const held = part ? tails.get(record) : null
   if (held != null && held.at == standing(record)) {

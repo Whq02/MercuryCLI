@@ -7,6 +7,7 @@ door function join(_record: string, _began: int, model: string, asked: bool, _la
   session = ""
   entry = ""
   kept = ""
+  if (processState.isSessionPersistenceDisabled()) return
   const key = mnemePaths.mnemeProjectKey()
   if (key == null) {
     return

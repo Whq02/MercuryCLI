@@ -5,6 +5,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   }
   agyFailures.liftAgySuspensionAtStart(main.stampedEntrypoint())
   const headless = runMode || !screen.isTerminal()
+  if (runMode) processState.setSessionPersistenceDisabled(commandLine.on(opts, "ephemeral"))
   if (headless) {
     settingsEnv.applyMergedConfigEnv()
   }
@@ -103,7 +104,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     resumed = { ...resumed, record: picked }
   }
   const resumeOf = resumed.record == "" ? null : transcriptsPaths.sessionIdOf(resumed.record)
-  if (commandLine.on(opts, "fork") && resumed.record != "") {
+  if (commandLine.on(opts, "fork") && !processState.isSessionPersistenceDisabled() && resumed.record != "") {
     const forked = transcriptsWriter.forkRecord(resumed.record, commandLine.text(opts, "sessionId") ?? oauthLifecycle.uuid(random.bytes(16)))
     if (forked == null) {
       screen.error(`cannot fork the record ${resumed.record}`)
@@ -255,7 +256,7 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
     return 1
   }
   if ((!interactive || request.message != null) && !takeSessionWriter.atBoot(record, resumed != "")) return 1
-  if (title != "" && (transcriptReader.read(record) == null || !sessionListings.saveCustomTitle(record, title, clock.now()))) {
+  if (title != "" && !processState.isSessionPersistenceDisabled() && (transcriptReader.read(record) == null || !sessionListings.saveCustomTitle(record, title, clock.now()))) {
     return 1
   }
   if (!main.enroll()) {
