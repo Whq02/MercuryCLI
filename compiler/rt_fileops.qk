@@ -183,7 +183,9 @@ function plain(path: int): bool {
 }
 
 function lock(h: int, path: int): int {
-  const fd = !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.lock(h, path + layout.TEXT)
+  const recording = rt_job.active(h) != 0
+  const actual = recording && load(load(h + rt_journal.STATE) + rt_journal.SIMULATION) != 0 ? 0 : !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.lock(h, path + layout.TEXT)
+  const fd = recording ? rt_journal.lockResult(h, path, 0, 0, -1, actual) : actual
   if (fd < 0) {
     return fd
   }
@@ -206,7 +208,9 @@ function kept(h: int, fd: int, named: int): int {
 }
 
 function lockRange(h: int, path: int, at: int, size: int, exclusive: int): int {
-  const fd = !plain(path) ? -2 : at < 0 || size <= 0 || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.lockRange(h, path + layout.TEXT, at, size, exclusive)
+  const recording = rt_job.active(h) != 0
+  const actual = recording && load(load(h + rt_journal.STATE) + rt_journal.SIMULATION) != 0 ? 0 : !plain(path) ? -2 : at < 0 || size <= 0 || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.lockRange(h, path + layout.TEXT, at, size, exclusive)
+  const fd = recording ? rt_journal.lockResult(h, path, at, size, exclusive, actual) : actual
   return fd < 0 ? fd : kept(h, fd, rt_text.from(h, path + layout.TEXT, 0))
 }
 
@@ -237,7 +241,7 @@ function unlock(h: int, fd: int): int {
   if (cell != 0 && fd >= 0) {
     store(cell, -1)
     rt_heap.free(h, load(cell + 16))
-    rt_os.unlock(fd)
+    if (rt_job.active(h) == 0 || load(load(h + rt_journal.STATE) + rt_journal.SIMULATION) == 0) rt_os.unlock(fd)
   }
   return 0
 }

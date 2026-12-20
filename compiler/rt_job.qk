@@ -37,6 +37,7 @@ const DROPPED_READS = 720
 const STDOUT = 728
 const STDERR = 744
 const EMPTY_TICK = STDERR + 16
+const SIMULATION = EMPTY_TICK + 8
 const INSIDE = 0x100000000
 
 const SERIAL = 8
@@ -267,10 +268,12 @@ function registry(h: int): int {
 function begin(h: int, args: int, program: int, code: int, words: int, namedRoots: int): int {
   let input = args
   const first = load(args + layout.LENGTH) == 0 ? 0 : rt_list.get(args, 0)
-  if (namedRoots == 0 || first != 0 && load(first + layout.LENGTH) == 8 && load(first + layout.TEXT) == 0x64726f6365722d2d) {
-    input = rt_journal.begin(h, args, program)
+  const simulate = first != 0 && rt_text.alike(first, literal("--simulate")) != 0
+  if (simulate || namedRoots == 0 || first != 0 && rt_text.alike(first, literal("--record")) != 0) {
+    input = rt_journal.begin(h, args, program, simulate)
   }
-  const state = rt_heap.alloc(h, EMPTY_TICK + 8)
+  const state = rt_heap.alloc(h, SIMULATION + 8)
+  store(state + SIMULATION, simulate ? 1 : 0)
   store(state + EMPTY_TICK, -1)
   store(h + STATE, state)
   store(state + SIGNALS, rt_map.make(h, 0, 0))
@@ -372,6 +375,7 @@ function disown(h: int, task: int): int {
 }
 
 function named(h: int, f: int, code: int, count: int, words: int, gives: int, heaps: int, site: int, pc: int): int {
+  if (load(load(h + STATE) + SIMULATION) != 0) return rt_simulation.refuse(h, literal("nested record"))
   const key = pop(f)
   const path = pop(f)
   const argv = rt_list.make(h, 1, 3)
@@ -381,7 +385,7 @@ function named(h: int, f: int, code: int, count: int, words: int, gives: int, he
   rt_list.push(h, argv, path)
   rt_list.push(h, argv, key)
   const parent = load(h + JOURNAL)
-  rt_share.lose(h, rt_journal.begin(h, argv, load(load(h + STATE) + PROGRAM)))
+  rt_share.lose(h, rt_journal.begin(h, argv, load(load(h + STATE) + PROGRAM), false))
   const caller = load(load(h + STATE) + CURRENT)
   store(load(h + JOURNAL) + rt_journal.PLAN, load(caller + PROMPT))
   store(caller + PROMPT, 0)
@@ -1560,6 +1564,7 @@ function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
   const state = load(h + STATE)
   if ((operation & layout.OPERATION) == 104 && state != 0) { rt_clock.adopt(h, state, a) }
   if ((operation & layout.PRIVATE) != 0 || active(h) == 0) {
+    if (state != 0 && load(state + SIMULATION) != 0) return rt_simulation.unrecorded(h, operation & layout.OPERATION)
     if ((operation & layout.QUIET) == 0 && inside(h) != 0) {
       if ((operation & layout.OPERATION) != 50 || load(state + HOLD) != 0) { rt_journal.settled(h) }
       store(load(state + CURRENT) + HARD, 1)

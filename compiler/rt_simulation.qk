@@ -1,0 +1,81 @@
+const SEED = 0
+const POINT = 8
+const STEP = 16
+const CALL = 24
+
+function usage(): int {
+  const text = literal("usage: --simulate RECORD [SEED [POINT]]\n")
+  rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH))
+  return rt_os.leave(2)
+}
+
+function argument(h: int, args: int, at: int): int {
+  if (load(args + layout.LENGTH) <= at) return 0
+  const value = rt_num.read(h, rt_list.get(args, at), 10)
+  if (value == 0 || rt_heap.unbox(value) < 0) return usage()
+  return rt_heap.freed(h, value, rt_heap.unbox(value))
+}
+
+function plan(h: int, args: int): int {
+  const state = rt_heap.alloc(h, CALL + 8)
+  store(state + SEED, argument(h, args, 2))
+  store(state + POINT, argument(h, args, 3))
+  store(state + STEP, 0)
+  store(state + CALL, 0)
+  return state
+}
+
+function number(h: int, label: int, value: int): int {
+  rt_stream.send(2, label + layout.TEXT, load(label + layout.LENGTH))
+  const text = rt_num.text(h, value)
+  return rt_heap.freed(h, text, rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH)))
+}
+
+function report(h: int, why: int): int {
+  const journal = load(h + rt_journal.STATE)
+  const state = journal == 0 ? 0 : load(journal + rt_journal.SIMULATION)
+  if (state != 0) {
+    number(h, literal("simulation seed="), load(state + SEED))
+    number(h, literal(" point="), load(state + STEP))
+    number(h, literal(" door="), load(state + CALL))
+    number(h, literal(" byte="), load(journal + rt_journal.AT) - load(journal + rt_journal.BASE))
+  }
+  return rt_stream.line(h, 2, why)
+}
+
+function refuse(h: int, why: int): int {
+  report(h, why)
+  return rt_os.leave(70)
+}
+
+function unrecorded(h: int, call: int): int {
+  number(h, literal("unrecorded door="), call)
+  return refuse(h, literal(" outside record"))
+}
+
+function request(h: int, j: int, past: int, frame: int, size: int) {
+  const state = load(j + rt_journal.SIMULATION)
+  const index = load(state + STEP) + 1
+  store(state + STEP, index)
+  store(state + CALL, load(frame + 24))
+  if (past == 0) {
+    refuse(h, literal(" record exhausted"))
+  } else if (!rt_journal.same(past, frame, size)) {
+    if (load(state + CALL) == rt_journal.FUNCTION && size >= 56) {
+      number(h, literal("function="), load(frame + 40))
+      rt_stream.send(2, literal(" ") + layout.TEXT, 1)
+    }
+    refuse(h, literal(" request differs"))
+  } else if (index == load(state + POINT)) {
+    report(h, literal(" stopped at requested door"))
+    rt_os.leave(71)
+  }
+}
+
+function complete(h: int, j: int) {
+  const state = load(j + rt_journal.SIMULATION)
+  if (load(j + rt_journal.AT) != load(j + rt_journal.LIMIT)) refuse(h, literal(" unconsumed answers"))
+  if (load(state + POINT) > load(state + STEP)) refuse(h, literal(" point not reached"))
+  report(h, literal(" complete"))
+  rt_heap.free(h, state)
+}

@@ -15,6 +15,7 @@ const HELD = 96
 const USED = 104
 const ROOM = 112
 const END_TURN = 120
+const SIMULATION = 128
 const KEEP = 0
 const SYNC = 1
 const WRITE = 2
@@ -27,6 +28,7 @@ const ANSWER = 3
 const LOST = 4
 const NAMED = 5
 const LATE = 6
+const LOCK = 7
 const WAITS = -2
 const STORED = 1
 const INHERITED = 2
@@ -36,19 +38,22 @@ const INTS = 2
 const LISTS = 4
 const NOTHING = 8
 
-function begin(h: int, args: int, program: int): int {
-  const count = load(args + layout.LENGTH)
+function begin(h: int, args: int, program: int, simulate: bool): int {
+  const given = load(args + layout.LENGTH)
+  const count = simulate ? 2 : given
   const words = load(args + layout.DATA)
-  if (count < 2 || load(load(words) + layout.LENGTH) != 8 || load(load(words) + layout.TEXT) != 0x64726f6365722d2d) {
+  if (simulate && (given < 2 || given > 4)) return rt_simulation.usage()
+  if (!simulate && (given < 2 || rt_text.alike(load(words), literal("--record")) == 0)) {
     return stop(0x65722d2d20747570, 0x5441502064726f63, 0xa74737269662048, 24)
   }
   const path = load(words + 8)
-  const fd = rt_bytes.strlen(path + layout.TEXT) == load(path + layout.LENGTH) ? rt_ospath.record(h, path) : -1
+  const fd = rt_bytes.strlen(path + layout.TEXT) != load(path + layout.LENGTH) ? -1 : simulate ? rt_ospath.reader(h, path) : rt_ospath.record(h, path)
   const tape = fd < 0 ? 0 : rt_files.take(h, fd)
   if (tape > 0) {
     const base = tape + layout.TEXT
     const length = load(tape + layout.LENGTH)
-    const j = rt_heap.alloc(h, 128)
+    const j = rt_heap.alloc(h, SIMULATION + 8)
+    store(j + SIMULATION, simulate ? rt_simulation.plan(h, args) : 0)
     store(j + END_TURN, 0)
     store(j + PLAN, 0)
     store(j + SAVED, 0)
@@ -88,6 +93,7 @@ function begin(h: int, args: int, program: int): int {
       store(j + KINDS, table(h))
       return users(h, past)
     }
+    if (simulate) return damaged()
     if (length == 0 || length >= 16) {
       append(h, j, head, size, WRITE)
       const given = users(h, head)
@@ -103,6 +109,7 @@ function call(h: int, task: int, word: int, a: int, b: int): int {
   const j = load(h + STATE)
   pendingEnd(h, j)
   if ((word & layout.ENDS) != 0 && settle(h, j) == 0 && load(j + AT) == load(j + LIMIT)) {
+    if (load(j + SIMULATION) != 0) return rt_simulation.unrecorded(h, operation)
     armed(j)
     const line = rt_door.perform(h, operation, a, b)
     if (line == 0) {
@@ -159,6 +166,7 @@ function ask(h: int, task: int, word: int, a: int, b: int, deferred: bool): int 
   store(frame + 24, operation)
   put(h, put(h, frame + 32, first), second)
   const past = take(h, j)
+  if (load(j + SIMULATION) != 0) rt_simulation.request(h, j, past, frame, size)
   let found = 0
   if (past == 0) {
     append(h, j, frame, size, (word & layout.QUIET) != 0 ? KEEP : deferred ? WRITE : SYNC)
@@ -167,6 +175,7 @@ function ask(h: int, task: int, word: int, a: int, b: int, deferred: bool): int 
   } else {
     const after = settle(h, j)
     const kind = after == 0 ? LOST : load(after) & 7
+    if (after == 0 && load(j + SIMULATION) != 0) return rt_simulation.unrecorded(h, operation)
     found = after == 0 && (word & layout.ENDS) != 0 ? 0 : kind == ANSWER ? pass(j, after) : kind == LOST ? lose(h, operation, after == 0 ? 0 : pass(j, after)) : WAITS
   }
   rt_heap.free(h, frame)
@@ -371,12 +380,16 @@ function close(h: int): int {
   restoreScreen(h)
   const j = load(h + STATE)
   const fd = load(j + FD)
-  spill(j)
-  rt_os.jobSync(fd)
+  if (load(j + SIMULATION) != 0) {
+    rt_simulation.complete(h, j)
+  } else {
+    spill(j)
+    rt_os.jobSync(fd)
+    rt_ospath.released(h, fd)
+  }
   if (load(j + HELD) != 0) {
     rt_heap.free(h, load(j + HELD))
   }
-  rt_ospath.released(h, fd)
   rt_heap.free(h, load(j + BASE) - layout.TEXT)
   rt_share.lose(h, load(j + KINDS))
   rt_heap.free(h, j)
@@ -392,6 +405,7 @@ function seek(h: int, task: int, operation: int, first: int, second: int, flush:
   store(ask + 24, operation)
   put(h, put(h, ask + 32, first), second)
   const past = take(h, j)
+  if (load(j + SIMULATION) != 0) rt_simulation.request(h, j, past, ask, size)
   const prompt = operation == FUNCTION ? load(j + PLAN) : 0
   if (prompt != 0) {
     store(j + PLAN, 0)
@@ -457,8 +471,8 @@ function take(h: int, j: int): int {
 
 function settle(h: int, j: int): int {
   let frame = read(j)
-  while (frame != 0 && (load(frame) & 7) == NAMED) {
-    restore(h, j, frame)
+  while (frame != 0 && ((load(frame) & 7) == NAMED || ((load(frame) & 7) == LOCK && load(j + SIMULATION) == 0))) {
+    if ((load(frame) & 7) == NAMED && load(j + SIMULATION) == 0) restore(h, j, frame)
     pass(j, frame)
     frame = read(j)
   }
@@ -512,6 +526,30 @@ function marker(h: int, j: int, source: int, name: int, flush: int): int {
   return done
 }
 
+function lockResult(h: int, path: int, at: int, size: int, exclusive: int, actual: int): int {
+  const j = load(h + STATE)
+  const simulate = load(j + SIMULATION) != 0
+  if (!simulate && load(j + AT) != load(j + LIMIT)) return actual
+  const bytes = 56 + span(path)
+  const frame = rt_heap.alloc(h, bytes)
+  store(frame, bytes + LOCK)
+  store(frame + 16, at)
+  store(frame + 24, size)
+  store(frame + 32, exclusive)
+  store(frame + 40, actual)
+  put(h, frame + 48, path)
+  if (simulate) {
+    const past = take(h, j)
+    if (past == 0 || load(past) != bytes + LOCK) return rt_simulation.refuse(h, literal(" lock not recorded"))
+    const result = load(past + 40)
+    store(frame + 40, result)
+    if (!same(past, frame, bytes)) return rt_simulation.refuse(h, literal(" lock request differs"))
+    return rt_heap.freed(h, frame, result)
+  }
+  append(h, j, frame, bytes, KEEP)
+  return rt_heap.freed(h, frame, actual)
+}
+
 function hidden(h: int): int {
   const j = load(h + STATE)
   if (j == 0) {
@@ -546,6 +584,7 @@ function unwritten(): int {
 }
 
 function append(h: int, j: int, frame: int, size: int, flush: int): int {
+  if (load(j + SIMULATION) != 0) return rt_simulation.refuse(h, literal("record exhausted"))
   armed(j)
   const fd = load(j + FD)
   const at = load(j + AT)
