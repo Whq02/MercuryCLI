@@ -126,6 +126,7 @@ door function suggestionsFor(searchToken: string): fileSuggestions.SuggestionIte
   if (cached == null) {
     if (askedQuery != query) {
       wantedQuery = query
+      chat.workDue()
     }
     return null
   }

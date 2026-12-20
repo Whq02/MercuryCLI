@@ -325,6 +325,7 @@ door function enqueue(command: OperatorCommand, now: int): QueuedCommand {
   queue.push(stamped)
   unreadLedger.recordQueuedNotice(noticeOf(stamped), now)
   logOperation("enqueue", stamped, now)
+  chat.inputQueued()
   return stamped
 }
 
@@ -336,6 +337,7 @@ door function enqueueCarried(command: QueuedCommand, now: int): QueuedCommand {
   }
   queue.push(stamped)
   unreadLedger.recordQueuedNotice(noticeOf(stamped), now)
+  chat.inputQueued()
   return stamped
 }
 
@@ -345,6 +347,7 @@ door function enqueuePendingNotification(command: NoticeCommand, now: int) {
   queue.push(stamped)
   unreadLedger.recordQueuedNotice(noticeOf(stamped), now)
   logOperation("enqueue", stamped, now)
+  chat.inputQueued()
 }
 
 door function endNoticeOf(owner: EndNoticeOwner): EndNotice {

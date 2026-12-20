@@ -14,8 +14,6 @@ type Cut = { from: int, to: int }
 
 type Scan = { end: int, cuts: Cut[] }
 
-type Stamp = { user: int, project: int }
-
 function isKeybindingCustomizationEnabled(): bool {
   return true
 }
@@ -306,6 +304,3 @@ function modifiedOf(path: string | null): int uses files {
   return stat.modified
 }
 
-function stamp(): Stamp uses files, shell {
-  return { user: modifiedOf(getKeybindingsPath()), project: modifiedOf(getProjectKeybindingsPath()) }
-}

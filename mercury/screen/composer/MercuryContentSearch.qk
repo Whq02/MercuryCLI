@@ -25,6 +25,9 @@ let matches: SearchMatch[] = []
 let running = false
 
 door function asked(query: string): Held {
+  if (wantedQuery != query && doneQuery != query) {
+    chat.workDue()
+  }
   wantedQuery = query
   return doneQuery == query ? { matches, searching: false } : { matches: [], searching: true }
 }
