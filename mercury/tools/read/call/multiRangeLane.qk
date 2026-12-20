@@ -115,7 +115,7 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
       if (piece.count == 0) continue
       ranges = ranges.concat(seenLines.recordDisplayedLines(seat, resolvedPath, generation, piece.start, piece.content, input.lossless ? textLane.LOSSLESS_WIDTH : windowText.MAX_DISPLAY_LINE_CHARS))
     }
-    view.readBack = { generation, ranges, totalLines }
+    view.readBack = { ranges, totalLines }
   }
   fileStateCache.put(seat, keyPath, fileStateCache.held(joinedContent, mtimeMs, firstStartLine, totalShownLines, parsedRanges.length > 1, anchored), input.calledByProgram == true)
   if (!target.isRemotePath(keyPath)) {

@@ -611,7 +611,7 @@ function completionGap(record: TxRecord, owner: string): resultText.Pair | null 
   const gap = resultText.format(txResultWords.NEED_READ, [["step", step]])
   const unread = verificationState.unreadChanges(owner, record.projectRoot)
   if (unread.length == 0) return gap
-  return resultText.append(gap, resultText.format(txResultWords.UNREAD, [["files", unread.join(", ")]]))
+  return resultText.append(gap, resultText.format(txResultWords.UNREAD, [["files", unread.join("; ")]]))
 }
 
 function finishTransaction(opts: FinishTransactionOptions): NoteStepResult uses files, shell, clock, random, screen fails TxFault {
