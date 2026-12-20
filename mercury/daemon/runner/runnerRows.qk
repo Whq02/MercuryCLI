@@ -21,6 +21,7 @@ let foldTrigger: foldStatus.FoldTrigger = "auto"
 let foldStampedAt = 0
 let hookRowsArmed = false
 let factsMovedSince = false
+let lastLimits = ""
 cache(100) let updates: Map<string, Update> = new Map()
 
 const TOOL_UPDATE_BEAT_MS = 250
@@ -465,8 +466,22 @@ function silence(model: string, since: int, silent: int, answered: bool, askAt: 
   waitingFields({ state: jsonvalue.text("silence"), model: jsonvalue.text(model), silent_ms: jsonvalue.number(silent), since_ms: jsonvalue.number(since), answered: { kind: "bool", bool: answered }, ask_at_ms: jsonvalue.number(askAt) }, now)
 }
 
+type LimitsMove = { row: json.Value | null, said: string }
+
+function limitsMoved(scope: project.RowScope, last: string): LimitsMove {
+  const limits = anthropicLimits.getCurrentLimits()
+  const said = json.stringify(project.rateLimitRow(scopeOf("", 0), limits))
+  return { row: said != last && (last != "" || anthropicLimits.anthropicWindowObserved()) ? project.rateLimitRow(scope, limits) : null, said }
+}
+
 door function waited(now: int) {
   const f = flight
+  if (armed && f != null) {
+    const moved = limitsMoved(scopeOf(session, f.turn), lastLimits)
+    const row = moved.row
+    if (row != null) emitRow(rows, project.stamp(row, now))
+    lastLimits = moved.said
+  }
   if (armed && f != null && waitOpen) {
     waitOpen = false
     emitRow(rows, project.stamp(project.waitDoneRow(scopeOf(session, f.turn)), now))
@@ -579,6 +594,10 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
     return
   }
   hostAskLiveness.stop()
+  const moved = limitsMoved(scopeOf(session, f.turn), lastLimits)
+  const limits = moved.row
+  if (limits != null) emitRow(rows, project.stamp(limits, now))
+  lastLimits = moved.said
   if (waitOpen) {
     emitRow(rows, project.stamp(project.waitDoneRow(scopeOf(session, f.turn)), now))
     waitOpen = false
