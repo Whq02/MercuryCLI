@@ -302,7 +302,7 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
         continue
       }
     }
-    if (!covered && key.name == "up" && !key.shift && !key.ctrl && !key.alt && (s.lines.length > 0 || s.state.queued.length > 0) && s.state.composer.input.text == "" && s.state.composer.recall.historyIndex == 0 && !s.state.composer.search.searching) {
+    if (!covered && key.name == "up" && !key.shift && !key.ctrl && (s.lines.length > 0 || s.state.queued.length > 0) && s.state.composer.input.text == "" && s.state.composer.recall.historyIndex == 0 && !s.state.composer.search.searching) {
       let taken: commandQueue.OperatorCommand | null = null
       if (s.lines.length == 0) {
         const sessionId = focusedConnector.focusedSessionId()
