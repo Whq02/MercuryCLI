@@ -138,7 +138,7 @@ const POLICY: resultText.Pair = { today: "policy denial: ", text: "Policy refusa
 
 const VERIFY_CHANGED: resultText.Pair = { today: "verification: front window changed — read tree in the application now in front", text: "Verification: The front window changed. Read tree in the application now in front." }
 
-const NO_MORE: resultText.Pair = { today: "; nothing further done", text: ". No more actions ran" }
+const NO_MORE: resultText.Pair = { today: "{why}; nothing further done", text: "{why} No more actions ran" }
 
 const NO_IMAGE: resultText.Pair = { today: "screenshot taken by the step but not returned: a failed answer carries no image, so the previous screenshot's coordinates still apply — take the screenshot alone to see it", text: "Screenshot taken. Failed results have no image. Previous screenshot coordinates still apply. Take the screenshot alone to see it." }
 

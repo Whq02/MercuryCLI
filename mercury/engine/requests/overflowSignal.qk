@@ -205,6 +205,11 @@ function provided(family: string, shape: string, actualTokens: int | null, limit
   return { source: "provider", family, shape, actualTokens, limitTokens, detail, measuredTokens: null, measuredWindow: null, measuredInputLimit: false }
 }
 
+function providerFault(family: string, fault: dialog.Fault, measured: Measured | null): OverflowSignal | null {
+  const code = fault.kind == "context_length" ? "context_length_exceeded" : fault.code ?? ""
+  return classifyOverflowFault({ family, status: fault.status ?? null, code, message: fault.wire ?? fault.said ?? fault.message, measured })
+}
+
 function classifyOverflowFault(fault: Fault): OverflowSignal | null {
   const family = fault.family
   const status = fault.status ?? -1

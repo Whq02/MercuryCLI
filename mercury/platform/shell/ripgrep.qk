@@ -8,7 +8,7 @@ const BUFFER = 65536
 const PIECE = 8388608
 const EVERY = 1152921504606846976
 
-type RipgrepAnswer = { lines: string[], complete: bool, reason: string | null, modelReason?: string }
+type RipgrepAnswer = { lines: string[], complete: bool, reason: string | null, modelReason?: string, documents?: string[] }
 
 function timeoutSeconds(): int uses files {
   return platform.getPlatform() == "wsl" ? WSL_TIMEOUT_S : DEFAULT_TIMEOUT_S
@@ -33,18 +33,18 @@ type Options = {
 
 type Dir = { base: string, custom: ignore.Rules | null, plain: ignore.Rules | null, git: ignore.Rules | null, exclude: ignore.Rules | null, hasGit: bool, anyGit: bool }
 
-type Frame = { path: string, rel: string, entries: files.Entry[], at: int, depth: int }
+type Frame = { path: string, rel: string, entries: files.Entry[], at: int, depth: int, documentsOnly: bool }
 
 type Run = {
   opts: Options, out: string[], bytes: int, cap: int, deadline: int, stopped: string, seat: string, sep: string,
   dirs: Dir[], global: ignore.Rules | null, kinds: glob.Pattern[], seen: int, searched: int, most: int,
-  groups: string[][], counts: Map<string, int[]>
+  groups: string[][], counts: Map<string, int[]>, documentKinds: string[], documents: string[]
 }
 
 type Stream = { line: int, at: int, last: int, next: int, until: int, found: int, done: bool }
 
 function start(seat: string, deadline: int, cap: int): Run uses files {
-  return { opts: blank(), out: [], bytes: 0, cap, deadline, stopped: "", seat, sep: files.system() == "windows" ? "\\" : "/", dirs: [], global: null, kinds: [], seen: 0, searched: 0, most: EVERY, groups: [], counts: new Map() }
+  return { opts: blank(), out: [], bytes: 0, cap, deadline, stopped: "", seat, sep: files.system() == "windows" ? "\\" : "/", dirs: [], global: null, kinds: [], seen: 0, searched: 0, most: EVERY, groups: [], counts: new Map(), documentKinds: [], documents: [] }
 }
 
 type GroupScan = { counts: Map<string, int[]>, searched: int, lines: string[], stopped: string }
@@ -84,9 +84,10 @@ function scanGroups(scope: string[], groups: string[][], root: string, seat: str
   return { counts: run.counts, searched: run.searched, lines: run.out, stopped: run.stopped }
 }
 
-function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: string, text?: string, cap: int = 20971520): RipgrepAnswer uses files, shell, clock fails RipgrepUsageError | RipgrepTimeoutError | RipgrepAbortError {
+function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: string, documentKinds: string[], text?: string, cap: int = 20971520): RipgrepAnswer uses files, shell, clock fails RipgrepUsageError | RipgrepTimeoutError | RipgrepAbortError {
   const limit = timeoutMs > 0 ? timeoutMs : timeoutSeconds() * 1000
   let run = start(seat, clock.now() + limit, cap)
+  run.documentKinds = documentKinds
   try {
     run.opts = parse(args)
     if (text == null) {
@@ -107,11 +108,11 @@ function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: str
       fail RipgrepUsageError { diagnostic: usageDiagnostic(e.stderr) }
     }
     const said = firstTwo(e.stderr)
-    return { lines: splitOutput(run.out), complete: false, reason: searchResultText.searchEngineFailed(2, said), modelReason: searchResultText.searchEngineFailed(2, said, true) }
+    return { lines: splitOutput(run.out), complete: false, reason: searchResultText.searchEngineFailed(2, said), modelReason: searchResultText.searchEngineFailed(2, said, true), documents: run.documents }
   }
   const lines = splitOutput(run.out)
   if (run.stopped == "") {
-    return { lines, complete: true, reason: null }
+    return { lines, complete: true, reason: null, documents: run.documents }
   }
   if (run.stopped == "abort" && lines.length == 0) {
     fail RipgrepAbortError { message: grepResultWords.SEARCH_INTERRUPTED.today, modelMessage: grepResultWords.SEARCH_INTERRUPTED.text }
@@ -119,7 +120,7 @@ function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: str
   if (run.stopped == "timeout" && lines.length == 0) {
     fail RipgrepTimeoutError { message: searchResultText.searchTimedOut(limit / 1000), modelMessage: searchResultText.searchTimedOut(limit / 1000, true), partialResults: lines }
   }
-  return { lines, complete: false, reason: partial(run.stopped, limit, run.cap, lines.length, false), modelReason: partial(run.stopped, limit, run.cap, lines.length, true) }
+  return { lines, complete: false, reason: partial(run.stopped, limit, run.cap, lines.length, false), modelReason: partial(run.stopped, limit, run.cap, lines.length, true), documents: run.documents }
 }
 
 function partial(stopped: string, limit: int, cap: int, kept: int, model: bool): string {
@@ -389,7 +390,7 @@ function compiled(o: Options): regexscan.Scanner fails Exit {
     if (!o.multiline && !o.pcre2 && newlined(regexparse.parse(source, o.caseless ? "tumi" : "tum").root)) {
       fail Exit { stderr: "rg: the literal \"\\n\" is not allowed in a regex\n\nConsider enabling multiline mode with the --multiline flag (or -U for short).\nWhen multiline mode is enabled, new line characters can be matched." }
     }
-    return regexscan.start(regex.compile(source, flags))
+    return regexscan.configured(regex.compile(source, flags), true)
   } catch (e: regexparse.BadPattern) {
     if (o.pcre2) {
       fail Exit { stderr: `rg: PCRE2: error compiling pattern at offset ${e.at}: ${e.reason}` }
@@ -475,7 +476,7 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string) uses files,
     parents(run, root)
   }
   let stack: Frame[] = []
-  enter(run, stack, root, "", 0)
+  enter(run, stack, root, "", 0, false)
   while (stack.length > 0 && run.stopped == "") {
     const top = stack.length - 1
     const frame = stack[top]
@@ -508,8 +509,13 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string) uses files,
     if (!wanted(run, path, rel, entry.name, folder)) {
       continue
     }
+    const document = documentKind(run.documentKinds, entry.name)
     if (folder) {
-      enter(run, stack, path, rel, frame.depth + 1)
+      enter(run, stack, path, rel, frame.depth + 1, frame.documentsOnly || document != NOT_DOCUMENT)
+    } else if (frame.documentsOnly || document != NOT_DOCUMENT) {
+      if (document == DOCUMENT) {
+        run.documents.push(path)
+      }
     } else if (o.files) {
       emit(run, path)
     } else {
@@ -533,7 +539,19 @@ function watch(mut run: Run) uses clock {
   }
 }
 
-function enter(mut run: Run, mut stack: Frame[], path: string, rel: string, depth: int) uses files {
+const NOT_DOCUMENT = 0
+const DOCUMENT_NAME = 1
+const DOCUMENT = 2
+
+function documentKind(kinds: string[], name: string): int {
+  const dot = name.lastIndexOf(".")
+  if (dot < 0 || !kinds.includes(name.slice(dot + 1).toLowerCase())) {
+    return NOT_DOCUMENT
+  }
+  return dot == 0 ? DOCUMENT_NAME : DOCUMENT
+}
+
+function enter(mut run: Run, mut stack: Frame[], path: string, rel: string, depth: int, documentsOnly: bool) uses files {
   let entries: files.Entry[] = []
   try {
     entries = files.listUnsorted(path)
@@ -542,7 +560,7 @@ function enter(mut run: Run, mut stack: Frame[], path: string, rel: string, dept
   }
   const above = run.dirs.length > 0 ? run.dirs[run.dirs.length - 1].anyGit : false
   run.dirs.push(run.opts.noIgnore ? { base: based(path), custom: null, plain: null, git: null, exclude: null, hasGit: false, anyGit: false } : rules(path, entries, above))
-  stack.push({ path, rel, entries, at: 0, depth })
+  stack.push({ path, rel, entries, at: 0, depth, documentsOnly })
 }
 
 function based(path: string): string {

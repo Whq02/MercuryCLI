@@ -217,7 +217,22 @@ function installedOptionalAdapter(key: string): string | null uses files, shell 
   return installedEntry(plan)
 }
 
+cache(32) let checkedPacks: Map<string, string> = new Map()
+
+door function verifiedEntry(identity: string): string | null {
+  return checkedPacks.get(identity)
+}
+
+door function keepVerified(identity: string, entry: string) {
+  checkedPacks.set(identity, entry)
+}
+
 function installedEntry(plan: OptionalAdapterPlan): string | null uses files {
+  const identity = `${plan.destination}\n${plan.sha256}\n${plan.version}`
+  const known = verifiedEntry(identity)
+  if (known != null) {
+    return known
+  }
   const manifest = readManifest(plan.destination)
   if (manifest == null || manifest.sha256 != plan.sha256 || manifest.version != plan.version) {
     return null
@@ -234,7 +249,9 @@ function installedEntry(plan: OptionalAdapterPlan): string | null uses files {
       return null
     }
   }
-  return paths.join(style, plan.destination, plan.entry)
+  const entry = paths.join(style, plan.destination, plan.entry)
+  keepVerified(identity, entry)
+  return entry
 }
 
 function realDirectory(directory: string) uses files fails AdapterInstall {
@@ -660,9 +677,14 @@ function settledInstall(plan: OptionalAdapterPlan): string | null uses files, sh
   return null
 }
 
+function stagedPacksDir(): string uses files, shell {
+  const style = filesPath.style()
+  return paths.join(style, paths.dirname(style, shell.program()), "packs")
+}
+
 function beside(plan: OptionalAdapterPlan): Source uses files, shell {
   const style = filesPath.style()
-  const folder = paths.join(style, paths.dirname(style, shell.program()), "packs")
+  const folder = stagedPacksDir()
   for (const asset of plan.assets) {
     if (!isFile(paths.join(style, folder, asset.archive))) {
       return { kind: "origin", at: "" }

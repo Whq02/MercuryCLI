@@ -1,4 +1,4 @@
-type FoldMeter = { context: int, fixed: int, carry: int, before: int, reading: int, density: requestGauge.RequestGaugeDensity }
+type FoldMeter = { context: int, fixed: int, carry: int, before: int, reading: int, density: dialog.RequestGaugeDensity }
 
 function count(m: FoldMeter, rows: dialog.Turn[]): int {
   return m.fixed + m.carry + requestGauge.weightedEstimate(rows, m.density.ratio)

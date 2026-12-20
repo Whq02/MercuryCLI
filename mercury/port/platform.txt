@@ -399,7 +399,7 @@ src/platform/substrate/identity/operatorDisplayName.ts -> mercury/platform/subst
 src/platform/update-channel/installProvenance.ts -> mercury/platform/update-channel/installProvenance.qk (managed, a source checkout of ours and unknown; Homebrew and npm wait on a formula and a package for this product, nix and a run-in-place release archive have no shape of ours)
 src/platform/update-channel/artifactVerify.ts -> mercury/platform/update-channel/artifactVerify.qk (an installed version's manifest keeps its release archive's signature and the binary's digest: a primary ending in the mercury-chunks line also binds the ordered set of regular chunk files in both depths)
 src/platform/update-channel/payloadDigest.ts -> not needed: a release of ours is one binary, its digest the archive's SHA-256
-src/platform/update-channel/provenanceNotice.ts -> not needed: its once-a-version notice reads today's payload manifest verdict at boot, and the managed install of ours keeps its verdict in the install health rows
+src/platform/update-channel/provenanceNotice.ts -> mercury/platform/update-channel/provenanceNotice.qk (the once-a-version marker beside current.txt; ours' uninstall has no layout-member list for it to join)
 src/platform/substrate/sourceState.ts -> mercury/platform/substrate/sourceState.qk (a read failure is classified from its error code and words, which the caller hands over)
 src/platform/substrate/splashHandover.ts -> not needed: the splash's receipt (splash-action.json, its truecolor answer and its door) is the splash process's, and no splash runs before the binary; the face doors a sessions board or a sign-in card opens are those screens' own landings (screen/routes/SurfaceRouter.qk)
 src/platform/files/scratchLeases.ts -> mercury/platform/files/scratchLeases.qk
@@ -437,7 +437,7 @@ src/platform/update-channel/blobStore.ts -> mercury/platform/update-channel/blob
 src/platform/update-channel/installedCompileCache.ts -> not needed: it warms node's compile cache for an installed bundle, and ours is compiled ahead
 src/platform/update-channel/vendoredRuntime.ts -> mercury/integrations/debugger/optionalAdapters.qk (Node is a pinned tool for JavaScript dependencies, not the application runtime; install --packs selects the archive for the release target)
 src/platform/update-channel/vendoredPython.ts -> mercury/platform/update-channel/vendoredPython.qk (CPython 3.14.10, six platform archives, interpreter and standard library, with component licences)
-src/platform/update-channel/verifyArtifactStandalone.ts -> not needed: it is the payload's verify-artifact.mjs run by node from the launcher; ours verifies with its own binary and the install health rows show the verdict
+src/platform/update-channel/verifyArtifactStandalone.ts -> mercury/platform/update-channel/verifyArtifactStandalone.qk (the launcher mode only, run by the binary itself at an interactive boot under the launcher's own conditions; the standalone --dir and --json report is the health rows)
 src/platform/environment/knownAgentClis.ts -> mercury/platform/environment/knownAgentClis.qk
 src/platform/native/file-index/index.ts -> mercury/platform/native/file-index/fileIndex.qk (loaded whole in the job that lists the files, so no async half-load)
 src/platform/environment/user.ts -> not needed: its one reader of the git email, the composer's example files, is not needed (screen.txt), and its other callers only clear its cache

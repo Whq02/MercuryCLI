@@ -191,6 +191,10 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
         if (json.stringify(input) != part.text) block.set("inputText", part.text)
         if (part.searchItem != null) block.set("searchItem", part.searchItem)
         if (part.callNamespace != null) block.set("callNamespace", part.callNamespace)
+        if (part.providerText != null && part.providerBinding != null) {
+          block.set("providerText", part.providerText)
+          block.set("providerBinding", part.providerBinding)
+        }
         content.push(value(block))
         ids.push(part.id)
         bindings.push("")
@@ -227,7 +231,7 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
   }
   const gauge = turn.contextGauge
   if (gauge != null) {
-    extra.set("contextGauge", gauge)
+    extra.set("contextGauge", wirecore.parse(json.stringify(gauge)))
   }
   if (turn.apiError == true) {
     extra.set("isApiErrorMessage", true)
@@ -612,7 +616,7 @@ function partsOf(row: Map<string, json.Value>): dialog.Part[] {
       const text = entryCodec.string(b.get("inputText")) ?? (input == null ? "{}" : json.stringify(input))
       const searchItem = rowGraph.str(b.get("searchItem"))
       const callNamespace = rowGraph.str(b.get("callNamespace"))
-      parts.push({ kind: "call", id: rowGraph.str(b.get("id")), name: rowGraph.str(b.get("name")), text, searchItem: searchItem == "" ? null : searchItem, callNamespace: callNamespace == "" ? null : callNamespace })
+      parts.push({ kind: "call", id: rowGraph.str(b.get("id")), name: rowGraph.str(b.get("name")), text, searchItem: searchItem == "" ? null : searchItem, callNamespace: callNamespace == "" ? null : callNamespace, providerText: entryCodec.string(b.get("providerText")), providerBinding: entryCodec.string(b.get("providerBinding")) })
     } else if (kind == "tool_result") {
       const body = b.get("content")
       const images = pictures(body)
@@ -673,7 +677,8 @@ function reordered(rows: Map<string, json.Value>[]): Map<string, json.Value>[] {
   let rest: Map<string, json.Value>[] = []
   for (const row of rows) {
     if (anchor(row)) {
-      out = out.concat(attachments, rest)
+      for (const attachment of attachments) out.push(attachment)
+      for (const other of rest) out.push(other)
       out.push(row)
       attachments = []
       rest = []
@@ -777,15 +782,18 @@ function marked(parts: dialog.Part[], row: Map<string, json.Value>): dialog.Part
   return out
 }
 
-function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
+function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] uses clock {
   return appendRows([], "", rows)
 }
 
-function appendRows(given: dialog.Turn[], prior: string, rows: Map<string, json.Value>[]): dialog.Turn[] {
+function appendRows(given: dialog.Turn[], prior: string, rows: Map<string, json.Value>[]): dialog.Turn[] uses clock {
   let turns = given
   let lastId = prior
   let early: Map<string, dialog.HookRow[]> = new Map()
+  let walked = 0
   for (const row of reordered(rows)) {
+    walked += 1
+    if (walked % 1024 == 0) clock.sleep(0)
     const kind = rowGraph.typeOf(row)
     const callId = kind == "attachment" && rowGraph.str(wirecore.at(row.get("attachment"), "type")) == "hook" ? wirecore.text(row.get("attachment"), "callId") : ""
     if (callId != "") {
@@ -877,7 +885,7 @@ function appendRows(given: dialog.Turn[], prior: string, rows: Map<string, json.
         }
         const gauge = row.get("contextGauge")
         if (gauge != null) {
-          turn.contextGauge = gauge
+          turn.contextGauge = requestGauge.anchorOf(gauge)
         }
         const replyTo = row.get("inReplyTo")
         if (replyTo != null) {

@@ -1,0 +1,108 @@
+type VerbArg = { name: string, optional: bool }
+
+type Verb = { name: string, cls: "read" | "mutate" | "exec", args: VerbArg[], signature: string }
+
+type BridgeError = { code: string, message: string, hint: string }
+
+type BridgeResult = { ok: bool, result: json.Value, error: BridgeError | null }
+
+type Frame = { kind: "response" | "hello-reply" | "event" | "unknown", id: int, ok: bool, result: json.Value, error: BridgeError | null, event: string, data: json.Value }
+
+const PROTOCOL_VERSION = 1
+
+const DEFAULT_PORT = 6012
+
+const MAX_LINE_BYTES = 8388608
+
+const PYTHON_OUTPUT_CAP_BYTES = 32768
+
+const HEADLESS_RENDER_TIMEOUT_MS = 300000
+
+const PYTHON_RUN_NO_SANDBOX_SENTENCE = "python_run claims NO sandbox: the code runs inside Blender with full bpy authority \u{2014} it can modify or delete scene data and write files as you; the permission ask is the fence."
+
+const PYTHON_RUN_NO_PREEMPTION_SENTENCE = "python_run has NO preemption: bpy cannot abort a running script \u{2014} a runaway script blocks Blender until it finishes (the client times out; the server cannot cancel)."
+
+const VERBS: Verb[] = [
+  { name: "scene_info", cls: "read", args: [], signature: "" },
+  { name: "objects_list", cls: "read", args: [{ name: "sceneName", optional: true }, { name: "maxObjects", optional: true }], signature: "" },
+  { name: "blend_open", cls: "mutate", args: [{ name: "path", optional: false }], signature: "" },
+  { name: "render_state", cls: "read", args: [], signature: "" },
+  { name: "render_still", cls: "exec", args: [{ name: "outputPath", optional: false }, { name: "frame", optional: true }, { name: "show", optional: true }], signature: "" },
+  { name: "report_tail", cls: "read", args: [{ name: "limit", optional: true }, { name: "severity", optional: true }], signature: "" },
+  { name: "python_run", cls: "exec", args: [{ name: "source", optional: false }, { name: "script", optional: false }, { name: "argv", optional: true }, { name: "show", optional: true }], signature: "python_run(source | script, argv?, show?)" },
+]
+
+function verb(op: string): Verb | null {
+  return VERBS.find(v => v.name == op)
+}
+
+function verbNames(): string[] {
+  return VERBS.map(v => v.name)
+}
+
+function quoted(text: string): string {
+  return json.stringify({ kind: "string", string: text })
+}
+
+function helloFrame(token: string): string {
+  return `{"op":"hello","token":${quoted(token)},"role":"client","version":${PROTOCOL_VERSION}}\n`
+}
+
+function requestFrame(id: int, op: string, args: Map<string, json.Value> | null): string {
+  const given = args != null && args.size > 0 ? `,"args":${json.stringify({ kind: "map", map: args })}` : ""
+  return `{"id":${id},"op":${quoted(op)}${given}}\n`
+}
+
+function errorOf(value: json.Value): BridgeError | null {
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  return { code: wirecore.text(value, "code"), message: wirecore.text(value, "message"), hint: wirecore.text(value, "hint") }
+}
+
+function parseFrame(line: string): Frame {
+  const unknown: Frame = { kind: "unknown", id: 0, ok: false, result: null, error: null, event: "", data: null }
+  const frame = json.parse(line) catch {
+    return unknown
+  }
+  if (frame == null || frame.kind != "map") {
+    return unknown
+  }
+  const ok = wirecore.at(frame, "ok")
+  const id = wirecore.at(frame, "id")
+  const error = errorOf(wirecore.at(frame, "error"))
+  if (id != null && id.kind == "int" && ok != null && ok.kind == "bool") {
+    return { ...unknown, kind: "response", id: id.int, ok: ok.bool, result: wirecore.at(frame, "result"), error }
+  }
+  const event = wirecore.at(frame, "event")
+  if (event != null && event.kind == "string") {
+    return { ...unknown, kind: "event", event: event.string, data: wirecore.at(frame, "data") }
+  }
+  if (ok != null && ok.kind == "bool") {
+    return { ...unknown, kind: "hello-reply", ok: ok.bool, result: wirecore.at(frame, "result"), error }
+  }
+  return unknown
+}
+
+function failed(code: string, message: string, hint: string): BridgeResult {
+  return { ok: false, result: null, error: { code, message, hint } }
+}
+
+function formatResult(result: json.Value): string {
+  if (result != null && result.kind == "string") {
+    return result.string
+  }
+  return json.stringify(result, 2)
+}
+
+function summarizeArgs(args: Map<string, json.Value> | null, cap: int): string {
+  if (args == null || args.size == 0) {
+    return ""
+  }
+  let parts: string[] = []
+  for (const [key, value] of args) {
+    parts.push(`${key}=${value != null && value.kind == "string" ? value.string : json.stringify(value)}`)
+  }
+  const text = parts.join(" ")
+  return text.length > cap ? `${text.slice(0, cap - 1)}\u{2026}` : text
+}

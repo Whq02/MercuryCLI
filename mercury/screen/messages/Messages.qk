@@ -726,14 +726,14 @@ function foldShellNotices(list: Row[]): Row[] {
     let run: noticeRows.TaskNotice[] = []
     while (end < list.length) {
       const next = list[end]
-      if (next.kind != "task" || !noticeRows.isShellNotice(next.block)) {
+      if (next.kind != "task" || !noticeRows.isShellNotice(next.block) || row.kind != "task" || (next.held == true) != (row.held == true)) {
         break
       }
       run.push(next.block)
       end += 1
     }
     if (run.length > 1 && row.kind == "task") {
-      out.push({ ...row, block: noticeRows.foldedBlock(run) })
+      out.push({ ...row, block: noticeRows.foldedBlock(run, row.held == true) })
       i = end
     } else {
       out.push(row)

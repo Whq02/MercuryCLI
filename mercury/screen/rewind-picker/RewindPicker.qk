@@ -56,15 +56,31 @@ function selectableUserMessagesFilter(turn: dialog.Turn): bool {
   return !COMPLETE_TAG_MARKERS.some(marker => text.includes(marker)) && !text.includes(CREWMATE_PREFIX)
 }
 
-function start(history: dialog.Turn[], checkpoints: connectorTypes.CheckpointFactsV1, mutating: string[]): State {
+function selectableOf(history: dialog.Turn[]): int[] {
   let selectable: int[] = []
   for (let i = 0; i < history.length; i += 1) {
     if (selectableUserMessagesFilter(history[i])) {
       selectable.push(i)
     }
   }
+  return selectable
+}
+
+function start(history: dialog.Turn[], checkpoints: connectorTypes.CheckpointFactsV1, mutating: string[]): State {
+  const selectable = selectableOf(history)
   const entries = selectable.length + (checkpoints.undo != null ? 1 : 0) + 1
   return { history, selectable, checkpoints, mutating, phase: "pick", feedback: SelectInputOption.field(""), index: max(0, entries - 1), focused: 0, optionTop: 0, busy: false, error: null, storeStats: null }
+}
+
+function withHistory(s: State, history: dialog.Turn[]): State | null {
+  if (s.busy || history.length == s.history.length && history.every((turn, i) => idOf(turn) == idOf(s.history[i]))) {
+    return s
+  }
+  const next = { ...s, history, selectable: selectableOf(history) }
+  if (next.phase == "pick") {
+    return { ...next, index: min(next.index, entryCount(next) - 1) }
+  }
+  return chosen(next) == null ? null : next
 }
 
 function historyOn(s: State): bool {

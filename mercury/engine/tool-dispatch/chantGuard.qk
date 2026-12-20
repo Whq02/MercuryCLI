@@ -198,6 +198,10 @@ function trimChantedReplyParts(parts: dialog.Part[], detection: ChantDetection):
   let kept: dialog.Part[] = []
   for (const part of parts) {
     const channelled = (detection.channel == "text" && part.kind == "text") || (detection.channel == "thinking" && part.kind == "thinking")
+    if (part.kind == "call") {
+      kept.push({ ...part, providerText: null, providerBinding: null })
+      continue
+    }
     if (!channelled || (part.kind != "text" && part.kind != "thinking")) {
       kept.push(part)
       continue

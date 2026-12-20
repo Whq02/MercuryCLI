@@ -65,6 +65,22 @@ function readLinuxMemAvailableBytes(): int | null uses files {
   }
 }
 
+type PhysicalMemory = { totalBytes: int, availableBytes: int }
+
+door function windowsMemory(): PhysicalMemory uses shell {
+  const unknown: PhysicalMemory = { totalBytes: 0, availableBytes: 0 }
+  const status = system.memory(64)
+  if (status == 0) return unknown
+  try {
+    system.setWord(status, 4, 64)
+    const read = windowsJobs.kernel("GlobalMemoryStatusEx", "p>i", [status]) catch { return unknown }
+    if (read == 0) return unknown
+    return { totalBytes: system.word(status + 8, 8), availableBytes: system.word(status + 16, 8) }
+  } finally {
+    system.release(status)
+  }
+}
+
 function freemem(): int uses files, shell {
   const system = files.system()
   if (system == "macos") {
@@ -76,8 +92,7 @@ function freemem(): int uses files, shell {
   if (system == "linux") {
     return readLinuxMemAvailableBytes() ?? 0
   }
-  const kib = int((runProbeOutput("powershell.exe -NoProfile -NonInteractive -Command \"(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory\"") ?? "").trim())
-  return kib == null ? 0 : kib * 1024
+  return windowsMemory().availableBytes
 }
 
 function totalmem(): int uses files, shell {
@@ -93,7 +108,7 @@ function totalmem(): int uses files, shell {
       return 0
     }
   }
-  return int((runProbeOutput("powershell.exe -NoProfile -NonInteractive -Command \"(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory\"") ?? "").trim()) ?? 0
+  return windowsMemory().totalBytes
 }
 
 function readAvailableRamBytes(): int uses files, shell {

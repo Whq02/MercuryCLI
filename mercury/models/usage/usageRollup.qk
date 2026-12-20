@@ -91,19 +91,14 @@ function countedRowOf(entry: Map<string, json.Value>, seq: int): CountedRow | nu
   return row
 }
 
-function scanned(path: string): Scanned uses files {
+function scanned(path: string): Scanned uses files, clock {
   const there = catch files.stat(path)
   if (!there.ok) {
     return { rows: [], read: false }
   }
-  const head = historyParts.historyHead(path)
-  const text = historyParts.historyRange(head, 0, head.before + head.end - head.start)
   let byUuid: Map<string, CountedRow> = new Map()
   let seq = 0
-  for (const line of text.split("\n")) {
-    if (line == "") {
-      continue
-    }
+  historyParts.allHistoryLines(path, line => {
     for (const entry of transcriptDecode.decodeTranscriptBuffer(line).entries) {
       seq += 1
       if (entryCodec.str(entry.get("type")) != "assistant") {
@@ -116,6 +111,9 @@ function scanned(path: string): Scanned uses files {
         byUuid.set(row.uuid, row)
       }
     }
+    return false
+  }) catch {
+    return { rows: [], read: false }
   }
   let byResponse: Map<string, CountedRow> = new Map()
   for (const row of byUuid.values()) {
@@ -139,8 +137,8 @@ function foldUsage(record: processState.ModelUsage, usage: modelCost.UsageLike, 
   }
 }
 
-function foldResponse(mut rollup: TranscriptUsageRollup, row: CountedRow) uses files, shell, screen, clock, random, secrets {
-  const priced = catch sessionCost.billedPrice(row.credential, row.model, row.usage, row.stated)
+function foldResponse(mut rollup: TranscriptUsageRollup, row: CountedRow, current: modelOverrides.Snapshot | null) uses files, shell, screen, clock, random, secrets {
+  const priced = catch sessionCost.billedPrice(row.credential, row.model, row.usage, row.stated, current)
   const cost = priced.ok ? priced.value.costUSD : 0.0
   const unpriced = !priced.ok || priced.value.basis == "unpriced"
   rollup.modelUsage.set(row.model, foldUsage(rollup.modelUsage.get(row.model) ?? processState.noUsage(), row.usage, cost))
@@ -193,8 +191,14 @@ function rollupTranscriptUsage(mut rollup: TranscriptUsageRollup, path: string):
     return false
   }
   rollup.files += 1
+  if (scan.rows.length == 0) return true
+  const read = catch modelOverrides.snapshot()
+  const current: modelOverrides.Snapshot | null = read.ok ? read.value : null
+  let priced = 0
   for (const row of scan.rows) {
-    foldResponse(rollup, row)
+    priced += 1
+    if (priced % 256 == 0) clock.sleep(0)
+    foldResponse(rollup, row, current)
   }
   return true
 }

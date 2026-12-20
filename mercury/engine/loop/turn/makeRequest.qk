@@ -1,4 +1,4 @@
-type Pending = { signal: overflowSignal.OverflowSignal, rung: string }
+type Pending = { signal: overflowSignal.OverflowSignal, rung: string, detail?: string }
 
 type Turning = {
   tracking: autoFold.AutoFoldTrackingState | null,
@@ -193,7 +193,7 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
       const decision = overflowRecovery.decideOverflowRecovery(session.fold.episode, overflowRecovery.overflowGapFor(forced), pruneSaving(request.history, seat, now), true, { available: false, why: "fold-failed", detail: null })
       if (decision.kind == "recover" && decision.rung == "prune") {
         session.fold.episode = { pruned: true, folded: true }
-        session.fold.pending = { signal: forced, rung: "prune" }
+        session.fold.pending = { signal: forced, rung: "prune", detail: pending?.detail }
         return "again"
       }
     }
@@ -201,6 +201,7 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
     if (forced.source == "estimate" && refusal != foldLimits.ERROR_MESSAGE_USER_ABORT && autoFoldWindow.chosenBelowModel(seated) && actual != null && actual < autoFoldWindow.getModelBlockingLimit(seated)) {
       windowHold.holdAt(seat, seated, actual)
     } else {
+      if (seat == "" && forced.source == "provider" && pending?.detail != null) { runnerPorts.refusedForLength(pending?.detail ?? "") }
       crew.failed(session.crew, overflowRecovery.overflowRefusalText(forced, "fold-failed", refusal, nonInteractive, seated))
       return "end"
     }
@@ -272,21 +273,23 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
 
 function overflowed(target: route.Target, request: dialog.Request, mut session: chat.Session, fault: dialog.Fault): Decision uses files, shell, screen, clock {
   const seat = request.seat ?? ""
-  const found = overflowSignal.classifyOverflowFault({ family: target.family, status: fault.status ?? null, code: fault.kind == "context_length" ? "context_length_exceeded" : "", message: fault.message, measured: null })
+  const found = overflowSignal.providerFault(target.family, fault, null)
   if (found == null) {
     return "go"
   }
   const seated = autoFoldWindow.seated(request.model)
   const signal = measureOverflow(found, request.history, seated)
+  const detail = "Error: " + (fault.wire ?? fault.said ?? fault.message)
   const decision = overflowRecovery.decideOverflowRecovery(session.fold.episode, overflowRecovery.overflowGapFor(signal), pruneSaving(request.history, seat, clock.now()), true, overflowRecovery.foldAvailability(session.fold.tracking, "", null, overflowRecovery.splitCarriedOperatorTail(request.history).hasHistory, flagRegistry.flagEnabled("MERCURY_COMPACT")))
   if (decision.kind == "recover") {
     if (decision.rung == "fold") {
       notice(seat, overflowRecovery.overflowRecoveryNotice(signal, "fold", null), request.history.length)
     }
     session.fold.episode = { pruned: session.fold.episode.pruned || decision.rung == "prune", folded: session.fold.episode.folded || decision.rung == "fold" }
-    session.fold.pending = { signal, rung: decision.rung }
+    session.fold.pending = { signal, rung: decision.rung, detail }
     return "again"
   }
+  if (seat == "") { runnerPorts.refusedForLength(detail) }
   crew.failed(session.crew, overflowRecovery.overflowRefusalText(signal, decision.why, decision.detail, !chat.screened(), seated))
   return "end"
 }

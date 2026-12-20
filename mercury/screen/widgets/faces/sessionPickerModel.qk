@@ -44,7 +44,7 @@ function resumableNewestFirst(all: transcriptEntries.SessionListing[], currentSe
   return transcriptEntries.sortSessionListings(listedSessions.listedSessionsOf(all, currentSessionId))
 }
 
-function projectSessionPickerRows(logs: transcriptEntries.SessionListing[], scope: SessionScope, projectDir: string, boardHomed: string[], filterDir: string | null, nowMs: int): Projected uses files, shell {
+function projectSessionPickerRows(logs: transcriptEntries.SessionListing[], scope: SessionScope, projectDir: string, boardHomed: string[], filterDir: string | null, nowMs: int): Projected uses files, shell, clock {
   const titles = workerTitlesBySession()
   const operatorLogs = logs.filter(l => !boardHomed.includes(sessionListings.sessionIdOfListing(l) ?? ""))
   let inProject = operatorLogs

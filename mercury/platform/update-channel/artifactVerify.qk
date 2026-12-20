@@ -102,6 +102,9 @@ function artifactSignatureCheck(provenance: installProvenance.InstallProvenanceV
   if (provenance.kind == "development") {
     return { status: "info", evidence: "development build \u{2014} signatures are produced at packaging time (./build ready); there is no release payload here to verify" }
   }
+  if (provenance.kind == "standalone") {
+    return { status: "info", evidence: "standalone executable — no release payload manifest to verify a signature against" }
+  }
   if (provenance.kind == "unknown") {
     return { status: "info", evidence: "installation shape unrecognized \u{2014} no release payload manifest to verify a signature against" }
   }

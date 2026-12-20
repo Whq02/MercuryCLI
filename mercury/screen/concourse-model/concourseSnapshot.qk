@@ -226,7 +226,7 @@ function readDraftFile(): DraftFile uses files, shell {
   return { draft, draftCaret, parkedCleared: parkedCleared.slice(max(0, parkedCleared.length - PARKED_CLEARED_CAP)), sessionSeenAt }
 }
 
-function hostedLastUsedAt(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int): int | null uses files, shell {
+function hostedLastUsedAt(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int): int | null uses files, shell, clock {
   let latest = 0
   const activity = rec.activity
   for (const t of [rec.lastDeliveryAt, rec.lastTurnSettledAt, activity == null ? null : activity.lastTurnAt]) {
@@ -250,7 +250,7 @@ function hostedLastUsedAt(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: i
   return sessionIndex.readSessionLastUsedMsCachedSync(path, mtimeMs, st.size, header.fullText, nowMs) ?? mtimeMs
 }
 
-function recordRowOf(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int, seenAt: Map<string, int>, needsYouSessions: string[], mut live: Liveness): contracts.ConcourseRowV1 uses files, shell {
+function recordRowOf(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int, seenAt: Map<string, int>, needsYouSessions: string[], mut live: Liveness): contracts.ConcourseRowV1 uses files, shell, clock {
   const alive = workerIdentity.workerPidAlive(rec, true)
   live.alive.set(rec.sessionId, alive)
   const state: contracts.Lifecycle = recordState.concourseRecordState(rec, { needsYou: needsYouSessions.includes(rec.sessionId), alive })
@@ -301,7 +301,7 @@ function olderChatsRow(projectDir: string, projectLabel: string, older: int): co
   return { sessionId: `${OLDER_CHATS_ROW_PREFIX}${projectDir}`, title: `${older} older chat${older == 1 ? "" : "s"} \u{b7} \u{21b5} to browse`, state: "parked", projectLabel, ownerLabel: null, ageLabel: null }
 }
 
-function parkedBoardRows(projectDir: string, liveSessionIds: string[], cleared: string[], nowMs: int, excludeSessionId: string, mut notices: string[]): contracts.ConcourseRowV1[] uses files, shell {
+function parkedBoardRows(projectDir: string, liveSessionIds: string[], cleared: string[], nowMs: int, excludeSessionId: string, mut notices: string[]): contracts.ConcourseRowV1[] uses files, shell, clock {
   let rows: contracts.ConcourseRowV1[] = []
   const projectLabel = olderChats.sanitizeLabel(bootCardFacts.projectDisplayName(projectDir))
   const listed = bootCardFacts.parkedSessionsOf(projectDir, excludeSessionId, bootCardFacts.PARKED_CAP + liveSessionIds.length + cleared.length + PARKED_SCAN_SLACK, bootCardFacts.PARKED_WEEK_MS, nowMs)
@@ -338,7 +338,7 @@ function byBucket(rows: contracts.ConcourseRowV1[], bucket: contracts.Lifecycle)
   return rows.filter(r => r.state == bucket)
 }
 
-function boardGroupsOf(mut rows: contracts.ConcourseRowV1[], allRows: contracts.ConcourseRowV1[], project: bootCardFacts.ProjectIdentity, live: Liveness, nowMs: int, system: string, mut elsewhere: contracts.ConcourseElsewhereV1[]): contracts.GroupV1[] uses files, shell {
+function boardGroupsOf(mut rows: contracts.ConcourseRowV1[], allRows: contracts.ConcourseRowV1[], project: bootCardFacts.ProjectIdentity, live: Liveness, nowMs: int, system: string, mut elsewhere: contracts.ConcourseElsewhereV1[]): contracts.GroupV1[] uses files, shell, clock {
   let groups: contracts.GroupV1[] = []
   for (const [id, state, label] of [["attached", "attached", "with you"], ["needs-you", "needs-you", "needs you"], ["ready-to-review", "ready-to-review", "ready to review"], ["working", "working", "working"], ["starting", "starting", "starting"], ["queued", "queued", "queued"], ["paused", "paused", "paused"], ["stopped", "stopped", "stopped"]]) {
     const bucket = rows.filter(r => r.state == state)
@@ -370,7 +370,7 @@ function holdsSeat(r: contracts.ConcourseRowV1, live: Liveness): bool {
   return liveState && (r.state == "attached" || r.state == "starting" || live.alive.get(r.sessionId) == true)
 }
 
-function needsYouRowOf(o: obligations.ObligationV1, allRecords: concourseRecord.ConcourseWorkerRecordV1[], project: bootCardFacts.ProjectIdentity, nowMs: int, projectLabel: string): contracts.NeedsYouRowV1 uses files, shell {
+function needsYouRowOf(o: obligations.ObligationV1, allRecords: concourseRecord.ConcourseWorkerRecordV1[], project: bootCardFacts.ProjectIdentity, nowMs: int, projectLabel: string): contracts.NeedsYouRowV1 uses files, shell, clock {
   const rec = allRecords.find(r => r.sessionId == o.sessionId)
   let home: string | null = null
   if (rec != null && !bootCardFacts.inProject(project, rec.workspaceId, nowMs)) {
@@ -394,7 +394,7 @@ function needsYouRowOf(o: obligations.ObligationV1, allRecords: concourseRecord.
   }
 }
 
-function heldDispatchRows(project: bootCardFacts.ProjectIdentity, allRecords: concourseRecord.ConcourseWorkerRecordV1[], nowMs: int, mut live: Liveness): contracts.ConcourseRowV1[] uses files, shell {
+function heldDispatchRows(project: bootCardFacts.ProjectIdentity, allRecords: concourseRecord.ConcourseWorkerRecordV1[], nowMs: int, mut live: Liveness): contracts.ConcourseRowV1[] uses files, shell, clock {
   let out: contracts.ConcourseRowV1[] = []
   for (const d of concourseDispatch.readConcourseDispatches().values()) {
     const workspace = d.workspaceId
@@ -567,7 +567,7 @@ function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zo
   }
 }
 
-function markDraftMap(field: string, sessionId: string, now: int, cap: int) uses files, shell {
+function markDraftMap(field: string, sessionId: string, now: int, cap: int) uses files, shell, clock {
   const path = draftPath()
   if (path == null) {
     return
@@ -592,14 +592,14 @@ function markDraftMap(field: string, sessionId: string, now: int, cap: int) uses
   }
   raw.set(field, entryCodec.value(kept))
   raw.set("updatedAtMs", now)
-  files.write(path, json.stringify(entryCodec.value(raw)))
+  diskFlush.write(path, json.stringify(entryCodec.value(raw)))
 }
 
-function markParkedCleared(sessionId: string, now: int) uses files, shell {
+function markParkedCleared(sessionId: string, now: int) uses files, shell, clock {
   markDraftMap("parkedCleared", sessionId, now, PARKED_CLEARED_CAP)
 }
 
-function markSessionSeen(sessionId: string, now: int) uses files, shell {
+function markSessionSeen(sessionId: string, now: int) uses files, shell, clock {
   markDraftMap("sessionSeenAt", sessionId, now, PARKED_CLEARED_CAP)
 }
 

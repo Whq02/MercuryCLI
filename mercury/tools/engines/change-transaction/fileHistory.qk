@@ -103,7 +103,7 @@ function hinted(version: int, name: string | null, now: int, stats: files.Stat |
   return { backupFileName: name, version, backupTime: now, sourceSize: stats.size, sourceMtimeMs: stats.modified / 1000000 }
 }
 
-function createBackup(filePath: string, version: int, now: int): FileHistoryBackup uses files, shell, random {
+function createBackup(filePath: string, version: int, now: int): FileHistoryBackup uses files, shell, random, clock {
   const stats = statOf(filePath)
   if (stats == null) {
     return { backupFileName: null, version, backupTime: now, sourceSize: null, sourceMtimeMs: null }
@@ -112,7 +112,7 @@ function createBackup(filePath: string, version: int, now: int): FileHistoryBack
   try {
     const bytes = files.read(filePath)
     tools.parents(backupDirectory(processState.getSessionId()))
-    files.write(backupPath(name), bytes)
+    diskFlush.write(backupPath(name), bytes)
   } catch (e: files.NotFound | files.Denied) {
     return { backupFileName: null, version, backupTime: now, sourceSize: null, sourceMtimeMs: null }
   }
@@ -128,35 +128,34 @@ function readOrNull(path: string): string | null uses files {
 }
 
 function fileHistoryTrackEdit(filePath: string, messageId: string) uses files, shell, clock, random {
-  if (!fileHistoryEnabled()) {
-    return
-  }
+  fileHistoryTrackEdits([filePath], messageId)
+}
+
+function fileHistoryTrackEdits(paths: string[], messageId: string) uses files, shell, clock, random {
+  if (!fileHistoryEnabled()) return
   const state = fileHistoryState()
-  if (state.snapshots.length == 0) {
-    return
+  const head = state.snapshots.at(-1)
+  if (head == null) return
+  let added: Map<string, FileHistoryBackup> = new Map()
+  for (const filePath of paths) {
+    const key = toTrackingKey(filePath)
+    if (head.trackedFileBackups.has(key) || added.has(key)) continue
+    added.set(key, createBackup(filePath, 1, clock.now()))
   }
-  const key = toTrackingKey(filePath)
-  if (state.snapshots[state.snapshots.length - 1].trackedFileBackups.has(key)) {
-    return
+  if (added.size == 0) return
+  const next = fileHistoryState()
+  const current = next.snapshots.at(-1)
+  if (current == null || current.messageId != head.messageId) return
+  let backups = current.trackedFileBackups
+  let tracked = next.trackedFiles
+  for (const [key, backup] of added) {
+    if (backups.has(key)) continue
+    backups.set(key, backup)
+    if (!tracked.includes(key)) tracked.push(key)
   }
-  const backup = createBackup(filePath, 1, clock.now())
-  let next = fileHistoryState()
-  if (next.snapshots.length == 0) {
-    return
-  }
-  let latest = next.snapshots[next.snapshots.length - 1]
-  if (latest.trackedFileBackups.has(key)) {
-    return
-  }
-  let backups = latest.trackedFileBackups
-  backups.set(key, backup)
-  latest = { ...latest, trackedFileBackups: backups }
+  const latest = { ...current, trackedFileBackups: backups }
   let snapshots = next.snapshots.slice(0, next.snapshots.length - 1)
   snapshots.push(latest)
-  let tracked = next.trackedFiles
-  if (!tracked.includes(key)) {
-    tracked.push(key)
-  }
   putFileHistoryState({ ...next, snapshots, trackedFiles: tracked })
   transcriptsWriter.recordFileHistorySnapshot(messageId, snapshotValue(latest), true)
 }
@@ -347,6 +346,23 @@ function driftedSinceLastTouch(seat: string, filePath: string, current: string) 
   return true
 }
 
+type RestorePair = { path: string, current: string | null, planned: string | null, error: string }
+
+function readPair(path: string, store: string, target: FileHistoryBackup | null): RestorePair uses files {
+  if (target == null) return { path, current: null, planned: null, error: "" }
+  let current: string | null = null
+  try {
+    current = files.read(path)
+  } catch (e: files.NotFound) {
+    current = null
+  } catch (e: files.Denied) {
+    return { path, current: null, planned: null, error: `EACCES: permission denied, open '${e.path}'` }
+  }
+  const name = target.backupFileName
+  const planned = name == null ? null : readOrNull(`${store}/${name}`)
+  return { path, current, planned, error: "" }
+}
+
 function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreResult uses files, shell, clock, random fails RestoreThrew {
   const state = fileHistoryState()
   let backupsOf: Map<string, FileHistoryBackup> | null = null
@@ -379,57 +395,62 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
   } else {
     keys = state.trackedFiles
   }
+  const store = backupDirectory(processState.getSessionId())
   let targets: changeSetCommit.CommitTarget[] = []
   let changed: string[] = []
   let drifted: string[] = []
   let missing: string[] = []
   let insertions = 0
   let deletions = 0
-  for (const key of keys) {
-    const filePath = maybeExpandFilePath(key)
-    const target = resolveTargetBackup(state, backupsOf, key)
-    if (target == null) {
-      missing.push(key)
-      continue
+  for (let start = 0; start < keys.length; start += changeSetContracts.CHANGESET_MAX_FILES) {
+    const end = min(start + changeSetContracts.CHANGESET_MAX_FILES, keys.length)
+    let batch: Job<RestorePair>[] = []
+    let wanted: (FileHistoryBackup | null)[] = []
+    for (let i = start; i < end; i += 1) {
+      const target = resolveTargetBackup(state, backupsOf, keys[i])
+      wanted.push(target)
+      batch.push(spawn readPair(maybeExpandFilePath(keys[i]), store, target))
     }
-    let current: string | null = null
-    try {
-      current = files.read(filePath)
-    } catch (e: files.NotFound) {
-      current = null
-    } catch (e: files.Denied) {
-      return restoreRefused("restore-failed", [key], `${key}: EACCES: permission denied, open '${e.path}' \u{2014} nothing was restored`)
-    }
-    if (opts.undo && undo != null && (undo.restoredDigests.get(key) ?? "") != (current == null ? "" : hash.sha256Hex(current))) {
-      drifted.push(key)
-      continue
-    }
-    let planned: string | null = null
-    const name = target.backupFileName
-    if (name != null) {
-      planned = readOrNull(backupPath(name))
-      if (planned == null || (target.sourceSize != null && target.sourceSize != planned.length)) {
+    for (let i = 0; i < batch.length; i += 1) {
+      const key = keys[start + i]
+      const pair = await batch[i] catch (e: Fault) {
+        return restoreRefused("restore-failed", [key], `${key}: ${e.what} at ${e.at} — nothing was restored`)
+      }
+      if (pair.error != "") return restoreRefused("restore-failed", [key], `${key}: ${pair.error} — nothing was restored`)
+      const target = wanted[i]
+      if (target == null) {
         missing.push(key)
         continue
       }
+      const filePath = pair.path
+      const current = pair.current
+      const planned = pair.planned
+      if (opts.undo && undo != null && (undo.restoredDigests.get(key) ?? "") != (current == null ? "" : hash.sha256Hex(current))) {
+        drifted.push(key)
+        continue
+      }
+      if (target.backupFileName != null && (planned == null || (target.sourceSize != null && target.sourceSize != planned.length))) {
+        missing.push(key)
+        continue
+      }
+      if (current == null && planned == null) {
+        continue
+      }
+      if (current != null && planned != null && current == planned) {
+        continue
+      }
+      if (current != null && driftedSinceLastTouch(opts.seat, filePath, current)) {
+        drifted.push(key)
+        continue
+      }
+      const originalBytes = current ?? ""
+      const plannedBytes = planned ?? ""
+      if (!opts.dryRun) targets.push({ canonicalPath: filePath, originalDigest: hash.sha256Hex(originalBytes), plannedDigest: hash.sha256Hex(plannedBytes), originalBytes, plannedBytes, kind: current == null ? "create" : planned == null ? "delete" : "write" })
+      changed.push(key)
+      const counts = lineDiffCounts(key, originalBytes, plannedBytes)
+      insertions += counts[0]
+      deletions += counts[1]
     }
-    if (current == null && planned == null) {
-      continue
-    }
-    if (current != null && planned != null && current == planned) {
-      continue
-    }
-    if (current != null && driftedSinceLastTouch(opts.seat, filePath, current)) {
-      drifted.push(key)
-      continue
-    }
-    const originalBytes = current ?? ""
-    const plannedBytes = planned ?? ""
-    targets.push({ canonicalPath: filePath, originalDigest: hash.sha256Hex(originalBytes), plannedDigest: hash.sha256Hex(plannedBytes), originalBytes, plannedBytes, kind: current == null ? "create" : planned == null ? "delete" : "write" })
-    changed.push(key)
-    const counts = lineDiffCounts(key, originalBytes, plannedBytes)
-    insertions += counts[0]
-    deletions += counts[1]
   }
   if (drifted.length > 0) {
     return restoreRefused("drift", drifted, `${listPaths(drifted)} changed outside this session since its last edit — nothing was restored; reconcile it, then /rewind again`)
@@ -446,26 +467,30 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
     let saved: Map<string, FileHistoryBackup> = new Map()
     let digests: Map<string, string | null> = new Map()
     const now = clock.now()
+    let prepared = false
     for (let i = 0; i < targets.length; i += 1) {
       const t = targets[i]
       let name: string | null = null
       if (t.kind != "create") {
         name = `${backupFileName(t.canonicalPath, 0)}-${undoId}`
-        try {
-          tools.parents(backupDirectory(processState.getSessionId()))
-        } catch (e: files.NotFound) {
-          fail RestoreThrew { message: `ENOENT: no such file or directory, mkdir '${e.path}'` }
-        } catch (e: files.Denied) {
-          fail RestoreThrew { message: `EACCES: permission denied, mkdir '${e.path}'` }
+        if (!prepared) {
+          try {
+            tools.parents(store)
+            prepared = true
+          } catch (e: files.NotFound) {
+            fail RestoreThrew { message: `ENOENT: no such file or directory, mkdir '${e.path}'` }
+          } catch (e: files.Denied) {
+            fail RestoreThrew { message: `EACCES: permission denied, mkdir '${e.path}'` }
+          }
         }
         try {
-          files.write(backupPath(name), t.originalBytes)
+          diskFlush.write(`${store}/${name}`, t.originalBytes)
         } catch (e: files.NotFound) {
           fail RestoreThrew { message: `ENOENT: no such file or directory, open '${e.path}'` }
         } catch (e: files.Denied) {
           fail RestoreThrew { message: `EACCES: permission denied, open '${e.path}'` }
         }
-        if (readOrNull(backupPath(name)) != t.originalBytes) {
+        if (readOrNull(`${store}/${name}`) != t.originalBytes) {
           return restoreRefused("restore-failed", [changed[i]], "the pre-rewind snapshot could not be verified — nothing was restored")
         }
       }

@@ -7,7 +7,8 @@ const CALLED = -2
 const RETURNED = -3
 
 type Flow = {
-  sources: Map<int, int[]>,
+  sources: Map<int, int>,
+  incoming: int[][],
   out: int[],
   owners: Map<int, int>,
   terminal: Map<int, int>,
@@ -30,10 +31,10 @@ function carries(mut flow: Flow, to: int, from: int) {
   }
   const known = flow.sources.get(to)
   if (known == null) {
-    flow.sources.set(to, [from])
+    flow.sources.set(to, flow.incoming.length)
+    flow.incoming.push([from])
   } else {
-    known.push(from)
-    flow.sources.set(to, known)
+    flow.incoming[known].push(from)
   }
 }
 
@@ -144,7 +145,7 @@ function frames(mut t: schema.Tree, b: schema.Table) {
   if (!t.sharing || t.arrows.length == 0) {
     return
   }
-  let flow: Flow = { sources: new Map(), out: [], owners: new Map(), terminal: new Map(), region: new Map(), used: new Map(), madeAt: new Map(), blocks: new Map(), carriers: new Map(), arguments: new Map(), lent: new Map() }
+  let flow: Flow = { sources: new Map(), incoming: [], out: [], owners: new Map(), terminal: new Map(), region: new Map(), used: new Map(), madeAt: new Map(), blocks: new Map(), carriers: new Map(), arguments: new Map(), lent: new Map() }
   for (const root of b.functions) {
     trace(t, flow, root, t.nodes[root].kids[3], LEAVES, root, root, root, false)
   }
@@ -178,7 +179,7 @@ function frames(mut t: schema.Tree, b: schema.Table) {
       far.set(value, true)
       const sources = flow.sources.get(value)
       if (sources != null) {
-        for (const from of sources) {
+        for (const from of flow.incoming[sources]) {
           flow.out.push(from)
         }
       }

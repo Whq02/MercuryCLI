@@ -9,6 +9,8 @@ type Stamp = { path: string, seen: string }
 
 let mergedCache: Parsed | null = null
 let mergedStamps: Stamp[] = []
+let watcherTrusted = false
+cache(32) let parsedFiles: Map<string, Parsed> = new Map()
 
 function homePin(): string | null uses shell {
   const pin = shell.env("QUICKSILVER_CONFIG_DIR") ?? ""
@@ -105,6 +107,10 @@ function readSettingsFileUncached(filePath: string): Parsed uses files, shell {
   } catch (e: Denied) {
     return { settings: null, errors: [validation.fault(filePath, "", `settings file unreadable: EACCES: permission denied, open '${filePath}'`)] }
   }
+  return settingsFromRead(filePath, raw)
+}
+
+function settingsFromRead(filePath: string, raw: string): Parsed uses files, shell {
   const approved = projectConsent.consentedText(filePath, raw)
   if (approved == null) {
     return { settings: null, errors: [] }
@@ -126,7 +132,28 @@ function settingsFromText(filePath: string, raw: string): Parsed uses files, she
 }
 
 function parseSettingsFile(filePath: string): Parsed uses files, shell {
-  return readSettingsFileUncached(filePath)
+  let raw = ""
+  try {
+    raw = files.read(filePath)
+  } catch (e: NotFound | Denied) {
+    return readSettingsFileUncached(filePath)
+  }
+  const key = `${filePath}\u{0}${hash.sha256Hex(raw)}`
+  const kept = parsedFile(key)
+  if (kept != null) {
+    return kept
+  }
+  const parsed = settingsFromRead(filePath, raw)
+  keepParsedFile(key, parsed)
+  return parsed
+}
+
+door function parsedFile(key: string): Parsed | null {
+  return parsedFiles.get(key)
+}
+
+door function keepParsedFile(key: string, parsed: Parsed) {
+  parsedFiles.set(key, parsed)
 }
 
 function settingsMerge(mut target: Map<string, json.Value>, source: Map<string, json.Value>) {
@@ -293,12 +320,25 @@ door function keepMerged(stamps: Stamp[], merged: Parsed) {
   mergedStamps = stamps
 }
 
+door function trustWatcher() {
+  watcherTrusted = true
+}
+
+door function trustedMerged(): Parsed | null {
+  return watcherTrusted ? mergedCache : null
+}
+
 door function resetSettingsCache() {
   mergedCache = null
   mergedStamps = []
+  parsedFiles = new Map()
 }
 
 function getSettingsWithErrors(): Parsed uses files, shell {
+  const trusted = trustedMerged()
+  if (trusted != null) {
+    return trusted
+  }
   const stamps = freshStamps()
   const cached = cachedMerged(stamps)
   if (cached != null) {

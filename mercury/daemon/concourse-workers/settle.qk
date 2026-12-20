@@ -169,7 +169,14 @@ function reconcileConcourseWorkers(rosterLiveShorts: string[]): ConcourseReconci
         }
         continue
       }
-      rec.crash = { at: now, reason: CRASHED_WORDS, respawning: false }
+      const ownTree = artifactIdentity.runningBuildTree()
+      const before = rec.buildTree
+      if (before != null && ownTree != null && before != ownTree) {
+        rec.crash = { at: now, reason: `ended around an update to ${ownTree} \u{2014} enter to resume, or x x releases it`, respawning: false }
+        rec.restartReason = "ended"
+      } else {
+        rec.crash = { at: now, reason: CRASHED_WORDS, respawning: false }
+      }
       workers.set(rec.runnerId, rec)
       receipt.settled.push(rec.runnerId)
     }

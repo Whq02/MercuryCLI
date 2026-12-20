@@ -8,7 +8,7 @@ type Applicability = { applies: bool, naText: string, refuseNote: string }
 
 type EngineFact = { detail: string, unavailable: bool }
 
-type EngineFacts = { system: EngineFact, brush: EngineFact }
+type EngineFacts = { setting: string, fact: EngineFact }
 
 type ConfigProviderRow = { id: string, label: string, valueText: string, credentialed: bool }
 
@@ -73,12 +73,12 @@ function thinkingRowApplicability(model: string, route: string): Applicability u
   return { applies: true, naText: "", refuseNote: "" }
 }
 
-function engineFact(setting: string): EngineFact uses files, shell {
+function engineFacts(setting: string): EngineFacts uses files, shell {
   const resolved = engineSession.resolveShellEngine(setting)
   if (resolved.engine == "brush") {
-    return { detail: ` \u{b7} brush ${resolved.version}`, unavailable: false }
+    return { setting, fact: { detail: ` \u{b7} brush ${resolved.version}`, unavailable: false } }
   }
-  return setting == "brush" ? { detail: " \u{b7} unavailable, system shell in use", unavailable: true } : { detail: "", unavailable: false }
+  return { setting, fact: setting == "brush" ? { detail: " \u{b7} unavailable, system shell in use", unavailable: true } : { detail: "", unavailable: false } }
 }
 
 function mainLoopPointerText(selector: string, model: string, route: string): string {

@@ -184,6 +184,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
   const patches = a.patches.length
   const sites = a.trace.sites.length
   const marks = a.trace.marks.length
+  const guards = a.trace.guards.length
   const rows = a.rows.length
   const steps = a.steps.length
   if (!body(a, p, target, codes, a.debug)) {
@@ -194,6 +195,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
     while (a.patches.length > patches) { a.patches.pop() }
     while (a.trace.sites.length > sites) { a.trace.sites.pop() }
     while (a.trace.marks.length > marks) { a.trace.marks.pop() }
+    while (a.trace.guards.length > guards) { a.trace.guards.pop() }
     while (a.rows.length > rows) { a.rows.pop() }
     while (a.steps.length > steps) { a.steps.pop() }
     for (let k = 0; k < p.labels; k += 1) { a.labels[assembly.local(a, k)] = -1 }
@@ -357,11 +359,14 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
         else if (s.homes[n] >= 0) { assign(a, s, s.homes[n]) }
         else { slot(a, 0xf9000000, operand(a, s, take(a, s, 0), 0), home(s, n)) }
       case opcode.ZERO:
-        if (i + 2 < p.ops.length && (p.ops[i + 1] & 127) == opcode.JUMP && (p.ops[i + 2] & 127) == opcode.LABEL && p.ops[i + 2] >> 32 == n) {
+        if (!a.trace.active && i + 2 < p.ops.length && (p.ops[i + 1] & 127) == opcode.JUMP && (p.ops[i + 2] & 127) == opcode.LABEL && p.ops[i + 2] >> 32 == n) {
           invert(a, s, s.to[p.ops[i + 1] >> 32])
           i += 1
         } else {
+          const patch = a.patches.length
+          const start = a.size
           branch(a, s, s.to[n])
+          if (a.trace.active) { relink.guard(a, i > 0 ? p.ops[i - 1] : 0, patch, i > 1 ? p.ops[i - 2] : 0, start) }
         }
       case opcode.DROP: drop(a, s)
       case opcode.DUP: dup(a, s)

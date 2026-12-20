@@ -13,6 +13,20 @@ function stripBOM(text: string): string {
   return text.startsWith("\u{feff}") ? text.slice(3) : text
 }
 
+const CHECK_TAG = `"journalChecksum":"`
+
+function checkedLine(prefix: string): string {
+  return `${prefix}${CHECK_TAG}${hash.sha256Hex(prefix)}"}}`
+}
+
+function validLine(line: string, parsed: json.Value): bool {
+  const check = wirecore.at(wirecore.at(parsed, "annotations"), "journalChecksum")
+  if (check == null) return true
+  if (check.kind != "string" || check.string.length != 64) return false
+  const at = line.lastIndexOf(CHECK_TAG)
+  return at > 0 && line.endsWith(`${CHECK_TAG}${check.string}"}}`) && hash.sha256Hex(line.slice(0, at)) == check.string
+}
+
 function parseJSONL(data: string): Parsed {
   const text = stripBOM(data)
   const lines = text.split("\n")
@@ -23,7 +37,12 @@ function parseJSONL(data: string): Parsed {
     const line = lines[i].trim()
     if (line != "") {
       try {
-        values.push(json.parse(line))
+        const value = json.parse(line)
+        if (validLine(line, value)) {
+          values.push(value)
+        } else {
+          skipped += 1
+        }
       } catch (e: json.BadJson) {
         if (endsWithNewline || i != lines.length - 1) {
           skipped += 1
@@ -58,7 +77,8 @@ function classifyMalformed(data: string): MalformedLine[] {
     const line = lines[i].trim()
     if (line != "") {
       try {
-        json.parse(line)
+        const value = json.parse(line)
+        if (!validLine(line, value)) out.push({ line: i + 1, snippet: line.slice(0, 120) })
       } catch (e: json.BadJson) {
         out.push({ line: i + 1, snippet: line.slice(0, 120) })
       }

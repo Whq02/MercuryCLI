@@ -1003,7 +1003,7 @@ function openRecord(mut b: Board, record: string, dir: string) {
   b.landing = { kind: "open", record, dir }
 }
 
-function unfoldOlderList(mut b: Board, row: contracts.ConcourseRowV1, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, screen {
+function unfoldOlderList(mut b: Board, row: contracts.ConcourseRowV1, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, screen, clock {
   const projectDir = row.sessionId.slice(concourseSnapshot.OLDER_CHATS_ROW_PREFIX.length)
   let excluded: string[] = []
   for (const g of b.snapshot.groups) {
@@ -1315,7 +1315,7 @@ function modalOwner(b: Board): string {
   return b.defaultPick != null ? "model-default" : b.rowPick != null ? "row-pick" : b.trustAsk != "" ? "trust-ask" : b.groundPickerOpen ? "ground-picker" : b.capacityAsk ? "capacity-ask" : b.helpOpen ? "help" : GitOfferCard.deriveGitOffer(b.snapshot) != null ? "git-offer" : ""
 }
 
-function openGroundPicker(mut b: Board, now: int) uses files, shell {
+function openGroundPicker(mut b: Board, now: int) uses files, shell, clock {
   b.groundRows = GroundPicker.groundRows(processState.getOriginalCwd(), now)
   const current = filesCwd.getCwd("")
   b.groundSel = 0
@@ -2288,7 +2288,7 @@ function motionOnly(mut b: Board, events: keys.Key[]): bool uses screen {
   return true
 }
 
-door function scanForHome(cwd: string, host: string, now: int, previous: int = 0): int uses files, shell, secrets {
+door function scanForHome(cwd: string, host: string, now: int, previous: int = 0): int uses files, shell, secrets, clock {
   if (previous != 0) {
     jobs.cancel(previous)
   }

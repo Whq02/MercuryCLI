@@ -91,6 +91,7 @@ function getNestedInstructionAttachments(seat: string, model: string): contextCa
   if (touched.length > 0) {
     loadSkillsDir.discoverSkillsForPaths(touched, cwd, clock.now())
   }
+  adaptersIndex.openBatch()
   for (const filePath of touched) {
     for (const entry of batches(filePath)) {
       if (fileStateCache.shown(seat, entry.path) != null || loadedBefore(seat, entry.path)) {
@@ -103,5 +104,6 @@ function getNestedInstructionAttachments(seat: string, model: string): contextCa
       out.push({ type: "nested_memory", text: attachmentText.reminder(attachedText.attachedInstructionText(shown)), fields: wirecore.parse(json.stringify({ path: entry.path, content: shown, displayPath })) })
     }
   }
+  adaptersIndex.closeBatch()
   return out
 }

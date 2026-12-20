@@ -10,7 +10,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   return "done"
 }
 
-function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, screen {
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, screen, clock {
   const rules = transcriptReader.past(chatting.kept.record).rules
   if (!chat.popup(RulesView.request(rules))) {
     chat.show(rules.length == 0 ? "No rules yet.\n" : `${rules.map(rule => prompts.ruleLine(rule.text, rule.said)).join("\n")}\n`)

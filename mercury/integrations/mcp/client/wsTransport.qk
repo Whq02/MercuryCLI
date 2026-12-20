@@ -147,10 +147,7 @@ function dispatch(name: string, text: string) uses files, shell {
     mcpActor.notice({ server: name, kind: method, params: wirecore.at(message, "params") })
     return
   }
-  const reply = elicitationHandler.answered(name, method, json.stringify(id), wirecore.at(message, "params"))
-  if (reply != null) {
-    post(name, reply)
-  }
+  post(name, elicitationHandler.answered(method, json.stringify(id)))
 }
 
 function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string): mcpClient.Answer uses clock {

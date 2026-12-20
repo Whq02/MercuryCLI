@@ -42,7 +42,7 @@ function resolveInstallProvenance(roots: installLayout.LayoutRoots): Provenance 
 function provenanceStatusWords(p: Provenance): string {
   switch (p.kind) {
     case "nix":
-      return nixInstallRoot.UPDATE_WORDS
+      return `installed by Nix at ${p.activeRoot} \u{2014} ${nixInstallRoot.UPDATE_REMEDY}`
     case "managed":
       return `installed by \`${cli()} install\` or the install script at ${p.activeRoot} \u{2014} \`${cli()} update\` manages it`
     case "extracted-release":
@@ -82,19 +82,142 @@ function textOrNull(text: string | null): json.Value {
   return text
 }
 
-function statusJson(status: updateService.ChannelStatus, provenance: Provenance): Map<string, json.Value> {
-  const access: Map<string, json.Value> = { state: status.access.state, road: status.access.road, note: status.access.note, remedy: status.access.remedy }
-  const record: Map<string, json.Value> = { kind: provenance.kind, activeRoot: provenance.activeRoot }
-  let present: json.Value[] = []
-  for (const version of status.versionsPresent) {
-    present.push(version)
+function texts(list: string[]): json.Value[] {
+  let out: json.Value[] = []
+  for (const item of list) {
+    out.push(item)
   }
-  const out: Map<string, json.Value> = { mode: "status", runningVersion: status.runningVersion, installedVersion: textOrNull(status.installedVersion), installedPointer: status.installedPointer, previousVersion: textOrNull(status.previousVersion), versionsPresent: present, versionsDir: status.versionsDir, shim: status.shim, shimPath: status.shimPath, channelRepo: textOrNull(status.channelRepo), access, provenance: record }
   return out
 }
 
-function checkJson(check: updateService.CheckOutcome): Map<string, json.Value> {
-  const out: Map<string, json.Value> = { mode: "check", state: check.state, installed: check.installed, tag: check.tag, version: check.version, assetName: check.assetName, channelRepo: check.channelRepo, road: check.road, note: check.note }
+function provenanceJson(p: Provenance): Map<string, json.Value> {
+  const owner = p.kind == "nix" ? "nix" : p.kind == "managed" ? "private-channel" : p.kind == "development" ? "source-build" : p.kind == "extracted-release" ? "release-archive" : "none-known"
+  const out: Map<string, json.Value> = { kind: p.kind, activeRoot: p.activeRoot, updateOwner: owner, updateCommand: null, npmWrapper: null }
+  return out
+}
+
+function accessJson(access: channelTransport.ChannelAccess): Map<string, json.Value> {
+  let out: Map<string, json.Value> = { state: access.state, road: access.road }
+  if (access.state != "ok") {
+    out.set("note", access.note)
+    out.set("remedy", access.remedy)
+  }
+  if (access.state == "rate-limited") {
+    const reset = access.resetMinutes
+    out.set("resetMinutes", reset == null ? null : reset)
+  }
+  return out
+}
+
+function statusJson(status: updateService.ChannelStatus, provenance: Provenance): Map<string, json.Value> {
+  const out: Map<string, json.Value> = { mode: "status", runningVersion: status.runningVersion, installedVersion: textOrNull(status.installedVersion), installedPointer: status.installedPointer, previousVersion: textOrNull(status.previousVersion), versionsPresent: texts(status.versionsPresent), versionsDir: status.versionsDir, shim: status.shim, shimPath: status.shimPath, channelRepo: textOrNull(status.channelRepo), access: accessJson(status.access), provenance: provenanceJson(provenance) }
+  return out
+}
+
+function signatureJson(listing: channelCore.ArchiveSignatureListing | null): json.Value {
+  if (listing == null) {
+    return null
+  }
+  let out: Map<string, json.Value> = { state: listing.state }
+  if (listing.state != "before-signing") {
+    out.set("name", listing.name)
+  }
+  if (listing.state == "listed") {
+    out.set("url", textOrNull(listing.url))
+  }
+  return out
+}
+
+function checkInto(mut out: Map<string, json.Value>, check: updateService.CheckOutcome) {
+  const s = check.state
+  out.set("state", s)
+  if (s == "update-available" || s == "current" || s == "no-releases" || s == "invalid-installed-version") {
+    out.set("installed", check.installed)
+  }
+  if (s == "update-available" || s == "malformed-release") {
+    out.set("tag", check.tag)
+  }
+  if (s == "update-available") {
+    out.set("version", check.version)
+    out.set("assetName", check.assetName)
+  }
+  if (s == "update-available" || s == "current" || s == "no-releases") {
+    out.set("channelRepo", check.channelRepo)
+    out.set("road", check.road)
+  }
+  if (s == "update-available") {
+    out.set("assetUrl", textOrNull(check.assetUrl))
+    out.set("checksumUrl", textOrNull(check.checksumUrl))
+    out.set("archiveSignature", signatureJson(check.archiveSignature))
+  }
+  const access = check.access
+  if (s == "access-unavailable" && access != null) {
+    out.set("access", accessJson(access))
+  }
+  if (s == "unsupported-platform" || s == "malformed-release" || s == "pointer-unreadable") {
+    out.set("note", check.note)
+  }
+}
+
+function updateInto(mut out: Map<string, json.Value>, result: updateService.UpdateOutcome) {
+  out.set("state", result.state)
+  if (result.state == "updated") {
+    out.set("from", result.from)
+    out.set("to", result.to)
+    out.set("previousKept", result.previousKept)
+    out.set("pruned", texts(result.pruned))
+    out.set("left", texts(result.left))
+    const shim = result.shim
+    if (shim != null) {
+      let placed: Map<string, json.Value> = { state: shim.state, path: shim.path }
+      if (shim.state == "refused-foreign") {
+        placed.set("note", shim.note)
+      }
+      out.set("shim", placed)
+    }
+    out.set("road", result.road)
+    out.set("signature", result.signature)
+    out.set("unsignedOverride", result.unsignedOverride)
+  } else if (result.state == "no-update") {
+    let found: Map<string, json.Value> = new Map()
+    const check = result.check
+    if (check != null) {
+      checkInto(found, check)
+    }
+    out.set("check", found)
+    return
+  } else {
+    out.set("stage", result.stage)
+    out.set("reason", result.reason)
+    if (result.state == "refused") {
+      out.set("remedy", result.remedy)
+      if (result.retryable) {
+        out.set("retryable", true)
+      }
+      if (result.signature != "") {
+        out.set("signature", result.signature)
+        out.set("unsignedOverride", result.unsignedOverride)
+      }
+    } else {
+      out.set("activeVersion", result.activeVersion)
+    }
+  }
+  const receipt = result.receiptPath
+  if (receipt != null) {
+    out.set("receiptPath", receipt)
+  }
+}
+
+function daemonJson(moved: handshake.DaemonMoveReceipt): Map<string, json.Value> {
+  const out: Map<string, json.Value> = { state: moved.state, line: moved.line }
+  return out
+}
+
+function commandJson(found: installPath.CommandOnPath): Map<string, json.Value> {
+  let out: Map<string, json.Value> = { state: found.state }
+  if (found.state != "absent") {
+    out.set("resolved", found.resolved)
+  }
   return out
 }
 
@@ -109,6 +232,17 @@ function emitUpdateJson(value: Map<string, json.Value>, code: int, reinstall: st
     out.set("reinstallCommand", reinstall)
   }
   return emitJson(out, code)
+}
+
+function refusedJson(mode: string, stage: string, reason: string, remedy: string, provenance: Provenance, reinstall: string): int uses screen {
+  let out: Map<string, json.Value> = { mode: mode, state: "refused" }
+  if (stage != "") {
+    out.set("stage", stage)
+  }
+  out.set("reason", reason)
+  out.set("remedy", remedy)
+  out.set("provenance", provenanceJson(provenance))
+  return emitUpdateJson(out, 1, reinstall)
 }
 
 function moveDaemonAfterUpdate(): handshake.DaemonMoveReceipt uses files, shell, network, clock, random, screen, secrets {
@@ -152,12 +286,13 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
     screen.error(`${cli()} update: --check, --status and --rollback are mutually exclusive\n${reinstall}`)
     return 2
   }
-  if (provenance.kind == "nix" && !status) {
+  if (provenance.kind == "nix" && !rollback) {
+    const reason = status ? provenanceStatusWords(provenance) : nixInstallRoot.UPDATE_WORDS
     if (asJson) {
-      const data: Map<string, json.Value> = { mode: check ? "check" : rollback ? "rollback" : "update", state: "nix", reason: nixInstallRoot.UPDATE_WORDS }
+      const data: Map<string, json.Value> = { mode: status ? "status" : check ? "check" : "update", state: "installer-managed", installed: product.MERCURY_VERSION, runningVersion: product.MERCURY_VERSION, reason: reason, remedy: nixInstallRoot.UPDATE_REMEDY, provenance: provenanceJson(provenance) }
       return emitJson(data, 0)
     }
-    return ok(nixInstallRoot.UPDATE_WORDS)
+    return ok(reason)
   }
   const progress = asJson ? quietProgress : progressToStderr
   if (status) {
@@ -180,31 +315,54 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
     return read.installedPointer == "unreadable" ? bad(reinstall, lines.join("\n")) : ok(lines.join("\n"))
   }
   if (rollback) {
+    if (provenance.kind == "nix") {
+      const reason = `this Mercury was installed by Nix; \`${cli()} update --rollback\` manages installs made by \`${cli()} install\` or the install script`
+      const remedy = "Nix manages this install's versions; roll back the flake input or the profile that provides it"
+      return asJson ? refusedJson("rollback", "", reason, remedy, provenance, reinstall) : bad(reinstall, `rollback refused: ${reason}\n  ${remedy}`)
+    }
     if (sourceCheckout) {
-      return bad(reinstall, `rollback refused: ${sourceCheckoutReason}\n  a checkout has no earlier version to return to \u{2014} ${sourceCheckoutRemedy}, or check out an earlier commit`)
+      const remedy = `a checkout has no earlier version to return to \u{2014} ${sourceCheckoutRemedy}, or check out an earlier commit`
+      return asJson ? refusedJson("rollback", "", sourceCheckoutReason, remedy, provenance, reinstall) : bad(reinstall, `rollback refused: ${sourceCheckoutReason}\n  ${remedy}`)
     }
     const rolled = updateService.performRollback(roots, progress)
     if (rolled.state == "rolled-back") {
       installLayout.settleShim(roots, false)
-      return ok(`rolled back: ${rolled.from ?? "(unknown)"} \u{2192} ${rolled.to}\nthe newer version stays under the versions directory for diagnosis; \`${cli()} update\` reinstalls it\n${moveDaemonAfterUpdate().line}\n${OPEN_WINDOWS_LINE}`)
+      const moved = moveDaemonAfterUpdate()
+      if (asJson) {
+        const out: Map<string, json.Value> = { mode: "rollback", state: rolled.state, from: textOrNull(rolled.from), to: rolled.to, daemon: daemonJson(moved), openWindows: OPEN_WINDOWS_LINE }
+        return emitJson(out, 0)
+      }
+      return ok(`rolled back: ${rolled.from ?? "(unknown)"} \u{2192} ${rolled.to}\nthe newer version stays under the versions directory for diagnosis; \`${cli()} update\` reinstalls it\n${moved.line}\n${OPEN_WINDOWS_LINE}`)
+    }
+    if (asJson) {
+      const out: Map<string, json.Value> = { mode: "rollback", state: rolled.state, reason: rolled.reason, remedy: rolled.remedy }
+      return emitUpdateJson(out, 1, reinstall)
     }
     return bad(reinstall, `rollback refused: ${rolled.reason}\n  ${rolled.remedy}`)
   }
   if (check) {
     const found = updateService.checkForUpdate(roots, progress)
+    const shellAtStart = provenance.kind == "managed" ? installPath.commandOnPath(roots) : null
     if (asJson) {
-      return emitUpdateJson(checkJson(found), found.state == "update-available" || found.state == "current" || found.state == "no-releases" ? 0 : 1, reinstall)
+      let out: Map<string, json.Value> = { mode: "check" }
+      checkInto(out, found)
+      out.set("provenance", provenanceJson(provenance))
+      if (shellAtStart != null) {
+        out.set("commandOnPath", commandJson(shellAtStart))
+      }
+      return emitUpdateJson(out, found.state == "update-available" || found.state == "current" || found.state == "no-releases" ? 0 : 1, reinstall)
     }
     const thisMercury = provenance.kind != "managed" ? `\n  this Mercury: ${provenanceStatusWords(provenance)}` : ""
+    const shellWords = shellAtStart == null ? "" : shellCommandWords(installPath.commandOnPathWarning(roots, shellAtStart))
     switch (found.state) {
       case "update-available": {
         const next = sourceCheckout ? `this Mercury: ${provenanceStatusWords(provenance)}` : `run \`${cli()} update\` to install it`
-        return ok(`update available: ${found.tag} (installed: ${found.installed})\n  asset: ${found.assetName}\n  channel: ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road)})${sourceCheckout ? "" : thisMercury}\n${next}`)
+        return ok(`update available: ${found.tag} (installed: ${found.installed})\n  asset: ${found.assetName}\n  channel: ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road)})${sourceCheckout ? "" : thisMercury}${shellWords}\n${next}`)
       }
       case "current":
-        return ok(`Mercury is current: ${found.installed} (channel: ${found.channelRepo}, ${channelTransport.describeChannelRoad(found.road)})${thisMercury}`)
+        return ok(`Mercury is current: ${found.installed} (channel: ${found.channelRepo}, ${channelTransport.describeChannelRoad(found.road)})${thisMercury}${shellWords}`)
       case "no-releases":
-        return ok(`no releases found on ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road)}); installed: ${found.installed}${thisMercury}`)
+        return ok(`no releases found on ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road)}); installed: ${found.installed}${thisMercury}${shellWords}`)
       case "access-unavailable":
         return bad(reinstall, `update check unavailable: ${found.access?.note ?? ""}\n  ${found.access?.remedy ?? ""}`)
       case "unsupported-platform":
@@ -218,14 +376,25 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
     }
   }
   if (sourceCheckout) {
-    return bad(reinstall, `update refused: ${sourceCheckoutReason}\n  ${sourceCheckoutRemedy}\nthe active installation was not changed`)
+    return asJson ? refusedJson("update", "provenance", sourceCheckoutReason, sourceCheckoutRemedy, provenance, reinstall) : bad(reinstall, `update refused: ${sourceCheckoutReason}\n  ${sourceCheckoutRemedy}\nthe active installation was not changed`)
   }
   const result = updateService.performUpdate(roots, progress, allowUnsigned)
   const installCurrent = result.state == "updated" || (result.state == "no-update" && result.check != null && result.check.state == "current")
-  const daemonLine = installCurrent ? `\n${moveDaemonAfterUpdate().line}` : ""
+  const moved = installCurrent ? moveDaemonAfterUpdate() : null
+  const daemonLine = moved == null ? "" : `\n${moved.line}`
   const shellCommand = installCurrent ? installPath.commandOnPath(roots) : null
   if (asJson) {
-    const out: Map<string, json.Value> = { mode: "update", state: result.state, stage: result.stage, reason: result.reason, remedy: result.remedy, from: result.from, to: result.to, road: result.road, signature: result.signature, receiptPath: textOrNull(result.receiptPath) }
+    let out: Map<string, json.Value> = { mode: "update" }
+    updateInto(out, result)
+    if (shellCommand != null) {
+      out.set("commandOnPath", commandJson(shellCommand))
+    }
+    if (moved != null) {
+      out.set("daemon", daemonJson(moved))
+    }
+    if (result.state == "updated") {
+      out.set("openWindows", OPEN_WINDOWS_LINE)
+    }
     return emitUpdateJson(out, result.state == "updated" || (result.state == "no-update" && result.check != null && (result.check.state == "current" || result.check.state == "no-releases")) ? 0 : 1, reinstall)
   }
   switch (result.state) {

@@ -11,7 +11,7 @@ function liveRecordOf(sessionId: string): concourseRecord.ConcourseWorkerRecordV
   return concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
 }
 
-function clearedMarkWritten(sessionId: string, now: int): bool uses files, shell {
+function clearedMarkWritten(sessionId: string, now: int): bool uses files, shell, clock {
   const written = catch concourseSnapshot.markParkedCleared(sessionId, now)
   return written.ok
 }

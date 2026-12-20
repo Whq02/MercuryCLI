@@ -107,7 +107,7 @@ function recordTaskOutcome(sessionId: string, envelope: TaskOutcomeEnvelope) use
   }
   keepOutcomes(sessionId, envelopes)
   try {
-    durablePublish.durableAtomicPublishSync(path, json.stringify({ v: TASK_OUTCOME_ENVELOPE_VERSION, envelopes }, 1), {})
+    durablePublish.durableAtomicPublish(path, json.stringify({ v: TASK_OUTCOME_ENVELOPE_VERSION, envelopes }, 1), {})
   } catch (e: durablePublish.DurablePublishError) {
     debugLog.logForDebugging(outcomesFailure(sessionId, `the outcome of task ${envelope.taskId} could not be saved`, e.message), "error")
   }

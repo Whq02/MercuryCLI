@@ -108,11 +108,7 @@ function outValue(out: Out): json.Value {
     o.set("persistedOutputSize", out.persistedOutputSize)
   }
   if (out.scrubbedSessionEnv.length > 0) {
-    let names: json.Value[] = []
-    for (const name of out.scrubbedSessionEnv) {
-      names.push(name)
-    }
-    o.set("scrubbedSessionEnv", names)
+    o.set("scrubbedSessionEnv", envStamps.scrubbedNames(out.scrubbedSessionEnv))
   }
   if (out.sessionEnvNotice != "") {
     o.set("sessionEnvNotice", out.sessionEnvNotice)

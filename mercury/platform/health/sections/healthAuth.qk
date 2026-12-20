@@ -209,11 +209,26 @@ function unresolvedDefaultRow(): string | null uses files, shell, secrets {
 
 function webSearchDoor(): healthReport.CheckResult uses files, shell, clock, secrets {
   const model = unresolvedDefaultRow() ?? engineModel.getEngineModel()
-  const plan = searchDoor.resolveSearchDoorPlan(searchDoor.liveSearchDoorReads(), "")
-  if (plan.doors.length == 0) {
-    return { status: "info", evidence: `no door opens for ${model} \u{2014} ${webResultText.lines(plan.closed).join("; ")}`, fix: "BRAVE_API_KEY (or TAVILY_API_KEY) sets a search key; /config turns DuckDuckGo page scraping back on." }
+  const reads = searchDoor.liveSearchDoorReads()
+  const plan = searchDoor.resolveSearchDoorPlan(reads, "")
+  const pinned = (reads.backendOverride ?? "").trim().toLowerCase()
+  if (pinned != "" && pinned != "auto") {
+    return plan.doors.length == 0
+      ? { status: "info", evidence: `${model}: WebSearch: ${webResultText.lines(plan.closed).join("; ")}` }
+      : { status: "ok", evidence: `${model}: ${searchDoor.searchDoorFact(plan)}` }
   }
-  return { status: "ok", evidence: `${model}: ${searchDoor.searchDoorFact(plan)}` }
+  let sources: string[] = []
+  if (!reads.chromium) {
+    sources.push(opsSchema.browserToolEnabled() ? "Chromium (unavailable)" : "Chromium (off)")
+  }
+  for (const source of plan.doors) {
+    sources.push(searchDoor.searchDoorLabel(source))
+  }
+  if (!reads.keylessAllowed) {
+    sources.push("DuckDuckGo (keyless, off)")
+  }
+  const evidence = `${model}: WebSearch: ${sources.join(" → ")}`
+  return plan.doors.length > 0 ? { status: "ok", evidence } : { status: "info", evidence, fix: "/browser install sets up Chromium; /config turns DuckDuckGo page scraping back on." }
 }
 
 function localEngineRow(): healthReport.CheckResult uses files, shell, clock, random, screen, network fails Error {

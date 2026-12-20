@@ -99,6 +99,11 @@ function join(mut a: schema.Code, block: schema.Code) {
   for (let i = 0; i < block.texts.length; i += 1) {
     ids[block.pooled[i]] = assembly.literal(a, block.texts[i])
   }
+  for (let i = 0; i < block.trace.guards.length; i += 3) {
+    a.trace.guards.push(block.trace.guards[i])
+    a.trace.guards.push(a.patches.length + block.trace.guards[i + 1])
+    a.trace.guards.push(block.trace.guards[i + 2])
+  }
   for (const patch of block.patches) {
     assembly.patch(a, patch & 7, base + (patch >> 32), ids[patch >> 3 & 0x1fffffff])
   }

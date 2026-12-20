@@ -13,7 +13,7 @@ function loop(mut t: schema.Tree): int {
     diag.bad(t, at, "put the label " + name + " before a loop")
     return made
   }
-  const used = jumps(t, target, name, at, 0, 0)
+  const used = jumps(t, target, name, at, 0, 0, false)
   let items: int[] = []
   if ((used & 1) != 0) {
     items.push(ast.at(t, tag.LET_DECL, flag(1, name), at, [-1, ast.leaf(t, tag.BOOL_LIT, "false", at)]))
@@ -44,27 +44,33 @@ function leave(mut t: schema.Tree, at: int, test: int, steps: int[]): int {
   return ast.branch(t, tag.IF_STMT, at, [test, ast.branch(t, tag.BLOCK, at, steps), -1])
 }
 
-function jumps(mut t: schema.Tree, id: int, name: string, at: int, depth: int, loops: int): int {
+function jumps(mut t: schema.Tree, id: int, name: string, at: int, depth: int, loops: int, protected: bool): int {
   let used = 0
-  let next: int[] = []
+  const kids = t.nodes[id].kids
+  let next = t.emptyKids
   let changed = false
-  for (const kid of t.nodes[id].kids) {
+  for (let i = 0; i < kids.length; i += 1) {
+    const kid = kids[i]
     const kind = kid < 0 ? 0 : t.nodes[kid].tag
     if ((kind == tag.BREAK_STMT || kind == tag.CONTINUE_STMT) && t.nodes[kid].text == name) {
       const bit = kind == tag.BREAK_STMT ? 1 : 2
       t.nodes[kid].text = ""
       if (bit == 1 ? depth > 0 : loops > 0) {
         used = used | bit
+        if (!changed) { next = kids.slice(0, i) }
         changed = true
         next.push(write(t, at, bit, name, "true"))
         t.nodes[kid].tag = tag.BREAK_STMT
       }
-      next.push(kid)
+      if (changed) { next.push(kid) }
     } else if (kind == tag.WHILE_STMT || kind == tag.FOR_STMT || kind == tag.FOR_OF || kind == tag.SWITCH_STMT) {
-      const inner = jumps(t, kid, name, at, depth + 1, loops + (kind == tag.SWITCH_STMT ? 0 : 1))
-      next.push(kid)
+      const inner = jumps(t, kid, name, at, depth + 1, loops + (kind == tag.SWITCH_STMT ? 0 : 1), protected)
+      if (inner != 0 && !changed) {
+        next = kids.slice(0, i)
+        changed = true
+      }
+      if (changed) { next.push(kid) }
       used = used | inner
-      changed = changed || inner != 0
       if (inner != 0 && depth > 0) {
         const test = inner == 3 ? ast.put(t, tag.BINARY, "||", -1, t.tokens[at] >> 24, [read(t, at, 1, name), read(t, at, 2, name)]) : read(t, at, inner, name)
         next.push(leave(t, at, test, [ast.leaf(t, tag.BREAK_STMT, "", at)]))
@@ -76,10 +82,12 @@ function jumps(mut t: schema.Tree, id: int, name: string, at: int, depth: int, l
         next.push(leave(t, at, read(t, at, 2, name), [write(t, at, 2, name, "false"), ast.leaf(t, tag.CONTINUE_STMT, "", at)]))
       }
     } else {
-      if (kid >= 0 && kind != tag.ARROW && kind != tag.FN) {
-        used = used | jumps(t, kid, name, at, depth, loops)
+      const contains = kind == tag.BLOCK || kind == tag.IF_STMT || kind == tag.CASE_STMT || kind == tag.MATCH || kind == tag.MATCH_ARM || kind == tag.TRY_STMT || kind == tag.CATCH
+      const binding = kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.ASSIGN
+      if (contains || binding || protected && kid >= 0 && kind != tag.ARROW && kind != tag.FN && t.nodes[kid].kids.length > 0) {
+        used = used | jumps(t, kid, name, at, depth, loops, protected || kind == tag.TRY_STMT)
       }
-      next.push(kid)
+      if (changed) { next.push(kid) }
     }
   }
   if (changed && t.nodes[id].tag != tag.BLOCK) {

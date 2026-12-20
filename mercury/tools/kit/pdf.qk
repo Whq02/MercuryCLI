@@ -69,7 +69,7 @@ function getPDFPageCount(filePath: string): int uses shell {
 
 door function isPdftoppmAvailable(): bool uses shell {
   if (pdftoppmAvailable < 0) {
-    const result = shell.run("pdftoppm -v", { timeout: PDFTOPPM_PROBE_TIMEOUT_MS }) catch {
+    const result = shell.run(["pdftoppm", "-v"], { timeout: PDFTOPPM_PROBE_TIMEOUT_MS }) catch {
       pdftoppmAvailable = 0
       return false
     }

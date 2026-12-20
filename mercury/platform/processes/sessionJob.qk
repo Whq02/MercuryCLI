@@ -10,7 +10,7 @@ function sessionJobsHolding(pid: int, startedAtMs: int | null, homes: string[]):
   const own = pid == shell.self() ? sessionJobName.ownSessionJob() : null
   let names: string[] = []
   for (const home of homes) {
-    const found = windowsJobs.jobsHolding(pid, sessionJobName.sessionJobPrefix(home), startedAtMs == null ? null : startedAtMs * 1.0)
+    const found = windowsJobs.jobsHolding(pid, sessionJobName.sessionJobPrefix(home), startedAtMs)
     if (found.reason != null) {
       return { names: [], reason: found.reason }
     }

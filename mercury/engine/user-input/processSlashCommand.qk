@@ -22,7 +22,7 @@ function isExistingPath(name: string): bool uses files {
 }
 
 function unknownCommandLine(name: string, list: commands.Command[]): string {
-  const top = commandSuggestions.generateCommandSuggestions(`/${name}`, list.map(command => ({ ...command, description: "" })))
+  const top = commandSuggestions.generateCommandSuggestions(`/${name}`, list.map(command => ({ ...command, description: "" })), [])
   const near = top.length > 0 ? top[0].name : name
   return `Unknown command: /${name}${near != name ? ` \u{2014} closest: /${near}` : ""} \u{b7} /help lists commands`
 }

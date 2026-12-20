@@ -2,7 +2,6 @@ function runtimeChecks(): healthReport.CheckSpec[] {
   return [
     { id: "version-locks", label: "Version locks", run: () => ({ status: "off", evidence: "pid-based version locking disabled" }) },
     { id: "crash-reports", label: "Crash reports", run: () => crashReports() },
-    { id: "edit-outcomes", label: "Edit outcomes", run: () => edits() },
     { id: "runtime", label: "Node & ripgrep", run: () => nodeCheck() },
     { id: "shell", label: "Bash tool shell", run: () => shellCheck() },
     { id: "eval-kernels", label: "Eval languages", run: () => evalLanguages() },
@@ -17,25 +16,6 @@ function runtimeChecks(): healthReport.CheckSpec[] {
     { id: "box-lock", label: "Box lock", run: () => boxLockRow() },
     { id: "session-kind", label: "Session kind", run: () => sessionKindRow() },
   ]
-}
-
-function edits(): healthReport.CheckResult {
-  const focused = focusedConnector.focusedSessionId()
-  const turns = focused == "" ? chat.history() : daemonConnector.records(focused)
-  let attempts: Set<string> = new Set()
-  let failed = 0
-  let applied = 0
-  for (const turn of turns) {
-    for (const part of turn.parts) {
-      if (part.kind == "call" && (part.name == "Edit" || part.name == "NotebookEdit")) attempts.add(part.id)
-      if (part.kind == "result" && attempts.has(part.id)) {
-        if (part.failed) failed += 1
-        else applied += 1
-      }
-    }
-  }
-  if (attempts.size == 0) return { status: "ok", evidence: "no edit attempts this session" }
-  return { status: "ok", evidence: `${attempts.size} edit attempts this session \u{b7} ${applied} applied \u{b7} ${failed} failed` }
 }
 
 function extensionsCheck(): healthReport.CheckResult uses files, shell, clock, random, secrets {

@@ -67,6 +67,7 @@ const COPIES = 0xFE0
 const NO_DEADLINE = 0x7fffffff
 const SEGMENTS = 0x15B0
 const SITE = 0x15B8
+const WATCHES = SITE + 48
 const OPERATION = 127
 const WORD = 0x80
 const PAIR = 0x100
@@ -137,6 +138,8 @@ function doors(): string[] {
     "48 shell.run.partial(string, int): shell.Output raise rt_shellfail.running last then rt_heldprocess.kept pair env",
     "49 screen.ready(): bool scalar quiet",
     "50 files.note(string, string): void raise rt_files.fault",
+    "108 files.bufferedNote(string, string): void raise rt_files.fault",
+    "109 files.bufferedWrite(string, string): void raise rt_files.fault",
     "51 files.notes(string): string|null raise rt_files.fault",
     "54 screen.raw(string): bool scalar private",
     "55 screen.cooked(): void private",

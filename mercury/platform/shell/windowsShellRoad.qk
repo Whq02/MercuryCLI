@@ -510,12 +510,12 @@ function exportShell(value: string) uses shell {
   shell.setenv("SHELL", value)
 }
 
-function armWindowsShellRoad(): string | null uses files, shell, clock, random, screen {
+function armWindowsShellRoad(needsShell: bool): string | null uses files, shell, clock, random, screen {
   if (!windowsShellRoadActive()) {
     return null
   }
   const missing = windowsPaths.missingGitBashPin()
-  if (missing != null) {
+  if (missing != null || !needsShell) {
     return missing
   }
   const road = firstWindowsBashRoad()

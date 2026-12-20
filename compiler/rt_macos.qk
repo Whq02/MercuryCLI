@@ -1,10 +1,31 @@
+const BACKING = 0x800000
+
 function reserve(size: int): int {
   const got = syscall(197, 0, size, 3, 0x1002, -1, 0)
-  return got < 0 ? 0 : got
+  if (got <= 0) return 0
+  if (size > BACKING) {
+    for (let offset = 0; offset < size; offset += BACKING) {
+      const part = size - offset < BACKING ? size - offset : BACKING
+      const at = got + offset
+      if (syscall(197, at, part, 3, 0x1012, -1, 0) != at) {
+        unreserve(got, size)
+        return 0
+      }
+    }
+  }
+  return got
 }
 
 function discardPages(base: int, size: int): int {
   return syscall(75, base, size, 7, 0, 0, 0)
+}
+
+function reusePages(base: int, size: int): int {
+  return syscall(75, base, size, 8, 0, 0, 0)
+}
+
+function releaseTail(base: int, size: int): int {
+  return unreserve(base, size)
 }
 
 function unreserve(base: int, size: int): int {
@@ -952,22 +973,9 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool, fol
     store(commandArgv + 24, 0)
   }
   const path = profile == 0 && parts > 0 ? found : load(argv)
-  let pid = tty || (confined & 8) != 0 ? 0 : spawnPiped(h, path, argv, vars, folder, confined, feed, out, err)
+  const pid = spawnChild(h, path, argv, vars, folder, confined, feed, out, err)
   let failed = pid < 0 ? pid : 0
-  if (pid == 0) {
-    const report = pair(h)
-    if (report < 0) {
-      drop(feed)
-      drop(out)
-      drop(err)
-      return launched(h, cell, env, vars, profile, report)
-    }
-    pid = forkLaunch(h, path, argv, vars, folder, confined, feed, out, err, guard, report, cell)
-    close(report >> 32)
-    const got = read(report & 0xffffffff, cell + 160, 8)
-    close(report & 0xffffffff)
-    failed = pid < 0 ? pid : got > 0 ? load(cell + 160) : 0
-  } else if (pid > 0) {
+  if (pid > 0) {
     store(cell + 168, pid)
     const sent = write(guard, cell + 168, 8)
     failed = sent == 8 ? syscall(37, pid, 19, 1, 0, 0, 0) : sent < 0 ? sent : -5
@@ -996,20 +1004,26 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool, fol
   return launched(h, cell, env, vars, profile, process)
 }
 
-function spawnPiped(h: int, path: int, argv: int, vars: int, folder: int, confined: int, feed: int, out: int, err: int): int {
+function spawnChild(h: int, path: int, argv: int, vars: int, folder: int, confined: int, feed: int, out: int, err: int): int {
+  const tty = (confined & 4) != 0
+  const inherit = (confined & 8) != 0
   const startProgram = symbol(h, -2, literal("posix_spawn") + layout.TEXT)
   const init = symbol(h, -2, literal("posix_spawn_file_actions_init") + layout.TEXT)
   const destroy = symbol(h, -2, literal("posix_spawn_file_actions_destroy") + layout.TEXT)
   const duplicate = symbol(h, -2, literal("posix_spawn_file_actions_adddup2") + layout.TEXT)
+  const opening = symbol(h, -2, literal("posix_spawn_file_actions_addopen") + layout.TEXT)
   const directory = folder == 0 ? 0 : symbol(h, -2, literal("posix_spawn_file_actions_addchdir_np") + layout.TEXT)
   const create = symbol(h, -2, literal("posix_spawnattr_init") + layout.TEXT)
   const release = symbol(h, -2, literal("posix_spawnattr_destroy") + layout.TEXT)
   const setFlags = symbol(h, -2, literal("posix_spawnattr_setflags") + layout.TEXT)
   const defaults = symbol(h, -2, literal("posix_spawnattr_setsigdefault") + layout.TEXT)
-  if (startProgram == 0 || init == 0 || destroy == 0 || duplicate == 0 || (folder != 0 && directory == 0) || create == 0 || release == 0 || setFlags == 0 || defaults == 0) { return 0 }
+  if (startProgram == 0 || init == 0 || destroy == 0 || duplicate == 0 || opening == 0 || (folder != 0 && directory == 0) || create == 0 || release == 0 || setFlags == 0 || defaults == 0) { return -78 }
   const actions = stackBytes(8)
   const attr = stackBytes(8)
   const child = stackBytes(8)
+  const named = stackBytes(1024)
+  const located = tty ? syscall(92, feed >> 32, 50, named, 0, 0, 0) : 0
+  if (located < 0) { return located }
   let status = rt_native.direct(h, init, actions, 0, 0) & 0xffffffff
   if (status != 0) { return -status }
   status = rt_native.direct(h, create, attr, 0, 0) & 0xffffffff
@@ -1017,12 +1031,25 @@ function spawnPiped(h: int, path: int, argv: int, vars: int, folder: int, confin
     rt_native.direct(h, destroy, actions, 0, 0)
     return -status
   }
-  status = rt_native.direct(h, duplicate, actions, feed >> 32, 0) & 0xffffffff
-  if (status == 0) { status = rt_native.direct(h, duplicate, actions, out >> 32, 1) & 0xffffffff }
-  if (status == 0) { status = rt_native.direct(h, duplicate, actions, err >> 32, 2) & 0xffffffff }
+  if (tty) {
+    const open = stackBytes(224)
+    store(open, actions)
+    store(open + 8, inherit ? feed >> 32 : 0)
+    store(open + 16, named)
+    store(open + 24, 2)
+    store(open + 32, 0)
+    rt_native.call(opening, open)
+    status = load(open + 152) & 0xffffffff
+    if (status == 0 && !inherit) { status = rt_native.direct(h, duplicate, actions, 0, 1) & 0xffffffff }
+    if (status == 0 && !inherit) { status = rt_native.direct(h, duplicate, actions, 0, 2) & 0xffffffff }
+  } else if (!inherit) {
+    status = rt_native.direct(h, duplicate, actions, feed >> 32, 0) & 0xffffffff
+    if (status == 0) { status = rt_native.direct(h, duplicate, actions, out >> 32, 1) & 0xffffffff }
+    if (status == 0) { status = rt_native.direct(h, duplicate, actions, err >> 32, 2) & 0xffffffff }
+  }
   if (status == 0 && folder != 0) { status = rt_native.direct(h, directory, actions, folder, 0) & 0xffffffff }
   const suspended = 0x0080
-  const group = (confined & 2) == 0 ? 0x0002 : 0x0400
+  const group = tty ? 0x0400 : inherit ? 0 : (confined & 2) == 0 ? 0x0002 : 0x0400
   let flags = suspended | group
   if (status == 0 && load(h + layout.ASKED) != 0) {
     const signals = stackBytes(8)
@@ -1045,37 +1072,6 @@ function spawnPiped(h: int, path: int, argv: int, vars: int, folder: int, confin
   rt_native.direct(h, release, attr, 0, 0)
   rt_native.direct(h, destroy, actions, 0, 0)
   return status == 0 ? load(child) & 0xffffffff : -status
-}
-
-function forkLaunch(h: int, path: int, argv: int, vars: int, folder: int, confined: int, feed: int, out: int, err: int, guard: int, report: int, cell: int): int {
-  const tty = (confined & 4) != 0
-  const me = syscall(20, 0, 0, 0, 0, 0, 0)
-  const pid = syscall(2, 0, 0, 0, 0, 0, 0)
-  if (syscall(20, 0, 0, 0, 0, 0, 0) != me) {
-    if (tty) {
-      syscall(147, 0, 0, 0, 0, 0, 0)
-      syscall(54, feed >> 32, 0x20007461, 0, 0, 0, 0)
-    }
-    if ((confined & 8) == 0) {
-      syscall(90, feed >> 32, 0, 0, 0, 0, 0)
-      syscall(90, out >> 32, 1, 0, 0, 0, 0)
-      syscall(90, (tty ? out : err) >> 32, 2, 0, 0, 0, 0)
-    }
-    if (!tty && (confined & 8) == 0) {
-      syscall((confined & 2) == 0 ? 82 : 147, 0, 0, 0, 0, 0, 0)
-    }
-    unheed(h)
-    store(cell + 160, enroll(guard, cell + 168))
-    if (load(cell + 160) == 0 && folder != 0) {
-      store(cell + 160, syscall(12, folder, 0, 0, 0, 0, 0))
-    }
-    if (load(cell + 160) == 0) {
-      store(cell + 160, syscall(59, path, argv, vars, 0, 0, 0))
-    }
-    syscall(4, report >> 32, cell + 160, 8, 0, 0, 0)
-    syscall(1, 127, 0, 0, 0, 0, 0)
-  }
-  return pid
 }
 
 function launched(h: int, cell: int, env: int, vars: int, profile: int, value: int): int {
@@ -1489,12 +1485,6 @@ function watch(h: int): int {
   }
   store(h + layout.WATCH, ends & 0xffffffff | pid << 32)
   return ends & 0xffffffff
-}
-
-function enroll(fd: int, at: int): int {
-  store(at, syscall(20, 0, 0, 0, 0, 0, 0))
-  const sent = write(fd, at, 8)
-  return sent == 8 ? 0 : sent < 0 ? sent : -5
 }
 
 function forget(h: int, pid: int) {

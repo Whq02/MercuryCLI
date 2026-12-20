@@ -6,7 +6,7 @@ type Session = { user: int, model: int, crew: crew.Crew, rules: string, fold: ma
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: transcriptsWriter.Kept, status: int, pending: dialog.Part | null, effort: string, prompted: dialog.Part[], sendId?: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: TypedLine[], closing: bool, stopping: bool, sendingNow: bool, backgrounding: bool, suspending: bool, continued: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, pointerShape: bool, keyboard: capabilities.KeyboardModes, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, used: string[], imaging: Imaging | null, processingImage?: Imaging, imageKeys: keys.Key[], clipboardHint: useClipboardImageHint.Hint, draft: Drafted, completing: Completing | null, interacted: int, focusSeen: bool, pingAt: int, routing: string }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: TypedLine[], closing: bool, stopping: bool, sendingNow: bool, backgrounding: bool, suspending: bool, continued: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, pointerShape: bool, keyboard: capabilities.KeyboardModes, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, used: string[], imaging: Imaging | null, processingImage?: Imaging, imageKeys: keys.Key[], clipboardHint: useClipboardImageHint.Hint, draft: Drafted, completing: Completing | null, interacted: int, focusSeen: bool, pingAt: int, routing: string, commanding: int }
 
 type Completing = { input: string, at: int }
 
@@ -54,7 +54,7 @@ let transferring = false
 type RootWindow = { window: Screen, draw: renderer.Draw | null, modes: string }
 
 function makeWindow(state: AppStateStore.AppState, capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): Screen {
-  return { state, previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, sendingNow: false, backgrounding: false, suspending: false, continued: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, pointerShape, keyboard, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: true, editing: null, used: [], imaging: null, imageKeys: [], clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null, interacted: 0, focusSeen: false, pingAt: 0, routing: "" }
+  return { state, previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, sendingNow: false, backgrounding: false, suspending: false, continued: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, pointerShape, keyboard, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: true, editing: null, used: [], imaging: null, imageKeys: [], clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null, interacted: 0, focusSeen: false, pingAt: 0, routing: "", commanding: 0 }
 }
 
 function prepareRootWindow(state: AppStateStore.AppState, capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): RootWindow uses screen, shell, files, clock {
@@ -764,6 +764,12 @@ door function sessionsListed(project: sessionPickerModel.Projected, all: session
   }
 }
 
+door function highlightedSession(): string {
+  const open = app == null ? null : app.state.composer.modal
+  if (open == null || open.kind != "sessions") return ""
+  return SessionManagerView.target(open.sessions, open.sessions.sel)?.fullPath ?? ""
+}
+
 door function sessionsTarget(index: int): transcriptEntries.SessionListing | null {
   const open = app == null ? null : app.state.composer.modal
   return open != null && open.kind == "sessions" ? SessionManagerView.target(open.sessions, index) : null
@@ -781,6 +787,12 @@ door function sessionsFailed(message: string) {
 door function routeTo(stop: string) {
   if (app != null) {
     app.routing = stop
+  }
+}
+
+door function commandRan() {
+  if (app != null) {
+    app.commanding = app.lines.some(line => operatorInput.line(line.input).startsWith("/")) ? app.state.now : 0
   }
 }
 
@@ -1052,6 +1064,11 @@ door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], 
     return
   }
   app.state.history = history
+  const open = app.state.composer.surface
+  if (open != null && open.kind == "rewind") {
+    const kept = RewindPicker.withHistory(open.rewind, history)
+    app.state.composer.surface = kept == null ? null : { kind: "rewind", rewind: kept }
+  }
   app.state.shown = shown
   app.state.fold = fold
   app.state.contextUsedPct = contextUsageLive.getLiveContextUsage(history, app.state.model).usedPct
@@ -1440,7 +1457,13 @@ door function resumed(name: string, why: string) {
 door function paused(closed: bool, gate: pauseGate.PauseGateState) {
   if (app != null) {
     app.state.pauseGate = gate
-    app.state.crewView.doorNote = crewPauseDoor.crewPauseDoorNote(closed)
+    app.state.crewView.doorNote = crewPauseDoor.crewPauseDoorNote({ outcome: "applied", paused: closed, detail: "" })
+  }
+}
+
+door function pauseAnswered(receipt: crewPauseDoor.CrewPauseReceipt) {
+  if (app != null) {
+    app.state.crewView.doorNote = crewPauseDoor.crewPauseDoorNote(receipt)
   }
 }
 

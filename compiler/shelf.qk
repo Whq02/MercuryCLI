@@ -94,7 +94,7 @@ function body(mut out: int[], mut words: Map<string, int>, arms: Map<int, string
   put(out, p.ops.length)
   for (const word of p.ops) {
     const code = word & 127
-    let n = ilist.value(p, word)
+    let n = code == opcode.BINARY ? 0 : ilist.value(p, word)
     let text = ilist.text(p, word)
     if (code == opcode.SHAPE) {
       const key = arms.get(n)

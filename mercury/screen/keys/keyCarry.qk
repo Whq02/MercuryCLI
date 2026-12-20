@@ -6,6 +6,10 @@ door function keep(rest: keys.Key[]) {
   }
 }
 
+door function waiting(): bool {
+  return ahead.length > 0
+}
+
 door function take(): keys.Key[] {
   const held = ahead
   ahead = []

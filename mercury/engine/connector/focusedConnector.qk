@@ -2,6 +2,7 @@ let focused = ""
 let hopEpoch = 0
 let landings = 0
 let changes = 0
+let released = false
 
 door function claimHopEpoch(): int {
   hopEpoch += 1
@@ -48,6 +49,7 @@ door function setFocusedSessionConnector(next: connectorTypes.EngineConnectorV1)
     return
   }
   focused = next.sessionId
+  released = false
   changes += 1
 }
 
@@ -57,7 +59,12 @@ door function releaseFocusedSessionConnector() {
     return
   }
   focused = ""
+  released = true
   changes += 1
+}
+
+door function focusReleased(): bool {
+  return released
 }
 
 door function emitFocusedSessionConnectorChanged() {

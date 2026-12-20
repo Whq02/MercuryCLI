@@ -239,8 +239,16 @@ function outcomeRow(scope: RowScope, facts: OutcomeFacts): json.Value {
   return scoped(scope, fields)
 }
 
-function outcomeError(message: string, errorClass: vocabulary.ErrorClass): json.Value {
-  return { kind: "map", map: { message: jsonvalue.text(message), class: jsonvalue.text(errorClass) } }
+function contextOverflow(detail: string): json.Value {
+  return outcomeError(overflowRecovery.FAILED_TO_FIT, "context_overflow", [detail])
+}
+
+function outcomeError(message: string, errorClass: vocabulary.ErrorClass, detail: string[] = []): json.Value {
+  let fields: Map<string, json.Value> = { message: jsonvalue.text(message), class: jsonvalue.text(errorClass) }
+  if (detail.length > 0) {
+    fields.set("detail", entryCodec.list(detail.map(line => jsonvalue.text(line))))
+  }
+  return entryCodec.value(fields)
 }
 
 function waitDoneRow(scope: RowScope): json.Value {
@@ -283,7 +291,7 @@ function compactionRow(scope: RowScope, fold: foldStatus.FoldStatus): json.Value
   return scoped(scope, fields)
 }
 
-function compactionEndedRow(scope: RowScope, trigger: foldStatus.FoldTrigger, tokensBefore: int | null): json.Value {
+function compactionEndedRow(scope: RowScope, trigger: "auto" | "manual" | "overflow", tokensBefore: int | null): json.Value {
   let fields: Map<string, json.Value> = new Map()
   fields.set("type", jsonvalue.text("compaction"))
   fields.set("state", jsonvalue.text("ended"))

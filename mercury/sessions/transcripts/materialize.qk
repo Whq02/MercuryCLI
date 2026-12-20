@@ -1,4 +1,4 @@
-function transcriptMessageIndex(path: string, uuid: string): int uses files {
+function transcriptMessageIndex(path: string, uuid: string): int uses files, clock {
   let index = 0
   let found = -1
   let first = true

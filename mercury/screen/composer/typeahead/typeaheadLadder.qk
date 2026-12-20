@@ -24,7 +24,7 @@ function ladderChannelTarget(input: string, cursor: int, mode: textInput.InputMo
   return commandSuggestions.rankChannelTargets(target.query, commandSuggestions.channelTargetCandidates(target.kind, seats))
 }
 
-function ladderCommands(input: string, cursor: int, mode: textInput.InputMode, list: commands.Command[]): useTypeahead.Shown {
+function ladderCommands(input: string, cursor: int, mode: textInput.InputMode, list: commands.Command[], recent: commands.Command[]): useTypeahead.Shown {
   if (mode != "prompt" || !input.startsWith("/") || cursor <= 0 || commandSuggestions.hasCommandArgs(input)) {
     return useTypeahead.nothing()
   }
@@ -36,7 +36,7 @@ function ladderCommands(input: string, cursor: int, mode: textInput.InputMode, l
       return { ...useTypeahead.nothing(), argumentHint: progressiveHintOf(command, input, name) }
     }
   }
-  return { ...useTypeahead.nothing(), suggestions: commandSuggestions.generateCommandSuggestions(input, list) }
+  return { ...useTypeahead.nothing(), suggestions: commandSuggestions.generateCommandSuggestions(input, list, recent) }
 }
 
 function handlesCommands(input: string, cursor: int, mode: textInput.InputMode): bool {
@@ -139,7 +139,7 @@ door function titleSettled(query: string, items: fileSuggestions.SuggestionItem[
   titleItems = items
 }
 
-function customTitleItems(query: string, nowMs: int): fileSuggestions.SuggestionItem[] uses files, shell {
+function customTitleItems(query: string, nowMs: int): fileSuggestions.SuggestionItem[] uses files, shell, clock {
   return sessionListings.searchSessionsByCustomTitle(query, false, nowMs).slice(0, RESUME_TITLE_LIMIT).map(session => {
     const label = session.customTitle ?? session.sessionId ?? ""
     return { id: `custom-title-${session.sessionId ?? label}`, displayText: label, description: textFormat.formatListingMetadata(SessionBrowser.metadataOf(session), nowMs) }

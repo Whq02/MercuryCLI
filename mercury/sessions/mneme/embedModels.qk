@@ -90,6 +90,30 @@ function sizeOf(path: string): int | null uses files {
   }
 }
 
+type CatalogueFile = { path: string, size: int | null, stagedIdentity?: string }
+
+function catalogueFile(row: EmbedModelRow, dir: string | null): CatalogueFile uses files, shell {
+  const style = filesPath.style()
+  const primary = paths.join(style, dir ?? embedModelsDir(), row.file)
+  const size = sizeOf(primary)
+  if (dir != null || size != null) {
+    return { path: primary, size }
+  }
+  if (row.name == EMBED_DEFAULT_MODEL) {
+    const installed = optionalAdapters.installedOptionalAdapter("bge-base-en")
+    if (installed != null) {
+      return { path: installed, size: sizeOf(installed) }
+    }
+  }
+  const path = paths.join(style, optionalAdapters.stagedPacksDir(), row.file)
+  const stat: files.Stat | null = files.lstat(path) catch { null }
+  if (stat == null || stat.kind != "file") {
+    return { path: primary, size: null }
+  }
+  const stagedIdentity = `${path}\n${row.sha256}\n${stat.device}:${stat.inode}:${stat.size}:${stat.modified}:${stat.changed}`
+  return { path, size: stat.size, stagedIdentity }
+}
+
 function checkEmbedModel(pin: EmbedModelPin, dir: string | null = null, digest: bool = false): EmbedModelCheck uses files, shell {
   if (pin.kind == "broken") {
     return { state: "broken", note: pin.note }
@@ -105,21 +129,25 @@ function checkEmbedModel(pin: EmbedModelPin, dir: string | null = null, digest: 
     return { state: "present", path: pin.path, name: pin.name, bytes: size, dimension: 768, license: "custom", pinned: true }
   }
   const row = pin.row
-  const primary = paths.join(filesPath.style(), dir ?? embedModelsDir(), row.file)
-  const path = dir == null && row.name == EMBED_DEFAULT_MODEL && sizeOf(primary) == null ? optionalAdapters.installedOptionalAdapter("bge-base-en") ?? primary : primary
-  const size = sizeOf(path)
+  const found = catalogueFile(row, dir)
+  const path = found.path
+  const size = found.size
   if (size == null) {
     return { state: "absent", path, row, note: `pack present, model missing (${row.file}, ${mbWords(row.bytes)}) \u{2014} ${WORD_MATCH_ONLY_WORDS}` }
   }
   if (size != row.bytes) {
     return { state: "mismatch", path, note: `${row.file} is ${size} bytes on disk, the lock pins ${row.bytes}` }
   }
-  if (digest) {
+  const identity = found.stagedIdentity
+  if (digest || (identity != null && optionalAdapters.verifiedEntry(identity) == null)) {
     const actual = files.digest(path) catch {
       return { state: "mismatch", path, note: `${path} could not be read` }
     }
     if (actual != row.sha256) {
       return { state: "mismatch", path, note: `${row.file} does not match the lock digest (expected ${row.sha256.slice(0, 12)}\u{2026}, got ${actual.slice(0, 12)}\u{2026})` }
+    }
+    if (identity != null) {
+      optionalAdapters.keepVerified(identity, path)
     }
   }
   return { state: "present", path, name: row.name, bytes: size, dimension: row.dimension, license: row.license, pinned: pin.pinned }

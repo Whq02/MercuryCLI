@@ -15,6 +15,7 @@ let tasks: Map<string, LocalShellTaskState> = new Map()
 let views: Map<string, LiveView> = new Map()
 let notices: systemNotice.Notice[] = []
 let owners: string[] = []
+let queuedAt: int[] = []
 let lifetime = "session"
 let standing = ""
 
@@ -194,9 +195,22 @@ door function owned(seat: string): string[] {
   return found
 }
 
-door function queue(seat: string, notice: systemNotice.Notice) {
+type Held = { notice: systemNotice.Notice, at: int }
+
+door function queue(seat: string, notice: systemNotice.Notice) uses clock {
   owners.push(seat)
   notices.push(notice)
+  queuedAt.push(clock.now())
+}
+
+door function held(seat: string): Held[] {
+  let found: Held[] = []
+  for (let i = 0; i < notices.length; i += 1) {
+    if (owners[i] == seat) {
+      found.push({ notice: notices[i], at: queuedAt[i] })
+    }
+  }
+  return found
 }
 
 door function waitingFor(seat: string): bool {
@@ -207,6 +221,7 @@ door function drain(seat: string): systemNotice.Notice[] uses clock {
   let taken: systemNotice.Notice[] = []
   let keptOwners: string[] = []
   let keptNotices: systemNotice.Notice[] = []
+  let keptAt: int[] = []
   for (let i = 0; i < notices.length; i += 1) {
     if (owners[i] == seat) {
       if (seat == "" && runnerRows.isArmed()) bindNotificationFrames.drained(notices[i], clock.now())
@@ -214,10 +229,12 @@ door function drain(seat: string): systemNotice.Notice[] uses clock {
     } else {
       keptOwners.push(owners[i])
       keptNotices.push(notices[i])
+      keptAt.push(queuedAt[i])
     }
   }
   owners = keptOwners
   notices = keptNotices
+  queuedAt = keptAt
   return taken
 }
 

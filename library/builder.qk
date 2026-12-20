@@ -754,6 +754,7 @@ function archive(paths: string[], given: Map<string, string>, basis: string, ori
     text(out, origin.files[i].name)
     text(out, origin.files[i].path)
     shelf.put(out.bytes, origin.starts[i])
+    if (!given.has(origin.files[i].path)) { text(out, origin.files[i].text) }
   }
   let assets: Map<string, int> = new Map()
   const names = origin.carried.keys()
@@ -838,7 +839,59 @@ function edited(previous: string, current: string, start: int, sites: Map<int, s
   return i == previous.length && j == current.length
 }
 
-type Rebuilt = { image: schema.Image, base: int, digest: string }
+function orderedEdit(path: string, old: string, now: string, start: int, guards: Map<int, int>, host: schema.Target, mut changes: Map<int, string>): bool {
+  let at = 0
+  while (at < old.length && at < now.length && old.charCodeAt(at) == now.charCodeAt(at)) { at += 1 }
+  let t = schema.empty([{ name: inputs.stem(path), path: path, text: now, supplied: true }], host)
+  lexer.begin(t, 0)
+  lexer.ensure(t, now.length)
+  while (t.error == "" && syntax.kind(t) != tokenkind.EOF) {
+    const first = t.nodes.length
+    const decl = declparse.declaration(t)
+    syntax.end(t)
+    if (t.error != "" || decl < 0) { return false }
+    if (t.nodes[decl].tag != tag.FN || (t.tokens[t.cursor] >> 27) <= at) { continue }
+    for (let i = first; i < t.nodes.length; i += 1) {
+      if (t.nodes[i].tag != tag.IF_STMT) { continue }
+      const test = t.nodes[i].kids[0]
+      if (test < 0 || t.nodes[test].tag != tag.BINARY) { continue }
+      const pos = t.nodes[test].tok >> 3
+      const site = start + pos + 1
+      const bound = guards.get(site)
+      if (bound == null) { continue }
+      const op = t.nodes[test].text
+      if (op != "<" && op != "<=" && op != ">" && op != ">=") { continue }
+      if (at == pos + 1 && old == now.slice(0, at) + (op.length == 1 ? "=" : "") + now.slice(pos + op.length, now.length)) {
+        changes.set(-site, "")
+        return true
+      }
+      const rhs = t.nodes[test].kids[1]
+      if (bound <= 0 || t.nodes[rhs].tag != tag.INTEGER || t.nodes[t.nodes[test].kids[0]].tag != tag.NAME) { continue }
+      const value = t.nodes[rhs].text
+      const begin = t.nodes[rhs].tok >> 3
+      if (at < begin || at > begin + value.length || now.slice(begin, begin + value.length) != value) { continue }
+      const limit = parseInt(value)
+      if (limit == null || limit <= 0 || limit >= 4096 || (limit < 128) != (bound < 128)) { continue }
+      if (old == now.slice(0, begin) + String(bound) + now.slice(begin + value.length, now.length)) {
+        changes.set(-site, value)
+        return true
+      }
+    }
+    return false
+  }
+  return false
+}
+
+type Rebuilt = { kind: "current" } | { kind: "linked", image: schema.Image, base: int, digest: string }
+
+function installed(path: string, receipt: string, host: schema.Target): bool uses files {
+  const fields = receipt.split(":")
+  if (fields.length != 3 || fields[2].length != 64) { return false }
+  const facts = files.stat(path) catch { return false }
+  if (facts.kind != "file" || host.system != "windows" && (facts.mode & 0o100) == 0) { return false }
+  const digest = files.digest(path) catch { return false }
+  return digest == fields[2]
+}
 
 function imageKey(words: int[], base: int, digest: string): string {
   let sum = 0xcbf29ce484222325
@@ -1026,13 +1079,14 @@ function relinked(path: string, given: Map<string, string>, host: schema.Target,
   const supplied = shelf.get(saved.meta)
   let stamp = 0xcbf29ce484222325
   let offsets: Map<string, int> = new Map()
+  let generated: Map<string, bool> = new Map()
   for (let i = 0; i < supplied; i += 1) {
     const name = block(saved)
     const path = block(saved)
     const start = shelf.get(saved.meta)
     const source = given.get(path)
-    if (source == null) { return null }
-    stamp = jobemit.mix(jobemit.mix(stamp, name), source)
+    if (source == null) { generated.set(path, true) }
+    stamp = jobemit.mix(jobemit.mix(stamp, name), source == null ? block(saved) : source)
     offsets.set(path, start)
   }
   const count = shelf.get(saved.meta)
@@ -1042,35 +1096,47 @@ function relinked(path: string, given: Map<string, string>, host: schema.Target,
     const prior = block(saved)
     const bytes = files.read(asset) catch { return null }
     if (prior != bytes) { return null }
+    generated.delete(asset)
     assets.push(bytes)
   }
+  if (generated.size > 0) { return null }
   const object = readObject(saved, assets)
   if (saved.data.at != saved.data.data.length) { return null }
+  if (dirty.size == 0 && object.header.length >= 3 && installed(path, receipt, host)) {
+    screen.error("stack: " + stackUse.text(object.header[0], object.header[1], object.header[2]))
+    return { kind: "current" }
+  }
   let sites: Map<int, string> = new Map()
+  let guards: Map<int, int> = new Map()
   for (let i = 0; i < object.relocation.length; i += 3) {
     const source = object.relocation[i + 2]
-    if (source > 0) { sites.set(source, object.literals[object.relocation[i + 1]]) }
+    const index = object.relocation[i + 1]
+    if (index < -258) {
+      if (guards.get(source) == 0) { guards.set(source, -258 - index) }
+    } else if (index < -1) { guards.set(source, guards.has(source) ? -1 : 0) }
+    else if (source > 0) { sites.set(source, object.literals[index]) }
   }
   let changes: Map<int, string> = new Map()
   for (const path of dirty.keys()) {
     const start = offsets.get(path)
     if (start == null) { return null }
-    if (!edited(dirty[path], given[path], start, sites, changes)) {
+    if (!edited(dirty[path], given[path], start, sites, changes) && !orderedEdit(path, dirty[path], given[path], start, guards, host, changes)) {
       if (dirty.size != 1 || changes.size != 0 || !independent(path, dirty[path], given, runtime, host)) { return null }
     }
   }
   const previous = kept(path)
   if (previous.length < object.base) { return null }
   const words = relink.prefix(previous.slice(0, object.base))
-  if (receipt != imageKey(words, object.base, digest)) { return null }
+  const prefix = imageKey(words, object.base, digest)
+  if (receipt != prefix && !receipt.startsWith(prefix + ":")) { return null }
   const image = relink.bind(object, words, changes, stamp, host)
   if (image == null) { return null }
-  return { image: image, base: object.base, digest: digest }
+  return { kind: "linked", image: image, base: object.base, digest: digest }
 }
 
-function storeObject(cache: string, image: schema.Image, object: relink.ObjectFile, data: string) uses files, clock fails NotFound | Denied {
+function storeObject(cache: string, path: string, image: schema.Image, object: relink.ObjectFile, data: string) uses files, clock fails NotFound | Denied {
   memo(cache + ".data", data)
-  memo(cache + ".key", imageKey(image.words, object.base, checksum(data)))
+  memo(cache + ".key", imageKey(image.words, object.base, checksum(data)) + ":" + files.digest(path))
 }
 
 function application(path: string, paths: string[], given: Map<string, string>, runtime: string, host: schema.Target, started: times.Meter, basis: string, prior: Snapshot | null): bool uses files, screen, clock fails NotFound | Denied {
@@ -1080,9 +1146,18 @@ function application(path: string, paths: string[], given: Map<string, string>, 
     return false
   }
   times.mark(timing, "restore")
-  if (linked != null && linked.image.error == "") {
+  if (linked != null && linked.kind == "current") {
+    times.report(timing)
+    return true
+  }
+  if (linked != null && linked.kind == "linked" && linked.image.error == "") {
     if (!written(path, linked.image)) { return false }
-    memo(CACHE + ".key", imageKey(linked.image.words, linked.base, linked.digest)) catch { return true }
+    let key = imageKey(linked.image.words, linked.base, linked.digest)
+    if (prior != null && prior.dirty.size == 0) {
+      const seal = files.digest(path) catch { return true }
+      key += ":" + seal
+    }
+    memo(CACHE + ".key", key) catch { return true }
     times.mark(timing, "write")
     times.report(timing)
     return true
@@ -1102,7 +1177,7 @@ function application(path: string, paths: string[], given: Map<string, string>, 
   times.mark(timing, "write")
   if (object.base > 0) {
     const data = archive(paths, given, basis, origin, object)
-    storeObject(CACHE, image, object, data) catch { return true }
+    storeObject(CACHE, path, image, object, data) catch { return true }
   }
   times.mark(timing, "store")
   times.report(timing)

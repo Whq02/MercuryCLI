@@ -325,16 +325,16 @@ function buildArgs(input: GrepTool.Input, searchRoot: string, withholdEnvFiles: 
   return args
 }
 
-function answerWithPcre2Fallback(pattern: string, args: string[], searchRoot: string, seat: string, text?: string): Engine uses files, shell, clock fails tools.Refused {
+function answerWithPcre2Fallback(pattern: string, args: string[], searchRoot: string, seat: string, text?: string, documentKinds: string[] = []): Engine uses files, shell, clock fails tools.Refused {
   try {
-    return { answer: ripgrep.ripGrepAnswer(args, searchRoot, 0, seat, text), engine: "" }
+    return { answer: ripgrep.ripGrepAnswer(args, searchRoot, 0, seat, documentKinds, text), engine: "" }
   } catch (e: ripgrep.RipgrepUsageError) {
     const construct = e.diagnostic.toLowerCase().includes("regex parse error") ? pcreOnlyConstruct(pattern) : ""
     if (construct == "") {
       fail tools.Refused { why: searchResultText.ripgrepRejected(e.diagnostic), modelWhy: searchResultText.ripgrepRejected(e.diagnostic, true) }
     }
     try {
-      return { answer: ripgrep.ripGrepAnswer(["--pcre2", ...args], searchRoot, 0, seat, text), engine: construct }
+      return { answer: ripgrep.ripGrepAnswer(["--pcre2", ...args], searchRoot, 0, seat, documentKinds, text), engine: construct }
     } catch (again: ripgrep.RipgrepUsageError) {
       if (!again.diagnostic.toLowerCase().includes("pcre2 is not available")) {
         fail tools.Refused { why: searchResultText.ripgrepRejected(again.diagnostic), modelWhy: searchResultText.ripgrepRejected(again.diagnostic, true) }
@@ -451,21 +451,11 @@ function grepCall(input: GrepTool.Input, use: tool.Use, given?: permissions.Tool
   const args = buildArgs(input, searchRoot, withholding)
   const searchPattern = input.literal ? input.pattern : quoteTolerantPattern(input.pattern)
   const isDirectory = globPattern.kindOf(searchRoot) == "folder"
-  let nativeArgs = args.slice()
-  for (const ext of documentText.SEARCHABLE_DOCUMENT_EXTENSIONS) {
-    nativeArgs.push("--iglob")
-    nativeArgs.push(`!*.${ext}`)
-  }
   let native: Engine = { answer: { lines: [], complete: true, reason: null }, engine: "" }
   if (!documentText.isSearchableDocument(searchRoot)) {
-    native = answerWithPcre2Fallback(input.pattern, nativeArgs, searchRoot, seat)
+    native = answerWithPcre2Fallback(input.pattern, args, searchRoot, seat, null, documentText.SEARCHABLE_DOCUMENT_EXTENSIONS)
   }
-  let docs: documentSearch.Found = { lines: [], paths: [], note: "", engine: "" }
-  try {
-    docs = documentSearch.searchDocuments(searchRoot, args, searchPattern, isDirectory, seat, mode, rules)
-  } catch (e: ripgrep.RipgrepUsageError) {
-    fail tools.Refused { why: searchResultText.ripgrepRejected(e.diagnostic), modelWhy: searchResultText.ripgrepRejected(e.diagnostic, true) }
-  }
+  const docs = documentSearch.searchDocuments(native.answer, searchRoot, args, searchPattern, isDirectory, seat, mode, rules)
   let out = GrepTool.blank(mode)
   out.engine = native.engine == "" ? docs.engine : native.engine
   out.modelIncomplete = native.answer.modelReason
@@ -769,7 +759,7 @@ function searchElsewhere(input: GrepTool.Input, use: tool.Use): GrepTool.Output 
     const pattern = input.literal ? input.pattern : quoteTolerantPattern(input.pattern)
     let listed: ripgrep.RipgrepAnswer = { lines: [], complete: true, reason: null }
     try {
-      listed = ripgrep.ripGrepAnswer(documentSearch.discoveryArgs(buildArgs(local, root, false), pattern), root, 0, use.seat)
+      listed = ripgrep.ripGrepAnswer(documentSearch.discoveryArgs(buildArgs(local, root, false), pattern), root, 0, use.seat, [])
     } catch (e: ripgrep.RipgrepUsageError) {
       fail tools.Refused { why: searchResultText.ripgrepRejected(e.diagnostic), modelWhy: searchResultText.ripgrepRejected(e.diagnostic, true) }
     } catch (e: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {

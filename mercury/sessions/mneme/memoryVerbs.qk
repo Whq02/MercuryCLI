@@ -315,7 +315,7 @@ function notFound(id: string, note: string): MemoryReadResult {
   return { found: false, id, content: "", renderedContent: "", slug: "", note, footnotes: {} }
 }
 
-function readSeq(id: string, seq: int, dirs: string[], sessions: ledger.Entry[]): MemoryReadResult uses files, shell {
+function readSeq(id: string, seq: int, dirs: string[], sessions: ledger.Entry[], own: string | null): MemoryReadResult uses files, shell, clock, random {
   for (const dir of dirs) {
     for (const doc of allDocs(dir)) {
       const slug = recallSlug(doc)
@@ -332,6 +332,9 @@ function readSeq(id: string, seq: int, dirs: string[], sessions: ledger.Entry[])
       }
       if (at < 0) {
         continue
+      }
+      if (dir == own) {
+        mnemeUsage.bumpUsage([seq], dir, clock.now(), true)
       }
       const row = mnemeTopicDocs.parseEntryLine(lines[at].trim())
       const footnotes: mnemeFootnotes.Footnotes = row == null ? {} : mnemeFootnotes.footnotesOf(row, mnemeFootnotes.footnoteContext(mnemePaths.mnemeLibraryDir() ?? dir, sessions))
@@ -352,6 +355,7 @@ function readSeq(id: string, seq: int, dirs: string[], sessions: ledger.Entry[])
       const by = row == null ? null : row.supersededBy
       const inHistory = (start >= 0 && at + 1 >= start) || by != null
       noteSeen(seq)
+      opened([id], own)
       const note = inHistory ? `this row is history, not the current record${by != null ? ` \u{2014} superseded by seq:${by}; read or correct seq:${by} instead` : ""}; ${breadcrumb}` : `full record read \u{2014} amend is now unlocked for this seq; ${breadcrumb}`
       return { found: true, id, slug: doc.slug, content: rowLine, renderedContent: `${grade} ${rowLine}`, note, footnotes }
     }
@@ -359,7 +363,7 @@ function readSeq(id: string, seq: int, dirs: string[], sessions: ledger.Entry[])
   return notFound(id, `seq ${seq} is not live in this library (it may be history \u{2014} recall again)`)
 }
 
-function readDoc(id: string, slug: string, dirs: string[]): MemoryReadResult uses files {
+function readDoc(id: string, slug: string, dirs: string[], own: string | null): MemoryReadResult uses files, shell, clock, random {
   for (const dir of dirs) {
     const result = mnemeRetrieval.readDocLines(slug, dir)
     if (result == null) {
@@ -388,13 +392,20 @@ function readDoc(id: string, slug: string, dirs: string[]): MemoryReadResult use
     if (doc != null) {
       live = mnemeTopicDocs.liveSeqs(doc)
     }
+    let shownSeqs: int[] = []
     for (const line of kept) {
       const entry = mnemeTopicDocs.parseEntryLine(line)
       if (entry != null && entry.supersededBy == null && live.includes(entry.seq)) {
         noteSeen(entry.seq)
+        shownSeqs.push(entry.seq)
       }
     }
+    if (dir == own) {
+      mnemeUsage.bumpUsage(shownSeqs, dir, clock.now(), true)
+    }
+    opened(shownSeqs.map(seq => `seq:${seq}`), own)
     if (!clipped) {
+      opened([`doc:${slug}`], own)
       return { found: true, id, slug, content, renderedContent: rendered, note: "", footnotes: {} }
     }
     let dropped: int[] = []
@@ -410,7 +421,7 @@ function readDoc(id: string, slug: string, dirs: string[]): MemoryReadResult use
   return notFound(id, `no topic page '${slug}'`)
 }
 
-function readPending(id: string, dirs: string[]): MemoryReadResult uses files {
+function readPending(id: string, dirs: string[], own: string | null): MemoryReadResult uses files {
   const ts = id.slice(8)
   for (const dir of dirs) {
     for (const row of mnemeBuffer.pendingRows(dir)) {
@@ -418,6 +429,7 @@ function readPending(id: string, dirs: string[]): MemoryReadResult uses files {
         continue
       }
       notePendingSeen(ts)
+      opened([id], own)
       const was = row.history
       const history = was == null ? "" : `\n  history: replaced pending:${was.ts} \u{2014} ${was.text}`
       const content = `${row.text} [unconsolidated, ${row.ts}, ${row.source}]${history}`
@@ -427,24 +439,38 @@ function readPending(id: string, dirs: string[]): MemoryReadResult uses files {
   return notFound(id, "that pending row is gone (consolidated, struck or never existed) \u{2014} recall again")
 }
 
-function readMemoryRecord(id: string, dirs: string[], sessions: ledger.Entry[]): MemoryReadResult uses files, shell {
+function opened(ids: string[], own: string | null) {
+  if (own != null && ids.length > 0) {
+    mnemeSignal.noteMemoryOpened(ids, own)
+  }
+}
+
+function readMemoryRecord(id: string, dirs: string[], sessions: ledger.Entry[]): MemoryReadResult uses files, shell, clock, random {
+  const own = mnemePaths.mnemeLibraryDir()
   if (id.startsWith("seq:")) {
     const seq = int(id.slice(4))
     if (seq != null) {
-      return readSeq(id, seq, dirs, sessions)
+      return readSeq(id, seq, dirs, sessions, own)
     }
   }
   if (id.startsWith("ledger:")) {
     const ordinal = int(id.slice(7))
     for (const s of sessions) {
       if (ordinal != null && s.ordinal == ordinal) {
+        opened([id], own)
         return { found: true, id, slug: "", content: mnemeFootnotes.renderLedgerEntry(s, sessions.length), renderedContent: "", note: "", footnotes: {} }
       }
     }
     return notFound(id, sessions.length == 0 ? "the ledger has no session yet" : `no session ${ordinal ?? 0} in the ledger (${sessions.length} so far)`)
   }
   if (id.startsWith("pending:")) {
-    return readPending(id, dirs)
+    const read = readPending(id, dirs, own)
+    const consolidated = read.found || own == null ? null : consolidatedIdOf(id, own)
+    if (consolidated == null) {
+      return read
+    }
+    const followed = readMemoryRecord(consolidated, dirs, sessions)
+    return { ...followed, note: `followed ${id} \u{2192} ${consolidated}${followed.note == "" ? "" : `; ${followed.note}`}` }
   }
   let slug = id
   if (id.startsWith("doc:")) {
@@ -455,7 +481,7 @@ function readMemoryRecord(id: string, dirs: string[], sessions: ledger.Entry[]):
     slug = id.slice(4, end)
   }
   if (slug != "") {
-    return readDoc(id, slug, dirs)
+    return readDoc(id, slug, dirs, own)
   }
   return notFound(id, "unrecognized id \u{2014} use seq:<n>, doc:<slug>, pending:<ts>, or ledger:<ordinal>")
 }

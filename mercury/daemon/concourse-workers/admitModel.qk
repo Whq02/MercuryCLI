@@ -1,6 +1,6 @@
 type RetainedChoice = { modelKey: string, signOuts: int | null }
 
-function resumeModelChoiceOf(sessionId: string, workspaceDir: string): RetainedChoice | null uses files, shell, secrets {
+function resumeModelChoiceOf(sessionId: string, workspaceDir: string): RetainedChoice | null uses files, shell, secrets, clock {
   const fromRecord = concourseStore.readSessionWorkers().values().filter(r => r.sessionId == sessionId && r.keyless != true).sorted((a, b) => b.spawnedAt - a.spawnedAt).at(0)
   if (fromRecord != null) {
     return { modelKey: fromRecord.modelKey, signOuts: fromRecord.modelSignOuts }
@@ -36,11 +36,11 @@ function resumeModelChoiceOf(sessionId: string, workspaceDir: string): RetainedC
   return retained ?? (ran == null ? null : { modelKey: retainedModel.billingSafeRetainedForm(ran), signOuts: null })
 }
 
-function resumeModelKeyOf(sessionId: string, workspaceDir: string): string | null uses files, shell, secrets {
+function resumeModelKeyOf(sessionId: string, workspaceDir: string): string | null uses files, shell, secrets, clock {
   return resumeModelChoiceOf(sessionId, workspaceDir)?.modelKey
 }
 
-function resumeEffortOf(sessionId: string, workspaceId: string): string | null uses files, shell {
+function resumeEffortOf(sessionId: string, workspaceId: string): string | null uses files, shell, clock {
   const home = sessionStoragePortable.getProjectDir(workspaceId)
   if (home == null) {
     return null
@@ -66,7 +66,7 @@ function resumeEffortOf(sessionId: string, workspaceId: string): string | null u
   return saved
 }
 
-function codeModeChoiceOf(previous: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell {
+function codeModeChoiceOf(previous: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell, clock {
   const home = sessionStoragePortable.getProjectDir(previous.workspaceId)
   let chosen: bool | null = null
   if (home != null) {

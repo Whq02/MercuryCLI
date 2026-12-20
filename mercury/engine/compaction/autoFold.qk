@@ -206,7 +206,7 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
       overflow,
       zone: a.zone
     })
-    foldStatusAndRestore.ended(a.seat, "landed", clock.now(), "", result.preFoldTokenCount)
+    foldStatusAndRestore.ended(a.seat, "landed", clock.now(), "", result.preFoldTokenCount, forced)
     return { result, consecutiveFailures: 0, consecutiveRapidRefills, rapidRefillBreakerTripped, measuredRawTokenCount, refusal: null, paused: false }
   } catch (e: foldLimits.Failed) {
     foldStatusAndRestore.ended(a.seat, e.cause == "abort" ? "cancelled" : "failed", clock.now(), e.message, null)

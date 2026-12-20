@@ -1,4 +1,4 @@
-type Admitted = { refusal: string, kind: string, target: route.Target, notes?: string[] }
+type Admitted = { refusal: string, kind: string, target: route.Target, notes?: string[], worded?: bool }
 
 function onLane(target: route.Target): bool {
   return target.family == "local" || target.family == "openai-compat" || target.family == "qwen" || target.family == "devin" || (target.family == "gemini" && !target.variant.startsWith("plan")) || road(target.family) != null
@@ -58,7 +58,9 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
   if (!credentialed(target.family)) {
     return { refusal: "", kind: "", target: { ...target, model: id, variant: flags(lane, id, request.model) } }
   }
-  compatRoadCatalogue.readIfPending(target.family, now)
+  if (!(lane.readsHeld ?? false)) {
+    compatRoadCatalogue.readIfPending(target.family, now)
+  }
   const snapshot = compatRoadCatalogue.held(target.family)
   const verdict = own == null ? pinned(target.family, label, id, snapshot, lane.pinsNote ?? false) : own(id, snapshot)
   if (verdict.refusal != "") {
@@ -119,8 +121,12 @@ function flags(lane: laneRoad.LaneRoad, id: string, model: string): string {
     words.push("noimage")
   }
   const replays = lane.replays
-  if ((lane.replay ?? false) || (replays != null && replays(id))) {
+  const kimi = kimiReplay.isKimiK3WireModel(id)
+  if ((lane.replay ?? false) || (replays != null && replays(id)) || kimi) {
     words.push("replay")
+  }
+  if (kimi) {
+    words.push("provider-calls")
   }
   if (lane.details == true) {
     words.push("details")
@@ -210,6 +216,9 @@ function observed(target: route.Target, reply: dialog.Reply, now: int, tools: di
   const key = compatRoadAccounts.resolveApiKey(target.family)
   if (seen != null && key != null) {
     seen(headers, fault == null ? 200 : fault.status ?? 0, reply.usage.stated ?? "", key.key, compatRoadAccounts.chatCompletionsUrl(target.family), now)
+  }
+  if (lane.readsHeld ?? false) {
+    contextWindowWarmup.sourceBehind(target.family, now)
   }
   const servedOf = lane.servedOf
   const named = servedOf == null ? null : servedOf(headers)
@@ -359,6 +368,9 @@ function unknownModel(fault: dialog.Fault): dialog.Fault {
 }
 
 function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy, recovery: string, asked: dialog.Request): dialog.Fault uses files, shell, clock, random, screen, secrets {
+  if (fault.kind == "outage") {
+    return apiErrorPrefix.startsWithApiErrorPrefix(fault.message) ? fault : { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${fault.message}` }
+  }
   if (target.family == "openai-compat") {
     const own = compatCallModel.roadOf(target)
     const endpoint = own?.endpoint

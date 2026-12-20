@@ -35,6 +35,11 @@ function number(mut t: schema.Tree, sign: int): int {
   const tok = t.cursor
   syntax.advance(t, 1)
   const text = t.words[(t.tokens[tok] & 16777215)]
+  if (sign < 0 && text.length <= 18 && (text.length == 1 || text.charCodeAt(0) != 48)) {
+    let end = 0
+    while (end < text.length && text.charCodeAt(end) >= 48 && text.charCodeAt(end) <= 57) { end += 1 }
+    if (end == text.length) { return ast.leaf(t, tag.INTEGER, text, tok) }
+  }
   const x = text.length > 1 && text.charCodeAt(0) == 48 ? text.charCodeAt(1) | 32 : 0
   const radix = x == 120 ? 16 : x == 111 ? 8 : x == 98 ? 2 : 10
   const least = -9223372036854775807 - (sign < 0 ? 0 : 1)

@@ -185,13 +185,24 @@ door function forget(path: string) {
   facts.delete(path)
 }
 
-door function readRecord(path: string): Reading | null uses files {
+door function readRecord(path: string): Reading | null uses files, clock {
   const stat = files.stat(path) catch {
     return null
   }
   const file = `${stat.device}:${stat.inode}`
   const had = followed.get(path)
   const prior = had == null || had.file != file ? null : had.cursor
+  if (prior == null) {
+    const view = resumeSnapshot.cached(path)
+    if (view != null && resumeSnapshot.current(view, stat)) {
+      const rows = view.rows
+      if (rows != null) {
+        facts.set(path, rows)
+        followed.set(path, { file, end: stat.size, cursor: view.cursor })
+        return { history: view.result.history, rows: rowFactsOf(rows), fold: view.result.fold }
+      }
+    }
+  }
   const asked = had != null && prior != null ? had.end : 0
   const got = files.notesFrom(path, asked) catch {
     return null

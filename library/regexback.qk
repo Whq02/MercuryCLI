@@ -62,6 +62,7 @@ type Program = {
   prefix: string,
   needle: string,
   anchored: bool,
+  crlf: bool,
   words: int[]
 }
 
@@ -86,6 +87,7 @@ function compile(node: regexparse.Node, names: string[]): Program {
     prefix: f.prefix,
     needle: f.prefix.length > 0 ? "" : regexprog.pick(f),
     anchored: pinned(node),
+    crlf: false,
     words: b.wide ? regexunicode.word() : []
   }
 }
@@ -992,7 +994,10 @@ function holds(p: Program, text: string, pos: int, look: int): bool {
     return pos == 0 || text.charCodeAt(pos - 1) == 10
   }
   if (look == regexprog.LINE_END) {
-    return pos == n || text.charCodeAt(pos) == 10
+    if (pos == n) return true
+    const c = text.charCodeAt(pos)
+    if (p.crlf) return c == 13 || c == 10 && (pos == 0 || text.charCodeAt(pos - 1) != 13)
+    return c == 10
   }
   if (look == regexprog.TEXT_START) {
     return pos == 0

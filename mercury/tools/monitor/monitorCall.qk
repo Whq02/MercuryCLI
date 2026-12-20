@@ -104,7 +104,7 @@ door function begin(w: Watch): int uses files, shell, clock, random, screen {
   return jobs.kept(spawn watching(w))
 }
 
-function deliver(w: Watch, ds: watchMailbox.Delivery[]) {
+function deliver(w: Watch, ds: watchMailbox.Delivery[]) uses clock {
   for (const d of ds) {
     shellTaskState.queue(w.seat, systemNotice.monitor(monitorNoticeBlock(w.id, w.description, d.text, d.count, d.last)))
   }

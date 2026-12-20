@@ -6,11 +6,13 @@ type Kept = {
   effort: string,
 }
 
-type Tail = { ordinal: string, parent: string, source: string, turnId: string, setting: string, line: string, sessionId: string }
+type Tail = { asksClear: bool, ordinal: string, parent: string, source: string, turnId: string, setting: string, line: string, sessionId: string }
 
 type TailAt = { at: string, tail: Tail }
 
 let tails: Map<string, TailAt> = new Map()
+
+let unlanded: Map<string, string[]> = new Map()
 
 function keep(record: string, line: string, fold?: foldResult.FoldResult): bool uses files, shell, screen, clock, random {
   const fault = fault(record, line, fold)
@@ -32,21 +34,135 @@ function appendOnly(note: string): bool {
   return note.startsWith(`{"kind":"part",`) || note.startsWith(`{"kind":"queue",`) || note.startsWith(`{"kind":"fileHistory",`) || note.startsWith(`{"kind":"begin",`)
 }
 
-door function fault(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
+let writers: Map<string, int[]> = new Map()
+
+door function claimWriter(record: string): int {
+  let waiting = writers.get(record)
+  if (waiting == null) {
+    writers.set(record, [])
+    return 0
+  }
+  const ticket = jobs.signal()
+  waiting.push(ticket)
+  writers.set(record, waiting)
+  return ticket
+}
+
+door function releaseWriter(record: string) {
+  const waiting = writers.get(record) ?? []
+  writers.delete(record)
+  for (const ticket of waiting) jobs.wake(ticket)
+}
+
+door function takeTail(record: string): TailAt | null {
+  const held = tails.get(record)
+  tails.delete(record)
+  return held
+}
+
+door function keepTail(record: string, at: string, tail: Tail) {
+  if (at != "") tails.set(record, { at, tail })
+}
+
+door function heldRows(record: string): string[] {
+  return unlanded.get(record) ?? []
+}
+
+door function holdRows(record: string, rows: string[]) uses files, clock {
+  const fresh = !unlanded.has(record)
+  unlanded.set(record, rows)
+  if (fresh) {
+    jobs.kept(spawn retryHeld(record))
+  }
+}
+
+door function landedRows(record: string) {
+  unlanded.delete(record)
+}
+
+type StandingText = { text: string, fault: string }
+
+function standingText(record: string): StandingText uses files {
+  const had = files.notes(record) catch {
+    files.NotFound => return { text: "", fault: "no such file or directory" }
+    files.Denied => return readOnlyText(record)
+  }
+  return { text: (had ?? "") + heldText(record), fault: "" }
+}
+
+function readOnlyText(record: string): StandingText uses files {
+  const view = files.notesFrom(record, 0) catch {
+    files.NotFound => return { text: "", fault: "no such file or directory" }
+    files.Denied => return { text: "", fault: "permission denied" }
+  }
+  return { text: view.text + heldText(record), fault: "" }
+}
+
+function heldText(record: string): string {
+  return heldRows(record).map(row => `${row}\n`).join("")
+}
+
+function retryHeld(record: string): int uses files, clock {
+  let streak = 1
+  while (heldRows(record).length > 0) {
+    clock.sleep(Math.min(100 * 2 ** Math.min(streak, 6), 5000))
+    let ticket = claimWriter(record)
+    while (ticket != 0) {
+      clock.wait(ticket, clock.NO_DEADLINE)
+      ticket = claimWriter(record)
+    }
+    try {
+      const rows = heldRows(record)
+      if (rows.length > 0 && landed(record, rows)) {
+        landedRows(record)
+        storeHealth.setStoreHealth({ failing: false, sentence: null })
+      }
+    } finally {
+      releaseWriter(record)
+    }
+    streak += 1
+  }
+  return 0
+}
+
+function landed(record: string, rows: string[]): bool uses files, clock {
+  diskFlush.note(record, rows.join("\n")) catch {
+    files.NotFound => return false
+    files.Denied => return false
+  }
+  return true
+}
+
+function fault(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
   if (processState.isSessionPersistenceDisabled()) return ""
+  let ticket = claimWriter(record)
+  while (ticket != 0) {
+    clock.wait(ticket, clock.NO_DEADLINE)
+    ticket = claimWriter(record)
+  }
+  try {
+    return writeNotes(record, line, fold)
+  } finally {
+    releaseWriter(record)
+  }
+}
+
+function writeNotes(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
   const notes = line.split("\n")
   const multiple = notes.length > 1
   const part = !notes.some(note => !appendOnly(note))
-  const held = part || fold != null ? tails.get(record) : null
+  const closing = !multiple && line.startsWith(`{"kind":"end",`)
+  const priorTail = takeTail(record)
+  const held = part || closing || fold != null ? priorTail : null
   const current = held != null && held.at == standing(record) ? held.tail : null
-  if (part && (current != null || multiple)) {
+  if ((part && (current != null || multiple)) || (closing && current != null && current.asksClear)) {
     let prior = ""
     if (current == null) {
-      const previous = files.notes(record) catch {
-        files.NotFound => return "no such file or directory"
-        files.Denied => return "permission denied"
+      const previous = standingText(record)
+      if (previous.fault != "") {
+        return previous.fault
       }
-      prior = previous ?? ""
+      prior = previous.text
     }
     let tail = current ?? tailOf(record, prior)
     let written: string[] = []
@@ -58,21 +174,15 @@ door function fault(record: string, line: string, fold?: foldResult.FoldResult):
     }
     if (!written.some(each => sealPart.isFoldBoundary(each) != null)) {
       const receipt = appended(record, written, true)
-      const at = receipt.at
-      if (at == "") {
-        tails.delete(record)
-      } else {
-        tails.set(record, { at, tail })
-      }
+      keepTail(record, receipt.at, tail)
       return receipt.fault
     }
   }
-  tails.delete(record)
-  const had = files.notes(record) catch {
-    files.NotFound => return "no such file or directory"
-    files.Denied => return "permission denied"
+  const had = standingText(record)
+  if (had.fault != "") {
+    return had.fault
   }
-  let text = had ?? ""
+  let text = had.text
   let tail = current ?? tailOf(record, text)
   let first = true
   for (const note of notes) {
@@ -106,16 +216,14 @@ door function fault(record: string, line: string, fold?: foldResult.FoldResult):
       }
       batch.push(each)
     }
-    const receipt = appended(record, batch, part)
+    const receipt = appended(record, batch, part || closing)
     if (receipt.fault != "") {
       return receipt.fault
     }
     if (multiple && batch.length > 0) {
       text += batch.join("\n") + "\n"
     }
-    if (receipt.at != "") {
-      tails.set(record, { at: receipt.at, tail })
-    }
+    keepTail(record, receipt.at, tail)
   }
   return ""
 }
@@ -129,17 +237,26 @@ function standing(record: string): string uses files {
 
 type AppendReceipt = { fault: string, at: string }
 
-function appended(record: string, rows: string[], trackTail: bool): AppendReceipt uses files {
-  if (rows.length == 0) {
+function appended(record: string, rows: string[], trackTail: bool): AppendReceipt uses files, clock {
+  const waiting = heldRows(record)
+  const all = waiting.length == 0 ? rows : waiting.concat(rows)
+  if (all.length == 0) {
     return { fault: "", at: trackTail ? standing(record) : "" }
   }
-  const text = rows.join("\n")
-  files.note(record, text) catch {
-    files.NotFound => return { fault: "no such file or directory", at: "" }
-    files.Denied => return { fault: "permission denied", at: "" }
+  diskFlush.note(record, all.join("\n")) catch {
+    files.NotFound => return queued(record, all, "no such file or directory")
+    files.Denied => return queued(record, all, "permission denied")
+  }
+  if (waiting.length > 0) {
+    landedRows(record)
   }
   const at = trackTail ? standing(record) : ""
   return { fault: "", at }
+}
+
+function queued(record: string, rows: string[], fault: string): AppendReceipt uses files, clock {
+  holdRows(record, rows)
+  return { fault, at: "" }
 }
 
 function migrated(record: string, notes: string): string | null uses files, shell, screen, clock, random {
@@ -159,7 +276,7 @@ function migrated(record: string, notes: string): string | null uses files, shel
 }
 
 function tailOf(record: string, text: string): Tail uses files, shell, random {
-  let tail: Tail = { ordinal: "", parent: "", source: "", turnId: "", setting: "", line: "", sessionId: transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId() }
+  let tail: Tail = { asksClear: !text.includes("\"metaKind\":\"ask\""), ordinal: "", parent: "", source: "", turnId: "", setting: "", line: "", sessionId: transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId() }
   let parentFound = false
   let sourceFound = false
   let turnFound = false
@@ -172,7 +289,7 @@ function tailOf(record: string, text: string): Tail uses files, shell, random {
       continue
     }
     const rec = entryCodec.object(parsed)
-    if (rec == null) {
+    if (rec == null || !transcriptDecode.validLine(lines[i], parsed)) {
       continue
     }
     if (tail.ordinal == "") {
@@ -231,7 +348,9 @@ function modelOf(setting: string): string {
 }
 
 function stringified(record: Map<string, json.Value>): string {
-  return json.stringify(entryCodec.value(record))
+  const raw = json.stringify(entryCodec.value(record))
+  const prefix = record.has("annotations") ? `${raw.slice(0, raw.length - 2)},` : `${raw.slice(0, raw.length - 1)},"annotations":{`
+  return transcriptDecode.checkedLine(prefix)
 }
 
 function encoded(mut tail: Tail, entry: Map<string, json.Value>, now: int): string uses random {
@@ -321,10 +440,11 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       }
     case "end":
       messagesOf(tail, note.turns, now, out)
-      out.push(encoded(tail, turnEnd(tail, note.turn, note.status, note.user, note.model, "", standingAsks(text, tail.sessionId).length == 0), now))
+      tail.asksClear = tail.asksClear || standingAsks(text, tail.sessionId).length == 0
+      out.push(encoded(tail, turnEnd(tail, note.turn, note.status, note.user, note.model, "", tail.asksClear), now))
       if (tail.line != "") {
         let fields: Map<string, json.Value> = new Map()
-        fields.set("lastPrompt", tail.line)
+        fields.set("lastPrompt", sessionIndex.promptLabel(tail.line))
         fields.set("sessionId", tail.sessionId)
         out.push(encoded(tail, meta("last-prompt", fields), now))
       }
@@ -731,7 +851,7 @@ function saveSwitch(record: string, name: string, on: bool): bool uses files, sh
 
 type SessionFacts = { brief: string | null, briefAdd: string | null, codeMode: bool | null, advisor: bool | null }
 
-function sessionFacts(record: string): SessionFacts uses files {
+function sessionFacts(record: string): SessionFacts uses files, clock {
   let facts: SessionFacts = { brief: null, briefAdd: null, codeMode: null, advisor: null }
   if (record == "") {
     return facts
@@ -742,6 +862,7 @@ function sessionFacts(record: string): SessionFacts uses files {
   let seen: string[] = []
   const lines = whole.split("\n")
   for (let i = lines.length - 1; i >= 0 && seen.length < 4; i -= 1) {
+    if (i % 4096 == 0) clock.sleep(0)
     if (!lines[i].includes("\"metaKind\":\"session-brief") && !lines[i].includes("\"metaKind\":\"code-mode\"") && !lines[i].includes("\"metaKind\":\"advisor-switch\"")) {
       continue
     }
@@ -953,6 +1074,12 @@ function parts(given: dialog.Part[], mut out: string[]) {
         text("text", p.text, out)
         if (p.searchItem != null) text("searchItem", p.searchItem, out)
         if (p.callNamespace != null) text("callNamespace", p.callNamespace, out)
+        const providerText = p.providerText
+        const providerBinding = p.providerBinding
+        if (providerText != null && providerBinding != null) {
+          text("providerText", providerText, out)
+          text("providerBinding", providerBinding, out)
+        }
       case "result":
         text("id", p.id, out)
         text("text", p.text, out)
@@ -1028,7 +1155,7 @@ function fileHistoryNote(messageId: string, snapshot: json.Value, update: bool):
   return out.join("")
 }
 
-function forkRecord(record: string, sessionId: string): string | null uses files, shell {
+function forkRecord(record: string, sessionId: string): string | null uses files, shell, clock {
   const from = transcriptsPaths.sessionIdOf(record)
   const path = transcriptsPaths.getTranscriptPathForSession(sessionId)
   if (from == null || path == null) {
@@ -1037,7 +1164,21 @@ function forkRecord(record: string, sessionId: string): string | null uses files
   const text = files.read(record) catch {
     return null
   }
-  files.write(path, text.split(`"sessionId":"${from}"`).join(`"sessionId":"${sessionId}"`)) catch {
+  let lines: string[] = []
+  for (const raw of text.split("\n")) {
+    const renamed = raw.split(`"sessionId":"${from}"`).join(`"sessionId":"${sessionId}"`)
+    const at = raw.lastIndexOf(transcriptDecode.CHECK_TAG)
+    if (at >= 0 && renamed != raw) {
+      const parsed = wirecore.parse(raw)
+      if (!transcriptDecode.validLine(raw, parsed)) return null
+      if (wirecore.at(wirecore.at(parsed, "annotations"), "journalChecksum") != null) {
+        lines.push(transcriptDecode.checkedLine(renamed.slice(0, renamed.lastIndexOf(transcriptDecode.CHECK_TAG))))
+        continue
+      }
+    }
+    lines.push(renamed)
+  }
+  files.write(path, lines.join("\n")) catch {
     return null
   }
   files.chmod(path, 0o600) catch { }

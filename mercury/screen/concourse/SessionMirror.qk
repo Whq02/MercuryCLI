@@ -95,7 +95,7 @@ function mirrorHeaderFit(titleShown: string, facts: string[], paneWidth: int, hi
   return { factsShown, nowText, cluster }
 }
 
-function readFold(sessionId: string, workspaceId: string, held: Fold | null): Fold uses files, shell {
+function readFold(sessionId: string, workspaceId: string, held: Fold | null): Fold uses files, shell, clock {
   const record = workerTranscript.workerTranscriptPath(sessionId, workspaceId)
   const st = catch files.stat(record)
   if (!st.ok) {

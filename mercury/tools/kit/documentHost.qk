@@ -57,6 +57,8 @@ function open(source: string, pack: string | null): int uses files, shell, netwo
   const prepared = prepare(source, pack)
   let env: Map<string, string> = new Map()
   compileCachePath.apply(env)
+  const temporary = shell.env("TMPDIR") ?? ""
+  if (temporary != "") env.set("TMPDIR", temporary)
   const libraries = optionalAdapters.nodeLibraryPath()
   if (libraries != null) env.set("LD_LIBRARY_PATH", libraries)
   return shell.start([node, "--no-warnings", prepared.script], { cwd: prepared.root, env })

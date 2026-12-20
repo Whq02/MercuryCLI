@@ -2,16 +2,20 @@ let session = ""
 let entry = ""
 let kept = ""
 
-door function join(_record: string, _began: int, model: string, asked: bool, _last: string, now: int) uses files, shell, random {
+door function join(record: string, _began: int, model: string, asked: bool, _last: string, now: int) uses files, shell, random {
   const sessionId = processState.getSessionId()
   session = ""
   entry = ""
   kept = ""
-  if (processState.isSessionPersistenceDisabled()) return
   const key = mnemePaths.mnemeProjectKey()
   if (key == null) {
     return
   }
+  if (retentionSweep.transcriptWritingOff()) {
+    entry = `${prompts.ENTRY_PAGE_HEADING}\n${prompts.NO_RECORD_KEPT_LINE}`
+    return
+  }
+  if (processState.isSessionPersistenceDisabled()) return
   const path = mnemePaths.lineagePath(key)
   if (path == null) {
     return
@@ -23,7 +27,8 @@ door function join(_record: string, _began: int, model: string, asked: bool, _la
     if (asked && opened.askedAt == null) {
       ledger.recordAsked(path, sessionId, dates.iso(now))
     }
-    entry = entryPage.composeEntryPage(ledger.readLedger(path), sessionId, localtime.load(), paths.dirname(gitRoot.style(), path), mnemePaths.libraryDirs())
+    const left = sessionReceipts.clearOriginOf(paths.dirname(gitRoot.style(), record), sessionId)
+    entry = entryPage.composeEntryPage(ledger.readLedger(path), sessionId, localtime.load(), paths.dirname(gitRoot.style(), path), mnemePaths.libraryDirs(), key, left)
   }
 }
 
@@ -103,8 +108,4 @@ door function noteSessionEngine(model: string, now: int) uses files {
   if (session != "") {
     ledger.recordEngine(kept, session, model, dates.iso(now))
   }
-}
-
-door function sessionHere(): string {
-  return session
 }

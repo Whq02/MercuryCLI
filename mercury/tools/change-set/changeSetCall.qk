@@ -446,9 +446,7 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
   if (denied.length > 0) {
     return { op: "apply", result: resultText.format(changeResultWords.DENIED, [["count", `${denied.length}`], ["paths", `${denied.join("\n")}`]]), failed: true }
   }
-  for (const path of plan.changedPaths) {
-    fileHistory.fileHistoryTrackEdit(path, use.id)
-  }
+  fileHistory.fileHistoryTrackEdits(plan.changedPaths, use.id)
   let startedFrom: Map<string, string | null> = new Map()
   for (const t of changedTargets) {
     startedFrom.set(t.canonicalPath, t.fileOp == "create" ? null : seenLines.fileGeneration(t.canonicalPath))

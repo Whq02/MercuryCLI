@@ -9,6 +9,7 @@ const INDEX = 100
 type Asked = { act: chat.Act, released: bool }
 
 function run(target: route.Target, selector: string, allowCommands: bool, record: string, setting: string, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
+  showOpening(record)
   const preview = chat.adoptOpening(record)
   if (preview != null) {
     chat.presentRootWindow(preview, clock.now())
@@ -55,7 +56,6 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     const receipts = useSeatReceipts.useSeatReceipts()
     const status = shown(allowCommands, chatting, first)
     seatReceipts.unsubscribeSeatReceipts(receipts)
-    elicitationHandler.detachAnswerer()
     useComputerPilot.left()
     useChatAsks.seatAsksLeft()
     if (!landing) {
@@ -114,7 +114,6 @@ function registerInteractiveWindow() uses files, shell, network, clock, random, 
   ensureDaemon.ensureAtBoot()
   useExtensions.useExtensions()
   useComputerPilot.useComputerPilot()
-  elicitationHandler.attachAnswerer()
 }
 
 function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
@@ -221,6 +220,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       continue
     }
     const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? commandOrders.obey(words, chatting) : focusedConnector.hasFocusedSession() && submitLine.runsInSession(words) ? "raw" : submitLine.commanded(chatting, words)
+    chat.commandRan()
     if (ran == "close") {
       const last = chat.draftDue(clock.now(), true)
       if (last != null) {
@@ -362,6 +362,7 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
       continue
     }
     const input = screen.keys(max(0, wait - (clock.now() - frameAt)))
+    if (input != null && input != "") clock.budget(16)
     frameAt = clock.now()
     wait = chat.pass(input, frameAt)
     if (chat.generation() != mine) {
@@ -370,6 +371,8 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
     if (chat.readingRoot()) {
       continue
     }
+    const selected = chat.highlightedSession()
+    if (selected != "") warmOpening(selected, filesCwd.getOriginalCwd(), "", "")
     const order = chat.ordered()
     if (order != "") {
       crewOrder(order)
@@ -403,7 +406,6 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
     runCommand.tick()
     accountsCommand.tick(clock.now())
     extensionsCommand.tick(clock.now())
-    ElicitationDialog.tick(clock.now())
     HelmLanesRail.lanesTick(clock.now())
     if (grammarInk.ready()) {
       chat.repaint(clock.now())
@@ -510,13 +512,20 @@ function crewOrder(order: string) uses files, shell, screen, network, clock, ran
     }
     return
   }
-  if (!focusedConnector.hasFocusedSession() || !(order.startsWith("stop ") || order.startsWith("cut ") || order.startsWith("resume ") || order.startsWith("say ") || order == "kill all")) {
+  if (order == "pause all" && !focusedConnector.hasFocusedSession() && (focusedConnector.focusReleased() || bornSession.firstBirthPending())) {
+    chat.pauseAnswered(crewPauseDoor.CREW_PAUSE_BLANK)
+    return
+  }
+  if (!focusedConnector.hasFocusedSession() || !(order.startsWith("stop ") || order.startsWith("cut ") || order.startsWith("resume ") || order.startsWith("say ") || order == "kill all" || order == "pause all")) {
     crew.obey(order)
   } else if (order == "kill all") {
     const receipt = focusedConnector.stopAgent("*", operatorStop.CREWMATE_KILL_ALL)
     if (receipt.outcome == "refused") {
       chat.warned(receipt.detail ?? "no reason given", clock.now())
     }
+  } else if (order == "pause all") {
+    const next = !(focusedConnector.workRoster().pauseGate?.paused ?? false)
+    chat.pauseAnswered(crewPauseDoor.hostedPause(daemonVerbs.pauseGate(focusedConnector.focusedSessionId(), next, clock.now()), next))
   } else if (order.startsWith("say ")) {
     const cut = id.indexOf("\n")
     const name = cut < 0 ? id : id.slice(0, cut)
@@ -688,10 +697,24 @@ door function readyOpening(version: int, view: chat.RootWindow) {
   }
 }
 
+function openingHistory(record: string): transcriptReader.Past uses files, clock {
+  const head = historyParts.historyHead(record)
+  const span = sessionStoragePortable.LITE_READ_BUF_SIZE
+  if (head.end - head.start > span) {
+    const tail = transcriptReader.readTranscriptTailSync(record, span + 1)
+    const edge = tail.indexOf("\n")
+    if (edge >= 0) {
+      const window = transcriptsFold.fold(tail.slice(edge + 1)) catch { return transcriptReader.past(record) }
+      if (window.past.history.length > 0) return window.past
+    }
+  }
+  return transcriptReader.past(record)
+}
+
 function prepareOpening(version: int, record: string, dir: string, model: string, effort: string): int uses files, shell, screen, clock, random, network, secrets {
-  const past = transcriptReader.past(record)
+  const past = openingHistory(record)
   if (past.history.length > 0) {
-    const view = prepareRoot(past, dir, model, effort)
+    const view = prepareRoot(past, dir, model == "" ? claimSession.recordedModelOf(past.history) : model, effort, record)
     readyOpening(version, view)
   }
   return 0
@@ -729,7 +752,7 @@ function showHistory(mut state: AppStateStore.AppState, past: transcriptReader.P
   state.composer.nextPasteId = useComposerAttachments.highestHistoryReferenceId(past.history) + 1
 }
 
-function prepareRoot(past: transcriptReader.Past | null = null, dir: string = "", model: string = "", effort: string = ""): chat.RootWindow uses files, shell, screen, clock, random, network, secrets {
+function prepareRoot(past: transcriptReader.Past | null = null, dir: string = "", model: string = "", effort: string = "", record: string = ""): chat.RootWindow uses files, shell, screen, clock, random, network, secrets {
   let state = windowDefaults()
   const selector = model == "" ? engineModel.getEngineModel() : model
   state.model = selector
@@ -744,6 +767,7 @@ function prepareRoot(past: transcriptReader.Past | null = null, dir: string = ""
     state.homeFacts = MercuryHome.firstFacts(selector, cwd)
   } else {
     showHistory(state, past, selector)
+    state.crew = useChatFocusedSeat.savedSeats(record)
   }
   const permissionContext = permissionDoor.toolPermissionContext()
   state.permissionMode = permissionContext.mode

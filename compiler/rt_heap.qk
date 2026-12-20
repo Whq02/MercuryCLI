@@ -9,7 +9,20 @@ const EMPTY_SMALL = 0x1010
 const EMPTY_LARGE = 0x1018
 const SPANS = 0x1020
 const EMPTY_REGIONS = 0x1588
-const START = layout.SITE + 8
+const CARVE = layout.SITE + 8
+const CARVE_END = layout.SITE + 16
+const CARVE_HOME = layout.SITE + 24
+const RESTING_SMALL = layout.SITE + 32
+const RESTING_LARGE = layout.SITE + 40
+const HANDOFF = layout.SITE + 56
+const START = HANDOFF + 8
+const CARVED = 0x400000
+const NEXT_SMALL = 0
+const NEXT_LARGE = 8
+const LISTED = 16
+const SMALL_UNITS = 24
+const LARGE_UNITS = 56
+const UNIT_SHIFT = 14
 const REGION = 0x40000
 const REGION_SIZE = 8
 const REGION_HIGH = 16
@@ -23,7 +36,8 @@ const LIVE = 16
 const FREE = 24
 const BUMP = 32
 const WATER = 40
-const PAYLOAD = 48
+const HOME = 48
+const PAYLOAD = 56
 const SMALL = 512
 const LARGE = 520
 const SHELVES = 1384
@@ -57,6 +71,11 @@ function begin(): int {
 }
 
 function alloc(h: int, size: int): int {
+  if (load(h + HANDOFF) != 0) trimIdle(h)
+  return clearedBlock(h, size)
+}
+
+function clearedBlock(h: int, size: int): int {
   const total = (size + 15) & -8
   if ((size - 1 | total | (SMALL - total)) >= 0) {
     const bin = load(h + layout.SHELF) + total
@@ -80,6 +99,7 @@ function alloc(h: int, size: int): int {
 }
 
 function spare(h: int, size: int): int {
+  if (load(h + HANDOFF) != 0) trimIdle(h)
   const total = (size + 15) & -8
   if ((size - 1 | total | (SMALL - total)) < 0) {
     return grow(h, size, 0)
@@ -90,7 +110,7 @@ function spare(h: int, size: int): int {
     if (load(h + layout.COUNTED) == MANAGED && load(h + layout.ROOM) == 0 && load(h + layout.NEXT) + total > load(h + layout.LIMIT)) {
       return takeSpan(h, total, h + SPANS + total, 0)
     }
-    return alloc(h, size)
+    return clearedBlock(h, size)
   }
   store(bin, load(block))
   store(h + layout.REUSED, load(h + layout.REUSED) + total)
@@ -146,11 +166,11 @@ function newSpan(h: int, total: int, bin: int): int {
   const compact = total <= 2048
   const pool = h + (compact ? EMPTY_SMALL : EMPTY_LARGE)
   let base = load(pool)
-  if (base == 0) {
-    base = fresh(compact ? COMPACT : STEP)
-    store(base + WATER, base + PAYLOAD)
-  } else {
+  if (base != 0) {
     store(pool, load(base + LINK))
+  } else {
+    base = rested(h, compact)
+    if (base == 0) base = carve(h, compact ? COMPACT : STEP)
   }
   store(base + BUMP, base + PAYLOAD)
   store(base + FREE, 0)
@@ -196,17 +216,109 @@ function putSpan(h: int, ptr: int, word: int, total: int): int {
   return 0
 }
 
+function carve(h: int, size: int): int {
+  let at = load(h + CARVE)
+  if (at + size > load(h + CARVE_END)) {
+    const chunk = fit(h, COMPACT + size, CARVED)
+    const home = fresh(chunk)
+    store(h + CARVE_HOME, home)
+    store(h + CARVE_END, home + chunk)
+    at = home + COMPACT
+  }
+  store(h + CARVE, at + size)
+  store(at + HOME, load(h + CARVE_HOME))
+  store(at + WATER, at + PAYLOAD)
+  return at
+}
+
+function rested(h: int, compact: bool): int {
+  const list = h + (compact ? RESTING_SMALL : RESTING_LARGE)
+  const units = compact ? SMALL_UNITS : LARGE_UNITS
+  let home = load(list)
+  while (home != 0) {
+    for (let word = home + units; word < home + units + 32; word += 8) {
+      const bits = load(word)
+      if (bits != 0) {
+        let bit = 0
+        while (((bits >> bit) & 1) == 0) {
+          bit += 1
+        }
+        store(word, bits ^ (1 << bit))
+        const unit = (word - home - units) * 8 + bit
+        const base = home + ((unit + 1) << UNIT_SHIFT)
+        const size = compact ? COMPACT : STEP
+        charge(h, size)
+        if (rt_os.reusePages(base, size) != 0) {
+          return rt_fail.stop(4)
+        }
+        store(base + LIVE, 0)
+        store(base + HOME, home)
+        store(base + WATER, base + size)
+        return base
+      }
+    }
+    store(list, load(home + (compact ? NEXT_SMALL : NEXT_LARGE)))
+    store(home + LISTED, load(home + LISTED) - (compact ? 1 : 2))
+    home = load(list)
+  }
+  return 0
+}
+
+function rest(h: int): int {
+  const compact = load(h + EMPTY_LARGE) == 0
+  const pool = h + (compact ? EMPTY_SMALL : EMPTY_LARGE)
+  const base = load(pool)
+  if (base == 0) return 0
+  const next = load(base + LINK)
+  const home = load(base + HOME)
+  const size = compact ? COMPACT : STEP
+  if (rt_os.discardPages(base, size) != 0) return 0
+  store(pool, next)
+  const unit = ((base - home) >> UNIT_SHIFT) - 1
+  const word = home + (compact ? SMALL_UNITS : LARGE_UNITS) + (unit >> 6) * 8
+  store(word, load(word) | (1 << (unit & 63)))
+  const kind = compact ? 1 : 2
+  if ((load(home + LISTED) & kind) == 0) {
+    const list = h + (compact ? RESTING_SMALL : RESTING_LARGE)
+    store(home + LISTED, load(home + LISTED) | kind)
+    store(home + (compact ? NEXT_SMALL : NEXT_LARGE), load(list))
+    store(list, home)
+  }
+  store(h + layout.HELD, load(h + layout.HELD) - size)
+  return pending(h)
+}
+
+function pending(h: int): int {
+  return load(h + HANDOFF) != 0 || load(h + EMPTY_REGIONS) != 0 || load(h + EMPTY_SMALL) != 0 || load(h + EMPTY_LARGE) != 0 ? 1 : 0
+}
+
 function retire(h: int, first: int, last: int) {
   store(last + LINK, load(h + EMPTY_REGIONS))
   store(h + EMPTY_REGIONS, first)
 }
 
+function handoff(h: int, base: int, size: int) {
+  const tail = load(h + HANDOFF)
+  store(base + REGION_SIZE, size)
+  store(base + LINK, tail == 0 ? base : load(tail + LINK))
+  if (tail != 0) store(tail + LINK, base)
+  store(h + HANDOFF, base)
+}
+
 function trimIdle(h: int): int {
-  const pool = h + (load(h + EMPTY_REGIONS) != 0 ? EMPTY_REGIONS : load(h + EMPTY_LARGE) != 0 ? EMPTY_LARGE : EMPTY_SMALL)
-  const base = load(pool)
-  if (base == 0) return 0
+  const tail = load(h + HANDOFF)
+  const base = tail == 0 ? load(h + EMPTY_REGIONS) : load(tail + LINK)
+  if (base == 0) return rest(h)
   const next = load(base + LINK)
-  const size = pool == h + EMPTY_REGIONS ? load(base + REGION_SIZE) : pool == h + EMPTY_LARGE ? STEP : COMPACT
+  const size = load(base + REGION_SIZE)
+  if (tail != 0 && size > REGION) {
+    const kept = (size - 1) & -REGION
+    const cut = size - kept
+    if (rt_os.releaseTail(base + kept, cut) != 0) return 0
+    store(base + REGION_SIZE, kept)
+    store(h + layout.HELD, load(h + layout.HELD) - cut)
+    return 1
+  }
   if (size > REGION) {
     const high = load(base + REGION_HIGH) - base
     if (high > REGION) {
@@ -218,9 +330,15 @@ function trimIdle(h: int): int {
     }
   }
   if (rt_os.unreserve(base, size) != 0) return 0
-  store(pool, next)
+  if (tail == 0) {
+    store(h + EMPTY_REGIONS, next)
+  } else if (base == tail) {
+    store(h + HANDOFF, 0)
+  } else {
+    store(tail + LINK, next)
+  }
   store(h + layout.HELD, load(h + layout.HELD) - size)
-  return load(h + EMPTY_REGIONS) != 0 || load(h + EMPTY_SMALL) != 0 || load(h + EMPTY_LARGE) != 0 ? 1 : 0
+  return pending(h)
 }
 
 function region(h: int, total: int): int {
@@ -291,9 +409,7 @@ function file(h: int, ptr: int): int {
   if (born == MAPPED) {
     const base = ptr - 8
     if (total > REGION && load(h + rt_job.STATE) != 0) {
-      store(base + REGION_SIZE, total)
-      store(base + REGION_HIGH, base + total)
-      retire(h, base, base)
+      handoff(h, base, total)
       return 0
     }
     if (rt_os.unreserve(base, total) == 0) {
@@ -338,6 +454,11 @@ function drained(h: int, value: int): int {
     store(log + layout.LENGTH, 0)
   }
   return value
+}
+
+function finish(h: int): int {
+  drained(h, 0)
+  return rt_os.unreserve(h, BIG)
 }
 
 function freed(h: int, ptr: int, value: int): int {
@@ -400,18 +521,19 @@ function unbox(value: int): int {
 }
 
 function fresh(size: int): int {
-  const h = heap()
+  charge(heap(), size)
+  const got = rt_os.reserve(size)
+  return got == 0 ? rt_fail.stop(4) : got
+}
+
+function charge(h: int, size: int): int {
   if (size > load(h + layout.CAP) - load(h + layout.HELD)) {
     while (size > room(h)) {
       if (trimIdle(h) == 0 && size > room(h)) return full(h, size)
     }
   }
-  const got = rt_os.reserve(size)
-  if (got == 0) {
-    return rt_fail.stop(4)
-  }
   store(h + layout.HELD, load(h + layout.HELD) + size)
-  return got
+  return 0
 }
 
 function fit(h: int, need: int, most: int): int {

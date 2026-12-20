@@ -2,7 +2,7 @@ type Changes = { message: ideResult.Note, root: string, paths: string[], gaps: i
 
 type Impact = { result: ideResult.Note, outcome: string, resultCount: int, fileCount: int }
 
-function testLines(found: affected.Affected): string[] {
+function testLines(found: affected.Affected, map: string): string[] {
   let lines: string[] = []
   for (const basis of ["symbol", "changed", "imports", "declared", "package"]) {
     let rows: string[] = []
@@ -12,7 +12,7 @@ function testLines(found: affected.Affected): string[] {
       }
     }
     if (rows.length > 0) {
-      lines.push(`${prompts.impactTestsLabel(basis, testMap.testMapPath())}: ${rows.join(", ")}`)
+      lines.push(`${prompts.impactTestsLabel(basis, map)}: ${rows.join(", ")}`)
     }
   }
   return lines
@@ -158,7 +158,7 @@ function projectImpact(mut w: lspServerManager.World, input: lspSchemas.Input, e
     lines.push("Dependent programs:")
     lines = lines.concat(page.projects.map(row => `  ${row}`))
   }
-  lines = lines.concat(testLines(found))
+  lines = lines.concat(testLines(found, map.map))
   let body = ideResult.verbatim(lines.join("\n"))
   if (found.commands.length > 0) {
     const commands = found.commands.map(command => `  ${runFrom(cwd, root, command)}`)

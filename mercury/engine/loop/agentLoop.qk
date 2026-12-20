@@ -27,7 +27,8 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
   }
   const unanswered = seat == "" && status == 0 && processState.getSessionKind() != "oculus" ? toolExecution.unansweredAsksOfTurn() : []
   if (unanswered.length > 0 && !toolExecution.recoveredFromUnansweredAsk()) {
-    budgetGuard.reach("blocked", unansweredAsk.unansweredAsksBlocker(unanswered).message)
+    const blocker = unansweredAsk.unansweredAsksBlocker(unanswered)
+    budgetGuard.reach("blocked", blocker.message, blocker.detail)
     ended.reason = "blocked"
     status = 1
   } else if (unanswered.length > 0) {

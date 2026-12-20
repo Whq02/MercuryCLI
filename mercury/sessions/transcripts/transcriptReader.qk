@@ -134,11 +134,20 @@ function read(record: string): Read | null uses files, shell, screen, clock, ran
     line = cursor.line
     today = cursor.today
   }
+  let nextPiece = at + transcriptBytes.PIECE_BYTES
   for (const each of text.slice(at).split("\n")) {
+    if (at >= nextPiece) {
+      clock.sleep(0)
+      nextPiece = at + transcriptBytes.PIECE_BYTES
+    }
     const from = at
     at += each.length + 1
     if (each != "") {
       const value = json.parse(each) catch {
+        damaged = true
+        continue
+      }
+      if (!transcriptDecode.validLine(each, value)) {
         damaged = true
         continue
       }
@@ -190,7 +199,7 @@ function read(record: string): Read | null uses files, shell, screen, clock, ran
   return read
 }
 
-function history(record: string): dialog.Turn[] uses files {
+function history(record: string): dialog.Turn[] uses files, clock {
   return past(record).history
 }
 
@@ -217,7 +226,7 @@ function sent(record: string): string[] uses files {
   return lines
 }
 
-function readPast(record: string): Past uses files fails files.NotFound | files.Denied {
+function readPast(record: string): Past uses files, clock fails files.NotFound | files.Denied {
   const view = resumeSnapshot.read(record, false)
   if (view != null) return view.result
   const empty = empty()
@@ -231,7 +240,7 @@ function readPast(record: string): Past uses files fails files.NotFound | files.
   return found
 }
 
-function past(record: string): Past uses files {
+function past(record: string): Past uses files, clock {
   return readPast(record) catch { return empty() }
 }
 
@@ -246,7 +255,7 @@ function readTranscriptTailSync(path: string, bytes: int): string uses files {
   return tail
 }
 
-function scanTranscriptLinesBackward(path: string, visit: (line: string) => bool, maxBytes: int) uses files {
+function scanTranscriptLinesBackward(path: string, visit: (line: string) => bool, maxBytes: int) uses files, clock {
   const size = files.stat(path).size catch {
     return
   }

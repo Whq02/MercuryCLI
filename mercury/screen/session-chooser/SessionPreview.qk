@@ -1,6 +1,6 @@
 type Preview = { log: transcriptEntries.SessionListing, history: dialog.Turn[] }
 
-function load(log: transcriptEntries.SessionListing): Preview uses files {
+function load(log: transcriptEntries.SessionListing): Preview uses files, clock {
   return { log, history: transcriptReader.past(log.fullPath).history }
 }
 

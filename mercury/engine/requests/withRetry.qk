@@ -35,7 +35,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   const admitted = compatChatCallModel.admit(target, request, clock.now(), show)
   if (stopped(request)) return { parts: [], stop: "end_turn", usage: wirecore.unknown(), fault: null }
   if (admitted.refusal != "") {
-    return problem(admitted.kind, apiErrorPrefix.startsWithApiErrorPrefix(admitted.refusal) ? admitted.refusal : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${admitted.refusal}`)
+    return problem(admitted.kind, admitted.worded == true || apiErrorPrefix.startsWithApiErrorPrefix(admitted.refusal) ? admitted.refusal : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${admitted.refusal}`)
   }
   target = admitted.target
   const joining = show ? signin.claim() : ""
@@ -217,7 +217,7 @@ function relayNote(note: string) uses screen, clock, files, shell {
 }
 
 function statedWindow(model: string, fault: dialog.Fault, target: route.Target) uses shell, screen, files {
-  const signal = overflowSignal.classifyOverflowFault({ family: target.family, status: fault.status ?? null, code: fault.code ?? "", message: fault.message, measured: null })
+  const signal = overflowSignal.providerFault(target.family, fault, null)
   const limit = signal?.limitTokens
   if (signal == null || signal.source != "provider" || limit == null) {
     return
@@ -281,7 +281,7 @@ function oneShotNoticeWords(fault: dialog.Fault, sawFirstEvent: bool, cutReissue
 }
 
 function overflowed(target: route.Target, fault: dialog.Fault): bool {
-  return fault.kind == "context_length" || overflowSignal.classifyOverflowFault({ family: target.family, status: fault.status ?? null, code: "", message: fault.message, measured: null }) != null
+  return overflowSignal.providerFault(target.family, fault, null) != null
 }
 
 function refusalWords(target: route.Target, model: string): string uses shell, random, files {
@@ -557,17 +557,22 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     if (policy.disposition == "billing") {
       return reply
     }
-    if (waitStartedAtMs < 0) {
-      waitStartedAtMs = clock.now()
-    }
     const outage = maxRetries != 0 ? reconnectLadder.outageCauseOf(fault) : null
     if (outage != null) {
+      const dead = target.family == "openai-compat" ? compatCallModel.deadEngineOf(target) : null
+      if (dead != null) {
+        reply.fault = { ...fault, kind: "server_error", code: null, message: dead, said: dead, retryable: false, retryMs: -1 }
+        return reply
+      }
       const now = clock.now()
+      if (waitStartedAtMs < 0) {
+        waitStartedAtMs = now
+      }
       const capMs = recoveryBudget.recoveryBudgetMs()
       let ladder = reconnect ?? reconnectLadder.openReconnectLadder(now, outage, capMs < recoveryBudget.UNBOUNDED ? capMs - (now - waitStartedAtMs) : capMs)
       const step = reconnectLadder.nextReconnect(ladder, outage, now)
       reconnect = ladder
-      notice(fault, step.waitMs, step.reconnect, step.of, show, request, recoveryBudget.outageWaitWords(step))
+      notice(fault, step.waitMs, step.reconnect, step.of, show, request, recoveryBudget.outageWaitWords(target.family == "openai-compat" ? { ...step, cause: compatCallModel.machineCause(target, step.cause) } : step))
       if (step.waitMs <= 0) {
         fault.kind = "outage"
         fault.message = reconnectLadder.reconnectBudgetSpentWords(ladder, now)
@@ -578,6 +583,9 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
         return reply
       }
       continue
+    }
+    if (waitStartedAtMs < 0) {
+      waitStartedAtMs = clock.now()
     }
     if ((fault.status ?? 0) > 0) {
       reconnect = null

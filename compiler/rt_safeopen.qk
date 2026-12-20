@@ -25,7 +25,8 @@ const MAC_JOURNAL = 0x100012e
 const MAC_FIRST = 0x1000b2e
 const LINUX_OPEN_AT = 0x380101
 const LINUX_STATX = 0x123014c
-const LINUX_RENAME_AT = 0x114013c
+const LINUX_RENAME_AT = 0x260108
+const LINUX_RENAME_AT2 = 0x114013c
 const LINUX_NOREPLACE = 1
 const LINUX_UNLINK_AT = 0x230107
 const LINUX_MKDIR_AT = 0x220102
@@ -251,7 +252,7 @@ function write(h: int, linux: int, root: int, relative: int, text: int, exclusiv
     failed = closed
   }
   if (failed == 0) {
-    const rename = linux != 0 ? LINUX_RENAME_AT : exclusive ? MAC_RENAME_AT_X : MAC_RENAME_AT
+    const rename = linux != 0 ? (exclusive ? LINUX_RENAME_AT2 : LINUX_RENAME_AT) : exclusive ? MAC_RENAME_AT_X : MAC_RENAME_AT
     const flags = !exclusive ? 0 : linux == 0 ? MAC_EXCLUSIVE : LINUX_NOREPLACE
     failed = spelled(linux, retry(rename, parent, temp, parent, name, flags))
   }
@@ -615,9 +616,41 @@ function same(h: int, linux: int, fd: int, found: int): bool {
   return opened >= 0 && sole(h, linux, opened) && device(linux, opened) == device(linux, found) && inode(linux, opened) == inode(linux, found)
 }
 
+function metadata(dir: int, name: int, flags: int, mask: int, facts: int): int {
+  const status = retry(LINUX_STATX, dir, name, flags, mask, facts)
+  if (status != -38) {
+    return status
+  }
+  const old = stackBytes(144)
+  const result = flags == LINUX_EMPTY ? retry(0x500005, dir, old, 0, 0, 0) : retry(0x4f0106, dir, name, old, flags, 0)
+  if (result < 0) {
+    return result
+  }
+  const x64 = rt_native.sysv() != 0
+  const mode = load(old + (x64 ? 24 : 16)) & 0xffff
+  const count = load(old + (x64 ? 16 : 20)) & 0xffffffff
+  const owner = load(old + (x64 ? 28 : 24)) & 0xffffffff
+  const group = load(old + (x64 ? 32 : 28)) & 0xffffffff
+  const dev = load(old)
+  const major = (dev >> 8 & 0xfff) | (dev >> 32 & 0xfffff000)
+  const minor = (dev & 255) | (dev >> 12 & 0xffffff00)
+  rt_heap.clear(facts, 264)
+  store(facts, 0x7ff | (load(old + 56) << 32))
+  store(facts + 16, count | owner << 32)
+  store(facts + 24, group | mode << 32)
+  store(facts + 32, load(old + 8))
+  store(facts + 40, load(old + 48))
+  store(facts + 48, load(old + 64))
+  rt_bytes.copy(facts + 64, old + 72, 16)
+  rt_bytes.copy(facts + 96, old + 104, 16)
+  rt_bytes.copy(facts + 112, old + 88, 16)
+  store(facts + 136, major | minor << 32)
+  return 0
+}
+
 function look(h: int, linux: int, dir: int, name: int): int {
   const buffer = rt_heap.scratch(h, STAT)
-  const done = linux == 0 ? retry(MAC_LOOK, dir, name, buffer, MAC_NOFOLLOW, 0) : retry(LINUX_STATX, dir, name, LINUX_LOOK, LINUX_KIND, buffer)
+  const done = linux == 0 ? retry(MAC_LOOK, dir, name, buffer, MAC_NOFOLLOW, 0) : metadata(dir, name, LINUX_LOOK, LINUX_KIND, buffer)
   return done < 0 ? spelled(linux, done) : buffer
 }
 
@@ -634,7 +667,7 @@ function kind(h: int, linux: int, fd: int): int {
 
 function describe(h: int, linux: int, fd: int): int {
   const buffer = rt_heap.scratch(h, STAT)
-  const done = linux == 0 ? retry(MAC_STAT, fd, buffer, 0, 0, 0) : retry(LINUX_STATX, fd, buffer + STAT - 8, LINUX_EMPTY, LINUX_TIMED, buffer)
+  const done = linux == 0 ? retry(MAC_STAT, fd, buffer, 0, 0, 0) : metadata(fd, buffer + STAT - 8, LINUX_EMPTY, LINUX_TIMED, buffer)
   return done < 0 ? spelled(linux, done) : buffer
 }
 
@@ -899,7 +932,7 @@ function joined(h: int, dir: int, size: int, name: int, length: int): int {
 
 function seen(h: int, linux: int, path: int, follow: bool): int {
   const buffer = rt_heap.scratch(h, STAT)
-  const done = linux == 0 ? retry(MAC_LOOK, -2, path, buffer, follow ? 0 : MAC_NOFOLLOW, 0) : retry(LINUX_STATX, LINUX_HERE, path, follow ? 0 : LINUX_LOOK, LINUX_TIMED, buffer)
+  const done = linux == 0 ? retry(MAC_LOOK, -2, path, buffer, follow ? 0 : MAC_NOFOLLOW, 0) : metadata(LINUX_HERE, path, follow ? 0 : LINUX_LOOK, LINUX_TIMED, buffer)
   return done < 0 ? spelled(linux, done) : buffer
 }
 

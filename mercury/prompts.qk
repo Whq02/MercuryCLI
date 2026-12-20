@@ -899,6 +899,8 @@ const HANDOFF_GRADE = "[handoff note \u{b7} model-authored \u{b7} its file and g
 
 const ENTRY_PAGE_HEADING = "# Lineage"
 
+const NO_RECORD_KEPT_LINE = "No record of this work is kept: records.retentionDays is 0."
+
 const FIRST_SESSION_LINE = "First session of this work; no record."
 
 function gradeLines(text: string, grade: string): string { let out: string[] = []; for (const line of text.split("\n")) { out.push(line.trim() == "" ? line : `${grade} ${line}`) }; return out.join("\n") }

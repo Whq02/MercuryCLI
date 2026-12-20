@@ -58,9 +58,5 @@ function idleOver(key: string, now: int): bool uses clock {
   if (watch == null || watch.idleMs <= 0) {
     return false
   }
-  if (elicitationHandler.pending().some(row => row.serverName == watch.server)) {
-    heard(watch.token, now)
-    return false
-  }
   return now - watch.last >= watch.idleMs
 }

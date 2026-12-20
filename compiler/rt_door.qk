@@ -138,6 +138,10 @@ function done(h: int, operation: int, a: int, b: int): int {
       return rt_screen.ready(h)
     case 50:
       return rt_files.note(h, a, b)
+    case 108:
+      return rt_files.appendLine(h, a, b, false)
+    case 109:
+      return rt_files.publishText(h, a, b, false)
     case 51:
       return rt_files.notes(h, a)
     case 54:

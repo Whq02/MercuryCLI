@@ -134,6 +134,12 @@ function composeArms(modelId: string, credentials: Map<string, bool>, road: stri
   let credentialed = credentials.get(road) == true
   let compatEndpoint: string | null = null
   if (road == "openai-compat") {
+    const resolved = compatAccounts.compatModelEndpoint(modelId) catch { null }
+    const endpoint = resolved?.endpoint
+    const notice = endpoint == null ? null : boxService.boxEndpointNotice(endpoint.name, endpoint.baseUrl, false)
+    if (notice != null) {
+      return both({ availability: "refused", refusal: "unreachable:box", detail: notice, action: "/llmhost \u{2192} One of my computers" })
+    }
     const compat = compatRead(modelId)
     if (!compat.ok) {
       return both({ availability: "refused", refusal: "not-runnable:compat-error", detail: compat.detail })

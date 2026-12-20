@@ -17,7 +17,7 @@ function suggested(c: useComposerState.Composer, facts: useComposerState.Facts):
   if (c.recall.historyIndex != 0 || c.search.searching) {
     return useTypeahead.nothing()
   }
-  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home, facts.now, facts.seats, facts.commands, facts.board)
+  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home, facts.now, facts.seats, facts.commands, facts.recentCommands, facts.board)
 }
 
 function completed(c: useComposerState.Composer, files: fileSuggestions.SuggestionItem[], index: int, viaEnter: bool): useComposerState.Composer {
@@ -103,8 +103,12 @@ function parked(c: useComposerState.Composer, now: int): useComposerState.Compos
 
 function dismissed(c: useComposerState.Composer, now?: int): useComposerState.Composer {
   let next = { ...c, surface: null, modal: null }
-  if (c.modal?.kind == "help" && now != null) {
-    next.notifications = notificationQueue.enqueueNotification(c.notifications, { key: "help-closed", text: "Help closed", priority: "immediate", timeoutMs: sessionSend.RECEIPT_TIMEOUT_MS }, now)
+  const kind = c.modal?.kind
+  const skills = kind == "skills" || kind == "sessionSkills"
+  if ((kind == "help" || skills) && now != null) {
+    const key = skills ? "skills-closed" : "help-closed"
+    const text = skills ? "Skills dialog dismissed" : "Help closed"
+    next.notifications = notificationQueue.enqueueNotification(c.notifications, { key, text, priority: "immediate", timeoutMs: sessionSend.RECEIPT_TIMEOUT_MS }, now)
   }
   return next
 }

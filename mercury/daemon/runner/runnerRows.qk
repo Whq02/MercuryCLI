@@ -81,7 +81,7 @@ door function hasRows(): bool {
 
 door function take(): json.Value[] uses clock {
   const expired = hostAskLiveness.tick(rows.length > 0)
-  if (expired != null) runnerPorts.interrupt(expired)
+  if (expired != null) runnerPorts.expire(expired)
   const changes = watchMission.due(flight == null)
   if (changes != null) {
     const scope = liveScope(session, flight)
@@ -613,7 +613,7 @@ door function foldProgressed(event: foldStatus.FoldProgressEvent, now: int) {
   }
 }
 
-door function foldEnded(exit: foldStatus.FoldExit, now: int, reason: string, tokensBefore: int | null) {
+door function foldEnded(exit: foldStatus.FoldExit, now: int, reason: string, tokensBefore: int | null, overflow: bool) {
   const held = fold
   fold = null
   if (held == null) {
@@ -635,6 +635,6 @@ door function foldEnded(exit: foldStatus.FoldExit, now: int, reason: string, tok
   foldOpen = foldRow(scope, foldOpen, status, rows, now)
   if (exit == "landed") {
     foldOpen = ""
-    emitRow(rows, project.stamp(project.compactionEndedRow(scope, status.trigger, tokensBefore), now))
+    emitRow(rows, project.stamp(project.compactionEndedRow(scope, overflow ? "overflow" : status.trigger, tokensBefore), now))
   }
 }

@@ -14,7 +14,7 @@ function operatorTurnAt(history: dialog.Turn[], messageId: string): int {
 
 type OperatorPoint = { beforeFold: bool, removed: int }
 
-function foldedPoint(record: string, id: string): OperatorPoint | null uses files {
+function foldedPoint(record: string, id: string): OperatorPoint | null uses files, clock {
   if (record == "" || id == "") return null
   let beforeFold = false
   let removed = 0
@@ -54,7 +54,7 @@ function foldedPoint(record: string, id: string): OperatorPoint | null uses file
   return point
 }
 
-function operatorPoint(record: string, id: string): OperatorPoint | null uses files {
+function operatorPoint(record: string, id: string): OperatorPoint | null uses files, clock {
   const past = transcriptReader.past(record)
   const index = operatorTurnAt(past.history, id)
   if (index < 0) {

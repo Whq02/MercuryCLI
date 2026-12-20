@@ -11,12 +11,15 @@ type Cursor = {
 
 type Projection = { past: transcriptReader.Past, cursor: Cursor | null }
 
-function project(record: string, at: string, entries: Map<string, json.Value>[]): Projection fails json.BadJson | json.Mismatch {
+function project(record: string, at: string, entries: Map<string, json.Value>[]): Projection uses clock fails json.BadJson | json.Mismatch {
   let state = transcriptsFold.freshFold()
   for (const entry of entries) {
     transcriptsFold.step(state, entry)
   }
-  const seen = transcriptsFold.finished(state)
+  return projected(record, at, state, transcriptsFold.finished(state))
+}
+
+function projected(record: string, at: string, state: transcriptsFold.FoldState, seen: transcriptsFold.Folded): Projection {
   let cursor: Cursor | null = null
   if (at != "" && (seen.own || state.order.length == 0)) {
     cursor = { record, at, tip: seen.tip ?? "", lastId: seen.lastId ?? "", turn: state.turns, open: state.turnOpen, asking: state.asking, past: seen.past }
@@ -24,7 +27,7 @@ function project(record: string, at: string, entries: Map<string, json.Value>[])
   return { past: seen.past, cursor }
 }
 
-function extended(prior: Cursor, at: string, entries: Map<string, json.Value>[]): Cursor | null fails json.BadJson | json.Mismatch {
+function extended(prior: Cursor, at: string, entries: Map<string, json.Value>[]): Cursor | null uses clock fails json.BadJson | json.Mismatch {
   let state = transcriptsFold.freshFold()
   state.past = prior.past
   state.turns = prior.turn

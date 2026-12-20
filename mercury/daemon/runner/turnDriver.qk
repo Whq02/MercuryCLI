@@ -191,6 +191,7 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   const input = item.kind == "input" ? item.input : null
   const line = input == null ? "" : operatorInput.line(input)
   const ids = item.kind == "input" ? item.ids : null
+  const literal = item.kind == "input" && item.literal == true
   runnerRows.began(turnId, live.selector, ids != null && ids.length > 0 ? ids : [input?.mode == "prompt" && item.id != "" ? item.id : `${turnId}.m1`], clock.now())
   if (!live.wire) {
     for (const line of [...hiddenCharacterFindings.untoldHiddenCharacterLines(), ...discovery.untoldHeldInstructionLinkLines(), ...projectConsent.projectChangeNotices(true).lines, ...missingHistory.untoldMissingHistoryLines(live.record)]) {
@@ -230,7 +231,7 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
     }
   }
   const first = item.parts.at(0)
-  const directTool = input?.mode == "prompt" && (line == "/tool" || line.startsWith("/tool ")) && item.parts.length == 1 && first != null && first.kind == "text"
+  const directTool = !literal && input?.mode == "prompt" && (line == "/tool" || line.startsWith("/tool ")) && item.parts.length == 1 && first != null && first.kind == "text"
   let asked: dialog.Part[] = directTool ? [] : item.parts
   if (item.kind == "summarize" || (input?.mode == "prompt" && line.startsWith("/"))) {
     let chatting: chat.Chatting = { target, selector: live.selector, allowed: live.allowed, kept, status: 0, pending: null, effort: live.effort, prompted: [], sendId: item.id == "" ? null : item.id }
@@ -265,13 +266,13 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   }
   const status = ran == null ? 70 : ran.status
   const limit = budgetGuard.reachedLimit()
-  const cutWords = runnerPorts.cutWords()
+  const cut = runnerPorts.cutError()
   idleRefresh.cancel(true)
-  idleRefresh.settled(turnId, status == 0 && limit == null && cutWords == null && !runnerPorts.interrupted())
+  idleRefresh.settled(turnId, status == 0 && limit == null && cut == null && !runnerPorts.interrupted())
   if (limit != null) {
-    runnerRows.settled(limit.status, project.outcomeError(limit.sentence, limit.status), clock.now(), crew.working())
-  } else if (cutWords != null) {
-    runnerRows.settled("failed", project.outcomeError(`The turn was cut: ${cutWords}`, "cut"), clock.now(), crew.working())
+    runnerRows.settled(limit.status, project.outcomeError(limit.sentence, limit.status, limit.detail ?? []), clock.now(), crew.working())
+  } else if (cut != null) {
+    runnerRows.settled("failed", cut, clock.now(), crew.working())
   } else if (status == 130 || runnerPorts.interrupted()) {
     runnerRows.settled("interrupted", null, clock.now(), crew.working())
   } else if (status == 0 || input?.mode == "bash" && ran != null) {
@@ -279,7 +280,7 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   } else if (directTool && ran != null) {
     runnerRows.settled("failed", project.outcomeError(operatorResult == "" ? "the tool command failed" : operatorResult, "command"), clock.now(), crew.working())
   } else {
-    runnerRows.settled("failed", project.outcomeError(ran == null ? "the turn could not be recorded" : "the turn failed", "model"), clock.now(), crew.working())
+    runnerRows.settled("failed", runnerPorts.overflowError() ?? project.outcomeError(ran == null ? "the turn could not be recorded" : "the turn failed", "model"), clock.now(), crew.working())
   }
   tellMcpNotices.tellFailedMcpServers(live.wire)
   runnerPorts.landed()

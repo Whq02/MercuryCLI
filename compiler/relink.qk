@@ -1,13 +1,50 @@
 type Origin = { files: schema.Source[], starts: int[], carried: Map<string, string>, stamp: int }
-type Trace = { active: bool, stamp: int, sites: int[], marks: int[] }
+type Trace = { active: bool, stamp: int, sites: int[], marks: int[], guards: int[] }
 type ObjectFile = { active: bool, stamp: int, base: int, relocation: int[], literals: string[], header: int[], mark: int, table: int, callbacks: bool, start: int, iat: int, slots: int }
 
 function trace(active: bool, stamp: int): Trace {
-  return { active: active, stamp: stamp, sites: [], marks: [] }
+  return { active: active, stamp: stamp, sites: [], marks: [], guards: [] }
 }
 
 function empty(active: bool, stamp: int): ObjectFile {
   return { active: active, stamp: stamp, base: 0, relocation: [], literals: [], header: [], mark: -1, table: -1, callbacks: false, start: 0, iat: 0, slots: 0 }
+}
+
+function guard(mut a: schema.Code, test: int, patch: int, operand: int, adjacent: int) {
+  const site = test >> 32
+  if ((test & 127) == opcode.BINARY && site != 0 && a.patches.length == patch + 1) {
+    const limit = site < 0 && (operand & 255) == opcode.CONST && a.patches[patch] >> 32 == adjacent ? operand >> 32 : 0
+    a.trace.guards.push(site < 0 ? -site : site)
+    a.trace.guards.push(patch)
+    a.trace.guards.push(limit)
+  }
+}
+
+function guards(mut object: ObjectFile, a: schema.Code, arm: bool) {
+  for (let i = 0; i < a.trace.guards.length; i += 3) {
+    const patch = a.patches[a.trace.guards[i + 1]]
+    const kind = patch & 7
+    const at = (patch >> 32) - (arm ? 0 : 1)
+    if (at < 0 || at >= object.base) { continue }
+    const byte = (a.words[at >> 2] >> (8 * (at & 3))) & 255
+    if (arm) {
+      if (kind != assembly.BRANCH19 || (a.words[at >> 2] & 0xff000010) != 0x54000000 || (byte & 15) < 10 || (byte & 15) > 13) { continue }
+    } else if ((kind != assembly.REL32 && kind != assembly.REL8) || (byte & 15) < 12 || (byte >> 4) != (kind == assembly.REL8 ? 7 : 8)) {
+      continue
+    }
+    object.relocation.push(at)
+    object.relocation.push(-2 - byte)
+    object.relocation.push(a.trace.guards[i])
+    const limit = a.trace.guards[i + 2]
+    if (limit <= 0 || limit >= 4096) { continue }
+    const immediate = arm ? at - 4 : at - (kind == assembly.REL8 ? 0 : 1) - (limit < 128 ? 1 : 4)
+    if (immediate < 0) { continue }
+    const bits = assembly.fetch(a, immediate)
+    if (arm ? (bits & 0xfffffc1f) != (0xf100001f | (limit << 10)) : (bits & (limit < 128 ? 255 : 0xffffffff)) != limit) { continue }
+    object.relocation.push(immediate)
+    object.relocation.push(-258 - limit)
+    object.relocation.push(a.trace.guards[i])
+  }
 }
 
 function wide(stamp: int, arm: bool): bool {
@@ -64,6 +101,7 @@ function capture(mut object: ObjectFile, a: schema.Code, scheduled: bool, target
   object.callbacks = callback != null
   object.literals = a.texts
   object.base = a.labels[a.pooled[first]]
+  guards(object, a, target.chip == "arm64")
 }
 
 function restore(mut a: schema.Code, mark: int, stamp: int, arm: bool) {
@@ -113,6 +151,23 @@ function bind(object: ObjectFile, words: int[], changes: Map<int, string>, stamp
     const at = object.relocation[i]
     const index = object.relocation[i + 1]
     const source = object.relocation[i + 2]
+    if (index < -1) {
+      const change = changes.get(-source)
+      if (index < -258) {
+        const original = -258 - index
+        const value = change == null || change == "" ? original : parseInt(change)
+        if (value == null || value <= 0 || value >= 4096 || (value < 128) != (original < 128)) { return null }
+        const mask = arm ? 0x3ffc00 : original < 128 ? 255 : 0xffffffff
+        const bits = arm ? value << 10 : value
+        assembly.put(a, at, (assembly.fetch(a, at) & (0xffffffff ^ mask)) | bits)
+        continue
+      }
+      const shift = (at & 3) << 3
+      const original = -2 - index
+      const byte = change == "" ? original ^ (arm ? 6 : 2) : original
+      a.words[at >> 2] = (a.words[at >> 2] & (0xffffffff ^ (255 << shift))) | (byte << shift)
+      continue
+    }
     let label = root
     if (index >= 0) {
       if (index == object.table) {

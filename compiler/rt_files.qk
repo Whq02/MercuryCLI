@@ -187,23 +187,27 @@ function held(h: int, path: int): int {
 }
 
 function note(h: int, path: int, line: int): int {
+  return appendLine(h, path, line, true)
+}
+
+function appendLine(h: int, path: int, line: int, sync: bool): int {
   const fd = held(h, path)
   if (fd < 0) {
     return fd
   }
-  const end = ending(h, fd)
+  const end = ending(h, fd, true)
   if (end < 0) {
     return closed(h, fd, end)
   }
   const mark = rt_heap.noted(h, rt_text.make(h, 1))
   store8(mark + layout.TEXT, 10)
-  if (rt_os.jobTrim(fd, end) != 0 || rt_os.seek(fd, end) < 0 || rt_stream.send(fd, line + layout.TEXT, load(line + layout.LENGTH)) != 0 || rt_stream.send(fd, mark + layout.TEXT, 1) != 0 || rt_os.jobSync(fd) != 0) {
+  if (rt_os.seek(fd, end) < 0 || rt_stream.send(fd, line + layout.TEXT, load(line + layout.LENGTH)) != 0 || rt_stream.send(fd, mark + layout.TEXT, 1) != 0 || sync && rt_os.jobSync(fd) != 0) {
     return closed(h, fd, REFUSED)
   }
   return closed(h, fd, 0)
 }
 
-function ending(h: int, fd: int): int {
+function ending(h: int, fd: int, repair: bool): int {
   const facts = rt_os.stated(h, fd)
   if (facts < 0) {
     return facts
@@ -214,6 +218,9 @@ function ending(h: int, fd: int): int {
   if (size >= 16 && (rt_os.seek(fd, 0) < 0 || whole(fd, at, 16) != 16 || load(at + 8) == rt_journal.fold(rt_journal.SEED, at, at + 8))) {
     return REFUSED
   }
+  if (size == 0) return 0
+  if (rt_os.seek(fd, size - 1) < 0 || whole(fd, at, 1) != 1) return MOVED
+  if (load8(at) == 10) return size
   let end = size
   while (end > 0) {
     const from = end > CHUNK ? end - CHUNK : 0
@@ -225,11 +232,11 @@ function ending(h: int, fd: int): int {
       k -= 1
     }
     if (k > 0) {
-      return from + k
+      return repair && rt_os.jobTrim(fd, from + k) != 0 ? REFUSED : from + k
     }
     end = from
   }
-  return 0
+  return repair && rt_os.jobTrim(fd, 0) != 0 ? REFUSED : 0
 }
 
 function whole(fd: int, at: int, most: int): int {
@@ -265,7 +272,7 @@ function notesFrom(h: int, path: int, asked: int): int {
 }
 
 function gathered(h: int, fd: int, asked: int): int {
-  const stop = ending(h, fd)
+  const stop = ending(h, fd, false)
   if (stop < 0) {
     return stop
   }
@@ -353,8 +360,12 @@ function fill(h: int, fd: int, start: int, had: int, known: int, space: int, sto
 }
 
 function write(h: int, path: int, text: int): int {
+  return publishText(h, path, text, true)
+}
+
+function publishText(h: int, path: int, text: int, sync: bool): int {
   const bits = !rt_fileops.plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? REFUSED : rt_os.permission(h, path + layout.TEXT)
-  return bits < 0 ? bits : publish(h, path, bits, text + layout.TEXT, load(text + layout.LENGTH), 0)
+  return bits < 0 ? bits : publish(h, path, bits, text + layout.TEXT, load(text + layout.LENGTH), sync ? 0 : 3)
 }
 
 function program(h: int, path: int, list: int): int {

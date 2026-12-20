@@ -96,7 +96,31 @@ function listJournal(): JournalEntry[] uses files, shell {
   return entries.sorted((a, b) => a.at - b.at)
 }
 
-function restoreTarget(t: JournalTarget, bundleDir: string): bool uses files {
+function replaceBytes(path: string, expected: string, contents: string): bool uses files, shell, clock, random fails files.NotFound | files.Denied {
+  const mode = files.stat(path).mode & 0o777
+  const tmp = durablePublish.durableTempName(path)
+  const readOnlyAttribute = files.system() == "windows" && (mode & 0o200) == 0
+  files.bufferedWrite(tmp, contents)
+  let landed = false
+  try {
+    if (!readOnlyAttribute) files.chmod(tmp, mode)
+    files.sync(tmp)
+    if (readOnlyAttribute) files.chmod(tmp, mode)
+    if (hash.sha256Hex(files.read(path)) != expected) return false
+    durablePublish.renameWithWin32RetrySync(tmp, path)
+    landed = true
+    return true
+  } finally {
+    if (!landed) {
+      if (readOnlyAttribute) {
+        files.chmod(tmp, 0o600) catch {}
+      }
+      durablePublish.removeTemp(tmp)
+    }
+  }
+}
+
+function restoreTarget(t: JournalTarget, bundleDir: string): bool uses files, shell, clock, random {
   const current = readOrNull(t.path)
   const state = classifyDiskState(t.kind, current, t.originalDigest, t.plannedDigest)
   if (state == "original") {
@@ -114,7 +138,11 @@ function restoreTarget(t: JournalTarget, bundleDir: string): bool uses files {
     if (hash.sha256Hex(original) != t.originalDigest) {
       return false
     }
-    files.write(t.path, original)
+    if (t.kind == "write") {
+      if (!replaceBytes(t.path, t.plannedDigest, original)) return false
+    } else {
+      files.write(t.path, original)
+    }
     const reread = readOrNull(t.path)
     return reread != null && hash.sha256Hex(reread) == t.originalDigest
   } catch (e: files.NotFound | files.Denied) {
@@ -133,7 +161,7 @@ function removeEmptyParents(made: string[]) uses files {
   }
 }
 
-function recoverChangeSetJournal(): operationJournal.JournalRecoverySummary uses files, shell, clock {
+function recoverChangeSetJournal(): operationJournal.JournalRecoverySummary uses files, shell, clock, random {
   let summary: operationJournal.JournalRecoverySummary = { scanned: 0, rolledForward: [], compensated: [], waiting: [], unrecoverable: [] }
   for (const entry of listJournal()) {
     if (entry.kind != TEXT_CHANGE_SET_KIND) {
@@ -250,13 +278,69 @@ function compactChangeSetBundles(keep: string) uses files, shell {
   }
 }
 
+function writePreimage(path: string, bytes: string): string uses files {
+  files.write(path, bytes) catch (e) {
+    return e.path
+  }
+  return ""
+}
+
+function savePreimages(bundleDir: string, targets: CommitTarget[], journal: JournalTarget[]): string uses files {
+  for (let start = 0; start < targets.length; start += changeSetContracts.CHANGESET_MAX_FILES) {
+    const end = min(targets.length, start + changeSetContracts.CHANGESET_MAX_FILES)
+    let pending: Job<string>[] = []
+    for (let i = start; i < end; i += 1) {
+      const file = journal[i].bundleFile
+      if (file == "") continue
+      const path = `${bundleDir}/${file}`
+      if (targets.length == 1) return writePreimage(path, targets[i].originalBytes)
+      pending.push(spawn writePreimage(path, targets[i].originalBytes))
+    }
+    let failure = ""
+    for (const job of pending) {
+      const error = await job catch (e: Fault) {
+        `${bundleDir} (${e.what} at ${e.at})`
+      }
+      if (failure == "" && error != "") failure = error
+    }
+    if (failure != "") return failure
+  }
+  return ""
+}
+
+function replaceExisting(target: CommitTarget): string uses files, shell, clock, random {
+  const path = target.canonicalPath
+  const landed = replaceBytes(path, target.originalDigest, target.plannedBytes) catch (e) {
+    return `${path} could not be written (${e.path})`
+  }
+  return landed ? "" : `${path} drifted before it could be written`
+}
+
+function replaceBatch(targets: CommitTarget[], journal: JournalTarget[], start: int, end: int, mut touched: JournalTarget[]): string uses files, shell, clock, random {
+  let pending: Job<string>[] = []
+  for (let i = start; i < end; i += 1) {
+    pending.push(spawn replaceExisting(targets[i]))
+  }
+  let failure = ""
+  for (let i = 0; i < pending.length; i += 1) {
+    const member = journal[start + i]
+    const error = await pending[i] catch (e: Fault) {
+      touched.push(member)
+      `${member.path} could not be written (${e.what} at ${e.at})`
+    }
+    if (error == "") touched.push(member)
+    else if (failure == "") failure = error
+  }
+  return failure
+}
+
 function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, shell, clock, random {
-  let seen: string[] = []
+  let seen: Set<string> = new Set()
   for (const t of req.targets) {
-    if (seen.includes(t.canonicalPath)) {
+    if (seen.has(t.canonicalPath)) {
       return { ...outcome("failed-restored"), reason: `${t.canonicalPath} appears more than once in the target set — fold one file's edits into one target` }
     }
-    seen.push(t.canonicalPath)
+    seen.add(t.canonicalPath)
   }
   recoverChangeSetJournal()
   const idempotencyKey = `${req.ownerKey}#${req.planDigest}`
@@ -328,13 +412,14 @@ function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, s
     for (let i = 0; i < req.targets.length; i += 1) {
       const t = req.targets[i]
       const bundleFile = t.kind == "create" ? "" : `t${i}.bin`
-      if (bundleFile != "") {
-        files.write(`${bundleDir}/${bundleFile}`, t.originalBytes)
-      }
       journalTargets.push({ path: t.canonicalPath, originalDigest: t.originalDigest, plannedDigest: t.plannedDigest, bundleFile, kind: t.kind })
     }
   } catch (e: files.NotFound | files.Denied) {
     return { ...outcome("failed-restored"), reason: `the recovery bundle could not be written at ${e.path} — nothing was written` }
+  }
+  const failedAt = savePreimages(bundleDir, req.targets, journalTargets)
+  if (failedAt != "") {
+    return { ...outcome("failed-restored"), reason: `the recovery bundle could not be written at ${failedAt} — nothing was written` }
   }
   let entry: JournalEntry = { operationId, kind: TEXT_CHANGE_SET_KIND, idempotencyKey: effectiveKey, ownerKey: req.ownerKey, writerPid: shell.self(), state: "running", source: req.source, planDigest: req.planDigest, bundleDir, targets: journalTargets, made: [], changedPaths: [], note: "", at: clock.now() }
   let failure = writeJournal(entry)
@@ -345,6 +430,13 @@ function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, s
   let touched: JournalTarget[] = []
   for (let i = 0; i < req.targets.length && failure == ""; i += 1) {
     const t = req.targets[i]
+    if (t.kind == "write") {
+      let end = i + 1
+      while (end < req.targets.length && end - i < changeSetContracts.CHANGESET_MAX_FILES && req.targets[end].kind == "write") end += 1
+      failure = replaceBatch(req.targets, journalTargets, i, end, touched)
+      i = end - 1
+      continue
+    }
     if (classifyDiskState(t.kind, readOrNull(t.canonicalPath), t.originalDigest, t.plannedDigest) != "original") {
       failure = `${t.canonicalPath} drifted before it could be written`
       break
@@ -353,14 +445,12 @@ function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, s
       if (t.kind == "delete") {
         files.remove(t.canonicalPath)
       } else {
-        if (t.kind == "create") {
-          const before = made.length
-          makeParents(t.canonicalPath, made)
-          if (made.length != before) {
-            entry = { ...entry, made }
-            failure = writeJournal(entry)
-            if (failure != "") break
-          }
+        const before = made.length
+        makeParents(t.canonicalPath, made)
+        if (made.length != before) {
+          entry = { ...entry, made }
+          failure = writeJournal(entry)
+          if (failure != "") break
         }
         files.write(t.canonicalPath, t.plannedBytes)
       }
