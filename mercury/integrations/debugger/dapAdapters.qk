@@ -2,6 +2,9 @@ const GDB_DAP_MIN_MAJOR = 14
 const XDEBUG_MODULE = regex.compile("^xdebug\\s*$", "im")
 const BASH_VERSION = regex.compile("version (\\d+)\\.", "")
 const PROBE_TIMEOUT_MS = 8000
+const CACHE_TTL_MS = 30000
+const PYCACHE_KEYS_KEPT = 4
+const PYCACHE_USED = ".used"
 
 type Adapter = {
   command: string,
@@ -26,11 +29,16 @@ type ProbeMemo = { key: string, verdict: string }
 
 type Python = { ok: bool, command: string, args: string[], debuggee: string, hint: string, reason: string, remedy: string }
 
+type PycacheKey = { full: string, usedAt: int }
+
 let xcrunLldb: string | null = null
 let gdbMemo: Gdb | null = null
 let gdbKey = ""
 let pythonMemo: Python | null = null
 let pythonKey = ""
+let pythonAt = 0
+let pycacheRoot: string | null = null
+let pycacheRead = false
 let bashVersionMemo: ProbeMemo | null = null
 
 function row(command: string, args: string[]): Adapter {
@@ -145,11 +153,70 @@ function pythonCandidates(cwd: string): string[] uses files, shell {
   return out
 }
 
-function debugpyProbe(interpreter: string, vendor: string, timeoutMs: int): string uses shell {
+door function heldPycache(): string | null {
+  return pycacheRoot
+}
+
+door function pycacheWasRead(): bool {
+  return pycacheRead
+}
+
+door function keepPycache(root: string | null): string | null {
+  pycacheRoot = root
+  pycacheRead = true
+  return root
+}
+
+function pycachePrefix(): string | null uses files, shell {
+  if (pycacheWasRead()) {
+    return heldPycache()
+  }
+  const style = filesPath.style()
+  const parent = paths.join(style, cachePaths.cacheRoot(), "pycache")
+  const buildKey = artifactIdentity.runningBuildTree() ?? "dev"
+  const root = paths.join(style, parent, buildKey)
+  try {
+    folders.make(root)
+  } catch {
+    return keepPycache(null)
+  }
+  try {
+    files.write(paths.join(style, root, PYCACHE_USED), "")
+    let others: PycacheKey[] = []
+    for (const entry of files.list(parent)) {
+      if (entry.name != buildKey) {
+        const full = paths.join(style, parent, entry.name)
+        const usedAt = files.stat(paths.join(style, full, PYCACHE_USED)).modified catch {
+          0
+        }
+        others.push({ full, usedAt })
+      }
+    }
+    others.sort((a, b) => b.usedAt > a.usedAt ? 1 : b.usedAt < a.usedAt ? -1 : 0)
+    for (const stale of others.slice(PYCACHE_KEYS_KEPT - 1)) {
+      folders.remove(stale.full)
+    }
+  } catch {
+  }
+  return keepPycache(root)
+}
+
+function pythonSpawnEnv(): Map<string, string> uses files, shell {
+  let env = subprocessEnv.subprocessEnv(false)
+  const prefix = pycachePrefix()
+  if (prefix != null) {
+    env.set("PYTHONPYCACHEPREFIX", prefix)
+  } else {
+    env.set("PYTHONDONTWRITEBYTECODE", "1")
+  }
+  return env
+}
+
+function debugpyProbe(interpreter: string, vendor: string, timeoutMs: int): string uses files, shell {
   const insert = vendor == "" ? "" : `sys.path.insert(0, ${json.stringify(vendor)})\n`
   const script = `import sys\nassert sys.version_info >= (3, 10), "python %d.%d < 3.10" % sys.version_info[:2]\n${insert}import debugpy\nimport debugpy._vendored.force_pydevd\nprint("%d.%d.%d" % sys.version_info[:3], debugpy.__version__)\n`
   try {
-    const out = shell.run([interpreter, "-B", "-c", script], timeoutMs)
+    const out = shell.run([interpreter, "-c", script], { timeout: timeoutMs, env: pythonSpawnEnv() })
     if (out.code == 0) {
       return ""
     }
@@ -184,13 +251,14 @@ function python(cwd: string): Python uses files, shell {
   return probedPython(cwd, false)
 }
 
-door function knownPython(key: string): Python | null {
-  return pythonKey == key ? pythonMemo : null
+door function knownPython(key: string, memoed: bool): Python | null {
+  return pythonKey == key && (memoed || clock.ticks() - pythonAt < CACHE_TTL_MS * 1000000) ? pythonMemo : null
 }
 
 door function keepPython(key: string, value: Python): Python {
   pythonMemo = value
   pythonKey = key
+  pythonAt = clock.ticks()
   return value
 }
 
@@ -201,8 +269,8 @@ function probedPython(cwd: string, memoed: bool): Python uses files, shell {
   const vendor = debugpyVendorRoot() ?? ""
   const bundled = vendor == "" ? null : optionalAdapters.installedOptionalAdapter("python")
   const key = `${pin}\t${vendorPin}\t${vendor}\t${bundled}\t${candidates.join(",")}`
-  const memo = knownPython(key)
-  if (memo != null && (memo.ok || memoed)) {
+  const memo = knownPython(key, memoed)
+  if (memo != null) {
     return memo
   }
   let failures: string[] = []

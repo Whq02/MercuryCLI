@@ -5,6 +5,7 @@ const MAX_WRITE_BASELINES = 256
 const AWAITING_WRITE_MAX_AGE_MS = 60000
 const MAX_PENDING_PUBLISHES = 500
 const MAX_BASELINE_TEXT_CHARS = 10000000
+const BASELINE_DIFF_TIMEOUT_MS = 5000
 
 type Hunk = { oldStart: int, oldLines: int, newLines: int }
 
@@ -37,6 +38,10 @@ function reportKey(serverName: string, fileKey: string): string {
   return `${serverName}::${fileKey}`
 }
 
+function unixLines(text: string): string {
+  return text.split("\r\n").join("\n").split("\r").join("\n")
+}
+
 function bounded<V>(mut m: Map<string, V>, key: string, value: V, most: int) {
   m.delete(key)
   m.set(key, value)
@@ -49,7 +54,10 @@ function lineShiftStepBetween(before: string, after: string): Hunk[] | null {
   if (before.length > MAX_BASELINE_TEXT_CHARS || after.length > MAX_BASELINE_TEXT_CHARS) {
     return null
   }
-  const d = difference.between(before.split("\r\n").join("\n"), after.split("\r\n").join("\n"))
+  const d = difference.betweenWithin(unixLines(before), unixLines(after), BASELINE_DIFF_TIMEOUT_MS)
+  if (d == null) {
+    return null
+  }
   let step: Hunk[] = []
   for (const c of d.changes) {
     step.push({ oldStart: c.before + 1, oldLines: c.removed, newLines: c.added })
