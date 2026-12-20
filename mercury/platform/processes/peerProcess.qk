@@ -158,11 +158,9 @@ function readPeerProcess(conn: int): PeerRead uses files, shell, network {
     return { kind: "unread", unread: "the kernel did not name the process that connected (no reason given)" }
   }
   if (system == "windows") {
-    const command = "([DateTimeOffset](Get-CimInstance Win32_Process -Filter \"" + operatorCaller.whereProcess("ProcessId", peer.pid) + "\").CreationDate).ToUnixTimeMilliseconds()"
-    const read = operatorCaller.cim(command)
-    const started = parseInt(read.stdout.trim())
-    if (read.code != 0 || started == null) {
-      return { kind: "unread", unread: `process ${peer.pid} ended before it could be read (${read.stderr.trim()})` }
+    const started = windowsJobs.processStartMs(peer.pid)
+    if (started == null) {
+      return { kind: "unread", unread: `process ${peer.pid} ended before it could be read (no reason given)` }
     }
     return { kind: "process", process: { pid: peer.pid, startedAtMs: started } }
   }
