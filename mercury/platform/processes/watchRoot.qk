@@ -40,7 +40,7 @@ function watchDirectory(root: string, recursive: bool): WatchedRoot uses files f
 
 function readWatch(w: WatchedRoot, limitMs: int): WatchRead uses files, clock {
   const changes = files.changes(w.watch, limitMs)
-  if (files.system() == "windows" && !folders.exists(w.root)) {
+  if (changes.length > 0 && files.system() == "windows" && !folders.exists(w.root)) {
     files.unwatch(w.watch)
     return { gone: true, changes: [] }
   }
