@@ -300,7 +300,6 @@ function retire(h: int, first: int, last: int) {
 function handoff(h: int, base: int, size: int) {
   const tail = load(h + HANDOFF)
   store(base + REGION_SIZE, size)
-  store(base + REGION_HIGH, base + size)
   store(base + LINK, tail == 0 ? base : load(tail + LINK))
   if (tail != 0) store(tail + LINK, base)
   store(h + HANDOFF, base)
@@ -312,6 +311,14 @@ function trimIdle(h: int): int {
   if (base == 0) return rest(h)
   const next = load(base + LINK)
   const size = load(base + REGION_SIZE)
+  if (tail != 0 && size > REGION) {
+    const kept = (size - 1) & -REGION
+    const cut = size - kept
+    if (rt_os.releaseTail(base + kept, cut) != 0) return 0
+    store(base + REGION_SIZE, kept)
+    store(h + layout.HELD, load(h + layout.HELD) - cut)
+    return 1
+  }
   if (size > REGION) {
     const high = load(base + REGION_HIGH) - base
     if (high > REGION) {
