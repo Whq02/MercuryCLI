@@ -28,7 +28,7 @@ door function interruptArm(params: json.Value): bool uses files, shell, random {
     }
   }
   const hard = wirecore.at(params, "hard")
-  const stopTasks = hard.kind == "bool" && hard.bool
+  const stopTasks = hard != null && hard.kind == "bool" && hard.bool
   const closing = stopTasks && leaving != null
   runnerRows.interruptHold(closing)
   if (interrupted) {
