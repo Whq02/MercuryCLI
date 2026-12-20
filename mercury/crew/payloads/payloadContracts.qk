@@ -14,7 +14,7 @@ const PASS_ON_FIELDS = "{schema, from: a crewmate's id or name, \"self\" or \"ma
 const OBSERVED_LEGEND = "records Mercury observed:"
 const MIXED_LEGEND = "records (observed: Mercury recorded it; declared: the sender says so, unchecked):"
 const RENDERED_COMMAND = 100
-const CITED_CAP_CHARS = 6000
+const CITED_CAP_CHARS = 2000
 const LINE_BREAKS = regex.compile("\\s*[\\r\\n\\u{b}\\f\\u{85}\\u{2028}\\u{2029}]+\\s*", "g")
 
 type Shape =
