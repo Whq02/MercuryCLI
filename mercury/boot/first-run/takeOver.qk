@@ -1,0 +1,28 @@
+const CARRIED = [".mercury.json", "settings.json"]
+
+function takeOver() uses files, shell {
+  const ours = settings.home()
+  const user = filesPath.homedir()
+  if (ours == null || user == "" || folders.exists(globalConfig.getGlobalMercuryFile())) {
+    return
+  }
+  const style = filesPath.style()
+  const theirs = paths.join(style, user, ".mercury")
+  for (const name of CARRIED) {
+    const to = paths.join(style, ours, name)
+    if (folders.exists(to)) {
+      continue
+    }
+    const text = files.read(paths.join(style, theirs, name)) catch {
+      continue
+    }
+    try {
+      folders.make(ours)
+      files.chmod(ours, 0o700)
+      files.write(to, text)
+      files.chmod(to, 0o600)
+    } catch (e: NotFound | Denied) {
+      return
+    }
+  }
+}
