@@ -68,6 +68,7 @@ function drain() uses files, shell, clock, random, screen {
     for (const tail of takenTails()) {
       try {
         seatProjections.publishSessionTail(tail)
+      chatWatch.changed(tail.sessionId)
       } catch (e: FileError) {
         debugLog.logForDebugging(`[daemon] session tail publish failed for ${tail.sessionId}: ${e}`, "debug")
       }

@@ -719,6 +719,7 @@ function factsPublished(sessionId: string) uses files, shell {
   if (hasEnded()) {
     return
   }
+  chatWatch.changed(sessionId)
   const dir = controlSocket.daemonDir()
   const read = seatProjections.readSessionFacts(sessionId, dir)
   if (read != null) {

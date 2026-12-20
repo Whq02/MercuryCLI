@@ -352,8 +352,9 @@ function upgraded(w: listener.Wire, r: listener.Request, admitted: requests.Admi
 function phoneLoop(socketIn: doorSocket.Socket, pairedAs: string | null, helloDevice: string | null) uses files, shell, screen, network, clock, random, secrets {
   let s = socketIn
   const id = machine.taken(pairedAs, helloDevice)
+  let wait = SOCKET_BEAT_MS
   while (!s.wire.ended) {
-    for (const heard of doorSocket.heardWithin(s, SOCKET_BEAT_MS)) {
+    for (const heard of doorSocket.heardWithin(s, wait)) {
       if (heard.kind == "text") {
         machine.heard(id, heard.text)
       } else if (heard.kind == "binary") {
@@ -366,7 +367,7 @@ function phoneLoop(socketIn: doorSocket.Socket, pairedAs: string | null, helloDe
         s.wire.ended = true
       }
     }
-    chatWatch.pump(id)
+    wait = chatWatch.pump(id) ? chatWatch.HELD_WAIT_MS : SOCKET_BEAT_MS
     const out = machine.drained(id)
     for (const text of out.frames) {
       if (!doorSocket.sendText(s.wire.fd, text, SEND_WITHIN_MS)) {
