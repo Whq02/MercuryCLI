@@ -8,6 +8,12 @@ if exist .mercury\quick.exe if exist .mercury\quick.src\main.qk (
     set quick=.mercury\quick.exe
     set from=.mercury\quick.src
 )
+if "!quick!"=="quick.exe" if not exist quick.exe (
+    where quick.exe >nul 2>nul || (
+        call seed\build.cmd || goto :failed
+        set quick=.mercury\seed\quick.exe
+    )
+)
 set list=
 for %%f in (!from!\*.qk) do if /i not "%%~nxf"=="main.qk" set list=!list! %%f
 set helpers=library\builder.qk library\mercurySources.qk library\seedstop.qk library\modelCatalogue.qk library\ste100.qk library\steWords.qk
@@ -31,7 +37,10 @@ if "!rebuild!"=="1" (
     !quick! .mercury\bin\builder-next.exe !helpers! !list! || goto :failed
     move /y .mercury\bin\builder-next.exe "!builder!" >nul || goto :failed
     if exist "!saved!" rmdir /s /q "!saved!"
-    if /i not "!from!"=="compiler" (
+    set keep=0
+    if /i not "!from!"=="compiler" set keep=1
+    if "!quick!"==".mercury\seed\quick.exe" set keep=1
+    if "!keep!"=="1" (
         mkdir "!saved!\library" "!saved!\tools" || goto :failed
         copy /y "!quick!" "!saved!\quick.exe" >nul || goto :failed
         copy /y "!builder!" "!saved!\builder.exe" >nul || goto :failed

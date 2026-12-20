@@ -1,0 +1,17 @@
+:oshandle !f @f #3 L [ #fffffffffffffff6 @f - #0 #0 #0 #0 #0 #218 S | @f ] ;
+:osexit #0 #0 #0 #0 #0 #210 S P ;
+:oswrite !n !a oshandle @a @n G #810 + #0 #0 #228 S #ffffffff & [ G #810 + w | #ffffffffffffffff ] ;
+:osread
+ !n !a oshandle @a @n G #810 + #0 #0 #220 S #ffffffff & [ G #810 + w R ]
+ #0 #0 #0 #0 #0 #0 #268 S #ffffffff & #6d = [ #0 | #ffffffffffffffff ]
+;
+:osopen #80000000 #7 #0 #3 #80 #230 S ;
+:osmake P #40000000 #0 #0 #2 #80 #230 S ;
+:osmode P P #0 ;
+:osclose #0 #0 #0 #0 #0 #238 S P ;
+:ospages !z #0 @z #3000 #4 #0 #0 #240 S !p @p [ @p | #ffffffffffffffff ] ;
+:osname !p #2d73776f646e6977 @p s #34362d363878 @p #8 + s #e ;
+:osticks
+ !c @c #0 #0 #0 #0 #0 #270 S P @c #8 + #0 #0 #0 #0 #0 #278 S P
+ @c q !t @c #8 + q !f @t @f / #3b9aca00 * @t @f % #3b9aca00 * @f / +
+;
