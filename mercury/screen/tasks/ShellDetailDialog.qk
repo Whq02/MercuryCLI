@@ -5,6 +5,7 @@ const FRAME_ROWS = 12
 const FRAME_ROWS_FLOOR = 3
 const CARD_CHROME_ROWS = 11
 const LABEL_WIDTH = 8
+const OUTPUT_UNREPORTED = "output not reported by the runner"
 const OUTPUT_ABSENT = "output file not found on this box"
 
 type ShellCardFacts = { id: string, kind: "bash" | "monitor", command: string, description: string, status: string, outputFile: string, cwd: string, startTime: int, endTime: int, exitCode: int | null }
@@ -96,7 +97,9 @@ function ShellDetailDialog(tok: mercuryTokens.Tokens, shell: ShellCardFacts, tai
   const visible = wrap.plain(tail.content).split("\n").filter(line => line != "").slice(-maxLines)
   const inner = max(1, frameWidth - 4)
   let framed: string[] = []
-  if (!tail.present) {
+  if (shell.outputFile == "") {
+    framed.push(ThemedText.dimColor(OUTPUT_UNREPORTED))
+  } else if (!tail.present) {
     framed.push(ThemedText.dimColor(OUTPUT_ABSENT))
   } else if (visible.length == 0) {
     framed.push(ThemedText.dimColor(running ? "no output yet" : "no output"))
