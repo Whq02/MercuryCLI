@@ -176,9 +176,8 @@ function composeAnthropicWallRemedies(carry: string | null): string uses files, 
   const slotRemedy: string | null = appendix == "" ? null : appendix
   const upsell = getUpsellMessage(oauthLifecycle.subscribed())
   const carried: string | null = carry == null || carry == "" ? null : carry
-  const laneRemedy = capFailover.crossFamilyLaneRemedy("anthropic", clock.now())
   let lines: string[] = []
-  for (const line of [carried, slotRemedy, upsell, laneRemedy]) {
+  for (const line of [carried, slotRemedy, upsell]) {
     if (line != null) {
       lines.push(line)
     }

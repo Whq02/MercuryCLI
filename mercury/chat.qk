@@ -420,18 +420,6 @@ door function surfaceCloudSeat(open: composerSurface.Open): bool {
   return true
 }
 
-door function surfaceOffer(open: composerSurface.Open): bool {
-  if (app == null || composer.covered(app.state.composer)) {
-    return false
-  }
-  app.state.composer.surface = open
-  return true
-}
-
-door function modalUp(): bool {
-  return app != null && composer.covered(app.state.composer)
-}
-
 door function clearCloudSeat() {
   if (app != null) {
     const shown = app.state.composer.surface

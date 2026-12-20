@@ -1,6 +1,6 @@
 type Surface = { rows: string[], row: int, column: int }
 
-type Open = { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State } | { kind: "rewind", rewind: RewindPicker.State } | { kind: "costThreshold", costThreshold: Select.State, cost: float } | { kind: "crashResume", crashResume: CrashResumeDialog.State } | { kind: "worktreeExit", worktreeExit: WorktreeExitDialog.State } | { kind: "cloudSeatAsk", cloudSeatAsk: CloudSeatAskCard.State } | { kind: "capOffer", capOffer: CapOfferCard.State } | { kind: "slotOffer", slotOffer: SlotOfferCard.State }
+type Open = { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State } | { kind: "rewind", rewind: RewindPicker.State } | { kind: "costThreshold", costThreshold: Select.State, cost: float } | { kind: "crashResume", crashResume: CrashResumeDialog.State } | { kind: "worktreeExit", worktreeExit: WorktreeExitDialog.State } | { kind: "cloudSeatAsk", cloudSeatAsk: CloudSeatAskCard.State }
 
 type Pressed = { surface: Open | null, act: "none" | "insert" | "run" | "action" | "order", text: string }
 
@@ -55,16 +55,6 @@ function press(open: Open, key: keys.Key, facts: useComposerState.Facts, columns
       const pressed = WorktreeExitDialog.press(open.worktreeExit, key, rows)
       return { surface: { kind: "worktreeExit", worktreeExit: pressed[0] }, act: pressed[1] == "" ? "none" : "order", text: pressed[1] }
     }
-    case "capOffer": {
-      const pressed = CapOfferCard.press(open.capOffer, key, facts.now)
-      const state = pressed.state
-      return { surface: state == null ? null : { kind: "capOffer", capOffer: state }, act: pressed.order == "" ? "none" : "order", text: pressed.order }
-    }
-    case "slotOffer": {
-      const pressed = SlotOfferCard.press(open.slotOffer, key, facts.now)
-      const state = pressed.state
-      return { surface: state == null ? null : { kind: "slotOffer", slotOffer: state }, act: pressed.order == "" ? "none" : "order", text: pressed.order }
-    }
   }
 }
 
@@ -79,7 +69,7 @@ function clicked(open: Open, index: int, facts: useComposerState.Facts): Pressed
       return inserted(MercuryFileOpen.picked(open.fileOpen, files(open.fileOpen.query.text, facts), index))
     case "contentSearch":
       return grepped(MercuryContentSearch.picked(open.contentSearch, MercuryContentSearch.held(open.contentSearch).matches, index))
-    case "rewind", "costThreshold", "crashResume", "worktreeExit", "cloudSeatAsk", "capOffer", "slotOffer":
+    case "rewind", "costThreshold", "crashResume", "worktreeExit", "cloudSeatAsk":
       return { surface: open, act: "none", text: "" }
   }
 }
@@ -118,9 +108,5 @@ function composerSurface(c: useComposerState.Composer, facts: useComposerState.F
       return { rows: CloudSeatAskCard.CloudSeatAskCard(open.cloudSeatAsk, columns, rows), row: -1, column: 0 }
     case "worktreeExit":
       return { rows: WorktreeExitDialog.WorktreeExitDialog(open.worktreeExit, columns, facts.now, false), row: -1, column: 0 }
-    case "capOffer":
-      return { rows: CapOfferCard.CapOfferCard(open.capOffer, columns, useMercuryTokens.tokens()), row: -1, column: 0 }
-    case "slotOffer":
-      return { rows: SlotOfferCard.SlotOfferCard(open.slotOffer, columns, useMercuryTokens.tokens()), row: -1, column: 0 }
   }
 }
