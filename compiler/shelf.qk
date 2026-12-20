@@ -203,6 +203,9 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
     statements.check(t, b, timing)
   }
   if (b.error == "") {
+    keeps.check(t, b)
+  }
+  if (b.error == "") {
     needs.publish(t, b)
   }
   if (b.error != "") {

@@ -129,7 +129,12 @@ function asking(h: int): int {
 
 function secret(h: int): int {
   const saved = hide(h)
-  return saved == 0 ? 0 : capture(h, saved)
+  if (saved == 0) {
+    return 0
+  }
+  const text = capture(h, saved)
+  rt_heap.free(h, saved)
+  return text
 }
 
 function show(h: int, prompt: int): int {
@@ -154,6 +159,7 @@ function connecting(h: int, prompt: int, host: int, port: int, limit: int): int 
   }
   rt_network.prepare(h, host, port, limit)
   const value = capture(h, saved)
+  rt_heap.free(h, saved)
   if (value == 0 || load(value + layout.LENGTH) == 0) {
     rt_network.discard(h)
   }
@@ -162,10 +168,10 @@ function connecting(h: int, prompt: int, host: int, port: int, limit: int): int 
 
 function hide(h: int): int {
   const saved = rt_heap.alloc(h, 160)
-  if (rt_os.shield(h) < 0 || rt_os.screen(0, saved, 0) < 0) {
-    return 0
+  if (rt_os.shield(h) < 0 || rt_os.screen(0, saved, 0) < 0 || rt_os.screen(0, saved, 1) < 0) {
+    return rt_heap.freed(h, saved, 0)
   }
-  return rt_os.screen(0, saved, 1) < 0 ? 0 : saved
+  return saved
 }
 
 function capture(h: int, saved: int): int {
@@ -199,6 +205,7 @@ function capture(h: int, saved: int): int {
   for (let i = 0; i < CHUNK; i += 8) {
     store(bytes + i, 0)
   }
+  rt_heap.free(h, bytes)
   return text
 }
 
@@ -226,7 +233,7 @@ function raw(h: int, leave: int): int {
   if (load(state + 40) == 0) {
     const saved = rt_heap.alloc(h, 160)
     if (rt_os.screen(0, saved, 0) < 0 || rt_os.screen(0, saved, 3) < 0) {
-      return 0
+      return rt_heap.freed(h, saved, 0)
     }
     store(state + 40, saved)
   } else {

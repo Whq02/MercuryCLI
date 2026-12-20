@@ -84,7 +84,7 @@ function settle(ptr: int): int {
     store(copy + layout.CAPACITY, capacity)
     store(copy + layout.VALUES, block + capacity * 8)
     store(copy + layout.BUCKETS, block + capacity * 16)
-    return settle(copy)
+    return settle(rt_heap.lent(copy))
   }
   const values = load(ptr + layout.VALUES)
   const text = load(ptr + layout.STRING_KEYS) != 0

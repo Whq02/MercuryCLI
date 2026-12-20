@@ -517,5 +517,7 @@ function value(h: int, answer: int, heap: int): int {
   store(reader, answer + layout.TEXT + 8)
   store(reader + 8, answer + layout.TEXT + load(answer + layout.LENGTH))
   const result = unpack(h, reader, failed(answer) != 0 ? 1 : heap)
-  return load(reader) == load(reader + 8) ? result : damaged()
+  const whole = load(reader) == load(reader + 8)
+  rt_heap.free(h, reader)
+  return whole ? result : damaged()
 }

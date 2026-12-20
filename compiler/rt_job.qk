@@ -529,8 +529,8 @@ function planned(h: int, state: int, task: int, failure: int): int {
     const kind = load8(text + at - 1)
     const value = load(failure + layout.FIELDS + field * 8)
     if (kind != 120) {
-      what = rt_text.join(h, rt_text.join(h, what, literal(" ")), rt_text.from(h, text + start, at - start - 1))
-      what = rt_text.join(h, what, kind == 116 ? rt_text.quote(h, value) : rt_num.text(h, value))
+      what = rt_text.joined(h, rt_text.joined(h, what, literal(" ")), rt_text.from(h, text + start, at - start - 1))
+      what = rt_text.joined(h, what, kind == 116 ? rt_text.quote(h, value) : rt_num.text(h, value))
     }
     field += 1
   }
@@ -538,7 +538,7 @@ function planned(h: int, state: int, task: int, failure: int): int {
   store(fault + layout.SHARED, 0)
   store(fault + layout.FIELDS, what)
   const origin = load(task + ORIGIN)
-  store(fault + layout.FIELDS + 8, origin != 0 ? origin : load(task + LINED) == 0 ? literal("") : rt_text.join(h, rt_text.join(h, load(task + PATH), literal(":")), rt_num.text(h, load(task + LINED))))
+  store(fault + layout.FIELDS + 8, origin != 0 ? origin : load(task + LINED) == 0 ? literal("") : rt_text.joined(h, rt_text.join(h, load(task + PATH), literal(":")), rt_num.text(h, load(task + LINED))))
   rt_share.lose(h, failure)
   return fault
 }
@@ -568,7 +568,7 @@ function join(h: int, f: int, source: int, path: int, line: int, allowed: int, p
 }
 
 function stuck(h: int, state: int, task: int, what: int): int {
-  const at = load(task + LINED) == 0 ? literal("") : rt_text.join(h, rt_text.join(h, load(task + PATH), literal(":")), rt_num.text(h, load(task + LINED)))
+  const at = load(task + LINED) == 0 ? literal("") : rt_text.joined(h, rt_text.join(h, load(task + PATH), literal(":")), rt_num.text(h, load(task + LINED)))
   return task == load(state + ROOT) ? rt_fault.ended(h, what, at) : fell(h, state, task, what, at)
 }
 

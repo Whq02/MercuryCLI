@@ -179,5 +179,5 @@ function spot(h: int, pc: int): int {
     }
   }
   const path = rt_text.from(h, load(cell), length)
-  return rt_text.join(h, rt_text.join(h, path, literal(":")), rt_num.text(h, foundLine))
+  return rt_text.joined(h, rt_text.joined(h, path, literal(":")), rt_num.text(h, foundLine))
 }

@@ -315,7 +315,7 @@ function readlink(h: int, path: int): int {
   const named = rt_text.make(h, 4096)
   const size = syscall(READ_LINK, HERE, path, named + layout.TEXT, 4095, 0, 0)
   if (size < 0) {
-    return size
+    return rt_heap.freed(h, named, size)
   }
   store(named + layout.LENGTH, size)
   store8(named + layout.TEXT + size, 0)
@@ -1286,7 +1286,7 @@ function real(h: int, path: int): int {
   if (size == 0 || cut == size - 1 || size == 1 && load8(path + layout.TEXT) == 46) {
     return -1
   }
-  const prefix = cut < 0 ? literal(".") : cut == 0 ? literal("/") : rt_text.from(h, path + layout.TEXT, cut)
+  const prefix = cut > 0 ? rt_text.from(h, path + layout.TEXT, cut) : cut < 0 ? literal(".") : literal("/")
   const parent = real(h, prefix)
   if (cut > 0) { rt_heap.free(h, prefix) }
   if (parent < 0) {
@@ -1655,6 +1655,7 @@ function warden(h: int, fd: int) {
       if (group > 0 && count == room) {
         const wider = rt_heap.alloc(h, room * 16)
         rt_bytes.copy(wider, groups, room * 8)
+        rt_heap.free(h, groups)
         groups = wider
         room = room * 2
       }
@@ -1679,6 +1680,7 @@ function warden(h: int, fd: int) {
     count -= 1
     stopGroup(load(groups + count * 8))
   }
+  rt_heap.free(h, groups)
   syscall(EXIT, 0, 0, 0, 0, 0, 0)
 }
 
@@ -2011,7 +2013,7 @@ function sync(h: int, path: int): int {
 
 function adopt(h: int): int {
   const made = syscall(PROCESS_OPTION, 36, 1, 0, 0, 0, 0)
-  return made == 0 ? 0 : rt_text.join(h, literal("this system did not make the process the reaper of its orphans: errno "), rt_num.text(h, -made))
+  return made == 0 ? 0 : rt_text.joined(h, literal("this system did not make the process the reaper of its orphans: errno "), rt_num.text(h, -made))
 }
 
 function reap(h: int, pid: int): int {

@@ -484,7 +484,7 @@ function notes(h: int, path: int): int {
   }
   const end = finished(text)
   if (end < 0) {
-    return 0
+    return rt_heap.freed(h, text, 0)
   }
   store(text + layout.LENGTH, end)
   store8(text + layout.TEXT + end, 0)

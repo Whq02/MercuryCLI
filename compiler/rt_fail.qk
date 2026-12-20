@@ -11,8 +11,8 @@ function say(first: int, second: int, third: int, size: int): int {
 
 function bounds(index: int, length: int): int {
   const h = heap()
-  const first = rt_text.join(h, literal("index out of range: index "), rt_num.text(h, index))
-  const what = rt_text.join(h, rt_text.join(h, first, literal(", length ")), rt_num.text(h, length))
+  const first = rt_text.joined(h, literal("index out of range: index "), rt_num.text(h, index))
+  const what = rt_text.joined(h, rt_text.joined(h, first, literal(", length ")), rt_num.text(h, length))
   return rt_fault.raise(h, what, 0, rt_fault.sp())
 }
 
@@ -63,7 +63,7 @@ function unwritten(): int {
 
 function unread(text: int): int {
   const h = heap()
-  return rt_fault.raise(h, rt_text.join(h, literal("not a number: "), rt_text.quote(h, text)), 0, rt_fault.sp())
+  return rt_fault.raise(h, rt_text.joined(h, literal("not a number: "), rt_text.quote(h, text)), 0, rt_fault.sp())
 }
 
 function unset(value: int, name: int): int {

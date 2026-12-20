@@ -73,7 +73,7 @@ function exchange(h: int, fd: int, area: int, length: int, end: int, six: int, b
   while (fourth == STRAY || sixth == STRAY) {
     const left = rt_clock.remaining(h, end)
     const got = left <= 0 ? EXPIRED : rt_os.netRead(h, fd, area + REPLY, DATAGRAM, left)
-    if (got < 0) return bag != 0 || fourth == STRAY ? got : fourth
+    if (got < 0) return rt_heap.freed(h, other, bag != 0 || fourth == STRAY ? got : fourth)
     if (got < length) continue
     if (pair(area + REPLY + length - 4) == 28 && sixth == STRAY) {
       rt_bytes.copy(other + REPLY, area + REPLY, got)
@@ -82,21 +82,24 @@ function exchange(h: int, fd: int, area: int, length: int, end: int, six: int, b
       fourth = answer(area, length, got, 0, bag)
     }
     if (bag != 0) {
-      if (fourth < 0 && fourth != STRAY && fourth != NO_ADDRESS) { return fourth }
-      if (sixth < 0 && sixth != STRAY && sixth != NO_ADDRESS) { return sixth }
+      if (fourth < 0 && fourth != STRAY && fourth != NO_ADDRESS) { return rt_heap.freed(h, other, fourth) }
+      if (sixth < 0 && sixth != STRAY && sixth != NO_ADDRESS) { return rt_heap.freed(h, other, sixth) }
       continue
     }
-    if (fourth == NOT_FOUND) return fourth
+    if (fourth == NOT_FOUND) return rt_heap.freed(h, other, fourth)
     if (fourth >= 0 && sixth == STRAY || sixth >= 0 && fourth == STRAY) {
+      if (fourth == STRAY) {
+        rt_bytes.copy(other, area, length)
+      }
       const pending = rt_heap.alloc(h, 24)
       store(pending, fd)
-      store(pending + 8, fourth == STRAY ? area : other)
+      store(pending + 8, other)
       store(pending + 16, length)
       store(six + 32, pending)
       return fourth
     }
   }
-  return bag != 0 && sixth >= 0 ? 0 : fourth
+  return rt_heap.freed(h, other, bag != 0 && sixth >= 0 ? 0 : fourth)
 }
 
 function answer(area: int, length: int, size: int, six: int, bag: int): int {
@@ -252,7 +255,7 @@ function lookup(h: int, host: int, end: int, six: int, bag: int): int {
   const area = rt_heap.alloc(h, AREA)
   const length = question(name, size, area)
   if (length < 0) {
-    return length
+    return rt_heap.freed(h, area, length)
   }
   const settings = rt_resolv.read(h)
   const count = load(settings)
@@ -263,9 +266,11 @@ function lookup(h: int, host: int, end: int, six: int, bag: int): int {
     const stop = rt_clock.deadline(h, timeout)
     const result = ask(h, load(settings + 8 + 8 * (k % count)), area, length, stop < end ? stop : end, six, bag)
     if (result >= 0 || load(six) != 0 || result == NOT_FOUND || result == NO_ADDRESS || bag != 0 && load(load(bag + 8) + layout.LENGTH) > 0) {
-      return result
+      rt_heap.free(h, settings)
+      return rt_heap.freed(h, area, result)
     }
     last = result == EXPIRED ? SILENT : result
   }
-  return rt_clock.remaining(h, end) <= 0 ? EXPIRED : last
+  rt_heap.free(h, settings)
+  return rt_heap.freed(h, area, rt_clock.remaining(h, end) <= 0 ? EXPIRED : last)
 }

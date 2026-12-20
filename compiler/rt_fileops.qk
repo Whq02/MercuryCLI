@@ -300,9 +300,13 @@ function symlink(h: int, target: int, path: int): int {
   if (made != -17 || rt_os.readlink(h, path + layout.TEXT) < 0) {
     return made
   }
-  const beside = rt_text.join(h, path, rt_text.join(h, literal(".link"), rt_num.text(h, rt_os.self(h))))
+  const suffix = rt_text.joined(h, literal(".link"), rt_num.text(h, rt_os.self(h)))
+  const beside = rt_text.join(h, path, suffix)
+  rt_share.lose(h, suffix)
   const again = rt_os.symlink(h, target + layout.TEXT, beside + layout.TEXT)
-  return again < 0 ? again : rt_os.rename(h, beside + layout.TEXT, path + layout.TEXT)
+  const done = again < 0 ? again : rt_os.rename(h, beside + layout.TEXT, path + layout.TEXT)
+  rt_share.lose(h, beside)
+  return done
 }
 
 function spare(h: int, path: int): int {
@@ -337,6 +341,7 @@ function chdir(h: int, path: int): int {
   const here = rt_os.realpath(h, literal(".") + layout.TEXT)
   if (here > 0) {
     rt_os.setenv(h, literal("PWD"), here)
+    rt_heap.free(h, here)
   }
   return 0
 }
@@ -356,7 +361,7 @@ function copy(h: int, from: int, to: int): int {
   const target = allowed < 0 ? allowed : rt_os.openNew(h, to + layout.TEXT, load(seen + layout.TEXT + 17))
   if (target < 0) {
     rt_os.close(source)
-    return target
+    return seen < 0 ? target : rt_heap.freed(h, seen, target)
   }
   let failed = rt_ospath.away(h, target, to) ? 0 : rt_files.REFUSED
   const room = rt_heap.scratch(h, CHUNK)

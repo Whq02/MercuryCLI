@@ -26,6 +26,19 @@ function join(h: int, left: int, right: int): int {
   return out
 }
 
+function joined(h: int, left: int, right: int): int {
+  const out = join(h, left, right)
+  rt_share.lose(h, left)
+  rt_share.lose(h, right)
+  return out
+}
+
+function appended(h: int, text: int, piece: int): int {
+  const out = append(h, text, piece)
+  rt_share.lose(h, piece)
+  return out
+}
+
 function append(h: int, text: int, piece: int): int {
   const size = load(text + layout.LENGTH)
   const more = load(piece + layout.LENGTH)

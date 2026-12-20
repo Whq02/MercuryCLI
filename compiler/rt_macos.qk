@@ -1190,7 +1190,7 @@ function real(h: int, path: int): int {
   if (size == 0 || cut == size - 1 || size == 1 && load8(path + layout.TEXT) == 46) {
     return -1
   }
-  const inner = cut < 0 ? literal(".") : cut == 0 ? literal("/") : rt_text.from(h, path + layout.TEXT, cut)
+  const inner = cut > 0 ? rt_text.from(h, path + layout.TEXT, cut) : cut < 0 ? literal(".") : literal("/")
   const parent = real(h, inner)
   if (cut > 0) {
     rt_heap.free(h, inner)
@@ -1526,6 +1526,7 @@ function warden(h: int, fd: int) {
       if (group > 0 && count == room) {
         const wider = rt_heap.alloc(h, room * 16)
         rt_bytes.copy(wider, groups, room * 8)
+        rt_heap.free(h, groups)
         groups = wider
         room = room * 2
       }
@@ -1555,6 +1556,7 @@ function warden(h: int, fd: int) {
     count -= 1
     sweep(load(groups + count * 8))
   }
+  rt_heap.free(h, groups)
   syscall(1, 0, 0, 0, 0, 0, 0)
 }
 

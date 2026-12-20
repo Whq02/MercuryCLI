@@ -62,12 +62,17 @@ function state(h: int): int {
 function begin(h: int): int {
   let path = rt_os.variable(h, literal("QK_SEGMENTS"))
   if (path == 0 || load(path + layout.LENGTH) == 0) {
+    rt_share.lose(h, path)
     store(h + layout.SEGMENTS, OFF)
     return OFF
   }
   const home = rt_os.variable(h, literal("HOME"))
   if (load(path + layout.LENGTH) > 1 && load8(path + layout.TEXT) == 126 && load8(path + layout.TEXT + 1) == 47 && home != 0) {
-    path = rt_text.join(h, home, rt_text.slice(h, path, 1, load(path + layout.LENGTH)))
+    const rest = rt_text.slice(h, path, 1, load(path + layout.LENGTH))
+    rt_share.lose(h, path)
+    path = rt_text.joined(h, home, rest)
+  } else {
+    rt_share.lose(h, home)
   }
   const r = rt_heap.alloc(h, SIZE)
   for (let at = 0; at < SIZE; at += 8) {
@@ -351,23 +356,23 @@ function report(h: int) {
     }
   }
   let out = rt_text.append(h, rt_text.make(h, 0), literal("segments "))
-  out = rt_text.append(h, out, rt_num.text(h, load(r + COUNT)))
+  out = rt_text.appended(h, out, rt_num.text(h, load(r + COUNT)))
   out = rt_text.append(h, out, literal(" · run "))
-  out = rt_text.append(h, out, millis(h, spanNanos))
+  out = rt_text.appended(h, out, millis(h, spanNanos))
   out = rt_text.append(h, out, literal(" · in segments "))
-  out = rt_text.append(h, out, millis(h, (load(r + SUM) * rate) >> 16))
+  out = rt_text.appended(h, out, millis(h, (load(r + SUM) * rate) >> 16))
   out = rt_text.append(h, out, literal(" · timing "))
-  out = rt_text.append(h, out, millis(h, (load(r + OWN) * rate) >> 16))
+  out = rt_text.appended(h, out, millis(h, (load(r + OWN) * rate) >> 16))
   out = rt_text.append(h, out, literal(" · tables "))
-  out = rt_text.append(h, out, millis(h, (load(r + SPENT) * rate) >> 16))
+  out = rt_text.appended(h, out, millis(h, (load(r + SPENT) * rate) >> 16))
   out = rt_text.append(h, out, literal(" · budgets stated "))
-  out = rt_text.append(h, out, rt_num.text(h, load(r + STATES)))
+  out = rt_text.appended(h, out, rt_num.text(h, load(r + STATES)))
   out = rt_text.append(h, out, literal("\n\nms\tjob\tfrom\tto\n"))
   for (let i = 0; i < kept; i += 1) {
     const at = r + TABLE + i * ROW
-    out = rt_text.append(h, out, millis(h, (load(at) * rate) >> 16))
+    out = rt_text.appended(h, out, millis(h, (load(at) * rate) >> 16))
     out = rt_text.append(h, out, literal("\t"))
-    out = rt_text.append(h, out, load(at + 24) == 0 ? literal("-") : rt_num.text(h, load(at + 24) - 1))
+    out = rt_text.appended(h, out, load(at + 24) == 0 ? literal("-") : rt_num.text(h, load(at + 24) - 1))
     out = rt_text.append(h, out, literal("\t"))
     out = rt_text.append(h, out, named(h, r, load(at + 8)))
     out = rt_text.append(h, out, literal("\t"))
@@ -382,13 +387,13 @@ function report(h: int) {
     const at = r + BUDGETS + i * PLACE
     out = rt_text.append(h, out, named(h, r, load(at)))
     out = rt_text.append(h, out, literal("\t"))
-    out = rt_text.append(h, out, rt_num.text(h, load(at + 8)))
+    out = rt_text.appended(h, out, rt_num.text(h, load(at + 8)))
     out = rt_text.append(h, out, literal("\t"))
-    out = rt_text.append(h, out, rt_num.text(h, load(at + 16)))
+    out = rt_text.appended(h, out, rt_num.text(h, load(at + 16)))
     out = rt_text.append(h, out, literal("\t"))
-    out = rt_text.append(h, out, millis(h, (load(at + 24) * rate) >> 16))
+    out = rt_text.appended(h, out, millis(h, (load(at + 24) * rate) >> 16))
     out = rt_text.append(h, out, literal("\t"))
-    out = rt_text.append(h, out, load(at + 48) == 0 ? literal("-") : rt_num.text(h, load(at + 48) - 1))
+    out = rt_text.appended(h, out, load(at + 48) == 0 ? literal("-") : rt_num.text(h, load(at + 48) - 1))
     out = rt_text.append(h, out, literal("\t"))
     out = rt_text.append(h, out, named(h, r, load(at + 32)))
     out = rt_text.append(h, out, literal("\t"))
@@ -397,7 +402,7 @@ function report(h: int) {
   }
   out = doors(h, r, out, rate)
   store(r + DIRTY, 0)
-  const file = rt_text.append(h, rt_text.append(h, rt_text.append(h, rt_text.make(h, 0), load(r + PATH)), literal(".")), rt_num.text(h, rt_os.self(h)))
+  const file = rt_text.appended(h, rt_text.append(h, rt_text.append(h, rt_text.make(h, 0), load(r + PATH)), literal(".")), rt_num.text(h, rt_os.self(h)))
   written(h, file, out)
   rt_heap.free(h, file)
   rt_heap.free(h, out)
@@ -415,13 +420,13 @@ function doors(h: int, r: int, text: int, rate: int): int {
     }
     if (best == 0) { return out }
     below = load(best + 16)
-    out = rt_text.append(h, out, millis(h, (load(best + 16) * rate) >> 16))
+    out = rt_text.appended(h, out, millis(h, (load(best + 16) * rate) >> 16))
     out = rt_text.append(h, out, literal("\t"))
-    out = rt_text.append(h, out, rt_num.text(h, load(best + 8)))
+    out = rt_text.appended(h, out, rt_num.text(h, load(best + 8)))
     out = rt_text.append(h, out, literal("\t"))
-    out = rt_text.append(h, out, millis(h, (load(best + 24) * rate) >> 16))
+    out = rt_text.appended(h, out, millis(h, (load(best + 24) * rate) >> 16))
     out = rt_text.append(h, out, literal("\t"))
-    out = rt_text.append(h, out, millis(h, (load(best + 32) * rate) >> 16))
+    out = rt_text.appended(h, out, millis(h, (load(best + 32) * rate) >> 16))
     out = rt_text.append(h, out, literal("\t"))
     out = rt_text.append(h, out, named(h, r, load(best)))
     out = rt_text.append(h, out, literal("\n"))
@@ -452,11 +457,13 @@ function named(h: int, r: int, site: int): int {
     if (load(r + NAMES + i * 16) == site) { return load(r + NAMES + i * 16 + 8) }
   }
   const text = place(h, site)
-  if (count < KNOWN) {
-    store(r + NAMES + count * 16, site)
-    store(r + NAMES + count * 16 + 8, text)
-    store(r + NAMED, count + 1)
+  const at = count < KNOWN ? count : KNOWN - 1
+  if (count >= KNOWN) {
+    rt_share.lose(h, load(r + NAMES + at * 16 + 8))
   }
+  store(r + NAMES + at * 16, site)
+  store(r + NAMES + at * 16 + 8, text)
+  store(r + NAMED, at + 1)
   return text
 }
 
@@ -534,7 +541,7 @@ function where(h: int, r: int, pc: int): int {
     if (i + 1 < foundFile) { store(cell, load(cell) + length) }
   }
   const path = rt_text.from(h, load(cell), length)
-  return rt_text.join(h, rt_text.join(h, path, literal(":")), rt_num.text(h, foundLine))
+  return rt_text.joined(h, rt_text.joined(h, path, literal(":")), rt_num.text(h, foundLine))
 }
 
 function indexed(h: int, r: int, first: int, end: int) {
@@ -589,5 +596,5 @@ function millis(h: int, nanos: int): int {
   const whole = nanos / 1000000
   const part = (nanos / 1000) % 1000
   const pad = part < 10 ? literal(".00") : part < 100 ? literal(".0") : literal(".")
-  return rt_text.join(h, rt_text.join(h, rt_num.text(h, whole), pad), rt_num.text(h, part))
+  return rt_text.joined(h, rt_text.joined(h, rt_num.text(h, whole), pad), rt_num.text(h, part))
 }
