@@ -226,17 +226,28 @@ function penMove(from: Pen, to: Pen): string {
     return ""
   }
   let codes: string[] = []
-  if (!from.known || from.attrs.some(attr => !to.attrs.includes(attr))) {
+  const gone = from.known ? from.attrs.filter(attr => !to.attrs.includes(attr)) : []
+  if (!from.known || gone.some(attr => attrOff(attr) == "")) {
     codes.push("0")
     codes.push(...to.attrs)
     if (to.fg != "") codes.push(to.fg)
     if (to.bg != "") codes.push(to.bg)
   } else {
-    codes.push(...to.attrs.filter(attr => !from.attrs.includes(attr)))
+    let kept = from.attrs.filter(attr => to.attrs.includes(attr))
+    for (const attr of gone) {
+      const off = attrOff(attr)
+      if (!codes.includes(off)) codes.push(off)
+      if (off == "22") kept = kept.filter(each => each != "1" && each != "2")
+    }
+    codes.push(...to.attrs.filter(attr => !kept.includes(attr)))
     if (to.fg != from.fg) codes.push(to.fg == "" ? "39" : to.fg)
     if (to.bg != from.bg) codes.push(to.bg == "" ? "49" : to.bg)
   }
   return `\x1b[${codes.join(";")}m`
+}
+
+function attrOff(attr: string): string {
+  return attr == "1" || attr == "2" ? "22" : attr == "3" ? "23" : attr == "4" ? "24" : attr == "7" ? "27" : ""
 }
 
 function leanColours(row: string): string {
@@ -284,14 +295,165 @@ function leanColours(row: string): string {
   return out
 }
 
+type PenCell = { pen: Pen, text: string, width: int }
+
+function penCells(row: string): PenCell[] | null {
+  let out: PenCell[] = []
+  let pen = CLEAN_PEN
+  let at = 0
+  while (at < row.length) {
+    if (row.charCodeAt(at) == 27) {
+      if (row[at + 1] != "[") {
+        return null
+      }
+      let end = at + 2
+      while (end < row.length && row.charCodeAt(end) >= 0x30 && row.charCodeAt(end) <= 0x3f) {
+        end += 1
+      }
+      if (end >= row.length || row[end] != "m") {
+        return null
+      }
+      pen = penAfter(pen, row.slice(at + 2, end))
+      if (!pen.known) {
+        return null
+      }
+      at = end + 1
+      continue
+    }
+    const end = wrap.step(row, at)
+    const cells = wrap.measure(row, at, end)
+    if (cells <= 0) {
+      if (out.length == 0) {
+        return null
+      }
+      const last = out[out.length - 1]
+      out[out.length - 1] = { ...last, text: last.text + row.slice(at, end) }
+    } else {
+      out.push({ pen, text: row.slice(at, end), width: cells })
+    }
+    at = end
+  }
+  return out
+}
+
+function columnStarts(cells: PenCell[]): int[] {
+  let starts: int[] = []
+  let column = 0
+  for (const cell of cells) {
+    starts.push(column)
+    column += cell.width
+  }
+  return starts
+}
+
+function samePenCell(a: PenCell, b: PenCell): bool {
+  return a.text == b.text && a.width == b.width && a.pen.fg == b.pen.fg && a.pen.bg == b.pen.bg && a.pen.attrs.join(";") == b.pen.attrs.join(";")
+}
+
+const BLANK_SHOWS = ["4", "7", "9"]
+
+type RowChange = { out: string, pen: Pen }
+
+function agreedCell(cell: PenCell): bool {
+  return cell.width == 1 && agreedAdvance(cell.text, 0, cell.text.length)
+}
+
+function blankPen(pen: Pen, cell: PenCell): Pen {
+  if (cell.text != " " || !pen.known || pen.attrs.some(attr => BLANK_SHOWS.includes(attr)) || cell.pen.attrs.some(attr => BLANK_SHOWS.includes(attr))) {
+    return cell.pen
+  }
+  return { ...pen, bg: cell.pen.bg }
+}
+
+function rowChange(before: string, after: string, row: int, width: int, probe: Measured, start: Pen): RowChange | null {
+  const old = penCells(before)
+  const now = penCells(after)
+  if (old == null || now == null) {
+    return null
+  }
+  const oldAt = columnStarts(old)
+  const nowAt = columnStarts(now)
+  if (old.length == 0 || now.length == 0 || oldAt[oldAt.length - 1] + old[old.length - 1].width != nowAt[nowAt.length - 1] + now[now.length - 1].width) {
+    return null
+  }
+  let same: bool[] = []
+  let j = 0
+  for (let k = 0; k < now.length; k += 1) {
+    while (j < old.length && oldAt[j] < nowAt[k]) {
+      j += 1
+    }
+    same.push(j < old.length && oldAt[j] == nowAt[k] && samePenCell(old[j], now[k]))
+  }
+  let out = ""
+  let pen = start
+  let first = true
+  let k = 0
+  while (k < now.length) {
+    if (same[k]) {
+      k += 1
+      continue
+    }
+    let text = ""
+    let last = k
+    let open = true
+    while (open) {
+      const want = blankPen(pen, now[last])
+      text += penMove(pen, want) + now[last].text
+      pen = want
+      let gapEnd = last + 1
+      while (gapEnd < now.length && same[gapEnd]) {
+        gapEnd += 1
+      }
+      let through = 0
+      let ahead = pen
+      for (let g = last + 1; g < gapEnd; g += 1) {
+        const step = blankPen(ahead, now[g])
+        through += penMove(ahead, step).length + now[g].text.length
+        ahead = step
+      }
+      const skip = gapEnd >= now.length ? 0 : `\x1b[${nowAt[gapEnd] + 1}G`.length + penMove(pen, blankPen(pen, now[gapEnd])).length
+      if (gapEnd < now.length) {
+        through += penMove(ahead, blankPen(ahead, now[gapEnd])).length
+      }
+      if (gapEnd > last + 1 && agreedCell(now[last]) && skip < through) {
+        open = false
+      } else {
+        for (let g = last + 1; g < gapEnd; g += 1) {
+          const step = blankPen(pen, now[g])
+          text += penMove(pen, step) + now[g].text
+          pen = step
+        }
+        last = gapEnd >= now.length ? now.length - 1 : gapEnd
+        open = gapEnd < now.length
+      }
+    }
+    out += (first ? `\x1b[${row + 1};${nowAt[k] + 1}H` : `\x1b[${nowAt[k] + 1}G`) + anchored(text, width, probe, nowAt[k])
+    first = false
+    k = last + 1
+  }
+  return { out, pen }
+}
+
 function compose(previous: Frame, next: Frame, measured: Measured | null = null): string {
   const whole = previous.width != next.width || previous.height != next.height
+  const probe = measured ?? UNMEASURED
   let body: string[] = []
+  let pen = UNKNOWN_PEN
   for (let i = 0; i < next.rows.length; i += 1) {
     if (whole || previous.rows[i] != next.rows[i]) {
-      body.push(`\x1b[${i + 1};1H`)
-      body.push(anchored(leanColours(next.rows[i]), next.width, measured ?? UNMEASURED))
+      const change = whole ? null : rowChange(previous.rows[i], next.rows[i], i, next.width, probe, pen)
+      if (change == null) {
+        body.push(`\x1b[${i + 1};1H`)
+        body.push(anchored(leanColours(next.rows[i]), next.width, probe))
+        pen = UNKNOWN_PEN
+      } else if (change.out != "") {
+        body.push(change.out)
+        pen = change.pen
+      }
     }
+  }
+  if (body.length > 0) {
+    body.push(penMove(pen, CLEAN_PEN))
   }
   if (body.length == 0 && previous.row == next.row && previous.column == next.column) {
     return ""
@@ -303,13 +465,13 @@ function compose(previous: Frame, next: Frame, measured: Measured | null = null)
   return HIDE + body.join("") + cursor
 }
 
-function anchored(row: string, width: int, measured: Measured): string {
+function anchored(row: string, width: int, measured: Measured, start: int = 0): string {
   if (simple(row)) {
     return row
   }
   let out = ""
   let from = 0
-  let column = 0
+  let column = start
   let at = 0
   let loose = false
   while (at < row.length) {
