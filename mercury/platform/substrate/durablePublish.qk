@@ -161,15 +161,23 @@ function failedTemp(path: string, tmp: string, phase: string, fsCode: string, ca
   return { phase, targetPath: path, fsCode, attempts, elapsedMs, tempCleanup, message: `durable publish failed at ${phase} for ${path}: ${cause}${tail}` }
 }
 
+function heldFileRideOutWaitsMs(): int[] {
+  return HELD_FILE_PATIENT_RETRY_DELAYS_MS.slice(HELD_FILE_RETRY_DELAYS_MS.length)
+}
+
 function durableAtomicPublish(path: string, contents: string, opts: DurablePublishOptions): DurablePublishReport uses files, shell, clock, random fails DurablePublishError {
   try {
-    return await spawn durableAtomicPublishSync(path, contents, opts)
+    return await spawn published(path, contents, opts, HELD_FILE_PATIENT_RETRY_DELAYS_MS)
   } catch (e: Fault) {
     fail DurablePublishError { phase: "write", targetPath: path, fsCode: "", attempts: 0, elapsedMs: 0, tempCleanup: "", message: `durable publish failed for ${path}: ${e.what} at ${e.at}` }
   }
 }
 
 function durableAtomicPublishSync(path: string, contents: string, opts: DurablePublishOptions): DurablePublishReport uses files, shell, clock, random fails DurablePublishError {
+  return published(path, contents, opts, HELD_FILE_RETRY_DELAYS_MS)
+}
+
+function published(path: string, contents: string, opts: DurablePublishOptions, ladder: int[]): DurablePublishReport uses files, shell, clock, random fails DurablePublishError {
   const startedAt = clock.now()
   const dir = paths.dirname(style(), path)
   if (opts.parent != "must-stand") {
@@ -207,7 +215,7 @@ function durableAtomicPublishSync(path: string, contents: string, opts: DurableP
       const failed = failedTemp(path, tmp, "rename", "ENOENT", `ENOENT: no such file or directory, rename '${tmp}' -> '${path}'`, startedAt, renameAttempts)
       fail failed
     } catch (e: Denied) {
-      const delay = renameRetryDelayMs("EPERM", renameAttempts)
+      const delay = heldFileRetryDelayMs("EPERM", renameAttempts, ladder)
       if (delay == null) {
         const failed = failedTemp(path, tmp, "rename", "EPERM", `EPERM: operation not permitted, rename '${tmp}' -> '${path}'`, startedAt, renameAttempts)
         fail failed
