@@ -103,9 +103,7 @@ function codes(h: int, ptr: int, text: int): int {
   const length = load(ptr + layout.LENGTH)
   const count = load(text + layout.LENGTH)
   const at = room(h, ptr, length + count) + length * 8
-  for (let i = 0; i < count; i += 1) {
-    store(at + i * 8, load8(text + layout.TEXT + i))
-  }
+  rt_text.expand(at, text + layout.TEXT, count)
   store(ptr + layout.LENGTH, length + count)
   return 0
 }
