@@ -1,0 +1,98 @@
+type PackAsset = { key: string, version: string, archive: string, bytes: int, sha256: string }
+
+type TargetPacks = { target: string, archive: string, packs: PackAsset[] }
+
+type NixPin = { target: string, url: string, sha256: string, packs: PackAsset[] }
+
+function assetsForTarget(target: string): PackAsset[] fails optionalAdapters.AdapterInstall {
+  const platform = optionalAdapters.platformForTarget(target)
+  let out: PackAsset[] = []
+  for (const pin of optionalAdapters.PINS) {
+    if (!optionalAdapters.CARRIED.includes(pin.key)) { continue }
+    const selected = optionalAdapters.assetsFor(pin, platform)
+    if (selected.length == 0) {
+      fail optionalAdapters.AdapterInstall { message: prompts.adapterNoPack(pin.key, platform) }
+    }
+    for (const asset of selected) {
+      out.push({ key: pin.key, version: asset.version ?? pin.version, archive: asset.archive, bytes: asset.bytes, sha256: asset.sha256 })
+    }
+  }
+  return out
+}
+
+function plan(): string fails optionalAdapters.AdapterInstall {
+  let targets: TargetPacks[] = []
+  for (const target of releaseTarget.RELEASE_TARGETS) {
+    targets.push({ target, archive: releaseTarget.archiveNameFor(target), packs: assetsForTarget(target) })
+  }
+  return json.stringify({ version: product.MERCURY_VERSION, targets })
+}
+
+function writeIndex(path: string, text: string): bool uses files, shell, screen, clock, random {
+  try {
+    filesFile.writeFileAndFlushAtomically(path, text + "\n", 0o644)
+    return true
+  } catch (e: filesFile.AtomicWriteRefusal) {
+    screen.error(e.message)
+    return false
+  }
+}
+
+function nixSystem(target: string): string {
+  const arch = target.endsWith("arm64") ? "aarch64" : "x86_64"
+  return `${arch}-${target.startsWith("linux-") ? "linux" : "darwin"}`
+}
+
+function pins(folder: string, base: string): string uses files fails optionalAdapters.AdapterInstall {
+  const style = filesPath.style()
+  const sums = files.read(paths.join(style, folder, channelCore.CHECKSUM_MANIFEST_NAME)) catch {
+    fail optionalAdapters.AdapterInstall { message: "cannot read SHA256SUMS" }
+  }
+  let systems: Map<string, NixPin> = new Map()
+  let checked: Map<string, string> = new Map()
+  for (const target of releaseTarget.RELEASE_TARGETS) {
+    if (target.startsWith("windows-")) { continue }
+    const name = releaseTarget.archiveNameFor(target)
+    const listed = channelCore.lookupChecksum(sums, name)
+    if (listed.state != "ok") {
+      fail optionalAdapters.AdapterInstall { message: `SHA256SUMS: ${name}: ${listed.state}` }
+    }
+    const path = paths.join(style, folder, name)
+    const sha256 = files.digest(path) catch { "" }
+    if (sha256 != listed.sha256) {
+      fail optionalAdapters.AdapterInstall { message: `SHA-256 mismatch for ${name}` }
+    }
+    const signature = files.read(`${path}.sig`) catch {
+      fail optionalAdapters.AdapterInstall { message: `cannot read ${name}.sig` }
+    }
+    const result = artifactSigning.verifyArchiveSignature(signature, name, sha256, signingTrust.trustedSigningKeys())
+    if (result.state != "signed") {
+      fail optionalAdapters.AdapterInstall { message: `${name}.sig: ${result.state}` }
+    }
+    const packs = assetsForTarget(target)
+    for (const pack of packs) {
+      if (checked.get(pack.archive) == pack.sha256) { continue }
+      const file = paths.join(style, paths.join(style, folder, "packs"), pack.archive)
+      const digest = files.digest(file) catch { "" }
+      if (digest != pack.sha256) {
+        fail optionalAdapters.AdapterInstall { message: `SHA-256 mismatch for packs/${pack.archive}` }
+      }
+      checked.set(pack.archive, digest)
+    }
+    systems.set(nixSystem(target), { target, url: `${base}/${name}`, sha256, packs })
+  }
+  return json.stringify({ version: product.MERCURY_VERSION, systems })
+}
+
+function refresh(folder: string, url: string, out: string): int uses files, shell, screen, clock, random {
+  const base = url.endsWith("/") ? url.slice(0, -1) : url
+  if (!base.startsWith("https://") || base.length <= 8) {
+    screen.error("expected --release-base <https://…>")
+    return 2
+  }
+  const text = pins(folder, base) catch (e: optionalAdapters.AdapterInstall) {
+    screen.error(e.message)
+    return 1
+  }
+  return writeIndex(out, text) ? 0 : 1
+}

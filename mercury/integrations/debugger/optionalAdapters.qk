@@ -139,9 +139,19 @@ const PINS: Pin[] = [
   ] }
 ]
 
+function platformForTarget(target: string): string {
+  const system = target.startsWith("windows-") ? "win32" : target.startsWith("macos-") ? "darwin" : "linux"
+  return `${system}-${target.endsWith("arm64") ? "arm64" : "x64"}`
+}
+
 function hostPlatform(): string uses files {
-  const system = files.system()
-  return `${system == "windows" ? "win32" : system == "macos" ? "darwin" : "linux"}-${files.target().endsWith("arm64") ? "arm64" : "x64"}`
+  return platformForTarget(files.target())
+}
+
+function assetsFor(pin: Pin, platform: string): Asset[] {
+  const host = platform == "win32-arm64" && ["go", "codelldb", "dotnet"].includes(pin.key) ? "win32-x64" : platform
+  const selected = pin.assets.filter(a => a.platform == host)
+  return selected.length == 0 ? pin.assets.filter(a => a.platform == "any") : selected
 }
 
 function optionalAdapterPlan(key: string): OptionalAdapterPlan | null uses files, shell {
@@ -154,11 +164,7 @@ function optionalAdapterPlan(key: string): OptionalAdapterPlan | null uses files
     if (pin.key != key) {
       continue
     }
-    const host = platform == "win32-arm64" && ["go", "codelldb", "dotnet"].includes(key) ? "win32-x64" : platform
-    let assets = pin.assets.filter(a => a.platform == host)
-    if (assets.length == 0) {
-      assets = pin.assets.filter(a => a.platform == "any")
-    }
+    const assets = assetsFor(pin, platform)
     if (assets.length == 0) {
       return null
     }
