@@ -23,15 +23,19 @@ function computeSessionWindow(sel: int, total: int, size: int): [int, int] {
   return [start, start + size]
 }
 
+function rowsNow(): connectorTypes.SampleRowV1[] uses files, shell, network, clock, random, screen {
+  return focusedConnector.hasFocusedSession() ? focusedConnector.workRoster().samples ?? [] : sampleFacts.sampleRowsOf(processState.getSessionId())
+}
+
 function open(now: int) uses files, shell, network, clock, random, screen {
-  keep({ rows: sampleFacts.sampleRowsOf(processState.getSessionId()), selectedId: null, cursor: 0, ticked: now })
+  keep({ rows: rowsNow(), selectedId: null, cursor: 0, ticked: now })
 }
 
 function refresh(now: int): bool uses files, shell, network, clock, random, screen {
   if (!chat.popupOpen(VIEW)) {
     return false
   }
-  const rows = sampleFacts.sampleRowsOf(processState.getSessionId())
+  const rows = rowsNow()
   const model = kept()
   if (rows == model.rows && now - model.ticked < NOW_TICK_MS) {
     return false
@@ -65,18 +69,26 @@ function opened(sample: connectorTypes.SampleRowV1 | null) uses files, shell {
   sampleOpen.openSampleUrl(url)
 }
 
+function heading(count: int, width: int, t: mercuryTokens.Tokens): string[] {
+  const title = color.bold(samplesListText.samplesListTitle(count), t.textPrimary)
+  const hint = itemGap.join(samplesListText.SAMPLES_LIST_KEYS)
+  const between = width - wrap.width(title) - wrap.width(hint)
+  if (between >= itemGap.GAP.length) {
+    return [title + compositor.spaces(between) + color.paint(hint, t.textMuted)]
+  }
+  return [title, ...itemGap.rows(samplesListText.SAMPLES_LIST_KEYS, width).map(row => color.paint(row, t.textMuted))]
+}
+
 function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settingsPopup.Body {
   const t = useMercuryTokens.tokens()
   const model = kept()
   const samples = model.rows
-  if (samples.length == 0) {
-    return { rows: [color.paint(samplesListText.SAMPLES_EMPTY_LINE, t.textMuted)] }
-  }
   const width = geometry.width
+  if (samples.length == 0) {
+    return { rows: wrap.lines(samplesListText.SAMPLES_EMPTY_LINE, width).map(row => color.paint(row, t.textMuted)) }
+  }
   const selected = selectedIndex(model)
-  const title = color.bold(samplesListText.samplesListTitle(samples.length), t.textPrimary)
-  const hint = color.paint(`\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}${samplesListText.SAMPLES_LIST_HINT}`, t.textMuted)
-  let rows = [wrap.clip(title + compositor.spaces(width - wrap.width(title) - wrap.width(hint)) + hint, width, "\u{2026}")]
+  let rows = heading(samples.length, width, t)
   const shown = computeSessionWindow(selected, samples.length, samplesListText.SAMPLES_LIST_WINDOW)
   const start = shown[0]
   const end = shown[1]
@@ -125,9 +137,13 @@ function press(request: settingsPopup.SettingsPopupRequest, key: keys.Key): sett
 function clicked(id: string) uses files, shell {
   const model = kept()
   for (let i = 0; i < model.rows.length; i += 1) {
-    if (model.rows[i].id == id) {
-      keep(moved(model, i))
+    if (model.rows[i].id != id) {
+      continue
+    }
+    if (i == selectedIndex(model)) {
       opened(model.rows[i])
+    } else {
+      keep(moved(model, i))
     }
   }
 }
