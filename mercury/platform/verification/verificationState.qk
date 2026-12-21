@@ -459,7 +459,43 @@ door function peekOwnerState(owner: string): OwnerVerification | null {
 }
 
 door function ownerState(owner: string): OwnerVerification {
-  return ownerStates.get(owner) ?? { pendingReads: new Map(), mutationSeq: 0, lastMutationAt: null, sessionRecords: [], progress: null, persistedLoaded: false, pendingUnknownMutation: false }
+  return ownerStates.get(owner) ?? blankOwnerState()
+}
+
+function blankOwnerState(): OwnerVerification {
+  return { pendingReads: new Map(), mutationSeq: 0, lastMutationAt: null, sessionRecords: [], progress: null, persistedLoaded: false, pendingUnknownMutation: false }
+}
+
+door function mutated(owner: string, keys: string[], at: int) {
+  let state = ownerStates.get(owner) ?? blankOwnerState()
+  state.mutationSeq += 1
+  state.lastMutationAt = at
+  if (keys.length == 0) {
+    state.pendingUnknownMutation = true
+  }
+  for (const key of keys) {
+    state.pendingReads.set(key, { ranges: [], totalLines: 0 })
+  }
+  ownerStates.set(owner, state)
+}
+
+door function readBack(owner: string, key: string, read: ReadCoverage): int {
+  let state = ownerStates.get(owner)
+  if (state == null || state.pendingUnknownMutation) {
+    return -1
+  }
+  const prior = state.pendingReads.get(key)
+  if (prior == null) {
+    return -1
+  }
+  const current: ReadCoverage = { ...read, ranges: seenLines.coalesce(prior.ranges.concat(read.ranges)) }
+  if (missingLines(current).length == 0) {
+    state.pendingReads.delete(key)
+  } else {
+    state.pendingReads.set(key, current)
+  }
+  ownerStates.set(owner, state)
+  return state.pendingReads.size
 }
 
 door function keepOwnerState(owner: string, state: OwnerVerification) {
@@ -629,18 +665,11 @@ function persist(cwd: string, state: OwnerVerification) uses files, shell, clock
 
 function markMutation(owner: string | null, changedPaths: string[] | null, cwd: string | null) uses files, shell, clock, random, screen {
   const who = effectiveOwner(owner)
-  let state = ownerState(who)
-  state.mutationSeq += 1
-  state.lastMutationAt = clock.now()
-  if (changedPaths == null || changedPaths.length == 0) {
-    state.pendingUnknownMutation = true
-  } else {
-    for (const path of changedPaths) {
-      const key = fileStateCache.cacheKey(filesPath.expandPath(path, cwd ?? filesCwd.getCwd("")))
-      state.pendingReads.set(key, { ranges: [], totalLines: 0 })
-    }
+  let keys: string[] = []
+  for (const path of changedPaths ?? []) {
+    keys.push(fileStateCache.cacheKey(filesPath.expandPath(path, cwd ?? filesCwd.getCwd(""))))
   }
-  keepOwnerState(who, state)
+  mutated(who, keys, clock.now())
   forgetMeasured(cwd)
   notify()
 }
@@ -659,21 +688,13 @@ function missingLines(read: ReadCoverage): seenLines.SeenRange[] {
 function observeRead(seat: string, path: string, read: ReadCoverage) uses files, shell, clock, random, screen, network, secrets {
   if (!verifyEvidenceEnabled()) return
   const owner = resolveOwner.processOwnerForLane(seat)
-  let state = peekOwnerState(owner)
+  const state = peekOwnerState(owner)
   if (state == null || state.pendingUnknownMutation || state.pendingReads.size == 0) return
   const key = fileStateCache.cacheKey(path)
-  const prior = state.pendingReads.get(key)
-  if (prior == null) return
+  if (state.pendingReads.get(key) == null) return
   const cwd = filesCwd.getCwd(seat)
   if (workspaceVerifiable(cwd, owner)) return
-  const current: ReadCoverage = { ...read, ranges: seenLines.coalesce(prior.ranges.concat(read.ranges)) }
-  if (missingLines(current).length == 0) {
-    state.pendingReads.delete(key)
-  } else {
-    state.pendingReads.set(key, current)
-  }
-  keepOwnerState(owner, state)
-  if (state.pendingReads.size == 0) {
+  if (readBack(owner, key, read) == 0) {
     recordEvidence(cwd, "(read-back)", true, { scope: "read-back", coverage: "changed files read back (no verification machinery in this workspace)" }, owner, null)
   }
 }
