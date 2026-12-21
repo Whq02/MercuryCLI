@@ -269,6 +269,13 @@ door function clipboardHintDue(now: int): bool {
   return due
 }
 
+door function consoleFocus(was: bool, focused: bool, now: int) {
+  if (app == null || app.focusSeen) {
+    return
+  }
+  app.clipboardHint = useClipboardImageHint.focused(app.clipboardHint, was, focused, now)
+}
+
 door function clipboardHinted(now: int) {
   if (app == null) {
     return

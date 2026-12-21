@@ -357,6 +357,7 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
   let frameAt = clock.now()
   let missionSeen = -1
   let viewSaved = chat.expandedView()
+  let front = true
   while (wait >= 0 && chat.generation() == mine) {
     if (chat.held()) {
       pace.beat(NAP, "the window is held by a hop")
@@ -424,6 +425,11 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
       if (receipt.outcome != "applied") {
         chat.toast({ key: "background-shell", text: receipt.detail ?? "no reason given", priority: "immediate" }, clock.now())
       }
+    }
+    if (files.system() == "windows") {
+      const inFront = windowWin.consoleFront() catch { front }
+      chat.consoleFocus(front, inFront, clock.now())
+      front = inFront
     }
     if (chat.clipboardHintDue(clock.now()) && imagePaste.hasImageInClipboard()) {
       chat.clipboardHinted(clock.now())
