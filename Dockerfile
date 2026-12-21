@@ -19,17 +19,14 @@ COPY library/ library/
 COPY secure/ secure/
 COPY mercury/ mercury/
 COPY vendor/ vendor/
-COPY engines/ engines/
 COPY editor/ editor/
 COPY quicksilver/ quicksilver/
 RUN ./build
-USER mercury
-RUN .mercury/bin/quicksilver install --packs @origin
 
 FROM runtime
 COPY --from=builder /src/.mercury/bin/quicksilver /usr/local/lib/mercury/mercury
 COPY --from=builder /src/.mercury/bin/quickls /usr/local/lib/mercury/quickls
-COPY --from=builder /home/mercury/.quicksilver/vendor/ /usr/local/lib/mercury/vendor/
+COPY --from=builder /src/.mercury/bin/vendor/ /usr/local/lib/mercury/vendor/
 RUN chmod -R a+rX,a-w /usr/local/lib/mercury/vendor \
     && ln -s /usr/local/lib/mercury/quickls /usr/local/bin/quickls \
     && printf '%s\n' '#!/bin/sh' 'exec xvfb-run --auto-servernum --server-args="-screen 0 1280x800x24 -nolisten tcp" /usr/local/lib/mercury/mercury "$@"' > /usr/local/bin/mercury \
