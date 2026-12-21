@@ -31,6 +31,11 @@ door function clipboardHolds(format: int): bool uses shell fails system.Missing 
   return system.call(user("IsClipboardFormatAvailable"), "p>i", [format]) != 0
 }
 
+door function consoleFront(): bool uses shell fails system.Missing {
+  const console = system.call(windowNative.symbol("kernel32.dll", "GetConsoleWindow"), ">p", [])
+  return console != 0 && system.call(user("GetForegroundWindow"), ">p", []) == console
+}
+
 door function holding(format: int): Held | null uses shell fails system.Missing {
   if (system.call(user("OpenClipboard"), "p>i", [0]) == 0) {
     return null
