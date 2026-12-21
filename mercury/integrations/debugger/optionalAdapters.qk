@@ -156,6 +156,34 @@ function assetsFor(pin: Pin, platform: string): Asset[] {
   return selected.length == 0 ? pin.assets.filter(a => a.platform == "any") : selected
 }
 
+let packDirectory: string | null = null
+
+door function packBin(): string uses files, shell {
+  const known = packDirectory
+  if (known != null) {
+    return known
+  }
+  const found = packBinOf(shell.program())
+  packDirectory = found
+  return found
+}
+
+function packBinOf(program: string): string uses files, shell {
+  const bin = paths.dirname(filesPath.style(), program)
+  if (files.system() != "windows") {
+    return bin
+  }
+  const roots = installLayout.resolveLayoutRoots()
+  if (!installPath.sameFile(program, installLayout.nativePath(roots), true) || installLayout.readCurrentVersion(roots) != product.MERCURY_VERSION) {
+    return bin
+  }
+  const digest = installLayout.digestAt(program)
+  if (digest == "" || digest != installLayout.digestAt(installLayout.commandPathOf(roots, product.MERCURY_VERSION))) {
+    return bin
+  }
+  return installLayout.versionDir(roots, product.MERCURY_VERSION)
+}
+
 function optionalAdapterPlan(key: string): OptionalAdapterPlan | null uses files, shell {
   const home = settings.home()
   if (home == null) {
@@ -182,7 +210,7 @@ function optionalAdapterPlan(key: string): OptionalAdapterPlan | null uses files
     const style = filesPath.style()
     const licenseFiles = key == "node" && platform.startsWith("linux-") ? pin.licenseFiles.concat(NODE_LIBRARY_LICENSES) : pin.licenseFiles
     const plan: OptionalAdapterPlan = { key, title: pin.title, version, licenseFiles, licenseText: pin.licenseText, home, platform, destination: paths.join(style, paths.join(style, paths.join(style, home, "vendor"), key), `${version}-${platform}`), entry, hosts: pin.hosts, bytes, sha256: digests.length == 1 ? digests[0] : hash.sha256Hex(digests.join("\n")), assets }
-    const bin = paths.dirname(style, shell.program())
+    const bin = packBin()
     const installed = paths.join(style, paths.join(style, paths.join(style, bin, "vendor"), key), paths.basename(style, plan.destination))
     const carried = { ...plan, destination: installed }
     return installedEntry(carried) != null || packsBeside(bin) ? carried : plan
@@ -800,7 +828,7 @@ function settledInstall(plan: OptionalAdapterPlan): string | null uses files, sh
 
 function stagedPacksDir(): string uses files, shell {
   const style = filesPath.style()
-  return paths.join(style, paths.dirname(style, shell.program()), "packs")
+  return paths.join(style, packBin(), "packs")
 }
 
 function beside(plan: OptionalAdapterPlan): Source uses files, shell {
