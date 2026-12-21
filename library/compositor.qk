@@ -72,7 +72,10 @@ door function drawable(text: string): string {
   return swapped ? out.join("") : text
 }
 
-function depth(): style.Depth uses shell {
+const CONSOLE_RGB_BUILD = 14931
+const CONSOLE_PALETTE_BUILD = 10586
+
+function depth(): style.Depth uses shell, files {
   const term = shell.env("TERM") ?? ""
   if (shell.env("NO_COLOR") != null || term == "dumb") {
     return "none"
@@ -81,7 +84,23 @@ function depth(): style.Depth uses shell {
   if (colorterm == "truecolor" || colorterm == "24bit") {
     return "rgb"
   }
+  if (files.system() == "windows") {
+    return consoleDepth(files.release())
+  }
   return term.endsWith("256color") ? "palette" : "basic"
+}
+
+function consoleDepth(release: string): style.Depth {
+  const parts = release.split(".")
+  if (parts.length < 3 || !digits(parts[0]) || !digits(parts[2])) {
+    return "basic"
+  }
+  const major = parseInt(parts[0])
+  const build = parseInt(parts[2])
+  if (major > 10 || (major == 10 && build >= CONSOLE_RGB_BUILD)) {
+    return "rgb"
+  }
+  return major == 10 && build >= CONSOLE_PALETTE_BUILD ? "palette" : "basic"
 }
 
 function spaces(count: int): string {

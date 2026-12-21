@@ -55,7 +55,7 @@ function showCard(depth: string): int uses files, clock, shell, screen, random, 
   let card: Card = { cursor: 0, open: "", offset: 0 }
   let reader = keys.start(1048576)
   let previous = compositor.start()
-  const depth = compositor.depth()
+  const depth = colorize.depth()
   while (true) {
     const columns = screen.columns()
     const rows = screen.rows()

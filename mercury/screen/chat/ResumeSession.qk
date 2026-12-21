@@ -183,7 +183,7 @@ function ResumeSession(initialQuery: string): string | null uses files, shell, s
   screen.write(compositor.enter() + keys.mouseOn() + paste.on())
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
   const now = clock.now()
-  const depth = compositor.depth()
+  const depth = colorize.depth()
   const cwd = processState.getOriginalCwd()
   let r: Resume = {
     browser: null,

@@ -26,7 +26,7 @@ function ocrReadiness(): healthReport.CheckResult uses files, shell {
 function terminalProfileRow(): healthReport.CheckResult uses files, shell, screen {
   const handback = terminalHandback.describeTerminalHandback()
   const p = terminalProfile.resolveTerminalProfile()
-  const depth = compositor.depth()
+  const depth = colorize.depth()
   const color = depth == "rgb" ? "truecolor" : depth == "palette" ? "256-color" : depth == "basic" ? "16-color" : "no-color"
   const missing = p.checks.filter(c => !c.ok)
   let lines = p.checks.map(c => `${c.ok ? "\u{283f}" : c.requirement == "required" ? "\u{2715}" : "\u{2824}"} ${c.label} (${c.requirement}) \u{2014} ${c.evidence}${c.ok ? "" : `${itemGap.GAP}${c.remediation}`}`)

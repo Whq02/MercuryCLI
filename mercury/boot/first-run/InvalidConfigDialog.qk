@@ -51,7 +51,7 @@ function body(failure: globalConfig.ConfigParseFailure, backupPath: string | nul
 function chooseInvalidConfig(failure: globalConfig.ConfigParseFailure, backupPath: string | null): string uses files, shell, screen, clock {
   const options = choices(backupPath)
   const opened = clock.now()
-  const depth = compositor.depth()
+  const depth = colorize.depth()
   let selected = 0
   let exitUntil = 0
   let reader = keys.start(1048576)

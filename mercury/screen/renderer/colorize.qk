@@ -20,6 +20,23 @@ function truecolorFingerprint(): string | null uses shell {
   return null
 }
 
+function terminalDepth(): style.Depth uses shell, files {
+  const found = compositor.depth()
+  return found != "none" && truecolorFingerprint() != null ? "rgb" : found
+}
+
+function depth(): style.Depth uses shell, files {
+  const own = terminalDepth()
+  if (own == "none") {
+    return own
+  }
+  const flag = flagRegistry.flagEnv("MERCURY_TRUECOLOR")
+  if (flag == "0") {
+    return own == "rgb" ? "palette" : own
+  }
+  return envUtils.isEnvTruthy(flag) && !(own == "basic" && shell.env("TERM") == "linux") ? "rgb" : own
+}
+
 function monochromeThemeActive(): bool {
   return themeTheme.isMonochromeTheme(useMercuryTokens.themeName())
 }

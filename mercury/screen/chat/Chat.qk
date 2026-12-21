@@ -642,7 +642,7 @@ function windowDefaults(): AppStateStore.AppState uses files, shell, screen, clo
   state.prFooter = globalConfig.getGlobalConfig().prStatusFooterEnabled != false
   state.backgroundKey = interruptKeys.backgroundKeyOn()
   state.advise = adviseWords()
-  state.depth = compositor.depth()
+  state.depth = colorize.depth()
   state.zone = localtime.load()
   state.user = TranscriptNameplate.operatorName()
   state.home = shell.env(state.system == "windows" ? "USERPROFILE" : "HOME") ?? ""

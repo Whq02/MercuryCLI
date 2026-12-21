@@ -520,7 +520,7 @@ function Onboarding(withTrust: bool, onboarding: bool): string uses files, shell
     }
   }
   const now = clock.now()
-  let b: Board = { steps, index: 0, themeSel: selected, trustSel: 0, familySel: 0, keyTail, keySelect: Select.start(keyOptions(), 5, "no", "no"), terminalSel: 1, terminalError: "", notesOpen: false, notesRow: -1, reader: keys.start(PASTE), previous: compositor.start(), fed: now, exitKey: "", exitUntil: 0, ending: "", depth: compositor.depth() }
+  let b: Board = { steps, index: 0, themeSel: selected, trustSel: 0, familySel: 0, keyTail, keySelect: Select.start(keyOptions(), 5, "no", "no"), terminalSel: 1, terminalError: "", notesOpen: false, notesRow: -1, reader: keys.start(PASTE), previous: compositor.start(), fed: now, exitKey: "", exitUntil: 0, ending: "", depth: colorize.depth() }
   paint(b)
   while (b.ending == "") {
     const at = clock.now()

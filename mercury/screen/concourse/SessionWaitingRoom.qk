@@ -178,7 +178,7 @@ function paint(mut r: Room, now: int) uses screen {
 function SessionWaitingRoom(dispatchId: string, title: string, project: string, system: string, newlineShift: bool, motion: motionGovernor.Motion): Left uses files, shell, screen, clock {
   const now = clock.now()
   const tokens = useMercuryTokens.tokens()
-  const depth = compositor.depth()
+  const depth = colorize.depth()
   let r: Room = {
     dispatchId,
     title,

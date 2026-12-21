@@ -490,7 +490,7 @@ function start(now: int, overChat: bool, ready: Home | null = null): Face uses f
     useMercuryTokens.loadTheme()
   }
   const tokens = useMercuryTokens.tokens()
-  const depth = compositor.depth()
+  const depth = colorize.depth()
   const cwd = processState.getOriginalCwd()
   const home = ready ?? readHome(cwd, processState.getSessionId(), now)
   const stripHint = surfaceRoute.stripKeyMapHintOf("boot-settings", surfaceRoute.presentStripStops(overChat), files.system())
