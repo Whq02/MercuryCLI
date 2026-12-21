@@ -1,13 +1,12 @@
 const SOURCE_FETCH_TIMEOUT_MS = 120000
 const STALE_AFTER_MS = 604800000
 const REMOTE = regex.compile("^https?://", "i")
-const PATHLIKE = regex.compile("^(\\.{1,2}[\\\\/]|/|~|[A-Za-z]:\\\\)", "")
-const FOLDERLIKE = regex.compile("^(\\.{1,2}([\\\\/]|$)|/|~|[A-Za-z]:\\\\)", "")
+const PATHLIKE = regex.compile("^(\\.{1,2}([\\\\/]|$)|/|~|[A-Za-z]:[\\\\/]|\\\\\\\\)", "")
 const GIT_URL = regex.compile("^(https?|ssh|git|file)://", "i")
 const SCP_URL = regex.compile("^[^@\\s/]+@[^:\\s]+:.+", "")
 const SHORT_NAME = regex.compile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "")
 const CREDENTIALS = regex.compile("(\\w+://)[^@\\s/]+@", "")
-const DRIVE = regex.compile("^[A-Za-z]:\\\\", "")
+const DRIVE = regex.compile("^[A-Za-z]:[\\\\/]", "")
 
 type SourceInput = { kind: "git" | "folder" | "archive" | "refused", where: string, ref: string | null, remote: bool, format: string, reason: string }
 
@@ -51,13 +50,23 @@ function absolute(path: string): string uses files, shell {
   return paths.join(style, filesCwd.getCwd(""), paths.expandHome(style, filesPath.homedir(), path))
 }
 
+function unquoted(text: string): string {
+  const last = text.length - 1
+  const edge = text.slice(0, 1)
+  return last > 0 && (edge == "\"" || edge == "'") && text.slice(last) == edge ? text.slice(1, last) : text
+}
+
+function namesPath(text: string): bool uses files, shell {
+  return regex.test(PATHLIKE, text) || folders.exists(absolute(text))
+}
+
 function classifySourceInput(raw: string): SourceInput uses files, shell {
-  const text = raw.trim()
+  const text = unquoted(raw.trim())
   if (text == "") {
     return refused("nothing typed \u{2014} a git URL, a folder or an archive")
   }
   const format = archiveFormat(text)
-  if (format != "" && (regex.test(REMOTE, text) || regex.test(PATHLIKE, text))) {
+  if (format != "" && (regex.test(REMOTE, text) || namesPath(text))) {
     const remote = regex.test(REMOTE, text)
     return { kind: "archive", where: remote ? text : absolute(text), ref: null, remote, format, reason: "" }
   }
@@ -72,7 +81,7 @@ function classifySourceInput(raw: string): SourceInput uses files, shell {
   if (regex.test(GIT_URL, url) || regex.test(SCP_URL, url)) {
     return { kind: "git", where: url, ref, remote: true, format: "", reason: "" }
   }
-  if (regex.test(FOLDERLIKE, text)) {
+  if (namesPath(text)) {
     return { kind: "folder", where: absolute(text), ref: null, remote: false, format: "", reason: "" }
   }
   if (regex.test(SHORT_NAME, text)) {
