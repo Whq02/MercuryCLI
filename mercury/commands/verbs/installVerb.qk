@@ -111,11 +111,14 @@ function installTransaction(roots: installLayout.LayoutRoots, command: string, p
       return commandConflict(roots, command, found.resolved)
     }
   }
+  const stagedShim = installLayout.stageShim(roots) catch (e: files.NotFound | files.Denied) {
+    return refusedInstall("command", `${roots.shimPath} could not be written`, `make sure you can write to ${roots.binDir}, then rerun the installer`)
+  }
   const changed = !installLayout.versionDirIntact(roots, version) || installLayout.digestAt(installLayout.commandPathOf(roots, version)) != digest
   if (changed) {
     progress("staging", version)
   }
-  const installed = installLayout.installPayload(roots, changed ? program : "", version, digest, signing, force, progress, null)
+  const installed = installLayout.installPayload(roots, changed ? program : "", version, digest, signing, force, progress, null, stagedShim)
   if (installed.state == "failed") {
     const cmd = `${product.binaryName()} install`
     if (installed.stage == "staged-smoke") {
@@ -135,10 +138,7 @@ function installTransaction(roots: installLayout.LayoutRoots, command: string, p
   installLayout.recordCommand(roots, command) catch (e: files.NotFound | files.Denied) {
     return refusedInstall("command", `${e.path} could not be written`, `rerun \`${product.binaryName()} install\``)
   }
-  const shim = installLayout.settleShim(roots, force)
-  if (shim.state == "refused-foreign") {
-    return refusedInstall("command", shim.note, "the stable command was not written")
-  }
+  const shim: installLayout.ShimOutcome = { state: stagedShim == "" ? "unchanged" : "written", path: roots.shimPath, note: "" }
   const pruned = installLayout.pruneSupersededVersions(roots, program)
   const path = installPath.ensureBinDirOnPath(roots, force)
   progress("complete", changed ? version : `${version} (already present \u{2014} no bytes changed)`)
