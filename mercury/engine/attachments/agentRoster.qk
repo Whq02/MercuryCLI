@@ -1,7 +1,9 @@
 const OWED_NOTICE_QUEUED = "its completion notice is already queued and arrives on the next turn \u{2014} collect it there, never re-derive its result"
 const OWED_NOTICE_PENDING = "its completion reaches you as a task notification \u{2014} never re-spawn it"
 
-type AgentRosterRow = { taskId: string, taskType: string, name: string, address: string | null, status: string, wait: string | null, description: string, owed: string | null, error: string | null, outputFilePath: string }
+const ASK_HEAD_CHARS = 200
+
+type AgentRosterRow = { taskId: string, taskType: string, name: string, address: string | null, status: string, wait: string | null, description: string, owed: string | null, error: string | null, outputFilePath: string, asks: string[] }
 
 function queuedNoticeTaskIds(notices: string[]): string[] {
   let ids: string[] = []
@@ -47,12 +49,13 @@ function rowFor(row: connectorTypes.WorkRowV1, queued: string[], waiting: Map<st
     const posts = waiting.get(row.id) ?? 0
     return {
       taskId: row.id, taskType: "local_agent", name: row.name, address: name != "" ? name : row.id, status: crewFacts.crewStateLabel(facts), wait: crewFacts.crewWaitLine(facts), description: row.description ?? row.name,
-      owed: owedLine([owedNotice, posts > 0 ? `${numerals.plural(posts, "message")} queued for its next tool round` : null, parked]), error: row.error ?? null, outputFilePath
+      owed: owedLine([owedNotice, posts > 0 ? `${numerals.plural(posts, "message")} queued for its next tool round` : null, parked]), error: row.error ?? null, outputFilePath,
+      asks: boardStore.unansweredAsks(row.id).map(event => `waits for your answer to its question ${event.eventId}: "${strings.clipWithEllipsis(event.post.text, ASK_HEAD_CHARS)}"`)
     }
   }
   return {
     taskId: row.id, taskType: row.kind == "shell" ? "local_bash" : "monitor_mcp", name: row.name, address: null, status: row.status == "killed" ? "stopped" : row.status, wait: null, description: row.description ?? row.name,
-    owed: owedLine([owedNotice, parked]), error: row.error ?? null, outputFilePath
+    owed: owedLine([owedNotice, parked]), error: row.error ?? null, outputFilePath, asks: []
   }
 }
 
@@ -84,7 +87,7 @@ function getAgentRosterRows(excludeAgentId: string, queued: string[]): AgentRost
 function rosterLine(row: AgentRosterRow): string {
   const address = row.address == null ? `reach it: TaskStop by its id` : row.status == "running" ? `reach it: a CrewBoard post that names "${row.address}"` : `resume it: ResumeCrewmate to "${row.address}"`
   let fields: string[] = [`${row.taskType} "${row.name}" [${row.taskId}]: ${row.status}`]
-  for (const field of [row.wait ?? "", row.description != "" && row.description != row.name ? `asked: ${row.description}` : "", row.error != null && row.error != "" ? `error: ${row.error}` : "", row.owed != null && row.owed != "" ? `owed: ${row.owed}` : "", address, row.outputFilePath != "" ? `output: ${row.outputFilePath}` : ""]) {
+  for (const field of [row.wait ?? "", row.description != "" && row.description != row.name ? `asked: ${row.description}` : "", row.error != null && row.error != "" ? `error: ${row.error}` : "", row.owed != null && row.owed != "" ? `owed: ${row.owed}` : "", ...row.asks, address, row.outputFilePath != "" ? `output: ${row.outputFilePath}` : ""]) {
     if (field != "") {
       fields.push(field)
     }
@@ -105,7 +108,7 @@ function rosterText(rows: AgentRosterRow[]): string {
     "Agents in flight at the context turnover \u{2014} every agent this session is running or owes a result from, one line each (kind \"name\" [id]: status \u{b7} what it was asked \u{b7} what is owed \u{b7} how to reach it \u{b7} output file):",
     `${rows.length} agent${rows.length == 1 ? "" : "s"}: ${counted.join(" \u{b7} ")}`,
     ...rows.map(row => rosterLine(row)),
-    "A running agent is never re-spawned \u{2014} its completion reaches you as a task notification on its own. A result that is owed is collected from that notification or from the output file, never re-derived. A CrewBoard post that names a running crewmate reaches it and ResumeCrewmate gives any one a new turn, by the id or name shown; a task's output is read from the output file shown with Read; TaskStop stops one."
+    "A running agent is never re-spawned \u{2014} its completion reaches you as a task notification on its own. A result that is owed is collected from that notification or from the output file, never re-derived. A CrewBoard post that names a running crewmate reaches it and ResumeCrewmate gives any one a new turn, by the id or name shown; a task's output is read from the output file shown with Read; TaskStop stops one. To answer a question, make a CrewBoard post with its event ID as replyTo."
   ].join("\n")
 }
 
