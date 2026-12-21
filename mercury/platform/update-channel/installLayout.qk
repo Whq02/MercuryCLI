@@ -415,7 +415,7 @@ function publish(roots: LayoutRoots, version: string, payload: Promotion | null,
     held = e.path
     note = pointerHeldWords(e.path)
   } catch (e: files.NotFound | files.Denied) {
-    note = stage == "command" ? `${roots.shimPath} could not be replaced` : `${e.path} could not be written`
+    note = stage == "command" ? `${roots.shimPath} could not be replaced` : prompts.adapterNotWritten(e.path, e.kind == "Denied" ? e.code : "")
   }
   let recovery: string[] = []
   if (native != null && (nativeInstalled || folders.exists(native.backup))) {
@@ -505,7 +505,7 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
     }
     return publish(roots, version, payload, native, progress, stagedShim)
   } catch (e: files.NotFound | files.Denied) {
-    return stopped("staging", `${e.path} could not be written`)
+    return stopped("staging", prompts.adapterNotWritten(e.path, e.kind == "Denied" ? e.code : ""))
   } finally {
     if (payload != null) {
       discard(payload.staging)
