@@ -201,6 +201,8 @@ function digestOf(words: string): string {
 
 const PICTURE_NOT_KEPT = "a picture of this message is no longer kept on this computer, so the message was not delivered"
 
+const RECORD_GONE = "its record is gone \u{2014} nothing to revive it from; /clear starts a new session"
+
 function stagedOf(content: json.Value[] | null): stagedImages.StagedImageBlock[] {
   let blocks: stagedImages.StagedImageBlock[] = []
   for (const block of content ?? []) {
@@ -414,6 +416,10 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
       reviveRefusal = rev.detail != "" ? rev.detail : rev.reason != "" ? rev.reason : "the revive was refused"
       revivePermanent = rev.reason == "transcript-lost"
     }
+  }
+  if (living == null && operatorSpoke) {
+    reviveRefusal = RECORD_GONE
+    revivePermanent = true
   }
   const reached = living
   if (reached == null || (!liveOnEntry && !workerIdentity.workerPidAlive(reached))) {
