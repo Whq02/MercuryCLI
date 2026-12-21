@@ -555,7 +555,12 @@ function climb(runtime: string, host: schema.Target, quick: string): int uses fi
     const checked = shell.run(host.system == "windows" ? "seed\\build.cmd check" : "sh seed/build check", { env: shell.environ() })
     if (checked.code != 0) {
       const stop = checked.stderr.split("\n")[0]
-      const source = files.read(stop.split(":")[0]) catch {
+      const named = stop.split(":")[0]
+      if (!named.endsWith(".qk")) {
+        screen.error(checked.stderr)
+        return checked.code
+      }
+      const source = files.read(named) catch {
         screen.error(checked.stderr)
         return checked.code
       }
