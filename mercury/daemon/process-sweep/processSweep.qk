@@ -248,13 +248,10 @@ function processSweepIdentityKey(kind: ProcessSweepKind, pid: int, startToken: s
   return `${kind}:${pid}:${startToken ?? ""}`
 }
 
-function psEnvironment(): Map<string, string> uses shell {
+function psEnvironment(): Map<string, string> {
   let env: Map<string, string> = new Map()
   env.set("LC_ALL", "C")
-  const zone = shell.env("TZ")
-  if (zone != null) {
-    env.set("TZ", zone)
-  }
+  env.set("TZ", "UTC")
   return env
 }
 

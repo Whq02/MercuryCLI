@@ -143,5 +143,5 @@ function holderProcessAlive(holder: LeaseHolder): bool uses files, shell, clock 
     return true
   }
   const live = startTokenOf(holder.pid)
-  return live == null || live == recorded
+  return live == null || processSweep.tokenBinding(recorded, live) == "bound"
 }

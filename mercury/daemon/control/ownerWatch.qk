@@ -21,7 +21,9 @@ function getProcessStartToken(pid: int): string | null uses shell {
   if (probed.code != 0) {
     return ""
   }
-  return probed.stdout.trim()
+  const clock = probed.stdout.trim()
+  const at = processSweep.parseProcessStartToken(clock, localtime.utc())
+  return at == null ? clock : dates.iso(at)
 }
 
 function getProcessStartInstant(pid: int): string | null uses shell {

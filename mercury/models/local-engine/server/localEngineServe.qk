@@ -1018,7 +1018,7 @@ function settleStaleChild(stale: ChildRecord): string uses files, shell {
   if (live == null) {
     return "unread"
   }
-  if (live != stale.token) {
+  if (processSweep.tokenBinding(stale.token, live) != "bound") {
     return "gone"
   }
   if (!isLlamaServer(stale.pid)) {

@@ -121,7 +121,7 @@ function readRawClassified(path: string): RawRead uses files {
   }
 }
 
-function holderAlive(holder: PidLockHolder, polarity: LivenessPolarity, liveToken: string | null): bool uses shell {
+function holderAlive(holder: PidLockHolder, polarity: LivenessPolarity, liveToken: string | null): bool uses files, shell {
   if (holder.pid <= 1) {
     return polarity == "assume-alive"
   }
@@ -132,7 +132,7 @@ function holderAlive(holder: PidLockHolder, polarity: LivenessPolarity, liveToke
     if (liveToken == "") {
       return false
     }
-    if (liveToken != null && liveToken != holder.procStart) {
+    if (liveToken != null && processSweep.tokenBinding(holder.procStart, liveToken) != "bound") {
       return false
     }
   }

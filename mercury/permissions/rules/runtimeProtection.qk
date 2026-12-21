@@ -228,7 +228,7 @@ function protectedPids(): int[] uses files, shell {
   if (state != null && state.pid > 0 && ownerWatch.isProcessAlive(state.pid)) {
     const recorded = state.startToken ?? ""
     const token = recorded == "" ? null : ownerWatch.getProcessStartToken(state.pid)
-    if (recorded == "" || token == null || token == recorded) {
+    if (recorded == "" || token == null || processSweep.tokenBinding(recorded, token) == "bound") {
       pids.push(state.pid)
     }
   }

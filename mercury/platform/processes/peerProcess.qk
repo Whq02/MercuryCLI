@@ -42,18 +42,11 @@ const BSD_INFO_START_SECONDS = 120
 door function darwinStartToken(pid: int): string | null uses shell fails system.Missing {
   const library = system.open("/usr/lib/libSystem.B.dylib")
   const pidInfo = system.find(library, "proc_pidinfo")
-  const asLocal = system.find(library, "ctime_r")
-  const info = system.memory(BSD_INFO_BYTES + 26)
+  const info = system.memory(BSD_INFO_BYTES)
   const got = system.call(pidInfo, "ppppp>i", [pid, PROC_PIDTBSDINFO, 0, info, BSD_INFO_BYTES])
-  let token: string | null = null
-  if (got == BSD_INFO_BYTES && system.word(info + BSD_INFO_PID, 4) == pid && system.word(info + BSD_INFO_START_SECONDS, 8) > 0) {
-    const text = info + BSD_INFO_BYTES
-    if (system.call(asLocal, "pp>p", [info + BSD_INFO_START_SECONDS, text]) == text && system.word(text + 24, 1) == 10) {
-      token = system.read(text, 24)
-    }
-  }
+  const seconds = got == BSD_INFO_BYTES && system.word(info + BSD_INFO_PID, 4) == pid ? system.word(info + BSD_INFO_START_SECONDS, 8) : 0
   system.release(info)
-  return token
+  return seconds > 0 ? dates.iso(seconds * 1000) : null
 }
 
 door function darwinArguments(pids: int[]): Map<int, string[]> uses shell fails system.Missing {

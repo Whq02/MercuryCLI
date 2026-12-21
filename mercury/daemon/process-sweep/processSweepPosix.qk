@@ -7,9 +7,8 @@ function unreadTable(error: string): processSweep.ProcessSweepTable {
   return { observations: [], complete: false, error }
 }
 
-function parsePosixProcessTable(text: string): processSweep.ProcessSweepTable uses files, shell {
+function parsePosixProcessTable(text: string): processSweep.ProcessSweepTable {
   let observations: processSweep.ProcessSweepObservation[] = []
-  const zone = localtime.load()
   for (const line of text.split("\n")) {
     if (line.trim() == "") {
       continue
@@ -18,12 +17,13 @@ function parsePosixProcessTable(text: string): processSweep.ProcessSweepTable us
     if (m == null) {
       return { observations, complete: false, error: "the process table contained an unreadable row" }
     }
-    const token = (regex.group(m, line, 6) ?? "").trim()
+    const clock = (regex.group(m, line, 6) ?? "").trim()
+    const startedAtMs = processSweep.parseProcessStartToken(clock, localtime.utc())
     const tty = regex.group(m, line, 4) ?? ""
     const terminal = tty == "??" || tty == "?" || tty == "-" ? null : tty
     observations.push({
-      process: { pid: parseInt(regex.group(m, line, 1) ?? "") ?? 0, ppid: parseInt(regex.group(m, line, 2) ?? "") ?? 0, exe: "", args: line.slice(m.end).split(" ").filter(part => part != ""), startedAtMs: processSweep.parseProcessStartToken(token, zone) ?? 0, user: regex.group(m, line, 3) ?? "", terminal },
-      startToken: token,
+      process: { pid: parseInt(regex.group(m, line, 1) ?? "") ?? 0, ppid: parseInt(regex.group(m, line, 2) ?? "") ?? 0, exe: "", args: line.slice(m.end).split(" ").filter(part => part != ""), startedAtMs: startedAtMs ?? 0, user: regex.group(m, line, 3) ?? "", terminal },
+      startToken: startedAtMs == null ? clock : dates.iso(startedAtMs),
       state: regex.group(m, line, 5) ?? "",
       terminalAlive: terminal == null ? false : null,
     })
