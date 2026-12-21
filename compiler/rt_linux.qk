@@ -99,33 +99,37 @@ function usage(h: block, pid: handle): int {
   const two = rt_text.join(h, folder, literal("/stat"))
   const status = pid < 1 ? 0 : pseudo(h, one)
   const stat = status == 0 ? 0 : pseudo(h, two)
-  const boot = stat == 0 ? 0 : pseudo(h, literal("/proc/stat"))
   rt_heap.free(h, number)
   rt_heap.free(h, folder)
   rt_heap.free(h, one)
   rt_heap.free(h, two)
   let packed = 0
-  if (boot != 0) {
-    let at = stat + layout.TEXT + load(stat + layout.LENGTH)
-    while (at > stat + layout.TEXT && load8(at - 1) != 41) {
-      at -= 1
-    }
+  if (stat != 0) {
     const resident = labelled(status, literal("VmRSS:"), 0)
     const peak = labelled(status, literal("VmHWM:"), 0)
     packed = rt_text.make(h, 32)
     store(packed + layout.TEXT, resident < 0 ? 0 : resident * 1024)
     store(packed + layout.TEXT + 8, resident < 0 ? 0 : resident * 1024)
     store(packed + layout.TEXT + 16, peak < 0 ? 0 : peak * 1024)
-    store(packed + layout.TEXT + 24, labelled(boot, literal("btime"), 0) * 1000 + numbered(at, stat + layout.TEXT + load(stat + layout.LENGTH), 20) * 10)
-    rt_heap.free(h, boot)
-  }
-  if (stat != 0) {
+    store(packed + layout.TEXT + 24, now(h) - running(h) / 1000000 + ticks(stat) * 10)
     rt_heap.free(h, stat)
   }
   if (status != 0) {
     rt_heap.free(h, status)
   }
   return packed
+}
+
+function named(stat: text): block {
+  let at = stat + layout.TEXT + load(stat + layout.LENGTH)
+  while (at > stat + layout.TEXT && load8(at - 1) != 41) {
+    at -= 1
+  }
+  return at
+}
+
+function ticks(stat: text): int {
+  return numbered(named(stat), stat + layout.TEXT + load(stat + layout.LENGTH), 20)
 }
 
 function pseudo(h: block, path: text): int {
@@ -141,6 +145,10 @@ function pseudo(h: block, path: text): int {
     size += got > 0 ? got : 0
   }
   close(fd)
+  if (size == 0) {
+    rt_heap.free(h, text)
+    return 0
+  }
   store(text + layout.LENGTH, size)
   return text
 }
