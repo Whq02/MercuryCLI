@@ -1,0 +1,63 @@
+const LOOK_MS = 50
+
+let begun = 0
+let works: Map<int, int> = new Map()
+let listening: Map<int, int> = new Map()
+
+door function started<T, D, F>(work: () => T uses D fails F): int uses D {
+  begun += 1
+  const id = begun
+  const token = jobs.kept(spawn worked(work, id))
+  works.set(token, id)
+  return token
+}
+
+function worked<T, D, F>(work: () => T uses D fails F, id: int): T uses D fails F {
+  const got = catch work()
+  over(id)
+  if (got.ok) {
+    return got.value
+  }
+  fail got.failure
+}
+
+door function over(id: int) {
+  const ticket = listening.get(id) ?? 0
+  listening.delete(id)
+  jobs.wake(ticket)
+}
+
+door function listen(token: int): int {
+  const id = works.get(token) ?? 0
+  if (jobs.ended(token)) {
+    works.delete(token)
+    listening.delete(id)
+    return 0
+  }
+  const ticket = jobs.signal()
+  listening.set(id, ticket)
+  return ticket
+}
+
+door function cut(token: int) {
+  listening.delete(works.get(token) ?? 0)
+  works.delete(token)
+  jobs.cancel(token)
+}
+
+function settled(token: int, end: clock.Mark, stopped: () => bool): "ended" | "late" | "stopped" uses clock {
+  while (true) {
+    const halted = stopped()
+    const left = end - clock.mark()
+    const ticket = listen(token)
+    if (ticket == 0) {
+      return "ended"
+    }
+    if (halted || left <= 0) {
+      cut(token)
+      return halted ? "stopped" : "late"
+    }
+    clock.wait(ticket, min(left, LOOK_MS))
+  }
+  return "ended"
+}
