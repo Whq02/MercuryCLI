@@ -89,6 +89,16 @@ function removeSeat(file: string) uses files {
   files.remove(file) catch { }
 }
 
+function moveSeat(from: string, to: string) uses files {
+  if (processState.isSessionPersistenceDisabled()) {
+    heldRecords.replace(to, heldRecords.textOf(from))
+    heldRecords.drop(from)
+    return
+  }
+  files.sync(from) catch { }
+  files.rename(from, to) catch { }
+}
+
 function seatHeld(file: string): bool {
   return processState.isSessionPersistenceDisabled() && heldRecords.heldOf(file) != null
 }

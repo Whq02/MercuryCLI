@@ -264,6 +264,22 @@ function blank(name: string) uses files {
   crewmateTranscriptReader.removeSeat(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
 }
 
+function retire(name: string, successor: string) uses files, shell, random {
+  const prior = agentNamed(name)
+  const record = attached()
+  if (prior == null || prior.id == successor || record == "") {
+    return
+  }
+  const kept = crewmateTranscriptReader.crewmateTranscriptFileIn(record, prior.id)
+  crewmateTranscriptReader.moveSeat(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name), kept)
+  const path = diskOutput.getTaskOutputPath(prior.id)
+  const output = catch files.lstat(path)
+  if (output.ok && output.value.kind == "link") {
+    files.remove(path) catch { }
+    files.symlink(kept, path) catch { }
+  }
+}
+
 function shelfOf(record: string, name: string): string {
   return `${crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)}.turns`
 }
