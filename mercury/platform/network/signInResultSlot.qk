@@ -33,7 +33,7 @@ type Verdict =
 
 type RefusalAnswer = { stillWaiting: bool, reasonDetail: string | null, nextStep: signInPage.SignInNextStep | null }
 
-type Slot = { options: Options, pages: Map<string, signInPage.SignInPageResponse>, owed: string[], last: string, ended: bool, shut: bool, lingerUntil: int }
+type Slot = { options: Options, pages: Map<string, signInPage.SignInPageResponse>, owed: string[], last: string, ended: bool, shut: bool, lingerUntil: clock.Awake | null }
 
 type Asked =
   | { kind: "served" }
@@ -41,7 +41,7 @@ type Asked =
   | { kind: "refused", fd: int, word: string, query: requestUrl.Pairs }
 
 function open(options: Options): Slot {
-  return { options, pages: new Map(), owed: [], last: "", ended: false, shut: false, lingerUntil: -1 }
+  return { options, pages: new Map(), owed: [], last: "", ended: false, shut: false, lingerUntil: null }
 }
 
 function road(s: Slot, outcome: signInPage.SignInOutcome): signInPage.SignInPageInput {
@@ -110,7 +110,7 @@ function redirect(mut s: Slot, fd: int, input: signInPage.SignInPageInput, termi
   }
   s.owed.push(path)
   if (lingers) {
-    s.lingerUntil = clock.now() + LINGER_MS
+    s.lingerUntil = clock.awake() + LINGER_MS
   }
   let headers: [string, string][] = [["Location", path]]
   for (const [name, value] of signInPage.signInSharedHeaders()) {
@@ -314,7 +314,8 @@ function release(mut s: Slot) {
 
 function lingered(mut s: Slot, fd: int) uses network, clock, random {
   while (!s.shut) {
-    const left = s.lingerUntil - clock.now()
+    const until = s.lingerUntil
+    const left = until == null ? 0 : until - clock.awake()
     if (left <= 0) {
       s.owed = []
       shutWhenDelivered(s)
