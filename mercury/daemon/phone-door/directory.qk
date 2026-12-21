@@ -26,6 +26,8 @@ let floorAt = 0
 let sent: Map<string, Listed> = new Map()
 let seenAsks: string[] = []
 let lastLook = 0
+let asksWatched: Map<string, int> = new Map()
+let asksUnwatched = false
 
 door function started(floor: int, through: int, now: int) {
   running = true
@@ -41,10 +43,15 @@ door function started(floor: int, through: int, now: int) {
   seenAsks = []
 }
 
-door function stop() {
+door function stop() uses files {
   running = false
   attendedNow = false
   soonAt = 0
+  for (const watch of asksWatched.values()) {
+    files.unwatch(watch)
+  }
+  asksWatched = new Map()
+  asksUnwatched = false
 }
 
 door function frame(): json.Value {
@@ -120,11 +127,52 @@ door function due(now: int): bool {
     lastLook = now
     return true
   }
-  if (attendedNow && now - lastLook >= LOOKS_ANYWAY_EVERY_MS) {
+  if ((attendedNow || asksUnwatched) && now - lastLook >= LOOKS_ANYWAY_EVERY_MS) {
     lastLook = now
     return true
   }
   return false
+}
+
+door function keepWatches(family: Profile[]) uses files, shell, clock, random, screen {
+  let gone: string[] = []
+  for (const [dir, watch] of asksWatched) {
+    if (!family.some(profile => profile.daemonDir == dir)) {
+      files.unwatch(watch)
+      gone.push(dir)
+    }
+  }
+  for (const dir of gone) {
+    asksWatched.delete(dir)
+  }
+  asksUnwatched = false
+  for (const profile of family) {
+    if (!asksWatched.has(profile.daemonDir)) {
+      const watch = asksWatchOf(profile)
+      if (watch == null) {
+        asksUnwatched = true
+      } else {
+        asksWatched.set(profile.daemonDir, watch)
+      }
+    }
+  }
+}
+
+door function heardAsks() uses files {
+  let lost: string[] = []
+  for (const [dir, watch] of asksWatched) {
+    const heard = files.changes(watch, 0) catch {
+      lost.push(dir)
+      continue
+    }
+    if (heard.length > 0 && running && soonAt == 0) {
+      soonAt = 1
+    }
+  }
+  for (const dir of lost) {
+    asksWatched.delete(dir)
+    asksUnwatched = true
+  }
 }
 
 door function sentNow(): Map<string, Listed> {
@@ -276,6 +324,17 @@ function facedRecords(profile: Profile, previous: json.Value): [concourseRecord.
     return faced(listedOf(kept))
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     return seen
+  }
+}
+
+function asksWatchOf(profile: Profile): int | null uses files, shell, clock, random, screen {
+  const folder = seatProjections.sessionAsksDir(profile.daemonDir)
+  if (profile.own ? !daemonHome.ensureDirInDaemonHome("the phone’s door", folder) : !folders.exists(folder)) {
+    return null
+  }
+  return files.watch(folder, false) catch {
+    debugLog.logForDebugging(`[phone-door] ${folder} could not be watched, so a new ask there is seen only at the next look`, "warn")
+    return null
   }
 }
 
@@ -469,7 +528,9 @@ function settle(now: int) uses files, shell, screen, network, clock, random, sec
   const path = record.joined(record.joined(door.folderOf(), "chat"), "faces.json")
   const previous = profiles.storedJson(path)
   let faces: Map<string, json.Value> = new Map()
-  for (const profile of served()) {
+  const family = served()
+  keepWatches(family)
+  for (const profile of family) {
     const group = listedChats(profile, previous)
     for (const chat of group) {
       if (!profile.own) faces.set(chat.chat, jsonvalue.text(chat.face))
@@ -520,6 +581,7 @@ function look(now: int) uses files, shell, screen, network, clock, random, secre
 }
 
 function beat(now: int) uses files, shell, screen, network, clock, random, secrets {
+  heardAsks()
   if (due(now)) {
     look(now)
   }
