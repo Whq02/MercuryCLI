@@ -24,7 +24,10 @@ type ReadRecord = { record: RepositoryConsent | null, unreadable: bool }
 
 type Approval = { at: string, text: string | null }
 
+type Standing = { place: Place, path: string, text: string | null, applied: string | null }
+
 let toldPending: Map<string, string> = new Map()
+let withheld: Map<string, string> = new Map()
 growing(records, records[].paths) with consentedRepositories let records: Map<string, RepositoryConsent> = new Map()
 let unwritten: string[] = []
 let notes: string[] = []
@@ -60,6 +63,26 @@ door function note(line: string) {
 
 door function told(): Map<string, string> {
   return toldPending
+}
+
+door function withholds(key: string, applied: string | null) {
+  if (applied == null) {
+    withheld.delete(key)
+  } else {
+    withheld.set(key, applied)
+  }
+}
+
+door function tookUp(applied: Map<string, string>): bool {
+  let took = false
+  for (const key of Object.keys(withheld)) {
+    if (applied.get(key) == withheld.get(key)) {
+      continue
+    }
+    withheld.delete(key)
+    took = took || applied.has(key)
+  }
+  return took
 }
 
 door function toldAgain(gone: Map<string, string>, pending: ConsentChange[]): ConsentChange[] {
@@ -535,12 +558,18 @@ function recordOf(place: Place): RepositoryConsent uses files, shell {
   return heldRecord(recordPath(place.repository)) ?? sealed
 }
 
+function standingKey(place: Place): string {
+  return `${place.repository.key}\n${place.at}`
+}
+
 function consentedText(path: string, text: string | null): string | null uses files, shell {
   const place = placeOf(path, "held")
   if (place == null) {
     return text
   }
-  return appliedAt(place, text)
+  const applied = appliedAt(place, text)
+  withholds(standingKey(place), applied == text ? null : digestOf(applied))
+  return applied
 }
 
 function appliedAt(place: Place, text: string | null): string | null uses files, shell {
@@ -675,8 +704,8 @@ door function prepareProjectConsent() uses files, shell, clock, random, screen {
   jobs.kept(spawn prepareOpeningRecords(processState.getOriginalCwd()))
 }
 
-function pendingProjectChanges(cwd: string): ConsentChange[] uses files, shell {
-  let changes: ConsentChange[] = []
+function standingSettings(cwd: string): Standing[] uses files, shell {
+  let standing: Standing[] = []
   let previous: Place | null = null
   for (const path of readPlaces(cwd)) {
     const place = placeWithSibling(path, "held", previous)
@@ -685,13 +714,24 @@ function pendingProjectChanges(cwd: string): ConsentChange[] uses files, shell {
       continue
     }
     const text = readText(path)
-    const applied = appliedAt(place, text)
-    if (applied == text) {
+    standing.push({ place, path, text, applied: appliedAt(place, text) })
+  }
+  return standing
+}
+
+function pendingOf(standing: Standing[]): ConsentChange[] uses files {
+  let changes: ConsentChange[] = []
+  for (const held of standing) {
+    if (held.applied == held.text) {
       continue
     }
-    changes.push({ file: place.file, path, digest: digestOf(text), rows: changeRows(place.file, paths.dirname(style(), paths.dirname(style(), path)), applied, text) })
+    changes.push({ file: held.place.file, path: held.path, digest: digestOf(held.text), rows: changeRows(held.place.file, paths.dirname(style(), paths.dirname(style(), held.path)), held.applied, held.text) })
   }
   return changes
+}
+
+function pendingProjectChanges(cwd: string): ConsentChange[] uses files, shell {
+  return pendingOf(standingSettings(cwd))
 }
 
 function lastProjectApproval(cwd: string): int | null uses files, shell {
@@ -733,24 +773,25 @@ function approveProjectChanges(changes: ConsentChange[]): ConsentChange[] uses f
 }
 
 function projectChangeNotices(headless: bool): Notices uses files, shell, clock, random, screen {
-  const pending = pendingProjectChanges(processState.getOriginalCwd())
+  const standing = standingSettings(processState.getOriginalCwd())
+  const pending = pendingOf(standing)
   let now: Map<string, string> = new Map()
   for (const change of pending) {
     now.set(change.path, change.digest)
   }
   const held = told()
   let gone: Map<string, string> = new Map()
-  let approved = false
   for (const path of Object.keys(held)) {
     const digest = held.get(path) ?? ""
-    if (now.get(path) == digest) {
-      continue
-    }
-    gone.set(path, digest)
-    if (digestOf(readText(path)) == digest) {
-      approved = true
+    if (now.get(path) != digest) {
+      gone.set(path, digest)
     }
   }
+  let applied: Map<string, string> = new Map()
+  for (const settled of standing) {
+    applied.set(standingKey(settled.place), digestOf(settled.applied))
+  }
+  const approved = tookUp(applied)
   const fresh = toldAgain(gone, pending)
   flushProjectConsent()
   let lines: string[] = []
