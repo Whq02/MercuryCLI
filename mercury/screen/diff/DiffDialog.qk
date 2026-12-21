@@ -215,9 +215,12 @@ function composed(model: Model, buffer: input.Input, key: keys.Key, geometry: se
   return { open: true, order: "" }
 }
 
-function nextFinding(mut next: Model, now: Seen) uses files, shell {
+function nextFinding(mut next: Model, review: Review | null, from: int) {
+  if (review == null) {
+    return
+  }
   let commented: int[] = []
-  for (const [hunk, list] of reviewOf(now).marks.byHunk) {
+  for (const [hunk, list] of review.marks.byHunk) {
     if (list.length > 0) {
       commented.push(hunk)
     }
@@ -229,7 +232,7 @@ function nextFinding(mut next: Model, now: Seen) uses files, shell {
   const sorted = commented.sort((a, b) => a - b)
   let target = 0
   for (let i = sorted.length - 1; i >= 0; i -= 1) {
-    if (sorted[i] > now.hunkIndex) {
+    if (sorted[i] > from) {
       target = i
     }
   }
@@ -239,6 +242,9 @@ function nextFinding(mut next: Model, now: Seen) uses files, shell {
 }
 
 function press(key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry): Pressed uses files, shell {
+  const asked = kept()
+  const asking = asked != null && asked.composer == null && actionFor(key) == "diff:nextFinding" ? seen(asked) : null
+  const review = asking == null ? null : reviewOf(asking)
   const model = kept()
   if (model == null) {
     return { open: false, order: "" }
@@ -320,7 +326,7 @@ function press(key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry): Pr
         next.composer = input.create(history.create(0))
       }
     case "diff:nextFinding":
-      nextFinding(next, now)
+      nextFinding(next, asking != null && diffSources.sourceKey(asking.source) == diffSources.sourceKey(now.source) && asking.selectedIndex == now.selectedIndex ? review : null, now.hunkIndex)
     case "diff:resolveComments":
       order = `${ORDER}resolve`
     case "diff:sendComments":
@@ -341,12 +347,16 @@ function press(key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry): Pr
 }
 
 function obey(order: string) uses files, shell, screen, clock, random {
+  const asked = kept()
+  if (asked == null) {
+    return
+  }
+  const now = seen(asked)
+  const note = order == "comment" ? commented(asked, now) : order == "resolve" ? resolved(now) : order == "send" || order == "sendAll" ? sent(now, order == "send") : worked(asked, now, order)
   const model = kept()
   if (model == null) {
     return
   }
-  const now = seen(model)
-  const note = order == "comment" ? commented(model, now) : order == "resolve" ? resolved(now) : order == "send" || order == "sendAll" ? sent(now, order == "send") : worked(model, now, order)
   keep({ ...model, comment: "", note })
 }
 
