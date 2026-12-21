@@ -1082,13 +1082,14 @@ function metering(mine: int): int uses files, screen, shell, network, clock, ran
     const due = reason != null || model != shown || clock.now() >= nextRead
     if (due || moved) {
       const why: anthropicUsageState.Reason = reason ?? "open"
-      let refreshed = due && providerUsage.refreshProviderUsage(model, why)
+      const opened = reason != null || model != shown
+      let refreshed = due && (opened || routeLaw.declaredRouteOf(model) != "anthropic") && providerUsage.refreshProviderUsage(model, why)
       if (due && why == "open" && model == shown) {
         for (const family of others) {
           if (chat.meterModel(mine) != model) {
             break
           }
-          refreshed = providerUsage.refreshFamilyUsage(family, model, "open") || refreshed
+          if (family != "anthropic") refreshed = providerUsage.refreshFamilyUsage(family, model, "open") || refreshed
         }
       }
       if (chat.meterModel(mine) == model) {

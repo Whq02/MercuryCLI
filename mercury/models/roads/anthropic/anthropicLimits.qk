@@ -305,15 +305,15 @@ door function anthropicLimitedWindow(): providerUsage.UsageLimited | null {
   return { resetsAtMs: held.resetsAtMs ?? held.observedAtMs + DEFAULT_WINDOW_TTL_SECONDS * 1000, claim, windowName }
 }
 
-door function foldUtilizationFromEndpoint(text: string, observedAtMs: int): bool {
+type EndpointReading = { windows: Map<string, RawWindow>, extra: AnthropicExtraUsageRecord, omitted: string[] }
+
+function endpointReading(text: string, observedAtMs: int): EndpointReading | null {
   const u = wirecore.parse(text)
   if (u == null || u.kind != "map") {
-    return false
-  }
-  if (endpointExtraUsage != null && observedAtMs <= endpointExtraUsage.observedAtMs) {
-    return false
+    return null
   }
   let next: Map<string, RawWindow> = new Map()
+  let omitted: string[] = []
   const scoped = scopedWeeklyPools(wirecore.at(u, "limits"))
   for (const claim of WINDOW_CLAIMS) {
     let window = normalizeEndpointWindow(wirecore.at(u, claim))
@@ -323,25 +323,28 @@ door function foldUtilizationFromEndpoint(text: string, observedAtMs: int): bool
     if (window != null) {
       next.set(claim, { ...window, source: "endpoint", observedAtMs })
     } else if (!unstated(wirecore.at(u, claim))) {
-      return false
+      return null
+    } else if (wirecore.at(u, claim) == null) {
+      omitted.push(claim)
     }
   }
-  const merged = mergeUsageWindows(rawUtilization, windowsAtMs, next, observedAtMs)
+  const extra = decodeAnthropicExtraUsage(u, observedAtMs)
+  if (!extra.stated) omitted.push("overage")
+  return { windows: next, extra, omitted }
+}
+
+door function foldUtilizationFromEndpoint(reading: EndpointReading) {
+  const observedAtMs = reading.extra.observedAtMs
+  if (endpointExtraUsage != null && observedAtMs <= endpointExtraUsage.observedAtMs) return
+  const merged = mergeUsageWindows(rawUtilization, windowsAtMs, reading.windows, observedAtMs)
   if (merged.moved) {
     rawUtilization = merged.windows
     windowsAtMs = max(windowsAtMs, observedAtMs)
   }
-  const extra = decodeAnthropicExtraUsage(u, observedAtMs)
-  endpointExtraUsage = extra
-  for (const claim of WINDOW_CLAIMS) {
-    if (!next.has(claim) && wirecore.at(u, claim) == null) {
-      localOmissions.set(claim, observedAtMs)
-    }
+  endpointExtraUsage = reading.extra
+  for (const claim of reading.omitted) {
+    localOmissions.set(claim, observedAtMs)
   }
-  if (!extra.stated) {
-    localOmissions.set("overage", observedAtMs)
-  }
-  return true
 }
 
 door function anthropicWarningWithdrawn(claim: string | null, observedAtMs: int | null): bool {
