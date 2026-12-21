@@ -183,6 +183,33 @@ function olderSpellingStore(projects: string, identity: StoreDirectoryIdentity, 
   return chosen == "" ? null : paths.join(gitRoot.style(), projects, chosen)
 }
 
+const FOLDER_FILE = "folder.json"
+
+function folderOf(store: string): string | null uses files {
+  const text = files.read(paths.join(gitRoot.style(), store, FOLDER_FILE)) catch {
+    return cardDir(store)
+  }
+  const mark = json.parse(text) catch {
+    return cardDir(store)
+  }
+  const dir = wirecore.text(mark, "dir")
+  return dir == "" ? cardDir(store) : dir
+}
+
+function storeIsOf(store: string, identity: StoreDirectoryIdentity, claims: bool): bool uses files {
+  const recorded = folderOf(store)
+  if (recorded == null && claims) {
+    files.writeNew(paths.join(gitRoot.style(), store, FOLDER_FILE), json.stringify({ schema: 1, dir: identity.canonical }) + "\n") catch {
+      files.Exists => return storeIsOf(store, identity, false)
+      _ => return true
+    }
+  }
+  if (recorded == null || recorded == identity.canonical) {
+    return true
+  }
+  return directoryIdentity.directoryIdentity(recorded).key == directoryIdentity.directoryIdentity(identity.canonical).key
+}
+
 function resolveProjectStore(projects: string, identity: StoreDirectoryIdentity, candidate: string, rules: StoreSpellingRules): string uses files {
   const own = paths.join(gitRoot.style(), projects, candidate)
   if (!identity.exists || gitRoot.kindOf(projects, candidate) == "folder") {
