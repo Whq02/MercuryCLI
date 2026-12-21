@@ -426,7 +426,7 @@ function restore(mut t: schema.Tree, data: string, start: int) {
     const id = kind == tokenkind.STRING || kind >= tokenkind.HEAD ? lexer.store(t, word) : lexer.intern(t, word)
     lexer.push(t, kind, id, start + at)
   }
-  lexer.push(t, tokenkind.EOF, 0, start + r.at)
+  lexer.ends(t, start + r.at)
 }
 
 function runtime(t: schema.Tree): string {

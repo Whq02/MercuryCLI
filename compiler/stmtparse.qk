@@ -517,7 +517,7 @@ function handlers(mut t: schema.Tree, mut found: int[], valued: bool) {
     syntax.take(t)
     while (t.error == "" && !syntax.sees(t, lex.RC)) {
       const start = t.cursor
-      const initial = syntax.text(t).charCodeAt(0)
+      const initial = syntax.kind(t) == tokenkind.ID ? syntax.text(t).charCodeAt(0) : 0
       const typed = initial >= 65 && initial <= 90 || (t.tokens[start + 1] & 16777215) == lex.DOT
       let types: int[] = []
       let name = ""
