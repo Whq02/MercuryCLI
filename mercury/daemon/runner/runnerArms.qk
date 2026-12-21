@@ -13,6 +13,15 @@ function initialize(params: json.Value): json.Value uses files, shell, screen, n
     fail refusal
   }
   runnerMethods.checkProtocol(params.protocol)
+  const schema = params.schema
+  if (schema != null) {
+    const compiled = jsonSchemaEngine.compileJsonSchema(jsonvalue.map(schema))
+    if (!compiled.ok) {
+      const refusal = inputDoor.schemaRefused("initialize", `not a JSON schema \u{2014} ${compiled.error}`)
+      fail refusal
+    }
+    runnerPorts.answersWith(jsonvalue.map(schema))
+  }
   runnerPorts.capable(params.capabilities)
   const checkpoints = params.file_checkpoints
   if (checkpoints != null) {
