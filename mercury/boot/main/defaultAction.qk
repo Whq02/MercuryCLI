@@ -210,7 +210,7 @@ function session(prompt: string | null, named: bool, resumed: string, opts: Map<
   const mode = commandLine.text(opts, "mode")
   const posture = permissionDoor.toolPermissionContext()
   bootBirthFacts.setBootBirthFacts({
-    ...bootBirthFacts.bootBirthFacts(), title: title == "" ? null : title, model: named ? processState.getEngineModelOverride() : null, effort: commandLine.text(opts, "effort"), permissionMode: posture.mode,
+    ...bootBirthFacts.bootBirthFacts(), title: title == "" ? null : title, model: named ? processState.getEngineModelOverride() : null, effort: effortLadder.requestedLevel(commandLine.text(opts, "effort") ?? ""), permissionMode: posture.mode,
     permissionModeTyped: mode != null && permissionMode.permissionModeFromString(mode) == posture.mode, bypassConsent: posture.isBypassPermissionsModeAvailable, runnerArgv: runnerArgv.runnerArgvFromBoot(debugLog.givenArgs())
   })
   let chosen = resumed

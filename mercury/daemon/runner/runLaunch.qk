@@ -5,7 +5,7 @@ function booted(given: Map<string, string[]>, chosen: Chosen | null): int uses f
   const sovereign = commandLine.on(given, "sovereign") && !switchedOff
   budgetGuard.armedBy(given, clock.now())
   const asked = commandLine.text(given, "model") ?? engineModel.getEngineModel()
-  const effortWord = commandLine.text(given, "effort") ?? effortCommand.session()
+  const effortWord = effortLadder.requestedLevel(commandLine.text(given, "effort") ?? "") ?? effortCommand.session()
   let selector = chosen == null ? asked : chosen.selector
   let target: route.Target | null = chosen == null ? null : chosen.target
   if (chosen == null) {
