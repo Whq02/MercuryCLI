@@ -7,12 +7,13 @@ function stoppedLine(): string {
 }
 
 function TrustDialog(inner: int, room: int, selected: int, tone: int, folder: string, grantRoot: string, exitNotice: string): string[] uses files {
-  const long = trustCard(inner, 0, selected, tone, folder, grantRoot, exitNotice)
-  if (long.length <= room) {
-    return long
+  for (let tight = 0; tight < 4; tight += 1) {
+    const card = trustCard(inner, tight, selected, tone, folder, grantRoot, exitNotice)
+    if (card.length <= room) {
+      return card
+    }
   }
-  const short = trustCard(inner, 1, selected, tone, folder, grantRoot, exitNotice)
-  return short.length <= room ? short : trustCard(inner, 2, selected, tone, folder, grantRoot, exitNotice)
+  return trustCard(inner, 4, selected, tone, folder, grantRoot, exitNotice)
 }
 
 function trustCard(inner: int, tight: int, selected: int, tone: int, folder: string, grantRoot: string, exitNotice: string): string[] uses files {
@@ -21,7 +22,7 @@ function trustCard(inner: int, tight: int, selected: int, tone: int, folder: str
   const body = width - 6
   const gap: string[] = tight < 2 ? [""] : []
   let content: string[] = [color.bold("Trust this folder?", tone), ...gap]
-  for (const line of wrap.lines(folder, body)) {
+  for (const line of tight < 3 ? wrap.lines(folder, body) : [truncate.truncatePathMiddle(folder, body)]) {
     content.push(style.paint(line, { ...style.plain(), bold: true }))
   }
   content = [...content, ...gap]
@@ -31,7 +32,9 @@ function trustCard(inner: int, tight: int, selected: int, tone: int, folder: str
     }
     content.push("")
   }
-  content.push("Mercury reads, edits and runs files here.")
+  if (tight < 3) {
+    content.push("Mercury reads, edits and runs files here.")
+  }
   if (tight == 0 && grantRoot != configProjectConfig.normalizePathForConfigKey(folder)) {
     content.push("")
     for (const line of wrap.lines(`This folder is inside a repository \u{2014} trusting it covers the whole repository at ${grantRoot}, including its other folders and worktrees.`, body)) {
@@ -47,6 +50,9 @@ function trustCard(inner: int, tight: int, selected: int, tone: int, folder: str
   if (exitNotice != "") {
     content = [...content, ...gap]
     content.push(ThemedText.dimColor(exitNotice))
+  }
+  if (tight == 4) {
+    return content
   }
   let boxed = [color.paint(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`, tone)]
   for (const line of content) {

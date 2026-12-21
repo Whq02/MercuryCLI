@@ -165,7 +165,7 @@ function nextKeys(mut reader: keys.Reader): keys.Key[] | null uses screen {
 function keyApprovalCard(tail: string): bool uses files, shell, screen, clock {
   let select = Select.start(Onboarding.keyOptions(), 5, "no", "no")
   let reader = keys.start(1048576)
-  let previous = paintCard(Onboarding.apiKeyCard(select, tail, screen.columns(), screen.columns()), compositor.start())
+  let previous = paintCard(Onboarding.apiKeyCard(select, tail, screen.columns(), screen.columns(), screen.rows()), compositor.start())
   while (true) {
     const found = nextKeys(reader)
     if (found != null && instanceStopContinue.suspended(found, enterSetup())) {
@@ -182,7 +182,7 @@ function keyApprovalCard(tail: string): bool uses files, shell, screen, clock {
         return true
       }
     }
-    previous = paintCard(Onboarding.apiKeyCard(select, tail, screen.columns(), screen.columns()), previous)
+    previous = paintCard(Onboarding.apiKeyCard(select, tail, screen.columns(), screen.columns(), screen.rows()), previous)
   }
   return true
 }
