@@ -164,6 +164,12 @@ function compactAgent(agentId: string): string uses files, shell, network, clock
   return reply.outcome == "refused" ? reply.detail ?? "no reason given" : ""
 }
 
+function tuneAgent(key: string, agentId: string, value: string): string uses files, shell, network, clock {
+  const id = focusedSessionId()
+  const reply = id == "" ? noSessionConnector.controlRefused() : daemonVerbs.agentVerb(id, sessionVerbs.daemonAction(key), agentId, value)
+  return reply.outcome == "refused" ? reply.detail ?? "no reason given" : wirecore.text(wirecore.parse(reply.detail ?? ""), "words")
+}
+
 function stopAgent(agentId: string, note: string | null): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
   const id = focusedSessionId()
   return id == "" ? noSessionConnector.controlRefused() : daemonConnector.stopAgent(id, agentId, note)

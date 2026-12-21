@@ -93,35 +93,54 @@ function crewmatePickerSeat(state: AppStateStore.AppState): CrewmatePickerSeat |
   }
 }
 
-function setModel(seat: string, id: string): string uses shell, secrets, files {
-  const kept = crew.current(seat)
+function shownName(seat: string): string {
+  const agent = crew.agentNamed(crew.addressed(seat))
+  return agent == null || agent.description == "" ? seat : agent.description
+}
+
+function setModel(seat: string, id: string): string uses files, shell, screen, network, clock, random, secrets {
+  if (focusedConnector.hasFocusedSession()) {
+    return focusedConnector.tuneAgent("setAgentModel", seat, id)
+  }
+  const name = crew.addressed(seat)
+  const shown = shownName(seat)
+  const kept = crew.current(name)
   if (kept == null) {
-    return crewmateWords.crewmateCommandUnreachableWords(seat, "model")
+    return crewmateWords.crewmateCommandUnreachableWords(shown, "model")
+  }
+  const matched = modelNameRoad.matchReachableModelName(id, "ask")
+  if (matched != null && (matched.kind == "none" || matched.kind == "ambiguous")) {
+    return modelNameRoad.modelNameHeadlessRefusal(matched, "/model")
   }
   try {
-    const on = callModelRouter.open(id, kept.wanted)
+    const on = callModelRouter.open(matched != null && (matched.kind == "exact" || matched.kind == "match") ? matched.id : id, kept.wanted)
     const label = engineModel.renderModelName(on.selector)
     if (on.selector == kept.on.selector) {
-      return crewmateWords.crewmateModelCurrentWords(seat, label, null)
+      return crewmateWords.crewmateModelCurrentWords(shown, label, null)
     }
-    crew.switched(seat, on, kept.wanted)
-    return crewmateWords.crewmateModelSwitchWords(seat, label, crew.busy(seat))
+    crew.switched(name, on, kept.wanted)
+    return crewmateWords.crewmateModelSwitchWords(shown, label, crew.busy(name))
   } catch (e: callModelRouter.Refused) {
-    return e.kind == "model" ? `/model for ${seat} failed \u{2014} '${id.trim()}' names no model` : `/model for ${seat} failed \u{2014} ${callModelRouter.words(e)}`
+    return `/model for ${shown} failed \u{2014} ${callModelRouter.words(e)}`
   }
 }
 
 function setEffort(seat: string, args: string): string uses files, shell, network, screen, clock, random, secrets {
-  const kept = crew.current(seat)
+  if (focusedConnector.hasFocusedSession()) {
+    return focusedConnector.tuneAgent("setAgentEffort", seat, args)
+  }
+  const name = crew.addressed(seat)
+  const shown = shownName(seat)
+  const kept = crew.current(name)
   if (kept == null) {
-    return crewmateWords.crewmateCommandUnreachableWords(seat, "effort")
+    return crewmateWords.crewmateCommandUnreachableWords(shown, "effort")
   }
   const token = args.trim().toLowerCase()
-  const running = crew.busy(seat)
+  const running = crew.busy(name)
   try {
     if (token == "auto" || token == "unset") {
-      crew.switched(seat, callModelRouter.open(kept.on.selector, ""), "")
-      return crewmateWords.crewmateEffortClearedWords(seat, running)
+      crew.switched(name, callModelRouter.open(kept.on.selector, ""), "")
+      return crewmateWords.crewmateEffortClearedWords(shown, running)
     }
     if (effortCommand.selected(args, kept.on.target) == null) {
       effortCommand.levelsForSelection(kept.on.target)
@@ -132,11 +151,11 @@ function setEffort(seat: string, args: string): string uses files, shell, networ
     }
     const selectable = modelEffort.selectableEffortLevels(kept.on.target)
     if (level != "max" && !selectable.includes(level)) {
-      return crewmateWords.crewmateEffortRefusedWords(seat, level, engineModel.renderModelName(kept.on.selector), selectable)
+      return crewmateWords.crewmateEffortRefusedWords(shown, level, engineModel.renderModelName(kept.on.selector), selectable)
     }
-    crew.switched(seat, callModelRouter.open(kept.on.selector, level), level)
-    return crewmateWords.crewmateEffortSwitchWords(seat, level, running)
+    crew.switched(name, callModelRouter.open(kept.on.selector, level), level)
+    return crewmateWords.crewmateEffortSwitchWords(shown, level, running)
   } catch (e: callModelRouter.Refused) {
-    return `/effort for ${seat} failed \u{2014} ${callModelRouter.words(e)}`
+    return `/effort for ${shown} failed \u{2014} ${callModelRouter.words(e)}`
   }
 }

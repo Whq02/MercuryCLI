@@ -48,6 +48,8 @@ const SESSION_VERBS: SessionVerbRow[] = [
   { key: "stopAgent", connector: "stopAgent", daemon: { op: "sessionControl", action: "stop-agent", bornAt: 8, caller: "operator" }, runner: { name: "agent/stop", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, detailJson: true },
   { key: "resumeAgent", connector: "resumeAgent", daemon: { op: "sessionControl", action: "resume-agent", bornAt: 8, caller: "operator" }, runner: { name: "agent/resume", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, detailJson: true },
   { key: "compactAgent", connector: "compactAgent", daemon: { op: "sessionControl", action: "compact-agent", bornAt: 22, caller: "operator" }, runner: { name: "agent/compact", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, detailJson: true },
+  { key: "setAgentModel", connector: "setAgentModel", daemon: { op: "sessionControl", action: "set-agent-model", bornAt: 24, caller: "operator" }, runner: { name: "agent/set_model", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, detailJson: true },
+  { key: "setAgentEffort", connector: "setAgentEffort", daemon: { op: "sessionControl", action: "set-agent-effort", bornAt: 24, caller: "operator" }, runner: { name: "agent/set_effort", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, detailJson: true },
   { key: "backgroundShell", connector: "backgroundShell", daemon: { op: "sessionControl", action: "background-shell", bornAt: 11, caller: "operator" }, runner: { name: "shell/background", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, detailJson: true, carrier: "empty-detail" },
   { key: "sendNow", connector: "sendNow", daemon: { op: "sessionControl", action: "send-now", bornAt: 18, caller: "operator" }, runner: { name: "session/send_now", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, detailJson: true, carrier: "empty-detail" },
   { key: "scheduleEdit", runner: { name: "schedule/edit", from: "runner", kind: "request", scope: "none", deadlineMs: 10000 }, codec: "scheduleEdit" },
@@ -136,7 +138,7 @@ function daemonAction(key: string): string {
 }
 
 function agentVerbKey(action: string): string {
-  for (const key of ["stopAgent", "resumeAgent", "compactAgent"]) {
+  for (const key of ["stopAgent", "resumeAgent", "compactAgent", "setAgentModel", "setAgentEffort"]) {
     if (daemonAction(key) == action) {
       return key
     }
