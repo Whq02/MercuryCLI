@@ -22,8 +22,8 @@ function modelFailure(target: route.Target, fault: dialog.Fault, typed: string):
   return project.outcomeError(message, vocabulary.errorClassOf(typed), detail)
 }
 
-function reportFailure(current: crew.Crew, message: string, error: json.Value, showOnScreen: bool = false) uses screen {
-  if (current.name != crew.LEAD || (!runnerPorts.recordFailure(error) && (showOnScreen || !chat.screened()))) {
+function reportFailure(current: crew.Crew, message: string, error: json.Value) uses screen {
+  if (current.name != crew.LEAD || (!runnerPorts.recordFailure(error) && !chat.screened())) {
     crew.failed(current, message)
   }
 }

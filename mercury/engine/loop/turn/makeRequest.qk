@@ -149,6 +149,17 @@ function notice(seat: string, text: string, at: int) uses screen {
   }
 }
 
+function unattended(): bool uses shell {
+  return !chat.screened() && flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1"
+}
+
+function refused(mut request: dialog.Request, session: chat.Session, text: string, error: json.Value): Decision uses files, screen, clock {
+  turnSettle.reportFailure(session.crew, text, error)
+  request.history.push({ role: "assistant", parts: [dialog.text(text)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true, error: "invalid_request" })
+  crew.spoken(session.crew, request.history)
+  return "end"
+}
+
 function gauge(seat: string, model: string, s: autoFoldWindow.Seated, count: int) uses shell {
   if (seat == "") {
     chat.gauged(TokenWarning.TokenWarning(count, model, s, windowHold.workingWindow(seat, s, count).foldLine, foldWarningSuppression.getSnapshot()))
@@ -215,7 +226,7 @@ function landed(mut request: dialog.Request, mut session: chat.Session, result: 
 function makeRequest(target: route.Target, mut request: dialog.Request, mut session: chat.Session): Decision uses files, shell, screen, network, clock, random, secrets {
   const seat = request.seat ?? ""
   const now = clock.now()
-  const nonInteractive = !chat.screened()
+  const nonInteractive = unattended()
   transcriptMessages.ensureRows(request.history)
   const split = overflowRecovery.splitCarriedOperatorTail(request.history)
   const pending = session.fold.pending
@@ -279,8 +290,7 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
       const detail = pending?.detail
       const error = forced.source == "provider" && detail != null ? project.contextOverflow(detail) : project.outcomeError(text, "context_limit")
       pausedByFold(seat, request.model, asked.refused, now)
-      turnSettle.reportFailure(session.crew, text, error, true)
-      return "end"
+      return refused(request, session, text, error)
     }
   }
   if (forced == null && asked.paused && refusal != null) {
@@ -297,13 +307,10 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
   const count = result != null ? result.truePostFoldTokenCount : max(0, (asked.measuredRawTokenCount ?? messageContextFill.messageContextFill(request.history).tokens) - freed)
   const working = windowHold.workingWindow(seat, seated, count)
   const fit = target.family == "local" ? localCallModel.localPromptFitBeforeBlock(request) : null
-  const refused = fit?.refusal
-  if (refused != null) {
-    const text = `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${refused}`
-    turnSettle.reportFailure(session.crew, text, project.outcomeError(text, "context_limit"))
-    request.history.push({ role: "assistant", parts: [dialog.text(text)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true, error: "invalid_request" })
-    crew.spoken(session.crew, request.history)
-    return "end"
+  const unfit = fit?.refusal
+  if (unfit != null) {
+    const text = `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${unfit}`
+    return refused(request, session, text, project.outcomeError(text, "context_limit"))
   }
   const headFoldFailed = (asked.consecutiveFailures ?? 0) > (prior == null ? 0 : prior.consecutiveFailures ?? 0)
   if (autoFoldWindow.calculateTokenWarningState(count, seated, null, { kind: "line", tokens: working.foldLine }).level != "blocked") {
@@ -344,8 +351,7 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
   }
   const text = overflowRecovery.overflowRefusalText(signal, decision.why, decision.detail, nonInteractive, seated)
   pausedByFold(seat, request.model, asked.refused, now)
-  turnSettle.reportFailure(session.crew, text, project.outcomeError(text, "context_limit"), true)
-  return "end"
+  return refused(request, session, text, project.outcomeError(text, "context_limit"))
 }
 
 function pausedByFold(seat: string, model: string, refused: dialog.Fault | null, now: int) uses files, shell {
@@ -355,7 +361,7 @@ function pausedByFold(seat: string, model: string, refused: dialog.Fault | null,
   crewmateLifecycle.remember(seat, crewmatePause.pauseOf(refused, model, now))
 }
 
-function overflowed(target: route.Target, request: dialog.Request, mut session: chat.Session, fault: dialog.Fault): Decision uses files, shell, screen, clock {
+function overflowed(target: route.Target, mut request: dialog.Request, mut session: chat.Session, fault: dialog.Fault): Decision uses files, shell, screen, clock {
   const seat = request.seat ?? ""
   const found = overflowSignal.providerFault(target.family, fault, null)
   if (found == null) {
@@ -373,9 +379,8 @@ function overflowed(target: route.Target, request: dialog.Request, mut session: 
     session.fold.pending = { signal, rung: decision.rung, detail }
     return "again"
   }
-  const text = overflowRecovery.overflowRefusalText(signal, decision.why, decision.detail, !chat.screened(), seated)
-  turnSettle.reportFailure(session.crew, text, project.contextOverflow(detail), true)
-  return "end"
+  const text = overflowRecovery.overflowRefusalText(signal, decision.why, decision.detail, unattended(), seated)
+  return refused(request, session, text, project.contextOverflow(detail))
 }
 
 function afterTools(mut session: chat.Session) {
