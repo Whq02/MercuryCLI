@@ -162,7 +162,7 @@ function oneTurn(name: string, input: crew.SeatTurn, opening: dialog.Part[]): in
   request.history = first.history
   let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "", fold: makeRequest.unrecorded() }
   const initial = input.kind == "wake" ? attachmentDrain.noticeParts(input.notices, clock.now()) : input.from == "mercury" ? attachmentDrain.noticeParts([systemNotice.reminder(input.text)], clock.now()) : [dialog.text(input.text)]
-  let opened: dialog.Turn = { role: "user", parts: initial.concat(crew.openingNotices(name).map(notice => dialog.text(notice))).concat(opening), at: clock.now() }
+  let opened: dialog.Turn = { role: "user", parts: initial.concat(attachmentDrain.noticeParts(crew.openingNotices(name).map(notice => systemNotice.reminder(notice)), clock.now())).concat(opening), at: clock.now() }
   if (input.kind == "message" && input.from == "main") {
     opened.origin = operatorTurns.mainOrigin()
   }
