@@ -74,7 +74,7 @@ function resultBlock(part: dialog.Part): json.Value {
   const references = part.references ?? []
   const blocks = part.blocks ?? []
   if (blocks.length > 0 && references.length == 0) {
-    block.set("content", entryCodec.list(blocks.map(each => each.kind == "text" ? textBlock(each.text) : imageBlock(each.media, each.data))))
+    block.set("content", entryCodec.list(blocks.map(each => each.kind == "text" ? textBlock(each.text, each.modelText) : imageBlock(each.media, each.data))))
   } else if (images.length > 0 || references.length > 0) {
     let content: json.Value[] = []
     if (part.text != "") {
@@ -549,7 +549,7 @@ function orderedBlocks(items: json.Value[]): dialog.Block[] {
     }
     const kind = rowGraph.str(b.get("type"))
     if (kind == "text") {
-      out.push({ kind: "text", text: rowGraph.str(b.get("text")) })
+      out.push({ kind: "text", text: rowGraph.str(b.get("text")), modelText: entryCodec.string(b.get("modelText")) })
     } else if (kind == "image") {
       const source = entryCodec.object(b.get("source")) ?? new Map()
       out.push({ kind: "image", media: rowGraph.str(source.get("media_type")), data: rowGraph.str(source.get("data")) })
