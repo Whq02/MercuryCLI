@@ -1688,30 +1688,14 @@ function openNew(h: block, path: block, bits: number): int {
   if ((bits & 0x3f) == 0 && guard == 0) {
     return -13
   }
-  const fd = name == 0 ? -2 : moved(syscall(CREATE_WIDE_FILE, name, 0x40000000, 0, guard, 1, 0x80))
-  if (guard != 0) {
-    rt_heap.free(h, guard)
-  }
+  const attributes = guard == 0 ? 0 : rt_winstore.attributes(h, guard)
+  const fd = name == 0 ? -2 : moved(syscall(CREATE_WIDE_FILE, name, 0x40000000, 0, attributes, 1, 0x80))
   return fd == -80 || fd == -183 ? -17 : fd
 }
 
 function owned(h: block): int {
-  const cell = rt_heap.alloc(h, 232)
-  if ((syscall(QUERY_TOKEN, -4, 1, cell + 128, 96, cell + 224, 0) & 0xffffffff) != 0) {
-    return rt_heap.freed(h, cell, 0)
-  }
-  const sid = load(cell + 128)
-  const size = 8 + 4 * load8(sid + 1)
-  store(cell, 24)
-  store(cell + 8, cell + 24)
-  store(cell + 16, 0)
-  store(cell + 24, 0x90040001)
-  store(cell + 32, 0)
-  store(cell + 40, 20 | 2 << 32 | (16 + size) << 48)
-  store(cell + 48, 1 | (8 + size) << 48)
-  store(cell + 56, 0x1f01ff)
-  rt_bytes.copy(cell + 60, sid, size)
-  return cell
+  const owner = rt_winstore.user(h)
+  return owner == 0 ? 0 : rt_winstore.descriptor(h, owner, 0)
 }
 
 function fresh(h: block): int {
@@ -1776,14 +1760,14 @@ function permission(h: block, path: block): int {
 }
 
 function alone(h: block, name: int) {
-  const fd = moved(syscall(CREATE_WIDE_FILE, name, 0x40000, 7, 0, 3, 0x80))
+  const both = moved(syscall(CREATE_WIDE_FILE, name, 0xc0000, 7, 0, 3, 0x80))
+  const fd = both < 0 ? moved(syscall(CREATE_WIDE_FILE, name, 0x40000, 7, 0, 3, 0x80)) : both
   if (fd < 0) {
     return
   }
   const guard = rt_ospath.listless(h, fd) ? 0 : owned(h)
-  if (guard != 0) {
-    syscall(rt_ospath.WRITE_ACL, fd, 4, guard + 24, 0, 0, 0)
-    rt_heap.free(h, guard)
+  if (guard != 0 && (both < 0 || (syscall(rt_ospath.WRITE_ACL, fd, 5, guard, 0, 0, 0) & 0xffffffff) >= 0x80000000)) {
+    syscall(rt_ospath.WRITE_ACL, fd, 4, guard, 0, 0, 0)
   }
   close(fd)
 }
