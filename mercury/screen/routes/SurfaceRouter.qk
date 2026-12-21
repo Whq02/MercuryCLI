@@ -118,6 +118,7 @@ function overChat(route: string, now: int): bool uses files, shell, screen, netw
   }
   useFinishMarks.marked("", now)
   chat.hold(true)
+  const starting = bornSession.firstBirthPending()
   const landing = SurfaceRouter(start)
   if (landing.kind == "quit") {
     chat.hold(false)
@@ -130,7 +131,8 @@ function overChat(route: string, now: int): bool uses files, shell, screen, netw
       if (landing.dir != "" && landing.dir != processState.getOriginalCwd()) {
         harnessGround.applyHarnessGround(landing.dir)
       }
-      hopInto(landing.record)
+      const started = starting && !bornSession.firstBirthPending() && landing.record == daemonConnector.recordPathOf(focusedConnector.focusedSessionId())
+      hopInto(landing.record, started ? "bind" : "switch")
     },
     "new" => {
       bornSession.startBirth(bornSession.newHere(), true)
