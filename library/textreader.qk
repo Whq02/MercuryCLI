@@ -52,7 +52,7 @@ function languages(timeoutMs: int = 5000): string[] uses files, shell fails Fail
   return out.stdout.trim().split("\n")
 }
 
-function recognise(bytes: string, page: int, timeoutMs: int = 0): string uses files, shell fails Failed {
+function recognise(bytes: string, page: int, timeoutMs: int): string uses files, shell fails Failed {
   const args = page > 0 ? [helper(), "page", `${page}`] : [helper()]
   const failure = files.system() == "windows" ? "Windows text recognition failed" : "Vision text recognition failed"
   const child = shell.start(args, { env: shell.environ() }) catch {
@@ -60,7 +60,7 @@ function recognise(bytes: string, page: int, timeoutMs: int = 0): string uses fi
   }
   try {
     shell.write(child, bytes)
-    const done = timeoutMs > 0 ? shell.wait(child, timeoutMs) : shell.wait(child)
+    const done = shell.wait(child, timeoutMs)
     if (done.code != 0) {
       fail Failed { reason: done.stderr.trim() != "" ? done.stderr.trim() : failure }
     }
