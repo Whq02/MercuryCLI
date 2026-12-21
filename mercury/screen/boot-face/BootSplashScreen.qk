@@ -184,8 +184,9 @@ function paint(mut f: Face, now: int) uses screen, files, shell {
   if (picker == null) {
     PopupGutter.rest()
   } else {
+    const sized = pickerGeometry()
+    const drawn = DefaultPicker.drawn({ ...picker, slot: { rows: sized.rows, columns, width: sized.width } }, useMercuryTokens.tokens())
     const placed = pickerGeometry()
-    const drawn = DefaultPicker.drawn({ ...picker, slot: { rows: placed.rows, columns, width: placed.width } }, useMercuryTokens.tokens())
     lines = PopupGutter.PopupGutter(lines, drawn.rows, placed)
     f.pickerAt = PopupGutter.shown(drawn.rows, placed)
   }
