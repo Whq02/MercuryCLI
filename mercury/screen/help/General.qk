@@ -7,12 +7,12 @@ function General(columns: int, facts: useComposerState.Facts): string[] {
     rows.push(line)
   }
   rows.push("")
-  for (const line of wrap.lines(itemGap.join(["! shell", "/ commands", "@ files", "? keys", facts.newline, "esc esc clears"]), room)) {
+  for (const line of itemGap.rows(["! shell", "/ commands", "@ files", "? keys", facts.newline, "esc esc clears"], room)) {
     rows.push(line)
   }
   if (facts.deck) {
     rows.push("")
-    for (const line of wrap.lines(itemGap.join(["deck", ...DECK_CHIPS]), room)) {
+    for (const line of itemGap.rows(["deck", ...DECK_CHIPS], room)) {
       rows.push(line)
     }
   }
