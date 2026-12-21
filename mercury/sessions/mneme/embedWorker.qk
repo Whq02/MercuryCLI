@@ -1,15 +1,23 @@
 failure EmbedFailed { note: string }
 
 const IDLE_MS = 300000
+const GPU_IDLE_MS = 10000
 
 type Loaded = { path: string, model: ggufBert.Model }
 type Response = { dimension: int, rows: float[][] }
 
 let current: Loaded | null = null
 let deadline = 0
+let gpuDeadline = 0
 
 door function expire(): int uses clock, shell {
-  const wait = deadline - clock.now()
+  const now = clock.now()
+  const held = current
+  if (held != null && gpuDeadline > 0 && now >= gpuDeadline) {
+    bertCompute.rest(held.model)
+    gpuDeadline = 0
+  }
+  const wait = deadline - now
   if (wait > 0) {
     return wait
   }
@@ -24,7 +32,7 @@ door function expire(): int uses clock, shell {
 function retire() uses clock, shell {
   let delay = IDLE_MS
   while (delay > 0) {
-    clock.sleep(delay)
+    clock.sleep(min(delay, GPU_IDLE_MS))
     delay = expire()
   }
 }
@@ -34,6 +42,7 @@ door function encode(path: string, texts: string[], query: bool): Response uses 
   if (previous != null && previous.path == path) {
     const rows = bertEncoder.encode(previous.model, texts, query)
     deadline = clock.now() + IDLE_MS
+    gpuDeadline = clock.now() + GPU_IDLE_MS
     return { dimension: previous.model.meta.dim, rows }
   }
   const model = ggufBert.open(path) catch (e: ggufBert.Malformed) {
@@ -47,5 +56,6 @@ door function encode(path: string, texts: string[], query: bool): Response uses 
   current = { path, model }
   const rows = bertEncoder.encode(model, texts, query)
   deadline = clock.now() + IDLE_MS
+  gpuDeadline = clock.now() + GPU_IDLE_MS
   return { dimension: model.meta.dim, rows }
 }
