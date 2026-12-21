@@ -39,7 +39,7 @@ done
 quick=$d/quick
 from=$d/quick.src
 if [ ! -x "$quick" ] || [ ! -d "$from" ]; then
-    home=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+    home=$( { [ -e .git ] && git worktree list --porcelain 2>/dev/null; } | sed -n '1s/^worktree //p')
     if [ -n "$home" ] && [ -x "$home/$d/quick" ] && [ -d "$home/$d/quick.src" ]; then
         quick=$home/$d/quick
         from=$home/$d/quick.src
