@@ -54,15 +54,20 @@ function missionCardView(sessionId: string): connectorTypes.MissionCardFactV1 | 
   return outcome == null ? view : { ...view, outcome }
 }
 
-function persistCard(sessionId: string, mission: ActiveMission, state: string): string | null uses files, shell, clock {
+function standingSince(sessionId: string): int | null uses files, shell {
   const standing = missionCard.readMissionCard(sessionId)
-  if (standing != null && missionCard.missionCardStands(standing.state)) {
-    const standingAt = dates.parse(standing.setAt) catch {
-      return null
-    }
-    if (standingAt > mission.setAt) {
-      return null
-    }
+  if (standing == null || !missionCard.missionCardStands(standing.state)) {
+    return null
+  }
+  return dates.parse(standing.setAt) catch {
+    return null
+  }
+}
+
+function persistCard(sessionId: string, mission: ActiveMission, state: string): string | null uses files, shell, clock {
+  const since = standingSince(sessionId)
+  if (since != null && since > mission.setAt) {
+    return null
   }
   if (mission.closed != "" && mission.closed != state) {
     return null
@@ -293,7 +298,9 @@ function judgeMission(sessionId: string, setAt: int, selector: string, history: 
   return { hold: true, words: holdWords(mission, verdict), note: saveWarning == null ? null : { level: "warning", text: saveWarning } }
 }
 
-function setActiveMission(sessionId: string, condition: string, setAt: int, selector: string): string uses files, shell, clock {
+function setActiveMission(sessionId: string, condition: string, askedAt: int, selector: string): string uses files, shell, clock {
+  const since = standingSince(sessionId)
+  const setAt = since != null && since > askedAt ? since + 1 : askedAt
   const prior = getActiveMission(sessionId)
   if (prior != null) {
     guards.disengageTurnGuard(sessionId, prior.hookId)
