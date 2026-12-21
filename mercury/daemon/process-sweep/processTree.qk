@@ -10,6 +10,7 @@ const DIGITS = regex.compile("^\\d+$", "")
 
 function parseProcessTreeRows(text: string): ProcessTreeRow[] uses files, shell {
   let rows: ProcessTreeRow[] = []
+  const zone = localtime.load()
   for (const line of text.split("\n")) {
     const m = regex.find(TREE_ROW, line, 0)
     if (m == null) {
@@ -22,7 +23,7 @@ function parseProcessTreeRows(text: string): ProcessTreeRow[] uses files, shell 
       continue
     }
     const token = regex.group(m, line, 4)
-    const bornAt = token == null ? null : processSweep.parseProcessStartToken(token)
+    const bornAt = token == null ? null : processSweep.parseProcessStartToken(token, zone)
     rows.push({ pid, ppid, pgid, birth: bornAt == null ? null : token, bornSecond: bornAt == null ? null : Math.floor(bornAt / 1000) })
   }
   return rows
