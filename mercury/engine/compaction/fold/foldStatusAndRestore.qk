@@ -10,18 +10,22 @@ function progressAt(seat: string, event: foldStatus.FoldProgressEvent, now: int)
 }
 
 function began(seat: string, trigger: foldStatus.FoldTrigger, now: int) {
-  if (seat == "") {
-    chat.foldBegan(trigger, now)
-    runnerRows.foldBegan(trigger, now)
+  if (seat != "") {
+    chat.crewed(crew.change(seat, { doing: foldStatus.FOLD_ROW_HEAD }))
+    return
   }
+  chat.foldBegan(trigger, now)
+  runnerRows.foldBegan(trigger, now)
 }
 
 function ended(seat: string, exit: foldStatus.FoldExit, now: int, reason: string, tokensBefore: int | null, overflow: bool = false) {
   foldBound.dispose(seat)
-  if (seat == "") {
-    chat.foldEnded(exit, now, reason)
-    runnerRows.foldEnded(exit, now, reason, tokensBefore, overflow)
+  if (seat != "") {
+    chat.crewed(crew.change(seat, { doing: crew.THINKING }))
+    return
   }
+  chat.foldEnded(exit, now, reason)
+  runnerRows.foldEnded(exit, now, reason, tokensBefore, overflow)
 }
 
 function notifyFoldError(message: string) uses screen {
