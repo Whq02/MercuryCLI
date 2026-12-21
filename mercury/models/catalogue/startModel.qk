@@ -15,18 +15,28 @@ function refusalOf(model: string): string uses files, shell, secrets {
   if (relayArm.armedRelay() != null || agyModel.isAgyModel(model)) {
     return ""
   }
-  const opened = callModelRouter.resolve(model, "") catch (e: callModelRouter.Refused) {
-    const matched = modelNameRoad.matchReachableModelName(model, "ask")
-    return matched == null ? callModelRouter.words(e) : modelNameRoad.modelNameHeadlessRefusal(matched, "--model")
+  const opened = callModelRouter.resolve(model, "") catch {
+    return namesNone(model, model)
+  }
+  if (!yours(opened.target) && !routeLaw.canonicalWireModelId(opened.selector).ok) {
+    return namesNone(model, opened.selector)
   }
   const family = unsigned(opened.target)
   return family == "" ? "" : callModelRouter.words({ kind: "signin", model: opened.selector, effort: "", login: family })
 }
 
+function namesNone(model: string, selector: string): string uses shell {
+  const matched = modelNameRoad.matchReachableModelName(model, "ask")
+  return matched == null ? callModelRouter.words({ kind: "model", model: selector, effort: "", login: "" }) : modelNameRoad.modelNameHeadlessRefusal(matched, "--model")
+}
+
+function yours(target: route.Target): bool uses shell {
+  return target.family == "" || target.family == "local" || target.family == "openai-compat" || (target.family == "anthropic" && !providers.isFirstPartyAnthropicBaseUrl())
+}
+
 function unsigned(target: route.Target): string uses files, shell, secrets {
   const family = target.family
-  const yours = family == "" || family == "local" || family == "openai-compat" || (family == "anthropic" && !providers.isFirstPartyAnthropicBaseUrl())
-  return yours || callModelRouter.unreadSignIn(target) != "" || providerKeyCommand.configuredProviderKeyCommand(family) != null || providerUsage.familyPresence(family).credentialed ? "" : family
+  return yours(target) || callModelRouter.unreadSignIn(target) != "" || providerKeyCommand.configuredProviderKeyCommand(family) != null || providerUsage.familyPresence(family).credentialed ? "" : family
 }
 
 door function ask(typed: string) {

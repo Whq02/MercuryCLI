@@ -784,7 +784,8 @@ function prepareRoot(past: transcriptReader.Past | null = null, dir: string = ""
   const selector = model == "" ? engineModel.getEngineModel() : model
   state.model = selector
   state.usageFamilies = providerUsage.providerFamilyPresences([routeLaw.declaredRouteOf(selector) ?? "unrecognised"], selector)
-  state.effort = past == null ? (bootBirthFacts.bootBirthFacts().effort ?? "") : effort
+  const target = route.pick(engineModel.parseUserSpecifiedModel(selector))
+  state.effort = past != null ? effort : target == null ? "" : effortCommand.landingLabel(target)
   const cwd = dir == "" ? filesCwd.getCwd("") : dir
   state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", cwd)
   state.branch = dir == "" || dir == filesCwd.getCwd("") ? branch() : ""
@@ -817,7 +818,7 @@ function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState u
   const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
   let state = windowDefaults()
   state.model = selector
-  state.effort = truth.supportsEffort ? truth.label : ""
+  state.effort = landing ? effortCommand.landingLabel(chatting.target) : truth.supportsEffort ? truth.label : ""
   const seat = focusedConnector.focusedSessionId()
   if (seat != "") {
     const facts = daemonConnector.modelFacts(seat)

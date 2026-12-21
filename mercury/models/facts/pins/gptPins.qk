@@ -162,7 +162,7 @@ function nearestSupportedWireEffort(requested: string, supported: string[]): str
   if (want < 0) {
     return null
   }
-  const ranked = supported.filter(isRankedWireEffort).sorted((a, b) => wireEffortRank(a) - wireEffortRank(b))
+  const ranked = supported.filter(word => isRankedWireEffort(word) && (word != "none" || requested == "none")).sorted((a, b) => wireEffortRank(a) - wireEffortRank(b))
   if (ranked.length == 0) {
     return null
   }
