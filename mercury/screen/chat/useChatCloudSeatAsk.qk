@@ -27,6 +27,11 @@ door function keep(next: Held) {
   held = next
 }
 
+door function settle(sessionId: string, token: int, projected: string[] | null, painted: string) {
+  const answered = projected == null ? held.answered : held.answered.filter(id => projected.includes(id))
+  held = { sessionId, token, answered, painted: answered.includes(painted) ? "" : painted }
+}
+
 door function answeredDaemonAsk(id: string) {
   held = { ...held, answered: [...held.answered, id], painted: held.painted == id ? "" : held.painted }
 }
@@ -52,16 +57,18 @@ function tick() uses files, shell, clock, random, screen {
   let h = heldNow()
   const sessionId = processState.getSessionId()
   const wanted = screen.isTerminal() && isAskMode()
+  let reset = false
   if (h.token != 0 && (!wanted || h.sessionId != sessionId)) {
     h = stopped(h)
+    reset = true
   }
   if (!wanted) {
-    keep(h)
+    settle(h.sessionId, h.token, reset ? [] : null, h.painted)
     return
   }
   if (h.token == 0) {
     if (operatorCaller.callerInsideMercury() != null) {
-      keep(h)
+      settle(h.sessionId, h.token, reset ? [] : null, h.painted)
       return
     }
     h = { sessionId, token: seatAsk.registerInProcessCloudSeatAskHandler(sessionId), answered: [], painted: "" }
@@ -75,7 +82,8 @@ function tick() uses files, shell, clock, random, screen {
   if (asks != null) {
     projected = asks.cloudSeatAsks ?? []
   }
-  h = { ...h, answered: h.answered.filter(id => projected.some(row => row.requestId == id)) }
+  const projectedIds = projected.map(row => row.requestId)
+  h = { ...h, answered: h.answered.filter(id => projectedIds.includes(id)) }
   for (const row of projected) {
     if (!h.answered.includes(row.requestId)) {
       const raw = json.parse(json.stringify(row.card)) catch {
@@ -92,14 +100,14 @@ function tick() uses files, shell, clock, random, screen {
       chat.clearCloudSeat()
       chat.repaint(clock.now())
     }
-    keep({ ...h, painted: "" })
+    settle(h.sessionId, h.token, projectedIds, "")
     return
   }
   if (h.painted != queue[0].id && chat.surfaceCloudSeat({ kind: "cloudSeatAsk", cloudSeatAsk: queue[0] })) {
     chat.repaint(clock.now())
     h = { ...h, painted: queue[0].id }
   }
-  keep(h)
+  settle(h.sessionId, h.token, projectedIds, h.painted)
 }
 
 function wanted(): bool uses files, shell, screen {
