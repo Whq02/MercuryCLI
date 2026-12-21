@@ -777,6 +777,22 @@ function transformationsOf(list: json.Value | null): dialog.InputTransformation[
   return out
 }
 
+function cutTail(block: Block, stop: string): bool {
+  if (block.kind == "text") {
+    return true
+  }
+  if (block.kind != "tool_use" || stop != "max_tokens") {
+    return false
+  }
+  const input = block.pieces.join("")
+  try {
+    json.parse(input)
+  } catch (e: json.BadJson) {
+    return input != ""
+  }
+  return false
+}
+
 function finish(state: Stream): dialog.Reply {
   let reply: dialog.Reply = { parts: [], stop: state.stop, usage: state.usage, fault: state.fault }
   if (state.served != "") {
@@ -805,11 +821,11 @@ function finish(state: Stream): dialog.Reply {
     reply.usage = { ...reply.usage, output: max(reply.usage.output, roughTokenEstimation.roughTokenCountEstimation(generated, roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN)) }
   }
   const last = state.blocks.length - 1
-  const unfinished = sound && state.open && state.blocks[last].kind != "text"
-  if (unfinished && state.blocks[last].kind == "thinking") {
+  const dropped = sound && state.open && !cutTail(state.blocks[last], state.stop)
+  if (dropped && state.blocks[last].kind == "thinking") {
     reply.reasoningOnly = true
   }
-  for (const block of unfinished ? state.blocks.slice(0, last) : state.blocks) {
+  for (const block of dropped ? state.blocks.slice(0, last) : state.blocks) {
     const whole = block.pieces.join("")
     if (block.kind == "text" && whole != "") {
       reply.parts.push(dialog.text(whole))
