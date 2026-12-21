@@ -175,7 +175,7 @@ door function noteProgress(turn: int, id: string, title: string, check: healthCe
 const HEALTH_CONCURRENCY = 12
 
 function runHealthReport(depth: string, report: bool, turn: int = 0): healthCertCore.HealthCertificate uses files, clock, shell, screen, random, secrets, network {
-  const t0 = clock.now()
+  const t0 = clock.awake()
   const contextJob = spawn healthContext()
   let specs: HealthSectionRows[] = []
   let lists: CheckSpec[][] = []
@@ -276,7 +276,7 @@ function runHealthReport(depth: string, report: bool, turn: int = 0): healthCert
     ranAt: dates.format(clock.now()) ?? "",
     head: context.head,
     version: context.version,
-    durationMs: clock.now() - t0,
+    durationMs: clock.awake() - t0,
     depth,
     nodeRuntime: nodePolicy.carriedNodeRuntime(),
   }

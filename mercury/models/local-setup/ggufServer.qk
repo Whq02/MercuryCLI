@@ -238,7 +238,7 @@ function logWords(record: serviceContracts.ServiceRecord | null): string uses fi
 
 function awaitReady(model: ggufModels.GgufModel, spec: serviceContracts.ServiceSpec, startNeed: localFitEvaluate.LocalStartNeed, root: string, window: int, stopAsked: () => bool) uses files, shell, network, clock, random, screen fails GgufServerFailed {
   const project = serviceContracts.projectOfService(spec)
-  const deadline = clock.now() + START_WAIT_MS
+  const deadline = clock.awake() + START_WAIT_MS
   while (true) {
     if (stopAsked()) {
       fail GgufServerFailed { message: setupTypes.SETUP_STOP }
@@ -251,7 +251,7 @@ function awaitReady(model: ggufModels.GgufModel, spec: serviceContracts.ServiceS
     if (record == null || record.state == "failed" || record.state == "stopped") {
       fail GgufServerFailed { message: `llama-server stopped before the model was loaded${logWords(record)}` }
     }
-    if (clock.now() >= deadline) {
+    if (clock.awake() >= deadline) {
       fail GgufServerFailed { message: `llama-server has not loaded the model in ${START_WAIT_MS / 60000} minutes${logWords(record)}` }
     }
   }

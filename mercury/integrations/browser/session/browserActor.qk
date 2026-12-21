@@ -160,7 +160,7 @@ function idle(mut w: sessionShapes.World) uses files, network, shell, clock, ran
     const step = IDLE_STEP / live.length
     for (const h of live) {
       if (h < w.holds.length && w.holds[h].connected) {
-        cdp.pump(w, h, clock.now() + (step < 5 ? 5 : step))
+        cdp.pump(w, h, clock.awake() + (step < 5 ? 5 : step))
       }
     }
   }
@@ -168,7 +168,8 @@ function idle(mut w: sessionShapes.World) uses files, network, shell, clock, ran
   if (live.length > 0 && owners.liveTabs(w) == 0) {
     reportWorld(w)
   }
-  if (w.idleDue != 0 && clock.now() >= w.idleDue) {
+  const idleDue = w.idleDue
+  if (idleDue != null && clock.awake() >= idleDue) {
     owners.idleLapse(w)
     reportWorld(w)
   }

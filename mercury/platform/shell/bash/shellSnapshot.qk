@@ -126,9 +126,9 @@ function runBounded(line: string, env: Map<string, string>, timeoutMs: int, logi
     run.unstarted = `exit ${e.code}`
     return run
   }
-  const deadline = clock.now() + timeoutMs + SNAPSHOT_PATH_PROBE_SETTLE_GRACE_MS
+  const deadline = clock.awake() + timeoutMs + SNAPSHOT_PATH_PROBE_SETTLE_GRACE_MS
   while (true) {
-    const left = deadline - clock.now()
+    const left = deadline - clock.awake()
     if (left <= 0) {
       shell.stop(child)
       run.stdout = ""

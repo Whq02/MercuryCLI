@@ -93,6 +93,7 @@ function reentered(use: tool.Use, name: string, input: json.Value, raw?: bool, n
   }
   const target = callTargetOf(name, input, use.seat)
   const began = clock.now()
+  const from = clock.awake()
   const id = nested == "" ? callId() : nested
   const rawInput = json.stringify(input)
   const part = dialog.call(id, name, rawInput)
@@ -109,6 +110,7 @@ function reentered(use: tool.Use, name: string, input: json.Value, raw?: bool, n
     result = tools.invokeNamed(t, nested, use.seat, use.allowed, use.target, use.model, use.offered, use.history, null, "", { parent: use.id, raw })
     toolExecution.observeSettled(use.seat, t.name, nested, result, began)
   }
+  const ms = clock.awake() - from
   const now = clock.now()
   runnerRows.nestedResult(use.id, result, now)
   bridgeProgress.settled(use.id, id, dialog.failedOf(result), now)
@@ -116,7 +118,7 @@ function reentered(use: tool.Use, name: string, input: json.Value, raw?: bool, n
   const failed = dialog.failedOf(result)
   const denied = bridgeProgress.wasDenied(id)
   const refusedCall = failed && (text == prompts.REFUSED || text == prompts.NO_TERMINAL || denied)
-  const call: evalContracts.EvalBridgeCall = { tool: name, target, outcome: !failed ? "ok" : refusedCall ? "refused" : "error", ms: now - began }
+  const call: evalContracts.EvalBridgeCall = { tool: name, target, outcome: !failed ? "ok" : refusedCall ? "refused" : "error", ms }
   if (result.kind != "result") {
     return { answer: { ...refused(`the ${name} call produced no result`, "error"), target }, call }
   }

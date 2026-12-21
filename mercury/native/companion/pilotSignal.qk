@@ -154,9 +154,9 @@ door function visible(view: View): bool uses shell {
 
 function waitForFrame(view: View, timeout: int): bool uses shell, clock {
   camera(view, true)
-  const end = clock.now() + timeout
+  const end = clock.awake() + timeout
   while (visible(view)) {
-    if (clock.now() >= end) { return false }
+    if (clock.awake() >= end) { return false }
     clock.sleep(1)
   }
   return true

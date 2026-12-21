@@ -7,7 +7,7 @@ function closed(error: string): Wire {
 }
 
 function open(port: int, path: string, limitMs: int): Wire uses network, clock, random, secrets {
-  const began = clock.now()
+  const began = clock.awake()
   let fd = -1
   try {
     fd = network.open("127.0.0.1", port, limitMs)
@@ -22,7 +22,7 @@ function open(port: int, path: string, limitMs: int): Wire uses network, clock, 
     network.send(fd, ask.bytes(), limitMs)
     let head = ""
     while (head.indexOf("\r\n\r\n") < 0) {
-      const left = began + limitMs - clock.now()
+      const left = began + limitMs - clock.awake()
       if (left <= 0 || head.length > 65536) {
         network.close(fd)
         return closed(prompts.browserSocketTimedOut(port))
@@ -115,10 +115,10 @@ function gone(mut w: Wire) uses network {
   w.open = false
 }
 
-function poll(mut w: Wire, until: int): string[] uses network, clock, random, secrets {
+function poll(mut w: Wire, until: clock.Awake): string[] uses network, clock, random, secrets {
   let found = frames(w)
   while (found.length == 0 && w.open) {
-    const left = until - clock.now()
+    const left = until - clock.awake()
     if (left <= 0) {
       return found
     }

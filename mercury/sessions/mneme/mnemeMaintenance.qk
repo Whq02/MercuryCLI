@@ -150,13 +150,13 @@ function runDueMaintenance(trigger: MnemeMaintenanceTrigger, force: bool): Mneme
   if (!mnemePaths.isMnemeEnabled() || dir == null) {
     return { ran: false, trigger, reason: "memory off", consolidated: false, entries: 0, docsTouched: [], wallMs: 0 }
   }
-  const t0 = clock.now()
+  const t0 = clock.awake()
   const due = dueForMaintenance(dir)
   if (!due.due && !force) {
     return { ran: false, trigger, reason: "not due", consolidated: false, entries: 0, docsTouched: [], wallMs: 0 }
   }
   const r = mnemeConsolidate.maybeConsolidate(dir, force, null)
-  const wallMs = clock.now() - t0
+  const wallMs = clock.awake() - t0
   const reason = due.reason ?? (force ? "forced" : "due")
   const problem = r.reason.startsWith("error: ") ? r.reason.slice(7) : r.refusedDraft ?? null
   const recorded = appendReceipt(dir, { ts: dates.iso(clock.now()), trigger, ran: problem == null, reason: `${reason} \u{2192} ${r.reason}`, entries: r.entries, docsTouched: r.docsTouched, wallMs })

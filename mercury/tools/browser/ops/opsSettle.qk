@@ -1,4 +1,4 @@
-type ActMarks = { at: int, ringMark: int, popups: int, downloads: int, url: string }
+type ActMarks = { at: clock.Awake, ringMark: int, popups: int, downloads: int, url: string }
 
 const LANDED_STEP_MS = 50
 
@@ -16,7 +16,7 @@ function markAct(mut w: sessionShapes.World, t: int): ActMarks uses clock {
     w.holds[at.h].pages[at.p].wiring.navWatch.frames = 0
   }
   const wired = wiringOf(w, t)
-  return { at: clock.now(), ringMark: wired == null ? 0 : wired.consoleRing.length, popups: wired == null ? 0 : wired.popups.count, downloads: wired == null ? 0 : wired.downloads.count, url: page.url(w, t) }
+  return { at: clock.awake(), ringMark: wired == null ? 0 : wired.consoleRing.length, popups: wired == null ? 0 : wired.popups.count, downloads: wired == null ? 0 : wired.downloads.count, url: page.url(w, t) }
 }
 
 function pending(w: sessionShapes.World, t: int, frames: bool): bool {
@@ -27,29 +27,29 @@ function pending(w: sessionShapes.World, t: int, frames: bool): bool {
   return wired.navWatch.pendingUrl != null || frames && wired.navWatch.frames > 0
 }
 
-function pumpTab(mut w: sessionShapes.World, t: int, until: int) uses files, network, shell, clock, random, secrets fails cdp.Halted {
+function pumpTab(mut w: sessionShapes.World, t: int, until: clock.Awake) uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const h = owners.holdOf(w, t)
   if (h < 0) {
-    clock.sleep(until - clock.now() < 20 ? 1 : 20)
+    clock.sleep(until - clock.awake() < 20 ? 1 : 20)
     return
   }
   cdp.checkLife(w)
   cdp.pump(w, h, until)
 }
 
-function navigationQuiet(mut w: sessionShapes.World, t: int, until: int, frames: bool) uses files, network, shell, clock, random, secrets fails cdp.Halted {
-  while (pending(w, t, frames) && clock.now() < until) {
-    const step = clock.now() + 50
+function navigationQuiet(mut w: sessionShapes.World, t: int, until: clock.Awake, frames: bool) uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  while (pending(w, t, frames) && clock.awake() < until) {
+    const step = clock.awake() + 50
     pumpTab(w, t, step < until ? step : until)
   }
 }
 
-function navigationLanded(mut w: sessionShapes.World, t: int, until: int, parsed: bool) uses files, network, shell, clock, random, secrets fails cdp.Halted | cdp.Protocol | cdpPage.Thrown {
+function navigationLanded(mut w: sessionShapes.World, t: int, until: clock.Awake, parsed: bool) uses files, network, shell, clock, random, secrets fails cdp.Halted | cdp.Protocol | cdpPage.Thrown {
   navigationQuiet(w, t, until, false)
   if (pending(w, t, false)) {
     return
   }
-  while (clock.now() < until) {
+  while (clock.awake() < until) {
     const at = page.where(w, t)
     if (at.p < 0) {
       return
@@ -63,12 +63,12 @@ function navigationLanded(mut w: sessionShapes.World, t: int, until: int, parsed
     } catch (e: cdpPage.Detached) {
       return
     } catch (e: cdp.Protocol) {
-      if (clock.now() >= until) {
+      if (clock.awake() >= until) {
         return
       }
       fail e
     }
-    const step = clock.now() + LANDED_STEP_MS
+    const step = clock.awake() + LANDED_STEP_MS
     pumpTab(w, t, step < until ? step : until)
   }
 }
@@ -77,7 +77,7 @@ function settleAfterAct(mut w: sessionShapes.World, t: int, deadline: int, marks
   const wired = wiringOf(w, t)
   if (wired != null && wired.popups.count == marks.popups && !sessionNavigation.popupInFlight(w, t)) {
     const at = page.where(w, t)
-    const until = clock.now() + 1000
+    const until = clock.awake() + 1000
     if (at.p >= 0) {
       try {
         cdpPage.evaluate(w, at.h, at.target, cdpPage.mainFrame(w, at.h, at.p), "main", "() => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)))", [], true, until)
@@ -86,16 +86,17 @@ function settleAfterAct(mut w: sessionShapes.World, t: int, deadline: int, marks
     }
   }
   sessionNavigation.popupsSettled(w, t)
-  navigationQuiet(w, t, clock.now() + deadline, true)
+  navigationQuiet(w, t, clock.awake() + deadline, true)
   const after = wiringOf(w, t)
-  if (after != null && after.navWatch.abortedAt >= marks.at && after.downloads.count == marks.downloads) {
-    const until = clock.now() + 1000
-    while (clock.now() < until) {
+  const aborted = after?.navWatch.abortedAt ?? null
+  if (after != null && aborted != null && aborted >= marks.at && after.downloads.count == marks.downloads) {
+    const until = clock.awake() + 1000
+    while (clock.awake() < until) {
       const now = wiringOf(w, t)
       if (now == null || now.downloads.count != marks.downloads) {
         break
       }
-      pumpTab(w, t, clock.now() + 50 < until ? clock.now() + 50 : until)
+      pumpTab(w, t, clock.awake() + 50 < until ? clock.awake() + 50 : until)
     }
   }
   const last = wiringOf(w, t)
@@ -106,9 +107,9 @@ function settleAfterAct(mut w: sessionShapes.World, t: int, deadline: int, marks
   if (notice == null) {
     return
   }
-  const until = clock.now() + 1000
-  while (clock.now() < until && !noticeDone(w, t)) {
-    pumpTab(w, t, clock.now() + 50 < until ? clock.now() + 50 : until)
+  const until = clock.awake() + 1000
+  while (clock.awake() < until && !noticeDone(w, t)) {
+    pumpTab(w, t, clock.awake() + 50 < until ? clock.awake() + 50 : until)
   }
 }
 
@@ -134,13 +135,13 @@ function errorPageSettled(mut w: sessionShapes.World, t: int) uses files, networ
     return
   }
   const mark = wired.nav.seq
-  const until = clock.now() + 1000
-  while (clock.now() < until) {
+  const until = clock.awake() + 1000
+  while (clock.awake() < until) {
     const now = wiringOf(w, t)
     if (now == null || now.nav.seq != mark || now.navWatch.pendingUrl == null && sessionShapes.isBrowserErrorPage(page.url(w, t))) {
       return
     }
-    pumpTab(w, t, clock.now() + 50 < until ? clock.now() + 50 : until)
+    pumpTab(w, t, clock.awake() + 50 < until ? clock.awake() + 50 : until)
   }
 }
 

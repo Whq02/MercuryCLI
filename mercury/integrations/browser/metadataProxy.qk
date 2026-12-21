@@ -1,4 +1,4 @@
-type RelayFailure = { target: string, code: string, at: int }
+type RelayFailure = { target: string, code: string, at: clock.Awake }
 
 type Proxy = { id: int, port: int, listener: int, closed: bool, refusals: int, last: string, failures: RelayFailure[], arrivals: string[], open: int[], finished: int[] }
 
@@ -56,7 +56,7 @@ door function refusal(id: int): sessionShapes.NetworkRefusal {
   return { count: 0, last: null }
 }
 
-door function unreachable(id: int, target: string, code: string, at: int) {
+door function unreachable(id: int, target: string, code: string, at: clock.Awake) {
   for (let i = 0; i < proxies.length; i += 1) {
     if (proxies[i].id == id) {
       let kept: RelayFailure[] = []
@@ -235,7 +235,7 @@ function relayFailureFor(id: int, url: string): string | null uses clock {
       }
     }
   }
-  if (hit == null || clock.now() - hit.at > FAILURE_FRESH) {
+  if (hit == null || clock.awake() - hit.at > FAILURE_FRESH) {
     return null
   }
   return hit.code
@@ -507,7 +507,7 @@ function dial(id: int, fd: int, target: string, at: Endpoint, connect: bool): in
     refuse(id, fd, e.message.today, connect)
     return -1
   } catch (e: network.Unreachable) {
-    unreachable(id, target, "ENOTFOUND", clock.now())
+    unreachable(id, target, "ENOTFOUND", clock.awake())
     return -1
   }
   if (closing(id)) {
@@ -516,9 +516,9 @@ function dial(id: int, fd: int, target: string, at: Endpoint, connect: bool): in
   try {
     return tunnel.open(host, at.port, CONNECT_LIMIT, addresses, true)
   } catch (e: network.TimedOut) {
-    unreachable(id, target, "ETIMEDOUT", clock.now())
+    unreachable(id, target, "ETIMEDOUT", clock.awake())
   } catch (e: network.Unreachable) {
-    unreachable(id, target, ipv4(host) != null || ipv6(host) != null || host == "localhost" ? "ECONNREFUSED" : "EUNKNOWN", clock.now())
+    unreachable(id, target, ipv4(host) != null || ipv6(host) != null || host == "localhost" ? "ECONNREFUSED" : "EUNKNOWN", clock.awake())
   }
   return -1
 }

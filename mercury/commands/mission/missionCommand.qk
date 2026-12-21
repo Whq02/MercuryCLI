@@ -53,8 +53,8 @@ function arrived(goal: string, clearing: bool): bool {
 }
 
 function awaited(goal: string, clearing: bool, words: string, late: string) uses files, shell, clock, screen {
-  const until = clock.now() + FACT_WAIT_MS
-  while (!arrived(goal, clearing) && clock.now() < until) {
+  const until = clock.awake() + FACT_WAIT_MS
+  while (!arrived(goal, clearing) && clock.awake() < until) {
     clock.sleep(FACT_NAP_MS)
   }
   chat.note(arrived(goal, clearing) ? words : late)

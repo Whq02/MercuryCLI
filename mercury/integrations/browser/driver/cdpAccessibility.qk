@@ -252,13 +252,13 @@ function find(t: Tree, i: int, backend: int): int {
   return -1
 }
 
-function snapshot(mut w: sessionShapes.World, h: int, target: string, frame: string, includeIframes: bool, rootBackend: int, until: int): Serialized | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+function snapshot(mut w: sessionShapes.World, h: int, target: string, frame: string, includeIframes: bool, rootBackend: int, until: clock.Awake): Serialized | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const p = cdpPage.pageAt(w, h, target)
   if (p < 0) {
     fail cdp.Protocol { method: "Accessibility.getFullAXTree", message: prompts.browserDriverSessionClosed("Accessibility.getFullAXTree") }
   }
   const session = cdpPage.frameSession(w, h, p, frame)
-  const left = until - clock.now()
+  const left = until - clock.awake()
   const answer = cdp.callWithin(w, h, session, "Accessibility.getFullAXTree", `{"frameId":${cdp.quote(frame)}}`, left < 1000 ? 1000 : left)
   let t = build(cdp.list(answer, "nodes"))
   if (t.nodes.length == 0) {
@@ -299,13 +299,13 @@ function snapshot(mut w: sessionShapes.World, h: int, target: string, frame: str
   return out[0]
 }
 
-function contentFrame(mut w: sessionShapes.World, h: int, target: string, frame: string, backend: int, until: int): string uses files, network, shell, clock, random, secrets {
+function contentFrame(mut w: sessionShapes.World, h: int, target: string, frame: string, backend: int, until: clock.Awake): string uses files, network, shell, clock, random, secrets {
   const p = cdpPage.pageAt(w, h, target)
   if (p < 0) {
     return ""
   }
   const session = cdpPage.frameSession(w, h, p, frame)
-  const left = until - clock.now()
+  const left = until - clock.awake()
   try {
     const described = cdp.callWithin(w, h, session, "DOM.describeNode", `{"backendNodeId":${backend}}`, left < 1000 ? 1000 : left)
     return cdp.text(cdp.field(described, "node"), "frameId")

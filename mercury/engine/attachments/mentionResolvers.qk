@@ -59,8 +59,8 @@ door function readWithinCeiling(seat: string, wanted: Mentioned[], model: string
   for (const mention of wanted) {
     tokens.push(jobs.kept(spawn readMention(seat, mention.path, mention.range, model)))
   }
-  const until = clock.now() + MENTION_READ_CEILING_MS
-  while (tokens.some(token => !jobs.ended(token)) && clock.now() < until) {
+  const until = clock.awake() + MENTION_READ_CEILING_MS
+  while (tokens.some(token => !jobs.ended(token)) && clock.awake() < until) {
     clock.sleep(MENTION_NAP_MS)
   }
   let out: contextCapsule.Raw[] = []

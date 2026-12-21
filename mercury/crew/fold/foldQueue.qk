@@ -908,7 +908,7 @@ function recoverHead(store: foldStore.FoldStore, head: foldStore.StoredLane, por
 function takeTurn(mut run: Run): Turn uses files, shell, clock, random, screen fails foldContracts.Stopped {
   const store = run.store
   const mine = run.lane
-  const started = clock.now()
+  const started = clock.awake()
   let naps = 0
   while (true) {
     const waiting = foldStore.unsettled(store)
@@ -930,7 +930,7 @@ function takeTurn(mut run: Run): Turn uses files, shell, clock, random, screen f
     const head = waiting[0]
     if (head.seq == mine.seq) {
       if (foldStore.take(store, head)) {
-        return { waitedMs: clock.now() - started, verdict: null }
+        return { waitedMs: clock.awake() - started, verdict: null }
       }
     } else if (!foldStore.ownerLives(store, head)) {
       recoverHead(store, head, run.ports)

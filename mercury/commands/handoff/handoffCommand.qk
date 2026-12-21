@@ -72,12 +72,12 @@ function fromTheWindow(mut chatting: chat.Chatting): processSlashCommand.Answer 
     return processSlashCommand.said("handoff", "", `No note was kept: ${sent.detail}`, false, chatting)
   }
   chat.working(WRITING_THE_NOTE, clock.now())
-  const began = clock.now()
-  while (!answered(rowsBefore) && clock.now() - began < NOTE_WAIT_MS) {
+  const began = clock.awake()
+  while (!answered(rowsBefore) && clock.awake() - began < NOTE_WAIT_MS) {
     clock.sleep(POLL_MS)
   }
-  const settling = clock.now()
-  while (focusedConnector.turnActive() && clock.now() - settling < TURN_END_WAIT_MS) {
+  const settling = clock.awake()
+  while (focusedConnector.turnActive() && clock.awake() - settling < TURN_END_WAIT_MS) {
     clock.sleep(POLL_MS)
   }
   chat.idled()

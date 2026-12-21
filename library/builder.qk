@@ -348,7 +348,7 @@ function ownCommandNamed(given: Map<string, string>): string {
 }
 
 const RESTING_SCOPE = ["mercury/screen/", "mercury/commands/", "mercury/daemon/", "mercury/chat.qk"]
-const DEADLINE_WORDS = ["clock.now()", "until", "deadline", "started", "began", "waited", "attempt"]
+const DEADLINE_WORDS = ["clock.now()", "clock.awake()", "clock.mark()", "until", "deadline", "started", "began", "waited", "attempt"]
 
 function lead(line: string): int {
   return line.length - line.trimStart().length

@@ -21,11 +21,12 @@ type Room = {
   record: Record | null,
   admitted: string | null,
   back: bool,
-  exitUntil: int,
+  exitUntil: clock.Awake,
   quit: bool,
   reader: keys.Reader,
   previous: compositor.Frame,
-  fed: int,
+  fed: clock.Awake,
+  opened: clock.Awake,
   depth: style.Depth,
   ground: style.Style
 }
@@ -45,7 +46,7 @@ function load(mut r: Room) uses files, shell {
 
 type Left = { admitted: string | null, quit: bool }
 
-function press(mut r: Room, key: keys.Key, now: int) uses files, shell {
+function press(mut r: Room, key: keys.Key, now: clock.Awake) uses files, shell, clock {
   if (key.name == "text" && key.ctrl && key.text == "c" && !key.alt) {
     if (r.exitUntil > now) {
       r.quit = true
@@ -57,7 +58,7 @@ function press(mut r: Room, key: keys.Key, now: int) uses files, shell {
     return
   }
   if (key.mouse == null && key.name != "focus" && key.name != "blur") {
-    r.exitUntil = 0
+    r.exitUntil = now
   }
   if ((key.shift && key.name == "left") || key.name == "escape") {
     r.back = true
@@ -69,7 +70,7 @@ function press(mut r: Room, key: keys.Key, now: int) uses files, shell {
       return
     }
     r.draft = { text: "", caret: 0 }
-    concourseSnapshot.appendConcourseQueuedStackEntry(r.dispatchId, text, now)
+    concourseSnapshot.appendConcourseQueuedStackEntry(r.dispatchId, text, clock.now())
     load(r)
     return
   }
@@ -131,7 +132,7 @@ function bodyLines(r: Room, width: int, t: mercuryTokens.Tokens): string[] {
   return out
 }
 
-function paint(mut r: Room, now: int) uses files, shell, screen {
+function paint(mut r: Room, now: clock.Awake) uses files, shell, screen {
   const cols = screen.columns()
   const termRows = screen.rows()
   if (cols < 1 || termRows < 1) {
@@ -154,7 +155,7 @@ function paint(mut r: Room, now: int) uses files, shell, screen {
     minimal: false,
     foot: true,
     termRows,
-    caretOn: ((now / 530) % 2) == 0
+    caretOn: (((now - r.opened) / 530) % 2) == 0
   }
   const drawn = ConcourseStrips.ConcourseComposer(composer, r.system, t, useMercuryTokens.theme())
   const bodyRows = max(0, termRows - 2 - drawn.length)
@@ -176,7 +177,7 @@ function paint(mut r: Room, now: int) uses files, shell, screen {
 }
 
 function SessionWaitingRoom(dispatchId: string, title: string, project: string, system: string, newlineShift: bool, motion: motionGovernor.Motion): Left uses files, shell, screen, clock {
-  const now = clock.now()
+  const now = clock.awake()
   const tokens = useMercuryTokens.tokens()
   const depth = colorize.depth()
   let r: Room = {
@@ -192,18 +193,19 @@ function SessionWaitingRoom(dispatchId: string, title: string, project: string, 
     record: null,
     admitted: null,
     back: false,
-    exitUntil: 0,
+    exitUntil: now,
     quit: false,
     reader: keys.start(PASTE),
     previous: compositor.start(),
     fed: now,
+    opened: now,
     depth,
     ground: mercuryTokens.estateGroundBg(tokens, depth)
   }
   load(r)
   let loadedAt = now
   while (r.admitted == null && !r.back) {
-    paint(r, clock.now())
+    paint(r, clock.awake())
     const bytes = screen.keys(r.reader.pending != "" ? HELD : TICK * 6)
     if (bytes == null) {
       break
@@ -212,25 +214,25 @@ function SessionWaitingRoom(dispatchId: string, title: string, project: string, 
     let found: keys.Key[] = []
     if (bytes != "") {
       found = keys.feed(reader, bytes)
-      r.fed = clock.now()
-    } else if (clock.now() - r.fed >= HELD) {
+      r.fed = clock.awake()
+    } else if (clock.awake() - r.fed >= HELD) {
       found = keyCarry.expire(reader)
-      if (reader.pending != "" || reader.pasting) r.fed = clock.now()
+      if (reader.pending != "" || reader.pasting) r.fed = clock.awake()
     }
     r.reader = reader
     if (instanceStopContinue.suspended(found, compositor.enter() + keys.mouseOn() + paste.on())) {
       r.previous = compositor.start()
-      paint(r, clock.now())
+      paint(r, clock.awake())
     }
     for (const key of found) {
-      press(r, key, clock.now())
+      press(r, key, clock.awake())
       if (r.back) {
         break
       }
     }
-    if (clock.now() - loadedAt >= IDLE) {
+    if (clock.awake() - loadedAt >= IDLE) {
       load(r)
-      loadedAt = clock.now()
+      loadedAt = clock.awake()
     }
   }
   return { admitted: r.admitted, quit: r.quit }

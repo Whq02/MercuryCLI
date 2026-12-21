@@ -187,7 +187,7 @@ function loadGeminiPlanAccess(accessToken: string, userAgent: string, projectId:
 }
 
 function onboardGeminiPlanFreeTier(accessToken: string, userAgent: string) uses shell, network, clock fails GeminiPlanHttpError | GeminiPlanStopped {
-  const deadline = clock.now() + GEMINI_PLAN_ONBOARD_DEADLINE_MS
+  const deadline = clock.awake() + GEMINI_PLAN_ONBOARD_DEADLINE_MS
   const first = overBases(accessToken, userAgent, "onboardUser", `{"tierId":"${GEMINI_PLAN_FREE_TIER_ID}","metadata":{"ideType":"ANTIGRAVITY"}}`)
   let operation = first.answer
   while (true) {
@@ -203,7 +203,7 @@ function onboardGeminiPlanFreeTier(accessToken: string, userAgent: string) uses 
       }
       return
     }
-    const remaining = deadline - clock.now()
+    const remaining = deadline - clock.awake()
     if (remaining <= 0) {
       fail GeminiPlanStopped { message: `Google's free-tier provisioning did not finish within ${GEMINI_PLAN_ONBOARD_DEADLINE_MS / 1000} s \u{2014} sign in again in a moment` }
     }

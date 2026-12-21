@@ -36,8 +36,8 @@ function helper(): int uses files, shell {
 function keeper(): int uses files, shell, clock {
   while (held() > 0) {
     const child = helper()
-    const until = clock.now() + RESTART_MS
-    while (held() > 0 && clock.now() < until) {
+    const until = clock.awake() + RESTART_MS
+    while (held() > 0 && clock.awake() < until) {
       clock.sleep(GLANCE_MS)
     }
     if (child >= 0) {

@@ -48,10 +48,10 @@ function planStart(found: setupTypes.OllamaInstallFound): setupTypes.StartPlan u
 }
 
 function waitForOllama(root: string, run: setupTypes.SetupRun, onWait: (line: string) => void uses files, shell, clock, screen): setupTypes.StartResult uses network, clock, screen, files, shell {
-  const started = clock.now()
+  const started = clock.awake()
   while (true) {
     const version = readOllamaVersion(root)
-    const waitedMs = clock.now() - started
+    const waitedMs = clock.awake() - started
     if (version != null) {
       return { rc: 0, lastLine: `{"version":"${version}"}`, up: true, version, waitedMs, words: `Ollama ${version} answers at ${root} after ${setupIo.seconds(waitedMs)}` }
     }

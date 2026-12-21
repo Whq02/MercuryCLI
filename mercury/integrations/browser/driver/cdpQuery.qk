@@ -352,14 +352,14 @@ return Object.freeze({ ...util, prepare: ${PREPARE} });
 })()`
 }
 
-function utilOf(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, until: int): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached {
+function utilOf(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, until: clock.Awake): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached {
   const at = cdpPage.waitContext(w, h, target, frame, world, until)
   const p = cdpPage.pageAt(w, h, target)
   const context = w.holds[h].pages[p].contexts[at]
   if (context.util != "") {
     return context.util
   }
-  const left = until - clock.now()
+  const left = until - clock.awake()
   const made = cdp.callWithin(w, h, context.session, "Runtime.evaluate", `{"expression":${cdp.quote(utilSource())},"contextId":${context.id},"returnByValue":false,"awaitPromise":true,"objectGroup":"util"}`, left < 1000 ? 1000 : left)
   const object = cdp.text(cdp.field(made, "result"), "objectId")
   const q = cdpPage.pageAt(w, h, target)
@@ -450,12 +450,12 @@ function word(c: int): bool {
   return c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95
 }
 
-function documentOf(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, until: int): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function documentOf(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, until: clock.Awake): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const got = cdpPage.evaluate(w, h, target, frame, world, "() => document", [], false, until)
   return cdp.text(got, "objectId")
 }
 
-function ariaAll(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, root: string, selector: string, until: int): string[] uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function ariaAll(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, root: string, selector: string, until: clock.Awake): string[] uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const parsed = parseAria(selector.slice(5))
   const base = root == "" ? documentOf(w, h, target, frame, world, until) : root
   const p = cdpPage.pageAt(w, h, target)
@@ -469,7 +469,7 @@ function ariaAll(mut w: sessionShapes.World, h: int, target: string, frame: stri
   if (role != null) {
     params = `${params},"role":${cdp.quote(role)}`
   }
-  const left = until - clock.now()
+  const left = until - clock.awake()
   const answer = cdp.callWithin(w, h, session, "Accessibility.queryAXTree", `{${params}}`, left < 1000 ? 1000 : left)
   const at = cdpPage.waitContext(w, h, target, frame, world, until)
   const q = cdpPage.pageAt(w, h, target)
@@ -487,7 +487,7 @@ function ariaAll(mut w: sessionShapes.World, h: int, target: string, frame: stri
   return out
 }
 
-function query(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, root: string, selector: string, until: int): string | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function query(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, root: string, selector: string, until: clock.Awake): string | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   if (aria(selector)) {
     const all = ariaAll(w, h, target, frame, world, root, selector, until)
     if (all.length == 0) {
@@ -504,7 +504,7 @@ function query(mut w: sessionShapes.World, h: int, target: string, frame: string
   return object
 }
 
-function visible(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, object: string, visibility: bool, until: int): bool uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function visible(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, object: string, visibility: bool, until: clock.Awake): bool uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const util = utilOf(w, h, target, frame, world, until)
   const p = cdpPage.pageAt(w, h, target)
   const session = cdpPage.frameSession(w, h, p, frame)
@@ -512,10 +512,10 @@ function visible(mut w: sessionShapes.World, h: int, target: string, frame: stri
   return cdp.flag(got, "value")
 }
 
-function transfer(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, world: string, until: int): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached {
+function transfer(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, world: string, until: clock.Awake): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached {
   const p = cdpPage.pageAt(w, h, target)
   const session = cdpPage.frameSession(w, h, p, frame)
-  const left = until - clock.now()
+  const left = until - clock.awake()
   const described = cdp.callWithin(w, h, session, "DOM.describeNode", `{"objectId":${cdp.quote(object)}}`, left < 1000 ? 1000 : left)
   const backend = cdp.whole(cdp.field(described, "node"), "backendNodeId")
   const at = cdpPage.waitContext(w, h, target, frame, world, until)
@@ -526,13 +526,13 @@ function transfer(mut w: sessionShapes.World, h: int, target: string, frame: str
 }
 
 function waitForSelector(mut w: sessionShapes.World, h: int, target: string, frame: string, selector: string, state: string, timeoutMs: int): string | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | WaitTimeout {
-  const until = clock.now() + timeoutMs
+  const until = clock.awake() + timeoutMs
   const visibility = state == "visible" ? "true" : state == "hidden" ? "false" : "null"
   if (aria(selector)) {
     return ariaWait(w, h, target, frame, selector, state, until, timeoutMs)
   }
   while (true) {
-    const left = until - clock.now()
+    const left = until - clock.awake()
     if (left <= 0) {
       fail WaitTimeout { message: prompts.browserDriverSelectorWait(selector, timeoutMs) }
     }
@@ -549,7 +549,7 @@ function waitForSelector(mut w: sessionShapes.World, h: int, target: string, fra
       }
       return transfer(w, h, target, frame, object, "main", until + 1000)
     } catch (e: cdp.Protocol) {
-      if (e.message.includes("timed out") && clock.now() >= until) {
+      if (e.message.includes("timed out") && clock.awake() >= until) {
         fail WaitTimeout { message: prompts.browserDriverSelectorWait(selector, timeoutMs) }
       }
       fail e
@@ -558,7 +558,7 @@ function waitForSelector(mut w: sessionShapes.World, h: int, target: string, fra
   return null
 }
 
-function ariaWait(mut w: sessionShapes.World, h: int, target: string, frame: string, selector: string, state: string, until: int, timeoutMs: int): string | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | WaitTimeout {
+function ariaWait(mut w: sessionShapes.World, h: int, target: string, frame: string, selector: string, state: string, until: clock.Awake, timeoutMs: int): string | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | WaitTimeout {
   while (true) {
     const found = ariaAll(w, h, target, frame, "utility", "", selector, until)
     if (state == "hidden") {
@@ -571,19 +571,19 @@ function ariaWait(mut w: sessionShapes.World, h: int, target: string, frame: str
     } else if (found.length > 0 && (state != "visible" || visible(w, h, target, frame, "utility", found[0], true, until))) {
       return transfer(w, h, target, frame, found[0], "main", until + 1000)
     }
-    if (clock.now() >= until) {
+    if (clock.awake() >= until) {
       fail WaitTimeout { message: prompts.browserDriverSelectorWait(selector, timeoutMs) }
     }
     cdp.checkLife(w)
-    cdp.pump(w, h, clock.now() + 16)
+    cdp.pump(w, h, clock.awake() + 16)
   }
   return null
 }
 
 function locate(mut w: sessionShapes.World, h: int, target: string, frame: string, selector: string, timeoutMs: int): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | WaitTimeout {
-  const until = clock.now() + timeoutMs
+  const until = clock.awake() + timeoutMs
   while (true) {
-    const left = until - clock.now()
+    const left = until - clock.awake()
     if (left <= 0) {
       fail WaitTimeout { message: prompts.browserDriverTimedOutWaiting(timeoutMs) }
     }
@@ -593,8 +593,8 @@ function locate(mut w: sessionShapes.World, h: int, target: string, frame: strin
     if (found != null && visible(w, h, target, frame, "main", found, true, until + 1000)) {
       return found
     }
-    const pause = clock.now() + 100
-    while (clock.now() < pause) {
+    const pause = clock.awake() + 100
+    while (clock.awake() < pause) {
       cdp.checkLife(w)
       cdp.pump(w, h, pause)
     }

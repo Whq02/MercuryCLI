@@ -486,14 +486,14 @@ door function lineFate(chat: string, line: string): Spoke | null {
 }
 
 function spoke(chat: string, line: string): Spoke | null uses files, shell, clock, random {
-  const until = clock.now() + KNOWN_WITHIN_MS
+  const until = clock.awake() + KNOWN_WITHIN_MS
   while (true) {
     readFromItsTranscript(chat)
     const found = lineFate(chat, line)
     if (found != null) {
       return found
     }
-    if (clock.now() >= until) {
+    if (clock.awake() >= until) {
       return null
     }
     pace.beat(KNOWN_LOOK_MS, "the phone chat watch looks for chats it knows")

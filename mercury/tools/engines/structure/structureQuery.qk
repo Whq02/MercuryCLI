@@ -583,7 +583,7 @@ function queryJson(query: structureContracts.StructureQuery): string {
 }
 
 function runStructureQuery(root: string, query: structureContracts.StructureQuery): structureContracts.StructureQueryResult uses files, shell, network, clock fails grammarFacility.Unavailable {
-  const started = clock.now()
+  const started = clock.awake()
   const limit = math.min(math.max(query.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT)
   const discovered = discoverSourceFiles(root, query.files ?? null)
   const made = scan(root, discovered.files, query, limit)
@@ -597,6 +597,6 @@ function runStructureQuery(root: string, query: structureContracts.StructureQuer
     parseFailures: discovered.readFailures.concat(made.parseFailures).slice(0, 10),
     matches: made.matches,
     truncated: discovered.truncatedWalk || made.truncated,
-    elapsedMs: clock.now() - started
+    elapsedMs: clock.awake() - started
   }
 }

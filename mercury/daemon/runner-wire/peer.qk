@@ -531,7 +531,7 @@ function requestUnless(p: int, method: string, params: json.Value, aborted: () =
 }
 
 function answerOf(p: int, id: int, method: string, deadlineMs: int | null, trackWrite: bool): json.Value uses clock fails PeerClosed | PeerDeadline | wireErrors.RpcError {
-  const due = deadlineMs == null ? 0 : clock.now() + deadlineMs
+  const due = deadlineMs == null ? null : clock.awake() + deadlineMs
   while (true) {
     const settled = settledOf(p, id)
     if (settled != null) {
@@ -544,7 +544,7 @@ function answerOf(p: int, id: int, method: string, deadlineMs: int | null, track
       }
       return settled.result
     }
-    if (due > 0 && clock.now() >= due) {
+    if (due != null && clock.awake() >= due) {
       const expired = expire(p, id, trackWrite)
       if (expired == "expired" || expired == "gone") {
         fail PeerDeadline { method, id, deadlineMs: deadlineMs ?? 0 }
@@ -554,7 +554,7 @@ function answerOf(p: int, id: int, method: string, deadlineMs: int | null, track
       }
     }
     const ticket = awaitSettled(p, id)
-    if (ticket != 0) clock.wait(ticket, due > 0 ? max(1, due - clock.now()) : clock.NO_DEADLINE)
+    if (ticket != 0) clock.wait(ticket, due != null ? max(1, due - clock.awake()) : clock.NO_DEADLINE)
   }
   return null
 }

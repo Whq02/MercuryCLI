@@ -170,7 +170,7 @@ function launch(executable: string, args: string[], ignored: string[], userDataD
     folders.remove(tempDir) catch {}
     fail LaunchFailed { message: prompts.browserNotStarted(executable, e.code) }
   }
-  const began = clock.now()
+  const began = clock.awake()
   let port = ""
   while (port == "") {
     try {
@@ -190,7 +190,7 @@ function launch(executable: string, args: string[], ignored: string[], userDataD
       removeQuietly(logFile)
       fail LaunchFailed { message: prompts.browserLaunchFailed(executable, said) }
     }
-    if (clock.now() - began > LAUNCH_TIMEOUT) {
+    if (clock.awake() - began > LAUNCH_TIMEOUT) {
       shell.stop(child)
       folders.remove(tempDir) catch {}
       removeQuietly(logFile)

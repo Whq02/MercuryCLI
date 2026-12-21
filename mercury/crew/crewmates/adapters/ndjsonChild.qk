@@ -216,7 +216,7 @@ function pump(id: int, cmd: string, args: string[], cwd: string | null, env: Map
   let buffer = ""
   let discardingOversizedLine = false
   let oversizedLinesDropped = 0
-  let exitSeenAt = -1
+  let exitSeenAt: clock.Awake | null = null
   let nap = 1
   while (true) {
     let moved = false
@@ -272,10 +272,10 @@ function pump(id: int, cmd: string, args: string[], cwd: string | null, env: Map
       note(`[crew/ndjsonChild:${cmd}] stderr: ${seen.stderr.slice(0, 200)}`)
     }
     const ended = seen.code >= 0
-    if (!ended && shell.pid(child) == 0 && exitSeenAt < 0) {
-      exitSeenAt = clock.now()
+    if (!ended && shell.pid(child) == 0 && exitSeenAt == null) {
+      exitSeenAt = clock.awake()
     }
-    if (ended || (exitSeenAt >= 0 && clock.now() - exitSeenAt >= EXIT_CLOSE_BACKSTOP_MS)) {
+    if (ended || (exitSeenAt != null && clock.awake() - exitSeenAt >= EXIT_CLOSE_BACKSTOP_MS)) {
       const tail = buffer.trim()
       if (tail != "" && !discardingOversizedLine) {
         deliverLine(id, tail)
@@ -303,9 +303,9 @@ function signalChild(id: int, name: string) uses shell {
 }
 
 function settledWithin(id: int, ms: int): bool uses clock {
-  const until = clock.now() + ms
+  const until = clock.awake() + ms
   while (settledOf(id) == null) {
-    if (clock.now() >= until) {
+    if (clock.awake() >= until) {
       return false
     }
     clock.sleep(WAIT_NAP_MS)
@@ -416,13 +416,13 @@ function awaitLine(id: int, pred: LineMatch, timeoutMs: int): LineAwait uses fil
   const watch = watchOpened()
   const lineToken = onLine(id, watcher(watch, pred))
   const exitToken = onExit(id, exitWatcher(watch))
-  const until = clock.now() + timeoutMs
+  const until = clock.awake() + timeoutMs
   while (true) {
     const found = watchOf(watch)
     if (found != null && found.result != null) {
       break
     }
-    if (clock.now() >= until) {
+    if (clock.awake() >= until) {
       watchSettled(watch, { ok: false, parsed: null, reason: `no matching frame within ${timeoutMs}ms${malformedNote(watch)}` })
       break
     }

@@ -625,9 +625,9 @@ function startReach(at: string, origin: string, port: int) uses files, shell, cl
 
 function endReach(why: string): string uses files, shell, clock, random, network {
   finish()
-  const until = clock.now() + door.END_WAIT_MS
+  const until = clock.awake() + door.END_WAIT_MS
   while (!take()) {
-    if (clock.now() >= until) return door.NOT_FINISHED
+    if (clock.awake() >= until) return door.NOT_FINISHED
     pace.beat(20, "the away reach waits for its turn")
   }
   switchTo(null)

@@ -32,6 +32,7 @@ function outputText(stdout: string, stderr: string, code: int | null, durationMs
 function processBashCommand(line: string, id: string, mut request: dialog.Request, mut session: chat.Session, allowed: bool, target: route.Target): int uses files, shell, screen, network, clock, random, secrets {
   const input = line.slice(1)
   const at = clock.now()
+  const from = clock.awake()
   session.user += 1
   const callId = id != "" ? id : operatorCallId(session.user)
   request.history.push({ role: "user", parts: [{ kind: "text", id: "", text: factories.tagged(messageTags.LOCAL_COMMAND_CAVEAT_TAG, prompts.LOCAL_COMMAND_CAVEAT), meta: true }, { kind: "text", id: callId, text: factories.tagged(messageTags.BASH_INPUT_TAG, input) }], at, id: id == "" ? null : id })
@@ -52,7 +53,7 @@ function processBashCommand(line: string, id: string, mut request: dialog.Reques
   const stdout = out != null ? wirecore.text(out, "stdout") : result.failed ? "" : result.text
   const stderr = out != null ? wirecore.text(out, "stderr") : result.failed ? result.text : ""
   runnerRows.commanded(input, sliceAnsi.stripAnsi([stdout, stderr].filter(part => part != "").join("\n")).trim(), clock.now())
-  request.history.push({ role: "user", parts: [dialog.text(outputText(stdout, stderr, code, max(0, clock.now() - at), out != null ? wirecore.text(out, "backgroundTaskId") : ""))], at: clock.now() })
+  request.history.push({ role: "user", parts: [dialog.text(outputText(stdout, stderr, code, clock.awake() - from, out != null ? wirecore.text(out, "backgroundTaskId") : ""))], at: clock.now() })
   return result.failed ? 1 : 0
 }
 

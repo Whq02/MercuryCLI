@@ -8,9 +8,9 @@ function interrupted(): bool uses shell {
 }
 
 function pause(ms: int): bool uses shell, clock {
-  const end = clock.now() + ms
+  const end = clock.awake() + ms
   while (!interrupted()) {
-    const left = end - clock.now()
+    const left = end - clock.awake()
     if (left <= 0) {
       return true
     }
@@ -58,7 +58,7 @@ door function exchange(ask: nativeHost.HostAsk, limitMs: int | null): nativeDriv
       return { kind: "failed", note: "the native reader could not be started" }
     }
   }
-  const until = limitMs == null ? null : clock.now() + limitMs
+  const until = limitMs == null ? null : clock.awake() + limitMs
   let stopping = false
   let text = ""
   let length = -1
@@ -74,7 +74,7 @@ door function exchange(ask: nativeHost.HostAsk, limitMs: int | null): nativeDriv
         shell.write(child, "stop\n")
         stopping = true
       }
-      const left = until == null ? INTERRUPT_MS : min(until - clock.now(), INTERRUPT_MS)
+      const left = until == null ? INTERRUPT_MS : min(until - clock.awake(), INTERRUPT_MS)
       if (left <= 0) {
         shell.stop(child)
         return stopping ? stopped() : { kind: "deadline" }

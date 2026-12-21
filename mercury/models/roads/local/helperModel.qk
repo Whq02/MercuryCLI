@@ -537,9 +537,9 @@ door function engineLookDropped(token: int) {
 function engineWithin(limitMs: int): localEngine.LocalEngine | null uses files, shell, clock, screen fails Error {
   noteEngineAsked("llama.cpp")
   const token = engineLookStarted()
-  const until = clock.now() + limitMs
+  const until = clock.awake() + limitMs
   while (!engineLookEnded(token)) {
-    if (clock.now() >= until) {
+    if (clock.awake() >= until) {
       engineLookDropped(token)
       return null
     }

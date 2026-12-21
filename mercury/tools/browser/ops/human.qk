@@ -57,8 +57,8 @@ function humanCursorPath(start: sessionShapes.Point, end: sessionShapes.Point): 
 }
 
 function pause(mut w: sessionShapes.World, t: int, ms: int) uses files, network, shell, clock, random, secrets fails cdp.Halted {
-  const until = clock.now() + ms
-  while (clock.now() < until) {
+  const until = clock.awake() + ms
+  while (clock.awake() < until) {
     opsSettle.pumpTab(w, t, until)
   }
 }
@@ -76,7 +76,7 @@ function humanMoveTo(mut w: sessionShapes.World, t: int, to: sessionShapes.Point
   }
 }
 
-function pickTargetPoint(mut w: sessionShapes.World, t: int, found: opsTargets.Found, until: int): sessionShapes.Point uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function pickTargetPoint(mut w: sessionShapes.World, t: int, found: opsTargets.Found, until: clock.Awake): sessionShapes.Point uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const at = page.where(w, t)
   const base = cdpElement.clickablePoint(w, at.h, at.target, found.frame, found.object, until)
   let box: cdpElement.Box | null = null

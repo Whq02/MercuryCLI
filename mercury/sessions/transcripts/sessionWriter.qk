@@ -59,7 +59,7 @@ function claimSessionWriter(transcriptPath: string): void uses files, clock fail
   if (holding(path)) {
     return
   }
-  const until = clock.now() + RECOVERY_WAIT_MS
+  const until = clock.awake() + RECOVERY_WAIT_MS
   while (true) {
     try {
       hold(path, files.lock(path))
@@ -68,7 +68,7 @@ function claimSessionWriter(transcriptPath: string): void uses files, clock fail
       files.stat(`${path}.recovering`) catch {
         fail AlreadyOpen { words: `Session ${transcriptsPaths.sessionIdOf(transcriptPath) ?? paths.basename(filesPath.style(), transcriptPath)} is already open in another process. Close it before resuming.` }
       }
-      if (clock.now() >= until) {
+      if (clock.awake() >= until) {
         fail AlreadyOpen { words: `Session ${transcriptsPaths.sessionIdOf(transcriptPath) ?? paths.basename(filesPath.style(), transcriptPath)} is already open in another process. Close it before resuming.` }
       }
       clock.sleep(RECOVERY_STEP_MS)

@@ -131,15 +131,15 @@ function pageUrl(w: sessionShapes.World, t: int): string {
 
 function evaluated(mut w: sessionShapes.World, t: int, fn: string, args: string[]): json.Value uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const at = spot(w, t)
-  return cdp.field(cdpPage.evaluate(w, at.h, at.target, at.frame, "main", fn, args, true, clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS), "value")
+  return cdp.field(cdpPage.evaluate(w, at.h, at.target, at.frame, "main", fn, args, true, clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS), "value")
 }
 
 function rest(mut w: sessionShapes.World, t: int, ms: int) uses files, network, shell, clock, random, secrets fails cdp.Halted {
-  const until = clock.now() + ms
+  const until = clock.awake() + ms
   const h = owners.holdOf(w, t)
-  while (clock.now() < until) {
+  while (clock.awake() < until) {
     cdp.checkLife(w)
-    cdp.pump(w, h, min(until, clock.now() + 20))
+    cdp.pump(w, h, min(until, clock.awake() + 20))
   }
 }
 
@@ -190,8 +190,8 @@ function loadScribbrWidget(mut w: sessionShapes.World, t: int, url: string, load
   if (status == 404 || status == 410) {
     return refused(paraphraseErrors.CHANGED_SHAPE_SENTENCE)
   }
-  const deadline = clock.now() + loadTimeoutMs
-  while (clock.now() < deadline) {
+  const deadline = clock.awake() + loadTimeoutMs
+  while (clock.awake() < deadline) {
     if (humanCheckShown(w, t)) {
       return refused(paraphraseErrors.HUMAN_CHECK_SENTENCE)
     }
@@ -330,8 +330,8 @@ function paraphraseChunk(mut w: sessionShapes.World, t: int, chunk: string, rewr
   if (submitted == null) {
     return refused(paraphraseErrors.CHANGED_SHAPE_SENTENCE)
   }
-  const deadline = clock.now() + rewriteTimeoutMs
-  while (clock.now() < deadline) {
+  const deadline = clock.awake() + rewriteTimeoutMs
+  while (clock.awake() < deadline) {
     if (connectionLost(w, t, earlier, chunk)) {
       return refused(paraphraseErrors.NO_CONNECTION_SENTENCE)
     }
@@ -354,7 +354,7 @@ function paraphraseChunk(mut w: sessionShapes.World, t: int, chunk: string, rewr
     if (poll.done) {
       return paraphraseErrors.readsAsRefusal(poll.outputText, chunk) ? refused(paraphraseErrors.REFUSED_SENTENCE) : { ok: true, text: poll.outputText, sentence: "" }
     }
-    if (poll.missingOutput && clock.now() + 400 >= deadline) {
+    if (poll.missingOutput && clock.awake() + 400 >= deadline) {
       return refused(paraphraseErrors.CHANGED_SHAPE_SENTENCE)
     }
     rest(w, t, POLL_MS)

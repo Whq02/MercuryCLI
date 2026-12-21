@@ -30,7 +30,7 @@ function firstNavigation(mut w: sessionShapes.World, t: int, url: string, waitUn
   let starts = 1
   while (true) {
     const last = starts >= sessionShapes.FIRST_NAVIGATION_STARTS
-    const startedAt = clock.now()
+    const startedAt = clock.awake()
     let x = cdpPage.watching(w, h, target, waitUntil, timeoutMs)
     const silence = web && !last ? startedAt + sessionShapes.FIRST_NAVIGATION_SILENCE_MS : x.until
     try {
@@ -46,8 +46,8 @@ function firstNavigation(mut w: sessionShapes.World, t: int, url: string, waitUn
       try {
         return cdpPage.watch(w, h, x)
       } catch (e: cdpPage.NavigationTimeout) {
-        if (clock.now() >= whole || !underWay(w, h, target, pagesBefore, downloadsBefore, proxy, url)) {
-          if (clock.now() >= whole || last) {
+        if (clock.awake() >= whole || !underWay(w, h, target, pagesBefore, downloadsBefore, proxy, url)) {
+          if (clock.awake() >= whole || last) {
             fail e
           }
         } else {
@@ -60,9 +60,9 @@ function firstNavigation(mut w: sessionShapes.World, t: int, url: string, waitUn
         fail e
       }
       if (starts > 1) {
-        while (clock.now() < startedAt + sessionShapes.FIRST_NAVIGATION_SILENCE_MS) {
+        while (clock.awake() < startedAt + sessionShapes.FIRST_NAVIGATION_SILENCE_MS) {
           cdp.checkLife(w)
-          cdp.pump(w, h, clock.now() + 50)
+          cdp.pump(w, h, clock.awake() + 50)
         }
         if (underWay(w, h, target, pagesBefore, downloadsBefore, proxy, url)) {
           fail e
@@ -87,14 +87,14 @@ function popupInFlight(w: sessionShapes.World, t: int): bool {
 }
 
 function popupsSettled(mut w: sessionShapes.World, t: int) uses files, network, shell, clock, random, secrets {
-  const deadline = clock.now() + sessionShapes.POPUP_SETTLE_MS
+  const deadline = clock.awake() + sessionShapes.POPUP_SETTLE_MS
   const tab = w.tabs[t].tab
-  while (births.pending(w, tab) && clock.now() < deadline) {
+  while (births.pending(w, tab) && clock.awake() < deadline) {
     const h = owners.holdOf(w, t)
     if (h < 0) {
       return
     }
-    cdp.pump(w, h, clock.now() + 50)
+    cdp.pump(w, h, clock.awake() + 50)
   }
 }
 

@@ -250,7 +250,7 @@ function hostStart(row: copyeditEngine.CopyeditEngineRow, stopped: () => bool): 
     return refusedStart(`llama-server did not start (${regex.replace(TRAILING, started.error, "")}): run Copyedit again.`)
   }
   keepSpawned(spec)
-  const deadline = clock.now() + START_WAIT_MS
+  const deadline = clock.awake() + START_WAIT_MS
   while (true) {
     if (stopped()) {
       hostStop()
@@ -262,7 +262,7 @@ function hostStart(row: copyeditEngine.CopyeditEngineRow, stopped: () => bool): 
     if (!gone && ready.ready && answers(port ?? 0, "/health")?.status == 200) {
       break
     }
-    if (!gone && clock.now() < deadline) {
+    if (!gone && clock.awake() < deadline) {
       if (ready.ready) {
         clock.sleep(250)
       }

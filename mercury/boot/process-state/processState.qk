@@ -164,7 +164,7 @@ let totalCostUSD = 0.0
 let totalAPIDuration = 0
 let totalAPIDurationWithoutRetries = 0
 let totalToolDuration = 0
-let startTime = 0
+let startTime: clock.Mark | null = null
 let totalLinesAdded = 0
 let totalLinesRemoved = 0
 let unknownModelCost = false
@@ -213,9 +213,9 @@ door function addToTotalDurationState(duration: int, durationWithoutRetries: int
   totalAPIDurationWithoutRetries += durationWithoutRetries
 }
 
-door function addToTotalCostState(modelName: string, delta: ModelUsage, now: int) {
-  if (startTime == 0) {
-    startTime = now
+door function addToTotalCostState(modelName: string, delta: ModelUsage) {
+  if (startTime == null) {
+    startTime = clock.mark()
   }
   totalCostUSD += delta.costUSD
   modelUsage = addUsage(modelUsage, delta, modelName)
@@ -229,11 +229,13 @@ door function getTotalAPIDuration(): int {
   return totalAPIDuration
 }
 
-door function getTotalDuration(): int uses clock {
-  if (startTime == 0) {
-    startTime = clock.now()
+door function getTotalDuration(): int {
+  const began = startTime
+  if (began == null) {
+    startTime = clock.mark()
+    return 0
   }
-  return clock.now() - startTime
+  return clock.mark() - began
 }
 
 door function getTotalAPIDurationWithoutRetries(): int {
@@ -365,12 +367,12 @@ door function getCredentialUnpricedTurns(): Map<string, Map<string, Map<string, 
   return credentialUnpricedTurns
 }
 
-door function resetCostState() uses clock {
+door function resetCostState() {
   totalCostUSD = 0.0
   totalAPIDuration = 0
   totalAPIDurationWithoutRetries = 0
   totalToolDuration = 0
-  startTime = clock.now()
+  startTime = clock.mark()
   totalLinesAdded = 0
   totalLinesRemoved = 0
   unknownModelCost = false
@@ -382,7 +384,7 @@ door function resetCostState() uses clock {
   credentialUnpricedTurns = new Map()
 }
 
-door function setCostStateForRestore(restore: CostStateRestore) uses clock {
+door function setCostStateForRestore(restore: CostStateRestore) {
   totalCostUSD = restore.totalCostUSD
   totalAPIDuration = restore.totalAPIDuration
   totalAPIDurationWithoutRetries = restore.totalAPIDurationWithoutRetries
@@ -391,7 +393,7 @@ door function setCostStateForRestore(restore: CostStateRestore) uses clock {
   totalLinesRemoved = restore.totalLinesRemoved
   const lastDuration = restore.lastDuration
   if (lastDuration != null && lastDuration != 0) {
-    startTime = clock.now() - lastDuration
+    startTime = clock.mark() - lastDuration
   }
   modelUsage = restore.modelUsage ?? modelUsage
   unpricedTurns = restore.unpricedTurns ?? unpricedTurns

@@ -63,7 +63,7 @@ function callWithin(mut w: sessionShapes.World, h: int, session: string, method:
   }
   const holdId = w.holds[h].id
   const id = post(w, h, session, method, params)
-  const until = clock.now() + limitMs
+  const until = clock.awake() + limitMs
   while (true) {
     const at = hold(w, holdId)
     if (at < 0 || !w.holds[at].connected) {
@@ -72,7 +72,7 @@ function callWithin(mut w: sessionShapes.World, h: int, session: string, method:
     if (session != "" && !wiring.sessionAlive(w, at, session)) {
       fail Protocol { method, message: prompts.browserDriverSessionClosed(method) }
     }
-    const now = clock.now()
+    const now = clock.awake()
     if (now >= until) {
       fail Protocol { method, message: prompts.browserDriverTimedOut(method) }
     }
@@ -94,13 +94,13 @@ function callWithin(mut w: sessionShapes.World, h: int, session: string, method:
 
 type Soft = { got: json.Value, abandoned: bool }
 
-function callSoft(mut w: sessionShapes.World, h: int, session: string, method: string, params: string, soft: int, target: string): Soft uses files, network, shell, clock, random, secrets fails Protocol | Halted {
+function callSoft(mut w: sessionShapes.World, h: int, session: string, method: string, params: string, soft: clock.Awake, target: string): Soft uses files, network, shell, clock, random, secrets fails Protocol | Halted {
   if (h < 0 || h >= w.holds.length || !w.holds[h].connected) {
     fail Protocol { method, message: prompts.browserDriverConnectionClosed(method) }
   }
   const holdId = w.holds[h].id
   const id = post(w, h, session, method, params)
-  const until = clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
+  const until = clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
   let checked = false
   while (true) {
     const at = hold(w, holdId)
@@ -110,7 +110,7 @@ function callSoft(mut w: sessionShapes.World, h: int, session: string, method: s
     if (session != "" && !wiring.sessionAlive(w, at, session)) {
       fail Protocol { method, message: prompts.browserDriverSessionClosed(method) }
     }
-    const now = clock.now()
+    const now = clock.awake()
     if (!checked && now >= soft) {
       checked = true
       const p = cdpPage.pageAt(w, at, target)
@@ -138,11 +138,11 @@ function callSoft(mut w: sessionShapes.World, h: int, session: string, method: s
   return { got: null, abandoned: false }
 }
 
-function pump(mut w: sessionShapes.World, h: int, until: int) uses files, network, shell, clock, random, secrets {
+function pump(mut w: sessionShapes.World, h: int, until: clock.Awake) uses files, network, shell, clock, random, secrets {
   pumpFor(w, h, until, -1)
 }
 
-function pumpFor(mut w: sessionShapes.World, h: int, until: int, awaited: int): json.Value uses files, network, shell, clock, random, secrets
+function pumpFor(mut w: sessionShapes.World, h: int, until: clock.Awake, awaited: int): json.Value uses files, network, shell, clock, random, secrets
   requires h >= 0 && h < w.holds.length
 {
   const holdId = w.holds[h].id

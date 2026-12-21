@@ -357,12 +357,12 @@ function answers(url: string): bool uses network {
 }
 
 function waitUntil(up: bool, url: string, budgetMs: int): bool uses network, clock {
-  const deadline = clock.now() + budgetMs
+  const deadline = clock.awake() + budgetMs
   while (true) {
     if (answers(url) == up) {
       return true
     }
-    if (clock.now() >= deadline) {
+    if (clock.awake() >= deadline) {
       return false
     }
     clock.sleep(APP_POLL_MS)

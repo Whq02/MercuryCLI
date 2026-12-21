@@ -28,7 +28,7 @@ function networkCount(w: sessionShapes.World, t: int): sessionShapes.NetworkRefu
 
 function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses files, network, shell, clock, random, secrets {
   const input = downloads.downloadAct(asked)
-  const startedAt = clock.now()
+  const startedAt = clock.awake()
   const tab = input.tab ?? sessionShapes.MAIN_TAB
   w.call = sessionShapes.freshCall()
   owners.beginBrowserActivity(w)
@@ -145,7 +145,7 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
   return json.stringify(out)
 }
 
-function failed(mut w: sessionShapes.World, input: opsSchema.Input, tab: string, sessionAtEntry: int, entryTarget: string, crashedAtEntry: bool, startedAt: int, why: resultText.Pair): resultText.Pair {
+function failed(mut w: sessionShapes.World, input: opsSchema.Input, tab: string, sessionAtEntry: int, entryTarget: string, crashedAtEntry: bool, startedAt: clock.Awake, why: resultText.Pair): resultText.Pair {
   const message = why.today
   const now = owners.activeSession(w, tab)
   const moved = now >= 0 && w.tabs[now].target != entryTarget

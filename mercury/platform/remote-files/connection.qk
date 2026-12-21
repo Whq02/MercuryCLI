@@ -148,10 +148,10 @@ function quietLimit(beatMs: int, quietMs: int): int {
 }
 
 function readPiece(child: int, limitMs: int): shell.Output | null uses shell, clock {
-  const until = clock.now() + limitMs
+  const until = clock.awake() + limitMs
   while (true) {
     const piece = shell.read(child, GLANCE_MS) catch (e: shell.TimedOut) {
-      if (clock.now() >= until) {
+      if (clock.awake() >= until) {
         return null
       }
       clock.sleep(PAUSE_MS)
@@ -184,9 +184,9 @@ function started(authority: target.RemoteAuthority, remoteShell: string, beatSec
   const mark = `${ready}\n`
   let out = ""
   let err = ""
-  const deadline = clock.now() + CONNECT_DEADLINE_MS
+  const deadline = clock.awake() + CONNECT_DEADLINE_MS
   while (true) {
-    const piece = readPiece(child, max(0, deadline - clock.now())) catch (e: shell.Closed) {
+    const piece = readPiece(child, max(0, deadline - clock.awake())) catch (e: shell.Closed) {
       return refusedWith("ssh", `ssh could not reach ${host}: it gave no reason.`)
     }
     if (piece == null) {

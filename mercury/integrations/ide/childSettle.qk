@@ -49,10 +49,10 @@ function settleChildRun(spec: ChildSpec): ChildRun uses files, shell, clock {
   }
   let tails: string[] = []
   let tailBytes = 0
-  const deadline = clock.now() + spec.timeoutMs
+  const deadline = clock.awake() + spec.timeoutMs
   const seat = spec.seat
   while (true) {
-    const left = deadline - clock.now()
+    const left = deadline - clock.awake()
     if (left <= 0) {
       shell.stop(child)
       run.timedOut = true

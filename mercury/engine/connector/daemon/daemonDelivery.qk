@@ -173,8 +173,8 @@ function withdrawSend(id: string, clientMessageId: string) : connectorTypes.With
     return { withdrawn: false, reason: "refused", detail: "a withdraw is already on its way" }
   }
   if (send.state == "pending") {
-    const until = clock.now() + PENDING_WITHDRAW_WAIT_MS
-    while (clock.now() < until && stillPending(id, clientMessageId)) {
+    const until = clock.awake() + PENDING_WITHDRAW_WAIT_MS
+    while (clock.awake() < until && stillPending(id, clientMessageId)) {
       clock.sleep(ADMISSION_POLL_MS)
     }
     const after = daemonConnector.sendOf(id, clientMessageId)

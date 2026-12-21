@@ -41,8 +41,8 @@ function runnerAlive(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses sh
 }
 
 function stopped(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell, clock {
-  const deadline = clock.now() + STOP_SETTLE_MS
-  while (clock.now() < deadline) {
+  const deadline = clock.awake() + STOP_SETTLE_MS
+  while (clock.awake() < deadline) {
     const now = standing(sessionId)
     if (now == null) {
       return null

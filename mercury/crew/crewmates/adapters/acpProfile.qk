@@ -246,7 +246,7 @@ function request(conn: int, method: string, params: json.Value, deadlineMs: int 
   if (!ndjsonChild.write(found.child, wireLine([["id", num(id)], ["method", jsonvalue.text(method)], ["params", params]]))) {
     ndjsonChild.kill(found.child)
   }
-  const until = deadlineMs == null ? -1 : clock.now() + deadlineMs
+  const until = deadlineMs == null ? null : clock.awake() + deadlineMs
   while (true) {
     const answer = takeAnswer(conn, id)
     if (answer != null) {
@@ -261,7 +261,7 @@ function request(conn: int, method: string, params: json.Value, deadlineMs: int 
       requestDropped(conn, id)
       fail AcpFailed { message: closed, rpc: null }
     }
-    if (until >= 0 && clock.now() >= until) {
+    if (until != null && clock.awake() >= until) {
       requestDropped(conn, id)
       fail AcpFailed { message: late, rpc: null }
     }

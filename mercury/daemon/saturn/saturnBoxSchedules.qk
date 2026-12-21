@@ -141,7 +141,7 @@ function readBoxSchedules(forWrite: bool): SaturnBoxFileV1 uses files, shell, sc
 }
 
 function takeBoxLock(lock: string) uses files, shell, clock, screen {
-  const deadline = clock.now() + BOX_LOCK_WAIT_MS
+  const deadline = clock.awake() + BOX_LOCK_WAIT_MS
   while (true) {
     try {
       files.mkdir(lock)
@@ -154,7 +154,7 @@ function takeBoxLock(lock: string) uses files, shell, clock, screen {
         continue
       }
       const stale = clock.now() - facts.modified / 1000000 > BOX_LOCK_STALE_MS
-      if (stale || clock.now() >= deadline) {
+      if (stale || clock.awake() >= deadline) {
         screen.error(`[saturn] box lock broken ${stale ? "(stale holder)" : "(bounded wait exhausted)"} — proceeding`)
         files.remove(lock) catch {
           continue

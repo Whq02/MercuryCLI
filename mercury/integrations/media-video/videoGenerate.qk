@@ -196,22 +196,22 @@ function saveNewFile(project: string, path: string, bytes: string, seat: string)
   fail failed(prompts.videoExists(path))
 }
 
-function left(deadline: int): int uses clock fails Stopped {
-  const now = clock.now()
+function left(deadline: clock.Awake): int uses clock fails Stopped {
+  const now = clock.awake()
   if (now >= deadline) {
     fail Stopped { cancelled: false }
   }
   return deadline - now
 }
 
-function pause(ms: int, deadline: int, seat: string) uses clock fails Stopped {
-  const until = clock.now() + ms
-  while (clock.now() < until) {
+function pause(ms: int, deadline: clock.Awake, seat: string) uses clock fails Stopped {
+  const until = clock.awake() + ms
+  while (clock.awake() < until) {
     if (crew.halted(seat)) {
       fail Stopped { cancelled: true }
     }
     left(deadline)
-    clock.sleep(Math.min(GLANCE_MS, until - clock.now()))
+    clock.sleep(Math.min(GLANCE_MS, until - clock.awake()))
   }
 }
 
@@ -244,7 +244,7 @@ function collapsed(text: string): string {
 }
 
 function generateVideo(input: videoShapes.VideoInput, project: string, seat: string): videoShapes.VideoOutput uses files, shell, network, clock, random, secrets {
-  const deadline = clock.now() + (input.timeoutSeconds ?? 1200) * 1000
+  const deadline = clock.awake() + (input.timeoutSeconds ?? 1200) * 1000
   let jobId = ""
   let submitting = false
   let remoteTerminal = false
@@ -334,7 +334,7 @@ function generateVideo(input: videoShapes.VideoInput, project: string, seat: str
   } catch (e: Stopped) {
     message = e.cancelled ? prompts.VIDEO_CANCELLED_LOCALLY : prompts.VIDEO_DEADLINE
   } catch (e: minimaxVideo.Failed) {
-    message = clock.now() >= deadline ? prompts.VIDEO_DEADLINE : e.message
+    message = clock.awake() >= deadline ? prompts.VIDEO_DEADLINE : e.message
     refusal = e.refusal
   } catch (e: Interrupted) {
     message = prompts.VIDEO_CANCELLED_LOCALLY

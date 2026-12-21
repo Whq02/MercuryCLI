@@ -182,9 +182,9 @@ function handshakeClosed(port: int): blenderProtocol.BridgeResult {
   return blenderProtocol.failed("HANDSHAKE_CLOSED", `could not establish the bridge handshake on 127.0.0.1:${port}`, hint(port))
 }
 
-function connect(mut c: Client, op: string, timeoutMs: int, began: int): blenderProtocol.BridgeResult | null uses network, clock {
+function connect(mut c: Client, op: string, timeoutMs: int, began: clock.Awake): blenderProtocol.BridgeResult | null uses network, clock {
   const waited = blenderProtocol.failed("REQUEST_TIMEOUT", `${op} timed out after ${timeoutMs}ms waiting for the bridge connection`, hint(c.port))
-  const left = began + timeoutMs - clock.now()
+  const left = began + timeoutMs - clock.awake()
   if (left <= 0) {
     return waited
   }
@@ -202,9 +202,9 @@ function connect(mut c: Client, op: string, timeoutMs: int, began: int): blender
     shut(c)
     return handshakeClosed(c.port)
   }
-  const helloBy = clock.now() + HELLO_TIMEOUT_MS
+  const helloBy = clock.awake() + HELLO_TIMEOUT_MS
   while (true) {
-    const now = clock.now()
+    const now = clock.awake()
     if (now >= began + timeoutMs) {
       shut(c)
       return waited
@@ -263,7 +263,7 @@ function lost(): blenderProtocol.BridgeResult {
 }
 
 function exchange(mut c: Client, op: string, args: Map<string, json.Value> | null, timeoutMs: int, seat: string): blenderProtocol.BridgeResult uses network, clock {
-  const began = clock.now()
+  const began = clock.awake()
   if (crew.halted(seat)) {
     return blenderProtocol.failed("REQUEST_ABORTED", `${op} was aborted before it was sent to Blender`, "")
   }
@@ -283,11 +283,11 @@ function exchange(mut c: Client, op: string, args: Map<string, json.Value> | nul
     return blenderProtocol.failed("CONNECTION_LOST", `connection lost before ${op} was sent`, "")
   }
   const deadline = began + timeoutMs
-  while (clock.now() < deadline) {
+  while (clock.awake() < deadline) {
     if (crew.halted(seat)) {
       return blenderProtocol.failed("REQUEST_ABORTED", `${op} was aborted before the bridge answered`, "the bridge had taken the operation, and Blender may still finish it (bpy cannot abort a running script or render); op:\"render_state\" or op:\"scene_info\" reads where it stands")
     }
-    const got = receive(c, min(SLICE_MS, deadline - clock.now()))
+    const got = receive(c, min(SLICE_MS, deadline - clock.awake()))
     let answer: blenderProtocol.BridgeResult | null = null
     for (const frame of got.frames) {
       if (frame.kind == "response" && frame.id == id && answer == null) {
@@ -312,7 +312,7 @@ function exchange(mut c: Client, op: string, args: Map<string, json.Value> | nul
 }
 
 function request(op: string, args: Map<string, json.Value> | null, timeoutMs: int, seat: string): blenderProtocol.BridgeResult uses files, shell, network, clock, random, screen {
-  const began = clock.now()
+  const began = clock.awake()
   while (true) {
     const c = client()
     if (c == null) {
@@ -321,7 +321,7 @@ function request(op: string, args: Map<string, json.Value> | null, timeoutMs: in
     const taken = clientLent(c.key)
     if (taken != null) {
       let lent = taken
-      const answer = exchange(lent.client, op, args, max(1, began + timeoutMs - clock.now()), seat)
+      const answer = exchange(lent.client, op, args, max(1, began + timeoutMs - clock.awake()), seat)
       if (!clientReturned(lent)) {
         shut(lent.client)
       }
@@ -330,7 +330,7 @@ function request(op: string, args: Map<string, json.Value> | null, timeoutMs: in
     if (crew.halted(seat)) {
       return blenderProtocol.failed("REQUEST_ABORTED", `${op} was aborted before it was sent to Blender`, "")
     }
-    if (clock.now() - began >= timeoutMs) {
+    if (clock.awake() - began >= timeoutMs) {
       return blenderProtocol.failed("REQUEST_TIMEOUT", `${op} did not answer within ${timeoutMs}ms`, "another Blender request held the bridge connection the whole time; retry, or blender_status to probe")
     }
     clock.sleep(SLICE_MS)

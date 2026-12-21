@@ -281,7 +281,7 @@ function listenProtocol(mut w: sessionShapes.World, h: int, p: int, method: stri
           kept.push(b)
         }
       }
-      kept.push({ url, reason, at: clock.now() })
+      kept.push({ url, reason, at: clock.awake() })
       w.holds[h].pages[p].wiring.policyBlocks = kept.length > sessionShapes.CONSOLE_RING_CAP ? kept.slice(1) : kept
       capture(w, h, p, "net", prompts.browserPolicyRefused(url, reason))
     }
@@ -410,14 +410,14 @@ function requestFailed(mut w: sessionShapes.World, h: int, p: int, request: sess
   const errorText = relay == null ? chromeText : `net::${metadataProxy.chromeNetErrorFor(relay)}`
   if (isMainNavigation(w, h, p, request)) {
     if (errorText == "net::ERR_ABORTED") {
-      w.holds[h].pages[p].wiring.navWatch.abortedAt = clock.now()
+      w.holds[h].pages[p].wiring.navWatch.abortedAt = clock.awake()
     } else {
-      w.holds[h].pages[p].wiring.navFailure = { url: redactUrl(request.url), errorText, at: clock.now() }
+      w.holds[h].pages[p].wiring.navFailure = { url: redactUrl(request.url), errorText, at: clock.awake() }
     }
     settleNav(w, h, p)
   } else if (request.navigation) {
     if (errorText == "net::ERR_ABORTED") {
-      w.holds[h].pages[p].wiring.navWatch.abortedAt = clock.now()
+      w.holds[h].pages[p].wiring.navWatch.abortedAt = clock.awake()
     }
     settleFrame(w, h, p)
   }
@@ -630,7 +630,7 @@ function popupTabName(mut w: sessionShapes.World): string {
 
 function downloadNotice(mut w: sessionShapes.World, h: int, p: int, params: json.Value): sessionShapes.DownloadNotice uses clock {
   const url = redactUrl(cdp.text(params, "url"))
-  const notice: sessionShapes.DownloadNotice = { guid: cdp.text(params, "guid"), url, filename: cdp.text(params, "suggestedFilename"), bytes: -1, type: docType(w, h, p, url), at: clock.now(), done: false, transfer: "" }
+  const notice: sessionShapes.DownloadNotice = { guid: cdp.text(params, "guid"), url, filename: cdp.text(params, "suggestedFilename"), bytes: -1, type: docType(w, h, p, url), at: clock.awake(), done: false, transfer: "" }
   w.holds[h].pages[p].wiring.downloads.count += 1
   w.holds[h].pages[p].wiring.downloads.last = notice
   return notice

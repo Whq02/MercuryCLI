@@ -241,10 +241,10 @@ function checkLlmHostReply(model: string): LlmHostResult uses files, shell, netw
   if (target == null) {
     return { ok: false, model, registered: true, words: `${w("failed")}${itemGap.GAP}${model} has no road` }
   }
-  const started = clock.now()
+  const started = clock.awake()
   const request: dialog.Request = { model: target.model, systemPrompt: [w("replySystem")], history: [{ role: "user", parts: [dialog.text(w("replyPrompt"))] }], tools: [], maxOutput: 0, effort: "", querySource: "main_thread", enablePromptCaching: false, thinking: "disabled" }
   const reply = withRetry.receive(target, request, false)
-  const elapsedMs = clock.now() - started
+  const elapsedMs = clock.awake() - started
   const text = replyText(reply)
   const fault = reply.fault
   const settled = reply.stop == "end_turn" || reply.stop == "stop"

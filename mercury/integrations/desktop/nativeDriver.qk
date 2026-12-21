@@ -888,13 +888,13 @@ function nativeActivateApplication(app: desktopDriver.DesktopApplication): deskt
   if (reply.state != "ok") {
     return { state: "error", error: reply.error }
   }
-  const deadline = clock.now() + ACTIVATE_WAIT_MS
+  const deadline = clock.awake() + ACTIVATE_WAIT_MS
   while (true) {
     const front = nativeFrontmostApplication()
     if (front.state == "ok" && front.value.identity == app.identity && front.value.pid == app.pid) {
       return front
     }
-    if (clock.now() >= deadline) {
+    if (clock.awake() >= deadline) {
       return { state: "error", error: { kind: "display", note: `${app.name} did not come to the front` } }
     }
     if (!desktopTransport.pause(ACTIVATE_POLL_MS)) {

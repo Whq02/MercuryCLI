@@ -191,11 +191,11 @@ function after(mut w: sessionShapes.World, s: int, deadline: int, marks: opsSett
 }
 
 function pollHeld(mut w: sessionShapes.World, s: int, found: opsTargets.Found, wanted: int, deadline: int): HeldFile[] uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
-  const until = clock.now() + (deadline < 5000 ? deadline : 5000)
+  const until = clock.awake() + (deadline < 5000 ? deadline : 5000)
   let held: HeldFile[] = []
   while (true) {
     held = heldOf(cdp.field(opsTargets.onFound(w, s, found, HELD_OF, []), "value"))
-    if (held.length >= wanted || clock.now() >= until) {
+    if (held.length >= wanted || clock.awake() >= until) {
       return held
     }
     human.pause(w, s, 25)
@@ -420,10 +420,10 @@ function drag(mut w: sessionShapes.World, s: int, kind: string, point: sessionSh
 function chooser(mut w: sessionShapes.World, s: int, handle: opsTargets.Found, own: string, selector: string, staged: browserUploads.StagedUpload, sources: browserUploads.UploadSource[], folder: browserUploads.UploadSource | null, deadline: int, marks: opsSettle.ActMarks, judgedOrigin: string | null): Delivered uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const point = human.pickTargetPoint(w, s, handle, opsTargets.protocolUntil())
   human.humanClickPoint(w, s, point.x, point.y, null)
-  const until = clock.now() + (deadline < CHOOSER_WAIT_MS ? deadline : CHOOSER_WAIT_MS)
+  const until = clock.awake() + (deadline < CHOOSER_WAIT_MS ? deadline : CHOOSER_WAIT_MS)
   let at = page.where(w, s)
-  while (at.p >= 0 && w.holds[at.h].pages[at.p].chooser == null && clock.now() < until) {
-    cdp.pump(w, at.h, clock.now() + 25 < until ? clock.now() + 25 : until)
+  while (at.p >= 0 && w.holds[at.h].pages[at.p].chooser == null && clock.awake() < until) {
+    cdp.pump(w, at.h, clock.awake() + 25 < until ? clock.awake() + 25 : until)
     at = page.where(w, s)
   }
   const opened = at.p < 0 ? null : w.holds[at.h].pages[at.p].chooser
@@ -460,12 +460,12 @@ function chooser(mut w: sessionShapes.World, s: int, handle: opsTargets.Found, o
     quoted.push(cdp.quote(path))
   }
   cdp.call(w, at.h, own, "DOM.setFileInputFiles", `{"files":[${quoted.join(",")}],"backendNodeId":${backend.int}}`)
-  const limit = clock.now() + (deadline < 5000 ? deadline : 5000)
+  const limit = clock.awake() + (deadline < 5000 ? deadline : 5000)
   let held: HeldFile[] = []
   while (true) {
     const now = page.where(w, s)
     held = heldOf(cdp.field(cdp.field(cdp.call(w, now.h, own, "Runtime.callFunctionOn", `{"objectId":${cdp.quote(objectId)},"functionDeclaration":${cdp.quote(HELD_FILES)},"returnByValue":true}`), "result"), "value"))
-    if (held.length >= staged.files || clock.now() >= limit) {
+    if (held.length >= staged.files || clock.awake() >= limit) {
       break
     }
     human.pause(w, s, 25)

@@ -119,9 +119,9 @@ function send(child: int, pcm: string) uses shell fails transcribe.TranscribeErr
 }
 
 function receive(child: int, deadlineMs: int, late: string, cancelled: () => bool): string uses shell, clock fails transcribe.TranscribeError {
-  const until = clock.now() + deadlineMs
+  const until = clock.awake() + deadlineMs
   for (;;) {
-    const left = until - clock.now()
+    const left = until - clock.awake()
     if (left <= 0 || cancelled()) {
       shell.stop(child)
       fail transcribe.TranscribeError { message: left <= 0 ? late : transcribe.CANCELLED }
@@ -141,13 +141,13 @@ function receive(child: int, deadlineMs: int, late: string, cancelled: () => boo
 }
 
 function reply(recorder: Recorder, held: string, deadlineMs: int, late: string, cancelled: () => bool): string uses shell, clock fails transcribe.TranscribeError {
-  const until = clock.now() + deadlineMs
+  const until = clock.awake() + deadlineMs
   let heard = lines(recorder, held)
   let errors = ""
   for (;;) {
     const answer = heard.answer
     if (answer != null) { return answer }
-    const left = until - clock.now()
+    const left = until - clock.awake()
     if (left <= 0 || cancelled()) {
       shell.stop(recorder.child)
       fail transcribe.TranscribeError { message: left <= 0 ? late : transcribe.CANCELLED }

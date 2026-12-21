@@ -109,8 +109,8 @@ function awaitDiagnosticStabilization(mut w: lspServerManager.World, absolutePat
   }
   const fileKey = hostPaths.documentPath(absolutePath)
   let seen = newestSerial(w, fileKey)
-  const deadline = clock.now() + opsShared.STABILIZE_DEADLINE_MS
-  let quietUntil = -1
+  const deadline = clock.awake() + opsShared.STABILIZE_DEADLINE_MS
+  let quietUntil: clock.Awake | null = null
   let last: Stabilization | null = null
   let claimants: string[] = []
   for (const k of lspServerManager.getServersForFile(w, absolutePath)) {
@@ -137,12 +137,12 @@ function awaitDiagnosticStabilization(mut w: lspServerManager.World, absolutePat
           }
         }
         last = counted
-        quietUntil = clock.now() + opsShared.STABILIZE_QUIET_WINDOW_MS
+        quietUntil = clock.awake() + opsShared.STABILIZE_QUIET_WINDOW_MS
       }
     }
-    const now = clock.now()
+    const now = clock.awake()
     const settled = last
-    if (quietUntil > 0 && now >= quietUntil && settled != null) {
+    if (quietUntil != null && now >= quietUntil && settled != null) {
       return settled
     }
     if (now >= deadline) {

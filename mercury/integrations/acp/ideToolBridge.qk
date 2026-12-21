@@ -247,23 +247,23 @@ function exited(snap: json.Value): bool {
 
 function outputAfterExit(terminalId: string, wait: bool): Snapshot uses files, shell, clock fails peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError {
   let snap = outputOf(terminalId)
-  let changed = clock.now()
-  const started = clock.now()
+  let changed = clock.awake()
+  const started = clock.awake()
   if (wait && !exited(snap)) {
-    while (clock.now() - started < EDITOR_OUTPUT_BOUND_MS) {
+    while (clock.awake() - started < EDITOR_OUTPUT_BOUND_MS) {
       clock.sleep(EDITOR_OUTPUT_POLL_MS)
       const next = outputOf(terminalId)
       if (wirecore.text(next, "output") != wirecore.text(snap, "output")) {
-        changed = clock.now()
+        changed = clock.awake()
       }
       snap = next
-      if (exited(snap) || clock.now() - changed >= EDITOR_OUTPUT_QUIET_MS) {
+      if (exited(snap) || clock.awake() - changed >= EDITOR_OUTPUT_QUIET_MS) {
         break
       }
     }
   }
   let notes: string[] = []
-  if (wait && !exited(snap) && clock.now() - changed < EDITOR_OUTPUT_QUIET_MS) {
+  if (wait && !exited(snap) && clock.awake() - changed < EDITOR_OUTPUT_QUIET_MS) {
     notes.push(`The editor's terminal was still printing ${EDITOR_OUTPUT_BOUND_MS / 1000} s after the command ended, so the end of its output may be missing here.`)
   }
   const truncated = wirecore.at(snap, "truncated")

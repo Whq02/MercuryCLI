@@ -5,7 +5,7 @@ const STALLED_TERMINATE_GRACE_MS = 2000
 
 type DaemonStartWaitKind = "starting" | "waiting-other" | "stopping" | "restarting"
 
-type DaemonStartWaitStatus = { kind: DaemonStartWaitKind, pid: int | null, startedAt: int, elapsedSeconds: int, line: string }
+type DaemonStartWaitStatus = { kind: DaemonStartWaitKind, pid: int | null, startedAt: clock.Awake, elapsedSeconds: int, line: string }
 
 type DaemonStartFailure = { kind: "exited" | "timed-out" | "other-start-timed-out" | "standdown" | "spawn-refused", pid: int | null, elapsedMs: int, limitMs: int, logPath: string, logTail: string, detail: string }
 
@@ -95,8 +95,8 @@ function usableNow(pid: int | null): EnsureDaemonOutcome {
   return { ok: true, pid, failure: null, reason: "" }
 }
 
-function noteWaitProgress(kind: DaemonStartWaitKind, pid: int | null, startedAt: int) uses clock {
-  const elapsedMs = clock.now() - startedAt
+function noteWaitProgress(kind: DaemonStartWaitKind, pid: int | null, startedAt: clock.Awake) uses clock {
+  const elapsedMs = clock.awake() - startedAt
   if (elapsedMs < DAEMON_WAIT_NOTICE_AFTER_MS) {
     return
   }
@@ -159,8 +159,8 @@ function stopStalledDaemon(pid: int) uses shell, clock {
     return
   }
   shell.signal(pid, "TERM")
-  const until = clock.now() + STALLED_TERMINATE_GRACE_MS
-  while (ownerWatch.isProcessAlive(pid) && clock.now() < until) {
+  const until = clock.awake() + STALLED_TERMINATE_GRACE_MS
+  while (ownerWatch.isProcessAlive(pid) && clock.awake() < until) {
     clock.sleep(50)
   }
   if (ownerWatch.isProcessAlive(pid)) {
@@ -170,7 +170,7 @@ function stopStalledDaemon(pid: int) uses shell, clock {
 }
 
 function awaitSpawnedUsable(spawned: ownedDaemon.Spawned, limitMs: int): EnsureDaemonOutcome uses files, shell, network, clock, random, screen {
-  const startedAt = clock.now()
+  const startedAt = clock.awake()
   const deadline = startedAt + limitMs
   while (true) {
     const v = handshake.handshakeDaemon(500)
@@ -178,9 +178,9 @@ function awaitSpawnedUsable(spawned: ownedDaemon.Spawned, limitMs: int): EnsureD
       return usableNow(v.daemon?.pid ?? spawned.pid)
     }
     if (!ownerWatch.isProcessAlive(spawned.pid)) {
-      return failOutcome({ kind: "exited", pid: spawned.pid, elapsedMs: clock.now() - startedAt, limitMs, logPath: spawned.logPath, logTail: ownedDaemon.readDaemonLogTail(spawned.logPath, spawned.logOffset), detail: "" })
+      return failOutcome({ kind: "exited", pid: spawned.pid, elapsedMs: clock.awake() - startedAt, limitMs, logPath: spawned.logPath, logTail: ownedDaemon.readDaemonLogTail(spawned.logPath, spawned.logOffset), detail: "" })
     }
-    const remaining = deadline - clock.now()
+    const remaining = deadline - clock.awake()
     if (remaining <= 0) {
       break
     }
@@ -192,22 +192,22 @@ function awaitSpawnedUsable(spawned: ownedDaemon.Spawned, limitMs: int): EnsureD
     return usableNow(finalCheck.daemon?.pid ?? spawned.pid)
   }
   stopStalledDaemon(spawned.pid)
-  return failOutcome({ kind: "timed-out", pid: spawned.pid, elapsedMs: clock.now() - startedAt, limitMs, logPath: spawned.logPath, logTail: ownedDaemon.readDaemonLogTail(spawned.logPath, spawned.logOffset), detail: "" })
+  return failOutcome({ kind: "timed-out", pid: spawned.pid, elapsedMs: clock.awake() - startedAt, limitMs, logPath: spawned.logPath, logTail: ownedDaemon.readDaemonLogTail(spawned.logPath, spawned.logOffset), detail: "" })
 }
 
 function awaitUsableOrGone(limitMs: int): Waited uses files, shell, network, clock, random, screen {
-  const startedAt = clock.now()
+  const startedAt = clock.awake()
   const deadline = startedAt + limitMs
   let lastPid: int | null = null
   let lastLogOffset = 0
   while (true) {
     const v = handshake.handshakeDaemon(500)
     if (usable(v)) {
-      return { outcome: "usable", pid: v.daemon?.pid, elapsedMs: clock.now() - startedAt, logOffset: lastLogOffset }
+      return { outcome: "usable", pid: v.daemon?.pid, elapsedMs: clock.awake() - startedAt, logOffset: lastLogOffset }
     }
     const hold = planeHold()
     if (hold.state == "clear" && v.state == "absent") {
-      return { outcome: "gone", pid: null, elapsedMs: clock.now() - startedAt, logOffset: lastLogOffset }
+      return { outcome: "gone", pid: null, elapsedMs: clock.awake() - startedAt, logOffset: lastLogOffset }
     }
     if (hold.state != "clear") {
       lastPid = hold.pid
@@ -215,9 +215,9 @@ function awaitUsableOrGone(limitMs: int): Waited uses files, shell, network, clo
     } else if (v.daemon?.pid != null) {
       lastPid = v.daemon?.pid
     }
-    const remaining = deadline - clock.now()
+    const remaining = deadline - clock.awake()
     if (remaining <= 0) {
-      return { outcome: "timeout", pid: lastPid, elapsedMs: clock.now() - startedAt, logOffset: lastLogOffset }
+      return { outcome: "timeout", pid: lastPid, elapsedMs: clock.awake() - startedAt, logOffset: lastLogOffset }
     }
     noteWaitProgress(hold.state == "stopping" ? "stopping" : "waiting-other", lastPid, startedAt)
     clock.sleep(remaining < DAEMON_POLL_MS ? remaining : DAEMON_POLL_MS)
@@ -225,26 +225,26 @@ function awaitUsableOrGone(limitMs: int): Waited uses files, shell, network, clo
 }
 
 function awaitDeparture(limitMs: int): Waited uses files, shell, network, clock, random, screen {
-  const startedAt = clock.now()
+  const startedAt = clock.awake()
   const deadline = startedAt + limitMs
   let lastPid: int | null = null
   let lastLogOffset = 0
   while (true) {
     const hold = planeHold()
     if (hold.state == "clear") {
-      return { outcome: "clear", pid: null, elapsedMs: clock.now() - startedAt, logOffset: lastLogOffset }
+      return { outcome: "clear", pid: null, elapsedMs: clock.awake() - startedAt, logOffset: lastLogOffset }
     }
     lastPid = hold.pid
     if (hold.state == "held") {
       lastLogOffset = hold.logOffset ?? lastLogOffset
       const v = handshake.handshakeDaemon(500)
       if (usable(v)) {
-        return { outcome: "usable", pid: v.daemon?.pid, elapsedMs: clock.now() - startedAt, logOffset: lastLogOffset }
+        return { outcome: "usable", pid: v.daemon?.pid, elapsedMs: clock.awake() - startedAt, logOffset: lastLogOffset }
       }
     }
-    const remaining = deadline - clock.now()
+    const remaining = deadline - clock.awake()
     if (remaining <= 0) {
-      return { outcome: "timeout", pid: lastPid, elapsedMs: clock.now() - startedAt, logOffset: lastLogOffset }
+      return { outcome: "timeout", pid: lastPid, elapsedMs: clock.awake() - startedAt, logOffset: lastLogOffset }
     }
     noteWaitProgress(hold.state == "stopping" ? "stopping" : "waiting-other", lastPid, startedAt)
     clock.sleep(remaining < DAEMON_POLL_MS ? remaining : DAEMON_POLL_MS)
@@ -252,7 +252,7 @@ function awaitDeparture(limitMs: int): Waited uses files, shell, network, clock,
 }
 
 function awaitSuccessor(oldPid: int | null, limitMs: int): EnsureDaemonOutcome | null uses files, shell, network, clock, random, screen {
-  const startedAt = clock.now()
+  const startedAt = clock.awake()
   const deadline = startedAt + limitMs
   while (true) {
     const v = handshake.handshakeDaemon(500)
@@ -262,7 +262,7 @@ function awaitSuccessor(oldPid: int | null, limitMs: int): EnsureDaemonOutcome |
     if (v.state == "absent" && planeHold().state == "clear") {
       return null
     }
-    const remaining = deadline - clock.now()
+    const remaining = deadline - clock.awake()
     if (remaining <= 0) {
       return null
     }

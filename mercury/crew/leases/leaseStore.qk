@@ -182,7 +182,7 @@ function inStore<D, F>(route: leaseRoutes.StoreRoute, create: bool, change: (sto
     leaseDb.checkedLeaseStorage(route.file, true)
     hiddenFromGit(route)
   }
-  const until = clock.now() + STORE_WRITE_WAIT_MS
+  const until = clock.awake() + STORE_WRITE_WAIT_MS
   while (true) {
     try {
       const lock = files.lock(`${route.file}.lock`)
@@ -193,7 +193,7 @@ function inStore<D, F>(route: leaseRoutes.StoreRoute, create: bool, change: (sto
       }
       return outcome.value
     } catch (e: files.Locked) {
-      if (clock.now() >= until) {
+      if (clock.awake() >= until) {
         fail leaseDb.StoreFault { kind: "busy", words: `The lease store ${route.file} stayed locked by another process for ${STORE_WRITE_WAIT_MS / 1000} seconds, so this lease call changed nothing. Make the call again; if it stays locked, a suspended Mercury process is holding it: resume or end that process.` }
       }
       clock.sleep(1 + random.bytes(1)[0] % STORE_WRITE_STEP_MS)

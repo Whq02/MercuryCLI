@@ -178,7 +178,7 @@ function titleOf(mut w: sessionShapes.World, t: int, limit: int): string uses fi
     return ""
   }
   try {
-    const got = cdpPage.evaluate(w, at.h, at.target, cdpPage.mainFrame(w, at.h, at.p), "utility", "() => document.title", [], true, clock.now() + limit)
+    const got = cdpPage.evaluate(w, at.h, at.target, cdpPage.mainFrame(w, at.h, at.p), "utility", "() => document.title", [], true, clock.awake() + limit)
     return cdp.text(got, "value")
   } catch (e: cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown) {
     return ""
@@ -410,7 +410,7 @@ function surfaceOrigin(mut w: sessionShapes.World, t: int, frame: string): strin
   if (frame == cdpPage.mainFrame(w, at.h, at.p)) {
     return owners.originOf(url(w, t))
   }
-  const got = cdpPage.evaluate(w, at.h, at.target, frame, "utility", "() => window.origin", [], true, clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+  const got = cdpPage.evaluate(w, at.h, at.target, frame, "utility", "() => window.origin", [], true, clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
   const origin = cdp.text(got, "value")
   return origin == "null" ? "opaque:" : owners.originOf(origin)
 }
@@ -442,7 +442,7 @@ type Landing = { frame: string, point: sessionShapes.Point | null }
 
 function innerFrameAt(mut w: sessionShapes.World, t: int, frame: string, point: sessionShapes.Point | null): Landing | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const at = where(w, t)
-  const until = clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
+  const until = clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
   for (const child of cdpPage.children(w, at.h, at.p, frame)) {
     const holder = cdpElement.frameElement(w, at.h, at.target, child, until)
     if (holder == "") {
@@ -476,7 +476,7 @@ function landingOrigin(mut w: sessionShapes.World, t: int, from: Landing): strin
 
 function heldFrameOrigin(mut w: sessionShapes.World, t: int, holder: opsTargets.Found): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const at = where(w, t)
-  const until = clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
+  const until = clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
   const held = cdpElement.contentFrame(w, at.h, at.target, holder.frame, holder.object, until)
   if (held == "") {
     return ""
@@ -495,7 +495,7 @@ function actOrigin(mut w: sessionShapes.World, t: int, input: opsSchema.Input): 
     try {
       const at = where(w, t)
       const surface = targetSurface(w, t, input)
-      const holder = cdpQuery.query(w, at.h, at.target, surface, "main", "", selector, clock.now() + 1000)
+      const holder = cdpQuery.query(w, at.h, at.target, surface, "main", "", selector, clock.awake() + 1000)
       if (holder != null) {
         looked = heldFrameOrigin(w, t, { object: holder, frame: surface })
       }
@@ -546,7 +546,7 @@ function layerOf(mut w: sessionShapes.World, t: int, world: string): Face | null
     return null
   }
   try {
-    const got = cdpPage.evaluate(w, at.h, at.target, cdpPage.mainFrame(w, at.h, at.p), world, TITLE_AND_LAYER_IN, [cdpPage.value(cdp.quote(LAYER_ROOT))], true, clock.now() + MISS_LOOK_MS)
+    const got = cdpPage.evaluate(w, at.h, at.target, cdpPage.mainFrame(w, at.h, at.p), world, TITLE_AND_LAYER_IN, [cdpPage.value(cdp.quote(LAYER_ROOT))], true, clock.awake() + MISS_LOOK_MS)
     const value = cdp.field(got, "value")
     const layer = cdp.field(value, "layer")
     if (layer == null) {

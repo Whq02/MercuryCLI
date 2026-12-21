@@ -83,7 +83,7 @@ function outputLines(text: string): string[] {
 
 function runCmake(call: CmakeCall): CppBuildRun uses files, shell, clock, random {
   const argv = [call.cmakePath, ...call.args]
-  const startedAt = clock.now()
+  const startedAt = clock.awake()
   const timeoutMs = call.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const run = childSettle.settleChildRun({ argv, cwd: call.cwd, env: subprocessEnv.subprocessEnv("window", false), timeoutMs, headCap: OUTPUT_MAX_BYTES, tailCap: 0, apart: false })
   let lines = outputLines(run.head)
@@ -105,7 +105,7 @@ function runCmake(call: CmakeCall): CppBuildRun uses files, shell, clock, random
   const ok = exitCode == 0
   const truth: CompileDbTruth = ok ? compileDbTruth(call.expectDbDir, call.from) : {}
   const detail = run.timedOut ? prompts.cppBuildTimedOut(call.args[0] ?? "", timeoutMs) : ok ? prompts.cppBuildExitedZero(truth.compileDb, truth.compileDbVisibleToClangd == true) : prompts.cppBuildExitedWith(exitCode != null ? `${exitCode}` : `null (${signal ?? "spawn failure"})`, artifactRef)
-  return { op: call.op, ok, argv, exitCode, signal, durationMs: clock.now() - startedAt, outputTail: lines.slice(lines.length > OUTPUT_TAIL_LINES ? lines.length - OUTPUT_TAIL_LINES : 0), artifactRef, compileDb: truth.compileDb, compileDbVisibleToClangd: truth.compileDbVisibleToClangd, detail }
+  return { op: call.op, ok, argv, exitCode, signal, durationMs: clock.awake() - startedAt, outputTail: lines.slice(lines.length > OUTPUT_TAIL_LINES ? lines.length - OUTPUT_TAIL_LINES : 0), artifactRef, compileDb: truth.compileDb, compileDbVisibleToClangd: truth.compileDbVisibleToClangd, detail }
 }
 
 function listCMakePresets(from: string): CMakePresetListing uses files, shell, clock {

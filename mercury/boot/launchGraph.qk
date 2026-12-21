@@ -99,8 +99,8 @@ function armBackgroundDiscovery() uses files, shell, screen, network, clock, ran
 }
 
 function runBackground(): int uses files, shell, screen, network, clock, random, secrets, memory {
-  const deadline = clock.now() + BACKGROUND_DEADLINE_MS
-  while (!isInputLive() && clock.now() < deadline) {
+  const deadline = clock.awake() + BACKGROUND_DEADLINE_MS
+  while (!isInputLive() && clock.awake() < deadline) {
     clock.sleep(10)
   }
   clock.sleep(BACKGROUND_SETTLE_MS)

@@ -23,10 +23,10 @@ function reusable(row: PinnedFile, path: string): bool uses files {
 }
 
 function downloadPinnedFile(row: PinnedFile, dir: string, deadlineMs: int = 900000, force: bool = false): PinnedDownload uses files, network, clock fails PinnedDownloadFailed {
-  const started = clock.now()
+  const started = clock.awake()
   const path = pinnedPath(row, dir)
   if (!force && reusable(row, path)) {
-    return { path, bytes: row.bytes, sha256: row.sha256, ms: clock.now() - started, reused: true }
+    return { path, bytes: row.bytes, sha256: row.sha256, ms: clock.awake() - started, reused: true }
   }
   const part = partPath(row, dir)
   try {
@@ -66,7 +66,7 @@ function downloadPinnedFile(row: PinnedFile, dir: string, deadlineMs: int = 9000
   } catch (e: files.NotFound | files.Denied) {
     fail refusedAt(part, `the download of ${row.file} could not be put in place: ${e.path}`)
   }
-  return { path, bytes: done.bytes, sha256: done.sha256, ms: clock.now() - started, reused: false }
+  return { path, bytes: done.bytes, sha256: done.sha256, ms: clock.awake() - started, reused: false }
 }
 
 function refusedAt(part: string, message: string): PinnedDownloadFailed uses files {

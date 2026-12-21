@@ -27,7 +27,7 @@ const EVENT_SOURCE = 8
 const OBJECT_APPLICATION = 24
 let absentSession = false
 let publicationDisplay = 0
-let busFailedAt = -1
+let busFailedAt: clock.Awake | null = null
 
 door function busDisplay(): int uses shell fails system.Missing {
   if (publicationDisplay != 0) {
@@ -102,11 +102,12 @@ door function initialize(): bool uses shell, clock fails system.Missing {
     return true
   }
   const published = (shell.env("AT_SPI_BUS_ADDRESS") ?? "") != "" || publishedBus()
-  if (!published && busFailedAt >= 0 && clock.now() - busFailedAt < BUS_RECHECK_MS) {
+  const failedAt = busFailedAt
+  if (!published && failedAt != null && clock.awake() - failedAt < BUS_RECHECK_MS) {
     return false
   }
   if (!(published || sessionBus()) || system.call(spi("init"), ">i", []) < 0) {
-    busFailedAt = clock.now()
+    busFailedAt = clock.awake()
     return false
   }
   closeBusDisplay()
@@ -288,14 +289,14 @@ door function tree(ask: nativeHost.HostAsk): nativeHost.HostTree uses shell, clo
   let focused: desktopDriver.DesktopTreeElement | null = null
   let reason: string | null = null
   let truncated = false
-  const until = clock.now() + 6000
+  const until = clock.awake() + 6000
   while (next.length > 0) {
     const entry = next.pop()
     if (entry == null) {
       break
     }
     const element = entry.ref
-    if (out.length >= count || clock.now() > until) {
+    if (out.length >= count || clock.awake() > until) {
       if (out.length < count) {
         reason = "the walk stopped after 6000 ms"
       }
@@ -318,7 +319,7 @@ door function tree(ask: nativeHost.HostAsk): nativeHost.HostTree uses shell, clo
       const limit = entry.depth == 0 ? children : min(children, count - out.length)
       truncated = truncated || limit < children
       let active: Visit | null = null
-      for (let i = limit - 1; i >= 0 && clock.now() < until; i -= 1) {
+      for (let i = limit - 1; i >= 0 && clock.awake() < until; i -= 1) {
         const ref = item(element, i)
         if (ref == 0) {
           truncated = true

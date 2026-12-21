@@ -59,7 +59,7 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
         return noSession(w, run.tab)
       }
       const deadline = opsTargets.actDeadline(input)
-      const t0 = clock.now()
+      const t0 = clock.awake()
       const selector = input.selector
       const text = input.text
       const waited = selector != null && selector != "" ? prompts.browserWaitedSelector(selector) : text != null ? prompts.browserWaitedText(page.preview(text, 40)) : prompts.BROWSER_WAITED_NAVIGATION

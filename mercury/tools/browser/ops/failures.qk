@@ -34,7 +34,7 @@ function noSessionWords(w: sessionShapes.World, tab: string): resultText.Pair {
     open.push(w.tabs[t].tab)
   }
   if (open.length == 0) {
-    return owners.sessionGoneAt(w) == 0 ? browserActionResultWords.NO_SESSION : browserActionResultWords.GONE
+    return owners.sessionGoneAt(w) == null ? browserActionResultWords.NO_SESSION : browserActionResultWords.GONE
   }
   return browserActionText.noTab(tab, owners.endedTab(w, tab), open)
 }

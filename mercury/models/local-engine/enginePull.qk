@@ -74,7 +74,7 @@ function pullCheckpoint(repo: string, onProgress: (progress: localEngineContract
   pullStarted(repo, child)
   const report = () => onProgress({ repo, bytes: cacheBytesOf(root, point.repo), totalBytes: point.downloadBytes })
   report()
-  let nextReport = clock.now() + 500
+  let nextReport = clock.awake() + 500
   let code = -1
   let asked = false
   while (code < 0) {
@@ -96,8 +96,8 @@ function pullCheckpoint(repo: string, onProgress: (progress: localEngineContract
     } catch (e: shell.Closed) {
       code = 1
     }
-    if (clock.now() >= nextReport) {
-      nextReport = clock.now() + 500
+    if (clock.awake() >= nextReport) {
+      nextReport = clock.awake() + 500
       report()
     }
   }

@@ -7,7 +7,7 @@ function transferWords(mut w: sessionShapes.World, i: int): resultText.Pair uses
   if (transfer.state == "failed") {
     return browserActionText.transferFailed(transfer.id, transfer.failure ?? "", transfer.name, transfer.url)
   }
-  const idle = (clock.now() - transfer.movedAt) / 1000
+  const idle = (clock.awake() - transfer.movedAt) / 1000
   return browserActionText.transferArriving(transfer.id, page.bytesWords(transfer.received), transfer.total < 0 ? "" : page.bytesWords(transfer.total), transfer.name, transfer.url, idle)
 }
 
@@ -65,15 +65,15 @@ function downloadSought(mut w: sessionShapes.World, s: int, before: int, timeout
   }
   const asked = Math.floor(timeoutMs ?? 0.0 + opsSchema.WAIT_DEFAULT_MS)
   const budget = asked < 250 ? 250 : asked > opsSchema.WAIT_CAP_MS ? opsSchema.WAIT_CAP_MS : asked
-  const until = clock.now() + budget
+  const until = clock.awake() + budget
   let interrupted = false
   try {
-    while (clock.now() < until) {
+    while (clock.awake() < until) {
       const now = opsSettle.wiringOf(w, s)
       if (now == null || now.downloads.count > before) {
         break
       }
-      opsSettle.pumpTab(w, s, clock.now() + 50 < until ? clock.now() + 50 : until)
+      opsSettle.pumpTab(w, s, clock.awake() + 50 < until ? clock.awake() + 50 : until)
     }
   } catch (e: cdp.Halted) {
     interrupted = true
@@ -86,10 +86,10 @@ function downloadSought(mut w: sessionShapes.World, s: int, before: int, timeout
   if (after == null || after.downloads.count == before || began == null) {
     return browserActionText.noDownloadBegun(interrupted, budget)
   }
-  const deadline = clock.now() + 1000
+  const deadline = clock.awake() + 1000
   try {
-    while (clock.now() < deadline && !opsSettle.noticeDone(w, s)) {
-      opsSettle.pumpTab(w, s, clock.now() + 50 < deadline ? clock.now() + 50 : deadline)
+    while (clock.awake() < deadline && !opsSettle.noticeDone(w, s)) {
+      opsSettle.pumpTab(w, s, clock.awake() + 50 < deadline ? clock.awake() + 50 : deadline)
     }
   } catch (e: cdp.Halted) {
   }

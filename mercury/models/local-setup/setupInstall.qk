@@ -155,10 +155,10 @@ function runInstall(plan: setupTypes.InstallPlan): setupTypes.ExecResult uses fi
 }
 
 function waitForInstall(plan: setupTypes.InstallPlan, run: setupTypes.SetupRun, onWait: (line: string) => void uses files, shell, clock, screen): setupTypes.OllamaInstallFound uses files, shell, clock, screen {
-  const started = clock.now()
+  const started = clock.awake()
   let last = findOllamaInstall()
-  while (last.found == "none" && clock.now() - started < setupTypes.SETUP_INSTALL_WAIT_MS && !run.stopped()) {
-    onWait(`waiting for ${plan.waitsFor}${itemGap.GAP}${setupIo.seconds(clock.now() - started)}`)
+  while (last.found == "none" && clock.awake() - started < setupTypes.SETUP_INSTALL_WAIT_MS && !run.stopped()) {
+    onWait(`waiting for ${plan.waitsFor}${itemGap.GAP}${setupIo.seconds(clock.awake() - started)}`)
     clock.sleep(setupTypes.SETUP_INSTALL_POLL_MS)
     last = findOllamaInstall()
   }

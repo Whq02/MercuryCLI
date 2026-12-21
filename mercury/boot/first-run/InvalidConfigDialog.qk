@@ -50,10 +50,10 @@ function body(failure: globalConfig.ConfigParseFailure, backupPath: string | nul
 
 function chooseInvalidConfig(failure: globalConfig.ConfigParseFailure, backupPath: string | null): string uses files, shell, screen, clock {
   const options = choices(backupPath)
-  const opened = clock.now()
+  const opened = clock.awake()
   const depth = colorize.depth()
   let selected = 0
-  let exitUntil = 0
+  let exitUntil = clock.awake()
   let reader = keys.start(1048576)
   let previous = compositor.start()
   while (true) {
@@ -66,7 +66,7 @@ function chooseInvalidConfig(failure: globalConfig.ConfigParseFailure, backupPat
     while (lines.length < rows) {
       lines.push("")
     }
-    if (exitUntil > clock.now() && rows > 0) {
+    if (exitUntil > clock.awake() && rows > 0) {
       lines[rows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
     }
     const next = compositor.frame(lines.slice(0, rows), columns, rows, -1, 0, mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth), depth)
@@ -79,7 +79,7 @@ function chooseInvalidConfig(failure: globalConfig.ConfigParseFailure, backupPat
     if (bytes == null) {
       return "exit"
     }
-    if (clock.now() - opened < ARM_MS) {
+    if (clock.awake() - opened < ARM_MS) {
       continue
     }
     const found = bytes != "" ? keys.feed(reader, bytes) : keyCarry.expire(reader)
@@ -89,13 +89,13 @@ function chooseInvalidConfig(failure: globalConfig.ConfigParseFailure, backupPat
     }
     for (const key of found) {
       if (key.name == "text" && key.ctrl && key.text == "c" && !key.alt) {
-        if (exitUntil > clock.now()) return "exit"
-        exitUntil = clock.now() + useDoublePress.QUIT_LINE_MS
+        if (exitUntil > clock.awake()) return "exit"
+        exitUntil = clock.awake() + useDoublePress.QUIT_LINE_MS
         ExitChordNotice.armed()
         continue
       }
       if (key.mouse == null && key.name != "focus" && key.name != "blur") {
-        exitUntil = 0
+        exitUntil = clock.awake()
       }
       if (key.name == "up") {
         selected = (selected + options.length - 1) % options.length

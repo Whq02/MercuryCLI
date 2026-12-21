@@ -197,9 +197,9 @@ door function checkDropped(token: int) {
 
 function checkWithin(roots: installLayout.LayoutRoots, limitMs: int): updateService.CheckOutcome | null uses files, shell, network, clock, screen, random {
   const token = checkStarted(roots)
-  const until = clock.now() + limitMs
+  const until = clock.awake() + limitMs
   while (!checkEnded(token)) {
-    if (clock.now() >= until) {
+    if (clock.awake() >= until) {
       checkDropped(token)
       return null
     }

@@ -616,9 +616,9 @@ function launched(start: ConcourseDispatchRecordV1, req: ConcourseDispatchReques
 }
 
 function parkLanded(runnerId: string): bool uses files, shell, clock {
-  const until = clock.now() + park.RETIREMENT_EXIT_WAIT_MS
+  const until = clock.awake() + park.RETIREMENT_EXIT_WAIT_MS
   while (runnerQuiescence.fenced(runnerId) || concourseStore.readSessionWorkers().get(runnerId)?.parkIntent != null) {
-    if (clock.now() >= until) {
+    if (clock.awake() >= until) {
       return false
     }
     pace.beat(50, "a fenced runner leaves on its own time")

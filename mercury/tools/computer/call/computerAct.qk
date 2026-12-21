@@ -402,13 +402,13 @@ function performFill(driver: desktopDriver.DesktopDriver, input: computerSchema.
       return { done: false, held: null }
     }
     let held: string | null = null
-    const until = clock.now() + computerSchema.FILL_READ_MS
+    const until = clock.awake() + computerSchema.FILL_READ_MS
     while (true) {
       held = heldValue(driver, front, element, point)
       if (held == text || held == null) {
         break
       }
-      const left = until - clock.now()
+      const left = until - clock.awake()
       if (left <= 0) {
         break
       }

@@ -14,8 +14,8 @@ function suspended(found: keys.Key[], enter: string): bool uses files, screen, s
 }
 
 function stopChatForSuspend() uses files, shell, screen, clock {
-  const asked = clock.now()
-  while (!terminalQuerier.querierSettled() && clock.now() - asked < terminalQuerier.BATCH_DEADLINE_MS) {
+  const asked = clock.awake()
+  while (!terminalQuerier.querierSettled() && clock.awake() - asked < terminalQuerier.BATCH_DEADLINE_MS) {
     clock.sleep(10)
   }
   if (!chat.suspend()) {

@@ -73,8 +73,8 @@ function connectLines(title: string, mode: string, note: string, address: string
 }
 
 function caught(mut slot: signInResultSlot.Slot, listener: int, limitMs: int): Caught | null uses network, clock, random {
-  const until = clock.now() + limitMs
-  while (clock.now() < until) {
+  const until = clock.awake() + limitMs
+  while (clock.awake() < until) {
     const told = SignInFlow.asked()
     if (told.cancel) {
       return null

@@ -285,7 +285,7 @@ function bornAttached(mut w: sessionShapes.World, h: int, session: string, info:
   }
   const baseline = w.holds[h].baseline
   const kit: sessionShapes.PageKit = { session, identity: null, languages: baseline.languages, timeZone: baseline.timeZone, presented: null, born: null, fetchHeld: false, firstRequestUnarmed: false, frames: [] }
-  const birth: sessionShapes.Birth = { opener: openerName, keep: false, posted: false, ready: false, due: 0, waited: false, died: 0, watching: true }
+  const birth: sessionShapes.Birth = { opener: openerName, keep: false, posted: false, ready: false, due: null, waited: false, died: null, watching: true }
   armAttached(w, h, newPage(w, h, cdp.text(info, "targetId"), session, cdp.text(info, "url"), kit, birth))
 }
 
@@ -311,7 +311,7 @@ function bornPage(mut w: sessionShapes.World, h: int, session: string, info: jso
   if (opener >= 0) {
     openerName = w.tabs[opener].tab
   }
-  const birth: sessionShapes.Birth = { opener: openerName, keep, posted: false, ready: false, due: 0, waited: false, died: 0, watching: true }
+  const birth: sessionShapes.Birth = { opener: openerName, keep, posted: false, ready: false, due: null, waited: false, died: null, watching: true }
   const p = newPage(w, h, target, session, cdp.text(info, "url"), kit, birth)
   let opening: string | null = null
   if (openerPage >= 0) {
@@ -528,9 +528,9 @@ function birthEvent(mut w: sessionShapes.World, h: int, p: int, method: string, 
         }
         const errorText = relay == null ? chromeText : `net::${metadataProxy.chromeNetErrorFor(relay)}`
         if (errorText == "net::ERR_ABORTED") {
-          w.holds[h].pages[p].wiring.navWatch.abortedAt = clock.now()
+          w.holds[h].pages[p].wiring.navWatch.abortedAt = clock.awake()
         } else {
-          w.holds[h].pages[p].wiring.navFailure = { url: wiring.redactUrl(entry.url), errorText, at: clock.now() }
+          w.holds[h].pages[p].wiring.navFailure = { url: wiring.redactUrl(entry.url), errorText, at: clock.awake() }
         }
         wiring.capture(w, h, p, "net", prompts.browserNetFailed(entry.method, wiring.redactUrl(entry.url), errorText, "document"))
       }
@@ -612,28 +612,30 @@ function birthGone(mut w: sessionShapes.World, h: int, p: int) uses files, netwo
     return
   }
   let b = birth
-  b.died = clock.now() + 250
+  b.died = clock.awake() + 250
   w.holds[h].pages[p].birth = b
   w.holds[h].pages[p].closed = true
 }
 
 function tick(mut w: sessionShapes.World, h: int) uses files, network, shell, clock, random, secrets {
-  const now = clock.now()
+  const now = clock.awake()
   let i = 0
   while (i < w.holds[h].pages.length) {
     const birth = w.holds[h].pages[i].birth
     const target = w.holds[h].pages[i].target
-    if (birth != null && birth.died > 0 && now >= birth.died) {
+    const died = birth?.died ?? null
+    if (died != null && now >= died) {
       dropBirth(w, h, target)
       continue
     }
-    if (birth != null && birth.died == 0 && birth.opener != null && birth.ready) {
-      if (birth.due == 0) {
+    if (birth != null && died == null && birth.opener != null && birth.ready) {
+      const due = birth.due
+      if (due == null) {
         const url = w.holds[h].pages[i].url
         let b = birth
         b.due = url == "" || url == "about:blank" ? now + 300 : now
         w.holds[h].pages[i].birth = b
-      } else if (now >= birth.due) {
+      } else if (now >= due) {
         popup(w, h, i)
         if (cdpPage.pageAt(w, h, target) == i) {
           i += 1

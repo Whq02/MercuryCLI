@@ -61,9 +61,9 @@ function refuse(fd: int, status: string, words: string, port: int) uses files, s
   debugLog.logForDebugging(`[phone-door] refused a connection from port ${port}: ${words}`, "debug")
   try {
     network.send(fd, refusalBytes(status, words).bytes(), REFUSED_LINGER_MS)
-    const until = clock.now() + REFUSED_LINGER_MS
-    while (clock.now() < until) {
-      const heard = network.receive(fd, RECEIVE_BYTES, until - clock.now())
+    const until = clock.awake() + REFUSED_LINGER_MS
+    while (clock.awake() < until) {
+      const heard = network.receive(fd, RECEIVE_BYTES, until - clock.awake())
       if (heard.length == 0) {
         break
       }
@@ -84,9 +84,9 @@ function headEnd(bytes: int[]): int {
 
 function more(mut w: Wire, limitMs: int, stopped?: () => bool): bool uses network, clock {
   const had = w.held.length
-  const until = clock.now() + limitMs
+  const until = clock.awake() + limitMs
   while (!w.ended && w.held.length == had) {
-    const left = until - clock.now()
+    const left = until - clock.awake()
     if (left <= 0 || (stopped != null && stopped())) {
       w.ended = true
       return false
@@ -142,12 +142,12 @@ function all(r: Request, name: string): string[] {
 
 function readRequest(mut w: Wire, idleMs: int, bodyCap: int, stopped?: () => bool): Read uses network, clock {
   let end = headEnd(w.held)
-  const until = clock.now() + idleMs
+  const until = clock.awake() + idleMs
   while (end < 0) {
     if (w.held.length > HEAD_CAP_BYTES) {
       return { kind: "bad", status: 431 }
     }
-    if (clock.now() >= until || !more(w, until - clock.now(), stopped)) {
+    if (clock.awake() >= until || !more(w, until - clock.awake(), stopped)) {
       return { kind: "ended" }
     }
     end = headEnd(w.held)

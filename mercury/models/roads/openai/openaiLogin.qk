@@ -152,10 +152,10 @@ door function runOpenaiDeviceLogin(): int uses files, screen, shell, network, cl
     screen.print(hint)
     screen.print(OPENAI_DEVICE_NOTE)
   }
-  const deadline = clock.now() + DEVICE_WAIT
+  const deadline = clock.awake() + DEVICE_WAIT
   let intervalMs = Math.max(1, stated > 0 ? stated : spoken != null && spoken > 0 ? spoken : 5) * 1000
   while (true) {
-    if (clock.now() > deadline) {
+    if (clock.awake() > deadline) {
       return SignInFlow.landed(openaiConnectFailedReceipt("OpenAI sign-in expired before the code was approved \u{2014} retry from /logins openai", true), false)
     }
     if (SignInFlow.closed(intervalMs)) {

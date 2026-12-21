@@ -5,7 +5,7 @@ type CloseOutcome = "closed" | "killed" | "unfinished" | "gone" | "detached"
 const TEMP_PROFILE_PREFIX = "quicksilver_dev_chrome_profile-"
 
 function clearIdleLease(mut w: sessionShapes.World) {
-  w.idleDue = 0
+  w.idleDue = null
 }
 
 function armIdleLease(mut w: sessionShapes.World) uses clock {
@@ -13,11 +13,11 @@ function armIdleLease(mut w: sessionShapes.World) uses clock {
   if (w.disposed || w.activeCalls > 0 || w.launching || liveTabs(w) == 0) {
     return
   }
-  w.idleDue = clock.now() + sessionShapes.BROWSER_IDLE_MS
+  w.idleDue = clock.awake() + sessionShapes.BROWSER_IDLE_MS
 }
 
 function idleLapse(mut w: sessionShapes.World) uses files, network, shell, clock, random, secrets {
-  w.idleDue = 0
+  w.idleDue = null
   if (w.activeCalls > 0 || w.launching || liveTabs(w) == 0) {
     return
   }
@@ -143,9 +143,9 @@ function closeChild(mut w: sessionShapes.World, h: int): CloseOutcome uses files
     return "gone"
   }
   cdp.post(w, h, "", "Browser.close", "{}")
-  const began = clock.now()
-  while (w.holds[h].connected && clock.now() - began < sessionShapes.BROWSER_CLOSE_BOUND_MS) {
-    cdp.pump(w, h, clock.now() + 50)
+  const began = clock.awake()
+  while (w.holds[h].connected && clock.awake() - began < sessionShapes.BROWSER_CLOSE_BOUND_MS) {
+    cdp.pump(w, h, clock.awake() + 50)
   }
   const quitting = !w.holds[h].connected
   if (!quitting) {
@@ -153,7 +153,7 @@ function closeChild(mut w: sessionShapes.World, h: int): CloseOutcome uses files
     return "killed"
   }
   while (!childExited(w, h)) {
-    if (clock.now() - began >= sessionShapes.BROWSER_FINISH_BOUND_MS) {
+    if (clock.awake() - began >= sessionShapes.BROWSER_FINISH_BOUND_MS) {
       endChild(w, h)
       return "unfinished"
     }
@@ -213,7 +213,7 @@ function compact(mut w: sessionShapes.World) {
     let pages: sessionShapes.Page[] = []
     for (const page of w.holds[h].pages) {
       const birth = page.birth
-      if (!page.closed || birth != null && birth.died > 0) {
+      if (!page.closed || birth != null && birth.died != null) {
         pages.push(page)
       }
     }
@@ -597,7 +597,7 @@ function sessionOver(mut w: sessionShapes.World, gone: bool) uses clock {
   w.ended = []
   w.popups = 0
   if (gone) {
-    w.goneAt = clock.now()
+    w.goneAt = clock.awake()
   }
 }
 
@@ -782,8 +782,8 @@ function endedTab(w: sessionShapes.World, tab: string): string | null {
   return null
 }
 
-function sessionGoneAt(w: sessionShapes.World): int {
-  return liveTabs(w) == 0 ? w.goneAt : 0
+function sessionGoneAt(w: sessionShapes.World): clock.Awake | null {
+  return liveTabs(w) == 0 ? w.goneAt : null
 }
 
 function secretPairingKey(ref: string, origin: string): string {

@@ -331,7 +331,7 @@ function refreshAnthropicUsage(reason: Reason): bool uses network, secrets, cloc
   const token = oauthLifecycle.accessToken() catch { return false }
   const owner = credentialIdentity.credentialFingerprint(account != "" ? account : token)
   files.mkdir(home) catch {}
-  const until = clock.now() + anthropicUsageFetch.USAGE_TIMEOUT_MS
+  const until = clock.awake() + anthropicUsageFetch.USAGE_TIMEOUT_MS
   while (true) {
     try {
       const lock = files.lock(`${path}.lock`)
@@ -339,7 +339,7 @@ function refreshAnthropicUsage(reason: Reason): bool uses network, secrets, cloc
       files.unlock(lock)
       return true
     } catch (e: files.Locked) {
-      if (reason == "operator" || clock.now() >= until) return false
+      if (reason == "operator" || clock.awake() >= until) return false
       clock.sleep(50)
     } catch {
       return false

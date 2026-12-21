@@ -76,8 +76,8 @@ function ended(child: int, logFile: string): int uses files, shell, clock {
   if (pid > 0) {
     shell.signal(pid, "TERM")
   }
-  const until = clock.now() + END_WAIT_MS
-  while (clock.now() < until) {
+  const until = clock.awake() + END_WAIT_MS
+  while (clock.awake() < until) {
     try {
       const seen = shell.read(child, GLANCE_MS)
       if (seen.stdout != "") {

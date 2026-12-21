@@ -2629,12 +2629,12 @@ door function homeIfReady(token: int, returning: bool): BootSplashScreen.Home | 
 
 function boardKeys(wait: int): string | null uses files, screen, clock {
   if (wait <= TICK || (!liveTiles.visible() && !storesWatched())) return screen.keys(wait)
-  const until = clock.now() + wait
+  const until = clock.awake() + wait
   let left = wait
   while (left > TICK) {
     const bytes = screen.keys(TICK)
     if (bytes != "" || liveTiles.changed() || storesMoved(clock.now())) return bytes
-    left = until - clock.now()
+    left = until - clock.awake()
   }
   return screen.keys(max(0, left))
 }

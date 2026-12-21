@@ -320,11 +320,11 @@ function computeWorkingTreeDigest(cwd: string, fresh: bool): string | null uses 
   if (!fresh && withinBudget(rec)) {
     return rec.lastDigest
   }
-  const t0 = clock.now()
+  const t0 = clock.awake()
   let digest: string | null = null
   try {
     digest = scanTree(cwd, rec)
-    told(scanEnded(cwd, { ms: clock.now() - t0, digest, fault: null, road: rec.road, busy: false }))
+    told(scanEnded(cwd, { ms: clock.awake() - t0, digest, fault: null, road: rec.road, busy: false }))
   } catch (e: GitStep) {
     if (isIndexBusy(e)) {
       scanEnded(cwd, { ms: 0, digest: null, fault: null, road: rec.road, busy: true })

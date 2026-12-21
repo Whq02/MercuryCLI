@@ -26,7 +26,7 @@ function reclaimStaleLock(lockDir: string) uses files, clock {
 
 function acquire(path: string, where: string): Held uses files, clock fails LockBusy {
   const lockDir = `${path}.lock`
-  const deadline = clock.now() + SESSION_RECORDS_LOCK_WAIT_MS
+  const deadline = clock.awake() + SESSION_RECORDS_LOCK_WAIT_MS
   let backoffMs = 2
   let parentCreated = false
   while (true) {
@@ -49,7 +49,7 @@ function acquire(path: string, where: string): Held uses files, clock fails Lock
       }
       reclaimStaleLock(lockDir)
     }
-    if (clock.now() >= deadline) {
+    if (clock.awake() >= deadline) {
       if (where == "the session records") {
         fail LockBusy { path, words: "the daemon's session records were busy — try again" }
       }

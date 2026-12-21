@@ -4,17 +4,17 @@ function provisionOp(run: browserOps.OpRun): browserOps.OpDone uses files, shell
 }
 
 function downloadOp(mut w: sessionShapes.World, id: string, deadline: int): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Halted {
-  const until = clock.now() + deadline
+  const until = clock.awake() + deadline
   while (true) {
     const at = browserTransfers.at(w, id)
-    if (at < 0 || w.transfers.list[at].state != "pending" || clock.now() >= until) {
+    if (at < 0 || w.transfers.list[at].state != "pending" || clock.awake() >= until) {
       break
     }
     cdp.checkLife(w)
     let pumped = false
     for (let h = 0; h < w.holds.length; h += 1) {
       if (!w.holds[h].gone && w.holds[h].connected) {
-        const slice = clock.now() + 50
+        const slice = clock.awake() + 50
         cdp.pump(w, h, slice < until ? slice : until)
         pumped = true
       }

@@ -12,10 +12,10 @@ function pushOnlyNames(w: lspServerManager.World, path: string): string[] uses f
   return names
 }
 
-function settledPublications(mut w: lspServerManager.World, given: string[], deadline: int) uses files, shell, network, clock {
-  let quietUntil = -1
+function settledPublications(mut w: lspServerManager.World, given: string[], deadline: clock.Awake) uses files, shell, network, clock {
+  let quietUntil: clock.Awake | null = null
   let pendingBefore = -1
-  while (clock.now() < deadline) {
+  while (clock.awake() < deadline) {
     let missing = 0
     for (const path of given) {
       const names = pushOnlyNames(w, path)
@@ -31,9 +31,9 @@ function settledPublications(mut w: lspServerManager.World, given: string[], dea
     }
     if (missing != pendingBefore) {
       pendingBefore = missing
-      quietUntil = missing == 0 ? clock.now() + opsShared.STABILIZE_QUIET_WINDOW_MS : -1
+      quietUntil = missing == 0 ? clock.awake() + opsShared.STABILIZE_QUIET_WINDOW_MS : null
     }
-    if (quietUntil > 0 && clock.now() >= quietUntil) {
+    if (quietUntil != null && clock.awake() >= quietUntil) {
       return
     }
     for (let i = 0; i < w.servers.length; i += 1) {
@@ -46,17 +46,17 @@ function settledPublications(mut w: lspServerManager.World, given: string[], dea
 
 function collectFeedback(mut w: lspServerManager.World, given: string[], afterWrite: bool): Map<string, Report> uses files, shell, network, clock {
   let reports: Map<string, Report> = new Map()
-  const end = clock.now() + opsShared.STABILIZE_DEADLINE_MS
+  const end = clock.awake() + opsShared.STABILIZE_DEADLINE_MS
   const settled = afterWrite && given.length > 1
   if (settled) {
     settledPublications(w, given, end)
   }
   for (const path of given) {
     reports.set(path, { items: [], incomplete: true })
-    if (end - clock.now() <= 0) {
+    if (end - clock.awake() <= 0) {
       continue
     }
-    const publishWaitMs = afterWrite && !settled ? math.max(0, end - clock.now()) : 0
+    const publishWaitMs = afterWrite && !settled ? math.max(0, end - clock.awake()) : 0
     try {
       const report = opsPull.pullFileDiagnostics(w, path, afterWrite, publishWaitMs)
       if (report.kind == "fresh" || report.kind == "unchanged") {

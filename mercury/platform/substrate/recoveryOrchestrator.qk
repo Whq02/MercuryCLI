@@ -193,6 +193,7 @@ function runBootRecovery(scope: BootRecoveryScope): BootRecoveryReport uses file
     return done
   }
   const startedMs = clock.now()
+  const began = clock.awake()
   let errors: string[] = []
   let notes: string[] = []
   setBootRecovery({ phase: "running", report: null })
@@ -215,7 +216,7 @@ function runBootRecovery(scope: BootRecoveryScope): BootRecoveryReport uses file
     notes
   }
   recentQuarantines(startedMs, report)
-  report.durationMs = clock.now() - startedMs
+  report.durationMs = clock.awake() - began
   const finished: BootRecoveryState = { phase: "done", report }
   setBootRecovery(finished)
   const line = bootRecoveryStatusLine(finished)

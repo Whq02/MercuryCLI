@@ -998,10 +998,10 @@ function createWorktreeForSession(sessionId: string, slug: string, tmuxSessionNa
   const gitDir = gitFilesystem.resolveGitDir(baseFrom)
   const head = gitDir != null ? gitFilesystem.readGitHead(gitDir) : null
   const originalBranch = head != null && head.type == "branch" ? head.name : null
-  const startedAt = clock.now()
+  const startedAt = clock.awake()
   const prNumber = options.prNumber
   const created = createOrResumeWorktree(root, slug, prNumber != null ? { prNumber, baseFrom } : { baseFrom })
-  const creationDurationMs = clock.now() - startedAt
+  const creationDurationMs = clock.awake() - startedAt
   log(created.existed ? `resumed worktree ${created.worktreePath}` : `created worktree ${created.worktreePath} from ${created.baseBranch ?? "HEAD"}`, "debug")
   let prepareFailure: string | null = null
   if (!created.existed) {

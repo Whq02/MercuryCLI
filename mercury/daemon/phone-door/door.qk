@@ -395,8 +395,8 @@ function phoneLoop(socketIn: doorSocket.Socket, pairedAs: string | null, helloDe
     }
     if (out.closeCode != 0) {
       doorSocket.sendClose(s, out.closeCode, out.closeReason)
-      const until = clock.now() + doorSocket.CLOSE_WAIT_MS
-      while (!s.heardClose && !s.wire.ended && clock.now() < until) {
+      const until = clock.awake() + doorSocket.CLOSE_WAIT_MS
+      while (!s.heardClose && !s.wire.ended && clock.awake() < until) {
         doorSocket.heardWithin(s, SOCKET_BEAT_MS)
       }
       break
@@ -445,9 +445,9 @@ door function cancelPart(token: int): bool {
 }
 
 function finishedWithin(tokens: int[]): int[] uses files, shell, network, clock, random, screen {
-  const until = clock.now() + END_WAIT_MS
+  const until = clock.awake() + END_WAIT_MS
   for (const token of tokens) {
-    while (!partEnded(token) && clock.now() < until) {
+    while (!partEnded(token) && clock.awake() < until) {
       clock.sleep(5)
     }
     if (!partEnded(token) && cancelPart(token)) {

@@ -33,13 +33,13 @@ function openKeybindings(): string uses files, shell, screen, clock, random {
   const before = files.read(path) catch {
     return `EACCES: permission denied, open '${path}'`
   }
-  const startedAt = clock.now()
+  const startedAt = clock.awake()
   const result = promptEditor.editFileInEditor(path)
   const content = result.content
   if (content == null && result.error != "") {
     return result.error
   }
-  if (content != null && content == before && clock.now() - startedAt < QUICK_RETURN_MS) {
+  if (content != null && content == before && clock.awake() - startedAt < QUICK_RETURN_MS) {
     return `${named} returned at once; set an editor that waits`
   }
   if (content != null && content != before) {

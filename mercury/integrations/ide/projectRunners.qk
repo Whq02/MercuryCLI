@@ -861,6 +861,7 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
   }
   const stamp = pythonTests.testRunStamp(opts.provenance, profile.root)
   const startedAt = clock.now()
+  const began = clock.awake()
   const id = `run-${startedAt}-rp${nextRunSeq()}`
   const bin = argv[0]
   const timeoutMs = opts.timeoutMs ?? RUN_TIMEOUT_MS
@@ -935,7 +936,7 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
     interpreter: resolveRunnerBinary(bin) ?? bin,
     startedAt,
     order: stamp.order,
-    durationMs: clock.now() - startedAt,
+    durationMs: clock.awake() - began,
     counts,
     cases,
     casesTruncated: reporter != null && reporter.casesTruncated > 0 ? reporter.casesTruncated : null,

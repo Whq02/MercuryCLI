@@ -201,7 +201,7 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
   const input = call.input
   const until = input.until
   const pause = Math.trunc(computerSchema.clamp(input.durationMs ?? (until != null ? 5000.0 : 1000.0), 0.0, 10000.0))
-  const waitStarted = clock.now()
+  const waitStarted = clock.awake()
   let metAfterMs = 0
   let waitNote: computerResult.Words = ""
   let lastFront: desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> | null = null
@@ -218,7 +218,7 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
     let lastSize = -1
     let lastTree: desktopDriver.DesktopTree | null = null
     let matched = false
-    const deadline = clock.now() + pause
+    const deadline = clock.awake() + pause
     let watch: int | null = null
     let armed = false
     let fresh = back == null
@@ -252,7 +252,7 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
         matched = true
         break
       }
-      const left = deadline - clock.now()
+      const left = deadline - clock.awake()
       if (left <= 0) {
         break
       }
@@ -275,7 +275,7 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
       call.run.outcome = "succeeded"
       return
     }
-    metAfterMs = clock.now() - waitStarted
+    metAfterMs = clock.awake() - waitStarted
     const captchaWords: computerResult.Words = lastTree == null ? "" : computerPlan.captchaLine(lastTree, app)
     if (!matched) {
       const timeout = resultText.format(computerResultWords.TIMED_OUT, [["ms", `${pause}`], ["condition", metaComputer.waitConditionWords(until)], ["tree", lastSize < 0 ? "unavailable" : `${lastSize} elements`]])
@@ -753,12 +753,12 @@ function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: comp
   if (label != null && label != "") {
     act.words = computerResult.join([act.words, label], " \u{b7} ")
   }
-  const deadline = clock.now() + settleMs
+  const deadline = clock.awake() + settleMs
   const quiet = fastRoad.quiet(watch, settleMs)
   if (chat.stopped()) {
     return refused(call, computerResult.interrupted(input.action, true))
   }
-  const remaining = quiet ? 0 : max(0, deadline - clock.now())
+  const remaining = quiet ? 0 : max(0, deadline - clock.awake())
   if (inSequence && factsOwed(input)) {
     if (remaining > 0) {
       desktopTransport.pause(remaining)

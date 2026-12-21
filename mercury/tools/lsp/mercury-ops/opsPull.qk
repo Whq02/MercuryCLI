@@ -103,10 +103,10 @@ function harvestPublishedReports(mut w: lspServerManager.World, absolutePath: st
   if (names.length == 0) {
     return []
   }
-  const deadline = clock.now() + deadlineMs
+  const deadline = clock.awake() + deadlineMs
   while (true) {
     const got = collect(w, absolutePath, names, afterWrite)
-    if (deadlineMs <= 0 || got.length == names.length || clock.now() >= deadline || lspServerInstance.halted(w)) {
+    if (deadlineMs <= 0 || got.length == names.length || clock.awake() >= deadline || lspServerInstance.halted(w)) {
       return got
     }
     for (const name of names) {

@@ -231,8 +231,8 @@ function admitResumedSession(sessionId: string, transcriptPath: string | null, o
   }
   const asked = resumeAdmitFields(sessionId, workspaceDir, opts)
   let reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 60000 })
-  const until = clock.now() + park.RETIREMENT_EXIT_WAIT_MS
-  while (reply.ok && protocol.flag(reply.fields, "liveHop") && parkedStill(sessionId) && clock.now() < until) {
+  const until = clock.awake() + park.RETIREMENT_EXIT_WAIT_MS
+  while (reply.ok && protocol.flag(reply.fields, "liveHop") && parkedStill(sessionId) && clock.awake() < until) {
     clock.sleep(100)
     if (queries.sessionOwnedByLiveWorker(sessionId) == null) {
       reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 60000 })

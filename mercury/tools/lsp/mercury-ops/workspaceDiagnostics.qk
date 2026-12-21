@@ -194,7 +194,7 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
   let indeterminate = 0
   let remedies: string[] = []
   let lines: ideResult.Note[] = []
-  const until = clock.now() + WORKSPACE_SLICE_MS
+  const until = clock.awake() + WORKSPACE_SLICE_MS
   const stop = math.min(included.length, start + (env.input.limit ?? included.length))
   let next = start
   while (true) {
@@ -253,7 +253,7 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
         lines.push(ideWorkspaceText.lspWorkspaceRowIndeterminate(display, pulled.detail))
       }
     }
-    if (!(next < stop && (included.length <= 500 || clock.now() < until))) {
+    if (!(next < stop && (included.length <= 500 || clock.awake() < until))) {
       break
     }
   }

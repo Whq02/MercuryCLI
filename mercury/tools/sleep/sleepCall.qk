@@ -49,7 +49,7 @@ function sleepCall(given: json.Value, use: tool.Use): dialog.Part uses shell, cl
     clamped = waitCeiling.clampClause("seconds", metaSleep.MIN_SLEEP_SECONDS, "minimum", "s")
   }
   const ms = Math.round(wait * 1000.0)
-  const start = clock.now()
+  const start = clock.awake()
   const seen = boardSeam.seenIds(use.history)
   let interrupted = false
   let newInput = false
@@ -58,7 +58,7 @@ function sleepCall(given: json.Value, use: tool.Use): dialog.Part uses shell, cl
   let polling = true
   let tick = 0
   let polled = start
-  while (clock.now() - start < ms) {
+  while (clock.awake() - start < ms) {
     if (crew.halted(use.seat)) {
       interrupted = true
       break
@@ -68,8 +68,8 @@ function sleepCall(given: json.Value, use: tool.Use): dialog.Part uses shell, cl
       newInput = true
       break
     }
-    if (clock.now() - polled >= TRACKED_SETTLE_POLL_MS) {
-      polled = clock.now()
+    if (clock.awake() - polled >= TRACKED_SETTLE_POLL_MS) {
+      polled = clock.awake()
       if (newInputWatch.noticeForSeat(use.seat, seen)) {
         woken = true
         break
@@ -88,12 +88,12 @@ function sleepCall(given: json.Value, use: tool.Use): dialog.Part uses shell, cl
         }
       }
     }
-    const left = ms - (clock.now() - start)
+    const left = ms - (clock.awake() - start)
     if (left > 0) {
       clock.sleep(min(NAP_MS, left))
     }
   }
-  const elapsed = clock.now() - start
+  const elapsed = clock.awake() - start
   const elapsedFloat: float = elapsed
   const sleptSeconds = Math.round(elapsedFloat / 1000.0)
   const settledEarly = armed && !interrupted && elapsed < ms - TRACKED_SETTLE_POLL_MS

@@ -165,7 +165,7 @@ function readSource(url: string, accept: string, leftMs: int): Source uses netwo
 }
 
 function readNousClientFromSource(): NousClientSourceAnswer uses shell, network, clock {
-  const began = clock.now()
+  const began = clock.awake()
   const release = readSource(nousClientReleaseUrl(), "application/vnd.github+json", NOUS_CLIENT_SOURCE_DEADLINE_MS)
   if (!release.ok) {
     return { ok: false, facts: null, from: "", words: `the release list: ${release.words}` }
@@ -179,7 +179,7 @@ function readNousClientFromSource(): NousClientSourceAnswer uses shell, network,
   if (tag == "" || version == null) {
     return { ok: false, facts: null, from: "", words: "the release list named no three-part release" }
   }
-  const source = readSource(nousClientSourceUrl(tag), "application/vnd.github.raw+json", NOUS_CLIENT_SOURCE_DEADLINE_MS - (clock.now() - began))
+  const source = readSource(nousClientSourceUrl(tag), "application/vnd.github.raw+json", NOUS_CLIENT_SOURCE_DEADLINE_MS - (clock.awake() - began))
   if (!source.ok) {
     return { ok: false, facts: null, from: "", words: `the release's source: ${source.words}` }
   }

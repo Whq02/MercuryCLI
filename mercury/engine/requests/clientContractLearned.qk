@@ -468,8 +468,8 @@ door function readInFlight(home: string): bool {
 }
 
 function awaitPeerInProcess(home: string) uses clock {
-  const until = clock.now() + PEER_WAIT_MS
-  while (readInFlight(home) && clock.now() < until) {
+  const until = clock.awake() + PEER_WAIT_MS
+  while (readInFlight(home) && clock.awake() < until) {
     clock.sleep(PEER_POLL_MS)
   }
 }

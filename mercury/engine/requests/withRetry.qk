@@ -479,12 +479,12 @@ function notice(original: dialog.Fault, waitMs: int, attempt: int, total: int, s
 }
 
 function paused(waitMs: int, request: dialog.Request): bool uses screen, clock {
-  const until = clock.now() + waitMs
-  while (clock.now() < until) {
+  const until = clock.awake() + waitMs
+  while (clock.awake() < until) {
     if (stopped(request)) {
       return false
     }
-    clock.sleep(min(100, until - clock.now()))
+    clock.sleep(min(100, until - clock.awake()))
   }
   return !stopped(request)
 }

@@ -142,25 +142,25 @@ function uploadOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, che
   return upload.sendUpload(w, s, input, checked, judgedOrigin)
 }
 
-function scrolled(mut w: sessionShapes.World, s: int, handle: opsTargets.Found | null, dy: float, until: int): cdp.Soft uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function scrolled(mut w: sessionShapes.World, s: int, handle: opsTargets.Found | null, dy: float, until: clock.Awake): cdp.Soft uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const at = page.where(w, s)
   const main = cdpPage.mainFrame(w, at.h, at.p)
   const moved = handle != null ? cdpPage.evaluateSoft(w, at.h, at.target, handle.frame, "main", SCROLL_TO, [cdpPage.handle(handle.object)], true, until) : cdpPage.evaluateSoft(w, at.h, at.target, main, "main", SCROLL_BY, [cdpPage.value(cdp.floatText(dy))], true, until)
   if (moved.abandoned) {
     return moved
   }
-  const paintLeft = until - clock.now()
+  const paintLeft = until - clock.awake()
   let painted = false
   try {
-    const got = cdpPage.evaluateBy(w, at.h, at.target, main, "main", PAINTED, [], true, clock.now() + (paintLeft < 0 ? 0 : paintLeft > 200 ? 200 : paintLeft))
+    const got = cdpPage.evaluateBy(w, at.h, at.target, main, "main", PAINTED, [], true, clock.awake() + (paintLeft < 0 ? 0 : paintLeft > 200 ? 200 : paintLeft))
     painted = cdp.flag(got, "value")
   } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
   }
   if (painted) {
-    const left = until - clock.now()
+    const left = until - clock.awake()
     const bound = left < 0 ? 0 : left > 3000 ? 3000 : left
     try {
-      cdpPage.evaluateBy(w, at.h, at.target, main, "main", STEADY, [cdpPage.value(`${bound}`)], true, clock.now() + bound)
+      cdpPage.evaluateBy(w, at.h, at.target, main, "main", STEADY, [cdpPage.value(`${bound}`)], true, clock.awake() + bound)
     } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
     }
   }
@@ -175,7 +175,7 @@ function scrollOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): br
   }
   seen(w, s)
   const deadline = opsTargets.actDeadline(input)
-  const until = clock.now() + deadline
+  const until = clock.awake() + deadline
   const selector = input.selector
   let handle: opsTargets.Found | null = null
   if (selector != null && selector != "") {

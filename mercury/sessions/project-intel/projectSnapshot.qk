@@ -61,7 +61,7 @@ function instructionFacts(workspace: string): projectIntelContracts.InstructionF
 }
 
 function buildSnapshot(workspace: string): projectIntelContracts.ProjectIntelSnapshot uses files, shell, clock, random, screen {
-  const t0 = clock.now()
+  const t0 = clock.awake()
   const treeDigest = verificationState.computeWorkingTreeDigest(workspace, false)
   const surface = repoSurfaceMap.scanRepoSurface(workspace)
   const git = gitFacts(workspace)
@@ -78,7 +78,7 @@ function buildSnapshot(workspace: string): projectIntelContracts.ProjectIntelSna
   return {
     schema: 1,
     workspace,
-    generation: { treeDigest, headSha: git.headSha, branch: git.branch, scannedAtMs: clock.now(), validatedAtMs: null, buildMs: clock.now() - t0 },
+    generation: { treeDigest, headSha: git.headSha, branch: git.branch, scannedAtMs: clock.now(), validatedAtMs: null, buildMs: clock.awake() - t0 },
     surface,
     git: git.facts,
     instructions: instructionFacts(workspace),

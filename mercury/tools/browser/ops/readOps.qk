@@ -6,7 +6,7 @@ function statusOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps
 function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, scope: string): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const input = run.input
   const deadline = opsTargets.actDeadline(input)
-  const until = clock.now() + deadline
+  const until = clock.awake() + deadline
   const surface = page.targetSurface(w, s, input)
   const selector = input.selector
   let root: opsTargets.Found | null = null
@@ -29,12 +29,12 @@ function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, sc
           const described = cdp.call(w, at.h, cdpPage.frameSession(w, at.h, at.p, root.frame), "DOM.describeNode", `{"objectId":${cdp.quote(root.object)}}`)
           backend = cdp.whole(cdp.field(described, "node"), "backendNodeId")
         }
-        value = page.serializeAxTree(cdpAccessibility.snapshot(w, at.h, at.target, frame, !owners.sessionAttached(w, s), backend, until > clock.now() + 1000 ? until : clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS))
+        value = page.serializeAxTree(cdpAccessibility.snapshot(w, at.h, at.target, frame, !owners.sessionAttached(w, s), backend, until > clock.awake() + 1000 ? until : clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS))
       } else if (root != null) {
-        const got = cdpPage.onObject(w, at.h, cdpPage.frameSession(w, at.h, at.p, root.frame), root.object, page.DEEP_TEXT_OF, [cdpPage.handle(root.object), page.shadowWords()], true, until > clock.now() + 1000 ? until : clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+        const got = cdpPage.onObject(w, at.h, cdpPage.frameSession(w, at.h, at.p, root.frame), root.object, page.DEEP_TEXT_OF, [cdpPage.handle(root.object), page.shadowWords()], true, until > clock.awake() + 1000 ? until : clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
         value = cdp.text(got, "value")
       } else {
-        const got = cdpPage.evaluate(w, at.h, at.target, frame, "main", page.bodyText(""), [page.shadowWords()], true, until > clock.now() + 1000 ? until : clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+        const got = cdpPage.evaluate(w, at.h, at.target, frame, "main", page.bodyText(""), [page.shadowWords()], true, until > clock.awake() + 1000 ? until : clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
         value = cdp.text(got, "value")
       }
       read = true
@@ -50,7 +50,7 @@ function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, sc
           return { result: browserActionText.extractNavigating(page.navigatingWords(w, s, deadline, prompts.BROWSER_THE_SAME_CALL)), outcome: "failed" }
         }
         const at2 = page.where(w, s)
-        const got = cdpPage.evaluate(w, at2.h, at2.target, frame, "main", page.bodyText(""), [page.shadowWords()], true, clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+        const got = cdpPage.evaluate(w, at2.h, at2.target, frame, "main", page.bodyText(""), [page.shadowWords()], true, clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
         value = cdp.text(got, "value")
         read = true
       } else {

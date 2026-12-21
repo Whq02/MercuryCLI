@@ -96,9 +96,9 @@ function coming(service: StartedService): bool uses files, shell, clock, random 
 }
 
 function loaded(service: StartedService, stopAsked: () => bool uses screen): string uses files, shell, network, clock, random, screen {
-  const deadline = clock.now() + RESTART_WAIT_MS
+  const deadline = clock.awake() + RESTART_WAIT_MS
   let record: serviceContracts.ServiceRecord | null = null
-  while (clock.now() < deadline) {
+  while (clock.awake() < deadline) {
     if (stopAsked()) {
       return ""
     }

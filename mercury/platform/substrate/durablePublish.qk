@@ -151,9 +151,9 @@ function removeTemp(tmp: string): string uses files {
   }
 }
 
-function failedTemp(path: string, tmp: string, phase: string, fsCode: string, cause: string, startedAt: int, attempts: int): DurablePublishError uses files, clock {
+function failedTemp(path: string, tmp: string, phase: string, fsCode: string, cause: string, startedAt: clock.Awake, attempts: int): DurablePublishError uses files, clock {
   const tempCleanup = removeTemp(tmp)
-  const elapsedMs = clock.now() - startedAt
+  const elapsedMs = clock.awake() - startedAt
   if (isHeldFileErrnoCode(fsCode) && attempts > 1 && files.system() == "windows") {
     noteExhausted(path, fsCode, attempts, elapsedMs, clock.now())
   }
@@ -178,7 +178,7 @@ function durableAtomicPublishSync(path: string, contents: string, opts: DurableP
 }
 
 function published(path: string, contents: string, opts: DurablePublishOptions, ladder: int[]): DurablePublishReport uses files, shell, clock, random fails DurablePublishError {
-  const startedAt = clock.now()
+  const startedAt = clock.awake()
   const dir = paths.dirname(style(), path)
   if (opts.parent != "must-stand") {
     folders.make(dir) catch {}
@@ -227,12 +227,12 @@ function published(path: string, contents: string, opts: DurablePublishOptions, 
     try {
       files.sync(dir)
     } catch (e: NotFound) {
-      const failed: DurablePublishError = { phase: "flush-dir", targetPath: path, fsCode: "ENOENT", attempts: renameAttempts, elapsedMs: clock.now() - startedAt, tempCleanup: "renamed", message: `durable publish failed at flush-dir for ${path}: ENOENT: no such file or directory, fsync` }
+      const failed: DurablePublishError = { phase: "flush-dir", targetPath: path, fsCode: "ENOENT", attempts: renameAttempts, elapsedMs: clock.awake() - startedAt, tempCleanup: "renamed", message: `durable publish failed at flush-dir for ${path}: ENOENT: no such file or directory, fsync` }
       fail failed
     } catch (e: Denied) {
     }
   }
-  const elapsedMs = clock.now() - startedAt
+  const elapsedMs = clock.awake() - startedAt
   if (renameAttempts > 1) {
     noteRetriedSuccess(path, renameAttempts, elapsedMs, clock.now())
   }

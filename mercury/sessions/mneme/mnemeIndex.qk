@@ -335,7 +335,7 @@ function rebuildEmbedIndex(dir: string, facts: IndexedFact[]): RebuildOutcome us
 }
 
 function rebuildNow(dir: string, facts: IndexedFact[]): RebuildOutcome uses files, shell, clock, random {
-  const t0 = clock.now()
+  const t0 = clock.awake()
   const load = loadEmbedIndexEngine()
   if (load == null) {
     return { built: false, rows: 0, ms: 0, reason: embedIndexOffNote() }
@@ -361,21 +361,21 @@ function rebuildNow(dir: string, facts: IndexedFact[]): RebuildOutcome uses file
   for (let at = 0; at < todo.length; at += BUILD_CHUNK) {
     const chunk = todo.slice(at, at + BUILD_CHUNK)
     const vectors = embedTexts(load, chunk.map(one => one.text), false) catch (e: embedWorker.EmbedFailed) {
-      return { built: false, rows: 0, ms: clock.now() - t0, reason: `the engine refused a fact: ${e.note}` }
+      return { built: false, rows: 0, ms: clock.awake() - t0, reason: `the engine refused a fact: ${e.note}` }
     }
     for (let i = 0; i < chunk.length; i += 1) {
       rows.push({ key: chunk[i].key, h: chunk[i].h, v: roundVector(i < vectors.length ? vectors[i] : []) })
     }
   }
   if (rows.some(row => row.v.length != load.dimension)) {
-    return { built: false, rows: 0, ms: clock.now() - t0, reason: "the engine answered a vector of the wrong size" }
+    return { built: false, rows: 0, ms: clock.awake() - t0, reason: "the engine answered a vector of the wrong size" }
   }
   rows.sort(byKey)
   const file: EmbeddingIndexFile = { version: INDEX_VERSION, model: load.model, dimension: load.dimension, rows }
   if (!publishIndex(dir, file)) {
-    return { built: false, rows: 0, ms: clock.now() - t0, reason: `the index write failed: ${indexPath(dir)} could not be written` }
+    return { built: false, rows: 0, ms: clock.awake() - t0, reason: `the index write failed: ${indexPath(dir)} could not be written` }
   }
-  return { built: true, rows: rows.length, ms: clock.now() - t0, reason: todo.length > 0 ? `embedded ${todo.length} fact(s), kept ${rows.length - todo.length}` : `kept ${rows.length} fact(s)` }
+  return { built: true, rows: rows.length, ms: clock.awake() - t0, reason: todo.length > 0 ? `embedded ${todo.length} fact(s), kept ${rows.length - todo.length}` : `kept ${rows.length} fact(s)` }
 }
 
 function ensureEmbedIndex(dir: string, given: IndexedFact[] | null = null): EnsureOutcome uses files, shell, clock, random {

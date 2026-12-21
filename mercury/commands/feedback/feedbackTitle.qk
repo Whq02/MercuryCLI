@@ -31,9 +31,9 @@ door function titleOf(chosen: issueForms.IssueForm, description: string): string
     return fallback
   }
   const token = jobs.kept(spawn generateTitle(chosen, description))
-  const until = clock.now() + TITLE_DEADLINE_MS
+  const until = clock.awake() + TITLE_DEADLINE_MS
   while (!jobs.ended(token)) {
-    if (clock.now() >= until) {
+    if (clock.awake() >= until) {
       jobs.cancel(token)
       return fallback
     }

@@ -1967,9 +1967,9 @@ function runDown(mut s: CloudSession, id: string, release: () => void uses files
   const target = resolveTarget(record, hostBoxes.listBoxes())
   const vendor = record.vendor
   const rate = vendor == "box" ? null : record.pricePerHour
-  const started = clock.now()
+  const started = clock.awake()
   const waitWord = vendor == "vast" ? "destroying the machine\u{2026}" : "stopping the runner\u{2026}"
-  termWait(s.term, fitStatus(`${target}${itemGap.GAP}`, waitWord, ` ${duration(max(0, clock.now() - started))}`, [], termWidth(s.term)))
+  termWait(s.term, fitStatus(`${target}${itemGap.GAP}`, waitWord, ` ${duration(max(0, clock.awake() - started))}`, [], termWidth(s.term)))
   release() catch (e) {
     termStop(s.term)
     const lines = presentSharedError("ci", target, id, vendor, rate, record.expiresAt, e.message)

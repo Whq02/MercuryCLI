@@ -32,11 +32,11 @@ function openBrowser(url: string): bool uses files, shell {
 }
 
 function waitForAuthorization(mut slot: signInResultSlot.Slot, listener: int, state: string, limitMs: int, provider: string, pasting: bool): Caught | null uses screen, network, clock, files, shell, random {
-  const until = clock.now() + limitMs
+  const until = clock.awake() + limitMs
   const carded = SignInFlow.inScreen()
   let typing = pasting && !carded
   while (true) {
-    const left = until - clock.now()
+    const left = until - clock.awake()
     if (left <= 0) {
       SignInFlow.say(`No sign-in reply came in ${limitMs / 60000} minutes. Sign-in unchanged.`)
       return null

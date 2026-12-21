@@ -18,7 +18,7 @@ function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: s
   const cacheCreationInputTokens = emptyUsage.usageCount(usage.cache_creation_input_tokens)
   const webSearchRequests = emptyUsage.usageCount(usage.server_tool_use?.web_search_requests)
   const spent: processState.ModelUsage = { inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens, webSearchRequests, costUSD: recordedCost }
-  processState.addToTotalCostState(model, { ...spent, contextWindow: limits.window, maxOutputTokens: limits.output.byDefault, lastUsedAtMs: now }, now)
+  processState.addToTotalCostState(model, { ...spent, contextWindow: limits.window, maxOutputTokens: limits.output.byDefault, lastUsedAtMs: now })
   if (credential != "sign-in") {
     processState.recordPricingBasis(model, standing)
   }

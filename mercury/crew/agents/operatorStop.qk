@@ -60,7 +60,7 @@ function signalled(taskId: string, reason: string): OperatorStopReceipt | null u
 
 function settled(taskId: string): OperatorStopReceipt uses clock {
   const name = crew.addressed(taskId)
-  const until = clock.now() + CREWMATE_STOP_SETTLE_MS
+  const until = clock.awake() + CREWMATE_STOP_SETTLE_MS
   while (true) {
     const now = name == "" ? null : crew.agentNamed(name)
     if (now == null) {
@@ -69,7 +69,7 @@ function settled(taskId: string): OperatorStopReceipt uses clock {
     if (!crew.held(name)) {
       return applied("agent", statusOf(now))
     }
-    if (clock.now() >= until) {
+    if (clock.awake() >= until) {
       return refused(unsettledWords(now.description != "" ? now.description : now.id, CREWMATE_STOP_SETTLE_MS))
     }
     clock.sleep(SETTLE_TICK_MS)

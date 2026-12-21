@@ -86,19 +86,19 @@ function recordStoreReadDegradation(store: string, path: string, reason: string)
 
 function copiedAside(path: string, asideAt: (stamp: int) => string): string uses files, clock fails files.Exists {
   const bytes = files.read(path)
-  const first = clock.now()
-  let stamp = first
+  const stamp = clock.now()
+  let taken = 0
   while (true) {
-    const aside = asideAt(stamp)
+    const aside = asideAt(stamp + taken)
     try {
       files.writeNew(aside, bytes, 0o600)
       return aside
     } catch (e: files.Exists) {
-      if (stamp - first >= ASIDE_NAMES_TRIED) {
+      if (taken >= ASIDE_NAMES_TRIED) {
         fail e
       }
     }
-    stamp += 1
+    taken += 1
   }
   return ""
 }

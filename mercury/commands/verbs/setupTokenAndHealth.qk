@@ -207,8 +207,8 @@ function mintRound(warned: bool, mut drawn: Drawn, mut reader: keys.Reader): Min
   drawn = drawMint(drawn, m, warned, clock.now())
   anthropicLoginModel.browserOpened(authCodeListener.openBrowser(oauthClient.buildAuthUrl(false, listener.port, challenge, state, true)))
   let slot = signInResultSlot.provider("Anthropic", "/callback", state, false)
-  const until = clock.now() + MINT_WAIT_MS
-  while (clock.now() < until) {
+  const until = clock.awake() + MINT_WAIT_MS
+  while (clock.awake() < until) {
     drawn = drawMint(drawn, m, warned, clock.now())
     let caught: authCodeListener.Caught | null = null
     const bytes = screen.keys(0)

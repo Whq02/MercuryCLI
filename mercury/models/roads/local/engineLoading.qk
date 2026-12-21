@@ -64,8 +64,8 @@ function reportLoading(model: string, sinceMs: int, budgetMs: int) uses screen {
 }
 
 function engineLoaded(loading: EngineLoading, request: dialog.Request): string | null uses files, shell, network, clock, random, screen, secrets {
-  const until = clock.now() + loading.budgetMs
-  while (clock.now() < until) {
+  const until = clock.awake() + loading.budgetMs
+  while (clock.awake() < until) {
     if (withRetry.stopped(request)) {
       return null
     }

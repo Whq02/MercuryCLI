@@ -1,7 +1,7 @@
 function waitForTurnEnd(sessionId: string, limitMs: int): bool uses files, shell, network, clock, random, screen {
-  const deadline = clock.now() + limitMs
+  const deadline = clock.awake() + limitMs
   while (daemonConnector.turnActive(sessionId)) {
-    const left = deadline - clock.now()
+    const left = deadline - clock.awake()
     if (left <= 0) {
       return false
     }

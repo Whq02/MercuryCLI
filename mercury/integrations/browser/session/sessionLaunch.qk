@@ -236,7 +236,7 @@ function newHoldPage(mut w: sessionShapes.World, h: int): string uses files, net
     const background = attached != null && attached.opensBehind
     const result = cdp.call(w, h, "", "Target.createTarget", `{"url":"about:blank"${background ? ",\"background\":true" : ""}}`)
     made = cdp.text(result, "targetId")
-    const until = clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
+    const until = clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
     while (true) {
       const at = cdp.hold(w, holdId)
       if (at < 0) {
@@ -246,14 +246,14 @@ function newHoldPage(mut w: sessionShapes.World, h: int): string uses files, net
       if (p >= 0) {
         break
       }
-      if (clock.now() >= until) {
+      if (clock.awake() >= until) {
         fail cdp.Protocol { method: "Target.createTarget", message: prompts.browserDriverTimedOut("Target.createTarget") }
       }
       if (!w.holds[at].watched) {
         armLate(w, at, made)
         break
       }
-      cdp.pump(w, at, clock.now() + 50)
+      cdp.pump(w, at, clock.awake() + 50)
     }
     const at = cdp.hold(w, holdId)
     const p = cdpPage.pageAt(w, at, made)
@@ -482,7 +482,7 @@ function placeTab(mut w: sessionShapes.World, tab: string, opts: sessionShapes.E
       finishPlacing(w, -1, movingName)
       return refused("torn-down", browserPageResultWords.TORN_DOWN)
     }
-    w.goneAt = 0
+    w.goneAt = null
     if (w.holds[h].attached == null) {
       owners.takeFront(w, t)
     }
@@ -562,10 +562,10 @@ function closeBrowserSessionDetailed(mut w: sessionShapes.World, tab: string | n
     }
   }
   if (owners.liveTabs(w) == 0) {
-    if (w.goneAt == 0) {
+    if (w.goneAt == null) {
       return { outcome: "none", closed: [], open: [] }
     }
-    w.goneAt = 0
+    w.goneAt = null
     return { outcome: "gone", closed: [], open: [] }
   }
   let closed: string[] = []
@@ -588,7 +588,7 @@ function closeBrowserSessionDetailed(mut w: sessionShapes.World, tab: string | n
   w.ended = []
   w.emulated = []
   w.popups = 0
-  w.goneAt = 0
+  w.goneAt = null
   w.approvedOrigins = []
   w.approvedSecretPairings = []
   w.checkedActOrigin = null

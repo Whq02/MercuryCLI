@@ -374,7 +374,7 @@ function assembleContextCapsule(input: CapsuleInput): ContextCapsule | null uses
   if (!projectIntelContracts.projectIntelEnabled()) {
     return null
   }
-  const t0 = clock.now()
+  const t0 = clock.awake()
   const read = input.snapshotGiven ? input.snapshotRead : projectSnapshot.getProjectSnapshot(input.workspace, input.snapshotMaxStaleMs)
   if (read == null) {
     return null
@@ -485,7 +485,7 @@ function assembleContextCapsule(input: CapsuleInput): ContextCapsule | null uses
     items,
     caps: { maxItems, maxBytes, omitted: { count: candidates.length - items.length + droppedHits, reasons: omittedReasons } },
     digest: hash.sha1Hex(items.map(i => `${i.ref}${itemGap.GAP}${i.role}${itemGap.GAP}${i.tier}`).join("|")).slice(0, 16),
-    assembleMs: clock.now() - t0,
+    assembleMs: clock.awake() - t0,
   }
 }
 

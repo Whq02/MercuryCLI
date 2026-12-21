@@ -112,8 +112,8 @@ door function refreshing(lane: string): bool {
 }
 
 door function settledWithin(token: int, ms: int): bool uses clock {
-  const until = clock.now() + ms
-  while (!jobs.ended(token) && clock.now() < until) {
+  const until = clock.awake() + ms
+  while (!jobs.ended(token) && clock.awake() < until) {
     clock.sleep(SOURCE_NAP_MS)
   }
   return jobs.ended(token)

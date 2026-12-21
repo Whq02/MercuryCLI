@@ -384,13 +384,13 @@ function runMediaSetup(args: string[], onProgress: (event: MediaProgress) => voi
     e => fail failed(prompts.mediaSpawnFailed(node))
   }
   const token = launched(child, onProgress)
-  let asked = 0
+  let asked: clock.Awake | null = null
   while (!finished(token)) {
-    if (asked == 0 && stopped()) {
+    if (asked == null && stopped()) {
       shell.signal(shell.pid(child), "TERM")
-      asked = clock.now()
+      asked = clock.awake()
     }
-    if (asked > 0 && clock.now() - asked > 2000) {
+    if (asked != null && clock.awake() - asked > 2000) {
       shell.stop(child)
       fail failed(prompts.MEDIA_NO_PAUSE_RESULT)
     }

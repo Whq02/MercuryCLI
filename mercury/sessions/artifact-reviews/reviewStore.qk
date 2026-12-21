@@ -56,12 +56,12 @@ function reviewArtifactJournalExists(id: string): bool uses files, shell {
 function locked(id: string): Locked uses files, shell, clock {
   const dir = artifactDir(id)
   ledger.ensured(dir)
-  const until = clock.now() + LOCK_TIMEOUT_MS
+  const until = clock.awake() + LOCK_TIMEOUT_MS
   while (true) {
     try {
       return { lock: files.lock(paths.join(filesPath.style(), dir, ".write-lock")), reason: "" }
     } catch (e: files.Locked) {
-      if (clock.now() > until) {
+      if (clock.awake() > until) {
         return { lock: -1, reason: `write failed: the artifact '${id}' write lock is held (waited ${LOCK_TIMEOUT_MS}ms)` }
       }
       clock.sleep(LOCK_STEP_MS)

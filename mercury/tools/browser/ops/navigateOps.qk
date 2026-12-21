@@ -8,7 +8,7 @@ const TEXT_STEP_MS = 100
 
 type Read = { done: bool, value: int }
 
-function bodyChars(mut w: sessionShapes.World, t: int, frame: string, until: int): Read uses files, network, shell, clock, random, secrets fails cdp.Halted {
+function bodyChars(mut w: sessionShapes.World, t: int, frame: string, until: clock.Awake): Read uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const at = page.where(w, t)
   if (at.p < 0) {
     return { done: true, value: -1 }
@@ -17,7 +17,7 @@ function bodyChars(mut w: sessionShapes.World, t: int, frame: string, until: int
     const got = cdpPage.evaluate(w, at.h, at.target, frame == "" ? cdpPage.mainFrame(w, at.h, at.p) : frame, "main", page.bodyText(".trim().length"), [page.shadowWords()], true, until)
     return { done: true, value: cdp.whole(got, "value") }
   } catch (e: cdp.Protocol) {
-    if (e.message.includes("timed out") && clock.now() >= until) {
+    if (e.message.includes("timed out") && clock.awake() >= until) {
       return { done: false, value: -1 }
     }
     return { done: true, value: -1 }
@@ -26,15 +26,15 @@ function bodyChars(mut w: sessionShapes.World, t: int, frame: string, until: int
   }
 }
 
-function unlessNavigatingChars(mut w: sessionShapes.World, t: int, until: int): Read uses files, network, shell, clock, random, secrets fails cdp.Halted {
-  const first = bodyChars(w, t, "", until > clock.now() ? until : clock.now() + 1)
+function unlessNavigatingChars(mut w: sessionShapes.World, t: int, until: clock.Awake): Read uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  const first = bodyChars(w, t, "", until > clock.awake() ? until : clock.awake() + 1)
   if (first.done) {
     return first
   }
   if (opsSettle.pending(w, t, false)) {
     return first
   }
-  return bodyChars(w, t, "", clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+  return bodyChars(w, t, "", clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
 }
 
 function openOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed {
@@ -226,7 +226,7 @@ function flat(text: string): string {
   return out.toLowerCase()
 }
 
-function rendersText(mut w: sessionShapes.World, t: int, frame: string, needle: string, until: int): bool uses files, network, shell, clock, random, secrets fails cdp.Halted {
+function rendersText(mut w: sessionShapes.World, t: int, frame: string, needle: string, until: clock.Awake): bool uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const at = page.where(w, t)
   if (at.p < 0) {
     return false
@@ -239,7 +239,7 @@ function rendersText(mut w: sessionShapes.World, t: int, frame: string, needle: 
   }
 }
 
-function holdsText(mut w: sessionShapes.World, t: int, frame: string, needle: string, rendered: bool, until: int): bool uses files, network, shell, clock, random, secrets fails cdp.Halted {
+function holdsText(mut w: sessionShapes.World, t: int, frame: string, needle: string, rendered: bool, until: clock.Awake): bool uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const at = page.where(w, t)
   if (at.p < 0) {
     return false
@@ -253,19 +253,19 @@ function holdsText(mut w: sessionShapes.World, t: int, frame: string, needle: st
 }
 
 function textShows(mut w: sessionShapes.World, t: int, frame: string, needle: string, deadline: int): bool uses files, network, shell, clock, random, secrets fails cdp.Halted {
-  const until = clock.now() + deadline
+  const until = clock.awake() + deadline
   while (true) {
-    const asked = clock.now()
+    const asked = clock.awake()
     if (holdsText(w, t, frame, needle, true, until) || rendersText(w, t, frame, needle, until)) {
       return true
     }
-    const now = clock.now()
+    const now = clock.awake()
     if (now >= until) {
       return false
     }
     const step = 4 * (now - asked) > TEXT_STEP_MS ? 4 * (now - asked) : TEXT_STEP_MS
     const pause = now + (until - now < step ? until - now : step)
-    while (clock.now() < pause) {
+    while (clock.awake() < pause) {
       opsSettle.pumpTab(w, t, pause)
     }
   }
@@ -283,12 +283,12 @@ function textElsewhere(mut w: sessionShapes.World, t: int, needle: string, input
     if (owners.sessionAttached(w, t) && !owners.originApproved(w, owners.originOf(address))) {
       continue
     }
-    if (rendersText(w, t, children[i], needle, clock.now() + page.MISS_LOOK_MS)) {
+    if (rendersText(w, t, children[i], needle, clock.awake() + page.MISS_LOOK_MS)) {
       return browserActionText.childFrameHolds(i + 1, address.split("?")[0])
     }
   }
   const frame = page.targetSurface(w, t, input)
-  if (holdsText(w, t, frame, needle, false, clock.now() + page.MISS_LOOK_MS)) {
+  if (holdsText(w, t, frame, needle, false, clock.awake() + page.MISS_LOOK_MS)) {
     return browserActionResultWords.TEXT_HIDDEN
   }
   return webResultText.raw("")
@@ -309,7 +309,7 @@ function waitMissWords(mut w: sessionShapes.World, t: int, input: opsSchema.Inpu
   return browserActionText.waitNavigationFailed(deadline, where)
 }
 
-function waitForOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, deadline: int, t0: int, waited: string): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed {
+function waitForOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, deadline: int, t0: clock.Awake, waited: string): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed {
   const input = run.input
   const selector = input.selector
   const text = input.text
@@ -320,13 +320,13 @@ function waitForOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, de
       const at = page.where(w, s)
       cdpQuery.waitForSelector(w, at.h, at.target, frame, selector, state, deadline)
       const landedState = state == "hidden" ? prompts.BROWSER_HIDDEN_GONE : state == "visible" ? prompts.BROWSER_PRESENT_VISIBLE : prompts.BROWSER_PRESENT_ATTACHED
-      return { result: browserActionText.waitSelector(selector, landedState, clock.now() - t0, page.pageWhere(w, s)), outcome: "succeeded" }
+      return { result: browserActionText.waitSelector(selector, landedState, clock.awake() - t0, page.pageWhere(w, s)), outcome: "succeeded" }
     }
     if (text != null) {
       if (!textShows(w, s, page.targetSurface(w, s, input), text, deadline)) {
         return { result: webResultText.join([webResultText.raw(prompts.browserWaitFor(waited)), waitMissWords(w, s, input, deadline)], ""), outcome: "failed" }
       }
-      return { result: browserActionText.waitText(page.preview(text, 40), clock.now() - t0, page.pageWhere(w, s)), outcome: "succeeded" }
+      return { result: browserActionText.waitText(page.preview(text, 40), clock.awake() - t0, page.pageWhere(w, s)), outcome: "succeeded" }
     }
     const wired = opsSettle.wiringOf(w, s)
     if (wired != null && wired.navWatch.pendingUrl != null) {
@@ -334,11 +334,11 @@ function waitForOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, de
       if (opsSettle.pending(w, s, false)) {
         return { result: browserActionText.waitNavigationPending(page.navigatingWords(w, s, deadline, prompts.BROWSER_THE_SAME_CALL)), outcome: "failed" }
       }
-      return { result: browserActionText.waitLanded(page.url(w, s), clock.now() - t0), outcome: "succeeded" }
+      return { result: browserActionText.waitLanded(page.url(w, s), clock.awake() - t0), outcome: "succeeded" }
     }
     if (wired != null && wired.nav.seq > wired.nav.seen) {
-      const until = clock.now() + deadline
-      while (clock.now() < until) {
+      const until = clock.awake() + deadline
+      while (clock.awake() < until) {
         const at = page.where(w, s)
         if (at.p < 0) {
           break
@@ -351,13 +351,13 @@ function waitForOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, de
         } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
           break
         }
-        opsSettle.pumpTab(w, s, clock.now() + 16)
+        opsSettle.pumpTab(w, s, clock.awake() + 16)
       }
-      return { result: browserActionText.waitAlready(page.pageWhere(w, s), clock.now() - t0), outcome: "succeeded" }
+      return { result: browserActionText.waitAlready(page.pageWhere(w, s), clock.awake() - t0), outcome: "succeeded" }
     }
     const at = page.where(w, s)
     cdpPage.waitNavigation(w, at.h, at.target, "domcontentloaded", deadline)
-    return { result: browserActionText.waitLanded(page.url(w, s), clock.now() - t0), outcome: "succeeded" }
+    return { result: browserActionText.waitLanded(page.url(w, s), clock.awake() - t0), outcome: "succeeded" }
   } catch (e: cdpQuery.WaitTimeout | cdpPage.NavigationTimeout) {
     return { result: webResultText.join([webResultText.raw(prompts.browserWaitFor(waited)), waitMissWords(w, s, input, deadline)], ""), outcome: "failed" }
   }

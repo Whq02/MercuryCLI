@@ -442,6 +442,7 @@ function runPythonTests(opts: RunOptions): TestRunOutcome uses files, shell, clo
   const scratch = childSettle.scratchFolder("mercury-test-")
   const report = paths.join(filesPath.style(), scratch, "report.ndjson")
   const startedAt = clock.now()
+  const began = clock.awake()
   const id = `run-${startedAt}-${nextRunSeq()}`
   const sel = opts.selection ?? []
   let command: string[] = []
@@ -509,7 +510,7 @@ function runPythonTests(opts: RunOptions): TestRunOutcome uses files, shell, clo
     interpreter: selection.command,
     startedAt,
     order: stamp.order,
-    durationMs: clock.now() - startedAt,
+    durationMs: clock.awake() - began,
     counts,
     cases: cases.slice(0, CASE_CAP),
     casesTruncated: cases.length > CASE_CAP ? cases.length - CASE_CAP : null,

@@ -52,9 +52,9 @@ function readFreshLastCert(nowMs: int): healthCertCore.LastCertSummary | null us
 
 door function runHealthBounded(deadlineMs: int): string uses files, clock, shell, screen, random, secrets, network {
   const token = jobs.kept(spawn healthReport.runHealthReport("fast", false))
-  const until = clock.now() + deadlineMs
+  const until = clock.awake() + deadlineMs
   while (!jobs.ended(token)) {
-    if (clock.now() >= until) {
+    if (clock.awake() >= until) {
       return `health: not run \u{2014} the fast health run passed its ${deadlineMs} ms deadline`
     }
     pace.beat(50, "the health run the report waits for ends by its deadline")

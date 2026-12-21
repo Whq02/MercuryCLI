@@ -127,14 +127,14 @@ function mainOfWorker(args: string[]): int uses files, shell, screen, clock {
     tensor.settle(model)
   }
   for (;;) {
-    const start = clock.now()
+    const start = clock.awake()
     const result = recognize(model, state, plan, blocked, framed) catch (e: tensor.ModelFault) {
       release(model, state, plan)
       screen.error(e.reason)
       return 1
     }
     if (result == null) { break }
-    const ms = clock.now() - start
+    const ms = clock.awake() - start
     if (args[1] == "clip") {
       screen.write(json.stringify({ text: result.text }))
     } else {

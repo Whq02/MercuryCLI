@@ -31,8 +31,8 @@ function runAcpServer(): int uses files, shell, screen, network, clock, random, 
     childSession.close(s.childKey)
     open.push(s.childKey)
   }
-  const due = clock.now() + CLOSE_WAIT_MS
-  while (clock.now() < due && open.some(key => !childSession.closed(key))) {
+  const due = clock.awake() + CLOSE_WAIT_MS
+  while (clock.awake() < due && open.some(key => !childSession.closed(key))) {
     clock.sleep(20)
   }
   return 0

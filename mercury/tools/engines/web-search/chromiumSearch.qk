@@ -85,7 +85,7 @@ function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, reque
   const base = google ? "https://www.google.com/search" : engine == "brave" ? "https://search.brave.com/search" : "https://duckduckgo.com/"
   const query = searchContract.operatorSearchQuery(request)
   const url = `${base}?q=${searchContract.encodeComponent(query)}${google ? "&hl=en" : engine == "brave" ? "&source=web" : "&ia=web"}`
-  const until = clock.now() + duckduckgo.REQUEST_TIMEOUT_MS
+  const until = clock.awake() + duckduckgo.REQUEST_TIMEOUT_MS
   const response = sessionNavigation.firstNavigation(w, tab, url, "domcontentloaded", duckduckgo.REQUEST_TIMEOUT_MS)
   if (response != null && response.status >= 400) {
     if (response.status == 403 || response.status == 429 || response.status == 503) {
@@ -103,7 +103,7 @@ function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, reque
   const selector = google ? GOOGLE_READY : engine == "brave" ? BRAVE_READY : DUCKDUCKGO_READY
   const args = [cdpPage.value(cdp.quote(engine)), cdpPage.value(cdp.quote(query)), cdpPage.value(cdp.quote(selector))]
   let data: json.Value = null
-  while (clock.now() < until) {
+  while (clock.awake() < until) {
     const live = page.where(w, tab)
     if (live.p < 0) {
       return searchContract.searchFailure("network", engine, webSearchResultWords.CLOSED)
@@ -114,7 +114,7 @@ function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, reque
     if (!cdp.flag(data, "waiting")) {
       break
     }
-    cdp.pump(w, live.h, math.min(until, clock.now() + 16))
+    cdp.pump(w, live.h, math.min(until, clock.awake() + 16))
   }
   if (cdp.flag(data, "refused")) {
     return refused(engine)

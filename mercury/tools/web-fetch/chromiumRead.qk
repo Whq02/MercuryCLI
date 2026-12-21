@@ -148,7 +148,7 @@ function blank(error: string): Rendered {
   return { status: 0, url: "", title: "", html: "", wall: "", cleared: false, closed: "", error }
 }
 
-function evaluated(mut w: sessionShapes.World, tab: int, script: string, until: int): json.Value uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function evaluated(mut w: sessionShapes.World, tab: int, script: string, until: clock.Awake): json.Value uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const at = page.where(w, tab)
   if (at.p < 0) {
     return null
@@ -157,14 +157,14 @@ function evaluated(mut w: sessionShapes.World, tab: int, script: string, until: 
   return cdp.field(cdpPage.evaluate(w, at.h, at.target, frame, "main", script, [], true, until), "value")
 }
 
-function settle(mut w: sessionShapes.World, tab: int, started: int, settleUntil: int, challengeUntil: int): Settled uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+function settle(mut w: sessionShapes.World, tab: int, started: clock.Awake, settleUntil: clock.Awake, challengeUntil: clock.Awake): Settled uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   let seen: Settled = { state: null, challenged: false }
   let last = -1.0
   let lastUrl = ""
   let steady = 0
   while (true) {
     const challenged = seen.state != null && cdp.flag(seen.state, "challenge")
-    if (clock.now() >= (challenged ? challengeUntil : settleUntil)) {
+    if (clock.awake() >= (challenged ? challengeUntil : settleUntil)) {
       return seen
     }
     let state: json.Value = null
@@ -184,12 +184,12 @@ function settle(mut w: sessionShapes.World, tab: int, started: int, settleUntil:
       steady = !cdp.flag(state, "challenge") && length > 0.0 && length == last && url == lastUrl ? steady + 1 : 0
       last = length
       lastUrl = url
-      const quiet = cdpPage.lifecycleDone(w, at.h, at.p, cdpPage.mainFrame(w, at.h, at.p), ["networkAlmostIdle"]) || clock.now() >= started + QUIET_MS
-      if (steady >= 3 && quiet && cdp.text(state, "ready") == "complete" && clock.now() >= started + LEAST_SETTLE_MS) {
+      const quiet = cdpPage.lifecycleDone(w, at.h, at.p, cdpPage.mainFrame(w, at.h, at.p), ["networkAlmostIdle"]) || clock.awake() >= started + QUIET_MS
+      if (steady >= 3 && quiet && cdp.text(state, "ready") == "complete" && clock.awake() >= started + LEAST_SETTLE_MS) {
         return seen
       }
     }
-    cdp.pump(w, at.h, math.min(challengeUntil, clock.now() + 250))
+    cdp.pump(w, at.h, math.min(challengeUntil, clock.awake() + 250))
   }
   return seen
 }
@@ -201,7 +201,7 @@ function render(mut w: sessionShapes.World, url: string): Rendered uses files, n
       return blank(session.state)
     }
     sessionNavigation.bringTabToFront(w, session.tab)
-    const started = clock.now()
+    const started = clock.awake()
     let response: cdpPage.Response | null = null
     try {
       response = sessionNavigation.firstNavigation(w, session.tab, url, "domcontentloaded", NAVIGATION_MS)
@@ -213,21 +213,21 @@ function render(mut w: sessionShapes.World, url: string): Rendered uses files, n
     let settled = settle(w, session.tab, started, started + SETTLE_MS, started + CHALLENGE_MS)
     let closed = ""
     if (settled.state != null && !cdp.flag(settled.state, "challenge")) {
-      const said = evaluated(w, session.tab, CONSENT, clock.now() + CONSENT_SETTLE_MS)
+      const said = evaluated(w, session.tab, CONSENT, clock.awake() + CONSENT_SETTLE_MS)
       closed = said != null && said.kind == "string" ? said.string : ""
       if (closed != "") {
         const at = page.where(w, session.tab)
         if (at.p >= 0) {
-          cdp.pump(w, at.h, clock.now() + 1000)
+          cdp.pump(w, at.h, clock.awake() + 1000)
         }
-        const now = clock.now()
+        const now = clock.awake()
         const after = settle(w, session.tab, now - LEAST_SETTLE_MS, now + CONSENT_SETTLE_MS, now + CONSENT_SETTLE_MS)
         settled = { state: after.state ?? settled.state, challenged: settled.challenged }
       }
     }
     const state = settled.state
     const blocked = state != null && cdp.flag(state, "challenge")
-    const got = evaluated(w, session.tab, PAGE, clock.now() + 5000)
+    const got = evaluated(w, session.tab, PAGE, clock.awake() + 5000)
     return { status: response == null ? 0 : response.status, url: cdp.text(got, "url"), title: cdp.text(got, "title"), html: cdp.text(got, "html"), wall: blocked ? cdp.text(state, "title") : "", cleared: settled.challenged && !blocked, closed, error: "" }
   } catch (e: cdp.Halted) {
     return blank("halted")

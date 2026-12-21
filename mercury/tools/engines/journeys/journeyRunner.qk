@@ -280,7 +280,7 @@ function stepLog(step: journeyContracts.JourneyStep, mut ctx: StepContext): Step
   const re = regex.compile(pattern, "") catch {
     return { ok: false, detail: `step threw: Invalid regular expression: /${pattern}/` }
   }
-  const deadline = clock.now() + (step.timeoutMs ?? defaultStepTimeout("log.match"))
+  const deadline = clock.awake() + (step.timeoutMs ?? defaultStepTimeout("log.match"))
   let scanned = 0
   while (true) {
     if (executionPlane.stopRequested("journey", ctx.id)) {
@@ -297,10 +297,10 @@ function stepLog(step: journeyContracts.JourneyStep, mut ctx: StepContext): Step
         return { ok: true, detail: `log matched /${pattern}/: ${bounded(line)}` }
       }
     }
-    if (clock.now() >= deadline) {
+    if (clock.awake() >= deadline) {
       return { ok: false, detail: `no log line matched /${pattern}/ within the timeout (${scanned} line(s) scanned)` }
     }
-    clock.sleep(math.min(150, math.max(1, deadline - clock.now())))
+    clock.sleep(math.min(150, math.max(1, deadline - clock.awake())))
   }
   return { ok: false, detail: "" }
 }
@@ -432,17 +432,17 @@ function runJourney(spec: journeyContracts.JourneySpec, owner: string, root: str
       record.steps.push({ index, kind: step.kind, label, state: "skipped", detail: `skipped — step ${failedStep} failed`, elapsedMs: 0 })
       continue
     }
-    const startedAt = clock.now()
+    const startedAt = clock.awake()
     const out = runStep(step, ctx)
     if (executionPlane.stopRequested("journey", id) && !out.ok) {
       cancelled = true
-      record.steps.push({ index, kind: step.kind, label, state: "cancelled", detail: out.detail, elapsedMs: clock.now() - startedAt })
+      record.steps.push({ index, kind: step.kind, label, state: "cancelled", detail: out.detail, elapsedMs: clock.awake() - startedAt })
       continue
     }
     const ev = evidencePlane.recordCanonicalEvidence({ owner, kind: "check", origin: "observed", claim: `journey ${id} step ${index} (${step.kind}) ${out.ok ? "passed" : "FAILED"}: ${out.detail.slice(0, 140)}`, refs: [`mercury://journey/${id}`] })
     const evidenceRef = `mercury://evidence/${ev.id}`
     record.evidenceRefs.push(evidenceRef)
-    record.steps.push({ index, kind: step.kind, label, state: out.ok ? "passed" : "failed", detail: bounded(out.detail), evidenceRef, elapsedMs: clock.now() - startedAt })
+    record.steps.push({ index, kind: step.kind, label, state: out.ok ? "passed" : "failed", detail: bounded(out.detail), evidenceRef, elapsedMs: clock.awake() - startedAt })
     if (!out.ok) {
       failedStep = index
     }

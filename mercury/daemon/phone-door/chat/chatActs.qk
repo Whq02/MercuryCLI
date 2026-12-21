@@ -213,8 +213,8 @@ function dispatched(from: machine.Conn, profile: directory.Profile, input: opera
 }
 
 function listed(chat: string): bool uses files, shell, clock {
-  const until = clock.now() + LISTED_WITHIN_MS
-  while (directory.place(chat) == null && clock.now() < until) {
+  const until = clock.awake() + LISTED_WITHIN_MS
+  while (directory.place(chat) == null && clock.awake() < until) {
     clock.sleep(LISTED_LOOK_MS)
   }
   return directory.place(chat) != null

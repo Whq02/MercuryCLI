@@ -9,9 +9,9 @@ const POPUP_SETTLE_MS = 3000
 const FIRST_NAVIGATION_SILENCE_MS = 5000
 const FIRST_NAVIGATION_STARTS = 4
 
-type NavFailure = { url: string, errorText: string, at: int }
+type NavFailure = { url: string, errorText: string, at: clock.Awake }
 
-type DownloadNotice = { guid: string, url: string, filename: string, bytes: int, type: string | null, at: int, done: bool, transfer: string }
+type DownloadNotice = { guid: string, url: string, filename: string, bytes: int, type: string | null, at: clock.Awake, done: bool, transfer: string }
 
 type DownloadHome = { home: string, staging: string, agent: string }
 
@@ -25,13 +25,13 @@ type Nav = { seq: int, seen: int, web: int }
 
 type Popups = { count: int, last: string, log: PopupNote[] }
 
-type PolicyBlock = { url: string, reason: string, at: int }
+type PolicyBlock = { url: string, reason: string, at: clock.Awake }
 
 type LateNote = { transfer: string, words: string }
 
 type Downloads = { count: int, last: DownloadNotice | null, late: LateNote[] }
 
-type NavWatch = { pendingUrl: string | null, frames: int, abortedAt: int }
+type NavWatch = { pendingUrl: string | null, frames: int, abortedAt: clock.Awake | null }
 
 type DocResponse = { url: string, type: string | null }
 
@@ -68,7 +68,7 @@ type Request = {
 
 type Viewport = { width: int, height: int, deviceScaleFactor: float, isMobile: bool, hasTouch: bool, isLandscape: bool }
 
-type Birth = { opener: string | null, keep: bool, posted: bool, ready: bool, due: int, waited: bool, died: int, watching: bool }
+type Birth = { opener: string | null, keep: bool, posted: bool, ready: bool, due: clock.Awake | null, waited: bool, died: clock.Awake | null, watching: bool }
 
 type ConsoleWait = { kind: string, parts: string[], asked: int[], where: string, text: string, shown: string }
 
@@ -142,7 +142,7 @@ type Point = { x: float, y: float }
 
 type Tab = { tab: string, serial: int, persist: bool, openedBy: OpenedBy | null, crashed: bool, acting: int, actOp: string, touched: bool, left: bool, hold: int, target: string, cursor: Point, clicked: Clicked | null }
 
-type Clicked = { object: string, frame: string, at: int }
+type Clicked = { object: string, frame: string, at: clock.Awake }
 
 type CheckedTarget = { tab: string, page: string, frame: string | null }
 
@@ -161,7 +161,7 @@ type CallState = { acted: Acted[], imagePath: string | null, inlinePath: string 
 type World = {
   owner: string, lane: string, holds: Hold[], tabs: Tab[], ended: Ended[], emulated: Emulated[], pages: int, popups: int,
   transfers: browserTransfers.TransferBook, launching: bool, disposed: bool, approvedOrigins: string[], approvedSecretPairings: string[],
-  checkedActOrigin: CheckedAct | null, goneAt: int, activeCalls: int, idleDue: int, nextHold: int, halted: bool, call: CallState, heldSecrets: HeldSecret[]
+  checkedActOrigin: CheckedAct | null, goneAt: clock.Awake | null, activeCalls: int, idleDue: clock.Awake | null, nextHold: int, halted: bool, call: CallState, heldSecrets: HeldSecret[]
 }
 
 function freshCall(): CallState {
@@ -181,13 +181,13 @@ type EnsureBrowserSessionOptions = { origin: string | null, headless: bool | nul
 function newWiring(since: int): Wiring {
   return {
     consoleRing: [], nav: { seq: 0, seen: 0, web: 0 }, popups: { count: 0, last: "", log: [] }, navFailure: null, policyBlocks: [],
-    downloads: { count: 0, last: null, late: [] }, navWatch: { pendingUrl: null, frames: 0, abortedAt: 0 }, docResponses: [], since
+    downloads: { count: 0, last: null, late: [] }, navWatch: { pendingUrl: null, frames: 0, abortedAt: null }, docResponses: [], since
   }
 }
 
 function world(owner: string, lane: string): World {
   return {
     owner, lane, holds: [], tabs: [], ended: [], emulated: [], pages: 0, popups: 0, transfers: browserTransfers.newTransferBook(), launching: false,
-    disposed: false, approvedOrigins: [], approvedSecretPairings: [], checkedActOrigin: null, goneAt: 0, activeCalls: 0, idleDue: 0, nextHold: 1, halted: false, call: freshCall(), heldSecrets: []
+    disposed: false, approvedOrigins: [], approvedSecretPairings: [], checkedActOrigin: null, goneAt: null, activeCalls: 0, idleDue: null, nextHold: 1, halted: false, call: freshCall(), heldSecrets: []
   }
 }

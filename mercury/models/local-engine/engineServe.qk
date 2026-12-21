@@ -376,7 +376,7 @@ function startEngine(request: localEngineContracts.EngineServeRequest, io: Serve
   if (placed.fits && placed.kv != alone.kv) {
     held.push("--kv-cache", placed.kv)
   }
-  const begun = clock.now()
+  const begun = clock.awake()
   const deadline = begun + localEngineIdentity.ENGINE_LOAD_WAIT_MS
   const second: float = 1000
   let lost: int[] = []
@@ -437,9 +437,9 @@ function startEngine(request: localEngineContracts.EngineServeRequest, io: Serve
       }
       const onLoading = io.onLoading
       if (onLoading != null) {
-        onLoading(Math.round((clock.now() - begun) / second))
+        onLoading(Math.round((clock.awake() - begun) / second))
       }
-      if (clock.now() >= deadline) {
+      if (clock.awake() >= deadline) {
         try {
           stopEngine(name, role, io.keepsPort)
         } catch (e: EngineStopFailed) {

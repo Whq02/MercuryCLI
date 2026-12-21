@@ -60,8 +60,8 @@ function killAfterBound(short: string, child: int): int uses shell, clock {
 }
 
 function askedSettled() uses clock {
-  const until = clock.now() + RUNNER_ASK_BOUND_MS + SETTLE_MS
-  while ((roster.askedCount() > 0 || roster.stopsStanding() > 0) && clock.now() < until) {
+  const until = clock.awake() + RUNNER_ASK_BOUND_MS + SETTLE_MS
+  while ((roster.askedCount() > 0 || roster.stopsStanding() > 0) && clock.awake() < until) {
     pace.beat(20, "asks and stops standing in the roster end on their own time")
   }
 }

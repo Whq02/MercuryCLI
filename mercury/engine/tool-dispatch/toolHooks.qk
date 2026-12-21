@@ -240,9 +240,9 @@ function around(part: dialog.Part, input: json.Value, seat: string, mode: string
   if (replaced != null) {
     given = { kind: "map", map: replaced }
   }
-  const started = clock.now()
+  const started = clock.awake()
   const result = call(given, outcome)
-  const after = afterToolHooks(part.name, part.id, given, result, clock.now() - started, seat, mode)
+  const after = afterToolHooks(part.name, part.id, given, result, clock.awake() - started, seat, mode)
   shown(seat, after)
   const rows = hookRowsOf(before).concat(hookRowsOf(after))
   if (after.answer.outputSet && result.kind == "result") {

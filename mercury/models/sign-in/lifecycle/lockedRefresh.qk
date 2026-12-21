@@ -201,9 +201,9 @@ function renew<T>(mut kept: LockedRefresh<T>, road: LockedRefreshRoad<T>): Locke
   }
   const began = first.pair
   const stale = road.exchangeDeadlineMs + LOCK_STALE_MARGIN_MS
-  const until = clock.now() + stale + LOCK_PATIENCE_MARGIN_MS
+  const until = clock.awake() + stale + LOCK_PATIENCE_MARGIN_MS
   let held = bothLocks(kept, road, clock.now())
-  while (held == null && clock.now() < until) {
+  while (held == null && clock.awake() < until) {
     clock.sleep(LOCK_POLL_MS)
     held = bothLocks(kept, road, clock.now())
   }

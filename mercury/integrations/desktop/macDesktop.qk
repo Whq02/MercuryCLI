@@ -795,7 +795,7 @@ door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: s
     release(app)
     return refusedTree("the focused window is unavailable \u{2014} use scope:app to read the application's tree or take a screenshot")
   }
-  const started = clock.now()
+  const started = clock.awake()
   let elements: desktopDriver.DesktopTreeElement[] = []
   let truncated = false
   let reason: string | null = null
@@ -806,7 +806,7 @@ door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: s
     const element = stack.pop() ?? 0
     const depth = depths.pop() ?? 0
     const overCount = elements.length >= maxCount
-    const overTime = clock.now() - started > TREE_BUDGET_MS
+    const overTime = clock.awake() - started > TREE_BUDGET_MS
     if (overCount || overTime) {
       truncated = true
       if (overTime) {
@@ -888,7 +888,7 @@ door function accessibilityObservation(pid: int): nativeHost.HostTree uses shell
     release(focused)
     return refusedTree("the focused window is unavailable")
   }
-  const started = clock.now()
+  const started = clock.awake()
   const root = treeNode(window, 0, focused, true)
   let elements = [root.made]
   let ancestors: int[] = []
@@ -900,7 +900,7 @@ door function accessibilityObservation(pid: int): nativeHost.HostTree uses shell
       release(cursorRef)
       break
     }
-    if (ancestors.length >= 32 || clock.now() - started >= TREE_BUDGET_MS || ancestors.some(seen => sameRef(seen, cursorRef))) {
+    if (ancestors.length >= 32 || clock.awake() - started >= TREE_BUDGET_MS || ancestors.some(seen => sameRef(seen, cursorRef))) {
       release(cursorRef)
       break
     }
@@ -928,7 +928,7 @@ door function accessibilityObservation(pid: int): nativeHost.HostTree uses shell
   while (stack.length > 0) {
     const element = stack.pop() ?? 0
     const depth = depths.pop() ?? 0
-    if (elements.length >= 200 || clock.now() - started >= TREE_BUDGET_MS) {
+    if (elements.length >= 200 || clock.awake() - started >= TREE_BUDGET_MS) {
       release(element)
       for (const rest of stack) {
         release(rest)
@@ -1425,7 +1425,7 @@ function matchingElement(candidate: desktopDriver.DesktopTreeElement, wanted: de
   return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height
 }
 
-door function uniqueElement(pid: int, wanted: desktopDriver.DesktopTreeElement, started: int): Unique uses shell, clock fails system.Missing | MacFault {
+door function uniqueElement(pid: int, wanted: desktopDriver.DesktopTreeElement, started: clock.Awake): Unique uses shell, clock fails system.Missing | MacFault {
   if (!trusted()) {
     fail MacFault { note: "Accessibility is not granted" }
   }
@@ -1446,7 +1446,7 @@ door function uniqueElement(pid: int, wanted: desktopDriver.DesktopTreeElement, 
   while (stack.length > 0) {
     const element = stack.pop() ?? 0
     const depth = depths.pop() ?? 0
-    if (count >= TREE_LIMIT_REACH || clock.now() - started > TREE_BUDGET_MS) {
+    if (count >= TREE_LIMIT_REACH || clock.awake() - started > TREE_BUDGET_MS) {
       complete = false
       release(element)
       break
@@ -1506,7 +1506,7 @@ door function elementLine(element: int): string uses shell fails system.Missing 
 }
 
 door function readElement(pid: int, wanted: desktopDriver.DesktopTreeElement): nativeHost.ElementText uses shell, clock fails system.Missing | MacFault {
-  const started = clock.now()
+  const started = clock.awake()
   const found = uniqueElement(pid, wanted, started)
   release(found.window)
   const selected = found.selected
@@ -1528,7 +1528,7 @@ door function readElement(pid: int, wanted: desktopDriver.DesktopTreeElement): n
     while (pending.length > 0) {
       const element = pending.pop() ?? 0
       const depth = depths.pop() ?? 0
-      if (rows >= TREE_LIMIT_REACH || clock.now() - started > TREE_BUDGET_MS || nativeHost.charCount(text) > nativeHost.ELEMENT_TEXT_CHARS) {
+      if (rows >= TREE_LIMIT_REACH || clock.awake() - started > TREE_BUDGET_MS || nativeHost.charCount(text) > nativeHost.ELEMENT_TEXT_CHARS) {
         truncated = true
         release(element)
         break
@@ -1653,7 +1653,7 @@ door function pidUnder(x: float, y: float): int | null uses shell fails system.M
   return read == 0 ? pid : null
 }
 
-door function wheelIntoView(pid: int, window: int, element: int, started: int): nativeHost.ScrollRead uses shell, clock fails system.Missing {
+door function wheelIntoView(pid: int, window: int, element: int, started: clock.Awake): nativeHost.ScrollRead uses shell, clock fails system.Missing {
   const viewport = axFrame(window)
   if (viewport == null) {
     return { scrolled: false, road: null, frame: axFrame(element), reason: `${nativeHost.WHEEL_FAILED}: the window's frame is unavailable` }
@@ -1669,7 +1669,7 @@ door function wheelIntoView(pid: int, window: int, element: int, started: int): 
     if (hidden.x == 0 && hidden.y == 0) {
       return { scrolled: true, road: nativeHost.ROAD_WHEEL, frame, reason: at == null ? null : nativeHost.wheelWords(at.x, at.y) }
     }
-    if (clock.now() - started > TREE_BUDGET_MS) {
+    if (clock.awake() - started > TREE_BUDGET_MS) {
       break
     }
     const x = Math.min(Math.max(current.x + current.width / 2.0, viewport.x + 2.0), viewport.x + viewport.width - 2.0)
@@ -1694,7 +1694,7 @@ door function scrollToVisible(pid: int, wanted: desktopDriver.DesktopTreeElement
   if (frontmostPid() != pid) {
     fail MacFault { note: nativeHost.NOT_IN_FRONT }
   }
-  const started = clock.now()
+  const started = clock.awake()
   const found = uniqueElement(pid, wanted, started)
   const selected = found.selected
   let answer: nativeHost.ScrollRead = { scrolled: false, road: null, frame: null, reason: null }
@@ -1746,7 +1746,7 @@ door function setValue(pid: int, wanted: desktopDriver.DesktopTreeElement, text:
   if (frontmostPid() != pid) {
     fail MacFault { note: nativeHost.NOT_IN_FRONT }
   }
-  const found = uniqueElement(pid, wanted, clock.now())
+  const found = uniqueElement(pid, wanted, clock.awake())
   release(found.window)
   const selected = found.selected
   const secure = wanted.role.includes("Secure") || (axString(selected, "AXSubrole") ?? "").includes("Secure")

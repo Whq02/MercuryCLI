@@ -80,8 +80,8 @@ function parked(action: string, sessionId: string, by: string, reason: string, r
   if (out.outcome == "applied" && out.released) {
     return { outcome: "applied", detail: `released newborn ${out.runnerId}` }
   }
-  const until = clock.now() + park.RETIREMENT_EXIT_WAIT_MS
-  while (concourseStore.readSessionWorkers().get(rec.runnerId)?.parkIntent != null && clock.now() < until) {
+  const until = clock.awake() + park.RETIREMENT_EXIT_WAIT_MS
+  while (concourseStore.readSessionWorkers().get(rec.runnerId)?.parkIntent != null && clock.awake() < until) {
     clock.sleep(50)
   }
   const now = concourseStore.readSessionWorkers().get(rec.runnerId)

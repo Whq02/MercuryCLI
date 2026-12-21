@@ -488,7 +488,7 @@ function prepareDocuments(mut w: sessionShapes.World, h: int, p: int, languages:
   cdp.post(w, h, session, "Page.enable", "{}")
   cdp.post(w, h, session, "Page.addScriptToEvaluateOnNewDocument", `{"source":${cdp.quote(stealthSource(languages))}}`)
   try {
-    cdpPage.evaluate(w, h, w.holds[h].pages[p].target, cdpPage.mainFrame(w, h, p), "main", `function (langs) { (${STEALTH_INIT})(langs) }`, [cdpPage.value(`[${quotedList(languages)}]`)], true, clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+    cdpPage.evaluate(w, h, w.holds[h].pages[p].target, cdpPage.mainFrame(w, h, p), "main", `function (langs) { (${STEALTH_INIT})(langs) }`, [cdpPage.value(`[${quotedList(languages)}]`)], true, clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
   } catch (e: cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown) {
   }
 }
