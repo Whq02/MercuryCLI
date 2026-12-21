@@ -146,15 +146,40 @@ function sealHistoryPart(file: string, text: string, line: string, after: string
   return sealed
 }
 
-function unfolded(file: string, text: string): string | null uses files, shell, clock, random {
+function endsAtBoundary(file: string, text: string): bool uses files {
   const head = historyParts.historyHead(file)
   if (head.boundary == null || head.start >= text.length || text.indexOf("\n", head.start) != text.length - 1) {
+    return false
+  }
+  return isFoldBoundary(text.slice(head.start, text.length - 1)) != null
+}
+
+function unfolded(file: string, text: string): string | null uses files, shell, clock, random {
+  if (!endsAtBoundary(file, text)) {
     return null
   }
-  if (isFoldBoundary(text.slice(head.start, text.length - 1)) == null) {
+  const settles = historyParts.CUT_FOLD_QUIET_MS - historyParts.quietFor(file, clock.now())
+  if (settles > 0) {
+    clock.sleep(settles)
+  }
+  let whole: string | null = null
+  sessionWriter.tryRecoveryWriter(file, () => {
+    whole = putBack(file)
+    return whole != null
+  }) catch {
     return null
   }
-  const parts = historyParts.sealedExtents(head)
+  return whole
+}
+
+function putBack(file: string): string | null uses files, shell, clock, random {
+  const standing = files.notes(file) catch {
+    return null
+  }
+  if (standing == null || !endsAtBoundary(file, standing)) {
+    return null
+  }
+  const parts = historyParts.sealedExtents(historyParts.historyHead(file))
   if (parts.length == 0) {
     return null
   }

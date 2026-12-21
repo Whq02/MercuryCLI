@@ -35,7 +35,7 @@ function writerLock(transcriptPath: string): string uses files fails storeHealth
   return paths.join(style, real, `${paths.basename(style, transcriptPath)}.writer.lock`)
 }
 
-function tryRecoveryWriter(transcriptPath: string, act: () => bool uses files): bool uses files fails storeHealth.StoreUnwritable {
+function tryRecoveryWriter<D>(transcriptPath: string, act: () => bool uses D): bool uses files, D fails storeHealth.StoreUnwritable {
   const path = writerLock(transcriptPath)
   if (holding(path)) {
     return act()

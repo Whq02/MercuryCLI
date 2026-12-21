@@ -52,17 +52,10 @@ function recordText(record: string): string | null uses files fails files.NotFou
     files.stat(paths.dirname(gitRoot.style(), record))
     return ""
   }
-  try {
-    return files.notes(record)
-  } catch (e: files.Denied) {
-    if (!historyParts.droppedCutFoldName(record)) {
-      fail e
-    }
-  }
   return files.notes(record)
 }
 
-function refusal(record: string): string uses files, shell {
+function refusal(record: string): string uses files, shell, clock {
   if (held(record)) {
     return ""
   }
@@ -76,14 +69,14 @@ function refusal(record: string): string uses files, shell {
   return ""
 }
 
-function deniedWhy(record: string): string uses files {
+function deniedWhy(record: string): string uses files, clock {
   const facts = files.lstat(record) catch {
     return "its record cannot be read"
   }
   if (facts.kind == "link") {
     return "its record is a link"
   }
-  if (facts.links > 1 && !historyParts.droppedCutFoldName(record)) {
+  if (facts.links > 1 && !historyParts.droppedCutFoldName(record, clock.now())) {
     return "its record has a second name"
   }
   try {
@@ -105,9 +98,18 @@ function opened(record: string): string | null uses files, shell, screen, clock,
     chat.say(`cannot open the record: the folder for ${record} does not exist`)
     return null
   } catch (e: Denied) {
-    const why = refusal(record)
-    chat.say(`cannot open the record ${record}: ${why == "" ? "permission denied" : why}`)
-    return null
+    const settles = historyParts.cutFoldWait(record, clock.now())
+    if (settles > 0) {
+      clock.sleep(settles)
+    }
+    const mended = historyParts.droppedCutFoldName(record, clock.now())
+    const again = catch recordText(record)
+    if (!mended || !again.ok) {
+      const why = refusal(record)
+      chat.say(`cannot open the record ${record}: ${why == "" ? "permission denied" : why}`)
+      return null
+    }
+    found = again.value
   }
   if (found == null) {
     const older = transcriptsWriter.aside(record, "older") catch (e) {
