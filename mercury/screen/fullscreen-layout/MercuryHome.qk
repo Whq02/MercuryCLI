@@ -47,12 +47,22 @@ door function holdRead(model: string, cwd: string, facts: HomeFacts) {
   }
 }
 
-door function takeLanded(): HomeFacts | null {
-  if (!landed.has(wanted)) {
+let shownModel = ""
+let shownEpoch = -1
+
+door function takeLanded(model: string): HomeFacts | null uses files, shell, secrets {
+  const epoch = signInLedger.signInLedgerEpoch()
+  if (!landed.has(wanted) && model == shownModel && epoch == shownEpoch) {
+    return null
+  }
+  const home = held.get(wanted)
+  if (home == null) {
     return null
   }
   landed = new Map()
-  return held.get(wanted) ?? null
+  shownModel = model
+  shownEpoch = epoch
+  return { ...home, signIn: sessionSignIn.sessionSignInGate(model) }
 }
 
 function readAndHold(model: string, cwd: string): int uses files, shell, secrets, clock, random, screen {
