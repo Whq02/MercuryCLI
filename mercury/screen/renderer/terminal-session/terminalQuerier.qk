@@ -1,0 +1,410 @@
+type TerminalResponse =
+  | { type: "osc", code: int, data: string }
+  | { type: "xtversion", name: string }
+  | { type: "decrqss", setting: string }
+  | { type: "da1", params: int[] }
+  | { type: "da2", params: int[] }
+  | { type: "kittyKeyboard", flags: int }
+  | { type: "decrpm", mode: int, status: int }
+  | { type: "cursorPosition", row: int, col: int }
+
+type TerminalQuery = { request: string, want: string, mode: int, code: int, row: int, stringReply: bool }
+
+type PendingQuery = { id: string, query: TerminalQuery }
+
+type Batch = { id: string, queries: PendingQuery[], flushed: bool, flushedAt: int }
+
+type Answer = { id: string, response: TerminalResponse | null }
+
+type CursorWindow = { rows: int[], until: int }
+
+type Querier = { batches: Batch[], requests: string, windows: CursorWindow[] }
+
+type QuerySettleOutcome = "settled" | "deadline" | "waiting"
+
+const SENTINEL = "\x1b[c"
+
+const DEFAULT_QUERY_SETTLE_MS = 250
+
+const BATCH_DEADLINE_MS = 250
+
+const DECRPM_RE = regex.compile("^\\x1b\\[\\?(\\d+);(\\d+)\\$y$", "")
+
+const DA1_RE = regex.compile("^\\x1b\\[\\?([\\d;]*)c$", "")
+
+const DA2_RE = regex.compile("^\\x1b\\[>([\\d;]*)c$", "")
+
+const KITTY_KB_RE = regex.compile("^\\x1b\\[\\?(\\d+)u$", "")
+
+const PRIVATE_CPR_RE = regex.compile("^\\x1b\\[\\?(\\d+);(\\d+)R$", "")
+
+const PLAIN_CPR_RE = regex.compile("^\\x1b\\[(\\d+);(\\d+)R$", "")
+
+const OSC_RE = regex.compile("^\\x1b\\](\\d+);([\\s\\S]*)(?:\\x07|\\x1b\\\\)$", "")
+
+const XTVERSION_RE = regex.compile("^\\x1bP>\\|([\\s\\S]*)(?:\\x07|\\x1b\\\\)$", "")
+
+const DECRQSS_RE = regex.compile("^\\x1bP[01](?:\\$r([\\s\\S]*))?(?:\\x07|\\x1b\\\\)$", "")
+
+function query(request: string, want: string): TerminalQuery {
+  return { request, want, mode: 0, code: 0, row: 0, stringReply: false }
+}
+
+function decrqm(mode: int): TerminalQuery {
+  return { ...query(`\x1b[?${mode}$p`, "decrpm"), mode }
+}
+
+function kittyKeyboard(): TerminalQuery {
+  return query("\x1b[?u", "kittyKeyboard")
+}
+
+function oscColor(code: int): TerminalQuery uses shell, screen {
+  const terminator = environmentEnv.terminalName() == "kitty" ? "\x1b\\" : "\x07"
+  return { ...query(`\x1b]${code};?${terminator}`, "osc"), code, stringReply: true }
+}
+
+function xtversion(): TerminalQuery {
+  return { ...query("\x1b[>0q", "xtversion"), stringReply: true }
+}
+
+function cursorPosition(request: string, row: int): TerminalQuery {
+  return { ...query(request, "cursorPosition"), row }
+}
+
+function matches(q: TerminalQuery, r: TerminalResponse): bool {
+  if (r.type != q.want) {
+    return false
+  }
+  if (r.type == "decrpm") {
+    return r.mode == q.mode
+  }
+  if (r.type == "osc") {
+    return r.code == q.code
+  }
+  if (r.type == "cursorPosition") {
+    return r.row == q.row
+  }
+  return true
+}
+
+function terminalQuerySettleMs(): int uses shell {
+  const raw = flagRegistry.flagEnv("MERCURY_TERMINAL_QUERY_SETTLE_MS") ?? ""
+  const parsed = parseInt(raw, 10)
+  return parsed != null && parsed >= 0 ? parsed : DEFAULT_QUERY_SETTLE_MS
+}
+
+function create(): Querier {
+  return { batches: [{ id: "", queries: [], flushed: false, flushedAt: 0 }], requests: "", windows: [] }
+}
+
+function settled(q: Querier): bool {
+  return q.batches.every(batch => !batch.flushed)
+}
+
+function stringReplyOwed(q: Querier): bool {
+  return q.batches.some(batch => batch.flushed && batch.queries.some(pending => pending.query.stringReply))
+}
+
+function whenSettled(q: Querier, now: int): QuerySettleOutcome uses shell {
+  const oldest = q.batches.filter(batch => batch.flushed).at(0)
+  if (oldest == null) {
+    return "settled"
+  }
+  return terminalQuerySettleMs() - (now - oldest.flushedAt) <= 0 ? "deadline" : "waiting"
+}
+
+function send(mut q: Querier, id: string, asked: TerminalQuery) {
+  q.batches[q.batches.length - 1].queries.push({ id, query: asked })
+  q.requests += asked.request
+}
+
+function flush(mut q: Querier, id: string, now: int): string {
+  const open = q.batches.length - 1
+  q.batches[open].id = id
+  q.batches[open].flushed = true
+  q.batches[open].flushedAt = now
+  q.batches.push({ id: "", queries: [], flushed: false, flushedAt: 0 })
+  const wire = q.requests + SENTINEL
+  q.requests = ""
+  return wire
+}
+
+function closeBatch(mut q: Querier, index: int, mut out: Answer[]) {
+  const batch = q.batches[index]
+  q.batches.splice(index, 1)
+  for (const pending of batch.queries) {
+    out.push({ id: pending.id, response: null })
+  }
+  out.push({ id: batch.id, response: null })
+}
+
+function expire(mut q: Querier, now: int): Answer[] {
+  let out: Answer[] = []
+  let i = 0
+  while (i < q.batches.length) {
+    if (q.batches[i].flushed && now - q.batches[i].flushedAt >= BATCH_DEADLINE_MS) {
+      closeBatch(q, i, out)
+    } else {
+      i += 1
+    }
+  }
+  return out
+}
+
+function onResponse(mut q: Querier, r: TerminalResponse, now: int): Answer[] {
+  let out = expire(q, now)
+  for (let b = 0; b < q.batches.length; b += 1) {
+    const queries = q.batches[b].queries
+    for (let i = 0; i < queries.length; i += 1) {
+      if (matches(queries[i].query, r)) {
+        out.push({ id: queries[i].id, response: r })
+        q.batches[b].queries.splice(i, 1)
+        return out
+      }
+    }
+  }
+  if (r.type == "da1") {
+    for (let b = 0; b < q.batches.length; b += 1) {
+      if (q.batches[b].flushed) {
+        closeBatch(q, b, out)
+        return out
+      }
+    }
+  }
+  return out
+}
+
+function openPlainCursorWindow(mut q: Querier, rows: int[], until: int) {
+  q.windows.push({ rows, until })
+}
+
+function closePlainCursorWindows(mut q: Querier) {
+  q.windows = []
+}
+
+function numbers(raw: string): int[] {
+  if (raw == "") {
+    return []
+  }
+  return raw.split(";").map(part => parseInt(part, 10) ?? 0)
+}
+
+function group(m: regex.Match, text: string, n: int): string {
+  return regex.group(m, text, n) ?? ""
+}
+
+function interpretResponse(mut q: Querier, s: string, now: int): TerminalResponse | null {
+  if (s.startsWith("\x1b[")) {
+    const decrpm = regex.find(DECRPM_RE, s, 0)
+    if (decrpm != null) {
+      return { type: "decrpm", mode: parseInt(group(decrpm, s, 1), 10) ?? 0, status: parseInt(group(decrpm, s, 2), 10) ?? 0 }
+    }
+    const da1 = regex.find(DA1_RE, s, 0)
+    if (da1 != null) {
+      return { type: "da1", params: numbers(group(da1, s, 1)) }
+    }
+    const da2 = regex.find(DA2_RE, s, 0)
+    if (da2 != null) {
+      return { type: "da2", params: numbers(group(da2, s, 1)) }
+    }
+    const kitty = regex.find(KITTY_KB_RE, s, 0)
+    if (kitty != null) {
+      return { type: "kittyKeyboard", flags: parseInt(group(kitty, s, 1), 10) ?? 0 }
+    }
+    const privateCpr = regex.find(PRIVATE_CPR_RE, s, 0)
+    if (privateCpr != null) {
+      return { type: "cursorPosition", row: parseInt(group(privateCpr, s, 1), 10) ?? 0, col: parseInt(group(privateCpr, s, 2), 10) ?? 0 }
+    }
+    const plainCpr = regex.find(PLAIN_CPR_RE, s, 0)
+    if (plainCpr != null) {
+      const row = parseInt(group(plainCpr, s, 1), 10) ?? 0
+      const col = parseInt(group(plainCpr, s, 2), 10) ?? 0
+      q.windows = q.windows.filter(win => now < win.until)
+      if (col > 0 && q.windows.some(win => win.rows.includes(row))) {
+        return { type: "cursorPosition", row, col }
+      }
+    }
+    return null
+  }
+  const osc = regex.find(OSC_RE, s, 0)
+  if (osc != null) {
+    return { type: "osc", code: parseInt(group(osc, s, 1), 10) ?? 0, data: group(osc, s, 2) }
+  }
+  const version = regex.find(XTVERSION_RE, s, 0)
+  if (version != null) {
+    return { type: "xtversion", name: group(version, s, 1) }
+  }
+  const decrqss = regex.find(DECRQSS_RE, s, 0)
+  if (decrqss != null) {
+    return { type: "decrqss", setting: group(decrqss, s, 1) }
+  }
+  return null
+}
+
+type PlannedQuery = { id: string, query: TerminalQuery }
+
+type ProbePlan = { queries: PlannedQuery[], extendedBefore: bool, background: bool, syncForcedOff: bool }
+
+let querier: Querier = create()
+
+let armed: ProbePlan | null = null
+
+let probeStarted = false
+
+let answers: Answer[] = []
+
+let groundReply: string | null = null
+
+function planTerminalProbe(): ProbePlan uses shell, screen {
+  let queries: PlannedQuery[] = []
+  const extendedCsi = capabilities.isExtendedCsiSafe()
+  if (extendedCsi) {
+    queries.push({ id: "version", query: xtversion() })
+  }
+  const background = warmBackground.isWarmBackgroundEnabled()
+  if (background) {
+    queries.push({ id: "background", query: oscColor(11) })
+  }
+  if (capabilities.isDecrqmProbeSafe()) {
+    queries.push({ id: "sync", query: decrqm(2026) })
+  }
+  if (extendedCsi) {
+    queries.push({ id: "kitty", query: kittyKeyboard() })
+  }
+  capabilities.noteSyncDelivery(capabilities.syncOutputSupportedNow())
+  return { queries, extendedBefore: capabilities.extendedKeysSupportedNow(), background, syncForcedOff: capabilities.isSyncOutputForcedOff() }
+}
+
+door function armTerminalProbe(plan: ProbePlan) {
+  armed = plan
+}
+
+door function armedProbe(): ProbePlan | null {
+  return armed
+}
+
+door function startProbe(rows: int, columns: int, now: int, visible: compositor.Frame): string uses files, shell {
+  const plan = armed
+  if (plan == null || probeStarted) {
+    return ""
+  }
+  probeStarted = true
+  for (const planned of plan.queries) {
+    send(querier, planned.id, planned.query)
+  }
+  widthProbe.queueTerminalWidthProbe(querier, rows, columns, true, now, visible)
+  return flush(querier, "identity", now)
+}
+
+door function terminalReply(text: string, now: int) {
+  const r = interpretResponse(querier, text, now)
+  if (r != null) {
+    answers.push(...onResponse(querier, r, now))
+  }
+}
+
+door function takeAnswers(now: int): Answer[] {
+  let out = answers
+  answers = []
+  out.push(...expire(querier, now))
+  return out
+}
+
+door function keepGroundReply(data: string | null) {
+  groundReply = data
+}
+
+door function takeGroundReply(): string | null {
+  const data = groundReply
+  groundReply = null
+  return data
+}
+
+function applyGroundReply() uses screen, shell {
+  const data = takeGroundReply()
+  if (data != null) {
+    warmBackground.applyWarmBackground(data)
+  }
+}
+
+door function closeProbeWindows() {
+  closePlainCursorWindows(querier)
+}
+
+door function handoverSettle(now: int): QuerySettleOutcome uses shell {
+  return whenSettled(querier, now)
+}
+
+door function querierSettled(): bool {
+  return settled(querier)
+}
+
+function settleTerminalProbe(mut s: chat.Screen, now: int) uses screen, files, shell {
+  const wire = startProbe(screen.rows(), screen.columns(), now, s.previous)
+  if (wire != "") {
+    const plan = armedProbe()
+    if (plan != null && plan.background) {
+      oasisBg.markOriginalGroundQuerySent()
+    }
+    screen.write(wire)
+    let reader = s.reader
+    keys.asking(reader, widthProbe.activeProbe() != null)
+    s.reader = reader
+  }
+  for (const answer of takeAnswers(now)) {
+    answered(s, answer, now)
+  }
+  if (widthProbe.probeDue(now)) {
+    finishWidthProbe(s)
+  }
+}
+
+function answered(mut s: chat.Screen, answer: Answer, now: int) uses screen {
+  if (answer.id.startsWith("width:")) {
+    widthProbe.widthAnswer(answer.id.slice(6), answer.response, now)
+    return
+  }
+  if (answer.id == "identity") {
+    finishWidthProbe(s)
+    return
+  }
+  const r = answer.response
+  const plan = armedProbe()
+  if (r == null || plan == null) {
+    return
+  }
+  if (answer.id == "version" && r.type == "xtversion") {
+    capabilities.setXtversionName(r.name)
+  } else if (answer.id == "background" && r.type == "osc") {
+    keepGroundReply(r.data)
+  } else if (answer.id == "sync" && r.type == "decrpm" && (r.status == 1 || r.status == 2)) {
+    capabilities.upgradeSyncOutputSupport()
+    capabilities.noteSyncDelivery(!plan.syncForcedOff)
+  } else if (answer.id == "kitty" && r.type == "kittyKeyboard") {
+    const wasActive = plan.extendedBefore || capabilities.extendedKeysProvedNow()
+    capabilities.upgradeExtendedKeysSupport()
+    if (!wasActive) {
+      screen.write(capabilities.extendedKeysReenable())
+      s.keyboard = capabilities.provedKeyboardModes()
+    }
+  }
+}
+
+function finishWidthProbe(mut s: chat.Screen) {
+  const rows = widthProbe.probeRows()
+  if (rows.length == 0) {
+    return
+  }
+  widthProbe.keepProbe(null)
+  closeProbeWindows()
+  let reader = s.reader
+  keys.asking(reader, false)
+  s.reader = reader
+  let previous = s.previous
+  for (const row of rows) {
+    if (row >= 1 && row <= previous.rows.length) {
+      previous.rows[row - 1] = ""
+    }
+  }
+  s.previous = previous
+}

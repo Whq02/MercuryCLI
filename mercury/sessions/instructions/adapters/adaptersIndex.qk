@@ -1,0 +1,238 @@
+type Own = { start: string, home: string, configHomes: string[] }
+
+function isFile(path: string): bool uses files {
+  return discovery.kindOf(path) == "file"
+}
+
+function resolvedSpelling(path: string): string uses files {
+  return discovery.normalizePathForComparison(fsOperations.safeResolvePath(path).resolvedPath)
+}
+
+function isPersonalGuide(convention: instructionContracts.InstructionConvention, path: string): bool uses files, shell {
+  return nativeSource.userFiles(convention).some(personal => resolvedSpelling(path) == resolvedSpelling(personal))
+}
+
+function configHomesNow(): string[] uses files, shell {
+  return envUtils.homesGuarded().map(home => resolvedSpelling(home))
+}
+
+function insideFolder(path: string, folder: string): bool uses files {
+  const sep = nativeSource.sep()
+  return path == folder || path.startsWith(folder.endsWith(sep) ? folder : `${folder}${sep}`)
+}
+
+function crossesIntoConfigHome(configHomes: string[], dir: string, path: string): bool uses files {
+  const spelledPath = resolvedSpelling(path)
+  const spelledDir = resolvedSpelling(dir)
+  return configHomes.some(home => insideFolder(spelledPath, home) && !insideFolder(spelledDir, home))
+}
+
+function projectGuidesAt(convention: instructionContracts.InstructionConvention, dir: string): string[] uses files, shell {
+  const configHomes = configHomesNow()
+  return nativeSource.projectDirFiles(convention, dir).filter(path => isFile(path) && !isPersonalGuide(convention, path) && !crossesIntoConfigHome(configHomes, dir, path))
+}
+
+function hasPrimaryProjectFile(conventions: instructionContracts.InstructionConvention[], dirs: string[]): bool uses files, shell {
+  return conventions.some(convention => !convention.fallback && dirs.some(dir => projectGuidesAt(convention, dir).length > 0))
+}
+
+cache(4) let homes: Map<string, string> = new Map()
+let batching = false
+cache(4096) let present: Map<string, bool> = new Map()
+cache(4096) let entries: Map<string, Entry> = new Map()
+cache(256) let folderTimes: Map<string, int> = new Map()
+
+type Entry = { modified: int, absent: bool }
+
+door function openBatch() {
+  batching = true
+  present = new Map()
+  folderTimes = new Map()
+}
+
+door function closeBatch() {
+  batching = false
+  present = new Map()
+  folderTimes = new Map()
+}
+
+door function folderTimeInBatch(dir: string): int | null {
+  return batching ? folderTimes.get(dir) : null
+}
+
+door function keepFolderTime(dir: string, modified: int) {
+  if (batching) {
+    folderTimes.set(dir, modified)
+  }
+}
+
+door function entryKnown(key: string): Entry | null {
+  return entries.get(key)
+}
+
+door function keepEntry(key: string, entry: Entry) {
+  entries.set(key, entry)
+}
+
+function folderModified(dir: string): int uses files {
+  const known = folderTimeInBatch(dir)
+  if (known != null) {
+    return known
+  }
+  const seen = files.stat(dir) catch (e: NotFound | Denied) {
+    return -1
+  }
+  const modified = seen.kind == "folder" && seen.modified % 1000000000 != 0 ? seen.modified : -1
+  keepFolderTime(dir, modified)
+  return modified
+}
+
+function absentAt(dir: string, name: string): bool uses files {
+  const modified = folderModified(dir)
+  const path = nativeSource.join(dir, [name])
+  if (modified < 0) {
+    return !folders.exists(path) && lstatAbsent(path)
+  }
+  const key = `${dir}\u{0}${name}`
+  const known = entryKnown(key)
+  if (known != null && known.modified == modified) {
+    return known.absent
+  }
+  const absent = lstatAbsent(path)
+  keepEntry(key, { modified, absent })
+  return absent
+}
+
+function lstatAbsent(path: string): bool uses files {
+  try {
+    files.lstat(path)
+  } catch (e: NotFound) {
+    return true
+  } catch (e: Denied) {
+    return false
+  }
+  return false
+}
+
+door function presentAt(key: string): int {
+  if (!batching) {
+    return -1
+  }
+  const known = present.get(key)
+  return known == null ? -1 : known ? 1 : 0
+}
+
+door function keepPresent(key: string, held: bool) {
+  if (batching) {
+    present.set(key, held)
+  }
+}
+
+door function resolvedHome(home: string): string | null {
+  return homes.get(home)
+}
+
+door function keepHome(home: string, resolved: string) {
+  homes.set(home, resolved)
+}
+
+function folderSources(start: string): Own uses files, shell {
+  const home = filesPath.homedir()
+  const known = resolvedHome(home)
+  if (known != null) {
+    return { start, home: known, configHomes: configHomesNow() }
+  }
+  const resolved = fsOperations.safeResolvePath(home).resolvedPath
+  keepHome(home, resolved)
+  return { start, home: resolved, configHomes: configHomesNow() }
+}
+
+function reachOf(own: Own, convention: instructionContracts.InstructionConvention, dir: string): string uses files {
+  const names = nativeSource.entryNames(convention)
+  if (names == null) {
+    return "all"
+  }
+  const sep = nativeSource.sep()
+  const personal = filesystem.pathInWorkingPath(own.home, dir) || own.home.startsWith(dir.endsWith(sep) ? dir : `${dir}${sep}`)
+  const key = `${dir}\u{0}${names.join("\u{0}")}`
+  const known = presentAt(key)
+  const held = known >= 0 ? known == 1 : names.some(name => !absentAt(dir, name) && folders.exists(nativeSource.join(dir, [name])))
+  if (known < 0) {
+    keepPresent(key, held)
+  }
+  if ((personal && dir != own.start) || !held) {
+    return "none"
+  }
+  return personal ? "own" : "all"
+}
+
+function kept(own: Own, convention: instructionContracts.InstructionConvention, dir: string, found: string[]): string[] uses files {
+  const reaches = reachOf(own, convention, dir)
+  if (reaches == "none") {
+    return []
+  }
+  const projectFound = found.filter(path => !crossesIntoConfigHome(own.configHomes, dir, path))
+  return reaches == "own" ? projectFound.filter(path => paths.dirname(fsOperations.style(), path) == dir) : projectFound
+}
+
+function reads(own: Own, convention: instructionContracts.InstructionConvention, dir: string): bool uses files {
+  return reachOf(own, convention, dir) != "none"
+}
+
+function guides(own: Own, convention: instructionContracts.InstructionConvention, dir: string): string[] uses files {
+  return kept(own, convention, dir, nativeSource.projectDirFiles(convention, dir))
+}
+
+function rules(own: Own, convention: instructionContracts.InstructionConvention, dir: string): string[] uses files {
+  return kept(own, convention, dir, nativeSource.projectRulesDirs(convention, dir))
+}
+
+function within(own: Own, convention: instructionContracts.InstructionConvention, dir: string, found: string[]): string[] uses files {
+  return kept(own, convention, dir, found)
+}
+
+function chainOf(dir: string): string[] uses files {
+  const system = fsOperations.style()
+  let dirs: string[] = []
+  let current = paths.normalize(system, dir)
+  while (paths.dirname(system, current) != current) {
+    dirs.push(current)
+    current = paths.dirname(system, current)
+  }
+  return dirs
+}
+
+function decidingGuideOf(start: string): string | null uses files, shell {
+  const primary = compositionOrder.conventionsForProfile(profile.resolveRequestedInstructionProfile().profile).filter(c => !c.fallback)
+  for (const dir of chainOf(start)) {
+    for (const convention of primary) {
+      const found = projectGuidesAt(convention, dir)
+      if (found.length > 0) {
+        return found[0]
+      }
+    }
+  }
+  return null
+}
+
+function composedGuideFilesAt(dir: string): string[] uses files, shell {
+  const conventions = compositionOrder.conventionsForProfile(profile.resolveRequestedInstructionProfile().profile)
+  const primary = conventions.filter(c => !c.fallback)
+  let present: string[] = []
+  for (const convention of primary) {
+    present = present.concat(projectGuidesAt(convention, dir))
+  }
+  if (present.length > 0) {
+    return present
+  }
+  if (hasPrimaryProjectFile(primary, chainOf(dir))) {
+    return []
+  }
+  const at = paths.normalize(fsOperations.style(), dir)
+  const own = folderSources(at)
+  let out: string[] = []
+  for (const convention of conventions.filter(c => c.fallback)) {
+    out = out.concat([...guides(own, convention, at), ...rules(own, convention, at)].filter(path => isFile(path) && !nativeSource.isProjectInstructionExcluded(path, "Project")))
+  }
+  return out
+}

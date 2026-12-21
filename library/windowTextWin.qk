@@ -1,0 +1,135 @@
+type Renderer = { factory: int, target: int, family: string }
+let renderer: Renderer | null = null
+
+door function method(object: int, slot: int): int uses shell {
+  return system.word(system.word(object, 8) + slot * 8, 8)
+}
+
+door function release(object: int) uses shell {
+  if (object != 0) { system.call(method(object, 2), "p>u", [object]) }
+}
+
+door function get(): Renderer uses shell fails system.Missing {
+  const held = renderer
+  if (held != null) { return held }
+  const out = system.memory(528)
+  system.setWord(out, 8, 0x4b5bd838b859ee5a)
+  system.setWord(out + 8, 8, 0x48db937ddc1ae8a2)
+  system.call(windowNative.symbol("dwrite.dll", "DWriteCreateFactory"), "ppp>i", [0, out, out + 16])
+  const factory = system.word(out + 16, 8)
+  system.setWord(out, 8, 0x465a6f5006152247)
+  system.setWord(out + 8, 8, 0x07603bfd8b114592)
+  system.call(windowNative.symbol("d2d1.dll", "D2D1CreateFactory"), "pppp>i", [0, out, 0, out + 24])
+  const paint = system.word(out + 24, 8)
+  if (paint != 0) {
+    system.setWord(out + 32, 4, 1)
+    system.setWord(out + 36, 4, 87)
+    system.setWord(out + 40, 4, 1)
+    system.call(method(paint, 16), "ppp>i", [paint, out + 32, out + 64])
+    release(paint)
+  }
+  const target = system.word(out + 64, 8)
+  if (factory == 0 || target == 0) {
+    system.release(out)
+    release(factory)
+    release(target)
+    fail system.Missing { name: "DirectWrite" }
+  }
+  system.call(method(target, 34), "pp>v", [target, 2])
+  system.setWord(out, 4, 504)
+  const name = system.call(windowWin.user("SystemParametersInfoW"), "pppp>i", [41, 504, out, 0]) == 0 ? "" : windowNative.unicode(out + 436, 32)
+  system.release(out)
+  const ready: Renderer = { factory, target, family: name == "" ? "Segoe UI" : name }
+  renderer = ready
+  return ready
+}
+
+door function format(r: Renderer, font: canvas.Font): int uses shell fails system.Missing {
+  const name = windowNative.wide(font.mono == true ? "Consolas" : r.family)
+  const data = system.memory(16)
+  system.call(method(r.factory, 15), "ppppppfpp>i", [r.factory, name, 0, font.weight >= 0.2 ? 600 : 400, 0, 5, data + 8, data], [font.size])
+  const face = system.word(data, 8)
+  system.release(data)
+  system.release(name)
+  if (face == 0) { fail system.Missing { name: "DirectWrite text format" } }
+  system.call(method(face, 5), "pp>i", [face, 1])
+  system.call(method(face, 4), "pp>i", [face, 1])
+  return face
+}
+
+door function count(text: int): int uses shell {
+  let size = 0
+  while (system.word(text + size * 2, 2) != 0) { size += 1 }
+  return size
+}
+
+door function measure(value: string, font: canvas.Font): float uses shell fails system.Missing {
+  const r = get()
+  const face = format(r, font)
+  const text = windowNative.wide(value)
+  const out = system.memory(56)
+  system.call(method(r.factory, 18), "ppppffp>i", [r.factory, text, count(text), face, out], [100000.0, 22.0])
+  const run = system.word(out, 8)
+  if (run != 0) { system.call(method(run, 60), "pp>i", [run, out + 8]) }
+  const width = system.real(out + 20, 4)
+  system.release(out)
+  system.release(text)
+  release(run)
+  release(face)
+  return width
+}
+
+door function draw(frame: canvas.Frame, label: canvas.Label) uses shell fails system.Missing {
+  const r = get()
+  const scale = frame.scale
+  const half = label.font.size * 0.5 + 3.5
+  const top = Math.max(0, Math.floor((label.center - half) * scale))
+  const left = Math.max(0, Math.floor(label.left * scale))
+  const width = Math.min(frame.width, Math.ceil(label.right * scale)) - left
+  const height = Math.min(frame.height, Math.ceil((label.center + half) * scale)) - top
+  if (width <= 0 || height <= 0) { return }
+  const face = format(r, label.font)
+  const surface = windowWin.bitmap(width, height)
+  const text = windowNative.wide(label.text)
+  const out = system.memory(56)
+  system.setWord(out + 8, 4, width)
+  system.setWord(out + 12, 4, height)
+  const target = r.target
+  const bound = system.call(method(target, 57), "ppp>i", [target, surface.dc, out])
+  system.call(method(target, 51), "pff>v", [target], [96.0 * scale, 96.0 * scale])
+  for (let i = 0; i < 3; i += 1) { system.setReal(out + 16 + i * 4, 4, ((label.rgb >> (16 - i * 8)) & 255) / 255.0) }
+  system.setReal(out + 28, 4, 1.0)
+  system.call(method(target, 8), "pppp>i", [target, out + 16, 0, out + 32])
+  const brush = system.word(out + 32, 8)
+  if (bound >= 0 && brush != 0) {
+    system.setReal(out, 4, label.x - left / scale)
+    system.setReal(out + 8, 4, width / scale)
+    system.setReal(out + 12, 4, height / scale)
+    system.call(method(target, 48), "p>v", [target])
+    system.call(method(target, 47), "pp>v", [target, 0])
+    system.call(method(target, 27), "pppppppp>v", [target, text, count(text), face, out, brush, 6, 0])
+    if (system.call(method(target, 49), "ppp>i", [target, 0, 0]) >= 0) {
+      const strength = Math.round(canvas.clamp(label.alpha) * 255.0)
+      for (let row = 0; row < height; row += 1) {
+        for (let col = 0; col < width; col += 1) {
+          const source = system.word(surface.data + 4 * (row * width + col), 4)
+          const alpha = (source >> 24) * strength / 255
+          if (alpha == 0) { continue }
+          const at = frame.pixels + 4 * ((top + row) * frame.width + left + col)
+          const dest = system.word(at, 4)
+          let color = 0
+          for (let shift = 0; shift < 32; shift += 8) {
+            const channel = (((source >> shift) & 255) * strength + ((dest >> shift) & 255) * (255 - alpha) + 127) / 255
+            color |= Math.min(channel, 255) << shift
+          }
+          system.setWord(at, 4, color)
+        }
+      }
+    }
+  }
+  release(brush)
+  release(face)
+  windowWin.release(surface)
+  system.release(text)
+  system.release(out)
+}

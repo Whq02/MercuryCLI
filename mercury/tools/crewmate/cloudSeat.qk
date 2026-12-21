@@ -1,0 +1,551 @@
+type CloudPlacementInput = { target: string, model_budget_usd?: float, max_calls?: int, cap_usd?: float, max_seconds?: int, cache_volume?: string }
+
+type CloudSeatRecord = { agentId: string, name: string, team?: string, target: string, model: string, description: string, cwd: string, remainingBudgetUsd: float, remainingCalls: int, maxSeconds: int, capUsd?: float, cacheVolume?: string, lastRef?: string, lastHead?: string, commits: int, lost?: bool }
+
+type Resume = { lastRef?: string, leftUsd: float, leftCalls: int, lost?: bool }
+
+type Admitted = { target: string, vendor: "box" | "modal" | "vast", modelBudgetUsd: float, maxCalls: int, maxSeconds: int, capUsd?: float, cacheVolume?: string, repo: string, spec: computeAdmission.RunnerSpec, prepared?: rental.Prepared }
+
+type SeatLaunch = { agentId: string, callId: string, name?: string, description: string, team?: string, captain: bool, background: bool, prompt: string, on: callModelRouter.Opened, wanted: string, allowed: bool, cwd: string }
+
+type SeatRun = { agentId: string, callId: string, name: string, team: string | null, description: string, prompt: string, on: callModelRouter.Opened, wanted: string, allowed: bool, admitted: Admitted, background: bool, resumed: bool }
+
+type Live = { lease: runnerLease.RunnerLease, door: cloudDoor.CloudDoor, relay: relayServer.ModelRelay, place: runnerSession.RunnerPlace, base: string, began: int }
+
+type Progress = { tokens: int, toolUses: int, costUSD: float, unpriced: int, reported: bool, context: int, lastText: string, offset: int, head: string, ref: string, commits: int, log: pullBack.PulledCommit[], steers: string[], links: pullBack.PulledLink[], collides: string[][], controlChars: string[], uninspected: string }
+
+const CLOUD_SEAT_CALLS_IN_FLIGHT = 4
+
+const DEFAULT_ASK_MODEL_BUDGET_USD = 5.0
+
+const DEFAULT_ASK_MAX_CALLS = 1000
+
+const DEFAULT_ASK_MAX_SECONDS = 3600
+
+const MAX_ADVISORY_PATHS = 4
+
+const MAX_ADVISORY_PATH_CHARS = 60
+
+const MAX_COMMIT_LINES = 10
+
+const MAX_COMMIT_SUBJECT_CHARS = 80
+
+const WAIT_MS = 200
+
+const BLANK: Progress = { tokens: 0, toolUses: 0, costUSD: 0.0, unpriced: 0, reported: false, context: 0, lastText: "", offset: 0, head: "", ref: "", commits: 0, log: [], steers: [], links: [], collides: [], controlChars: [], uninspected: "" }
+
+growing with cloudAgents let seatRecords: Map<string, CloudSeatRecord> = new Map()
+
+let activeSeats: Map<string, bool> = new Map()
+
+let liveLeases: Map<string, bool> = new Map()
+
+cache(256) let progress: Map<string, Progress> = new Map()
+
+door function cloudSeatRecordOf(agentId: string): CloudSeatRecord | null {
+  return seatRecords.get(agentId)
+}
+
+door function keepRecord(record: CloudSeatRecord) {
+  seatRecords.set(record.agentId, record)
+}
+
+door function isCloudSeatRunning(agentId: string): bool {
+  return activeSeats.has(agentId)
+}
+
+door function active(agentId: string, on: bool) {
+  if (on) {
+    activeSeats.set(agentId, true)
+  } else {
+    activeSeats.delete(agentId)
+  }
+}
+
+door function up(lease: string, on: bool) {
+  if (on) {
+    liveLeases.set(lease, true)
+  } else {
+    liveLeases.delete(lease)
+  }
+}
+
+door function isUp(lease: string): bool {
+  return liveLeases.has(lease)
+}
+
+door function progressOf(agentId: string): Progress {
+  return progress.get(agentId) ?? BLANK
+}
+
+door function keepProgress(agentId: string, next: Progress) {
+  progress.set(agentId, next)
+}
+
+function refusal(why: string): tools.Refused {
+  return { why }
+}
+
+function cloudRunnersMode(): cloudRunnerModes.CloudRunnerMode uses files, shell {
+  const mode = wirecore.text(wirecore.at(settings.getSettingsForSource("userSettings"), "cloudRunners"), "mode")
+  return mode == "ask" || mode == "auto" || mode == "off" ? mode : cloudRunnerModes.CLOUD_RUNNER_MODE_DEFAULT
+}
+
+function inputSchema(): string uses files, shell {
+  return cloudRunnersMode() == "off" ? deferredPrompts.CREWMATE_SCHEMA : deferredPrompts.crewmateCloudSchema()
+}
+
+function amountAt(v: json.Value, key: string): float | null {
+  const found = wirecore.at(v, key)
+  if (found != null && found.kind == "int") {
+    return 0.0 + found.int
+  }
+  return found != null && found.kind == "decimal" ? parseNumber(found.literal) : null
+}
+
+function countAt(v: json.Value, key: string): int | null {
+  const found = wirecore.at(v, key)
+  return found != null && found.kind == "int" ? found.int : null
+}
+
+function missingAutoSetting(name: string): tools.Refused {
+  return crewResult.refusal(resultText.format(crewResultWords.CLOUD_MISSING, [["name", name]]))
+}
+
+function leaseRuns(id: string): bool uses files, shell {
+  return isUp(id) && cloudAgent.leaseRuns(id, false)
+}
+
+function admitCloudLaunch(placement: CloudPlacementInput, seatName: string, model: string, task: string, cwd: string, stopped: () => bool, resume: Resume | null): Admitted uses files, shell, screen, network, clock, random, secrets fails tools.Refused | computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const mode = cloudRunnersMode()
+  if (mode == "off") {
+    fail crewResult.refusal(crewResultWords.CLOUD_OFF)
+  }
+  const target = placement.target.trim()
+  const seat = wirecore.at(wirecore.at(settings.getSettingsForSource("userSettings"), "cloudRunners"), "seat")
+  const limitCalls = countAt(seat, "maxCalls")
+  let modelBudgetUsd = resume != null ? resume.leftUsd : placement.model_budget_usd ?? DEFAULT_ASK_MODEL_BUDGET_USD
+  let maxCalls = resume != null ? resume.leftCalls : placement.max_calls ?? DEFAULT_ASK_MAX_CALLS
+  let maxSeconds = placement.max_seconds ?? DEFAULT_ASK_MAX_SECONDS
+  let capUsd = placement.cap_usd
+  if (mode == "auto") {
+    const targets = wirecore.list(seat, "targets")
+    if (targets.length == 0) {
+      fail missingAutoSetting("cloudRunners.seat.targets")
+    }
+    if (!targets.some(each => (each != null && each.kind == "string") && each.string == target)) {
+      fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_TARGET, [["target", target]]))
+    }
+    const limitBudget = amountAt(seat, "modelBudgetUsd") ?? fail missingAutoSetting("cloudRunners.seat.modelBudgetUsd")
+    const callsLimit = limitCalls ?? fail missingAutoSetting("cloudRunners.seat.maxCalls")
+    const limitSeconds = countAt(seat, "maxSeconds") ?? fail missingAutoSetting("cloudRunners.seat.maxSeconds")
+    modelBudgetUsd = resume != null ? resume.leftUsd : placement.model_budget_usd ?? limitBudget
+    if (modelBudgetUsd <= 0.0) {
+      fail crewResult.refusal(crewResultWords.CLOUD_NO_BUDGET)
+    }
+    if (modelBudgetUsd > limitBudget) {
+      fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_BUDGET, [["asked", modelBudgetUsd.toFixed(2)], ["limit", limitBudget.toFixed(2)]]))
+    }
+    maxCalls = resume != null ? resume.leftCalls : placement.max_calls ?? callsLimit
+    if (maxCalls < 1) {
+      fail crewResult.refusal(crewResultWords.CLOUD_NO_CALLS)
+    }
+    if (maxCalls > callsLimit) {
+      fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_CALLS, [["asked", `${maxCalls}`], ["limit", `${callsLimit}`]]))
+    }
+    maxSeconds = placement.max_seconds ?? limitSeconds
+    if (maxSeconds > limitSeconds) {
+      fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_SECONDS, [["asked", `${maxSeconds}`], ["limit", `${limitSeconds}`]]))
+    }
+    capUsd = null
+    if (target == "modal" || target.startsWith("modal:")) {
+      const limitCap = amountAt(seat, "capUsd") ?? fail missingAutoSetting("cloudRunners.seat.capUsd")
+      const askedCap = placement.cap_usd ?? limitCap
+      if (askedCap > limitCap) {
+        fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_CAP, [["asked", askedCap.toFixed(2)], ["limit", limitCap.toFixed(2)]]))
+      }
+      capUsd = askedCap
+    }
+  } else {
+    if (modelBudgetUsd <= 0.0) {
+      fail crewResult.refusal(crewResultWords.CLOUD_NO_BUDGET)
+    }
+    if (maxCalls < 1) {
+      fail crewResult.refusal(crewResultWords.CLOUD_NO_CALLS)
+    }
+  }
+  const basis = modelCost.modelPricingBasis(model) catch {
+    "unpriced"
+  }
+  if (basis == "unpriced" && placement.max_calls == null && limitCalls == null) {
+    fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_PRICE, [["model", model]]))
+  }
+  const modelRefusal = cloudAgent.modelRefusal(model)
+  if (modelRefusal != null) {
+    fail refusal(modelRefusal)
+  }
+  const spec = computeAdmission.runnerSpec(target, { capUsd, maxMs: maxSeconds * 1000, cacheVolume: placement.cache_volume }) catch (e: computeAdmission.Refused) {
+    fail refusal(e.message)
+  }
+  const repo = computeTransport.checked("git", ["rev-parse", "--show-toplevel"], { cwd, inputFile: null, outputFile: null }, stopped)
+  if (spec.vendor == "box") {
+    runnerLease.savedRunnerBox(spec.name)
+  }
+  const prepared = spec.vendor == "vast" ? rental.prepareVastRental({ vendor: "vast", askId: spec.askId, maxMs: spec.maxMs, idleMs: spec.idleMs, maxNetworkUsd: spec.maxNetworkUsd, image: spec.image }, stopped) : null
+  if (mode == "ask") {
+    const card = seatAsk.buildCloudSeatCard({ seat: seatName, target, vendor: spec.vendor, model, task, modelBudgetUsd, maxCalls, maxSeconds, capUsd, ratePerHourUsd: prepared?.facts.ratePerHourUsd, estimatedComputeUsd: prepared?.facts.estimatedComputeUsd, resume: resume == null ? null : { lastRef: resume.lastRef, leftUsd: resume.leftUsd, lost: resume.lost == true ? true : null } }) catch (e: hostCosts.Refused) {
+      fail refusal(e.message)
+    }
+    const asked = seatAsk.askOperatorForCloudSeat(processState.getSessionId(), card, stopped)
+    if (asked.outcome != "approved") {
+      fail refusal(asked.reason)
+    }
+  }
+  return { target, vendor: spec.vendor, modelBudgetUsd, maxCalls, maxSeconds, capUsd, cacheVolume: placement.cache_volume, repo, spec, prepared }
+}
+
+function capAdvisoryList(items: string[], limit: int): string {
+  const shown = items.slice(0, limit).join(", ")
+  return items.length > limit ? `${shown} (+${items.length - limit} more)` : shown
+}
+
+function clip(text: string): string {
+  return seatAsk.clipOneLine(text, MAX_ADVISORY_PATH_CHARS)
+}
+
+function advisoryLines(p: Progress): string[] {
+  let out: string[] = []
+  if (p.steers.length > 0) {
+    out.push(`Steers (settings/hooks/instructions): ${capAdvisoryList(p.steers.map(path => clip(path)), MAX_ADVISORY_PATHS)}`)
+  }
+  if (p.links.length > 0) {
+    out.push(`Symlinks/gitlinks: ${capAdvisoryList(p.links.map(link => `${clip(link.path)} -> ${clip(link.target)} (${link.kind})`), MAX_ADVISORY_PATHS)}`)
+  }
+  if (p.collides.length > 0) {
+    out.push(`Case-colliding paths: ${capAdvisoryList(p.collides.map(pair => `${clip(pair.at(0) ?? "")} / ${clip(pair.at(1) ?? "")}`), MAX_ADVISORY_PATHS)}`)
+  }
+  if (p.controlChars.length > 0) {
+    out.push(`Control chars in names: ${capAdvisoryList(p.controlChars.map(path => clip(path)), MAX_ADVISORY_PATHS)}`)
+  }
+  if (p.uninspected != "") {
+    out.push(`Uninspected: ${clip(p.uninspected)}`)
+  }
+  return out
+}
+
+function formatCommitSummary(log: pullBack.PulledCommit[]): string {
+  let shown = log.slice(0, MAX_COMMIT_LINES).map(commit => `- ${commit.id.slice(0, 10)} ${seatAsk.clipOneLine(crewFrames.proseForCaller(commit.subject), MAX_COMMIT_SUBJECT_CHARS)}`)
+  if (log.length > MAX_COMMIT_LINES) {
+    shown.push(`\u{2026} and ${log.length - MAX_COMMIT_LINES} more commit(s)`)
+  }
+  return shown.join("\n")
+}
+
+function note(row: cloudAgent.AgentRow) uses files, clock, random {
+  runnerEvents.append(row.runner, json.stringify(row)) catch {
+  }
+}
+
+function used(agentId: string, name: string, report: relayServer.RelayUsage) {
+  const told = report.usage
+  const input = told.input_tokens + (told.cache_read_input_tokens ?? 0) + (told.cache_creation_input_tokens ?? 0)
+  const was = progressOf(agentId)
+  const sentOn = spendCredential.recordedCredential(report.sentOn ?? null) ?? ""
+  const source: crewBilling.Source = { provider: routeLaw.declaredRouteOf(report.model) ?? "", sentOn, totalTokens: told.input_tokens + told.output_tokens, costUSD: report.costUSD, unpricedTurns: report.costUSD <= 0.0 ? 1 : 0 }
+  keepProgress(agentId, { ...was, tokens: was.tokens + source.totalTokens, costUSD: was.costUSD + source.costUSD, unpriced: was.unpriced + source.unpricedTurns, reported: true, context: input + told.output_tokens })
+  chat.crewed(crew.spent(name, input, told.input_tokens, told.output_tokens, source))
+}
+
+function settle(run: SeatRun, status: "completed" | "failed" | "stopped", report: string, error: string, notice: string, began: int) uses files, shell, screen, network, clock, random, secrets {
+  const name = run.name
+  const now = clock.now()
+  const p = progressOf(run.agentId)
+  const outcome: crew.Outcome = { status, report, error, billingSources: crew.seatFacts(name)?.billingSources, tokens: p.tokens, costUSD: p.costUSD, unpriced: p.unpriced, context: p.context, toolUses: p.toolUses, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: status == "stopped" ? "stopped" : "" }
+  chat.crewed(crew.change(name, status == "completed" ? { state: "idle", doing: "", last: crew.brief(report == "" ? prompts.NO_REPORT : report), ended: now, wait: "" } : status == "stopped" ? { state: "stopped", doing: "", last: crew.INTERRUPTED, ended: now, reason: "stopped", wait: "" } : { state: "failed", doing: "", last: crew.brief(error), ended: now, wait: "" }))
+  crew.ended(name, status)
+  crew.writeSeatMeta(name, false, status)
+  boardSeam.saved()
+  crew.settled(run.agentId, outcome)
+  const label = `${name} \u{b7} ${run.admitted.target}`
+  if (!run.background) {
+    runnerRows.taskEnded(run.agentId, crew.parentCall(name), p.tokens, p.toolUses, now - began, label, status, crew.outputFile(name), now)
+    return
+  }
+  const told: crewmateTask.Notification = { taskId: run.agentId, description: label, status, error, finalMessage: notice, usage: { totalTokens: p.tokens, toolUses: p.toolUses, durationMs: now - began }, toolUseId: run.callId, outputFile: crew.outputFile(name), worktreePath: "", worktreeBranch: "", envelopeBlock: "", structuredBlock: "", stopReason: status == "stopped" ? "stopped" : "", statusWord: "", lastCalls: [] }
+  crew.landOutput(run.agentId)
+  runnerRows.taskEnded(run.agentId, crew.parentCall(name), p.tokens, p.toolUses, now - began, crewmateTask.summaryOf(told), status, crew.outputFile(name), now)
+  restartCarry.rememberCompletion(systemNotice.task(crewmateTask.crewmateNotification(told)), now)
+}
+
+function following(run: SeatRun, live: Live): int uses files, shell, screen, network, clock, random, secrets {
+  const id = live.lease.id
+  const agentId = run.agentId
+  const name = run.name
+  const admitted = run.admitted
+  const stopped = () => crew.halting(name) || !isUp(id) || runnerLease.stopped(id)
+  const source: pullBack.PullBackSource = { target: live.place.target, worktree: live.place.worktree, base: live.base }
+  let committing: Set<string> = new Set()
+  let exitCode = 1
+  let lost: string | null = null
+  let broken = ""
+  function pullOnce() uses files, shell, clock, random {
+    try {
+      const got = pullBack.pullBack(source, admitted.repo, id, progressOf(agentId).head, stopped)
+      if (got != null) {
+        keepProgress(agentId, { ...progressOf(agentId), head: got.head, ref: got.ref, commits: got.commits, log: got.log, steers: got.steers ?? [], links: got.links ?? [], collides: got.collides ?? [], controlChars: got.controlChars ?? [], uninspected: got.uninspected ?? "" })
+        note({ runner: id, type: "commits", ref: got.ref, head: got.head, commits: got.commits })
+      }
+    } catch (e: computeTransport.ComputeFailed) {
+    } catch (e: computeTransport.ComputeStopped) {
+    }
+  }
+  try {
+    exitCode = runnerLease.active(id, () => {
+      const code = runnerSession.followRunner(live.place, live.relay, {
+        offset: () => progressOf(agentId).offset,
+        active: () => !crew.halting(name) && leaseRuns(id),
+        waiting: (words, waitMs) => {
+          note({ runner: id, type: "reconnecting", words, waitMs })
+          chat.crewed(crew.change(name, { wait: `no answer from ${admitted.target} \u{b7} trying again` }))
+        },
+        rows: (lines, bytes) => {
+          keepProgress(agentId, { ...progressOf(agentId), offset: progressOf(agentId).offset + bytes })
+          for (const line of lines) {
+            const row: json.Value = json.parse(line) catch {
+              continue
+            }
+            note({ runner: id, type: "agent", row })
+            const call = wirecore.text(row, "call_id")
+            const type = wirecore.text(row, "type")
+            const tool = wirecore.text(row, "tool")
+            if (type == "tool_call") {
+              keepProgress(agentId, { ...progressOf(agentId), toolUses: progressOf(agentId).toolUses + 1 })
+              chat.crewed(crew.worked(name, tool, true, clock.now(), null))
+              if (tool == "Bash" || tool == "Git") {
+                committing.add(call)
+              }
+            }
+            if ((type == "tool_result" && committing.delete(call)) || type == "outcome") {
+              pullOnce()
+            }
+            const said = type == "outcome" ? wirecore.text(row, "result") : type == "text" ? wirecore.text(row, "text") : ""
+            if (said.trim() != "") {
+              let progress = progressOf(agentId)
+              progress.lastText = said
+              keepProgress(agentId, progress)
+            }
+          }
+        }
+      }, stopped)
+      pullOnce()
+      return code
+    })
+  } catch (e: runnerFollow.RunnerLost) {
+    lost = e.message
+  } catch (e: runnerFollow.FollowBroken) {
+    broken = e.message
+  } catch (e: computeTransport.ComputeFailed) {
+    broken = e.message
+  } catch (e: computeTransport.ComputeStopped) {
+  }
+  const aborted = crew.halting(name)
+  cloudDoor.close(live.door)
+  const settledCalls = relayServer.relayCalls(live.relay.id)
+  const settledSpentUsd = relayServer.relaySpentUsd(live.relay.id)
+  relayServer.closeModelRelay(live.relay)
+  if (lost != null && !aborted) {
+    runnerLease.detach(id)
+  } else {
+    runnerLease.release(id, aborted ? "operator" : exitCode == 0 ? "completed" : "failed") catch {
+    }
+  }
+  runnerEvents.close(id)
+  up(id, false)
+  const p = progressOf(agentId)
+  const lastText = p.lastText != "" || aborted || lost != null ? p.lastText : broken
+  const price = p.reported ? spendSpelling.formatSessionCost(p.costUSD, p.unpriced) : "spend not reported"
+  const budget = settledSpentUsd > p.costUSD ? ` \u{b7} model budget used ~${spendSpelling.formatSessionCost(settledSpentUsd, 0)}` : ""
+  const rentalWords = live.lease.vendor == "box" ? "" : ` \u{b7} machine rental at $${(live.lease.pricePerHour ?? 0.0).toFixed(4)}/hr`
+  const costLine = `${admitted.target} \u{b7} ${textFormat.formatDuration(clock.now() - live.began, false)} \u{b7} ${settledCalls} model calls, ${price}${budget} of $${admitted.modelBudgetUsd.toFixed(2)}${rentalWords}`
+  keepRecord({ agentId, name, team: run.team, target: admitted.target, model: run.on.selector, description: run.description, cwd: admitted.repo, remainingBudgetUsd: Math.max(0.0, parseFloat((admitted.modelBudgetUsd - settledSpentUsd).toFixed(4))), remainingCalls: Math.max(0, admitted.maxCalls - settledCalls), maxSeconds: admitted.maxSeconds, capUsd: admitted.capUsd, cacheVolume: admitted.cacheVolume, lastRef: p.ref == "" ? null : p.ref, lastHead: p.head == "" ? null : p.head, commits: p.commits, lost: lost != null && !aborted ? true : null })
+  const refLine = p.ref != "" ? `${p.commits} commit(s) at ${p.ref}${p.head != "" ? ` (${p.head.slice(0, 10)})` : ""} \u{2014} read before merging.` : "No commits were produced on the runner."
+  if (aborted) {
+    const report = [`Cloud seat ${name} on ${admitted.target} was stopped.`, costLine, refLine].join("\n")
+    settle(run, "stopped", report, "stopped", report, live.began)
+  } else if (lost != null) {
+    const lostMsg = [`The machine of ${name} (${admitted.target}) was lost: ${lost}.`, p.ref != "" ? `Last fetched commit is at ${p.ref}. Uncommitted work on the machine is lost.` : "No commits were fetched before the loss. Uncommitted work on the machine is lost.", costLine].join("\n")
+    settle(run, "failed", lostMsg, lost, lostMsg, live.began)
+  } else {
+    const safeBody = lastText == "" ? "" : crewFrames.proseForCaller(cloudDoor.stripCloudControls(lastText))
+    const report = [safeBody, costLine, refLine, formatCommitSummary(p.log), ...advisoryLines(p)].filter(line => line != "").join("\n")
+    if (exitCode == 0) {
+      settle(run, "completed", report, "", report, live.began)
+    } else {
+      settle(run, "failed", report, `Cloud seat ${name} exited with code ${exitCode}.`, report, live.began)
+    }
+  }
+  active(agentId, false)
+  crew.nextOrEnd(name)
+  return exitCode
+}
+
+door function followed(run: SeatRun, live: Live): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn following(run, live))
+}
+
+function startCloudSeatRun(run: SeatRun): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const began = clock.now()
+  const admitted = run.admitted
+  const agentId = run.agentId
+  const name = run.name
+  const capability = hash.hexOf(random.bytes(32))
+  projectConsent.sealProjectSettings(admitted.repo)
+  const style = filesPath.style()
+  const scratch = paths.join(style, filesPath.tmpdir(), `cloud-seat-launch-${hash.hexOf(random.bytes(6))}`)
+  const halted = () => crew.halting(name)
+  let lease: runnerLease.RunnerLease | null = null
+  let door: cloudDoor.CloudDoor | null = null
+  let relay: relayServer.ModelRelay | null = null
+  let why = crewResult.words("")
+  try {
+    const opened = runnerLease.openRunnerLease(admitted.spec, halted, { prepared: admitted.prepared, targetLabel: admitted.target })
+    lease = opened
+    const id = opened.id
+    const stopped = () => crew.halting(name) || runnerLease.stopped(id)
+    up(id, true)
+    runnerEvents.runnerEventWriter(id)
+    note({ runner: id, type: "lease", vendor: opened.vendor, pricePerHour: opened.vendor == "box" ? null : opened.pricePerHour, expiresAt: opened.expiresAt, seat: name })
+    const seated = cloudDoor.openCloudDoor({ agent: agentId, name, team: run.team, lease: id, target: admitted.target, live: () => isUp(id) })
+    door = seated
+    const team = run.team
+    const captain = team == null ? "" : boardStore.captain(team)
+    const budget = admitted.modelBudgetUsd
+    const started = relayServer.startModelRelay({ lease: id, capability, models: [run.on.selector], maxUsd: budget, maxCalls: admitted.maxCalls, maxInFlight: CLOUD_SEAT_CALLS_IN_FLIGHT, seatAgentId: agentId }, { calls: 0, spentUsd: 0.0 }, seated, {
+      running: () => leaseRuns(id),
+      usage: report => used(agentId, name, report),
+      waiting: state => chat.crewed(crew.change(name, { wait: state.calls > 0 ? `a model call waits for room in the $${budget.toFixed(2)} budget (${state.calls} waiting)` : "" }))
+    })
+    relay = started
+    const synced = runnerSync.syncCommit(opened.target, opened.workdir, { repo: admitted.repo, commit: "HEAD", trackedPatch: false }, stopped)
+    keepProgress(agentId, { ...BLANK, head: synced.commit })
+    const staged = payload.stageRunnerPayload(opened.target, admitted.spec.vendor == "modal" && (admitted.cacheVolume ?? "") != "" ? "/mercury-cache/mercury-runner" : null, stopped)
+    note({ runner: id, type: "staged", commit: synced.commit, uploaded: staged.uploaded, uploadedBytes: staged.uploadedBytes })
+    const brief = relayBoard.remoteCloudSeatBrief({ name, team, captain: captain == "" ? null : captain })
+    const capabilityFile = paths.join(style, scratch, "capability")
+    const promptFile = paths.join(style, scratch, "prompt")
+    folders.make(scratch)
+    files.chmod(scratch, 0o700)
+    files.writeNew(capabilityFile, `${capability}\n`, 0o600)
+    files.writeNew(promptFile, `${brief}\n\n${run.prompt}`, 0o600)
+    const place: runnerSession.RunnerPlace = { id, target: { ...opened.target, strictHostKey: true }, workdir: opened.workdir, worktree: synced.worktree, program: staged.program }
+    const expires = dates.parse(opened.expiresAt) catch {
+      clock.now()
+    }
+    runnerSession.launchRunner(place, { program: staged.program, model: run.on.selector, seconds: Math.max(1, (expires - clock.now() + 999) / 1000), capabilityFile, promptFile, seat: { name, team, captain: captain == "" ? null : captain }, codeMode: codeMode.codeModeOfSession() ? true : null }, stopped)
+    folders.remove(scratch) catch {
+    }
+    note({ runner: id, type: "started", models: [run.on.selector], modelBudgetUsd: budget, maxCalls: admitted.maxCalls, ref: pullBack.pullBackRef(id), seat: name })
+    const label = `${name} \u{b7} ${admitted.target} \u{b7} ${run.description}`
+    if (run.resumed) {
+      crew.revive(name)
+      crew.resumedBy(name, run.callId)
+    } else {
+      crew.admit({ id: agentId, name, description: label, agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema: "", schemaMode: "", worktreePath: "", worktreeBranch: "", gitRoot: "", background: run.background, toolUseId: run.callId, began, turnBegan: 0, team: team ?? "", captain: false, foreground: !run.background, status: "running", stopReason: "" })
+      runnerRows.taskStarted(agentId, run.callId, label, run.prompt, began)
+      crew.keep(name, run.on, run.wanted, run.allowed, [])
+      crew.blank(name)
+      crew.linkOutput(name)
+      chat.talked(name, [])
+    }
+    chat.crewed(crew.enrol(name, crew.brief(engineModel.renderModelName(run.on.selector)), run.on.label, run.on.selector, crew.brief(run.description), crew.brief(run.prompt), began))
+    active(agentId, true)
+    crew.hold(name, followed(run, { lease: opened, door: seated, relay: started, place, base: synced.commit, began }))
+    if (!run.background) {
+      return { text: "", failed: false, agentId, wait: true, prompt: run.prompt, output: null }
+    }
+    const launched: crewmateResultBlock.Launched = { agentId, agentName: name, modelNote: "", outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "" }
+    return crewmateResultBlock.launched(launched, label, run.prompt)
+  } catch (e: computeTransport.ComputeFailed) {
+    why = crewResult.words(e.message)
+  } catch (e: computeTransport.ComputeStopped) {
+    why = crewResultWords.CLOUD_STOP
+  } catch (e: vastNetworkWatch.NetworkLimitError) {
+    why = crewResult.words(e.message)
+  } catch (e: cloudDoor.CloudDoorRefused) {
+    why = crewResult.words(e.message)
+  } catch (e: relayServer.RelayStartFailed) {
+    why = crewResult.words(e.message)
+  } catch (e: NotFound | Denied | files.Exists) {
+    why = resultText.format(crewResultWords.CLOUD_FILES, [["scratch", scratch]])
+  }
+  folders.remove(scratch) catch {
+  }
+  if (door != null) {
+    cloudDoor.close(door)
+  }
+  if (relay != null) {
+    relayServer.closeModelRelay(relay)
+  }
+  if (lease != null) {
+    runnerLease.release(lease.id, "failed") catch {
+    }
+    runnerEvents.close(lease.id)
+    up(lease.id, false)
+  }
+  boardStore.cancel(agentId)
+  fail crewResult.refusal(why)
+}
+
+function launchCloudCrewmate(launch: SeatLaunch, cloud: json.Value): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  if (launch.captain) {
+    fail crewResult.refusal(crewResultWords.CLOUD_NO_CAPTAIN)
+  }
+  const name = (launch.name ?? launch.description).trim()
+  if (name == "") {
+    fail crewResult.refusal(crewResultWords.CLOUD_NAME)
+  }
+  const placement = json.parse<CloudPlacementInput>(json.stringify(cloud)) catch {
+    fail crewResult.refusal(grepResultWords.FIELDS)
+  }
+  boardSeam.opened()
+  boardStore.reserve(launch.agentId, launch.name ?? launch.agentId, launch.team ?? "", false, boardStore.LEAD, crew.liveAgents())
+  try {
+    const admitted = admitCloudLaunch(placement, name, launch.on.selector, launch.prompt, launch.cwd, () => chat.stopped(), null)
+    return startCloudSeatRun({ agentId: launch.agentId, callId: launch.callId, name, team: launch.team, description: launch.description, prompt: launch.prompt, on: launch.on, wanted: launch.wanted, allowed: launch.allowed, admitted, background: launch.background, resumed: false })
+  } catch (e: tools.Refused) {
+    boardStore.cancel(launch.agentId)
+    fail e
+  } catch (e: computeTransport.ComputeFailed) {
+    boardStore.cancel(launch.agentId)
+    fail refusal(e.message)
+  } catch (e: computeTransport.ComputeStopped) {
+    boardStore.cancel(launch.agentId)
+    fail crewResult.refusal(crewResultWords.CLOUD_STOP)
+  }
+}
+
+function resumeCloudCrewmate(record: CloudSeatRecord, message: string, callId: string, allowed: bool): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const on = callModelRouter.open(record.model, "") catch (e) {
+    fail refusal(callModelRouter.words(e))
+  }
+  try {
+    const admitted = admitCloudLaunch({ target: record.target, model_budget_usd: record.remainingBudgetUsd, max_calls: record.remainingCalls, max_seconds: record.maxSeconds, cap_usd: record.capUsd, cache_volume: record.cacheVolume }, record.name, record.model, message, record.cwd, () => chat.stopped(), { lastRef: record.lastRef, leftUsd: record.remainingBudgetUsd, leftCalls: record.remainingCalls, lost: record.lost })
+    startCloudSeatRun({ agentId: record.agentId, callId, name: record.name, team: record.team, description: record.description, prompt: message, on, wanted: "", allowed, admitted, background: true, resumed: true })
+  } catch (e: computeTransport.ComputeFailed) {
+    fail refusal(e.message)
+  } catch (e: computeTransport.ComputeStopped) {
+    fail crewResult.refusal(crewResultWords.CLOUD_STOP)
+  }
+  return crew.outputFile(record.name)
+}
+
+function interruptCloudCrewmate(agentId: string, message: string, callId: string, allowed: bool): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  if (isCloudSeatRunning(agentId)) {
+    crew.halt(crew.seatOf(agentId))
+    while (isCloudSeatRunning(agentId)) {
+      clock.sleep(WAIT_MS)
+    }
+  }
+  const record = cloudSeatRecordOf(agentId) ?? fail crewResult.refusal(crewResultWords.CLOUD_RECORD)
+  return resumeCloudCrewmate(record, message, callId, allowed)
+}

@@ -1,0 +1,15 @@
+type RecordedVerdict = { verdict: agentStateHeuristic.AgentStateVerdict, at: int }
+
+let verdictBySession: Map<string, RecordedVerdict> = new Map()
+
+door function recordAgentStateVerdict(sessionId: string, verdict: agentStateHeuristic.AgentStateVerdict, at: int) {
+  verdictBySession.set(sessionId, { verdict, at })
+}
+
+door function getAgentStateVerdict(sessionId: string): RecordedVerdict | null {
+  return verdictBySession.get(sessionId)
+}
+
+door function clearAgentStateVerdict(sessionId: string) {
+  verdictBySession.delete(sessionId)
+}

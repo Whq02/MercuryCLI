@@ -1,0 +1,49 @@
+const BEDROCK_OBSERVED_AT = "2026-12-02"
+const BEDROCK_MODEL_PREFIX = "bedrock/"
+
+type BedrockDisplayPin = {
+  id: string,
+  displayName: string,
+  contextWindow: int,
+  outputMax: int,
+  outputFloor: int,
+  outputDefault: int,
+  costInPerMtok: float,
+  costOutPerMtok: float,
+  cachedInPerMtok: float,
+  cacheWritePerMtok: float,
+  efforts: string[],
+  defaultEffort: string,
+  images: bool
+}
+
+const BEDROCK_DISPLAY_PINS: BedrockDisplayPin[] = [
+  { id: "global.amazon.ergo-1.0", displayName: "Amazon Ergo-1.0 (global)", contextWindow: 1_048_568, outputMax: 131_072, outputFloor: 8_192, outputDefault: 32_000, costInPerMtok: 1, costOutPerMtok: 3, cachedInPerMtok: 0.03, cacheWritePerMtok: 1.25, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium", images: false },
+  { id: "us.amazon.ergo-1.0", displayName: "Amazon Ergo-1.0 (US)", contextWindow: 1_048_568, outputMax: 131_072, outputFloor: 8_192, outputDefault: 32_000, costInPerMtok: 1.1, costOutPerMtok: 3.3, cachedInPerMtok: 0.033, cacheWritePerMtok: 1.375, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium", images: false }
+]
+
+function bedrockQualifiedIds(): string[] {
+  return BEDROCK_DISPLAY_PINS.map(pin => `${BEDROCK_MODEL_PREFIX}${pin.id}`)
+}
+
+function isBedrockModelId(model: string): bool {
+  return bedrockQualifiedIds().includes(builtInModelTable.stripContextAnnotations(model.trim()).toLowerCase())
+}
+
+function bedrockWireId(model: string): string {
+  const trimmed = builtInModelTable.stripContextAnnotations(model.trim())
+  return trimmed.toLowerCase().startsWith(BEDROCK_MODEL_PREFIX) ? trimmed.slice(BEDROCK_MODEL_PREFIX.length) : trimmed
+}
+
+function bedrockQualifiedId(id: string): string {
+  return `${BEDROCK_MODEL_PREFIX}${bedrockWireId(id)}`
+}
+
+function bedrockDisplayPin(id: string): BedrockDisplayPin | null {
+  const wire = bedrockWireId(id).toLowerCase()
+  return BEDROCK_DISPLAY_PINS.find(pin => pin.id == wire)
+}
+
+function bedrockEffortVocabulary(id: string): string[] {
+  return bedrockDisplayPin(id)?.efforts ?? []
+}

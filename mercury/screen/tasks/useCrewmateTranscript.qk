@@ -1,0 +1,42 @@
+const CREWMATE_TRANSCRIPT_READING = "reading the crewmate's transcript\u{2026}"
+const CREWMATE_TRANSCRIPT_EMPTY = "no transcript yet \u{2014} the crewmate has not written a row"
+
+type CrewmateTranscript = { messages: dialog.Turn[], queued: string[], state: "reading" | "ready" | "empty" | "error", error: string | null }
+
+function userRowText(row: dialog.Turn): string | null {
+  if (row.role != "user" || row.parts.length == 0) {
+    return null
+  }
+  let texts: string[] = []
+  for (const part of row.parts) {
+    if (part.kind != "text") {
+      return null
+    }
+    texts.push(part.text)
+  }
+  return texts.join("\n")
+}
+
+function landedUserTexts(rows: dialog.Turn[]): string[] {
+  let texts: string[] = []
+  for (const row of rows) {
+    const text = userRowText(row)
+    if (text != null) {
+      texts.push(text)
+    }
+  }
+  return texts
+}
+
+function useCrewmateTranscript(state: AppStateStore.AppState, crewmate: useCrewmateView.CrewmateInView | null): CrewmateTranscript | null {
+  if (crewmate == null) {
+    return null
+  }
+  const taskId = crewmate.taskId
+  const facts = crewmate.facts
+  const disk = state.talks.get(taskId)
+  const settled: crewmateQueue.CrewmateQueueFacts | null = facts == null ? null : { running: facts.running, endedAt: facts.endedAt }
+  const queued = crewmateQueue.crewmateQueuedRows(state.crewQueue, taskId, settled, crewmate.name, state.now)
+  const rows = disk ?? []
+  return { messages: rows, queued, state: rows.length + queued.length > 0 ? "ready" : disk != null ? "empty" : "reading", error: null }
+}

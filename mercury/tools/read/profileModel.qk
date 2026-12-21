@@ -1,0 +1,204 @@
+type ProfileFrame = { function: string, file: string, line: int | null, column: int | null, module: string, display: string | null }
+
+type ProfileNode = { id: int, frame: ProfileFrame, children: int[], self: float, hits: int, thread: string }
+
+type ProfileReading = { format: string, unit: string, duration: float | null, interval: float | null, samples: int, weighting: string, nodes: Map<int, ProfileNode>, order: int[], quality: string[] }
+
+type Hotspot = { frame: ProfileFrame, self: float, inclusive: float }
+
+type Thread = { active: float, wait: float, waits: Map<string, float> }
+
+type Summary = { hotspots: Map<string, Hotspot>, paths: Map<string, float>, threads: Map<string, Thread>, threadOrder: string[], cpu: float, idle: float }
+
+const WAITING = regex.compile("^(?:__?|[A-Za-z0-9_]*::)*(?:mach_msg(?:2)?_trap|mach_msg2_internal|mach_msg|__psynch_cvwait|__psynch_mutexwait|semaphore_wait_trap|kevent|kevent64|poll|select|pthread_cond_wait|pthread_cond_timedwait|__ulock_wait|__ulock_wait2|nanosleep|__workq_kernreturn)$", "")
+
+const SCHEME = regex.compile("^[a-zA-Z][a-zA-Z0-9+.-]+:", "")
+
+const FILE_URL = regex.compile("^file:\\/\\/", "i")
+
+const CYCLE = "Cycles were cut at the first repeated frame; inclusive paths are incomplete."
+
+function note(mut reading: ProfileReading, line: string) {
+  if (!reading.quality.includes(line)) {
+    reading.quality.push(line)
+  }
+}
+
+function profileNumber(value: float): string {
+  const scaled = Math.round(value * 1000000.0)
+  const back: float = scaled
+  return `${back / 1000000.0}`
+}
+
+function quoted(text: string): string {
+  return json.stringify({ kind: "string", string: text })
+}
+
+function frameKey(frame: ProfileFrame): string {
+  return `[${quoted(frame.function)},${quoted(frame.file)},${frame.line == null ? "null" : `${frame.line}`},${frame.column == null ? "null" : `${frame.column}`},${quoted(frame.module)}]`
+}
+
+function sourceFile(file: string): string | null uses files {
+  if (regex.test(FILE_URL, file)) {
+    return hostPaths.fileURLToPath(file)
+  }
+  return file == "" || regex.test(SCHEME, file) ? null : file
+}
+
+function synthetic(node: ProfileNode): bool {
+  return node.frame.function == "(root)" || node.frame.function == "(program)"
+}
+
+function waiting(node: ProfileNode): bool {
+  return node.frame.function == "(idle)" || regex.test(WAITING, node.frame.function)
+}
+
+function summarizeProfile(mut reading: ProfileReading): Summary {
+  const nodes = reading.nodes
+  let visiting: Map<int, bool> = new Map()
+  let visited: Map<int, bool> = new Map()
+  for (const id of reading.order) {
+    if (visited.has(id)) {
+      continue
+    }
+    let stack: int[][] = [[id, 0]]
+    visiting.set(id, true)
+    while (stack.length > 0) {
+      const top = stack.length - 1
+      const current = stack[top][0]
+      const children = nodes.get(current)?.children ?? []
+      if (stack[top][1] >= children.length) {
+        visiting.delete(current)
+        visited.set(current, true)
+        stack.pop()
+        continue
+      }
+      const child = children[stack[top][1]]
+      stack[top][1] += 1
+      if (visiting.has(child)) {
+        note(reading, CYCLE)
+      } else if (!visited.has(child) && nodes.has(child)) {
+        visiting.set(child, true)
+        stack.push([child, 0])
+      }
+    }
+  }
+  let parents: Map<int, int> = new Map()
+  for (const id of reading.order) {
+    const node = nodes.get(id)
+    if (node == null) {
+      continue
+    }
+    for (const child of node.children) {
+      const known = parents.get(child)
+      if (!nodes.has(child)) {
+        note(reading, "Missing child references were ignored.")
+      } else if (known != null && known != node.id) {
+        note(reading, "Frames with multiple parents use the first recorded parent.")
+      } else {
+        parents.set(child, node.id)
+      }
+    }
+  }
+  let summary: Summary = { hotspots: new Map(), paths: new Map(), threads: new Map(), threadOrder: [], cpu: 0.0, idle: 0.0 }
+  for (const id of reading.order) {
+    const leaf = nodes.get(id)
+    if (leaf == null || leaf.self <= 0.0) {
+      continue
+    }
+    const blocked = waiting(leaf)
+    if (blocked) {
+      summary.idle += leaf.self
+    } else {
+      summary.cpu += leaf.self
+    }
+    let thread = summary.threads.get(leaf.thread) ?? { active: 0.0, wait: 0.0, waits: new Map() }
+    if (!summary.threads.has(leaf.thread)) {
+      summary.threadOrder.push(leaf.thread)
+    }
+    if (blocked) {
+      thread.wait += leaf.self
+      thread.waits.set(leaf.frame.function, (thread.waits.get(leaf.frame.function) ?? 0.0) + leaf.self)
+    } else {
+      thread.active += leaf.self
+    }
+    summary.threads.set(leaf.thread, thread)
+    if (blocked) {
+      continue
+    }
+    let seenNodes: Map<int, bool> = new Map()
+    let seenFrames: Map<string, bool> = new Map()
+    let chain: string[] = []
+    let next: ProfileNode | null = leaf
+    while (next != null) {
+      if (seenNodes.has(next.id)) {
+        note(reading, CYCLE)
+        break
+      }
+      seenNodes.set(next.id, true)
+      if (!synthetic(next)) {
+        const key = frameKey(next.frame)
+        let hot = summary.hotspots.get(key) ?? { frame: next.frame, self: 0.0, inclusive: 0.0 }
+        if (!seenFrames.has(key)) {
+          hot.inclusive += leaf.self
+        }
+        if (next.id == leaf.id) {
+          hot.self += leaf.self
+        }
+        summary.hotspots.set(key, hot)
+        seenFrames.set(key, true)
+        const name = next.frame.display ?? next.frame.function
+        if (chain.length == 0 || chain[chain.length - 1] != name) {
+          chain.push(name)
+        }
+      }
+      const parent = parents.get(next.id)
+      next = parent == null ? null : nodes.get(parent)
+    }
+    const path = `${leaf.thread != "" ? `${leaf.thread}: ` : ""}${chain.reverse().join(" \u{2192} ")}`
+    summary.paths.set(path, (summary.paths.get(path) ?? 0.0) + leaf.self)
+  }
+  return summary
+}
+
+function profileRows(reading: ProfileReading, summary: Summary): string[] uses files {
+  let rows: string[] = []
+  const unit = reading.unit
+  for (const name of summary.threadOrder) {
+    const time = summary.threads.get(name)
+    if (name == "" || time == null) {
+      continue
+    }
+    let dominant = ""
+    let most = -1.0
+    for (const [wait, spent] of time.waits) {
+      if (spent > most) {
+        most = spent
+        dominant = wait
+      }
+    }
+    rows.push(`thread: ${name} \u{b7} ${time.active > 0.0 ? "active" : "waiting"} \u{b7} active=${profileNumber(time.active)} ${unit} \u{b7} wait=${profileNumber(time.wait)} ${unit}${dominant != "" ? ` \u{b7} dominant wait=${dominant}` : ""}`)
+  }
+  let ranked: Hotspot[] = []
+  for (const hot of summary.hotspots.values()) {
+    ranked.push(hot)
+  }
+  ranked.sort((a, b) => b.self != a.self ? (b.self > a.self ? 1 : -1) : b.inclusive != a.inclusive ? (b.inclusive > a.inclusive ? 1 : -1) : frameKey(a.frame).localeCompare(frameKey(b.frame)))
+  for (const hot of ranked) {
+    const frame = hot.frame
+    const local = sourceFile(frame.file)
+    const share = summary.cpu != 0.0 ? hot.self / summary.cpu * 100.0 : 0.0
+    const display = frame.display != null && frame.display != frame.function ? ` \u{b7} display=${quoted(frame.display)}` : ""
+    const source = local != null && frame.line != null ? ` \u{b7} source: Read(file_path: ${quoted(local)}, offset: ${frame.line}, limit: 1)` : " \u{b7} source: unresolved"
+    rows.push(`self=${profileNumber(hot.self)} ${unit} \u{b7} inclusive=${profileNumber(hot.inclusive)} ${unit} \u{b7} CPU-share=${profileNumber(share)}% \u{b7} function=${quoted(frame.function)}${display} \u{b7} file=${quoted(frame.file)} \u{b7} line=${frame.line == null ? "unresolved" : `${frame.line}`} \u{b7} column=${frame.column == null ? "unresolved" : `${frame.column}`} \u{b7} module=${quoted(frame.module)}${source}`)
+  }
+  let paths: [string, float][] = []
+  for (const [chain, weight] of summary.paths) {
+    paths.push([chain, weight])
+  }
+  paths.sort((a, b) => b[1] != a[1] ? (b[1] > a[1] ? 1 : -1) : a[0].localeCompare(b[0]))
+  for (const [chain, weight] of paths) {
+    rows.push(`hot path: ${chain} \u{b7} self contributions=${profileNumber(weight)} ${unit}`)
+  }
+  return rows
+}

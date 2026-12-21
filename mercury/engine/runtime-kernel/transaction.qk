@@ -1,0 +1,11 @@
+const TRANSACTION_CONTRACT_VERSION = 1
+
+type TransactionState = "created" | "prepared" | "proposed" | "authorised" | "applying" | "applied" | "checking" | "verified" | "settled" | "failed" | "cancelled" | "stale"
+
+type TransactionFailure = { code: string, message: string, recoverable: bool }
+
+type TransactionRecord = { version: int, id: string, owner: string, kind: string, state: TransactionState, createdAt: int, updatedAt: int, inputRefs: string[], expectedVersions: string[], executionRef?: string, effectRef?: string, evidenceRefs: string[], resultRefs: string[], failure?: TransactionFailure }
+
+function isTerminalTransactionState(state: TransactionState): bool {
+  return state == "settled" || state == "failed" || state == "cancelled" || state == "stale"
+}

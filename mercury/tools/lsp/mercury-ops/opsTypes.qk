@@ -1,0 +1,40 @@
+type OpEnv = { input: lspSchemas.Input, operation: string, filePath: string, line: int, character: int, absolutePath: string, cwd: string, seat: string, allowed: bool }
+
+type OpOutput = {
+  result: string,
+  modelText?: string,
+  resultCount: int,
+  fileCount: int,
+  applied: int,
+  outcome: string,
+  changeView: json.Value,
+  edits: json.Value,
+  omittedEdits: int,
+  plan: string,
+  written: string[],
+  evidence: string,
+  details: json.Value
+}
+
+function out(result: string, resultCount: int, fileCount: int, outcome: string, evidence: string): OpOutput {
+  return { result, resultCount, fileCount, applied: -1, outcome, changeView: null, edits: null, omittedEdits: 0, plan: "", written: [], evidence, details: null }
+}
+
+function detail(pairs: [string, json.Value][]): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  for (const [key, value] of pairs) {
+    fields.set(key, value)
+  }
+  return { kind: "map", map: fields }
+}
+
+function paired(note: ideResult.Note, resultCount: int, fileCount: int, outcome: string, evidence: string): OpOutput {
+  return { ...out(note.today, resultCount, fileCount, outcome, evidence), modelText: resultText.changed(note.today, note.text) }
+}
+
+function decorate(mut output: OpOutput, before: ideResult.Note, after: ideResult.Note) {
+  const original = before.today + output.result + after.today
+  const model = before.text + (output.modelText ?? output.result) + after.text
+  output.result = original
+  output.modelText = resultText.changed(original, model)
+}

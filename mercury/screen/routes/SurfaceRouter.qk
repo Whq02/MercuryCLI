@@ -1,0 +1,149 @@
+type RouteLanding = { kind: "chat" | "open" | "new" | "quit", record: string, dir: string, root?: chat.RootWindow }
+
+function SurfaceRouter(start: surfaceRoute.StripStop): RouteLanding uses files, shell, screen, network, clock, random, secrets {
+  screen.write(keys.mouseOn() + paste.on())
+  oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
+  let ready: BootSplashScreen.Home | null = null
+  let at = start
+  while (true) {
+    if (at == "concourse") {
+      const opened = spawn ConcourseScreen.ConcourseScreen(true)
+      let board: ConcourseScreen.Landing = { kind: "face", record: "", dir: "" }
+      try {
+        board = await opened
+      } catch (e: Fault) {
+        crashReport.persistCrashReport(e.what, e.at, "surface", "concourse")
+        chat.warned(`sessions stopped: ${ErrorOverview.summarize(e.what)} at ${e.at}`, clock.now())
+      }
+      switch (board.kind) {
+        case "face":
+          ready = board.home ?? null
+          at = "boot-settings"
+          continue
+        case "chat":
+          return { kind: "chat", record: "", dir: "" }
+        case "open":
+          return { kind: "open", record: board.record, dir: board.dir }
+        case "new":
+          return { kind: "new", record: "", dir: "", root: board.root }
+        case "quit":
+          return { kind: "quit", record: "", dir: "" }
+      }
+    }
+    const face = BootSplashScreen.BootSplashOverChat(ready)
+    return { kind: face.kind, record: face.record, dir: face.dir }
+  }
+}
+
+const HOP = "route:hop"
+
+function hopInto(record: string, kind: "bind" | "switch" = "switch") uses files, shell, screen, network, clock, random, secrets {
+  const opened = transcriptsPaths.sessionIdOf(record)
+  if (opened != null) {
+    if (kind == "switch" && bornSession.firstBirthPending()) {
+      finishFirstBirth()
+      if (!chat.alive() || !focusedConnector.hasFocusedSession()) return
+    }
+    if (focusedConnector.hasFocusedSession() && focusedConnector.focusedSessionId() != opened) {
+      useChatFocusedSeat.unbind()
+      const back = hopIntoSession.openResumedSession(opened, record, { title: null, permissionMode: null, model: null, effort: null, restart: false })
+      if (!back.ok) {
+        useChatFocusedSeat.bind()
+        const reason = `the session could not be opened \u{2014} ${back.reason}`
+        chat.toast({ key: "resume-hop", text: reason, priority: "high", color: "error", timeoutMs: 8000 }, clock.now())
+        return
+      }
+    }
+    processState.switchSession(opened)
+  }
+  chat.hopTo(record, kind)
+  chat.orderDue(HOP)
+}
+
+function seatWaitTick() uses files, shell, screen, network, clock, random, secrets {
+  const flips = bornSession.firstBirthPending()
+  const born = bornSession.seatWaitLanded()
+  if (born == null) {
+    return
+  }
+  if (born.ok) {
+    if (flips && focusedConnector.focusedSessionId() != born.sessionId) return
+    hopInto(daemonConnector.recordPathOf(born.sessionId), flips ? "bind" : "switch")
+  } else if (flips) {
+    couldNotStart(born.reason)
+  }
+}
+
+function couldNotStart(reason: string) uses screen, clock {
+  seatReceipts.mintImmediateReceipt(`\u{25b2} the chat could not start \u{2014} ${reason}`, "warning", null)
+  chat.routeTo("face")
+}
+
+function readThroughBirth(root: chat.RootWindow) uses files, shell, screen, network, clock, random, secrets {
+  Chat.presentRoot(root)
+  Chat.watch()
+  finishFirstBirth()
+}
+
+function finishFirstBirth() uses files, shell, screen, network, clock, random, secrets {
+  while (chat.alive() && bornSession.firstBirthPending()) {
+    seatWaitTick()
+    if (bornSession.firstBirthPending()) {
+      pace.beat(ChatKeys.TICK, "the first session's birth draws frame by frame")
+    }
+  }
+}
+
+function overChat(route: string, now: int): bool uses files, shell, screen, network, clock, random, secrets {
+  if (!fullscreen.isFullscreenEnvEnabled()) {
+    chat.warned(surfaceRoute.FULLSCREEN_NEEDED, now)
+    return true
+  }
+  let start: surfaceRoute.StripStop = "boot-settings"
+  if (route == "left" || route == "right") {
+    const move = surfaceRoute.stripMove("repl", route, surfaceRoute.presentStripStops(true))
+    const to = move.to
+    if (to == null || to == "repl") {
+      return true
+    }
+    start = to
+  } else if (route == "concourse") {
+    start = "concourse"
+  }
+  useFinishMarks.marked("", now)
+  chat.hold(true)
+  const landing = SurfaceRouter(start)
+  chat.regained()
+  match (landing.kind) {
+    "quit" => {
+      chat.hold(false)
+      chat.pass(null, clock.now())
+      return false
+    },
+    "open" => {
+      if (landing.dir != "" && landing.dir != processState.getOriginalCwd()) {
+        harnessGround.applyHarnessGround(landing.dir)
+      }
+      hopInto(landing.record)
+    },
+    "new" => {
+      if (focusedConnector.hasFocusedSession()) {
+        bornSession.startBirth({ workspaceDir: processState.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null }, true)
+        const root = landing.root
+        if (root != null) {
+          readThroughBirth(root)
+        }
+      } else {
+        processState.switchSession(uuid.randomUUID())
+        chat.hopTo(transcriptsPaths.begin() ?? "")
+        chat.orderDue(HOP)
+      }
+    },
+    _ => {}
+  }
+  if (!chat.hopping()) {
+    chat.hold(false)
+    chat.repaint(clock.now())
+  }
+  return true
+}

@@ -1,0 +1,5 @@
+function call(): processSlashCommand.Answer uses files, shell {
+  chat.popup(filesMenu.openFilesMenu(""))
+  MercuryFilesMenu.load()
+  return "done"
+}

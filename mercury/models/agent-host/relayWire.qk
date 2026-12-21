@@ -1,0 +1,16 @@
+const RELAY_CALL_PATH = "/v1/call"
+
+const RELAY_BOARD_POST_PATH = "/v1/board/post"
+
+const RELAY_BOARD_READ_PATH = "/v1/board/read"
+
+type RelayCall = { build: string | null, target: route.Target, request: dialog.Request }
+
+type RelaySpend = { model: string, inputTokens: int, outputTokens: int, cacheReadInputTokens: int, cacheCreationInputTokens: int, webSearchRequests: int, costUSD: float }
+
+type RelayFrame =
+  | { kind: "event", event: dialog.Event }
+  | { kind: "end", reply: dialog.Reply, spend: RelaySpend[] }
+  | { kind: "failed", failed: string }
+
+type RelayRefusal = { refused: string }

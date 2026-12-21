@@ -1,0 +1,68 @@
+const STRUCTURE_GRADE = "[record metadata]"
+
+type Graded = { id: string, source: string, kind: string, pinned: bool, asked: bool, pending: bool, dir: string }
+
+function citedCount(dir: string, id: string): int | null uses files {
+  const raw = files.read(paths.join(gitRoot.style(), dir, "signals.json")) catch {
+    return null
+  }
+  const parsed = json.parse(raw) catch {
+    return 0
+  }
+  const turns = wirecore.at(parsed, "turns")
+  let cited = 0
+  if (turns == null || turns.kind != "list") {
+    return 0
+  }
+  for (const turn of turns.list) {
+    const ids = wirecore.at(turn, "cited")
+    if (ids != null && ids.kind == "list" && ids.list.some(each => entryCodec.str(each) == id)) {
+      cited += 1
+    }
+  }
+  return cited
+}
+
+function memoryGrade(g: Graded): string uses files {
+  if (g.kind == "handoff" || g.kind == "session") {
+    return prompts.memoryHandoffGrade()
+  }
+  if (g.pinned && !g.pending) {
+    return g.asked ? "[pinned \u{b7} asked by the owner]" : "[pinned \u{b7} owner intent unverified]"
+  }
+  if (g.kind == "structure") {
+    return STRUCTURE_GRADE
+  }
+  const cited = citedCount(g.dir, g.id)
+  const tally = `cited ${cited == null ? "unknown" : String(cited)}`
+  const child = regex.test(CHILD, g.source)
+  if (g.pending) {
+    return `[pending \u{b7} unconfirmed${child ? " \u{b7} crewmate note" : g.asked ? " \u{b7} owner-asked rule" : ""} \u{b7} ${tally}]`
+  }
+  return child ? `[crewmate note \u{b7} unverified \u{b7} ${tally}]` : `[fact \u{b7} ${tally} \u{b7} unverified]`
+}
+
+const CHILD = regex.compile("(?:^|\\s)a:[^\\s]+", "")
+
+function pinGrade(asked: bool): string {
+  return asked ? "[pinned \u{b7} asked by the owner]" : "[pinned \u{b7} owner intent unverified]"
+}
+
+function recordGrade(id: string, source: string, dir: string): string uses files {
+  let pinned = false
+  let asked = false
+  if (id.startsWith("seq:")) {
+    const seq = Number(id.slice(4))
+    for (const pin of mnemeUsage.readPins(dir)) {
+      if (pin.seq == seq) {
+        pinned = true
+        asked = pin.asked ?? false
+      }
+    }
+  }
+  return memoryGrade({ id, source, kind: "", pinned, asked, pending: id.startsWith("pending:"), dir })
+}
+
+function gradeLines(text: string, grade: string): string {
+  return text.split("\n").map(line => line.trim() == "" ? line : `${grade} ${line}`).join("\n")
+}

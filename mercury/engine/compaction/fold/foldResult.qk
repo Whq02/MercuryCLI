@@ -1,0 +1,126 @@
+type FoldLive = { summarized: int, kept: int, focus: string }
+
+type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, after: int, trigger: string, folded: int, turnAsk: bool, who: string, live?: FoldLive, proseSkipped?: bool, asked?: foldEntries.FoldAsked, memory?: foldRetirement.FoldMemoryEnvelope }
+
+type RefoldInfo = { isRefold: bool, turnsSincePreviousFold: int, autoFoldThreshold: int, previousFoldTurnId: string, mustShrink: bool }
+
+type FoldResult = {
+  preparedSeal?: sealPart.Prepared,
+  fromMessageId?: string,
+  summary: string,
+  folded: int,
+  kept: int,
+  facts: Fold,
+  from: string,
+  to: string,
+  closes: string,
+  ask: dialog.Part[],
+  results: pruneToolResults.Replacement[],
+  entries: foldEntries.Entry[],
+  now: string,
+  history: dialog.Turn[],
+  attached: dialog.Part[],
+  ledger: foldLedger.FoldLedger,
+  handedIn: int,
+  preFoldTokenCount: int,
+  truePostFoldTokenCount: int,
+  notes?: string[]
+}
+
+function foldNote(at: int, result: FoldResult): string {
+  const facts = result.facts
+  let out: string[] = [`{"kind":"fold","at":${at}`]
+  transcriptsWriter.text("summary", result.summary, out)
+  if (result.fromMessageId != null) {
+    transcriptsWriter.text("fromMessageId", result.fromMessageId, out)
+  }
+  out.push(`,"folded":${result.folded},"kept":${result.kept},"rounds":${facts.rounds},"tail":${facts.tail},"budget":${facts.budget}`)
+  transcriptsWriter.text("reason", facts.reason, out)
+  out.push(`,"before":${facts.before},"after":${facts.after}`)
+  transcriptsWriter.text("from", result.from, out)
+  transcriptsWriter.text("to", result.to, out)
+  transcriptsWriter.text("trigger", facts.trigger, out)
+  transcriptsWriter.text("closes", result.closes, out)
+  out.push(",\"ask\":[")
+  transcriptsWriter.parts(result.ask, out)
+  out.push("],\"results\":[")
+  for (let i = 0; i < result.results.length; i += 1) {
+    out.push(i == 0 ? "{\"id\":" : ",{\"id\":")
+    json.quote(result.results[i].id, out)
+    transcriptsWriter.text("text", result.results[i].text, out)
+    out.push("}")
+  }
+  out.push("]")
+  transcriptsWriter.text("who", facts.who, out)
+  if (facts.proseSkipped == true) {
+    out.push(",\"proseSkipped\":true")
+  }
+  const asked = facts.asked ?? null
+  if (asked != null) {
+    out.push(`,"asked":${json.stringify(asked)}`)
+  }
+  const live = facts.live ?? null
+  if (live != null) {
+    out.push(`,"live":${json.stringify(live)}`)
+  }
+  if (result.attached.length > 0) {
+    out.push(",\"attached\":[")
+    transcriptsWriter.parts(result.attached, out)
+    out.push("]")
+  }
+  out.push(`,"ledger":${json.stringify(result.ledger)}`)
+  const capsule = result.entries.length > 0 ? result.entries[result.entries.length - 1].capsule ?? null : null
+  if (capsule != null) {
+    transcriptsWriter.text("capsule", capsule, out)
+  }
+  const retired = result.entries.length > 0 ? result.entries[result.entries.length - 1].retired ?? null : null
+  if (retired != null) {
+    out.push(`,"memory":${json.stringify(retired)}`)
+  }
+  const work = result.entries.length > 0 ? result.entries[result.entries.length - 1].work : null
+  if (work != null) {
+    out.push(`,"work":${json.stringify(work)}`)
+  }
+  out.push("}")
+  return out.join("")
+}
+
+function folded(record: string, at: int, result: FoldResult): bool uses files, shell, screen, clock, random {
+  return transcriptsWriter.keep(record, foldNote(at, result), result)
+}
+
+function recalled(mut past: transcriptReader.Past, note: transcriptEntries.Note) {
+  if (note.kind != "fold") {
+    return
+  }
+  let replaced: Map<string, string> = new Map()
+  for (const each of note.results ?? []) {
+    replaced.set(each.id, each.text)
+  }
+  const ledger = note.ledger ?? null
+  const tail = verbatimTail.withFoldedResults(past.history.slice(max(0, past.history.length - note.kept)), replaced).map(turn => ledger == null ? verbatimTail.carried(turn) : transcriptMessages.rekeyed(verbatimTail.carried(turn), ledger.boundary))
+  past.ledger = ledger
+  const parts = foldEntries.split(note.summary)
+  const retired = note.memory ?? null
+  past.entries = [{ from: note.from ?? "", to: note.to ?? "", text: parts.entry, work: note.work, capsule: note.capsule, memory: retired == null ? null : foldRetirement.renderFoldMemory(retired), retired, asked: note.asked }]
+  if (parts.now != "") {
+    past.now = parts.now
+  }
+  past.closes = note.closes ?? ""
+  past.history = [foldConversation.recapTurn(past.entries, past.now, past.closes, note.ask ?? [], note.at, ledger), ...tail, ...foldConversation.attachedTurns(note.attached ?? [], note.at)]
+  past.fold = { rounds: note.rounds ?? 0, tail: note.tail ?? 0, budget: note.budget ?? 0, reason: note.reason ?? "", before: note.before ?? 0, after: note.after ?? -1, trigger: note.trigger ?? "manual", folded: (note.results ?? []).length, turnAsk: (note.ask ?? []).length > 0, who: note.who ?? "" }
+  const live = note.live ?? null
+  if (live != null) {
+    past.fold = { ...past.fold, live }
+  }
+  if (note.proseSkipped == true) {
+    past.fold = { ...past.fold, proseSkipped: true }
+  }
+  const asked = note.asked ?? null
+  if (asked != null) {
+    past.fold = { ...past.fold, asked }
+  }
+  if (retired != null) {
+    past.fold = { ...past.fold, memory: retired }
+  }
+}

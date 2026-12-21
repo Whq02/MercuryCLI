@@ -1,0 +1,53 @@
+type ExtraOrdering = { order: string[], keys: Map<string, string> }
+
+function resortTies(ranking: string[], keys: Map<string, string>, preference: Map<string, int>): string[] {
+  let order = ranking.slice(0)
+  let start = 0
+  while (start < order.length) {
+    const key = keys.get(order[start])
+    let end = start + 1
+    if (key != null) {
+      while (end < order.length && keys.get(order[end]) == key) {
+        end += 1
+      }
+      let ids = order.slice(start, end)
+      ids.sort((a, b) => (preference.get(a) ?? 0) - (preference.get(b) ?? 0))
+      for (let i = 0; i < ids.length; i += 1) {
+        order[start + i] = ids[i]
+      }
+    }
+    start = end
+  }
+  return order
+}
+
+function fuseSignalRanking(rankings: string[][], scored: mnemeRerank.SignalCandidate[], dir: string, extra: ExtraOrdering[], refineUntrained: (order: string[]) => string[]): string[] uses files, shell, clock, random {
+  const baseline = mnemeLookup.fuseRankings(rankings.concat(extra.map(one => one.order)))
+  const learned = mnemeRerank.signalRanking(scored.filter(hit => baseline.includes(hit.id)), dir)
+  if (learned == null) {
+    return refineUntrained(baseline)
+  }
+  const pinned = scored.filter(hit => hit.features.pinned).map(hit => hit.id)
+  let preference: Map<string, int> = new Map()
+  for (let index = 0; index < learned.length; index += 1) {
+    preference.set(learned[index], index)
+  }
+  let keys: Map<string, string> = new Map()
+  for (const hit of scored) {
+    if (!pinned.includes(hit.id) && preference.has(hit.id)) {
+      keys.set(hit.id, `${hit.score}|${hit.useCount}`)
+    }
+  }
+  let tied = rankings.map(ranking => resortTies(ranking, keys, preference))
+  for (const one of extra) {
+    let own: Map<string, string> = new Map()
+    for (const [id, key] of one.keys) {
+      if (!pinned.includes(id) && preference.has(id)) {
+        own.set(id, key)
+      }
+    }
+    tied.push(resortTies(one.order, own, preference))
+  }
+  tied.push(learned)
+  return mnemeRerank.preservePinnedOrder(baseline, mnemeLookup.fuseRankings(tied), pinned)
+}

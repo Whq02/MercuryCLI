@@ -1,0 +1,30 @@
+function pretty(v: json.Value): string {
+  return indented(v, "")
+}
+
+function indented(v: json.Value, indent: string): string {
+  if (v == null) {
+    return "null"
+  }
+  if (v.kind == "list") {
+    if (v.length == 0) {
+      return "[]"
+    }
+    let items: string[] = []
+    for (const item of v) {
+      items.push(`${indent}  ${indented(item, `${indent}  `)}`)
+    }
+    return `[\n${items.join(",\n")}\n${indent}]`
+  }
+  if (v.kind == "map") {
+    if (v.size == 0) {
+      return "{}"
+    }
+    let items: string[] = []
+    for (const [k, item] of v) {
+      items.push(`${indent}  ${json.stringify(k)}: ${indented(item, `${indent}  `)}`)
+    }
+    return `{\n${items.join(",\n")}\n${indent}}`
+  }
+  return json.stringify(v)
+}

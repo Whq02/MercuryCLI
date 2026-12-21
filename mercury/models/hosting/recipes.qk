@@ -1,0 +1,61 @@
+type HostRecipeVerificationKind = "measured" | "documented" | "community" | "unverified"
+
+type HostRecipeVerified = { by: HostRecipeVerificationKind, on?: string, note?: string, source: string }
+
+type HostWeightFile = { path: string, size: int, sha256?: string, git?: string }
+
+type HostWeightManifest = { model: string, include: string, revision: string, files: HostWeightFile[] }
+
+type HostRecipeEfforts = { levels: string[], verified: HostRecipeVerified }
+
+type HostKvBytes = { bytes: int, conversationBytes?: int, maxContext: int, cacheType: string, verified: HostRecipeVerified }
+
+type HostRecipe = { id: string, label: string, model: string, gpu: string, count: int, nodes?: int, vramGb: int, diskGb: int, weightsGb: float, image: string, cuda: string, flags: string[], source: string, verification: string, verified: HostRecipeVerified, efforts?: HostRecipeEfforts, pythonInstall?: string, context?: int, contextPerSlot?: int, kvBytesPerToken?: HostKvBytes, environment?: Map<string, string>, files?: Map<string, string>, engine?: "llamacpp" | "vllm", imageSource?: string, install?: string, weightFile?: string, chatTemplateFile?: string, mmproj?: string, include?: string, weightManifest?: HostWeightManifest }
+
+type MissingHostRecipe = { id: string, label: string, gpu: string, count: int }
+
+const LLAMACPP_ENGINE_SHA = recipePins.LLAMACPP_ENGINE_SHA
+
+const pythonInstall = recipePins.pythonInstall
+
+const MISSING_HOST_RECIPES = recipePins.MISSING_HOST_RECIPES
+
+const HOST_RECIPES = recipePins.HOST_RECIPES
+
+const LLAMACPP_RECIPES = recipePins.LLAMACPP_RECIPES
+
+function prebuiltEngineImage(engine: string | null, image: string): bool {
+  const repository = recipePins.LLAMACPP_ENGINE_REPOSITORY
+  return engine == "llamacpp" && repository != null && (image.startsWith(`${repository}:`) || image.startsWith(`${repository}@`))
+}
+
+function hostRecipeVerificationWord(recipe: HostRecipe): HostRecipeVerificationKind {
+  return recipe.verified.by
+}
+
+function formatHostOfferLabel(recipe: HostRecipe, detail: string): string {
+  return `${recipe.label}${itemGap.GAP}${detail}`
+}
+
+function standsAlone(hardware: string, at: int, length: int): bool {
+  const before = at == 0 ? "" : hardware[at - 1]
+  const after = at + length >= hardware.length ? "" : hardware[at + length]
+  const plain = (c: string): bool => c == "" || !((c >= "A" && c <= "Z") || (c >= "0" && c <= "9"))
+  return plain(before) && plain(after)
+}
+
+function recipeFits(recipe: HostRecipe, name: string, memoryGb: float, count: int, nodes: int): bool {
+  const hardware = name.toUpperCase().replaceAll("NVIDIA", "").trim()
+  let matches = false
+  if (recipe.gpu == "RTX PRO 6000") {
+    matches = hardware.includes("RTX PRO 6000") && hardware.includes("BLACKWELL")
+  } else {
+    let at = hardware.indexOf(recipe.gpu)
+    while (at >= 0 && !matches) {
+      matches = standsAlone(hardware, at, recipe.gpu.length)
+      at = hardware.indexOf(recipe.gpu, at + 1)
+    }
+  }
+  const wanted = recipe.nodes ?? 1
+  return matches && memoryGb >= recipe.vramGb && count >= recipe.count && nodes >= wanted && count * nodes >= recipe.count * wanted
+}

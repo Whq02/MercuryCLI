@@ -1,0 +1,27 @@
+const TOOL: tool.Tool = { checkPermissions: tool.allows, validateInput, name: namesCron.CRON_DELETE_TOOL_NAME, maxResultSizeChars: 100000, description: deferredPrompts.CRON_DELETE_DESCRIPTION, modelDescription: cronDeleteWords.DESCRIPTION.text, schema: deferredPrompts.CRON_DELETE_SCHEMA, call, enabled: CronCreateTool.cronToolsMountable, deferred: true, searchHint: deferredWords.CRON_DELETE }
+
+function onKnownRoster(id: string): bool {
+  const roster = sessionScheduleBridge.sessionScheduleRoster()
+  return roster == null || roster.some(row => row.id == id)
+}
+
+function validateInput(given: json.Value, _use: tool.Use): tool.Validation uses files, shell {
+  const id = given != null && given.kind == "map" ? deleteCall.idOf(given.map) : ""
+  if (!secretRefusal.saturnIdValid(id)) {
+    return tool.validation(cronResultWords.BAD_ID)
+  }
+  if (!onKnownRoster(id)) {
+    return tool.validation(cronResult.cronDeleteUnknown(id))
+  }
+  return ""
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part fails tools.Refused {
+  const id = given != null && given.kind == "map" ? deleteCall.idOf(given.map) : ""
+  const note = deleteCall.cronDeleteCall(id)
+  let out: Map<string, json.Value> = new Map()
+  out.set("id", { kind: "string", string: id })
+  out.set("note", { kind: "string", string: note.today })
+  const words = resultText.append(resultText.format(cronResultWords.CANCEL, [["id", id]]), note)
+  return { ...dialog.result(use.id, words.today, false, words.text), toolUseResult: { kind: "map", map: out } }
+}

@@ -1,0 +1,67 @@
+const CHANGED: resultText.Pair = { today: "it changed after the lines you read, which may be another session's work; ", text: "The file changed after your read. Another session possibly changed it. " }
+
+const UNREAD: resultText.Pair = { today: "it exists and was not read in this session, so it may be another session's work; ", text: "This session did not read the file. It exists and can contain changes from another session. " }
+
+const NEED: resultText.Pair = { today: "a prior read of the current content (a Read of the lines it touches, or expected_anchor from a full Read of the file as it stands)", text: "a read of the current content (Read the lines to change or use `expected_anchor` from a full Read of the current file)" }
+
+const GENERATION: resultText.Pair = { today: "File generation check failed: the current generation could not be read.", text: "File generation check failed. Cannot read the current generation." }
+
+const EARLIER: resultText.Pair = { today: "File generation check failed: earlier read coverage belongs to the file before it changed.", text: "File generation check failed. The earlier read coverage is for the file before the change." }
+
+const COVERAGE: resultText.Pair = { today: "Read ownership/coverage check failed: neither a recorded Read nor the current owner's ledger covers all addressed lines.", text: "Read ownership and coverage check failed. Neither a recorded Read nor the current owner ledger covers all specified lines." }
+
+const SHOWS: resultText.Pair = { today: "shows them in one read", text: "shows all these lines in one read" }
+
+const ALL: resultText.Pair = { today: "covers them", text: "shows these lines" }
+
+const GAP: resultText.Pair = { today: "covers the gap", text: "shows the gap" }
+
+const OLD: resultText.Pair = { today: "the old_string was not found in the current content", text: "`old_string` is absent from the current content" }
+
+const SECTION: resultText.Pair = { today: "the section heading was not found in the current content", text: "the section heading is absent from the current content" }
+
+const HUNK: resultText.Pair = { today: "a hunk's line address does not parse", text: "cannot parse a hunk line address" }
+
+const SEPARATE: resultText.Pair = { today: "Current owner ledger for {path}: {ledger}; a separate Read showed {recorded}, but neither source covers the whole edit", text: "Current owner ledger for {path}: {ledger}. A separate Read showed {recorded}. Neither covers the complete edit" }
+
+const PREVIOUS: resultText.Pair = { today: "The lines of {path} read this session were of the file before it last changed — a Read of the file shows what stands.", text: "This session read lines of {path} before the last change. Use Read for the current file." }
+
+const ATTACHMENT: resultText.Pair = { today: "No lines of {path} were read this session (an automatic attachment showed part of it, which is not a read) — a Read of the file shows what stands.", text: "This session read no lines of {path}. An automatic attachment showed part of the file. That does not count as a read. Use Read for the current file." }
+
+const NONE: resultText.Pair = { today: "No lines of {path} were read this session — a Read of the file shows what stands.", text: "This session read no lines of {path}. Use Read for the current file." }
+
+const FIRST: resultText.Pair = { today: "covers the first gap (unread: {ranges})", text: "shows the first gap (unread: {ranges})" }
+
+const CLIPPED: resultText.Pair = { today: "Line {line} was clipped; {call} shows it before replacement.", text: "Line {line} not shown in full. Use `{call}` before replacement to see the line." }
+
+const NOT_FROM_READ: resultText.Pair = { today: "Anchor check failed: expected_anchor is not from a Read of {path} as it stands.", text: "Anchor check failed. `expected_anchor` is not from a Read of the current file {path}." }
+
+const READ: resultText.Pair = { today: "Lines of {path} read this session: {ranges}", text: "Lines of {path} read in this session: {ranges}" }
+
+const RANGE: resultText.Pair = { today: " (and {rest} more range)", text: " (plus {rest} range)" }
+
+const RANGES: resultText.Pair = { today: " (and {rest} more ranges)", text: " (plus {rest} ranges)" }
+
+const PLUS: resultText.Pair = { today: ", plus a read of the file before it last changed", text: " and a read before the last file change" }
+
+const UNKNOWN: resultText.Pair = { today: ", so the lines the edit touches are unknown — a Read of the file shows what stands.", text: ". Cannot identify the lines to change. Use Read for the current file." }
+
+const LINE: resultText.Pair = { today: "; the edit touches line {ranges} — Read(offset: {offset}, limit: {limit}) ", text: ". The edit applies to line {ranges}. `Read(offset: {offset}, limit: {limit})` " }
+
+const LINES: resultText.Pair = { today: "; the edit touches lines {ranges} — Read(offset: {offset}, limit: {limit}) ", text: ". The edit applies to lines {ranges}. `Read(offset: {offset}, limit: {limit})` " }
+
+const BEFORE: resultText.Pair = { today: "Read the file before editing it — ", text: "Read the file before you edit it. " }
+
+const EDIT: resultText.Pair = { today: "the edit needs ", text: "The edit requires " }
+
+const MISMATCH: resultText.Pair = { today: "expected_anchor does not match the file as it stands — Read the lines the edit touches again and carry the anchor that Read returns. ", text: "`expected_anchor` is not for the current file. Read the lines to change again. Use the anchor from that Read. " }
+
+const BOUND: resultText.Pair = { today: "expected_anchor covers lines {ranges} only, not every line the edit touches — Read the lines outside it, then edit again. ", text: "`expected_anchor` covers only lines {ranges}, not all lines to change. Read the other lines. Then edit again. " }
+
+const CHECK: resultText.Pair = { today: "Anchor check failed: ", text: "Anchor check failed: " }
+
+const NEEDS: resultText.Pair = { today: "The edit needs ", text: "The edit requires " }
+
+const REFUSED: resultText.Pair = { today: "ChangeSet refused ({code}): ", text: "ChangeSet refused ({code}): " }
+
+const NOT_WRITTEN: resultText.Pair = { today: "Nothing was written. ", text: "Nothing written. " }

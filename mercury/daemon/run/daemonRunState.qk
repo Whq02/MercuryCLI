@@ -1,0 +1,181 @@
+type Boot = { dir: string, bootBuildTree: string | null, foreground: bool, maxInflight: int, persist: bool, startedAt: int }
+
+let boot: Boot = { dir: "", bootBuildTree: null, foreground: false, maxInflight: 4, persist: false, startedAt: 0 }
+let bootStep = "the plane decision"
+let ready = false
+let restartArmed = false
+let restartAfterTeardown = false
+let sessionless: sessionlessExit.SessionlessStateV1 = { hosted: false, emptySince: null }
+let birthsInFlight = 0
+let currentOwnerPid = 0
+let askedToLeave = ""
+let askedAt = ""
+let shuttingDown = false
+let controlKey = ""
+let answering = 0
+let lastHold = ""
+let servedByOther: planeRecords.PlaneOwnerV1 | null = null
+let startToken: string | null = null
+let daemonLock = -1
+
+door function makeDaemonRunState(facts: Boot, owner: int | null) {
+  boot = facts
+  bootStep = "the plane decision"
+  ready = false
+  currentOwnerPid = owner ?? 0
+}
+
+door function facts(): Boot {
+  return boot
+}
+
+door function atBootStep(name: string) {
+  bootStep = name
+}
+
+door function bootStepNow(): string {
+  return bootStep
+}
+
+door function markDaemonReady() {
+  ready = true
+}
+
+door function isReady(): bool {
+  return ready
+}
+
+door function ownerPid(): int | null {
+  if (currentOwnerPid == 0) {
+    return null
+  }
+  return currentOwnerPid
+}
+
+door function passOwnership(next: int) {
+  currentOwnerPid = next
+}
+
+door function keyed(key: string) {
+  controlKey = key
+}
+
+door function key(): string {
+  return controlKey
+}
+
+door function askToLeave(signal: string, at: string) {
+  if (askedToLeave == "") {
+    askedToLeave = signal
+    askedAt = at
+  }
+}
+
+door function asked(): string {
+  return askedToLeave
+}
+
+door function askedWhere(): string {
+  return askedAt
+}
+
+door function beginShutdown(): bool {
+  if (shuttingDown) {
+    return false
+  }
+  shuttingDown = true
+  return true
+}
+
+door function isShuttingDown(): bool {
+  return shuttingDown
+}
+
+door function armRestart() {
+  restartArmed = true
+}
+
+door function disarmRestart() {
+  restartArmed = false
+}
+
+door function restartAfter() {
+  restartArmed = false
+  restartAfterTeardown = true
+}
+
+door function isRestartArmed(): bool {
+  return restartArmed
+}
+
+door function restartsAfterTeardown(): bool {
+  return restartAfterTeardown
+}
+
+door function markHosted() {
+  sessionless.hosted = true
+}
+
+door function sessionlessNow(): sessionlessExit.SessionlessStateV1 {
+  return sessionless
+}
+
+door function sessionlessBecame(next: sessionlessExit.SessionlessStateV1) {
+  sessionless = next
+}
+
+door function births(): int {
+  return birthsInFlight
+}
+
+door function birthBegan() {
+  birthsInFlight += 1
+}
+
+door function birthEnded() {
+  birthsInFlight -= 1
+}
+
+door function answeringNow(): int {
+  return answering
+}
+
+door function answerBegan() {
+  answering += 1
+}
+
+door function answerEnded() {
+  answering -= 1
+}
+
+door function heldBy(words: string): bool {
+  if (words == lastHold) {
+    return false
+  }
+  lastHold = words
+  return true
+}
+
+door function planeServedByOther(): planeRecords.PlaneOwnerV1 | null {
+  return servedByOther
+}
+
+door function planeNowServedBy(owner: planeRecords.PlaneOwnerV1 | null) {
+  servedByOther = owner
+}
+
+door function keepStartToken(token: string | null) {
+  startToken = token
+}
+
+door function bootStartToken(): string | null {
+  return startToken
+}
+
+door function lockTaken(lock: int) {
+  daemonLock = lock
+}
+
+door function lockHeld(): int | null {
+  return daemonLock < 0 ? null : daemonLock
+}

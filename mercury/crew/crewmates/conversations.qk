@@ -1,0 +1,281 @@
+const MAIN_CONVERSATION_ID = "cv-main"
+const MAX_CONVERSATIONS = 300
+const MAX_EVENTS_PER_CONVERSATION = 100
+
+type ConversationKind = "main" | "console-side" | "work" | "artifact" | "direct"
+
+type ConversationEventKind = "message" | "question" | "review-request" | "failure" | "activity" | "delivery" | "decision" | "completion"
+
+type ConversationEventV1 = { seq: int, kind: ConversationEventKind, atMs: int, ref?: string, label?: string, requiresResolution?: bool, resolvedAtMs?: int, actor?: crewIdentity.ActorRefV1 }
+
+type EventInput = { kind: ConversationEventKind, ref?: string, label?: string, requiresResolution?: bool, resolvedAtMs?: int, actor?: crewIdentity.ActorRefV1 }
+
+type ConversationLineageV1 = { kind: "parent" | "branch" | "handoff", direction: "from" | "to", otherConversationId: string, atMs: int, ref?: string }
+
+type ConversationV1 = {
+  schema: int,
+  conversationId: string,
+  kind: ConversationKind,
+  title: string,
+  participants: crewIdentity.ActorRefV1[],
+  sessionRefs: string[],
+  workItemRefs: string[],
+  artifactRefs: string[],
+  lineage: ConversationLineageV1[],
+  lastEventSeq: int,
+  events: ConversationEventV1[],
+  priority?: int,
+  createdAt: int,
+  updatedAt: int
+}
+
+type Cursor = { seq: int, committedAt: int }
+
+type ConversationFile = { conversations: Map<string, ConversationV1>, cursors: Map<string, Cursor> }
+
+type MintConversationArgs = { kind: ConversationKind, title: string, participants: crewIdentity.ActorRefV1[], parentConversationId?: string, sessionRefs?: string[], workItemRefs?: string[], artifactRefs?: string[], adoptId?: string }
+
+function storePath(): string uses files, shell {
+  return paths.join("posix", crewIdentity.crewStoreRoot(), `conversations-${obligations.projectKey()}.json`)
+}
+
+function decode(text: string): ConversationFile {
+  let out: ConversationFile = { conversations: new Map(), cursors: new Map() }
+  const raw = wirecore.parse(text)
+  if (raw == null || raw.kind != "map") {
+    return out
+  }
+  const conversations = wirecore.at(raw, "conversations")
+  if (conversations != null && conversations.kind == "map") {
+    for (const [id, c] of conversations.map) {
+      if (c == null || c.kind != "map" || !wirecore.isKind(wirecore.at(c, "kind"), "string")) {
+        continue
+      }
+      const row: ConversationV1 = json.parse(json.stringify(c)) catch {
+        continue
+      }
+      out.conversations.set(id, row)
+    }
+  }
+  const cursors = wirecore.at(raw, "cursors")
+  if (cursors != null && cursors.kind == "map") {
+    for (const [key, v] of cursors.map) {
+      if (v == null || v.kind != "map" || !wirecore.isKind(wirecore.at(v, "seq"), "int")) {
+        continue
+      }
+      const row: Cursor = json.parse(json.stringify(v)) catch {
+        continue
+      }
+      out.cursors.set(key, row)
+    }
+  }
+  return out
+}
+
+function readStore(): ConversationFile uses files, shell {
+  const text = files.read(storePath()) catch {
+    return { conversations: new Map(), cursors: new Map() }
+  }
+  return decode(text)
+}
+
+function writeStore(file: ConversationFile) uses files, shell {
+  ledger.ensured(crewIdentity.crewStoreRoot())
+  files.write(storePath(), json.stringify({ conversations: file.conversations, cursors: file.cursors, _v: 1 }))
+}
+
+function underLock<T>(run: () => T uses files, shell, clock, random): T uses files, shell, clock, random fails storeLock.LockBusy {
+  ledger.ensured(crewIdentity.crewStoreRoot())
+  return storeLock.withDaemonStoreLock("the crew conversations", storePath(), run)
+}
+
+function hex(bytes: int[]): string {
+  let out = ""
+  for (const byte of bytes) {
+    out += "0123456789abcdef"[byte >> 4] + "0123456789abcdef"[byte & 15]
+  }
+  return out
+}
+
+function owesNothing(c: ConversationV1): bool {
+  return !c.events.some(e => e.requiresResolution == true && e.resolvedAtMs == null)
+}
+
+function mintConversationLocked(args: MintConversationArgs): ConversationV1 uses files, shell, clock, random {
+  let current = readStore()
+  const adopt = args.adoptId
+  if (adopt != null) {
+    const held = current.conversations.get(adopt)
+    if (held != null) {
+      return held
+    }
+  }
+  const conversationId = adopt ?? `cv-${hex(random.bytes(6))}`
+  const now = clock.now()
+  const parentId = args.parentConversationId
+  let lineage: ConversationLineageV1[] = []
+  if (parentId != null) {
+    lineage.push({ kind: "parent", direction: "to", otherConversationId: parentId, atMs: now })
+  }
+  const conversation: ConversationV1 = { schema: 1, conversationId, kind: args.kind, title: args.title, participants: args.participants, sessionRefs: args.sessionRefs ?? [], workItemRefs: args.workItemRefs ?? [], artifactRefs: args.artifactRefs ?? [], lineage, lastEventSeq: 0, events: [], createdAt: now, updatedAt: now }
+  current.conversations.set(conversationId, conversation)
+  if (parentId != null) {
+    const parent = current.conversations.get(parentId)
+    if (parent != null) {
+      current.conversations.set(parentId, { ...parent, lineage: parent.lineage.concat([{ kind: "parent", direction: "from", otherConversationId: conversationId, atMs: now }]), updatedAt: now })
+    }
+  }
+  if (current.conversations.size > MAX_CONVERSATIONS) {
+    const byAge = current.conversations.values().sorted((a, b) => a.updatedAt - b.updatedAt)
+    let toDrop = byAge.length - MAX_CONVERSATIONS
+    let dropped: string[] = []
+    for (const c of byAge) {
+      if (toDrop > 0 && c.conversationId != conversationId && c.conversationId != MAIN_CONVERSATION_ID && owesNothing(c)) {
+        dropped.push(c.conversationId)
+        toDrop -= 1
+      }
+    }
+    for (const c of byAge) {
+      if (toDrop > 0 && c.conversationId != conversationId && c.conversationId != MAIN_CONVERSATION_ID && !dropped.includes(c.conversationId)) {
+        dropped.push(c.conversationId)
+        toDrop -= 1
+      }
+    }
+    let kept: Map<string, ConversationV1> = new Map()
+    for (const c of byAge) {
+      if (!dropped.includes(c.conversationId)) {
+        kept.set(c.conversationId, c)
+      }
+    }
+    kept.set(conversationId, conversation)
+    current.conversations = kept
+    let cursors: Map<string, Cursor> = new Map()
+    for (const [key, cursor] of current.cursors) {
+      const sep = key.indexOf("|")
+      if (sep < 0 || !dropped.includes(key.slice(sep + 1))) {
+        cursors.set(key, cursor)
+      }
+    }
+    current.cursors = cursors
+  }
+  writeStore(current)
+  return conversation
+}
+
+function mintConversation(args: MintConversationArgs): ConversationV1 uses files, shell, clock, random fails storeLock.LockBusy {
+  return underLock(() => mintConversationLocked(args))
+}
+
+function listConversations(): ConversationV1[] uses files, shell {
+  return readStore().conversations.values()
+}
+
+function trimEventRing(events: ConversationEventV1[]): ConversationEventV1[] {
+  if (events.length <= MAX_EVENTS_PER_CONVERSATION) {
+    return events
+  }
+  let toDrop = events.length - MAX_EVENTS_PER_CONVERSATION
+  let dropped: int[] = []
+  for (let i = 0; i < events.length && toDrop > 0; i += 1) {
+    if (!(events[i].requiresResolution == true && events[i].resolvedAtMs == null)) {
+      dropped.push(i)
+      toDrop -= 1
+    }
+  }
+  for (let i = 0; i < events.length && toDrop > 0; i += 1) {
+    if (!dropped.includes(i)) {
+      dropped.push(i)
+      toDrop -= 1
+    }
+  }
+  let kept: ConversationEventV1[] = []
+  for (let i = 0; i < events.length; i += 1) {
+    if (!dropped.includes(i)) {
+      kept.push(events[i])
+    }
+  }
+  return kept
+}
+
+function appended(conversationId: string, event: EventInput, unresolved: bool): int | null uses files, shell, clock, random {
+  let current = readStore()
+  const c = current.conversations.get(conversationId)
+  if (c == null) {
+    return null
+  }
+  if (unresolved) {
+    for (const e of c.events) {
+      if (e.kind == event.kind && e.ref == event.ref && e.requiresResolution == true && e.resolvedAtMs == null) {
+        return e.seq
+      }
+    }
+  }
+  const seq = c.lastEventSeq + 1
+  const atMs = clock.now()
+  let record: ConversationEventV1 = { seq, kind: event.kind, atMs }
+  const ref = event.ref
+  if (ref != null) {
+    record.ref = ref
+  }
+  const label = event.label
+  if (label != null) {
+    record.label = label
+  }
+  const resolvedAtMs = event.resolvedAtMs
+  if (resolvedAtMs != null) {
+    record.resolvedAtMs = resolvedAtMs
+  }
+  const actor = event.actor
+  if (actor != null) {
+    record.actor = actor
+  }
+  if (unresolved || event.requiresResolution == true) {
+    record.requiresResolution = true
+  } else if (event.requiresResolution == false) {
+    record.requiresResolution = false
+  }
+  current.conversations.set(conversationId, { ...c, lastEventSeq: seq, events: trimEventRing(c.events.concat([record])), updatedAt: atMs })
+  writeStore(current)
+  return seq
+}
+
+function appendConversationEvent(conversationId: string, event: EventInput): int | null uses files, shell, clock, random fails storeLock.LockBusy {
+  return underLock(() => appended(conversationId, event, false))
+}
+
+function upsertUnresolvedEvent(conversationId: string, event: EventInput): int | null uses files, shell, clock, random fails storeLock.LockBusy {
+  return underLock(() => appended(conversationId, event, true))
+}
+
+function resolvedByRef(conversationId: string, kind: ConversationEventKind, ref: string): int | null uses files, shell, clock, random {
+  let current = readStore()
+  const c = current.conversations.get(conversationId)
+  if (c == null) {
+    return null
+  }
+  const ix = c.events.findIndex(e => e.kind == kind && e.ref == ref && e.requiresResolution == true && e.resolvedAtMs == null)
+  if (ix < 0) {
+    return null
+  }
+  const now = clock.now()
+  let events = c.events.slice()
+  events[ix] = { ...events[ix], resolvedAtMs: now }
+  current.conversations.set(conversationId, { ...c, events, updatedAt: now })
+  writeStore(current)
+  return events[ix].seq
+}
+
+function resolveEventByRef(conversationId: string, kind: ConversationEventKind, ref: string): int | null uses files, shell, clock, random fails storeLock.LockBusy {
+  return underLock(() => resolvedByRef(conversationId, kind, ref))
+}
+
+function listReadCursors(operatorId: string): Map<string, int> uses files, shell {
+  let out: Map<string, int> = new Map()
+  const prefix = `${operatorId}|`
+  for (const [key, cursor] of readStore().cursors) {
+    if (key.startsWith(prefix)) {
+      out.set(key.slice(prefix.length), cursor.seq)
+    }
+  }
+  return out
+}

@@ -1,0 +1,161 @@
+type Shown = { frame: compositor.Frame, zones: click.Zone[], pane: pane.Pane, popup: PopupGutter.PopupGeometry | null, unfit: bool, slot: PopupGutter.PopupGeometry | null, helm: helmFocus.Published }
+
+type Centre = { rows: string[], pane: pane.Pane }
+
+type Args = { state: AppStateStore.AppState, columns: int, rows: int, cockpit: bool, isCompact: bool, plan: helmGeometry.RailPlan }
+
+type ChatBox = { width: int, height: int, edge: style.Style, joiner: int, input: string[], result: string[] }
+
+let lastBox: ChatBox | null = null
+
+door function chatBox(rows: string[], width: int, height: int, edge: style.Style): string[] {
+  const box = lastBox
+  const joiner = wrap.joinerCells()
+  if (box != null && box.width == width && box.height == height && box.edge == edge && box.joiner == joiner && box.input == rows) {
+    return box.result
+  }
+  const result = compositor.box(rows, width, height, edge, 1)
+  lastBox = { width, height, edge, joiner, input: rows, result }
+  return result
+}
+
+function centre(a: Args, shown: AppStateStore.AppState, width: int, height: int): Centre {
+  if (!a.cockpit) {
+    const band = a.isCompact ? CompactIdentityBand.rows(a.state, width, a.rows) : []
+    const room = max(0, height - band.length)
+    const drawn = pane.draw(shown, width, room)
+    const lead = max(0, min(1, room - drawn.rows.length))
+    return { rows: [...compositor.block(band, width, min(band.length, height)), ...repeat("", lead), ...compositor.block(drawn.rows, width, room - lead)], pane: pane.placed(drawn.pane, min(band.length, height), 0, lead) }
+  }
+  const inner = max(0, height - 2)
+  const drawn = pane.draw(shown, max(1, width - 4), inner)
+  const lead = max(0, min(2, inner - drawn.rows.length))
+  const head = drawn.pane.lead
+  const padded = [...drawn.rows.slice(0, head), ...repeat("", lead), ...drawn.rows.slice(head)]
+  return { rows: chatBox(padded, width, height, color.ink(useMercuryTokens.tokens().borderStrong)), pane: pane.placed(drawn.pane, 1, width < 4 ? 1 : 2, lead) }
+}
+
+let previousPaint: compositor.Painted | null = null
+
+door function raster(rows: string[], width: int, height: int, row: int, column: int, ground: style.Style, depth: style.Depth): compositor.Frame {
+  const frame = compositor.frame(rows, width, height, row, column, ground, depth, previousPaint)
+  previousPaint = { source: rows, frame, ground, depth, joiner: wrap.joinerCells() }
+  return frame
+}
+
+function fullscreenFrame(a: Args): Shown uses files, shell {
+  const band = MercuryFrame.rows(a.state, a.columns, a.rows, a.isCompact)
+  const facts = useComposerState.facts(a.state)
+  const acting = Messages.actionsBar(a.state, a.columns)
+  const below = a.state.messages.expanded && !composer.covered(a.state.composer) ? useChatSearch.view(a.state, a.columns) : acting.length > 0 ? { rows: [...(facts.compact ? [] : [SwitchboardTagBar.FocusedSessionStatusRow(facts, a.columns)]), ...acting], row: -1, column: 0, overlay: [], raised: null } : composer.view(a.state.composer, facts, a.columns, a.rows)
+  const shown = CrewmateTranscript.TranscriptSwap(a.state)
+  const working: string[] = a.cockpit ? [] : Messages.working(shown, a.columns)
+  const foot = a.state.composer.permission != null ? [...below.rows, ...band, ...(a.isCompact ? [] : [SwitchboardTagBar.FocusedSessionStatusRow(facts, a.columns)])] : [...below.overlay, ...working, ...band, ...below.rows]
+  const height = max(0, a.rows - foot.length)
+  const lanesW = a.cockpit && a.plan.lanes ? a.plan.lanesW : 0
+  const vitalsW = a.cockpit && a.plan.vitals ? a.plan.vitalsW : 0
+  const centreW = a.columns - lanesW - vitalsW
+  let columns: string[][] = []
+  const modalUp = composer.covered(a.state.composer)
+  let helm: helmFocus.Published = { lanes: [], vitals: [], cockpit: a.cockpit, modalUp, vitalsAvailable: vitalsW > 0 && !modalUp }
+  if (lanesW > 0) {
+    const lanes = HelmLanesRail.drawn(a.state, lanesW, height)
+    columns.push(lanes.rows)
+    helm.lanes = lanes.published
+  }
+  const middle = centre(a, shown, centreW, height)
+  columns.push(middle.rows)
+  if (vitalsW > 0) {
+    const vitals = HelmVitalsRail.drawn(a.state, vitalsW, height)
+    columns.push(vitals.rows)
+    helm.vitals = vitals.published
+  }
+  let rows = compositor.beside(columns)
+  const open = a.state.composer.picker
+  const request = a.state.composer.popup
+  const inset = a.cockpit ? 1 : 0
+  const host: PopupGutter.PopupBounds = { left: lanesW + inset, top: inset, columns: max(0, centreW - 2 * inset), rows: max(0, height - 2 * inset) }
+  PopupGutter.within(a.columns, height)
+  let raised: PopupGutter.PopupGeometry | null = null
+  let seen: PopupGutter.PopupGeometry | null = null
+  let crewSlot: PopupGutter.PopupGeometry | null = null
+  let caret: settingsPopup.Spot | null = null
+  const doorModal = a.state.composer.modal
+  const door = doorModal != null && doorModal.kind == "workbench" && !a.isCompact ? doorModal.workbench : null
+  const box = doorModal != null && !a.isCompact && panes.boxed(doorModal) ? doorModal : null
+  if (box != null) {
+    const facts = useComposerState.facts(a.state)
+    const notice = composer.exitNotice(a.state.composer, a.state.now)
+    const slot = CrewViewSlot.crewPopupGeometry(host, a.rows, McpPopup.WIDTH)
+    const view = panes.ModalPaneBody(box, facts, slot.width, slot.rows, slot.rows, notice)
+    raised = PopupGutter.shown(view.rows, slot)
+    rows = PopupGutter.PopupGutter(rows, view.rows, slot)
+    if (view.row >= 0 && view.row < raised.rows) {
+      caret = { row: slot.top + view.row, column: slot.left + view.column }
+    }
+  } else if (door != null) {
+    const f = useComposerState.facts(a.state)
+    const slot = CrewViewSlot.crewPopupGeometry(host, a.rows, CrewViewSlot.CREW_POPUP_WIDE)
+    const drawn = PromptsPanel.PromptsPanel(door, slot.width, slot.rows, false, { level: f.motion, reducedMotion: f.motionState.reducedMotionSetting, typing: false, now: f.now })
+    raised = PopupGutter.shown(drawn, slot)
+    rows = PopupGutter.PopupGutter(rows, drawn, slot)
+  } else if (crewView.isCrewViewOpen(a.state)) {
+    const slot = CrewViewSlot.CrewViewSlot(rows, a.state, host, a.rows)
+    rows = slot.rows
+    raised = slot.popup
+    crewSlot = CrewViewSlot.crewPopupGeometry(host, a.rows, CrewViewSlot.CREW_POPUP_WIDTH)
+  } else if (a.state.composer.model) {
+    const slot = ModelPickerPopupSlot.ModelPickerPopupSlot(rows, host, a.rows, useMercuryTokens.tokens())
+    if (slot != null) {
+      rows = slot.rows
+      raised = slot.popup
+    }
+  } else if (a.state.composer.command) {
+    const slot = CommandPopupSlot.CommandPopupSlot(rows, host, a.rows, a.state.now, a.isCompact, useMercuryTokens.tokens())
+    if (slot != null) {
+      rows = slot.rows
+      raised = slot.popup
+    }
+  } else if (open != null) {
+    const popup = picker.draw(open, host.columns, host.rows, a.isCompact)
+    const placed = PopupGutter.popupGeometry(host, popup.width, popup.rows.length, null, true)
+    rows = PopupGutter.PopupGutter(rows, popup.rows, placed)
+    raised = placed
+  } else if (request != null && !request.atInput) {
+    const slot = SettingsPopupSlot.SettingsPopupSlot(rows, request, a.state, host, a.rows, a.isCompact)
+    rows = slot.rows
+    raised = slot.popup
+    seen = slot.seen
+    caret = slot.cursor
+  }
+  for (const row of foot) {
+    rows.push(row)
+  }
+  const surface = below.raised
+  if (surface != null) {
+    raised = { left: 0, top: height + below.overlay.length + working.length + band.length + surface.top, width: a.columns, rows: surface.rows }
+  }
+  const tokens = useMercuryTokens.tokens()
+  const depth = colorize.paintDepth(a.state.depth)
+  const target = recessBackdrop.recessTargetFor(tokens, depth)
+  const modal = door == null && box == null ? a.state.composer.modal : null
+  const card = request != null && request.atInput ? popupBodies.body(request, a.state, settingsPopup.cardGeometry(a.columns, a.rows)).rows : null
+  if (modal != null || card != null) {
+    const view = modal != null ? panes.ModalPaneBody(modal, useComposerState.facts(a.state), a.columns, a.rows, max(0, a.rows - 1), composer.exitNotice(a.state.composer, a.state.now)) : { rows: card ?? [], row: -1, column: 0 }
+    const laid = PopupGutter.closed([color.paint(repeat("\u{2594}", max(1, a.columns)).join(""), tokens.info), ...view.rows], a.rows)
+    const top = target == null ? (a.rows - laid.length + 1) / 2 : a.rows - laid.length
+    if (view.row >= 0 && 1 + view.row < laid.length) {
+      caret = { row: top + 1 + view.row, column: view.column }
+    }
+    rows = [...(target == null ? compositor.block([], a.columns, top) : compositor.block(rows, a.columns, top)), ...laid, ...compositor.block([], a.columns, a.rows - top - laid.length)]
+    raised = { left: 0, top, width: a.columns, rows: laid.length }
+  }
+  const row = caret != null ? caret.row : below.row < 0 || card != null ? -1 : height + below.overlay.length + working.length + band.length + below.row
+  const drawn = click.readScreen(rows)
+  const lit = click.lit(drawn.rows, drawn.zones, a.state.pointer.hover, celltint.ground(tokens.surface2))
+  const framed = raster(lit, a.columns, a.rows, row, caret != null ? caret.column : below.column, mercuryTokens.estateGroundBg(tokens, depth), depth)
+  const searched = { ...framed, rows: useChatSearch.highlighted(framed.rows, drawn.zones, a.state, pane.shifted(middle.pane, lanesW), a.columns) }
+  const backdrop = a.state.composer.surface?.kind == "rewind" ? null : seen ?? raised
+  const frame = backdrop == null || target == null ? searched : { ...searched, rows: recessBackdrop.applyRecessPass(searched.rows, a.columns, backdrop, target) }
+  return { frame, zones: drawn.zones, pane: pane.shifted(middle.pane, lanesW), popup: raised, unfit: raised != null && !PopupGutter.fits(raised), slot: crewSlot, helm }
+}

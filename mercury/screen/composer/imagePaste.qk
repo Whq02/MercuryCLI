@@ -1,0 +1,204 @@
+const PASTE_THRESHOLD = 800
+const CLIPBOARD_TIMEOUT_MS = 2000
+const HEX = "0123456789abcdef"
+
+type ImageWithDimensions = { base64: string, mediaType: string, dimensions: imageResizer.ImageDimensions | null, byteLength: int }
+
+type PathImage = { image: ImageWithDimensions, path: string }
+
+let pasteSequence = 0
+let runId = ""
+
+function clipboardPlatform(): string uses files {
+  const system = files.system()
+  return system == "macos" ? "darwin" : system == "windows" ? "win32" : "linux"
+}
+
+function tempDir(): string uses files, shell {
+  const override = flagRegistry.flagEnv("MERCURY_TMPDIR")
+  if (override != null && override != "") {
+    return override
+  }
+  if (clipboardPlatform() == "win32") {
+    const temp = shell.env("TEMP")
+    return temp == null || temp == "" ? "C:\\Temp" : temp
+  }
+  return "/tmp"
+}
+
+function joined(dir: string, name: string): string uses files {
+  return files.system() == "windows" ? `${dir}\\${name}` : `${dir}/${name}`
+}
+
+function hexOf(bytes: int[]): string {
+  let out = ""
+  for (const b of bytes) {
+    out += HEX[b >> 4]
+    out += HEX[b & 15]
+  }
+  return out
+}
+
+door function nextSequence(fresh: string): int {
+  if (runId == "") {
+    runId = fresh
+  }
+  pasteSequence += 1
+  return pasteSequence
+}
+
+door function run(): string {
+  return runId
+}
+
+function pasteArtifactDir(): string uses files, shell {
+  return joined(tempDir(), `mercury-paste-${run()}`)
+}
+
+function nextPasteArtifactPath(): string uses files, shell, random {
+  const sequence = nextSequence(hexOf(random.bytes(4)))
+  return joined(pasteArtifactDir(), `paste-${sequence}-${hexOf(random.bytes(4))}.png`)
+}
+
+function clipboard(command: string[], env?: Map<string, string>): shell.Output | null uses shell {
+  try {
+    if (env != null) return shell.run(command, { env, timeout: CLIPBOARD_TIMEOUT_MS })
+    return shell.run(command, { timeout: CLIPBOARD_TIMEOUT_MS })
+  } catch {
+    return null
+  }
+}
+
+function hasImageInClipboard(): bool uses files, shell {
+  return checkClipboardImage(clipboardPlatform())
+}
+
+function hasImageType(text: string): bool {
+  const lower = text.toLowerCase()
+  for (const kind of ["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/bmp"]) {
+    if (lower.includes(kind)) {
+      return true
+    }
+  }
+  return false
+}
+
+function checkClipboardImage(platform: string): bool uses shell {
+  if (platform == "darwin") {
+    return clipboard(["osascript", "-e", "set picture to (the clipboard as \u{ab}class PNGf\u{bb})", "-e", "return true"])?.code == 0
+  }
+  if (platform == "win32") {
+    return clipboard(["powershell", "-NoProfile", "-Command", "$img = Get-Clipboard -Format Image; if ($null -eq $img) { exit 1 }; exit 0"])?.code == 0
+  }
+  for (const command of [["xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"], ["wl-paste", "--list-types"]]) {
+    const result = clipboard(command)
+    if (result != null && result.code == 0 && hasImageType(result.stdout)) return true
+  }
+  return false
+}
+
+function saveClipboardImage(platform: string, path: string): bool uses files, shell {
+  if (platform == "darwin") {
+    const literal = path.split("\\").join("\\\\").split("\"").join("\\\"")
+    return clipboard(["osascript", "-e", `set theFile to open for access POSIX file "${literal}" with write permission`, "-e", "write (the clipboard as \u{ab}class PNGf\u{bb}) to theFile", "-e", "close access theFile"])?.code == 0
+  }
+  if (platform == "win32") {
+    let env = shell.environ()
+    env.set("MERCURY_CLIPBOARD_IMAGE", path)
+    return clipboard(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Drawing; $img = Get-Clipboard -Format Image; if ($null -eq $img) { exit 1 }; $img.Save($env:MERCURY_CLIPBOARD_IMAGE, [System.Drawing.Imaging.ImageFormat]::Png); exit 0"], env)?.code == 0
+  }
+  for (const kind of ["image/png", "image/bmp"]) {
+    for (const command of [["xclip", "-selection", "clipboard", "-t", kind, "-o"], ["wl-paste", "--type", kind]]) {
+      const result = clipboard(command)
+      if (result == null || result.code != 0 || result.stdout.length == 0) continue
+      files.write(path, result.stdout)
+      return true
+    }
+  }
+  return false
+}
+
+function readClipboardText(): string uses shell {
+  const result = clipboard(["powershell", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Console]::Out.Write((Get-Clipboard -Raw))"])
+  return result != null && result.code == 0 ? result.stdout : ""
+}
+
+function readClipboardPathText(platform: string): string | null uses shell {
+  const commands: string[][] = platform == "darwin" ? [["osascript", "-e", "POSIX path of (the clipboard as \u{ab}class furl\u{bb})"]] : platform == "win32" ? [["powershell", "-NoProfile", "-Command", "Get-Clipboard"]] : [["xclip", "-selection", "clipboard", "-t", "text/plain", "-o"], ["wl-paste"]]
+  for (const command of commands) {
+    const result = clipboard(command)
+    if (result != null && result.code == 0 && result.stdout.trim() != "") return result.stdout.trim()
+  }
+  return null
+}
+
+function normalizeBmp(raw: string): string fails imageProcessor.ProcessorFault {
+  if (raw.length >= 2 && raw.charCodeAt(0) == 0x42 && raw.charCodeAt(1) == 0x4d) {
+    return imageProcessor.encodePng(imageProcessor.decodeImage(raw), false)
+  }
+  return raw
+}
+
+function fitted(raw: string, ext: string, model: string): ImageWithDimensions uses shell fails imageResizer.ImageResizeError {
+  const options: imageResizer.ResizeOptions = { model, imagesInRequest: 0, role: "input" }
+  const resized = nativeImage.fitted(raw, ext, options)
+  const bytes = resized.buffer
+  return { base64: wirebase64.encode(bytes.bytes()), mediaType: imageResizer.detectImageFormatFromBuffer(bytes), dimensions: resized.dimensions, byteLength: bytes.length }
+}
+
+function getImageFromClipboard(model: string): ImageWithDimensions | null uses files, shell, random fails imageProcessor.ProcessorFault | imageResizer.ImageResizeError {
+  const platform = clipboardPlatform()
+  const path = nextPasteArtifactPath()
+  if (!checkClipboardImage(platform)) {
+    return null
+  }
+  try {
+    files.mkdir(tempDir())
+  } catch {
+  }
+  try {
+    files.mkdir(pasteArtifactDir())
+  } catch {
+  }
+  if (!saveClipboardImage(platform, path)) {
+    return null
+  }
+  try {
+    return imageWorker.fit(path, "png", model)
+  } finally {
+    files.remove(path) catch {}
+  }
+}
+
+function getImagePathFromClipboard(): string | null uses files, shell {
+  return readClipboardPathText(clipboardPlatform())
+}
+
+function tryReadImageFromPath(text: string, model: string): PathImage | null uses files, shell fails imageProcessor.ProcessorFault | imageResizer.ImageResizeError {
+  const windows = files.system() == "windows"
+  const path = imagePath.asImageFilePath(text, windows)
+  if (path == null) {
+    return null
+  }
+  const style: paths.Style = windows ? "windows" : "posix"
+  let source = path
+  if (!paths.isAbsolute(style, path)) {
+    source = paths.join(style, processState.getOriginalCwd(), path)
+    let present = true
+    try {
+      files.stat(source)
+    } catch {
+      present = false
+    }
+    if (!present) {
+      const clipboard = getImagePathFromClipboard()
+      if (clipboard == null || paths.basename(style, clipboard) != paths.basename(style, path)) {
+        return null
+      }
+      source = clipboard
+    }
+  }
+  const extension = paths.extname(style, path).slice(1).toLowerCase()
+  const image = imageWorker.fit(source, extension == "" ? "png" : extension, model)
+  return image == null ? null : { image, path }
+}

@@ -1,0 +1,90 @@
+let removedReadResults: Map<string, string[]> = new Map()
+
+door function freshRemovedReads(owner: string, removed: string[]): string[] {
+  const handled = removedReadResults.get(owner) ?? []
+  const fresh = removed.filter(id => !handled.includes(id))
+  removedReadResults.set(owner, [...handled, ...fresh])
+  return fresh
+}
+
+door function retainRemovedReads(owner: string, live: Set<string>) {
+  const handled = removedReadResults.get(owner)
+  if (handled == null) return
+  const kept = handled.filter(id => live.has(id))
+  if (kept.length == 0) {
+    removedReadResults.delete(owner)
+  } else {
+    removedReadResults.set(owner, kept)
+  }
+}
+
+function resultBodies(turns: dialog.Turn[]): Map<string, string> {
+  let results: Map<string, string> = new Map()
+  for (const turn of turns) {
+    if (turn.role != "user") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind == "result") {
+        results.set(part.id, part.text)
+      }
+    }
+  }
+  return results
+}
+
+function invalidateRemovedReads(owner: string, seat: string, before: dialog.Turn[], view: dialog.Turn[]) uses files, shell, random {
+  const original = resultBodies(before)
+  const surviving = resultBodies(view)
+  let removed: string[] = []
+  for (const [id, body] of original) {
+    if (surviving.get(id) != body) {
+      removed.push(id)
+    }
+  }
+  const fresh = freshRemovedReads(owner, removed)
+  const cwd = filesCwd.getCwd(seat)
+  const paths = foldAttachments.collectPreservedReadPaths(before, fresh, cwd)
+  if (paths.length == 0) {
+    return
+  }
+  let latest: Map<string, string> = new Map()
+  for (const turn of before) {
+    if (turn.role != "assistant") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind != "call" || part.name != namesRead.READ_TOOL_NAME || !original.has(part.id)) {
+        continue
+      }
+      const filePath = wirecore.text(wirecore.parse(part.text), "file_path")
+      if (filePath != "") {
+        latest.set(filesPath.expandPath(filePath, cwd), part.id)
+      }
+    }
+  }
+  const kept = [...latest.values()].filter(id => !removed.includes(id))
+  const retainedLatest = foldAttachments.collectPreservedReadPaths(view, kept, cwd)
+  for (const path of paths) {
+    if (!retainedLatest.includes(path)) {
+      fileStateCache.delete(seat, path)
+    }
+    seenLines.dropSeenLines(seat, path)
+  }
+  seenLines.rebuildSeenLinesFromTranscript(seat, view, removed)
+}
+
+function plannedHistory(seat: string, history: dialog.Turn[], offered: string[], model: string, pruning: bool): dialog.Turn[] uses files, shell, random, clock, screen {
+  const afterRewinds = checkpointRewind.projectRewoundWindows(history)
+  const owner = resolveOwner.processOwnerForLane(seat)
+  const staged = contextSelection.runSelectionStage(afterRewinds, contextSelection.resolveSelectionPolicy(null), contextSelection.candidateIndexFor(owner), contextSelection.resolveSelectionBudget(null).budget)
+  if (pruning) {
+    contextSelection.keepCandidateIndex(owner, staged.index)
+  }
+  const unbounded = tools.records(offered).filter(t => t.maxResultSizeChars == toolResultStorage.UNBOUNDED).map(t => t.name)
+  const applied = toolResultStorage.budgetApplied(seat, staged.view, pruning, [...pruneProtections.PROTECTED_TOOL_NAMES, ...unbounded], model)
+  if (afterRewinds.length < history.length || applied.replaced > 0 || applied.standing > 0) {
+    invalidateRemovedReads(owner, seat, history, applied.view)
+  }
+  return applied.view
+}

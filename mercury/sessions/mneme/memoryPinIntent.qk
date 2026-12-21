@@ -1,0 +1,232 @@
+type Sentence = { start: int, end: int, text: string }
+
+type Witness = { directive: string, sentence: Sentence }
+
+type Span = { start: int, end: int }
+
+const MEMORY_ASK_SCAN = regex.compile("\\b(?:((?:do\\s*n['’]?t|do\\s+not|never|cannot|can['’]?t|can\\s+never|no\\s+need\\s+to|stop)\\s+(?:remember(?:ed|ing|s)?|memori[sz](?:e|ed|es|ing)|sav(?:e|ed|es|ing)|stor(?:e|ed|es|ing)|not(?:e|ed|es|ing)|log(?:ged|ging|s)?|keep(?:ing|s)?|retain(?:ed|ing|s)?|record(?:ed|ing|s)?|pin(?:ned|ning|s)?)|(?:do|did|can|could|would)\\s+you\\s+(?:still\\s+|even\\s+)?remember)|(remember(?:ed|ing|s)?|memori[sz](?:e|ed|es|ing)|(?:do\\s*n['’]?t|do\\s+not|never|please\\s+do\\s+not)\\s+forget|from\\s+now\\s+on|standing\\s+rule|make\\s+(?:this|that|it)\\s+a\\s+rule|(?:keep|bear)\\s+(?:(?:this|that|it|these)\\s+)?in\\s+mind|keep\\s+(?:this|that|it|these)|keep\\s+(?:a\\s+)?(?:note|track)\\s+of|pin\\s+(?:this|that|it|these)|retain\\s+(?:this|that|it|these)|(?:use|call)\\s+(?:the\\s+)?retain(?:\\s+tool)?|note(?=\\s*:)|note\\s+to\\s+self|note\\s+(?:this|that|it|these|down)|(?:make|take|keep)\\s+a\\s+note|(?:write|jot)\\s+(?:(?:this|that|it|these)\\s+)?down|(?:save|add|store|put|record|log|keep)\\s+(?:(?:this|that|it|these)\\s+)?(?:facts?\\s+)?(?:to|in|into)\\s+(?:your\\s+|the\\s+)?memory|(?:save|store|record)\\s+(?:this|that|these)\\s+facts?|log\\s+(?:this|that|it)|remind\\s+me|next\\s+time|for\\s+(?:future|later)\\s+(?:sessions?|reference|runs?)|(?:that|this|it)\\s+replaces\\s+the\\s+(?:old|earlier|previous)\\s+(?:rule|one)|instead\\s+of\\s+the\\s+(?:old|earlier|previous)\\s+(?:rule|one)|(?:update|change|fix|correct)\\s+(?:the|that|this|my|your)\\s+(?:memory|note|fact|record|rule)|merke?\\s+dir|n['’]oublie\\s+pas|souviens[-\\s]toi|recuerda|no\\s+(?:lo\\s+|te\\s+)?olvides|ricorda(?:ti)?|non\\s+dimenticare|lembre(?:-se)?)|(no\\s+wait|never\\s*mind|scratch\\s+that|forget\\s+(?:this|that|it|these|what\\s+i\\s+(?:just\\s+)?said)|ignore\\s+what\\s+i\\s+(?:just\\s+)?said))\\b", "i")
+const FILLER = regex.compile("^(?:(?:ok(?:ay)?|also|and|so|oh|right|cool|yes|yeah|btw|well|then)[\\s,.:!-]+)*", "i")
+const NEGATED = regex.compile("^(?:please\\s+|pls\\s+)?(?:do\\s+not|don['’]t|never|no\\s+need\\s+to|stop)\\s+(?:remember|pin|save|keep|make|retain)\\b", "i")
+const DIRECTIVE_HEAD = regex.compile("^(?:please\\s+|pls\\s+)?(?:remember(?:\\s+(?:this|that|these))?\\b|from\\s+now\\s+on\\b|always\\b|never\\b|(?:i|we)\\s+(?:like|prefer|want)\\b|(?:standing\\s+)?rule\\b|every\\s+(?:time|release|session|chat)\\b)", "i")
+const REQUEST_FORM = regex.compile("\\b(?:please\\s+|pls\\s+)?(?:(?:make|keep|save|pin)\\s+(?:this|it|that|these)\\s+(?:as\\s+)?(?:a\\s+)?(?:standing\\s+)?(?:rules?|preferences?)\\b|pin\\s+(?:this|it|that|these)\\b|remember\\s+(?:this|that|these)\\s+as\\s+(?:a\\s+)?(?:standing\\s+)?(?:rule|preference)\\b|from\\s+now\\s+on\\b|standing\\s+rule\\b)", "i")
+const RULE_WORDS = regex.compile("\\b(?:standing rules?|rules?|preferences?|from now on|always|never|every (?:time|release|session|chat)|(?:i|we) (?:like|prefer|want)|pin (?:this|it|that|these))\\b", "i")
+const SECOND_HAND = regex.compile("\\b(?:example|quote|quoted|document|draft|says|said|wrote|not\\s+(?:a\\s+)?rule)\\b", "i")
+const SUFFIX = regex.compile("^[\\s.!;,—-]*(?:please\\s+|pls\\s+)?(?:remember\\s+(?:this|that)|pin\\s+(?:this|it|that)|(?:make|keep|save|pin)\\s+(?:this|it|that)\\s+(?:as\\s+)?(?:a\\s+)?(?:standing\\s+)?(?:rule|preference))\\s*[.!]?\\s*$", "i")
+const ACCEPTANCE = regex.compile("^[\\s\"']*(?:(?:ok(?:ay)?|yes|yeah|yep|sure|please|pls)[\\s,.!]*)*(?:pin\\s+(?:it|that|this)|(?:make|keep|save)\\s+(?:it|that|this)\\s+(?:as\\s+)?(?:a\\s+)?(?:standing\\s+)?(?:rule|preference)|remember\\s+(?:it|that|this))(?:\\s+(?:as\\s+)?(?:a\\s+)?(?:standing\\s+)?(?:rule|preference))?[\\s.!]*$", "i")
+const SENTENCE = regex.compile("[^.!?;\\n]+(?:[.!?;]+|\\n|$)", "")
+const FENCE = regex.compile("```|~~~", "")
+const TAG = regex.compile("</?[a-z][^>]*>", "i")
+const QUOTED_LINE = regex.compile("^\\s*>", "")
+const QUOTE_BEFORE = regex.compile("[\"'“‘`]\\s*$", "")
+const LIST_COLON = regex.compile(":\\s*$", "")
+const BLANK_LINE = regex.compile("\\n\\s*\\n", "")
+const MEMORY_ASK_CLIP = 120
+const RETAIN_ROAD = "say \"remember: \u{2026}\" (or \"note this down: \u{2026}\", \"save to memory: \u{2026}\") for a memory."
+const CORRECT_ROAD = "say \"remember: \u{2026} instead of \u{2026}\" or correct it in /memory."
+const CREWMATE_RETAIN_REFUSAL = "Retain is refused: a crewmate never writes memory \u{2014} put the finding in your report; the lead decides what is remembered"
+const CREWMATE_CORRECT_REFUSAL = "Correct is refused: a crewmate never writes memory \u{2014} put the finding in your report; the lead decides what is remembered"
+
+function humanText(turn: dialog.Turn): string | null {
+  if (turn.role != "user" || turn.parts.some(part => part.kind == "result")) {
+    return null
+  }
+  let texts: string[] = []
+  for (const part of turn.parts) {
+    if (part.kind == "text" && part.meta != true) {
+      texts.push(part.text)
+    }
+  }
+  return texts.length == 0 ? null : texts.join("\n")
+}
+
+function latestPinIntent(history: dialog.Turn[], crewmate: bool): memoryApplicability.PinIntent | null {
+  if (crewmate) {
+    return null
+  }
+  let latest: memoryApplicability.PinIntent | null = null
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const text = humanText(history[i])
+    if (text == null) {
+      continue
+    }
+    if (latest == null) {
+      latest = { messageId: `turn:${i}`, text }
+      continue
+    }
+    latest.earlier = text
+    break
+  }
+  return latest
+}
+
+function asksForMemory(text: string): bool {
+  let asked = -1
+  let withdrawn = -1
+  for (const m of regex.all(MEMORY_ASK_SCAN, text)) {
+    if (regex.group(m, text, 2) != null) {
+      asked = m.start
+    } else if (regex.group(m, text, 3) != null) {
+      withdrawn = m.start
+    }
+  }
+  return asked >= 0 && withdrawn < asked
+}
+
+function quotedAsk(text: string): string {
+  const line = text.split("\n").join(" ").split("\t").join(" ").split(" ").filter(word => word != "").join(" ").trim()
+  return line.length > MEMORY_ASK_CLIP ? `${line.slice(0, MEMORY_ASK_CLIP - 1)}\u{2026}` : line
+}
+
+function retainAskRefusal(latest: string | null): string {
+  return latest == null ? `Retain is refused: no typed message of yours precedes this call, so nothing asks to remember anything; ${RETAIN_ROAD}` : `Retain is refused: your latest message \u{2014} "${quotedAsk(latest)}" \u{2014} does not ask to remember anything; ${RETAIN_ROAD}`
+}
+
+function correctAskRefusalText(latest: string | null): string {
+  return latest == null ? `Correct is refused: no typed message of yours precedes this call, so nothing asks to change a memory; ${CORRECT_ROAD}` : `Correct is refused: your latest message \u{2014} "${quotedAsk(latest)}" \u{2014} does not ask to change a memory; ${CORRECT_ROAD}`
+}
+
+function memoryAskRefusal(history: dialog.Turn[], crewmate: bool): string | null {
+  if (crewmate) {
+    return CREWMATE_RETAIN_REFUSAL
+  }
+  const latest = latestPinIntent(history, false)
+  if (latest != null && asksForMemory(latest.text)) {
+    return null
+  }
+  return retainAskRefusal(latest == null ? null : latest.text)
+}
+
+function correctAskRefusal(history: dialog.Turn[], crewmate: bool): string | null {
+  if (crewmate) {
+    return CREWMATE_CORRECT_REFUSAL
+  }
+  const latest = latestPinIntent(history, false)
+  if (latest != null && asksForMemory(latest.text)) {
+    return null
+  }
+  return correctAskRefusalText(latest == null ? null : latest.text)
+}
+
+function sentences(text: string): Sentence[] {
+  let out: Sentence[] = []
+  for (const m of regex.all(SENTENCE, text)) {
+    const raw = text.slice(m.start, m.end)
+    const lead = raw.length - raw.trimStart().length
+    const body = raw.trim()
+    if (body != "") {
+      out.push({ start: m.start + lead, end: m.start + lead + body.length, text: body })
+    }
+  }
+  return out
+}
+
+function headOf(re: regex.Regex, text: string): string | null {
+  const m = regex.find(re, text, 0)
+  return m == null ? null : text.slice(m.start, m.end)
+}
+
+function unfilled(sentence: string): string {
+  const filler = regex.find(FILLER, sentence, 0)
+  return filler == null ? sentence : sentence.slice(filler.end)
+}
+
+function directiveOf(sentence: string): string | null {
+  const head = unfilled(sentence)
+  if (regex.test(NEGATED, head)) {
+    return null
+  }
+  const leading = headOf(DIRECTIVE_HEAD, head)
+  return leading != null ? leading : headOf(REQUEST_FORM, head)
+}
+
+function normalise(text: string): string {
+  let out = text.trim()
+  while (out.endsWith(".") || out.endsWith("!")) {
+    out = out.slice(0, out.length - 1)
+  }
+  return out.toLowerCase()
+}
+
+function spanIn(text: string, content: string): Span | null {
+  const wanted = normalise(content)
+  if (wanted == "") {
+    return null
+  }
+  const start = text.toLowerCase().indexOf(wanted)
+  if (start < 0) {
+    return null
+  }
+  const end = start + wanted.length
+  const before = text.slice(0, start)
+  if (regex.all(FENCE, before).length % 2 == 1 || regex.test(TAG, before)) {
+    return null
+  }
+  if (regex.test(QUOTED_LINE, text.slice(text.lastIndexOf("\n", start) + 1)) || regex.test(QUOTE_BEFORE, before)) {
+    return null
+  }
+  const rows = sentences(text)
+  const holder = rows.find(row => row.start <= start && start < row.end)
+  if (holder == null) {
+    return null
+  }
+  let witness: Witness | null = null
+  let list: Witness | null = null
+  for (const row of rows) {
+    if (row.start > start) {
+      break
+    }
+    const directive = directiveOf(row.text)
+    if (directive == null && regex.test(NEGATED, unfilled(row.text))) {
+      list = null
+    }
+    if (directive != null) {
+      list = regex.test(LIST_COLON, row.text) ? { directive, sentence: row } : null
+    }
+    if (row.start != holder.start) {
+      continue
+    }
+    const listed = list
+    if (directive != null) {
+      witness = { directive, sentence: row }
+    } else if (listed != null && !regex.test(BLANK_LINE, text.slice(listed.sentence.end, row.start))) {
+      witness = listed
+    } else if (regex.test(SUFFIX, text.slice(end))) {
+      witness = { directive: "", sentence: row }
+    }
+  }
+  if (witness == null) {
+    return null
+  }
+  const lead = text.slice(witness.sentence.start, start)
+  if (regex.test(SECOND_HAND, lead)) {
+    return null
+  }
+  if (!regex.test(RULE_WORDS, `${witness.sentence.text} ${holder.text} ${witness.directive == "" ? text.slice(end) : ""}`)) {
+    return null
+  }
+  return { start, end }
+}
+
+function pinIntentSpan(intent: memoryApplicability.PinIntent | null, content: string): Span | null {
+  if (intent == null || intent.messageId == "" || content.trim() == "") {
+    return null
+  }
+  const own = spanIn(intent.text, content)
+  if (own != null) {
+    return own
+  }
+  const earlier = intent.earlier
+  if (earlier == null || !regex.test(ACCEPTANCE, intent.text)) {
+    return null
+  }
+  const stated = spanIn(earlier, content)
+  if (stated != null) {
+    return stated
+  }
+  const wanted = normalise(content)
+  const start = earlier.toLowerCase().indexOf(wanted)
+  if (start < 0 || !regex.test(RULE_WORDS, earlier)) {
+    return null
+  }
+  return { start, end: start + wanted.length }
+}

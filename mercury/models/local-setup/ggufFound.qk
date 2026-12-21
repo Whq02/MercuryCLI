@@ -1,0 +1,117 @@
+type FoundGguf = { recipe: recipes.HostRecipe, directory: string }
+
+const GGUF_FOUND_WORDS = "read as it is: nothing names its hashes"
+const GGUF_FILE = regex.compile("\\.gguf$", "i")
+const FIRST_SHARD = regex.compile("-00001-of-\\d{5}\\.gguf$", "i")
+const TRAILING_MARKS = regex.compile("[-_.]+$", "")
+
+function sizeOf(path: string): int | null uses files {
+  const stat = files.lstat(path) catch {
+    return null
+  }
+  return stat.kind == "file" ? stat.size : null
+}
+
+function walk(directory: string, dir: string, left: int, mut out: hfRecipes.HfFile[]) uses files, shell {
+  const entries = files.list(dir) catch {
+    return
+  }
+  for (const entry of entries) {
+    if (entry.name.startsWith(".")) {
+      continue
+    }
+    const path = paths.join(filesPath.style(), dir, entry.name)
+    if (entry.kind == "folder" && left > 0) {
+      walk(directory, path, left - 1, out)
+    } else if (entry.kind == "file" && regex.test(GGUF_FILE, entry.name)) {
+      const size = sizeOf(path)
+      if (size != null) {
+        out.push({ path: relativePosix(directory, path), size })
+      }
+    }
+  }
+}
+
+function relativePosix(directory: string, path: string): string uses files, shell {
+  const style = filesPath.style()
+  return paths.relative(style, directory, path).split(style == "windows" ? "\\" : "/").join("/")
+}
+
+function filesUnder(directory: string, depth: int): hfRecipes.HfFile[] uses files, shell {
+  let found: hfRecipes.HfFile[] = []
+  walk(directory, directory, depth, found)
+  return found
+}
+
+function childFolders(folder: string): string[] uses files, shell {
+  const entries = files.list(folder) catch {
+    return []
+  }
+  return entries.filter(entry => entry.kind == "folder" && !entry.name.startsWith(".")).map(entry => paths.join(filesPath.style(), folder, entry.name)).sorted((a, b) => a < b ? -1 : a > b ? 1 : 0)
+}
+
+function foundRecipe(directory: string, quant: string, listed: hfRecipes.HfFile[], projector: hfRecipes.HfFile | null): recipes.HostRecipe uses files, shell {
+  const template = recipes.HOST_RECIPES.find(recipe => recipe.engine == "llamacpp")
+  const sorted = listed.sorted((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+  const first = sorted[0].path
+  const bytes = ggufModels.filesBytes(projector == null ? sorted : [...sorted, projector])
+  const source = hostPaths.pathToFileURL(paths.join(filesPath.style(), directory, first))
+  const name = regex.replace(GGUF_FILE, regex.replace(FIRST_SHARD, paths.basename("posix", first), ""), "")
+  const label = name.toUpperCase().endsWith(quant) ? regex.replace(TRAILING_MARKS, name.slice(0, name.length - quant.length), "") : name
+  let recipe: recipes.HostRecipe = {
+    image: template?.image ?? "", cuda: template?.cuda ?? "", engine: "llamacpp", gpu: "local", count: 1, vramGb: bytes / 1000000000, diskGb: Math.max(1, bytes / 1000000000),
+    id: `found-${hash.sha256Hex(`${directory}\n${first}`).slice(0, 20)}`, label: `${label}${itemGap.GAP}${quant}`, model: paths.basename(filesPath.style(), directory), weightFile: first, include: first, weightsGb: ggufModels.gbOf(bytes),
+    source, verification: GGUF_FOUND_WORDS, verified: { by: "documented", source }, flags: []
+  }
+  const install = template?.install
+  if (install != null) {
+    recipe.install = install
+  }
+  if (projector != null) {
+    recipe.mmproj = projector.path
+  }
+  return recipe
+}
+
+function foundGgufs(folder: string): FoundGguf[] uses files, shell {
+  let known: string[] = []
+  for (const recipe of hostBank.bankedHostRecipes(folder)) {
+    const weight = recipe.weightFile
+    if (weight != null) {
+      known.push(`${hostBank.bankModelPath(folder, recipe)}\n${weight}`)
+    }
+  }
+  let found: FoundGguf[] = []
+  for (const directory of childFolders(folder)) {
+    const listed = filesUnder(directory, 2)
+    const projectors = listed.filter(file => regex.test(ggufModels.GGUF_PROJECTOR, file.path))
+    for (const group of hfRecipes.ggufQuantGroups(listed, true)) {
+      const recipe = foundRecipe(directory, group.quant, group.files, projectors.length == 1 ? projectors[0] : null)
+      if (known.includes(`${directory}\n${recipe.weightFile ?? ""}`) || copyeditTable.isCopyeditModel(recipe.model.replace("--", "/"))) {
+        continue
+      }
+      found.push({ recipe, directory })
+    }
+  }
+  return found
+}
+
+function nativePath(path: string): string uses files {
+  return files.system() == "windows" ? path.split("/").join("\\") : path
+}
+
+function ggufOnDisk(recipe: recipes.HostRecipe, folder: string): string | null uses files, shell {
+  const listed = recipe.weightManifest?.files ?? []
+  if (listed.length == 0) {
+    return null
+  }
+  return childFolders(folder).find(directory => listed.every(file => sizeOf(paths.join(filesPath.style(), directory, nativePath(file.path))) == file.size))
+}
+
+function adoptGgufOnDisk(recipe: recipes.HostRecipe, folder: string, directory: string, progress: hostBank.BankProgress, stopped: () => bool): hostBank.BankReceipt uses files, shell, clock, random fails hostStore.HostFailed {
+  const registry = hostBank.readBankRegistry()
+  let models = registry.models
+  models.set(hostVolumes.volumeModel(recipe), { path: directory, bytes: 0, recipeRow: json.parse(json.stringify(recipe)) })
+  hostBank.writeBankRegistry({ ...registry, models })
+  return hostBank.sealBank(recipe, folder, progress, stopped)
+}

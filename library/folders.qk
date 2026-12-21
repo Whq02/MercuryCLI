@@ -1,0 +1,46 @@
+function make(path: string) uses files fails NotFound | Denied {
+  if (folder(path)) {
+    return
+  }
+  let end = path.length - 1
+  while (end > 0 && path[end] != "/" && path[end] != "\\") {
+    end -= 1
+  }
+  if (end > 0) {
+    make(path.slice(0, end))
+  }
+  try {
+    files.mkdir(path)
+  } catch (e: NotFound | Denied) {
+    if (!folder(path)) {
+      fail e
+    }
+  }
+}
+
+function remove(path: string) uses files fails Denied {
+  try {
+    if (files.lstat(path).kind == "folder") {
+      for (const entry of files.list(path)) {
+        remove(`${path}/${entry.name}`)
+      }
+    }
+    files.remove(path)
+  } catch (e: NotFound) {
+  }
+}
+
+function exists(path: string): bool uses files {
+  files.stat(path) catch {
+    return false
+  }
+  return true
+}
+
+function folder(path: string): bool uses files {
+  try {
+    return files.stat(path).kind == "folder"
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}

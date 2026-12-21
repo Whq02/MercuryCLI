@@ -1,0 +1,204 @@
+const ACTIVITY_FEED_CAP = 500
+
+type ActivityClass = "message" | "file-change" | "command" | "check" | "tool" | "plan" | "question" | "work-item" | "session-lifecycle" | "artifact" | "handoff" | "unknown"
+
+type ActivityPhase = "queued" | "running" | "waiting" | "succeeded" | "failed" | "cancelled"
+
+type AgentActivityV1 = {
+  activityId: string,
+  agentId: string,
+  sessionId: string,
+  conversationId?: string,
+  class: ActivityClass,
+  verb: string,
+  objectLabel: string,
+  phase: ActivityPhase,
+  outcomeLabel?: string,
+  startedAt: int,
+  updatedAt: int,
+  labelExtends?: bool,
+  rawRefs: string[],
+  evidenceRefs: string[]
+}
+
+type ActivityInput = { event: seatBridge.SeatEvent, agentId: string, sessionId: string, adapterKind: string, conversationId?: string }
+
+type ActivityClassifier = { name: string, precedence: int, matches: ((input: ActivityInput) => bool), lift: ((input: ActivityInput) => AgentActivityV1) }
+
+type ActivityFeedState = { rows: Map<string, AgentActivityV1>, order: string[] }
+
+type Mapped = { cls: ActivityClass, verb: string }
+
+let liveRows: Map<string, AgentActivityV1> = new Map()
+let liveOrder: string[] = []
+let feedVersion = 0
+
+function updateOf(input: ActivityInput): json.Value {
+  return wirecore.at(input.event.payload, "update")
+}
+
+function toolCallIdOf(payload: json.Value): string | null {
+  if (payload == null || payload.kind != "map") {
+    return null
+  }
+  const update = wirecore.at(payload, "update") ?? payload
+  const id = wirecore.at(update, "toolCallId")
+  return id != null && id.kind == "string" ? id.string : null
+}
+
+function activityIdOf(input: ActivityInput): string {
+  const scope = `${input.adapterKind}:${input.sessionId}`
+  if (wirecore.text(updateOf(input), "sessionUpdate") == "agent_message_chunk") {
+    return `${scope}:msg-stream`
+  }
+  const toolCallId = toolCallIdOf(input.event.payload)
+  if (toolCallId != null && toolCallId != "") {
+    return `${scope}:tool:${toolCallId}`
+  }
+  return `${scope}:evt:${input.event.sourceEventId}`
+}
+
+function base(input: ActivityInput, cls: ActivityClass, verb: string, objectLabel: string, phase: ActivityPhase): AgentActivityV1 {
+  let row: AgentActivityV1 = { activityId: activityIdOf(input), agentId: input.agentId, sessionId: input.sessionId, class: cls, verb, objectLabel, phase, startedAt: input.event.atMs, updatedAt: input.event.atMs, rawRefs: [`seat-event:${input.adapterKind}:${input.event.sourceEventId}`], evidenceRefs: [] }
+  const conversationId = input.conversationId
+  if (conversationId != null) {
+    row.conversationId = conversationId
+  }
+  return row
+}
+
+function acpToolCall(input: ActivityInput): json.Value {
+  const update = updateOf(input)
+  const kind = wirecore.text(update, "sessionUpdate")
+  return kind == "tool_call" || kind == "tool_call_update" ? update : null
+}
+
+function acpKind(kind: string): Mapped {
+  switch (kind) {
+    case "read":
+      return { cls: "tool", verb: "read" }
+    case "edit":
+      return { cls: "file-change", verb: "edited" }
+    case "delete":
+      return { cls: "file-change", verb: "deleted" }
+    case "move":
+      return { cls: "file-change", verb: "moved" }
+    case "execute":
+      return { cls: "command", verb: "ran" }
+    case "search":
+      return { cls: "tool", verb: "searched" }
+    case "fetch":
+      return { cls: "tool", verb: "fetched" }
+    case "think":
+      return { cls: "tool", verb: "thought about" }
+  }
+  return { cls: "tool", verb: "used" }
+}
+
+function words(value: json.Value, key: string, absent: string): string {
+  const found = wirecore.at(value, key)
+  if (found == null) {
+    return absent
+  }
+  return found.kind == "string" ? found.string : json.stringify(found)
+}
+
+function liftToolCall(input: ActivityInput): AgentActivityV1 {
+  const call = acpToolCall(input)
+  const mapped = acpKind(words(call, "kind", ""))
+  const status = words(call, "status", "in_progress")
+  let row = base(input, mapped.cls, mapped.verb, words(call, "title", "a tool call").slice(0, 60), status == "completed" ? "succeeded" : status == "failed" ? "failed" : status == "pending" ? "queued" : "running")
+  if (status == "completed" || status == "failed") {
+    row.outcomeLabel = status
+  }
+  return row
+}
+
+function liftMessageChunk(input: ActivityInput): AgentActivityV1 {
+  const said = wirecore.text(wirecore.at(updateOf(input), "content"), "text").slice(0, 60)
+  return { ...base(input, "message", "said", said == "" ? "a message" : said, "succeeded"), labelExtends: true }
+}
+
+function liftReview(input: ActivityInput): AgentActivityV1 {
+  const status = words(input.event.payload, "status", "draft")
+  const phase: ActivityPhase = status == "ready-for-review" ? "waiting" : status == "accepted" || status == "reviewed" ? "succeeded" : status == "revision-requested" ? "running" : "queued"
+  return { ...base(input, "artifact", status == "ready-for-review" ? "published" : "settled", words(input.event.payload, "title", "a review artifact").slice(0, 60), phase), outcomeLabel: status }
+}
+
+function classifiers(): ActivityClassifier[] {
+  return [
+    { name: "acp-tool-call", precedence: 120, matches: input => acpToolCall(input) != null, lift: liftToolCall },
+    { name: "acp-plan", precedence: 130, matches: input => wirecore.text(updateOf(input), "sessionUpdate") == "plan", lift: input => base(input, "plan", "updated", "the plan", "running") },
+    { name: "acp-message-chunk", precedence: 320, matches: input => wirecore.text(updateOf(input), "sessionUpdate") == "agent_message_chunk", lift: liftMessageChunk },
+    { name: "mercury-review-artifact", precedence: 330, matches: input => input.event.kind == "mercury.review", lift: liftReview },
+    { name: "board-control", precedence: 331, matches: input => input.event.kind == boardControl.BOARD_CONTROL_EVENT_KIND, lift: boardControl.boardControlActivity }
+  ]
+}
+
+function classifyActivity(input: ActivityInput): AgentActivityV1 {
+  for (const c of classifiers()) {
+    if (c.matches(input)) {
+      return c.lift(input)
+    }
+  }
+  return { ...base(input, "unknown", "emitted", input.event.kind, "succeeded"), outcomeLabel: "unclassified \u{2014} raw event behind disclosure" }
+}
+
+function terminal(phase: ActivityPhase): bool {
+  return phase == "succeeded" || phase == "failed" || phase == "cancelled"
+}
+
+door function folded(row: AgentActivityV1) {
+  const existing = liveRows.get(row.activityId)
+  feedVersion += 1
+  if (existing != null) {
+    let next: AgentActivityV1 = { ...existing, phase: row.phase, updatedAt: row.updatedAt, rawRefs: existing.rawRefs.concat(row.rawRefs.filter(ref => !existing.rawRefs.includes(ref))), evidenceRefs: existing.evidenceRefs.concat(row.evidenceRefs.filter(ref => !existing.evidenceRefs.includes(ref))) }
+    if (existing.labelExtends == true && row.labelExtends == true) {
+      next.objectLabel = `${existing.objectLabel}${row.objectLabel}`.slice(0, 60)
+    }
+    const outcome = row.outcomeLabel
+    if (outcome != null) {
+      next.outcomeLabel = outcome
+    }
+    liveRows.set(row.activityId, next)
+    return
+  }
+  liveRows.set(row.activityId, row)
+  liveOrder.push(row.activityId)
+  if (liveOrder.length > ACTIVITY_FEED_CAP) {
+    const dropIx = liveOrder.findIndex(id => terminal(liveRows.get(id)?.phase ?? "succeeded"))
+    if (dropIx >= 0) {
+      liveRows.delete(liveOrder[dropIx])
+      liveOrder = liveOrder.slice(0, dropIx).concat(liveOrder.slice(dropIx + 1))
+    }
+  }
+}
+
+door function cachedActivityFeed(): ActivityFeedState {
+  return { rows: liveRows, order: liveOrder }
+}
+
+door function activityFeedVersion(): int {
+  return feedVersion
+}
+
+function activityRows(state: ActivityFeedState): AgentActivityV1[] {
+  let out: AgentActivityV1[] = []
+  for (const id of state.order) {
+    const row = state.rows.get(id)
+    if (row != null) {
+      out.push(row)
+    }
+  }
+  return out
+}
+
+function ingestActivity(input: ActivityInput): AgentActivityV1[] {
+  const row = classifyActivity(input)
+  folded(row)
+  return [row]
+}
+
+function activityLineOf(row: AgentActivityV1, agentLabel: string | null): string {
+  return `${agentLabel == null || agentLabel == "" ? "" : `${agentLabel}${itemGap.GAP}`}${row.verb} \u{2192} ${row.objectLabel} \u{2192} ${row.outcomeLabel ?? row.phase}`
+}

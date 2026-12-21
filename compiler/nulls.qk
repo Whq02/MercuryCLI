@@ -1,0 +1,195 @@
+const SPAN = 2147483648
+const MASKS = 2147483648
+
+function tested(t: schema.Tree, mut s: schema.Scope, subject: int) {
+  if (key(t, s, subject) == -1) {
+    return
+  }
+  let step = subject
+  while (member(t, step)) {
+    const path = key(t, s, step)
+    narrow(t, s, path, declared(t, step))
+    step = t.nodes[step].kids[0]
+  }
+  const decl = key(t, s, step)
+  narrow(t, s, decl, t.nodes[decl].ty)
+}
+
+function matched(t: schema.Tree, mut s: schema.Scope, subject: int) {
+  if (key(t, s, subject) == -1) {
+    return
+  }
+  let step = subject
+  while (member(t, step)) {
+    const path = key(t, s, step)
+    if (!s.narrow.has(path)) {
+      narrow(t, s, path, declared(t, step))
+    }
+    step = t.nodes[step].kids[0]
+  }
+  const decl = key(t, s, step)
+  if (!s.narrow.has(decl)) {
+    narrow(t, s, decl, t.nodes[decl].ty)
+  }
+}
+
+function known(t: schema.Tree, s: schema.Scope, id: int, ty: int): int {
+  if (t.forms[ty] != typekey.OPTIONAL || !paths(s)) {
+    return ty
+  }
+  const narrowed = s.narrow.get(key(t, s, id))
+  return narrowed == null ? ty : narrowed
+}
+
+function read(mut t: schema.Tree, s: schema.Scope, id: int, ty: int): int {
+  const narrowed = known(t, s, id, ty)
+  if (narrowed != ty) {
+    ast.convert(t, id, typekey.scalar(narrowed) ? builtin.UNBOX : 0)
+  }
+  return narrowed
+}
+
+function declared(t: schema.Tree, id: int): int {
+  const ref = t.nodes[id].ref
+  if (ref < 0 || t.nodes[id].tag != tag.NAME && t.nodes[ref].tag != tag.FIELD) {
+    return 0
+  }
+  const ty = t.nodes[ref].ty
+  return t.nodes[id].target == records.LIFTED ? t.nulls[ty] : ty
+}
+
+function lends(t: schema.Tree, s: schema.Scope, arg: int, given: int, wanted: int): bool {
+  const narrowed = s.narrow.get(t.nodes[arg].tag == tag.NAME ? t.nodes[arg].ref : key(t, s, arg))
+  return given == t.nulls[wanted] && !typekey.scalar(wanted) && narrowed != null && narrowed == wanted
+}
+
+function assigned(t: schema.Tree, mut s: schema.Scope, destination: int, ty: int, present: bool) {
+  loosen(t, s, destination)
+  if (present && t.forms[ty] == typekey.OPTIONAL) {
+    const path = key(t, s, destination)
+    if (path < -1) {
+      s.narrow.set(path, typekey.base(t, ty))
+    }
+  }
+}
+
+function forget(mut s: schema.Scope, decl: int) {
+  if (s.narrow.size == 0) {
+    return
+  }
+  s.narrow.delete(decl)
+  for (const each of s.narrow.keys()) {
+    if (each < -1 && (-1 - each) % SPAN == decl) {
+      s.narrow.delete(each)
+    }
+  }
+}
+
+function loosen(t: schema.Tree, mut s: schema.Scope, destination: int) {
+  let step = destination
+  while (member(t, step)) {
+    step = t.nodes[step].kids[0]
+  }
+  const decl = t.nodes[step].tag == tag.NAME ? scopes.local(t, s, ast.key(t, step)) : -1
+  if (decl < 0) {
+    return
+  }
+  if (step == destination) {
+    forget(s, decl)
+    return
+  }
+  for (const each of s.narrow.keys()) {
+    const node = (-1 - each) / SPAN - 1
+    if (each < -SPAN && (-1 - each) % SPAN == decl && under(t, node >= MASKS ? node - MASKS : node, destination)) {
+      s.narrow.delete(each)
+    }
+  }
+}
+
+function key(t: schema.Tree, s: schema.Scope, id: int): int {
+  let step = id
+  while (member(t, step)) {
+    const field = t.nodes[step].ref
+    if (field < 0 || t.nodes[field].tag != tag.FIELD) {
+      return -1
+    }
+    step = t.nodes[step].kids[0]
+  }
+  const decl = t.nodes[step].tag == tag.NAME ? scopes.local(t, s, ast.key(t, step)) : -1
+  if (decl < 0) {
+    return -1
+  }
+  return step == id ? decl : path(decl, first(t, s.fn, id))
+}
+
+function path(decl: int, node: int): int {
+  return -1 - decl - SPAN * (node + 1)
+}
+
+function arms(key: int): bool {
+  return key < -SPAN && ((-1 - key) / SPAN - 1 == (-1 - key) % SPAN || (-1 - key) / SPAN > MASKS)
+}
+
+function masked(path: int): int {
+  return path - SPAN * MASKS
+}
+
+function masking(s: schema.Scope): bool {
+  for (const each of s.narrow.keys()) {
+    if (each < -SPAN && (-1 - each) / SPAN > MASKS) {
+      return true
+    }
+  }
+  return false
+}
+
+function first(t: schema.Tree, node: int, id: int): int {
+  let best = node < id && member(t, node) && spelled(t, node, id) ? node : id
+  for (const kid of t.nodes[node].kids) {
+    if (kid >= 0) {
+      const found = first(t, kid, id)
+      best = found < best ? found : best
+    }
+  }
+  return best
+}
+
+function under(t: schema.Tree, path: int, prefix: int): bool {
+  let step = path
+  while (member(t, step) && !spelled(t, step, prefix)) {
+    step = t.nodes[step].kids[0]
+  }
+  return spelled(t, step, prefix)
+}
+
+function spelled(t: schema.Tree, one: int, other: int): bool {
+  let left = one
+  let right = other
+  while (member(t, left) && member(t, right)) {
+    if (t.nodes[left].text != t.nodes[right].text) {
+      return false
+    }
+    left = t.nodes[left].kids[0]
+    right = t.nodes[right].kids[0]
+  }
+  return t.nodes[left].tag == tag.NAME && t.nodes[right].tag == tag.NAME && t.nodes[left].text == t.nodes[right].text
+}
+
+function paths(s: schema.Scope): bool {
+  for (const each of s.narrow.keys()) {
+    if (each < -SPAN) {
+      return true
+    }
+  }
+  return false
+}
+
+function narrow(t: schema.Tree, mut s: schema.Scope, path: int, ty: int) {
+  if (t.forms[ty] == typekey.OPTIONAL) {
+    s.narrow.set(path, typekey.base(t, ty))
+  }
+}
+
+function member(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.MEMBER || t.nodes[id].tag == tag.OPTIONAL_MEMBER
+}

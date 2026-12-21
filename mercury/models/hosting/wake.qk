@@ -1,0 +1,91 @@
+const ASK_EVERY_MS = 5000
+const ASK_FOR_MS = 15000
+const MARGIN_MS = 60000
+
+type SleepingRental = { label: string, idleMs: int, recipe: recipes.HostRecipe }
+
+type HostWait = { kind: "first-byte", cold: bool, promptTokens: int, model: string, budgetMs: int, sinceMs: int, attempt: int, phase: "loading" }
+
+type HostWaking = { wait: HostWait, lateWords: string }
+
+function sleepingRental(hostPodId: string | null): SleepingRental | null uses files, shell, clock, random, screen {
+  if (hostPodId == null || hostPodId == "") {
+    return null
+  }
+  const record: hostStore.HostRecord | null = hostStore.readHostRecord(hostPodId) catch {
+    null
+  }
+  if (record == null) {
+    return null
+  }
+  const vendor = record.vendor
+  const info = vendor == null ? null : hostVendor.vendorInfo(vendor)
+  const minutes = info?.sleepsAfterMinutes
+  if (info == null || minutes == null) {
+    return null
+  }
+  const recipe = recipesFile.hostRecipeOfRecord(record.recipe, record.recipeRow)
+  return recipe == null ? null : { label: info.label, idleMs: minutes * 60000, recipe }
+}
+
+function sleepingHostReading(endpoint: compatEndpoints.CompatEndpoint): compatProbe.Reading | null uses files, shell, clock, random, screen {
+  const rental = sleepingRental(endpoint.hostPodId)
+  return rental == null ? null : { models: [rental.recipe.model], contextWindows: new Map(), efforts: new Map(), capabilities: new Map() }
+}
+
+function answerOf(endpoint: compatEndpoints.CompatEndpoint, key: string | null): int | null uses network {
+  let headers: Map<string, string> = new Map()
+  const own = endpoint.headers
+  if (own != null) {
+    for (const name of own.keys()) {
+      headers.set(name, own.get(name) ?? "")
+    }
+  }
+  headers.set("user-agent", requestHeaders.getUserAgent("cli"))
+  if (key != null && key != "") {
+    headers.set("authorization", `Bearer ${key}`)
+  }
+  const answer = fetchDeadline.fetchWithProviderDeadline(endpoint.label, ASK_FOR_MS, "GET", `${endpoint.baseUrl}/models`, headers, "")
+  return answer.status == 0 ? null : answer.status
+}
+
+function lastTurnAt(endpoint: compatEndpoints.CompatEndpoint): int | null uses files, shell {
+  return compatPrefixCache.compatEndpointLastTurnAt(endpoint.baseUrl)
+}
+
+function hostWaking(endpoint: compatEndpoints.CompatEndpoint, key: string | null): HostWaking | null uses files, shell, network, clock, random, screen {
+  const rental = sleepingRental(endpoint.hostPodId)
+  if (rental == null) {
+    return null
+  }
+  const last = lastTurnAt(endpoint)
+  if (last != null && clock.now() - last < rental.idleMs - MARGIN_MS) {
+    return null
+  }
+  if (answerOf(endpoint, key) != 503) {
+    return null
+  }
+  const recipe = rental.recipe
+  const budgetMs = hostCosts.hostSetupTimeout(recipe)
+  const size = recipe.weightsGb > 0.0 ? ` (${Math.round(recipe.weightsGb)} GB)` : ""
+  const minutes: float = budgetMs
+  return {
+    wait: { kind: "first-byte", cold: false, promptTokens: 0, model: `${recipe.model}${size}${itemGap.GAP}waking on ${rental.label}${itemGap.GAP}billed from now`, budgetMs, sinceMs: clock.now(), attempt: 1, phase: "loading" },
+    lateWords: `${recipe.model} on ${rental.label} did not answer within ${Math.round(minutes / 60000.0)} min of waking, so the turn was not sent. It may still be starting, and it bills while it does${itemGap.GAP}/llmhost shows its state and Logs, and Terminate ends it.`
+  }
+}
+
+function hostAwake(endpoint: compatEndpoints.CompatEndpoint, key: string | null, waking: HostWaking, stopped: () => bool uses screen): bool uses network, clock, screen {
+  const until = waking.wait.sinceMs + waking.wait.budgetMs
+  while (!stopped()) {
+    const answer = answerOf(endpoint, key)
+    if (answer != null && answer != 503) {
+      return true
+    }
+    if (clock.now() + ASK_EVERY_MS > until) {
+      return false
+    }
+    clock.sleep(ASK_EVERY_MS)
+  }
+  return false
+}

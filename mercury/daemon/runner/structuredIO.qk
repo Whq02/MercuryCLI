@@ -1,0 +1,245 @@
+const INPUT_REFUSED_CODE = "input_refused"
+
+function reader(p: int): int uses files, shell, screen, network, clock, random, secrets {
+  let desync = 0
+  while (desync == 0 || screen.ready()) {
+    const line = screen.readLine()
+    if (line == null) break
+    const calls = peer.feed(p, `${line}\n`)
+    if (desync == 0) {
+      peer.deliver(p, calls)
+      desync = peer.takeDesync(p)
+    } else {
+      for (const call of calls) peer.runDispatch(p, call)
+    }
+  }
+  if (desync > 0) {
+    screen.error(`mercury runner: ${desync} consecutive unreadable lines on stdin — the stream is out of step`)
+    runnerPorts.endWith(1, shell.here())
+    return 1
+  }
+  peer.deliver(p, peer.finish(p, "input ended"))
+  runnerPorts.closeInput()
+  if (watchBuildBehind.concourseWorker()) {
+    interruptArm.haltHostedCrew()
+    runnerPorts.interrupt(hostCut.hostCutWords(true))
+    runnerPorts.endWith(0, shell.here())
+  }
+  return 0
+}
+
+let plain = false
+let format: "rows" | "json" | "text" = "rows"
+let lastOutcome: json.Value | null = null
+
+door function plainRows(): bool {
+  return plain
+}
+
+function promptSchemaRefusal(row: json.Value): string {
+  if (wirecore.text(row, "type") != "prompt") return ""
+  const schema = wirecore.at(row, "schema")
+  if (schema == null) return ""
+  const compiled = jsonSchemaEngine.compileJsonSchema(schema)
+  if (compiled.ok) return ""
+  const id = wirecore.text(row, "id")
+  return `the prompt row${id == "" ? "" : " " + id} carries a schema that is not a JSON schema — ${compiled.error}`
+}
+
+function schemaFlagRefusal(text: string): string {
+  const parsed = json.parse(text) catch (e) {
+    return `--schema is not JSON \u{2014} ${e}`
+  }
+  if (parsed == null || parsed.kind != "map") return "--schema must be a JSON object: the JSON schema the answer has to satisfy"
+  const compiled = jsonSchemaEngine.compileJsonSchema(parsed)
+  return compiled.ok ? "" : `--schema is not a JSON schema \u{2014} ${compiled.error}`
+}
+
+function inputRefusal(row: json.Value): string {
+  const type = wirecore.text(row, "type")
+  if (type == "") {
+    return "input refused: a row needs a type (prompt, shell or note)"
+  }
+  if (type != "prompt" && type != "shell" && type != "note" && type != "outside-report") {
+    return `input refused: unknown row type '${type}' (prompt, shell or note)`
+  }
+  const content = wirecore.at(row, "content")
+  if (type == "prompt" && (content == null || (content.kind != "string" && content.kind != "list"))) {
+    return "input refused: the prompt row is malformed \u{2014} content: Invalid input"
+  }
+  if (type == "prompt" && inputDoor.contentText(inputDoor.contentParts(content)).trim() == "") {
+    return "input refused: a prompt row with no content"
+  }
+  const schemaIssue = promptSchemaRefusal(row)
+  if (schemaIssue != "") return `input refused: ${schemaIssue}`
+  if (type == "shell" && wirecore.text(row, "command").trim() == "") {
+    return "input refused: a shell row with no command"
+  }
+  if (type == "note" && (wirecore.text(row, "to") == "" || wirecore.text(row, "content") == "")) {
+    return "input refused: a note row with no agent or no content"
+  }
+  return ""
+}
+
+function rowReader(): int uses files, shell, screen, network, clock, random, secrets {
+  while (true) {
+    const line = screen.readLine()
+    if (line == null) {
+      runnerPorts.closeInput()
+      return 0
+    }
+    if (line.trim() == "") {
+      continue
+    }
+    const row = json.parse(line) catch (e: json.BadJson) {
+      screen.error(`Error parsing stdin line: ${line}`)
+      runnerPorts.endWith(1, shell.here())
+      return 1
+    }
+    const refusal = inputRefusal(row)
+    if (refusal != "") {
+      runnerRows.noticed("error", refusal, INPUT_REFUSED_CODE, clock.now())
+      continue
+    }
+    inputDoor.acceptInputRow(row) catch (e: wireErrors.RpcError) {
+      debugLog.logForDebugging(`input refused: ${e.message}`, "debug")
+    }
+  }
+  return 0
+}
+
+function printLines(lines: string[]) uses screen {
+  if (lines.length > 0) {
+    screen.print(lines.length == 1 ? lines[0] : lines.join("\n"))
+  }
+}
+
+function flush(p: int) uses screen, clock {
+  if (plainRows()) {
+    runnerRows.takeFactsMoved()
+    runnerRows.takeApplied()
+    const rows = runnerRows.take()
+    if (!kept(rows)) {
+      printLines(rows.map(row => ndjsonSafeStringify.ndjsonSafeStringify(row)))
+    }
+    return
+  }
+  for (const row of runnerRows.take()) {
+    peer.notify(p, "row", row)
+  }
+  if (runnerRows.takeFactsMoved()) {
+    peer.notify(p, "session/facts_moved", { kind: "map", map: new Map() })
+  }
+  for (const params of runnerRows.takeApplied()) {
+    peer.notify(p, "session/applied", params)
+  }
+  printLines(peer.takeOut(p))
+}
+
+let writerTicket = 0
+
+door function wakeWriter() {
+  if (writerTicket != 0) {
+    jobs.wake(writerTicket)
+    writerTicket = 0
+  }
+}
+
+door function waitForOutput(p: int): int {
+  if (runnerRows.hasRows() || !plain && peer.hasOutput(p)) {
+    return 0
+  }
+  writerTicket = jobs.signal()
+  return writerTicket
+}
+
+function writer(p: int): int uses files, shell, screen, network, clock, random, secrets {
+  while (true) {
+    flush(p)
+    const ticket = waitForOutput(p)
+    if (ticket != 0) {
+      let wait = min(hostAskLiveness.remainingMs(), watchMission.remainingMs())
+      const deadline = idleRefresh.toolDeadline()
+      if (deadline != 0) {
+        const now = clock.now()
+        if (deadline <= now) idleRefresh.idle(now, false, true)
+        else wait = min(wait, deadline - now)
+      }
+      clock.wait(ticket, wait)
+    }
+  }
+  return 0
+}
+
+door function open(p: int): int uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn reader(p))
+  return jobs.kept(spawn writer(p))
+}
+
+door function kept(rows: json.Value[]): bool {
+  if (format == "rows") {
+    return false
+  }
+  for (const row of rows) {
+    if (wirecore.text(row, "type") == "outcome") {
+      lastOutcome = row
+    }
+  }
+  return true
+}
+
+door function outcome(): json.Value | null {
+  return lastOutcome
+}
+
+function endedSentence(last: json.Value, status: string): string {
+  const message = wirecore.text(wirecore.at(last, "error"), "message")
+  const limits = budgetGuard.runLimits()
+  const turns = limits.maxTurns
+  const budget = limits.maxBudgetUsd
+  const span = limits.maxTimeMs
+  return match (status) {
+    "refused" => message != "" ? message : "The request was refused",
+    "failed" => message != "" ? message : "The turn failed",
+    "blocked" => message != "" ? message : "Blocked on the operator",
+    "interrupted" => "Interrupted",
+    "turn_limit" => turns == null ? "Reached the maximum number of turns (configured limit)" : budgetGuard.turnLimitSentence(turns),
+    "budget_limit" => budget == null ? "Reached the maximum budget of $the configured amount" : budgetGuard.budgetLimitSentence(budget),
+    "time_limit" => span == null ? "Reached the maximum run time (the configured limit)" : budgetGuard.timeLimitSentence(span),
+    "schema_unmet" => "Valid structured output was not produced within the retry limit",
+    "loop_stopped" => message != "" ? message : "The loop guard ended the turn: a cycle of tool calls repeated with identical arguments and results",
+    _ => message != "" ? message : "The turn failed"
+  }
+}
+
+function writeText(last: json.Value, status: string) uses screen {
+  const answer = wirecore.text(last, "answer")
+  if (status == "completed") {
+    screen.write(`${caretEscape.caretEscape(answer)}${answer.endsWith("\n") ? "" : "\n"}`)
+    return
+  }
+  if ((status == "blocked" || status == "turn_limit") && answer != "") {
+    screen.write(`${caretEscape.caretEscape(answer)}${answer.endsWith("\n") ? "" : "\n"}`)
+  }
+  screen.error(endedSentence(last, status))
+}
+
+door function writeDocument(status: int): int uses screen, clock, random {
+  const last = outcome() ?? runnerRows.noOutcome(clock.now())
+  const ended = wirecore.text(last, "status")
+  if (format == "text") {
+    writeText(last, ended)
+  } else {
+    screen.print(ndjsonSafeStringify.ndjsonSafeStringify(last))
+  }
+  return status != 0 ? status : ended == "completed" ? 0 : 1
+}
+
+door function openRows(p: int, input: bool, written: "rows" | "json" | "text"): int uses files, shell, screen, network, clock, random, secrets {
+  plain = true
+  format = written
+  if (input) {
+    jobs.kept(spawn rowReader())
+  }
+  return jobs.kept(spawn writer(p))
+}

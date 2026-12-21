@@ -1,0 +1,81 @@
+const MAX_PASSES = 10
+
+const PROPERTY_CLASS_STRIP = regex.compile("[\\p{Cf}\\p{Co}\\p{Cn}]", "u")
+
+const EXPLICIT_RANGE_STRIP = regex.compile("[\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF\\uE000-\\uF8FF]", "u")
+
+failure DidNotConverge { begins: string }
+
+function partiallySanitizeUnicode(prompt: string): string fails DidNotConverge {
+  let current = prompt
+  for (let pass = 0; pass < MAX_PASSES; pass += 1) {
+    const cleaned = regex.replace(EXPLICIT_RANGE_STRIP, regex.replace(PROPERTY_CLASS_STRIP, unicodeNormalize.normalize(current, "NFKC"), ""), "")
+    if (cleaned == current) {
+      return current
+    }
+    current = cleaned
+  }
+  fail DidNotConverge { begins: prompt.slice(0, 100) }
+}
+
+function recursivelySanitizeUnicode(value: json.Value): json.Value fails DidNotConverge {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "string") {
+    return { kind: "string", string: partiallySanitizeUnicode(value.string) }
+  }
+  if (value.kind == "list") {
+    let items: json.Value[] = []
+    for (const item of value.list) {
+      items.push(recursivelySanitizeUnicode(item))
+    }
+    return { kind: "list", list: items }
+  }
+  if (value.kind == "map") {
+    let map: Map<string, json.Value> = new Map()
+    for (const key of value.map.keys()) {
+      map.set(partiallySanitizeUnicode(key), recursivelySanitizeUnicode(value.map.get(key)))
+    }
+    return { kind: "map", map }
+  }
+  return value
+}
+
+function hexWord(code: int): string {
+  const digits = "0123456789ABCDEF"
+  let out = ""
+  let value = code
+  while (value > 0) {
+    out = digits[value % 16] + out
+    value = value / 16
+  }
+  while (out.length < 4) {
+    out = `0${out}`
+  }
+  return out
+}
+
+function firstCodeIn(command: string, ranges: int[]): int {
+  for (const ch of command) {
+    const code = ch.codePointAt(0)
+    for (let i = 0; i + 1 < ranges.length; i += 2) {
+      if (code >= ranges[i] && code <= ranges[i + 1]) {
+        return code
+      }
+    }
+  }
+  return -1
+}
+
+function hiddenCommandCharacterReason(command: string, includeCodePoint: bool): string | null {
+  const checks: string[] = ["Contains control characters", "Contains invisible Unicode whitespace characters", "Contains invisible Unicode direction or zero-width characters"]
+  const classes: int[][] = [[0, 8, 11, 31, 127, 159], [160, 160, 5760, 5760, 8192, 8203, 8232, 8233, 8239, 8239, 8287, 8287, 12288, 12288, 65279, 65279], [8204, 8207, 8234, 8238, 8288, 8297]]
+  for (let index = 0; index < checks.length; index += 1) {
+    const code = firstCodeIn(command, classes[index])
+    if (code >= 0) {
+      return includeCodePoint ? `${checks[index]} (U+${hexWord(code)})` : checks[index]
+    }
+  }
+  return null
+}

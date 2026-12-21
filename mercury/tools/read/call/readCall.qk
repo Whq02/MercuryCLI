@@ -1,0 +1,419 @@
+type Answer = { text: string, modelText?: string | dialog.Lent, images: dialog.Picture[] }
+
+const PROFILE_NAME = regex.compile("\\.(?:cpuprofile|sample\\.txt)$", "i")
+
+function field(args: Map<string, json.Value>, name: string): json.Value {
+  return args.get(name) ?? null
+}
+
+function flag(args: Map<string, json.Value>, name: string): bool {
+  const v = field(args, name)
+  return v != null && ((v.kind == "bool" && v.bool) || (v.kind == "string" && v.string == "true"))
+}
+
+function whole(args: Map<string, json.Value>, name: string): int | null {
+  const v = field(args, name)
+  if (v == null) {
+    return null
+  }
+  if (v.kind == "int") {
+    return v.int
+  }
+  return v.kind == "string" ? int(v.string.trim()) : null
+}
+
+function strings(args: Map<string, json.Value>, name: string): string[] {
+  const v = field(args, name)
+  let out: string[] = []
+  if (v != null && v.kind == "list") {
+    for (const item of v.list) {
+      if (item != null && item.kind == "string") {
+        out.push(item.string)
+      }
+    }
+  }
+  return out
+}
+
+function ints(args: Map<string, json.Value>, name: string): int[] {
+  const v = field(args, name)
+  let out: int[] = []
+  if (v != null && v.kind == "list") {
+    for (const item of v.list) {
+      if (item != null && item.kind == "int") {
+        out.push(item.int)
+      } else if (item != null && item.kind == "string") {
+        out.push(int(item.string.trim()) ?? 0)
+      }
+    }
+  }
+  return out
+}
+
+function input(given: json.Value): readSchema.Input {
+  const args = given != null && given.kind == "map" ? given.map : new Map()
+  const path = field(args, "file_path")
+  const pages = field(args, "pages")
+  const scale = field(args, "scale")
+  let scaled: float | null = null
+  if (scale != null && scale.kind == "int") {
+    scaled = scale.int
+  } else if (scale != null && scale.kind == "decimal") {
+    scaled = float(scale.literal)
+  } else if (scale != null && scale.kind == "string") {
+    scaled = float(scale.string)
+  }
+  return { file_path: path != null && path.kind == "string" ? path.string : "", ocr: flag(args, "ocr"), lossless: flag(args, "lossless"), offset: whole(args, "offset"), limit: whole(args, "limit"), ranges: strings(args, "ranges"), pages: pages != null && pages.kind == "string" ? pages.string : "", scale: scaled, crop: ints(args, "crop"), outline: flag(args, "outline"), line_anchors: flag(args, "line_anchors") }
+}
+
+function rendered(file: string, content: string, numLines: int, modelContent?: string): readSchema.Output {
+  return { type: "text", file: readSchema.textFile(file, content, numLines, 1, numLines), shown: { ...readSchema.plain(), modelContent } }
+}
+
+function settle(lane: readSchema.Output, history: dialog.Turn[], model: string, parent: string): readSchema.Output uses files, shell {
+  if (lane.type != "text" || lane.file.content == "") {
+    return lane
+  }
+  let file = lane.file
+  file.reminder = readReminder.takeReminder(history, parent) ? readReminder.cyberRiskReminderFor(model) : ""
+  return { type: "text", file, shown: lane.shown }
+}
+
+function unchanged(entry: fileStateCache.FileState | null, given: readSchema.Input, fullFilePath: string): bool uses files {
+  if (entry == null || entry.offset == null || entry.isPartialView || given.ranges.length > 0 || given.line_anchors || given.lossless || given.outline) {
+    return false
+  }
+  const offset = given.offset
+  if ((offset != null && offset < 0) || entry.offset != (offset ?? 0) || entry.limit != given.limit) {
+    return false
+  }
+  try {
+    return files.stat(fullFilePath).modified / 1000000 == entry.timestamp
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function validated(given: json.Value, seat: string): string uses files, shell {
+  const answer = checkedInput(given, seat)
+  return typeof answer == "string" ? answer : answer.today
+}
+
+function checkedInput(given: json.Value, seat: string): tool.Validation uses files, shell {
+  try {
+    readValidate.validateReadInput(input(given), filesCwd.getCwd(seat))
+  } catch (e: readValidate.Refusal) {
+    return e.modelMessage == null ? e.message : { today: e.message, text: e.modelMessage }
+  }
+  return ""
+}
+
+function readCall(given: json.Value, seat: string, model: string, history: dialog.Turn[], use?: tool.Use, origin: "tool" | "mention" = "tool"): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+  const cwd = filesCwd.getCwd(seat)
+  const id = use?.id
+  let room: fileReadLimits.Reservation = { id }
+  let request = input(given)
+  request.calledByProgram = use?.program != null
+  let query = readQueryTarget.parseReadQueryTarget(request.file_path, cwd)
+  if (query != null && query.parameters.get("view") == "raw") {
+    request = { ...request, file_path: query.source, offset: request.offset ?? 1 }
+    query = null
+  }
+  const automaticProfile = query == null && readTarget.classifyReadTarget(request.file_path) == "file" && regex.test(PROFILE_NAME, request.file_path) && request.offset == null && request.limit == null && request.ranges.length == 0 && !request.outline
+  let summaryFoundNone = false
+  if (query != null || automaticProfile) {
+    let parameters: Map<string, string> = new Map()
+    parameters.set("view", "profile")
+    const granted = fileReadLimits.reserve(seat, room)
+    const asked: readJson.Request = { target: query ?? { source: request.file_path, suffix: "#read?view=profile", parameters }, input: request, seat, model, cwd, limits: granted, use }
+    let answered: readJson.ReadQueryResult | null = null
+    try {
+      answered = query != null ? readQuery.readQuery(asked) : readProfiles.readProfiles(asked, true)
+    } catch (e: readJson.QueryFailed) {
+      fail textLane.Failed { message: e.message, modelMessage: e.modelMessage }
+    }
+    if (answered == null) {
+      summaryFoundNone = true
+    } else if (answered.readSource) {
+      request = { ...request, file_path: asked.target.source }
+    } else {
+      return settle({ ...rendered(request.file_path, answered.content, answered.numLines), shown: { ...readSchema.plain(), preRendered: answered.content, modelRendered: answered.modelContent } }, history, model, request.calledByProgram == true && id != null ? id : readReminder.roundOf(seat, history))
+    }
+  }
+  if (target.isRemotePath(request.file_path)) {
+    const lane = remoteRead.read(request, seat, model, room, remoteRead.remoteAsk(given, use)) catch (e: textLane.Failed) {
+      fail queryHinted(e, request.file_path)
+    }
+    return settle(lane, history, model, request.calledByProgram == true && id != null ? id : readReminder.roundOf(seat, history))
+  }
+  if (origin == "mention" && imagePath.isImageFilePath(request.file_path, files.system() == "windows")) {
+    const available = fileReadLimits.reserve(seat, room)
+    const caps = imageResizer.resolveCaps({ model, imagesInRequest: 0, role: "input" })
+    room.granted = { ...available, maxTokens: (imageResizer.base64LengthOf(caps.rawBytes) + 7) / 8 }
+  }
+  const out = readFile(request, cwd, seat, model, history, room)
+  if (summaryFoundNone && out.type == "text") {
+    return { type: "text", file: out.file, shown: { ...out.shown, withoutProfileHint: true } }
+  }
+  return out
+}
+
+function readFile(given: readSchema.Input, cwd: string, seat: string, model: string, history: dialog.Turn[], mut room: fileReadLimits.Reservation): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+  const id = room.id
+  let request = given
+  if (readTarget.readTargetsEnabled()) {
+    const kind = readTarget.classifyReadTarget(request.file_path)
+    if (kind == "resource") {
+      const target = resourceTarget.renderResourceTarget(request.file_path.trim(), { owner: seat == "" ? "main" : seat, cwd, engineModel: model, seat })
+      return settle(rendered(request.file_path, target.content, target.numLines), history, model, request.calledByProgram == true && id != null ? id : readReminder.roundOf(seat, history))
+    }
+    if (kind == "url") {
+      const target = readTarget.renderUrlDelegation(request.file_path)
+      return settle(rendered(request.file_path, target.content, target.numLines, target.modelContent), history, model, request.calledByProgram == true && id != null ? id : readReminder.roundOf(seat, history))
+    }
+  }
+  const rawExpanded = filesPath.expandPath(request.file_path, cwd)
+  const split = readCallTarget.splitPathRangeSelector(request.file_path, rawExpanded, cwd)
+  const richTarget = sqliteTargetPreview.parseRichFormatTarget(split.rawPath)
+  const effectiveRawPath = richTarget != null ? richTarget.containerPath : split.rawPath
+  const fullFilePath = richTarget != null ? filesPath.expandPath(richTarget.containerPath, cwd) : split.expandedPath
+  if (split.ranges.length > 0 && request.ranges.length == 0) {
+    request = { ...request, file_path: effectiveRawPath, ranges: split.ranges }
+  }
+  const ext = readCallTarget.extensionOf(effectiveRawPath)
+  if (readTarget.readTargetsEnabled() && readTarget.isDirectoryTarget(fullFilePath)) {
+    ignoredParameterNotes(seat, request, ext, false)
+    const target = readTarget.renderDirectoryTarget(fullFilePath)
+    return settle(rendered(request.file_path, target.content, target.numLines, target.modelContent), history, model, request.calledByProgram == true && id != null ? id : readReminder.roundOf(seat, history))
+  }
+  try {
+    const stats = files.stat(fullFilePath)
+    if (stats.kind != "file" && stats.kind != "folder") {
+      fail textLane.Failed { message: regularFile.notAFileRefusal(split.rawPath, regularFile.notAFileKind(stats)) }
+    }
+  } catch (e: files.Denied) {
+    if (e.code == "ELOOP" || e.code == "ENAMETOOLONG") {
+      fail textLane.Failed { message: deniedWords(e) }
+    }
+  } catch (e: files.NotFound) {
+  }
+  const entry = fileStateCache.shown(seat, fullFilePath)
+  if (request.calledByProgram != true && !ideToolBridge.ideReadTextAvailable() && unchanged(entry, request, fullFilePath)) {
+    const anchor = entry != null && entry.offset == 0 && entry.limit == null ? snapshotAnchor.mintFileAnchor(entry.content) : ""
+    return { type: "file_unchanged", filePath: fullFilePath, anchor }
+  }
+  let parsedRanges: readCallTarget.ParsedLineRange[] = []
+  if (request.ranges.length > 0) {
+    const parsed = readCallTarget.parseLineRangesList(request.ranges)
+    if (parsed.invalid != "") {
+      fail textLane.Failed { message: parsed.tooMany ? readResultText.tooManyRanges(readSchema.MAX_RANGES_PER_READ) : readResultText.invalidLineRange(parsed.invalid), modelMessage: parsed.tooMany ? readResultText.tooManyRanges(readSchema.MAX_RANGES_PER_READ, true) : readResultText.invalidLineRange(parsed.invalid, true) }
+    }
+    parsedRanges = parsed.ranges
+  }
+  try {
+    return settle(dispatch(fullFilePath, split.rawPath, request, parsedRanges, ext, seat, room, model, richTarget), history, model, request.calledByProgram == true && id != null ? id : readReminder.roundOf(seat, history))
+  } catch (e: files.NotFound) {
+    let alternate = readCallTarget.resolveCanonicalNearMissPath(fullFilePath)
+    if (alternate == "") {
+      alternate = readCallTarget.alternateScreenshotPath(fullFilePath)
+    }
+    if (alternate != "") {
+      try {
+        let lane = dispatch(alternate, split.rawPath, request, parsedRanges, ext, seat, room, model, richTarget)
+        if (alternate != fullFilePath && lane.type == "text") {
+          lane = { type: "text", file: lane.file, shown: { ...lane.shown, resolvedName: paths.basename(filesPath.style(), alternate) } }
+        }
+        return settle(lane, history, model, request.calledByProgram == true && id != null ? id : readReminder.roundOf(seat, history))
+      } catch (again: files.NotFound) {
+      }
+    }
+    const missing = readCallTarget.missingFile(fullFilePath, cwd)
+    fail textLane.Failed { message: missing.today, modelMessage: missing.text }
+  } catch (e: files.Denied) {
+    fail textLane.Failed { message: deniedWords(e) }
+  } catch (e: textLane.Failed) {
+    fail queryHinted(e, fullFilePath)
+  }
+}
+
+function denialReason(code: string): string {
+  switch (code) {
+    case "EACCES": return "permission denied"
+    case "EPERM": return "operation not permitted"
+    case "ELOOP": return "too many symbolic links encountered"
+    case "ENAMETOOLONG": return "name too long"
+    case "EIO": return "i/o error"
+    case "EBUSY": return "resource busy or locked"
+    case "EMFILE": return "too many open files"
+    case "ENFILE": return "file table overflow"
+    case "EISDIR": return "illegal operation on a directory"
+    case "EINVAL": return "invalid argument"
+    case "ETXTBSY": return "text file is busy"
+    case "EFBIG": return "file too large"
+    case "EAGAIN": return "resource temporarily unavailable"
+    case "ENOMEM": return "not enough memory"
+    case "ENXIO": return "no such device or address"
+    case "ENODEV": return "no such device"
+    case "EOVERFLOW": return "value too large for defined data type"
+  }
+  return "unknown error"
+}
+
+function deniedWords(e: files.Denied): string {
+  return `${e.code}: ${denialReason(e.code)}, open '${e.path}'`
+}
+
+function queryHinted(e: textLane.Failed, path: string): textLane.Failed {
+  if (e.oversize != true || !readQueryTarget.jsonQueryName(path)) {
+    return e
+  }
+  const model = e.modelMessage
+  return { message: `${e.message}\n${readQueryTarget.jsonQueryDiscovery(path)}`, modelMessage: model == null ? null : `${model}\n${readQueryTarget.jsonQueryDiscovery(path, true)}`, oversize: true }
+}
+
+function ignoredParameterNotes(seat: string, request: readSchema.Input, ext: string, image: bool) {
+  const kind = ext == "" ? "a file with no extension" : `.${ext}`
+  let notes: toolExecution.Supplement[] = []
+  if (readSchema.selectedCrop(request.crop).length > 0 && !image) {
+    notes.push({ kind: "note", words: { today: readResultText.cropIgnored(kind), text: readResultText.cropIgnored(kind, true) } })
+  }
+  if (readSchema.selectedPages(request.pages) != "" && ext != "pdf") {
+    notes.push({ kind: "note", words: { today: readResultText.pagesIgnored(kind), text: readResultText.pagesIgnored(kind, true) } })
+  }
+  if (notes.length > 0) {
+    toolExecution.newMessages(seat, notes)
+  }
+}
+
+function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, mut room: fileReadLimits.Reservation, model: string, richTarget: sqliteTargetPreview.ParsedRichTarget | null, key?: string): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+  files.stat(resolvedPath)
+  const keyPath = key ?? resolvedPath
+  const image = readCallTarget.IMAGE_EXTENSIONS.includes(ext) || (ext == "" && readCallTarget.hasImageSignature(resolvedPath))
+  ignoredParameterNotes(seat, request, ext, image)
+  if (ext == "ipynb") {
+    return readNotebook.readNotebookLane(resolvedPath, keyPath, request, seat, room)
+  }
+  const declared = fileReadLimits.reserve(seat, room)
+  const media = fileTranscript.mediaFileFormat(resolvedPath)
+  if (media != null) {
+    const text = fileTranscript.extractMediaTranscript(resolvedPath, media, () => crew.halted(seat)) catch (e: fileTranscript.MediaTranscriptFailed) {
+      fail textLane.Failed { message: e.message }
+    }
+    return richFormatLane.readRichFormatLane(resolvedPath, "", request, parsedRanges, seat, declared, { text, ownBytes: false, identity: null })
+  }
+  if (ext != "" && binaryExtensions.hasBinaryExtension(richTarget != null ? richTarget.containerPath : rawPath) && ext != "pdf" && !image && sqliteTargetPreview.parseRichFormatTarget(rawPath) == null) {
+    fail textLane.Failed { message: readResultText.binaryRefusal(ext), modelMessage: readResultText.binaryRefusal(ext, true) }
+  }
+  if (image) {
+    if (request.ocr || !factsCapabilities.modelReceivesImageBlocks(model)) {
+      const crop = readSchema.selectedCrop(request.crop)
+      let bytes = files.read(resolvedPath)
+      if (crop.length > 0) {
+        bytes = readImage.cropImageBuffer(bytes, crop, resolvedPath, request.scale ?? 1.0).buffer
+      }
+      const recognised = ocr.recogniseImage(bytes)
+      if (!recognised.ok) {
+        fail textLane.Failed { message: recognised.message, modelMessage: recognised.modelMessage }
+      }
+      return richFormatLane.readRichFormatLane(resolvedPath, "", request, parsedRanges, seat, declared, { text: ocr.renderOcr(recognised), ownBytes: false, identity: null })
+    }
+    return readImage.readImageLane(resolvedPath, keyPath, request, seat, declared, model)
+  }
+  if (ext == "pdf") {
+    return pdfLane.readPdfLane(resolvedPath, keyPath, request, parsedRanges, seat, declared, model)
+  }
+  if (richTarget != null) {
+    const lane = richFormatLane.readRichFormatLane(resolvedPath, richTarget.subtarget, request, parsedRanges, seat, declared, richFormatLane.renderTarget(resolvedPath, richTarget, request, parsedRanges, declared, seat))
+    return richTarget.subtarget != "" && lane.type == "text" ? { type: "text", file: lane.file, shown: { ...lane.shown, withoutProfileHint: true } } : lane
+  }
+  if (parsedRanges.length > 0) {
+    return multiRangeLane.readMultiRangeTextLane(resolvedPath, resolvedPath, request, parsedRanges, ext, seat, declared)
+  }
+  return textLane.readTextLane(resolvedPath, resolvedPath, request, ext, seat, declared)
+}
+
+function answer(data: readSchema.Output): Answer {
+  switch (data.type) {
+    case "image":
+      return { text: data.caption, modelText: data.modelCaption, images: [{ media: data.media, data: data.base64 }] }
+    case "notebook": {
+      const blocks = notebook.mapNotebookCells(data.cells)
+      return { text: blocks.text, images: blocks.images }
+    }
+    case "pdf": {
+      const size = textFormat.formatFileSize(data.originalSize)
+      return { text: readResultText.pdfInlineAnswer(data.filePath, size), modelText: readResultText.pdfInlineAnswer(data.filePath, size, true), images: [] }
+    }
+    case "parts": {
+      const size = textFormat.formatFileSize(data.originalSize)
+      return { text: readResultText.pdfPagesAnswer(data.count, data.filePath, size), modelText: readResultText.pdfPagesAnswer(data.count, data.filePath, size, true), images: [] }
+    }
+    case "file_unchanged": {
+      const anchor = data.anchor == "" ? "" : `\n(anchor: ${data.anchor})`
+      return { text: prompts.FILE_UNCHANGED_STUB + anchor, modelText: readResultWords.FILE_UNCHANGED_STUB.text + anchor, images: [] }
+    }
+    case "text": {
+      const body = readSerialize.serializeTextResult(data.file, data.shown)
+      const reminder = data.file.content == "" ? "" : data.file.reminder ?? readResultWords.CYBER_RISK_MITIGATION_REMINDER.today
+      const modelReminder = reminder == "" ? "" : readResultWords.CYBER_RISK_MITIGATION_REMINDER.text
+      const text = body.today + reminder
+      const model = body.model
+      if (model == null) {
+        return { text, modelText: reminder == modelReminder ? null : dialog.lend(text, 0, body.today.length, "", modelReminder), images: [] }
+      }
+      return { text, modelText: typeof model == "string" ? resultText.changed(text, model + modelReminder) : dialog.lend(text, model.from, model.count, model.head, model.tail + modelReminder), images: [] }
+    }
+  }
+  return { text: "", images: [] }
+}
+
+function quoted(text: string): string {
+  return json.stringify({ kind: "string", string: text })
+}
+
+function toolUseResult(data: readSchema.Output): json.Value {
+  let body = ""
+  switch (data.type) {
+    case "image":
+      body = `{"type":"image","file":{"base64":${quoted(data.base64)},"type":${quoted(data.media)},"originalSize":${data.originalSize}${dimensionsJson(data.dimensions)}}}`
+    case "notebook":
+      body = `{"type":"notebook","file":{"filePath":${quoted(data.filePath)},"cells":${notebook.cellsJson(data.cells)}}}`
+    case "file_unchanged":
+      body = `{"type":"file_unchanged","file":{"filePath":${quoted(data.filePath)}${data.anchor == "" ? "" : `,"anchor":${quoted(data.anchor)}`}}}`
+    case "pdf":
+      body = `{"type":"pdf","file":{"filePath":${quoted(data.filePath)},"base64":${quoted(data.base64)},"originalSize":${data.originalSize}}}`
+    case "parts":
+      body = `{"type":"parts","file":{"filePath":${quoted(data.filePath)},"originalSize":${data.originalSize},"count":${data.count},"outputDir":${quoted(data.outputDir)}}}`
+    case "text":
+      body = `{"type":"text","file":{"filePath":${quoted(data.file.filePath)},"content":${quoted(data.file.content)},"numLines":${data.file.numLines},"startLine":${data.file.startLine},"totalLines":${data.file.totalLines}${data.file.anchor == "" ? "" : `,"anchor":${quoted(data.file.anchor)}`}${data.file.reminder == null ? "" : `,"reminder":${quoted(data.file.reminder ?? "")}`}}}`
+  }
+  const value = json.parse(body) catch {
+    return null
+  }
+  return value
+}
+
+function dimensionsJson(dims: imageResizer.ImageDimensions | null): string {
+  if (dims == null) {
+    return ""
+  }
+  let parts: string[] = []
+  const ow = dims.originalWidth
+  if (ow != null) {
+    parts.push(`"originalWidth":${ow}`)
+  }
+  const oh = dims.originalHeight
+  if (oh != null) {
+    parts.push(`"originalHeight":${oh}`)
+  }
+  const dw = dims.displayWidth
+  if (dw != null) {
+    parts.push(`"displayWidth":${dw}`)
+  }
+  const dh = dims.displayHeight
+  if (dh != null) {
+    parts.push(`"displayHeight":${dh}`)
+  }
+  return `,"dimensions":{${parts.join(",")}}`
+}
+

@@ -1,0 +1,28 @@
+function signInDoor(id: string): string {
+  return `/logins compat/${id}`
+}
+
+function absentWords(signIn: signInList.SignIn): string {
+  return `${signIn.label} is not signed in: ${signInDoor(signIn.id)} signs in.`
+}
+
+function endedWords(signIn: signInList.SignIn, reason: string): string {
+  return `${signIn.label} ended this sign-in${reason != "" ? ` (${reason})` : ""}: ${signInDoor(signIn.id)} signs in again.`
+}
+
+function offWords(signIn: signInList.SignIn): string uses files, shell {
+  const note = signIn.offNote
+  return `${signIn.label} is off.${note == null ? "" : ` ${note}`} To turn it on at your own risk, set ${signIn.offUnless ?? ""} to true in ${paths.join(filesPath.style(), settings.home() ?? ".", "settings.json")}.`
+}
+
+function neededWords(signIn: signInList.SignIn, wanted: string): string uses files, shell, clock, secrets {
+  if (!slotStore.signInOn(signIn)) {
+    return `Model '${wanted}' is ${signIn.label}'s. ${offWords(signIn)}`
+  }
+  const standing = slotStore.standingSignIn(signIn)
+  if (standing.state == "absent" && standing.unusedEnv != "") {
+    return `Model '${wanted}' needs a sign-in to ${signIn.label}: ${standing.unusedEnv} is set, but ${standing.unusedLacks} is not, so it is not used. Set ${standing.unusedLacks}, or ${signInDoor(signIn.id)} signs in.`
+  }
+  const named = (signIn.env ?? []).at(0)
+  return `Model '${wanted}' needs a sign-in to ${signIn.label}: ${signInDoor(signIn.id)} signs in${named == null ? "" : `, or export ${named}`}.`
+}

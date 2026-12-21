@@ -1,0 +1,115 @@
+type Commit = { sha: string, kind: "committed" | "amended" | "cherry-picked" }
+
+type Push = { branch: string }
+
+type Branch = { ref: string, action: "merged" | "rebased" }
+
+type Pr = { number: int, url: string, action: string }
+
+type GitOperationDetection = { commit: Commit | null, push: Push | null, branch: Branch | null, pr: Pr | null }
+
+const GIT_GLOBAL_OPTIONS = "(?:(?:-c\\s+\\S+|-C\\s+\\S+|--[\\w-]+=\\S+)\\s+)*"
+
+const CHERRY_PICK = subcommand("cherry-pick")
+const COMMIT = subcommand("commit")
+const PUSH = subcommand("push")
+const MERGE = subcommand("merge")
+const REBASE = subcommand("rebase")
+const AFTER_MERGE = after("merge")
+const AFTER_REBASE = after("rebase")
+const AMEND = regex.compile("(?:^|\\s)--amend(?![\\w-])", "")
+const PR_COMMAND = regex.compile("\\bgh\\s+pr\\s+(create|edit|merge|comment|close|ready)\\b", "")
+const COMMIT_SUMMARY_LINE = regex.compile("\\[[\\w./-]+(?:\\s+\\(root-commit\\))?\\s+([0-9a-f]+)\\]", "")
+const PUSH_REF_UPDATE_LINE = regex.compile("^\\s*[+\\-*!=]?\\s*(?:\\[new branch\\]|\\S{1,256}\\.{2,3}\\S{1,256})\\s+\\S+\\s+->\\s+(\\S+)", "m")
+const FAST_FORWARD_OR_MERGE_MADE = regex.compile("Fast-forward|Merge made by", "")
+const SUCCESSFUL_REBASE = regex.compile("Successfully rebased", "")
+const GITHUB_PULL_URL = regex.compile("https://github\\.com/([\\w.-]+/[\\w.-]+)/pull/(\\d+)", "")
+const PULL_REQUEST_PHRASE = regex.compile("[Pp]ull request\\s+(?:[\\w.-]+/[\\w.-]+)?#?(\\d+)", "")
+
+const PR_ACTIONS: Map<string, string> = { create: "created", edit: "edited", merge: "merged", comment: "commented", close: "closed", ready: "ready" }
+
+function subcommand(name: string): regex.Regex fails regexparse.BadPattern | regexprog.TooBig {
+  return regex.compile(`(?:^|[\\s;&|(])git\\s+${GIT_GLOBAL_OPTIONS}${name}(?![\\w-])`, "")
+}
+
+function after(name: string): regex.Regex fails regexparse.BadPattern | regexprog.TooBig {
+  return regex.compile(`git\\s+${GIT_GLOBAL_OPTIONS}${name}(?![\\w-])(.*)$`, "s")
+}
+
+function refAfterSubcommand(command: string, after: regex.Regex): string | null {
+  const found = regex.find(after, command, 0)
+  if (found == null) {
+    return null
+  }
+  const rest = regex.group(found, command, 1) ?? ""
+  for (const token of rest.trim().split(" ").join("\n").split("\t").join("\n").split("\n")) {
+    if (token == "") {
+      continue
+    }
+    if ("&|;><".includes(token[0])) {
+      return null
+    }
+    if (!token.startsWith("-")) {
+      return token
+    }
+  }
+  return null
+}
+
+function whole(text: string): int {
+  let value = 0
+  for (let i = 0; i < text.length; i += 1) {
+    value = value * 10 + text.charCodeAt(i) - 48
+  }
+  return value
+}
+
+function detectGitOperation(command: string, output: string): GitOperationDetection {
+  let detection: GitOperationDetection = { commit: null, push: null, branch: null, pr: null }
+  if (!command.includes("git") && !command.includes("gh")) {
+    return detection
+  }
+  const isCherryPick = regex.test(CHERRY_PICK, command)
+  const isCommit = !isCherryPick && regex.test(COMMIT, command)
+  if (isCherryPick || isCommit) {
+    const found = regex.find(COMMIT_SUMMARY_LINE, output, 0)
+    if (found != null) {
+      const sha = (regex.group(found, output, 1) ?? "").slice(0, 6)
+      detection.commit = { sha, kind: isCherryPick ? "cherry-picked" : regex.test(AMEND, command) ? "amended" : "committed" }
+    }
+  }
+  if (regex.test(PUSH, command)) {
+    const found = regex.find(PUSH_REF_UPDATE_LINE, output, 0)
+    if (found != null) {
+      const branch = regex.group(found, output, 1) ?? ""
+      if (branch != "") {
+        detection.push = { branch }
+      }
+    }
+  }
+  if (regex.test(MERGE, command) && regex.test(FAST_FORWARD_OR_MERGE_MADE, output)) {
+    const ref = refAfterSubcommand(command, AFTER_MERGE)
+    if (ref != null) {
+      detection.branch = { ref, action: "merged" }
+    }
+  } else if (regex.test(REBASE, command) && regex.test(SUCCESSFUL_REBASE, output)) {
+    const ref = refAfterSubcommand(command, AFTER_REBASE)
+    if (ref != null) {
+      detection.branch = { ref, action: "rebased" }
+    }
+  }
+  const asked = regex.find(PR_COMMAND, command, 0)
+  if (asked != null) {
+    const action = PR_ACTIONS.get(regex.group(asked, command, 1) ?? "") ?? ""
+    const url = regex.find(GITHUB_PULL_URL, output, 0)
+    if (url != null) {
+      detection.pr = { number: whole(regex.group(url, output, 2) ?? ""), url: output.slice(url.start, url.end), action }
+    } else {
+      const phrase = regex.find(PULL_REQUEST_PHRASE, output, 0)
+      if (phrase != null) {
+        detection.pr = { number: whole(regex.group(phrase, output, 1) ?? ""), url: "", action }
+      }
+    }
+  }
+  return detection
+}

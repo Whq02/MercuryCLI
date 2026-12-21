@@ -1,0 +1,13 @@
+function haltDaemon(tasksStopped: string[], tasksFailed: string[]): haltDecide.HaltResult uses files, shell, network, clock {
+  daemonStanddown.markDaemonHaltStanddown()
+  const stopped = stopDaemons.stopEveryDaemon(3000)
+  const reply = stopped.reply
+  if (reply.ok && protocol.text(reply.fields, "op") == "shutdown") {
+    let workers: rosterTypes.LiveWorkerFact[] = []
+    for (const row of protocol.rows(reply.fields, "workers")) {
+      workers.push({ short: protocol.text(row, "short"), kind: protocol.text(row, "kind") == "one-shot" ? "one-shot" : "long-lived", purpose: protocol.text(row, "purpose"), pid: protocol.number(row, "pid") })
+    }
+    return { tasksStopped, tasksFailed, daemon: { ok: true, reaped: protocol.number(reply.fields, "reaped"), workers, reason: "", stayed: stopped.stayed } }
+  }
+  return { tasksStopped, tasksFailed, daemon: { ok: false, reaped: null, workers: [], reason: !reply.ok && reply.code != "ENOCONN" ? reply.error : "no daemon running", stayed: stopped.stayed } }
+}

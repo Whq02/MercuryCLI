@@ -1,0 +1,11 @@
+request 1 of a headless run on the stand-in (model id claude-opus-5-5), main 61068d4e2 against main 6ca81e5d7
+tools sent: 9 (14957 characters) | 8 (11649 characters)
+tools only in 61068d4e2: ['ChangeSet'] | only in 6ca81e5d7: []
+tools in both: 8, byte-equal: 8, different: []
+order of the tools in both: equal: True
+system: 4241 characters, sha256 2b9f3e62329ef5f3c91a6b88d30c08ed53c25e214abc6509e43622d53e4fed72 | 4357 characters, sha256 6aa819108f533d98893d03d309b2efeb913a38a7ca63cb7bad35cef66f83ebfb
+system of 6ca81e5d7 = system of 61068d4e2 + '\n\nAfter a change, run the test that the user names. Run all the tests only when no smaller test includes the change.'
+constant reminder 1: 853 characters | 953 characters; lines changed:
+   +ChangeSet — Preview one atomic refactor with hunk anchors in multiple files. Apply it after review.
+constant reminder 2: 286 characters, sha256 ed84c4c8f4418492aba1b1a6562120654f73f7cc04a66db4cbf88cf5b8ee6e7f | equal
+constant reminder 3: 2767 characters, sha256 3a3ce3cbf272b2901d6206737e16d79063c712d107db61f0029c38d5eec02219 | equal

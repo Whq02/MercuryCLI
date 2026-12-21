@@ -1,0 +1,175 @@
+type Rule = { pattern: glob.Pattern, negate: bool, folder: bool, path: bool, suffix: string }
+
+type Rules = { base: string, lines: Rule[], names: Map<int, int[]>, places: Map<int, int[]>, wild: int[] }
+
+function parse(text: string, base: string): Rules {
+  let rules: Rules = { base, lines: [], names: new Map(), places: new Map(), wild: [] }
+  let start = text.startsWith("\xef\xbb\xbf") ? 3 : 0
+  while (start < text.length) {
+    let end = text.indexOf("\n", start)
+    if (end < 0) {
+      end = text.length
+    }
+    if (end > start && text.charCodeAt(start) != 35) {
+      add(rules, text.slice(start, text.charCodeAt(end - 1) == 13 ? end - 1 : end))
+    }
+    start = end + 1
+  }
+  return rules
+}
+
+function add(mut rules: Rules, line: string) {
+  let text = trim(line)
+  const negate = text.startsWith("!")
+  if (negate) {
+    text = text.slice(1)
+  }
+  const folder = text.endsWith("/")
+  if (folder) {
+    text = text.slice(0, text.length - 1)
+  }
+  const path = text.indexOf("/") >= 0
+  if (text.startsWith("/")) {
+    text = text.slice(1)
+  }
+  if (!named(text)) {
+    return
+  }
+  const pattern = glob.compile(text, { braces: false, dot: true })
+  if (pattern.error != "") {
+    return
+  }
+  const index = rules.lines.length
+  rules.lines.push({ pattern, negate, folder, path, suffix: path ? "" : ending(text) })
+  const size = pattern.literal.length
+  if (size == 0) {
+    rules.wild.push(index)
+  } else if (path) {
+    rules.places.set(size, more(rules.places, size, index))
+  } else {
+    rules.names.set(size, more(rules.names, size, index))
+  }
+}
+
+function trim(line: string): string {
+  let space = -1
+  let i = 0
+  while (i < line.length && line.charCodeAt(i) != 0) {
+    const c = line.charCodeAt(i)
+    if (c == 92) {
+      i += 1
+      if (i == line.length || line.charCodeAt(i) == 0) {
+        return line.slice(0, i)
+      }
+      space = -1
+    } else if (c != 32) {
+      space = -1
+    } else if (space < 0) {
+      space = i
+    }
+    i += 1
+  }
+  return line.slice(0, space < 0 ? i : space)
+}
+
+function named(text: string): bool {
+  let start = 0
+  while (start <= text.length) {
+    let end = text.indexOf("/", start)
+    if (end < 0) {
+      end = text.length
+    }
+    if (end == start || (end == start + 1 && text.charCodeAt(start) == 46)) {
+      return false
+    }
+    start = end + 1
+  }
+  return true
+}
+
+function ending(text: string): string {
+  if (text.length < 2 || text.charCodeAt(0) != 42) {
+    return ""
+  }
+  for (let i = 1; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c == 42 || c == 63 || c == 91 || c == 92) {
+      return ""
+    }
+  }
+  return text.slice(1)
+}
+
+function more(map: Map<int, int[]>, key: int, index: int): int[] {
+  const had = map.get(key)
+  if (had == null) {
+    return [index]
+  }
+  return [...had, index]
+}
+
+function ignored(layers: Rules[], path: string, directory: bool): bool {
+  let cut = path.length - 1
+  while (cut >= 0 && path.charCodeAt(cut) != 47) {
+    cut -= 1
+  }
+  let i = layers.length - 1
+  while (i >= 0) {
+    const layer = layers[i]
+    const size = layer.base.length
+    if (path.length > size && (size == 0 || (path.charCodeAt(size) == 47 && path.startsWith(layer.base)))) {
+      const decided = decide(layer, path, size == 0 ? 0 : size + 1, cut + 1, directory)
+      if (decided >= 0) {
+        return !layer.lines[decided].negate
+      }
+    }
+    i -= 1
+  }
+  return false
+}
+
+function decide(rules: Rules, path: string, rest: int, name: int, directory: bool): int {
+  let known = -1
+  if (rules.names.size > 0) {
+    known = pick(rules, rules.names.get(path.length - name), path, name, directory, known)
+  }
+  if (rules.places.size > 0) {
+    known = pick(rules, rules.places.get(path.length - rest), path, rest, directory, known)
+  }
+  let k = rules.wild.length - 1
+  while (k >= 0 && rules.wild[k] > known) {
+    const rule = rules.lines[rules.wild[k]]
+    if ((directory || !rule.folder) && fits(rule, path, rule.path ? rest : name, directory)) {
+      return rules.wild[k]
+    }
+    k -= 1
+  }
+  return known
+}
+
+function fits(rule: Rule, path: string, from: int, directory: bool): bool {
+  if (rule.suffix.length > 0) {
+    return path.endsWith(rule.suffix)
+  }
+  const base = rule.pattern.base
+  const end = from + base.length
+  if (base.length > 0 && (end >= path.length || path.charCodeAt(end) != 47 || !path.startsWith(base, from))) {
+    return false
+  }
+  return glob.matches(rule.pattern, path, from, directory)
+}
+
+function pick(rules: Rules, found: int[] | null, path: string, from: int, directory: bool, known: int): int {
+  if (found == null) {
+    return known
+  }
+  let k = found.length - 1
+  while (k >= 0 && found[k] > known) {
+    const rule = rules.lines[found[k]]
+    if ((directory || !rule.folder) && path.startsWith(rule.pattern.literal, from)) {
+      return found[k]
+    }
+    k -= 1
+  }
+  return known
+}

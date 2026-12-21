@@ -1,0 +1,220 @@
+type LineDraft = { text: string, caret: int }
+
+type DraftLines = { lines: string[], caretLine: int, caretCol: int }
+
+type DraftWindow = { windowStart: int, windowRows: int, hiddenAbove: int, hiddenBelow: int, bandRows: int }
+
+type CaretLens = { before: string, at: string, after: string, clippedLeft: bool, clippedRight: bool }
+
+type DraftUndo = { stack: LineDraft[], lastKind: string }
+
+const UNDO_CAP = 100
+
+function graphemeBoundaries(text: string): int[] {
+  let out = [0]
+  let at = 0
+  while (at < text.length) {
+    at = grapheme.next(text, at)
+    out.push(at)
+  }
+  return out
+}
+
+function clampCaret(text: string, caret: int): int {
+  if (caret <= 0) {
+    return 0
+  }
+  if (caret >= text.length) {
+    return text.length
+  }
+  let best = 0
+  for (const b of graphemeBoundaries(text)) {
+    if (b > caret) {
+      break
+    }
+    best = b
+  }
+  return best
+}
+
+function insertAt(d: LineDraft, payload: string): LineDraft {
+  const caret = clampCaret(d.text, d.caret)
+  return { text: d.text.slice(0, caret) + payload + d.text.slice(caret), caret: caret + payload.length }
+}
+
+function backspaceAt(d: LineDraft): LineDraft {
+  const caret = clampCaret(d.text, d.caret)
+  if (caret == 0) {
+    return { text: d.text, caret }
+  }
+  const prev = grapheme.previous(d.text, caret)
+  return { text: d.text.slice(0, prev) + d.text.slice(caret), caret: prev }
+}
+
+function deleteAt(d: LineDraft): LineDraft {
+  const caret = clampCaret(d.text, d.caret)
+  if (caret >= d.text.length) {
+    return { text: d.text, caret }
+  }
+  return { text: d.text.slice(0, caret) + d.text.slice(grapheme.next(d.text, caret)), caret }
+}
+
+function caretLeft(d: LineDraft): LineDraft {
+  const caret = clampCaret(d.text, d.caret)
+  return { text: d.text, caret: caret == 0 ? 0 : grapheme.previous(d.text, caret) }
+}
+
+function caretRight(d: LineDraft): LineDraft {
+  const caret = clampCaret(d.text, d.caret)
+  return { text: d.text, caret: caret >= d.text.length ? caret : grapheme.next(d.text, caret) }
+}
+
+function editorMotion(d: LineDraft, name: string): LineDraft | null {
+  return match (name) {
+    "left" => caretLeft(d),
+    "right" => caretRight(d),
+    "home" => { text: d.text, caret: 0 },
+    "end" => { text: d.text, caret: d.text.length },
+    _ => null
+  }
+}
+
+function singleLine(s: string): string {
+  let out = ""
+  let gap = false
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s.charCodeAt(i)
+    if (c == 13 || c == 10 || c == 9) {
+      gap = true
+      continue
+    }
+    if (gap) {
+      out += " "
+      gap = false
+    }
+    if (c < 32 || c == 127) {
+      continue
+    }
+    out += s[i]
+  }
+  return gap ? out + " " : out
+}
+
+function editorText(s: string): string {
+  const unified = s.split("\r\n").join("\n").split("\r").join("\n").split("\t").join(" ")
+  let out = ""
+  for (let i = 0; i < unified.length; i += 1) {
+    const c = unified.charCodeAt(i)
+    if ((c < 32 && c != 10) || c == 127) {
+      continue
+    }
+    out += unified[i]
+  }
+  return out
+}
+
+function draftLines(d: LineDraft): DraftLines {
+  const caret = clampCaret(d.text, d.caret)
+  const lines = d.text.split("\n")
+  let offset = 0
+  for (let i = 0; i < lines.length; i += 1) {
+    const end = offset + lines[i].length
+    if (caret <= end) {
+      return { lines, caretLine: i, caretCol: caret - offset }
+    }
+    offset = end + 1
+  }
+  return { lines, caretLine: lines.length - 1, caretCol: lines[lines.length - 1].length }
+}
+
+function draftWindow(d: LineDraft, bandBudget: int): DraftWindow {
+  const lines = draftLines(d)
+  const total = lines.lines.length
+  let windowRows = max(1, min(3, min(total, max(1, bandBudget))))
+  while (true) {
+    const windowStart = max(0, min(lines.caretLine - (windowRows - 1), total - windowRows))
+    const hiddenBelow = max(0, total - windowStart - windowRows)
+    const bandRows = windowRows + (windowStart > 0 ? 1 : 0) + (hiddenBelow > 0 ? 1 : 0)
+    if (bandRows <= bandBudget || windowRows <= 1) {
+      return { windowStart, windowRows, hiddenAbove: windowStart, hiddenBelow, bandRows }
+    }
+    windowRows -= 1
+  }
+  return { windowStart: 0, windowRows: 1, hiddenAbove: 0, hiddenBelow: 0, bandRows: 1 }
+}
+
+function caretVertical(d: LineDraft, up: bool): LineDraft | null {
+  const l = draftLines(d)
+  if (l.lines.length <= 1) {
+    return null
+  }
+  const t = up ? l.caretLine - 1 : l.caretLine + 1
+  if (t < 0 || t >= l.lines.length) {
+    return null
+  }
+  let offset = 0
+  for (let i = 0; i < t; i += 1) {
+    offset += l.lines[i].length + 1
+  }
+  return { text: d.text, caret: offset + clampCaret(l.lines[t], l.caretCol) }
+}
+
+function newDraftUndo(): DraftUndo {
+  return { stack: [], lastKind: "" }
+}
+
+function recordDraftEdit(u: DraftUndo, prev: LineDraft, kind: string): DraftUndo {
+  if ((kind == "type" || kind == "delete") && u.lastKind == kind) {
+    return u
+  }
+  const stack = [...u.stack, { text: prev.text, caret: prev.caret }]
+  return { stack: stack.length > UNDO_CAP ? stack.slice(1) : stack, lastKind: kind }
+}
+
+function undoneDraft(u: DraftUndo): DraftUndo {
+  return { stack: u.stack.slice(0, max(0, u.stack.length - 1)), lastKind: "" }
+}
+
+function undoDraft(u: DraftUndo): LineDraft | null {
+  return u.stack.length > 0 ? u.stack[u.stack.length - 1] : null
+}
+
+function caretLens(d: LineDraft, width: int): CaretLens {
+  const caret = clampCaret(d.text, d.caret)
+  const bounds = graphemeBoundaries(d.text)
+  const at = bounds.indexOf(caret)
+  const atEnd = caret >= d.text.length
+  const atText = atEnd ? "" : d.text.slice(caret, at + 1 < bounds.length ? bounds[at + 1] : d.text.length)
+  const atWidth = atEnd ? 1 : max(1, wrap.width(atText))
+  const budget = max(0, width - atWidth)
+  const beforeBudget = (budget * 6 + 9) / 10
+  let beforeStart = at
+  let beforeWidth = 0
+  while (beforeStart > 0) {
+    const w = wrap.width(d.text.slice(bounds[beforeStart - 1], bounds[beforeStart]))
+    if (beforeWidth + w > beforeBudget) {
+      break
+    }
+    beforeWidth += w
+    beforeStart -= 1
+  }
+  const afterBudget = budget - beforeWidth
+  let afterEnd = atEnd ? at : at + 1
+  let afterWidth = 0
+  while (afterEnd < bounds.length - 1) {
+    const w = wrap.width(d.text.slice(bounds[afterEnd], bounds[afterEnd + 1]))
+    if (afterWidth + w > afterBudget) {
+      break
+    }
+    afterWidth += w
+    afterEnd += 1
+  }
+  const afterEndAt = afterEnd < bounds.length ? bounds[afterEnd] : d.text.length
+  return {
+    before: d.text.slice(bounds[beforeStart], caret),
+    at: atText,
+    after: atEnd ? "" : d.text.slice(at + 1 < bounds.length ? bounds[at + 1] : d.text.length, afterEndAt),
+    clippedLeft: beforeStart > 0,
+    clippedRight: afterEndAt < d.text.length
+  }
+}

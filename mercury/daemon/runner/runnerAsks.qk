@@ -1,0 +1,155 @@
+type AskAnswer = { outcome: "allow" | "deny", input: json.Value, rules: json.Value[], message: string, stop: bool, by: string, unanswered: bool, failed: bool }
+
+const DOOR_CLOSED_CAUSE = "the host closed the runner door while the ask was pending"
+
+function armed(): bool {
+  const live = runnerPorts.state()
+  return live.peer > 0 && live.capabilities.holds_asks
+}
+
+function askPermission(t: tool.Tool, toolUseId: string, input: json.Value, decided: permissions.PermissionResult, seat: string): AskAnswer uses files, shell, clock, random {
+  const toolName = t.name
+  const live = runnerPorts.state()
+  if (live.peer == 0 || !live.capabilities.holds_asks) {
+    return unanswered(toolName, "this run has no host to answer it")
+  }
+  const key = transcriptMessages.mint()
+  let params: Map<string, json.Value> = new Map()
+  params.set("kind", { kind: "string", string: "tool" })
+  params.set("tool_use_id", { kind: "string", string: toolUseId })
+  params.set("tool_name", { kind: "string", string: toolName })
+  params.set("title", { kind: "string", string: describeToolAction(toolName, input) })
+  if (t.mcpInfo != null) {
+    params.set("description", { kind: "string", string: t.description })
+  }
+  params.set("input", input != null && input.kind == "map" ? input : { kind: "map", map: new Map() })
+  if (toolName == "Write") {
+    const preview = SqliteDeletePermissionRequest.prepared(input, seat)
+    if (preview != null) {
+      params.set("sqlite_deletion", wirecore.parse(json.stringify(preview)))
+    }
+  }
+  const suggestions = decided.suggestions ?? []
+  if (suggestions.length > 0) {
+    const offered = json.parse(json.stringify(suggestions)) catch { null }
+    if (offered != null) {
+      params.set("suggestions", offered)
+    }
+  }
+  const blockedPath = decided.blockedPath
+  if (blockedPath != null) {
+    params.set("blocked_path", { kind: "string", string: blockedPath })
+  }
+  if (toolName == "Bash" || toolName == "PowerShell") {
+    const cwd = wirecore.at(input, "cwd")
+    params.set("cwd", { kind: "string", string: shellExec.resolveShellCwd(cwd != null && cwd.kind == "string" ? cwd.string : null, seat) })
+  }
+  const reason = serializeDecisionReason(decided.decisionReason ?? null)
+  if (reason != "") {
+    params.set("reason", { kind: "string", string: reason })
+  }
+  const detail = decisionReasonWire.encodeDecisionReasonForWire(decided.decisionReason ?? null)
+  if (detail != null) {
+    params.set("reason_detail", detail)
+  }
+  if (seat != "") {
+    params.set("agent_id", { kind: "string", string: crew.agentOf(seat) })
+  }
+  return askHost(live, key, toolUseId, toolName, seat, params)
+}
+
+function askProjectMcp(name: string, target: string): AskAnswer uses files, shell, clock, random {
+  const live = runnerPorts.state()
+  if (live.peer == 0 || !live.capabilities.holds_asks) return unanswered("MCP", "this run has no host to answer it")
+  const key = transcriptMessages.mint()
+  const toolUseId = `mcp-project-${key}`
+  let params: Map<string, json.Value> = new Map()
+  params.set("kind", "tool")
+  params.set("tool_use_id", toolUseId)
+  params.set("tool_name", "MCP")
+  params.set("title", `Trust new project MCP server ${name}`)
+  params.set("input", entryCodec.value({ server: name, target, scope: "project" }))
+  params.set("reason", "MCP servers may execute code or access external systems. Use this project server?")
+  return askHost(live, key, toolUseId, "MCP", "", params)
+}
+
+function askHost(live: runnerPorts.Live, key: string, toolUseId: string, toolName: string, seat: string, mut params: Map<string, json.Value>): AskAnswer uses files, shell, clock, random {
+  params.set("mode", { kind: "string", string: live.mode })
+  params.set("request_id", { kind: "string", string: key })
+  const recorded = seat == "" && live.record != "" && transcriptsWriter.askRaised(live.record, key, toolUseId, toolName, null)
+  hostAskLiveness.noteParked()
+  const answer = asked(live.peer, params, toolName, seat)
+  hostAskLiveness.noteSettled()
+  if (recorded) {
+    transcriptsWriter.askLeft(live.record, key, toolUseId, leftHow(answer), answer.outcome == "allow", answer.by == "" || answer.unanswered ? null : answer.by)
+  }
+  return answer
+}
+
+function serializeDecisionReason(reason: permissions.PermissionDecisionReason | null): string {
+  if (reason == null) {
+    return ""
+  }
+  switch (reason.type) {
+    case "rule":
+      return ""
+    case "mode":
+      return ""
+    case "subcommandResults":
+      return ""
+    case "permissionPromptTool":
+      return ""
+    case "bypassedAsk":
+      return ""
+    case "hook":
+      return reason.reason
+    case "guard":
+      return reason.reason
+    case "asyncAgent":
+      return reason.reason
+    case "workingDir":
+      return reason.reason
+    case "safetyCheck":
+      return reason.reason
+    case "lease":
+      return reason.reason
+    case "other":
+      return reason.reason
+  }
+}
+
+function describeToolAction(toolName: string, input: json.Value): string uses files, random {
+  const described = toolMeta.getActivityDescription(toolName, input) ?? toolMeta.getToolUseSummary(toolName, input) ?? toolMeta.userFacingName(toolName, input)
+  return described == "" ? toolName : described
+}
+
+function leftHow(answer: AskAnswer): string {
+  if (answer.by == sessionVerbs.ASK_LEFT_BY_TIMEOUT) {
+    return "expired"
+  }
+  return answer.by == sessionVerbs.ASK_LEFT_BY_NOBODY || answer.unanswered || answer.failed ? "withdrawn" : "answered"
+}
+
+function asked(peerId: int, params: Map<string, json.Value>, toolName: string, seat: string): AskAnswer uses clock {
+  try {
+    const answer = peer.requestUnless(peerId, "permission/request", { kind: "map", map: params }, () => seat == "" && runnerPorts.interrupted())
+    const by = wirecore.text(answer, "by")
+    const stop = wirecore.at(answer, "stop")
+    if (wirecore.text(answer, "outcome") == "allow") {
+      return { outcome: "allow", input: wirecore.at(answer, "input"), rules: wirecore.list(answer, "rules"), message: "", stop: false, by, unanswered: false, failed: false }
+    }
+    return { outcome: "deny", input: null, rules: [], message: wirecore.text(answer, "message"), stop: stop != null && stop.kind == "bool" && stop.bool, by, unanswered: by == sessionVerbs.ASK_LEFT_BY_TIMEOUT || by == sessionVerbs.ASK_LEFT_BY_NOBODY, failed: false }
+  } catch (e: peer.PeerClosed) {
+    return unanswered(toolName, DOOR_CLOSED_CAUSE)
+  } catch (e: wireErrors.RpcError) {
+    const left = seat == "" && runnerPorts.interrupted() ? turnCut.holderLeftOf(turnCut.turnCutOf(runnerPorts.cutWords())) : null
+    if (left != null) {
+      return { outcome: "deny", input: null, rules: [], message: turnCut.holderLeftUnanswered(left), stop: false, by: "", unanswered: true, failed: false }
+    }
+    return { outcome: "deny", input: null, rules: [], message: `Tool permission request failed: ${e.message}`, stop: false, by: "", unanswered: false, failed: true }
+  }
+}
+
+function unanswered(toolName: string, cause: string): AskAnswer {
+  return { outcome: "deny", input: null, rules: [], message: rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, cause), stop: false, by: "", unanswered: true, failed: false }
+}

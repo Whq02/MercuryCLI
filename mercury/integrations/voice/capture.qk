@@ -1,0 +1,228 @@
+failure CaptureError { message: string }
+
+type CaptureResolution = { state: "ok", detail: string } | { state: "none", note: string }
+
+type CaptureStreamErrors = { transient: int, lastTransient: string | null, fatal: string | null }
+
+type CaptureResult = { durationMs: int, silent: bool, autoStopped: bool, streamErrors: CaptureStreamErrors }
+
+type CaptureHandle = { id: int, startedAt: int }
+
+type Recording = { startedAt: int, bytes: int, silent: bool, stderr: string, ending: "record" | "finish" | "cancel", ended: bool, waiter: int, autoStopped: bool }
+
+const CAPTURE_BOUND_MS = 300000
+
+const NO_STREAM_ERRORS: CaptureStreamErrors = { transient: 0, lastTransient: null, fatal: null }
+
+const READ_NAP = 4
+
+const END_GRACE_MS = 3000
+
+let recordings: Map<int, Recording> = new Map()
+let started = 0
+
+function resolveCapture(): CaptureResolution uses files, shell {
+  const pack = nativeLoader.resolve("voice") catch (e: nativeLoader.NativeRefusal) {
+    return { state: "none", note: e.note }
+  }
+  return { state: "ok", detail: `vendored pack ${pack.record.version} ${optionalAdapters.hostPlatform()} (${pack.where})` }
+}
+
+function microphonePermissionHint(): string uses files {
+  const system = files.system()
+  if (system == "macos") {
+    return "if macOS never asked, allow your terminal under System Settings \u{2192} Privacy & Security \u{2192} Microphone"
+  }
+  if (system == "windows") {
+    return "if Windows never asked, allow desktop apps under Settings \u{2192} Privacy & security \u{2192} Microphone"
+  }
+  return "check the operating system microphone permission for your terminal"
+}
+
+door function opened(now: int): int {
+  started += 1
+  recordings.set(started, { startedAt: now, bytes: 0, silent: true, stderr: "", ending: "record", ended: false, waiter: 0, autoStopped: false })
+  return started
+}
+
+door function heard(id: int, stdout: string, stderr: string) {
+  const r = recordings.get(id)
+  if (r == null) {
+    return
+  }
+  if (stdout != "") {
+    r.bytes += stdout.length
+    if (r.silent && !wav.pcmIsSilent(stdout)) { r.silent = false }
+  }
+  if (stderr != "") {
+    const tail = r.stderr + stderr
+    r.stderr = tail.slice(Math.max(0, tail.length - 2000))
+  }
+  recordings.set(id, r)
+}
+
+door function closed(id: int) {
+  const r = recordings.get(id)
+  if (r == null) { return }
+  if (r.ending == "cancel") {
+    recordings.delete(id)
+    return
+  }
+  r.ended = true
+  recordings.set(id, r)
+  if (r.waiter != 0) { jobs.wake(r.waiter) }
+}
+
+door function endAsked(id: int): bool {
+  const r = recordings.get(id)
+  return r == null || r.ending != "record"
+}
+
+door function askEnd(id: int, reason: "finish" | "cancel"): bool {
+  const r = recordings.get(id)
+  if (r == null || r.ending != "record") { return false }
+  if (reason == "cancel" && r.ended) {
+    recordings.delete(id)
+  } else {
+    r.ending = reason
+    recordings.set(id, r)
+  }
+  return true
+}
+
+door function waitForEnd(id: int): int {
+  const r = recordings.get(id)
+  if (r == null || r.ended) { return 0 }
+  const ticket = jobs.signal()
+  r.waiter = ticket
+  recordings.set(id, r)
+  return ticket
+}
+
+door function boundPassed(id: int, now: int): bool {
+  const r = recordings.get(id)
+  if (r == null || r.ending != "record" || now - r.startedAt < CAPTURE_BOUND_MS) {
+    return false
+  }
+  r.autoStopped = true
+  recordings.set(id, r)
+  return true
+}
+
+door function look(id: int): Recording | null {
+  return recordings.get(id)
+}
+
+door function forget(id: int) {
+  recordings.delete(id)
+}
+
+function wholeSamples(half: string, chunk: string): string[] {
+  const bytes = half + chunk
+  const whole = bytes.length - (bytes.length % 2)
+  return [bytes.slice(0, whole), bytes.slice(whole)]
+}
+
+function recording(id: int, child: int, sink: (pcm: string) => void uses shell): int uses files, shell, clock {
+  let half = ""
+  while (!endAsked(id)) {
+    let seen: shell.Output | null = null
+    try {
+      seen = shell.read(child, READ_NAP)
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      closed(id)
+      return 0
+    }
+    if (seen == null) {
+      continue
+    }
+    const split = wholeSamples(half, seen.stdout)
+    half = split[1]
+    heard(id, split[0], seen.stderr)
+    if (split[0] != "") { sink(split[0]) }
+    if (seen.code != -1) {
+      closed(id)
+      return 0
+    }
+  }
+  try {
+    const r = look(id)
+    shell.write(child, r == null || r.ending == "cancel" ? "x\n" : "q\n")
+  } catch (e: shell.Closed) {
+  }
+  let rest: shell.Output | null = null
+  try {
+    rest = shell.wait(child, END_GRACE_MS)
+  } catch (e: shell.TimedOut | shell.Closed) {
+  }
+  if (rest == null) {
+    shell.stop(child)
+  } else {
+    const split = wholeSamples(half, rest.stdout)
+    heard(id, split[0], rest.stderr)
+    if (split[0] != "") { sink(split[0]) }
+  }
+  closed(id)
+  return 0
+}
+
+door function watch(id: int, child: int, sink: (pcm: string) => void uses shell) uses files, shell, clock {
+  jobs.kept(spawn recording(id, child, sink))
+}
+
+const CAPTURE = carried("mercury/integrations/voice/capture.cjs")
+
+function startCapture(capture: CaptureResolution, sink: (pcm: string) => void uses shell): CaptureHandle uses files, shell, clock fails CaptureError {
+  match (capture) {
+    { state: "none", note } => {
+      fail CaptureError { message: note }
+    },
+    { state: "ok" } => {
+      const child = nativeLoader.open("voice", CAPTURE, []) catch (e: nativeLoader.NativeRefusal) {
+        fail CaptureError { message: e.note }
+      }
+      const now = clock.now()
+      const id = opened(now)
+      watch(id, child, sink)
+      return { id, startedAt: now }
+    }
+  }
+}
+
+function settledOf(handle: CaptureHandle): bool {
+  return endAsked(handle.id)
+}
+
+function stop(handle: CaptureHandle): CaptureResult uses files, clock fails CaptureError {
+  if (!askEnd(handle.id, "finish")) {
+    fail CaptureError { message: "the take was cancelled \u{2014} nothing to stop" }
+  }
+  let ticket = waitForEnd(handle.id)
+  while (ticket != 0) {
+    clock.wait(ticket, END_GRACE_MS)
+    ticket = waitForEnd(handle.id)
+  }
+  const r = look(handle.id)
+  forget(handle.id)
+  if (r == null) {
+    fail CaptureError { message: "the take was cancelled \u{2014} nothing to stop" }
+  }
+  if (!r.stderr.startsWith("ready\n") && r.stderr.trim() != "") {
+    fail CaptureError { message: `the microphone could not be opened (${r.stderr.trim()}) \u{2014} ${microphonePermissionHint()}` }
+  }
+  let errors = NO_STREAM_ERRORS
+  if (r.stderr.startsWith("ready\n")) {
+    errors = json.parse<CaptureStreamErrors>(r.stderr.slice(6)) catch { NO_STREAM_ERRORS }
+  }
+  if (r.bytes == 0) {
+    const said = r.stderr.trim()
+    const last = said == "" ? "" : ` (${said.split("\n").at(-1) ?? ""})`
+    fail CaptureError { message: `vendored produced no audio${last} \u{2014} ${microphonePermissionHint()}` }
+  }
+  return { durationMs: wav.durationForBytes(r.bytes, 16000, 1), silent: r.silent, autoStopped: r.autoStopped, streamErrors: errors }
+}
+
+function cancel(handle: CaptureHandle) {
+  askEnd(handle.id, "cancel")
+}

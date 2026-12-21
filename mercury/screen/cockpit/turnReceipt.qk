@@ -1,0 +1,307 @@
+const NO_TOOLS_RAN_WORDS = "no tools"
+const OTHER_TOOLS_NAMED = 6
+
+type TurnReceiptCounts = {
+  scratchpadEdits: int,
+  fileEdits: int,
+  adds: int,
+  dels: int,
+  reads: int,
+  searches: int,
+  fetches: int,
+  commands: int,
+  browser: int,
+  agents: int,
+  delegatedTokens: int,
+  delegatedCostUSD: float,
+  delegatedUnpriced: int,
+  tools: Map<string, int>,
+  pending: Map<string, string>
+}
+
+function emptyCounts(): TurnReceiptCounts {
+  return { scratchpadEdits: 0, fileEdits: 0, adds: 0, dels: 0, reads: 0, searches: 0, fetches: 0, commands: 0, browser: 0, agents: 0, delegatedTokens: 0, delegatedCostUSD: 0.0, delegatedUnpriced: 0, tools: new Map(), pending: new Map() }
+}
+
+function otherToolCalls(tools: Map<string, int>): int {
+  let total = 0
+  for (const [, n] of tools) {
+    if (n > 0) {
+      total += n
+    }
+  }
+  return total
+}
+
+function hasActivity(c: TurnReceiptCounts): bool {
+  return c.scratchpadEdits + c.fileEdits + c.reads + c.searches + c.fetches + c.commands + c.browser + c.agents + otherToolCalls(c.tools) + c.pending.size > 0
+}
+
+function otherToolsLine(c: TurnReceiptCounts): string {
+  let named: [string, int][] = []
+  for (const [name, n] of c.tools) {
+    if (n > 0) {
+      named.push([name, n])
+    }
+  }
+  named.sort((a, b) => a[1] != b[1] ? b[1] - a[1] : a[0].toLowerCase() < b[0].toLowerCase() ? -1 : a[0].toLowerCase() > b[0].toLowerCase() ? 1 : a[0] > b[0] ? -1 : a[0] < b[0] ? 1 : 0)
+  let shown: string[] = []
+  for (let i = 0; i < named.length && i < OTHER_TOOLS_NAMED; i += 1) {
+    shown.push(`${named[i][0]} \u{d7}${named[i][1]}`)
+  }
+  const rest = named.length - shown.length
+  return rest > 0 ? `${shown.join(itemGap.GAP)}${itemGap.GAP}+${rest} more tools` : shown.join(itemGap.GAP)
+}
+
+function formatDelegatedTokens(tokens: int): string {
+  if (tokens >= 1000000) {
+    return `${tenths(tokens, 100000)}M`
+  }
+  if (tokens >= 1000) {
+    return `${tenths(tokens, 100)}k`
+  }
+  return `${tokens}`
+}
+
+function tenths(n: int, unit: int): string {
+  const scaled = (n + unit / 2) / unit
+  return `${scaled / 10}.${scaled % 10}`
+}
+
+function delegatedSpendLine(c: TurnReceiptCounts): string {
+  if (c.agents == 0 && c.delegatedTokens == 0) {
+    return ""
+  }
+  let parts = [`${c.agents} crewmate${c.agents == 1 ? "" : "s"}`]
+  if (c.delegatedTokens > 0) {
+    parts.push(`${formatDelegatedTokens(c.delegatedTokens)} tokens`)
+  }
+  if (c.delegatedCostUSD > 0.0) {
+    parts.push(formatDelegatedCost(c.delegatedCostUSD))
+  }
+  const unpriced = c.delegatedUnpriced > 0 ? ` (${c.delegatedUnpriced} unpriced)` : ""
+  return `${parts.join(itemGap.GAP)}${unpriced}`
+}
+
+function formatDelegatedCost(usd: float): string {
+  return usd < 0.01 ? "<$0.01" : `$${usd.toFixed(2)}`
+}
+
+function formatContextDelta(delta: int): string {
+  return `ctx ${delta < 0 ? "\u{2212}" : "+"}${formatDelegatedTokens(delta < 0 ? 0 - delta : delta)}`
+}
+
+function promptTokensOf(usage: dialog.Usage | null): int {
+  if (usage == null || dialog.inputTokens(usage) <= 0) {
+    return -1
+  }
+  return dialog.inputTokens(usage)
+}
+
+function countToolUse(mut c: TurnReceiptCounts, id: string, name: string) {
+  switch (name) {
+    case "Read", "NotebookRead":
+      c.reads += 1
+    case "Grep", "Glob", "WebSearch":
+      c.searches += 1
+    case "WebFetch":
+      c.fetches += 1
+    case "Bash":
+      c.commands += 1
+    case "Browser":
+      c.browser += 1
+    default:
+      if (c.pending.has(id)) {
+        c.tools.set(name, (c.tools.get(name) ?? 0) + 1)
+      } else {
+        c.pending.set(id, name)
+      }
+  }
+}
+
+function isTurnBoundary(turn: dialog.Turn): bool {
+  let said = false
+  for (const part of turn.parts) {
+    if (part.kind == "result") {
+      return false
+    }
+    if (part.kind == "text" && part.attachment == "queued_command" && wirecore.text(wirecore.at(part.fields, "origin"), "kind") == "saturn") return true
+    if (part.kind == "text" && part.meta != true && part.text.trim() != "" && part.text != prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
+      said = true
+    }
+  }
+  return said
+}
+
+function operatorWords(turn: dialog.Turn): string {
+  return turn.parts.filter(part => part.kind == "text" && part.meta != true).map(part => dialog.textOf(part)).join("\n")
+}
+
+function countedTurns(turns: dialog.Turn[]): TurnReceiptCounts {
+  let c = emptyCounts()
+  let calls: Map<string, dialog.Part> = new Map()
+  for (const turn of turns) {
+    for (const part of turn.parts) {
+      if (turn.role == "assistant" && part.kind == "call") {
+        calls.set(part.id, part)
+        countToolUse(c, part.id, part.name)
+      } else if (turn.role == "user" && part.kind == "result") {
+        const call = calls.get(part.id)
+        if (call != null) {
+          countResult(c, call, part)
+        }
+      }
+    }
+  }
+  settleTally(c)
+  return c
+}
+
+function addCounts(mut into: TurnReceiptCounts, from: TurnReceiptCounts) {
+  into.scratchpadEdits += from.scratchpadEdits
+  into.fileEdits += from.fileEdits
+  into.adds += from.adds
+  into.dels += from.dels
+  into.reads += from.reads
+  into.searches += from.searches
+  into.fetches += from.fetches
+  into.commands += from.commands
+  into.browser += from.browser
+  into.agents += from.agents
+  into.delegatedTokens += from.delegatedTokens
+  into.delegatedCostUSD += from.delegatedCostUSD
+  into.delegatedUnpriced += from.delegatedUnpriced
+  for (const [name, n] of from.tools) {
+    into.tools.set(name, (into.tools.get(name) ?? 0) + n)
+  }
+}
+
+function settleTally(mut c: TurnReceiptCounts) {
+  for (const [, name] of c.pending) {
+    c.tools.set(name, (c.tools.get(name) ?? 0) + 1)
+  }
+  c.pending = new Map()
+}
+
+function countResult(mut c: TurnReceiptCounts, call: dialog.Part, result: dialog.Part) {
+  if (call.kind != "call" || result.kind != "result") {
+    return
+  }
+  if (countEditResult(c, call, result) || countDelegatedResult(c, call, result)) {
+    c.pending.delete(call.id)
+  }
+}
+
+function countHunkLines(hunks: json.Value[], mut c: TurnReceiptCounts) {
+  for (const hunk of hunks) {
+    for (const line of wirecore.list(hunk, "lines")) {
+      const text = line != null && line.kind == "string" ? line.string : ""
+      if (text.startsWith("+")) {
+        c.adds += 1
+      } else if (text.startsWith("-")) {
+        c.dels += 1
+      }
+    }
+  }
+}
+
+function createdLineCount(content: string): int {
+  if (content == "") {
+    return 0
+  }
+  const lines = content.split("\r\n").join("\n").split("\n")
+  return lines[lines.length - 1] == "" ? lines.length - 1 : lines.length
+}
+
+function countChangeViewResult(mut c: TurnReceiptCounts, r: json.Value): bool {
+  const view = wirecore.at(r, "changeView")
+  const viewFiles = wirecore.at(view, "files")
+  if (viewFiles == null || viewFiles.kind != "list") {
+    return false
+  }
+  const state = wirecore.text(view, "state")
+  if (state != "applied" && state != "recovered") {
+    return true
+  }
+  const outcome = wirecore.text(r, "outcome")
+  const applied = wirecore.at(r, "applied")
+  const wrote = outcome == "succeeded" || outcome == "indeterminate" || outcome == "" && (wirecore.text(r, "state") == "applied" || applied != null && applied.kind == "bool" && applied.bool)
+  if (!wrote) {
+    return true
+  }
+  for (const file of viewFiles.list) {
+    if (wirecore.text(file, "file") == "") {
+      continue
+    }
+    c.fileEdits += 1
+    const added = wirecore.at(file, "added")
+    const removed = wirecore.at(file, "removed")
+    if (added != null && added.kind == "int" && removed != null && removed.kind == "int") {
+      c.adds += added.int
+      c.dels += removed.int
+    } else {
+      countHunkLines(wirecore.list(file, "hunks"), c)
+    }
+  }
+  return true
+}
+
+function countEditResult(mut c: TurnReceiptCounts, call: dialog.Part, result: dialog.Part): bool {
+  if (call.kind != "call" || result.kind != "result") {
+    return false
+  }
+  const r = result.toolUseResult
+  if (r == null) {
+    return false
+  }
+  const edits = c.fileEdits
+  if (countChangeViewResult(c, r)) {
+    return c.fileEdits > edits
+  }
+  const patch = wirecore.at(r, "structuredPatch")
+  if (wirecore.text(r, "filePath") == "" || patch == null || patch.kind != "list") {
+    return false
+  }
+  const kind = wirecore.text(r, "type")
+  if (wirecore.at(r, "noChange") != null || kind == "no-change") {
+    return false
+  }
+  c.fileEdits += 1
+  const content = wirecore.at(r, "content")
+  if (kind == "create" && patch.list.length == 0 && content != null && content.kind == "string") {
+    c.adds += createdLineCount(content.string)
+    return true
+  }
+  countHunkLines(patch.list, c)
+  return true
+}
+
+function countDelegatedResult(mut c: TurnReceiptCounts, call: dialog.Part, result: dialog.Part): bool {
+  if (call.kind != "call" || result.kind != "result" || result.failed) {
+    return false
+  }
+  const r = result.toolUseResult
+  if (call.name != "Crewmate" && wirecore.text(r, "agentId") == "") {
+    return false
+  }
+  c.agents += 1
+  if (wirecore.at(r, "totalTokens") == null) {
+    return true
+  }
+  c.delegatedTokens += wirecore.number(r, "totalTokens")
+  const raw = wirecore.at(r, "billingSources")
+  if (raw != null && raw.kind == "list") {
+    for (const row of raw.list) {
+      c.delegatedCostUSD += catalogueBody.amount(wirecore.at(row, "costUSD")) ?? 0.0
+      c.delegatedUnpriced += wirecore.number(row, "unpricedTurns")
+    }
+    return true
+  }
+  const cost = catalogueBody.amount(wirecore.at(r, "costUSD"))
+  if (cost != null) {
+    c.delegatedCostUSD += cost
+  } else {
+    c.delegatedUnpriced += 1
+  }
+  return true
+}

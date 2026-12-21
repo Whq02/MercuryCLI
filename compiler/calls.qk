@@ -1,0 +1,339 @@
+function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
+  const before = b.wrote
+  const known = methods.infer(t, b, s, id, expected)
+  if (known != 0) {
+    if (before == b.wrote && b.error == "" && quiet(t.nodes[id].target)) {
+      const named = t.nodes[id].kids[0]
+      if (t.nodes[named].tag == tag.MEMBER) {
+        expressions.consume(t, t.nodes[named].kids[0])
+      }
+      expressions.operands(t, id)
+    }
+    return known
+  }
+  const callee = t.nodes[id].kids[0]
+  let name = t.nodes[callee].text
+  if (t.nodes[callee].tag != tag.MEMBER && (t.nodes[callee].tag != tag.NAME || scopes.local(t, s, ast.key(t, callee)) >= 0)) {
+    if (t.nodes[id].text == "" || t.nodes[id].text == closures.MAYBE) {
+      return closures.call(t, b, s, id)
+    }
+    diag.reject(t, b, callee, name + " takes no type argument")
+    return 0
+  }
+  let module = s.module
+  let file = s.unit
+  if (t.nodes[callee].tag == tag.MEMBER) {
+    file = bindings.fieldUnit(t, t.nodes[callee].kids[0], name)
+    module = file < 0 ? "" : t.files[file].name
+    name = module == "models" && !t.files[file].supplied ? asked(t, id, name) : spelled(module, name)
+  } else if (module == "json" && name == "quoteToken") {
+    return overloads.resolve(t, b, s, id, name, [typekey.STRING], 1, builtin.JSON_TOKEN, typekey.STRING)
+  } else if (module.startsWith("rt_")) {
+    const code = intrinsic(name)
+    if (code != "") {
+      return machine(t, b, s, id, code)
+    }
+  } else if ((name == "max" || name == "min") && bindings.found(b, syntax.named(module, name)) < 0) {
+    file = bindings.unit(t, "math")
+    module = "math"
+  } else if (spelled("json", name) != name && name != "read" && name != "write" && bindings.found(b, syntax.named(module, name)) < 0) {
+    file = bindings.unit(t, "json")
+    module = "json"
+    name = spelled(module, name)
+  }
+  if (module == "json" && name == "stringify" && t.nodes[callee].tag == tag.MEMBER && spaced(t, b, id)) {
+    name = "pretty"
+  }
+  if (module == "json" && (name == "parse" || name == "stringify")) {
+    let read = 0
+    if (name == "parse") {
+      read = jsonform.call(t, b, s, id, expected)
+    } else {
+      const made = jsonform.write(t, b, s, id)
+      read = typekey.id(t, b, made)
+    }
+    if (read != 0 || b.error != "") {
+      return read
+    }
+  }
+  if (t.nodes[id].text != "" && module == "network" && name == "stream") {
+    name = methods.events(t, b, s, id)
+    if (name == "") {
+      return 0
+    }
+  } else if (t.nodes[id].text != "" && t.nodes[id].text != closures.MAYBE && module != "json") {
+    diag.reject(t, b, callee, syntax.named(module, name) + " takes no type argument")
+    return 0
+  }
+  const found = name == t.nodes[callee].text ? bindings.global(t, b, callee, file, module) : bindings.symbol(t, b, callee, syntax.named(module, name))
+  const decl = found >= 0 && t.nodes[found].tag == tag.GENERIC ? specialize.call(t, b, s, id, found) : found
+  if (decl < 0) {
+    return 0
+  }
+  if (t.nodes[decl].tag == tag.GLOBAL && (t.nodes[id].text == "" || t.nodes[id].text == closures.MAYBE)) {
+    return closures.call(t, b, s, id)
+  }
+  if (t.nodes[decl].tag != tag.FN) {
+    diag.reject(t, b, callee, "call a function, " + syntax.named(module, name) + " is not one")
+    return 0
+  }
+  if (name == "main" && entry.isMain(t, decl)) {
+    diag.reject(t, b, callee, "call another function: nothing calls main")
+    return 0
+  }
+  const list = t.nodes[decl].kids[0]
+  const params = t.nodes[list].kids
+  const vowed = params.length > 0 && t.nodes[params[params.length - 1]].text == vows.FROM
+  const given = t.nodes[id].kids
+  const told = vowed && given.length - 1 >= params.length && t.nodes[given[given.length - 1]].target != vows.MARK
+  fill(t, id, params)
+  const kids = t.nodes[id].kids
+  if (kids.length - 1 != params.length || told) {
+    const count = (t.nodes[list].ref < 0 ? params.length : t.nodes[list].ref) - (vowed ? 1 : 0)
+    const label = t.nodes[list].ref < 0 ? syntax.named(module, name) : name
+    let spelled: string[] = []
+    for (let i = 0; i < count; i += 1) {
+      const param = params[i]
+      spelled.push((t.nodes[param].tag == tag.MUT_PARAM ? "mut " : "") + t.nodes[param].text + ": " + t.types[t.nodes[param].ty])
+    }
+    diag.reject(t, b, callee, "pass " + String(count) + (count == 1 ? " argument" : " arguments") + " to " + label + "(" + spelled.join(", ") + ")")
+    return 0
+  }
+  const top = s.top
+  if (t.nodes[list].ref >= 0) {
+    nested.arguments(t, b, s, id, list)
+    if (b.error != "") { s.top = top; return 0 }
+  }
+  lend(t, b, s, id, params, 0)
+  s.top = top
+  if (b.wrote > before) {
+    t.nodes[id].m = t.nodes[id].m | 16
+  }
+  t.nodes[id].target = t.nodes[decl].target
+  t.nodes[id].ref = decl
+  if (vowed && b.error == "") {
+    t.vowCalls.set(s.fn, true)
+    vows.decide(t, b, s, id, decl)
+  }
+  return t.nodes[decl].ty
+}
+
+function fill(mut t: schema.Tree, id: int, params: int[]) {
+  for (let k = t.nodes[id].kids.length - 1; k < params.length; k += 1) {
+    const left = params[k]
+    if (t.nodes[left].text == vows.FROM) {
+      const here = ast.add(t, tag.STRING_LIT, diag.where(t, t.nodes[id].tok), t.nodes[id].tok, t.emptyKids)
+      t.nodes[here].target = vows.MARK
+      t.nodes[id].kids.push(here)
+    } else if (t.nodes[left].kids.length > 1) {
+      t.nodes[id].kids.push(ast.copy(t, t.nodes[left].kids[1]))
+    } else if (t.nodes[left].target == typekey.OMITTED) {
+      t.nodes[id].kids.push(ast.add(t, tag.NONE_LIT, "", t.nodes[id].tok, t.emptyKids))
+    } else {
+      break
+    }
+  }
+}
+
+function quiet(target: string): bool {
+  switch (target) {
+    case builtin.CODE:
+    case builtin.STARTS:
+    case builtin.ENDS:
+    case builtin.INDEX:
+    case builtin.INCLUDES:
+    case builtin.SLICE:
+    case builtin.SPLIT:
+    case builtin.LOWER:
+    case builtin.TRIM:
+    case builtin.TRIM_END:
+    case builtin.PARSE:
+    case builtin.SURE:
+    case builtin.NUMBER:
+    case builtin.TO_NUMBER:
+    case builtin.GET:
+    case builtin.HAS:
+    case builtin.DELETE:
+      return true
+  }
+  return false
+}
+
+function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, params: int[], first: int) {
+  for (let at = first; at < params.length; at += 1) {
+    const arg = t.nodes[id].kids[at + 1]
+    const param = params[at]
+    if (t.nodes[param].tag != tag.MUT_PARAM) {
+      expressions.infer(t, b, s, arg, t.nodes[param].ty)
+      if (t.nodes[arg].tag == tag.ARROW) { b.callbacks.set(arg, param) }
+      continue
+    }
+    b.wrote += 1
+    const captured = t.nodes[param].ref
+    const local = captured >= 0 && t.nodes[captured].tag == tag.PARAM && t.nodes[s.fn].tag == tag.FN
+    const given = local ? expressions.infer(t, b, s, arg, t.nodes[param].ty) : place.writable(t, b, s, arg, true)
+    if (local) {
+      closures.wrote(t, b, captured, arg)
+    }
+    const inside = t.nodes[arg].tag != tag.NAME
+    const from = emitcall.root(t, b, arg)
+    const handed = local ? captured : inside ? -1 : t.nodes[arg].ref
+    if (t.whole && b.error == "" && handed >= 0) {
+      const decl = closures.origin(t, handed)
+      const kind = t.nodes[decl].tag
+      if (kind == tag.MUT_PARAM || kind == tag.FOR_OF || kind == tag.PARAM && closures.shares(t, decl)) {
+        b.sharing.push(t.nodes[closures.origin(t, param)].tok)
+        b.sharing.push(t.nodes[decl].tok)
+      }
+    }
+    if (t.shared.size > 0 && b.error == "" && closures.shared(t, param)) {
+      if (handed >= 0) {
+        closures.share(t, b, closures.origin(t, handed), arg)
+      } else if (inside) {
+        const name = t.nodes[param].text
+        diag.reject(t, b, arg, `copy this into a let and pass the let: a function kept for later shares ${name}, and such a function shares a let, not a field or an element`)
+      }
+    }
+    if (t.nodes[param].ty == typekey.STRING && b.error == "" && !inside && t.nodes[arg].ref >= 0) {
+      ast.convert(t, t.nodes[arg].ref, builtin.SHARED)
+    }
+    if (given == 0 && t.changing.has(t.nodes[param].tok)) {
+      place.infer(t, s, arg)
+    }
+    const lent = given != t.nodes[param].ty && nulls.lends(t, s, arg, given, t.nodes[param].ty)
+    if (given != t.nodes[param].ty && !lent) {
+      diag.reject(t, b, arg, "pass a let or mut " + t.types[t.nodes[param].ty] + " to " + t.nodes[param].text)
+    }
+    for (let k = 0; k < at; k += 1) {
+      if (t.nodes[params[k]].tag == tag.MUT_PARAM && place.overlaps(t, b, t.nodes[id].kids[k + 1], arg)) {
+        diag.reject(t, b, arg, "pass " + (captured >= 0 ? t.nodes[captured].text : from >= 0 ? t.nodes[from].text : t.nodes[arg].text) + " to only one mut parameter")
+      }
+    }
+    lend(t, b, s, id, params, at + 1)
+    if (inside) {
+      nulls.loosen(t, s, arg)
+    } else {
+      nulls.forget(s, t.nodes[arg].ref)
+    }
+    if (lent) {
+      s.narrow.set(inside ? nulls.key(t, s, arg) : t.nodes[arg].ref, t.nodes[param].ty)
+    }
+    return
+  }
+}
+
+function asked(t: schema.Tree, id: int, name: string): string {
+  const given = ast.tail(t, id, 1)
+  if (name != "ask" && name != "complete" || given.length != 1) {
+    return name
+  }
+  const entries = t.nodes[given[0]].tag == tag.RECORD_LIT ? t.nodes[given[0]].kids : t.emptyKids
+  if (records.find(t, entries, "messages") < 0) {
+    return "ask"
+  }
+  return records.find(t, entries, "tools") < 0 ? "talk" : "converse"
+}
+
+function spaced(mut t: schema.Tree, mut b: schema.Table, id: int): bool {
+  const kids = t.nodes[id].kids
+  if (kids.length != 3 && (kids.length != 4 || t.nodes[kids[2]].tag != tag.NONE_LIT)) {
+    return false
+  }
+  const tok = t.nodes[id].tok
+  const inner = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "stringify", tok, [ast.put(t, tag.NAME, t.nodes[t.nodes[kids[0]].kids[0]].text, -1, tok, t.emptyKids)]), kids[1]])
+  ast.rename(t, kids[0], "pretty")
+  t.nodes[id].kids = [kids[0], inner, kids[kids.length - 1]]
+  bindings.note(t, b)
+  return true
+}
+
+function spelled(module: string, name: string): string {
+  if (module == "json" && (name == "encode" || name == "write" || name == "encodeJson" || name == "toJson")) {
+    return "stringify"
+  }
+  if (module == "json" && (name == "decode" || name == "read" || name == "decodeJson" || name == "fromJson")) {
+    return "parse"
+  }
+  return name
+}
+
+function intrinsic(name: string): string {
+  switch (name) {
+    case "load":
+      return builtin.LOAD
+    case "store":
+      return builtin.STORE
+    case "load8":
+      return builtin.LOAD8
+    case "store8":
+      return builtin.STORE8
+    case "syscall":
+      return builtin.SYSCALL
+    case "stackBytes":
+      return builtin.STACK_BYTES
+    case "literal":
+      return builtin.LITERAL
+    case "invoke":
+      return builtin.INVOKE
+    case "heap":
+      return builtin.HEAP
+    case "nativeWatchEvents":
+      return callbackAbi.WATCH_EVENTS
+    case "nativeWatchTake":
+      return callbackAbi.WATCH_TAKE
+    case "nativeEventAddress":
+      return callbackAbi.EPOCH
+    case "nativeConsoleAddress":
+      return callbackAbi.CONSOLE
+    case "nativeEpochBase":
+      return callbackAbi.ROOT
+  }
+  return ""
+}
+
+function machine(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, code: string): int {
+  const callee = t.nodes[id].kids[0]
+  const args = ast.tail(t, id, 1)
+  if (code == builtin.STACK_BYTES) {
+    if (args.length != 1 || t.nodes[args[0]].tag != tag.INTEGER) {
+      diag.reject(t, b, callee, "give stackBytes one positive integer literal, as in stackBytes(256)")
+      return 0
+    }
+    const bytes = emitexpr.integer(t.nodes[args[0]].text)
+    if (bytes <= 0 || bytes >= layout.STACK_BYTES) {
+      diag.reject(t, b, args[0], "give stackBytes a positive byte count smaller than the native stack; use a heap buffer for larger storage")
+      return 0
+    }
+    expressions.infer(t, b, s, args[0], typekey.INT)
+    t.nodes[id].target = code
+    return typekey.INT
+  }
+  if (code == builtin.LITERAL) {
+    if (args.length != 1 || t.nodes[args[0]].tag != tag.STRING_LIT) {
+      diag.reject(t, b, callee, "give literal one string literal")
+      return 0
+    }
+    expressions.infer(t, b, s, args[0], typekey.STRING)
+    t.nodes[id].target = code
+    return typekey.INT
+  }
+  let count = 1
+  if (code == builtin.STORE || code == builtin.STORE8) {
+    count = 2
+  } else if (code == builtin.SYSCALL) {
+    count = args.length > 12 ? 12 : args.length < 7 ? 7 : args.length
+  } else if (code == builtin.INVOKE) {
+    count = args.length < 2 ? 2 : args.length
+  } else if (code == builtin.HEAP || callbackAbi.observer(code) || callbackAbi.watchEntry(code) || code == callbackAbi.ROOT) {
+    count = 0
+  }
+  if (args.length != count) {
+    diag.reject(t, b, callee, "give " + t.nodes[callee].text + " " + String(count) + " int arguments")
+    return 0
+  }
+  for (const arg of args) {
+    expressions.infer(t, b, s, arg, typekey.INT)
+  }
+  t.nodes[id].target = code
+  return typekey.INT
+}

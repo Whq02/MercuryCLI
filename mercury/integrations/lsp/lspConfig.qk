@@ -1,0 +1,33 @@
+type Row = { name: string, config: lspTypes.ServerConfig }
+
+let memo: Row[] = []
+let memoKey = ""
+
+function sourceKey(cwd: string): string uses files, shell {
+  return `${cwd}\n${builtinServers.probeBuiltinTsServer(cwd).typescriptPath}\n${shell.env("PATH") ?? ""}\n${mercuryLsp.mercuryLspServersEnv() ?? ""}\n${extensionLanguage.languageStamp()}`
+}
+
+function gather(cwd: string): Row[] uses files, shell {
+  const sources = builtinServers.getMercuryLspServerSources(cwd)
+  let rows: Row[] = []
+  let seen: string[] = []
+  for (const source of [sources[0], extensionLanguage.getExtensionLspServers(), sources[1], serverCatalogue.catalogueServerConfigs(cwd)]) {
+    for (const row of source) {
+      if (row.config.disabled || seen.includes(row.name)) {
+        continue
+      }
+      seen.push(row.name)
+      rows.push({ name: row.name, config: row.config })
+    }
+  }
+  return rows
+}
+
+door function getAllLspServers(cwd: string): Row[] uses files, shell {
+  const key = sourceKey(cwd)
+  if (key != memoKey) {
+    memo = gather(cwd)
+    memoKey = key
+  }
+  return memo
+}

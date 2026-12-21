@@ -1,0 +1,75 @@
+type LiveText = { message: string, block: int, text: string, at: string, phase: string | null }
+
+type Told = { message: string, block: int, sent: int }
+
+type LivePartial = { offset: int, row: json.Value }
+
+type Partials = { partials: LivePartial[], told: Told | null }
+
+function liveTextOf(tail: seatProjections.SessionTailV1 | null): LiveText | null {
+  if (tail == null) {
+    return null
+  }
+  const text = tail.text
+  const message = tail.messageId
+  const block = tail.textBlock
+  if (text == null || message == null || block == null) {
+    return null
+  }
+  return { message, block, text: text.slice(tail.textBlockAt ?? 0), at: dates.format(tail.atMs) ?? "", phase: tail.phase ?? null }
+}
+
+function stamp(session: string, live: LiveText): Map<string, json.Value> {
+  let m: Map<string, json.Value> = new Map()
+  m.set("session_id", { kind: "string", string: session })
+  m.set("timestamp", { kind: "string", string: live.at })
+  m.set("message_id", { kind: "string", string: live.message })
+  m.set("block", { kind: "int", int: live.block })
+  return m
+}
+
+function partialRow(type: string, seq: int, fields: Map<string, json.Value>, more: Map<string, json.Value>): json.Value {
+  let m: Map<string, json.Value> = new Map()
+  m.set("type", { kind: "string", string: type })
+  m.set("seq", { kind: "int", int: seq })
+  for (const [key, value] of fields) m.set(key, value)
+  for (const [key, value] of more) m.set(key, value)
+  return { kind: "map", map: m }
+}
+
+function partialsOf(session: string, told: Told | null, live: LiveText | null, seq: int): Partials {
+  if (live == null) {
+    return { partials: [], told: null }
+  }
+  let partials: LivePartial[] = []
+  let next = seq
+  let sent = told != null && told.message == live.message && told.block == live.block && told.sent <= live.text.length ? told.sent : -1
+  if (sent < 0) {
+    next += 1
+    let more: Map<string, json.Value> = new Map()
+    more.set("of", { kind: "string", string: "text" })
+    const phase = live.phase
+    if (phase != null) more.set("phase", { kind: "string", string: phase })
+    partials.push({ offset: 0, row: partialRow("block_start", next, stamp(session, live), more) })
+    sent = 0
+  }
+  if (live.text.length > sent) {
+    next += 1
+    partials.push({ offset: sent, row: partialRow("text_delta", next, stamp(session, live), { text: { kind: "string", string: live.text.slice(sent) } }) })
+    sent = live.text.length
+  }
+  return { partials, told: { message: live.message, block: live.block, sent } }
+}
+
+function retractionOf(session: string, told: Told | null, tail: seatProjections.SessionTailV1 | null, seq: int): LivePartial | null {
+  if (told == null || tail == null || tail.withdrawn != told.message) {
+    return null
+  }
+  let m: Map<string, json.Value> = new Map()
+  m.set("type", { kind: "string", string: "retracted" })
+  m.set("seq", { kind: "int", int: seq + 1 })
+  m.set("session_id", { kind: "string", string: session })
+  m.set("timestamp", { kind: "string", string: dates.format(tail.atMs) ?? "" })
+  m.set("message_id", { kind: "string", string: told.message })
+  return { offset: 0, row: { kind: "map", map: m } }
+}

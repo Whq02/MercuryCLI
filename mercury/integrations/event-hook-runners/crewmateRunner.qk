@@ -1,0 +1,106 @@
+const CREWMATE_HOOK_TURN_CAP = 50
+const POLL_MS = 50
+
+let ends: Map<string, runCrewmate.BareEnd> = new Map()
+
+door function keep(id: string, end: runCrewmate.BareEnd) {
+  ends.set(id, end)
+}
+
+door function taken(id: string): runCrewmate.BareEnd | null {
+  const end = ends.get(id) ?? null
+  ends.delete(id)
+  return end
+}
+
+function checked(id: string, run: runCrewmate.Bare): int uses files, shell, screen, network, clock, random, secrets {
+  keep(id, runCrewmate.bare(run))
+  return 0
+}
+
+door function finished(token: int): bool {
+  return jobs.ended(token)
+}
+
+door function start(id: string, run: runCrewmate.Bare): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn checked(id, run))
+}
+
+function readToolsOf(model: string, seat: string): string[] uses files, shell, clock, random, screen, secrets {
+  let names: string[] = []
+  for (const offered of tools.catalogue(model, seat)) {
+    if (offered.name == StructuredOutputTool.TOOL.name || crewmateBarredTools.ALL_CREWMATE_DISALLOWED_TOOLS.includes(offered.name)) {
+      continue
+    }
+    const known = tool.findToolByName(tools.records([offered.name]), offered.name)
+    if (known == null) {
+      continue
+    }
+    const reads = tool.readsOnly(known, { kind: "map", map: new Map() }, seat) catch {
+      continue
+    }
+    if (reads) {
+      names.push(offered.name)
+    }
+  }
+  return names
+}
+
+function ended(kind: "answered" | "timed_out" | "cancelled" | "failed", answer: json.Value, detail: string, startedAt: int): runnerRegistry.ModelHookEnd uses clock {
+  return { kind, answer, detail, durationMs: clock.now() - startedAt }
+}
+
+function runCrewmateHook(run: runnerRegistry.ModelHookRun): runnerRegistry.ModelHookEnd uses files, shell, screen, network, clock, random, secrets {
+  const startedAt = clock.now()
+  const seat = `hook-agent-${uuid.randomUUID()}`
+  const verdict = StructuredOutputTool.TOOL.name
+  const call = run.model == null ? utilityModel.utilityCallFor(null, false) : utilityModel.utilityCallFor(run.model, true)
+  const opened = callModelRouter.open(call.model, call.effortValue ?? "") catch (e: callModelRouter.Refused) {
+    return ended("failed", null, callModelRouter.words(e), startedAt)
+  }
+  const systemPrompt = [
+    `You are a crewmate checking a hook in Mercury at the moment ${run.event}. The brief follows, with the moment's facts as JSON.`,
+    "Use the read tools you have to check what the brief asks, in as few steps as possible.",
+    `When done, answer through the ${verdict} tool with one object of the hook answer shape; an empty object means you have nothing to say.`,
+  ]
+  structuredOutput.registerStructuredOutputGuard(seat)
+  const id = uuid.randomUUID()
+  const token = start(id, {
+    seat,
+    on: opened,
+    wanted: call.model,
+    allowed: true,
+    systemPrompt,
+    brief: questionRunner.hookBrief(run.text, run.payloadJson),
+    schema: questionRunner.hookAnswerJsonSchema(run.answerSchema),
+    tools: readToolsOf(opened.selector, run.seat),
+    turnCap: CREWMATE_HOOK_TURN_CAP,
+    parentCall: ""
+  })
+  let cut: "" | "timed_out" | "cancelled" = ""
+  while (!finished(token)) {
+    if (cut == "" && crew.halted(run.seat)) {
+      cut = "cancelled"
+      crew.halt(seat)
+    } else if (cut == "" && clock.now() - startedAt >= run.timeoutMs) {
+      cut = "timed_out"
+      crew.halt(seat)
+    }
+    clock.sleep(POLL_MS)
+  }
+  const end = taken(id)
+  guards.clearGuards(seat)
+  if (end != null && end.answered) {
+    return ended("answered", structuredOutputDialect.stripExplicitNulls(end.answer), "", startedAt)
+  }
+  if (cut == "timed_out") {
+    return ended("timed_out", null, "", startedAt)
+  }
+  if (cut == "cancelled") {
+    return ended("cancelled", null, "", startedAt)
+  }
+  if (end != null && end.detail != "") {
+    return ended("failed", null, end.detail, startedAt)
+  }
+  return ended("failed", null, end != null && end.turns >= CREWMATE_HOOK_TURN_CAP ? `the crewmate used its ${CREWMATE_HOOK_TURN_CAP} turns without answering` : "the crewmate ended without answering", startedAt)
+}

@@ -1,0 +1,86 @@
+function schemaAllowsNull(property: json.Value): bool {
+  if (property == null || property.kind != "map") {
+    return false
+  }
+  const nullable = wirecore.at(property, "nullable")
+  if (nullable != null && nullable.kind == "bool" && nullable.bool) {
+    return true
+  }
+  const typed = wirecore.at(property, "type")
+  if (typed != null && (typed.kind == "string" && typed.string == "null" || typed.kind == "list" && hasNull(typed.list, true))) {
+    return true
+  }
+  const values = wirecore.at(property, "enum")
+  if (values != null && values.kind == "list" && hasNull(values.list, false)) {
+    return true
+  }
+  for (const branch of wirecore.list(property, "anyOf").concat(wirecore.list(property, "oneOf"))) {
+    if (schemaAllowsNull(branch)) {
+      return true
+    }
+  }
+  return false
+}
+
+function hasNull(items: json.Value[], named: bool): bool {
+  for (const item of items) {
+    if (named ? item != null && item.kind == "string" && item.string == "null" : item == null) {
+      return true
+    }
+  }
+  return false
+}
+
+function objectSchemaOf(schema: json.Value): json.Value {
+  if (schema == null || schema.kind != "map") {
+    return null
+  }
+  if (wirecore.at(schema, "properties") != null) {
+    return schema
+  }
+  for (const branch of wirecore.list(schema, "anyOf").concat(wirecore.list(schema, "oneOf")).concat(wirecore.list(schema, "allOf"))) {
+    const found = objectSchemaOf(branch)
+    if (wirecore.at(found, "properties") != null) {
+      return found
+    }
+  }
+  return schema
+}
+
+function withoutNullOptionalsIn(value: json.Value, schema: json.Value): json.Value {
+  if (value != null && value.kind == "list") {
+    const items = wirecore.at(objectSchemaOf(schema), "items")
+    let out: json.Value[] = []
+    for (const entry of value.list) {
+      out.push(withoutNullOptionalsIn(entry, items))
+    }
+    return { kind: "list", list: out }
+  }
+  if (value == null || value.kind != "map") {
+    return value
+  }
+  return withoutNullOptionals(value, schema)
+}
+
+function withoutNullOptionals(args: json.Value, inputSchema: json.Value): json.Value {
+  if (args == null || args.kind != "map") {
+    return args
+  }
+  const schema = objectSchemaOf(inputSchema)
+  let required: string[] = []
+  for (const key of wirecore.list(schema, "required")) {
+    if (key != null && key.kind == "string") {
+      required.push(key.string)
+    }
+  }
+  const properties = wirecore.at(schema, "properties")
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of args.map) {
+    const property = wirecore.at(properties, key)
+    if (value == null && !required.includes(key) && !schemaAllowsNull(property)) {
+      continue
+    }
+    out.set(key, withoutNullOptionalsIn(value, property))
+  }
+  return { kind: "map", map: out }
+}

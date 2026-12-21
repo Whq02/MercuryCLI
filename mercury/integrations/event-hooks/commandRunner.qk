@@ -1,0 +1,182 @@
+const HOOK_OUTPUT_MAX_BYTES = 10485760
+const TRUNCATION_NOTE = "\n[hook output truncated at 10MB]"
+const SH_HEAD = regex.compile("^(\"[^\"]*\\.sh\"|'[^']*\\.sh'|\\S+\\.sh)(?:\\s|$)", "")
+
+type Ending = { status: "ok" | "failed", class: string, exit_code: int, detail: string | null }
+
+type CommandHookEnd = { kind: "exited" | "ended", code: int, stdout: string, stderr: string, durationMs: int, ending: Ending }
+
+type CommandHookRun = { command: string, shell: string, name: string, event: string, index: int, payloadJson: string, timeoutMs: int, source: hookAnswer.HookSource, cwd: string }
+
+type Started = { child: int, end: CommandHookEnd | null, startedAt: int, deadline: int, timeoutMs: int, carried: string }
+
+type Prepared = { command: string, env: Map<string, string>, cwd: string, secrets: string[] }
+
+type Spawned = { child: int, carried: string }
+
+function bounded(text: string): string {
+  return text.length >= HOOK_OUTPUT_MAX_BYTES ? text.slice(0, HOOK_OUTPUT_MAX_BYTES) + TRUNCATION_NOTE : text
+}
+
+function failedEnd(klass: string, code: int, detail: string | null, startedAt: int, now: int): CommandHookEnd {
+  return { kind: "ended", code, stdout: "", stderr: "", durationMs: now - startedAt, ending: { status: "failed", class: klass, exit_code: code, detail } }
+}
+
+failure Unprepared { detail: string }
+
+failure NotHandedOver { words: string }
+
+function winShHookCommand(command: string): string {
+  const trimmed = command.trim()
+  const head = regex.find(SH_HEAD, trimmed, 0)
+  if (head == null || trimmed.startsWith("bash ")) {
+    return command
+  }
+  const rawFirst = regex.group(head, trimmed, 1) ?? ""
+  let unquoted = rawFirst
+  if (unquoted.startsWith("\"") || unquoted.startsWith("'")) {
+    unquoted = unquoted.slice(1)
+  }
+  if (unquoted.endsWith("\"") || unquoted.endsWith("'")) {
+    unquoted = unquoted.slice(0, unquoted.length - 1)
+  }
+  if (!unquoted.includes("\\")) {
+    return `bash ${command}`
+  }
+  const forward = unquoted.split("\\").join("/")
+  const quotedFirst = forward.includes("'") ? `"${forward}"` : `'${forward}'`
+  const rest = trimmed.slice(rawFirst.length).trim()
+  return rest != "" ? `bash ${quotedFirst} ${rest}` : `bash ${quotedFirst}`
+}
+
+function prepareCommand(run: CommandHookRun, sessionId: string): Prepared uses files, shell, clock, random, screen, secrets fails Unprepared {
+  const windows = files.system() == "windows"
+  const powershell = run.shell == "powershell"
+  const toHookPath = (path: string) => windows && !powershell ? windowsPaths.windowsPathToPosixPath(path) : path
+  let command = run.command
+  let env = envStamps.scrubSessionEnvStamps(subprocessEnv.subprocessEnv(true)).env
+  env.set("MERCURY_PROJECT_DIR", toHookPath(processState.getProjectRoot()))
+  env.set("MERCURY_SESSION_ID", sessionId)
+  env.set("MERCURY_HOOK_EVENT", run.event)
+  if (run.source.kind == "extension") {
+    try {
+      files.stat(run.source.root)
+    } catch (e: NotFound) {
+      fail Unprepared { detail: `Extension folder does not exist: ${run.source.root} (${run.source.id} \u{2014} /extensions shows its state)` }
+    } catch (e: Denied) {
+      fail Unprepared { detail: `Extension folder EACCES: permission denied: ${run.source.root} (${run.source.id} \u{2014} /extensions shows its state)` }
+    }
+    const rootPath = toHookPath(run.source.root)
+    const dataPath = toHookPath(extensionPaths.getExtensionDataDir(run.source.id))
+    const options = extensionOptions.loadOptionValues(run.source.id, extensionOptions.optionSchemaFor(run.source.id))
+    command = extensionOptions.substituteOptionsInCommand(command.split("${MERCURY_EXTENSION_ROOT}").join(rootPath).split("${MERCURY_EXTENSION_DATA}").join(dataPath), options)
+    flagRegistry.stampFlagOnEnv(env, "MERCURY_EXTENSION_ROOT", rootPath)
+    flagRegistry.stampFlagOnEnv(env, "MERCURY_EXTENSION_DATA", dataPath)
+    for (const [name, value] of extensionOptions.optionEnv(options)) {
+      env.set(name, value)
+    }
+  } else if (run.source.kind == "skill") {
+    flagRegistry.stampFlagOnEnv(env, "MERCURY_EXTENSION_ROOT", toHookPath(run.source.root))
+  }
+  if (windows && !powershell) {
+    command = winShHookCommand(command)
+  }
+  const prefix = flagRegistry.flagEnv("MERCURY_SHELL_PREFIX")
+  if (!powershell && prefix != null && prefix != "") {
+    command = shellPrefix.formatShellPrefixCommand(prefix, windows ? command : shellPrefix.shStartLine(command))
+  }
+  if (!powershell && sessionEnvironment.hookEventWritesEnvFile(run.event)) {
+    flagRegistry.stampFlagOnEnv(env, "MERCURY_ENV_FILE", sessionEnvironment.getHookEnvFilePath(run.event, run.index, sessionId))
+  }
+  const wanted = run.cwd != "" ? run.cwd : filesCwd.getOriginalCwd()
+  const cwd = folders.folder(wanted) ? wanted : filesCwd.getOriginalCwd()
+  if (cwd != wanted) {
+    debugLog.logForDebugging(`hook cwd ${wanted} is gone; running in ${cwd} instead`, "warn")
+  }
+  return { command, env, cwd, secrets: subprocessEnv.handedOnSecrets(true) }
+}
+
+function spawnHook(run: CommandHookRun, prepared: Prepared): Spawned uses files, shell, clock, random fails Unprepared, NotHandedOver, shell.NotStarted {
+  if (run.shell == "powershell") {
+    const pwsh = powershellDetection.powerShellPath()
+    if (pwsh == null) {
+      fail Unprepared { detail: `No PowerShell on PATH (pwsh or powershell) for hook "${run.command}", which asks for it: install PowerShell, or remove "shell": "powershell" so the hook runs under bash.` }
+    }
+    return { child: shell.start([pwsh, ...powershellProvider.buildPowerShellArgs(prepared.command)], { env: prepared.env, cwd: prepared.cwd, secrets: prepared.secrets }), carried: "" }
+  }
+  if (files.system() != "windows") {
+    return { child: shell.start(prepared.command, { env: prepared.env, cwd: prepared.cwd, secrets: prepared.secrets }), carried: "" }
+  }
+  const bash = windowsShellRoad.hookBashShell(run.command) catch (e: windowsShellRoad.NoBash) {
+    fail Unprepared { detail: e.message }
+  }
+  const env = windowsShellRoad.hookBashEnv(prepared.env)
+  if (msysArgv.msysArgvCarries(prepared.command, env)) {
+    return { child: shell.start([bash, "-c", msysArgv.protectBackslashRunsFromMsysArgv(prepared.command)], { env, cwd: prepared.cwd, secrets: prepared.secrets }), carried: "" }
+  }
+  const file = `${filesPath.tmpdir()}\\mercury-hook-${numerals.hex(random.bytes(6))}`
+  const mark = numerals.hex(random.bytes(6))
+  files.write(file, msysArgv.carriedByFile(prepared.command, mark)) catch (e) {
+    fail NotHandedOver { words: `The hook did not run: on Windows a command this long, or any command while MSYS names glob, reaches bash through a file, and that file could not be written (${file}: ${e}).` }
+  }
+  const gone: msysArgv.Gone = { words: `The hook did not run: the file that carries its command to bash is gone (${file}).`, exit: 2, mark }
+  const line = msysArgv.protectBackslashRunsFromMsysArgv(msysArgv.msysSourceLine(windowsPaths.windowsPathToPosixPath(file), gone))
+  const child = shell.start([bash, "-c", line], { env, cwd: prepared.cwd, secrets: prepared.secrets }) catch (e: shell.NotStarted) {
+    dropCarried(file)
+    fail e
+  }
+  return { child, carried: file }
+}
+
+function dropCarried(file: string) uses files {
+  if (file != "") {
+    files.remove(file) catch { }
+  }
+}
+
+function endedEarly(run: CommandHookRun, detail: string, now: int): Started uses files, shell, secrets {
+  if (run.source.kind == "extension") {
+    extensionHealth.recordHookFailure(run.source.id, run.command, detail)
+  }
+  return { child: -1, end: failedEnd("spawn", 1, detail, now, now), startedAt: now, deadline: now, timeoutMs: run.timeoutMs, carried: "" }
+}
+
+function startCommandHook(run: CommandHookRun, sessionId: string, now: int): Started uses files, shell, clock, random, screen, secrets {
+  let spawned: Spawned = { child: -1, carried: "" }
+  try {
+    spawned = spawnHook(run, prepareCommand(run, sessionId))
+    shell.write(spawned.child, `${run.payloadJson}\n`)
+  } catch (e: Unprepared) {
+    return endedEarly(run, e.detail, now)
+  } catch (e: NotHandedOver) {
+    return { child: -1, end: { kind: "exited", code: 2, stdout: "", stderr: e.words, durationMs: clock.now() - now, ending: { status: "ok", class: "", exit_code: 2, detail: null } }, startedAt: now, deadline: now, timeoutMs: run.timeoutMs, carried: "" }
+  } catch (e: shell.NotStarted) {
+    return endedEarly(run, `spawn ${e.command} ENOENT (exit ${e.code})`, now)
+  } catch (e: shell.Closed) {
+  }
+  return { child: spawned.child, end: null, startedAt: now, deadline: now + run.timeoutMs, timeoutMs: run.timeoutMs, carried: spawned.carried }
+}
+
+function finishCommandHook(started: Started, now: int): CommandHookEnd uses files, shell, clock {
+  const ended = started.end
+  if (ended != null) {
+    return ended
+  }
+  const child = started.child
+  if (child < 0) {
+    return failedEnd("spawn", 1, null, started.startedAt, now)
+  }
+  const left = started.deadline > now ? started.deadline - now : 0
+  try {
+    const out = shell.wait(child, left)
+    dropCarried(started.carried)
+    return { kind: "exited", code: out.code, stdout: bounded(out.stdout), stderr: bounded(out.stderr), durationMs: clock.now() - started.startedAt, ending: { status: "ok", class: "", exit_code: out.code, detail: null } }
+  } catch (e: shell.TimedOut) {
+    shell.stop(child)
+    dropCarried(started.carried)
+    return { kind: "ended", code: 143, stdout: "", stderr: "", durationMs: clock.now() - started.startedAt, ending: { status: "failed", class: "timed_out", exit_code: 143, detail: textFormat.formatTimeLimit(started.timeoutMs) } }
+  } catch (e: shell.Closed) {
+    dropCarried(started.carried)
+    return failedEnd("spawn", 1, null, started.startedAt, clock.now())
+  }
+}

@@ -1,0 +1,3 @@
+function getGlobPreambleCommand(): string {
+  return shellRecord.BASH_GLOB_PREAMBLE
+}

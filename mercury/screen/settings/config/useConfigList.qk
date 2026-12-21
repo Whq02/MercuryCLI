@@ -1,0 +1,51 @@
+function filtered(items: configItems.SettingsItem[], query: string): configItems.SettingsItem[] {
+  if (query == "") {
+    return items
+  }
+  const needle = query.toLowerCase()
+  return items.filter(item => item.id.toLowerCase().includes(needle) || item.label.toLowerCase().includes(needle) || item.searchText.toLowerCase().includes(needle))
+}
+
+function line(items: configItems.SettingsItem[], folder: string): string {
+  return configLayout.configPopupLine(folder, items.length, items.filter(item => item.setByYou).length)
+}
+
+function searchRowUp(s: Config.ConfigState, compact: bool): bool {
+  return !compact || s.searchMode || s.query != ""
+}
+
+function listRows(s: Config.ConfigState, geometry: settingsPopup.SettingsPopupGeometry): int {
+  const compact = geometry.compact
+  return max(1, geometry.rowBudget - (compact ? (searchRowUp(s, compact) ? 1 : 0) : configLayout.CONFIG_LIST_CHROME_ROWS))
+}
+
+function windowFor(s: Config.ConfigState, shown: configItems.SettingsItem[], index: int, geometry: settingsPopup.SettingsPopupGeometry): int {
+  const rows = listRows(s, geometry)
+  if (s.searchMode || geometry.compact || index < 0 || index >= shown.length) {
+    return rows
+  }
+  const warning = shown[index].warning
+  if (warning == null) {
+    return rows
+  }
+  const beside = max(1, rows - configLayout.configWarningRows(warning, geometry.inner - 1))
+  return shown.length > beside ? beside : max(1, rows - configLayout.configWarningRows(warning, geometry.inner))
+}
+
+function windowOf(s: Config.ConfigState, shown: configItems.SettingsItem[], geometry: settingsPopup.SettingsPopupGeometry): configLayout.ConfigListWindow {
+  return configLayout.configListWindow(s.selected, s.offset, shown.length, windowFor(s, shown, max(0, min(s.selected, shown.length - 1)), geometry))
+}
+
+function moveTo(mut s: Config.ConfigState, shown: configItems.SettingsItem[], next: int, geometry: settingsPopup.SettingsPopupGeometry) {
+  const target = max(0, min(next, shown.length - 1))
+  const fixed = configLayout.configListWindow(target, s.offset, shown.length, windowFor(s, shown, target, geometry))
+  s.selected = fixed.sel
+  s.offset = fixed.off
+  s.thinkingWarning = false
+}
+
+function settle(mut s: Config.ConfigState, shown: configItems.SettingsItem[], geometry: settingsPopup.SettingsPopupGeometry) {
+  const win = windowOf(s, shown, geometry)
+  s.selected = max(0, win.sel)
+  s.offset = win.off
+}

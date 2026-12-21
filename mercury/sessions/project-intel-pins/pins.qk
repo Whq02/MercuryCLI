@@ -1,0 +1,8 @@
+type ContextMarks = { pins: string[], drops: string[] }
+
+let marks: Map<string, ContextMarks> = new Map()
+
+door function getContextMarks(owner: string): ContextMarks {
+  const held = marks.get(owner)
+  return held == null ? { pins: [], drops: [] } : { pins: held.pins.sorted(), drops: held.drops.sorted() }
+}

@@ -1,0 +1,162 @@
+const ARM_MS = 350
+
+type Choice = { label: string, value: "restore" | "exit" | "reset" }
+
+function choices(backupPath: string | null): Choice[] uses files {
+  let out: Choice[] = []
+  if (backupPath != null) {
+    out.push({ label: `Restore the newest backup (${paths.basename(filesPath.style(), backupPath)})`, value: "restore" })
+  }
+  out.push({ label: "Exit and fix the file by hand", value: "exit" })
+  out.push({ label: "Reset it to the default configuration (discards account, trust grants, project records)", value: "reset" })
+  return out
+}
+
+function body(failure: globalConfig.ConfigParseFailure, backupPath: string | null, selected: int, width: int): string[] uses files {
+  const t = useMercuryTokens.tokens()
+  const inner = width - 4
+  let content = [color.bold("Configuration file is corrupted", t.failure), ""]
+  for (const line of wrap.lines(`The configuration file at ${style.bold(failure.filePath)} could not be parsed:`, inner)) {
+    content.push(line)
+  }
+  for (const line of wrap.lines(failure.message, inner)) {
+    content.push(ThemedText.dimColor(line))
+  }
+  if (backupPath != null) {
+    for (const line of wrap.lines(`The newest good copy is at ${style.bold(backupPath)} \u{2014} restoring it keeps your account, trust grants and project records.`, inner)) {
+      content.push(line)
+    }
+  }
+  content.push("")
+  const options = choices(backupPath)
+  for (let i = 0; i < options.length; i += 1) {
+    const row = `${i + 1}. ${options[i].label}`
+    const wrapped = wrap.lines(row, inner - 2)
+    for (let n = 0; n < wrapped.length; n += 1) {
+      const lead = n == 0 && i == selected ? "\u{276f} " : "  "
+      content.push(i == selected ? color.paint(`${lead}${wrapped[n]}`, t.accent) : `${lead}${wrapped[n]}`)
+    }
+  }
+  content.push("")
+  content.push(ThemedText.dimColor(`\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} select${itemGap.GAP}esc exit`))
+  let lines = [color.paint(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`, t.failure)]
+  for (const line of content) {
+    const fitted = wrap.width(line) > inner ? wrap.clip(line, inner, "\u{2026}") : line
+    lines.push(`${color.paint("\u{2502}", t.failure)} ${fitted}${" ".repeat(max(0, inner - wrap.width(fitted)))} ${color.paint("\u{2502}", t.failure)}`)
+  }
+  lines.push(color.paint(`\u{2570}${"\u{2500}".repeat(width - 2)}\u{256f}`, t.failure))
+  return lines
+}
+
+function chooseInvalidConfig(failure: globalConfig.ConfigParseFailure, backupPath: string | null): string uses files, shell, screen, clock {
+  const options = choices(backupPath)
+  const opened = clock.now()
+  const depth = compositor.depth()
+  let selected = 0
+  let reader = keys.start(1048576)
+  let previous = compositor.start()
+  while (true) {
+    const columns = screen.columns()
+    const rows = screen.rows()
+    let lines = [""]
+    for (const line of body(failure, backupPath, selected, max(40, columns))) {
+      lines.push(line)
+    }
+    while (lines.length < rows) {
+      lines.push("")
+    }
+    const next = compositor.frame(lines.slice(0, rows), columns, rows, -1, 0, mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth), depth)
+    const changed = compositor.draw(previous, next)
+    if (changed != "") {
+      screen.write(changed)
+    }
+    previous = next
+    const bytes = screen.keys(500)
+    if (bytes == null) {
+      return "exit"
+    }
+    if (bytes == "" || clock.now() - opened < ARM_MS) {
+      continue
+    }
+    const found = keys.feed(reader, bytes)
+    if (instanceStopContinue.suspended(found, compositor.enter())) {
+      previous = compositor.start()
+      continue
+    }
+    for (const key of found) {
+      if (key.name == "up") {
+        selected = (selected + options.length - 1) % options.length
+      } else if (key.name == "down") {
+        selected = (selected + 1) % options.length
+      } else if (key.name == "text" && int(key.text) != null && int(key.text) >= 1 && int(key.text) <= options.length) {
+        return options[int(key.text) - 1].value
+      } else if (key.name == "enter") {
+        return options[selected].value
+      } else if (key.name == "escape" || (key.name == "text" && key.text == "\u{3}")) {
+        return "exit"
+      }
+    }
+  }
+  return "exit"
+}
+
+function quarantineBeforeReset(filePath: string): string | null uses files, shell, clock {
+  const dir = globalConfig.getConfigBackupDir()
+  folders.make(dir) catch {}
+  const aside = paths.join(filesPath.style(), dir, `${paths.basename(filesPath.style(), filePath)}.corrupted.reset-${clock.now()}`)
+  try {
+    files.write(aside, files.read(filePath))
+  } catch {
+    return null
+  }
+  return aside
+}
+
+function restored(failure: globalConfig.ConfigParseFailure, backupPath: string): int uses files, shell, screen, clock {
+  try {
+    const quarantinePath = globalConfig.restoreConfigFromBackup(failure.filePath, backupPath)
+    const kept = quarantinePath != null ? ` \u{2014} the corrupt bytes are kept at ${quarantinePath}` : ""
+    screen.error(`${product.binaryName()}: the configuration was restored from ${backupPath}${kept}. Start Mercury again.`)
+    return 0
+  } catch (e: files.NotFound | files.Denied) {
+    screen.error(`${product.binaryName()}: the restore from ${backupPath} failed (${e.path} could not be read or written) \u{2014} the file is unchanged; copy it by hand: cp "${backupPath}" "${failure.filePath}"`)
+    return 1
+  }
+}
+
+function reset(failure: globalConfig.ConfigParseFailure): int uses files, shell, screen, clock {
+  const quarantinePath = quarantineBeforeReset(failure.filePath)
+  try {
+    files.write(failure.filePath, `${slowOperations.jsonStringify({ kind: "map", map: globalConfig.createDefaultGlobalConfig() }, 2)}\n`)
+  } catch (e: files.NotFound | files.Denied) {
+    screen.error(`${product.binaryName()}: the reset could not write ${failure.filePath} (${e.path} could not be written) \u{2014} the file is unchanged; fix or replace it by hand.`)
+    return 1
+  }
+  const kept = quarantinePath != null ? ` \u{2014} the corrupt bytes are kept at ${quarantinePath}` : ""
+  screen.error(`${product.binaryName()}: the configuration was reset to defaults${kept}.`)
+  return 0
+}
+
+function showInvalidConfigDialog(failure: globalConfig.ConfigParseFailure, interactive: bool): int uses files, shell, screen, clock {
+  const backupPath = globalConfig.findMostRecentBackup(failure.filePath)
+  if (!interactive || !screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+    let lines = [`Configuration error in ${failure.filePath}: ${failure.message}`]
+    if (backupPath != null) {
+      lines.push(`A backup file exists at: ${backupPath}`)
+      lines.push(`You can restore it by running: cp "${backupPath}" "${failure.filePath}"`)
+    }
+    screen.error(lines.join("\n"))
+    return 1
+  }
+  screen.write(compositor.enter())
+  const chosen = chooseInvalidConfig(failure, backupPath)
+  screen.write(compositor.leave())
+  screen.cooked()
+  if (chosen == "restore" && backupPath != null) {
+    return restored(failure, backupPath)
+  }
+  if (chosen == "reset") {
+    return reset(failure)
+  }
+  return 1
+}

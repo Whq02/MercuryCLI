@@ -1,0 +1,303 @@
+failure LlamaEngineFailed { message: string }
+
+type LlamaWhere = "named" | "mercury" | "path" | "homebrew"
+
+type LlamaEngine = { path: string, where: LlamaWhere, build?: int, commit?: string, flags: string[], card?: localEngineModels.EngineGpu, unstartable?: string }
+
+type LlamaJudged = { engine: LlamaEngine, verdict: ggufHeader.GgufEngineVerdict }
+
+type LlamaChoice = { known?: LlamaJudged, unchecked: LlamaJudged[], refused: LlamaJudged[] }
+
+type LlamaFetched = { engine: LlamaEngine, kept?: string }
+
+type LlamaPath = { path: string, where: LlamaWhere }
+
+type LlamaFetchChoice = { words: string, note: string }
+
+type LineSink = (line: string) => void uses clock, screen
+
+const LLAMA_SLEEP_FLAG = "--sleep-idle-seconds"
+const LLAMA_DEVICES_FLAG = "--list-devices"
+const BUILD_SAID = regex.compile("\\bbuild (\\d+)", "")
+const VERSION_BUILD = regex.compile("\\bversion:\\s*(\\d+)\\s*\\(", "")
+const COMMIT_SAID = regex.compile("\\bcommit ([0-9a-f]{7,40})\\b", "")
+const VERSION_COMMIT = regex.compile("\\bversion:\\s*\\d+\\s*\\(([0-9a-f]{7,40})\\)", "")
+const FLAG_SAID = regex.compile("(?:^|[\\s,])(--[a-z0-9][a-z0-9-]*)", "m")
+
+cache(64) let read: Map<string, LlamaEngine> = new Map()
+
+function whereWords(where: LlamaWhere): string {
+  match (where) {
+    "named" => { return "the llama-server you named" },
+    "mercury" => { return "Mercury's own folder" },
+    "path" => { return "PATH" },
+    "homebrew" => { return "Homebrew" }
+  }
+}
+
+function named(): string uses files, shell {
+  return paths.join(filesPath.style(), paths.join(filesPath.style(), envUtils.getMercuryHome() ?? "", "local-setup"), "llama-server.json")
+}
+
+function namedLlamaServer(): string | null uses files, shell, clock, random, screen {
+  let raw = ""
+  try {
+    raw = files.read(named())
+  } catch (e: files.NotFound) {
+    return null
+  } catch (e: files.Denied) {
+    errorLog.logError(`the named llama-server ${named()} could not be read: ${e}`)
+    return null
+  }
+  const parsed = json.parse(raw) catch {
+    errorLog.logError(`the named llama-server ${named()} could not be read: it is not valid JSON`)
+    return null
+  }
+  const path = wirecore.text(parsed, "path")
+  return path.trim() != "" ? path : null
+}
+
+function firstGroup(re: regex.Regex, text: string): string | null {
+  const m = regex.find(re, text, 0)
+  return m == null ? null : regex.group(m, text, 1)
+}
+
+function llamaFlagsOf(help: string): string[] {
+  let flags: string[] = []
+  for (const m of regex.all(FLAG_SAID, help)) {
+    const flag = regex.group(m, help, 1)
+    if (flag != null && !flags.includes(flag)) {
+      flags.push(flag)
+    }
+  }
+  return flags
+}
+
+door function known(key: string): LlamaEngine | null {
+  return read.get(key)
+}
+
+door function keep(key: string, engine: LlamaEngine) {
+  read.set(key, engine)
+}
+
+function readLlamaEngine(path: string, where: LlamaWhere, retry: string): LlamaEngine | null uses files, shell {
+  let stamp = ""
+  try {
+    stamp = `${files.stat(path).modified}`
+  } catch (e: files.NotFound) {
+    return null
+  }
+  const key = `${path}\u{0}${stamp}\u{0}`
+  const seen = known(key)
+  if (seen != null) {
+    return { ...seen, where }
+  }
+  const version = setupIo.runSetupCommand(path, ["--version"], { timeoutMs: 15000 })
+  const said = `${version.stdout}\n${version.stderr}`
+  const build = firstGroup(BUILD_SAID, said) ?? firstGroup(VERSION_BUILD, said)
+  const commit = firstGroup(COMMIT_SAID, said) ?? firstGroup(VERSION_COMMIT, said)
+  if (build == null && commit == null) {
+    const loader = version.stderr.trim().split("\n")[0]
+    const unstartable = localEngineLlama.llamaServerStartsOutcome(loader != "" ? { code: version.rc, failed: loader } : { code: version.rc }, localEngineIdentity.nodePlatform(), retry)
+    const flags: string[] = []
+    return unstartable == null ? null : { path, where, flags, unstartable }
+  }
+  const help = setupIo.runSetupCommand(path, ["--help"], { timeoutMs: 15000 })
+  const flags = llamaFlagsOf(`${help.stdout}\n${help.stderr}`)
+  let engine: LlamaEngine = { path, where, flags }
+  if (build != null) {
+    engine.build = int(build)
+  }
+  if (commit != null) {
+    engine.commit = commit
+  }
+  if (files.system() != "macos" && flags.includes(LLAMA_DEVICES_FLAG)) {
+    const devices = setupIo.runSetupCommand(path, [LLAMA_DEVICES_FLAG], { timeoutMs: 15000 })
+    const card = localEngineLlama.llamaGpuOf(`${devices.stdout}\n${devices.stderr}`)
+    if (card != null) {
+      engine.card = card
+    }
+  }
+  keep(key, engine)
+  return engine
+}
+
+function nameLlamaServer(path: string): LlamaEngine uses files, shell, clock, random fails LlamaEngineFailed {
+  const file = path.trim()
+  if (file == "" || !folders.exists(file)) {
+    fail LlamaEngineFailed { message: `No file at ${file == "" ? "that path" : file}: type the full path of a llama-server, such as /opt/llama.cpp/build/bin/llama-server.` }
+  }
+  const engine = readLlamaEngine(file, "named", "name it again")
+  if (engine == null) {
+    fail LlamaEngineFailed { message: `${file} did not answer --version as llama.cpp's llama-server does: name the llama-server of a llama.cpp build.` }
+  }
+  const unstartable = engine.unstartable
+  if (unstartable != null) {
+    fail LlamaEngineFailed { message: `${file}: ${unstartable}` }
+  }
+  fileStore.publishAtomicSync(named(), `${json.stringify({ path: file })}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+    fail LlamaEngineFailed { message: `${named()} could not be written: ${e.message}` }
+  }
+  return engine
+}
+
+function llamaServerPaths(): LlamaPath[] uses files, shell, clock, random, screen {
+  let found: LlamaPath[] = []
+  const add = (path: string | null, where: LlamaWhere) => {
+    if (path != null && !found.some(row => row.path == path)) {
+      found.push({ path, where })
+    }
+  }
+  const remembered = namedLlamaServer()
+  if (remembered != null && folders.exists(remembered)) {
+    add(remembered, "named")
+  }
+  for (const bin of localEngineLlama.llamaRuntimeBins()) {
+    const built = paths.join(filesPath.style(), bin, programs.executableName("llama-server", files.system()))
+    if (folders.exists(built)) {
+      add(built, "mercury")
+    }
+  }
+  add(setupIo.whichOnPath("llama-server"), "path")
+  if (files.system() == "macos") {
+    for (const path of ["/opt/homebrew/bin/llama-server", "/usr/local/bin/llama-server"]) {
+      if (folders.exists(path)) {
+        add(path, "homebrew")
+      }
+    }
+  }
+  return found
+}
+
+function llamaEngineCandidates(): LlamaEngine[] uses files, shell, clock, random, screen {
+  let found: LlamaEngine[] = []
+  for (const row of llamaServerPaths()) {
+    const engine = readLlamaEngine(row.path, row.where, "look again")
+    if (engine != null) {
+      found.push(engine)
+    }
+  }
+  return found
+}
+
+function pinBuild(): int {
+  return int(localEngineIdentity.LLAMACPP_RELEASE.build.slice(1))
+}
+
+function llamaPinLoads(headers: ggufHeader.GgufHeader[]): bool {
+  return ggufHeader.compareGgufWithEngine(headers, pinBuild()).state == "known"
+}
+
+function buildText(engine: LlamaEngine): string | null {
+  const build = engine.build
+  return build == null ? null : `${build}`
+}
+
+function llamaJudgedBuild(engine: LlamaEngine): int | null {
+  const standing = localEngineIdentity.llamaStanding(buildText(engine), engine.commit ?? null)
+  if (standing == "pin") {
+    return pinBuild()
+  }
+  const build = engine.build
+  if (build != null && localEngineIdentity.llamaBuildStated(build)) {
+    return build
+  }
+  return standing == "floor" ? localEngineIdentity.LLAMACPP_BUILD_FLOOR : build
+}
+
+function judgedAt(engine: LlamaEngine, headers: ggufHeader.GgufHeader[]): ggufHeader.GgufEngineVerdict {
+  const unstartable = engine.unstartable
+  if (unstartable != null) {
+    return { state: "unknown", words: unstartable }
+  }
+  const build = llamaJudgedBuild(engine)
+  return build == null ? { state: "unchecked", words: `not checked: this llama-server says its commit (${engine.commit ?? ""}) but not its build` } : ggufHeader.compareGgufWithEngine(headers, build)
+}
+
+function llamaEngineFor(engines: LlamaEngine[], headers: ggufHeader.GgufHeader[]): LlamaChoice {
+  const judged: LlamaJudged[] = engines.map(engine => ({ engine, verdict: judgedAt(engine, headers) }))
+  const best = judged.find(row => row.verdict.state == "known")
+  let choice: LlamaChoice = { unchecked: judged.filter(row => row.verdict.state == "unchecked"), refused: judged.filter(row => row.verdict.state == "unknown") }
+  if (best != null) {
+    choice.known = best
+  }
+  return choice
+}
+
+function llamaDevice(machine: ggufFit.GgufMachine, engine: LlamaEngine | null): ggufFit.GgufMachine | null {
+  if (machine.system != true) {
+    return machine
+  }
+  if (engine == null) {
+    return null
+  }
+  const card = engine.card
+  return card == null ? machine : { limitBytes: card.usableBytes, source: `${card.name}'s memory` }
+}
+
+function llamaSizeLimit(machine: ggufFit.GgufMachine, engine: LlamaEngine | null, headers: ggufHeader.GgufHeader[]): int | null {
+  const onCard = machine.system == true && engine != null && engine.card != null
+  if (onCard && engine != null && ggufModels.ggufLazyOnCpu(headers, engine.flags)) {
+    return null
+  }
+  return llamaDevice(machine, engine)?.limitBytes
+}
+
+function llamaEngineName(engine: LlamaEngine): string {
+  return `${localEngineIdentity.llamaCppWords(buildText(engine), engine.commit ?? null)} (${whereWords(engine.where)})`
+}
+
+function llamaEngineWords(engine: LlamaEngine): string {
+  return `${llamaEngineName(engine)}${engine.flags.includes(LLAMA_SLEEP_FLAG) ? "" : `${itemGap.GAP}does not sleep when idle`}`
+}
+
+function llamaFetchSource(asset: localEngineIdentity.LlamaReleaseAsset, bin: string): string {
+  return `from github.com/ggml-org/llama.cpp${itemGap.GAP}sha256 ${localEngineIdentity.llamaReleaseFiles(asset).map(file => `${file.sha256.slice(0, 12)}\u{2026}`).join(" and ")}${itemGap.GAP}into ${bin}`
+}
+
+function llamaFetchBytes(asset: localEngineIdentity.LlamaReleaseAsset): int {
+  let sum = 0
+  for (const file of localEngineIdentity.llamaReleaseFiles(asset)) {
+    sum += file.bytes
+  }
+  return sum
+}
+
+function llamaFetchNames(asset: localEngineIdentity.LlamaReleaseAsset): string {
+  return localEngineIdentity.llamaReleaseFiles(asset).map(file => file.name).join(" and ")
+}
+
+function llamaFetchWords(asset: localEngineIdentity.LlamaReleaseAsset): string uses files, shell {
+  return `fetches ${llamaFetchNames(asset)} (${hostBank.bytesWords(llamaFetchBytes(asset))}) ${llamaFetchSource(asset, localEngineLlama.llamaRuntimeBin())}`
+}
+
+function llamaFetchChoice(asset: localEngineIdentity.LlamaReleaseAsset): LlamaFetchChoice uses files, shell {
+  const kept = localEngineLlama.keptLlamaServer()
+  return { words: `fetch llama.cpp ${localEngineIdentity.LLAMACPP_RELEASE.build} (${hostBank.bytesWords(llamaFetchBytes(asset))}) to Mercury's own folder`, note: `${llamaFetchNames(asset)} ${llamaFetchSource(asset, localEngineLlama.llamaRuntimeBin())}${kept != null ? `${itemGap.GAP}the llama-server there is kept as ${paths.basename(filesPath.style(), kept.kept)}` : ""}` }
+}
+
+function fetchLlamaEngine(asset: localEngineIdentity.LlamaReleaseAsset, say: LineSink): LlamaFetched uses files, shell, network, clock, random, screen fails LlamaEngineFailed {
+  const bin = localEngineLlama.llamaRuntimeBin()
+  const fetched = localEngineLlama.fetchLlamaRelease(asset, step => {
+    const file = step.file
+    if (step.step == "bytes") {
+      say(`downloading ${hostBank.bytesWords(step.got ?? 0)} of ${hostBank.bytesWords(step.of ?? 0)}`)
+    } else if (step.step == "verified" && file != null) {
+      say(`sha256 verified${itemGap.GAP}${file.sha256.slice(0, 12)}\u{2026}`)
+    }
+  }) catch (e: localEngineLlama.LlamaInstallError) {
+    fail LlamaEngineFailed { message: `${e.message}: nothing was installed; \u{21b5} tries again, or name a llama-server` }
+  }
+  const engine = readLlamaEngine(fetched.binary, "mercury", "look again")
+  if (engine == null) {
+    fail LlamaEngineFailed { message: `${asset.name} was unpacked into ${bin}, but its llama-server did not answer --version: name a llama-server instead` }
+  }
+  const unstartable = engine.unstartable
+  if (unstartable != null) {
+    fail LlamaEngineFailed { message: unstartable }
+  }
+  say(`unpacked into ${bin}${itemGap.GAP}${llamaEngineWords(engine)}`)
+  const kept = fetched.kept
+  return kept != null ? { engine, kept } : { engine }
+}

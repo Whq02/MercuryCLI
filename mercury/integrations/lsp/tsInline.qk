@@ -1,0 +1,104 @@
+function precedence(t: tsNative.Source, i: int): int {
+  const k = t.nodes[i].kind
+  if (k == "BinaryExpression") {
+    const op = tsNative.code(t, tsNative.child(t, i, "operatorToken"))
+    return match (op) {
+      "," => 0,
+      "??" | "||" => 4,
+      "&&" => 5,
+      "|" => 6,
+      "^" => 7,
+      "&" => 8,
+      "===" | "!==" | "!=" | "==" => 9,
+      "<" | ">" | "<=" | ">=" | "in" | "instanceof" => 10,
+      "<<" | ">>" | ">>>" => 11,
+      "+" | "-" => 12,
+      "*" | "/" | "%" => 13,
+      "**" => 14,
+      _ => 2
+    }
+  }
+  return match (k) {
+    "YieldExpression" => 1,
+    "ArrowFunction" => 2,
+    "ConditionalExpression" => 3,
+    "SatisfiesExpression" | "AsExpression" => 10,
+    "AwaitExpression" | "TypeOfExpression" | "DeleteExpression" | "VoidExpression" | "PrefixUnaryExpression" | "TypeAssertionExpression" => 15,
+    "PostfixUnaryExpression" => 16,
+    "CallExpression" => 18,
+    "PropertyAccessExpression" | "ElementAccessExpression" | "NewExpression" | "TaggedTemplateExpression" | "NonNullExpression" => 19,
+    _ => 20
+  }
+}
+
+function continued(t: tsNative.Source, i: int): bool {
+  const line = tsEdits.lineStart(t, t.nodes[i].start)
+  for (let j = t.nodes[i].parent; j != 0; j = t.nodes[j].parent) {
+    const n = t.nodes[j]
+    if (n.field == "statements" || n.kind == "Block") break
+    if (n.start < line) return n.kind == "BinaryExpression" || n.kind == "ConditionalExpression"
+  }
+  return false
+}
+
+function replacement(t: tsNative.Source, i: int, value: int): tsEdits.Edit {
+  const n = t.nodes[i]
+  const parent = t.nodes[n.parent]
+  const k = parent.kind
+  const kind = t.nodes[value].kind
+  let expression = tsEdits.rendered(t, value, value)
+  if (expression.includes("\n")) {
+    let from = tsEdits.indent(t, t.nodes[value].start)
+    let to = tsEdits.indent(t, n.start)
+    if (kind == "ConditionalExpression") {
+      const question = tsNative.child(t, value, "questionToken")
+      if (question != 0) from = tsEdits.indent(t, t.nodes[question].start)
+      if (!continued(t, i)) to += "  "
+    }
+    if (from != to) expression = expression.split(`\n${from}`).join(`\n${to}`)
+  }
+  if (k == "ShorthandPropertyAssignment") return tsEdits.replace(t, i, `${tsNative.code(t, i)}: ${expression}`)
+  if (k == "TemplateSpan" && kind == "StringLiteral" && t.nodes[t.nodes[parent.parent].parent].kind != "TaggedTemplateExpression") {
+    const literal = tsNative.child(t, n.parent, "literal")
+    if (literal > 0 && n.pos >= 2 && t.text.slice(n.pos - 2, n.pos) == "\u{24}{") {
+      const cooked = tsFacility.cooked(expression).split("\\").join("\\\\").split("`").join("\\`")
+      return { start: n.pos - 2, end: t.nodes[literal].start + 1, text: cooked }
+    }
+  }
+  const tighter = k.endsWith("Expression") && k != "ParenthesizedExpression" && (precedence(t, value) < precedence(t, n.parent) || k == "BinaryExpression" && precedence(t, n.parent) == 0)
+  const functionValue = (kind == "ArrowFunction" || kind == "FunctionExpression") && (k == "CallExpression" || k == "PropertyAccessExpression" || k == "NewExpression")
+  const access = k == "PropertyAccessExpression" && (kind == "NumericLiteral" || kind == "ObjectLiteralExpression")
+  return tsEdits.replace(t, i, tighter || functionValue || access ? `(${expression})` : expression)
+}
+
+function inlineEdits(mut w: lspServerManager.World, t: tsNative.Source, token: int): tsEdits.Edit[] uses files, shell, network, clock fails lspServerManager.LspError {
+  if (t.nodes[token].kind != "Identifier") return []
+  let name = token
+  const own = t.nodes[token].parent
+  if (t.nodes[own].kind == "VariableDeclaration" && t.nodes[t.nodes[t.nodes[own].parent].parent].kind == "VariableStatement" && tsNative.child(t, own, "initializer") != 0) {
+    name = tsNative.child(t, own, "name")
+  } else {
+    name = tsEdits.declared(w, t, token)
+  }
+  if (name == 0 || t.nodes[name].kind != "Identifier" || t.nodes[name].field != "name") return []
+  const decl = t.nodes[name].parent
+  const list = t.nodes[decl].parent
+  const stmt = t.nodes[list].parent
+  const init = tsNative.child(t, decl, "initializer")
+  if (t.nodes[decl].kind != "VariableDeclaration" || t.nodes[stmt].kind != "VariableStatement" || init == 0 || tsEdits.modified(t, stmt, "ExportKeyword")) return []
+  let edits: tsEdits.Edit[] = []
+  for (const link of tsEdits.locations(w, t, name, "documentHighlight")) {
+    const ref = tsEdits.linkedNode(t, link)
+    if (ref == name) continue
+    const parent = t.nodes[t.nodes[ref].parent].kind
+    if (wirecore.number(link, "kind") == 3 && parent != "ShorthandPropertyAssignment" || ["ExportSpecifier", "ExportAssignment", "TypeQuery"].includes(parent) || ref >= decl && ref < t.nodes[decl].after) return []
+    if (t.nodes[ref].kind != "Identifier" || tsNative.code(t, ref) != tsNative.code(t, name)) return []
+    edits.push(replacement(t, ref, init))
+  }
+  if (edits.length == 0) return []
+  const items = t.nodes[list].children
+  const idx = items.indexOf(decl)
+  if (items.length == 1) edits.push(tsEdits.deletion(t, stmt))
+  else edits.push(tsEdits.removeItem(t, items, idx, idx))
+  return edits
+}

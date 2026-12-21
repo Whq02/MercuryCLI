@@ -1,0 +1,9 @@
+const ANCHORED = { today: "Rewrites every match of a syntax pattern across files as one change: each match is replaced by the rewrite built from its captures. A call without apply is a dry run that returns the unified diff per file and a plan token and writes nothing; the same call with apply: true and that plan writes the change after the edit permission ask, atomically with rollback and a re-read of every file, and returns one change receipt naming each file's new anchor.", text: "Replace every syntax match across files in one change. Each replacement uses its captures. Without apply, get a unified diff per file and plan token without writes. Repeat with `apply:true` and that plan for an atomic write after the edit permission request. Includes rollback, a new read of each file and one receipt with each new file anchor." }
+
+const FIELD_REWRITE = { today: "Replacement code in target language: $NAME and $$$NAME insert captured source ($_/$$$ cannot be inserted; every meta-variable must be captured); \"\" deletes the node (and its line when owned).", text: "Replacement code in the target language. `$NAME` and `$$$NAME` insert captured source. All variables require captures, not `$_` or `$$$`. `\"\"` deletes the node and its line if owned." }
+
+const FIELD_RULES = { today: "Pattern/rewrite pairs applied in one pass over the original text, in place of pattern and rewrite.", text: "Pattern and replacement pairs in one pass over the original text instead of pattern and rewrite." }
+
+const FIELD_APPLY = { today: "Default false dry-runs (returns diff + plan token); true writes using plan.", text: "false (default): preview diff and plan token. true: write with plan." }
+
+const FIELD_PLAN = { today: "The plan token (ae-…) the dry run returned; apply refuses when a file, the pattern, the rewrite, the rules or the scope differs from that dry run.", text: "Preview token (`ae-…`). Changes to files, pattern, rewrite, rules or scope prevent application." }

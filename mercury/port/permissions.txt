@@ -1,0 +1,152 @@
+src/permissions/rules/getNextPermissionMode.ts -> mercury/permissions/rules/getNextPermissionMode.qk
+src/permissions/rules/permissionMode.ts -> mercury/permissions/rules/permissionMode.qk
+src/permissions/rules/permissions.ts -> mercury/permissions/rules/permissions.qk
+src/permissions/rules/PermissionRule.ts -> mercury/permissions/rules/permissions.qk (folded)
+src/permissions/rules/permissionResult.ts -> mercury/permissions/rules/permissionResult.qk
+src/permissions/rules/permissionRuleParser.ts -> mercury/permissions/rules/permissionRuleParser.qk
+src/permissions/rules/ruleBraces.ts -> mercury/permissions/rules/ruleBraces.qk
+src/permissions/rules/ruleReason.ts -> mercury/permissions/rules/ruleReason.qk
+src/permissions/rules/decision/rules.ts -> mercury/permissions/rules/decision/rules.qk
+src/permissions/rules/decision/command-analysis/wrappers.ts -> mercury/permissions/rules/decision/command-analysis/wrappers.qk
+src/permissions/rules/modeTransitions.ts -> mercury/permissions/rules/modeTransitions.qk
+src/permissions/rules/lateAllowRules.ts -> mercury/permissions/rules/lateAllowRules.qk
+src/permissions/rules/permissionUpdate.ts -> mercury/permissions/rules/permissionUpdate.qk
+src/permissions/rules/PermissionUpdateSchema.ts -> mercury/permissions/rules/permissionUpdateSchema.qk
+src/permissions/rules/permissionsLoader.ts -> mercury/permissions/rules/permissionsLoader.qk
+src/permissions/rules/permissionDoor.ts -> mercury/permissions/rules/permissionDoor.qk (the session's ToolPermissionContext is held here, today's AppState.toolPermissionContext)
+src/permissions/rules/dangerousPatterns.ts -> mercury/permissions/rules/dangerousPatterns.qk
+src/permissions/rules/permissionSetup.ts -> mercury/permissions/rules/permissionSetup.qk
+src/permissions/rules/capabilityGate.ts -> not needed: a deny rule turns a tool off
+src/permissions/rules/flowAsk.ts -> mercury/permissions/rules/flowAsk.qk
+src/permissions/rules/flowPolicy.ts -> mercury/permissions/rules/flowPolicy.qk
+src/permissions/rules/flowLaw.ts -> mercury/permissions/rules/flowLaw.qk
+src/permissions/rules/decision/requestMessage.ts -> mercury/permissions/rules/decision/requestMessage.qk (a Bash part's redirections come off with platform/shell/bash/commands)
+src/permissions/rules/decision/engine.ts -> mercury/permissions/rules/decision/engine.qk
+src/permissions/rules/decision/wrapper.ts -> mercury/permissions/rules/decision/wrapper.qk
+src/permissions/rules/decision/decisionDoor.ts -> mercury/permissions/rules/decision/decisionDoor.qk
+src/permissions/capability/contract.ts -> mercury/permissions/capability/capabilityContract.qk
+src/permissions/capability/declarations.ts -> mercury/permissions/capability/declarations.qk
+src/permissions/capability/manifest.ts -> mercury/permissions/capability/manifest.qk
+src/permissions/rules/filesystem.ts -> mercury/permissions/rules/filesystem.qk (credentialStoreWriteRefusal comes with Bash's shell paths)
+src/permissions/rules/protectedPaths.ts -> mercury/permissions/rules/protectedPaths.qk
+src/permissions/rules/windowsPath.ts -> mercury/permissions/rules/windowsPath.qk
+src/permissions/rules/uncPath.ts -> mercury/permissions/rules/uncPath.qk (its options are a value: uncPath.PLAIN where today's passes none)
+src/permissions/rules/runtimeProtection.ts -> mercury/permissions/rules/runtimeProtection.qk (its runtime roots are Mercury's homes' runtime folders and the folder quicksilver runs from; the commands are handed with their operand ends beside them)
+src/permissions/rules/ownGround.ts -> mercury/permissions/rules/ownGround.qk
+src/permissions/rules/thisMachine.ts -> mercury/permissions/rules/thisMachine.qk (this machine's own addresses and host name wait for the language)
+src/permissions/rules/decision/command-analysis/exactCommands.ts -> mercury/permissions/rules/decision/command-analysis/exactCommands.qk
+src/permissions/rules/decision/command-analysis/exactWords.ts -> mercury/permissions/rules/decision/command-analysis/exactWords.qk
+src/permissions/rules/decision/command-analysis/preCheck.ts -> mercury/permissions/rules/decision/command-analysis/preCheck.qk
+src/permissions/rules/decision/command-analysis/reading.ts -> mercury/permissions/rules/decision/command-analysis/reading.qk
+src/permissions/rules/decision/command-analysis/textReader.ts -> mercury/permissions/rules/decision/command-analysis/textReader.qk
+src/permissions/wards/wards.ts -> mercury/permissions/wards/wards.qk (the three rule tables are data in wardRules.qk; the work counters are not carried)
+src/permissions/wards/wardsShellRead.ts -> mercury/permissions/rules/decision/command-analysis/textReader.qk (folded)
+src/permissions/wards/wardsRefusals.ts -> mercury/permissions/wards/wardsRefusals.qk (this machine's own host name and addresses wait for the language, so an ssh to this machine by its own name is not yet refused as a brokered start)
+src/permissions/guards/wardsGuard.ts -> mercury/permissions/guards/wardsGuard.qk
+src/permissions/rules/askClock.ts -> mercury/permissions/rules/askClock.qk
+src/permissions/rules/askWords.ts -> mercury/permissions/rules/askWords.qk (missing: parkedAskRowWords, waits for engine/tasks/local-agent/crewmatePause)
+src/permissions/rules/decisionReasonWire.ts -> mercury/permissions/rules/decisionReasonWire.qk (missing: encodeDecisionReasonForWire; the wire check and the typed decode are whole)
+src/permissions/rules/decision/command-analysis/exactParse.ts -> mercury/permissions/rules/decision/command-analysis/exactParse.qk
+src/permissions/rules/decision/command-analysis/shellViews.ts -> mercury/permissions/rules/decision/command-analysis/shellViews.qk
+src/permissions/rules/decision/command-analysis/written.ts -> mercury/permissions/rules/decision/command-analysis/written.qk
+src/permissions/rules/decision/command-analysis/layers.ts -> mercury/permissions/rules/decision/command-analysis/layers.qk
+src/permissions/rules/decision/command-analysis/scripts.ts -> mercury/permissions/rules/decision/command-analysis/scripts.qk
+src/permissions/rules/decision/command-analysis/total.ts -> mercury/permissions/rules/decision/command-analysis/total.qk
+src/permissions/rules/decision/command-analysis/totalPosix.ts -> mercury/permissions/rules/decision/command-analysis/totalPosix.qk
+src/permissions/rules/decision/command-analysis/textCommands.ts -> mercury/permissions/rules/decision/command-analysis/textCommands.qk
+src/permissions/rules/decision/command-analysis/totalPowerShell.ts -> mercury/permissions/rules/decision/command-analysis/totalPowerShell.qk
+src/permissions/rules/decision/command-analysis/oldFolder.ts -> mercury/permissions/rules/decision/command-analysis/oldFolder.qk
+src/permissions/rules/shell-protected-paths/listings.ts -> mercury/permissions/rules/shell-protected-paths/listings.qk (searchesNamesAsText takes the lister's place among the commands, where today's compares the command itself)
+src/permissions/rules/decision/command-analysis/sequence.ts -> mercury/permissions/rules/decision/command-analysis/sequence.qk
+src/permissions/rules/decision/command-analysis/stateStatements.ts -> mercury/permissions/rules/decision/command-analysis/stateStatements.qk
+src/permissions/rules/decision/command-analysis/commandSpans.ts -> mercury/permissions/rules/decision/command-analysis/commandSpans.qk
+src/permissions/rules/decision/command-analysis/analysis.ts -> mercury/permissions/rules/decision/command-analysis/analysis.qk
+src/permissions/rules/decision/commandAnalysis.ts -> mercury/permissions/rules/decision/commandAnalysis.qk (its re-exports are the modules themselves here; pinnedCommandAnalysis is bashAst and the PowerShell parser by name)
+src/permissions/rules/shell-commands/destructiveCommandWarning.ts -> mercury/permissions/rules/shell-commands/destructiveCommandWarning.qk
+src/permissions/rules/shellRuleMatching.ts -> mercury/permissions/rules/shellRuleMatching.qk
+src/permissions/rules/commandContent.ts -> mercury/permissions/rules/commandContent.qk
+src/permissions/rules/safeWrappers.ts -> mercury/permissions/rules/safeWrappers.qk
+src/permissions/rules/webFetchRuleMatches.ts -> mercury/permissions/rules/webFetchRuleMatches.qk (a host is put in the WHATWG form for lower case, IPv4 numbers and IPv6 compression; an international name is not yet turned to punycode, so a rule written in Unicode and a request written in punycode do not meet)
+src/permissions/rules/bashRuleVerdict.ts -> mercury/permissions/rules/bashRuleVerdict.qk (denyByRule takes the matched rule list rather than a function that finds it)
+src/permissions/rules/pathValidation.ts -> mercury/permissions/rules/pathValidation.qk
+src/permissions/rules/shell-commands/sedValidation.ts -> mercury/permissions/rules/shell-commands/sedValidation.qk
+src/permissions/rules/shell-commands/readOnlyCommandValidation.ts -> mercury/permissions/rules/shell-commands/readOnlyCommandValidation.qk (a rule's form and operand check are named, not functions: fitsForm and operandsRead)
+src/permissions/rules/shell-protected-paths/paths.ts -> mercury/permissions/rules/shell-protected-paths/shellWordPaths.qk (named shellWordPaths: the library holds the name paths)
+src/permissions/rules/shell-protected-paths/homes.ts -> mercury/permissions/rules/shell-protected-paths/storeHomes.qk (named storeHomes: a module named homes would take every local named homes)
+src/permissions/rules/shell-protected-paths/words.ts -> mercury/permissions/rules/shell-protected-paths/shellWords.qk (named shellWords: platform/host-os/words holds the name; groups gives each group its operand end beside it, where today's keys a map by the group)
+src/permissions/rules/shell-protected-paths/walk.ts -> mercury/permissions/rules/shell-protected-paths/shellWalk.qk (named shellWalk: the library holds the name walk)
+src/permissions/rules/shell-protected-paths/folders.ts -> mercury/permissions/rules/shell-protected-paths/shellFolders.qk (named shellFolders: a module named folders would take every local named folders; a folder can be entered when its execute bit for this user is set, as the files door has no access())
+src/permissions/rules/shell-protected-paths/inlineScripts.ts -> mercury/permissions/rules/shell-protected-paths/inlineScripts.qk
+src/permissions/cards/PermissionDialog.tsx -> mercury/permissions/cards/PermissionDialog.qk
+src/permissions/cards/PermissionRequestTitle.tsx -> mercury/permissions/cards/PermissionDialog.qk (folded)
+src/permissions/cards/PermissionPrompt.tsx -> mercury/permissions/cards/PermissionPrompt.qk
+src/permissions/cards/FallbackPermissionRequest.tsx -> mercury/permissions/cards/PermissionRequest.qk (fallbackCard; a tool's card description is its fixed description, or the search words for WebSearch, where today's asks the tool for it)
+src/permissions/cards/bash/ShellPermissionRequest.tsx -> mercury/permissions/cards/PermissionRequest.qk
+src/permissions/cards/bash/shellAskOptions.tsx -> mercury/permissions/cards/PermissionRequest.qk (folded)
+src/permissions/cards/ConsentBodyText.tsx -> mercury/permissions/cards/PermissionRequest.qk (folded)
+src/permissions/rules/shell-protected-paths/credentialWrite.ts -> mercury/permissions/rules/shell-protected-paths/credentialWrite.qk
+src/permissions/rules/shell-protected-paths/secretReach.ts -> mercury/permissions/rules/shell-protected-paths/secretReach.qk
+src/permissions/rules/shell-protected-paths/selfProtection.ts -> mercury/permissions/rules/shell-protected-paths/selfProtection.qk
+src/permissions/rules/shellProtectedPaths.ts -> mercury/permissions/rules/shellProtectedPaths.qk (mercurySecretRefusal takes its second word, "it" where today's defaults it)
+src/permissions/rules/decision/command-analysis/commandViews.ts -> mercury/permissions/rules/decision/command-analysis/commandViews.qk (the feed a command hands down the pipe is one type, the one denyRuleReach reads, where today's takes it as a type parameter)
+src/permissions/guards/runStopAdapter.ts -> mercury/permissions/guards/runStopAdapter.qk (the delivered walkthrough a completed interactive run with changes is given waits for sessions/walkthrough/assembleWalkthrough)
+src/permissions/guards/runStop.ts -> mercury/permissions/guards/runStop.qk (armed for the main session at each turn by agentLoop, where today's runner arms it in engine/rows/turn/guards; a turn guard here runs without today's 30 s limit)
+src/permissions/cards/shellAskParts.tsx -> mercury/permissions/cards/shellAskParts.qk
+src/permissions/cards/useShellPermissionFeedback.ts -> mercury/permissions/cards/PermissionPrompt.qk (folded)
+src/permissions/cards/useOptionAmendments.ts -> mercury/permissions/cards/PermissionPrompt.qk (folded)
+src/permissions/cards/ask-user-question/QuestionPermissionRequest.tsx -> mercury/permissions/cards/ask-user-question/QuestionPermissionRequest.qk (pasting an image or a long text into Other or the notes waits for the card's paste and image chips)
+src/permissions/cards/ask-user-question/askUserQuestionParts.tsx -> mercury/permissions/cards/ask-user-question/QuestionPermissionRequest.qk (folded)
+src/permissions/cards/ask-user-question/questionState.ts -> mercury/permissions/cards/ask-user-question/questionState.qk
+src/permissions/cards/ask-user-question/QuestionNavigationBar.tsx -> mercury/permissions/cards/ask-user-question/QuestionNavigationBar.qk
+src/permissions/cards/ask-user-question/interviewLayout.ts -> mercury/permissions/cards/ask-user-question/interviewLayout.qk
+src/permissions/cards/ask-user-question/QuestionView.tsx -> mercury/permissions/cards/ask-user-question/QuestionView.qk (the editor opens on ctrl+g only, not on the Chat chord ctrl+x ctrl+e)
+src/permissions/cards/ask-user-question/SubmitQuestionsView.tsx -> mercury/permissions/cards/ask-user-question/SubmitQuestionsView.qk (the rule explanation waits for the ask's decision reason on the card)
+src/permissions/cards/ask-user-question/PreviewQuestionView.tsx -> mercury/permissions/cards/ask-user-question/PreviewQuestionView.qk
+src/permissions/cards/ask-user-question/previewQuestionBody.tsx -> mercury/permissions/cards/ask-user-question/PreviewQuestionView.qk (folded)
+src/permissions/cards/ask-user-question/PreviewBox.tsx -> mercury/permissions/cards/ask-user-question/PreviewBox.qk
+src/permissions/cards/consentBodyBudget.ts -> mercury/permissions/cards/consentBodyBudget.qk
+src/permissions/cards/file-dialog/FilePermissionDialog.tsx -> mercury/permissions/cards/file-dialog/FilePermissionDialog.qk (the card's facts are read when the ask is made; pgup/pgdn do nothing here, as the card does not scroll)
+src/permissions/cards/file-dialog/permissionOptions.tsx -> mercury/permissions/cards/file-dialog/permissionOptions.qk
+src/permissions/cards/file-dialog/useFilePermissionDialog.ts -> mercury/permissions/cards/PermissionRequest.qk (folded: the options, shift+tab and the answers)
+src/permissions/cards/file-dialog/filePermissionHandlers.ts -> mercury/permissions/cards/PermissionRequest.qk (folded)
+src/permissions/cards/file-write/FileWritePermissionRequest.tsx -> mercury/permissions/cards/file-write/FileWritePermissionRequest.qk (a zip entry's and a SQLite row's write card, a SQLite row's delete card and a remote file's last read wait; new files show without syntax colours, which wait for screen/highlighted-code)
+src/permissions/cards/file-write/WriteDiff.tsx -> mercury/permissions/cards/file-write/FileWritePermissionRequest.qk (folded)
+src/permissions/cards/file-edit/FileEditPermissionRequest.tsx -> mercury/permissions/cards/file-edit/FileEditPermissionRequest.qk (a remote file's preview from its last read waits)
+src/permissions/cards/ConsentFileEditDiff.tsx -> mercury/permissions/cards/file-dialog/FilePermissionDialog.qk (folded)
+src/permissions/cards/filesystem/FilesystemPermissionRequest.tsx -> mercury/permissions/cards/filesystem/FilesystemPermissionRequest.qk
+src/permissions/cards/web-fetch/WebFetchPermissionRequest.tsx -> mercury/permissions/cards/web-fetch/WebFetchPermissionRequest.qk
+src/permissions/cards/skill/SkillPermissionRequest.tsx -> mercury/permissions/cards/skill/SkillPermissionRequest.qk (the skill's description is read from the skill list, where today's carries it on the ask)
+src/permissions/cards/git/GitPermissionRequest.tsx -> mercury/permissions/cards/git/GitPermissionRequest.qk
+src/permissions/rules/serviceInputHistory.ts -> mercury/permissions/rules/serviceInputHistory.qk (stateStatements is synchronous here, so serviceInputAsSent is serviceInputSoFar)
+src/permissions/cards/apollo-review/ApolloReviewPermissionRequest.tsx -> not in this port: the mode was removed by the user
+src/permissions/cards/change-set/ChangeSetPermissionRequest.tsx -> mercury/permissions/cards/change-set/ChangeSetPermissionRequest.qk (the preview is planned when the ask is made)
+src/permissions/cards/browser/BrowserPermissionRequest.tsx -> mercury/permissions/cards/browser/BrowserPermissionRequest.qk (the card's description is the tool's description(input) from today's, kept beside the card)
+src/permissions/cards/memory-rule/MemoryRulePermissionRequest.tsx -> mercury/permissions/cards/memory-rule/MemoryRulePermissionRequest.qk
+src/permissions/cards/notebook-edit/NotebookEditPermissionRequest.tsx -> mercury/permissions/cards/notebook-edit/NotebookEditPermissionRequest.qk
+src/permissions/cards/notebook-edit/NotebookEditDiff.tsx -> mercury/permissions/cards/notebook-edit/NotebookEditPermissionRequest.qk (folded; a new or deleted cell's code shows without syntax colours, which wait for screen/highlighted-code)
+src/permissions/cards/record-convention/RecordConventionPermissionRequest.tsx -> mercury/permissions/cards/record-convention/RecordConventionPermissionRequest.qk
+src/permissions/cards/sed-edit/SedEditPermissionRequest.tsx -> not ported: today's screen asks for a sed command's parse made earlier in its own process, and a chat's commands are parsed in its runner, so a `sed -i` asks on the Bash card there; ours asks on the Bash card too
+src/permissions/cards/powershell/PowerShellPermissionRequest.tsx -> mercury/permissions/cards/PermissionRequest.qk (folded into the shell card: PowerShell command, no folder line, the PowerShell seed for the rule to keep)
+src/permissions/cards/powershell/powershellAskOptions.tsx -> mercury/permissions/cards/PermissionRequest.qk (folded)
+src/permissions/explainer/permissionExplainer.ts -> mercury/permissions/explainer/permissionExplainer.qk
+src/permissions/cards/PermissionExplanation.tsx -> mercury/permissions/cards/PermissionRequest.qk (folded: ctrl+e asks once and toggles, Loading explanation… shimmers, then the explanation, the reasoning and the risk, or the description when none came back; the request runs as a job of the chat's key loop on the chat's own model)
+src/permissions/cards/PermissionRuleExplanation.tsx -> mercury/permissions/cards/PermissionRuleExplanation.qk
+src/permissions/cards/PermissionDecisionDebugInfo.tsx -> mercury/permissions/cards/PermissionDecisionDebugInfo.qk
+src/permissions/cards/consentReasonBudget.ts -> mercury/permissions/cards/consentReasonBudget.qk
+src/permissions/rules/shadowedRuleDetection.ts -> mercury/permissions/rules/shadowedRuleDetection.qk
+src/permissions/cards/CardQueuedWords.tsx -> mercury/permissions/cards/CardQueuedWords.qk
+src/permissions/cards/cardArrival.ts -> mercury/permissions/cards/cardArrival.qk (the keys are held for 400 ms after a card comes and a letter typed in that time goes to the waiting words, as the ones typed ahead of its first paint do; the request logging logs nothing: not needed)
+src/permissions/cards/RemotePathSubtitle.tsx -> mercury/permissions/cards/RemotePathSubtitle.qk
+src/permissions/cards/externalSeatAsk.ts -> mercury/permissions/cards/externalSeatAsk.qk (the ask carries no onSelect or onCancel: its answer goes back by its askId; the kind guard reads a string into the kind)
+src/permissions/cards/file-write/SqliteDeletePermissionRequest.tsx -> mercury/permissions/cards/file-write/SqliteDeletePermissionRequest.qk
+src/permissions/cards/rule-manager/PermissionRuleList.tsx -> mercury/permissions/cards/rule-manager/PermissionRuleList.qk (a modal pane; the deletions and additions run as /permissions' orders, and closing hands the change log on as today's window does: one line a toast, more a receipt)
+src/permissions/cards/rule-manager/AddPermissionRules.tsx -> mercury/permissions/cards/rule-manager/AddPermissionRules.qk (the destinations' paths are read when /permissions opens)
+src/permissions/cards/rule-manager/PermissionRuleDescription.tsx -> mercury/permissions/cards/rule-manager/PermissionRuleDescription.qk
+src/permissions/cards/rule-manager/PermissionRuleInput.tsx -> mercury/permissions/cards/rule-manager/PermissionRuleInput.qk
+src/permissions/rules/rootNotice.ts -> mercury/permissions/rules/rootNotice.qk
+src/permissions/rules/sovereignKillswitch.ts -> mercury/permissions/rules/sovereignKillswitch.qk (the check gives the notice back; the window shows it, the runner applies it at launch)
+src/permissions/guards/structuredOutput.ts -> mercury/permissions/guards/structuredOutput.qk (its caller, the crewmate hook runner, is not ported)
+src/permissions/rules/decision/loadedInstructionsPeek.ts -> mercury/permissions/rules/decision/engine.qk (folded: composedInstructionImportsRead reads instructionFiles.cachedFiles by name)
+src/permissions/rules/permissionModeListener.ts -> mercury/daemon/runner/runnerRows.qk (folded: moded is called where the runner sets a mode; the root notice is permissionSetup's)
+src/permissions/rules/permissionFocus.ts -> mercury/permissions/rules/permissionFocus.qk (the open card is read from the composer's state, so nothing counts mounts or registers a notifier)
+src/permissions/cards/PermissionRequest.tsx -> mercury/permissions/cards/PermissionRequest.qk (the card router; an external seat's ask is drawn by ofSeat and its chosen option goes back by askId through seatBridge.answerExternalSeatAsk, an empty option for a cancel; the card's first moments are cardArrival's)

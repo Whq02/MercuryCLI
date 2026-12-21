@@ -1,0 +1,47 @@
+type CrewChatMessage = { at: int | null, name: string, slot: int | null, content: string, blocker: bool, owner?: bool, cloud?: string, fold?: string[], open?: bool }
+
+function clockOf(zone: localtime.Zone, at: int | null): string {
+  const clock = TranscriptNameplate.formatClock(zone, at)
+  return clock == null ? "" : `${clock} `
+}
+
+function ChatLine(tok: mercuryTokens.Tokens, zone: localtime.Zone, message: CrewChatMessage, width: int): string[] {
+  const name = message.owner == true ? tok.textPrimary : boardChat.chatNameColor(message.name, tok, message.slot)
+  const body = message.blocker ? tok.failureText : tok.textSecondary
+  const target = message.cloud
+  const cloudTag = target == null ? "" : ` [${target != "" ? `cloud${itemGap.GAP}${wrap.plain(target)}${itemGap.GAP}outside this computer` : `cloud${itemGap.GAP}outside this computer`}]`
+  const lines = message.fold ?? []
+  const open = message.open == true
+  const fold = lines.length == 0 ? "" : `${crewSeatSide.SEAT_SIDE_JOIN}${lines.length} line${lines.length == 1 ? "" : "s"} ${open ? "\u{25be}" : "\u{25b8}"}`
+  const row = color.paint(`${clockOf(zone, message.at)}[`, tok.textSecondary) + color.paint(message.name, name) + color.paint(`]${cloudTag} `, tok.textSecondary) + color.paint(wrap.plain(message.content), body) + color.paint(fold, tok.textSecondary)
+  const shown = wrap.flowed(row, max(1, width))
+  if (lines.length == 0 || !open) {
+    return shown
+  }
+  let out = shown
+  for (const line of lines) {
+    for (const part of wrap.flowed(ThemedText.dimColor(`  ${line}`), max(1, width))) {
+      out.push(part)
+    }
+  }
+  return out
+}
+
+function SeatStartRow(tok: mercuryTokens.Tokens, zone: localtime.Zone, message: CrewChatMessage, facts: crewFacts.CrewmateFacts, now: int, columns: int, width: int): string[] {
+  const words = wrap.plain(message.content)
+  const plate = glyphs.truncateToWidth(message.name, crewSeatSide.SEAT_PLATE_COLUMNS)
+  const lead = `${clockOf(zone, message.at)}[${plate}] ${words}`
+  const side = crewSeatSide.fitSeatSide(crewSeatSide.seatSideOf(facts, boardStore.seats().find(one => one.name == facts.seat || one.agent == facts.id), now), columns - wrap.width(lead + crewSeatSide.SEAT_SIDE_JOIN))
+  if (side == null) {
+    return ChatLine(tok, zone, message, width)
+  }
+  const row = color.paint(`${clockOf(zone, message.at)}[`, tok.textSecondary) + color.paint(plate, boardChat.chatNameColor(message.name, tok, message.slot)) + color.paint(`] ${words}`, tok.textSecondary) + ThemedText.dimColor(crewSeatSide.SEAT_SIDE_JOIN + side)
+  return [wrap.clip(row, max(1, width), "\u{2026}")]
+}
+
+function CrewChatRow(tok: mercuryTokens.Tokens, zone: localtime.Zone, message: CrewChatMessage, facts: crewFacts.CrewmateFacts | null, now: int, columns: int, width: int): string[] {
+  if (facts != null) {
+    return SeatStartRow(tok, zone, message, facts, now, columns, width)
+  }
+  return ChatLine(tok, zone, message, width)
+}

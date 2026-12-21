@@ -1,0 +1,29 @@
+cache(256) let broken: Map<string, string> = new Map()
+
+door function broke(key: string, summary: string) {
+  broken.set(key, summary)
+}
+
+door function brokenSummary(key: string): string | null {
+  return broken.get(key) ?? null
+}
+
+function RowErrorBoundary(key: string, drawn: Job<string[]>, origin: crashReport.CrashOrigin = "message-boundary"): string[] uses files, shell, clock, random, screen {
+  const failure = brokenSummary(key)
+  if (failure != null) {
+    return [fallen(failure)]
+  }
+  try {
+    return await drawn
+  } catch (e: Fault) {
+    const summary = ErrorOverview.summarize(e.what)
+    broke(key, summary)
+    errorLog.logError(`${e.what} at ${e.at}`)
+    crashReport.persistCrashReport(e.what, e.at, origin)
+    return [fallen(summary)]
+  }
+}
+
+function fallen(summary: string): string uses files, shell {
+  return color.paint(`${glyphs.GLYPH.warn} a part of this view could not be rendered: ${summary}${itemGap.GAP}crash report: ${crashReport.crashReportDirDisplay()}`, mercuryPalette.FAINT)
+}

@@ -1,0 +1,458 @@
+const POSIX_SHELLS = ["sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "mksh", "yash", "csh", "tcsh"]
+const POWERSHELLS = ["pwsh", "powershell"]
+const SHELL_VALUED = ["-o", "+o", "-O", "+O", "--rcfile", "--init-file"]
+const SCRIPT_VALUED = ["-c", "--command", "-t", "-T", "-E", "--echo", "-I", "--log-in", "-O", "--log-out", "-B", "--log-io", "-m", "--logging-format", "-o", "--output-limit"]
+const START_VALUED = ["workingdirectory", "verb", "windowstyle", "credential", "redirectstandardinput", "redirectstandardoutput", "redirectstandarderror", "environment"]
+const STDIN_PROGRAMS = ["node", "nodejs", "perl", "ruby", "php", "lua", "deno", "bun"]
+const EXPECT_STARTED = regex.compile("(?:^|[\\n;{[])\\s*(?:spawn|exec)\\s+([^\\n;\\]}]+)", "")
+const PRINTF_CONVERSIONS = "sbqdiouxXcfeEgG"
+
+type Pending = { text: string, dialect: reading.ShellDialect, from: int, body?: string, cmd?: bool, same?: bool }
+
+function letters(text: string): bool {
+  return text.split("").every(c => (c >= "A" && c <= "Z") || (c >= "a" && c <= "z"))
+}
+
+function clusterWith(word: string, letter: string): bool {
+  return word.length >= 2 && word[0] == "-" && letters(word.slice(1)) && word.slice(1).includes(letter)
+}
+
+function signed(word: string): bool {
+  return word.startsWith("-") || word.startsWith("+")
+}
+
+function scriptWordAfter(argv: string[], option: (word: string) => bool, valued: string[]): string | null {
+  let i = 1
+  while (i < argv.length) {
+    const word = argv[i]
+    if (word == "--" || !signed(word)) {
+      return null
+    }
+    if (option(word)) {
+      const at = i + 1 < argv.length && argv[i + 1] == "--" ? i + 2 : i + 1
+      return at < argv.length ? argv[at] : null
+    }
+    if (valued.includes(word)) {
+      i += 1
+    }
+    i += 1
+  }
+  return null
+}
+
+function operandsAfter(argv: string[], valued: string[]): string[] {
+  let i = 1
+  while (i < argv.length) {
+    const word = argv[i]
+    if (word == "--") {
+      return argv.slice(i + 1)
+    }
+    if (!word.startsWith("-")) {
+      return argv.slice(i)
+    }
+    if (valued.includes(word)) {
+      i += 1
+    }
+    i += 1
+  }
+  return []
+}
+
+function readsStdin(argv: string[]): bool {
+  let i = 1
+  while (i < argv.length) {
+    const word = argv[i]
+    if (word == "-" || word == "-s" || clusterWith(word, "s")) {
+      return true
+    }
+    if (word == "--") {
+      return i + 1 >= argv.length
+    }
+    if (!signed(word)) {
+      return false
+    }
+    if (clusterWith(word, "c")) {
+      return false
+    }
+    if (SHELL_VALUED.includes(word)) {
+      i += 1
+    }
+    i += 1
+  }
+  return true
+}
+
+function stdinProgram(layer: reading.Layer): bool {
+  if (POSIX_SHELLS.includes(layer.program)) {
+    return readsStdin(layer.argv)
+  }
+  const python = layer.program.startsWith("python") && layer.program.slice(6).split("").every(c => (c >= "0" && c <= "9") || c == ".")
+  if (python || STDIN_PROGRAMS.includes(layer.program)) {
+    return layer.argv.length == 1 || layer.argv.slice(1).every(word => word == "-")
+  }
+  return false
+}
+
+function lastLayer(argv: string[]): reading.Layer[] {
+  const found = layers.layersOf(argv, null)
+  return found.length == 0 ? [] : [found[found.length - 1]]
+}
+
+function scriptSentToProgram(argv: string[], text: string): string | null {
+  const last = lastLayer(argv)
+  if (last.length == 0) {
+    return null
+  }
+  const layer = last[0]
+  if (POSIX_SHELLS.includes(layer.program)) {
+    return readsStdin(layer.argv) ? text : null
+  }
+  if (POWERSHELLS.includes(layer.program)) {
+    return layer.argv.slice(1).some(word => word.toLowerCase().startsWith("-c") || word.toLowerCase().startsWith("-f")) ? null : bashAst.shellCommandText([layer.program, "-Command", text])
+  }
+  if (layer.program == "cmd") {
+    return layer.argv.slice(1).some(word => word.toLowerCase() == "/c" || word.toLowerCase() == "//c") ? null : bashAst.shellCommandText(["cmd", "/c", text])
+  }
+  return null
+}
+
+function printedBy(commands: reading.ReadCommand[], at: int): string | null {
+  if (at < 0 || at >= commands.length) {
+    return null
+  }
+  const last = lastLayer(commands[at].argv)
+  if (last.length == 0) {
+    return null
+  }
+  if (last[0].program == "echo") {
+    return echoText(last[0].argv)
+  }
+  return last[0].program == "printf" ? printfText(last[0].argv) : null
+}
+
+function powerShellCommandOption(word: string): bool {
+  return word.length >= 2 && "-command".startsWith(word.toLowerCase())
+}
+
+function cmdScriptOption(word: string): bool {
+  const lower = word.toLowerCase()
+  return lower == "/c" || lower == "/k" || lower == "//c" || lower == "//k"
+}
+
+function nestedScripts(command: reading.ReadCommand, from: int, commands: reading.ReadCommand[]): Pending[] {
+  let out: Pending[] = []
+  for (const layer of layers.layersOf(command.argv, null)) {
+    const program = layer.program
+    const argv = layer.argv
+    const same = layers.inSameShell(layer)
+    const sameBash = same && command.dialect == "posix"
+    if (POSIX_SHELLS.includes(program) || program == "source" || program == "." || program == "eval") {
+      let feeding = command.inputInner
+      for (const group of command.inner) {
+        feeding = feeding.concat(group)
+      }
+      for (const at of feeding) {
+        const printed = printedBy(commands, at)
+        if (printed != null) {
+          out.push({ text: printed, dialect: "posix", from, same: sameBash && !POSIX_SHELLS.includes(program) })
+        }
+      }
+    }
+    if (POSIX_SHELLS.includes(program)) {
+      const script = scriptWordAfter(argv, word => clusterWith(word, "c"), SHELL_VALUED)
+      const input = command.input
+      if (script != null) {
+        out.push({ text: script, dialect: "posix", from })
+      } else if (input != null && readsStdin(argv)) {
+        out.push({ text: input, dialect: "posix", from })
+      }
+    } else if (program == "eval") {
+      if (argv.length > 1) {
+        out.push({ text: argv.slice(1).join(" "), dialect: command.dialect, from, same: sameBash })
+      }
+    } else if (program == "su" || program == "runuser") {
+      for (let i = 1; i < argv.length; i += 1) {
+        const word = argv[i]
+        if ((word == "-c" || word == "--command" || word == "--session-command") && i + 1 < argv.length) {
+          out.push({ text: argv[i + 1], dialect: "posix", from })
+        } else if (word.startsWith("--command=")) {
+          out.push({ text: word.slice(10), dialect: "posix", from })
+        }
+      }
+    } else if (program == "expect") {
+      const script = scriptWordAfter(argv, word => word == "-c", ["-f", "-D"])
+      if (script != null) {
+        for (const started of regex.all(EXPECT_STARTED, script)) {
+          out.push({ text: script.slice(started.groups[2], started.groups[3]), dialect: "posix", from })
+        }
+      }
+    } else if (program == "script") {
+      const given = scriptWordAfter(argv, word => word == "-c" || word == "--command", SCRIPT_VALUED)
+      const operands = operandsAfter(argv, SCRIPT_VALUED)
+      if (given != null) {
+        out.push({ text: given, dialect: "posix", from })
+      } else if (operands.length > 1) {
+        out.push({ text: bashAst.shellCommandText(operands.slice(1)), dialect: "posix", from })
+      }
+    } else if (program == "trap") {
+      if (argv.length > 2 && !argv[1].startsWith("-")) {
+        out.push({ text: argv[1], dialect: "posix", from })
+      }
+    } else if (POWERSHELLS.includes(program)) {
+      for (let i = 1; i < argv.length; i += 1) {
+        if (!powerShellCommandOption(argv[i])) {
+          continue
+        }
+        if (i + 1 < argv.length) {
+          out.push({ text: argv.slice(i + 1).join(" "), dialect: "powershell", from })
+        }
+        break
+      }
+    } else if (program == "cmd") {
+      let at = -1
+      for (let i = 0; i < argv.length; i += 1) {
+        if (at < 0 && cmdScriptOption(argv[i])) {
+          at = i
+        }
+      }
+      if (at >= 0 && at + 1 < argv.length) {
+        out.push({ text: argv.slice(at + 1).join(" "), dialect: "powershell", from, cmd: true })
+      }
+    } else if (command.dialect == "powershell" && (program == "invoke-expression" || program == "iex")) {
+      const script = argv.slice(1).filter(word => !(word.length >= 2 && word[0] == "-" && letters(word.slice(1))))
+      const handed = command.handed
+      if (script.length > 0) {
+        out.push({ text: script.join(" "), dialect: "powershell", from, same })
+      } else if (handed != null) {
+        out.push({ text: handed, dialect: "powershell", from, same })
+      }
+    } else if (command.dialect == "powershell" && (program == "start-process" || program == "saps" || program == "start")) {
+      const started = startedBy(argv.slice(1))
+      if (started != null) {
+        out.push({ text: started, dialect: "powershell", from })
+      }
+    }
+  }
+  return out
+}
+
+function startedBy(words: string[]): string | null {
+  let file: string | null = null
+  let handed: string[] = []
+  let taking = false
+  let i = 0
+  while (i < words.length) {
+    const word = words[i]
+    let nameEnd = 1
+    while (nameEnd < word.length && ((word[nameEnd] >= "A" && word[nameEnd] <= "Z") || (word[nameEnd] >= "a" && word[nameEnd] <= "z"))) {
+      nameEnd += 1
+    }
+    const hasValue = nameEnd < word.length && word[nameEnd] == ":" && !word.slice(nameEnd + 1).includes("\n")
+    const named = word.startsWith("-") && nameEnd > 1 && (nameEnd == word.length || hasValue)
+    if (!named) {
+      if (file == null && !taking) {
+        file = word
+      } else {
+        handed.push(word.endsWith(",") ? word.slice(0, word.length - 1) : word)
+      }
+      i += 1
+      continue
+    }
+    const name = word.slice(1, nameEnd).toLowerCase()
+    const value: string | null = hasValue ? word.slice(nameEnd + 1) : null
+    taking = false
+    if (name == "whatif") {
+      return null
+    }
+    if ("filepath".startsWith(name)) {
+      if (value != null) {
+        file = value
+      } else {
+        i += 1
+        file = i < words.length ? words[i] : null
+      }
+    } else if ("argumentlist".startsWith(name) || name == "args") {
+      taking = true
+      if (value != null) {
+        handed.push(value)
+      }
+    } else if (value == null && START_VALUED.some(full => full.startsWith(name))) {
+      i += 1
+    }
+    i += 1
+  }
+  if (file == null || !layers.wordKnown(file)) {
+    return null
+  }
+  return `& '${file.split("'").join("''")}' ${handed.join(" ")}`.trim()
+}
+
+function digitValue(c: string, base: int): int {
+  const at = "0123456789abcdef".indexOf(c.toLowerCase())
+  return at >= 0 && at < base ? at : -1
+}
+
+function ansiC(text: string): string {
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    if (text[i] != "\\" || i + 1 >= text.length) {
+      out += text[i]
+      i += 1
+      continue
+    }
+    const c = text[i + 1]
+    if (c == "x" && i + 2 < text.length && digitValue(text[i + 2], 16) >= 0) {
+      let value = digitValue(text[i + 2], 16)
+      let used = 3
+      if (i + 3 < text.length && digitValue(text[i + 3], 16) >= 0) {
+        value = value * 16 + digitValue(text[i + 3], 16)
+        used = 4
+      }
+      out += String.fromCodePoint(value)
+      i += used
+      continue
+    }
+    if (digitValue(c, 8) >= 0) {
+      let value = 0
+      let used = 1
+      while (used <= 3 && i + used < text.length && digitValue(text[i + used], 8) >= 0) {
+        value = value * 8 + digitValue(text[i + used], 8)
+        used += 1
+      }
+      out += String.fromCodePoint(value)
+      i += used
+      continue
+    }
+    if (c == "n") {
+      out += "\n"
+    } else if (c == "t") {
+      out += "\t"
+    } else if (c == "r") {
+      out += "\r"
+    } else if (c == "e" || c == "E") {
+      out += "\u{1b}"
+    } else {
+      out += c
+    }
+    i += 2
+  }
+  return out
+}
+
+function echoText(argv: string[]): string {
+  let i = 1
+  let escapes = false
+  while (i < argv.length && argv[i].length >= 2 && argv[i][0] == "-" && argv[i].slice(1).split("").every(c => c == "n" || c == "e" || c == "E")) {
+    if (argv[i].includes("e")) {
+      escapes = true
+    }
+    i += 1
+  }
+  const text = argv.slice(i).join(" ")
+  return escapes ? ansiC(text) : text
+}
+
+function conversionEnd(format: string, at: int): int {
+  if (at + 1 < format.length && format[at + 1] == "%") {
+    return at + 2
+  }
+  let j = at + 1
+  while (j < format.length && "-+ #0".includes(format[j])) {
+    j += 1
+  }
+  while (j < format.length && format[j] >= "0" && format[j] <= "9") {
+    j += 1
+  }
+  if (j + 1 < format.length && format[j] == "." && format[j + 1] >= "0" && format[j + 1] <= "9") {
+    j += 1
+    while (j < format.length && format[j] >= "0" && format[j] <= "9") {
+      j += 1
+    }
+  }
+  return j < format.length && PRINTF_CONVERSIONS.includes(format[j]) ? j + 1 : -1
+}
+
+function printfText(argv: string[]): string {
+  let i = 1
+  if (i < argv.length && argv[i] == "--") {
+    i += 1
+  }
+  if (i >= argv.length) {
+    return ""
+  }
+  const format = argv[i]
+  const values = argv.slice(i + 1)
+  let out = ""
+  let at = 0
+  for (let pass = 0; pass < 64; pass += 1) {
+    let k = 0
+    while (k < format.length) {
+      const end = format[k] == "%" ? conversionEnd(format, k) : -1
+      if (end < 0) {
+        out += format[k]
+        k += 1
+        continue
+      }
+      if (format.slice(k, end) == "%%") {
+        out += "%"
+      } else {
+        out += at < values.length ? values[at] : ""
+        at += 1
+      }
+      k = end
+    }
+    if (at >= values.length) {
+      break
+    }
+  }
+  return ansiC(out)
+}
+
+function closes(text: string, from: int, quote: string): int {
+  let end = from
+  while (end < text.length && text[end] != quote) {
+    end += text[end] == "\\" && quote != "'" ? 2 : 1
+  }
+  return end
+}
+
+function buriedScripts(text: string, quoted: bool): string[] {
+  let out: string[] = []
+  let i = 0
+  while (i < text.length) {
+    const ch = text[i]
+    if (ch == "\\") {
+      i += 1
+    } else if (quoted && ch == "'") {
+      i = closes(text, i + 1, "'")
+    } else if (ch == "`") {
+      const end = closes(text, i + 1, "`")
+      out.push(text.slice(i + 1, end < text.length ? end : text.length))
+      i = end
+    } else if (ch == "\$" && i + 1 < text.length && text[i + 1] == "(" && !(i + 2 < text.length && text[i + 2] == "(")) {
+      let depth = 0
+      let end = i + 1
+      while (end < text.length) {
+        const inside = text[end]
+        if (inside == "\\") {
+          end += 1
+        } else if (inside == "'" || inside == "\"") {
+          end = closes(text, end + 1, inside)
+        } else if (inside == "(") {
+          depth += 1
+        } else if (inside == ")") {
+          depth -= 1
+          if (depth == 0) {
+            break
+          }
+        }
+        end += 1
+      }
+      out.push(text.slice(i + 2, end < text.length ? end : text.length))
+      i = end
+    }
+    i += 1
+  }
+  return out.filter(script => script.trim() != "")
+}

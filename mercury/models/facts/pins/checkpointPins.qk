@@ -1,0 +1,82 @@
+const QWEN_2B_GGUF: fallbackPins.Observation<localEngineModels.EngineCheckpoint> = {
+  source: "src/models/local-engine/server/models.ts",
+  observedAt: "2026-12-19",
+  value: { repo: "unsloth/Qwen3.5-2B-GGUF", label: "Qwen3.5 2B", shortName: "qwen3.5-2b", family: "qwen3_5", architecture: "qwen35", weightsBytes: 1_280_835_840, downloadBytes: 1_280_835_840, kvBytesPerToken: 12_288, onGpu: { weightsBytes: 1_269_825_536, contextBytes: 22_020_096, computeBytes: 54_525_952, computeBytesPerToken: 1_024 }, kvCache: ["f16"], trainedMax: 262_144, promptCacheGib: 1, qualified: true, gguf: { repo: "unsloth/Qwen3.5-2B-GGUF", file: "Qwen3.5-2B-Q4_K_M.gguf", quant: "Q4_K_M", revision: "f6d5376be1edb4d416d56da11e5397a961aca8ae", sha256: "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223", bytes: 1_280_835_840 } }
+}
+
+const QWEN_4B_GGUF: fallbackPins.Observation<localEngineModels.EngineCheckpoint> = {
+  source: "src/models/local-engine/server/models.ts",
+  observedAt: "2026-12-19",
+  value: { repo: "unsloth/Qwen3.5-4B-GGUF", label: "Qwen3.5 4B", shortName: "qwen3.5-4b", family: "qwen3_5", architecture: "qwen35", weightsBytes: 2_740_937_888, downloadBytes: 2_740_937_888, kvBytesPerToken: 32_768, onGpu: { weightsBytes: 2_729_443_328, contextBytes: 54_525_952, computeBytes: 82_837_504, computeBytesPerToken: 1_024 }, kvCache: ["f16"], trainedMax: 262_144, promptCacheGib: 1, qualified: true, gguf: { repo: "unsloth/Qwen3.5-4B-GGUF", file: "Qwen3.5-4B-Q4_K_M.gguf", quant: "Q4_K_M", revision: "e87f176479d0855a907a41277aca2f8ee7a09523", sha256: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4", bytes: 2_740_937_888 } }
+}
+
+const QWEN_27B_DFLASH2: fallbackPins.Observation<localEngineModels.Drafter> = {
+  source: "src/models/local-engine/server/models.ts",
+  observedAt: "2026-12-19",
+  value: { type: "draft-dflash2", depth: 7, sinceBuild: 12_977, repo: "z-lab/Qwen3.8-27B-DFlash2-GGUF", weightsBytes: 1_143_006_816, kvBytes: 41_943_040, gguf: { repo: "z-lab/Qwen3.8-27B-DFlash2-GGUF", file: "Qwen3.8-27B-DFlash2-Q4_K_M.gguf", quant: "Q4_K_M", revision: "2d9571f8ce46e151f61c6499c99dee6079e1d610", sha256: "1a25c56858e1ebe93f2718ac1d49d1151f9323325c1bbfd6209370f4db131ebd", bytes: 1_143_006_816 } }
+}
+
+const QWEN_27B_GGUF: fallbackPins.Observation<localEngineModels.EngineCheckpoint> = {
+  source: "src/models/local-engine/server/models.ts",
+  observedAt: "2026-12-19",
+  value: { repo: "unsloth/Qwen3.8-27B-GGUF", label: "Qwen3.8 27B", shortName: "qwen3.8-27b", family: "qwen3_5", architecture: "qwen35", weightsBytes: 16_564_259_744, downloadBytes: 16_564_259_744, kvBytesPerToken: 65_536, onGpu: { weightsBytes: 15_486_418_944, contextBytes: 162_529_280, computeBytes: 130_023_424, computeBytesPerToken: 1_024, computeBytesPerTokenByKv: { q8_0: 5_120 } }, kvCache: ["f16", "q8_0"], draft: { type: "draft-mtp", depth: 3, sinceBuild: 13_024, kvBytesPerToken: 4_096, weightsBytes: 351_272_960, contextBytes: 14_680_064 }, drafters: [QWEN_27B_DFLASH2.value], trainedMax: 262_144, promptCacheGib: 1, qualified: true, gguf: { repo: "unsloth/Qwen3.8-27B-GGUF", file: "Qwen3.8-27B-UD-Q4_K_M.gguf", quant: "UD-Q4_K_M", revision: "4af51b3542f775b0a8e4b310bfb3f17e01c306c9", sha256: "1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529", bytes: 16_564_259_744 } }
+}
+
+const SETUP_PULL_CANDIDATES: fallbackPins.Observation<setupTypes.SetupPullCandidate[]> = {
+  source: "src/models/local-setup/setupChoose.ts",
+  observedAt: "2026-12-19",
+  value: [
+    { tag: "qwen3.5:0.8b", sizeWords: "1.2 GB", sizeBytes: 1200000000, trainedMax: setupChoose.QWEN35_TRAINED_MAX, geometry: setupChoose.qwen35(24, 6, 2) },
+    { tag: "qwen3.5:2b", sizeWords: "3.1 GB", sizeBytes: 3100000000, trainedMax: setupChoose.QWEN35_TRAINED_MAX, geometry: setupChoose.qwen35(24, 6, 2) },
+    { tag: "qwen3.5:4b", sizeWords: "4.0 GB", sizeBytes: 4000000000, trainedMax: setupChoose.QWEN35_TRAINED_MAX, geometry: setupChoose.qwen35(32, 8, 4) },
+    { tag: setupTypes.SETUP_MODEL_TAG, sizeWords: "7.6 GB", sizeBytes: 7600000000, trainedMax: setupChoose.QWEN35_TRAINED_MAX, geometry: setupChoose.qwen35(32, 8, 4) },
+    { tag: "qwen3.5:27b", sizeWords: "20 GB", sizeBytes: 20000000000, trainedMax: setupChoose.QWEN35_TRAINED_MAX, geometry: setupChoose.qwen35(64, 16, 4) },
+    { tag: "qwen3.5:35b", sizeWords: "22 GB", sizeBytes: 22000000000, trainedMax: setupChoose.QWEN35_TRAINED_MAX, geometry: setupChoose.qwen35(40, 10, 2) },
+    { tag: "qwen3.6:35b-a3b-coding", sizeWords: "24 GB", sizeBytes: 24000000000, trainedMax: setupChoose.QWEN35_TRAINED_MAX, geometry: setupChoose.qwen35(41, 10, 2), note: `35B-A3B MoE${itemGap.GAP}3B active${itemGap.GAP}coding` },
+    { tag: "qwen3.5:122b", sizeWords: "81 GB", sizeBytes: 81000000000, trainedMax: setupChoose.QWEN35_TRAINED_MAX, geometry: setupChoose.qwen35(48, 12, 2) }
+  ]
+}
+
+const SETUP_MODEL_TAG: fallbackPins.Observation<string> = {
+  source: "src/models/local-setup/setupTypes.ts",
+  observedAt: "2026-12-19",
+  value: "qwen3.5:9b"
+}
+
+const SETUP_MODEL_LIBRARY: fallbackPins.Observation<string> = {
+  source: "src/models/local-setup/setupTypes.ts",
+  observedAt: "2026-12-19",
+  value: "ollama.com/library/qwen3.5"
+}
+
+const BOX_RECIPES: fallbackPins.Observation<boxRecipes.BoxRecipe[]> = {
+  source: "src/models/hosting/boxRecipes.ts",
+  observedAt: "2026-12-19",
+  value: [
+    { id: "nemotron35-bolt", label: `Nemotron 3.5 Bolt 74B${itemGap.GAP}IQ2_XXS`, model: "nemotron-3.5-bolt:74b-a9b", engine: "ollama", memoryGb: 32, downloadGb: 25, contextPerSlot: 262144, verified: { by: "measured", on: "2026-10-19", source: "https://ollama.com/library/nemotron-3.5-bolt:74b-a9b", note: "7\u{2013}11 tok/s in one Ollama 0.40.5 run; upstream still labels Apple Silicon unsupported. Not a general compatibility claim." } },
+    boxRecipes.ollama("qwen38-27b", `Qwen3.8 27B${itemGap.GAP}Q4_K_M`, "qwen3.8:27b-mtp-q4_K_M", 18, 26),
+    boxRecipes.ollama("gemma4-26b", "Gemma 4 26B", "gemma4:26b", 19, 28),
+    boxRecipes.ollama("gemma4-31b", "Gemma 4 31B", "gemma4:31b", 20, 32),
+    boxRecipes.ollama("qwen36-35b", `Qwen3.6 35B A3B${itemGap.GAP}coding`, "qwen3.6:35b-a3b-coding", 24, 32),
+    { id: "qwen38-27b-gguf", label: `Qwen3.8 27B${itemGap.GAP}GGUF Q4_K_M`, model: "unsloth/Qwen3.8-27B-GGUF", engine: "llamacpp", memoryGb: 26, downloadGb: 17, contextPerSlot: 262144, slots: 1, files: ["Qwen3.8-27B-UD-Q4_K_M.gguf"], revision: "4ca720788d1e01f1bff70c033e0d0028fd02e502", hashes: { "Qwen3.8-27B-UD-Q4_K_M.gguf": "322e194ff79741c7baa497c240f677f54b201b0efab44ca8e50f122b39123482" }, verified: { by: "documented", source: "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF", note: "Metal on Apple Silicon; weights fit, runtime allocation verified at start." } },
+    { id: "glm53-flash-gguf", label: `GLM-5.3-Flash${itemGap.GAP}GGUF UD-Q4_K_XL`, model: "unsloth/GLM-5.3-Flash-GGUF", engine: "llamacpp", memoryGb: 200, downloadGb: 200, contextPerSlot: 131072, slots: 4, files: ["UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00001-of-00006.gguf", "UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00002-of-00006.gguf", "UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00003-of-00006.gguf", "UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00004-of-00006.gguf", "UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00005-of-00006.gguf", "UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00006-of-00006.gguf"], verified: { by: "documented", source: "https://unsloth.ai/docs/models/glm-5.3-flash", note: "200 GB weights requirement; additional runtime memory depends on context." } }
+  ]
+}
+
+const ENGINE_EFFORTS: fallbackPins.Observation<string[]> = {
+  source: "src/models/local-engine/server/serve.ts",
+  observedAt: "2026-12-19",
+  value: ["max", "xhigh", "high", "medium", "low", "minimal", "none"]
+}
+
+const THINKING_RANK: fallbackPins.Observation<string[]> = {
+  source: "src/models/hosting/tune.ts",
+  observedAt: "2026-12-19",
+  value: ["max", "xhigh", "high", "medium", "low"]
+}
+
+const EFFORT_WORDS: fallbackPins.Observation<string[]> = {
+  source: "src/models/hosting/recipesFile.ts",
+  observedAt: "2026-12-19",
+  value: ["low", "medium", "high", "xhigh", "max"]
+}

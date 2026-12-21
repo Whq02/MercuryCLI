@@ -1,0 +1,16 @@
+type GeminiAiPlanModel = { id: string, name: string, levels: string[] }
+
+const GEMINI_AI_PLAN_MODELS: GeminiAiPlanModel[] = cataloguePins.GEMINI_AI_PLAN_MODELS.value
+
+const GEMINI_AI_PLAN_CONTEXT_TOKENS = cataloguePins.GEMINI_AI_PLAN_CONTEXT_TOKENS.value
+const GEMINI_AI_PLAN_OUTPUT_TOKENS = cataloguePins.GEMINI_AI_PLAN_OUTPUT_TOKENS.value
+
+function geminiAiPlanModel(model: string): GeminiAiPlanModel | null {
+  const bare = promptTier.stripBrackets(model.trim()).toLowerCase()
+  return GEMINI_AI_PLAN_MODELS.find(row => row.id == bare)
+}
+
+function geminiAiPlanModelList(): string {
+  const ids = GEMINI_AI_PLAN_MODELS.map(row => row.id)
+  return `${ids.slice(0, ids.length - 1).join(", ")} and ${ids[ids.length - 1]}`
+}

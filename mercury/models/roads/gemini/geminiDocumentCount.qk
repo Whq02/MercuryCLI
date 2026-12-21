@@ -1,0 +1,29 @@
+function countGeminiDocuments(model: string, documents: dialog.Part[]): documentCount.DocumentCount uses files, shell, network, clock, secrets, random, screen fails documentCount.CountAnswered {
+  let files: string[] = []
+  for (const document of documents) {
+    const data = pdfBlock.pdfBlockData(document)
+    if (data != null) {
+      files.push(data)
+    }
+  }
+  if (files.length < documents.length) {
+    return documentCount.uncounted("Mercury asks Gemini to count a PDF alone")
+  }
+  const auth = geminiAccounts.resolveGeminiRequestAuth(null, false)
+  if (auth == null || (auth.account.kind != "api-key" && auth.account.kind != "oauth")) {
+    return documentCount.uncounted("Gemini has no call that counts one for this sign-in")
+  }
+  const id = routeLaw.qualifiedWireId(model)
+  const effective = auth.account.kind == "api-key" ? geminiPins.geminiKeyRoute(id, dates.iso(clock.now()).slice(0, 10))?.id ?? id : id
+  let headers: Map<string, string> = new Map()
+  for (const [name, value] of auth.headers) {
+    headers.set(name, value)
+  }
+  headers.set("content-type", "application/json")
+  const parts = files.map(data => `{"inlineData":{"mimeType":"application/pdf","data":${json.stringify(data)}}}`)
+  const answer = fetchDeadline.fetchWithProviderDeadline("gemini", documentCount.COUNT_TIMEOUT_MS, "POST", `${auth.baseUrl}/models/${percent.encode(effective)}:countTokens`, headers, `{"contents":[{"role":"user","parts":[${parts.join(",")}]}]}`)
+  if (answer.status < 200 || answer.status > 299) {
+    fail documentCount.CountAnswered { status: answer.status }
+  }
+  return documentCount.counted(wirecore.number(wirecore.parse(answer.body), "totalTokens"))
+}

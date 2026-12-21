@@ -1,0 +1,200 @@
+const NO_LSP_SERVERS_CONFIGURED: resultText.Pair = { today: "No LSP servers are configured for this workspace.", text: "No LSP servers configured for this workspace." }
+
+const LSP_FORMAT_RANGE_FIELDS: resultText.Pair = { today: "formatRange failed: line, character, endLine and endCharacter are all required.", text: "formatRange failed: give line, character, endLine and endCharacter." }
+
+const LSP_MOVE_NEEDS_TARGET: resultText.Pair = { today: "moveSymbol needs targetPath — the file the declaration moves to (created when it does not exist, appended to when it does).", text: "moveSymbol needs targetPath. It creates the destination file or appends the declaration if the file exists." }
+
+const LSP_RAW_APPLY_EDIT: resultText.Pair = { today: "a server→client request — a client cannot send it", text: "only the server can send this request to the client" }
+
+const LSP_RAW_EXECUTE_COMMAND: resultText.Pair = { today: "it runs a server-side command that can edit the workspace outside the transaction — use LspCodeAction with apply: true", text: "the server command can edit the workspace outside the transaction. Use LspCodeAction with apply: true" }
+
+const LSP_RAW_USE_CODE_ACTION: resultText.Pair = { today: "use LspCodeAction — resolved edits ride the apply transaction", text: "use LspCodeAction for resolved edits in the apply transaction" }
+
+const LSP_RAW_USE_FORMAT: resultText.Pair = { today: "use LspFormat", text: "use LspFormat" }
+
+const LSP_RAW_USE_MOVE_FILE: resultText.Pair = { today: "use LspMoveFile — the move and its import edits ride one transaction", text: "use LspMoveFile for one transaction with the file move and import edits" }
+
+const LSP_RAW_USE_RENAME: resultText.Pair = { today: "use LspRename — its result rides the drift-safe apply transaction", text: "use LspRename for a transaction that checks for changes before apply" }
+
+const LSP_REFACTOR_CLANGD_LIMITS: resultText.Pair = { today: "clangd offers function and variable extraction and moves a function body, not call inlining or signature changes; use ChangeSet", text: "clangd can extract a function or variable and move a function body. For inline calls or signature changes, use ChangeSet" }
+
+const LSP_REFACTOR_CLANGD_NO_TWEAK: resultText.Pair = { today: "clangd did not offer this tweak; check compile_commands.json and select complete statements, an expression or a definition with its matching declaration", text: "This action is not available from clangd. Check compile_commands.json. Select complete statements, an expression or a definition with its matching declaration" }
+
+const LSP_REFACTOR_CLANGD_TARGET: resultText.Pair = { today: "clangd did not choose the requested target; use the matching source or header", text: "clangd chose a different target. Use the matching source or header" }
+
+const LSP_REFACTOR_GO_ADD_PARAMETER: resultText.Pair = { today: "gopls supports moving and removing parameters, not adding them; use ChangeSet", text: "gopls can move or remove parameters. To add a parameter, use ChangeSet" }
+
+const LSP_REFACTOR_IDENTIFIER: resultText.Pair = { today: "choose a non-empty identifier for newName", text: "give a non-empty identifier for newName" }
+
+const LSP_REFACTOR_MANY_MATCH: resultText.Pair = { today: "more than one action matches; narrow the selection", text: "multiple actions match. Narrow the selection" }
+
+const LSP_REFACTOR_NEEDS_NAMED: resultText.Pair = { today: "give a named refactor with newName or value", text: "give a named refactor with newName or value" }
+
+const LSP_REFACTOR_NEW_NAME_ONLY: resultText.Pair = { today: "newName is only for extraction or Python addParameter; omit value", text: "use newName only for extraction or Python addParameter. Omit value" }
+
+const LSP_REFACTOR_NOT_HERE: resultText.Pair = { today: "named refactors are not available here; omit refactor to list native actions", text: "no named refactors here. Omit refactor to list native actions" }
+
+const LSP_REFACTOR_NO_MATCH: resultText.Pair = { today: "no matching action; select a whole expression, statements or an inlineable symbol, or use ChangeSet", text: "no action matches. Select a whole expression, statements or a symbol for inline. Or use ChangeSet" }
+
+const LSP_REFACTOR_OR_SELECTOR: resultText.Pair = { today: "choose refactor or an action selector, not both", text: "use refactor or an action selector, not both" }
+
+const LSP_REFACTOR_PYTHON_ADD_PARAMETER: resultText.Pair = { today: "Python addParameter needs newName and a value for existing calls", text: "Python addParameter needs newName and a value for current calls" }
+
+const LSP_REFACTOR_RUST_SIGNATURE: resultText.Pair = { today: "rust-analyzer has no general change signature action; omit refactor to see any unused parameter assist, or use ChangeSet", text: "rust-analyzer has no general signature change action. Omit refactor to find any unused parameter assist or use ChangeSet" }
+
+const LSP_REFACTOR_USE_MOVE_SYMBOL: resultText.Pair = { today: "use LspMoveSymbol with a targetPath", text: "use LspMoveSymbol with targetPath" }
+
+const LSP_EXTRACTION_ONLY_SOURCE: resultText.Pair = { today: "the extraction must affect only the source file", text: "the extraction can change only the source file" }
+
+const LSP_CODE_ACTION_RERUN_HINT: resultText.Pair = { today: "Re-run with apply: true and actionId to apply one (actionIndex is the positional selector from this listing).", text: "To apply one action, repeat with apply: true and actionId. actionIndex selects by position in this list." }
+
+const LSP_MOVE_FILE_NEEDS_NEW_PATH: resultText.Pair = { today: "LspMoveFile failed: newPath is required and must differ from filePath.", text: "LspMoveFile needs newPath. It cannot be the same as filePath." }
+
+const LSP_MOVE_FILE_RERUN: resultText.Pair = { today: "Re-run with apply: true to move.", text: "To move, repeat with apply: true." }
+
+const LSP_MOVE_FILE_NOT_MOVED: resultText.Pair = { today: "The file was NOT moved.", text: "File not moved." }
+
+const LSP_MOVE_FILE_NOT_MOVED_DIVERGED: resultText.Pair = { today: "The file was NOT moved — resolve the divergence first.", text: "File not moved. Resolve the different file states first." }
+
+const LSP_MOVE_FILE_NOT_MOVED_SETTLE: resultText.Pair = { today: "The file was NOT moved — re-run LspMoveFile once the servers settle.", text: "File not moved. Repeat LspMoveFile when the servers are stable." }
+
+const LSP_MOVE_FILE_DIRECTORY_MOVED: resultText.Pair = { today: "Directory moved — run diagnostics on the touched files to verify.", text: "Directory moved. Run diagnostics on the affected files to verify." }
+
+const lspFileTooLarge: resultText.Pair = { today: "File is too large for language-server analysis ({megabytes} MB; the limit is 10 MB).", text: "File size {megabytes} MB exceeds the 10 MB limit for language server analysis." }
+
+const lspNoBaseMapping: resultText.Pair = { today: "No base LSP method mapping for operation: {operation}", text: "No base LSP method for operation: {operation}" }
+
+const lspNoServerConfigured: resultText.Pair = { today: "No language server is configured in this session; LspRead serverStatus lists what is available.{note}", text: "No language server configured for this session. Use LspRead serverStatus for available servers.{note}" }
+
+const lspNoSymbolsFor: resultText.Pair = { today: "No symbols found for \"{query}\" (the server returned no result).", text: "No symbols for \"{query}\". The server returned no result." }
+
+const lspOperationFailed: resultText.Pair = { today: "The {operation} operation failed: {message}", text: "{operation} failed: {message}" }
+
+const lspShowingSymbols: resultText.Pair = { today: "Showing {shown} of {total} symbols. Raise `limit` (maximum {most}) or narrow `query` to see the rest.", text: "{shown} of {total} symbols. For the rest, increase `limit` (maximum {most}) or narrow `query`." }
+
+const lspSymbolsIncomplete: resultText.Pair = { today: "Workspace symbols may be incomplete: one or more TypeScript projects failed to search ({error}).", text: "Workspace symbols can be incomplete. Search failed in one or more TypeScript projects ({error})." }
+
+const lspWorkspaceSymbolFailed: resultText.Pair = { today: "The workspaceSymbol search for \"{query}\" failed: {message}", text: "workspaceSymbol search failed for \"{query}\": {message}" }
+
+
+const lspNoTypeDefinition: resultText.Pair = { today: "No type definition found at {display}:{line}:{character}.", text: "No type definition at {display}:{line}:{character}." }
+
+const lspNoTypeDefinitionSupport: resultText.Pair = { today: "The language server for {display} does not support typeDefinition.", text: "The language server for {display} does not support typeDefinition." }
+
+const lspRawNoClaimant: resultText.Pair = { today: "No language server claims {display} — LspRequest has no target.", text: "No language server claims {display}. No target for LspRequest." }
+
+const lspRawParamsNotJson: resultText.Pair = { today: "LspRequest failed: params is not valid JSON ({why}). Nothing was sent.", text: "LspRequest failed: invalid JSON in params ({why}). Nothing sent." }
+
+const lspRawFailed: resultText.Pair = { today: "LspRequest {method} failed: {message}", text: "LspRequest {method} failed: {message}" }
+
+const lspMoveIntoItself: resultText.Pair = { today: "LspMoveSymbol failed: targetPath must differ from filePath ({display} cannot move into itself).", text: "LspMoveSymbol failed: {display} cannot move to itself. Give a targetPath different from filePath." }
+
+const lspMoveUnclaimed: resultText.Pair = { today: "No language server claims {display} (extension '{extension}') — nothing can move it. {remedy}", text: "No language server claims {display} (extension '{extension}'). Cannot move it. {remedy}" }
+
+const lspNoSymbolMove: resultText.Pair = { today: "The {server} server does not offer a symbol move — move the declaration and its references together with ChangeSet.", text: "{server} cannot move symbols. Use ChangeSet to move the declaration and its references together." }
+
+const lspMoveFailed: resultText.Pair = { today: "Move failed: {reason}", text: "Move failed: {reason}" }
+
+const lspRenameBadName: resultText.Pair = { today: "Rename failed: newName must be a non-empty identifier without whitespace (got {given}).", text: "Rename failed: newName needs a non-empty identifier without whitespace. Received: {given}." }
+
+const lspRenameFailed: resultText.Pair = { today: "Rename failed: {reason}", text: "Rename failed: {reason}" }
+
+const lspFormatFailed: resultText.Pair = { today: "LspFormat failed: {reason}", text: "LspFormat failed: {reason}" }
+
+const lspNoServerClaims: resultText.Pair = { today: "No language server claims {display}.", text: "No language server claims {display}." }
+
+const lspImportsAlreadyOrganized: resultText.Pair = { today: "Imports already organized ({owner} returned no edits) — {display} is unchanged.", text: "Imports already organized. {owner} returned no edits. No change to {display}." }
+
+const lspAlreadyFormatted: resultText.Pair = { today: "Already formatted ({owner} returned no edits) — {display} is unchanged.", text: "Formatting current. {owner} returned no edits. No change to {display}." }
+
+const lspPreviewOnly: resultText.Pair = { today: "Preview only (nothing written). plan: {token}; re-run with apply: true, plan: \"{token}\" {purpose} (refused if any of these files changes first).", text: "Preview only. Nothing written. plan: {token}.\n\nRepeat with apply: true, plan: \"{token}\" {purpose}. A file change before apply stops it." }
+
+const lspPreviewFailed: resultText.Pair = { today: "{operation} failed: {reason}; nothing was written.", text: "{operation} failed: {reason}. Nothing written." }
+
+const lspStalePlan: resultText.Pair = { today: "Apply refused: plan {plan} no longer matches the edit set — a file changed since that dry run (the set is now {fileCount} file(s)); re-run the dry run, read it, and apply the plan it prints. Nothing was written.", text: "Apply refused: a file changed since the dry run. Plan {plan} no longer matches. Files now: {fileCount}.\n\nRepeat the dry run. Read it. Apply the new plan.\n\nNothing written." }
+
+const lspReadBeforeEdit: resultText.Pair = { today: "Apply refused — the read-before-edit law: {count} touched file(s) were not read in this session as they stand now:\n{unread}\nRead them (a Read covering the lines each edit touches), or attest the exact edit set: run the dry run (apply omitted), read it, and re-run with apply: true and the plan it prints. Nothing was written.", text: "Apply refused. No current read in this session for {count} affected files:\n{unread}\nUse Read on all affected lines. Or confirm the exact changes with a dry run: omit apply.\n\nRead the preview. Repeat with apply: true and its plan. Nothing written." }
+
+const lspDiskDrift: resultText.Pair = { today: "Apply aborted: disk drift detected at {display} — the file changed after the edit was computed; nothing was written. Re-run the operation against the current contents.", text: "Apply stopped: {display} changed on disk after the edit calculation. Nothing written. Repeat the operation on the current contents." }
+
+const lspAbortedBeforeCommit: resultText.Pair = { today: "Apply aborted before commit ({kind}); nothing was written.", text: "Apply stopped before commit ({kind}). Nothing written." }
+
+const lspApplyAborted: resultText.Pair = { today: "Apply aborted: {reason}; nothing was written.", text: "Apply stopped: {reason}. Nothing written." }
+
+const lspApplyRefused: resultText.Pair = { today: "Apply refused — nothing written:\n{lines}\nApprove the requested file edits or adjust permission rules, then apply again.", text: "Apply refused. Nothing written:\n{lines}\nApprove the requested file edits or adjust permission rules. Apply again." }
+
+const lspApplyFailedRestored: resultText.Pair = { today: "Apply FAILED: {reason}. The original contents were restored and verified by reread; nothing remains changed.", text: "Apply failed: {reason}. Restored the original contents and verified them by a second read. No changes." }
+
+const lspAppliedSyncUnconfirmed: resultText.Pair = { today: "{lead}Applied, but the language-server sync did not confirm: {failures}. The files ARE written; the language servers' view is unconfirmed — diagnostics may lag until the next edit.\n{note}", text: "{lead}Files written. Language server sync not confirmed: {failures}. Diagnostics can be out of date until the next edit.\n{note}" }
+
+const lspNothingToWrite: resultText.Pair = { today: "Nothing to write: the {operation} leaves every file exactly as it is.", text: "Nothing to write. {operation} changes no files." }
+
+const lspActionIdAmbiguous: resultText.Pair = { today: "Apply refused: actionId {id} matches {count} identical actions — the selection is ambiguous. Narrow the range and re-list.", text: "Apply refused: actionId {id} matches {count} identical actions. Ambiguous selection. Narrow the range. List actions again." }
+
+const lspActionIdVanished: resultText.Pair = { today: "Apply refused: actionId {id} is not in the current list — the offered actions changed since the listing. Current list:\n{rows}", text: "Apply refused: actions changed. No actionId {id} in the current list:\n{rows}" }
+
+const lspActionResolveFailed: resultText.Pair = { today: "Apply refused: resolving the edit for \"{title}\" failed: {failure}. Re-list and retry.", text: "Apply refused: cannot resolve the edit for \"{title}\": {failure}. List actions again. Retry." }
+
+const lspActionSelectorsDisagree: resultText.Pair = { today: "Apply refused: actionId {id} and actionIndex {index} name different actions in the current list. Re-list and pass ONE selector.", text: "Apply refused: actionId {id} and actionIndex {index} select different actions in the current list. List actions again. Give one selector." }
+
+const lspNoCodeActions: resultText.Pair = { today: "No code actions offered at {where}.", text: "No code actions available at {where}." }
+
+const lspMoveFilePlanFailed: resultText.Pair = { today: "LspMoveFile failed while planning the import edits: {reason}. Nothing was moved.", text: "LspMoveFile failed on the import edit plan: {reason}. Nothing moved." }
+
+const lspMoveFilePrepareFailed: resultText.Pair = { today: "LspMoveFile failed while preparing import edits: {reason}. Nothing was written or moved; all files are unchanged.", text: "LspMoveFile failed on import edit preparation: {reason}. Nothing written or moved. All files unchanged." }
+
+const lspMoveFileSourceMissing: resultText.Pair = { today: "LspMoveFile failed: {display} does not exist.", text: "LspMoveFile failed: {display} does not exist." }
+
+const lspMoveFileSourceUnchecked: resultText.Pair = { today: "LspMoveFile refused: {display} could not be checked ({why}) — nothing moved.", text: "LspMoveFile refused: cannot check {display} ({why}). Nothing moved." }
+
+const lspMoveFileTargetUnchecked: resultText.Pair = { today: "LspMoveFile refused: the target {newDisplay} could not be checked ({why}) — nothing moved.", text: "LspMoveFile refused: cannot check target {newDisplay} ({why}). Nothing moved." }
+
+const lspMoveFileTargetExists: resultText.Pair = { today: "LspMoveFile refused: Target already exists at {newDisplay} — nothing moved.", text: "LspMoveFile refused: target {newDisplay} exists. Nothing moved." }
+
+const lspMoveFileDenied: resultText.Pair = { today: "LspMoveFile refused: {display} is denied by a rule. Nothing moved.", text: "LspMoveFile refused: a rule denies access to {display}. Nothing moved." }
+
+const lspMoveFileCap: resultText.Pair = { today: "LspMoveFile refused: the move would touch {files} files (cap {cap}). Split the move into smaller steps, or move the file with Bash and fix imports incrementally.", text: "LspMoveFile refused: {files} files exceed the file limit ({cap}). Move in smaller steps or move the file with Bash. With Bash, fix imports in steps." }
+
+const lspMoveFileRerunPlan: resultText.Pair = { today: "plan: {token} — re-run with apply: true, plan: \"{token}\" to move (refused if any of these files changes first).", text: "plan: {token}. To move, repeat with apply: true, plan: \"{token}\". A change to any of these files stops LspMoveFile." }
+
+const lspMoveFileIndeterminate: resultText.Pair = { today: "LspMoveFile INDETERMINATE: the import edits landed but the move itself failed ({why}). {display} still exists with updated imports pointing at the NEW path — move it manually or re-run.", text: "LspMoveFile incomplete: import edits applied but move failed ({why}). {display} still exists. Imports now refer to the new path. Move it directly or repeat the operation." }
+
+const lspNotCheckedUnclaimed: resultText.Pair = { today: "{display} was not checked: no language server claims '{extension}' files in this session — {remedy}", text: "No check for {display}: no language server claims '{extension}' files in this session. {remedy}" }
+
+const lspDiagnosticsIndeterminate: resultText.Pair = { today: "Diagnostics are indeterminate for {display}: {detail} — nothing can be claimed about this file.", text: "Diagnostics unknown for {display}: {detail}. No conclusion about this file." }
+
+const lspNoDiagnosticsPartly: resultText.Pair = { today: "No diagnostics from the servers that reported on {display}; not every server that claims it reported, so it is not known to be clean. {provenance}", text: "No diagnostics from servers that reported on {display}. Not all servers that claim the file gave a report. Clean status unknown. {provenance}" }
+
+const lspClean: resultText.Pair = { today: "No diagnostics — {display} is clean. {provenance}", text: "No diagnostics. {display} is clean. {provenance}" }
+
+const lspApplyIndeterminate: resultText.Pair = { today: "Apply INDETERMINATE: {reason}. Diverged: {diverged}; landed: {landed}. Re-read these files before relying on their contents.", text: "Apply status unknown: {reason}. Different from the plan: {diverged}. Applied: {landed}.\n\nRead these files again before use." }
+
+const lspStartFailed: resultText.Pair = { today: "The {operation} operation was not run: {title} did not start — {cause}.{help}", text: "{operation} did not run. {title} failed to start: {cause}.{help}" }
+
+const lspUnclaimed: resultText.Pair = { today: "The {operation} operation was not run: no language server claims '{ext}' files in this session — {cause}.{help}{note}", text: "{operation} did not run. No language server claims '{ext}' files in this session: {cause}.{help}{note}" }
+
+const lspNotChecked: resultText.Pair = { today: "{display} was not checked: {what}.{help}", text: "No check for {display}: {what}.{help}" }
+
+const lspNotCheckedPushOnly: resultText.Pair = { today: "{display} was not checked: {names} {publish} diagnostics instead of answering requests, and no report for this file arrived within 5 s. Their reports reach the conversation on their own when they publish.", text: "No check for {display}. {names} {publish} diagnostics without requests. No report in 5 s. Reports go directly to this conversation on publication." }
+
+const lspActionPrepareFailed: resultText.Pair = { today: "{action} failed for \"{title}\": {reason}", text: "{action} failed for \"{title}\": {reason}" }
+
+const RAW: resultText.Pair = { today: "Raw protocol response — nothing was applied. Edit-returning behaviour lives in the typed operations.", text: "Raw protocol response. Nothing applied. Use typed operations for edits." }
+
+const RAW_REFUSED: resultText.Pair = { today: "LspRequest refused: '{method}' is an edit-class method — ", text: "LspRequest refused: '{method}' is an edit method: " }
+
+const RAW_END: resultText.Pair = { today: ". Nothing was sent.", text: ". Nothing sent." }
+
+const REFACTOR: resultText.Pair = { today: "Refactor refused: {reason}. Nothing was written.", text: "Refactor refused: {reason}. Nothing written." }
+
+const APPLY_NEEDS: resultText.Pair = { today: "Apply needs a plan or current read coverage for:", text: "Apply needs a plan or current read coverage for:" }
+
+const MOVE_ONLY: resultText.Pair = { today: "Preview only — nothing moved, nothing written.", text: "Preview only. Nothing moved or written." }
+
+const SELECT: resultText.Pair = { today: "apply: true requires actionId (preferred) or actionIndex in [0, {last}]", text: "For apply: true, prefer actionId or use actionIndex in [0, {last}]" }
+
+const SELECT_KIND: resultText.Pair = { today: " — or a kind that leaves exactly one action ({count} match {kind})", text: ". Or use kind for exactly one action ({count} match {kind})" }
+
+const NO_FORMAT: resultText.Pair = { today: "No claimant can {want} this file:", text: "No server for {want} on this file:" }
+
+const RUFF: resultText.Pair = { today: "For Python, install ruff (the mercury-ruff companion advertises formatting and import organisation once the binary is in the project's environment or on PATH).", text: "For Python, install ruff in the project environment or on PATH. Then mercury-ruff reports support for formatting and import organization." }

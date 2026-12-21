@@ -1,0 +1,434 @@
+ring(256) let openedHere: string[] = []
+
+door function firstOpen(record: string): bool {
+  if (openedHere.includes(record)) {
+    return false
+  }
+  openedHere.push(record)
+  return true
+}
+
+function open(record: string, setting: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
+  let found = transcriptReader.read(record)
+  if (found == null) {
+    return null
+  }
+  const sessionId = transcriptsPaths.sessionIdOf(record)
+  if (sessionId != null && lastRowSession(found.text) != sessionId && branchManifest.completeBranchSession(record) > 0) {
+    found = transcriptReader.read(record)
+    if (found == null) {
+      return null
+    }
+  }
+  if (firstOpen(record)) {
+    const settled = transcriptsFold.recovery(found.text) catch (e) {
+      chat.say(`record: ${record} is damaged`)
+      return null
+    }
+    if (settled.length > 0 && !transcriptsWriter.recovered(record, settled)) {
+      return null
+    }
+    if (found.begun != "") {
+      const left: transcriptEntries.Note = json.parse(found.begun) catch (e) {
+        chat.say(`record: ${record} is damaged`)
+        return null
+      }
+      if (left.kind == "begin" && !transcriptsWriter.keep(record, transcriptsWriter.ended(left.turn, 1, [], -1, -1))) {
+        return null
+      }
+    }
+    if (settled.length > 0 || found.begun != "") {
+      found = transcriptReader.read(record)
+      if (found == null) {
+        return null
+      }
+    }
+  }
+  restoreInvokedSkills(found.text)
+  if (found.text.includes("\"bound_prefix\"")) {
+    boundPrefixRecord.restoreBoundPrefixFromMessages(transcriptReader.past(record).history, {})
+  }
+  const kept: transcriptsWriter.Kept = { record: record, setting: setting, status: found.status, last: found.last, effort: "" }
+  const path = `${record}.turn`
+  const present = transcriptsWriter.entries(path) catch (e) {
+    chat.say("cannot open the record")
+    return null
+  }
+  const exists = present.has(path.slice(transcriptsWriter.separator(path) + 1))
+  if (found.begun == "" && !exists) {
+    return kept
+  }
+  if (exists) {
+    const other = files.notes(path) catch (e) {
+      chat.say("cannot open the record")
+      return null
+    }
+    if (other != null && (found.begun == "" || (other != "" && other != "{\"kind\":\"acp\"}\n"))) {
+      chat.say(`cannot open the record: ${path} is not a turn journal`)
+      return null
+    }
+    if (found.begun == "") {
+      const saved = transcriptsWriter.aside(path, `${found.turn}`) catch (e) {
+        chat.say("cannot open the record")
+        return null
+      }
+      chat.say(`The previous turn's record is kept as ${saved}.`)
+      return kept
+    }
+  }
+  const note: transcriptEntries.Note = json.parse(found.begun) catch (e) {
+    chat.say(`record: ${record} is damaged`)
+    return null
+  }
+  if (note.kind != "begin") {
+    return null
+  }
+  let moved = ""
+  try {
+    moved = transcriptsWriter.aside(`${record}.turn`, `${note.turn}`)
+  } catch (e: NotFound) {
+    return transcriptsWriter.lose(kept, note.turn, note.line, `Turn ${note.turn} was in flight when this chat stopped. Its journal is missing. It was interrupted: its outcome is unknown and it was not repeated.`)
+  } catch (e: Denied) {
+    chat.say("cannot open the record")
+    return null
+  }
+  return transcriptsWriter.lose(kept, note.turn, note.line, `Turn ${note.turn} was in flight when this chat stopped, under another build of mercury or other options. It was interrupted: its outcome is unknown and it was not repeated. Its record is kept as ${moved}.`)
+}
+
+function restoreInvokedSkills(text: string) uses clock {
+  for (const line of text.split("\n")) {
+    if (!line.includes("\"invoked_skills\"")) {
+      continue
+    }
+    const parsed = json.parse(line) catch {
+      continue
+    }
+    const rec = entryCodec.object(parsed)
+    if (rec == null) {
+      continue
+    }
+    const entry = entryCodec.recordToEntry(rec)
+    const attachment = entry.get("attachment") ?? null
+    if (rowGraph.typeOf(entry) != "attachment" || wirecore.text(attachment, "type") != "invoked_skills") {
+      continue
+    }
+    for (const skill of wirecore.list(attachment, "skills")) {
+      const name = wirecore.text(skill, "name")
+      const path = wirecore.text(skill, "path")
+      const content = wirecore.text(skill, "content")
+      if (name != "" && path != "" && content != "") {
+        processState.addInvokedSkill(name, path, content, null)
+      }
+    }
+  }
+}
+
+function lastRowSession(text: string): string | null {
+  const lines = text.split("\n")
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (lines[i].trim() == "") {
+      continue
+    }
+    const parsed = json.parse(lines[i]) catch {
+      return null
+    }
+    const said = wirecore.at(parsed, "sessionId")
+    return said != null && said.kind == "string" ? said.string : null
+  }
+  return null
+}
+
+function blocksOf(row: Map<string, json.Value>): json.Value[] {
+  const content = rowGraph.messageOf(row).get("content")
+  return content != null && content.kind == "list" ? content.list : []
+}
+
+function blockType(block: json.Value): string {
+  const b = entryCodec.object(block)
+  return b == null ? "" : rowGraph.str(b.get("type"))
+}
+
+function blockField(block: json.Value, key: string): string {
+  const b = entryCodec.object(block)
+  return b == null ? "" : rowGraph.str(b.get(key))
+}
+
+function answeredIds(rows: Map<string, json.Value>[]): string[] {
+  let answered: string[] = []
+  for (const row of rows) {
+    for (const block of blocksOf(row)) {
+      if (blockType(block) == "tool_result") {
+        answered.push(blockField(block, "tool_use_id"))
+      }
+    }
+  }
+  return answered
+}
+
+function callIds(row: Map<string, json.Value>): string[] {
+  let calls: string[] = []
+  for (const block of blocksOf(row)) {
+    if (blockType(block) == "tool_use") {
+      calls.push(blockField(block, "id"))
+    }
+  }
+  return calls
+}
+
+function syntheticUser(content: json.Value, meta: bool, extra: Map<string, json.Value>): Map<string, json.Value> {
+  let row: Map<string, json.Value> = new Map()
+  row.set("type", "user")
+  if (meta) {
+    row.set("isMeta", true)
+  }
+  for (const [k, v] of extra) {
+    row.set(k, v)
+  }
+  let m: Map<string, json.Value> = new Map()
+  m.set("role", "user")
+  m.set("content", content)
+  row.set("message", entryCodec.value(m))
+  return row
+}
+
+function settleToolUsesOfEndedRun(rows: Map<string, json.Value>[]): Map<string, json.Value>[] {
+  const answered = answeredIds(rows)
+  let settled: Map<string, json.Value>[] = []
+  let reply = ""
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index]
+    const kind = rowGraph.typeOf(row)
+    if (kind == "user") {
+      if (!blocksOf(row).some(block => blockType(block) == "tool_result")) {
+        break
+      }
+      continue
+    }
+    if (kind != "assistant") {
+      continue
+    }
+    const id = rowGraph.messageIdOf(row)
+    if (reply != "" && id != reply) {
+      break
+    }
+    reply = id
+    let opened: Map<string, json.Value>[] = []
+    for (const call of callIds(row)) {
+      if (!answered.includes(call)) {
+        let block: Map<string, json.Value> = new Map()
+        block.set("type", "tool_result")
+        block.set("tool_use_id", call)
+        block.set("content", prompts.ENDED_RUN_TOOL_RESULT)
+        block.set("is_error", true)
+        let extra: Map<string, json.Value> = new Map()
+        extra.set("toolUseResult", prompts.ENDED_RUN_TOOL_RESULT)
+        extra.set("sourceToolAssistantUUID", rowGraph.uuidOf(row))
+        opened.push(syntheticUser(entryCodec.list([entryCodec.value(block)]), false, extra))
+      }
+    }
+    settled = opened.concat(settled)
+  }
+  const all = settled.length == 0 ? rows : rows.concat(settled)
+  const resolved = answeredIds(all)
+  return all.filter(row => {
+    if (rowGraph.typeOf(row) != "assistant") {
+      return true
+    }
+    const calls = callIds(row)
+    return calls.length == 0 || calls.some(call => resolved.includes(call))
+  })
+}
+
+function thinkingOnly(row: Map<string, json.Value>): bool {
+  const blocks = blocksOf(row)
+  return blocks.length > 0 && blocks.every(block => blockType(block) == "thinking" || blockType(block) == "redacted_thinking")
+}
+
+function filterOrphanedThinkingOnlyMessages(rows: Map<string, json.Value>[]): Map<string, json.Value>[] {
+  let carried: string[] = []
+  for (const row of rows) {
+    const id = rowGraph.messageIdOf(row)
+    if (rowGraph.typeOf(row) == "assistant" && id != "" && blocksOf(row).length > 0 && !thinkingOnly(row)) {
+      carried.push(id)
+    }
+  }
+  return rows.filter(row => rowGraph.typeOf(row) != "assistant" || !thinkingOnly(row) || carried.includes(rowGraph.messageIdOf(row)))
+}
+
+function blank(block: json.Value): bool {
+  return blockType(block) == "text" && blockField(block, "text").trim() == ""
+}
+
+function filterWhitespaceOnlyAssistantMessages(rows: Map<string, json.Value>[]): Map<string, json.Value>[] {
+  return rows.filter(row => rowGraph.typeOf(row) != "assistant" || blocksOf(row).length == 0 || !blocksOf(row).every(blank))
+}
+
+function cutResult(row: Map<string, json.Value>): bool {
+  const blocks = blocksOf(row)
+  if (blocks.length == 0 || blockType(blocks[0]) != "tool_result") {
+    return false
+  }
+  const b = entryCodec.object(blocks[0]) ?? new Map()
+  const text = rowGraph.str(b.get("content"))
+  return entryCodec.yes(b.get("is_error")) && (text.startsWith("Cut off: ") || text.startsWith("Cut off by "))
+}
+
+type TurnEnded = { status: string, trailing: string[] }
+
+const TURN_ENDING_STOPS = ["end_turn", "stop_sequence", "refusal"]
+const RUN_ENDS_ITS_TURN = ["the turn ends here", "the reply stands"]
+
+function isSyntheticApiErrorAssistant(row: Map<string, json.Value>): bool {
+  return rowGraph.typeOf(row) == "assistant" && entryCodec.yes(row.get("isApiErrorMessage"))
+}
+
+function asksNoReply(row: Map<string, json.Value>): bool {
+  if (entryCodec.yes(row.get("isVirtual"))) {
+    return true
+  }
+  const kind = rowGraph.typeOf(row)
+  if (kind == "attachment") {
+    return transcriptMessages.attachmentText(row) == null
+  }
+  return kind == "system" || kind == "progress" || isSyntheticApiErrorAssistant(row)
+}
+
+function outputCapIsAskedAgain(model: string): bool {
+  const target = route.pick(model)
+  return target == null || target.family == "anthropic"
+}
+
+function stopEndsTurn(stop: string, model: string): bool {
+  return TURN_ENDING_STOPS.includes(stop) || (stop == "max_tokens" && !outputCapIsAskedAgain(model))
+}
+
+function replyStops(rows: Map<string, json.Value>[]): Map<string, string> {
+  let stops: Map<string, string> = new Map()
+  for (const row of rows) {
+    const stop = rowGraph.messageOf(row).get("stop_reason")
+    if (rowGraph.typeOf(row) == "assistant" && stop != null && stop.kind == "string") {
+      stops.set(rowGraph.messageIdOf(row), stop)
+    }
+  }
+  return stops
+}
+
+function saysRunEndedTurn(row: Map<string, json.Value>): bool {
+  if (isSyntheticApiErrorAssistant(row)) {
+    return true
+  }
+  const content = rowGraph.str(row.get("content"))
+  return rowGraph.typeOf(row) == "system" && rowGraph.subtypeOf(row) == "informational" && RUN_ENDS_ITS_TURN.some(words => content.includes(words))
+}
+
+function isLoopGuardStop(row: Map<string, json.Value>): bool {
+  return rowGraph.typeOf(row) == "attachment" && rowGraph.str(wirecore.at(row.get("attachment"), "type")) == "loop_stopped"
+}
+
+function turnOfLastReply(reply: Map<string, json.Value>, stops: Map<string, string>, ended: bool, trailed: bool): string {
+  if (ended) {
+    return "none"
+  }
+  const message = rowGraph.messageOf(reply)
+  const known = stops.get(rowGraph.messageIdOf(reply))
+  if (known == null && !message.has("stop_reason")) {
+    return trailed ? "interrupted_turn" : "none"
+  }
+  const stop = known ?? rowGraph.str(message.get("stop_reason"))
+  return stop != "" && stopEndsTurn(stop, rowGraph.str(message.get("model"))) ? "none" : "interrupted_turn"
+}
+
+function runEndedLastTurn(chain: Map<string, json.Value>[], turnEnd: TurnEnded | null): bool {
+  if (turnEnd == null || turnEnd.status == "interrupted") {
+    return false
+  }
+  return !chain.some(row => turnEnd.trailing.includes(rowGraph.uuidOf(row)) && !asksNoReply(row))
+}
+
+function detectInterruption(rows: Map<string, json.Value>[], stops: Map<string, string>, turnOpen: bool): string {
+  if (rows.length == 0) {
+    return "none"
+  }
+  let ended = false
+  let lastIndex = rows.length - 1
+  while (lastIndex >= 0) {
+    const row = rows[lastIndex]
+    if (saysRunEndedTurn(row)) {
+      ended = true
+    }
+    const kind = rowGraph.typeOf(row)
+    if (kind == "system" || kind == "progress" || isSyntheticApiErrorAssistant(row) || entryCodec.yes(row.get("isVirtual"))) {
+      lastIndex -= 1
+      continue
+    }
+    break
+  }
+  if (lastIndex < 0) {
+    return "none"
+  }
+  const last = rows[lastIndex]
+  const kind = rowGraph.typeOf(last)
+  if (kind == "assistant") {
+    return turnOfLastReply(last, stops, ended, false)
+  }
+  if (kind == "user") {
+    if (entryCodec.yes(last.get("isCompactSummary"))) {
+      return "none"
+    }
+    if (entryCodec.yes(last.get("isMeta"))) {
+      return turnOpen ? "interrupted_turn" : "none"
+    }
+    if (conversationEnd.isToolUseResultMessage(last)) {
+      return cutResult(last) ? "none" : "interrupted_turn"
+    }
+    return "interrupted_prompt"
+  }
+  if (kind == "attachment") {
+    for (let i = lastIndex; i >= 0; i -= 1) {
+      const row = rows[i]
+      if (isLoopGuardStop(row)) {
+        return "none"
+      }
+      if (saysRunEndedTurn(row)) {
+        ended = true
+      }
+      if (asksNoReply(row)) {
+        continue
+      }
+      if (rowGraph.typeOf(row) == "assistant") {
+        return turnOfLastReply(row, stops, ended, true)
+      }
+      if (rowGraph.typeOf(row) == "user" && cutResult(row)) {
+        return "none"
+      }
+      return "interrupted_turn"
+    }
+    return "interrupted_turn"
+  }
+  return "none"
+}
+
+function deserializeMessages(rows: Map<string, json.Value>[], turnEnd: TurnEnded | null, turnOpen: bool): Map<string, json.Value>[] {
+  const ended = runEndedLastTurn(rows, turnEnd)
+  const stops = replyStops(rows)
+  let messages = filterWhitespaceOnlyAssistantMessages(filterOrphanedThinkingOnlyMessages(settleToolUsesOfEndedRun(rows)))
+  if (!ended && detectInterruption(messages, stops, turnOpen) == "interrupted_turn") {
+    messages.push(syntheticUser(prompts.RESUME_PROMPT, true, new Map()))
+  }
+  let last = messages.length - 1
+  while (last >= 0 && (rowGraph.typeOf(messages[last]) == "system" || rowGraph.typeOf(messages[last]) == "progress" || entryCodec.yes(messages[last].get("isVirtual")))) {
+    last -= 1
+  }
+  if (last >= 0 && rowGraph.typeOf(messages[last]) == "user") {
+    let sentinel: Map<string, json.Value> = new Map()
+    sentinel.set("type", "assistant")
+    let m: Map<string, json.Value> = new Map()
+    m.set("role", "assistant")
+    m.set("model", factories.SYNTHETIC_MODEL)
+    m.set("stop_reason", "stop_sequence")
+    m.set("content", entryCodec.list([transcriptMessages.textBlock(prompts.NO_RESPONSE_REQUESTED)]))
+    sentinel.set("message", entryCodec.value(m))
+    messages = messages.slice(0, last + 1).concat([sentinel], messages.slice(last + 1))
+  }
+  return messages
+}

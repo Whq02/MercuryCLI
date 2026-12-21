@@ -1,0 +1,197 @@
+const COMMON_INFO_ARGS = ["list", "show", "display", "current", "view", "get", "check", "describe", "print", "version", "about", "status", "?"]
+const COMMON_HELP_ARGS = ["help", "-h", "--help"]
+const USAGE = "Run /model with no argument to open the model selection menu, or /model <modelName> to set the model directly."
+
+type ModelCommandResult = { message: string, changed: bool, opened: callModelRouter.Opened }
+
+function renderModelLabel(opened: callModelRouter.Opened): string {
+  return opened.target.family == "local" ? localfamily.name(opened.target) : engineModel.renderModelName(opened.selector)
+}
+
+function effortParenthetical(opened: callModelRouter.Opened, requested: string): string {
+  if (requested == "") {
+    return ""
+  }
+  const truth = modelEffort.resolveEffortTruth(opened.target, requested)
+  if (!truth.supportsEffort) {
+    return ` (effort: ${requested} \u{2014} ${opened.target.model} takes no effort setting)`
+  }
+  if (truth.wire == "") {
+    return ` (effort: ${requested} \u{2014} not sent; the provider default applies)`
+  }
+  if (truth.wire != requested) {
+    return ` (effort: ${requested} \u{2014} runs at ${truth.label})`
+  }
+  return ` (effort: ${requested})`
+}
+
+function crossProviderNote(from: route.Target, next: route.Target): string {
+  if (from.family == next.family) {
+    return ""
+  }
+  if (next.family == "openai") {
+    return `${itemGap.GAP}cross-provider: turns move to the native OpenAI Responses transport (history replays statelessly; Anthropic thinking never round-trips)`
+  }
+  if (next.family == "zai") {
+    return `${itemGap.GAP}cross-provider: turns move to the native Z.AI transport`
+  }
+  if (next.family == "anthropic") {
+    return `${itemGap.GAP}cross-provider: turns return to the Anthropic transport`
+  }
+  return ""
+}
+
+function readout(current: callModelRouter.Opened, requested: string): string {
+  return `Current model: ${renderModelLabel(current)}${effortParenthetical(current, requested)}`
+}
+
+function same(a: route.Target, b: route.Target): bool {
+  return a.family == b.family && a.wire == b.wire && a.host == b.host && a.port == b.port && a.path == b.path && a.model == b.model
+}
+
+function settled(current: callModelRouter.Opened, next: callModelRouter.Opened, requested: string): ModelCommandResult {
+  const label = renderModelLabel(next)
+  if (same(current.target, next.target)) {
+    return { message: `Already on ${label} \u{2014} nothing to change.`, changed: false, opened: current }
+  }
+  return { message: `Model set to ${label}${crossProviderNote(current.target, next.target)}${effortParenthetical(next, requested)}`, changed: true, opened: next }
+}
+
+function focusedSwitchSentence(receipt: connectorTypes.ModelSwitchReceiptV1, label: string, saved: string): string {
+  switch (receipt.state) {
+    case "applied": {
+      const note = receipt.note
+      return `Model set to ${label}${saved} \u{2014} this session's next message runs it${note != null ? ` (${note})` : ""}`
+    }
+    case "queued":
+      return ""
+    case "no-op":
+      return saved == "" ? `Already on ${label} \u{2014} nothing to change.` : `Already on ${label}${saved}.`
+    case "refused":
+      return `The model switch was refused: ${receipt.detail}`
+  }
+}
+
+function seated(session: string, direct: Direct, effort: string): string uses files, shell, screen, network, clock, secrets, random {
+  const before = focusedConnector.modelFacts()
+  const messagesBefore = focusedConnector.records()
+  const opened = direct.opened
+  const target = opened.selector
+  const label = renderModelLabel(opened)
+  const now = clock.now()
+  const choice = persistModelChoice.persistModelChoice(direct.setting)
+  const receipt = dials.setModel(session, direct.setting, direct.words, choice.replacedDefault, now)
+  if (receipt.state == "refused") {
+    persistModelChoice.restoreModelChoice(choice)
+    return focusedSwitchSentence(receipt, label, "")
+  }
+  const base = focusedSwitchSentence(receipt, label, choice.sentence)
+  if (receipt.state == "no-op" || receipt.state == "queued") {
+    return base
+  }
+  const cross = modelTransition.providerFamilyOfSetting(before.effective) != modelTransition.providerFamilyOfSetting(target) ? modelTransition.crossProviderNote(target) : ""
+  const lossNote = transitionPreview.transitionPlanSummary(transitionPreview.previewForSelection(messagesBefore, before.effective, target, now))
+  return `${base}${cross}${lossNote}${effortParenthetical(opened, effort)}`
+}
+
+function seatReadout(): string uses files, shell, secrets {
+  const facts = focusedConnector.modelFacts()
+  const pending = facts.pendingSwitch
+  return `Current model: ${engineModel.renderModelName(facts.effective)}${pending != null ? ` (switching to ${engineModel.renderModelName(pending.setting ?? engineModel.getEngineModel())} when this turn ends)` : ""}`
+}
+
+function current(chatting: chat.Chatting): callModelRouter.Opened {
+  const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
+  return { target: chatting.target, selector: chatting.selector, effort: truth.wire, label: truth.supportsEffort ? truth.label : "", adjustedFrom: truth.adjustedFrom }
+}
+
+function setting(target: route.Target, selector: string, allowed: bool): string {
+  const asking = allowed ? "" : "--ask "
+  return target.family == "local" ? `${asking}local ${target.wire} ${target.model} ${target.port}` : `${asking}chat ${selector}`
+}
+
+type Direct = { args: string, setting: string | null, opened: callModelRouter.Opened, words: string | null, said: string }
+
+function applyChoice(choice: Direct, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets, random {
+  const session = focusedConnector.focusedSessionId()
+  const next = choice.opened
+  const said = choice.said
+  const args = choice.args
+  if (session != "") {
+    const words = seated(session, choice, chatting.effort)
+    return words == "" ? "done" : processSlashCommand.closed("model", args, `${said}${words}`, "user", false, chatting)
+  }
+  const result = settled(current(chatting), next, chatting.effort)
+  if (result.changed) {
+    chatting.target = result.opened.target
+    chatting.selector = result.opened.selector
+    chatting.kept.setting = setting(chatting.target, chatting.selector, chatting.allowed)
+    chat.switched(chatting.selector, result.opened.label, providerUsage.activeSourceUsage(chatting.selector))
+  }
+  return processSlashCommand.closed("model", args, `${said}${result.message}`, "user", false, chatting)
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets, random {
+  const trimmed = args.trim()
+  const lowered = trimmed.toLowerCase()
+  mercuryModel.facts()
+  if (trimmed == "" && mercuryModel.call(chatting, null)) {
+    return "done"
+  }
+  const session = focusedConnector.focusedSessionId()
+  if (session != "" && COMMON_INFO_ARGS.includes(lowered)) {
+    return processSlashCommand.closed("model", args, seatReadout(), "user", false, chatting)
+  }
+  if (trimmed == "" || COMMON_INFO_ARGS.includes(lowered)) {
+    return processSlashCommand.closed("model", args, trimmed == "" ? `${readout(current(chatting), chatting.effort)}${itemGap.GAP}/model <modelName> sets the model` : readout(current(chatting), chatting.effort), "user", false, chatting)
+  }
+  if (COMMON_HELP_ARGS.includes(lowered)) {
+    return processSlashCommand.closed("model", args, USAGE, "system", false, chatting)
+  }
+  let matched = modelNameRoad.matchReachableModelName(trimmed, "ask")
+  if (matched != null && matched.kind == "none" && modelNameRoad.readUnreadLiveLists(clock.now())) {
+    matched = modelNameRoad.matchReachableModelName(trimmed, "ask")
+  }
+  if (matched != null && (matched.kind == "ambiguous" || matched.kind == "none")) {
+    if (!mercuryModel.call(chatting, { notice: modelNameRoad.modelNameAskWords(matched), filter: trimmed })) {
+      chatting.status = 1
+      return processSlashCommand.closed("model", args, modelNameRoad.modelNameHeadlessRefusal(matched, "/model"), "system", false, chatting)
+    }
+    return "done"
+  }
+  const said = matched != null && matched.kind == "match" ? `${matched.said}\n` : ""
+  const asked = matched != null && (matched.kind == "exact" || matched.kind == "match") ? matched.id : trimmed
+  if (lowered != "default") {
+    const familyRoute = modelFamilies.routeOfFamilyWord(lowered)
+    let refusal = ""
+    if ((familyRoute != null && modelOptions.isProviderDisabled(familyRoute)) || disabledProviders.isModelFromDisabledProvider(asked)) {
+      refusal = `Model ${trimmed} not found.`
+    } else if (!modelAllowlist.isModelAllowed(asked)) {
+      refusal = `${trimmed} isn't available: your organization restricts model selection.`
+    } else if ((lowered.includes("opus") && lowered.includes("[1m]") && !check1mAccess.checkOpus1mAccess()) || ((lowered.includes("sonnet[1m]") || lowered.includes("sonnet-4-6[1m]")) && !check1mAccess.checkSonnet1mAccess())) {
+      refusal = `The 1M-context ${engineModel.renderModelName(asked)} model isn't available for this account. Run /model to pick a different model.`
+    } else if (!modelAliases.isModelAlias(asked.toLowerCase())) {
+      const verdict = validateModel.validateModel(asked)
+      refusal = verdict.valid ? "" : verdict.error != "" ? verdict.error : `Model ${trimmed} not found.`
+    }
+    if (refusal != "") {
+      chatting.status = 1
+      return processSlashCommand.closed("model", args, refusal, "system", false, chatting)
+    }
+  }
+  try {
+    const next = callModelRouter.open(asked, chatting.effort)
+    const setting = lowered == "default" ? null : modelAliases.isModelAlias(lowered) ? trimmed : next.selector
+    const choice: Direct = { args, setting, opened: next, words: trimmed != next.selector ? trimmed : null, said }
+    if (chat.screened()) {
+      const from = session != "" ? focusedConnector.modelFacts().effective : current(chatting).selector
+      if (from != next.selector && mercuryModel.previewCommand(chatting, from, choice)) {
+        return "done"
+      }
+    }
+    return applyChoice(choice, chatting)
+  } catch (e: callModelRouter.Refused) {
+    chatting.status = 1
+    return processSlashCommand.closed("model", args, callModelRouter.words(e), "system", false, chatting)
+  }
+}

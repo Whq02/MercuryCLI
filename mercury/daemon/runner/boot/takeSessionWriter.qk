@@ -1,0 +1,26 @@
+function take(record: string): string | null uses files, clock, shell, screen {
+  if (processState.isSessionPersistenceDisabled()) return null
+  let waiting = false
+  while (true) {
+    try {
+      sessionWriter.claimSessionWriter(record)
+      if (waiting) screen.error(`[runner] file access to ${record} returned`)
+      return null
+    } catch (e: sessionWriter.AlreadyOpen) {
+      return e.words
+    } catch (e: storeHealth.StoreUnwritable | files.NotFound | files.Denied) {
+      if (!waiting) screen.error(`[runner] the session writer for ${record} could not be opened; waiting for file access to return`)
+      waiting = true
+      if (runnerPorts.state().inputClosed || ownSignals.signalled() != 0 || shell.asked() != null) return `could not open ${record}`
+      pace.beat(250, "another runner holds the session's writer")
+    }
+  }
+  return null
+}
+
+function atBoot(record: string, resuming: bool): bool uses files, clock, shell, screen {
+  const reason = take(record)
+  if (reason == null) return true
+  screen.error(resuming ? `Failed to resume session: ${reason}` : reason)
+  return false
+}

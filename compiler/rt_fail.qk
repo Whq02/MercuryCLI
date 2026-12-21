@@ -1,0 +1,91 @@
+function say(first: number, second: number, third: number, size: number): int {
+  rt_screen.bare(heap())
+  const page = rt_os.reserve(24)
+  if (page != 0) {
+    store(page, first)
+    store(page + 8, second)
+    store(page + 16, third)
+    rt_os.bare(2, page, size)
+  }
+  return 0
+}
+
+function bounds(index: number, length: number): int {
+  const h = heap()
+  const first = rt_text.joined(h, literal("index out of range: index "), rt_num.text(h, index))
+  const what = rt_text.joined(h, rt_text.joined(h, first, literal(", length ")), rt_num.text(h, length))
+  return rt_fault.raise(h, what, 0, rt_fault.sp())
+}
+
+function depleted(): int {
+  const h = heap()
+  rt_fault.entered(h, literal("out of memory"), 71)
+  return deplete(h)
+}
+
+function deplete(h: block): int {
+  rt_screen.bare(h)
+  rt_os.bare(2, literal("out of memory\n") + layout.TEXT, 14)
+  return rt_os.leave(71)
+}
+
+function stop(reason: int): int {
+  if (reason == 4) {
+    return rt_fault.exhausted(heap())
+  }
+  return rt_fault.raise(heap(), why(reason), 0, rt_fault.sp())
+}
+
+function why(reason: int): text {
+  switch (reason) {
+    case 1:
+      return literal("unknown door operation")
+    case 13:
+      return literal("byte count below 0")
+    case 14:
+      return literal("secret random draw outside 16 to 65536 bytes")
+    case 2:
+      return literal("field of null")
+    case 3:
+      return literal("division by zero")
+    case 5:
+      return literal("file write error")
+    case 6:
+      return literal("missing field")
+    case 7:
+      return literal("random unavailable")
+    case 8:
+      return literal("receive max below 1")
+    case 9:
+      return literal("byte out of range")
+    case 10:
+      return literal("code point out of range")
+    case 11:
+      return literal("not a whole number")
+  }
+  return literal("memory limit below 0")
+}
+
+function unwritten(): int {
+  return rt_fault.raise(heap(), literal("cannot write standard output"), 0, rt_fault.sp())
+}
+
+function unread(text: text): int {
+  const h = heap()
+  return rt_fault.raise(h, rt_text.joined(h, literal("not a number: "), rt_text.quote(h, text)), 0, rt_fault.sp())
+}
+
+function unset(value: int, name: text): int {
+  if (value != 0) {
+    return value
+  }
+  const h = heap()
+  return rt_fault.raise(h, rt_text.join(h, literal("not set: "), name), 0, rt_fault.sp())
+}
+
+function some(value: int): int {
+  if (value == 0) {
+    return stop(2)
+  }
+  return value
+}

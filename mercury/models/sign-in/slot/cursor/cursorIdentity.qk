@@ -1,0 +1,22 @@
+const API = "https://api2.cursor.sh"
+const LOGIN_PAGE = "https://cursor.com/loginDeepControl"
+const RENEWAL_CLIENT = "KbZUR41cY7W6zRSdpSUJ7I7mLYBKOCmB"
+const POLL_ROUTE = "/auth/poll"
+const TOKEN_ROUTE = "/oauth/token"
+const ME_ROUTE = "/aiserver.v1.DashboardService/GetMe"
+const RUN_ROUTE = "/agent.v1.AgentService/RunSSE"
+const APPEND_ROUTE = "/aiserver.v1.BidiService/BidiAppend"
+
+let clientVersion = ""
+
+door function presentClientVersion(version: string) {
+  clientVersion = version
+}
+
+door function presentedClientVersion(): string {
+  return clientVersion
+}
+
+function clientHeaders(token: string, contentType: string): Map<string, string> {
+  return { "content-type": contentType, authorization: `Bearer ${token}`, "x-cursor-client-type": "cli", "x-cursor-client-version": `cli-${presentedClientVersion()}`, "x-ghost-mode": "true", "connect-protocol-version": "1" }
+}

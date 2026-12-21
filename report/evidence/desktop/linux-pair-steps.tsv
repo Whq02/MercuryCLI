@@ -1,0 +1,31 @@
+action	quicksilver_ms	reference_ms	reference_over_quicksilver
+tool lookup	164.330	269.357	1.639
+screenshot	463.253	182.067	0.393
+one click	136.624	413.785	3.029
+twenty clicks	413.074	501.996	1.215
+frontmost	88.250	75.008	0.850
+one to release	58.025	31.291	0.539
+one after release	78.598	382.494	4.866
+sequence to first release	53.235	27.323	0.513
+release interval median	12.907	4.043	0.313
+sequence after last release	109.928	384.049	3.494
+release 1 from call start	53.235	27.323	0.513
+release 2 from call start	65.570	31.365	0.478
+release 3 from call start	76.933	34.925	0.454
+release 4 from call start	87.585	40.756	0.465
+release 5 from call start	99.311	46.758	0.471
+release 6 from call start	112.218	50.208	0.447
+release 7 from call start	124.731	56.539	0.453
+release 8 from call start	136.912	62.986	0.460
+release 9 from call start	150.874	65.366	0.433
+release 10 from call start	165.911	74.415	0.449
+release 11 from call start	180.244	82.538	0.458
+release 12 from call start	194.159	87.586	0.451
+release 13 from call start	206.960	91.357	0.441
+release 14 from call start	220.275	94.502	0.429
+release 15 from call start	232.215	97.608	0.420
+release 16 from call start	245.965	100.857	0.410
+release 17 from call start	258.465	104.318	0.404
+release 18 from call start	273.861	107.279	0.392
+release 19 from call start	287.100	113.828	0.396
+release 20 from call start	303.146	117.947	0.389

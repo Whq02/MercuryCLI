@@ -1,0 +1,149 @@
+type Frame = { body: json.Value[], at: int, pass: int, times: int }
+type Cursor = { stack: Frame[], position: string, row: int, last: bool }
+type Instruction = { given: json.Value, test: bool, yes: json.Value[], no: json.Value[] }
+
+function frame(body: json.Value[], times: int): Frame {
+  return { body, at: 0, pass: 1, times }
+}
+
+function start(steps: json.Value[]): Cursor {
+  return { stack: [frame(steps, 0)], position: "", row: 0, last: false }
+}
+
+function probe(value: json.Value): json.Value {
+  let fields = metaComputer.fieldsOf(value)
+  fields.delete("steps")
+  fields.delete("otherwise")
+  fields.set("action", "wait")
+  fields.set("durationMs", 0)
+  return fields
+}
+
+function substitute(value: json.Value, row: string): json.Value {
+  let fields = metaComputer.fieldsOf(value)
+  for (const [key, item] of fields) {
+    if (item == null) {
+      continue
+    }
+    if ((key == "text" || key == "name") && item.kind == "string" && item.string.includes("{{i}}")) {
+      fields.set(key, item.string.replaceAll("{{i}}", row))
+    } else if (item.kind == "map") {
+      fields.set(key, substitute(item, row))
+    }
+  }
+  return fields
+}
+
+function nextStep(mut cursor: Cursor): Instruction | null {
+  while (cursor.stack.length > 0) {
+    const top = cursor.stack.length - 1
+    const current = cursor.stack[top]
+    if (current.at == current.body.length) {
+      if (current.pass < current.times) {
+        cursor.stack[top].at = 0
+        cursor.stack[top].pass += 1
+      } else {
+        cursor.stack.pop()
+      }
+      continue
+    }
+    const raw = current.body[current.at]
+    cursor.stack[top].at += 1
+    const action = wirecore.text(raw, "action")
+    if (action == "repeat") {
+      cursor.stack.push(frame(computerSchema.stepsOf(raw), wirecore.number(raw, "count")))
+      continue
+    }
+    cursor.last = true
+    cursor.row = 0
+    let where: string[] = []
+    for (const part of cursor.stack) {
+      if (part.times > 0) {
+        where.push(`repeat ${part.pass}/${part.times}`)
+        cursor.row = part.pass
+      }
+      if (part.at < part.body.length || part.pass < part.times) {
+        cursor.last = false
+      }
+    }
+    cursor.position = where.join(" \u{b7} ")
+    const test = action == "if"
+    const input = test ? probe(raw) : raw
+    const given = cursor.row == 0 ? input : substitute(input, `${cursor.row}`)
+    return { given, test, yes: test ? computerSchema.stepsOf(raw) : [], no: test ? wirecore.list(raw, "otherwise") : [] }
+  }
+  return null
+}
+
+function choose(mut cursor: Cursor, instruction: Instruction, matched: bool) {
+  const body = matched ? instruction.yes : instruction.no
+  if (body.length > 0) {
+    cursor.stack.push(frame(body, 0))
+  }
+}
+
+function blockRefusal(raw: json.Value[], sequence: computerSchema.ComputerInput, framed: bool, shot: bool): resultText.Pair | null uses files, shell {
+  let sawDefiniteShot = shot
+  for (let index = 0; index < raw.length; index += 1) {
+    const value = raw[index]
+    const action = wirecore.text(value, "action")
+    const label = `sequence step ${index + 1}`
+    const test = action == "if"
+    if (test || action == "repeat") {
+      const fields = metaComputer.fieldsOf(value)
+      const allowed = test ? ["action", "until", "steps", "otherwise", "depth", "limit", "scope"] : ["action", "count", "steps"]
+      for (const key of fields.keys()) {
+        if (!allowed.includes(key)) {
+          return resultText.format(computerResultWords.STEP_FIELD, [["label", label], ["action", action], ["key", key]])
+        }
+      }
+      const body = computerSchema.stepsOf(value)
+      if (body.length == 0) {
+        return resultText.format(computerResultWords.STEP_BODY, [["label", label], ["action", action]])
+      }
+      if (!test && wirecore.number(value, "count") < 1) {
+        return resultText.format(computerResultWords.STEP_COUNT, [["label", label]])
+      }
+      if (test && fields.get("until") == null) {
+        return resultText.format(computerResultWords.STEP_UNTIL, [["label", label]])
+      }
+      const branch = fields.get("otherwise")
+      if (branch != null && branch.kind != "list") {
+        return resultText.format(computerResultWords.STEP_OTHER, [["label", label]])
+      }
+      const nested = blockRefusal(body, sequence, framed, sawDefiniteShot)
+      if (nested != null) {
+        return computerResult.join([label, ": ", nested])
+      }
+      if (!test) {
+        continue
+      }
+      const other = blockRefusal(wirecore.list(value, "otherwise"), sequence, framed, sawDefiniteShot)
+      if (other != null) {
+        return computerResult.join([label, ": ", other])
+      }
+    }
+    const checked = toolErrors.checked(namesComputer.COMPUTER_TOOL_NAME, prompts.COMPUTER_PARSE_SCHEMA, test ? probe(value) : value)
+    const step = checked.problem == "" ? computerSchema.computerSchemaStep(checked.value) : null
+    if (step == null || (!computerSchema.ACT_ACTIONS.includes(step.action) && !computerSchema.STEP_ACTIONS.includes(step.action))) {
+      return resultText.format(computerResultWords.STEP_ACTION, [["label", label]])
+    }
+    if (step.action != "screenshot" && (step.capture != null || step.region != null || step.settleMs != null || step.scale != null)) {
+      return resultText.format(computerResultWords.STEP_CAPTURE, [["label", label]])
+    }
+    if (step.action == "wait" && step.label != null) {
+      return resultText.format(computerResultWords.STEP_LABEL, [["label", label]])
+    }
+    const refusal = computerSchema.tableRefusal(checked.value, framed)
+    if (refusal != null) {
+      return computerResult.join([label, ": ", refusal])
+    }
+    if (sawDefiniteShot && computerSchema.usesScreenshotPixels(step)) {
+      return computerResult.join([label, ": ", computerResult.reason(computerResultWords.REFUSED, step.action, computerResultWords.UNSEEN)])
+    }
+    if (computerSchema.definitelyTakesImage(step, sequence)) {
+      sawDefiniteShot = true
+    }
+  }
+  return null
+}

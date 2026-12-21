@@ -1,0 +1,123 @@
+const SOURCE = "config.mcpServers \u{2295} this process"
+
+type McpServerState = "ready" | "starting" | "needs-auth" | "failed" | "disabled" | "configured"
+
+type McpServerRow = { name: string, state: McpServerState, detail: string, source: "config" | "runtime", connection?: connectorTypes.McpRosterEntryV1, error?: string }
+
+type McpCounts = { ready: int, starting: int, needsAuth: int, failed: int, disabled: int, configured: int, total: int }
+
+type McpData = { servers: McpServerRow[], names: string[], counts: McpCounts, maxRisk: string, mcpPolicyActive: bool, mcpPolicyHint: string, runtimeStampedAt: int | null }
+
+type Unreadable = { message: string }
+
+function rowFor(name: string, connection: connectorTypes.McpRosterEntryV1 | null, source: "config" | "runtime"): McpServerRow uses files, shell {
+  if (connection == null) {
+    if (serverConfigs.isMcpServerDisabled(name)) {
+      return { name, state: "disabled", detail: "disabled in config", source }
+    }
+    return { name, state: "configured", detail: "configured \u{2014} no connection in this process (connects at session start or on demand)", source }
+  }
+  switch (connection.type) {
+    case "connected":
+      return { name, state: "ready", detail: "connected in this process", source, connection }
+    case "pending":
+      return { name, state: "starting", detail: "connect in flight", source, connection }
+    case "needs-auth":
+      return { name, state: "needs-auth", detail: "server requires authentication", source, connection }
+    case "failed": {
+      const said = connection.error ?? ""
+      if (said == "") {
+        return { name, state: "failed", detail: "connection failed", source, connection }
+      }
+      const error = strings.collapseAndClip(said, 140)
+      return { name, state: "failed", detail: `connection failed: ${error}`, source, connection, error }
+    }
+  }
+  return { name, state: "disabled", detail: "disabled in config", source, connection }
+}
+
+function countRows(servers: McpServerRow[]): McpCounts {
+  let counts: McpCounts = { ready: 0, starting: 0, needsAuth: 0, failed: 0, disabled: 0, configured: 0, total: servers.length }
+  for (const s of servers) {
+    if (s.state == "ready") {
+      counts.ready += 1
+    } else if (s.state == "starting") {
+      counts.starting += 1
+    } else if (s.state == "needs-auth") {
+      counts.needsAuth += 1
+    } else if (s.state == "failed") {
+      counts.failed += 1
+    } else if (s.state == "disabled") {
+      counts.disabled += 1
+    } else {
+      counts.configured += 1
+    }
+  }
+  return counts
+}
+
+function added(mut names: string[], more: string[]) {
+  for (const name of more) {
+    if (!names.includes(name)) {
+      names.push(name)
+    }
+  }
+}
+
+function configuredNames(): string[] uses files, shell fails Unreadable {
+  let names: string[] = []
+  added(names, [...(globalConfig.getGlobalConfig().mcpServers ?? new Map()).keys()])
+  const project = configProjectConfig.getCurrentProjectConfig().get("mcpServers")
+  if (project != null && project.kind == "map") {
+    added(names, [...project.map.keys()])
+  }
+  if (!trust.untrustedWorkspaceHeadless()) {
+    const projectMcp = serverConfigs.getProjectMcpConfigsFromCwd()
+    for (const e of projectMcp.errors) {
+      if (e.severity == "fatal") {
+        fail Unreadable { message: e.message }
+      }
+    }
+    added(names, [...projectMcp.servers.keys()])
+  }
+  return names.sort()
+}
+
+function mcpGauge(): cockpitTypes.Snapshot<McpData> uses files, shell, clock {
+  const runtimeStampedAt = clock.now()
+  let byName: Map<string, connectorTypes.McpRosterEntryV1> = new Map()
+  for (const c of mcpRoute.rosterOf(focusedConnector.focusedSessionId())) {
+    if (!mercuryServerConfig.isMercuryServer(c.name)) {
+      byName.set(c.name, c)
+    }
+  }
+  const maxRisk = toolPolicy.getMaxExposedRisk()
+  const mcpPolicyActive = toolPolicy.isMcpPolicyActive()
+  const mcpPolicyHint = toolPolicy.describeMcpPolicy()
+  let names: string[] = []
+  try {
+    names = configuredNames()
+  } catch (e: Unreadable) {
+    let servers: McpServerRow[] = []
+    for (const [name, c] of byName) {
+      servers.push(rowFor(name, c, "runtime"))
+    }
+    const unread: McpData = { servers, names: [], counts: countRows(servers), maxRisk, mcpPolicyActive, mcpPolicyHint, runtimeStampedAt }
+    return cockpitTypes.withState("unavailable", unread, "mcp config unreadable", SOURCE)
+  }
+  let servers: McpServerRow[] = []
+  for (const name of names) {
+    servers.push(rowFor(name, byName.get(name), "config"))
+    byName.delete(name)
+  }
+  for (const [name, c] of byName) {
+    servers.push(rowFor(name, c, "runtime"))
+  }
+  const counts = countRows(servers)
+  if (servers.length == 0) {
+    const skippedForTrust = serverConfigs.mcpServersSkippedForTrustLine()
+    const empty: McpData = { servers, names, counts, maxRisk, mcpPolicyActive, mcpPolicyHint, runtimeStampedAt }
+    return cockpitTypes.withState("off", empty, skippedForTrust ?? "no MCP servers configured", skippedForTrust != null ? serverConfigs.PROJECT_MCP_FILE_SPELLING : "config.mcpServers")
+  }
+  return { state: "live", source: SOURCE, data: { servers, names, counts, maxRisk, mcpPolicyActive, mcpPolicyHint, runtimeStampedAt } }
+}

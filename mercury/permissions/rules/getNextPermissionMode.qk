@@ -1,0 +1,10 @@
+function getNextPermissionMode(mode: permissionMode.PermissionMode, sovereignAvailable: bool, flowAvailable: bool): permissionMode.PermissionMode {
+  switch (mode) {
+    case "flow":
+      return sovereignAvailable ? "sovereign" : "default"
+    case "sovereign":
+      return "default"
+    case "default", "dontAsk":
+      return flowAvailable ? "flow" : sovereignAvailable ? "sovereign" : "default"
+  }
+}

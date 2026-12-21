@@ -1,0 +1,89 @@
+type FrameTraceRow = {
+  schema: int,
+  seq: int,
+  at: float,
+  totalMs: float,
+  layoutMs: float,
+  paintMs: float,
+  wireBytes: int,
+  drainMs: float | null,
+  yogaMs: float,
+  commitMs: float,
+  rendererMs: float,
+  diffMs: float,
+  optimizeMs: float,
+  writeMs: float,
+  patches: int,
+  fullClears: int,
+  lastClearReason: string | null,
+  inputToFrameMs: float | null,
+  actionId: string | null,
+  contexts: string[]
+}
+
+type FramePhases = { renderer: float, diff: float, optimize: float, write: float, patches: int, yoga: float, commit: float }
+
+type FrameTraceInput = { durationMs: float, phases: FramePhases | null, flickers: string[], wireBytes: int }
+
+type FrameWire = { seq: int, wireBytes: int, drainMs: float | null }
+
+type PendingInput = { at: int, actionId: string | null, contexts: string[] }
+
+const FRAME_TRACE_RING_CAP = 256
+
+let ring: FrameTraceRow[] = []
+
+let seq = 0
+
+let pendingInput: PendingInput | null = null
+
+door function traceKeyResolved(actionId: string | null, contexts: string[], at: int) {
+  pendingInput = { at, actionId, contexts }
+}
+
+door function recordFrameTrace(ev: FrameTraceInput, now: int) {
+  const input = pendingInput
+  pendingInput = null
+  const phases = ev.phases
+  const at: float = now
+  const sinceInput: float = input == null ? 0 : now - input.at
+  const row: FrameTraceRow = {
+    schema: 1,
+    seq,
+    at,
+    totalMs: ev.durationMs,
+    layoutMs: phases?.yoga ?? 0.0,
+    paintMs: ev.durationMs,
+    wireBytes: ev.wireBytes,
+    drainMs: 0.0,
+    yogaMs: phases?.yoga ?? 0.0,
+    commitMs: phases?.commit ?? 0.0,
+    rendererMs: phases?.renderer ?? 0.0,
+    diffMs: phases?.diff ?? 0.0,
+    optimizeMs: phases?.optimize ?? 0.0,
+    writeMs: phases?.write ?? 0.0,
+    patches: phases?.patches ?? 0,
+    fullClears: ev.flickers.length,
+    lastClearReason: ev.flickers.length > 0 ? ev.flickers[ev.flickers.length - 1] : null,
+    inputToFrameMs: input == null ? null : sinceInput + ev.durationMs,
+    actionId: input?.actionId ?? null,
+    contexts: input?.contexts ?? []
+  }
+  seq += 1
+  ring.push(row)
+  if (ring.length > FRAME_TRACE_RING_CAP) {
+    ring = ring.slice(ring.length - FRAME_TRACE_RING_CAP)
+  }
+}
+
+door function readFrameTrace(): FrameTraceRow[] {
+  return ring
+}
+
+door function readFrameWire(): FrameWire | null {
+  if (ring.length == 0) {
+    return null
+  }
+  const row = ring[ring.length - 1]
+  return { seq: row.seq, wireBytes: row.wireBytes, drainMs: row.drainMs }
+}

@@ -1,0 +1,220 @@
+type Facts = {
+  model: string,
+  pendingModel: string,
+  effort: string,
+  folder: string,
+  branch: string,
+  permissionMode: string,
+  busy: bool,
+  shellRunning: bool,
+  sendNow: bool,
+  status: string,
+  seat: AppStateStore.Seat | null,
+  crew: string,
+  now: int,
+  system: string,
+  home: string,
+  compact: bool,
+  crewmate: useCrewmateModel.CrewmateIdentity | null,
+  onboardingHint: string,
+  viewingCrewmateName: string,
+  redirected: bool,
+  viewedLive: bool | null,
+  tokenWarning: TokenWarning.Line | null,
+  receipt: string,
+  signIn: wallet.NotLoggedInGate,
+  apiKeyStatus: useApiKeyVerification.VerificationStatus,
+  escapeOwned: bool,
+  hasMessages: bool,
+  terminal: string,
+  newline: string,
+  commands: commands.Command[],
+  recentCommands: commands.Command[],
+  banner: useCrewBanner.CrewBanner | null,
+  mission: MercuryMissionIndicator.StandingMission | null,
+  commandValues: Map<string, string>,
+  board: boardStore.Seat[],
+  prStatus: ghPrStatus.PrStatus | null,
+  motion: string,
+  reducedMotion: bool,
+  motionState: motionGovernor.Motion,
+  seats: helmLanesModelTypes.CrewSeat[],
+  samples: connectorTypes.SampleRowV1[],
+  selected: bool,
+  editor: string,
+  strip: string,
+  wayBack: bool,
+  deck: bool,
+}
+
+type Composer = {
+  input: input.Input,
+  mode: textInput.InputMode,
+  exit: useDoublePress.Press,
+  escape: useDoublePress.Press,
+  notifications: notificationQueue.Notifications,
+  effortBaseline: string | null,
+  asks: PermissionRequest.Ask[],
+  permission: PermissionRequest.State | null,
+  answered: PermissionRequest.Answered[],
+  explainWanted: string,
+  submits: int,
+  typeahead: useTypeahead.State,
+  picker: picker.Picker | null,
+  popup: settingsPopup.SettingsPopupRequest | null,
+  surface: composerSurface.Open | null,
+  modal: panes.Modal | null,
+  model: bool,
+  command: bool,
+  buffer: useInputUndo.Buffer,
+  chords: KeybindingProviderSetup.Chords,
+  selection: composerSelection.State,
+  recall: useArrowKeyHistory.ArrowKeyHistory,
+  pastedContents: Map<int, configSchema.PastedContent>,
+  search: useHistorySearch.HistorySearch,
+  nextPasteId: int,
+  truncated: bool,
+  typedAt: int,
+  parkedAt: int,
+  externalEditorActive: bool,
+  stash: useComposerKeybindings.StashedPrompt | null,
+  hasUsedStash: bool,
+  hasUsedBackslashReturn: bool,
+  peakLength: int,
+  pasting: bool,
+  pasteChunks: string[],
+  pasteFlushAt: int,
+  vim: useVimInput.Vim,
+  workFocus: useComposerCompactFocus.CompactWorkFocus,
+}
+
+function create(): Composer {
+  return {
+    input: input.create(history.create(0)),
+    recall: useArrowKeyHistory.start(),
+    pastedContents: new Map(),
+    search: useHistorySearch.idle(),
+    nextPasteId: 1,
+    truncated: false,
+    typedAt: 0,
+    parkedAt: 0,
+    externalEditorActive: false,
+    stash: null,
+    hasUsedStash: false,
+    hasUsedBackslashReturn: false,
+    peakLength: 0,
+    pasting: false,
+    pasteChunks: [],
+    pasteFlushAt: 0,
+    vim: useVimInput.start(false),
+    workFocus: "composer",
+    mode: "prompt",
+    exit: useDoublePress.idle(),
+    escape: useDoublePress.idle(),
+    notifications: notificationQueue.idle(),
+    effortBaseline: null,
+    asks: [],
+    permission: null,
+    answered: [],
+    explainWanted: "",
+    submits: 0,
+    typeahead: useTypeahead.start(),
+    picker: null,
+    popup: null,
+    surface: null,
+    modal: null,
+    model: false,
+    command: false,
+    buffer: useInputUndo.clearBuffer(),
+    chords: KeybindingProviderSetup.idle(),
+    selection: composerSelection.idle(),
+  }
+}
+
+function wayBack(): bool uses files, shell {
+  const read = settings.getInitialSettings() catch {
+    return true
+  }
+  const set = wirecore.at(wirecore.at(read, "context"), "wayBack")
+  return set == null || set.kind != "bool" || set.bool
+}
+
+let questionEditor: { id: string, label: string } | null = null
+
+door function editorForQuestion(asking: PermissionRequest.State | null): string uses files, shell {
+  if (asking == null || asking.question == null) return ""
+  const held = questionEditor
+  if (held != null && held.id == asking.ask.id) return held.label
+  const editor = externalEditor.getExternalEditor()
+  const label = editor == null ? "" : externalEditor.editorDisplayName(editor)
+  questionEditor = { id: asking.ask.id, label }
+  return label
+}
+
+function facts(state: AppStateStore.AppState): Facts uses files, shell {
+  const composerCrewmate = useCrewmateView.useComposerCrewmate(state)
+  const viewedCrewmate = useCrewmateView.useViewedCrewmate(state)
+  return {
+    model: state.model,
+    pendingModel: state.pendingModel,
+    effort: state.effort,
+    folder: state.folder,
+    branch: state.branch,
+    permissionMode: state.permissionMode,
+    busy: state.busy,
+    shellRunning: state.composer.permission == null && interruptKeys.shellRunning(state) && state.backgroundKey,
+    sendNow: sendNowChord.sendNowLive({ inFlight: state.busy, toolsInFlight: state.live.running.length, queuedSends: state.queued.length }),
+    status: state.status,
+    seat: state.seat,
+    crew: SwitchboardTagBar.crewClockOf(state.crew, state.now),
+    now: state.now,
+    system: state.system,
+    home: state.home,
+    compact: !state.chrome.cockpit,
+    crewmate: useCrewmateModel.useCrewmateIdentity(state),
+    onboardingHint: state.homeFacts.onboarding?.text ?? "",
+    viewingCrewmateName: composerCrewmate == null ? "" : composerCrewmate.name,
+    redirected: composerCrewmate != null && composerCrewmate.pinned && (viewedCrewmate == null || composerCrewmate.taskId != viewedCrewmate.taskId),
+    viewedLive: viewedCrewmate == null ? null : useCrewmateView.crewmateLive(viewedCrewmate),
+    tokenWarning: state.tokenWarning,
+    receipt: SwitchboardTagBar.heldReceipt(state.receipt, state.now),
+    signIn: state.homeFacts.signIn,
+    apiKeyStatus: useApiKeyVerification.apiKeyStatus(),
+    escapeOwned: composer.covered(state.composer) || state.composer.search.searching || Messages.holds(state.messages),
+    hasMessages: state.history.length > 0,
+    terminal: state.terminal,
+    commands: state.commands,
+    recentCommands: state.composer.input.text.startsWith("/") ? commandSuggestions.recentlyUsed(state.commands, state.now) : [],
+    banner: useCrewBanner.useCrewBanner(state),
+    mission: MercuryMissionIndicator.standingMission(),
+    commandValues: commandValuesOf(state),
+    board: boardStore.seats(),
+    prStatus: state.prFooter ? state.prStatus : null,
+    newline: composerConfig.getNewlineInstructions(state.shiftEnter, state.composer.hasUsedBackslashReturn),
+    motion: motionGovernor.idleMotionLevel(state.motion, "glyphs", state.pointer.focused),
+    reducedMotion: state.motion.reducedMotion,
+    motionState: state.motion,
+    seats: state.crew,
+    samples: focusedConnector.workRoster().samples ?? [],
+    selected: selection.held(state.pointer.selection) || composerSelection.text(state.composer) != "",
+    editor: editorForQuestion(state.composer.permission),
+    strip: state.strip,
+    wayBack: !state.chrome.cockpit && state.composer.notifications.current != null && wayBack(),
+    deck: state.deck,
+  }
+}
+
+function commandValuesOf(state: AppStateStore.AppState): Map<string, string> {
+  let values: Map<string, string> = new Map()
+  if (state.model != "") {
+    values.set("model", engineModel.renderModelChip(state.model))
+  }
+  if (state.effort != "") {
+    values.set("effort", state.effort)
+  }
+  values.set("permissions", permissionMode.permissionModeTitle(permissionMode.permissionModeFromString(state.permissionMode)))
+  values.set("zen", state.chrome.zen ? "on" : "off")
+  values.set("appearance", useMercuryTokens.themeSetting())
+  values.set("advise", state.advise)
+  return values
+}

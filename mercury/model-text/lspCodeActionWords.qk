@@ -1,0 +1,27 @@
+const DESCRIPTION = { today: "Name a refactor at a range (extract with newName, inline or change parameters where supported in Rust, Go, C++ or Python), or list actions and select by id. Server commands run in a read-only sandbox. Preview returns edits and a plan. apply: true with the plan or current read coverage writes atomically and reports diagnostics.", text: "Specify a `refactor` for a range or select a listed action by ID. Use extract with newName, inline or parameter changes where supported in Rust, Go, C++ or Python. Server commands run in a read-only sandbox. Preview gives edits and a plan. `apply:true` with the plan or current read coverage writes atomically and reports diagnostics." }
+
+const FIELD_FILE_PATH = { today: "Absolute file path", text: "Absolute file path." }
+
+const FIELD_LINE = { today: "1-based start line", text: "Start line from 1." }
+
+const FIELD_CHARACTER = { today: "1-based start character", text: "Start character from 1." }
+
+const FIELD_END_LINE = { today: "1-based end line (default line)", text: "End line from 1 (default: line)." }
+
+const FIELD_END_CHARACTER = { today: "1-based end character (default character)", text: "End character from 1 (default: character)." }
+
+const FIELD_KIND = { today: "Filter kind: quickfix, refactor or a sub-kind, or source.organizeImports, source.addMissingImports, source.removeUnusedImports, source.removeUnused; apply:true applies a single match", text: "Filter: quickfix, refactor, a subtype, source.organizeImports, source.addMissingImports, source.removeUnusedImports or source.removeUnused. `apply:true` applies one match." }
+
+const FIELD_REFACTOR = { today: "Named action instead of a selector; end is exclusive. Point at a parameter for removal or movement", text: "Named action instead of a selector. End is exclusive. Select the parameter to remove or move." }
+
+const FIELD_NEW_NAME = { today: "Identifier for extraction or addParameter", text: "Identifier for extraction or addParameter." }
+
+const FIELD_VALUE = { today: "Python addParameter: argument for existing calls", text: "Python addParameter: argument for current calls." }
+
+const FIELD_ACTION_ID = { today: "The id of an action from the list; ids are stable across listings", text: "Action ID from the list. IDs stay stable across lists." }
+
+const FIELD_ACTION_INDEX = { today: "The position of an action in the current list; positions shift between listings", text: "Current list position. Positions can change between lists." }
+
+const FIELD_APPLY = { today: "Write edits (default false previews)", text: "Write edits. Default false: preview." }
+
+const FIELD_PLAN = { today: "Preview token (lsp-…); refuses if touched files changed. Omitted, apply requires current read coverage of touched lines", text: "Preview token (`lsp-…`). Changes to affected files invalidate it. Without it, apply requires current read coverage of affected lines." }

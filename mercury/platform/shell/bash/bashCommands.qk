@@ -1,0 +1,38 @@
+type OutputRedirectionCapture = { target: string, operator: string }
+
+type OutputRedirectionResult = { commandWithoutRedirections: string, redirections: OutputRedirectionCapture[], hasDangerousRedirection: bool }
+
+function partsOf(command: string, parsed: reading.ParseForSecurityResult): string[] {
+  if (parsed.kind == "simple") {
+    return parsed.commands.map(simple => simple.text)
+  }
+  return command.trim() == "" ? [] : [command]
+}
+
+function splitCommand(command: string): string[] uses random {
+  return partsOf(command, bashAst.preparedSecurityParse(command))
+}
+
+function splitCommandFromRoot(command: string, root: bashParser.TsNode | null): string[] uses random {
+  if (root == null) {
+    return partsOf(command, { kind: "parse-unavailable" })
+  }
+  return partsOf(command, exactParse.parseForSecurityFromAst(command, { kind: "tree", root }))
+}
+
+function extractOutputRedirections(command: string): OutputRedirectionResult uses random {
+  const parsed = bashAst.preparedSecurityParse(command)
+  if (parsed.kind != "simple") {
+    return { commandWithoutRedirections: command, redirections: [], hasDangerousRedirection: true }
+  }
+  let redirections: OutputRedirectionCapture[] = []
+  for (const simple of parsed.commands) {
+    for (const redirect of simple.redirects) {
+      if (!sequence.isOutputWriteOperator(redirect.op) || (redirect.op == ">&" && redirect.target != "" && redirect.target.split("").every(c => c >= "0" && c <= "9"))) {
+        continue
+      }
+      redirections.push({ target: redirect.target, operator: redirect.op == ">>" || redirect.op == "&>>" ? ">>" : ">" })
+    }
+  }
+  return { commandWithoutRedirections: sequence.withoutRedirects(command, false), redirections, hasDangerousRedirection: false }
+}

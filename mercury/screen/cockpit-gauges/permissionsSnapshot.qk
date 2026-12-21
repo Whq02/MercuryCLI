@@ -1,0 +1,9 @@
+type PermissionsData = { mode: string, mcpMaxRisk: string, mcpPolicyActive: bool, mcpPolicyHint: string, trusted: string[] }
+
+function trustedServers(): string[] uses shell {
+  return (flagRegistry.flagEnv("MERCURY_MCP_TRUSTED_SERVERS") ?? "").split(",").map(s => s.trim()).filter(s => s != "")
+}
+
+function permissionsSnapshot(mode: string | null): cockpitTypes.Snapshot<PermissionsData> uses shell {
+  return { state: "live", source: "toolPolicy", data: { mode: mode ?? "default", mcpMaxRisk: toolPolicy.getMaxExposedRisk(), mcpPolicyActive: toolPolicy.isMcpPolicyActive(), mcpPolicyHint: toolPolicy.describeMcpPolicy(), trusted: trustedServers() } }
+}

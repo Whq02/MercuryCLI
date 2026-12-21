@@ -1,0 +1,61 @@
+function names(): string[] {
+  return ["VirtualAlloc", "ExitProcess", "GetStdHandle", "_lread", "_lwrite", "CreateFileA", "CloseHandle", "GetCommandLineW", "WideCharToMultiByte", "GetLastError", "VirtualFree", "", "", "BCryptGenRandom", "", "WSAStartup", "GetAddrInfoExW", "FreeAddrInfoExW", "socket", "ioctlsocket", "connect", "select", "send", "recv", "closesocket", "setsockopt", "getsockopt", "", "GetSystemTimePreciseAsFileTime", "FlushFileBuffers", "SetFilePointerEx", "SetEndOfFile", "Sleep", "CreateEventW", "WaitForSingleObject", "MultiByteToWideChar", "", "GetAddrInfoExOverlappedResult", "GetAddrInfoExCancel", "", "CertOpenStore", "CertAddEncodedCertificateToStore", "CertGetCertificateChain", "CertVerifyCertificateChainPolicy", "CertFreeCertificateChain", "CertFreeCertificateContext", "CertCloseStore", "", "GetConsoleMode", "SetConsoleMode", "", "CryptProtectData", "CryptUnprotectData", "", "CreateFileW", "CreateDirectoryW", "GetFileAttributesW", "GetFileInformationByHandle", "MoveFileExW", "DeleteFileW", "LocalFree", "", "SHGetFolderPathW", "", "FindFirstFileExW", "FindNextFileW", "FindClose", "RemoveDirectoryW", "GetConsoleScreenBufferInfo", "CreatePipe", "SetHandleInformation", "CreateProcessW", "GetSystemDirectoryW", "CreateJobObjectW", "AssignProcessToJobObject", "ResumeThread", "TerminateJobObject", "TerminateProcess", "GetExitCodeProcess", "PeekNamedPipe", "SetInformationJobObject", "IsWow64Process2", "QueryInformationJobObject", "ReadConsoleW", "PeekConsoleInputW", "GetFileInformationByHandleEx", "GetModuleFileNameW", "", "CompareObjectHandles", "", "ReadConsoleInputW", "GetEnvironmentVariableW", "SetEnvironmentVariableW", "WriteConsoleW", "", "bind", "listen", "accept", "", "NtCreateFile", "NtSetInformationFile", "NtQueryInformationFile", "NtQuerySecurityObject", "NtSetSecurityObject", "NtQueryInformationToken", "RtlGetInterruptTimePrecise", "", "OpenProcessToken", "DuplicateTokenEx", "SetTokenInformation", "CreateProcessAsUserW", "SetNamedSecurityInfoW", "", "CertResyncCertificateChainEngine", "", "NtQueryVolumeInformationFile", "", "LoadLibraryExA", "GetProcAddress", "VirtualProtect", "RegGetValueW", "GetStartupInfoW", "GlobalMemoryStatusEx", "GetCurrentProcessId", "OpenProcess", "GetProcessId", "GetEnvironmentStringsW", "FreeEnvironmentStringsW", "SetFileAttributesW", "GetFinalPathNameByHandleW", "DeviceIoControl", "SetFileTime", "SetCurrentDirectoryW", "CreateSymbolicLinkW", "CreateHardLinkW", "GetDiskFreeSpaceExW", "", "getsockname", "getpeername", "", "K32GetProcessMemoryInfo", "GetProcessTimes", "ReadDirectoryChangesW", "GetOverlappedResult", "CancelIoEx", "", "CreatePseudoConsole", "ResizePseudoConsole", "ClosePseudoConsole", "InitializeProcThreadAttributeList", "UpdateProcThreadAttribute", "", "WSAIoctl", "", "LockFileEx", "", "BCryptOpenAlgorithmProvider", "BCryptCreateHash", "BCryptHashData", "BCryptFinishHash", "BCryptDestroyHash", "BCryptCloseAlgorithmProvider", "", "SetConsoleCtrlHandler", "WaitForMultipleObjects", "CreateEventW", "", "WSAEventSelect", "", "CreateFileMappingW", "MapViewOfFile", "UnmapViewOfFile", "", "GetActiveProcessorCount", "CreateThread", "", "GetConsoleCP", "GetConsoleOutputCP", "SetConsoleCP", "SetConsoleOutputCP", "CancelSynchronousIo", "DeleteProcThreadAttributeList", "CreateNamedPipeA", "ReadFile", "SetEvent", "ResetEvent", "GetFullPathNameW", "WriteFile", "ConnectNamedPipe", "GetNamedPipeClientProcessId", "GetNamedPipeServerProcessId", "AddVectoredExceptionHandler", "VirtualQuery", "SetUnhandledExceptionFilter", "SetFileInformationByHandle", "SetThreadStackGuarantee"]
+}
+
+const LOAD = 117
+const FIND = 118
+const PROTECT = 119
+
+function eager(index: int): bool {
+  if (index > 145 && index < 151) {
+    return false
+  }
+  const name = library(index)
+  return name == "KERNEL32.dll" || name == "KERNELBASE.dll" || name == "ntdll.dll"
+}
+
+function library(index: int): string {
+  if (index >= 156 && index <= 161) {
+    return "bcrypt.dll"
+  }
+  if (index == 137 || index == 138 || index == 152 || index == 167) {
+    return "WS2_32.dll"
+  }
+  if (index >= LOAD) {
+    return "KERNEL32.dll"
+  }
+  if (index == 88) {
+    return "KERNELBASE.dll"
+  }
+  if (index == 115) {
+    return "ntdll.dll"
+  }
+  if (index == 113) {
+    return "CRYPT32.dll"
+  }
+  if (index >= 107) {
+    return "ADVAPI32.dll"
+  }
+  if (index >= 99) {
+    return "ntdll.dll"
+  }
+  if (index >= 95 && index < 99) {
+    return "WS2_32.dll"
+  }
+  if (index >= 51 && index < 54) {
+    return "CRYPT32.dll"
+  }
+  if (index >= 62 && index < 64) {
+    return "SHELL32.dll"
+  }
+  if (index < 11 || index >= 28 && index < 37 || index >= 48) {
+    return "KERNEL32.dll"
+  }
+  if (index < 13) {
+    return "SHELL32.dll"
+  }
+  if (index >= 40) {
+    return "CRYPT32.dll"
+  }
+  return index < 15 ? "bcrypt.dll" : "WS2_32.dll"
+}

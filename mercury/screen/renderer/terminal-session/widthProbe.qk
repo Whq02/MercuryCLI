@@ -1,0 +1,113 @@
+type WidthProbeClass = "vs16" | "skin" | "zwj" | "flag" | "combining" | "zeroWidth" | "sextant" | "ambiguous"
+
+type WidthSample = { kind: WidthProbeClass, text: string }
+
+type WidthProbe = { firstRow: int, nextRow: int, deadline: int, columns: int }
+
+const WIDTH_PROBE_SAMPLES: WidthSample[] = [
+  { kind: "vs16", text: "\u{26a0}\u{fe0f}" },
+  { kind: "skin", text: "\u{1f44d}\u{1f3fd}" },
+  { kind: "zwj", text: "\u{1f9d1}\u{200d}\u{1f4bb}" },
+  { kind: "flag", text: "\u{1f1ec}\u{1f1e7}" },
+  { kind: "combining", text: "e\u{301}" },
+  { kind: "zeroWidth", text: "\u{200b}" },
+  { kind: "sextant", text: "\u{1fb00}" },
+  { kind: "ambiguous", text: "\u{b7}" }
+]
+
+const WIDTH_PROBE_WINDOW_MS = 250
+
+let measurements: compositor.Measured = compositor.UNMEASURED
+
+let probe: WidthProbe | null = null
+
+let sampled = false
+
+door function readTerminalWidthMeasurements(): compositor.Measured {
+  return measurements
+}
+
+door function activeProbe(): WidthProbe | null {
+  return probe
+}
+
+door function keepProbe(next: WidthProbe | null) {
+  probe = next
+}
+
+door function firstSample(): bool {
+  if (sampled) {
+    return false
+  }
+  sampled = true
+  measurements = compositor.UNMEASURED
+  return true
+}
+
+door function measured(kind: string, cells: int) {
+  measurements = match (kind) {
+    "vs16" => { ...measurements, vs16: cells },
+    "skin" => { ...measurements, skin: cells },
+    "zwj" => { ...measurements, zwj: cells },
+    "flag" => { ...measurements, flag: cells },
+    "combining" => { ...measurements, combining: cells },
+    "zeroWidth" => { ...measurements, zeroWidth: cells },
+    "sextant" => { ...measurements, sextant: cells },
+    _ => { ...measurements, ambiguous: cells }
+  }
+}
+
+function queueTerminalWidthProbe(mut q: terminalQuerier.Querier, rows: int, columns: int, altScreen: bool, now: int, visible: compositor.Frame): bool uses files, shell {
+  if (rows < 9 || columns < 16 || !altScreen || !firstSample()) {
+    return false
+  }
+  const firstRow = rows - WIDTH_PROBE_SAMPLES.length + 1
+  const deadline = now + WIDTH_PROBE_WINDOW_MS
+  let probeRows: int[] = []
+  for (let i = 0; i < WIDTH_PROBE_SAMPLES.length; i += 1) {
+    probeRows.push(firstRow + i)
+  }
+  terminalQuerier.openPlainCursorWindow(q, probeRows, deadline)
+  const frame = terminalBidiFrame.terminalBidiFrame(visible)
+  for (let i = 0; i < WIDTH_PROBE_SAMPLES.length; i += 1) {
+    const row = firstRow + i
+    const sample = WIDTH_PROBE_SAMPLES[i]
+    const restore = frame.width == columns && row <= frame.rows.length ? compositor.anchored(frame.rows[row - 1], columns, compositor.UNMEASURED) : "\x1b[2K"
+    terminalQuerier.send(q, `width:${sample.kind}`, terminalQuerier.cursorPosition(`\x1b7\x1b[${row};1H${sample.text}\x1b[6n\x1b[${row};1H${restore}\x1b8`, row))
+  }
+  keepProbe({ firstRow, nextRow: firstRow, deadline, columns })
+  return true
+}
+
+function widthAnswer(kind: string, response: terminalQuerier.TerminalResponse | null, now: int) {
+  const active = activeProbe()
+  if (active == null || response == null || response.type != "cursorPosition" || now >= active.deadline) {
+    return
+  }
+  if (response.col <= 0 || response.col > active.columns) {
+    return
+  }
+  const inOrder = response.row == active.nextRow
+  keepProbe({ ...active, nextRow: Math.max(active.nextRow, response.row + 1) })
+  if (!inOrder || (kind != "zeroWidth" && response.col == 1)) {
+    return
+  }
+  measured(kind, response.col - 1)
+}
+
+function probeRows(): int[] {
+  const active = activeProbe()
+  if (active == null) {
+    return []
+  }
+  let rows: int[] = []
+  for (let i = 0; i < WIDTH_PROBE_SAMPLES.length; i += 1) {
+    rows.push(active.firstRow + i)
+  }
+  return rows
+}
+
+function probeDue(now: int): bool {
+  const active = activeProbe()
+  return active != null && now >= active.deadline
+}

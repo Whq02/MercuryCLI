@@ -1,0 +1,6 @@
+function getQuerySourceForAgent(agentType: string | null, isBuiltInAgent: bool): string {
+  if (isBuiltInAgent) {
+    return agentType != null && agentType != "" ? `agent:builtin:${agentType}` : "agent:default"
+  }
+  return "agent:custom"
+}

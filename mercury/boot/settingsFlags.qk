@@ -1,0 +1,55 @@
+type Refusal = { message: string, code: int }
+
+function escapedControls(text: string): string {
+  let out = ""
+  for (const ch of text) {
+    const point = ch.codePointAt(0)
+    if (point >= 0x7f && point <= 0x9f) {
+      const hex = point.toString(16).toUpperCase()
+      out += `\\u${"0".repeat(4 - hex.length)}${hex}`
+    } else {
+      out += ch
+    }
+  }
+  return out
+}
+
+function takeSettingsFlags(given: Map<string, string[]>): Refusal | null uses files, shell {
+  const value = commandLine.text(given, "config")
+  if (value != null && value.length > 0) {
+    const trimmed = value.trim()
+    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+      const parsed = json.parse(trimmed) catch {
+        return { message: "The JSON supplied to --config is invalid.", code: 2 }
+      }
+      const serialized = escapedControls(json.stringify(parsed))
+      const settingsPath = paths.join(filesPath.style(), filesPath.tmpdir(), `mercury-settings-${hash.sha256Hex(serialized).slice(0, 16)}.json`)
+      files.write(settingsPath, serialized) catch {
+        return { message: `Failed while processing --config: EACCES: permission denied, open '${settingsPath}'`, code: 1 }
+      }
+      processState.setFlagSettingsInline(parsed)
+      processState.setFlagSettingsPath(settingsPath)
+      settings.resetSettingsCache()
+    } else {
+      const resolved = paths.join(filesPath.style(), filesCwd.getOriginalCwd(), value)
+      try {
+        files.read(resolved)
+      } catch (e: files.NotFound) {
+        return { message: `Settings file not found: ${resolved}`, code: 2 }
+      } catch (e: files.Denied) {
+        return { message: `Failed while processing --config: EACCES: permission denied, open '${resolved}'`, code: 1 }
+      }
+      processState.setFlagSettingsPath(resolved)
+      settings.resetSettingsCache()
+    }
+  }
+  if (given.has("configLayers")) {
+    try {
+      processState.setAllowedSettingSources(settingSources.parseSettingSourcesFlag(commandLine.text(given, "configLayers") ?? ""))
+      settings.resetSettingsCache()
+    } catch (e: settingSources.UnknownSource) {
+      return { message: `Failed to process --config-layers: ${e.message}`, code: 1 }
+    }
+  }
+  return null
+}

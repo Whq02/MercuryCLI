@@ -1,0 +1,344 @@
+const NAN = 0x7ff8000000000000
+const INF = 0x7ff0000000000000
+const ONE = 0x10000000000000
+const MASK = 0x3fffffff
+const WORD = 0x7974696e69666e49
+const WIDE = 1024
+const SLOT = 328
+
+function scale(a: int, by: number, extra: int) {
+  let carry = extra
+  const top = a + load(a) * 8
+  for (let at = a + 8; at <= top; at += 8) {
+    const v = load(at) * by + carry
+    store(at, v & MASK)
+    carry = v >> 30
+  }
+  if (carry != 0) {
+    store(top + 8, carry)
+    store(a, load(a) + 1)
+  }
+}
+
+function power(a: int, base: number, count: number) {
+  const step = base == 2 ? 29 : 9
+  let left = count
+  while (left >= step) {
+    scale(a, base == 2 ? 0x20000000 : 1000000000, 0)
+    left -= step
+  }
+  if (left > 0) scale(a, base ** left, 0)
+}
+
+function width(a: int): int {
+  const size = load(a)
+  let n = size * 30 - 30
+  let high = load(a + size * 8)
+  while (high > 0) {
+    n += 1
+    high = high >> 1
+  }
+  return n
+}
+
+function cmp(a: int, b: int): int {
+  let i = load(a)
+  if (i != load(b)) return i - load(b)
+  while (i > 1 && load(a + i * 8) == load(b + i * 8)) i -= 1
+  return load(a + i * 8) - load(b + i * 8)
+}
+
+function minus(a: int, b: int) {
+  let borrow = 0
+  let size = load(a)
+  for (let i = 1; i <= size; i += 1) {
+    const v = load(a + i * 8) - borrow - (i <= load(b) ? load(b + i * 8) : 0)
+    store(a + i * 8, v & MASK)
+    borrow = v < 0 ? 1 : 0
+  }
+  while (size > 1 && load(a + size * 8) == 0) size -= 1
+  store(a, size)
+}
+
+function start(a: int, v: number) {
+  store(a, v > MASK ? 2 : 1)
+  store(a + 8, v & MASK)
+  store(a + 16, v >> 30)
+}
+
+function space(at: block, end: block): int {
+  const x = load8(at)
+  if (x == 32 || x >= 9 && x <= 13) return 1
+  if (at + 1 < end && x == 194 && load8(at + 1) == 160) return 2
+  const code = at + 2 < end ? (x << 16) | (load8(at + 1) << 8) | load8(at + 2) : 0
+  return code >= 0xe28080 && code <= 0xe2808a || code == 0xe280a8 || code == 0xe280a9 || code == 0xe280af || code == 0xefbbbf || code == 0xe19a80 || code == 0xe2819f || code == 0xe38080 ? 3 : 0
+}
+
+function sure(h: block, text: text): int {
+  const value = parse(h, text)
+  return rt_num.unordered(value) ? rt_fail.unread(text) : value
+}
+
+function whole(h: block, text: text): block {
+  let at = text + layout.TEXT
+  const end = at + load(text + layout.LENGTH)
+  if (at < end && (load8(at) == 43 || load8(at) == 45)) at += 1
+  let digits = 0
+  let point = false
+  while (at < end && (load8(at) >= 48 && load8(at) <= 57 || load8(at) == 46 && !point)) {
+    if (load8(at) == 46) {
+      point = true
+    } else {
+      digits += 1
+    }
+    at += 1
+  }
+  if (digits > 0 && at < end && (load8(at) | 32) == 101) {
+    at += 1
+    if (at < end && (load8(at) == 43 || load8(at) == 45)) at += 1
+    const mark = at
+    while (at < end && load8(at) >= 48 && load8(at) <= 57) at += 1
+    if (at == mark) digits = 0
+  }
+  return digits == 0 || at != end ? 0 : maybe(h, text)
+}
+
+function maybe(h: block, text: text): block {
+  const value = parse(h, text)
+  return rt_num.unordered(value) ? 0 : rt_heap.box(h, value)
+}
+
+function intWidth(value: int): int {
+  let n = value
+  let w = 1
+  if (n >= 1 << 32) { n = n >> 32; w += 32 }
+  if (n >= 1 << 16) { n = n >> 16; w += 16 }
+  if (n >= 1 << 8) { n = n >> 8; w += 8 }
+  if (n >= 1 << 4) { n = n >> 4; w += 4 }
+  if (n >= 1 << 2) { n = n >> 2; w += 2 }
+  if (n >= 1 << 1) { w += 1 }
+  return w
+}
+
+function shortDecimal(mantissa: int, ten: int): int {
+  const fives = 5 ** (ten < 0 ? -ten : ten)
+  let n = mantissa
+  let d = 1
+  if (ten < 0) {
+    d = fives
+  } else {
+    if (n > ((1 << 61) - 1) / fives) return 0
+    n *= fives
+  }
+  let e = intWidth(n) - intWidth(d)
+  if (e < 0) {
+    n = n << -e
+  } else {
+    d = d << e
+  }
+  if (n < d) {
+    e -= 1
+    n *= 2
+  }
+  let remainder = n - d
+  let m = 1
+  let left = 52
+  const capacity = 63 - intWidth(d)
+  while (left > 0 && remainder != 0) {
+    const count = left < capacity ? left : capacity
+    const wide = remainder << count
+    const part = wide / d
+    m = (m << count) | part
+    remainder = wide - part * d
+    left -= count
+  }
+  m = m << left
+  if (2 * remainder > d || 2 * remainder == d && (m & 1) != 0) m += 1
+  return (((e + ten + 1022) << 52) + m)
+}
+
+function parse(h: block, text: text): int {
+  const size = load(text + layout.LENGTH)
+  let at = text + layout.TEXT
+  const end = at + size
+  while (at < end && space(at, end) > 0) at += space(at, end)
+  const sign = at < end && load8(at) == 45 ? 1 << 63 : 0
+  if (sign != 0 || at < end && load8(at) == 43) at += 1
+  if (at + 8 <= end && load(at) == WORD) return sign | INF
+  const n = h + layout.REALS
+  const d = n + WIDE
+  let mantissa = 0
+  let point = false
+  let any = false
+  let digits = 0
+  let places = 0
+  let tail = false
+  while (at < end) {
+    const c = load8(at)
+    if (c == 46 && !point) {
+      point = true
+    } else if (c >= 48 && c <= 57) {
+      any = true
+      if (point) places += 1
+      if (c != 48 || digits != 0) {
+        digits += 1
+        if (digits <= 16) {
+          mantissa = 10 * mantissa + (c - 48)
+        } else if (digits <= 800) {
+          if (digits == 17) start(n, mantissa)
+          scale(n, 10, c - 48)
+        } else if (c != 48) {
+          tail = true
+        }
+      }
+    } else {
+      break
+    }
+    at += 1
+  }
+  if (!any) return NAN
+  if (digits == 0) return sign
+  let exp = 0
+  if (at < end && (load8(at) | 32) == 101) {
+    at += 1
+    const negative = at < end && load8(at) == 45
+    if (negative || at < end && load8(at) == 43) at += 1
+    while (at < end) {
+      const c = load8(at)
+      if (c < 48 || c > 57) break
+      if (exp <= size + 400) exp = exp * 10 + c - 48
+      at += 1
+    }
+    if (negative) exp = -exp
+  }
+  const order = exp - places + digits
+  if (order > 309) return sign | INF
+  if (order < -323) return sign
+  const ten = order - (digits < 800 ? digits : 800)
+  if (digits <= 16 && ten >= -22 && ten <= 22) {
+    const bits = shortDecimal(mantissa, ten)
+    if (bits != 0) return sign | bits
+  }
+  if (digits <= 16) start(n, mantissa)
+  start(d, 1)
+  power(n, 10, ten)
+  power(d, 10, -ten)
+  let e = width(n) - width(d)
+  if (e < -1022) e = -1022
+  power(n, 2, -e)
+  power(d, 2, e)
+  if (e > -1022 && cmp(n, d) < 0) {
+    e -= 1
+    scale(n, 2, 0)
+  }
+  if (e > 1023) return sign | INF
+  let m = 0
+  for (let j = 0; j < 53; j += 1) {
+    m *= 2
+    if (cmp(n, d) >= 0) {
+      minus(n, d)
+      m += 1
+    }
+    scale(n, 2, 0)
+  }
+  const halfway = cmp(n, d)
+  if (halfway > 0 || halfway == 0 && (tail || (m & 1) != 0)) m += 1
+  return sign | (((e + 1022) << 52) + m)
+}
+
+function put(end: block, value: int, size: number, dot: int): int {
+  let at = end
+  let rest = value
+  for (let i = 0; i < size || rest > 0; i += 1) {
+    if (i == dot && dot > 0) {
+      at -= 1
+      store8(at, 46)
+    }
+    at -= 1
+    store8(at, 48 + rest % 10)
+    rest = rest / 10
+  }
+  return at
+}
+
+function finish(h: block, sign: int, at: block, end: block): text {
+  store8(at - 1, 45)
+  return rt_text.from(h, at - sign, end - at + sign)
+}
+
+function decimal(h: block, sign: int, value: int, place: block): text {
+  const end = h + layout.REALS + 64
+  let m = value
+  let k = end - put(end, m, 1, 0)
+  const point = k + place
+  while (k > 1 && m % 10 == 0) {
+    m = m / 10
+    k -= 1
+  }
+  const wide = point <= -6 || point > 21
+  let at = put(end, wide ? (point > 0 ? point - 1 : 1 - point) : 0, wide ? 1 : point - k, 0)
+  if (wide) {
+    at -= 2
+    store8(at, 101)
+    store8(at + 1, point > 0 ? 43 : 45)
+  }
+  at = put(at, m, wide || point > 0 ? k : k + 1 - point, wide ? k - 1 : k - point)
+  return finish(h, sign, at, end)
+}
+
+function text(h: block, bits: number): text {
+  const exp = (bits >> 52) & 2047
+  const raw = bits & (ONE - 1)
+  const sign = bits < 0 ? 1 : 0
+  const n = h + layout.REALS
+  if (exp == 2047) {
+    store(n + 8, raw == 0 ? WORD : 0x4e614e)
+    return finish(h, raw == 0 ? sign : 0, n + 8, n + (raw == 0 ? 16 : 11))
+  }
+  if (exp == 0 && raw == 0) return decimal(h, 0, 0, 0)
+  const m = exp == 0 ? raw : raw + ONE
+  const even = (m & 1) == 0
+  const e = (exp == 0 ? 1 : exp) - 1077
+  const d = n + SLOT
+  const low = d + SLOT
+  const high = low + SLOT
+  const gap = high + SLOT
+  start(n, 4 * m)
+  start(low, raw == 0 && exp > 1 ? 1 : 2)
+  start(high, 2)
+  start(d, 1)
+  power(n, 2, e)
+  power(low, 2, e)
+  power(high, 2, e)
+  power(d, 2, -e)
+  let place = (width(n) - width(d)) * 30103 / 100000 + 1
+  power(d, 10, place)
+  power(n, 10, -place)
+  power(low, 10, -place)
+  power(high, 10, -place)
+  let out = 0
+  while (true) {
+    if (cmp(n, d) >= 0 || out > 0) {
+      out *= 10
+      while (cmp(n, d) >= 0) {
+        minus(n, d)
+        out += 1
+      }
+      rt_bytes.copy(gap, d, load(d) * 8 + 8)
+      minus(gap, n)
+      const down = cmp(n, low)
+      const up = cmp(gap, high)
+      const lower = down < 0 || even && down == 0
+      const upper = up < 0 || even && up == 0
+      if (lower || upper) {
+        const near = cmp(n, gap)
+        if (upper && (!lower || near > 0 || near == 0 && (out & 1) != 0)) out += 1
+        return decimal(h, sign, out, place)
+      }
+    }
+    scale(n, 10, 0)
+    scale(low, 10, 0)
+    scale(high, 10, 0)
+    place -= 1
+  }
+}

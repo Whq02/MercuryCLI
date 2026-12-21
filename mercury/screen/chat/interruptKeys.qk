@@ -1,0 +1,88 @@
+const BACKGROUND_HINT_AFTER_MS = 100000
+const BACKGROUND_HINT_WORDS = "run in background"
+const BACKGROUND_MOVED_WORDS = "Running in the background \u{2014} see /runs"
+const KILL_CONFIRM_WINDOW_MS = 3000
+const NONE_RUNNING_TIMEOUT_MS = 2000
+
+function localReceipt(mut state: AppStateStore.AppState) {
+  const line = crewFacts.crewStillRunningLine(crewFacts.crewRunning(crewFacts.crewmatesOf(state.crew)).length)
+  if (line != null) {
+    state.notices.push({ at: state.history.length + 2 * state.live.round, level: "warning", text: line, crewRunning: true })
+  }
+}
+
+function interruptFocusedTurn(now: int): bool uses files, shell, network, clock, random {
+  const id = focusedConnector.focusedSessionId()
+  if (id == "") {
+    return false
+  }
+  const press = focusedConnector.interrupt(id, now)
+  if (press == "first") {
+    const line = crewFacts.crewStillRunningLine(workCounts.workCounts(daemonConnector.workRoster(id).rows).agents)
+    if (line != null) {
+      daemonConnector.addDisplayRow(id, { kind: "seat_receipt", content: `\u{25b2} ${line}`, level: "warning", previous: "", applied: "", atMs: now, crewRunning: true })
+    }
+  }
+  return press != "idle"
+}
+
+function shellRunning(state: AppStateStore.AppState): bool {
+  for (const block of state.live.blocks) {
+    if (block.kind == "call" && block.name == "Bash" && state.live.running.includes(block.id)) {
+      return true
+    }
+  }
+  return false
+}
+
+function backgroundKeyOn(): bool uses files, shell {
+  const read = settings.getInitialSettings() catch {
+    return true
+  }
+  const set = wirecore.at(wirecore.at(read, "view"), "backgroundKey")
+  return set == null || set.kind != "bool" || set.bool
+}
+
+function backgroundHintChord(state: AppStateStore.AppState): string | null {
+  if (state.seat == null || !state.backgroundKey) {
+    return null
+  }
+  const found = atlas.actionAffordance("chat:backgroundShell", "Chat", KeybindingProviderSetup.bindings(state.system), shortcutFormat.platformOf(state.system))
+  return found.kind == "bound" ? found.chord : null
+}
+
+function backgroundShellKey(key: keys.Key, system: string): bool {
+  let asked = key
+  if (key.name == "text" && key.text.length == 1 && key.text >= "A" && key.text <= "Z" && !key.ctrl && !key.alt) {
+    asked = { ...key, shift: true }
+  }
+  const found = keysResolver.resolveKeyWithChordState(asked, ["Chat"], KeybindingProviderSetup.bindings(system), [])
+  return found.type == "match" && found.action == "chat:backgroundShell"
+}
+
+function movedToBackgroundByOperator(result: json.Value | null): bool {
+  if (result == null) {
+    return false
+  }
+  const moved = wirecore.at(result, "backgroundedByUser")
+  return moved != null && moved.kind == "bool" && moved.bool
+}
+
+function killAgents(mut state: AppStateStore.AppState) {
+  const now = state.now
+  const shown = notificationQueue.removeNotification(state.composer.notifications, "kill-agents-confirm", now)
+  if (!state.crew.some(seat => seat.state == "running")) {
+    state.killArmedAt = 0
+    state.composer.notifications = notificationQueue.enqueueNotification(shown, { key: "kill-agents-none", text: "no background crewmates are running", priority: "immediate", timeoutMs: NONE_RUNNING_TIMEOUT_MS }, now)
+    return
+  }
+  if (state.killArmedAt > 0 && now - state.killArmedAt <= KILL_CONFIRM_WINDOW_MS) {
+    state.killArmedAt = 0
+    state.composer.notifications = shown
+    state.crewOrders.push("kill all")
+    return
+  }
+  state.killArmedAt = now
+  const chord = shortcutFormat.getShortcutDisplay("chat:killAgents", "Chat", "ctrl+x ctrl+k", state.system)
+  state.composer.notifications = notificationQueue.enqueueNotification(state.composer.notifications, { key: "kill-agents-confirm", text: `press ${chord} again to stop the background crewmates`, priority: "immediate", timeoutMs: KILL_CONFIRM_WINDOW_MS }, now)
+}

@@ -1,0 +1,9 @@
+type Op = "preview" | "apply" | "status" | "discard"
+
+type Input = { op: Op, changes?: changeSetContracts.ChangeSetMemberInput[], plan_id?: string }
+
+function description(): string {
+  return prompts.CHANGESET_DESCRIPTION
+}
+
+const TOOL: tool.Tool = { name: "ChangeSet", maxResultSizeChars: 60000, description: changeSetWords.DESCRIPTION.today, schema: prompts.CHANGESET_SCHEMA, prompt: description, call: changeSetCall.call, validateInput: changeSetCall.checkInput, checkPermissions: (given, context, seat) => changeSetCall.checkPermissions(given, context, seat), deferred: true, searchHint: deferredWords.CHANGESET, enabled: changeSetContracts.changeSetEnabled, isReadOnly: (given, _seat) => metaChangeSet.isReadOnly(given) }

@@ -1,0 +1,135 @@
+type Refusal = { message: string, modelMessage?: string }
+
+type PageRange = { firstPage: int, lastPage: int }
+
+function leadingInt(component: string): int | null {
+  let i = 0
+  let negative = false
+  if (component.startsWith("+") || component.startsWith("-")) {
+    negative = component.startsWith("-")
+    i = 1
+  }
+  const from = i
+  while (i < component.length && component.charCodeAt(i) >= 48 && component.charCodeAt(i) <= 57) {
+    i += 1
+  }
+  if (i == from) {
+    return null
+  }
+  const value = readCallTarget.number(component.slice(from, i))
+  return negative ? 0 - value : value
+}
+
+function parsePDFPageRange(pages: string): PageRange | null {
+  const trimmed = pages.trim()
+  if (trimmed == "") {
+    return null
+  }
+  const parts = trimmed.split("-")
+  if (parts.length == 1) {
+    const page = leadingInt(parts[0])
+    return page == null || page < 1 ? null : { firstPage: page, lastPage: page }
+  }
+  if (parts.length != 2) {
+    return null
+  }
+  const firstPage = leadingInt(parts[0])
+  if (firstPage == null || firstPage < 1) {
+    return null
+  }
+  if (parts[1] == "") {
+    return { firstPage, lastPage: 4611686018427387903 }
+  }
+  const lastPage = leadingInt(parts[1])
+  return lastPage == null || lastPage < firstPage ? null : { firstPage, lastPage }
+}
+
+function validateReadInput(input: readSchema.Input, cwd: string) uses files, shell fails Refusal {
+  if (input.scale != null && readSchema.selectedCrop(input.crop).length == 0) {
+    fail Refusal { message: readResultWords.SCALE_REQUIRES_CROP.today, modelMessage: readResultWords.SCALE_REQUIRES_CROP.text }
+  }
+  if (input.lossless && (input.outline || (input.ranges.length == 0 && (input.offset == null || input.limit == null)))) {
+    fail Refusal { message: readResultWords.LOSSLESS_REQUIRES.today, modelMessage: readResultWords.LOSSLESS_REQUIRES.text }
+  }
+  const pathRefusal = filesPath.controlCharacterPathRefusal(input.file_path)
+  if (pathRefusal != null) {
+    fail Refusal { message: pathRefusal, modelMessage: filesPath.hasNulByte(input.file_path) ? grepResultWords.NUL_PATH_MESSAGE.text : grepResultWords.CONTROL_PATH_MESSAGE.text }
+  }
+  const pages = readSchema.selectedPages(input.pages)
+  if (pages != "") {
+    const parsed = parsePDFPageRange(pages)
+    if (parsed == null) {
+      fail Refusal { message: readResultText.invalidPages(input.pages), modelMessage: readResultText.invalidPages(input.pages, true) }
+    }
+    if (parsed.lastPage - parsed.firstPage + 1 > namesRead.MAX_PDF_PAGES_PER_REQUEST) {
+      fail Refusal { message: readResultText.pagesTooWide(namesRead.MAX_PDF_PAGES_PER_REQUEST), modelMessage: readResultText.pagesTooWide(namesRead.MAX_PDF_PAGES_PER_REQUEST, true) }
+    }
+  }
+  if (input.ranges.length > 0) {
+    const parsed = readCallTarget.parseLineRangesList(input.ranges)
+    if (parsed.invalid != "") {
+      fail Refusal { message: parsed.tooMany ? readResultText.tooManyRanges(readSchema.MAX_RANGES_PER_READ) : readResultText.invalidLineRange(parsed.invalid), modelMessage: parsed.tooMany ? readResultText.tooManyRanges(readSchema.MAX_RANGES_PER_READ, true) : readResultText.invalidLineRange(parsed.invalid, true) }
+    }
+  }
+  const kind = readTarget.classifyReadTarget(input.file_path)
+  if (readTarget.readTargetsEnabled() && (kind == "resource" || kind == "url")) {
+    return
+  }
+  if (target.isRemotePath(input.file_path)) {
+    const test = bridge.remoteValidation(input.file_path, readCallTarget.remoteAlso(input.file_path.trim()), "read", "Reading", permissionDoor.toolPermissionContext(), true)
+    if (!test.result) fail Refusal { message: test.message }
+    return
+  }
+  const split = readCallTarget.splitPathRangeSelector(input.file_path, filesPath.expandPath(input.file_path, cwd), cwd)
+  const rich = sqliteTargetPreview.parseRichFormatTarget(split.rawPath)
+  const readDeny = filesystem.matchingRuleForInput(rich == null ? split.expandedPath : filesPath.expandPath(rich.containerPath, cwd), permissionDoor.toolPermissionContext(), "read", "deny")
+  if (readDeny != null) {
+    fail Refusal { message: ruleReason.ruleSentence(`Reading ${rich == null ? split.rawPath : rich.containerPath}`, "deny", readDeny) }
+  }
+  if (readCallTarget.isBlockingDevicePath(split.expandedPath)) {
+    fail Refusal { message: readResultText.deviceRefusal(split.rawPath), modelMessage: readResultText.deviceRefusal(split.rawPath, true) }
+  }
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const filePath = wirecore.text(given, "file_path")
+  const query = readQueryTarget.parseReadQueryTarget(filePath, filesCwd.getCwd(seat))
+  if (query != null && given != null && given.kind == "map") {
+    let asked = given.map
+    asked.set("file_path", query.source)
+    const verdict = checkPermissions({ kind: "map", map: asked }, context, seat)
+    return verdict.behavior == "allow" ? { ...verdict, updatedInput: given } : verdict
+  }
+  if (target.isRemotePath(filePath)) {
+    return bridge.remotePermission(namesRead.READ_TOOL_NAME, filePath, readCallTarget.remoteAlso(filePath.trim()), given, context, "read")
+  }
+  if (readTarget.readTargetsEnabled() && readTarget.classifyReadTarget(filePath) == "resource") {
+    return referencePaths.referenceReadDecision(namesRead.READ_TOOL_NAME, filePath.trim(), given, context, filesCwd.getCwd(seat)) ?? { behavior: "allow", message: "", updatedInput: given }
+  }
+  return filesystem.checkReadPermissionForTool({ name: namesRead.READ_TOOL_NAME, path: filesystem.seatPath(filePath, seat) }, given, context)
+}
+
+function observableInput(input: json.Value, cwd: string): json.Value uses files, shell {
+  if (input == null || input.kind != "map") {
+    return input
+  }
+  const given = input.map.get("file_path")
+  if (given == null || given.kind != "string") {
+    return input
+  }
+  const query = readQueryTarget.parseReadQueryTarget(given.string, cwd)
+  const source = query != null ? query.source : given.string
+  if (filesPath.hasControlCharacter(source) || windowsPath.windowsPathNeedsPermission(source)) {
+    return input
+  }
+  let resolved = source
+  if (target.isRemotePath(source)) {
+    resolved = target.remoteIdentity(source)
+  } else if (readTarget.classifyReadTarget(source) == "file") {
+    const split = filesFile.splitAddressedTarget(source)
+    resolved = `${filesPath.expandPath(split.container, cwd)}${split.address}`
+  }
+  let filled = input.map
+  filled.set("file_path", query != null ? `${resolved}${query.suffix}` : resolved)
+  return { kind: "map", map: filled }
+}

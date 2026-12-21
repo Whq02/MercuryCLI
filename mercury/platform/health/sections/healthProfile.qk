@@ -1,0 +1,23 @@
+function profileChecks(): healthReport.CheckSpec[] {
+  return [
+    { id: "appearance", label: "Resolved appearance", run: () => resolvedAppearance() },
+    { id: "crew-launch", label: "Crewmate launch", run: () => ({ status: "info", evidence: "in-process \u{2014} crewmates run inside this session's runner", link: "/crewmates" }) },
+  ]
+}
+
+function resolvedAppearance(): healthReport.CheckResult uses files, shell, screen {
+  const a = appearanceSnapshot.getMercuryAppearanceSnapshot()
+  const missing = mercuryTokens.listUnresolvedTokenRoles(mercuryTokens.resolveMercuryTokens(a.concreteTheme, sessionAccentState.getSessionAccent().accent))
+  const ground = oasisBg.oasisBgEnabled(a.concreteTheme) ? "oasis ground painted" : mercuryTokens.isDarkThemeFamily(a.concreteTheme) ? "ground off (env/TTY gate)" : "profile ground"
+  const evidence = `theme ${a.requestedTheme}${a.requestedTheme == "auto" ? `\u{2192}${a.concreteTheme}` : ""}${itemGap.GAP}${a.colorMode}${itemGap.GAP}accent ${a.accent}${itemGap.GAP}motion ${a.motion}${itemGap.GAP}${ground}`
+  if (missing.length > 0) {
+    return {
+      status: "fail",
+      evidence: `${evidence} \u{2014} ${missing.length} unresolved semantic role(s): ${missing.join(",")}`,
+      fix: "A theme family resolved an empty token \u{2014} chrome would lose contrast there. Report which family; /appearance to switch away meanwhile.",
+      link: "/appearance",
+    }
+  }
+  return { status: "info", evidence, link: "/appearance" }
+}
+

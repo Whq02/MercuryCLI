@@ -1,0 +1,173 @@
+const PROVIDER_ORDER = ["anthropic", "openai", "zai", "openrouter", "gemini", "moonshot", "deepseek", "xai", "meta", "openai-compat", "huggingface", "local", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
+
+type ProviderAccount = { kind: "none" | "oauth" | "subscription" | "api-key" | "keyless", label: string }
+
+type ProviderRow = { id: string, available: bool, reason?: string, account: ProviderAccount, identity?: string }
+
+const ABSENT_ACCOUNT_LABELS: Map<string, string> = {
+  openai: "no OpenAI account source connected",
+  zai: "no Z.AI API key detected",
+  openrouter: "no OpenRouter credential detected",
+  gemini: "no Gemini credential detected",
+  moonshot: "no Kimi sign-in or Moonshot API key detected",
+  deepseek: "no DeepSeek API key detected",
+  xai: "no Grok sign-in or xAI API key detected",
+  meta: "no Meta Model API key detected",
+  huggingface: "no Hugging Face credential detected",
+  mistral: "no Mistral API key detected",
+  nous: "no Nous Portal API key detected",
+  zen: "no OpenCode Zen API key detected",
+  minimax: "no MiniMax API key detected",
+  together: "no Together AI API key detected",
+  cohere: "no Cohere API key detected",
+  groq: "no Groq API key detected",
+  melious: "no Melious AI API key detected",
+  orcarouter: "no OrcaRouter API key detected",
+  cerebras: "no Cerebras API key detected",
+  fireworks: "no Fireworks API key detected",
+  qwen: "no QwenCloud or Model Studio API key detected",
+  devin: "no Devin sign-in or API key detected",
+  bedrock: "no Amazon Bedrock API key detected",
+}
+
+function accountOf(family: string, slot: accountSlots.AccountSlot | null): ProviderAccount uses secrets {
+  if (slot == null) {
+    return { kind: "none", label: ABSENT_ACCOUNT_LABELS.get(family) ?? `no ${routeLaw.providerDisplayName(family)} account detected` }
+  }
+  if (family == "anthropic") {
+    const plan = accountSlots.claudePlan()
+    return { kind: slot.kind, label: slot.kind == "api-key" ? "Anthropic API key" : `Claude subscription${plan == "" ? "" : ` (${plan})`}` }
+  }
+  if (slot.kind != "api-key") {
+    return { kind: slot.kind, label: family == "openai" ? `ChatGPT ${slot.kindLabel}` : slot.kindLabel }
+  }
+  return { kind: "api-key", label: route.lane(family) != null ? compatRoadAccounts.accountLabel(family) : `${routeLaw.providerDisplayName(family)} API key` }
+}
+
+function unavailableReason(id: string): string {
+  return match (id) {
+    "openai" | "gemini" | "devin" => `no-account:${id}`,
+    "moonshot" => "no-credential:moonshot",
+    "local" => "no-server:local",
+    _ => `no-api-key:${id}`
+  }
+}
+
+const LOCAL_PORTS = `Ollama :11434${itemGap.GAP}LM Studio :1234${itemGap.GAP}vLLM :8000${itemGap.GAP}llama.cpp :8080`
+
+function localRow(disabled: bool): ProviderRow uses files, shell, secrets {
+  const probed = localDiscovery.getCachedLocalDiscovery() != null
+  const account = localAccounts.resolveLocalAccount()
+  const keyed = localApiKey.localKeySource() != null
+  const label = account?.label
+  const described: ProviderAccount = account != null
+    ? keyed ? { kind: "api-key", label: label ?? `local server${itemGap.GAP}key` } : { kind: "keyless", label: label ?? "local server (keyless)" }
+    : !probed ? { kind: "none", label: `local servers not probed yet (${LOCAL_PORTS})` } : { kind: "none", label: `no local server discovered (${LOCAL_PORTS})` }
+  if (disabled) {
+    return { id: "local", available: false, reason: "disabled:local", account: described }
+  }
+  if (account != null) {
+    return { id: "local", available: true, account: described }
+  }
+  return { id: "local", available: false, reason: probed ? "no-server:local" : "discovery-pending:local", account: described }
+}
+
+const SNAPSHOT_TTL_MS = 5000
+
+type SnapshotMemo = { at: int, key: string, snapshot: ProviderRow[] }
+
+let snapshotMemo: SnapshotMemo | null = null
+
+let snapshotAsked = ""
+
+door function resetProviderSnapshotMemo() {
+  snapshotMemo = null
+}
+
+door function heldProviderSnapshot(): ProviderRow[] | null uses secrets {
+  let env = ""
+  for (const name of credentialEnvSpellings.allProviderCredentialEnvVars()) {
+    env += `${name}=${secrets.env(name) ?? ""}\0`
+  }
+  let disabled = modelOptions.stated().disabled
+  disabled.sort()
+  snapshotAsked = `${signInLedger.signInLedgerEpoch()}:${catalogueEpoch.catalogueEpoch()}:${disabled.join(",")}:${env}`
+  const held = snapshotMemo
+  return held != null && held.key == snapshotAsked && clock.ticks() - held.at < SNAPSHOT_TTL_MS * 1000000 ? held.snapshot : null
+}
+
+door function keepProviderSnapshot(snapshot: ProviderRow[]) {
+  snapshotMemo = { at: clock.ticks(), key: snapshotAsked, snapshot }
+}
+
+function buildProviderSnapshot(): ProviderRow[] uses files, shell, secrets {
+  const held = heldProviderSnapshot()
+  if (held != null) {
+    return held
+  }
+  const snapshot = composeProviderSnapshot()
+  keepProviderSnapshot(snapshot)
+  return snapshot
+}
+
+function composeProviderSnapshot(): ProviderRow[] uses files, shell, secrets {
+  accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.anthropicAccountEmail())
+  let providers: ProviderRow[] = []
+  for (const id of PROVIDER_ORDER) {
+    if (id == "local") {
+      providers.push(localRow(modelOptions.isProviderDisabled(id)))
+      continue
+    }
+    const group = accountSlots.familySlotGroup(id)
+    if (id == "openai-compat") {
+      providers.push(compatAdapter.compatRow(modelOptions.isProviderDisabled(id), group?.identity))
+      continue
+    }
+    const slot = accountSlots.activeSlot(id)
+    const disabled = modelOptions.isProviderDisabled(id)
+    const available = !disabled && (id == "anthropic" || slot != null)
+    let row: ProviderRow = { id, available, account: accountOf(id, slot), identity: group?.identity }
+    if (disabled) {
+      row.reason = `disabled:${id}`
+    } else if (!available) {
+      row.reason = unavailableReason(id)
+    }
+    providers.push(row)
+  }
+  return providers
+}
+
+type ProviderModelRef = { provider: string, model: string, modelClass: string, effort: string, contextWindow: int }
+
+function anthropicClassDefaultModel(modelClass: string): string uses shell, files {
+  if (modelClass == "opus") {
+    return engineModel.getDefaultOpusModel()
+  }
+  if (modelClass == "sonnet") {
+    return engineModel.getDefaultSonnetModel()
+  }
+  const fable = engineModel.getDefaultFableModel()
+  return factsCapabilities.getContextWindowForModel(fable) >= 1000000 ? fable : `${fable}[1m]`
+}
+
+function resolveProviderModel(providers: ProviderRow[], modelClass: string): ProviderModelRef | null uses files, shell, secrets {
+  for (const row of providers) {
+    if (!row.available) {
+      continue
+    }
+    if (row.id == "anthropic" && (modelClass == "opus" || modelClass == "sonnet" || modelClass == "fable")) {
+      const model = anthropicClassDefaultModel(modelClass)
+      return { provider: "anthropic", model, modelClass, effort: modelClass == "opus" ? "xhigh" : "high", contextWindow: factsCapabilities.getContextWindowForModel(model) }
+    }
+    if (row.id == "openai" && modelClass == "gpt") {
+      const account = openaiCatalogue.resolveOpenaiAccount()
+      const noCandidates: openaiCatalogue.GptCandidate[] = []
+      const candidates = account == null ? noCandidates : openaiCatalogue.qualifiedGptCandidates(account.kind)
+      if (candidates.length > 0) {
+        const head = candidates[0]
+        return { provider: "openai", model: head.canonicalId, modelClass: "gpt", effort: "high", contextWindow: head.live.contextWindow ?? head.pin?.contextWindow ?? 0 }
+      }
+    }
+  }
+  return null
+}

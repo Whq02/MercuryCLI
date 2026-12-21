@@ -1,0 +1,27 @@
+action	quicksilver_ms	today_ms
+lookup	111.613	190.027
+screenshot	222.903	320.128
+click	558.259	877.174
+twenty	3844.752	5127.438
+frontmost	30.474	45.391
+total	4768.001	6560.158
+median release interval	178.868	227.013
+interval 2	188.227	217.155
+interval 3	178.868	239.995
+interval 4	155.422	258.431
+interval 5	167.795	325.255
+interval 6	180.603	243.178
+interval 7	176.313	223.713
+interval 8	180.272	245.942
+interval 9	178.441	218.967
+interval 10	190.278	234.595
+interval 11	193.877	265.149
+interval 12	188.805	225.773
+interval 13	171.244	227.013
+interval 14	173.090	227.349
+interval 15	196.589	210.591
+interval 16	169.000	223.271
+interval 17	197.722	209.912
+interval 18	174.114	209.759
+interval 19	175.068	214.427
+interval 20	185.625	231.612

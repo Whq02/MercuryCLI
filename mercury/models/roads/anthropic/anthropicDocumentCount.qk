@@ -1,0 +1,41 @@
+const TOKEN_COUNTING_BETA = "token-counting-2024-11-01"
+
+function countTokensAnswer(requested: string[], body: string, timeoutMs: int): fetchDeadline.Answered uses files, shell, network, clock, random, secrets {
+  const road = signin.road("anthropic", "")
+  let headers = anthropicClientFactory.defaultHeaders(road, [...requested, TOKEN_COUNTING_BETA].join(","))
+  const way = roadList.way(road.kind)
+  if (way != null) {
+    const signed = way.sign() catch {
+      return { status: 0, body: "", error: "the anthropic sign-in could not sign the count", headers: new Map() }
+    }
+    for (const [name, value] of signed) {
+      headers.set(name, value)
+    }
+  } else {
+    const key = signin.credential("anthropic") catch {
+      return { status: 0, body: "", error: "no anthropic credential", headers: new Map() }
+    }
+    for (const [name, value] of credentialsAuth.anthropicApiKeyHeaders(key)) {
+      headers.set(name, value)
+    }
+  }
+  headers.set("anthropic-version", driver.VERSION)
+  headers.set("content-type", "application/json")
+  const at = route.endpoint("api.anthropic.com", anthropicClient.path("/v1/messages/count_tokens"), route.bases())
+  return fetchDeadline.fetchWithProviderDeadline("anthropic", timeoutMs, "POST", `${at.plain ? "http" : "https"}://${at.host}:${at.port}${at.path}`, headers, body)
+}
+
+function countAnthropicDocuments(model: string, documents: dialog.Part[]): documentCount.DocumentCount uses files, shell, network, clock, random, secrets fails documentCount.CountAnswered {
+  const road = signin.road("anthropic", "")
+  let blocks: string[] = []
+  for (const part of documents) {
+    let out: string[] = []
+    anthropic.wire(part, "user", true, "", "", out)
+    blocks.push(out.join(""))
+  }
+  const answer = countTokensAnswer(betas.getModelBetas(model, road.kind == "claude"), `{"model":${json.stringify(engineModel.normalizeModelStringForAPI(model))},"messages":[{"role":"user","content":[${blocks.join(",")}]}]}`, documentCount.COUNT_TIMEOUT_MS)
+  if (answer.status < 200 || answer.status > 299) {
+    fail documentCount.CountAnswered { status: answer.status }
+  }
+  return documentCount.counted(wirecore.number(wirecore.parse(answer.body), "input_tokens"))
+}

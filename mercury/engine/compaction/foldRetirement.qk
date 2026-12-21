@@ -1,0 +1,228 @@
+type FoldMemoryItem = { content: string, context: string, topic: string }
+
+type FoldMemorySourceRange = { firstRecordId: string, lastRecordId: string, firstTurn: int, lastTurn: int }
+
+type ContentWitness = { algorithm: string, digest: string }
+
+type FoldMemoryEnvelope = {
+  version: int,
+  epoch: int,
+  sessionOrdinal: int | null,
+  sourceRange: FoldMemorySourceRange,
+  contentWitness: ContentWitness,
+  item: FoldMemoryItem | null,
+  state: "committed" | "pending" | "failed",
+  pointer?: ledgerPointers.MemoryPointer,
+  reason?: string,
+}
+
+type RetireInput = { history: dialog.Turn[], rows: Map<string, json.Value>[], previous: FoldMemoryEnvelope | null, owner: string, epoch: int, records: int, aborted: bool, crewmate: string }
+
+type Retired = { envelope: FoldMemoryEnvelope, wrote: string }
+
+type Committed = { id: string, kind: string, title: string, digest: string }
+
+const FOLD_MEMORY_TOPIC = "project"
+const FOLD_CONTEXT_MARK = "context epoch "
+const FIELD_CHARS = 400
+const DELIVERABLES_SHOWN = 8
+const RECORD_SHORT = 8
+const NOT_OFFERED_AGAIN = "refused at the previous fold and not offered again: "
+
+function foldMemoryWitness(text: string): string {
+  return hash.sha256Hex(text)
+}
+
+function foldMemoryStoredText(item: FoldMemoryItem): string {
+  return `${item.content} (context: ${item.context})`
+}
+
+function oneLine(text: string): string {
+  let out = text.split("\r").join(" ").split("\n").join(" ").split("\t").join(" ")
+  while (out.includes("  ")) {
+    out = out.split("  ").join(" ")
+  }
+  return out.trim()
+}
+
+function clip(text: string, cap: int): string {
+  return text.length > cap ? `${text.slice(0, cap - 1)}\u{2026}` : text
+}
+
+function short(id: string): string {
+  return id.slice(0, RECORD_SHORT)
+}
+
+function foldMemorySourceRange(history: dialog.Turn[], rows: Map<string, json.Value>[], previous: FoldMemoryEnvelope | null): FoldMemorySourceRange {
+  const priorLastTurn = previous == null ? 0 : previous.sourceRange.lastTurn
+  const rounds = groupByApiRound.groupMessagesByApiRound(history).length
+  return {
+    firstRecordId: rows.length == 0 ? "" : rowGraph.uuidOf(rows[0]),
+    lastRecordId: rows.length == 0 ? "" : rowGraph.uuidOf(rows[rows.length - 1]),
+    firstTurn: priorLastTurn + 1,
+    lastTurn: priorLastTurn + max(rounds, 1),
+  }
+}
+
+function selectFoldMemoryItem(snapshot: runKernel.RunSnapshot | null, sessionId: string, epoch: int, range: FoldMemorySourceRange, records: int): FoldMemoryItem | null {
+  if (snapshot == null || !snapshot.substantive) {
+    return null
+  }
+  let deliverables: string[] = []
+  for (const d of snapshot.deliverables.slice(0, DELIVERABLES_SHOWN)) {
+    deliverables.push(`${clip(oneLine(d.title != "" ? d.title : d.id), 80)} [${d.state}]`)
+  }
+  const more = snapshot.deliverables.length - deliverables.length
+  const blocker = snapshot.blocker
+  const blockerWords = blocker == null ? "none" : `${clip(oneLine(blocker.description), FIELD_CHARS)} (owned by ${blocker.ownedBy}; resumes when ${clip(oneLine(blocker.resumeCondition), 160)})`
+  const next = clip(oneLine(snapshot.nextAction), FIELD_CHARS)
+  const content = oneLine([
+    `Run state (session ${short(sessionId)}):`,
+    `objective \u{2014} ${clip(oneLine(snapshot.objective), FIELD_CHARS)};`,
+    `deliverables \u{2014} ${deliverables.length == 0 ? "none declared" : deliverables.join(", ")}${more > 0 ? ` (+${more} more)` : ""};`,
+    `next action \u{2014} ${next != "" ? next : "none stated"};`,
+    `blocker \u{2014} ${blockerWords};`,
+    `verification \u{2014} ${snapshot.verification.state}.`,
+  ].join(" "))
+  const context = oneLine(`${FOLD_CONTEXT_MARK}${epoch}; source records ${short(range.firstRecordId)}\u{2026}${short(range.lastRecordId)} (${records} records, rounds ${range.firstTurn}\u{2013}${range.lastTurn})`)
+  return { content, context, topic: FOLD_MEMORY_TOPIC }
+}
+
+function readBackStoredRow(id: string, dir: string): mnemeBuffer.MnemeObservation | null uses files {
+  if (!id.startsWith("pending:")) {
+    return null
+  }
+  for (const row of mnemeBuffer.pendingRows(dir)) {
+    if (`pending:${row.ts}` == id) {
+      return row
+    }
+  }
+  return null
+}
+
+function retiredFactFor(content: string, dir: string): mnemeContradiction.RecordEntry | null uses files {
+  const marker = `${content} (context: ${FOLD_CONTEXT_MARK}`
+  for (const entry of mnemeContradiction.recordEntries(dir)) {
+    if (entry.kind != "rule" && entry.text.startsWith(marker)) {
+      return entry
+    }
+  }
+  return null
+}
+
+function memoryPointerForId(id: string, dir: string, sessions: ledger.Entry[]): ledgerPointers.MemoryPointer | null uses files {
+  if (!id.startsWith("seq:") && !id.startsWith("pending:")) {
+    return null
+  }
+  const hit: memoryVerbs.RecallHit = { id, label: id.startsWith("seq:") ? "consolidated" : "pending", slug: "", preview: "", signature: "", dir }
+  return mnemePointers.factPointer(hit, ledgerPointers.matchers(""), mnemePointers.pointerRows(mnemeRetrieval.readLibrary(hit.dir), sessions))
+}
+
+function envelopeBase(input: RetireInput, sessionId: string, sessions: ledger.Entry[]): FoldMemoryEnvelope uses files, shell, random {
+  const sourceRange = foldMemorySourceRange(input.history, input.rows, input.previous)
+  const item = selectFoldMemoryItem(runCoordinator.getRunSnapshot(input.owner), sessionId, input.epoch, sourceRange, input.records)
+  return { version: 1, epoch: input.epoch, sessionOrdinal: mnemeFootnotes.sessionOrdinal(sessionId, sessions), sourceRange, contentWitness: { algorithm: "sha256", digest: foldMemoryWitness(item == null ? "" : foldMemoryStoredText(item)) }, item, state: "failed" }
+}
+
+function failed(base: FoldMemoryEnvelope, reason: string): FoldMemoryEnvelope {
+  return { ...base, state: "failed", reason }
+}
+
+function retireFoldToMemory(input: RetireInput): Retired uses files, shell, clock, random {
+  const sessionId = processState.getSessionId()
+  const sessions = mnemeFootnotes.currentLedger()
+  const base = envelopeBase(input, sessionId, sessions)
+  const item = base.item
+  if (item == null) {
+    return { envelope: failed(base, "nothing to retire: the run holds no substantive state"), wrote: "" }
+  }
+  if (input.crewmate != "") {
+    return { envelope: failed(base, "a crewmate fold writes no project memory; its run state stays in its own transcript"), wrote: "" }
+  }
+  if (input.aborted) {
+    return { envelope: failed(base, "the fold was cancelled before the memory write"), wrote: "" }
+  }
+  const dir = mnemePaths.mnemeLibraryDir()
+  if (!memoryVerbs.memoryVerbsEnabled() || dir == null) {
+    return { envelope: failed(base, "memory is off \u{2014} nothing was stored"), wrote: "" }
+  }
+  const retired = retiredFactFor(item.content, dir)
+  if (retired != null) {
+    const head = `${item.content} (context: `
+    const held: FoldMemoryEnvelope = { ...base, contentWitness: { algorithm: "sha256", digest: foldMemoryWitness(retired.text) }, item: { ...item, context: retired.text.slice(head.length, retired.text.length - 1) } }
+    const pointer = memoryPointerForId(retired.id, dir, sessions)
+    if (pointer == null) {
+      return { envelope: { ...held, state: "pending", reason: `already in memory as ${retired.id} but no pointer resolves for it` }, wrote: "" }
+    }
+    return { envelope: { ...held, state: "committed", pointer }, wrote: "" }
+  }
+  const previous = input.previous
+  const previousItem = previous == null ? null : previous.item
+  if (previous != null && previous.state == "failed" && previousItem != null && previousItem.content == item.content) {
+    const said = previous.reason ?? ""
+    const reason = said.startsWith(NOT_OFFERED_AGAIN) ? said.slice(NOT_OFFERED_AGAIN.length) : said
+    return { envelope: failed(base, `${NOT_OFFERED_AGAIN}${reason}`), wrote: "" }
+  }
+  const outcomes = memoryVerbs.retainItems([{ content: item.content, context: item.context, topic: item.topic }], { session: sessionId, crewmate: "", pinIntent: null, authority: "", source: `fold s:${short(sessionId)} e:${input.epoch}` }, dir)
+  if (outcomes.length == 0 || outcomes[0].status == "refused") {
+    return { envelope: failed(base, outcomes.length == 0 ? "the memory write returned no outcome" : outcomes[0].reason), wrote: "" }
+  }
+  const outcome = outcomes[0]
+  const wrote = outcome.status == "stored" ? outcome.id : ""
+  const row = readBackStoredRow(outcome.id, dir)
+  if (row == null || row.text != foldMemoryStoredText(item) || (row.pin ?? false)) {
+    return { envelope: { ...base, state: "pending", reason: `written as ${outcome.id} but the stored row read back ${row == null ? "absent" : (row.pin ?? false) ? "pinned" : "with different text"}` }, wrote }
+  }
+  const pointer = memoryPointerForId(outcome.id, dir, sessions)
+  if (pointer == null) {
+    return { envelope: { ...base, state: "pending", reason: `written and read back as ${outcome.id} but no pointer resolves for it` }, wrote }
+  }
+  return { envelope: { ...base, state: "committed", pointer }, wrote }
+}
+
+function withdrawFoldMemory(id: string): string | null uses files, shell, clock, random {
+  const dir = mnemePaths.mnemeLibraryDir()
+  if (dir == null) {
+    return "memory is off"
+  }
+  const outcome = memoryVerbs.correctMemory({ op: "retract", id, content: "", replacementId: "", reason: "the fold that wrote it did not land", session: processState.getSessionId(), authority: "" }, dir, clock.now())
+  return outcome.ok ? null : outcome.message
+}
+
+function previewFoldMemoryText(input: RetireInput): string uses files, shell, random {
+  const sessionId = processState.getSessionId()
+  const base = envelopeBase(input, sessionId, mnemeFootnotes.currentLedger())
+  if (base.item == null) {
+    return renderFoldMemory(failed(base, "nothing to retire: the run holds no substantive state"))
+  }
+  if (input.crewmate != "") {
+    return renderFoldMemory(failed(base, "a crewmate fold writes no project memory; its run state stays in its own transcript"))
+  }
+  if (!memoryVerbs.memoryVerbsEnabled()) {
+    return renderFoldMemory(failed(base, "memory is off \u{2014} nothing was stored"))
+  }
+  const item = base.item
+  return renderFoldMemoryLines(base.sourceRange, { id: "pending:0000000000000", kind: "fact", title: item == null ? FOLD_MEMORY_TOPIC : item.topic, digest: base.contentWitness.digest })
+}
+
+function restLine(range: FoldMemorySourceRange): string {
+  return `Everything else folded stays in the transcript, source records ${short(range.firstRecordId)}\u{2026}${short(range.lastRecordId)} (rounds ${range.firstTurn}\u{2013}${range.lastTurn}), indexed by the fold ledger below.`
+}
+
+function renderFoldMemoryLines(range: FoldMemorySourceRange, committed: Committed): string {
+  return [
+    "## Moved to memory",
+    `[${committed.id}] ${committed.kind} \u{b7} ${committed.title} \u{2014} stored in project memory, read back whole (sha256 ${committed.digest.slice(0, 12)}); Recall read:"${committed.id}" returns it.`,
+    restLine(range),
+  ].join("\n")
+}
+
+function renderFoldMemory(envelope: FoldMemoryEnvelope): string {
+  const pointer = envelope.pointer
+  if (envelope.state == "committed" && pointer != null) {
+    return renderFoldMemoryLines(envelope.sourceRange, { id: pointer.id, kind: pointer.kind, title: pointer.title, digest: envelope.contentWitness.digest })
+  }
+  const head = envelope.state == "pending" ? "Not confirmed in memory" : "Nothing moved to memory"
+  const kept = envelope.item == null ? "" : " The unsaved run state is in this epoch's boundary record; the run capsule above carries the same state."
+  return ["## Moved to memory", `${head}: ${envelope.reason ?? ""}.${kept}`, restLine(envelope.sourceRange)].join("\n")
+}

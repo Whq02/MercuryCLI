@@ -1,0 +1,215 @@
+const ORDER = "worktree-exit:"
+
+type Choice = "keep" | "keep-with-tmux" | "keep-kill-tmux" | "remove" | "remove-with-tmux"
+
+type Phase = "asking" | "keeping" | "removing"
+
+type Probe = { changedFiles: int, commits: int, clean: bool }
+
+type State = { session: session.WorktreeSession, phase: Phase, changedFiles: int, commits: int, select: Select.State }
+
+function probe(held: session.WorktreeSession): Probe uses files, shell {
+  const status = worktreeGit.git(["-C", held.worktreePath, "status", "--porcelain"], held.worktreePath)
+  const original = held.originalHeadCommit ?? ""
+  const statusOk = status.code == 0
+  let changedFiles = 0
+  if (statusOk) {
+    for (const line of status.stdout.split("\n")) {
+      if (line.trim().length > 0) {
+        changedFiles += 1
+      }
+    }
+  }
+  let commitsKnown = false
+  let commits = 0
+  if (original != "") {
+    const counted = worktreeGit.git(["-C", held.worktreePath, "rev-list", "--count", `${original}..HEAD`], held.worktreePath)
+    const trimmed = counted.stdout.trim()
+    const n = parseInt(trimmed, 10)
+    if (counted.code == 0 && trimmed != "" && !trimmed.startsWith("-") && !trimmed.startsWith("+") && n != null) {
+      commits = n
+      commitsKnown = true
+    }
+  }
+  return { changedFiles, commits, clean: statusOk && changedFiles == 0 && commitsKnown && commits == 0 }
+}
+
+function tmuxName(held: session.WorktreeSession): string {
+  return held.tmuxSessionName ?? ""
+}
+
+function options(s: State): optionMap.SelectOption[] {
+  const removeDescription = s.changedFiles > 0 || s.commits > 0 ? "All changes and commits in the worktree will be lost" : "The worktree directory is cleaned up"
+  const tmux = tmuxName(s.session)
+  if (tmux != "") {
+    return [
+      optionMap.textOption("keep-with-tmux", "Keep worktree and tmux session", `Work stays at ${s.session.worktreePath}; reattach with: tmux attach -t ${tmux}`),
+      optionMap.textOption("keep-kill-tmux", "Keep worktree, kill tmux session", `Work stays at ${s.session.worktreePath}`),
+      optionMap.textOption("remove-with-tmux", "Remove worktree and tmux session", removeDescription)
+    ]
+  }
+  return [
+    optionMap.textOption("keep", "Keep worktree", `Work stays at ${s.session.worktreePath}`),
+    optionMap.textOption("remove", "Remove worktree", removeDescription)
+  ]
+}
+
+function start(held: session.WorktreeSession, found: Probe): State {
+  let s: State = { session: held, phase: "asking", changedFiles: found.changedFiles, commits: found.commits, select: Select.start([], 0, null, null) }
+  const listed = options(s)
+  s.select = Select.start(listed, listed.length, null, tmuxName(held) != "" ? "keep-with-tmux" : "keep")
+  return s
+}
+
+function chosen(s: State, choice: string): [State, string] {
+  const phase: Phase = choice.startsWith("remove") ? "removing" : "keeping"
+  return [{ ...s, phase }, `${ORDER}${choice}\u{1f}${s.changedFiles}\u{1f}${s.commits}`]
+}
+
+function cancelled(s: State): [State, string] {
+  return chosen(s, tmuxName(s.session) != "" ? "keep-with-tmux" : "keep")
+}
+
+function press(s: State, key: keys.Key, columns: int): [State, string] {
+  if (s.phase != "asking") {
+    return [s, ""]
+  }
+  if (key.name == "escape") {
+    return cancelled(s)
+  }
+  const pressed = Select.press(s.select, Select.props(options(s)), key, columns)
+  if (pressed.event == "cancel") {
+    return cancelled(s)
+  }
+  if (pressed.event == "change") {
+    return chosen({ ...s, select: pressed.state }, pressed.value)
+  }
+  return [{ ...s, select: pressed.state }, ""]
+}
+
+function WorktreeExitDialog(s: State, columns: int, now: int, reducedMotion: bool): string[] {
+  const t = useMercuryTokens.tokens()
+  if (s.phase == "keeping" || s.phase == "removing") {
+    return ["", `${Spinner.Spinner(now, reducedMotion)} ${s.phase == "keeping" ? "Keeping the worktree\u{2026}" : "Removing the worktree\u{2026}"}`, ""]
+  }
+  let stakes: string[] = []
+  if (s.changedFiles > 0) {
+    stakes.push(`${s.changedFiles} uncommitted ${strings.plural(s.changedFiles, "file", null)}`)
+  }
+  if (s.commits > 0) {
+    stakes.push(`${s.commits} ${strings.plural(s.commits, "commit", null)} on the branch`)
+  }
+  const subtitle = stakes.length > 0 ? `${stakes.join(" and ")} will be lost (and the branch deleted) if the worktree is removed.` : "Keep the worktree around, or clean it up."
+  const listed = options(s)
+  return Dialog.Dialog(`${glyphs.GLYPH.warn} Exiting a worktree session`, subtitle, Select.view(s.select, { ...Select.props(listed), visibleOptionCount: listed.length }, columns, max(1, columns - 4)), columns, false, "", t)
+}
+
+function restoreWorktreeDirectories(held: session.WorktreeSession): string | null uses files {
+  try {
+    files.chdir(held.originalCwd)
+  } catch (e: NotFound) {
+    return `Could not return to ${held.originalCwd} (ENOENT: no such file or directory, chdir '${held.originalCwd}') \u{2014} switch back to that folder before continuing.`
+  } catch (e: Denied) {
+    return `Could not return to ${held.originalCwd} (EACCES: permission denied, chdir '${held.originalCwd}') \u{2014} switch back to that folder before continuing.`
+  }
+  filesCwd.keep(held.originalCwd)
+  return null
+}
+
+function appendRestoreNote(message: string, restoreNote: string | null): string {
+  return restoreNote != null ? `${message} ${restoreNote}` : message
+}
+
+function killTmuxSession(held: session.WorktreeSession) uses files, shell {
+  worktree.runTmuxSync(["kill-session", "-t", tmuxName(held)], held.originalCwd, false)
+}
+
+function keep(held: session.WorktreeSession, tmuxAction: "none" | "keep" | "kill"): string uses files, shell, clock, random, screen {
+  try {
+    if (tmuxAction == "kill" && tmuxName(held) != "") {
+      killTmuxSession(held)
+    }
+    worktree.keepWorktree()
+  } catch (e: worktree.WorktreeError) {
+    return "Keeping the worktree failed; exiting anyway."
+  }
+  const restoreNote = restoreWorktreeDirectories(held)
+  const branch = held.worktreeBranch ?? ""
+  let summary = `Work saved at ${held.worktreePath}${branch != "" ? ` on ${branch}` : ""}.`
+  if (tmuxAction == "keep" && tmuxName(held) != "") {
+    summary += ` Reattach with: tmux attach -t ${tmuxName(held)}`
+  } else if (tmuxAction == "kill") {
+    summary += " The tmux session was terminated."
+  }
+  return appendRestoreNote(summary, restoreNote)
+}
+
+function remove(held: session.WorktreeSession, withTmuxWord: bool, changedFiles: int, commits: int): string uses files, shell, clock, random, screen {
+  try {
+    if (tmuxName(held) != "") {
+      killTmuxSession(held)
+    }
+    worktree.cleanupWorktree()
+  } catch (e: worktree.WorktreeError) {
+    return `Could not remove ${held.worktreePath}: ${e.message}. Fix the error and try again.`
+  }
+  const restoreNote = restoreWorktreeDirectories(held)
+  let discarded: string[] = []
+  if (commits > 0) {
+    const branch = held.worktreeBranch ?? ""
+    discarded.push(`${commits} ${strings.plural(commits, "commit", null)} on ${branch != "" ? branch : "the worktree branch"}`)
+  }
+  if (changedFiles > 0) {
+    discarded.push("uncommitted changes")
+  }
+  let summary = discarded.length > 0 ? `Removed the worktree and discarded ${discarded.join(" and ")}.` : "Removed the worktree (nothing to keep)."
+  if (withTmuxWord && tmuxName(held) != "") {
+    summary += " The tmux session was terminated."
+  }
+  return appendRestoreNote(summary, restoreNote)
+}
+
+function removeClean(held: session.WorktreeSession): string uses files, shell, clock, random, screen {
+  try {
+    worktree.cleanupWorktree()
+  } catch (e: worktree.WorktreeError) {
+    return `Could not remove ${held.worktreePath}: ${e.message}. Fix the error and try again.`
+  }
+  return appendRestoreNote("Removed the worktree \u{2014} there was nothing to keep.", restoreWorktreeDirectories(held))
+}
+
+function open(): string | null uses files, shell, clock, random, screen {
+  const held = session.getCurrentWorktreeSession()
+  if (held == null) {
+    return "No worktree session to exit."
+  }
+  const found = probe(held)
+  if (found.clean) {
+    return removeClean(held)
+  }
+  if (chat.surface({ kind: "worktreeExit", worktreeExit: start(held, found) })) {
+    return null
+  }
+  return keep(held, tmuxName(held) != "" ? "keep" : "none")
+}
+
+function obey(order: string): string uses files, shell, clock, random, screen {
+  const held = session.getCurrentWorktreeSession()
+  if (held == null) {
+    return "No worktree session to exit."
+  }
+  const [choice, files, commits] = order.split("\u{1f}")
+  const changed = parseInt(files ?? "0") ?? 0
+  const made = parseInt(commits ?? "0") ?? 0
+  switch (choice) {
+    case "keep":
+      return keep(held, "none")
+    case "keep-with-tmux":
+      return keep(held, "keep")
+    case "keep-kill-tmux":
+      return keep(held, "kill")
+    case "remove":
+      return remove(held, false, changed, made)
+  }
+  return remove(held, true, changed, made)
+}

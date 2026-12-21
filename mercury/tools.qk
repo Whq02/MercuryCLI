@@ -1,0 +1,450 @@
+const LIMIT = 100000
+
+type Refused = { why: string, modelWhy?: string }
+
+type Withheld = { tool: string, rule: permissions.PermissionRule }
+
+const BARE_TOOLS = ["Bash", "Read", "Edit", "Write"]
+const SPECIAL_TOOL_NAMES = ["ListMcpResources", "ReadMcpResource", "StructuredOutput"]
+
+type Selection = { tools: tool.Tool[], withheld: Withheld[], deferred: string[] }
+
+function denied(t: tool.Tool, candidates: permissions.PermissionRule[]): permissions.PermissionRule | null {
+  const rule = rules.firstWholeToolRule(candidates, t.name, t.mcpInfo ?? null)
+  return rule == null || rule.ruleValue.ruleContent != null ? null : rule
+}
+
+function wholeToolDenyRuleFor(t: tool.Tool, context: permissions.ToolPermissionContext): permissions.PermissionRule | null {
+  return denied(t, rules.getDenyRules(context))
+}
+
+function toolsWithheldByDeny(context: permissions.ToolPermissionContext): Withheld[] {
+  const candidates = rules.getDenyRules(context)
+  let out: Withheld[] = []
+  if (candidates.length == 0) return out
+  for (const t of all()) {
+    const rule = denied(t, candidates)
+    if (rule != null) out.push({ tool: t.name, rule })
+  }
+  return out
+}
+
+function included(t: tool.Tool, context: permissions.ToolPermissionContext, bare: bool): bool {
+  if (t.mcpInfo != null) return t.mcpInfo?.effectiveMaxPermission != "blocked"
+  const selected = context.baseTools
+  if (selected == null) return !bare || BARE_TOOLS.includes(t.name)
+  return SPECIAL_TOOL_NAMES.includes(t.name) || selected.includes(t.name)
+}
+
+function settled(t: tool.Tool, context: permissions.ToolPermissionContext, bare: bool): bool {
+  return included(t, context, bare) && wholeToolDenyRuleFor(t, context) == null
+}
+
+function selection(model: string, seat: string): Selection uses files, shell, clock, secrets {
+  let pool: tool.Tool[] = []
+  let withheld: Withheld[] = []
+  const context = permissionDoor.toolPermissionContext()
+  const candidates = rules.getDenyRules(context)
+  const bare = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE"))
+  for (const t of all(seat)) {
+    const rule = denied(t, candidates)
+    if (rule != null) {
+      withheld.push({ tool: t.name, rule })
+      continue
+    }
+    if (seat != "" && crewmateBarredTools.ALL_CREWMATE_DISALLOWED_TOOLS.includes(t.name)) continue
+    if (!included(t, context, bare)) continue
+    const enabled = tool.on(t, model) catch {
+      continue
+    }
+    if (enabled) {
+      if (t.name == StructuredOutputTool.TOOL.name) {
+        const schema = structuredOutputCall.turnSchema()
+        if (seat == "" && schema != null) pool.push({ ...t, schema: json.stringify(schema) })
+      } else {
+        pool.push(t)
+      }
+    }
+  }
+  const form = deferralWire.deferralWireFormFor(model).form
+  let deferred: string[] = []
+  let searching = deferralWire.supportsToolDeferral(model, form) && toolSearchOn(model, pool, form)
+  if (searching) {
+    for (const t of pool) {
+      if (t.name != StructuredOutputTool.TOOL.name && toolSearchPrompt.deferredAtStart(t, model, form)) {
+        deferred.push(t.name)
+      }
+    }
+    searching = deferred.length > 0 || form == "text-late"
+  }
+  return { tools: searching ? pool : pool.filter(t => t.name != namesToolSearch.TOOL_SEARCH_TOOL_NAME), withheld, deferred }
+}
+
+function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell, clock, secrets {
+  const roster = selection(model, seat)
+  let deferred: Set<string> = new Set()
+  for (const name of roster.deferred) deferred.add(name)
+  let offered: dialog.Tool[] = []
+  for (const t of roster.tools) {
+    try {
+      const form = localPromptProfile.localToolForm(t.name, model, tool.describe(t, model), normalizeToolSchema.wireSchema(t, model))
+      offered.push({ name: t.name, description: form.description, schema: form.schema, deferred: deferred.has(t.name), searchHint: t.searchHint?.text })
+    } catch (e: FileError | ShellError) {
+    }
+  }
+  return offered
+}
+
+function toolSearchOn(model: string, pool: tool.Tool[], form: string): bool uses files, shell, clock {
+  return toolSearch.isToolSearchEnabled(model, pool, form)
+}
+
+let rankedTools: tool.Tool[] | null = null
+
+door function builtins(): tool.Tool[] {
+  const ranked = rankedTools
+  if (ranked != null) return ranked
+  const ordered = toolList.TOOLS.sorted((a, b) => toolOrder.rank(a.name) - toolOrder.rank(b.name))
+  let pool: tool.Tool[] = []
+  let taken: Set<string> = new Set()
+  join(pool, taken, ordered)
+  rankedTools = pool
+  return pool
+}
+
+function all(seat?: string): tool.Tool[] {
+  const servers = MCPTool.tools(seat)
+  const cloud = relayBoard.cloudSeat() != null
+  const base = builtins()
+  if (servers.length == 0 && !cloud) return base
+  let pool: tool.Tool[] = []
+  let taken: Set<string> = new Set()
+  let inserted = false
+  for (const t of base) {
+    if (t.name == ReadMcpResourceTool.TOOL.name) {
+      join(pool, taken, servers)
+      inserted = true
+    }
+    join(pool, taken, [cloud && t.name == CrewBoardTool.TOOL.name ? relayBoard.TOOL : t])
+  }
+  if (!inserted) join(pool, taken, servers)
+  return pool
+}
+
+function join(mut pool: tool.Tool[], mut taken: Set<string>, more: tool.Tool[]) {
+  for (const t of more) {
+    if (!taken.has(t.name)) {
+      taken.add(t.name)
+      pool.push(t)
+    }
+  }
+}
+
+function localeOrder(a: string, b: string): int {
+  const x = a.toLowerCase()
+  const y = b.toLowerCase()
+  if (x != y) {
+    return x < y ? -1 : 1
+  }
+  return a == b ? 0 : a < b ? 1 : -1
+}
+
+function records(names: string[], seat?: string): tool.Tool[] {
+  let wanted: Set<string> = new Set()
+  for (const name of names) wanted.add(name)
+  let found: tool.Tool[] = []
+  for (const t of all(seat)) {
+    if (wanted.has(t.name)) {
+      found.push(t)
+    }
+  }
+  return found
+}
+
+function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[]): dialog.Part uses files, shell, screen, network, clock, random, secrets
+  requires part.kind == "call"
+{
+  return invokeWith(part, seat, allowed, target, model, offered, history, null, "")
+}
+
+function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets
+  requires part.kind == "call"
+{
+  for (const t of all(seat)) {
+    if (t.name == part.name) {
+      return invokeNamed(t, part, seat, allowed, target, model, offered, history, keeps, changed)
+    }
+  }
+  return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
+}
+
+function invokeNamed(t: tool.Tool, part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string, program?: tool.ProgramCall): dialog.Part uses files, shell, screen, network, clock, random, secrets
+  requires part.kind == "call"
+{
+  try {
+    const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.parsing(t), json.parse(part.text), t.mcpInfo == null && program == null)
+    if (checked.problem != "") {
+      return schemaNotSentHint.refusal(part.id, t, history, offered, model, program == null && target.wire == "responses" && target.family == "openai", { today: checked.problem, text: checked.problem })
+    }
+    const validate = t.validateInput
+    if (validate != null) {
+      const invalid = validate(checked.value, { id: part.id, seat, allowed, target, model, offered, history, program })
+      const original = typeof invalid == "string" ? invalid : invalid.today
+      if (original != "") {
+        if (typeof invalid != "string" && invalid.schemaIssue == true) {
+          return schemaNotSentHint.refusal(part.id, t, history, offered, model, program == null && target.wire == "responses" && target.family == "openai", { today: invalid.today, text: invalid.text })
+        }
+        const modelText = typeof invalid == "string" ? null : cut(prompts.toolUseError(invalid.text))
+        return dialog.result(part.id, cut(prompts.toolUseError(original)), true, modelText)
+      }
+    }
+    const seen = observable(t.name, checked.value, seat)
+    const refused = guardRefusal(part, seen, seat, offered, history)
+    if (refused != null) {
+      return refused
+    }
+    const path = t.name == namesRead.READ_TOOL_NAME ? offeredInput.backfilledPath(checked.value, seen) : null
+    return toolHooks.around(part, seen, seat, permissionDoor.toolPermissionContext().mode, given => offeredCall(t, part, seen, path, given, { id: part.id, seat, allowed, target, model, offered, history, program }, keeps, changed))
+  } catch (e: json.BadJson) {
+    return dialog.result(part.id, prompts.unreadable(e.at), true)
+  }
+}
+
+function observable(name: string, input: json.Value, seat: string): json.Value uses files, shell {
+  if (name == "Read") {
+    return readValidate.observableInput(input, filesCwd.getCwd(seat))
+  }
+  if ((name != "Write" && name != "Edit") || input == null || input.kind != "map") {
+    return input
+  }
+  const given = input.map.get("file_path")
+  if (given == null || given.kind != "string" || filesPath.hasControlCharacter(given.string) || windowsPath.windowsPathNeedsPermission(given.string)) {
+    return input
+  }
+  let filled = input.map
+  filled.set("file_path", target.isRemotePath(given.string) ? target.remoteIdentity(given.string) : sqliteTargetPreview.expandStructuredTargetPath(given.string, filesCwd.getCwd(seat)))
+  return { kind: "map", map: filled }
+}
+
+function offeredCall(t: tool.Tool, part: dialog.Part, asked: json.Value, path: offeredInput.BackfilledPath | null, given: json.Value, use: tool.Use, keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets
+  requires part.kind == "call"
+{
+  const reading = offeredInput.readOfferedInput(t, asked, given)
+  if (reading.behavior == "deny") {
+    return dialog.result(part.id, prompts.toolUseError(reading.message), true)
+  }
+  if (offeredInput.isChangedInput(given, asked)) {
+    const refused = guardRefusal(part, reading.input, use.seat, use.offered, use.history)
+    if (refused != null) {
+      return refused
+    }
+  }
+  return called(t, reading.input, path, use, keeps, changed)
+}
+
+function guardRefusal(part: dialog.Part, input: json.Value, seat: string, offered: string[], history: dialog.Turn[]): dialog.Part | null uses files, shell, screen, network, clock, random, secrets
+  requires part.kind == "call"
+{
+  const sessionId = processState.getSessionId()
+  wardsGuard.registerWardsGuard(sessionId, seat)
+  const context = permissionDoor.toolPermissionContext()
+  const judgement = guards.judgeToolCall(guards.guardKeysOf(sessionId, seat == "" ? null : seat), { tool: part.name, input: observable(part.name, input, seat), callId: part.id, seat, history, offeredTools: offered, operatorAllows: permissionSetup.exactOperatorAllows(context), asksAnswerable: runtimePosture.canAnswerAsks() && context.shouldAvoidPermissionPrompts != true })
+  for (const note of judgement.notes) {
+    guards.noted(seat == "" ? sessionId : seat, note)
+  }
+  return judgement.refused ? dialog.result(part.id, cut(prompts.toolUseError(judgement.reason)), true) : null
+}
+
+function called(t: tool.Tool, given: json.Value, path: offeredInput.BackfilledPath | null, use: tool.Use, keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  const review = crew.reviewOf(use.seat)
+  const reviewed = review == null ? "" : reviewerPolicy.reviewerRefusal(t, given, review.receipt, review.worktree, use.seat, false)
+  const refusal = reviewed
+  if (refusal != "") {
+    return dialog.result(use.id, cut(prompts.toolUseError(refusal)), true)
+  }
+  const decision = toolExecution.canUseTool(t, given, use)
+  const leased = decision.behavior == "deny" ? null : leaseDoor.denialForTool(t.name, given, use.seat)
+  if (leased != null) {
+    return dialog.result(use.id, cut(prompts.toolUseError(leased.message)), true)
+  }
+  if (decision.behavior != "allow") {
+    if (use.program != null) {
+      bridgeProgress.denied(use.id)
+    }
+    const original = toolExecution.refusalWords(t, given, decision)
+    const model = decision.modelMessage
+    return dialog.result(use.id, cut(prompts.toolUseError(original)), true, model == null ? null : cut(prompts.toolUseError(model)))
+  }
+  const final = decision.updatedInput ?? given
+  if (keeps != null && !keeps(final)) {
+    return dialog.result(use.id, cut(prompts.toolUseError(changed)), true)
+  }
+  effectObserver.observeToolStart({ owner: resolveOwner.processOwnerForLane(use.seat), toolName: t.name, toolUseId: use.id })
+  if (use.program == null && !processBashCommand.isOperatorCall(use.id)) {
+    runnerRows.running(crew.parentCall(use.seat), use.id, clock.now(), earlyStarts.wasStarted(use.seat, use.id))
+  }
+  crewmateWatch.toolBegan(use.seat, t.name, clock.now())
+  try {
+    const input = offeredInput.callInput(final, path)
+    const answer = review == null ? t.call(input, use) : reviewerPolicy.call(t, input, use, review.receipt, review.worktree)
+    crewmateWatch.toolEnded(use.seat, t.name, clock.now())
+    return answer
+  } catch (e: Refused) {
+    crewmateWatch.toolEnded(use.seat, t.name, clock.now())
+    const modelText = e.modelWhy == null ? null : cut(prompts.toolUseError(errorWords(e.modelWhy)))
+    return dialog.result(use.id, cut(prompts.toolUseError(errorWords(e.why))), true, modelText)
+  }
+}
+
+function only(given: json.Value, count: int): Map<string, json.Value> fails Refused {
+  if (given == null || given.kind != "map" || given.map.size != count) {
+    fail Refused { why: prompts.FIELDS }
+  }
+  return given.map
+}
+
+function field(args: Map<string, json.Value>, name: string): string fails Refused {
+  const value = args.get(name)
+  if (value == null || value.kind != "string") {
+    fail Refused { why: prompts.asString(name) }
+  }
+  return value.string
+}
+
+function place(path: string): string fails Refused {
+  let names: string[] = []
+  let start = 0
+  for (let i = 0; i <= path.length; i += 1) {
+    const c = i < path.length ? path.charCodeAt(i) : 47
+    const edge = c == 47 || c == 92
+    const name = edge ? path.slice(start, i) : ""
+    if (c == 0 || c == 58 || (edge && (i == 0 || name == ".."))) {
+      fail Refused { why: prompts.outside(path) }
+    }
+    if (edge) {
+      if (name != "" && name != ".") {
+        names.push(name)
+      }
+      start = i + 1
+    }
+  }
+  return names.join("/")
+}
+
+function file(path: string): string fails Refused {
+  const inside = place(path)
+  if (inside == "") {
+    fail Refused { why: prompts.notFile(path) }
+  }
+  return inside
+}
+
+function content(path: string): string uses files fails Refused {
+  try {
+    return files.readIn(".", path)
+  } catch (e: NotFound) {
+    fail Refused { why: prompts.noFile(e.path) }
+  } catch (e: Denied) {
+    fail Refused { why: prompts.cannotRead(e.path) }
+  }
+}
+
+function vacant(path: string) uses files fails Refused {
+  try {
+    files.readIn(".", path)
+  } catch (e: files.NotFound) {
+    return
+  } catch (e: files.Denied) {
+    fail Refused { why: prompts.cannotCheck(path) }
+  }
+  fail Refused { why: prompts.exists(path) }
+}
+
+function create(path: string, body: string) uses files fails Refused {
+  try {
+    files.createIn(".", path, body)
+  } catch (e: files.NotFound) {
+    fail Refused { why: prompts.noFolder(e.path) }
+  } catch (e: files.Denied) {
+    fail Refused { why: prompts.cannotCreate(path) }
+  }
+}
+
+function save(path: string, body: string) uses files fails Refused {
+  try {
+    files.writeIn(".", path, body)
+  } catch (e: NotFound) {
+    fail Refused { why: prompts.noFolder(e.path) }
+  } catch (e: Denied) {
+    fail Refused { why: prompts.cannotWrite(e.path) }
+  }
+}
+
+function parents(path: string) uses files {
+  try {
+    files.mkdir(path)
+  } catch (e: Denied) {
+  } catch (e: NotFound) {
+    const above = paths.dirname(filesPath.style(), path)
+    if (above != path && above != "") {
+      parents(above)
+      try {
+        files.mkdir(path)
+      } catch (e: NotFound | Denied) {
+      }
+    }
+  }
+}
+
+function media(data: string): string {
+  if (data.length >= 8 && data.charCodeAt(0) == 137 && data.slice(1, 6) == "PNG\r\n" && data.charCodeAt(6) == 26 && data.charCodeAt(7) == 10) {
+    return "image/png"
+  }
+  if (data.length >= 3 && data.charCodeAt(0) == 255 && data.charCodeAt(1) == 216 && data.charCodeAt(2) == 255) {
+    return "image/jpeg"
+  }
+  if (data.startsWith("GIF87a") || data.startsWith("GIF89a")) {
+    return "image/gif"
+  }
+  if (data.length >= 12 && data.startsWith("RIFF") && data.slice(8, 12) == "WEBP") {
+    return "image/webp"
+  }
+  return ""
+}
+
+door function attach(path: string): dialog.Part uses files fails Refused {
+  const data = content(file(path))
+  const mime = media(data)
+  if (mime == "") {
+    fail Refused { why: "Choose a PNG, JPEG, GIF or WebP file in the project." }
+  }
+  return { kind: "image", media: mime, data: wirebase64.encode(httpwire.bytes(data)) }
+}
+
+function errorWords(why: string): string {
+  const combined = why.trim()
+  if (combined == "") {
+    return prompts.COMMAND_FAILED_NO_OUTPUT
+  }
+  if (combined.length <= cutOutput.ERROR_SPILL_THRESHOLD_CHARS) {
+    return combined
+  }
+  return cutOutput.cut(combined, { maxChars: cutOutput.ERROR_SPILL_THRESHOLD_CHARS, headShare: cutOutput.PERSISTED_PREVIEW_HEAD_SHARE, maxLineChars: 0, noun: "error output", path: "", road: "", note: "", totalBytes: -1 }).text
+}
+
+function cut(text: string): string {
+  let end = LIMIT
+  while (end > 0 && end < text.length && text.charCodeAt(end) >> 6 == 2) {
+    end -= 1
+  }
+  return end < text.length ? prompts.cut(text.slice(0, end), text.length - end) : text
+}
+
+function projectFolder(path: string): bool uses files {
+  try {
+    files.listIn(".", path)
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}

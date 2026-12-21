@@ -1,0 +1,26 @@
+function choices(): optionMap.SelectOption[] {
+  return [optionMap.textOption("yes", "Yes, allow external imports", ""), optionMap.textOption("no", "No, disable external imports", "")]
+}
+
+function ExternalInstructionIncludesDialog(includes: discovery.HeldShare[], select: Select.State, columns: int): string[] uses files, shell {
+  const t = useMercuryTokens.tokens()
+  const width = max(1, columns - 4)
+  const cwd = filesCwd.getOriginalCwd()
+  let out = [color.bold("Allow external instruction file imports?", t.textPrimary), ""]
+  for (const line of wrap.lines("MERCURY.md reads files outside the current working directory. Never allow this for third-party repositories.", width)) out.push(line)
+  out.push(color.bold("External imports:", t.textPrimary))
+  for (const item of includes) {
+    const relative = paths.relative(filesPath.style(), cwd, item.parent)
+    const parent = hiddenCodePoints.escapeControlCharacters(relative == null || relative == "" ? item.parent : relative, false)
+    const target = hiddenCodePoints.escapeControlCharacters(item.path, false)
+    for (const line of wrap.lines(`${parent} \u{2192} ${target}`, max(1, width - 2))) {
+      out.push(color.paint(`  ${line}`, t.textSecondary))
+    }
+  }
+  for (const line of wrap.lines("Important: Only use Mercury with files you trust. Accessing untrusted files may pose security risks.", width)) out.push(color.paint(line, t.warning))
+  for (const line of Select.view(select, Select.props(choices()), columns, width)) out.push(line)
+  out.push(color.paint(`↑↓ choose${itemGap.GAP}↵ answers${itemGap.GAP}esc answers No — the answer is saved for this project`, t.textMuted))
+  out.push("")
+  out.push(color.paint(`↑↓ move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}↵ confirm${itemGap.GAP}esc cancel`, t.textMuted))
+  return Pane.Pane(out, columns, false, t.warning, t)
+}

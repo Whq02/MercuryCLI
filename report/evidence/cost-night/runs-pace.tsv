@@ -1,0 +1,19 @@
+run	arm	harness_build	task	solved	requests	plain_input	written_5m	written_1h	read	output	thinking	dollars	wall_s	peak_rss_mib
+pace4-alike-A	A	omp 19.8.6	alike	True	6	14	16213	0	75701	923	54	0.114721	25.7	365
+pace4-alike-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	alike	True	4	10	2425	0	33296	830	0	0.035424	17.1	39
+pace4-cachetools-A	A	omp 19.8.6	cachetools	True	5	12	21849	0	71946	1490	361	0.153482	36.7	364
+pace4-cachetools-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	cachetools	True	5	12	10755	0	58817	1699	455	0.099566	22.4	39
+pace4-far-A	A	omp 19.8.6	far	True	7	16	20156	0	104120	1577	204	0.153208	20.3	354
+pace4-far-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	far	True	5	12	6306	0	47969	1112	115	0.063412	14.0	38
+pace4-idna-A	A	omp 19.8.6	idna	True	4	10	15748	0	43722	714	18	0.101804	12.1	363
+pace4-idna-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	idna	True	3	8	2371	0	24703	660	0	0.030028	10.3	37
+pace4-parse-A	A	omp 19.8.6	parse	True	6	14	16366	0	76202	1358	190	0.124286	19.3	362
+pace4-parse-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	parse	True	4	10	2216	0	33406	837	93	0.034541	11.3	37
+pace4-rename-A	A	omp 19.8.6	rename	True	6	14	18898	0	80707	2096	444	0.152607	26.0	386
+pace4-rename-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	rename	True	8	18	7283	0	86141	2265	408	0.099015	25.9	38
+pace4-schema-A	A	omp 19.8.6	schema	True	4	10	16950	0	45647	1022	118	0.114359	13.4	370
+pace4-schema-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	schema	True	4	10	3736	0	34983	1059	119	0.046897	15.5	37
+pace4-sorteddict-A	A	omp 19.8.6	sorteddict	True	6	14	16793	0	77524	1007	45	0.119666	14.9	375
+pace4-sorteddict-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	sorteddict	True	4	10	3363	0	35262	915	69	0.042207	17.3	37
+pace4-three-A	A	omp 19.8.6	three	True	6	14	19399	0	86240	1429	125	0.142879	18.2	372
+pace4-three-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	three	True	4	10	5850	0	37909	1395	186	0.064772	18.6	35

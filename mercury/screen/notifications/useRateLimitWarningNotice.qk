@@ -1,0 +1,51 @@
+const OVERAGE_KEY = "limit-reached"
+const WARNING_KEY = "rate-limit-warning"
+
+let overageShown = false
+
+door function overageSeen(using: bool): bool {
+  if (!using) {
+    overageShown = false
+    return true
+  }
+  return overageShown
+}
+
+door function overageTold() {
+  overageShown = true
+}
+
+function overageNotice(now: int): bool uses files, shell, clock, random, screen, secrets {
+  const limits = anthropicLimits.getCurrentLimits()
+  if (overageSeen(limits.isUsingOverage)) {
+    return false
+  }
+  const subscriptionType = oauthLifecycle.subscriptionType()
+  const isOrgAccount = subscriptionType == "team" || subscriptionType == "enterprise"
+  if (isOrgAccount && !billing.hasConsoleBillingAccess()) {
+    return false
+  }
+  overageTold()
+  chat.toast({ key: OVERAGE_KEY, text: rateLimitMessages.getUsingOverageText(limits, now), priority: "immediate" }, now)
+  return true
+}
+
+function warningNotice(model: string, now: int): bool uses files, shell, secrets, screen, clock, random {
+  const id = focusedConnector.focusedSessionId()
+  const fromSession: limitWarning.LimitWarningView | null = id == "" ? null : daemonConnector.usage(id).limitWarning ?? null
+  const warning = limitWarning.preferSessionLimitWarning(fromSession, limitWarning.providerLimitWarning(model, now))
+  if (warning == null || !limitWarning.takeUsageWarning(warning)) {
+    return false
+  }
+  chat.toast({ key: `${WARNING_KEY}|${limitWarning.usageWarningEmissionKey(warning) ?? ""}`, priority: "high", text: `${glyphs.GLYPH.warn} ${warning.text}`, color: "warning" }, now)
+  return true
+}
+
+function useRateLimitWarningNotice(model: string, now: int): bool uses files, shell, clock, random, screen, secrets {
+  if (processState.getIsRemoteMode()) {
+    return false
+  }
+  const overage = overageNotice(now)
+  const warned = warningNotice(model, now)
+  return overage || warned
+}

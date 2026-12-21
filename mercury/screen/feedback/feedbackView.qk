@@ -1,0 +1,134 @@
+type Step = "kind" | "ask" | "preparing" | "review" | "filing" | "done" | "unavailable" | "failed"
+
+type Paths = { json: string, body: string }
+
+type Failure = { note: string, remedy: string }
+
+type View = { form: issueForms.IssueForm | null, step: Step, field: issueForms.IssueField | null, typed: input.Input, kinds: Select.State, title: string, scroll: int, lines: string[], viewRows: int, bytes: int, slug: string, paths: Paths | null, access: ghIssue.IssueAccess | null, failure: Failure | null, issueUrl: string, formUrl: string | null }
+
+const ASK_ROWS = 6
+
+function surfaceTitle(form: issueForms.IssueForm | null): string {
+  if (form == null) {
+    return "Feedback \u{2014} which kind?"
+  }
+  switch (form.kind) {
+    case "tester":
+      return "Tester report"
+    case "bug":
+      return "Report a bug"
+    case "provider":
+      return "Report a provider or model problem"
+    case "feature":
+      return "Request a feature"
+  }
+  return "Report a bug"
+}
+
+function kindOptions(): optionMap.SelectOption[] {
+  let options: optionMap.SelectOption[] = []
+  for (const k of issueForms.ISSUE_KINDS) {
+    const form = issueForms.ISSUE_FORMS[k]
+    options.push(optionMap.textOption(k, form.name, form.description))
+  }
+  return options
+}
+
+function wrapped(text: string, width: int, ink: int): string[] {
+  return wrap.lines(text, width).map(part => color.paint(part, ink))
+}
+
+function bodyBox(v: View, width: int, ink: int): string[] {
+  const room = max(1, width - 4)
+  let rows = [color.paint(`\u{250c}${"\u{2500}".repeat(room + 2)}\u{2510}`, ink)]
+  for (const line of v.lines.slice(v.scroll, v.scroll + v.viewRows)) {
+    const shown = wrap.clip(line == "" ? " " : line, room, "")
+    rows.push(`${color.paint("\u{2502} ", ink)}${shown}${" ".repeat(max(0, room - wrap.width(shown)))}${color.paint(" \u{2502}", ink)}`)
+  }
+  rows.push(color.paint(`\u{2514}${"\u{2500}".repeat(room + 2)}\u{2518}`, ink))
+  return rows
+}
+
+function feedbackView(v: View, width: int): settingsPopup.Body {
+  const t = useMercuryTokens.tokens()
+  const inner = max(1, width - 4)
+  let rows = [style.paint(surfaceTitle(v.form), { ...style.plain(), bold: true }), ""]
+  let cursor: settingsPopup.Spot | null = null
+  const field = v.field
+  switch (v.step) {
+    case "kind": {
+      rows.push("Which form does this follow?")
+      rows.push("")
+      rows = rows.concat(Select.view(v.kinds, Select.props(kindOptions()), inner, inner))
+      rows.push("")
+      rows = rows.concat(wrapped(`\u{2191}\u{2193} choose${itemGap.GAP}enter to continue${itemGap.GAP}esc to cancel`, inner, t.textMuted))
+    }
+    case "ask": {
+      if (field != null) {
+        const optional = field.source == "ask" && field.required != true
+        rows.push(`${field.label}${optional ? color.paint(" (optional \u{2014} enter to skip)", t.textMuted) : ""}:`)
+        const asked = field.prompt
+        if (asked != null) {
+          rows.push("")
+          rows = rows.concat(wrapped(asked, inner, t.textMuted))
+        }
+        rows.push("")
+        const drawn = BaseTextInput.BaseTextInput(v.typed.text, v.typed.at, inner, ASK_ROWS, field.source == "words" ? "What happened?" : "", "", -1, true, null, [], null)
+        cursor = { row: rows.length + drawn.row, column: max(0, drawn.column) }
+        rows = rows.concat(drawn.rows)
+        rows.push("")
+        rows = rows.concat(wrapped(`enter to continue${itemGap.GAP}esc to cancel`, inner, t.textMuted))
+      }
+    }
+    case "preparing":
+      rows.push(color.paint("Preparing the report\u{2026}", t.textMuted))
+    case "review": {
+      rows = rows.concat(wrap.lines(`This exact body (${v.bytes} bytes) will be filed as a new issue in ${v.slug} through your own gh, titled:`, inner))
+      rows.push("")
+      rows.push(style.paint(v.title, { ...style.plain(), bold: true }))
+      rows.push("")
+      rows = rows.concat(bodyBox(v, inner, t.borderSubtle))
+      rows.push("")
+      const span = v.lines.length > v.viewRows ? `lines ${v.scroll + 1}\u{2013}${min(v.lines.length, v.scroll + v.viewRows)} of ${v.lines.length}${itemGap.GAP}\u{2191}\u{2193} pgup pgdn scroll${itemGap.GAP}` : ""
+      rows = rows.concat(wrapped(`${span}The session transcript stays in the local draft (${v.paths?.json ?? ""}) and is not sent.`, inner, t.textMuted))
+      rows.push("")
+      rows = rows.concat(wrapped(`enter to file it${itemGap.GAP}esc to keep the draft only`, inner, t.textMuted))
+    }
+    case "filing":
+      rows.push(color.paint("Filing through gh\u{2026}", t.textMuted))
+    case "done": {
+      rows = rows.concat(wrapped(`Filed: ${v.issueUrl}`, inner, t.success))
+      rows.push("")
+      rows = rows.concat(wrapped(`The body that left the box: ${v.paths?.body ?? ""}${itemGap.GAP}the local draft (with the transcript): ${v.paths?.json ?? ""}`, inner, t.textMuted))
+      rows.push("")
+      rows = rows.concat(wrapped("press any key to close", inner, t.textMuted))
+    }
+    case "unavailable": {
+      const access = v.access
+      if (access != null && access.state != "ok") {
+        rows = rows.concat(wrap.lines(issueForms.noGhParagraph({ note: access.note, remedy: access.remedy, slug: v.slug, draftPath: v.paths?.json ?? null, bodyPath: v.paths?.body ?? null }), inner))
+        const formUrl = v.formUrl
+        if (formUrl != null) {
+          rows.push("")
+          rows = rows.concat(wrap.lines(v.form?.kind == "tester" ? "Or open the short issue form prefilled from this report; the transcript stays in the local draft:" : "Or open the repository's issue form prefilled from this report; the health --json block and the transcript stay in the local draft (paste the health block by hand):", inner))
+          rows = rows.concat(wrapped(formUrl, inner, t.textMuted))
+        }
+        rows.push("")
+        rows = rows.concat(wrapped(formUrl != null ? `enter to open the prefilled form in your browser${itemGap.GAP}any other key to close (the link stays in the transcript, to copy)` : "press any key to close", inner, t.textMuted))
+      }
+    }
+    case "failed": {
+      const failure = v.failure
+      if (failure != null) {
+        rows = rows.concat(wrapped(`Not filed: ${failure.note}`, inner, t.failureText))
+        rows.push("")
+        const paths = v.paths
+        rows = rows.concat(wrap.lines(`${failure.remedy}.${paths != null ? ` The body to paste is at ${paths.body} and the local draft at ${paths.json}${v.slug != "" ? `; the issues page is ${ghIssue.issuesPageUrl(v.slug)}` : ""}.` : ""}`, inner))
+        rows.push("")
+        rows = rows.concat(wrapped("press any key to close", inner, t.textMuted))
+      }
+    }
+  }
+  const boxed = compositor.box(rows.map(row => wrap.clip(row, inner, "")), width, rows.length + 2, color.ink(t.borderSubtle), 1)
+  return cursor == null ? { rows: boxed } : { rows: boxed, cursor: { row: cursor.row + 1, column: cursor.column + 2 } }
+}

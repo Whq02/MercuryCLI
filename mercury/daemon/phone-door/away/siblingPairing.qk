@@ -1,0 +1,96 @@
+const ANSWERS_WITHIN_MS = 2500
+const CLOCKS_AGREE_WITHIN_MS = 86400000
+const UNPAIRED_FILE = "unpaired.json"
+
+type Vouch = { device: string | null, pairedAt: string, unpaired: string | null }
+
+type Unpairing = { node: string, at: string }
+
+function instantMs(text: string): int | null {
+  const parsed = dates.parse(text) catch {
+    return null
+  }
+  return parsed
+}
+
+function agreeable(text: string, now: int): bool {
+  const at = instantMs(text)
+  return at != null && at <= now + CLOCKS_AGREE_WITHIN_MS
+}
+
+function unpairingsIn(folder: string): Unpairing[] uses files {
+  const read = phoneState.readAway(folder, UNPAIRED_FILE) catch {
+    return []
+  }
+  let rows: Unpairing[] = []
+  if (read != null && read.kind == "list") {
+    for (const row of read.list) {
+      const node = wirecore.text(row, "node")
+      const at = wirecore.text(row, "at")
+      if (regex.test(reach.DIGEST, node) && instantMs(at) != null) {
+        rows.push({ node, at })
+      }
+    }
+  }
+  return rows
+}
+
+function unpairedAt(folder: string, id: string): string | null uses files {
+  return unpairingsIn(folder).find(row => row.node == id)?.at ?? null
+}
+
+function markUnpaired(folder: string, id: string, when: string): string uses files, shell {
+  const known = unpairedAt(folder, id)
+  if (known != null && (instantMs(known) ?? 0) >= (instantMs(when) ?? 0)) {
+    return known
+  }
+  let list: json.Value[] = []
+  for (const row of unpairingsIn(folder)) {
+    if (row.node != id) {
+      list.push({ kind: "map", map: { node: { kind: "string", string: row.node }, at: { kind: "string", string: row.at } } })
+    }
+  }
+  list.push({ kind: "map", map: { node: { kind: "string", string: id }, at: { kind: "string", string: when } } })
+  try {
+    phoneState.writeAway(folder, UNPAIRED_FILE, { kind: "list", list })
+  } catch (e: phoneState.Unwritten) {
+    return when
+  }
+  return when
+}
+
+function ask(door: siblings.SiblingDoor, path: string, body: json.Value): network.Response | null uses network {
+  try {
+    return network.request({ method: "POST", url: door.origin + path, headers: { "Content-Type": "application/json" }, body: json.stringify(body), timeoutMs: ANSWERS_WITHIN_MS })
+  } catch (e: NetFailure) {
+    return null
+  }
+}
+
+function vouchOf(door: siblings.SiblingDoor, phone: string, now: int): Vouch | null uses network {
+  const response = ask(door, requests.VOUCH_PATH, { kind: "map", map: { node: { kind: "string", string: phone } } })
+  if (response == null || response.status < 200 || response.status > 299) {
+    return null
+  }
+  const read = json.parse(response.body) catch {
+    return null
+  }
+  const device = wirecore.at(read, "device")
+  if (device == null && read != null && read.kind == "map" && read.map.has("device")) {
+    const unpaired = wirecore.at(read, "unpaired")
+    if (unpaired == null) {
+      return { device: null, pairedAt: "", unpaired: null }
+    }
+    return unpaired.kind == "string" && agreeable(unpaired.string, now) ? { device: null, pairedAt: "", unpaired: unpaired.string } : null
+  }
+  const pairedAt = wirecore.text(read, "pairedAt")
+  if (device != null && device.kind == "string" && agreeable(pairedAt, now)) {
+    return { device: device.string, pairedAt, unpaired: null }
+  }
+  return null
+}
+
+function tellUnpaired(door: siblings.SiblingDoor, phone: string, at: string): bool uses network {
+  const response = ask(door, requests.UNPAIR_PATH, { kind: "map", map: { node: { kind: "string", string: phone }, at: { kind: "string", string: at } } })
+  return response != null && response.status == 204
+}

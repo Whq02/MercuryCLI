@@ -1,0 +1,67 @@
+function parseRoute(args: string): ExtensionsBoard.Route | null {
+  const trimmed = args.trim()
+  if (trimmed == "") {
+    return { kind: "board", section: "installed" }
+  }
+  if (trimmed == "reload") {
+    return null
+  }
+  if (trimmed == "sources") {
+    return { kind: "board", section: "sources" }
+  }
+  const words = trimmed.split(" ").filter(w => w != "")
+  const rest = words.slice(1).join(" ")
+  if (words[0] == "add" && rest != "") {
+    return { kind: "add", raw: rest }
+  }
+  if (words[0] == "install" && words.length > 1) {
+    return { kind: "install", target: words[1] }
+  }
+  return { kind: "open", name: trimmed }
+}
+
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const route = parseRoute(args)
+  if (route == null) {
+    const result = extensionReload.reloadExtensions(filesCwd.getOriginalCwd())
+    extensionBoot.setExtensionsPending(false)
+    return processSlashCommand.closed("extensions", args, result.line, "system", false, chatting)
+  }
+  const section: "installed" | "sources" = route.kind == "board" ? route.section : "installed"
+  const s = extensionBoardActions.routed(ExtensionsBoard.opened(section, extensionBoardActions.heldFacts(), extensionBindings.resolveExtensionsBindings(), extensionBoardActions.busy()), route)
+  if (!chat.modal({ kind: "extensions", extensions: s })) {
+    processSlashCommand.refuseUnavailable(command)
+  }
+  return "done"
+}
+
+function obey(order: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const open = chat.openModal()
+  if (open == null || open.kind != "extensions") {
+    return "done"
+  }
+  chat.modal({ kind: "extensions", extensions: extensionBoardActions.obeyed(open.extensions, order) })
+  return "done"
+}
+
+function tick(now: int) uses files, shell, screen, network, clock, random, secrets {
+  useExtensions.tick(now)
+  const done = extensionBoardActions.taken()
+  const open = chat.openModal()
+  if (done != null) {
+    if (open != null && open.kind == "extensions") {
+      chat.modal({ kind: "extensions", extensions: extensionBoardActions.applied(open.extensions, done) })
+    } else if (done.kind == "reload") {
+      extensionBoot.setExtensionsPending(false)
+      chat.noticed("info", done.reload.line)
+    }
+    return
+  }
+  if (open == null || open.kind != "extensions" || !open.extensions.busy) {
+    return
+  }
+  const line = extensionBoardActions.heardLine()
+  if (line != null) {
+    chat.modal({ kind: "extensions", extensions: extensionBoardActions.heardIn(open.extensions, line) })
+  }
+}

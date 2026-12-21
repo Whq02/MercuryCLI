@@ -1,0 +1,49 @@
+const UNKNOWN_CHECKPOINTS: connectorTypes.CheckpointFactsV1 = { capture: "unknown", restorable: [] }
+
+type State = { work: connectorTypes.WorkRosterV1, workStamp: string, checkpoints: connectorTypes.CheckpointFactsV1, checkpointStamp: string }
+
+function fresh(): State {
+  return { work: { rows: [], mission: [] }, workStamp: "[true,[],[]]", checkpoints: UNKNOWN_CHECKPOINTS, checkpointStamp: "" }
+}
+
+function refreshCheckpoints(mut s: State, facts: seatProjections.SessionFactsV1 | null): bool {
+  const fc = facts?.fileCheckpoints
+  const stamp = fc == null ? "" : json.stringify([fc.capture, fc.restorable, fc.files, fc.undo])
+  if (stamp == s.checkpointStamp) {
+    return false
+  }
+  s.checkpointStamp = stamp
+  if (fc == null) {
+    s.checkpoints = UNKNOWN_CHECKPOINTS
+  } else {
+    let next: connectorTypes.CheckpointFactsV1 = { capture: fc.capture ? "on" : "off", restorable: fc.restorable }
+    next.files = fc.files
+    next.undo = fc.undo
+    s.checkpoints = next
+  }
+  return true
+}
+
+function refreshWork(mut s: State, facts: seatProjections.SessionFactsV1 | null, gone: bool): bool {
+  const reported = facts?.work != null
+  const rows = facts?.work ?? []
+  const mission = facts?.mission ?? []
+  const missionCard = facts?.missionCard
+  const samples = facts?.samples ?? []
+  const pauseGate = facts?.pauseGate
+  const stamp = json.stringify([json.stringify(reported), json.stringify(gone), json.stringify(rows), json.stringify(mission), json.stringify(missionCard), json.stringify(samples), json.stringify(pauseGate), json.stringify(facts?.swarm)])
+  if (stamp == s.workStamp) {
+    return false
+  }
+  s.workStamp = stamp
+  let next: connectorTypes.WorkRosterV1 = { rows, mission, missionCard, samples }
+  if (!reported) {
+    next.reported = false
+  }
+  if (gone) {
+    next.gone = true
+  }
+  next.pauseGate = pauseGate
+  s.work = next
+  return true
+}

@@ -1,0 +1,138 @@
+const READ_THROUGH_MARGIN = 3
+
+type LineRange = { start: int, end: int }
+
+type ReadThroughBound = { maxLines: int, maxTokens: int, maxRenderedChars: int }
+
+type CarriedWindow = { start: int, end: int, content: string, anchor: string }
+
+type ReadThroughPlan = { windows: CarriedWindow[], lineCount: int, cut: bool }
+
+function readWindowBound(): ReadThroughBound {
+  return { maxLines: namesRead.MAX_LINES_TO_READ, maxTokens: fileReadLimits.getDefaultFileReadingLimits().maxTokens, maxRenderedChars: -1 }
+}
+
+function coalesceLineRanges(ranges: LineRange[]): LineRange[] {
+  let sorted: LineRange[] = []
+  for (const range of ranges) {
+    if (range.end >= range.start) {
+      sorted.push(range)
+    }
+  }
+  sorted.sort((a, b) => a.start != b.start ? a.start - b.start : a.end - b.end)
+  let out: LineRange[] = []
+  for (const range of sorted) {
+    if (out.length > 0 && range.start <= out[out.length - 1].end + 1) {
+      if (range.end > out[out.length - 1].end) {
+        out[out.length - 1].end = range.end
+      }
+    } else {
+      out.push({ start: range.start, end: range.end })
+    }
+  }
+  return out
+}
+
+function spellLineRanges(ranges: LineRange[]): string {
+  let out: string[] = []
+  for (const range of ranges) {
+    out.push(range.start == range.end ? `${range.start}` : `${range.start}-${range.end}`)
+  }
+  return out.join(", ")
+}
+
+function linesOutside(touched: LineRange[], read: LineRange[]): LineRange[] {
+  let gaps: LineRange[] = []
+  for (const range of touched) {
+    let cursor = range.start
+    for (const seen of read) {
+      if (seen.end < cursor) {
+        continue
+      }
+      if (seen.start > range.end) {
+        break
+      }
+      if (seen.start > cursor) {
+        gaps.push({ start: cursor, end: math.min(seen.start - 1, range.end) })
+      }
+      cursor = math.max(cursor, seen.end + 1)
+      if (cursor > range.end) {
+        break
+      }
+    }
+    if (cursor <= range.end) {
+      gaps.push({ start: cursor, end: range.end })
+    }
+  }
+  return coalesceLineRanges(gaps)
+}
+
+function widenLineRanges(ranges: LineRange[], margin: int, lastLine: int): LineRange[] {
+  let out: LineRange[] = []
+  for (const range of ranges) {
+    const widened: LineRange = { start: math.max(1, range.start - margin), end: math.min(lastLine, range.end + margin) }
+    if (widened.end >= widened.start) {
+      out.push(widened)
+    }
+  }
+  return coalesceLineRanges(out)
+}
+
+function extensionOf(path: string): string {
+  const slash = math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
+  const base = path.slice(slash + 1)
+  const dot = base.lastIndexOf(".")
+  return dot == -1 ? "" : base.slice(dot + 1).toLowerCase()
+}
+
+function planReadThrough(content: string, ranges: LineRange[], path: string, bound: ReadThroughBound, firstLine: int): ReadThroughPlan {
+  let lines = readFileInRange.stripBom(content).split("\n")
+  if (lines.length > 1 && lines[lines.length - 1] == "") {
+    lines.pop()
+  }
+  const lastLine = firstLine + lines.length - 1
+  const bytesPerToken = roughTokenEstimation.bytesPerTokenForFileType(extensionOf(path))
+  const per: float = bytesPerToken
+  let windows: CarriedWindow[] = []
+  let lineCount = 0
+  let rawTokens: float = 0.0
+  let renderedChars = 0
+  let cut = false
+  for (const range of coalesceLineRanges(ranges)) {
+    if (cut) {
+      break
+    }
+    const start = math.max(firstLine, range.start)
+    const end = math.min(lastLine, range.end)
+    if (end < start) {
+      continue
+    }
+    let taken = 0
+    for (let n = start; n <= end; n += 1) {
+      const line = n - firstLine < lines.length ? lines[n - firstLine] : ""
+      const rawCost = roughTokenEstimation.textTokenWeight(line, bytesPerToken) + (lineCount > 0 ? 1.0 / per : 0.0)
+      const renderedCost = `${n}`.length + 1 + line.length + 1
+      if (lineCount + 1 > bound.maxLines || Math.round(rawTokens + rawCost) > bound.maxTokens || (bound.maxRenderedChars >= 0 && renderedChars + renderedCost > bound.maxRenderedChars)) {
+        cut = true
+        break
+      }
+      lineCount += 1
+      rawTokens += rawCost
+      renderedChars += renderedCost
+      taken += 1
+    }
+    if (taken > 0) {
+      const text = lines.slice(start - firstLine, start - firstLine + taken).join("\n")
+      windows.push({ start, end: start + taken - 1, content: text, anchor: snapshotAnchor.mintRangeAnchor(text, start, taken) })
+    }
+  }
+  return { windows, lineCount, cut }
+}
+
+function renderCarriedWindows(windows: CarriedWindow[]): string {
+  let out: string[] = []
+  for (const window of windows) {
+    out.push(`${filesFile.addLineNumbers(window.content, window.start)}\n(anchor: ${window.anchor})`)
+  }
+  return out.join("\n\n")
+}

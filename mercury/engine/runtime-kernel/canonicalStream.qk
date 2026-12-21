@@ -1,0 +1,24 @@
+const TURN_EXECUTION_ID = "model-turn"
+const FAILED_REASON = regex.compile("error|fail", "i")
+
+function beginModelTurnExecution(owner: string, label: string) uses clock, random {
+  try {
+    const current = executionPlane.getExecution(owner, TURN_EXECUTION_ID)
+    if (current != null && !execution.isTerminalExecutionState(current.state)) {
+      executionPlane.settleExecution(owner, TURN_EXECUTION_ID, "indeterminate", { outcome: { reason: "turn record still live at next turn start (abnormal exit)" } })
+    }
+    executionPlane.registerExecution({ owner, id: TURN_EXECUTION_ID, kind: "model-turn", label, lifecycle: "owner", initialState: "running" })
+  } catch (e: execution.ExecutionTransitionError | executionPlane.ExecutionGenerationError | executionPlane.ExecutionRegistrationError) {
+  }
+}
+
+function settleModelTurnExecution(owner: string, aborted: bool, reason: string) uses clock, random {
+  const current = executionPlane.getExecution(owner, TURN_EXECUTION_ID)
+  if (current == null || execution.isTerminalExecutionState(current.state)) {
+    return
+  }
+  const state: execution.ExecutionState = aborted ? "cancelled" : regex.test(FAILED_REASON, reason) ? "failed" : "succeeded"
+  executionPlane.settleExecution(owner, TURN_EXECUTION_ID, state, { outcome: { reason } }) catch {
+    return
+  }
+}

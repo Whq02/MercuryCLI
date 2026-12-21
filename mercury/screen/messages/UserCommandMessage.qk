@@ -1,0 +1,50 @@
+function extractTag(text: string, tag: string): string | null {
+  const open = `<${tag}>`
+  const close = `</${tag}>`
+  let at = text.indexOf(open)
+  while (at >= 0) {
+    const end = text.indexOf(close, at + open.length)
+    if (end < 0) {
+      return null
+    }
+    const inner = text.slice(at + open.length, end)
+    if (inner != "") {
+      return inner
+    }
+    at = text.indexOf(open, end + close.length)
+  }
+  return null
+}
+
+function isCommand(text: string): bool {
+  const head = text.trimStart()
+  return head.startsWith(`<${messageTags.COMMAND_NAME_TAG}>`) || head.startsWith(`<${messageTags.COMMAND_MESSAGE_TAG}>`)
+}
+
+function UserCommandMessage(text: string): string {
+  const commandName = extractTag(text, messageTags.COMMAND_MESSAGE_TAG)
+  if (commandName == null) {
+    return ""
+  }
+  const args = extractTag(text, messageTags.COMMAND_ARGS_TAG) ?? ""
+  if (extractTag(text, "skill-format") == "true") {
+    return `Skill ${commandName}${args != "" ? ` ${args}` : ""}`
+  }
+  return `/${commandName}${args != "" ? ` ${args}` : ""}`
+}
+
+function UserCommandRow(theme: themeTheme.Theme, text: string, width: int): string[] {
+  const commandName = extractTag(text, messageTags.COMMAND_MESSAGE_TAG)
+  if (commandName == null) {
+    return []
+  }
+  const args = extractTag(text, messageTags.COMMAND_ARGS_TAG) ?? ""
+  const ground: style.Color = { kind: "rgb", value: theme.userMessageBackground }
+  const plain = { ...style.plain(), bg: ground }
+  const lead = style.paint(`${glyphs.GLYPH.prompt} `, { ...plain, fg: { kind: "rgb", value: theme.suggestion } })
+  if (extractTag(text, "skill-format") == "true") {
+    const said = style.paint("Skill ", plain) + style.paint(commandName, { ...plain, bold: true }) + (args != "" ? style.paint(` ${args}`, { ...plain, dim: true }) : "")
+    return wrap.lines(lead + said, max(1, width))
+  }
+  return wrap.lines(lead + style.paint(`/${commandName}${args != "" ? ` ${args}` : ""}`, plain), max(1, width))
+}

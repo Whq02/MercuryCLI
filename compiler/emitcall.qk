@@ -1,0 +1,166 @@
+function writes(t: schema.Tree, b: schema.Table, id: int, from: int): bool {
+  const kind = t.nodes[id].tag
+  if (kind == tag.ARROW) {
+    return false
+  }
+  const kids = t.nodes[id].kids
+  if (kind == tag.CALL) {
+    const fn = t.nodes[id].ref
+    const target = t.nodes[id].target
+    if (fn >= 0) {
+      const params = t.nodes[t.nodes[fn].kids[0]].kids
+      for (let j = 1; j < kids.length; j += 1) {
+        if (t.nodes[params[j - 1]].tag == tag.MUT_PARAM && (from < 0 || root(t, b, kids[j]) == from)) {
+          return true
+        }
+      }
+    } else if (target == builtin.PUSH || target == builtin.POP || target == builtin.SET || target == builtin.DELETE || target == builtin.SORT || target == builtin.REVERSE) {
+      const changed = root(t, b, t.nodes[kids[0]].kids[0])
+      if (changed >= 0 && (from < 0 || changed == from)) {
+        return true
+      }
+    }
+  }
+  for (const kid of kids) {
+    if (kid >= 0 && t.nodes[kid].kids.length > 0 && writes(t, b, kid, from)) {
+      return true
+    }
+  }
+  return false
+}
+
+function root(t: schema.Tree, b: schema.Table, id: int): int {
+  const kind = t.nodes[id].tag
+  if (kind == tag.MEMBER || kind == tag.INDEX) {
+    return root(t, b, t.nodes[id].kids[0])
+  }
+  return kind == tag.NAME ? t.nodes[id].ref : -1
+}
+
+function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const fn = t.nodes[id].ref
+  const kids = t.nodes[id].kids
+  if (fn >= 0) {
+    const parameters = t.nodes[t.nodes[fn].kids[0]].kids
+    const written = ((t.nodes[id].m & 16) != 0)
+    if (parts(t, parameters, kids)) {
+      lend(t, b, p, id, parameters, written)
+    } else {
+      for (let i = 1; i < kids.length; i += 1) {
+        if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM) {
+          emitwrite.address(t, p, kids[i])
+        } else {
+          given(t, b, p, id, kids[i], written)
+        }
+      }
+      ilist.call(p, t.nodes[id].target, kids.length - 1)
+      check(t, p, fn, p.handler)
+    }
+    return
+  }
+  const target = t.nodes[id].target
+  if (target == builtin.STACK_BYTES) {
+    const bytes = emitexpr.integer(t.nodes[kids[1]].text)
+    if (t.catalog == "") {
+      ilist.op(p, opcode.STACK, bytes, "")
+    } else {
+      storage(p, t.target.chip, bytes)
+    }
+    ilist.number(p, bytes + 8)
+    ilist.call(p, "rt_heap.clear", 2)
+  } else if (target == builtin.LITERAL && t.nodes[kids[1]].text == places.key()) {
+    ilist.func(p, places.key())
+  } else if (target == builtin.LITERAL) {
+    ilist.data(p, t.nodes[kids[1]].text)
+  } else if (target == builtin.HEAP) {
+    ilist.heap(p)
+  } else if (target == callbackAbi.ROOT || callbackAbi.observer(target) || callbackAbi.watchEntry(target)) {
+    ilist.func(p, target)
+  } else if (target == closures.ARROW) {
+    closures.emit(t, b, p, id)
+  } else if (target == builtin.LOAD || target == builtin.STORE || target == builtin.LOAD8 || target == builtin.STORE8 || target == builtin.SYSCALL || target == builtin.INVOKE || target == builtin.UMULH) {
+    for (let i = 1; i < kids.length; i += 1) {
+      emitexpr.value(t, b, p, kids[i])
+    }
+    ilist.intr(p, target.slice(1, target.length), kids.length - 1)
+  } else {
+    emitbuiltin.value(t, b, p, id)
+  }
+}
+
+function given(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, arg: int, written: bool) {
+  emitexpr.value(t, b, p, arg)
+  if (written && writes(t, b, id, root(t, b, arg))) {
+    emitexpr.hold(t, p, arg)
+  }
+}
+
+function parts(t: schema.Tree, parameters: int[], kids: int[]): bool {
+  for (let i = 1; i < kids.length; i += 1) {
+    if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM && t.nodes[kids[i]].tag != tag.NAME) {
+      return true
+    }
+  }
+  return false
+}
+
+function lend(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, parameters: int[], written: bool) {
+  const kids = t.nodes[id].kids
+  let homes: int[] = [-1]
+  for (let i = 1; i < kids.length; i += 1) {
+    if (t.nodes[parameters[i - 1]].tag != tag.MUT_PARAM) {
+      given(t, b, p, id, kids[i], written)
+      homes.push(ilist.temp(p))
+      ilist.save(p, homes[i])
+    } else {
+      homes.push(t.nodes[kids[i]].tag == tag.NAME ? -1 : emitwrite.first(t, b, p, kids[i]))
+    }
+  }
+  let owners: int[] = [-1]
+  for (let i = 1; i < kids.length; i += 1) {
+    owners.push(-1)
+    if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM && t.nodes[kids[i]].tag != tag.NAME) {
+      emitwrite.mutable(t, b, p, t.nodes[kids[i]].kids[0], homes[i])
+      owners[i] = ilist.temp(p)
+      ilist.save(p, owners[i])
+    }
+  }
+  let kept = 0
+  for (let i = 1; i < kids.length; i += 1) {
+    if (owners[i] >= 0) {
+      ilist.load(p, owners[i])
+      holds.held(p)
+      kept += 1
+    }
+  }
+  for (let i = 1; i < kids.length; i += 1) {
+    if (t.nodes[parameters[i - 1]].tag != tag.MUT_PARAM) {
+      ilist.load(p, homes[i])
+    } else if (owners[i] < 0) {
+      emitwrite.address(t, p, kids[i])
+    } else {
+      ilist.load(p, owners[i])
+      emitwrite.spot(t, b, p, kids[i], homes[i])
+    }
+  }
+  ilist.call(p, t.nodes[id].target, kids.length - 1)
+  check(t, p, t.nodes[id].ref, p.handler)
+  for (let k = 0; k < kept; k += 1) {
+    ilist.swap(p)
+    ilist.drop(p)
+  }
+}
+
+function check(t: schema.Tree, mut p: schema.Piece, fn: int, handler: int) {
+  if (ast.isDoor(t, fn) || t.nodes[fn].kids.length > 4 || t.nodes[t.nodes[fn].kids[2]].kids.length > 0) {
+    ilist.check(p, handler)
+  }
+}
+
+function storage(mut p: schema.Piece, chip: string, bytes: int) {
+  const arm = chip == "arm64"
+  const stride = arm ? 16 : 8
+  const first = p.slots
+  p.slots += (bytes + stride - 1) / stride
+  ilist.address(p, arm ? first : p.slots - 1)
+}

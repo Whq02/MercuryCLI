@@ -1,0 +1,51 @@
+const REMINDER_TAKEN_CAP = 256
+
+let reminderTakenBy: string[] = []
+
+door function takenBy(id: string): bool {
+  if (reminderTakenBy.includes(id)) {
+    return true
+  }
+  reminderTakenBy.push(id)
+  if (reminderTakenBy.length > REMINDER_TAKEN_CAP) {
+    reminderTakenBy = reminderTakenBy.slice(1)
+  }
+  return false
+}
+
+function cyberRiskReminderFor(engineModel: string): string uses files, shell {
+  return modelNames.getCanonicalName(engineModel) == firstPartyIds.CLAUDE_OPUS_4_6.value ? "" : readResultWords.CYBER_RISK_MITIGATION_REMINDER.today
+}
+
+function textCarriesReminder(text: string): bool {
+  return text.trimEnd().endsWith(readResultWords.CYBER_RISK_MITIGATION_REMINDER.today.trimEnd())
+}
+
+function contextCarriesReminder(history: dialog.Turn[]): bool {
+  for (const turn of checkpointRewind.projectRewoundWindows(systemMessages.getMessagesAfterFoldBoundary(history))) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == "file") {
+        const content = wirecore.at(part.fields ?? null, "content")
+        if (wirecore.text(content, "type") == "text" && wirecore.text(wirecore.at(content, "file"), "content") != "") {
+          return true
+        }
+      }
+      if (part.kind == "result" && (textCarriesReminder(part.text) || (part.blocks ?? []).some(block => block.kind == "text" && textCarriesReminder(block.text)))) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function roundOf(seat: string, history: dialog.Turn[]): string {
+  const last = history.length > 0 ? history[history.length - 1].id ?? "" : ""
+  return `${seat}#${history.length}#${last}`
+}
+
+function takeReminder(history: dialog.Turn[], parent: string): bool {
+  if (contextCarriesReminder(history)) {
+    return false
+  }
+  return !takenBy(parent)
+}

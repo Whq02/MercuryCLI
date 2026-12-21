@@ -1,0 +1,46 @@
+type UsageSession = { model: string, effort: string, localServer: string | null }
+
+function geminiPlanActiveQuotaWords(figures: providerUsage.UsageFigureView[], session: geminiPlanQuota.GeminiPlanQuotaSession): string | null {
+  const view = geminiPlanQuota.geminiPlanQuotaView(figures, session)
+  const active = view.active
+  return active == null ? null : `${view.activeRow ?? active.key.slice(geminiPlanQuota.PLAN_QUOTA_PREFIX.length)} ${active.value} left`
+}
+
+function sessionFamilyLabel(label: string): string {
+  return label.endsWith(" usage") && label != "API usage" ? label.slice(0, label.length - 6) : label
+}
+
+function usageLead(usage: providerUsage.ActiveSourceUsage, session: UsageSession): string {
+  if (usage.provider == "local") {
+    const server = session.localServer
+    return server == null ? `${session.model}${itemGap.GAP}${localAccounts.LOCAL_NO_SERVER_ANSWERING}` : `${session.model} on ${server}`
+  }
+  const family = sessionFamilyLabel(usage.label)
+  return usage.sourceKind == "none" ? `${family} not signed in` : `${family} session on`
+}
+
+function usagePopupLine(usage: providerUsage.ActiveSourceUsage, subscriptions: int, session: UsageSession, now: int): string {
+  let meters: string[] = []
+  for (const window of usage.windows) {
+    const used = window.usedPct
+    if (window.state == "live" && used != null) {
+      const word = window.key == "5h" ? "session" : window.key == "7d" ? "week" : window.label
+      meters.push(`${word} ${Math.floor(used)}%`)
+    }
+  }
+  if (usage.provider == "gemini" && usage.sourceKind == "oauth") {
+    const planQuota = geminiPlanActiveQuotaWords(usage.figures ?? [], { model: session.model, effort: session.effort, usedModels: geminiPlanQuota.geminiLaneModelsByLastUse() })
+    if (planQuota != null) {
+      meters.push(planQuota)
+    }
+  }
+  const server = session.localServer
+  if (usage.provider != "local" && usage.sourceKind == "none" && server != null) {
+    meters.push(`local servers: ${server}`)
+  }
+  const limited = usage.limited
+  if (limited != null && limited.resetsAtMs > now) {
+    meters.push(`${limited.windowName ?? "limit"} reached${itemGap.GAP}resets ${quota.formatCountdown(limited.resetsAtMs - now)}${itemGap.GAP}${providerUsage.limitBindsWords(limited.claim, session.model)}`)
+  }
+  return `${usageLead(usage, session)}${itemGap.GAP}${subscriptions} subscription${subscriptions == 1 ? "" : "s"} signed in${meters.length > 0 ? `${itemGap.GAP}${meters.join(itemGap.GAP)}` : ""}`
+}

@@ -1,0 +1,20 @@
+const UPDATE_WORDS = "this Mercury was installed by Nix; update the flake input or the profile that provides it"
+
+const UPDATE_REMEDY = "update the flake input or the profile that provides it"
+
+function root(program: string): string | null uses files {
+  const suffix = "/libexec/quicksilver/quicksilver"
+  if (files.system() == "windows" || !program.endsWith(suffix)) { return null }
+  const real = files.realpath(program) catch { return null }
+  if (!real.endsWith(suffix)) { return null }
+  const prefix = real.slice(0, real.length - suffix.length)
+  const binding = files.read(`${prefix}/nix-support/mercury`) catch { return null }
+  return binding == "libexec/quicksilver\n" ? prefix : null
+}
+
+function profilePath(real: string): string uses files, shell {
+  const path = shell.env("QUICKSILVER_NIX_ENTRY") ?? ""
+  if (path == "" || !path.startsWith("/") || root(real) == null) { return real }
+  const resolved = files.realpath(path) catch { return real }
+  return resolved == real ? path : real
+}

@@ -1,0 +1,105 @@
+const LOOSE_OBJECT = "{\"type\":\"object\"}"
+
+type Catalogue = { generation: int, tools: tool.Tool[] }
+
+let catalogue: Catalogue | null = null
+
+door function published(generation: int): tool.Tool[] | null {
+  const current = catalogue
+  return current != null && current.generation == generation ? current.tools : null
+}
+
+door function publish(generation: int, tools: tool.Tool[]) {
+  if (generation == mcpClient.catalogueGeneration()) catalogue = { generation, tools }
+}
+
+function tools(seat?: string): tool.Tool[] {
+  const lead = (seat ?? "") == ""
+  const generation = mcpClient.catalogueGeneration()
+  if (lead) {
+    const found = published(generation)
+    if (found != null) return found
+  }
+  let out: tool.Tool[] = []
+  for (const def of mcpClient.allTools()) {
+    if (def.ceiling != "blocked") {
+      out.push(record(def))
+    }
+  }
+  for (const conn of mcpClient.connections()) {
+    if (conn.type == "needs-auth") {
+      out.push(McpAuthTool.createMcpAuthTool(conn.name, conn.config))
+    }
+  }
+  const ordered = out.sorted((a, b) => tools.localeOrder(a.name, b.name))
+  if (lead) publish(generation, ordered)
+  return ordered
+}
+
+function record(def: mcpClient.ToolDef): tool.Tool {
+  const server = def.server
+  const name = def.name
+  const schema = def.schema
+  const hint = def.searchHint
+  return { name: def.wire, maxResultSizeChars: 100000, description: def.description, schema: json.stringify(schema), call: (given, use) => call(server, name, schema, given, use), validateInput: (_given, _use) => mcpClient.offWordsOf(server), checkPermissions: (given, _context, seat) => mcpPermission(server, name, def.wire, given, seat), alwaysLoad: def.alwaysLoad, searchHint: hint == null ? null : { today: hint, text: hint }, mcpInfo: { serverName: server, toolName: name, effectiveMaxPermission: def.ceiling } }
+}
+
+function call(server: string, toolName: string, schema: json.Value, given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const transport = server
+  const def = defOf(transport, toolName)
+  if (def != null && !toolPolicy.mcpToolAllowed(server, def.annotations)) {
+    fail tools.Refused { why: toolPolicy.mcpPolicyDenyReason(server, toolName, def.annotations) }
+  }
+  const restored = normalizeToolSchema.restoreRenamedArgumentKeys(mcpToolNames.wireSafeMcpToolName(server, toolName), given)
+  if (server == mediaSettings.MEDIA_SERVER_NAME) {
+    const leased = mediaLeases.mediaLeaseRefusal(toolName, mediaPipeline.mediaPipelineArguments(server, toolName, restored, filesCwd.getCwd(use.seat)), use.seat)
+    if (leased != null) {
+      fail tools.Refused { why: leased.message }
+    }
+  }
+  try {
+    const result = mcpClient.callTool(transport, toolName, restored, use.id, schema, use.seat)
+    return answered(use, result)
+  } catch (e: mcpClient.Failed) {
+    fail tools.Refused { why: e.message }
+  }
+}
+
+function defOf(server: string, toolName: string): mcpClient.ToolDef | null {
+  for (const def of mcpClient.toolsOf(server)) {
+    if (def.name == toolName) {
+      return def
+    }
+  }
+  return null
+}
+
+function answered(use: tool.Use, result: mcpContentSize.McpResult): dialog.Part {
+  const whole = result.text
+  if (whole != null) {
+    return tool.answer(use, whole)
+  }
+  let texts: string[] = []
+  let images: dialog.Picture[] = []
+  for (const block of result.blocks) {
+    match (block) {
+      { kind: "text", text } => texts.push(text)
+      { kind: "image", media, data } => images.push({ media, data })
+    }
+  }
+  return { kind: "result", id: use.id, text: texts.join("\n"), failed: false, images, blocks: result.blocks }
+}
+
+function mcpPermission(server: string, toolName: string, wire: string, given: json.Value, seat: string): permissions.PermissionResult uses files, shell, clock, random {
+  if (server == mediaSettings.MEDIA_SERVER_NAME) {
+    const leased = mediaLeases.mediaLeaseRefusal(toolName, normalizeToolSchema.restoreRenamedArgumentKeys(wire, given), seat)
+    if (leased != null) {
+      return { behavior: "deny", message: leased.message, decisionReason: { type: "lease", reason: leased.message, refusal: leased } }
+    }
+  }
+  return mcpAsks()
+}
+
+function mcpAsks(): permissions.PermissionResult {
+  return { behavior: "passthrough", message: "MCP tool requires permission" }
+}

@@ -1,0 +1,70 @@
+growing with loadedModules let modules: Map<string, int> = new Map()
+cache(256) let functions: Map<string, int> = new Map()
+
+door function load(path: string): int uses shell fails system.Missing {
+  const known = modules.get(path)
+  if (known != null) {
+    return known
+  }
+  const handle = system.open(path)
+  modules.set(path, handle)
+  return handle
+}
+
+door function symbol(path: string, name: string): int uses shell fails system.Missing {
+  const key = `${path}\n${name}`
+  const known = functions.get(key)
+  if (known != null) {
+    return known
+  }
+  const address = system.find(load(path), name)
+  functions.set(key, address)
+  return address
+}
+
+door function bytes(text: string): int uses shell {
+  const address = system.memory(text.length + 1)
+  system.write(address, text)
+  return address
+}
+
+door function wide(text: string): int uses shell {
+  const address = system.memory(2 * (text.length + 1))
+  let out = address
+  for (let i = 0; i < text.length;) {
+    const c = text.codePointAt(i) ?? 0xfffd
+    if (c > 0xffff) {
+      system.setWord(out, 2, 0xd800 + ((c - 0x10000) >> 10))
+      out += 2
+    }
+    system.setWord(out, 2, c > 0xffff ? 0xdc00 + (c & 1023) : c)
+    out += 2
+    i += c > 0xffff ? 4 : c > 0x7ff ? 3 : c > 0x7f ? 2 : 1
+  }
+  return address
+}
+
+door function unicode(address: int, units: int): string uses shell {
+  let text = ""
+  for (let i = 0; i < units; i += 1) {
+    const a = system.word(address + i * 2, 2)
+    if (a == 0) {
+      break
+    }
+    if (a >= 0xd800 && a <= 0xdbff && i + 1 < units) {
+      const b = system.word(address + i * 2 + 2, 2)
+      if (b >= 0xdc00 && b <= 0xdfff) {
+        text += char(0x10000 + (a - 0xd800) * 1024 + b - 0xdc00)
+        i += 1
+        continue
+      }
+    }
+    text += char(a >= 0xd800 && a <= 0xdfff ? 0xfffd : a)
+  }
+  return text
+}
+
+door function signed(at: int): int uses shell {
+  const n = system.word(at, 4)
+  return n >= 0x80000000 ? n - 0x100000000 : n
+}

@@ -1,0 +1,224 @@
+function stringParts(t: tsNative.Source, i: int, mut out: int[]) {
+  if (t.nodes[i].kind == "BinaryExpression" && tsNative.code(t, tsNative.child(t, i, "operatorToken")) == "+") {
+    stringParts(t, tsNative.child(t, i, "left"), out)
+    out.push(tsNative.child(t, i, "right"))
+  } else out.push(i)
+}
+
+function template(t: tsNative.Source, i: int): string {
+  let parts: int[] = []
+  stringParts(t, i, parts)
+  if (parts.length < 2) return ""
+  let literal = -1
+  for (let j = 0; j < parts.length; j += 1) {
+    if (["StringLiteral", "NoSubstitutionTemplateLiteral"].includes(t.nodes[parts[j]].kind)) {
+      literal = j
+      break
+    }
+  }
+  if (literal < 0) return ""
+  let out = "`"
+  if (literal > 0) out += "\u{24}{" + t.text.slice(t.nodes[parts[0]].start, t.nodes[parts[literal - 1]].end) + "}"
+  for (let j = literal; j < parts.length; j += 1) {
+    const part = tsNative.code(t, parts[j])
+    if (["StringLiteral", "NoSubstitutionTemplateLiteral"].includes(t.nodes[parts[j]].kind)) {
+      out += tsFacility.cooked(part).split("\\").join("\\\\").split("`").join("\\`").split("\u{24}{").join("\\\u{24}{")
+    } else out += "\u{24}{" + part + "}"
+  }
+  return out + "`"
+}
+
+function choices(mut actions: json.Value[], t: tsNative.Source, token: int, only: string) {
+  const n = t.nodes[token]
+  const i = n.parent
+  const k = t.nodes[i].kind
+  if (n.field == "name" && n.kind == "Identifier") {
+    if (["FunctionDeclaration", "ClassDeclaration", "InterfaceDeclaration"].includes(k) && tsEdits.modified(t, i, "ExportKeyword")) {
+      if (tsEdits.modified(t, i, "DefaultKeyword")) {
+        tsRefactors.offer(actions, only, "refactor.rewrite.export.named", "Convert default export to named export", i)
+      } else if (!t.nodes[1].children.some(d => tsEdits.modified(t, d, "DefaultKeyword") || t.nodes[d].kind == "ExportAssignment")) {
+        tsRefactors.offer(actions, only, "refactor.rewrite.export.default", "Convert named export to default export", i)
+      }
+    }
+    if ((k == "FunctionDeclaration" || k == "MethodDeclaration") && !tsEdits.js(t.path) && tsNative.child(t, i, "body") != 0) {
+      const args = parameters(t, i)
+      if (args.length > 1 && args.every(a => t.nodes[tsNative.child(t, a, "name")].kind == "Identifier" && tsNative.child(t, a, "dotDotDotToken") == 0)) {
+        tsRefactors.offer(actions, only, "refactor.rewrite.parameters.toDestructured", "Convert parameters to destructured object", i)
+      }
+      if (tsNative.child(t, i, "type") == 0) tsRefactors.offer(actions, only, "refactor.rewrite.function.returnType", "Infer function return type", i)
+    }
+    if (k == "PropertyDeclaration" && !tsEdits.modified(t, i, "DeclareKeyword")) tsRefactors.offer(actions, only, "refactor.rewrite.property.generateAccessors", "Generate 'get' and 'set' accessors", i)
+  }
+  let binary = tsNative.ancestor(t, token, "BinaryExpression")
+  if (binary != 0 && tsRefactors.wanted("refactor.rewrite.string", only)) {
+    while (t.nodes[t.nodes[binary].parent].kind == "BinaryExpression" && tsNative.code(t, tsNative.child(t, t.nodes[binary].parent, "operatorToken")) == "+") binary = t.nodes[binary].parent
+    if (template(t, binary) != "") tsRefactors.offer(actions, only, "refactor.rewrite.string", "Convert to template string", binary)
+  }
+}
+
+
+function parameters(t: tsNative.Source, i: int): int[] {
+  return t.nodes[i].children.filter(j => t.nodes[j].field == "parameters")
+}
+
+function accessorEdits(t: tsNative.Source, i: int): tsEdits.Edit[] {
+  const n = t.nodes[i]
+  const margin = tsEdits.indent(t, n.start)
+  const prop = tsNative.child(t, i, "name")
+  const name = tsNative.code(t, prop)
+  const hidden = name.startsWith("_") ? name : tsEdits.unique(t, `_${name}`)
+  const exposed = name.startsWith("_") ? name.slice(1) : name
+  const visibility = tsEdits.modified(t, i, "ProtectedKeyword") ? "protected " : "public "
+  const stat = tsEdits.modified(t, i, "StaticKeyword") ? "static " : ""
+  const readonly = tsEdits.modified(t, i, "ReadonlyKeyword")
+  const type = tsNative.child(t, i, "type")
+  const annotation = type == 0 ? "" : `: ${tsNative.code(t, type)}`
+  const suffix = t.text.slice(t.nodes[prop].end, n.end)
+  const semi = tsEdits.semi(t)
+  const at = tsEdits.lineEnd(t.text, n.end)
+  const backing = `private ${stat}${readonly ? "readonly " : ""}${hidden}${suffix}${suffix.endsWith(";") ? "" : semi}`
+  let edits = [tsEdits.replace(t, i, backing)]
+  const access = `${margin}${visibility}${stat}`
+  edits.push(tsEdits.insert(at, `${access}get ${exposed}()${annotation} {\n${margin}  return this.${hidden}${semi}\n${margin}}\n`))
+  if (!readonly) edits.push(tsEdits.insert(at, `${access}set ${exposed}(value${annotation}) {\n${margin}  this.${hidden} = value${semi}\n${margin}}\n`))
+  return edits
+}
+
+function inferred(mut w: lspServerManager.World, t: tsNative.Source, i: int): tsEdits.Edit[] uses files, shell, network, clock fails lspServerManager.LspError {
+  const hover = tsEdits.message(w, t, tsNative.child(t, i, "name"), "hover")
+  const contents = wirecore.at(hover, "contents")
+  let raw = wirecore.text(contents, "value")
+  if (contents != null && contents.kind == "string") raw = contents
+  const start = raw.indexOf("): ")
+  if (start < 0) return []
+  const value = raw.slice(start + 3).split("```")[0].trim()
+  const body = tsNative.child(t, i, "body")
+  const at = t.text.lastIndexOf(")", t.nodes[body].start)
+  if (at < t.nodes[i].start || value == "") return []
+  return [tsEdits.insert(at + 1, `: ${value}`)]
+}
+
+function parameterEdit(t: tsNative.Source, params: int[]): tsEdits.Edit {
+  let names: string[] = []
+  let fields: string[] = []
+  for (const p of params) {
+    const name = tsNative.name(t, p)
+    const value = tsNative.child(t, p, "initializer")
+    const type = tsNative.child(t, p, "type")
+    const optional = value != 0 || tsNative.child(t, p, "questionToken") != 0
+    names.push(value == 0 ? name : `${name} = ${tsNative.code(t, value)}`)
+    const typ = type == 0 ? "any" : tsNative.code(t, type)
+    fields.push(`${name}${optional ? "?" : ""}: ${typ};`)
+  }
+  return { start: t.nodes[params[0]].start, end: t.nodes[params[params.length - 1]].end, text: `{ ${names.join(", ")} }: { ${fields.join(" ")} }` }
+}
+
+function argumentsEdit(t: tsNative.Source, ref: int, names: string[]): tsEdits.Edit | null {
+  let n = t.nodes[ref]
+  if (t.nodes[n.parent].kind == "PropertyAccessExpression") n = t.nodes[n.parent]
+  if (n.field != "expression" || t.nodes[n.parent].kind != "CallExpression") return null
+  const args = t.nodes[n.parent].children.filter(i => t.nodes[i].field == "arguments")
+  if (args.length == 0 || args.length > names.length) return null
+  let values: string[] = []
+  for (let i = 0; i < args.length; i += 1) {
+    const value = tsNative.code(t, args[i])
+    if (value != "undefined") values.push(value == names[i] ? value : `${names[i]}: ${value}`)
+  }
+  return { start: t.nodes[args[0]].start, end: t.nodes[args[args.length - 1]].end, text: `{ ${values.join(", ")} }` }
+}
+
+function switchImport(t: tsNative.Source, ref: int, originalName: string, makeDefault: bool): tsEdits.Edit[] {
+  const n = t.nodes[ref]
+  const parent = t.nodes[n.parent]
+  if (!makeDefault && parent.kind == "ImportClause" && n.field == "name") {
+    const local = tsNative.code(t, ref)
+    const binding = originalName == local ? local : `${originalName} as ${local}`
+    const bindings = tsNative.child(t, n.parent, "namedBindings")
+    if (bindings == 0) return [tsEdits.replace(t, ref, `{ ${binding} }`)]
+    if (t.nodes[bindings].kind == "NamedImports") {
+      const start = t.nodes[bindings].start
+      return [{ start: n.start, end: start + 1, text: `{ ${binding},` }]
+    }
+  }
+  if (makeDefault && parent.kind == "ImportSpecifier") {
+    const group = t.nodes[parent.parent]
+    const local = tsNative.name(t, n.parent)
+    if (group.children.length == 1) return [tsEdits.replace(t, parent.parent, local)]
+    const at = group.children.indexOf(n.parent)
+    return [tsEdits.insert(group.start, `${local}, `), tsEdits.removeItem(t, group.children, at, at)]
+  }
+  if (parent.kind == "ExportSpecifier") {
+    const alias = tsNative.child(t, n.parent, "propertyName")
+    const to = makeDefault ? "default" : originalName
+    return [tsEdits.replace(t, alias != 0 ? alias : ref, alias != 0 ? to : `${to} as ${tsNative.code(t, ref)}`)]
+  }
+  if (parent.kind == "PropertyAccessExpression" && n.field == "name") return [tsEdits.replace(t, ref, makeDefault ? "default" : originalName)]
+  return []
+}
+
+function projectEdits(mut w: lspServerManager.World, t: tsNative.Source, i: int, kind: string, seat: string): opsPrepare.Prepared uses files, shell, network, clock, random fails lspServerManager.LspError {
+  const name = tsNative.child(t, i, "name")
+  const value = tsNative.code(t, name)
+  const destructure = kind == "refactor.rewrite.parameters.toDestructured"
+  const makeDefault = kind == "refactor.rewrite.export.default"
+  const params = parameters(t, i)
+  const names = params.map(p => tsNative.name(t, p))
+  let home: tsEdits.Edit[] = []
+  if (destructure) {
+    home.push(parameterEdit(t, params))
+  } else {
+    for (const c of t.nodes[i].children) {
+      const mod = t.nodes[c]
+      if (makeDefault && mod.kind == "ExportKeyword") home.push(tsEdits.insert(mod.end, " default"))
+      if (!makeDefault && mod.kind == "DefaultKeyword") home.push({ start: mod.pos, end: mod.end, text: "" })
+    }
+  }
+  let byPath: Map<string, json.Value[]> = new Map()
+  byPath.set(t.path, [])
+  for (const loc of tsEdits.locations(w, t, name, "references")) {
+    const path = tsEdits.pathOf(loc)
+    if (path == "" || !tsFacility.isSupportedSourceFile(path)) continue
+    let refs: json.Value[] = byPath.get(path) ?? []
+    refs.push(loc)
+    byPath.set(path, refs)
+  }
+  let changed: workspaceEditApply.FileEdits[] = []
+  let snapshots: Map<string, string> = new Map()
+  for (const [path, links] of byPath) {
+    let source = t
+    let edits: tsEdits.Edit[] = []
+    if (path == t.path) {
+      edits = home
+    } else {
+      let input: Map<string, json.Value> = new Map()
+      input.set("filePath", path)
+      const decision = filesystem.checkReadPermissionForTool({ name: "LspCodeAction", path, seat }, input, permissionDoor.toolPermissionContext())
+      if (decision.behavior != "allow") return opsPrepare.refusedPrepare(prompts.lspNoAccess("open", path))
+      const raw = files.read(path) catch {
+        return opsPrepare.refusedPrepare(prompts.lspNoAccess("open", path))
+      }
+      source = tsNative.forFile(w, path, raw)
+    }
+    let handled: Set<int> = new Set()
+    for (const loc of links) {
+      const ref = tsEdits.linkedNode(source, loc)
+      if (ref == 0 || path == t.path && ref == name || handled.has(ref)) continue
+      handled.add(ref)
+      if (destructure) {
+        const edit = argumentsEdit(source, ref, names)
+        if (edit != null) edits.push(edit)
+      } else if (path != t.path) {
+        const owner = source.nodes[ref].parent
+        if (handled.has(owner)) continue
+        const swap = switchImport(source, ref, value, makeDefault)
+        if (swap.length > 0) handled.add(owner)
+        edits = edits.concat(swap)
+      }
+    }
+    if (edits.length > 0) {
+      snapshots.set(path, source.text)
+      changed.push(tsEdits.file(source, edits, false))
+    }
+  }
+  return { ok: true, files: changed, snapshots, reason: "" }
+}

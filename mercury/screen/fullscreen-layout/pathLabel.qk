@@ -1,0 +1,11 @@
+function pathTailLabel(p: string): string {
+  let end = p.length
+  while (end > 0 && (p[end - 1] == "/" || p[end - 1] == "\\")) {
+    end -= 1
+  }
+  let start = end
+  while (start > 0 && p[start - 1] != "/" && p[start - 1] != "\\") {
+    start -= 1
+  }
+  return start == end ? p : p.slice(start, end)
+}

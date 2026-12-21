@@ -1,0 +1,64 @@
+type PlateRun = { text: string, color: int | null }
+
+function saturnStamp(iso: string | null): int | null {
+  if (iso == null) return null
+  return dates.parse(iso) catch { return null }
+}
+
+function SaturnNotice(zone: localtime.Zone, at: int | null, origin: noticeRows.SaturnOrigin, block: noticeRows.TaskNotice, expanded: bool, width: int): string[] {
+  const column = TranscriptNameplate.clockColumnOf(zone, { at, agent: false, queued: false })
+  const clock = column == null ? "" : color.paint(column, mercuryPalette.FAINT)
+  let plate = block.plate
+  const held = TranscriptNameplate.formatClock(zone, saturnStamp(origin.heldSince))
+  if (held != null) {
+    plate += `${itemGap.GAP}held since ${held}`
+    if (origin.heldWhy == "window") plate += `${itemGap.GAP}the usage window was closed`
+    if (origin.heldWhy == "parked") plate += `${itemGap.GAP}the session was parked`
+  } else {
+    const fired = saturnStamp(origin.firedAt)
+    if (fired != null && at != null && at - fired >= noticeRows.ROW_SECOND_CLOCK_GAP_MS) {
+      const stamp = TranscriptNameplate.formatClock(zone, fired)
+      if (stamp != null) plate += `${itemGap.GAP}fired ${stamp}`
+    }
+  }
+  return UserNoticeMessage(clock, block, null, expanded, [{ text: plate, color: null }], null, width)
+}
+
+function AdvisorNotice(zone: localtime.Zone, at: int | null, origin: noticeRows.AdvisorOrigin, lines: string[], width: int): string[] {
+  const column = TranscriptNameplate.clockColumnOf(zone, { at, agent: false, queued: false })
+  const clock = column == null ? "" : color.paint(column, mercuryPalette.FAINT)
+  let rows = wrap.flowed(clock + ThemedText.dimColor(noticeRows.advisorPlate(origin)), max(1, width))
+  for (const line of lines) {
+    for (const row of wrap.flowed(ThemedText.dimColor(`  ${line}`), max(1, width))) {
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+function inked(text: string, ink: int | null): string {
+  return ink == null ? ThemedText.dimColor(text) : color.paint(text, ink)
+}
+
+function UserNoticeMessage(clock: string, block: noticeRows.TaskNotice, deliveredAt: string | null, expanded: bool, plateRuns: PlateRun[], outcomeColor: int | null, width: int): string[] {
+  const outcome = block.outcome == "" ? "" : ThemedText.dimColor(itemGap.GAP) + inked(block.outcome, outcomeColor)
+  const count = block.count
+  const counted = count < 0 ? "" : `${itemGap.GAP}${count} line${count == 1 ? "" : "s"}`
+  const last = block.last == "" ? "" : `${itemGap.GAP}last: ${block.last}`
+  const delivery = deliveredAt == null ? "" : `${itemGap.GAP}delivered ${deliveredAt}`
+  const tail = `${delivery}${block.lines.length > 0 ? (expanded ? " \u{2304}" : " \u{203a}") : ""}`
+  const plate = plateRuns.map(run => inked(run.text, run.color)).join("")
+  if (!expanded) {
+    const room = max(0, width - wrap.width(clock) - wrap.width(outcome) - wrap.width(counted) - wrap.width(tail))
+    const kept = wrap.clip(plate, room, "\u{2026}")
+    const lastRoom = max(0, room - wrap.width(kept))
+    return [clock + kept + outcome + ThemedText.dimColor(counted) + ThemedText.dimColor(wrap.clip(last, lastRoom, "\u{2026}")) + ThemedText.dimColor(tail)]
+  }
+  let rows = wrap.flowed(clock + plate + outcome + ThemedText.dimColor(counted + last + tail), max(1, width))
+  for (const line of block.lines) {
+    for (const row of wrap.flowed(ThemedText.dimColor(`  ${line}`), max(1, width))) {
+      rows.push(row)
+    }
+  }
+  return rows
+}

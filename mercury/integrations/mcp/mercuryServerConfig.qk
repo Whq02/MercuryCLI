@@ -1,0 +1,9 @@
+const MERCURY_SERVER_NAME = "mercury"
+
+function isMercuryServer(name: string): bool {
+  return name == MERCURY_SERVER_NAME
+}
+
+function mercuryServerConfig(): mcpServerRecords.ServerConfig uses shell {
+  return { ...mcpServerRecords.blank("dynamic"), type: "stdio", command: shell.program(), args: ["--mercury-server-noop"] }
+}

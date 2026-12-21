@@ -1,0 +1,86 @@
+type State = {
+  openedAtMs: int,
+  startShownSinceMs: int | null,
+  seedFactsAtMs: int | null,
+  awaitingRunnerFacts: bool,
+  admitting: bool,
+  refusedAdmission: string | null
+}
+
+function seed(factsAtMs: int | null, awaitingRunner: bool, now: int): State {
+  return { openedAtMs: now, startShownSinceMs: null, seedFactsAtMs: factsAtMs, awaitingRunnerFacts: awaitingRunner, admitting: false, refusedAdmission: null }
+}
+
+function parksAgain(s: State, runnerId: string): bool {
+  return runnerId == "" && (!s.awaitingRunnerFacts || s.refusedAdmission != null)
+}
+
+function parked(mut s: State, factsAtMs: int | null, now: int) {
+  s.seedFactsAtMs = factsAtMs
+  s.openedAtMs = now
+  s.startShownSinceMs = null
+  s.refusedAdmission = null
+  s.awaitingRunnerFacts = true
+}
+
+function runnerLive(mut s: State) {
+  s.refusedAdmission = null
+  if (s.awaitingRunnerFacts) {
+    s.awaitingRunnerFacts = false
+    s.startShownSinceMs = s.openedAtMs
+  }
+}
+
+function admissionBegan(mut s: State) {
+  s.admitting = true
+  s.refusedAdmission = null
+}
+
+function admissionEnded(mut s: State, refusal: string | null) {
+  s.admitting = false
+  if (refusal != null) {
+    s.refusedAdmission = refusal
+  }
+}
+
+function factsArrive(mut s: State, atMs: int): bool {
+  if (s.awaitingRunnerFacts) {
+    const seedAt = s.seedFactsAtMs
+    if (seedAt != null && atMs <= seedAt) {
+      return false
+    }
+    s.awaitingRunnerFacts = false
+    s.startShownSinceMs = s.refusedAdmission == null ? s.openedAtMs : null
+    s.refusedAdmission = null
+  }
+  return true
+}
+
+function runnerReported(mut s: State, runner: seatProjections.RunnerStateFactV1 | null) {
+  if (runner == null || runner.state != "starting" || runner.respawns != 0) {
+    s.startShownSinceMs = null
+  }
+}
+
+function sendDelivered(mut s: State, now: int) {
+  if (s.refusedAdmission != null) {
+    s.refusedAdmission = null
+    if (s.awaitingRunnerFacts) {
+      s.openedAtMs = now
+    }
+  }
+}
+
+function runnerShown(s: State, runner: seatProjections.RunnerStateFactV1 | null): seatProjections.RunnerStateFactV1 | null {
+  if (s.awaitingRunnerFacts) {
+    if (s.refusedAdmission != null) {
+      return null
+    }
+    return { state: "starting", sinceMs: s.openedAtMs, respawns: 0, maxRespawns: 0 }
+  }
+  const since = s.startShownSinceMs
+  if (runner == null || since == null || runner.sinceMs <= since) {
+    return runner
+  }
+  return { ...runner, sinceMs: since }
+}

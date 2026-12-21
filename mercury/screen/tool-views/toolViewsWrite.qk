@@ -1,0 +1,62 @@
+const MAX_LINES_TO_RENDER = 10
+
+function countActualLines(content: string): int {
+  if (content == "") {
+    return 0
+  }
+  const newlines = content.split("\n").length - 1
+  return content.endsWith("\n") ? newlines : newlines + 1
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, output: json.Value, effectiveVerbose: bool, width: int): string[] {
+  const filePath = wirecore.text(output, "filePath")
+  switch (wirecore.text(output, "type")) {
+    case "delete", "not-found": {
+      const deleted = wirecore.text(output, "type") == "delete"
+      const content = wirecore.text(output, "content")
+      return MessageResponse.MessageResponse(`${deleted ? "Deleted one SQLite row" : "Row not found"} \u{2014} ${FilePathLink.getDisplayPath(filePath)}${content != "" ? `${itemGap.GAP}${content}` : ""}${deleted ? `${itemGap.GAP}not checkpointed` : ""}`, width, 0)
+    }
+    case "no-change":
+      return MessageResponse.MessageResponse(color.paint(`No changes \u{2014} ${FilePathLink.getDisplayPath(filePath)} already matches the provided content`, tok.textMuted), width, 0)
+    case "update":
+      return EditUpdatedMessage.EditUpdatedMessage(theme, filePath, UserToolSuccessMessage.hunksOf(output), !effectiveVerbose, width)
+    case "create":
+      return CreateResult(tok, filePath, wirecore.text(output, "content"), effectiveVerbose, width)
+  }
+  return []
+}
+
+function renderToolUseErrorMessage(tok: mercuryTokens.Tokens, result: string, verbose: bool, width: int): string[] {
+  if (!verbose && !rejectionText.isDenialResultText(result)) {
+    return MessageResponse.MessageResponse(color.paint(toolErrorReason.toolErrorReason(result, "Error writing file"), tok.warning), width, 0)
+  }
+  return FallbackToolUseErrorMessage.FallbackToolUseErrorMessage(result, verbose, tok, width)
+}
+
+function CreateResult(tok: mercuryTokens.Tokens, filePath: string, content: string, verbose: bool, width: int): string[] {
+  const lines = countActualLines(content)
+  const connector = ThemedText.dimColor(`  ${rowGlyphs.OUTPUT_CONNECTOR}`)
+  let body: string[] = []
+  if (verbose) {
+    body.push(`${color.paint("Wrote", tok.failureText)} ${style.paint(`${lines}`, { ...style.plain(), bold: true })} ${lines == 1 ? "line" : "lines"} to ${wrap.plain(FilePathLink.getDisplayPath(filePath))}${sqliteRowTarget.isSqliteRowTarget(filePath) ? `${itemGap.GAP}not checkpointed` : ""}`)
+  }
+  if (content == "") {
+    body.push(color.paint("(empty file)", tok.textMuted))
+  } else {
+    let all = wrap.plain(content).split("\n")
+    if (all.length > 1 && all[all.length - 1] == "") {
+      all.pop()
+    }
+    const shown = verbose ? all : all.slice(0, MAX_LINES_TO_RENDER)
+    body = body.concat(HighlightedCode.HighlightedCode(shown.join("\n"), filePath, max(20, width + 2 - 6)))
+    const hiddenLines = max(0, lines - MAX_LINES_TO_RENDER)
+    if (!verbose && hiddenLines > 0) {
+      body.push(`${color.paint(`+${hiddenLines} more ${hiddenLines == 1 ? "line" : "lines"}`, tok.textMuted)} ${CtrlOToExpand.CtrlOToExpand(true)}`)
+    }
+  }
+  let out: string[] = []
+  for (let i = 0; i < body.length; i += 1) {
+    out.push((i == 0 ? connector : "    ") + body[i])
+  }
+  return out
+}

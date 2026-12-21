@@ -1,0 +1,51 @@
+const QUOTES: resultText.Pair = { today: " (found after straightening quotes)", text: " (with straight quotes)" }
+
+const CHARACTERS: resultText.Pair = { today: " (found after ignoring dash and space characters)", text: " (without differences in dash and space characters)" }
+
+const WHITESPACE: resultText.Pair = { today: " (found after ignoring trailing whitespace)", text: " (without differences in trailing whitespace)" }
+
+const INDENTATION: resultText.Pair = { today: " (found after ignoring indentation)", text: " (without differences in indentation)" }
+
+const ESCAPES: resultText.Pair = { today: " (found after reading the \\n, \\t and \\r sequences as the characters they spell)", text: " (with `\\n`, `\\t` and `\\r` as characters)" }
+
+const SAME: resultText.Pair = { today: "Found {count} matches of the string to replace, but replace_all is false, so nothing was written.", text: "Matches of the text to replace: {count}. `replace_all` is false. Nothing written." }
+
+const DIFFERENT: resultText.Pair = { today: "Found {count} matches of the string to replace, but they differ from each other in whitespace or characters; nothing was written.", text: "Matches of the text to replace: {count}. The whitespace or characters are different. Nothing written." }
+
+const DIFFERENT_ALL: resultText.Pair = { today: "Found {count} matches of the string to replace, but they differ from each other in whitespace or characters, so replace_all cannot rewrite them as one string; nothing was written.", text: "Matches of the text to replace: {count}. The whitespace or characters are different. `replace_all` cannot replace them as one string. Nothing written." }
+
+const LOCATIONS: resultText.Pair = { today: " The matches", text: " Matches" }
+
+const AT: resultText.Pair = { today: " are at lines {matches}; ", text: ": lines {matches}. " }
+
+const READ: resultText.Pair = { today: "Read the lines to see them", text: "Read the lines to see the matches" }
+
+const NEAR: resultText.Pair = { today: "Read(offset: {offset}, limit: {limit}) shows the first with its neighbours", text: "`Read(offset: {offset}, limit: {limit})` shows the first match with the lines next to it" }
+
+const ADVICE: resultText.Pair = { today: "To change one, send old_string again with a neighbouring line that differs between them; to change every match, set replace_all to true.", text: "For one match, send `old_string` again with an adjacent line that is different for each match. For all matches, set `replace_all` to true." }
+
+const SPELLING: resultText.Pair = { today: "Send old_string spelled as the file spells the one you mean, with a neighbouring line if that spelling occurs more than once.", text: "Use the exact file text for the match you want in `old_string`. If that text occurs more than once, include an adjacent line." }
+
+const ABSENT: resultText.Pair = { today: "The old_string was not found in the file.", text: "No `old_string` match in the file." }
+
+const STRING: resultText.Pair = { today: "\nString: ", text: "\nString: " }
+
+const PRESENT: resultText.Pair = { today: "new_string already stands at line {ranges} — the edit may have landed on an earlier call.", text: "`new_string` already at line {ranges}. A previous call possibly applied the edit." }
+
+const PRESENT_MANY: resultText.Pair = { today: "new_string already stands at lines {ranges} — the edit may have landed on an earlier call.", text: "`new_string` already at lines {ranges}. A previous call possibly applied the edit." }
+
+const CLOSEST: resultText.Pair = { today: "The lines read this session closest to old_string, numbered with their anchor:", text: "Closest lines to `old_string` from this session read, with line numbers and anchor:" }
+
+const NEWLINE: resultText.Pair = { today: "They differ from old_string only in the newline after the last line, which the file does not have.", text: "Only difference from `old_string`: no newline after the last line in the file." }
+
+const ESCAPED: resultText.Pair = { today: "They differ from old_string only in escaping: old_string spells backslash sequences (\\n, \\t, \\r, \\\", \\', \\\\) where the file has the characters.", text: "Only difference: `old_string` has backslash sequences (`\\n, \\t, \\r, \\\", \\', \\\\`) where the file has the characters." }
+
+const ONE_ESCAPED: resultText.Pair = { today: "Of these, {where} differs from old_string only in whitespace and escaping — old_string spells backslash sequences (\\n, \\t, \\r, \\\", \\', \\\\) where the file has the characters; the file's spelling, then old_string's with its sequences read as characters (→ tab, · space):", text: "Only differences from `old_string` at {where}: whitespace and escape sequences. `old_string` has backslash sequences (`\\n, \\t, \\r, \\\", \\', \\\\`) where the file has the characters. File text first, then `old_string` with sequences as characters (→ tab, · space):" }
+
+const ONE_SPACE: resultText.Pair = { today: "Of these, {where} differs from old_string only in whitespace; the file's spelling, then old_string's (→ tab, · space):", text: "Only difference from `old_string` at {where}: whitespace. File text first, then `old_string` (→ tab, · space):" }
+
+const MANY_ESCAPED: resultText.Pair = { today: "Of these, {where} differ from old_string only in whitespace and escaping — old_string spells backslash sequences (\\n, \\t, \\r, \\\", \\', \\\\) where the file has the characters; the file's spelling, then old_string's with its sequences read as characters (→ tab, · space):", text: "Only differences from `old_string` at {where}: whitespace and escape sequences. `old_string` has backslash sequences (`\\n, \\t, \\r, \\\", \\', \\\\`) where the file has the characters. File text first, then `old_string` with sequences as characters (→ tab, · space):" }
+
+const MANY_SPACE: resultText.Pair = { today: "Of these, {where} differ from old_string only in whitespace; the file's spelling, then old_string's (→ tab, · space):", text: "Only difference from `old_string` at {where}: whitespace. File text first, then `old_string` (→ tab, · space):" }
+
+const OVERLAP: resultText.Pair = { today: "edit {a} and edit {b} overlap (lines {first} vs {last}) — edits must address disjoint text", text: "Edits {a} and {b} overlap (lines {first} and {last}). Use disjoint text." }

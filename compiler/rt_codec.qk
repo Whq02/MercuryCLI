@@ -1,0 +1,693 @@
+const WORD = 0
+const ABSENT = 1
+const ARM = 2
+const ISSUED = 112
+const LIST = 0
+const TABLE = 8
+const SHORT = 16
+const DRAWS = 24
+const RECORDS = 48
+const SOCKETS = 56
+const FREE = 64
+const DEFERRED = 72
+const USED = 8
+const SLOTS = 16
+const RAW = 0
+const INTS = 1
+const WORDS = 2
+const LIMIT = 0x2000000
+
+function issue(h: block, value: int): int {
+  if (value == 0 || load(value + layout.LENGTH) == 0) {
+    return value
+  }
+  const entries = issued(h)
+  for (let i = 0; i < load(entries + layout.LENGTH); i += 1) {
+    if (rt_text.compare(rt_list.get(entries, i), value) == 0) {
+      return value
+    }
+  }
+  listed(h, rt_share.gain(value), RAW)
+  return value
+}
+
+function book(h: block): int {
+  let cell = load(h + ISSUED)
+  if (cell == 0) {
+    cell = rt_heap.alloc(h, DEFERRED + 8)
+    store(cell + LIST, rt_list.make(h, 1, 4))
+    store(h + ISSUED, cell)
+  }
+  return cell
+}
+
+function issued(h: block): int {
+  return load(book(h) + LIST)
+}
+
+function listed(h: block, entry: block, form: number): int {
+  return insert(h, book(h), entry, form, -1)
+}
+
+function insert(h: block, cell: block, entry: block, form: number, index: number): int {
+  const entries = load(cell + LIST)
+  const at = index < 0 ? load(entries + layout.LENGTH) : index
+  if (at == load(entries + layout.LENGTH)) {
+    rt_list.push(h, entries, entry)
+  } else {
+    rt_list.set(entries, at, entry)
+  }
+  if (form == RAW && load(entry + layout.LENGTH) < 8) {
+    store(cell + SHORT, load(cell + SHORT) + 1)
+    return 0
+  }
+  let table = load(cell + TABLE)
+  if (table == 0 || load(table + USED) * 2 >= load(table)) {
+    table = widened(h, table)
+    store(cell + TABLE, table)
+  }
+  return placed(table, form == RAW ? load(entry + layout.TEXT) : form == INTS ? packed(entry + layout.TEXT, 8) : packed(entry + layout.TEXT + 8, 16), at * 4 + form + 1)
+}
+
+function widened(h: block, old: int): block {
+  const room = old == 0 ? 64 : load(old) * 2
+  const table = rt_heap.alloc(h, SLOTS + room * 16)
+  store(table, room)
+  if (old != 0) {
+    for (let i = 0; i < load(old); i += 1) {
+      const tag = load(old + SLOTS + i * 16 + 8)
+      if (tag != 0) {
+        placed(table, load(old + SLOTS + i * 16), tag)
+      }
+    }
+    rt_heap.free(h, old)
+  }
+  return table
+}
+
+function placed(table: block, key: number, tag: number): int {
+  const mask = load(table) - 1
+  let i = spot(key) & mask
+  while (load(table + SLOTS + i * 16 + 8) != 0) {
+    i = (i + 1) & mask
+  }
+  store(table + SLOTS + i * 16, key)
+  store(table + SLOTS + i * 16 + 8, tag)
+  store(table + USED, load(table + USED) + 1)
+  return 0
+}
+
+function spot(key: number): int {
+  return (key * 0x9E3779B97F4A7C15) >> 29
+}
+
+function packed(at: block, stride: int): int {
+  let key = 0
+  for (let j = 0; j < 8; j += 1) {
+    key = key | (load(at + j * stride) & 255) << (j * 8)
+  }
+  return key
+}
+
+function small(at: block, stride: int): bool {
+  for (let j = 1; j < 8; j += 1) {
+    if ((load(at + j * stride) & -256) != 0) {
+      return false
+    }
+  }
+  return true
+}
+
+function guard(h: block, ptr: block, size: number): int {
+  const cell = load(h + ISSUED)
+  if (cell == 0) {
+    return 0
+  }
+  const result = check(cell, ptr, size)
+  if (result == 0 && load(cell + DRAWS + TABLE) != 0 && load(load(cell + DRAWS + TABLE) + USED) != 0) {
+    return check(cell + DRAWS, ptr, size)
+  }
+  return result
+}
+
+function check(cell: block, ptr: block, size: number): int {
+  const entries = load(cell + LIST)
+  if (load(cell + SHORT) != 0) {
+    for (let i = 0; i < load(entries + layout.LENGTH); i += 1) {
+      const value = rt_list.get(entries, i)
+      const count = load(value + layout.LENGTH)
+      const first = load8(value + layout.TEXT)
+      for (let at = 0; count < 8 && at + count <= size; at += 1) {
+        if (load8(ptr + at) == first && rt_bytes.compare(ptr + at, value + layout.TEXT, count) == 0) {
+          return private()
+        }
+      }
+    }
+  }
+  const table = load(cell + TABLE)
+  if (table == 0) {
+    return 0
+  }
+  for (let at = 0; at + 8 <= size; at += 1) {
+    const word = load(ptr + at)
+    if (met(table, entries, word, RAW, ptr + at, size - at)) {
+      return private()
+    }
+    if ((word & -256) == 0) {
+      if (at + 64 <= size && small(ptr + at, 8) && met(table, entries, packed(ptr + at, 8), INTS, ptr + at, size - at)) {
+        return private()
+      }
+      if (word == 0 && at + 128 <= size && small(ptr + at + 8, 16) && (load(ptr + at + 8) & -256) == 0 && met(table, entries, packed(ptr + at + 8, 16), WORDS, ptr + at, size - at)) {
+        return private()
+      }
+    }
+  }
+  return 0
+}
+
+function met(table: block, entries: int, key: number, form: number, at: block, left: int): bool {
+  const mask = load(table) - 1
+  let i = spot(key) & mask
+  let tag = load(table + SLOTS + i * 16 + 8)
+  while (tag != 0) {
+    if (load(table + SLOTS + i * 16) == key && ((tag - 1) & 3) == form) {
+      const value = rt_list.get(entries, (tag - 1) >> 2)
+      const count = load(value + layout.LENGTH)
+      if (count <= left && rt_bytes.compare(at, value + layout.TEXT, count) == 0) {
+        return true
+      }
+    }
+    i = (i + 1) & mask
+    tag = load(table + SLOTS + i * 16 + 8)
+  }
+  return false
+}
+
+function private(): int {
+  const h = heap()
+  const state = load(h + rt_job.STATE)
+  const task = state == 0 ? 0 : load(state + rt_job.CURRENT)
+  const site = task == 0 ? 0 : load(load(task + rt_job.GROUP) + rt_job.RECORD_SITE)
+  const what = literal("record: private value")
+  return site != 0 && load(site + layout.LENGTH) != 0 ? rt_fault.thrown(h, what, site) : rt_fault.raise(h, what, 0, rt_fault.sp())
+}
+
+function hide(h: block, bytes: number, socket: bool): int {
+  const count = load(bytes + layout.LENGTH)
+  const data = load(bytes + layout.DATA)
+  const raw = rt_text.make(h, count)
+  const words = rt_text.make(h, count * 16)
+  for (let i = 0; i < count; i += 1) {
+    store8(raw + layout.TEXT + i, load(data + i * 8))
+    store(words + layout.TEXT + i * 16, WORD)
+    store(words + layout.TEXT + i * 16 + 8, load(data + i * 8))
+  }
+  const cell = book(h)
+  const owner = socket ? cell + DRAWS : cell
+  if (load(owner + LIST) == 0) {
+    store(owner + LIST, rt_list.make(h, 1, 6))
+    store(cell + FREE, rt_list.make(h, 0, 4))
+    store(cell + DEFERRED, rt_list.make(h, 0, 4))
+    store(cell + SOCKETS, rt_map.make(h, 0, 0))
+  }
+  const free = socket ? rt_list.pop(h, load(cell + FREE), 0) : 0
+  const at = free == 0 ? load(load(owner + LIST) + layout.LENGTH) : free - 1
+  insert(h, owner, raw, RAW, at)
+  insert(h, owner, rt_text.from(h, data, count * 8), INTS, at + 1)
+  insert(h, owner, words, WORDS, at + 2)
+  return at + 1
+}
+
+function attach(h: block, native: int, handle: handle) {
+  rt_map.set(h, load(book(h) + SOCKETS), native, handle)
+}
+
+function detached(h: block, native: int) {
+  const cell = load(h + ISSUED)
+  if (cell == 0 || load(cell + SOCKETS) == 0) { return }
+  const sockets = load(cell + SOCKETS)
+  const handle = rt_lookup.get(h, sockets, native, 0)
+  if (handle == 0) { return }
+  rt_map.erase(h, sockets, native)
+  if (load(cell + RECORDS) == 0) {
+    forget(h, cell, handle)
+  } else {
+    rt_list.push(h, load(cell + DEFERRED), handle)
+  }
+}
+
+function recording(h: block, change: int) {
+  const cell = book(h)
+  const active = load(cell + RECORDS) + change
+  store(cell + RECORDS, active)
+  const pending = load(cell + DEFERRED)
+  if (active == 0 && pending != 0) {
+    while (load(pending + layout.LENGTH) > 0) {
+      forget(h, cell, rt_list.pop(h, pending, 0))
+    }
+  }
+}
+
+function forget(h: block, cell: block, handle: handle) {
+  const table = load(cell + DRAWS + TABLE)
+  const entries = load(cell + DRAWS + LIST)
+  const key = load(rt_list.get(entries, handle - 1) + layout.TEXT)
+  for (let form = 0; form < 3; form += 1) {
+    const at = handle - 1 + form
+    erase(table, key, at * 4 + form + 1)
+    rt_list.set(entries, at, 0)
+  }
+  rt_list.push(h, load(cell + FREE), handle)
+}
+
+function erase(table: block, key: number, tag: number) {
+  const mask = load(table) - 1
+  let i = spot(key) & mask
+  while (load(table + SLOTS + i * 16 + 8) != tag) {
+    if (load(table + SLOTS + i * 16 + 8) == 0) { return }
+    i = (i + 1) & mask
+  }
+  store(table + SLOTS + i * 16, 0)
+  store(table + SLOTS + i * 16 + 8, 0)
+  store(table + USED, load(table + USED) - 1)
+  i = (i + 1) & mask
+  while (load(table + SLOTS + i * 16 + 8) != 0) {
+    const slot = table + SLOTS + i * 16
+    const word = load(slot)
+    const mark = load(slot + 8)
+    store(slot, 0)
+    store(slot + 8, 0)
+    store(table + USED, load(table + USED) - 1)
+    placed(table, word, mark)
+    i = (i + 1) & mask
+  }
+}
+
+function start(h: block, key: number): list {
+  const data = rt_list.make(h, 0, 0)
+  const text = rt_text.make(h, 128)
+  store(text + layout.TEXT, key)
+  store(data + layout.DATA, text + layout.TEXT)
+  store(data + layout.CAPACITY, 16)
+  store(data + layout.LENGTH, 1)
+  return data
+}
+
+function bytes(h: block, data: block): int {
+  const ptr = load(data + layout.DATA)
+  const size = load(data + layout.LENGTH) * 8
+  guard(h, ptr, size)
+  store(ptr - layout.TEXT + layout.LENGTH, size)
+  rt_heap.free(h, data)
+  return ptr - layout.TEXT
+}
+
+function shapeAt(arms: int, index: number): number {
+  return arms + load(arms + 8 + index * 8)
+}
+
+function ordinal(h: block, shape: block): int {
+  const arms = rt_job.registry(h)
+  let low = 0
+  let high = load(arms)
+  while (low < high) {
+    const middle = (low + high) >> 1
+    const found = shapeAt(arms, middle)
+    if (found == shape) { return middle + ARM }
+    if (found < shape) {
+      low = middle + 1
+    } else {
+      high = middle
+    }
+  }
+  return damaged()
+}
+
+function put(h: block, out: block, value: int, heap: block): int {
+  const used = load(out + layout.LENGTH)
+  const total = used + walk(h, 0, value, heap, LIMIT - used)
+  if (total > LIMIT) {
+    return rt_journal.stop(0x203a64726f636572, 0x6f742065756c6176, 0xa656772616c206f, 24)
+  }
+  const size = load(out + layout.CAPACITY)
+  if (total > size) {
+    const room = total + used > LIMIT ? LIMIT : total + used
+    store(out + layout.DATA, rt_heap.resize(h, load(out + layout.DATA) - layout.TEXT, layout.TEXT + size * 8 + 1, layout.TEXT + room * 8 + 1) + layout.TEXT)
+    store(out + layout.CAPACITY, room)
+  }
+  walk(h, load(out + layout.DATA) + used * 8, value, heap, LIMIT)
+  store(out + layout.LENGTH, total)
+  return 0
+}
+
+const FRAME = 80
+
+function walk(h: block, at: block, value: int, heap: block, room: int): int {
+  const whole = leaf(h, at, value, heap)
+  if (whole > 0) {
+    return whole
+  }
+  let frames = rt_heap.alloc(h, FRAME * 16)
+  let capacity = 16
+  let depth = 1
+  begin(h, frames, at, value, 0, room)
+  let total = 0
+  while (depth > 0) {
+    const f = frames + (depth - 1) * FRAME
+    const child = next(h, f)
+    if (child < 0) {
+      depth -= 1
+      if (depth == 0) {
+        total = load(f + 32)
+      } else {
+        const parent = f - FRAME
+        store(parent + 32, load(parent + 32) + load(f + 32))
+      }
+    } else {
+      const item = load(f + 64)
+      const flag = load(f + 72)
+      const offset = load(f + 40) + load(f + 32)
+      const place = at == 0 ? 0 : at + offset * 8
+      const words = leaf(h, place, item, flag)
+      if (words > 0) {
+        store(f + 32, load(f + 32) + words)
+      } else {
+        if (depth == capacity) {
+          const wider = rt_heap.alloc(h, FRAME * capacity * 2)
+          rt_bytes.copy(wider, frames, FRAME * capacity)
+          rt_heap.free(h, frames)
+          frames = wider
+          capacity = capacity * 2
+        }
+        const room = load(frames + (depth - 1) * FRAME + 48) - load(frames + (depth - 1) * FRAME + 32)
+        begin(h, frames + depth * FRAME, place, item, offset, room)
+        depth += 1
+      }
+    }
+  }
+  rt_heap.free(h, frames)
+  return total
+}
+
+function begin(h: block, f: int, at: block, value: int, base: number, room: int) {
+  const shape = load(value + layout.SHAPE)
+  const kind = rt_share.kind(value)
+  store(f, value)
+  store(f + 8, kind)
+  store(f + 16, 0)
+  store(f + 24, 0)
+  store(f + 40, base)
+  store(f + 48, room)
+  if (kind >= 0) {
+    if (at != 0) {
+      store(at, ordinal(h, shape))
+    }
+    store(f + 32, 1)
+    store(f + 56, shape)
+    return
+  }
+  const count = load(value + layout.LENGTH)
+  if (at != 0) {
+    store(at, kind)
+    store(at + 8, count)
+  }
+  const keys = kind == layout.REFS_TAG ? 1 : load(rt_map.settle(value) + layout.STRING_KEYS)
+  if (at != 0 && kind != layout.REFS_TAG) {
+    store(at + 16, keys)
+  }
+  store(f + 32, kind == layout.REFS_TAG ? 2 : 3)
+  store(f + 56, keys)
+}
+
+function next(h: block, f: int): int {
+  const value = load(f)
+  const kind = load(f + 8)
+  const i = load(f + 16)
+  const half = load(f + 24)
+  const n = load(f + 32)
+  const room = load(f + 48)
+  if (kind >= 0) {
+    if (i >= kind || n > room) {
+      return -1
+    }
+    const shape = load(f + 56)
+    const made = kind > 0 && load(shape + 8) == layout.CODE_KEY
+    const field = load(value + layout.FIELDS + i * 8)
+    const key = made ? load(shape + 8 + i * 16) : 0
+    store(f + 16, i + 1)
+    if (key == layout.CELL_KEY || key == layout.WORD_KEY) {
+      return rt_journal.stop(0x203a64726f636572, 0x6620646572616873, 0xa6e6f6974636e75, 24)
+    }
+    if (key == layout.CODE_KEY) {
+      return chosen(f, field < 0 ? field << 1 : ((field - anchor(h)) << 1) | 1, 0)
+    }
+    return chosen(f, field, load(shape + 16 + i * 16))
+  }
+  if (i >= load(value + layout.LENGTH) || half == 0 && n > room) {
+    return -1
+  }
+  const data = load(value + layout.DATA)
+  if (kind == layout.REFS_TAG) {
+    store(f + 16, i + 1)
+    return chosen(f, load(data + i * 8), 1)
+  }
+  if (half == 0) {
+    store(f + 24, 1)
+    return chosen(f, load(data + i * 8), load(f + 56))
+  }
+  store(f + 24, 0)
+  store(f + 16, i + 1)
+  return chosen(f, load(load(value + layout.VALUES) + i * 8), kind == layout.MAP_REFS_TAG ? 1 : 0)
+}
+
+function chosen(f: int, item: int, flag: int): int {
+  store(f + 64, item)
+  store(f + 72, flag)
+  return 0
+}
+
+function leaf(h: block, at: block, value: int, heap: block): int {
+  if (heap == 0) {
+    if (at != 0) {
+      store(at, WORD)
+      store(at + 8, value)
+    }
+    return 2
+  }
+  if (value == 0) {
+    if (at != 0) {
+      store(at, ABSENT)
+    }
+    return 1
+  }
+  const kind = rt_share.kind(value)
+  if (kind >= 0 || kind == layout.REFS_TAG || kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
+    return 0
+  }
+  if (kind == layout.JOB_TAG) {
+    if (at != 0) {
+      store(at, WORD)
+      store(at + 8, value)
+    }
+    return 2
+  }
+  const count = kind == layout.BOX_TAG ? rt_heap.unbox(value) : load(value + layout.LENGTH)
+  if (at != 0) {
+    store(at, kind)
+    store(at + 8, count)
+  }
+  if (kind == layout.BOX_TAG) {
+    return 2
+  }
+  if (kind == layout.STRING_TAG) {
+    const n = 2 + ((count + 7) >> 3)
+    if (at != 0) {
+      guard(h, value + layout.TEXT, count)
+      store(at + n * 8 - 8, 0)
+      rt_bytes.copy(at + 16, value + layout.TEXT, count)
+    }
+    return n
+  }
+  const data = load(value + layout.DATA)
+  for (let i = 0; at != 0 && i < count; i += 1) {
+    store(at + 16 + i * 16, WORD)
+    store(at + 24 + i * 16, load(data + i * 8))
+  }
+  return 2 + count * 2
+}
+
+function anchor(h: block): int {
+  return load(load(h + rt_job.STATE) + rt_job.STEPPER)
+}
+
+function damaged(): int {
+  return rt_journal.stop(0x203a64726f636572, 0x756c617620646162, 0xa65, 18)
+}
+
+function take(cursor: block): int {
+  const p = load(cursor)
+  if (p >= load(cursor + 8)) {
+    return damaged()
+  }
+  store(cursor, p + 8)
+  return load(p)
+}
+
+const OPEN = 64
+
+function unpack(h: block, cursor: block, heap: block): int {
+  const stack = stackBytes(24)
+  store(stack, 0)
+  store(stack + 8, 0)
+  store(stack + 16, 0)
+  const value = opened(h, cursor, heap, stack)
+  while (load(stack + 16) > 0) {
+    const depth = load(stack + 16)
+    const flag = wanted(load(stack) + (depth - 1) * OPEN)
+    if (flag < 0) {
+      store(stack + 16, depth - 1)
+    } else {
+      const child = opened(h, cursor, flag, stack)
+      filled(h, load(stack) + (depth - 1) * OPEN, child)
+    }
+  }
+  if (load(stack) != 0) {
+    rt_heap.free(h, load(stack))
+  }
+  return value
+}
+
+function opened(h: block, cursor: block, heap: block, stack: int): int {
+  const kind = take(cursor)
+  if (heap == 0) {
+    return kind == WORD ? take(cursor) : damaged()
+  }
+  if (kind == ABSENT) {
+    return 0
+  }
+  if (kind == layout.BOX_TAG) {
+    return rt_heap.box(h, take(cursor))
+  }
+  if (kind >= ARM) {
+    const arms = rt_job.registry(h)
+    if (kind - ARM >= load(arms)) {
+      return damaged()
+    }
+    const shape = shapeAt(arms, kind - ARM)
+    const item = rt_record.make(h, shape)
+    return deeper(h, stack, item, 1, load(shape), shape, 0)
+  }
+  const count = take(cursor)
+  const at = load(cursor)
+  const room = load(cursor + 8) - at
+  if (count < 0 || count > room) {
+    return damaged()
+  }
+  if (kind == layout.STRING_TAG) {
+    store(cursor, at + ((count + 7) & -8))
+    return rt_text.from(h, at, count)
+  }
+  if (count > room / 8) {
+    return damaged()
+  }
+  if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
+    const refs = kind == layout.REFS_TAG ? 1 : 0
+    return deeper(h, stack, rt_list.make(h, refs, count), 2, count, refs, 0)
+  }
+  if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
+    const keys = take(cursor)
+    if (keys != 0 && keys != 1) {
+      return damaged()
+    }
+    const refs = kind == layout.MAP_REFS_TAG ? 1 : 0
+    return deeper(h, stack, rt_map.make(h, keys, refs), 3, count, refs, keys)
+  }
+  return damaged()
+}
+
+function deeper(h: block, stack: int, value: int, kind: number, count: number, about: int, keys: int): int {
+  if (count == 0) {
+    return value
+  }
+  const depth = load(stack + 16)
+  if (depth == load(stack + 8)) {
+    const room = depth * 2 + 8
+    const wider = rt_heap.alloc(h, room * OPEN)
+    if (depth > 0) {
+      rt_bytes.copy(wider, load(stack), depth * OPEN)
+      rt_heap.free(h, load(stack))
+    }
+    store(stack, wider)
+    store(stack + 8, room)
+  }
+  const f = load(stack) + depth * OPEN
+  store(f, value)
+  store(f + 8, kind)
+  store(f + 16, 0)
+  store(f + 24, count)
+  store(f + 32, about)
+  store(f + 40, keys)
+  store(f + 48, 0)
+  store(f + 56, 0)
+  store(stack + 16, depth + 1)
+  return value
+}
+
+function wanted(f: int): int {
+  if (load(f + 16) >= load(f + 24)) {
+    return -1
+  }
+  const kind = load(f + 8)
+  if (kind == 2) {
+    return load(f + 32)
+  }
+  if (kind == 3) {
+    return load(f + 56) == 0 ? load(f + 40) : load(f + 32)
+  }
+  const shape = load(f + 32)
+  const i = load(f + 16)
+  const made = load(shape + 8) == layout.CODE_KEY
+  return made && load(shape + 8 + i * 16) == layout.CODE_KEY ? 0 : load(shape + 16 + i * 16)
+}
+
+function filled(h: block, f: int, child: int): int {
+  const value = load(f)
+  const kind = load(f + 8)
+  const i = load(f + 16)
+  if (kind == 2) {
+    rt_list.push(h, value, child)
+  } else if (kind == 3 && load(f + 56) == 0) {
+    store(f + 48, child)
+    store(f + 56, 1)
+    return 0
+  } else if (kind == 3) {
+    rt_map.set(h, value, load(f + 48), child)
+    store(f + 56, 0)
+  } else {
+    const shape = load(f + 32)
+    if (load(shape + 8) == layout.CODE_KEY && load(shape + 8 + i * 16) == layout.CODE_KEY) {
+      store(value + layout.FIELDS, (child & 1) == 0 ? child >> 1 : (child >> 1) + anchor(h))
+    } else {
+      rt_record.put(value, i, child)
+    }
+  }
+  store(f + 16, i + 1)
+  return 0
+}
+
+function failed(answer: int): int {
+  if (load(answer + layout.LENGTH) < 16 || (load(answer + layout.LENGTH) & 7) != 0) {
+    return damaged()
+  }
+  return load(answer + layout.TEXT)
+}
+
+function value(h: block, answer: int, heap: block): int {
+  const reader = rt_heap.alloc(h, 16)
+  store(reader, answer + layout.TEXT + 8)
+  store(reader + 8, answer + layout.TEXT + load(answer + layout.LENGTH))
+  const result = unpack(h, reader, failed(answer) != 0 ? 1 : heap)
+  const whole = load(reader) == load(reader + 8)
+  rt_heap.free(h, reader)
+  return whole ? result : damaged()
+}

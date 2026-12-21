@@ -1,0 +1,438 @@
+const DECLS = ["FunctionDeclaration", "ClassDeclaration", "TypeAliasDeclaration", "InterfaceDeclaration", "EnumDeclaration", "ModuleDeclaration"]
+
+type Import = { from: string, text: string, mode: string, firstUse?: int }
+type Dependencies = { imports: Import[], deletes: tsEdits.Edit[], exports: tsEdits.Edit[] }
+type Uses = { home: string[], others: Map<string, json.Value[]> }
+
+function problem(message: string): lspServerManager.LspError {
+  return lspServerManager.failure(prompts.lspRequestFailed("mercury/moveToFile", builtinServers.MERCURY_TS_SERVER_NAME, message))
+}
+
+function checkTarget(path: string, target: string) uses files fails lspServerManager.LspError {
+  const style = filesPath.style()
+  const src = paths.extname(style, path).toLowerCase()
+  const ext = paths.extname(style, target).toLowerCase()
+  const family = src == ".ts" || src == ".tsx" ? [".ts", ".tsx"] : src == ".js" || src == ".jsx" ? [".js", ".jsx"] : [src]
+  if (!family.includes(ext)) fail problem(`the target must be a ${family.join(" or ")} file to match ${paths.basename(style, path)} (got '${ext != "" ? ext : "no extension"}')`)
+  try {
+    if (files.stat(target).kind == "folder") fail problem(`the target ${target} is a directory \u{2014} name a file`)
+  } catch (e: files.NotFound) {
+  } catch (e: files.Denied) {
+    fail problem(prompts.lspNoAccess("stat", target))
+  }
+}
+
+function names(t: tsNative.Source, i: int): int[] {
+  let result: int[] = []
+  const node = t.nodes[i]
+  if (node.kind == "VariableStatement") {
+    for (const d of t.nodes[tsNative.child(t, i, "declarationList")].children) {
+      if (tsNative.child(t, d, "name") != 0) result.push(tsNative.child(t, d, "name"))
+    }
+  } else if (DECLS.includes(node.kind)) {
+    const name = tsNative.child(t, i, "name")
+    if (name != 0) result.push(name)
+  }
+  return result
+}
+
+function statement(t: tsNative.Source, cwd: string, at: int): int uses files fails lspServerManager.LspError {
+  for (const i of t.nodes[1].children) {
+    const n = t.nodes[i]
+    if (n.field != "statements" || n.start > at || n.end <= at) continue
+    const decls = names(t, i)
+    if (decls.length == 0) fail problem(`the statement at the position (${tsNative.displayKind(n.kind)}) is not a declaration that can move \u{2014} point at the name of a function, class, interface, type, enum or variable declared at the top level`)
+    if (at > t.nodes[decls[decls.length - 1]].end) {
+      const start = tsNative.position(t, t.nodes[decls[0]].start)
+      fail problem(`the position is inside the body of '${tsNative.code(t, decls[0])}' \u{2014} point at its name (${opsShared.displayPathFor(cwd, t.path)}:${start.line + 1}:${start.character + 1}) to move the whole declaration`)
+    }
+    return i
+  }
+  fail problem("the position is not inside a top-level statement \u{2014} point at the name of the declaration to move")
+}
+
+function references(mut w: lspServerManager.World, t: tsNative.Source, i: int): Uses uses files, shell, network, clock fails lspServerManager.LspError {
+  let home: string[] = []
+  let others: Map<string, json.Value[]> = new Map()
+  for (const alias of names(t, i)) {
+    const name = tsNative.code(t, alias)
+    for (const link of tsEdits.locations(w, t, alias, "references")) {
+      const path = tsEdits.pathOf(link)
+      if (path == t.path) {
+        const node = tsEdits.linkedNode(t, link)
+        if (!tsExtract.encloses(t, i, node) && !home.includes(name)) home.push(name)
+      } else if (path != "" && tsFacility.isSupportedSourceFile(path)) {
+        let found: json.Value[] = others.get(path) ?? []
+        found.push(link)
+        others.set(path, found)
+      }
+    }
+  }
+  return { home, others }
+}
+
+function modulePath(from: string, dest: string, pattern: string): string uses files {
+  const style = filesPath.style()
+  const ext = paths.extname(style, dest)
+  let relative = (paths.relative(style, paths.dirname(style, from), dest) ?? dest).split("\\").join("/")
+  let ending = ""
+  if (pattern.endsWith(".js") || pattern.endsWith(".jsx") || pattern.endsWith(".mjs") || pattern.endsWith(".cjs") || ext == ".mts" || ext == ".cts" || ext == ".mjs" || ext == ".cjs") {
+    ending = ext == ".mts" || ext == ".mjs" ? ".mjs" : ext == ".cts" || ext == ".cjs" ? ".cjs" : ".js"
+  } else if (tsFacility.isSupportedSourceFile(pattern)) ending = ".js"
+  if (ext != "") relative = relative.slice(0, relative.length - ext.length) + ending
+  return relative.startsWith("../") || relative.startsWith("./") ? relative : `./${relative}`
+}
+
+function rebase(from: string, dest: string, spec: string): string uses files {
+  if (!spec.startsWith(".")) return spec
+  const style = filesPath.style()
+  const src = paths.join(style, paths.dirname(style, from), spec)
+  const rel = (paths.relative(style, paths.dirname(style, dest), src) ?? src).split("\\").join("/")
+  return rel.startsWith("../") || rel.startsWith("./") ? rel : `./${rel}`
+}
+
+function specifier(t: tsNative.Source, statement: int): string {
+  return tsFacility.cooked(tsNative.code(t, tsNative.child(t, statement, "moduleSpecifier")))
+}
+
+function quotes(t: tsNative.Source): string {
+  for (const i of t.nodes[1].children) {
+    if (t.nodes[i].kind == "ImportDeclaration") return tsNative.code(t, tsNative.child(t, i, "moduleSpecifier")).startsWith("'") ? "'" : "\""
+  }
+  return "\""
+}
+
+function commentStart(t: tsNative.Source, i: int): int {
+  const n = t.nodes[i]
+  const start = n.pos == 0 ? 0 : math.min(tsEdits.lineEnd(t.text, n.pos), n.start)
+  let at = start
+  while (at < n.start && t.text[at].trim() == "") at += 1
+  return tsEdits.before(t, at)
+}
+
+function removed(t: tsNative.Source, i: int): tsEdits.Edit {
+  const after = t.nodes[i].after
+  let end = t.text.length
+  if (after < t.nodes.length && t.nodes[after].field == "statements") end = commentStart(t, after)
+  return { start: commentStart(t, i), end, text: "" }
+}
+
+function imported(t: tsNative.Source, d: int): int[] {
+  let result: int[] = []
+  for (let j = d + 1; j < t.nodes[d].after; j += 1) {
+    const k = t.nodes[j].kind
+    if ((k == "ImportSpecifier" || k == "NamespaceImport" || k == "ImportClause" || k == "ExportSpecifier") && tsNative.child(t, j, "name") != 0) result.push(j)
+  }
+  return result
+}
+
+function without(t: tsNative.Source, d: int, items: int[], gone: int[]): tsEdits.Edit[] {
+  if (gone.length == 0) return []
+  if (items.length == gone.length) return [tsEdits.deletion(t, d)]
+  let edits: tsEdits.Edit[] = []
+  let lastKept = 0
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i]
+    if (!gone.includes(item)) {
+      lastKept = item
+      continue
+    }
+    const n = t.nodes[item]
+    if (n.kind == "ImportClause") {
+      edits.push({ start: n.start, end: t.nodes[tsNative.child(t, item, "namedBindings")].start, text: "" })
+    } else if (lastKept != 0 && t.nodes[lastKept].kind == "ImportClause" && i == 1 && gone.length == items.length - 1) {
+      edits.push({ start: t.nodes[tsNative.child(t, lastKept, "name")].end, end: t.nodes[lastKept].end, text: "" })
+      break
+    } else if (i + 1 < items.length) {
+      edits.push({ start: n.start, end: t.nodes[items[i + 1]].start, text: "" })
+    } else {
+      let left = i
+      while (left > 0 && gone.includes(items[left - 1])) left -= 1
+      if (left > 0) edits.push({ start: t.nodes[items[left - 1]].end, end: t.nodes[items[left]].start, text: "" })
+      edits.push(tsEdits.replace(t, item, ""))
+    }
+  }
+  return edits
+}
+
+function dependencies(mut w: lspServerManager.World, t: tsNative.Source, i: int, target: string): Dependencies uses files, shell, network, clock fails lspServerManager.LspError {
+  let deps: Dependencies = { imports: [], deletes: [], exports: [] }
+  let used: Set<string> = new Set()
+  for (let j = i + 1; j < t.nodes[i].after; j += 1) {
+    if (t.nodes[j].kind == "Identifier") used.add(tsNative.code(t, j))
+  }
+  for (const d of t.nodes[1].children) {
+    if (d == i || t.nodes[d].field != "statements") continue
+    const isImport = t.nodes[d].kind == "ImportDeclaration"
+    const items = isImport ? imported(t, d) : names(t, d)
+    let gone: int[] = []
+    let addedExport = false
+    for (const item of items) {
+      const nameAt = isImport ? tsNative.child(t, item, "name") : item
+      const name = tsNative.code(t, nameAt)
+      if (!used.has(name)) continue
+      let firstUse = t.nodes.length
+      let outside = false
+      for (const ref of tsEdits.locations(w, t, nameAt, "documentHighlight")) {
+        const j = tsEdits.linkedNode(t, ref)
+        if (tsExtract.encloses(t, i, j)) firstUse = math.min(firstUse, j)
+        else if (!tsExtract.encloses(t, d, j)) outside = true
+      }
+      if (firstUse == t.nodes.length) continue
+      if (isImport) {
+        const from = rebase(t.path, target, specifier(t, d))
+        const mode = t.nodes[item].kind == "ImportSpecifier" ? "named" : t.nodes[item].kind == "ImportClause" ? "default" : "namespace"
+        const typeOnly = tsNative.code(t, tsNative.child(t, d, "importClause")).startsWith("type ")
+        const text = mode == "default" ? name : tsNative.code(t, item)
+        deps.imports.push({ from, mode: typeOnly ? "type" : mode, text })
+        if (!outside) gone.push(item)
+      } else {
+        deps.imports.push({ from: modulePath(target, t.path, ""), text: name, firstUse, mode: tsEdits.modified(t, d, "DefaultKeyword") ? "default" : "named" })
+        if (!addedExport && !tsEdits.modified(t, d, "ExportKeyword")) {
+          deps.exports.push(tsEdits.insert(t.nodes[d].start, "export "))
+          addedExport = true
+        }
+      }
+    }
+    if (isImport) deps.deletes = deps.deletes.concat(without(t, d, items, gone))
+  }
+  return deps
+}
+
+function moduleOrder(a: string, b: string): int {
+  const left = a.startsWith(".")
+  const right = b.startsWith(".")
+  if (left != right) return left ? 1 : -1
+  return polyglotQuery.localeCompare(a, b)
+}
+
+function importLines(imports: Import[], quote: string, semi: string): string {
+  let grouped: Map<string, string[]> = new Map()
+  let typeOnly: Set<string> = new Set()
+  let transferred: Set<string> = new Set()
+  let defaults: Map<string, string> = new Map()
+  let stars: Map<string, string> = new Map()
+  for (const item of imports.sorted((a, b) => (a.firstUse ?? 0) - (b.firstUse ?? 0))) {
+    if (item.firstUse != null) transferred.add(item.from)
+    let names: string[] = grouped.get(item.from) ?? []
+    if (item.mode == "type" && names.length == 0) typeOnly.add(item.from)
+    if (item.mode == "default") defaults.set(item.from, item.text)
+    else if (item.mode == "namespace") stars.set(item.from, item.text)
+    else if (!names.includes(item.text)) names.push(item.text)
+    grouped.set(item.from, names)
+  }
+  let out = ""
+  for (const from of grouped.keys().sorted(moduleOrder)) {
+    const names: string[] = grouped.get(from) ?? []
+    let bindings: string[] = []
+    const first = defaults.get(from)
+    if (first != null) bindings.push(first)
+    const star = stars.get(from)
+    if (star != null) bindings.push(star)
+    if (names.length != 0) {
+      const sorted = transferred.has(from) ? names : names.sorted((a, b) => polyglotQuery.localeCompare(a.startsWith("type ") ? a.slice(5) : a, b.startsWith("type ") ? b.slice(5) : b))
+      bindings.push(`{ ${sorted.join(", ")} }`)
+    }
+    out += `import ${typeOnly.has(from) ? "type " : ""}${bindings.join(", ")} from ${quote}${from}${quote}${semi}\n`
+  }
+  return out
+}
+
+function homeImport(t: tsNative.Source, i: int, home: string[], target: string, quote: string): tsEdits.Edit[] uses files {
+  if (home.length == 0) return []
+  let imports: int[] = []
+  let pattern = ""
+  for (const d of t.nodes[1].children) {
+    if (t.nodes[d].kind != "ImportDeclaration") continue
+    imports.push(d)
+    const spec = specifier(t, d)
+    if (spec.startsWith(".") && (pattern == "" || spec.endsWith(".js"))) pattern = spec
+  }
+  const from = modulePath(t.path, target, pattern)
+  const mode = tsEdits.modified(t, i, "DefaultKeyword") ? "default" : "named"
+  let items: Import[] = []
+  for (const name of home) items.push({ from, mode, text: name })
+  const value = importLines(items, quote, tsEdits.semi(t))
+  if (imports.length == 0) {
+    let at = 0
+    if (t.text.startsWith("#!")) at = tsEdits.lineEnd(t.text, 0)
+    return [tsEdits.insert(at, t.text.startsWith("\n", at) ? value : `${value}\n`)]
+  }
+  let sorted = true
+  let earlier = -1
+  let previous = ""
+  for (const d of imports) {
+    const existing = specifier(t, d)
+    if (previous != "" && moduleOrder(previous, existing) > 0) sorted = false
+    if (earlier < 0 && moduleOrder(existing, from) > 0) earlier = tsEdits.before(t, t.nodes[d].start)
+    previous = existing
+  }
+  if (sorted && earlier >= 0) return [tsEdits.insert(earlier, value)]
+  const pos = tsEdits.lineEnd(t.text, t.nodes[imports[imports.length - 1]].end)
+  return [tsEdits.insert(pos, value)]
+}
+
+function consumer(t: tsNative.Source, links: json.Value[], target: string, moved: string[], quote: string): tsEdits.Edit[] uses files {
+  let edits: tsEdits.Edit[] = []
+  let affected: Set<int> = new Set()
+  for (const link of links) {
+    const node = tsEdits.linkedNode(t, link)
+    const decl = tsNative.ancestor(t, node, "ImportDeclaration")
+    const exp = tsNative.ancestor(t, node, "ExportDeclaration")
+    if (decl != 0) affected.add(decl)
+    if (exp != 0 && tsNative.child(t, exp, "moduleSpecifier") != 0) affected.add(exp)
+  }
+  for (const d of t.nodes[1].children) {
+    if (!affected.has(d)) continue
+    const clause = tsNative.child(t, d, "importClause")
+    const bind = imported(t, d)
+    const exported = t.nodes[d].kind == "ExportDeclaration"
+    let gone: int[] = []
+    let names: string[] = []
+    let primary = ""
+    for (const item of bind) {
+      const k = t.nodes[item].kind
+      if (k == "NamespaceImport") continue
+      const property = tsNative.child(t, item, "propertyName")
+      const name = property == 0 ? tsNative.name(t, item) : tsNative.code(t, property)
+      if (!moved.includes(name) && !(k == "ImportClause" && moved.includes("default"))) continue
+      gone.push(item)
+      if (k == "ImportClause") primary = name
+      else names.push(tsNative.code(t, item))
+    }
+    if (gone.length == 0) continue
+    edits = edits.concat(without(t, d, bind, gone))
+    if (t.path == target) continue
+    const spec = modulePath(t.path, target, specifier(t, d))
+    const prefix = exported ? "export" : tsNative.code(t, clause).startsWith("type ") ? "import type" : "import"
+    const named = names.length > 0 ? `{ ${names.join(", ")} }` : ""
+    const binding = `${primary}${primary != "" && named != "" ? ", " : ""}${named}`
+    const at = tsEdits.lineEnd(t.text, t.nodes[d].end)
+    const lead = at == t.nodes[d].end && gone.length < bind.length ? "\n" : ""
+    edits.push(tsEdits.insert(at, `${lead}${prefix} ${binding} from ${quote}${spec}${quote}${tsEdits.semi(t)}\n`))
+  }
+  return edits
+}
+
+function originalRadix(mut session: tsNative.Session, t: tsNative.Source, i: int, target: string, printed: string): string uses shell, network, clock fails lspServerManager.LspError {
+  let numbers: string[] = []
+  let changed = false
+  for (let j = i; j < t.nodes[i].after; j += 1) {
+    if (t.nodes[j].kind != "NumericLiteral") continue
+    const number = tsNative.code(t, j)
+    const explicit = ["0x", "0o", "0b"].includes(number.slice(0, 2).toLowerCase())
+    numbers.push(explicit ? number.split("_").join("") : "")
+    changed = changed || explicit
+  }
+  if (!changed) return printed
+  const output = tsNative.parse(session, target, printed)
+  const literals = output.nodes.filter(n => n.kind == "NumericLiteral")
+  if (literals.length != numbers.length) return printed
+  let result = printed
+  for (let j = literals.length - 1; j >= 0; j -= 1) {
+    if (numbers[j] == "") continue
+    result = result.slice(0, literals[j].start) + numbers[j] + result.slice(literals[j].end)
+  }
+  return result
+}
+
+function body(mut session: tsNative.Session, t: tsNative.Source, i: int, mustExport: bool, fresh: bool, target: string): string uses shell, network, clock fails lspServerManager.LspError {
+  const n = t.nodes[i]
+  const prefix = mustExport && !tsEdits.modified(t, i, "ExportKeyword") ? "export " : ""
+  let raw = `${prefix}${tsNative.code(t, i)}`
+  const comment = commentStart(t, i)
+  const leading = t.text.slice(comment, n.start).trim()
+  const prior = t.text.slice(n.pos, comment)
+  const emptyLines = "\n".repeat(math.max(0, prior.split("\n").length - 2))
+  if (fresh && (n.kind == "FunctionDeclaration" || n.kind == "VariableStatement" && !raw.includes("\n"))) {
+    const file = tsNative.request(session, "createSourceFile", `{"fileName":${json.stringify(target)},"sourceText":${json.stringify(raw)},"options":{}}`)
+    const printed = tsNative.request(session, "printNode", `{"data":${json.stringify(wirecore.text(file, "data"))},"preserveSourceNewlines":false,"neverAsciiEscape":true}`)
+    tsNative.release(session, tsNative.sourceData(file))
+    if (printed != null && printed.kind == "string") {
+      let lines: string[] = []
+      for (const line of printed.trim().split("\n")) {
+        let at = 0
+        while (line.startsWith("    ", at)) at += 4
+        lines.push(line.slice(at / 2))
+      }
+      raw = originalRadix(session, t, i, target, lines.join("\n"))
+    }
+  } else if (fresh) {
+    for (let j = n.after - 1; j >= i; j -= 1) {
+      const node = t.nodes[j]
+      if (!["ReturnStatement", "VariableStatement", "ExpressionStatement", "PropertySignature", "PropertyDeclaration", "TypeAliasDeclaration", "MethodSignature", "ThrowStatement"].includes(node.kind)) continue
+      if (t.text[node.end - 1] == ";" || t.text[node.end - 1] == ",") continue
+      const at = node.end - n.start + prefix.length
+      raw = `${raw.slice(0, at)};${raw.slice(at)}`
+    }
+  }
+  const doc = leading != "" ? `${leading}\n${emptyLines}` : fresh ? emptyLines : ""
+  return `${doc}${raw}\n`
+}
+
+function readOther(mut session: tsNative.Session, env: opsTypes.OpEnv, path: string): tsNative.Source uses files, shell, network, clock, random fails lspServerManager.LspError {
+  let input: Map<string, json.Value> = new Map()
+  input.set("filePath", path)
+  const decision = filesystem.checkReadPermissionForTool({ name: "LspMoveSymbol", path, seat: env.seat }, input, permissionDoor.toolPermissionContext())
+  if (decision.behavior != "allow") fail problem(prompts.rustMoveMustRead(opsShared.displayPathFor(env.cwd, path)))
+  const text = files.read(path) catch {
+    fail problem(prompts.lspNoAccess("open", path))
+  }
+  return tsNative.parse(session, path, text)
+}
+
+function plan(mut w: lspServerManager.World, mut session: tsNative.Session, env: opsTypes.OpEnv, text: string, target: string): opsPrepare.Prepared uses files, shell, network, clock, random fails lspServerManager.LspError {
+  const t = tsNative.parse(session, env.absolutePath, text)
+  const pos = opsCodeActions.inputRange(env.input).start
+  const i = statement(t, env.cwd, workspaceEditApply.offsetIn(t.text, t.lines, pos))
+  const usage = references(w, t, i)
+  const deps = dependencies(w, t, i, target)
+  const quote = quotes(t)
+  let original = deps.deletes.concat(homeImport(t, i, usage.home, target, quote), deps.exports)
+  original.push(removed(t, i))
+  let snapshots: Map<string, string> = new Map()
+  snapshots.set(t.path, text)
+  let filesOut = [tsEdits.file(t, original, false)]
+  let moved: string[] = []
+  for (const name of names(t, i)) moved.push(tsNative.code(t, name))
+  if (tsEdits.modified(t, i, "DefaultKeyword")) moved.push("default")
+  const fresh = !folders.exists(target)
+  const dest = fresh ? tsNative.parse(session, target, "") : readOther(session, env, target)
+  let destEdits: tsEdits.Edit[] = []
+  for (const path of usage.others.keys().sorted()) {
+    const other = path == target ? dest : readOther(session, env, path)
+    const edits = consumer(other, usage.others.get(path) ?? [], target, moved, quote)
+    if (edits.length == 0) continue
+    if (path == target) {
+      destEdits = edits
+    } else {
+      snapshots.set(path, other.text)
+      filesOut.push(tsEdits.file(other, edits, false))
+    }
+  }
+  const imports = importLines(deps.imports, quote, tsEdits.semi(dest))
+  const contents = body(session, t, i, usage.home.length > 0, fresh, target)
+  if (fresh || dest.text == "") {
+    destEdits.push(tsEdits.insert(0, `${imports}${imports != "" ? "\n" : ""}${contents}`))
+  } else {
+    if (imports != "") destEdits.push(tsEdits.insert(0, `${imports}\n`))
+    destEdits.push(tsEdits.insert(dest.text.length, `${dest.text.endsWith("\n") ? "" : "\n"}${contents}`))
+  }
+  snapshots.set(target, dest.text)
+  filesOut.push(tsEdits.file(dest, destEdits, fresh))
+  return { ok: true, files: filesOut, snapshots, reason: "" }
+}
+
+function prepare(mut w: lspServerManager.World, env: opsTypes.OpEnv, text: string, target: string): opsPrepare.Prepared uses files, shell, network, clock, random fails lspServerManager.LspError {
+  checkTarget(env.absolutePath, target) catch (e: lspServerManager.LspError) {
+    return opsPrepare.refusedPrepare(e.message)
+  }
+  let session = tsNative.take(w)
+  const result = plan(w, session, env, text, target) catch (e: lspServerManager.LspError) {
+    rpcChild.close(session.channel)
+    if (e.aborted) fail e
+    return opsPrepare.refusedPrepare(e.message)
+  }
+  w.compiler = session
+  return result
+}

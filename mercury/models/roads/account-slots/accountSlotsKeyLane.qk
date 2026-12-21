@@ -1,0 +1,37 @@
+const SHADOWED_BY_ENV = "shadowed \u{2014} the environment variable wins"
+
+function keyLaneId(family: string, store: string, env: bool): string {
+  const lane = env ? "env-key" : "stored-key"
+  if (family == "openai") {
+    return "openai:api-key"
+  }
+  if (family == "openai-compat" && store.startsWith("compat-")) {
+    return `openai-compat:${store.slice(7)}:openai-compat:${lane}`
+  }
+  return `${family}:${lane}`
+}
+
+door function heldKey(name: string, env: bool): string uses secrets, files, shell {
+  try {
+    return ((env ? secrets.env(name) : secureStorage.get(name)) ?? "").trim()
+  } catch {
+    return ""
+  }
+}
+
+function usageOnlySlots(family: string, name: string, kindWord: string, envVar: string, store: string, storedWords: string, route: accountSlotsShapes.StoredKeyRoute): accountSlots.AccountSlot[] uses secrets, files, shell {
+  const envKey = heldKey(envVar, true)
+  const storedKey = heldKey(store, false)
+  let slots: accountSlots.AccountSlot[] = []
+  if (envKey != "") {
+    slots.push({ family, id: `${family}:${name}-env`, name, kind: "api-key", keyFingerprint: credentialIdentity.credentialFingerprint(envKey), kindLabel: `${kindWord}${itemGap.GAP}env`, identity: `${envVar} (env)`, active: false, envPinned: true, signedIn: true, stateNote: "usage only \u{2014} not an inference credential", removal: { kind: "env", envVar } })
+  }
+  if (storedKey != "") {
+    slots.push({ family, id: `${family}:${name}-stored`, name, kind: "api-key", keyFingerprint: credentialIdentity.credentialFingerprint(storedKey), kindLabel: kindWord, identity: storedWords, active: false, envPinned: false, signedIn: true, stateNote: envKey != "" ? `usage only \u{2014} shadowed by ${envVar}` : "usage only \u{2014} not an inference credential", removal: { kind: "stored", route, store } })
+  }
+  return slots
+}
+
+function mistralAdminSlots(): accountSlots.AccountSlot[] uses secrets, files, shell {
+  return usageOnlySlots("mistral", "admin", "Admin API key", "MISTRAL_ADMIN_API_KEY", mistralAccounts.MISTRAL_ADMIN_SECRET, "stored Admin API key (auth-scoped)", "mistral-admin-key")
+}

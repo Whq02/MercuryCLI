@@ -1,0 +1,115 @@
+const REQUIRED_SCOPE = "user:mcp_servers"
+const MCP_PROXY_URL = "https://mcp-proxy.anthropic.com"
+const MCP_PROXY_PATH = "/v1/mcp/{server_id}"
+const FETCH_TIMEOUT_MS = 5000
+
+let fetched: Map<string, mcpServerRecords.ServerConfig> | null = null
+
+door function remembered(): Map<string, mcpServerRecords.ServerConfig> | null {
+  return fetched
+}
+
+door function remember(servers: Map<string, mcpServerRecords.ServerConfig> | null) {
+  fetched = servers
+}
+
+function anthropicConnectorsArmed(): bool uses shell {
+  const canonical = flagRegistry.flagEnv("MERCURY_ANTHROPIC_CONNECTORS")
+  return canonical != null && canonical != "" && envUtils.isEnvTruthy(canonical)
+}
+
+function proxyUrl(config: mcpServerRecords.ServerConfig): string {
+  return `${MCP_PROXY_URL}${MCP_PROXY_PATH.replace("{server_id}", config.id)}`
+}
+
+function connectorsOf(body: string): Map<string, mcpServerRecords.ServerConfig> {
+  let servers: Map<string, mcpServerRecords.ServerConfig> = new Map()
+  let seen: string[] = []
+  for (const row of wirecore.list(wirecore.parse(body), "data")) {
+    const baseName = `claude.ai ${wirecore.text(row, "display_name")}`
+    let name = baseName
+    let normalized = normalization.normalizeNameForMCP(name)
+    let suffix = 2
+    while (seen.includes(normalized)) {
+      name = `${baseName} (${suffix})`
+      normalized = normalization.normalizeNameForMCP(name)
+      suffix += 1
+    }
+    seen.push(normalized)
+    let config = mcpServerRecords.blank("claudeai")
+    config.type = "claudeai-proxy"
+    config.url = wirecore.text(row, "url")
+    config.id = wirecore.text(row, "id")
+    servers.set(name, config)
+  }
+  return servers
+}
+
+function fetchAnthropicConnectorsIfEligible(): Map<string, mcpServerRecords.ServerConfig> uses files, shell, network, secrets {
+  const held = remembered()
+  if (held != null) {
+    return held
+  }
+  if (!anthropicConnectorsArmed()) {
+    remember(new Map())
+    return new Map()
+  }
+  const token = oauthLifecycle.accessToken() catch {
+    remember(new Map())
+    return new Map()
+  }
+  if (!oauthLifecycle.grantedScopes().includes(REQUIRED_SCOPE)) {
+    remember(new Map())
+    return new Map()
+  }
+  let headers: Map<string, string> = new Map()
+  headers.set("Authorization", `Bearer ${token}`)
+  headers.set("Content-Type", "application/json")
+  headers.set("anthropic-beta", "mcp-servers-2025-12-04")
+  headers.set("anthropic-version", "2023-06-01")
+  try {
+    const reply = network.request({ method: "GET", url: `${oauth.BASE_API_URL}/v1/mcp_servers?limit=1000`, headers, timeoutMs: FETCH_TIMEOUT_MS })
+    if (reply.status < 200 || reply.status >= 300) {
+      return new Map()
+    }
+    const servers = connectorsOf(reply.body)
+    remember(servers)
+    return servers
+  } catch (e: NetFailure) {
+    return new Map()
+  }
+}
+
+function clearAnthropicConnectorsCache() uses files, shell {
+  remember(null)
+  mcpAuth.clearMcpAuthCache()
+}
+
+function everConnected(): string[] uses files, shell {
+  let names: string[] = []
+  const list = globalConfig.getGlobalConfigRaw().get("claudeAiMcpEverConnected")
+  if (list != null && list.kind == "list") {
+    for (const item of list.list) {
+      if (item != null && item.kind == "string") {
+        names.push(item.string)
+      }
+    }
+  }
+  return names
+}
+
+function markAnthropicConnectorConnected(name: string) uses files, shell, clock {
+  const existing = everConnected()
+  if (existing.includes(name)) {
+    return
+  }
+  let list: json.Value[] = []
+  for (const each of existing.concat([name])) {
+    list.push(each)
+  }
+  globalConfig.saveGlobalConfig("claudeAiMcpEverConnected", { kind: "list", list })
+}
+
+function hasAnthropicConnectorEverConnected(name: string): bool uses files, shell {
+  return everConnected().includes(name)
+}

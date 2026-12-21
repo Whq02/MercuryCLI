@@ -1,0 +1,24 @@
+const CHAT_HOLDER = "the chat"
+const LINE_BREAK = regex.compile("[\\n\\r\\u{2028}\\u{2029}]", "")
+const WORD_BYTE = regex.compile("\\w", "")
+
+type SeatWaitFacts = { width: int, holders: string[] }
+
+type WaitSentence = { gate: string, holders: string }
+
+function seatWaitWords(facts: SeatWaitFacts): string {
+  const gate = `waiting for a seat \u{2014} ${min(facts.holders.length, facts.width)} of ${facts.width} held`
+  const holders = facts.holders.join(", ")
+  return holders == "" ? gate : `${gate} (${holders})`
+}
+
+function splitWaitSentence(sentence: string): WaitSentence {
+  if (!sentence.endsWith(")") || regex.test(LINE_BREAK, sentence)) {
+    return { gate: sentence, holders: "" }
+  }
+  let at = sentence.lastIndexOf("held (", sentence.length - 7)
+  while (at > 0 && regex.test(WORD_BYTE, sentence[at - 1])) {
+    at = sentence.lastIndexOf("held (", at - 1)
+  }
+  return at < 0 ? { gate: sentence, holders: "" } : { gate: sentence.slice(0, at + 4), holders: sentence.slice(at + 6, sentence.length - 1) }
+}

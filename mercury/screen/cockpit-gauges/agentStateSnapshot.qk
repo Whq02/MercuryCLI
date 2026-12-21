@@ -1,0 +1,16 @@
+const SOURCE = "agentNeedsYou"
+
+type AgentStateData = { verdict: agentStateHeuristic.AgentStateVerdict | null, needsAttention: bool, ageMs: int | null }
+
+const EMPTY: AgentStateData = { verdict: null, needsAttention: false, ageMs: null }
+
+function agentStateSnapshot(): cockpitTypes.Snapshot<AgentStateData> uses shell, clock, random {
+  if (!agentStateHeuristic.agentNeedsYouEnabled()) {
+    return cockpitTypes.withState("off", EMPTY, !flagRegistry.flagEnabled("MERCURY_AGENT_NEEDS_YOU") ? "MERCURY_AGENT_NEEDS_YOU=0 (opted out)" : "needs-you off", SOURCE)
+  }
+  const rec = agentNeedsYou.getAgentStateVerdict(processState.getSessionId())
+  if (rec == null) {
+    return cockpitTypes.withState("unavailable", EMPTY, "no verdict yet this session", SOURCE)
+  }
+  return { state: "live", source: SOURCE, data: { verdict: rec.verdict, needsAttention: rec.verdict.tempo == "blocked", ageMs: clock.now() - rec.at } }
+}

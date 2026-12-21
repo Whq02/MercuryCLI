@@ -1,0 +1,294 @@
+type Pending = { ticket: int, id: string, started: int, kind: string, name: string }
+
+type Cell = {
+  exit: int, status: EvalTool.Status, stopped: string, escalated: bool, called: bool, id: string, limit: int,
+  out: procKernel.Stream, err: procKernel.Stream, bridge: evalBridge.Bridge,
+  displays: evalContracts.EvalDisplay[], dropped: int, resultRepr?: string, error?: EvalTool.Failure, modelError?: string,
+  survived?: string[], declared?: string[], runtimeMs: int, bridgeMs: int,
+}
+
+door function request(use: tool.Use, cwd: string, id: string, kind: string, payload: json.Value): Pending uses files, shell, screen, network, clock, random, secrets {
+  const name = kind == "tool" ? wirecore.text(payload, "name") : kind
+  const ticket = jobs.kept(spawn evalBridge.serveAlone(use, cwd, kind, payload))
+  return { ticket, id, started: (clock.ticks() / 1000000), kind, name }
+}
+
+door function ready(ticket: int): bool {
+  return jobs.ended(ticket)
+}
+
+door function answer(ticket: int, use: tool.Use, cwd: string): evalBridge.Served uses files, shell, screen, network, clock, random, secrets {
+  const job: Job<evalBridge.Served> | null = jobs.taken(ticket)
+  let reason = "the bridge call failed"
+  if (job != null) {
+    try {
+      return await job
+    } catch (e: Fault) {
+      reason = `${e.what} at ${e.at}`
+    } catch {}
+  }
+  return { bridge: evalBridge.opened(use, cwd), reply: evalBridge.replyLine(evalBridge.refused(reason, "error")) }
+}
+
+door function cancel(ticket: int) {
+  jobs.cancel(ticket)
+}
+
+function display(mut cell: Cell, mime: string, data: string, b64: bool) {
+  if (cell.displays.length < evalContracts.MAX_DISPLAYS_PER_CELL && ["text/plain", "text/markdown", "application/json", "image/png", "image/jpeg"].includes(mime)) {
+    cell.displays.push({ mime, data, b64 })
+  } else {
+    cell.dropped += 1
+  }
+}
+
+function run(kernel: procKernel.Kernel, input: evalCall.Input, use: tool.Use, cwd: string): Cell uses files, shell, screen, network, clock, random, secrets {
+  const id = `cell-${kernel.count}-${clock.now()}`
+  const limit = min(evalContracts.EVAL_MAX_TIMEOUT_SECONDS, input.timeoutSeconds ?? evalContracts.EVAL_DEFAULT_TIMEOUT_SECONDS) * 1000
+  const mark = `\u{1f}mercury-eval-end ${id} ${kernel.token}\u{1f}`
+  let cell: Cell = { id, limit, exit: -1, status: "ok", stopped: "", escalated: false, called: false, out: procKernel.stream(), err: procKernel.stream(), bridge: evalBridge.opened(use, cwd), displays: [], dropped: 0, runtimeMs: 0, bridgeMs: 0 }
+  let decoder = evalProtocol.decoder()
+  let pending: Pending[] = []
+  let paused = 0
+  let pausedAt = -1
+  let interruptAt = -1
+  let doneAt = -1
+  let closed = false
+  const askStart = toolExecution.askedMs(use.seat)
+  const start = (clock.ticks() / 1000000)
+  bridgeProgress.started(use.id, limit, clock.now())
+  shell.write(kernel.child, json.stringify({ t: "exec", id, code: input.code, seq: kernel.count }) + "\n") catch {
+    cell.exit = 1
+  }
+  const interrupt = json.stringify({ t: "interrupt", id, token: kernel.token }) + "\n"
+  if (use.seat == "" && cell.exit == -1) {
+    kernelManager.running(id, kernel.child, interrupt)
+  }
+  while (cell.exit == -1) {
+    bridgeProgress.tick(use.id, clock.now())
+    let flow = false
+    try {
+      const seen = shell.read(kernel.child, closed || doneAt >= 0 ? 20 : 0)
+      const stdout = procKernel.deliver(cell.out, seen.stdout, mark)
+      const stderr = procKernel.deliver(cell.err, seen.stderr, mark)
+      if (stdout != "" || stderr != "") {
+        bridgeProgress.output(use.id, stdout + stderr)
+      }
+      flow = seen.stdout != "" || seen.stderr != ""
+      if (seen.code != -1) {
+        if (doneAt < 0) {
+          cell.exit = seen.code
+        }
+        break
+      }
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      cell.exit = 1
+      break
+    }
+    if (!closed && doneAt < 0) {
+      try {
+        const bytes = network.receive(kernel.conn, 65536, flow || pending.length > 0 ? 1 : 15)
+        if (bytes.length == 0) {
+          closed = true
+        }
+        for (const frame of evalProtocol.push(decoder, String.fromCharCode(...bytes), kernel.token)) {
+          if (frame.t == "ready" || frame.id != id) {
+            continue
+          }
+          switch (frame.t) {
+            case "display":
+              display(cell, frame.mime, frame.data, frame.b64 == true)
+            case "result":
+              cell.resultRepr = frame.repr
+            case "error":
+              cell.error = { name: frame.name, value: frame.value, traceback: frame.traceback }
+              cell.survived = frame.survived
+              cell.declared = frame.declared
+            case "bridge": {
+              if (frame.kind != "width") {
+                cell.called = true
+              }
+              if (pending.length == 0) {
+                pausedAt = (clock.ticks() / 1000000)
+              }
+              pending.push(request(use, cwd, frame.bridgeId, frame.kind, frame.payload))
+            }
+            case "done":
+              cell.status = frame.status
+              doneAt = (clock.ticks() / 1000000)
+          }
+        }
+      } catch (e: network.TimedOut) {
+      } catch (e: network.Closed) {
+        closed = true
+      }
+    }
+    if (pending.length > 0) {
+      let left: Pending[] = []
+      for (const item of pending) {
+        if (!ready(item.ticket)) {
+          left.push(item)
+          continue
+        }
+        const served = answer(item.ticket, use, cwd)
+        evalBridge.merge(cell.bridge, served.bridge)
+        cell.bridgeMs += (clock.ticks() / 1000000) - item.started
+        shell.write(kernel.child, evalProtocol.answer(item.id, served.reply)) catch {
+          closed = true
+        }
+      }
+      pending = left
+      if (pending.length == 0) {
+        paused += (clock.ticks() / 1000000) - pausedAt
+        pausedAt = -1
+      }
+    }
+    const now = (clock.ticks() / 1000000)
+    if (interruptAt < 0 && use.seat == "") {
+      const at = kernelManager.cutAt(id)
+      if (at >= 0) {
+        cell.stopped = "abort"
+        interruptAt = at
+      }
+    }
+    if (doneAt >= 0 && ((cell.out.marked && cell.err.marked) || now - doneAt >= procKernel.END_MARK_GRACE_MS)) {
+      break
+    }
+    if (interruptAt >= 0) {
+      if (now - interruptAt > procKernel.INTERRUPT_ESCALATION_MS) {
+        cell.escalated = true
+        cell.exit = 1
+        shell.stop(kernel.child)
+        break
+      }
+    } else {
+      if (crew.halted(use.seat)) {
+        cell.stopped = "abort"
+      } else if (limit > 0 && pausedAt < 0 && now - start - paused >= limit) {
+        cell.stopped = "budget"
+      } else if (now - start - (toolExecution.askedMs(use.seat) - askStart) >= evalContracts.EVAL_WALL_CEILING_MS) {
+        cell.stopped = "wall"
+      }
+      if (cell.stopped != "") {
+        interruptAt = now
+        shell.write(kernel.child, interrupt) catch {
+          closed = true
+        }
+      }
+    }
+  }
+  if (use.seat == "") {
+    kernelManager.finished()
+  }
+  for (const item of pending) {
+    cancel(item.ticket)
+    if (item.kind == "read_file") {
+      cell.bridge.reads += 1
+    } else if (item.kind != "width") {
+      cell.bridge.calls.push({ seq: cell.bridge.calls.length + 1, name: item.name, target: "", ok: false, error: "", code: null, cut: true })
+    }
+  }
+  cell.runtimeMs = (pausedAt >= 0 ? pausedAt : (clock.ticks() / 1000000)) - start - paused
+  outputSink.push(cell.out.sink, cell.out.held)
+  outputSink.push(cell.err.sink, cell.err.held)
+  return cell
+}
+
+function combined(first: resultText.Pair, second: resultText.Pair): resultText.Pair {
+  return { today: first.today + second.today, text: first.text + second.text }
+}
+
+function failureNotes(lang: string, cell: Cell): resultText.Pair[] {
+  let notes: resultText.Pair[] = []
+  const survived = cell.survived
+  if (survived != null) {
+    if (lang == "js") {
+      const lost = (cell.declared ?? []).filter(n => !survived.includes(n))
+      const kept = survived.length > 0 ? resultText.format(evalResultWords.BIND_JS, [["names", survived.join(", ")]]) : evalResultWords.BIND_JS_NONE
+      notes.push(lost.length > 0 ? combined(kept, resultText.format(evalResultWords.BIND_LOST, [["names", lost.join(", ")]])) : kept)
+    } else {
+      notes.push(survived.length > 0 ? resultText.format(evalResultWords.BIND_PY, [["names", survived.join(", ")]]) : evalResultWords.BIND_PY_NONE)
+    }
+  }
+  if (lang == "js" && cell.error != null) {
+    notes.push(...jsKernelWords.jsEnvironmentNotes(cell.error.name, cell.error.value))
+  }
+  return notes
+}
+
+function cancelReasonNote(reason: string, limit: int): resultText.Pair {
+  if (reason == "budget") {
+    return resultText.format(evalResultWords.BUDGET, [["seconds", String(limit / 1000)]])
+  }
+  return reason == "wall" ? evalResultWords.WALL : evalResultWords.ABORT
+}
+
+function finish(cell: Cell, input: evalCall.Input, id: string, count: int, initial: resultText.Pair[], retry: bool): dialog.Part uses files, shell, random {
+  let notes = initial
+  let status = cell.status
+  if (cell.stopped != "" && cell.exit != -1) {
+    status = "cancelled"
+    notes.push(cell.escalated ? evalResultWords.STUCK : evalResultWords.EXIT_STOP)
+    notes.push(cancelReasonNote(cell.stopped, cell.limit))
+  } else if (status == "cancelled") {
+    notes.push(cancelReasonNote(cell.stopped, cell.limit))
+    notes.push(input.language == "js" ? evalResultWords.JS_STOP : evalResultWords.PY_OK)
+  } else if (cell.stopped != "") {
+    notes.push(evalResultWords.LATE)
+  }
+  if (status == "error") {
+    notes.push(...failureNotes(input.language, cell))
+  }
+  const bridge = cell.bridge
+  if (status != "ok" || retry || evalBridge.anyFailed(bridge)) {
+    const line = evalBridge.nestedCallsLine(bridge, retry ? evalBridge.opened(bridge.use, bridge.cwd) : null)
+    if (line != null) {
+      notes.push({ today: line, text: line })
+    }
+  }
+  const stdout = outputSink.finalize(cell.out.sink)
+  const stderr = outputSink.finalize(cell.err.sink)
+  const spillPath = stdout.truncated || stderr.truncated ? spilled(cell.id, cell.out.sink, cell.err.sink, notes) : null
+  if (cell.dropped > 0) {
+    notes.push(resultText.format(evalResultWords.DROPPED, [["count", String(cell.dropped)]]))
+  }
+  let elapsedMs = 0
+  let ok = 0
+  let other = 0
+  let made: evalContracts.EvalBridgeCall[] = []
+  for (const call of bridge.made) {
+    elapsedMs += call.ms
+    if (call.outcome == "ok") {
+      ok += 1
+    } else {
+      other += 1
+    }
+    if ((call.outcome == "ok" ? ok : other) <= evalContracts.EVAL_KEPT_CALLS) {
+      made.push(call)
+    }
+  }
+  return EvalTool.cellResult(id, { screenshot: bridge.screenshot, language: input.language, title: input.title, status, executionCount: count, stdout, stderr, displays: cell.displays, resultRepr: cell.resultRepr, error: cell.error, samples: bridge.samples, annotations: notes.map(n => n.today), runtimeMs: cell.runtimeMs, bridgeMs: cell.bridgeMs, spillPath, bridgeTools: { calls: bridge.made.length, elapsedMs, made } }, bridge.use.model, notes.map(n => n.text), cell.modelError)
+}
+function spilled(id: string, out: outputSink.Sink, err: outputSink.Sink, mut notes: resultText.Pair[]): string uses files, shell, random {
+  const dir = toolResultStorage.getToolResultsDir() ?? `${settings.home() ?? "."}/eval/spill`
+  const base = `${dir}/eval-${id}`
+  const stdoutPath = `${base}.stdout.txt`
+  const outCapture = outputSink.rawCapture(out)
+  const errCapture = outputSink.rawCapture(err)
+  try {
+    folders.make(dir) catch {}
+    files.write(stdoutPath, outCapture.text)
+    if (errCapture.text.length > 0) {
+      files.write(`${base}.stderr.txt`, errCapture.text)
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    notes.push(resultText.format(evalResultWords.SPILL_FAILED, [["path", e.path]]))
+    return ""
+  }
+  if (outCapture.capped || errCapture.capped) {
+    notes.push(evalResultWords.SPILL_MAX)
+  }
+  notes.push(resultText.format(evalResultWords.SPILL, [["path", stdoutPath], ["extra", errCapture.text.length > 0 ? " (+ .stderr.txt)" : ""]]))
+  return stdoutPath
+}

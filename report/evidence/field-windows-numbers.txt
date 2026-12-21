@@ -1,0 +1,25 @@
+Floor 6, ours at 3d19016dd beside today's 1.1.10 (scratch home), conhost, PowerShell 7.6.4, maximised, repository more-itertools.
+
+Launch to the first prompt (launchtime.ps1: types the command and Enter as a user does, reads the screen with the Windows OCR
+engine about every 0.5 s until "New Session", presses Enter, reads until "Type a prompt"; each figure carries up to ~0.5 s of reading)
+  ours (19:57:45, 19:57:58, 19:58:12Z): enter screen after 0.7, 0.9, 0.9 s; session ready 0.6, 0.6, 0.2 s after New Session
+  today's (19:59:08, 19:59:22, 19:59:35Z): enter screen after 2.4, 2.5, 2.3 s; session ready 0.6, 0.7, 0.6 s after New Session
+  (each run ends with /exit, so each start is a cold one: no daemon of that product was left running)
+
+Memory and processor (numbers.ps1: ours = every quicksilver.exe; today's = every process below today's window: its mercury.exe
+launchers and their node.exe children, the scratch daemon among them)
+  20:01:40Z, 30 s after New Session in both:
+    ours: 9 processes, working set 184 MB, private 332 MB
+    today's: 8 processes, working set 652 MB, private 589 MB
+  20:02:41Z -> 20:12:41Z, both idle, no key pressed in either window:
+    ours: 184 MB -> 130 MB (9 -> 7 processes, two warm runners retired); 7.9 cpu-s, 0.16 % of the machine (8 logical processors)
+    today's: 671 MB -> 645 MB (8 processes); 3.3 cpu-s, 0.07 % of the machine
+
+Key latency (latency.ps1: 20 letters typed one at a time into the composer, each timed until the composer row's pixels change)
+  ours:    70 50 50 50 50 50 67 50 55 67 67 67 67 67 67 67 66 67 67 67 ms  -> median 67, 90th percentile 67, slowest 70
+  today's: 72 50 50 50 50 50 66 50 55 50 67 66 67 66 67 67 66 67 67 67 ms  -> median 66, 90th percentile 67, slowest 72
+  (conhost redraws in steps of about 16.7 ms, hence the 50 and 67)
+
+First launch with Defender's real-time protection on: 3d19016dd's --version took 2,023 ms, then 239 and 211 ms; Defender logged nothing.
+Still to come: memory after an hour (about 21:01Z). Not measured: memory with five crewmates (five model sessions on the
+owner's subscription, see D13).

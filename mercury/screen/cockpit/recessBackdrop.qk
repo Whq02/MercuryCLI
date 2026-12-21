@@ -1,0 +1,78 @@
+type RecessTransform = { canvas: int, ink: int, quantize256: bool }
+
+function recessTargetFor(tokens: mercuryTokens.Tokens, depth: style.Depth): RecessTransform | null {
+  if (depth != "rgb" && depth != "palette") {
+    return null
+  }
+  return { canvas: tokens.canvas, ink: tokens.textPrimary, quantize256: depth == "palette" }
+}
+
+function mixToward(from: int, to: int): int {
+  const red = (((from >> 16) & 255) + ((to >> 16) & 255) + 1) >> 1
+  const green = (((from >> 8) & 255) + ((to >> 8) & 255) + 1) >> 1
+  const blue = ((from & 255) + (to & 255) + 1) >> 1
+  return (red << 16) | (green << 8) | blue
+}
+
+function recessColor(c: style.Color, canvas: int): style.Color {
+  switch (c.kind) {
+    case "default":
+      return c
+    case "palette":
+      return { kind: "rgb", value: mixToward(style.shown(c.value), canvas) }
+    case "rgb":
+      return { kind: "rgb", value: mixToward(c.value, canvas) }
+  }
+}
+
+function recessStyle(s: style.Style, cfg: RecessTransform): style.Style {
+  const fg: style.Color = s.fg.kind == "default" ? { kind: "rgb", value: mixToward(cfg.ink, cfg.canvas) } : recessColor(s.fg, cfg.canvas)
+  return { ...s, fg, bg: recessColor(s.bg, cfg.canvas) }
+}
+
+function recessed(row: string, from: int, to: int, cfg: RecessTransform): string {
+  if (to <= from) {
+    return row
+  }
+  let parts: string[] = []
+  let held = style.plain()
+  let opened = ""
+  let column = 0
+  let at = 0
+  while (at < row.length) {
+    if (row.charCodeAt(at) == 27) {
+      const end = wrap.sequence(row, at)
+      if (wrap.kept(row, at, end) == 1) {
+        held = style.apply(held, row.slice(at + 2, end - 1))
+      } else {
+        parts.push(row.slice(at, end))
+      }
+      at = end
+      continue
+    }
+    const end = wrap.step(row, at)
+    const want = style.open(column >= from && column < to ? recessStyle(held, cfg) : held)
+    if (want != opened) {
+      parts.push("\x1b[0m" + want)
+      opened = want
+    }
+    parts.push(row.slice(at, end))
+    column += wrap.measure(row, at, end)
+    at = end
+  }
+  parts.push("\x1b[0m")
+  const out = parts.join("")
+  return cfg.quantize256 ? style.fit(out, "palette") : out
+}
+
+function applyRecessPass(rows: string[], width: int, rect: PopupGutter.PopupGeometry, cfg: RecessTransform): string[] {
+  let out: string[] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    if (i < rect.top || i >= rect.top + rect.rows) {
+      out.push(recessed(rows[i], 0, width, cfg))
+    } else {
+      out.push(recessed(recessed(rows[i], 0, rect.left, cfg), rect.left + rect.width, width, cfg))
+    }
+  }
+  return out
+}

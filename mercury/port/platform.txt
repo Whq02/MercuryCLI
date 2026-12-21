@@ -1,0 +1,458 @@
+src/platform/cache-clock/cacheClock.ts -> removed: the prompt cache has one rule for its life (requestParams.headCacheControl)
+src/platform/cache-clock/cacheClockCore.ts -> removed: the prompt cache has one rule for its life (requestParams.headCacheControl)
+src/platform/cache-clock/cacheDomain.ts -> mercury/platform/cache-clock/cacheDomain.qk
+src/platform/config/derived.ts -> mercury/platform/config/derived.qk
+src/platform/editor/externalEditor.ts -> mercury/platform/editor/externalEditor.qk
+src/platform/environment/envUtils.ts -> mercury/platform/environment/envUtils.qk (getAuthConfigHomeDir reads the auth scope and the home; a run owner's auth home comes with engine/run-owner/ownerContext)
+src/platform/git/git.ts -> mercury/platform/git/git.qk
+src/platform/git/gitRoot.ts -> mercury/platform/git/gitRoot.qk
+src/platform/health/healthCertCore.ts -> mercury/platform/health/healthCertCore.qk
+src/platform/host-os/programs.ts -> mercury/platform/host-os/programs.qk
+src/platform/images/imagePath.ts -> mercury/platform/images/imagePath.qk
+src/platform/images/imageProcessorJs.ts -> mercury/platform/images/imageProcessorJs.qk (the header read; its JavaScript road of decode, downscale and encode is imageProcessor.qk here)
+src/platform/images/imageResizer.ts -> mercury/platform/images/imageResizer.qk (sizing, re-encoding, compression and captions; requestImages.qk applies request-wide limits and sizes tool-result blocks)
+src/platform/images/imageStore.ts -> mercury/platform/images/imageStore.qk (store at paste and submit, verify references on admission and when building a request, memoize 16 images)
+src/platform/logs/debugLog.ts -> mercury/platform/logs/debugLog.qk
+src/platform/logs/debugFilter.ts -> mercury/platform/logs/debugFilter.qk
+src/platform/primitives/hash.ts -> mercury/platform/primitives/hash.qk
+src/platform/processes/cleanupRegistry.ts -> mercury/platform/processes/cleanupRegistry.qk
+src/platform/processes/resolvedInvocation.ts -> mercury/platform/processes/resolvedInvocation.qk
+src/platform/processes/which.ts -> mercury/platform/processes/which.qk
+src/platform/secrets/redactSecrets.ts -> mercury/platform/secrets/redactSecrets.qk (sessionSecretValues waits for platform/secure-storage and the sign-in stores)
+src/platform/settings/projectConfig.ts -> mercury/platform/settings/projectConfig.qk
+src/platform/settings/settings.ts -> mercury/platform/settings/settings.qk
+src/platform/shell/bash/commentLabel.ts -> mercury/platform/shell/bash/commentLabel.qk
+src/platform/shell/bash/shellCompletion.ts -> mercury/platform/shell/bash/shellCompletion.qk
+src/platform/shell/bash/shellQuote.ts -> mercury/platform/shell/bash/shellQuote.qk
+src/platform/shell/outputLimits.ts -> mercury/platform/shell/outputLimits.qk
+src/platform/shell/ripgrep.ts -> mercury/platform/shell/ripgrep.qk
+src/platform/shell/shellOutput.ts -> mercury/platform/shell/shellOutput.qk
+src/platform/shell/shellProcess.ts -> mercury/platform/shell/shellProcess.qk
+src/platform/storage/projectStoreIdentity.ts -> mercury/platform/storage/projectStoreIdentity.qk (a directory identity is its path: no device and inode here yet)
+src/platform/substrate/bootNotes.ts -> mercury/platform/substrate/bootNotes.qk
+src/platform/substrate/flagOff.ts -> mercury/platform/substrate/flagOff.qk
+src/platform/substrate/flagRegistry.ts -> mercury/platform/substrate/flagRegistry.qk
+src/platform/text/cutOutput.ts -> mercury/platform/text/cutOutput.qk
+src/platform/text/fuzzyMatch.ts -> mercury/platform/text/fuzzyMatch.qk
+src/platform/text/normaliseForMatch.ts -> mercury/platform/text/normaliseForMatch.qk (NFKC from library/unicodeNormalize.qk, Unicode 17 tables)
+src/platform/text/truncate.ts -> mercury/platform/text/truncate.qk
+src/platform/text/snapshotAnchor.ts -> mercury/platform/text/snapshotAnchor.qk
+src/platform/text/lineAnchors.ts -> mercury/platform/text/lineAnchors.qk
+src/platform/text/editHunks.ts -> mercury/platform/text/editHunks.qk
+src/platform/substrate/flags/accounts.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/api.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/boot.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/cockpit.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/context.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/daemon.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/desktop.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/health.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/ide.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/mcp.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/model.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/permissions.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/project.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/providers.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/screen.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/session.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/spec.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/tools.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/files/readFileInRange.ts -> mercury/platform/files/readFileInRange.qk
+src/platform/files/regularFile.ts -> mercury/platform/files/regularFile.qk
+src/platform/files/syncFileRead.ts -> mercury/platform/files/syncFileRead.qk
+src/platform/files/fileStateCache.ts -> mercury/platform/files/fileStateCache.qk
+src/platform/text/editMatching.ts -> mercury/platform/text/editMatching.qk
+src/platform/text/curlyQuotes.ts -> mercury/platform/text/curlyQuotes.qk
+src/platform/text/typography.ts -> mercury/platform/text/typography.qk
+src/platform/text/diff.ts -> mercury/platform/text/diff.qk
+src/platform/storage/yaml.ts -> mercury/platform/storage/yaml.qk
+src/platform/text/frontmatterParser.ts -> mercury/platform/text/frontmatterParser.qk
+src/platform/settings/markdownConfigLoader.ts -> mercury/platform/settings/markdownConfigLoader.qk
+src/platform/product/product.ts -> mercury/platform/product/product.qk (no package URL: the repository this product is published from is not settled)
+src/platform/secrets/detectSecrets.ts -> mercury/platform/secrets/detectSecrets.qk
+src/platform/shell/shellRecord.ts -> mercury/platform/shell/shellRecord.qk
+src/platform/shell/shellExec.ts -> mercury/platform/shell/shellExec.qk (foreground engine runs join the conversation or crewmate session; system and background runs keep their own process)
+src/platform/shell/bashProvider.ts -> mercury/platform/shell/bashProvider.qk
+src/platform/shell/shellProvider.ts -> mercury/platform/shell/bashProvider.qk (folded)
+src/platform/shell/startingEnvironment.ts -> mercury/platform/shell/startingEnvironment.qk
+src/platform/shell/globPreamble.ts -> mercury/platform/shell/globPreamble.qk
+src/platform/shell/bash/shellSnapshot.ts -> mercury/platform/shell/bash/shellSnapshot.qk
+src/platform/shell/bash/shellQuoting.ts -> mercury/platform/shell/bash/shellQuoting.qk
+src/platform/shell/bash/bashPipeCommand.ts -> mercury/platform/shell/bash/bashPipeCommand.qk
+src/platform/shell/bash/shellPrefix.ts -> mercury/platform/shell/bash/shellPrefix.qk
+src/platform/environment/hostEnv.ts -> mercury/platform/environment/hostEnv.qk
+src/platform/environment/sessionEnvironment.ts -> mercury/platform/environment/sessionEnvironment.qk
+src/platform/environment/sessionEnvVars.ts -> mercury/platform/shell/startingEnvironment.qk (folded: today's map is never written, so it adds nothing)
+src/platform/processes/subprocessEnv.ts -> mercury/platform/processes/subprocessEnv.qk
+src/platform/host-os/loginShell.ts -> mercury/platform/host-os/loginShell.qk
+src/platform/host-os/spawn.ts -> mercury/platform/host-os/hostSpawn.qk
+src/platform/host-os/preventSleep.ts -> mercury/platform/host-os/preventSleep.qk
+src/platform/substrate/envStamps.ts -> mercury/platform/substrate/envStamps.qk
+src/platform/node-runtime/nodeLibraries.ts -> mercury/platform/node-runtime/nodeLibraries.qk (node's own library path is not needed: only what a command must not inherit)
+src/platform/settings/settingsSchema.ts -> mercury/platform/settings/settingsSchema.qk
+src/platform/settings/schemaOutput.ts -> mercury/platform/settings/schemaOutput.qk
+src/platform/settings/localSchema.ts -> mercury/platform/settings/localSchema.qk
+src/platform/settings/settingSources.ts -> mercury/platform/settings/settingSources.qk
+src/platform/settings/settingsCache.ts -> mercury/platform/settings/settings.qk (folded)
+src/platform/settings/managedPath.ts -> mercury/platform/settings/managedPath.qk
+src/platform/settings/validation.ts -> mercury/platform/settings/validation.qk
+src/platform/settings/validationTips.ts -> mercury/platform/settings/validationTips.qk
+src/platform/settings/toolValidationConfig.ts -> mercury/platform/settings/toolValidationConfig.qk
+src/platform/settings/permissionValidation.ts -> mercury/platform/settings/permissionValidation.qk
+src/platform/settings/config.ts -> not needed: it only re-exports platform/config
+src/platform/settings/mdm/mdmSources.ts -> mercury/platform/settings/mdm/mdmSources.qk
+src/platform/settings/mdm/settings.ts -> mercury/platform/settings/mdm/mdmSettings.qk
+src/platform/settings/mdm/rawRead.ts -> mercury/platform/settings/mdm/mdmSettings.qk (folded)
+src/platform/config/globalConfig.ts -> mercury/platform/config/globalConfig.qk
+src/platform/config/schema.ts -> mercury/platform/config/configSchema.qk
+src/platform/config/projectConfig.ts -> mercury/platform/config/configProjectConfig.qk
+src/platform/config/trust.ts -> mercury/platform/config/trust.qk
+src/platform/git/gitignore.ts -> mercury/platform/git/gitignore.qk
+src/platform/git/gitExe.ts -> mercury/platform/git/gitExe.qk
+src/platform/logs/slowOperations.ts -> mercury/platform/logs/slowOperations.qk
+src/platform/files/mercuryTempDir.ts -> mercury/platform/files/mercuryTempDir.qk
+src/platform/files/fileTree.ts -> mercury/platform/files/fileTree.qk
+src/platform/files/fileTreeGit.ts -> mercury/platform/files/fileTreeGit.qk
+src/platform/text/sectionEdit.ts -> mercury/platform/text/sectionEdit.qk
+src/platform/health/healthCertCore.ts -> mercury/platform/health/healthCertCore.qk
+src/platform/health/healthCertSnapshot.ts -> mercury/platform/health/healthCertSnapshot.qk (the vitals job notices a replaced or removed certificate while the window stays open; the paint reads the snapshot)
+src/platform/health/healthReport.ts -> mercury/platform/health/healthReport.qk
+src/platform/health/sections.ts -> mercury/platform/health/healthSections.qk
+src/platform/health/sections/identity.ts -> mercury/platform/health/sections/healthIdentity.qk (NotYet inside)
+src/platform/health/sections/git.ts -> mercury/platform/health/sections/healthGit.qk
+src/platform/health/sections/crew.ts -> mercury/platform/health/sections/healthCrew.qk
+src/platform/health/sections/crew/home.ts -> mercury/platform/health/sections/healthCrew.qk (folded)
+src/platform/health/sections/memory.ts -> mercury/platform/health/sections/healthMemory.qk
+src/platform/health/sections/settings.ts -> mercury/platform/health/sections/healthSettings.qk
+src/platform/health/sections/settings/sources.ts -> mercury/platform/health/sections/healthSettings.qk (folded)
+src/platform/health/sections/settings/model.ts -> mercury/platform/health/sections/healthSettings.qk (folded)
+src/platform/health/sections/auth.ts -> mercury/platform/health/sections/healthAuth.qk
+src/platform/health/sections/interface.ts -> mercury/platform/health/sections/healthInterface.qk
+src/platform/health/sections/runtime.ts -> mercury/platform/health/sections/healthRuntime.qk
+src/platform/health/sections/durability.ts -> mercury/platform/health/sections/healthDurability.qk
+src/platform/health/sections/native-ownership.ts -> mercury/platform/health/sections/healthNativeOwnership.qk (the row names the compositor's last pass, rows repainted and bytes written, where today's names its cell layout's counters: there is no layout engine here)
+src/platform/health/sections/profile.ts -> mercury/platform/health/sections/healthProfile.qk
+src/platform/health/sections/coding-loop-fast.ts -> mercury/platform/health/sections/healthCodingLoopFast.qk (no line in the IDE plane for the apps that are not part of this port)
+src/platform/health/sections/tool-capability-fast.ts -> mercury/platform/health/sections/healthToolCapabilityFast.qk
+src/platform/shell/bash/bashParser.ts -> mercury/platform/shell/bash/bashParser.qk
+src/platform/shell/bash/parser.ts -> mercury/platform/shell/bash/parser.qk (tree-sitter-bash's grammar written out; withBashParseScope is openParseScope and closeParseScope, the outermost scope letting go of the trees an earlier check prepared, as today's WeakRef lets them go)
+src/platform/remote-file-target/target.ts -> mercury/platform/remote-file-target/target.qk
+src/platform/remote-file-target/notice.ts -> mercury/platform/remote-file-target/notice.qk
+src/platform/remote-files/prelude.ts -> mercury/platform/remote-files/prelude.qk
+src/platform/remote-files/connection.ts -> mercury/platform/remote-files/connection.qk
+src/platform/remote-files/ops.ts -> mercury/platform/remote-files/ops.qk
+src/platform/remote-files/hosts.ts -> mercury/platform/remote-files/hosts.qk
+src/platform/files/fsOperations.ts -> mercury/platform/files/fsOperations.qk (getPathsForPermissionCheck and safeResolvePath: the rest of today's file is node's fs wrapper, which the files door is)
+src/platform/git/gitShapes.ts -> mercury/platform/git/gitShapes.qk
+src/platform/git/gitConfigParser.ts -> mercury/platform/git/gitConfigParser.qk
+src/platform/git/gitFilesystem.ts -> mercury/platform/git/gitFilesystem.qk (each read goes to .git afresh, so nothing polls it for changes)
+src/platform/git/spawnArgs.ts -> mercury/platform/git/spawnArgs.qk
+src/platform/git/worktrees.ts -> mercury/platform/git/worktrees.qk
+src/platform/git/detectRepository.ts -> mercury/platform/git/detectRepository.qk
+src/platform/git/ghPrStatus.ts -> mercury/platform/git/ghPrStatus.qk
+src/platform/host-os/paths.ts -> mercury/platform/host-os/hostPaths.qk (foldDriveCase, documentPath, documentUri and their URL helpers, foldCaseInsensitivePath, the path case and tilde helpers, the shell and Windows spellings, localAppDataFolders and localAppDataDisplayPath; the rest come with their callers)
+src/platform/host-os/processes.ts -> mercury/platform/host-os/processes.qk
+src/platform/processes/availableCores.ts -> mercury/platform/processes/availableCores.qk
+src/platform/processes/processLiveness.ts -> mercury/platform/processes/processLiveness.qk
+src/platform/json-schema/jsonSchemaEngine.ts -> mercury/platform/json-schema/jsonSchemaEngine.qk
+src/platform/text/textSegments.ts -> mercury/platform/text/textSegments.qk (getRelativeTimeFormat and getTimeZone are Intl's, not ported)
+src/platform/files/projectBoundary.ts -> mercury/platform/files/projectBoundary.qk
+src/platform/git/worktree/worktree.ts -> mercury/platform/git/worktree/worktree.qk (folders placed behind a launch are placed before it returns)
+src/platform/git/worktree/worktreeClone.ts -> mercury/platform/git/worktree/worktreeClone.qk (Serialize the macOS clone batches. Copy folders and file pairs in parallel (04077da28).)
+src/platform/git/worktree/baseline.ts -> mercury/platform/git/worktree/baseline.qk
+src/platform/git/worktree/delta.ts -> mercury/platform/git/worktree/delta.qk
+src/platform/git/worktree/git.ts -> mercury/platform/git/worktree/worktreeGit.qk
+src/platform/git/worktree/session.ts -> mercury/platform/git/worktree/session.qk
+src/platform/git/worktree/worktreePaths.ts -> mercury/platform/git/worktree/worktreePaths.qk
+src/platform/git/worktree/worktreePathsPortable.ts -> mercury/platform/git/worktree/worktreePathsPortable.qk
+src/platform/git/worktree/worktreeSlug.ts -> mercury/platform/git/worktree/worktreeSlug.qk
+src/platform/environment/terminalDetection.ts -> mercury/platform/environment/terminalDetection.qk
+src/platform/text/hiddenCodePoints.ts -> mercury/platform/text/hiddenCodePoints.qk
+src/platform/text/hiddenCharacterFindings.ts -> mercury/platform/text/hiddenCharacterFindings.qk
+src/platform/text/unicodeSanitization.ts -> mercury/platform/text/unicodeSanitization.qk
+src/platform/text/hyperlink.ts -> mercury/platform/text/hyperlink.qk
+src/platform/environment/agyRunGeneration.ts -> mercury/platform/environment/agyRunGeneration.qk
+src/platform/images/imageProcessor.ts -> mercury/platform/images/imageProcessor.qk (today's native road: PNG, GIF, BMP, JPEG and WebP decoded, crop before scaling, whole scales repeat pixels, fractional scales and a fit inside use Lanczos3, PNG, palette PNG, JPEG and lossless WebP written; nativeImage.qk uses ImageIO and WIC for large clipboard sources)
+src/platform/images/imagePackArm.ts -> not needed: it arms sharp's native pack, and the processor here is in the binary
+src/platform/settings/projectConsent.ts -> mercury/platform/settings/projectConsent.qk (projectConsentFolder; the consent records come with settings) · Within one scan, files in the same folder share the repository lookup. Check the scope and the file text on each read.
+src/platform/files/sqliteTargetPreview.ts -> mercury/platform/files/sqliteTargetPreview.qk, mercury/platform/files/sqliteTargetPreview.mjs, mercury/tools/write/sqliteWrite.mjs (target syntax, row selection, identity, rendering and delete preview)
+src/platform/primitives/uuid.ts -> mercury/platform/primitives/uuid.qk
+src/platform/product/artifactIdentity.ts -> mercury/platform/product/artifactIdentity.qk
+src/platform/files/scratchpad.ts -> mercury/platform/files/scratchpad.qk (sweepScratchpadDir added) · Use the session folder that the runner created for the owner record.
+src/platform/git-graph/contracts.ts -> mercury/platform/git-graph/gitGraphContracts.qk
+src/platform/git-graph/repoFolder.ts -> mercury/platform/git-graph/repoFolder.qk
+src/platform/git-graph/observe.ts -> mercury/platform/git-graph/observe.qk (each reading gives a record of the value or today's unavailable note; conflict stages read one object a call)
+src/platform/git-graph/conflictRegionStore.ts -> mercury/platform/git-graph/conflictRegionStore.qk
+src/platform/settings/projectConsent.ts -> mercury/platform/settings/projectConsent.qk · At session start, record the baseline for missing settings under active consent. Write pending records in order. Check the current text again before each turn.
+src/platform/substrate/durablePublish.ts -> mercury/platform/substrate/durablePublish.qk
+src/platform/substrate/fileStore.ts -> mercury/platform/substrate/fileStore.qk (publishAtomic and publishAtomicSync; defineStore comes next)
+src/platform/processes/operatorCaller.ts -> mercury/platform/processes/operatorCaller.qk (the family is this home alone while profiles wait; another command's home is read from its environment through /proc or ps -E; on Windows a session is told by the named process job it holds, and a maker's tool shells are not counted, ours having no --tool-shell-parent guard process)
+src/platform/remote-files/bridge.ts -> mercury/platform/remote-files/bridge.qk and remoteWrite.qk (permission checks, remote reads, and conditional writes)
+src/platform/async/deadline.ts -> mercury/platform/async/deadline.qk (minutesKnobToMs, formatLimit added)
+src/platform/environment/settingsEnv.ts -> mercury/platform/environment/settingsEnv.qk (no CA, mTLS or proxy cache to clear here: the network door reads them per request)
+src/platform/environment/managedEnvVars.ts -> mercury/platform/environment/managedEnvVars.qk
+src/platform/text/format.ts -> mercury/platform/text/textFormat.qk (formatTimeLimit and formatDuration keep their one-option forms; formatTimeLimitWith and formatDurationWith take today's options)
+src/platform/text/strings.ts -> mercury/platform/text/strings.qk (EndTruncatingAccumulator is a record with accumulate and accumulated)
+src/platform/text/sliceAnsi.ts -> mercury/platform/text/sliceAnsi.qk
+src/platform/text/displayTags.ts -> mercury/platform/text/displayTags.qk
+src/platform/text/machineJson.ts -> mercury/platform/text/machineJson.qk
+src/platform/text/xml.ts -> mercury/platform/text/xml.qk
+src/platform/shell/bash/heredoc.ts -> mercury/platform/shell/bash/heredoc.qk
+src/platform/settings/cloudRunnerModes.ts -> mercury/platform/settings/cloudRunnerModes.qk
+src/platform/settings/compatEndpoints.ts -> mercury/platform/settings/compatEndpoints.qk
+src/platform/settings/compatProvider.ts -> mercury/platform/settings/compatProvider.qk
+src/platform/settings/configConstants.ts -> mercury/platform/settings/configConstants.qk
+src/platform/settings/extensionOnlyPolicy.ts -> mercury/platform/settings/extensionOnlyPolicy.qk
+src/platform/settings/internalWrites.ts -> mercury/platform/settings/internalWrites.qk
+src/platform/settings/snapshot.ts -> mercury/platform/settings/snapshot.qk
+src/platform/settings/unknownKeyRemoval.ts -> mercury/platform/settings/unknownKeyRemoval.qk
+src/platform/settings/validateSettingsEdit.ts -> mercury/platform/settings/validateSettingsEdit.qk
+src/platform/logs/errorLog.ts -> mercury/platform/logs/errorLog.qk (getListingDisplayTitle; logError's sinks, MCP logs and API request capture wait)
+src/platform/verification/scanCeiling.ts -> mercury/platform/verification/scanCeiling.qk
+src/platform/verification/verificationState.ts -> mercury/platform/verification/verificationState.qk (git's fact cache is not here, so markGitTreeSuspect has nothing to mark)
+src/platform/shell/bash/ast.ts -> mercury/platform/shell/bash/bashAst.qk (named bashAst: the compiler has an ast namespace)
+src/platform/host-os/wards.ts -> mercury/platform/host-os/wardHost.qk (named wardHost: permissions/wards/wards holds the name wards)
+src/platform/secrets/secretScanner.ts -> mercury/platform/secrets/secretScanner.qk
+src/platform/shell/bash/commands.ts -> mercury/platform/shell/bash/bashCommands.qk (named bashCommands: commands/catalogue holds the name commands)
+src/platform/shell/bash/parsedCommand.ts -> mercury/platform/shell/bash/parsedCommand.qk (ParsedCommand.parse is parseCommand)
+src/platform/shell/bash/treeSitterAnalysis.ts -> mercury/permissions/rules/decision/command-analysis/analysis.qk (a re-export)
+src/platform/grammars/grammarRegistry.ts -> mercury/platform/grammars/grammarRegistry.qk
+src/platform/grammars/grammarFacility.ts -> mercury/platform/grammars/grammarFacility.qk and grammarHost.qk, grammarHost.cjs (carried tree-sitter runtime and 57 grammar packs)
+src/platform/grammars/wasmTiering.ts -> mercury/platform/grammars/grammarHost.cjs (the isolated process holds the optimizing tier for nine grammars unless disabled with MERCURY_GRAMMAR_BASELINE=0)
+src/platform/environment/envValidation.ts -> mercury/platform/environment/envValidation.qk
+src/platform/host-os/commandForms.ts -> mercury/platform/host-os/commandForms.qk
+src/platform/shell/bash/pathValidation.ts -> mercury/platform/shell/bash/bashPathValidation.qk (named bashPathValidation: permissions/rules/pathValidation holds the name; the seat whose shell folder a check reads is passed, where today's reads it from the async context; a folder the walk cannot read is passed over, as the files door tells no other failure from NotFound and Denied; writesNothing reads the arguments of sed, awk, sort and uniq, so one that cannot write runs with a path named at run time, and programWrites names the files their scripts and options write, where today's passes over those)
+src/platform/shell/bash/prefix.ts -> mercury/platform/shell/bash/commandPrefix.qk (named commandPrefix: a module named prefix would take every local named prefix)
+src/platform/shell/bash/quotedScripts.ts -> mercury/platform/shell/bash/quotedScripts.qk
+src/platform/shell/bash/readOnlyValidation.ts -> mercury/platform/shell/bash/readOnlyValidation.qk (prepareBashReadOnly is not needed: the parse is synchronous here, so preparedBashReadsOnly reads the command when asked)
+src/platform/secure-storage/macOsKeychainHelpers.ts -> mercury/platform/secure-storage/macOsKeychainHelpers.qk (the service names)
+src/platform/shell/windowsShellRoad.ts -> mercury/platform/shell/windowsShellRoad.qk (the world handed to settleWindowsShell carries fails shell.NotStarted, as the language asks of a function value that reaches a shell function)
+src/platform/git-graph/plan.ts -> mercury/platform/git-graph/gitPlan.qk
+src/platform/git-graph/conflictRegions.ts -> mercury/platform/git-graph/conflictRegions.qk
+src/platform/verification/checkCoverage.ts -> mercury/platform/verification/checkCoverage.qk
+src/platform/storage/projectHomeStores.ts -> mercury/platform/storage/projectHomeStores.qk
+src/platform/profiles/profiles.ts -> mercury/platform/profiles/profiles.qk (list, rename, create and remove profiles; each command pins its own home and uses the shared installation)
+src/platform/verification/projectGates.ts -> mercury/platform/verification/projectGates.qk
+src/platform/processes/processGroup.ts -> mercury/platform/processes/processGroup.qk (endProcessTree: the posix road, and taskkill /T /F on Windows; the guarded trees, the msys road, endProcessTreeSurvivors and treeEndsSettled wait for their callers)
+src/platform/storage/boxLock.ts -> mercury/platform/storage/boxLock.qk
+src/platform/processes/pidAlive.ts -> mercury/platform/processes/pidAlive.qk
+src/platform/storage/lockfile.ts -> not needed: files.lock is the door's own lock, held until unlock or the process ends
+src/platform/repo-host/repoHost.ts -> mercury/platform/repo-host/repoHost.qk (the review context says no live diagnostics provider: the pending LSP count is kept in the language-server actor's world, which nothing outside it reads yet)
+src/platform/repo-host/ghIssue.ts -> mercury/platform/repo-host/ghIssue.qk (the public home is product.qk's PACKAGE_URL, https://github.com/Whq02/MercuryCLI, in place of MACRO.PACKAGE_URL)
+src/platform/repo-host/runWatch.ts -> mercury/platform/repo-host/runWatch.qk
+src/platform/images/stagedImages.ts -> mercury/platform/images/stagedImages.qk
+src/platform/images/phoneImages.ts -> mercury/platform/images/phoneImages.qk
+src/platform/settings/changeDetector.ts -> mercury/platform/settings/changeDetector.qk (a watch that reads the settings files' stamps every 500 ms where today's leans on chokidar: a change holds still 1 s before it is told, a deletion 1.75 s; listeners are called, and a view may instead read currentGeneration and changedSince)
+src/platform/primitives/semver.ts -> mercury/platform/primitives/semver.qk (Bun.semver.order's rules: numbers, then a release above its prereleases, numeric identifiers below words)
+src/platform/host-os/vendors.ts -> mercury/platform/host-os/vendors.qk (chromeForTestingRelativePaths lives in integrations/browser/browserResolver)
+src/platform/shell/bashPack.ts -> mercury/platform/shell/bashPack.qk (the macOS arm64 pack, today's own bash 5.3.20 with its COPYING, SOURCE and manifest, is carried in the binary and laid out once under the home's vendor/bash; macos-x86-64, linux-x86-64 and linux-arm64 carry theirs the same way, built from vendor/bash.lock.json's pins: macos-x86-64 with Xcode's clang, the Linux ones static against the pinned musl, linux-arm64 cross-compiled from x86-64 Linux; the two Windows packs are today's MSYS2 tree laid out from the lock's pinned packages, carried once as vendor/bash/windows/msys2.zip with a manifest per target, and unpacked under the home's vendor/bash on first use)
+src/platform/shell/bash/sedEditParser.ts -> mercury/platform/shell/bash/sedEditParser.qk
+src/platform/shell/resolveDefaultShell.ts -> mercury/platform/shell/resolveDefaultShell.qk
+src/platform/shell/powershellLiteral.ts -> mercury/platform/shell/powershellLiteral.qk
+src/platform/shell/msysArgv.ts -> mercury/platform/shell/msysArgv.qk
+src/platform/shell/shellEngineArm.ts -> not needed: one shell, a bash 5
+src/platform/shell/windowsBatchLine.ts -> mercury/platform/shell/windowsBatchLine.qk
+src/platform/shell/powershellDetection.ts -> mercury/platform/shell/powershellDetection.qk
+src/platform/shell/powershellProvider.ts -> mercury/platform/shell/powershellProvider.qk (the command, its preludes and trailer, the arguments and the environment; the PowerShell tool that runs it is tools/powershell, not on main)
+src/platform/shell/windowsBatchInvocation.ts -> not needed yet: today's road keeps MSYS bash from mangling a .cmd or .bat call; ours runs a Windows command under cmd, which starts one itself (windowsBatchLine.qk holds the line it would build)
+src/platform/shell/outputFilter.ts -> mercury/platform/shell/outputFilter.qk
+src/platform/shell/terminalHandback.ts -> mercury/platform/shell/terminalHandback.qk (screen.reclaim: a killed foreground child returns the terminal to the shell group before rendering resumes)
+src/platform/shell/parentGuard.ts -> not needed: the shell door's warden ends each command's process group once the program is gone, however it ends, which is the job today's --tool-shell-parent guard does
+src/platform/project-local/paths.ts -> mercury/platform/project-local/projectLocalPaths.qk (the project folder made is .quicksilver, the first of the folders ours reads)
+src/platform/async/abortController.ts -> not needed: a Quicksilver job is stopped through its handle or Interrupted, with no AbortController to raise listener limits on
+src/platform/async/combinedAbortSignal.ts -> not needed: no AbortSignal; a call's limit is the door's own timeout and a job's stop is its handle's
+src/platform/async/cadence.ts -> not needed: the screen's frame loop paces its own redraws; there are no setInterval buckets to share
+src/platform/async/concurrency.ts -> not needed: spawn and await run work side by side, as many jobs as the caller starts
+src/platform/async/generators.ts -> not needed: Quicksilver iterators are next/stop functions, with no async generators to drain
+src/platform/async/memoize.ts -> not needed: a memo is door memory, as each module that memoizes keeps it
+src/platform/async/scrollActivity.ts -> not needed: the screen's own loop knows when it scrolls; no timer marks it
+src/platform/async/signal.ts -> not needed: listeners are kept in door memory by the module that tells them (changeDetector's, for one)
+src/platform/async/sleep.ts -> not needed: clock.sleep
+src/platform/async/stream.ts -> not needed: a job's results are awaited, and streamed bytes are read from the shell or network door a piece at a time
+src/platform/async/timers.ts -> not needed: a job waits with clock.sleep; there are no setTimeout handles to unref or clamp
+src/platform/errors/errors.ts -> not needed: a failure is a named record each module declares and a catch takes by name; no Error classes or errno codes
+src/platform/errors/passedOver.ts -> not needed: a catch that takes a failure and goes on says so where it stands
+src/platform/errors/passedOverSink.ts -> not needed: as passedOver
+src/platform/primitives/array.ts -> not needed: the one helper, intersperse, is a loop where it is used
+src/platform/primitives/crypto.ts -> mercury/platform/primitives/uuid.qk (folded: randomUUID)
+src/platform/primitives/entriesOf.ts -> not needed: Object.keys and for-of over a map's entries type their keys already
+src/platform/primitives/isOneOf.ts -> not needed: `x is Label` and list includes
+src/platform/primitives/isRecord.ts -> not needed: a json.Value says its own kind
+src/platform/primitives/lazySchema.ts -> not needed: a top-level const made by a call is built once, when first read
+src/platform/primitives/localIsoDate.ts -> mercury/engine/requestContext.qk (folded: localIsoDate)
+src/platform/primitives/store.ts -> not needed: state lives in door memory or in the screen's own state record
+src/platform/primitives/zodToJsonSchema.ts -> not needed: schemas are JSON text here, written once, never converted from zod
+src/platform/node-runtime/compileCachePath.ts -> mercury/platform/node-runtime/compileCachePath.qk (owned cache directory for pinned Node helpers; on Windows respect the 200 UTF-16-unit path limit)
+src/platform/node-runtime/compileCachePrune.ts -> mercury/platform/node-runtime/compileCachePrune.qk (retire old buckets over 512 MiB or 8192 files under a lock once an hour)
+src/platform/node-runtime/win32Console.ts -> compiler/rt_windows.qk (UTF-8 console input and output in raw mode; both original pages restored on return or by the terminal guardian)
+src/platform/product/bundledAsset.ts -> not needed: an asset is carried in the binary and read with carried(...)
+src/platform/product/legalNotice.ts -> not needed: nothing reads it, today's included
+src/platform/host-os/words.ts -> mercury/platform/host-os/words.qk (the remedy words for the pack of today's second shell are left out: one shell, a bash 5)
+src/platform/files/file.ts -> mercury/platform/files/filesFile.qk (an atomic write publishes without today's lease check: the tools ask crew/leases' leaseGate before they write; readFileSyncCached is fileStateCache's; sleepSyncMs is clock.sleep; getDisplayPath is the screen's FilePathLink.getDisplayPath)
+src/platform/files/path.ts -> mercury/platform/files/filesPath.qk (localPath's Windows device-path form waits for windowsPaths with the Windows bash road)
+src/platform/files/cwd.ts -> mercury/platform/files/filesCwd.qk (a crewmate's own folder is its seat's, seatIn/seatFolder, where today's keeps it per async context)
+src/platform/health/healthFix.ts -> mercury/platform/health/healthFix.qk
+src/platform/processes/spawnPlan.ts -> mercury/platform/processes/spawnPlan.qk (a plan is one command line for the shell door, quoted for sh or cmd.exe; runInherited runs it on this terminal)
+src/platform/settings/applySettingsChange.ts -> mercury/platform/settings/applySettingsChange.qk (ours keeps the permission context in permissionDoor, so it is set there; the caller keeps the engine effort it last applied and takes the effort value it gets back)
+src/platform/settings/mdm/probeMemo.ts -> mercury/platform/settings/mdm/probeMemo.qk (main loads the managed settings first thing; on Windows with the memo saying none, they load in a kept job and a find is told as a policySettings change)
+src/platform/settings/modelFacts.ts -> mercury/platform/settings/validation.qk (folded: the models key's shape is settingsSchema's, its per-id check is modelFactsRefinement)
+src/platform/storage/jsonRead.ts -> not needed: each reader of a settings or config file strips the byte-order mark itself (settings, globalConfig, sourceText, transcriptDecode, loadUserBindings)
+src/platform/shell/powershell/parser.ts -> mercury/platform/shell/powershell/powershellParser.qk (PowerShell's own parser reads the command as today's; the analysis program reaches it through an environment variable and Invoke-Expression rather than -EncodedCommand, since ours starts commands through sh and cmd, whose line is far shorter than an argv; today's byte budget is kept)
+src/platform/shell/powershell/readOnlyValidation.ts -> mercury/platform/shell/powershell/powershellReadOnlyValidation.qk (git and docker read their read-only tables and operand checks from permissions' readOnlyCommandValidation)
+src/platform/shell/powershell/commonParameters.ts -> mercury/platform/shell/powershell/commonParameters.qk
+src/platform/shell/powershell/dangerousCmdlets.ts -> mercury/platform/shell/powershell/dangerousCmdlets.qk
+src/platform/host-os/browser.ts -> mercury/platform/host-os/hostBrowser.qk (named hostBrowser: mercury/browser.qk holds the name browser; a failed open gives false and no words)
+src/platform/host-os/desktop.ts -> mercury/platform/host-os/hostBrowser.qk (folded: desktopOpenPathCommand, desktopOpenUrlCommand)
+src/platform/housekeeping/backgroundHousekeeping.ts -> mercury/platform/housekeeping/backgroundHousekeeping.qk (started with the deferred prefetches; magic docs wait for sessions/auto-docs; mneme maintenance starts with the chat)
+src/platform/settings-faults/allErrors.ts -> mercury/platform/settings-faults/allErrors.qk
+src/platform/settings-faults/faultNotices.ts -> mercury/platform/settings-faults/faultNotices.qk
+src/platform/shell/brushPack.ts -> not needed: one shell, a bash 5
+src/platform/shell/engineSession.ts -> not needed: one shell, a bash 5
+src/platform/files/windowsPaths.ts -> mercury/platform/files/windowsPaths.qk (a MERCURY_GIT_BASH_PATH that names nothing stops the launch from main, with today's words)
+src/platform/substrate/stateLifecycle.ts -> mercury/platform/substrate/stateLifecycle.qk (no compile-cache class: there is no node to cache for)
+src/platform/declarations/asset-modules.d.ts -> not needed: a TypeScript module declaration
+src/platform/declarations/build-globals.d.ts -> not needed: a TypeScript module declaration
+src/platform/declarations/missing-modules.d.ts -> not needed: a TypeScript module declaration
+src/platform/declarations/untyped-deps.d.ts -> not needed: a TypeScript module declaration
+src/platform/native/bindings.d.ts -> mercury/platform/native/nativeLoader.qk (pinned Node-API packs, isolated workers)
+src/platform/native/exports.ts -> mercury/platform/native/nativeLoader.qk (pinned Node-API packs, isolated workers)
+src/platform/native/loader.ts -> mercury/platform/native/nativeLoader.qk (pinned Node-API packs, isolated workers)
+src/platform/native/pack.ts -> mercury/platform/native/nativeLoader.qk (pinned Node-API packs, isolated workers)
+src/platform/native/resolve.ts -> mercury/platform/native/nativeLoader.qk (pinned Node-API packs, isolated workers)
+src/platform/native/open.ts -> mercury/platform/native/nativeLoader.qk (pinned Node-API packs, isolated workers)
+src/platform/native/cpuFloor.ts -> mercury/integrations/voice/transcriberEngine.qk (probe the addon in a separate process)
+src/platform/archive/vendorPack.ts -> not needed: today's packed vendor archive; vendor files are carried in the binary (carried) and laid out where they run
+src/platform/archive/unpackedVendor.ts -> not needed: as vendorPack.ts
+src/platform/environment/bundledMode.ts -> not needed: tells node's bundle from a source checkout
+src/platform/environment/platform.ts -> mercury/platform/environment/platform.qk (WSL read from /proc/version, as today's; the four branches that tell WSL from Linux use it: Grep's 60 s, tool batching's case fold, the alternate data stream ward, the snap PowerShell check)
+src/platform/environment/platform.ts -> not needed: files.system() names the system
+src/platform/node-runtime/nodePolicy.ts -> mercury/platform/node-runtime/nodePolicy.qk (the carried Node pack must pass the same version floor that the health certificate reports)
+src/platform/terminal/ansi.ts -> not needed: escape spellings the screen library writes itself (library/compositor, library/keys)
+src/platform/terminal/csi.ts -> not needed: as ansi.ts
+src/platform/terminal/dec.ts -> not needed: as ansi.ts
+src/platform/terminal/oscCodes.ts -> not needed: as ansi.ts
+src/platform/terminal/teardown.ts -> not needed: compositor.leave and keys.mouseOff give the terminal back, and the language does when a fault ends the program
+src/platform/processes/process.ts -> not needed: node's stream error handlers; a write to a closed output ends the program with its own line
+src/platform/processes/syncExit.ts -> not needed: node's exit hooks; the terminal is given back by the language
+src/platform/processes/exitCliffDrain.ts -> not needed: node's pending writes at exit; door writes are done when the call returns
+src/platform/processes/execFileNoThrow.ts -> not needed: the shell door gives a command's code as data
+src/platform/processes/findExecutable.ts -> mercury/platform/processes/which.qk (folded: whichSync)
+src/platform/files/bufferedWriter.ts -> not needed: node's write batching; a file append is one door call
+src/platform/files/tempFilePath.ts -> mercury/platform/files/filesPath.qk (folded: tmpdir)
+src/platform/observability/stats.tsx -> not needed: the React context that carried the frame-rate store
+src/platform/update-channel/releaseTarget.ts -> mercury/platform/update-channel/releaseTarget.qk (six targets, named as ./build ready names them; x64 is x86-64, each release asset the binary it writes: mercury-<target>)
+src/platform/update-channel/channelCore.ts -> mercury/platform/update-channel/channelCore.qk (the checksum manifest is ./build ready's SHA256SUMS; the payload descriptors of a node bundle are not needed, a release asset being the binary itself)
+src/platform/update-channel/channelTransport.ts -> mercury/platform/update-channel/channelTransport.qk (the packaged repository is the build's git remote; no release channel when the build had none and MERCURY_UPDATE_CHANNEL_REPO names none)
+src/platform/update-channel/ghRelease.ts -> mercury/platform/update-channel/ghRelease.qk
+src/platform/update-channel/installLayout.ts -> mercury/platform/update-channel/installLayout.qk (versions/<version>/quicksilver with its manifest, current.txt and previous.txt, the update lock, the launcher at ~/.local/bin/quicksilver or quicksilver.cmd on Windows; Windows mercury.exe beside the launcher, 15 s native startup trial before selection, retry and restore on promotion or post-switch failure; the PowerShell entry and profile commands are not built yet)
+src/platform/update-channel/updateService.ts -> mercury/platform/update-channel/updateService.qk (status, check, update and rollback, a release archive's Ed25519 signature checked against the compiled-in release key; the daemon moved onto the installed version as today's; there is no compile cache to warm)
+src/platform/update-channel/installerUpgrade.ts -> mercury/platform/update-channel/installerUpgrade.qk (askYesNo; the Homebrew and npm upgrade road is not built yet)
+src/platform/health/sections/crew/scratch.ts -> mercury/platform/health/sections/healthCrew.qk (folded: session scratchpads and state cleanup; scratch leases wait for crew/leases/scratchLeases)
+src/platform/network/signInPage.ts -> mercury/platform/network/signInPage.qk
+src/platform/network/signInPageArt.ts -> mercury/platform/network/signInPageArt.qk (today's styles and marks, byte for byte)
+src/platform/network/userAgent.ts -> mercury/models/roads/requestHeaders.qk (folded: getMercuryUserAgent)
+src/platform/update-channel/installPath.ts -> mercury/platform/update-channel/installPath.qk (zsh, bash and fish start files on macOS and Linux, the user PATH in the registry on Windows through PowerShell with the values in the environment)
+src/platform/substrate/stateLifecycle.ts -> mercury/platform/substrate/stateLifecycle.qk (no compile-cache class: there is no node to cache for; the session-scratchpads class joins when daemon/control/scratchpadRetention's census and files/scratchpad's isSessionScratchpad and forgetSweptScratchpad are in)
+src/platform/processes/peerProcess.ts -> mercury/platform/processes/peerProcess.qk (the process and its start from network.peer and ps or /proc; a command's arguments and home are read in operatorCaller.qk; unread on Windows: waits for network.peer on a pipe) · For a live Mac worker, read the process start time from the kernel and compare the same local time that ps reports. Use ps if the native read fails.
+src/platform/update-channel/artifactSigning.ts -> mercury/platform/update-channel/artifactSigning.qk (a release archive's detached signature; the payload manifest's signing block and the signer belong to a release that carries a manifest, and ours' release is one binary)
+src/platform/update-channel/signingTrust.ts -> mercury/platform/update-channel/signingTrust.qk
+src/platform/network/signInResultSlot.ts -> mercury/platform/network/signInResultSlot.qk (each request is answered on its own connection; a second callback while the code is being exchanged waits for the exchange and reads late, where today's reads in progress)
+src/platform/environment/agyLaunchRoots.ts -> mercury/platform/environment/agyLaunchRoots.qk (the roots are read once, at the first call, where today's reads them in preflight)
+src/platform/substrate/pidLock.ts -> mercury/platform/substrate/pidLock.qk (a lock's holder records only EPERM for a refusal: the files door names no other errno; a holder's start is read with ps where today's reads a Windows process too)
+src/platform/health/sections/crew/appends.ts -> mercury/platform/health/sections/healthCrew.qk (folded)
+src/platform/substrate/bootBeacon.ts -> mercury/platform/substrate/bootBeacon.qk (the enter screen is the boot face the binary draws: an attempt is stamped when it hands over and cleared when the chat opens; the warning names no MERCURY_SPLASH=off, as no splash runs before the binary)
+src/platform/environment/env.ts -> mercury/platform/environment/environmentEnv.qk (globalConfigFileIn and getGlobalMercuryFile folded into platform/config/globalConfig.qk; arch and nodeVersion name node's own process)
+src/platform/substrate/storeRecovery.ts -> mercury/platform/substrate/storeRecovery.qk
+src/platform/substrate/recoveryOrchestrator.ts -> mercury/platform/substrate/recoveryOrchestrator.qk (the run journal stays null as in today's; a screen reads getBootRecovery when it draws, so there are no listeners; the pass runs whole at boot where today's stops waiting after 3 s)
+src/platform/substrate/argvSpellings.ts -> mercury/platform/substrate/argvSpellings.qk (main.qk applies it before anything reads the arguments)
+src/platform/substrate/directSplash.ts -> not needed: no splash process runs before the binary; the enter screen is the boot face the binary draws itself (screen/boot-face/BootSplashScreen.qk)
+src/platform/substrate/splashBeside.ts -> not needed: no splash process plays beside the boot; the binary draws the boot face itself
+src/platform/substrate/launcherFrame.ts -> not needed: no launcher paints a saved frame before the binary starts; the binary is the command
+src/platform/substrate/groupCommit.ts -> not needed: it batches the writes made in one turn of node's event loop; here each write takes its lock, reads, applies and publishes in the call that makes it
+src/platform/substrate/serialGeneration.ts -> not needed: it coalesces async commits on node's event loop; here a commit runs whole in the call that makes it
+src/platform/update-channel/quietUpdateNotice.ts -> mercury/platform/update-channel/quietUpdateNotice.qk (the silent check is held by the channel's own request limits, not a 20 s ceiling of its own; a profile's shared versions folder waits on profiles)
+src/platform/update-channel/nixInstallRoot.ts -> mercury/platform/update-channel/nixInstallRoot.qk (nix-support binding, profile and Nix update ownership)
+src/platform/health/sections/settings/prompt.ts -> mercury/platform/health/sections/healthSettings.qk (folded)
+src/platform/health/sections/crew/crewmates.ts -> mercury/platform/health/sections/healthCrew.qk (folded)
+src/platform/health/sections/crew/daemon.ts -> mercury/platform/health/sections/healthCrew.qk (folded)
+src/platform/secure-storage/index.ts -> mercury/platform/secure-storage/secureStorage.qk (get, set, remove and marked by name: on macOS with a keychain the Anthropic key, the subscription tokens, MCP sign-ins, extension secrets and browser secrets are in the login keychain under today's item names; every other name, and every name elsewhere, is in the secrets door)
+src/platform/secure-storage/types.ts -> not needed: the secrets door's get, set and remove are the store's whole interface
+src/platform/secure-storage/fallbackStorage.ts -> mercury/platform/secure-storage/secureStorage.qk (the keychain first and the secrets door second, a name at a time; a failed keychain write keeps the value in the door)
+src/platform/secure-storage/fileStorage.ts -> not needed: the secrets door keeps each value in a file of its own under its store
+src/platform/secure-storage/plainTextStorage.ts -> not needed: the secrets door's store on macOS and Linux is a folder only its owner may enter (~/.quicksilver/secrets), where today's writes .credentials.json at 0600
+src/platform/secure-storage/sealedFileStorage.ts -> not needed: on Windows the secrets door seals each value to the user itself
+src/platform/secure-storage/sealedRecord.ts -> not needed: on Windows the secrets door seals each value to the user itself
+src/platform/secure-storage/sealedStoreStart.ts -> not needed: on Windows the secrets door seals each value to the user itself
+src/platform/secure-storage/systemProtector.ts -> not needed: on Windows the secrets door seals each value to the user itself
+src/platform/secure-storage/windowsDpapiProtector.ts -> not needed: on Windows the secrets door seals each value to the user (%LOCALAPPDATA%\Quicksilver\Secrets)
+src/platform/secure-storage/macOsKeychainStorage.ts -> mercury/platform/secure-storage/macOsKeychainStorage.qk
+src/platform/secure-storage/keychainPrefetch.ts -> not needed: the first credential read asks the keychain itself and macOsKeychainStorage.qk keeps the item 30 s
+src/platform/secure-storage/otherBuildsRegistry.ts -> not needed: a registration hook that breaks node's import cycle; nothing here asks another build whether it is alive through it
+src/platform/logs/crashReport.ts -> mercury/platform/logs/crashReport.qk (a fault is the crash: its words are the message and its file and line the stack; a surface that stops writes one, the notice at the next chat start and its resume card come with the chat's boot)
+src/platform/observability/invocationTrace.ts -> mercury/platform/observability/invocationTrace.qk (each record is appended in the call that makes it, kept pending when the append fails; a refused or killed call reads ok false with its duration, where today's writes neither duration nor killed for those)
+src/platform/health/sections/crew/boot.ts -> mercury/platform/health/sections/healthCrew.qk (folded)
+src/platform/substrate/identity/operatorKey.ts -> mercury/platform/substrate/identity/operatorKey.qk (the seed comes from secrets.random and the public key from ed25519.public; the file keeps today's v1 JWK fields)
+src/platform/substrate/identity/identity.ts -> mercury/platform/substrate/identity/identity.qk
+src/platform/substrate/identity/principal.ts -> mercury/platform/substrate/identity/identity.qk (folded)
+src/platform/substrate/identity/operatorDisplayName.ts -> mercury/platform/substrate/identity/operatorDisplayName.qk (the account name is read from USER, or USERNAME on Windows, where today's asks the system's user record)
+src/platform/update-channel/installProvenance.ts -> mercury/platform/update-channel/installProvenance.qk (managed, a source checkout of ours and unknown; Homebrew and npm wait on a formula and a package for this product, nix and a run-in-place release archive have no shape of ours)
+src/platform/update-channel/artifactVerify.ts -> mercury/platform/update-channel/artifactVerify.qk (an installed version's manifest keeps its release archive's signature and the binary's digest: a primary ending in the mercury-chunks line also binds the ordered set of regular chunk files in both depths)
+src/platform/update-channel/payloadDigest.ts -> not needed: a release of ours is one binary, its digest the archive's SHA-256
+src/platform/update-channel/provenanceNotice.ts -> mercury/platform/update-channel/provenanceNotice.qk (the once-a-version marker beside current.txt; ours' uninstall has no layout-member list for it to join)
+src/platform/substrate/sourceState.ts -> mercury/platform/substrate/sourceState.qk (a read failure is classified from its error code and words, which the caller hands over)
+src/platform/substrate/splashHandover.ts -> not needed: the splash's receipt (splash-action.json, its truecolor answer and its door) is the splash process's, and no splash runs before the binary; the face doors a sessions board or a sign-in card opens are those screens' own landings (screen/routes/SurfaceRouter.qk)
+src/platform/files/scratchLeases.ts -> mercury/platform/files/scratchLeases.qk
+src/platform/files/hexTokenFile.ts -> not needed: its only readers were bridges to apps that are not part of this port
+src/platform/files/fileEncoding.ts -> mercury/platform/files/filesFile.qk (folded: needsPowerShellBom; a file's encoding is read from its first bytes in syncFileRead.qk)
+src/platform/files/fileReadCache.ts -> mercury/platform/files/fileReadCache.qk (the decoded edit input cache; authorization and write checks still read fresh bytes)
+src/platform/files/readEditContext.ts -> mercury/platform/files/readEditContext.qk (8 KiB overlapping reads through 10 MiB; CRLF and LF, with absolute diff line numbers)
+src/platform/processes/peerDoor.ts -> mercury/daemon/control/controlServer.qk (folded: the door is network.listen on the socket's path and each connection's process is read with network.peer in platform/processes/peerProcess.qk; Windows' pipe door waits on a peer read there)
+src/platform/processes/gracefulShutdown.ts -> not needed: node's process lifecycle (signal handlers, the failsafe timer, the stdout drain); the runtime gives the terminal back however the program ends, session.end hooks run in the runner, and a fault caught where a surface stops writes its crash report there (logs/crashReport.qk); a fault that escapes main is printed by the runtime with its file and line and writes no report
+src/platform/health/healthDiagnostic.ts -> mercury/platform/health/sections/healthSettings.qk (folded: the managed policy's warnings)
+src/platform/health/healthDeployedAssets.ts -> mercury/platform/health/sections/healthIdentity.qk (launcher and selected payload integrity for ./build deploy)
+scripts/ops/deploy-runtime.sh, scripts/ops/deploy-launcher.sh -> mercury/platform/update-channel/sourceDeployment.qk (build deploy, shared staging and rollback)
+src/platform/logs/diagnosticReadOnly.ts -> mercury/platform/logs/diagnosticReadOnly.qk (health begins it; the global config writes nothing while it holds)
+src/platform/network/loopbackReachable.ts -> not needed: its only callers were bridges to apps that are not part of this port
+src/platform/health/readiness.ts -> mercury/platform/health/readiness.qk (NotYet inside: the backends' record waits for models/roads/primaryBackend, the extensions' for extensionReadinessRows; search is built into the binary; the browser has no node gate; the MCP rows read the configured servers and this process's connections; Debug's withholding and the desktop grant words wait on their resolvers)
+src/platform/health/sections/runtime/services.ts -> mercury/platform/health/sections/healthRuntime.qk
+src/platform/logs/errorLogSink.ts -> mercury/platform/logs/errorLogSink.qk (each record is appended in the call that makes it; the cache folder is the system's, named quicksilver where today's is mercury-nodejs)
+src/platform/files/cachePaths.ts -> mercury/platform/files/cachePaths.qk (~/Library/Caches/quicksilver, $XDG_CACHE_HOME or ~/.cache/quicksilver, %LOCALAPPDATA%\quicksilver\Cache)
+src/platform/logs/errorLog.ts -> mercury/platform/logs/errorLog.qk (logError, logMCPError and logMCPDebug write through errorLogSink as they are called; an error is its words; API request capture waits)
+src/platform/substrate/operationJournal.ts -> mercury/platform/substrate/operationJournal.qk (a run of one directory is serialised by its .lock file, as across processes; a step gives its digest, "" for none, and fails JournalStepFailed)
+src/platform/processes/watchRoot.ts -> mercury/platform/processes/watchRoot.qk (a watch is read in a loop on files.changes where today's takes a callback; node's close-on-exit patch is not needed)
+src/platform/host-os/terminal.ts -> mercury/platform/host-os/hostTerminal.qk
+src/platform/observability/frictionStopwatch.ts -> mercury/platform/observability/frictionStopwatch.qk (the caller hands the time over)
+src/platform/observability/activityManager.ts -> not needed: nothing reads the activity states it keeps
+src/platform/network/caCerts.ts -> mercury/platform/network/caCerts.qk (the network door trusts the PEM file NODE_EXTRA_CA_CERTS names beside the system's roots at each connection, secure/sysroots.qk; this reads its outcome for health; node's --use-system-ca has no counterpart: the door reads the system's roots)
+src/platform/network/caCertsConfig.ts -> mercury/platform/network/caCertsConfig.qk (main.qk applies it after the settings environment)
+src/platform/network/proxy.ts -> not needed: the network door reads https_proxy, HTTPS_PROXY, http_proxy, HTTP_PROXY and no_proxy itself with today's rules, CONNECT for https, plain http and websockets (secure/tunnel.qk)
+src/platform/network/pinnedDownload.ts -> mercury/platform/network/pinnedDownload.qk (on network.download: the body goes to <file>.part a piece at a time; progress is that file's size, read by the caller, where today's takes a callback)
+src/platform/health/sections/runtime/host.ts -> mercury/platform/health/sections/healthRuntime.qk (folded: crash reports, color, resources and the box lock; the Node & ripgrep row reads the carried node pack, and the search is the binary's own)
+src/platform/health/sections/runtime/lsp.ts -> mercury/platform/health/sections/healthRuntime.qk (folded: the typescript named is the workspace's own, the bundled one waits with the built-in language servers; no lane for the apps that are not part of this port)
+src/platform/update-channel/updateRemedy.ts -> mercury/platform/update-channel/updateRemedy.qk (the install script, or winget's upgrade; no Homebrew, npm or nix install of ours exists)
+src/platform/update-channel/archiveListing.ts -> not needed: it reads a release tarball's listing before unpacking, and a release of ours is one binary, nothing unpacked
+src/platform/update-channel/unpackedFolder.ts -> not needed: it walks the folder a tarball was unpacked into, and a release of ours is one binary, nothing unpacked
+src/platform/update-channel/blobStore.ts -> mercury/platform/update-channel/blobStore.qk (install payloads of at least 64 KiB share verified read-only bytes by SHA-256; copy if the volume cannot link; prune after the last link leaves)
+src/platform/update-channel/installedCompileCache.ts -> not needed: it warms node's compile cache for an installed bundle, and ours is compiled ahead
+src/platform/update-channel/vendoredRuntime.ts -> mercury/integrations/debugger/optionalAdapters.qk (Node is a pinned tool for JavaScript dependencies, not the application runtime; install --packs selects the archive for the release target)
+src/platform/update-channel/vendoredPython.ts -> mercury/platform/update-channel/vendoredPython.qk (CPython 3.14.10, six platform archives, interpreter and standard library, with component licences)
+src/platform/update-channel/verifyArtifactStandalone.ts -> mercury/platform/update-channel/verifyArtifactStandalone.qk (the launcher mode only, run by the binary itself at an interactive boot under the launcher's own conditions; the standalone --dir and --json report is the health rows)
+src/platform/environment/knownAgentClis.ts -> mercury/platform/environment/knownAgentClis.qk
+src/platform/native/file-index/index.ts -> mercury/platform/native/file-index/fileIndex.qk (loaded whole in the job that lists the files, so no async half-load)
+src/platform/environment/user.ts -> not needed: its one reader of the git email, the composer's example files, is not needed (screen.txt), and its other callers only clear its cache
+src/platform/environment/envProbes.ts -> not needed: its reader, the bug report, takes only env.terminal, which environmentEnv gives; its Docker and musl probes have no reader
+src/platform/host-os/host.ts -> not needed: files.system() is the system the binary was built for, which rememberedPlatform spells in node's words
+src/platform/host-os/publishTemp.ts -> not needed: files.writeNew(path, text, 0o600) makes the owner-only file on every system, on Windows with a DACL that holds the user alone (today's ownerFileCreate)
+src/platform/settings/readOnce.ts -> mercury/platform/settings/readOnce.qk (holds one read of every settings source and of the global compat block for the rest of the process: the cloud verb's own process; a /cloud run inside a chat reads as it goes, because a job has no scope of its own to hold them in, wave3/holes/C8-1.qk)
+src/platform/archive/zip.ts -> mercury/platform/archive/zip.qk
+src/platform/storage/json.ts -> mercury/platform/storage/jsonc.qk (folded: safeParseJSONC and addItemToJSONCArray, which keeps the file's comments and re-indents the touched lines as jsonc-parser's modify does; safeParseJSON and parseJSONL are json.parse at each reader)
+src/platform/host-os/files.ts -> mercury/platform/host-os/hostFiles.qk (userConfigRoot and xdgAndRoamingConfigRoots; the temp names are platform/files/mercuryTempDir's, boundedProjectTempName permissions/rules/filesystem's and mountedVolumeRoots models/hosting/hostBank's; open flags, errno codes and modes are the files door's own, which fails NotFound or Denied and makes owner-only files with writeNew)
+src/platform/native/color-diff/index.ts -> mercury/platform/text/editMatching.qk (folded: fileLanguageKind's prose test is isProseFile, its two readers asking only for prose; the rows ColorDiff draws are screen/structured-diff/structuredDiffFallback.qk's colorDiffRows; its syntax colours wait for a highlighter with today's highlight.js grammars in the library)
+src/platform/processes/sessionJobName.ts -> mercury/platform/processes/sessionJobName.qk
+src/platform/processes/sessionJob.ts -> mercury/platform/processes/sessionJob.qk (sessionMakersAbove takes each home's path as a function, the family being this home alone)
+src/platform/processes/holdSessionJob.ts -> mercury/platform/processes/holdSessionJob.qk (the native pack's job calls are windowsJobs.qk, today's job.rs call for call on the system door; the job is given back by the cleanup registry)
+src/platform/processes/adoptOrphans.ts -> mercury/platform/processes/adoptOrphans.qk (shell.adoptOrphans, then a kept job sweeps each second where today's sweeps a second after SIGCHLD)
+src/platform/host-os/peerMembership.ts -> mercury/platform/host-os/peerMembership.qk
+src/platform/substrate/storeRevision.ts -> mercury/platform/substrate/storeRevision.qk
+src/platform/network/mtls.ts -> mercury/platform/network/mtls.qk (the client certificate is handed to the network door once at boot with network.identity; a key the door refuses is said on standard error)
+src/platform/health/pipePage.ts -> mercury/platform/health/pipePage.qk (the console's page is noted at boot on Windows, from MERCURY_WIN32_CONSOLE_PAGE or chcp, for the PowerShell pipes row; the script policies are read by installLayout.readWindowsScriptPolicies)

@@ -1,0 +1,64 @@
+type Mode = "prompt" | "bash"
+
+sealed type Input = { kind: "operator", mode: Mode, text: string, sentAt?: int }
+
+function prompt(text: string): Input from ChatKeys, runLaunch, sampleListener, reviewLayer {
+  return { kind: "operator", mode: "prompt", text }
+}
+
+function row(text: string, mode: Mode): Input from inputDoor, restartCarry {
+  return { kind: "operator", mode, text }
+}
+
+function submitted(text: string, mode: Mode, sentAt: int): Input from ChatKeys {
+  const input = mode == "bash" ? row(inputModes.getValueFromInput(text), "bash") : prompt(text)
+  return { ...input, sentAt }
+}
+
+function recovered(entry: seatProjections.QueuedFactV1, ids: string[]): Input | null from sends {
+  const id = entry.uuid
+  if (id == null || !ids.includes(id) || entry.isMeta == true) return null
+  if (entry.mode == "prompt") return row(entry.value, "prompt")
+  if (entry.mode == "bash") return row(entry.value, "bash")
+  return null
+}
+
+function cli(text: string): Input from Chat {
+  return prompt(text)
+}
+
+function expanded(input: Input, pasted: Map<int, configSchema.PastedContent>): Input from Chat {
+  return { ...input, text: promptHistory.expandPastedTextRefs(input.text, pasted) }
+}
+
+function phone(row: json.Value): Input from chatActs {
+  return prompt(chatEntries.wordsAloneOf(row))
+}
+
+function feedback(answer: connectorTypes.AskAnswerV1): Input from daemonConnector {
+  return prompt(daemonAsks.feedbackOf(answer))
+}
+
+function gesture(text: string): Input from dispatch, computerPilot, CopyeditPanel, copyeditCommand {
+  return prompt(text)
+}
+
+function goal(words: string): Input from missionCommand {
+  return prompt(`/goal ${words}`)
+}
+
+function confirmed(command: "/compact" | "/handoff"): Input from mercuryModel, handoffCommand {
+  return prompt(command)
+}
+
+function prepared(input: Input, pasted: Map<int, configSchema.PastedContent>): Input from daemonDelivery {
+  return { ...input, text: expanded(input, pasted).text.trim() }
+}
+
+function joined(first: Input, next: Input): Input {
+  return prompt(`${first.text}\n${next.text}`)
+}
+
+function line(input: Input): string {
+  return input.mode == "bash" ? `!${input.text}` : input.text
+}

@@ -1,0 +1,30 @@
+type GeminiWall = { resetsAtMs: int, observedAtMs: int }
+
+let observed: GeminiWall | null = null
+
+door function wallAt(wall: GeminiWall | null) {
+  observed = wall
+}
+
+door function geminiObservedWall(): GeminiWall | null {
+  return observed
+}
+
+function recordGeminiRateHeaders(headers: Map<string, string>, now: int) {
+  const retry = providerUsageShared.stateNumber(headers, "retry-after")
+  if (retry != null && retry > 0.0) {
+    wallAt({ resetsAtMs: now + Math.round(retry * 1000.0), observedAtMs: now })
+  }
+}
+
+function geminiLimitWindow(now: int): laneWindowFact.LaneLimitWindow {
+  const wall = geminiObservedWall()
+  if (wall == null || wall.resetsAtMs <= now) {
+    return { state: "clear" }
+  }
+  return { state: "limited", resetsAtMs: wall.resetsAtMs, observedAtMs: wall.observedAtMs }
+}
+
+function clearGeminiUsageLimit() {
+  wallAt(null)
+}

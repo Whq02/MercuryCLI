@@ -1,0 +1,258 @@
+type Intent = { kind: "update", labels: string[] | null, text: string | null } | { kind: "answer", labels: string[], multi: bool, text: string | null, advance: bool } | { kind: "tabNext" } | { kind: "tabPrevious" } | { kind: "cancel" } | { kind: "discuss" } | { kind: "textFocus", on: bool } | { kind: "editor", text: string }
+
+type Ctx = { images: int[], question: interviewContracts.InterviewQuestion, questions: interviewContracts.InterviewQuestion[], index: int, answers: Map<string, string>, state: questionState.QuestionState, hideSubmitTab: bool, contentHeight: int, contentWidth: int, inTextInput: bool, editor: string, columns: int, rows: int }
+
+type State = { imageIndex?: int, imageError?: string, imageSystem?: string, key: string, footer: bool, other: bool, submitFocused: bool, emptyOtherHint: bool, wasSubmitFocused: bool, single: Select.State, multi: SelectMulti.State, preview: PreviewQuestionView.State }
+
+type Pressed = { state: State, intents: Intent[] }
+
+function hasPreview(q: interviewContracts.InterviewQuestion): bool {
+  return !q.multiSelect && q.options.some(option => (option.preview ?? "") != "")
+}
+
+function optionsOf(ctx: Ctx): optionMap.SelectOption[] {
+  const q = ctx.question
+  let out: optionMap.SelectOption[] = []
+  for (let i = 0; i < q.options.length; i += 1) {
+    const option = q.options[i]
+    out.push({ ...optionMap.textOption(option.label, option.label, option.description), indexLabel: "" })
+  }
+  out.push({ ...optionMap.inputOption(questionState.OTHER_OPTION_VALUE, "Other", q.multiSelect ? "Type something" : "Type something.", ctx.state.textInputValue), indexLabel: "", allowEmptySubmitToCancel: ctx.images.length > 0 })
+  return out
+}
+
+function singleProps(s: State, ctx: Ctx): Select.Props {
+  return { ...Select.props(optionsOf(ctx)), layout: "compact-vertical", isDisabled: s.footer, downFromLast: true, emptyInputSubmits: true, scrollMovesFocus: false }
+}
+
+function multiProps(s: State, ctx: Ctx): SelectMulti.Props {
+  return { ...SelectMulti.props(optionsOf(ctx)), isDisabled: s.footer, submitButtonText: ctx.index == ctx.questions.length - 1 ? "Submit" : "Next", submits: true, cancels: true, scrollMovesFocus: false, downFromLast: true, tabOut: true, emptyInputSubmits: true }
+}
+
+function start(ctx: Ctx): State {
+  const options = optionsOf(ctx)
+  const single = Select.start(options, 5, ctx.state.single, ctx.state.single)
+  const multi = SelectMulti.start(options, 5, ctx.state.multi, null)
+  const focused = ctx.question.multiSelect ? SelectMulti.focusedValue(multi, options) : Select.focusedValue(single, options)
+  return { key: ctx.question.text, footer: false, other: focused == questionState.OTHER_OPTION_VALUE, submitFocused: false, emptyOtherHint: false, wasSubmitFocused: false, single, multi, preview: PreviewQuestionView.start(ctx) }
+}
+
+function inText(s: State, ctx: Ctx): bool {
+  return !hasPreview(ctx.question) && s.other
+}
+
+function tabKey(key: keys.Key): string {
+  if (key.name == "tab") {
+    return key.shift ? "tabPrevious" : "tabNext"
+  }
+  if (key.shift || key.ctrl || key.alt) {
+    return ""
+  }
+  return key.name == "right" ? "tabNext" : key.name == "left" ? "tabPrevious" : ""
+}
+
+function tabbed(s: State, tab: string): Pressed {
+  return { state: s, intents: [tab == "tabNext" ? { kind: "tabNext" } : { kind: "tabPrevious" }] }
+}
+
+function press(s: State, ctx: Ctx, key: keys.Key): Pressed {
+  if (hasPreview(ctx.question)) {
+    const out = PreviewQuestionView.press(s.preview, ctx, key)
+    return { state: { ...s, preview: out.state }, intents: out.intents }
+  }
+  const q = ctx.question
+  const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  const tab = tabKey(key)
+  if (s.footer) {
+    const action = navSemantics.decodeNavKey(key, navSemantics.vertical(false))
+    if (action == "movePrevious") {
+      if (s.wasSubmitFocused) {
+        return { state: { ...s, footer: false, submitFocused: true, wasSubmitFocused: false }, intents: [] }
+      }
+      return { state: { ...s, footer: false }, intents: [{ kind: "textFocus", on: s.other }] }
+    }
+    if (action == "activate") {
+      return { state: s, intents: [{ kind: "discuss" }] }
+    }
+    if (action == "cancel") {
+      return { state: s, intents: [{ kind: "cancel" }] }
+    }
+    return tab != "" && !ctx.inTextInput ? tabbed(s, tab) : { state: s, intents: [] }
+  }
+  if (!q.multiSelect && s.other && key.name == "tab") {
+    return tabbed(s, tab)
+  }
+  if (key.name == "text" && key.ctrl && key.text == "g" && !key.alt) {
+    const other = questionState.OTHER_OPTION_VALUE
+    const onOther = q.multiSelect ? !s.multi.submitFocused && SelectMulti.focusedValue(s.multi, optionsOf(ctx)) == other : Select.focusedValue(s.single, optionsOf(ctx)) == other
+    return { state: s, intents: onOther ? [{ kind: "editor", text: q.multiSelect ? SelectMulti.textOf(s.multi, other) : Select.textOf(s.single, other) }] : [] }
+  }
+  if (!s.other && typed == `${q.options.length + 2}`) {
+    return { state: s, intents: [{ kind: "discuss" }] }
+  }
+  if (tab != "" && !ctx.inTextInput) {
+    return tabbed(s, tab)
+  }
+  return q.multiSelect ? pressMulti(s, ctx, key) : pressSingle(s, ctx, key)
+}
+
+function pressSingle(s: State, ctx: Ctx, key: keys.Key): Pressed {
+  const p = singleProps(s, ctx)
+  const before = Select.focusedValue(s.single, p.options)
+  const out = Select.press(s.single, p, key, ctx.columns)
+  let next = { ...s, single: out.state }
+  let intents: Intent[] = []
+  const after = Select.focusedValue(out.state, p.options)
+  if (after != before && after != "") {
+    const onOther = after == questionState.OTHER_OPTION_VALUE
+    next = { ...next, other: onOther, emptyOtherHint: onOther ? next.emptyOtherHint : false }
+    intents.push({ kind: "textFocus", on: onOther })
+  }
+  if (out.event == "change") {
+    intents.push({ kind: "update", labels: [out.value], text: null })
+    intents.push({ kind: "answer", labels: [out.value], multi: false, text: out.value == questionState.OTHER_OPTION_VALUE ? Select.textOf(out.state, out.value) : null, advance: true })
+  } else if (out.event == "cancel") {
+    intents.push({ kind: "cancel" })
+  } else if (out.event == "downFromLast") {
+    next = { ...next, footer: true, emptyOtherHint: false }
+    intents.push({ kind: "textFocus", on: false })
+  } else if (out.event == "emptyInputSubmit") {
+    next = { ...next, emptyOtherHint: true }
+  } else if (out.event == "typed") {
+    next = { ...next, emptyOtherHint: false, imageError: "" }
+    intents.push({ kind: "update", labels: null, text: Select.textOf(out.state, out.value) })
+  }
+  return { state: next, intents }
+}
+
+function pressMulti(s: State, ctx: Ctx, key: keys.Key): Pressed {
+  const p = multiProps(s, ctx)
+  const before = SelectMulti.focusedValue(s.multi, p.options)
+  const wasSubmit = s.multi.submitFocused
+  const out = SelectMulti.press(s.multi, p, key, ctx.columns)
+  let next = { ...s, multi: out.state }
+  let intents: Intent[] = []
+  const typed = out.typed
+  if (typed != null) {
+    next = { ...next, emptyOtherHint: false, imageError: "" }
+    intents.push({ kind: "update", labels: null, text: typed })
+  }
+  const after = SelectMulti.focusedValue(out.state, p.options)
+  if (after != before && after != "") {
+    const onOther = after == questionState.OTHER_OPTION_VALUE
+    next = { ...next, submitFocused: false, other: onOther, emptyOtherHint: onOther ? next.emptyOtherHint : false }
+    intents.push({ kind: "textFocus", on: onOther })
+  }
+  if (out.state.submitFocused != wasSubmit) {
+    next = { ...next, submitFocused: out.state.submitFocused }
+    if (out.state.submitFocused) {
+      next = { ...next, other: false, emptyOtherHint: false }
+      intents.push({ kind: "textFocus", on: false })
+    }
+  }
+  const selected = out.state.selected
+  if (out.event == "change") {
+    intents.push({ kind: "update", labels: selected, text: null })
+    intents.push({ kind: "answer", labels: selected, multi: true, text: selected.includes(questionState.OTHER_OPTION_VALUE) ? SelectMulti.textOf(out.state, questionState.OTHER_OPTION_VALUE) : null, advance: false })
+  } else if (out.event == "submit" || out.event == "tabNext") {
+    intents.push({ kind: "tabNext" })
+  } else if (out.event == "tabPrevious") {
+    intents.push({ kind: "tabPrevious" })
+  } else if (out.event == "cancel") {
+    intents.push({ kind: "cancel" })
+  } else if (out.event == "downFromLast") {
+    next = { ...next, wasSubmitFocused: next.submitFocused, footer: true, submitFocused: false, emptyOtherHint: false }
+    intents.push({ kind: "textFocus", on: false })
+  } else if (out.event == "emptyInputSubmit") {
+    next = { ...next, emptyOtherHint: true }
+  }
+  return { state: next, intents }
+}
+
+function edited(s: State, ctx: Ctx, content: string): Pressed {
+  if (hasPreview(ctx.question)) {
+    return { state: { ...s, preview: { ...s.preview, notes: SelectInputOption.field(content) } }, intents: [{ kind: "update", labels: null, text: content }] }
+  }
+  const other = questionState.OTHER_OPTION_VALUE
+  if (!ctx.question.multiSelect) {
+    let inputs = s.single.inputs
+    inputs.set(other, SelectInputOption.field(content))
+    return { state: { ...s, single: { ...s.single, inputs }, emptyOtherHint: false }, intents: [{ kind: "update", labels: null, text: content }] }
+  }
+  const out = SelectMulti.updateInputValue(s.multi, other, SelectInputOption.field(content))
+  const next = { ...s, multi: out.state, emptyOtherHint: false }
+  if (out.event != "change") {
+    return { state: next, intents: [{ kind: "update", labels: null, text: content }] }
+  }
+  const selected = out.state.selected
+  return { state: next, intents: [{ kind: "update", labels: null, text: content }, { kind: "update", labels: selected, text: null }, { kind: "answer", labels: selected, multi: true, text: selected.includes(other) ? content : null, advance: false }] }
+}
+
+function helpLine(s: State, ctx: Ctx): string {
+  const multi = ctx.question.multiSelect
+  const enter = s.emptyOtherHint
+    ? (multi ? "Type something first, then Enter to add it" : "Type something first, then Enter to answer with it")
+    : s.submitFocused ? "Enter to continue" : s.other && !s.footer ? (multi ? "Enter to add your text" : "Enter to answer with your text") : "Enter to select"
+  const nav = ctx.questions.length == 1 ? "\u{2191}/\u{2193} to navigate" : "Tab/Arrow keys to navigate"
+  const editorHint = s.other && !s.footer && ctx.editor != "" ? `${itemGap.GAP}ctrl+g to edit in ${ctx.editor}` : ""
+  return `${enter}${itemGap.GAP}${nav}${editorHint}${itemGap.GAP}Esc to cancel`
+}
+
+function title(text: string, width: int): string[] {
+  return wrap.lines(text, max(1, width)).map(row => color.bold(row, useMercuryTokens.theme().text))
+}
+
+function filled(rows: string[], height: int): string[] {
+  let out = rows
+  while (out.length < height) {
+    out.push("")
+  }
+  return out
+}
+
+function discussFooter(number: int, focused: bool, width: int): string[] {
+  const theme = useMercuryTokens.theme()
+  const words = `${number}. ${metaAskUserQuestion.DISCUSS_OPTION_LABEL}`
+  return [Divider.Divider(width, theme.inactive, "\u{2500}", 0, ""), focused ? `${color.paint("\u{276f}", theme.suggestion)} ${color.paint(words, theme.suggestion)}` : `  ${words}`]
+}
+
+function imageRows(s: State, ctx: Ctx): string[] {
+  if (!s.other || s.footer || s.submitFocused) return []
+  const indent = compositor.spaces(`${ctx.question.options.length + 1}`.length + 4)
+  const index = s.imageIndex ?? -1
+  let rows: string[] = []
+  if (ctx.images.length > 0) {
+    let chips: string[] = []
+    for (let i = 0; i < ctx.images.length; i += 1) {
+      chips.push(style.paint(promptHistory.formatImageRef(ctx.images[i]), { ...ThemedText.dim(), inverse: i == index }))
+    }
+    rows.push(indent + chips.join(" "))
+    let hint = "(press ↓ to select images)"
+    if (index >= 0) {
+      const system = s.imageSystem ?? ""
+      let actions: string[] = []
+      if (ctx.images.length > 1) {
+        actions.push(shortcutFormat.getShortcutDisplay("attachments:next", "Attachments", "→", system) + " next")
+        actions.push(shortcutFormat.getShortcutDisplay("attachments:previous", "Attachments", "←", system) + " previous")
+      }
+      actions.push(shortcutFormat.getShortcutDisplay("attachments:remove", "Attachments", "backspace", system) + " remove")
+      actions.push(shortcutFormat.getShortcutDisplay("attachments:exit", "Attachments", "esc", system) + " cancel")
+      hint = actions.join(itemGap.GAP)
+    }
+    rows.push(indent + ThemedText.dimColor(hint))
+  }
+  const error = s.imageError ?? ""
+  if (error != "") rows.push(indent + color.paint(error, useMercuryTokens.tokens().failure))
+  return rows
+}
+
+function QuestionView(s: State, ctx: Ctx): string[] {
+  if (hasPreview(ctx.question)) {
+    return PreviewQuestionView.PreviewQuestionView(s.preview, ctx)
+  }
+  const theme = useMercuryTokens.theme()
+  const width = ctx.columns
+  const listed = ctx.question.multiSelect ? SelectMulti.view(s.multi, multiProps(s, ctx), ctx.columns, width) : Select.view(s.single, singleProps(s, ctx), ctx.columns, width)
+  const content = ["", ...listed, ...imageRows(s, ctx), ...discussFooter(ctx.question.options.length + 2, s.footer, width), "", color.paint(helpLine(s, ctx), theme.inactive)]
+  return [Divider.Divider(width, theme.inactive, "\u{2500}", 0, ""), QuestionNavigationBar.QuestionNavigationBar(ctx.questions, ctx.index, ctx.answers, ctx.hideSubmitTab, width), "", ...title(ctx.question.text, width), ...filled(content, ctx.contentHeight)]
+}

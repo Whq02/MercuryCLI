@@ -1,0 +1,134 @@
+const DAYS = "SunMonTueWedThuFriSat"
+const WEEKDAYS = "Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday"
+const MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec"
+const LONGEST = 2147483648
+
+function parse(text: string | null, nowMs: int): int | null {
+  if (text == null) {
+    return null
+  }
+  if (shaped(text, 0, "___, 00 ___ 0000 00:00:00 GMT")) {
+    return moment(find(DAYS, text.slice(0, 3)), fields(number(text, 12, 4), text.slice(8, 11), number(text, 5, 2), text, 17))
+  }
+  if (shaped(text, 0, "___ ___ _0 00:00:00 0000")) {
+    const day = text.charCodeAt(8) == 32 ? number(text, 9, 1) : number(text, 8, 2)
+    return moment(find(DAYS, text.slice(0, 3)), fields(number(text, 20, 4), text.slice(4, 7), day, text, 11))
+  }
+  const comma = text.indexOf(",")
+  if (comma < 0 || !shaped(text, comma, ", 00-___-00 00:00:00 GMT")) {
+    return null
+  }
+  const weekday = find(DAYS, text.slice(0, 3))
+  const now = dates.civil(nowMs)
+  if (weekday < 0 || text.slice(0, comma) != WEEKDAYS.split(",")[weekday] || now == null) {
+    return null
+  }
+  let c = fields(now.year - now.year % 100 + number(text, comma + 9, 2), text.slice(comma + 5, comma + 8), number(text, comma + 2, 2), text, comma + 12)
+  if (later(c, { ...now, year: now.year + 50 })) {
+    c.year -= 100
+  }
+  return moment(weekday, c)
+}
+
+function format(ms: int): string | null {
+  const c = dates.civil(ms)
+  if (c == null) {
+    return null
+  }
+  const w = dates.weekday(ms) * 3
+  const m = c.month * 3
+  return `${DAYS.slice(w, w + 3)}, ${padded(c.day, 2)} ${MONTHS.slice(m - 3, m)} ${padded(c.year, 4)} ${padded(c.hour, 2)}:${padded(c.minute, 2)}:${padded(c.second, 2)} GMT`
+}
+
+function retryAfter(text: string | null, nowMs: int): int | null {
+  if (text == null) {
+    return null
+  }
+  const seconds = delay(text)
+  if (seconds >= 0) {
+    return seconds * 1000
+  }
+  const at = parse(text, nowMs)
+  if (at == null) {
+    return null
+  }
+  return at > nowMs ? at - nowMs : 0
+}
+
+function delay(text: string): int {
+  if (text.length == 0) {
+    return -1
+  }
+  let seconds = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 48 || c > 57) {
+      return -1
+    }
+    seconds = seconds * 10 + c - 48
+    if (seconds > LONGEST) {
+      seconds = LONGEST
+    }
+  }
+  return seconds
+}
+
+function shaped(text: string, at: int, shape: string): bool {
+  if (text.length != at + shape.length) {
+    return false
+  }
+  for (let i = 0; i < shape.length; i += 1) {
+    const want = shape.charCodeAt(i)
+    const c = text.charCodeAt(at + i)
+    if (want == 48 ? c < 48 || c > 57 : want != 95 && c != want) {
+      return false
+    }
+  }
+  return true
+}
+
+function fields(year: int, month: string, day: int, text: string, at: int): dates.Civil {
+  return { year, month: find(MONTHS, month) + 1, day, hour: number(text, at, 2), minute: number(text, at + 3, 2), second: number(text, at + 6, 2), milli: 0 }
+}
+
+function moment(weekday: int, c: dates.Civil): int | null {
+  const at = dates.instant(c)
+  const midnight = dates.instant({ ...c, hour: 0, minute: 0, second: 0 })
+  if (at == null || midnight == null || dates.weekday(midnight) != weekday) {
+    return null
+  }
+  return at
+}
+
+function later(a: dates.Civil, b: dates.Civil): bool {
+  const x = [a.year, a.month, a.day, a.hour, a.minute, a.second, a.milli]
+  const y = [b.year, b.month, b.day, b.hour, b.minute, b.second, b.milli]
+  for (let i = 0; i < x.length; i += 1) {
+    if (x[i] != y[i]) {
+      return x[i] > y[i]
+    }
+  }
+  return false
+}
+
+function find(table: string, word: string): int {
+  const at = table.indexOf(word)
+  return at % 3 == 0 ? at / 3 : -1
+}
+
+function number(text: string, at: int, count: int): int {
+  let value = 0
+  for (let i = at; i < at + count; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 48 || c > 57) {
+      return -1
+    }
+    value = value * 10 + c - 48
+  }
+  return value
+}
+
+function padded(n: int, width: int): string {
+  const digits = String(n)
+  return "000".slice(0, width - digits.length) + digits
+}

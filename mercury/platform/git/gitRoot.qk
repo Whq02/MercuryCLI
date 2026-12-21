@@ -1,0 +1,58 @@
+type RootMemo = { root: string | null }
+
+cache(50) let roots: Map<string, RootMemo> = new Map()
+
+function style(): paths.Style uses files {
+  return files.system() == "windows" ? "windows" : "posix"
+}
+
+function kindOf(folder: string, name: string): string uses files {
+  try {
+    files.list(paths.join(style(), folder, name))
+    return "folder"
+  } catch (e: NotFound | Denied) {
+    try {
+      files.read(paths.join(style(), folder, name))
+      return "file"
+    } catch (f: NotFound | Denied) {
+      return ""
+    }
+  }
+}
+
+door function remembered(startPath: string): RootMemo | null {
+  return roots.get(startPath)
+}
+
+door function remember(startPath: string, memo: RootMemo) {
+  roots.set(startPath, memo)
+}
+
+function findGitRoot(startPath: string): string | null uses files {
+  const memo = remembered(startPath)
+  if (memo != null) {
+    return memo.root
+  }
+  const root = walk(startPath)
+  remember(startPath, { root })
+  return root
+}
+
+function walk(startPath: string): string | null uses files {
+  let folder = paths.normalize(style(), startPath)
+  while (true) {
+    try {
+      const kind = files.stat(paths.join(style(), folder, ".git")).kind
+      if (kind == "folder" || kind == "file") {
+        return folder
+      }
+    } catch (e: NotFound | Denied) {
+    }
+    const parent = paths.dirname(style(), folder)
+    if (parent == folder || parent == "") {
+      return null
+    }
+    folder = parent
+  }
+  return null
+}

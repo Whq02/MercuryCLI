@@ -1,0 +1,180 @@
+const TYPE = 0x10000020
+const GRAPH = "/System/Library/Frameworks/MetalPerformanceShadersGraph.framework/MetalPerformanceShadersGraph"
+const METAL = "/System/Library/Frameworks/Metal.framework/Metal"
+
+let send = 0
+let register = 0
+let named = 0
+let enter = 0
+let leave = 0
+let deviceFactory = 0
+cache(256) let selectors: Map<string, int> = new Map()
+cache(256) let classes: Map<string, int> = new Map()
+
+door function open() uses shell fails system.Missing {
+  if (deviceFactory != 0) { return }
+  const runtime = system.open("/usr/lib/libobjc.A.dylib")
+  const metal = system.open(METAL)
+  system.open(GRAPH)
+  send = system.find(runtime, "objc_msgSend")
+  register = system.find(runtime, "sel_registerName")
+  named = system.find(runtime, "objc_getClass")
+  enter = system.find(runtime, "objc_autoreleasePoolPush")
+  leave = system.find(runtime, "objc_autoreleasePoolPop")
+  deviceFactory = system.find(metal, "MTLCreateSystemDefaultDevice")
+}
+
+door function pool(): int uses shell {
+  return system.call(enter, ">p", [])
+}
+
+door function close(token: int) uses shell {
+  system.call(leave, "p>v", [token])
+}
+
+door function device(): int uses shell {
+  return system.call(deviceFactory, ">p", [])
+}
+
+door function lookup(fn: int, name: string): int uses shell {
+  const address = system.memory(name.length + 1)
+  system.write(address, name + "\x00")
+  const value = system.call(fn, "p>p", [address])
+  system.release(address)
+  return value
+}
+
+door function cls(name: string): int uses shell {
+  const cached = classes.get(name)
+  if (cached != null) { return cached }
+  const value = lookup(named, name)
+  classes.set(name, value)
+  return value
+}
+
+door function sel(name: string): int uses shell {
+  const cached = selectors.get(name)
+  if (cached != null) { return cached }
+  const value = lookup(register, name)
+  selectors.set(name, value)
+  return value
+}
+
+door function msg(obj: int, name: string, args: int[]): int uses shell {
+  return system.call(send, "pp" + repeat("p", args.length).join("") + ">p", [obj, sel(name), ...args])
+}
+
+door function release(obj: int) uses shell {
+  system.call(send, "pp>v", [obj, sel("release")])
+}
+
+door function array(items: int[]): int uses shell {
+  const buffer = system.memory(8 * items.length)
+  for (let i = 0; i < items.length; i += 1) { system.setWord(buffer + i * 8, 8, items[i]) }
+  const value = msg(cls("NSArray"), "arrayWithObjects:count:", [buffer, items.length])
+  system.release(buffer)
+  return value
+}
+
+door function shape(dimensions: int[]): int uses shell {
+  let numbers: int[] = []
+  const number = cls("NSNumber")
+  for (const dimension of dimensions) { numbers.push(msg(number, "numberWithLongLong:", [dimension])) }
+  return array(numbers)
+}
+
+door function bytes(ptr: int, size: int): int uses shell {
+  return msg(cls("NSData"), "dataWithBytes:length:", [ptr, size])
+}
+
+door function scalar(g: int, value: float): int uses shell {
+  return system.call(send, "ppdp>p", [g, sel("constantWithScalar:dataType:"), TYPE], [value])
+}
+
+door function weight(g: int, ptr: int, dimensions: int[]): int uses shell {
+  let length = 4
+  for (const n of dimensions) { length *= n }
+  return msg(g, "constantWithData:shape:dataType:", [bytes(ptr, length), shape(dimensions), TYPE])
+}
+
+door function times(g: int, a: int, b: int): int uses shell {
+  return msg(g, "matrixMultiplicationWithPrimaryTensor:secondaryTensor:name:", [a, b, 0])
+}
+
+door function add(g: int, a: int, b: int): int uses shell {
+  return msg(g, "additionWithPrimaryTensor:secondaryTensor:name:", [a, b, 0])
+}
+
+door function multiply(g: int, a: int, b: int): int uses shell {
+  return msg(g, "multiplicationWithPrimaryTensor:secondaryTensor:name:", [a, b, 0])
+}
+
+door function reshape(g: int, x: int, dims: int[]): int uses shell {
+  return msg(g, "reshapeTensor:withShape:name:", [x, shape(dims), 0])
+}
+
+door function transpose(g: int, x: int, a: int, b: int): int uses shell {
+  return msg(g, "transposeTensor:dimension:withDimension:name:", [x, a, b, 0])
+}
+
+door function retrieve(data: int, ptr: int) uses shell {
+  system.call(send, "pppp>v", [data, sel("readBytes:strideBytes:"), ptr, 0])
+}
+
+door function read(results: int, tensor: int, ptr: int): bool uses shell {
+  const result = msg(results, "objectForKey:", [tensor])
+  const data = msg(result, "mpsndarray", [])
+  if (data == 0) { return false }
+  retrieve(data, ptr)
+  return true
+}
+
+door function run(g: int, queue: int, input: int, targets: int, ptr: int, dimensions: int[]): int uses shell {
+  let size = 4
+  for (const n of dimensions) { size *= n }
+  const device = msg(cls("MPSGraphDevice"), "deviceWithMTLDevice:", [msg(queue, "device", [])])
+  const instance = msg(cls("MPSGraphTensorData"), "alloc", [])
+  const data = msg(instance, "initWithDevice:data:shape:dataType:", [device, bytes(ptr, size), shape(dimensions), TYPE])
+  if (data == 0) { return 0 }
+  const feeds = msg(cls("NSDictionary"), "dictionaryWithObject:forKey:", [data, input])
+  const results = msg(g, "runWithMTLCommandQueue:feeds:targetTensors:targetOperations:", [queue, feeds, targets, 0])
+  release(data)
+  return results
+}
+
+door function normalize(g: int, x: int, gamma: int, beta: int): int uses shell {
+  const axes = shape([1])
+  const mean = msg(g, "meanOfTensor:axes:name:", [x, axes, 0])
+  const variance = msg(g, "varianceOfTensor:meanTensor:axes:name:", [x, mean, axes, 0])
+  return normalized(g, x, mean, variance, gamma, beta)
+}
+
+door function normalized(g: int, x: int, mean: int, variance: int, gamma: int, beta: int): int uses shell {
+  const op = sel("normalizationWithTensor:meanTensor:varianceTensor:gammaTensor:betaTensor:epsilon:name:")
+  return system.call(send, "pppppppfp>p", [g, op, x, mean, variance, gamma, beta, 0], [0.00001])
+}
+
+door function attention(g: int, q: int, k: int, v: int, scale: float): int uses shell {
+  const op = sel("scaledDotProductAttentionWithQueryTensor:keyTensor:valueTensor:scale:name:")
+  return system.call(send, "pppppfp>p", [g, op, q, k, v, 0], [scale])
+}
+
+door function gelu(g: int, x: int): int uses shell {
+  const square = multiply(g, x, x)
+  const curve = add(g, scalar(g, 1.0), multiply(g, scalar(g, 0.044715), square))
+  const arg = multiply(g, multiply(g, scalar(g, 0.7978845608028654), x), curve)
+  const factor = add(g, scalar(g, 1.0), msg(g, "tanhWithTensor:name:", [arg, 0]))
+  return multiply(g, multiply(g, scalar(g, 0.5), x), factor)
+}
+
+door function command(obj: int, name: string, args: int[]) uses shell {
+  system.call(send, "pp" + repeat("p", args.length).join("") + ">v", [obj, sel(name), ...args])
+}
+
+door function stringValue(value: string): int uses shell {
+  const buffer = system.memory(value.length + 1)
+  system.write(buffer, value + "\x00")
+  const text = msg(cls("NSString"), "stringWithUTF8String:", [buffer])
+  system.release(buffer)
+  return text
+}

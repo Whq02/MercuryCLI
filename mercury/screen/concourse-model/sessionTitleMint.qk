@@ -1,0 +1,210 @@
+const HEAD_BYTES = 49152
+
+const RETRY_MS = 900000
+
+const SWEEP_CAP = 12
+
+const BEAT_MS = 2000
+
+type HeadFacts = { assistantTurns: int, description: string }
+
+function collapsed(text: string): string {
+  let out = ""
+  let gap = false
+  for (const c of text) {
+    if (c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\f" || c == "\v") {
+      gap = true
+      continue
+    }
+    if (gap && out != "") {
+      out += " "
+    }
+    gap = false
+    out += c
+  }
+  return out
+}
+
+function textOf(content: json.Value): string {
+  if (content == null) {
+    return ""
+  }
+  if (content.kind == "string") {
+    return content.string
+  }
+  if (content.kind != "list") {
+    return ""
+  }
+  let texts: string[] = []
+  for (const block of content.list) {
+    const text = wirecore.at(block, "text")
+    if (wirecore.text(block, "type") == "text" && text != null && text.kind == "string") {
+      texts.push(text.string)
+    }
+  }
+  return texts.join(" ")
+}
+
+function transcriptHeadFacts(sessionId: string, workspaceId: string): HeadFacts uses files, shell {
+  const path = workerTranscript.workerTranscriptPath(sessionId, workspaceId)
+  const extent = historyParts.historyHead(path)
+  const size = min(extent.before + extent.end - extent.start, HEAD_BYTES)
+  const head = size == 0 ? "" : historyParts.historyRange(extent, 0, size)
+  let assistantTurns = 0
+  let parts: string[] = []
+  for (const line of head.split("\n")) {
+    if (line.length < 8) {
+      continue
+    }
+    const parsed = json.parse(line) catch {
+      continue
+    }
+    if ((parsed == null || parsed.kind != "map")) {
+      continue
+    }
+    const version = parsed.map.get("schemaVersion")
+    const payload = parsed.map.get("payload")
+    if (version == null || (version.kind != "int" && version.kind != "decimal") || payload == null || payload.kind != "map") {
+      continue
+    }
+    const entry = entryCodec.recordToEntry(parsed.map)
+    const kind = entryCodec.str(entry.get("type") ?? null)
+    if (kind != "user" && kind != "assistant") {
+      continue
+    }
+    const content = wirecore.at(entry.get("message") ?? null, "content")
+    const blocks: json.Value[] = kind == "assistant" && content != null && content.kind == "list" && content.list.length > 0 ? content.list.map(block => ({ kind: "list", list: [block] })) : [content]
+    for (const block of blocks) {
+      const text = textOf(block)
+      if (kind == "assistant") {
+        assistantTurns += 1
+      }
+      if (text.trim().length > 0 && parts.length < 4) {
+        parts.push(collapsed(text).trim().slice(0, 300))
+      }
+      if (assistantTurns >= 2 && parts.length >= 3) {
+        break
+      }
+    }
+    if (assistantTurns >= 2 && parts.length >= 3) {
+      break
+    }
+  }
+  return { assistantTurns, description: parts.join("\n").slice(0, 1000) }
+}
+
+function mintOne(rec: concourseRecord.ConcourseWorkerRecordV1, description: string): bool uses files, shell, screen, network, clock, random, secrets {
+  const title = sessionTitle.generateSessionTitle(description, rec.modelKey)
+  if (title == null) {
+    return false
+  }
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", { kind: "string", string: "sessionControl" })
+  asked.set("action", { kind: "string", string: "set-title" })
+  asked.set("sessionId", { kind: "string", string: rec.sessionId })
+  asked.set("by", { kind: "string", string: "title-mint" })
+  asked.set("title", { kind: "string", string: title })
+  asked.set("titleSource", { kind: "string", string: "minted" })
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 10000 })
+  return reply.ok && protocol.text(reply.fields, "outcome") == "applied"
+}
+
+function focusedTurnActive(): bool {
+  const id = focusedConnector.focusedSessionId()
+  return id != "" && daemonConnector.turnActive(id)
+}
+
+let attempted: Map<string, int> = new Map()
+
+door function lastAttempt(sessionId: string): int | null {
+  return attempted.get(sessionId) ?? null
+}
+
+door function noteAttempt(sessionId: string, at: int) {
+  attempted.set(sessionId, at)
+}
+
+door function forgetAttempts(kept: string[]) {
+  if (attempted.size > SWEEP_CAP * 4) {
+    for (const id of [...attempted.keys()]) {
+      if (!kept.includes(id)) {
+        attempted.delete(id)
+      }
+    }
+  }
+}
+
+function sweep(): int uses files, shell, screen, network, clock, random, secrets {
+  let nextRetryAt = 0
+  let recs: concourseRecord.ConcourseWorkerRecordV1[] = []
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.endedAt == null && recs.length < SWEEP_CAP) {
+      recs.push(rec)
+    }
+  }
+  for (const rec of recs) {
+    if (!chat.alive()) {
+      break
+    }
+    if (!sessionNaming.shouldMintTitle(rec.title, rec.titleMintedAt, rec.endedAt, 1073741824) || agyModel.isAgyModel(rec.modelKey)) {
+      continue
+    }
+    const last = lastAttempt(rec.sessionId)
+    if (last != null && clock.now() - last < RETRY_MS) {
+      nextRetryAt = nextRetryAt == 0 ? last + RETRY_MS : min(nextRetryAt, last + RETRY_MS)
+      continue
+    }
+    const facts = transcriptHeadFacts(rec.sessionId, rec.workspaceId)
+    if (!sessionNaming.shouldMintTitle(rec.title, rec.titleMintedAt, rec.endedAt, facts.assistantTurns) || facts.description.trim().length == 0) {
+      continue
+    }
+    const seat = engineModel.getEngineModel()
+    const local = localCatalogue.isLocalModelId(seat) && utilityModel.utilityCallFor(seat, false).model == seat
+    if (local && focusedTurnActive()) {
+      continue
+    }
+    const attemptedAt = clock.now()
+    noteAttempt(rec.sessionId, attemptedAt)
+    if (!mintOne(rec, facts.description)) {
+      nextRetryAt = nextRetryAt == 0 ? attemptedAt + RETRY_MS : min(nextRetryAt, attemptedAt + RETRY_MS)
+    }
+  }
+  forgetAttempts(recs.map(r => r.sessionId))
+  return nextRetryAt
+}
+
+function watching(): int uses files, shell, screen, network, clock, random, secrets {
+  let stamp = ""
+  let retryAt = 0
+  while (chat.alive() && concourseStore.daemonHome() == null) {
+    clock.sleep(BEAT_MS)
+  }
+  const watcher = catch files.watch(concourseStore.daemonHome() ?? "", false)
+  let live = watcher.ok
+  while (chat.alive()) {
+    const seen = concourseStore.workersStamp()
+    if (seen != stamp || (retryAt > 0 && clock.now() >= retryAt)) {
+      stamp = seen
+      retryAt = sweep()
+    }
+    if (watcher.ok && live) {
+      const moved = catch files.changes(watcher.value, BEAT_MS)
+      live = moved.ok
+    } else {
+      clock.sleep(BEAT_MS)
+    }
+  }
+  if (watcher.ok) {
+    files.unwatch(watcher.value) catch {}
+  }
+  return 0
+}
+
+let minting = -1
+
+door function startSessionTitleMintWatch(): int uses files, shell, screen, network, clock, random, secrets {
+  if (minting < 0 || jobs.ended(minting)) {
+    minting = jobs.kept(spawn watching())
+  }
+  return minting
+}

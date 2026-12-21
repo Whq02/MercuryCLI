@@ -1,0 +1,74 @@
+const CAPABILITY_KINDS: CapabilityKind[] = ["steer-current", "hold-next", "start-turn", "cancel-turn", "attach-file", "attach-image", "attach-selection", "resume-session", "set-title", "structured-activity", "usage-totals", "artifact-replies", "harness-profile"]
+
+type CapabilityState = "supported" | "unsupported" | "unknown"
+
+type CapabilityKind = "steer-current" | "hold-next" | "start-turn" | "cancel-turn" | "attach-file" | "attach-image" | "attach-selection" | "resume-session" | "set-title" | "structured-activity" | "usage-totals" | "artifact-replies" | "harness-profile"
+
+type CapabilityFact = { kind: CapabilityKind, state: CapabilityState, source: string, observedAt: int }
+
+type CapabilitySetV1 = { v: int, seatId: string, adapterKind: string, revision: string, facts: Map<string, CapabilityFact>, observedAt: int, invalidatedAt?: int, invalidatedReason?: string }
+
+type Declared = { state: CapabilityState, source: string }
+
+type CapabilityAuthorization = { ok: bool, reason: string, fact: CapabilityFact, revision: string }
+
+let sets: Map<string, CapabilitySetV1> = new Map()
+
+door function kept(set: CapabilitySetV1) {
+  sets.set(set.seatId, set)
+}
+
+door function capabilitiesOf(seatId: string): CapabilitySetV1 | null {
+  return sets.get(seatId)
+}
+
+door function invalidated(seatId: string, reason: string, now: int) {
+  const set = sets.get(seatId)
+  if (set != null) {
+    sets.set(seatId, { ...set, invalidatedAt: now, invalidatedReason: reason })
+  }
+}
+
+door function forgetCapabilities(seatId: string) {
+  sets.delete(seatId)
+}
+
+function recordCapabilities(seatId: string, adapterKind: string, revision: string, declared: Map<string, Declared>): CapabilitySetV1 uses clock {
+  const now = clock.now()
+  let facts: Map<string, CapabilityFact> = new Map()
+  for (const kind of CAPABILITY_KINDS) {
+    const d = declared.get(kind)
+    facts.set(kind, { kind, state: d == null ? "unknown" : d.state, source: d == null ? "absent-from-handshake" : d.source, observedAt: now })
+  }
+  facts.set("harness-profile", { kind: "harness-profile", state: "unsupported", source: "external-seat-no-harness-application", observedAt: now })
+  const set: CapabilitySetV1 = { v: 1, seatId, adapterKind, revision, facts, observedAt: now }
+  kept(set)
+  return set
+}
+
+function invalidateCapabilities(seatId: string, reason: string) uses clock {
+  invalidated(seatId, reason, clock.now())
+}
+
+function capabilityStateOf(seatId: string, kind: CapabilityKind): CapabilityFact uses clock {
+  const set = capabilitiesOf(seatId)
+  if (set == null || set.invalidatedAt != null) {
+    return { kind, state: "unknown", source: set != null && set.invalidatedAt != null ? `invalidated:${set.invalidatedReason ?? ""}` : "never-observed", observedAt: clock.now() }
+  }
+  return set.facts.get(kind) ?? { kind, state: "unknown", source: "never-observed", observedAt: clock.now() }
+}
+
+function authorizeCapability(seatId: string, kind: CapabilityKind): CapabilityAuthorization uses clock {
+  const set = capabilitiesOf(seatId)
+  const fact = capabilityStateOf(seatId, kind)
+  if (set == null) {
+    return { ok: false, reason: `no capability observations for seat '${seatId}'`, fact, revision: "" }
+  }
+  if (set.invalidatedAt != null) {
+    return { ok: false, reason: `observations expired (${set.invalidatedReason ?? ""}) \u{2014} renegotiate first`, fact, revision: "" }
+  }
+  if (fact.state == "supported") {
+    return { ok: true, reason: "", fact, revision: set.revision }
+  }
+  return { ok: false, reason: fact.state == "unsupported" ? `'${kind}' is unsupported by ${set.adapterKind} (${fact.source})` : `'${kind}' is unknown for ${set.adapterKind} \u{2014} absence never means probably-works`, fact, revision: "" }
+}

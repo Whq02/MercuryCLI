@@ -1,0 +1,21 @@
+type Price = { costInPerMtok: float, costOutPerMtok: float, cachedInPerMtok?: float, cacheWritePerMtok?: float }
+
+type Tier = { aboveInputTokens: int, costInPerMtok: float, costOutPerMtok: float, cachedInPerMtok?: float, cacheWritePerMtok?: float }
+
+function qwenRegionalPrice(model: string, promptTokens: int | null, region: string | null): Price | null {
+  return qwenRegionPins.qwenRegionalPrice(model, promptTokens, region)
+}
+
+function qwenResolvedPricing(model: string, promptTokens: int | null, region: string | null): modelCost.ResolvedModelPricing | null {
+  const price = qwenRegionalPrice(model, promptTokens, region)
+  if (price == null) {
+    return null
+  }
+  const read = price.cachedInPerMtok == null
+  const write = price.cacheWritePerMtok == null
+  const costs: modelCost.ModelCosts = { inputTokens: price.costInPerMtok, outputTokens: price.costOutPerMtok, promptCacheReadTokens: price.cachedInPerMtok ?? 0.0, promptCacheWriteTokens: price.cacheWritePerMtok ?? 0.0, webSearchRequests: 0.0 }
+  if (read || write) {
+    return { costs, basis: "unpriced", missingCache: { read, write } }
+  }
+  return { costs, basis: "recorded" }
+}

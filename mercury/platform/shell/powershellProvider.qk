@@ -1,0 +1,87 @@
+const PLAIN_RENDER_PRELUDE = "if ($null -ne (Get-Variable -Name PSStyle -ErrorAction SilentlyContinue)) { $PSStyle.OutputRendering = 'PlainText' }\n"
+
+const UTF8_OUTPUT_PRELUDE = "try { $PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'; $PSDefaultParameterValues['Set-Content:Encoding'] = 'utf8'; $PSDefaultParameterValues['Add-Content:Encoding'] = 'utf8'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch {}\n"
+
+const CLEAR_LOCATION_HISTORY_PRELUDE = "try { & { for ($i = 0; $i -lt 25; $i++) { Set-Location -LiteralPath . } } } catch {}\n"
+
+const LOCATION_WORD = regex.compile("(?:^|[^\\w-])(?:cd|chdir|sl|set-location|push-location|pushd|pop-location|popd)(?![\\w-])", "i")
+
+const HIDING_WORD = regex.compile("(?:^|[^\\w-])(?:invoke-expression|iex|invoke-command|icm|scriptblock|executioncontext)(?![\\w-])", "i")
+
+const ENCODED_COMMAND = regex.compile("(?:^|[^\\w-])-(?:ec|enc(?:o(?:d(?:e(?:d(?:c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?)?)?)?)?)?)(?![\\w-])", "i")
+
+const CALL_OPERATOR = regex.compile("(?<![>&])&(?!&)[ \\t]*[$'\"({]|(?:^|[\\r\\n;|({=]|&&|\\|\\|)[ \\t]*&(?!&)[ \\t]*\\S", "")
+
+const DOT_SOURCE = regex.compile("(?:^|[\\r\\n;|({=&])[ \\t]*\\.[ \\t]+\\S", "")
+
+const SCRIPT_INVOCATION = regex.compile("(?:^|[\\r\\n;|({=&])[ \\t]*[^\\s;|({=&]+\\.ps1(?![\\w-])", "i")
+
+type BuiltPowerShell = { commandString: string, cwdFilePath: string }
+
+function buildPowerShellArgs(command: string): string[] {
+  return ["-NoProfile", "-NonInteractive", "-Command", command]
+}
+
+function matchesLocationOrHiding(text: string): bool {
+  return regex.test(LOCATION_WORD, text) || regex.test(HIDING_WORD, text) || regex.test(ENCODED_COMMAND, text) || regex.test(CALL_OPERATOR, text) || regex.test(DOT_SOURCE, text) || regex.test(SCRIPT_INVOCATION, text)
+}
+
+function withoutBackticks(text: string): string {
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    if (text[i] == "`") {
+      i += 1
+      if (text.startsWith("\r\n", i)) {
+        i += 2
+      } else if (text.at(i) == "\n") {
+        i += 1
+      }
+      continue
+    }
+    out += text[i]
+    i += 1
+  }
+  return out
+}
+
+function needsLocationHistoryClear(command: string): bool {
+  if (command.includes("\x00")) {
+    return true
+  }
+  const normalized = command.split("\u{2013}").join("-").split("\u{2014}").join("-").split("\u{2015}").join("-")
+  if (matchesLocationOrHiding(normalized)) {
+    return true
+  }
+  return normalized.includes("`") && matchesLocationOrHiding(withoutBackticks(normalized))
+}
+
+function cwdFileName(id: string): string {
+  return `mercury-cwd-${id}`
+}
+
+function buildTrailer(cwdFileInShell: string): string {
+  const literal = cwdFileInShell.split("'").join("''")
+  return ["", "; $mc = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } elseif ($?) { 0 } else { 1 }", `; [IO.File]::WriteAllText('${literal}', (Get-Location).Path, [Text.UTF8Encoding]::new($false))`, "; $host.SetShouldExit($mc)"].join("\n")
+}
+
+function buildExecCommand(command: string, id: string): BuiltPowerShell uses files, shell {
+  const cwdFilePath = `${filesPath.tmpdir().split("\\").join("/")}/${cwdFileName(id)}`
+  const clearPrelude = needsLocationHistoryClear(command) ? CLEAR_LOCATION_HISTORY_PRELUDE : ""
+  return { commandString: `${PLAIN_RENDER_PRELUDE}${UTF8_OUTPUT_PRELUDE}${clearPrelude}${command}${buildTrailer(cwdFilePath)}`, cwdFilePath }
+}
+
+function environmentOverrides(): Map<string, string> uses files, shell {
+  let overrides: Map<string, string> = new Map()
+  if (files.system() == "windows") {
+    overrides.set("MSYS2_ARG_CONV_EXCL", "*")
+    overrides.set("MSYS_NO_PATHCONV", "1")
+    if (powershellDetection.getPowerShellEdition() == "desktop") {
+      const env = hostEnv.hostEnv()
+      const programFiles = env.get("ProgramFiles") ?? "C:\\Program Files"
+      const systemRoot = env.get("SystemRoot") ?? "C:\\Windows"
+      overrides.set("PSModulePath", `${programFiles}\\WindowsPowerShell\\Modules;${systemRoot}\\system32\\WindowsPowerShell\\v1.0\\Modules`)
+    }
+  }
+  return overrides
+}

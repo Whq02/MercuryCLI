@@ -1,0 +1,74 @@
+const SIGNAL_NAP_MS = 100
+const SIGNAL_REST_MS = 1000
+
+let signalCode = 0
+let resting = false
+let restTicket = 0
+
+door function restsNow(on: bool) {
+  resting = on
+  if (!on && restTicket != 0) {
+    jobs.wake(restTicket)
+    restTicket = 0
+  }
+}
+
+door function napTicket(): int {
+  if (!resting) {
+    return 0
+  }
+  restTicket = jobs.signal()
+  return restTicket
+}
+
+door function signalled(): int {
+  return signalCode
+}
+
+door function noteSignal(code: int) {
+  if (signalCode == 0) {
+    signalCode = code
+  }
+}
+
+function codeOf(signal: string): int {
+  if (signal == "INT") {
+    return 130
+  }
+  if (signal == "BREAK") {
+    return 149
+  }
+  if (signal == "HUP") {
+    return 129
+  }
+  return 143
+}
+
+function watchSignals(): int uses files, shell, clock, random {
+  while (signalled() == 0) {
+    const asked = shell.asked()
+    if (asked != null) {
+      const code = codeOf(asked)
+      noteSignal(code)
+      if (code != 130 && watchBuildBehind.concourseWorker()) interruptArm.haltHostedCrew()
+      runnerPorts.interrupt(code == 143 ? hostCut.hostCutWords(flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1") : null)
+      return 0
+    }
+    const ticket = napTicket()
+    if (ticket != 0) {
+      clock.wait(ticket, SIGNAL_REST_MS)
+    } else {
+      pace.beat(SIGNAL_NAP_MS, "a signal comes with no wake of its own")
+    }
+  }
+  return 0
+}
+
+door function ownSignals() uses files, shell, clock, random {
+  const first = shell.asked()
+  if (first != null) {
+    noteSignal(codeOf(first))
+    return
+  }
+  jobs.kept(spawn watchSignals())
+}

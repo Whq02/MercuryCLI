@@ -1,0 +1,39 @@
+type ImageLimitFamily = "anthropic" | "openai" | "gemini" | "generic"
+
+type ManyImages = { threshold: int, maxSidePx: int, fromFirstSend: bool }
+
+type Patches = { patchPx: int, count: int }
+
+type NativeLongEdge = { standard: int, highResolution: int }
+
+type NativePatches = { patchPx: int, standard: int, highResolution: int }
+
+type ImageLimits = { family: ImageLimitFamily, doc: string, maxSidePx: int | null, manyImages: ManyImages | null, maxBase64Bytes: int | null, maxPatchesPerImage: Patches | null, nativeLongEdgePx: NativeLongEdge, nativePatches: NativePatches | null, toolResultRejectsAboveNative: bool, maxImagesPerRequest: int, maxRequestBytes: int }
+
+const ANTHROPIC_IMAGE_LIMITS: ImageLimits = { family: "anthropic", doc: "https://platform.claude.com/docs/en/build-with-claude/vision", maxSidePx: 8000, manyImages: { threshold: 20, maxSidePx: 3000, fromFirstSend: true }, maxBase64Bytes: 10485760, maxPatchesPerImage: null, nativeLongEdgePx: { standard: 1568, highResolution: 2576 }, nativePatches: { patchPx: 28, standard: 1568, highResolution: 4784 }, toolResultRejectsAboveNative: true, maxImagesPerRequest: 600, maxRequestBytes: 134217728 }
+
+const OPENAI_IMAGE_LIMITS: ImageLimits = { family: "openai", doc: "https://developers.openai.com/api/docs/guides/images-vision", maxSidePx: null, manyImages: null, maxBase64Bytes: null, maxPatchesPerImage: { patchPx: 32, count: 30000 }, nativeLongEdgePx: { standard: 2048, highResolution: 2048 }, nativePatches: null, toolResultRejectsAboveNative: false, maxImagesPerRequest: 1500, maxRequestBytes: 536870912 }
+
+const GEMINI_IMAGE_LIMITS: ImageLimits = { family: "gemini", doc: "https://ai.google.dev/gemini-api/docs/image-understanding", maxSidePx: null, manyImages: null, maxBase64Bytes: 20971520, maxPatchesPerImage: null, nativeLongEdgePx: { standard: 768, highResolution: 768 }, nativePatches: null, toolResultRejectsAboveNative: false, maxImagesPerRequest: 3600, maxRequestBytes: 20971520 }
+
+const GENERIC_IMAGE_LIMITS: ImageLimits = { family: "generic", doc: "https://platform.claude.com/docs/en/build-with-claude/vision", maxSidePx: 8000, manyImages: { threshold: 20, maxSidePx: 2000, fromFirstSend: false }, maxBase64Bytes: 5242880, maxPatchesPerImage: null, nativeLongEdgePx: { standard: 1568, highResolution: 1568 }, nativePatches: null, toolResultRejectsAboveNative: true, maxImagesPerRequest: 100, maxRequestBytes: 33554432 }
+
+const PDF_TARGET_RAW_SIZE = 20971520
+
+const API_PDF_MAX_PAGES = 100
+
+const PDF_MAX_EXTRACT_SIZE = 104857600
+
+const PDF_AT_MENTION_INLINE_THRESHOLD = 10
+
+function imageLimitsByFamily(family: ImageLimitFamily): ImageLimits {
+  switch (family) {
+    case "anthropic":
+      return ANTHROPIC_IMAGE_LIMITS
+    case "openai":
+      return OPENAI_IMAGE_LIMITS
+    case "gemini":
+      return GEMINI_IMAGE_LIMITS
+  }
+  return GENERIC_IMAGE_LIMITS
+}

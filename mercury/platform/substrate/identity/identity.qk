@@ -1,0 +1,11 @@
+type Principal = { id: string, kind: "operator" | "guest" | "agent", name?: string }
+
+function operatorPrincipal(): Principal uses files, shell, clock, random, screen, secrets fails operatorKey.OperatorKeyRefused {
+  const user = shell.env("USER") ?? ""
+  const windowsUser = shell.env("USERNAME") ?? ""
+  return { id: operatorKey.operatorKeyId(), kind: "operator", name: user != "" ? user : windowsUser != "" ? windowsUser : "operator" }
+}
+
+function assistantPrincipal(): Principal {
+  return { id: "agent-mercury", kind: "agent", name: "Mercury" }
+}

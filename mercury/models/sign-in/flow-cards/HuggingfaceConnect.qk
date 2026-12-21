@@ -1,0 +1,375 @@
+const STEP = "huggingface-login"
+const CHOICE_TITLE = "Connect Hugging Face"
+const CHOICE_INTRO = "Sign-in grants Inference Providers and Inference Endpoints management."
+const DEVICE_ROW = "Sign in with Hugging Face \u{2014} device code in your browser"
+const DEVICE_ROW_COMPACT = `Sign in${itemGap.GAP}Inference Providers + Endpoints management`
+const TOKEN_ROW = "Paste a token (Inference Providers permission; stored locally, mode 600)"
+const CANCELLED = "Hugging Face sign-in cancelled \u{2014} nothing stored."
+const TOKEN_TITLE = "Hugging Face token"
+const TOKEN_WORDS = "Paste a Hugging Face token with the Inference Providers permission. Stored auth-scoped (mode 600), never logged; an HF_TOKEN env var always wins over the store."
+const CHECKING = "Checking the token with the Hub and fetching the live catalogue\u{2026}"
+const DEVICE_HINT = `c copies the URL${itemGap.GAP}ESC cancels.`
+const TOKEN_COLUMNS = 48
+const SERVE_NAP_MS = 50
+const CLOSED_NAP_MS = 250
+
+type Card = {
+  leg: "choice" | "device" | "token",
+  choice: Select.State,
+  compact: bool,
+  token: string,
+  submitted: string,
+  storing: bool,
+  page: "" | "asked" | "opened",
+  launched: bool,
+  phase: string,
+  code: string,
+  address: string,
+  expiresAt: int,
+  polls: int,
+  note: string,
+  copy: string,
+  said: signInCopy.SignInCopySaid,
+  saidAt: int,
+  cancelled: bool,
+  settled: bool,
+  ok: bool,
+  receipt: string
+}
+
+type Outcome = { ok: bool, receipt: string }
+
+let card: Card = fresh(false)
+
+function options(compact: bool): optionMap.SelectOption[] {
+  return [optionMap.textOption("device", compact ? DEVICE_ROW_COMPACT : DEVICE_ROW, ""), optionMap.textOption("token", TOKEN_ROW, "")]
+}
+
+function fresh(compact: bool): Card {
+  return { leg: "choice", choice: Select.start(options(compact), 5, null, null), compact, token: "", submitted: "", storing: false, page: "", launched: false, phase: "starting", code: "", address: "", expiresAt: 0, polls: 0, note: "", copy: "", said: { copied: false, copyNote: null }, saidAt: 0, cancelled: false, settled: false, ok: false, receipt: "" }
+}
+
+door function shot(): Card {
+  return card
+}
+
+door function settle(receipt: string, ok: bool) {
+  if (!card.settled) {
+    card = { ...card, settled: true, ok, receipt }
+  }
+}
+
+door function cancel() {
+  card.cancelled = true
+}
+
+door function sized(compact: bool) {
+  card.compact = compact
+}
+
+door function launch() uses files, screen, shell, network, clock, random, secrets {
+  card = fresh(card.compact)
+  jobs.kept(spawn serve())
+}
+
+door function launched() {
+  card.launched = true
+}
+
+door function paged(opened: bool) {
+  card.page = opened ? "opened" : "asked"
+}
+
+door function asking(): string {
+  card.page = card.page == "" ? "asked" : card.page
+  const submitted = card.submitted
+  card.submitted = ""
+  if (submitted != "") {
+    card.storing = true
+  }
+  return submitted
+}
+
+door function stored(note: string) {
+  card = { ...card, storing: false, note }
+}
+
+door function noted(note: string) {
+  card.note = note
+}
+
+door function copying(): string {
+  const text = card.copy
+  card.copy = ""
+  return text
+}
+
+door function copiedNow(said: signInCopy.SignInCopySaid, now: int) {
+  card = { ...card, said, saidAt: now }
+}
+
+door function waitedNow(phase: string, code: string, address: string, expiresAt: int, note: string, polls: int) {
+  card = { ...card, phase, code, address, expiresAt, note, polls }
+}
+
+door function pressed(key: keys.Key, columns: int) {
+  if (card.settled) {
+    return
+  }
+  if (card.leg == "choice") {
+    const out = Select.press(card.choice, Select.props(options(card.compact)), key, columns)
+    card.choice = out.state
+    if (out.event == "cancel") {
+      card = { ...card, settled: true, ok: false, receipt: CANCELLED }
+    } else if (out.event == "change") {
+      card.leg = out.value == "token" ? "token" : "device"
+    }
+    return
+  }
+  if (key.name == "escape") {
+    if (card.leg == "token") {
+      card = { ...card, leg: "choice", choice: Select.start(options(card.compact), 5, null, null) }
+      return
+    }
+    card = { ...card, cancelled: true, settled: true, ok: false, receipt: huggingfaceLogin.HUGGINGFACE_CONNECT_STOPPED_RECEIPT }
+    return
+  }
+  if (card.leg == "device") {
+    if (key.name == "text" && key.text == "c" && !key.ctrl && !key.alt && card.phase == "waiting" && card.address != "") {
+      card.copy = card.address
+    }
+    return
+  }
+  if (key.name == "enter") {
+    if (!card.storing && card.token.trim() != "") {
+      card.submitted = card.token
+    }
+    return
+  }
+  if (key.name == "backspace" || key.name == "delete") {
+    card.token = card.token.slice(0, grapheme.previous(card.token, card.token.length))
+    return
+  }
+  const typed = (key.name == "text" && !key.ctrl && !key.alt) || key.name == "paste" ? key.text.split("\n")[0] : ""
+  card.token += typed
+}
+
+function board(): huggingfaceLogin.DeviceBoard {
+  return {
+    show: _lines => {},
+    waited: (phase, code, url, expiresAt, note, polls) => waitedNow(phase, code, url, expiresAt, note, polls),
+    offer: _url => {},
+    visit: (_url, _code) => {},
+    closed: ms => closedWithin(ms),
+    late: () => shot().cancelled,
+    landed: (receipt, ok) => landedHere(receipt, ok)
+  }
+}
+
+function landedHere(receipt: string, ok: bool): int uses screen, clock, files, shell {
+  settle(receipt, ok)
+  chat.repaint(clock.now())
+  return ok ? 0 : 1
+}
+
+function closedWithin(ms: int): bool uses files, shell, screen, clock {
+  let left = ms
+  while (left > 0) {
+    if (shot().cancelled) {
+      return true
+    }
+    copyAsked()
+    clock.sleep(min(CLOSED_NAP_MS, left))
+    left -= CLOSED_NAP_MS
+  }
+  return shot().cancelled
+}
+
+function copyAsked() uses files, shell, screen, clock {
+  const text = copying()
+  if (text == "") {
+    return
+  }
+  if (shot().said.copyNote != null && lentTerminal.showSignInAddressLine(text)) {
+    return
+  }
+  copiedNow(signInCopy.signInCopySaid(signInCopy.copyForSignIn(text), "URL"), clock.now())
+  chat.repaint(clock.now())
+}
+
+function storeToken(token: string) uses files, shell, network, secrets, clock, random, screen {
+  const guard = keyPasteGuards.keyPasteGuardNote(token, "a Hugging Face token (hf_\u{2026})", "a token")
+  if (guard != null) {
+    stored(guard)
+    return
+  }
+  chat.repaint(clock.now())
+  const outcome = huggingfaceLogin.storeHuggingfaceTokenLogin(token.trim())
+  if (!outcome.stored) {
+    stored(outcome.receipt)
+    chat.repaint(clock.now())
+    return
+  }
+  settle(outcome.receipt, outcome.ok)
+  chat.repaint(clock.now())
+}
+
+function serve() uses files, screen, shell, network, clock, random, secrets {
+  while (true) {
+    const view = shot()
+    if (view.settled || view.cancelled) {
+      return
+    }
+    if (view.leg == "device" && !view.launched) {
+      launched()
+      huggingfaceLogin.runHuggingfaceDevice(board())
+      continue
+    }
+    if (view.leg == "token" && view.page == "") {
+      paged(keyPage.askKeyPage("huggingface"))
+      chat.repaint(clock.now())
+    }
+    if (view.leg == "token") {
+      const submitted = asking()
+      if (submitted != "") {
+        storeToken(submitted)
+      }
+    }
+    copyAsked()
+    clock.sleep(SERVE_NAP_MS)
+  }
+}
+
+function awaited(stopped: () => bool uses files, shell, clock, screen): Outcome | null uses files, shell, clock, screen {
+  chat.repaint(clock.now())
+  while (true) {
+    const view = shot()
+    if (view.settled) {
+      chat.repaint(clock.now())
+      return { ok: view.ok, receipt: view.receipt }
+    }
+    if (stopped()) {
+      cancel()
+      return null
+    }
+    clock.sleep(SERVE_NAP_MS)
+  }
+  return null
+}
+
+function padded(mut rows: string[], text: string, width: int, pad: string, ink: int | null) {
+  for (const part of wrap.lines(text, max(1, width - 2 * pad.length))) {
+    rows.push(pad + (ink == null ? part.trimEnd() : color.paint(part.trimEnd(), ink)))
+  }
+}
+
+function choiceRows(view: Card, width: int, columns: int, tok: mercuryTokens.Tokens): string[] {
+  const pad = view.compact ? "" : " "
+  const inner = max(1, width - 2 * pad.length)
+  let rows = [pad + wrap.clip(color.bold(CHOICE_TITLE, tok.accent), inner, "\u{2026}")]
+  if (!view.compact) {
+    rows.push("")
+    padded(rows, CHOICE_INTRO, width, pad, tok.textSecondary)
+    rows.push("")
+  }
+  for (const row of Select.view(view.choice, Select.props(options(view.compact)), columns, inner)) {
+    rows.push(pad + row)
+  }
+  return rows
+}
+
+function tokenRows(view: Card, width: int, tok: mercuryTokens.Tokens): string[] {
+  const pad = view.compact ? "" : " "
+  const inner = max(1, width - 2 * pad.length)
+  const page = keyPage.keyPageOf("huggingface")
+  let blocks: string[][] = []
+  if (view.compact) {
+    blocks.push([SignInFlow.keyCardTitle(TOKEN_TITLE, "huggingface", inner, tok)])
+  } else {
+    let lines: string[] = []
+    padded(lines, view.page == "opened" ? page.opened : page.asked, width, pad, null)
+    blocks.push(lines)
+    let words: string[] = []
+    padded(words, TOKEN_WORDS, width, pad, null)
+    blocks.push(words)
+  }
+  const masked = repeat("*", view.token.length).join("")
+  const room = min(TOKEN_COLUMNS, max(1, inner - 8))
+  blocks.push([pad + "Token: " + (masked.length > room ? masked.slice(masked.length - room) : masked)])
+  if (view.storing) {
+    blocks.push([pad + color.paint(CHECKING, tok.textMuted)])
+  }
+  if (view.note != "") {
+    let note: string[] = []
+    padded(note, view.note, width, pad, tok.warning)
+    blocks.push(note)
+  }
+  if (!view.compact) {
+    blocks.push([pad + color.paint(SignInFlow.KEY_CARD_BACK, tok.textMuted)])
+  }
+  let rows: string[] = []
+  for (const block of blocks) {
+    if (rows.length > 0 && !view.compact) {
+      rows.push("")
+    }
+    for (const line of block) {
+      rows.push(line)
+    }
+  }
+  return rows
+}
+
+function deviceRows(view: Card, width: int, now: int, tok: mercuryTokens.Tokens): string[] uses files, shell {
+  const pad = view.compact ? "" : " "
+  const inner = max(1, width - 2 * pad.length)
+  let rows: string[] = []
+  if (!view.compact) {
+    rows.push(pad + wrap.clip(color.bold(huggingfaceLogin.HUGGINGFACE_CONNECT_TITLE, tok.accent), inner, "\u{2026}"))
+  }
+  if (view.phase == "starting") {
+    padded(rows, "Requesting a device code from huggingface.co\u{2026}", width, pad, tok.textSecondary)
+  }
+  if (view.phase == "finishing") {
+    padded(rows, "Authorized \u{2014} reading your Hub identity and the live catalogue\u{2026}", width, pad, tok.textSecondary)
+  }
+  const waiting = view.phase == "waiting" && view.code != ""
+  if (waiting) {
+    if (!view.compact) {
+      padded(rows, "A browser window should be opening. On the Hugging Face page, enter this code:", width, pad, tok.textSecondary)
+    }
+    rows.push(pad + wrap.clip(color.bold(`${view.compact ? "" : "    "}${view.code}`, tok.textPrimary) + (view.compact ? color.paint(`${itemGap.GAP}${view.address}`, tok.info) : ""), inner, "\u{2026}"))
+    if (!view.compact) {
+      rows.push(pad + color.paint("If nothing opened, visit:", tok.textMuted))
+      padded(rows, view.address, width, pad, tok.info)
+      padded(rows, `waiting for the Hub to confirm${view.polls > 0 ? ` (${view.polls} check${view.polls == 1 ? "" : "s"})` : ""}${itemGap.GAP}expires ${slotSwitch.timeWords(view.expiresAt)}`, width, pad, tok.textMuted)
+    }
+  }
+  const said = view.said
+  const copyNote = said.copyNote
+  if (said.copied && now - view.saidAt < signInCopy.SIGN_IN_COPY_ACK_MS) {
+    rows.push(pad + color.paint("Copied to clipboard", tok.success))
+  } else if (copyNote != null) {
+    if (view.compact && waiting) {
+      padded(rows, view.address, width, pad, tok.info)
+    }
+    padded(rows, copyNote.slice(0, 1).toUpperCase() + copyNote.slice(1), width, pad, tok.warning)
+  }
+  if (view.note != "" && view.phase == "waiting") {
+    padded(rows, view.note, width, pad, tok.warning)
+  }
+  rows.push(pad + color.paint(DEVICE_HINT, tok.textMuted))
+  return rows
+}
+
+function HuggingfaceConnect(width: int, columns: int, compact: bool, now: int, tok: mercuryTokens.Tokens): string[] uses files, shell {
+  sized(compact)
+  const view = shot()
+  switch (view.leg) {
+    case "choice":
+      return choiceRows(view, width, columns, tok)
+    case "token":
+      return tokenRows(view, width, tok)
+    case "device":
+      return deviceRows(view, width, now, tok)
+  }
+}

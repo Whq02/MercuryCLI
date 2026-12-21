@@ -1,0 +1,69 @@
+type ToolClass = "observation" | "mutation" | "execution" | "coordination"
+
+type ToolLatency = "fast" | "interactive" | "long-running"
+
+type ToolCapability = {
+  name: string,
+  intents: string[],
+  units: string[],
+  class: ToolClass,
+  operations?: string[],
+  execution?: { kind: string, representation: "full-execution-owner" | "external-projection" | "child-execution" },
+  transaction?: { kind: string, receipts: bool },
+  evidence?: string[],
+  resources?: string[],
+  preview?: bool,
+  cancellation: "cooperative" | "kill" | "not-applicable",
+  latency: ToolLatency,
+  gate?: string,
+  conditions?: string[],
+}
+
+type CapabilityValidation = { ok: bool, problems: string[] }
+
+const EVIDENCE = ["change", "execution", "check", "artifact"]
+
+function declaredCapability(name: string, own: ToolCapability | null): ToolCapability | null {
+  let cap = own
+  if (cap == null) {
+    for (const declared of declarations.TOOL_CAPABILITY_DECLARATIONS) {
+      if (declared.name == name) {
+        cap = declared
+        break
+      }
+    }
+  }
+  if (cap == null) {
+    return null
+  }
+  return validateToolCapability(cap).ok ? cap : null
+}
+
+function validateToolCapability(c: ToolCapability): CapabilityValidation {
+  let problems: string[] = []
+  if (c.intents.length == 0) {
+    problems.push("intents must be a non-empty string array")
+  } else if (c.intents.some(i => i.length == 0 || i.length > 80)) {
+    problems.push("every intent must be a short non-empty string (\u{2264}80 chars)")
+  }
+  if (c.units.length == 0) {
+    problems.push("units must be a non-empty string array")
+  }
+  const operations = c.operations
+  if (operations != null && operations.length == 0) {
+    problems.push("operations, when present, must be a non-empty string array")
+  }
+  const execution = c.execution
+  if (execution != null && execution.kind.length == 0) {
+    problems.push("execution.kind must be a non-empty string")
+  }
+  const transaction = c.transaction
+  if (transaction != null && transaction.kind.length == 0) {
+    problems.push("transaction.kind must be a non-empty string")
+  }
+  const evidence = c.evidence
+  if (evidence != null && evidence.some(e => !EVIDENCE.includes(e))) {
+    problems.push("evidence entries must be change|execution|check|artifact")
+  }
+  return { ok: problems.length == 0, problems }
+}

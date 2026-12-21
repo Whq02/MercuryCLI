@@ -1,0 +1,113 @@
+const CAPTURE_MARK = ".mercury-fold-capture-"
+
+type KeptCapture = { index: string, dropped: string[] }
+
+type Captured = { kind: "captured", laneTip: string, whole: string, kept: KeptCapture | null } | { kind: "refused", reason: "conflicts" | "lane_unreadable", paths: string[], words: string }
+
+type Left = { files: string[], commits: int }
+
+function captureIndexOf(facts: foldGit.WorktreeFacts, seq: int): string {
+  return `${facts.indexPath}${CAPTURE_MARK}${seq}`
+}
+
+function dropStaleCaptures(facts: foldGit.WorktreeFacts, waiting: int[]) uses files {
+  const style = gitRoot.style()
+  const folder = paths.dirname(style, facts.indexPath)
+  const mark = `${paths.basename(style, facts.indexPath)}${CAPTURE_MARK}`
+  const entries = files.list(folder) catch {
+    return
+  }
+  for (const entry of entries) {
+    if (entry.name.startsWith(mark)) {
+      const seq = parseInt(entry.name.slice(mark.length))
+      if (seq == null || !waiting.includes(seq)) {
+        foldGit.removed(paths.join(style, folder, entry.name))
+      }
+    }
+  }
+}
+
+function sameCapture(facts: foldGit.WorktreeFacts, held: string | null, tree: string, parents: string[]): bool uses files, shell fails foldContracts.Stopped {
+  if (held == null) {
+    return false
+  }
+  return foldGit.treeOf(facts.root, held) == tree && foldGit.parentsOf(facts.root, held) == parents
+}
+
+function keepLaneRef(facts: foldGit.WorktreeFacts, laneId: string, laneTip: string, held: string | null) uses files, shell fails foldContracts.Stopped {
+  const ref = `refs/heads/${foldContracts.laneBranchOf(laneId)}`
+  if (held == laneTip) {
+    return
+  }
+  if (held != null && !foldGit.isAncestor(facts.root, held, laneTip)) {
+    const parents = foldGit.parentsOf(facts.root, held)
+    let covered = parents.length > 0
+    for (const parent of parents) {
+      if (!foldGit.isAncestor(facts.root, parent, laneTip)) {
+        covered = false
+      }
+    }
+    if (!covered) {
+      foldGit.moveRef(facts.root, `${ref}.${held.slice(0, 12)}`, held, null, `mercury fold: lane ${laneId} keeps an earlier capture`)
+    }
+  }
+  if (!foldGit.moveRef(facts.root, ref, laneTip, held, `mercury fold: capture lane ${laneId}`)) {
+    fail foldContracts.Stopped { words: `the lane branch ${foldContracts.laneBranchOf(laneId)} moved while lane ${laneId} was being captured` }
+  }
+}
+
+function adminFact(root: string, fact: "baseline" | "spawn" | "target"): string | null uses files fails foldContracts.Stopped {
+  try {
+    switch (fact) {
+      case "baseline":
+        return baseline.readWorktreeBaseline(root)
+      case "spawn":
+        return baseline.readWorktreeSpawnTree(root)
+      case "target":
+        return baseline.readWorktreeTarget(root)
+    }
+  } catch (e: baseline.AdminUnreadable) {
+    fail foldContracts.Stopped { words: `${e.path} could not be read` }
+  }
+  return null
+}
+
+function laneSnapshot(facts: foldGit.WorktreeFacts, keepIndexAt: string | null): foldGit.Snapshot uses files, shell, random fails foldContracts.Stopped {
+  const cut = adminFact(facts.root, "baseline")
+  const baseTree = cut == null || foldGit.commitOf(facts.root, cut) == null ? null : foldGit.treeOf(facts.root, cut)
+  return foldGit.snapshotWorktree(facts, { spawnTree: adminFact(facts.root, "spawn"), baseTree, keepIndexAt })
+}
+
+function captureLane(facts: foldGit.WorktreeFacts, laneId: string, keepIndexAt: string | null): Captured uses files, shell, random fails foldContracts.Stopped {
+  const unmerged = foldGit.unmergedPaths(facts.root, null)
+  if (unmerged.length > 0) {
+    return { kind: "refused", reason: "conflicts", paths: unmerged, words: `${unmerged.length} file${unmerged.length == 1 ? " in the lane's worktree still holds" : "s in the lane's worktree still hold"} an unresolved conflict` }
+  }
+  const snapshot = laneSnapshot(facts, keepIndexAt)
+  if (snapshot.nested.length > 0) {
+    if (keepIndexAt != null) {
+      foldGit.removed(keepIndexAt)
+    }
+    return { kind: "refused", reason: "lane_unreadable", paths: snapshot.nested, words: `The lane holds ${snapshot.nested.length == 1 ? "a git repository of its own" : "git repositories of their own"} at ${snapshot.nested.join(", ")}, which a commit cannot carry` }
+  }
+  const merging = foldGit.mergeHeads(facts)
+  const parents = [facts.head, ...merging]
+  const held = foldGit.branchHead(facts.root, foldContracts.laneBranchOf(laneId))
+  const clean = merging.length == 0 && snapshot.tree == foldGit.treeOf(facts.root, facts.head)
+  let laneTip = facts.head
+  if (!clean) {
+    laneTip = held != null && sameCapture(facts, held, snapshot.tree, parents) ? held : foldGit.commitTree(facts.root, snapshot.tree, parents, `Capture lane ${laneId}`)
+  }
+  keepLaneRef(facts, laneId, laneTip, held)
+  return { kind: "captured", laneTip, whole: snapshot.whole, kept: keepIndexAt == null ? null : { index: keepIndexAt, dropped: snapshot.dropped } }
+}
+
+function leftBeyond(worktreePath: string, landed: string, laneTip: string | null): Left | null uses files, shell, random fails foldContracts.Stopped {
+  const facts = foldGit.worktreeFacts(worktreePath)
+  if (facts == null) {
+    return null
+  }
+  const folded = facts.head == landed || laneTip == null ? landed : laneTip
+  const now = laneSnapshot(facts, null)
+  return { files: foldGit.changesBetween(facts.root, folded, now.tree).map(change => change.path), commits: foldGit.commitsBeyond(facts.root, landed, facts.head) }
+}

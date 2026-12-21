@@ -1,0 +1,92 @@
+type Failed = { message: string, timedOut?: bool, cancelled?: bool }
+
+function home(): string uses files, shell fails Failed {
+  const base = settings.home() ?? fail Failed { message: prompts.adapterNoPack("node", optionalAdapters.hostPlatform()) }
+  return paths.join(filesPath.style(), base, "vendor/documents")
+}
+
+function modulePath(source: string, folder: string): string uses files {
+  const path = paths.join(filesPath.style(), folder, `${hash.sha256Hex(source)}.mjs`)
+  const found = files.read(path) catch { "" }
+  if (found != source) {
+    folders.make(folder)
+    files.write(path, source)
+  }
+  return path
+}
+
+function unpack(bytes: string, folder: string) uses files, shell, clock fails Failed {
+  if (folders.folder(folder)) return
+  const stage = `${folder}.${shell.self()}.${clock.ticks()}`
+  try {
+    folders.make(stage)
+    optionalAdapters.extractTarGz(bytes, stage, { platform: "any", archive: "", url: "", bytes: bytes.length, sha256: "", sha512: "", unpack: "tgz", strip: 0 })
+    files.rename(stage, folder) catch (e) {
+      if (!folders.folder(folder)) fail e
+    }
+  } catch (e: optionalAdapters.AdapterInstall) {
+    fail Failed { message: e.message }
+  } finally {
+    folders.remove(stage) catch {}
+  }
+}
+
+type Prepared = { root: string, script: string }
+
+function prepare(source: string, pack: string | null): Prepared uses files, shell, clock fails Failed {
+  const style = filesPath.style()
+  if (pack == null) {
+    const root = home()
+    return { root, script: modulePath(source, root) }
+  }
+  const digest = hash.sha256Hex(pack)
+  const image = paths.join(style, paths.dirname(style, shell.program()), "vendor/documents")
+  const ready = paths.join(style, image, digest)
+  const entry = paths.join(style, ready, `${hash.sha256Hex(source)}.mjs`)
+  const installed = files.read(entry) catch { "" }
+  if (installed == source) return { root: ready, script: entry }
+  const root = paths.join(style, home(), digest)
+  unpack(pack, root)
+  return { root, script: modulePath(source, root) }
+}
+
+function open(source: string, pack: string | null): int uses files, shell, network, clock fails Failed {
+  const node = optionalAdapters.ensureCarried("node") catch (e: optionalAdapters.AdapterInstall) {
+    fail Failed { message: e.message }
+  }
+  const prepared = prepare(source, pack)
+  let env: Map<string, string> = new Map()
+  compileCachePath.apply(env)
+  const temporary = shell.env("TMPDIR") ?? ""
+  if (temporary != "") env.set("TMPDIR", temporary)
+  const libraries = optionalAdapters.nodeLibraryPath()
+  if (libraries != null) env.set("LD_LIBRARY_PATH", libraries)
+  return shell.start([node, "--no-warnings", prepared.script], { cwd: prepared.root, env })
+}
+
+function run(source: string, input: string, timeoutMs: int, seat?: string, pack?: string): string uses files, shell, network, clock fails Failed {
+  const child = open(source, pack)
+  const deadline = clock.ticks() / 1000000 + timeoutMs
+  try {
+    shell.write(child, input)
+    while (true) {
+      if (seat != null && crew.halted(seat)) {
+        fail Failed { message: "", cancelled: true }
+      }
+      const left = deadline - clock.ticks() / 1000000
+      if (timeoutMs > 0 && left <= 0) {
+        fail Failed { message: "", timedOut: true }
+      }
+      const waitMs = timeoutMs > 0 ? min(left, 100) : 100
+      const done = shell.wait(child, waitMs)
+      if (done != null) {
+        if (done.code != 0) {
+          fail Failed { message: done.stderr.trim() }
+        }
+        return done.stdout
+      }
+    }
+  } finally {
+    shell.stop(child)
+  }
+}

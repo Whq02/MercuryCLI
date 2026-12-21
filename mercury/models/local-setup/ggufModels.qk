@@ -1,0 +1,383 @@
+failure GgufFailed { message: string }
+
+type GgufModel = { recipe: recipes.HostRecipe, header?: ggufHeader.GgufHeader, headers?: ggufHeader.GgufHeader[], fit?: localWindowFit.LocalWindowFit, derived?: ggufFit.GgufFit, today?: ggufFit.GgufFitOption, folder?: string, words: string, error?: string }
+
+type GgufPlan = { window: int, cache: string, fits: bool, needBytes: int, takesBytes: int }
+
+type GgufSizing = { machineBytes: int, platform: string }
+
+type GgufChoice = { kind: "derived", option: ggufFit.GgufFitOption } | { kind: "today" }
+
+type HubOptions = { base: string | null, token: string | null }
+
+type GgufListing = { models: GgufModel[], projectors: hfRecipes.HfFile[], revision: string }
+
+const GGUF_PROJECTOR = regex.compile("(^|/)mmproj[^/]*\\.gguf$", "i")
+const HUB_HEADER_READS = 6
+const FIRST_SHARD = regex.compile("-00001-of-(\\d{5})\\.gguf$", "i")
+const GGUF_TAIL = regex.compile("\\.gguf$", "i")
+const LOOSE_END = regex.compile("[-_.]+$", "")
+const REPO_ID = regex.compile("^[A-Za-z0-9][A-Za-z0-9._-]*\\/[A-Za-z0-9][A-Za-z0-9._-]*$", "")
+const FIRST_READ = 262144
+const LAST_READ = 67108864
+
+function baseName(path: string): string {
+  const at = path.lastIndexOf("/")
+  return at < 0 ? path : path.slice(at + 1)
+}
+
+function ggufModelName(recipe: recipes.HostRecipe): string {
+  return regex.replace(GGUF_TAIL, regex.replace(FIRST_SHARD, baseName(recipe.weightFile ?? ""), ""), "")
+}
+
+function ggufRowName(recipe: recipes.HostRecipe): string {
+  const name = ggufModelName(recipe)
+  const parts = recipe.label.split(itemGap.GAP)
+  const quant = parts[parts.length - 1]
+  return quant != recipe.label && name.length > quant.length && name.toUpperCase().endsWith(quant.toUpperCase()) ? `${regex.replace(LOOSE_END, name.slice(0, name.length - quant.length), "")}${itemGap.GAP}${quant}` : name
+}
+
+function kvOf(header: ggufHeader.GgufHeader): json.Value {
+  return { kind: "map", map: header.kv }
+}
+
+function bytesOfGb(gb: float): int {
+  return Math.round(gb * 1000000000)
+}
+
+function windowFitOf(recipe: recipes.HostRecipe, header: ggufHeader.GgufHeader, machineBytes: int, platform: string): localWindowFit.LocalWindowFit | null {
+  const architecture = header.architecture ?? ""
+  let geometry = localServerMemory.kvGeometryOf(kvOf(header))
+  const nextn = ggufHeader.kvNumber(header, `${architecture}.nextn_predict_layers`) ?? 0.0
+  const perLayer = ggufHeader.kvNumber(header, `${architecture}.attention.head_count_kv`)
+  if (geometry != null) {
+    const interval = geometry.interval ?? 0
+    if (interval > 1 && nextn > 0 && perLayer != null) {
+      const layers: int = Math.trunc(nextn)
+      geometry.attentionLayers = (geometry.blockCount - layers) / interval + layers
+      geometry.kvHeads = geometry.attentionLayers * Math.trunc(perLayer)
+    }
+  }
+  const trained = ggufHeader.kvNumber(header, `${architecture}.context_length`)
+  if (geometry == null || trained == null || trained <= 0 || trained != Math.trunc(trained)) {
+    return null
+  }
+  return localWindow.cappedLocalWindowFit(localWindowFit.fitLocalWindow({ name: ggufModelName(recipe), weightsBytes: bytesOfGb(recipe.weightsGb), geometry, trainedMax: Math.trunc(trained), machineBytes, usableBytes: localServerTruth.defaultMachineTruth(platform, machineBytes, machineBytes).usableMemoryBytes, cacheType: "f16", slots: 1 }))
+}
+
+function ggufDraftHeadOnly(headers: ggufHeader.GgufHeader[]): bool {
+  if (headers.length == 0) {
+    return false
+  }
+  const nextn = ggufHeader.kvNumber(headers[0], `${headers[0].architecture ?? ""}.nextn_predict_layers`)
+  return nextn != null && nextn > 0 && headers.every(header => !header.tensors.some(name => name.startsWith("blk.0.")))
+}
+
+function ggufLazyOnCpu(headers: ggufHeader.GgufHeader[], flags: string[]): bool {
+  return flags.includes("--override-tensor") && headers.some(header => header.tensors.some(name => name.startsWith(`${ggufFit.GGUF_LAZY_TENSOR}.`)))
+}
+
+function ggufCarriesDraftHead(model: GgufModel): bool {
+  const header = model.header
+  return header != null && header.tensors.some(name => regex.test(ggufFit.GGUF_DRAFT_HEAD_TENSOR, name))
+}
+
+function ggufLargestFirst(model: GgufModel): bool {
+  const architecture = model.header?.architecture
+  return architecture != null && ggufFit.GGUF_LARGEST_FIRST.includes(architecture)
+}
+
+function ggufSizeWords(recipe: recipes.HostRecipe): string {
+  return hostBank.bytesWords(bytesOfGb(recipe.weightsGb))
+}
+
+function ggufTooLargeWords(recipe: recipes.HostRecipe, limitBytes: int): string | null {
+  const bytes = bytesOfGb(recipe.weightsGb)
+  return bytes > limitBytes ? `does not fit${itemGap.GAP}needs ${localServerMemory.gibWords(bytes)} of ${localServerMemory.gibWords(limitBytes)}` : null
+}
+
+function ggufHubOptions(): HubOptions uses files, shell, secrets {
+  const token = hfRecipes.huggingFaceTokenRead()
+  match (token) {
+    { state: "ok", token: key } => {
+      return { base: hfRecipes.huggingFaceHubBase(), token: key }
+    },
+    _ => {
+      return { base: hfRecipes.huggingFaceHubBase(), token: null }
+    }
+  }
+}
+
+function ggufModelRow(recipe: recipes.HostRecipe, headers: ggufHeader.GgufHeader[], sizing: GgufSizing, error: string | null): GgufModel {
+  let model: GgufModel = { recipe, words: ggufSizeWords(recipe) }
+  let fit: localWindowFit.LocalWindowFit | null = null
+  if (headers.length > 0) {
+    model.header = headers[0]
+    model.headers = headers
+    fit = windowFitOf(recipe, headers[0], sizing.machineBytes, sizing.platform)
+  }
+  if (fit != null) {
+    model.fit = fit
+  }
+  const fault = error ?? (fit == null ? "The GGUF header does not state the context and cache geometry needed to size this model." : null)
+  if (fault != null) {
+    model.error = fault
+  }
+  return model
+}
+
+function ggufSized(model: GgufModel, derived: ggufFit.GgufFit, today: ggufFit.GgufFitOption | null): GgufModel {
+  let sized: GgufModel = { ...model, derived }
+  if (today != null) {
+    sized.today = today
+  }
+  const fitWords = ggufFitWords(sized)
+  return { ...sized, words: `${ggufSizeWords(model.recipe)}${itemGap.GAP}${fitWords ?? ""}` }
+}
+
+function ggufTodayOffered(model: GgufModel): bool {
+  return model.fit?.fits == true && (model.derived == null || model.today?.fits == true)
+}
+
+function ggufChoices(model: GgufModel): GgufChoice[] {
+  let today: GgufChoice[] = []
+  if (ggufTodayOffered(model)) {
+    today.push({ kind: "today" })
+  }
+  const options = model.derived?.options ?? []
+  let ladder: GgufChoice[] = []
+  if (options.length > 0) {
+    ladder.push({ kind: "derived", option: options[0] })
+  }
+  for (const option of model.derived?.drafted ?? []) {
+    ladder.push({ kind: "derived", option })
+  }
+  for (const option of options.slice(1)) {
+    ladder.push({ kind: "derived", option })
+  }
+  if (ggufLargestFirst(model) || today.length == 0) {
+    return [...ladder, ...today]
+  }
+  const window = model.fit?.window ?? 0
+  return [...today, ...ladder.filter(row => match (row) { { kind: "derived", option } => option.window > window, _ => false })]
+}
+
+function ggufDefaultChoice(model: GgufModel): GgufChoice | null {
+  const choices = ggufChoices(model)
+  return choices.length == 0 ? null : choices[0]
+}
+
+function ggufFitWords(model: GgufModel): string | null {
+  const derived = model.derived
+  if (derived == null) {
+    return null
+  }
+  const choice = ggufDefaultChoice(model)
+  if (choice != null && choice.kind == "today") {
+    return `fits${itemGap.GAP}${localServerMemory.tokensWords(model.fit?.window ?? 0)} ctx ${ggufFit.ggufCacheWords("f16")}`
+  }
+  return ggufFit.ggufFitRowWords(derived)
+}
+
+function ggufPlanOf(model: GgufModel, choice: GgufChoice | null): GgufPlan | null {
+  const fit = model.fit
+  if (choice != null) {
+    match (choice) {
+      { kind: "derived", option } => {
+        return { window: option.window, cache: option.cache, fits: option.fits, needBytes: option.needBytes, takesBytes: option.takesBytes }
+      },
+      { kind: "today" } => {
+        if (fit != null) {
+          return { window: fit.window, cache: fit.cacheType, fits: fit.fits, needBytes: model.today?.needBytes ?? fit.totalBytes, takesBytes: model.today?.takesBytes ?? fit.totalBytes }
+        }
+      }
+    }
+  }
+  const smallest = model.derived?.smallest
+  if (smallest != null) {
+    return { window: smallest.window, cache: smallest.cache, fits: false, needBytes: smallest.needBytes, takesBytes: smallest.takesBytes }
+  }
+  if (fit != null) {
+    return { window: fit.window, cache: fit.cacheType, fits: false, needBytes: fit.totalBytes, takesBytes: fit.totalBytes }
+  }
+  return null
+}
+
+function ggufDefaultPlan(model: GgufModel): GgufPlan | null {
+  return ggufPlanOf(model, ggufDefaultChoice(model))
+}
+
+function localGgufHeader(path: string): ggufHeader.GgufHeader uses files fails GgufFailed, files.NotFound, files.Denied {
+  let size = FIRST_READ
+  while (size <= LAST_READ) {
+    const bytes = files.part(path, 0, size)
+    const read = ggufHeader.parseGgufHeader(bytes)
+    const header = read.header
+    if (read.state == "ok" && header != null) {
+      return header
+    }
+    if (read.state == "bad") {
+      fail GgufFailed { message: read.reason }
+    }
+    if (bytes.length < size) {
+      break
+    }
+    size *= 4
+  }
+  fail GgufFailed { message: "The GGUF header is incomplete or larger than 64 MiB." }
+}
+
+function ggufShardPaths(first: string): string[] {
+  const m = regex.find(FIRST_SHARD, first, 0)
+  const total = m == null ? null : regex.group(m, first, 1)
+  if (m == null || total == null) {
+    return [first]
+  }
+  const stem = first.slice(0, first.length - "-00001-of-00000.gguf".length)
+  let shards: string[] = []
+  for (let index = 1; index <= int(total); index += 1) {
+    shards.push(`${stem}-${String(index).padStart(5, "0")}-of-${total}.gguf`)
+  }
+  return shards
+}
+
+function shardWords(index: int, shards: string[]): string {
+  return shards.length == 1 ? baseName(shards[0]) : `part ${index + 1} of ${shards.length} (${baseName(shards[index])})`
+}
+
+function localGgufHeaders(directory: string, weightFile: string): ggufHeader.GgufHeader[] uses files fails GgufFailed {
+  const shards = ggufShardPaths(weightFile)
+  let headers: ggufHeader.GgufHeader[] = []
+  for (let index = 0; index < shards.length; index += 1) {
+    const path = paths.join(filesPath.style(), directory, shards[index])
+    try {
+      headers.push(localGgufHeader(path))
+    } catch (e: files.NotFound) {
+      fail GgufFailed { message: `${shardWords(index, shards)} was not read: it is not in ${directory}${itemGap.GAP}pull the model again, or choose another file` }
+    } catch (e: files.Denied) {
+      fail GgufFailed { message: `${shardWords(index, shards)} was not read: ${path} could not be read${itemGap.GAP}pull the model again, or choose another file` }
+    } catch (e: GgufFailed) {
+      fail GgufFailed { message: `${shardWords(index, shards)} was not read: ${e.message}${itemGap.GAP}pull the model again, or choose another file` }
+    }
+  }
+  return headers
+}
+
+function folderGgufModel(recipe: recipes.HostRecipe, directory: string, sizing: GgufSizing): GgufModel uses files fails GgufFailed {
+  return { ...ggufModelRow(recipe, localGgufHeaders(directory, recipe.weightFile ?? ""), sizing, null), folder: directory }
+}
+
+function bankGgufModel(recipe: recipes.HostRecipe, folder: string, machineBytes: int, platform: string): GgufModel uses files, shell fails GgufFailed {
+  return folderGgufModel(recipe, hostBank.bankModelPath(folder, recipe), { machineBytes, platform })
+}
+
+function filesBytes(files: hfRecipes.HfFile[]): int {
+  let sum = 0
+  for (const file of files) {
+    sum += file.size
+  }
+  return sum
+}
+
+function gbOf(bytes: int): float {
+  const size: float = bytes
+  return size / 1000000000
+}
+
+function asWeightFile(file: hfRecipes.HfFile): recipes.HostWeightFile {
+  let row: recipes.HostWeightFile = { path: file.path, size: file.size }
+  const sha = file.sha256
+  const git = file.git
+  if (sha != null) {
+    row.sha256 = sha
+  }
+  if (git != null) {
+    row.git = git
+  }
+  return row
+}
+
+function withProjector(recipe: recipes.HostRecipe, file: hfRecipes.HfFile): recipes.HostRecipe {
+  const manifest = recipe.weightManifest
+  if (manifest == null) {
+    return recipe
+  }
+  const files = [...manifest.files, asWeightFile(file)]
+  let sum = 0
+  for (const row of files) {
+    sum += row.size
+  }
+  return { ...recipe, mmproj: file.path, weightsGb: gbOf(sum), weightManifest: { ...manifest, files } }
+}
+
+function ggufLocalRecipe(repo: string, revision: string, quant: string, files: hfRecipes.HfFile[], machineBytes: int): recipes.HostRecipe {
+  const template = recipes.HOST_RECIPES.find(recipe => recipe.engine == "llamacpp")
+  const sorted = files.sorted((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+  const first = sorted[0].path
+  const source = `https://huggingface.co/${repo}`
+  const bytes = filesBytes(sorted)
+  let recipe: recipes.HostRecipe = {
+    image: template?.image ?? "", cuda: template?.cuda ?? "", engine: "llamacpp", gpu: "local", count: 1, vramGb: machineBytes / 1000000000, diskGb: Math.max(1, bytes / 1000000000),
+    id: `local-${hash.sha256Hex(`${repo}/${first}`).slice(0, 20)}`, label: `${repo}${itemGap.GAP}${quant}`, model: repo, weightFile: first, include: first, weightsGb: gbOf(bytes),
+    weightManifest: { model: repo, revision, include: first, files: sorted.map(file => asWeightFile(file)) }, source, verification: "Hugging Face file manifest", verified: { by: "unverified", source }, flags: []
+  }
+  const install = template?.install
+  if (install != null) {
+    recipe.install = install
+  }
+  return recipe
+}
+
+function hubGgufModel(repo: string, revision: string, recipe: recipes.HostRecipe, options: HubOptions, sizing: GgufSizing): GgufModel uses network {
+  const base = options.base ?? "https://huggingface.co"
+  const read = ggufHeader.readGgufHeader(ggufHeader.hubFileUrl(base, repo, revision, recipe.weightFile ?? ""), options.token)
+  const header = read.header
+  if (!read.ok || header == null) {
+    return ggufModelRow(recipe, [], sizing, read.words)
+  }
+  let headers = [header]
+  const shards = ggufShardPaths(recipe.weightFile ?? "")
+  for (let index = 1; index < shards.length; index += 1) {
+    const next = ggufHeader.readGgufHeader(ggufHeader.hubFileUrl(base, repo, revision, shards[index]), options.token)
+    const more = next.header
+    if (!next.ok || more == null) {
+      return ggufModelRow(recipe, headers, sizing, `${shardWords(index, shards)} was not read: ${next.words}`)
+    }
+    headers.push(more)
+  }
+  return ggufModelRow(recipe, headers, sizing, null)
+}
+
+function listGgufModels(repo: string, options: HubOptions, sizing: GgufSizing): GgufListing uses network fails GgufFailed {
+  if (!regex.test(REPO_ID, repo)) {
+    fail GgufFailed { message: "Enter a Hugging Face repository id: author/model." }
+  }
+  const tree = hfRecipes.fetchHuggingFaceRepo(repo, options.base, options.token)
+  if (!tree.ok) {
+    fail GgufFailed { message: tree.words }
+  }
+  const projectors = tree.files.filter(file => regex.test(GGUF_PROJECTOR, file.path))
+  const groups = hfRecipes.ggufQuantGroups(tree.files, true)
+  if (groups.length == 0) {
+    fail GgufFailed { message: "This repository has no complete GGUF model. Choose a GGUF repository." }
+  }
+  const revision = tree.revision
+  if (revision == null) {
+    fail GgufFailed { message: `Hugging Face did not say which revision of ${repo} it lists. Search for it again.` }
+  }
+  const ordered = groups.sorted((a, b) => b.bytes - a.bytes)
+  let models: GgufModel[] = []
+  let at = 0
+  while (at < ordered.length) {
+    let batch: Job<GgufModel>[] = []
+    for (const group of ordered.slice(at, at + HUB_HEADER_READS)) {
+      const recipe = ggufLocalRecipe(repo, revision, group.quant, group.files, sizing.machineBytes)
+      batch.push(spawn hubGgufModel(repo, revision, projectors.length == 1 ? withProjector(recipe, projectors[0]) : recipe, options, sizing))
+    }
+    for (const job of batch) {
+      models.push(await job)
+    }
+    at += HUB_HEADER_READS
+  }
+  return { models, projectors, revision }
+}

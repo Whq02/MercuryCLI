@@ -1,0 +1,11 @@
+function choose(model: string): route.Target | null {
+  const id = model.trim().toLowerCase()
+  if (id == "") {
+    return null
+  }
+  return { family: "bedrock", wire: "completions", host: "bedrock-runtime.us-west-2.amazonaws.com", port: 443, path: "/openai/v1/chat/completions", model: id, auth: "bearer", variant: familyPins.BEDROCK_VARIANT.value }
+}
+
+function account(_target: route.Target): string | null {
+  return "bedrock"
+}

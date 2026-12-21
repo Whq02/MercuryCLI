@@ -1,0 +1,161 @@
+const TSC_LINE = regex.compile("^(?:(.+)\\((\\d+),(\\d+)\\): )?(error|warning) (TS\\d+): (.+)$", "")
+const GO_LINE = regex.compile("^(?:vet: )?(.+?\\.go):(\\d+)(?::(\\d+))?:\\s+(.+)$", "")
+const GCC_LINE = regex.compile("^(.+?):(\\d+)(?::(\\d+))?:\\s+(?:fatal )?(error|warning):\\s+(.+)$", "")
+const MSVC_LINE = regex.compile("^(.+?)\\((\\d+)(?:,(\\d+))?\\)\\s*:\\s+(?:fatal )?(error|warning) ([A-Z]+\\d+):\\s+(.+)$", "")
+const WARNING_FLAG = regex.compile("\\[(-W[^\\]]+)\\]$", "")
+const OUTPUT_LINE_BREAK = regex.compile("\\r?\\n", "")
+
+type Finding = { file: string, item: json.Value }
+
+type Findings = { rows: Finding[], incomplete?: string }
+
+function position(line: int, character: int): Map<string, json.Value> {
+  let at: Map<string, json.Value> = new Map()
+  at.set("line", line)
+  at.set("character", character)
+  return at
+}
+
+function finding(file: string, line: int, column: int, source: string, code: string, level: string, message: string): Finding {
+  const start = position(math.max(0, line - 1), math.max(0, column - 1))
+  let range: Map<string, json.Value> = new Map()
+  range.set("start", start)
+  range.set("end", start)
+  let item: Map<string, json.Value> = new Map()
+  item.set("range", range)
+  item.set("source", source)
+  item.set("code", code)
+  item.set("message", message)
+  item.set("severity", level == "warning" ? 2 : level == "information" ? 3 : 1)
+  return { file, item }
+}
+
+function group(m: regex.Match, text: string, k: int): string {
+  return regex.group(m, text, k) ?? ""
+}
+
+function numberOr(text: string, fallback: int): int {
+  return text == "" ? fallback : int(text) ?? fallback
+}
+
+function stringField(v: json.Value, name: string): string | null {
+  const got = wirecore.at(v, name)
+  return got != null && got.kind == "string" ? got.string : null
+}
+
+function intField(v: json.Value, name: string): int | null {
+  const got = wirecore.at(v, name)
+  return got != null && got.kind == "int" ? got.int : null
+}
+
+function pyrightRows(text: string): Findings {
+  let rows: Finding[] = []
+  const open = text.indexOf("{")
+  const close = text.lastIndexOf("}")
+  const report = json.parse(open >= 0 && close > open ? text.slice(open, close + 1) : "") catch {
+    return { rows, incomplete: prompts.CHECK_PYRIGHT_INCOMPLETE }
+  }
+  const listed = wirecore.at(report, "generalDiagnostics")
+  if (listed == null || listed.kind != "list") {
+    return { rows, incomplete: prompts.CHECK_PYRIGHT_INCOMPLETE }
+  }
+  for (const d of listed.list) {
+    const file = stringField(d, "file")
+    const message = stringField(d, "message")
+    const severity = stringField(d, "severity")
+    if (file == null || message == null || severity == null) {
+      return { rows: [], incomplete: prompts.CHECK_PYRIGHT_INCOMPLETE }
+    }
+  }
+  for (const d of listed.list) {
+    const start = wirecore.at(wirecore.at(d, "range"), "start")
+    const severity = stringField(d, "severity") ?? ""
+    rows.push(finding(stringField(d, "file") != "" ? stringField(d, "file") ?? "" : "pyrightconfig.json", (intField(start, "line") ?? 0) + 1, (intField(start, "character") ?? 0) + 1, "Pyright", stringField(d, "rule") ?? severity, severity, stringField(d, "message") ?? ""))
+  }
+  return { rows }
+}
+
+function cargoRow(line: string): Finding | null {
+  const parsed = json.parse(line) catch {
+    return null
+  }
+  if (stringField(parsed, "reason") != "compiler-message") {
+    return null
+  }
+  const message = wirecore.at(parsed, "message")
+  const text = stringField(message, "message")
+  const level = stringField(message, "level")
+  const spans = wirecore.at(message, "spans")
+  if (text == null || (level != "error" && level != "warning") || spans == null || spans.kind != "list") {
+    return null
+  }
+  const code = wirecore.at(message, "code")
+  let codeText: string | null = null
+  if (code != null) {
+    if (code.kind != "map") {
+      return null
+    }
+    codeText = stringField(code, "code")
+    if (codeText == null) {
+      return null
+    }
+  }
+  let primary: json.Value = null
+  for (const span of spans.list) {
+    if (stringField(span, "file_name") == null || intField(span, "line_start") == null || intField(span, "column_start") == null) {
+      return null
+    }
+    const isPrimary = wirecore.at(span, "is_primary")
+    if (isPrimary == null || isPrimary.kind != "bool") {
+      return null
+    }
+    if (primary == null && isPrimary.bool) {
+      primary = span
+    }
+  }
+  const at = primary ?? (spans.list.length > 0 ? spans.list[0] : null)
+  if (at == null) {
+    return null
+  }
+  return finding(stringField(at, "file_name") ?? "", intField(at, "line_start") ?? 1, intField(at, "column_start") ?? 1, "rustc", codeText ?? level ?? "error", level ?? "error", text)
+}
+
+function compilerFindings(source: checkPlans.CheckSource, output: string): Findings {
+  let rows: Finding[] = []
+  const text = sliceAnsi.stripAnsi(output)
+  if (source == "pyright") {
+    return pyrightRows(text)
+  }
+  for (const line of regex.split(OUTPUT_LINE_BREAK, text)) {
+    if (source == "tsc") {
+      const m = regex.find(TSC_LINE, line, 0)
+      if (m != null) {
+        const file = group(m, line, 1)
+        rows.push(finding(file != "" ? file : "tsconfig.json", numberOr(group(m, line, 2), 1), numberOr(group(m, line, 3), 1), "tsc", group(m, line, 5), group(m, line, 4), group(m, line, 6)))
+      }
+    } else if (source == "cargo") {
+      if (line.startsWith("{")) {
+        const row = cargoRow(line)
+        if (row != null) {
+          rows.push(row)
+        }
+      }
+    } else if (source == "go build" || source == "go vet") {
+      const m = regex.find(GO_LINE, line, 0)
+      if (m != null) {
+        rows.push(finding(group(m, line, 1), numberOr(group(m, line, 2), 1), numberOr(group(m, line, 3), 1), "go", source.slice(3), "error", group(m, line, 4)))
+      }
+    } else {
+      const gcc = regex.find(GCC_LINE, line, 0)
+      const msvc = gcc == null ? regex.find(MSVC_LINE, line, 0) : null
+      if (gcc != null) {
+        const said = group(gcc, line, 5)
+        const flag = regex.find(WARNING_FLAG, said, 0)
+        rows.push(finding(group(gcc, line, 1), numberOr(group(gcc, line, 2), 1), numberOr(group(gcc, line, 3), 1), "cmake", flag != null ? group(flag, said, 1) : "build", group(gcc, line, 4), said))
+      } else if (msvc != null) {
+        rows.push(finding(group(msvc, line, 1), numberOr(group(msvc, line, 2), 1), numberOr(group(msvc, line, 3), 1), "msvc", group(msvc, line, 5), group(msvc, line, 4), group(msvc, line, 6)))
+      }
+    }
+  }
+  return { rows }
+}

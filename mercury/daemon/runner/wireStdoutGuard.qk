@@ -1,0 +1,13 @@
+const STDOUT_GUARD_MARKER = "[stdout-guard]"
+
+function divert(text: string): bool uses screen {
+  if (!runnerRows.isArmed()) {
+    return false
+  }
+  for (const line of text.split("\n")) {
+    if (line != "") {
+      screen.error(`${STDOUT_GUARD_MARKER} ${line}`)
+    }
+  }
+  return true
+}

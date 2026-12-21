@@ -1,0 +1,192 @@
+const BIBTEX_CYCLIC: resultText.Pair = { today: "Cyclic BibTeX crossref", text: "BibTeX crossref cycle" }
+
+const BIBTEX_NEEDS_BRACES: resultText.Pair = { today: "BibTeX entry requires braces or parentheses", text: "Use braces or parentheses for the BibTeX entry." }
+
+const BIBTEX_STRING_NEEDS_EQUALS: resultText.Pair = { today: "BibTeX string requires =", text: "BibTeX string needs =" }
+
+const BIBTEX_UNCLOSED_COMMENT: resultText.Pair = { today: "Unclosed BibTeX comment", text: "Close the BibTeX comment." }
+
+const BIBTEX_UNCLOSED_PREAMBLE: resultText.Pair = { today: "Unclosed BibTeX preamble", text: "Close the BibTeX preamble." }
+
+const BIBTEX_UNCLOSED_STRING: resultText.Pair = { today: "Unclosed BibTeX string", text: "Close the BibTeX string." }
+
+const BIBTEX_UNCLOSED_VALUE: resultText.Pair = { today: "Unclosed BibTeX value", text: "Close the BibTeX value." }
+
+const CITE_NEEDS: resultText.Pair = { today: "cite requires references, bibtex or dois", text: "Pass \`references\`, \`bibtex\` or \`dois\` to \`cite\`." }
+
+const CITE_OUTPUT_FORMATS: resultText.Pair = { today: "cite output must be md, html or docx", text: "Use \`md\`, \`html\` or \`docx\` for \`cite\` output." }
+
+
+const DOCUMENT_CONVERT_RENDERERS: resultText.Pair = { today: "LibreOffice and pandoc are convert renderers", text: "LibreOffice and pandoc are \`convert\` renderers." }
+
+const DOCUMENT_CREATE_NOT_FROM_SOURCE: resultText.Pair = { today: "Use convert to create a document from a source file", text: "Use \`convert\` to create a document from a source file." }
+
+const DOCUMENT_DISTINCT_OUTPUTS: resultText.Pair = { today: "Document outputs must have distinct paths", text: "Use a different path for each Document output." }
+
+const DOCUMENT_INPUT_INVALID: resultText.Pair = { today: "Document input does not match its schema", text: "Document input does not match its schema." }
+
+const DOCUMENT_INSPECT_NO_OUTPUT: resultText.Pair = { today: "inspect does not write an output", text: "\`inspect\` writes no output." }
+
+const DOCUMENT_LOCAL_PATHS: resultText.Pair = { today: "Document paths must be local files", text: "Use local files for Document paths." }
+
+const DOCUMENT_MERGE_SOURCES: resultText.Pair = { today: "merge requires PDF sources", text: "Use PDF sources for \`merge\`." }
+
+const DOCUMENT_MERGE_SPLIT_PDF: resultText.Pair = { today: "merge and split take PDF files", text: "Use PDF files for \`merge\` and \`split\`." }
+
+const DOCUMENT_PATHS_CHANGED: resultText.Pair = { today: "Document output paths changed during rendering", text: "Document output paths changed during rendering." }
+
+const DOCUMENT_PRINT_HALTED: resultText.Pair = { today: "This operation was aborted", text: "Operation stopped." }
+
+const DOCUMENT_PRINT_TIMEOUT: resultText.Pair = { today: "Navigation timeout of 30000 ms exceeded", text: "Navigation exceeded the 30000 ms timeout." }
+
+const DOCUMENT_READER_NO_RESULT: resultText.Pair = { today: "Document reader ended without a result.", text: "The document reader returned no result." }
+
+const DOCUMENT_REQUIRES_OUTPUT: resultText.Pair = { today: "Document requires output", text: "Pass \`output\` to Document." }
+
+const DOCUMENT_SAME_FILE: resultText.Pair = { today: "Document outputs resolve to the same file", text: "Document outputs use the same file." }
+
+const DOCUMENT_SPLIT_PARTS: resultText.Pair = { today: "split requires parts, each with pages and output", text: "Pass \`parts\` to \`split\`. Each part needs \`pages\` and \`output\`." }
+
+const FETCH_FAILED: resultText.Pair = { today: "fetch failed", text: "Fetch failed." }
+
+const BIBTEX_EXPECTED_AT: resultText.Pair = { today: "BibTeX expected @ at character {at}", text: "BibTeX needs @ at character {at}." }
+
+const BIBTEX_EXPECTED_NAME: resultText.Pair = { today: "BibTeX expected a name at character {at}", text: "BibTeX needs a name at character {at}." }
+
+const BIBTEX_FIELD_NEEDS_COMMA: resultText.Pair = { today: "BibTeX field {key} requires a comma", text: "BibTeX field {key} needs a comma." }
+
+const BIBTEX_FIELD_NEEDS_EQUALS: resultText.Pair = { today: "BibTeX field {key} requires =", text: "BibTeX field {key} needs =" }
+
+const BIBTEX_MISSING_CROSSREF: resultText.Pair = { today: "Missing BibTeX crossref: {id}", text: "BibTeX crossref not found: {id}" }
+
+const BIBTEX_NEEDS_FIELDS: resultText.Pair = { today: "BibTeX {id} requires fields", text: "BibTeX {id} needs fields." }
+
+const BIBTEX_NO_TITLE: resultText.Pair = { today: "BibTeX {id} has no title", text: "No title for BibTeX {id}." }
+
+const BIBTEX_UNCLOSED_ENTRY: resultText.Pair = { today: "Unclosed BibTeX entry {id}", text: "Close BibTeX entry {id}." }
+
+const BIBTEX_UNKNOWN_STRING: resultText.Pair = { today: "Unknown BibTeX string: {name}", text: "Unknown BibTeX string: {name}" }
+
+const CITE_DUPLICATE: resultText.Pair = { today: "Missing title or duplicate reference id: {id}", text: "Title missing or reference id not unique: {id}" }
+
+const CROSSREF_NO_TITLE: resultText.Pair = { today: "Crossref returned no title for {doi}", text: "Crossref gave no title for {doi}." }
+
+const CROSSREF_STATUS: resultText.Pair = { today: "Crossref {status} for {doi}", text: "Crossref {status} for {doi}" }
+
+const CROSSREF_RETRY: resultText.Pair = { today: "; retry after {retry}", text: ". Retry after {retry}." }
+
+const DOCUMENT_CONTENTS_OVER_LIMIT: resultText.Pair = { today: "{path}: document contents exceed the 16 MiB extraction limit.", text: "{path}: document content exceeds the 16 MiB extraction limit." }
+
+const DOCUMENT_ENTRY_OVER_LIMIT: resultText.Pair = { today: "{path}: archive entry {name} exceeds the 4 MiB entry limit.", text: "{path}: archive entry {name} exceeds the 4 MiB entry limit." }
+
+const DOCUMENT_INVALID_DOI: resultText.Pair = { today: "Invalid DOI: {raw}", text: "Invalid DOI: {raw}" }
+
+const DOCUMENT_NEEDS_SHA: resultText.Pair = { today: "Existing output needs its current expectedSha256 from inspect: {path}", text: "For output {path}, supply the current \`expectedSha256\` from \`inspect\`." }
+
+const DOCUMENT_NOT_REGULAR: resultText.Pair = { today: "{path}: not a regular file.", text: "{path}: not a regular file." }
+
+const DOCUMENT_NOT_REGULAR_OUTPUT: resultText.Pair = { today: "Not a regular output file: {path}", text: "Not a regular output file: {path}" }
+
+const DOCUMENT_OUTPUT_CHANGED: resultText.Pair = { today: "Output changed during rendering: {path}", text: "Output changed during rendering: {path}" }
+
+const DOCUMENT_OVER_LIMIT_SHORT: resultText.Pair = { today: "{path}: exceeds the {mib} MiB document limit.", text: "{path}: over the {mib} MiB document limit." }
+
+const DOCUMENT_OVER_SIZE_LIMIT: resultText.Pair = { today: "{path}: exceeds the {mib} MiB document limit. Split the document and read one part at a time.", text: "{path}: over the {mib} MiB document limit. Split the document. Read one part at a time." }
+
+const DOCUMENT_PATH_CHANGED: resultText.Pair = { today: "Output path changed during rendering: {path}", text: "Output path changed during rendering: {path}" }
+
+const DOCUMENT_READ_BACK_DIFFERS: resultText.Pair = { today: "Document read-back differs: {path}", text: "Document read after the write does not match: {path}" }
+
+const DOCUMENT_REQUIRES_SOURCE: resultText.Pair = { today: "{op} requires source", text: "Pass \`source\` to \`{op}\`." }
+
+const DOCUMENT_ROLLBACK_INCOMPLETE: resultText.Pair = { today: "Document rollback incomplete for {paths}: Error: {why}", text: "Document rollback incomplete for {paths}. Error: {why}" }
+
+const DOCUMENT_TRUNCATED_ZIP: resultText.Pair = { today: "{path}: truncated ZIP; central directory is missing.", text: "{path}: partial ZIP. No central directory." }
+
+const INTERRUPTED: resultText.Pair = { today: "{tool} was interrupted. Outcome unknown. Inspect the current state before deciding what to do next.", text: "{tool} interrupted. Result unknown. Inspect the current state before you select the next action." }
+
+const CROSSREF_TERMS: resultText.Pair = { today: "Crossref bibliographic metadata is publicly available without sign-up and may be used for any purpose; abstracts can carry publisher or author copyright. This tool requests bibliographic fields, not abstracts. https://www.crossref.org/documentation/retrieve-metadata/rest-api/", text: "Crossref bibliographic metadata is public for any use without registration. Abstracts can have publisher or author copyright. This tool requests bibliographic fields, not abstracts. https://www.crossref.org/documentation/retrieve-metadata/rest-api/" }
+
+const CITATION_SCOPE: resultText.Pair = { today: "Basic journal-article and book references, formatted locally; not a CSL processor. Preserve supplied title capitalisation. Chicago uses author-date; Harvard uses author-date. Check journal-specific requirements before submission.", text: "Local format for basic journal-article and book references. Not a CSL processor. Keep title capitalisation as supplied. Chicago and Harvard use author-date. Verify the requirements of the journal before submission." }
+
+const PDF_LAYOUT: resultText.Pair = { today: "PDF page layout, fonts and images are not preserved in text conversion.", text: "Text conversion does not keep PDF page layout, fonts or images." }
+
+const SLIDE_LAYOUT: resultText.Pair = { today: "Slide text is reflowed; use LibreOffice to preserve slide layout", text: "Slide text reflows. Use LibreOffice to keep slide layout." }
+
+const DOCX_LAYOUT: resultText.Pair = { today: "DOCX page layout and document styles are not preserved.", text: "Conversion does not keep DOCX page layout or document styles." }
+
+const INPUT_CLOSED: resultText.Pair = { today: "Document input closed", text: "Document input closed." }
+
+const CSV_QUOTE: resultText.Pair = { today: "Malformed CSV quotation", text: "Invalid CSV quotation." }
+
+const CSV_OPEN: resultText.Pair = { today: "Unclosed CSV quotation", text: "Close the CSV quotation." }
+
+const DOC_LIMIT: resultText.Pair = { today: "Document exceeds the 16 MiB container limit.", text: "Document over the 16 MiB container limit." }
+
+const BAD_ENTRY: resultText.Pair = { today: "Invalid document archive entry: {name}", text: "Invalid document archive entry: {name}" }
+
+const DOC_TEXT_LIMIT: resultText.Pair = { today: "Document contents exceed the 16 MiB extraction limit.", text: "Document content exceeds the 16 MiB extraction limit." }
+
+const XML_DECLARATION: resultText.Pair = { today: "Document XML must not contain a document type or entity declaration", text: "Do not use document type or entity declarations in document XML." }
+
+const XML_INVALID: resultText.Pair = { today: "Invalid document XML: {errors}", text: "Invalid document XML: {errors}" }
+
+const DOC_ENTRY: resultText.Pair = { today: "Document archive lacks {name}", text: "Document archive has no {name}." }
+
+const SLIDE_RELATION: resultText.Pair = { today: "Invalid presentation slide relationship", text: "Invalid presentation slide relationship." }
+
+const SLIDE_MISSING: resultText.Pair = { today: "Presentation slide is absent or outside its package", text: "Presentation slide missing or outside its package." }
+
+const PICTURE_TYPE: resultText.Pair = { today: "Document image must be PNG or JPEG: {path}", text: "Use PNG or JPEG for the document image: {path}" }
+
+const FOOTNOTE: resultText.Pair = { today: "Duplicate footnote: {id}", text: "Duplicate footnote: {id}" }
+
+const TEMPLATE: resultText.Pair = { today: "Template creation uses replacements; append a section in a separate call", text: "Templates use \`replacements\`. Append a section in a separate call." }
+
+const MARGINS: resultText.Pair = { today: "Page margins leave no content area", text: "Page margins leave no space for content." }
+
+const FONT: resultText.Pair = { today: "The plain PDF font cannot encode this text; use renderer:\"browser\" with a provisioned browser", text: "The plain PDF font cannot encode this text. Use renderer:\"browser\" with an available browser." }
+
+const CREATE_OUTPUT: resultText.Pair = { today: "create requires output", text: "Pass \`output\` to \`create\`." }
+
+const OUTPUT_FORMAT: resultText.Pair = { today: "Unsupported Document output format: {format}", text: "Document does not support this output format: {format}" }
+
+const BAD_RANGE: resultText.Pair = { today: "Invalid page range: {part}", text: "Invalid page range: {part}" }
+
+const PAGE_RANGE: resultText.Pair = { today: "Page range {part} is outside 1-{count}", text: "Page range {part} outside 1-{count}." }
+
+const MERGE_FILES: resultText.Pair = { today: "merge requires sources and output", text: "Pass \`sources\` and \`output\` to \`merge\`." }
+
+const PDF_SOURCE: resultText.Pair = { today: "PDF page operations require source", text: "Pass \`source\` for PDF page operations." }
+
+const SPLIT_FILES: resultText.Pair = { today: "split requires parts with pages and output", text: "Pass \`parts\` with \`pages\` and \`output\` to \`split\`." }
+
+const PDF_FONTS: resultText.Pair = { today: "PDF text uses unsupported fonts; the PDF text reader is required for this conversion", text: "This conversion needs the PDF text reader. The PDF text uses unsupported fonts." }
+
+const PDF_IMAGES: resultText.Pair = { today: "PDF contains image-only pages; read those pages with OCR before converting their text", text: "This PDF has pages with only images. Read them with OCR before text conversion." }
+
+const SOURCE_FORMAT: resultText.Pair = { today: "Unsupported source format: {ext}", text: "Source format not supported: {ext}" }
+
+const CONVERTER: resultText.Pair = { today: "{choice} is unavailable for {from} to {to}", text: "{choice} unavailable for {from} to {to}." }
+
+const EXTERNAL: resultText.Pair = { today: "External converters require documents without external relationships, embedded programs or linked fields", text: "External converters require documents without external relationships, embedded programs or linked fields." }
+
+const PROGRAM_FAILED: resultText.Pair = { today: "{program} exited {code}: {error}", text: "{program} exit {code}: {error}" }
+
+const DOCX_BODY: resultText.Pair = { today: "DOCX has no document body", text: "No document body in DOCX." }
+
+const CONVERT_FILES: resultText.Pair = { today: "convert requires source and output", text: "Pass \`source\` and \`output\` to \`convert\`." }
+
+const APPEND_FILES: resultText.Pair = { today: "append requires DOCX source and output", text: "Use DOCX for \`append\` source and output." }
+
+const SHEET_SELECT: resultText.Pair = { today: "Choose sheet: {sheets}", text: "Select a sheet: {sheets}" }
+
+const SHEET_MISSING: resultText.Pair = { today: "Worksheet not found: {sheet}", text: "No worksheet: {sheet}" }
+
+const INSPECT_FILE: resultText.Pair = { today: "inspect requires source and does not write an output", text: "Pass \`source\` to \`inspect\`. It writes no output." }
+
+const INSPECT_FORMAT: resultText.Pair = { today: "Unsupported inspect format: {format}", text: "\`inspect\` does not support this format: {format}" }
+
+const INPUT_ERROR: resultText.Pair = { today: "Error: {message}", text: "Error: {message}" }
+
+const DOCX_PAGINATION: resultText.Pair = { today: "DOCX page count depends on layout; explicit page breaks are counted separately", text: "Layout sets the DOCX page count. Explicit page breaks have a separate count." }

@@ -1,0 +1,101 @@
+const SAFE_ENV_VARS = ["GOEXPERIMENT", "GOOS", "GOARCH", "CGO_ENABLED", "GO111MODULE", "RUST_BACKTRACE", "RUST_LOG", "NODE_ENV", "PYTHONUNBUFFERED", "PYTHONDONTWRITEBYTECODE", "PYTEST_DISABLE_PLUGIN_AUTOLOAD", "PYTEST_DEBUG", "ANTHROPIC_API_KEY", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_TIME", "CHARSET", "TERM", "COLORTERM", "NO_COLOR", "FORCE_COLOR", "TZ", "LS_COLORS", "LSCOLORS", "GREP_COLOR", "GREP_COLORS", "GCC_COLORS", "TIME_STYLE", "BLOCK_SIZE", "BLOCKSIZE"]
+const SAFE_ENV_PREFIX_RE = regex.compile("^([A-Za-z_][A-Za-z0-9_]*)=[A-Za-z0-9_./:@%+,=-]*[ \\t]+", "")
+const WRAPPER_COMMANDS = ["timeout", "time", "nice", "stdbuf", "nohup"]
+const WRAPPER_HEAD = regex.compile("^([a-z]+)[ \\t]+([\\s\\S]+)\$", "")
+const END_OF_OPTIONS = regex.compile("^--[ \\t]+", "")
+const DURATION = regex.compile("^\\d+(?:\\.\\d+)?[smhd]?[ \\t]+", "")
+const NICE_LEVEL = regex.compile("^(?:-n[ \\t]*[+-]?\\d+|-\\d+)[ \\t]+", "")
+const STDBUF_FLAGS = regex.compile("^(?:-[ioe](?:[ \\t]+)?(?:L|N|\\d+)[ \\t]+)+", "")
+const TIMEOUT_FLAGS = [regex.compile("^(?:--foreground|--preserve-status|--verbose)[ \\t]+", ""), regex.compile("^(?:--kill-after|--signal)(?:=|[ \\t]+)[A-Za-z0-9_.+-]+[ \\t]+", ""), regex.compile("^-v[ \\t]+", ""), regex.compile("^-[ks](?:[ \\t]+)?[A-Za-z0-9_.+-]+[ \\t]+", "")]
+
+function stripComments(command: string): string {
+  const kept = command.split("\n").filter(line => {
+    const trimmed = line.trim()
+    return trimmed.length > 0 && !trimmed.startsWith("#")
+  })
+  return kept.length == 0 ? command : kept.join("\n")
+}
+
+function groupText(text: string, m: regex.Match, n: int): string {
+  return m.groups[2 * n] < 0 ? "" : text.slice(m.groups[2 * n], m.groups[2 * n + 1])
+}
+
+function stripTimeoutFlags(rest: string): string {
+  let out = rest
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const re of TIMEOUT_FLAGS) {
+      const found = regex.find(re, out, 0)
+      if (found != null) {
+        out = out.slice(found.end)
+        changed = true
+      }
+    }
+  }
+  return out
+}
+
+function stripOneWrapper(command: string): string {
+  const head = regex.find(WRAPPER_HEAD, command, 0)
+  if (head == null) {
+    return command
+  }
+  const wrapper = groupText(command, head, 1)
+  if (!WRAPPER_COMMANDS.includes(wrapper)) {
+    return command
+  }
+  let rest = groupText(command, head, 2)
+  if (wrapper == "timeout") {
+    rest = regex.replace(END_OF_OPTIONS, stripTimeoutFlags(rest), "")
+    const duration = regex.find(DURATION, rest, 0)
+    if (duration == null) {
+      return command
+    }
+    rest = rest.slice(duration.end)
+  } else if (wrapper == "nice") {
+    rest = regex.replace(NICE_LEVEL, rest, "")
+  } else if (wrapper == "stdbuf") {
+    const flags = regex.find(STDBUF_FLAGS, rest, 0)
+    if (flags == null) {
+      return command
+    }
+    rest = rest.slice(flags.end)
+  }
+  rest = regex.replace(END_OF_OPTIONS, rest, "").trim()
+  return rest.length > 0 ? rest : command
+}
+
+function stripLeadingSafeEnvVars(command: string): string {
+  const found = regex.find(SAFE_ENV_PREFIX_RE, command, 0)
+  if (found == null || !SAFE_ENV_VARS.includes(groupText(command, found, 1))) {
+    return command
+  }
+  return command.slice(found.end)
+}
+
+function stripSafeWrappers(command: string): string {
+  let current = command.trim()
+  let changed = true
+  while (changed) {
+    changed = false
+    const withoutComments = stripComments(current).trim()
+    if (withoutComments != current) {
+      current = withoutComments
+      changed = true
+      continue
+    }
+    const withoutEnv = stripLeadingSafeEnvVars(current).trim()
+    if (withoutEnv != current) {
+      current = withoutEnv
+      changed = true
+      continue
+    }
+    const withoutWrapper = stripOneWrapper(current)
+    if (withoutWrapper != current) {
+      current = withoutWrapper
+      changed = true
+    }
+  }
+  return current
+}

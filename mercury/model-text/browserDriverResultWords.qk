@@ -1,0 +1,21 @@
+const UNSUPPORTED_PLATFORM: resultText.Pair = { today: "unsupported platform for the managed browser cache", text: "Platform not supported for the managed browser cache." }
+
+const STABLE_DEADLINE: resultText.Pair = { today: "resolving the current stable Chrome-for-Testing build exceeded its {ms}ms deadline (offline, or a filtered network?)", text: "No current stable Chrome-for-Testing build ID within {ms}ms. The network can be offline or filtered." }
+
+const GOT_STATUS: resultText.Pair = { today: "Got status code {status}", text: "Status code: {status}" }
+
+const VERSIONS_UNREADABLE: resultText.Pair = { today: "Could not parse JSON from {url}", text: "Cannot parse JSON from {url}." }
+
+const NO_STABLE_BUILD: resultText.Pair = { today: "Cannot read properties of undefined (reading 'version')", text: "Cannot read `version` from `undefined`." }
+
+const DOWNLOAD_STATUS: resultText.Pair = { today: "Download failed: server returned code {status}. URL: {url}", text: "Download failed: Server returned {status}. URL: {url}" }
+
+const NOT_FOUND_HOST: resultText.Pair = { today: "getaddrinfo ENOTFOUND {host}", text: "getaddrinfo ENOTFOUND {host}" }
+
+const EXTRACTION_FAILED: resultText.Pair = { today: "Extraction failed: {detail}", text: "Extraction failed: {detail}" }
+
+const INCOMPLETE_INSTALLATION: resultText.Pair = { today: "The browser folder ({outputPath}) exists but the executable ({executablePath}) is missing. An earlier install of this build probably did not finish. Delete {outputPath} and install the browser again.", text: "Browser folder {outputPath} exists but executable {executablePath} is missing. An earlier installation of this build possibly did not finish. Delete {outputPath}. Install the browser again." }
+
+const INCOMPLETE_BUILD: resultText.Pair = { today: "incomplete Chrome for Testing {buildId} build at {buildDir} (executable missing) — run /browser remove {buildId}, then provision again", text: "Incomplete Chrome for Testing {buildId} at {buildDir}. No executable. Run /browser remove {buildId}. Then provision again." }
+
+const ALL_PROVIDERS_FAILED: resultText.Pair = { today: "All providers failed for chrome {buildId}:\n  - DefaultProvider: {message}", text: "All providers failed for chrome {buildId}:\n  - DefaultProvider: {message}" }

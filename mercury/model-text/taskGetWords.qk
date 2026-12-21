@@ -1,0 +1,3 @@
+const DESCRIPTION = { today: "Returns one task's id, subject, description, status (pending, in_progress, completed), blocks and blockedBy. Read a task before starting it (confirming blockedBy is empty) or when assigned; use TaskList for the full list overview.", text: "Get task ID, subject, description, status (`pending`, `in_progress`, `completed`), blocks and blockedBy. Read on assignment and before work. Confirm blockedBy is empty before work. Use TaskList for the full list." }
+
+const FIELD_TASK_ID = { today: "The id of the task to retrieve", text: "Task ID to read." }

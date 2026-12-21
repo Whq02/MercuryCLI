@@ -1,0 +1,16 @@
+const SHORT = regex.compile("^--short(?:\\s+|$)", "")
+
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const lead = args.trimStart()
+  const short = regex.find(SHORT, lead, 0)
+  const initial = short != null ? lead.slice(short.end) : args
+  const kind: issueForms.IssueKind | null = short != null ? "tester" : processSlashCommand.invokedAs().toLowerCase() == "bug" ? "bug" : null
+  BugReport.opened(kind, initial)
+  if (!chat.popup({ ...settingsPopup.inputCard("feedback"), bodyOwnsEscape: true })) {
+    chatting.status = 1
+    processSlashCommand.refuseUnavailable(command)
+    return "done"
+  }
+  BugReport.started()
+  return "done"
+}

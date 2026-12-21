@@ -1,0 +1,112 @@
+const ASK_WAIT_MS = 600000
+const END_WAIT_MS = 10000
+const ACTOR = "dap"
+const REAP = "reap"
+const CREATE = "create "
+const STOP = "stop "
+const REMOVE = "remove "
+const PRESENT = "present "
+const DISPOSE = "dispose "
+
+door function summon() uses files, network, clock, shell, screen, random {
+  rpcMail.enlist(ACTOR, jobs.kept(spawn run()))
+}
+
+function run(): int uses files, network, clock, shell, screen, random {
+  let w = dapClient.world()
+  while (true) {
+    const letter = rpcMail.take(ACTOR)
+    if (letter != null && letter.body == REAP) {
+      while (w.sessions.length > 0) {
+        dapClient.remove(w, dapClient.root(w, 0))
+      }
+      rpcMail.answer(letter.serial, "")
+    } else if (letter != null && letter.body.startsWith(CREATE)) {
+      rpcMail.unhalt(ACTOR, letter.owner)
+      rpcMail.answer(letter.serial, dapSessions.created(w, letter.body.slice(CREATE.length)))
+    } else if (letter != null && letter.body.startsWith(STOP)) {
+      rpcMail.unhalt(ACTOR, letter.owner)
+      rpcMail.answer(letter.serial, dapSessions.stopped(w, letter.body.slice(STOP.length)))
+    } else if (letter != null && letter.body.startsWith(PRESENT)) {
+      rpcMail.answer(letter.serial, dapSessions.present(w, letter.body.slice(PRESENT.length)))
+    } else if (letter != null && letter.body.startsWith(REMOVE)) {
+      rpcMail.answer(letter.serial, dapSessions.removed(w, letter.body.slice(REMOVE.length)))
+    } else if (letter != null && letter.body.startsWith(DISPOSE)) {
+      const owner = letter.body.slice(DISPOSE.length)
+      while (dapClient.listed(w, owner).length > 0) {
+        dapClient.remove(w, dapClient.listed(w, owner)[0])
+      }
+      rpcMail.answer(letter.serial, "")
+    } else if (letter != null) {
+      rpcMail.unhalt(ACTOR, letter.owner)
+      rpcMail.answer(letter.serial, debugCall.serve(w, letter.owner, letter.body))
+    } else {
+      dapClient.step(w, 40)
+    }
+  }
+  return 0
+}
+
+function ask(owner: string, body: string, seat: string): string uses files, network, clock, shell, screen, random fails rpcMail.Fell {
+  const serial = rpcMail.post(ACTOR, owner, body)
+  if (!rpcMail.alive(ACTOR)) {
+    summon()
+  }
+  return rpcMail.wait(ACTOR, owner, serial, seat, clock.now() + ASK_WAIT_MS)
+}
+
+function reap() uses files, shell, network, clock, random {
+  if (rpcMail.alive(ACTOR)) {
+    try {
+      rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", REAP), "", clock.now() + END_WAIT_MS)
+    } catch {
+    }
+  }
+}
+
+function disposeOwner(owner: string) uses clock {
+  if (rpcMail.alive(ACTOR)) {
+    try {
+      rpcMail.wait(ACTOR, owner, rpcMail.post(ACTOR, owner, `${DISPOSE}${owner}`), "", clock.now() + END_WAIT_MS)
+    } catch {
+    }
+  }
+}
+
+function createSession(spec: dapSessions.SessionSpec, seat: string): dapSessions.Created uses files, network, clock, shell, screen, random {
+  const reply = ask(spec.owner, `${CREATE}${json.stringify(spec)}`, seat) catch (e: rpcMail.Fell) {
+    return { ok: false, label: "", error: `${e.what} at ${e.at}` }
+  }
+  return json.parse<dapSessions.Created>(reply) catch {
+    return { ok: false, label: "", error: reply }
+  }
+}
+
+function waitForStopOutcome(owner: string, id: string, timeoutMs: int, seat: string): dapSessions.StopOutcome uses files, network, clock, shell, screen, random {
+  const asked: dapSessions.StopAsk = { owner, id, timeoutMs }
+  const reply = ask(owner, `${STOP}${json.stringify(asked)}`, seat) catch (e: rpcMail.Fell) {
+    return { state: "gone", reason: "", threadId: -1, label: "", ended: `${e.what} at ${e.at}`, output: [] }
+  }
+  return json.parse<dapSessions.StopOutcome>(reply) catch {
+    return { state: "gone", reason: "", threadId: -1, label: "", ended: reply, output: [] }
+  }
+}
+
+function removeSession(owner: string, id: string, seat: string) uses files, network, clock, shell, screen, random {
+  const asked: dapSessions.StopAsk = { owner, id, timeoutMs: 0 }
+  try {
+    ask(owner, `${REMOVE}${json.stringify(asked)}`, seat)
+  } catch {
+  }
+}
+
+function hasSession(owner: string, id: string, seat: string): bool uses files, network, clock, shell, screen, random {
+  if (!rpcMail.alive(ACTOR)) {
+    return false
+  }
+  const asked: dapSessions.StopAsk = { owner, id, timeoutMs: 0 }
+  const reply = ask(owner, `${PRESENT}${json.stringify(asked)}`, seat) catch {
+    return false
+  }
+  return reply == "live"
+}

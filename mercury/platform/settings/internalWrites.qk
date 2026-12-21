@@ -1,0 +1,26 @@
+let internalWriteMarks: Map<string, int> = new Map()
+
+door function mark(path: string, at: int) {
+  internalWriteMarks.set(path, at)
+}
+
+door function take(path: string, now: int, windowMs: int): bool {
+  const markedAt = internalWriteMarks.get(path)
+  if (markedAt == null || now - markedAt > windowMs) {
+    return false
+  }
+  internalWriteMarks.delete(path)
+  return true
+}
+
+door function clearInternalWrites() {
+  internalWriteMarks = new Map()
+}
+
+function markInternalWrite(path: string) uses clock {
+  mark(path, clock.now())
+}
+
+function consumeInternalWrite(path: string, windowMs: int): bool uses clock {
+  return take(path, clock.now(), windowMs)
+}

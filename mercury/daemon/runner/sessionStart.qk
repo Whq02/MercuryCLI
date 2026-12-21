@@ -1,0 +1,57 @@
+const SESSION_END_HOOK_BUDGET_MS = 1500
+
+let firstPrompt: systemNotice.Notice | null = null
+let startParts: dialog.Part[] = []
+
+door function keepStart(prompt: string | null, parts: dialog.Part[]) {
+  if (prompt != null) {
+    firstPrompt = systemNotice.hook(prompt)
+  }
+  startParts = startParts.concat(parts)
+}
+
+door function takeFirstPrompt(): systemNotice.Notice | null {
+  const taken = firstPrompt
+  firstPrompt = null
+  return taken
+}
+
+door function takeSessionStartParts(): dialog.Part[] {
+  const taken = startParts
+  startParts = []
+  return taken
+}
+
+function runSessionStartHooks(reason: "new" | "resumed", sessionId: string, model: string) uses files, shell, clock, random, screen, network, secrets {
+  fileChangedWatcher.initializeFileChangedWatcher(filesCwd.getOriginalCwd())
+  if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE"))) {
+    return
+  }
+  if (!hooksConfigSnapshot.managedHooksOnly()) {
+    extensionBoot.ensureExtensionsLoaded()
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("reason", reason)
+  fields.set("model", model)
+  const result = hookFire.fireHooks("session.start", fields, { scope: { sessionId, crewmateId: "", cwd: "" }, budgetMs: 0, permissionMode: "" })
+  toolHooks.shown("", { ...result, outcomes: result.outcomes.filter(outcome => outcome.state.kind != "text") })
+  sessionEnvironment.invalidateSessionEnvCache()
+  const parts = toolHooks.hookContexts(result)
+  keepStart(reason == "new" ? result.answer.prompt : null, parts)
+  const watch = result.answer.watch
+  if (watch != null && watch.length > 0) {
+    fileChangedWatcher.updateWatchPaths(watch)
+  }
+}
+
+function runSessionEndHooks(reason: string, sessionId: string) uses files, shell, clock, random, screen, network, secrets {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("reason", contract.SESSION_END_REASONS.includes(reason) ? reason : "quit")
+  const fired = hookFire.fireHooks("session.end", fields, { scope: { sessionId, crewmateId: "", cwd: "" }, budgetMs: SESSION_END_HOOK_BUDGET_MS, permissionMode: "" })
+  for (const outcome of fired.outcomes) {
+    if (outcome.state.kind == "failed") {
+      screen.error(outcome.state.text)
+    }
+  }
+  background.endBackgroundHooks()
+}

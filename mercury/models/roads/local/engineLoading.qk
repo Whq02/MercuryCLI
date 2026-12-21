@@ -1,0 +1,82 @@
+type Health = { status: int, body: json.Value }
+
+type EngineLoading = { root: string, name: string, where: string, model: string, budgetMs: int, sinceMs: int }
+
+const ENGINE_LOAD_POLL_MS = 1000
+
+function health(root: string): Health | null uses files, shell, network, clock, random, screen, secrets {
+  const url = `${root}/health`
+  const port = localDiscovery.loopbackPort(url)
+  if (port == null) {
+    return null
+  }
+  let headers: Map<string, string> = { accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
+  const key = localApiKey.resolveLocalApiKey()
+  if (key != null) {
+    headers.set("authorization", `Bearer ${key.key}`)
+  }
+  let c = localFetch.request(port, "GET", "/health", fetchDeadline.withFetchDefaults(headers), "", localDiscovery.LOCAL_PROBE_TIMEOUT_MS)
+  let parts: string[] = []
+  while (!c.done) {
+    const piece = loophttp.next(c)
+    if (piece.length > 0) {
+      parts.push(String.fromCharCode(...piece))
+    }
+  }
+  loophttp.close(c)
+  const status = c.http.code
+  return status == 0 ? null : { status, body: wirecore.parse(parts.join("")) }
+}
+
+function loadingName(answer: Health | null): string | null {
+  if (answer == null || answer.status != 503 || answer.body == null || answer.body.kind != "map") {
+    return null
+  }
+  const name = wirecore.at(answer.body, "model")
+  return wirecore.text(answer.body, "status") == "loading" && wirecore.text(answer.body, "served_by") == localEngineIdentity.ENGINE_SERVED_BY && name != null && name.kind == "string" ? name.string : null
+}
+
+function hostOf(root: string): string {
+  const scheme = root.indexOf("://")
+  const rest = scheme < 0 ? root : root.slice(scheme + 3)
+  const slash = rest.indexOf("/")
+  return slash < 0 ? rest : rest.slice(0, slash)
+}
+
+function engineLoading(wire: string, now: int): EngineLoading | null uses files, shell, network, clock, random, screen, secrets {
+  for (const target of localDiscovery.servingTargets()) {
+    const name = loadingName(health(target.root))
+    if (name != null && name.toLowerCase() == wire.toLowerCase()) {
+      const where = `${localEngineIdentity.ENGINE_WORDS} at ${hostOf(target.root)}`
+      return { root: target.root, name, where, model: `${name} on ${where}`, budgetMs: localEngineIdentity.ENGINE_LOAD_WAIT_MS, sinceMs: now }
+    }
+  }
+  return null
+}
+
+function reportLoading(model: string, sinceMs: int, budgetMs: int) uses screen {
+  runnerRows.loading(model, 1, sinceMs, budgetMs, 0, false, 0, sinceMs, false)
+  if (!runnerPorts.state().wire) {
+    const line = streamIdleBudget.loadingDeadlineLine({ kind: "first-byte", cold: false, promptTokens: 0, model: model, budgetMs: budgetMs, sinceMs: sinceMs, attempt: 1, phase: "loading" })
+    if (line != null) screen.error(line)
+  }
+}
+
+function engineLoaded(loading: EngineLoading, request: dialog.Request): string | null uses files, shell, network, clock, random, screen, secrets {
+  const until = clock.now() + loading.budgetMs
+  while (clock.now() < until) {
+    if (withRetry.stopped(request)) {
+      return null
+    }
+    const answer = health(loading.root)
+    if (answer != null && answer.status == 200) {
+      return null
+    }
+    if (loadingName(answer) != loading.name) {
+      return `${loading.where} stopped while it was loading ${loading.name}, so the turn was not sent; its serve command says why`
+    }
+    clock.sleep(ENGINE_LOAD_POLL_MS)
+  }
+  const minute: float = 60000
+  return `${loading.where} was still loading ${loading.name} after ${Math.round(loading.budgetMs / minute)} min, so the turn was not sent`
+}

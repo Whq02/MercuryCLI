@@ -1,0 +1,10 @@
+type HookProgress = {
+  type: "hook_progress",
+  event: string,
+  name: string,
+  state: "running" | "ran" | "waiting",
+  count: int,
+  timeoutS: int | null,
+  elapsedS: int | null,
+  line: string | null,
+}

@@ -1,0 +1,21 @@
+{
+ "ref": "e6fb054fb",
+ "commit": "e6fb054fb1ff35334b2634b3d23dcb5bf6fd636a",
+ "clone_seconds": 1.2,
+ "build_seconds": 50.1,
+ "exit": 0,
+ "built": true,
+ "largest_process_max_rss_mb": 7666.7,
+ "tree_peak_footprint_mb": 7638.6,
+ "at_peak": {
+  "87682": 1.2,
+  "87684": 1.6,
+  "87697": 2.2,
+  "87844": 7633.6
+ },
+ "load_at_end": [
+  10.2919921875,
+  9.3984375,
+  9.5712890625
+ ]
+}

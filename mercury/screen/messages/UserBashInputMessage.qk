@@ -1,0 +1,15 @@
+function UserBashInputMessage(theme: themeTheme.Theme, nameplate: string, text: string, width: int): string[] {
+  const input = UserCommandMessage.extractTag(text, "bash-input")
+  if (input == null || input == "") {
+    return []
+  }
+  const lead = nameplate + color.paint("! ", theme.bashBorder)
+  const room = max(1, width - wrap.width(lead) - 1)
+  let rows: string[] = []
+  const found = wrap.flowed(color.paint(wrap.plain(input), theme.text), room)
+  for (let i = 0; i < found.length; i += 1) {
+    const row = (i == 0 ? lead : glyphs.padTo("", wrap.width(lead))) + found[i]
+    rows.push(color.ground(`${row}${glyphs.padTo("", max(0, width - wrap.width(row)))}`, theme.bashMessageBackgroundColor))
+  }
+  return rows
+}

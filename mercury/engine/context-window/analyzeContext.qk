@@ -1,0 +1,600 @@
+const TOOL_TOKEN_COUNT_OVERHEAD = 500
+const COUNT_FLIGHTS = 8
+const UNKNOWN_NAME = "unknown"
+const FREE_SPACE_NAME = "Free space"
+const AUTO_RESERVE_NAME = "Autocompact buffer"
+const MANUAL_RESERVE_NAME = "Compact buffer"
+const UNMEASURED_NAME = "Unmeasured (recorded usage)"
+
+type Category = { name: string, tokens: int, tint: int, isDeferred: bool }
+
+type GridSquare = { tint: int, isFilled: bool, categoryName: string, tokens: int, percentage: int, squareFullness: float }
+
+type SystemPromptSectionDetail = { name: string, tokens: int }
+
+type MemoryFile = { path: string, type: string, tokens: int }
+
+type McpToolDetail = { name: string, serverName: string, tokens: int, isLoaded: bool }
+
+
+type SlashCommands = { totalCommands: int, includedCommands: int, tokens: int }
+
+type SkillFrontmatter = { name: string, source: string, tokens: int }
+
+type ListingTruncation = { budgetChars: int, nameOnly: int, withheld: int }
+
+type Skills = { totalSkills: int, includedSkills: int, tokens: int, skillFrontmatter: SkillFrontmatter[], listingTruncation: ListingTruncation | null }
+
+type ToolCallsByType = { name: string, callTokens: int, resultTokens: int }
+
+type NamedTokens = { name: string, tokens: int }
+
+type MessageBreakdown = { toolCallTokens: int, toolResultTokens: int, attachmentTokens: int, assistantMessageTokens: int, userMessageTokens: int, toolCallsByType: ToolCallsByType[], attachmentsByType: NamedTokens[] }
+
+type ApiUsage = { input_tokens: int, output_tokens: int, cache_creation_input_tokens: int, cache_read_input_tokens: int }
+
+type ContextData = {
+  categories: Category[],
+  totalTokens: int,
+  maxTokens: int,
+  rawMaxTokens: int,
+  percentage: int,
+  gridRows: GridSquare[][],
+  model: string,
+  memoryFiles: MemoryFile[],
+  systemPromptSections: SystemPromptSectionDetail[],
+  mcpTools: McpToolDetail[],
+  slashCommands: SlashCommands | null,
+  skills: Skills | null,
+  isAutoFoldEnabled: bool,
+  autoFoldThreshold: int | null,
+  countsAvailable: bool,
+  toolDefinitionsUnmeasured: bool,
+  messageBlocksUnmeasured: bool,
+  messageBreakdown: MessageBreakdown | null,
+  apiUsage: ApiUsage | null
+}
+
+type Counter = { down: bool }
+
+type Ask = { messages: tokenEstimation.CountMessages | null, tools: dialog.Tool[], system: dialog.TextBlockParam[], fallback: bool }
+
+type McpMeasure = { mcpToolTokens: int, mcpToolDetails: McpToolDetail[], deferredToolTokens: int, unmeasured: bool }
+
+type Grid = { width: int, height: int }
+
+function fraction(part: int, whole: int): float {
+  const top: float = part
+  const bottom: float = whole
+  return top / bottom
+}
+
+function countingApplies(): bool uses files, shell, secrets {
+  return routeLaw.declaredRouteOf(engineModel.getEngineModel()) == "anthropic"
+}
+
+function noteCounterAnsweredNothing(mut counter: Counter): int | null uses files, shell, clock, random, screen, secrets {
+  if (countingApplies() && !counter.down) {
+    counter.down = true
+    debugLog.logForDebugging("analyzeContext: the token counter answered nothing on a route that serves it \u{2014} the rest of this analysis asks no more", "warn")
+  }
+  return null
+}
+
+function textAsk(content: string): Ask {
+  return { messages: tokenEstimation.ofText(content), tools: [], system: [], fallback: true }
+}
+
+function toolsAsk(tools: dialog.Tool[]): Ask {
+  return { messages: tokenEstimation.ofNothing(), tools, system: [], fallback: true }
+}
+
+function requestAsk(history: dialog.Turn[], tools: dialog.Tool[], system: dialog.TextBlockParam[]): Ask {
+  return { messages: tokenEstimation.ofTurns(history), tools, system, fallback: false }
+}
+
+function askedOnce(ask: Ask): int | null uses files, shell, network, clock, random, secrets, screen {
+  const messages = ask.messages
+  if (messages == null) {
+    return null
+  }
+  const count = tokenEstimation.countMessagesWithAPI(messages, ask.tools, ask.system)
+  if (count != null || !ask.fallback) {
+    return count
+  }
+  debugLog.logForDebugging("analyzeContext: message token API returned nothing; trying secondary counter", "debug")
+  const fallback = tokenEstimation.countTokensViaHaikuFallback(messages, ask.tools)
+  if (fallback == null) {
+    debugLog.logForDebugging("analyzeContext: secondary token counter returned nothing", "debug")
+  }
+  return fallback
+}
+
+function countAll(mut counter: Counter, asks: Ask[]): (int | null)[] uses files, shell, network, clock, random, secrets, screen {
+  let counts: (int | null)[] = []
+  while (counts.length < asks.length && !counter.down) {
+    let flights: Job<int | null fails files.Denied | files.NotFound | shell.NotStarted>[] = []
+    for (let i = counts.length; i < asks.length && flights.length < COUNT_FLIGHTS; i += 1) {
+      flights.push(spawn askedOnce(asks[i]))
+    }
+    for (const flight of flights) {
+      const count: int | null = await flight catch (e: Fault) {
+        debugLog.logForDebugging(`analyzeContext: a count failed: ${e.what} at ${e.at}`, "warn")
+        null
+      }
+      if (count == null) {
+        noteCounterAnsweredNothing(counter)
+      }
+      counts.push(count)
+    }
+  }
+  while (counts.length < asks.length) {
+    counts.push(null)
+  }
+  return counts
+}
+
+function collectUsedToolNames(history: dialog.Turn[]): string[] {
+  let names: string[] = []
+  for (const turn of history) {
+    if (turn.role == "assistant") {
+      for (const part of turn.parts) {
+        if (part.kind == "call" && !names.includes(part.name)) {
+          names.push(part.name)
+        }
+      }
+    }
+  }
+  return names
+}
+
+function toolWeightJson(tool: dialog.Tool): string {
+  let out: string[] = ["{\"name\":"]
+  json.quote(tool.name, out)
+  out.push(",\"description\":")
+  json.quote(tool.description, out)
+  out.push(`,"input_schema":${tool.schema == "" ? "{}" : tool.schema}}`)
+  return out.join("")
+}
+
+function measureMcpTools(rawTotal: int, mcpTools: dialog.Tool[], usedToolNames: string[], searchEnabled: bool): McpMeasure {
+  if (mcpTools.length == 0) {
+    return { mcpToolTokens: 0, mcpToolDetails: [], deferredToolTokens: 0, unmeasured: false }
+  }
+  const bulkTotal = max(0, rawTotal - TOOL_TOKEN_COUNT_OVERHEAD)
+  let weights: int[] = []
+  let weightSum = 0
+  for (const tool of mcpTools) {
+    const weight = roughTokenEstimation.roughTokenCountEstimation(toolWeightJson(tool), roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN)
+    weights.push(weight)
+    weightSum += weight
+  }
+  weightSum = max(1, weightSum)
+  let details: McpToolDetail[] = []
+  let loadedTokens = 0
+  let deferredTokens = 0
+  for (let index = 0; index < mcpTools.length; index += 1) {
+    const tool = mcpTools[index]
+    const tokens = Math.round(fraction(weights[index], weightSum) * bulkTotal)
+    const parts = tool.name.split("__")
+    const serverName = parts.length > 1 && parts[1] != "" ? parts[1] : UNKNOWN_NAME
+    const isLoaded = usedToolNames.includes(tool.name) || tool.deferred != true
+    if (isLoaded) {
+      loadedTokens += tokens
+    } else {
+      deferredTokens += tokens
+    }
+    details.push({ name: tool.name, serverName, tokens, isLoaded })
+  }
+  if (searchEnabled) {
+    return { mcpToolTokens: loadedTokens, mcpToolDetails: details, deferredToolTokens: deferredTokens, unmeasured: false }
+  }
+  return { mcpToolTokens: bulkTotal, mcpToolDetails: details, deferredToolTokens: 0, unmeasured: false }
+}
+
+function sectionDisplayName(part: string): string {
+  for (const line of part.split("\n")) {
+    let hashes = 0
+    while (hashes < line.length && line[hashes] == "#") {
+      hashes += 1
+    }
+    if (hashes > 0 && hashes < line.length && (line[hashes] == " " || line[hashes] == "\t")) {
+      const heading = line.slice(hashes).trim()
+      if (heading != "") {
+        return heading
+      }
+    }
+  }
+  const firstLine = part.split("\n").find(line => line.trim().length > 0) ?? ""
+  return firstLine.length > 40 ? `${firstLine.slice(0, 40)}\u{2026}` : firstLine
+}
+
+function systemSections(effectiveSystemPrompt: string[], systemContext: string[][]): string[][] {
+  let sections: string[][] = []
+  for (const part of effectiveSystemPrompt) {
+    if (part != "") {
+      sections.push([sectionDisplayName(part), part])
+    }
+  }
+  for (const pair of systemContext) {
+    if (pair[1] != "") {
+      sections.push([pair[0], pair[1]])
+    }
+  }
+  return sections
+}
+
+function requestSystemOf(history: dialog.Turn[], model: string, fullSystemPrompt: string[]): dialog.TextBlockParam[] uses files, shell, secrets, random {
+  const road = signin.road("anthropic", "")
+  const attribution = road.kind == "claude" ? attributionHeader.getAttributionHeader(fingerprint.computeFingerprintFromMessages(history), road.entrypoint, road.contract) : ""
+  return cacheAndUsage.buildTurnSystemBlocks(attribution, fullSystemPrompt, requestParams.getPromptCachingEnabled(model), null)
+}
+
+function injectedInstructionFiles(): instructionContracts.InstructionSourceEntry[] uses files, shell {
+  if (envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE"))) {
+    return []
+  }
+  return instructionFiles.filterInjectedInstructionFiles(instructionFiles.getInstructionFiles())
+}
+
+function gridDimensions(contextWindow: int, terminalWidth: int): Grid {
+  const narrow = terminalWidth != 0 && terminalWidth < 80
+  if (contextWindow >= 1000000) {
+    return narrow ? { width: 5, height: 10 } : { width: 20, height: 10 }
+  }
+  return narrow ? { width: 5, height: 5 } : { width: 10, height: 10 }
+}
+
+function roughBlockTokens(part: dialog.Part, role: string): int {
+  let out: string[] = []
+  anthropic.wire(part, role, true, "", "", out)
+  return roughTokenEstimation.roughTokenCountEstimation(out.join(""), roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN)
+}
+
+function added(mut tally: Map<string, int>, mut order: string[], name: string, tokens: int) {
+  if (!tally.has(name)) {
+    order.push(name)
+  }
+  tally.set(name, (tally.get(name) ?? 0) + tokens)
+}
+
+function computeMessageBreakdown(history: dialog.Turn[]): MessageBreakdown {
+  let callTokens: Map<string, int> = new Map()
+  let resultTokens: Map<string, int> = new Map()
+  let attachmentTokens: Map<string, int> = new Map()
+  let toolOrder: string[] = []
+  let resultOrder: string[] = []
+  let attachmentOrder: string[] = []
+  let assistantMessageTokens = 0
+  let userMessageTokens = 0
+  let toolNameByUseId: Map<string, string> = new Map()
+  for (const turn of history) {
+    if (turn.role == "assistant") {
+      for (const part of turn.parts) {
+        if (part.kind == "call" && part.id != "" && part.name != "") {
+          toolNameByUseId.set(part.id, part.name)
+        }
+      }
+    }
+  }
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      const tokens = roughBlockTokens(part, turn.role)
+      if (turn.role == "assistant") {
+        if (part.kind == "call") {
+          added(callTokens, toolOrder, part.name == "" ? UNKNOWN_NAME : part.name, tokens)
+        } else {
+          assistantMessageTokens += tokens
+        }
+      } else if (part.kind == "result") {
+        added(resultTokens, resultOrder, toolNameByUseId.get(part.id) ?? UNKNOWN_NAME, tokens)
+      } else if (part.kind == "text" && (part.attachment ?? "") != "") {
+        added(attachmentTokens, attachmentOrder, part.attachment ?? UNKNOWN_NAME, tokens)
+      } else {
+        userMessageTokens += tokens
+      }
+    }
+  }
+  let names: string[] = [...toolOrder]
+  for (const name of resultOrder) {
+    if (!names.includes(name)) {
+      names.push(name)
+    }
+  }
+  let toolCallsByType: ToolCallsByType[] = []
+  for (const name of names) {
+    toolCallsByType.push({ name, callTokens: callTokens.get(name) ?? 0, resultTokens: resultTokens.get(name) ?? 0 })
+  }
+  let attachmentsByType: NamedTokens[] = []
+  for (const name of attachmentOrder) {
+    attachmentsByType.push({ name, tokens: attachmentTokens.get(name) ?? 0 })
+  }
+  let toolCallTotal = 0
+  for (const name of toolOrder) {
+    toolCallTotal += callTokens.get(name) ?? 0
+  }
+  let toolResultTotal = 0
+  for (const name of resultOrder) {
+    toolResultTotal += resultTokens.get(name) ?? 0
+  }
+  let attachmentTotal = 0
+  for (const name of attachmentOrder) {
+    attachmentTotal += attachmentTokens.get(name) ?? 0
+  }
+  return {
+    toolCallTokens: toolCallTotal,
+    toolResultTokens: toolResultTotal,
+    attachmentTokens: attachmentTotal,
+    assistantMessageTokens,
+    userMessageTokens,
+    toolCallsByType: toolCallsByType.sorted((a, b) => b.callTokens + b.resultTokens - (a.callTokens + a.resultTokens)),
+    attachmentsByType: attachmentsByType.sorted((a, b) => b.tokens - a.tokens)
+  }
+}
+
+function square(tint: int, name: string, tokens: int, percentage: int, fullness: float): GridSquare {
+  return { tint, isFilled: true, categoryName: name, tokens, percentage, squareFullness: fullness }
+}
+
+function isReserveName(name: string): bool {
+  return name == AUTO_RESERVE_NAME || name == MANUAL_RESERVE_NAME
+}
+
+function buildContextGrid(categories: Category[], contextWindow: int, terminalWidth: int, freeTint: int): GridSquare[][] {
+  const grid = gridDimensions(contextWindow, terminalWidth)
+  const totalSquares = grid.width * grid.height
+  const safeWindow = contextWindow > 0 ? contextWindow : 1
+  let freeCategory: Category | null = null
+  let reserveCategory: Category | null = null
+  let ordinary: Category[] = []
+  for (const category of categories) {
+    if (category.isDeferred) {
+      continue
+    }
+    if (category.name == FREE_SPACE_NAME) {
+      freeCategory = category
+    } else if (isReserveName(category.name)) {
+      reserveCategory = category
+    } else {
+      ordinary.push(category)
+    }
+  }
+  let squares: GridSquare[] = []
+  for (const category of ordinary) {
+    if (squares.length >= totalSquares) {
+      break
+    }
+    const exactSquares = fraction(category.tokens, safeWindow) * totalSquares
+    const count = max(1, Math.round(exactSquares))
+    const percentage = Math.round(fraction(category.tokens, safeWindow) * 100)
+    const fractionalIndex = Math.floor(exactSquares)
+    const fractionalValue = exactSquares - fractionalIndex
+    for (let i = 0; i < count && squares.length < totalSquares; i += 1) {
+      squares.push(square(category.tint, category.name, category.tokens, percentage, i == fractionalIndex && fractionalValue > 0 ? fractionalValue : 1))
+    }
+  }
+  const reserveTokens = reserveCategory == null ? 0 : reserveCategory.tokens
+  const reserveCount = reserveTokens > 0 ? max(1, Math.round(fraction(reserveTokens, safeWindow) * totalSquares)) : 0
+  const freeTarget = max(squares.length, totalSquares - reserveCount)
+  const freeTokens = freeCategory == null ? 0 : freeCategory.tokens
+  const freeColor = freeCategory == null ? freeTint : freeCategory.tint
+  const freePct = Math.round(fraction(freeTokens, safeWindow) * 100)
+  while (squares.length < freeTarget && squares.length < totalSquares) {
+    squares.push(square(freeColor, FREE_SPACE_NAME, freeTokens, freePct, 1))
+  }
+  if (reserveCategory != null) {
+    const reservePct = Math.round(fraction(reserveCategory.tokens, safeWindow) * 100)
+    while (squares.length < totalSquares) {
+      squares.push(square(reserveCategory.tint, reserveCategory.name, reserveCategory.tokens, reservePct, 1))
+    }
+  } else {
+    while (squares.length < totalSquares) {
+      squares.push(square(freeColor, FREE_SPACE_NAME, freeTokens, freePct, 1))
+    }
+  }
+  let rows: GridSquare[][] = []
+  for (let row = 0; row < grid.height; row += 1) {
+    rows.push(squares.slice(row * grid.width, (row + 1) * grid.width))
+  }
+  return rows
+}
+
+function getCurrentUsage(history: dialog.Turn[]): ApiUsage | null {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const usage = history[i].usage
+    if (history[i].role == "assistant" && usage != null) {
+      return { input_tokens: max(0, usage.fresh), output_tokens: usage.output, cache_creation_input_tokens: usage.written, cache_read_input_tokens: usage.cached }
+    }
+  }
+  return null
+}
+
+function servedContextWindow(model: string, now: int): int | null uses shell, network, clock, files, random, screen {
+  let record = localCatalogue.localRecordFor(model)
+  if (record == null || record.contextWindow == null || record.factsUnread == true) {
+    localDiscovery.refreshLocalDiscovery(false, now)
+    record = localCatalogue.localRecordFor(model)
+  }
+  if (record == null) {
+    return null
+  }
+  const application = localWindow.localWindowApplication(record)
+  const window = record.contextWindow
+  return (application == "none" || application == "server-start") && window != null && window.source == "served" && window.tokens > 0 ? window.tokens : null
+}
+
+function analyzeContextUsage(history: dialog.Turn[], request: dialog.Request, effectiveSystemPrompt: string[], systemContext: string[][], theme: themeTheme.Theme, terminalWidth: int, originalHistory: dialog.Turn[] | null): ContextData uses files, shell, network, clock, random, secrets, screen {
+  let counter: Counter = { down: false }
+  const model = request.model
+  const tools = request.tools
+  const local = routeLaw.declaredRouteOf(model) == "local"
+  if (!local) {
+    contextWindowWarmup.awaitContextWindowSource(model, 0, clock.now())
+  }
+  const served = local ? servedContextWindow(model, clock.now()) : null
+  const contextWindow = served ?? factsCapabilities.getContextWindowForModel(model)
+  const pruned = pruneToolResults.pruneMessages(history, true, pruneToolResults.timeBased(), clock.now())
+  const prunedMessages = pruned == null ? history : pruned.messages
+  const countedMessages = apiPlan.requestConversationPlan(prunedMessages)
+  const requestSystem = requestSystemOf(history, model, request.systemPrompt)
+  const sections = systemSections(effectiveSystemPrompt, systemContext)
+  const files = injectedInstructionFiles()
+  const mcpTools = tools.filter(tool => tool.name.startsWith("mcp__"))
+  const builtinTools = tools.filter(tool => !tool.name.startsWith("mcp__"))
+  const deferredBuiltins = builtinTools.filter(tool => tool.deferred == true)
+  const alwaysLoadedBuiltins = builtinTools.filter(tool => tool.deferred != true)
+  const toolSearchActive = tools.some(tool => tool.name == namesToolSearch.TOOL_SEARCH_TOOL_NAME)
+  const usedToolNames = collectUsedToolNames(history)
+  const skillTool = tools.find(tool => tool.name == manifest.SKILL_TOOL_NAME)
+  let asks: Ask[] = []
+  for (const section of sections) {
+    asks.push(textAsk(section[1]))
+  }
+  for (const file of files) {
+    asks.push(textAsk(file.content))
+  }
+  const loadedAt = alwaysLoadedBuiltins.length == 0 ? -1 : asks.length
+  if (loadedAt >= 0) {
+    asks.push(toolsAsk(alwaysLoadedBuiltins))
+  }
+  const deferredAt = asks.length
+  if (deferredBuiltins.length > 0 && toolSearchActive) {
+    for (const tool of deferredBuiltins) {
+      asks.push(toolsAsk([tool]))
+    }
+  } else if (deferredBuiltins.length > 0) {
+    asks.push(toolsAsk(deferredBuiltins))
+  }
+  const mcpAt = mcpTools.length == 0 ? -1 : asks.length
+  if (mcpAt >= 0) {
+    asks.push(toolsAsk(mcpTools))
+  }
+  const skillAt = skillTool == null ? -1 : asks.length
+  if (skillTool != null) {
+    asks.push(toolsAsk([skillTool]))
+  }
+  const requestAt = countedMessages.length == 0 ? -1 : asks.length
+  if (requestAt >= 0) {
+    const roster = toolSearchActive ? tools : tools.filter(tool => tool.name != namesToolSearch.TOOL_SEARCH_TOOL_NAME)
+    asks.push(requestAsk(countedMessages, roster, requestSystem))
+    asks.push(requestAsk([], roster, requestSystem))
+    asks.push(requestAsk([], [], []))
+  }
+  const counts = countAll(counter, asks)
+  let systemPromptSections: SystemPromptSectionDetail[] = []
+  let systemTokens = 0
+  for (let i = 0; i < sections.length; i += 1) {
+    const counted = counts[i] ?? 0
+    systemPromptSections.push({ name: sections[i][0], tokens: counted })
+    systemTokens += counted
+  }
+  let memoryFiles: MemoryFile[] = []
+  let memoryTokens = 0
+  for (let i = 0; i < files.length; i += 1) {
+    const counted = counts[sections.length + i] ?? 0
+    memoryFiles.push({ path: files[i].path, type: `${files[i].type}`, tokens: counted })
+    memoryTokens += counted
+  }
+  let builtinLoadedTokens = loadedAt < 0 ? 0 : counts[loadedAt] ?? 0
+  let builtinDeferredTokens = 0
+  if (deferredBuiltins.length > 0 && toolSearchActive) {
+    for (let i = 0; i < deferredBuiltins.length; i += 1) {
+      const tokens = max(0, (counts[deferredAt + i] ?? 0) - TOOL_TOKEN_COUNT_OVERHEAD)
+      if (usedToolNames.includes(deferredBuiltins[i].name)) {
+        builtinLoadedTokens += tokens
+      } else {
+        builtinDeferredTokens += tokens
+      }
+    }
+  } else if (deferredBuiltins.length > 0) {
+    builtinLoadedTokens += counts[deferredAt] ?? 0
+  }
+  const mcp = measureMcpTools(mcpAt < 0 ? 0 : counts[mcpAt] ?? 0, mcpTools, usedToolNames, toolSearchActive)
+  const skillToolTokens = skillAt < 0 ? 0 : counts[skillAt] ?? 0
+  const messageBreakdown = computeMessageBreakdown(prunedMessages)
+  let messageTokens = 0
+  if (requestAt >= 0) {
+    const inRequest = counts[requestAt]
+    const prefix = counts[requestAt + 1]
+    const placeholder = counts[requestAt + 2]
+    if (inRequest != null && prefix != null && placeholder != null) {
+      messageTokens = max(0, inRequest - prefix + placeholder)
+    } else {
+      const whole = tokenEstimation.ofTurns(countedMessages)
+      messageTokens = whole == null ? 0 : countAll(counter, [{ messages: whole, tools: [], system: [], fallback: true }])[0] ?? 0
+    }
+  }
+  let skills: Skills | null = null
+  let skillsTokens = 0
+  let skillCommandCount = 0
+  if (skillTool != null) {
+    const limited = loadSkillsDir.getSkillToolCommands(filesCwd.getCwd(""))
+    skillCommandCount = limited.length
+    let frontmatter: SkillFrontmatter[] = []
+    for (const skill of limited) {
+      const tokens = loadSkillsDir.estimateSkillFrontmatterTokens(skill)
+      frontmatter.push({ name: skill.name, source: skill.source == "" ? "extension" : skill.source, tokens })
+      skillsTokens += tokens
+    }
+    const listing = skillListingFormat.formatCommandsWithinBudgetDetailed(limited, contextWindow)
+    skills = { totalSkills: limited.length, includedSkills: limited.length, tokens: skillsTokens, skillFrontmatter: frontmatter, listingTruncation: listing.truncated ? { budgetChars: listing.budgetChars, nameOnly: listing.nameOnly, withheld: listing.withheld } : null }
+  }
+  const systemToolsTokens = max(0, builtinLoadedTokens - skillsTokens)
+  let categories: Category[] = []
+  const named: Category[] = [
+    { name: "System prompt", tokens: systemTokens, tint: theme.promptBorder, isDeferred: false },
+    { name: "System tools", tokens: systemToolsTokens, tint: theme.inactive, isDeferred: false },
+    { name: "MCP tools", tokens: mcp.mcpToolTokens, tint: theme.cyan_FOR_SUBAGENTS_ONLY, isDeferred: false },
+    { name: "MCP tools (deferred)", tokens: mcp.deferredToolTokens, tint: theme.inactive, isDeferred: true },
+    { name: "System tools (deferred)", tokens: builtinDeferredTokens, tint: theme.inactive, isDeferred: true },
+    { name: "Memory files", tokens: memoryTokens, tint: theme.brand, isDeferred: false },
+    { name: "Skills", tokens: skillsTokens, tint: theme.warning, isDeferred: false },
+    { name: "Messages", tokens: messageTokens, tint: theme.purple_FOR_SUBAGENTS_ONLY, isDeferred: false }
+  ]
+  for (const category of named) {
+    if (category.tokens > 0) {
+      categories.push(category)
+    }
+  }
+  let measuredTokens = 0
+  for (const category of categories) {
+    if (!category.isDeferred) {
+      measuredTokens += category.tokens
+    }
+  }
+  const usageMessages = originalHistory ?? history
+  const fill = contextTokenCount.contextFill(usageMessages, model)
+  const totalTokens = fill.source == "usage" ? fill.tokens : measuredTokens
+  if (totalTokens - measuredTokens > 0) {
+    categories.push({ name: UNMEASURED_NAME, tokens: totalTokens - measuredTokens, tint: theme.inactive, isDeferred: false })
+  }
+  const layoutUsedTokens = max(measuredTokens, totalTokens)
+  const seat = autoFoldWindow.seated(model)
+  const autoFoldOn = autoFoldWindow.isAutoFoldEnabled(seat)
+  const limits = autoFoldWindow.foldWindowLimits(seat, autoFoldWindow.chosenWindow(seat), 0)
+  const autoFoldThreshold: int | null = autoFoldOn ? windowHold.knownFoldLine(seat, totalTokens) ?? limits.foldLine : null
+  const reserveTokens = autoFoldThreshold != null ? max(0, contextWindow - autoFoldThreshold) : limits.manualReserve
+  categories.push({ name: autoFoldOn ? AUTO_RESERVE_NAME : MANUAL_RESERVE_NAME, tokens: reserveTokens, tint: theme.inactive, isDeferred: false })
+  categories.push({ name: FREE_SPACE_NAME, tokens: max(0, contextWindow - layoutUsedTokens - reserveTokens), tint: theme.promptBorder, isDeferred: false })
+  return {
+    categories,
+    totalTokens,
+    maxTokens: contextWindow,
+    rawMaxTokens: contextWindow,
+    percentage: contextWindow > 0 ? Math.round(fraction(totalTokens, contextWindow) * 100) : 0,
+    gridRows: buildContextGrid(categories, contextWindow, terminalWidth, theme.promptBorder),
+    model,
+    memoryFiles,
+    systemPromptSections,
+    mcpTools: mcp.mcpToolDetails,
+    slashCommands: skillToolTokens > 0 ? { totalCommands: skillCommandCount, includedCommands: skillCommandCount, tokens: skillToolTokens } : null,
+    skills: skills != null && skills.tokens > 0 ? skills : null,
+    isAutoFoldEnabled: autoFoldOn,
+    autoFoldThreshold,
+    countsAvailable: systemTokens > 0 || builtinLoadedTokens > 0 || messageTokens > 0,
+    toolDefinitionsUnmeasured: mcp.unmeasured,
+    messageBlocksUnmeasured: false,
+    messageBreakdown,
+    apiUsage: getCurrentUsage(usageMessages)
+  }
+}

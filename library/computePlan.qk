@@ -1,0 +1,33 @@
+type Call = { name: string, count: int, width: int, arguments: int[] }
+type Weight = { ptr: int, bytes: int }
+type Plan = { calls: Call[], constants: Weight[], bytes: int, capacity: int }
+type Pipeline = { backend: "metal", engine: computeMetal.Pipeline, state: int, control: int } | { backend: "opencl", engine: computeCL.Pipeline, state: int, control: int }
+type Span = { offset: int, length: int }
+
+door function compile(plan: Plan, metal: string, cl: string): Pipeline | null uses files, shell {
+  if (files.system() == "macos") {
+    const engine = computeMetal.compile(metal, plan)
+    if (engine == null) { return null }
+    return { backend: "metal", engine, state: engine.state, control: engine.control }
+  }
+  const engine = computeCL.compile(cl, plan)
+  if (engine == null) { return null }
+  return { backend: "opencl", engine, state: engine.state, control: engine.control }
+}
+
+door function release(p: Pipeline) uses shell {
+  if (p.backend == "metal") { computeMetal.destroy(p.engine) } else { computeCL.destroy(p.engine) }
+}
+
+door function execute(p: Pipeline, writes: Span[], reads: Span[], repeats: int = 1): bool uses shell {
+  if (p.backend == "metal") { return computeMetal.submit(p.engine, repeats) }
+  return computeCL.submit(p.engine, writes, reads, repeats)
+}
+
+door function copy(p: Pipeline, dst: int, src: int, length: int) uses shell {
+  if (p.backend == "metal") {
+    system.call(p.engine.copy, "ppp>p", [dst, src, length])
+  } else {
+    system.write(dst, system.read(src, length))
+  }
+}

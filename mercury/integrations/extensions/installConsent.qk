@@ -1,0 +1,6 @@
+type InstallPlan = { title: string, version: string, bytes: int, destination: string }
+
+function installPermission(plan: InstallPlan): permissions.PermissionResult {
+  const message = prompts.adapterInstallAsk(plan.title, plan.version, projectBoundary.grouped(plan.bytes), plan.destination)
+  return { behavior: "ask", message, decisionReason: { type: "safetyCheck", reason: message, operatorOnly: true } }
+}

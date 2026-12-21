@@ -1,0 +1,50 @@
+function afterFoldBoundary(history: dialog.Turn[]): dialog.Turn[] {
+  return systemMessages.getMessagesAfterFoldBoundary(history)
+}
+
+function deliveredHeads(history: dialog.Turn[]): string[] {
+  let heads: string[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == "critical_system_reminder") {
+        heads.push(wirecore.text(part.fields ?? null, "content").split("\n")[0])
+      }
+    }
+  }
+  return heads
+}
+
+function getToolManualAttachments(request: dialog.Request): contextCapsule.Raw[] uses files, shell {
+  const messages = afterFoldBoundary(request.history)
+  let names = toolSearch.extractDiscoveredToolNames(messages)
+  for (const turn of messages) {
+    if (turn.role == "assistant") {
+      for (const part of turn.parts) {
+        if (part.kind == "call" && !names.includes(part.name)) {
+          names.push(part.name)
+        }
+      }
+    }
+  }
+  const offered = request.tools.filter(t => names.includes(t.name))
+  if (offered.length == 0) {
+    return []
+  }
+  const delivered = deliveredHeads(messages)
+  let attachments: contextCapsule.Raw[] = []
+  for (const t of tools.records(offered.map(item => item.name))) {
+    const manual = t.manual
+    const head = prompts.toolManualHead(t.name)
+    if (manual == null || delivered.includes(head)) {
+      continue
+    }
+    const text = manual() catch {
+      continue
+    }
+    const content = `${head}\n\n${text}`
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("content", { kind: "string", string: content })
+    attachments.push({ type: "critical_system_reminder", text: attachmentText.reminder(content), fields: { kind: "map", map: fields } })
+  }
+  return attachments
+}

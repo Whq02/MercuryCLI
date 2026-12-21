@@ -1,0 +1,97 @@
+function transferWords(mut w: sessionShapes.World, i: int): resultText.Pair uses clock {
+  w.transfers.list[i].named = true
+  const transfer = w.transfers.list[i]
+  if (transfer.state == "complete") {
+    return browserActionText.transferComplete(transfer.path ?? "", page.bytesWords(transfer.bytes < 0 ? 0 : transfer.bytes), transfer.type ?? "", transfer.name, transfer.url, transfer.sha256 ?? "", transfer.id)
+  }
+  if (transfer.state == "failed") {
+    return browserActionText.transferFailed(transfer.id, transfer.failure ?? "", transfer.name, transfer.url)
+  }
+  const idle = (clock.now() - transfer.movedAt) / 1000
+  return browserActionText.transferArriving(transfer.id, page.bytesWords(transfer.received), transfer.total < 0 ? "" : page.bytesWords(transfer.total), transfer.name, transfer.url, idle)
+}
+
+function downloadWords(mut w: sessionShapes.World, notice: sessionShapes.DownloadNotice): resultText.Pair uses clock {
+  if (notice.transfer != "") {
+    const at = browserTransfers.at(w, notice.transfer)
+    if (at >= 0) {
+      return browserActionText.aDownload(transferWords(w, at))
+    }
+  }
+  let facts: string[] = []
+  const declared = notice.type
+  if (declared != null && declared != "") {
+    facts.push(declared)
+  }
+  if (notice.bytes >= 0) {
+    facts.push(page.bytesWords(notice.bytes))
+  }
+  facts.push(prompts.browserSavesAs(notice.filename))
+  return browserActionText.aDownloadNotFollowed(facts.join(", "))
+}
+
+function downloadVia(input: opsSchema.Input): string {
+  const id = input.downloadId
+  if (input.op != "download" || id != null && id != "") {
+    return ""
+  }
+  const url = input.url
+  if (url != null && url != "") {
+    return "open"
+  }
+  const selector = input.selector
+  if (selector != null && selector != "") {
+    return "click"
+  }
+  return ""
+}
+
+function downloadAct(input: opsSchema.Input): opsSchema.Input {
+  const via = downloadVia(input)
+  if (via == "") {
+    return input
+  }
+  let acted = input
+  acted.op = via
+  acted.timeoutMs = null
+  return acted
+}
+
+function downloadSought(mut w: sessionShapes.World, s: int, before: int, timeoutMs: float | null): resultText.Pair uses files, network, shell, clock, random, secrets {
+  w.tabs[s].touched = true
+  const wired = opsSettle.wiringOf(w, s)
+  if (wired != null && wired.downloads.count > before) {
+    return webResultText.raw("")
+  }
+  const asked = Math.floor(timeoutMs ?? 0.0 + opsSchema.WAIT_DEFAULT_MS)
+  const budget = asked < 250 ? 250 : asked > opsSchema.WAIT_CAP_MS ? opsSchema.WAIT_CAP_MS : asked
+  const until = clock.now() + budget
+  let interrupted = false
+  try {
+    while (clock.now() < until) {
+      const now = opsSettle.wiringOf(w, s)
+      if (now == null || now.downloads.count > before) {
+        break
+      }
+      opsSettle.pumpTab(w, s, clock.now() + 50 < until ? clock.now() + 50 : until)
+    }
+  } catch (e: cdp.Halted) {
+    interrupted = true
+  }
+  const after = opsSettle.wiringOf(w, s)
+  let began: sessionShapes.DownloadNotice | null = null
+  if (after != null) {
+    began = after.downloads.last
+  }
+  if (after == null || after.downloads.count == before || began == null) {
+    return browserActionText.noDownloadBegun(interrupted, budget)
+  }
+  const deadline = clock.now() + 1000
+  try {
+    while (clock.now() < deadline && !opsSettle.noticeDone(w, s)) {
+      opsSettle.pumpTab(w, s, clock.now() + 50 < deadline ? clock.now() + 50 : deadline)
+    }
+  } catch (e: cdp.Halted) {
+  }
+  return browserActionText.pageStarted(downloadWords(w, began))
+}

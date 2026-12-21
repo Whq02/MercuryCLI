@@ -1,0 +1,251 @@
+type PackAsset = { key: string, version: string, archive: string, bytes: int, sha256: string }
+
+type TargetPacks = { target: string, archive: string, packs: PackAsset[] }
+
+type NixPin = { target: string, url: string, sha256: string, packs: PackAsset[] }
+
+function assetsForTarget(target: string): PackAsset[] fails optionalAdapters.AdapterInstall {
+  const platform = optionalAdapters.platformForTarget(target)
+  let out: PackAsset[] = []
+  for (const pin of optionalAdapters.PINS) {
+    if (!optionalAdapters.CARRIED.includes(pin.key)) { continue }
+    const selected = optionalAdapters.assetsFor(pin, platform)
+    if (selected.length == 0) {
+      fail optionalAdapters.AdapterInstall { message: prompts.adapterNoPack(pin.key, platform) }
+    }
+    for (const asset of selected) {
+      out.push({ key: pin.key, version: asset.version ?? pin.version, archive: asset.archive, bytes: asset.bytes, sha256: asset.sha256 })
+    }
+  }
+  return out
+}
+
+function plan(): string fails optionalAdapters.AdapterInstall {
+  let targets: TargetPacks[] = []
+  for (const target of releaseTarget.RELEASE_TARGETS) {
+    targets.push({ target, archive: releaseTarget.archiveNameFor(target), packs: assetsForTarget(target) })
+  }
+  return json.stringify({ version: product.MERCURY_VERSION, targets })
+}
+
+function writeIndex(path: string, text: string): bool uses files, shell, screen, clock, random {
+  try {
+    filesFile.writeFileAndFlushAtomically(path, text + "\n", 0o644)
+    return true
+  } catch (e: filesFile.AtomicWriteRefusal) {
+    screen.error(e.message)
+    return false
+  }
+}
+
+function nixSystem(target: string): string {
+  const arch = target.endsWith("arm64") ? "aarch64" : "x86_64"
+  return `${arch}-${target.startsWith("linux-") ? "linux" : "darwin"}`
+}
+
+function pins(folder: string, base: string): string uses files fails optionalAdapters.AdapterInstall {
+  const style = filesPath.style()
+  const sums = files.read(paths.join(style, folder, channelCore.CHECKSUM_MANIFEST_NAME)) catch {
+    fail optionalAdapters.AdapterInstall { message: "cannot read SHA256SUMS" }
+  }
+  let systems: Map<string, NixPin> = new Map()
+  let checked: Map<string, string> = new Map()
+  for (const target of releaseTarget.RELEASE_TARGETS) {
+    if (target.startsWith("windows-")) { continue }
+    const name = releaseTarget.archiveNameFor(target)
+    const listed = channelCore.lookupChecksum(sums, name)
+    if (listed.state != "ok") {
+      fail optionalAdapters.AdapterInstall { message: `SHA256SUMS: ${name}: ${listed.state}` }
+    }
+    const path = paths.join(style, folder, name)
+    const sha256 = files.digest(path) catch { "" }
+    if (sha256 != listed.sha256) {
+      fail optionalAdapters.AdapterInstall { message: `SHA-256 mismatch for ${name}` }
+    }
+    const signature = files.read(`${path}.sig`) catch {
+      fail optionalAdapters.AdapterInstall { message: `cannot read ${name}.sig` }
+    }
+    const result = artifactSigning.verifyArchiveSignature(signature, name, sha256, signingTrust.trustedSigningKeys())
+    if (result.state != "signed") {
+      fail optionalAdapters.AdapterInstall { message: `${name}.sig: ${result.state}` }
+    }
+    const packs = assetsForTarget(target)
+    for (const pack of packs) {
+      if (checked.get(pack.archive) == pack.sha256) { continue }
+      const file = paths.join(style, paths.join(style, folder, "packs"), pack.archive)
+      const digest = files.digest(file) catch { "" }
+      if (digest != pack.sha256) {
+        fail optionalAdapters.AdapterInstall { message: `SHA-256 mismatch for packs/${pack.archive}` }
+      }
+      checked.set(pack.archive, digest)
+    }
+    systems.set(nixSystem(target), { target, url: `${base}/${name}`, sha256, packs })
+  }
+  return json.stringify({ version: product.MERCURY_VERSION, systems })
+}
+
+function refresh(folder: string, url: string, out: string): int uses files, shell, screen, clock, random {
+  const base = url.endsWith("/") ? url.slice(0, -1) : url
+  if (!base.startsWith("https://") || base.length <= 8) {
+    screen.error("expected --release-base <https://…>")
+    return 2
+  }
+  const text = pins(folder, base) catch (e: optionalAdapters.AdapterInstall) {
+    screen.error(e.message)
+    return 1
+  }
+  return writeIndex(out, text) ? 0 : 1
+}
+
+const ARCHIVE_PIECE = 8388608
+
+const ARCHIVE_TIME = 1767225600
+
+const ZIP_DATE = 0x5c21
+
+type Member = { name: string, from: string, text: string, mode: int }
+
+function membersFor(folder: string, target: string): Member[] uses files fails optionalAdapters.AdapterInstall {
+  const style = filesPath.style()
+  const windows = target.startsWith("windows-")
+  const binary = paths.join(style, folder, `quicksilver-${target}${windows ? ".exe" : ""}`)
+  let members: Member[] = [{ name: "mercury/", from: "", text: "", mode: 0o755 }]
+  if (windows) {
+    members.push({ name: "mercury/mercury.exe", from: binary, text: "", mode: 0o755 })
+    members.push({ name: "mercury/mercury.cmd", from: "", text: "@echo off\r\n\"%~dp0mercury.exe\" %*\r\nexit /b %errorlevel%\r\n", mode: 0o644 })
+  } else {
+    members.push({ name: "mercury/mercury", from: binary, text: "", mode: 0o755 })
+  }
+  members.push({ name: "mercury/packs/", from: "", text: "", mode: 0o755 })
+  let seen: string[] = []
+  for (const pack of assetsForTarget(target)) {
+    if (seen.includes(pack.archive)) { continue }
+    seen.push(pack.archive)
+    members.push({ name: `mercury/packs/${pack.archive}`, from: paths.join(style, paths.join(style, folder, "packs"), pack.archive), text: "", mode: 0o644 })
+  }
+  return members
+}
+
+function sizeOf(m: Member): int uses files fails optionalAdapters.AdapterInstall {
+  if (m.from == "") { return m.text.length }
+  const seen = files.stat(m.from) catch {
+    fail optionalAdapters.AdapterInstall { message: `${m.from} is missing` }
+  }
+  return seen.size
+}
+
+function pieceAt(m: Member, at: int): string uses files fails optionalAdapters.AdapterInstall {
+  if (m.from == "") {
+    return m.text.slice(at, at + ARCHIVE_PIECE)
+  }
+  return files.part(m.from, at, ARCHIVE_PIECE) catch {
+    fail optionalAdapters.AdapterInstall { message: `${m.from} could not be read` }
+  }
+}
+
+function octal(value: int, width: int): string {
+  let digits = value.toString(8)
+  while (digits.length < width - 1) { digits = `0${digits}` }
+  return `${digits}\0`
+}
+
+function tarHeader(m: Member, size: int): string {
+  const folder = m.name.endsWith("/")
+  const head = m.name.padEnd(100, "\0") + octal(m.mode, 8) + octal(0, 8) + octal(0, 8) + octal(folder ? 0 : size, 12) + octal(ARCHIVE_TIME, 12)
+  const rest = (folder ? "5" : "0") + "".padEnd(100, "\0") + "ustar\0" + "00" + "".padEnd(32, "\0") + "".padEnd(32, "\0") + octal(0, 8) + octal(0, 8) + "".padEnd(155, "\0") + "".padEnd(12, "\0")
+  const blank = `${head}        ${rest}`
+  let sum = 0
+  for (let i = 0; i < blank.length; i += 1) { sum += blank.charCodeAt(i) }
+  let check = sum.toString(8)
+  while (check.length < 6) { check = `0${check}` }
+  return `${head}${check}\0 ${rest}`
+}
+
+function drained(path: string, held: string, all: bool): string uses files fails optionalAdapters.AdapterInstall {
+  let left = held
+  while (left.length >= ARCHIVE_PIECE || (all && left.length > 0)) {
+    const piece = left.slice(0, ARCHIVE_PIECE)
+    left = left.slice(piece.length)
+    files.append(path, zlib.gzip(piece, "fast")) catch {
+      fail optionalAdapters.AdapterInstall { message: `${path} could not be written` }
+    }
+  }
+  return left
+}
+
+function writeTarGz(path: string, members: Member[]) uses files fails optionalAdapters.AdapterInstall {
+  files.write(path, "") catch {
+    fail optionalAdapters.AdapterInstall { message: `${path} could not be written` }
+  }
+  let held = ""
+  for (const m of members) {
+    const size = m.name.endsWith("/") ? 0 : sizeOf(m)
+    held += tarHeader(m, size)
+    for (let at = 0; at < size; at += ARCHIVE_PIECE) {
+      held = drained(path, held + pieceAt(m, at), false)
+    }
+    if (size % 512 != 0) { held += "".padEnd(512 - size % 512, "\0") }
+  }
+  drained(path, held + "".padEnd(1024, "\0"), true)
+}
+
+function le(value: int, bytes: int): string {
+  let out = ""
+  for (let i = 0; i < bytes; i += 1) { out += String.fromCharCode((value >> (8 * i)) & 255) }
+  return out
+}
+
+function appended(path: string, text: string) uses files fails optionalAdapters.AdapterInstall {
+  files.append(path, text) catch {
+    fail optionalAdapters.AdapterInstall { message: `${path} could not be written` }
+  }
+}
+
+function writeZip(path: string, members: Member[]) uses files fails optionalAdapters.AdapterInstall {
+  files.write(path, "") catch {
+    fail optionalAdapters.AdapterInstall { message: `${path} could not be written` }
+  }
+  let offset = 0
+  let central = ""
+  for (const m of members) {
+    const size = m.name.endsWith("/") ? 0 : sizeOf(m)
+    let crc = 0
+    for (let at = 0; at < size; at += ARCHIVE_PIECE) {
+      crc = zlib.crc32After(crc, pieceAt(m, at))
+    }
+    const fixed = le(20, 2) + le(0x0800, 2) + le(0, 2) + le(0, 2) + le(ZIP_DATE, 2) + le(crc, 4) + le(size, 4) + le(size, 4) + le(m.name.length, 2)
+    const local = "PK\x03\x04" + fixed + le(0, 2) + m.name
+    appended(path, local)
+    for (let at = 0; at < size; at += ARCHIVE_PIECE) {
+      appended(path, pieceAt(m, at))
+    }
+    central += "PK\x01\x02" + le(0x031e, 2) + fixed + le(0, 2) + le(0, 2) + le(0, 2) + le(0, 2) + le(m.name.endsWith("/") ? 0x41ed0010 : (0o100000 | m.mode) << 16, 4) + le(offset, 4) + m.name
+    offset += local.length + size
+  }
+  const count = members.length
+  appended(path, central + "PK\x05\x06" + le(0, 2) + le(0, 2) + le(count, 2) + le(count, 2) + le(central.length, 4) + le(offset, 4) + le(0, 2))
+}
+
+function archives(folder: string, out: string): string[] uses files fails optionalAdapters.AdapterInstall {
+  const style = filesPath.style()
+  folders.make(out) catch {}
+  let sums: string[] = []
+  for (const target of releaseTarget.RELEASE_TARGETS) {
+    const name = releaseTarget.releaseArchiveFor(target, product.MERCURY_VERSION)
+    const path = paths.join(style, out, name)
+    const members = membersFor(folder, target)
+    if (target.startsWith("windows-")) {
+      writeZip(path, members)
+    } else {
+      writeTarGz(path, members)
+    }
+    const digest = files.digest(path) catch {
+      fail optionalAdapters.AdapterInstall { message: `${path} could not be read` }
+    }
+    sums.push(`${digest}  ${name}`)
+  }
+  files.write(paths.join(style, out, channelCore.ARCHIVE_SUMS), `${sums.join("\n")}\n`) catch {
+    fail optionalAdapters.AdapterInstall { message: `${out}/${channelCore.ARCHIVE_SUMS} could not be written` }
+  }
+  return sums
+}

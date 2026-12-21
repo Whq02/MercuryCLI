@@ -1,0 +1,111 @@
+function u16(mut out: int[], value: int) {
+  out.push(value & 255)
+  out.push((value >> 8) & 255)
+}
+
+function u32(mut out: int[], value: int) {
+  u16(out, value)
+  u16(out, value >> 16)
+}
+
+function u64(mut out: int[], value: int) {
+  u32(out, value)
+  u32(out, value >> 32)
+}
+
+function put32(mut out: int[], at: int, value: int) {
+  out[at] = value & 255
+  out[at + 1] = (value >> 8) & 255
+  out[at + 2] = (value >> 16) & 255
+  out[at + 3] = (value >> 24) & 255
+}
+
+function text(mut out: int[], value: string) {
+  for (let i = 0; i < value.length; i += 1) {
+    out.push(value.charCodeAt(i))
+  }
+}
+
+function pad(mut out: int[], size: int) {
+  while (out.length < size) {
+    out.push(0)
+  }
+}
+
+function front(mut a: schema.Code, head: int[], size: int): string {
+  if (head.length > size) {
+    return `a header of ${head.length} bytes passes the ${size} reserved before the code`
+  }
+  for (let i = 0; i < head.length; i += 1) {
+    bytebuf.set(a, i, head[i])
+  }
+  return ""
+}
+
+function packText(mut words: int[], text: string) {
+  const whole = text.length & -4
+  for (let i = 0; i < whole; i += 4) {
+    words.push(text.charCodeAt(i) | (text.charCodeAt(i + 1) << 8) | (text.charCodeAt(i + 2) << 16) | (text.charCodeAt(i + 3) << 24))
+  }
+  let last = 0
+  for (let i = text.length - 1; i >= whole; i -= 1) {
+    last = (last << 8) | text.charCodeAt(i)
+  }
+  words.push(last)
+  if ((whole & 4) == 0) {
+    words.push(0)
+  }
+}
+
+function big(mut a: schema.Code, value: int) {
+  for (let s = 24; s >= 0; s -= 8) {
+    byte(a, value >> s)
+  }
+}
+
+function align(n: int, size: int): int {
+  return ((n + size - 1) / size) * size
+}
+
+function byte(mut a: schema.Code, value: int) {
+  const k = a.size & 3
+  if (k == 0) {
+    a.words.push(value & 255)
+  } else {
+    a.words[a.size >> 2] = a.words[a.size >> 2] | ((value & 255) << (8 * k))
+  }
+  a.size += 1
+}
+
+function set(mut a: schema.Code, i: int, value: int) {
+  const k = 8 * (i & 3)
+  a.words[i >> 2] = (a.words[i >> 2] & (0xffffffff ^ (255 << k))) | ((value & 255) << k)
+}
+
+function run(mut a: schema.Code, data: int[]) {
+  pack(a, data, 0, data.length)
+}
+
+function pack(mut a: schema.Code, data: int[], from: int, to: int) {
+  let i = from
+  while (i < to && (a.size & 3) != 0) {
+    byte(a, data[i])
+    i += 1
+  }
+  const aligned = i
+  while (i + 4 <= to) {
+    a.words.push((data[i] & 255) | ((data[i + 1] & 255) << 8) | ((data[i + 2] & 255) << 16) | ((data[i + 3] & 255) << 24))
+    i += 4
+  }
+  a.size += i - aligned
+  while (i < to) {
+    byte(a, data[i])
+    i += 1
+  }
+}
+
+function flush(mut a: schema.Code) {
+  const data = a.stage
+  a.stage = []
+  run(a, data)
+}

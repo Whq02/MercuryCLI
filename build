@@ -1,0 +1,97 @@
+#!/bin/sh
+set -eu
+cd "${0%/*}"
+d=.mercury
+mkdir -p "$d/bin"
+
+lock=$d/building
+until mkdir "$lock" 2>/dev/null; do
+    holder=$(cat "$lock/pid" 2>/dev/null || :)
+    if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+        rm -rf "$lock"
+    else
+        sleep 0.05
+    fi
+done
+echo $$ > "$lock/pid"
+trap 'rm -rf "$lock"' EXIT
+
+gate=/tmp/quicksilver-builds
+builds=${QUICKSILVER_BUILDS:-$(( ($(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4) + 1) / 2 ))}
+mkdir -p "$gate"
+ticket=$gate/$(date +%s)$(printf '%07d' $$).$$
+: > "$ticket"
+trap 'rm -rf "$lock"; rm -f "$ticket"' EXIT
+while :; do
+    ahead=0
+    for each in "$gate"/*.*; do
+        [ "$each" = "$ticket" ] && break
+        if kill -0 "${each#*.}" 2>/dev/null; then
+            ahead=$((ahead + 1))
+        else
+            rm -f "$each"
+        fi
+    done
+    [ "$ahead" -lt "$builds" ] && break
+    sleep 0.1
+done
+
+quick=$d/quick
+from=$d/quick.src
+if [ ! -x "$quick" ] || [ ! -d "$from" ]; then
+    home=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+    if [ -n "$home" ] && [ -x "$home/$d/quick" ] && [ -d "$home/$d/quick.src" ]; then
+        quick=$home/$d/quick
+        from=$home/$d/quick.src
+    elif command -v quick > /dev/null; then
+        quick=quick
+        from=compiler
+    else
+        seed/build
+        quick=$d/seed/quick
+        from=compiler
+    fi
+fi
+helpers="library/builder.qk library/mercurySources.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk"
+saved=$d/builder.src
+builder=$d/bin/builder
+same_builder() {
+    [ -x "$builder" ] && [ "$from" != compiler ] &&
+        cmp -s "$quick" "$saved/quick" && cmp -s "$builder" "$saved/builder" &&
+        cmp -s build "$saved/recipe" && diff -rq compiler "$from" >/dev/null 2>&1 && diff -rq "$from" "$saved/tools" >/dev/null 2>&1 || return 1
+    for source in $helpers; do
+        cmp -s "$source" "$saved/$source" || return 1
+    done
+}
+if ! same_builder; then
+    set_builder() {
+        set -- $helpers
+        for source in "$from"/*.qk; do
+            if [ "${source##*/}" != main.qk ]; then set -- "$@" "$source"; fi
+        done
+        "$quick" "$builder.next" "$@"
+    }
+    set_builder
+    mv -f "$builder.next" "$builder"
+    rm -rf "$saved"
+    if [ "$from" != compiler ] || [ "$quick" = "$d/seed/quick" ]; then
+        mkdir -p "$saved/library" "$saved/tools"
+        cp build "$saved/recipe"
+        cp "$quick" "$saved/quick"
+        cp "$builder" "$saved/builder"
+        cp "$from"/*.qk "$saved/tools/"
+        cp $helpers "$saved/library/"
+    fi
+fi
+if [ "${1:-}" = check ] && [ "${2:-}" = --watch ]; then
+    rm -rf "$lock"
+    rm -f "$ticket"
+    trap - EXIT
+    "$builder" "$@" || {
+        code=$?
+        [ "$code" = 75 ] || exit "$code"
+        exec "$d/climb/builder" "$@"
+    }
+else
+    "$builder" "$@"
+fi

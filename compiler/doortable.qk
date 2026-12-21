@@ -1,0 +1,50 @@
+type Table = { names: Map<string, layout.Door>, spaces: Map<string, bool>, none: layout.Door }
+
+function table(): Table {
+  let found: Table = { names: new Map(), spaces: new Map(), none: { operation: 0, name: "", takes: [], gives: "", raiser: "", then: "", call: "", ask: "", last: false, env: false, own: false, fixed: false, subject: 0, word: 0 } }
+  for (const row of layout.doors()) {
+    add(found, row)
+  }
+  for (const row of layout.direct()) {
+    add(found, row)
+  }
+  found.spaces.set("models", true)
+  return found
+}
+
+function add(mut found: Table, row: string) {
+  const door = layout.read(row)
+  keep(found, door.name, door)
+  const also = row.indexOf(" also ")
+  if (also >= 0) {
+    keep(found, row.slice(also + 6, row.length), door)
+  }
+}
+
+function keep(mut found: Table, name: string, door: layout.Door) {
+  if (!found.names.has(name)) {
+    found.names.set(name, door)
+    found.names.set("#" + name, door)
+  }
+  found.spaces.set(name.slice(0, name.indexOf(".")), true)
+}
+
+function find(found: Table, name: string): layout.Door {
+  const door = found.names.get(name)
+  if (door != null) {
+    return door
+  }
+  return found.none
+}
+
+function called(found: Table, target: string): layout.Door {
+  return find(found, target.startsWith("#") ? target : "")
+}
+
+function pauses(row: layout.Door): bool {
+  return row.operation != 0 && row.call == "" && row.name != "clock.now" && row.name != "clock.ticks" && row.name != "clock.allocated" && row.name != "random.bytes"
+}
+
+function long(word: string): string {
+  return word == "file" ? "files" : word == "net" ? "network" : word
+}

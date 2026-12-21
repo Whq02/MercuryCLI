@@ -1,0 +1,30 @@
+const RELEASE_TARGETS = ["linux-arm64", "linux-x86-64", "macos-arm64", "macos-x86-64", "windows-arm64", "windows-x86-64"]
+
+function isReleaseTarget(value: string): bool {
+  return RELEASE_TARGETS.includes(value)
+}
+
+function releaseTargetOfThisSystem(): string | null uses files {
+  const target = files.target()
+  return isReleaseTarget(target) ? target : null
+}
+
+function archiveNameFor(target: string): string {
+  return `mercury-${target}${target.startsWith("windows-") ? ".exe" : ""}`
+}
+
+function commandFileFor(target: string): string {
+  return target.startsWith("windows-") ? "quicksilver.exe" : "quicksilver"
+}
+
+function todayTarget(target: string): string {
+  return target.endsWith("-x86-64") ? `${target.slice(0, target.length - 7)}-x64` : target
+}
+
+function releaseArchiveFor(target: string, version: string): string {
+  return `mercury-v${version}-${todayTarget(target)}${target.startsWith("windows-") ? ".zip" : ".tar.gz"}`
+}
+
+function launcherIn(target: string): string {
+  return target.startsWith("windows-") ? "mercury/mercury.exe" : "mercury/mercury"
+}

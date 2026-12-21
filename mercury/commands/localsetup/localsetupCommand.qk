@@ -1,0 +1,306 @@
+type Phase =
+  | { kind: "list" }
+  | { kind: "checklist", title: string }
+  | { kind: "ollama" }
+  | { kind: "input", act: "folder" | "address", field: SetupInput.Field }
+
+type Action =
+  | { kind: "list" }
+  | { kind: "checklist", epoch: int, pick: ggufRoad.GgufPick }
+  | { kind: "ollama" }
+  | { kind: "forget", root: string }
+  | { kind: "submit", act: "folder" | "address", text: string }
+
+type Submitted = { refused: string | null, line: string | null }
+
+const WORK_NAP_MS = 50
+
+let phase: Phase = { kind: "list" }
+let query = ""
+let line = ""
+let submitted: Submitted | null = null
+let actions: Action[] = []
+
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  opened(args.trim())
+  if (!chat.popup({ ...settingsPopup.request("localsetup", LocalSetupDialog.LOCAL_SETUP_OPENING_LINE, LocalSetupDialog.LOCAL_SETUP_POPUP_HINT, LocalSetupDialog.LOCAL_SETUP_POPUP_WIDTH, LocalSetupDialog.LOCAL_SETUP_POPUP_ROWS), bodyOwnsEscape: true })) {
+    chatting.status = 1
+    processSlashCommand.refuseUnavailable(command)
+    return "done"
+  }
+  started()
+  return "done"
+}
+
+door function opened(asked: string) {
+  phase = { kind: "list" }
+  query = asked
+  line = ""
+  submitted = null
+  actions = [{ kind: "list" }]
+}
+
+door function started(): int uses files, shell, network, clock, random, screen, secrets {
+  return jobs.kept(spawn working())
+}
+
+door function checked(epoch: int, pick: ggufRoad.GgufPick): int uses files, shell, network, clock, random, screen, secrets {
+  return jobs.kept(spawn SetupChecklist.running(epoch, pick))
+}
+
+door function ollamaRoad(): int uses files, shell, network, clock, random, screen, secrets {
+  LocalSetupDialog.begin()
+  return jobs.kept(spawn LocalSetupDialog.running())
+}
+
+door function phaseNow(): Phase {
+  return phase
+}
+
+door function entered(next: Phase) {
+  phase = next
+  submitted = null
+}
+
+door function said(words: string) {
+  line = words
+}
+
+door function lineNow(): string {
+  return line
+}
+
+door function queryNow(): string {
+  return query
+}
+
+door function asked(action: Action) {
+  actions.push(action)
+}
+
+door function nextAction(): Action | null {
+  if (actions.length == 0) {
+    return null
+  }
+  const first = actions[0]
+  actions = actions.slice(1)
+  return first
+}
+
+door function answered(out: Submitted) {
+  submitted = out
+}
+
+door function takeSubmitted(): Submitted | null {
+  const out = submitted
+  submitted = null
+  return out
+}
+
+function working() uses files, shell, network, clock, random, screen, secrets {
+  while (chat.alive() && chat.popupOpen("localsetup")) {
+    const action = nextAction()
+    if (action == null) {
+      pace.beat(WORK_NAP_MS, "the local setup popup takes its next action while it is open")
+      continue
+    }
+    match (action) {
+      { kind: "list" } => {
+        SetupList.opened(queryNow())
+      },
+      { kind: "checklist", epoch, pick } => {
+        checked(epoch, pick)
+      },
+      { kind: "ollama" } => {
+        ollamaRoad()
+      },
+      { kind: "forget", root } => {
+        try {
+          ggufServers.forgetGgufServer(root)
+        } catch (e: files.Denied) {
+          said(`${e.path} could not be written`)
+        } catch (e: durablePublish.DurablePublishError) {
+          said(e.message)
+        }
+        SetupList.opened(queryNow())
+      },
+      { kind: "submit", act, text } => {
+        submit(act, text)
+      }
+    }
+    chat.repaint(clock.now())
+  }
+  SetupList.closed()
+}
+
+function submit(act: "folder" | "address", text: string) uses files, shell, network, clock, random, screen {
+  try {
+    if (act == "folder") {
+      hostBank.rememberBankFolder(text)
+      answered({ refused: null, line: null })
+    } else {
+      answered({ refused: null, line: setupList.connectSetupAddress(text) })
+    }
+  } catch (e: hostStore.HostFailed | setupTypes.SetupFailed) {
+    answered({ refused: e.message, line: null })
+  }
+}
+
+function back() {
+  entered({ kind: "list" })
+  asked({ kind: "list" })
+}
+
+function pickTitle(row: setupList.SetupRow | null, pick: ggufRoad.GgufPick): string {
+  match (pick) {
+    { kind: "server", wireId, label } => {
+      return `${row?.name ?? wireId}${itemGap.GAP}on ${label}`
+    },
+    { kind: "hub" } => {
+      return `${row?.name ?? ""}${itemGap.GAP}from Hugging Face`
+    },
+    _ => {
+      return `${row?.name ?? ""}${itemGap.GAP}from the Bank`
+    }
+  }
+}
+
+function picked(choice: SetupList.SetupListPick) {
+  match (choice.act) {
+    { kind: "gguf", pick } => {
+      const title = pickTitle(choice.row ?? null, pick)
+      entered({ kind: "checklist", title })
+      asked({ kind: "checklist", epoch: SetupChecklist.begin(title), pick })
+    },
+    { kind: "ollama" } => {
+      entered({ kind: "ollama" })
+      asked({ kind: "ollama" })
+    },
+    { kind: "folder" } => {
+      entered({ kind: "input", act: "folder", field: SetupInput.opened(SetupList.bankMoveWords(), SetupInput.SETUP_FOLDER_PLACEHOLDER) })
+    },
+    { kind: "address" } => {
+      entered({ kind: "input", act: "address", field: SetupInput.opened(SetupInput.SETUP_ADDRESS_WORDS, SetupInput.SETUP_ADDRESS_PLACEHOLDER) })
+    },
+    { kind: "forget", root } => {
+      entered({ kind: "list" })
+      asked({ kind: "forget", root })
+    },
+    { kind: "none", words } => {
+      said(words)
+    },
+    _ => {}
+  }
+}
+
+function listBody(geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): settingsPopup.Body uses files, shell {
+  if (!SetupList.held(geometry)) {
+    return { rows: [], line: LocalSetupDialog.LOCAL_SETUP_OPENING_LINE }
+  }
+  const told = SetupList.line()
+  const kept = lineNow()
+  return { rows: SetupList.drawn(geometry, tokens), line: kept != "" ? kept : told != "" ? told : LocalSetupDialog.LOCAL_SETUP_OPENING_LINE, hint: SetupList.legend() }
+}
+
+function inputBody(act: "folder" | "address", field: SetupInput.Field, geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): settingsPopup.Body uses files, shell {
+  const out = takeSubmitted()
+  if (out == null) {
+    return { ...SetupInput.SetupInput(field, max(1, geometry.inner), tokens), line: inputLine() }
+  }
+  const refused = out.refused
+  if (refused == null) {
+    const words = out.line
+    if (words != null) {
+      said(words)
+    }
+    back()
+    return listBody(geometry, tokens)
+  }
+  const shown = SetupInput.answered(field, refused)
+  entered({ kind: "input", act, field: shown })
+  return { ...SetupInput.SetupInput(shown, max(1, geometry.inner), tokens), line: inputLine() }
+}
+
+function inputLine(): string {
+  const kept = lineNow()
+  return kept != "" ? kept : SetupList.line()
+}
+
+function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
+  const tokens = useMercuryTokens.tokens()
+  match (phaseNow()) {
+    { kind: "list" } => {
+      return listBody(geometry, tokens)
+    },
+    { kind: "checklist" } => {
+      return SetupChecklist.SetupChecklist(max(1, geometry.inner), max(1, geometry.rowBudget), tokens)
+    },
+    { kind: "ollama" } => {
+      return LocalSetupDialog.body(geometry)
+    },
+    { kind: "input", act, field } => {
+      return inputBody(act, field, geometry, tokens)
+    }
+  }
+}
+
+function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool, now: int): settingsPopup.Pressed uses files, shell {
+  match (phaseNow()) {
+    { kind: "list" } => {
+      said("")
+      SetupList.pressed(geometry, key, outside, useMercuryTokens.tokens(), now)
+      const taken = SetupList.taken()
+      if (taken.closing) {
+        SetupList.closed()
+        return { position: 0, close: true }
+      }
+      const choice = taken.picked
+      if (choice != null) {
+        picked(choice)
+      }
+      return { position: 0 }
+    },
+    { kind: "checklist" } => {
+      const out = SetupChecklist.press(key, max(1, geometry.inner))
+      if (out.close) {
+        SetupList.closed()
+        const note = out.note
+        return note != null ? { position: 0, close: true, note } : { position: 0, close: true }
+      }
+      if (out.back) {
+        back()
+      }
+      return { position: 0 }
+    },
+    { kind: "ollama" } => {
+      const out = LocalSetupDialog.press(geometry, key, outside)
+      if (out.close == true) {
+        SetupList.closed()
+      }
+      return out
+    },
+    { kind: "input", act, field } => {
+      const step = SetupInput.pressed(field, key, max(1, geometry.inner))
+      if (step.back) {
+        back()
+        return { position: 0 }
+      }
+      entered({ kind: "input", act, field: step.field })
+      const text = step.submit
+      if (text != null) {
+        asked({ kind: "submit", act, text })
+      }
+      return { position: 0 }
+    }
+  }
+}
+
+function obey(model: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets, random {
+  const applied = pickerApply.applyWhereItRuns(chatting, model, clock.now())
+  if (applied.refused) {
+    LocalSetupDialog.switchedTo({ settled: "refused", settledBy: applied.by, settledDetail: applied.words, saved: "" })
+    return "done"
+  }
+  LocalSetupDialog.switchedTo({ settled: applied.words.startsWith("Already on") ? "no-op" : "applied", settledBy: applied.by, saved: "" })
+  return "done"
+}

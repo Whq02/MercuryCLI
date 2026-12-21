@@ -1,0 +1,423 @@
+const VIEW = "diff"
+const ORDER = "diff:"
+const SUMMARY_SIDE_BY_SIDE_MIN_COLS = 100
+
+type Loaded = { key: string, data: useDiffData.DiffData }
+
+type Model = { here: string, turns: useTurnDiffs.TurnDiff[], loaded: Loaded[], extras: diffSources.WorkspaceDiffSource[], sourceIndex: int, selectedPath: string | null, lastIndex: int, viewMode: "list" | "detail", hunkIndex: int, note: string | null, editorConfigured: bool, composer: input.Input | null, comment: string }
+
+let held: Model | null = null
+
+door function keep(model: Model) {
+  held = model
+}
+
+door function kept(): Model | null {
+  return held
+}
+
+function hunkPatchText(path: string, hunk: diff.StructuredPatchHunk): string {
+  return [`--- a/${path}`, `+++ b/${path}`, `@@ -${hunk.oldStart - (hunk.oldLines == 0 ? 1 : 0)},${hunk.oldLines} +${hunk.newStart - (hunk.newLines == 0 ? 1 : 0)},${hunk.newLines} @@`, ...hunk.lines].join("\n") + "\n"
+}
+
+function displayPathFor(here: string, filePath: string): string {
+  if (!filePath.startsWith("/")) {
+    return filePath
+  }
+  const rel = paths.relative("posix", here, filePath)
+  return rel == null || rel.startsWith("..") ? filePath : rel
+}
+
+function turnDiffToDiffData(here: string, turn: useTurnDiffs.TurnDiff): useDiffData.DiffData {
+  let files: useDiffData.DiffFile[] = []
+  let hunks: Map<string, diff.StructuredPatchHunk[]> = new Map()
+  let added = 0
+  let removed = 0
+  for (const entry of turn.files) {
+    const path = displayPathFor(here, entry.filePath)
+    files.push({ path, linesAdded: entry.linesAdded, linesRemoved: entry.linesRemoved, isBinary: false, isLargeFile: false, isTruncated: false, isUntracked: false })
+    hunks.set(path, entry.hunks)
+    added += entry.linesAdded
+    removed += entry.linesRemoved
+  }
+  return { stats: { filesCount: files.length, linesAdded: added, linesRemoved: removed }, files: files.sort((a, b) => a.path.localeCompare(b.path)), hunks, loading: false, error: "" }
+}
+
+function sourcesOf(model: Model): diffSources.WorkspaceDiffSource[] {
+  let sources: diffSources.WorkspaceDiffSource[] = [{ type: "current" }, { type: "unstaged" }, { type: "staged" }]
+  const turns = model.turns
+  for (let i = turns.length - 1; i >= 0; i -= 1) {
+    sources.push({ type: "turn", turn: turns[i] })
+  }
+  return sources.concat(model.extras)
+}
+
+function dataOf(model: Model, source: diffSources.WorkspaceDiffSource): useDiffData.DiffData {
+  if (source.type == "turn") {
+    return turnDiffToDiffData(model.here, source.turn)
+  }
+  const key = diffSources.sourceKey(source)
+  for (const entry of model.loaded) {
+    if (entry.key == key) {
+      return entry.data
+    }
+  }
+  return useDiffData.loading()
+}
+
+type Seen = { sources: diffSources.WorkspaceDiffSource[], source: diffSources.WorkspaceDiffSource, sourceIndex: int, data: useDiffData.DiffData, selectedIndex: int, hunks: diff.StructuredPatchHunk[], hunkIndex: int }
+
+function seen(model: Model): Seen {
+  const sources = sourcesOf(model)
+  const sourceIndex = min(model.sourceIndex, max(0, sources.length - 1))
+  const source = sources[sourceIndex]
+  const data = dataOf(model, source)
+  const files = data.files
+  let selectedIndex = files.length == 0 ? 0 : min(model.lastIndex, files.length - 1)
+  const selected = model.selectedPath
+  if (selected != null) {
+    for (let i = 0; i < files.length; i += 1) {
+      if (files[i].path == selected) {
+        selectedIndex = i
+      }
+    }
+  }
+  const nothing: diff.StructuredPatchHunk[] = []
+  const hunks = files.length == 0 ? nothing : data.hunks.get(files[selectedIndex].path) ?? nothing
+  return { sources, source, sourceIndex, data, selectedIndex, hunks, hunkIndex: hunks.length > 0 ? min(model.hunkIndex, hunks.length - 1) : 0 }
+}
+
+function artifactIdOf(now: Seen): string | null uses files, shell {
+  return reviewLayer.boundArtifactId(diffSources.sourceKey(now.source))
+}
+
+type Review = { marks: reviewLayer.FileReviewMarks, counts: reviewLayer.ReviewCounts }
+
+function reviewOf(now: Seen): Review uses files, shell {
+  const artifactId = artifactIdOf(now)
+  const files = now.data.files
+  return { marks: reviewLayer.reviewMarksForFile(artifactId, files.length == 0 ? "" : files[now.selectedIndex].path), counts: reviewLayer.artifactReviewCounts(artifactId) }
+}
+
+function load(here: string, sources: diffSources.WorkspaceDiffSource[]): Loaded[] uses files, shell {
+  let loaded: Loaded[] = []
+  for (const source of sources) {
+    const spec = diffSources.sourceGitSpec(source)
+    if (spec != null) {
+      loaded.push({ key: diffSources.sourceKey(source), data: useDiffData.useDiffData(spec, here) })
+    }
+  }
+  return loaded
+}
+
+function open(initialPath: string | null, history: dialog.Turn[]) uses files, shell {
+  const here = filesCwd.getCwd("")
+  const extras = diffSources.enumerateExtraSources(here)
+  const fixed: diffSources.WorkspaceDiffSource[] = [{ type: "current" }, { type: "unstaged" }, { type: "staged" }]
+  keep({ here, turns: useTurnDiffs.useTurnDiffs(history), loaded: load(here, fixed.concat(extras)), extras, sourceIndex: 0, selectedPath: initialPath == null ? null : displayPathFor(here, initialPath), lastIndex: 0, viewMode: "list", hunkIndex: 0, note: null, editorConfigured: externalEditor.getExternalEditor() != null, composer: null, comment: "" })
+}
+
+type Pressed = { open: bool, order: string }
+
+function bodyGeometry(slot: settingsPopup.SettingsPopupGeometry): settingsPopup.SettingsPopupGeometry {
+  const elevated = widgetsComponents.elevatedGeometry(slot)
+  return { ...elevated, rowBudget: max(1, slot.rowBudget - 8) }
+}
+
+function centerView(state: AppStateStore.AppState, slot: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
+  const held = kept()
+  if (held == null) {
+    return { rows: [] }
+  }
+  const model = { ...held, turns: useTurnDiffs.useTurnDiffs(state.history) }
+  keep(model)
+  const now = seen(model)
+  const found = diffDialogViews.diffDialogViewOf(useMercuryTokens.tokens(), useMercuryTokens.theme(), model, now, reviewOf(now), bodyGeometry(slot))
+  return { rows: widgetsComponents.ElevatedCenter(found, VIEW, state.folder, slot, useMercuryTokens.tokens()) }
+}
+
+function pressed(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, slot: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed uses files, shell {
+  const workspace = press(key, bodyGeometry(slot))
+  if (workspace.order != "") {
+    state.order = workspace.order
+  }
+  return { position: request.position, close: !workspace.open }
+}
+
+function stepFile(mut next: Model, files: useDiffData.DiffFile[], at: int, delta: int) {
+  if (files.length > 0) {
+    next.selectedPath = files[(at + delta + files.length) % files.length].path
+    next.hunkIndex = 0
+    next.note = null
+  }
+}
+
+function actionFor(key: keys.Key): string {
+  switch (key.name == "text" ? key.text : key.name) {
+    case "escape":
+      return "diff:dismiss"
+    case "left":
+      return "diff:previousSource"
+    case "right":
+      return "diff:nextSource"
+    case "up":
+      return "diff:previousFile"
+    case "down":
+      return "diff:nextFile"
+    case "enter":
+      return "diff:viewDetails"
+    case "n":
+      return "diff:nextHunk"
+    case "p":
+      return "diff:previousHunk"
+    case "]":
+      return "diff:nextFileDetail"
+    case "[":
+      return "diff:previousFileDetail"
+    case "c":
+      return "diff:copy"
+    case "o":
+      return "diff:openFile"
+    case "a":
+      return "diff:annotate"
+    case "f":
+      return "diff:nextFinding"
+    case "r":
+      return "diff:resolveComments"
+    case "s":
+      return "diff:sendComments"
+    case "x":
+      return "diff:sendAllComments"
+  }
+  return ""
+}
+
+function flattened(text: string): string {
+  return text.replaceAll("\r\n", " ").replaceAll("\n", " ").replaceAll("\r", " ")
+}
+
+function composed(model: Model, buffer: input.Input, key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry): Pressed {
+  if (key.name == "escape") {
+    keep({ ...model, composer: null, note: "comment discarded" })
+    return { open: true, order: "" }
+  }
+  const step = input.apply(buffer, key, diffDialogViews.composerColumnsOf(geometry), BaseTextInput.look("", "", 1, BaseTextInput.OWN_INK))
+  if (step.act == "close") {
+    keep({ ...model, composer: null, note: "comment discarded" })
+    return { open: true, order: "" }
+  }
+  if (step.act == "submit") {
+    keep({ ...model, composer: null, comment: step.text })
+    return { open: true, order: `${ORDER}comment` }
+  }
+  const text = flattened(step.input.text)
+  keep({ ...model, composer: { ...step.input, text, at: min(step.input.at, text.length) } })
+  return { open: true, order: "" }
+}
+
+function nextFinding(mut next: Model, review: Review | null, from: int) {
+  if (review == null) {
+    return
+  }
+  let commented: int[] = []
+  for (const [hunk, list] of review.marks.byHunk) {
+    if (list.length > 0) {
+      commented.push(hunk)
+    }
+  }
+  if (commented.length == 0) {
+    next.note = "no comments in this file"
+    return
+  }
+  const sorted = commented.sort((a, b) => a - b)
+  let target = 0
+  for (let i = sorted.length - 1; i >= 0; i -= 1) {
+    if (sorted[i] > from) {
+      target = i
+    }
+  }
+  next.hunkIndex = sorted[target]
+  next.viewMode = "detail"
+  next.note = `finding ${target + 1}/${sorted.length}`
+}
+
+function press(key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry): Pressed uses files, shell {
+  const asked = kept()
+  const asking = asked != null && asked.composer == null && actionFor(key) == "diff:nextFinding" ? seen(asked) : null
+  const review = asking == null ? null : reviewOf(asking)
+  const model = kept()
+  if (model == null) {
+    return { open: false, order: "" }
+  }
+  const buffer = model.composer
+  if (buffer != null) {
+    return composed(model, buffer, key, geometry)
+  }
+  const now = seen(model)
+  const files = now.data.files
+  const action = actionFor(key)
+  let next = { ...model, lastIndex: now.selectedIndex }
+  let order = ""
+  switch (action) {
+    case "diff:dismiss": {
+      next.note = null
+      if (model.viewMode == "detail") {
+        next.viewMode = "list"
+      } else {
+        return { open: false, order: "" }
+      }
+    }
+    case "diff:previousSource": {
+      next.note = null
+      if (model.viewMode == "detail") {
+        next.viewMode = "list"
+      } else if (now.sources.length > 1) {
+        next.sourceIndex = (now.sourceIndex - 1 + now.sources.length) % now.sources.length
+        next.hunkIndex = 0
+      }
+    }
+    case "diff:nextSource":
+      if (model.viewMode == "list" && now.sources.length > 1) {
+        next.note = null
+        next.sourceIndex = (now.sourceIndex + 1) % now.sources.length
+        next.hunkIndex = 0
+      }
+    case "diff:viewDetails":
+      if (model.viewMode == "list" && files.length > 0) {
+        next.note = null
+        next.hunkIndex = 0
+        next.viewMode = "detail"
+      }
+    case "diff:previousFile":
+      if (model.viewMode == "list") {
+        stepFile(next, files, now.selectedIndex, -1)
+      }
+    case "diff:nextFile":
+      if (model.viewMode == "list") {
+        stepFile(next, files, now.selectedIndex, 1)
+      }
+    case "diff:previousFileDetail":
+      if (model.viewMode == "detail") {
+        stepFile(next, files, now.selectedIndex, -1)
+      }
+    case "diff:nextFileDetail":
+      if (model.viewMode == "detail") {
+        stepFile(next, files, now.selectedIndex, 1)
+      }
+    case "diff:previousHunk":
+      if (model.viewMode == "detail" && now.hunks.length > 0) {
+        next.hunkIndex = max(0, now.hunkIndex - 1)
+        next.note = null
+      }
+    case "diff:nextHunk":
+      if (model.viewMode == "detail" && now.hunks.length > 0) {
+        next.hunkIndex = min(now.hunks.length - 1, now.hunkIndex + 1)
+        next.note = null
+      }
+    case "diff:copy", "diff:openFile":
+      if (files.length > 0) {
+        order = `${ORDER}${action == "diff:copy" ? "copy" : "open"}`
+      }
+    case "diff:annotate":
+      if (model.viewMode != "detail" || files.length == 0 || now.hunks.length == 0) {
+        next.note = "no hunk under the cursor to comment on"
+      } else {
+        next.note = null
+        next.composer = input.create(history.create(0))
+      }
+    case "diff:nextFinding":
+      nextFinding(next, asking != null && diffSources.sourceKey(asking.source) == diffSources.sourceKey(now.source) && asking.selectedIndex == now.selectedIndex ? review : null, now.hunkIndex)
+    case "diff:resolveComments":
+      order = `${ORDER}resolve`
+    case "diff:sendComments":
+      order = `${ORDER}send`
+    case "diff:sendAllComments":
+      order = `${ORDER}sendAll`
+  }
+  if (model.viewMode == "list" && files.length > 0) {
+    const target = popupList.usePopupListPaging(key, now.selectedIndex, files.length, diffDialogViews.listRowsOf(geometry))
+    if (target != null) {
+      next.selectedPath = files[target].path
+      next.hunkIndex = 0
+      next.note = null
+    }
+  }
+  keep(next)
+  return { open: true, order }
+}
+
+function obey(order: string) uses files, shell, screen, clock, random {
+  const asked = kept()
+  if (asked == null) {
+    return
+  }
+  const now = seen(asked)
+  const note = order == "comment" ? commented(asked, now) : order == "resolve" ? resolved(now) : order == "send" || order == "sendAll" ? sent(now, order == "send") : worked(asked, now, order)
+  const model = kept()
+  if (model == null) {
+    return
+  }
+  keep({ ...model, comment: "", note })
+}
+
+function worked(model: Model, now: Seen, order: string): string | null uses files, shell, screen, clock, random {
+  if (now.data.files.length == 0) {
+    return model.note
+  }
+  const file = now.data.files[now.selectedIndex]
+  const hunk = now.hunks.length > 0 ? now.hunks[now.hunkIndex] : null
+  if (order == "copy") {
+    if (model.viewMode == "detail" && hunk != null) {
+      screen.write(osc.setClipboardWithReceipt(hunkPatchText(file.path, hunk), files.system()).sequence)
+      return `copied hunk ${now.hunkIndex + 1}/${now.hunks.length} of ${file.path}`
+    }
+    screen.write(osc.setClipboardWithReceipt(file.path, files.system()).sequence)
+    return `copied ${file.path}`
+  }
+  if (!model.editorConfigured) {
+    return "no editor configured \u{2014} set $VISUAL or $EDITOR"
+  }
+  const line: int | null = model.viewMode == "detail" && hunk != null ? hunk.newStart : null
+  const full = file.path.startsWith("/") ? file.path : `${model.here}/${file.path}`
+  return !externalEditor.openFileInExternalEditor(full, line) ? "the editor failed to launch" : line != null ? `opened ${file.path}:${line}` : `opened ${file.path}`
+}
+
+function commented(model: Model, now: Seen): string uses files, shell, screen, clock, random {
+  const body = flattened(model.comment).trim()
+  if (body == "") {
+    return "comment discarded (empty)"
+  }
+  if (now.data.files.length == 0 || now.hunks.length == 0) {
+    return "no hunk under the cursor to comment on"
+  }
+  let artifactId = artifactIdOf(now) ?? ""
+  if (artifactId == "") {
+    const minted = reviewLayer.ensureDiffArtifact(diffSources.sourceKey(now.source), diffSources.sourceTitle(now.source).title, now.data, processState.getSessionId())
+    if (!minted.ok) {
+      return minted.reason
+    }
+    artifactId = minted.artifactId
+  }
+  const added = reviewLayer.annotateHunk(artifactId, now.data.files[now.selectedIndex].path, now.hunks[now.hunkIndex], now.hunkIndex, body, "operator", now.data, processState.getSessionId())
+  return added.ok ? `comment ${added.commentId} added` : added.reason
+}
+
+function resolved(now: Seen): string uses files, shell, clock {
+  const artifactId = artifactIdOf(now)
+  if (artifactId == null || now.data.files.length == 0 || now.hunks.length == 0) {
+    return "nothing to resolve here"
+  }
+  const n = reviewLayer.resolveHunkComments(artifactId, now.data.files[now.selectedIndex].path, now.hunkIndex)
+  return n == 0 ? "no open comments on this hunk" : `resolved ${n} ${n == 1 ? "comment" : "comments"}`
+}
+
+function sent(now: Seen, hunkOnly: bool): string uses files, shell, clock, random {
+  const artifactId = artifactIdOf(now)
+  if (artifactId == null) {
+    return "no review artifact yet \u{2014} press a to comment first"
+  }
+  const files = now.data.files
+  const scope: reviewLayer.SendScope = hunkOnly && files.length > 0 ? { kind: "hunk", path: files[now.selectedIndex].path, hunkIndex: now.hunkIndex } : { kind: "all-open" }
+  const result = reviewLayer.sendComments(artifactId, scope, clock.now())
+  return result.ok ? `sent ${result.sent} ${result.sent == 1 ? "comment" : "comments"} for review` : result.reason
+}

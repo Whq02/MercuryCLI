@@ -1,0 +1,159 @@
+const RESUME_TITLE_LIMIT = 10
+const SLACK_CHANNEL_QUERY = regex.compile("(?:^|\\s)#([a-z0-9][a-z0-9_-]*)$", "")
+
+let titleWanted: string | null = null
+let titleAsked: string | null = null
+let titleQuery: string | null = null
+let titleItems: fileSuggestions.SuggestionItem[] = []
+
+function progressiveHintOf(command: commands.Command | null, input: string, name: string): string {
+  if (command == null) {
+    return ""
+  }
+  return command.argumentHint != "" && input == `/${name} ` ? command.argumentHint : ""
+}
+
+function ladderChannelTarget(input: string, cursor: int, mode: textInput.InputMode, seats: boardStore.Seat[]): fileSuggestions.SuggestionItem[] | null {
+  if (mode != "prompt") {
+    return null
+  }
+  const target = commandSuggestions.findChannelTargetQuery(input, cursor)
+  if (target == null) {
+    return null
+  }
+  return commandSuggestions.rankChannelTargets(target.query, commandSuggestions.channelTargetCandidates(target.kind, seats))
+}
+
+function ladderCommands(input: string, cursor: int, mode: textInput.InputMode, list: commands.Command[], recent: commands.Command[]): useTypeahead.Shown {
+  if (mode != "prompt" || !input.startsWith("/") || cursor <= 0 || commandSuggestions.hasCommandArgs(input)) {
+    return useTypeahead.nothing()
+  }
+  const spaceIndex = input.indexOf(" ")
+  if (spaceIndex != -1) {
+    const name = input.slice(1, spaceIndex)
+    const command = list.find(command => commands.getCommandName(command) == name || command.name == name)
+    if (command != null) {
+      return { ...useTypeahead.nothing(), argumentHint: progressiveHintOf(command, input, name) }
+    }
+  }
+  return { ...useTypeahead.nothing(), suggestions: commandSuggestions.generateCommandSuggestions(input, list, recent) }
+}
+
+function handlesCommands(input: string, cursor: int, mode: textInput.InputMode): bool {
+  return mode == "prompt" && input.startsWith("/") && cursor > 0 && !commandSuggestions.hasCommandArgs(input)
+}
+
+function ladderPaths(input: string, cursor: int, mode: textInput.InputMode, windows: bool, home: string, now: int): fileSuggestions.SuggestionItem[] {
+  if (mode == "bash") {
+    return []
+  }
+  const token = typeaheadTokens.extractCompletionToken(input, cursor, true)
+  if (token == null || !token.token.startsWith("@")) {
+    return []
+  }
+  const search = typeaheadTokens.extractSearchToken(token)
+  return pathCompletion.isPathLikeToken(search) ? pathCompletion.getPathCompletions(search, pathCompletion.DEFAULT_MAX_RESULTS, windows, home, now) : search == "" ? [] : fileSuggestions.generateFileSuggestions(search, false, windows, home)
+}
+
+function mentionByte(c: int): bool {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 || c == 45
+}
+
+function mentionStart(input: string, cursor: int): int {
+  let at = cursor
+  while (at > 0 && mentionByte(input.charCodeAt(at - 1))) {
+    at -= 1
+  }
+  if (at == 0 || input.charCodeAt(at - 1) != 64) {
+    return -1
+  }
+  const start = at - 1
+  if (start > 0 && !commandSuggestions.blankByte(input.charCodeAt(start - 1))) {
+    return -1
+  }
+  return start
+}
+
+function seatStatus(seat: helmLanesModelTypes.CrewSeat): string {
+  switch (seat.state) {
+    case "running":
+      return "running"
+    case "failed":
+      return "failed"
+    case "stopped":
+      return "killed"
+    default:
+      return "completed"
+  }
+}
+
+function ladderMentions(input: string, cursor: int, seats: helmLanesModelTypes.CrewSeat[]): fileSuggestions.SuggestionItem[] {
+  const start = mentionStart(input, cursor)
+  if (start < 0) {
+    return []
+  }
+  const query = input.slice(start + 1, cursor).toLowerCase()
+  let seen: string[] = []
+  let items: fileSuggestions.SuggestionItem[] = []
+  for (const seat of seats) {
+    if (seen.includes(seat.name)) {
+      continue
+    }
+    seen.push(seat.name)
+    if (seat.name.toLowerCase().startsWith(query)) {
+      items.push({ id: `dm-${seat.name}`, displayText: `@${seat.name}`, description: `send a message${itemGap.GAP}${seatStatus(seat)}` })
+    }
+  }
+  return items
+}
+
+function sessionsTitleQuery(input: string, mode: textInput.InputMode): string | null {
+  if (mode != "prompt" || !input.startsWith("/sessions")) {
+    return null
+  }
+  const rest = input.slice(9)
+  const trimmed = rest.trimStart()
+  return rest.length > 0 && trimmed.length < rest.length ? trimmed : null
+}
+
+door function ladderCustomTitles(query: string): fileSuggestions.SuggestionItem[] {
+  if (titleQuery == query) {
+    return titleItems
+  }
+  if (titleAsked != query) {
+    titleWanted = query
+    chat.workDue()
+  }
+  return []
+}
+
+door function titleClaimed(): string | null {
+  const query = titleWanted
+  titleWanted = null
+  titleAsked = query
+  return query
+}
+
+door function titleSettled(query: string, items: fileSuggestions.SuggestionItem[]) {
+  titleAsked = null
+  titleQuery = query
+  titleItems = items
+}
+
+function customTitleItems(query: string, nowMs: int): fileSuggestions.SuggestionItem[] uses files, shell, clock {
+  return sessionListings.searchSessionsByCustomTitle(query, false, nowMs).slice(0, RESUME_TITLE_LIMIT).map(session => {
+    const label = session.customTitle ?? session.sessionId ?? ""
+    return { id: `custom-title-${session.sessionId ?? label}`, displayText: label, description: textFormat.formatListingMetadata(SessionBrowser.metadataOf(session), nowMs) }
+  })
+}
+
+function ladderSlackChannels(input: string, cursor: int, mode: textInput.InputMode): fileSuggestions.SuggestionItem[] | null {
+  if (mode != "prompt") {
+    return null
+  }
+  const found = regex.find(SLACK_CHANNEL_QUERY, input.slice(0, cursor), 0)
+  if (found == null || !slackChannelSuggestions.hasSlackMcpServer()) {
+    return null
+  }
+  return slackChannelSuggestions.suggestionsFor(regex.group(found, input.slice(0, cursor), 1) ?? "") ?? []
+}

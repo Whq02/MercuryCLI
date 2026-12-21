@@ -1,0 +1,26 @@
+function options(f: HooksConfigMenu.Facts, event: string, match: string): optionMap.SelectOption[] {
+  const hooks = hooksConfigManager.hooksForMatch(f.grouped, event, match)
+  let out: optionMap.SelectOption[] = []
+  for (let i = 0; i < hooks.length; i += 1) {
+    const row = hooks[i]
+    out.push(optionMap.textOption(`${i}`, `[${hooksSettings.hookRowKind(row)}] ${hooksSettings.hookRowName(row)}`, f.sourceWords.get(row.id) ?? ""))
+  }
+  return out
+}
+
+function props(f: HooksConfigMenu.Facts, event: string, match: string): Select.Props {
+  return Select.props(options(f, event, match))
+}
+
+function start(f: HooksConfigMenu.Facts, event: string, match: string): Select.State {
+  return Select.start(options(f, event, match), 5, null, null)
+}
+
+function SelectHookMode(f: HooksConfigMenu.Facts, event: string, match: string, list: Select.State, columns: int, exitNotice: string, t: mercuryTokens.Tokens): string[] {
+  const inner = max(1, columns - 3)
+  const title = hooksConfigManager.eventHasMatch(event) ? `${event}${itemGap.GAP}${match == "" ? SelectMatcherMode.ALL_MATCHER_MARKER : match}` : event
+  if (hooksConfigManager.hooksForMatch(f.grouped, event, match).length == 0) {
+    return Dialog.Dialog(title, "", HooksConfigMenu.dimLines("Nothing is configured here. Edit settings.json (or ask Mercury) to add hooks.", inner), columns, true, exitNotice, t)
+  }
+  return Dialog.Dialog(title, "", Select.view(list, props(f, event, match), columns, inner), columns, true, exitNotice, t)
+}

@@ -1,0 +1,133 @@
+function ruleSpelling(value: permissions.PermissionRuleValue): string {
+  return permissionRuleParser.permissionRuleValueToString(value)
+}
+
+function writtenByUntrustedFolder(source: permissions.PermissionRuleSource): bool uses files, shell {
+  return (source == "projectSettings" || source == "localSettings") && settingSources.isCheckoutSourceHeldForTrust(source)
+}
+
+function ruleWords(rule: permissions.PermissionRule): string uses files, shell {
+  return prompts.ruleWords(ruleSpelling(rule.ruleValue), rule.source, writtenByUntrustedFolder(rule.source))
+}
+
+function withheldByRuleWords(toolName: string, rule: permissions.PermissionRule): string uses files, shell {
+  return prompts.withheldByRuleWords(toolName, ruleSpelling(rule.ruleValue), rule.source, writtenByUntrustedFolder(rule.source))
+}
+
+function ruleSentence(subject: string, verdict: permissions.PermissionBehavior, rule: permissions.PermissionRule): string uses files, shell {
+  return prompts.ruleSentence(subject, verdict, ruleWords(rule))
+}
+
+function controlOrSpace(c: int): bool {
+  return c <= 32 || c == 127 || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000 || c == 0xfeff
+}
+
+function normaliseRuleReasons(raw: json.Value): Map<string, string> {
+  let out: Map<string, string> = new Map()
+  if (raw == null || raw.kind != "map") {
+    return out
+  }
+  for (const [key, value] of raw.map) {
+    if (value == null || value.kind != "string" || key.trim() == "") {
+      continue
+    }
+    let words = ""
+    let gap = false
+    for (const unit of value.string) {
+      if (controlOrSpace(unit.codePointAt(0))) {
+        gap = true
+      } else {
+        if (gap && words != "") {
+          words += " "
+        }
+        gap = false
+        words += unit
+      }
+    }
+    if (words == "") {
+      continue
+    }
+    out.set(ruleSpelling(permissionRuleParser.permissionRuleValueFromString(key)), words)
+  }
+  return out
+}
+
+function reasonForRule(context: permissions.ToolPermissionContext, rule: permissions.PermissionRule): string | null {
+  const own = rule.ruleValue.reason
+  if (own != null) {
+    return own
+  }
+  const reasons = context.ruleReasons
+  if (reasons == null) {
+    return null
+  }
+  const forSource = reasons.get(rule.source)
+  return forSource == null ? null : forSource.get(ruleSpelling(rule.ruleValue))
+}
+
+function ruleSpecificity(value: permissions.PermissionRuleValue): int {
+  const spelling = ruleSpelling(value)
+  const star = spelling.indexOf("*")
+  return star == -1 ? spelling.length : star
+}
+
+function mostSpecificReason(context: permissions.ToolPermissionContext, decided: permissions.PermissionRule, matches: permissions.PermissionRule[]): string | null {
+  let best = reasonForRule(context, decided)
+  let bestRank = best == null ? -1 : ruleSpecificity(decided.ruleValue)
+  for (const rule of matches) {
+    const reason = reasonForRule(context, rule)
+    if (reason == null) {
+      continue
+    }
+    const rank = ruleSpecificity(rule.ruleValue)
+    if (rank > bestRank) {
+      best = reason
+      bestRank = rank
+    }
+  }
+  return best
+}
+
+function withRuleReason(context: permissions.ToolPermissionContext, decided: permissions.PermissionRule, matches: () => permissions.PermissionRule[] uses files, shell): permissions.PermissionRule uses files, shell {
+  const reason = context.ruleReasons == null ? decided.ruleValue.reason : mostSpecificReason(context, decided, matches())
+  if (reason == null || decided.ruleValue.reason == reason) {
+    return decided
+  }
+  return { ...decided, ruleValue: { ...decided.ruleValue, reason } }
+}
+
+function endsSentence(text: string): bool {
+  return text.endsWith(".") || text.endsWith("!") || text.endsWith("?")
+}
+
+function refusalWithReason(sentence: string, reason: string | null): string {
+  if (reason == null) {
+    return sentence
+  }
+  const head = sentence.endsWith(".") ? sentence.slice(0, sentence.length - 1) : sentence
+  return `${head}: ${endsSentence(reason) ? reason : `${reason}.`}`
+}
+
+function wholeToolDenyRulesCovering(context: permissions.ToolPermissionContext, name: string, mcpInfo: permissions.McpInfo | null): permissions.PermissionRule[] {
+  const toolName = mcpToolNames.getToolNameForPermissionCheck(name, mcpInfo)
+  let covering: permissions.PermissionRule[] = []
+  for (const rule of rules.getDenyRules(context)) {
+    if (rule.ruleValue.ruleContent != null) {
+      continue
+    }
+    if (rule.ruleValue.toolName == toolName || (rule.ruleValue.toolName == "Bash" && rules.runsItsCommandAsBash(toolName)) || rules.namesWholeServerOfTool(rule.ruleValue.toolName, name, mcpInfo)) {
+      covering.push(rule)
+    }
+  }
+  return covering
+}
+
+function mcpServerDenyDecision(context: permissions.ToolPermissionContext, toolName: string, serverName: string): permissions.PermissionResult | null uses files, shell {
+  const target = rules.mcpServerPermissionTarget(serverName)
+  const denyRule = rules.getDenyRuleForTool(context, target.name, target.mcpInfo)
+  if (denyRule == null) {
+    return null
+  }
+  const said = withRuleReason(context, denyRule, () => wholeToolDenyRulesCovering(context, target.name, target.mcpInfo))
+  return { behavior: "deny", decisionReason: { type: "rule", rule: said }, message: refusalWithReason(ruleSentence(`Using ${toolName}`, "deny", said), said.ruleValue.reason) }
+}

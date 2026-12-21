@@ -1,0 +1,241 @@
+type Bound = { native: int, job: int, checked: int, error: string }
+
+const NATIVE = 1
+const JOB = 2
+const GUARD = "rt_fault.entered"
+
+function requested(t: schema.Tree, b: schema.Table): bool {
+  if (b.mains.length == 0) { return false }
+  const name = syntax.named(bindings.moduleOf(t, b.mains[0]), "CHECKED_RECURSION")
+  const decl = b.symbols.get(name)
+  if (decl == null || t.nodes[decl].tag != tag.GLOBAL) { return false }
+  const value = t.nodes[decl].kids[1]
+  return t.nodes[value].tag == tag.BOOL_LIT && t.nodes[value].text == "true"
+}
+
+function frame(mut a: schema.Code, name: string, need: int): bool {
+  if (need >= layout.STACK_BYTES - layout.FAULT_STACK) {
+    a.error = `${name} needs ${need} stack bytes: move local data into a list or divide the expression`
+    return false
+  }
+  a.frameBytes.set(name, need)
+  return true
+}
+
+function refused(message: string): Bound {
+  return { native: 0, job: 0, checked: 0, error: message }
+}
+
+function place(p: schema.Piece, at: int): string {
+  for (let i = at; i >= 0; i -= 1) {
+    const op = p.ops[i]
+    if ((op & 127) == opcode.LINE) { return `${ilist.text(p, op)}:${op >> 32}` }
+  }
+  return p.name
+}
+
+function text(native: int, job: int, checked: int): string {
+  const first = (checked & NATIVE) != 0 ? " (checked recursion)" : ""
+  const second = (checked & JOB) != 0 ? " (checked recursion)" : ""
+  return `native ${native} bytes${first}, job ${job} bytes${second}`
+}
+
+function runtime(program: schema.Program, frames: Map<string, int>): string {
+  let names: Map<string, int> = new Map()
+  for (let i = 0; i < program.functions.length; i += 1) {
+    if (program.functions[i].name.startsWith("rt_")) { names.set(program.functions[i].name, i) }
+  }
+  let issues: string[] = []
+  let entries: Map<int, bool> = new Map()
+  for (const name of names.keys()) {
+    const i = named(names, name)
+    if (guarded(program.functions[i], names, issues)) { entries.set(i, true) }
+  }
+  let depth: Map<int, int> = new Map()
+  let next: Map<int, int> = new Map()
+  let path: int[] = []
+  let worst = -1
+  for (const name of names.keys()) {
+    const at = named(names, name) * 2
+    deepest(program, frames, names, entries, at, depth, next, path, issues)
+    if (worst < 0 || slot(depth, at) > slot(depth, worst)) { worst = at }
+  }
+  if (worst >= 0 && slot(depth, worst) > layout.FAULT_STACK) {
+    let chain: string[] = []
+    let at = worst
+    while (at >= 0) {
+      chain.push(`${label(program, at)} ${own(frames, program.functions[at >> 1].name)}`)
+      at = next.has(at) ? slot(next, at) : -1
+    }
+    issues.push(`the runtime call chain ${chain.join(" -> ")} needs ${slot(depth, worst)} stack bytes, more than the ${layout.FAULT_STACK} kept below every checked frame: take its large buffers from the heap with rt_heap.scratch, or call less deep`)
+  }
+  return issues.join("\n")
+}
+
+function guarded(p: schema.Piece, names: Map<string, int>, mut issues: string[]): bool {
+  let first = true
+  for (let k = 0; k < p.ops.length; k += 1) {
+    if ((p.ops[k] & 127) == opcode.CALL) {
+      const call = ilist.text(p, p.ops[k])
+      if (call == GUARD) {
+        if (!first) {
+          issues.push(`${place(p, k)}: call ${GUARD} before any other runtime call in ${p.name}, so the rest of ${p.name} is bounded as the fault path`)
+        }
+        return first
+      }
+      if (names.has(call)) { first = false }
+    }
+  }
+  return false
+}
+
+function label(program: schema.Program, at: int): string {
+  const name = program.functions[at >> 1].name
+  return (at & 1) == 0 ? name : `${name} (fault path)`
+}
+
+function own(frames: Map<string, int>, name: string): int {
+  const got = frames.get(name)
+  return got == null ? 0 : got
+}
+
+function named(m: Map<string, int>, key: string): int {
+  const got = m.get(key)
+  return got == null ? 0 : got
+}
+
+function slot(m: Map<int, int>, key: int): int {
+  const got = m.get(key)
+  return got == null ? 0 : got
+}
+
+function deepest(program: schema.Program, frames: Map<string, int>, names: Map<string, int>, entries: Map<int, bool>, at: int, mut depth: Map<int, int>, mut next: Map<int, int>, mut path: int[], mut issues: string[]) {
+  if (depth.has(at)) { return }
+  const p = program.functions[at >> 1]
+  const back = path.indexOf(at)
+  if (back >= 0) {
+    let chain: string[] = []
+    for (let k = back; k < path.length; k += 1) {
+      chain.push(label(program, path[k]))
+    }
+    chain.push(label(program, at))
+    issues.push(`the runtime call chain ${chain.join(" -> ")} comes back to ${p.name} before it returns, so its stack has no bound: write it as a loop`)
+    return
+  }
+  path.push(at)
+  const fault = (at & 1) == 1
+  const entry = entries.has(at >> 1)
+  let most = 0
+  if (fault && entry) {
+    const guard = names.get(GUARD)
+    if (guard != null) {
+      deepest(program, frames, names, entries, guard * 2 + 1, depth, next, path, issues)
+      most = slot(depth, guard * 2 + 1)
+      next.set(at, guard * 2 + 1)
+    }
+  } else {
+    const mode = fault || entry ? 1 : 0
+    for (let k = 0; k < p.ops.length; k += 1) {
+      if ((p.ops[k] & 127) == opcode.CALL) {
+        const to = names.get(ilist.text(p, p.ops[k]))
+        if (to != null) {
+          deepest(program, frames, names, entries, to * 2 + mode, depth, next, path, issues)
+          if (slot(depth, to * 2 + mode) > most) {
+            most = slot(depth, to * 2 + mode)
+            next.set(at, to * 2 + mode)
+          }
+        }
+      }
+    }
+  }
+  path.pop()
+  depth.set(at, own(frames, p.name) + 16 + most)
+}
+
+function report(program: schema.Program, target: schema.Target, frames: Map<string, int>): Bound {
+  const chains = runtime(program, frames)
+  if (chains != "") {
+    return refused(chains)
+  }
+  const limit = layout.STACK_BYTES - (target.system == "windows" ? 0 : layout.STACK_BYTES >> 2) - layout.FAULT_STACK
+  let names: Map<string, int> = new Map()
+  let state: int[] = []
+  let cursor: int[] = []
+  let entered: int[] = []
+  let native: int[] = []
+  let job: int[] = []
+  for (const p of program.functions) {
+    const runtime = p.name.startsWith("rt_")
+    if (!runtime) { names.set(p.name, state.length) }
+    state.push(runtime ? 2 : 0)
+    cursor.push(0)
+    entered.push(0)
+    native.push(0)
+    job.push(0)
+  }
+  let high = 0
+  let depth = 0
+  let checked = 0
+  let path: int[] = []
+  for (let root = 0; root < state.length; root += 1) {
+    if (state[root] != 0) { continue }
+    path.push(root)
+    while (path.length > 0) {
+      const i = path[path.length - 1]
+      const p = program.functions[i]
+      state[i] = 1
+      let k = cursor[i]
+      while (k < p.ops.length && (p.ops[k] & 127) != opcode.CALL && (p.ops[k] & 127) != opcode.INTR) { k += 1 }
+      if (k == p.ops.length) {
+        const size = frames.get(p.name)
+        native[i] += size == null ? 0 : size
+        job[i] += p.jobBytes
+        if (native[i] > high) { high = native[i] }
+        if (job[i] > depth) { depth = job[i] }
+        state[i] = 2
+        path.pop()
+        continue
+      }
+      const op = p.ops[k]
+      const call = ilist.text(p, op)
+      cursor[i] = k + 1
+      const intrinsic = (op & 127) == opcode.INTR
+      if (intrinsic || call == "rt_job.call") {
+        if (!intrinsic || call.startsWith(closures.INVOKE)) {
+          if (program.checkedRecursion != true) {
+            return refused(`${place(p, k)}: cannot bound an indirect call: call the function by name or use --checked-recursion`)
+          }
+          checked = checked | (intrinsic ? NATIVE : JOB)
+        }
+        continue
+      }
+      const suspended = call == "rt_job.enter"
+      if (!suspended && call.startsWith("rt_")) { continue }
+      if (suspended && entered[i] >= p.jobCalls.length) { return refused(`${place(p, k)}: missing job call target`) }
+      const name = suspended ? p.jobCalls[entered[i]] : call
+      const to = names.get(name)
+      if (to == null) { return refused(`${place(p, k)}: cannot bound the call to ${name}: use a function with a known body`) }
+      if (state[to] == 0) {
+        cursor[i] = k
+        path.push(to)
+        continue
+      }
+      if (state[to] == 1) {
+        if (program.checkedRecursion != true) {
+          const callee = suspended ? name.slice(0, name.length - 1) : name
+          return refused(`${place(p, k)}: cannot bound recursion through ${callee}: use a loop or compile with --checked-recursion`)
+        }
+        checked = checked | (suspended ? JOB : NATIVE)
+      } else if (suspended) {
+        if (job[to] > job[i]) { job[i] = job[to] }
+      } else if (native[to] > native[i]) {
+        native[i] = native[to]
+      }
+      if (suspended) { entered[i] += 1 }
+    }
+  }
+  if (high > limit || depth > layout.STACK_BYTES) {
+    return refused(`stack bound exceeds available space: native ${high} bytes, job ${depth} bytes; split the call chain`)
+  }
+  return { native: (checked & NATIVE) != 0 ? limit : high, job: (checked & JOB) != 0 ? layout.STACK_BYTES : depth, checked: checked, error: "" }
+}

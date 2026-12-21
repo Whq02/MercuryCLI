@@ -1,0 +1,29 @@
+failure Unreadable { words: string }
+
+failure Unwritten { words: string }
+
+function awayPath(folder: string, name: string): string uses files {
+  return record.joined(record.joined(folder, "away"), name)
+}
+
+function readAway(folder: string, name: string): json.Value uses files fails Unreadable {
+  let text = ""
+  try {
+    text = files.read(awayPath(folder, name))
+  } catch (e: NotFound) {
+    return null
+  } catch (e: Denied) {
+    fail Unreadable { words: `The phone door could not read ${name}.` }
+  }
+  return json.parse(text) catch {
+    fail Unreadable { words: `The phone door could not read ${name}.` }
+  }
+}
+
+function writeAway(folder: string, name: string, value: json.Value) uses files, shell fails Unwritten {
+  const dir = record.joined(folder, "away")
+  record.made(dir)
+  if (!daemonHome.publishInDaemonHome("the phone door", awayPath(folder, name), json.stringify(value))) {
+    fail Unwritten { words: "The phone door is no longer running." }
+  }
+}

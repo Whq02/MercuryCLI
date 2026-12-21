@@ -1,0 +1,407 @@
+const AGY_LENT_TOOLS = ["Recall", "LspRead", "LspRename"]
+const AGY_LENT_BYTES = 12 * 1024
+const AGY_CALL_LIMIT_MS = 170000
+const ACCEPT_BEAT_MS = 250
+const READ_IDLE_MS = 30000
+const BODY_CAP_BYTES = 4 * 1024 * 1024
+const CALL_NAP_MS = 20
+
+const NO_TURN_WORDS = "No Mercury turn is running, so the tool was not run."
+const LIMIT_WORDS = "Mercury stopped this call at agy\u{2019}s three-minute limit for a tool call."
+const TURN_ENDED_WORDS = "The Mercury turn ended, so the call was stopped."
+const CLOSED_WORDS = "The Mercury session closed, so the call was stopped."
+
+type AgyBridgeTurn = { offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[], stopped: () => bool }
+
+type AgyBridge = { id: int, entry: json.Value }
+
+type Lent = { turn: AgyBridgeTurn, serial: int }
+
+type BridgeState = { expected: string, listener: int, hosts: string[], current: Lent | null, lends: int, calls: Map<int, string>, callsMade: int }
+
+type Answered = { status: int, body: string, sse: bool }
+
+failure AgyBridgeFailed { message: string }
+
+failure Protocol { code: int, message: string }
+
+let bridges: Map<int, BridgeState> = new Map()
+let made = 0
+
+function obj(pairs: [string, json.Value][]): json.Value {
+  let map: Map<string, json.Value> = new Map()
+  for (const [key, value] of pairs) {
+    map.set(key, value)
+  }
+  return { kind: "map", map }
+}
+
+door function kept(state: BridgeState): int {
+  made += 1
+  bridges.set(made, state)
+  return made
+}
+
+door function stateOf(id: int): BridgeState | null {
+  return bridges.get(id)
+}
+
+door function lent(id: int, turn: AgyBridgeTurn): int {
+  const found = bridges.get(id)
+  if (found == null) {
+    return 0
+  }
+  const serial = found.lends + 1
+  bridges.set(id, { ...found, lends: serial, current: { turn, serial } })
+  return serial
+}
+
+door function abortAll(id: int, reason: string) {
+  const found = bridges.get(id)
+  if (found == null) {
+    return
+  }
+  let calls: Map<int, string> = new Map()
+  for (const call of found.calls.keys()) {
+    calls.set(call, reason)
+  }
+  bridges.set(id, { ...found, calls })
+}
+
+door function unlent(id: int, serial: int): bool {
+  const found = bridges.get(id)
+  const current = found?.current
+  if (found == null || current == null || current.serial != serial) {
+    return false
+  }
+  bridges.set(id, { ...found, current: null })
+  return true
+}
+
+door function takeListener(id: int): int | null {
+  const found = bridges.get(id)
+  if (found == null) return null
+  bridges.delete(id)
+  return found.listener
+}
+
+door function callOpened(id: int): int {
+  const found = bridges.get(id)
+  if (found == null) {
+    return 0
+  }
+  const call = found.callsMade + 1
+  found.calls.set(call, "")
+  bridges.set(id, { ...found, callsMade: call })
+  return call
+}
+
+door function callAborted(id: int, call: int): string {
+  const found = bridges.get(id)
+  return found == null ? CLOSED_WORDS : found.calls.get(call) ?? ""
+}
+
+door function callClosed(id: int, call: int) {
+  const found = bridges.get(id)
+  if (found != null) {
+    found.calls.delete(call)
+    bridges.set(id, found)
+  }
+}
+
+door function invoked(seat: string, part: dialog.Part, turn: AgyBridgeTurn): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn invocation(seat, part, turn))
+}
+
+door function invocationEnded(token: int): bool {
+  return jobs.ended(token)
+}
+
+door function invocationTaken(token: int): dialog.Part | null uses files, shell, screen, network, clock, random, secrets {
+  const job: Job<dialog.Part> | null = jobs.taken(token)
+  if (job == null) {
+    return null
+  }
+  try {
+    return await job
+  } catch (e: Fault) {
+    return dialog.result("", `${e.what} at ${e.at}`, true)
+  }
+}
+
+function invocation(seat: string, part: dialog.Part, turn: AgyBridgeTurn): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  return toolExecution.invoke(part, turn.offered, turn.allowed, turn.target, turn.model, seat, turn.history)
+}
+
+function lentTools(): json.Value[] uses files, shell, clock, random, screen, secrets {
+  let listing: json.Value[] = []
+  let bytes = 2
+  const pool = mcpServer.servedPool()
+  for (const name of AGY_LENT_TOOLS) {
+    const t = pool.find(item => item.name == name)
+    if (t == null) {
+      continue
+    }
+    const description = tool.describe(t, "") catch {
+      continue
+    }
+    const described = obj([["name", jsonvalue.text(t.name)], ["description", jsonvalue.text(description)], ["inputSchema", wirecore.parse(tool.shape(t)) ?? obj([])]])
+    const size = json.stringify(described).bytes().length + (listing.length > 0 ? 1 : 0)
+    if (bytes + size > AGY_LENT_BYTES) {
+      continue
+    }
+    bytes += size
+    listing.push(described)
+  }
+  return listing
+}
+
+function failure(text: string): json.Value {
+  return obj([["isError", { kind: "bool", bool: true }], ["content", { kind: "list", list: [obj([["type", jsonvalue.text("text")], ["text", jsonvalue.text(text)]])] }]])
+}
+
+function resultOf(part: dialog.Part): json.Value {
+  if (part.kind != "result") {
+    return obj([["content", { kind: "list", list: [] }]])
+  }
+  let parts: json.Value[] = []
+  const blocks = part.blocks
+  if (blocks != null) {
+    for (const block of blocks) {
+      parts.push(block.kind == "text" ? obj([["type", jsonvalue.text("text")], ["text", jsonvalue.text(block.text)]]) : obj([["type", jsonvalue.text("image")], ["data", jsonvalue.text(block.data)], ["mimeType", jsonvalue.text(block.media)]]))
+    }
+  } else {
+    const images = part.images ?? []
+    if (images.length == 0 || part.text != "") {
+      parts.push(obj([["type", jsonvalue.text("text")], ["text", jsonvalue.text(part.text)]]))
+    }
+    for (const image of images) {
+      parts.push(obj([["type", jsonvalue.text("image")], ["data", jsonvalue.text(image.data)], ["mimeType", jsonvalue.text(image.media)]]))
+    }
+  }
+  let pairs: [string, json.Value][] = []
+  if (part.failed) {
+    pairs.push(["isError", { kind: "bool", bool: true }])
+  }
+  pairs.push(["content", { kind: "list", list: parts }])
+  return obj(pairs)
+}
+
+function answerCall(id: int, name: string, rawArgs: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails Protocol {
+  const state = stateOf(id)
+  const current = state?.current
+  if (current == null) {
+    return failure(NO_TURN_WORDS)
+  }
+  const turn = current.turn
+  const lentTool = turn.offered.find(t => t.name == name && AGY_LENT_TOOLS.includes(t.name))
+  if (lentTool == null) {
+    fail Protocol { code: -32602, message: `Tool ${name} not found` }
+  }
+  if (rawArgs != null && rawArgs.kind != "map") {
+    fail Protocol { code: -32602, message: `Tool ${name} takes an object of arguments` }
+  }
+  if (turn.stopped()) {
+    return failure(TURN_ENDED_WORDS)
+  }
+  const call = callOpened(id)
+  const part = dialog.call(`agy-${uuid.randomUUID()}`, lentTool.name, json.stringify(rawArgs ?? obj([])))
+  const token = invoked(turn.seat, part, turn)
+  const until = clock.now() + AGY_CALL_LIMIT_MS
+  while (!invocationEnded(token)) {
+    const aborted = callAborted(id, call)
+    if (aborted != "") {
+      callClosed(id, call)
+      return failure(aborted)
+    }
+    if (turn.stopped()) {
+      callClosed(id, call)
+      return failure(TURN_ENDED_WORDS)
+    }
+    if (clock.now() >= until) {
+      callClosed(id, call)
+      return failure(LIMIT_WORDS)
+    }
+    clock.sleep(CALL_NAP_MS)
+  }
+  callClosed(id, call)
+  const result = invocationTaken(token)
+  return result == null ? failure(TURN_ENDED_WORDS) : resultOf(result)
+}
+
+function base64url(bytes: int[]): string {
+  return wirebase64.encode(bytes).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "")
+}
+
+function startAgyBridge(): AgyBridge uses files, shell, screen, network, clock, random, secrets fails AgyBridgeFailed {
+  const token = base64url(random.bytes(32))
+  const listening = network.listen("127.0.0.1", 0) catch (e: network.Taken | network.Untrusted) {
+    fail AgyBridgeFailed { message: "the agy bridge has no TCP address" }
+  }
+  const port = network.port(listening)
+  if (port == 0) {
+    network.close(listening)
+    fail AgyBridgeFailed { message: "the agy bridge has no TCP address" }
+  }
+  const id = kept({ expected: hash.sha256Hex(`Bearer ${token}`), listener: listening, hosts: [`127.0.0.1:${port}`, `localhost:${port}`], current: null, lends: 0, calls: new Map(), callsMade: 0 })
+  accepted(id, listening)
+  const origin = `http://127.0.0.1:${port}`
+  return { id, entry: obj([["type", jsonvalue.text("http")], ["name", jsonvalue.text("mercury")], ["url", jsonvalue.text(`${origin}/mcp`)], ["headers", { kind: "list", list: [obj([["name", jsonvalue.text("Authorization")], ["value", jsonvalue.text(`Bearer ${token}`)]])] }]]) }
+}
+
+function lend(bridge: AgyBridge, turn: AgyBridgeTurn): int {
+  return lent(bridge.id, turn)
+}
+
+function unlend(bridge: AgyBridge, serial: int) {
+  if (unlent(bridge.id, serial)) {
+    abortAll(bridge.id, TURN_ENDED_WORDS)
+  }
+}
+
+function close(bridge: AgyBridge) uses network {
+  const listener = takeListener(bridge.id)
+  if (listener != null) network.close(listener)
+}
+
+door function accepted(id: int, listening: int) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn accepting(id, listening))
+}
+
+door function connected(id: int, fd: int) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn connection(id, fd))
+}
+
+function accepting(id: int, listening: int): int uses files, shell, screen, network, clock, random, secrets {
+  while (true) {
+    try {
+      connected(id, network.accept(listening, ACCEPT_BEAT_MS))
+    } catch (e: network.TimedOut) {
+    } catch (e: network.Closed) {
+      break
+    }
+    if (stateOf(id) == null) {
+      break
+    }
+  }
+  return 0
+}
+
+function sameDigest(given: string, wanted: string): bool {
+  if (given.length != wanted.length) {
+    return false
+  }
+  let differ = 0
+  for (let i = 0; i < wanted.length; i += 1) {
+    differ = differ | (given.charCodeAt(i) ^ wanted.charCodeAt(i))
+  }
+  return differ == 0
+}
+
+function rejected(fd: int, status: int, text: string) uses network, clock {
+  let headers: [string, string][] = [["content-type", "text/plain"]]
+  if (status == 401) {
+    headers.push(["www-authenticate", "Bearer"])
+  }
+  headers.push(["Content-Length", `${text.bytes().length}`])
+  listener.written(fd, { status, headers, body: text, close: true }, "POST", clock.now())
+}
+
+function connection(id: int, fd: int): int uses files, shell, screen, network, clock, random, secrets {
+  const state = stateOf(id)
+  if (state != null) {
+    let w = listener.wire(fd)
+    const read = listener.readRequest(w, READ_IDLE_MS, BODY_CAP_BYTES)
+    if (read.kind == "request") {
+      served(id, state, fd, read.request)
+    } else if (read.kind == "bad") {
+      rejected(fd, read.status, "MCP request failed")
+    }
+  }
+  network.close(fd)
+  return 0
+}
+
+function served(id: int, state: BridgeState, fd: int, r: listener.Request) uses files, shell, screen, network, clock, random, secrets {
+  if (!state.hosts.includes(listener.one(r, "host") ?? "")) {
+    rejected(fd, 403, "Host not allowed")
+    return
+  }
+  if (listener.one(r, "origin") != null) {
+    rejected(fd, 403, "Origin not allowed")
+    return
+  }
+  if (r.target != "/mcp") {
+    rejected(fd, 404, "Not found")
+    return
+  }
+  if (!sameDigest(hash.sha256Hex(listener.one(r, "authorization") ?? ""), state.expected)) {
+    rejected(fd, 401, "Bearer token required")
+    return
+  }
+  const answer = handled(id, r)
+  let headers: [string, string][] = answer.sse ? [["content-type", "text/event-stream"], ["cache-control", "no-cache"]] : [["content-type", "application/json"]]
+  headers.push(["Content-Length", `${answer.body.bytes().length}`])
+  listener.written(fd, { status: answer.status, headers, body: answer.body, close: true }, r.method, clock.now())
+}
+
+function rpcError(status: int, code: int, message: string, id: json.Value): Answered {
+  return { status, body: json.stringify(obj([["jsonrpc", jsonvalue.text("2.0")], ["error", obj([["code", { kind: "int", int: code }], ["message", jsonvalue.text(message)]])], ["id", id]])), sse: false }
+}
+
+function accepts(r: listener.Request, kind: string): bool {
+  return (listener.one(r, "accept") ?? "").split(",").some(part => part.trim().split(";")[0].trim() == kind)
+}
+
+function reply(id: json.Value, result: json.Value, error: json.Value): string {
+  return json.stringify(error != null ? obj([["jsonrpc", jsonvalue.text("2.0")], ["id", id], ["error", error]]) : obj([["jsonrpc", jsonvalue.text("2.0")], ["id", id], ["result", result]]))
+}
+
+function answered(id: int, message: json.Value): string uses files, shell, screen, network, clock, random, secrets {
+  const rid = wirecore.at(message, "id")
+  const method = wirecore.text(message, "method")
+  const params = wirecore.at(message, "params")
+  try {
+    switch (method) {
+      case "initialize":
+        return reply(rid, mcpServer.initialized(params), null)
+      case "ping":
+        return reply(rid, mcpServer.stamped(obj([]), params), null)
+      case "tools/list":
+        return reply(rid, mcpServer.stamped(obj([["tools", { kind: "list", list: lentTools() }]]), params), null)
+      case "tools/call":
+        return reply(rid, mcpServer.stamped(answerCall(id, wirecore.text(params, "name"), wirecore.at(params, "arguments")), params), null)
+    }
+    return reply(rid, null, obj([["code", { kind: "int", int: -32601 }], ["message", jsonvalue.text("Method not found")]]))
+  } catch (e: Protocol) {
+    return reply(rid, null, obj([["code", { kind: "int", int: e.code }], ["message", jsonvalue.text(e.message)]]))
+  }
+}
+
+function handled(id: int, r: listener.Request): Answered uses files, shell, screen, network, clock, random, secrets {
+  if (r.method.toUpperCase() != "POST") {
+    return rpcError(405, -32000, "Method not allowed.", null)
+  }
+  const contentType = (listener.one(r, "content-type") ?? "").split(";")[0].trim().toLowerCase()
+  if (contentType != "application/json") {
+    return rpcError(415, -32000, "Unsupported Media Type: Content-Type must be application/json", null)
+  }
+  if (!accepts(r, "application/json") || !accepts(r, "text/event-stream")) {
+    return rpcError(406, -32000, "Not Acceptable: Client must accept both application/json and text/event-stream", null)
+  }
+  const parsed = json.parse(r.body) catch {
+    return rpcError(400, -32700, "Parse error: Invalid JSON", null)
+  }
+  const messages: json.Value[] = parsed != null && parsed.kind == "list" ? parsed.list : [parsed]
+  let events = ""
+  for (const message of messages) {
+    if (message == null || message.kind != "map" || wirecore.text(message, "method") == "" || !message.map.has("id")) {
+      continue
+    }
+    events += `event: message\ndata: ${answered(id, message)}\n\n`
+  }
+  if (events == "") {
+    return { status: 202, body: "", sse: false }
+  }
+  return { status: 200, body: events, sse: true }
+}

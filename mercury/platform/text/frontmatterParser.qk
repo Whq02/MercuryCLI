@@ -1,0 +1,309 @@
+const SHELL_VALUES = ["bash", "powershell"]
+
+const BRACE_EXPANSION_CAP = 1024
+const BRACE_NESTING_CAP = 16
+
+type ParsedMarkdown = { frontmatter: Map<string, json.Value>, content: string, parseError: string | null }
+
+type Fence = { block: string, end: int }
+
+function fence(markdown: string): Fence | null {
+  let at = markdown.startsWith("\u{feff}") ? 3 : 0
+  if (!markdown.startsWith("---", at)) {
+    return null
+  }
+  at += 3
+  while (at < markdown.length && (markdown[at] == " " || markdown[at] == "\t")) {
+    at += 1
+  }
+  if (at < markdown.length && markdown[at] == "\r") {
+    at += 1
+  }
+  if (at >= markdown.length || markdown[at] != "\n") {
+    return null
+  }
+  const bodyStart = at + 1
+  let line = bodyStart
+  while (line <= markdown.length) {
+    let p = line
+    while (p < markdown.length && (markdown[p] == " " || markdown[p] == "\t")) {
+      p += 1
+    }
+    if (markdown.startsWith("---", p)) {
+      let end = p + 3
+      while (end < markdown.length && (markdown[end] == " " || markdown[end] == "\t")) {
+        end += 1
+      }
+      if (end < markdown.length && markdown[end] == "\r") {
+        end += 1
+      }
+      if (end < markdown.length && markdown[end] == "\n") {
+        end += 1
+      }
+      let blank = end
+      while (blank < markdown.length && (markdown[blank] == " " || markdown[blank] == "\t")) {
+        blank += 1
+      }
+      if (blank < markdown.length && markdown[blank] == "\r") {
+        blank += 1
+      }
+      if (blank < markdown.length && markdown[blank] == "\n") {
+        end = blank + 1
+      }
+      return { block: markdown.slice(bodyStart, line), end }
+    }
+    const next = markdown.indexOf("\n", line)
+    if (next < 0) {
+      return null
+    }
+    line = next + 1
+  }
+  return null
+}
+
+function special(value: string): bool {
+  if (value.includes(": ") || value.includes("---")) {
+    return true
+  }
+  for (const c of ["{", "}", "[", "]", "*", "&", "#", "!", "|", ">", "%", "@", "`"]) {
+    if (value.includes(c)) {
+      return true
+    }
+  }
+  return false
+}
+
+function quoteSpecialValues(block: string): string {
+  let out: string[] = []
+  for (const line of block.split("\n")) {
+    const cr = line.endsWith("\r") ? "\r" : ""
+    const bare = cr == "" ? line : line.slice(0, line.length - 1)
+    let k = 0
+    while (k < bare.length && ((bare[k] >= "A" && bare[k] <= "Z") || (bare[k] >= "a" && bare[k] <= "z") || bare[k] == "_" || bare[k] == "-")) {
+      k += 1
+    }
+    if (k == 0 || k >= bare.length || bare[k] != ":") {
+      out.push(line)
+      continue
+    }
+    const key = bare.slice(0, k)
+    const value = bare.slice(k + 1).trimStart()
+    const quoted = value.length >= 2 && ((value.startsWith("\"") && value.endsWith("\"")) || (value.startsWith("'") && value.endsWith("'")))
+    if (value == "" || quoted || !special(value)) {
+      out.push(line)
+      continue
+    }
+    const escaped = value.split("\\").join("\\\\").split("\"").join("\\\"")
+    out.push(`${key}: "${escaped}"${cr}`)
+  }
+  return out.join("\n")
+}
+
+function parseFrontmatter(markdown: string): ParsedMarkdown {
+  const found = fence(markdown)
+  if (found == null) {
+    return { frontmatter: new Map(), content: markdown, parseError: null }
+  }
+  const content = markdown.slice(found.end)
+  let data: json.Value = null
+  try {
+    data = yaml.parseYaml(found.block)
+  } catch (e: yaml.BadYaml) {
+    try {
+      data = yaml.parseYaml(quoteSpecialValues(found.block))
+    } catch (again: yaml.BadYaml) {
+      return { frontmatter: new Map(), content, parseError: `${again.message} at line ${again.line}, column ${again.column}` }
+    }
+  }
+  if (data != null && data.kind == "map") {
+    return { frontmatter: data.map, content, parseError: null }
+  }
+  return { frontmatter: new Map(), content, parseError: null }
+}
+
+type Group = { alternatives: string[], close: int }
+
+function braceGroup(pattern: string, open: int): Group | null {
+  let alternatives: string[] = []
+  let depth = 0
+  let start = open + 1
+  for (let i = open; i < pattern.length; i += 1) {
+    const c = pattern[i]
+    if (c == "{") {
+      depth += 1
+    } else if (c == "}") {
+      depth -= 1
+      if (depth == 0) {
+        alternatives.push(pattern.slice(start, i).trim())
+        return { alternatives, close: i }
+      }
+    } else if (c == "," && depth == 1) {
+      alternatives.push(pattern.slice(start, i).trim())
+      start = i + 1
+    }
+  }
+  return null
+}
+
+function expandedWithin(pattern: string, nesting: int): string[] | null {
+  if (nesting > BRACE_NESTING_CAP) {
+    return null
+  }
+  let results = [""]
+  let at = 0
+  while (true) {
+    const open = pattern.indexOf("{", at)
+    let group: Group | null = null
+    if (open >= 0) {
+      group = braceGroup(pattern, open)
+    }
+    if (group == null) {
+      const tail = pattern.slice(at)
+      return results.map(result => result + tail)
+    }
+    const literal = pattern.slice(at, open)
+    let pieces: string[] = []
+    for (const alternative of group.alternatives) {
+      const expanded = expandedWithin(alternative, nesting + 1)
+      if (expanded == null || pieces.length + expanded.length > BRACE_EXPANSION_CAP) {
+        return null
+      }
+      pieces = pieces.concat(expanded)
+    }
+    if (results.length * pieces.length > BRACE_EXPANSION_CAP) {
+      return null
+    }
+    let next: string[] = []
+    for (const result of results) {
+      for (const piece of pieces) {
+        next.push(result + literal + piece)
+      }
+    }
+    results = next
+    at = group.close + 1
+  }
+  return results
+}
+
+function expandBraces(pattern: string): string[] {
+  return expandedWithin(pattern, 0) ?? [pattern]
+}
+
+function splitOutsideBraces(input: string): string[] {
+  let pieces: string[] = []
+  let start = 0
+  let depth = 0
+  for (let i = 0; i < input.length; i += 1) {
+    if (input[i] == "{") {
+      depth += 1
+    } else if (input[i] == "}") {
+      depth = depth > 0 ? depth - 1 : 0
+    } else if (input[i] == "," && depth == 0) {
+      pieces.push(input.slice(start, i).trim())
+      start = i + 1
+    }
+  }
+  pieces.push(input.slice(start).trim())
+  return pieces.filter(piece => piece != "")
+}
+
+function splitPathInFrontmatter(input: json.Value): string[] {
+  if (input == null) {
+    return []
+  }
+  if (input.kind == "list") {
+    let out: string[] = []
+    for (const entry of input.list) {
+      if (entry != null && entry.kind == "string") {
+        out = out.concat(splitPathInFrontmatter(entry))
+      }
+    }
+    return out
+  }
+  if (input.kind != "string") {
+    return []
+  }
+  let out: string[] = []
+  for (const piece of splitOutsideBraces(input.string)) {
+    out = out.concat(expandBraces(piece))
+  }
+  return out
+}
+
+function valueText(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  if (value.kind == "string") {
+    return value.string
+  }
+  if (value.kind == "bool") {
+    return value.bool ? "true" : "false"
+  }
+  if (value.kind == "int") {
+    return `${value.int}`
+  }
+  if (value.kind == "decimal") {
+    return value.literal
+  }
+  if (value.kind == "list") {
+    let parts: string[] = []
+    for (const item of value.list) {
+      parts.push(item == null ? "" : valueText(item))
+    }
+    return parts.join(",")
+  }
+  return "[object Object]"
+}
+
+function parsePositiveIntFromFrontmatter(value: json.Value): int | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    return value.int > 0 ? value.int : null
+  }
+  const text = valueText(value).trim()
+  let end = 0
+  if (end < text.length && (text[end] == "-" || text[end] == "+")) {
+    end += 1
+  }
+  while (end < text.length && text[end] >= "0" && text[end] <= "9") {
+    end += 1
+  }
+  const parsed = parseInt(text.slice(0, end))
+  return parsed != null && parsed > 0 ? parsed : null
+}
+
+function coerceDescriptionToString(value: json.Value): string | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "string") {
+    const trimmed = value.string.trim()
+    return trimmed == "" ? null : trimmed
+  }
+  if (value.kind == "int" || value.kind == "bool" || value.kind == "decimal") {
+    return valueText(value)
+  }
+  return null
+}
+
+function parseBooleanFrontmatter(value: json.Value): bool {
+  if (value == null) {
+    return false
+  }
+  if (value.kind == "bool") {
+    return value.bool
+  }
+  return value.kind == "string" && value.string == "true"
+}
+
+function parseShellFrontmatter(value: json.Value): string | null {
+  const text = value == null ? "" : valueText(value).trim()
+  if (text == "") {
+    return null
+  }
+  const lower = text.toLowerCase()
+  return SHELL_VALUES.includes(lower) ? lower : null
+}

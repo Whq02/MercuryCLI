@@ -1,0 +1,958 @@
+type Machine = { target: string, capUsd?: float, vast?: MachineVast }
+
+type MachineVast = { askId?: int, maxHourlyUsd?: float, maxNetworkUsd?: float }
+
+type Ready = { ok: bool, words: string, hourly?: float, networkFree?: bool }
+
+type Entry = { record: runnerLease.RunnerRecord, standing: string }
+
+type Next = { result: llmHost.LlmHostResult | null, note: string }
+
+const DAY_MS = 86400000
+
+const REREAD_MS = 3000
+
+const BOUND_MS = 45000
+
+const OFFER_RE = regex.compile("^(?:[1-9][0-9]*)?$", "")
+
+type Launch = { runner: string, tail: string, ended: bool, read: bool }
+
+let launches: Map<int, Launch> = new Map()
+
+let agentRuns = 0
+
+function money(value: float): string {
+  return `$${value.toFixed(2)}`
+}
+
+function minutes(seconds: int): string {
+  return seconds % 60 == 0 ? `${seconds / 60} min` : textFormat.formatDuration(seconds * 1000, false)
+}
+
+function clockAt(iso: string): string uses files, shell {
+  const ms = presentation.parsedMs(iso)
+  return ms == null ? "Invalid Date" : intl.format(ms, localtime.load(), "en-GB", "clock")
+}
+
+function plural(count: int, one: string): string {
+  return `${count} ${count == 1 ? one : one + "s"}`
+}
+
+function usd(text: string): float | null {
+  const value = parseNumber(text.trim())
+  return text.trim() != "" && value != null && Number.isFinite(value) && value > 0.0 ? value : null
+}
+
+function linuxBoxes(): hostBoxes.HostBox[] uses files, shell {
+  return hostBoxes.listBoxes().filter(box => box.kind == "ssh" && box.os == "linux")
+}
+
+function row(value: string, name: string, line: string, enter: string, needs: string = "", weights: string = "", price: string = "", dim: bool = false): llmHost.LlmHostListRow {
+  return { value, name, needs, weights, ctx: "", price, line, enter, dim: dim ? true : null }
+}
+
+function lineSink(mut lines: string[]): presentation.CloudStream {
+  return { isTTY: true, columns: 200, write: (text: string) => {
+    if (text.endsWith("\n")) {
+      lines.push(text.trimEnd())
+    }
+  }, cursorTo: (_col: int) => {}, clearLine: () => {} }
+}
+
+function endedWords(reason: string | null): string {
+  return reason == "operator" || reason == "cancelled" ? "stopped" : presentation.reasonWords(reason)
+}
+
+function standingOf(record: runnerLease.RunnerRecord, now: int): string {
+  const expired = (presentation.parsedMs(record.expiresAt) ?? now + 1) <= now
+  if (record.status == "released" || (record.status == "unconfirmed" && record.vendor == "box" && expired)) {
+    return "ended"
+  }
+  return record.status == "unconfirmed" || (record.status == "running" && expired) ? "clear" : "running"
+}
+
+function runnersGroup(now: int): llmHost.LlmHostListGroup uses files, shell {
+  const boxes = hostBoxes.listBoxes()
+  let records: runnerLease.RunnerRecord[] = []
+  let unread = ""
+  const listed: runnerLease.RunnerRecord[] | null = runnerLease.listRunnerRecords() catch (e) {
+    unread = "could not be read: " + e.message
+    null
+  }
+  if (listed != null) {
+    records = listed.sorted((a, b) => b.startedAt.localeCompare(a.startedAt))
+  }
+  let shown: Entry[] = []
+  for (const record of records) {
+    const standing = standingOf(record, now)
+    if (standing != "ended" || now - (presentation.parsedMs(record.endedAt ?? record.startedAt) ?? now) < DAY_MS) {
+      shown.push({ record, standing })
+    }
+  }
+  let rate = 0.0
+  let rows: llmHost.LlmHostListRow[] = []
+  for (const each of shown) {
+    const record = each.record
+    const standing = each.standing
+    const relay = presentation.readRelayLedger(record.id)
+    const target = presentation.resolveTarget(record, boxes)
+    const kindWord = presentation.inferRunnerKind(record, relay != null)
+    const kind = kindWord != "" ? kindWord : "runner"
+    const elapsed = max(0, now - (presentation.parsedMs(record.startedAt) ?? now))
+    const hourly = record.vendor == "box" ? null : record.pricePerHour
+    const compute = hourly == null ? 0.0 : hourly * Math.min(0.0 + (record.providerSeconds ?? 0), elapsed / 1000.0) / 3600.0
+    if (standing != "ended" && hourly != null) {
+      rate += hourly
+    }
+    const state = standing == "ended" ? endedWords(record.reason) : standing == "clear" ? record.status == "unconfirmed" ? "cleanup not confirmed" : "past its time limit" : record.status == "opening" ? "opening" : "running " + textFormat.formatDuration(elapsed, true)
+    const spent = compute + (relay?.spentUsd ?? 0.0)
+    let parts = [target, kind, state]
+    if (standing == "clear" && record.status == "unconfirmed") {
+      parts.push(presentation.shortCause(record.reason))
+    }
+    parts.push(hourly == null ? "rents nothing" : `${money(hourly)}/hr${itemGap.GAP}${presentation.approxMoney(compute)} of compute`)
+    if (relay != null) {
+      parts.push(`${plural(relay.calls, "model call")}, ${relay.spentUsd > 0.0 && relay.spentUsd < 0.01 ? "under $0.01" : money(relay.spentUsd)} of ${money(relay.maxUsd)}`)
+    }
+    if (standing == "running") {
+      parts.push("ends by " + clockAt(record.expiresAt))
+    }
+    parts.push(record.id)
+    rows.push(row("runner:" + record.id, target, parts.filter(part => part != "").join(itemGap.GAP), standing == "ended" ? "read its log" : "follow it or stop it", kind + " " + record.id.slice(0, 12), state, spent > 0.0 ? presentation.approxMoney(spent) : "$0", standing == "ended"))
+  }
+  const running = shown.filter(each => each.standing == "running").length
+  const clear = shown.filter(each => each.standing == "clear").length
+  let summary = [running > 0 ? `${running} running` : "none running"]
+  if (rate > 0.0) {
+    summary.push(money(rate) + "/hr now")
+  }
+  if (clear > 0) {
+    summary.push(`${clear} to clear`)
+  }
+  const status = unread != "" ? unread : shown.length == 0 ? `none yet${itemGap.GAP}a run you ask for appears here` : summary.join(itemGap.GAP)
+  return { id: "cloud:runners", name: "RUNNERS", status, rows }
+}
+
+function rentedGroup(id: hostVendors.HostVendorId, name: string, connected: string, missing: string, word: string): llmHost.LlmHostListGroup uses files, shell, secrets {
+  return hostVendors.vendorKey(id) != null ? { id: "cloud:" + id, name, status: connected, act: { value: "key:" + id, words: `replace or remove the ${word}` }, folded: true, rows: [] } : { id: "cloud:" + id, name, status: missing, act: { value: "connect:" + id, words: `attach a ${word}` }, folded: true, rows: [] }
+}
+
+function cloudList(session: string, now: int, landing: string | null): llmHost.LlmHostList uses files, shell, secrets {
+  const mode = cloudVerb.userMode()
+  const standing = grant.ciGrantOf(session)
+  const budgets = grant.ciBudgetsOf(session)
+  const boxes = linuxBoxes()
+  let ciRow = row("ci", "CI", "Give the agent a budget for this project\u{2019}s CI, or choose the machine and command yourself", "set it up", "agent budget", "or manual setup")
+  if (budgets.length > 0) {
+    ciRow = row("ci", "CI", budgets.map(budget => ciBudget.status(budget)).join(itemGap.GAP), "change it or take it back", budgets.map(budget => ciBudget.nameOf(budget)).join(", "), "agent budget", budgets.map(budget => ciBudget.left(budget)).join(" / ") + " left")
+  } else if (standing != null) {
+    const capUsd = standing.capUsd
+    const vast = standing.vast
+    const bound = capUsd != null ? `\u{2264} ${money(capUsd)}/run` : vast != null ? `\u{2264} ${money(vast.maxHourlyUsd)}/hr` : "$0 new"
+    ciRow = row("ci", "CI", `CI is set up for this session on ${standing.target}${itemGap.GAP}${standing.runsLeft} of ${plural(standing.runs, "run")} left${itemGap.GAP}${standing.runsLeft > 0 ? "ask for a run in the chat" : "choose this row to grant more"}`, "change it or take it back", standing.target, `${standing.runsLeft} of ${plural(standing.runs, "run")} left`, bound)
+  }
+  const start: llmHost.LlmHostListGroup = { id: "cloud:start", name: "START", status: mode == "off" ? `mode off${itemGap.GAP}choosing a row turns runners on` : mode == "ask" ? `mode ask${itemGap.GAP}a row you choose here is your yes` : `mode auto${itemGap.GAP}starts are not asked`, rows: [
+    ciRow,
+    row("agent", "Agent", `Start a Mercury agent on a machine with a task you type${itemGap.GAP}this computer makes its model calls, so no key goes there${itemGap.GAP}its commits come back as a ref, never merged`, "start one", "a task you type", "committed work only", "a budget")
+  ] }
+  let boxRows: llmHost.LlmHostListRow[] = []
+  for (const box of boxes) {
+    boxRows.push(row("box:" + box.name, box.name, `box:${box.name}${itemGap.GAP}${hostBoxes.boxTargetSummary(box)}${itemGap.GAP}a machine you already run${itemGap.GAP}a runner leaves it on and removes only its own folder`, "check or forget it", hostBoxes.boxTargetSummary(box), "yours already", "$0 new"))
+  }
+  boxRows.push({ ...row("add-box", "Add a computer over SSH \u{2192}", `Any Linux machine you reach by SSH: a Runpod pod, a Lambda, Hyperstack, Verda or DigitalOcean instance, a VM${itemGap.GAP}you rent it and you stop its billing`, "add a computer"), action: true })
+  const computers: llmHost.LlmHostListGroup = boxes.length == 0 ? { id: "cloud:computers", name: "MY COMPUTERS", status: "none saved \u{2014} \u{21b5} adds a Linux machine you reach over SSH", act: { value: "add-box", words: "add a computer" }, folded: true, rows: [] } : { id: "cloud:computers", name: "MY COMPUTERS", status: `${plural(boxes.length, "Linux machine")} over SSH${itemGap.GAP}yours already${itemGap.GAP}Mercury rents nothing there`, rows: boxRows }
+  const groups = [
+    start,
+    runnersGroup(now),
+    computers,
+    rentedGroup("modal", "MODAL", `token connected${itemGap.GAP}rents a sandbox${itemGap.GAP}Modal stops it at your cap`, `no token \u{2014} \u{21b5} attaches one${itemGap.GAP}rents a sandbox${itemGap.GAP}Modal stops it at your cap`, "token"),
+    rentedGroup("vast", "VAST.AI", `key connected${itemGap.GAP}rents a machine at a price you bound${itemGap.GAP}Mercury destroys it`, `no key \u{2014} \u{21b5} attaches one${itemGap.GAP}rents a machine at a price you bound`, "key"),
+    { id: "cloud:mode", name: "MODE", status: `${mode} \u{2014} \u{21b5} changes it`, act: { value: "mode", words: "change the mode" }, folded: true, rows: [] }
+  ]
+  return { groups, landing }
+}
+
+function startBounds(grant: grant.CiGrant): string {
+  let parts = [plural(grant.maxShards, "part"), `up to ${minutes(grant.maxSeconds)}`]
+  const capUsd = grant.capUsd
+  if (capUsd != null) {
+    parts.push(`up to ${money(capUsd)} of compute, which Modal enforces`)
+  }
+  const vast = grant.vast
+  if (vast != null) {
+    parts.push(`rents only at ${money(vast.maxHourlyUsd)}/hr or less`)
+    const net = vast.maxNetworkUsd
+    if (net != null) {
+      parts.push(`network charges up to ${money(net)}`)
+    }
+  }
+  if (capUsd == null && vast == null) {
+    parts.push("rents nothing")
+  }
+  return parts.join(itemGap.GAP)
+}
+
+function profileLines(profile: cloudCiSkill.CloudCiProfile): string[] {
+  const spec = profile.runtime
+  let runtime = "the machine itself"
+  if (spec != null) {
+    switch (spec.kind) {
+      case "image": runtime = "the image " + spec.image
+      case "dockerfile": runtime = "an image built from " + spec.file
+      case "devcontainer": runtime = "the devcontainer in " + spec.file
+      case "bare-ssh": runtime = "the machine itself"
+    }
+  }
+  let lines = [`COMMAND${itemGap.GAP}${profile.command ?? "none found"}`]
+  if (profile.setup.length > 0) {
+    lines.push(`SETUP${itemGap.GAP}` + profile.setup.join(" ; "))
+  }
+  if (profile.build.length > 0) {
+    lines.push(`BUILD${itemGap.GAP}` + profile.build.join(" ; "))
+  }
+  const shards = profile.shards
+  lines.push(shards != null ? `SHARDS${itemGap.GAP}${shards.total}, each told its part by CI_SHARD_INDEX and CI_SHARD_TOTAL` : `SHARDS${itemGap.GAP}one run`)
+  lines.push(`RUNS IN${itemGap.GAP}${runtime}`)
+  lines.push(`LIMIT${itemGap.GAP}${minutes(profile.limits.maxSeconds)} a run`)
+  if (profile.sources.size > 0) {
+    lines.push(`READ FROM${itemGap.GAP}` + [...profile.sources.keys()].join(", "))
+  }
+  for (const note of profile.unknown) {
+    lines.push(`NOTE${itemGap.GAP}` + note)
+  }
+  return lines
+}
+
+door function bumpSoon(): int uses clock {
+  return jobs.kept(spawn bumpAfter())
+}
+
+function bumpAfter() uses clock {
+  clock.sleep(REREAD_MS)
+  llmHost.bump()
+}
+
+function liveQuestion(ask: llmHost.LlmHostAsk, plan: llmHost.LlmHostQuestion, live: bool): string | null uses files, shell, clock, screen {
+  if (!live) {
+    return ask(plan)
+  }
+  const wake = llmHost.wakeCount()
+  bumpSoon()
+  return ask({ ...plan, wake })
+}
+
+function yes(ask: llmHost.LlmHostAsk, said: string, label: string): bool uses files, shell, clock, screen {
+  return ask({ step: "cloud-yes", title: "Your yes", found: said, willRun: "", rows: [{ value: "yes", label }, { value: "no", label: `No${itemGap.GAP}change nothing` }] }) == "yes"
+}
+
+function typed(ask: llmHost.LlmHostAsk, step: string, title: string, found: string, initial: string): string | null uses files, shell, clock, screen {
+  return ask({ step, title, found, willRun: "", initial })
+}
+
+function told(args: string[], given: cloudVerb.CloudOptions): string uses files, shell, network, clock, random, secrets, screen {
+  let said: string[] = []
+  cloudVerb.cloudCommand(args, { ...given, print: (text: string) => { said.push(text) } })
+  return said.join(itemGap.GAP)
+}
+
+function changeMode(ask: llmHost.LlmHostAsk): string uses files, shell, network, clock, random, secrets, screen {
+  const mode = cloudVerb.userMode()
+  const next = ask({ step: "cloud-mode", title: "Cloud runner mode", found: "Whether mercury cloud may start work on another machine. Only your user settings hold it.", willRun: "", initial: mode, rows: [
+    { value: "off", label: `off${itemGap.GAP}nothing new starts${itemGap.GAP}a runner already started goes on` },
+    { value: "ask", label: `ask${itemGap.GAP}a start needs your yes: a row you choose here, or y at your terminal` },
+    { value: "auto", label: `auto${itemGap.GAP}any start goes unasked, one the model requests included` }
+  ] })
+  if (next == null || next == "" || next == mode) {
+    return ""
+  }
+  const label = next == "auto" ? `Yes${itemGap.GAP}start without asking` : `Yes${itemGap.GAP}turn them on`
+  const said = told(["mode", next], { ...cloudVerb.options(), confirm: (question: string) => yes(ask, question, label) })
+  return said == next ? `Cloud runners: ${next}` : said
+}
+
+function turnedOn(ask: llmHost.LlmHostAsk): bool uses files, shell, network, clock, random, secrets, screen {
+  if (cloudVerb.userMode() != "off") {
+    return true
+  }
+  told(["mode", "ask"], { ...cloudVerb.options(), confirm: (question: string) => yes(ask, question, `Yes${itemGap.GAP}turn them on`) })
+  return cloudVerb.userMode() != "off"
+}
+
+function connect(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, id: hostVendors.HostVendorId): bool uses files, shell, clock, network, screen, secrets, random {
+  if (!vendorKeys.setupVendorTool(id, ask, emit)) {
+    return false
+  }
+  if (hostVendors.vendorKey(id) != null) {
+    return true
+  }
+  const entered = vendorKeys.askVendorKey(id, ask, false, null)
+  if (entered == null) {
+    return false
+  }
+  hostVendors.saveVendorKey(id, entered.key) catch {
+    return false
+  }
+  return true
+}
+
+function addBox(ask: llmHost.LlmHostAsk): string uses files, shell, clock, random, screen {
+  const name = typed(ask, "box-name", "Name this computer", "1\u{2013}28 lowercase letters, digits or hyphens. It becomes the target box:NAME.", "")
+  if (name == null || name == "") {
+    return ""
+  }
+  const host = typed(ask, "ssh-host", "SSH host or config alias", "A Linux machine you already run. Mercury rents nothing there and never powers it off.", "")
+  if (host == null || host == "") {
+    return ""
+  }
+  const user = typed(ask, "ssh-user", "SSH user (blank uses SSH config)", host, "")
+  if (user == null) {
+    return ""
+  }
+  const port = typed(ask, "ssh-port", "SSH port (blank uses SSH config)", host, "")
+  if (port == null) {
+    return ""
+  }
+  const key = typed(ask, "ssh-key", "Private key path (blank uses SSH config or agent)", host, "")
+  if (key == null) {
+    return ""
+  }
+  const keyPath = hostSsh.localKeyPath(key.trim()) catch (e) {
+    return e.message
+  }
+  const target: hostSsh.SshTarget = { host: host.trim(), user: user.trim() != "" ? user.trim() : null, port: port.trim() != "" ? parseInt(port.trim()) : null, key: keyPath }
+  const found = hostBoxes.discoverBox({ name: name.trim(), kind: "ssh", target }, "linux", false, clock.now()) catch (e) {
+    return e.message
+  }
+  const saved = found.hostKeySaved
+  let parts: string[] = []
+  if (saved != null) {
+    parts.push(firstContact.hostKeySavedWords(saved))
+  }
+  parts.push(`box:${found.box.name} is saved${itemGap.GAP}${hostBoxes.boxTargetSummary(found.box)}${itemGap.GAP}/llmhost lists it under MY COMPUTERS too`)
+  return parts.join(itemGap.GAP)
+}
+
+let bounds: Map<int, bool> = new Map()
+
+let boundCount = 0
+
+door function boundStarted(): int uses clock {
+  boundCount += 1
+  const token = boundCount
+  bounds.set(token, false)
+  jobs.kept(spawn boundAfter(token))
+  return token
+}
+
+function boundAfter(token: int) uses clock {
+  clock.sleep(BOUND_MS)
+  boundPassed(token)
+}
+
+door function boundPassed(token: int) {
+  if (bounds.has(token)) {
+    bounds.set(token, true)
+  }
+}
+
+door function boundOver(token: int): bool {
+  return bounds.get(token) != false
+}
+
+function ready(machine: Machine, maxSeconds: int): Ready uses files, shell, network, clock, random, secrets {
+  const bound = boundStarted()
+  const result = readyWithin(machine, maxSeconds, bound)
+  boundFinished(bound)
+  return result
+}
+
+door function boundFinished(token: int) {
+  bounds.delete(token)
+}
+
+function readyWithin(machine: Machine, maxSeconds: int, bound: int): Ready uses files, shell, network, clock, random, secrets {
+  const stopped = (): bool => boundOver(bound)
+  const quiet: computeTransport.RunInput = { cwd: null, inputFile: null, outputFile: null }
+  if (machine.target.startsWith("box:")) {
+    const box = hostBoxes.readBox(machine.target.slice(4)) catch { null }
+    const target = box?.target
+    if (box == null || target == null) {
+      return { ok: false, words: `${machine.target} is no longer saved. Add it again under MY COMPUTERS.` }
+    }
+    const sshTarget: hostSsh.SshTarget = { host: target.host, user: target.user, key: target.key, port: target.port }
+    const firstKey = firstContact.reachBox(machine.target, sshTarget, stopped) catch (e) {
+      return { ok: false, words: e.kind == "ComputeStopped" ? `${machine.target} did not answer in 45 s` : e.message }
+    }
+    computeTransport.remote(sshTarget, `set -eu; ${runnerWorkspace.runnerNeeds()}`, quiet, stopped) catch (e) {
+      return { ok: false, words: e.kind == "ComputeStopped" ? `${machine.target} did not answer in 45 s` : e.message }
+    }
+    let parts: string[] = []
+    if (firstKey != null) {
+      parts.push(firstContact.hostKeySavedWords(firstKey))
+    }
+    parts.push(`${machine.target} answers${itemGap.GAP}it is Linux and has what a runner needs`)
+    return { ok: true, words: parts.join(itemGap.GAP) }
+  }
+  if (machine.target == "modal") {
+    const checked = vendorKeys.checkVendorKey("modal", hostVendors.vendorKey("modal") ?? "")
+    const refusal = checked.refusal
+    return refusal != null ? { ok: false, words: refusal + `${itemGap.GAP}replace the token under MODAL` } : { ok: true, words: `Modal accepted the token${itemGap.GAP}nothing is rented until a run starts` }
+  }
+  const askId = machine.vast?.askId
+  const prepared = rental.prepareVastRental(grant.vastOffer(maxSeconds, askId, null), stopped) catch (e) {
+    return { ok: false, words: e.kind == "ComputeStopped" ? `${machine.target} did not answer in 45 s` : e.message }
+  }
+  return { ok: true, hourly: prepared.offer.dphTotal, networkFree: prepared.facts.inetUpCostPerGb == 0.0 && prepared.facts.inetDownCostPerGb == 0.0, words: `Vast.ai accepted the key${itemGap.GAP}${askId == null ? "the machine Mercury picks" : "offer " + askId} is ${money(prepared.offer.dphTotal)}/hr with its disk now${itemGap.GAP}nothing is rented until a run starts` }
+}
+
+function askNetworkLimit(ask: llmHost.LlmHostAsk, failed: string): string uses files, shell, clock, screen {
+  const bound = usd(typed(ask, "cloud-network-limit", "Network charge limit, in USD", "Mercury checks Vast.ai\u{2019}s per-instance network charges every 15 s and destroys the machine at this limit (or after 5 min unable to read them).", `${vastNetworkWatch.VAST_DEFAULT_MAX_NETWORK_USD}`) ?? "")
+  if (bound == null) {
+    return `Give a positive dollar amount for the network charge limit${itemGap.GAP}${failed}`
+  }
+  if (bound > 10000.0) {
+    return `Give a network charge limit up to $10,000${itemGap.GAP}${failed}`
+  }
+  return `${bound}`
+}
+
+function chooseMachine(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, initial: string | null): Machine | null uses files, shell, network, clock, random, screen, secrets {
+  while (true) {
+    let rows: llmHost.LlmHostRow[] = []
+    for (const box of linuxBoxes()) {
+      rows.push({ value: "box:" + box.name, label: `box:${box.name}${itemGap.GAP}${hostBoxes.boxTargetSummary(box)}${itemGap.GAP}yours already${itemGap.GAP}rents nothing` })
+    }
+    rows.push({ value: "modal", label: `Modal${itemGap.GAP}rents a sandbox, 2 cores and 4 GiB${itemGap.GAP}Modal stops it at your cap` + (hostVendors.vendorKey("modal") != null ? "" : `${itemGap.GAP}attach a token \u{2192}`) })
+    rows.push({ value: "vast", label: `Vast.ai${itemGap.GAP}rents a machine at a price you bound${itemGap.GAP}Mercury destroys it when the run ends` + (hostVendors.vendorKey("vast") != null ? "" : `${itemGap.GAP}attach a key \u{2192}`) })
+    rows.push({ value: "add-box", label: "Add a computer over SSH \u{2192}" })
+    const choice = ask({ step: "cloud-machine", title: "Which machine?", found: "A computer of yours rents nothing. Modal and Vast.ai rent one for the run and end it.", willRun: "", initial, rows })
+    if (choice == null || choice == "") {
+      return null
+    }
+    if (choice == "add-box") {
+      const said = addBox(ask)
+      if (said != "") {
+        emit({ title: "My computers", words: said })
+      }
+      continue
+    }
+    if (choice.startsWith("box:")) {
+      return { target: choice }
+    }
+    const id: hostVendors.HostVendorId = choice == "vast" ? "vast" : "modal"
+    if (!connect(ask, emit, id)) {
+      continue
+    }
+    if (id == "vast") {
+      const offer = typed(ask, "cloud-offer", "Vast.ai offer id (blank lets Mercury pick)", "Blank rents the machine Mercury picks from what is on offer, usually a small one; the next card shows its price. For more cores, find an offer at cloud.vast.ai and type its id.", "")
+      if (offer == null) {
+        return null
+      }
+      if (regex.test(OFFER_RE, offer.trim())) {
+        return offer.trim() == "" ? { target: "vast", vast: {} } : { target: "vast:" + offer.trim(), vast: { askId: parseInt(offer.trim()) } }
+      }
+      emit({ title: "Vast.ai", words: "An offer id is a whole number." })
+      continue
+    }
+    const cap = usd(typed(ask, "cloud-cap", "Compute cap for one run, in USD", `Modal bills ${money(hostCosts.modalComputeRate())}/hr for the sandbox. Mercury turns the cap into a lifetime set when the sandbox is made, so Modal stops it even with this computer off. A volume and network are outside it.`, "1") ?? "")
+    if (cap != null) {
+      return { target: "modal", capUsd: cap }
+    }
+  }
+  return null
+}
+
+function repoOf(cwd: string): string | null uses files, shell {
+  const top = computeTransport.checked("git", ["rev-parse", "--show-toplevel"], { cwd, inputFile: null, outputFile: null }, () => false) catch { return null }
+  return top.trim()
+}
+
+function startCard(repo: string, args: string[]): string[] uses files, shell, network, clock, random, secrets, screen {
+  let lines: string[] = []
+  let card: string[] = []
+  cloudVerb.cloudCommand(["ci", ...args], { ...cloudVerb.options(), cwd: repo, mode: "ask", confirm: (_question: string) => false, out: lineSink(lines), tell: (words: string) => {
+    for (const each of words.split("\n")) {
+      card.push(each)
+    }
+  } })
+  return card.length > 0 ? card : ["", lines.join(itemGap.GAP)]
+}
+
+function startCi(args: string[], io: grant.CiIo): int uses files, shell, network, clock, random, secrets, screen {
+  return cloudVerb.cloudCommand(args, { ...cloudVerb.options(), cwd: io.cwd, mode: "auto", stopped: io.stopped, write: io.write, print: io.print })
+}
+
+function giveBudget(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, session: string, current: int | null): Next uses files, shell, network, clock, random, screen, secrets {
+  const workspace = focusedConnector.workspace()
+  const repo = repoOf(workspace.cwd)
+  if (repo == null) {
+    return { result: null, note: cloudWords.NOT_A_REPO }
+  }
+  const held = grant.ciBudgetsOf(session).map(budget => ciBudget.vendorOf(budget))
+  let rows: llmHost.LlmHostRow[] = []
+  if (!held.includes("vast")) {
+    rows.push({ value: "vast", label: `Vast.ai${itemGap.GAP}rent machines` + (hostVendors.vendorKey("vast") != null ? "" : `${itemGap.GAP}attach a key \u{2192}`) })
+  }
+  if (!held.includes("modal")) {
+    rows.push({ value: "modal", label: `Modal${itemGap.GAP}rent sandboxes` + (hostVendors.vendorKey("modal") != null ? "" : `${itemGap.GAP}attach a token \u{2192}`) })
+  }
+  const picked: string | null = current != null ? ciBudget.vendorOf(current) : ask({ step: "ci-provider", title: cloudWords.CI_PROVIDER, found: "", willRun: "", rows })
+  if (picked != "vast" && picked != "modal") {
+    return { result: null, note: "" }
+  }
+  const provider: ciBudget.CiProvider = picked == "vast" ? "vast" : "modal"
+  if (!connect(ask, emit, provider)) {
+    return { result: null, note: "" }
+  }
+  const name = ciBudget.ciProviderName(provider)
+  const amount = typed(ask, "ci-total", cloudWords.ciAmount(name), current != null ? `${ciBudget.status(current)}${itemGap.GAP}Changing the total keeps what was spent and reserved.` : cloudWords.ciScope(name), current != null ? `${ciBudget.amount(current)}` : "")
+  if (amount == null || amount.trim() == "") {
+    return { result: null, note: "" }
+  }
+  const total = amount.trim().startsWith("$") ? amount.trim().slice(1) : amount.trim()
+  const proposed = ciBudget.open(provider, parseNumber(total) ?? 0.0 / 0.0) catch (e) {
+    return { result: null, note: e.message }
+  }
+  const mode = cloudVerb.userMode()
+  let lines = [provider == "vast" ? cloudWords.CI_VAST : cloudWords.CI_MODAL]
+  if (mode == "off") {
+    lines.push("This also turns cloud runners on in ask mode.")
+  } else if (mode == "auto") {
+    lines.push("Mode auto also permits starts outside this budget.")
+  }
+  if (current != null) {
+    lines.push(ciBudget.status(current))
+  }
+  const answer = ask({ step: "rent-confirm", title: cloudWords.ciGrant(name, ciBudget.amountText(proposed)), found: cloudWords.CI_SENDS, lines, willRun: "Take it back under CI. Closing this window ends the budget.", rows: [
+    { value: "give", label: current != null ? `Change budget to ${ciBudget.amountText(proposed)}` : `Give ${ciBudget.amountText(proposed)} and start CI` },
+    { value: "cancel", label: "Cancel" }
+  ] })
+  if (answer != "give") {
+    return { result: null, note: "" }
+  }
+  const pinned = grant.grantHost(session)
+  const host = pinned.host
+  if (host == null) {
+    return { result: null, note: `${pinned.refused}${itemGap.GAP}nothing was granted` }
+  }
+  if (focusedConnector.focusedSessionId() != session) {
+    return { result: null, note: `The chat changed${itemGap.GAP}nothing was granted` }
+  }
+  if (mode == "off" && cloudVerb.userMode() == "off") {
+    const turned = told(["mode", "ask"], { ...cloudVerb.options(), confirm: (_question: string) => true })
+    if (turned != "ask") {
+      return { result: null, note: turned }
+    }
+  }
+  const budget = grant.grantCiBudget({ session, repo, logDir: filesystem.scratchpadDirFor(workspace.originalCwd, session), host }, proposed, startCi) catch (e) {
+    return { result: null, note: e.message }
+  }
+  const receipt = focusedConnector.sendNotice(systemNotice.reminder(cloudWords.budgetNote(name, ciBudget.left(budget), provider)), clock.now())
+  const refusedDetail = receipt.state == "refused" ? receipt.detail : null
+  return { result: { ok: true, words: `Gave this chat ${ciBudget.amountText(budget)} for CI on ${name}${itemGap.GAP}${refusedDetail != null ? "the chat did not take the note (" + refusedDetail + "): tell it to run mercury cloud ci status" : "see spending or take it back under CI"}` }, note: "" }
+}
+
+function chooseCi(ask: llmHost.LlmHostAsk, session: string, standing: grant.CiGrant | null): string | null uses files, shell, network, clock, random, screen, secrets {
+  for (const budget of grant.ciBudgetsOf(session)) {
+    ciBudget.refresh(budget)
+  }
+  while (true) {
+    const budgets = grant.ciBudgetsOf(session)
+    const active = budgets.length > 0
+    let rows: llmHost.LlmHostRow[] = []
+    for (const budget of budgets) {
+      const vendor = ciBudget.vendorOf(budget)
+      rows.push({ value: "take:" + vendor, label: `Take it back${itemGap.GAP}` + ciBudget.nameOf(budget) })
+      rows.push({ value: "change:" + vendor, label: `Change budget${itemGap.GAP}` + ciBudget.nameOf(budget) })
+    }
+    if (budgets.length < 2) {
+      rows.push({ value: "agent", label: active ? "Add a provider" : cloudWords.CI_CHOICE })
+    }
+    rows.push({ value: "manual", label: cloudWords.CI_MANUAL + (standing != null ? itemGap.GAP + standing.target : "") })
+    const plan: llmHost.LlmHostQuestion = active ? { step: "rent-confirm", title: "CI for this chat", found: budgets.map(budget => ciBudget.status(budget)).join("\n"), lines: [cloudWords.CI_RESERVE], willRun: cloudWords.CI_WITHDRAW, rows } : { step: "rent-confirm", title: "CI for this chat", found: "Give this chat a total dollar budget for CI, or choose the command and machine yourself.", initial: "agent", willRun: "", rows }
+    const choice = liveQuestion(ask, plan, active)
+    if (choice != llmHost.WOKEN) {
+      return choice
+    }
+  }
+  return null
+}
+
+function setUpCi(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next uses files, shell, network, clock, random, screen, secrets {
+  const session = focusedConnector.focusedSessionId()
+  if (session == "") {
+    return { result: null, note: cloudWords.NO_CHAT }
+  }
+  const inside = operatorCaller.callerInsideMercury()
+  if (inside != null) {
+    return { result: null, note: cloudWords.inside(inside) }
+  }
+  const standing = grant.ciGrantOf(session)
+  const choice = chooseCi(ask, session, standing)
+  if (choice == "agent") {
+    return giveBudget(ask, emit, session, null)
+  }
+  const vendorPart = choice?.split(":").at(1) ?? ""
+  const selected = grant.ciBudgetsOf(session).find(budget => ciBudget.vendorOf(budget) == vendorPart)
+  if (selected != null && choice != null && choice.startsWith("change:")) {
+    return giveBudget(ask, emit, session, selected)
+  }
+  if (selected != null && choice != null && choice.startsWith("take:")) {
+    grant.withdrawCiBudget(session, selected)
+    return { result: null, note: `${ciBudget.nameOf(selected)} budget taken back${itemGap.GAP}${ciBudget.status(selected)}` }
+  }
+  if (choice != "manual") {
+    return { result: null, note: "" }
+  }
+  if (standing != null) {
+    const next = ask({ step: "rent-confirm", title: "CI for this session", found: `${standing.target}${itemGap.GAP}${standing.runsLeft} of ${plural(standing.runs, "run")} left`, lines: [`EACH START${itemGap.GAP}${startBounds(standing)}`, cloudWords.GRANT_USE, cloudWords.GRANT_ELSEWHERE, cloudWords.GRANT_KEYS, cloudWords.GRANT_DOLLARS], willRun: "Taking it back stops new runs. A run already started goes on; stop it under RUNNERS.", rows: [{ value: "again", label: "Set it up again" }, { value: "withdraw", label: "Take the grant back" }, { value: "back", label: "Back" }] })
+    if (next == "withdraw") {
+      grant.withdrawCiGrant(session)
+      return { result: null, note: `The grant is taken back${itemGap.GAP}this session starts no more runs` }
+    }
+    if (next != "again") {
+      return { result: null, note: "" }
+    }
+  }
+  if (!turnedOn(ask)) {
+    return { result: null, note: `Cloud runners stay off${itemGap.GAP}nothing was set up` }
+  }
+  const workspace = focusedConnector.workspace()
+  const repo = repoOf(workspace.cwd)
+  if (repo == null) {
+    return { result: null, note: cloudWords.NOT_A_REPO }
+  }
+  const prepared = cloudCiSkill.prepareProjectCiSkill(repo) catch (e) {
+    return { result: null, note: e.kind == "CloudCiFailed" ? e.message : `${e}` }
+  }
+  if (prepared.needsApproval) {
+    let rows: llmHost.LlmHostRow[] = [{ value: "save", label: prepared.hasCommand ? "Save it and go on" : "Save it to edit" }]
+    if (prepared.status == "stale") {
+      rows.push({ value: "keep", label: "Keep the saved one" })
+    }
+    rows.push({ value: "cancel", label: "Cancel" })
+    const answer = ask({ step: "rent-confirm", title: "This project\u{2019}s CI", found: prepared.summary, lines: profileLines(prepared.profile), willRun: `Saved as ${cloudCiSkill.CLOUD_CI_PROFILE_REL} in the project, where you can edit it. Later setups load it without asking.`, rows })
+    if (answer == "save") {
+      prepared.save() catch (e) {
+        return { result: null, note: `${e}` }
+      }
+    } else if (answer != "keep") {
+      return { result: null, note: "" }
+    }
+  }
+  const saved = cloudCiSkill.loadSavedCiProfile(repo) catch (e) {
+    return { result: null, note: e.message }
+  }
+  if (saved == null || saved.profile.command == null) {
+    return { result: null, note: `No CI command is saved. Set "command" in ${cloudCiSkill.CLOUD_CI_PROFILE_REL}, then choose CI again.` }
+  }
+  const chosen = chooseMachine(ask, emit, standing?.target)
+  if (chosen == null) {
+    return { result: null, note: "" }
+  }
+  emit({ title: "CI", words: `Checking ${chosen.target}\u{2026}` })
+  const check = ready(chosen, saved.profile.limits.maxSeconds)
+  if (!check.ok) {
+    return { result: null, note: `${check.words}${itemGap.GAP}nothing was granted${itemGap.GAP}fix it and choose CI again` }
+  }
+  emit({ title: chosen.target, words: check.words })
+  let machine = chosen
+  const hourly = check.hourly
+  if (hourly != null) {
+    const ceiling = usd(typed(ask, "cloud-ceiling", "Hourly price ceiling, in USD", `That machine is ${money(hourly)}/hr with its disk now. Prices move: a run rents only when the price then is at or under this.`, (Math.ceil(hourly * 120.0) / 100.0).toFixed(2)) ?? "")
+    if (ceiling == null) {
+      return { result: null, note: "" }
+    }
+    let maxNetworkUsd: float | null = null
+    if (check.networkFree != true) {
+      const bound = askNetworkLimit(ask, "nothing was granted")
+      const value = parseNumber(bound)
+      if (value == null) {
+        return { result: null, note: bound }
+      }
+      maxNetworkUsd = value
+    }
+    machine = { ...chosen, vast: { askId: chosen.vast?.askId, maxHourlyUsd: ceiling, maxNetworkUsd } }
+  }
+  const runsText = (typed(ask, "cloud-runs", "How many runs may this session start?", cloudWords.runsAsked(machine.target), "5") ?? "").trim()
+  const runs = parseInt(runsText)
+  if (runs == null || runs < 1 || runs > 100) {
+    return { result: null, note: `Give a whole number of runs from 1 to 100${itemGap.GAP}nothing was granted` }
+  }
+  const composed = cloudCiSkill.composeCloudCiArgs(saved.profile, { target: machine.target, capUsd: machine.capUsd, maxNetworkUsd: machine.vast?.maxNetworkUsd, maxSeconds: saved.profile.limits.maxSeconds, maxShards: saved.profile.shards?.total ?? 1 }) catch (e) {
+    return { result: null, note: `${e.message}${itemGap.GAP}nothing was granted` }
+  }
+  const card = startCard(repo, composed.args)
+  if (card[0] == "") {
+    return { result: null, note: `${card[1]}${itemGap.GAP}nothing was granted` }
+  }
+  const ceiling = machine.vast?.maxHourlyUsd
+  let lines = card.slice(1)
+  if (ceiling != null) {
+    lines.push(`CEILING${itemGap.GAP}a run rents only when the machine is ${money(ceiling)}/hr or less then${hourly != null && hourly > ceiling ? `${itemGap.GAP}it is ${money(hourly)}/hr now, so a run asked for now is refused` : ""}`)
+  }
+  lines.push(cloudWords.grants(runs), cloudWords.GRANT_KEYS, cloudWords.GRANT_DOLLARS, `STOP${itemGap.GAP}a run under RUNNERS here, or with mercury cloud down <runner>${itemGap.GAP}the grant ends with this session, or when you take it back here`)
+  const granted = ask({ step: "rent-confirm", title: "Grant this session CI runs", found: card[0], lines, willRun: "Nothing is rented now. A run starts when you ask for one in the chat.", rows: [{ value: "grant", label: `Grant ${plural(runs, "run")} on ${machine.target}` }, { value: "cancel", label: "Cancel" }] })
+  if (granted != "grant") {
+    return { result: null, note: "" }
+  }
+  const pinned = grant.grantHost(session)
+  const host = pinned.host
+  if (host == null) {
+    return { result: null, note: `${pinned.refused}${itemGap.GAP}nothing was granted` }
+  }
+  const vast = machine.vast
+  const maxHourlyUsd = vast?.maxHourlyUsd
+  const given: grant.CiGrant = { session, repo, logDir: filesystem.scratchpadDirFor(workspace.originalCwd, session), host, digest: saved.digest, target: machine.target, capUsd: machine.capUsd, vast: maxHourlyUsd != null ? { askId: vast?.askId, maxHourlyUsd, maxNetworkUsd: vast?.maxNetworkUsd } : null, maxSeconds: composed.maxSeconds, maxShards: composed.shards, runs, runsLeft: runs }
+  grant.grantCi(given, startCi) catch (e) {
+    return { result: null, note: e.message }
+  }
+  const skill = cloudCiSkill.renderCloudCiSkill(saved.profile, machine.target) catch (e) {
+    return { result: null, note: e.message }
+  }
+  const receipt = focusedConnector.sendNotice(systemNotice.reminder(`${skill}\n${cloudWords.ready(machine.target, runs)}`), clock.now())
+  const refusedDetail = receipt.state == "refused" ? receipt.detail : null
+  return { result: { ok: true, words: `CI is set up for this session on ${machine.target}${itemGap.GAP}${plural(runs, "run")}${itemGap.GAP}${refusedDetail != null ? "the session did not take the note (" + refusedDetail + "): tell it to run mercury cloud ci" : "ask for a run in the chat"}` }, note: "" }
+}
+
+door function agentStarted(args: string[], repo: string, ask: llmHost.LlmHostAsk): int uses files, shell, network, clock, random, secrets, screen {
+  agentRuns += 1
+  const run = agentRuns
+  launches.set(run, { runner: "", tail: "", ended: false, read: false })
+  jobs.kept(spawn agentRun(run, args, repo, ask))
+  return run
+}
+
+door function agentLeased(run: int, runner: string) {
+  const held = launches.get(run)
+  if (held != null) {
+    launches.set(run, { ...held, runner })
+  }
+}
+
+door function agentFinished(run: int, tail: string): string {
+  const held = launches.get(run)
+  if (held == null) {
+    return ""
+  }
+  if (held.read) {
+    launches.delete(run)
+  } else {
+    launches.set(run, { ...held, ended: true, tail })
+  }
+  return held.runner
+}
+
+door function takeLaunch(run: int): Launch | null {
+  const held = launches.get(run)
+  if (held == null || !held.ended && held.runner == "") {
+    return null
+  }
+  if (held.ended) {
+    launches.delete(run)
+  } else {
+    launches.set(run, { ...held, read: true })
+  }
+  return held
+}
+
+function agentRun(run: int, args: string[], repo: string, ask: llmHost.LlmHostAsk) uses files, shell, network, clock, random, secrets, screen {
+  let lines: string[] = []
+  let card: string[] = []
+  cloudVerb.cloudCommand(args, { ...cloudVerb.options(), cwd: repo, mode: "ask", out: lineSink(lines), tell: (words: string) => {
+    card = words.split("\n")
+  }, confirm: (asked: string) => ask({ step: "rent-confirm", title: "Start this agent", found: card[0] ?? "", lines: card.slice(1), willRun: asked, rows: [{ value: "start", label: "Start the agent" }, { value: "cancel", label: "Cancel" }] }) == "start", write: (line: string) => {
+    const read = json.parse(line) catch { return }
+    const runner = wirecore.text(read, "runner")
+    if (wirecore.text(read, "type") == "lease" && runner != "") {
+      agentLeased(run, runner)
+    }
+  } })
+  const runner = agentFinished(run, lines.slice(-3).join(itemGap.GAP))
+  if (runner != "") {
+    focusedConnector.sendNotice(systemNotice.reminder(cloudWords.agentEnded(runner, lines.at(-1) ?? "no closing line")), clock.now())
+  }
+}
+
+function startAgent(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next uses files, shell, network, clock, random, screen, secrets {
+  const inside = operatorCaller.callerInsideMercury()
+  if (inside != null) {
+    return { result: null, note: cloudWords.inside(inside) }
+  }
+  if (!turnedOn(ask)) {
+    return { result: null, note: `Cloud runners stay off${itemGap.GAP}nothing was started` }
+  }
+  const repo = repoOf(focusedConnector.workspace().cwd)
+  if (repo == null) {
+    return { result: null, note: cloudWords.NOT_A_REPO }
+  }
+  const machine = chooseMachine(ask, emit, null)
+  if (machine == null) {
+    return { result: null, note: "" }
+  }
+  let maxNetworkUsd: float | null = null
+  if (machine.vast != null) {
+    const bound = askNetworkLimit(ask, "nothing was started")
+    const value = parseNumber(bound)
+    if (value == null) {
+      return { result: null, note: bound }
+    }
+    maxNetworkUsd = value
+  }
+  const task = (typed(ask, "cloud-task", "What should the agent do?", "It gets your committed work only, so commit first. It runs without permission prompts as the SSH user on that machine.", "") ?? "").trim()
+  if (task == "") {
+    return { result: null, note: "" }
+  }
+  const effective = focusedConnector.focusedSessionModelFacts()?.effective ?? ""
+  const model = typed(ask, "cloud-model", "Model for the agent", "This computer makes the agent\u{2019}s model calls on your accounts. Blank uses your default model.", effective)
+  if (model == null) {
+    return { result: null, note: "" }
+  }
+  const chosenModel = model.trim()
+  const effectiveModel = chosenModel != "" ? engineModel.parseUserSpecifiedModel(chosenModel) : effective
+  const budget = usd(typed(ask, "cloud-budget", "Model budget, in USD", "No new call once the agent\u{2019}s model calls have cost this. Up to 4 calls already running can pass it.", "5") ?? "")
+  if (budget == null) {
+    return { result: null, note: `Give a budget above zero${itemGap.GAP}nothing was started` }
+  }
+  let maxCalls: int | null = null
+  const basis = modelCost.modelPricingBasis(effectiveModel) catch { "unpriced" }
+  if (basis == "unpriced") {
+    const count = parseInt((typed(ask, "cloud-max-calls", "Model call limit", `Mercury has no price for ${effectiveModel}, so a dollar budget cannot limit it. No new call after this many.`, "60") ?? "").trim())
+    if (count == null || count < 1) {
+      return { result: null, note: `Give a whole number of model calls, one or more${itemGap.GAP}nothing was started` }
+    }
+    maxCalls = count
+  }
+  let args = ["agent", "--target", machine.target]
+  const capUsd = machine.capUsd
+  if (capUsd != null) {
+    args.push("--cap-usd", `${capUsd}`)
+  }
+  if (maxNetworkUsd != null) {
+    args.push("--max-network-usd", `${maxNetworkUsd}`)
+  }
+  args.push("--model-budget", `${budget}`)
+  if (maxCalls != null) {
+    args.push("--max-calls", `${maxCalls}`)
+  }
+  if (chosenModel != "") {
+    args.push("--model", chosenModel)
+  }
+  args.push("--", task)
+  const run = agentStarted(args, repo, ask)
+  let launch = takeLaunch(run)
+  while (launch == null) {
+    pace.beat(100, "the cloud launch the user started has no wake of its own")
+    launch = takeLaunch(run)
+  }
+  const id = launch.runner
+  if (id == "") {
+    const tail = launch.tail
+    return { result: null, note: tail != "" ? tail : "Nothing was started." }
+  }
+  focusedConnector.sendNotice(systemNotice.reminder(cloudWords.agentStarted(id, machine.target)), clock.now())
+  return { result: { ok: true, words: cloudWords.agentRuns(id, machine.target) }, note: "" }
+}
+
+function openRunner(ask: llmHost.LlmHostAsk, id: string): string uses files, shell, network, clock, random, screen, secrets {
+  while (true) {
+    const record = runnerLease.readRunnerRecord(id) catch { return "That runner is no longer on record." }
+    const standing = standingOf(record, clock.now())
+    const target = presentation.resolveTarget(record, hostBoxes.listBoxes())
+    const live = standing == "running"
+    const ending = record.vendor == "modal" ? "the sandbox is ended" : record.vendor == "vast" ? "the machine is destroyed" : "Mercury removes its folder and the machine stays on"
+    let rows: llmHost.LlmHostRow[] = [{ value: "log", label: live ? "Follow it" : "Read its log" }]
+    if (standing != "ended") {
+      rows.push({ value: "stop", label: `Stop it now${itemGap.GAP}${ending}` })
+    }
+    rows.push({ value: "back", label: "Back" })
+    const picked = ask({ step: "cloud-runner", title: `${target}${itemGap.GAP}${id.slice(0, 12)}`, found: [standing == "ended" ? endedWords(record.reason) : live ? `running${itemGap.GAP}ends by ` + clockAt(record.expiresAt) : "needs clearing", id].join(itemGap.GAP), willRun: "", rows })
+    if (picked == null || picked == "" || picked == "back") {
+      return ""
+    }
+    if (picked == "stop") {
+      let lines: string[] = []
+      cloudVerb.cloudCommand(["down", id], { ...cloudVerb.options(), out: lineSink(lines), tell: (_words: string) => {} })
+      return lines.join(itemGap.GAP)
+    }
+    while (true) {
+      const lines = presentation.cloudLogLines(id, 160) catch { [] }
+      const now: runnerLease.RunnerRecord | null = runnerLease.readRunnerRecord(id) catch { null }
+      const following = now != null && standingOf(now, clock.now()) == "running"
+      const left = liveQuestion(ask, { step: "pod-logs", tail: true, title: `${target}${itemGap.GAP}${id.slice(0, 12)}${itemGap.GAP}log`, found: lines.length > 0 ? lines.join("\n") : "No lines yet.", willRun: "", rows: [] }, following)
+      if (left != llmHost.WOKEN) {
+        break
+      }
+    }
+  }
+  return ""
+}
+
+function openBox(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, name: string): string uses files, shell, network, clock, random, screen, secrets {
+  const box = hostBoxes.readBox(name) catch { null }
+  if (box == null) {
+    return `box:${name} is no longer saved.`
+  }
+  const picked = ask({ step: "cloud-box", title: "box:" + name, found: `${hostBoxes.boxTargetSummary(box)}${itemGap.GAP}a machine you already run`, willRun: "Mercury rents nothing there and never powers it off.", rows: [{ value: "check", label: "Check it answers and has what a runner needs" }, { value: "forget", label: "Forget this computer" }, { value: "back", label: "Back" }] })
+  if (picked == "check") {
+    emit({ title: "box:" + name, words: "Checking\u{2026}" })
+    return ready({ target: "box:" + name }, 3600).words
+  }
+  if (picked != "forget" || !yes(ask, `Forget box:${name}? Only its saved address is removed, here and in /llmhost. The machine is untouched.`, `Yes${itemGap.GAP}forget it`)) {
+    return ""
+  }
+  hostBoxes.removeBox(name) catch (e) {
+    return e.message
+  }
+  return `box:${name} is forgotten`
+}
+
+function runCloudPanel(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
+  const closed: llmHost.LlmHostResult = { ok: false, words: "Nothing was changed." }
+  let note = ""
+  let query = ""
+  let landing: string | null = null
+  while (true) {
+    const session = focusedConnector.focusedSessionId()
+    const list = cloudList(session, clock.now(), landing)
+    const choice = liveQuestion(ask, { step: "cloud", title: cloudWords.OPENING, found: note, willRun: "", search: { placeholder: cloudWords.SEARCH, query }, list }, true)
+    if (choice == llmHost.WOKEN || choice == "refresh") {
+      continue
+    }
+    if (choice == null) {
+      return closed
+    }
+    if (choice.startsWith("search:")) {
+      query = choice.slice(7)
+      continue
+    }
+    landing = choice.startsWith("connect:") || choice.startsWith("key:") ? "heading:cloud:" + choice.slice(choice.indexOf(":") + 1) : choice == "mode" ? "heading:cloud:mode" : choice == "add-box" ? "heading:cloud:computers" : choice
+    let next: Next = { result: null, note: "" }
+    if (choice == "mode") {
+      next = { result: null, note: changeMode(ask) }
+    } else if (choice == "ci") {
+      next = setUpCi(ask, emit)
+    } else if (choice == "agent") {
+      next = startAgent(ask, emit)
+    } else if (choice == "add-box") {
+      next = { result: null, note: addBox(ask) }
+    } else if (choice.startsWith("runner:")) {
+      next = { result: null, note: openRunner(ask, choice.slice(7)) }
+    } else if (choice.startsWith("box:")) {
+      next = { result: null, note: openBox(ask, emit, choice.slice(4)) }
+    } else if (choice.startsWith("connect:")) {
+      const id: hostVendors.HostVendorId = choice.slice(8) == "vast" ? "vast" : "modal"
+      next = { result: null, note: connect(ask, emit, id) ? cloudWords.KEY_SAVED : "" }
+    } else if (choice.startsWith("key:")) {
+      const id: hostVendors.HostVendorId = choice.slice(4) == "vast" ? "vast" : "modal"
+      next = { result: null, note: vendorKeys.manageVendorKey(id, ask, emit) ? "The saved key changed" : "" }
+    }
+    const result = next.result
+    if (result != null) {
+      return result
+    }
+    note = next.note
+  }
+  return closed
+}

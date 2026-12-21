@@ -1,0 +1,217 @@
+type AccountSlotKind = "oauth" | "subscription" | "api-key"
+
+type AccountSlot = {
+  family: string,
+  id: string,
+  name: string,
+  kind: AccountSlotKind,
+  kindLabel: string,
+  identity: string,
+  keyFingerprint?: string,
+  signInEmail?: string,
+  active: bool,
+  envPinned: bool,
+  signedIn: bool,
+  expired?: bool,
+  stateNote?: string,
+  scope?: scopeScan.AccountScope,
+  removal: accountSlotsShapes.SlotRemoval
+}
+
+type FamilySlotGroup = { family: string, credentialed: bool, identity?: string, slots: AccountSlot[] }
+
+type Held = { groups: FamilySlotGroup[], epoch: int, plan: string }
+
+let held: Held = { groups: [], epoch: 0, plan: "" }
+
+function storesOf(family: string): string[] {
+  let ids: string[] = []
+  for (const row of route.logins()) {
+    if (familyOfStore(row[0]) == family) {
+      ids.push(row[0])
+    }
+  }
+  return ids
+}
+
+function familyOfStore(id: string): string {
+  for (const row of route.accounts()) {
+    if (row[0] == id) {
+      return row[1]
+    }
+  }
+  return id.startsWith("compat-") ? "openai-compat" : id.startsWith("qwen-") ? "qwen" : id
+}
+
+function keySlot(family: string, id: string, slot: signin.Slot, envHeld: bool, owner: string): AccountSlot {
+  const env = slot.kind == "env"
+  return { family, id: accountSlotsKeyLane.keyLaneId(family, id, env), name: "api-key", kind: "api-key", kindLabel: `${family == "huggingface" ? "token" : "API key"}${env ? `${itemGap.GAP}env` : ""}`, keyFingerprint: slot.fingerprint, identity: [env ? `${slot.label} (env)` : family == "huggingface" ? "stored token (auth-scoped)" : "stored key (auth-scoped)", owner, slot.tail ?? ""].filter(part => part != "").join(" "), active: slot.active, envPinned: env, signedIn: true, stateNote: slot.note ?? (!env && envHeld ? accountSlotsKeyLane.SHADOWED_BY_ENV : null), removal: env ? { kind: "env", envVar: slot.label } : accountSlotsShapes.storedKeyRemoval(family, id) }
+}
+
+function slotsOfStore(family: string, id: string, plan: string): AccountSlot[] uses files, shell, secrets {
+  let out: AccountSlot[] = []
+  const found = signin.slots(id) catch {
+    return out
+  }
+  const envHeld = found.some(slot => slot.kind == "env")
+  for (const slot of found) {
+    if (family == "openrouter" && slot.kind == "oauth") {
+      out.push({ family, id: "openrouter:oauth-key", name: "oauth", kind: "oauth", kindLabel: slot.label, keyFingerprint: slot.fingerprint, identity: [slot.identity, slot.tail ?? ""].filter(part => part != "").join(" "), active: slot.active, envPinned: false, signedIn: !(slot.expired ?? false), expired: slot.expired, stateNote: slot.note , removal: { kind: "signed", route: "openrouter-oauth-key" } })
+    } else if (slot.kind != "subscription") {
+      out.push(keySlot(family, id, slot, envHeld, family == "huggingface" ? huggingfaceAccounts.huggingfaceTailOwner(slot.tail ?? "") : ""))
+    } else if (family == "moonshot") {
+      out.push({ family, id: "moonshot:oauth", name: "kimi", kind: "oauth", kindLabel: slot.label, identity: slot.identity, active: slot.active, envPinned: false, signedIn: !(slot.expired ?? false), expired: slot.expired, stateNote: slot.note , removal: { kind: "signed", route: "moonshot-oauth" } })
+    } else if (family == "huggingface") {
+      out.push({ family, id: "huggingface:oauth", name: huggingfaceAccounts.huggingfaceOauthIdentity()?.username ?? "hf", kind: "oauth", kindLabel: slot.label, identity: slot.identity, active: slot.active, envPinned: false, signedIn: !(slot.expired ?? false), expired: slot.expired, stateNote: slot.note , removal: { kind: "signed", route: "huggingface-oauth" } })
+    } else if (family == "meta") {
+      out.push({ family, id: "meta:muse-code", name: "muse-code", kind: "subscription", kindLabel: slot.label, identity: slot.identity, signInEmail: metaAccounts.readAuthFile().museCode?.email, active: slot.active, envPinned: false, signedIn: true, stateNote: slot.note , removal: { kind: "signed", route: "meta-muse-code" } })
+    } else if (family == "nous") {
+      out.push({ family, id: "nous:signin", name: "sign-in", kind: "oauth", kindLabel: slot.label, identity: slot.identity, active: slot.active, envPinned: false, signedIn: !(slot.expired ?? false), expired: slot.expired, stateNote: slot.note , removal: { kind: "signed", route: "nous-signin" } })
+    } else if (family == "xai") {
+      if (slot.active) {
+        out = out.map(key => ({ ...key, active: false, stateNote: "Grok subscription selected" }))
+      }
+      out = [{ family, id: "xai:oauth", name: "subscription", kind: "oauth", kindLabel: xaiAccounts.GROK_SUBSCRIPTION_LABEL, identity: slot.identity == "" ? "Grok account" : slot.identity, active: slot.active, envPinned: false, signedIn: true , removal: { kind: "signed", route: "xai-oauth" } }, ...out]
+    } else {
+      out.push({ family, id: `${family}:subscription`, name: "chatgpt", kind: "subscription", kindLabel: plan == "" ? "subscription" : `${plan} subscription`, identity: slot.identity == "" ? slot.label : slot.identity, active: slot.active, envPinned: false, signedIn: true , removal: { kind: "signed", route: "openai-subscription" } })
+    }
+  }
+  return out
+}
+
+const GEMINI_SIGNIN_EXPIRED_NOTE = "sign-in expired \u{2014} /logins gemini signs in again"
+
+function slotLabel(parts: (string | null)[]): string {
+  let kept: string[] = []
+  for (const part of parts) {
+    if (part != null && part != "") {
+      kept.push(part)
+    }
+  }
+  return kept.join(" ")
+}
+
+door function geminiEnvKey(name: string): string uses secrets {
+  return (secrets.env(name) ?? "").trim()
+}
+
+door function geminiStoredKey(): string uses secrets, files, shell {
+  try {
+    return (secureStorage.get("gemini") ?? "").trim()
+  } catch {
+    return ""
+  }
+}
+
+function geminiSlots(): AccountSlot[] uses files, shell, secrets {
+  const oauthConnected = geminiAccounts.geminiOauthConnected()
+  const plan = geminiAccounts.geminiPlanFacts()
+  const expired = geminiAccounts.geminiExpiredSignIns()
+  const planRow = plan ?? expired
+  const active = geminiAccounts.resolveGeminiAccount()
+  const envGoogle = geminiEnvKey("GOOGLE_API_KEY")
+  const envGemini = geminiEnvKey("GEMINI_API_KEY")
+  const storedKey = geminiStoredKey()
+  let slots: AccountSlot[] = []
+  if (planRow != null) {
+    slots.push({ family: "gemini", id: "gemini:plan", name: "google", kind: "subscription", kindLabel: "Google sign-in", identity: slotLabel([geminiAccounts.geminiPlanLabel(planRow), planRow.email]), signInEmail: planRow.email, active: active?.kind == "plan", envPinned: false, signedIn: plan != null, expired: plan == null ? true : null, stateNote: plan == null ? GEMINI_SIGNIN_EXPIRED_NOTE : null , removal: { kind: "signed", route: "gemini-plan" } })
+  }
+  const aiPlan = geminiAccounts.geminiAiPlanFacts()
+  if (aiPlan != null || geminiAccounts.geminiAiPlanEnded()) {
+    const email = geminiAccounts.geminiAiPlanEmail()
+    const label = geminiAiPlan.GEMINI_AI_PLAN_LABEL
+    slots.push({ family: "gemini", id: "gemini:ai-plan", name: "google", kind: "subscription", kindLabel: label, identity: slotLabel([label, email == "" ? null : email]), signInEmail: email == "" ? null : email, active: active?.kind == "ai-plan", envPinned: false, signedIn: aiPlan != null, expired: aiPlan == null ? true : null, stateNote: aiPlan == null ? GEMINI_SIGNIN_EXPIRED_NOTE : null, removal: { kind: "signed", route: "gemini-ai-plan" } })
+  }
+  const oauthEnded = geminiAccounts.geminiOauthEnded()
+  if (oauthConnected || oauthEnded) {
+    slots.push({ family: "gemini", id: "gemini:oauth", name: "google", kind: "oauth", kindLabel: "OAuth", identity: "Google account (OAuth)", active: active?.kind == "oauth", envPinned: false, signedIn: oauthConnected, expired: oauthConnected ? null : true, stateNote: oauthConnected ? null : GEMINI_SIGNIN_EXPIRED_NOTE , removal: { kind: "signed", route: "gemini-oauth" } })
+  }
+  if (envGoogle != "") {
+    slots.push({ family: "gemini", id: "gemini:env-google-key", name: "api-key", kind: "api-key", keyFingerprint: credentialIdentity.credentialFingerprint(envGoogle), kindLabel: `API key${itemGap.GAP}env`, identity: slotLabel(["GOOGLE_API_KEY (env)", credentialIdentity.maskedKeyTail(envGoogle)]), active: active?.kind == "api-key" && active.keySource == "env-google", envPinned: true, signedIn: true , removal: { kind: "env", envVar: "GOOGLE_API_KEY" } })
+  }
+  if (envGemini != "") {
+    slots.push({ family: "gemini", id: "gemini:env-gemini-key", name: "api-key", kind: "api-key", keyFingerprint: credentialIdentity.credentialFingerprint(envGemini), kindLabel: `API key${itemGap.GAP}env`, identity: slotLabel(["GEMINI_API_KEY (env)", credentialIdentity.maskedKeyTail(envGemini)]), active: active?.kind == "api-key" && active.keySource == "env-gemini", envPinned: true, signedIn: true, stateNote: envGoogle != "" ? "shadowed \u{2014} GOOGLE_API_KEY wins (the documented precedence)" : null , removal: { kind: "env", envVar: "GEMINI_API_KEY" } })
+  }
+  if (storedKey != "") {
+    slots.push({ family: "gemini", id: "gemini:stored-key", name: "api-key", kind: "api-key", keyFingerprint: credentialIdentity.credentialFingerprint(storedKey), kindLabel: "API key", identity: slotLabel(["stored key (auth-scoped)", credentialIdentity.maskedKeyTail(storedKey)]), active: active?.kind == "api-key" && active.keySource == "stored", envPinned: false, signedIn: true, stateNote: envGoogle != "" || envGemini != "" ? "shadowed \u{2014} an environment variable wins" : null , removal: accountSlotsShapes.storedKeyRemoval("gemini", "gemini") })
+  }
+  return slots
+}
+
+function sendingSlot(slots: AccountSlot[]): AccountSlot | null {
+  const active = slots.find(slot => slot.signedIn && slot.active)
+  if (active != null) {
+    return active
+  }
+  return slots.find(slot => slot.signedIn)
+}
+
+door function readAccounts(claudePlan: string, claudeEmail: string) uses files, shell, secrets {
+  let groups: FamilySlotGroup[] = []
+  for (const family of route.families()) {
+    let slots: AccountSlot[] = []
+    const plan = family == "openai" ? openaiAccounts.readAuthFile().planType ?? "" : ""
+    if (family == "gemini") {
+      slots = geminiSlots()
+    } else if (family == "anthropic") {
+      slots = accountSlotsAnthropic.anthropicSlots(claudeEmail, null)
+    } else {
+      for (const id of storesOf(family)) {
+        for (const slot of slotsOfStore(family, id, plan)) {
+          slots.push(slot)
+        }
+      }
+    }
+    if (family == "openai-compat") {
+      slots.push(...accountSlotsCompat.compatSignInSlots(null))
+    } else if (family == "openai") {
+      slots = accountSlotsOpenai.openaiSlots(slots)
+    } else if (family == "xai") {
+      slots.push(...accountSlotsXai.xaiManagementSlots())
+    } else if (family == "mistral") {
+      slots.push(...accountSlotsKeyLane.mistralAdminSlots())
+    } else if (family == "zai") {
+      slots = accountSlotsZai.zaiSlots(slots)
+    } else if (family == "devin") {
+      slots = accountSlotsDevin.devinSlots(slots)
+    } else if (family == "local") {
+      slots = accountSlotsLocal.localSlots(slots)
+    }
+    const active = sendingSlot(slots)
+    let identity: string | null = null
+    if (active != null && active.kind != "api-key" && active.identity.includes("@")) {
+      identity = active.identity
+    } else if (active != null && family == "huggingface" && active.kind == "oauth" && active.name != "hf") {
+      identity = active.name
+    }
+    groups.push({ family, credentialed: slots.some(slot => slot.signedIn), identity, slots })
+  }
+  const plan = oauthLifecycle.subscriptionType() ?? claudePlan
+  if (groups != held.groups || plan != held.plan) {
+    held = { groups, epoch: held.epoch + 1, plan }
+  }
+}
+
+door function deriveFamilySlotGroups(): FamilySlotGroup[] {
+  return held.groups
+}
+
+door function signInLedgerEpoch(): int {
+  return held.epoch
+}
+
+door function claudePlan(): string {
+  return held.plan
+}
+
+function familySlotGroup(family: string): FamilySlotGroup | null {
+  return deriveFamilySlotGroups().find(group => group.family == family)
+}
+
+function credentialed(family: string): bool {
+  return familySlotGroup(family)?.credentialed ?? false
+}
+
+function activeSlot(family: string): AccountSlot | null {
+  return sendingSlot(familySlotGroup(family)?.slots ?? [])
+}

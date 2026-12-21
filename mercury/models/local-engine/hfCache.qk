@@ -1,0 +1,67 @@
+type GgufSource = { repo: string, file: string, quant: string, revision: string, sha256: string, bytes: int }
+
+type GgufPaths = { base: string, blob: string, incomplete: string, snapshotDir: string, snapshotFile: string }
+
+type GgufOnDisk = { bytes: int, complete: bool }
+
+function set(name: string): string | null uses shell {
+  const value = shell.env(name) ?? ""
+  return value == "" ? null : value
+}
+
+function joined(parts: string[]): string uses files, shell {
+  let at = parts[0]
+  for (const part of parts.slice(1)) {
+    at = paths.join(filesPath.style(), at, part)
+  }
+  return at
+}
+
+function hfCacheRoot(): string uses files, shell {
+  const hub = set("HF_HUB_CACHE") ?? set("HUGGINGFACE_HUB_CACHE")
+  if (hub != null) {
+    return hub
+  }
+  const home = set("HF_HOME")
+  if (home != null) {
+    return joined([home, "hub"])
+  }
+  return joined([set("XDG_CACHE_HOME") ?? joined([filesPath.homedir(), ".cache"]), "huggingface", "hub"])
+}
+
+function cacheDirOfRepo(repo: string): string {
+  const slash = repo.indexOf("/")
+  return `models--${slash < 0 ? repo : `${repo.slice(0, slash)}--${repo.slice(slash + 1)}`}`
+}
+
+function hubEndpoint(): string uses shell {
+  let endpoint = shell.env("HF_ENDPOINT") ?? "https://huggingface.co"
+  while (endpoint.endsWith("/")) {
+    endpoint = endpoint.slice(0, endpoint.length - 1)
+  }
+  return endpoint
+}
+
+function ggufPaths(root: string, gguf: GgufSource): GgufPaths uses files, shell {
+  const base = joined([root, cacheDirOfRepo(gguf.repo)])
+  const blob = joined([base, "blobs", gguf.sha256])
+  const snapshotDir = joined([base, "snapshots", gguf.revision])
+  return { base, blob, incomplete: `${blob}.incomplete`, snapshotDir, snapshotFile: joined([snapshotDir, gguf.file]) }
+}
+
+function sizeOf(path: string): int | null uses files {
+  try {
+    return files.stat(path).size
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+}
+
+function ggufOnDisk(root: string, gguf: GgufSource): GgufOnDisk uses files, shell {
+  const at = ggufPaths(root, gguf)
+  const whole = sizeOf(at.blob)
+  if (whole != null && whole == gguf.bytes) {
+    return { bytes: whole, complete: true }
+  }
+  return { bytes: whole ?? sizeOf(at.incomplete) ?? 0, complete: false }
+}

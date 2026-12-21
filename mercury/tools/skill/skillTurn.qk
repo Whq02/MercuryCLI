@@ -1,0 +1,79 @@
+type Effect = { tools: string[], model: callModelRouter.Opened | null, effort: string | null }
+type Typed = { effect: Effect, echo: string, body: string }
+
+let typed: Typed | null = null
+let active: Map<string, Effect> = new Map()
+
+function resolve(skill: loadSkillsDir.Skill, current: string): Effect uses shell, files, secrets fails tools.Refused {
+  let model: callModelRouter.Opened | null = null
+  const asked = skill.model
+  if (asked != null && asked != "" && asked != "inherit") {
+    const parsed = engineModel.parseUserSpecifiedModel(asked)
+    const extend = engineModel.hasContext1mSuffix(current) && !engineModel.hasContext1mSuffix(parsed) && factsCapabilities.modelSupports1M(parsed, factsCapabilities.is1mContextDisabled())
+    const selector = extend ? `${engineModel.normalizeModelStringForAPI(parsed)}[1m]` : parsed
+    model = callModelRouter.open(selector, "") catch (e: callModelRouter.Refused) {
+      fail tools.Refused { why: callModelRouter.words(e) }
+    }
+  }
+  return { tools: skill.allowedTools, model, effort: skill.effort }
+}
+
+door function staged(effect: Effect, echo: string, body: string) {
+  typed = { effect, echo, body }
+}
+
+door function begin(seat: string, history: dialog.Turn[]) {
+  active.delete(seat)
+  if (seat != "") {
+    return
+  }
+  const pending = typed
+  typed = null
+  if (pending != null && history.length > 0) {
+    const parts = history[history.length - 1].parts
+    if (parts.some(part => part.kind == "text" && part.text == pending.echo) && parts.some(part => part.kind == "text" && part.meta == true && part.text == pending.body)) {
+      active.set(seat, pending.effect)
+    }
+  }
+}
+
+door function grant(seat: string, effect: Effect) {
+  const previous = active.get(seat)
+  active.set(seat, previous == null ? effect : { tools: crewmatePermissionPosture.merged(previous.tools, effect.tools), model: effect.model ?? previous.model, effort: effect.effort ?? previous.effort })
+}
+
+door function take(seat: string): Effect | null {
+  const effect = active.get(seat)
+  if (effect == null || effect.model == null && effect.effort == null) {
+    return null
+  }
+  active.set(seat, { tools: effect.tools, model: null, effort: null })
+  return effect
+}
+
+door function allowedTools(seat: string): string[] {
+  return active.get(seat)?.tools ?? []
+}
+
+door function end(seat: string) {
+  active.delete(seat)
+}
+
+function permissionContext(seat: string): permissions.ToolPermissionContext {
+  const context = seat == "" ? permissionDoor.toolPermissionContext() : crewmatePermissionPosture.contextFor(seat)
+  return crewmatePermissionPosture.withAllowedCommandRules(context, allowedTools(seat))
+}
+
+function apply(target: route.Target, mut request: dialog.Request): route.Target {
+  const effect = take(request.seat ?? "")
+  if (effect == null) {
+    return target
+  }
+  const model = effect.model
+  const next = model == null ? target : model.target
+  if (model != null) {
+    request.model = model.selector
+  }
+  request.effort = modelEffort.requestEffort(next, effect.effort ?? request.effort)
+  return next
+}

@@ -1,0 +1,3 @@
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer {
+  return processSlashCommand.prompted(command, args, prompts.verifyCommandPrompt(args.trim(), crewmate.CREWMATE_TOOL_NAME), chatting)
+}

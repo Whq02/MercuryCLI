@@ -1,0 +1,462 @@
+type HopOutcome = { ok: bool, title: string, reason: string }
+
+type ResumeOptions = { title: string | null, permissionMode: string | null, model: string | null, effort: string | null, restart: bool, retried?: bool }
+
+const TRANSCRIPT_CWD = regex.compile("\"cwd\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", "")
+
+const HELD_LIVE_PING_MS = 500
+
+const RECAP_RECORDS_WAIT_MS = 3000
+
+type RecapFacts = { branch: string | null, gitDelta: awaySummary.GitDelta | null, certVerdict: string | null, certAgeMs: int | null }
+
+type PendingRecap = { until: int, shown: bool, toolFailures: int, endedOnError: bool, facts: RecapFacts }
+
+let recaps: Map<string, PendingRecap> = new Map()
+
+function basename(path: string): string {
+  const at = path.lastIndexOf("/")
+  return at < 0 ? path : path.slice(at + 1)
+}
+
+function focusedOnRecord(rec: concourseRecord.ConcourseWorkerRecordV1): string uses files, shell, network, clock, random, screen {
+  const sessionId = rec.sessionId
+  const title = sessionNaming.sessionTitleOf(rec.title, rec.workspaceId, olderChats.headBriefLabel(rec.sessionId, rec.workspaceId, 48, false))
+  if (!focusedConnector.hasFocusedSession()) {
+    focusedConnector.emitFocusedSessionConnectorChanged()
+  }
+  daemonConnector.focusDaemonSession({
+    sessionId,
+    runnerId: rec.runnerId,
+    title,
+    projectLabel: basename(rec.workspaceId) == "" ? rec.workspaceId : basename(rec.workspaceId),
+    workspaceId: rec.workspaceId,
+    home: sessionStoragePortable.getProjectDir(rec.workspaceId) ?? "",
+    isolation: rec.isolation,
+    branchLabel: rec.branchName,
+    modelKey: rec.modelKey,
+    effort: rec.effort,
+    worktreePath: rec.worktreePath,
+    permissionMode: rec.permissionMode
+  }, queries.sessionOwnedByLiveWorker(sessionId) != null, clock.now())
+  return title
+}
+
+function hopIntoBoardSessionLanding(sessionId: string): HopOutcome uses files, shell, network, clock, random, screen, secrets {
+  const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  if (rec == null) {
+    return { ok: false, title: "", reason: "no live session record owns this id" }
+  }
+  const title = focusedOnRecord(rec)
+  ensureDaemon.ensureOwnedDaemon()
+  return { ok: true, title, reason: "" }
+}
+
+function hopIntoBoardSession(sessionId: string): HopOutcome uses files, shell, network, clock, random, screen, secrets {
+  focusedConnector.landingBegan()
+  const outcome = hopIntoBoardSessionLanding(sessionId)
+  focusedConnector.landingEnded()
+  const unsaved = writesHome.unsavedHomeLine()
+  if (outcome.ok && unsaved != null && writesHome.toldFirst(sessionId)) {
+    daemonConnector.addDisplayRow(sessionId, { kind: "seat_receipt", content: `\u{25b2} ${unsaved}`, level: "warning", previous: "", applied: "", atMs: clock.now() })
+  }
+  return outcome
+}
+
+function composeNoRunnerLine(title: string, reason: string): string {
+  return `${title}: the session has no live runner \u{2014} a replay revives it and delivers into the same chat${itemGap.GAP}${reason.toLowerCase().includes("not ready") ? "the daemon is starting" : reason}${itemGap.GAP}\u{21b5} revives it`
+}
+
+function heldLiveUnderDaemon(sessionId: string): bool uses files, shell, network, clock {
+  if (queries.sessionOwnedByLiveWorker(sessionId) == null) {
+    return false
+  }
+  if (!controlSocket.daemonControlRpc(controlSocket.request("ping"), { timeoutMs: HELD_LIVE_PING_MS }).ok) {
+    return false
+  }
+  const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  return rec != null && rec.parkedAt == null && queries.sessionOwnedByLiveWorker(sessionId) != null
+}
+
+function composeHeldLine(title: string): string {
+  return `${title}: a live runner still holds this session \u{2014} re-attached to it`
+}
+
+function unquoted(quoted: string): string | null {
+  const said = json.parse(`"${quoted}"`) catch {
+    return null
+  }
+  return said != null && said.kind == "string" ? said.string : null
+}
+
+function workspaceOfTranscript(transcriptPath: string | null): string uses files, shell {
+  if (transcriptPath != null) {
+    if (paths.dirname(gitRoot.style(), transcriptPath) == transcriptsPaths.activeProjectDir()) {
+      return processState.getOriginalCwd()
+    }
+    const extent = historyParts.historyHead(transcriptPath)
+    const size = extent.before + extent.end - extent.start
+    if (size > 0) {
+      const head = historyParts.historyRange(extent, 0, Math.min(size, 8192))
+      const m = regex.find(TRANSCRIPT_CWD, head, 0)
+      const cwd = m == null ? null : unquoted(regex.group(m, head, 1) ?? "")
+      if (cwd != null) {
+        return cwd
+      }
+    }
+  }
+  return processState.getOriginalCwd()
+}
+
+function resumeAdmitFields(sessionId: string, workspaceDir: string, opts: ResumeOptions): Map<string, json.Value> {
+  const facts = bootBirthFacts.bootBirthFacts()
+  let asked = controlSocket.request("sessionAdmit")
+  asked.set("workspaceDir", { kind: "string", string: workspaceDir })
+  asked.set("resumeSessionId", { kind: "string", string: sessionId })
+  asked.set("isolation", { kind: "string", string: "shared" })
+  asked.set("by", { kind: "string", string: "operator" })
+  const model = bootBirthFacts.resumeModelOf(opts.model, opts.restart)
+  if (model != null) {
+    asked.set("model", { kind: "string", string: model })
+  }
+  const effort = bootBirthFacts.resumeEffortOf(opts.effort, opts.restart)
+  if (effort != null) {
+    asked.set("effort", { kind: "string", string: effort })
+  }
+  const permissionMode = opts.permissionMode ?? (facts.permissionModeTyped ? facts.permissionMode : null)
+  if (permissionMode != null) {
+    asked.set("permissionMode", { kind: "string", string: permissionMode })
+    if (facts.permissionModeTyped && facts.permissionMode == permissionMode) {
+      asked.set("permissionModeTyped", { kind: "bool", bool: true })
+    }
+  }
+  if (facts.bypassConsent) {
+    asked.set("bypassConsent", { kind: "bool", bool: true })
+  }
+  if (facts.runnerArgv.length > 0) {
+    asked.set("runnerArgv", { kind: "list", list: facts.runnerArgv.map(token => ({ kind: "string", string: token })) })
+  }
+  return asked
+}
+
+function parkedStill(sessionId: string): bool uses files, shell {
+  return concourseStore.readSessionWorkers().values().some(r => r.sessionId == sessionId && r.endedAt == null && r.parkedAt != null)
+}
+
+function liveResume(sessionId: string, path: string | null, opts: ResumeOptions): HopOutcome uses files, shell, network, clock, random, screen, secrets {
+  const hop = hopIntoBoardSession(sessionId)
+  if (hop.ok) launchAfterHop(sessionId, path, opts)
+  return hop
+}
+
+door function launchAfterHop(sessionId: string, path: string | null, opts: ResumeOptions) uses files, shell, network, clock, random, screen, secrets {
+  const model = bootBirthFacts.resumeModelOf(opts.model, opts.restart)
+  const effort = bootBirthFacts.resumeEffortOf(opts.effort, opts.restart)
+  if (model != null || effort != null) {
+    jobs.kept(spawn applyLaunch(sessionId, path, opts, model, effort))
+  }
+}
+
+function applyLaunch(id: string, path: string | null, opts: ResumeOptions, model: string | null, effort: string | null): int uses files, shell, network, clock, random, screen, secrets {
+  const at = clock.now()
+  const facts = daemonConnector.modelFacts(id)
+  let lost = false
+  if (model != null && model != facts.effective) {
+    const change = dials.setModel(id, model, null, null, at)
+    lost = change.state == "refused" && controlSocket.daemonLastUnreachableAt() >= at
+    if (!lost) dialReceipt(id, "--model " + engineModel.renderModelName(model), engineModel.renderModelName(facts.effective), change)
+  }
+  if (!lost && effort != null && effort != facts.effort) {
+    const change = dials.setEffort(id, effort, clock.now())
+    lost = change.state == "refused" && controlSocket.daemonLastUnreachableAt() >= at
+    if (!lost) dialReceipt(id, "--effort " + effort, facts.effort ?? (change.state == "refused" ? "its own effort" : "own effort"), change)
+  }
+  if (lost && opts.retried != true && focusedConnector.focusedSessionId() == id) {
+    resumeIsDue({ sessionId: id, transcriptPath: path, opts: { ...opts, retried: true } })
+  }
+  return 0
+}
+
+function dialReceipt(id: string, choice: string, prior: string, receipt: connectorTypes.ModelSwitchReceiptV1) uses clock, screen {
+  if (receipt.state == "no-op" || focusedConnector.focusedSessionId() != id) return
+  const text = receipt.state == "refused"
+    ? `${choice} was refused, the session keeps ${prior}: ${receipt.detail}`
+    : `${choice} wins over the session's ${prior}${receipt.state == "queued" ? " when this turn settles" : ""}`
+  seatReceipts.mintImmediateReceipt(text, "info", null)
+}
+
+function verdictRank(state: string): int {
+  if (state == "signed-out" || state == "unreachable") return 4
+  if (state == "expired") return 3
+  if (state == "rate-limited") return 2
+  if (state == "expiring") return 1
+  return 0
+}
+
+function scheduleWarning(state: string): string {
+  if (state == "signed-out") return "signed out \u{2014} /logins connects an account, or due fires hold"
+  if (state == "unreachable") return "no local server answering \u{2014} start it (or set MERCURY_LOCAL_BASE_URL), or due fires hold"
+  if (state == "expired") return "sign-in expired \u{2014} re-login now (/logins) or due fires hold"
+  if (state == "rate-limited") return "rate-limited \u{2014} due fires hold until the window ends"
+  return "the sign-in's known expiry lands before the next fire \u{2014} re-login by then or it fires held"
+}
+
+function warnSchedules(sessionId: string, schedules: saturn.SaturnScheduleV1[]): int uses files, shell, secrets, clock, screen {
+  let worst = "ready"
+  const now = clock.now()
+  for (const schedule of schedules) {
+    if (schedule.paused == true) continue
+    const verdict = saturnAccount.preflight(schedule.account, saturn.saturnNextFireMs(schedule.when, now))
+    if (verdictRank(verdict.state) > verdictRank(worst)) worst = verdict.state
+  }
+  if (worst != "ready") {
+    const count = schedules.length
+    const content = `${count} schedule${count == 1 ? "" : "s"} retained \u{2014} ${scheduleWarning(worst)}`
+    daemonConnector.addDisplayRow(sessionId, { kind: "seat_receipt", content, level: "warning", previous: "", applied: "", atMs: now })
+  }
+  return 0
+}
+
+door function checkSchedules(sessionId: string, schedules: saturn.SaturnScheduleV1[]) uses files, shell, secrets, clock, screen {
+  jobs.kept(spawn warnSchedules(sessionId, schedules))
+}
+
+function admitResumedSession(sessionId: string, transcriptPath: string | null, opts: ResumeOptions): HopOutcome uses files, shell, network, clock, random, screen, secrets {
+  const standing = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  const workspaceDir = standing?.workspaceId ?? workspaceOfTranscript(transcriptPath)
+  const title = opts.title ?? standing?.title ?? olderChats.headBriefLabel(sessionId, workspaceDir, 48, false) ?? sessionId.slice(0, 8)
+  const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome(true)
+  if (!ensured.ok) {
+    return { ok: false, title: "", reason: ensured.reason }
+  }
+  const asked = resumeAdmitFields(sessionId, workspaceDir, opts)
+  let reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 60000 })
+  const until = clock.now() + park.RETIREMENT_EXIT_WAIT_MS
+  while (reply.ok && protocol.flag(reply.fields, "liveHop") && parkedStill(sessionId) && clock.now() < until) {
+    clock.sleep(100)
+    if (queries.sessionOwnedByLiveWorker(sessionId) == null) {
+      reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 60000 })
+    }
+  }
+  if (!reply.ok) {
+    return { ok: false, title: "", reason: reply.error == "" ? "the daemon refused the resume" : reply.error }
+  }
+  const liveHop = protocol.flag(reply.fields, "liveHop")
+  if (liveHop) {
+    seatReceipts.mintImmediateReceipt(composeHeldLine(title), "info", null)
+  }
+  const hop = hopIntoBoardSession(sessionId)
+  const note = protocol.text(reply.fields, "note")
+  if (hop.ok && note != "") {
+    daemonConnector.addDisplayRow(sessionId, { kind: "seat_receipt", content: `\u{25b2} ${note}`, level: "warning", previous: "", applied: "", atMs: clock.now() })
+  }
+  if (hop.ok) {
+    armResumeRecap(sessionId, clock.now())
+    if (liveHop) launchAfterHop(sessionId, transcriptPath, opts)
+    const schedules = standing?.schedules ?? []
+    if (schedules.length > 0) checkSchedules(sessionId, schedules)
+  }
+  return hop
+}
+
+door function armResumeRecap(sessionId: string, now: int) uses shell {
+  if (awaySummary.isAwaySummaryEnabled()) {
+    recaps.set(sessionId, { until: now + RECAP_RECORDS_WAIT_MS, shown: false, toolFailures: 0, endedOnError: false, facts: { branch: null, gitDelta: null, certVerdict: null, certAgeMs: null } })
+  }
+}
+
+function recapFactsIn(cwd: string): RecapFacts uses files, shell, clock {
+  const stat = gitDiff.runGit(cwd, ["diff", "--shortstat", "HEAD"])
+  const parsed = stat.status == 0 ? gitDiff.parseShortstat(stat.stdout) : null
+  const gitDelta: awaySummary.GitDelta | null = parsed == null ? null : { files: parsed.filesCount, added: parsed.linesAdded, removed: parsed.linesRemoved }
+  const cert = healthCertSnapshot.readHealthCertSnapshot()
+  const off = cert.state == "off"
+  return { branch: branchHeadSync.readBranchHeadSync(cwd), gitDelta, certVerdict: off ? null : verdictWord(cert.data.verdict), certAgeMs: off ? null : cert.data.ageMs }
+}
+
+function verdictWord(verdict: healthCertCore.CertVerdict | null): string {
+  if (verdict == null) {
+    return "none"
+  }
+  return verdict
+}
+
+function recapMetadata(recap: awaySummary.AwayRecap, facts: RecapFacts): ResumeRecapCard.AwayRecapMetadata {
+  let m: ResumeRecapCard.AwayRecapMetadata = { endedOnError: recap.endedOnError, turns: recap.turns, filesTouched: recap.filesTouched, topTools: recap.topTools }
+  if (recap.toolFailures > 0) {
+    m.toolFailures = recap.toolFailures
+  }
+  const gap = recap.lastActiveGapMs
+  if (gap != null) {
+    m.lastActiveGapMs = gap
+  }
+  const branch = facts.branch
+  if (branch != null) {
+    m.branch = branch
+  }
+  const delta = facts.gitDelta
+  if (delta != null) {
+    m.dirtyCount = delta.files
+    if (delta.added != 0 || delta.removed != 0) {
+      m.dirtyDelta = `+${delta.added}/-${delta.removed}`
+    }
+  }
+  const verdict = facts.certVerdict
+  if (verdict != null) {
+    m.certVerdict = verdict
+    const age = facts.certAgeMs
+    if (age != null) {
+      m.certAgeMs = age
+    }
+  }
+  return m
+}
+
+door function resumeRecapTick(sessionId: string) uses files, shell, clock {
+  const pending = recaps.get(sessionId)
+  if (pending == null) {
+    return
+  }
+  const records = daemonConnector.records(sessionId)
+  const card = daemonConnector.shownRows(sessionId).find(s => s.kind == "display" && s.row.kind == "away_summary")
+  if (pending.shown && (card == null || records.length > card.at)) {
+    recaps.delete(sessionId)
+    return
+  }
+  if (!pending.shown && records.length == 0) {
+    if (clock.now() > pending.until) {
+      recaps.delete(sessionId)
+    }
+    return
+  }
+  const facts = pending.shown ? pending.facts : recapFactsIn(daemonConnector.workspace(sessionId).cwd)
+  const before = pending.shown && card != null ? records.slice(0, card.at) : records
+  const recap = awaySummary.buildAwayRecap(before, null, clock.now(), facts.gitDelta)
+  if (recap == null) {
+    if (!pending.shown) {
+      recaps.delete(sessionId)
+    }
+    return
+  }
+  if (pending.shown && recap.toolFailures == pending.toolFailures && recap.endedOnError == pending.endedOnError) {
+    return
+  }
+  daemonConnector.addDisplayRow(sessionId, { kind: "away_summary", content: recap.line, level: "info", previous: "", applied: "", atMs: clock.now(), recap: recapMetadata(recap, facts) })
+  recaps.set(sessionId, { until: pending.until, shown: true, toolFailures: recap.toolFailures, endedOnError: recap.endedOnError, facts })
+}
+
+function resumedLanding(sessionId: string, transcriptPath: string | null, opts: ResumeOptions): HopOutcome uses files, shell, network, clock, random, screen, secrets {
+  focusedConnector.landingBegan()
+  const outcome = admitResumedSession(sessionId, transcriptPath, opts)
+  focusedConnector.landingEnded()
+  return outcome
+}
+
+function focusResumedSession(sessionId: string, transcriptPath: string | null, opts: ResumeOptions): HopOutcome uses files, shell, network, clock, random, screen, secrets {
+  if (uuid.validateUuid(sessionId) == null) {
+    return { ok: false, title: "", reason: "no live session record owns this id" }
+  }
+  if (heldLiveUnderDaemon(sessionId)) {
+    return liveResume(sessionId, transcriptPath, opts)
+  }
+  return resumedLanding(sessionId, transcriptPath, opts)
+}
+
+type DueResume = { sessionId: string, transcriptPath: string | null, opts: ResumeOptions }
+
+let dueResume: DueResume | null = null
+
+door function resumeIsDue(due: DueResume) {
+  dueResume = due
+}
+
+door function takeDueResume(): DueResume | null {
+  const due = dueResume
+  dueResume = null
+  return due
+}
+
+function openResumedSession(sessionId: string, transcriptPath: string | null, opts: ResumeOptions): HopOutcome uses files, shell, network, clock, random, screen, secrets {
+  if (uuid.validateUuid(sessionId) == null) {
+    return { ok: false, title: "", reason: "no live session record owns this id" }
+  }
+  if (heldLiveUnderDaemon(sessionId)) {
+    return liveResume(sessionId, transcriptPath, opts)
+  }
+  const standing = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  if (standing == null) {
+    return resumedLanding(sessionId, transcriptPath, opts)
+  }
+  focusedConnector.landingBegan()
+  const title = focusedOnRecord(standing)
+  focusedConnector.landingEnded()
+  resumeIsDue({ sessionId, transcriptPath, opts })
+  return { ok: true, title, reason: "" }
+}
+
+function resumeFailedLine(sessionId: string, reason: string): string {
+  return `Failed to resume session ${sessionId}: ${reason}`
+}
+
+function resumeDueLanded(): string uses files, shell, network, clock, random, screen, secrets {
+  const due = takeDueResume()
+  if (due == null || focusedConnector.focusedSessionId() != due.sessionId) {
+    return ""
+  }
+  const outcome = resumedLanding(due.sessionId, due.transcriptPath, due.opts)
+  if (!outcome.ok) {
+    return resumeFailedLine(due.sessionId, outcome.reason)
+  }
+  daemonConnector.announce(due.sessionId)
+  return ""
+}
+
+type Cleared = { ok: bool, cleared: bool, reason: string }
+
+function clearFocusedSession(): Cleared uses files, shell, network, clock, random, screen, secrets {
+  if (!focusedConnector.hasFocusedSession()) {
+    return { ok: true, cleared: false, reason: "" }
+  }
+  const oldSessionId = focusedConnector.focusedSessionId()
+  if (daemonConnector.turnActive(oldSessionId)) {
+    return { ok: false, cleared: false, reason: "this session is mid-turn \u{2014} esc to interrupt it, then /clear" }
+  }
+  const model = daemonConnector.modelFacts(oldSessionId).effective
+  const mode = daemonConnector.permissionMode(oldSessionId)
+  const asked: bornSession.BirthRequest = { workspaceDir: daemonConnector.workspace(oldSessionId).cwd, model: model == "" ? null : model, titleGiven: false, title: null, vacatingSessionId: oldSessionId, permissionMode: mode }
+  const born = bornSession.bornSession(asked)
+  if (!born.ok) {
+    const again = model != "" && born.modelRefused ? bornSession.bornSession({ ...asked, model: null }) : null
+    if (again == null || !again.ok) {
+      return { ok: false, cleared: false, reason: `a fresh session could not start, so this one stands \u{2014} ${born.reason}` }
+    }
+  }
+  const unparked = parkSessionById(oldSessionId)
+  const marked = clearedSessions.markSessionClearedRidingOut(oldSessionId, clock.now())
+  if (unparked != null) {
+    debugLog.logForDebugging(`[clear] session ${oldSessionId} is still running after its park was asked: ${unparked}`, "warn")
+    seatReceipts.mintImmediateReceipt("the cleared session is still running \u{2014} park it from the Session Manager", "warning", null)
+  }
+  if (!marked.ok) {
+    debugLog.logForDebugging(`[clear] the cleared mark of session ${oldSessionId} was not saved (${marked.kind}): ${marked.error}`, "warn")
+    seatReceipts.mintImmediateReceipt("the cleared mark could not be saved, so this session may show in the list again", "warning", null)
+  }
+  return { ok: true, cleared: true, reason: "" }
+}
+
+function parkSessionById(sessionId: string): string | null uses files, shell, network, clock {
+  if (concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null) == null) {
+    return null
+  }
+  let ask = controlSocket.request("sessionControl")
+  ask.set("action", { kind: "string", string: "park" })
+  ask.set("sessionId", { kind: "string", string: sessionId })
+  ask.set("by", { kind: "string", string: `operator:${shell.self()}` })
+  const reply = controlSocket.daemonControlRpc(ask, { timeoutMs: 15000 })
+  if (reply.ok && protocol.text(reply.fields, "outcome") != "refused") {
+    return null
+  }
+  const refusal = reply.ok ? protocol.text(reply.fields, "detail") == "" ? "refused" : protocol.text(reply.fields, "detail") : reply.error
+  const standing = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  return standing != null && standing.parkedAt == null && workerIdentity.workerPidAlive(standing) ? refusal : null
+}

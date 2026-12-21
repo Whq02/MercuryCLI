@@ -1,0 +1,129 @@
+type ParaphraseStatusResult = { canDrive: bool, pageReachable: bool | null, summary: string }
+
+type ParaphraseEngineOptions = { url: string | null, maxWords: int | null, loadTimeoutMs: int | null, rewriteTimeoutMs: int | null }
+
+type ParaphraseLetter = { kind: string, text: string, url: string, maxWords: int, loadTimeoutMs: int, rewriteTimeoutMs: int }
+
+type ParaphraseAnswer = { ok: bool, text: string, sentence: string, halted: bool }
+
+const PARAPHRASE_LETTER = "paraphrase"
+const SCRIBBR_URL = "https://www.scribbr.co.uk/paraphrasing-tool/"
+const DEFAULT_LOAD_TIMEOUT_MS = 30000
+const DEFAULT_REWRITE_TIMEOUT_MS = 45000
+const DEFAULT_STATUS_TIMEOUT_MS = 5000
+
+function browserUnavailable(): string | null uses files, shell {
+  const unavailable = browserResolver.resolveBrowser().unavailable
+  if (unavailable == null) {
+    return null
+  }
+  return unavailable.note.includes("MERCURY_BROWSER_PATH") ? paraphraseErrors.BROKEN_PIN_SENTENCE : paraphraseErrors.NO_BROWSER_SENTENCE
+}
+
+function checkParaphraseStatus(options: ParaphraseEngineOptions, offline: bool): ParaphraseStatusResult uses files, shell, network {
+  const unavailable = browserUnavailable()
+  if (unavailable != null) {
+    return { canDrive: false, pageReachable: null, summary: unavailable }
+  }
+  if (offline) {
+    return { canDrive: true, pageReachable: null, summary: "Browser automation is ready for /paraphrase; page reachability was not checked." }
+  }
+  const url = options.url ?? SCRIBBR_URL
+  const timeoutMs = min(options.loadTimeoutMs ?? DEFAULT_STATUS_TIMEOUT_MS, DEFAULT_STATUS_TIMEOUT_MS)
+  try {
+    let response = network.request({ method: "HEAD", url, timeoutMs })
+    if (response.status == 405) {
+      response = network.request({ method: "GET", url, timeoutMs })
+    }
+    if (response.status == 403 || response.status == 429 || response.status >= 500) {
+      return { canDrive: true, pageReachable: false, summary: paraphraseErrors.REFUSED_SENTENCE }
+    }
+    if (response.status == 404 || response.status == 410) {
+      return { canDrive: true, pageReachable: false, summary: paraphraseErrors.CHANGED_SHAPE_SENTENCE }
+    }
+    return { canDrive: true, pageReachable: true, summary: "Browser automation is ready and scribbr.co.uk is reachable for /paraphrase." }
+  } catch {
+    return { canDrive: true, pageReachable: false, summary: paraphraseErrors.NO_CONNECTION_SENTENCE }
+  }
+}
+
+function runScribbrParaphrase(text: string, options: ParaphraseEngineOptions, seat: string): ParaphraseAnswer uses files, network, shell, clock, random, secrets {
+  if (text.trim() == "") {
+    return { ok: true, text, sentence: "", halted: false }
+  }
+  const unavailable = browserUnavailable()
+  if (unavailable != null) {
+    return { ok: false, text: "", sentence: unavailable, halted: false }
+  }
+  const owner = ownerKey.makeOwnerKey({ workspace: "paraphrase", sessionId: seat == "" ? ownerKey.MAIN_LANE : seat, lane: "paraphrase" })
+  const letter: ParaphraseLetter = {
+    kind: PARAPHRASE_LETTER,
+    text,
+    url: options.url ?? SCRIBBR_URL,
+    maxWords: options.maxWords ?? paraphraseSplit.DEFAULT_MAX_WORDS,
+    loadTimeoutMs: options.loadTimeoutMs ?? DEFAULT_LOAD_TIMEOUT_MS,
+    rewriteTimeoutMs: options.rewriteTimeoutMs ?? DEFAULT_REWRITE_TIMEOUT_MS,
+  }
+  const reply = browserActor.ask(owner, "paraphrase", json.stringify(letter), seat) catch (e: rpcMail.Fell) {
+    const reason = `${e.what} at ${e.at}`
+    return { ok: false, text: "", sentence: reason, halted: false }
+  }
+  browserActor.disposeOwner(owner)
+  return json.parse<ParaphraseAnswer>(reply) catch {
+    return { ok: false, text: "", sentence: paraphraseErrors.SESSION_REFUSED_SENTENCE, halted: false }
+  }
+}
+
+function isParaphraseLetter(body: string): bool {
+  const head = json.parse(body) catch {
+    return false
+  }
+  return head != null && head.kind == "map" && cdp.text(head, "kind") == PARAPHRASE_LETTER
+}
+
+function answered(answer: ParaphraseAnswer): string {
+  return json.stringify(answer)
+}
+
+function rewriteParts(mut w: sessionShapes.World, t: int, letter: ParaphraseLetter): paraphraseWidget.ParaphraseReply uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const loaded = paraphraseWidget.loadScribbrWidget(w, t, letter.url, letter.loadTimeoutMs)
+  if (!loaded.ok) {
+    return loaded
+  }
+  let rewritten: Map<string, string> = new Map()
+  let joined = ""
+  for (const part of paraphraseSplit.splitForScribbr(letter.text, letter.maxWords)) {
+    let rewrite = rewritten.get(part.text)
+    if (rewrite == null) {
+      const reply = paraphraseWidget.paraphraseChunk(w, t, part.text, letter.rewriteTimeoutMs)
+      if (!reply.ok) {
+        return reply
+      }
+      rewrite = reply.text
+      rewritten.set(part.text, reply.text)
+    }
+    joined += rewrite + part.gap
+  }
+  return { ok: true, text: joined, sentence: "" }
+}
+
+function serveParaphrase(mut w: sessionShapes.World, body: string): string uses files, network, shell, clock, random, secrets {
+  const letter = json.parse<ParaphraseLetter>(body) catch {
+    return answered({ ok: false, text: "", sentence: paraphraseErrors.SESSION_REFUSED_SENTENCE, halted: false })
+  }
+  owners.beginBrowserActivity(w)
+  let answer: ParaphraseAnswer = { ok: false, text: "", sentence: paraphraseErrors.SESSION_REFUSED_SENTENCE, halted: false }
+  try {
+    const ensured = sessionLaunch.ensureBrowserSession(w, { origin: null, headless: true, tab: sessionShapes.MAIN_TAB, births: false, downloads: null })
+    if (ensured.tab >= 0) {
+      const reply = rewriteParts(w, ensured.tab, letter)
+      answer = { ok: reply.ok, text: reply.text, sentence: reply.sentence, halted: false }
+    }
+  } catch (e: cdp.Halted) {
+    answer = { ok: false, text: "", sentence: "", halted: true }
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    answer = { ok: false, text: "", sentence: e.message, halted: false }
+  }
+  owners.endBrowserActivity(w)
+  return answered(answer)
+}

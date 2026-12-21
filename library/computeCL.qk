@@ -1,0 +1,154 @@
+type API = { platforms: int, devices: int, context: int, program: int, build: int, queue: int, buffer: int, kernel: int, argument: int, write: int, read: int, enqueue: int, finish: int, freeContext: int, freeQueue: int, freeBuffer: int, freeProgram: int, freeKernel: int }
+type Pipeline = { api: API, context: int, queue: int, program: int, buffers: int[], kernels: int[], state: int, control: int, sizes: int }
+
+door function symbols(): API uses files, shell fails system.Missing {
+  const cl = system.open(files.system() == "windows" ? "OpenCL.dll" : "libOpenCL.so.1")
+  return {
+    platforms: system.find(cl, "clGetPlatformIDs"), devices: system.find(cl, "clGetDeviceIDs"),
+    context: system.find(cl, "clCreateContext"), program: system.find(cl, "clCreateProgramWithSource"),
+    build: system.find(cl, "clBuildProgram"), queue: system.find(cl, "clCreateCommandQueue"),
+    buffer: system.find(cl, "clCreateBuffer"), kernel: system.find(cl, "clCreateKernel"),
+    argument: system.find(cl, "clSetKernelArg"), write: system.find(cl, "clEnqueueWriteBuffer"),
+    read: system.find(cl, "clEnqueueReadBuffer"), enqueue: system.find(cl, "clEnqueueNDRangeKernel"),
+    finish: system.find(cl, "clFinish"), freeContext: system.find(cl, "clReleaseContext"),
+    freeQueue: system.find(cl, "clReleaseCommandQueue"), freeBuffer: system.find(cl, "clReleaseMemObject"),
+    freeProgram: system.find(cl, "clReleaseProgram"), freeKernel: system.find(cl, "clReleaseKernel")
+  }
+}
+
+door function ids(api: API, platform: int): int[] uses shell {
+  const n = system.memory(4)
+  const rc = platform == 0 ? system.call(api.platforms, "ppp>i", [0, 0, n]) : system.call(api.devices, "ppppp>i", [platform, 4, 0, 0, n])
+  const count = system.word(n, 4)
+  system.release(n)
+  if (rc != 0 || count == 0) { return [] }
+  const data = system.memory(8 * count)
+  const read = platform == 0 ? system.call(api.platforms, "ppp>i", [count, data, 0]) : system.call(api.devices, "ppppp>i", [platform, 4, count, data, 0])
+  let result: int[] = []
+  if (read == 0) {
+    for (let i = 0; i < count; i += 1) { result.push(system.word(data + 8 * i, 8)) }
+  }
+  system.release(data)
+  return result
+}
+
+door function destroy(p: Pipeline) uses shell {
+  for (const k of p.kernels) { system.call(p.api.freeKernel, "p>i", [k]) }
+  for (const b of p.buffers) { system.call(p.api.freeBuffer, "p>i", [b]) }
+  if (p.program != 0) { system.call(p.api.freeProgram, "p>i", [p.program]) }
+  if (p.queue != 0) { system.call(p.api.freeQueue, "p>i", [p.queue]) }
+  if (p.context != 0) { system.call(p.api.freeContext, "p>i", [p.context]) }
+  system.release(p.state)
+  system.release(p.control)
+  system.release(p.sizes)
+}
+
+door function transfer(p: Pipeline, b: int, offset: int, size: int, ptr: int): bool uses shell {
+  return system.call(p.api.write, "ppppppppp>i", [p.queue, p.buffers[b], 1, offset, size, ptr, 0, 0, 0]) == 0
+}
+
+door function read(p: Pipeline, offset: int, length: int): bool uses shell {
+  return system.call(p.api.read, "ppppppppp>i", [p.queue, p.buffers[1], 1, offset, length, p.state + offset, 0, 0, 0]) == 0
+}
+
+door function create(input: Pipeline, plan: computePlan.Plan, device: int, source: string, ptr: int): Pipeline | null uses shell {
+  let p = input
+  const api = p.api
+  system.setWord(ptr, 8, device)
+  p.context = system.call(api.context, "pppppp>p", [0, 1, ptr, 0, 0, 0])
+  if (p.context == 0) {
+    destroy(p)
+    return null
+  }
+  p.queue = system.call(api.queue, "pppp>p", [p.context, device, 0, 0])
+  if (p.queue == 0) {
+    destroy(p)
+    return null
+  }
+  const text = system.memory(source.length + 1)
+  system.write(text, source + "\x00")
+  system.setWord(ptr + 8, 8, text)
+  p.program = system.call(api.program, "ppppp>p", [p.context, 1, ptr + 8, 0, 0])
+  system.release(text)
+  if (p.program == 0 || system.call(api.build, "pppppp>i", [p.program, 1, ptr, 0, 0, 0]) != 0) {
+    destroy(p)
+    return null
+  }
+  for (const bytes of [plan.bytes, plan.capacity, 256 * plan.calls.length, 16]) {
+    const b = system.call(api.buffer, "ppppp>p", [p.context, p.buffers.length == 1 ? 1 : 4, bytes, 0, 0])
+    if (b == 0) {
+    destroy(p)
+    return null
+  }
+    p.buffers.push(b)
+  }
+  let at = 0
+  for (const w of plan.constants) {
+    if (!transfer(p, 0, at, w.bytes, w.ptr)) {
+    destroy(p)
+    return null
+  }
+    at += (w.bytes + 15) / 16 * 16
+  }
+  for (let i = 0; i < plan.calls.length; i += 1) {
+    const call = plan.calls[i]
+    const name = system.memory(call.name.length + 1)
+    system.write(name, call.name + "\x00")
+    const k = system.call(api.kernel, "ppp>p", [p.program, name, 0])
+    system.release(name)
+    if (k == 0) {
+    destroy(p)
+    return null
+  }
+    p.kernels.push(k)
+    for (let j = 0; j < call.arguments.length; j += 1) { system.setWord(ptr + j * 4, 4, call.arguments[j]) }
+    if (call.arguments.length > 0 && !transfer(p, 2, i * 256, 4 * call.arguments.length, ptr)) {
+    destroy(p)
+    return null
+  }
+    for (let b = 0; b < 4; b += 1) {
+      system.setWord(ptr, 8, p.buffers[b])
+      if (system.call(api.argument, "pppp>i", [k, b, 8, ptr]) != 0) {
+    destroy(p)
+    return null
+  }
+    }
+    system.setWord(ptr, 4, i * 64)
+    if (system.call(api.argument, "pppp>i", [k, 4, 4, ptr]) != 0) {
+    destroy(p)
+    return null
+  }
+    system.setWord(p.sizes + i * 16, 8, call.count)
+    system.setWord(p.sizes + i * 16 + 8, 8, call.width)
+  }
+  return p
+}
+
+door function compile(source: string, plan: computePlan.Plan): Pipeline | null uses files, shell {
+  const api = symbols() catch (e: system.Missing) { return null }
+  for (const platform of ids(api, 0)) {
+    for (const device of ids(api, platform)) {
+      const p: Pipeline = { api, context: 0, program: 0, queue: 0, buffers: [], kernels: [], state: system.memory(plan.capacity), control: system.memory(16), sizes: system.memory(plan.calls.length * 16) }
+      const ptr = system.memory(256)
+      const ok = create(p, plan, device, source, ptr)
+      system.release(ptr)
+      if (ok != null) { return ok }
+    }
+  }
+  return null
+}
+
+door function submit(p: Pipeline, writes: computePlan.Span[], reads: computePlan.Span[], repeats: int): bool uses shell {
+  if (!transfer(p, 3, 0, 16, p.control)) { return false }
+  for (const span of writes) {
+    if (!transfer(p, 1, span.offset, span.length, p.state + span.offset)) { return false }
+  }
+  for (let step = 0; step < repeats; step += 1) {
+    for (let i = 0; i < p.kernels.length; i += 1) {
+      const dims = p.sizes + i * 16
+      if (system.call(p.api.enqueue, "ppppppppp>i", [p.queue, p.kernels[i], 1, 0, dims, dims + 8, 0, 0, 0]) != 0) { return false }
+    }
+  }
+  for (const span of reads) { if (!read(p, span.offset, span.length)) { return false } }
+  return system.call(p.api.finish, "p>i", [p.queue]) == 0
+}

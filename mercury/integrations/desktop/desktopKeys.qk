@@ -1,0 +1,79 @@
+type ParsedKey = { key: string, shifted: bool }
+
+failure NoSuchKey { note: string }
+
+const NAMED_KEYS = ["enter", "tab", "escape", "backspace", "delete", "space", "up", "down", "left", "right", "home", "end", "pageup", "pagedown", "shift", "control", "alt", "super"]
+const SHIFTED_FROM = "1234567890-=[]\\;',./`"
+const SHIFTED_TO = "!@#$%^&*()_+{}|:\"<>?~"
+
+function parseButton(name: string): desktopDriver.DesktopButton fails NoSuchKey {
+  if (name == "left" || name == "right" || name == "middle") {
+    return name
+  }
+  fail NoSuchKey { note: `no such button: ${name}` }
+}
+
+function parseModifier(name: string): desktopDriver.DesktopModifier fails NoSuchKey {
+  if (name == "shift" || name == "control" || name == "alt" || name == "super") {
+    return name
+  }
+  fail NoSuchKey { note: `no such modifier: ${name}` }
+}
+
+function parseKey(name: string): ParsedKey fails NoSuchKey {
+  if (name == " ") {
+    return { key: "space", shifted: false }
+  }
+  if (NAMED_KEYS.includes(name)) {
+    return { key: name, shifted: false }
+  }
+  if (name.startsWith("f")) {
+    const number = parseInt(name.slice(1))
+    if (number != null && number >= 1 && number <= 12) {
+      return { key: `f${number}`, shifted: false }
+    }
+  }
+  if (name.length == 1) {
+    const code = name.charCodeAt(0)
+    if (code > 0x20 && code < 0x7f) {
+      if (code >= 0x41 && code <= 0x5a) {
+        return { key: name.toLowerCase(), shifted: true }
+      }
+      return { key: name, shifted: false }
+    }
+  }
+  fail NoSuchKey { note: `no such key: ${name}` }
+}
+
+function modifierOf(key: string): desktopDriver.DesktopModifier | null {
+  if (key == "shift" || key == "control" || key == "alt" || key == "super") {
+    return key
+  }
+  return null
+}
+
+function functionNumber(key: string): int | null {
+  if (key.length < 2 || !key.startsWith("f")) {
+    return null
+  }
+  return parseInt(key.slice(1))
+}
+
+function shiftedAnsi(c: string): string {
+  const code = c.charCodeAt(0)
+  if (code >= 0x61 && code <= 0x7a) {
+    return c.toUpperCase()
+  }
+  const at = SHIFTED_FROM.indexOf(c)
+  return at < 0 ? c : SHIFTED_TO.charAt(at)
+}
+
+function character(key: string, shifted: bool): string | null {
+  if (key == "space") {
+    return " "
+  }
+  if (key.length != 1) {
+    return null
+  }
+  return shifted ? shiftedAnsi(key) : key
+}

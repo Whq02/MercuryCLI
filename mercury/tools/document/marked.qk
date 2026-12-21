@@ -1,0 +1,566 @@
+type Token = { kind: string, raw: string, text: string, depth: int, inner: string, items: string[], ordered: bool, header: string[], rows: string[][], href: string }
+
+const SPACE = regex.compile("^(?: *(?:\\n|$))+", "")
+const INDENTED = regex.compile("^(?: {4}[^\\n]+(?:\\n(?: *(?:\\n|$))*)?)+", "")
+const FENCE = regex.compile("^ {0,3}(`{3,}|~{3,})([^\\n]*)(?:\\n|$)", "")
+const HEADING = regex.compile("^ {0,3}(#{1,6})(?=\\s|$)(.*)(?:\\n+|$)", "")
+const HR = regex.compile("^ {0,3}((?:-[\\t ]*){3,}|(?:_[ \\t]*){3,}|(?:\\*[ \\t]*){3,})(?:\\n+|$)", "")
+const QUOTE_LINE = regex.compile("^ {0,3}> ?", "")
+const BULLET = regex.compile("^( {0,3})([*+-]|\\d{1,9}[.)])([ \\t]+|(?=\\n|$))", "")
+const HTML_START = regex.compile("^ {0,3}(?:<!--|<\\/?[A-Za-z][A-Za-z0-9-]*(?:\\s|\\/?>|$)|<![A-Z]|<\\?)", "")
+const TABLE_DELIM = regex.compile("^ {0,3}\\|?\\s*:?-+:?\\s*(?:\\|\\s*:?-+:?\\s*)*\\|?\\s*$", "")
+const SETEXT = regex.compile("^ {0,3}(=+|-+) *$", "")
+const DEF = regex.compile("^ {0,3}\\[(?!\\^)[^\\]\\n]+\\]: *(?:\\n *)?(\\S+)[^\\n]*(?:\\n+|$)", "")
+const CLOSING_HASHES = regex.compile(" +#+ *$|^#+ *$", "")
+const AUTOLINK = regex.compile("^<([a-zA-Z][a-zA-Z0-9+.-]{1,31}:[^\\s<>]*|[^\\s<>@]+@[^\\s<>]+)>", "")
+const HARD_BREAK = regex.compile("^ {2,}\\n", "")
+const PUNCT = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+const URL = regex.compile("^https?:\\/\\/[^\\s<]*[^\\s<?!.,:*_~)]", "i")
+const TAG = regex.compile("^(?:<!--[\\s\\S]*?-->|<\\/?[A-Za-z][A-Za-z0-9-]*(?:\\s[^<>]*)?\\/?>)", "")
+
+function token(kind: string, raw: string): Token {
+  return { kind, raw, text: "", depth: 0, inner: "", items: [], ordered: false, header: [], rows: [], href: "" }
+}
+
+function group(m: regex.Match, text: string, k: int): string {
+  return m.groups[2 * k] < 0 ? "" : text.slice(m.groups[2 * k], m.groups[2 * k + 1])
+}
+
+function lineAt(src: string, at: int): string {
+  const end = src.indexOf("\n", at)
+  return end < 0 ? src.slice(at) : src.slice(at, end)
+}
+
+function blank(line: string): bool {
+  return line.trim() == ""
+}
+
+function interrupts(line: string): bool {
+  if (regex.test(HEADING, line) || regex.test(HR, line) || regex.test(QUOTE_LINE, line) || regex.test(FENCE, line) || regex.test(HTML_START, line)) {
+    return true
+  }
+  const m = regex.find(BULLET, line, 0)
+  if (m == null) {
+    return false
+  }
+  const marker = group(m, line, 2)
+  const rest = line.slice(m.groups[1]).trim()
+  return rest != "" && (marker.length == 1 || marker.startsWith("1"))
+}
+
+function splitCells(row: string): string[] {
+  let text = row.trim()
+  if (text.startsWith("|")) {
+    text = text.slice(1)
+  }
+  if (text.endsWith("|") && !text.endsWith("\\|")) {
+    text = text.slice(0, text.length - 1)
+  }
+  let cells: string[] = []
+  let cell = ""
+  let i = 0
+  while (i < text.length) {
+    const c = text[i]
+    if (c == "\\" && i + 1 < text.length && text[i + 1] == "|") {
+      cell += "|"
+      i += 2
+      continue
+    }
+    if (c == "|") {
+      cells.push(cell.trim())
+      cell = ""
+    } else {
+      cell += c
+    }
+    i += 1
+  }
+  cells.push(cell.trim())
+  return cells
+}
+
+function lex(markdown: string): Token[] {
+  const src = markdown.split("\r\n").join("\n").split("\r").join("\n")
+  return blockTokens(src)
+}
+
+function blockTokens(src: string): Token[] {
+  let tokens: Token[] = []
+  let at = 0
+  while (at < src.length) {
+    const rest = src.slice(at)
+    const space = regex.find(SPACE, rest, 0)
+    if (space != null && space.groups[1] > 0) {
+      at += space.groups[1]
+      tokens.push(token("space", rest.slice(0, space.groups[1])))
+      continue
+    }
+    const indented = regex.find(INDENTED, rest, 0)
+    if (indented != null) {
+      const raw = rest.slice(0, indented.groups[1])
+      const last = tokens.length > 0 ? tokens[tokens.length - 1] : null
+      if (last != null && last.kind == "paragraph") {
+        tokens[tokens.length - 1].raw += `\n${raw.trimEnd()}`
+        tokens[tokens.length - 1].text += `\n${raw.trimEnd()}`
+        at += raw.length
+        continue
+      }
+      let lines: string[] = []
+      for (const line of raw.trimEnd().split("\n")) {
+        lines.push(line.startsWith("    ") ? line.slice(4) : line.trimStart())
+      }
+      let t = token("code", raw)
+      t.text = lines.join("\n")
+      tokens.push(t)
+      at += raw.length
+      continue
+    }
+    const fence = regex.find(FENCE, rest, 0)
+    if (fence != null) {
+      const mark = group(fence, rest, 1)
+      let end = fence.groups[1]
+      let body: string[] = []
+      let closed = false
+      while (end < rest.length) {
+        const line = lineAt(rest, end)
+        const next = end + line.length + 1
+        const trimmed = line.trim()
+        if (trimmed.startsWith(mark) && trimmed.split(mark[0]).join("") == "" && line.length - line.trimStart().length < 4) {
+          end = math.min(next, rest.length)
+          closed = true
+          break
+        }
+        body.push(line)
+        end = math.min(next, rest.length)
+      }
+      let t = token("code", rest.slice(0, end))
+      t.text = body.join("\n")
+      if (!closed && t.text.endsWith("\n")) {
+        t.text = t.text.slice(0, t.text.length - 1)
+      }
+      tokens.push(t)
+      at += end
+      continue
+    }
+    const heading = regex.find(HEADING, rest, 0)
+    if (heading != null) {
+      let text = group(heading, rest, 2).trim()
+      const closing = regex.find(CLOSING_HASHES, text, 0)
+      if (closing != null) {
+        text = text.slice(0, closing.groups[0]).trim()
+      }
+      let t = token("heading", rest.slice(0, heading.groups[1]))
+      t.depth = group(heading, rest, 1).length
+      t.text = text
+      tokens.push(t)
+      at += heading.groups[1]
+      continue
+    }
+    const hr = regex.find(HR, rest, 0)
+    if (hr != null) {
+      tokens.push(token("hr", rest.slice(0, hr.groups[1])))
+      at += hr.groups[1]
+      continue
+    }
+    if (regex.test(QUOTE_LINE, rest)) {
+      let end = 0
+      let inner: string[] = []
+      while (end < rest.length) {
+        const line = lineAt(rest, end)
+        const q = regex.find(QUOTE_LINE, line, 0)
+        if (q != null) {
+          inner.push(line.slice(q.groups[1]))
+        } else if (!blank(line) && inner.length > 0 && !blank(inner[inner.length - 1]) && !interrupts(line)) {
+          inner.push(line)
+        } else {
+          break
+        }
+        end = math.min(end + line.length + 1, rest.length)
+      }
+      let t = token("blockquote", rest.slice(0, end))
+      t.inner = inner.join("\n")
+      t.text = t.inner
+      tokens.push(t)
+      at += end
+      continue
+    }
+    const bullet = regex.find(BULLET, rest, 0)
+    if (bullet != null) {
+      const list = listToken(rest)
+      tokens.push(list)
+      at += list.raw.length
+      continue
+    }
+    if (regex.test(HTML_START, rest)) {
+      let end = 0
+      const comment = rest.trimStart().startsWith("<!--")
+      while (end < rest.length) {
+        const line = lineAt(rest, end)
+        if (end > 0 && blank(line) && !comment) {
+          break
+        }
+        end = math.min(end + line.length + 1, rest.length)
+        if (comment && line.includes("-->")) {
+          break
+        }
+      }
+      while (end < rest.length && blank(lineAt(rest, end)) && lineAt(rest, end) == "") {
+        end += 1
+      }
+      let t = token("html", rest.slice(0, end))
+      t.text = t.raw
+      tokens.push(t)
+      at += end
+      continue
+    }
+    const def = regex.find(DEF, rest, 0)
+    if (def != null) {
+      let t = token("def", rest.slice(0, def.groups[1]))
+      t.href = group(def, rest, 1)
+      tokens.push(t)
+      at += def.groups[1]
+      continue
+    }
+    const first = lineAt(rest, 0)
+    const secondAt = first.length + 1
+    if (secondAt < rest.length && first.includes("|")) {
+      const second = lineAt(rest, secondAt)
+      if (regex.test(TABLE_DELIM, second)) {
+        const header = splitCells(first)
+        if (splitCells(second).length == header.length) {
+          let end = math.min(secondAt + second.length + 1, rest.length)
+          let rows: string[][] = []
+          while (end < rest.length) {
+            const line = lineAt(rest, end)
+            if (blank(line) || interrupts(line)) {
+              break
+            }
+            let cells = splitCells(line)
+            while (cells.length < header.length) {
+              cells.push("")
+            }
+            rows.push(cells.slice(0, header.length))
+            end = math.min(end + line.length + 1, rest.length)
+          }
+          let t = token("table", rest.slice(0, end))
+          t.header = header
+          t.rows = rows
+          tokens.push(t)
+          at += end
+          continue
+        }
+      }
+    }
+    let end = 0
+    let lines: string[] = []
+    let setext = 0
+    while (end < rest.length) {
+      const line = lineAt(rest, end)
+      if (blank(line) || (lines.length > 0 && interrupts(line))) {
+        break
+      }
+      if (lines.length > 0) {
+        const under = regex.find(SETEXT, line, 0)
+        if (under != null) {
+          setext = group(under, line, 1).startsWith("=") ? 1 : 2
+          end = math.min(end + line.length + 1, rest.length)
+          break
+        }
+      }
+      lines.push(line)
+      end = math.min(end + line.length + 1, rest.length)
+    }
+    if (end == 0) {
+      end = math.min(first.length + 1, rest.length)
+      lines = [first]
+    }
+    let t = token(setext > 0 ? "heading" : "paragraph", rest.slice(0, end))
+    t.depth = setext
+    let body: string[] = []
+    for (const line of lines) {
+      body.push(line.trimStart())
+    }
+    t.text = setext > 0 ? body.join("\n").trim() : body.join("\n").trimEnd()
+    tokens.push(t)
+    at += end
+  }
+  return tokens
+}
+
+function listToken(src: string): Token {
+  const first = regex.find(BULLET, src, 0)
+  let ordered = false
+  let markerKind = ""
+  if (first != null) {
+    const marker = group(first, src, 2)
+    ordered = marker.length > 1
+    markerKind = ordered ? marker.slice(marker.length - 1) : marker
+  }
+  let items: string[] = []
+  let end = 0
+  let current: string[] = []
+  let indent = 0
+  let sawBlank = false
+  while (end < src.length) {
+    const line = lineAt(src, end)
+    const m = regex.find(BULLET, line, 0)
+    if (m != null) {
+      const marker = group(m, line, 2)
+      const kind = marker.length > 1 ? marker.slice(marker.length - 1) : marker
+      if ((marker.length > 1) != ordered || kind != markerKind) {
+        break
+      }
+      if (current.length > 0) {
+        items.push(current.join("\n").trimEnd())
+      }
+      indent = m.groups[1]
+      current = [line.slice(indent)]
+      sawBlank = false
+    } else if (blank(line)) {
+      current.push("")
+      sawBlank = true
+    } else if (line.length - line.trimStart().length >= indent && indent > 0) {
+      current.push(line.slice(indent))
+      sawBlank = false
+    } else if (!sawBlank && !interrupts(line)) {
+      current.push(line.trimStart())
+    } else {
+      break
+    }
+    end = math.min(end + line.length + 1, src.length)
+  }
+  if (current.length > 0) {
+    items.push(current.join("\n").trimEnd())
+  }
+  let raw = src.slice(0, end)
+  while (raw.endsWith("\n\n")) {
+    raw = raw.slice(0, raw.length - 1)
+  }
+  let t = token("list", raw)
+  t.ordered = ordered
+  t.items = items
+  return t
+}
+
+function closingAt(src: string, from: int, mark: string): int {
+  let i = from
+  while (i < src.length) {
+    if (src[i] == "\\") {
+      i += 2
+      continue
+    }
+    if (src[i] == "`") {
+      let run = 0
+      while (i + run < src.length && src[i + run] == "`") {
+        run += 1
+      }
+      const close = src.indexOf(repeat("`", run).join(""), i + run)
+      i = close < 0 ? i + run : close + run
+      continue
+    }
+    if (src.startsWith(mark, i) && i > from && src[i - 1] != " " && src[i - 1] != "\n" && !(mark.length == 1 && src.startsWith(mark + mark, i) && !src.startsWith(mark + mark + mark, i) && i + 2 < src.length)) {
+      if (mark[0] == "_" && i + mark.length < src.length && wordChar(src.charCodeAt(i + mark.length))) {
+        i += 1
+        continue
+      }
+      return i
+    }
+    i += 1
+  }
+  return -1
+}
+
+function wordChar(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c >= 128
+}
+
+function bracketEnd(src: string, from: int): int {
+  let depth = 0
+  let i = from
+  while (i < src.length) {
+    const c = src[i]
+    if (c == "\\") {
+      i += 2
+      continue
+    }
+    if (c == "[") {
+      depth += 1
+    } else if (c == "]") {
+      depth -= 1
+      if (depth == 0) {
+        return i
+      }
+    }
+    i += 1
+  }
+  return -1
+}
+
+function destinationEnd(src: string, open: int): int {
+  let depth = 0
+  let i = open
+  while (i < src.length) {
+    const c = src[i]
+    if (c == "\\") {
+      i += 2
+      continue
+    }
+    if (c == "(") {
+      depth += 1
+    } else if (c == ")") {
+      depth -= 1
+      if (depth == 0) {
+        return i
+      }
+    } else if (c == "\n" && depth > 0 && i + 1 < src.length && src[i + 1] == "\n") {
+      return -1
+    }
+    i += 1
+  }
+  return -1
+}
+
+function hrefOf(inside: string): string {
+  let text = inside.trim()
+  if (text.startsWith("<")) {
+    const close = text.indexOf(">")
+    return close < 0 ? text : text.slice(1, close)
+  }
+  let end = 0
+  while (end < text.length && text[end] != " " && text[end] != "\t" && text[end] != "\n") {
+    end += 1
+  }
+  return text.slice(0, end)
+}
+
+function lexInline(src: string): Token[] {
+  let tokens: Token[] = []
+  let text = ""
+  let i = 0
+  while (i < src.length) {
+    const c = src[i]
+    let made: Token | null = null
+    let used = 0
+    if (c == "\\" && i + 1 < src.length && PUNCT.includes(src[i + 1])) {
+      made = token("escape", src.slice(i, i + 2))
+      made.text = src[i + 1]
+      used = 2
+    } else if (c == "\\" && i + 1 < src.length && src[i + 1] == "\n") {
+      made = token("br", "\\\n")
+      used = 2
+    } else if (c == "`") {
+      let run = 0
+      while (i + run < src.length && src[i + run] == "`") {
+        run += 1
+      }
+      const close = src.indexOf(repeat("`", run).join(""), i + run)
+      if (close >= 0 && (close + run >= src.length || src[close + run] != "`")) {
+        made = token("codespan", src.slice(i, close + run))
+        let body = src.slice(i + run, close).split("\n").join(" ")
+        if (body.startsWith(" ") && body.endsWith(" ") && body.trim() != "") {
+          body = body.slice(1, body.length - 1)
+        }
+        made.text = body
+        used = close + run - i
+      }
+    } else if (c == " " && src.startsWith("  \n", i) || (c == " " && regex.test(HARD_BREAK, src.slice(i)))) {
+      const nl = src.indexOf("\n", i)
+      made = token("br", src.slice(i, nl + 1))
+      used = nl + 1 - i
+    } else if (c == "!" && i + 1 < src.length && src[i + 1] == "[") {
+      const close = bracketEnd(src, i + 1)
+      if (close > 0 && close + 1 < src.length && src[close + 1] == "(") {
+        const end = destinationEnd(src, close + 1)
+        if (end > 0) {
+          made = token("image", src.slice(i, end + 1))
+          made.text = src.slice(i + 2, close)
+          made.href = hrefOf(src.slice(close + 2, end))
+          used = end + 1 - i
+        }
+      }
+    } else if (c == "[") {
+      const close = bracketEnd(src, i)
+      if (close > 0 && close + 1 < src.length && src[close + 1] == "(") {
+        const end = destinationEnd(src, close + 1)
+        if (end > 0) {
+          made = token("link", src.slice(i, end + 1))
+          made.inner = src.slice(i + 1, close)
+          made.text = made.inner
+          made.href = hrefOf(src.slice(close + 2, end))
+          used = end + 1 - i
+        }
+      }
+    } else if (c == "<") {
+      const auto = regex.find(AUTOLINK, src.slice(i), 0)
+      if (auto != null) {
+        made = token("link", src.slice(i, i + auto.groups[1]))
+        const target = group(auto, src.slice(i), 1)
+        made.inner = target
+        made.text = target
+        made.href = target.includes(":") ? target : `mailto:${target}`
+        used = auto.groups[1]
+      } else {
+        const tag = regex.find(TAG, src.slice(i), 0)
+        if (tag != null) {
+          made = token("html", src.slice(i, i + tag.groups[1]))
+          made.text = made.raw
+          used = tag.groups[1]
+        }
+      }
+    } else if ((c == "h" || c == "H") && (i == 0 || !wordChar(src.charCodeAt(i - 1)))) {
+      const url = regex.find(URL, src.slice(i), 0)
+      if (url != null) {
+        made = token("link", src.slice(i, i + url.groups[1]))
+        made.inner = made.raw
+        made.text = made.raw
+        made.href = made.raw
+        used = url.groups[1]
+      }
+    } else if (c == "*" || c == "_" || c == "~") {
+      let run = 1
+      while (i + run < src.length && src[i + run] == c) {
+        run += 1
+      }
+      const leftOk = i + run < src.length && src[i + run] != " " && src[i + run] != "\n"
+      const intraword = c == "_" && i > 0 && wordChar(src.charCodeAt(i - 1))
+      if (leftOk && !intraword) {
+        let size = c == "~" ? (run >= 2 ? 2 : 1) : run >= 2 ? 2 : 1
+        const mark = repeat(c, size).join("")
+        let close = closingAt(src, i + size, mark)
+        if (close < 0 && size == 2 && c != "~") {
+          size = 1
+          close = closingAt(src, i + 1, c)
+        }
+        if (close > i + size) {
+          const kind = c == "~" ? "del" : size == 2 ? "strong" : "em"
+          made = token(kind, src.slice(i, close + size))
+          made.inner = src.slice(i + size, close)
+          made.text = made.inner
+          used = close + size - i
+        }
+      }
+    }
+    if (made == null) {
+      text += c
+      i += 1
+      continue
+    }
+    if (text != "") {
+      let t = token("text", text)
+      t.text = text
+      tokens.push(t)
+      text = ""
+    }
+    tokens.push(made)
+    i += used
+  }
+  if (text != "") {
+    let t = token("text", text)
+    t.text = text
+    tokens.push(t)
+  }
+  return tokens
+}
+
+function hasText(t: Token): bool {
+  return ["text", "escape", "codespan", "image", "link", "strong", "em", "del", "html", "code", "heading", "paragraph", "blockquote"].includes(t.kind)
+}

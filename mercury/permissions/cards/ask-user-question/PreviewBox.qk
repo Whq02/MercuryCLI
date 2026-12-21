@@ -1,0 +1,36 @@
+function PreviewBox(content: string, maxLines: int, minWidth: int, maxWidth: int, minHeight: int): string[] {
+  const theme = useMercuryTokens.theme()
+  const widest = max(8, maxWidth)
+  let formatted = messagesMarkdown.Markdown(theme, content, "", theme.text, max(1, widest - 4))
+  while (formatted.length > 0 && wrap.plain(formatted[formatted.length - 1]).trim() == "") {
+    formatted = formatted.slice(0, formatted.length - 1)
+  }
+  const truncated = formatted.length > maxLines
+  const shownCount = truncated ? max(1, maxLines - 1) : maxLines
+  const shown = truncated ? formatted.slice(0, shownCount) : formatted
+  const hidden = formatted.length - shown.length
+  const used = shown.length + (truncated ? 1 : 0)
+  let padded = shown
+  for (let i = 0; i < max(0, min(minHeight, maxLines) - used); i += 1) {
+    padded.push("")
+  }
+  let longest = 0
+  for (const line of padded) {
+    longest = max(longest, wrap.width(line))
+  }
+  const boxWidth = min(widest, 4 + max(minWidth, longest))
+  const inner = max(0, boxWidth - 2)
+  const room = max(0, boxWidth - 4)
+  let rows = [ThemedText.dimColor(`\u{250c}${repeat("\u{2500}", inner).join("")}\u{2510}`)]
+  for (const line of padded) {
+    const clipped = wrap.width(line) > room ? wrap.clip(line, room, "") : line
+    rows.push(`${ThemedText.dimColor("\u{2502} ")}${clipped}${compositor.spaces(max(0, room - wrap.width(clipped)))}${ThemedText.dimColor(" \u{2502}")}`)
+  }
+  if (hidden > 0) {
+    const prefix = `${repeat("\u{2500}", 3).join("")} \u{22ef} ${repeat("\u{2500}", 3).join("")} ${hidden} lines hidden `
+    const label = wrap.width(prefix) <= inner ? prefix : wrap.clip(prefix, inner, "")
+    rows.push(color.paint(`\u{251c}${label}${repeat("\u{2500}", max(0, inner - wrap.width(label))).join("")}\u{2524}`, theme.warning))
+  }
+  rows.push(ThemedText.dimColor(`\u{2514}${repeat("\u{2500}", inner).join("")}\u{2518}`))
+  return rows
+}

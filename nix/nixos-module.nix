@@ -9,8 +9,5 @@ in {
       description = "The Mercury package to install.";
     };
   };
-  config = lib.mkIf cfg.enable {
-    environment.systemPackages = [ cfg.package ];
-    environment.pathsToLink = [ "/libexec/mercury" ];
-  };
+  config = lib.mkIf cfg.enable { environment.systemPackages = [ cfg.package ]; };
 }

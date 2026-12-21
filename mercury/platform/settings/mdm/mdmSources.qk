@@ -1,0 +1,18 @@
+const MACOS_PREFERENCE_DOMAIN = "com.mercury.harness"
+const WINDOWS_REGISTRY_KEY_PATH_HKLM = "HKLM\\SOFTWARE\\Policies\\Mercury"
+const WINDOWS_REGISTRY_KEY_PATH_HKCU = "HKCU\\SOFTWARE\\Policies\\Mercury"
+const WINDOWS_REGISTRY_VALUE_NAME = "Settings"
+const PLUTIL_PATH = "/usr/bin/plutil"
+const MDM_SUBPROCESS_TIMEOUT_MS = 5000
+const MANAGED_PREFERENCES_FOLDER = "/Library/Managed Preferences"
+
+type PlistPath = { path: string, label: string }
+
+function getMacOSPlistPaths(): PlistPath[] uses shell {
+  const username = shell.env("USER") ?? ""
+  const device: PlistPath = { path: `${MANAGED_PREFERENCES_FOLDER}/${MACOS_PREFERENCE_DOMAIN}.plist`, label: `managed preferences (device, ${MACOS_PREFERENCE_DOMAIN})` }
+  if (username == "") {
+    return [device]
+  }
+  return [{ path: `${MANAGED_PREFERENCES_FOLDER}/${username}/${MACOS_PREFERENCE_DOMAIN}.plist`, label: `managed preferences (user, ${MACOS_PREFERENCE_DOMAIN})` }, device]
+}

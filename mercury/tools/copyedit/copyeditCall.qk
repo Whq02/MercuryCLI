@@ -1,0 +1,32 @@
+type Counted = { count: int, kind: string }
+
+function checkLine(draft: string, prose: string): string {
+  const slips = copyeditCheck.copyeditChecks(draft, prose)
+  if (slips.length > 0) {
+    return `Check against your draft, missing or changed: ${slips.join("; ")}.`
+  }
+  const read = copyeditCheck.copyeditCompared(draft)
+  const kinds: Counted[] = [{ count: read.names, kind: "name" }, { count: read.numbers, kind: "number" }, { count: read.links, kind: "link" }]
+  const counted = kinds.filter(row => row.count > 0).map(row => `${row.count} ${row.kind}${row.count == 1 ? "" : "s"}`)
+  if (counted.length == 0) {
+    return "This check read no name, number or link in your draft, so it compared nothing."
+  }
+  return `Of the ${counted.length > 1 ? `${counted.slice(0, counted.length - 1).join(", ")} and ${counted[counted.length - 1]}` : counted[0]} this check read in your draft, none is missing or changed.`
+}
+
+function validateInput(given: json.Value, _use: tool.Use): string {
+  return wirecore.text(given, "text").trim() == "" ? "Copyedit needs the prose to rewrite: pass it as text." : ""
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const draft = wirecore.text(given, "text").trim()
+  const reply = copyeditSession.copyeditRewrite(draft, () => crew.halted(use.seat))
+  if (reply.stopped == true) {
+    return tool.failed(use, prompts.interrupted(namesCopyedit.COPYEDIT_TOOL_NAME))
+  }
+  if (!reply.ok) {
+    fail tools.Refused { why: reply.sentence }
+  }
+  const prose = reply.text.trim()
+  return tool.answer(use, `<prose>\n${prose}\n</prose>\n${reply.asWritten ?? checkLine(draft, prose)}`)
+}

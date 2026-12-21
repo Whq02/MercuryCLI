@@ -1,0 +1,22 @@
+function machineJsonFromText(text: string): string uses files, screen {
+  if (files.system() != "windows" || screen.isTerminal()) {
+    return text
+  }
+  const points = utf8.decode(text) catch {
+    return text
+  }
+  let out = ""
+  for (const point of points) {
+    if (point >= 0x7f && point <= 0xffff) {
+      const hex = "0123456789abcdef"
+      out += `\\u${hex[(point >> 12) & 15]}${hex[(point >> 8) & 15]}${hex[(point >> 4) & 15]}${hex[point & 15]}`
+    } else {
+      out += string.fromCode(point)
+    }
+  }
+  return out
+}
+
+function machineJsonText(value: json.Value): string uses files, screen {
+  return machineJsonFromText(json.stringify(value))
+}

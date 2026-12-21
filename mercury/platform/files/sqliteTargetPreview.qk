@@ -1,0 +1,257 @@
+const RICH_CONTAINER_MAX_BYTES = 16777216
+const RICH_ENTRY_MAX_BYTES = 4194304
+
+const CONTAINER_SUBTARGET = regex.compile("^(.+?\\.(?:tar\\.gz|zip|tar|tgz|sqlite3|sqlite|db))(?:::|!\\/|!|:)([\\s\\S]+)$", "i")
+
+type RichFormatKind = "archive" | "sqlite" | "document"
+
+type ParsedRichTarget = { kind: RichFormatKind, containerPath: string, ext: string, subtarget: string }
+
+type Classified = { kind: RichFormatKind, ext: string }
+
+type ContainerRefusal = { message: string }
+
+function lowerName(filePath: string): string {
+  const parts = filePath.split("\\").join("/").split("/")
+  return parts[parts.length - 1].toLowerCase()
+}
+
+function classifyRichFormatExtension(filePath: string): Classified | null {
+  const name = lowerName(filePath)
+  if (name.endsWith(".tar.gz")) {
+    return { kind: "archive", ext: "tar.gz" }
+  }
+  const dot = name.lastIndexOf(".")
+  if (dot == -1) {
+    return null
+  }
+  const ext = name.slice(dot + 1)
+  if (["zip", "tar", "tgz"].includes(ext)) {
+    return { kind: "archive", ext }
+  }
+  if (["sqlite", "sqlite3", "db"].includes(ext)) {
+    return { kind: "sqlite", ext }
+  }
+  if (["docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "rtf"].includes(ext)) {
+    return { kind: "document", ext }
+  }
+  return null
+}
+
+function parseRichFormatTarget(filePath: string): ParsedRichTarget | null {
+  const m = regex.find(CONTAINER_SUBTARGET, filePath, 0)
+  if (m != null) {
+    const containerPath = regex.group(m, filePath, 1) ?? ""
+    const subtarget = (regex.group(m, filePath, 2) ?? "").trim()
+    if (subtarget != "") {
+      const container = classifyRichFormatExtension(containerPath)
+      if (container != null && (container.kind == "archive" || container.kind == "sqlite")) {
+        return { kind: container.kind, containerPath, ext: container.ext, subtarget }
+      }
+    }
+  }
+  const direct = classifyRichFormatExtension(filePath)
+  if (direct != null) {
+    return { kind: direct.kind, containerPath: filePath, ext: direct.ext, subtarget: "" }
+  }
+  return null
+}
+
+function statBoundedContainer(filePath: string, maximum: int): int uses files fails ContainerRefusal {
+  const st = files.stat(filePath) catch {
+    fail ContainerRefusal { message: prompts.notRegularFileAt(filePath) }
+  }
+  if (st.kind != "file") {
+    fail ContainerRefusal { message: prompts.notRegularFileAt(filePath) }
+  }
+  if (st.size > maximum) {
+    fail ContainerRefusal { message: prompts.containerTooLarge(textFormat.formatFileSize(st.size), textFormat.formatFileSize(maximum), filePath) }
+  }
+  return st.size
+}
+
+const SQLITE_IDENTIFIER = regex.compile("^[A-Za-z_][A-Za-z0-9_]*$", "")
+const SQL_LIKE = regex.compile("[;'\"`\\u0000-\\u001f]|--|/\\*|\\s+(?:OR|AND|UNION|SELECT|INSERT|UPDATE|DELETE|DROP|WHERE)\\b", "i")
+const COLUMN_SQL = regex.compile("\\s|--|/\\*|;", "")
+
+type SqliteRowSelector = { column: string | null, value: string }
+
+type ParsedSubtarget = { ok: bool, table: string, selector: SqliteRowSelector | null, reason: string, modelReason?: string }
+
+function parseSqliteSubtarget(subtarget: string): ParsedSubtarget {
+  const slash = subtarget.indexOf("/")
+  const table = (slash == -1 ? subtarget : subtarget.slice(0, slash)).trim()
+  if (!regex.test(SQLITE_IDENTIFIER, table)) {
+    const issue = writeResult.sqliteNotTableName(table)
+    return { ok: false, table, selector: null, reason: issue.today, modelReason: issue.text }
+  }
+  if (slash == -1) {
+    return { ok: true, table, selector: null, reason: "" }
+  }
+  const rest = subtarget.slice(slash + 1).trim()
+  if (rest == "") {
+    const issue = writeResult.sqliteEmptySelector(table)
+    return { ok: false, table, selector: null, reason: issue.today, modelReason: issue.text }
+  }
+  const eq = rest.indexOf("=")
+  const column = eq == -1 ? null : rest.slice(0, eq).trim()
+  const value = (eq == -1 ? rest : rest.slice(eq + 1)).trim()
+  if (column != null && !regex.test(SQLITE_IDENTIFIER, column)) {
+    const issue = regex.test(COLUMN_SQL, column) ? writeResult.sqliteSelectorNeverSql(rest) : writeResult.sqliteNotColumnName(column, table)
+    return { ok: false, table, selector: null, reason: issue.today, modelReason: issue.text }
+  }
+  if (value == "") {
+    const issue = writeResult.sqliteSelectorNoValue(rest, table)
+    return { ok: false, table, selector: null, reason: issue.today, modelReason: issue.text }
+  }
+  if (regex.test(SQL_LIKE, value)) {
+    const issue = writeResult.sqliteSelectorNeverSql(rest)
+    return { ok: false, table, selector: null, reason: issue.today, modelReason: issue.text }
+  }
+  return { ok: true, table, selector: { column, value }, reason: "" }
+}
+
+type SqliteDeletionPreview = { path: string, exists: bool, content: string, schema: string, identity: string | null, reach: string }
+
+const EMPTY_SUBTARGET = regex.compile("^(.+?\\.(?:tar\\.gz|zip|tar|tgz|sqlite3|sqlite|db))(?:::|!\\/|!|:)\\s*$", "i")
+const ZIP_NAME_CONTROL = regex.compile("[\\u0000-\\u001f]", "")
+const ZIP_NAME_DRIVE = regex.compile("^[A-Za-z]:", "")
+const ZIP_NAME_CLIMB = regex.compile("(?:^|\\/)\\.\\.(?:\\/|$)", "")
+const ZIP_NAME_EMPTY_SEGMENT = regex.compile("(?:^|\\/)\\.?(?:\\/|$)", "")
+
+type StructuredWriteTarget = { kind: "zip-entry" | "sqlite-row" | "refused", hostPath: string, hostPart: string, rawPath: string, canonicalPath: string, entryName: string, table: string, selector: SqliteRowSelector, deleting: bool, reason: string, modelReason?: string }
+
+function hexValue(c: int): int {
+  if (c >= 48 && c <= 57) {
+    return c - 48
+  }
+  if (c >= 65 && c <= 70) {
+    return c - 55
+  }
+  if (c >= 97 && c <= 102) {
+    return c - 87
+  }
+  return -1
+}
+
+function percentDecoded(name: string): string {
+  let out = ""
+  let i = 0
+  while (i < name.length) {
+    if (name[i] == "%" && i + 2 < name.length && hexValue(name.charCodeAt(i + 1)) >= 0 && hexValue(name.charCodeAt(i + 2)) >= 0) {
+      out += String.fromCharCode(hexValue(name.charCodeAt(i + 1)) * 16 + hexValue(name.charCodeAt(i + 2)))
+      i += 3
+    } else {
+      out += name[i]
+      i += 1
+    }
+  }
+  return out
+}
+
+function zipEntryNameRefusal(name: string): resultText.Pair | null {
+  const decoded = percentDecoded(name)
+  if (regex.test(ZIP_NAME_CONTROL, name) || regex.test(ZIP_NAME_CONTROL, decoded)) {
+    return writeResult.zipNameControl(name)
+  }
+  if (name.includes("\\") || decoded.includes("\\")) {
+    return writeResult.zipNameBackslash(name)
+  }
+  if (name.startsWith("/") || decoded.startsWith("/")) {
+    return writeResult.zipNameAbsolute(name)
+  }
+  if (regex.test(ZIP_NAME_DRIVE, name) || regex.test(ZIP_NAME_DRIVE, decoded)) {
+    return writeResult.zipNameDrive(name)
+  }
+  if (name.endsWith("/") || decoded.endsWith("/")) {
+    return writeResult.zipNameDirectory(name)
+  }
+  if (regex.test(ZIP_NAME_CLIMB, name) || regex.test(ZIP_NAME_CLIMB, decoded)) {
+    return writeResult.zipNameClimbs(name)
+  }
+  if (regex.test(ZIP_NAME_EMPTY_SEGMENT, name) || regex.test(ZIP_NAME_EMPTY_SEGMENT, decoded)) {
+    return writeResult.zipNameEmptySegment(name)
+  }
+  if (name.length > 0xffff) {
+    return writeResultWords.ZIP_LONG
+  }
+  return null
+}
+
+type StructuredRich = { rich: ParsedRichTarget, deleting: bool }
+
+function structuredRichTarget(rawPath: string): StructuredRich | null {
+  const deletion = rawPath.endsWith("#delete") ? parseRichFormatTarget(rawPath.slice(0, rawPath.length - 7)) : null
+  if (deletion != null && deletion.kind == "sqlite" && deletion.subtarget != "") {
+    return { rich: deletion, deleting: true }
+  }
+  const rich = parseRichFormatTarget(rawPath)
+  return rich == null || rich.subtarget == "" ? null : { rich, deleting: false }
+}
+
+function isStructuredWriteTarget(rawPath: string): bool {
+  return regex.find(EMPTY_SUBTARGET, rawPath, 0) != null || structuredRichTarget(rawPath) != null
+}
+
+function hostPartOfWriteTarget(rawPath: string): string {
+  const empty = regex.find(EMPTY_SUBTARGET, rawPath, 0)
+  if (empty != null) {
+    return regex.group(empty, rawPath, 1) ?? rawPath
+  }
+  const found = structuredRichTarget(rawPath)
+  return found == null ? rawPath : found.rich.containerPath
+}
+
+function parseStructuredWriteTarget(rawPath: string, cwd: string): StructuredWriteTarget | null uses files, shell {
+  const nobody: SqliteRowSelector = { column: null, value: "" }
+  const empty = regex.find(EMPTY_SUBTARGET, rawPath, 0)
+  if (empty != null) {
+    const hostPart = regex.group(empty, rawPath, 1) ?? rawPath
+    const hostPath = filesPath.expandPath(hostPart, cwd)
+    const issue = writeResult.containerWithoutEntry(rawPath)
+    return { kind: "refused", hostPath, hostPart, rawPath, canonicalPath: `${hostPath}:`, entryName: "", table: "", selector: nobody, deleting: false, reason: issue.today, modelReason: issue.text }
+  }
+  const found = structuredRichTarget(rawPath)
+  if (found == null) {
+    return null
+  }
+  const rich = found.rich
+  const deleting = found.deleting
+  const hostPath = filesPath.expandPath(rich.containerPath, cwd)
+  const canonicalPath = `${hostPath}:${rich.subtarget}${deleting ? "#delete" : ""}`
+  const refused: StructuredWriteTarget = { kind: "refused", hostPath, hostPart: rich.containerPath, rawPath, canonicalPath, entryName: "", table: "", selector: nobody, deleting: false, reason: "" }
+  if (rich.kind == "archive") {
+    if (rich.ext != "zip") {
+      const issue = writeResult.archiveNotWritable(rich.ext)
+      return { ...refused, reason: issue.today, modelReason: issue.text }
+    }
+    const problem = zipEntryNameRefusal(rich.subtarget)
+    if (problem != null) {
+      return { ...refused, reason: problem.today, modelReason: problem.text }
+    }
+    return { ...refused, kind: "zip-entry", entryName: rich.subtarget }
+  }
+  if (rich.kind == "sqlite") {
+    const parsed = parseSqliteSubtarget(rich.subtarget)
+    if (!parsed.ok) {
+      return { ...refused, reason: parsed.reason, modelReason: parsed.modelReason }
+    }
+    const selector = parsed.selector
+    if (selector == null) {
+      const issue = writeResult.sqliteWriteNeedsRow(rich.containerPath, parsed.table)
+      return { ...refused, reason: issue.today, modelReason: issue.text }
+    }
+    return { ...refused, kind: "sqlite-row", table: parsed.table, selector, deleting }
+  }
+  return null
+}
+
+function hostPathOfWriteTarget(rawPath: string, cwd: string): string uses files, shell {
+  const parsed = parseStructuredWriteTarget(rawPath, cwd)
+  return parsed == null ? filesPath.expandPath(rawPath, cwd) : parsed.hostPath
+}
+
+function expandStructuredTargetPath(rawPath: string, cwd: string): string uses files, shell {
+  const parsed = parseStructuredWriteTarget(rawPath, cwd)
+  return parsed == null ? filesPath.expandPath(rawPath, cwd) : parsed.canonicalPath
+}

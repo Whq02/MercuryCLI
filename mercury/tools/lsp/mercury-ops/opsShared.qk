@@ -1,0 +1,142 @@
+const MAX_LSP_FILE_BYTES = 10000000
+const PREPARE_ROUNDS = 3
+const SERVER_SYNC_DEADLINE_MS = 4000
+const STABILIZE_DEADLINE_MS = 3000
+const STABILIZE_QUIET_WINDOW_MS = 300
+
+function uriToFilePath(uri: string): string uses files {
+  if (uri.startsWith("file://")) {
+    return hostPaths.fileURLToPath(uri) ?? uri
+  }
+  return uri
+}
+
+function displayPathFor(cwd: string, fileOrUri: string): string uses files {
+  const path = uriToFilePath(fileOrUri)
+  const system = filesPath.style()
+  const rel = paths.relative(system, cwd, path)
+  if (rel == null || rel == "" || rel.startsWith("..") || paths.isAbsolute(system, rel)) {
+    return path
+  }
+  return rel.split("\\").join("/")
+}
+
+function foldFilesByPath(given: workspaceEditApply.FileEdits[]): workspaceEditApply.FileEdits[] uses files {
+  let order: string[] = []
+  let byKey: Map<string, workspaceEditApply.FileEdits> = new Map()
+  for (const file of given) {
+    const key = uriToFilePath(file.uri)
+    const prior = byKey.get(key) ?? null
+    if (prior == null) {
+      order.push(key)
+      byKey.set(key, { uri: file.uri, edits: file.edits, create: file.create })
+      continue
+    }
+    let merged = prior
+    if (file.create) {
+      merged.create = true
+    }
+    for (const edit of file.edits) {
+      let duplicate = false
+      for (const held of merged.edits) {
+        if (held.newText == edit.newText && held.range.start.line == edit.range.start.line && held.range.start.character == edit.range.start.character && held.range.end.line == edit.range.end.line && held.range.end.character == edit.range.end.character) {
+          duplicate = true
+        }
+      }
+      if (!duplicate) {
+        merged.edits.push(edit)
+      }
+    }
+    byKey.set(key, merged)
+  }
+  let out: workspaceEditApply.FileEdits[] = []
+  for (const key of order) {
+    const file = byKey.get(key) ?? null
+    if (file != null) {
+      out.push(file)
+    }
+  }
+  return out
+}
+
+function isMethodNotFoundError(message: string): bool {
+  const lower = message.toLowerCase()
+  return lower.includes("method not found") || lower.includes("unhandled method") || lower.includes("invalid request")
+}
+
+function severityOf(d: json.Value): int {
+  const s = wirecore.at(d, "severity")
+  return s != null && s.kind == "int" ? s : 1
+}
+
+function severityLabel(severity: int): string {
+  return severity == 2 ? "warning" : severity == 3 ? "info" : severity == 4 ? "hint" : "error"
+}
+
+function sortDiagnostics(items: json.Value[]): json.Value[] {
+  let copy = items.slice(0, items.length)
+  return copy.sort((a, b) => {
+    const bySeverity = severityOf(a) - severityOf(b)
+    if (bySeverity != 0) {
+      return bySeverity
+    }
+    return wirecore.number(wirecore.at(wirecore.at(a, "range"), "start"), "line") - wirecore.number(wirecore.at(wirecore.at(b, "range"), "start"), "line")
+  })
+}
+
+function formatDiagnosticLine(display: string, d: json.Value): string {
+  const start = wirecore.at(wirecore.at(d, "range"), "start")
+  const code = wirecore.at(d, "code")
+  const source = wirecore.at(d, "source")
+  let codeText = ""
+  if (code != null) {
+    codeText = ` ${source != null && source.kind == "string" ? source : "lsp"} ${code.kind == "string" ? code : json.stringify(code)}`
+  }
+  const message = wirecore.text(d, "message").split("\n")[0]
+  return `${severityLabel(severityOf(d))}: ${display}:${wirecore.number(start, "line") + 1}:${wirecore.number(start, "character") + 1}${codeText} ${message}`
+}
+
+function countErrors(items: json.Value[]): int {
+  let n = 0
+  for (const d of items) {
+    if (severityOf(d) == 1) {
+      n += 1
+    }
+  }
+  return n
+}
+
+function countWarnings(items: json.Value[]): int {
+  let n = 0
+  for (const d of items) {
+    if (severityOf(d) == 2) {
+      n += 1
+    }
+  }
+  return n
+}
+
+function syncFileFromDisk(mut w: lspServerManager.World, absolutePath: string, seat: string): string uses files, shell, network, clock fails lspServerManager.LspError {
+  let text = ""
+  try {
+    const stats = files.stat(absolutePath)
+    if (stats.size > MAX_LSP_FILE_BYTES) {
+      const fault20 = lspServerManager.failure(prompts.lspFileTooLargeToSync((stats.size + 1048575) / 1048576))
+      fail fault20
+    }
+    text = files.read(absolutePath)
+  } catch (e: NotFound) {
+    const fault21 = lspServerManager.failure(prompts.lspNoSuchFile("stat", absolutePath))
+    fail fault21
+  } catch (e: Denied) {
+    const fault22 = lspServerManager.failure(prompts.lspNoAccess("stat", absolutePath))
+    fail fault22
+  }
+  if (lspServerManager.isFileOpen(w, absolutePath)) {
+    lspServerManager.changeFile(w, absolutePath, text)
+  } else {
+    lspDiagnosticRegistry.claimDiagnosticsLook(w, absolutePath, seat)
+    lspServerManager.openFile(w, absolutePath, text)
+  }
+  return text
+}

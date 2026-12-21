@@ -1,0 +1,143 @@
+type Settled = { input: json.Value, ignored: string[] }
+
+const READ_ACTIONS = ["screenshot", "wait", "cursor", "displays", "frontmost", "tree"]
+const FACT_ACTIONS = ["cursor", "displays", "frontmost"]
+const TREE_READS = ["tree", "find", "fields"]
+const SETTLED_FIELDS = ["capture", "full", "pixels", "scale", "label", "settleMs", "verify", "clipboard", "depth", "limit", "scope", "all", "points"]
+
+const ACTION_FIELDS: Map<string, string[]> = {
+  screenshot: ["display", "label", "region", "full", "pixels", "scale"],
+  click: ["x", "y", "modifiers", "count", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify"],
+  doubleClick: ["x", "y", "modifiers", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify"],
+  rightClick: ["x", "y", "modifiers", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify"],
+  move: ["x", "y", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify"],
+  drag: ["x", "y", "toX", "toY", "toTarget", "modifiers", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify"],
+  scroll: ["x", "y", "dx", "dy", "modifiers", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify"],
+  type: ["text", "settleMs", "capture", "region", "label", "verify"],
+  key: ["key", "settleMs", "capture", "region", "label", "verify"],
+  hold: ["key", "durationMs", "settleMs", "capture", "region", "label", "verify"],
+  wait: ["durationMs", "until", "depth", "limit", "scope", "capture", "region", "scale", "label", "full"],
+  cursor: [],
+  displays: [],
+  frontmost: [],
+  read: ["target", "ref", "clipboard", "depth", "limit"],
+  focusApp: ["focusApp", "capture", "settleMs", "label", "full"],
+  tree: ["depth", "limit", "scope", "pixels", "root", "all", "points"],
+  find: ["target", "depth", "limit", "scope", "root", "all", "points"],
+  sequence: ["steps", "settleMs", "capture", "region", "scale", "label", "full"],
+  file: ["x", "y", "path", "durationMs", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify"],
+  fill: ["text", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify"],
+  fields: ["depth", "limit", "scope", "root", "all", "points"],
+}
+
+function fieldsOf(given: json.Value): Map<string, json.Value> {
+  return given != null && given.kind == "map" ? given.map : new Map()
+}
+
+function permissionAction(given: json.Value): string {
+  const action = wirecore.text(given, "action")
+  return action == "read" || action == "find" || action == "fields" || (action == "wait" && fieldsOf(given).has("until")) ? "tree" : action
+}
+
+function settledInput(given: json.Value): Settled {
+  let input = fieldsOf(given)
+  const action = wirecore.text(given, "action")
+  let named: string[] = []
+  for (const key of ["role", "name", "text"]) {
+    if (input.has(key)) {
+      named.push(key)
+    }
+  }
+  const held = input.get("target")
+  const target = held != null && held.kind == "map" ? held.map : new Map()
+  if (action == "find" && named.length > 0 && named.every(key => !target.has(key) || target.get(key) == input.get(key))) {
+    let moved = target
+    for (const key of named) {
+      moved.set(key, input.get(key) ?? null)
+      input.delete(key)
+    }
+    input.set("target", { kind: "map", map: moved })
+  }
+  let ignored: string[] = []
+  if (!READ_ACTIONS.includes(action) && !TREE_READS.includes(action) && action != "read") {
+    return { input: { kind: "map", map: input }, ignored }
+  }
+  const taken = ACTION_FIELDS.get(action) ?? []
+  const until = input.has("until")
+  const capture = input.get("capture")
+  const capturesTrue = capture != null && capture.kind == "bool" && capture.bool
+  const capturesFalse = capture != null && capture.kind == "bool" && !capture.bool
+  const walks = action != "screenshot" && !FACT_ACTIONS.includes(action) && (action != "wait" || until)
+  const waitCaptures = capturesTrue || (until && !capturesFalse)
+  for (const field of SETTLED_FIELDS) {
+    if (!input.has(field)) {
+      continue
+    }
+    let unused = !taken.includes(field)
+    if (field == "label" && action == "wait") {
+      unused = !waitCaptures
+    } else if (field == "clipboard") {
+      const clipboard = input.get("clipboard")
+      unused = clipboard != null && clipboard.kind == "bool" && !clipboard.bool && !taken.includes(field)
+    } else if (field == "depth" || field == "limit") {
+      unused = !walks
+    } else if (field == "scope" || field == "all" || field == "points") {
+      unused = !walks && !taken.includes(field)
+    }
+    if (!unused) {
+      continue
+    }
+    input.delete(field)
+    ignored.push(field)
+  }
+  return { input: { kind: "map", map: input }, ignored }
+}
+
+function targetWords(target: fastRoad.ElementTarget): string {
+  let words: string[] = []
+  const role = target.role
+  if (role != null && role != "") {
+    words.push(role)
+  }
+  const name = target.name
+  if (name != null) {
+    words.push(json.stringify(name))
+  }
+  const text = target.text
+  if (text != null) {
+    words.push(`text=${json.stringify(text)}`)
+  }
+  const nth = target.nth
+  if (nth != null && nth != 0) {
+    words.push(`nth=${nth}`)
+  }
+  return words.join(" ")
+}
+
+function waitConditionWords(until: waitCondition.WaitCondition): string {
+  const title = until.title
+  if (title != null) {
+    return `title ${json.stringify(title)}`
+  }
+  const url = until.url
+  if (url != null) {
+    return `url ${json.stringify(url)}`
+  }
+  if (until.dialog == true) {
+    return until.gone == true ? "dialog gone" : "dialog open"
+  }
+  const focus = until.focus
+  if (focus != null) {
+    return `focus ${focus}`
+  }
+  return `${until.gone == true ? "gone" : "found"} ${targetWords({ role: until.role, name: until.name, text: until.text })}`
+}
+
+function userFacingName(): string {
+  return "Computer"
+}
+
+function isReadOnly(given: json.Value): bool {
+  const action = wirecore.text(given, "action")
+  return action != "" && action != "sequence" && READ_ACTIONS.includes(permissionAction(given))
+}

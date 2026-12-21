@@ -1,0 +1,158 @@
+function make(h: block, stringKeys: int, heap: int): map {
+  const ptr: map = rt_heap.alloc(h, layout.HOLES + 8)
+  store(ptr + layout.SHAPE, h + (heap == 1 ? layout.MAP_REFS_SHAPE : layout.MAP_INTS_SHAPE))
+  store(ptr + layout.STRING_KEYS, stringKeys)
+  return ptr
+}
+
+function cached(h: block, ptr: map, key: text, value: int, limit: number): int {
+  if (load(ptr + layout.LENGTH) >= limit && load(rt_hash.find(ptr, key, 0)) == 0) {
+    const first = load(load(settle(ptr) + layout.DATA))
+    erase(h, ptr, first)
+  }
+  return set(h, ptr, key, value)
+}
+
+function set(h: block, ptr: map, key: text, value: int): int {
+  let used = load(ptr + layout.LENGTH) + load(ptr + layout.HOLES)
+  if (used == load(ptr + layout.CAPACITY) && load(rt_hash.find(ptr, key, 0)) == 0) {
+    settle(ptr)
+    used = load(ptr + layout.LENGTH)
+    if (used * 4 >= load(ptr + layout.CAPACITY) * 3) {
+      resize(h, ptr, ptr, used == 0 ? 4 : load(ptr + layout.CAPACITY) * 2)
+    }
+  }
+  const found = rt_hash.place(ptr, key, used)
+  if (found < 0) {
+    store(load(ptr + layout.VALUES) + used * 8, value)
+    store(load(ptr + layout.DATA) + used * 8, key)
+    store(ptr + layout.LENGTH, load(ptr + layout.LENGTH) + 1)
+    return 0
+  }
+  const at = load(ptr + layout.VALUES) + found * 8
+  const old = load(at)
+  store(at, value)
+  if (load(ptr + layout.SHAPE) == h + layout.MAP_REFS_SHAPE) {
+    rt_share.lose(h, old)
+  }
+  if (load(ptr + layout.STRING_KEYS) != 0) {
+    rt_share.lose(h, key)
+  }
+  return 0
+}
+
+function erase(h: block, ptr: map, key: text): int {
+  const found = rt_hash.drop(ptr, key)
+  if (found < 0) {
+    return 0
+  }
+  const length = load(ptr + layout.LENGTH) - 1
+  const holes = load(ptr + layout.HOLES)
+  const keys = load(ptr + layout.DATA) + found * 8
+  const values = load(ptr + layout.VALUES) + found * 8
+  const gone = load(keys)
+  const old = load(values)
+  store(keys, 0)
+  store(values, 0)
+  store(ptr + layout.LENGTH, length)
+  store(ptr + layout.HOLES, length == 0 ? 0 : found == length + holes ? holes : holes + 1)
+  if (load(ptr + layout.STRING_KEYS) != 0) {
+    rt_share.lose(h, gone)
+  }
+  if (load(ptr + layout.SHAPE) == h + layout.MAP_REFS_SHAPE) {
+    rt_share.lose(h, old)
+  }
+  return 1
+}
+
+function settle(ptr: map): int {
+  const holes = load(ptr + layout.HOLES)
+  if (holes == 0) {
+    return ptr
+  }
+  if (!rt_arena.borrowed(heap(), ptr)) {
+    return compact(ptr)
+  }
+  const h = heap()
+  const used = load(ptr + layout.LENGTH) + holes
+  const copy = make(h, load(ptr + layout.STRING_KEYS), load(load(ptr + layout.SHAPE)) == layout.MAP_REFS_TAG ? 1 : 0)
+  const capacity = load(ptr + layout.CAPACITY)
+  const block = rt_heap.alloc(h, capacity * 32)
+  rt_bytes.copy(block, load(ptr + layout.DATA), capacity * 32)
+  store(copy + layout.LENGTH, used - holes)
+  store(copy + layout.HOLES, holes)
+  store(copy + layout.DATA, block)
+  store(copy + layout.CAPACITY, capacity)
+  store(copy + layout.VALUES, block + capacity * 8)
+  store(copy + layout.BUCKETS, block + capacity * 16)
+  return compact(rt_heap.lent(copy))
+}
+
+function compact(ptr: map): int {
+  const used = load(ptr + layout.LENGTH) + load(ptr + layout.HOLES)
+  const keys = load(ptr + layout.DATA)
+  const values = load(ptr + layout.VALUES)
+  const text = load(ptr + layout.STRING_KEYS) != 0
+  let to = 0
+  for (let i = 0; i < used; i += 1) {
+    const key = load(keys + i * 8)
+    const bucket = text && key == 0 ? 0 : rt_hash.find(ptr, key, 0)
+    if (bucket != 0 && (load(bucket) & 4294967295) == i + 1) {
+      if (to != i) {
+        store(keys + to * 8, key)
+        store(values + to * 8, load(values + i * 8))
+        store(bucket, load(bucket) - i + to)
+      }
+      to += 1
+    }
+  }
+  store(ptr + layout.HOLES, 0)
+  return ptr
+}
+
+function copy(h: block, source: map): map {
+  const ptr = settle(source)
+  const count = load(ptr + layout.LENGTH)
+  if (load(ptr + layout.STRING_KEYS) != 0) {
+    each(load(ptr + layout.DATA), count)
+  }
+  if (load(ptr + layout.SHAPE) == h + layout.MAP_REFS_SHAPE) {
+    each(load(ptr + layout.VALUES), count)
+  }
+  const fresh = rt_heap.alloc(h, layout.HOLES + 8)
+  store(fresh + layout.SHAPE, h + (load(load(ptr + layout.SHAPE)) == layout.MAP_REFS_TAG ? layout.MAP_REFS_SHAPE : layout.MAP_INTS_SHAPE))
+  store(fresh + layout.STRING_KEYS, load(ptr + layout.STRING_KEYS))
+  return resize(h, ptr, fresh, load(ptr + layout.CAPACITY))
+}
+
+function each(at: block, count: number): int {
+  for (let i = 0; i < count; i += 1) {
+    store(at + i * 8, rt_share.gain(load(at + i * 8)))
+  }
+  return 0
+}
+
+function resize(h: block, source: map, target: int, capacity: number): int {
+  const length = load(source + layout.LENGTH)
+  const before = load(source + layout.CAPACITY)
+  const old = load(source + layout.DATA)
+  const buckets = load(source + layout.BUCKETS)
+  const keys = rt_heap.alloc(h, capacity * 32)
+  const values = keys + capacity * 8
+  rt_bytes.copy(keys, old, length * 8)
+  rt_bytes.copy(values, load(source + layout.VALUES), length * 8)
+  store(target + layout.LENGTH, length)
+  store(target + layout.CAPACITY, capacity)
+  store(target + layout.DATA, keys)
+  store(target + layout.VALUES, values)
+  store(target + layout.BUCKETS, values + capacity * 8)
+  if (capacity == before) {
+    rt_bytes.copy(values + capacity * 8, buckets, capacity * 16)
+  } else {
+    rt_hash.grow(target, buckets, before)
+  }
+  if (source == target && old != 0) {
+    rt_heap.free(h, old)
+  }
+  return target
+}

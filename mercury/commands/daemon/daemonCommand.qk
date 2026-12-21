@@ -1,0 +1,33 @@
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const said = args.trim()
+  const verb = said.split(" ")[0]
+  if (verb == "halt") {
+    const focused = focusedConnector.focusedSessionId()
+    if (focused != "" && daemonConnector.turnActive(focused)) {
+      focusedConnector.interrupt(focused, clock.now())
+    }
+    return processSlashCommand.painted("daemon", said, `\u{2298} Hard stop \u{2014} ${haltDecide.summarizeHalt(haltAll.haltDaemon([], []))}.`, chatting)
+  }
+  if (verb == "restart") {
+    return processSlashCommand.closed("daemon", said, handshake.restartDaemon("operator", false, filesCwd.getCwd("")).line, "system", false, chatting)
+  }
+  if (!chat.modal({ kind: "daemon", daemon: DaemonView.opened(status.getMercuryDaemonStatus(), flagRegistry.flagEnabled("MERCURY_DAEMON_COCKPIT_POLL"), clock.now()) })) {
+    processSlashCommand.refuseUnavailable(command)
+  }
+  return "done"
+}
+
+function obey(): processSlashCommand.Answer uses files, shell, screen, network, clock, random {
+  const open = chat.openModal()
+  if (open != null && open.kind == "daemon") {
+    chat.modal({ kind: "daemon", daemon: DaemonView.probed(open.daemon, status.getMercuryDaemonStatus(), clock.now()) })
+  }
+  return "done"
+}
+
+function tick(now: int) uses files, shell, screen, network, clock, random {
+  const open = chat.openModal()
+  if (open != null && open.kind == "daemon" && DaemonView.due(open.daemon, now)) {
+    chat.modal({ kind: "daemon", daemon: DaemonView.probed(open.daemon, status.getMercuryDaemonStatus(), now) })
+  }
+}

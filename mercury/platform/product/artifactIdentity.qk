@@ -1,0 +1,37 @@
+let runningTree: string | null = null
+let treeRead = false
+
+door function heldTree(): string | null {
+  return runningTree
+}
+
+door function treeWasRead(): bool {
+  return treeRead
+}
+
+door function keepTree(tree: string | null) {
+  runningTree = tree
+  treeRead = true
+}
+
+function buildTreeOf(binary: string): string | null uses files {
+  if (binary == "") {
+    return null
+  }
+  const found = files.stat(binary) catch {
+    return null
+  }
+  if (found.kind != "file") {
+    return null
+  }
+  return numerals.hex(shaone.digest(`${found.device}:${found.inode}:${found.size}:${found.modified}`.bytes())).slice(0, 12)
+}
+
+function runningBuildTree(): string | null uses files, shell {
+  if (treeWasRead()) {
+    return heldTree()
+  }
+  const tree = buildTreeOf(daemonBuild.selfScriptPath())
+  keepTree(tree)
+  return tree
+}

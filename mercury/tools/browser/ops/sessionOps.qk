@@ -1,0 +1,67 @@
+function provisionOp(run: browserOps.OpRun): browserOps.OpDone uses files, shell, network, clock fails failures.Failed {
+  const installed = browserInstall.installManagedBrowser(run.input.buildId ?? browserInstall.planBrowserInstall(null).buildId)
+  return { result: browserActionText.provisioned(installed.buildId, page.bytesMegabytes(installed.sizeBytes), installed.executablePath), outcome: "succeeded" }
+}
+
+function downloadOp(mut w: sessionShapes.World, id: string, deadline: int): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  const until = clock.now() + deadline
+  while (true) {
+    const at = browserTransfers.at(w, id)
+    if (at < 0 || w.transfers.list[at].state != "pending" || clock.now() >= until) {
+      break
+    }
+    cdp.checkLife(w)
+    let pumped = false
+    for (let h = 0; h < w.holds.length; h += 1) {
+      if (!w.holds[h].gone && w.holds[h].connected) {
+        const slice = clock.now() + 50
+        cdp.pump(w, h, slice < until ? slice : until)
+        pumped = true
+      }
+    }
+    if (!pumped) {
+      clock.sleep(50)
+    }
+  }
+  const at = browserTransfers.at(w, id)
+  const state = at < 0 ? "failed" : w.transfers.list[at].state
+  return { result: browserActionText.downloadLine(downloads.transferWords(w, at)), outcome: state == "failed" ? "failed" : state == "complete" ? "succeeded" : "no-change" }
+}
+
+function attachOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+  const endpoint = sessionAttach.attachEndpoint(run.input.endpoint)
+  if (endpoint.kind == "refused") {
+    return { result: endpoint.refusal, outcome: "failed" }
+  }
+  const joined = sessionAttach.attachBrowserSession(w, endpoint)
+  const attached = joined.attached
+  if (joined.state == "refused" || attached == null) {
+    return { result: browserActionText.attachFailed(joined.note), outcome: "failed" }
+  }
+  const tabs = owners.browserTabs(w)
+  let lines: resultText.Pair[] = [browserActionText.attachedTabs(attached.endpoint, attached.product, tabs.length)]
+  for (const t of tabs) {
+    lines.push(webResultText.raw(`  ${page.tabLine(w, t)}`))
+  }
+  lines.push(browserActionResultWords.ATTACHED_NOTE)
+  return { result: webResultText.join(lines, "\n"), outcome: "succeeded" }
+}
+
+function closeOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets {
+  const attached = owners.attachedBrowser(w)
+  const ours = attached == null ? 0 : attached.opened.length
+  const endpoint = attached == null ? "" : attached.endpoint
+  const closed = sessionLaunch.closeBrowserSessionDetailed(w, run.input.tab)
+  if (closed.open.length > 0) {
+    if (closed.closed.length == 0) {
+      return { result: browserActionText.noTabOpen(run.tab, closed.open), outcome: "no-change" }
+    }
+    return { result: closed.outcome == "detached" ? browserActionText.tabLetGo(run.tab, closed.open) : browserActionText.tabClosed(run.tab, closed.open), outcome: "succeeded" }
+  }
+  const several = closed.closed.length > 1 ? prompts.browserSeveral(closed.closed) : ""
+  if (closed.outcome == "detached" && attached != null) {
+    return { result: browserActionText.detached(endpoint, ours), outcome: "succeeded" }
+  }
+  const result = closed.outcome == "closed" ? browserActionText.sessionClosed(several) : closed.outcome == "killed" ? browserActionText.sessionKilled(sessionShapes.BROWSER_CLOSE_BOUND_MS / 1000, several) : closed.outcome == "unfinished" ? browserActionText.sessionUnfinished(sessionShapes.BROWSER_FINISH_BOUND_MS / 1000, several) : closed.outcome == "gone" ? browserActionResultWords.ALREADY_GONE : browserActionResultWords.NO_OPEN_SESSION
+  return { result, outcome: closed.outcome == "none" ? "no-change" : "succeeded" }
+}

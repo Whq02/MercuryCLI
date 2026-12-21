@@ -1,0 +1,14 @@
+type SeatEffort = { effort: string, note?: string }
+
+const SEAT_EFFORTS: string[] = effortLadder.EFFORT_LEVELS
+
+function validateSeatEffort(raw: string | null, fallback: string): SeatEffort {
+  const trimmed = (raw ?? "").trim().toLowerCase()
+  if (trimmed == "") {
+    return { effort: fallback }
+  }
+  if (SEAT_EFFORTS.includes(trimmed)) {
+    return { effort: trimmed }
+  }
+  return { effort: fallback, note: `'${trimmed}' is not an effort level [${SEAT_EFFORTS.join(", ")}]; using '${fallback}'` }
+}

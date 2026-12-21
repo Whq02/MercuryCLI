@@ -1,0 +1,131 @@
+type Tone = "ok" | "warn" | "fail" | "neutral" | "accent"
+
+type RunRow = { section: string, line: string, detail: string[], tone: Tone }
+
+const LIFECYCLE_TONE: Record<runKernel.RunLifecycle, Tone> = {
+  idle: "neutral",
+  active: "accent",
+  paused: "warn",
+  blocked: "warn",
+  interrupted: "warn",
+  failed: "fail",
+  cancelled: "neutral",
+  completed: "ok"
+}
+
+function age(at: int | null, now: int): string {
+  if (at == null || at == 0) {
+    return "\u{2014}"
+  }
+  const s = max(0, Math.round((now - at) / 1000.0))
+  if (s < 90) {
+    return `${s}s ago`
+  }
+  if (s < 5400) {
+    return `${Math.round(s / 60.0)}m ago`
+  }
+  return `${Math.round(s / 3600.0)}h ago`
+}
+
+function effectLine(e: runKernel.RunToolEffectRecord, now: int): string {
+  const mark = e.outcome == "succeeded" ? "+" : e.outcome == "failed" ? "x" : "?"
+  return `${mark} ${e.operation != "" ? e.operation : e.toolName} ${e.outcome}${e.changedPaths.length > 0 ? ` \u{2192} ${e.changedPaths.join(", ")}` : ""} (${age(e.at, now)})`
+}
+
+function buildRunRows(snapshot: runKernel.RunSnapshot, now: int): RunRow[] {
+  let rows: RunRow[] = []
+  rows.push({
+    section: "RUN",
+    line: `${snapshot.lifecycle.toUpperCase()}${itemGap.GAP}phase ${snapshot.phase}${itemGap.GAP}started ${age(snapshot.startedAt, now)}${itemGap.GAP}updated ${age(snapshot.updatedAt, now)}`,
+    detail: [
+      `objective: ${snapshot.objective}`,
+      `run id: ${snapshot.runId}`,
+      `phase reason: ${snapshot.phaseReason}`,
+      `substantive: ${snapshot.substantive ? "yes" : "no (lightweight turn \u{2014} not persisted)"}`,
+      `continuations: ${snapshot.continuationCount}`
+    ],
+    tone: LIFECYCLE_TONE[snapshot.lifecycle]
+  })
+  const open = runKernel.openDeliverables(snapshot)
+  const done = snapshot.deliverables.filter(d => d.state == "done").length
+  if (snapshot.deliverables.length > 0) {
+    rows.push({
+      section: "DELIVERABLES",
+      line: `${done}/${snapshot.deliverables.length} done${open.length > 0 ? `${itemGap.GAP}next open: ${open[0].title != "" ? open[0].title : open[0].id}` : `${itemGap.GAP}all closed`}`,
+      detail: snapshot.deliverables.map(d => `[${d.state}] ${d.title != "" ? d.title : d.id}`),
+      tone: open.length == 0 ? "ok" : "accent"
+    })
+  }
+  const blocker = snapshot.blocker
+  const stopped = snapshot.lastStopDecision
+  if (blocker != null) {
+    rows.push({ section: "BLOCKER", line: `${blocker.ownedBy}: ${blocker.description}`, detail: [`resumes when: ${blocker.resumeCondition}`, `since: ${age(blocker.at, now)}`], tone: "warn" })
+  } else if (snapshot.nextAction != "") {
+    rows.push({ section: "NEXT", line: snapshot.nextAction, detail: stopped != null ? [`last stop decision: ${stopped.decision} (${age(stopped.at, now)})`, stopped.detail] : [], tone: "accent" })
+  }
+  rows.push({
+    section: "EFFECTS",
+    line: snapshot.recentEffects.length == 0 ? "no tool effects yet" : `${snapshot.totalChangedPaths} path(s) changed${itemGap.GAP}${snapshot.unresolvedBadEffects} unresolved failed/indeterminate${itemGap.GAP}${snapshot.pendingTools.length} in flight`,
+    detail: [...snapshot.recentEffects.slice(-10).map(e => effectLine(e, now)), ...snapshot.changedPaths.slice(-10).map(p => `changed: ${p}`)],
+    tone: snapshot.unresolvedBadEffects > 0 ? "warn" : "neutral"
+  })
+  const evidence = snapshot.verification.state
+  rows.push({ section: "EVIDENCE", line: `${evidence} \u{2014} ${snapshot.verification.detail}`, detail: [], tone: evidence == "verified" ? "ok" : evidence == "failed" ? "fail" : evidence == "stale" ? "warn" : "neutral" })
+  const moved = snapshot.lastContextTransition
+  rows.push({ section: "CONTEXT", line: `epoch ${snapshot.contextEpoch}${moved != null ? `${itemGap.GAP}last: ${moved.kind} (${age(moved.at, now)})` : `${itemGap.GAP}no transitions yet`}`, detail: moved != null ? [`reason: ${moved.reason}`] : [], tone: "neutral" })
+  const ide = snapshot.ideFeedback
+  const ideAt = ide.at
+  rows.push({ section: "IDE", line: `${ide.state}${ideAt != null && ideAt != 0 ? ` (${age(ideAt, now)})` : ""} \u{2014} ${ide.detail}`, detail: [], tone: ide.state == "clean" ? "ok" : ide.state == "dirty" ? "warn" : "neutral" })
+  rows.push({ section: "TIMELINE", line: `${snapshot.totalEvents} event(s)${itemGap.GAP}showing last ${min(12, snapshot.recentEvents.length)}`, detail: snapshot.recentEvents.slice(-12).map(e => `${e.type} (${age(e.at, now)})`), tone: "neutral" })
+  return rows
+}
+
+function buildBootRecoveryRow(recovery: recoveryOrchestrator.BootRecoveryState): RunRow | null {
+  const line = recoveryOrchestrator.bootRecoveryStatusLine(recovery)
+  if (line == null) {
+    return null
+  }
+  const r = recovery.report
+  let detail: string[] = []
+  if (r != null) {
+    detail.push(`scope: ${r.scope}${itemGap.GAP}started ${r.startedAt}${itemGap.GAP}${r.durationMs}ms`)
+    detail.push(`orphan temps: ${r.orphanTemps.removed} removed across ${r.orphanTemps.dirsSwept} dir(s)`)
+    const journal = r.runJournal
+    if (journal != null) {
+      detail.push(`run journal: ${journal.scanned} scanned${itemGap.GAP}${journal.rolledForward.length} rolled forward${itemGap.GAP}${journal.compensated.length} compensated${itemGap.GAP}${journal.unrecoverable.length} unrecoverable`)
+    }
+    detail.push(`dead-epoch tasks: ${r.deadEpochTasks.removed} reclaimed across ${r.deadEpochTasks.listsChecked} list(s)`)
+    if (r.quarantine.recent > 0) {
+      detail.push(`store quarantines: ${r.quarantine.recent} in the last 24h (${r.quarantine.total} on the ledger)`)
+    }
+    detail.push(...r.errors.map(e => `error: ${e}`))
+    detail.push(...r.notes.map(n => `note: ${n}`))
+  }
+  return { section: "RECOVERY", line: line.text, detail, tone: line.tone == "ok" ? "ok" : line.tone == "warn" ? "warn" : "neutral" }
+}
+
+function buildRunCapsuleLine(snapshot: runKernel.RunSnapshot | null): string | null {
+  if (snapshot == null || !snapshot.substantive) {
+    return null
+  }
+  if (snapshot.lifecycle == "completed" || snapshot.lifecycle == "cancelled") {
+    return null
+  }
+  const done = snapshot.deliverables.filter(d => d.state == "done").length
+  let parts: string[] = [`run ${snapshot.lifecycle}`, snapshot.phase]
+  if (snapshot.deliverables.length > 0) {
+    parts.push(`${done}/${snapshot.deliverables.length}`)
+  }
+  const blocker = snapshot.blocker
+  if (blocker != null) {
+    parts.push(`BLOCKED: ${glyphs.truncateToWidth(blocker.description, 40)}`)
+  } else if (snapshot.nextAction != "") {
+    parts.push(`next: ${glyphs.truncateToWidth(snapshot.nextAction, 48)}`)
+  } else if (snapshot.lastAction != "") {
+    parts.push(glyphs.truncateToWidth(snapshot.lastAction, 48))
+  }
+  if (snapshot.unresolvedBadEffects > 0) {
+    parts.push(`${snapshot.unresolvedBadEffects}!`)
+  }
+  return parts.join(itemGap.GAP)
+}

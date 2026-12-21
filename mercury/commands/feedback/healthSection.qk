@@ -1,0 +1,79 @@
+const HEALTH_DEADLINE_MS = 20000
+const FRESH_CERT_MS = 600000
+const ATTENTION: healthCertCore.HealthStatus[] = ["fail", "stale", "warn"]
+
+type AttentionLine = { label: string, status: string, evidence: string, fix: string }
+
+function summaryLine(counts: Map<string, int>, verdict: string, source: string): string {
+  const n = (status: string) => counts.get(status) ?? 0
+  return `verdict ${verdict}${itemGap.GAP}ok ${n("ok")}${itemGap.GAP}warn ${n("warn")}${itemGap.GAP}fail ${n("fail")}${itemGap.GAP}stale ${n("stale")}${itemGap.GAP}unknown ${n("unknown")}${itemGap.GAP}${source}`
+}
+
+function attentionRows(rows: AttentionLine[]): string[] {
+  if (rows.length == 0) {
+    return ["- no failing or warning rows"]
+  }
+  return rows.map(r => `- ${r.label}: ${r.status} \u{2014} ${r.evidence}${r.fix != "" ? `${itemGap.GAP}fix: ${r.fix}` : ""}`)
+}
+
+function renderLastCertSection(summary: healthCertCore.LastCertSummary): string {
+  const line = summaryLine(summary.counts, summary.verdict, `certificate recorded ${summary.ranAt} (v${summary.version})`)
+  return [line, ...attentionRows(summary.attention.map(r => ({ label: r.label, status: r.status, evidence: r.evidence, fix: "" })))].join("\n")
+}
+
+function renderCertSection(cert: healthCertCore.HealthCertificate): string {
+  const checks = healthCertCore.flattenChecks(cert.sections)
+  let rows: AttentionLine[] = []
+  for (const sev of ATTENTION) {
+    for (const c of checks) {
+      if (c.status == sev) {
+        rows.push({ label: c.label, status: c.status, evidence: c.evidence, fix: c.fix ?? "" })
+      }
+    }
+  }
+  const line = summaryLine(healthCertCore.countByStatus(checks), cert.verdict, `fast run ${cert.ranAt} in ${cert.durationMs} ms (v${cert.version})`)
+  return [line, ...attentionRows(rows)].join("\n")
+}
+
+function readFreshLastCert(nowMs: int): healthCertCore.LastCertSummary | null uses files, shell {
+  const text = files.read(healthReport.lastCertPath()) catch {
+    return null
+  }
+  const summary = healthCertCore.decodeLastCertSummary(text)
+  if (summary == null) {
+    return null
+  }
+  const ranAt = dates.parse(summary.ranAt) catch {
+    return null
+  }
+  const age = nowMs - ranAt
+  return age >= 0 && age <= FRESH_CERT_MS ? summary : null
+}
+
+door function runHealthBounded(deadlineMs: int): string uses files, clock, shell, screen, random, secrets, network {
+  const token = jobs.kept(spawn healthReport.runHealthReport("fast", false))
+  const until = clock.now() + deadlineMs
+  while (!jobs.ended(token)) {
+    if (clock.now() >= until) {
+      return `health: not run \u{2014} the fast health run passed its ${deadlineMs} ms deadline`
+    }
+    pace.beat(50, "the health run the report waits for ends by its deadline")
+  }
+  const job: Job<healthCertCore.HealthCertificate> | null = jobs.taken(token)
+  if (job == null) {
+    return "health: not run \u{2014} aborted"
+  }
+  try {
+    return renderCertSection(await job)
+  } catch (e: Fault) {
+    return `health: not run \u{2014} ${e.what}`
+  }
+}
+
+function gatherHealthSection(): string uses files, clock, shell, screen, random, secrets, network {
+  const fresh = readFreshLastCert(clock.now())
+  if (fresh != null) {
+    return renderLastCertSection(fresh)
+  }
+  return runHealthBounded(HEALTH_DEADLINE_MS)
+}

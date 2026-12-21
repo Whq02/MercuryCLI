@@ -1,0 +1,110 @@
+type Options = { cancels: bool, backspaceExitsOnEmpty: bool, passthroughCtrlKeys: string[], passthroughKeys: string[] }
+
+type Outcome = "edit" | "exit" | "exitUp" | "cancel" | "pass"
+
+type Typed = { input: input.Input, outcome: Outcome }
+
+function kept(s: input.Input, outcome: Outcome): Typed {
+  return { input: s, outcome }
+}
+
+function edited(s: input.Input): Typed {
+  return { input: s, outcome: "edit" }
+}
+
+function placed(s: input.Input, at: int): Typed {
+  return edited({ ...s, at: max(0, min(s.text.length, at)), goal: -1 })
+}
+
+function killed(s: input.Input, from: int, to: int): Typed {
+  if (from >= to) {
+    return edited(s)
+  }
+  return edited({ ...s, text: s.text.slice(0, from) + s.text.slice(to), at: from, goal: -1, cut: s.text.slice(from, to) })
+}
+
+function emptied(s: input.Input, opts: Options, exits: bool): Typed {
+  return exits ? kept(s, opts.cancels ? "cancel" : "exit") : edited(s)
+}
+
+function processSearchKey(s: input.Input, key: keys.Key, opts: Options): Typed {
+  const letter = key.name == "text" ? key.text.toLowerCase() : ""
+  const passing = key.ctrl ? key.name == "text" && opts.passthroughCtrlKeys.includes(letter) : !key.alt && opts.passthroughKeys.includes(key.name == "text" ? letter : key.name)
+  if (passing) {
+    return kept(s, "pass")
+  }
+  const q = s.text
+  const c = s.at
+  switch (key.name) {
+    case "enter", "down":
+      return kept(s, "exit")
+    case "up":
+      return kept(s, "exitUp")
+    case "escape":
+      if (opts.cancels) {
+        return kept(s, "cancel")
+      }
+      return q.length > 0 ? edited({ ...s, text: "", at: 0, goal: -1 }) : kept(s, "exit")
+    case "backspace":
+      if (key.ctrl) {
+        return killed(s, textSegments.wordStartBefore(q, c), c)
+      }
+      return q.length == 0 ? emptied(s, opts, opts.backspaceExitsOnEmpty) : edited(input.backspace(s))
+    case "delete":
+      return edited(input.erase(s))
+    case "left":
+      return key.ctrl || key.alt ? placed(s, textSegments.wordStartBefore(q, c)) : edited(input.left(s))
+    case "right":
+      return key.ctrl || key.alt ? placed(s, textSegments.wordStartAfter(q, c)) : edited(input.right(s))
+    case "home":
+      return placed(s, 0)
+    case "end":
+      return placed(s, q.length)
+    case "paste":
+      return edited(input.insert(s, key.text))
+    case "text":
+      if (key.ctrl && !key.alt) {
+        switch (letter) {
+          case "g", "c":
+            return emptied(s, opts, opts.cancels)
+          case "h":
+            return q.length == 0 ? emptied(s, opts, opts.backspaceExitsOnEmpty) : edited(input.backspace(s))
+          case "d":
+            return q.length == 0 ? emptied(s, opts, true) : edited(input.erase(s))
+          case "k":
+            return killed(s, c, q.length)
+          case "u":
+            return killed(s, 0, c)
+          case "w":
+            return killed(s, textSegments.wordStartBefore(q, c), c)
+          case "y":
+            return edited(input.insert(s, s.cut))
+          case "b":
+            return edited(input.left(s))
+          case "f":
+            return edited(input.right(s))
+          case "a":
+            return placed(s, 0)
+          case "e":
+            return placed(s, q.length)
+        }
+        return edited(s)
+      }
+      if (key.alt && !key.ctrl) {
+        switch (letter) {
+          case "d":
+            return killed(s, c, textSegments.wordStartAfter(q, c))
+          case "b":
+            return placed(s, textSegments.wordStartBefore(q, c))
+          case "f":
+            return placed(s, textSegments.wordStartAfter(q, c))
+        }
+        return edited(s)
+      }
+      if (key.ctrl || key.alt || key.text.length == 0 || key.text.charCodeAt(0) < 32 || key.text == "\x7f") {
+        return edited(s)
+      }
+      return edited(input.insert(s, key.text))
+  }
+  return edited(s)
+}

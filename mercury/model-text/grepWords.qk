@@ -1,0 +1,15 @@
+const DESCRIPTION = { today: "Searches file contents with ripgrep and returns the matching paths, lines or counts. PDFs and office, EPUB and RTF documents are searched as their extracted text, with page or section labels.", text: "Search file contents with ripgrep. Get the matching paths, lines or counts. Also search the text of PDF, office, EPUB and RTF documents, with page or section labels." }
+
+const FIELD_PATH = { today: "The file or directory to search; the current working directory when omitted.", text: "File or directory: absolute, or relative to the working directory (default: current directory)." }
+
+const FIELD_OUTPUT_MODE = { today: "What comes back: \"files_with_matches\" (the default) lists the paths that match, declarations and documents among them; \"content\" prints each matching line with its path — the mode for reading or counting call sites; \"count\" tallies matches per file.", text: "\"content\" (default) gives each matching line with its path: use it to read or count call sites. \"files_with_matches\" gives the paths that match, which include declarations and documents. \"count\" gives the matches per file." }
+
+const FIELD_CONTEXT = { today: "Same as -C.", text: "Same as -C." }
+
+const FIELD_LINE_NUMBERS = { today: "Prefix output with line numbers (rg -n; \"content\" mode only). On by default.", text: "Line numbers (rg -n), in \"content\" mode only. Default: on." }
+
+const FIELD_TYPE = { today: "Search only one file type (rg --type): js, py, rust, go and the like.", text: "File type (rg --type)." }
+
+const FIELD_HEAD_LIMIT = { today: "Cap the output at the first N lines/entries (default 250); applies in every output mode; 0 lifts the cap.", text: "Maximum lines or entries (default 250, 0 for no limit)." }
+
+const FIELD_OFFSET = { today: "Skip this many lines/entries before the head_limit window applies (paging). Default 0.", text: "Lines or entries to skip first (default 0)." }

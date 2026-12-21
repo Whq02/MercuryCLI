@@ -1,0 +1,87 @@
+const GEMINI_USAGE_ABSENCE_NOTE = "Usage is metered per model on the Google Cloud project behind this credential; the Gemini API states no usage, quota or credit figure to it (no usage endpoint, no quota headers on its replies) \u{2014} the Cloud console Quotas page for the Generative Language API, or Google AI Studio, is the view."
+const GEMINI_PLAN_USAGE_ABSENCE_NOTE = "Google states no spend or credit figure for a Google sign-in; the tier it reports and the quota left per model on its roster (read with the model list) are the only meters it gives \u{2014} the plan's own page at one.google.com is the view."
+const GEMINI_AI_PLAN_USAGE_ABSENCE_NOTE = "Google states no usage figure for the Google AI Ultra plan: each model has a daily limit of its own, and Google says only when one is reached \u{2014} that model then shows here with when it resets."
+const DAY_MS = 86400000
+
+function resetAtMs(text: string): int {
+  if (text == "") {
+    return -1
+  }
+  const at = dates.parse(text) catch {
+    return -1
+  }
+  return at
+}
+
+function geminiPlanUsageFigures(plan: geminiAccounts.GeminiPlanFacts): providerUsage.UsageFigureView[] uses files, shell, secrets {
+  let tier: providerUsage.UsageFigureView = { key: "plan-tier", label: "tier Google reports", value: geminiPlanAccess.geminiPlanTierWords(plan.tier ?? null), source: "endpoint", freshForMs: DAY_MS }
+  tier.observedAtMs = plan.tierReadAtMs
+  let figures: providerUsage.UsageFigureView[] = [tier]
+  const roster = geminiCatalogue.getCachedGeminiPlanCatalogue()
+  if (roster == null || roster.fetchedAtMs <= 0) {
+    return figures
+  }
+  for (const model of roster.models) {
+    const left = model.quota?.remainingFraction
+    if (left == null) {
+      continue
+    }
+    let figure: providerUsage.UsageFigureView = { key: `plan-quota:${model.id}`, label: `${model.displayName ?? model.id} quota left`, value: `${Math.round(left * 100)}%`, observedAtMs: roster.fetchedAtMs, source: "endpoint", freshForMs: usageFreshness.usageStaleAfterMs() }
+    const at = resetAtMs(model.quota?.resetTime ?? "")
+    if (at >= 0) {
+      figure.resetsAtMs = at
+    }
+    figures.push(figure)
+  }
+  return figures
+}
+
+function geminiUsageView(now: int): providerUsage.ActiveSourceUsage uses files, shell, secrets {
+  const account = geminiAccounts.resolveGeminiAccount()
+  if (account == null) {
+    return { provider: "gemini", sourceKind: "none", label: "Gemini usage", identity: "", shape: "none", windows: [], pools: [], spend: providerUsage.noSpend(), whyNot: "not connected \u{2014} /logins adds Gemini" }
+  }
+  const credits: providerUsage.UsageCreditsView = { state: "unreported", reason: providerUsage.CREDITS_UNREPORTED_WORDS, compact: "not reported" }
+  if (account.kind == "ai-plan") {
+    let limits: providerUsage.UsageFigureView[] = []
+    for (const limit of geminiAiPlanRefusals.geminiAiPlanDailyLimits(now)) {
+      let figure: providerUsage.UsageFigureView = { key: `ai-plan-limit:${limit.model}`, label: geminiAiPlanModels.geminiAiPlanModel(limit.model)?.name ?? limit.model, value: "today's limit reached", observedAtMs: limit.observedAtMs, source: "headers" }
+      figure.resetsAtMs = limit.resetsAtMs
+      limits.push(figure)
+    }
+    let view: providerUsage.ActiveSourceUsage = { provider: "gemini", sourceKind: "oauth", label: "Gemini usage", identity: account.label, shape: "api-spend", windows: [], pools: [], credits, spend: providerUsage.noSpend(), absence: GEMINI_AI_PLAN_USAGE_ABSENCE_NOTE, tier: geminiAiPlan.GEMINI_AI_PLAN_LABEL }
+    if (limits.length > 0) {
+      view.figures = limits
+    }
+    return view
+  }
+  const limited = geminiUsageState.geminiLimitWindow(now)
+  const plan = account.kind == "plan" ? geminiAccounts.geminiPlanFacts() : null
+  const noFigures: providerUsage.UsageFigureView[] = []
+  const planFigures = plan == null ? noFigures : geminiPlanUsageFigures(plan)
+  const planNote = plan == null ? null : geminiPlanQuota.geminiPlanQuotaReadNote(geminiCatalogue.getCachedGeminiPlanCatalogue())
+  let view: providerUsage.ActiveSourceUsage = {
+    provider: "gemini",
+    sourceKind: account.kind == "api-key" ? "api-key" : "oauth",
+    label: account.kind == "api-key" ? "API usage" : "Gemini usage",
+    identity: account.label,
+    shape: "api-spend",
+    windows: [],
+    pools: [],
+    credits,
+    spend: providerUsage.noSpend(),
+    absence: plan == null ? GEMINI_USAGE_ABSENCE_NOTE : GEMINI_PLAN_USAGE_ABSENCE_NOTE,
+    tier: plan != null ? geminiPlanAccess.geminiPlanTierWords(plan.tier ?? null) : account.kind == "oauth" ? "Google sign-in" : providerUsageShared.API_BILLING_TIER
+  }
+  if (planFigures.length > 0) {
+    view.figures = planFigures
+  }
+  if (planNote != null) {
+    view.readerNote = planNote
+    view.readerNoteCompact = planNote
+  }
+  if (limited.state == "limited") {
+    view.limited = { resetsAtMs: limited.resetsAtMs ?? 0 }
+  }
+  return view
+}

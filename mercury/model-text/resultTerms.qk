@@ -1,0 +1,12 @@
+const TERMS = [
+  "bridge",
+  "setup",
+  "JS",
+  "ES module",
+  "Web Crypto",
+  "Node",
+  "child processes",
+  "top-level",
+  "native code",
+  "global",
+]

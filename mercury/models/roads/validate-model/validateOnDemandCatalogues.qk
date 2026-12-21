@@ -1,0 +1,297 @@
+function keyRefused(snapshot: compatRoadCatalogue.Snapshot | null, family: string): string {
+  const lastError = snapshot?.lastError ?? ""
+  return validateModelResult.credentialRefused(lastError) ? `${lastError} \u{2014} /logins ${family} replaces the key.` : ""
+}
+
+function validateXaiModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("xai")) {
+    return validateModelResult.refused("xAI is unavailable \u{2014} no API key (/logins xai, or set XAI_API_KEY).")
+  }
+  validateModelResult.pending("xai")
+  const snapshot = compatRoadCatalogue.getCached("xai")
+  const id = trimmed.toLowerCase()
+  if (id == "grok") {
+    return snapshot != null && snapshot.models.length > 0 ? validateModelResult.valid() : validateModelResult.refused("xAI's live list has not served a chat model for 'grok' yet \u{2014} /model refreshes it.")
+  }
+  if (!xaiPins.isXaiChatModelId(id)) {
+    return validateModelResult.refused("This xAI model is not on the supported chat-completions road.")
+  }
+  const refusedKey = keyRefused(snapshot, "xai")
+  if (refusedKey != "") {
+    return validateModelResult.refused(refusedKey)
+  }
+  if (snapshot != null && snapshot.fetchedAtMs > 0 && !snapshot.models.some(row => row.id.toLowerCase() == id || (row.aliases ?? []).some(alias => alias.toLowerCase() == id))) {
+    return validateModelResult.refused(`Model "${trimmed}" is not listed by the xAI account's live catalogue.`)
+  }
+  return validateModelResult.valid()
+}
+
+function validateMetaModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("meta")) {
+    return validateModelResult.refused("Meta is unavailable \u{2014} no API key (/logins meta, or set MODEL_API_KEY).")
+  }
+  validateModelResult.pending("meta")
+  const snapshot = compatRoadCatalogue.getCached("meta")
+  const id = trimmed.toLowerCase()
+  const lastError = snapshot?.lastError ?? ""
+  if (validateModelResult.credentialRefused(lastError)) {
+    return validateModelResult.refused(metaAccounts.connected() && metaAccounts.wins() ? `${lastError}; run /logins to sign in with Meta again.` : `${lastError} \u{2014} /logins meta replaces the key.`)
+  }
+  if (id == "muse") {
+    return compatRoadCatalogue.newest("meta") != null ? validateModelResult.valid() : validateModelResult.refused("Meta's live list has not served a Standard Muse Spark model for 'muse' yet \u{2014} /model refreshes it. Contributor models must be selected explicitly.")
+  }
+  if (!metaPins.isMetaChatModelId(id)) {
+    return validateModelResult.refused("This Meta model is not on the supported Muse Spark chat road.")
+  }
+  if (snapshot != null && snapshot.fetchedAtMs > 0 && !validateModelResult.listedIn(snapshot, id)) {
+    return validateModelResult.refused(`Model "${trimmed}" is not listed by the Meta account's live catalogue.`)
+  }
+  return validateModelResult.valid()
+}
+
+function validateMistralModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("mistral")) {
+    return validateModelResult.refused("Mistral is unavailable \u{2014} no API key (/logins mistral, or set MISTRAL_API_KEY).")
+  }
+  validateModelResult.pending("mistral")
+  const snapshot = compatRoadCatalogue.getCached("mistral")
+  const id = trimmed.toLowerCase()
+  const refusedKey = keyRefused(snapshot, "mistral")
+  if (refusedKey != "") {
+    return validateModelResult.refused(refusedKey)
+  }
+  if (id == "mistral") {
+    return compatRoadCatalogue.newest("mistral") != null ? validateModelResult.valid() : validateModelResult.refused("Mistral's live list has not served a chat model for 'mistral' yet \u{2014} /model refreshes it.")
+  }
+  if (!mistralPins.isMistralChatModelId(id)) {
+    return validateModelResult.refused("This Mistral model is not on the chat-completions road.")
+  }
+  if (snapshot != null && snapshot.fetchedAtMs > 0 && compatRoadCatalogue.listedModel("mistral", snapshot, id) == null) {
+    return validateModelResult.refused(`Model "${trimmed}" is not listed by the Mistral account's live catalogue.`)
+  }
+  return validateModelResult.valid()
+}
+
+function validateZenModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("zen")) {
+    return validateModelResult.refused("OpenCode Zen is unavailable \u{2014} no API key (/logins zen, or set OPENCODE_API_KEY).")
+  }
+  const wire = zenPins.zenWireId(trimmed)
+  if (wire == "") {
+    return validateModelResult.refused(`'${trimmed}' names no model inside the zen/ namespace \u{2014} /model lists the live Zen rows.`)
+  }
+  validateModelResult.pending("zen")
+  const snapshot = compatRoadCatalogue.getCached("zen")
+  const refusedKey = keyRefused(snapshot, "zen")
+  if (refusedKey != "") {
+    return validateModelResult.refused(refusedKey)
+  }
+  if (snapshot != null && snapshot.fetchedAtMs > 0 && !validateModelResult.listedIn(snapshot, wire)) {
+    return validateModelResult.refused(`Model "${trimmed}" is not listed by the OpenCode Zen catalogue.`)
+  }
+  return validateModelResult.valid()
+}
+
+function validateMinimaxModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("minimax")) {
+    return validateModelResult.refused("MiniMax is unavailable \u{2014} no API key (/logins minimax, or set MINIMAX_API_KEY).")
+  }
+  validateModelResult.pending("minimax")
+  const snapshot = compatRoadCatalogue.getCached("minimax")
+  if (validateModelResult.laneEmpty(snapshot)) {
+    return validateModelResult.refused(catalogueBody.EMPTY_CATALOGUE)
+  }
+  const id = trimmed.toLowerCase()
+  const refusedKey = keyRefused(snapshot, "minimax")
+  if (refusedKey != "") {
+    return validateModelResult.refused(refusedKey)
+  }
+  if (id == "minimax") {
+    return compatRoadCatalogue.newest("minimax") != null ? validateModelResult.valid() : validateModelResult.refused("MiniMax's live list has not served a text model for 'minimax' yet \u{2014} /model refreshes it.")
+  }
+  if (!minimaxPins.isMinimaxTextModelId(id)) {
+    return validateModelResult.refused("This MiniMax model is not on the text road; the video, speech, music and image lines are not supported here.")
+  }
+  if (snapshot != null && snapshot.models.length > 0 && compatRoadCatalogue.listedModel("minimax", snapshot, id) == null) {
+    return validateModelResult.refused(`Model "${trimmed}" is not listed by the MiniMax account's live catalogue.`)
+  }
+  return validateModelResult.valid()
+}
+
+function validateQwenModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (qwenAccounts.resolveQwenAccount() == null) {
+    return validateModelResult.refused("Qwen is unavailable \u{2014} no QwenCloud or Model Studio API key (/logins qwen, or set DASHSCOPE_API_KEY).")
+  }
+  if (qwenCatalogue.getCachedQwenCatalogue() == null) {
+    qwenCatalogue.refreshQwenCatalogue(false, clock.now())
+  }
+  const snapshot = qwenCatalogue.getCachedQwenCatalogue()
+  if (snapshot != null && (snapshot.needsBinding ?? false)) {
+    return validateModelResult.refused(qwenCatalogue.QWEN_BINDING_NOTICE)
+  }
+  const scope = qwenCatalogue.qwenPinScope(snapshot)
+  if (scope != "coding-plan" && snapshot != null && validateModelResult.emptyList(snapshot.fetchedAtMs, snapshot.models.length)) {
+    return validateModelResult.refused(catalogueBody.EMPTY_CATALOGUE)
+  }
+  const id = trimmed.toLowerCase()
+  const lastError = snapshot?.lastError ?? ""
+  if (validateModelResult.credentialRefused(lastError)) {
+    return validateModelResult.refused(`${lastError} \u{2014} /logins qwen re-binds the key.`)
+  }
+  if (id == "qwen") {
+    return qwenCatalogue.newestQwenModel() != null ? validateModelResult.valid() : validateModelResult.refused("Qwen's list has not served a text model for 'qwen' yet \u{2014} /model refreshes it.")
+  }
+  if (!qwenPins.isQwenTextModelId(id)) {
+    return validateModelResult.refused("This Qwen model is not on the text road; the speech, image, video, embedding and rerank lines are not supported here.")
+  }
+  if (scope == "coding-plan" || (scope == "token-plan" && (qwenPins.qwenDisplayPin(id)?.codingPlanOnly ?? false))) {
+    return validateModelResult.valid()
+  }
+  if (snapshot != null && snapshot.models.length > 0 && qwenCatalogue.qwenListedModel(snapshot, id) == null) {
+    return validateModelResult.refused(`Model "${trimmed}" is not listed by the ${snapshot.endpointLabel ?? "bound"} endpoint's live catalogue.`)
+  }
+  return validateModelResult.valid()
+}
+
+function validateTogetherModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("together")) {
+    return validateModelResult.refused("Together AI is unavailable \u{2014} no API key (/logins together, or set TOGETHER_API_KEY).")
+  }
+  const wire = togetherPins.togetherWireId(trimmed)
+  if (wire == "") {
+    return validateModelResult.refused(`'${trimmed}' names no model inside the together/ namespace \u{2014} /model lists the live Together AI rows.`)
+  }
+  validateModelResult.pending("together")
+  const snapshot = compatRoadCatalogue.getCached("together")
+  if (validateModelResult.laneEmpty(snapshot)) {
+    return validateModelResult.refused(catalogueBody.EMPTY_CATALOGUE)
+  }
+  const refusedKey = keyRefused(snapshot, "together")
+  if (refusedKey != "") {
+    return validateModelResult.refused(refusedKey)
+  }
+  if (snapshot != null && snapshot.models.length > 0 && !validateModelResult.listedIn(snapshot, wire)) {
+    return validateModelResult.refused(`Model "${trimmed}" is not listed by the Together AI chat catalogue.`)
+  }
+  return validateModelResult.valid()
+}
+
+function validateCohereModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("cohere")) {
+    return validateModelResult.refused("Cohere is unavailable \u{2014} no API key (/logins cohere, or set COHERE_API_KEY).")
+  }
+  validateModelResult.pending("cohere")
+  const snapshot = compatRoadCatalogue.getCached("cohere")
+  if (validateModelResult.laneEmpty(snapshot)) {
+    return validateModelResult.refused(catalogueBody.EMPTY_CATALOGUE)
+  }
+  const id = trimmed.toLowerCase()
+  const refusedKey = keyRefused(snapshot, "cohere")
+  if (refusedKey != "") {
+    return validateModelResult.refused(refusedKey)
+  }
+  if (id == "cohere") {
+    return compatRoadCatalogue.newest("cohere") != null ? validateModelResult.valid() : validateModelResult.refused("Cohere's live list has not served a chat model for 'cohere' yet \u{2014} /model refreshes it.")
+  }
+  if (!coherePins.isCohereChatModelId(id)) {
+    return validateModelResult.refused("This Cohere model is not on the chat-completions road.")
+  }
+  if (snapshot != null && snapshot.models.length > 0 && compatRoadCatalogue.listedModel("cohere", snapshot, id) == null) {
+    return validateModelResult.refused(`Model "${trimmed}" is not listed by the Cohere account's live catalogue.`)
+  }
+  return validateModelResult.valid()
+}
+
+function validateGroqModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("groq")) {
+    return validateModelResult.refused("Groq is unavailable \u{2014} no API key (/logins groq, or set GROQ_API_KEY).")
+  }
+  const wire = groqPins.groqWireId(trimmed)
+  if (!groqPins.isGroqTextModelId(wire)) {
+    return validateModelResult.refused("Groq requires a text model qualified as groq/<id>.")
+  }
+  validateModelResult.pending("groq")
+  const snapshot = compatRoadCatalogue.getCached("groq")
+  if (validateModelResult.laneEmpty(snapshot)) {
+    return validateModelResult.refused(catalogueBody.EMPTY_CATALOGUE)
+  }
+  const refusedKey = keyRefused(snapshot, "groq")
+  if (refusedKey != "") {
+    return validateModelResult.refused(refusedKey)
+  }
+  const listed = snapshot != null && snapshot.models.length > 0 ? compatRoadCatalogue.listedModel("groq", snapshot, wire) != null : groqPins.groqUnlistedPin(wire) != null
+  return listed ? validateModelResult.valid() : validateModelResult.refused(`Model "${trimmed}" is not listed by the available Groq text catalogue.`)
+}
+
+function validateMeliousModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("melious")) {
+    return validateModelResult.refused("Melious is unavailable \u{2014} no API key (/logins melious, or set MELIOUS_API_KEY).")
+  }
+  validateModelResult.pending("melious")
+  const snapshot = compatRoadCatalogue.getCached("melious")
+  const refusedKey = keyRefused(snapshot, "melious")
+  if (refusedKey != "") {
+    return validateModelResult.refused(refusedKey)
+  }
+  if (snapshot != null && snapshot.fetchedAtMs > 0 && (snapshot.lastError ?? "") == "" && meliousCatalogue.meliousListedModel(trimmed) == null) {
+    return validateModelResult.refused(`Model "${trimmed}" is not listed by the available Melious AI chat catalogue.`)
+  }
+  return validateModelResult.valid()
+}
+
+function validateCerebrasModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("cerebras")) {
+    return validateModelResult.refused("Cerebras is unavailable \u{2014} no API key (/logins cerebras, or set CEREBRAS_API_KEY).")
+  }
+  const wire = cerebrasPins.cerebrasWireId(trimmed)
+  if (!cerebrasPins.isCerebrasTextModelId(wire)) {
+    return validateModelResult.refused("Cerebras requires a text model qualified as cerebras/<id>.")
+  }
+  validateModelResult.pending("cerebras")
+  const snapshot = compatRoadCatalogue.getCached("cerebras")
+  if (validateModelResult.laneEmpty(snapshot)) {
+    return validateModelResult.refused(catalogueBody.EMPTY_CATALOGUE)
+  }
+  const refusedKey = keyRefused(snapshot, "cerebras")
+  if (refusedKey != "") {
+    return validateModelResult.refused(refusedKey)
+  }
+  const listed = snapshot != null && snapshot.models.length > 0 ? compatRoadCatalogue.listedModel("cerebras", snapshot, wire) != null : cerebrasPins.cerebrasDisplayPin(wire) != null
+  return listed ? validateModelResult.valid() : validateModelResult.refused(`Model "${trimmed}" is not listed by the available Cerebras text catalogue.`)
+}
+
+function validateDevinModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (devinAccounts.resolveDevinAccount() == null) {
+    return validateModelResult.refused("Devin is unavailable \u{2014} no sign-in or API key (/logins devin, or set WINDSURF_API_KEY).")
+  }
+  validateModelResult.pending("devin")
+  const snapshot = devinCatalogue.getCachedDevinCatalogue()
+  if (snapshot != null && (snapshot.credentialRefused ?? false)) {
+    return validateModelResult.refused(`${snapshot.lastError ?? ""} \u{2014} /logins devin signs in again.`)
+  }
+  if (snapshot != null && snapshot.fetchedAtMs > 0 && devinCatalogue.devinListedModel(snapshot, trimmed) == null) {
+    return validateModelResult.refused(`Model "${trimmed}" is not listed by the available Devin catalogue.`)
+  }
+  return validateModelResult.valid()
+}
+
+function validateFireworksModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("fireworks")) {
+    return validateModelResult.refused("Fireworks is unavailable \u{2014} no API key (/logins fireworks, or set FIREWORKS_API_KEY).")
+  }
+  const wire = fireworksPins.fireworksWireId(trimmed)
+  if (!fireworksPins.isFireworksTextModelId(wire)) {
+    return validateModelResult.refused("Fireworks requires a text model qualified as fireworks/<id>.")
+  }
+  validateModelResult.pending("fireworks")
+  const snapshot = compatRoadCatalogue.getCached("fireworks")
+  if (validateModelResult.laneEmpty(snapshot)) {
+    return validateModelResult.refused(catalogueBody.EMPTY_CATALOGUE)
+  }
+  const refusedKey = keyRefused(snapshot, "fireworks")
+  if (refusedKey != "") {
+    return validateModelResult.refused(refusedKey)
+  }
+  const listed = snapshot != null && snapshot.models.length > 0 ? compatRoadCatalogue.listedModel("fireworks", snapshot, wire) != null : fireworksPins.fireworksDisplayPin(wire) != null
+  return listed ? validateModelResult.valid() : validateModelResult.refused(`Model "${trimmed}" is not listed by the available Fireworks text catalogue.`)
+}

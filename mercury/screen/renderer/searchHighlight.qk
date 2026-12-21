@@ -1,0 +1,67 @@
+type RowText = { text: string, cellColumns: int[], cellWidths: int[], unitToContribution: int[] }
+
+function skipCell(zones: click.Zone[], y: int, x: int): bool {
+  return zones.some(zone => zone.row == y && zone.action == click.UNSELECTABLE && x >= zone.from && x < zone.to)
+}
+
+function readRowText(row: string, y: int, zones: click.Zone[]): RowText {
+  let out: RowText = { text: "", cellColumns: [], cellWidths: [], unitToContribution: [] }
+  let column = 0
+  let at = 0
+  while (at < row.length) {
+    if (row.charCodeAt(at) == 27) {
+      at = wrap.sequence(row, at)
+      continue
+    }
+    const end = wrap.step(row, at)
+    const wide = wrap.measure(row, at, end)
+    if (wide > 0 && !skipCell(zones, y, column)) {
+      const lower = row.slice(at, end).toLowerCase()
+      const contribution = out.cellColumns.length
+      out.cellColumns.push(column)
+      out.cellWidths.push(wide)
+      out.text += lower
+      for (let unit = 0; unit < lower.length; unit += 1) {
+        out.unitToContribution.push(contribution)
+      }
+    }
+    column += wide
+    at = end
+  }
+  return out
+}
+
+function matchesInRow(row: string, y: int, zones: click.Zone[], needle: string): matchPositions.MatchPosition[] {
+  let hits: matchPositions.MatchPosition[] = []
+  const line = readRowText(row, y, zones)
+  if (needle == "" || line.text.length < needle.length) {
+    return hits
+  }
+  let from = 0
+  while (true) {
+    const idx = line.text.indexOf(needle, from)
+    if (idx < 0) {
+      return hits
+    }
+    from = idx + needle.length
+    const first = line.unitToContribution[idx]
+    const last = line.unitToContribution[from - 1]
+    const col = line.cellColumns[first]
+    hits.push({ row: y, col, len: line.cellColumns[last] + line.cellWidths[last] - col })
+  }
+  return hits
+}
+
+function applySearchHighlight(rows: string[], zones: click.Zone[], query: string): string[] {
+  if (query == "") {
+    return rows
+  }
+  const needle = query.toLowerCase()
+  let out = rows
+  for (let y = 0; y < out.length; y += 1) {
+    for (const hit of matchesInRow(out[y], y, zones, needle)) {
+      out[y] = celltint.paint(out[y], hit.col, hit.col + hit.len, "7", "27")
+    }
+  }
+  return out
+}

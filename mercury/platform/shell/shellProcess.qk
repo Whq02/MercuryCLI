@@ -1,0 +1,221 @@
+const HARD_CAP_MULTIPLIER = 10
+const SIZE_WATCHDOG_INTERVAL_MS = 5000
+const POLL_SAMPLE_BYTES = 4096
+const TAIL_BYTES = 8192
+const RECENT_VIEW_LINES = 5
+const FULL_VIEW_LINES = 100
+const OUTPUT_RETRY_DELAY_MS = 50
+
+type OutputLoss = { chars: int, error: string }
+
+let losses: Map<string, OutputLoss> = new Map()
+
+door function lost(path: string, chars: int, error: string) {
+  losses.set(path, { chars: (losses.get(path)?.chars ?? 0) + chars, error })
+}
+
+door function owed(path: string): OutputLoss | null {
+  const loss = losses.get(path) ?? null
+  losses.delete(path)
+  return loss
+}
+
+door function begin(id: string) uses files, shell, clock, random, screen, network, secrets {
+  jobs.kept(spawn watched(id))
+}
+
+function watched(id: string): int uses files, shell, clock, random, screen, network, secrets {
+  const task = shellTaskState.look(id)
+  if (task == null) {
+    return 0
+  }
+  if (task.stop != "" || crew.halted(task.seat)) {
+    shellTaskState.settle(id, 137, task.stop != "" ? task.stop : "interrupt", clock.now())
+    return 0
+  }
+  let child = -1
+  const confined = task.confined
+  const launch = task.launch
+  try {
+    const handed = subprocessEnv.handedOnSecrets(false)
+    if (launch.kind == "program") {
+      child = shell.start(launch.argv, { cwd: launch.cwd, env: launch.env, confine: confined, secrets: handed })
+    } else if (launch.kind == "bash") {
+      child = shell.start(launch.argv, { env: launch.env, confine: confined, secrets: handed })
+    } else {
+      const env = launch.env
+      child = env == null ? shell.start(launch.line, { confine: confined, secrets: handed }) : shell.start(launch.line, { env, confine: confined, secrets: handed })
+    }
+  } catch (e: shell.NotStarted) {
+    shellTaskState.settle(id, 1, "unstarted", clock.now())
+    return 0
+  }
+  shellTaskState.running(id, shell.pid(child), child)
+  let code = -1
+  let killedBy = ""
+  let checked = clock.now()
+  let watch = shellTask.armStallWatchdog(clock.now())
+  let sampled = 0
+  while (code == -1) {
+    const requested = shellTaskState.glance(id)
+    if (requested == null || requested.stop != "" || (!requested.backgrounded && crew.halted(task.seat))) {
+      killedBy = requested == null ? "operator" : requested.stop != "" ? requested.stop : "interrupt"
+      shell.stop(child)
+      code = killedBy == "timeout" ? 143 : 137
+      break
+    }
+    const elapsed = clock.now() - task.startTime
+    const waitMs = elapsed < 100 ? 2 : elapsed < 2000 ? 6 : elapsed < 60000 ? 26 : 101
+    try {
+      if (launch.kind == "program" || launch.pump) {
+        const seen = shell.read(child, waitMs)
+        pumped(task.outputFile, seen.stdout + seen.stderr)
+        code = seen.code
+      } else {
+        code = shell.wait(child, waitMs).code
+      }
+    } catch (e: shell.TimedOut) {
+      const now = clock.now()
+      const state = shellTaskState.glance(id)
+      let stop = state == null ? "operator" : state.stop
+      if (stop == "" && state != null && state.capAt > 0 && now >= state.capAt) {
+        stop = "hardcap"
+      }
+      if (stop == "" && now - checked >= SIZE_WATCHDOG_INTERVAL_MS) {
+        checked = now
+        if (state != null && state.backgrounded) {
+          const size = sized(task.outputFile)
+          if (size > diskOutput.MAX_TASK_OUTPUT_BYTES) {
+            stop = "size"
+          } else {
+            watch = shellTask.stalled(watch, task, size, now)
+          }
+        }
+      }
+      if (stop != "") {
+        shell.stop(child)
+        killedBy = stop
+        code = stop == "timeout" ? 143 : 137
+      }
+    } catch (e: shell.Closed) {
+      code = 1
+    }
+    if (code != -1 || (task.kind == "bash" && task.seat != "" && !requested.backgrounded)) {
+      continue
+    }
+    const size = sized(task.outputFile)
+    if (size != sampled) {
+      sampled = size
+      const view = sampleFileProgress(task.outputFile, size, shellTaskState.viewOf(id)?.lines ?? 0)
+      if (view != null) {
+        shellTaskState.viewed(id, view)
+      }
+    }
+  }
+  const settled = shellTaskState.settle(id, code, killedBy, clock.now())
+  if (settled != null && settled.backgrounded) {
+    taskExecution.projectShellTask(id, "local_bash")
+    if (task.markFile != "") {
+      for (const left of [task.markFile, `${task.markFile}-pipeline`, `${task.markFile}-closing`, `${task.markFile}-closing-1`]) {
+        try {
+          files.remove(left)
+        } catch (e: NotFound | Denied) {
+        }
+      }
+    }
+    shellTask.settleEndedShell(id)
+  }
+  return 0
+}
+
+function pumped(path: string, piece: string) uses files, clock {
+  if (piece == "") {
+    return
+  }
+  const failed = appended(path, piece)
+  if (failed == "") {
+    return
+  }
+  clock.sleep(OUTPUT_RETRY_DELAY_MS)
+  const again = appended(path, piece)
+  if (again != "") {
+    lost(path, piece.length, again)
+  }
+}
+
+function appended(path: string, piece: string): string uses files {
+  const loss = owed(path)
+  const note = loss == null ? "" : resultText.render(shellResultWords.OUTPUT_LOST, [["count", numerals.grouped(loss.chars)], ["error", loss.error]], true)
+  try {
+    files.append(path, note == "" ? piece : `\n${note}\n${piece}`)
+    return ""
+  } catch (e: NotFound) {
+    if (loss != null) lost(path, loss.chars, loss.error)
+    return `ENOENT: ${e.path}`
+  } catch (e: Denied) {
+    if (loss != null) lost(path, loss.chars, loss.error)
+    return `${e.code}: ${e.path}`
+  }
+}
+
+function sampleFileProgress(path: string, size: int, known: int): shellTaskState.LiveView | null uses files {
+  const wanted = min(size, TAIL_BYTES)
+  const tail = files.part(path, size - wanted, wanted) catch {
+    return null
+  }
+  const read = min(tail.length, POLL_SAMPLE_BYTES)
+  const content = tail.slice(tail.length - read)
+  if (content.length == 0) {
+    return { recent: "", all: "", lines: known, bytes: size, incomplete: false, tail }
+  }
+  let cursor = content.length
+  let count = 0
+  let newlines = 0
+  let recentBoundary = 0
+  let fullBoundary = 0
+  while (cursor > 0) {
+    const newline = content.lastIndexOf("\n", cursor - 1)
+    count += 1
+    if (newline != -1) {
+      newlines += 1
+    }
+    if (count == RECENT_VIEW_LINES) {
+      recentBoundary = newline <= 0 ? 0 : newline + 1
+    }
+    if (count == FULL_VIEW_LINES) {
+      fullBoundary = newline <= 0 ? 0 : newline + 1
+    }
+    cursor = newline
+  }
+  const lines = content.endsWith("\n") ? newlines : newlines + 1
+  const whole = read == size
+  return {
+    recent: content.slice(recentBoundary),
+    all: content.slice(fullBoundary),
+    lines: whole ? lines : max((lines * size * 2 + read) / (read * 2), known),
+    bytes: size,
+    incomplete: !whole,
+    tail
+  }
+}
+
+function sized(path: string): int uses files {
+  try {
+    return files.stat(path).size
+  } catch (e: NotFound | Denied) {
+    return 0
+  }
+}
+
+function policyNoticeFor(killedBy: string, timeout: int): resultText.Pair {
+  if (killedBy == "size") {
+    return resultText.format(shellResultWords.TOO_LARGE, [["display", diskOutput.MAX_TASK_OUTPUT_BYTES_DISPLAY]])
+  }
+  if (killedBy == "hardcap") {
+    return resultText.format(shellResultWords.DEADLINE, [["multiplier", String(HARD_CAP_MULTIPLIER)], ["limit", textFormat.formatTimeLimit(timeout)]])
+  }
+  if (killedBy == "timeout") {
+    return resultText.format(shellResultWords.TOO_LONG, [["limit", textFormat.formatTimeLimit(timeout)]])
+  }
+  return resultBlock.same("")
+}

@@ -1,0 +1,103 @@
+function quotedSegment(segment: string): string {
+  let end = segment.length
+  while (end > 0 && segment[end - 1] == "\\") {
+    end -= 1
+  }
+  return `"${segment}${segment.slice(end)}"`
+}
+
+type PercentRun = { start: int, end: int }
+
+function percentRuns(word: string): PercentRun[] {
+  let runs: PercentRun[] = []
+  let i = 0
+  while (i < word.length) {
+    if (word[i] != "%") {
+      i += 1
+      continue
+    }
+    let open = i
+    while (open < word.length && word[open] == "%") {
+      open += 1
+    }
+    let body = open
+    while (body < word.length && word[body] != "%" && word[body] != "*" && word[body] != "?") {
+      body += 1
+    }
+    if (body < word.length && word[body] == "%") {
+      let close = body
+      while (close < word.length && word[close] == "%") {
+        close += 1
+      }
+      runs.push({ start: i, end: close })
+      i = close
+    } else if (open - i >= 2) {
+      runs.push({ start: i, end: open })
+      i = open
+    } else {
+      i = open
+    }
+  }
+  return runs
+}
+
+function onlyPercents(text: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] != "%") {
+      return false
+    }
+  }
+  return text != ""
+}
+
+function barePercentRun(run: string): string {
+  let lead = 0
+  while (lead < run.length && run[lead] == "%") {
+    lead += 1
+  }
+  return `${run.slice(0, lead)}^${run.slice(lead)}`
+}
+
+function windowsBatchTail(words: string[]): string | null {
+  let emitted: string[] = []
+  for (const word of words) {
+    if (word.includes("\"")) {
+      return null
+    }
+    if (!word.includes("%")) {
+      emitted.push(quotedSegment(word))
+      continue
+    }
+    const runs = percentRuns(word)
+    if (runs.length == 0) {
+      emitted.push(quotedSegment(word))
+      continue
+    }
+    if (runs.length > 1) {
+      return null
+    }
+    const run = word.slice(runs[0].start, runs[0].end)
+    const head = word.slice(0, runs[0].start)
+    const tail = word.slice(runs[0].end)
+    if (onlyPercents(run)) {
+      if (head == "" && tail == "") {
+        return null
+      }
+      emitted.push(quotedSegment(word))
+      continue
+    }
+    if (head.includes("%") || tail.includes("%")) {
+      return null
+    }
+    let piece = ""
+    if (head != "") {
+      piece += quotedSegment(head)
+    }
+    piece += barePercentRun(run)
+    if (tail != "") {
+      piece += quotedSegment(tail)
+    }
+    emitted.push(piece)
+  }
+  return `"${emitted.join(" ")}"`
+}

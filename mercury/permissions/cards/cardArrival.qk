@@ -1,0 +1,6 @@
+const CARD_KEY_HOLD_MS = 400
+
+function heldPastFirstPaint(paintedAt: int | null, now: int, key: keys.Key): bool {
+  if (key.ctrl || key.mouse != null) return false
+  return paintedAt == null || now - paintedAt < CARD_KEY_HOLD_MS
+}

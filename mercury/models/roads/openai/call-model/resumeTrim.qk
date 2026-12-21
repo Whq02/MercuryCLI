@@ -1,0 +1,178 @@
+type Trimmed = { history: dialog.Turn[], note: string }
+
+type Candidate = { id: string, chars: int, tokens: int, named: bool }
+
+const FOLD_SOURCES = ["compact", "session_memory", "away_summary", "advisor_fold"]
+
+const IMAGE_REFUSED_WORDS = "refused an image in the last request"
+
+let priorConversation4xx: Map<string, string> = new Map()
+cache(128) let prunedToolResultsByConversation: Map<string, Map<string, string>> = new Map()
+
+door function priorCode(key: string): string | null {
+  return priorConversation4xx.get(key)
+}
+
+door function notePrior4xx(key: string, code: string) {
+  priorConversation4xx.set(key, code)
+}
+
+door function clearPrior4xx(key: string) {
+  priorConversation4xx.delete(key)
+}
+
+door function storedReplacements(key: string): Map<string, string> | null {
+  return prunedToolResultsByConversation.get(key)
+}
+
+door function storeReplacements(key: string, replacements: Map<string, string>) {
+  prunedToolResultsByConversation.set(key, replacements)
+}
+
+function isFoldSource(source: string): bool {
+  return FOLD_SOURCES.includes(source)
+}
+
+function conversation4xxKey(request: dialog.Request): string uses random {
+  const first = request.history.find(turn => turn.at != null)
+  return `${processState.getSessionId()}:${request.seat ?? ""}:${first?.at ?? 0}`
+}
+
+function applyPrunedToolResults(messages: dialog.Turn[], replacements: Map<string, string> | null): dialog.Turn[] {
+  if (replacements == null || replacements.size == 0) {
+    return messages
+  }
+  let firstEdited = -1
+  let mapped: dialog.Turn[] = []
+  for (let idx = 0; idx < messages.length; idx += 1) {
+    const m = messages[idx]
+    if (m.role != "user") {
+      mapped.push(m)
+      continue
+    }
+    let touched = false
+    let parts: dialog.Part[] = []
+    for (const part of m.parts) {
+      if (part.kind == "result") {
+        const replacement = replacements.get(part.id)
+        if (replacement != null && (part.text != replacement || (part.images ?? []).length > 0 || (part.blocks ?? []).length > 0)) {
+          touched = true
+          parts.push(dialog.result(part.id, replacement, part.failed))
+          continue
+        }
+      }
+      parts.push(part)
+    }
+    if (touched && firstEdited == -1) {
+      firstEdited = idx
+    }
+    mapped.push(touched ? { ...m, parts } : m)
+  }
+  return firstEdited == -1 ? mapped : thinkingBinding.stripThinkingFromIndex(mapped, firstEdited)
+}
+
+function refusedImageNote(turn: dialog.Turn): bool {
+  return turn.parts.some(part => part.kind == "text" && part.meta == true && part.text.includes(IMAGE_REFUSED_WORDS))
+}
+
+function priorTurn4xxCodeOf(messages: dialog.Turn[], conversation4xxKey: string): string | null {
+  let sawTrailingUser = false
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i]
+    if (m.role == "user") {
+      if (refusedImageNote(m)) {
+        return null
+      }
+      sawTrailingUser = true
+      continue
+    }
+    if (m.role == "assistant") {
+      break
+    }
+  }
+  return sawTrailingUser ? priorCode(conversation4xxKey) : null
+}
+
+function idsWords(ids: string[]): string {
+  return ids.length <= 3 ? ids.join(", ") : `${ids.slice(0, 3).join(", ")} +${ids.length - 3} more`
+}
+
+function pruneTranscriptFor4xxResume(messages: dialog.Turn[], fault: dialog.Fault, conversation4xxKey: string, now: int): Trimmed | null uses shell {
+  const micro = pruneToolResults.projectTimeBasedPrune(messages, true, { pressure: true, supersededOnly: false, minimumTokensSaved: null }, timeBasedPruneConfig.getTimeBasedPruneConfig(), now)
+  const base = micro == null ? messages : micro.messages
+  let clearedIds: string[] = micro == null ? [] : [...micro.clearedIds]
+  let tokensSaved = micro == null ? 0 : micro.tokensSaved
+  let charsSaved = 0
+  const faultText = fault.said ?? fault.message
+  let stored: Map<string, string> = new Map()
+  const held = storedReplacements(conversation4xxKey)
+  if (held != null) {
+    for (const [id, text] of held) {
+      stored.set(id, text)
+    }
+  }
+  if (micro != null) {
+    for (const each of micro.replacements) {
+      stored.set(each.id, each.text)
+    }
+  }
+  let candidates: Candidate[] = []
+  for (const m of base) {
+    if (m.role != "user") {
+      continue
+    }
+    for (const part of m.parts) {
+      if (part.kind != "result" || clearedIds.includes(part.id) || pruneDigest.isClearedOrDigested(part.text) || part.text.trim() == "") {
+        continue
+      }
+      candidates.push({ id: part.id, chars: pruneDigest.units(part.text), tokens: roughTokenEstimation.estimatePartTokens(part), named: faultText.includes(part.id) })
+    }
+  }
+  let targetIds: string[] = candidates.filter(c => c.named).map(c => c.id)
+  if (targetIds.length == 0 && clearedIds.length == 0 && candidates.length > 0) {
+    const oversized = candidates.filter(c => c.chars >= 4000 || c.tokens >= 1000)
+    targetIds.push(oversized.length > 0 ? oversized[oversized.length - 1].id : candidates[0].id)
+  }
+  let firstEdited = micro == null ? -1 : micro.firstModifiedIndex
+  let rebuilt: dialog.Turn[] = []
+  for (let idx = 0; idx < base.length; idx += 1) {
+    const m = base[idx]
+    let touched = false
+    let parts: dialog.Part[] = []
+    for (const part of m.parts) {
+      if (part.kind == "result" && targetIds.includes(part.id) && !pruneDigest.isClearedOrDigested(part.text)) {
+        touched = true
+        const digest = pruneDigest.digestOf(part.text)
+        tokensSaved += max(1, roughTokenEstimation.estimatePartTokens(part) - roughTokenEstimation.estimateContentTokens(digest))
+        charsSaved += max(0, pruneDigest.units(part.text) - pruneDigest.units(digest))
+        clearedIds.push(part.id)
+        stored.set(part.id, digest)
+        parts.push(dialog.result(part.id, digest, part.failed))
+        continue
+      }
+      parts.push(part)
+    }
+    if (touched && (firstEdited == -1 || idx < firstEdited)) {
+      firstEdited = idx
+    }
+    rebuilt.push(touched ? { ...m, parts } : m)
+  }
+  storeReplacements(conversation4xxKey, stored)
+  if (clearedIds.length == 0) {
+    return null
+  }
+  const history = firstEdited == -1 ? rebuilt : thinkingBinding.stripThinkingFromIndex(rebuilt, firstEdited)
+  const whatTrimmed = `compacted ${clearedIds.length} tool result(s) (${idsWords(clearedIds)}; ~${prompts.grouped(max(1, tokensSaved))} tokens${charsSaved > 0 ? `, ${prompts.grouped(charsSaved)} chars` : ""})`
+  return { history, note: `[openai] resumed turn hit ${fault.code ?? `http-${fault.status ?? 0}`} on the replayed transcript \u{2014} ${whatTrimmed} and retrying once.` }
+}
+
+function settleConversation(conversation4xxKey: string, fault: dialog.Fault | null, querySource: string, carriedImage: bool) {
+  if (fault == null) {
+    clearPrior4xx(conversation4xxKey)
+    return
+  }
+  const code = fault.code ?? ""
+  if (openaiFaults.openaiFaultToTypedError(fault) == "invalid_request" && mediaRefusal.classifyImageRefusalFault({ ...fault, message: fault.said ?? fault.message }, carriedImage) == null && openaiFaults.overflowOf(fault) == null && !openaiFaults.modelNotFound(code) && !isFoldSource(querySource)) {
+    notePrior4xx(conversation4xxKey, code)
+  }
+}

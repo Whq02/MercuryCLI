@@ -1,0 +1,48 @@
+{
+ "road": "bedrock",
+ "host": "bedrock-runtime.us-west-2.amazonaws.com",
+ "path": "/openai/v1/chat/completions",
+ "model": "global.amazon.ergo-1.0",
+ "system chars": 7479,
+ "1 sentences end the system text": true,
+ "1 sentences in first message": false,
+ "2 tools in full": 8,
+ "2 ChangeSet in full": false,
+ "2 held by the wire": 0,
+ "2 ChangeSet line in the deferred list": true,
+ "3 working set block": false,
+ "5 first message order": [
+  "deferred list",
+  "MCP",
+  "skills",
+  "session lines",
+  "environment",
+  "prompt"
+ ],
+ "5 session lines in system": false,
+ "6 marks": [],
+ "6 cache fields": {},
+ "4 Grep result": "test_calc.py\n7:    def test_add(self):",
+ "system text ends": "ull request's body is a heredoc too, and the user gets the PR URL to open.\n\nAfter a change, run the test that the user names. Run all the tests only when no smaller test includes the change.",
+ "tools in full": [
+  "Bash",
+  "Glob",
+  "Grep",
+  "Read",
+  "Edit",
+  "Write",
+  "Eval",
+  "ToolSearch"
+ ],
+ "request keys": [
+  "max_completion_tokens",
+  "messages",
+  "model",
+  "reasoning_effort",
+  "stream",
+  "stream_options",
+  "tools"
+ ],
+ "system text holds 'Working directory:' at character": null,
+ "system text holds '# Memory' at character": null
+}

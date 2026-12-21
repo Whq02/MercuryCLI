@@ -1,0 +1,84 @@
+type UtilityCall = { model: string, effortValue: string | null, effortPinned: bool, thinkingConfig: thinking.ThinkingConfig, maxOutputTokensOverride: int | null }
+
+const AGY_COMPACT_WORDS = "agy manages this session's context, so Mercury did not compact it."
+
+const AGY_NAME_WORDS = "Use /rename <name> to name this agy session without sending its chat to another model."
+
+const LOCAL_LABEL_MAX_TOKENS = 1024
+
+const UNRANKED = 1073741824
+
+function focusedTranscriptModel(fallback: string | null): string uses files, shell, secrets {
+  const facts = focusedConnector.focusedSessionModelFacts()
+  if (facts != null) {
+    return facts.effective
+  }
+  return fallback ?? engineModel.getEngineModel()
+}
+
+function agyOwnsTranscript(ownerModel: string): bool {
+  return agyModel.isAgyModel(ownerModel)
+}
+
+function effortRank(word: string): int {
+  const wire = gptPins.WIRE_EFFORT_RANK.get(word)
+  if (wire != null) {
+    return wire
+  }
+  const ladder = effortLadder.EFFORT_LEVELS.indexOf(word)
+  return ladder == -1 ? UNRANKED : ladder + (gptPins.WIRE_EFFORT_RANK.get("low") ?? 2)
+}
+
+function floorEffort(vocabulary: string[]): string | null {
+  const low = gptPins.WIRE_EFFORT_RANK.get("low") ?? 2
+  const ranked = vocabulary.filter(word => effortRank(word) != UNRANKED).sorted((a, b) => effortRank(a) - effortRank(b))
+  let floor: string | null = null
+  for (const word of ranked) {
+    if (floor == null || math.abs(effortRank(word) - low) < math.abs(effortRank(floor) - low)) {
+      floor = word
+    }
+  }
+  if (floor != null) {
+    return floor
+  }
+  return vocabulary.length > 0 ? vocabulary[0] : null
+}
+
+function servingLocalHelper(): string | null uses files, shell, screen, network, clock, random, secrets {
+  return helperModel.activeHelperModelId()
+}
+
+function utilityCallFor(seatModel: string | null, named: bool): UtilityCall uses files, shell, secrets, screen, network, clock, random {
+  const seat = seatModel ?? engineModel.getEngineModel()
+  const model = !named ? (servingLocalHelper() ?? seat) : seat
+  const target = callModelRouter.declaredRouteOf(model)
+  let floor: string | null = null
+  if (target != null) {
+    const view = modelEffort.effortVocabularyFor(target)
+    if (view.kind == "ladder" || view.kind == "provider") {
+      floor = floorEffort(view.vocabulary)
+    }
+  }
+  const thinkingConfig: thinking.ThinkingConfig = target == null || target.family == "anthropic" ? { type: "disabled" } : { type: "adaptive" }
+  return { model, effortValue: floor, effortPinned: true, thinkingConfig, maxOutputTokensOverride: null }
+}
+
+function labelCallFor(): UtilityCall uses files, shell, clock, random, screen, secrets, network {
+  const seat = engineModel.getEngineModel()
+  if (agyModel.isAgyModel(seat)) {
+    return utilityCallFor(seat, true)
+  }
+  const helper = servingLocalHelper()
+  if (helper != null) {
+    return { ...utilityCallFor(helper, true), thinkingConfig: { type: "disabled" }, maxOutputTokensOverride: LOCAL_LABEL_MAX_TOKENS }
+  }
+  const target = callModelRouter.declaredRouteOf(seat)
+  if (target != null && target.family == "local") {
+    return { ...utilityCallFor(seat, true), thinkingConfig: { type: "disabled" }, maxOutputTokensOverride: LOCAL_LABEL_MAX_TOKENS }
+  }
+  const road = routeLaw.declaredRouteOf(seat)
+  if (target == null || road == null) {
+    return utilityCallFor(seat, true)
+  }
+  return utilityCallFor(providerFrontier.labelModelOnRoute(seat, road ?? ""), true)
+}

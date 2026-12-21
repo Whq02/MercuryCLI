@@ -1,0 +1,166 @@
+type Hello = { v: int, type: string, edge: companionWire.CompanionEdge, fraction: float, work?: companionWire.CompanionPoint, shortcut?: string }
+type Header = { v: int }
+
+function send(event: companionWire.FromBar) uses screen {
+  const v = companionWire.COMPANION_WIRE_VERSION
+  switch (event.type) {
+    case "ready": screen.print(json.stringify({ v, type: event.type, input: event.input, x: event.x, y: event.y }))
+    case "send": screen.print(json.stringify({ v, type: event.type, id: event.id, text: event.text }))
+    case "rest": screen.print(json.stringify({ v, type: event.type, edge: event.rest.edge, fraction: event.rest.fraction }))
+    case "off", "stop", "invalidated": screen.print(json.stringify({ v, type: event.type }))
+  }
+}
+
+function receive(): companionWire.ToBar | null uses screen {
+  const line = screen.readLine()
+  if (line == null || line.length >= companionWire.COMPANION_MAX_FRAME_BYTES) { return null }
+  const header = json.parse<Header>(line) catch { return null }
+  if (header.v != companionWire.COMPANION_WIRE_VERSION) { return null }
+  return json.parse<companionWire.ToBar>(line) catch { return null }
+}
+
+type Feedback = { hidden: bool, exposure: pilotX11.Exposure | null, point: pilotSignal.View | null, serial: int, monitor: pilotMonitor.Monitor | null, linux: pilotX11.Watch | null }
+
+function avoid(mut state: Feedback, mut scene: pilotUi.Scene, now: float) uses shell, clock {
+  const view = state.point
+  if (view != null && scene.active) {
+    const point = pilotSignal.read(view, state.serial)
+    if (point != null) {
+      state.serial = point.serial
+      pilotUi.request(scene, { type: "avoid", x: point.x, y: point.y }, now)
+    }
+  }
+}
+
+function capture(pane: window.Pane, mut state: Feedback, mut scene: pilotUi.Scene): bool uses shell fails system.Missing {
+  const view = state.point
+  if (pane.platform != "linux" || view == null) { return false }
+  const camera = pilotSignal.capturing(view)
+  if (camera != state.hidden) {
+    if (camera) {
+      windowX11.hide(pane)
+    } else {
+      state.exposure = null
+      pilotSignal.hidden(view, false)
+      scene.changed = true
+    }
+    state.hidden = camera
+  }
+  if (camera) {
+    const before = state.exposure
+    if (before != null && pilotX11.covers(pane, before)) return true
+    state.exposure = null
+    pilotSignal.hidden(view, true)
+  }
+  return camera
+}
+
+function live(pane: window.Pane, hello: Hello, access: bool, mut state: Feedback, pointFile: string) uses files, shell, screen, clock fails system.Missing {
+  const d = pane.display
+  let scene = pilotUi.begin(pane, hello.edge, hello.fraction, hello.shortcut ?? null, access)
+  const x = d.x + Math.round((scene.x.value + 220.0) * d.unit)
+  const y = d.y + Math.round((scene.y.value + 22.0) * d.unit)
+  let shown = false
+  send({ type: "ready", input: access, x, y })
+  pilotInput.start()
+  let due: float | null = 0.0
+  const displayGeneration = windowWin.displayGeneration()
+  while (true) {
+    const monitor = state.monitor
+    if (monitor != null && pilotMonitor.changed(monitor) || pane.platform == "windows" && displayGeneration != windowWin.displayGeneration()) { send({ type: "invalidated" }); return }
+    for (const event of scene.events) { send(event) }
+    scene.events = []
+    const now = pilotInput.now()
+    while (screen.ready()) {
+      const frame = receive()
+      if (frame == null || !pilotUi.request(scene, frame, now)) { return }
+      if (frame.type == "held") {
+        const previous = state.point
+        if (previous != null) { pilotSignal.attached(previous, false) }
+        pilotSignal.close(previous)
+        state.hidden = false
+        state.point = frame.active ? pilotSignal.open(pointFile, false) : null
+        const following = state.point
+        if (following != null && shown) { pilotSignal.attached(following, true) }
+      }
+    }
+    const hidden = capture(pane, state, scene)
+    if (!hidden) { avoid(state, scene, now) }
+    if (!hidden && (scene.changed || due != null && now >= due)) {
+      scene.changed = false
+      const p = pilotPaint.draw(pane, scene, now)
+      due = p.next
+      try {
+        window.present(pane, p.frame, p.x, p.y)
+        if (!shown) {
+          shown = true
+          const first = state.point
+          if (first != null) { pilotSignal.attached(first, true) }
+        }
+        if (pane.platform == "linux") state.exposure = pilotX11.exposure(pane, scene, p)
+      } catch (e: system.Missing) {
+        canvas.drop(p.frame)
+        fail e
+      }
+      canvas.drop(p.frame)
+    }
+    const wait = hidden || due == null ? 8 : Math.min(8, Math.max(0, Math.ceil((due - pilotInput.now()) * 1000.0)))
+    pilotSignal.watch(state.point)
+    const linux = state.linux
+    if (pane.platform == "linux" && linux != null) {
+      let watch: pilotX11.Watch = linux
+      const valid = pilotX11.wait(pane, watch, scene, wait)
+      state.linux = watch
+      if (!valid) { send({ type: "invalidated" }); return }
+    } else {
+      pilotInput.hold(scene)
+      window.wait(pane, wait)
+      const next = pilotInput.take()
+      if (next == null) { return }
+      scene = next
+    }
+    pilotSignal.watch(null)
+  }
+}
+
+function run(hello: Hello, pointFile: string) uses files, shell, screen, clock fails system.Missing {
+  const pane = window.open({ private: true, work: hello.work ?? null })
+  if (pane.display.width < 472.0 || pane.display.height < 440.0) {
+    window.close(pane)
+    fail system.Missing { name: "the work area is too small for the bar" }
+  }
+  const monitor = pane.platform == "macos" ? pilotMonitor.mac() : null
+  let state: Feedback = { hidden: false, exposure: null, point: pilotSignal.open(pointFile, false), serial: 0, monitor, linux: null }
+  let mac: pilotMac.Watch | null = null
+  let win: pilotWin.Watch | null = null
+  if (pane.platform == "macos") { mac = pilotMac.attach() catch { null } }
+  if (pane.platform == "windows") { win = pilotWin.attach() catch { null } }
+  if (pane.platform == "linux") { state.linux = pilotX11.attach(pane) catch { null } }
+  let failure: system.Missing | null = null
+  try {
+    live(pane, hello, mac != null || win != null || state.linux != null, state, pointFile)
+  } catch (e: system.Missing) {
+    failure = e
+  }
+  pilotSignal.watch(null)
+  pilotInput.hold(null)
+  if (monitor != null) { pilotMonitor.end(monitor) }
+  if (mac != null) { pilotMac.detach(mac) }
+  if (win != null) { pilotWin.detach(win) }
+  const linux = state.linux
+  if (pane.platform == "linux" && linux != null) { pilotX11.detach(pane.server, linux) }
+  window.close(pane)
+  const view = state.point
+  if (view != null) { pilotSignal.attached(view, false) }
+  pilotSignal.close(view)
+  if (failure != null) { fail failure }
+}
+
+function start(pointFile: string): int uses files, shell, screen, clock {
+  const line = screen.readLine()
+  if (line == null || line.length >= companionWire.COMPANION_MAX_FRAME_BYTES) { return 0 }
+  const hello = json.parse<Hello>(line) catch { return 0 }
+  if (hello.type != "hello" || hello.v != companionWire.COMPANION_WIRE_VERSION || hello.fraction < 0.0 || hello.fraction > 1.0) { return 0 }
+  run(hello, pointFile) catch (e) { screen.error(`${e}`); return 1 }
+  return 0
+}

@@ -1,0 +1,41 @@
+function sessionOwnedByLiveWorker(sessionId: string): string | null uses files, shell {
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.endedAt != null || rec.sessionId != sessionId) {
+      continue
+    }
+    if (rec.attachedAt != null || workerIdentity.workerPidAlive(rec)) {
+      return rec.runnerId
+    }
+  }
+  return null
+}
+
+function boardHomedSessionIds(): string[] uses files, shell {
+  let out: string[] = []
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.endedAt == null && rec.parkedAt == null && !out.includes(rec.sessionId)) {
+      out.push(rec.sessionId)
+    }
+  }
+  return out
+}
+
+function sessionsHeldByWindows(): string[] uses files, shell {
+  let out: string[] = []
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.endedAt == null && concourseRecord.terminalStampsOf(rec).length > 0 && !out.includes(rec.sessionId)) {
+      out.push(rec.sessionId)
+    }
+  }
+  return out
+}
+
+function countLiveConcourseWorkers(): int uses files, shell {
+  let n = 0
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.endedAt == null && workerIdentity.workerPidAlive(rec)) {
+      n += 1
+    }
+  }
+  return n
+}

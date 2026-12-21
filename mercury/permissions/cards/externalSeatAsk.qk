@@ -1,0 +1,56 @@
+type ExternalPermissionOptionKind = "allow_once" | "allow_always" | "reject_once" | "reject_always"
+
+type ExternalPermissionOption = { optionId: string, name: string, kind: ExternalPermissionOptionKind }
+
+type ExternalSeatPermissionAsk = {
+  kind: "external-acp",
+  askId: string,
+  seatId: string,
+  agentId?: string,
+  adapterKind: string,
+  displayName: string,
+  sessionId: string,
+  toolCallId: string,
+  title: string,
+  toolKind?: string,
+  targets: string[],
+  detail?: string,
+  cwd: string,
+  options: ExternalPermissionOption[],
+  askedAt: int
+}
+
+function externalPermissionOptionKindOf(value: string): ExternalPermissionOptionKind | null {
+  switch (value) {
+    case "allow_once":
+      return "allow_once"
+    case "allow_always":
+      return "allow_always"
+    case "reject_once":
+      return "reject_once"
+    case "reject_always":
+      return "reject_always"
+  }
+  return null
+}
+
+function sanitizeExternalCardText(raw: string, maxLength: int): string {
+  let cleaned = ""
+  let spaced = false
+  for (const c of strings.stripTerminalControls(raw).replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("")) {
+    if (c == " " || c == "\t") {
+      spaced = true
+      continue
+    }
+    if (spaced) {
+      cleaned += " "
+      spaced = false
+    }
+    cleaned += c
+  }
+  cleaned = cleaned.trim()
+  if (utf8.count(cleaned) <= maxLength) {
+    return cleaned
+  }
+  return `${utf8.slice(cleaned, 0, max(1, maxLength - 1))}\u{2026}`
+}

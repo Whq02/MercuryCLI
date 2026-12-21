@@ -1,0 +1,33 @@
+const WORD = regex.compile("[A-Za-z_$][A-Za-z0-9_$]*|\\d+(?:\\.\\d+)?", "")
+const NAMED_AT_MOST = 6
+
+type TokenFaults = { dropped: string[], returned: string[] }
+
+function counted(text: string): Map<string, int> {
+  let counts: Map<string, int> = new Map()
+  for (const found of regex.all(WORD, text)) {
+    const word = text.slice(found.start, found.end)
+    counts.set(word, (counts.get(word) ?? 0) + 1)
+  }
+  return counts
+}
+
+function tokenFaults(base: string, ours: string, theirs: string, merged: string): TokenFaults {
+  const inBase = counted(base)
+  const inOurs = counted(ours)
+  const inTheirs = counted(theirs)
+  const inMerged = counted(merged)
+  let dropped: string[] = []
+  let returned: string[] = []
+  for (const [word, count] of inBase) {
+    const kept = min(count, min(inOurs.get(word) ?? 0, inTheirs.get(word) ?? 0))
+    const now = inMerged.get(word) ?? 0
+    if (now < kept) {
+      dropped.push(word)
+    }
+    if (kept == 0 && !inOurs.has(word) && !inTheirs.has(word) && now > 0) {
+      returned.push(word)
+    }
+  }
+  return { dropped: dropped.slice(0, NAMED_AT_MOST), returned: returned.slice(0, NAMED_AT_MOST) }
+}

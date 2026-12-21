@@ -1,0 +1,10 @@
+const TERMS = [
+  "noun:blend",
+  "noun:Blender",
+  "noun:loopback connection",
+  "noun:render state",
+  "noun:repr",
+  "noun:scene",
+  "noun:traceback",
+  "verb:render",
+]

@@ -1,0 +1,42 @@
+function huggingfacePlanFigures(facts: huggingfaceUsageState.HuggingfaceAccountFacts | null): providerUsage.UsageFigureView[] {
+  const pro = facts?.isPro
+  if (facts == null || pro == null) {
+    return []
+  }
+  const pays = facts.canPay
+  return [{ key: "plan", label: pays == null ? "plan" : pays ? `plan${itemGap.GAP}payment method on file` : `plan${itemGap.GAP}no payment method`, value: pro ? "PRO" : "free", observedAtMs: facts.observedAtMs, resetsAtMs: facts.periodEndMs, source: "endpoint", freshForMs: usageFreshness.usageStaleAfterMs() }]
+}
+
+function huggingfaceUsageView(): providerUsage.ActiveSourceUsage uses files, shell, clock, secrets {
+  const signedIn = huggingfaceAccounts.subscribed()
+  const facts = huggingfaceUsageState.huggingfaceObservedAccountFacts()
+  const failed = huggingfaceUsageState.huggingfaceAccountFactsFailure()
+  let figures = huggingfacePlanFigures(facts)
+  const rate = huggingfaceUsageState.hubAllowance(clock.now())
+  const restricted = rate?.creditWall == true
+  const remaining = rate?.remaining
+  const resetsAtMs = rate?.resetsAtMs
+  if (rate != null && remaining != null && resetsAtMs != null) {
+    figures.push({ key: "rate", label: "requests left", value: `${remaining}`, observedAtMs: rate.observedAtMs, resetsAtMs, source: "endpoint", freshForMs: resetsAtMs - rate.observedAtMs })
+  }
+  const note = failed != null && (facts == null || failed.atMs > facts.observedAtMs) ? huggingfaceUsageState.huggingfaceAccountFactsFailureWords(failed) : null
+  const username = huggingfaceAccounts.huggingfaceOauthIdentity()?.username
+  const pro = facts?.isPro
+  return {
+    provider: "huggingface",
+    sourceKind: signedIn ? "oauth" : "api-key",
+    label: signedIn ? "Hugging Face usage" : "API usage",
+    identity: !signedIn ? "Hugging Face API key" : username != null ? `Hugging Face account (${username})` : "Hugging Face account (OAuth device flow)",
+    shape: "api-spend",
+    windows: [],
+    pools: [],
+    limited: remaining == 0 && resetsAtMs != null ? { resetsAtMs, windowName: "requests" } : null,
+    credits: restricted ? { state: "unreported", reason: "Hugging Face reports the account out of credit", compact: "out of credit" } : { state: "unreported", reason: providerUsage.CREDITS_UNREPORTED_WORDS, compact: "not reported" },
+    spend: providerUsage.noSpend(),
+    figures: figures.length > 0 ? figures : null,
+    tier: !signedIn ? providerUsageNous.API_BILLING_TIER : pro == null ? "Hugging Face sign-in" : pro ? "Hugging Face PRO" : "Hugging Face free",
+    readerNote: note,
+    readerNoteCompact: note,
+    absence: huggingfaceUsageState.HUGGINGFACE_USAGE_ABSENCE_NOTE
+  }
+}

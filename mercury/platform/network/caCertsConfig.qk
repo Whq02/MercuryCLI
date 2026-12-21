@@ -1,0 +1,12 @@
+function applyExtraCACertsFromConfig() uses files, shell, clock, random, screen {
+  if ((shell.env("NODE_EXTRA_CA_CERTS") ?? "") != "") {
+    return
+  }
+  for (const entry of settingsEnv.environmentValues(settings.getSettingsForSource("userSettings"))) {
+    if (entry.key == "NODE_EXTRA_CA_CERTS" && entry.value != "") {
+      shell.setenv("NODE_EXTRA_CA_CERTS", entry.value)
+      debugLog.logForDebugging(`caCertsConfig: NODE_EXTRA_CA_CERTS set from config/settings: ${entry.value}`, "debug")
+      return
+    }
+  }
+}

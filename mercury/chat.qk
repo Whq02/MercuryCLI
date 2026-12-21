@@ -1,0 +1,1673 @@
+const PASTE = 1048576
+const STILLED_WORDS_MS = 250
+const RECEIPT = 8000
+const BOARD = 500
+
+type Session = { user: int, model: int, crew: crew.Crew, rules: string, fold: makeRequest.Turning }
+
+type Chatting = { target: route.Target, selector: string, allowed: bool, kept: transcriptsWriter.Kept, status: int, pending: dialog.Part | null, effort: string, prompted: dialog.Part[], sendId?: string }
+
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: TypedLine[], closing: bool, stopping: bool, sendingNow: bool, backgrounding: bool, suspending: bool, continued: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, pointerShape: bool, keyboard: capabilities.KeyboardModes, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, used: string[], imaging: Imaging | null, processingImage?: Imaging, imageKeys: keys.Key[], clipboardHint: useClipboardImageHint.Hint, draft: Drafted, completing: Completing | null, interacted: int, focusSeen: bool, pingAt: int, routing: string, commanding: int }
+
+type Completing = { input: string, at: int }
+
+type Drafted = { seen: string, changedAt: int, saved: string }
+
+type Imaging = { kind: "chord" | "empty" | "paths" | "text", text: string, at: int, prefix: string, ask?: string, questionId?: string }
+
+type TypedLine = { input: operatorInput.Input, pastedContents: Map<int, configSchema.PastedContent>, landingId?: string }
+
+type Act =
+  | { kind: "none" }
+  | { kind: "close" }
+  | { kind: "order", text: string }
+  | { kind: "submit", input: operatorInput.Input, pastedContents: Map<int, configSchema.PastedContent>, landingId?: string }
+  | { kind: "board", notices: systemNotice.Notice[] }
+
+let app: Screen | null = null
+
+type Hop = { record: string, kind: "bind" | "switch" }
+
+let hop: Hop | null = null
+
+let born = 0
+
+let inputStage: "unmounted" | "root" | "session" = "unmounted"
+
+let chatTarget: route.Target | null = null
+
+function entered(keyboard: capabilities.KeyboardModes, capture: bool, system: string, first: bool = true): string {
+  return (first ? compositor.enter() : "") + paste.on() + keys.focusOn() + keyboard.on + mouseCapture.armScrollInput(capture, system)
+}
+
+function terminalLeave(keyboard: capabilities.KeyboardModes): string uses shell {
+  return pointer.POINTER_SHAPE_RESET + keyboard.off + shutdownRestoration.cleanupTerminalModes() + terminalWrite.tabRingLeave() + (terminalExperience.titles() ? osc.CLEAR_TERMINAL_TITLE : "")
+}
+
+let fromSplash = false
+
+door function inheritSurface() {
+  fromSplash = true
+}
+
+let transferring = false
+
+type RootWindow = { window: Screen, draw: renderer.Draw | null, modes: string }
+
+function makeWindow(state: AppStateStore.AppState, capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): Screen {
+  return { state, previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, sendingNow: false, backgrounding: false, suspending: false, continued: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, pointerShape, keyboard, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: true, editing: null, used: [], imaging: null, imageKeys: [], clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null, interacted: 0, focusSeen: false, pingAt: 0, routing: "", commanding: 0 }
+}
+
+function prepareRootWindow(state: AppStateStore.AppState, capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): RootWindow uses screen, shell, files, clock {
+  let window = makeWindow(state, capture, pointerShape, system, xtermJs, keyboard)
+  const now = clock.now()
+  const print = pendingInput.fingerprint(state.composer)
+  window.draft = { seen: print, changedAt: now, saved: print }
+  window.away = false
+  const draw = renderer.prepare(window, now)
+  return { window, draw, modes: entered(keyboard, capture, system, false) }
+}
+
+function rootFits(root: RootWindow | null): bool uses screen {
+  return root != null && root.window.columns == screen.columns() && root.window.rows == screen.rows()
+}
+
+type Opening = { record: string, root: RootWindow }
+let opening: Opening | null = null
+
+door function presentOpening(record: string, root: RootWindow, now: int): bool uses screen, clock {
+  const draw = root.draw
+  if (draw == null) {
+    return false
+  }
+  renderer.present(draw, now)
+  opening = { record, root }
+  return true
+}
+
+door function adoptOpening(record: string): RootWindow | null uses screen, shell {
+  const ready = opening
+  opening = null
+  if (ready == null || ready.record != record || app != null) {
+    return null
+  }
+  if (!transferring && !oasisBg.takeTerminal(terminalLeave(ready.root.window.keyboard))) {
+    return null
+  }
+  return { ...ready.root, draw: null }
+}
+
+door function presentRootWindow(root: RootWindow, now: int) uses screen, clock {
+  transferring = false
+  fromSplash = false
+  app = root.window
+  if (app.state.composer.input.text != "") app.interacted = now
+  born += 1
+  inputStage = "root"
+  screen.write(keys.mouseOff() + paste.off() + root.modes)
+  const draw = root.draw
+  if (draw != null) {
+    renderer.present(draw, now)
+  }
+}
+
+door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): bool uses screen, shell {
+  const staying = transferring
+  transferring = false
+  if (!staying && (!screen.isTerminal() || !oasisBg.takeTerminal(terminalLeave(keyboard)))) {
+    return false
+  }
+  if (!staying) {
+    screen.write(entered(keyboard, capture, system, !fromSplash))
+  }
+  fromSplash = false
+  app = makeWindow(AppStateStore.getDefaultAppState(), capture, pointerShape, system, xtermJs, keyboard)
+  born += 1
+  inputStage = "unmounted"
+  return true
+}
+
+door function generation(): int {
+  return born
+}
+
+door function dressed(state: AppStateStore.AppState, now: int): bool uses screen, clock, files, shell {
+  if (app == null) {
+    return false
+  }
+  const start = inputStage == "unmounted"
+  if (inputStage == "root" && app.interacted != 0) {
+    const current = app.state
+    const composer = { ...current.composer, effortBaseline: null, nextPasteId: max(current.composer.nextPasteId, state.composer.nextPasteId) }
+    app.state = { ...state, composer, order: current.order, permissionMode: current.permissionMode, expandedView: current.expandedView, pointer: current.pointer, messages: current.messages, helm: current.helm, chrome: current.chrome }
+  } else {
+    app.state = state
+  }
+  inputStage = "session"
+  const print = pendingInput.fingerprint(state.composer)
+  app.draft = { seen: print, changedAt: now, saved: print }
+  renderer.paint(app, now)
+  return start
+}
+
+door function readingRoot(): bool {
+  return inputStage == "root"
+}
+
+door function pick(p: picker.Picker): bool {
+  if (app == null) {
+    return false
+  }
+  app.state.composer = composer.opened(app.state.composer, p)
+  return true
+}
+
+door function openModal(): panes.Modal | null {
+  return app == null ? null : app.state.composer.modal
+}
+
+door function modal(view: panes.Modal): bool {
+  if (app == null) {
+    return false
+  }
+  app.state.composer = composer.showed(app.state.composer, view)
+  return true
+}
+
+door function popup(request: settingsPopup.SettingsPopupRequest): bool {
+  if (app == null) {
+    return false
+  }
+  app.state.composer = composer.popped(app.state.composer, request)
+  return true
+}
+
+door function repaint(now: int) uses screen, clock, files, shell {
+  if (app != null) {
+    renderer.paint(app, now)
+  }
+}
+
+door function end(): string uses screen {
+  const last = app == null ? "" : app.state.status
+  if (app != null && hop?.kind == "bind") {
+    inputStage = "root"
+    return last
+  }
+  transferring = app != null && hop != null
+  if (!transferring) {
+    oasisBg.finishTerminal()
+  }
+  app = null
+  workDue()
+  return last
+}
+
+door function suspend(): bool uses screen {
+  if (app == null) {
+    return false
+  }
+  screen.cooked()
+  return true
+}
+
+door function resume() uses screen, shell {
+  if (app != null && oasisBg.continueTerminal(terminalLeave(app.keyboard), entered(app.keyboard, app.capture, app.system))) {
+    app.previous = compositor.start()
+    app.mark = ""
+    app.shape = ""
+  }
+}
+
+door function capture(word: string): mouseCapture.Switched uses screen {
+  if (app == null) {
+    return { text: "mouse capture is only toggleable in the fullscreen TUI", changed: false, on: true }
+  }
+  const next = word == "on" ? true : word == "off" ? false : !app.capture
+  if (next == app.capture) {
+    return { text: `mouse capture already ${next ? "on" : "off"}`, changed: false, on: next }
+  }
+  app.capture = next
+  app.state.pointer = { ...app.state.pointer, down: false, pressed: "", hover: "", gesture: "", selection: selection.idle() }
+  screen.write(mouseCapture.switchScrollInput(next, app.system))
+  return { text: next ? mouseCapture.ON : mouseCapture.OFF, changed: true, on: next }
+}
+
+door function followed(now: int): string {
+  if (app == null || app.opening == "" || now < app.opens) {
+    return ""
+  }
+  const url = app.opening
+  app.opening = ""
+  return url
+}
+
+door function toast(notice: notificationQueue.Notification, now: int) {
+  if (app != null) {
+    app.state.composer.notifications = notificationQueue.enqueueNotification(app.state.composer.notifications, notice, now)
+  }
+}
+
+door function hold(on: bool): bool {
+  if (app == null) {
+    return false
+  }
+  app.away = on
+  return true
+}
+
+door function clipboardHintDue(now: int): bool {
+  if (app == null || app.clipboardHint.dueAt == 0 || now < app.clipboardHint.dueAt) {
+    return false
+  }
+  const due = useClipboardImageHint.due(app.clipboardHint, now)
+  app.clipboardHint = { ...app.clipboardHint, dueAt: 0 }
+  return due
+}
+
+door function clipboardHinted(now: int) {
+  if (app != null) {
+    app.clipboardHint = { ...app.clipboardHint, lastShown: now }
+    app.state.composer.notifications = notificationQueue.enqueueNotification(app.state.composer.notifications, { key: "clipboard-image-hint", text: useClipboardImageHint.hintText(app.system), priority: "immediate", timeoutMs: useClipboardImageHint.HINT_TIMEOUT_MS }, now)
+  }
+}
+
+door function completing(): Completing | null {
+  if (app == null) {
+    return null
+  }
+  const asked = app.completing
+  app.completing = null
+  return asked
+}
+
+door function shellCompleted(asked: Completing, items: fileSuggestions.SuggestionItem[]) {
+  if (app != null) {
+    app.state.composer = composer.shellCompleted(app.state.composer, asked.input, asked.at, items)
+  }
+}
+
+door function imaging(): Imaging | null {
+  if (app == null) {
+    return null
+  }
+  const wanted = app.imaging
+  app.imaging = null
+  const asking = app.state.composer.permission
+  const question = asking?.question
+  if (wanted != null && wanted.kind == "chord" && asking != null && question != null && QuestionPermissionRequest.editingOther(question)) {
+    app.processingImage = { ...wanted, ask: asking.ask.id, questionId: question.session.focus }
+  } else if (wanted != null) {
+    app.processingImage = wanted
+  }
+  return wanted
+}
+
+door function imagePasted(image: imagePaste.ImageWithDimensions, filename: string | null, sourcePath: string | null, now: int): configSchema.PastedContent | null {
+  if (app == null) {
+    return null
+  }
+  let before = app.state.composer
+  const pending = app.processingImage
+  const askId = pending?.ask
+  if (askId != null) {
+    const asking = before.permission
+    const question = asking?.question
+    const questionId = pending?.questionId
+    if (asking == null || question == null || asking.ask.id != askId || questionId == null) return null
+    let nextId = before.nextPasteId
+    for (const ref of question.session.context) {
+      const prior = interviewController.imageRefNumericId(ref.refId)
+      if (prior != null) nextId = max(nextId, prior + 1)
+    }
+    const allocated = useComposerAttachments.allocatePasteId({ ...before, nextPasteId: nextId })
+    const id = allocated.id
+    const attached = QuestionPermissionRequest.attached(question, questionId, id, filename ?? "Pasted image")
+    app.state.composer = { ...allocated.composer, permission: { ...asking, question: attached } }
+    return { id, type: "image", content: image.base64, mediaType: image.mediaType, filename: filename ?? `image-${id}.png`, dimensions: image.dimensions, sourcePath }
+  }
+  const caret = before.input.at
+  if (pending != null && before.input.text.startsWith(pending.prefix)) {
+    before.input.at = pending.at
+  }
+  let after = useComposerAttachments.handleImagePaste(before, image, filename, sourcePath, now)
+  const inserted = after.input.at
+  if (pending != null) {
+    app.processingImage = { ...pending, at: inserted, prefix: after.input.text.slice(0, inserted) }
+    if (caret != before.input.at) {
+      after.input.at = caret > before.input.at ? caret + after.input.text.length - before.input.text.length : caret
+    }
+  }
+  app.state.composer = after
+  return after.pastedContents.get(after.nextPasteId - 1)
+}
+
+door function imageSettled() {
+  if (app == null) return
+  app.processingImage = null
+  if (app.imageKeys.length > 0) {
+    keyCarry.keep(app.imageKeys)
+    app.imageKeys = []
+  }
+}
+
+door function imageFailed(message: string, now: int) {
+  if (app != null) {
+    const id = app.processingImage?.ask
+    if (id != null) {
+      const asking = app.state.composer.permission
+      const question = asking?.question
+      if (asking != null && asking.ask.id == id && question != null) {
+        const error = `Could not paste image from clipboard (${message}) — copy the image again and retry`
+        app.state.composer.permission = { ...asking, question: { ...question, view: { ...question.view, imageError: error } } }
+      }
+      return
+    }
+    app.state.composer = useComposerAttachments.handleImageError(app.state.composer, message, now)
+  }
+}
+
+door function noImage(told: bool, overSsh: bool, now: int) {
+  if (app != null) {
+    if (app.processingImage?.ask != null) return
+    app.state.composer = told ? useComposerAttachments.noImage(app.state.composer, overSsh, now) : { ...app.state.composer, pasting: false }
+  }
+}
+
+door function textPasted(text: string) {
+  if (app != null) {
+    const before = app.state.composer
+    const after = text == "" ? { ...before, pasting: false } : useComposerAttachments.handleTextPaste(before, text, app.rows)
+    app.state.composer = composer.remembered(before, after, app.state.now, true)
+  }
+}
+
+door function draftDue(now: int, force: bool): promptDraft.PromptDraft | null {
+  if (app == null || hop?.kind == "bind") {
+    return null
+  }
+  const print = pendingInput.fingerprint(app.state.composer)
+  if (print != app.draft.seen) {
+    app.draft = { ...app.draft, seen: print, changedAt: now }
+    if (!force) {
+      return null
+    }
+  }
+  if (print == app.draft.saved || (!force && now - app.draft.changedAt < promptDraft.SAVE_DEBOUNCE_MS)) {
+    return null
+  }
+  app.draft = { ...app.draft, saved: print }
+  return pendingInput.draftOf(app.state.composer, now)
+}
+
+door function flagsUsed(): string[] {
+  if (app == null) {
+    return []
+  }
+  const used = app.used
+  app.used = []
+  return used
+}
+
+door function surfaceCloudSeat(open: composerSurface.Open): bool {
+  if (app == null) {
+    return false
+  }
+  const shown = app.state.composer.surface
+  if (shown != null && shown.kind != "cloudSeatAsk") {
+    return false
+  }
+  app.state.composer.surface = open
+  return true
+}
+
+door function clearCloudSeat() {
+  if (app != null) {
+    const shown = app.state.composer.surface
+    if (shown != null && shown.kind == "cloudSeatAsk") {
+      app.state.composer.surface = null
+    }
+  }
+}
+
+door function prSeen(status: ghPrStatus.PrStatus | null) {
+  if (app != null) {
+    app.state.prStatus = status
+  }
+}
+
+door function branchSeen(name: string): bool {
+  if (app == null || name == "" || app.state.branch == "" || app.state.branch == name) {
+    return false
+  }
+  app.state.branch = name
+  return true
+}
+
+door function prWanted(): bool {
+  return app != null && app.state.prFooter && app.state.chrome.cockpit
+}
+
+door function adviseShown(words: string) {
+  if (app != null) {
+    app.state.advise = words
+  }
+}
+
+door function unstashed() {
+  if (app != null) {
+    app.state.composer = useComposerKeybindings.popStash(app.state.composer)
+  }
+}
+
+door function transcriptExport(): string | null {
+  if (app == null || !app.state.transcript.exporting) {
+    return null
+  }
+  app.state.transcript.exporting = false
+  return useChatSearch.plainTranscript(app.state, max(80, app.columns - 6))
+}
+
+door function transcriptExported(status: string, now: int) {
+  if (app != null && app.state.messages.expanded) {
+    app.state.transcript.status = status
+    app.state.transcript.statusAt = now
+  }
+}
+
+door function editing(): string | null {
+  if (app == null) {
+    return null
+  }
+  const draft = app.editing
+  app.editing = null
+  return draft
+}
+
+door function externallyEdited(draft: string, result: promptEditor.EditorResult, now: int) {
+  if (app != null) {
+    app.state.composer = useComposerKeybindings.externalEdited(app.state.composer, draft, result, now)
+  }
+}
+
+door function surface(open: composerSurface.Open): bool {
+  if (app == null) {
+    return false
+  }
+  app.state.composer = { ...app.state.composer, surface: open, picker: null, popup: null, modal: null }
+  return true
+}
+
+door function subModelsNoted(known: SubModelPicker.Facts, note: string) {
+  if (app != null) {
+    const open = app.state.composer.modal
+    if (open != null && open.kind == "submodels") {
+      app.state.composer.modal = { kind: "submodels", picker: SubModelPicker.refreshed(open.picker, known, note) }
+    }
+  }
+}
+
+door function skillsNoted(note: string) {
+  if (app != null) {
+    const open = app.state.composer.modal
+    if (open != null && open.kind == "sessionSkills") {
+      app.state.composer.modal = { kind: "sessionSkills", dial: SessionSkillsDial.noted(open.dial, note), session: open.session }
+    }
+  }
+}
+
+door function critterNoted(note: string) {
+  if (app != null) {
+    const open = app.state.composer.modal
+    if (open != null && open.kind == "critter") {
+      app.state.composer.modal = { kind: "critter", critter: CritterSelect.noted(open.critter, note) }
+    }
+  }
+}
+
+door function rewindFailed(message: string) {
+  if (app != null) {
+    const open = app.state.composer.surface
+    if (open != null && open.kind == "rewind") {
+      app.state.composer.surface = { kind: "rewind", rewind: { ...open.rewind, busy: false, error: message } }
+    }
+  }
+}
+
+door function rewindStats(userMessageId: string, stats: rewindStats.CodeStats | null) {
+  if (app != null) {
+    const open = app.state.composer.surface
+    if (open != null && open.kind == "rewind" && open.rewind.phase == "confirm" && RewindPicker.idOf(RewindPicker.chosen(open.rewind)) == userMessageId) {
+      app.state.composer.surface = { kind: "rewind", rewind: { ...open.rewind, storeStats: stats } }
+    }
+  }
+}
+
+door function rewindDone(staged: bool) {
+  if (app != null) {
+    const open = app.state.composer.surface
+    if (open != null && open.kind == "rewind") {
+      const turn = RewindPicker.chosen(open.rewind)
+      if (staged && turn != null && app.state.composer.input.text == "") {
+        const words = authWallHold.textForResubmit(authWallHold.userWords(turn) ?? "")
+        if (words != null) {
+          app.state.composer.input = input.insert(input.clear(app.state.composer.input), words.text)
+          app.state.composer.mode = words.mode
+        }
+      }
+      app.state.composer.surface = null
+    }
+  }
+}
+
+door function transcriptEntered() {
+  if (app != null) {
+    let state = app.state
+    useChatSearch.enter(state)
+    app.state = state
+  }
+}
+
+door function asked(ask: PermissionRequest.Ask) {
+  if (app != null) {
+    app.state.composer = useChatAsks.queued(app.state.composer, ask)
+  }
+}
+
+type ExplainRequest = { id: string, seed: permissionExplainer.ExplainSeed | null }
+
+door function lspPositions(): toolViewsLsp.Position[] {
+  if (app == null) {
+    return []
+  }
+  let calls: dialog.Part[] = []
+  for (const turn of app.state.history) {
+    for (const part of turn.parts) {
+      if (part.kind == "call") {
+        calls.push(part)
+      }
+    }
+  }
+  for (const block of app.state.live.blocks) {
+    if (block.kind == "call") {
+      calls.push(dialog.call(block.id, block.name, block.text))
+    }
+  }
+  return toolViewsLsp.unseenPositions(calls)
+}
+
+door function targeted(target: route.Target) {
+  chatTarget = target
+}
+
+door function aimed(): route.Target | null {
+  return chatTarget
+}
+
+door function explainRequest(): ExplainRequest | null {
+  if (app == null || app.state.composer.explainWanted == "") {
+    return null
+  }
+  const id = app.state.composer.explainWanted
+  app.state.composer.explainWanted = ""
+  const asking = app.state.composer.permission
+  if (asking == null || asking.ask.id != id) {
+    return { id, seed: null }
+  }
+  const seeded = asking.ask.shell?.explain ?? null
+  const target = chatTarget
+  if (seeded != null || asking.ask.source != "local" || target == null) {
+    return { id, seed: seeded }
+  }
+  return { id, seed: { target, model: app.state.model, toolName: asking.ask.toolName, input: asking.ask.input ?? null, description: asking.ask.description, context: permissionExplainer.extractConversationContext(app.state.history) } }
+}
+
+door function explained(id: string, value: permissionExplainer.PermissionExplanation | null, now: int) uses screen, clock, files, shell {
+  if (app == null) {
+    return
+  }
+  const asking = app.state.composer.permission
+  if (asking != null && asking.ask.id == id) {
+    app.state.composer.permission = PermissionRequest.explainedWith(asking, value)
+    renderer.paint(app, now)
+  }
+}
+
+door function answerOf(id: string): PermissionRequest.Answer | null {
+  if (app == null) {
+    return null
+  }
+  for (const done of app.state.composer.answered) {
+    if (done.id == id) {
+      app.state.composer.answered = app.state.composer.answered.filter(held => held.id != id)
+      return done.answer
+    }
+  }
+  return null
+}
+
+door function sessionAsks(asks: PermissionRequest.Ask[]) {
+  if (app != null) {
+    app.state.composer = useChatAsks.synced(app.state.composer, asks, "session")
+  }
+}
+
+door function seatAsks(asks: PermissionRequest.Ask[]) {
+  if (app != null) {
+    app.state.composer = useChatAsks.synced(app.state.composer, asks, "seat")
+  }
+}
+
+door function answersOf(source: "session" | "seat"): PermissionRequest.Answered[] {
+  if (app == null) {
+    return []
+  }
+  const done = app.state.composer.answered.filter(held => held.source == source)
+  if (done.length > 0) {
+    app.state.composer.answered = app.state.composer.answered.filter(held => held.source != source)
+  }
+  return done
+}
+
+door function moded(mode: permissionMode.PermissionMode) {
+  if (app != null) {
+    app.state.permissionMode = mode
+  }
+}
+
+door function seated(model: string, pending: string, effort: string, mode: permissionMode.PermissionMode | null, chosen: permissionMode.PermissionMode | null, awaitingEffort: bool): permissionMode.PermissionMode | null {
+  if (app == null) {
+    return null
+  }
+  if (model != "" && model != app.state.model) {
+    app.state.model = model
+    meterMoved()
+  }
+  app.state.pendingModel = pending
+  app.state.effort = effort
+  if (awaitingEffort) {
+    app.state.composer.effortBaseline = null
+  }
+  if (mode == null || app.state.permissionMode != chosen) {
+    return null
+  }
+  app.state.permissionMode = mode
+  return mode
+}
+
+door function recented(rows: transcriptEntries.SessionListing[]) {
+  if (app != null) {
+    app.state.recent = rows
+  }
+}
+
+door function sovereignConsent(): bool {
+  return app != null && permissionMode.modeBypassesPermissions(app.state.permissionMode)
+}
+
+door function routeTo(stop: string) {
+  if (app != null) {
+    app.routing = stop
+  }
+}
+
+door function commandRan() {
+  if (app != null) {
+    app.commanding = app.lines.some(line => operatorInput.line(line.input).startsWith("/")) ? app.state.now : 0
+  }
+}
+
+door function routed(): string {
+  if (app == null) {
+    return ""
+  }
+  const stop = app.routing
+  app.routing = ""
+  return stop
+}
+
+door function regained() uses screen {
+  if (app != null) {
+    screen.write(keys.mouseOff() + mouseCapture.armScrollInput(app.capture, app.system))
+    app.previous = compositor.start()
+    app.mark = ""
+    app.shape = ""
+  }
+}
+
+door function orderDue(order: string) {
+  if (app != null) {
+    app.state.order = order
+    inputQueued()
+  }
+}
+
+door function hopTo(record: string, kind: "bind" | "switch" = "switch") {
+  hop = record == "" ? null : { record, kind }
+}
+
+door function hopping(): bool {
+  return hop != null
+}
+
+door function takeHop(): string {
+  const record = hop?.record ?? ""
+  hop = null
+  return record
+}
+
+door function atlasNoticed(text: string) {
+  if (app != null) {
+    const open = app.state.composer.modal
+    if (open != null && open.kind == "atlas") {
+      app.state.composer.modal = { ...open, atlas: MercuryInputAtlas.noticed(open.atlas, text) }
+    }
+  }
+}
+
+door function history(): dialog.Turn[] {
+  return app == null ? [] : app.state.history
+}
+
+door function queuedWords(): string[] {
+  return app == null ? [] : app.state.queued
+}
+
+door function folded(): bool {
+  return app != null && app.state.fold != null
+}
+
+door function boardRows(): boardChat.ChatRow[] {
+  return app == null ? [] : CrewView.boardRows(app.state)
+}
+
+door function recordsSignature(): string {
+  if (app == null) {
+    return ""
+  }
+  const history = app.state.history
+  const last = history.length > 0 ? history[history.length - 1].parts.length : 0
+  return `${history.length}.${last}.${app.state.queued.length}.${app.state.boardLines.length}`
+}
+
+door function unpop(view: string) {
+  if (app != null) {
+    const open = app.state.composer.popup
+    if (open != null && open.view == view) {
+      app.state.composer = { ...app.state.composer, popup: null }
+    }
+  }
+}
+
+door function popdown(view: string) {
+  if (app != null) {
+    const open = app.state.composer.popup
+    if (open != null && open.view == view) {
+      app.state.composer = { ...app.state.composer, popup: null }
+    }
+  }
+}
+
+door function popupOpen(view: string): bool {
+  if (app == null) {
+    return false
+  }
+  const open = app.state.composer.popup
+  return open != null && open.view == view
+}
+
+door function held(): bool {
+  return app != null && app.away && hop == null
+}
+
+door function untoast(key: string, now: int) {
+  if (app != null) {
+    app.state.composer.notifications = notificationQueue.removeNotification(app.state.composer.notifications, key, now)
+  }
+}
+
+door function copied(): string {
+  if (app == null) {
+    return ""
+  }
+  const text = app.copying
+  app.copying = ""
+  return text
+}
+
+door function alive(): bool {
+  return app != null && !app.closing
+}
+
+door function surveyed(families: providerUsage.ProviderFamilyPresence[], now: int): string | null {
+  if (app == null) {
+    return null
+  }
+  app.state.usageFamilies = families
+  app.state.now = now
+  return Usage.line(app.state)
+}
+
+door function zen(on: bool) {
+  if (app != null) {
+    app.state.chrome = { ...app.state.chrome, zen: on }
+  }
+}
+
+door function meterModel(mine: int): string | null {
+  return app == null || app.closing || mine != born ? null : app.state.model
+}
+
+let meterWaiting = 0
+let stilledWords = ""
+let stilledAt = 0
+
+door function listenForMeter(seen: int): int {
+  meterWaiting = jobs.signal()
+  return anthropicUsageState.listenForUsage(meterWaiting, seen) ? 0 : meterWaiting
+}
+
+door function meterMoved() {
+  if (meterWaiting != 0) {
+    jobs.wake(meterWaiting)
+    meterWaiting = 0
+  }
+}
+
+door function metered(mine: int, model: string, usage: providerUsage.ActiveSourceUsage, families: providerUsage.ProviderFamilyPresence[], now: int) uses screen, clock, files, shell {
+  if (app == null || app.closing || mine != born || app.state.model != model) {
+    return
+  }
+  app.state.usage = usage
+  app.state.usageFamilies = families
+  renderer.paint(app, now)
+}
+
+door function pass(bytes: string | null, now: int): int uses files, shell, screen, clock, network, random {
+  if (app == null) {
+    return -1
+  }
+  if (bytes == null) {
+    app.closing = true
+    meterMoved()
+    app.stopping = true
+    governor.interrupt("")
+    inputQueued()
+    workDue()
+    return -1
+  }
+  if (AppInputLoop.quietSpellEnded(bytes, now)) {
+    screen.write(entered(app.keyboard, app.capture, app.system, false))
+  }
+  if (hop != null || inputStage == "unmounted") {
+    return ChatKeys.leaving(app, bytes)
+  }
+  const wait = ChatKeys.advance(app, bytes, now, inputStage == "root")
+  if (app.state.order != "" || readyLine(app.lines)) {
+    inputQueued()
+  }
+  if (bytes != "") {
+    workDue()
+  }
+  const length = app.state.history.length
+  if (useChatScroll.followed(length, length > 0 ? app.state.history[length - 1] : null)) {
+    app.state.messages.scroll = 0
+  }
+  if (app.continued) {
+    app.continued = false
+    screen.write(entered(app.keyboard, app.capture, app.system))
+    app.previous = compositor.start()
+    app.mark = ""
+    app.shape = ""
+    renderer.paint(app, now)
+  }
+  return wait
+}
+
+door function queue(line: string) uses files, shell from Chat, useAuthWallHold {
+  if (app != null && line != "") {
+    ChatKeys.queued(app, line, false)
+  }
+}
+
+door function queueWith(input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>) uses files, shell {
+  if (app != null && input.text != "") {
+    ChatKeys.queuedWith(app, input.text, false, pastes, input.mode, null, input.sentAt)
+  }
+}
+
+let inputTicket = 0
+
+function readyLine(lines: TypedLine[]): bool {
+  return lines.length > 0 && (lines[0].landingId == null || (!bornSession.firstBirthPending() && focusedConnector.hasFocusedSession()))
+}
+
+door function listenForInput(): int | null {
+  if (app == null || app.closing || app.state.order != "" || readyLine(app.lines)) return null
+  inputTicket = jobs.signal()
+  return inputTicket
+}
+
+door function inputQueued() {
+  if (inputTicket != 0) {
+    jobs.wake(inputTicket)
+    inputTicket = 0
+  }
+}
+
+door function lineHeld(): bool {
+  return app != null && app.lines.length > 0
+}
+
+let workTickets: int[] = []
+
+door function listenForWork(): int {
+  const ticket = jobs.signal()
+  workTickets.push(ticket)
+  return ticket
+}
+
+door function workDue() {
+  for (const ticket of workTickets) {
+    jobs.wake(ticket)
+  }
+  workTickets = []
+  noticesDue()
+  if (mirrorTicket != 0) {
+    jobs.wake(mirrorTicket)
+    mirrorTicket = 0
+  }
+  if (prTicket != 0) {
+    jobs.wake(prTicket)
+    prTicket = 0
+  }
+}
+
+let prTicket = 0
+
+door function listenForPr(): int {
+  prTicket = jobs.signal()
+  return prTicket
+}
+
+door function prDue() {
+  if (prTicket != 0) {
+    jobs.wake(prTicket)
+    prTicket = 0
+  }
+}
+
+let mirrorTicket = 0
+
+door function listenForMirror(): int {
+  mirrorTicket = jobs.signal()
+  return mirrorTicket
+}
+
+door function mirrorDue() {
+  if (mirrorTicket != 0) {
+    jobs.wake(mirrorTicket)
+    mirrorTicket = 0
+  }
+  noticesDue()
+}
+
+let noticeTickets: int[] = []
+
+door function listenForNotices(): int {
+  const ticket = jobs.signal()
+  noticeTickets.push(ticket)
+  return ticket
+}
+
+door function noticesDue() {
+  for (const ticket of noticeTickets) {
+    jobs.wake(ticket)
+  }
+  noticeTickets = []
+}
+
+door function draftPending(): bool {
+  return app != null && app.draft.seen != app.draft.saved
+}
+
+door function taken(): Act {
+  if (app == null || app.closing) {
+    return { kind: "close" }
+  }
+  const order = app.state.order
+  if (order != "") {
+    app.state.order = ""
+    return { kind: "order", text: order }
+  }
+  if (!readyLine(app.lines)) {
+    return { kind: "none" }
+  }
+  const line = app.lines[0]
+  app.lines = app.lines.slice(1)
+  return { kind: "submit", input: line.input, pastedContents: line.pastedContents, landingId: line.landingId }
+}
+
+door function handedBack(text: string, pastedContents: Map<int, configSchema.PastedContent>, notice: notificationQueue.Notification, now: int) {
+  if (app != null) {
+    if (app.state.composer.input.text == "") {
+      app.state.composer.input = input.insert(input.clear(app.state.composer.input), text)
+      app.state.composer.pastedContents = pastedContents
+    }
+    app.state.composer.notifications = notificationQueue.enqueueNotification(app.state.composer.notifications, notice, now)
+  }
+}
+
+door function relay(event: dialog.Event): bool uses screen, clock, files, shell {
+  if (app == null) {
+    return false
+  }
+  ChatKeys.heard(app, event, clock.now())
+  return true
+}
+
+function issuedCall(history: dialog.Turn[], id: string): dialog.Part | null {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role == "assistant") {
+      const found = history[i].parts.find(part => part.kind == "call" && part.id == id)
+      if (found != null) {
+        return found
+      }
+    }
+  }
+  return null
+}
+
+door function seatSeen(live: seatLive.SessionLiveV1, status: seatLive.SeatStatusV1 | null) {
+  if (app != null) {
+    app.state.seat = status == null ? null : { live, status }
+  }
+}
+
+door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], fold: foldResult.Fold | null, tail: string, seat: seatLive.SessionLiveV1, queued: string[], facts: seatLive.LiveTurnFactsV1, now: int) uses screen, clock, files, shell {
+  if (app == null) {
+    return
+  }
+  app.state.history = history
+  const open = app.state.composer.surface
+  if (open != null && open.kind == "rewind") {
+    const kept = RewindPicker.withHistory(open.rewind, history)
+    app.state.composer.surface = kept == null ? null : { kind: "rewind", rewind: kept }
+  }
+  app.state.shown = shown
+  app.state.fold = fold
+  app.state.contextUsedPct = contextUsageLive.getLiveContextUsage(history, app.state.model).usedPct
+  app.state.queued = queued
+  const tools = seat.inProgressToolUseIDs
+  if (seat.inFlight) {
+    let live = app.state.busy ? app.state.live : streamToScreen.start(seat.turnStartedAtMs ?? now)
+    let words = tail
+    if (app.state.motion.reducedMotion) {
+      if (!tail.startsWith(stilledWords) || now - stilledAt >= STILLED_WORDS_MS) {
+        stilledWords = tail
+        stilledAt = now
+      }
+      words = stilledWords
+    }
+    live.blocks = words == "" ? [] : [{ kind: "text", round: live.round, index: -1, id: "", name: "", text: words }]
+    for (const id of tools) {
+      const call = seat.calls.get(id)
+      const issued = call == null ? issuedCall(history, id) : null
+      if (call != null) {
+        live.blocks.push({ kind: "call", round: live.round, index: live.blocks.length, id, name: call.tool, text: call.input })
+      } else if (issued != null) {
+        live.blocks.push({ kind: "call", round: live.round, index: live.blocks.length, id, name: dialog.nameOf(issued), text: dialog.textOf(issued) })
+      }
+    }
+    live.mode = seat.phase == "waiting" ? "requesting" : tail != "" ? "responding" : tools.length > 0 ? "tool-use" : "thinking"
+    if (seat.phase == "waiting" && live.label == "") {
+      live.label = toolVerb.WAITING_VERB
+    } else if (seat.phase != "waiting" && live.label == toolVerb.WAITING_VERB) {
+      live.label = ""
+    }
+    streamToScreen.mirroredFacts(live, facts, now)
+    let starts: int[] = []
+    for (const id of tools) {
+      const at = live.running.indexOf(id)
+      starts.push(seat.toolStartedAtMs.get(id) ?? (at >= 0 && at < live.starts.length ? live.starts[at] : now))
+    }
+    live.running = tools
+    live.starts = starts
+    app.state.live = live
+    app.state.busy = true
+  } else if (app.state.busy) {
+    app.state.live = streamToScreen.ended(app.state.live)
+    app.state.busy = false
+    app.pingAt = useTurnEndPing.due(app, now)
+  }
+  renderer.paint(app, now)
+}
+
+door function sendNowAsked(): bool {
+  if (app == null || !app.sendingNow) {
+    return false
+  }
+  app.sendingNow = false
+  return true
+}
+
+door function backgroundAsked(): bool {
+  if (app == null || !app.backgrounding) {
+    return false
+  }
+  app.backgrounding = false
+  return true
+}
+
+door function suspendAsked(): bool {
+  if (app == null || !app.suspending) {
+    return false
+  }
+  app.suspending = false
+  return true
+}
+
+door function idled() {
+  if (app != null && app.state.busy) {
+    app.state.live = streamToScreen.ended(app.state.live)
+    app.state.busy = false
+  }
+}
+
+door function stopDriving() {
+  if (app != null) {
+    app.stopping = true
+    governor.interrupt("")
+    inputQueued()
+  }
+}
+
+door function stopped(): bool {
+  return app != null && app.stopping || interruptArm.cut()
+}
+
+door function failed(text: string) uses screen {
+  if (app == null) {
+    screen.error(text)
+  } else {
+    let live = app.state.live
+    let asked: dialog.Turn | null = null
+    for (const turn of app.state.history) {
+      if (turn.role == "user") {
+        asked = turn
+      }
+    }
+    streamToScreen.failed(live, text, asked)
+    app.state.live = live
+  }
+}
+
+door function renewed(past: transcriptReader.Past, usage: providerUsage.ActiveSourceUsage, now: int) uses screen, clock, files, shell {
+  if (app != null) {
+    app.state.messages = Messages.start()
+    app.state.notices = []
+    app.state.shown = []
+    app.state.live = streamToScreen.idle()
+    app.state.fold = past.fold
+    app.state.tokenWarning = null
+    finish(app, past.history, usage, now)
+  }
+}
+
+door function working(label: string, now: int) {
+  if (app != null) {
+    let live = streamToScreen.start(now)
+    streamToScreen.labelled(live, label)
+    app.state.live = live
+    app.state.status = ""
+    app.state.busy = true
+    app.stopping = false
+  }
+}
+
+door function compacted(history: dialog.Turn[], fold: foldResult.Fold, now: int) {
+  if (app != null) {
+    const began = app.state.live.began
+    app.state.messages = Messages.start()
+    app.state.notices = []
+    app.state.shown = []
+    app.state.history = history
+    app.state.fold = fold
+    app.state.tokenWarning = null
+    app.state.live = streamToScreen.start(began == 0 ? now : began)
+  }
+}
+
+door function gauged(line: TokenWarning.Line | null) {
+  if (app != null) {
+    app.state.tokenWarning = line
+  }
+}
+
+door function foldBegan(trigger: foldStatus.FoldTrigger, now: int) {
+  if (app != null) {
+    app.state.folding = foldStatus.beginFoldStatus(trigger, now, false, false)
+  }
+}
+
+door function foldEvent(event: foldStatus.FoldProgressEvent) {
+  if (app != null) {
+    const status = app.state.folding
+    if (status != null) {
+      app.state.folding = foldStatus.foldStatusOnEvent(status, event)
+    }
+  }
+}
+
+door function foldEnded(exit: foldStatus.FoldExit, now: int, reason: string) {
+  if (app != null) {
+    const status = app.state.folding
+    if (status != null) {
+      app.state.folding = foldStatus.foldStatusExit(status, exit, now, reason)
+    }
+  }
+}
+
+door function screened(): bool {
+  return app != null
+}
+
+door function entitled(title: string) {
+  if (app != null) {
+    app.title = title
+    app.mark = ""
+  }
+}
+
+door function switched(model: string, effort: string, usage: providerUsage.ActiveSourceUsage) {
+  if (app != null) {
+    if (app.state.model != model) {
+      anthropicUsageState.want("open")
+    }
+    if (app.state.model != model) {
+      app.state.tokenWarning = null
+    }
+    app.state.model = model
+    app.state.effort = effort
+    app.state.usage = usage
+  }
+}
+
+door function told(seat: string, text: string) uses screen {
+  if (app == null) {
+    screen.error(text)
+  } else if (seat == "") {
+    app.state.status = text
+  }
+}
+
+let hearing = false
+let heard: string[] = []
+
+door function listen() {
+  hearing = true
+  heard = []
+}
+
+door function listened(): string[] {
+  hearing = false
+  const out = heard
+  heard = []
+  return out
+}
+
+door function say(text: string) uses screen {
+  if (hearing) {
+    heard.push(text)
+  } else if (app == null) {
+    screen.error(text)
+  } else {
+    app.state.status = text
+  }
+}
+
+door function sayFarewell(text: string) uses screen {
+  if (hearing) {
+    heard.push(text)
+  } else {
+    screen.print(text)
+  }
+}
+
+door function note(text: string) uses screen {
+  if (hearing) {
+    heard.push(text)
+  } else if (app == null) {
+    screen.error(text)
+  } else {
+    app.noted = text
+  }
+}
+
+door function statusReceipt(text: string): bool uses files, shell {
+  if (app == null || text.trim() == "") {
+    return false
+  }
+  const facts = useComposerState.facts(app.state)
+  if (facts.compact || app.state.columns < 1 || !SwitchboardTagBar.statusRowReceiptFits(facts, app.state.columns, text)) {
+    return false
+  }
+  app.state.receipt = { text, at: app.state.now }
+  return true
+}
+
+door function warned(text: string, at: int) uses screen {
+  if (app == null) {
+    screen.error(text)
+  } else {
+    app.state.notices.push({ at, level: "warning", text })
+  }
+}
+
+door function noticed(level: "info" | "warning" | "suggestion", text: string) uses screen {
+  if (app == null) {
+    if (level != "info") {
+      screen.error(text)
+    }
+  } else {
+    app.state.notices.push({ at: app.state.history.length + 2 * app.state.live.round, level, text })
+  }
+}
+
+door function receipted(level: "info" | "warning", text: string) uses screen {
+  if (app == null) {
+    if (level != "info") {
+      screen.error(text)
+    }
+  } else {
+    app.state.notices.push({ at: app.state.history.length + 2 * app.state.live.round, level, text, system: { subtype: "seat_receipt", previous: "", applied: "", recap: null } })
+  }
+}
+
+door function show(text: string) uses screen {
+  if (app != null) {
+    let live = app.state.live
+    streamToScreen.output(live, text)
+    app.state.live = live
+  } else if (hearing) {
+    heard.push(text)
+  } else if (!wireStdoutGuard.divert(text)) {
+    screen.write(text)
+    if (!text.endsWith("\n")) {
+      screen.print("")
+    }
+  }
+}
+
+door function ordered(): string {
+  if (app == null || app.state.crewOrders.length == 0) {
+    return ""
+  }
+  const order = app.state.crewOrders[0]
+  app.state.crewOrders = app.state.crewOrders.slice(1)
+  return order
+}
+
+door function view(text: string) uses screen {
+  if (app != null) {
+    let live = app.state.live
+    streamToScreen.viewed(live, text)
+    app.state.live = live
+  } else if (hearing) {
+    heard.push(text)
+  } else if (!wireStdoutGuard.divert(text)) {
+    const plain = screen.isTerminal() ? text : wrap.plain(text)
+    screen.write(plain.endsWith("\n") ? plain : `${plain}\n`)
+  }
+}
+
+door function missioned(mission: tasks.Task[]) {
+  if (app != null) {
+    app.state.mission = mission
+  }
+}
+
+door function expandedView(): string {
+  return app == null ? "none" : app.state.expandedView
+}
+
+door function rostered(seats: helmLanesModelTypes.CrewSeat[]) {
+  if (app != null) {
+    app.state.crew = seats.filter(seat => !seat.cleared)
+  }
+}
+
+door function crewed(update: helmLanesModelTypes.CrewSeat | null) {
+  if (app == null || update == null) {
+    return
+  }
+  const at = app.state.crew.findIndex(seat => seat.name == update.name)
+  if (at >= 0) {
+    app.state.crew[at] = update
+  } else if (!update.cleared) {
+    app.state.crew.push(update)
+  }
+  if (app.state.notices.some(notice => notice.crewRunning == true)) {
+    const line = crewFacts.crewStillRunningLine(crewFacts.crewRunning(crewFacts.crewmatesOf(app.state.crew)).length)
+    app.state.notices = line == null ? app.state.notices.filter(notice => notice.crewRunning != true) : app.state.notices.map(notice => notice.crewRunning == true ? { ...notice, text: line } : notice)
+  }
+}
+
+door function talked(name: string, history: dialog.Turn[]) {
+  if (app != null) {
+    app.state.talks.set(name, history)
+    let queue = app.state.crewQueue
+    crewmateQueue.pruneLandedCrewmateLines(queue, name, useCrewmateTranscript.landedUserTexts(history))
+    app.state.crewQueue = queue
+  }
+}
+
+door function delivered(name: string, text: string, told: crew.Told) {
+  if (app != null) {
+    let state = app.state
+    useComposerSubmit.delivered(state, name, text, told.outcome, told.detail)
+    app.state = state
+  }
+}
+
+door function stopRefused(name: string, why: string) {
+  if (app != null) {
+    let state = app.state
+    CrewView.stopRefused(state, name, why)
+    app.state = state
+  }
+}
+
+door function resumed(name: string, why: string) {
+  if (app != null) {
+    let state = app.state
+    CrewView.resumed(state, name, why)
+    app.state = state
+  }
+}
+
+door function paused(closed: bool, gate: pauseGate.PauseGateState) {
+  if (app != null) {
+    app.state.pauseGate = gate
+    app.state.crewView.doorNote = crewPauseDoor.crewPauseDoorNote({ outcome: "applied", paused: closed, detail: "" })
+  }
+}
+
+door function pauseAnswered(receipt: crewPauseDoor.CrewPauseReceipt) {
+  if (app != null) {
+    app.state.crewView.doorNote = crewPauseDoor.crewPauseDoorNote(receipt)
+  }
+}
+
+door function waited(words: string) {
+  if (app != null) {
+    app.state.status = words
+  }
+}
+
+door function boarding(now: int): bool {
+  if (app == null || !crewView.isCrewViewOpen(app.state) || !app.state.crewView.boardTab || now - app.boarded < BOARD) {
+    return false
+  }
+  app.boarded = now
+  return true
+}
+
+door function boarded(lines: crew.Line[]) {
+  if (app != null) {
+    app.state.boardLines = lines
+  }
+}
+
+door function swarmLaunched(at: int) {
+  if (app != null) {
+    app.state.swarmLaunchedAt = at
+  }
+}
+
+door function pickerSeat(): crewmateCommands.CrewmatePickerSeat | null uses files, shell {
+  return app == null ? null : crewmateCommands.crewmatePickerSeat(app.state)
+}
+
+door function gauge(): int | null uses files, shell {
+  return app == null ? null : contextUsageLive.getLiveContextUsage(app.state.history, app.state.model).usedPct
+}
+
+door function modelled(on: bool): bool {
+  if (app == null) {
+    return false
+  }
+  app.state.composer = composer.modelled(app.state.composer, on)
+  return true
+}
+
+door function commandPopped(on: bool): bool {
+  if (app == null) {
+    return false
+  }
+  app.state.composer = composer.commandPopped(app.state.composer, on)
+  return true
+}
+
+door function addressed(): string {
+  return app == null ? "" : (selectors.pickerAddress(app.state) ?? "")
+}
+
+door function viewingCrewmate(): string | null {
+  return app == null ? null : app.state.viewingCrewmateTaskId
+}
+
+door function crewViewed(): bool {
+  if (app == null) {
+    return false
+  }
+  let state = app.state
+  crewView.openCrewView(state)
+  app.state = state
+  return true
+}
+
+door function hookWaiting(callId: string, wait: hookWait.HookWait | null) {
+  if (app == null) return
+  if (wait == null) {
+    app.state.live.hooks.delete(callId)
+  } else {
+    app.state.live.hooks.set(callId, wait)
+  }
+}
+
+door function running(call: dialog.Part) {
+  if (app != null) {
+    let live = app.state.live
+    streamToScreen.running(live, call, app.state.now)
+    app.state.live = live
+  }
+}
+
+door function finished(result: dialog.Part) {
+  if (app != null) {
+    let live = app.state.live
+    streamToScreen.finished(live, result)
+    app.state.live = live
+  }
+}
+
+door function began(input: operatorInput.Input | null, now: int) {
+  if (app != null) {
+    if (input != null) app.state.history.push({ role: "user", parts: [dialog.text(input.text)], at: input.sentAt ?? now })
+    const held = app.state.live
+    app.state.live = input == null && app.state.busy ? { ...streamToScreen.start(held.began), received: held.received, thinking: held.thinking, outputTokens: held.outputTokens, spentTokens: held.outputTokens, tip: held.tip } : streamToScreen.start(now)
+    app.state.status = ""
+    app.state.busy = true
+    app.stopping = false
+  }
+}
+
+door function vimmed(enabled: bool) {
+  if (app != null) {
+    app.state.composer.vim = { ...app.state.composer.vim, enabled, mode: "INSERT", command: vimState.idle(), inserted: "" }
+  }
+}
+
+door function recorded(history: dialog.Turn[]) {
+  if (app != null) {
+    app.state.history = history
+  }
+}
+
+door function settled(history: dialog.Turn[], usage: providerUsage.ActiveSourceUsage, now: int) uses screen, clock, files, shell {
+  if (app != null) {
+    finish(app, history, usage, now)
+  }
+}
+
+function finish(mut s: Screen, history: dialog.Turn[], usage: providerUsage.ActiveSourceUsage, now: int) uses screen, clock, files, shell {
+  s.state.history = history
+  s.state.contextUsedPct = contextUsageLive.getLiveContextUsage(history, s.state.model).usedPct
+  s.state.usage = usage
+  s.state.live = streamToScreen.ended(s.state.live)
+  s.state.busy = false
+  s.stopping = false
+  s.pingAt = useTurnEndPing.due(s, now)
+  s.previous = compositor.start()
+  renderer.paint(s, now)
+}
+
+door function shownPermissionMode(): permissionMode.PermissionMode | null {
+  return app == null ? null : app.state.permissionMode
+}
+
+door function sovereign(): bool | null {
+  if (app == null) {
+    return null
+  }
+  return app.state.permissionMode == "sovereign"
+}
+
+type Drained = { input: operatorInput.Input, at: int }
+
+door function drained(words: Drained[], queued: operatorInput.Input[]) {
+  if (app != null) {
+    let live = app.state.live
+    for (const said of words) {
+      streamToScreen.drained(live, said.input.text, said.at)
+    }
+    app.state.live = live
+    app.state.queued = queued.map(input => input.text)
+  }
+}
+
+door function setAppState(change: (state: AppStateStore.AppState) => AppStateStore.AppState): bool {
+  if (app == null) {
+    return false
+  }
+  app.state = change(app.state)
+  return true
+}
+
+door function readAppState<T>(read: (state: AppStateStore.AppState) => T): T | null {
+  if (app == null) {
+    return null
+  }
+  return read(app.state)
+}

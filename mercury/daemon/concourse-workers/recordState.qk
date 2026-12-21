@@ -1,0 +1,29 @@
+type RowState = "attached" | "parked" | "stopped" | "paused" | "needs-you" | "ready-to-review" | "working" | "starting"
+
+type Liveness = { needsYou: bool, alive: bool }
+
+function concourseRecordState(rec: concourseRecord.ConcourseWorkerRecordV1, liveness: Liveness): RowState {
+  const settled = rec.lastTurnSettledAt
+  const delivered = rec.lastDeliveryAt
+  const turnSettled = settled != null && (delivered == null || settled >= delivered)
+  const admittedAtRest = (rec.bornBlankAt != null || rec.resumedAtRestAt != null) && delivered == null
+  if (rec.attachedAt != null) {
+    return "attached"
+  }
+  if (rec.parkedAt != null) {
+    return "parked"
+  }
+  if (rec.stoppedAt != null) {
+    return "stopped"
+  }
+  if (rec.pausedAt != null) {
+    return "paused"
+  }
+  if (rec.crash != null || liveness.needsYou) {
+    return "needs-you"
+  }
+  if (liveness.alive) {
+    return turnSettled || admittedAtRest ? "ready-to-review" : "working"
+  }
+  return rec.pid != null ? "needs-you" : "starting"
+}

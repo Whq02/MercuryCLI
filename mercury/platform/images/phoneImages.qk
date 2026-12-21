@@ -1,0 +1,214 @@
+const PHONE_IMAGE_TYPES = ["image/jpeg", "image/png"]
+
+const PHONE_IMAGES = phoneImageLimits()
+
+const PNG_SIGNATURE = "\x89PNG\r\n\x1a\n"
+
+const PNG_HEAD_BYTES = 13
+
+const PNG_PICTURE_CHUNKS = ["PLTE", "IDAT", "tRNS", "sRGB", "gAMA", "cHRM", "iCCP", "cICP", "sBIT"]
+
+const JPEG_FILL = 0xff
+
+const JPEG_END = 0xd9
+
+const JPEG_SCAN = 0xda
+
+const JPEG_FRAMES = [0xc0, 0xc1, 0xc2]
+
+const JPEG_TABLES = [0xc4, 0xdb, 0xdd]
+
+const JPEG_NAMED_BLOCKS: NamedBlock[] = [{ marker: 0xe0, name: "JFIF\0", bytes: 14 }, { marker: 0xe2, name: "ICC_PROFILE\0" }, { marker: 0xee, name: "Adobe", bytes: 12 }]
+
+type NamedBlock = { marker: int, name: string, bytes?: int }
+
+type PhoneImageLimits = { count: int, bytes: int, side: int, types: string[] }
+
+type PhoneImage = { type: string, bytes: string, width: int, height: int }
+
+type PhoneBlock = { media_type: string, data: string }
+
+type Form = "picture" | "more" | "broken"
+
+type Refusal = "" | "too_many" | "too_large" | "unsupported" | "unreadable"
+
+type Admission = { admitted: bool, images: PhoneImage[], why: Refusal, image: int, words: string }
+
+function sideKeptWhole(limits: mediaLimits.ImageLimits): int {
+  const unbounded = 9223372036854775807
+  const patches = limits.maxPatchesPerImage
+  const byPatches = patches == null ? unbounded : Math.floor(Math.sqrt(patches.count)) * patches.patchPx
+  return min(min(limits.maxSidePx ?? unbounded, limits.manyImages?.maxSidePx ?? unbounded), byPatches)
+}
+
+function bytesKeptWhole(limits: mediaLimits.ImageLimits): int {
+  return (limits.maxBase64Bytes ?? limits.maxRequestBytes) * 3 / 4
+}
+
+function phoneImageLimits(): PhoneImageLimits {
+  let bytes = 1048576
+  let side = 9223372036854775807
+  const families: mediaLimits.ImageLimitFamily[] = ["anthropic", "openai", "gemini", "generic"]
+  for (const family of families) {
+    const limits = mediaLimits.imageLimitsByFamily(family)
+    bytes = min(bytes, bytesKeptWhole(limits))
+    side = min(side, sideKeptWhole(limits))
+  }
+  return { count: 8, bytes, side, types: PHONE_IMAGE_TYPES }
+}
+
+function typeOf(bytes: string): string | null {
+  if (bytes.length >= 3 && bytes.charCodeAt(0) == 0xff && bytes.charCodeAt(1) == 0xd8 && bytes.charCodeAt(2) == 0xff) {
+    return "image/jpeg"
+  }
+  if (bytes.startsWith(PNG_SIGNATURE)) {
+    return "image/png"
+  }
+  return null
+}
+
+function u16(bytes: string, at: int): int {
+  return (bytes.charCodeAt(at) << 8) | bytes.charCodeAt(at + 1)
+}
+
+function u32(bytes: string, at: int): int {
+  return (bytes.charCodeAt(at) << 24) | (bytes.charCodeAt(at + 1) << 16) | (bytes.charCodeAt(at + 2) << 8) | bytes.charCodeAt(at + 3)
+}
+
+function afterScan(bytes: string, from: int): int {
+  let at = bytes.indexOf("\xff", from)
+  while (at != -1 && at + 1 < bytes.length) {
+    const next = bytes.charCodeAt(at + 1)
+    if (next != 0x00 && next != JPEG_FILL && (next < 0xd0 || next > 0xd7)) {
+      return at
+    }
+    at = bytes.indexOf("\xff", next == JPEG_FILL ? at + 1 : at + 2)
+  }
+  return bytes.length
+}
+
+function namedBlock(bytes: string, marker: int, body: int, end: int): bool {
+  return JPEG_NAMED_BLOCKS.some(block => block.marker == marker && (block.bytes == null || block.bytes == end - body) && bytes.slice(body, body + block.name.length) == block.name)
+}
+
+function jpegForm(bytes: string): Form {
+  let more = false
+  let framed = false
+  let scanned = false
+  let at = 2
+  while (at + 2 <= bytes.length && bytes.charCodeAt(at) == JPEG_FILL) {
+    const marker = bytes.charCodeAt(at + 1)
+    if (marker == JPEG_END) {
+      return !scanned ? "broken" : more || at + 2 < bytes.length ? "more" : "picture"
+    }
+    if (marker == JPEG_FILL) {
+      more = true
+      at += 1
+      continue
+    }
+    if (at + 4 > bytes.length) {
+      return "broken"
+    }
+    const body = at + 4
+    const end = at + 2 + u16(bytes, at + 2)
+    if (end < body || end > bytes.length) {
+      return "broken"
+    }
+    let next = end
+    if (JPEG_FRAMES.includes(marker)) {
+      const components = body + 5 < bytes.length ? bytes.charCodeAt(body + 5) : 0
+      if (framed || components == 0 || end - body != 6 + 3 * components) {
+        return "broken"
+      }
+      framed = true
+    } else if (marker == JPEG_SCAN) {
+      next = afterScan(bytes, end)
+      if (!framed || next == end) {
+        return "broken"
+      }
+      scanned = true
+    } else if (!JPEG_TABLES.includes(marker) && !namedBlock(bytes, marker, body, end)) {
+      more = true
+    }
+    at = next
+  }
+  return "broken"
+}
+
+function pngForm(bytes: string): Form {
+  let at = PNG_SIGNATURE.length
+  if (bytes.length < at + 12 || u32(bytes, at) != PNG_HEAD_BYTES || bytes.slice(at + 4, at + 8) != "IHDR") {
+    return "broken"
+  }
+  let more = false
+  let drawn = false
+  at += 12 + PNG_HEAD_BYTES
+  while (at + 12 <= bytes.length) {
+    const size = u32(bytes, at)
+    const kind = bytes.slice(at + 4, at + 8)
+    const end = at + 12 + size
+    if (end > bytes.length) {
+      return "broken"
+    }
+    if (kind == "IEND") {
+      return !drawn ? "broken" : more || size > 0 || end < bytes.length ? "more" : "picture"
+    }
+    if (!PNG_PICTURE_CHUNKS.includes(kind)) {
+      more = true
+    } else if (kind == "IDAT" && size > 0) {
+      drawn = true
+    }
+    at = end
+  }
+  return "broken"
+}
+
+function refused(why: Refusal, image: int, words: string): Admission {
+  return { admitted: false, images: [], why, image, words: `Picture ${image + 1} ${words}` }
+}
+
+function admitPhoneImages(blocks: PhoneBlock[]): Admission {
+  const most = PHONE_IMAGES.bytes
+  const side = PHONE_IMAGES.side
+  if (blocks.length > PHONE_IMAGES.count) {
+    return { admitted: false, images: [], why: "too_many", image: PHONE_IMAGES.count, words: `A message takes at most ${PHONE_IMAGES.count} pictures, and this one has ${blocks.length}.` }
+  }
+  let images: PhoneImage[] = []
+  for (let image = 0; image < blocks.length; image += 1) {
+    const sentAs = blocks[image].media_type
+    const data = blocks[image].data
+    const tooManyBytes = `is over ${textFormat.formatFileSize(most)}, the most this computer takes for one picture.`
+    if (data.length > (most + 2) / 3 * 4) {
+      return refused("too_large", image, tooManyBytes)
+    }
+    const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0
+    const decoded = data.length % 4 == 0 ? wirebase64.decode(data) : null
+    if (decoded == null || decoded.length != data.length / 4 * 3 - padding) {
+      return refused("unreadable", image, "did not arrive whole.")
+    }
+    const bytes = String.fromCharCode(...decoded)
+    if (bytes.length > most) {
+      return refused("too_large", image, tooManyBytes)
+    }
+    const kind = typeOf(bytes)
+    if (kind == null) {
+      return refused("unsupported", image, "is neither a JPEG nor a PNG.")
+    }
+    if (kind != sentAs) {
+      return refused("unsupported", image, `is a ${kind == "image/jpeg" ? "JPEG" : "PNG"} sent under another name.`)
+    }
+    const size = imageProcessorJs.imageDimensionsFromHeader(bytes)
+    const form = kind == "image/jpeg" ? jpegForm(bytes) : pngForm(bytes)
+    if (size == null || size.width < 1 || size.height < 1 || form == "broken") {
+      return refused("unreadable", image, "cannot be read as a picture.")
+    }
+    if (size.width > side || size.height > side) {
+      return refused("too_large", image, `is ${size.width}x${size.height} pixels, and this computer takes at most ${side} a side.`)
+    }
+    if (form == "more") {
+      return refused("unsupported", image, "carries more than the picture itself, such as camera details. The phone removes those before it sends a picture.")
+    }
+    images.push({ type: kind, bytes, width: size.width, height: size.height })
+  }
+  return { admitted: true, images, why: "", image: 0, words: "" }
+}

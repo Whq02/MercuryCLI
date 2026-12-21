@@ -1,0 +1,69 @@
+const FIELDS: resultText.Pair = { today: "pass one JSON object with exactly the fields the tool lists", text: "Pass one JSON object with exactly the listed tool fields." }
+
+const NUL_PATH_MESSAGE: resultText.Pair = { today: "Path contains null bytes", text: "The path contains null bytes." }
+
+const CONTROL_PATH_MESSAGE: resultText.Pair = { today: "Path contains control characters", text: "The path contains control characters." }
+
+const NO_FILES_FOUND: resultText.Pair = { today: "No files found", text: "No files found" }
+
+const NO_MATCHES_FOUND: resultText.Pair = { today: "No matches found", text: "No matches found" }
+
+const SEARCH_DID_NOT_FINISH: resultText.Pair = { today: "the search did not finish", text: "the search did not finish" }
+
+const SEARCH_INTERRUPTED: resultText.Pair = { today: "The search was interrupted before it finished.", text: "Search interrupted before completion." }
+
+const LOOKAROUND_REWRITE: resultText.Pair = { today: "use \\b word boundaries instead of lookaround ((?<![A-Za-z])system(?![A-Za-z]) becomes \\bsystem\\b)", text: "use \`\\b\` word boundaries, not lookaround: \`(?<![A-Za-z])system(?![A-Za-z])\` becomes \`\\bsystem\\b\`" }
+
+const BACKREFERENCE_REWRITE: resultText.Pair = { today: "spell the repeated text out instead of a backreference ((foo)\\1 becomes foofoo), or search for the group alone and check the repeat in the lines it returns", text: "repeat the text without a backreference: \`(foo)\\1\` becomes \`foofoo\`. Or search only for the group and check the returned lines for repeated text" }
+
+const DOCUMENT_DISCOVERY_UNFINISHED: resultText.Pair = { today: "Document discovery did not finish; narrow path or glob.", text: "The search for documents did not finish. Narrow \`path\` or \`glob\`." }
+
+const AS_BOOL: resultText.Pair = { today: "pass {name} as true or false", text: "Set \`{name}\` to true or false." }
+
+const AS_WHOLE: resultText.Pair = { today: "pass {name} as a whole number", text: "Set \`{name}\` to a whole number." }
+
+const CAPPED_MATCHES: resultText.Pair = { today: "More than {most} matches in {files}; pass path: {path} to see that file, or head_limit: 0 for all matches.", text: "Over {most} matches in {files}. Use path: {path} for that file or head_limit: 0 for all matches." }
+
+const COUNT_SUMMARY: resultText.Pair = { today: "{matches} {matchUnit} across {files} {fileUnit}", text: "{matches} {matchUnit} across {files} {fileUnit}" }
+
+const FOUND_FILES: resultText.Pair = { today: "Found {count} {unit}", text: "{count} {unit} found" }
+
+const PAGE_MORE: resultText.Pair = { today: "{page}: {summary}; more exist", text: "{page}: {summary}. More results follow." }
+
+const PAGINATION_NOTE: resultText.Pair = { today: "(showing {parts} — use offset to paginate)", text: "({parts} shown. Use offset for pages.)" }
+
+const FIRST_RESULTS: resultText.Pair = { today: "first {count} results", text: "first {count} results" }
+
+const OFFSET: resultText.Pair = { today: "offset {offset}", text: "offset {offset}" }
+
+const DOCUMENTS_COVERED: resultText.Pair = { today: "Document search covered {covered} of {candidates} files; narrow path or glob to search the rest.", text: "Searched {covered} of {candidates} documents. Narrow \`path\` or \`glob\` to search the other files." }
+
+const DOCUMENTS_SKIPPED: resultText.Pair = { today: "{count} {unit} skipped because extraction or Read permission was unavailable.", text: "Skipped {count} {unit}: no extraction or Read permission." }
+
+const ENV_WITHHELD: resultText.Pair = { today: "Withheld: {names} — Mercury asks before reading a .env file; search it by name (path or glob) to be asked.", text: "Not shown: {names}. Mercury asks before it reads a \`.env\` file. Use its name in \`path\` or \`glob\` for that request." }
+
+const INCOMPLETE_SEARCH: resultText.Pair = { today: "(INCOMPLETE SEARCH — {reason})", text: "(INCOMPLETE SEARCH — {reason})" }
+
+const MATCHED_WITH_PCRE2: resultText.Pair = { today: "matched with PCRE2: the pattern uses {construct}", text: "PCRE2 matched because the pattern uses {construct}" }
+
+const NO_PCRE2: resultText.Pair = { today: "{diagnostic} — this ripgrep build has no PCRE2, so {construct} cannot run: ", text: "{diagnostic}. This ripgrep build has no PCRE2. It cannot run {construct}: " }
+
+const PATH_DOES_NOT_EXIST: resultText.Pair = { today: "Path does not exist: {path}. Note: your current working directory is {cwd}.", text: "Path not found: {path}. Current working directory: {cwd}." }
+
+const SUGGESTION: resultText.Pair = { today: " Did you mean {suggestion}?", text: " Is {suggestion} the requested path?" }
+
+const READ_FROM_HOST: resultText.Pair = { today: "read {count} {unit}, {size}, from {host}", text: "read {count} {unit} ({size}) from {host}" }
+
+const NO_REMOTE_GREP: resultText.Pair = { today: ": it has no ripgrep; with rg installed there the search runs on the host", text: ": no ripgrep there. With \`rg\` there, the search runs on the host" }
+
+const RIPGREP_REJECTED: resultText.Pair = { today: "ripgrep rejected the search: {diagnostic}", text: "ripgrep rejected this search: {diagnostic}" }
+
+const SEARCH_ENGINE_FAILED: resultText.Pair = { today: "the search engine failed (exit {code}): {said} — this answer is INCOMPLETE", text: "The search engine failed (exit {code}). Result incomplete: {said}" }
+
+const SEARCH_TIMED_OUT: resultText.Pair = { today: "The search timed out after {seconds} seconds. Files may have matched, but the walk did not finish — narrow the path or the pattern and try again.", text: "Search timeout after {seconds} seconds. The search did not finish. Files can have matches. Narrow the path or pattern. Try again." }
+
+const SEARCH_TIMED_OUT_PARTIAL: resultText.Pair = { today: "the search timed out after {seconds} seconds — the walk did not finish, so this answer is PARTIAL ({kept} line(s) kept); narrow the path or the pattern", text: "Search timeout after {seconds} seconds. Search incomplete. Partial result. Lines kept: {kept}. Narrow the path or pattern." }
+
+const SEARCH_INTERRUPTED_PARTIAL: resultText.Pair = { today: "the search was interrupted before it finished, so this answer is PARTIAL ({kept} line(s) kept)", text: "Search interrupted before completion. Partial result. Lines kept: {kept}." }
+
+const SEARCH_OVERFLOWED: resultText.Pair = { today: "the search output exceeded the {megabytes}MB cap — results beyond it were dropped, so this answer is PARTIAL ({kept} line(s) kept); narrow the path or the pattern", text: "Search output exceeded {megabytes} MB. Other results omitted. Partial result. Lines kept: {kept}. Narrow the path or pattern." }

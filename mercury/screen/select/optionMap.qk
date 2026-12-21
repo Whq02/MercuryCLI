@@ -1,0 +1,77 @@
+type SelectOption = { kind: "text" | "input", label: string, value: string, description: string, dimDescription: bool, disabled: bool, indexLabel: string, placeholder: string, initialValue: string, allowEmptySubmitToCancel: bool }
+
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+const FULL_WIDTH_DIGITS = ["\u{ff10}", "\u{ff11}", "\u{ff12}", "\u{ff13}", "\u{ff14}", "\u{ff15}", "\u{ff16}", "\u{ff17}", "\u{ff18}", "\u{ff19}"]
+
+function textOption(value: string, label: string, description: string): SelectOption {
+  return { kind: "text", label, value, description, dimDescription: true, disabled: false, indexLabel: "", placeholder: "", initialValue: "", allowEmptySubmitToCancel: false }
+}
+
+function inputOption(value: string, label: string, placeholder: string, initialValue: string): SelectOption {
+  return { kind: "input", label, value, description: "", dimDescription: true, disabled: false, indexLabel: "", placeholder, initialValue, allowEmptySubmitToCancel: false }
+}
+
+function ordinalPrefix(indexLabel: string, index1: int, reservedWidth: int): string {
+  if (indexLabel != "") {
+    return glyphs.padTo(indexLabel, max(reservedWidth, wrap.width(indexLabel) + 1))
+  }
+  return glyphs.padTo(index1 <= 9 ? `${index1}.` : "", reservedWidth)
+}
+
+function letterOrdinalOf(indexLabel: string): string {
+  const core = indexLabel.endsWith(".") ? indexLabel.slice(0, indexLabel.length - 1) : indexLabel
+  return core.length == 1 && LETTERS.includes(core) ? core : ""
+}
+
+function navOptions(options: SelectOption[]): useSelectNavigation.Option[] {
+  return options.map(option => ({ label: option.label, value: option.value, description: option.description, disabled: option.disabled }))
+}
+
+function indexOf(options: SelectOption[], value: string): int {
+  for (let i = 0; i < options.length; i += 1) {
+    if (options[i].value == value) {
+      return i
+    }
+  }
+  return -1
+}
+
+function digitsOf(typed: string): string {
+  let out = ""
+  let rest = typed
+  while (rest != "") {
+    let matched = false
+    for (let d = 0; d < FULL_WIDTH_DIGITS.length; d += 1) {
+      if (rest.startsWith(FULL_WIDTH_DIGITS[d])) {
+        out += `${d}`
+        rest = rest.slice(FULL_WIDTH_DIGITS[d].length)
+        matched = true
+        break
+      }
+    }
+    if (!matched) {
+      if (!"0123456789".includes(rest.slice(0, 1))) {
+        return ""
+      }
+      out += rest.slice(0, 1)
+      rest = rest.slice(1)
+    }
+  }
+  return out
+}
+
+function ordinalTarget(options: SelectOption[], typed: string): int {
+  const digits = digitsOf(typed)
+  if (digits != "") {
+    const parsed = parseInt(digits) ?? 0
+    return parsed >= 1 && parsed <= options.length ? parsed - 1 : -1
+  }
+  if (typed.length == 1 && LETTERS.includes(typed.toUpperCase())) {
+    for (let i = 0; i < options.length; i += 1) {
+      if (letterOrdinalOf(options[i].indexLabel) == typed.toUpperCase()) {
+        return i
+      }
+    }
+  }
+  return -1
+}

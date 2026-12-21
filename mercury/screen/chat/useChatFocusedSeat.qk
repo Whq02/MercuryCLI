@@ -1,0 +1,298 @@
+const NAP = 100
+const REST = 2000
+const STALE_MS = 5000
+
+type SeatView = { agent: string, file: string, stamp: string }
+
+const NO_SEAT_VIEW: SeatView = { agent: "", file: "", stamp: "" }
+
+function displayedLive(id: string): seatLive.SessionLiveV1 {
+  const live = daemonConnector.sessionLive(id)
+  if (live.inFlight || !focusedConnector.waitingForReceipt(id)) {
+    return live
+  }
+  return { ...live, inFlight: true, phase: "thinking" }
+}
+
+function getFocusedSeatLive(): seatLive.SessionLiveV1 {
+  const id = focusedConnector.focusedSessionId()
+  return id == "" ? seatLive.IDLE_LIVE : displayedLive(id)
+}
+
+let bound = 0
+
+door function bind(): int uses files, shell, network, clock, random, screen, secrets {
+  bound += 1
+  return jobs.kept(spawn mirroring(bound))
+}
+
+door function following(mine: int): bool {
+  return mine == bound
+}
+
+door function unbind() {
+  bound += 1
+}
+
+const PROJECTION_FOLDERS = ["session-facts", "session-asks", "session-tail", "session-progress"]
+
+function projectionsWatches(): watchRoot.WatchedRoot[] uses files, shell {
+  const dir = seatProjections.daemonDirOr(null)
+  let watches: watchRoot.WatchedRoot[] = []
+  for (const folder of PROJECTION_FOLDERS) {
+    const path = `${dir}/${folder}`
+    try {
+      files.mkdir(path)
+    } catch (e: files.NotFound | files.Denied) {
+    }
+    const w = catch watchRoot.watchDirectory(path, false)
+    if (w.ok) {
+      watches.push(w.value)
+    }
+  }
+  return watches
+}
+
+let projectionsSeen = 0
+let watchFor = 0
+
+door function seenProjections(): int {
+  return projectionsSeen
+}
+
+door function projectionsMoved() {
+  projectionsSeen += 1
+}
+
+door function watchedFor(mine: int): bool {
+  return watchFor == mine
+}
+
+door function watchLet(mine: int) {
+  if (watchFor == mine) {
+    watchFor = 0
+  }
+}
+
+function projectionMoves(mine: int, w: watchRoot.WatchedRoot): int uses files, shell, clock {
+  while (chat.alive() && following(mine)) {
+    const read = watchRoot.readWatch(w, STALE_MS) catch {
+      break
+    }
+    if (read.gone) {
+      break
+    }
+    if (read.changes.length > 0) {
+      projectionsMoved()
+      chat.mirrorDue()
+    }
+  }
+  watchRoot.stopWatch(w)
+  watchLet(mine)
+  chat.mirrorDue()
+  return 0
+}
+
+door function watchProjections(mine: int) uses files, shell, clock {
+  const watches = projectionsWatches()
+  if (watches.length > 0) {
+    watchFor = mine
+  }
+  for (const w of watches) {
+    jobs.kept(spawn projectionMoves(mine, w))
+  }
+}
+
+function restFor(mine: int, id: string, asking: bool): int uses files, shell, clock {
+  if (displayedLive(id).inFlight) {
+    return ChatKeys.TICK
+  }
+  if (asking || !watchedFor(mine) || chat.viewingCrewmate() != null || chat.readAppState(state => state.crew.some(seat => seat.state == "running")) == true) {
+    return NAP
+  }
+  return REST
+}
+
+function seatViewed(id: string, viewing: string | null, was: SeatView, now: int): SeatView uses files, shell, network, clock {
+  if (viewing == null) {
+    return NO_SEAT_VIEW
+  }
+  let file = was.agent == viewing ? was.file : ""
+  if (file == "") {
+    const record = daemonConnector.recordPathOf(id)
+    const meta = crew.seatMetas(record).find(seat => seat.agentId == viewing)
+    if (meta == null) {
+      return { agent: viewing, file: "", stamp: "" }
+    }
+    file = crewmateTranscriptReader.crewmateTranscriptFileIn(record, meta.name)
+  }
+  if (daemonConnector.recordsOff(id)) {
+    const held = daemonConnector.followHeldFile(id, file, now)
+    const stamp = held.generation == 0 ? "absent" : `held:${held.generation}:${held.end}`
+    if (was.agent == viewing && was.stamp == stamp) {
+      return was
+    }
+    chat.talked(viewing, crewmateTranscriptReader.turnsOf(held.text))
+    return { agent: viewing, file, stamp }
+  }
+  const stat = files.stat(file) catch {
+    if (was.agent != viewing || was.stamp != "absent") {
+      chat.talked(viewing, [])
+    }
+    return { agent: viewing, file, stamp: "absent" }
+  }
+  const stamp = `${stat.size}:${stat.modified}`
+  if (was.agent == viewing && was.stamp == stamp) {
+    return was
+  }
+  const window = crewmateTranscriptReader.transcriptWindow(file)
+  chat.talked(viewing, window == null ? [] : window.turns)
+  return { agent: viewing, file, stamp }
+}
+
+function savedSeats(record: string): helmLanesModelTypes.CrewSeat[] uses files, clock {
+  let saved: helmLanesModelTypes.CrewSeat[] = []
+  if (record == "") return saved
+  const found = clock.now()
+  for (const meta of crew.seatMetas(record)) {
+    const status = meta.running || meta.stoppedByUser == true ? "stopped" : meta.status
+    saved.push(crewFacts.hostedSeatOf({ id: meta.agentId, agentId: meta.agentId, seatName: meta.name, name: meta.description == "" ? meta.name : meta.description, kind: "agent", status, model: meta.selector, effort: meta.effort, startTime: meta.launchedAt, endTime: meta.endedAt ?? found, contextTokens: meta.contextTokens, toolUseId: meta.toolUseId }))
+  }
+  return saved
+}
+
+function mirroring(mine: int): int uses files, shell, network, clock, random, screen, secrets {
+  watchProjections(mine)
+  let seen = seenProjections()
+  let beatAt = 0
+  let shown = -1
+  let awaitingEffort = true
+  let prepared = ""
+  let presented: string[] = []
+  let chosen = chat.shownPermissionMode()
+  let boardStamp = ""
+  let boardFor = ""
+  let seat = NO_SEAT_VIEW
+  let saved: helmLanesModelTypes.CrewSeat[] = []
+  while (chat.alive() && following(mine)) {
+    const id = focusedConnector.focusedSessionId()
+    if (id == "") {
+      break
+    }
+    const now = clock.now()
+    const moved = seenProjections() != seen
+    seen = seenProjections()
+    const wanted = chat.shownPermissionMode()
+    if (wanted != null && wanted != chosen) {
+      chosen = wanted
+      if (following(mine) && wanted != daemonConnector.permissionMode(id)) {
+        dials.setPermissionMode(id, wanted, now)
+      }
+    }
+    if (moved || now - beatAt >= projectionFeed.HEARTBEAT_MS) {
+      beatAt = now
+      daemonConnector.follow(id, now)
+    } else {
+      if (displayedLive(id).inFlight) {
+        daemonConnector.followTail(id, now)
+      }
+      daemonConnector.followRecord(id, now)
+      daemonConnector.probeCarrier(id, now)
+    }
+    hopIntoSession.resumeRecapTick(id)
+    chat.seatSeen(displayedLive(id), daemonConnector.status(id, now))
+    const version = daemonConnector.versionOf(id)
+    if (boardFor != id) {
+      saved = savedSeats(daemonConnector.recordPathOf(id))
+      shown = -1
+    }
+    const previousBoard = boardStamp
+    if (version != shown || boardFor != id || beatAt == now || displayedLive(id).inFlight) {
+      const record = daemonConnector.recordPathOf(id)
+      boardStamp = daemonConnector.recordsOff(id) ? boardSeam.followHeld(record, daemonConnector.followHeldFile(id, boardSeam.boardFileOf(record), now), boardStamp, boardFor != id) : boardSeam.follow(record, boardStamp, boardFor != id)
+      boardFor = id
+    }
+    if (version != shown) {
+      shown = version
+      const facts = daemonConnector.modelFacts(id)
+      const seatedMode = chat.seated(facts.effective, useDisplayedSessionModel.pendingWords(facts.pendingSwitch), useDisplayedSessionModel.focusedEffortLabelOf(facts, effortCommand.session()), daemonConnector.permissionMode(id), chosen, awaitingEffort)
+      if (facts.effectiveSource == "live") {
+        awaitingEffort = false
+      }
+      if (seatedMode != null) {
+        chosen = seatedMode
+      }
+      const current = crewFacts.hostedSeats(daemonConnector.workRoster(id).rows)
+      chat.rostered(current.length == 0 ? saved : current)
+      chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", displayedLive(id), daemonConnector.queuedWords(id), daemonConnector.turnFacts(id), now)
+      useAuthWallHold.observed(daemonConnector.records(id))
+      if (displayedLive(id).inFlight) {
+        prepared = ""
+      } else if (prepared != id) {
+        prepared = id
+        ConcourseScreen.prepare(id)
+      }
+      if (CostThresholdDialog.costThresholdDue()) {
+        chat.surface(CostThresholdDialog.opened())
+      }
+    } else if (boardStamp != "" && boardStamp != previousBoard) {
+      chat.repaint(now)
+    }
+    seat = seatViewed(id, chat.viewingCrewmate(), seat, now)
+    const asks = daemonConnector.asks(id)
+    for (const ask of asks) {
+      if (ask.toolName == QuestionPermissionRequest.ASK_USER_QUESTION && !presented.includes(ask.id)) {
+        presented.push(ask.id)
+        QuestionPermissionRequest.present(ask.ask.input, ask.id)
+      }
+    }
+    chat.sessionAsks(asks.map(ask => useChatAsks.ofSession(ask)))
+    for (const done of chat.answersOf("session")) {
+      const effect = done.answer.effect
+      if (effect != null) {
+        ComputerPermissionRequest.applied(effect, id, clock.now())
+      }
+      const given = asks.find(ask => ask.id == done.id)?.ask?.input ?? null
+      const answer = QuestionPermissionRequest.settle(done.answer, given)
+      const feedback = answer.feedback == "" ? null : answer.feedback
+      daemonConnector.answerAsk(id, done.id, answer.outcome == "deny" ? { kind: "deny", feedback } : { kind: "allow", feedback, updatedInput: answer.input, permissionUpdates: answer.rules, contentBlocks: answer.contentBlocks })
+    }
+    if (!watchedFor(mine)) {
+      watchProjections(mine)
+    }
+    const ticket = chat.listenForMirror()
+    if (seenProjections() == seen) {
+      clock.wait(ticket, restFor(mine, id, asks.length > 0))
+    }
+  }
+  return 0
+}
+
+function dispatched(id: string, input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>, landingId: string | null): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
+  try {
+    return await spawn daemonConnector.sendWords(id, input, { pastedContents: pastes, clientMessageId: landingId }, clock.now())
+  } catch (fault: Fault) {
+    return { state: "refused", detail: `${fault.at}: ${fault.what}` }
+  }
+}
+
+function send(input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>, landingId: string | null): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
+  const id = focusedConnector.focusedSessionId()
+  if (commands.lineSendsModelRequest(operatorInput.line(input))) {
+    focusedConnector.posting(id)
+    chat.repaint(clock.now())
+  }
+  const receipt = dispatched(id, input, pastes, landingId)
+  focusedConnector.posted(id, receipt, clock.now())
+  chat.mirrorDue()
+  chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", daemonConnector.sessionLive(id), daemonConnector.queuedWords(id), daemonConnector.turnFacts(id), clock.now())
+  return receipt
+}
+
+function left(now: int) uses files, shell, network, clock, random, screen {
+  unbind()
+  const id = focusedConnector.focusedSessionId()
+  if (id != "") {
+    daemonConnector.detach(id, now)
+  }
+}

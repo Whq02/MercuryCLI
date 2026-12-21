@@ -1,0 +1,35 @@
+type Geometry = { bordered: bool, borderColor: int, borderDim: bool, maxVisibleLines: int, textColumns: int }
+
+function compactBudgetOf(facts: useComposerState.Facts, rows: int, columns: int): geometry.CompactFrameBudget | null {
+  return facts.compact ? geometry.compactFrameBudget(columns, max(0, rows - geometry.compactBandRows(columns, rows, sessionAccentState.isCritterShown())), facts.busy, 0) : null
+}
+
+function textColumnsOf(columns: int, budget: geometry.CompactFrameBudget | null): int {
+  return budget != null ? max(1, budget.inputColumns) : max(1, columns - 3)
+}
+
+function composerGeometry(rows: int, columns: int, permissionMode: string, mode: textInput.InputMode, input: string, budget: geometry.CompactFrameBudget | null, suggesting: bool): Geometry {
+  const theme = useMercuryTokens.theme()
+  const resting = composerFloor.composerBorderRole(input == "") == "promptBorderResting"
+  const borderColor = mode == "bash" ? theme.bashBorder : (permissionMode != "default" ? theme.permission : (resting ? theme.promptBorderResting : theme.promptBorder))
+  if (budget == null) {
+    return { bordered: composerFloor.composerBorderStyle(rows) != null, borderColor, borderDim: input == "", maxVisibleLines: max(3, rows / 2 - 5), textColumns: textColumnsOf(columns, null) }
+  }
+  const pool = budget.editorPoolRows
+  const transient = min(2, max(0, pool - 1))
+  const listed = suggesting ? min(5, max(0, pool - transient - 1)) : 0
+  return { bordered: budget.composerBorderRows == 2, borderColor, borderDim: input == "", maxVisibleLines: max(1, min(max(1, rows / 2 - 5), pool - transient - listed)), textColumns: textColumnsOf(columns, budget) }
+}
+
+function composerFrame(inputBody: string[], columns: int, geometry: Geometry, banner: useCrewBanner.CrewBanner | null, compact: bool): string[] {
+  if (!compact && banner != null) {
+    const label = glyphs.truncateToWidth(banner.text, max(0, columns - 6))
+    const top = color.paint(repeat("-", max(0, columns - glyphs.displayWidth(label) - 4)).join(""), banner.bg) + style.paint(` ${label} `, { ...style.plain(), bg: { kind: "rgb", value: banner.bg } }) + color.paint("--", banner.bg)
+    return [top, ...inputBody, color.paint(repeat("-", max(1, columns)).join(""), banner.bg)]
+  }
+  if (!geometry.bordered) {
+    return inputBody
+  }
+  const edge = { ...color.ink(geometry.borderColor), dim: geometry.borderDim }
+  return compositor.box(inputBody, columns, inputBody.length + 2, edge, 0)
+}

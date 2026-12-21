@@ -1,0 +1,279 @@
+const KEY_PROBE_TIMEOUT_MS = 10000
+const OPENROUTER_LOW_BALANCE_FLOOR_USD = 10
+const BUDGET_SCOPES = ["workspace_default_member", "workspace_default_key", "member", "api_key", "workspace", "key_limit"]
+
+type OpenrouterBudget = { scope: string, guardrailId?: string, budgetId?: string, limitUsd: float, spendUsd: float, remainingUsd: float, resetInterval?: string, resetsAt?: string, includeByok?: bool }
+
+type OpenrouterFreeRequests = { used: float, limit?: float, remaining?: float }
+
+type OpenrouterKeyUsage = {
+  label?: string,
+  usage?: float,
+  usageDaily?: float,
+  usageWeekly?: float,
+  usageMonthly?: float,
+  limit?: float,
+  limitRemaining?: float,
+  limitReset?: string,
+  budgets?: OpenrouterBudget[],
+  effectiveBudget?: OpenrouterBudget,
+  freeModelDailyRequests?: OpenrouterFreeRequests,
+  isFreeTier?: bool,
+  observedAtMs: int
+}
+
+type OpenrouterKeyProbe = { state: "accepted", usage: OpenrouterKeyUsage } | { state: "refused", status: int, message: string } | { state: "unreachable", message: string }
+
+function num(v: json.Value): float | null {
+  return v != null && (v.kind == "int" || v.kind == "decimal") ? catalogueBody.amount(v) : null
+}
+
+function openrouterLowBalanceNote(usage: OpenrouterKeyUsage | null): string | null {
+  const remaining = usage?.limitRemaining
+  if (usage == null || usage.limit == null || remaining == null || remaining >= 10.0) {
+    return null
+  }
+  return `remaining under the key cap is $${spendSpelling.fixed(remaining, 2)} \u{2014} below Mercury\u{2019}s $${OPENROUTER_LOW_BALANCE_FLOOR_USD} floor; check the key cap and credits at openrouter.ai/settings/credits`
+}
+
+function decodeBudget(row: json.Value): OpenrouterBudget | null {
+  const scope = jsonvalue.textOf(wirecore.at(row, "scope"))
+  if (scope == null || !BUDGET_SCOPES.includes(scope)) {
+    return null
+  }
+  const limitUsd = num(wirecore.at(row, "limit_usd"))
+  const spendUsd = num(wirecore.at(row, "spend_usd"))
+  const remainingUsd = num(wirecore.at(row, "remaining_usd"))
+  if (limitUsd == null || spendUsd == null || remainingUsd == null) {
+    return null
+  }
+  const byok = wirecore.at(row, "include_byok")
+  return { scope, limitUsd, spendUsd, remainingUsd, guardrailId: jsonvalue.textOf(wirecore.at(row, "guardrail_id")), budgetId: jsonvalue.textOf(wirecore.at(row, "budget_id")), resetInterval: jsonvalue.textOf(wirecore.at(row, "reset_interval")), resetsAt: jsonvalue.textOf(wirecore.at(row, "resets_at")), includeByok: byok != null && byok.kind == "bool" ? byok.bool : null }
+}
+
+function decodeFreeRequests(row: json.Value): OpenrouterFreeRequests | null {
+  const used = num(wirecore.at(row, "used"))
+  return used == null ? null : { used, limit: num(wirecore.at(row, "limit")), remaining: num(wirecore.at(row, "remaining")) }
+}
+
+function decodeKeyPayload(parsed: json.Value, now: int): OpenrouterKeyUsage | null {
+  const d = wirecore.at(parsed, "data")
+  if (d == null || d.kind != "map") {
+    return null
+  }
+  let budgets: OpenrouterBudget[] | null = null
+  const listed = wirecore.at(d, "budgets")
+  if (listed != null && listed.kind == "list") {
+    let read: OpenrouterBudget[] = []
+    for (const row of listed.list) {
+      const budget = decodeBudget(row)
+      if (budget != null) {
+        read.push(budget)
+      }
+    }
+    budgets = read
+  }
+  const label = jsonvalue.textOf(wirecore.at(d, "label"))
+  const free = wirecore.at(d, "is_free_tier")
+  return {
+    label: label != null && label != "" ? label : null,
+    usage: num(wirecore.at(d, "usage")),
+    usageDaily: num(wirecore.at(d, "usage_daily")),
+    usageWeekly: num(wirecore.at(d, "usage_weekly")),
+    usageMonthly: num(wirecore.at(d, "usage_monthly")),
+    limit: num(wirecore.at(d, "limit")),
+    limitRemaining: num(wirecore.at(d, "limit_remaining")),
+    limitReset: jsonvalue.textOf(wirecore.at(d, "limit_reset")),
+    budgets,
+    effectiveBudget: decodeBudget(wirecore.at(d, "effective_budget")),
+    freeModelDailyRequests: decodeFreeRequests(wirecore.at(d, "free_model_daily_requests")),
+    isFreeTier: free != null && free.kind == "bool" ? free.bool : null,
+    observedAtMs: now
+  }
+}
+
+function keyErrorMessage(status: int, body: string): string {
+  const message = wirecore.text(wirecore.at(wirecore.parse(body), "error"), "message").trim()
+  if (message == "") {
+    return `key endpoint returned HTTP ${status}`
+  }
+  let flat: string[] = []
+  for (const line of message.split("\n")) {
+    const trimmed = line.trim()
+    if (trimmed != "") {
+      flat.push(trimmed)
+    }
+  }
+  return flat.join(" ")
+}
+
+function probeOpenrouterKey(key: string): OpenrouterKeyProbe uses shell, network, clock {
+  const got = fetchDeadline.fetchWithProviderDeadline("openrouter", KEY_PROBE_TIMEOUT_MS, "GET", `${compatRoadAccounts.apiBase("openrouter")}/key`, { authorization: `Bearer ${key}`, "user-agent": requestHeaders.getMercuryUserAgent() }, "")
+  if (got.status == 0) {
+    return { state: "unreachable", message: got.error.split(key).join("[redacted]") }
+  }
+  if (got.status < 200 || got.status > 299) {
+    const message = keyErrorMessage(got.status, got.body).split(key).join("[redacted]")
+    const refused = got.status == 401 || got.status == 403 || (got.status == 400 && catalogueBody.wordsNameTheKey({ message }))
+    return refused ? { state: "refused", status: got.status, message } : { state: "unreachable", message: `the key endpoint returned HTTP ${got.status}: ${message}` }
+  }
+  const usage = decodeKeyPayload(wirecore.parse(got.body), clock.now())
+  return usage != null ? { state: "accepted", usage } : { state: "unreachable", message: "key endpoint payload undecodable" }
+}
+
+const KEY_USAGE_FAILURE_RETRY_MS = 10000
+
+type OpenrouterObserved = { usage: OpenrouterKeyUsage | null, lastError?: string, errorSource?: string, errorStatus?: int }
+
+type OpenrouterLimit = { resetsAtMs: int, observedAtMs: int }
+
+type OpenrouterLimitWindow = { state: "limited" | "clear", resetsAtMs?: int, observedAtMs?: int }
+
+let observedKeyUsage: OpenrouterKeyUsage | null = null
+let lastError: string | null = null
+let lastErrorSource: string | null = null
+let lastErrorStatus: int | null = null
+let lastAttemptAtMs = 0
+let observedIdentity = "none"
+let observedLimit: OpenrouterLimit | null = null
+
+door function heldFor(identity: string): OpenrouterObserved {
+  if (observedIdentity != identity) {
+    observedKeyUsage = null
+    lastError = null
+    lastErrorSource = null
+    lastErrorStatus = null
+    lastAttemptAtMs = 0
+    observedIdentity = identity
+  }
+  return { usage: observedKeyUsage, lastError, errorSource: lastErrorSource, errorStatus: lastErrorStatus }
+}
+
+door function lastAttempt(): int {
+  return lastAttemptAtMs
+}
+
+door function attempted(now: int) {
+  lastAttemptAtMs = now
+}
+
+door function answered(usage: OpenrouterKeyUsage) {
+  observedKeyUsage = usage
+  lastError = null
+  lastErrorSource = null
+  lastErrorStatus = null
+}
+
+door function failedWith(error: string, source: string, status: int | null) {
+  lastError = error
+  lastErrorSource = source
+  lastErrorStatus = status
+}
+
+door function forgetUsage() {
+  observedKeyUsage = null
+}
+
+door function limitOf(): OpenrouterLimit | null {
+  return observedLimit
+}
+
+door function limitAt(limit: OpenrouterLimit | null) {
+  observedLimit = limit
+}
+
+function keyIdentity(): string uses files, shell, secrets {
+  const key = openrouterAccounts.resolveOpenrouterApiKey()
+  return key == null ? "none" : providerUsageShared.laneIdentity(key.key, openrouterAccounts.openrouterApiBase())
+}
+
+function openrouterObservedKeyUsage(): OpenrouterObserved uses files, shell, secrets {
+  const seen = heldFor(keyIdentity())
+  if (seen.lastError == null) {
+    const refused = openrouterAccounts.openrouterKeyRefusal()
+    if (refused != null) {
+      return { usage: seen.usage, lastError: refused.message, errorSource: refused.source, errorStatus: refused.status }
+    }
+  }
+  return seen
+}
+
+function refreshOpenrouterKeyUsage(force: bool, now: int): OpenrouterKeyUsage | null uses files, shell, network, secrets {
+  const identity = keyIdentity()
+  const seen = heldFor(identity)
+  if (!catalogueGate.catalogueTrafficVerdict("openrouter").allowed) {
+    return seen.usage
+  }
+  const window = seen.usage == null && seen.lastError != null ? KEY_USAGE_FAILURE_RETRY_MS : usageFreshness.USAGE_POLL_TTL_MS
+  if (!force && lastAttempt() != 0 && now - lastAttempt() < window) {
+    return seen.usage
+  }
+  let attempt = 0
+  while (attempt < 2) {
+    attempt += 1
+    const key = openrouterAccounts.resolveOpenrouterApiKey()
+    if (key == null) {
+      return heldFor(keyIdentity()).usage
+    }
+    const minted = key.source == "oauth" ? openrouterAccounts.readMintedOpenrouterKey() : null
+    heldFor(keyIdentity())
+    attempted(now)
+    const got = fetchDeadline.fetchWithProviderDeadline("openrouter", KEY_PROBE_TIMEOUT_MS, "GET", openrouterAccounts.openrouterApiBase() + "/key", { authorization: "Bearer " + key.key, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+    if (got.status == 0) {
+      failedWith(got.error.split(key.key).join("[redacted]"), key.source, null)
+      return heldFor(keyIdentity()).usage
+    }
+    if (got.status < 200 || got.status > 299) {
+      const error = keyErrorMessage(got.status, got.body)
+      failedWith(error, key.source, got.status)
+      if (got.status == 401 || got.status == 403) {
+        openrouterAccounts.markOpenrouterKeyRefused(key, got.status, error, now)
+      }
+      if (got.status == 401 && minted != null && openrouterAccounts.markOpenrouterMintedKeyExpired(minted, error)) {
+        forgetUsage()
+        if (openrouterAccounts.resolveOpenrouterApiKey()?.source == "stored") {
+          continue
+        }
+      }
+      return heldFor(keyIdentity()).usage
+    }
+    const decoded = decodeKeyPayload(wirecore.parse(got.body), now)
+    if (decoded == null) {
+      failedWith("key endpoint payload undecodable", key.source, null)
+      return heldFor(keyIdentity()).usage
+    }
+    answered(decoded)
+    openrouterAccounts.clearOpenrouterKeyRefusal(key)
+    return decoded
+  }
+  return heldFor(keyIdentity()).usage
+}
+
+function recordOpenrouterRateHeaders(headers: Map<string, string>, now: int) {
+  const retry = providerUsageShared.stateNumber(headers, "retry-after")
+  if (retry != null && retry > 0.0) {
+    limitAt({ resetsAtMs: now + Math.round(retry * 1000.0), observedAtMs: now })
+    return
+  }
+  const reset = providerUsageShared.stateNumber(headers, "x-ratelimit-reset")
+  if (reset == null || reset <= 0.0) {
+    return
+  }
+  if (reset > 1000000000000.0) {
+    limitAt({ resetsAtMs: Math.round(reset), observedAtMs: now })
+  } else if (reset > 1000000000.0) {
+    limitAt({ resetsAtMs: Math.round(reset * 1000.0), observedAtMs: now })
+  }
+}
+
+function openrouterLimitWindow(now: int): OpenrouterLimitWindow {
+  const limit = limitOf()
+  if (limit == null || limit.resetsAtMs <= now) {
+    return { state: "clear" }
+  }
+  return { state: "limited", resetsAtMs: limit.resetsAtMs, observedAtMs: limit.observedAtMs }
+}
+
+function clearOpenrouterUsageLimit() {
+  limitAt(null)
+}

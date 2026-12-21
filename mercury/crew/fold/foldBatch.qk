@@ -1,0 +1,61 @@
+const DEFAULT_BATCH_SIZE = 5
+
+function sameCheck(one: foldStore.FoldRecord, other: foldStore.FoldRecord): bool {
+  return one.target == other.target && (one.request.verifyCmd ?? "") == (other.request.verifyCmd ?? "") && (one.request.verifyTimeoutMs ?? 0) == (other.request.verifyTimeoutMs ?? 0)
+}
+
+function waitingBehind(store: foldStore.FoldStore, leader: foldStore.StoredLane, record: foldStore.FoldRecord): foldStore.StoredLane[] uses files, shell, clock fails foldContracts.Stopped {
+  const command = record.request.verifyCmd
+  const checked = command != null && command.trim() != ""
+  const room = checked ? max(1, record.request.batchSize ?? DEFAULT_BATCH_SIZE) - 1 : 0
+  let behind: foldStore.StoredLane[] = []
+  for (const lane of foldStore.unsettled(store)) {
+    if (behind.length >= room) {
+      break
+    }
+    if (lane.seq <= leader.seq || lane.record.prepared != true || lane.record.laneTip == null || !sameCheck(record, lane.record)) {
+      continue
+    }
+    if (foldStore.ownerLives(store, lane)) {
+      behind.push(lane)
+    }
+  }
+  return behind
+}
+
+function admitted(ports: foldContracts.FoldPorts, lane: foldStore.StoredLane, landing: foldGit.TreeChange[]): bool uses files, shell, clock, random fails foldContracts.Stopped {
+  if (lane.record.leased != true) {
+    return true
+  }
+  const holder = lane.record.holder
+  if (ports.leases == null || holder == null) {
+    return false
+  }
+  return foldCarried.leaseFaults(ports, lane.record.request.worktreePath, lane.record.request.leases ?? [], landing, holder) == null
+}
+
+function chainBehind(record: foldStore.FoldRecord, first: foldStore.Link, behind: foldStore.StoredLane[], ports: foldContracts.FoldPorts): foldStore.Link[] uses files, shell, clock, random fails foldContracts.Stopped {
+  let links = [first]
+  const target = record.target
+  if (target == null) {
+    return links
+  }
+  for (const lane of behind) {
+    const laneTip = lane.record.laneTip
+    if (laneTip == null) {
+      continue
+    }
+    const tip = links[links.length - 1].commit
+    const rung = foldLadder.climb({ repository: record.repository, commonDir: record.commonDir, laneId: lane.laneId, name: lane.record.request.name, target, targetHead: tip, laneTip })
+    if (rung.kind != "candidate") {
+      continue
+    }
+    const landing: foldGit.TreeChange[] = lane.record.leased == true ? foldGit.changesBetween(record.repository, tip, rung.commit) : []
+    if (!admitted(ports, lane, landing)) {
+      continue
+    }
+    const held = rung.stood.target.length + rung.stood.lane.length > 0
+    links.push({ seq: lane.seq, laneId: lane.laneId, laneTip, commit: rung.commit, stage: rung.stage, baseSha: rung.baseSha, stood: held ? rung.stood : null })
+  }
+  return links
+}

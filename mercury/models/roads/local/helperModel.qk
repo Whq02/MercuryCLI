@@ -1,0 +1,617 @@
+failure NotYet { asked: string }
+
+type HelperModelSetting = "off" | "2b" | "4b" | "session"
+
+type HelperSetting = { size: HelperModelSetting, compaction: bool }
+
+type HelperModelChoice = { size: HelperModelSetting, label: string, engine?: "mercury" | "llamacpp", memory?: string, fit?: "fits" | "does not fit", available: bool, reason?: string, modelId?: string }
+
+type HelperEngineRead = { found: bool, reason?: string }
+
+type HelperProcess = { size: localEngineContracts.HelperModelSize, port: int, pid?: int }
+
+type HelperHealth = { status: "ok" | "warn" | "info", evidence: string, fix?: string }
+
+const HELPER_MODEL_SETTINGS = ["off", "2b", "4b", "session"]
+const HELPER_2B_WINDOW = 32768
+const HELPER_4B_WINDOW = 32768
+const HELPER_4B_PATTERN = regex.compile("qwen3[._-]?5[-_]4b", "i")
+const HELPER_JOB_WORDS = { titles: "titles and summaries", judge: "the judge", compaction: "compaction", compactionReason: "a small model can drop details" }
+const HELPER_NO_SESSION_LOCAL_REASON = "the session is not on a local model"
+const HELPER_2B_NOT_PULLED_REASON = "pull the 2B in /model"
+const HELPER_2B_NEEDS_LLAMACPP_REASON = "install llama.cpp in /model"
+const HELPER_HEALTH_LABEL = "Helper model"
+const SIZE_IN_PARENS = regex.compile("\\s*\\(.*\\)$", "")
+
+let helperEngine: HelperEngineRead | null = null
+let helperProcess: HelperProcess | null = null
+let helperMachine: localFitMachine.LocalMachine | null = null
+
+door function heldHelperEngine(): HelperEngineRead | null {
+  return helperEngine
+}
+
+door function keepHelperEngine(read: HelperEngineRead) {
+  helperEngine = read
+}
+
+function refreshHelperEngine() uses files, shell, clock, screen {
+  const plan = engineInstall.llamaCppInstallPlan(localEngine.findLocalEngine(null))
+  if (plan == null) {
+    keepHelperEngine({ found: true })
+    return
+  }
+  keepHelperEngine({ found: false, reason: match (plan) {
+    { kind: "fetch" } => HELPER_2B_NEEDS_LLAMACPP_REASON,
+    { kind: "needs-llamacpp", needs } => `needs ${needs}`,
+  } })
+}
+
+door function heldHelperProcess(): HelperProcess | null {
+  return helperProcess
+}
+
+door function heldHelperMachine(): localFitMachine.LocalMachine | null {
+  return helperMachine
+}
+
+door function keepHelperMachine(machine: localFitMachine.LocalMachine) {
+  helperMachine = machine
+}
+
+function helper2bRepo(): string {
+  return localEngineModels.QWEN_2B_GGUF.repo
+}
+
+function helper2bName(): string {
+  return localEngineModels.QWEN_2B_GGUF.shortName
+}
+
+function readHelper2bOnDisk(): bool uses files, shell {
+  return hfCache.ggufOnDisk(hfCache.hfCacheRoot(), localEngineModels.QWEN_2B_GGUF.gguf).complete
+}
+
+function settingOf(raw: json.Value): HelperSetting {
+  const size = wirecore.text(raw, "size")
+  const compaction = wirecore.at(raw, "compaction")
+  let read: HelperModelSetting = "off"
+  if (size == "2b" || size == "4b" || size == "session") {
+    read = size
+  }
+  return { size: read, compaction: compaction != null && compaction.kind == "bool" && compaction.bool }
+}
+
+function readHelperModelSetting(): HelperSetting uses files, shell {
+  return settingOf(globalConfig.getGlobalConfig().helperModel)
+}
+
+function writeHelperModelSetting(size: HelperModelSetting | null, compaction: bool | null) uses files, shell, clock {
+  globalConfig.updateGlobalConfig(config => {
+    let next = config
+    const current = settingOf(next.get("helperModel") ?? null)
+    next.set("helperModel", { size: size ?? current.size, compaction: compaction ?? current.compaction })
+    return next
+  })
+}
+
+function nextHelperModelSetting(current: HelperModelSetting, direction: int, choices: HelperModelChoice[]): HelperModelSetting {
+  const order = choices.map(choice => choice.size)
+  const at = Math.max(0, order.indexOf(current))
+  for (let step = 1; step <= order.length; step += 1) {
+    const candidate = choices[(at + direction * step + order.length * order.length) % order.length]
+    if (candidate.available) {
+      return candidate.size
+    }
+  }
+  return current
+}
+
+function helperMachineOf(): localFitMachine.LocalMachine uses files, shell {
+  const held = heldHelperMachine()
+  if (held != null) {
+    return held
+  }
+  const base = localFitMachine.localMachineFrom({})
+  const machine = files.system() == "macos" ? localFitMachine.localMachineFrom({ ramBytes: base.ramBytes, chip: base.chip, gpu: localFitMachine.unifiedGpuOf(base.chip, base.ramUsableBytes, "machine") }) : base
+  keepHelperMachine(machine)
+  return machine
+}
+
+function helperCheckpointFit(point: localEngineModels.EngineCheckpoint, window: int, machine: localFitMachine.LocalMachine, reservedBytes: int): localFitEvaluate.LocalFitResult {
+  return localFitEvaluate.evaluateLocalFit(machine, { name: point.label, weightsBytes: point.weightsBytes, kv: { bytesPerToken: point.kvBytesPerToken }, window, cacheTypes: point.kvCache.map(kv => { const name: string = kv; return name }), gpu: { weightsBytes: point.onGpu.weightsBytes, contextBytes: point.onGpu.contextBytes, computeBytes: point.onGpu.computeBytes, computeBytesPerToken: point.onGpu.computeBytesPerToken }, promptCacheMaxMib: localFitPromptCache.PROMPT_CACHE_MAX_MIB, reserved: reservedBytes > 0 ? { gpuBytes: reservedBytes, ramBytes: reservedBytes } : null })
+}
+
+function sessionLocalRecord(): localDiscovery.LocalModelRecord | null uses files, shell, secrets {
+  return localCatalogue.localRecordFor(engineModel.getEngineModel())
+}
+
+function banked4b(): recipes.HostRecipe | null uses files, shell {
+  for (const recipe of hostBank.bankedHostRecipes(hostBank.bankFolder())) {
+    if (regex.test(HELPER_4B_PATTERN, recipe.model) && recipe.weightFile != null) {
+      return recipe
+    }
+  }
+  return null
+}
+
+function fitWords(result: localFitEvaluate.LocalFitResult): "fits" | "does not fit" {
+  return result.verdict == "fits" || result.verdict == "close-apps" ? "fits" : "does not fit"
+}
+
+function helperModelChoicesFor(session: localDiscovery.LocalModelRecord | null): HelperModelChoice[] uses files, shell {
+  const machine = helperMachineOf()
+  const reserved = session?.servedBytes ?? 0
+  const has4b = banked4b() != null
+  const twoBOnDisk = readHelper2bOnDisk()
+  const engine = heldHelperEngine()
+  const four = localEngineModels.engineCheckpointOf(modelIds.QWEN3_5_4B.value) ?? localEngineModels.QWEN_2B_GGUF
+  const twoBResult = helperCheckpointFit(localEngineModels.QWEN_2B_GGUF, HELPER_2B_WINDOW, machine, reserved)
+  const fourBResult = helperCheckpointFit(four, HELPER_4B_WINDOW, machine, reserved)
+  const twoBFit = fitWords(twoBResult)
+  const fourBFit = fitWords(fourBResult)
+  let twoBReason: string | null = null
+  if (twoBFit == "fits" && !twoBOnDisk) {
+    twoBReason = HELPER_2B_NOT_PULLED_REASON
+  } else if (twoBFit == "fits" && engine != null && !engine.found) {
+    twoBReason = engine.reason
+  }
+  const twoB: HelperModelChoice = { size: "2b", label: `2B (${localEngineIdentity.ENGINE_WORDS})`, engine: "mercury", memory: `~${localServerMemory.gibWords(twoBResult.totalMemoryBytes)}${itemGap.GAP}estimate`, fit: twoBFit, available: twoBOnDisk && engine?.found != false && twoBFit == "fits", reason: twoBReason, modelId: `${localCatalogue.LOCAL_MODEL_PREFIX}${helper2bName()}` }
+  const fourB: HelperModelChoice = { size: "4b", label: "4B (llama.cpp)", engine: "llamacpp", memory: `~${localServerMemory.gibWords(fourBResult.totalMemoryBytes)}${itemGap.GAP}estimate`, fit: fourBFit, available: has4b && fourBFit == "fits", reason: has4b || fourBFit != "fits" ? null : `pull it first${itemGap.GAP}/localsetup` }
+  let sessionChoice: HelperModelChoice = { size: "session", label: "the session's local model", available: false, reason: HELPER_NO_SESSION_LOCAL_REASON }
+  if (session != null) {
+    const served = session.servedBytes
+    let engineOf: "mercury" | "llamacpp" | null = null
+    if (session.server == "mercury") {
+      engineOf = "mercury"
+    } else if (session.server == "llamacpp") {
+      engineOf = "llamacpp"
+    }
+    sessionChoice = { size: "session", label: `${localDiscovery.localModelName(session, localDiscovery.cachedLocalModels())} (${localCatalogue.localServerName(session.server)})`, engine: engineOf, memory: served != null && localServerMemory.gibWords(served) != localServerMemory.gibWords(0) ? `${localServerMemory.gibWords(served)} in use` : null, available: true, modelId: `${localCatalogue.LOCAL_MODEL_PREFIX}${session.id}` }
+  }
+  return [{ size: "off", label: "off", available: true }, twoB, fourB, sessionChoice]
+}
+
+function helperModelChoices(): HelperModelChoice[] uses files, shell, secrets {
+  return helperModelChoicesFor(sessionLocalRecord())
+}
+
+function helperChoiceWords(choice: HelperModelChoice): string {
+  let parts = [choice.label]
+  const memory = choice.memory
+  if (memory != null) {
+    parts.push(memory)
+  }
+  const fit = choice.fit
+  if (fit != null && fit != "fits") {
+    parts.push(fit)
+  }
+  const reason = choice.reason
+  if (reason != null) {
+    parts.push(reason)
+  }
+  return parts.join(itemGap.GAP)
+}
+
+function helperJobsWords(compaction: bool): string {
+  return `${HELPER_JOB_WORDS.titles} \u{2713}${itemGap.GAP}${HELPER_JOB_WORDS.judge} \u{2713}${itemGap.GAP}${HELPER_JOB_WORDS.compaction} ${compaction ? "\u{2713}" : `\u{2717}${itemGap.GAP}${HELPER_JOB_WORDS.compactionReason}`}`
+}
+
+function helperServing(size: localEngineContracts.HelperModelSize): localDiscovery.LocalModelRecord | null uses files, shell, secrets {
+  if (size == "session") {
+    return sessionLocalRecord()
+  }
+  const records = localDiscovery.cachedLocalModels()
+  const running = heldHelperProcess()
+  if (running != null && running.size == size) {
+    const own = records.find(record => record.baseUrl == `http://127.0.0.1:${running.port}/v1`)
+    if (own != null) {
+      return own
+    }
+  }
+  const sessionBase = sessionLocalRecord()?.baseUrl
+  if (size == "2b") {
+    return records.find(record => record.server == "mercury" && record.id == helper2bName() && record.baseUrl != sessionBase)
+  }
+  return records.find(record => record.server == "llamacpp" && regex.test(HELPER_4B_PATTERN, record.id) && record.baseUrl != sessionBase)
+}
+
+function servedSize(size: HelperModelSetting): localEngineContracts.HelperModelSize | null {
+  if (size == "2b" || size == "4b" || size == "session") {
+    return size
+  }
+  return null
+}
+
+function portOf(baseUrl: string): int | null {
+  const at = route.address(baseUrl)
+  return at == null ? null : at.port
+}
+
+function readHelperModelState(): localEngineContracts.HelperModelState uses files, shell, secrets {
+  const size = servedSize(readHelperModelSetting().size)
+  if (size == null) {
+    return { enabled: false }
+  }
+  const serving = helperServing(size)
+  const choice = helperModelChoices().find(row => row.size == size)
+  const engine = choice?.engine ?? (size == "4b" ? "llamacpp" : "mercury")
+  const port = serving != null ? portOf(serving.baseUrl) : heldHelperProcess()?.port
+  let repo: string | null = null
+  if (size == "2b") {
+    repo = helper2bRepo()
+  } else if (size == "4b") {
+    repo = banked4b()?.model
+  }
+  return { enabled: choice?.available == true, size, engine, repo, port }
+}
+
+function helperModelId(): string | null uses files, shell, secrets {
+  const size = servedSize(readHelperModelSetting().size)
+  if (size == null) {
+    return null
+  }
+  const choice = helperModelChoices().find(row => row.size == size)
+  if (choice?.available != true) {
+    return null
+  }
+  const serving = helperServing(size)
+  if (serving == null) {
+    return null
+  }
+  return size == "session" ? localCatalogue.localModelIdOf(serving, localDiscovery.cachedLocalModels()) : localCatalogue.dedicatedHelperModelId(serving)
+}
+
+function helperFoldModelId(): string | null uses files, shell, secrets {
+  if (!readHelperModelSetting().compaction) {
+    return null
+  }
+  return helperModelId()
+}
+
+function helperHeadingWords(): string | null uses files, shell, secrets {
+  const setting = readHelperModelSetting()
+  const size = setting.size
+  if (size == "off") {
+    return null
+  }
+  const choice = helperModelChoices().find(row => row.size == size)
+  if (choice == null || !choice.available) {
+    return null
+  }
+  return `helper ${size == "session" ? regex.replace(SIZE_IN_PARENS, choice.label, "") : size.toUpperCase()}`
+}
+
+const HELPER_SERVICE_NAME = "mercury-helper"
+let helperStarting = false
+
+function readHelperPort(): int | null uses files, shell, clock, random, screen {
+  const held = heldHelperProcess()
+  if (held?.size != "2b" && readHelperModelSetting().size != "2b") {
+    return null
+  }
+  const active = engineServe.servedByEngine("helper").find(row => row.name == helper2bName())
+  return active?.port ?? (held?.size == "2b" ? held?.port : null)
+}
+
+door function keepHelperProcess(running: HelperProcess | null) {
+  helperProcess = running
+}
+
+function adoptHelper(size: localEngineContracts.HelperModelSize): bool uses files, shell, clock, random, screen {
+  if (size == "2b") {
+    const serving = engineServe.servedByEngine("helper").find(row => row.name == helper2bName())
+    if (serving != null) {
+      keepHelperProcess({ size, port: serving.port, pid: serving.pid })
+      return true
+    }
+  } else if (size == "4b") {
+    for (const entry of ggufServers.rememberedServers()) {
+      const project = entry.cwd
+      const port = portOf(entry.root)
+      if (entry.name != HELPER_SERVICE_NAME || project == null || port == null) {
+        continue
+      }
+      const service = serviceManager.reconcileRecord(project, HELPER_SERVICE_NAME)
+      if (service != null && engineServe.LIVE_STATES.includes(service.state) && service.pid != null) {
+        keepHelperProcess({ size, port, pid: service.pid })
+        return true
+      }
+    }
+  }
+  keepHelperProcess(null)
+  return false
+}
+
+function startHelper(size: localEngineContracts.HelperModelSize): string | null uses files, shell, clock, screen, random, network, secrets {
+  if (adoptHelper(size)) {
+    return null
+  }
+  const port = localEngineServe.freePort() catch (e: localEngineServe.ServeRefusal) {
+    return e.message
+  }
+  const owner = resolveOwner.processMainOwner()
+  if (size == "2b") {
+    refreshHelperEngine()
+    if (heldHelperEngine()?.found == false) {
+      return heldHelperEngine()?.reason ?? HELPER_2B_NEEDS_LLAMACPP_REASON
+    }
+    const served = engineServe.startEngine({ repo: helper2bRepo(), name: helper2bName(), port, window: HELPER_2B_WINDOW, promptCacheGib: 1.0, role: "helper" }, { ...engineServe.plainIo(), owner, keepsPort: false }) catch (e: engineServe.EngineStartError) {
+      return e.message
+    }
+    keepHelperProcess({ size, port: served.served.port, pid: served.served.pid })
+    return null
+  }
+  const folder = hostBank.bankFolder()
+  const recipe = banked4b()
+  if (folder == null || recipe == null) {
+    return `pull the 4B first${itemGap.GAP}/localsetup`
+  }
+  try {
+    const model = ggufModels.bankGgufModel(recipe, folder, localFitMachine.localMachineFrom({}).ramBytes, localEngineIdentity.nodePlatform())
+    const seam: ggufServer.GgufServerIo = { port, owner }
+    const plan = ggufServer.ggufServerPlan(model, folder, seam, null)
+    const start: ggufServer.GgufServerStart = { ...plan, spec: { ...plan.spec, name: HELPER_SERVICE_NAME, lifecycle: "session" } }
+    const running = ggufServer.startGgufServer(model, start, seam, null, () => false)
+    const pid = serviceManager.readRecord(running.project, running.name)?.pid
+    keepHelperProcess({ size, port, pid })
+  } catch (e: ggufModels.GgufFailed | ggufServer.GgufServerFailed) {
+    return e.message
+  }
+  return null
+}
+
+function refreshHelper(size: localEngineContracts.HelperModelSize) uses files, shell, clock, screen, random, network, secrets {
+  const path = engineServe.helperFailureFile()
+  try {
+    files.mkdir(paths.dirname(filesPath.style(), path))
+  } catch {
+  }
+  let lock = -1
+  try {
+    lock = files.lock(`${path}.lock`)
+  } catch (e: files.Locked) {
+    if (adoptHelper(size)) {
+      localDiscovery.refreshLocalDiscovery(true, clock.now())
+    }
+    return
+  } catch (e: files.NotFound | files.Denied) {
+    debugLog.logForDebugging(`helper model: ${e}`, "debug")
+    return
+  }
+  try {
+    const reason = startHelper(size)
+    if (reason != null) {
+      try {
+        fileStore.publishAtomicSync(path, json.stringify({ size, pid: shell.self(), reason }), { mode: 0o600 })
+      } catch (e: durablePublish.DurablePublishError) {
+        debugLog.logForDebugging(`helper model: ${e.message}`, "debug")
+      }
+      debugLog.logForDebugging(`helper model: ${reason}`, "debug")
+      return
+    }
+    try {
+      files.remove(path)
+    } catch {
+    }
+    localDiscovery.refreshLocalDiscovery(true, clock.now())
+  } finally {
+    files.unlock(lock) catch {}
+  }
+}
+
+door function helperStarted() {
+  helperStarting = false
+}
+
+function loadHelper(size: localEngineContracts.HelperModelSize): int uses files, shell, clock, screen, random, network, secrets {
+  try {
+    refreshHelper(size)
+  } finally {
+    helperStarted()
+  }
+  return 0
+}
+
+door function ensureHelperServing(size: localEngineContracts.HelperModelSize) uses files, shell, clock, screen, random, network, secrets {
+  if (size != "session" && !helperStarting) {
+    helperStarting = true
+    jobs.kept(spawn loadHelper(size))
+  }
+}
+
+function activeHelperModelId(): string | null uses files, shell, clock, random, screen, network, secrets {
+  const size = servedSize(readHelperModelSetting().size)
+  if (size == null) {
+    return null
+  }
+  const serving = helperModelId()
+  if (serving == null && helperModelChoices().some(choice => choice.size == size && choice.available)) {
+    ensureHelperServing(size)
+  }
+  return serving
+}
+
+function readHelperFailure(size: localEngineContracts.HelperModelSize): string | null uses files, shell {
+  const text = files.read(engineServe.helperFailureFile()) catch {
+    return null
+  }
+  const record = json.parse(text) catch {
+    return null
+  }
+  if (record == null || record.kind != "map") {
+    return null
+  }
+  const reason = record.map.get("reason")
+  const wrote = record.map.get("size")
+  const pid = record.map.get("pid")
+  if (reason == null || reason.kind != "string" || wrote == null || wrote.kind != "string" || wrote.string != size || pid == null || pid.kind != "int" || !pidAlive.pidAlive(pid.int)) {
+    return null
+  }
+  return reason.string
+}
+
+function readHelperHealth(): HelperHealth | null uses files, shell, secrets, clock, screen, network, random {
+  const setting = readHelperModelSetting()
+  const size = servedSize(setting.size)
+  if (size == null) {
+    return null
+  }
+  if (setting.size == "2b") {
+    refreshHelperEngine()
+  }
+  const choice = helperModelChoices().find(row => row.size == size)
+  if (choice == null) {
+    return null
+  }
+  if (!choice.available) {
+    return { status: "warn", evidence: `${helperChoiceWords(choice)}${itemGap.GAP}not running`, fix: "/config \u{2192} Helper model" }
+  }
+  const failure = readHelperFailure(size)
+  if (failure != null) {
+    return { status: "warn", evidence: `${choice.label}${itemGap.GAP}${failure}`, fix: "/config \u{2192} Helper model" }
+  }
+  if (localDiscovery.getCachedLocalDiscovery() == null) {
+    localDiscovery.refreshLocalDiscovery(false, clock.now())
+  }
+  const snapshot = localDiscovery.getCachedLocalDiscovery()
+  const state = readHelperModelState()
+  const port = state.port
+  const address = port != null ? `127.0.0.1:${port}` : null
+  let serving = ""
+  if (address != null && snapshot != null) {
+    const server = snapshot.servers.find(one => one.baseUrl == `http://${address}/v1`)
+    if (server != null && server.models.length > 0) {
+      serving = `${itemGap.GAP}${server.models[0].id} on ${address}`
+    } else {
+      serving = `${itemGap.GAP}on ${address}`
+    }
+  } else if (address != null) {
+    serving = `${itemGap.GAP}on ${address}`
+  } else {
+    serving = `${itemGap.GAP}starting when first needed`
+  }
+  return { status: state.enabled && (address != null || size == "session") ? "ok" : "info", evidence: `${choice.label}${serving}${itemGap.GAP}${helperJobsWords(setting.compaction)}` }
+}
+
+type RunningEngineHealth = { backend: string | null, device: string | null, words: string | null }
+
+const ENGINE_HEALTH_LABEL = localEngineIdentity.ENGINE_WORDS
+const ENGINE_HEALTH_WAIT_MS = 8000
+
+let engineAsked = "llama.cpp"
+
+door function engineAskedNow(): string {
+  return engineAsked
+}
+
+door function noteEngineAsked(words: string) {
+  engineAsked = words
+}
+
+door function engineLookStarted(): int uses files, shell, clock, screen {
+  return jobs.kept(spawn localEngine.findLocalEngine((asked) => noteEngineAsked(asked)))
+}
+
+door function engineLookEnded(token: int): bool {
+  return jobs.ended(token)
+}
+
+door function engineLookTaken(token: int): localEngine.LocalEngine | null uses files, shell, clock, screen fails Error {
+  const job: Job<localEngine.LocalEngine> | null = jobs.taken(token)
+  if (job == null) {
+    return null
+  }
+  try {
+    return await job
+  } catch (e: Fault) {
+    fail Error { message: `${e.what} at ${e.at}` }
+  }
+}
+
+door function engineLookDropped(token: int) {
+  jobs.cancel(token)
+}
+
+function engineWithin(limitMs: int): localEngine.LocalEngine | null uses files, shell, clock, screen fails Error {
+  noteEngineAsked("llama.cpp")
+  const token = engineLookStarted()
+  const until = clock.now() + limitMs
+  while (!engineLookEnded(token)) {
+    if (clock.now() >= until) {
+      engineLookDropped(token)
+      return null
+    }
+    clock.sleep(20)
+  }
+  return engineLookTaken(token)
+}
+
+function readRunningEngineHealth(port: int): RunningEngineHealth | null uses network {
+  let text = ""
+  try {
+    const reply = network.request({ method: "GET", url: `http://127.0.0.1:${port}/health`, timeoutMs: 1500 })
+    if (reply.status < 200 || reply.status > 299) {
+      return null
+    }
+    text = reply.body
+  } catch (e: network.Unreachable | network.TimedOut | network.Untrusted | network.Closed) {
+    return null
+  }
+  const body = json.parse(text) catch {
+    return null
+  }
+  if (body == null || body.kind != "map") {
+    return null
+  }
+  const backend = wirecore.text(body, "backend")
+  const device = wirecore.text(body, "device").trim()
+  const words = wirecore.text(wirecore.at(body, "engine"), "words").trim()
+  return { backend: localEngineModels.ENGINE_BACKEND_WORDS.has(backend) ? backend : null, device: device != "" ? device : null, words: words != "" ? words : null }
+}
+
+function backendWords(backend: string): string {
+  return localEngineModels.ENGINE_BACKEND_WORDS.get(backend) ?? backend
+}
+
+function readEngineHealth(): HelperHealth uses files, shell, clock, random, screen, network fails Error {
+  const served = engineServe.servedByEngine("session").concat(engineServe.servedByEngine("helper"))
+  if (served.length > 0) {
+    let words: string[] = []
+    let runsOn: string[] = []
+    for (const row of served) {
+      const live = readRunningEngineHealth(row.port)
+      const said = live?.words
+      if (said != null && !words.includes(said)) {
+        words.push(said)
+      }
+      const backend = backendWords(live?.backend ?? row.backend ?? "cpu")
+      const device = live?.device
+      const on = device != null ? `${backend} (${device})` : backend
+      if (!runsOn.includes(on)) {
+        runsOn.push(on)
+      }
+    }
+    return { status: "ok", evidence: `${served.map(row => `${row.name} on 127.0.0.1:${row.port}${itemGap.GAP}${localServerMemory.tokensWords(row.window)}`).join(itemGap.GAP)}${itemGap.GAP}${words.length > 0 ? words.join(" and ") : "llama.cpp"}${itemGap.GAP}${runsOn.join(" and ")}` }
+  }
+  const engine = engineWithin(ENGINE_HEALTH_WAIT_MS)
+  if (engine == null) {
+    return { status: "info", evidence: `no answer from ${engineAskedNow()} in ${ENGINE_HEALTH_WAIT_MS / 1000} s, which the system's own check of a program on its first run can cause${itemGap.GAP}nothing served`, fix: "/model" }
+  }
+  if (!engine.llamacpp.found) {
+    const evidence = engine.llamacpp.refused ?? "llama.cpp is not installed"
+    const root = hfCache.hfCacheRoot()
+    if (!localEngineModels.ENGINE_CHECKPOINTS.some(point => hfCache.ggufOnDisk(root, point.gguf).complete)) {
+      return { status: "info", evidence, fix: "/model" }
+    }
+    const plan = engineInstall.llamaCppInstallPlan(engine)
+    if (plan == null) {
+      return { status: "warn", evidence }
+    }
+    return match (plan) {
+      { kind: "fetch" } => { status: "warn", evidence, fix: `/model installs release ${localEngineIdentity.LLAMACPP_RELEASE.build}` },
+      { kind: "needs-llamacpp", needs } => { status: "warn", evidence, fix: `needs ${needs}` },
+    }
+  }
+  const gpu = engine.llamacpp.gpu
+  return { status: "info", evidence: `${engine.words}${itemGap.GAP}${backendWords(gpu != null ? gpu.backend : "cpu")}${itemGap.GAP}nothing served`, fix: "/model" }
+}

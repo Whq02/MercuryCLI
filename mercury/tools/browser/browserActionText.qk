@@ -1,0 +1,690 @@
+function pressRefused(key: string, keys: string[]): resultText.Pair {
+  return resultText.format(browserActionResultWords.PRESS_REFUSED, [["key", key], ["keys", keys.join(", ")]])
+}
+
+function notClickable(op: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.NOT_CLICKABLE, [["op", op]])
+}
+
+function authCredentials(op: string, message: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.AUTH_CREDENTIALS, [["op", op], ["message", message]])
+}
+
+function protocolTimeout(op: string, seconds: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.PROTOCOL_TIMEOUT, [["op", op], ["seconds", `${seconds}`]])
+}
+
+function goneMidOp(op: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.GONE_MID_OP, [["op", op]])
+}
+
+function interrupted(op: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.INTERRUPTED, [["op", op]])
+}
+
+function opFailed(op: string, message: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.OP_FAILED, [["op", webResultText.raw(op)], ["message", message]])
+}
+
+function refusedBy(op: string, reason: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.REFUSED_BY, [["op", op], ["reason", reason]])
+}
+
+function note(text: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.NOTE, [["text", text]])
+}
+
+function noteLine(text: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.NOTE_LINE, [["text", text]])
+}
+
+function tabNotOpen(tab: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.TAB_NOT_OPEN, [["tab", tab]])
+}
+
+function tabStays(tab: string, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.TAB_STAYS, [["tab", tab], ["where", where]])
+}
+
+function firstRequest(tab: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.FIRST_REQUEST, [["tab", tab]])
+}
+
+function noOp(op: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.NO_OP, [["op", op]])
+}
+
+function extractNavigating(navigating: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.EXTRACT_NAVIGATING, [["navigating", navigating]])
+}
+
+function frameMatched(frame: string, matched: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.FRAME_MATCHED, [["frame", frame], ["matched", `${matched}`]])
+}
+
+function errorPageAt(errorText: string, url: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.ERROR_PAGE_AT, [["errorText", errorText], ["url", url]])
+}
+
+function unavailableOpen(note: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.UNAVAILABLE_OPEN, [["note", note]])
+}
+
+function sessionRefused(note: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.SESSION_REFUSED, [["note", note]])
+}
+
+function openBlank(tab: string, source: string, label: string, lease: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.OPEN_BLANK, [["tab", webResultText.raw(tab)], ["source", webResultText.raw(source)], ["label", webResultText.raw(label)], ["lease", lease]])
+}
+
+function openStays(tab: string, where: string, lease: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.OPEN_STAYS, [["tab", webResultText.raw(tab)], ["where", webResultText.raw(where)], ["lease", lease]])
+}
+
+function openDownloadFailed(url: string, words: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.OPEN_DOWNLOAD_FAILED, [["url", webResultText.raw(url)], ["words", words]])
+}
+
+function openDownload(url: string, words: resultText.Pair, where: string): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.OPEN_DOWNLOAD, [["url", webResultText.raw(url)], ["words", words], ["where", webResultText.raw(where)]])
+}
+
+function openStillNavigating(url: string, navigating: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.OPEN_STILL_NAVIGATING, [["url", webResultText.raw(url)], ["navigating", navigating]])
+}
+
+function opened(url: string, statusBit: string, title: string, source: string, label: string, crossed: resultText.Pair, census: resultText.Pair, layer: resultText.Pair, lease: resultText.Pair, recovered: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.OPENED, [["url", webResultText.raw(url)], ["statusBit", webResultText.raw(statusBit)], ["title", webResultText.raw(title)], ["source", webResultText.raw(source)], ["label", webResultText.raw(label)], ["crossed", crossed], ["census", census], ["layer", layer], ["lease", lease], ["recovered", recovered]])
+}
+
+function childFrameHolds(index: int, url: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.CHILD_FRAME_HOLDS, [["index", `${index}`], ["url", url]])
+}
+
+function stillVisible(selector: string, deadline: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.STILL_VISIBLE, [["selector", selector], ["deadline", `${deadline}`]])
+}
+
+function waitStateFailed(state: string, where: string, stood: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.WAIT_STATE_FAILED, [["state", webResultText.raw(state)], ["where", webResultText.raw(where)], ["stood", stood]])
+}
+
+function waitTextFailed(where: string, deadline: int, elsewhere: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.WAIT_TEXT_FAILED, [["where", webResultText.raw(where)], ["deadline", webResultText.raw(`${deadline}`)], ["elsewhere", elsewhere]])
+}
+
+function waitNavigationFailed(deadline: int, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.WAIT_NAVIGATION_FAILED, [["deadline", `${deadline}`], ["where", where]])
+}
+
+function waitSelector(selector: string, state: string, ms: int, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.WAIT_SELECTOR, [["selector", selector], ["state", state], ["ms", `${ms}`], ["where", where]])
+}
+
+function waitText(text: string, ms: int, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.WAIT_TEXT, [["text", text], ["ms", `${ms}`], ["where", where]])
+}
+
+function waitNavigationPending(navigating: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.WAIT_NAVIGATION_PENDING, [["navigating", navigating]])
+}
+
+function waitLanded(url: string, ms: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.WAIT_LANDED, [["url", url], ["ms", `${ms}`]])
+}
+
+function waitAlready(where: string, ms: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.WAIT_ALREADY, [["where", where], ["ms", `${ms}`]])
+}
+
+function reloadStillNavigating(url: string, navigating: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.RELOAD_STILL_NAVIGATING, [["url", webResultText.raw(url)], ["navigating", navigating]])
+}
+
+function reloaded(url: string, statusBit: string, title: string, recovered: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.RELOADED, [["url", webResultText.raw(url)], ["statusBit", webResultText.raw(statusBit)], ["title", webResultText.raw(title)], ["recovered", recovered]])
+}
+
+function consoleEmpty(cap: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.CONSOLE_EMPTY, [["cap", `${cap}`]])
+}
+
+function consoleHead(shown: int, total: int, cap: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.CONSOLE_HEAD, [["shown", `${shown}`], ["total", `${total}`], ["cap", `${cap}`]])
+}
+
+function infoUrl(url: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.INFO_URL, [["url", url]])
+}
+
+function infoTitle(title: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.INFO_TITLE, [["title", title]])
+}
+
+function infoTitleNavigating(pending: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.INFO_TITLE_NAVIGATING, [["pending", pending]])
+}
+
+function infoOrigin(origin: string, approval: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.INFO_ORIGIN, [["origin", webResultText.raw(origin)], ["approval", approval]])
+}
+
+function provisioned(buildId: string, megabytes: string, executable: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.PROVISIONED, [["buildId", buildId], ["megabytes", megabytes], ["executable", executable]])
+}
+
+function noTabOpen(tab: string, open: string[]): resultText.Pair {
+  return resultText.format(browserActionResultWords.NO_TAB_OPEN, [["tab", tab], ["open", open.join(", ")]])
+}
+
+function tabLetGo(tab: string, open: string[]): resultText.Pair {
+  return resultText.format(browserActionResultWords.TAB_LET_GO, [["tab", tab], ["open", open.join(", ")]])
+}
+
+function tabClosed(tab: string, open: string[]): resultText.Pair {
+  return resultText.format(browserActionResultWords.TAB_CLOSED, [["tab", tab], ["open", open.join(", ")]])
+}
+
+function sessionClosed(several: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.SESSION_CLOSED, [["several", several]])
+}
+
+function sessionKilled(seconds: int, several: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.SESSION_KILLED, [["seconds", `${seconds}`], ["several", several]])
+}
+
+function sessionUnfinished(seconds: int, several: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.SESSION_UNFINISHED, [["seconds", `${seconds}`], ["several", several]])
+}
+
+function framesDiagnosis(count: int, urls: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.FRAMES_DIAGNOSIS, [["count", `${count}`], ["urls", urls]])
+}
+
+function otherPage(op: string, tab: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.OTHER_PAGE, [["op", op], ["tab", tab]])
+}
+
+function otherFrame(op: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.OTHER_FRAME, [["op", op]])
+}
+
+function moved(op: string, judged: string, live: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.MOVED, [["op", op], ["judged", judged], ["live", live]])
+}
+
+function neverVisible(selector: string, deadline: int, hidden: string, layer: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.NEVER_VISIBLE, [["selector", webResultText.raw(selector)], ["deadline", webResultText.raw(`${deadline}`)], ["hidden", webResultText.raw(hidden)], ["layer", layer]])
+}
+
+function framedTarget(selector: string, frameUrl: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.FRAMED_TARGET, [["selector", selector], ["frameUrl", frameUrl]])
+}
+
+function unanswered(selector: string, deadline: int, look: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.UNANSWERED, [["selector", selector], ["deadline", `${deadline}`], ["look", `${look}`]])
+}
+
+function inShadow(host: string, selector: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.IN_SHADOW, [["host", host], ["selector", selector]])
+}
+
+function noElement(selector: string, deadline: int, absentNote: string, where: resultText.Pair, layer: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.NO_ELEMENT, [["selector", webResultText.raw(selector)], ["deadline", webResultText.raw(`${deadline}`)], ["absentNote", webResultText.raw(absentNote)], ["where", where], ["layer", layer]])
+}
+
+function noElementPlain(selector: string, deadline: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.NO_ELEMENT_PLAIN, [["selector", selector], ["deadline", `${deadline}`]])
+}
+
+function linkIs(words: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.LINK_IS, [["words", words]])
+}
+
+function dialogNote(text: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.DIALOG_NOTE, [["text", text]])
+}
+
+function transferFailed(id: string, failure: string, name: string, url: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.TRANSFER_FAILED, [["id", id], ["failure", failure], ["name", name], ["url", url]])
+}
+
+function aDownload(words: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.ADOWNLOAD, [["words", words]])
+}
+
+function aDownloadNotFollowed(facts: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.ADOWNLOAD_NOT_FOLLOWED, [["facts", facts]])
+}
+
+function noDownload(id: string, count: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.NO_DOWNLOAD, [["id", id], ["count", `${count}`]])
+}
+
+function downloadLine(words: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.DOWNLOAD_LINE, [["words", words]])
+}
+
+function downloadsRow(tab: string, words: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.DOWNLOADS_ROW, [["tab", webResultText.raw(tab)], ["words", words]])
+}
+
+function downloadsMore(left: int, next: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.DOWNLOADS_MORE, [["left", `${left}`], ["next", `${next}`]])
+}
+
+function covered(x: int, y: int, occluder: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.COVERED, [["x", `${x}`], ["y", `${y}`], ["occluder", occluder]])
+}
+
+function clickWaited(ms: int, first: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.CLICK_WAITED, [["ms", `${ms}`], ["first", first]])
+}
+
+function coverStill(ms: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.COVER_STILL, [["ms", `${ms}`]])
+}
+
+function coverWatched(ms: int, because: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.COVER_WATCHED, [["ms", `${ms}`], ["because", because]])
+}
+
+function navigatedWhileWaiting(first: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.NAVIGATED_WHILE_WAITING, [["first", first]])
+}
+
+function clickRefused(selector: string, refusal: resultText.Pair, stood: resultText.Pair, layer: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.CLICK_REFUSED, [["selector", webResultText.raw(selector)], ["refusal", refusal], ["stood", stood], ["layer", layer]])
+}
+
+function clickRefusedAtPress(selector: string, refusal: resultText.Pair, layer: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.CLICK_REFUSED_AT_PRESS, [["selector", webResultText.raw(selector)], ["refusal", refusal], ["layer", layer]])
+}
+
+function clickOutside(x: float, y: float, width: int, height: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.CLICK_OUTSIDE, [["x", `${x}`], ["y", `${y}`], ["width", `${width}`], ["height", `${height}`]])
+}
+
+function clicked(target: string, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.CLICKED, [["target", target], ["where", where]])
+}
+
+function clickNavigated(target: string, where: string, from: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.CLICK_NAVIGATED, [["target", target], ["where", where], ["from", from]])
+}
+
+function scrollNavigating(navigating: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.SCROLL_NAVIGATING, [["navigating", navigating]])
+}
+
+function scrolledInto(selector: string, scrollY: int, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.SCROLLED_INTO, [["selector", selector], ["scrollY", `${scrollY}`], ["where", where]])
+}
+
+function scrolledBy(dy: float, scrollY: int, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.SCROLLED_BY, [["dy", `${dy}`], ["scrollY", `${scrollY}`], ["where", where]])
+}
+
+function selectNotSelect(selector: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.SELECT_NOT_SELECT, [["selector", selector]])
+}
+
+function selectNoMatch(values: string[], selector: string, options: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.SELECT_NO_MATCH, [["values", values.join(", ")], ["selector", selector], ["options", options]])
+}
+
+function selected(selector: string, via: string, chosen: string, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.SELECTED, [["selector", selector], ["via", via], ["chosen", chosen], ["where", where]])
+}
+
+function pressed(keys: string, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.PRESSED, [["keys", keys], ["where", where]])
+}
+
+function pressNavigated(keys: string, where: string, from: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.PRESS_NAVIGATED, [["keys", keys], ["where", where], ["from", from]])
+}
+
+function hovered(selector: string, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.HOVERED, [["selector", selector], ["where", where]])
+}
+
+function secretNotCredential(desc: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.SECRET_NOT_CREDENTIAL, [["desc", desc]])
+}
+
+function typeRefused(note: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.TYPE_REFUSED, [["note", note]])
+}
+
+function fillMoved(desc: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.FILL_MOVED, [["desc", desc]])
+}
+
+function typeNavigating(navigating: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.TYPE_NAVIGATING, [["navigating", navigating]])
+}
+
+function notEditable(target: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.NOT_EDITABLE, [["target", target]])
+}
+
+function credentialField(desc: string, why: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.CREDENTIAL_FIELD, [["desc", desc], ["why", why]])
+}
+
+function readOnly(desc: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.READ_ONLY, [["desc", desc]])
+}
+
+function fileInput(desc: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.FILE_INPUT, [["desc", desc]])
+}
+
+function buttonInput(desc: string, kind: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.BUTTON_INPUT, [["desc", desc], ["kind", kind]])
+}
+
+function notTextInput(desc: string, kind: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.NOT_TEXT_INPUT, [["desc", desc], ["kind", kind]])
+}
+
+function credentialMidAct(desc: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.CREDENTIAL_MID_ACT, [["desc", desc]])
+}
+
+function shotUnreadable(path: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.SHOT_UNREADABLE, [["path", path]])
+}
+
+function imageUnread(path: string, message: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.IMAGE_UNREAD, [["path", path], ["message", message]])
+}
+
+function tabNote(tab: string, line: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.TAB_NOTE, [["tab", webResultText.raw(tab)], ["line", line]])
+}
+
+function viewportRefused(words: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.VIEWPORT_REFUSED, [["words", words]])
+}
+
+function viewportRefusedNothing(words: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.VIEWPORT_REFUSED_NOTHING, [["words", words]])
+}
+
+function credentialsNeedWeb(origin: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.CREDENTIALS_NEED_WEB, [["origin", origin]])
+}
+
+function attachFailed(note: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.ATTACH_FAILED, [["note", note]])
+}
+
+function uploadRefused(why: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.UPLOAD_REFUSED, [["why", why]])
+}
+
+function uploadRejudge(changed: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.UPLOAD_REJUDGE, [["changed", changed]])
+}
+
+function thenNavigated(where: string, from: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.THEN_NAVIGATED, [["where", where], ["from", from]])
+}
+
+function uploadDisabled(selector: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.UPLOAD_DISABLED, [["selector", selector]])
+}
+
+function uploadCleared(selector: string, where: string, held: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.UPLOAD_CLEARED, [["selector", selector], ["where", where], ["held", held]])
+}
+
+function uploadNotFolderInput(given: string, selector: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.UPLOAD_NOT_FOLDER_INPUT, [["given", given], ["selector", selector]])
+}
+
+function uploadHolds(selector: string, held: string, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.UPLOAD_HOLDS, [["selector", selector], ["held", held], ["where", where]])
+}
+
+function uploadEmptyNotInput(selector: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.UPLOAD_EMPTY_NOT_INPUT, [["selector", selector]])
+}
+
+function uploadDropRefused(selector: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.UPLOAD_DROP_REFUSED, [["selector", selector]])
+}
+
+function uploadDropped(count: string, selector: string, where: string, names: string[]): resultText.Pair {
+  return resultText.format(browserActionResultWords.UPLOAD_DROPPED, [["count", count], ["selector", selector], ["where", where], ["names", names.join(", ")]])
+}
+
+function uploadNoChooserClick(selector: string, covered: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.UPLOAD_NO_CHOOSER_CLICK, [["selector", webResultText.raw(selector)], ["covered", covered]])
+}
+
+function uploadNoChooser(selector: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.UPLOAD_NO_CHOOSER, [["selector", selector]])
+}
+
+function uploadOwnPicker(selector: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.UPLOAD_OWN_PICKER, [["selector", selector]])
+}
+
+function uploadForeignChooser(selector: string, origin: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.UPLOAD_FOREIGN_CHOOSER, [["selector", selector], ["origin", origin]])
+}
+
+function uploadChooserNotFolder(given: string, desc: string, selector: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.UPLOAD_CHOOSER_NOT_FOLDER, [["given", given], ["desc", desc], ["selector", selector]])
+}
+
+function uploadChosen(desc: string, held: string, selector: string, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.UPLOAD_CHOSEN, [["desc", desc], ["held", held], ["selector", selector], ["where", where]])
+}
+
+function pageStarted(words: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.PAGE_STARTED, [["words", words]])
+}
+
+function shotInlined(diskKb: int, inlineKb: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.SHOT_INLINED, [["diskKb", `${diskKb}`], ["inlineKb", `${inlineKb}`]])
+}
+
+function noTab(tab: string, ended: string | null, open: string[]): resultText.Pair {
+  const template = ended == null ? browserActionResultWords.NO_TAB_NONE : browserActionResultWords.NO_TAB_ENDED
+  return resultText.format(template, [["tab", tab], ["open", open.join(", ")], ["ended", ended ?? ""]])
+}
+
+function blocked(op: string, policy: string | null): resultText.Pair {
+  const template = policy == null ? browserActionResultWords.BLOCKED_UNKNOWN : browserActionResultWords.BLOCKED_POLICY
+  return resultText.format(template, [["op", op], ["policy", policy ?? ""]])
+}
+
+function crashed(op: string | null, named: bool, tab: string): resultText.Pair {
+  const template = named ? browserActionResultWords.CRASHED_TAB : browserActionResultWords.CRASHED_PAGE
+  return resultText.format(template, [["doing", op == null ? "" : `${op}: `], ["tab", tab], ["mid", op == null ? "" : " mid-op"]])
+}
+
+function lateDownload(fresh: bool, words: resultText.Pair): resultText.Pair {
+  const template = fresh ? browserActionResultWords.LATE_DOWNLOAD_NOW : browserActionResultWords.LATE_DOWNLOAD_LATE
+  return webResultText.compose(template, [["words", words]])
+}
+
+function navigating(pending: string, deadline: int, waitFor: bool, url: string): resultText.Pair {
+  const template = waitFor ? browserActionResultWords.NAVIGATING_WAIT : browserActionResultWords.NAVIGATING_REPEAT
+  return resultText.format(template, [["pending", pending], ["deadline", `${deadline}`], ["url", url]])
+}
+
+function lease(tab: string, persist: bool): resultText.Pair {
+  const template = persist ? browserActionResultWords.LEASE_KEEP : browserActionResultWords.LEASE_RESET
+  return resultText.format(template, [["tab", tab]])
+}
+
+function census(chars: int, errors: int): resultText.Pair {
+  let lines = [resultText.format(browserActionResultWords.CENSUS, [["chars", `${chars}`]])]
+  if (errors > 0) {
+    lines.push(resultText.format(browserActionResultWords.ERROR_COUNT, [["errors", `${errors}`]]))
+  }
+  if (chars == 0) {
+    lines.push(browserActionResultWords.STILL_RENDERING)
+  }
+  return webResultText.join(lines, "")
+}
+
+function landed(origin: string, approved: bool): resultText.Pair {
+  const template = approved ? browserActionResultWords.LANDED_APPROVED : browserActionResultWords.LANDED_ASK
+  return resultText.format(template, [["origin", origin]])
+}
+
+function back(url: string, status: int, title: string, how: string): resultText.Pair {
+  const statusBit = status < 0 ? "" : ` [${status}]`
+  const source = how == "fragment" ? browserActionResultWords.BACK_FRAGMENT : how == "restored" ? browserActionResultWords.BACK_RESTORED : how == "cache" ? browserActionResultWords.BACK_CACHE : webResultText.raw("")
+  return webResultText.join([webResultText.raw(`back: ${url}${statusBit} — ${title}`), source], "")
+}
+
+function devices(names: string[]): resultText.Pair {
+  return resultText.format(browserActionResultWords.DEVICES, [["count", `${names.length}`], ["names", names.join(", ")]])
+}
+
+function detached(endpoint: string, ours: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.DETACHED, [["endpoint", endpoint], ["closed", ours == 0 ? "" : `; ${ours} tab${ours == 1 ? "" : "s"} opened here ${ours == 1 ? "was" : "were"} closed`]])
+}
+
+function popupGone(url: string, tab: string | null): resultText.Pair {
+  const template = tab == null ? browserActionResultWords.POPUP_GONE_CLOSED : browserActionResultWords.POPUP_GONE_KEPT
+  return resultText.format(template, [["url", url], ["tab", tab ?? ""]])
+}
+
+function popupKept(tab: string, where: string, unapproved: bool): resultText.Pair {
+  const template = unapproved ? browserActionResultWords.POPUP_KEPT_ASK : browserActionResultWords.POPUP_KEPT_OPEN
+  return resultText.format(template, [["tab", tab], ["where", where]])
+}
+
+function transferComplete(path: string, size: string, declared: string, name: string, url: string, sha256: string, id: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.TRANSFER_COMPLETE, [["path", path], ["size", size], ["type", declared == "" ? "type unknown" : declared], ["name", name], ["url", url], ["sha256", sha256], ["id", id]])
+}
+
+function transferArriving(id: string, received: string, total: string, name: string, url: string, idle: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.TRANSFER_ARRIVING, [["id", id], ["received", received], ["expected", total == "" ? "" : ` of ${total}`], ["name", name], ["url", url], ["pause", idle >= 5 ? `; no new bytes for ${idle} s` : ""]])
+}
+
+function downloadsHead(all: int, complete: int, pending: int, failed: int, from: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.DOWNLOADS_HEAD, [["all", `${all}`], ["complete", `${complete}`], ["pending", `${pending}`], ["failed", `${failed}`], ["offset", from > 0 ? `, from ${from}` : ""]])
+}
+
+function typeDisabled(selector: string, secret: bool): resultText.Pair {
+  const template = secret ? browserActionResultWords.TYPE_DISABLED_FILL : browserActionResultWords.TYPE_DISABLED_TEXT
+  return resultText.format(template, [["selector", selector]])
+}
+
+function focusMissed(target: string, holder: string, secret: bool): resultText.Pair {
+  const template = secret ? browserActionResultWords.FOCUS_MISSED_FILL : browserActionResultWords.FOCUS_MISSED_TEXT
+  return resultText.format(template, [["target", target], ["focus", holder == "" ? "" : ` — ${holder} holds focus instead`]])
+}
+
+function secretNotEditable(desc: string, readOnly: bool): resultText.Pair {
+  const template = readOnly ? browserActionResultWords.SECRET_NOT_EDITABLE_READONLY : browserActionResultWords.SECRET_NOT_EDITABLE_OTHER
+  return resultText.format(template, [["desc", desc]])
+}
+
+function filledSecret(ref: string, desc: string, entered: bool, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.FILLED_SECRET, [["ref", ref], ["desc", desc], ["enter", entered ? " + Enter" : ""], ["where", where]])
+}
+
+function screenshot(file: string, selector: string, where: string, viewport: string, sizeNote: resultText.Pair, scaleNote: string): resultText.Pair {
+  const target = selector == "" ? "" : ` (element ${selector})`
+  return webResultText.compose(browserActionResultWords.SCREENSHOT, [["file", webResultText.raw(file)], ["target", webResultText.raw(target)], ["where", webResultText.raw(where)], ["viewport", webResultText.raw(viewport)], ["sizeNote", sizeNote], ["scaleNote", webResultText.raw(scaleNote)]])
+}
+
+function emulationCarried(summary: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.EMULATION_CARRIED, [["active", summary == "" ? "nothing" : summary]])
+}
+
+function emulationLost(several: bool, tab: string, summary: string): resultText.Pair {
+  const template = several ? browserActionResultWords.EMULATION_LOST_TAB : browserActionResultWords.EMULATION_LOST_SESSION
+  return resultText.format(template, [["tab", tab], ["summary", summary]])
+}
+
+function emulationCame(summary: string, reloaded: bool): resultText.Pair {
+  return resultText.format(browserActionResultWords.EMULATION_CAME, [["active", summary == "" ? "nothing" : summary], ["reload", reloaded ? ", and it was reloaded for mobile or touch" : ""]])
+}
+
+function viewportSet(width: int, height: int, scale: string, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.VIEWPORT_SET, [["width", `${width}`], ["height", `${height}`], ["scaleText", scale == "" ? "" : ` @${scale}x`], ["where", where]])
+}
+
+function keptDevice(device: string, scale: bool): resultText.Pair {
+  const template = scale ? browserActionResultWords.KEPT_DEVICE_SCALE : browserActionResultWords.KEPT_DEVICE_SIZE
+  return resultText.format(template, [["device", device]])
+}
+
+function viewportAnswer(viewport: string, where: string, reloaded: bool): resultText.Pair {
+  const template = reloaded ? browserActionResultWords.VIEWPORT_ANSWER_RELOAD : browserActionResultWords.VIEWPORT_ANSWER_UNCHANGED
+  return resultText.format(template, [["viewport", viewport], ["where", where]])
+}
+
+function typed(chars: int, desc: string, enter: bool, valueLength: int, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.TYPED, [["chars", `${chars}`], ["desc", desc], ["plus", enter ? " + Enter" : ""], ["length", valueLength < 0 ? "" : ` (value now ${valueLength} chars)`], ["where", where]])
+}
+
+function attachedTabs(endpoint: string, product: string, count: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.ATTACHED_TABS, [["endpoint", endpoint], ["version", product == "" ? "" : ` (${product})`], ["count", `${count}`], ["suffix", count == 1 ? "" : "s"]])
+}
+
+function uploadTakesOne(selector: string, folder: bool, count: int): resultText.Pair {
+  const template = folder ? browserActionResultWords.UPLOAD_TAKES_ONE_FOLDER : browserActionResultWords.UPLOAD_TAKES_ONE_FILE
+  return resultText.format(template, [["selector", selector], ["count", `${count}`]])
+}
+
+function uploadChooserTakesOne(desc: string, selector: string, folder: bool, count: int): resultText.Pair {
+  const template = folder ? browserActionResultWords.UPLOAD_CHOOSER_TAKES_ONE_FOLDER : browserActionResultWords.UPLOAD_CHOOSER_TAKES_ONE_FILE
+  return resultText.format(template, [["desc", desc], ["selector", selector], ["count", `${count}`]])
+}
+
+function noDownloadBegun(interrupted: bool, budget: int): resultText.Pair {
+  if (interrupted) {
+    return browserActionResultWords.DOWNLOAD_WAIT_CUT
+  }
+  let fraction = `${budget % 1000 + 1000}`.slice(1)
+  while (fraction.endsWith("0")) {
+    fraction = fraction.slice(0, fraction.length - 1)
+  }
+  const seconds = fraction == "" ? `${budget / 1000}` : `${budget / 1000}.${fraction}`
+  return resultText.format(browserActionResultWords.DOWNLOAD_WAIT_END, [["duration", budget >= 1000 ? `${seconds} s` : `${budget} ms`]])
+}
+
+function attachNoAnswer(address: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.ATTACH_NO_ANSWER, [["address", address], ["start", prompts.BROWSER_ATTACH_START]])
+}
+
+function attachNotFound(address: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.ATTACH_NOT_FOUND, [["address", address], ["start", prompts.BROWSER_ATTACH_START]])
+}
+
+function attachNoConnection(address: string, why: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.ATTACH_NO_CONNECTION, [["address", address], ["why", why], ["start", prompts.BROWSER_ATTACH_START]])
+}
+
+function attachAnsweredHttp(address: string, status: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.ATTACH_ANSWERED_HTTP, [["address", address], ["status", `${status}`]])
+}
+
+function attachNoSocket(address: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.ATTACH_NO_SOCKET, [["address", address]])
+}
+
+function attachForeignSocket(address: string, named: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.ATTACH_FOREIGN_SOCKET, [["address", address], ["named", named]])
+}
+
+function attachBesideSession(names: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.ATTACH_BESIDE_SESSION, [["names", names]])
+}
+
+function attachNoTab(address: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.ATTACH_NO_TAB, [["address", address]])
+}

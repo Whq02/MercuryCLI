@@ -1,0 +1,11 @@
+function filesystemFacts(t: tool.Tool, given: json.Value, seat: string): FilePermissionDialog.FileFacts | null uses files, shell, clock, random, screen {
+  const getPath = t.getPath
+  const path = getPath == null ? null : getPath(given)
+  if (path == null || path == "") {
+    return null
+  }
+  const readOnly = tool.readsOnly(t, given, seat)
+  const name = toolViewsRegistry.userFacingName(t.name, given)
+  const use = toolViewsRegistry.renderToolUseMessage(t.name, given, false) ?? ""
+  return FilePermissionDialog.facts(path, readOnly ? "read" : "write", readOnly ? "Read file" : "Edit file", "", FilePermissionDialog.question(PermissionPrompt.QUESTION), { kind: "text", path, hunks: [], lines: [], text: `${name}(${wrap.plain(use)})` })
+}

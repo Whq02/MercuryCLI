@@ -1,0 +1,391 @@
+const TIMELINE_LINES = 3
+
+type State = { selected: string | null, thread: string | null, scroll: int }
+
+type Drawn = { key: string, text: string }
+
+function start(): State {
+  return { selected: null, thread: null, scroll: 0 }
+}
+
+function clean(text: string): string {
+  let out = ""
+  for (const char of text) {
+    const code = char.codePointAt(0)
+    out += code < 32 || (code >= 127 && code <= 159) ? " " : char
+  }
+  return out
+}
+
+function bodyLines(text: string, bodyWidth: int): string[] {
+  let out: string[] = []
+  for (const line of text.split("\r\n").join("\n").split("\r").join("\n").split("\n")) {
+    const rows = wrap.lines(clean(line), max(1, bodyWidth))
+    if (rows.length == 0) {
+      out.push("")
+    }
+    for (const row of rows) {
+      out.push(row)
+    }
+  }
+  return out
+}
+
+function mention(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c >= 128
+}
+
+function highlight(text: string, tokens: mercuryTokens.Tokens): string {
+  const shown = clean(text)
+  let out = ""
+  let from = 0
+  let at = shown.indexOf("@")
+  while (at >= 0) {
+    let end = at + 1
+    while (end < shown.length && (mention(shown.charCodeAt(end)) || (end > at + 1 && (shown[end] == "." || shown[end] == "-")))) {
+      end += 1
+    }
+    if (end > at + 1) {
+      out += color.paint(shown.slice(from, at), tokens.textPrimary) + color.bold(shown.slice(at, end), tokens.textPrimary)
+      from = end
+    }
+    at = shown.indexOf("@", end)
+  }
+  return out + color.paint(shown.slice(from), tokens.textPrimary)
+}
+
+function row(entry: boardChat.ChatRow, on: bool, body: bool, width: int, nameWidth: int, timeWidth: int, seconds: bool, tokens: mercuryTokens.Tokens): Drawn[] {
+  const marker = on ? "\u{203a} " : "  "
+  const gutter = entry.reply ? "  \u{2514} " : ""
+  const when = dates.iso(entry.at)
+  const time = glyphs.padTo(when.slice(11, seconds ? 19 : 16), timeWidth)
+  const name = glyphs.padTo(`[${clean(entry.name)}]`, nameWidth)
+  const target = entry.cloud
+  const cloud = target == null ? "" : target == "" ? `[cloud${itemGap.GAP}outside this computer] ` : `[cloud${itemGap.GAP}${clean(target)}${itemGap.GAP}outside this computer] `
+  const traffic = entry.traffic ? "[traffic] " : repeat(" ", 10).join("")
+  const label = `[${entry.kind}]`
+  const prefix = `${marker}${gutter}${time}  ${name} ${cloud}${traffic}${label}: `
+  const bodyWidth = max(1, width - wrap.width(prefix))
+  const lines = body ? bodyLines(entry.text, bodyWidth) : []
+  const shown = lines.length > TIMELINE_LINES ? [...lines.slice(0, TIMELINE_LINES - 1), `${wrap.clip(lines[TIMELINE_LINES - 1], bodyWidth - 1, "")}\u{2026}`] : lines
+  const head = color.paint(marker, on ? tokens.focus : tokens.textMuted) + color.paint(`${gutter}${time}  `, tokens.textMuted) + color.bold(name, boardChat.chatNameColor(entry.colorName, tokens, entry.slot)) + " " +
+    color.paint(cloud + traffic, tokens.textMuted) + color.paint(label, boardChat.chatKindColor(entry.kind, tokens)) + color.paint(": ", tokens.textPrimary) + (body && shown.length > 0 ? highlight(shown[0], tokens) : "")
+  let out: Drawn[] = [{ key: entry.id, text: wrap.clip(head, width, "\u{2026}") }]
+  for (let i = 1; i < shown.length; i += 1) {
+    out.push({ key: `${entry.id}-${i}`, text: wrap.clip(repeat(" ", wrap.width(prefix)).join("") + highlight(shown[i], tokens), width, "\u{2026}") })
+  }
+  return out
+}
+
+function indexOf(entries: boardChat.ChatRow[], view: State): int {
+  const selected = view.selected
+  if (selected == null) {
+    return entries.length - 1
+  }
+  for (let i = 0; i < entries.length; i += 1) {
+    if (entries[i].id == selected) {
+      return i
+    }
+  }
+  return 0
+}
+
+function owns(key: string, id: string): bool {
+  return key == id || key.startsWith(`${id}-`)
+}
+
+function detailOf(entries: boardChat.ChatRow[], width: int, nameWidth: int, timeWidth: int, tokens: mercuryTokens.Tokens): string[] {
+  let out: string[] = []
+  for (const entry of entries) {
+    const indent = entry.reply ? "      " : "  "
+    for (const drawn of row(entry, false, false, width, nameWidth, timeWidth, entry.crowded, tokens)) {
+      out.push(drawn.text)
+    }
+    for (const text of bodyLines(entry.text, max(1, width - indent.length))) {
+      out.push(wrap.clip(indent + highlight(text, tokens), width, "\u{2026}"))
+    }
+  }
+  return out
+}
+
+function view(all: boardChat.ChatRow[], state: State, width: int, height: int, tokens: mercuryTokens.Tokens): string[] {
+  const thread = state.thread
+  const entries = thread == null ? all : all.filter(entry => entry.thread == thread)
+  const index = indexOf(entries, state)
+  let nameWidth = wrap.width(`[${crew.LEAD}]`)
+  let timeWidth = 5
+  for (const entry of all) {
+    nameWidth = max(nameWidth, wrap.width(`[${clean(entry.name)}]`))
+    if (entry.crowded) {
+      timeWidth = 8
+    }
+  }
+  const room = max(1, height - 2)
+  let body: string[] = []
+  if (thread == null) {
+    let timeline: Drawn[] = []
+    for (let i = 0; i < entries.length; i += 1) {
+      if (i > 0 && entries[i - 1].thread != entries[i].thread) {
+        timeline.push({ key: `gap-${entries[i].id}`, text: "" })
+      }
+      for (const drawn of row(entries[i], i == index, true, width, nameWidth, timeWidth, entries[i].crowded, tokens)) {
+        timeline.push(drawn)
+      }
+    }
+    const selectedId = index >= 0 && index < entries.length ? entries[index].id : ""
+    let selectedLine = -1
+    let headLine = -1
+    for (let i = 0; i < timeline.length; i += 1) {
+      if (selectedId != "" && owns(timeline[i].key, selectedId)) {
+        selectedLine = i
+        if (headLine < 0) {
+          headLine = i
+        }
+      }
+    }
+    const floor = max(0, selectedLine - room + 1)
+    let from = floor
+    for (const entry of entries) {
+      let head = -1
+      for (let i = 0; i < timeline.length && head < 0; i += 1) {
+        if (timeline[i].key == entry.id) {
+          head = i
+        }
+      }
+      if (head >= floor && head <= headLine) {
+        from = head
+        break
+      }
+    }
+    body = timeline.slice(from, from + room).map(drawn => drawn.text)
+  } else {
+    const detailLines = detailOf(entries, width, nameWidth, timeWidth, tokens)
+    const detailStart = min(state.scroll, max(0, detailLines.length - room))
+    body = detailLines.slice(detailStart, detailStart + room)
+  }
+  if (entries.length == 0) {
+    body.push(color.paint("No posts yet", tokens.textPrimary))
+  }
+  return [color.bold("General", tokens.accent), ...compositor.block(body, width, room), color.paint(wrap.clip(`\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} open thread${itemGap.GAP}\u{2190}\u{2192} channel${itemGap.GAP}esc close`, width, "\u{2026}"), tokens.textMuted)]
+}
+
+function press(mut state: State, all: boardChat.ChatRow[], key: keys.Key, width: int, height: int, tokens: mercuryTokens.Tokens): bool {
+  const thread = state.thread
+  const entries = thread == null ? all : all.filter(entry => entry.thread == thread)
+  const index = indexOf(entries, state)
+  const wheel = key.mouse?.action
+  const up = key.name == "up" || wheel == "wheelup"
+  const down = key.name == "down" || wheel == "wheeldown"
+  if (key.name == "escape") {
+    if (thread != null) {
+      state.thread = null
+      state.scroll = 0
+      return false
+    }
+    return true
+  }
+  if (key.name == "enter" && index >= 0 && index < entries.length) {
+    state.thread = entries[index].thread
+    state.scroll = 0
+    return false
+  }
+  if (thread != null) {
+    let nameWidth = wrap.width(`[${crew.LEAD}]`)
+    for (const entry of all) {
+      nameWidth = max(nameWidth, wrap.width(`[${clean(entry.name)}]`))
+    }
+    const room = max(1, height - 2)
+    const end = max(0, detailOf(entries, width, nameWidth, 8, tokens).length - room)
+    const offset = min(state.scroll, end)
+    const step = wheel == "wheelup" || wheel == "wheeldown" ? composerFloor.WHEEL_STEP_ROWS : 1
+    if (up) {
+      state.scroll = max(0, offset - step)
+    }
+    if (down) {
+      state.scroll = min(end, offset + step)
+    }
+    return false
+  }
+  if (up && entries.length > 0) {
+    state.selected = entries[max(0, index - 1)].id
+  }
+  if (down && entries.length > 0) {
+    state.selected = index + 1 >= entries.length - 1 ? null : entries[index + 1].id
+  }
+  return false
+}
+
+type Input = { op: string, seat?: string, team?: string, clientOpId?: string, kind?: string, corrects?: string, text?: string, threadId?: string, replyTo?: string, taskId?: string, about?: string, mentions?: string[], to?: string[], relatedTasks?: string[], files?: string[], refs?: boardStore.Ref[], urgent?: bool, since?: int, snapshot?: int, thread?: string, task?: string, mentioned?: string, acknowledge?: string[] }
+
+type Answer = { text: string, modelText?: string, failed: bool, output: json.Value }
+
+function answered(value: json.Value, replacements?: [string, json.Value][]): Answer {
+  const text = crewFrames.crewFrameJson(value)
+  if (replacements == null || replacements.length == 0 || value == null || value.kind != "map") {
+    return { text, failed: false, output: value }
+  }
+  let model: Map<string, json.Value> = new Map()
+  for (const [key, field] of value.map) {
+    model.set(key, field)
+  }
+  for (const [key, field] of replacements) {
+    model.set(key, field)
+  }
+  return { text, modelText: resultText.changed(text, crewFrames.crewFrameJson({ kind: "map", map: model })), failed: false, output: value }
+}
+
+function failed(reason: resultText.Pair): Answer {
+  if (reason.today.startsWith("no seat named ")) {
+    return { text: crewFrames.proseForCaller(reason.today), modelText: crewFrames.proseForCaller(reason.text), failed: true, output: null }
+  }
+  return answered({ ok: false, reason: reason.today }, [["reason", reason.text]])
+}
+
+function validated(given: json.Value, _use: tool.Use): tool.Validation {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    return ""
+  }
+  const payloads = wirecore.at(given, "payloads")
+  if (payloads != null && input.op != "post") {
+    return { today: crewResultWords.BOARD_PAYLOADS_ON_POST.today, text: crewResultWords.BOARD_PAYLOADS_ON_POST.text }
+  }
+  const written = payloadContracts.writtenPayloads(payloads, "payloads")
+  if (written.ok) return ""
+  const refusal = crewResult.reason(crewResultWords.NOT_WRITTEN, written.reason, written.modelReason)
+  return { today: refusal.today, text: refusal.text }
+}
+
+function call(given: json.Value, seat: string, callId: string): Answer uses files, shell, screen, network, clock, random, secrets {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    return failed(crewResultWords.BOARD_BAD_INPUT)
+  }
+  boardSeam.activate()
+  const p = boardSeam.principal(seat)
+  if (seat != "" && !crew.held(seat)) {
+    return failed(crewResultWords.BOARD_NOT_ON)
+  }
+  try {
+    switch (input.op) {
+      case "swarm_captain": {
+        if ((input.seat ?? "") == "" || (input.team ?? "") == "") {
+          return failed(crewResultWords.BOARD_CAPTAIN_NEEDS_SEAT)
+        }
+        const done = boardStore.assignCaptain(p, input.team ?? "", input.seat ?? "", boardSeam.uuid())
+        crew.boardChanged()
+        return done.ok ? answered({ ok: true, name: done.name, team: done.team }) : failed(crewResult.words(done.reason, done.modelReason))
+      }
+      case "swarm_team": {
+        if ((input.seat ?? "") == "" || (input.team ?? "") == "") {
+          return failed(crewResultWords.BOARD_TEAM_NEEDS_SEAT)
+        }
+        const done = boardStore.assignTeam(p, input.seat ?? "", input.team ?? "")
+        crew.boardChanged()
+        return done.ok ? answered({ ok: true, name: done.name, team: done.team }) : failed(crewResult.words(done.reason, done.modelReason))
+      }
+      case "read":
+        return readAnswer(p, input)
+    }
+    if ((input.kind ?? "") == "" || (input.text ?? "") == "") {
+      return failed(crewResultWords.BOARD_POST_NEEDS)
+    }
+    const urgent = input.urgent == true ? urgentSeats(p, input) : []
+    if (input.urgent == true && urgent.length == 0) {
+      return failed(p.agent != boardStore.LEAD ? crewResultWords.BOARD_URGENT_LEAD_ONLY : crewResultWords.BOARD_URGENT_NAMED)
+    }
+    const sent = payloadContracts.sentPayloads(wirecore.at(given, "payloads"), seat, "payloads")
+    if (!sent.ok) {
+      return failed(crewResult.reason(crewResultWords.NOT_WRITTEN, sent.reason, sent.modelReason))
+    }
+    const receipt = boardSeam.post(p, {
+      clientOpId: input.clientOpId ?? `call:${callId}`, kind: input.kind ?? "", text: input.text ?? "", threadId: input.threadId ?? "", replyTo: input.replyTo ?? "",
+      corrects: input.corrects ?? "", taskId: input.taskId ?? "", about: input.about ?? "", mentions: (input.mentions ?? []).concat(input.to ?? []),
+      relatedTasks: input.relatedTasks ?? [], files: input.files ?? [], refs: input.refs ?? [], lifecycle: boardStore.noLifecycle(), payloads: sent.payloads.length == 0 ? null : sent.payloads
+    }, false)
+    if (!receipt.ok) {
+      return failed(crewResult.words(receipt.reason, receipt.modelReason))
+    }
+    boardSeam.dispatchWakes()
+    let replacements: [string, json.Value][] = []
+    if (receipt.modelNote != null) {
+      replacements.push(["note", receipt.modelNote])
+    }
+    if (receipt.replay || urgent.length == 0) {
+      return answered(boardStore.receiptJson(receipt), replacements)
+    }
+    let interrupted: json.Value[] = []
+    let notInterrupted: json.Value[] = []
+    let modelFailures: json.Value[] = []
+    for (const target of urgent) {
+      const why = crew.urgent(target)
+      if (why == null) {
+        interrupted.push(target)
+      } else {
+        notInterrupted.push({ seat: target, reason: why.today })
+        modelFailures.push({ seat: target, reason: why.text })
+      }
+    }
+    let out = boardStore.receiptJson(receipt)
+    if (out != null && out.kind == "map") {
+      out.map.set("interrupted", interrupted)
+      if (notInterrupted.length > 0) {
+        out.map.set("notInterrupted", notInterrupted)
+        replacements.push(["notInterrupted", modelFailures])
+      }
+    }
+    return answered(out, replacements)
+  } catch (e: tools.Refused) {
+    return failed(crewResult.words(e.why, e.modelWhy))
+  }
+}
+
+function readAnswer(p: boardStore.Principal, input: Input): Answer uses random fails tools.Refused {
+  const packet = boardStore.read(p, { since: input.since ?? -1, snapshot: input.snapshot ?? -1, thread: input.thread ?? "", task: input.task ?? "", mentions: input.mentioned ?? "", team: input.team ?? "", files: input.files ?? [], acknowledge: input.acknowledge ?? [] }, boardSeam.uuid())
+  let out: Map<string, json.Value> = new Map()
+  out.set("events", boardStore.eventsJson(packet.events))
+  out.set("snapshot", packet.snapshot)
+  out.set("cursor", packet.cursor)
+  out.set("skippedSeen", packet.skippedSeen)
+  out.set("reread", crewResultWords.BOARD_REREAD.today)
+  let replacements: [string, json.Value][] = [["reread", crewResultWords.BOARD_REREAD.text]]
+  if (packet.packetId != "") {
+    out.set("packetId", packet.packetId)
+  }
+  if (packet.events.length == 0 && !boardStore.viewHasEvents()) {
+    const hint = p.agent == boardStore.LEAD ? crewResultWords.BOARD_LAUNCH_HINT : crewResultWords.BOARD_LEAD_LAUNCHES
+    out.set("hint", hint.today)
+    replacements.push(["hint", hint.text])
+  }
+  return answered(out, replacements)
+}
+
+function urgentSeats(p: boardStore.Principal, input: Input): string[] {
+  if (p.agent != boardStore.LEAD) {
+    return []
+  }
+  let named: string[] = []
+  for (const name of boardStore.namesIn(input.text ?? "").concat(input.mentions ?? [], input.to ?? [])) {
+    named.push((name.startsWith("@") ? name.slice(1) : name).toLowerCase())
+  }
+  let teams: string[] = []
+  for (const seat of boardStore.seats()) {
+    if (seat.team != "") {
+      teams.push(seat.team.toLowerCase())
+    }
+  }
+  if (named.some(name => name == "all" || teams.includes(name))) {
+    return []
+  }
+  let out: string[] = []
+  for (const seat of boardStore.seats()) {
+    if (seat.agent != p.agent && named.some(name => seat.agent.toLowerCase() == name || seat.name.toLowerCase() == name)) {
+      out.push(seat.name)
+    }
+  }
+  return out
+}
+
+function toolCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  const answer = call(given, use.seat, use.id)
+  boardSeam.saved()
+  return { ...dialog.result(use.id, answer.text, answer.failed, answer.modelText), toolUseResult: answer.output }
+}

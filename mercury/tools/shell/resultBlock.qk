@@ -1,0 +1,127 @@
+type Notices = { budget: resultText.Pair, copy: resultText.Pair }
+
+function same(value: string): resultText.Pair {
+  return { today: value, text: value }
+}
+
+function join(parts: resultText.Pair[], separator: string): resultText.Pair {
+  return { today: parts.filter(part => part.today != "").map(part => part.today).join(separator), text: parts.filter(part => part.text != "").map(part => part.text).join(separator) }
+}
+
+function noNotices(): Notices {
+  return { budget: same(""), copy: same("") }
+}
+
+function copyNotice(why: string, error: bool): resultText.Pair {
+  return why == "" ? same("") : resultText.format(error ? shellResultWords.ERROR_COPY_FAILED : shellResultWords.COPY_FAILED, [["why", why]])
+}
+
+function persisted(size: int, path: string, chars: int, preview: string): resultText.Pair {
+  const road = cutOutput.readFileCall(path, { bytes: size })
+  const header = resultText.format(shellResultWords.PERSISTED, [["size", textFormat.formatFileSize(size)], ["path", path], ["road", road]])
+  const label = resultText.format(shellResultWords.PREVIEW, [["chars", String(chars)]])
+  return join([same("<persisted-output>\n"), header, same("\n\n"), label, same(`\n${preview}\n</persisted-output>`)], "")
+}
+
+function mapResultToBlock(output: BashTool.Out, stdout: resultText.Pair, exit: resultText.Pair, clamp: resultText.Pair, notes: Notices, env: resultText.Pair): resultText.Pair {
+  let shown = stdout
+  if (output.persistedOutputPath != "") {
+    let o = cutOutput.options(cutOutput.PERSISTED_PREVIEW_CHARS, cutOutput.PERSISTED_PREVIEW_HEAD_SHARE)
+    o.maxLineChars = cutOutput.PERSISTED_PREVIEW_LINE_CAP_CHARS
+    o.totalBytes = output.persistedOutputSize
+    o.noun = "output"
+    o.path = output.persistedOutputPath
+    shown = persisted(output.persistedOutputSize, output.persistedOutputPath, cutOutput.PERSISTED_PREVIEW_CHARS, cutOutput.cut(stdout.today, o).text)
+  }
+  const background = output.backgroundTaskId == "" ? same("") : backgroundNoticeFor(output)
+  const block = join([shown, same(wrap.plain(output.stderr).trimEnd()), exit, clamp, notes.budget, notes.copy, background, env], "\n")
+  if (block.today != "" && block.text != "") {
+    return block
+  }
+  const empty = resultText.format(shellResultWords.NO_OUTPUT, [["tool", "Bash"]])
+  if (block.today != "") {
+    return { today: block.today, text: empty.text }
+  }
+  return block.text == "" ? empty : { today: empty.today, text: `${empty.text}\n${block.text}` }
+}
+
+function backgroundNoticeFor(output: BashTool.Out): resultText.Pair {
+  const id = output.backgroundTaskId
+  const path = output.backgroundOutputPath
+  const lifetime = output.backgroundLifetime
+  const values: resultText.Slots = [["id", id], ["path", path]]
+  if (output.backgroundedByUser) {
+    return resultText.format(shellResultWords.USER_MOVED, values)
+  }
+  const after = output.timeoutAutoBackgroundedAfterMs
+  if (after != 0) {
+    const start = resultText.format(shellResultWords.TIME_RUN, [["id", id], ["limit", textFormat.formatTimeLimit(after)]])
+    const tail = output.stdout.trim() == "" ? shellResultWords.NOT_YET : output.backgroundOutputIsTail ? shellResultWords.TAIL : shellResultWords.SO_FAR
+    const multiplier = shellProcess.HARD_CAP_MULTIPLIER
+    const deadline = resultText.format(shellResultWords.HARD_LIMIT, [["multiplier", String(multiplier)], ["deadline", textFormat.formatTimeLimit(multiplier * after)]])
+    const stop = output.stopOffered ? resultText.format(shellResultWords.STOP_NOW, values) : same("")
+    const until = lifetime == "turn" ? shellResultWords.TURN_END : lifetime == "crewmate" ? shellResultWords.SEAT_END : shellResultWords.NOTICE
+    return join([start, same(" "), resultText.format(tail, values), same(" "), deadline, stop, until, shellResultWords.NEXT], "")
+  }
+  let parts = [resultText.format(shellResultWords.BACKGROUND, values)]
+  if (output.backgroundPid > 0) {
+    parts.push(resultText.format(shellResultWords.PID, [["pid", String(output.backgroundPid)]]))
+  }
+  if (lifetime == "turn" || lifetime == "crewmate") {
+    parts.push(lifetime == "turn" ? shellResultWords.TURN : shellResultWords.SEAT)
+    if (lifetime == "turn" && output.serviceOffered) {
+      parts.push(shellResultWords.SERVICE)
+    }
+    parts.push(output.sleepOffered ? shellResultWords.WAIT : shellResultWords.WAIT_NO_SLEEP)
+  } else {
+    parts.push(shellResultWords.CONTINUE)
+  }
+  if (output.stopOffered) {
+    parts.push(resultText.format(shellResultWords.STOP, values))
+  }
+  return join(parts, "")
+}
+
+function failedOutput(out: resultText.Pair, budget: outputLimits.OutputBudget, windowed: bool, path: string, size: int): resultText.Pair {
+  const first = failedBlock(out.today, budget, windowed, path, size)
+  if (out.text == out.today) {
+    return first
+  }
+  return { today: first.today, text: failedBlock(out.text, budget, windowed, path, size).text }
+}
+
+function failedBlock(out: string, budget: outputLimits.OutputBudget, windowed: bool, path: string, size: int): resultText.Pair {
+  if (budget.requested != null) {
+    return same(windowed ? shellOutput.formatOutput(out, false, budget.effective) : shellOutput.formatExcerpt(out, budget.effective))
+  }
+  if (path == "") {
+    return same(out)
+  }
+  let o = cutOutput.options(cutOutput.PERSISTED_PREVIEW_CHARS, cutOutput.PERSISTED_PREVIEW_HEAD_SHARE)
+  o.maxLineChars = cutOutput.PERSISTED_PREVIEW_LINE_CAP_CHARS
+  o.totalBytes = size
+  o.noun = "error output"
+  o.path = path
+  const header = resultText.format(shellResultWords.SAVED, [["path", path], ["road", cutOutput.readFileCall(path, { bytes: size })]])
+  return join([header, same("\n\n" + cutOutput.cut(out, o).text)], "")
+}
+
+function failureText(combined: string, windowed: bool): string {
+  if (combined.length <= cutOutput.ERROR_SPILL_THRESHOLD_CHARS || windowed) {
+    return prompts.toolUseError(combined)
+  }
+  let o = cutOutput.options(cutOutput.ERROR_SPILL_THRESHOLD_CHARS, cutOutput.PERSISTED_PREVIEW_HEAD_SHARE)
+  o.noun = "error output"
+  return prompts.toolUseError(cutOutput.cut(combined, o).text)
+}
+
+function failure(id: string, code: int, body: resultText.Pair, windowed: bool, notice: resultText.Pair, cut: string): dialog.Part {
+  const headline = cut != "" || code == 0 ? shellResultWords.FAILED : resultText.format(shellResultWords.EXIT, [["code", String(code)]])
+  const combined = join([headline, same(cut), body, notice], "\n")
+  const text = failureText(combined.today.trim(), windowed)
+  return dialog.result(id, text, true, resultText.changed(text, failureText(combined.text.trim(), windowed)))
+}
+
+function refused(id: string, code: int, body: resultText.Pair): dialog.Part {
+  return { ...failure(id, code, body, false, same(""), ""), toolUseResult: BashTool.failedValue(code, body.today, false) }
+}

@@ -1,0 +1,6 @@
+function Pane(children: string[], width: int, insideModal: bool, ink: int, t: mercuryTokens.Tokens): string[] {
+  if (insideModal) {
+    return widgetsComponents.Panel(children, width, false, t)
+  }
+  return ["", ...compositor.box(children, width, children.length + 2, color.ink(ink), 1)]
+}

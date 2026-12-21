@@ -1,0 +1,3 @@
+const DESCRIPTION = { today: "Cancels a schedule on this session's record by id; the removal travels on the session's next facts beat and is receipted.", text: "Cancel a session schedule by ID. The next session facts update sends the removal with a receipt." }
+
+const FIELD_ID = { today: "The schedule id to cancel (eight hex characters)", text: "Schedule ID to cancel (eight hex characters)." }

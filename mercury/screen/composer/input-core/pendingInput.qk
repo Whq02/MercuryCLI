@@ -1,0 +1,31 @@
+const PROMPT_SUPPRESSION_MS = 1500
+
+function composerActive(c: useComposerState.Composer, now: int): bool {
+  return c.input.text.trim() != "" && c.typedAt > 0 && now - c.typedAt < PROMPT_SUPPRESSION_MS
+}
+
+function sanitizeComposerText(raw: string): string {
+  return composerText.stripControls(composerDocument.normalizePastedInput(raw))
+}
+
+function draftOf(c: useComposerState.Composer, now: int): promptDraft.PromptDraft {
+  return { text: c.input.text, cursorOffset: c.input.at, mode: c.mode, pastedContents: c.pastedContents, missingPastes: [], savedAt: now }
+}
+
+function fingerprint(c: useComposerState.Composer): string {
+  let pastes = ""
+  for (const [id, paste] of c.pastedContents) {
+    pastes += `${id}:${paste.type}:${paste.content.length};`
+  }
+  return `${c.mode}\u{0}${c.input.at}\u{0}${pastes}\u{0}${c.input.text}`
+}
+
+function initSession(c: useComposerState.Composer, saved: promptDraft.PromptDraft | null, earlyInput: string): useComposerState.Composer {
+  const chosen = earlyInput != "" ? earlyInput : saved?.text ?? ""
+  if (saved == null && chosen == "") {
+    return c
+  }
+  const value = sanitizeComposerText(chosen)
+  const at = saved != null && saved.text == chosen && chosen == value ? max(0, min(saved.cursorOffset, value.length)) : value.length
+  return { ...c, mode: saved?.mode == "bash" ? "bash" : "prompt", pastedContents: saved?.pastedContents ?? c.pastedContents, input: { ...c.input, text: value, at, goal: -1 } }
+}

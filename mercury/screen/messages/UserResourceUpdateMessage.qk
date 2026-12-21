@@ -1,0 +1,51 @@
+type Update = { kind: "resource" | "polling", server: string, uri: string, type: string, tool: string, reason: string | null }
+
+const RESOURCE_RE = regex.compile("<mcp-resource-update\\b[^>]*(?:/>|>[\\s\\S]*?</mcp-resource-update>)", "")
+const POLLING_RE = regex.compile("<mcp-polling-update\\b[^>]*(?:/>|>[\\s\\S]*?</mcp-polling-update>)", "")
+const REASON_RE = regex.compile("<reason>([\\s\\S]*?)</reason>", "")
+
+function attribute(tag: string, name: string): string {
+  const at = tag.indexOf(`${name}="`)
+  if (at < 0) {
+    return ""
+  }
+  const from = at + name.length + 2
+  const end = tag.indexOf("\"", from)
+  return end < 0 ? "" : tag.slice(from, end)
+}
+
+function nestedReason(tag: string): string | null {
+  const match = regex.find(REASON_RE, tag, 0)
+  return match == null ? null : regex.group(match, tag, 1)
+}
+
+function parseUpdates(text: string): Update[] {
+  let updates: Update[] = []
+  for (const m of regex.all(RESOURCE_RE, text)) {
+    const tag = text.slice(m.start, m.end)
+    updates.push({ kind: "resource", server: attribute(tag, "server"), uri: attribute(tag, "uri"), type: "", tool: "", reason: nestedReason(tag) })
+  }
+  for (const m of regex.all(POLLING_RE, text)) {
+    const tag = text.slice(m.start, m.end)
+    updates.push({ kind: "polling", server: attribute(tag, "server"), uri: "", type: attribute(tag, "type"), tool: attribute(tag, "tool"), reason: nestedReason(tag) })
+  }
+  return updates
+}
+
+function displayUri(uri: string): string {
+  if (uri.startsWith("file://")) {
+    const last = uri.slice(uri.lastIndexOf("/") + 1)
+    return last != "" ? last : uri
+  }
+  return uri.length > 40 ? `${uri.slice(0, utf8.start(uri, 39))}\u{2026}` : uri
+}
+
+function UserResourceUpdateMessage(tok: mercuryTokens.Tokens, text: string): string[] {
+  let rows: string[] = []
+  for (const update of parseUpdates(text)) {
+    const what = update.kind == "resource" ? displayUri(update.uri) : `${update.type} ${update.tool}`.trim()
+    const reason = update.reason
+    rows.push(color.paint("\u{21bb} ", tok.success) + ThemedText.dimColor(`${wrap.plain(update.server)}: ${wrap.plain(what)}${reason != null && reason != "" ? ` \u{2014} ${wrap.plain(reason)}` : ""}`))
+  }
+  return rows
+}

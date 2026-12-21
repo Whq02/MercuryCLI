@@ -1,0 +1,73 @@
+type Hooked = { switchToken: int, shortcutToken: int, version: int }
+
+let hooked: Hooked | null = null
+
+door function hookedNow(): Hooked | null {
+  return hooked
+}
+
+door function keepHooked(next: Hooked | null) {
+  hooked = next
+}
+
+function useComputerPilot() uses files, shell, network, clock, random, screen, secrets {
+  desktopClaim.armDesktopClaimPoll(true)
+  const id = companionData.computerCompanionId()
+  if (id == null) {
+    return
+  }
+  computerPilot.keepPilot({ id, session: "", held: false, driving: false, open: false, pointsSeen: [], version: -1 })
+  keepHooked({ switchToken: companionData.subscribeCompanionSwitch(() => switchedHere()), shortcutToken: companionData.subscribeCompanionShortcut(() => companionHost.companionRestart()), version: changeDetector.currentGeneration() })
+}
+
+function switchedHere() uses files, shell, network, clock, random, screen, secrets {
+  try {
+    computerPilot.switched()
+  } catch (e: files.Denied) {
+    debugLog.logForDebugging(`computer pilot: the switch could not be followed (${e})`, "warn")
+  }
+}
+
+function left() uses files, shell, network, clock, random, screen {
+  desktopClaim.armDesktopClaimPoll(false)
+  const h = hookedNow()
+  if (h == null) {
+    return
+  }
+  companionData.unsubscribeCompanionSwitch(h.switchToken)
+  companionData.unsubscribeCompanionShortcut(h.shortcutToken)
+  keepHooked(null)
+  computerPilot.dropHost()
+  computerPilot.keepPilot(null)
+}
+
+function tick() uses files, shell, network, clock, random, screen, secrets {
+  const p = computerPilot.pilotNow()
+  if (p == null) {
+    return
+  }
+  const session = focusedConnector.focusedSessionId()
+  if (session != p.session) {
+    computerPilot.dropHost()
+    computerPilot.keepPilot({ id: p.id, session, held: false, driving: false, open: false, pointsSeen: [], version: -1 })
+  }
+  if (session != "") {
+    computerPilot.claimed(desktopClaim.desktopClaimFileSnapshot().phase == "driving")
+    const h = hookedNow()
+    const version = changeDetector.currentGeneration()
+    if (h != null && h.version != version) {
+      keepHooked({ ...h, version })
+      switchedHere()
+    }
+    const held = computerPilot.pilotNow()
+    const seen = daemonConnector.versionOf(session)
+    if (held != null && held.version != seen) {
+      computerPilot.keepPilot({ ...held, version: seen })
+      computerPilot.saw()
+    }
+    companionHost.companionPump()
+  }
+  for (const said of computerPilot.takeSaid()) {
+    chat.noticed(said.level, said.text)
+  }
+}

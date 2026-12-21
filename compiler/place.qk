@@ -1,0 +1,174 @@
+function writable(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, bare: bool): int {
+  const kind = t.nodes[id].tag
+  if (bare && kind != tag.NAME && kind != tag.MEMBER && kind != tag.INDEX) {
+    return refuse(t, b, id, "pass a let name, a mut parameter, or a field or element of one here")
+  }
+  return reach(t, b, s, id, true, "")
+}
+
+function overlaps(t: schema.Tree, b: schema.Table, one: int, other: int): bool {
+  const from = emitcall.root(t, b, one)
+  if (from < 0 || from != emitcall.root(t, b, other)) {
+    return false
+  }
+  const left = steps(t, one)
+  const right = steps(t, other)
+  let i = left.length - 1
+  let j = right.length - 1
+  let indexed = false
+  while (i >= 0 && j >= 0) {
+    const mine = t.nodes[left[i]]
+    const theirs = t.nodes[right[j]]
+    if (mine.tag == tag.MEMBER && theirs.tag == tag.MEMBER && mine.text != theirs.text) {
+      return false
+    }
+    indexed = indexed || mine.tag == tag.INDEX || theirs.tag == tag.INDEX
+    i -= 1
+    j -= 1
+  }
+  return i >= 0 || j >= 0 || !indexed
+}
+
+function steps(t: schema.Tree, id: int): int[] {
+  let found: int[] = []
+  let step = id
+  while (t.nodes[step].tag == tag.MEMBER || t.nodes[step].tag == tag.INDEX) {
+    found.push(step)
+    step = t.nodes[step].kids[0]
+  }
+  return found
+}
+
+function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, whole: bool, op: string): int {
+  const kind = t.nodes[id].tag
+  if (kind == tag.NAME) {
+    return root(t, b, s, id, whole, op)
+  }
+  if (kind != tag.MEMBER && kind != tag.INDEX) {
+    return refuse(t, b, id, "change a let name, a mut parameter, or a field or element of one")
+  }
+  const stray = kind == tag.MEMBER ? memory.held(t, b, s, id) : -1
+  if (stray >= 0) {
+    return refuse(t, b, id, memory.outside(t, stray, s))
+  }
+  const owner = reach(t, b, s, t.nodes[id].kids[0], false, "")
+  if (owner == 0) {
+    if (kind == tag.MEMBER && op != "") { infer(t, s, id) }
+    return 0
+  }
+  if (kind == tag.MEMBER && t.forms[owner] == typekey.MAP && typekey.key(t, owner) == typekey.STRING) {
+    t.nodes[id].tag = tag.INDEX
+    t.nodes[id].kids = [t.nodes[id].kids[0], ast.add(t, tag.STRING_LIT, t.nodes[id].text, t.nodes[id].tok, t.emptyKids)]
+    t.nodes[id].text = ""
+  }
+  if (t.nodes[id].tag == tag.MEMBER) {
+    if (t.types[owner].startsWith("Caught<")) {
+      if (t.nodes[id].text == "ok") {
+        return refuse(t, b, id, "build a new outcome instead of changing ok")
+      }
+      outcomes.access(t, b, s, id)
+    }
+    const ty = field(t, b, id, owner, tagged.armed(t, s, t.nodes[id].kids[0]))
+    return whole ? ty : nulls.known(t, s, id, ty)
+  }
+  const keyed = t.forms[owner] == typekey.MAP
+  if (!keyed && t.forms[owner] != typekey.LIST) {
+    return refuse(t, b, id, `change elements by index only in a list or a map; ${t.types[owner]} is neither`)
+  }
+  expressions.infer(t, b, s, t.nodes[id].kids[1], keyed ? typekey.key(t, owner) : typekey.INT)
+  t.nodes[id].ty = keyed ? typekey.value(t, owner) : typekey.element(t, owner)
+  return t.nodes[id].ty
+}
+
+function infer(mut t: schema.Tree, s: schema.Scope, id: int) {
+  let base = id
+  while (t.nodes[base].tag == tag.MEMBER) { base = t.nodes[base].kids[0] }
+  if (t.nodes[base].tag == tag.NAME && t.nodes[s.fn].tag == tag.FN) {
+    const decl = scopes.local(t, s, ast.key(t, base))
+    if (decl >= 0 && t.nodes[decl].tag == tag.PARAM) {
+      t.changing.set(t.nodes[decl].tok, true)
+    }
+  }
+}
+
+function root(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, whole: bool, op: string): int {
+  const name = t.nodes[id].text
+  const found = scopes.local(t, s, ast.key(t, id))
+  if (found >= 0) {
+    const kind = t.nodes[found].tag
+    const outer = closures.captured(t, s.fn, found)
+    const from = outer ? closures.origin(t, found) : found
+    if (outer && !(t.changed.size > 0 && t.changed.has(t.nodes[from].tok))) {
+      if (!closures.shares(t, from)) {
+        return refuse(t, b, id, `copy ${t.nodes[from].text} into a let and change that: an arrow shares a let, a const, a parameter or a loop's item with the function around it, not ${t.nodes[from].tag == tag.PARAM ? "another arrow's parameter" : "a name a pattern binds"}`)
+      }
+      t.shared.set(t.nodes[from].tok, true)
+      t.changed.set(t.nodes[from].tok, true)
+    }
+    if (op != "" && kind == tag.MUT_PARAM && t.changing.size > 0 && t.changing.has(t.nodes[found].tok)) {
+      return refuse(t, b, id, "mark parameter " + name + " mut to replace the caller's whole value")
+    }
+    const arrow = t.nodes[s.fn].tag == tag.ARROW && !(outer && t.nodes[found].target != closures.ARROW)
+    if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM || kind == tag.MEMORY || (kind == tag.PARAM && op != "" && !arrow)) {
+      t.nodes[id].ref = found
+      if (kind != tag.MEMORY) {
+        closures.wrote(t, b, found, id)
+      }
+      if (op != "=" || kind == tag.MUT_PARAM) {
+        scopes.read(t, b, found)
+      }
+      t.nodes[id].ty = t.nodes[found].ty
+      if (!whole) {
+        const narrowed = s.narrow.get(found)
+        if (narrowed != null && !scopes.held(t, b, t.nodes[found].ty, narrowed)) {
+          t.nodes[id].ty = narrowed
+        }
+      }
+      return t.nodes[id].ty
+    }
+    if (kind == tag.PARAM) {
+      return refuse(t, b, id, arrow ? `copy ${name} into a let to change it: an arrow's parameters never change` : `mark parameter ${name} mut to change it`)
+    }
+  }
+  const stray = found < 0 ? memory.held(t, b, s, id) : -1
+  if (stray >= 0) {
+    return refuse(t, b, id, memory.outside(t, stray, s))
+  }
+  return refuse(t, b, id, `change a let name or a mut parameter; ${name} is neither`)
+}
+
+function field(mut t: schema.Tree, mut b: schema.Table, id: int, owner: int, open: int): int {
+  const name = t.nodes[id].text
+  let ty = 0
+  for (const decl of tagged.decls(t, b, t.types[typekey.base(t, owner)])) {
+    for (const arm of tagged.left(ast.typeDeclArms(t, decl), open)) {
+      if (records.outside(t, id, arm)) {
+        return refuse(t, b, id, `${t.types[owner]} is sealed; change ${name} in ${bindings.moduleOf(t, arm)} instead`)
+      }
+      for (const each of t.nodes[arm].kids) {
+        if (t.nodes[each].text == name) {
+          if (t.nodes[t.nodes[each].kids[0]].tag == tag.KIND_TYPE) {
+            return refuse(t, b, id, `build a new record instead of changing ${name}`)
+          }
+          if (ty == 0) {
+            ty = t.nodes[each].ty
+            t.nodes[id].ref = each
+          }
+          if (ty != t.nodes[each].ty) {
+            return refuse(t, b, id, `give ${name} one type in every arm of ${t.types[owner]}`)
+          }
+        }
+      }
+    }
+  }
+  if (ty == 0) {
+    return refuse(t, b, id, `${t.types[owner]} has no field ${name} to change`)
+  }
+  t.nodes[id].ty = ty
+  return ty
+}
+
+function refuse(mut t: schema.Tree, mut b: schema.Table, id: int, fix: string): int {
+  diag.reject(t, b, id, fix)
+  return 0
+}

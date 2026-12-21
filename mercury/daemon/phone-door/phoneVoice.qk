@@ -1,0 +1,174 @@
+type Running = { serial: int, device: string, op: string, clip: string, from: int, stopped: bool }
+
+const CANCELLED_KEPT = 64
+const CLIP_BASE64_CHARS = 5120060
+const BUSY = "This computer is transcribing another recording. Try again in a moment."
+const TOO_LONG = "This recording is over 2 minutes. Record a shorter one."
+const CANCELLED: clip.VoiceClipAnswer = { kind: "refused", refused: "cancelled", words: "Transcription cancelled." }
+
+let running: Running | null = null
+let serials = 0
+let cancelled: string[] = []
+
+function named(device: string, op: string): string {
+  return `${device}\n${op}`
+}
+
+function digestOf(audio: json.Value): string {
+  return hash.sha256Hex(`${wirecore.text(audio, "media_type")}\n${wirecore.text(audio, "data")}`)
+}
+
+function answer(to: int, op: string, heard: clip.VoiceClipAnswer) uses files, shell {
+  let said: Map<string, json.Value> = new Map()
+  match (heard) {
+    { kind: "heard", text } => {
+      said.set("to", jsonvalue.text("transcribed"))
+      said.set("text", jsonvalue.text(text))
+    },
+    { kind: "refused", refused, words } => {
+      said.set("to", jsonvalue.text("not_transcribed"))
+      said.set("why", jsonvalue.text(refused))
+      said.set("words", jsonvalue.text(words))
+    }
+  }
+  machine.receipt(to, op, { kind: "map", map: said })
+}
+
+function offer(): json.Value | null uses files, shell {
+  const voice = clip.voiceClipFeature()
+  if (voice == null) {
+    return null
+  }
+  return { kind: "map", map: { bytes: { kind: "int", int: voice.bytes }, types: { kind: "list", list: voice.types.map(type => jsonvalue.text(type)) } } }
+}
+
+door function standing(): Running | null {
+  return running
+}
+
+door function begin(device: string, op: string, digest: string, from: int): Running {
+  serials += 1
+  const taken: Running = { serial: serials, device, op, clip: digest, from, stopped: false }
+  running = taken
+  return taken
+}
+
+door function joined(from: int) {
+  const r = running
+  if (r != null) {
+    running = { ...r, from }
+  }
+}
+
+door function stopAsked(serial: int): bool {
+  const r = running
+  return r == null || r.serial != serial || r.stopped
+}
+
+door function stopRunning(from: int) {
+  const r = running
+  if (r != null) {
+    running = { ...r, from, stopped: true }
+  }
+}
+
+door function finished(serial: int): Running | null {
+  const r = running
+  if (r == null || r.serial != serial) {
+    return null
+  }
+  running = null
+  return r
+}
+
+door function released(from: int) {
+  const r = running
+  if (r != null && r.from == from) {
+    running = null
+  }
+}
+
+door function noteCancelled(key: string) {
+  cancelled.push(key)
+  if (cancelled.length > CANCELLED_KEPT) {
+    cancelled = cancelled.slice(1)
+  }
+}
+
+door function wasCancelled(key: string): bool {
+  return cancelled.includes(key)
+}
+
+function transcribing(taken: Running, audio: clip.VoiceClip): int uses files, shell, clock {
+  const said = clip.transcribeClip(audio, () => stopAsked(taken.serial))
+  const settled = finished(taken.serial)
+  if (settled != null) {
+    answer(settled.from, settled.op, settled.stopped ? CANCELLED : said)
+  }
+  return 0
+}
+
+door function spawnTranscribing(taken: Running, audio: clip.VoiceClip) uses files, shell, clock {
+  jobs.kept(spawn transcribing(taken, audio))
+}
+
+function transcribe(from: machine.Conn, got: json.Value) uses files, shell, clock {
+  const op = wirecore.text(got, "op")
+  if (wasCancelled(named(from.device, op))) {
+    answer(from.id, op, CANCELLED)
+    return
+  }
+  const audio = wirecore.at(got, "audio")
+  const now = standing()
+  if (now != null) {
+    if (now.device != from.device || now.op != op || now.clip != digestOf(audio)) {
+      answer(from.id, op, { kind: "refused", refused: "busy", words: BUSY })
+      return
+    }
+    joined(from.id)
+    return
+  }
+  const data = wirecore.text(audio, "data")
+  if (data.length > CLIP_BASE64_CHARS) {
+    answer(from.id, op, { kind: "refused", refused: "too_large", words: TOO_LONG })
+    return
+  }
+  const bytes = wirebase64.decode(data)
+  if (bytes == null) {
+    answer(from.id, op, { kind: "refused", refused: "unsupported", words: clip.FORMAT_WORDS })
+    return
+  }
+  const taken = begin(from.device, op, digestOf(audio), from.id)
+  spawnTranscribing(taken, { mediaType: wirecore.text(audio, "media_type"), bytes: String.fromCharCode(...bytes) })
+}
+
+function cancel(from: machine.Conn, got: json.Value) uses files, shell {
+  const op = wirecore.text(got, "op")
+  noteCancelled(named(from.device, op))
+  const now = standing()
+  if (now == null || now.device != from.device || now.op != op) {
+    answer(from.id, op, CANCELLED)
+    return
+  }
+  stopRunning(from.id)
+}
+
+function heard(from: machine.Conn, kind: string, got: json.Value): bool uses files, shell, clock {
+  if (kind == "transcribe") {
+    transcribe(from, got)
+    return true
+  }
+  if (kind == "cancel") {
+    cancel(from, got)
+    return true
+  }
+  return false
+}
+
+function left(id: int) {
+  released(id)
+}
+
+function end() {
+  stopRunning(-1)
+}

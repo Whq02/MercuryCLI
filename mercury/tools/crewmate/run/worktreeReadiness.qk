@@ -1,0 +1,64 @@
+const HOOKS_BEHIND_THE_GATE = ["tool.before", "tool.after", "permission.ask", "permission.decided", "session.start", "session.end", "session.state", "file.changed"]
+
+type Preparation = { root: string, path: string, base: string, rules: worktree.SessionRules, carry: bool }
+
+let holds: Map<string, int> = new Map()
+
+function placeFoldersBehindLaunch(p: Preparation): bool uses files, shell, clock, random, screen {
+  const links = worktree.placeCheckoutFolders(p.root, p.path, p.base, false, p.rules, p.carry)
+  if (links != null) {
+    worktree.setWorktreeHooksPath(p.root, p.path)
+    baseline.writeWorktreeSpawnTree(p.path, { prepared: false, placed: links }, true)
+  }
+  return links != null
+}
+
+door function holdToolsUntil(p: Preparation) uses files, shell, clock, random, screen {
+  holds.set(p.path, jobs.kept(spawn placeFoldersBehindLaunch(p)))
+}
+
+door function held(path: string): bool {
+  return holds.has(path)
+}
+
+door function take(path: string): int | null {
+  const token = holds.get(path)
+  holds.delete(path)
+  return token
+}
+
+door function ready(path: string, token: int) uses files, shell, clock, random, screen {
+  const placing: Job<bool> | null = jobs.taken(token)
+  if (placing != null) {
+    try {
+      await placing
+    } catch (e: Fault) {
+      debugLog.logForDebugging(`the folders of ${path} were not placed: ${e.what} at ${e.at}`, "warn")
+    }
+  }
+}
+
+function worktreeReadyOf(path: string) uses files, shell, clock, random, screen {
+  const token = take(path)
+  if (token != null) {
+    ready(path, token)
+  }
+}
+
+function waiting(seat: string): bool {
+  if (seat == "") {
+    return false
+  }
+  const path = crew.agentNamed(seat)?.worktreePath ?? ""
+  return path != "" && held(path)
+}
+
+function holdHooks(seat: string, path: string) uses files, shell, clock, random, screen {
+  if (path == "" || !held(path)) {
+    return
+  }
+  const scope = hookFire.scopeOf(seat)
+  if (contract.hookEvents().some(event => !HOOKS_BEHIND_THE_GATE.includes(event) && hookMatching.hasHooksFor(event, scope))) {
+    worktreeReadyOf(path)
+  }
+}

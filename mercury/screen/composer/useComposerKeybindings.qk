@@ -1,0 +1,53 @@
+const EXTERNAL_EDITOR_EMPTY_MS = 5000
+const EXTERNAL_EDITOR_ERROR_MS = 8000
+
+type StashedPrompt = { text: string, cursorOffset: int, mode: textInput.InputMode, pastedContents: Map<int, configSchema.PastedContent> }
+
+function handleExternalEditor(c: useComposerState.Composer, facts: useComposerState.Facts): composer.Pressed {
+  if (c.input.text.trim() == "" && c.pastedContents.size == 0) {
+    const chord = shortcutFormat.getShortcutDisplay("chat:externalEditor", "Chat", "ctrl+x ctrl+e", facts.system)
+    return composer.edited({ ...c, notifications: notificationQueue.enqueueNotification(c.notifications, { key: "external-editor-empty", text: `type a draft first \u{2014} ${chord} edits the current draft`, priority: "medium", timeoutMs: EXTERNAL_EDITOR_EMPTY_MS }, facts.now) })
+  }
+  return { composer: { ...c, externalEditorActive: true }, act: "externalEditor", text: promptHistory.expandPastedTextRefs(c.input.text, c.pastedContents) }
+}
+
+function externalEdited(c: useComposerState.Composer, expanded: string, result: promptEditor.EditorResult, now: int): useComposerState.Composer {
+  const done = { ...c, externalEditorActive: false }
+  const content = result.content
+  if (useChatAsks.holdsQuestion(c)) {
+    return content == null || content == expanded ? done : useChatAsks.edited(done, content)
+  }
+  if (result.error != "") {
+    return { ...done, notifications: notificationQueue.enqueueNotification(c.notifications, { key: "external-editor-error", text: `external editor failed: ${result.error}`, color: "warning", priority: "high", timeoutMs: EXTERNAL_EDITOR_ERROR_MS }, now) }
+  }
+  if (content == null || content == expanded) {
+    return done
+  }
+  return { ...done, buffer: useInputUndo.pushAtomic(c.buffer, c.input.text, c.input.at, c.pastedContents), input: { ...c.input, text: content, at: content.length, goal: -1 }, typeahead: useTypeahead.start() }
+}
+
+function stashDraft(c: useComposerState.Composer): useComposerState.Composer {
+  return { ...c, stash: { text: c.input.text, cursorOffset: c.input.at, mode: c.mode, pastedContents: c.pastedContents }, input: { ...c.input, text: "", at: 0, goal: -1 }, pastedContents: new Map(), mode: "prompt" }
+}
+
+function popStash(c: useComposerState.Composer): useComposerState.Composer {
+  const pocket = c.stash
+  if (pocket == null || c.input.text.trim() != "") {
+    return c
+  }
+  return { ...c, stash: null, input: { ...c.input, text: pocket.text, at: min(pocket.cursorOffset, pocket.text.length), goal: -1 }, pastedContents: pocket.pastedContents, mode: pocket.mode }
+}
+
+function handleStash(c: useComposerState.Composer, facts: useComposerState.Facts): composer.Pressed {
+  if (sendNowChord.pressSendNow(facts.sendNow, facts.now)) {
+    return { composer: c, act: "sendNow", text: "" }
+  }
+  if (c.input.text.trim() != "") {
+    const stashed = stashDraft(c)
+    if (c.hasUsedStash) {
+      return composer.edited(stashed)
+    }
+    return { composer: { ...stashed, hasUsedStash: true }, act: "used", text: "hasUsedStash" }
+  }
+  return composer.edited(popStash(c))
+}

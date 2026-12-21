@@ -1,0 +1,11 @@
+function thinkingCarryRides(): bool uses shell {
+  return providers.isFirstPartyAnthropicBaseUrl()
+}
+
+function applyThinkingBinding(thinking: string, mut requested: string[]): string uses shell {
+  if (thinking == "" || !thinkingCarryRides()) {
+    return thinking
+  }
+  betas.added(requested, betaHeaders.THINKING_BINDING_CONTROLS_BETA_HEADER)
+  return `${thinking.slice(0, thinking.length - 1)},"block_binding":{"prefix_mismatch_behavior":"drop_block"}}`
+}

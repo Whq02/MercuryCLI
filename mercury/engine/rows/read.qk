@@ -1,0 +1,61 @@
+failure RowSchemaMismatch { rowType: string, schema: string }
+
+function rowOf(value: json.Value): json.Value fails RowSchemaMismatch {
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  if (wirecore.text(value, "jsonrpc") == "2.0") {
+    if (wirecore.text(value, "method") != "row") {
+      return null
+    }
+    return rowOf(wirecore.at(value, "params"))
+  }
+  const kind = wirecore.at(value, "type")
+  if (kind == null || kind.kind != "string") {
+    return null
+  }
+  if (kind.string == "session" || kind.string == "outcome") {
+    const schema = wirecore.at(value, "schema")
+    if (schema == null || schema.kind != "int" || schema.int != vocabulary.ROWS_SCHEMA) {
+      fail RowSchemaMismatch { rowType: kind.string, schema: schema == null ? "undefined" : json.stringify(schema) }
+    }
+  }
+  if (!vocabulary.rowType(kind.string)) {
+    return null
+  }
+  return value
+}
+
+function mismatchText(e: RowSchemaMismatch): string {
+  return `${e.rowType} row schema ${e.schema} is not supported; expected ${vocabulary.ROWS_SCHEMA}`
+}
+
+function isOutcome(row: json.Value): bool {
+  return wirecore.text(row, "type") == "outcome"
+}
+
+function turnOpened(row: json.Value): bool {
+  return wirecore.text(row, "type") == "turn" && wirecore.text(row, "state") == "started"
+}
+
+function turnWaiting(row: json.Value): bool {
+  return wirecore.text(row, "type") == "turn" && wirecore.text(row, "state") == "waiting"
+}
+
+function mainThreadStep(row: json.Value): bool {
+  return wirecore.text(row, "type") == "step" && wirecore.at(row, "parent_call_id") == null
+}
+
+function mentionDropped(row: json.Value): bool {
+  return wirecore.text(row, "type") == "notice" && wirecore.text(row, "code") == vocabulary.MENTION_DROPPED_CODE
+}
+
+function outcomeErrorText(row: json.Value): string | null {
+  const error = wirecore.at(row, "error")
+  const message = wirecore.at(error, "message")
+  return message != null && message.kind == "string" ? message.string : null
+}
+
+function outcomeFailed(row: json.Value): bool {
+  return wirecore.text(row, "status") != "completed"
+}

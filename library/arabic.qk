@@ -1,0 +1,146 @@
+const FORMS = "17l:1e9s,0,0,0;17m:1e9t,1e9u,0,0;17n:1e9v,1e9w,0,0;17o:1e9x,1e9y,0,0;17p:1e9z,1ea0,0,0;17q:1ea1,1ea2,1ea3,1ea4;17r:1ea5,1ea6,0,0;17s:1ea7,1ea8,1ea9,1eaa;17t:1eab,1eac,0,0;17u:1ead,1eae,1eaf,1eag;17v:1eah,1eai,1eaj,1eak;17w:1eal,1eam,1ean,1eao;17x:1eap,1eaq,1ear,1eas;17y:1eat,1eau,1eav,1eaw;17z:1eax,1eay,0,0;180:1eaz,1eb0,0,0;181:1eb1,1eb2,0,0;182:1eb3,1eb4,0,0;183:1eb5,1eb6,1eb7,1eb8;184:1eb9,1eba,1ebb,1ebc;185:1ebd,1ebe,1ebf,1ebg;186:1ebh,1ebi,1ebj,1ebk;187:1ebl,1ebm,1ebn,1ebo;188:1ebp,1ebq,1ebr,1ebs;189:1ebt,1ebu,1ebv,1ebw;18a:1ebx,1eby,1ebz,1ec0;18h:1ec1,1ec2,1ec3,1ec4;18i:1ec5,1ec6,1ec7,1ec8;18j:1ec9,1eca,1ecb,1ecc;18k:1ecd,1ece,1ecf,1ecg;18l:1ech,1eci,1ecj,1eck;18m:1ecl,1ecm,1ecn,1eco;18n:1ecp,1ecq,1ecr,1ecs;18o:1ect,1ecu,0,0;18p:1ecv,1ecw,1drc,1drd;18q:1ecx,1ecy,1ecz,1ed0;19t:1dn4,1dn5,0,0;19z:1dr1,0,0,0;1a1:1dnq,1dnr,1dns,1dnt;1a2:1dni,1dnj,1dnk,1dnl;1a3:1dn6,1dn7,1dn8,1dn9;1a6:1dna,1dnb,1dnc,1dnd;1a7:1dnm,1dnn,1dno,1dnp;1a8:1dne,1dnf,1dng,1dnh;1ab:1do6,1do7,1do8,1do9;1ac:1do2,1do3,1do4,1do5;1ae:1doa,1dob,1doc,1dod;1af:1doe,1dof,1dog,1doh;1ag:1doo,1dop,0,0;1ak:1dok,1dol,0,0;1al:1doi,1doj,0,0;1am:1dom,1don,0,0;1ap:1dos,1dot,0,0;1aw:1doq,1dor,0,0;1b8:1dnu,1dnv,1dnw,1dnx;1ba:1dny,1dnz,1do0,1do1;1bd:1dou,1dov,1dow,1dox;1bh:1dqr,1dqs,1dqt,1dqu;1bj:1doy,1doz,1dp0,1dp1;1bl:1dp6,1dp7,1dp8,1dp9;1bn:1dp2,1dp3,1dp4,1dp5;1bu:1dpa,1dpb,0,0;1bv:1dpc,1dpd,1dpe,1dpf;1by:1dpm,1dpn,1dpo,1dpp;1c0:1dpg,1dph,0,0;1c1:1dpi,1dpj,1dpk,1dpl;1c5:1dr4,1dr5,0,0;1c6:1dqx,1dqy,0,0;1c7:1dqv,1dqw,0,0;1c8:1dqz,1dr0,0,0;1c9:1dr6,1dr7,0,0;1cb:1dr2,1dr3,0,0;1cc:1drw,1drx,1dry,1drz;1cg:1dr8,1dr9,1dra,1drb;1ci:1dpq,1dpr,0,0;1cj:1dps,1dpt,0,0"
+const LAM_ALEF = "17m:1ed1,1ed2;17n:1ed3,1ed4;17p:1ed5,1ed6;17r:1ed7,1ed8"
+const JOINING = "16oU1U1U1U1U1U3U3UlD1U1R1R1R1R1D1R1D1R1D1D1D1D1D1R1R1R1R1D1D1D1D1D1D1D1D1D1D1D1D1D1C1D1D1D1D1D1D1D1R1D1D10D1D2R1R1R1U1R1R1R1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1R1R1R1R1R1R1R1R1R1R1R1R1R1R1R1R1R1R1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1R1D1D1R1R1R1R1R1R1R1R1R1D1R1D1R1D1D1R1R2R8UhR1RbD1D1D3DgT1R2D1D1D1R1R1R1R1R1D1D1D1D1R1D1D1D1D1D1D1D1D1D1R1D1R1D1R1D1D1RuR1D1D1D1D1D1D1D1D1D1D1D1R1R1R1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1R1R1D1D1D1D1R1D1R1R1D1D1D1R1R1D1D1D1D1D1D23D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1D1DgC1yR1D1D1D1D1D1R1R1D1R1D1D1D1D1D1D1D1D1D1D1R1D1R1R1R8D1U1D1D1D1D1U1R1D1R1R6R1R1R1R1R1R1R1R1R1R1R1R1R1R1R1R1R1R1R1C1C1C1D1U1U1D1D1D1D1D1R1D1U1UfD1D1D1D1D1D1D1D1D1D1R1R1R1U1R1D1D1R1R1D1D1D1D1D1D1R1D1D1D1D1D1D1D1D1D1D1D1D1D1D1DqU4kqU1C"
+
+type Tables = { forms: Map<int, int[]>, ligatures: Map<int, int[]>, joining: Map<int, int>, marks: int[][] }
+
+const TABLES = built()
+
+const LAM = 0x644
+
+function shaped(text: string): string {
+  let codes: int[] = []
+  let at = 0
+  while (at < text.length) {
+    codes.push(utf8.point(text, at))
+    at = utf8.next(text, at)
+  }
+  let parts: string[] = []
+  for (const code of formed(codes)) {
+    const piece = utf8.char(code) catch (e: utf8.BadScalar) {
+      return text
+    }
+    parts.push(piece)
+  }
+  return parts.join("")
+}
+
+function formed(codes: int[]): int[] {
+  let out: int[] = []
+  for (const code of codes) {
+    out.push(code)
+  }
+  let spent = -1
+  for (let i = 0; i < codes.length; i += 1) {
+    const code = codes[i]
+    if (i != spent && TABLES.forms.has(code)) {
+      const before = beside(codes, i, -1)
+      const after = beside(codes, i, 1)
+      const mine = joining(code)
+      const tied = before >= 0 && left(joining(codes[before])) && right(mine)
+      const tying = after >= 0 && left(mine) && right(joining(codes[after]))
+      const joined = code == LAM && after >= 0 ? ligature(codes[after], tied ? "final" : "isolated") : 0
+      if (joined != 0) {
+        out[i] = joined
+        out[after] = 32
+        spent = after
+      } else {
+        const made = form(code, tied ? tying ? "medial" : "final" : tying ? "initial" : "isolated")
+        out[i] = made != 0 ? made : code
+      }
+    }
+  }
+  return out
+}
+
+function form(code: int, shape: string): int {
+  const found = TABLES.forms.get(code)
+  return found == null ? 0 : found[shape == "isolated" ? 0 : shape == "final" ? 1 : shape == "initial" ? 2 : 3]
+}
+
+function ligature(code: int, shape: string): int {
+  const found = TABLES.ligatures.get(code)
+  return found == null ? 0 : found[shape == "final" ? 1 : 0]
+}
+
+function joining(code: int): string {
+  const listed = TABLES.joining.get(code)
+  if (listed != null) {
+    return String.fromCharCode(listed)
+  }
+  for (const bounds of TABLES.marks) {
+    let low = 0
+    let high = bounds.length / 2 - 1
+    while (low <= high) {
+      const middle = (low + high) / 2
+      if (code < bounds[middle * 2]) {
+        high = middle - 1
+      } else if (code > bounds[middle * 2 + 1]) {
+        low = middle + 1
+      } else {
+        return "T"
+      }
+    }
+  }
+  return "U"
+}
+
+function left(kind: string): bool {
+  return kind == "D" || kind == "L" || kind == "C"
+}
+
+function right(kind: string): bool {
+  return kind == "D" || kind == "R" || kind == "C"
+}
+
+function beside(codes: int[], from: int, step: int): int {
+  for (let j = from + step; j >= 0 && j < codes.length; j += step) {
+    if (joining(codes[j]) != "T") {
+      return j
+    }
+  }
+  return -1
+}
+
+function built(): Tables {
+  let joining: Map<int, int> = new Map()
+  let code = 0
+  let gap = 0
+  for (let i = 0; i < JOINING.length; i += 1) {
+    const c = JOINING.charCodeAt(i)
+    if (c >= 65 && c <= 90) {
+      code += gap
+      joining.set(code, c)
+      gap = 0
+    } else {
+      gap = gap * 36 + (c <= 57 ? c - 48 : c - 87)
+    }
+  }
+  let marks: int[][] = []
+  for (const name of ["mn", "me", "cf"]) {
+    marks.push(regexunicode.category(name) ?? [])
+  }
+  return { forms: listed(FORMS), ligatures: listed(LAM_ALEF), joining, marks }
+}
+
+function listed(table: string): Map<int, int[]> {
+  let out: Map<int, int[]> = new Map()
+  for (const entry of table.split(";")) {
+    const cut = entry.indexOf(":")
+    let values: int[] = []
+    for (const piece of entry.slice(cut + 1, entry.length).split(",")) {
+      values.push(base36(piece))
+    }
+    out.set(base36(entry.slice(0, cut)), values)
+  }
+  return out
+}
+
+function base36(text: string): int {
+  let n = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    n = n * 36 + (c <= 57 ? c - 48 : c - 87)
+  }
+  return n
+}

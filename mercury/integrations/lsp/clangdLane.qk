@@ -1,0 +1,148 @@
+const MERCURY_CLANGD_SERVER_NAME = "mercury-clangd"
+const BREW_LLVM_CANDIDATES = ["/opt/homebrew/opt/llvm/bin/clangd", "/usr/local/opt/llvm/bin/clangd"]
+
+const COMPILE_DB_WALK_LIMIT = 12
+
+type ClangdProbe = { available: bool, clangdPath: string, reason: string }
+
+let probed: ClangdProbe | null = null
+let probedPath = ""
+
+function cppExtensionToLanguage(): Map<string, string> {
+  return {
+    ".c": "c",
+    ".h": "cpp",
+    ".cpp": "cpp",
+    ".cc": "cpp",
+    ".cxx": "cpp",
+    ".c++": "cpp",
+    ".hpp": "cpp",
+    ".hh": "cpp",
+    ".hxx": "cpp",
+    ".h++": "cpp",
+    ".inl": "cpp",
+    ".ipp": "cpp",
+    ".m": "objective-c",
+    ".mm": "objective-cpp",
+    ".cu": "cuda",
+    ".cuh": "cuda"
+  }
+}
+
+function versionedClangdNames(): string[] {
+  let out = ["clangd"]
+  for (let i = 0; i < 10; i += 1) {
+    out.push(`clangd-${22 - i}`)
+  }
+  return out
+}
+
+function findOnPath(names: string[]): string uses files, shell {
+  const path = shell.env("PATH") ?? ""
+  for (const name of names) {
+    const found = programs.resolveProgramInPath(name, path, files.system())
+    if (found != null) {
+      return found
+    }
+  }
+  return ""
+}
+
+function xcrunFindClangd(): string uses files, shell {
+  if (files.system() != "macos") {
+    return ""
+  }
+  try {
+    const out = shell.run("xcrun --find clangd 2>/dev/null </dev/null", 5000)
+    const found = out.stdout.trim()
+    return out.code == 0 && found != "" && programs.isExecutableFile(found) ? found : ""
+  } catch (e: shell.TimedOut) {
+    return ""
+  }
+}
+
+function clangdInstallWords(): string uses files {
+  if (files.system() == "macos") {
+    return `xcode-select --install${itemGap.GAP}brew install llvm`
+  }
+  if (files.system() == "windows") {
+    return "winget install LLVM.LLVM, then put its bin folder on PATH"
+  }
+  return "apt install clangd"
+}
+
+door function probeBuiltinClangd(): ClangdProbe uses files, shell {
+  const path = shell.env("PATH") ?? ""
+  const held = probed
+  if (held != null && probedPath == path) {
+    return held
+  }
+  let found = findOnPath(versionedClangdNames())
+  if (found == "") {
+    found = xcrunFindClangd()
+  }
+  if (found == "") {
+    for (const candidate of BREW_LLVM_CANDIDATES) {
+      if (found == "" && programs.isExecutableFile(candidate)) {
+        found = candidate
+      }
+    }
+  }
+  const result: ClangdProbe = found != "" ? { available: true, clangdPath: found, reason: "" } : { available: false, clangdPath: "", reason: prompts.lspNoClangd(clangdInstallWords()) }
+  probed = result
+  probedPath = path
+  return result
+}
+
+function builtinClangdServer(cwd: string): builtinServers.Named[] uses files, shell {
+  const probe = probeBuiltinClangd()
+  if (!probe.available) {
+    return []
+  }
+  let config = lspTypes.blank(probe.clangdPath, ["--clang-tidy", "--header-insertion=never", "--log=error"], cppExtensionToLanguage(), "mercury-builtin")
+  config.workspaceFolder = cwd
+  config.startupTimeout = 30000
+  config.maxRestarts = 2
+  return [{ name: MERCURY_CLANGD_SERVER_NAME, config }]
+}
+
+type CompileDbProbe = { compileDb?: string, cmakeLists?: string }
+
+function probeCompileDb(from: string): CompileDbProbe uses files, shell {
+  const style = filesPath.style()
+  let dir = filesPath.expandPath(from, filesCwd.getCwd(""))
+  let cmakeLists: string | null = null
+  for (let depth = 0; depth < COMPILE_DB_WALK_LIMIT; depth += 1) {
+    for (const rel of ["compile_commands.json", "build/compile_commands.json", "compile_flags.txt", ".clangd"]) {
+      const candidate = paths.join(style, dir, rel)
+      try {
+        files.stat(candidate)
+        return { compileDb: candidate, cmakeLists }
+      } catch {
+      }
+    }
+    if (cmakeLists == null) {
+      const lists = paths.join(style, dir, "CMakeLists.txt")
+      try {
+        files.stat(lists)
+        cmakeLists = lists
+      } catch {
+      }
+    }
+    const parent = paths.dirname(style, dir)
+    if (parent == dir) {
+      break
+    }
+    dir = parent
+  }
+  return { cmakeLists }
+}
+
+function compileDbRemedy(probe: CompileDbProbe): string uses files {
+  const windows = files.system() == "windows"
+  if (probe.cmakeLists != null) {
+    return `no compile_commands.json \u{2014} generate one: cmake -B build${windows ? " -G Ninja" : ""} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON (clangd runs on fallback flags until then)`
+  }
+  const generators = windows ? "cmake -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON or a compile_flags.txt" : "cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON, `bear -- make`, or a compile_flags.txt"
+  return `no compile_commands.json \u{2014} clangd runs on fallback flags (${generators} give it real flags)`
+}

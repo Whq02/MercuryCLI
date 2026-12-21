@@ -1,0 +1,101 @@
+function composeSummary(s: Config.ConfigState, theme: string): string {
+  let lines: string[] = []
+  for (const [, text] of s.changes) {
+    lines.push(text)
+  }
+  if (theme != s.themeAtOpen) {
+    lines.push(`set theme to ${theme}`)
+  }
+  return lines.join("\n")
+}
+
+function saveAndClose(mut s: Config.ConfigState, theme: string) {
+  if (s.media.saving) {
+    return
+  }
+  usePendingWindow.apply(s)
+  if (Media.dirty(s.media)) {
+    s.media.asked = { kind: "save" }
+    s.media.saving = true
+    return
+  }
+  s.receipt = composeSummary(s, theme)
+  s.closing = true
+}
+
+function signInFromDoor(mut s: Config.ConfigState, theme: string) {
+  s.subMenu = ""
+  s.choice = null
+  usePendingWindow.apply(s)
+  s.receipt = [composeSummary(s, theme), "Sign in first \u{2014} /logins opens; the door lists that family once a credential connects"].filter(line => line != "").join("\n")
+  s.run = "/logins"
+  s.closing = true
+}
+
+function revert(mut s: Config.ConfigState) {
+  usePendingWindow.drop(s)
+  Media.reverted(s)
+  while (s.undo.length > 0) {
+    const undo = s.undo[s.undo.length - 1]
+    if (undo.source == "app") {
+      s.verbose = undo.previous != null && undo.previous.kind == "bool" && undo.previous.bool
+    } else {
+      let config = s.config
+      settings.setAt(config, undo.path, undo.previous, true)
+      s.config = config
+      s.writes.push({ path: undo.path, value: undo.previous, prune: true, source: undo.source })
+    }
+    s.undo.pop()
+  }
+  s.changes = new Map()
+  s.dirty = false
+  s.thinkingWarning = false
+}
+
+function escape(mut s: Config.ConfigState, outside: bool) {
+  if (s.media.saving) {
+    return
+  }
+  const dirty = s.dirty || s.windowHeld || Media.dirty(s.media)
+  if (outside) {
+    if (dirty) {
+      revert(s)
+    }
+    s.closing = true
+    return
+  }
+  if (s.searchMode && s.query != "") {
+    s.query = ""
+    return
+  }
+  if (s.searchMode) {
+    s.searchMode = false
+  }
+  if (dirty) {
+    revert(s)
+    return
+  }
+  s.closing = true
+}
+
+function activate(mut s: Config.ConfigState, shown: configItems.SettingsItem[], index: int, kit: configItems.ConfigRowKit, now: int) uses files, shell {
+  if (index < 0 || index >= shown.length) {
+    return
+  }
+  const item = shown[index]
+  if (item.kind == "managed-enum" && item.open != "") {
+    s.subMenu = item.open
+    s.subCursor = -1
+    if (item.open == "agent-model") {
+      configRowsCrew.openModel(s)
+    }
+    if (item.open == "language") {
+      s.field = LanguagePicker.opened(settings.valueAt(s.config, ["voice", "language"]))
+    }
+    if (item.open == "media-root" || item.open == "media-image" || item.open == "media-video") {
+      Media.opened(s, item.open)
+    }
+  } else if (item.changes) {
+    Config.change(s, item.id, 1, kit, now)
+  }
+}

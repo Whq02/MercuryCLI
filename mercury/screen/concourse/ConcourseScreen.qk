@@ -1,0 +1,2703 @@
+const TICK = 80
+
+const IDLE = 500
+
+const HELD = 30
+
+const PASTE = 1048576
+
+const SNAPSHOT_EVERY_MS = 15000
+
+const STAMP_EVERY_MS = 1000
+
+const STORE_WATCH_DEBOUNCE_MS = 25
+
+type OlderList = { entries: olderChats.OlderChatFact[], at: int, all: bool, pending: int, own: int }
+
+type ComposeContext = { kind: "chat" | "answer" | "rename", obligationId: string, sessionId: string, title: string }
+
+type RowLine = { glyph: string, words: string, tone: "info" | "success" | "instruction" | "warning" | "failure" }
+
+type Landing = { kind: "face" | "chat" | "open" | "new" | "logins" | "quit", record: string, dir: string, root?: chat.RootWindow, home?: BootSplashScreen.Home }
+
+type Board = {
+  reduced: bool,
+  doorNoteAt: int,
+  doorCtx: string,
+  snapshot: contracts.ConcourseSnapshotV1,
+  builtAt: int,
+  reading: int,
+  stamp: string,
+  stampAt: int,
+  failing: bool,
+  peek: string,
+  region: string,
+  boardSel: string | null,
+  lastIdx: int,
+  railSel: string | null,
+  railLastIdx: int,
+  filtering: bool,
+  filter: lineDraft.LineDraft,
+  liveDraft: lineDraft.LineDraft,
+  liveUndo: lineDraft.DraftUndo,
+  boardScroll: int | null,
+  rowPeekOpen: bool,
+  olderList: OlderList | null,
+  armed: string | null,
+  markedIds: string[],
+  note: ConcourseStrips.Note | null,
+  liveNote: ConcourseStrips.Note | null,
+  composeContext: ComposeContext,
+  controlNotes: Map<string, contracts.ControlNote>,
+  controlNotesAt: Map<string, int>,
+  hover: string,
+  zones: click.Zone[],
+  plain: string[],
+  fold: SessionMirror.Fold | null,
+  mirrorScroll: int,
+  mirrorSeen: int,
+  exitUntil: int,
+  chordPending: bool,
+  chatPresent: bool,
+  groundPickerOpen: bool,
+  groundRows: GroundPicker.GroundRow[],
+  groundSel: int,
+  trustAsk: string,
+  capacityAsk: bool,
+  helpOpen: bool,
+  rowPick: RowPickModal.RowPick | null,
+  defaultPick: DefaultPicker.DefaultPick | null,
+  sessionPick: SessionPicker.SessionPick | null,
+  prune: PruneCard.Stage | null,
+  raised: PopupGutter.PopupGeometry | null,
+  stopAwaiting: string[],
+  splitFold: SessionMirror.Fold | null,
+  gitPrompt: PermissionPrompt.State,
+  broadcastArmed: bool,
+  redirectIds: Map<string, string[]>,
+  closeStageId: string,
+  closeStageAt: int,
+  reader: keys.Reader,
+  previous: compositor.Painted | null,
+  fed: int,
+  depth: style.Depth,
+  ground: style.Style,
+  system: string,
+  zone: localtime.Zone,
+  registryChanges: int,
+  user: string,
+  motion: motionGovernor.Motion,
+  hostSessionId: string,
+  seatCeiling: int,
+  newlineShift: bool,
+  landing: Landing | null
+}
+
+function watchedStores(): string[] uses files, shell {
+  const home = concourseStore.daemonHome()
+  let watched = [obligations.storePath("switchboard"), concourseSnapshot.draftPath() ?? ""]
+  if (home != null) {
+    watched.push(concourseStore.concourseWorkersPath(home))
+  }
+  const store = sessionStoragePortable.getProjectDir(filesCwd.getCwd(""))
+  if (store != null) {
+    watched.push(store)
+  }
+  return watched
+}
+
+function stampOf(): string uses files, shell {
+  let parts: string[] = []
+  for (const path of watchedStores()) {
+    const st = catch files.stat(path)
+    parts.push(st.ok ? `${st.value.modified}:${st.value.size}` : "-")
+  }
+  parts.push(`${focusedConnector.focusChanges()}`)
+  parts.push(`${workerModels.heldRegistryChanges()}`)
+  return parts.join("|")
+}
+
+type StoreWatch = { folder: string, name: string, watch: int }
+
+let storeWatches: StoreWatch[] = []
+let storeWatchKey = ""
+let storeMovedAt = 0
+
+door function watchStores(stores: string[]) uses files, shell, screen, clock, random {
+  const key = stores.join("\n")
+  if (key == storeWatchKey) {
+    return
+  }
+  for (const w of storeWatches) {
+    files.unwatch(w.watch) catch {}
+  }
+  storeWatches = []
+  storeWatchKey = key
+  const style = filesPath.style()
+  for (const path of stores) {
+    if (path == "") {
+      continue
+    }
+    const own = folders.folder(path)
+    const folder = own ? path : paths.dirname(style, path)
+    const name = own ? "" : paths.basename(style, path)
+    const watch = storeWatches.find(w => w.folder == folder)
+    if (watch != null) {
+      storeWatches.push({ folder, name, watch: watch.watch })
+      continue
+    }
+    try {
+      storeWatches.push({ folder, name, watch: files.watch(folder, false) })
+    } catch (e: files.NotFound | files.Denied) {
+      debugLog.logForDebugging(`[concourse] ${folder} could not be watched, so the board reads ${name == "" ? "it" : name} once a second`, "debug")
+    }
+  }
+}
+
+door function storesMoved(now: int): bool uses files {
+  let read: int[] = []
+  for (const w of storeWatches) {
+    if (read.includes(w.watch)) {
+      continue
+    }
+    read.push(w.watch)
+    const changed = files.changes(w.watch, 0) catch {
+      continue
+    }
+    const named = storeWatches.filter(other => other.watch == w.watch).map(other => other.name)
+    if (storeMovedAt == 0 && changed.some(change => named.includes("") || named.includes(change.name))) {
+      storeMovedAt = now
+    }
+  }
+  return storeMovedAt != 0
+}
+
+door function storeMoveWait(now: int): int {
+  return storeMovedAt == 0 ? -1 : max(0, storeMovedAt + STORE_WATCH_DEBOUNCE_MS - now)
+}
+
+door function storeMoveTaken() {
+  storeMovedAt = 0
+}
+
+door function storesWatched(): bool {
+  return storeWatches.length > 0
+}
+
+door function unwatchStores() uses files {
+  for (const w of storeWatches) {
+    files.unwatch(w.watch) catch {}
+  }
+  storeWatches = []
+  storeWatchKey = ""
+  storeMovedAt = 0
+}
+
+type BoardRead = { serial: int, snapshot: contracts.ConcourseSnapshotV1 | null, error: string }
+
+let readSerial = 0
+let pendingRead: BoardRead | null = null
+
+door function publishRead(result: BoardRead) {
+  if (result.serial == readSerial) {
+    pendingRead = result
+  }
+}
+
+function readBoard(serial: int, peek: string, host: string, zone: localtime.Zone, system: string, now: int): int uses files, shell, clock, random, screen, secrets {
+  try {
+    const snapshot = await spawn concourseSnapshot.buildConcourseSnapshot(peek, host, zone, system, now)
+    publishRead({ serial, snapshot, error: "" })
+  } catch (fault: Fault) {
+    publishRead({ serial, snapshot: null, error: `${fault.at}: ${fault.what}` })
+  }
+  return 0
+}
+
+door function refreshBoard(peek: string, host: string, zone: localtime.Zone, system: string, now: int): int uses files, shell, clock, random, screen, secrets {
+  readSerial += 1
+  pendingRead = null
+  jobs.kept(spawn readBoard(readSerial, peek, host, zone, system, now))
+  return readSerial
+}
+
+door function takeRead(serial: int): BoardRead | null {
+  const read = pendingRead
+  if (read == null || read.serial != serial) {
+    return null
+  }
+  pendingRead = null
+  return read
+}
+
+function rebuild(mut b: Board, now: int) uses files, shell, clock, random, screen, secrets {
+  b.snapshot = concourseSnapshot.buildConcourseSnapshot(b.peek, b.hostSessionId, b.zone, b.system, now)
+  b.builtAt = now
+  b.reading = 0
+  b.failing = false
+  stampStops(b)
+}
+
+function stampStops(mut b: Board) uses clock {
+  for (const group of b.snapshot.groups) {
+    for (const row of group.rows) {
+      if (row.state == "stopped" && b.stopAwaiting.includes(row.sessionId)) {
+        b.stopAwaiting = b.stopAwaiting.filter(id => id != row.sessionId)
+        noteControl(b, "strip:composer", sessionControls.stoppedNote(b.system))
+      }
+    }
+  }
+}
+
+function stopRow(mut b: Board, sessionId: string) uses files, shell, network, clock, random, screen, secrets {
+  const note = sessionControls.stopSession(sessionId, b.system)
+  if (sessionControls.awaitsStamp(note, b.system) && !b.stopAwaiting.includes(sessionId)) {
+    b.stopAwaiting.push(sessionId)
+  }
+  noteControl(b, "strip:composer", note)
+}
+
+function boardGroups(b: Board): contracts.GroupV1[] {
+  const q = b.filter.text.trim().toLowerCase()
+  if (q.length == 0) {
+    return b.snapshot.groups
+  }
+  let out: contracts.GroupV1[] = []
+  for (const g of b.snapshot.groups) {
+    const rows = g.rows.filter(r => r.title.toLowerCase().includes(q) || r.projectLabel.toLowerCase().includes(q))
+    if (rows.length > 0) {
+      out.push({ id: g.id, label: g.label, rows })
+    }
+  }
+  return out
+}
+
+function sessionRowsOf(groups: contracts.GroupV1[]): contracts.ConcourseRowV1[] {
+  let out: contracts.ConcourseRowV1[] = []
+  for (const g of groups) {
+    for (const r of g.rows) {
+      out.push(r)
+    }
+  }
+  return out
+}
+
+function newSessionLineNow(b: Board, rows: contracts.ConcourseRowV1[]): bool uses screen {
+  return ConcourseLayout.newSessionLineShown(!b.reduced && !compactNow(screen.columns(), screen.rows()), rows.length, b.filter.text)
+}
+
+function settleSelection(mut b: Board, rows: contracts.ConcourseRowV1[]) uses screen {
+  if (newSessionLineNow(b, rows) && b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID) {
+    b.lastIdx = 0
+    return
+  }
+  let ids: string[] = []
+  for (const r of rows) {
+    ids.push(r.sessionId)
+  }
+  const fb = contracts.stableSelectionFallback(ids, b.boardSel, b.lastIdx)
+  b.boardSel = fb.sessionId
+  b.lastIdx = fb.index
+  let railIds: string[] = []
+  for (const o of b.snapshot.needsYou) {
+    railIds.push(o.obligationId)
+  }
+  const rail = contracts.stableSelectionFallback(railIds, b.railSel, b.railLastIdx)
+  b.railSel = rail.sessionId
+  b.railLastIdx = rail.index
+  if (b.region == "rail" && b.snapshot.needsYou.length == 0) {
+    b.region = "list"
+  }
+}
+
+function railIndex(b: Board): int {
+  for (let i = 0; i < b.snapshot.needsYou.length; i += 1) {
+    if (b.snapshot.needsYou[i].obligationId == b.railSel) {
+      return i
+    }
+  }
+  return 0
+}
+
+function selectedRow(b: Board, rows: contracts.ConcourseRowV1[]): contracts.ConcourseRowV1 | null {
+  return rows.find(r => r.sessionId == b.boardSel)
+}
+
+function liveComposerGate(b: Board, sel: contracts.ConcourseRowV1 | null): string {
+  if (sel == null) {
+    return "no session selected \u{2014} n starts one"
+  }
+  if (sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+    return b.region == "list" || b.region == "live" ? "older chats \u{2014} \u{21b5} unfolds the list" : "older chats \u{2014} tab to the list, \u{21b5} unfolds it"
+  }
+  if (sel.door != null) {
+    return "a door \u{2014} \u{21b5} opens it; nothing to message"
+  }
+  if (sel.sessionId.startsWith("dispatch:") || sel.state == "queued") {
+    return "queued \u{2014} m stacks a message for its start"
+  }
+  if (sel.state == "parked") {
+    return "parked \u{2014} \u{21b5} brings it back; a sleeping chat takes no queue"
+  }
+  if (sel.state == "attached") {
+    return "with you \u{2014} type in its own chat"
+  }
+  if (sel.state == "stopped") {
+    return `stopped \u{2014} nothing listens; ${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", b.system)} archives it`
+  }
+  if (sel.state == "needs-you" || b.snapshot.needsYou.some(o => o.sessionId == sel.sessionId)) {
+    return `needs you${itemGap.GAP}\u{21b5}\u{21b5} to answer`
+  }
+  return ""
+}
+
+function closeStaged(b: Board, sessionId: string | null, now: int): bool {
+  return sessionId != null && b.closeStageId == sessionId && now - b.closeStageAt < controlManifest.CLOSE_CHORD_STAGE_WINDOW_MS
+}
+
+function selectedRowLineOf(b: Board, sel: contracts.ConcourseRowV1 | null, nowCellWidth: int): RowLine | null uses files, shell, clock {
+  if (sel == null) {
+    return null
+  }
+  if (b.chordPending) {
+    const hint = controlManifest.closeChordHintOf(controlManifest.closeChordRungOf(controlManifest.boardSelectionClassOf(sel), closeStaged(b, sel.sessionId, clock.now())), sel.newborn == true)
+    if (hint != null) {
+      return { glyph: "\u{21c4}", words: keyHintLabel.keyHintLabel(hint, b.system), tone: "info" }
+    }
+  }
+  const note = b.controlNotes.get(`board:row-control:${sel.sessionId}`)
+  if (note != null) {
+    const reason = note.reason ?? note.state
+    const words = `${reason}${note.next != null ? `${itemGap.GAP}${note.next}` : ""}`
+    return match (note.state) {
+      "applied" => { glyph: glyphs.STATE.done, words, tone: "success" },
+      "pending" => { glyph: glyphs.STATE.queued, words, tone: "instruction" },
+      "held" => { glyph: glyphs.STATE.held, words, tone: "warning" },
+      _ => { glyph: "\u{2715}", words, tone: "failure" }
+    }
+  }
+  if (b.armed == sel.sessionId) {
+    const drafted = b.liveDraft.text.trim().length > 0
+    const typing = !drafted && liveComposerGate(b, sel) == "" && b.markedIds.length < 2 ? `${itemGap.GAP}tab to message` : ""
+    return { glyph: "\u{21c4}", words: `${drafted ? `armed \u{2014} \u{21b5} ${contracts.sessionDraftQueues(sel) ? "queues" : "sends"} the draft${itemGap.GAP}\u{2192} enters` : "armed \u{2014} \u{21b5} again enters"}${typing}${itemGap.GAP}esc disarms`, tone: "info" }
+  }
+  const refusal = sel.nowLabel ?? ""
+  if (refusal.startsWith(concourseSnapshot.PARK_REFUSED_NOW_LEAD) && wrap.width(refusal) > nowCellWidth) {
+    return { glyph: "\u{2715}", words: refusal, tone: "failure" }
+  }
+  const chip = liveTiles.useWorkChip(sel.sessionId, sel.workspaceDir != null && sel.state != "parked", clock.now())
+  if (chip != null) {
+    return { glyph: "\u{283f}", words: chip, tone: "warning" }
+  }
+  return null
+}
+
+function rowLineInk(line: RowLine, t: mercuryTokens.Tokens): int {
+  return match (line.tone) {
+    "success" => t.success,
+    "instruction" => t.textInstruction,
+    "warning" => t.warning,
+    "failure" => t.failureText,
+    _ => t.info
+  }
+}
+
+const REDUCED_NOTICE_ROWS = 5
+
+function noticeRows(b: Board): int {
+  return b.reduced ? REDUCED_NOTICE_ROWS : 0
+}
+
+function draftRowsFor(b: Board): int {
+  return b.reduced ? 0 : lineDraft.draftWindow(b.liveDraft, 3).bandRows
+}
+
+function reducedNotice(b: Board, geo: ConcourseLayout.Geometry, t: mercuryTokens.Tokens): string[] uses files, shell {
+  const count = ConcourseLayout.bandRows(geo.thirdBand)
+  if (!b.reduced || count == 0) return []
+  const width = ConcourseLayout.rightWidthOf(geo)
+  const hint = surfaceRoute.stripKeyMapHintOf("concourse", surfaceRoute.presentStripStops(b.chatPresent), b.system)
+  const lead = `sessions run and show${itemGap.GAP}\u{21b5} enters one`
+  const words = hint == "" ? lead : `${lead}${itemGap.GAP}${hint}`
+  const content = [
+    color.paint("live view \u{2014} the Session Manager is off", t.textSecondary),
+    color.paint(wrap.clip(words, max(1, width - 4), "\u{2026}"), t.textMuted),
+    color.paint(surfaceRoute.concourseWayBack(), t.textMuted)
+  ]
+  return compositor.box(content, width, count, color.ink(t.borderSubtle), 1)
+}
+
+function rowLineWidths(b: Board, groups: contracts.GroupV1[], rows: contracts.ConcourseRowV1[], cols: int, termRows: int): int[] uses screen {
+  const lineShown = newSessionLineNow(b, rows)
+  let groupCount = 0
+  for (const g of groups) {
+    if (g.rows.length > 0) {
+      groupCount += 1
+    }
+  }
+  const bare = ConcourseLayout.switchboardGeometry(cols, termRows, b.snapshot.needsYou.length, rows.length + (lineShown ? 1 : 0), groupCount, draftRowsFor(b), 0, b.region, noticeRows(b))
+  const pane = bare.profile == "wide" ? ConcourseLayout.bandRows(bare.rightCols) : bare.interior
+  return [max(16, pane - rowLine.ROW_LINE_INSET), rowLine.rowNowCellWidth(bare.constrained ? bare.interior : pane - 4)]
+}
+
+function geometryOf(b: Board, groups: contracts.GroupV1[], rows: contracts.ConcourseRowV1[], cols: int, termRows: int): ConcourseLayout.Geometry uses screen, files, shell, clock {
+  const lineShown = newSessionLineNow(b, rows)
+  let groupCount = 0
+  for (const g of groups) {
+    if (g.rows.length > 0) {
+      groupCount += 1
+    }
+  }
+  const older = b.olderList
+  const olderRows = older != null ? max(2, min(ConcourseLayout.ROW_PEEK_DESIRED_ROWS, older.entries.length + 1)) : 0
+  const draftRows = draftRowsFor(b)
+  const widths = rowLineWidths(b, groups, rows, cols, termRows)
+  const line = selectedRowLineOf(b, selectedRow(b, rows), widths[1])
+  const chipRows = !b.rowPeekOpen && line != null ? rowLine.rowLineRows(line.words, widths[0]) : 0
+  return ConcourseLayout.switchboardGeometry(cols, termRows, b.snapshot.needsYou.length, rows.length + (lineShown ? 1 : 0), groupCount, draftRows, b.rowPeekOpen ? ConcourseLayout.ROW_PEEK_DESIRED_ROWS : olderRows > 0 ? olderRows : chipRows, b.region, noticeRows(b))
+}
+
+function appStateOf(b: Board, now: int): AppStateStore.AppState {
+  let state = AppStateStore.getDefaultAppState()
+  state.zone = b.zone
+  state.user = b.user
+  state.depth = b.depth
+  state.now = now
+  state.system = b.system
+  state.motion = b.motion
+  return state
+}
+
+function splitGeoNow(): splitView.SplitGeometry | null uses files, shell, screen {
+  const cols = screen.columns()
+  const rows = screen.rows()
+  return !surfaceRoute.chatOnlyBoot() && splitView.splitActiveAt(cols, rows, compactNow(cols, rows)) ? splitView.splitGeometryAt(cols, splitView.splitViewRatio()) : null
+}
+
+function boardCols(): int uses files, shell, screen {
+  return splitGeoNow()?.boardCols ?? screen.columns()
+}
+
+function splitFrameStands(): bool uses files, shell, screen {
+  return !surfaceRoute.chatOnlyBoot() && splitView.splitViewOn() && splitView.splitAvailableAt(screen.columns(), screen.rows())
+}
+
+function glyphsOf(b: Board, now: int): LiveGlyphs.Glyphs {
+  return { level: motionGovernor.idleMotionLevel(b.motion, "glyphs", true), reducedMotion: b.motion.reducedMotionSetting, typing: false, now }
+}
+
+type MirrorSource = { face: SessionMirror.Mirror, fold: SessionMirror.Fold, receipts: sessionReceipts.SessionReceiptEntry[] }
+
+type BoardPane = { rows: string[], scroll: int, source?: MirrorSource }
+
+function mirrorRows(mut b: Board, sel: contracts.ConcourseRowV1 | null, rows: contracts.ConcourseRowV1[], paneRows: int, paneWidth: int, now: int, t: mercuryTokens.Tokens, bare: bool = false): BoardPane uses files, shell, clock, random, screen {
+  const anySessions = rows.length > 0 || b.snapshot.counts.live > 0
+  if (!anySessions) {
+    let art: string[] = []
+    if (!compactNow(screen.columns(), screen.rows()) && paneRows >= 8 && paneWidth >= 20) {
+      const accent = sessionAccentState.getSessionAccent()
+      const def = { ...critterData.critterDefForKey(accent.key), hue: accent.accent, hueDeep: accent.accentDeep }
+      const ground = oasisBg.terminalGround()
+      let look: AnimatedCritterArt.Look = { ...AnimatedCritterArt.plain(), square: true, specimen: true }
+      if (ground.state == "painted") {
+        look = { ...look, ground: ground.color }
+      }
+      art = AnimatedCritterArt.AnimatedCritterArt(def, look, b.motion, now)
+    }
+    const words = color.paint("no sessions running", t.textMuted)
+    const block = [...art, words]
+    const top = max(0, (paneRows - block.length) / 2)
+    let out: string[] = []
+    for (let i = 0; i < paneRows; i += 1) {
+      const at = i - top
+      if (at >= 0 && at < block.length) {
+        const w = wrap.width(block[at])
+        const lead = at < art.length ? (paneWidth - w + 1) / 2 : (paneWidth - w) / 2
+        out.push(repeat(" ", max(0, lead)).join("") + block[at])
+      } else {
+        out.push("")
+      }
+    }
+    return { rows: out, scroll: 0 }
+  }
+  const workspace = sel?.workspaceDir ?? ""
+  if (sel == null || sel.sessionId.startsWith("dispatch:") || workspace == "") {
+    const openNote = b.controlNotes.get("board:open")
+    let lines: string[] = []
+    if (openNote != null) {
+      lines.push(color.paint(SessionMirror.noteText(openNote), SessionMirror.noteInk(openNote, t)))
+    }
+    lines.push(color.paint(mirrorPrompt(b, sel), t.textInstruction))
+    const top = max(0, (paneRows - lines.length) / 2)
+    let out: string[] = []
+    for (let i = 0; i < paneRows; i += 1) {
+      const at = i - top
+      out.push(at >= 0 && at < lines.length ? " " + glyphs.truncateToWidth(lines[at], max(0, paneWidth - 2)) : "")
+    }
+    return { rows: out, scroll: 0 }
+  }
+  const fold = SessionMirror.readFold(sel.sessionId, workspace, b.fold)
+  b.fold = fold
+  const drawn = mirrorOf(b, sel, workspace, fold, paneRows, paneWidth, b.region == "live", b.hover == "mirror-enter", b.controlNotes.get("board:open"), b.mirrorScroll, b.mirrorScroll > 0 ? max(0, fold.history.length - b.mirrorSeen) : 0, now, t, bare)
+  b.mirrorScroll = drawn.scroll
+  return drawn
+}
+
+function mirrorOf(b: Board, sel: contracts.ConcourseRowV1, workspace: string, fold: SessionMirror.Fold, paneRows: int, paneWidth: int, focused: bool, hover: bool, note: contracts.ControlNote | null, scroll: int, newSince: int, now: int, t: mercuryTokens.Tokens, bare: bool = false): BoardPane uses files, shell, clock, random, screen {
+  const store = sessionStoragePortable.getProjectDir(workspace)
+  let receipts: sessionReceipts.SessionReceiptEntry[] = []
+  if (store != null) {
+    receipts = sessionReceipts.listedReceipts(store, sel.sessionId)
+  }
+  const peek = b.snapshot.peek
+  const peekFacts = peek != null && peek.sessionId == sel.sessionId ? peek : null
+  const modelLabel = sel.modelLabel ?? (peekFacts == null ? null : peekFacts.modelLabel)
+  const effortLabel = sel.effortLabel ?? (peekFacts == null ? null : b.snapshot.effortLabel)
+  let facts = [sel.projectLabel]
+  for (const f of [modelLabel, effortLabel]) {
+    if (f != null && f.length > 0) {
+      facts.push(f)
+    }
+  }
+  const mirror: SessionMirror.Mirror = {
+    sessionId: sel.sessionId,
+    workspaceId: workspace,
+    title: sel.title,
+    titleFacts: facts.filter(f => f.length > 0),
+    accent: sessionAccentState.getSessionAccent().accent,
+    paneRows,
+    paneWidth,
+    focused,
+    hover,
+    hintVisible: true,
+    note: SessionMirror.mirrorStatusNote(note, fold),
+    state: sel.state,
+    nowLabel: sel.nowLabel,
+    nowLive: sel.nowLive == true,
+    bare,
+    liveTailLine: null,
+    scroll,
+    newSince
+  }
+  const drawn = SessionMirror.SessionMirror(mirror, fold, receipts, appStateOf(b, now), glyphsOf(b, now), t)
+  return { ...drawn, source: { face: mirror, fold, receipts } }
+}
+
+function splitPaneRows(mut b: Board, chatCols: int, termRows: int, now: int, t: mercuryTokens.Tokens): string[] uses files, shell, clock, random, screen {
+  const row = SplitChatPane.focusedRow(b.snapshot)
+  const workspace = row?.workspaceDir ?? ""
+  let mirror: string[] = []
+  if (row != null && workspace != "") {
+    const fold = SessionMirror.readFold(row.sessionId, workspace, b.splitFold)
+    b.splitFold = fold
+    mirror = mirrorOf(b, row, workspace, fold, max(0, termRows - 1), chatCols, b.region == "chat", b.hover == "mirror-enter", null, 0, 0, now, t).rows
+  }
+  return SplitChatPane.SplitChatPane(termRows, chatCols, b.region == "chat", b.snapshot, b.hover, mirror, t)
+}
+
+function mirrorPrompt(b: Board, sel: contracts.ConcourseRowV1 | null): string {
+  if (sel == null) {
+    return `select a session to mirror its chat${itemGap.GAP}\u{2191}\u{2193}`
+  }
+  if (sel.sessionId.startsWith("dispatch:")) {
+    return match (sel.waitReason ?? "") {
+      "repo-held" => `repo held by ${sel.waitDetail ?? "a live session"} \u{2014} free the checkout to start this one`,
+      "unblocked" => `${contracts.concourseWaitCopy(sel.waitReason, sel.waitDetail)}${itemGap.GAP}m queues a message`,
+      "no-repository" | "unborn-head" => "needs git \u{2014} say yes to the offer and it starts on its own",
+      _ => `${contracts.concourseWaitCopy(sel.waitReason, sel.waitDetail)} \u{2014} it starts when one frees${itemGap.GAP}m queues a message`
+    }
+  }
+  if (sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+    return b.region == "list" || b.region == "live" ? "the project's older chats \u{2014} \u{21b5} unfolds them on the board; a pick brings one back" : "the project's older chats \u{2014} tab to the list, \u{21b5} unfolds them; a pick brings one back"
+  }
+  const door = sel.door
+  if (door != null) {
+    return door.kind == "switch-project" ? `${sel.title} \u{2014} \u{21b5} switches the board to ${sel.projectLabel}; they keep running either way` : `${sel.title} \u{2014} \u{21b5} opens the repo picker`
+  }
+  return sel.state == "parked" ? "parked \u{2014} \u{21b5} brings it back" : `select a session to mirror its chat${itemGap.GAP}\u{2191}\u{2193}`
+}
+
+function olderPeekRows(older: OlderList, rows: int, width: int, now: int, t: mercuryTokens.Tokens): string[] {
+  const span = max(1, rows - 1)
+  const win = paneWindow.paneWindow(older.entries.length, older.at, span)
+  let out: string[] = []
+  for (let i = win.start; i < win.end; i += 1) {
+    const e = older.entries[i]
+    const isAt = i == older.at
+    const text = color.paint(isAt ? "\u{25b8} " : "  ", isAt ? t.info : t.textMuted) + (isAt ? color.bold(e.title, t.textPrimary) : color.paint(e.title, t.textSecondary))
+    const age = glyphs.padStartTo(color.paint(concourseSnapshot.ageLabelOf(now, now - e.ageMs), t.textInstruction), 7)
+    const line = glyphs.padTo(glyphs.truncateToWidth(text, max(0, width - 7)), max(0, width - 7)) + age
+    out.push(InteractiveRow.InteractiveRow([line], width, InteractiveRow.row(isAt, false), `older:${i}`, t)[0])
+  }
+  let tail: string[] = []
+  if (win.above > 0) {
+    tail.push(`\u{2191} ${win.above}`)
+  }
+  if (win.below > 0) {
+    tail.push(`\u{2193} ${win.below}`)
+  }
+  if (!older.all) {
+    tail.push("a all history")
+  } else if (older.own > 0) {
+    tail.push("a this project")
+  }
+  tail.push("d prune")
+  if (older.pending > 0) {
+    tail.push(`reading ${older.pending} more`)
+  }
+  out.push(glyphs.truncateToWidth(color.paint(tail.join(itemGap.GAP), t.textInstruction), width))
+  return out
+}
+
+function peekRows(b: Board, sel: contracts.ConcourseRowV1 | null, source: MirrorSource | null, rows: int, width: int, now: int, t: mercuryTokens.Tokens): string[] uses files, shell, clock {
+  if (sel == null || rows <= 0) {
+    return []
+  }
+  const older = b.olderList
+  if (sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX) && older != null) {
+    return olderPeekRows(older, rows, width, now, t)
+  }
+  const line = selectedRowLineOf(b, sel, rowLine.rowNowCellWidth(max(16, width + 7) - 4))
+  if (!b.rowPeekOpen) {
+    if (line == null) {
+      return []
+    }
+    const ink = rowLineInk(line, t)
+    const lines = rowLine.rowLineLines(line.words, max(16, width + 1))
+    const whole = rows >= lines.length
+    let out: string[] = []
+    const shown = whole ? lines : [line.words]
+    for (let i = 0; i < shown.length; i += 1) {
+      out.push((i == 0 ? color.paint(`${line.glyph} `, ink) : "  ") + glyphs.truncateToWidth(color.paint(shown[i], ink), max(0, width - 2)))
+    }
+    return out
+  }
+  if (sel.sessionId.startsWith("dispatch:") || sel.workspaceDir == null) {
+    const door = sel.door
+    const words = sel.state == "queued" ? `${contracts.concourseWaitCopy(sel.waitReason, sel.waitDetail)} \u{2014} no live view until it starts` : sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX) ? "older chats \u{2014} \u{21b5} unfolds the list" : door != null ? (door.kind == "switch-project" ? `\u{21b5} switches the board to ${sel.projectLabel} \u{2014} its sessions show as live rows there` : "\u{21b5} opens the repo picker") : sel.state == "parked" ? "parked \u{2014} \u{21b5} brings it back" : "no live view for this row yet"
+    return [glyphs.truncateToWidth(color.paint(words, t.textMuted), width)]
+  }
+  if (source == null) {
+    return []
+  }
+  let out: string[] = []
+  if (line != null && rows > 2) {
+    out.push(glyphs.truncateToWidth(color.paint(`${line.glyph} ${line.words}`, rowLineInk(line, t)), width))
+  }
+  const ask = b.snapshot.needsYou.find(o => o.sessionId == sel.sessionId)
+  if (ask != null) {
+    out.push(glyphs.truncateToWidth(color.paint(`${liveTiles.ASK_TILE_WAIT_WORDS}${itemGap.GAP}${liveTiles.askTileCopy(sel.title, ask.question)}`, t.warning), width))
+  }
+  if (out.length >= rows) {
+    return out
+  }
+  const live = sel.state == "working" || sel.state == "needs-you" || sel.state == "starting"
+  const tile = liveTiles.useLiveTile(sel.sessionId, sel.workspaceDir, live, now)
+  const face: SessionMirror.Mirror = {
+    ...source.face, bare: true, focused: false, hover: false, paneRows: rows - out.length, paneWidth: width,
+    scroll: 0, newSince: 0, liveTailLine: tile.kind == "streaming" ? tile.line : null
+  }
+  const drawn = SessionMirror.SessionMirror(face, source.fold, source.receipts, appStateOf(b, now), glyphsOf(b, now), t)
+  return out.concat(drawn.rows)
+}
+
+function liveComposerRows(b: Board, sel: contracts.ConcourseRowV1 | null, geo: ConcourseLayout.Geometry, termRows: int, now: int, t: mercuryTokens.Tokens, theme: themeTheme.Theme): string[] {
+  if (geo.liveComposerRows <= 0) {
+    return []
+  }
+  const width = geo.constrained ? geo.interior : ConcourseLayout.liveWidthOf(geo) - 4
+  const gate = liveComposerGate(b, sel)
+  const ctx = b.composeContext
+  let contextLine: ConcourseStrips.ContextLine | null = null
+  if (ctx.kind == "answer") {
+    contextLine = { tone: "warning", text: `answer${itemGap.GAP}${ctx.title}${itemGap.GAP}\u{21b5} delivers & resumes${itemGap.GAP}esc cancels` }
+  } else if (ctx.kind == "rename") {
+    contextLine = { tone: "info", text: `rename${itemGap.GAP}${ctx.title}${itemGap.GAP}type the new title${itemGap.GAP}\u{21b5} saves${itemGap.GAP}esc cancels` }
+  } else if (b.broadcastArmed) {
+    contextLine = { tone: "warning", text: `broadcast${itemGap.GAP}sends to ${b.markedIds.length} sessions${itemGap.GAP}\u{21b5} again sends${itemGap.GAP}esc cancels` }
+  }
+  const broadcast = b.markedIds.length >= 2
+  let note = b.liveNote ?? b.note
+  let restHint = ""
+  if (broadcast) {
+    restHint = `message ${b.markedIds.length} sessions${itemGap.GAP}\u{21b5}\u{21b5} sends to all marked`
+  } else if (gate == "") {
+    restHint = `message ${sel == null ? "" : sel.title}`
+  } else if (note == null) {
+    note = { tone: "muted", text: gate }
+  }
+  const keysHint = b.liveDraft.text.length == 0 ? `\u{21b5}\u{21b5} enter session${itemGap.GAP}tab panes` : ConcourseStrips.composerSendKeysHint(contracts.sessionDraftQueues(sel), b.newlineShift)
+  const composer: ConcourseStrips.Composer = {
+    width: geo.constrained ? geo.interior : width,
+    bandRows: geo.constrained ? geo.liveComposerRows : max(1, geo.liveComposerRows - 3),
+    focused: b.region == "live",
+    draft: b.liveDraft,
+    pending: false,
+    note,
+    restHint,
+    contextLine,
+    composerNote: b.controlNotes.get("strip:composer"),
+    keysHint,
+    minimal: geo.constrained,
+    foot: true,
+    termRows,
+    caretOn: ((now / 530) % 2) == 0
+  }
+  return ConcourseStrips.ConcourseComposer(composer, b.system, t, theme)
+}
+
+function doorContext(b: Board): string {
+  return `${b.boardSel ?? ""}\n${b.region}`
+}
+
+function compactNow(cols: int, termRows: int): bool {
+  return useLayoutTier.layoutChromeLive(useLayoutTier.latched(useLayoutTier.start(), cols, termRows)).isCompact
+}
+
+function paintCompact(mut b: Board, rows: contracts.ConcourseRowV1[], cols: int, termRows: int, now: int, t: mercuryTokens.Tokens, theme: themeTheme.Theme): string[] uses files, shell, clock, random, screen {
+  if (b.region != "list" && b.region != "live") {
+    b.region = "list"
+  }
+  const geo = compactBoard.compactConcourseGeometry(cols, termRows, rows.length, !b.reduced, b.reduced ? 0 : max(1, draftRowsFor(b)))
+  const sel = selectedRow(b, rows)
+  const drawn = catch mirrorRows(b, sel, rows, max(0, geo.mirrorRows), max(0, geo.live.inner - 2), now, t, true)
+  const gate = liveComposerGate(b, sel)
+  const door = sel != null && sel.door != null
+  let note: CompactConcourse.FootNote | null = null
+  const composerNote = b.controlNotes.get("strip:composer") ?? b.controlNotes.get("board:open") ?? b.controlNotes.get(`board:row-control:${b.boardSel ?? "none"}`)
+  if (composerNote != null) {
+    note = { tone: composerNote.state == "applied" ? "success" : composerNote.state == "pending" ? "info" : composerNote.state == "held" ? "warning" : "failure", text: ConcourseStrips.noteLabel(composerNote) }
+  } else if (b.liveNote != null || b.note != null) {
+    const n = b.liveNote ?? b.note
+    note = n == null ? null : { tone: n.tone, text: n.text }
+  } else if (!door && gate != "" && b.markedIds.length < 2) {
+    note = { tone: "muted", text: gate }
+  }
+  const composer: ConcourseStrips.Composer = { width: max(0, geo.live.inner - 2), bandRows: geo.composerBand, focused: b.region == "live", draft: b.liveDraft, pending: false, note: null, restHint: door ? compactBoard.COMPACT_DOOR_REST_HINT : gate == "" && sel != null ? `message ${sel.title}` : "", contextLine: null, composerNote: null, keysHint: "", minimal: false, foot: false, termRows, caretOn: ((now / 530) % 2) == 0 }
+  const doorShown = b.doorNoteAt > 0 && now - b.doorNoteAt < compactBoard.COMPACT_DOOR_NOTE_MS && b.doorCtx == doorContext(b)
+  const view: CompactConcourse.Compact = { cols, rows: termRows, region: b.region, sessionRows: rows, selectedId: b.boardSel, filtering: b.filtering, filter: b.filter, reduced: b.reduced, liveDraftHeld: b.liveDraft.text.trim().length > 0, verbsFire: b.region != "live" || b.liveDraft.text.length == 0, note, composerNote: doorShown ? compactBoard.COMPACT_DOOR_NOTE : null, newSession: !b.reduced, hover: b.hover, glyphs: glyphsOf(b, now), geo, mirror: drawn.ok ? drawn.value.rows : [], composer: geo.composerRows > 0 ? ConcourseStrips.ConcourseComposer(composer, b.system, t, theme) : [] }
+  return CompactConcourse.CompactConcourse(view, t)
+}
+
+function showImage(image: string) uses screen {
+  if (image != "") {
+    screen.write(image)
+  }
+}
+
+function paint(mut b: Board, now: int) uses files, shell, screen, clock, random {
+  liveTiles.beginFrame()
+  const termRows = screen.rows()
+  if (screen.columns() < 1 || termRows < 1) {
+    return
+  }
+  const collapse = splitView.collapseSplitForFrame(screen.columns(), termRows)
+  if (collapse.collapsed) {
+    b.note = { tone: "warning", text: collapse.line }
+  }
+  showImage(boardImage(b, now))
+}
+
+function boardImage(mut b: Board, now: int): string uses files, shell, screen, clock, random {
+  const termRows = screen.rows()
+  if (screen.columns() < 1 || termRows < 1) {
+    return ""
+  }
+  if (splitGeoNow() == null && b.region == "chat") {
+    b.region = "live"
+  }
+  const cols = boardCols()
+  const t = useMercuryTokens.tokens()
+  const theme = useMercuryTokens.theme()
+  const groups = boardGroups(b)
+  const rows = sessionRowsOf(groups)
+  settleSelection(b, rows)
+  if (compactNow(screen.columns(), termRows)) {
+    let lines = paintCompact(b, rows, cols, termRows, now, t, theme)
+    while (lines.length < termRows) {
+      lines.push("")
+    }
+    return assemble(b, lines.slice(0, termRows), cols, termRows, now)
+  }
+  const geo = geometryOf(b, groups, rows, cols, termRows)
+  if (b.olderList != null && geo.peekRows < 2) {
+    b.olderList = null
+    b.note = { tone: "muted", text: "older chats folded \u{2014} no room at this height" }
+  }
+  const sel = selectedRow(b, rows)
+  const mirrorWidth = geo.constrained ? geo.interior : ConcourseLayout.liveWidthOf(geo) - 4
+  const mirrorHeight = geo.constrained ? ConcourseLayout.bandRows(geo.mirrorBand) : ConcourseLayout.mirrorInnerOf(geo)
+  const drawn = catch mirrorRows(b, sel, rows, mirrorHeight, mirrorWidth, now, t)
+  const mirror = drawn.ok ? drawn.value.rows : [color.paint("Could not read receipts \u{2014} check permissions.", t.failureText)]
+  const view: ConcourseLayout.View = {
+    snapshot: b.snapshot,
+    groups,
+    sessionRows: rows,
+    region: b.region,
+    boardSel: b.boardSel,
+    railIndex: railIndex(b),
+    filtering: b.filtering,
+    filter: b.filter,
+    liveDraftEmpty: b.liveDraft.text.length == 0,
+    newSession: !b.reduced,
+    rowPeekOpen: b.rowPeekOpen,
+    olderRows: b.olderList == null ? 0 : geo.peekRows,
+    armed: b.armed != null,
+    chordStaged: closeStaged(b, b.boardSel, now),
+    markedIds: b.markedIds,
+    newSessionNote: b.controlNotes.get("board:new-session"),
+    degraded: b.failing,
+    seatCeiling: b.seatCeiling,
+    chat: b.chatPresent,
+    splitOn: splitGeoNow() != null,
+    system: b.system,
+    boardScroll: b.boardScroll,
+    groundPickerOpen: b.groundPickerOpen,
+    newlineShift: b.newlineShift,
+    hover: b.hover,
+    glyphs: glyphsOf(b, now),
+    geo,
+    mirror,
+    composer: liveComposerRows(b, sel, geo, termRows, now, t, theme),
+    peek: peekRows(b, sel, drawn.ok ? drawn.value.source : null, geo.peekRows, max(16, ConcourseLayout.rightWidthOf(geo) - 7), now, t),
+    third: reducedNotice(b, geo, t)
+  }
+  return assemble(b, ConcourseLayout.ConcourseLayout(view, cols, termRows, now, t), cols, termRows, now)
+}
+
+type Modals = { lines: string[], raised: PopupGutter.PopupGeometry | null }
+
+function raise(under: Modals, popup: string[], placed: PopupGutter.PopupGeometry, owns: bool): Modals {
+  return { lines: PopupGutter.PopupGutter(under.lines, popup, placed), raised: owns ? PopupGutter.shown(popup, placed) : under.raised }
+}
+
+function centred(popup: string[], width: int, top: int | null, cols: int, termRows: int): PopupGutter.PopupGeometry {
+  return PopupGutter.popupGeometry({ left: 0, top: 0, columns: cols, rows: termRows }, width, popup.length, top, true)
+}
+
+function defaultPickerHost(geo: ConcourseLayout.Geometry, cols: int): PopupGutter.PopupBounds {
+  const top = max(0, geo.mainBand.from - 1)
+  return { left: 0, top, columns: cols, rows: max(0, min(geo.mainRows + 1, max(0, geo.helpTop - 1) - top)) }
+}
+
+function defaultPickerSlot(b: Board, cols: int, termRows: int): MercuryModelPicker.Slot uses files, shell, screen, clock {
+  const rows = sessionRowsOf(boardGroups(b))
+  const host = defaultPickerHost(geometryOf(b, boardGroups(b), rows, cols, termRows), cols)
+  const width = geometry.panelWidth(cols, modelPickerGroups.MODEL_PICKER_PANEL_CAP, modelPickerGroups.MODEL_PICKER_PANEL_RESERVE, modelPickerGroups.MODEL_PICKER_PANEL_MIN)
+  return { rows: max(0, host.rows - 2), columns: cols, width: PopupGutter.popupWidth(width, cols) }
+}
+
+function settleDefaultPick(mut b: Board, picker: DefaultPicker.DefaultPick, now: int) uses files, shell, clock, random, screen, secrets {
+  if (!picker.done) {
+    b.defaultPick = picker
+    return
+  }
+  b.defaultPick = null
+  if (picker.signInAsked) {
+    signInPicker.armSignInPickerReturn({ kind: "default" })
+    b.landing = { kind: "logins", record: "", dir: picker.signIn ?? "" }
+    return
+  }
+  rebuild(b, now)
+}
+
+function settleSessionPick(mut b: Board, s: SessionPicker.SessionPick, target: RowPickModal.RowPick, now: int) uses files, shell, network, clock, random, screen, secrets {
+  let held = s
+  if (held.effort != "") {
+    noteControl(b, `board:row-control:${target.sessionId}`, rowControls.setSessionEffort(target.sessionId, held.effort, b.zone))
+    held.effort = ""
+  }
+  if (!held.pick.done) {
+    b.sessionPick = held
+    return
+  }
+  b.sessionPick = null
+  b.rowPick = null
+  if (held.pick.signInAsked) {
+    signInPicker.armSignInPickerReturn({ kind: "session", sessionId: target.sessionId, title: target.title })
+    b.landing = { kind: "logins", record: "", dir: held.pick.signIn ?? "" }
+    return
+  }
+  if (held.chosen != "") {
+    noteControl(b, `board:row-control:${target.sessionId}`, { state: "pending", reason: `switching to ${held.chosenName}\u{2026}` })
+    noteControl(b, `board:row-control:${target.sessionId}`, rowControls.setSessionModel(target.sessionId, held.chosen, held.chosenName, b.zone))
+  }
+  rebuild(b, now)
+}
+
+function openSessionPick(mut b: Board, sel: contracts.ConcourseRowV1) uses files, shell, clock, random, screen, secrets {
+  const peek = b.snapshot.peek
+  b.rowPick = { kind: "model", sessionId: sel.sessionId, title: sel.title, at: 0 }
+  b.sessionPick = SessionPicker.open(sel.modelId ?? null, sel.effortLabel ?? (peek != null && peek.sessionId == sel.sessionId ? b.snapshot.effortLabel : null), defaultPickerSlot(b, boardCols(), screen.rows()))
+}
+
+function withModals(b: Board, drawn: string[], cols: int, termRows: int): Modals uses files, shell, screen, clock {
+  const t = useMercuryTokens.tokens()
+  const owner = modalOwner(b)
+  PopupGutter.within(cols, termRows)
+  if (owner == "") {
+    PopupGutter.rest()
+  }
+  let out: Modals = { lines: drawn, raised: null }
+  if (b.helpOpen) {
+    const rows = sessionRowsOf(boardGroups(b))
+    const atlas = modals.ConcourseKeyAtlas(cols, termRows, focusedConnector.hasFocusedSession(), false, b.reduced, controlManifest.boardSelectionClassOf(selectedRow(b, rows)), b.system, t)
+    out = raise(out, atlas.lines, centred(atlas.lines, atlas.width, (termRows - atlas.height) / 2, cols, termRows), owner == "help")
+  }
+  if (b.capacityAsk) {
+    const ask = modals.CapacityAskModal(cols, b.hover, t)
+    out = raise(out, ask, centred(ask, min(64, max(44, cols - 8)), termRows / 2 - 5, cols, termRows), owner == "capacity-ask")
+  }
+  if (b.groundPickerOpen) {
+    const ground = GroundPicker.GroundPicker(b.groundRows, b.groundSel, filesCwd.getCwd(""), PopupGutter.popupWidth(GroundPicker.WIDTH, cols), max(0, termRows - 2), b.hover, t)
+    out = raise(out, ground, centred(ground, GroundPicker.WIDTH, termRows / 2 - 9, cols, termRows), owner == "ground-picker")
+  }
+  if (b.trustAsk != "") {
+    const ask = modals.TrustAskModal(cols, b.trustAsk, b.hover, t)
+    out = raise(out, ask, centred(ask, min(70, max(44, cols - 8)), termRows / 2 - 5, cols, termRows), owner == "trust-ask")
+  }
+  const offer = GitOfferCard.deriveGitOffer(b.snapshot)
+  if (offer != null && owner == "git-offer" && !compactNow(screen.columns(), termRows)) {
+    const rows = sessionRowsOf(boardGroups(b))
+    const geo = geometryOf(b, boardGroups(b), rows, cols, termRows)
+    const card = GitOfferCard.GitOfferCard(offer, b.gitPrompt, geo.interior, t)
+    const host: PopupGutter.PopupBounds = { left: 0, top: 0, columns: cols, rows: geo.mainBand.to + 1 }
+    out = raise(out, card, PopupGutter.popupGeometry(host, geo.interior, card.length, geo.mainBand.to - GitOfferCard.gitOfferCardRows(offer.folder, geo.interior, offer.folderHeld), true), true)
+  }
+  const picker = b.defaultPick
+  if (picker != null && !compactNow(screen.columns(), termRows)) {
+    const rows = sessionRowsOf(boardGroups(b))
+    const geo = geometryOf(b, boardGroups(b), rows, cols, termRows)
+    const host = defaultPickerHost(geo, cols)
+    const width = geometry.panelWidth(cols, modelPickerGroups.MODEL_PICKER_PANEL_CAP, modelPickerGroups.MODEL_PICKER_PANEL_RESERVE, modelPickerGroups.MODEL_PICKER_PANEL_MIN)
+    const drawn = DefaultPicker.drawn({ ...picker, slot: { rows: max(0, host.rows - 2), columns: cols, width: PopupGutter.popupWidth(width, cols) } }, t)
+    out = raise(out, drawn.rows, PopupGutter.popupGeometry(host, width, drawn.rows.length, geo.mainBand.from, true), owner == "model-default")
+  }
+  const sessionPick = b.sessionPick
+  if (sessionPick != null && !compactNow(screen.columns(), termRows)) {
+    const rows = sessionRowsOf(boardGroups(b))
+    const geo = geometryOf(b, boardGroups(b), rows, cols, termRows)
+    const host = defaultPickerHost(geo, cols)
+    const width = geometry.panelWidth(cols, modelPickerGroups.MODEL_PICKER_PANEL_CAP, modelPickerGroups.MODEL_PICKER_PANEL_RESERVE, modelPickerGroups.MODEL_PICKER_PANEL_MIN)
+    const drawn = DefaultPicker.drawn({ ...sessionPick.pick, slot: { rows: max(0, host.rows - 2), columns: cols, width: PopupGutter.popupWidth(width, cols) } }, t)
+    out = raise(out, drawn.rows, PopupGutter.popupGeometry(host, width, drawn.rows.length, geo.mainBand.from, true), owner == "row-pick")
+  }
+  const pick = b.rowPick
+  if (pick != null && pick.kind == "effort") {
+    const drawn = RowPickModal.RowPickModal(pick, cols, termRows, b.hover, t)
+    out = raise(out, drawn, centred(drawn, RowPickModal.width(cols), null, cols, termRows), owner == "row-pick")
+  }
+  const pruning = b.prune
+  if (pruning != null) {
+    const card = PruneCard.PruneCard(pruning, cols, clock.now(), b.motion.reducedMotionSetting, t)
+    out = raise(out, card, centred(card, PruneCard.WIDTH, null, cols, termRows), owner == "prune")
+  }
+  return out
+}
+
+function assemble(mut b: Board, drawn: string[], cols: int, termRows: int, now: int): string uses screen, files, shell, clock, random {
+  const modal = withModals(b, drawn, cols, termRows)
+  b.raised = modal.raised
+  let lines = modal.lines
+  const split = splitGeoNow()
+  let width = cols
+  if (split != null && !compactNow(screen.columns(), termRows)) {
+    const t = useMercuryTokens.tokens()
+    const pane = splitPaneRows(b, split.chatCols, termRows, now, t)
+    const divider = color.paint("\u{2502}", b.region == "chat" ? t.info : t.borderSubtle)
+    let joined: string[] = []
+    for (let i = 0; i < termRows; i += 1) {
+      joined.push(compositor.fit(i < lines.length ? lines[i] : "", split.boardCols) + divider + (i < pane.length ? pane[i] : ""))
+    }
+    lines = joined
+    width = screen.columns()
+  }
+  if (b.exitUntil > now && termRows > 0) {
+    lines[termRows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
+  }
+  const read = click.read(lines)
+  b.zones = read.zones
+  b.plain = read.rows
+  return boardBytes(b, width, termRows, shell.env("TERM_PROGRAM") == "Apple_Terminal")
+}
+
+function boardBytes(mut b: Board, width: int, height: int, eraseOnShrink: bool): string {
+  const source = click.lit(b.plain, b.zones, b.hover, celltint.ground(useMercuryTokens.tokens().surface2))
+  const frame = compositor.frame(source, width, height, -1, 0, b.ground, b.depth, b.previous)
+  const before = b.previous?.frame ?? compositor.start()
+  const shrunk = eraseOnShrink && before.width != 0 && (frame.width < before.width || frame.height < before.height)
+  const changed = (shrunk ? "\x1b[2J" : "") + compositor.draw(before, frame)
+  b.previous = { source, frame, ground: b.ground, depth: b.depth, joiner: wrap.joinerCells() }
+  return changed
+}
+
+function selectSession(mut b: Board, sessionId: string) {
+  if (sessionId == b.boardSel) {
+    return
+  }
+  b.boardSel = sessionId
+  b.boardScroll = null
+  b.mirrorScroll = 0
+  b.fold = null
+  if (sessionId != ConcourseLayout.NEW_SESSION_ROW_ID) {
+    b.peek = sessionId
+    b.builtAt = 0
+  }
+}
+
+function moveBoardSelection(mut b: Board, rows: contracts.ConcourseRowV1[], dir: int) uses screen {
+  if (rows.length == 0) {
+    return
+  }
+  const lineShown = newSessionLineNow(b, rows)
+  if (lineShown && b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID) {
+    if (dir == 1) {
+      selectSession(b, rows[0].sessionId)
+    }
+    return
+  }
+  let at = 0
+  for (let i = 0; i < rows.length; i += 1) {
+    if (rows[i].sessionId == b.boardSel) {
+      at = i
+    }
+  }
+  if (lineShown && at == 0 && dir == -1) {
+    selectSession(b, ConcourseLayout.NEW_SESSION_ROW_ID)
+    return
+  }
+  const next = min(rows.length - 1, max(0, at + dir))
+  if (rows[next].sessionId != b.boardSel) {
+    selectSession(b, rows[next].sessionId)
+  }
+}
+
+function noteControl(mut b: Board, control: string, note: contracts.ControlNote) uses clock {
+  b.controlNotes.set(control, note)
+  b.controlNotesAt.set(control, clock.now())
+}
+
+function settleControlNotes(mut b: Board, now: int) {
+  let gone: string[] = []
+  for (const [control, note] of b.controlNotes) {
+    const at = b.controlNotesAt.get(control) ?? now
+    const lasts = note.state == "refused" || note.state == "failed" ? contracts.CONTROL_NOTE_REFUSED_MS : contracts.CONTROL_NOTE_SETTLED_MS
+    if (note.state != "pending" && now - at >= lasts) {
+      gone.push(control)
+    }
+  }
+  for (const control of gone) {
+    b.controlNotes.delete(control)
+    b.controlNotesAt.delete(control)
+  }
+}
+
+function newSession(mut b: Board, now: int) uses files, shell, network, clock, random, screen, secrets {
+  if (b.reduced) return
+  if (!focusedConnector.hasFocusedSession()) {
+    b.landing = { kind: "new", record: "", dir: "" }
+    return
+  }
+  if (focusedConnector.landingInFlight()) {
+    return
+  }
+  noteControl(b, "board:new-session", { state: "pending", reason: "starting a session\u{2026}" })
+  paint(b, now)
+  if (b.chatPresent && !splitFrameStands()) {
+    b.landing = { kind: "new", record: "", dir: "" }
+    return
+  }
+  launchControls.newSession(filesCwd.getCwd(""))
+}
+
+function birthLanded(mut b: Board, launched: launchControls.Launched, split: bool, now: int) uses files, shell, network, clock, random, screen, secrets {
+  noteControl(b, "board:new-session", launched.note)
+  if (launched.record != "") {
+    openRecord(b, launched.record, "")
+  } else if (split && launched.note.state == "applied") {
+    rebuild(b, now)
+  }
+}
+
+function seatWaitLanded(mut b: Board, now: int) uses files, shell, network, clock, random, screen, secrets {
+  const born = bornSession.seatWaitLanded()
+  if (born != null) {
+    const split = splitFrameStands()
+    birthLanded(b, launchControls.landed(born, split), split, now)
+  }
+}
+
+function openRecord(mut b: Board, record: string, dir: string) {
+  b.landing = { kind: "open", record, dir }
+}
+
+function unfoldOlderList(mut b: Board, row: contracts.ConcourseRowV1, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, screen, clock, random {
+  const projectDir = row.sessionId.slice(concourseSnapshot.OLDER_CHATS_ROW_PREFIX.length)
+  let excluded: string[] = []
+  for (const g of b.snapshot.groups) {
+    for (const r of g.rows) {
+      if (r.door == null && !r.sessionId.startsWith("dispatch:") && !r.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+        excluded.push(r.sessionId)
+      }
+    }
+  }
+  const census = olderChats.olderChatsCensus(projectDir, excluded, now, "", olderChats.EVERY_ENTRY, null)
+  const readError = census.readError
+  if (readError != null) {
+    b.note = { tone: "warning", text: `Older chats could not be read (${readError}) \u{2014} check transcript folder permissions.` }
+    return
+  }
+  const wouldAsk = max(2, min(ConcourseLayout.ROW_PEEK_DESIRED_ROWS, census.entries.length + 1))
+  let groupCount = 0
+  for (const g of boardGroups(b)) {
+    if (g.rows.length > 0) {
+      groupCount += 1
+    }
+  }
+  const wouldGrant = ConcourseLayout.switchboardGeometry(boardCols(), screen.rows(), b.snapshot.needsYou.length, rows.length + (newSessionLineNow(b, rows) ? 1 : 0), groupCount, draftRowsFor(b), wouldAsk, b.region, noticeRows(b)).peekRows
+  if (wouldGrant < 2) {
+    b.note = { tone: "muted", text: `no room to unfold the older chats \u{2014} this height gives the list ${wouldGrant} row${wouldGrant == 1 ? "" : "s"}, it needs 2` }
+    return
+  }
+  b.rowPeekOpen = false
+  if (census.entries.length == 0) {
+    olderHistory.read(focusedConnector.conversationIdHere(), projectDir)
+    b.olderList = { entries: [], at: 0, all: true, pending: 1, own: 0 }
+    return
+  }
+  b.olderList = { entries: census.entries, at: 0, all: false, pending: 0, own: census.entries.length }
+}
+
+function historyEntries(rows: sessionPickerModel.SessionPickerFlatRow[], now: int): olderChats.OlderChatFact[] {
+  let entries: olderChats.OlderChatFact[] = []
+  for (const each of rows) {
+    const log = each.row.log
+    const sessionId = sessionListings.sessionIdOfListing(log) ?? ""
+    if (sessionId == "") {
+      continue
+    }
+    const cleared = each.row.cleared == true ? `${itemGap.GAP}cleared` : ""
+    entries.push({ sessionId, transcriptPath: log.fullPath, ageMs: max(0, now - (log.lastUsedAt ?? log.modified)), title: `${each.row.project}${itemGap.GAP}${each.row.label}${cleared}` })
+  }
+  return entries
+}
+
+function flipOlderScope(mut b: Board, open: OlderList, row: contracts.ConcourseRowV1, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, screen, clock, random {
+  if (open.all) {
+    if (open.own > 0) {
+      olderHistory.stop()
+      b.olderList = null
+      unfoldOlderList(b, row, rows, now)
+    }
+    return
+  }
+  olderHistory.read(focusedConnector.conversationIdHere(), row.sessionId.slice(concourseSnapshot.OLDER_CHATS_ROW_PREFIX.length))
+  b.olderList = { entries: [], at: 0, all: true, pending: 1, own: open.own }
+}
+
+function historyLanded(mut b: Board, now: int) {
+  const open = b.olderList
+  if (open == null || !open.all) {
+    if (olderHistory.busy()) {
+      olderHistory.stop()
+    }
+    return
+  }
+  const read = olderHistory.take()
+  if (read == null) {
+    return
+  }
+  const entries = historyEntries(read.rows, now)
+  const held = open.at < open.entries.length ? entries.findIndex(e => e.sessionId == open.entries[open.at].sessionId) : -1
+  b.olderList = { ...open, entries, at: held >= 0 ? held : min(open.at, max(0, entries.length - 1)), pending: read.pending }
+  const notice = read.notice
+  if (notice != null && read.pending == 0) {
+    b.note = { tone: "warning", text: notice }
+  }
+}
+
+function openPrune(mut b: Board, open: OlderList, now: int) uses files, shell, clock, random {
+  if (open.pending > 0) {
+    b.note = { tone: "muted", text: `reading ${open.pending} more` }
+    return
+  }
+  let listed: transcriptPruneDoor.DeletedRow[] = []
+  for (const e of open.entries) {
+    const st = files.stat(e.transcriptPath) catch {
+      continue
+    }
+    listed.push({ sessionId: e.sessionId, fullPath: e.transcriptPath, fileSize: st.size, modified: st.modified / 1000000 })
+  }
+  const label = open.all ? "the full history (every project, cleared included)" : "this project's listed chats"
+  b.prune = { stage: "card", offer: transcriptPruneDoor.buildPruneOffer(listed, label, retentionSweep.retentionWindowDays(), focusedConnector.conversationIdHere(), queries.boardHomedSessionIds(), now), yes: false }
+}
+
+function pruneKeys(mut b: Board, stage: PruneCard.Stage, key: keys.Key, now: int) uses files, shell, clock, random, screen, secrets {
+  const next = PruneCard.pressed(stage, key)
+  b.prune = next.stage
+  const going = next.stage
+  if (!next.commit || going == null || going.stage != "deleting") {
+    return
+  }
+  paint(b, now)
+  const receipt = transcriptPruneDoor.operatorPruneTranscripts(going.offer)
+  b.prune = { stage: "receipt", receipt }
+  const open = b.olderList
+  if (open != null) {
+    const entries = open.entries.filter(e => !receipt.deletedSessionIds.includes(e.sessionId))
+    b.olderList = { ...open, entries, at: min(open.at, max(0, entries.length - 1)) }
+  }
+  rebuild(b, clock.now())
+}
+
+function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId: string, pointer: bool, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const row = rows.find(r => r.sessionId == sessionId)
+  if (sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+    const open = b.olderList
+    if (open == null) {
+      if (row != null) {
+        unfoldOlderList(b, row, rows, now)
+      }
+      return
+    }
+    if (open.entries.length == 0) {
+      b.olderList = null
+      return
+    }
+    const pick = open.entries[max(0, min(open.entries.length - 1, open.at))]
+    b.olderList = null
+    openRecord(b, pick.transcriptPath, open.all ? "" : sessionId.slice(concourseSnapshot.OLDER_CHATS_ROW_PREFIX.length))
+    return
+  }
+  if (sessionId.startsWith("dispatch:")) {
+    const line = row == null || row.waitReason == null || row.waitReason == "seat" ? `queued${itemGap.GAP}${b.snapshot.counts.live}/${b.seatCeiling} busy` : `queued \u{2014} ${contracts.concourseWaitCopy(row.waitReason, row.waitDetail)}`
+    b.note = { tone: "muted", text: `${line}${itemGap.GAP}m queues a message` }
+    return
+  }
+  const door = row?.door
+  if (door != null) {
+    if (door.kind == "switch-project") {
+      pickGround(b, door.dir, now)
+    } else {
+      openGroundPicker(b, now)
+    }
+    return
+  }
+  const parked = row != null && row.state == "parked"
+  if (!b.reduced && !parked && !pointer && b.armed != sessionId) {
+    b.armed = sessionId
+    return
+  }
+  b.armed = null
+  if (row != null && parked) {
+    const record = row.transcriptPath
+    if (record != null) {
+      Chat.showOpening(record)
+      openRecord(b, record, row.workspaceDir ?? "")
+      return
+    }
+  }
+  noteControl(b, "board:open", { state: "pending", reason: "opening\u{2026}" })
+  const held = row?.transcriptPath ?? ""
+  if (held != "") {
+    Chat.showOpening(held)
+  }
+  const hop = hopIntoSession.hopIntoBoardSession(sessionId)
+  if (!hop.ok) {
+    noteControl(b, "board:open", { state: "refused", reason: hop.reason })
+    return
+  }
+  if (splitFrameStands()) {
+    noteControl(b, "board:open", { state: "applied", reason: "in the chat pane" })
+    rebuild(b, now)
+    return
+  }
+  noteControl(b, "board:open", { state: "applied" })
+  openRecord(b, row?.transcriptPath ?? daemonConnector.recordPathOf(sessionId), row?.workspaceDir ?? "")
+}
+
+function notBuilt(mut b: Board, what: string, waits: string) {
+  b.note = { tone: "muted", text: `${what} is not built yet \u{2014} waits for ${waits}` }
+}
+
+function compactSteerOrEnter(mut b: Board, rows: contracts.ConcourseRowV1[], sel: contracts.ConcourseRowV1, now: int) uses files, shell, screen, network, clock, random, secrets {
+  enterSession(b, rows, sel.sessionId, false, now)
+}
+
+function escape(mut b: Board) {
+  if (b.composeContext.kind != "chat") {
+    b.composeContext = { kind: "chat", obligationId: "", sessionId: "", title: "" }
+    return
+  }
+  if (b.olderList != null) {
+    b.olderList = null
+    return
+  }
+  if (b.armed != null) {
+    b.armed = null
+    return
+  }
+  if (b.rowPeekOpen) {
+    b.rowPeekOpen = false
+    return
+  }
+  if (b.filter.text != "") {
+    b.filter = { text: "", caret: 0 }
+    return
+  }
+  if (b.markedIds.length > 0) {
+    b.markedIds = []
+    return
+  }
+  b.landing = { kind: b.chatPresent ? "chat" : "face", record: "", dir: "" }
+}
+
+function regionsInOrder(b: Board): string[] uses files, shell, screen {
+  let ring = b.reduced || compactNow(screen.columns(), screen.rows()) ? ["list", "live"] : ["live", "list"]
+  if (b.snapshot.needsYou.length > 0) {
+    ring.push("rail")
+  }
+  if (splitGeoNow() != null) {
+    ring.push("chat")
+  }
+  return ring
+}
+
+function chatKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[], now: int): bool uses files, shell, screen, network, clock, random, secrets {
+  if (b.region != "chat") {
+    return false
+  }
+  if (key.name == "enter") {
+    if (focusedConnector.hasFocusedSession()) {
+      b.landing = { kind: "chat", record: "", dir: "" }
+    } else if (!focusedConnector.landingInFlight()) {
+      newSession(b, now)
+    }
+  } else if (plainText(key, "s")) {
+    splitView.toggleSplitView(screen.columns(), screen.rows())
+  } else if (plainText(key, "[") || plainText(key, "]")) {
+    splitView.nudgeSplitRatio(key.text == "[" ? -1 : 1)
+  } else if (key.name == "up" || key.name == "down") {
+    moveBoardSelection(b, rows, key.name == "down" ? 1 : -1)
+  } else if (plainText(key, "?")) {
+    b.helpOpen = true
+  }
+  return true
+}
+
+function filterKeys(mut b: Board, key: keys.Key): bool uses files, shell, screen {
+  if (key.name == "tab" && !b.filtering) {
+    const ring = regionsInOrder(b)
+    const at = max(0, ring.indexOf(b.region))
+    const dir = key.shift ? ring.length - 1 : 1
+    b.region = ring[(at + dir) % ring.length]
+    return true
+  }
+  if (!b.filtering) {
+    return false
+  }
+  if (key.name == "escape") {
+    b.filtering = false
+    b.filter = { text: "", caret: 0 }
+  } else if (key.name == "enter" || key.name == "tab") {
+    b.filtering = false
+  } else if (key.name == "backspace") {
+    b.filter = lineDraft.backspaceAt(b.filter)
+  } else if (key.name == "delete") {
+    b.filter = lineDraft.deleteAt(b.filter)
+  } else if (lineDraft.editorMotion(b.filter, key.name) != null) {
+    b.filter = lineDraft.editorMotion(b.filter, key.name) ?? b.filter
+  } else if ((key.name == "text" || key.name == "paste") && !key.ctrl && !key.alt) {
+    b.filter = lineDraft.insertAt(b.filter, lineDraft.singleLine(key.text))
+  }
+  return true
+}
+
+function plainText(key: keys.Key, text: string): bool {
+  return key.name == "text" && key.text == text && !key.ctrl && !key.alt
+}
+
+function rowControlRefusal(b: Board, sel: contracts.ConcourseRowV1 | null): string {
+  return match (controlManifest.boardSelectionClassOf(sel)) {
+    "parked" => `parked${itemGap.GAP}\u{21b5} brings it back`,
+    "queued" => `queued${itemGap.GAP}m queues a message${itemGap.GAP}${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", b.system)} withdraws`,
+    "attached" => "with you \u{2014} its own chat carries the controls",
+    "stopped" => `stopped \u{2014} ${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", b.system)} archives it`,
+    "door" => "a door \u{2014} \u{21b5} is its move",
+    "none" => "no session selected",
+    _ => ""
+  }
+}
+
+function rowControl(mut b: Board, sel: contracts.ConcourseRowV1 | null, letter: string, now: int) uses files, shell, network, clock, random, screen, secrets {
+  const control = `board:row-control:${b.boardSel ?? "none"}`
+  const selection = controlManifest.boardSelectionClassOf(sel)
+  const refusal = rowControlRefusal(b, sel)
+  if (sel == null || (refusal != "" && !(letter == "a" && selection == "stopped"))) {
+    noteControl(b, control, { state: "refused", reason: refusal != "" ? refusal : letter == "p" ? "nothing to pause" : letter == "i" ? "nothing to interrupt" : letter == "x" ? "nothing to stop" : "nothing to archive" })
+    return
+  }
+  if (letter == "p" || letter == "i") {
+    if (b.controlNotes.get(control)?.state == "pending") {
+      return
+    }
+    const action = letter == "i" ? "interrupt" : sel.state == "paused" ? "resume" : "pause"
+    const reason = action == "interrupt" ? "interrupting\u{2026}" : action == "pause" ? "pausing\u{2026}" : "resuming\u{2026}"
+    noteControl(b, control, { state: "pending", reason })
+    paint(b, now)
+    rowControls.startControl(control, sel.sessionId, action, b.zone)
+    return
+  }
+  if (letter == "x") {
+    stopRow(b, sel.sessionId)
+  } else {
+    noteControl(b, "strip:composer", sessionControls.archiveSession(sel.sessionId, sessionRowsOf(boardGroups(b)), b.system, now))
+  }
+  rebuild(b, now)
+}
+
+function sendTo(mut b: Board, sessionId: string, text: string): contracts.ControlNote uses files, shell, network, clock, random {
+  const minted = b.redirectIds.get(sessionId)
+  const id = minted != null && minted[0] == text ? minted[1] : `concourse-redirect-${obligations.hex(random.bytes(16))}`
+  b.redirectIds.set(sessionId, [text, id])
+  const note = rowControls.redirectSession(sessionId, text, id)
+  if (note.state != "held") {
+    b.redirectIds.delete(sessionId)
+  }
+  return note
+}
+
+function sendLive(mut b: Board, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, network, clock, random, screen, secrets {
+  const text = b.liveDraft.text.trim()
+  if (text.length == 0) {
+    return
+  }
+  const ctx = b.composeContext
+  if (ctx.kind == "answer") {
+    noteControl(b, "strip:composer", obligationControls.answerObligation(ctx.obligationId, text))
+    clearLiveDraft(b)
+    b.composeContext = { kind: "chat", obligationId: "", sessionId: "", title: "" }
+    rebuild(b, now)
+    return
+  }
+  if (ctx.kind == "rename") {
+    noteControl(b, "strip:composer", sessionControls.renameSession(ctx.sessionId, text))
+    clearLiveDraft(b)
+    b.composeContext = { kind: "chat", obligationId: "", sessionId: "", title: "" }
+    rebuild(b, now)
+    return
+  }
+  const marked = rows.filter(r => b.markedIds.includes(r.sessionId))
+  if (marked.length >= 2) {
+    if (!b.broadcastArmed) {
+      b.broadcastArmed = true
+      return
+    }
+    b.broadcastArmed = false
+    let sent = 0
+    for (const row of marked) {
+      const gate = liveComposerGate(b, row)
+      if (gate == "") {
+        sendTo(b, row.sessionId, text)
+        noteControl(b, `board:row-control:${row.sessionId}`, { state: "applied", reason: "broadcast sent \u{2014} queued for its next turn" })
+        sent += 1
+      } else {
+        noteControl(b, `board:row-control:${row.sessionId}`, { state: "refused", reason: `skipped \u{2014} ${gate}` })
+      }
+    }
+    b.liveNote = { tone: sent > 0 ? "muted" : "warning", text: `sent to ${sent} of ${marked.length}${itemGap.GAP}${marked.length - sent} skipped` }
+    clearLiveDraft(b)
+    rebuild(b, now)
+    return
+  }
+  const sel = selectedRow(b, rows)
+  const gate = liveComposerGate(b, sel)
+  if (sel == null || gate != "") {
+    b.liveNote = { tone: "muted", text: gate }
+    return
+  }
+  noteControl(b, "strip:composer", sendTo(b, sel.sessionId, text))
+  clearLiveDraft(b)
+  rebuild(b, now)
+}
+
+function clearLiveDraft(mut b: Board) {
+  b.liveDraft = { text: "", caret: 0 }
+  b.liveUndo = lineDraft.newDraftUndo()
+}
+
+function modalOwner(b: Board): string {
+  return b.prune != null ? "prune" : b.defaultPick != null ? "model-default" : b.rowPick != null ? "row-pick" : b.trustAsk != "" ? "trust-ask" : b.groundPickerOpen ? "ground-picker" : b.capacityAsk ? "capacity-ask" : b.helpOpen ? "help" : GitOfferCard.deriveGitOffer(b.snapshot) != null ? "git-offer" : ""
+}
+
+function openGroundPicker(mut b: Board, now: int) uses files, shell, clock {
+  b.groundRows = GroundPicker.groundRows(processState.getOriginalCwd(), now)
+  const current = filesCwd.getCwd("")
+  b.groundSel = 0
+  for (let i = 0; i < b.groundRows.length; i += 1) {
+    if (b.groundRows[i].dir == current) {
+      b.groundSel = i
+      break
+    }
+  }
+  b.groundPickerOpen = true
+}
+
+function applyGround(mut b: Board, dir: string | null, now: int) uses files, shell, screen, clock, random, secrets {
+  const target = dir != null && dir.length > 0 ? dir : null
+  const applied = harnessGround.applyHarnessGround(target)
+  if (target != null && applied != target) {
+    noteControl(b, "strip:composer", { state: "failed", reason: `Could not switch to ${target} \u{2014} stayed in ${applied}; pick the repo again.` })
+  }
+  b.note = { tone: "muted", text: target == null ? "repo \u{2192} the boot folder \u{2014} new sessions launch there" : `repo \u{2192} ${paths.basename("posix", target)} \u{2014} new sessions launch there` }
+  rebuild(b, now)
+}
+
+function pickGround(mut b: Board, dir: string | null, now: int) uses files, shell, screen, clock, random, secrets {
+  b.groundPickerOpen = false
+  if (dir != null && !trust.isPathTrusted(dir)) {
+    b.trustAsk = dir
+    return
+  }
+  applyGround(b, dir, now)
+}
+
+function answerTrustAsk(mut b: Board, trusted: bool, now: int) uses files, shell, screen, clock, random, secrets {
+  const dir = b.trustAsk
+  b.trustAsk = ""
+  if (dir == "") {
+    return
+  }
+  if (!trusted) {
+    const cwd = processState.getOriginalCwd()
+    const name = paths.basename("posix", cwd)
+    b.note = { tone: "muted", text: `kept on ${name != "" ? name : cwd} \u{2014} ${paths.basename("posix", dir)} stays untrusted` }
+    return
+  }
+  trust.setPathTrusted(dir)
+  applyGround(b, dir, now)
+}
+
+function answerCapacityAsk(mut b: Board, allowed: bool) uses files, shell, clock, random, screen {
+  b.capacityAsk = false
+  const decided = capacityCheck.recordCapacityDecision(allowed)
+  b.note = decided.saved ? { tone: "muted", text: capacityCheck.capacityDecisionReceipt(allowed, decided.recommendedSeats) } : { tone: "warning", text: "capacity answer not saved \u{2014} the board will ask again next time" }
+}
+
+function deliberate(key: keys.Key, letter: string): bool {
+  return key.name == "text" && !key.ctrl && !key.alt && key.text.toLowerCase() == letter
+}
+
+function setEffort(mut b: Board, pick: RowPickModal.RowPick, effort: string, now: int) uses files, shell, network, clock, random, screen, secrets {
+  b.rowPick = null
+  noteControl(b, `board:row-control:${pick.sessionId}`, { state: "pending", reason: `effort \u{2192} ${effort}\u{2026}` })
+  noteControl(b, `board:row-control:${pick.sessionId}`, rowControls.setSessionEffort(pick.sessionId, effort, b.zone))
+  rebuild(b, now)
+}
+
+function answerGitOffer(mut b: Board, offer: GitOfferCard.GitOffer, allow: bool, now: int) uses files, shell, network, clock, random, screen, secrets {
+  b.gitPrompt = PermissionPrompt.start()
+  noteControl(b, "strip:composer", obligationControls.answerPermission(offer.requestId, allow, offer.obligationId))
+  rebuild(b, now)
+}
+
+function modalKeys(mut b: Board, owner: string, key: keys.Key, outside: bool, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const pruning = b.prune
+  if (owner == "prune" && pruning != null) {
+    pruneKeys(b, pruning, key, now)
+    return
+  }
+  const picker = b.defaultPick
+  if (owner == "model-default" && picker != null) {
+    let held = picker
+    DefaultPicker.press(held, key, outside, useMercuryTokens.tokens(), now)
+    settleDefaultPick(b, held, now)
+    return
+  }
+  const offer = GitOfferCard.deriveGitOffer(b.snapshot)
+  if (owner == "git-offer" && offer != null) {
+    const pressed = PermissionPrompt.press(b.gitPrompt, GitOfferCard.options(offer), key, "no", screen.columns())
+    b.gitPrompt = pressed.state
+    if (pressed.chosen != "") {
+      answerGitOffer(b, offer, pressed.chosen == "yes", now)
+    }
+    return
+  }
+  const pick = b.rowPick
+  const sessionPick = b.sessionPick
+  if (pick != null && pick.kind == "model" && sessionPick != null) {
+    let held = sessionPick
+    SessionPicker.press(held, key, outside, useMercuryTokens.tokens(), now)
+    settleSessionPick(b, held, pick, now)
+    return
+  }
+  if (pick != null) {
+    const all = RowPickModal.options()
+    if (key.name == "escape") {
+      b.rowPick = null
+    } else if (key.name == "up" || key.name == "down") {
+      b.rowPick = { ...pick, at: max(0, min(all.length - 1, pick.at + (key.name == "down" ? 1 : -1))) }
+    } else if (key.name == "enter") {
+      if (pick.at < all.length) {
+        setEffort(b, pick, all[pick.at], now)
+      } else {
+        b.rowPick = null
+      }
+    }
+    return
+  }
+  if (owner == "help") {
+    if (key.name == "escape" || key.name == "enter" || plainText(key, "?")) {
+      b.helpOpen = false
+    }
+    return
+  }
+  if (owner == "capacity-ask" || owner == "trust-ask") {
+    const answer = deliberate(key, "y") ? 1 : key.name == "escape" || deliberate(key, "n") ? 0 : -1
+    if (answer >= 0) {
+      if (owner == "capacity-ask") {
+        answerCapacityAsk(b, answer == 1)
+      } else {
+        answerTrustAsk(b, answer == 1, now)
+      }
+    }
+    return
+  }
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (action == "cancel") {
+    b.groundPickerOpen = false
+  } else if (action == "activate") {
+    if (b.groundSel < b.groundRows.length) {
+      const row = b.groundRows[b.groundSel]
+      pickGround(b, row.isBoot ? null : row.dir, now)
+    }
+  } else if (action != null) {
+    const target = navSemantics.applyNavMotion(action, b.groundSel, b.groundRows.length, 1, GroundPicker.windowRows(max(0, screen.rows() - 2)))
+    if (target != null) {
+      b.groundSel = target
+    }
+  }
+}
+
+function modalClick(mut b: Board, owner: string, action: string, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const picker = b.defaultPick
+  if (owner == "model-default" && picker != null) {
+    let held = picker
+    DefaultPicker.clicked(held, action, now)
+    settleDefaultPick(b, held, now)
+    return
+  }
+  const pick = b.rowPick
+  const sessionPick = b.sessionPick
+  if (pick != null && pick.kind == "model" && sessionPick != null) {
+    let held = sessionPick
+    SessionPicker.clicked(held, action, now)
+    settleSessionPick(b, held, pick, now)
+    return
+  }
+  if (pick != null) {
+    if (action.startsWith("row-pick:")) {
+      setEffort(b, pick, action.slice(9), now)
+    }
+    return
+  }
+  match (action) {
+    "trust-ask:allow" => answerTrustAsk(b, true, now),
+    "trust-ask:decline" => answerTrustAsk(b, false, now),
+    "capacity-ask:allow" => answerCapacityAsk(b, true),
+    "capacity-ask:decline" => answerCapacityAsk(b, false),
+    _ => {
+      if (owner == "ground-picker" && action.startsWith("ground-row:")) {
+        const at = int(action.slice(11)) ?? 0
+        if (at == b.groundSel && at < b.groundRows.length) {
+          const row = b.groundRows[at]
+          pickGround(b, row.isBoot ? null : row.dir, now)
+        } else {
+          b.groundSel = at
+        }
+      }
+    }
+  }
+}
+
+function closeChordGesture(mut b: Board, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, network, clock, random, screen, secrets {
+  const sel = selectedRow(b, rows)
+  if (sel == null) {
+    return
+  }
+  if (sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+    b.note = { tone: "muted", text: "the older chats stay \u{2014} \u{21b5} opens them; clear one at a time from there" }
+    return
+  }
+  const door = sel.door
+  if (door != null) {
+    b.note = { tone: "muted", text: door.kind == "switch-project" ? `a door \u{2014} \u{21b5} switches the board to ${sel.projectLabel}; nothing to close` : "a door \u{2014} \u{21b5} opens the repo picker; nothing to close" }
+    return
+  }
+  const rung = controlManifest.closeChordRungOf(controlManifest.boardSelectionClassOf(sel), closeStaged(b, sel.sessionId, now))
+  const receipt = controlManifest.closeChordReceiptOf(rung)
+  switch (rung) {
+    case "withdraw":
+      noteControl(b, "strip:composer", sessionControls.removeSession(sel.sessionId, rows, b.system, now))
+    case "stop":
+      b.closeStageId = sel.sessionId
+      b.closeStageAt = now
+      stopRow(b, sel.sessionId)
+    case "resend-stop":
+      if (receipt != null) {
+        b.note = { tone: "muted", text: keyHintLabel.keyHintLabel(receipt, b.system) }
+      }
+      stopRow(b, sel.sessionId)
+    case "archive":
+      b.closeStageId = sel.sessionId
+      b.closeStageAt = now
+      noteControl(b, "strip:composer", sessionControls.archiveSession(sel.sessionId, rows, b.system, now))
+    case "arm-delete":
+      b.closeStageId = sel.sessionId
+      b.closeStageAt = now
+      if (receipt != null) {
+        b.note = { tone: "muted", text: keyHintLabel.keyHintLabel(receipt, b.system) }
+      }
+    case "delete":
+      b.closeStageId = ""
+      b.closeStageAt = 0
+      noteControl(b, "strip:composer", sessionControls.removeSession(sel.sessionId, rows, b.system, now))
+    case "none":
+  }
+  rebuild(b, now)
+}
+
+function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[], now: int): bool uses files, shell, screen, network, clock, random, secrets {
+  if (b.region != "list") {
+    return false
+  }
+  const sel = selectedRow(b, rows)
+  if (plainText(key, "/")) {
+    b.filtering = true
+    b.filter = { text: b.filter.text, caret: b.filter.text.length }
+    return true
+  }
+  if (key.name == "up" || key.name == "down") {
+    const open = b.olderList
+    if (open != null) {
+      b.olderList = { ...open, at: min(open.entries.length - 1, max(0, open.at + (key.name == "down" ? 1 : -1))) }
+      return true
+    }
+    moveBoardSelection(b, rows, key.name == "down" ? 1 : -1)
+    return true
+  }
+  const unfolded = b.olderList
+  if (unfolded != null && sel != null && plainText(key, "a")) {
+    flipOlderScope(b, unfolded, sel, rows, now)
+    return true
+  }
+  if (unfolded != null && plainText(key, "d")) {
+    openPrune(b, unfolded, now)
+    return true
+  }
+  if (key.name == "enter") {
+    if (b.liveDraft.text.trim().length > 0) {
+      sendLive(b, rows, now)
+      return true
+    }
+    if (b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID && newSessionLineNow(b, rows)) {
+      newSession(b, now)
+      return true
+    }
+    if (sel != null) {
+      compactSteerOrEnter(b, rows, sel, now)
+    }
+    return true
+  }
+  if (key.name == "right" && !key.ctrl && !key.alt) {
+    if (b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID && newSessionLineNow(b, rows)) {
+      return true
+    }
+    if (sel != null && sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+      if (b.olderList != null) {
+        b.olderList = null
+      } else {
+        unfoldOlderList(b, sel, rows, now)
+      }
+      return true
+    }
+    if (sel != null && b.armed == sel.sessionId) {
+      enterSession(b, rows, sel.sessionId, false, now)
+      return true
+    }
+    b.rowPeekOpen = !b.rowPeekOpen
+    return true
+  }
+  if ((key.name == "pageup" || key.name == "pagedown") && !key.ctrl && !key.alt) {
+    if (rows.length == 0) {
+      return true
+    }
+    let selIdx = 0
+    for (let i = 0; i < rows.length; i += 1) {
+      if (rows[i].sessionId == b.boardSel) {
+        selIdx = i
+      }
+    }
+    const geo = geometryOf(b, boardGroups(b), rows, boardCols(), screen.rows())
+    const page = max(1, geo.listContentRows - 1)
+    const base = b.boardScroll ?? max(0, selIdx - 1)
+    b.boardScroll = max(0, min(max(0, rows.length - 1), base + (key.name == "pagedown" ? page : 0 - page)))
+    return true
+  }
+  if (b.reduced && (plainText(key, "n") || plainText(key, "s") || plainText(key, "r") || plainText(key, " "))) return true
+  if (plainText(key, "n")) {
+    newSession(b, now)
+    return true
+  }
+  if (plainText(key, " ")) {
+    if (sel != null) {
+      b.markedIds = b.markedIds.includes(sel.sessionId) ? b.markedIds.filter(id => id != sel.sessionId) : [...b.markedIds, sel.sessionId]
+    }
+    return true
+  }
+  if (plainText(key, "p") || plainText(key, "i") || plainText(key, "x") || plainText(key, "a")) {
+    rowControl(b, sel, key.text, now)
+    return true
+  }
+  if (plainText(key, "r")) {
+    if (sel != null && !sel.sessionId.startsWith("dispatch:") && sel.door == null && !sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+      b.composeContext = { kind: "rename", obligationId: "", sessionId: sel.sessionId, title: sel.title }
+      b.region = "live"
+    }
+    return true
+  }
+  if (plainText(key, "e")) {
+    const refusal = rowControlRefusal(b, sel)
+    if (sel == null || refusal != "") {
+      noteControl(b, `board:row-control:${b.boardSel ?? "none"}`, { state: "refused", reason: refusal != "" ? refusal : "no session to set" })
+    } else {
+      b.rowPick = { kind: "effort", sessionId: sel.sessionId, title: sel.title, at: 0 }
+    }
+    return true
+  }
+  if (plainText(key, "s")) {
+    if (!compactNow(screen.columns(), screen.rows())) {
+      const out = splitView.toggleSplitView(screen.columns(), screen.rows())
+      b.note = out.ok ? null : { tone: "muted", text: out.reason }
+    }
+    return true
+  }
+  if ((plainText(key, "[") || plainText(key, "]")) && splitGeoNow() != null) {
+    splitView.nudgeSplitRatio(key.text == "[" ? -1 : 1)
+    return true
+  }
+  if (plainText(key, "m")) {
+    if (rows.length == 0 || (b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID && newSessionLineNow(b, rows))) {
+      if (!b.reduced && !b.filtering && b.filter.text.trim().length == 0 && b.snapshot.newSession.door != null && !compactNow(screen.columns(), screen.rows())) {
+        b.defaultPick = DefaultPicker.open(defaultPickerSlot(b, boardCols(), screen.rows()))
+        return true
+      }
+      return false
+    }
+    if (sel != null && sel.sessionId.startsWith("dispatch:")) {
+      openQueuedRoom(b, rows, sel.sessionId, now)
+      return true
+    }
+    const refusal = rowControlRefusal(b, sel)
+    if (sel == null || refusal != "") {
+      noteControl(b, `board:row-control:${b.boardSel ?? "none"}`, { state: "refused", reason: refusal != "" ? refusal : "no session to switch" })
+    } else if (b.snapshot.newSession.modelOptions.length == 0) {
+      noteControl(b, `board:row-control:${b.boardSel ?? "none"}`, { state: "refused", reason: "no dispatchable models \u{2014} /logins connects a family" })
+    } else if (!compactNow(screen.columns(), screen.rows())) {
+      openSessionPick(b, sel)
+    }
+    return true
+  }
+  return false
+}
+
+function liveKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, screen, network, clock, random, secrets {
+  if (b.reduced) return
+  const sel = selectedRow(b, rows)
+  if ((key.name == "up" || key.name == "down") && !b.liveDraft.text.includes("\n")) {
+    const open = b.olderList
+    if (open != null) {
+      b.olderList = { ...open, at: min(open.entries.length - 1, max(0, open.at + (key.name == "down" ? 1 : -1))) }
+      return
+    }
+    moveBoardSelection(b, rows, key.name == "down" ? 1 : -1)
+    return
+  }
+  if (plainText(key, "?") && b.liveDraft.text.length == 0) {
+    b.helpOpen = true
+    return
+  }
+  const compact = compactNow(screen.columns(), screen.rows())
+  if (compact && (plainText(key, "x") || plainText(key, "p")) && b.liveDraft.text.length == 0) {
+    rowControl(b, sel, key.text, now)
+    return
+  }
+  if (compact && key.name == "enter" && !key.shift && !key.alt && sel != null && sel.door != null) {
+    b.doorNoteAt = now
+    b.doorCtx = doorContext(b)
+    return
+  }
+  const gate = b.markedIds.length >= 2 || b.composeContext.kind != "chat" ? "" : liveComposerGate(b, sel)
+  if ((key.name == "enter" && (key.shift || key.alt)) || (key.name == "text" && key.ctrl && key.text == "j")) {
+    if (gate != "") {
+      b.liveNote = { tone: "muted", text: gate }
+      return
+    }
+    b.liveUndo = lineDraft.recordDraftEdit(b.liveUndo, b.liveDraft, "type")
+    b.liveDraft = lineDraft.insertAt(b.liveDraft, "\n")
+    return
+  }
+  if (key.name == "enter") {
+    if (b.liveDraft.text.trim().length == 0) {
+      if (sel != null) {
+        enterSession(b, rows, sel.sessionId, false, now)
+      }
+      return
+    }
+    sendLive(b, rows, now)
+    return
+  }
+  if (key.name == "text" && key.ctrl && key.text == "c" && b.liveDraft.text.length > 0) {
+    b.liveUndo = lineDraft.recordDraftEdit(b.liveUndo, b.liveDraft, "clear")
+    b.liveDraft = { text: "", caret: 0 }
+    return
+  }
+  if (key.name == "text" && key.ctrl && key.text == "_") {
+    const prev = lineDraft.undoDraft(b.liveUndo)
+    b.liveUndo = lineDraft.undoneDraft(b.liveUndo)
+    if (prev != null) {
+      b.liveDraft = prev
+    }
+    return
+  }
+  if (key.name == "backspace" || key.name == "delete") {
+    b.liveUndo = lineDraft.recordDraftEdit(b.liveUndo, b.liveDraft, "delete")
+    b.liveDraft = key.name == "backspace" ? lineDraft.backspaceAt(b.liveDraft) : lineDraft.deleteAt(b.liveDraft)
+    return
+  }
+  if (key.name == "right" && !key.ctrl && !key.alt && b.liveDraft.text.length == 0) {
+    if (sel != null && sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+      if (b.olderList != null) {
+        b.olderList = null
+      } else {
+        unfoldOlderList(b, sel, rows, now)
+      }
+      return
+    }
+    if (sel != null && b.armed == sel.sessionId) {
+      enterSession(b, rows, sel.sessionId, false, now)
+      return
+    }
+    b.rowPeekOpen = !b.rowPeekOpen
+    return
+  }
+  const motion = lineDraft.editorMotion(b.liveDraft, key.name)
+  if (motion != null) {
+    b.liveDraft = motion
+    return
+  }
+  if ((key.name == "text" || key.name == "paste") && !key.ctrl && !key.alt) {
+    if (gate != "") {
+      b.liveNote = { tone: "muted", text: gate }
+      return
+    }
+    if (b.armed == null && b.markedIds.length < 2 && b.boardSel != null) {
+      b.armed = b.boardSel
+    }
+    const payload = lineDraft.editorText(key.text)
+    b.liveUndo = lineDraft.recordDraftEdit(b.liveUndo, b.liveDraft, payload.length > 1 ? "paste" : "type")
+    b.liveDraft = lineDraft.insertAt(b.liveDraft, payload)
+  }
+}
+
+function drainQueuedStack(dispatchId: string, sessionId: string, now: int) uses files, shell, network, clock {
+  for (const entry of concourseSnapshot.readConcourseQueuedStack(dispatchId)) {
+    const reply = controlSocket.daemonControlRpc({ op: "concourseDispatch", clientMessageId: entry.clientMessageId, prompt: entry.text, workspaceDir: "", targetSessionId: sessionId, by: "operator" }, { timeoutMs: 15000 })
+    if (reply.ok || rowControls.field(reply, "refusal") == "edited-replay") {
+      concourseSnapshot.removeConcourseQueuedStackEntry(dispatchId, entry.clientMessageId, now)
+    } else {
+      break
+    }
+  }
+}
+
+function openQueuedRoom(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId: string, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const row = rows.find(r => r.sessionId == sessionId)
+  const dispatchId = sessionId.slice(9)
+  const admitted = SessionWaitingRoom.SessionWaitingRoom(dispatchId, row?.title ?? "queued session", row?.projectLabel ?? "", b.system, b.newlineShift, b.motion)
+  b.previous = null
+  b.reader = keys.start(PASTE)
+  if (admitted == null) {
+    rebuild(b, clock.now())
+    return
+  }
+  drainQueuedStack(dispatchId, admitted, clock.now())
+  b.peek = admitted
+  rebuild(b, clock.now())
+  enterSession(b, sessionRowsOf(boardGroups(b)), admitted, true, now)
+}
+
+function openObligation(mut b: Board, rows: contracts.ConcourseRowV1[], obligationId: string, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const row = obligations.obligationOf(obligationId, "switchboard")
+  if (row == null) {
+    noteControl(b, "peek:enter-full-session", { state: "refused", reason: "that question already settled \u{2014} nothing to open" })
+    return
+  }
+  if (row.sessionId.startsWith("dispatch:")) {
+    openQueuedRoom(b, rows, row.sessionId, now)
+    return
+  }
+  enterSession(b, rows, row.sessionId, true, now)
+}
+
+function takeObligationDoor(mut b: Board, rows: contracts.ConcourseRowV1[], o: contracts.NeedsYouRowV1, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const home = o.foreignProject
+  if (home != null) {
+    if (trust.isPathTrusted(home.dir)) {
+      applyGround(b, home.dir, now)
+    } else {
+      const cwd = processState.getOriginalCwd()
+      const name = paths.basename("posix", cwd)
+      b.note = { tone: "muted", text: `kept on ${name != "" ? name : cwd} \u{2014} ${home.name} stays untrusted ${keyHintLabel.keyHintLabel("(\u{2303}g trusts it)", b.system)}${itemGap.GAP}opening the chat anyway` }
+    }
+  }
+  openObligation(b, rows, o.obligationId, now)
+}
+
+function openObligationOrDoor(mut b: Board, rows: contracts.ConcourseRowV1[], obligationId: string, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const o = b.snapshot.needsYou.find(x => x.obligationId == obligationId)
+  if (o != null && o.foreignProject != null) {
+    takeObligationDoor(b, rows, o, now)
+  } else {
+    openObligation(b, rows, obligationId, now)
+  }
+}
+
+function beginAnswer(mut b: Board, rows: contracts.ConcourseRowV1[], obligationId: string, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const o = b.snapshot.needsYou.find(x => x.obligationId == obligationId)
+  if (o == null) {
+    return
+  }
+  if (o.foreignProject != null) {
+    takeObligationDoor(b, rows, o, now)
+    return
+  }
+  const ref = o.ref ?? ""
+  if (ref.startsWith("permission:git-init:")) {
+    return
+  }
+  if (ref.startsWith("permission:")) {
+    openObligationOrDoor(b, rows, obligationId, now)
+    return
+  }
+  b.composeContext = { kind: "answer", obligationId, sessionId: "", title: o.question }
+  b.region = "live"
+}
+
+function withdrawObligation(mut b: Board, obligationId: string, now: int) uses files, shell, clock, random, screen, secrets {
+  noteControl(b, "strip:composer", obligationControls.withdrawObligation(obligationId))
+  rebuild(b, now)
+}
+
+function railKeys(mut b: Board, rows: contracts.ConcourseRowV1[], key: keys.Key, now: int): bool uses files, shell, screen, network, clock, random, secrets {
+  if (b.region != "rail") {
+    return false
+  }
+  const n = b.snapshot.needsYou.length
+  if (key.name == "up" || key.name == "down") {
+    if (n > 0) {
+      const next = min(n - 1, max(0, railIndex(b) + (key.name == "down" ? 1 : -1)))
+      b.railSel = b.snapshot.needsYou[next].obligationId
+    }
+    return true
+  }
+  if (key.name == "enter" || plainText(key, "o") || plainText(key, "w")) {
+    if (n > 0) {
+      const id = b.snapshot.needsYou[railIndex(b)].obligationId
+      if (key.name == "enter") {
+        beginAnswer(b, rows, id, now)
+      } else if (key.text == "o") {
+        openObligationOrDoor(b, rows, id, now)
+      } else {
+        withdrawObligation(b, id, now)
+      }
+    }
+    return true
+  }
+  return false
+}
+
+function wheel(mut b: Board, m: keys.Mouse, rows: contracts.ConcourseRowV1[]) uses screen, files, shell, clock {
+  const geo = geometryOf(b, boardGroups(b), rows, boardCols(), screen.rows())
+  const y = m.row + 1
+  const x = m.column + 1
+  const listFrom = geo.profile == "wide" ? geo.rightCols.from : 3
+  const listTo = geo.profile == "wide" ? geo.rightCols.to : 2 + geo.interior
+  const dir = m.action == "wheeldown" ? 1 : -1
+  if (y >= geo.listBand.from && y <= geo.listBand.to && x >= listFrom && x <= listTo) {
+    if (rows.length == 0) {
+      return
+    }
+    let selIdx = 0
+    for (let i = 0; i < rows.length; i += 1) {
+      if (rows[i].sessionId == b.boardSel) {
+        selIdx = i
+      }
+    }
+    const base = b.boardScroll ?? max(0, selIdx - 1)
+    b.boardScroll = max(0, min(max(0, rows.length - 1), base + dir * 3))
+    return
+  }
+  const liveTo = geo.profile == "wide" ? geo.liveCols.to : 2 + geo.interior
+  if (y > geo.mirrorBand.from && y < geo.mirrorBand.to && x >= 3 && x <= liveTo) {
+    const fold = b.fold
+    if (dir < 0 && b.mirrorScroll == 0 && fold != null) {
+      b.mirrorSeen = fold.history.length
+    }
+    b.mirrorScroll = max(0, b.mirrorScroll - dir * composerFloor.WHEEL_ROWS_PER_NOTCH)
+  }
+}
+
+function clicked(mut b: Board, action: string, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, screen, network, clock, random, secrets {
+  if (action.startsWith("row:")) {
+    const id = action.slice(4)
+    b.region = "list"
+    if (b.boardSel == id) {
+      enterSession(b, rows, id, true, now)
+    } else {
+      selectSession(b, id)
+    }
+    return
+  }
+  if (action.startsWith("older:")) {
+    const open = b.olderList
+    const at = int(action.slice(6)) ?? 0
+    if (open != null) {
+      if (open.at == at) {
+        enterSession(b, rows, b.boardSel ?? "", true, now)
+      } else {
+        b.olderList = { ...open, at }
+      }
+    }
+    return
+  }
+  if (action.startsWith("rail:")) {
+    b.region = "rail"
+    b.railSel = action.slice(5)
+    return
+  }
+  if (action.startsWith("rail-")) {
+    const at = action.indexOf(":")
+    const id = action.slice(at + 1)
+    match (action.slice(5, at)) {
+      "answer" => beginAnswer(b, rows, id, now),
+      "open" => openObligationOrDoor(b, rows, id, now),
+      "dismiss" => withdrawObligation(b, id, now),
+      _ => {}
+    }
+    return
+  }
+  match (action) {
+    "new" | "new-tab" => newSession(b, now),
+    "focus-list" => b.region = "list",
+    "ground" => openGroundPicker(b, now),
+    "mirror-enter" => enterSession(b, rows, b.boardSel ?? "", true, now),
+    "mirror-newest" => b.mirrorScroll = 0,
+    "split:chat:new-session" => newSession(b, now),
+    "retry" => rebuild(b, now),
+    _ => {}
+  }
+}
+
+function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const rows = sessionRowsOf(boardGroups(b))
+  const chord = key.name == "text" && key.ctrl && key.text == "c" && !key.alt && !(b.region == "live" && b.liveDraft.text.length > 0)
+  if (!chord && key.mouse == null && key.name != "focus" && key.name != "blur") {
+    b.exitUntil = 0
+  }
+  if (chord) {
+    if (b.exitUntil > now) {
+      b.landing = { kind: "quit", record: "", dir: "" }
+      return
+    }
+    b.exitUntil = now + useDoublePress.QUIT_LINE_MS
+    ExitChordNotice.armed()
+    return
+  }
+  const m = key.mouse
+  const owner = modalOwner(b)
+  if (owner != "") {
+    if (PopupGutter.dragged(key)) {
+      return
+    }
+    if (PopupGutter.outside(key, b.raised)) {
+      modalKeys(b, owner, PopupGutter.OUTSIDE_PRESS, true, now)
+    } else if (m == null || Messages.notch(key) != 0) {
+      modalKeys(b, owner, keysMatch.wheelArrow(key), false, now)
+    } else {
+      b.hover = click.hit(b.zones, m.row, m.column)
+      if (m.action == "press" && m.button == "left" && b.hover != "") {
+        modalClick(b, owner, b.hover, now)
+      }
+    }
+    return
+  }
+  if (m != null) {
+    b.hover = click.hit(b.zones, m.row, m.column)
+    if (m.action == "wheelup" || m.action == "wheeldown") {
+      wheel(b, m, rows)
+    } else if (m.action == "press" && m.button == "left" && b.hover != "") {
+      const split = splitGeoNow()
+      if (split != null && m.column > split.dividerCol) {
+        b.region = "chat"
+        if (b.hover == "mirror-enter") {
+          b.landing = { kind: "chat", record: "", dir: "" }
+          return
+        }
+      }
+      clicked(b, b.hover, rows, now)
+    }
+    return
+  }
+  const ctrlX = key.name == "text" && key.ctrl && key.text == "x" && !key.alt
+  const boardOwnsChord = !b.filtering && (b.region == "list" || (b.region == "live" && b.liveDraft.text.length == 0))
+  if (b.chordPending) {
+    b.chordPending = false
+    if (ctrlX && boardOwnsChord) {
+      b.note = null
+      closeChordGesture(b, rows, now)
+      return
+    }
+    if (key.name == "escape") {
+      return
+    }
+  } else if (ctrlX && boardOwnsChord) {
+    b.chordPending = true
+    return
+  }
+  b.note = null
+  b.liveNote = null
+  if (filterKeys(b, key)) {
+    return
+  }
+  if (key.name == "text" && key.ctrl && key.text == "g") {
+    openGroundPicker(b, now)
+    return
+  }
+  if (key.name == "escape") {
+    escape(b)
+    return
+  }
+  if (key.name == "left" && key.shift && !key.ctrl && !key.alt) {
+    b.landing = { kind: "face", record: "", dir: "" }
+    return
+  }
+  if (key.name == "right" && key.shift && !key.ctrl && !key.alt) {
+    if (b.chatPresent) {
+      b.landing = { kind: "chat", record: "", dir: "" }
+    }
+    return
+  }
+  if (b.failing && key.name == "text" && key.ctrl && key.text == "r") {
+    rebuild(b, now)
+    return
+  }
+  if (railKeys(b, rows, key, now)) {
+    return
+  }
+  if (chatKeys(b, key, rows, now)) {
+    return
+  }
+  if (listKeys(b, key, rows, now)) {
+    return
+  }
+  if (plainText(key, "?")) {
+    if (b.region != "live") {
+      b.helpOpen = true
+    }
+    if (b.region != "live") {
+      return
+    }
+  }
+  if (b.region == "live") {
+    liveKeys(b, key, rows, now)
+  }
+}
+
+type BoardVisit = { snapshot: contracts.ConcourseSnapshotV1, capsule: concourseCapsule.ConcourseCapsuleV2 }
+type Preview = { board: Board, image: string, stamp: string, theme: string, project: string }
+type Entry = { last: BoardVisit | null, preview: Preview | null }
+
+let lastVisit: BoardVisit | null = null
+let previewVersion = 0
+let previewReady: Preview | null = null
+
+door function keepCapsule(b: Board) {
+  previewVersion += 1
+  previewReady = null
+  lastVisit = { snapshot: b.snapshot, capsule: { region: b.region, filtering: b.filtering, filter: b.filter, boardSel: b.boardSel, railSel: b.railSel, boardScroll: b.boardScroll } }
+}
+
+door function takeEntry(): Entry {
+  previewVersion += 1
+  const entry = { last: lastVisit, preview: previewReady }
+  lastVisit = null
+  previewReady = null
+  return entry
+}
+
+function carriedRegion(carried: concourseCapsule.ConcourseCapsuleV2 | null): string uses screen {
+  const region = concourseCapsule.migrateCapsuleRegion(carried?.region)
+  if (compactNow(screen.columns(), screen.rows())) {
+    return region == "live" ? "live" : "list"
+  }
+  return region ?? "list"
+}
+
+door function putPreview(version: int, ready: Preview) {
+  if (version == previewVersion) {
+    previewReady = ready
+  }
+}
+
+function prefetch(version: int, host: string, chatPresent: bool, last: BoardVisit | null): int uses files, shell, clock, random, screen, secrets {
+  const project = processState.getOriginalCwd()
+  const stamp = stampOf()
+  const theme = useMercuryTokens.themeName()
+  const snapshot = concourseSnapshot.buildConcourseSnapshot(host, host, localtime.load(), files.system(), clock.now())
+  let board = start(clock.now(), host, last, snapshot, chatPresent)
+  const image = splitView.splitViewOn() ? "" : boardImage(board, clock.now())
+  putPreview(version, { board, image, stamp, theme, project })
+  return 0
+}
+
+door function prepare(host: string, chatPresent: bool = true) uses files, shell, clock, random, screen, secrets {
+  previewVersion += 1
+  previewReady = null
+  jobs.kept(spawn prefetch(previewVersion, host, chatPresent, lastVisit))
+}
+
+function matches(ready: Preview, host: string, chatPresent: bool): bool uses files, shell, screen {
+  const frame = ready.board.previous
+  return frame != null && ready.image != "" && ready.board.hostSessionId == host && ready.board.chatPresent == chatPresent && ready.project == processState.getOriginalCwd() && !splitView.splitViewOn() && frame.frame.width == screen.columns() && frame.frame.height == screen.rows() && frame.depth == compositor.depth() && frame.joiner == wrap.joinerCells() && ready.theme == useMercuryTokens.themeName() && ready.board.registryChanges == workerModels.heldRegistryChanges() && ready.stamp == stampOf()
+}
+
+function start(now: int, hostSessionId: string, last: BoardVisit | null, preview: contracts.ConcourseSnapshotV1 | null, chatPresent: bool): Board uses files, shell, clock, random, secrets, screen {
+  const zone = localtime.load()
+  const system = files.system()
+  const depth = compositor.depth()
+  const held = last?.snapshot ?? null
+  const previous = held != null && (!focusedConnector.hasFocusedSession() || sessionRowsOf(held.groups).find(r => r.sessionId == hostSessionId) != null) ? held : null
+  const known = preview ?? previous
+  const snapshot = known ?? concourseSnapshot.buildConcourseSnapshot("", hostSessionId, zone, system, now)
+  const rows = sessionRowsOf(snapshot.groups)
+  const first = rows.length > 0 ? rows[0].sessionId : null
+  const carried = last?.capsule ?? null
+  return {
+    reduced: surfaceRoute.chatOnlyBoot(),
+    doorNoteAt: 0,
+    doorCtx: "",
+    snapshot,
+    builtAt: known == null ? now : 0,
+    reading: 0,
+    stamp: "",
+    stampAt: known == null ? now : 0,
+    failing: false,
+    peek: "",
+    region: carriedRegion(carried),
+    boardSel: carried?.boardSel ?? first,
+    lastIdx: 0,
+    railSel: carried?.railSel ?? (snapshot.needsYou.length > 0 ? snapshot.needsYou[0].obligationId : null),
+    railLastIdx: 0,
+    filtering: carried?.filtering ?? false,
+    filter: carried?.filter ?? { text: "", caret: 0 },
+    liveDraft: { text: "", caret: 0 },
+    liveUndo: lineDraft.newDraftUndo(),
+    boardScroll: carried?.boardScroll,
+    rowPeekOpen: false,
+    olderList: null,
+    prune: null,
+    armed: null,
+    markedIds: [],
+    note: null,
+    liveNote: null,
+    composeContext: { kind: "chat", obligationId: "", sessionId: "", title: "" },
+    controlNotes: new Map(),
+    controlNotesAt: new Map(),
+    hover: "",
+    zones: [],
+    plain: [],
+    fold: null,
+    mirrorScroll: 0,
+    mirrorSeen: 0,
+    exitUntil: 0,
+    chordPending: false,
+    chatPresent,
+    groundPickerOpen: false,
+    groundRows: [],
+    groundSel: 0,
+    trustAsk: "",
+    capacityAsk: capacityCheck.needsCapacityAsk(),
+    helpOpen: false,
+    rowPick: null,
+    defaultPick: null,
+    sessionPick: null,
+    raised: null,
+    stopAwaiting: [],
+    splitFold: null,
+    gitPrompt: PermissionPrompt.start(),
+    broadcastArmed: false,
+    redirectIds: new Map(),
+    closeStageId: "",
+    closeStageAt: 0,
+    reader: keys.start(PASTE),
+    previous: null,
+    fed: now,
+    depth,
+    ground: mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth),
+    system,
+    zone,
+    registryChanges: workerModels.heldRegistryChanges(),
+    user: TranscriptNameplate.operatorName(),
+    motion: motionGovernor.readMotion(),
+    hostSessionId,
+    seatCeiling: capacityCheck.resolveSeatCeiling(),
+    newlineShift: globalConfig.getGlobalConfig().shiftEnterKeyBindingInstalled == true,
+    landing: null
+  }
+}
+
+function pumped(mut b: Board, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const out = useConcourseAdmissionPump.useConcourseAdmissionPump(b.snapshot, now)
+  for (const drain of out.drains) {
+    drainQueuedStack(drain.dispatchId, drain.sessionId, now)
+  }
+  const note = out.note
+  if (note != null) {
+    noteControl(b, "strip:composer", note)
+  }
+  if (out.refresh) {
+    rebuild(b, clock.now())
+  }
+}
+
+function reopenedPicker(mut b: Board) uses files, shell, clock, random, screen, secrets {
+  const picker = signInPicker.consumeSignInPickerReturn()
+  if (picker == null) {
+    return
+  }
+  if (picker.kind == "default") {
+    b.defaultPick = DefaultPicker.open(defaultPickerSlot(b, boardCols(), screen.rows()))
+    return
+  }
+  const row = sessionRowsOf(boardGroups(b)).find(r => r.sessionId == picker.sessionId)
+  if (row != null) {
+    openSessionPick(b, row)
+  }
+}
+
+function warm(chatPresent: bool) uses files, shell, clock, random, screen, secrets {
+  prepare(processState.getSessionId(), chatPresent)
+}
+
+function motionOnly(mut b: Board, events: keys.Key[]): bool uses screen {
+  const previous = b.previous
+  if (events.length == 0 || b.plain.length == 0 || previous == null || previous.frame.width != screen.columns() || previous.frame.height != screen.rows()) {
+    return false
+  }
+  for (const key of events) {
+    const motion = key.mouse
+    if (motion == null || motion.action != "move" || motion.button != "none") {
+      return false
+    }
+  }
+  const last = events[events.length - 1].mouse
+  if (last == null) {
+    return false
+  }
+  const was = b.hover
+  const next = click.hit(b.zones, last.row, last.column)
+  if (was == next) {
+    return true
+  }
+  if (was == "mirror-enter" || next == "mirror-enter") {
+    return false
+  }
+  b.hover = next
+  showImage(boardBytes(b, previous.frame.width, previous.frame.height, false))
+  return true
+}
+
+door function scanForHome(cwd: string, host: string, now: int, previous: int = 0): int uses files, shell, secrets, clock {
+  if (previous != 0) {
+    jobs.cancel(previous)
+  }
+  return jobs.kept(spawn BootSplashScreen.readHome(cwd, host, now))
+}
+
+door function homeIfReady(token: int, returning: bool): BootSplashScreen.Home | null uses files, shell, secrets {
+  if (token == 0) {
+    return null
+  }
+  if (!returning || !jobs.ended(token)) {
+    jobs.cancel(token)
+    return null
+  }
+  const job: Job<BootSplashScreen.Home> | null = jobs.taken(token)
+  if (job != null) {
+    try {
+      return await job
+    } catch (fault: Fault) {
+      return null
+    }
+  }
+  return null
+}
+
+function boardKeys(wait: int): string | null uses files, screen, clock {
+  if (wait <= TICK || (!liveTiles.visible() && !storesWatched())) return screen.keys(wait)
+  const until = clock.now() + wait
+  let left = wait
+  while (left > TICK) {
+    const bytes = screen.keys(TICK)
+    if (bytes != "" || liveTiles.changed() || storesMoved(clock.now())) return bytes
+    left = until - clock.now()
+  }
+  return screen.keys(max(0, left))
+}
+
+function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, network, clock, random, secrets {
+  const entry = takeEntry()
+  const host = processState.getSessionId()
+  const ready = entry.preview
+  const hit = ready != null && matches(ready, host, chatPresent) ? ready : null
+  let b = hit == null ? start(clock.now(), host, entry.last, null, chatPresent) : hit.board
+  reopenedPicker(b)
+  if (hit != null && b.defaultPick == null && b.sessionPick == null) {
+    liveTiles.beginFrame()
+    showImage(hit.image)
+  } else {
+    b.previous = null
+    if (b.builtAt != 0) {
+      pumped(b, clock.now())
+    }
+    paint(b, clock.now())
+  }
+  const root = chatPresent && focusedConnector.hasFocusedSession() && !splitFrameStands() ? Chat.prepareRoot() : null
+  const homeDir = processState.getOriginalCwd()
+  let homeScan = chatPresent ? scanForHome(homeDir, b.hostSessionId, clock.now()) : 0
+  let warming = ""
+  while (b.landing == null) {
+    const selected = selectedRow(b, sessionRowsOf(boardGroups(b)))
+    const unfolded = b.olderList
+    const warm = unfolded != null && unfolded.at < unfolded.entries.length ? unfolded.entries[unfolded.at].transcriptPath : selected?.transcriptPath ?? ""
+    if (warm != warming) {
+      warming = warm
+      Chat.warmOpening(warm, selected?.workspaceDir ?? "", selected?.modelId ?? "", selected?.effortLabel ?? "")
+    }
+    const now = clock.now()
+    const ahead = keyCarry.take()
+    const settled = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" || b.reading != 0 || olderHistory.busy() || workerModels.heldRegistryReading() || rowControls.controlsRunning() ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : motionGovernor.nextIdleFrame(b.motion, true, now, liveGlyphs.WORK_TICK_MS, TICK * 6)
+    storesMoved(now)
+    const moved = storeMoveWait(now)
+    const wait = moved < 0 ? settled : min(settled, moved)
+    ownedDaemon.pokeChanges()
+    const bytes = boardKeys(wait)
+    if (bytes == null) {
+      b.landing = { kind: "quit", record: "", dir: "" }
+      break
+    }
+    if (AppInputLoop.quietSpellEnded(bytes, clock.now())) {
+      screen.write(keys.mouseOn() + paste.on())
+    }
+    let reader = b.reader
+    let found: keys.Key[] = []
+    if (bytes != "") {
+      found = keys.feed(reader, bytes)
+      b.fed = clock.now()
+    } else if (clock.now() - b.fed >= HELD) {
+      found = keyCarry.expire(reader)
+      if (reader.pending != "" || reader.pasting) b.fed = clock.now()
+    }
+    b.reader = reader
+    found = ahead.concat(found)
+    if (instanceStopContinue.suspended(found, compositor.enter() + keys.mouseOn() + paste.on())) {
+      b.previous = null
+      paint(b, clock.now())
+    }
+    if (motionOnly(b, found)) {
+      continue
+    }
+    for (let i = 0; i < found.length; i += 1) {
+      const draftBefore = b.liveDraft.text
+      const marksBefore = b.markedIds.join("\n")
+      press(b, found[i], clock.now())
+      if (b.liveDraft.text != draftBefore || b.markedIds.join("\n") != marksBefore) {
+        b.broadcastArmed = false
+      }
+      if (b.landing != null) {
+        keyCarry.keep(found.slice(i + 1))
+        break
+      }
+    }
+    if (b.landing != null) {
+      break
+    }
+    const after = clock.now()
+    seatWaitLanded(b, after)
+    for (const receipt of rowControls.takeControls()) {
+      noteControl(b, receipt.control, receipt.note)
+      b.builtAt = 0
+    }
+    settleControlNotes(b, after)
+    historyLanded(b, after)
+    if (b.reading != 0 && b.builtAt != 0 && found.length == 0) {
+      const read = takeRead(b.reading)
+      if (read != null) {
+        b.reading = 0
+        const next = read.snapshot
+        b.failing = next == null
+        if (next == null) {
+          noteControl(b, "strip:composer", { state: "failed", reason: read.error })
+        } else {
+          b.snapshot = next
+          stampStops(b)
+          pumped(b, after)
+        }
+      }
+    }
+    const held = b.builtAt == 0
+    if (found.length == 0 && (held || after - b.stampAt >= STAMP_EVERY_MS || storeMoveWait(after) == 0 || workerModels.heldRegistryChanges() != b.registryChanges)) {
+      storeMoveTaken()
+      watchStores(watchedStores())
+      const stamp = stampOf()
+      if (homeScan != 0 && b.stamp != "" && stamp != b.stamp) {
+        homeScan = scanForHome(homeDir, b.hostSessionId, after, homeScan)
+      }
+      b.stampAt = after
+      b.registryChanges = workerModels.heldRegistryChanges()
+      if (held || stamp != b.stamp || after - b.builtAt >= SNAPSHOT_EVERY_MS) {
+        b.stamp = stamp
+        b.reading = refreshBoard(b.peek, b.hostSessionId, b.zone, b.system, after)
+        b.builtAt = after
+      }
+    }
+    if (b.landing == null) {
+      paint(b, clock.now())
+      if (found.length == 0) {
+        workerModels.refreshHeldRegistry()
+      }
+    }
+  }
+  unwatchStores()
+  keepCapsule(b)
+  const ending = b.landing ?? { kind: "quit", record: "", dir: "" }
+  const home = homeIfReady(homeScan, ending.kind == "face" && homeDir == processState.getOriginalCwd() && b.hostSessionId == processState.getSessionId())
+  if (home != null) {
+    return { ...ending, home }
+  }
+  if (ending.kind == "new" && root != null && chat.rootFits(root)) {
+    return { ...ending, root }
+  }
+  return ending
+}

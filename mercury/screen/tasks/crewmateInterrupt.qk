@@ -1,0 +1,13 @@
+function interruptViewedCrewmate(mut state: AppStateStore.AppState, key: keys.Key): bool {
+  const ctrlC = key.name == "text" && key.ctrl && !key.alt && key.text == "c"
+  if (key.name != "escape" && !ctrlC) {
+    return false
+  }
+  const viewed = useCrewmateView.useViewedCrewmate(state)
+  if (viewed == null || viewed.facts?.running != true) {
+    return false
+  }
+  state.crewOrders.push(`cut ${viewed.taskId}`)
+  useComposerRawKeys.notifyCrew(state, crewmateWords.crewmateInterruptedWords(viewed.name), false)
+  return true
+}

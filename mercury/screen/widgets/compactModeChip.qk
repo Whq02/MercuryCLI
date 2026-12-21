@@ -1,0 +1,18 @@
+type CompactModeChip = { text: string, tone: "bypass" | "mode", modeColor: permissionMode.ModeColorKey }
+
+function compactModeChip(mode: permissionMode.PermissionMode | null): CompactModeChip | null {
+  if (mode == null || permissionMode.isDefaultMode(mode)) {
+    return null
+  }
+  if (mode == "sovereign") {
+    return { text: `${permissionMode.permissionModeSymbol(mode)} sovereign${itemGap.GAP}auto-approved`, tone: "bypass", modeColor: permissionMode.getModeColor(mode) }
+  }
+  return { text: `${permissionMode.permissionModeSymbol(mode)} ${permissionMode.permissionModeTitle(mode).toLowerCase()}`, tone: "mode", modeColor: permissionMode.getModeColor(mode) }
+}
+
+function compactSummaryHint(focused: bool, vimInsert: bool, escHint: string, stripHint: string): string {
+  if (focused) {
+    return `\u{21b5} details${itemGap.GAP}esc back`
+  }
+  return [vimInsert ? "INSERT" : "", escHint, stripHint].filter(part => part != "").join(itemGap.GAP)
+}

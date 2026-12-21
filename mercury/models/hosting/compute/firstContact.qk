@@ -1,0 +1,107 @@
+type HostKeySaved = { host: string, port: int, key: string }
+
+type HostKeyWatch = { host: string, port: int, name: string, before: string | null }
+
+const SAVED_KEY = regex.compile("^(?!#)\\S+ (\\S+) (SHA256:\\S+)\\s*$", "")
+const KEY_SENT = regex.compile("fingerprint for the (\\S+) key sent by the remote host is\\s+(SHA256:\\S+?)\\.?\\s", "")
+const KEY_KEPT = regex.compile("Offending \\S+ key in (.+):\\d+", "")
+const KEY_HOST = regex.compile("Host key for (\\S+) has changed", "")
+
+function hostKeySavedWords(saved: HostKeySaved): string {
+  return `First connection to ${saved.host} port ${saved.port}${itemGap.GAP}its host key is saved${itemGap.GAP}${saved.key}`
+}
+
+function knownHosts(): string uses files, shell {
+  return hostStore.joined(hostStore.hostDirectory(), "known_hosts")
+}
+
+function savedKey(name: string): string | null uses files, shell {
+  const program = hostSsh.sshProgram("ssh-keygen") catch {
+    return null
+  }
+  const found = shell.run([program, "-l", "-F", name, "-f", knownHosts()], { timeout: 30000 }) catch {
+    return null
+  }
+  if (found.code != 0) {
+    return null
+  }
+  for (const line of found.stdout.split("\n")) {
+    const m = regex.find(SAVED_KEY, line, 0)
+    if (m != null) {
+      return `${regex.group(m, line, 1) ?? ""} ${regex.group(m, line, 2) ?? ""}`
+    }
+  }
+  return null
+}
+
+function watchHostKey(target: hostSsh.SshTarget): HostKeyWatch uses files, shell fails hostStore.HostFailed {
+  const resolved = hostSsh.hostRun("ssh", ["-G", ...hostSsh.sshArguments(target)], 30000, null)
+  const value = (key: string): string | null => {
+    const line = resolved.split("\n").find(row => row.startsWith(`${key} `))
+    return line == null ? null : line.slice(key.length + 1).trim()
+  }
+  const host = value("hostname") ?? target.host
+  const port = int(value("port") ?? "") ?? target.port ?? 22
+  const name = value("hostkeyalias") ?? (port == 22 ? host : `[${host}]:${port}`)
+  return { host, port, name, before: savedKey(name) }
+}
+
+function savedAfter(watch: HostKeyWatch): HostKeySaved | null uses files, shell {
+  if (watch.before != null) {
+    return null
+  }
+  const key = savedKey(watch.name)
+  return key == null ? null : { host: watch.host, port: watch.port, key }
+}
+
+function hostKeyChangedWords(label: string, said: string, nothing: string): string | null uses files, shell {
+  if (!said.includes("REMOTE HOST IDENTIFICATION HAS CHANGED")) {
+    return null
+  }
+  const sent = regex.find(KEY_SENT, said, 0)
+  const keptAt = regex.find(KEY_KEPT, said, 0)
+  const kept = keptAt == null ? knownHosts() : (regex.group(keptAt, said, 1) ?? "").trim()
+  const nameAt = regex.find(KEY_HOST, said, 0)
+  const name = nameAt == null ? null : regex.group(nameAt, said, 1)
+  const forget = name == null ? `remove its line from ${kept}` : `forget its old key with ssh-keygen -R ${boxExecution.shQuote(name)} -f ${boxExecution.shQuote(kept)}`
+  return `${label}${itemGap.GAP}its host key has changed${sent == null ? "" : `${itemGap.GAP}it now sends ${regex.group(sent, said, 1) ?? ""} ${regex.group(sent, said, 2) ?? ""}`}${itemGap.GAP}${nothing}\nIf you rebuilt the machine, that is why: ${forget} and start again. If you did not, something may sit between this computer and it.`
+}
+
+const TO_FIRST_COLON = regex.compile("^[^:]*: ", "")
+const CONNECT_TO = regex.compile("^connect to host \\S+ port \\d+: ", "")
+
+function testIt(target: hostSsh.SshTarget): string {
+  const key = target.key ?? ""
+  const port = target.port ?? 0
+  const user = target.user ?? ""
+  return `Test it: ssh${key != "" ? ` -i ${boxExecution.shQuote(key)}` : ""}${port != 0 ? ` -p ${port}` : ""} ${user != "" ? `${user}@` : ""}${target.host} true`
+}
+
+function reachBox(label: string, target: hostSsh.SshTarget, stopped: () => bool): HostKeySaved | null uses files, shell, clock fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const watch = watchHostKey(target) catch (e: hostStore.HostFailed) {
+    fail computeTransport.ComputeFailed { message: e.message }
+  }
+  const probe = computeTransport.reach(target, "true", stopped)
+  if (probe.code == 0) {
+    return savedAfter(watch)
+  }
+  const changed = hostKeyChangedWords(label, probe.stderr, "nothing was started")
+  if (changed != null) {
+    fail computeTransport.ComputeFailed { message: changed }
+  }
+  const said = probe.stderr.split("\n").map(line => computeTransport.stripTerminalControls(line)).filter(line => line != "")
+  const last = said.length > 0 ? said[said.length - 1] : hostSsh.sshSaidNothing("ssh", probe.code, probe.stderr) ? hostSsh.SSH_SAID_NOTHING : `ssh exited ${probe.code}`
+  const denied = said.find(line => line.includes("Permission denied"))
+  if (denied != null) {
+    let reason = regex.replace(TO_FIRST_COLON, denied, "")
+    if (reason.endsWith(".")) {
+      reason = reason.slice(0, reason.length - 1)
+    }
+    fail computeTransport.ComputeFailed { message: `${label}${itemGap.GAP}could not sign in${itemGap.GAP}${reason}${itemGap.GAP}nothing was started\nThe machine refused the key saved for ${label}. ${testIt(target)}` }
+  }
+  if (probe.code != 255) {
+    fail computeTransport.ComputeFailed { message: `${label}${itemGap.GAP}signed in, and the machine ran no command for this account${itemGap.GAP}${last}${itemGap.GAP}nothing was started\n${testIt(target)}` }
+  }
+  const cause = regex.replace(CONNECT_TO, last.startsWith("ssh: ") ? last.slice(5) : last, "")
+  fail computeTransport.ComputeFailed { message: `${label}${itemGap.GAP}no answer from ${target.host} port ${target.port ?? 22}${itemGap.GAP}${cause}${itemGap.GAP}nothing was started\nIs the machine on, and is that still its address? A rented machine can change both when it restarts. ${testIt(target)}` }
+}

@@ -1,0 +1,63 @@
+type InMemoryError = { error: string, timestamp: string }
+
+const IN_MEMORY_ERROR_CAP = 100
+
+const STACK_FRAME = regex.compile("^\\s+at (?:async )?\\S", "")
+
+let inMemoryErrors: InMemoryError[] = []
+
+door function remember(error: string, timestamp: string) {
+  inMemoryErrors.push({ error, timestamp })
+  while (inMemoryErrors.length > IN_MEMORY_ERROR_CAP) {
+    inMemoryErrors = inMemoryErrors.slice(1, inMemoryErrors.length)
+  }
+}
+
+door function getInMemoryErrors(): InMemoryError[] {
+  return inMemoryErrors
+}
+
+function errorLoggingSuppressed(): bool uses shell {
+  return !flagRegistry.flagEnabled("MERCURY_ERROR_REPORTING") || privacyLevel.isEssentialTrafficOnly()
+}
+
+function logError(message: string) uses files, shell, clock, random, screen {
+  if (errorLoggingSuppressed()) {
+    return
+  }
+  remember(message, dates.format(clock.now()) ?? "")
+  errorLogSink.writeError(message)
+}
+
+function logMCPError(serverName: string, error: string) uses files, shell, clock, random, screen {
+  errorLogSink.writeMCP(serverName, "error", error)
+}
+
+function logMCPDebug(serverName: string, message: string) uses files, shell, clock, random, screen {
+  errorLogSink.writeMCP(serverName, "debug", message)
+}
+
+function withoutStackFrames(text: string): string {
+  return text.split("\n").filter(line => !regex.test(STACK_FRAME, line)).join("\n")
+}
+
+function dateToFilename(ms: int): string {
+  return (dates.format(ms) ?? "").replaceAll(":", "-").replaceAll(".", "-")
+}
+
+function isAutonomousPrompt(firstPrompt: string | null): bool {
+  return firstPrompt != null && firstPrompt.trimStart().startsWith(`<${messageTags.TICK_TAG}`)
+}
+
+function getListingDisplayTitle(log: transcriptEntries.SessionListing, defaultTitle: string): string {
+  const autonomous = isAutonomousPrompt(log.firstPrompt)
+  const stripped = log.firstPrompt != "" ? displayTags.stripDisplayTagsAllowEmpty(log.firstPrompt) : ""
+  const prompt = !autonomous && stripped.trim() != "" ? stripped : ""
+  let title = log.agentName ?? ""
+  for (const next of [log.customTitle ?? "", log.summary ?? "", prompt, defaultTitle, autonomous ? "Autonomous session" : "", (log.sessionId ?? "").slice(0, 8)]) {
+    if (title == "") {
+      title = next
+    }
+  }
+  return displayTags.stripDisplayTags(title).trim()
+}

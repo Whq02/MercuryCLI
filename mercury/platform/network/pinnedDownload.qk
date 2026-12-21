@@ -1,0 +1,76 @@
+type PinnedFile = { file: string, url: string, bytes: int, sha256: string }
+
+type PinnedDownload = { path: string, bytes: int, sha256: string, ms: int, reused: bool }
+
+failure PinnedDownloadFailed { message: string }
+
+const PINNED_DOWNLOAD_DEADLINE_MS = 900000
+
+function pinnedPath(row: PinnedFile, dir: string): string uses files {
+  return paths.join(filesPath.style(), dir, row.file)
+}
+
+function partPath(row: PinnedFile, dir: string): string uses files {
+  return `${pinnedPath(row, dir)}.part`
+}
+
+function reusable(row: PinnedFile, path: string): bool uses files {
+  try {
+    return files.stat(path).size == row.bytes && files.digest(path) == row.sha256
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function downloadPinnedFile(row: PinnedFile, dir: string, deadlineMs: int = 900000, force: bool = false): PinnedDownload uses files, network, clock fails PinnedDownloadFailed {
+  const started = clock.now()
+  const path = pinnedPath(row, dir)
+  if (!force && reusable(row, path)) {
+    return { path, bytes: row.bytes, sha256: row.sha256, ms: clock.now() - started, reused: true }
+  }
+  const part = partPath(row, dir)
+  try {
+    folders.make(dir)
+    files.remove(part) catch (e: files.NotFound) {
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    fail PinnedDownloadFailed { message: `the download of ${row.file} could not start: ${e.path} could not be written` }
+  }
+  let done: network.Downloaded | null = null
+  try {
+    done = network.download(row.url, part, deadlineMs, row.bytes)
+  } catch (e: network.TimedOut) {
+    fail refusedAt(part, `the download of ${row.file} passed its deadline`)
+  } catch (e) {
+    fail refusedAt(part, `the download of ${row.file} could not start: ${e}`)
+  }
+  if (done == null) {
+    fail refusedAt(part, `the download of ${row.file} could not start`)
+  }
+  if (done.status < 200 || done.status > 299) {
+    fail refusedAt(part, `the download of ${row.file} failed: HTTP ${done.status}`)
+  }
+  if (!done.whole) {
+    fail refusedAt(part, `the download of ${row.file} grew past the ${row.bytes} bytes the lock pins \u{2014} the file changed upstream`)
+  }
+  if (done.bytes != row.bytes) {
+    fail refusedAt(part, `the download of ${row.file} ended at ${done.bytes} of ${row.bytes} bytes`)
+  }
+  if (done.sha256 != row.sha256) {
+    fail refusedAt(part, `the download of ${row.file} does not match the lock digest (expected ${row.sha256.slice(0, 12)}\u{2026}, got ${done.sha256.slice(0, 12)}\u{2026}) \u{2014} refusing it`)
+  }
+  try {
+    files.remove(path) catch (e: files.NotFound) {
+    }
+    files.rename(part, path)
+  } catch (e: files.NotFound | files.Denied) {
+    fail refusedAt(part, `the download of ${row.file} could not be put in place: ${e.path}`)
+  }
+  return { path, bytes: done.bytes, sha256: done.sha256, ms: clock.now() - started, reused: false }
+}
+
+function refusedAt(part: string, message: string): PinnedDownloadFailed uses files {
+  files.remove(part) catch {
+  }
+  return { message }
+}

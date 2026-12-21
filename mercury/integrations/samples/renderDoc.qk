@@ -1,0 +1,1249 @@
+type Raw = Map<string, json.Value>
+
+type Base = { id?: string, heading?: string }
+
+type Tones = { before: bool[], after: bool[] }
+
+failure SampleRefused { message: string }
+
+const KIND_ALIASES: Map<string, string> = {
+  "summary": "verdict",
+  "outcome": "verdict",
+  "prose": "section",
+  "text": "section",
+  "metrics": "cards",
+  "stats": "cards",
+  "grid": "cards",
+  "before-after": "diff",
+  "code": "terminal",
+  "log": "terminal",
+  "diagram": "figure",
+  "flow": "figure",
+  "image": "figure",
+  "checks": "checklist",
+  "tasks": "checklist",
+  "decision": "question",
+  "ask": "question"
+}
+
+const VERDICT_LABELS: Map<string, string> = { "approved": "Approved", "changes-needed": "Changes needed", "warning": "Warning", "halted": "Halted", "info": "Summary" }
+
+const CHECK_SIGILS: Map<string, string> = { "done": "\u{2713}", "pending": "\u{2824}", "failed": "\u{d7}", "skipped": "\u{2014}" }
+
+const CHECK_PREFIX: Map<string, string> = { " ": "pending", "!": "failed", "-": "skipped", "\u{2013}": "skipped", "\u{2014}": "skipped" }
+
+const LINE_TONE_CLASS: Map<string, string> = { "default": "", "dim": " tone-dim", "add": " tone-add", "del": " tone-del", "warn": " tone-warn-line", "accent": " tone-accent" }
+
+const RESERVED_IDS = ["glyph-field", "sticky-verdict", "sticky-stamp", "sticky-summary", "sticky-link", "tabula-root", "doc-eyebrow", "doc-title", "doc-subtitle", "doc-meta", "doc-outline"]
+
+const SLUG_RE = regex.compile("^[a-z][a-z0-9-]{1,63}$", "")
+
+const WORD_TONE_MAX = 40
+
+const OK_WORDS = regex.compile("^(pass(ed)?|verified|ok|done)\\b", "i")
+
+const DANGER_WORDS = regex.compile("^(fail(ed|ure)?|blocker|defect|major|error)\\b", "i")
+
+const WARN_WORDS = regex.compile("^(warn(ing)?|minor|pending|polish)\\b", "i")
+
+const PATH_CELL = regex.compile("^[\\w@./-]+\\.[a-z][a-z0-9]{0,7}(:\\d+(:\\d+)?)?$", "i")
+
+const ID_CELL = regex.compile("^[A-Z]{1,5}-\\d{1,5}$", "")
+
+const BRACKET_PREFIX = regex.compile("^\\[([ xX!\u{2713}\u{2714}\\-\u{2013}\u{2014}])\\]\\s*", "")
+
+const DATA_IMAGE = regex.compile("^data:image/[\\w.+-]+[;,]", "i")
+
+const LCS_CELLS_MAX = 2250000
+
+const BLANK_SPLIT = regex.compile("\\n\\s*\\n", "")
+
+const LINE_SPLIT = regex.compile("\\n", "")
+
+const CRLF = regex.compile("\\r\\n?", "")
+
+const TRAILING_CR = regex.compile("\\r$", "")
+
+const BULLET = regex.compile("^[-\u{2022}*]\\s+", "")
+
+const SPACES = regex.compile("\\s+", "")
+
+const SVG_OPEN = regex.compile("^\\s*<svg[\\s>]", "i")
+
+const SVG_CLOSE = regex.compile("</svg>\\s*$", "i")
+
+const ADD_LINE = regex.compile("^(\\[PASS\\]|\u{2713}|\u{2714}|\\+ )", "")
+
+const DEL_LINE = regex.compile("^(\\[FAIL\\]|\u{d7}|\u{2717}|\u{2718}|- |ERROR\\b)", "")
+
+const DIM_LINE = regex.compile("^(#|RUN |>>>|\u{2500}\u{2500})", "")
+
+const WARN_LINE = regex.compile("^(WARN\\b|\u{274c})", "")
+
+const TALLY_LINE = regex.compile(`^\\d+ passed${itemGap.GAP}[1-9]\\d* failed`, "")
+
+const SVG_ELEMENTS = "svg a animate animatemotion animatetransform circle clippath defs desc discard ellipse feblend fecolormatrix fecomponenttransfer fecomposite feconvolvematrix fediffuselighting fedisplacementmap fedistantlight fedropshadow feflood fefunca fefuncb fefuncg fefuncr fegaussianblur feimage femerge femergenode femorphology feoffset fepointlight fespecularlighting fespotlight fetile feturbulence filter font font-face font-face-format font-face-name font-face-src font-face-uri g glyph glyphref hatch hatchpath hkern image line lineargradient marker mask mesh meshgradient meshpatch meshrow metadata missing-glyph mpath path pattern polygon polyline radialgradient rect set solidcolor stop switch symbol text textpath title tref tspan use view vkern".split(" ")
+
+const SVG_TOKEN = regex.compile("<!--[\\s\\S]*?(?:-->|$)|<!\\[CDATA\\[[\\s\\S]*?(?:\\]\\]>|$)|<(?:[^<>\"']|\"[^\"]*\"|'[^']*')*(?:>|$)|<", "")
+
+const TAG = regex.compile("^<(/?)([a-zA-Z][\\w.-]*)((?:\\s+[\\w:.-]+\\s*=\\s*(?:\"[^\"<]*\"|'[^'<]*'|[^\\s\"'`=<>/]+))*)\\s*(/?)>$", "")
+
+const ATTR = regex.compile("([\\w:.-]+)\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s\"'`=<>/]+)", "")
+
+const CDATA_END = regex.compile("\\]\\]>$", "")
+
+const HEX_ENTITY = regex.compile("&#x([0-9a-f]+);?", "i")
+
+const DEC_ENTITY = regex.compile("&#(\\d+);?", "")
+
+const NAMED_ENTITY = regex.compile("&([a-z]+);?", "i")
+
+const NAMED_ENTITIES: Map<string, string> = { "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "colon": ":", "sol": "/", "newline": "\n", "tab": "\t" }
+
+const CSS_COMMENT = regex.compile("/\\*[\\s\\S]*?\\*/", "")
+
+const CSS_ESCAPE = regex.compile("\\\\([0-9a-f]{1,6})\\s?|\\\\([^\\r\\n])", "i")
+
+const CONTROLS = regex.compile("[\\s\\u0000-\\u001f]+", "")
+
+const SCRIPT_SCHEME = regex.compile("^(javascript|vbscript|livescript):", "")
+
+const DATA_NOT_IMAGE = regex.compile("^data:(?!image/)", "")
+
+const REMOTE = regex.compile("^(https?:)?//", "")
+
+const CSS_URL = regex.compile("url\\(([^)]*)\\)", "")
+
+const QUOTE_EDGES = regex.compile("^['\"]|['\"]$", "")
+
+const CSS_IMPORT = regex.compile("@import|expression\\(", "")
+
+const HREF_NAME = regex.compile("^(?:xlink:)?href$", "")
+
+const ANIMATED_VALUE = regex.compile("^(?:from|to|by|values)$", "")
+
+const IMAGE_ELEMENT = regex.compile("^(image|feimage)$", "i")
+
+const SVG_HEAD = regex.compile("^<svg\\b([^>]*)>", "i")
+
+const ROLE_ATTR = regex.compile("\\srole=", "i")
+
+const LABEL_ATTR = regex.compile("\\saria-label=", "i")
+
+const BOLD = regex.compile("\\*\\*([^*\\n]+?)\\*\\*", "")
+
+function replaceAll(text: string, re: regex.Regex, each: (m: regex.Match) => string): string {
+  let out = ""
+  let at = 0
+  for (const m of regex.all(re, text)) {
+    out += text.slice(at, m.groups[0]) + each(m)
+    at = m.groups[1]
+  }
+  return out + text.slice(at)
+}
+
+function group(m: regex.Match, text: string, n: int): string | null {
+  return regex.group(m, text, n)
+}
+
+function single(key: string, value: json.Value): Raw {
+  let out: Raw = new Map()
+  out.set(key, value)
+  return out
+}
+
+function isRecord(v: json.Value): bool {
+  return v != null && v.kind == "map"
+}
+
+function rawOf(v: json.Value): Raw {
+  return v != null && v.kind == "map" ? v.map : new Map()
+}
+
+function pick(raw: Raw, names: string[]): json.Value {
+  for (const name of names) {
+    const v = raw.get(name)
+    if (v != null) {
+      return v
+    }
+  }
+  return null
+}
+
+function plainOf(v: json.Value): string {
+  if (v == null) {
+    return ""
+  }
+  if (v.kind == "string") {
+    return v.string
+  }
+  if (v.kind == "int") {
+    return `${v.int}`
+  }
+  if (v.kind == "bool") {
+    return v.bool ? "true" : "false"
+  }
+  if (v.kind == "decimal") {
+    return `${float(v.literal) ?? 0.0}`
+  }
+  return json.stringify(v)
+}
+
+function scalar(v: json.Value): bool {
+  return v != null && (v.kind == "string" || v.kind == "int" || v.kind == "bool" || v.kind == "decimal")
+}
+
+function text(v: json.Value, path: string): string | null fails SampleRefused {
+  if (v == null) {
+    return null
+  }
+  if (v.kind == "string") {
+    const t = v.string.trim()
+    return t == "" ? null : t
+  }
+  if (v.kind == "int" || v.kind == "bool" || v.kind == "decimal") {
+    return plainOf(v)
+  }
+  if (v.kind == "list" && v.list.every(x => scalar(x))) {
+    const joined = v.list.map(x => plainOf(x)).join(" ").trim()
+    return joined == "" ? null : joined
+  }
+  fail SampleRefused { message: `sample(): ${path} must be text` }
+}
+
+function splitLines(s: string, keepBlank: bool, splitter: regex.Regex): string[] {
+  const normalized = regex.replace(CRLF, s, "\n")
+  if (keepBlank) {
+    let parts = regex.split(splitter, normalized)
+    while (parts.length > 0 && parts[parts.length - 1] == "") {
+      parts.pop()
+    }
+    return parts
+  }
+  return regex.split(splitter, normalized).map(p => p.trim()).filter(p => p != "")
+}
+
+function lines(v: json.Value, path: string, splitter: regex.Regex, keepBlank: bool): string[] fails SampleRefused {
+  if (v == null) {
+    return []
+  }
+  if (v.kind == "string") {
+    return splitLines(v.string, keepBlank, splitter)
+  }
+  if (v.kind == "int" || v.kind == "bool" || v.kind == "decimal") {
+    return [plainOf(v)]
+  }
+  if (v.kind == "list") {
+    let out: string[] = []
+    for (let i = 0; i < v.list.length; i += 1) {
+      const item = v.list[i]
+      if (item == null) {
+        continue
+      }
+      if (item.kind == "string") {
+        if (keepBlank) {
+          out.push(regex.replace(TRAILING_CR, item.string, ""))
+        } else if (item.string.trim() != "") {
+          out.push(item.string.trim())
+        }
+        continue
+      }
+      if (item.kind == "int" || item.kind == "bool" || item.kind == "decimal") {
+        out.push(plainOf(item))
+        continue
+      }
+      fail SampleRefused { message: `sample(): ${path}[${i}] must be text` }
+    }
+    return out
+  }
+  fail SampleRefused { message: `sample(): ${path} must be text or a list of text` }
+}
+
+function enumOf(v: json.Value, path: string, allowed: string[], fallback: string): string fails SampleRefused {
+  if (v == null || (v.kind == "string" && v.string == "")) {
+    return fallback
+  }
+  const word = plainOf(v).trim().toLowerCase().split("_").join("-")
+  if (allowed.includes(word)) {
+    return word
+  }
+  fail SampleRefused { message: `sample(): ${path} "${plainOf(v)}" is not one of ${allowed.join(", ")}` }
+}
+
+function normalizeSampleDoc(input: json.Value): sampleContracts.SampleDocV1 fails SampleRefused {
+  if (input != null && input.kind == "string") {
+    return { meta: [], parts: [sectionPart(single("prose", input), "doc")] }
+  }
+  if (!isRecord(input)) {
+    fail SampleRefused { message: "sample(): doc must be an object { parts: [...] }" }
+  }
+  const doc = rawOf(input)
+  const rawParts = pick(doc, ["parts", "blocks"])
+  if (rawParts != null && rawParts.kind != "list") {
+    fail SampleRefused { message: "sample(): doc.parts must be an array of blocks" }
+  }
+  let parts: sampleContracts.SamplePartV1[] = []
+  const verdict = doc.get("verdict")
+  if (verdict != null && verdict.kind == "string" && verdict.string.trim() != "") {
+    parts.push(verdictPart(single("summary", verdict), "doc.verdict"))
+  } else if (isRecord(verdict)) {
+    parts.push(verdictPart(rawOf(verdict), "doc.verdict"))
+  } else if (verdict != null) {
+    fail SampleRefused { message: "sample(): doc.verdict must be text or a verdict block" }
+  }
+  const given = rawParts != null && rawParts.kind == "list" ? rawParts.list : []
+  for (let i = 0; i < given.length; i += 1) {
+    parts.push(partOf(given[i], `parts[${i}]`))
+  }
+  if (parts.length == 0) {
+    fail SampleRefused { message: "sample(): doc.parts is empty \u{2014} give it at least one block" }
+  }
+  let ids: string[] = []
+  for (let i = 0; i < parts.length; i += 1) {
+    parts[i] = keptId(parts[i], ids)
+  }
+  const title = text(doc.get("title"), "doc.title")
+  const subtitle = text(pick(doc, ["subtitle", "lede", "summary"]), "doc.subtitle")
+  const eyebrow = text(pick(doc, ["eyebrow", "kicker"]), "doc.eyebrow")
+  let out: sampleContracts.SampleDocV1 = { meta: lines(doc.get("meta"), "doc.meta", LINE_SPLIT, false), parts }
+  if (title != null) {
+    out.title = title
+  }
+  if (subtitle != null) {
+    out.subtitle = subtitle
+  }
+  if (eyebrow != null) {
+    out.eyebrow = eyebrow
+  }
+  return out
+}
+
+function keptId(part: sampleContracts.SamplePartV1, mut ids: string[]): sampleContracts.SamplePartV1 {
+  if (part.kind == "verdict") {
+    return part
+  }
+  const id = part.id
+  if (id == null) {
+    return part
+  }
+  if (!regex.test(SLUG_RE, id) || id.startsWith("part-") || RESERVED_IDS.includes(id) || ids.includes(id)) {
+    return { ...part, id: null }
+  }
+  ids.push(id)
+  return part
+}
+
+function partOf(raw: json.Value, path: string): sampleContracts.SamplePartV1 fails SampleRefused {
+  if (raw != null && raw.kind == "string") {
+    return sectionPart(single("prose", raw), path)
+  }
+  if (!isRecord(raw)) {
+    fail SampleRefused { message: `sample(): ${path} must be a block object { kind, ... }` }
+  }
+  const r = rawOf(raw)
+  const kind = kindOf(r, path)
+  return match (kind) {
+    "verdict" => verdictPart(r, path),
+    "section" => sectionPart(r, path),
+    "cards" => cardsPart(r, path),
+    "table" => tablePart(r, path),
+    "diff" => diffPart(r, path),
+    "terminal" => terminalPart(r, path),
+    "figure" => figurePart(r, path),
+    "checklist" => checklistPart(r, path),
+    _ => questionPart(r, path)
+  }
+}
+
+function kindOf(raw: Raw, path: string): string fails SampleRefused {
+  const given = pick(raw, ["kind", "type"])
+  const word = given != null && given.kind == "string" ? given.string.trim().toLowerCase().split("_").join("-") : ""
+  if (sampleContracts.SAMPLE_PART_KINDS.includes(word)) {
+    return word
+  }
+  const alias = KIND_ALIASES.get(word)
+  if (alias != null) {
+    return alias
+  }
+  if (raw.get("prose") != null || raw.get("text") != null || raw.get("body") != null || raw.get("content") != null) {
+    return "section"
+  }
+  if (raw.get("rows") != null) {
+    return "table"
+  }
+  const items = raw.get("items")
+  if (items != null && items.kind == "list" && items.list.length > 0 && items.list.every(item => item != null && item.kind == "string")) {
+    return "checklist"
+  }
+  const kinds = sampleContracts.SAMPLE_PART_KINDS.join(", ")
+  if (word == "") {
+    fail SampleRefused { message: `sample(): ${path} has no kind \u{2014} one of ${kinds}` }
+  }
+  fail SampleRefused { message: `sample(): ${path}.kind "${plainOf(given)}" is not one of ${kinds}` }
+}
+
+function verdictPart(raw: Raw, path: string): sampleContracts.SamplePartV1 fails SampleRefused {
+  const status = enumOf(raw.get("status"), `${path}.status`, sampleContracts.SAMPLE_VERDICT_STATUSES, "info")
+  const summary = text(pick(raw, ["summary", "text", "outcome", "message"]), `${path}.summary`)
+  if (summary == null || summary == "") {
+    fail SampleRefused { message: `sample(): ${path} verdict needs a summary` }
+  }
+  const label = text(pick(raw, ["label", "title", "stamp"]), `${path}.label`) ?? VERDICT_LABELS.get(status) ?? "Summary"
+  const detail = text(raw.get("detail"), `${path}.detail`)
+  return { kind: "verdict", status, label, summary, detail }
+}
+
+function baseOf(raw: Raw, path: string): Base fails SampleRefused {
+  const heading = text(pick(raw, ["heading", "title"]), `${path}.heading`)
+  const id = raw.get("id")
+  let out: Base = {}
+  if (id != null && id.kind == "string") {
+    out.id = id.string.trim()
+  }
+  if (heading != null) {
+    out.heading = heading
+  }
+  return out
+}
+
+function sectionPart(raw: Raw, path: string): sampleContracts.SamplePartV1 fails SampleRefused {
+  const base = baseOf(raw, path)
+  const prose = lines(pick(raw, ["prose", "body", "content", "text", "paragraphs"]), `${path}.prose`, BLANK_SPLIT, false)
+  const items = lines(pick(raw, ["items", "bullets", "list"]), `${path}.items`, LINE_SPLIT, false).map(item => regex.replace(BULLET, item, ""))
+  const note = text(pick(raw, ["note", "callout", "aside"]), `${path}.note`)
+  if (base.heading == null && prose.length == 0 && items.length == 0 && note == null) {
+    fail SampleRefused { message: `sample(): ${path} section has nothing to show \u{2014} heading, prose, items or note` }
+  }
+  return { kind: "section", id: base.id, heading: base.heading, prose, items, note }
+}
+
+function cardsPart(raw: Raw, path: string): sampleContracts.SamplePartV1 fails SampleRefused {
+  const base = baseOf(raw, path)
+  const rawItems = pick(raw, ["items", "cards", "metrics", "stats"])
+  if (rawItems == null || rawItems.kind != "list" || rawItems.list.length == 0) {
+    fail SampleRefused { message: `sample(): ${path} cards needs items: [{ label, value, body }]` }
+  }
+  let items: sampleContracts.SampleCardV1[] = []
+  for (let i = 0; i < rawItems.list.length; i += 1) {
+    const item = rawItems.list[i]
+    const p = `${path}.items[${i}]`
+    const r: Raw = isRecord(item) ? rawOf(item) : single("title", item)
+    const tone = enumOf(r.get("tone"), `${p}.tone`, sampleContracts.SAMPLE_TONES, "default")
+    let label = text(pick(r, ["label", "caption"]), `${p}.label`)
+    let title = text(pick(r, ["title", "heading", "name"]), `${p}.title`)
+    if (label == null && title != null) {
+      label = title
+      title = null
+    }
+    const value = text(pick(r, ["value", "figure", "number"]), `${p}.value`)
+    const body = text(pick(r, ["body", "text", "detail", "description"]), `${p}.body`)
+    if (label == null && value == null && body == null) {
+      fail SampleRefused { message: `sample(): ${p} needs a label, a value or a body` }
+    }
+    items.push({ label, value, title, body, tone })
+  }
+  const given = pick(raw, ["columns", "cols"])
+  let columns = items.length <= 2 ? 2 : 3
+  if (given != null) {
+    const n = given.kind == "int" ? given.int : given.kind == "string" ? int(given.string.trim()) ?? 0 : 0
+    if (n != 2 && n != 3 && n != 4) {
+      fail SampleRefused { message: `sample(): ${path}.columns must be 2, 3 or 4` }
+    }
+    columns = n
+  }
+  return { kind: "cards", id: base.id, heading: base.heading, columns, items }
+}
+
+function cellOf(cell: json.Value, path: string): sampleContracts.SampleCellV1 fails SampleRefused {
+  if (isRecord(cell)) {
+    const r = rawOf(cell)
+    const t = text(pick(r, ["text", "value", "label"]), `${path}.text`) ?? ""
+    return { text: t, tone: enumOf(r.get("tone"), `${path}.tone`, sampleContracts.SAMPLE_CELL_TONES, "default") }
+  }
+  if (cell != null && cell.kind == "list") {
+    fail SampleRefused { message: `sample(): ${path} must be a cell: text or { text, tone }` }
+  }
+  const plain = regex.replace(BRACKET_PREFIX, plainOf(cell), "").trim()
+  return { text: plain, tone: autoCellTone(plain) }
+}
+
+function autoCellTone(plain: string): string {
+  if (plain == "") {
+    return "default"
+  }
+  if (utf8.count(plain) <= WORD_TONE_MAX) {
+    if (regex.test(OK_WORDS, plain)) {
+      return "ok"
+    }
+    if (regex.test(DANGER_WORDS, plain)) {
+      return "danger"
+    }
+    if (regex.test(WARN_WORDS, plain)) {
+      return "warn"
+    }
+  }
+  if (regex.test(PATH_CELL, plain) || regex.test(ID_CELL, plain)) {
+    return "mono"
+  }
+  return "default"
+}
+
+function tablePart(raw: Raw, path: string): sampleContracts.SamplePartV1 fails SampleRefused {
+  const base = baseOf(raw, path)
+  const rawRows = pick(raw, ["rows", "data"])
+  if (rawRows == null || rawRows.kind != "list" || rawRows.list.length == 0) {
+    fail SampleRefused { message: `sample(): ${path} table needs rows` }
+  }
+  let columns = lines(pick(raw, ["columns", "headers", "header"]), `${path}.columns`, LINE_SPLIT, false)
+  const first = rawRows.list[0]
+  if (columns.length == 0 && isRecord(first)) {
+    for (const key of rawOf(first).keys()) {
+      columns.push(key)
+    }
+  }
+  let rows: sampleContracts.SampleCellV1[][] = []
+  for (let r = 0; r < rawRows.list.length; r += 1) {
+    const row = rawRows.list[r]
+    const p = `${path}.rows[${r}]`
+    let cells: sampleContracts.SampleCellV1[] = []
+    if (row != null && row.kind == "list") {
+      for (let c = 0; c < row.list.length; c += 1) {
+        cells.push(cellOf(row.list[c], `${p}[${c}]`))
+      }
+    } else if (isRecord(row)) {
+      if (columns.length == 0) {
+        fail SampleRefused { message: `sample(): ${p} is an object row but the table has no columns` }
+      }
+      const fields = rawOf(row)
+      for (const key of columns) {
+        cells.push(cellOf(fields.get(key), `${p}.${key}`))
+      }
+    } else {
+      cells.push(cellOf(row, p))
+    }
+    while (columns.length > 0 && cells.length < columns.length) {
+      cells.push({ text: "", tone: "default" })
+    }
+    rows.push(cells)
+  }
+  const caption = text(pick(raw, ["caption", "note"]), `${path}.caption`)
+  return { kind: "table", id: base.id, heading: base.heading, caption, columns, rows }
+}
+
+function diffSide(raw: json.Value, path: string, fallbackLabel: string): sampleContracts.SampleDiffSideV1 fails SampleRefused {
+  const r: Raw = isRecord(raw) ? rawOf(raw) : single("code", raw)
+  const label = text(pick(r, ["label", "title"]), `${path}.label`) ?? fallbackLabel
+  const meta = text(pick(r, ["meta", "file", "path"]), `${path}.meta`)
+  const startRaw = pick(r, ["start", "from", "line"])
+  let start = 1
+  if (startRaw != null) {
+    const n = startRaw.kind == "int" ? startRaw.int : startRaw.kind == "string" ? int(startRaw.string.trim()) ?? 0 : 0
+    if (n < 1) {
+      fail SampleRefused { message: `sample(): ${path}.start must be a whole line number from 1` }
+    }
+    start = n
+  }
+  const list = lines(pick(r, ["code", "prose", "text", "lines", "content"]), `${path}.code`, LINE_SPLIT, true)
+  return { label, meta, start, lines: list.length > 0 ? list : [""] }
+}
+
+function diffPart(raw: Raw, path: string): sampleContracts.SamplePartV1 fails SampleRefused {
+  const base = baseOf(raw, path)
+  const before = pick(raw, ["before", "old", "left"])
+  const after = pick(raw, ["after", "new", "right"])
+  if (before == null || after == null) {
+    fail SampleRefused { message: `sample(): ${path} diff needs before and after` }
+  }
+  const caption = text(pick(raw, ["caption", "note"]), `${path}.caption`)
+  return { kind: "diff", id: base.id, heading: base.heading, caption, before: diffSide(before, `${path}.before`, "Before"), after: diffSide(after, `${path}.after`, "After") }
+}
+
+function autoLineTone(line: string): string {
+  const t = line.trimStart()
+  if (regex.test(ADD_LINE, t)) {
+    return "add"
+  }
+  if (regex.test(DEL_LINE, t)) {
+    return "del"
+  }
+  if (regex.test(DIM_LINE, t)) {
+    return "dim"
+  }
+  if (regex.test(WARN_LINE, t) || regex.test(TALLY_LINE, t)) {
+    return "warn"
+  }
+  return "default"
+}
+
+function terminalPart(raw: Raw, path: string): sampleContracts.SamplePartV1 fails SampleRefused {
+  const base = baseOf(raw, path)
+  const title = text(pick(raw, ["title", "label"]), `${path}.title`) ?? "Terminal"
+  const command = text(pick(raw, ["command", "cmd"]), `${path}.command`)
+  const source = pick(raw, ["lines", "output", "code", "text", "content"])
+  let list: json.Value[] = []
+  if (source != null && source.kind == "string") {
+    for (const line of splitLines(source.string, true, LINE_SPLIT)) {
+      list.push(line)
+    }
+  } else if (source != null && source.kind == "list") {
+    list = source.list
+  } else if (source != null) {
+    list = [source]
+  }
+  let termLines: sampleContracts.SampleTermLineV1[] = []
+  for (let i = 0; i < list.length; i += 1) {
+    const line = list[i]
+    const p = `${path}.lines[${i}]`
+    if (isRecord(line)) {
+      const r = rawOf(line)
+      termLines.push({ text: text(pick(r, ["text", "line", "value"]), `${p}.text`) ?? "", tone: enumOf(r.get("tone"), `${p}.tone`, sampleContracts.SAMPLE_LINE_TONES, "default") })
+      continue
+    }
+    if (line != null && line.kind == "list") {
+      fail SampleRefused { message: `sample(): ${p} must be a line: text or { text, tone }` }
+    }
+    const t = plainOf(line)
+    termLines.push({ text: t, tone: autoLineTone(t) })
+  }
+  if (termLines.length == 0 && command == null) {
+    fail SampleRefused { message: `sample(): ${path} terminal needs lines (or a command)` }
+  }
+  const caption = text(pick(raw, ["caption", "note"]), `${path}.caption`)
+  return { kind: "terminal", id: base.id, heading: base.heading, title, command, lines: termLines, caption }
+}
+
+function figurePart(raw: Raw, path: string): sampleContracts.SamplePartV1 fails SampleRefused {
+  const base = baseOf(raw, path)
+  const rawSteps = pick(raw, ["steps", "nodes", "flow"])
+  let steps: sampleContracts.SampleStepV1[] = []
+  if (rawSteps != null) {
+    if (rawSteps.kind != "list") {
+      fail SampleRefused { message: `sample(): ${path}.steps must be a list of steps` }
+    }
+    for (let i = 0; i < rawSteps.list.length; i += 1) {
+      const step = rawSteps.list[i]
+      const p = `${path}.steps[${i}]`
+      const r: Raw = isRecord(step) ? rawOf(step) : single("label", step)
+      const label = text(pick(r, ["label", "title", "name"]), `${p}.label`)
+      if (label == null || label == "") {
+        fail SampleRefused { message: `sample(): ${p} needs a label` }
+      }
+      const given = text(r.get("text"), `${p}.text`)
+      const detail = text(pick(r, ["detail", "description"]), `${p}.detail`)
+      const meta = text(pick(r, ["meta", "code"]), `${p}.meta`)
+      steps.push({ label, text: given ?? detail, detail: meta ?? (given != null ? detail : null) })
+    }
+  }
+  let svg: string | null = null
+  const givenSvg = raw.get("svg")
+  if (givenSvg != null) {
+    if (givenSvg.kind != "string" || !regex.test(SVG_OPEN, givenSvg.string) || !regex.test(SVG_CLOSE, givenSvg.string)) {
+      fail SampleRefused { message: `sample(): ${path}.svg must be an inline <svg>\u{2026}</svg>` }
+    }
+    svg = sanitizeSvg(givenSvg.string.trim())
+  }
+  let src: string | null = null
+  const givenSrc = raw.get("src")
+  if (givenSrc != null && givenSrc.kind == "string" && regex.test(DATA_IMAGE, givenSrc.string.trim())) {
+    src = givenSrc.string.trim()
+  }
+  if (steps.length == 0 && svg == null && src == null) {
+    fail SampleRefused { message: `sample(): ${path} figure needs steps, an inline svg or a data:image src (remote urls are dropped)` }
+  }
+  const caption = text(pick(raw, ["caption", "note"]), `${path}.caption`)
+  const alt = text(raw.get("alt"), `${path}.alt`) ?? base.heading ?? (steps.length > 0 ? steps.map(s => s.label).join(" \u{2192} ") : "Figure")
+  return { kind: "figure", id: base.id, heading: base.heading, steps, svg, src, alt, caption }
+}
+
+function checklistPart(raw: Raw, path: string): sampleContracts.SamplePartV1 fails SampleRefused {
+  const base = baseOf(raw, path)
+  const rawItems = pick(raw, ["items", "checks", "tasks"])
+  if (rawItems == null || rawItems.kind != "list" || rawItems.list.length == 0) {
+    fail SampleRefused { message: `sample(): ${path} checklist needs items` }
+  }
+  let items: sampleContracts.SampleCheckV1[] = []
+  for (let i = 0; i < rawItems.list.length; i += 1) {
+    const item = rawItems.list[i]
+    const p = `${path}.items[${i}]`
+    if (isRecord(item)) {
+      const r = rawOf(item)
+      const t = text(pick(r, ["text", "label", "title"]), `${p}.text`)
+      if (t == null || t == "") {
+        fail SampleRefused { message: `sample(): ${p} needs text` }
+      }
+      const detail = text(pick(r, ["detail", "note"]), `${p}.detail`)
+      let state = enumOf(pick(r, ["state", "status"]), `${p}.state`, sampleContracts.SAMPLE_CHECK_STATES, "done")
+      const done = r.get("done")
+      if (r.get("state") == null && r.get("status") == null && done != null && done.kind == "bool") {
+        state = done.bool ? "done" : "pending"
+      }
+      items.push({ text: t, state, detail })
+      continue
+    }
+    if (item != null && item.kind == "list") {
+      fail SampleRefused { message: `sample(): ${p} must be an item: text or { text, state, detail }` }
+    }
+    const s = plainOf(item)
+    const m = regex.find(BRACKET_PREFIX, s, 0)
+    const state = m != null ? CHECK_PREFIX.get(group(m, s, 1) ?? "") ?? "done" : "done"
+    const t = regex.replace(BRACKET_PREFIX, s, "").trim()
+    if (t == "") {
+      fail SampleRefused { message: `sample(): ${p} needs text` }
+    }
+    items.push({ text: t, state })
+  }
+  return { kind: "checklist", id: base.id, heading: base.heading, items }
+}
+
+function questionPart(raw: Raw, path: string): sampleContracts.SamplePartV1 fails SampleRefused {
+  const heading = text(pick(raw, ["heading", "question", "title"]), `${path}.heading`)
+  if (heading == null || heading == "") {
+    fail SampleRefused { message: `sample(): ${path} question needs a heading` }
+  }
+  const id = raw.get("id")
+  const prompt = text(pick(raw, ["prompt", "body", "detail"]), `${path}.prompt`)
+  const rawOptions = pick(raw, ["options", "choices"])
+  if (rawOptions == null || rawOptions.kind != "list" || rawOptions.list.length == 0) {
+    fail SampleRefused { message: `sample(): ${path} question needs options` }
+  }
+  let options: sampleContracts.SampleOptionV1[] = []
+  for (let i = 0; i < rawOptions.list.length; i += 1) {
+    const opt = rawOptions.list[i]
+    const p = `${path}.options[${i}]`
+    const r: Raw = isRecord(opt) ? rawOf(opt) : single("label", opt)
+    const label = text(pick(r, ["label", "text", "title"]), `${p}.label`)
+    if (label == null || label == "") {
+      fail SampleRefused { message: `sample(): ${p} needs a label` }
+    }
+    const recommended = r.get("recommended")
+    options.push({ label, description: text(pick(r, ["description", "detail", "body"]), `${p}.description`), recommended: recommended != null && recommended.kind == "bool" && recommended.bool })
+  }
+  return { kind: "question", id: id != null && id.kind == "string" ? id.string.trim() : null, heading, prompt, options }
+}
+
+function decodeEntities(value: string): string {
+  const hex = replaceAll(value, HEX_ENTITY, m => fromCodePoint(Math.min(parseInt(group(m, value, 1) ?? "0", 16) ?? 0, 0x10ffff)))
+  const dec = replaceAll(hex, DEC_ENTITY, m => fromCodePoint(Math.min(parseInt(group(m, hex, 1) ?? "0", 10) ?? 0, 0x10ffff)))
+  return replaceAll(dec, NAMED_ENTITY, m => NAMED_ENTITIES.get((group(m, dec, 1) ?? "").toLowerCase()) ?? dec.slice(m.groups[0], m.groups[1]))
+}
+
+function safeSvgReference(value: string, image: bool): bool {
+  const v = value.trim()
+  return v.startsWith("#") || (image && regex.test(DATA_IMAGE, v))
+}
+
+function unsafeValue(value: string): bool {
+  const decoded = regex.replace(CSS_COMMENT, decodeEntities(value), "")
+  const unescaped = replaceAll(decoded, CSS_ESCAPE, m => {
+    const hex = group(m, decoded, 1)
+    return hex != null ? fromCodePoint(Math.min(parseInt(hex, 16) ?? 0, 0x10ffff)) : group(m, decoded, 2) ?? ""
+  })
+  const v = regex.replace(CONTROLS, unescaped, "").toLowerCase()
+  if (regex.test(SCRIPT_SCHEME, v) || regex.test(DATA_NOT_IMAGE, v) || regex.test(REMOTE, v)) {
+    return true
+  }
+  for (const m of regex.all(CSS_URL, v)) {
+    if (!safeSvgReference(regex.replace(QUOTE_EDGES, group(m, v, 1) ?? "", ""), true)) {
+      return true
+    }
+  }
+  return regex.test(CSS_IMPORT, v)
+}
+
+function sanitizeSvg(svg: string): string {
+  return replaceAll(svg, SVG_TOKEN, m => sanitizedToken(svg.slice(m.groups[0], m.groups[1])))
+}
+
+function sanitizedToken(token: string): string {
+  if (token.startsWith("<![CDATA[")) {
+    return escapeHtml(regex.replace(CDATA_END, token.slice(9), ""))
+  }
+  const tag = regex.find(TAG, token, 0)
+  if (tag == null) {
+    return ""
+  }
+  const end = group(tag, token, 1) ?? ""
+  const name = group(tag, token, 2) ?? ""
+  const attrs = group(tag, token, 3) ?? ""
+  const close = group(tag, token, 4) ?? ""
+  if (!SVG_ELEMENTS.includes(name.toLowerCase())) {
+    return ""
+  }
+  if (end != "") {
+    return attrs == "" && close == "" ? `</${name}>` : ""
+  }
+  let order: string[] = []
+  let fields: Map<string, [string, string]> = new Map()
+  for (const a of regex.all(ATTR, attrs)) {
+    const attr = group(a, attrs, 1) ?? ""
+    const raw = group(a, attrs, 2) ?? ""
+    const value = decodeEntities(raw.startsWith("\"") || raw.startsWith("'") ? raw.slice(1, raw.length - 1) : raw)
+    const lower = attr.toLowerCase()
+    if (!fields.has(lower)) {
+      fields.set(lower, [attr, value])
+      order.push(lower)
+    }
+  }
+  const animatedField = fields.get("attributename")
+  const animated = animatedField == null ? "" : animatedField[1].toLowerCase()
+  if (animated != "" && (animated.startsWith("on") || animated == "xml:base" || animated.startsWith("xmlns"))) {
+    return ""
+  }
+  let kept: string[] = []
+  for (const lower of order) {
+    const field = fields.get(lower)
+    if (field == null) {
+      continue
+    }
+    const attr = field[0]
+    const value = field[1]
+    if (lower.startsWith("on") || lower == "xml:base") {
+      continue
+    }
+    if (lower == "xmlns" || lower.startsWith("xmlns:")) {
+      if (value != "http://www.w3.org/2000/svg" && value != "http://www.w3.org/1999/xlink") {
+        continue
+      }
+    } else {
+      const values = lower == "values" ? value.split(";") : [value]
+      const reference = regex.test(HREF_NAME, lower) || (regex.test(ANIMATED_VALUE, lower) && regex.test(HREF_NAME, animated))
+      const image = regex.test(IMAGE_ELEMENT, name)
+      if (values.some(v => unsafeValue(v) || (reference && !safeSvgReference(v, image)))) {
+        continue
+      }
+    }
+    kept.push(`${attr}="${escapeHtml(value)}"`)
+  }
+  return `<${name}${kept.length > 0 ? ` ${kept.join(" ")}` : ""}${close != "" ? " /" : ""}>`
+}
+
+function renderSampleDoc(doc: sampleContracts.SampleDocV1, givenTitle: string | null): string {
+  const title = regex.replace(SPACES, givenTitle ?? doc.title ?? "Sample", " ").trim()
+  let body: string[] = []
+  for (let i = 0; i < doc.parts.length; i += 1) {
+    body.push(renderPart(doc.parts[i], i + 1))
+  }
+  return [
+    "<!doctype html>",
+    "<html lang=\"en\">",
+    "<head>",
+    "<meta charset=\"utf-8\">",
+    "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
+    "<meta name=\"color-scheme\" content=\"dark\">",
+    "<meta name=\"referrer\" content=\"no-referrer\">",
+    "<link rel=\"icon\" href=\"data:,\">",
+    `<title>${escapeHtml(title != "" ? title : "Sample")}${itemGap.GAP}Mercury</title>`,
+    `<style>${docTheme.docStyle()}</style>`,
+    "</head>",
+    "<body>",
+    "<canvas class=\"glyph-field\" id=\"glyph-field\" aria-hidden=\"true\"></canvas>",
+    "<div class=\"sticky-verdict\" id=\"sticky-verdict\" hidden>",
+    "  <span class=\"sticky-stamp\" id=\"sticky-stamp\"></span>",
+    "  <span class=\"sticky-summary\" id=\"sticky-summary\"></span>",
+    "  <a class=\"sticky-link\" id=\"sticky-link\" href=\"#\" hidden>Decision \u{2193}</a>",
+    "</div>",
+    "<main class=\"tabula\" id=\"tabula-root\">",
+    "",
+    renderHeader(doc, title != "" ? title : "Sample"),
+    "",
+    ...body,
+    "</main>",
+    `<script>${docTheme.DOC_SCRIPT}</script>`,
+    "</body>",
+    "</html>",
+    ""
+  ].join("\n")
+}
+
+function renderHeader(doc: sampleContracts.SampleDocV1, title: string): string {
+  const eyebrow = (doc.eyebrow ?? "Sample").toUpperCase()
+  let out = [
+    "  <header class=\"doc-header\" id=\"part-0-header\" data-part=\"header\">",
+    "    <div class=\"brand-lockup\">",
+    `      ${docTheme.DOC_BRAND_MARK}`,
+    `      <div class="eyebrow" id="doc-eyebrow"><span class="eyebrow-brand">MERCURY</span> ${escapeHtml(eyebrow)}</div>`,
+    "    </div>",
+    `    <h1 class="doc-title" id="doc-title">${escapeHtml(title)}</h1>`
+  ]
+  const subtitle = doc.subtitle
+  if (subtitle != null) {
+    out.push(`    <p class="doc-subtitle" id="doc-subtitle">${inline(subtitle)}</p>`)
+  }
+  if (doc.meta.length > 0) {
+    out.push("    <div class=\"meta-strip\" id=\"doc-meta\" aria-label=\"Document metadata\">")
+    out.push(`      ${doc.meta.map(item => `<span class="meta-item">${inline(item)}</span>`).join("")}`)
+    out.push("    </div>")
+  }
+  out.push("    <nav class=\"doc-outline\" id=\"doc-outline\" aria-label=\"Sections\" hidden></nav>")
+  out.push("  </header>")
+  return out.join("\n")
+}
+
+function renderPart(part: sampleContracts.SamplePartV1, n: int): string {
+  if (part.kind == "verdict") {
+    return renderVerdict(part, n)
+  }
+  if (part.kind == "section") {
+    return renderSection(part, n)
+  }
+  if (part.kind == "cards") {
+    return renderCards(part, n)
+  }
+  if (part.kind == "table") {
+    return renderTable(part, n)
+  }
+  if (part.kind == "diff") {
+    return renderDiff(part, n)
+  }
+  if (part.kind == "terminal") {
+    return renderTerminal(part, n)
+  }
+  if (part.kind == "figure") {
+    return renderFigure(part, n)
+  }
+  if (part.kind == "checklist") {
+    return renderChecklist(part, n)
+  }
+  return renderQuestion(part, n)
+}
+
+function opened(kind: string, id: string | null, heading: string | null, n: int): string {
+  let out = [`  <section class="part part-${kind}" id="${id ?? `part-${n}-${kind}`}" data-part="${kind}">`]
+  if (heading != null) {
+    out.push(`    <h2 class="section-title" id="part-${n}-heading">${escapeHtml(heading)}</h2>`)
+  }
+  return out.join("\n")
+}
+
+function captionLines(caption: string | null, n: int): string[] {
+  return caption != null ? [`    <p class="part-caption" id="part-${n}-caption">${inline(caption)}</p>`] : []
+}
+
+function renderVerdict(part: sampleContracts.SamplePartV1, n: int): string {
+  if (part.kind != "verdict") {
+    return ""
+  }
+  let out = [
+    `  <section class="part part-verdict status-${part.status}" id="part-${n}-verdict" data-part="verdict" aria-label="${part.status == "info" ? "Summary" : "Verdict"}">`,
+    `    <div class="verdict-stamp" id="part-${n}-stamp">${escapeHtml(part.label)}</div>`,
+    `    <p class="verdict-summary" id="part-${n}-summary">${inline(part.summary)}</p>`
+  ]
+  const detail = part.detail
+  if (detail != null) {
+    out.push(`    <p class="verdict-detail" id="part-${n}-detail">${inline(detail)}</p>`)
+  }
+  out.push("  </section>", "")
+  return out.join("\n")
+}
+
+function renderSection(part: sampleContracts.SamplePartV1, n: int): string {
+  if (part.kind != "section") {
+    return ""
+  }
+  let out = [opened("section", part.id, part.heading, n)]
+  const note = part.note
+  if (part.prose.length > 0 || part.items.length > 0 || note != null) {
+    out.push("    <div class=\"prose-body\">")
+    for (let i = 0; i < part.prose.length; i += 1) {
+      out.push(`      <p class="prose-p" id="part-${n}-p-${i + 1}">${inline(part.prose[i])}</p>`)
+    }
+    if (part.items.length > 0) {
+      out.push(`      <ul class="prose-list" id="part-${n}-list">`)
+      for (let i = 0; i < part.items.length; i += 1) {
+        out.push(`        <li class="prose-li" id="part-${n}-li-${i + 1}">${inline(part.items[i])}</li>`)
+      }
+      out.push("      </ul>")
+    }
+    if (note != null) {
+      out.push(`      <aside class="prose-note" id="part-${n}-note">${inline(note)}</aside>`)
+    }
+    out.push("    </div>")
+  }
+  out.push("  </section>", "")
+  return out.join("\n")
+}
+
+function renderCards(part: sampleContracts.SamplePartV1, n: int): string {
+  if (part.kind != "cards") {
+    return ""
+  }
+  let out = [opened("cards", part.id, part.heading, n), `    <div class="card-grid cols-${part.columns}" id="part-${n}-grid">`]
+  for (let i = 0; i < part.items.length; i += 1) {
+    const card = part.items[i]
+    const m = i + 1
+    out.push(`      <article class="card${card.tone == "default" ? "" : ` tone-${card.tone}`}" id="part-${n}-card-${m}">`)
+    const label = card.label
+    const value = card.value
+    const title = card.title
+    const body = card.body
+    if (label != null) {
+      out.push(`        <span class="label">${escapeHtml(label)}</span>`)
+    }
+    if (value != null) {
+      out.push(`        <div class="card-value" id="part-${n}-value-${m}">${escapeHtml(value)}</div>`)
+    }
+    if (title != null) {
+      out.push(`        <h3 class="card-title" id="part-${n}-title-${m}">${escapeHtml(title)}</h3>`)
+    }
+    if (body != null) {
+      out.push(`        <p class="card-body">${inline(body)}</p>`)
+    }
+    out.push("      </article>")
+  }
+  out.push("    </div>", "  </section>", "")
+  return out.join("\n")
+}
+
+function renderTable(part: sampleContracts.SamplePartV1, n: int): string {
+  if (part.kind != "table") {
+    return ""
+  }
+  let out = [opened("table", part.id, part.heading, n), "    <div class=\"table-wrap\">", `      <table class="data-table${part.rows.length > 8 ? " long" : ""}" id="part-${n}-datatable">`]
+  if (part.columns.length > 0) {
+    out.push(`        <thead><tr>${part.columns.map(c => `<th scope="col">${escapeHtml(c)}</th>`).join("")}</tr></thead>`)
+  }
+  out.push("        <tbody>")
+  for (let r = 0; r < part.rows.length; r += 1) {
+    let cells: string[] = []
+    for (let c = 0; c < part.rows[r].length; c += 1) {
+      const cell = part.rows[r][c]
+      const cls = cell.tone == "default" ? "table-cell" : `table-cell cell-${cell.tone}`
+      const body = cell.tone == "default" ? inline(cell.text) : escapeHtml(cell.text)
+      cells.push(`<td id="part-${n}-cell-${r + 1}-${c + 1}" class="${cls}">${body}</td>`)
+    }
+    out.push(`          <tr id="part-${n}-row-${r + 1}" class="table-row">${cells.join("")}</tr>`)
+  }
+  out.push("        </tbody>", "      </table>", "    </div>", ...captionLines(part.caption, n), "  </section>", "")
+  return out.join("\n")
+}
+
+function diffPane(side: sampleContracts.SampleDiffSideV1, which: string, changed: bool[], n: int): string[] {
+  const short = which == "before" ? "b" : "a"
+  const tone = which == "before" ? " tone-del" : " tone-add"
+  let code = ""
+  for (let i = 0; i < side.lines.length; i += 1) {
+    code += `<span class="code-line${changed[i] ? tone : ""}" id="part-${n}-${short}-${i + 1}"><span class="line-num">${side.start + i}</span>${escapeHtml(side.lines[i])}</span>`
+  }
+  const meta = side.meta
+  return [
+    `      <div class="diff-pane diff-${which}" id="part-${n}-${which}">`,
+    `        <div class="diff-bar"><span class="diff-label">${escapeHtml(side.label)}</span>${meta != null ? `<span class="diff-meta">${escapeHtml(meta)}</span>` : ""}</div>`,
+    `        <pre class="diff-code" id="part-${n}-${which}-pre" tabindex="0">${code}</pre>`,
+    "      </div>"
+  ]
+}
+
+function renderDiff(part: sampleContracts.SamplePartV1, n: int): string {
+  if (part.kind != "diff") {
+    return ""
+  }
+  const tones = diffTones(part.before.lines, part.after.lines)
+  const caption = part.caption
+  return [
+    opened("diff", part.id, part.heading, n),
+    "    <div class=\"diff-tools\">",
+    ...(caption != null ? [`      <p class="part-caption" id="part-${n}-caption">${inline(caption)}</p>`] : []),
+    "      <div class=\"diff-actions\">",
+    `        <button type="button" class="btn-ghost" data-diff-toggle="part-${n}-grid" aria-pressed="false">Unified view</button>`,
+    `        <button type="button" class="btn-ghost" data-copy-target="part-${n}-after-pre">Copy after</button>`,
+    "      </div>",
+    "    </div>",
+    `    <div class="diff-grid" id="part-${n}-grid">`,
+    ...diffPane(part.before, "before", tones.before, n),
+    ...diffPane(part.after, "after", tones.after, n),
+    "    </div>",
+    "  </section>",
+    ""
+  ].join("\n")
+}
+
+function diffTones(before: string[], after: string[]): Tones {
+  const n = before.length
+  const m = after.length
+  let changedBefore = before.map(_ => true)
+  let changedAfter = after.map(_ => true)
+  if (n * m > LCS_CELLS_MAX) {
+    for (let i = 0; i < Math.min(n, m); i += 1) {
+      if (before[i] == after[i]) {
+        changedBefore[i] = false
+        changedAfter[i] = false
+      }
+    }
+    return { before: changedBefore, after: changedAfter }
+  }
+  const width = m + 1
+  let table: int[] = []
+  for (let k = 0; k < (n + 1) * width; k += 1) {
+    table.push(0)
+  }
+  for (let i = n - 1; i >= 0; i -= 1) {
+    for (let j = m - 1; j >= 0; j -= 1) {
+      table[i * width + j] = before[i] == after[j] ? table[(i + 1) * width + j + 1] + 1 : Math.max(table[(i + 1) * width + j], table[i * width + j + 1])
+    }
+  }
+  let i = 0
+  let j = 0
+  while (i < n && j < m) {
+    if (before[i] == after[j]) {
+      changedBefore[i] = false
+      changedAfter[j] = false
+      i += 1
+      j += 1
+    } else if (table[(i + 1) * width + j] >= table[i * width + j + 1]) {
+      i += 1
+    } else {
+      j += 1
+    }
+  }
+  return { before: changedBefore, after: changedAfter }
+}
+
+function renderTerminal(part: sampleContracts.SamplePartV1, n: int): string {
+  if (part.kind != "terminal") {
+    return ""
+  }
+  let code = ""
+  for (let i = 0; i < part.lines.length; i += 1) {
+    const line = part.lines[i]
+    code += `<span class="term-line${LINE_TONE_CLASS.get(line.tone) ?? ""}" id="part-${n}-line-${i + 1}"><span class="line-num">${i + 1}</span>${escapeHtml(line.text)}</span>`
+  }
+  const command = part.command
+  return [
+    opened("terminal", part.id, part.heading, n),
+    `    <figure class="term-box" id="part-${n}-termbox">`,
+    "      <div class=\"term-bar\">",
+    `        <span class="term-title">${escapeHtml(part.title)}</span>`,
+    ...(command != null ? [`        <span class="term-cmd" id="part-${n}-cmd">${escapeHtml(command)}</span>`] : []),
+    `        <button type="button" class="btn-ghost" data-copy-target="part-${n}-pre">Copy</button>`,
+    "      </div>",
+    `      <pre class="term-pre" id="part-${n}-pre" tabindex="0">${code}</pre>`,
+    "    </figure>",
+    ...captionLines(part.caption, n),
+    "  </section>",
+    ""
+  ].join("\n")
+}
+
+function labelledSvg(svg: string, alt: string): string {
+  return replaceAll(svg, SVG_HEAD, m => {
+    let a = group(m, svg, 1) ?? ""
+    if (!regex.test(ROLE_ATTR, a)) {
+      a += " role=\"img\""
+    }
+    if (!regex.test(LABEL_ATTR, a)) {
+      a += ` aria-label="${escapeHtml(alt)}"`
+    }
+    return `<svg${a}>`
+  })
+}
+
+function renderFigure(part: sampleContracts.SamplePartV1, n: int): string {
+  if (part.kind != "figure") {
+    return ""
+  }
+  let out = [opened("figure", part.id, part.heading, n)]
+  if (part.steps.length > 0) {
+    out.push(`    <div class="flow" id="part-${n}-flow" role="list" aria-label="${escapeHtml(part.alt)}">`)
+    for (let i = 0; i < part.steps.length; i += 1) {
+      const step = part.steps[i]
+      let cells = [`<span class="label">${escapeHtml(step.label)}</span>`]
+      const given = step.text
+      const detail = step.detail
+      if (given != null) {
+        cells.push(`<span class="flow-text">${escapeHtml(given)}</span>`)
+      }
+      if (detail != null) {
+        cells.push(`<span class="flow-detail">${escapeHtml(detail)}</span>`)
+      }
+      out.push(`      <div class="flow-step" role="listitem" id="part-${n}-step-${i + 1}">${cells.join("")}</div>`)
+    }
+    out.push("    </div>")
+  }
+  const svg = part.svg
+  const src = part.src
+  if (svg != null || src != null) {
+    out.push(`    <figure class="figure-box" id="part-${n}-figbox">`)
+    if (svg != null) {
+      out.push(`      ${labelledSvg(svg, part.alt)}`)
+    }
+    if (src != null) {
+      out.push(`      <img src="${escapeHtml(src)}" alt="${escapeHtml(part.alt)}">`)
+    }
+    out.push("    </figure>")
+  }
+  out.push(...captionLines(part.caption, n), "  </section>", "")
+  return out.join("\n")
+}
+
+function renderChecklist(part: sampleContracts.SamplePartV1, n: int): string {
+  if (part.kind != "checklist") {
+    return ""
+  }
+  let out = [opened("checklist", part.id, part.heading, n), `    <ul class="check-list" id="part-${n}-list">`]
+  for (let i = 0; i < part.items.length; i += 1) {
+    const item = part.items[i]
+    out.push(`      <li class="check-item state-${item.state}" id="part-${n}-item-${i + 1}">`)
+    out.push(`        <span class="check-box" aria-hidden="true">${CHECK_SIGILS.get(item.state) ?? ""}</span><span class="sr-only">${item.state}:</span>`)
+    const given = item.detail
+    const detail = given != null ? `<span class="check-detail">${inline(given)}</span>` : ""
+    out.push(`        <div class="check-content"><span class="check-text">${inline(item.text)}</span>${detail}</div>`)
+    out.push("      </li>")
+  }
+  out.push("    </ul>", "  </section>", "")
+  return out.join("\n")
+}
+
+function renderQuestion(part: sampleContracts.SamplePartV1, n: int): string {
+  if (part.kind != "question") {
+    return ""
+  }
+  let out = [opened("question", part.id, part.heading, n), `    <div class="question-box" id="part-${n}-qbox" data-question="${escapeHtml(part.heading)}">`]
+  const prompt = part.prompt
+  if (prompt != null) {
+    out.push(`      <p class="question-prompt" id="part-${n}-qprompt">${inline(prompt)}</p>`)
+  }
+  out.push("      <div class=\"question-opts\" role=\"group\" aria-label=\"Options\">")
+  for (let i = 0; i < part.options.length; i += 1) {
+    const opt = part.options[i]
+    out.push(`        <button type="button" class="question-opt" id="part-${n}-opt-${i + 1}" data-opt="${escapeHtml(opt.label)}" aria-pressed="false">`)
+    const rec = opt.recommended ? "<span class=\"opt-rec\">Recommended</span>" : ""
+    out.push(`          <span class="opt-head"><span class="opt-label">${escapeHtml(opt.label)}</span>${rec}</span>`)
+    const description = opt.description
+    if (description != null) {
+      out.push(`          <span class="opt-desc">${inline(description)}</span>`)
+    }
+    out.push("        </button>")
+  }
+  out.push(
+    "      </div>",
+    "      <div class=\"question-foot\">",
+    `        <span class="question-status" id="part-${n}-status" role="status" aria-live="polite">No option chosen yet</span>`,
+    `        <button type="button" class="btn-ghost question-copy" id="part-${n}-copy">Copy decision</button>`,
+    "      </div>",
+    "    </div>",
+    "  </section>",
+    ""
+  )
+  return out.join("\n")
+}
+
+function inline(given: string): string {
+  const parts = given.split("`")
+  if (parts.length % 2 == 0) {
+    return bold(escapeHtml(given))
+  }
+  let out = ""
+  for (let i = 0; i < parts.length; i += 1) {
+    const p = parts[i]
+    out += i % 2 == 1 ? (p == "" ? "``" : `<code>${escapeHtml(p)}</code>`) : bold(escapeHtml(p))
+  }
+  return out
+}
+
+function bold(escaped: string): string {
+  return regex.replace(BOLD, escaped, "<strong>$1</strong>")
+}
+
+function escapeHtml(given: string): string {
+  return given.split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;").split("\"").join("&quot;").split("'").join("&#39;")
+}

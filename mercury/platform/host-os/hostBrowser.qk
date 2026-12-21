@@ -1,0 +1,55 @@
+type OpenCommand = { file: string, args: string[] }
+
+const SCHEME = regex.compile("^https?://", "i")
+const CONTROL = regex.compile("[\\x00-\\x1f\\x7f]", "")
+
+function desktopOpenPathCommand(filePath: string): OpenCommand uses files {
+  const system = files.system()
+  return { file: system == "windows" ? "explorer" : system == "macos" ? "open" : "xdg-open", args: [filePath] }
+}
+
+function desktopOpenUrlCommand(url: string): OpenCommand uses files, shell {
+  const browserEnv = hostEnv.hostEnv().get("BROWSER") ?? ""
+  if (browserEnv != "") {
+    return { file: browserEnv, args: [url] }
+  }
+  const system = files.system()
+  if (system == "windows") {
+    return { file: "rundll32", args: ["url,OpenURL", url] }
+  }
+  return { file: system == "macos" ? "open" : "xdg-open", args: [url] }
+}
+
+function ran(command: OpenCommand): bool uses files, shell {
+  if (files.system() != "windows") {
+    const done = shell.run(shellQuote.quote([command.file, ...command.args]), { timeout: 10000 }) catch {
+      return false
+    }
+    return done.code == 0
+  }
+  let env: Map<string, string> = new Map()
+  let words: string[] = [`"${command.file}"`]
+  for (let i = 0; i < command.args.length; i += 1) {
+    env.set(`QUICKSILVER_OPEN_${i}`, command.args[i].split("\"").join("%22"))
+    words.push(`"%QUICKSILVER_OPEN_${i}%"`)
+  }
+  const done = shell.run({ command: words.join(" "), timeout: 10000, env }) catch {
+    return false
+  }
+  return done.code == 0
+}
+
+function openPath(path: string): bool uses files, shell {
+  return ran(desktopOpenPathCommand(path))
+}
+
+function openBrowser(url: string): bool uses files, shell {
+  if (!regex.test(SCHEME, url) || regex.test(CONTROL, url)) {
+    return false
+  }
+  return ran(desktopOpenUrlCommand(url))
+}
+
+function tabsOpenBehindTheOneOnShow(): bool uses files {
+  return files.system() == "macos"
+}

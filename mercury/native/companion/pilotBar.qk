@@ -1,0 +1,7 @@
+function launch(): desktopDriver.DesktopCompanionLaunch | null uses files, shell {
+  return { command: shell.program(), args: ["desktop-host", "pilot"] }
+}
+
+function start(): int uses files, shell, screen, clock {
+  return pilotWindow.start(desktopClaim.desktopClaimPath() + ".point")
+}

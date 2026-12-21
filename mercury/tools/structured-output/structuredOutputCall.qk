@@ -1,0 +1,56 @@
+const LOOSE = "{\"type\":\"object\"}"
+
+const DEFAULT_MAX_STRUCTURED_OUTPUT_RETRIES = 5
+
+let required: json.Value | null = null
+let supplied: json.Value | null = null
+let attempts = 0
+
+door function beginTurn(schema: json.Value | null) {
+  required = schema
+  supplied = null
+  attempts = 0
+}
+
+door function unmetAfter(parts: dialog.Part[]): int uses shell {
+  if (required == null || supplied != null) return 0
+  for (const part of parts) {
+    if (part.kind == "call" && part.name == StructuredOutputTool.TOOL.name) attempts += 1
+  }
+  const limit = parseInt(flagRegistry.flagEnv("MERCURY_STRUCTURED_OUTPUT_RETRIES") ?? `${DEFAULT_MAX_STRUCTURED_OUTPUT_RETRIES}`)
+  return attempts > 0 && attempts >= limit ? attempts : 0
+}
+
+door function turnSchema(): json.Value | null {
+  return required
+}
+
+door function turnResult(): json.Value | null {
+  return supplied
+}
+
+door function recordResult(value: json.Value) {
+  if (required != null) supplied = value
+}
+
+function enabled(): bool {
+  return turnSchema() != null
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part {
+  const contract = crew.contractOf(use.seat)
+  const required = use.seat == "" ? turnSchema() : null
+  const schema = json.parse(required != null ? json.stringify(required) : contract.schema) catch {
+    return dialog.result(use.id, prompts.STRUCTURED_OUTPUT_PROVIDED, false)
+  }
+  const conformed = enumCase.conformEnumCase(schema, given)
+  const issues = jsonSchemaEngine.check(jsonSchemaEngine.compileJsonSchema(schema), conformed)
+  if (issues.length > 0) {
+    return dialog.result(use.id, prompts.toolUseError(prompts.structuredSchemaMismatch(jsonSchemaEngine.formatSchemaIssues(issues))), true)
+  }
+  if (required != null) recordResult(conformed)
+  if (crew.agentNamed(use.seat)?.bare == true) {
+    crew.halt(use.seat)
+  }
+  return { kind: "result", id: use.id, text: prompts.STRUCTURED_OUTPUT_PROVIDED, failed: false, toolUseResult: conformed }
+}

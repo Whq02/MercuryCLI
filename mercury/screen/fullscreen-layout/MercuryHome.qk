@@ -1,0 +1,157 @@
+type HomeFacts = { git: string, signIn: wallet.NotLoggedInGate, memory: string | null, signpost: bool, onboarding: projectOnboarding.Hint | null }
+
+const MEMORY_OFF = "off (memory.enabled is false in settings)"
+
+function idle(): HomeFacts {
+  return { git: "\u{2026}", signIn: { state: "ok" }, memory: null, signpost: false, onboarding: null }
+}
+
+const READ_STALE_NS = 10000000000
+
+cache(16) let held: Map<string, HomeFacts> = new Map()
+cache(16) let projects: Map<string, HomeFacts> = new Map()
+
+let reading: Map<string, int> = new Map()
+
+let landed: Map<string, bool> = new Map()
+
+let wanted = ""
+
+door function heldFor(model: string, cwd: string): HomeFacts | null {
+  wanted = `${model}\n${cwd}`
+  return held.get(wanted)
+}
+
+door function projectFacts(cwd: string): HomeFacts | null {
+  return projects.get(cwd)
+}
+
+door function claimRead(model: string, cwd: string): bool {
+  const key = `${model}\n${cwd}`
+  const since = reading.get(key)
+  if (since != null && clock.ticks() - since < READ_STALE_NS) {
+    return false
+  }
+  reading.set(key, clock.ticks())
+  return true
+}
+
+door function holdRead(model: string, cwd: string, facts: HomeFacts) {
+  const key = `${model}\n${cwd}`
+  const before = held.get(key)
+  held.set(key, facts)
+  projects.set(cwd, facts)
+  reading.delete(key)
+  if (before == null || !same(before, facts)) {
+    landed.set(key, true)
+  }
+}
+
+door function takeLanded(): HomeFacts | null {
+  if (!landed.has(wanted)) {
+    return null
+  }
+  landed = new Map()
+  return held.get(wanted) ?? null
+}
+
+function readAndHold(model: string, cwd: string): int uses files, shell, secrets, clock, random, screen {
+  holdRead(model, cwd, read(model, cwd))
+  return 0
+}
+
+door function keepRead(model: string, cwd: string): int uses files, shell, secrets, clock, random, screen {
+  return jobs.kept(spawn readAndHold(model, cwd))
+}
+
+function firstFacts(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
+  const prepared = read(model, cwd)
+  holdRead(model, cwd, prepared)
+  return heldFor(model, cwd) ?? prepared
+}
+
+function homeFacts(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
+  if (claimRead(model, cwd)) {
+    keepRead(model, cwd)
+  }
+  const current = heldFor(model, cwd)
+  if (current != null) {
+    return current
+  }
+  const project = projectFacts(cwd)
+  return project == null ? idle() : { ...project, signIn: sessionSignIn.sessionSignInGate(model) }
+}
+
+function same(a: HomeFacts, b: HomeFacts): bool {
+  return a.git == b.git && a.memory == b.memory && a.signpost == b.signpost && a.onboarding?.text == b.onboarding?.text && json.stringify(a.signIn) == json.stringify(b.signIn)
+}
+
+function read(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
+  const tree = spawn git.workingTree(cwd, "normal")
+  let memory: string | null = MEMORY_OFF
+  if (mnemePaths.isMnemeEnabled()) {
+    entryKnapsack.memoryAtStartForSession("")
+    const status = entryKnapsack.memoryAtStartStatus()
+    memory = status == null ? null : entryKnapsack.memoryAtStartRowWords(status)
+  }
+  const signpost = gitRoot.findGitRoot(cwd) != null && !instructionFiles.getInstructionFiles().some(file => file.type == "Project" || file.type == "Local")
+  const signIn = sessionSignIn.sessionSignInGate(model)
+  const onboarding = projectOnboarding.projectOnboardingHint(cwd)
+  const snapshot = await tree
+  return { git: snapshot == null ? "no git" : snapshot.isClean ? "clean" : "uncommitted", signIn, memory, signpost, onboarding }
+}
+
+function homeRow(text: string, width: int, command: string, tok: mercuryTokens.Tokens): string {
+  const inner = max(1, width - 2)
+  const spec: InteractiveRow.Spec = { ...InteractiveRow.row(false, false), directActivate: true }
+  return " " + InteractiveRow.InteractiveRow([text], inner, spec, `run ${command}`, tok)[0]
+}
+
+function MercuryHome(state: AppStateStore.AppState, width: int, columns: int, rows: int): string[] {
+  const tok = useMercuryTokens.tokens()
+  let out: string[] = []
+  if (assets.wordmarkForm(columns, rows) == "banner") {
+    for (const row of assets.BigWordmark()) {
+      out.push(" " + row)
+    }
+  } else {
+    const g: LiveGlyphs.Glyphs = { level: motionGovernor.idleMotionLevel(state.motion, "glyphs", state.pointer.focused), reducedMotion: state.motion.reducedMotionSetting, typing: typingActivity.isTypingActive(state.composer.typedAt, state.now), now: state.now }
+    out.push(" " + LiveGlyphs.TwinkleSpark(tok.accent, true, g) + " " + assets.Wordmark(""))
+  }
+  const gate = state.homeFacts.signIn
+  if (gate.state != "ok") {
+    const missing = gate.state == "provider-missing" ? `no ${gate.missingProvider} account` : sessionSignIn.NOT_SIGNED_IN_WORDS
+    out.push(homeRow(color.paint(`\u{2824} ${missing}`, tok.warning) + color.paint(itemGap.GAP, tok.textMuted) + color.paint(sessionSignIn.SIGN_IN_COMMAND, tok.info) + color.paint(" connects, or ", tok.textMuted) + color.paint("/", tok.info) + color.paint(" for commands", tok.textMuted), width, sessionSignIn.SIGN_IN_COMMAND, tok))
+  }
+  out.push("")
+  out.push(homeRow(color.paint("  model   ", tok.textMuted) + color.paint(useDisplayedSessionModel.modelChip(state.model), tok.textPrimary) + color.paint("   /model", tok.textMuted), width, "/model", tok))
+  const branch = state.branch == "" ? "" : color.paint(`   ${glyphs.branchChip("")}`, tok.textMuted) + color.paint(state.branch, tok.textPrimary)
+  out.push(" " + wrap.clip(color.paint("  dir     ", tok.textMuted) + color.paint(pathLabel.pathTailLabel(state.folder), tok.textPrimary) + branch + color.paint(`${itemGap.GAP}${state.homeFacts.git}`, tok.textMuted), max(1, width - 2), "\u{2026}"))
+  const memory = state.homeFacts.memory
+  if (memory != null) {
+    out.push(homeRow(color.paint("  memory  ", tok.textMuted) + color.paint(memory, tok.textSecondary), width, "/memory", tok))
+  }
+  if (state.homeFacts.signpost) {
+    out.push(homeRow(color.paint(`  no MERCURY.md${itemGap.GAP}`, tok.textMuted) + color.paint("/orient", tok.info) + color.paint(" studies the repo and writes it", tok.textMuted), width, "/orient", tok))
+  }
+  out.push("")
+  out.push(" " + wrap.clip(color.paint(`  ${crewmateWords.CREW_VIEW_DOOR}  /schedule  /health`, tok.textMuted), max(1, width - 2), "\u{2026}"))
+  return out
+}
+
+function PinnedCritterBerth(state: AppStateStore.AppState): string[] {
+  const accent = sessionAccentState.getSessionAccent()
+  const def: critterData.CritterDef = { ...critterData.critterDefForKey(accent.key), hue: accent.accent, hueDeep: accent.accentDeep }
+  let width = 0
+  for (const row of def.squareDock) {
+    width = max(width, row.length)
+  }
+  const art = AnimatedCritterArt.AnimatedCritterArt(def, { ...AnimatedCritterArt.plain(), square: true }, state.motion, state.now)
+  const shown = art.slice(Math.max(0, art.length - critterData.SQUARE_DOCK_ART_LINES))
+  let rows: string[] = []
+  for (let i = 0; i < critterData.SQUARE_DOCK_ART_LINES; i += 1) {
+    const at = i - (critterData.SQUARE_DOCK_ART_LINES - shown.length)
+    rows.push(click.bare(glyphs.padTo(wrap.clip(shown[at] ?? "", width, ""), width), "berth"))
+  }
+  return rows
+}

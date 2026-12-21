@@ -1,0 +1,72 @@
+type Source = "daemon" | "in-process"
+
+type State = { id: string, source: Source, plan: seatAsk.CloudSeatCardPlan, cursor: int }
+
+type Pressed = { state: State | null, order: string }
+
+const ORDER = "cloud-seat:"
+const FIELD = "\u{1f}"
+const ENLARGE = `Enlarge the terminal to see the full setup plan before confirming${itemGap.GAP}esc closes`
+
+function start(id: string, source: Source, plan: seatAsk.CloudSeatCardPlan): State {
+  return { id, source, plan, cursor: -1 }
+}
+
+function wrapped(text: string, width: int): string[] {
+  return wrap.lines(text, max(1, width))
+}
+
+function fitsWhole(plan: seatAsk.CloudSeatCardPlan, columns: int, rows: int): bool {
+  const inner = max(24, columns - 6)
+  let lines = 0
+  for (const line of plan.lines) {
+    lines += wrapped(line, inner).length
+  }
+  return rows >= wrapped(plan.title, inner).length + wrapped(plan.subtitle, inner).length + lines + 7
+}
+
+function decided(s: State, approved: bool): Pressed {
+  return { state: null, order: `${ORDER}${s.id}${FIELD}${s.source}${FIELD}${approved ? "yes" : "no"}` }
+}
+
+function press(s: State, key: keys.Key, columns: int, rows: int): Pressed {
+  if (key.name == "escape" || (key.ctrl && key.name == "text" && key.text == "c")) {
+    return decided(s, false)
+  }
+  if (!fitsWhole(s.plan, columns, rows)) {
+    return { state: s, order: "" }
+  }
+  if (key.name == "down") {
+    return { state: { ...s, cursor: s.cursor == 0 ? 1 : 0 }, order: "" }
+  }
+  if (key.name == "up") {
+    return { state: { ...s, cursor: s.cursor == 1 ? 0 : 1 }, order: "" }
+  }
+  if (key.name == "enter" && s.cursor >= 0) {
+    return decided(s, s.cursor == 0)
+  }
+  return { state: s, order: "" }
+}
+
+function CloudSeatAskCard(s: State, columns: int, rows: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const inner = max(1, columns - 4)
+  if (!fitsWhole(s.plan, columns, rows)) {
+    const body = [...wrapped(s.plan.title, inner).map(line => color.bold(line, t.warning)), ...wrapped(ENLARGE, inner).map(line => color.paint(line, t.textSecondary))]
+    return compositor.box(body, columns, body.length + 2, color.ink(t.warning), 1)
+  }
+  let body: string[] = wrapped(s.plan.title, inner).map(line => color.bold(line, t.textPrimary))
+  body = body.concat(wrapped(s.plan.subtitle, inner).map(line => color.paint(line, t.textSecondary)))
+  body.push("")
+  for (const line of s.plan.lines) {
+    body = body.concat(wrapped(line, inner).map(part => color.paint(part, t.textPrimary)))
+  }
+  body.push("")
+  const yes = `${s.cursor == 0 ? "\u{276f} " : "  "}${s.plan.yesLabel}`
+  const cancel = `${s.cursor == 1 ? "\u{276f} " : "  "}${s.plan.cancelLabel}`
+  body.push(s.cursor == 0 ? color.bold(yes, t.focus) : color.paint(yes, t.textPrimary))
+  body.push(s.cursor == 1 ? color.bold(cancel, t.focus) : color.paint(cancel, t.textSecondary))
+  body.push("")
+  body.push(color.paint(s.plan.legend, t.textMuted))
+  return compositor.box(body, columns, body.length + 2, color.ink(t.focus), 1)
+}

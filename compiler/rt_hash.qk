@@ -1,0 +1,93 @@
+function find(ptr: int, key: text, claim: int): int {
+  if (load(ptr + layout.CAPACITY) == 0) {
+    return ptr + layout.LENGTH
+  }
+  const k = 6364136223846793005
+  const text = load(ptr + layout.STRING_KEYS)
+  let value = key
+  if (text != 0) {
+    let at = key + layout.TEXT
+    const end = at + load(key + layout.LENGTH)
+    value = end - at
+    while (at + 8 <= end) {
+      value = (value ^ load(at)) * k
+      value = value ^ (value >> 32)
+      at += 8
+    }
+    if (at < end) {
+      value = (value ^ (load(at) & ((1 << ((end - at) * 8)) - 1))) * k
+      value = value ^ (value >> 32)
+    }
+  }
+  value = value * k
+  const tag = (value ^ (value >> 32)) >> 32
+  const mask = load(ptr + layout.CAPACITY) * 2 - 1
+  const buckets = load(ptr + layout.BUCKETS)
+  let slot = tag & mask
+  let entry = load(buckets + slot * 8)
+  while (entry != 0) {
+    if (entry >> 32 == tag) {
+      const stored = load(load(ptr + layout.DATA) + (entry & 4294967295) * 8 - 8)
+      if (stored == key || text != 0 && rt_text.alike(stored, key) != 0) {
+        return buckets + slot * 8
+      }
+    }
+    slot = (slot + 1) & mask
+    entry = load(buckets + slot * 8)
+  }
+  if (claim != 0) {
+    store(buckets + slot * 8, tag << 32)
+  }
+  return buckets + slot * 8
+}
+
+function place(ptr: map, key: text, index: number): int {
+  const bucket = find(ptr, key, 1)
+  const entry = load(bucket)
+  if ((entry & 4294967295) == 0) {
+    store(bucket, entry + index + 1)
+  }
+  return (entry & 4294967295) - 1
+}
+
+function drop(ptr: map, key: text): int {
+  const bucket = find(ptr, key, 0)
+  const found = (load(bucket) & 4294967295) - 1
+  if (found < 0) {
+    return -1
+  }
+  const mask = load(ptr + layout.CAPACITY) * 2 - 1
+  const buckets = load(ptr + layout.BUCKETS)
+  let hole = (bucket - buckets) >> 3
+  let at = (hole + 1) & mask
+  let entry = load(buckets + at * 8)
+  while (entry != 0) {
+    if (((at - (entry >> 32)) & mask) >= ((at - hole) & mask)) {
+      store(buckets + hole * 8, entry)
+      hole = at
+    }
+    at = (at + 1) & mask
+    entry = load(buckets + at * 8)
+  }
+  store(buckets + hole * 8, 0)
+  return found
+}
+
+function grow(ptr: int, old: int, oldCapacity: number): int {
+  const mask = load(ptr + layout.CAPACITY) * 2 - 1
+  const buckets = load(ptr + layout.BUCKETS)
+  let slot = old
+  const end = old + oldCapacity * 16
+  while (slot < end) {
+    const entry = load(slot)
+    if (entry > 0) {
+      let at = (entry >> 32) & mask
+      while (load(buckets + at * 8) != 0) {
+        at = (at + 1) & mask
+      }
+      store(buckets + at * 8, entry)
+    }
+    slot += 8
+  }
+  return 0
+}

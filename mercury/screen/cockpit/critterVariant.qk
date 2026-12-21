@@ -1,0 +1,26 @@
+let assigned: Map<string, int> = new Map()
+let nextVariant = 0
+
+door function critterVariantFor(key: string | null): int {
+  if (key == null || key == "") {
+    return 0
+  }
+  const known = assigned.get(key)
+  if (known != null) {
+    return known
+  }
+  const v = nextVariant % critterData.CRITTER_COUNT
+  assigned.set(key, v)
+  nextVariant += 1
+  if (assigned.size > 256) {
+    for (const oldest of assigned.keys()) {
+      assigned.delete(oldest)
+      break
+    }
+  }
+  return v
+}
+
+function critterForKey(key: string | null): critterData.CritterDef {
+  return critterData.critterAt(critterVariantFor(key))
+}

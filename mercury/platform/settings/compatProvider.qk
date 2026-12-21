@@ -1,0 +1,293 @@
+const COMPAT_ENDPOINT_NAME = regex.compile("^[a-z0-9-]{1,32}$", "")
+const HEADER_NAME = regex.compile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$", "")
+const RESERVED_HEADERS = regex.compile("^(authorization|host|content-length|transfer-encoding|connection|content-type|accept)$", "i")
+const POD_ID = regex.compile("^[a-zA-Z0-9_-]+$", "")
+const ENDPOINT_KEYS = ["baseUrl", "label", "keyCommand", "hostPodId", "models", "headers", "sessionAffinityHeader", "dialect"]
+const DIALECTS = ["chat-completions", "responses", "ollama", "lmstudio", "vllm", "sglang", "llamacpp"]
+
+type CompatEndpointSettings = {
+  baseUrl?: string,
+  label?: string,
+  keyCommand?: string,
+  hostPodId?: string,
+  models?: string[],
+  headers?: Map<string, string>,
+  sessionAffinityHeader?: string,
+  dialect?: string,
+}
+
+type CompatIssue = { path: string[], message: string }
+
+function matches(pattern: regex.Regex, text: string): bool {
+  return regex.find(pattern, text, 0) != null
+}
+
+function baseUrlFits(value: string): bool {
+  const scheme = value.indexOf("://")
+  if (scheme < 0) {
+    return false
+  }
+  const protocol = value.slice(0, scheme).toLowerCase()
+  if (protocol != "http" && protocol != "https") {
+    return false
+  }
+  const rest = value.slice(scheme + 3)
+  const slash = rest.indexOf("/")
+  const authority = slash < 0 ? rest : rest.slice(0, slash)
+  return authority != "" && !authority.includes("@") && !value.includes("?") && !value.includes("#") && !value.includes(" ")
+}
+
+function headerNameFits(name: string): bool {
+  return matches(HEADER_NAME, name) && !matches(RESERVED_HEADERS, name)
+}
+
+function endpointIssue(value: json.Value, path: string[], needsBaseUrl: bool): CompatIssue | null {
+  if (value == null || value.kind != "map") {
+    return { path, message: "Invalid input: expected object" }
+  }
+  for (const key of value.map.keys()) {
+    if (!ENDPOINT_KEYS.includes(key)) {
+      return { path, message: `Unrecognized key: "${key}"` }
+    }
+  }
+  const baseUrl = value.map.get("baseUrl") ?? null
+  if (baseUrl == null && needsBaseUrl) {
+    return { path: [...path, "baseUrl"], message: "Invalid input: expected string, received undefined" }
+  }
+  if (baseUrl != null && (baseUrl.kind != "string" || !baseUrlFits(baseUrl.string))) {
+    return { path: [...path, "baseUrl"], message: "baseUrl must be an http(s) URL without credentials, query or fragment" }
+  }
+  for (const key of ["label", "keyCommand", "hostPodId", "sessionAffinityHeader", "dialect"]) {
+    const field = value.map.get(key) ?? null
+    if (value.map.has(key) && (field == null || field.kind != "string")) {
+      return { path: [...path, key], message: "Invalid input: expected string" }
+    }
+  }
+  const pod = value.map.get("hostPodId") ?? null
+  if (pod != null && pod.kind == "string" && !matches(POD_ID, pod.string)) {
+    return { path: [...path, "hostPodId"], message: "Invalid string: must match pattern /^[a-zA-Z0-9_-]+$/" }
+  }
+  const affinity = value.map.get("sessionAffinityHeader") ?? null
+  if (affinity != null && affinity.kind == "string" && !headerNameFits(affinity.string)) {
+    return { path: [...path, "sessionAffinityHeader"], message: matches(HEADER_NAME, affinity.string) ? "the credential and transport own this header" : "Invalid string: must match pattern /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/" }
+  }
+  const dialect = value.map.get("dialect") ?? null
+  if (dialect != null && dialect.kind == "string" && !DIALECTS.includes(dialect.string)) {
+    return { path: [...path, "dialect"], message: `Invalid option: expected one of ${DIALECTS.map(d => `"${d}"`).join("|")}` }
+  }
+  const models = value.map.get("models") ?? null
+  if (value.map.has("models")) {
+    if (models == null || models.kind != "list") {
+      return { path: [...path, "models"], message: "Invalid input: expected array" }
+    }
+    for (let i = 0; i < models.list.length; i += 1) {
+      const model = models.list[i]
+      if (model == null || model.kind != "string" || model.string.trim() == "") {
+        return { path: [...path, "models", String(i)], message: "Too small: expected string to have >=1 characters" }
+      }
+    }
+  }
+  const headers = value.map.get("headers") ?? null
+  if (value.map.has("headers")) {
+    if (headers == null || headers.kind != "map") {
+      return { path: [...path, "headers"], message: "Invalid input: expected record" }
+    }
+    for (const name of headers.map.keys()) {
+      if (!headerNameFits(name)) {
+        return { path: [...path, "headers", name], message: matches(HEADER_NAME, name) ? "the credential and transport own this header" : "Invalid key in record" }
+      }
+      const header = headers.map.get(name) ?? null
+      if (header == null || header.kind != "string") {
+        return { path: [...path, "headers", name], message: "Invalid input: expected string" }
+      }
+      if (header.string.includes("\r") || header.string.includes("\n") || header.string.includes("\0")) {
+        return { path: [...path, "headers", name], message: "header values cannot contain line breaks" }
+      }
+    }
+  }
+  return null
+}
+
+function isSingleEndpoint(value: json.Value): bool {
+  return endpointIssue(value, [], false) == null
+}
+
+function compatProviderIssue(value: json.Value): CompatIssue | null {
+  const single = endpointIssue(value, [], false)
+  if (single == null) {
+    return null
+  }
+  if (value == null || value.kind != "map") {
+    return single
+  }
+  for (const name of value.map.keys()) {
+    if (!matches(COMPAT_ENDPOINT_NAME, name)) {
+      return { path: [name], message: "endpoint names must match [a-z0-9-]{1,32}" }
+    }
+    const named = endpointIssue(value.map.get(name) ?? null, [name], true)
+    if (named != null) {
+      return named
+    }
+  }
+  return null
+}
+
+function endpointSettings(value: json.Value): CompatEndpointSettings {
+  let out: CompatEndpointSettings = {}
+  if (value == null || value.kind != "map") {
+    return out
+  }
+  const text = (key: string): string | null => {
+    const field = value.map.get(key) ?? null
+    return field != null && field.kind == "string" ? field.string : null
+  }
+  const baseUrl = text("baseUrl")
+  if (baseUrl != null) {
+    out.baseUrl = baseUrl
+  }
+  const label = text("label")
+  if (label != null) {
+    out.label = label
+  }
+  const keyCommand = text("keyCommand")
+  if (keyCommand != null) {
+    out.keyCommand = keyCommand
+  }
+  const hostPodId = text("hostPodId")
+  if (hostPodId != null) {
+    out.hostPodId = hostPodId
+  }
+  const affinity = text("sessionAffinityHeader")
+  if (affinity != null) {
+    out.sessionAffinityHeader = affinity
+  }
+  const dialect = text("dialect")
+  if (dialect != null) {
+    out.dialect = dialect
+  }
+  const models = value.map.get("models") ?? null
+  if (models != null && models.kind == "list") {
+    out.models = models.list.map(model => model != null && model.kind == "string" ? model.string : "")
+  }
+  const headers = value.map.get("headers") ?? null
+  if (headers != null && headers.kind == "map") {
+    let held: Map<string, string> = new Map()
+    for (const name of headers.map.keys()) {
+      const header = headers.map.get(name) ?? null
+      if (header != null && header.kind == "string") {
+        held.set(name, header.string)
+      }
+    }
+    out.headers = held
+  }
+  return out
+}
+
+function skipBlank(raw: string, at: int): int {
+  let i = at
+  while (i < raw.length && (raw[i] == " " || raw[i] == "\t" || raw[i] == "\n" || raw[i] == "\r")) {
+    i += 1
+  }
+  return i
+}
+
+function stringEnd(raw: string, at: int): int {
+  let i = at + 1
+  while (i < raw.length && raw[i] != "\"") {
+    i += raw[i] == "\\" ? 2 : 1
+  }
+  return i + 1
+}
+
+function valueEnd(raw: string, at: int): int {
+  const c = raw.charAt(at)
+  if (c == "\"") {
+    return stringEnd(raw, at)
+  }
+  if (c == "{" || c == "[") {
+    let depth = 0
+    let i = at
+    while (i < raw.length) {
+      const d = raw[i]
+      if (d == "\"") {
+        i = stringEnd(raw, i)
+        continue
+      }
+      if (d == "{" || d == "[") {
+        depth += 1
+      } else if (d == "}" || d == "]") {
+        depth -= 1
+        if (depth == 0) {
+          return i + 1
+        }
+      }
+      i += 1
+    }
+    return i
+  }
+  let i = at
+  while (i < raw.length && raw[i] != "," && raw[i] != "}" && raw[i] != "]") {
+    i += 1
+  }
+  return i
+}
+
+function keysOf(raw: string, at: int): string[] {
+  let keys: string[] = []
+  let i = skipBlank(raw, at + 1)
+  while (i < raw.length && raw[i] != "}") {
+    if (raw[i] != "\"") {
+      i += 1
+      continue
+    }
+    const end = stringEnd(raw, i)
+    const parsed = wirecore.parse(raw.slice(i, end))
+    keys.push(parsed != null && parsed.kind == "string" ? parsed.string : raw.slice(i + 1, end - 1))
+    i = skipBlank(raw, end)
+    if (raw.charAt(i) == ":") {
+      i = valueEnd(raw, skipBlank(raw, i + 1))
+    }
+    i = skipBlank(raw, i)
+    if (raw.charAt(i) == ",") {
+      i = skipBlank(raw, i + 1)
+    }
+  }
+  return keys
+}
+
+function duplicateCompatEndpointNames(raw: string): string[] {
+  let i = skipBlank(raw, 0)
+  if (raw.charAt(i) != "{") {
+    return []
+  }
+  i = skipBlank(raw, i + 1)
+  while (i < raw.length && raw[i] != "}") {
+    if (raw[i] != "\"") {
+      i += 1
+      continue
+    }
+    const end = stringEnd(raw, i)
+    const key = raw.slice(i + 1, end - 1)
+    i = skipBlank(raw, end)
+    if (raw.charAt(i) == ":") {
+      const start = skipBlank(raw, i + 1)
+      if (key == "compatProvider" && raw.charAt(start) == "{") {
+        let seen: string[] = []
+        let duplicates: string[] = []
+        for (const name of keysOf(raw, start)) {
+          if (seen.includes(name) && !duplicates.includes(name)) {
+            duplicates.push(name)
+          }
+          seen.push(name)
+        }
+        return duplicates
+      }
+      i = valueEnd(raw, start)
+    }
+    i = skipBlank(raw, i)
+    if (raw.charAt(i) == ",") {
+      i = skipBlank(raw, i + 1)
+    }
+  }
+  return []
+}

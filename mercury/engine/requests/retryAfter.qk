@@ -1,0 +1,169 @@
+const NUMERIC = regex.compile("^\\+?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?$", "i")
+const DATE_CEILING_MS = 8640000000000000.0
+const RESET_SPAN = regex.compile("^(?:\\d+(?:\\.\\d+)?(?:ms|s|m|h|d))+$", "")
+const RESET_PART = regex.compile("(\\d+(?:\\.\\d+)?)(ms|s|m|h|d)", "")
+
+function headerValue(headers: Map<string, string> | null, name: string): string | null {
+  if (headers == null) {
+    return null
+  }
+  const direct = headers.get(name) ?? headers.get(name.toLowerCase())
+  if (direct != null) {
+    return direct
+  }
+  const wanted = name.toLowerCase()
+  for (const [key, value] of headers) {
+    if (key.toLowerCase() == wanted) {
+      return value
+    }
+  }
+  return null
+}
+
+function errorHeaders(fault: dialog.Fault): Map<string, string> | null {
+  return fault.headers
+}
+
+function waitBeyondClock(value: string | null, unit: string, nowMs: int): string | null {
+  const text = value == null ? "" : value.trim()
+  if (!regex.test(NUMERIC, text)) {
+    return null
+  }
+  const amount = parseNumber(text.startsWith("+") ? text.slice(1) : text) ?? 0.0
+  const delay = amount * (unit == "seconds" ? 1000.0 : 1.0)
+  const at: float = nowMs + delay
+  if (at <= DATE_CEILING_MS) {
+    return null
+  }
+  const shown = text.length > 60 ? `${text.slice(0, 59)}\u{2026}` : text
+  return `the provider asked to wait \`${shown}\` ${unit}, past the retry budget`
+}
+
+function retryBeyondClock(headers: Map<string, string> | null, nowMs: int): string | null {
+  const ms = headerValue(headers, "retry-after-ms")
+  const long = waitBeyondClock(ms, "milliseconds", nowMs)
+  if (long != null || positiveMilliseconds(ms) != null) {
+    return long
+  }
+  return waitBeyondClock(headerValue(headers, "retry-after"), "seconds", nowMs)
+}
+
+function askedRetryMs(headers: Map<string, string> | null, nowMs: int): int | null {
+  const raw = headerValue(headers, "retry-after-ms")
+  if (waitBeyondClock(raw, "milliseconds", nowMs) != null) {
+    return null
+  }
+  const askedMs = positiveMilliseconds(raw)
+  if (askedMs != null) {
+    return askedMs
+  }
+  const header = headerValue(headers, "retry-after")
+  if (retryAfterSaysNow(header, nowMs)) {
+    return 0
+  }
+  return retryAfterHeaderMs(header, nowMs)
+}
+
+function providerRetryMs(fault: dialog.Fault, nowMs: int): int | null {
+  return askedRetryMs(errorHeaders(fault), nowMs)
+}
+
+function positiveMilliseconds(header: string | null): int | null {
+  if (header == null) {
+    return null
+  }
+  const text = header.trim()
+  if (text == "") {
+    return null
+  }
+  const ms = parseNumber(text)
+  if (ms == null || Number.isNaN(ms) || ms - ms != 0.0 || ms > DATE_CEILING_MS) {
+    return null
+  }
+  const whole = Math.round(ms)
+  return whole > 0 ? whole : null
+}
+
+function retryAfterHeaderMs(header: string | null, nowMs: int): int | null {
+  if (header == null) {
+    return null
+  }
+  const text = header.trim()
+  if (text == "" || waitBeyondClock(text, "seconds", nowMs) != null) {
+    return null
+  }
+  const seconds = parseNumber(text)
+  if (seconds != null) {
+    const ms = Math.round(seconds * 1000.0)
+    return ms > 0 ? ms : null
+  }
+  const at = webdate.parse(text, nowMs)
+  if (at == null) {
+    return null
+  }
+  return at > nowMs ? at - nowMs : null
+}
+
+function retryAfterSaysNow(header: string | null, nowMs: int): bool {
+  if (header == null) {
+    return false
+  }
+  const text = header.trim()
+  if (text == "") {
+    return false
+  }
+  const seconds = parseNumber(text)
+  if (seconds != null) {
+    return seconds == 0.0
+  }
+  const at = webdate.parse(text, nowMs)
+  return at != null && at <= nowMs
+}
+
+function rateLimitResetDelayMs(value: string | null, nowMs: int): int | null {
+  const text = value == null ? "" : value.trim()
+  if (text == "") {
+    return null
+  }
+  const numeric = parseNumber(text)
+  if (numeric != null) {
+    const ms = numeric > 1000000000000.0 ? numeric - nowMs : numeric > 1000000000.0 ? numeric * 1000.0 - nowMs : numeric * 1000.0
+    return ms > 0.0 ? Math.round(ms) : null
+  }
+  if (!regex.test(RESET_SPAN, text)) {
+    return null
+  }
+  let ms = 0.0
+  for (const part of regex.all(RESET_PART, text)) {
+    const amount = parseNumber(regex.group(part, text, 1) ?? "") ?? 0.0
+    const unit = regex.group(part, text, 2) ?? ""
+    ms += amount * (unit == "ms" ? 1.0 : unit == "s" ? 1000.0 : unit == "m" ? 60000.0 : unit == "h" ? 3600000.0 : 86400000.0)
+  }
+  return ms > 0.0 ? Math.round(ms) : null
+}
+
+function compatRetryHeaderMs(headers: Map<string, string> | null, includeResets: bool, nowMs: int): int | null {
+  const wait = askedRetryMs(headers, nowMs)
+  if (wait != null || !includeResets) {
+    return wait
+  }
+  let resets: int[] = []
+  for (const bucket of ["requests", "tokens"]) {
+    const remaining = headerValue(headers, `x-ratelimit-remaining-${bucket}`)
+    if (remaining != null && remaining.trim() != "" && (parseNumber(remaining.trim()) ?? 0.0) > 0.0) {
+      continue
+    }
+    const delay = rateLimitResetDelayMs(headerValue(headers, `x-ratelimit-reset-${bucket}`), nowMs)
+    if (delay != null) {
+      resets.push(delay)
+    }
+  }
+  if (resets.length > 0) {
+    let most = resets[0]
+    for (const each of resets) {
+      most = max(most, each)
+    }
+    return most
+  }
+  return rateLimitResetDelayMs(headerValue(headers, "x-ratelimit-reset"), nowMs)
+}

@@ -1,0 +1,63 @@
+const CREWMATE_WINDOW_RESUME_NOTE = "The usage window reset and you were resumed by yourself after it paused you. Continue from where your transcript ends — the work before the pause stands; do not redo it."
+const CREW_ACCOUNT_RESUME_NOTE = "The operator signed in on another account and you were resumed by yourself after a usage limit paused you. Continue from where your transcript ends — the work before the pause stands; do not redo it."
+const RESUME_AFTER_CUT_FLOOR_MS = 1000
+
+type Pause = { why: string, words: string, resumesAtMs?: int, retried?: bool, clockWords?: string, status?: int }
+
+function windowPauseResumeDelayMs(at: int, now: int): int {
+  return max(RESUME_AFTER_CUT_FLOOR_MS, at - now + RESUME_AFTER_CUT_FLOOR_MS)
+}
+
+function pauseClockWords(at: int): string uses files, shell {
+  const local = localtime.local(localtime.load(), at)
+  return `${numerals.two(local / 3600000 % 24)}:${numerals.two(local / 60000 % 60)}`
+}
+
+function pauseCountdownWords(ms: int): string {
+  const seconds = max(0, ms / 1000)
+  if (seconds < 60) {
+    return `${seconds}s`
+  }
+  const minutes = seconds / 60
+  if (minutes < 60) {
+    return `${minutes}m`
+  }
+  return minutes % 60 > 0 ? `${minutes / 60}h${minutes % 60}m` : `${minutes / 60}h`
+}
+
+function pauseResumeWords(p: Pause, now: int): string {
+  if (p.retried == true) {
+    return "retried once by itself and was refused again — a message resumes it"
+  }
+  if (p.resumesAtMs == null) {
+    return p.why == "provider overloaded" ? "resumes by itself when the provider answers" : "no reset stated — a message resumes it"
+  }
+  const left = p.resumesAtMs - now
+  return left <= 0 ? "resuming now" : `retries by itself at ${p.clockWords ?? ""} (in ${pauseCountdownWords(left)})`
+}
+
+function pauseStatusWords(p: Pause, now: int): string {
+  const resume = pauseResumeWords(p, now)
+  return p.why == "provider overloaded" ? `paused — ${p.why}${itemGap.GAP}${resume}` : `paused — ${p.words}${itemGap.GAP}${resume}${itemGap.GAP}r retries now`
+}
+
+function pauseOf(fault: dialog.Fault, model: string, now: int): Pause | null uses files, shell {
+  const asked = recoveryBudget.providerAskedWaitMs(fault, now) ?? fault.retryMs
+  const rate = fault.error == "rate_limit" || fault.kind == "rate_limit" || fault.status == 429
+  const overloaded = fault.kind == "overloaded" || fault.status == 529 || busyRetry.isBusyRefusal(fault) || fault.busy != null || crewmateOverload.isOverloadAnswerText(fault.message)
+  if (asked <= 0 && overloaded) {
+    const status = fault.status ?? (fault.kind == "overloaded" ? 529 : null)
+    return { why: "provider overloaded", words: crewmateOverload.overloadPauseWords(model, status), status }
+  }
+  if (!rate && asked <= 0) {
+    return null
+  }
+  const until = recoveryBudget.stampProviderWait(asked, now)
+  const words = fault.message.trim() != "" ? fault.message.trim() : `the provider refused ${engineModel.getMarketingNameForModel(model) ?? model}'s request`
+  return { why: rate ? "usage limit" : "provider busy", words, resumesAtMs: until, clockWords: until == null ? null : pauseClockWords(until), status: fault.status }
+}
+
+function pauseLineWords(pause: Pause, now: int): string {
+  const cause = pause.why == "provider overloaded" ? pause.words + "; " : ""
+  return pauseStatusWords(pause, now) + "; " + cause + "a message resumes it now (/model first runs it on another model); the crew view stops it"
+}

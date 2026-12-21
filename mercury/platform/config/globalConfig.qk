@@ -1,0 +1,612 @@
+type ConfigField = { key: string, shape: string, fallback?: string, listed?: bool }
+
+type Drop = { field: string, expected: string, found: string }
+
+type Held = { file: string, seen: string, raw: Map<string, json.Value>, typed: configSchema.GlobalConfig }
+
+type Updater = (config: Map<string, json.Value>) => Map<string, json.Value>
+
+type Saved = { said: string, locked: bool }
+
+const DEFAULT_ORDER = ["numStartups", "theme", "toolOutput", "editorMode", "autoCompactEnabled", "showTurnDuration", "hasSeenTasksHint", "hasUsedStash", "expandedView", "customApiKeyResponses", "tipsHistory", "showExpandedTasks", "fileCheckpointingEnabled", "terminalProgressBarEnabled"]
+
+const AUTH_KEYS = ["oauthAccount", "hasCompletedOnboarding"]
+
+const EXIT_FLUSH_HELD_LINE = "Could not save the settings changed in this session, so those changes are lost \u{2014} close what holds the settings file, then make them again."
+
+let held: Held | null = null
+let heldAt = 0
+let drops: Drop[] = []
+let writes = 0
+let lockless = 0
+let pending: Updater[] = []
+let flushArmed = false
+
+function fieldOf(key: string): ConfigField | null {
+  for (const one of configFields.GLOBAL_CONFIG_FIELDS) {
+    if (one.key == key) {
+      return one
+    }
+  }
+  return null
+}
+
+function globalConfigKeys(): string[] {
+  let out: string[] = []
+  for (const one of configFields.GLOBAL_CONFIG_FIELDS) {
+    if (one.listed == true) {
+      out.push(one.key)
+    }
+  }
+  return out
+}
+
+function isGlobalConfigKey(key: string): bool {
+  const one = fieldOf(key)
+  return one != null && one.listed == true
+}
+
+function fallbackOf(one: ConfigField): json.Value {
+  const text = one.fallback ?? "null"
+  const value = json.parse(text) catch {
+    return null
+  }
+  return value
+}
+
+function createDefaultGlobalConfig(): Map<string, json.Value> {
+  let out: Map<string, json.Value> = new Map()
+  for (const key of DEFAULT_ORDER) {
+    const one = fieldOf(key)
+    if (one != null && one.fallback != null) {
+      out.set(key, fallbackOf(one))
+    }
+  }
+  for (const one of configFields.GLOBAL_CONFIG_FIELDS) {
+    if (one.fallback != null && !out.has(one.key)) {
+      out.set(one.key, fallbackOf(one))
+    }
+  }
+  return out
+}
+
+function globalConfigFileIn(home: string): string uses files {
+  const style = filesPath.style()
+  const older = paths.join(style, home, ".config.json")
+  try {
+    files.stat(older)
+    return older
+  } catch {
+    return paths.join(style, home, ".mercury.json")
+  }
+}
+
+function getGlobalMercuryFile(): string uses files, shell {
+  return globalConfigFileIn(settings.home() ?? ".")
+}
+
+function getConfigBackupDir(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? ".", "backups")
+}
+
+function shapeOf(value: json.Value): string {
+  if (value == null) {
+    return ""
+  }
+  return match (value.kind) {
+    "bool" => "boolean",
+    "int" => "integer",
+    "decimal" => "number",
+    "string" => "string",
+    "list" => "list",
+    "map" => "object"
+  }
+}
+
+function fitsShape(value: json.Value, shape: string): bool {
+  const found = shapeOf(value)
+  if (shape == "number") {
+    return found == "number" || found == "integer"
+  }
+  return found == shape
+}
+
+function shapeWords(shape: string): string {
+  return match (shape) {
+    "string" => "text",
+    "object" => "an object",
+    "integer" => "a number",
+    _ => `a ${shape}`
+  }
+}
+
+function valueWords(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  return match (value.kind) {
+    "list" => "a list",
+    "map" => "an object",
+    "string" => `the text ${json.stringify(value)}`,
+    "bool" => `the boolean ${value.bool ? "true" : "false"}`,
+    _ => `the number ${json.stringify(value)}`
+  }
+}
+
+function decodeGlobalConfigFields(parsed: Map<string, json.Value>): Map<string, json.Value> {
+  const defaults = createDefaultGlobalConfig()
+  let out: Map<string, json.Value> = new Map()
+  let dropped: Drop[] = []
+  for (const [key, value] of parsed) {
+    const one = fieldOf(key)
+    if (one == null || fitsShape(value, one.shape)) {
+      if (one != null && one.shape == "object" && defaults.has(key) && value != null && value.kind == "map") {
+        const nestedDefaults = defaults.get(key)
+        let nested: Map<string, json.Value> = new Map()
+        for (const [inner, item] of value.map) {
+          const expected = nestedDefaults != null && nestedDefaults.kind == "map" && nestedDefaults.map.has(inner) ? shapeOf(nestedDefaults.map.get(inner)) : ""
+          if (expected != "" && shapeOf(item) != expected) {
+            dropped.push({ field: `${key}.${inner}`, expected, found: valueWords(item) })
+            continue
+          }
+          nested.set(inner, item)
+        }
+        out.set(key, { kind: "map", map: nested })
+        continue
+      }
+      out.set(key, value)
+      continue
+    }
+    dropped.push({ field: key, expected: one.shape, found: valueWords(value) })
+  }
+  noteDrops(dropped)
+  return out
+}
+
+door function noteDrops(found: Drop[]) {
+  drops = found
+}
+
+door function getGlobalConfigFieldDrops(): Drop[] {
+  return drops
+}
+
+door function noteWritten() {
+  writes += 1
+  pending = []
+}
+
+door function noteConfigLocklessFallback() {
+  lockless += 1
+}
+
+door function getConfigLocklessFallbackCount(): int {
+  return lockless
+}
+
+door function deferUpdater(updater: Updater): bool {
+  pending.push(updater)
+  const first = !flushArmed
+  flushArmed = true
+  return first
+}
+
+door function pendingUpdaters(): Updater[] {
+  return pending
+}
+
+door function globalConfigWriteCount(): int {
+  return writes
+}
+
+function withDefaults(fields: Map<string, json.Value>): Map<string, json.Value> {
+  let out = createDefaultGlobalConfig()
+  for (const [key, value] of fields) {
+    out.set(key, value)
+  }
+  return out
+}
+
+function stampOf(file: string): string uses files {
+  try {
+    const seen = files.stat(file)
+    return `${seen.modified}:${seen.size}`
+  } catch {
+    return ""
+  }
+}
+
+function stripBOM(text: string): string {
+  return text.startsWith("\u{feff}") ? text.slice(3) : text
+}
+
+function quarantine(file: string, text: string) uses files, shell, clock {
+  const style = filesPath.style()
+  const directory = getConfigBackupDir()
+  folders.make(directory) catch {}
+  const stem = paths.basename(style, file)
+  try {
+    for (const entry of files.list(directory)) {
+      if (entry.name.startsWith(`${stem}.corrupted.`) && files.read(paths.join(style, directory, entry.name)) == text) {
+        return
+      }
+    }
+  } catch {
+  }
+  try {
+    files.write(paths.join(style, directory, `${stem}.corrupted.${clock.now()}`), text)
+  } catch {
+  }
+}
+
+function getConfig(file: string): Map<string, json.Value> uses files {
+  let text = ""
+  try {
+    text = files.read(file)
+  } catch (e: NotFound) {
+    return createDefaultGlobalConfig()
+  }
+  const parsed = json.parse(stripBOM(text)) catch {
+    return createDefaultGlobalConfig()
+  }
+  if (parsed == null || parsed.kind != "map") {
+    return createDefaultGlobalConfig()
+  }
+  return withDefaults(decodeGlobalConfigFields(parsed.map))
+}
+
+function keepUnreadable(file: string) uses files, shell, clock {
+  let text = ""
+  try {
+    text = files.read(file)
+  } catch {
+    return
+  }
+  const parsed = json.parse(stripBOM(text)) catch {
+    quarantine(file, text)
+    return
+  }
+  if (parsed == null || parsed.kind != "map") {
+    quarantine(file, text)
+  }
+}
+
+function typedOf(raw: Map<string, json.Value>): configSchema.GlobalConfig {
+  let known: Map<string, json.Value> = new Map()
+  for (const [key, value] of raw) {
+    if (fieldOf(key) != null) {
+      known.set(key, value)
+    }
+  }
+  const typed = json.parse<configSchema.GlobalConfig>(json.stringify({ kind: "map", map: known })) catch {
+    return { numStartups: 0, fileCheckpointingEnabled: true, theme: "true-black", toolOutput: "compact", showTurnDuration: true, terminalProgressBarEnabled: true, autoCompactEnabled: true, tipsHistory: new Map() }
+  }
+  return typed
+}
+
+const CONFIG_FRESHNESS_POLL_MS = 1000
+
+door function heldTyped(): configSchema.GlobalConfig | null {
+  return held != null && clock.ticks() - heldAt < CONFIG_FRESHNESS_POLL_MS * 1000000 ? held.typed : null
+}
+
+door function heldRaw(): Map<string, json.Value> | null {
+  return held != null && clock.ticks() - heldAt < CONFIG_FRESHNESS_POLL_MS * 1000000 ? held.raw : null
+}
+
+door function heldNow(file: string, seen: string): Held | null {
+  if (held == null || held.file != file || held.seen != seen) {
+    return null
+  }
+  heldAt = clock.ticks()
+  return held
+}
+
+door function keepHeld(next: Held) {
+  held = next
+  heldAt = clock.ticks()
+}
+
+door function heldEver(): Held | null {
+  return held
+}
+
+function current(): Held uses files, shell {
+  const file = getGlobalMercuryFile()
+  const seen = stampOf(file)
+  const had = heldNow(file, seen)
+  if (had != null) {
+    return had
+  }
+  const raw = getConfig(file)
+  const fresh = { file, seen, raw, typed: typedOf(raw) }
+  keepHeld(fresh)
+  return fresh
+}
+
+function getGlobalConfig(): configSchema.GlobalConfig uses files, shell {
+  return heldTyped() ?? current().typed
+}
+
+function getGlobalConfigRaw(): Map<string, json.Value> uses files, shell {
+  return heldRaw() ?? current().raw
+}
+
+function readGlobalConfigAgain() uses files, shell {
+  const file = getGlobalMercuryFile()
+  const raw = getConfig(file)
+  keepHeld({ file, seen: stampOf(file), raw, typed: typedOf(raw) })
+}
+
+type ConfigParseFailure = { filePath: string, message: string }
+
+function configParseFailure(): ConfigParseFailure | null uses files, shell {
+  const file = getGlobalMercuryFile()
+  const text = files.read(file) catch {
+    return null
+  }
+  const said = jsonfault.message(stripBOM(text))
+  return said == null ? null : { filePath: file, message: said }
+}
+
+function newestNamed(names: string[], prefix: string): string | null {
+  let best: string | null = null
+  for (const name of names) {
+    if (name.startsWith(prefix) && (best == null || name > best)) {
+      best = name
+    }
+  }
+  return best
+}
+
+function listedNames(directory: string): string[] uses files {
+  let names: string[] = []
+  const entries = files.list(directory) catch {
+    return names
+  }
+  for (const entry of entries) {
+    names.push(entry.name)
+  }
+  return names
+}
+
+function findMostRecentBackup(file: string): string | null uses files, shell {
+  const style = filesPath.style()
+  const prefix = `${paths.basename(style, file)}.backup.`
+  const home = getConfigBackupDir()
+  const inHome = newestNamed(listedNames(home), prefix)
+  if (inHome != null) {
+    return paths.join(style, home, inHome)
+  }
+  const dir = paths.dirname(style, file)
+  const beside = newestNamed(listedNames(dir), prefix)
+  if (beside != null) {
+    return paths.join(style, dir, beside)
+  }
+  const bare = `${file}.backup`
+  try {
+    files.stat(bare)
+  } catch {
+    return null
+  }
+  return bare
+}
+
+function restoreConfigFromBackup(file: string, backupPath: string): string | null uses files, shell, clock fails files.NotFound | files.Denied {
+  let quarantinePath: string | null = null
+  try {
+    const dir = getConfigBackupDir()
+    folders.make(dir) catch {}
+    const aside = paths.join(filesPath.style(), dir, `${paths.basename(filesPath.style(), file)}.corrupted.restore-${clock.now()}`)
+    files.write(aside, files.read(file))
+    quarantinePath = aside
+  } catch {
+  }
+  files.write(file, files.read(backupPath))
+  return quarantinePath
+}
+
+function stampedCopies(directory: string, prefix: string): string[] uses files {
+  let names: string[] = []
+  try {
+    for (const entry of files.list(directory)) {
+      if (entry.name.startsWith(prefix)) {
+        names.push(entry.name)
+      }
+    }
+  } catch {
+  }
+  return names.sorted().reverse()
+}
+
+function backUpOutgoingConfig(file: string) uses files, shell, clock {
+  let text = ""
+  try {
+    text = files.read(file)
+  } catch {
+    return
+  }
+  const style = filesPath.style()
+  const directory = getConfigBackupDir()
+  folders.make(directory) catch {}
+  const stamp = ".backup."
+  const prefix = `${paths.basename(style, file)}${stamp}`
+  let copies = stampedCopies(directory, prefix)
+  let newestAt: int | null = null
+  if (copies.length > 0) {
+    newestAt = int(copies[0].slice(copies[0].lastIndexOf(stamp) + stamp.length))
+  }
+  const now = clock.now()
+  if (newestAt == null || now - newestAt >= 60000) {
+    try {
+      files.write(paths.join(style, directory, `${prefix}${now}`), text)
+    } catch {
+      return
+    }
+    copies = stampedCopies(directory, prefix)
+  }
+  for (const old of copies.slice(5)) {
+    try {
+      files.remove(paths.join(style, directory, old))
+    } catch {
+    }
+  }
+}
+
+function wouldLoseAuthState(fresh: Map<string, json.Value>): bool {
+  const cached = heldEver()
+  if (cached == null) {
+    return false
+  }
+  const account = cached.raw.get("oauthAccount")
+  if (account != null && fresh.get("oauthAccount") == null) {
+    return true
+  }
+  const onboarded = cached.raw.get("hasCompletedOnboarding")
+  const now = fresh.get("hasCompletedOnboarding")
+  return onboarded != null && onboarded.kind == "bool" && onboarded.bool && (now == null || now.kind != "bool" || !now.bool)
+}
+
+function writeConfigFile(file: string, config: Map<string, json.Value>) uses files {
+  const defaults = createDefaultGlobalConfig()
+  let kept: Map<string, json.Value> = new Map()
+  for (const [key, value] of config) {
+    if (value == null && !defaults.has(key)) {
+      continue
+    }
+    if (defaults.has(key) && json.stringify(defaults.get(key)) == json.stringify(value)) {
+      continue
+    }
+    kept.set(key, value)
+  }
+  files.write(file, slowOperations.jsonStringify({ kind: "map", map: kept }, 2))
+  if (files.system() != "windows") {
+    try {
+      files.chmod(file, 0o600)
+    } catch {
+    }
+  }
+}
+
+function lockConfigFile(file: string): int uses files, clock fails files.Locked | files.NotFound | files.Denied {
+  let wait = 15
+  let attempt = 0
+  while (true) {
+    try {
+      return files.lock(`${file}.lock`)
+    } catch (e: files.Locked) {
+      clock.sleep(wait)
+      if (attempt == 11) {
+        fail e
+      }
+      wait = min(1000, wait * 2)
+      attempt += 1
+    }
+  }
+}
+
+function foldPendingUpdaters(config: Map<string, json.Value>): Map<string, json.Value> {
+  let folded = config
+  for (const pending of pendingUpdaters()) {
+    folded = pending(folded)
+  }
+  return folded
+}
+
+function writeHeld(file: string, updater: Updater): string uses files, shell, clock {
+  let config: Map<string, json.Value> = new Map()
+  try {
+    config = getConfig(file)
+  } catch (e: Denied) {
+    return `the configuration file ${file} could not be read (EACCES); nothing was written`
+  }
+  if (wouldLoseAuthState(config)) {
+    return `Could not save the settings changed in this session: ${file} was not written over (it read back without the sign-in this session holds); nothing was written and those changes were lost. Set them again next time.`
+  }
+  const next = updater(foldPendingUpdaters(config))
+  if (next == config) {
+    return ""
+  }
+  try {
+    writeConfigFile(file, next)
+  } catch (e: Denied | NotFound) {
+    return EXIT_FLUSH_HELD_LINE
+  }
+  noteWritten()
+  keepHeld({ file, seen: stampOf(file), raw: next, typed: typedOf(next) })
+  return ""
+}
+
+function saveUnderLock(updater: Updater): Saved uses files, shell, clock {
+  const file = getGlobalMercuryFile()
+  folders.make(paths.dirname(filesPath.style(), file)) catch {}
+  backUpOutgoingConfig(file)
+  keepUnreadable(file)
+  let lock = -1
+  try {
+    lock = lockConfigFile(file)
+  } catch (e: files.Locked) {
+    return { said: "", locked: true }
+  } catch (e: files.NotFound | files.Denied) {
+    noteConfigLocklessFallback()
+  }
+  const said = writeHeld(file, updater)
+  if (lock >= 0) {
+    files.unlock(lock) catch {}
+  }
+  return { said, locked: false }
+}
+
+function updateGlobalConfig(updater: Updater): string uses files, shell, clock {
+  if (diagnosticReadOnly.isReadOnlyDiagnostic()) {
+    return ""
+  }
+  const saved = saveUnderLock(updater)
+  return saved.locked ? saveGlobalConfigDeferred(updater) : saved.said
+}
+
+function saveGlobalConfigDeferred(updater: Updater): string uses files, shell, clock {
+  if (diagnosticReadOnly.isReadOnlyDiagnostic()) {
+    return ""
+  }
+  const had = current() catch {
+    return EXIT_FLUSH_HELD_LINE
+  }
+  const next = updater(had.raw)
+  if (next == had.raw) {
+    return ""
+  }
+  if (deferUpdater(updater)) {
+    cleanupRegistry.registerCleanup(() => flushDeferredGlobalConfigSaves())
+  }
+  keepHeld({ file: had.file, seen: had.seen, raw: next, typed: typedOf(next) })
+  return ""
+}
+
+function flushDeferredGlobalConfigSaves() uses files, shell, clock, screen {
+  if (pendingUpdaters().length == 0) {
+    return
+  }
+  const saved = saveUnderLock(config => config)
+  if (saved.locked) {
+    screen.error(`\n${EXIT_FLUSH_HELD_LINE}\n`)
+  } else if (saved.said != "") {
+    screen.error(`\n${saved.said}\n`)
+  }
+}
+
+function saveGlobalConfig(key: string, value: json.Value): string uses files, shell, clock {
+  return updateGlobalConfig(config => {
+    let next = config
+    if (value == null) {
+      next.delete(key)
+    } else {
+      next.set(key, value)
+    }
+    return next
+  })
+}
+
+function hasUsedStash(): bool uses files, shell {
+  return getGlobalConfig().hasUsedStash == true
+}

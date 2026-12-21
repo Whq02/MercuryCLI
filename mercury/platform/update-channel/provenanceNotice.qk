@@ -1,0 +1,41 @@
+const PROVENANCE_NOTICE_MARKER_PREFIX = "provenance-noted-"
+
+function realpathSafe(path: string): string uses files {
+  const real = files.realpath(path) catch {
+    return path
+  }
+  return real
+}
+
+function provenanceNoticeMarkerPath(payloadDir: string): string | null uses files {
+  const style = filesPath.style()
+  const dir = realpathSafe(payloadDir)
+  const parent = paths.dirname(style, dir)
+  if (!folders.exists(paths.join(style, parent, "current.txt"))) {
+    return null
+  }
+  return paths.join(style, parent, `${PROVENANCE_NOTICE_MARKER_PREFIX}${paths.basename(style, dir)}.txt`)
+}
+
+function provenanceNoticeIsOnce(state: string): bool {
+  return state == "unsigned" || state == "unrecognized-key"
+}
+
+function provenanceNoticeSaid(payloadDir: string, state: string): bool uses files {
+  const marker = provenanceNoticeMarkerPath(payloadDir)
+  if (marker == null) {
+    return false
+  }
+  const text = files.read(marker) catch {
+    return false
+  }
+  return (text.split("\n")[0] ?? "").trim() == state
+}
+
+function recordProvenanceNotice(payloadDir: string, state: string) uses files, clock {
+  const marker = provenanceNoticeMarkerPath(payloadDir)
+  if (marker == null) {
+    return
+  }
+  files.write(marker, `${state}\n${dates.iso(clock.now())}\n`) catch {}
+}

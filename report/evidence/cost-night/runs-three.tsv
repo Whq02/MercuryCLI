@@ -1,0 +1,109 @@
+run	arm	harness_build	task	solved	requests	plain_input	written_5m	written_1h	read	output	thinking	dollars	wall_s	peak_rss_mib
+pv1-alike-A	A	omp 19.8.6	alike	True	6	14	2719	0	89515	1108	32	0.053714	15.8	345
+pv1-alike-F	F	opencode 2.6.6	alike	True	7	18	5698	0	56487	903	23	0.057101	13.2	97
+pv1-alike-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	alike	True	3	8	2917	0	25032	774	0	0.035103	9.7	37
+pv1-cachetools-A	A	omp 19.8.6	cachetools	True	6	14	7220	0	103677	1605	385	0.088991	21.2	376
+pv1-cachetools-F	F	opencode 2.6.6	cachetools	True	6	16	13560	0	61851	1458	250	0.108234	17.0	96
+pv1-cachetools-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	cachetools	True	4	10	6670	0	37695	1365	316	0.068229	15.3	37
+pv1-far-A	A	omp 19.8.6	far	True	5	12	5762	0	77533	1056	81	0.065485	15.0	370
+pv1-far-F	F	opencode 2.6.6	far	True	7	18	9526	0	65380	1155	15	0.082849	18.6	96
+pv1-far-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	far	True	5	12	6104	0	47232	1155	135	0.063114	14.4	39
+pv1-idna-A	A	omp 19.8.6	idna	True	4	10	1990	0	57149	690	0	0.03522	10.4	346
+pv1-idna-F	F	opencode 2.6.6	idna	True	6	16	6100	0	46446	1203	44	0.062926	14.0	97
+pv1-idna-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	idna	True	3	8	2686	0	25018	659	0	0.031646	7.7	37
+pv1-parse-A	A	omp 19.8.6	parse	True	3	8	2064	0	42849	750	88	0.033922	9.9	355
+pv1-parse-F	F	opencode 2.6.6	parse	True	4	12	5396	0	25453	712	23	0.045413	9.2	95
+pv1-parse-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	parse	True	4	10	2282	0	33407	785	29	0.033831	10.3	38
+pv1-rename-A	A	omp 19.8.6	rename	True	6	14	5005	0	94174	1696	337	0.077836	23.9	386
+pv1-rename-F	F	opencode 2.6.6	rename	True	9	22	11038	0	95610	2486	376	0.12308	33.1	97
+pv1-rename-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	rename	True	7	16	8000	0	74822	2092	303	0.096868	24.6	38
+pv1-schema-A	A	omp 19.8.6	schema	True	5	12	4155	0	75815	978	142	0.055546	15.5	369
+pv1-schema-F	F	opencode 2.6.6	schema	True	6	16	7059	0	48143	1242	129	0.06896	15.0	96
+pv1-schema-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	schema	True	4	10	3512	0	34838	945	88	0.043468	11.5	37
+pv1-sorteddict-A	A	omp 19.8.6	sorteddict	True	5	12	2877	0	75347	979	55	0.049082	15.3	378
+pv1-sorteddict-F	F	opencode 2.6.6	sorteddict	True	6	16	6477	0	47360	996	51	0.060895	14.7	96
+pv1-sorteddict-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	sorteddict	True	4	10	3316	0	35262	895	53	0.041572	12.8	38
+pv1-three-A	A	omp 19.8.6	three	True	6	14	6143	0	100681	1504	65	0.080987	20.3	359
+pv1-three-F	F	opencode 2.6.6	three	True	6	16	9224	0	54329	1651	232	0.088753	19.0	95
+pv1-three-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	three	True	6	14	6100	0	64020	2046	479	0.08428	23.4	34
+pv1-tomli-A	A	omp 19.8.6	tomli	True	5	12	3816	0	76323	874	18	0.051873	13.4	359
+pv1-tomli-F	F	opencode 2.6.6	tomli	True	7	18	7464	0	61689	1104	0	0.070789	14.9	95
+pv1-tomli-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	tomli	True	5	12	3678	0	45723	989	93	0.047363	13.6	37
+pv1-toolz-A	A	omp 19.8.6	toolz	True	4	10	5748	0	62576	1095	58	0.063195	13.6	340
+pv1-toolz-F	F	opencode 2.6.6	toolz	True	6	16	10770	0	56607	1176	140	0.087584	14.5	95
+pv1-toolz-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	toolz	True	3	8	6453	0	28727	1131	140	0.060662	12.2	34
+pv1-xmltodict-A	A	omp 19.8.6	xmltodict	True	5	12	2847	0	74919	807	27	0.045407	12.6	350
+pv1-xmltodict-F	F	opencode 2.6.6	xmltodict	True	6	16	6101	0	47119	836	32	0.05571	12.8	96
+pv1-xmltodict-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	xmltodict	True	4	10	2789	0	34411	757	0	0.036007	9.7	37
+pv2-alike-A	A	omp 19.8.6	alike	True	5	12	2407	0	73829	906	0	0.044969	16.2	381
+pv2-alike-F	F	opencode 2.6.6	alike	True	6	16	7646	0	48008	1113	60	0.06984	15.3	96
+pv2-alike-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	alike	True	4	10	2380	0	33231	809	0	0.034766	13.0	38
+pv2-cachetools-A	A	omp 19.8.6	cachetools	True	4	10	8182	0	63847	1396	371	0.081639	17.6	345
+pv2-cachetools-F	F	opencode 2.6.6	cachetools	True	6	16	11997	0	58942	1951	668	0.1105	23.7	97
+pv2-cachetools-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	cachetools	True	5	12	11593	0	61021	1627	326	0.102757	22.0	39
+pv2-far-A	A	omp 19.8.6	far	True	5	12	5046	0	76812	968	52	0.06	16.9	347
+pv2-far-F	F	opencode 2.6.6	far	True	6	16	9197	0	50633	1093	20	0.077641	21.3	95
+pv2-far-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	far	True	5	12	3419	0	46218	983	69	0.046047	18.5	35
+pv2-idna-A	A	omp 19.8.6	idna	True	4	10	2180	0	57320	665	0	0.035704	12.2	353
+pv2-idna-F	F	opencode 2.6.6	idna	True	5	14	5532	0	35599	838	0	0.051202	11.3	95
+pv2-idna-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	idna	True	3	8	2376	0	24707	645	5	0.029753	9.2	37
+pv2-parse-A	A	omp 19.8.6	parse	True	3	8	2279	0	42849	964	306	0.039277	12.0	364
+pv2-parse-F	F	opencode 2.6.6	parse	True	6	16	5930	0	47032	1243	147	0.063675	15.1	95
+pv2-parse-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	parse	True	4	10	2231	0	33410	888	97	0.035637	11.4	37
+pv2-rename-A	A	omp 19.8.6	rename	True	8	18	5285	0	130360	2017	396	0.092909	28.4	382
+pv2-rename-F	F	opencode 2.6.6	rename	True	8	20	10249	0	79698	2020	353	0.107312	25.8	97
+pv2-rename-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	rename	True	5	12	4159	0	45013	1231	187	0.054466	14.1	36
+pv2-schema-A	A	omp 19.8.6	schema	True	6	14	3629	0	92375	1036	115	0.057396	17.6	361
+pv2-schema-F	F	opencode 2.6.6	schema	True	6	16	8392	0	50077	1206	96	0.075828	14.0	96
+pv2-schema-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	schema	True	4	10	3279	0	34892	811	105	0.039633	9.5	34
+pv2-sorteddict-A	A	omp 19.8.6	sorteddict	True	4	10	2722	0	58192	917	77	0.043628	13.5	360
+pv2-sorteddict-F	F	opencode 2.6.6	sorteddict	True	7	18	6344	0	58567	1082	30	0.064797	16.2	97
+pv2-sorteddict-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	sorteddict	True	4	10	3404	0	35272	952	72	0.043154	14.4	38
+pv2-three-A	A	omp 19.8.6	three	True	5	12	5965	0	80821	1426	63	0.074557	18.6	371
+pv2-three-F	F	opencode 2.6.6	three	True	7	18	9495	0	69528	1682	108	0.094788	20.1	95
+pv2-three-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	three	True	5	12	5316	0	49098	1578	186	0.068008	19.9	36
+pv2-tomli-A	A	omp 19.8.6	tomli	True	5	12	3303	0	76617	887	0	0.049626	13.7	353
+pv2-tomli-F	F	opencode 2.6.6	tomli	True	6	16	7258	0	49053	1067	45	0.06711	14.3	95
+pv2-tomli-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	tomli	True	5	12	3942	0	45907	1056	22	0.050059	15.8	38
+pv2-toolz-A	A	omp 19.8.6	toolz	True	5	12	6195	0	82521	1322	152	0.073967	16.8	340
+pv2-toolz-F	F	opencode 2.6.6	toolz	True	6	16	10591	0	56880	1231	141	0.088613	15.1	95
+pv2-toolz-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	toolz	True	4	10	5356	0	38067	1199	112	0.058413	13.8	35
+pv2-xmltodict-A	A	omp 19.8.6	xmltodict	True	7	16	2788	0	106727	911	24	0.053569	15.7	348
+pv2-xmltodict-F	F	opencode 2.6.6	xmltodict	True	6	16	6132	0	47803	845	26	0.05682	12.2	95
+pv2-xmltodict-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	xmltodict	True	4	10	2896	0	34618	747	0	0.036384	10.0	37
+pv3-alike-A	A	omp 19.8.6	alike	True	5	12	2405	0	73853	965	0	0.046144	19.8	348
+pv3-alike-F	F	opencode 2.6.6	alike	True	6	16	5730	0	46167	901	0	0.055592	14.8	95
+pv3-alike-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	alike	True	4	10	2422	0	33244	853	23	0.035859	13.1	38
+pv3-cachetools-A	A	omp 19.8.6	cachetools	True	5	12	7717	0	83055	1599	360	0.087224	22.2	355
+pv3-cachetools-F	F	opencode 2.6.6	cachetools	True	6	16	11437	0	58434	1424	256	0.097059	19.0	95
+pv3-cachetools-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	cachetools	True	5	12	9388	0	55335	1832	375	0.094695	22.1	37
+pv3-far-A	A	omp 19.8.6	far	True	5	12	4301	0	76043	1046	48	0.057682	14.9	335
+pv3-far-F	F	opencode 2.6.6	far	True	6	16	7895	0	49474	1003	0	0.069099	13.4	96
+pv3-far-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	far	True	5	12	6473	0	48045	1146	171	0.064942	14.9	38
+pv3-idna-A	A	omp 19.8.6	idna	True	4	10	1772	0	57161	704	113	0.034412	10.5	346
+pv3-idna-F	F	opencode 2.6.6	idna	True	5	14	5616	0	35509	876	0	0.052365	10.6	95
+pv3-idna-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	idna	True	3	8	2153	0	24459	634	0	0.028369	7.3	37
+pv3-parse-A	A	omp 19.8.6	parse	True	5	12	3277	0	74479	1739	619	0.066109	21.1	357
+pv3-parse-F	F	opencode 2.6.6	parse	True	4	12	5234	0	25631	726	21	0.045559	9.3	96
+pv3-parse-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	parse	True	3	8	2306	0	24588	741	28	0.0313	9.0	37
+pv3-rename-A	A	omp 19.8.6	rename	True	4	10	3313	0	58817	1599	328	0.060348	19.7	367
+pv3-rename-F	F	opencode 2.6.6	rename	True	8	20	9425	0	79814	1962	280	0.102056	24.6	95
+pv3-rename-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	rename	True	7	16	7196	0	73864	1873	274	0.088277	19.9	35
+pv3-schema-A	A	omp 19.8.6	schema	True	4	10	3669	0	59881	972	62	0.049801	13.3	361
+pv3-schema-F	F	opencode 2.6.6	schema	True	6	16	9165	0	50821	1270	145	0.081122	14.5	95
+pv3-schema-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	schema	True	4	10	3802	0	35423	993	92	0.045995	11.6	37
+pv3-sorteddict-A	A	omp 19.8.6	sorteddict	True	4	10	2663	0	58426	1057	53	0.04618	14.0	359
+pv3-sorteddict-F	F	opencode 2.6.6	sorteddict	True	5	14	6154	0	36861	947	66	0.05679	12.0	96
+pv3-sorteddict-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	sorteddict	True	4	10	2934	0	34510	851	60	0.038632	11.3	37
+pv3-three-A	A	omp 19.8.6	three	True	5	12	5989	0	80873	1489	116	0.075948	19.8	366
+pv3-three-F	F	opencode 2.6.6	three	True	5	14	9644	0	41041	1689	164	0.089944	19.1	96
+pv3-three-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	three	True	6	14	5911	0	63486	1779	180	0.077888	20.3	35
+pv3-tomli-A	A	omp 19.8.6	tomli	True	5	12	3737	0	76268	896	0	0.051907	15.2	368
+pv3-tomli-F	F	opencode 2.6.6	tomli	True	6	16	7371	0	49467	1116	34	0.068768	14.6	96
+pv3-tomli-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	tomli	True	5	12	4133	0	46448	1064	47	0.051283	13.7	38
+pv3-toolz-A	A	omp 19.8.6	toolz	True	5	12	6021	0	82029	1472	145	0.075999	17.9	349
+pv3-toolz-F	F	opencode 2.6.6	toolz	True	5	14	10629	0	41030	1279	141	0.08663	15.7	96
+pv3-toolz-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	toolz	True	5	12	5062	0	47358	1385	156	0.06253	15.8	38
+pv3-xmltodict-A	A	omp 19.8.6	xmltodict	True	6	14	3161	0	91079	1139	21	0.056857	16.2	348
+pv3-xmltodict-F	F	opencode 2.6.6	xmltodict	True	6	16	6114	0	47866	815	0	0.056142	12.1	95
+pv3-xmltodict-u	u	ours 27109f7d1 (main at 21:55, the three-harness table)	xmltodict	True	4	10	2886	0	34609	728	0	0.035952	10.7	37

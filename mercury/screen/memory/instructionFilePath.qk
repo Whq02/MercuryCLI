@@ -1,0 +1,18 @@
+function getRelativeInstructionFilePath(filePath: string): string uses files, shell {
+  let candidates: string[] = []
+  const tilde = filesPath.toTildePath(filePath)
+  if (tilde != filePath) {
+    candidates.push(tilde)
+  }
+  const cwd = filesCwd.getCwd("")
+  const sep = files.system() == "windows" ? "\\" : "/"
+  if (filePath == cwd) {
+    candidates.push(".")
+  } else if (filePath.startsWith(cwd + sep)) {
+    candidates.push(`.${filePath.slice(cwd.length)}`)
+  }
+  if (candidates.length == 0) {
+    return filePath
+  }
+  return candidates.sorted((a, b) => a.length - b.length)[0]
+}

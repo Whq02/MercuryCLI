@@ -1,0 +1,252 @@
+type Connection = { pod: runpod.HostPod, key: string }
+
+type Quote = { vendor: hostVendors.HostVendorId, offer: runpod.HostOffer, expires: int, state: "quoted" | "creating" | "rented", owner?: string, connection?: Connection }
+
+type Patch = { jobState: "running" | "ready" | "paused" | "stopped" | null, step: string | null, error: string | null, errorSet: bool }
+
+const ID = regex.compile("^[a-zA-Z0-9_-]+$", "")
+
+const OWNER = regex.compile("^[a-zA-Z0-9_-]{1,100}$", "")
+
+const QUOTE = regex.compile("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "")
+
+const QUOTE_TTL_MS = 300000
+
+function asJson(value: string): json.Value {
+  return wirecore.parse(value)
+}
+
+function save(path: string, quote: Quote) uses files, shell, clock, random, screen fails externalFailed.ExternalFailed {
+  fileStore.publishAtomicSync(path, `${json.stringify(quote)}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+    fail failed(e.message)
+  }
+}
+
+function failed(message: string): externalFailed.ExternalFailed {
+  return { message }
+}
+
+function vendorOf(name: string): hostVendors.HostVendorId fails externalFailed.ExternalFailed {
+  if (name == "runpod") {
+    return "runpod"
+  }
+  if (name == "vast") {
+    return "vast"
+  }
+  fail failed(`Invalid vendor: ${name}`)
+}
+
+function client(vendor: hostVendors.HostVendorId): hostVendors.HostVendor uses files, shell, secrets fails externalFailed.ExternalFailed {
+  try {
+    return hostVendors.vendorClient(vendor, null, null)
+  } catch (e: hostStore.HostFailed) {
+    fail failed(e.message)
+  } catch (e: hostVendors.NotYet) {
+    fail failed(prompts.notBuiltYet(e.asked))
+  }
+}
+
+function recipeOf(raw: json.Value): recipes.HostRecipe fails externalFailed.ExternalFailed {
+  const weightsGb = wirecore.at(raw, "weightsGb")
+  const verification = wirecore.at(raw, "verification")
+  if (raw == null || raw.kind != "map" || weightsGb == null || (weightsGb.kind != "int" && weightsGb.kind != "decimal") || verification == null || verification.kind != "string") {
+    fail failed("Invalid recipe")
+  }
+  const gb = recipesFile.numberOf(weightsGb) ?? -1.0
+  if (gb < 0) {
+    fail failed("Invalid recipe")
+  }
+  let shaped: Map<string, json.Value> = new Map()
+  for (const [key, value] of raw.map) {
+    shaped.set(key, value)
+  }
+  shaped.set("weightsGb", gb > 0 ? weightsGb : { kind: "decimal", literal: "0.001" })
+  shaped.set("verification", verification.string != "" ? verification : "External compute")
+  const checked = recipesFile.validateRecipe({ kind: "map", map: shaped })
+  const recipe = checked.recipe
+  if (recipe == null) {
+    fail failed(checked.issues.join("; "))
+  }
+  if (recipe.nodes != null && recipe.nodes != 1) {
+    fail failed("External compute requires one machine")
+  }
+  return { ...recipe, weightsGb: gb, verification: verification.string }
+}
+
+function owned(id: string, owner: string): hostStore.HostRecord uses files, shell fails externalFailed.ExternalFailed {
+  const record = hostStore.readHostRecord(id) catch (e: hostStore.HostFailed) {
+    fail failed(e.message)
+  }
+  if (record == null || record.externalJob != owner) {
+    fail failed("External job does not own this machine")
+  }
+  return record
+}
+
+function quoteHost(vendorName: string, raw: json.Value): json.Value uses files, shell, network, clock, random, screen, secrets fails externalFailed.ExternalFailed {
+  const vendor = vendorOf(vendorName)
+  const recipe = recipeOf(raw)
+  const quotes = paths.join(filesPath.style(), hostStore.hostDirectory(), "external-quotes")
+  const host = client(vendor)
+  let offer: runpod.HostOffer | null = null
+  try {
+    offer = hostVendors.watchOffer(host, recipe, 9007199254740991.0)
+  } catch (e: hostVendors.NotYet) {
+    fail failed(prompts.notBuiltYet(e.asked))
+  } catch (e) {
+    fail failed(`${e}`)
+  }
+  let out: Map<string, json.Value> = new Map()
+  if (offer == null) {
+    out.set("quote", null)
+    return { kind: "map", map: out }
+  }
+  if (offer.price <= 0 || offer.recipe.id != recipe.id) {
+    fail failed("Invalid rental quote")
+  }
+  const quote = uuid.randomUUID()
+  files.mkdir(quotes) catch (e: FileError) {
+    fail failed(`${e}`)
+  }
+  save(paths.join(filesPath.style(), quotes, `${quote}.json`), { vendor, offer, expires: clock.now() + QUOTE_TTL_MS, state: "quoted" })
+  out.set("quote", quote)
+  out.set("offer", asJson(json.stringify(offer)))
+  out.set("storage", hostVendors.vendorStorage(vendor))
+  const keyNotice = hostVendors.vendorKeyNotice(vendor) catch (e: hostVendors.NotYet) {
+    fail failed(prompts.notBuiltYet(e.asked))
+  }
+  out.set("keyNotice", keyNotice)
+  return { kind: "map", map: out }
+}
+
+function rentHost(quoteId: string, owner: string): json.Value uses files, shell, network, clock, random, screen, secrets fails externalFailed.ExternalFailed {
+  const path = paths.join(filesPath.style(), paths.join(filesPath.style(), hostStore.hostDirectory(), "external-quotes"), `${quoteId}.json`)
+  const holder = uuid.randomUUID()
+  pidLock.acquirePidLockWithRetry(`${path}.lock`, holder, "assume-alive", 0) catch (e: pidLock.PidLockBusyError) {
+    fail failed("Lock file is already being held")
+  }
+  const result = catch rented(path, owner)
+  pidLock.releasePidLock(`${path}.lock`, holder)
+  if (!result.ok) {
+    fail result.failure
+  }
+  return result.value
+}
+
+function connectionJson(connection: Connection): json.Value {
+  return asJson(json.stringify(connection))
+}
+
+function rented(path: string, owner: string): json.Value uses files, shell, network, clock, random, screen, secrets fails externalFailed.ExternalFailed {
+  const text = files.read(path) catch (e: FileError) {
+    fail failed(`${e}`)
+  }
+  let quote: Quote = json.parse(text) catch {
+    fail failed("Invalid rental quote")
+  }
+  const holder = quote.owner
+  if (holder != null && holder != "" && holder != owner) {
+    fail failed("Rental quote belongs to another external job")
+  }
+  const kept = quote.connection
+  if (kept != null) {
+    return connectionJson(kept)
+  }
+  if (quote.state != "quoted") {
+    fail failed("Rental placement is uncertain; inspect the account before another rental")
+  }
+  if (clock.now() > quote.expires) {
+    fail failed("Rental quote expired; request a new quote")
+  }
+  const key = hostSsh.ensureHostKey() catch (e: hostStore.HostFailed) {
+    fail failed(e.message)
+  }
+  quote = { ...quote, owner, state: "creating" }
+  save(path, quote)
+  const host = client(quote.vendor)
+  let pod: runpod.HostPod | null = null
+  try {
+    pod = hostVendors.create(host, quote.offer, key.publicKey, owner, null)
+  } catch (e: hostVendors.NotYet) {
+    fail failed(prompts.notBuiltYet(e.asked))
+  } catch (e) {
+    fail failed(`${e}`)
+  }
+  if (pod == null) {
+    fail failed("Rental placement is uncertain; inspect the account before another rental")
+  }
+  const record: hostStore.HostRecord = { id: pod.id, name: pod.name, vendor: quote.vendor, recipe: quote.offer.recipe.id, recipeRow: quote.offer.recipe, price: pod.cost, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, sshKey: key.path, workspace: filesCwd.getOriginalCwd(), externalJob: owner, generation: owner, jobState: "running", advancedAt: clock.now() }
+  hostStore.writeHostRecord(record) catch (e: hostStore.HostFailed) {
+    fail failed(e.message)
+  }
+  const connection: Connection = { pod, key: key.path }
+  save(path, { ...quote, connection, state: "rented" })
+  return connectionJson(connection)
+}
+
+function getHost(id: string, owner: string): json.Value uses files, shell, network, clock, random, secrets fails externalFailed.ExternalFailed {
+  const record = owned(id, owner)
+  const host = client(record.vendor ?? "runpod")
+  let pod: runpod.HostPod | null = null
+  try {
+    pod = hostVendors.get(host, record.id)
+  } catch (e: hostVendors.NotYet) {
+    fail failed(prompts.notBuiltYet(e.asked))
+  } catch (e) {
+    fail failed(`${e}`)
+  }
+  if (pod == null) {
+    fail failed("External job does not own this machine")
+  }
+  const seen = pod
+  const ssh = seen.ssh?.direct
+  hostStore.patchHostRecord(record.id, current => ssh == null ? { ...current, status: seen.status } : { ...current, status: seen.status, target: { host: ssh.host, port: ssh.port, user: ssh.username, key: record.sshKey } }) catch (e: hostStore.HostFailed) {
+    fail failed(e.message)
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("pod", asJson(json.stringify(seen)))
+  const sshKey = record.sshKey
+  out.set("key", sshKey == null ? null : sshKey)
+  return { kind: "map", map: out }
+}
+
+function updateHost(id: string, owner: string, patch: Patch, noticeId: string | null, noticeText: string | null): json.Value uses files, shell, clock, random fails externalFailed.ExternalFailed {
+  const record = owned(id, owner)
+  const now = clock.now()
+  const updated = hostStore.patchHostRecord(record.id, current => {
+    let next = { ...current, advancedAt: now }
+    const state = patch.jobState
+    if (state != null) {
+      next = { ...next, jobState: state }
+    }
+    const step = patch.step
+    if (step != null) {
+      next = { ...next, step }
+    }
+    if (patch.errorSet) {
+      next = { ...next, error: patch.error ?? undefined }
+    }
+    return next
+  }) catch (e: hostStore.HostFailed) {
+    fail failed(e.message)
+  }
+  if (updated != null && noticeId != null && noticeText != null) {
+    hostNotices.hostNotice(updated, noticeId, noticeText)
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("id", record.id)
+  out.set("updated", true)
+  return { kind: "map", map: out }
+}
+
+function validId(text: string): bool {
+  return regex.test(ID, text)
+}
+
+function validQuote(text: string): bool {
+  return regex.test(QUOTE, text)
+}
+
+function validOwner(text: string): bool {
+  return regex.test(OWNER, text)
+}

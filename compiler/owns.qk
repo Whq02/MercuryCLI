@@ -1,0 +1,1202 @@
+const KEEP = "rt_own.keep"
+const SAME = "rt_own.same"
+const MARK = "rt_share.mark"
+
+const LEAVES = -1
+const CALLED = -2
+const RETURNED = -3
+
+type Flow = {
+  sources: Map<int, int>,
+  incoming: int[][],
+  out: int[],
+  owners: Map<int, int>,
+  terminal: Map<int, int>,
+  region: Map<int, int>,
+  used: Map<int, int>,
+  madeAt: Map<int, int>,
+  blocks: Map<int, int>,
+  carriers: Map<int, int>,
+  arguments: Map<int, int>,
+  lent: Map<int, bool>,
+  lends: int[]
+}
+
+function carries(mut flow: Flow, to: int, from: int) {
+  if (to == CALLED || from < 0) {
+    return
+  }
+  if (to < 0) {
+    flow.out.push(from)
+    return
+  }
+  const known = flow.sources.get(to)
+  if (known == null) {
+    flow.sources.set(to, flow.incoming.length)
+    flow.incoming.push([from])
+  } else {
+    flow.incoming[known].push(from)
+  }
+}
+
+function sent(t: schema.Tree, mut flow: Flow, call: int, at: int): int {
+  const target = t.nodes[call].target
+  if (at == 0) {
+    return target == closures.ARROW ? CALLED : LEAVES
+  }
+  const dest = t.nodes[call].ref
+  if (dest < 0 || t.nodes[dest].tag != tag.FN || t.nodes[dest].kids[3] < 0) {
+    return LEAVES
+  }
+  const args = t.nodes[t.nodes[dest].kids[0]].kids
+  if (at > args.length) {
+    return LEAVES
+  }
+  const param = args[at - 1]
+  if (t.nodes[param].tag == tag.MUT_PARAM) {
+    const arg = t.nodes[call].kids[at]
+    if (closures.shared(t, param) && t.nodes[arg].tag == tag.NAME && t.nodes[arg].ref >= 0) {
+      const actual = t.nodes[arg].ref
+      flow.lent.set(actual, true)
+      flow.lends.push(param)
+      flow.lends.push(actual)
+      carries(flow, t.nodes.length + param, t.nodes.length + actual)
+    }
+    return LEAVES
+  }
+  return param
+}
+
+function carrier(t: schema.Tree, decl: int): bool {
+  const ty = t.nodes[decl].ty
+  if (ty <= 0) {
+    return true
+  }
+  const form = t.forms[typekey.base(t, ty)]
+  return form == typekey.FUNCTION || form == typekey.NAMED || form == typekey.LIST || form == typekey.MAP
+}
+
+function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, region: int, block: int, statement: int, spawned: bool) {
+  if (id < 0) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.NAME) {
+    const ref = t.nodes[id].ref
+    if (ref >= 0 && t.nodes[ref].target == closures.CELL && flow.owners.get(ref) == fn) {
+      const previous = flow.used.get(ref)
+      if (previous == null || previous < t.nodes[statement].tok) {
+        flow.used.set(ref, t.nodes[statement].tok)
+      }
+    }
+    if (ref >= 0 && carrier(t, ref)) {
+      carries(flow, to, ref)
+    }
+    return
+  }
+  if (kind == tag.ARROW && !t.nodes[id].target.startsWith("#")) {
+    carries(flow, to, id)
+    flow.region.set(id, region)
+    flow.madeAt.set(id, t.nodes[statement].tok)
+    if (to == RETURNED) {
+      flow.terminal.set(id, fn)
+    }
+  }
+  const bound = kind == tag.LET_DECL || kind == tag.CONST_DECL
+  if (bound && t.nodes[id].target == closures.CELL) {
+    flow.owners.set(id, fn)
+    flow.region.set(id, region)
+    flow.blocks.set(id, block)
+  }
+  if (kind == tag.CONST_DECL && !t.written.has(id) && t.nodes[id].kids.length == 2) {
+    const literal = t.nodes[id].kids[1]
+    if (literal >= 0 && t.nodes[literal].tag == tag.ARROW) {
+      flow.carriers.set(literal, block)
+    }
+  }
+  const launch = kind == tag.UNARY && t.nodes[id].text == "spawn"
+  for (let i = 0; i < t.nodes[id].kids.length; i += 1) {
+    const kid = t.nodes[id].kids[i]
+    if (kid < 0) {
+      continue
+    }
+    let target = LEAVES
+    if (kind == tag.CALL && !spawned) {
+      target = sent(t, flow, id, i)
+      if (target >= 0 && t.nodes[kid].tag == tag.ARROW) {
+        flow.arguments.set(kid, id)
+      }
+    } else if (bound && i == 1) {
+      target = id
+    } else if (kind == tag.RETURN_STMT) {
+      target = RETURNED
+    } else if (kind == tag.BINARY && (t.nodes[id].text == "==" || t.nodes[id].text == "!=")) {
+      target = CALLED
+    } else if ((kind == tag.BINARY && t.nodes[id].text == "??") || (kind == tag.TERNARY && i != 0)) {
+      target = to
+    } else if (kind == tag.ENTRY || kind == tag.RECORD_LIT || kind == tag.LIST_LIT) {
+      target = to == RETURNED ? LEAVES : to
+    } else if ((kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER || kind == tag.INDEX) && i == 0) {
+      target = carrier(t, id) ? to : CALLED
+    }
+    const repeats = kind == tag.FOR_OF || kind == tag.WHILE_STMT || (kind == tag.FOR_STMT && i != 0)
+    trace(t, flow, kind == tag.ARROW ? id : fn, kid, target, kind == tag.ARROW || repeats ? id : region, kind == tag.BLOCK ? id : block, kind == tag.BLOCK ? kid : statement, launch)
+  }
+}
+
+function frames(mut t: schema.Tree, b: schema.Table) {
+  if (!t.sharing && t.shared.size == 0 || t.arrows.length == 0) {
+    return
+  }
+  let flow: Flow = { sources: new Map(), incoming: [], out: [], owners: new Map(), terminal: new Map(), region: new Map(), used: new Map(), madeAt: new Map(), blocks: new Map(), carriers: new Map(), arguments: new Map(), lent: new Map(), lends: [] }
+  for (const root of b.functions) {
+    trace(t, flow, root, t.nodes[root].kids[3], LEAVES, root, root, root, false)
+  }
+  let users: Map<int, int[]> = new Map()
+  let kept: int[] = []
+  for (const arrow of t.arrows) {
+    if (t.nodes[arrow].ty == 0) {
+      continue
+    }
+    for (const decl of closures.captures(t, b, arrow)) {
+      if (carrier(t, decl)) {
+        carries(flow, arrow, decl)
+      }
+      if (t.nodes[decl].tag == tag.MUT_PARAM) {
+        carries(flow, arrow, t.nodes.length + decl)
+        kept.push(decl)
+      }
+      if (flow.owners.has(decl)) {
+        const known = users.get(decl)
+        if (known == null) {
+          users.set(decl, [arrow])
+        } else {
+          known.push(arrow)
+          users.set(decl, known)
+        }
+      }
+    }
+  }
+  let far: Map<int, bool> = new Map()
+  for (let i = 0; i < flow.out.length; i += 1) {
+    const value = flow.out[i]
+    if (!far.has(value)) {
+      far.set(value, true)
+      const sources = flow.sources.get(value)
+      if (sources != null) {
+        for (const from of flow.incoming[sources]) {
+          flow.out.push(from)
+        }
+      }
+    }
+  }
+  const fixed = rooted(t, flow.lends)
+  for (const decl of flow.lent.keys()) {
+    if (far.has(t.nodes.length + decl) && fixed.has(decl)) {
+      t.cells.set(decl, closures.LENT)
+    }
+  }
+  for (const param of kept) {
+    if (far.has(t.nodes.length + param) && !fixed.has(param)) {
+      t.cells.set(param, closures.HELD)
+    }
+  }
+  for (const decl of flow.owners.keys()) {
+    if (far.has(t.nodes.length + decl)) {
+      continue
+    }
+    const arrows = users.get(decl)
+    if (arrows == null && flow.lent.has(decl)) {
+      t.cells.set(decl, -1)
+    }
+    let owner = -1
+    if (arrows != null) {
+      for (const arrow of arrows) {
+        if (far.has(arrow)) {
+          const call = flow.arguments.get(arrow)
+          const pinned = flow.carriers.get(arrow) == flow.blocks.get(decl) || call != null && !emitcall.writes(t, b, call, decl)
+          const last = flow.used.get(decl)
+          const made = flow.madeAt.get(arrow)
+          const sole = arrows.length == 1 && (last == null || made != null && last < made || pinned) && flow.region.get(arrow) == flow.region.get(decl)
+          if (owner != -1 || (!sole && flow.terminal.get(arrow) != flow.owners.get(decl))) {
+            owner = -2
+            break
+          }
+          owner = arrow
+        }
+      }
+      if (owner != -2) {
+        t.cells.set(decl, owner)
+        if (flow.arguments.has(owner)) {
+          t.anchors.set(owner, true)
+        }
+      }
+    }
+  }
+}
+
+function rooted(t: schema.Tree, lends: int[]): Map<int, bool> {
+  let fixed: Map<int, bool> = new Map()
+  for (let i = 0; i < lends.length; i += 2) {
+    const kind = t.nodes[lends[i + 1]].tag
+    if (kind != tag.LET_DECL && kind != tag.CONST_DECL && kind != tag.PARAM && kind != tag.MUT_PARAM && kind != tag.FOR_OF) {
+      fixed.set(lends[i], true)
+    }
+  }
+  let grew = fixed.size > 0
+  while (grew) {
+    grew = false
+    for (let i = 0; i < lends.length; i += 2) {
+      if (fixed.has(lends[i]) != fixed.has(lends[i + 1])) {
+        fixed.set(lends[i], true)
+        fixed.set(lends[i + 1], true)
+        grew = true
+      }
+    }
+  }
+  return fixed
+}
+
+function freshToken(t: schema.Tree, id: int, path: int[]): bool {
+  if (id < 0) {
+    return false
+  }
+  if (t.nodes[id].tag == tag.TERNARY) {
+    return freshToken(t, t.nodes[id].kids[1], path) && freshToken(t, t.nodes[id].kids[2], path)
+  }
+  if (t.nodes[id].tag != tag.CALL) {
+    return false
+  }
+  if (t.nodes[id].target == "#jobs.kept") {
+    return true
+  }
+  const fn = t.nodes[id].ref
+  if (fn < 0 || t.nodes[fn].tag != tag.FN || t.nodes[fn].ty != typekey.INT) {
+    return false
+  }
+  let next: int[] = []
+  for (const prior of path) {
+    if (prior == fn) {
+      return false
+    }
+    next.push(prior)
+  }
+  next.push(fn)
+  return tokenReturns(t, t.nodes[fn].kids[3], next) == VALUE
+}
+
+function tokenReturns(t: schema.Tree, id: int, path: int[]): int {
+  if (id < 0 || t.nodes[id].tag == tag.ARROW || t.nodes[id].tag == tag.FN) {
+    return NONE
+  }
+  if (t.nodes[id].tag == tag.RETURN_STMT) {
+    return freshToken(t, t.nodes[id].kids[0], path) ? VALUE : MIXED
+  }
+  let result = NONE
+  for (const child of t.nodes[id].kids) {
+    const found = tokenReturns(t, child, path)
+    if (found == MIXED) {
+      return MIXED
+    }
+    if (found == VALUE) {
+      result = VALUE
+    }
+  }
+  return result
+}
+
+function unshare(mut functions: schema.Piece[]) {
+  for (let i = 0; i < functions.length; i += 1) {
+    const count = functions[i].ops.length
+    for (let k = 0; k < count; k += 1) {
+      const word = functions[i].ops[k]
+      if ((word & 127) == opcode.CALL) {
+        const at = word >> 8 & 0xffffff
+        const name = functions[i].texts[at]
+        if (name == MARK) {
+          functions[i].texts[at] = SAME
+        } else if (name == holds.GAIN && (k + 1 == count || functions[i].ops[k + 1] != holds.tag(holds.MADE))) {
+          functions[i].texts[at] = KEEP
+        }
+      }
+    }
+  }
+}
+
+function unshared(p: schema.Piece): schema.Piece {
+  let out = p
+  for (const word of p.ops) {
+    if ((word & 127) == opcode.CALL) {
+      const at = word >> 8 & 0xffffff
+      if (p.texts[at] == MARK) {
+        out.texts[at] = SAME
+      } else if (p.texts[at] == holds.GAIN) {
+        out.texts[at] = KEEP
+      }
+    }
+  }
+  return out
+}
+
+const UNIQUE = "rt_share.unique"
+const PLACED = "rt_share.own"
+const CELL = "rt_heap.alloc"
+const UNSET = "rt_fail.unset"
+const SOME = "rt_fail.some"
+const NONE = 0
+const VALUE = 1
+const PLACE = 2
+const BASE = 3
+const MIXED = 4
+const GONE = 5
+const FAR = 8
+const HELD = 8
+const FIELD = 1
+const DEREF = 2
+const ANY = 3
+const ROOTS = 5
+const DEPS = 24
+const VIA = 43
+const SET = 0x7ffff
+const WIDE = 0xfffff
+const TURNS = 12
+const MOST = 200
+
+type Run = {
+  name: string,
+  stack: int[],
+  slots: int[],
+  sets: int[][],
+  singles: Map<int, int>,
+  keys: Map<string, int>,
+  unions: Map<int, int>,
+  births: Map<int, int>,
+  homes: Map<int, int>,
+  paths: Map<int, int>,
+  up: int[],
+  steps: int[],
+  holding: bool[],
+  owed: Map<int, int>,
+  base: int,
+  memory: int,
+  shared: int,
+  saved: Map<int, int[]>,
+  file: string,
+  line: int,
+  found: string[]
+}
+
+function proved(functions: schema.Piece[]): string {
+  let found: string[] = []
+  for (const p of functions) {
+    for (const line of checked(p)) {
+      if (found.length < MOST) {
+        found.push(line)
+      }
+    }
+  }
+  return found.join("\n")
+}
+
+function checked(p: schema.Piece): string[] {
+  let places: Map<int, int> = new Map()
+  for (let i = 0; i < p.ops.length; i += 1) {
+    if ((p.ops[i] & 127) == opcode.LABEL) {
+      places.set(ilist.value(p, p.ops[i]), i)
+    }
+  }
+  let r: Run = { name: p.name, stack: [], slots: [], sets: [[]], singles: new Map(), keys: new Map(), unions: new Map(), births: new Map(), homes: new Map(), paths: new Map(), up: [], steps: [], holding: [], owed: new Map(), base: p.argc + 1, memory: 0, shared: 0, saved: new Map(), file: "", line: 0, found: [] }
+  r.memory = single(r, p.argc)
+  r.shared = r.memory
+  for (let i = 0; i <= p.ops.length + p.argc; i += 1) {
+    r.up.push(0)
+    r.steps.push(0)
+  }
+  for (let k = 0; k < p.slots; k += 1) {
+    r.holding.push(false)
+  }
+  for (let i = 3; i < p.ops.length; i += 1) {
+    if ((p.ops[i] & 127) == opcode.CALL && ilist.text(p, p.ops[i]) == holds.LOSE) {
+      const stored = (p.ops[i - 1] & 127) == opcode.SWAP && (p.ops[i - 2] & 127) == opcode.HEAP
+      const from = p.ops[stored ? i - 3 : i - 1]
+      if ((from & 127) == (stored ? opcode.SAVE : opcode.LOAD) && ilist.value(p, from) < p.slots) {
+        r.holding[ilist.value(p, from)] = true
+      }
+    }
+  }
+  let turns = 0
+  while (pass(r, p, places) && turns < TURNS) {
+    turns += 1
+    r.found = []
+    r.owed = new Map()
+  }
+  if (turns > 0) {
+    r.found = []
+    r.owed = new Map()
+    pass(r, p, places)
+  }
+  return r.found
+}
+
+function kind(v: int): int {
+  return v & 7
+}
+
+function roots(v: int): int {
+  return v >> ROOTS & SET
+}
+
+function deps(v: int): int {
+  return v >> DEPS & SET
+}
+
+function via(v: int): int {
+  return v >> VIA & WIDE
+}
+
+function value(held: int, under: int, flags: int, mark: int): int {
+  return VALUE | flags | held << ROOTS | under << DEPS | (mark & WIDE) << VIA
+}
+
+function made(mut r: Run, token: int, site: int): int {
+  const set = single(r, token)
+  return value(set, set, 0, site + 1)
+}
+
+function single(mut r: Run, token: int): int {
+  const known = r.singles.get(token)
+  if (known != null) {
+    return known
+  }
+  r.sets.push([token])
+  r.singles.set(token, r.sets.length - 1)
+  return r.sets.length - 1
+}
+
+function intern(mut r: Run, items: int[]): int {
+  if (items.length == 0) {
+    return 0
+  }
+  if (items.length == 1) {
+    return single(r, items[0])
+  }
+  let key = ""
+  for (const item of items) {
+    key = key + String(item) + ","
+  }
+  const known = r.keys.get(key)
+  if (known != null) {
+    return known
+  }
+  r.sets.push(items)
+  r.keys.set(key, r.sets.length - 1)
+  return r.sets.length - 1
+}
+
+function union(mut r: Run, a: int, b: int): int {
+  if (a == b || b == 0) {
+    return a
+  }
+  if (a == 0) {
+    return b
+  }
+  const key = a < b ? a << 20 | b : b << 20 | a
+  const known = r.unions.get(key)
+  if (known != null) {
+    return known
+  }
+  const x = r.sets[a]
+  const y = r.sets[b]
+  let items: int[] = []
+  let i = 0
+  let j = 0
+  while (i < x.length || j < y.length) {
+    if (j == y.length || i < x.length && x[i] < y[j]) {
+      items.push(x[i])
+      i += 1
+    } else if (i == x.length || y[j] < x[i]) {
+      items.push(y[j])
+      j += 1
+    } else {
+      items.push(x[i])
+      i += 1
+      j += 1
+    }
+  }
+  const both = intern(r, items)
+  r.unions.set(key, both)
+  return both
+}
+
+function minus(mut r: Run, a: int, b: int): int {
+  if (a == 0 || b == 0) {
+    return a
+  }
+  const y = r.sets[b]
+  let items: int[] = []
+  for (const item of r.sets[a]) {
+    let found = false
+    for (const other of y) {
+      if (other == item) {
+        found = true
+      }
+    }
+    if (!found) {
+      items.push(item)
+    }
+  }
+  return intern(r, items)
+}
+
+function meets(r: Run, a: int, b: int): bool {
+  if (a == 0 || b == 0) {
+    return false
+  }
+  if (a == b) {
+    return true
+  }
+  const x = r.sets[a]
+  const y = r.sets[b]
+  let i = 0
+  let j = 0
+  while (i < x.length && j < y.length) {
+    if (x[i] == y[j]) {
+      return true
+    }
+    if (x[i] < y[j]) {
+      i += 1
+    } else {
+      j += 1
+    }
+  }
+  return false
+}
+
+function aged(mut r: Run, set: int, token: int): int {
+  if (set == 0) {
+    return 0
+  }
+  const items = r.sets[set]
+  let at = -1
+  for (let j = 0; j < items.length; j += 1) {
+    if (items[j] == token) {
+      at = j
+    }
+  }
+  if (at < 0) {
+    return set
+  }
+  let out: int[] = []
+  for (let j = 0; j < items.length; j += 1) {
+    if (j != at) {
+      out.push(items[j])
+    } else if (j + 1 == items.length || items[j + 1] != token + 1) {
+      out.push(token + 1)
+    }
+  }
+  return intern(r, out)
+}
+
+function older(mut r: Run, v: int, token: int): int {
+  if (kind(v) != VALUE) {
+    return v
+  }
+  const under = aged(r, deps(v), token)
+  if (under == deps(v)) {
+    return v
+  }
+  return value(aged(r, roots(v), token), under, v & FAR, via(v))
+}
+
+function born(mut r: Run, site: int, sort: int, slot: int): int {
+  const key = (site * 4 + sort) << 20 | slot
+  let index = r.births.size
+  const known = r.births.get(key)
+  if (known == null) {
+    r.births.set(key, index)
+  } else {
+    index = known
+  }
+  const token = r.base + index * 2
+  for (let j = 0; j < r.stack.length; j += 1) {
+    r.stack[j] = older(r, r.stack[j], token)
+  }
+  for (let j = 0; j < r.slots.length; j += 1) {
+    r.slots[j] = older(r, r.slots[j], token)
+  }
+  return token
+}
+
+function ended(r: Run, v: int, gone: int, far: bool): int {
+  if (kind(v) != VALUE || far && (v & FAR) == 0 || !meets(r, deps(v), gone)) {
+    return v
+  }
+  return GONE | (meets(r, roots(v), gone) ? HELD : 0) | (r.line & WIDE) << VIA
+}
+
+function kill(mut r: Run, gone: int, far: bool) {
+  if (gone == 0) {
+    return
+  }
+  for (let j = 0; j < r.stack.length; j += 1) {
+    r.stack[j] = ended(r, r.stack[j], gone, far)
+  }
+  for (let j = 0; j < r.slots.length; j += 1) {
+    r.slots[j] = ended(r, r.slots[j], gone, far)
+  }
+}
+
+function path(mut r: Run, parent: int, step: int, n: int): int {
+  if (parent == 0) {
+    return 0
+  }
+  const key = parent << 20 | step << 18 | n & 0x3ffff
+  const known = r.paths.get(key)
+  if (known != null) {
+    return known
+  }
+  r.up.push(parent)
+  r.steps.push(step)
+  r.paths.set(key, r.up.length - 1)
+  return r.up.length - 1
+}
+
+function content(mut r: Run, at: int, n: int): int {
+  return path(r, n == 0 ? at : path(r, at, FIELD, n), DEREF, 0)
+}
+
+function within(r: Run, id: int, place: int): int {
+  let at = id
+  while (at > 0 && at < r.up.length && r.up[at] != 0) {
+    if (r.up[at] == place && r.steps[at] == DEREF) {
+      return at == id ? 1 : 2
+    }
+    at = r.up[at]
+  }
+  return 0
+}
+
+function leaning(mut r: Run, v: int, to: int, old: int, i: int): int {
+  if (kind(v) != VALUE) {
+    return v
+  }
+  const where = via(to) == 0 ? 0 : within(r, via(v), via(to))
+  if (where == 1) {
+    return value(old, old, 0, i + 1)
+  }
+  if (where == 2 || via(v) == 0 && (v & FAR) != 0 && meets(r, deps(v), deps(to))) {
+    return value(roots(v), union(r, deps(v), old), v & FAR, via(v))
+  }
+  return v
+}
+
+function inside(mut r: Run, v: int, held: int, under: int): int {
+  if (kind(v) != VALUE || !meets(r, deps(v), held)) {
+    return v
+  }
+  return value(minus(r, roots(v), held), union(r, minus(r, deps(v), held), under), FAR, via(v))
+}
+
+function move(mut r: Run, held: int, under: int) {
+  for (let j = 0; j < r.stack.length; j += 1) {
+    r.stack[j] = inside(r, r.stack[j], held, under)
+  }
+  for (let j = 0; j < r.slots.length; j += 1) {
+    r.slots[j] = inside(r, r.slots[j], held, under)
+  }
+}
+
+function joined(mut r: Run, a: int, b: int): int {
+  if (a == b) {
+    return a
+  }
+  const ka = kind(a)
+  const kb = kind(b)
+  if (ka == GONE) {
+    return kb == GONE ? a | b & HELD : a
+  }
+  if (kb == GONE) {
+    return b
+  }
+  if (ka == NONE || kb == MIXED) {
+    return b
+  }
+  if (kb == NONE || ka == MIXED) {
+    return a
+  }
+  if (ka != VALUE || kb != VALUE) {
+    return MIXED
+  }
+  return value(union(r, roots(a), roots(b)), union(r, deps(a), deps(b)), (a | b) & FAR, via(a) == via(b) ? via(a) : 0)
+}
+
+function land(mut r: Run, label: int): bool {
+  const depth = r.stack.length
+  const known = r.saved.get(label)
+  if (known == null) {
+    let state: int[] = [depth]
+    for (const v of r.stack) {
+      state.push(v)
+    }
+    for (const v of r.slots) {
+      state.push(v)
+    }
+    r.saved.set(label, state)
+    return true
+  }
+  if (known[0] != depth || known.length != 1 + depth + r.slots.length) {
+    return false
+  }
+  const mine = apart(r, label, known)
+  let out = known
+  let changed = false
+  for (let j = 0; j < depth + r.slots.length; j += 1) {
+    const both = joined(r, known[j + 1], mine[j])
+    if (both != known[j + 1]) {
+      out[j + 1] = both
+      changed = true
+    }
+  }
+  if (changed) {
+    r.saved.set(label, out)
+  }
+  return changed
+}
+
+function apart(mut r: Run, label: int, known: int[]): int[] {
+  let mine: int[] = []
+  for (const v of r.stack) {
+    mine.push(v)
+  }
+  for (const v of r.slots) {
+    mine.push(v)
+  }
+  let names: Map<int, int> = new Map()
+  let seen: Map<int, bool> = new Map()
+  for (let j = 0; j < mine.length; j += 1) {
+    if (mine[j] == known[j + 1] || kind(mine[j]) != VALUE) {
+      continue
+    }
+    for (const token of r.sets[deps(mine[j])]) {
+      if (seen.has(token)) {
+        continue
+      }
+      seen.set(token, true)
+      let here = false
+      let there = false
+      for (let k = 0; k < mine.length; k += 1) {
+        const arriving = kind(mine[k]) == VALUE && has(r, deps(mine[k]), token)
+        const standing = kind(known[k + 1]) == VALUE && has(r, deps(known[k + 1]), token)
+        here = here || arriving && !standing
+        there = there || standing && !arriving
+      }
+      if (here && there) {
+        names.set(token, prime(r, label, token))
+      }
+    }
+  }
+  if (names.size == 0) {
+    return mine
+  }
+  for (let j = 0; j < mine.length; j += 1) {
+    if (kind(mine[j]) == VALUE) {
+      const under = renamed(r, deps(mine[j]), names)
+      if (under != deps(mine[j])) {
+        mine[j] = value(renamed(r, roots(mine[j]), names), under, mine[j] & FAR, via(mine[j]))
+      }
+    }
+  }
+  return mine
+}
+
+function has(r: Run, set: int, token: int): bool {
+  if (set == 0) {
+    return false
+  }
+  for (const item of r.sets[set]) {
+    if (item == token) {
+      return true
+    }
+  }
+  return false
+}
+
+function prime(mut r: Run, label: int, token: int): int {
+  const first = r.homes.get(token)
+  const key = -1 - (label << 20 | (first == null ? token : first))
+  let index = r.births.size
+  const known = r.births.get(key)
+  if (known == null) {
+    r.births.set(key, index)
+  } else {
+    index = known
+  }
+  r.homes.set(r.base + index * 2, first == null ? token : first)
+  return r.base + index * 2
+}
+
+function renamed(mut r: Run, set: int, names: Map<int, int>): int {
+  if (set == 0) {
+    return 0
+  }
+  let out = 0
+  for (const token of r.sets[set]) {
+    const name = names.get(token)
+    out = union(r, out, single(r, name == null ? token : name))
+  }
+  return out
+}
+
+function back(mut r: Run, places: Map<int, int>, label: int, i: int): bool {
+  const changed = land(r, label)
+  const at = places.get(label)
+  return changed && at != null && at < i
+}
+
+function pop(mut r: Run): int {
+  const top = r.stack.length - 1
+  if (top < 0) {
+    return NONE
+  }
+  const v = r.stack[top]
+  r.stack.pop()
+  return v
+}
+
+function slot(r: Run, n: int): int {
+  return n < r.slots.length ? r.slots[n] : NONE
+}
+
+function tell(mut r: Run, v: int, how: string) {
+  told(r, `a value is ${how} after line ${via(v)} let it go`)
+}
+
+function told(mut r: Run, what: string) {
+  const text = `${r.file}:${r.line}: ${r.name}: ${what}`
+  if (r.found.length == 0 || r.found[r.found.length - 1] != text) {
+    r.found.push(text)
+  }
+}
+
+function pass(mut r: Run, p: schema.Piece, places: Map<int, int>): bool {
+  r.stack = []
+  r.slots = []
+  for (let k = 0; k < p.slots; k += 1) {
+    r.slots.push(k < p.argc ? value(0, single(r, k), 0, p.ops.length + 1 + k) : NONE)
+  }
+  let again = false
+  let live = true
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const word = p.ops[i]
+    const code = word & 127
+    const n = ilist.value(p, word)
+    if (code == opcode.LINE) {
+      r.line = n
+      r.file = ilist.text(p, word)
+      continue
+    }
+    if (code == opcode.LABEL) {
+      if (live) {
+        land(r, n)
+      }
+      const known = r.saved.get(n)
+      if (known != null) {
+        r.stack = known.slice(1, 1 + known[0])
+        r.slots = known.slice(1 + known[0], known.length)
+        live = true
+      }
+      continue
+    }
+    if (!live) {
+      continue
+    }
+    switch (code) {
+      case opcode.CONST:
+      case opcode.SHAPE:
+      case opcode.FUNC:
+        r.stack.push(NONE)
+      case opcode.HEAP:
+        r.stack.push(BASE)
+      case opcode.DATA:
+        r.stack.push(value(0, 0, 0, 0))
+      case opcode.ADDR:
+        r.stack.push(PLACE | (n + 1) << VIA)
+      case opcode.LOAD:
+        r.stack.push(slot(r, n))
+      case opcode.SAVE:
+        const kept = pop(r)
+        if (n < r.slots.length) {
+          r.slots[n] = kept
+        }
+      case opcode.READ:
+        r.stack.push(read(r, pop(r), n))
+      case opcode.PUT:
+        put(r, i)
+      case opcode.DUP:
+        r.stack.push(r.stack.length > 0 ? r.stack[r.stack.length - 1] : NONE)
+      case opcode.DROP:
+      case opcode.FLAG:
+        pop(r)
+      case opcode.SWAP:
+        const upper = pop(r)
+        const lower = pop(r)
+        r.stack.push(upper)
+        r.stack.push(lower)
+      case opcode.UNARY:
+        pop(r)
+        r.stack.push(NONE)
+      case opcode.BINARY:
+        const right = pop(r)
+        const left = pop(r)
+        const operator = ilist.text(p, word)
+        const written = (p.ops[i - 1] & 127) == opcode.CONST && operator == "+" && ilist.value(p, p.ops[i - 1]) >= 0
+        r.stack.push(operator == "+" || operator == "-" ? sum(r, left, right, written ? ilist.value(p, p.ops[i - 1]) : -1) : NONE)
+      case opcode.JUMP:
+        if (back(r, places, n, i)) {
+          again = true
+        }
+        live = false
+      case opcode.ZERO:
+        pop(r)
+        if (back(r, places, n, i)) {
+          again = true
+        }
+      case opcode.CHECK:
+        if (n >= 0) {
+          const rest = r.stack
+          r.stack = [made(r, born(r, i, 1, 0), i)]
+          if (back(r, places, n, i)) {
+            again = true
+          }
+          r.stack = rest
+        }
+      case opcode.CALL:
+        call(r, i, ilist.text(p, word), n)
+      case opcode.INTR:
+        const name = ilist.text(p, word)
+        if (name.startsWith("invoke")) {
+          apply(r, i, name, taken(r, n))
+        } else {
+          taken(r, n)
+          r.stack.push(NONE)
+        }
+      case opcode.SPAWN:
+      case opcode.NAMED:
+        for (const given of taken(r, code == opcode.NAMED ? n + 2 : n)) {
+          if (kind(given) == GONE && (given & HELD) != 0) {
+            tell(r, given, "given to a job")
+          }
+        }
+        r.stack.push(made(r, born(r, i, 0, 0), i))
+      case opcode.AWAIT:
+        const job = pop(r)
+        if (kind(job) == GONE) {
+          tell(r, job, "awaited")
+        }
+        kill(r, r.shared, true)
+        r.stack.push(kind(job) == VALUE ? value(0, deps(job), FAR, i + 1) : NONE)
+      case opcode.RETURN:
+      case opcode.RAISE:
+        const out = pop(r)
+        if (kind(out) == GONE && (out & HELD) != 0) {
+          tell(r, out, code == opcode.RETURN ? "returned" : "raised")
+        }
+        live = false
+    }
+  }
+  return again
+}
+
+function taken(mut r: Run, n: int): int[] {
+  const first = r.stack.length < n ? 0 : r.stack.length - n
+  const args = r.stack.slice(first, r.stack.length)
+  while (r.stack.length > first) {
+    r.stack.pop()
+  }
+  return args
+}
+
+function read(mut r: Run, v: int, n: int): int {
+  const k = kind(v)
+  if (k == GONE) {
+    tell(r, v, "read")
+    return NONE
+  }
+  if (k == BASE) {
+    return n == layout.MEMORY ? value(0, r.memory, 0, 0) : NONE
+  }
+  if (k == PLACE) {
+    return slot(r, via(v) - 1)
+  }
+  if (k != VALUE) {
+    return k == MIXED ? MIXED : NONE
+  }
+  return value(0, deps(v), FAR, content(r, via(v), n))
+}
+
+function sum(mut r: Run, a: int, b: int, field: int): int {
+  if (kind(a) == GONE) {
+    return a
+  }
+  if (kind(b) == GONE) {
+    return b
+  }
+  if (kind(a) == VALUE && kind(b) == VALUE) {
+    return value(0, union(r, deps(a), deps(b)), (a | b) & FAR, 0)
+  }
+  const v = kind(a) == VALUE ? a : b
+  if (kind(v) != VALUE) {
+    return NONE
+  }
+  return value(0, deps(v), v & FAR, field == 0 ? via(v) : field < 0 ? path(r, via(v), ANY, 0) : path(r, via(v), FIELD, field))
+}
+
+function put(mut r: Run, i: int) {
+  const v = pop(r)
+  const to = pop(r)
+  if (kind(to) == GONE) {
+    tell(r, to, "written through")
+    return
+  }
+  if (kind(v) == GONE && (v & HELD) != 0) {
+    tell(r, v, "stored")
+  }
+  if (kind(to) == PLACE) {
+    if (via(to) - 1 < r.slots.length) {
+      r.slots[via(to) - 1] = v
+    }
+    return
+  }
+  if (kind(to) != VALUE) {
+    return
+  }
+  let old = 0
+  for (let j = 0; via(to) != 0 && old == 0 && j < r.stack.length + r.slots.length; j += 1) {
+    const each = j < r.stack.length ? r.stack[j] : r.slots[j - r.stack.length]
+    if (kind(each) == VALUE && within(r, via(each), via(to)) == 1) {
+      old = single(r, born(r, i, 2, 0))
+    }
+  }
+  if (old != 0) {
+    if (kind(v) == VALUE && roots(v) == 0 && deps(v) != 0) {
+      r.owed.set(r.sets[old][0], r.line)
+    }
+    for (let j = 0; j < r.stack.length; j += 1) {
+      r.stack[j] = leaning(r, r.stack[j], to, old, i)
+    }
+    for (let j = 0; j < r.slots.length; j += 1) {
+      r.slots[j] = leaning(r, r.slots[j], to, old, i)
+    }
+  }
+  if (kind(v) == VALUE && roots(v) != 0 && deps(to) != 0) {
+    move(r, roots(v), deps(to))
+  }
+}
+
+function call(mut r: Run, i: int, name: string, n: int) {
+  const args = taken(r, n)
+  const last = n > 0 && args.length == n ? args[n - 1] : NONE
+  if (name == holds.GAIN || name == KEEP) {
+    if (kind(last) == GONE) {
+      tell(r, last, "held")
+    }
+    r.stack.push(made(r, born(r, i, 0, 0), i))
+  } else if (name == holds.LOSE) {
+    if (kind(last) == GONE) {
+      tell(r, last, "let go")
+    } else if (kind(last) == VALUE && roots(last) != 0) {
+      for (const token of r.sets[roots(last)]) {
+        const line = r.owed.get(token)
+        if (line != null) {
+          told(r, `the value stored at line ${line} takes the place of one let go here, and nothing holds it`)
+        }
+      }
+      kill(r, roots(last), false)
+    }
+    r.stack.push(NONE)
+  } else if (name == UNIQUE) {
+    if (kind(last) == GONE) {
+      tell(r, last, "changed")
+      r.stack.push(NONE)
+    } else {
+      if (kind(last) == VALUE && roots(last) == 0 && deps(last) != 0) {
+        told(r, "a value is changed through a name that does not hold it")
+      }
+      r.stack.push(last)
+    }
+  } else if (name == PLACED) {
+    if (kind(last) == GONE) {
+      tell(r, last, "changed")
+      r.stack.push(NONE)
+    } else if (kind(last) == PLACE) {
+      r.stack.push(slot(r, via(last) - 1))
+    } else {
+      r.stack.push(kind(last) == VALUE ? value(0, deps(last), FAR, content(r, via(last), 0)) : last)
+    }
+  } else if (name == MARK || name == SAME || name == UNSET || name == SOME) {
+    const same = args.length > 0 ? args[0] : NONE
+    if (kind(same) == GONE) {
+      tell(r, same, "read")
+    }
+    r.stack.push(kind(same) == GONE ? NONE : same)
+  } else if (name == CELL) {
+    const cell = single(r, born(r, i, 0, 0))
+    r.shared = union(r, r.shared, cell)
+    r.stack.push(value(0, cell, 0, i + 1))
+  } else if (name.startsWith("rt_")) {
+    const lent = part(name)
+    let from = 0
+    let whole = 0
+    for (const each of args) {
+      if (kind(each) == GONE && (each & HELD) != 0) {
+        tell(r, each, "passed on")
+      }
+      if (lent != 0 && kind(each) == VALUE) {
+        from = union(r, from, deps(each))
+        whole = whole == 0 ? via(each) : whole
+      }
+    }
+    const spot = path(r, lent == 3 || lent == 2 ? content(r, whole, layout.DATA) : whole, ANY, 0)
+    r.stack.push(lent == 0 ? made(r, born(r, i, 0, 0), i) : from == 0 ? NONE : value(0, from, FAR, (lent & 1) != 0 ? content(r, spot, 0) : spot))
+  } else {
+    apply(r, i, name, args)
+  }
+}
+
+function part(name: string): int {
+  if (name == "rt_list.get") {
+    return 3
+  }
+  if (name == "rt_list.spot") {
+    return 2
+  }
+  if (name == "rt_record.get" || name == "rt_lookup.get") {
+    return 1
+  }
+  return name == "rt_record.spot" || name == "rt_lookup.at" || name == "rt_lookup.slot" ? 4 : 0
+}
+
+function apply(mut r: Run, i: int, name: string, args: int[]) {
+  const joining = name.startsWith("@join")
+  for (const each of args) {
+    if (kind(each) == GONE && (joining || (each & HELD) != 0)) {
+      tell(r, each, "passed on")
+    }
+  }
+  for (const each of args) {
+    if (kind(each) == PLACE) {
+      const at = via(each) - 1
+      const old = slot(r, at)
+      if (at < r.slots.length && r.holding[at]) {
+        if (kind(old) == VALUE) {
+          kill(r, roots(old), false)
+        }
+        r.slots[at] = made(r, born(r, i, 3, at), i)
+      } else if (at < r.slots.length) {
+        r.slots[at] = NONE
+      }
+    }
+  }
+  kill(r, r.shared, true)
+  r.stack.push(made(r, born(r, i, 0, 0), i))
+}

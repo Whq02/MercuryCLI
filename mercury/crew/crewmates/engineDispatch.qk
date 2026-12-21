@@ -1,0 +1,316 @@
+const ENGINE_DISPATCH_MODELS = ["gpt", "glm", "kimi", "deepseek", "grok", "muse", "compat", "huggingface", "local", "gemini", "openrouter", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
+const SIGN_IN_DOORS = ["openai", "zai", "moonshot", "deepseek", "xai", "meta", "huggingface", "gemini", "openrouter", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
+const ENGINE_ID_SHAPES = "gpt-*, glm-*, kimi-*, deepseek-*, grok-*, muse-spark-*, gemini-*, google/*, mistral-*, minimax-*, command-*, qwen3*, qwen-*, compat/*, huggingface/*, local/*, openrouter/*, nous/*, together/*"
+const SIGNED_OUT = regex.compile("^no-(api-key|credential|account):", "")
+
+function routeOfClass(word: string): string {
+  return word == "gpt" ? "openai" : word == "glm" ? "zai" : word == "kimi" ? "moonshot" : word == "grok" ? "xai" : word == "muse" ? "meta" : word == "compat" ? "openai-compat" : word
+}
+
+function isEngineDispatchModel(word: string): bool uses files, shell {
+  return ENGINE_DISPATCH_MODELS.includes(word) && !modelOptions.isProviderDisabled(routeOfClass(word))
+}
+
+function engineProviderOf(modelParam: string): string | null uses files, shell {
+  const word = modelParam.trim()
+  if (word == "") {
+    return null
+  }
+  if (isEngineDispatchModel(word.toLowerCase())) {
+    return routeOfClass(word.toLowerCase())
+  }
+  if (disabledProviders.isModelFromDisabledProvider(word)) {
+    return null
+  }
+  const route = routeLaw.declaredRouteOf(word)
+  return route == null || route == "anthropic" ? null : route
+}
+
+function providerUnavailableRefusal(provider: string, reason: string | null): string {
+  const why = reason ?? "unknown"
+  if (SIGN_IN_DOORS.includes(provider) && regex.test(SIGNED_OUT, why)) {
+    return `Engine provider ${provider} is unavailable (${why}) \u{2014} the operator is not signed in to ${routeLaw.providerDisplayName(provider)}; /logins ${provider} connects it. mercury://models lists the providers that are signed in; never switch to another provider on your own.`
+  }
+  if (provider == "local") {
+    return `Engine provider local is unavailable (${why}) \u{2014} no local server lists a model; start Ollama, LM Studio, vLLM or llama.cpp-server, or set MERCURY_LOCAL_BASE_URL. mercury://models lists what is reachable.`
+  }
+  if (provider == "openai-compat") {
+    return `Engine provider openai-compat is unavailable (${why}) \u{2014} MERCURY_COMPAT_BASE_URL (or the compatProvider config block) configures the endpoint slot. mercury://models lists what is reachable.`
+  }
+  return `Engine provider ${provider} is unavailable (${why}). /health ROUTER names the fix; mercury://models lists the providers that are signed in.`
+}
+
+function providerRefusal(provider: string): string | null uses files, shell, secrets {
+  const entry = modelRegistry.buildProviderSnapshot().find(each => each.id == provider)
+  if (entry != null && entry.available) {
+    return null
+  }
+  return providerUnavailableRefusal(provider, entry?.reason)
+}
+
+function unrecognisedModelWordRefusal(model: string): string | null uses files, shell {
+  const word = model.trim()
+  if (word == "") {
+    return null
+  }
+  const lowered = word.toLowerCase()
+  if (isEngineDispatchModel(lowered) || engineProviderOf(word) != null) {
+    return null
+  }
+  if (modelFamilies.isModelFamilyWord(lowered) || (!modelOptions.isProviderDisabled("anthropic") && modelAliases.isModelAlias(lowered))) {
+    return null
+  }
+  const verdict = idSpaces.recognizeModelId(engineModel.parseUserSpecifiedModel(word))
+  if (verdict.kind != "unrecognised" && verdict.kind != "carrier-shaped" && !modelOptions.isProviderDisabled(verdict.route)) {
+    return null
+  }
+  return `model '${word}' names no model: no provider family declares it. Pass a family word (${modelFamilies.modelFamilyWords().join(", ")}), a first-party alias, an exact id of a listed row, or an engine id (${ENGINE_ID_SHAPES}). mercury://models lists the providers the operator is signed into and the models each reaches. ${modelLookup.MODEL_LOOKUP_LADDER}`
+}
+
+type Dispatch = { model: string, note?: string }
+
+function resolveGptClass(id: string): Dispatch uses files, shell, secrets fails crewmateModelWord.ModelWordRefused {
+  const pins = gptPins.GPT_DISPLAY_PINS
+  const account = openaiCatalogue.resolveOpenaiAccount()
+  if (account == null) {
+    fail crewmateModelWord.ModelWordRefused { message: "Engine provider openai has no connected account source — /logins signs in to this account or attaches an API key." }
+  }
+  const models = openaiCatalogue.qualifiedGptCandidates(account.kind)
+  if (id == "gpt") {
+    if (models.length > 0) {
+      return { model: models[0].canonicalId }
+    }
+    const error = openaiCatalogue.getCachedOpenaiCatalogue(account.kind)?.lastError
+    fail crewmateModelWord.ModelWordRefused { message: error != null ? `The 'gpt' class cannot resolve — the live model catalogue is unavailable (${error}). Name an exact id this build knows from mercury://models/known (e.g. gpt-5.6-sol), or retry when the list reads; never switch to another provider on your own.` : `The 'gpt' class cannot resolve — the ${account.label} catalogue offers no usable GPT model. mercury://models shows what the account does reach; ask the operator for the model id, and never switch to another provider on your own.` }
+  }
+  const known = pins.map(pin => pin.id).join(", ")
+  if (openaiAdapter.DEPRECATED_GPT_IDS.includes(id)) {
+    fail crewmateModelWord.ModelWordRefused { message: `GPT model '${id}' is DEPRECATED/retired in the current catalogue — refusing to dispatch a dead id. Current ids: ${known} (or 'gpt' for the catalogue's default; mercury://models lists what the account reaches). Never switch to another provider on your own.` }
+  }
+  const evaluated = openaiCatalogue.evaluateGptCandidate(id, account.kind)
+  if (evaluated.candidate != null) {
+    return { model: evaluated.candidate.canonicalId }
+  }
+  if (evaluated.why?.reason == "catalogue-unavailable") {
+    const pin = pins.find(row => row.id == id)
+    if (pin != null) {
+      return { model: pin.id }
+    }
+    fail crewmateModelWord.ModelWordRefused { message: `GPT model '${id}' is not a catalogue-verified id — the live list could not be read and this build knows only ${known} (mercury://models/known). Name one of them, or ask the operator for the model id; never switch to another provider on your own.` }
+  }
+  const offered = models.map(row => row.canonicalId).join(", ")
+  fail crewmateModelWord.ModelWordRefused { message: `GPT model '${id}' is not accepted by the live catalogue (${evaluated.why?.reason}). ${offered != "" ? `The catalogue offers: ${offered} — name one of them (mercury://models lists them)` : "The catalogue currently offers no usable ids"}, or ask the operator for the model id; never switch to another provider on your own.` }
+}
+
+function resolveBare(family: bareFamilyWords.BareFamilyWord, id: string): Dispatch uses files, shell, clock, random, screen, secrets fails crewmateModelWord.ModelWordRefused {
+  const provider = family.route
+  const name = routeLaw.providerDisplayName(provider)
+  const state = bareFamilyWords.listState(family)
+  const list = bareFamilyWords.bareFamilyListWords(family, name)
+  if (id.toLowerCase() == family.word) {
+    const head = bareFamilyWords.headRow(family)
+    if (head != null) {
+      return { model: head.id }
+    }
+    if (state.kind == "live" && state.count == 0) {
+      fail crewmateModelWord.ModelWordRefused { message: `${name}: ${catalogueBody.EMPTY_CATALOGUE}` }
+    }
+    const pinned = bareFamilyWords.pinnedDefault(family)
+    if (pinned == null) {
+      fail crewmateModelWord.ModelWordRefused { message: `The '${family.word}' class cannot resolve — ${list} and this build pins no ${name} default. Name an exact id from mercury://models or mercury://models/known, or ask the operator for the model id.` }
+    }
+    return { model: pinned.id, note: `${list} — ${pinned.displayName} (${pinned.id}), the family's default this build knows, runs; the provider's own answer decides. mercury://models shows the live list, mercury://models/known what this build knows.` }
+  }
+  const bare = bareFamilyWords.bareModelIdOf(id)
+  const offered = provider == "qwen" ? qwenCatalogue.qwenRows().map(row => row.id) : compatRoadCatalogue.rows(provider).rows.map(row => row.id)
+  const matched = offered.find(each => each.toLowerCase() == bare.toLowerCase())
+  if (matched != null) {
+    return { model: matched }
+  }
+  if (provider == "moonshot") {
+    const kimi = moonshotCatalogue.moonshotListedModel(bare)
+    if (kimi != null) {
+      return { model: kimi.id }
+    }
+  }
+  if (state.kind == "live") {
+    fail crewmateModelWord.ModelWordRefused { message: `${name} model '${id}' is not on the account's live model list${offered.length > 0 ? ` (listed: ${offered.join(", ")})` : " (the list serves no chat model)"} — name one of the listed ids from mercury://models, or ask the operator for the model id; never switch to another provider on your own.` }
+  }
+  const known = bareFamilyWords.knownRow(family, bare)
+  if (known != null) {
+    return { model: known.id, note: `${list} — ${known.displayName} (${known.id}) runs as this build knows it; the provider's own answer decides. mercury://models shows the live list, mercury://models/known what this build knows.` }
+  }
+  const knownIds = bareFamilyWords.knownRows(family).map(row => row.id)
+  fail crewmateModelWord.ModelWordRefused { message: `${name} model '${id}' is on neither mercury://models (${list}) nor mercury://models/known${knownIds.length > 0 ? ` (this build knows: ${knownIds.join(", ")})` : ""}. ${modelLookup.MODEL_LOOKUP_LADDER}` }
+}
+
+function localDispatch(id: string): Dispatch fails crewmateModelWord.ModelWordRefused {
+  const models = localDiscovery.cachedLocalModels()
+  const found = id == "local" ? models.at(0) : localCatalogue.localRecordFor(id)
+  if (found != null) {
+    return { model: localCatalogue.localModelIdOf(found, models) }
+  }
+  if (id == "local") {
+    fail crewmateModelWord.ModelWordRefused { message: "The 'local' class cannot resolve — no local server lists a model (start Ollama/LM Studio/vLLM/llama.cpp-server, or set MERCURY_LOCAL_BASE_URL). mercury://models lists what is reachable; never switch to another provider on your own." }
+  }
+  const discovered = localCatalogue.localDiscoveredWords() ?? "no local server answered"
+  fail crewmateModelWord.ModelWordRefused { message: `No local server lists '${id}' (${discovered}) — never dispatching an undiscovered id. mercury://models lists the discovered models; name one of them, or ask the operator for the model id; never switch to another provider on your own.` }
+}
+
+function geminiDispatch(id: string): Dispatch uses files, shell, secrets fails crewmateModelWord.ModelWordRefused {
+  const snapshot = geminiCatalogue.held()
+  const live = geminiCatalogue.geminiGenerateModels(snapshot)
+  if (id == "gemini") {
+    const rows: modelOptions.ModelOption[] = live.map(row => modelOptions.ModelOption { value: row.id, label: row.displayName ?? row.id, description: "" })
+    const first = geminiCatalogue.newestGeminiGenerationFirst(rows).at(0)
+    if (first != null) {
+      return { model: first.value }
+    }
+    const error = snapshot?.lastError
+    fail crewmateModelWord.ModelWordRefused { message: error != null ? `The 'gemini' class cannot resolve — the live model catalogue is unavailable (${error}). Name an exact gemini-* id this build knows from mercury://models/known, or retry when the list reads; never switch to another provider on your own.` : "The 'gemini' class cannot resolve — the live catalogue lists no generateContent model. Name an exact gemini-* id from mercury://models, or ask the operator for the model id; never switch to another provider on your own." }
+  }
+  const found = live.find(row => row.id == id) ?? geminiCatalogue.geminiPlanEffortRow(id, null)
+  if (found == null && live.length > 0) {
+    fail crewmateModelWord.ModelWordRefused { message: `Gemini model '${id}' is not listed by the live catalogue (${live.length} generateContent models) — name a listed gemini-* id (mercury://models lists them), or 'gemini' for the catalogue head, or ask the operator for the model id; never switch to another provider on your own.` }
+  }
+  return { model: found?.id ?? id }
+}
+
+function qualifiedIds(provider: string): string[] uses files, shell, secrets {
+  if (provider == "openrouter") {
+    const source = openrouterAccounts.resolveOpenrouterAccount()
+    if (source == null) {
+      return []
+    }
+    const snapshot = openrouterCatalogue.getCachedOpenrouterCatalogue(source.keySource)
+    return snapshot == null ? [] : snapshot.models.map(row => `openrouter/${row.id}`)
+  }
+  if (provider == "devin") {
+    return devinCatalogue.devinCatalogueRows().rows.map(row => row.id)
+  }
+  if (provider == "bedrock") {
+    return bedrockCatalogue.bedrockCatalogueRows().map(row => row.id)
+  }
+  return compatRoadCatalogue.rows(provider).rows.map(row => row.id)
+}
+
+function noHead(provider: string, name: string): string {
+  switch (provider) {
+    case "zen":
+      return "The 'zen' class cannot resolve — the OpenCode Zen gateway's model list has not been read or lists no row this road carries. Name an exact zen/<id> this build knows from mercury://models/known, or retry when the list lands; never switch to another provider on your own."
+    case "together":
+      return "The 'together' class cannot resolve — the Together AI gateway's chat list has not been read or lists no row. Name an exact together/<org>/<model> this build knows from mercury://models/known, or retry when the list lands; never switch to another provider on your own."
+    case "bedrock":
+      return "The Amazon Bedrock model list holds no row — mercury://models names the available qualified ids; never switch to another provider on your own."
+    case "huggingface":
+      return "The 'huggingface' class cannot resolve — the router's model list could not be read and this build pins no Hugging Face row. Name an exact huggingface/<org>/<model> id from mercury://models/known, or ask the operator for the model id; never switch to another provider on your own."
+    case "nous":
+      return "The 'nous' class cannot resolve — the Nous Portal catalogue serves no selectable row yet (the key's live list has not been read, or listed none). Name an exact nous/<vendor>/<model> id from mercury://models, or ask the operator for the model id; never switch to another provider on your own."
+  }
+  return `The ${name}${provider == "devin" ? "" : " text"} model list has not been read or serves no row — mercury://models names the available qualified ids; never switch to another provider on your own.`
+}
+
+function qualifiedDispatch(provider: string, id: string): Dispatch uses files, shell, secrets fails crewmateModelWord.ModelWordRefused {
+  const ids = qualifiedIds(provider)
+  const name = provider == "melious" ? "Melious" : routeLaw.providerDisplayName(provider)
+  if (provider == "huggingface") {
+    const snapshot = compatRoadCatalogue.getCached(provider)
+    if (snapshot != null && snapshot.fetchedAtMs > 0 && snapshot.models.length == 0) {
+      fail crewmateModelWord.ModelWordRefused { message: `${name}: ${catalogueBody.EMPTY_CATALOGUE}` }
+    }
+    if (id != provider && (snapshot?.fetchedAtMs ?? 0) > 0) {
+      const slug = id.slice(provider.length + 1)
+      const live = huggingfaceCatalogue.huggingfaceLiveModel(slug)
+      if (live == null) {
+        fail crewmateModelWord.ModelWordRefused { message: `Hugging Face model '${id}' is not listed by the router catalogue (${snapshot?.models.length} live models) — name a listed huggingface/<org>/<model> id (mercury://models lists them), or 'huggingface' for the flagship, or ask the operator for the model id; never switch to another provider on your own.` }
+      }
+      return { model: `huggingface/${live.id}${slug.includes(":") ? slug.slice(slug.lastIndexOf(":")) : ""}` }
+    }
+  }
+  if (id == provider) {
+    if (provider == "openrouter") {
+      return { model: "openrouter/openrouter/auto" }
+    }
+    if (ids.length == 0) {
+      fail crewmateModelWord.ModelWordRefused { message: noHead(provider, name) }
+    }
+    return { model: ids[0] }
+  }
+  const found = ids.find(row => row.toLowerCase() == id.toLowerCase())
+  if (found != null) {
+    return { model: found }
+  }
+  if (provider == "openrouter" || provider == "nous" || provider == "huggingface") {
+    if (ids.length > 0 && provider != "huggingface") {
+      fail crewmateModelWord.ModelWordRefused { message: `${name} model '${id}' is not listed by the live catalogue (${ids.length} models) — name a listed ${provider}/<vendor>/<model> id (mercury://models lists them), ${provider == "openrouter" ? "or 'openrouter' for the auto router, " : ""}or ask the operator for the model id; never switch to another provider on your own.` }
+    }
+    const verdict = routeLaw.canonicalWireModelId(id)
+    if (!verdict.ok) {
+      fail crewmateModelWord.ModelWordRefused { message: verdict.reason }
+    }
+    return { model: id }
+  }
+  if (provider == "together") {
+    fail crewmateModelWord.ModelWordRefused { message: `Together AI model '${id}' is not on the gateway's chat list (listed: ${ids.join(", ")}) — name one of them from mercury://models, or ask the operator for the model id; never switch to another provider on your own.` }
+  }
+  if (["groq", "melious", "cerebras", "devin", "fireworks", "bedrock"].includes(provider)) {
+    const list = provider == "bedrock" ? "Mercury's list" : provider == "devin" ? "the available list" : "the available text list"
+    fail crewmateModelWord.ModelWordRefused { message: `${name} model '${id}' is not on ${list} (${ids.join(", ")}) — mercury://models lists it; never switch to another provider on your own.` }
+  }
+  return { model: id }
+}
+
+function resolveEngineDispatch(model: string): Dispatch | null uses files, shell, network, clock, screen, random, secrets fails crewmateModelWord.ModelWordRefused {
+  const typed = model.trim()
+  const id = isEngineDispatchModel(typed.toLowerCase()) ? typed.toLowerCase() : typed
+  let provider = engineProviderOf(id)
+  if (provider == null && idSpaces.recognizeModelId(id).kind == "unrecognised") {
+    catalogueOnDemand.readCataloguesForOtherFamilies(null)
+    provider = engineProviderOf(id)
+  }
+  if (provider == null) {
+    return null
+  }
+  if (provider == "local") {
+    if (localDiscovery.refreshLocalDiscovery(false, clock.now())) {
+      modelRegistry.resetProviderSnapshotMemo()
+    }
+  }
+  const refusal = providerRefusal(provider)
+  if (refusal != null) {
+    fail crewmateModelWord.ModelWordRefused { message: refusal }
+  }
+  if (provider == "local") {
+    return localDispatch(id)
+  }
+  if (provider == "openai-compat") {
+    if (id != "compat") {
+      return { model: id }
+    }
+    const ids = compatAccounts.compatSlotModelIds() catch (e: compatEndpoints.CompatSettingsError) {
+      fail crewmateModelWord.ModelWordRefused { message: e.message }
+    }
+    if (ids.length == 0) {
+      fail crewmateModelWord.ModelWordRefused { message: "The 'compat' class cannot resolve — the endpoint slot names no models (MERCURY_COMPAT_MODELS or the compatProvider config block). Name an exact compat/<id> instead, or ask the operator for the model id; never switch to another provider on your own." }
+    }
+    return { model: ids[0] }
+  }
+  if (provider == "qwen") {
+    if (catalogueGate.catalogueTrafficVerdict(provider).allowed) {
+      qwenCatalogue.refreshQwenCatalogue(false, clock.now())
+    }
+  } else {
+    catalogueOnDemand.readCatalogueIfPending(provider, false)
+  }
+  if (provider == "openai") {
+    return resolveGptClass(id.toLowerCase())
+  }
+  if (provider == "gemini") {
+    return geminiDispatch(id.toLowerCase())
+  }
+  const family = bareFamilyWords.bareFamilyWordOfRoute(provider)
+  if (family != null) {
+    return resolveBare(family, id)
+  }
+  return qualifiedDispatch(provider, id)
+}

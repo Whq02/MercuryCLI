@@ -1,0 +1,931 @@
+const VAST_GPU_NAMES: Map<string, string> = {
+  H100: "NVIDIA H100", "H100 SXM": "NVIDIA H100", "H100 PCIE": "NVIDIA H100", "H100 NVL": "NVIDIA H100",
+  H200: "NVIDIA H200", "H200 NVL": "NVIDIA H200", B200: "NVIDIA B200", B300: "NVIDIA B300", "B300 PC": "NVIDIA B300", GB300: "NVIDIA GB300",
+  A100: "NVIDIA A100", "A100 SXM4": "NVIDIA A100",
+  "RTX PRO 6000": "NVIDIA RTX PRO 6000 Blackwell", "RTX PRO 6000 WS": "NVIDIA RTX PRO 6000 Blackwell",
+  "RTX PRO 6000 S": "NVIDIA RTX PRO 6000 Blackwell", "RTX PRO 6000 BLACKWELL": "NVIDIA RTX PRO 6000 Blackwell",
+  "RTX PRO 6000 BLACKWELL SERVER EDITION": "NVIDIA RTX PRO 6000 Blackwell", "RTX PRO 6000 MAX-Q": "NVIDIA RTX PRO 6000 Blackwell",
+  "RTX 5090": "NVIDIA GeForce RTX 5090", "RTX 4090": "NVIDIA GeForce RTX 4090", "RTX 3090": "NVIDIA GeForce RTX 3090", "RTX A6000": "NVIDIA RTX A6000", A6000: "NVIDIA RTX A6000", L40S: "NVIDIA L40S", L4: "NVIDIA L4"
+}
+
+const VAST_API = "https://console.vast.ai/api/v0"
+
+const VAST_STORAGE_NOTICE = "Stop keeps the disk and storage bill; restart waits for free GPUs. Terminate deletes the disk and its data."
+
+const VAST_KEY_NOTICE = "Adds an SSH key to your Vast.ai account and instances. Remove it at https://cloud.vast.ai/manage-keys/ when finished."
+
+const ONSTART = "mkdir -p /workspace && touch /root/.no_auto_tmux"
+
+const VAST_RUNNER_DISK_GB = 30
+
+const VAST_RUNNER_IMAGE = "vastai/base-image:@vastai-automatic-tag"
+
+const VAST_MAX_NETWORK_USD_PER_GB: float = 0.05
+
+const VAST_VOLUME_MOUNT = "/workspace/mercury-weights"
+
+const TERMINATION_UNVERIFIED = "Vast.ai termination is not verified; check the instance list in the console."
+
+const SEARCH_DEADLINE_MS = 30000
+
+const SEARCH_BACKOFF_MS = 5000
+
+const NUMERIC_ID = regex.compile("^[1-9][0-9]*$", "")
+
+const RUNNER_NAME = regex.compile("^run-[0-9a-f-]{36}$", "")
+
+const VOLUME_NAME = regex.compile("^[A-Za-z0-9_]{1,64}$", "")
+
+const VOLUME_ANSWER = regex.compile("^V\\.(\\d+)$", "")
+
+const LEADING_NVIDIA = regex.compile("^NVIDIA\\s+", "i")
+
+const SPACES = regex.compile("\\s+", "g")
+
+const CONTROLS = regex.compile("[\\p{Cc}\\p{Cf}]+", "gu")
+
+const LOG_FILE = regex.compile("\\.(log|txt|gz|json)$", "i")
+
+type VastClient = { id: int, api: hostHttp.VendorApi }
+
+type VastComputeOffer = { id: int, machineId?: int, gpuName: string, numGpus: int, dphTotal: float, dphBase?: float, diskGb: float, inetUpCostPerGb: float, inetDownCostPerGb: float, networkFree: bool, reliability: float, hostingType: "datacenter" | "community host" | "host", geolocation?: string }
+
+type VastComputeAsk = { diskGb?: float, askId?: int, maxHourlyUsd?: float, maxNetworkUsdPerGb?: float }
+
+type VastComputeCreate = { image?: string, rentalProof?: string, beforeCreate?: () => void uses files, shell, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped }
+
+type VastVolumeOffer = { id: int, machineId: int, hostId?: float, diskGb: float, storageCost: float, verification: string, reliability: float, geolocation?: string, hostingType: "datacenter" | "community host" | "host", cudaMaxGood?: float }
+
+type VastVolume = { id: int, name: string, status: string, machineId?: int, diskGb?: float, hourly?: float, instances: string[], createdAt: string }
+
+type VastCharges = { inUsd: float, outUsd: float, bill?: float }
+
+type VastSearch = { offers: runpod.HostOffer[], unmapped: Map<string, int[]> }
+
+type VastOfferGone = { message: string, replacement: runpod.HostOffer | null }
+
+type VastRental = { pod: runpod.HostPod, offer: runpod.HostOffer }
+
+type Hardware = { id: int, gpu_name: string, gpu_ram: float, num_gpus: int, dph_total: float, dph_base?: float, storage_cost?: float, inet_up_cost?: float, inet_down_cost?: float, is_bid?: bool, verification: string, reliability2?: float, reliability?: float, direct_port_count: float, rentable: bool, rented: bool, cuda_max_good: float, disk_space: float, geolocation?: string, datacenter?: bool, machine_id?: int }
+
+type Bundles = { offers: Hardware[] }
+
+type VolumeAsk = { id: int, machine_id: int, host_id?: float, disk_space: float, storage_cost?: float, storage_total_cost?: float, verification?: string, reliability2?: float, reliability?: float, geolocation?: string, datacenter?: bool, cuda_max_good?: float }
+
+type VolumeAsks = { offers: VolumeAsk[] }
+
+type VolumeRow = { id: int, label?: string, name?: string, status?: string, machine_id?: float, host_id?: float, disk_space?: float, storage_total_cost?: float, storage_cost?: float, instances?: json.Value, start_date?: float, deleted_at?: string }
+
+type VolumeCreated = { success: bool, volume_name?: string, volume_id?: float, id?: float }
+
+type Instance = { id: int, label?: string, actual_status?: string, dph_total: float, start_date?: float, public_ipaddr?: string, ports?: json.Value }
+
+type InstancePage = { success: bool, instances: Instance[], instances_found: int, total_instances: int, next_token: string | null }
+
+type InstanceOne = { instances: Instance | null }
+
+type ChargeItem = { type: string, amount: float }
+
+type ChargeRow = { start?: json.Value, end?: json.Value, amount?: json.Value, source?: string, items?: ChargeItem[] }
+
+type ChargePage = { success: bool, results: ChargeRow[], next_token?: string }
+
+type KeyRow = { key?: string, public_key?: string, deleted_at?: string }
+
+type KeyCreated = { success: bool, key: KeyRow }
+
+type Contract = { success: bool, new_contract: int }
+
+type Done = { success: bool }
+
+type LogsAsked = { success: bool, result_url: string }
+
+let clients = 0
+cache(16) let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
+cache(32) let notes: Map<int, string> = new Map()
+cache(32) let placements: Map<string, int> = new Map()
+
+door function nextClient(): int {
+  clients += 1
+  return clients
+}
+
+door function keepShapes(client: int, shapes: runpod.HostOffer[], note: string) {
+  lastShapes.set(client, shapes)
+  notes.set(client, note)
+}
+
+door function shapes(client: VastClient): runpod.HostOffer[] {
+  return lastShapes.get(client.id) ?? []
+}
+
+door function offersNote(client: VastClient): string {
+  return notes.get(client.id) ?? ""
+}
+
+door function place(client: int, offer: string, ask: int) {
+  placements.set(`${client}:${offer}`, ask)
+}
+
+door function placementOf(client: int, offer: string): int | null {
+  return placements.get(`${client}:${offer}`)
+}
+
+function vastClient(key: string, base: string | null): VastClient fails hostStore.HostFailed {
+  return { id: nextClient(), api: hostHttp.vendorApi("Vast.ai", key, base ?? VAST_API, [VAST_API, "https://console.vast.ai/api/v1"], [400, 401, 403, 404, 410, 429], false, null, [], false) }
+}
+
+function rateLimitPolicy(client: VastClient): string {
+  return hostHttp.policy(client.api) ?? "Vast.ai limits requests per endpoint and identity; search backs off five seconds on HTTP 429 within its read deadline. Creates are never retried."
+}
+
+function refused(message: string): hostStore.HostFailed {
+  return { message }
+}
+
+function vastHonestHostWatchdogOnstart(deadlineEpochSec: int, apiOrigin: string): string fails hostStore.HostFailed {
+  if (deadlineEpochSec <= 0) {
+    fail refused("Vast.ai watchdog needs a positive Unix epoch deadline.")
+  }
+  const url = webUrl.parse(apiOrigin) ?? fail refused("Vast.ai uses its official API URL only.")
+  const origin = `${url.protocol}//${url.hostname}${url.port != "" ? `:${url.port}` : ""}`
+  if (url.username != "" || url.password != "" || url.pathname != "/" || url.search != "" || url.hash != "" || !(origin == "https://console.vast.ai" || (url.protocol == "http:" && (url.hostname == "127.0.0.1" || url.hostname == "[::1]")))) {
+    fail refused("Vast.ai uses its official API URL only.")
+  }
+  const proof = "umask 077; if [ -n \"${MERCURY_RENTAL_PROOF:-}\" ]; then printf '%s' \"$MERCURY_RENTAL_PROOF\" > /run/mercury-rental-proof && chmod 600 /run/mercury-rental-proof; fi"
+  const body = `DEADLINE=${deadlineEpochSec}; API_BASE=${origin}; while :; do NOW=$(date -u +%s); REM=$((DEADLINE - NOW)); [ "$REM" -le 0 ] && break; STEP=$REM; [ "$STEP" -gt 15 ] && STEP=15; sleep "$STEP"; done; KEY="\${CONTAINER_API_KEY:-}"; CID="\${CONTAINER_ID:-}"; if [ -n "$KEY" ] && [ -n "$CID" ]; then while :; do if command -v curl >/dev/null 2>&1; then curl -fsS --max-time 15 -X DELETE -H "Authorization: Bearer $KEY" "$API_BASE/api/v0/instances/$CID/" >/dev/null 2>&1 && break; elif command -v python3 >/dev/null 2>&1; then U="$API_BASE/api/v0/instances/$CID/" K="$KEY" python3 -c 'import os,urllib.request; urllib.request.urlopen(urllib.request.Request(os.environ["U"],method="DELETE",headers={"Authorization":"Bearer "+os.environ["K"]}),timeout=15).read()' >/dev/null 2>&1 && break; fi; sleep 15; done; fi`
+  const tools = "need=\"\"; for t in git setsid timeout nohup kill sha256sum tar find sed cut tr grep curl; do command -v \"$t\" >/dev/null 2>&1 || need=1; done; ls /usr/lib/*/libatomic.so.1 /lib/*/libatomic.so.1 /usr/lib64/libatomic.so.1 >/dev/null 2>&1 || need=1; if [ -n \"$need\" ] && command -v apt-get >/dev/null 2>&1; then (export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates curl procps libatomic1 coreutils util-linux findutils sed grep tar) >/dev/null 2>&1 || true; fi; touch /run/mercury-onstart-ready 2>/dev/null || true"
+  return `(${proof}) 2>/dev/null || true; (mkdir -p /workspace && touch /root/.no_auto_tmux) 2>/dev/null || true; nohup sh -c ${boxExecution.shQuote(body)} </dev/null >/dev/null 2>&1 & ${tools}`
+}
+
+function spaced(name: string): string {
+  return name.split("_").join(" ")
+}
+
+function gpuId(name: string): string | null {
+  return VAST_GPU_NAMES.get(regex.replace(SPACES, spaced(regex.replace(LEADING_NVIDIA, name.toUpperCase(), "")), " ").trim())
+}
+
+function gigabytes(mebibytes: float): float {
+  return mebibytes * 1048576.0 / 1000000000.0
+}
+
+function mebibyteFloor(gigabytes: float): int {
+  return Math.floor(gigabytes * 1000000000.0 / 1048576.0)
+}
+
+function hostingType(datacenter: bool | null): "datacenter" | "community host" | "host" {
+  return datacenter == true ? "datacenter" : datacenter == false ? "community host" : "host"
+}
+
+function directPort(ports: json.Value): int | null {
+  const mapped = hostHttp.items(ports, "22/tcp")
+  if (mapped == null || mapped.length == 0) {
+    return null
+  }
+  const stated = hostHttp.str(mapped[0], "HostPort")
+  const port = stated != null ? int(stated.trim()) : hostHttp.whole(mapped[0], "HostPort")
+  return port != null && port > 0 && port <= 65535 ? port : null
+}
+
+function nonNegative(value: float | null): bool {
+  return value == null || value >= 0.0
+}
+
+function bundles(text: string): Hardware[] | null fails json.BadJson | json.Mismatch {
+  const read: Bundles = json.parse(text)
+  for (const row of read.offers) {
+    const machine = row.machine_id
+    if (row.id <= 0 || !(row.gpu_ram > 0.0) || row.num_gpus <= 0 || !(row.dph_total > 0.0) || !nonNegative(row.dph_base) || !nonNegative(row.storage_cost) || (machine != null && machine <= 0)) {
+      return null
+    }
+  }
+  return read.offers
+}
+
+function searchPage(client: VastClient, body: json.Value): Hardware[] uses clock, network fails hostVendors.VendorFailure {
+  const until = clock.now() + SEARCH_DEADLINE_MS
+  while (true) {
+    try {
+      return hostHttp.request(client.api, "/api/v0/bundles/", "POST", body, false, bundles)
+    } catch (e: hostHttp.HostVendorHttpError) {
+      if (e.status != 429 || clock.now() >= until) {
+        fail e
+      }
+      const left = until - clock.now()
+      clock.sleep(Math.min(SEARCH_BACKOFF_MS, left))
+      if (left <= SEARCH_BACKOFF_MS) {
+        fail refused("The operation was aborted due to timeout")
+      }
+    }
+  }
+  fail refused("The operation was aborted due to timeout")
+}
+
+function reliabilityOf(row: Hardware): float {
+  return row.reliability2 ?? row.reliability ?? 0.0
+}
+
+function reliable(row: Hardware): bool {
+  const reliability = reliabilityOf(row)
+  const stated = row.reliability
+  return reliability >= 0.99 && reliability <= 1.0 && (stated == null || stated >= 0.99)
+}
+
+function number(value: float): json.Value {
+  return { kind: "decimal", literal: `${value}` }
+}
+
+function plainGpu(client: VastClient, name: string, fallback: string): string {
+  const plain = regex.replace(CONTROLS, hostHttp.redact(client.api, name), " ").trim().slice(0, 48)
+  return plain != "" ? plain : fallback
+}
+
+function unverifiedRank(offer: runpod.HostOffer): int {
+  return offer.recipe.verified.by == "unverified" ? 1 : 0
+}
+
+function sortOffers(a: runpod.HostOffer, b: runpod.HostOffer): int {
+  const verified = unverifiedRank(a) - unverifiedRank(b)
+  if (verified != 0) {
+    return verified
+  }
+  if (a.price != b.price) {
+    return a.price < b.price ? -1 : 1
+  }
+  return a.recipe.id.localeCompare(b.recipe.id)
+}
+
+function search(client: VastClient, listed: recipes.HostRecipe[]): VastSearch uses clock, network fails hostVendors.VendorFailure {
+  let offers: runpod.HostOffer[] = []
+  let unmapped: Map<string, int[]> = new Map()
+  let groups: Map<string, recipes.HostRecipe[]> = new Map()
+  for (const recipe of listed) {
+    const group = `${recipe.count}:${recipe.cuda}:${recipe.diskGb}`
+    groups.set(group, [...(groups.get(group) ?? []), recipe])
+  }
+  for (const rows of groups.values()) {
+    const first = rows[0]
+    const cuda = parseFloat(first.cuda)
+    const body: json.Value = { verified: { eq: true }, rentable: { eq: true }, rented: { eq: false }, reliability: { gte: number(0.99) }, direct_port_count: { gte: 1 }, num_gpus: { eq: first.count }, gpu_ram: { gte: mebibyteFloor(Math.min(...rows.map(row => row.vramGb)) * 1.0) }, cuda_max_good: { gte: number(cuda) }, disk_space: { gte: first.diskGb }, allocated_storage: first.diskGb, type: "ondemand", order: [["dph_total", "asc"]] }
+    for (const hardware of searchPage(client, body)) {
+      if (hardware.verification != "verified" || !reliable(hardware) || hardware.direct_port_count < 1.0 || !hardware.rentable || hardware.rented || hardware.num_gpus != first.count || hardware.cuda_max_good < cuda || hardware.disk_space < first.diskGb * 1.0) {
+        continue
+      }
+      const gpu = gpuId(hardware.gpu_name)
+      if (gpu == null) {
+        const name = plainGpu(client, hardware.gpu_name, "unnamed GPU")
+        const seen = unmapped.get(name) ?? []
+        unmapped.set(name, seen.includes(hardware.id) ? seen : [...seen, hardware.id])
+        continue
+      }
+      for (const recipe of rows) {
+        if (!recipes.recipeFits(recipe, gpu, gigabytes(hardware.gpu_ram), hardware.num_gpus, 1)) {
+          continue
+        }
+        const offer: runpod.HostOffer = { recipe, gpuId: gpu, price: hardware.dph_total, availability: "HIGH", hostingType: hostingType(hardware.datacenter), machineId: hardware.machine_id }
+        place(client.id, json.stringify(offer), hardware.id)
+        offers.push(offer)
+      }
+    }
+  }
+  return { offers: offers.sort(sortOffers), unmapped }
+}
+
+function recipeOffers(client: VastClient, listed: recipes.HostRecipe[]): runpod.HostOffer[] uses clock, network fails hostVendors.VendorFailure {
+  return search(client, listed).offers
+}
+
+function machineOffers(client: VastClient, recipe: recipes.HostRecipe, machineId: int): runpod.HostOffer[] uses clock, network fails hostVendors.VendorFailure {
+  const containerGb = 30
+  const body: json.Value = { verified: { eq: true }, rentable: { eq: true }, rented: { eq: false }, direct_port_count: { gte: 1 }, machine_id: { eq: machineId }, disk_space: { gte: containerGb }, allocated_storage: containerGb, type: "ondemand", order: [["dph_total", "asc"]] }
+  let offers: runpod.HostOffer[] = []
+  for (const hardware of searchPage(client, body)) {
+    if (hardware.verification != "verified" || !hardware.rentable || hardware.rented || hardware.direct_port_count < 1.0 || hardware.disk_space < containerGb * 1.0 || hardware.machine_id != machineId) {
+      continue
+    }
+    const plain = regex.replace(SPACES, regex.replace(LEADING_NVIDIA, regex.replace(CONTROLS, spaced(hardware.gpu_name), " "), ""), " ").trim().slice(0, 48)
+    const offer: runpod.HostOffer = { recipe: { ...recipe, gpu: plain, count: hardware.num_gpus, vramGb: Math.round(gigabytes(hardware.gpu_ram)), cuda: `${hardware.cuda_max_good}`, nodes: null, diskGb: containerGb }, gpuId: gpuId(hardware.gpu_name) ?? plain, price: hardware.dph_total, availability: "HIGH", hostingType: hostingType(hardware.datacenter), machineId }
+    place(client.id, json.stringify(offer), hardware.id)
+    offers.push(offer)
+  }
+  return offers.sort((a, b) => a.price < b.price ? -1 : a.price > b.price ? 1 : 0)
+}
+
+function priced(value: float | null, most: float): bool {
+  return value != null && Number.isFinite(value) && value >= 0.0 && value <= most
+}
+
+function computeOffers(client: VastClient, ask: VastComputeAsk): VastComputeOffer[] uses clock, network fails hostVendors.VendorFailure {
+  const diskGb = ask.diskGb ?? VAST_RUNNER_DISK_GB * 1.0
+  const maxNet = ask.maxNetworkUsdPerGb ?? VAST_MAX_NETWORK_USD_PER_GB
+  const askId = ask.askId
+  const maxHourly = ask.maxHourlyUsd
+  let body: Map<string, json.Value> = { verified: { eq: true }, rentable: { eq: true }, rented: { eq: false }, reliability: { gte: number(0.99) }, direct_port_count: { gte: 1 }, disk_space: { gte: number(diskGb) }, allocated_storage: number(diskGb), inet_up_cost: { lte: number(maxNet) }, inet_down_cost: { lte: number(maxNet) }, type: "ondemand", order: [["dph_total", "asc"]] }
+  if (askId != null) {
+    body.set("ask_contract_id", { eq: askId })
+  }
+  let offers: VastComputeOffer[] = []
+  for (const hardware of searchPage(client, body)) {
+    const base = hardware.dph_base
+    const storage = hardware.storage_cost
+    const up = hardware.inet_up_cost
+    const down = hardware.inet_down_cost
+    if (hardware.verification != "verified" || !hardware.rentable || hardware.rented || hardware.is_bid == true || !reliable(hardware) || hardware.direct_port_count < 1.0 || hardware.disk_space < diskGb) {
+      continue
+    }
+    if (!Number.isFinite(hardware.dph_total) || hardware.dph_total <= 0.0 || (base != null && (!Number.isFinite(base) || base < 0.0 || base > hardware.dph_total + 0.000000001)) || (storage != null && (!Number.isFinite(storage) || storage < 0.0))) {
+      continue
+    }
+    if (up == null || down == null || !priced(up, maxNet) || !priced(down, maxNet) || (askId != null && hardware.id != askId) || (maxHourly != null && hardware.dph_total > maxHourly)) {
+      continue
+    }
+    const geolocation = hardware.geolocation
+    const offer: VastComputeOffer = {
+      id: hardware.id,
+      machineId: hardware.machine_id,
+      gpuName: plainGpu(client, spaced(hardware.gpu_name), "GPU"),
+      numGpus: hardware.num_gpus,
+      dphTotal: hardware.dph_total,
+      dphBase: base,
+      diskGb,
+      inetUpCostPerGb: up,
+      inetDownCostPerGb: down,
+      networkFree: up == 0.0 && down == 0.0,
+      reliability: reliabilityOf(hardware),
+      hostingType: hostingType(hardware.datacenter),
+      geolocation: geolocation != null && geolocation != "" ? geolocation : null
+    }
+    place(client.id, json.stringify(offer), hardware.id)
+    offers.push(offer)
+  }
+  return offers.sort((a, b) => a.dphTotal != b.dphTotal ? (a.dphTotal < b.dphTotal ? -1 : 1) : a.networkFree != b.networkFree ? (a.networkFree ? -1 : 1) : a.id - b.id)
+}
+
+function contract(text: string): int | null fails json.BadJson | json.Mismatch {
+  const read: Contract = json.parse(text)
+  return read.success && read.new_contract > 0 ? read.new_contract : null
+}
+
+function done(text: string): bool | null fails json.BadJson | json.Mismatch {
+  const read: Done = json.parse(text)
+  return read.success ? true : null
+}
+
+function launched(client: VastClient, contractId: int, now: int): runpod.HostPod uses clock, network fails hostHttp.HostCreateError {
+  const id = `${contractId}`
+  const pod = hostHttp.readBack(client.api, id, () => get(client, id))
+  return pod.createdAt != "" ? pod : { ...pod, createdAt: dates.iso(now) }
+}
+
+function createComputeInstance(client: VastClient, offer: VastComputeOffer, publicKey: string, name: string, deadlineEpochSec: int, options: VastComputeCreate): runpod.HostPod uses files, shell, clock, network, random fails hostVendors.VendorFailure | computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const ask = placementOf(client.id, json.stringify(offer)) ?? fail refused("Choose an unchanged offer returned by this Vast.ai client before renting.")
+  if (!hostHttp.isOpenSshKey(publicKey)) {
+    fail refused("Vast.ai needs one OpenSSH public key.")
+  }
+  const onstart = vastHonestHostWatchdogOnstart(deadlineEpochSec, client.api.origin)
+  hostHttp.reconcile(client.api, pods(client), clock.now())
+  registerKey(client, publicKey)
+  options.beforeCreate?.()
+  let env: Map<string, json.Value> = { MERCURY_WATCHDOG_DEADLINE_EPOCH: `${deadlineEpochSec}` }
+  const proof = options.rentalProof
+  if (proof != null && proof != "") {
+    env.set("MERCURY_RENTAL_PROOF", proof)
+  }
+  const body: json.Value = { image: options.image ?? VAST_RUNNER_IMAGE, disk: number(offer.diskGb), label: name, runtype: "ssh_direct", cancel_unavail: true, onstart, env }
+  const made = hostHttp.request(client.api, `/api/v0/asks/${ask}/`, "PUT", body, true, contract) catch (e: hostHttp.HostCreateError) {
+    if (e.outcome == "ambiguous") {
+      hostHttp.remember(client.api, name, clock.now())
+    }
+    fail e
+  }
+  return launched(client, made, clock.now())
+}
+
+function paidRow(pod: runpod.HostPod, now: int): string | null {
+  if (!regex.test(RUNNER_NAME, pod.name)) {
+    return null
+  }
+  const started = catch dates.parse(pod.createdAt)
+  const hours = started.ok ? Math.max(0, now - started.value) / 3600000.0 : null
+  const elapsed = hours == null ? "" : `${itemGap.GAP}${Math.floor(hours * 60.0)} min${itemGap.GAP}~$${(pod.cost * hours).toFixed(2)} so far`
+  return `Vast.ai instance ${pod.id}${itemGap.GAP}cloud run${itemGap.GAP}${pod.status.toLowerCase()}${itemGap.GAP}$${pod.cost.toFixed(2)}/hr${elapsed}${itemGap.GAP}end it: mercury cloud down ${pod.name}`
+}
+
+function volumeAsks(text: string): VolumeAsk[] | null fails json.BadJson | json.Mismatch {
+  const read: VolumeAsks = json.parse(text)
+  return read.offers.some(row => row.id <= 0 || row.machine_id <= 0 || row.disk_space < 0.0 || !nonNegative(row.storage_cost)) ? null : read.offers
+}
+
+function volumeOffers(client: VastClient, minGb: float, machineId: int | null): VastVolumeOffer[] uses clock, network fails hostVendors.VendorFailure {
+  let body: Map<string, json.Value> = { verified: { eq: true }, external: { eq: false }, disk_space: { gte: number(minGb) }, order: [["storage_cost", "asc"]], limit: 64, allocated_storage: number(minGb) }
+  if (machineId != null && machineId != 0) {
+    body.set("machine_id", { eq: machineId })
+  }
+  const found = hostHttp.request(client.api, "/api/v0/volumes/search/", "POST", body, false, volumeAsks)
+  let offers: VastVolumeOffer[] = []
+  for (const row of found) {
+    const verification = row.verification ?? "verified"
+    const total = row.storage_total_cost
+    if (row.disk_space >= minGb && verification == "verified" && (machineId == null || row.machine_id == machineId)) {
+      offers.push({ id: row.id, machineId: row.machine_id, hostId: row.host_id, diskGb: row.disk_space, storageCost: row.storage_cost ?? (total != null && minGb > 0.0 ? total * 720.0 / minGb : 0.0), verification, reliability: row.reliability2 ?? row.reliability ?? 0.0, geolocation: row.geolocation, hostingType: hostingType(row.datacenter), cudaMaxGood: row.cuda_max_good })
+    }
+  }
+  return offers.sort((a, b) => a.storageCost != b.storageCost ? (a.storageCost < b.storageCost ? -1 : 1) : a.machineId - b.machineId)
+}
+
+function instanceIds(value: json.Value): string[] {
+  let ids: string[] = []
+  if (value != null && value.kind == "list") {
+    for (const row of value.list) {
+      const id = row != null && row.kind == "int" ? row.int : hostHttp.whole(row, "id")
+      if (id != null) {
+        ids.push(`${id}`)
+      }
+    }
+  }
+  return ids
+}
+
+function listOf(value: json.Value, keys: string[]): json.Value {
+  if (value != null && value.kind == "list") {
+    return value
+  }
+  for (const key of keys) {
+    const found = wirecore.at(value, key)
+    if (found != null) {
+      return found
+    }
+  }
+  return null
+}
+
+function volumeRows(text: string): VolumeRow[] | null fails json.BadJson | json.Mismatch {
+  const value = json.parse(text)
+  const rows: VolumeRow[] = json.parse(json.stringify(listOf(value, ["volumes", "data"])))
+  return rows.some(row => row.id <= 0) ? null : rows
+}
+
+function wholeOf(value: float | null): int | null {
+  return value == null || Math.floor(value) * 1.0 != value ? null : Math.floor(value)
+}
+
+function volumes(client: VastClient): VastVolume[] uses clock, network fails hostVendors.VendorFailure {
+  let listed: VastVolume[] = []
+  for (const row of hostHttp.request(client.api, "/api/v0/volumes/?owner=me&type=local_volume", "GET", null, false, volumeRows)) {
+    const started = row.start_date
+    if ((row.deleted_at ?? "") == "") {
+      listed.push({ id: row.id, name: hostHttp.redact(client.api, row.label ?? row.name ?? `V.${row.id}`), status: row.status ?? "unknown", machineId: wholeOf(row.machine_id), diskGb: row.disk_space, hourly: row.storage_total_cost, instances: instanceIds(row.instances), createdAt: started != null && started > 0.0 ? dates.iso(Math.floor(started * 1000.0)) : "" })
+    }
+  }
+  return listed
+}
+
+function volumeCreated(text: string): VolumeCreated | null fails json.BadJson | json.Mismatch {
+  const read: VolumeCreated = json.parse(text)
+  return read.success ? read : null
+}
+
+function createVolume(client: VastClient, offer: VastVolumeOffer, sizeGb: float, name: string): VastVolume uses clock, network fails hostVendors.VendorFailure {
+  if (!regex.test(VOLUME_NAME, name)) {
+    fail refused("Vast.ai volume names are letters, digits and underscores, at most 64.")
+  }
+  const size = Math.ceil(sizeGb)
+  if (!(size > 0) || size * 1.0 > offer.diskGb) {
+    fail refused(`Vast.ai machine ${offer.machineId} sells at most ${offer.diskGb} GB of volume space; ${size} GB does not fit. Nothing was created.`)
+  }
+  const answer = hostHttp.request(client.api, "/api/v0/volumes/", "PUT", { id: offer.id, size, name }, true, volumeCreated)
+  const stated = answer.volume_name ?? ""
+  const numbered = regex.find(VOLUME_ANSWER, stated, 0)
+  const named = wholeOf(answer.volume_id ?? answer.id) ?? (numbered == null ? null : int(regex.group(numbered, stated, 1) ?? ""))
+  const unlisted = `Vast.ai accepted the volume${stated != "" ? ` (${hostHttp.redact(client.api, stated)})` : ""} but does not list it yet; it may bill. Check Storage in the Vast.ai console before creating another.`
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const listed = catch volumes(client)
+    const found = listed.ok ? listed.value.filter(row => row.name == name || (named != null && row.id == named)) : []
+    if (found.length == 1) {
+      return found[0]
+    }
+    if (found.length > 1) {
+      fail hostHttp.HostCreateError { message: `Vast.ai lists ${found.length} volumes named ${name}; they bill. Check Storage in the Vast.ai console before creating another.`, outcome: "ambiguous" }
+    }
+    if (attempt < 3) {
+      clock.sleep(2500)
+    }
+  }
+  fail hostHttp.HostCreateError { message: unlisted, outcome: "ambiguous" }
+}
+
+function listedVolumes(client: VastClient, readOnly: hostRetry.HostReadOnly | null): VastVolume[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  return readOnly == null ? volumes(client) : hostRetry.hostJobReadOnly(readOnly, "volume listing", () => volumes(client))
+}
+
+function gone<D>(client: VastClient, path: string, body: json.Value, readOnly: hostRetry.HostReadOnly | null, listed: () => bool uses D fails hostVendors.VendorFailure, unverified: string) uses clock, network, D fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
+  try {
+    hostHttp.request(client.api, path, "DELETE", body, false, done)
+  } catch (e: hostHttp.HostVendorHttpError) {
+    if (e.status != 404) {
+      fail e
+    }
+  }
+  const until = clock.now() + 120000
+  let last = ""
+  while (true) {
+    const read = catch listed()
+    if (read.ok) {
+      if (!read.value) {
+        return
+      }
+    } else {
+      const words = hostVendors.failureWords(() => {
+        fail read.failure
+      })
+      if (readOnly != null) {
+        fail hostRetry.terminationUnconfirmed("Vast.ai", words, hostVendors.failureStatus(() => {
+          fail read.failure
+        }))
+      }
+      last = ` ${words}`
+    }
+    if (clock.now() >= until) {
+      fail refused(`${unverified}${last}`)
+    }
+    clock.sleep(2000)
+  }
+}
+
+function deleteVolume(client: VastClient, id: int, readOnly: hostRetry.HostReadOnly | null) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
+  if (id <= 0) {
+    fail refused("Vast.ai requires a numeric volume ID.")
+  }
+  gone(client, `/api/v0/volumes/?id=${id}`, { id }, readOnly, () => listedVolumes(client, readOnly).some(row => row.id == id), `Vast.ai still lists volume ${id}; the deletion is not verified and it may still bill. Check Storage in the Vast.ai console.`)
+}
+
+function offers(client: VastClient): runpod.HostOffer[] uses files, shell, network, clock, random, screen fails hostVendors.VendorFailure {
+  keepShapes(client.id, [], "")
+  const found = search(client, recipesFile.currentHostRecipes())
+  let total = 0
+  let names: string[] = []
+  for (const name of found.unmapped.keys()) {
+    const ids = found.unmapped.get(name) ?? []
+    total += ids.length
+    names.push(`${name} \u{d7}${ids.length}`)
+  }
+  keepShapes(client.id, found.offers, total > 0 ? `Skipped ${total} Vast.ai offer${total == 1 ? "" : "s"} whose GPU name Mercury does not map: ${names.slice(0, 6).join(", ")}${names.length > 6 ? ", \u{2026}" : ""}.` : "")
+  return found.offers
+}
+
+function keptMachine(recipe: recipes.HostRecipe): int | null uses files, shell fails hostStore.HostFailed {
+  return hostVolumes.keptVolumes().find(row => row.kind == "vast" && row.state == "kept" && hostVolumes.matchesVolume(row, recipe))?.machineId
+}
+
+function watchOffer(client: VastClient, recipe: recipes.HostRecipe, maxPrice: float): runpod.HostOffer | null uses files, shell, network, clock, random, screen fails hostVendors.VendorFailure {
+  const model = recipe.label.split(itemGap.GAP)[0]
+  const siblings = [recipe, ...recipesFile.currentHostRecipes().filter(row => row.id != recipe.id && row.label.split(itemGap.GAP)[0] == model && row.count == recipe.count && row.cuda == recipe.cuda)]
+  const kept = keptMachine(recipe)
+  const own = (offer: runpod.HostOffer): int => offer.recipe.id == recipe.id ? 0 : 1
+  const fits = search(client, siblings).offers.filter(row => row.price <= maxPrice && (kept == null || row.machineId == kept)).sort((a, b) => own(a) != own(b) ? own(a) - own(b) : sortOffers(a, b))
+  return fits.length > 0 ? fits[0] : null
+}
+
+function podOf(client: VastClient, row: Instance): runpod.HostPod {
+  const host = (row.public_ipaddr ?? "").trim()
+  const port = directPort(row.ports)
+  const state = row.actual_status ?? ""
+  const started = row.start_date
+  const createdAt = started != null && started > 0.0 ? dates.iso(Math.floor(started * 1000.0)) : ""
+  const status = state == "running" ? "RUNNING" : state == "stopped" ? "EXITED" : state == "exited" || state == "unknown" || state == "offline" ? "ERROR" : state == "" ? "PENDING" : state.toUpperCase()
+  return { id: `${row.id}`, name: hostHttp.redact(client.api, row.label ?? `${row.id}`), status, cost: row.dph_total, createdAt, startedAt: createdAt != "" ? createdAt : null, ssh: { direct: state == "running" && host != "" && privateHost.isIP(host) && port != null ? { host, port, username: "root" } : null } }
+}
+
+function instanceFits(row: Instance): bool {
+  return row.id > 0 && row.dph_total >= 0.0 && nonNegative(row.start_date)
+}
+
+function instancePage(text: string): InstancePage | null fails json.BadJson | json.Mismatch {
+  const read: InstancePage = json.parse(text)
+  return read.success && read.instances_found >= 0 && read.total_instances >= 0 && read.next_token != "" && read.instances.every(instanceFits) ? read : null
+}
+
+function instanceOne(text: string): InstanceOne | null fails json.BadJson | json.Mismatch {
+  const read: InstanceOne = json.parse(text)
+  const row = read.instances
+  return row == null || instanceFits(row) ? read : null
+}
+
+function pods(client: VastClient): runpod.HostPod[] uses clock, network fails hostVendors.VendorFailure {
+  const incomplete = "Vast.ai returned an incomplete instance list; check the console before renting or declaring termination complete."
+  let listed: runpod.HostPod[] = []
+  let ids: int[] = []
+  let tokens: string[] = []
+  let query = `limit=25&order_by=${webUrl.encodeURIComponent("[{\"col\":\"id\",\"dir\":\"asc\"}]")}`
+  let total = 0
+  while (true) {
+    const page = hostHttp.request(client.api, `/api/v1/instances/?${query}${tokens.length > 0 ? `&after_token=${webUrl.encodeURIComponent(tokens[tokens.length - 1])}` : ""}`, "GET", null, false, instancePage)
+    if (page.instances_found != page.instances.length) {
+      fail refused(incomplete)
+    }
+    total = Math.max(total, page.total_instances)
+    for (const row of page.instances) {
+      if (ids.includes(row.id)) {
+        fail refused(incomplete)
+      }
+      ids.push(row.id)
+      listed.push(podOf(client, row))
+    }
+    const next = page.next_token
+    if (next == null) {
+      if (listed.length != total) {
+        fail refused(incomplete)
+      }
+      return listed
+    }
+    if (page.instances.length == 0 || tokens.includes(next)) {
+      fail refused(incomplete)
+    }
+    tokens.push(next)
+  }
+  fail refused(incomplete)
+}
+
+function get(client: VastClient, id: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
+  if (!regex.test(NUMERIC_ID, id)) {
+    fail refused("Vast.ai requires a numeric instance ID.")
+  }
+  const row = hostHttp.request(client.api, `/api/v0/instances/${id}/`, "GET", null, false, instanceOne).instances ?? fail hostHttp.HostVendorHttpError { message: `Vast.ai no longer lists instance ${id} (destroyed)`, status: 404 }
+  if (`${row.id}` != id) {
+    fail refused("Vast.ai returned a different instance ID.")
+  }
+  return podOf(client, row)
+}
+
+function chargePage(text: string): ChargePage | null fails json.BadJson | json.Mismatch {
+  const read: ChargePage = json.parse(text)
+  return read.success && read.next_token != "" && read.results.every(row => (row.items ?? []).every(item => Number.isFinite(item.amount))) ? read : null
+}
+
+function instanceCharges(client: VastClient, id: string, sinceEpochSec: int, timeoutMs: int): VastCharges uses clock, network fails hostVendors.VendorFailure {
+  if (!regex.test(NUMERIC_ID, id)) {
+    fail refused("Vast.ai requires a numeric instance ID.")
+  }
+  const target = `instance-${id}`
+  const dayStart = sinceEpochSec / 86400 * 86400
+  const dayEnd = Math.max(dayStart, (clock.now() + 999) / 1000)
+  const query = `select_filters=${webUrl.encodeURIComponent(`{"day":{"gte":${dayStart},"lte":${dayEnd}},"type":{"in":["instance"]}}`)}&format=table&latest_first=true&limit=100`
+  let charges: VastCharges = { inUsd: 0.0, outUsd: 0.0 }
+  let bill = 0.0
+  let found = false
+  let complete = true
+  let tokens: string[] = []
+  for (let pageCount = 0; pageCount < 20; pageCount += 1) {
+    const page = hostHttp.request(client.api, `/api/v0/charges/?${query}${tokens.length > 0 ? `&after_token=${webUrl.encodeURIComponent(tokens[tokens.length - 1])}` : ""}`, "GET", null, false, chargePage, timeoutMs)
+    for (const row of page.results) {
+      if (row.source != target) {
+        continue
+      }
+      found = true
+      const amount = hostHttp.numberOf(row.amount)
+      const start = hostHttp.numberOf(row.start)
+      const end = hostHttp.numberOf(row.end)
+      if (amount != null && Number.isFinite(amount) && amount >= 0.0 && start != null && end != null && end >= start && end >= sinceEpochSec * 1.0 && end <= dayEnd * 1.0) {
+        bill += amount
+      } else {
+        complete = false
+      }
+      for (const item of row.items ?? []) {
+        if (item.type == "bwd") {
+          charges.inUsd += Math.max(0.0, item.amount)
+        } else if (item.type == "bwu") {
+          charges.outUsd += Math.max(0.0, item.amount)
+        }
+      }
+    }
+    const next = page.next_token
+    if (next == null) {
+      return found && complete ? { ...charges, bill } : charges
+    }
+    if (tokens.includes(next)) {
+      break
+    }
+    tokens.push(next)
+  }
+  return charges
+}
+
+function instanceNetworkCharges(client: VastClient, id: string, sinceEpochSec: int, timeoutMs: int): vastNetworkWatch.VastNetworkCharges uses clock, network fails hostVendors.VendorFailure {
+  const charges = instanceCharges(client, id, sinceEpochSec, timeoutMs)
+  return { inUsd: charges.inUsd, outUsd: charges.outUsd, totalUsd: charges.inUsd + charges.outUsd }
+}
+
+function instanceBill(client: VastClient, id: string, sinceEpochSec: int, timeoutMs: int): float | null uses clock, network fails hostVendors.VendorFailure {
+  return instanceCharges(client, id, sinceEpochSec, timeoutMs).bill
+}
+
+function attachSshKey(client: VastClient, id: string, publicKey: string) uses clock, network fails hostVendors.VendorFailure {
+  if (!regex.test(NUMERIC_ID, id)) {
+    fail refused("Vast.ai requires a numeric instance ID.")
+  }
+  if (!hostHttp.isOpenSshKey(publicKey)) {
+    fail refused("Vast.ai needs one OpenSSH public key.")
+  }
+  hostHttp.request(client.api, `/api/v0/instances/${id}/ssh/`, "POST", { ssh_key: publicKey.trim() }, false, done)
+}
+
+function keyRows(text: string): string[] | null fails json.BadJson | json.Mismatch {
+  const value = json.parse(text)
+  const rows: KeyRow[] = json.parse(json.stringify(listOf(value, ["ssh_keys", "keys", "data"])))
+  let live: string[] = []
+  for (const row of rows) {
+    const key = row.key ?? row.public_key ?? ""
+    if (key != "" && (row.deleted_at ?? "") == "") {
+      live.push(hostHttp.keyMaterial(key))
+    }
+  }
+  return live
+}
+
+function keyCreated(text: string): string | null fails json.BadJson | json.Mismatch {
+  const read: KeyCreated = json.parse(text)
+  return read.success ? read.key.public_key : null
+}
+
+function keyListed(client: VastClient, material: string): bool uses clock, network fails hostVendors.VendorFailure {
+  const rows = hostHttp.request(client.api, "/api/v0/ssh/", "GET", null, false, keyRows) catch (e: hostHttp.HostVendorHttpError) {
+    if (e.status == 404) {
+      return false
+    }
+    fail e
+  }
+  return rows.includes(material)
+}
+
+function keyAdded(client: VastClient, publicKey: string, material: string): bool uses clock, network fails hostVendors.VendorFailure {
+  if (keyListed(client, material)) {
+    return true
+  }
+  const made = catch hostHttp.request(client.api, "/api/v0/ssh/", "POST", { ssh_key: publicKey.trim() }, false, keyCreated)
+  if (made.ok && hostHttp.keyMaterial(made.value) == material) {
+    return true
+  }
+  const listed = catch keyListed(client, material)
+  if (listed.ok && listed.value) {
+    return true
+  }
+  const why = made.ok ? "Vast.ai answered with a different public key." : hostVendors.failureWords(() => {
+    fail made.failure
+  })
+  fail refused(hostHttp.redact(client.api, `Vast.ai did not confirm Mercury\u{2019}s SSH key on the account; no rent was sent. ${why} Check SSH keys at https://cloud.vast.ai/manage-keys/.`))
+}
+
+function registerKey(client: VastClient, publicKey: string) uses clock, network fails hostHttp.HostCreateError {
+  const material = hostHttp.keyMaterial(publicKey)
+  hostHttp.serial(client.api, () => keyAdded(client, publicKey, material)) catch (e: hostVendors.VendorFailure) {
+    fail hostHttp.HostCreateError { message: hostHttp.redact(client.api, `no instance was created \u{2014} the SSH key step failed: ${e.message}`), outcome: "refused" }
+  }
+}
+
+function rented(client: VastClient, offer: runpod.HostOffer, publicKey: string, name: string, volume: runpod.HostVolumeMount | null): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
+  const ask = placementOf(client.id, json.stringify(offer)) ?? fail refused("Choose an unchanged offer returned by this Vast.ai client before renting.")
+  if (!hostHttp.isOpenSshKey(publicKey)) {
+    fail refused("Vast.ai needs one OpenSSH public key.")
+  }
+  if (volume != null) {
+    const kept = volume.machineId
+    if (volume.kind != "vast") {
+      fail refused("A Runpod weights disk cannot be attached to a Vast.ai instance. Nothing was created.")
+    }
+    if (!regex.test(NUMERIC_ID, volume.id)) {
+      fail refused("Vast.ai requires a numeric volume ID. Nothing was created.")
+    }
+    if (kept != null && offer.machineId != kept) {
+      fail refused(`The kept volume lives on Vast.ai machine ${kept}; choose an offer on that machine. Nothing was created.`)
+    }
+  }
+  hostHttp.reconcile(client.api, pods(client), clock.now())
+  registerKey(client, publicKey)
+  let body: Map<string, json.Value> = { image: offer.recipe.image, disk: offer.recipe.diskGb, label: name, runtype: "ssh_direct", cancel_unavail: true, onstart: ONSTART, env: { HF_HOME: "/workspace/huggingface" } }
+  if (volume != null) {
+    body.set("volume_info", { create_new: false, volume_id: Number(volume.id), mount_path: VAST_VOLUME_MOUNT })
+  }
+  const made = hostHttp.request(client.api, `/api/v0/asks/${ask}/`, "PUT", body, true, contract) catch (e: hostHttp.HostCreateError) {
+    if (e.outcome == "ambiguous") {
+      hostHttp.remember(client.api, name, clock.now())
+    }
+    fail e
+  }
+  return launched(client, made, clock.now())
+}
+
+function askGone(e: hostHttp.HostCreateError): bool {
+  return e.outcome == "refused" && e.status == 410 && (e.code == "no_such_ask" || e.message.includes("no_such_ask"))
+}
+
+function offerGone(client: VastClient, offer: runpod.HostOffer, volume: runpod.HostVolumeMount | null): VastOfferGone uses clock, network {
+  const words = (replacement: runpod.HostOffer | null, detail: string): string => `Vast.ai refused it; nothing was rented. That machine is no longer available. ${replacement != null ? `Another machine is available at $${replacement.price.toFixed(2)}/hr; confirm before renting.` : detail != "" ? detail : "No other machine for this recipe is available."}`
+  const again = catch search(client, [offer.recipe])
+  if (!again.ok) {
+    return { message: words(null, "Replacement stock could not be read; refresh stock before trying again."), replacement: null }
+  }
+  const ask = placementOf(client.id, json.stringify(offer))
+  const kept = volume?.machineId
+  const replacement = again.value.offers.find(row => placementOf(client.id, json.stringify(row)) != ask && (kept == null || row.machineId == kept))
+  return { message: words(replacement, kept != null && replacement == null ? `No other offer on Vast.ai machine ${kept}, where the kept volume lives, is available right now.` : ""), replacement }
+}
+
+function create(client: VastClient, offer: runpod.HostOffer, publicKey: string, name: string, volume: runpod.HostVolumeMount | null): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
+  return rented(client, offer, publicKey, name, volume) catch (e: hostHttp.HostCreateError) {
+    if (askGone(e)) {
+      fail hostHttp.HostCreateError { message: offerGone(client, offer, volume).message, outcome: "refused", status: 410, code: "no_such_ask" }
+    }
+    fail e
+  }
+}
+
+function createVastRental(client: VastClient, offer: runpod.HostOffer, publicKey: string, name: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, volume: runpod.HostVolumeMount | null): VastRental | null uses files, shell, clock, network, screen fails hostVendors.VendorFailure {
+  try {
+    return { pod: rented(client, offer, publicKey, name, volume), offer }
+  } catch (e: hostHttp.HostCreateError) {
+    if (!askGone(e)) {
+      fail e
+    }
+    const gone = offerGone(client, offer, volume)
+    const next = gone.replacement
+    if (next == null) {
+      emit({ title: "Vast.ai stock", words: gone.message })
+      return null
+    }
+    const choice = ask({ step: "vast-replacement", title: "That machine is no longer available", found: `Nothing was rented. Another ${next.recipe.count}\u{d7} ${next.recipe.gpu} for ${next.recipe.label} is available at $${next.price.toFixed(2)}/hr (previously $${offer.price.toFixed(2)}/hr).`, willRun: `${VAST_STORAGE_NOTICE} Billing starts only if you confirm this new price.`, rows: [{ value: "rent", label: `Confirm $${next.price.toFixed(2)}/hr${itemGap.GAP}rent this machine` }, { value: "cancel", label: "Cancel" }] })
+    return choice != "rent" ? null : { pod: rented(client, next, publicKey, name, volume), offer: next }
+  }
+}
+
+function stop(client: VastClient, id: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
+  if (!regex.test(NUMERIC_ID, id)) {
+    fail refused("Vast.ai requires a numeric instance ID.")
+  }
+  hostHttp.request(client.api, `/api/v0/instances/${id}/`, "PUT", { state: "stopped" }, false, done)
+  return get(client, id)
+}
+
+function ended(client: VastClient, id: string) uses clock, network fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
+  if (!regex.test(NUMERIC_ID, id)) {
+    fail refused("Vast.ai requires a numeric instance ID.")
+  }
+  gone(client, `/api/v0/instances/${id}/`, null, null, () => pods(client).some(row => row.id == id), TERMINATION_UNVERIFIED)
+}
+
+function terminate(client: VastClient, id: string, readOnly: hostRetry.HostReadOnly | null) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
+  if (readOnly == null || !regex.test(NUMERIC_ID, id)) {
+    ended(client, id)
+    return
+  }
+  gone(client, `/api/v0/instances/${id}/`, null, readOnly, () => hostRetry.hostJobReadOnly(readOnly, "pod listing", () => pods(client)).some(row => row.id == id), TERMINATION_UNVERIFIED)
+}
+
+function logsAsked(text: string): string | null fails json.BadJson | json.Mismatch {
+  const read: LogsAsked = json.parse(text)
+  return read.success ? read.result_url : null
+}
+
+function logTail(client: VastClient, id: string, strict: bool): string uses clock, network fails hostVendors.VendorFailure {
+  if (!regex.test(NUMERIC_ID, id)) {
+    fail refused("invalid instance ID")
+  }
+  const until = clock.now() + 10000
+  const address = hostHttp.request(client.api, `/api/v0/instances/request_logs/${id}/`, "PUT", { tail: "12" }, false, logsAsked, 10000)
+  const url = webUrl.parse(address) ?? fail refused(`unexpected log URL${itemGap.GAP}invalid URL`)
+  if (url.username != "" || url.password != "" || url.hash != "" || url.protocol != "https:" || url.hostname != "s3.amazonaws.com" || url.port != "" || !(url.pathname.startsWith("/vast.ai/instance_logs/") || url.pathname.startsWith("/public.vast.ai/instance_logs/"))) {
+    const path = url.pathname.split("/").map(part => {
+      if (part == "" || part == "vast.ai" || part == "public.vast.ai" || part == "instance_logs") {
+        return part
+      }
+      return regex.test(LOG_FILE, part) ? `:file.${part.slice(part.lastIndexOf(".") + 1).toLowerCase()}` : ":segment"
+    }).join("/")
+    fail refused(`unexpected log URL${itemGap.GAP}${hostHttp.redact(client.api, `${url.protocol}//${url.hostname}${url.port != "" ? `:${url.port}` : ""}${path}`)}`)
+  }
+  while (true) {
+    const left = until - clock.now()
+    if (left <= 0) {
+      fail refused("Vast.ai log read timed out")
+    }
+    const answer = fetchDeadline.fetchWithProviderDeadline("Vast.ai", left, "GET", address, new Map(), "")
+    if (answer.status >= 200 && answer.status <= 299) {
+      return hostHttp.redact(client.api, answer.body.slice(0, 12000)).split("\n").filter(line => line != "").slice(-12).join("\n")
+    }
+    if (strict && answer.status != 0) {
+      fail hostHttp.HostVendorHttpError { message: `Vast.ai log read returned HTTP ${answer.status}`, status: answer.status, retryAfterSeconds: hostHttp.retryAfterSeconds(answer.headers.get("retry-after"), clock.now()) }
+    }
+    clock.sleep(Math.min(300, Math.max(0, until - clock.now())))
+  }
+  fail refused("Vast.ai log read timed out")
+}
+
+function logs(client: VastClient, id: string, strict: bool): string uses clock, network fails hostVendors.VendorFailure {
+  try {
+    return logTail(client, id, strict)
+  } catch (e: hostVendors.VendorFailure) {
+    if (strict) {
+      fail e
+    }
+    return "Vast.ai log tail unavailable; open the instance in its console."
+  }
+}

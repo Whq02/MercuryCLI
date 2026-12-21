@@ -1,0 +1,437 @@
+type Ended = { reason: string }
+
+function answer(target: route.Target, mut request: dialog.Request, mut session: chat.Session, allowed: bool, leadTurn?: end.Turn): int uses files, shell, screen, network, clock, random, secrets {
+  const seat = request.seat ?? ""
+  if (seat == "") {
+    runStop.registerRunStopGuard(processState.getSessionId())
+  }
+  runTurnObserver.observeTurnStart(request.history, request.querySource ?? null, seat)
+  if (seat == "") {
+    advisorRoads.advisorMainTurnOpened(request.history)
+  }
+  let ended: Ended = { reason: "completed" }
+  if (seat == "") {
+    toolExecution.beginUnansweredAsks()
+  }
+  skillTurn.begin(seat, request.history)
+  let turn = leadTurn ?? end.open(true)
+  let status = answered(target, request, session, allowed, ended, turn)
+  skillTurn.end(seat)
+  requestGauge.releaseHistory()
+  if (seat == "" && status == 0) {
+    forkedAgent.saveCompletedTurn(processState.getSessionId(), request.history)
+  }
+  const aborted = status == 130
+  if (aborted && seat == "" && crew.haltReason(seat) != null) {
+    status = 1
+  }
+  const unanswered = seat == "" && status == 0 && processState.getSessionKind() != "oculus" ? toolExecution.unansweredAsksOfTurn() : []
+  if (unanswered.length > 0 && !toolExecution.recoveredFromUnansweredAsk()) {
+    const blocker = unansweredAsk.unansweredAsksBlocker(unanswered)
+    budgetGuard.reach("blocked", blocker.message, blocker.detail)
+    ended.reason = "blocked"
+    status = 1
+  } else if (unanswered.length > 0) {
+    let names: string[] = []
+    for (const ask of unanswered) {
+      if (!names.includes(ask.tool)) {
+        names.push(ask.tool)
+      }
+    }
+    chat.noticed("warning", `${names.join(", ")} was not approved; the run continued with other tools.`)
+  }
+  runTurnObserver.observeTurnEnd(request.querySource ?? null, seat, ended.reason, aborted)
+  if (seat == "") {
+    advisorRoads.advisorMainTurnSettled(request.history, true)
+    if (turn.watched) {
+      const rows = end.finish(turn, status, false)
+      if (rows.length > 0) request.history.push({ role: "user", parts: rows, at: clock.now() })
+    }
+    nativeDriver.finishTurn()
+    desktopClaim.releaseDesktopClaim()
+  }
+  return status
+}
+
+function answered(given: route.Target, mut request: dialog.Request, mut session: chat.Session, allowed: bool, mut ended: Ended, mut turn: end.Turn): int uses files, shell, screen, network, clock, random, secrets {
+  let target = given
+  const turnId = turn.id
+  let state = turnState.fresh()
+  let rounds = 0
+  let turnCount = 1
+  let awaitingReply: json.Value[] = []
+  if (session.crew.name == crew.LEAD) {
+    budgetGuard.begin()
+  }
+  while (true) {
+    try {
+      wireProcess.settingsTaken()
+      target = skillTurn.apply(target, request)
+      crew.parked(session.crew, "")
+      boarded(request)
+      const rung = session.fold.pending
+      const pruning = rung != null && rung.rung == "prune"
+      const step = makeRequest.makeRequest(target, request, session)
+      if (step == "again") {
+        continue
+      }
+      if (step == "end") {
+        return 1
+      }
+      makeRequest.flush(request, session, request.history.length)
+      const prepared = requestForRound(request, session.rules, state.maxOutputTokensOverride, pruning)
+      const asking = prepared.asking
+      const oversized = imageValidation.validateImagesForAPI(asking.history, request.model)
+      if (oversized != null) {
+        request.history.push({ role: "assistant", parts: [dialog.text(apiErrorRows.getImageTooLargeErrorMessage(processState.getIsNonInteractiveSession()))], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true })
+        crew.spoken(session.crew, request.history)
+        turn.error = project.outcomeError("The turn failed: an image in the conversation could not be sent to the model (too large, or it could not be resized)", "image")
+        if (session.crew.name == crew.LEAD) runnerPorts.recordFailure(turn.error)
+        ended.reason = "image_error"
+        return 1
+      }
+      const gauge = boundGauge(target, request)
+      resultRoom.bindResultRoomRound(request.seat ?? "", null)
+      const roundID = `${turnId}:${rounds + 1}`
+      seenLines.settleRequest(request.seat ?? "", roundID, asking.history)
+      const closing = budgetGuard.maxTurnsExceeded(turnCount, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.configOf(request.seat ?? "")?.maxTurns)
+      if (closing) {
+        earlyStarts.closeRound(request.seat ?? "")
+      } else {
+        earlyStarts.openRound(request.seat ?? "", request.tools, allowed, target, request.model, request.history)
+      }
+      const permit = modelSeat.take(request, session)
+      if (permit == null) {
+        request.history.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(request.seat ?? "")), false))], at: clock.now() })
+        crew.spoken(session.crew, request.history)
+        return 130
+      }
+      if ((request.seat ?? "") == "") {
+        forkedAgent.recordSentRequest(processState.getSessionId(), asking)
+      }
+      thinkingRound.opening(request, session)
+      const ask = request.yieldAsk == true ? structuredResult.yieldAsk(request.history) : "over"
+      if (ask == "given up") {
+        structuredResult.settleFinalTurn(request.seat ?? "", { forced: false, why: structuredResult.FINAL_TURN_GIVEN_UP })
+      } else if (ask == "forced" && closing) {
+        structuredResult.settleFinalTurn(request.seat ?? "", { forced: false, why: structuredResult.FINAL_TURN_CLOSING })
+      }
+      const sent = closing ? { ...asking, toolChoiceNone: true } : ask == "forced" ? { ...asking, toolChoice: structuredResult.TOOL } : asking
+      const received = session.crew.name == crew.LEAD ? withRetry.ask(target, sent) : withRetry.receive(target, sent, false)
+      thinkingRound.settled(target, request, received)
+      modelSeat.giveBack(permit)
+      if (prepared.receipt != null && !requestImages.leftOutMarked(request.history)) {
+        request.history.push({ role: "user", parts: [prepared.receipt], at: clock.now() })
+        if (processState.getIsNonInteractiveSession() && runnerRows.sessionId() == "" && session.crew.name == crew.LEAD) {
+          chat.noticed("warning", prepared.notice)
+        }
+      }
+      const fault = received.fault
+      if (fault?.kind == "time_limit" && budgetGuard.reachedLimit()?.status == "time_limit") {
+        ended.reason = "time_limit"
+        return 1
+      }
+      if (fault != null) {
+        const recovery = received.parts.length == 0 ? makeRequest.overflowed(target, request, session, fault) : "go"
+        if (recovery == "again") {
+          state.stopHookActive = false
+          continue
+        }
+        if (recovery == "end") {
+          return 1
+        }
+        let partial: dialog.Part[] = []
+        for (const part of received.parts) {
+          if (part.kind == "text" && part.text != "") {
+            partial.push(part)
+          }
+        }
+        if (partial.length > 0) {
+          request.history.push({ role: "assistant", parts: partial, at: clock.now(), stop: received.stop })
+          if (session.crew.name == crew.LEAD) {
+            runnerRows.continuing(partial, clock.now())
+          }
+        }
+        if (crew.halted(request.seat ?? "")) {
+          request.history.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(request.seat ?? "")), false))], at: clock.now() })
+          crew.spoken(session.crew, request.history)
+          return 130
+        }
+        const stopped = partial.length > 0 && apiErrorRows.isContinuableStreamFaultText(fault.message) ? streamFaultStopped(request, session, state, partial, fault.message) : null
+        if (stopped == "") {
+          continue
+        }
+        if (session.crew.name != crew.LEAD) {
+          crewmateLifecycle.remember(session.crew.name, crewmatePause.pauseOf(fault, request.model, clock.now()))
+        }
+        const errorClass = turnSettle.assistantError(target, fault)
+        turn.error = turnSettle.modelFailure(target, fault, errorClass)
+        turnSettle.reportFailure(session.crew, fault.message, turn.error)
+        request.history.push({ role: "assistant", parts: [dialog.text(fault.error != null || apiErrorPrefix.startsWithApiErrorPrefix(fault.message) ? fault.message : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${fault.message}`)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true, error: errorClass, mediaRefusal: fault.mediaRefusal, imageSidePx: fault.imageSidePx ?? requestImages.statedManyImageLimit(fault.said ?? fault.message) })
+        if (stopped != null) {
+          noToolReply.noted(request, session, "warning", stopped)
+        }
+        crew.spoken(session.crew, request.history)
+        ended.reason = "model_error"
+        return 1
+      }
+      const refused = modelReply.refusalsOf(received)
+      if (refused.length > 0 && !crew.halted(request.seat ?? "") && modelReply.cutToolCallRecovered(target, request, session, state, received, refused)) {
+        continue
+      }
+      const incoming = refused.length == 0 ? received.parts : modelReply.withRefusalNotes(received.parts, refused, target.family)
+      const reply = { ...received, parts: apiView.normalizeContentFromAPI(incoming, request.seat ?? "") }
+      const summaries = session.crew.name == crew.LEAD ? thinkingDisplay.takeThinkingSummaryNotice() : null
+      if (summaries != null) {
+        chat.warned(summaries, request.history.length)
+      }
+      const noted: dialog.Part[] = (received.notes ?? []).map(note => ({ kind: "text", id: "", text: note, roadNote: true }))
+      const said = noted.length == 0 ? reply.parts : [...noted, ...reply.parts]
+      const inReplyTo: json.Value = awaitingReply.length > 0 && attachmentDrain.isReplyText(said) ? { kind: "list", list: awaitingReply } : null
+      awaitingReply = []
+      const prefixRow = boundPrefixRow(request)
+      const replay = target.wire == "responses" ? (noted.length == 0 ? incoming : [...noted, ...incoming]) : said
+      const chant = reply.parts.some(part => part.kind == "call") ? null : chantGuard.streamChantOf(request.seat ?? "") ?? chantGuard.detectChant(noToolReply.replyTextOf(reply.parts))
+      request.history.push({ role: "assistant", parts: chant == null ? replay : chantGuard.trimChantedReplyParts(replay, chant), at: clock.now(), usage: reply.usage, id: reply.id ?? runnerRows.messageId(), model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply), inReplyTo, thinkingPrefix: reply.thinkingPrefix, sentOn: reply.sentOn, recoveryLine: reply.recoveryLine, recoveryDetail: reply.recoveryDetail })
+      if (prefixRow != null) {
+        request.history.push({ role: "user", parts: [prefixRow], at: clock.now() })
+      }
+      servedNotice.noted(target, request, session, received)
+      makeRequest.flush(request, session, request.history.length)
+      if (turn.watched) end.replied(turn, said, reply.stop, reply.usage)
+      runnerRows.replied(crew.parentCall(request.seat ?? ""), reply.id ?? "", reply.served ?? request.model, said, reply.usage, reply.stop, clock.now())
+      crew.replied(session.crew, reply, request.model)
+      crew.spoken(session.crew, request.history, reply.parts)
+      const halted = crew.halted(request.seat ?? "")
+      const over = halted ? null : budgetGuard.closing(session.crew.name == crew.LEAD, crew.configOf(request.seat ?? "")?.maxTurns, turnCount, clock.now(), processState.getTotalCostUSD())
+      if (over != null) {
+        earlyStarts.closeRound(request.seat ?? "")
+        let cutOff: dialog.Part[] = []
+        for (const part of reply.parts) {
+          if (part.kind == "call") {
+            session.model += 1
+            const cut = dialog.result(part.id, turnCut.turnCutResultText({ kind: "cut", detail: over.cut }, ""), true)
+            runnerRows.cutOff(crew.parentCall(request.seat ?? ""), cut, clock.now())
+            cutOff.push(cut)
+          }
+        }
+        if (cutOff.length > 0) {
+          request.history.push({ role: "user", parts: cutOff, at: clock.now() })
+          crew.spoken(session.crew, request.history)
+        }
+        ended.reason = over.status == "turn_limit" ? "max_turns" : over.status
+        if (session.crew.name != crew.LEAD) {
+          return 0
+        }
+        budgetGuard.reach(over.status, over.sentence)
+        return 1
+      }
+      const seat = request.seat ?? ""
+      rounds += 1
+      let results = runToolCalls.runToolCalls(reply, request, session, allowed, target, halted, turnId, roundID)
+      if (turn.watched) end.returned(turn, results)
+      if (seat == "") idleRefresh.cancel(true)
+      results = results.concat(toolExecution.takenMessages(request.seat ?? ""))
+      const guarded = loopGuard.closeRound(seat, roundID, seat != "" || noToolReply.runLeftAlone(""), loopGuard.isLoopGuardStopEnabled())
+      if (results.length == 0) {
+        if (halted) {
+          request.history.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(request.seat ?? "")), false))], at: clock.now() })
+          crew.spoken(session.crew, request.history)
+          return 130
+        }
+        const settled = noToolReply.noToolReply(request, session, state, reply, turnId, refused)
+        if (settled.kind == "end") {
+          if (settled.status == 0 && reply.stop == "max_tokens" && session.crew.name == crew.LEAD) {
+            turn.error = project.outcomeError(apiErrorRows.outputCeilingErrorLine(request.maxOutput > 0 ? request.maxOutput : wireParams.getMaxOutputTokensForModel(request.model)), "output_limit")
+            runnerPorts.recordFailure(turn.error)
+            return 1
+          }
+          return settled.status
+        }
+        continue
+      }
+      const board = boardSeam.boundaryParts(seat, boardSeam.seenIds([...request.history, { role: "user", parts: results }]))
+      if (seat != "" && board.length == 0 && structuredResult.settles(request.history, reply.parts, results, crew.contractOf(seat))) {
+        request.history.push({ role: "user", parts: results, at: clock.now() })
+        crew.spoken(session.crew, request.history)
+        return 0
+      }
+      const rewound = checkpointRewind.buildRewindRecordIfSettled(request.history, reply.parts, results, null)
+      if (rewound != null) {
+        results.push(rewound)
+      }
+      for (const notice of shellTask.taken(request.seat ?? "")) {
+        results.push(dialog.text(notice))
+      }
+      results = results.concat(toolHooks.taken(request.seat ?? ""))
+      const cut = halted || crew.halted(request.seat ?? "")
+      const posts = attachmentDrain.noticeParts(board, clock.now())
+      if (cut) {
+        results = results.concat(posts)
+      } else {
+        results = results.concat(attachmentDrain.atToolBoundary(seat, reply.parts.some(part => part.kind == "call" && part.name == "Sleep"), awaitingReply))
+      }
+      if (seat == "") {
+        request.tools = refreshedTools(request)
+      }
+      if (!cut) {
+        results = results.concat(turnAttachments.getAttachmentParts({ ...request, history: [...request.history, { role: "user", parts: results }] }, request.seat ?? "", null, posts))
+      }
+      if (guarded.endTurn) {
+        let fields: Map<string, json.Value> = new Map()
+        fields.set("toolUseID", guarded.stopToolUseID)
+        let cycle: json.Value[] = []
+        let tools: string[] = []
+        const detected = guarded.cycle
+        if (detected != null) {
+          for (const tool of detected.tools) {
+            cycle.push(tool)
+            tools.push(tool)
+          }
+        }
+        if (session.crew.name == crew.LEAD) {
+          budgetGuard.reach("loop_stopped", guarded.stopText, tools)
+        }
+        fields.set("cycle", { kind: "list", list: cycle })
+        fields.set("message", guarded.stopText)
+        results.push({ kind: "text", id: "", text: text.wrapInSystemReminder(guarded.stopText), modelText: text.wrapInSystemReminder(guarded.modelStopText ?? guarded.stopText), meta: true, attachment: "loop_stopped", fields: { kind: "map", map: fields } })
+      } else if (guarded.reminder != "") {
+        let fields: Map<string, json.Value> = new Map()
+        fields.set("content", guarded.reminder)
+        results.push({ kind: "text", id: "", text: attachmentText.reminder(guarded.reminder), modelText: attachmentText.reminder(guarded.modelReminder ?? guarded.reminder), meta: true, attachment: "critical_system_reminder", fields: { kind: "map", map: fields } })
+      }
+      if (guarded.row != "" && session.crew.name == crew.LEAD) {
+        chat.noticed(guarded.rowLevel, guarded.row)
+      }
+      if (!cut && !guarded.endTurn && budgetGuard.maxTurnsExceeded(turnCount + 1, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.configOf(seat)?.maxTurns)) {
+        results.push({ kind: "text", id: "", text: budgetGuard.MAX_TURNS_CLOSING_TEXT, meta: true })
+      }
+      request.history.push({ role: "user", parts: results, at: clock.now() })
+      makeRequest.flush(request, session, request.history.length)
+      crew.spoken(session.crew, request.history)
+      if (seat == "") {
+        advisorRoads.advisorMainRound(request.history)
+      }
+      if (guarded.endTurn) {
+        return 0
+      }
+      const unmet = session.crew.name == crew.LEAD ? structuredOutputCall.unmetAfter(reply.parts) : 0
+      if (unmet > 0) {
+        budgetGuard.reach("schema_unmet", "Valid structured output was not produced within the retry limit", [`Structured output failed after ${unmet} attempts`])
+        return 1
+      }
+      if (cut) {
+        const cutBy = turnCut.turnCutOf(crew.haltReason(seat))
+        request.history.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(cutBy, !halted))], at: clock.now() })
+        if (seat == "" && !halted && turnCut.holderLeftOf(cutBy) == null) {
+          runnerRows.noticed("warning", turnCut.interruptedToolsLine(reply.parts.filter(part => part.kind == "call").map(part => dialog.nameOf(part))), "", clock.now())
+        }
+        return 130
+      }
+      const late = session.crew.name == crew.LEAD ? budgetGuard.overdue(clock.now()) : null
+      if (late != null) {
+        ended.reason = late.status
+        budgetGuard.reach(late.status, late.sentence)
+        return 1
+      }
+      state = turnState.afterTools(state)
+      turnCount += 1
+      makeRequest.afterTools(session)
+    } catch (e: Interrupted) {
+      modelSeat.dropped(request)
+      chat.note(`${e.door}.${e.call} was interrupted. Its outcome is unknown; the request was not repeated.`)
+      return 1
+    }
+  }
+}
+
+type RoundRequest = { asking: dialog.Request, receipt: dialog.Part | null, notice: string }
+
+function requestForRound(request: dialog.Request, rules: string, override: int | null, pruning: bool): RoundRequest uses files, shell, clock, screen, random, secrets {
+  let asking = request
+  asking.history = requestContextPlan.plannedHistory(request.seat ?? "", request.history, request.tools.map(t => t.name), request.model, pruning)
+  asking = operatorRules.tailed(asking, rules)
+  asking.tools = toolSchemaDelta.asFirstSent(request)
+  asking.toolRosterKey = toolSchemaDelta.conversationKey(request)
+  if (override != null) asking.maxOutput = override
+  asking = turnAttachments.withFirstTurnContext(asking)
+  asking.history = imageStore.readStoredImageRefsForRequest(asking.history)
+  const images = requestImages.fitImagesToRequestCap(asking.history, request.model, `${processState.getSessionId()}:${request.seat ?? ""}`, requestImages.statedIn(request.history))
+  asking.history = images.history
+  if (images.leftOut == 0) return { asking, receipt: null, notice: "" }
+  return { asking, receipt: requestImages.leftOutReceipt(images), notice: requestImages.imagesLeftOutNoticeLine(images.leftOut, images.images, images.sidePx) }
+}
+
+function refreshedTools(request: dialog.Request): dialog.Tool[] uses files, shell, clock, secrets, screen, network, random {
+  if (mcpClient.updateToolLists(true)) return tools.catalogue(request.model, "")
+  const offered = request.tools.filter(t => t.name.startsWith("mcp__")).map(t => t.name)
+  const current = MCPTool.tools().map(t => t.name)
+  if (offered.length == current.length && current.every(name => offered.includes(name))) {
+    return request.tools
+  }
+  return tools.catalogue(request.model, "")
+}
+
+function streamFaultStopped(mut request: dialog.Request, session: chat.Session, mut state: turnState.TurnState, partial: dialog.Part[], faultText: string): string uses files, shell, screen, clock {
+  const said = noToolReply.replyTextOf(partial)
+  const now = clock.now()
+  const startedAt = state.streamFaultStartedAtMs ?? now
+  state.streamFaultStartedAtMs = startedAt
+  const noProgressStreak = state.streamFaultRecoveryCount == 0 ? 0 : said.trim().length > 0 ? 0 : state.streamFaultNoProgressCount + 1
+  const decision = judgements.decideStreamFaultRecovery(true, state.streamFaultRecoveryCount, noProgressStreak, max(0, now - startedAt), recoveryBudget.recoveryBudgetMs())
+  if (decision.kind == "continue") {
+    const cut = request.history.length - 1
+    request.history[cut] = { ...request.history[cut], stop: "stream_cut", recoveryLine: `Continued after ${decision.attempt} stream cut${decision.attempt == 1 ? "" : "s"}${itemGap.GAP}context sent again`, recoveryDetail: apiErrorRows.streamFaultNoticeLine(faultText, `asked the model to continue from where it stopped (continuation ${decision.attempt})`) }
+    let parts: dialog.Part[] = []
+    for (const words of apiErrorRows.streamFaultRecoveryContent(said)) {
+      parts.push(noToolReply.recovery(words))
+    }
+    noToolReply.pushed(request, session, parts)
+    state.streamFaultRecoveryCount += 1
+    state.streamFaultNoProgressCount = noProgressStreak
+    state.stopHookActive = false
+    return ""
+  }
+  const count = state.streamFaultRecoveryCount
+  const why = decision.why == "budget" ? " (patience budget spent)" : decision.why == "limit" ? " (the most for one reply)" : ""
+  return apiErrorRows.streamFaultNoticeLine(faultText, `stopped after ${count} continuation${count == 1 ? "" : "s"}${why}; the reply so far stands`)
+}
+
+function boundPrefixRow(request: dialog.Request): dialog.Part | null uses files, shell, random {
+  const seat = request.seat ?? ""
+  const cwd = filesCwd.getCwd(seat)
+  const options: boundPrefixRecord.RecordOptions = seat == "" ? { rosterOnly: false } : { rosterOnly: true, context: { userContext: boundPrefixRecord.contextMap(requestContext.knownUser(cwd) ?? []), systemContext: boundPrefixRecord.contextMap(requestContext.knownSystem(cwd) ?? []) } }
+  const row = boundPrefixRecord.boundPrefixRecordToEmit(resolveOwner.processOwnerForLane(seat), request.history, request.model, options)
+  return row == null ? null : { kind: "text", id: "", text: "", meta: true, attachment: row.type, fields: row.fields }
+}
+
+function boundGauge(target: route.Target, request: dialog.Request): requestGauge.RequestGaugeView uses files, shell, clock, random, screen {
+  const key = contextCalibration.calibrationKeyFor(contextCalibration.calibrationRoute(target.family), request.model)
+  const seat = request.seat ?? ""
+  const epoch = contextEpochs.getContextEpoch(resolveOwner.processOwnerForLane(seat == "" ? null : seat)).epoch
+  let fixed: string[] = [...request.systemPrompt]
+  for (const tool of toolEconomy.toolsOnTheWire(toolEconomy.planToolPayloadUnseeded(request, request.model))) {
+    fixed.push(`${tool.name}\n${tool.description}\n${tool.schema}`)
+  }
+  return requestGauge.bindRequestGauge(seat, request.history, key, epoch, requestGauge.requestGaugeFixed(fixed.join("\n")), false)
+}
+
+function boarded(mut request: dialog.Request) uses files, shell, network, clock {
+  const last = request.history.length - 1
+  if (last < 0 || request.history[last].role != "user") {
+    return
+  }
+  const parts = request.history[last].parts
+  const packets = boardSeam.boundaryParts(request.seat ?? "", boardSeam.seenIds(request.history))
+  if (packets.length == 0) {
+    return
+  }
+  let at = 0
+  for (const part of parts) {
+    if (part.kind != "text" || part.meta != true || part.text.startsWith("<task-notification>")) {
+      break
+    }
+    at += 1
+  }
+  request.history[last].parts = parts.slice(0, at).concat(attachmentDrain.noticeParts(packets, clock.now()), parts.slice(at))
+}

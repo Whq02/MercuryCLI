@@ -1,0 +1,62 @@
+type Pair = { today: string, text: string }
+
+type Slots = [string, string][]
+
+const SLOT = regex.compile("\\{[A-Za-z_][A-Za-z_0-9]*\\}", "")
+
+function fill(template: string, values: Slots): string {
+  let out = ""
+  let at = 0
+  for (const match of regex.all(SLOT, template)) {
+    const name = template.slice(match.start + 1, match.end - 1)
+    for (const [key, value] of values) {
+      if (key == name) {
+        out += template.slice(at, match.start) + value
+        at = match.end
+        if (value.endsWith(".") && template.slice(at, at + 1) == "." && template.slice(at + 1, at + 2) != ".") {
+          at += 1
+        }
+        break
+      }
+    }
+  }
+  return out + template.slice(at)
+}
+
+function format(pair: Pair, values: Slots): Pair {
+  return { today: fill(pair.today, values), text: fill(pair.text, values) }
+}
+
+function select(pair: Pair, model?: bool): string {
+  return model == true ? pair.text : pair.today
+}
+
+function render(pair: Pair, values: Slots, model?: bool): string {
+  return fill(select(pair, model), values)
+}
+
+function changed(original: string, model: string): string | null {
+  return model == original ? null : model
+}
+
+function data(value: string): Pair {
+  return { today: value, text: value }
+}
+
+function join(rows: Pair[], separator: string): Pair {
+  return { today: rows.map(row => row.today).join(separator), text: rows.map(row => row.text).join(separator) }
+}
+
+function append(left: Pair, right: Pair): Pair {
+  return { today: left.today + right.today, text: left.text + right.text }
+}
+
+type Words = string | Pair
+
+function pair(value: Words): Pair {
+  return typeof value == "string" ? data(value) : value
+}
+
+function compose(values: Words[], separator: string = ""): Pair {
+  return join(values.map(pair), separator)
+}

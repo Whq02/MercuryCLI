@@ -1,0 +1,813 @@
+const ALL = "*"
+const FAULT = "rt_job.Fault"
+const THROWN = "rt_job.Error"
+const LISTED = 12
+const RIPPLED = 200
+
+function settle(mut t: schema.Tree, mut b: schema.Table, fn: int) {
+  const sound = b.error == ""
+  if (sound) {
+    scan(t, b, fn, permits(own(t, fn), entry.isMain(t, fn) ? [] : failures(t, fn)), 0, b.needed.length, false)
+  }
+  if (sound && t.whole) {
+    b.spans.push(fn)
+    b.spans.push(b.kept.length)
+    for (const id of b.needed) {
+      b.kept.push(id)
+    }
+    b.spans.push(b.kept.length)
+  }
+  b.needed = []
+}
+
+function close(mut t: schema.Tree, mut b: schema.Table) {
+  if (b.inferred.size == 0) {
+    return
+  }
+  const error = b.error
+  const lacks = b.lacks
+  let head: Map<int, int> = new Map()
+  let link: int[] = []
+  let from: int[] = []
+  for (let k = 0; k < b.spans.length; k += 3) {
+    let i = b.spans[k + 1]
+    const limit = b.spans[k + 2]
+    while (i < limit) {
+      const id = b.kept[i]
+      const kind = t.nodes[id].tag
+      i += 1
+      if (kind == tag.TRY_STMT || kind == tag.ARROW || kind == tag.UNARY && t.nodes[id].text == "catch") {
+        i += 1
+      } else if (kind == tag.CALL || kind == tag.FOR_OF || kind == tag.UNARY) {
+        depend(head, link, from, source(t, id), k)
+        for (const passed of forwarded(b, id)) {
+          depend(head, link, from, t.nodes[passed].tok, k)
+        }
+      }
+    }
+  }
+  b.closing = true
+  b.error = ALL
+  b.needed = b.kept
+  let fresh = b.inferred.keys()
+  while (fresh.length > 0) {
+    const held = b.inferred
+    let due: Map<int, bool> = new Map()
+    for (const site of fresh) {
+      const first = head.get(site)
+      let edge = first == null ? -1 : first
+      while (edge >= 0) {
+        due.set(from[edge], true)
+        edge = link[edge]
+      }
+    }
+    for (const k of due.keys()) {
+      const fn = b.spans[k]
+      scan(t, b, fn, permits(own(t, fn), entry.isMain(t, fn) ? [] : failures(t, fn)), b.spans[k + 1], b.spans[k + 2], false)
+    }
+    fresh = []
+    for (const site of b.inferred.keys()) {
+      if (held.get(site) != b.inferred.get(site)) {
+        fresh.push(site)
+      }
+    }
+  }
+  b.needed = []
+  b.closing = false
+  b.error = error
+  b.lacks = lacks
+}
+
+function forwarded(b: schema.Table, id: int): int[] {
+  const found = b.forwards.get(id)
+  return found == null ? [] : found
+}
+
+function depend(mut head: Map<int, int>, mut link: int[], mut from: int[], site: int, k: int) {
+  if (site < 0) {
+    return
+  }
+  const last = head.get(site)
+  if (last == null || from[last] != k) {
+    link.push(last == null ? -1 : last)
+    from.push(k)
+    head.set(site, from.length - 1)
+  }
+}
+
+function source(t: schema.Tree, id: int): int {
+  if (t.nodes[id].tag == tag.UNARY) {
+    const job = t.nodes[id].text == "await" ? spawned(t, t.nodes[id].kids[0]) : -1
+    return job < 0 ? -1 : t.nodes[job].tok
+  }
+  const decl = t.nodes[id].ref
+  if (decl >= 0) {
+    return t.nodes[decl].tok
+  }
+  if (t.nodes[id].tag == tag.CALL && t.nodes[id].target == closures.ARROW) {
+    const callee = t.nodes[id].kids[0]
+    const param = t.nodes[callee].tag == tag.NAME ? t.nodes[callee].ref : -1
+    if (param >= 0) {
+      return t.nodes[param].tok
+    }
+  }
+  return -1
+}
+
+function spawned(t: schema.Tree, id: int): int {
+  let value = id
+  if (t.nodes[value].tag == tag.NAME) {
+    const decl = t.nodes[value].ref
+    if (decl < 0 || t.nodes[decl].tag != tag.CONST_DECL && t.nodes[decl].tag != tag.LET_DECL) {
+      return -1
+    }
+    value = t.nodes[decl].kids[1]
+  }
+  if (value < 0 || t.nodes[value].tag != tag.UNARY || t.nodes[value].text != "spawn") {
+    return -1
+  }
+  return t.nodes[t.nodes[value].kids[0]].ref
+}
+
+function rescue(mut t: schema.Tree, mut b: schema.Table, id: int, start: int, limit: int) {
+  let last = -1
+  let named: Map<string, bool> = new Map()
+  for (const handler of ast.tail(t, id, 1)) {
+    if (t.nodes[handler].kids.length == 1) {
+      last = handler
+    }
+    for (const key of syntax.members(t.types[t.nodes[handler].ty])) {
+      named.set(key, true)
+    }
+  }
+  if (last < 0) {
+    return
+  }
+  let more = ""
+  for (const key of gathered(t, b, start, limit).keys()) {
+    if (key.indexOf(".") > 0 && !named.has(key)) {
+      more = more == "" ? key : `${more} or ${key}`
+    }
+  }
+  if (more != "") {
+    b.rescued.set(last, more)
+  }
+}
+
+function outcome(mut t: schema.Tree, mut b: schema.Table, id: int, start: int, limit: int) {
+  let all = ""
+  for (const key of gathered(t, b, start, limit).keys()) {
+    if (key.indexOf(".") > 0) {
+      all = all == "" ? key : `${all} or ${key}`
+    }
+  }
+  if (all != "") {
+    b.rescued.set(id, all)
+  }
+}
+
+function caught(t: schema.Tree, value: int): int {
+  if (value < 0) {
+    return -1
+  }
+  if (t.nodes[value].tag == tag.NAME) {
+    return t.nodes[value].ref
+  }
+  if (t.nodes[value].tag != tag.MEMBER || t.nodes[value].text != "failure" || t.nodes[t.nodes[value].kids[0]].tag != tag.NAME) {
+    return -1
+  }
+  const decl = t.nodes[t.nodes[value].kids[0]].ref
+  if (decl < 0 || t.nodes[decl].tag != tag.CONST_DECL && t.nodes[decl].tag != tag.LET_DECL) {
+    return -1
+  }
+  return t.nodes[decl].kids[1]
+}
+
+function failing(t: schema.Tree, b: schema.Table, id: int): string[] {
+  let raised = syntax.members(t.types[t.nodes[id].ty])
+  const decl = caught(t, b.closing && t.nodes[id].kids.length > 1 ? t.nodes[id].kids[1] : -1)
+  const more = decl >= 0 ? b.rescued.get(decl) : null
+  if (more != null) {
+    for (const key of syntax.members(more)) {
+      if (raised.indexOf(key) < 0) {
+        raised.push(key)
+      }
+    }
+  }
+  return raised
+}
+
+function thrown(t: schema.Tree, b: schema.Table, fn: int): string[] {
+  return learned(b, failures(t, fn), t.nodes[fn].tok)
+}
+
+function learned(b: schema.Table, known: string[], site: int): string[] {
+  const more = b.closing ? b.inferred.get(site) : null
+  if (more == null) {
+    return known
+  }
+  let found = known
+  for (const key of syntax.members(more)) {
+    if (found.indexOf(key) < 0) {
+      found.push(key)
+    }
+  }
+  return found
+}
+
+function excuse(t: schema.Tree, mut b: schema.Table, start: int) {
+  let kept = b.needed.slice(0, start)
+  let i = start
+  while (i < b.needed.length) {
+    const id = b.needed[i]
+    const kind = t.nodes[id].tag
+    const size = kind == tag.TRY_STMT || kind == tag.ARROW || kind == tag.UNARY && t.nodes[id].text == "catch" ? 2 + b.needed[i + 1] : 1
+    if (kind != tag.CALL) {
+      for (let k = i; k < i + size; k += 1) {
+        kept.push(b.needed[k])
+      }
+    }
+    i += size
+  }
+  b.needed = kept
+}
+
+function refuse(mut t: schema.Tree, mut b: schema.Table, id: int, fix: string) {
+  if (b.error != "") {
+    return
+  }
+  const text = diag.at(t, t.nodes[id].tok, fix)
+  if (b.effectError == "") {
+    b.effectError = text
+    b.effectLacks = b.lacks
+  } else if (b.effectError.split("\n").length < LISTED && `\n${b.effectError}\n`.indexOf(`\n${text}\n`) < 0) {
+    b.effectError = `${b.effectError}\n${text}`
+  }
+}
+
+function owe(mut b: schema.Table, fn: int, id: int, doors: string[]) {
+  const held = b.owed.get(fn)
+  let all: string[] = []
+  if (held != null) {
+    all = held.split(", ")
+  }
+  for (const door of doors) {
+    if (all.indexOf(door) < 0) {
+      all.push(door)
+    }
+  }
+  b.owed.set(fn, all.join(", "))
+  if (held == null) {
+    b.owedAt.set(fn, id)
+  }
+}
+
+function due(t: schema.Tree, b: schema.Table, fn: int): string[] {
+  let doors = uses(t, fn)
+  const held = b.owed.get(fn)
+  if (held != null) {
+    for (const door of held.split(", ")) {
+      if (doors.indexOf(door) < 0) {
+        doors.push(door)
+      }
+    }
+  }
+  return doors
+}
+
+function ripple(mut t: schema.Tree, mut b: schema.Table) {
+  let head: Map<int, int> = new Map()
+  let link: int[] = []
+  let from: int[] = []
+  for (let k = 0; k < b.spans.length; k += 3) {
+    let i = b.spans[k + 1]
+    const limit = b.spans[k + 2]
+    while (i < limit) {
+      const id = b.kept[i]
+      const kind = t.nodes[id].tag
+      i += 1
+      if (kind == tag.TRY_STMT || kind == tag.ARROW || kind == tag.UNARY && t.nodes[id].text == "catch") {
+        i += 1
+      } else if (kind == tag.CALL || kind == tag.FOR_OF) {
+        depend(head, link, from, source(t, id), k)
+      }
+    }
+  }
+  const error = b.error
+  b.error = ALL
+  b.needed = b.kept
+  let fresh = b.owed.keys()
+  while (fresh.length > 0) {
+    const held = b.owed
+    let turn: Map<int, bool> = new Map()
+    for (const fn of fresh) {
+      const first = head.get(t.nodes[fn].tok)
+      let edge = first == null ? -1 : first
+      while (edge >= 0) {
+        turn.set(from[edge], true)
+        edge = link[edge]
+      }
+    }
+    for (const k of turn.keys()) {
+      const fn = b.spans[k]
+      scan(t, b, fn, permits(own(t, fn), entry.isMain(t, fn) ? [] : failures(t, fn)), b.spans[k + 1], b.spans[k + 2], false)
+    }
+    fresh = []
+    for (const fn of b.owed.keys()) {
+      if (held.get(fn) != b.owed.get(fn)) {
+        fresh.push(fn)
+      }
+    }
+  }
+  b.needed = []
+  b.error = error
+}
+
+function publish(mut t: schema.Tree, mut b: schema.Table) {
+  if (b.owed.size > 0) {
+    ripple(t, b)
+    let found: string[] = []
+    if (b.effectError != "") {
+      found = b.effectError.split("\n")
+    }
+    const fns = b.owed.keys()
+    for (let i = 0; i < fns.length && i < RIPPLED; i += 1) {
+      const site = b.owedAt.get(fns[i])
+      const doors = b.owed.get(fns[i])
+      if (site != null && doors != null) {
+        found.push(diag.at(t, t.nodes[site].tok, remedy(t, fns[i], "uses", doors)))
+      }
+    }
+    if (fns.length > RIPPLED) {
+      found.push(`and ${fns.length - RIPPLED} more functions that call these`)
+    }
+    if (b.effectError == "") {
+      b.effectLacks = b.lacks
+    }
+    b.effectError = found.join("\n")
+  }
+  if (b.effectError != "") {
+    b.error = b.error == "" ? b.effectError : `${b.error}\n${b.effectError}`
+    b.lacks = b.lacks == "" ? b.effectLacks : b.lacks
+  } else if (b.error == "" && b.deferred >= 0 && b.inferred.size == 0) {
+    let found: string[] = []
+    for (const id of b.empties) {
+      b.error = ""
+      diag.reject(t, b, id, outcomes.EMPTY)
+      if (found.length < 12 && found.indexOf(b.error) < 0) {
+        found.push(b.error)
+      }
+    }
+    b.error = found.join("\n")
+  }
+}
+
+function quiet(t: schema.Tree, s: schema.Scope, fn: int): bool {
+  const kids = t.nodes[fn].kids
+  return t.nodes[fn].tag == tag.FN && kids.length == 4 && t.nodes[kids[2]].kids.length == 0 && (s.module.startsWith("rt_") || !t.nodes[fn].target.startsWith("rt_"))
+}
+
+function begin(mut b: schema.Table, id: int): int {
+  b.needed.push(id)
+  b.needed.push(0)
+  return b.needed.length
+}
+
+function end(mut b: schema.Table, start: int): int {
+  b.needed[start - 1] = b.needed.length - start
+  return b.needed.length
+}
+
+function prepend(mut b: schema.Table, start: int, id: int) {
+  b.needed.push(id)
+  order(b, start, b.needed.length - 1)
+}
+
+function follow(t: schema.Tree, mut b: schema.Table, from: int, to: int) {
+  for (let i = 0; i < b.needed.length; i += 1) {
+    const id = b.needed[i]
+    if (id == from) {
+      b.needed[i] = to
+    }
+    const kind = t.nodes[id].tag
+    if (kind == tag.TRY_STMT || kind == tag.ARROW || kind == tag.UNARY && t.nodes[id].text == "catch") {
+      i += 1
+    }
+  }
+}
+
+function order(mut b: schema.Table, start: int, split: int) {
+  if (start < split && split < b.needed.length) {
+    const items = b.needed.slice(start, b.needed.length)
+    for (let i = 0; i < items.length; i += 1) {
+      b.needed[start + i] = items[(split - start + i) % items.length]
+    }
+  }
+}
+
+function permits(doors: string[], failures: string[]): Map<string, bool> {
+  let allowed: Map<string, bool> = new Map()
+  for (const door of doors) {
+    allowed.set(door, true)
+  }
+  if (doors.length > 0) {
+    allowed.set("rt_job.Interrupted", true)
+  }
+  for (const failure of failures) {
+    allowed.set(failure, true)
+  }
+  return allowed
+}
+
+function scan(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, start: int, limit: int, caught: bool) {
+  for (let i = start; i < limit; i += 1) {
+    const id = b.needed[i]
+    const kind = t.nodes[id].tag
+    if (kind == tag.TRY_STMT || kind == tag.ARROW || kind == tag.UNARY && t.nodes[id].text == "catch") {
+      const body = i + 2
+      i += 1 + b.needed[i + 1]
+      if (kind == tag.TRY_STMT) {
+        let inner = allowed
+        for (const handler of ast.tail(t, id, 1)) {
+          for (const key of syntax.members(t.types[t.nodes[handler].ty])) {
+            inner.set(key, true)
+          }
+          if (b.closing && t.nodes[handler].kids.length == 1) {
+            inner.set(ALL, true)
+          }
+        }
+        if (b.closing) {
+          rescue(t, b, id, body, i + 1)
+        }
+        scan(t, b, fn, inner, body, i + 1, caught)
+      } else if (kind == tag.UNARY) {
+        if (b.closing) {
+          outcome(t, b, id, body, i + 1)
+        }
+        scan(t, b, fn, allowed, body, i + 1, true)
+      } else if (fn >= 0) {
+        const sig = t.sigs[t.outer[t.nodes[id].ty]]
+        scan(t, b, id, permits(sig.doors, typekey.texts(t, sig.failures)), body, i + 1, false)
+      }
+    } else if (kind == tag.UNARY && t.nodes[id].text == "spawn") {
+      const call = t.nodes[id].kids[0]
+      if (i + 1 < limit && b.needed[i + 1] == call) { i += 1 }
+      inspect(t, b, fn, allowed, call, t.nodes[call].ref, false)
+    } else if (kind == tag.FOR_OF) {
+      inspect(t, b, fn, allowed, id, t.nodes[id].ref, false)
+      inspect(t, b, fn, allowed, id, bindings.found(b, t.nodes[id].target), false)
+      if (!caught) { escape(t, b, fn, allowed, id, thrown(t, b, t.nodes[id].ref)) }
+    } else if (kind == tag.CALL) {
+      inspect(t, b, fn, allowed, id, t.nodes[id].ref, !caught)
+    } else if (!caught) {
+      escape(t, b, fn, allowed, id, kind == tag.FAIL_STMT ? failing(t, b, id) : t.nodes[id].target == builtin.SURE ? [] : awaited(b, learned(b, jobtypes.failures(t.types[t.nodes[t.nodes[id].kids[0]].ty]), source(t, id))))
+    }
+  }
+}
+
+function escape(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, raised: string[]) {
+  let all = ""
+  for (const failure of raised) {
+    if (!allowed.has(failure) && !allowed.has(ALL)) {
+      if (fn < 0) {
+        b.collected.set(failure, true)
+        continue
+      }
+      const name = cover(t, b, fn, id, failure)
+      const param = name == "" || !doorFailure(name) && failure != THROWN ? -1 : t.nodes[fn].tag == tag.ARROW ? callback(b, fn) : entry.isMain(t, fn) ? -1 : fn
+      if (name != "" && (param < 0 || !infer(t, b, param, failure)) && ` | ${all} | `.indexOf(` | ${name} | `) < 0) {
+        all = all == "" ? name : `${all} | ${name}`
+      }
+    }
+  }
+  if (all != "") {
+    refuse(t, b, id, `catch ${all} or ${remedy(t, fn, "fails", all)}${traced(t, b, id, raised, allowed)}`)
+  }
+}
+
+function traced(t: schema.Tree, b: schema.Table, id: int, raised: string[], allowed: Map<string, bool>): string {
+  const callee = t.nodes[id].tag == tag.CALL ? t.nodes[id].ref : -1
+  if (callee < 0 || t.nodes[callee].tag != tag.FN) {
+    return ""
+  }
+  for (const failure of raised) {
+    if (!allowed.has(failure)) {
+      let seen = [callee]
+      const from = origin(t, b, t.nodes[callee].kids[3], failure, seen)
+      if (from >= 0) {
+        const door = doortable.called(t.doors, t.nodes[from].ref < 0 ? t.nodes[from].target : "").name
+        const what = t.nodes[from].tag == tag.FAIL_STMT ? "a fail" : door != "" ? door : t.nodes[from].ref >= 0 ? t.nodes[t.nodes[from].ref].text : "a call"
+        return `: it comes from ${what} at ${diag.where(t, t.nodes[from].tok)}`
+      }
+    }
+  }
+  return ""
+}
+
+function origin(t: schema.Tree, b: schema.Table, id: int, failure: string, mut seen: int[]): int {
+  if (id < 0) {
+    return -1
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.ARROW || kind == tag.FN) {
+    return -1
+  }
+  const kids = t.nodes[id].kids
+  const guarded = kind == tag.TRY_STMT || kind == tag.UNARY && t.nodes[id].text == "catch"
+  let held = false
+  if (guarded) {
+    for (const handler of ast.tail(t, id, 1)) {
+      const listed = ast.catchTypes(t, handler)
+      held = held || listed.length == 0
+      for (const each of listed) {
+        held = held || t.types[t.nodes[each].ty] == failure
+      }
+    }
+  }
+  for (let k = held ? 1 : 0; k < kids.length; k += 1) {
+    const found = origin(t, b, guarded && k > 0 ? ast.catchBody(t, kids[k]) : kids[k], failure, seen)
+    if (found >= 0) {
+      return found
+    }
+  }
+  if (kind == tag.FAIL_STMT) {
+    return failing(t, b, id).indexOf(failure) >= 0 ? id : -1
+  }
+  if (kind != tag.CALL) {
+    return -1
+  }
+  const callee = t.nodes[id].ref
+  if (callee >= 0) {
+    if (t.nodes[callee].tag != tag.FN || seen.indexOf(callee) >= 0 || thrown(t, b, callee).indexOf(failure) < 0) {
+      return -1
+    }
+    seen.push(callee)
+    const deeper = origin(t, b, t.nodes[callee].kids[3], failure, seen)
+    return deeper >= 0 ? deeper : id
+  }
+  const raiser = doortable.called(t.doors, t.nodes[id].target).raiser
+  const recorded = raiser == "" ? null : t.index.throws.get(raiser)
+  return recorded != null && recorded.indexOf(failure) >= 0 ? id : -1
+}
+
+function awaited(b: schema.Table, raised: string[]): string[] {
+  let found = raised
+  if (b.symbols.has(FAULT) && found.indexOf(FAULT) < 0) {
+    found.push(FAULT)
+  }
+  return found
+}
+
+function doorFailure(name: string): bool {
+  if (name == "Fault") {
+    return true
+  }
+  for (const each of typekey.doors()) {
+    if (each == name) {
+      return true
+    }
+  }
+  return name.startsWith("secrets.")
+}
+
+function callback(b: schema.Table, id: int): int {
+  const param = b.callbacks.get(id)
+  return param == null ? -1 : param
+}
+
+function infer(t: schema.Tree, mut b: schema.Table, id: int, failure: string): bool {
+  const site = t.nodes[id].tok
+  const tried = t.inferred.get(site)
+  if (tried != null && ` or ${tried} or `.indexOf(` or ${failure} or `) >= 0) {
+    return false
+  }
+  const held = b.inferred.get(site)
+  if (held == null) {
+    b.inferred.set(site, failure)
+  } else if (` or ${held} or `.indexOf(` or ${failure} or `) < 0) {
+    b.inferred.set(site, `${held} or ${failure}`)
+  }
+  return true
+}
+
+function gathered(mut t: schema.Tree, mut b: schema.Table, start: int, limit: int): Map<string, bool> {
+  const outer = b.collected
+  b.collected = new Map()
+  scan(t, b, -1, new Map(), start, limit, false)
+  const keys = b.collected
+  b.collected = outer
+  return keys
+}
+
+function failures(t: schema.Tree, fn: int): string[] {
+  let found: string[] = []
+  for (const failed of ast.tail(t, fn, 4)) {
+    found.push(t.types[t.nodes[failed].ty])
+  }
+  return found
+}
+
+function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, callee: int, raises: bool) {
+  const target = t.nodes[id].target == "#shell.wait.timed" && t.waits.has(t.nodes[id].tok) ? "#shell.wait.nullable" : t.nodes[id].target
+  const direct = target != closures.ARROW
+  const called = doortable.called(t.doors, callee < 0 ? target : "")
+  if (direct && callee < 0 && called.name == "" && target != builtin.TO_NUMBER) { return }
+  if (fn >= 0) {
+    const held = called.name.startsWith("secrets.") ? "secrets" : called.name.startsWith("system.") ? "system" : called.call == "rt_random.secret" || called.call == "rt_random.connected" || called.call == "rt_os.generated" || called.call.startsWith("rt_handles.") ? called.name : ""
+    if (direct && callee >= 0 && runtime(t, callee) && !runtime(t, fn)) {
+      refuse(t, b, id, `call ${t.nodes[callee].target} only from rt_ files`)
+    } else if (held != "" && !ast.isDoor(t, fn)) {
+      const name = t.nodes[fn].tag == tag.FN ? t.nodes[fn].text : ""
+      refuse(t, b, id, name != "" && name != "main" && name.indexOf("[") < 0 ? `write door function ${name} to call ${held} there: ${held} is reached only inside a door function` : `call ${held} only inside a door function, as in door function key(): string uses secrets { return secrets.env("KEY") ?? "" }`)
+    } else if (called.fixed && !pinned(t, ast.tail(t, id, 1)[0])) {
+      refuse(t, b, ast.tail(t, id, 1)[0], `write a literal here: ${called.name} takes only a value fixed in the source`)
+    } else if (called.call == "rt_random.secret" && drawFix(t, ast.tail(t, id, 1)[0], called.name) != "") {
+      refuse(t, b, ast.tail(t, id, 1)[0], drawFix(t, ast.tail(t, id, 1)[0], called.name))
+
+    }
+  }
+  let opened: string[] = []
+  let raised: string[] = []
+  if (!direct) {
+    const sig = t.sigs[t.outer[t.nodes[t.nodes[id].kids[0]].ty]]
+    opened = sig.doors
+    raised = learned(b, typekey.texts(t, sig.failures), source(t, id))
+  } else if (callee >= 0) {
+    opened = due(t, b, callee)
+  } else if (!stopwatch(t, fn, target)) {
+    opened = opens(t, target)
+    if (called.name == "system.callback" && t.nodes[id].kids.length == 2) {
+      const callback = t.nodes[t.nodes[id].kids[1]].ref
+      if (callback >= 0) {
+        for (const door of due(t, b, callback)) {
+          if (opened.indexOf(door) < 0) { opened.push(door) }
+        }
+      }
+    }
+  }
+  let missing = ""
+  for (const door of opened) {
+    if (fn < 0) {
+      b.collected.set(door, true)
+    } else if (!allowed.has(door)) {
+      missing = missing == "" ? door : missing + ", " + door
+    }
+  }
+  if (missing != "") {
+    let all = missing.split(", ")
+    if (t.nodes[fn].tag == tag.FN) {
+      lacking(t, b, fn, t.nodes[fn].kids[3], allowed, all)
+    }
+    owe(b, fn, id, all)
+  }
+  if (!raises) { return }
+  if (callee >= 0 && direct) {
+    raised = thrown(t, b, callee)
+    for (const passed of forwarded(b, id)) {
+      raised = learned(b, raised, t.nodes[passed].tok)
+    }
+  } else if (direct) {
+    const name = target == builtin.TO_NUMBER ? "rt_num.checked" : called.raiser
+    if (name != "") {
+      const recorded = t.index.throws.get(name)
+      if (recorded != null) {
+        raised = recorded
+      } else {
+        const raiser = bindings.symbol(t, b, id, name)
+        if (raiser >= 0) { raised = thrown(t, b, raiser) }
+      }
+    }
+  }
+  escape(t, b, fn, allowed, id, raised)
+}
+
+function stopwatch(t: schema.Tree, fn: int, target: string): bool {
+  return fn >= 0 && ast.isDoor(t, fn) && doortable.called(t.doors, target).name == "clock.ticks"
+}
+
+function lacking(t: schema.Tree, b: schema.Table, fn: int, id: int, allowed: Map<string, bool>, mut all: string[]) {
+  if (id < 0 || t.nodes[id].tag == tag.ARROW) {
+    return
+  }
+  if (t.nodes[id].tag == tag.CALL) {
+    const decl = t.nodes[id].ref
+    const doors = decl >= 0 && t.nodes[decl].tag == tag.FN ? due(t, b, decl) : stopwatch(t, fn, t.nodes[id].target) ? [] : opens(t, t.nodes[id].target)
+    for (const door of doors) {
+      if (door != "" && !allowed.has(door) && all.indexOf(door) < 0) {
+        all.push(door)
+      }
+    }
+  }
+  for (const kid of t.nodes[id].kids) {
+    lacking(t, b, fn, kid, allowed, all)
+  }
+}
+
+function opens(t: schema.Tree, target: string): string[] {
+  const called = doortable.called(t.doors, target)
+  if (called.name == "" || called.name == "files.system" || called.name == "clock.budget" || called.name == "vow.broken" || called.name.startsWith("jobs.")) {
+    return []
+  }
+  return called.name == "screen.readHiddenConnecting" ? ["screen", "network"] : called.name.startsWith("system.") ? ["shell"] : [doorFor(t, target)]
+}
+
+function uses(t: schema.Tree, fn: int): string[] {
+  let doors: string[] = []
+  for (const door of t.nodes[t.nodes[fn].kids[2]].kids) {
+    doors.push(t.nodes[door].text)
+  }
+  return doors
+}
+
+function own(t: schema.Tree, fn: int): string[] {
+  let doors = uses(t, fn)
+  const file = t.files[syntax.unit(t, t.nodes[fn].tok)]
+  if (file.name == "models" && !file.supplied) {
+    for (const door of uses(t, fn)) {
+      if (door == "models") {
+        for (const inner of ["network", "clock", "random", "secrets", "files"]) {
+          doors.push(inner)
+        }
+      }
+    }
+  }
+  return doors
+}
+
+function effects(mut t: schema.Tree, mut b: schema.Table, start: int): typekey.Signature {
+  let doors: string[] = []
+  let failures: string[] = []
+  for (const key of gathered(t, b, start, b.needed.length).keys()) {
+    if (key.indexOf(".") < 0) {
+      doors.push(key)
+    } else if (key != "rt_job.Interrupted") {
+      failures.push(key)
+    }
+  }
+  return { params: [], result: 0, doors: syntax.sorted(doors), failures: typekey.ids(t, b, syntax.sorted(failures)) }
+}
+
+function runtime(t: schema.Tree, id: int): bool {
+  return bindings.moduleOf(t, id).startsWith("rt_")
+}
+
+function doorFor(t: schema.Tree, target: string): string {
+  const name = doortable.called(t.doors, target).name
+  return name == "" ? "" : name.slice(0, name.indexOf("."))
+}
+
+function drawFix(t: schema.Tree, id: int, name: string): string {
+  if (t.nodes[id].tag != tag.INTEGER) {
+    return ""
+  }
+  const size = emitexpr.integer(t.nodes[id].text)
+  if (size > 65536) {
+    return `${name} draws 16 to 65536 bytes: draw 65536 or fewer in each call and join the draws`
+  }
+  if (size < 1) {
+    return `${name} draws 16 to 65536 bytes: write a count from 16 to 65536`
+  }
+  return size < 16 ? `${name} draws 16 to 65536 bytes: write ${name}(16).slice(0, ${size}) for ${size}` : ""
+}
+
+function pinned(t: schema.Tree, id: int): bool {
+  const kind = t.nodes[id].tag
+  if (kind == tag.LIST_LIT) {
+    for (const each of t.nodes[id].kids) {
+      if (!pinned(t, each)) {
+        return false
+      }
+    }
+    return true
+  }
+  if (kind != tag.NAME) {
+    return kind == tag.INTEGER || kind == tag.STRING_LIT
+  }
+  const decl = t.nodes[id].ref
+  return decl >= 0 && (t.nodes[decl].tag == tag.GLOBAL || t.nodes[decl].tag == tag.FOR_OF && pinned(t, t.nodes[decl].kids[0]))
+}
+
+function cover(t: schema.Tree, mut b: schema.Table, fn: int, id: int, failure: string): string {
+  if (entry.isMain(t, fn)) {
+    const decl = b.symbols.get(failure)
+    if (decl != null && failure != "rt_job.Interrupted") {
+      b.escaping.set(decl, true)
+      return ""
+    }
+  }
+  const dot = failure.indexOf(".")
+  const module = failure.slice(0, dot)
+  const rest = failure.slice(dot, failure.length)
+  return module == "faults" ? typekey.known(doorFor(t, t.nodes[id].target), rest.slice(1, rest.length)) : module == "rt_secrets" ? "secrets" + rest : module == bindings.moduleOf(t, fn) || module.startsWith("rt_") ? rest.slice(1, rest.length) : failure
+}
+
+function remedy(t: schema.Tree, fn: int, clause: string, word: string): string {
+  if (t.nodes[fn].tag == tag.ARROW) {
+    return t.nodes[fn].text == "" ? `give the arrow a function type with ${clause} ${word}` : `put ${t.nodes[fn].text} where the function type has ${clause} ${word}`
+  }
+  const listed = clause == "uses" ? t.nodes[t.nodes[fn].kids[2]].kids.length : t.nodes[fn].kids.length - 4
+  if (listed == 0) {
+    return `add ${clause} ${word} to ${t.nodes[fn].text}`
+  }
+  return `add ${word} after ${clause} in ${t.nodes[fn].text}`
+}

@@ -1,0 +1,225 @@
+const ORDER = "run:"
+const SECTION_W = 13
+const NO_RUN = "no run this conversation yet \u{2014} a substantive coding request creates one (task items, file mutations); pure Q&A stays lightweight on purpose."
+const CANCEL_WORDS = `the run record becomes a cancelled receipt (the transcript and files stay) \u{2014} y confirms${itemGap.GAP}n/esc keeps it`
+const TRUTH = "this is the exact snapshot the stop evaluator reads \u{2014} g re-syncs tasks + evidence through the coordinator and flushes the sidecar atomically"
+const NOT_GATHERED = -2
+
+type State = { owner: string, sel: int, open: int, confirm: bool, top: int, mission: missionProjection.MissionRow | null, gatheredFor: int }
+
+type Laid = { body: string[], from: int, to: int }
+
+type Pressed = { state: State | null, order: string }
+
+function toneInk(tone: runInspectorModel.Tone): int {
+  switch (tone) {
+    case "ok": return mercuryPalette.TEAL
+    case "warn": return mercuryPalette.AMBER
+    case "fail": return mercuryPalette.CRIMSON
+    case "neutral": return mercuryPalette.SECOND
+    case "accent": return mercuryPalette.IVORY
+  }
+}
+
+function terminal(snap: runKernel.RunSnapshot): bool {
+  return snap.lifecycle == "completed" || snap.lifecycle == "cancelled" || snap.lifecycle == "failed"
+}
+
+function rowsOf(s: State, snap: runKernel.RunSnapshot | null, now: int): runInspectorModel.RunRow[] {
+  let rows: runInspectorModel.RunRow[] = snap == null ? [] : runInspectorModel.buildRunRows(snap, now)
+  const recovery = runInspectorModel.buildBootRecoveryRow(recoveryOrchestrator.getBootRecovery())
+  if (recovery != null) {
+    rows.push(recovery)
+  }
+  const mission = s.mission
+  if (mission != null) {
+    rows.push({ section: mission.section, line: mission.line, detail: mission.detail, tone: mission.tone })
+  }
+  return rows
+}
+
+function controls(snap: runKernel.RunSnapshot | null, rows: int): string {
+  let out = snap != null && rows > 0 ? ["\u{2191}\u{2193} select", "pgup/pgdn page", "\u{21b5} evidence", "g reconcile"] : ["g reconcile"]
+  if (snap != null && snap.lifecycle == "active") {
+    out.push("p pause")
+  }
+  if (snap != null && (snap.lifecycle == "paused" || snap.lifecycle == "blocked")) {
+    out.push("o resume")
+  }
+  if (snap != null && !terminal(snap)) {
+    out.push("c cancel")
+  }
+  out.push("esc close")
+  return out.join(itemGap.GAP)
+}
+
+function center(snap: runKernel.RunSnapshot | null, rows: int, top: int): widgetsComponents.Center {
+  return { view: "run", subtitle: "live run inspector", footer: controls(snap, rows), footerWarning: "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false, top }
+}
+
+function inner(columns: int): int {
+  return max(40, columns - 4)
+}
+
+function laid(s: State, snap: runKernel.RunSnapshot | null, rows: runInspectorModel.RunRow[], width: int, g: LiveGlyphs.Glyphs, t: mercuryTokens.Tokens): Laid {
+  const lineW = max(10, width - SECTION_W - 4)
+  let body: string[] = [""]
+  if (snap == null) {
+    for (const line of wrap.lines(NO_RUN, width)) {
+      body.push(color.paint(line, mercuryPalette.FAINT))
+    }
+    for (const row of rows) {
+      body.push(color.paint(glyphs.padTo(row.section, SECTION_W), mercuryPalette.FAINT) + color.paint(glyphs.truncateToWidth(row.line, lineW), toneInk(row.tone)))
+    }
+    return { body, from: 0, to: 0 }
+  }
+  const accent = sessionAccentState.getSessionAccent().accent
+  body.push(color.bold(glyphs.truncateToWidth(snap.objective, width - 2), accent))
+  if (s.confirm) {
+    const asked = [color.bold("cancel this run?", mercuryPalette.CRIMSON), ...wrap.lines(CANCEL_WORDS, max(1, width - 4)).map(line => color.paint(line, mercuryPalette.FAINT))]
+    body.push(...compositor.box(asked, width, asked.length + 2, color.ink(mercuryPalette.CRIMSON), 1))
+  }
+  let from = 0
+  let to = 0
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i]
+    const first = body.length
+    if (i == s.sel) {
+      from = first
+    }
+    body.push(LiveGlyphs.CursorCell(i == s.sel, accent, 0, g) + color.paint(glyphs.padTo(row.section, SECTION_W), mercuryPalette.FAINT) + color.paint(glyphs.truncateToWidth(row.line, lineW), toneInk(row.tone)))
+    if (s.open == i && row.detail.length > 0) {
+      for (const d of row.detail.slice(0, 16)) {
+        body.push(`    ${color.paint(glyphs.truncateToWidth(d, width - 6), mercuryPalette.SECOND)}`)
+      }
+      if (row.detail.length > 16) {
+        body.push(`    ${color.paint(`\u{2026} +${row.detail.length - 16} more`, mercuryPalette.FAINT)}`)
+      }
+      body.push("")
+    }
+    if (!s.confirm) {
+      for (let part = first; part < body.length; part += 1) {
+        body[part] = popupList.row(body[part], i, width)
+      }
+    }
+    if (i == s.sel) {
+      to = body.length - 1
+    }
+  }
+  body.push("", widgetsComponents.SectionHeader("ONE TRUTH", -1, width, t), color.paint(glyphs.truncateToWidth(TRUTH, width), mercuryPalette.FAINT))
+  return { body, from, to }
+}
+
+function RunInspector(s: State, columns: int, slotRows: int, isCompact: bool, now: int, g: LiveGlyphs.Glyphs): string[] {
+  const t = useMercuryTokens.tokens()
+  const snap = runCoordinator.getRunSnapshot(s.owner)
+  const rows = rowsOf(s, snap, now)
+  const width = inner(columns)
+  const drawn = laid(s, snap, rows, width, g, t)
+  return widgetsComponents.CommandCenter(center(snap, rows.length, s.top), drawn.body.map(line => wrap.clip(line, width, "\u{2026}")), columns, slotRows, isCompact, t)
+}
+
+function followed(s: State, snap: runKernel.RunSnapshot | null, rows: runInspectorModel.RunRow[], columns: int, slotRows: int, facts: useComposerState.Facts): State {
+  const g: LiveGlyphs.Glyphs = { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }
+  const drawn = laid(s, snap, rows, inner(columns), g, useMercuryTokens.tokens())
+  const cap = widgetsComponents.commandCenterBodyRows(center(snap, rows.length, s.top), columns, slotRows, facts.compact)
+  return { ...s, top: widgetsComponents.followed(s.top, drawn.from, drawn.to, cap, drawn.body.length) }
+}
+
+function press(s: State, key: keys.Key, columns: int, slotRows: int, facts: useComposerState.Facts): Pressed {
+  if (s.confirm) {
+    if (key.name != "escape" && !deliberateAnswerKey.deliberateAnswerKey(key)) {
+      return { state: s, order: "" }
+    }
+    if (key.name == "text" && key.text == "y") {
+      return { state: { ...s, confirm: false }, order: `${ORDER}cancel` }
+    }
+    if (key.name == "escape" || (key.name == "text" && key.text == "n")) {
+      return { state: { ...s, confirm: false }, order: "" }
+    }
+    return { state: s, order: "" }
+  }
+  if (key.name == "escape") {
+    return { state: null, order: "" }
+  }
+  const snap = runCoordinator.getRunSnapshot(s.owner)
+  const rows = rowsOf(s, snap, facts.now)
+  const moved = popupList.usePopupListNavigation(key, s.sel, rows.length, max(1, slotRows - 8), false)
+  if (moved != null) {
+    return { state: followed({ ...s, sel: moved }, snap, rows, columns, slotRows, facts), order: "" }
+  }
+  if (key.name == "enter") {
+    return { state: followed({ ...s, open: s.open == s.sel ? -1 : s.sel }, snap, rows, columns, slotRows, facts), order: "" }
+  }
+  if (key.name != "text") {
+    return { state: s, order: "" }
+  }
+  if (key.text == "g") {
+    return { state: s, order: `${ORDER}reconcile` }
+  }
+  if (snap == null) {
+    return { state: s, order: "" }
+  }
+  if (key.text == "p" && snap.lifecycle == "active") {
+    return { state: s, order: `${ORDER}pause` }
+  }
+  if (key.text == "o" && (snap.lifecycle == "paused" || snap.lifecycle == "blocked")) {
+    return { state: s, order: `${ORDER}resume` }
+  }
+  if (key.text == "c" && !key.ctrl && !key.alt && !terminal(snap)) {
+    return { state: { ...s, confirm: true }, order: "" }
+  }
+  return { state: s, order: "" }
+}
+
+function panePressed(modal: panes.Modal, key: keys.Key, facts: useComposerState.Facts, columns: int, slotRows: int): panes.Pressed {
+  if (modal.kind != "run") {
+    return { modal, act: "none", text: "" }
+  }
+  const pressed = press(modal.run, key, columns, slotRows, facts)
+  const run = pressed.state
+  return { modal: run == null ? null : { kind: "run", run }, act: pressed.order != "" ? "order" : "none", text: pressed.order }
+}
+
+function call(): processSlashCommand.Answer uses files, shell, random {
+  chat.modal({ kind: "run", run: { owner: resolveOwner.processMainOwner(), sel: 0, open: -1, confirm: false, top: 0, mission: null, gatheredFor: NOT_GATHERED } })
+  return "done"
+}
+
+function obey(order: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  const open = chat.openModal()
+  if (open == null || open.kind != "run") {
+    return "done"
+  }
+  const owner = open.run.owner
+  switch (order) {
+    case "reconcile":
+      if (runCoordinator.getRunSnapshot(owner) == null) {
+        runCoordinator.reconcileOnResume(owner)
+      } else {
+        runCoordinator.syncDeliverablesFromTasks(owner)
+        runCoordinator.syncVerification(owner, filesCwd.getCwd(""))
+        runCoordinator.flushRun(owner)
+      }
+    case "pause":
+      runCoordinator.noteRunEvent(owner, { type: "paused", at: clock.now(), reason: "operator pause via /run" })
+    case "resume":
+      runCoordinator.noteRunEvent(owner, { type: "resumed", at: clock.now(), reason: "operator resume via /run" })
+    case "cancel":
+      runCoordinator.noteRunEvent(owner, { type: "cancelled", at: clock.now(), reason: "operator cancel via /run" })
+  }
+  return "done"
+}
+
+function tick() uses files, shell, screen, clock, random {
+  const open = chat.openModal()
+  if (open == null || open.kind != "run") {
+    return
+  }
+  const snap = runCoordinator.getRunSnapshot(open.run.owner)
+  const stamp = snap == null ? -1 : snap.updatedAt
+  if (stamp == open.run.gatheredFor) {
+    return
+  }
+  chat.modal({ kind: "run", run: { ...open.run, mission: missionProjection.buildMissionRow(missionProjection.gatherMissionView(null)), gatheredFor: stamp } })
+}

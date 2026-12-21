@@ -1,0 +1,7 @@
+function clientContractGateText(text: string): bool {
+  return (text.includes("does not support this model") && text.includes("or newer is required")) || text.includes("claude_code_version_too_old")
+}
+
+function isClientContractRefusal(fault: dialog.Fault): bool {
+  return fault.status == 400 && clientContractGateText(fault.wire ?? fault.message)
+}

@@ -1,0 +1,73 @@
+const API_BILLING_TIER = "API billing"
+
+function nousUsageView(): providerUsage.ActiveSourceUsage uses files, shell, secrets {
+  const signedIn = nousOauth.wins()
+  const account = nousUsageState.nousObservedAccount()
+  const failed = nousUsageState.nousAccountFailure()
+  const freshForMs = usageFreshness.usageStaleAfterMs()
+  let credits: providerUsage.UsageCreditsView = { state: "unreported", reason: failed != null ? "not read \u{2014} see the usage reader note" : "not read yet \u{2014} /usage samples the Portal account endpoint", compact: failed != null ? "not read" : "not read yet" }
+  let figures: providerUsage.UsageFigureView[] = []
+  let note: string | null = failed != null ? nousUsageState.nousAccountFailureWords(failed) : null
+  let tier = signedIn ? "Nous Portal account" : API_BILLING_TIER
+  if (account != null) {
+    const at = account.observedAtMs
+    const display = nousUsageState.nousCreditsDisplay(account)
+    if (display != null) {
+      credits = { state: "reported", display, compact: display, source: "endpoint", observedAtMs: at, freshForMs }
+    }
+    const sub = account.subscription
+    const plan = sub?.plan
+    if (sub != null && plan != null) {
+      const level = sub.tier
+      figures.push({ key: "plan", label: "subscription plan", value: `${plan}${level != null ? ` (tier ${nousLogin.wholeOr(level)})` : ""}`, source: "endpoint", observedAtMs: at, freshForMs })
+      if (signedIn) {
+        tier = `${plan} plan`
+      }
+    }
+    const remaining = sub?.creditsRemaining
+    if (sub != null && remaining != null) {
+      const monthly = sub.monthlyCredits
+      const ends = sub.currentPeriodEnd
+      figures.push({ key: "subscription-credits", label: "subscription credits remaining", value: `USD ${spendSpelling.fixed(remaining, 2)}${monthly != null ? ` of ${spendSpelling.fixed(monthly, 2)} monthly` : ""}`, source: "endpoint", observedAtMs: at, freshForMs, resetsAtMs: ends == null ? null : periodEnd(ends) })
+    }
+    const rollover = sub?.rolloverCredits
+    if (rollover != null && rollover > 0.0) {
+      figures.push({ key: "rollover-credits", label: "rollover credits", value: `USD ${spendSpelling.fixed(rollover, 2)}`, source: "endpoint", observedAtMs: at, freshForMs })
+    }
+    const access = account.paidAccess
+    const purchased = access?.purchasedCreditsRemaining
+    if (purchased != null) {
+      figures.push({ key: "purchased-credits", label: "purchased credits remaining", value: `USD ${spendSpelling.fixed(purchased, 2)}`, source: "endpoint", observedAtMs: at, freshForMs })
+    }
+    const cap = access?.memberSpendCapUsd
+    if (access != null && cap != null) {
+      figures.push({ key: "member-spend-cap", label: "organisation spend cap", value: `USD ${spendSpelling.fixed(access.memberSpendUsd ?? 0.0, 2)} of ${spendSpelling.fixed(cap, 2)}`, source: "endpoint", observedAtMs: at, freshForMs })
+    }
+    if (access != null && access.allowed == false) {
+      const reason = access.reason
+      note = `the Portal reports no paid service access${reason != null ? ` (${reason})` : ""} \u{2014} top up or renew at portal.nousresearch.com`
+    }
+  }
+  return {
+    provider: "nous",
+    sourceKind: signedIn ? "oauth" : "api-key",
+    label: signedIn ? "Nous Portal account" : "API usage",
+    identity: signedIn ? nousOauth.NOUS_SIGN_IN_LABEL : "Nous Portal API key",
+    shape: "api-spend",
+    windows: [],
+    pools: [],
+    credits,
+    spend: providerUsage.noSpend(),
+    figures: figures.length > 0 ? figures : null,
+    tier,
+    readerNote: note,
+    readerNoteCompact: note
+  }
+}
+
+function periodEnd(text: string): int | null {
+  const at = dates.parse(text) catch {
+    return null
+  }
+  return at
+}

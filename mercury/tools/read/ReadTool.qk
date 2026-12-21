@@ -1,0 +1,49 @@
+const TOOL: tool.Tool = { name: namesRead.READ_TOOL_NAME, description: readWords.SHORT_DESCRIPTION.today, schema: prompts.readSchema(), promptFor: prompt, call: call, validateInput: (given, use) => readCall.checkedInput(given, use.seat), isReadOnly: (_given, _seat) => true, isConcurrencySafe: (_given, _seat) => true, getPath: given => wirecore.text(given, "file_path"), checkPermissions: (given, context, seat) => readValidate.checkPermissions(given, context, seat), maxResultSizeChars: toolResultStorage.UNBOUNDED }
+
+function prompt(model: string): string uses files, shell {
+  return prompts.readPrompt(prompts.READ_LINE_FORMAT_INSTRUCTION, factsCapabilities.modelReceivesImageBlocks(model), readTarget.readTargetsEnabled() ? prompts.READ_TARGET_PROMPT_LINES : prompts.READ_STOCK_DIRECTORY_LINE)
+}
+
+function rawRead(given: json.Value, use: tool.Use, bytes: bool): dialog.Part uses files, shell {
+  const path = filesPath.expandPath(wirecore.text(given, "file_path"), filesCwd.getCwd(use.seat))
+  try {
+    const raw = files.read(path)
+    if (!bytes) {
+      fileStateCache.put(use.seat, path, fileStateCache.held(readFileInRange.wholeReadText(raw), files.stat(path).modified / 1000000, 0, null, false, false), true)
+    }
+    const note = resultText.format(readResultWords.RAW_MARKER, [["path", path], ["bytes", `${raw.length}`]])
+    const marker = note.today
+    let data: Map<string, json.Value> = { marker, value: bytes ? wirebase64.encode(raw.bytes()) : raw }
+    return { kind: "result", id: use.id, text: marker, modelText: note.text, failed: false, toolUseResult: data }
+  } catch (e: files.NotFound | files.Denied) {
+    const why = resultText.format(readResultWords.RAW_FAILED, [["path", path]])
+    return dialog.result(use.id, prompts.toolUseError(why.today), true, prompts.toolUseError(why.text))
+  }
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
+  try {
+    const raw = use.program?.raw
+    if (raw != null) {
+      return rawRead(given, use, raw)
+    }
+    const output = readCall.readCall(given, use.seat, use.model, use.history, use)
+    const answer = readCall.answer(output)
+    const result = readCall.toolUseResult(output)
+    if (output.type == "text" && output.shown.readBack != null) {
+      verificationState.observeRead(use.seat, output.file.filePath, output.shown.readBack)
+    }
+    if (answer.images.length == 0) {
+      return { kind: "result", id: use.id, text: answer.text, modelText: answer.modelText, failed: false, toolUseResult: result }
+    }
+    return { kind: "result", id: use.id, text: answer.text, modelText: answer.modelText, failed: false, images: answer.images, toolUseResult: result }
+  } catch (e: textLane.Failed) {
+    fail tools.Refused { why: e.message, modelWhy: e.modelMessage }
+  } catch (e: Fault) {
+    fail tools.Refused { why: `${e.what} at ${e.at}` }
+  } catch (e: readFileInRange.IsDirectory) {
+    fail tools.Refused { why: prompts.isDirectoryRead(e.path) }
+  } catch (e: regularFile.NotARegularFile) {
+    fail tools.Refused { why: regularFile.notAFileRefusal(e.path, e.kind) }
+  }
+}

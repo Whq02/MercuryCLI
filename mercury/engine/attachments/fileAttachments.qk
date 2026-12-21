@@ -1,0 +1,284 @@
+type Moved = { key: string, path: string, previous: fileStateCache.FileState, windowed: bool }
+
+function modifiedMs(path: string): int uses files fails NotFound | Denied {
+  return files.stat(path).modified / 1000000
+}
+
+function movedRead(seat: string, key: string, previous: fileStateCache.FileState): Moved | null uses files, shell {
+  if (target.isRemotePath(key)) {
+    return null
+  }
+  const windowed = (previous.offset ?? 0) != 0 || previous.limit != null
+  if (windowed && previous.isPartialView) {
+    return null
+  }
+  const path = filesPath.expandPath(key, filesCwd.getCwd(seat))
+  if (fileReadDenied.isFileReadDenied(path, permissionDoor.toolPermissionContext())) {
+    return null
+  }
+  try {
+    if (modifiedMs(path) <= previous.timestamp) {
+      return null
+    }
+    if (readTarget.isDirectoryTarget(path)) {
+      fileStateCache.delete(seat, key)
+      return null
+    }
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+  return { key, path, previous, windowed }
+}
+
+function readAgain(seat: string, moved: Moved): readSchema.Output | null uses files, shell, clock, random, screen, network, secrets {
+  let input = `{"file_path":${json.stringify(moved.path)}`
+  const offset = moved.previous.offset ?? 0
+  if (moved.windowed && offset != 0) {
+    input += `,"offset":${offset}`
+  }
+  const limit = moved.previous.limit
+  if (moved.windowed && limit != null) {
+    input += `,"limit":${limit}`
+  }
+  try {
+    const read = readCall.readCall(wirecore.parse(`${input}}`), seat, "", [])
+    if (moved.windowed) {
+      fileStateCache.delete(seat, moved.path)
+    } else {
+      const now = fileStateCache.get(seat, moved.path)
+      if (now != null) {
+        fileStateCache.set(seat, moved.path, { ...now, offset: null })
+      }
+    }
+    return read
+  } catch (e: textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile) {
+    try {
+      files.stat(moved.path)
+    } catch (gone: NotFound) {
+      fileStateCache.delete(seat, moved.key)
+    } catch (denied: Denied) {
+    }
+    return null
+  }
+}
+
+function getChangedFiles(seat: string): contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
+  let notes: contextCapsule.Raw[] = []
+  for (const key of fileStateCache.shownEntries(seat)) {
+    const previous = fileStateCache.shown(seat, key)
+    if (previous == null) {
+      continue
+    }
+    const moved = movedRead(seat, key, previous)
+    if (moved == null) {
+      continue
+    }
+    const read = readAgain(seat, moved)
+    if (read != null && read.type == "text") {
+      const snippet = editMatching.getSnippetForTwoFileDiff(previous.content, read.file.content, max(1, previous.offset ?? 1))
+      if (snippet != "") {
+        notes.push({ type: "edited_text_file", text: attachmentText.reminder(attachmentNotes.editedTextFile(moved.path, snippet)), fields: wirecore.parse(json.stringify({ filename: moved.path, snippet })) })
+      }
+    }
+  }
+  return notes
+}
+
+function displayOf(seat: string, filename: string): string uses files, shell {
+  return paths.relative(filesPath.style(), filesCwd.getCwd(seat), filename) ?? filename
+}
+
+function droppedMention(seat: string, filename: string, reason: resultText.Pair, unread: string): contextCapsule.Raw uses files, shell {
+  const fields = wirecore.parse(json.stringify({ filename, displayPath: displayOf(seat, filename), reason: reason.today, modelReason: reason.text, unread }))
+  return { type: "dropped_image_file", text: attachmentText.droppedMention(fields), fields }
+}
+
+function isImagePath(filename: string): bool uses files {
+  return imagePath.isImageFilePath(filename, files.system() == "windows")
+}
+
+function mentionReadFailed(seat: string, filename: string, message: string): contextCapsule.Raw uses files, shell {
+  let line = message.split("\n")[0].trim()
+  while (line.endsWith(".")) {
+    line = line.slice(0, line.length - 1)
+  }
+  return droppedMention(seat, filename, attachmentNotes.mentionReadFailed(line), "refused")
+}
+
+function mentionPastCeiling(seat: string, filename: string, seconds: int): contextCapsule.Raw uses files, shell {
+  const reason = attachmentNotes.mentionPastCeiling(seconds)
+  return droppedMention(seat, filename, reason, isImagePath(filename) ? "" : "retry")
+}
+
+function mentionDeniedByRule(seat: string, filename: string, context: permissions.ToolPermissionContext): contextCapsule.Raw | null uses files, shell {
+  const rule = filesystem.matchingRuleForInput(filename, context, "read", "deny")
+  if (rule == null) {
+    return null
+  }
+  const reason = ruleReason.ruleSentence(`Reading ${filename}`, "deny", rule)
+  return droppedMention(seat, filename, { today: reason, text: reason }, "refused")
+}
+
+function tooLargeToMention(seat: string, filename: string): contextCapsule.Raw | null uses files, shell {
+  const limit = fileReadLimits.getDefaultFileReadingLimits().maxSizeBytes
+  if (filename.toLowerCase().endsWith(".pdf") || isImagePath(filename)) {
+    return null
+  }
+  const size = files.stat(filename).size catch (e: NotFound | Denied) {
+    return null
+  }
+  if (size <= limit) {
+    return null
+  }
+  return droppedMention(seat, filename, attachmentNotes.mentionTooLarge("file", textFormat.formatFileSize(size), textFormat.formatFileSize(limit)), "retry")
+}
+
+function reusableRead(seat: string, filename: string): bool uses files {
+  const cached = fileStateCache.shown(seat, filename)
+  if (cached == null || (cached.offset ?? 0) != 0 || cached.limit != null) {
+    return false
+  }
+  const modified = modifiedMs(filename) catch (e: NotFound | Denied) {
+    return false
+  }
+  return modified == cached.timestamp
+}
+
+function fileRow(seat: string, filename: string, offset: int | null, limit: int | null, clipped: bool, cut: int | null, model: string = ""): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+  let input = `{"file_path":${json.stringify(filename)}`
+  if (offset != null) {
+    input += `,"offset":${offset}`
+  }
+  if (limit != null) {
+    input += `,"limit":${limit}`
+  }
+  const asked = wirecore.parse(`${input}}`)
+  if (readCall.validated(asked, seat) != "") {
+    return null
+  }
+  let read = readCall.readCall(asked, seat, model, [], null, "mention")
+  if (read.type == "image") {
+    let captions = [attachmentNotes.mercuryRan(namesRead.READ_TOOL_NAME, `{"file_path":${json.stringify(filename)}}`)]
+    const caption = read.modelCaption ?? read.caption
+    if (caption != "") {
+      captions.push(caption)
+    }
+    const fields = wirecore.parse(json.stringify({ filename, displayPath: displayOf(seat, filename), content: { type: "image", file: { type: read.media, originalSize: read.originalSize } } }))
+    return { type: "file", text: captions.join("\n\n"), fields, blocks: captions, picture: { media: read.media, data: read.base64 } }
+  }
+  if (read.type == "file_unchanged") {
+    return null
+  }
+  if (read.type == "text") {
+    const lines = read.file.content.split("\n")
+    read = cut != null && cut < lines.length ? { ...read, file: { ...read.file, content: lines.slice(0, cut).join("\n"), numLines: cut, reminder: "" } } : { ...read, file: { ...read.file, reminder: "" } }
+  }
+  const answered = readCall.answer(read)
+  let blocks = [attachmentText.reminder(attachmentNotes.mercuryRan(namesRead.READ_TOOL_NAME, `{"file_path":${json.stringify(filename)}}`)), attachmentText.reminder(attachmentNotes.toolReturned(namesRead.READ_TOOL_NAME, dialog.said(answered.text, answered.modelText)))]
+  let content = read.type == "notebook" ? json.stringify(readCall.toolUseResult(read)) : `{"type":${json.stringify(read.type)}}`
+  if (read.type == "text") {
+    const file = read.file
+    content = `{"type":"text","file":{"filePath":${json.stringify(file.filePath)},"content":${json.stringify(file.content)},"numLines":${file.numLines},"startLine":${file.startLine},"totalLines":${file.totalLines}}}`
+    if (clipped) {
+      const shown = file.startLine > 1 ? resultText.fill(mentionWords.LINE_RANGE.text, [["start", `${file.startLine}`], ["end", `${file.startLine + file.numLines - 1}`]]) : mentionWords.FIRST_LINES.text.replace("{count}", `${file.numLines}`)
+      blocks.push(attachmentText.reminder(attachmentNotes.fileTooLargeShown(filename, shown, namesRead.READ_TOOL_NAME)))
+    }
+  }
+  return { type: "file", text: blocks.join(""), fields: wirecore.parse(`{"filename":${json.stringify(filename)},"content":${content},"displayPath":${json.stringify(displayOf(seat, filename))}${clipped ? ",\"truncated\":true" : ""}}`), blocks }
+}
+
+function pdfReference(seat: string, filename: string): contextCapsule.Raw | null uses files, shell {
+  const stats = files.stat(filename) catch {
+    return null
+  }
+  if (stats.kind != "file") return null
+  let pages: int | null = null
+  if (stats.size <= mediaLimits.PDF_MAX_EXTRACT_SIZE) {
+    const bytes = files.read(filename) catch {
+      return null
+    }
+    pages = roughTokenEstimation.pdfPageCountOf(bytes)
+  }
+  if (pages == null) {
+    const measured = pdf.getPDFPageCount(filename)
+    const perPage = roughTokenEstimation.PDF_BYTES_PER_PAGE
+    pages = measured > 0 ? measured : (stats.size + perPage - 1) / perPage
+  }
+  if (pages <= mediaLimits.PDF_AT_MENTION_INLINE_THRESHOLD) return null
+  const fields = wirecore.parse(json.stringify({ filename, displayPath: displayOf(seat, filename), pageCount: pages, fileSize: stats.size }))
+  return { type: "pdf_reference", text: attachmentText.pdfReference(fields), fields }
+}
+
+function generateFileAttachment(seat: string, filename: string, offset: int | null, limit: int | null, model: string): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets {
+  if (target.isRemotePath(filename) || fileReadDenied.isFileReadDenied(filename, permissionDoor.toolPermissionContext())) {
+    return null
+  }
+  if (filename.toLowerCase().endsWith(".pdf")) {
+    const reference = pdfReference(seat, filename)
+    if (reference != null) return reference
+  }
+  const oversized = tooLargeToMention(seat, filename)
+  if (oversized != null) {
+    return oversized
+  }
+  if (reusableRead(seat, filename)) {
+    return null
+  }
+  try {
+    return fileRow(seat, filename, offset, limit, false, null, model)
+  } catch (e: textLane.Failed) {
+    if (isImagePath(filename)) return droppedMention(seat, filename, { today: e.message, text: e.message }, "")
+    return clippedRow(seat, filename, offset, e.message)
+  } catch (e: readFileInRange.IsDirectory | regularFile.NotARegularFile) {
+    return null
+  }
+}
+
+function clippedRow(seat: string, filename: string, offset: int | null, why: string): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets {
+  try {
+    return fileRow(seat, filename, offset ?? 1, namesRead.MAX_LINES_TO_READ, true, null)
+  } catch (e: textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile) {
+    return standing(filename) ? mentionReadFailed(seat, filename, why) : null
+  }
+}
+
+function standing(filename: string): bool uses files {
+  const stats = files.stat(filename) catch (e: NotFound | Denied) {
+    return false
+  }
+  return stats.kind == "file"
+}
+
+function linesWithinTokenCeiling(lines: string[], maxTokens: int): int {
+  let shown = ""
+  for (let count = 0; count < lines.length; count += 1) {
+    shown += `${lines[count]}\n`
+    if (roughTokenEstimation.roughTokenCountEstimation(shown, roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN) > maxTokens) {
+      return max(1, count)
+    }
+  }
+  return lines.length
+}
+
+function foldFileReference(seat: string, filename: string): contextCapsule.Raw uses files, shell {
+  return { type: "compact_file_reference", text: attachmentText.reminder(attachmentNotes.compactFileReference(filename, namesRead.READ_TOOL_NAME)), fields: wirecore.parse(json.stringify({ filename, displayPath: displayOf(seat, filename) })) }
+}
+
+function generateFoldFileAttachment(seat: string, filename: string, maxTokens: int): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets {
+  if (target.isRemotePath(filename) || fileReadDenied.isFileReadDenied(filename, permissionDoor.toolPermissionContext())) {
+    return null
+  }
+  try {
+    const whole = fileRow(seat, filename, null, namesRead.MAX_LINES_TO_READ, false, null)
+    if (whole == null) {
+      return null
+    }
+    const lines = wirecore.text(wirecore.at(wirecore.at(whole.fields, "content"), "file"), "content").split("\n")
+    const count = linesWithinTokenCeiling(lines, maxTokens)
+    return count >= lines.length ? whole : fileRow(seat, filename, null, namesRead.MAX_LINES_TO_READ, true, count)
+  } catch (e: textLane.Failed) {
+    return foldFileReference(seat, filename)
+  } catch (e: readFileInRange.IsDirectory | regularFile.NotARegularFile) {
+    return null
+  }
+}

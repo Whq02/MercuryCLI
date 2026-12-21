@@ -1,0 +1,83 @@
+type Parsed = { target: string, text: string }
+
+function channelUsage(channel: string): string {
+  return channel == "general" ? "usage: /general <text>" : channel == "team" ? "usage: /team <name> <text>" : "usage: /whisper <name> <text>"
+}
+
+function blank(c: string): bool {
+  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\f" || c == "\u{b}"
+}
+
+function parseChannelArgs(channel: string, args: string): Parsed | null {
+  if (channel == "general") {
+    return args.trim() == "" ? null : { target: "", text: args }
+  }
+  let rest = args.trimStart()
+  if (rest.startsWith("@")) {
+    rest = rest.slice(1)
+  }
+  let target = ""
+  let at = 0
+  const quote = rest.startsWith("\"") ? "\"" : rest.startsWith("'") ? "'" : ""
+  if (quote != "") {
+    const close = rest.indexOf(quote, 1)
+    if (close < 0) {
+      return null
+    }
+    target = rest.slice(1, close)
+    at = close + 1
+  } else {
+    while (at < rest.length && !blank(rest[at])) {
+      at += 1
+    }
+    target = rest.slice(0, at)
+  }
+  if (at < rest.length && !blank(rest[at])) {
+    return null
+  }
+  let from = at
+  while (from < rest.length && blank(rest[from])) {
+    from += 1
+  }
+  const text = from > at ? rest.slice(from) : ""
+  if (target.trim() == "" || text.trim() == "") {
+    return null
+  }
+  return { target: target.trim(), text }
+}
+
+function postOwnerChannel(post: boardStore.OwnerPost): connectorTypes.BoardPostReceiptV1 uses files, shell, network, clock, random {
+  if (focusedConnector.hasFocusedSession()) {
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("clientOpId", post.clientOpId)
+    fields.set("channel", post.channel)
+    fields.set("text", post.text)
+    if (post.target != "") {
+      fields.set("target", post.target)
+    }
+    return daemonVerbs.postBoard(focusedConnector.focusedSessionId(), { kind: "map", map: fields }, post.clientOpId)
+  }
+  const receipt = boardSeam.swarmOwnerPost(post)
+  if (!receipt.ok) {
+    return { ok: false, reason: receipt.reason, candidates: receipt.candidates }
+  }
+  return { ok: true, eventId: receipt.eventId, seq: receipt.seq, replay: receipt.replay, address: receipt.channel.kind == "general" ? "all" : receipt.channel.target, recipients: receipt.recipients }
+}
+
+function channelRefusal(receipt: connectorTypes.BoardPostReceiptV1): string {
+  const candidates = receipt.candidates ?? []
+  const reason = receipt.reason ?? ""
+  return candidates.length > 0 ? `${reason} ${candidates.join(itemGap.GAP)}` : reason
+}
+
+function runChannelCommand(channel: string, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random {
+  const parsed = parseChannelArgs(channel, args)
+  if (parsed == null) {
+    return processSlashCommand.said(channel, args, channelUsage(channel), false, chatting)
+  }
+  const receipt = postOwnerChannel({ clientOpId: `owner:${boardSeam.uuid()}`, text: parsed.text, channel, target: parsed.target })
+  if (receipt.ok) {
+    return "done"
+  }
+  return processSlashCommand.said(channel, args, channelRefusal(receipt), false, chatting)
+}

@@ -1,0 +1,95 @@
+type Choices = { source: tsNative.Source, target: tsExtract.Target, flow: tsExtract.Flow, inline: tsEdits.Edit[], actions: json.Value[] }
+
+function native(w: lspServerManager.World, i: int): bool {
+  return i >= 0 && w.servers[i].name == builtinServers.MERCURY_TS_SERVER_NAME
+}
+
+function wanted(kind: string, only: string): bool {
+  return only == "" || kind == only || kind.startsWith(`${only}.`)
+}
+
+function offer(mut actions: json.Value[], only: string, kind: string, title: string, scope: int) {
+  if (!wanted(kind, only)) return
+  actions.push(opsTypes.detail([["title", title], ["kind", kind], ["nativeScope", scope]]))
+}
+
+function list(mut w: lspServerManager.World, path: string, source: string, range: workspaceEditApply.Range, only: string): Choices uses files, shell, network, clock fails lspServerManager.LspError {
+  const t = tsNative.forFile(w, path, source)
+  const a = workspaceEditApply.offsetIn(source, t.lines, range.start)
+  const b = workspaceEditApply.offsetIn(source, t.lines, range.end)
+  const token = tsNative.covering(t, a, a)
+  const target = tsExtract.selection(t, a, b)
+  let actions: json.Value[] = []
+  tsRewrite.choices(actions, t, token, only)
+  let inline: tsEdits.Edit[] = []
+  if (wanted("refactor.inline.variable", only)) {
+    inline = tsInline.inlineEdits(w, t, token)
+    if (inline.length > 0) offer(actions, only, "refactor.inline.variable", "Inline variable", token)
+  }
+  const arrow = tsNative.ancestor(t, token, "ArrowFunction")
+  if (arrow != 0) {
+    const body = tsNative.child(t, arrow, "body")
+    const node = t.nodes[body]
+    if (node.kind != "Block" && (a == node.start || a < node.start && b <= node.start)) {
+      offer(actions, only, "refactor.rewrite.arrow.braces.add", "Add or remove braces in an arrow function: Add braces to arrow function", body)
+    } else if (node.kind == "Block" && node.children.length == 1 && t.nodes[node.children[0]].kind == "ReturnStatement" && tsNative.child(t, node.children[0], "expression") != 0 && a <= node.start) {
+      offer(actions, only, "refactor.rewrite.arrow.braces.remove", "Add or remove braces in an arrow function: Remove braces from arrow function", body)
+    }
+  }
+  let flow: tsExtract.Flow = { refs: [], exposed: [], valid: true }
+  if (target.first != 0 && (only == "" || only == "refactor" || only.startsWith("refactor.extract"))) {
+    if (!tsExtract.typeNode(t, target.first)) flow = tsExtract.captures(w, t, target)
+    if (flow.valid) for (const choice of tsExtract.choices(t, target, flow.refs)) {
+      offer(actions, only, choice.kind, choice.title, choice.scope)
+    }
+  }
+  return { source: t, target, flow, inline, actions }
+}
+
+function selected(action: json.Value, intent: string): bool {
+  const kind = wirecore.text(action, "kind")
+  return match (intent) {
+    "extractVariable" => kind == "refactor.extract.constant",
+    "extractFunction" => kind == "refactor.extract.function",
+    "extractMethod" => kind == "refactor.extract.function" && wirecore.text(action, "title").includes("Extract to method in "),
+    "inline" => kind == "refactor.inline.variable",
+    _ => false
+  }
+}
+
+function prepare(mut w: lspServerManager.World, choices: Choices, action: json.Value, given: string, namedAction: bool, seat: string): opsPrepare.Prepared uses files, shell, network, clock, random fails lspServerManager.LspError {
+  const t = choices.source
+  const target = choices.target
+  const scope = wirecore.number(action, "nativeScope")
+  const kind = wirecore.text(action, "kind")
+  let changes: tsEdits.Edit[] = []
+  if (kind.startsWith("refactor.rewrite.export.") || kind == "refactor.rewrite.parameters.toDestructured") {
+    return tsRewrite.projectEdits(w, t, scope, kind, seat)
+  }
+  if (kind == "refactor.rewrite.string") {
+    changes.push(tsEdits.replace(t, scope, tsRewrite.template(t, scope)))
+  } else if (kind == "refactor.rewrite.function.returnType") {
+    changes = tsRewrite.inferred(w, t, scope)
+  } else if (kind == "refactor.rewrite.property.generateAccessors") {
+    changes = tsRewrite.accessorEdits(t, scope)
+  } else if (kind == "refactor.inline.variable") {
+    changes = choices.inline
+  } else if (kind == "refactor.extract.constant") {
+    changes = tsExtract.declaration(t, target, scope, given, namedAction)
+  } else if (kind == "refactor.extract.function") {
+    changes = tsExtract.functionEdits(w, t, target, choices.flow, scope, given)
+  } else if (kind == "refactor.extract.type" || kind == "refactor.extract.interface") {
+    changes = tsExtract.typeEdits(t, target, kind == "refactor.extract.interface")
+  } else if (kind == "refactor.rewrite.arrow.braces.add") {
+    const margin = tsEdits.indent(t, t.nodes[scope].start)
+    changes.push(tsEdits.replace(t, scope, `{\n${margin}  return ${tsNative.code(t, scope)}${tsEdits.semi(t)}\n${margin}}`))
+  } else if (kind == "refactor.rewrite.arrow.braces.remove") {
+    const value = tsNative.child(t, t.nodes[scope].children[0], "expression")
+    const raw = tsNative.code(t, value)
+    changes.push(tsEdits.replace(t, scope, t.nodes[value].kind == "ObjectLiteralExpression" ? `(${raw})` : raw))
+  }
+  if (changes.length == 0) return opsPrepare.refusedPrepare(ideLspWords.LSP_REFACTOR_NO_MATCH.today)
+  let snapshots: Map<string, string> = new Map()
+  snapshots.set(t.path, t.text)
+  return { ok: true, files: [tsEdits.file(t, changes, false)], snapshots, reason: "" }
+}

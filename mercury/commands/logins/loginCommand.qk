@@ -1,0 +1,345 @@
+const CLOSED = "/logins closed \u{2014} no credential changed"
+
+function accounts(snapshot: loginsFacts.LoginsScreenFacts | null = null): Map<string, SignInFlow.AccountView> uses files, shell, clock, random, screen, secrets {
+  const facts = snapshot ?? loginsFacts.collectLoginsScreenFacts(clock.now())
+  let badges: Map<string, string> = new Map()
+  let refusing: Map<string, string[]> = new Map()
+  let found: Map<string, SignInFlow.AccountView> = new Map()
+  for (const arm of loginsFacts.loginsCatalogue()) {
+    const state = loginsFacts.loginsRowStateOf(arm, facts)
+    if (state.chip != "" && (state.signedIn || state.loud)) {
+      badges.set(arm.row.value, state.chip)
+    }
+    const refusal = facts.refusals.get(arm.familyId)
+    if (refusal != null) {
+      refusing.set(arm.row.value, [`${routeLaw.providerDisplayName(arm.familyId)}${itemGap.GAP}refused (HTTP ${refusal.status})`, state.chip])
+    }
+    const slots = loginsFacts.loginsArmSlots(arm, loginsFacts.groupOf(facts, arm.familyId))
+    if (slots.length == 0 || arm.row.value.startsWith("compat/")) {
+      continue
+    }
+    const detail = loginsFacts.loginsDetailLines(arm, facts)
+    found.set(arm.row.value, { detail, heading: `${detail[0]}${itemGap.GAP}${state.chip}`, refused: facts.refusals.get(arm.familyId) != null, slots, switchable: loginsFacts.loginsSwitchableFamily(arm, facts) })
+  }
+  SignInFlow.chipped(badges)
+  SignInFlow.refused(refusing)
+  return found
+}
+
+function geminiLegs() uses files, shell, clock, secrets {
+  const facts = geminiConnectGuide.liveGeminiConnectFacts()
+  let rows: string[][] = []
+  for (const row of geminiConnectGuide.geminiConnectRows(facts, clock.now())) {
+    const value = row[1]
+    rows.push([row[0], geminiConnectGuide.geminiConnectRowAction(facts, value) == "activate" ? `activate:${value}` : value == "google" && geminiConnectGuide.geminiGuideOpeningStep(facts) == 6 ? "google6" : value])
+  }
+  rows.push(agyConnectRow.agyConnectRow(agyConnectRow.agyRowFacts() ?? agyConnectRow.refreshAgyRowFacts()))
+  SignInFlow.legged("gemini", rows)
+  SignInFlow.geminiClientId(geminiAccounts.geminiOauthClientConfig()?.clientId ?? "")
+}
+
+function legs() uses files, shell, clock, secrets {
+  SignInFlow.legged("meta", metaLogin.metaConnectRows(metaLogin.liveMetaConnectFacts(), clock.now()))
+  geminiLegs()
+  SignInFlow.xaiKeyStanding(xaiAccounts.resolveXaiApiKey() != null)
+}
+
+door function begin(id: string, name: string, way: string, key: string, plan: string): int uses files, shell, screen, network, random, clock, secrets {
+  macOsKeychainStorage.clearRefusal()
+  return way == "stored" ? jobs.kept(spawn storing(name, key, plan)) : jobs.kept(spawn signingIn(id, name, way, plan))
+}
+
+function storing(name: string, key: string, plan: string): int uses files, shell, screen, network, random, clock, secrets {
+  const card = loginFamilyRows.cardOf(name)
+  const store = card?.store
+  const storePlan = card?.storePlan
+  const outcome: compatRoadLogin.Stored = name == "xai" && plan == "management" ? xaiLogin.storeXaiManagementKeyLogin(key.trim()) : store != null ? store(key.trim()) : storePlan != null ? storePlan(key.trim(), plan) : { ok: false, stored: false, receipt: "" }
+  SignInFlow.stored(outcome, accounts())
+  openWantedPage()
+  legs()
+  chat.repaint(clock.now())
+  return outcome.ok ? 0 : 1
+}
+
+function openWantedPage() uses files, shell {
+  const page = SignInFlow.pageWanted()
+  if (page != "" && authCodeListener.openBrowser(page)) {
+    SignInFlow.pageOpened(page)
+  } else if (page != "") {
+    SignInFlow.pageMissed(page)
+  }
+}
+
+door function hostRunning(state: compatCardWords.HostCardState): int uses files, shell, screen, network, random, clock, secrets {
+  return jobs.kept(spawn hostRun(state))
+}
+
+function hostRun(state: compatCardWords.HostCardState): int uses files, shell, screen, network, random, clock, secrets {
+  const move = compatCardWords.hostCardRun(state)
+  loginFamilyRows.refreshEndpoints()
+  hostSettled(SignInFlow.hostApplied(move))
+  chat.repaint(clock.now())
+  return move.done != null && (move.done?.ok ?? false) ? 0 : 1
+}
+
+function hostSettled(after: SignInFlow.HostAfter) uses files, shell, screen, network, random, clock, secrets {
+  if (after.run) {
+    const state = SignInFlow.hostShot()
+    if (state != null) {
+      hostRunning(state)
+    }
+    return
+  }
+  if (after.closeWith != "") {
+    chat.unpop("logins")
+    chat.note(after.closeWith)
+    return
+  }
+  openWantedPage()
+}
+
+door function endpointRunning(name: string, key: string, removing: bool): int uses files, shell, screen, network, random, clock, secrets {
+  return jobs.kept(spawn endpointRun(name, key, removing))
+}
+
+function endpointRun(name: string, key: string, removing: bool): int uses files, shell, screen, network, random, clock, secrets {
+  if (removing) {
+    const done = compatCardWords.removeEndpoint(name)
+    loginFamilyRows.refreshEndpoints()
+    const closing = SignInFlow.endpointEnded(done.ok, done.receipt, accounts())
+    if (closing != "") {
+      chat.unpop("logins")
+      chat.note(closing)
+    }
+    chat.repaint(clock.now())
+    return done.ok ? 0 : 1
+  }
+  const outcome = compatLogin.storeCompatApiKeyLogin(name, key, clock.now())
+  loginFamilyRows.refreshEndpoints()
+  SignInFlow.stored(outcome, accounts())
+  chat.repaint(clock.now())
+  return outcome.ok ? 0 : 1
+}
+
+door function bootSlotRun(id: string): int uses files, shell, screen, network, random, clock, secrets {
+  return jobs.kept(spawn slotRun.cardRun(id))
+}
+
+door function addingRun(next: string): int uses files, shell, screen, network, random, clock, secrets {
+  return jobs.kept(spawn adding(next))
+}
+
+function adding(first: string): int uses files, shell, screen, network, random, clock, secrets {
+  let next = first
+  let move = compatCardWords.addEndpointRun(SignInFlow.addShot(), next)
+  while (true) {
+    if (move.done != "") {
+      loginFamilyRows.refreshEndpoints()
+    }
+    SignInFlow.addMoved(move)
+    chat.repaint(clock.now())
+    if (move.next == "") {
+      return move.done != "" && move.ok ? 0 : 1
+    }
+    next = move.next
+    move = compatCardWords.addEndpointRun(move.state, next)
+  }
+}
+
+door function readSignedIn(id: string) uses files, shell, network, clock, random, screen, secrets {
+  jobs.kept(spawn compatCatalogue.refreshCompatCatalogues(false, id, clock.now()))
+}
+
+function signingIn(id: string, name: string, first: string, plan: string): int uses files, shell, screen, network, random, clock, secrets {
+  if (first == "slot") {
+    const id = name.startsWith("compat/") ? name.slice(7) : name.startsWith("sign-in/") ? name.slice(8) : name
+    const status = slotRun.cardRun(id)
+    if (status == 0) {
+      readSignedIn(id)
+    }
+    const receipt = SignInFlow.slotEnded(accounts())
+    if (receipt != "") {
+      chat.unpop("logins")
+      chat.note(receipt)
+    }
+    legs()
+    chat.repaint(clock.now())
+    return status
+  }
+  let way = first
+  let status = 1
+  while (way != "") {
+    status = way == "browser" && id == "gemini" ? geminiAccounts.runGeminiConnect(plan) : (way == "plan" || way == "google") && id == "gemini" ? geminiAccounts.runGeminiConnect(way) : (way == "browser" || way == "headless") && id == "devin" ? devinAccounts.runDevinConnect(way) : way == "device" ? deviceRuns.run(id, plan) : way == "headless" && id == "openrouter" ? openrouterLogin.runOpenrouterConnect("headless") : id == "anthropic" ? oauthIndex.signIn() : id == "openai" ? openaiLogin.signIn() : browser.signIn(name, false)
+    way = SignInFlow.ended(status, accounts())
+    mouseHandedBack()
+    legs()
+    chat.repaint(clock.now())
+  }
+  return status
+}
+
+function mouseHandedBack() uses screen {
+  if (SignInFlow.mouseGiven()) {
+    chat.capture("on")
+  }
+}
+
+function keySavedReceipt(): string uses files, shell, secrets {
+  const receipt = loginReceipt.loginSuccessReceipt(wirecore.text(globalConfig.getGlobalConfig().oauthAccount, "emailAddress"))
+  const shadow = credentialsAuth.loginShadowWarning()
+  return shadow != null ? `${receipt}\n${shadow}` : receipt
+}
+
+function closed(mut chatting: chat.Chatting, receipt: string) uses files, shell, screen, network, random, clock, secrets {
+  mouseHandedBack()
+  const seat = focusedConnector.focusedSessionId()
+  if (seat != "") {
+    const facts = daemonConnector.modelFacts(seat)
+    chat.switched(facts.effective, facts.effort ?? "", providerUsage.activeSourceUsage(facts.effective))
+  } else {
+    const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
+    chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))
+  }
+  if (receipt != "") {
+    anthropicUsageState.want("sign-in")
+    useApiKeyVerification.startReverify(true)
+  }
+  chat.note(receipt != "" ? receipt : CLOSED)
+  useAuthWallHold.afterDoor("logins")
+}
+
+function call(args: string, mut chatting: chat.Chatting, command: commands.Command): processSlashCommand.Answer uses files, shell, screen, network, random, clock, secrets {
+  const words = args.trim().split(" ").filter(word => word != "")
+  const typed = words.length > 0 && words[0].startsWith("--") ? words[0] : ""
+  const flag = typed == "--pick" ? (SignInFlow.clicked(words.length > 1 ? parseInt(words[1]) ?? -1 : -1, clock.now()) == SignInFlow.START_LINE ? "--start" : "--picked") : typed
+  if (flag == "--picked") {
+    return "done"
+  }
+  if (flag == "--start") {
+    const want = SignInFlow.wanted()
+    if (want.way == "stored") {
+      begin(want.id, want.name, want.way, want.key, want.plan)
+    } else if (want.way == "key" && want.id == "anthropic") {
+      const outcome = anthropicLogin.storeAnthropicApiKeyLogin(want.key, want.plan == "key" ? "" : want.plan)
+      if (outcome.stored) {
+        chat.unpop("logins")
+        closed(chatting, keySavedReceipt())
+      } else {
+        SignInFlow.keyRefused(outcome.receipt, outcome.needsWorkspace, want.key)
+      }
+    } else if (want.way == "key") {
+      const status = signin.keep(want.id, want.key)
+      SignInFlow.settled(status != 0 ? "" : loginReceipt.loginSuccessReceipt(null))
+      SignInFlow.ended(status, accounts())
+    } else if (want.way == "add") {
+      const move = compatCardWords.addEndpointSubmit(SignInFlow.addShot(), want.key)
+      SignInFlow.addMoved(move)
+      if (move.next != "") {
+        addingRun(move.next)
+      }
+    } else if (want.way == "host-start") {
+      const host = compatCardWords.compatCardHostOf(want.name.slice(7))
+      if (host != null) {
+        hostSettled(SignInFlow.hostApplied(compatCardWords.hostCardStart(host)))
+      }
+    } else if (want.way == "host-submit") {
+      const state = SignInFlow.hostShot()
+      if (state != null) {
+        hostSettled(SignInFlow.hostApplied(compatCardWords.hostCardSubmit(state, want.key)))
+      }
+    } else if (want.way == "host-run") {
+      const state = SignInFlow.hostShot()
+      if (state != null) {
+        hostRunning(state)
+      }
+    } else if (want.way == "endpoint-key" || want.way == "endpoint-remove") {
+      endpointRunning(want.name.slice(7), want.key, want.way == "endpoint-remove")
+    } else if (want.way == "add-run") {
+      addingRun("write")
+    } else if (want.way == "agy") {
+      const run = agyConnectRow.runAgyRow()
+      SignInFlow.agyRan(run.ok, run.lines)
+      if (run.ok) {
+        chat.hopTo(daemonConnector.recordPathOf(run.sessionId))
+        chat.orderDue("route:hop")
+      }
+      legs()
+    } else if (want.way == "ai-plan-off" && want.id == "gemini") {
+      SignInFlow.stored(geminiAccounts.disconnectGeminiAiPlanAtGoogle(), accounts())
+      legs()
+    } else if (want.way == "switch" && want.id == "gemini") {
+      SignInFlow.stored(geminiLogin.activateGeminiSource(want.plan == "key" ? "api-key" : want.plan == "google" ? "oauth" : want.plan), accounts())
+      legs()
+    } else if (want.way == "client") {
+      const trouble = geminiAccounts.writeGeminiOauthClientConfig(want.plan, want.key)
+      if (trouble != "") {
+        SignInFlow.guideNote(`Could not store the client config: ${trouble}`)
+      } else {
+        legs()
+        SignInFlow.guideBack(6, "")
+        const next = SignInFlow.wanted()
+        begin(next.id, next.name, next.way, "", next.plan)
+      }
+    } else if (want.way == "switch" && want.id == "meta") {
+      SignInFlow.stored(metaLogin.activateMetaSource(want.plan == metaLogin.META_ACTIVATE_KEY ? "api-key" : "muse-code"), accounts())
+      legs()
+    } else if (want.way == "switch") {
+      const family = accounts().get(want.name)?.switchable ?? want.name
+      const outcome = slotSwitch.switchActiveSlot(family, null)
+      SignInFlow.told(outcome.receipt, outcome.switched, accounts())
+      legs()
+    } else if (want.way.startsWith("remove ")) {
+      const slot = (accounts().get(want.name)?.slots ?? []).find(held => held.id == want.way.slice(7))
+      if (slot != null) {
+        const outcome = accountSlotsRemoval.executeSlotRemoval(slot)
+        SignInFlow.told(outcome.note, outcome.mutated, accounts())
+      }
+      legs()
+    } else if (want.way != "") {
+      begin(want.id, want.name, want.way, "", want.plan)
+    }
+    return "done"
+  }
+  if (flag == "--page") {
+    const page = SignInFlow.pageWanted()
+    if (page != "" && authCodeListener.openBrowser(page)) {
+      SignInFlow.pageOpened(page)
+    } else if (page != "") {
+      SignInFlow.pageMissed(page)
+    }
+    return "done"
+  }
+  if (flag == "--copy") {
+    const ask = SignInFlow.copyAsk()
+    if (ask.text == "") {
+      return "done"
+    }
+    if (ask.again) {
+      lentTerminal.showSignInAddressLine(ask.text)
+      return "done"
+    }
+    if (SignInFlow.copied(ask.text, ask.what, signInCopy.signInCopySaid(signInCopy.copyForSignIn(ask.text), ask.what), clock.now())) {
+      chat.capture("off")
+    }
+    return "done"
+  }
+  if (flag == "--closed") {
+    closed(chatting, SignInFlow.changed())
+    return "done"
+  }
+  const named = words.filter(word => !word.startsWith("--"))
+  const focus = named.length == 0 ? "" : named[0].startsWith("compat/") ? named[0] : familyWords.familyOfWord(named[0].toLowerCase()) ?? ""
+  legs()
+  loginFamilyRows.refreshEndpoints()
+  const facts = loginsFacts.collectLoginsScreenFacts(clock.now())
+  const views = accounts(facts)
+  const asked = loginFamilyRows.loginFamilyRows().some(row => row.value == focus) ? focus : ""
+  SignInFlow.opened(asked != "" ? asked : loginFamilyRows.loginFamilyFocusFor(facts.defaultFamily ?? ""), views, bedrockLogin.bedrockKeyStoreLine(), moonshotAccounts.moonshotLoginRegion())
+  if (!chat.popup({ ...settingsPopup.request("logins", "", "esc or click outside closes", 100, 29), bodyOwnsEscape: true })) {
+    chatting.status = 1
+    processSlashCommand.refuseUnavailable(command)
+    return "done"
+  }
+  const run = asked == "" ? "" : SignInFlow.entered(clock.now())
+  return run.startsWith("/logins ") ? call(run.slice("/logins ".length), chatting, command) : "done"
+}

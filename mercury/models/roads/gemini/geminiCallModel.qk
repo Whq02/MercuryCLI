@@ -1,0 +1,336 @@
+const GEMINI_REASONING_EFFORTS = cataloguePins.GEMINI_REASONING_EFFORTS.value
+const GEMINI_PLAN_CREDENTIAL_HINT = "no Google sign-in for Gemini \u{2014} /logins \u{2192} Sign in with Google."
+const HEX = "0123456789abcdef"
+const GEMINI_PLAN_BARE_INVALID_ARGUMENT = "Request contains an invalid argument."
+const GEMINI_KEY_INTERACTIONS_MODELS = routePins.GEMINI_KEY_INTERACTIONS_MODELS.value
+
+ring(256) let routedModelsTold: string[] = []
+cache(32) let planLastGoodBase: Map<string, string> = new Map()
+cache(32) let planOrderedBases: Map<string, string[]> = new Map()
+
+door function orderedGeminiPlanBases(projectId: string, bases: string[]): string[] {
+  const lastGood = planLastGoodBase.get(projectId)
+  const ordered = lastGood != null && bases.includes(lastGood) ? [lastGood, ...bases.filter(base => base != lastGood)] : [...bases]
+  planOrderedBases.set(projectId, ordered)
+  return ordered
+}
+
+door function servedBy(projectId: string, via: int) {
+  const ordered = planOrderedBases.get(projectId) ?? []
+  if (via >= 0 && via < ordered.length) {
+    planLastGoodBase.set(projectId, ordered[via])
+  }
+}
+
+door function toldRouted(model: string): bool {
+  if (routedModelsTold.includes(model)) {
+    return true
+  }
+  routedModelsTold.push(model)
+  return false
+}
+
+function listedModel(model: string): geminiCatalogue.GeminiLiveModel | null uses files, shell, secrets {
+  const snapshot = geminiCatalogue.held()
+  if (snapshot == null || snapshot.models.length == 0) {
+    return null
+  }
+  const id = promptTier.stripBrackets(model.trim()).toLowerCase()
+  return snapshot.models.find(row => row.id.toLowerCase() == id && !geminiCatalogue.makesNoChat(row))
+}
+
+function geminiEffortVocabularyFor(model: string): string[] uses files, shell, secrets {
+  const snapshot = geminiCatalogue.held()
+  if (snapshot == null || snapshot.models.length == 0) {
+    return geminiPins.geminiRequestPin(model)?.thinkingLevels ?? []
+  }
+  const listed = listedModel(model)
+  if (listed == null || listed.thinking != true) {
+    return []
+  }
+  return geminiPins.geminiRequestPin(model)?.thinkingLevels ?? GEMINI_REASONING_EFFORTS
+}
+
+function keyTarget(model: string, kind: string, baseUrl: string): route.Target uses files, shell, secrets {
+  const google = baseUrl == "https://generativelanguage.googleapis.com/v1beta"
+  const interactions = kind == "api-key" && google && GEMINI_KEY_INTERACTIONS_MODELS.includes(model)
+  const vocabulary = geminiEffortVocabularyFor(model)
+  const variant = vocabulary.length == 0 ? "noeffort" : vocabulary.join("+")
+  const auth = kind == "api-key" ? "x-goog-api-key" : "bearer"
+  if (interactions) {
+    return { family: "gemini", wire: "interactions", host: "generativelanguage.googleapis.com", port: 443, path: "/v1beta/interactions", model, auth, variant }
+  }
+  return { family: "gemini", wire: "generatecontent", host: "generativelanguage.googleapis.com", port: 443, path: `/v1beta/models/${percent.encode(model)}:streamGenerateContent?alt=sse`, model, auth, variant }
+}
+
+function planTarget(model: string, effort: string, auth: geminiAccounts.GeminiRequestAuth): route.Target | null uses files, shell, secrets {
+  const plan = auth.plan
+  if (plan == null || plan.bases.length == 0) {
+    return null
+  }
+  const ordered = orderedGeminiPlanBases(plan.projectId, plan.bases)
+  const suffix = "/v1internal:streamGenerateContent?alt=sse"
+  const first = route.address(ordered[0])
+  const origin = first != null && !first.plain && first.port == 443 ? first : route.address(geminiPlanAccess.ANTIGRAVITY_CODE_ASSIST_BASES[0])
+  if (origin == null) {
+    return null
+  }
+  const wire = geminiCatalogue.geminiPlanWireModel(routeLaw.qualifiedWireId(model), effort == "" ? null : effort)
+  const row = geminiCatalogue.geminiPlanEffortVocabularyFor(wire)
+  const vocabulary = row.length > 0 ? row : geminiCatalogue.geminiPlanEffortVocabularyFor(model)
+  return { family: "gemini", wire: "generatecontent", host: origin.host, port: origin.port, path: `${origin.path}${suffix}`, model: wire, auth: "bearer", variant: vocabulary.length == 0 ? "plan+noeffort" : `plan+${vocabulary.join("+")}`, failover: ordered.slice(1).map(base => `${base}${suffix}`) }
+}
+
+function admitPlan(target: route.Target, request: dialog.Request, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
+  const roster = geminiCatalogue.getCachedGeminiPlanCatalogue()
+  if (roster == null || roster.models.length == 0) {
+    geminiCatalogue.refreshGeminiPlanCatalogue(false, now)
+  }
+  const auth = geminiAccounts.resolveGeminiRequestAuth("plan", false)
+  const planned = auth == null ? null : planTarget(target.model, request.effort, auth)
+  if (planned == null) {
+    return { refusal: `${GEMINI_PLAN_CREDENTIAL_HINT} Model '${target.model}' cannot run.`, kind: "auth", target }
+  }
+  return { refusal: "", kind: "", target: planned }
+}
+
+function admitAiPlan(target: route.Target): compatChatCallModel.Admitted {
+  const row = geminiAiPlanModels.geminiAiPlanModel(routeLaw.qualifiedWireId(target.model))
+  if (row == null) {
+    return { refusal: geminiAiPlanRefusals.geminiAiPlanModelNotServedWords(target.model), kind: "invalid", target }
+  }
+  return { refusal: "", kind: "", target: { family: "gemini", wire: "interactions", host: "generativelanguage.googleapis.com", port: 443, path: "/v1beta/interactions:createPerUserQuota", model: row.id, auth: "bearer", variant: row.levels.length == 0 ? "noeffort" : row.levels.join("+") } }
+}
+
+function admit(target: route.Target, request: dialog.Request, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
+  const source = geminiAccounts.activeGeminiSource()
+  const kind = source?.kind
+  if (kind == "ended-plan") {
+    return { refusal: geminiAccounts.GEMINI_PLAN_ENDED_WORDS, kind: "auth", target }
+  }
+  if (kind == "plan") {
+    return admitPlan(target, request, now)
+  }
+  if (kind == "ai-plan") {
+    return admitAiPlan(target)
+  }
+  if (kind == null) {
+    return { refusal: "", kind: "", target }
+  }
+  catalogueOnDemand.readCatalogueIfPending("gemini", false)
+  const requested = target.model
+  const routed = kind == "api-key" ? geminiPins.geminiKeyRoute(requested, dates.iso(now).slice(0, 10)) : null
+  const model = routed?.id ?? requested
+  const notes = routed != null && !toldRouted(requested) ? [routed.notice] : null
+  return { refusal: "", kind: "", target: keyTarget(model, kind, geminiAccounts.geminiApiBase()), notes }
+}
+
+function hexOf(bytes: int[]): string {
+  let out = ""
+  for (const b of bytes) {
+    out += HEX[b >> 4]
+    out += HEX[b & 15]
+  }
+  return out
+}
+
+function planUuid(hex: string): string {
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
+function planEnvelope(projectId: string, wireModel: string, conversation: string, step: int, now: int): json.Value {
+  const digest = hexOf(shash256.digest(conversation.bytes()))
+  const trajectoryId = planUuid(digest.slice(32))
+  const claude = geminiCodec.geminiPlanServesClaude(wireModel) ? "true" : "false"
+  let labels: Map<string, json.Value> = new Map()
+  labels.set("last_step_index", String(step - 1))
+  labels.set("trajectory_id", trajectoryId)
+  labels.set("used_claude", claude)
+  labels.set("used_claude_conservative", claude)
+  let envelope: Map<string, json.Value> = new Map()
+  envelope.set("projectId", projectId)
+  envelope.set("requestId", `agent/${planUuid(digest)}/${now}/${trajectoryId}/${step}`)
+  envelope.set("sessionId", `-${parseInt(digest.slice(0, 15), 16) ?? 0}`)
+  envelope.set("labels", labels)
+  return envelope
+}
+
+function planFixedTokens(request: dialog.Request): int {
+  let tools: string[] = []
+  for (const tool of request.tools) {
+    tools.push(`{"type":"function","function":{"name":${json.stringify(tool.name)},"description":${json.stringify(tool.description)},"parameters":${tool.schema == "" ? "{}" : tool.schema}}}`)
+  }
+  const system = dialog.instructions(request)
+  return requestGauge.requestGaugeFixed(`[[${system == "" ? "" : `{"role":"system","content":${json.stringify(system)}}`}],[${tools.join(",")}]]`).tokens
+}
+
+function preparedPlan(target: route.Target, request: dialog.Request, wireEffort: string, plainTools: bool): dialog.Request uses files, shell, network, clock, random, screen, secrets {
+  const auth = geminiAccounts.resolveGeminiRequestAuth("plan", false)
+  const plan = auth?.plan
+  const ceiling = geminiCatalogue.geminiPlanOutputTokenLimitFor(target.model)
+  const capped = ceiling == null ? request.maxOutput : min(request.maxOutput > 0 ? request.maxOutput : ceiling, ceiling)
+  let fitted = capped
+  if (capped > 0) {
+    const fit = outputFit.fitOutputTokensForRequest(capped, request.history, target.model, planFixedTokens(request), 0)
+    if (fit.clamped) {
+      debugLog.logForDebugging(outputFit.outputFitWords(fit, target.model), "debug")
+    }
+    fitted = fit.tokens
+  }
+  const owner = resolveOwner.processOwnerForLane(request.seat ?? null)
+  const first = toolEconomy.firstConversationRow(request.history)
+  const conversation = `${owner}|${first == "empty" ? "" : first}`
+  const step = request.history.filter(turn => turn.role == "assistant").length + 2
+  let extra: Map<string, json.Value> = new Map()
+  const generation = generationConfig(target.model, fitted, wireEffort)
+  if (generation != null) {
+    extra.set("generationConfig", wirecore.parse(generation))
+  }
+  let envelope = planEnvelope(plan?.projectId ?? "", target.model, conversation, step, clock.now())
+  if (plainTools && envelope != null && envelope.kind == "map") {
+    envelope.map.set("toolMode", "AUTO")
+  }
+  extra.set("plan", envelope)
+  let headers: Map<string, string> = new Map()
+  headers.set("user-agent", auth?.headers.get("user-agent") ?? "")
+  return { ...request, effort: wireEffort, maxOutput: fitted, extra: json.stringify(extra), extraHeaders: headers }
+}
+
+function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, network, clock, random, screen, secrets {
+  return preparedWith(target, request, false)
+}
+
+function preparedWith(target: route.Target, request: dialog.Request, plainTools: bool): dialog.Request uses files, shell, network, clock, random, screen, secrets {
+  const unspoken: string[] = []
+  const vocabulary = target.variant == "noeffort" || target.variant == "plan+noeffort" ? unspoken : target.variant.split("+").filter(word => word != "plan")
+  const thinkingEnabled = request.thinking != "" && thinking.sessionThinkingEnabled()
+  const effortValue = request.effort == "" || request.effort == "none" ? null : request.effort
+  let wireEffort: string | null = null
+  if (vocabulary.length > 0) {
+    wireEffort = !thinkingEnabled ? compatWire.thinkingOffWireEffort(vocabulary) : effortValue == null ? null : vocabulary.includes(effortValue) ? effortValue : gptPins.nearestSupportedWireEffort(effortValue, vocabulary)
+  }
+  if (target.variant.startsWith("plan")) {
+    return preparedPlan(target, request, wireEffort ?? "", plainTools)
+  }
+  if (target.wire == "interactions") {
+    const apiKey = target.auth == "x-goog-api-key" ? geminiAccounts.resolveGeminiRequestAuth(null, false)?.headers.get("x-goog-api-key") ?? "" : ""
+    const pinned = apiKey == "" ? request : geminiFiles.pinGeminiFiles(target, request, apiKey)
+    return { ...pinned, responseMedia: geminiPins.geminiRequestPin(target.model)?.responseMedia, effort: wireEffort ?? "", maxOutput: geminiMaxOutput(target.model, request.maxOutput), extra: `{"promptTokens":${streamIdleBudget.estimateRequestTokens(request)}}` }
+  }
+  const generation = generationConfig(target.model, request.maxOutput, wireEffort ?? "")
+  return { ...request, responseMedia: geminiPins.geminiRequestPin(target.model)?.responseMedia, effort: wireEffort ?? "", extra: generation == null ? "{}" : `{"generationConfig":${generation}}` }
+}
+
+function headers(): Map<string, string> uses files, shell, network, clock, secrets, random, screen {
+  const auth = geminiAccounts.resolveGeminiRequestAuth(null, false)
+  return auth == null ? new Map() : auth.headers
+}
+
+function geminiThinkingConfig(model: string, effort: string): string | null {
+  const budget = familyPins.THINKING_BUDGETS.value.get(effort)
+  if (geminiCodec.geminiPlanServesClaude(model)) {
+    return budget == null ? null : `{"includeThoughts":true,"thinkingBudget":${budget}}`
+  }
+  if (budget != null && familyPins.thinkingBudgets(model) != null) {
+    return `{"thinkingBudget":${budget}}`
+  }
+  return effort == "" || model.endsWith(`-${effort}`) ? null : `{"thinkingLevel":${json.stringify(effort.toUpperCase())}}`
+}
+
+function geminiMaxOutput(model: string, requested: int): int {
+  if (geminiCodec.geminiPlanServesClaude(model)) {
+    return min(requested > 0 ? requested : geminiCodec.GEMINI_PLAN_CLAUDE_OUTPUT_CAP, geminiCodec.GEMINI_PLAN_CLAUDE_OUTPUT_CAP)
+  }
+  const segment = geminiPins.geminiRequestPin(model)?.segmentOutputTokens
+  return requested > 0 && segment != null ? min(requested, segment) : requested
+}
+
+function generationConfig(model: string, maxOutput: int, effort: string): string | null {
+  const ceiling = geminiMaxOutput(model, maxOutput)
+  const thought = effort == "" ? null : geminiThinkingConfig(model, effort)
+  let fields: string[] = []
+  if (ceiling > 0) {
+    fields.push(`"maxOutputTokens":${ceiling}`)
+  }
+  if (thought != null) {
+    fields.push(`"thinkingConfig":${thought}`)
+  }
+  return fields.length == 0 ? null : `{${fields.join(",")}}`
+}
+
+function observed(target: route.Target, reply: dialog.Reply) uses files, shell, secrets {
+  const fault = reply.fault
+  if (!target.variant.startsWith("plan") || (fault != null && fault.status != null)) {
+    return
+  }
+  const facts = geminiAccounts.geminiPlanFacts()
+  if (facts != null) {
+    servedBy(facts.projectId, reply.via ?? 0)
+  }
+}
+
+type PlanState = { attempt: int, attempts: string[], started: int, plainTools: bool }
+
+type PlanStep = { again: bool, reply: dialog.Reply, state: PlanState }
+
+function planBegun(started: int): PlanState {
+  return { attempt: 0, attempts: ["same"], started, plainTools: false }
+}
+
+function wireSaid(fault: dialog.Fault): string {
+  const problem = wirecore.at(wirecore.parse(fault.body ?? ""), "error")
+  const word = wirecore.text(problem, "status")
+  const code = word != "" ? `api-${word}` : `http-${fault.status ?? 0}`
+  const message = wirecore.text(problem, "message")
+  return message != "" ? `${code}: ${message}` : code
+}
+
+function placeWords(inFlight: bool, status: int, elapsedMs: int): string {
+  const seconds = `${max(1, (elapsedMs + 500) / 1000)} s`
+  return inFlight ? `in flight at ${seconds} \u{2014} the request was accepted and the refusal came while the model answered` : `HTTP ${status} after ${seconds}, before any answer byte`
+}
+
+function invalidArgumentWords(model: string, inFlight: bool, status: int, elapsedMs: int, attempts: string[], said: string): string {
+  const retried = attempts.slice(1).map(kind => kind == "plain" ? "plain function calling" : "the same shape").join(", then ")
+  const told = attempts.length == 1 ? "not retried" : `retried ${attempts.length == 2 ? "once" : "twice"} (${retried})`
+  return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: Google refused the request on '${model}' \u{2014} ${placeWords(inFlight, status, elapsedMs)} (INVALID_ARGUMENT, no detail); ${told}. Send again, or /model picks another roster row meanwhile. The wire said: ${said}`
+}
+
+function modelMissingWords(model: string, status: int, said: string): string uses files, shell, secrets {
+  return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: Google serves no model '${model}' to this Google sign-in (HTTP ${status})${geminiCatalogue.geminiPlanRosterKinWords(geminiCatalogue.geminiPlanRosterKin(model))}${itemGap.GAP}/model lists the roster Google serves it; /logins \u{2192} Sign in with Google reads the roster again if the plan changed. The wire said: ${said}`
+}
+
+function planStep(target: route.Target, request: dialog.Request, reply: dialog.Reply, state: PlanState): PlanStep uses files, shell, network, clock, secrets, random, screen {
+  const done: PlanStep = { again: false, reply, state }
+  const fault = reply.fault
+  if (!target.variant.startsWith("plan") || fault == null || reply.parts.length > 0 || state.attempt >= 3) {
+    return done
+  }
+  const model = request.model
+  const said = wireSaid(fault)
+  const status = fault.inStream == true ? 200 : fault.status ?? 0
+  const elapsed = clock.now() - state.started
+  const next = state.attempt + 1
+  if (said.startsWith("api-INVALID_ARGUMENT")) {
+    const inFlight = fault.inStream == true
+    const bare = said.endsWith(GEMINI_PLAN_BARE_INVALID_ARGUMENT)
+    if ((inFlight || bare) && state.attempt < 2) {
+      const plainTools = state.attempt == 1
+      return { again: true, reply, state: { attempt: next, attempts: [...state.attempts, plainTools ? "plain" : "same"], started: clock.now(), plainTools } }
+    }
+    const words = inFlight || bare ? invalidArgumentWords(model, inFlight, status, elapsed, state.attempts, said) : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: Google refused the request on '${model}' \u{2014} ${placeWords(false, status, elapsed)} (INVALID_ARGUMENT, with detail; not retried). The wire said: ${said}`
+    return { ...done, reply: { ...reply, fault: { ...fault, kind: "bad_request", message: words, retryable: false } } }
+  }
+  if (status == 401 || status == 403) {
+    return { ...done, reply: { ...reply, fault: { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: the Google sign-in's token was refused (HTTP ${status})${itemGap.GAP}/logins \u{2192} Sign in with Google signs in again; /model picks another model meanwhile. The wire said: ${said}` } } }
+  }
+  if (status == 404) {
+    geminiCatalogue.refreshGeminiPlanCatalogue(true, clock.now())
+    const wire = geminiCatalogue.geminiPlanWireModel(routeLaw.qualifiedWireId(model), request.effort == "" ? null : request.effort)
+    if (state.attempt == 0 && wire != target.model) {
+      return { again: true, reply, state: { ...state, attempt: next, started: clock.now() } }
+    }
+    return { ...done, reply: { ...reply, fault: { ...fault, kind: "bad_request", message: modelMissingWords(model, status, said), retryable: false } } }
+  }
+  return done
+}

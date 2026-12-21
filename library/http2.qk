@@ -1,0 +1,595 @@
+const LENGTHS = "isxxxxxxxtzxxzxxxxxxxxzxxxxxxxxxbffhibdgffdgdbbbaaabbbbbbbcdkbhfibccccccccccccccccccccccdcdioijbkabababbbaccbbbabcbaabccccckgjixprpprrrsrssssststtrstssssqrsrsstrqprrssqsrrtqrssqqrqsrssprrrsrrsvvporsruvvvwwvtuoqvwwvwtqqvvxwwwptpqrqqsrruuttvsvwvvwwwwwxwwwwwvz"
+const FIXED_TABLE = ":authority\t\n:method\tGET\n:method\tPOST\n:path\t/\n:path\t/index.html\n:scheme\thttp\n:scheme\thttps\n:status\t200\n:status\t204\n:status\t206\n:status\t304\n:status\t400\n:status\t404\n:status\t500\naccept-charset\t\naccept-encoding\tgzip, deflate\naccept-language\t\naccept-ranges\t\naccept\t\naccess-control-allow-origin\t\nage\t\nallow\t\nauthorization\t\ncache-control\t\ncontent-disposition\t\ncontent-encoding\t\ncontent-language\t\ncontent-length\t\ncontent-location\t\ncontent-range\t\ncontent-type\t\ncookie\t\ndate\t\netag\t\nexpect\t\nexpires\t\nfrom\t\nhost\t\nif-match\t\nif-modified-since\t\nif-none-match\t\nif-range\t\nif-unmodified-since\t\nlast-modified\t\nlink\t\nlocation\t\nmax-forwards\t\nproxy-authenticate\t\nproxy-authorization\t\nrange\t\nreferer\t\nrefresh\t\nretry-after\t\nserver\t\nset-cookie\t\nstrict-transport-security\t\ntransfer-encoding\t\nuser-agent\t\nvary\t\nvia\t\nwww-authenticate\t"
+const PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+const WINDOW = 1048576
+const SPACE = 16777216
+const FRAME = 16384
+const TABLE = 4096
+
+type Codes = { first: int[], count: int[], start: int[], symbols: int[] }
+
+type Event = { kind: string, headers: string[][], bytes: int[], code: int }
+
+type Stream = { events: Event[], window: int, block: int[], ending: bool, opened: bool, owed: int }
+
+type Conn = {
+  tls: secureio.Connection | null,
+  fd: int,
+  host: string,
+  wait: int,
+  done: bool,
+  error: string,
+  input: int[],
+  next: int,
+  table: string[][],
+  held: int,
+  limit: int,
+  window: int,
+  initial: int,
+  frame: int,
+  streams: Map<int, Stream>,
+  open: int,
+  last: int,
+  owed: int
+}
+
+type Cursor = { at: int, bad: bool }
+
+const CODES = codes()
+const FIXED = fixed()
+
+function connect(host: string, port: int, limitMs: int): Conn uses clock, network {
+  let c = fresh(host, limitMs)
+  const t = secureio.connectAs(host, port, opening(), limitMs, "h2")
+  c.tls = t
+  if (t.done) {
+    c.done = true
+    c.error = t.error == "" ? `${host} closed the connection` : t.error
+  } else if (t.protocol != "h2") {
+    halt(c, `${host} does not speak HTTP/2`)
+  }
+  return c
+}
+
+function plain(host: string, port: int, limitMs: int): Conn uses clock, network {
+  let c = fresh(host, limitMs)
+  const until = clock.now() + c.wait
+  try {
+    c.fd = network.open(host, port, c.wait)
+  } catch (e: network.TimedOut) {
+    halt(c, `connecting to ${host}:${port} timed out`)
+  } catch (e: network.Unreachable) {
+    halt(c, `${host}:${port} is unreachable`)
+  }
+  write(c, opening(), until)
+  return c
+}
+
+function send(mut c: Conn, headers: string[][], body: int[], end: bool): int uses clock, network {
+  if (c.done || c.last >= 0) {
+    return -1
+  }
+  const id = c.next
+  c.next += 2
+  c.streams.set(id, { events: [], window: c.initial, block: [], ending: false, opened: false, owed: 0 })
+  let block: int[] = []
+  for (const pair of headers) {
+    block.push(0)
+    literal(block, pair[0].toLowerCase())
+    literal(block, pair.length > 1 ? pair[1] : "")
+  }
+  const until = clock.now() + c.wait
+  const closing = end && body.length == 0
+  let at = 0
+  let kind = 1
+  while (at < block.length || kind == 1) {
+    const size = block.length - at < c.frame ? block.length - at : c.frame
+    const last = at + size == block.length
+    write(c, frame(kind, (last ? 4 : 0) | (kind == 1 && closing ? 1 : 0), id, block.slice(at, at + size)), until)
+    at += size
+    kind = 9
+  }
+  if (!closing) {
+    data(c, id, body, end)
+  }
+  return id
+}
+
+function data(mut c: Conn, stream: int, body: int[], end: bool) uses clock, network {
+  const until = clock.now() + c.wait
+  let at = 0
+  let sent = false
+  while (!c.done && !sent) {
+    const s = c.streams.get(stream)
+    if (s == null) {
+      return
+    }
+    const left = body.length - at
+    const room = s.window < c.window ? s.window : c.window
+    const size = left < c.frame ? left < room ? left : room : c.frame < room ? c.frame : room
+    if (left > 0 && size <= 0) {
+      if (clock.now() >= until) {
+        halt(c, `${c.host} gave no room to send within ${c.wait} ms`)
+      } else {
+        advance(c, until)
+      }
+    } else {
+      const last = at + size == body.length
+      write(c, frame(0, last && end ? 1 : 0, stream, body.slice(at, at + size)), until)
+      c.window -= size
+      let kept = s
+      kept.window -= size
+      c.streams.set(stream, kept)
+      at += size
+      sent = last
+    }
+  }
+}
+
+function read(mut c: Conn, stream: int, limitMs: int): Event uses clock, network {
+  const until = clock.now() + limitMs
+  while (true) {
+    const s = c.streams.get(stream)
+    if (s == null) {
+      return happened("reset", -1)
+    }
+    if (s.events.length > 0) {
+      const e = s.events[0]
+      let kept = s
+      kept.events = s.events.slice(1, s.events.length)
+      kept.owed += e.bytes.length
+      c.owed += e.bytes.length
+      const live = e.kind != "end" && e.kind != "reset"
+      if (live && kept.owed >= WINDOW / 2 && !c.done) {
+        write(c, frame(8, 0, stream, word(kept.owed)), clock.now() + c.wait)
+        kept.owed = 0
+      }
+      if (c.owed >= SPACE / 2 && !c.done) {
+        write(c, frame(8, 0, 0, word(c.owed)), clock.now() + c.wait)
+        c.owed = 0
+      }
+      if (live) {
+        c.streams.set(stream, kept)
+      } else {
+        c.streams.delete(stream)
+      }
+      return e
+    }
+    if (c.done) {
+      return happened("reset", -1)
+    }
+    if (clock.now() >= until) {
+      return happened("waiting", 0)
+    }
+    advance(c, until)
+  }
+  return happened("reset", -1)
+}
+
+function reset(mut c: Conn, stream: int) uses clock, network {
+  if (c.streams.has(stream) && !c.done) {
+    write(c, frame(3, 0, stream, word(8)), clock.now() + c.wait)
+  }
+  c.streams.delete(stream)
+}
+
+function close(mut c: Conn) uses clock, network {
+  if (!c.done) {
+    write(c, frame(7, 0, 0, [...word(0), ...word(0)]), clock.now() + (c.wait < 2000 ? c.wait : 2000))
+  }
+  halt(c, c.error)
+}
+
+function fresh(host: string, limitMs: int): Conn {
+  return { tls: null, fd: -1, host, wait: limitMs <= 0 ? 300000 : limitMs, done: false, error: "", input: [], next: 1, table: [], held: 0, limit: TABLE, window: 65535, initial: 65535, frame: FRAME, streams: new Map(), open: 0, last: -1, owed: 0 }
+}
+
+function opening(): int[] {
+  let out: int[] = []
+  for (let i = 0; i < PREFACE.length; i += 1) {
+    out.push(PREFACE.charCodeAt(i))
+  }
+  return [...out, ...frame(4, 0, 0, [0, 2, ...word(0), 0, 4, ...word(WINDOW)]), ...frame(8, 0, 0, word(SPACE - 65535))]
+}
+
+function happened(kind: string, code: int): Event {
+  return { kind, headers: [], bytes: [], code }
+}
+
+function word(value: int): int[] {
+  return [value >> 24 & 255, value >> 16 & 255, value >> 8 & 255, value & 255]
+}
+
+function frame(kind: int, flags: int, stream: int, payload: int[]): int[] {
+  const n = payload.length
+  return [n >> 16 & 255, n >> 8 & 255, n & 255, kind, flags, ...word(stream), ...payload]
+}
+
+function literal(mut out: int[], text: string) {
+  const n = text.length
+  if (n < 127) {
+    out.push(n)
+  } else {
+    out.push(127)
+    let rest = n - 127
+    while (rest >= 128) {
+      out.push(rest & 127 | 128)
+      rest = rest >> 7
+    }
+    out.push(rest)
+  }
+  for (let i = 0; i < n; i += 1) {
+    out.push(text.charCodeAt(i))
+  }
+}
+
+function halt(mut c: Conn, error: string) uses network {
+  const t = c.tls
+  if (t != null) {
+    let s = t
+    secureio.stop(s, 0, "", "")
+    c.tls = s
+  } else if (c.fd >= 0) {
+    network.close(c.fd)
+  }
+  c.fd = -1
+  c.done = true
+  c.error = error
+}
+
+function write(mut c: Conn, bytes: int[], until: int) uses clock, network {
+  const t = c.tls
+  const left = until - clock.now()
+  if (c.done) {
+    return
+  }
+  if (left <= 0) {
+    halt(c, `${c.host} timed out while data was being sent`)
+  } else if (t != null) {
+    let s = t
+    s.deadline = until
+    secureio.sendBytes(s, bytes)
+    c.tls = s
+    if (s.done) {
+      c.done = true
+      c.error = s.error == "" ? `${c.host} closed the connection` : s.error
+    }
+  } else {
+    try {
+      network.send(c.fd, bytes, left)
+    } catch (e: network.TimedOut) {
+      halt(c, `${c.host} timed out while data was being sent`)
+    } catch (e: network.Closed) {
+      halt(c, `${c.host} closed the connection while data was being sent`)
+    }
+  }
+}
+
+function advance(mut c: Conn, until: int) uses clock, network {
+  if (framed(c)) {
+    return
+  }
+  const wait = until - clock.now()
+  const t = c.tls
+  if (wait <= 0 || c.done) {
+    return
+  }
+  if (t == null) {
+    try {
+      const got = network.receive(c.fd, 65536, wait)
+      if (got.length == 0) {
+        halt(c, `${c.host} closed the connection`)
+      }
+      for (const b of got) {
+        c.input.push(b)
+      }
+    } catch (e: network.TimedOut) {
+      return
+    } catch (e: network.Closed) {
+      halt(c, `${c.host} reset the connection`)
+    }
+    return
+  }
+  let s = t
+  const wire = secureio.take(s)
+  if (wire.length == 0) {
+    secureio.pull(s, clock.now() + wait + 1000, wait)
+  } else {
+    const content = secureio.unwrap(s, wire)
+    if (content != null && content.kind == 21) {
+      secureio.stop(s, 0, "closed", `${c.host} closed TLS`)
+    } else if (content != null) {
+      for (const b of content.data) {
+        c.input.push(b)
+      }
+    }
+  }
+  c.tls = s
+  if (s.done) {
+    c.done = true
+    c.error = s.error == "" ? `${c.host} closed the connection` : s.error
+  }
+}
+
+function framed(mut c: Conn): bool uses clock, network {
+  if (c.input.length < 9) {
+    return false
+  }
+  const n = c.input[0] << 16 | c.input[1] << 8 | c.input[2]
+  if (n > FRAME) {
+    halt(c, `${c.host} sent an HTTP/2 frame of ${n} bytes, over the ${FRAME} agreed`)
+    return true
+  }
+  if (c.input.length < 9 + n) {
+    return false
+  }
+  const kind = c.input[3]
+  const flags = c.input[4]
+  const stream = (c.input[5] & 127) << 24 | c.input[6] << 16 | c.input[7] << 8 | c.input[8]
+  const payload = c.input.slice(9, 9 + n)
+  c.input = c.input.slice(9 + n, c.input.length)
+  taken(c, kind, flags, stream, payload)
+  return true
+}
+
+function taken(mut c: Conn, kind: int, flags: int, stream: int, payload: int[]) uses clock, network {
+  const until = clock.now() + c.wait
+  if (c.open != 0 && (kind != 9 || stream != c.open)) {
+    halt(c, `${c.host} broke off a header block`)
+  } else if (kind == 0) {
+    const pad = (flags & 8) != 0 && payload.length > 0 ? payload[0] + 1 : 0
+    const s = c.streams.get(stream)
+    if (pad > payload.length) {
+      halt(c, `${c.host} sent a DATA frame padded past its end`)
+    } else if (s == null) {
+      c.owed += payload.length
+    } else {
+      let kept = s
+      kept.owed += pad
+      c.owed += pad
+      kept.events.push({ kind: "data", headers: [], bytes: payload.slice(pad == 0 ? 0 : 1, payload.length - (pad == 0 ? 0 : pad - 1)), code: 0 })
+      if ((flags & 1) != 0) {
+        kept.events.push(happened("end", 0))
+      }
+      c.streams.set(stream, kept)
+    }
+  } else if (kind == 1 || kind == 9) {
+    const pad = kind == 1 && (flags & 8) != 0 && payload.length > 0 ? payload[0] + 1 : 0
+    const from = (pad == 0 ? 0 : 1) + (kind == 1 && (flags & 32) != 0 ? 5 : 0)
+    const to = payload.length - (pad == 0 ? 0 : pad - 1)
+    const s = c.streams.get(stream)
+    let kept: Stream = s == null ? { events: [], window: 0, block: [], ending: false, opened: false, owed: 0 } : s
+    if (from > to) {
+      halt(c, `${c.host} sent a HEADERS frame padded past its end`)
+      return
+    }
+    for (let i = from; i < to; i += 1) {
+      kept.block.push(payload[i])
+    }
+    kept.ending = kept.ending || kind == 1 && (flags & 1) != 0
+    c.open = (flags & 4) != 0 ? 0 : stream
+    if ((flags & 4) != 0) {
+      const headers = decoded(c, kept.block)
+      kept.block = []
+      if (headers == null) {
+        halt(c, `${c.host} sent a header block that cannot be read`)
+        return
+      }
+      const interim = !kept.opened && headers.length > 0 && headers[0][0] == ":status" && headers[0][1].startsWith("1")
+      kept.events.push({ kind: kept.opened ? "trailers" : "headers", headers, bytes: [], code: 0 })
+      kept.opened = kept.opened || !interim
+      if (kept.ending) {
+        kept.events.push(happened("end", 0))
+      }
+    }
+    if (s != null) {
+      c.streams.set(stream, kept)
+    }
+  } else if (kind == 3 && payload.length == 4) {
+    const s = c.streams.get(stream)
+    if (s != null) {
+      let kept = s
+      kept.events.push(happened("reset", payload[0] << 24 | payload[1] << 16 | payload[2] << 8 | payload[3]))
+      c.streams.set(stream, kept)
+    }
+  } else if (kind == 4 && (flags & 1) == 0) {
+    for (let at = 0; at + 6 <= payload.length; at += 6) {
+      const key = payload[at] << 8 | payload[at + 1]
+      const value = payload[at + 2] << 24 | payload[at + 3] << 16 | payload[at + 4] << 8 | payload[at + 5]
+      if (key == 4) {
+        for (const id of c.streams.keys()) {
+          const s = c.streams.get(id)
+          if (s != null) {
+            let kept = s
+            kept.window += value - c.initial
+            c.streams.set(id, kept)
+          }
+        }
+        c.initial = value
+      } else if (key == 5 && value >= FRAME) {
+        c.frame = value < 1048576 ? value : 1048576
+      }
+    }
+    write(c, frame(4, 1, 0, []), until)
+  } else if (kind == 6 && (flags & 1) == 0) {
+    write(c, frame(6, 1, 0, payload), until)
+  } else if (kind == 7 && payload.length >= 8) {
+    c.last = (payload[0] & 127) << 24 | payload[1] << 16 | payload[2] << 8 | payload[3]
+    const code = payload[4] << 24 | payload[5] << 16 | payload[6] << 8 | payload[7]
+    c.error = `${c.host} is going away, code ${code}${payload.length > 8 ? ": " + String.fromCharCode(...payload.slice(8, payload.length)) : ""}`
+    for (const id of c.streams.keys()) {
+      const s = c.streams.get(id)
+      if (s != null && id > c.last) {
+        let kept = s
+        kept.events.push(happened("reset", code))
+        c.streams.set(id, kept)
+      }
+    }
+  } else if (kind == 8 && payload.length == 4) {
+    const more = (payload[0] & 127) << 24 | payload[1] << 16 | payload[2] << 8 | payload[3]
+    const s = c.streams.get(stream)
+    if (stream == 0) {
+      c.window += more
+    } else if (s != null) {
+      let kept = s
+      kept.window += more
+      c.streams.set(stream, kept)
+    }
+  }
+}
+
+function decoded(mut c: Conn, block: int[]): string[][] | null {
+  let k: Cursor = { at: 0, bad: false }
+  let out: string[][] = []
+  while (k.at < block.length && !k.bad) {
+    const b = block[k.at]
+    if (b >= 128) {
+      const found = entry(c, whole(block, k, 7))
+      if (found.length == 2) {
+        out.push(found)
+      } else {
+        k.bad = true
+      }
+    } else if (b >= 32 && b < 64) {
+      c.limit = whole(block, k, 5)
+      k.bad = k.bad || c.limit > TABLE
+      evict(c)
+    } else {
+      const index = whole(block, k, b >= 64 ? 6 : 4)
+      const found = entry(c, index)
+      const name = index == 0 ? text(block, k) : found.length == 2 ? found[0] : ""
+      const value = text(block, k)
+      k.bad = k.bad || index != 0 && found.length != 2
+      if (!k.bad) {
+        out.push([name, value])
+      }
+      if (!k.bad && b >= 64) {
+        c.table.push([name, value])
+        c.held += name.length + value.length + 32
+        evict(c)
+      }
+    }
+  }
+  return k.bad ? null : out
+}
+
+function evict(mut c: Conn) {
+  let gone = 0
+  while (c.held > c.limit && gone < c.table.length) {
+    c.held -= c.table[gone][0].length + c.table[gone][1].length + 32
+    gone += 1
+  }
+  if (gone > 0) {
+    c.table = c.table.slice(gone, c.table.length)
+  }
+}
+
+function entry(c: Conn, index: int): string[] {
+  if (index >= 1 && index <= FIXED.length) {
+    return FIXED[index - 1]
+  }
+  const at = c.table.length - 1 - (index - FIXED.length - 1)
+  return index > FIXED.length && at >= 0 ? c.table[at] : []
+}
+
+function whole(block: int[], mut k: Cursor, prefix: int): int {
+  if (k.at >= block.length) {
+    k.bad = true
+    return 0
+  }
+  const most = (1 << prefix) - 1
+  let value = block[k.at] & most
+  k.at += 1
+  let shift = 0
+  let more = value == most
+  while (more) {
+    if (k.at >= block.length || shift > 28) {
+      k.bad = true
+      return 0
+    }
+    const b = block[k.at]
+    k.at += 1
+    value += (b & 127) << shift
+    shift += 7
+    more = b >= 128
+  }
+  return value
+}
+
+function text(block: int[], mut k: Cursor): string {
+  const coded = k.at < block.length && block[k.at] >= 128
+  const n = whole(block, k, 7)
+  if (k.bad || k.at + n > block.length) {
+    k.bad = true
+    return ""
+  }
+  const from = k.at
+  k.at += n
+  if (!coded) {
+    return String.fromCharCode(...block.slice(from, from + n))
+  }
+  let out: int[] = []
+  let code = 0
+  let bits = 0
+  for (let i = from; i < from + n; i += 1) {
+    for (let bit = 7; bit >= 0; bit -= 1) {
+      code = code << 1 | block[i] >> bit & 1
+      bits += 1
+      const at = bits > 30 ? -1 : code - CODES.first[bits]
+      if (bits > 30) {
+        k.bad = true
+        return ""
+      }
+      if (at >= 0 && at < CODES.count[bits]) {
+        const symbol = CODES.symbols[CODES.start[bits] + at]
+        if (symbol == 256) {
+          k.bad = true
+          return ""
+        }
+        out.push(symbol)
+        code = 0
+        bits = 0
+      }
+    }
+  }
+  if (bits > 7 || code != (1 << bits) - 1) {
+    k.bad = true
+    return ""
+  }
+  return String.fromCharCode(...out)
+}
+
+function codes(): Codes {
+  let first: int[] = []
+  let count: int[] = []
+  let start: int[] = []
+  let symbols: int[] = []
+  for (let n = 0; n <= 30; n += 1) {
+    first.push(0)
+    count.push(0)
+    start.push(0)
+  }
+  let code = 0
+  for (let n = 1; n <= 30; n += 1) {
+    code = code << 1
+    first[n] = code
+    start[n] = symbols.length
+    for (let s = 0; s < LENGTHS.length; s += 1) {
+      if (LENGTHS.charCodeAt(s) - 92 == n) {
+        symbols.push(s)
+        count[n] += 1
+      }
+    }
+    code += count[n]
+  }
+  return { first, count, start, symbols }
+}
+
+function fixed(): string[][] {
+  let out: string[][] = []
+  for (const row of FIXED_TABLE.split("\n")) {
+    const cut = row.indexOf("\t")
+    out.push([row.slice(0, cut), row.slice(cut + 1, row.length)])
+  }
+  return out
+}

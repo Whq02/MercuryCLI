@@ -1,0 +1,1062 @@
+src/screen/app-state/AppStateStore.ts -> mercury/screen/app-state/AppStateStore.qk
+src/screen/app-state/crewLedger.ts -> mercury/screen/app-state/crewLedger.qk
+src/screen/app-state/selectors.ts -> mercury/screen/app-state/selectors.qk
+src/screen/boot-face/BootHealthScreen.tsx -> mercury/screen/boot-face/BootHealthScreen.qk
+src/screen/chat/CrewmateTranscript.tsx -> mercury/screen/chat/CrewmateTranscript.qk
+src/screen/chat/SwitchboardTagBar.tsx -> mercury/screen/chat/SwitchboardTagBar.qk
+src/screen/chat/interruptKeys.ts -> mercury/screen/chat/interruptKeys.qk
+src/screen/cockpit-gauges/contextUsageLive.ts -> mercury/screen/cockpit-gauges/contextUsageLive.qk
+src/screen/cockpit-gauges/ctxForecast.ts -> mercury/screen/cockpit-gauges/ctxForecast.qk
+src/screen/cockpit-gauges/helmLanesModel.ts -> mercury/screen/cockpit-gauges/helmLanesModel.qk
+src/screen/cockpit-gauges/helmVitalsModel.ts -> mercury/screen/cockpit-gauges/helmVitalsModel.qk (the windows' labels are padded to the longest so every bar starts in one column, where today's leaves them ragged; the account text comes in on the usage)
+src/screen/cockpit-gauges/phoneGlance.ts -> mercury/screen/cockpit-gauges/phoneGlance.qk (keeper reads in the background; the rail uses the last fresh reach)
+src/screen/cockpit-gauges/quota.ts -> mercury/screen/cockpit-gauges/quota.qk (formatClock takes the zone and now)
+src/screen/cockpit/commandPopup.ts -> mercury/screen/cockpit/commandPopup.qk
+src/screen/cockpit/crewView.ts -> mercury/screen/cockpit/crewView.qk
+src/screen/cockpit/crewmateWords.ts -> mercury/screen/cockpit/crewmateWords.qk
+src/screen/cockpit/helmFocus.ts -> mercury/screen/cockpit/helmFocus.qk
+src/screen/cockpit/liveGlyphs.ts -> mercury/screen/cockpit/liveGlyphs.qk
+src/screen/cockpit/motionGovernor.ts -> mercury/screen/cockpit/motionGovernor.qk
+src/screen/cockpit/motionSetting.ts -> mercury/screen/cockpit/motionSetting.qk
+src/screen/cockpit/promptProvenance.ts -> mercury/screen/cockpit/promptProvenance.qk
+src/screen/cockpit/recessBackdrop.ts -> mercury/screen/cockpit/recessBackdrop.qk
+src/screen/cockpit/settingsPopup.ts -> mercury/screen/cockpit/settingsPopup.qk
+src/screen/cockpit/turnReceipt.ts -> mercury/screen/cockpit/turnReceipt.qk
+src/screen/cockpit/wrapPlain.ts -> mercury/screen/cockpit/wrapPlain.qk
+src/screen/cockpit/zenMode.ts -> mercury/screen/cockpit/zenMode.qk
+src/screen/composer/Composer.tsx -> mercury/screen/composer/Composer.qk
+src/screen/composer/ComposerFooter.tsx -> mercury/screen/composer/ComposerFooter.qk
+src/screen/composer/ComposerFooterLeftSide.tsx -> mercury/screen/composer/ComposerFooterLeftSide.qk
+src/screen/composer/ComposerFooterSuggestions.tsx -> mercury/screen/composer/ComposerFooterSuggestions.qk
+src/screen/composer/ComposerHelpMenu.tsx -> mercury/screen/composer/ComposerHelpMenu.qk
+src/screen/composer/ComposerModeIndicator.tsx -> mercury/screen/composer/ComposerModeIndicator.qk
+src/screen/composer/ComposerStashNotice.tsx -> mercury/screen/composer/ComposerStashNotice.qk
+src/screen/composer/ExitChordNotice.tsx -> mercury/screen/composer/ExitChordNotice.qk
+src/screen/composer/HistorySearchInput.tsx -> mercury/screen/composer/HistorySearchInput.qk
+src/screen/composer/MercuryCommandPalette.tsx -> mercury/screen/composer/MercuryCommandPalette.qk
+src/screen/composer/MercuryContentSearch.tsx -> mercury/screen/composer/MercuryContentSearch.qk
+src/screen/composer/MercuryFileOpen.tsx -> mercury/screen/composer/MercuryFileOpen.qk
+src/screen/composer/Notifications.tsx -> mercury/screen/composer/Notifications.qk (NotYet inside)
+src/screen/composer/TokenWarning.tsx -> mercury/screen/composer/TokenWarning.qk (NotYet inside)
+src/screen/composer/composerConfig.ts -> mercury/screen/composer/composerConfig.qk
+src/screen/composer/composerFrame.tsx -> mercury/screen/composer/composerFrame.qk
+src/screen/composer/composerSurface.tsx -> mercury/screen/composer/composerSurface.qk
+src/screen/composer/composerText.ts -> mercury/screen/composer/composerText.qk
+src/screen/composer/composerView.tsx -> mercury/screen/composer/composerView.qk
+src/screen/composer/crewmateCommands.tsx -> mercury/screen/composer/crewmateCommands.qk (Send /compact to the selected seat, not the lead. 11bb85d36.)
+src/screen/composer/footerLeftSideView.tsx -> mercury/screen/composer/footerLeftSideView.qk
+src/screen/composer/history-search/scan.ts -> mercury/screen/composer/history-search/scan.qk
+src/screen/composer/history-search/useHistorySearch.ts -> mercury/screen/composer/history-search/useHistorySearch.qk
+src/screen/composer/imagePaste.ts -> mercury/screen/composer/imagePaste.qk (clipboard and path images sized for the selected model in a background process; BMP images become PNG first)
+src/screen/composer/input-core/escRung.ts -> mercury/screen/composer/input-core/escRung.qk
+src/screen/composer/input-core/promptDraft.ts -> mercury/screen/composer/input-core/promptDraft.qk
+src/screen/composer/input-core/sendNowChord.ts -> mercury/screen/composer/input-core/sendNowChord.qk
+src/screen/composer/input-core/textInput.ts -> mercury/screen/composer/input-core/textInput.qk
+src/screen/composer/inputModes.ts -> mercury/screen/composer/inputModes.qk
+src/screen/composer/inputTruncation.ts -> mercury/screen/composer/inputTruncation.qk
+src/screen/composer/promptEditor.ts -> mercury/screen/composer/promptEditor.qk
+src/screen/composer/promptIntent.ts -> mercury/screen/composer/promptIntent.qk
+src/screen/composer/text-input/BaseTextInput.tsx -> mercury/screen/composer/text-input/BaseTextInput.qk
+src/screen/composer/textHighlighting.ts -> mercury/screen/composer/textHighlighting.qk
+src/screen/composer/typeahead/fileSuggestions.ts -> mercury/screen/composer/typeahead/fileSuggestions.qk
+src/screen/composer/typeahead/unifiedSuggestions.ts -> not needed: one crewmate kind, so no agent definitions; the @ list holds files
+src/screen/composer/typeahead/useTypeahead.tsx -> mercury/screen/composer/typeahead/useTypeahead.qk
+src/screen/composer/useArrowKeyHistory.tsx -> mercury/screen/composer/useArrowKeyHistory.qk
+src/screen/composer/useClipboardImageHint.ts -> mercury/screen/composer/useClipboardImageHint.qk
+src/screen/composer/useComposerAttachments.ts -> mercury/screen/composer/useComposerAttachments.qk
+src/screen/composer/useComposerDraft.ts -> mercury/screen/composer/useComposerDraft.qk
+src/screen/composer/useComposerHelm.ts -> mercury/screen/composer/useComposerHelm.qk (NotYet inside)
+src/screen/composer/useComposerHighlights.ts -> mercury/screen/composer/useComposerHighlights.qk
+src/screen/composer/useComposerHistory.ts -> mercury/screen/composer/useComposerHistory.qk
+src/screen/composer/useComposerKeybindings.ts -> mercury/screen/composer/useComposerKeybindings.qk
+src/screen/composer/useComposerPlaceholder.ts -> mercury/screen/composer/useComposerPlaceholder.qk
+src/screen/composer/useComposerRawKeys.ts -> mercury/screen/composer/useComposerRawKeys.qk
+src/screen/composer/useComposerSubmit.ts -> mercury/screen/composer/useComposerSubmit.qk
+src/screen/composer/useInputTruncation.ts -> mercury/screen/composer/useInputTruncation.qk
+src/screen/composer/useInputUndo.ts -> mercury/screen/composer/useInputUndo.qk
+src/screen/frame-chips/MercuryFrame.tsx -> mercury/screen/frame-chips/MercuryFrame.qk
+src/screen/fullscreen-layout/CompactIdentityBand.tsx -> mercury/screen/fullscreen-layout/CompactIdentityBand.qk
+src/screen/fullscreen-layout/CrewViewSlot.tsx -> mercury/screen/fullscreen-layout/CrewViewSlot.qk
+src/screen/fullscreen-layout/FullscreenLayout.tsx -> mercury/screen/fullscreen-layout/FullscreenLayout.qk
+src/screen/fullscreen-layout/HelmLanesRail.tsx -> mercury/screen/fullscreen-layout/HelmLanesRail.qk
+src/screen/fullscreen-layout/HelmVitalsRail.tsx -> mercury/screen/fullscreen-layout/HelmVitalsRail.qk (the turns forecast's samples are not fed yet, so `≈N turns` and the /turn trend never draw)
+src/screen/fullscreen-layout/frame.tsx -> mercury/screen/fullscreen-layout/frame.qk
+src/screen/fullscreen-layout/fullscreen.ts -> mercury/screen/fullscreen-layout/fullscreen.qk
+src/screen/fullscreen-layout/helmDensity.ts -> mercury/screen/fullscreen-layout/helmDensity.qk
+src/screen/fullscreen-layout/helmGeometry.ts -> mercury/screen/fullscreen-layout/helmGeometry.qk
+src/screen/fullscreen-layout/panes.tsx -> mercury/screen/fullscreen-layout/panes.qk
+src/screen/fullscreen-layout/pathLabel.ts -> mercury/screen/fullscreen-layout/pathLabel.qk
+src/screen/fullscreen-layout/useLayoutTier.ts -> mercury/screen/fullscreen-layout/useLayoutTier.qk
+src/screen/help/General.tsx -> mercury/screen/help/General.qk
+src/screen/help/Help.tsx -> mercury/screen/help/Help.qk
+src/screen/help/ShortcutsTab.tsx -> mercury/screen/help/ShortcutsTab.qk
+src/screen/help/commandDomains.ts -> mercury/screen/help/commandDomains.qk
+src/screen/input-atlas/MercuryInputAtlas.tsx -> mercury/screen/input-atlas/MercuryInputAtlas.qk
+src/screen/input-atlas/atlasView.tsx -> mercury/screen/input-atlas/atlasView.qk
+src/screen/keys/KeybindingProviderSetup.tsx -> mercury/screen/keys/KeybindingProviderSetup.qk
+src/screen/keys/actionGraph.ts -> mercury/screen/keys/actionGraph.qk
+src/screen/keys/atlas.ts -> mercury/screen/keys/atlas.qk
+src/screen/keys/defaultBindings.ts -> mercury/screen/keys/defaultBindings.qk
+src/screen/keys/delivery.ts -> mercury/screen/keys/delivery.qk
+src/screen/keys/keyCapture.ts -> mercury/screen/keys/keyCapture.qk
+src/screen/keys/loadUserBindings.ts -> mercury/screen/keys/loadUserBindings.qk
+src/screen/keys/reservedShortcuts.ts -> mercury/screen/keys/reservedShortcuts.qk
+src/screen/keys/shortcutFormat.ts -> mercury/screen/keys/shortcutFormat.qk
+src/screen/keys/useDoublePress.ts -> mercury/screen/keys/useDoublePress.qk
+src/screen/keys/writeBindings.ts -> mercury/screen/keys/writeBindings.qk
+src/screen/local-engine/engineRows.ts -> mercury/screen/local-engine/engineRows.qk (the helper's heading words come in with the facts, as EnginePickerFacts.helper)
+src/screen/messages-list/streamToScreen.ts -> mercury/screen/messages-list/streamToScreen.qk
+src/screen/messages/AssistantRedactedThinkingMessage.tsx -> mercury/screen/messages/AssistantRedactedThinkingMessage.qk
+src/screen/messages/AssistantTextMessage.tsx -> mercury/screen/messages/AssistantTextMessage.qk
+src/screen/messages/AssistantThinkingMessage.tsx -> mercury/screen/messages/AssistantThinkingMessage.qk
+src/screen/messages/AssistantToolUseMessage.tsx -> mercury/screen/messages/AssistantToolUseMessage.qk
+src/screen/messages/ChatLine.tsx -> mercury/screen/messages/ChatLine.qk
+src/screen/messages/CollapsedReadSearchContent.tsx -> mercury/screen/messages/CollapsedReadSearchContent.qk
+src/screen/messages/CrewChatRow.tsx -> mercury/screen/messages/CrewChatRow.qk
+src/screen/messages/CtrlOToExpand.tsx -> mercury/screen/messages/CtrlOToExpand.qk
+src/screen/messages/FoldBoundaryMessage.tsx -> mercury/screen/messages/FoldBoundaryMessage.qk
+src/screen/messages/FoldStatusRow.tsx -> mercury/screen/messages/FoldStatusRow.qk
+src/screen/messages/HighlightedThinkingText.tsx -> mercury/screen/messages/HighlightedThinkingText.qk
+src/screen/messages/InterruptedByUser.tsx -> mercury/screen/messages/InterruptedByUser.qk
+src/screen/messages/LiveStreamingTail.tsx -> mercury/screen/messages/LiveStreamingTail.qk
+src/screen/messages/Messages.tsx -> mercury/screen/messages/Messages.qk
+src/screen/messages/SystemTextMessage.tsx -> mercury/screen/messages/SystemTextMessage.qk
+src/screen/messages/ToolRowLead.tsx -> mercury/screen/messages/ToolRowLead.qk
+src/screen/messages/TranscriptNameplate.tsx -> mercury/screen/messages/TranscriptNameplate.qk
+src/screen/messages/TurnReceiptRow.tsx -> mercury/screen/messages/TurnReceiptRow.qk
+src/screen/messages/UserCrewmateNotificationMessage.tsx -> mercury/screen/messages/UserCrewmateNotificationMessage.qk
+src/screen/messages/UserNoticeMessage.tsx -> mercury/screen/messages/UserNoticeMessage.qk
+src/screen/messages/UserPromptMessage.tsx -> mercury/screen/messages/UserPromptMessage.qk
+src/screen/messages/collapseReadSearch.ts -> mercury/screen/messages/collapseReadSearch.qk
+src/screen/messages/crewSeatSide.ts -> mercury/screen/messages/crewSeatSide.qk
+src/screen/messages/thinkingGrammar.tsx -> mercury/screen/messages/thinkingGrammar.qk
+src/screen/messages/user-tool-result/UserToolResultMessage.tsx -> mercury/screen/messages/user-tool-result/UserToolResultMessage.qk
+src/screen/messages/user-tool-result/UserToolSuccessMessage.tsx -> mercury/screen/messages/user-tool-result/UserToolSuccessMessage.qk
+src/screen/model-picker/RowCard.tsx -> mercury/screen/model-picker/RowCard.qk
+src/screen/model-picker/useCatalogueEpoch.ts -> mercury/screen/model-picker/useCatalogueEpoch.qk
+src/screen/overlays/CommandPopupSlot.tsx -> mercury/screen/overlays/CommandPopupSlot.qk
+src/screen/overlays/ModelPickerPopupSlot.tsx -> mercury/screen/overlays/ModelPickerPopupSlot.qk
+src/screen/overlays/PopupGutter.tsx -> mercury/screen/overlays/PopupGutter.qk
+src/screen/overlays/SettingsPopupSlot.tsx -> mercury/screen/overlays/SettingsPopupSlot.qk
+src/screen/overlays/settingsPopupChrome.ts -> mercury/screen/overlays/settingsPopupChrome.qk
+src/screen/renderer/termio/osc.ts -> mercury/screen/renderer/termio/osc.qk
+src/screen/scroll-keys/ScrollKeybindingHandler.tsx -> mercury/screen/scroll-keys/ScrollKeybindingHandler.qk
+src/screen/select/selectView.tsx -> mercury/screen/select/selectView.qk
+src/screen/select/useSelectNavigation.ts -> mercury/screen/select/useSelectNavigation.qk
+src/screen/settings/Advisor.tsx -> mercury/screen/settings/Advisor.qk
+src/screen/settings/Config.tsx -> mercury/screen/settings/Config.qk
+src/screen/settings/Jev.tsx -> mercury/screen/settings/Jev.qk (a pop-up body, popupBodies "jev"; the key, credits and settings are read when the card opens and after each act, never while it paints)
+src/screen/settings/LocalServer.tsx -> mercury/screen/settings/LocalServer.qk (NotYet inside)
+src/screen/settings/Media.tsx -> mercury/screen/settings/Media.qk (the draft lives in the /config state; a new folder and the save go through the config order, which reads the catalogue and saves, and a save that changes the switch or the folder reloads the extensions)
+src/screen/settings/Settings.tsx -> mercury/screen/settings/Settings.qk
+src/screen/settings/Usage.tsx -> mercury/screen/settings/Usage.qk
+src/screen/settings/config/ConfigViews.tsx -> mercury/screen/settings/config/ConfigViews.qk
+src/screen/settings/config/ExternalInstructionIncludesDialog.tsx -> mercury/screen/settings/config/ExternalInstructionIncludesDialog.qk (NotYet inside)
+src/screen/settings/config/LanguagePicker.tsx -> mercury/screen/settings/config/LanguagePicker.qk
+src/screen/settings/config/configItems.ts -> mercury/screen/settings/config/configItems.qk
+src/screen/settings/config/configLayout.ts -> mercury/screen/settings/config/configLayout.qk
+src/screen/settings/config/configRowFacts.ts -> mercury/screen/settings/config/configRowFacts.qk (NotYet inside)
+src/screen/settings/config/configRowsCrew.tsx -> mercury/screen/settings/config/configRowsCrew.qk
+src/screen/settings/config/configRowsEngine.tsx -> mercury/screen/settings/config/configRowsEngine.qk
+src/screen/settings/config/configRowsMemory.tsx -> mercury/screen/settings/config/configRowsMemory.qk (the memory facts are read when /config opens, into ConfigFacts.mneme; the pinned limit forces maintenance when the change is saved; Memory recall ranking waits for sessions/mneme/embedModels)
+src/screen/settings/config/configRowsModel.tsx -> mercury/screen/settings/config/configRowsModel.qk
+src/screen/settings/config/configRowsView.tsx -> mercury/screen/settings/config/configRowsView.qk
+src/screen/settings/config/configUndo.ts -> mercury/screen/settings/config/configUndo.qk
+src/screen/settings/config/useConfigExits.ts -> mercury/screen/settings/config/useConfigExits.qk
+src/screen/settings/config/useConfigKeys.ts -> mercury/screen/settings/config/useConfigKeys.qk
+src/screen/settings/config/useConfigList.ts -> mercury/screen/settings/config/useConfigList.qk
+src/screen/settings/config/useConfigWrites.ts -> mercury/screen/settings/config/useConfigWrites.qk
+src/screen/settings/config/usePendingWindow.ts -> mercury/screen/settings/config/usePendingWindow.qk
+src/screen/settings/usage/anthropicSection.tsx -> mercury/screen/settings/usage/anthropicSection.qk
+src/screen/settings/usageLine.ts -> mercury/screen/settings/usageLine.qk
+src/screen/settings/useSettings.ts -> mercury/screen/settings/useSettings.qk
+src/screen/settings/useSettingsChange.ts -> mercury/screen/settings/useSettingsChange.qk (with today's AppState subscription folded in: the chat reads the changed sources every half second while it waits and applies each as today's applySettingsChange)
+src/screen/shell-output/OutputLine.tsx -> mercury/screen/shell-output/OutputLine.qk
+src/screen/spinner/CrewmateStatusRow.tsx -> mercury/screen/spinner/CrewmateStatusRow.qk
+src/screen/spinner/Spinner.tsx -> mercury/screen/spinner/Spinner.qk
+src/screen/spinner/liveCounterWords.ts -> mercury/screen/spinner/liveCounterWords.qk
+src/screen/spinner/spinnerVerbs.ts -> mercury/screen/spinner/spinnerVerbs.qk
+src/screen/structured-diff/StructuredDiffList.tsx -> mercury/screen/structured-diff/StructuredDiffList.qk
+src/screen/suggestions/commandSuggestions.ts -> mercury/screen/suggestions/commandSuggestions.qk
+src/screen/suggestions/pathCompletion.ts -> mercury/screen/suggestions/pathCompletion.qk
+src/screen/suggestions/shellHistoryCompletion.ts -> mercury/screen/suggestions/shellHistoryCompletion.qk
+src/screen/tasks/CompactWorkSummary.tsx -> mercury/screen/tasks/CompactWorkSummary.qk
+src/screen/tasks/crewmateInterrupt.ts -> mercury/screen/tasks/crewmateInterrupt.qk
+src/screen/tasks/crewmateQueue.ts -> mercury/screen/tasks/crewmateQueue.qk
+src/screen/tasks/useCrewmateModel.ts -> mercury/screen/tasks/useCrewmateModel.qk
+src/screen/tasks/useCrewmateTranscript.ts -> mercury/screen/tasks/useCrewmateTranscript.qk
+src/screen/tasks/useCrewmateView.ts -> mercury/screen/tasks/useCrewmateView.qk
+src/screen/tasks/useFocusedWork.ts -> mercury/screen/tasks/useFocusedWork.qk
+src/screen/theme/Byline.tsx -> mercury/screen/theme/Byline.qk
+src/screen/theme/Dialog.tsx -> mercury/screen/theme/Dialog.qk
+src/screen/theme/KeyboardShortcutHint.tsx -> mercury/screen/theme/KeyboardShortcutHint.qk
+src/screen/theme/Pane.tsx -> mercury/screen/theme/Pane.qk
+src/screen/theme/ProgressBar.tsx -> mercury/screen/theme/ProgressBar.qk (the bar is the thin line ━ in the fill ink then in the empty ink, mid-row, where today's steps eighths on a ground)
+src/screen/theme/Tabs.tsx -> mercury/screen/theme/Tabs.qk
+src/screen/theme/ThemedText.tsx -> mercury/screen/theme/ThemedText.qk
+src/screen/theme/color.ts -> mercury/screen/theme/color.qk
+src/screen/theme/glyphs.ts -> mercury/screen/theme/glyphs.qk (no sparkle family: the lead's mark is ◆, the pin ▣, the sparks ◆ and ◇, flow ≫, a fold ▸ and ▾, thinking ∴, compacted ≡, the working line's braille orbit ⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏, and a bar is the thin line ━ in two inks, mid-row)
+src/screen/theme/mercuryPalette.ts -> mercury/screen/theme/mercuryPalette.qk
+src/screen/theme/mercuryTokens.ts -> mercury/screen/theme/mercuryTokens.qk
+src/screen/theme/rowGlyphs.ts -> mercury/screen/theme/rowGlyphs.qk
+src/screen/theme/storedThemeSetting.ts -> mercury/screen/theme/storedThemeSetting.qk
+src/screen/theme/systemTheme.ts -> mercury/screen/theme/systemTheme.qk
+src/screen/tool-views/kit/BashToolResultMessage.tsx -> mercury/screen/tool-views/kit/BashToolResultMessage.qk
+src/screen/tool-views/kit/EditUpdatedMessage.tsx -> mercury/screen/tool-views/kit/EditUpdatedMessage.qk
+src/screen/tool-views/kit/FallbackToolUseErrorMessage.tsx -> mercury/screen/tool-views/kit/FallbackToolUseErrorMessage.qk
+src/screen/tool-views/kit/MessageResponse.tsx -> mercury/screen/tool-views/kit/MessageResponse.qk
+src/screen/widgets/EffortStrip.tsx -> mercury/screen/widgets/EffortStrip.qk
+src/screen/widgets/InteractiveRow.tsx -> mercury/screen/widgets/InteractiveRow.qk
+src/screen/widgets/LiveGlyphs.tsx -> mercury/screen/widgets/LiveGlyphs.qk
+src/screen/widgets/PaletteView.tsx -> mercury/screen/widgets/PaletteView.qk
+src/screen/widgets/RailPanel.tsx -> mercury/screen/widgets/RailPanel.qk
+src/screen/widgets/assets.tsx -> mercury/screen/widgets/assets.qk
+src/screen/widgets/compactModeChip.ts -> mercury/screen/widgets/compactModeChip.qk
+src/screen/widgets/composerFloor.ts -> mercury/screen/widgets/composerFloor.qk
+src/screen/widgets/faces/CrewView.tsx -> mercury/screen/widgets/faces/CrewView.qk
+src/screen/widgets/faces/crewPauseDoor.ts -> mercury/screen/widgets/faces/crewPauseDoor.qk
+src/screen/widgets/faces/crewStopChord.ts -> mercury/screen/widgets/faces/crewStopChord.qk
+src/screen/widgets/focalRamp.ts -> mercury/screen/widgets/focalRamp.qk
+src/screen/widgets/footerHint.ts -> mercury/screen/widgets/footerHint.qk
+src/screen/widgets/geometry.ts -> mercury/screen/widgets/geometry.qk
+src/screen/widgets/keyHintLabel.ts -> mercury/screen/widgets/keyHintLabel.qk
+src/screen/widgets/menuFold.tsx -> mercury/screen/widgets/menuFold.qk
+src/screen/widgets/navSemantics.ts -> mercury/screen/widgets/navSemantics.qk
+src/screen/widgets/paneWindow.ts -> mercury/screen/widgets/paneWindow.qk
+src/screen/widgets/useMercuryTokens.ts -> mercury/screen/widgets/useMercuryTokens.qk
+src/screen/structured-diff/Fallback.tsx -> mercury/screen/structured-diff/structuredDiffFallback.qk (today's Fallback rows; colorDiffRows draws the rows today's native ColorDiff draws, which is what today's shows with syntax on: a `\ No newline at end of file` row numbered like an unchanged line, and an unchanged line on the terminal's own ground)
+src/screen/structured-diff/lineBudget.ts -> mercury/screen/structured-diff/StructuredDiffList.qk (folded)
+src/screen/structured-diff/tabExpansion.ts -> mercury/screen/structured-diff/StructuredDiffList.qk (folded)
+src/screen/boot-face/BootSplashScreen.tsx -> mercury/screen/boot-face/BootSplashScreen.qk (New Session selects the root chat; the hosted session lands there)
+src/screen/boot-face/splash/face.tsx -> mercury/screen/boot-face/splash/face.qk
+src/screen/boot-face/splash/rowActions.ts -> mercury/screen/boot-face/splash/rowActions.qk
+src/screen/concourse-model/concourseEnabled.ts -> mercury/screen/concourse-model/concourseEnabled.qk
+src/screen/cockpit/critterData.ts -> mercury/screen/cockpit/critterData.qk
+src/screen/cockpit/critterGaze.ts -> mercury/screen/cockpit/critterGaze.qk
+src/screen/cockpit/critterIdle.ts -> mercury/screen/cockpit/critterIdle.qk
+src/screen/cockpit/critterVariant.ts -> mercury/screen/cockpit/critterVariant.qk
+src/screen/cockpit-gauges/critterSleep.ts -> mercury/screen/cockpit-gauges/critterSleep.qk
+src/screen/widgets/CritterArt.tsx -> mercury/screen/widgets/CritterArt.qk
+src/screen/widgets/AnimatedCritterArt.tsx -> mercury/screen/widgets/AnimatedCritterArt.qk
+src/screen/widgets/MiniCritter.tsx -> mercury/screen/widgets/MiniCritter.qk
+src/screen/widgets/sessionAccentState.ts -> mercury/screen/widgets/sessionAccentState.qk
+src/screen/widgets/sessionAccent.ts -> mercury/screen/widgets/sessionAccentState.qk (folded)
+src/screen/cockpit/filesMenu.ts -> mercury/screen/cockpit/filesMenu.qk
+src/screen/fullscreen-layout/MercuryFilesMenu.tsx -> mercury/screen/fullscreen-layout/MercuryFilesMenu.qk
+src/screen/fullscreen-layout/FilesMenuSlot.tsx -> mercury/screen/fullscreen-layout/FilesMenuSlot.qk
+src/screen/model-picker/choice.ts -> mercury/screen/model-picker/modelPickerChoice.qk
+src/screen/model-picker/focus.ts -> mercury/screen/model-picker/modelPickerFocus.qk
+src/screen/model-picker/frame.tsx -> mercury/screen/model-picker/modelPickerFrame.qk
+src/screen/model-picker/geometry.ts -> mercury/screen/model-picker/modelPickerGeometry.qk (NotYet inside)
+src/screen/model-picker/keys.ts -> mercury/screen/model-picker/modelPickerKeys.qk (NotYet inside)
+src/screen/model-picker/moves.ts -> mercury/screen/model-picker/modelPickerMoves.qk
+src/screen/model-picker/renderLine.tsx -> mercury/screen/model-picker/modelPickerRenderLine.qk
+src/screen/settings/usage/compact.tsx -> mercury/screen/settings/usage/usageCompact.qk
+src/screen/settings/usage/lines.tsx -> mercury/screen/settings/usage/usageLines.qk
+src/screen/settings/usage/plan.ts -> mercury/screen/settings/usage/usagePlan.qk
+src/screen/settings/usage/sections.tsx -> mercury/screen/settings/usage/usageSections.qk
+src/screen/widgets/theme.ts -> mercury/screen/widgets/widgetsTheme.qk
+src/screen/tool-views/read.tsx -> mercury/screen/tool-views/toolViewsRead.qk
+src/screen/tool-views/grep.tsx -> mercury/screen/tool-views/toolViewsGrep.qk
+src/screen/tool-views/glob.tsx -> mercury/screen/tool-views/toolViewsGlob.qk
+src/screen/tool-views/edit.tsx -> mercury/screen/tool-views/toolViewsEdit.qk
+src/screen/tool-views/write.tsx -> mercury/screen/tool-views/toolViewsWrite.qk
+src/screen/tool-views/kit/SearchResultSummary.tsx -> mercury/screen/tool-views/kit/SearchResultSummary.qk
+src/screen/tool-views/kit/FilePathLink.tsx -> mercury/screen/tool-views/kit/FilePathLink.qk
+src/screen/messages/toolResultSummary.ts -> mercury/screen/messages/toolResultSummary.qk
+src/screen/messages/Markdown.tsx -> mercury/screen/messages/messagesMarkdown.qk (folded; library/markdown.qk draws it)
+src/screen/messages/markdownText.ts -> mercury/screen/messages/messagesMarkdown.qk (folded; library/markdown.qk draws it)
+src/screen/messages/MarkdownTable.tsx -> mercury/screen/messages/messagesMarkdown.qk (folded; library/markdown.qk draws it)
+src/screen/widgets/toolCardMeta.tsx -> mercury/screen/tool-views/kit/SearchResultSummary.qk (folded)
+src/screen/cockpit/pointerCell.ts -> mercury/screen/widgets/AnimatedCritterArt.qk (folded)
+src/screen/cockpit/oasisBg.ts -> mercury/screen/cockpit/oasisBg.qk
+src/screen/tool-views/monitor.tsx -> mercury/screen/tool-views/toolViewsMonitor.qk
+src/screen/tool-views/skill.tsx -> mercury/screen/tool-views/toolViewsSkill.qk
+src/screen/tool-views/service.tsx -> mercury/screen/tool-views/toolViewsService.qk
+src/screen/tool-views/debug.tsx -> mercury/screen/tool-views/toolViewsDebug.qk
+src/screen/tool-views/toolSearch.tsx -> mercury/screen/tool-views/toolViewsRegistry.qk (folded: no row)
+src/screen/widgets/toolCardGrammar.ts -> mercury/screen/widgets/toolCardGrammar.qk
+src/screen/messages/UserNoticeMessage.tsx -> mercury/screen/messages/UserNoticeMessage.qk
+src/screen/cockpit/gitSnapshot.ts -> mercury/screen/cockpit/gitSnapshot.qk
+src/screen/messages/SystemAPIErrorMessage.tsx -> mercury/screen/messages/SystemAPIErrorMessage.qk
+src/screen/concourse/ConcourseRoute.tsx -> mercury/screen/concourse/ConcourseScreen.qk (folded; the row controls, ground switch and live sends wait for screen/concourse/route/*)
+src/screen/concourse/ConcourseScreen.tsx -> mercury/screen/concourse/ConcourseScreen.qk
+src/screen/concourse/screen/state.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcourseFrame.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcourseFilter.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcoursePanes.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcourseRail.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcourseSelection.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcourseGeometry.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcourseRegions.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcourseKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcourseFaces.tsx -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/composerGate.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/fullTree.tsx -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/keys/filterKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/keys/escapeKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/keys/listKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/keys/liveKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/keys/railKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/contracts.ts -> mercury/screen/concourse/contracts.qk
+src/screen/concourse/controlManifest.ts -> mercury/screen/concourse/controlManifest.qk
+src/screen/concourse/rowLine.ts -> mercury/screen/concourse/rowLine.qk
+src/screen/concourse/lineDraft.ts -> mercury/screen/concourse/lineDraft.qk
+src/screen/concourse/ConcourseLayout.tsx -> mercury/screen/concourse/ConcourseLayout.qk
+src/screen/concourse/layout/shared.ts -> mercury/screen/concourse/ConcourseLayout.qk (folded)
+src/screen/concourse/layout/listPane.tsx -> mercury/screen/concourse/ConcourseLayout.qk (folded)
+src/screen/concourse/layout/livePane.tsx -> mercury/screen/concourse/ConcourseLayout.qk (folded)
+src/screen/concourse/NeedsYouRail.tsx -> mercury/screen/concourse/NeedsYouRail.qk
+src/screen/concourse/LiveNowCell.tsx -> mercury/screen/concourse/LiveNowCell.qk
+src/screen/concourse/ConcourseStrips.tsx -> mercury/screen/concourse/ConcourseStrips.qk (the status rail in ConcourseLayout.qk)
+src/screen/concourse/SessionMirror.tsx -> mercury/screen/concourse/SessionMirror.qk
+src/screen/concourse/mirrorHeader.ts -> mercury/screen/concourse/SessionMirror.qk (folded)
+src/screen/concourse/session-mirror/sessionMirrorView.tsx -> mercury/screen/concourse/SessionMirror.qk (folded)
+src/screen/concourse-model/concourseSnapshot.ts -> mercury/screen/concourse-model/concourseSnapshot.qk (retained-fork rows wait for daemon/concourse-workers/collisions.ts)
+src/screen/concourse-model/olderChats.ts -> mercury/screen/concourse-model/olderChats.qk
+src/screen/concourse-model/projectActivity.ts -> mercury/screen/concourse-model/projectActivity.qk
+src/screen/concourse-model/sessionNaming.ts -> mercury/screen/concourse-model/sessionNaming.qk
+src/screen/concourse-model/workerTranscript.ts -> mercury/screen/concourse-model/workerTranscript.qk (the mirror reads the record through sessions/transcripts/transcriptReader.qk)
+src/screen/widgets/effortIndicator.ts -> mercury/screen/widgets/effortIndicator.qk
+src/screen/chat/useChatSearch.tsx -> mercury/screen/chat/useChatSearch.qk (NotYet inside: [ dump mode)
+src/screen/virtual-message-list/transcriptSearch.ts -> mercury/screen/virtual-message-list/transcriptSearch.qk
+src/screen/virtual-message-list/engine.ts -> mercury/screen/chat/useChatSearch.qk (folded)
+src/screen/virtual-message-list/search.ts -> mercury/screen/chat/useChatSearch.qk (folded)
+src/screen/virtual-message-list/handles.ts -> mercury/screen/chat/useChatSearch.qk (folded; the cursor half is Messages.steer)
+src/screen/renderer/searchHighlight.ts -> mercury/screen/renderer/searchHighlight.qk
+src/screen/renderer/matchPositions.ts -> mercury/screen/renderer/matchPositions.qk
+src/screen/renderer/bindings/use-search-highlight.ts -> mercury/screen/chat/useChatSearch.qk (folded)
+src/screen/composer/text-input/useSearchInput.ts -> mercury/screen/composer/text-input/useSearchInput.qk
+src/screen/fullscreen-layout/MercuryHome.tsx -> mercury/screen/fullscreen-layout/MercuryHome.qk
+src/screen/memory/memoryCentreLayout.ts -> mercury/screen/memory/memoryCentreLayout.qk
+src/screen/concourse/route/rowControls.ts -> mercury/screen/concourse/route/rowControls.qk (pause, resume, interrupt, redirect, set-effort and set-model over controlSocket.daemonControlRpc; the resident reason it notes is drawn nowhere in today's screen, so it is not kept)
+src/screen/concourse/route/receipts.ts -> mercury/screen/concourse/route/rowControls.qk (folded)
+src/screen/concourse/screen/rowControls.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse/screen/useConcourseRowLine.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/renderer/reconciler.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/dom.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/jsx-intrinsics.d.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/squash-text-nodes.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/node-cache.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/measure-element.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/get-max-width.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/instances.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/root.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/staticRender.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/focus.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/AppContext.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/ClockContext.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/CursorDeclarationContext.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/MotionParkContext.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/ScreenInstanceContext.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/StdinContext.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/TerminalFocusContext.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/TerminalSizeContext.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/Box.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/Text.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/RawAnsi.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/Ansi.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/ErrorOverview.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/events/dispatcher.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/events/emitter.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/events/event-handlers.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/events/event.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/bindings/use-app.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/bindings/use-stdin.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/bindings/use-terminal-viewport.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/instance/record.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/instance/layout.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/warn.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/styles.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/engine.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/geometry.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/node.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/cellLayout.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/cell-layout/box.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/cell-layout/flex.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/cell-layout/rounding.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/cell-layout/sizing.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/cell-layout/values.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/measure-text.ts -> library/wrap.qk (width)
+src/screen/renderer/widest-line.ts -> library/wrap.qk (width)
+src/screen/renderer/stringWidth.ts -> library/wrap.qk (width)
+src/screen/renderer/line-width-cache.ts -> not needed: a cache of React render widths
+src/screen/renderer/recent-cache.ts -> not needed: a cache of React render widths
+src/screen/renderer/cell-grid.ts -> library/compositor.qk
+src/screen/renderer/compose-buffer.ts -> library/compositor.qk
+src/screen/renderer/compose-walk.ts -> library/compositor.qk
+src/screen/renderer/frame.ts -> library/compositor.qk
+src/screen/renderer/frame-writer.ts -> library/compositor.qk
+src/screen/renderer/patch-stream.ts -> library/compositor.qk
+src/screen/renderer/render-border.ts -> library/compositor.qk
+src/screen/renderer/elements/AlternateScreen.tsx -> library/compositor.qk
+src/screen/renderer/instance/alt-screen.ts -> library/compositor.qk
+src/screen/renderer/root/cursor-park.ts -> library/compositor.qk
+src/screen/renderer/bindings/use-declared-cursor.ts -> library/compositor.qk
+src/screen/renderer/colorize.ts -> library/style.qk (depth) + library/compositor.qk (depth from NO_COLOR, TERM, COLORTERM) + mercury/screen/renderer/colorize.qk (truecolorFingerprint; monochromeThemeActive, and paintDepth: the Black and white theme paints at the mono depth, no colour; truecolorAnswered comes with the terminal querier)
+src/screen/renderer/wrap-text.ts -> mercury/screen/renderer/wrapText.qk
+src/screen/renderer/wrapAnsi.ts -> mercury/screen/renderer/wrapText.qk
+src/screen/renderer/input/byte-decoder.ts -> library/keys.qk (folded)
+src/screen/renderer/input/input-decoder.ts -> library/keys.qk (folded)
+src/screen/renderer/input/interpreter.ts -> library/keys.qk (folded)
+src/screen/renderer/input/scanner.ts -> library/keys.qk (folded)
+src/screen/renderer/events/input-event.ts -> library/keys.qk (folded)
+src/screen/renderer/events/keyboard-event.ts -> library/keys.qk (folded)
+src/screen/renderer/events/paste-event.d.ts -> library/keys.qk (folded)
+src/screen/renderer/events/resize-event.d.ts -> library/keys.qk (folded)
+src/screen/renderer/events/terminal-event.ts -> library/keys.qk (folded)
+src/screen/renderer/events/focus-event.ts -> library/keys.qk (folded)
+src/screen/renderer/events/terminal-focus-event.ts -> library/keys.qk (folded)
+src/screen/renderer/events/click-event.ts -> library/keys.qk (folded)
+src/screen/renderer/renderer.ts -> mercury/screen/renderer/renderer.qk
+src/screen/renderer/screenInstance.tsx -> mercury/screen/renderer/renderer.qk (folded)
+src/screen/renderer/instance/frame-loop.ts -> mercury/screen/renderer/renderer.qk (folded)
+src/screen/renderer/instance/frames.ts -> mercury/screen/renderer/renderer.qk (folded)
+src/screen/renderer/instance/resize.ts -> mercury/screen/renderer/renderer.qk (folded)
+src/screen/renderer/elements/App.tsx -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/renderer/elements/AppInputLoop.ts -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/renderer/bindings/use-input.ts -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/renderer/bindings/use-animation-frame.ts -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/renderer/bindings/use-animation-value.ts -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/renderer/bindings/use-interval.ts -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/renderer/root/render-scheduler.ts -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/renderer/constants.ts -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/renderer/elements/Link.tsx -> mercury/screen/mouse/links.qk
+src/screen/renderer/geometry/urlAtCell.ts -> mercury/screen/mouse/links.qk
+src/screen/renderer/elements/NoSelect.tsx -> mercury/screen/mouse/click.qk (unselectable)
+src/screen/renderer/geometry/hitTest.ts -> mercury/screen/mouse/click.qk
+src/screen/renderer/geometry/rect-index.ts -> mercury/screen/mouse/click.qk (zones)
+src/screen/renderer/elements/ScrollBox.tsx -> mercury/screen/mouse/pane.qk
+src/screen/renderer/geometry/selectedText.ts -> mercury/screen/mouse/pane.qk (text)
+src/screen/renderer/geometry/selectionOverlay.ts -> mercury/screen/mouse/pane.qk (marked)
+src/screen/renderer/geometry/wordLineSelection.ts -> mercury/screen/mouse/pane.qk (word)
+src/screen/renderer/geometry/selection-model.ts -> mercury/screen/mouse/selection.qk
+src/screen/renderer/geometry/selection.ts -> mercury/screen/mouse/selection.qk
+src/screen/renderer/bindings/use-selection.ts -> mercury/screen/mouse/selection.qk
+src/screen/renderer/geometry/selectionShift.ts -> not needed: a selection holds its item and line, so scrolling never moves it
+src/screen/renderer/geometry/offscreen-ledger.ts -> not needed: a selection holds its item and line, so scrolling never moves it
+src/screen/renderer/instance/pointer.ts -> mercury/screen/mouse/pointer.qk (folded)
+src/screen/renderer/instance/selection.ts -> mercury/screen/mouse/pointer.qk (folded)
+src/screen/renderer/events/text-gesture.ts -> mercury/screen/mouse/pointer.qk (folded)
+src/screen/renderer/bindings/use-terminal-focus.ts -> mercury/screen/mouse/pointer.qk (folded)
+src/screen/renderer/instance/search.ts -> mercury/screen/chat/useChatSearch.qk (folded)
+src/screen/renderer/root/overlay-pass.ts -> mercury/screen/fullscreen-layout/frame.qk (folded)
+src/screen/renderer/termio/alternateScrollPolicy.ts -> mercury/screen/scroll-keys/ScrollKeybindingHandler.qk (isPlainArrow)
+src/screen/renderer/bindings/use-terminal-title.ts -> mercury/screen/renderer/renderer.qk (title)
+src/screen/renderer/instance/console-patch.ts -> not needed: nothing writes to the console under the screen
+src/screen/virtual-message-list/VirtualMessageList.tsx -> mercury/screen/mouse/pane.qk (folded: the pane draws only the pieces that show)
+src/screen/virtual-message-list/useVirtualScroll.ts -> mercury/screen/mouse/pane.qk (folded)
+src/screen/virtual-message-list/virtualListKeys.ts -> not needed: no React keys; an item is its row in Messages.rows
+src/screen/messages/UserLocalCommandOutputMessage.tsx -> mercury/screen/messages/UserLocalCommandOutputMessage.qk
+src/screen/messages/AttachmentMessage.tsx -> mercury/screen/messages/AttachmentMessage.qk
+src/screen/messages/DiagnosticsDisplay.tsx -> mercury/screen/messages/DiagnosticsDisplay.qk
+src/screen/concourse/CompactConcourse.tsx -> mercury/screen/concourse/CompactConcourse.qk
+src/screen/concourse/compactBoard.ts -> mercury/screen/concourse/compactBoard.qk
+src/screen/tool-views/browser.tsx -> mercury/screen/tool-views/toolViewsBrowser.qk
+src/screen/memory/MemoryCentreView.tsx -> mercury/screen/memory/MemoryCentreView.qk
+src/screen/memory/centre/refs.ts -> mercury/screen/memory/centre/centreRefs.qk
+src/screen/memory/centre/rows.ts -> mercury/screen/memory/centre/centreRows.qk
+src/screen/memory/centre/keys.ts -> mercury/screen/memory/centre/centreKeys.qk
+src/screen/memory/centre/actions.ts -> mercury/screen/memory/centre/centreActions.qk (NotYet inside: pin, correct and retire wait for sessions' mnemeUsage writes and mnemeCorrect, maintenance and intake for mnemeConsolidate)
+src/screen/memory/centre/views.tsx -> mercury/screen/memory/centre/centreViews.qk
+src/screen/theme/theme.ts -> mercury/screen/theme/themeTheme.qk
+src/screen/theme/Divider.tsx -> mercury/screen/theme/Divider.qk
+src/screen/theme/StatusIcon.tsx -> mercury/screen/theme/StatusIcon.qk
+src/screen/theme/ListItem.tsx -> mercury/screen/theme/ListItem.qk
+src/screen/theme/ThemedBox.tsx -> not needed: a view hands its token's colour to library/compositor.qk box
+src/screen/theme/ThemeProvider.tsx -> mercury/screen/widgets/useMercuryTokens.qk (folded)
+src/screen/fullscreen-layout/layoutChromeContext.tsx -> mercury/screen/fullscreen-layout/useLayoutTier.qk (folded: state.chrome holds the latched chrome)
+src/screen/fullscreen-layout/useTerminalSize.ts -> mercury/screen/renderer/renderer.qk (folded: paint reads the size each frame into state.columns and state.rows)
+src/screen/app-state/AppState.tsx -> mercury/screen/app-state/AppStateStore.qk (folded)
+src/screen/app-state/appStoreContext.ts -> not needed: no React context; the chat screen holds its AppState
+src/screen/app-state/mailbox.tsx -> not needed: no React context
+src/screen/renderer/termio/notifyPing.ts -> mercury/screen/renderer/termio/notifyPing.qk
+src/screen/chat/useTurnEndPing.ts -> mercury/screen/chat/useTurnEndPing.qk
+src/screen/chat/useChatFocusedSeat.ts -> mercury/screen/chat/useChatFocusedSeat.qk
+src/screen/tool-views/webFetch.tsx -> mercury/screen/tool-views/toolViewsWebFetch.qk
+src/screen/tool-views/webSearch.tsx -> mercury/screen/tool-views/toolViewsWebSearch.qk
+src/screen/tool-views/changeSet.tsx -> mercury/screen/tool-views/toolViewsChangeSet.qk
+src/screen/tool-views/notebookEdit.tsx -> mercury/screen/tool-views/toolViewsNotebookEdit.qk
+src/screen/tool-views/kit/NotebookEditRejectedMessage.tsx -> mercury/screen/tool-views/toolViewsNotebookEdit.qk (folded)
+src/screen/tool-views/structuredOutput.tsx -> mercury/screen/tool-views/toolViewsStructuredOutput.qk
+src/screen/tool-views/crewBoard.tsx -> mercury/screen/tool-views/toolViewsCrewBoard.qk
+src/screen/tool-views/resumeCrewmate.tsx -> mercury/screen/tool-views/toolViewsResumeCrewmate.qk
+src/screen/tool-views/sleep.tsx -> mercury/screen/tool-views/toolViewsSleep.qk
+src/screen/tool-views/taskStop.tsx -> mercury/screen/tool-views/toolViewsTaskStop.qk
+src/screen/tool-views/registry.ts -> mercury/screen/tool-views/toolViewsRegistry.qk
+src/screen/tool-views/contract.ts -> mercury/screen/tool-views/toolViewsRegistry.qk (folded)
+src/screen/tool-views/bash.tsx -> mercury/screen/tool-views/toolViewsRegistry.qk (folded; BashToolResultMessage draws the result)
+src/screen/tool-views/kit/InlineChangeView.tsx -> mercury/screen/tool-views/kit/InlineChangeView.qk
+src/screen/tool-views/kit/FallbackToolUseRejectedMessage.tsx -> mercury/screen/tool-views/kit/FallbackToolUseRejectedMessage.qk
+src/screen/messages/user-tool-result/UserToolErrorMessage.tsx -> mercury/screen/messages/user-tool-result/UserToolErrorMessage.qk
+src/screen/messages/user-tool-result/UserToolRejectMessage.tsx -> mercury/screen/messages/user-tool-result/UserToolRejectMessage.qk
+src/screen/messages/user-tool-result/RejectedToolUseMessage.tsx -> mercury/screen/messages/user-tool-result/RejectedToolUseMessage.qk
+src/screen/messages-list/chatRowOrder.ts -> mercury/screen/messages/Messages.qk (folded: hook rows under their call, one retry row)
+src/screen/concourse-model/workerModels.ts -> mercury/screen/concourse-model/workerModels.qk (a box endpoint's notice waits on hosting/boxService; Gemini's own availability words wait on roads/gemini)
+src/screen/tool-views/checkpoint.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/rewind.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/jevEval.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/askAdvisor.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/contextLeft.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/taskUpdate.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/taskList.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/taskGet.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/taskCreate.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/document.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/journal.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/scheduleWakeup.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/recordConvention.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/video.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/inspect.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/enterWorktree.tsx -> mercury/screen/tool-views/toolViewsWorktree.qk
+src/screen/tool-views/exitWorktree.tsx -> mercury/screen/tool-views/toolViewsWorktree.qk
+src/screen/tool-views/mcp.tsx -> mercury/screen/tool-views/toolViewsMcp.qk
+src/screen/tool-views/mcpAuth.tsx -> mercury/screen/tool-views/toolViewsMcp.qk (folded)
+src/screen/tool-views/copyedit.tsx -> mercury/screen/tool-views/toolViewsMcp.qk (folded: copyedit draws as mcp)
+src/screen/session-chooser/SessionBrowser.tsx -> mercury/screen/session-chooser/SessionBrowser.qk
+src/screen/session-chooser/views.tsx -> mercury/screen/session-chooser/views.qk
+src/screen/session-chooser/SessionPreview.tsx -> mercury/screen/session-chooser/SessionPreview.qk
+src/screen/session-chooser/TagTabs.tsx -> mercury/screen/session-chooser/TagTabs.qk
+src/screen/session-chooser/sessionFilter.ts -> mercury/screen/session-chooser/sessionFilter.qk
+src/screen/session-chooser/crossProjectResume.ts -> mercury/screen/session-chooser/crossProjectResume.qk
+src/screen/chat/ResumeSession.tsx -> mercury/screen/chat/ResumeSession.qk (a picked session opens in this process's chat; the daemon's hop waits for daemon/switchboard/hopIntoSession.ts)
+src/screen/messages/UserBashInputMessage.tsx -> mercury/screen/messages/UserBashInputMessage.qk
+src/screen/messages/UserBashOutputMessage.tsx -> mercury/screen/messages/UserBashOutputMessage.qk
+src/screen/messages/UserMemoryInputMessage.tsx -> mercury/screen/messages/UserMemoryInputMessage.qk
+src/screen/messages/UserChannelMessage.tsx -> mercury/screen/messages/UserChannelMessage.qk
+src/screen/messages/UserResourceUpdateMessage.tsx -> mercury/screen/messages/UserResourceUpdateMessage.qk
+src/screen/messages/UserImageMessage.tsx -> mercury/screen/messages/UserImageMessage.qk
+src/screen/messages/UserTextMessage.tsx -> mercury/screen/messages/Messages.qk (folded: userText dispatches a user line to its row)
+src/screen/effects/useBlink.ts -> mercury/screen/effects/useBlink.qk
+src/screen/cockpit/repoSurfaceMap.ts -> mercury/screen/cockpit/repoSurfaceMap.qk
+src/screen/diff/DiffDialog.tsx -> mercury/screen/diff/DiffDialog.qk
+src/screen/diff/diff-dialog/views.tsx -> mercury/screen/diff/diff-dialog/diffDialogViews.qk
+src/screen/diff/gitDiff.ts -> mercury/screen/diff/gitDiff.qk
+src/screen/diff/diffSources.ts -> mercury/screen/diff/diffSources.qk
+src/screen/diff/useTurnDiffs.ts -> mercury/screen/diff/useTurnDiffs.qk
+src/screen/diff/DiffFileList.tsx -> mercury/screen/diff/DiffFileList.qk
+src/screen/diff/DiffDetailView.tsx -> mercury/screen/diff/DiffDetailView.qk
+src/screen/diff/useDiffData.ts -> mercury/screen/diff/useDiffData.qk
+src/screen/boot-face/bootEnvironment.ts -> mercury/screen/boot-face/bootEnvironment.qk
+src/screen/tasks/BackgroundTasksDialog.tsx -> mercury/screen/tasks/BackgroundTasksDialog.qk
+src/screen/tasks/background-tasks/views.tsx -> mercury/screen/tasks/background-tasks/backgroundTasksViews.qk
+src/screen/tasks/background-tasks/rows.tsx -> mercury/screen/tasks/background-tasks/rows.qk
+src/screen/tasks/background-tasks/actions.ts -> mercury/screen/tasks/BackgroundTasksDialog.qk (folded: press)
+src/screen/tasks/background-tasks/context.ts -> mercury/screen/tasks/BackgroundTasksDialog.qk (folded)
+src/screen/tasks/BackgroundTask.tsx -> mercury/screen/tasks/BackgroundTask.qk
+src/screen/tasks/taskStatus.tsx -> mercury/screen/tasks/taskStatus.qk
+src/screen/tasks/ShellProgress.tsx -> mercury/screen/tasks/taskStatus.qk (folded)
+src/screen/concourse/route/useConcourseEntry.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: ↵↵ on a live row hops into it through daemon/switchboard/hopIntoSession.qk and opens its chat; m on a queued row opens the waiting room, and its start drains the stacked messages into the session; entry warmth waits for screen/concourse-model/sessionWarmth.ts)
+src/screen/composer/Notifications.tsx -> mercury/screen/composer/Notifications.qk (the extra-usage, keyCommand wait, debug and token-count rows wait on the limits and helper state reaching the screen)
+src/screen/composer/footerLeftSideView.tsx -> mercury/screen/composer/footerLeftSideView.qk
+src/screen/composer/ComposerFooterLeftSide.tsx -> mercury/screen/composer/ComposerFooterLeftSide.qk (the voice and desktop-driving rows wait on their state reaching the composer)
+src/screen/composer/MercuryMissionIndicator.tsx -> mercury/screen/composer/MercuryMissionIndicator.qk (a chat on a daemon seat reads the seat's mission card as today's; a chat in this process reads its live mission)
+src/screen/tasks/ShellDetailDialog.tsx -> mercury/screen/tasks/ShellDetailDialog.qk
+src/screen/concourse/liveTiles.ts -> mercury/screen/concourse/liveTiles.qk (read each paint, held a second, in place of the folder watch)
+src/screen/tasks/CrewmateDetailDialog.tsx -> mercury/screen/tasks/CrewmateDetailDialog.qk
+src/screen/concourse/route/sessionControls.ts -> mercury/screen/concourse/route/sessionControls.qk (the prompt-prefix record removal waits for models/roads/anthropic/prefixRecordStore.ts)
+src/screen/messages/messageActions.tsx -> mercury/screen/messages/messageActions.qk
+src/screen/concourse/screen/useConcourseCloseChord.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
+src/screen/concourse-model/closeChordStage.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: the stage is the board's closeStageId and closeStageAt)
+src/screen/messages-list/foldShellNotices.ts -> mercury/screen/messages/Messages.qk (folded: foldShellNotices) + mercury/engine/message-shapes/noticeRows.qk (foldedBlock, foldedSummaryRuns)
+src/screen/concourse/screen/useConcourseDraft.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: sends, the two-step broadcast and rename; answering waits for screen/concourse/route/obligationControls.ts)
+src/screen/tool-views/cron.tsx -> mercury/screen/tool-views/toolViewsCron.qk
+src/screen/tool-views/listMcpResources.tsx -> mercury/screen/tool-views/toolViewsMcpResources.qk
+src/screen/tool-views/readMcpResource.tsx -> mercury/screen/tool-views/toolViewsMcpResources.qk
+src/screen/tool-views/launch.tsx -> mercury/screen/tool-views/toolViewsOps.qk (folded)
+src/screen/tool-views/journey.tsx -> mercury/screen/tool-views/toolViewsOps.qk (folded)
+src/screen/tool-views/test.tsx -> mercury/screen/tool-views/toolViewsOps.qk (folded)
+src/screen/tool-views/git.tsx -> mercury/screen/tool-views/toolViewsOps.qk (folded)
+src/screen/tool-views/transaction.tsx -> mercury/screen/tool-views/toolViewsOps.qk (folded)
+src/screen/tool-views/structure.tsx -> mercury/screen/tool-views/toolViewsOps.qk (folded)
+src/screen/tool-views/astSearch.tsx -> mercury/screen/tool-views/toolViewsAst.qk
+src/screen/tool-views/astEdit.tsx -> mercury/screen/tool-views/toolViewsAst.qk
+src/screen/tool-views/eval.tsx -> mercury/screen/tool-views/toolViewsEval.qk
+src/screen/messages/Message.tsx -> mercury/screen/messages/Messages.qk (folded: draw dispatches a row to its message)
+src/screen/messages/MessageRow.tsx -> mercury/screen/messages/Messages.qk (folded: margins, plates, cursor band)
+src/screen/messages-list/transcript.ts -> mercury/screen/messages/Messages.qk (folded: compose, isAssistantContinuationRow)
+src/screen/widgets/faces/sessionPickerModel.ts -> mercury/screen/widgets/faces/sessionPickerModel.qk
+src/screen/widgets/faces/SessionManagerView.tsx -> mercury/screen/widgets/faces/SessionManagerView.qk (d prune waits on sessions/transcripts/retentionSweep and daemon/switchboard/transcriptPruneDoor)
+src/screen/widgets/faces/session-manager/views.tsx -> mercury/screen/widgets/faces/SessionManagerView.qk (folded; the prune pane waits with d prune)
+src/screen/concourse/route/obligationControls.ts -> mercury/screen/concourse/route/obligationControls.qk (claimObligation has no caller in today's screen)
+src/screen/concourse/GroundPicker.tsx -> mercury/screen/concourse/GroundPicker.qk
+src/screen/concourse/screen/modals.tsx -> mercury/screen/concourse/screen/modals.qk (gitOfferCardRows lives with the card in GitOfferCard.qk)
+src/screen/concourse/screen/useConcourseAsks.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: the repo choice is not yet written to the draft's seed overrides, which wait for screen/concourse/route/useConcourseDraftDispatch.ts, their reader)
+src/screen/concourse/screen/keys/modalKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded; the daemon offer waits for screen/concourse/route/useConcourseDraftDispatch.ts)
+src/screen/concourse/boardModalOwner.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: modalOwner)
+src/screen/concourse/splitView.ts -> mercury/screen/concourse/splitView.qk (the plain world is the Session Manager switched off; ours has no --chat boot to add to it)
+src/screen/composer/composerEffortNotice.ts -> mercury/screen/composer/composerEffortNotice.qk
+src/screen/composer/useComposerEffortNotice.ts -> mercury/screen/composer/composerEffortNotice.qk (folded)
+src/screen/routes/surfaceRoute.ts -> mercury/screen/routes/surfaceRoute.qk (the strip's stops, moves and key-map hint; the surfaces are screen loops here, so the route stack, generations and initial-surface policy have no twin; --chat's chatBoot waits for screen/boot-face's --chat)
+src/screen/routes/SurfaceRouter.tsx -> mercury/screen/routes/SurfaceRouter.qk (the host over a chat: the chat's key pump holds it, the Session Manager and the boot face run over it, a turn in flight keeps running; a picked or new session opens once that turn ends)
+src/screen/routes/SurfaceExitChord.tsx -> mercury/screen/concourse/ConcourseScreen.qk (folded: each surface's own ctrl+c twice)
+src/screen/routes/routeAliases.ts -> mercury/screen/routes/routeAliases.qk
+src/screen/concourse/RowPickModal.tsx -> mercury/screen/concourse/RowPickModal.qk (the effort pick; the model pick is commands/model's session picker)
+src/screen/chat/useChatAsks.tsx -> mercury/screen/chat/useChatAsks.qk (the ask queue, its card in place of the composer, a local ask's wait and a daemon session's asks; the permission-focus refusal and the interview card not yet)
+src/screen/rewind-picker/preview.ts -> mercury/screen/rewind-picker/rewindPreview.qk
+src/screen/rewind-picker/stats.ts -> mercury/screen/rewind-picker/rewindStats.qk
+src/screen/boot-face/BootLoginsScreen.tsx -> mercury/screen/boot-face/BootLoginsScreen.qk (the roster, search, s switch slot, family picks, key legs, the sign-ins list's cards and the sign-ins ours runs; the rest name what they wait for on their row)
+src/screen/boot-face/logins/facts.ts -> mercury/screen/boot-face/logins/loginsFacts.qk (a family's presence is modelRegistry.buildProviderSnapshot's row; the Anthropic switch reads a signed-in subscription slot beside a key slot)
+src/screen/boot-face/logins/menuModel.ts -> mercury/screen/boot-face/logins/loginsMenuModel.qk (loginsFlowPaneOf folded into BootLoginsScreen)
+src/screen/boot-face/logins/pickLines.ts -> mercury/screen/boot-face/logins/loginsPickLines.qk (Gemini's and Meta's live connect rows wait for models/sign-in/gemini-connect/geminiConnectGuide.ts and models/roads/meta/metaLogin.ts; their card rows stand in the list meanwhile)
+src/screen/boot-face/logins/flowLines.ts -> mercury/screen/boot-face/logins/loginsFlowLines.qk (pick, key, receipt, and today's Anthropic, device and handles panes fed by SignInFlow.runWait; the OpenAI device, Gemini client, endpoint, host and slot-card panes wait for their runs)
+src/screen/boot-face/logins/anthropicLines.ts -> mercury/screen/boot-face/logins/loginsAnthropicLines.qk (the waiting pane is loginsFlowLines.anthropicRunLines on anthropicLoginModel's headline)
+src/screen/boot-face/logins/keyLegs.ts -> mercury/screen/boot-face/logins/loginsKeyLegs.qk (stores through the family card's store or signin.keep; the Anthropic key and its workspace leg, and the optional xAI management and Mistral Admin legs, in BootLoginsScreen.submitKey)
+src/screen/boot-face/logins/lentTerminal.ts -> mercury/screen/boot-face/logins/lentTerminal.qk
+src/screen/boot-face/logins/picks.ts -> mercury/screen/boot-face/BootLoginsScreen.qk (folded)
+src/screen/boot-face/logins/context.ts -> mercury/screen/boot-face/BootLoginsScreen.qk (folded: the Logins record)
+src/screen/boot-face/logins/flowKeys.ts -> mercury/screen/boot-face/BootLoginsScreen.qk (folded: pick, key, run and receipt keys)
+src/screen/boot-face/logins/runs.ts -> mercury/screen/boot-face/BootLoginsScreen.qk (folded: a run is loginCommand.begin hosted by SignInFlow; device and handles runs wait for their roads)
+src/screen/widgets/faces/keyPasteGuards.ts -> mercury/screen/widgets/faces/keyPasteGuards.qk (the chat card's guard stays folded in SignInFlow.qk)
+src/screen/rewind-picker/RewindPicker.tsx -> mercury/screen/rewind-picker/RewindPicker.qk
+src/screen/rewind-picker/views.tsx -> mercury/screen/rewind-picker/RewindPicker.qk (folded; the summary question selects the stretch the session folds)
+src/screen/chat/useChatRewindPicker.tsx -> mercury/commands/rewind/rewindCommand.qk (folded: the restore goes to the focused session's rewind, a chat with no daemon session is refused by noSessionConnector; message actions not here)
+src/screen/agents/utils.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/ModelSelector.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/useAgentsChange.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/studio/AgentStudio.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/studio/agentStudioParts.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/studio/studioData.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/boot-face/BootProfilesScreen.tsx -> mercury/screen/boot-face/BootProfilesScreen.qk (new profiles copy user skills and keep them off by name)
+src/screen/boot-face/typedName.ts -> mercury/screen/boot-face/typedName.qk
+src/screen/skills/SkillsMenu.tsx -> mercury/screen/skills/SkillsMenu.qk (extension and MCP skills join when their loaders hand them over)
+src/screen/skills/SessionSkillsDial.tsx -> mercury/screen/skills/SessionSkillsDial.qk
+src/screen/concourse/GitOfferCard.tsx -> mercury/screen/concourse/GitOfferCard.qk
+src/screen/concourse/route/useConcourseDraftDispatch.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: nothing in today's screen calls submitSessionDraft, so the dispatch has no road here either; the board's n starts a session through the face's New Session)
+src/screen/agents/studio/StudioEditor.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/studio/studioEditorModel.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/studio/studioEditorView.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/ToolSelector.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/ColorPicker.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/generateAgent.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/concourse/SessionWaitingRoom.tsx -> mercury/screen/concourse/SessionWaitingRoom.qk
+src/screen/concourse/SplitChatPane.tsx -> mercury/screen/concourse/SplitChatPane.qk
+src/screen/messages/GroupedToolUseContent.tsx -> mercury/screen/messages/GroupedToolUseContent.qk
+src/screen/messages/groupToolUses.ts -> mercury/screen/messages/Messages.qk (groupedCrewCalls: the walk groups a turn's finished Crewmate calls as applyGrouping does)
+src/screen/tool-views/kit/CrewmateProgressLine.tsx -> mercury/screen/tool-views/kit/CrewmateProgressLine.qk
+src/screen/messages/MessageModel.tsx -> mercury/screen/messages/MessageModel.qk (transcriptHeader is Message.tsx's right-aligned header row)
+src/screen/messages/MessageTimestamp.tsx -> mercury/screen/messages/MessageTimestamp.qk
+src/screen/messages/RateLimitMessage.tsx -> mercury/screen/messages/RateLimitMessage.qk
+src/screen/messages/savedCloseNote.ts -> mercury/screen/messages/savedCloseNote.qk
+src/screen/select/Select.tsx -> mercury/screen/select/Select.qk
+src/screen/select/select-option.tsx -> mercury/screen/select/Select.qk (folded)
+src/screen/select/use-select-state.ts -> mercury/screen/select/Select.qk (folded)
+src/screen/select/useSelectInput.ts -> mercury/screen/select/Select.qk (folded)
+src/screen/select/SelectMulti.tsx -> mercury/screen/select/SelectMulti.qk
+src/screen/select/useMultiSelectState.ts -> mercury/screen/select/SelectMulti.qk (folded)
+src/screen/select/SelectInputOption.tsx -> mercury/screen/select/SelectInputOption.qk (pasting an image into the field, its chips and the paste error wait)
+src/screen/select/optionMap.ts -> mercury/screen/select/optionMap.qk
+src/screen/tool-views/askUserQuestion.tsx -> mercury/screen/tool-views/toolViewsAskUserQuestion.qk
+src/screen/tool-views/kit/EditDiff.tsx -> mercury/screen/tool-views/kit/EditDiff.qk (the diff of one edit is taken from the whole file up to 10 MB rather than from a scan around the edit; the hunks are the same)
+src/screen/tool-views/apolloReview.tsx -> not in this port: the mode was removed by the user
+src/screen/cockpit/realConversation.ts -> mercury/screen/cockpit/realConversation.qk
+src/screen/image-display/imageDisplay.ts -> mercury/screen/image-display/imageDisplay.qk (decoded and resized by platform/images/imageProcessor in place of sharp; the cells tier paints at the terminal's own depth)
+src/screen/image-display/spriteToAnsi.ts -> mercury/screen/image-display/imageDisplay.qk (folded: groundRgb)
+src/screen/tool-views/kit/FileEditToolUseRejectedMessage.tsx -> missing: the view of an interrupted Write or Edit (Operator rejected … with the file's diff); a declined card's row is drawn by FallbackToolUseErrorMessage, as today's draws it
+src/screen/boot-face/BootAgentsScreen.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/boot-face/agents/face.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/boot-face/agents/menuModel.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/boot-face/agents/actions.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/boot-face/agents/keys.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/boot-face/agents/rows.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/boot-face/agents/context.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/boot-face/agents/useAgentDefinitions.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/boot-face/agents/useAgentFormState.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/tool-views/memory.tsx -> mercury/screen/tool-views/toolViewsMemory.qk (the call and result rows of Retain, Recall, Reflect and Correct, from the structured output each tool hands the screen)
+src/screen/tool-views/powershell.tsx -> mercury/screen/tool-views/toolViewsPowerShell.qk (a running call reads running…, as today's does before the first progress; the live output rows wait for PowerShell's progress)
+src/screen/tool-views/kit/primitives.ts -> not needed: it re-exports the renderer's Box, Text, Ansi and NoSelect for React
+src/screen/trust-dialog/TrustDialog.tsx -> mercury/screen/trust-dialog/TrustDialog.qk
+src/screen/trust-dialog/ProjectSettingsChangedDialog.tsx -> mercury/screen/trust-dialog/ProjectSettingsChangedDialog.qk
+src/screen/themedRenderer.ts -> not needed: no React; a view returns its rows in its tokens' colours
+src/screen/tool-views/lsp.tsx -> mercury/screen/tool-views/toolViewsLsp.qk (the symbol at a call's position is read by the chat's key loop into a cache the row reads, where today's reads the file as it draws)
+src/screen/boot-face/BootSaturnScreen.tsx -> mercury/screen/boot-face/BootSaturnScreen.qk (the board's facts, entries, words and form; the face door itself is not needed: no row or key of today's opens it)
+src/screen/boot-face/saturn/actions.ts -> mercury/commands/saturn/saturnCommand.qk (folded: the verbs run as the popup's orders)
+src/screen/boot-face/saturn/menu.tsx -> mercury/commands/saturn/saturnCommand.qk (folded: the popup's menu; the face's rows view is not needed)
+src/screen/boot-face/BootResumeScreen.tsx -> not needed: no row or key of today's opens the face's resume door (only a splash receipt nothing writes); quicksilver --resume is the session chooser
+src/screen/boot-face/resume/resumeView.tsx -> not needed: drawn only by BootResumeScreen
+src/screen/composer/vim/textCursor.ts -> mercury/screen/composer/vim/textCursor.qk (its render, caret line and viewport are drawn by text-input/BaseTextInput.qk on library/drawinput.qk)
+src/screen/composer/text-input/keys.ts -> mercury/screen/composer/text-input/textInputKeys.qk
+src/screen/composer/text-input/useTextInput.ts -> mercury/screen/composer/text-input/useTextInput.qk
+src/screen/composer/input-core/backslashContinuation.ts -> mercury/screen/composer/input-core/backslashContinuation.qk
+src/screen/composer/useComposerState.ts -> mercury/screen/composer/useComposerState.qk
+src/screen/composer/composerOverlay.ts -> not needed: a type naming React overlays; the composer's covers are fields of useComposerState.Composer
+src/screen/composer/suggestions.ts -> mercury/screen/composer/typeahead/fileSuggestions.qk (folded)
+src/screen/composer/typeahead/state.ts -> mercury/screen/composer/typeahead/useTypeahead.qk (folded)
+src/screen/composer/input-core/composerHelpers.ts -> not needed: a type of React callbacks
+src/screen/composer/useFoldWarningSuppression.ts -> not needed: a React subscription to the fold-warning store
+src/screen/composer/anthropicLimitsHook.ts -> not needed: a React subscription to the limits store
+src/screen/composer/typeahead/timers.ts -> not needed: React timers; the typeahead is worked out on each key
+src/screen/composer/suggestionSelectionStore.ts -> not needed: a React store of the picked suggestion, kept in useTypeahead.State
+src/screen/composer/useComposerSuggestions.ts -> not needed: React state for the suggestions, kept in useTypeahead.State
+src/screen/composer/useComposerWiring.ts -> not needed: React hook wiring; composer.qk calls each part
+src/screen/composer/useComposerCrewmateRefs.ts -> not needed: React refs to the viewed crewmate; useComposerState.Facts carries its name
+src/screen/messages/inVirtualListContext.ts -> not needed: the screen library draws this (CtrlOToExpand takes inVirtualList as an argument)
+src/screen/messages/ctrlOToExpandHint.ts -> mercury/screen/messages/CtrlOToExpand.qk (folded)
+src/screen/widgets/NavigablePanes.tsx -> mercury/screen/widgets/NavigablePanes.qk (regionChrome, loading, emptyState and onTypeToCompose not ported: no caller passes them)
+src/screen/widgets/navigable-panes/views.tsx -> mercury/screen/widgets/navigable-panes/navigablePanesViews.qk
+src/screen/widgets/useNavigablePanes.ts -> mercury/screen/widgets/useNavigablePanes.qk
+src/screen/widgets/useOpenEventGate.ts -> not needed: a pane opened by a key never sees that key
+src/screen/widgets/signInPageLook.ts -> mercury/screen/widgets/signInPageLook.qk
+src/screen/tool-views/crewmate.tsx -> mercury/screen/tool-views/toolViewsCrewmate.qk (the nested progress rows, In progress…, +N more tool uses and the running group header are not needed: no crewmate progress reaches today's screen, which reads the transcript where progress is not kept, and a crewmate group forms only of settled calls)
+src/screen/tool-views/kit/crewmateProgressRows.ts -> not needed: it feeds only the nested progress rows today's screen never receives
+src/screen/renderer/terminal-session/shutdownRestoration.ts -> mercury/screen/renderer/terminal-session/shutdownRestoration.qk (the terminal's ground is given back by oasisBg on leaving; keyboard protocols are never pushed)
+src/screen/widgets/CursorRow.tsx -> library/compositor.qk (folded: the frame's cursor; /caching, /run and the task list don't put it on their selected row yet)
+src/screen/widgets/GroundFill.tsx -> library/compositor.qk (folded: compositor.frame paints the estate ground)
+src/screen/widgets/InteractiveDisclosure.tsx -> mercury/screen/messages/Messages.qk (folded)
+src/screen/widgets/WorkCapsule.tsx -> mercury/screen/spinner/Spinner.qk (folded: inWorkCapsule and the width are arguments)
+src/screen/widgets/useElevatedSurface.ts -> not needed: keys and the wheel reach the open popup by the screen's own order
+src/screen/widgets/useHoverOwned.ts -> mercury/screen/mouse/click.qk (folded: the hovered zone is lit)
+src/screen/widgets/SceneCanvas.tsx -> not needed: the splash core's SGR runs are written as they are
+src/screen/widgets/splashRuns.ts -> not needed: the splash core's SGR runs are written as they are
+src/screen/widgets/useGreetingShimmer.ts -> mercury/screen/boot-face/splashCore.qk (folded: glowPhaseAt, glowSettled)
+src/screen/widgets/useSplashCoreAccent.ts -> mercury/screen/boot-face/BootSplashScreen.qk (folded: the accent and the 16-colour art rows)
+src/screen/widgets/useStableSelection.ts -> mercury/screen/widgets/faces/CrewView.qk (folded: each list keeps its selected row's id, as SessionManagerView.settled)
+src/screen/widgets/needsYouJump.ts -> mercury/screen/widgets/needsYouJump.qk
+src/screen/widgets/appearanceSnapshot.ts -> mercury/screen/widgets/appearanceSnapshot.qk
+src/screen/widgets/TrimChip.tsx -> mercury/screen/widgets/TrimChip.qk (its snapshot is effectiveSize.getTrimChipSnapshot(); nothing draws it until the frame's chip row and the deck pane are ported)
+src/screen/widgets/EffortChip.tsx -> mercury/screen/model-picker/useDisplayedSessionModel.qk (folded: focusedEffortLabelOf, the seat's sent effort, else its stamped one, else the model's own label, for the status row and the composer's effort notice; the born effort of a window with no session, EffortChip and RecordedEffortChip wait)
+src/screen/widgets/components.tsx -> mercury/screen/widgets/widgetsComponents.qk (useNowTick not needed: a view is given the time)
+src/screen/cockpit/freshness.ts -> mercury/screen/cockpit/freshness.qk
+src/screen/composer/tokenBudgetMentions.ts -> mercury/screen/composer/tokenBudgetMentions.qk
+src/screen/spinner/seatClock.ts -> mercury/chat.qk (folded: a turn woken from waiting on crewmates keeps its start and its counts; the time paused on a permission card is not taken off yet)
+src/screen/spinner/ShimmerChar.tsx -> mercury/screen/spinner/Spinner.qk (folded: shimmer)
+src/screen/spinner/ShimmerMessage.tsx -> mercury/screen/spinner/Spinner.qk (folded: shimmer, the tool-use flash)
+src/screen/spinner/SpinnerAnimationRow.tsx -> mercury/screen/spinner/Spinner.qk (folded: SpinnerWithVerb; a hook's waiting suffix and the turn's promise words wait for the live turn facts that carry them)
+src/screen/spinner/SpinnerGlyph.tsx -> mercury/screen/spinner/Spinner.qk (folded: glyphAt, attention tint and reduced-motion breath)
+src/screen/spinner/StreamingHoldRow.tsx -> mercury/screen/spinner/Spinner.qk (folded)
+src/screen/spinner/glyphsAndColors.ts -> mercury/screen/spinner/Spinner.qk (folded: the frames are the glyph table's braille orbit ⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏ where today's turns a star; colours mix through themeTheme.lerpHex)
+src/screen/spinner/spinnerHud.ts -> mercury/screen/spinner/spinnerHud.qk
+src/screen/spinner/spinnerMode.ts -> mercury/screen/messages-list/streamToScreen.qk (folded: SpinnerMode)
+src/screen/spinner/stripHeight.ts -> mercury/screen/spinner/stripHeight.qk
+src/screen/spinner/turnCompletionVerbs.ts -> mercury/screen/spinner/turnCompletionVerbs.qk
+src/screen/spinner/useOutputRate.ts -> mercury/screen/messages-list/streamToScreen.qk (folded: the smoothed tok/s)
+src/screen/spinner/useShimmerAnimation.ts -> mercury/screen/spinner/Spinner.qk (folded: shimmerIndex)
+src/screen/spinner/useStalledAnimation.ts -> mercury/screen/spinner/Spinner.qk (folded: attentionIntensity)
+src/screen/spinner/workingWords.ts -> mercury/chat.qk (folded: chat.working puts the words in the spinner)
+src/screen/keys/match.ts -> mercury/screen/keys/keysMatch.qk
+src/screen/keys/parser.ts -> mercury/screen/keys/keysParser.qk
+src/screen/keys/resolver.ts -> mercury/screen/keys/keysResolver.qk
+src/screen/keys/schema.ts -> mercury/screen/keys/keysSchema.qk
+src/screen/keys/template.ts -> mercury/screen/keys/keysTemplate.qk
+src/screen/keys/types.ts -> mercury/screen/keys/keysTypes.qk
+src/screen/keys/validate.ts -> mercury/screen/keys/keysValidate.qk
+src/screen/keys/KeybindingContext.tsx -> mercury/screen/keys/KeybindingProviderSetup.qk (folded: the bindings and their display text are read where a key is pressed)
+src/screen/keys/useKeybinding.ts -> mercury/screen/keys/KeybindingProviderSetup.qk (folded: ChordInterceptor resolves each key and the composer runs the action)
+src/screen/keys/useShortcutDisplay.ts -> mercury/screen/keys/shortcutFormat.qk (folded: getShortcutDisplay)
+src/screen/keys/ConfigurableShortcutHint.tsx -> mercury/screen/keys/shortcutFormat.qk (folded: KeyboardShortcutHint over getShortcutDisplay)
+src/screen/keys/pendingChordMirror.ts -> mercury/screen/keys/KeybindingProviderSetup.qk (folded: the pending chord lives in the composer's chords)
+src/screen/keys/RouteSurfaceScope.ts -> not needed: React context for the route surface
+src/screen/keys/useEscapeOwned.ts -> mercury/screen/composer/useComposerState.qk (folded: Facts.escapeOwned is an open overlay, the help, history search or the message cursor)
+src/screen/keys/useExitChord.ts -> mercury/screen/composer/composer.qk (folded: interrupt and exit arm useDoublePress for ctrl+c and ctrl+d)
+src/screen/renderer/terminal-session/terminalExperience.ts -> mercury/screen/renderer/terminal-session/terminalExperience.qk
+src/screen/renderer/terminalWrite.ts -> mercury/screen/renderer/terminalWrite.qk
+src/screen/renderer/terminal-session/capabilities.ts -> mercury/screen/renderer/terminal-session/capabilities.qk (hyperlinks, progress reporting, the synchronized-output sniff and status; library/compositor still wraps every frame, where today's wraps only when the status is armed)
+src/screen/renderer/instance/exit.ts -> not needed: a screen's loop ends by returning, and screen.cooked gives the terminal back
+src/screen/renderer/instance/stdin.ts -> not needed: the runtime owns standard input (screen.keys, screen.raw, screen.cooked)
+src/screen/renderer/root/console-read.ts -> not needed: the runtime reads the Windows console itself (screen.keys)
+src/screen/renderer/root/console-size.ts -> not needed: the runtime reports the console's size on all three systems
+src/screen/renderer/root/runTeardown.ts -> mercury/screen/renderer/terminal-session/shutdownRestoration.qk (folded)
+src/screen/renderer/root/terminalModeLedger.ts -> mercury/screen/renderer/terminal-session/shutdownRestoration.qk (folded: every leave gives back every mode ours turns on)
+src/screen/renderer/launcherAltHold.ts -> not needed: ours starts as one program, with no launcher handing it the screen
+src/screen/renderer/recessLayer.ts -> mercury/screen/cockpit/recessBackdrop.qk (folded: the recess pass over what an elevated surface covers)
+src/screen/renderer/root/screen-session.ts -> mercury/chat.qk (folded: suspend and resume around the editor give the screen back and take it again with its modes)
+src/screen/renderer/terminal-session/frameDelivery.ts -> library/compositor.qk (folded: compositor.draw writes the frame)
+src/screen/renderer/terminalOut.ts -> library/compositor.qk (folded)
+src/screen/renderer/terminal-session/terminalFocusStore.ts -> mercury/screen/mouse/pointer.qk (folded: pointer.focused)
+src/screen/renderer/termio/display-types.ts -> library/style.qk (folded: SGR runs are read where text is drawn)
+src/screen/renderer/termio/displayParser.ts -> library/style.qk (folded: SGR runs are read where text is drawn)
+src/screen/renderer/tabstops.ts -> library/wrap.qk (folded: tabs stop every 8 columns)
+src/screen/widgets/useCursorFollow.ts -> mercury/screen/widgets/paneWindow.qk (folded: a pane keeps its cursor row inside the window it draws)
+src/screen/widgets/useFlatList.ts -> missing: the memory centre waits on the user
+src/screen/attention/needsYouCount.ts -> mercury/screen/attention/needsYouCount.qk
+src/screen/attention/agentStateHeuristic.ts -> mercury/screen/attention/agentStateHeuristic.qk
+src/screen/attention/agentNeedsYou.ts -> mercury/screen/attention/agentNeedsYou.qk (the costed model refinement is not carried: the heuristic alone classifies)
+src/screen/attention/useAgentNeedsYou.ts -> mercury/screen/attention/useAgentNeedsYou.qk
+src/screen/attention/contracts.ts -> mercury/screen/attention/attentionContracts.qk
+src/screen/attention/relations.ts -> mercury/screen/attention/attentionRelations.qk
+src/screen/attention/store.ts -> mercury/screen/attention/attentionStore.qk (producers publish their facts where today's registered gatherers the store polled)
+src/screen/attention/viewModel.ts -> mercury/screen/attention/attentionViewModel.qk (the burst-batched listeners are not needed: the screen reads the view as it paints)
+src/screen/attention/actions.ts -> mercury/screen/attention/attentionActions.qk
+src/screen/attention/statusFeed.ts -> not needed: nothing in today's publishes on it
+src/screen/widgets/parity/DaemonView.tsx -> mercury/screen/widgets/parity/DaemonView.qk (the status is read as the view opens, so today's probing line never shows; the fire-outcome lines wait for daemon/control/status's fireOutcomes)
+src/screen/cockpit-gauges/daemonRows.ts -> mercury/screen/cockpit-gauges/daemonRows.qk (fireLine and recentLine wait for daemon/control/status's fireOutcomes)
+src/screen/widgets/useInteractiveList.ts -> mercury/screen/widgets/useInteractiveList.qk (an action's note, pending or final, is the host's: it runs the action press names and sets the note with noted)
+src/screen/chat/Chat.tsx -> mercury/screen/chat/Chat.qk
+src/screen/chat/ChatKeys.tsx -> mercury/screen/chat/ChatKeys.qk
+src/screen/chat/chatMessagesList.tsx -> mercury/screen/messages/Messages.qk (folded)
+src/screen/chat/chatTree.tsx -> not needed: the screen library composes the chat; Chat.qk and fullscreen-layout/frame.qk draw it
+src/screen/chat/chatBottomSlot.tsx -> mercury/screen/fullscreen-layout/frame.qk (folded: the composer, the card or the dialog under the conversation)
+src/screen/chat/focusedDialog.ts -> not needed: a type; the composer's own state names the dialog it shows
+src/screen/chat/screen.ts -> not needed: a type
+src/screen/chat/sessionShapes.ts -> not needed: a type
+src/screen/chat/limits.ts -> mercury/screen/chat/SwitchboardTagBar.qk (folded: STATUS_ROW_RECEIPT_MS)
+src/screen/chat/toolJsxArbitration.ts -> not needed: no tool of ours draws a frame of its own into the chat
+src/screen/chat/useChatTools.ts -> not needed: tools.qk assembles each turn's tool pool and the MCP notices come from screen/notifications
+src/screen/chat/useMergedTools.ts -> not needed: tools.qk assembles each turn's tool pool
+src/screen/chat/useChatDraft.ts -> mercury/screen/chat/Chat.qk (folded: the draft saved and given back with promptDraft)
+src/screen/chat/useChatSession.ts -> mercury/screen/chat/useChatSession.qk
+src/screen/chat/useGlobalKeybindings.tsx -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/chat/useCommandKeybindings.tsx -> mercury/screen/composer/composer.qk (folded: a key bound to command:NAME runs the command)
+src/screen/messages/OffscreenFreeze.tsx -> not needed: the screen library draws only what changed
+src/screen/messages/TranscriptScope.tsx -> mercury/screen/messages/Messages.qk (folded: a crewmate that joined the board draws no group row of its own)
+src/screen/messages/collapsed-read-search/views.tsx -> mercury/screen/messages/CollapsedReadSearchContent.qk (folded)
+src/screen/messages/messageCursorStore.ts -> mercury/screen/messages/Messages.qk (folded: state.messages.cursor)
+src/screen/messages/nullRenderingAttachments.ts -> mercury/screen/messages/AttachmentMessage.qk (folded: isNullRendering)
+src/screen/messages/thinkingRun.ts -> mercury/screen/messages/Messages.qk (folded: a run of thinking blocks is one thinking row)
+src/screen/messages/user-tool-result/useGetToolFromMessages.tsx -> not needed: the walk in Messages.qk keeps each call by its id
+src/screen/messages-list/row.tsx -> mercury/screen/messages/Messages.qk (folded: draw)
+src/screen/messages-list/shapes.ts -> not needed: types
+src/screen/messages-list/useTranscriptRows.ts -> mercury/screen/messages/Messages.qk (folded: rows)
+src/screen/messages-list/useVisibleRows.ts -> mercury/screen/messages/Messages.qk (folded: compose)
+src/screen/tool-views/kit/bridgeToolRows.tsx -> mercury/screen/tool-views/toolViewsMcp.qk (folded: the blender tools are the blender@mercury extension's MCP server and draw as mcp)
+src/permissions/cards/MediaPermissionRequest.tsx -> mercury/permissions/cards/MediaPermissionRequest.qk
+src/permissions/cards/PermissionQueueContext.ts -> mercury/permissions/cards/PermissionDialog.qk (folded: the N/M in the card's corner)
+src/permissions/cards/resolveThemeName.ts -> not needed: the card's renderers take the theme itself
+src/permissions/cards/deliberateAnswerKey.ts -> mercury/permissions/cards/deliberateAnswerKey.qk
+src/screen/composer/composerInsert.ts -> mercury/screen/composer/composer.qk (folded: a surface's insert act puts its text at the caret)
+src/screen/composer/input-core/composer-document.ts -> mercury/screen/composer/input-core/composerDocument.qk
+src/screen/composer/input-core/pending-input.ts -> mercury/screen/composer/input-core/pendingInput.qk (folded: the draft, its mode, pastes and stash live in the composer's state; pendingInput starts a session's draft and cleans what is put in)
+src/screen/composer/text-input/SearchBox.tsx -> mercury/screen/session-chooser/views.qk (folded: searchBox; /config's settings search draws its own)
+src/screen/composer/text-input/TextInput.tsx -> mercury/screen/composer/text-input/BaseTextInput.qk (folded: the blinking caret, the selection paint and the clipboard image hint are drawn there and in composerView)
+src/screen/composer/ShimmeredInput.tsx -> mercury/screen/composer/text-input/BaseTextInput.qk (folded: the highlighted runs; no highlight of the composer's carries a shimmer)
+src/screen/composer/typeahead/fetch.ts -> mercury/screen/composer/typeahead/useTypeahead.qk (folded: the ladder runs on every key and the path and file lists are read then)
+src/screen/composer/typeahead/keys.ts -> mercury/screen/composer/composer.qk (folded: keyed() moves, takes and dismisses the typeahead)
+src/screen/composer/typeahead/tokens.ts -> mercury/screen/composer/typeahead/typeaheadTokens.qk
+src/screen/composer/useComposerSelection.ts -> mercury/screen/composer/composerSelection.qk
+src/screen/composer/useCopyOnSelect.ts -> mercury/screen/chat/ChatKeys.qk (folded: a settled selection is copied where the pointer lets go)
+src/screen/composer/exampleCommands.ts -> not needed: today's shows an example only while promptSuggestionEnabled, which its launch sets false and nothing sets true
+src/screen/composer/usePromptSuggestion.ts -> not needed: today's launch sets promptSuggestionEnabled false and nothing sets it true, so no suggestion is ever made
+src/screen/renderer/root/stop-continue.ts -> mercury/screen/renderer/root/rootStopContinue.qk (the re-arm bytes are each screen's own enter, written again after the continue)
+src/screen/renderer/instance/stop-continue.ts -> mercury/screen/renderer/instance/instanceStopContinue.qk (ctrl+z gives the terminal back and stops; a TSTP, TTIN or TTOU from outside is given back by the language; either way the continue key enters the screen again and paints it whole)
+src/screen/tool-views/computer.tsx -> mercury/screen/tool-views/toolViewsComputer.qk
+src/permissions/cards/computer/ComputerPermissionRequest.tsx -> mercury/permissions/cards/computer/ComputerPermissionRequest.qk (the grant a choice writes is applied where the answer is taken, useChatAsks.wait)
+src/screen/composer/useCrewBanner.ts -> mercury/screen/composer/useCrewBanner.qk (a /rename'd session's name is hidden under the cockpit and a compact frame draws no banner, so the standalone branch never shows in the fullscreen frame; the main-thread agent's banner shows once --agent sets processState's agent type)
+src/screen/composer/PrBadge.tsx -> mercury/screen/composer/footerLeftSideView.qk (folded: PrBadge)
+src/screen/composer/usePrStatus.ts -> mercury/screen/chat/Chat.qk (folded: pacingPullRequests asks gh once a minute and again when the branch moves, in a job of its own)
+src/screen/renderer/terminal-session/terminalProfile.ts -> mercury/screen/renderer/terminal-session/terminalProfile.qk (the 24-bit check's answered-at-start branch comes with the terminal querier)
+src/screen/widgets/parity/CapabilityManagerView.tsx -> mercury/screen/widgets/parity/CapabilityManagerView.qk (the report is held beside the view; r rescans through the command's order)
+src/screen/composer/ThinkingToggle.tsx -> not in this port: the shortcut was removed by the user
+src/screen/cockpit-gauges/daemonSnapshot.ts -> mercury/screen/cockpit-gauges/daemonSnapshot.qk (the first read of a live daemon says verifying rpc and pings it in the call; the nix install root has no counterpart here)
+src/screen/composer/composerRouteInput.ts -> mercury/screen/composer/composerRouteInput.qk (the detail is the /runs dialog, opened by order; ctrl+t outside the compact chrome waits on the expanded tasks view)
+src/screen/composer/useComposerCompactFocus.ts -> mercury/screen/composer/useComposerCompactFocus.qk
+src/screen/renderer/root/frame-trace.ts -> mercury/screen/renderer/root/frameTrace.qk (the chat's frames are timed in renderer.paint: compose, diff and write; a key's resolved action comes from ChordInterceptor)
+src/screen/composer/typeahead/fileSuggestion.ts -> mercury/screen/composer/typeahead/fileSuggestions.qk (folded: runFileSuggester's payload; the files.suggester command runs in a job of its own and its list shows once it answers)
+src/screen/slack-suggestions/slackChannelSuggestions.ts -> mercury/screen/slack-suggestions/slackChannelSuggestions.qk (channel lookup runs on the session connection)
+src/screen/composer/typeahead/ladder.ts -> mercury/screen/composer/typeahead/typeaheadLadder.qk (/sessions titles and Slack channels are asked of the suggesting job and show when it answers)
+src/screen/composer/typeahead/accept.ts -> mercury/screen/composer/typeahead/useTypeahead.qk (folded: accept* beside the ladder; composer.completed picks by the suggestion's id)
+src/screen/composer/usePasteHandler.ts -> mercury/screen/composer/usePasteHandler.qk (bracketed pastes come whole from keys.feed; an unbracketed burst over 800 characters or naming an image path joins a buffer flushed after 100 ms of quiet; the image reads stay in Chat.pastedImages)
+src/screen/cockpit/toolVerb.ts -> mercury/screen/cockpit/toolVerb.qk
+src/screen/cockpit/branchHeadSync.ts -> mercury/screen/cockpit/branchHeadSync.qk
+src/screen/cockpit/cockpitActivity.ts -> mercury/screen/cockpit/cockpitActivity.qk (read from the state where the lanes are drawn, so useChatTitle's publish is not needed)
+src/screen/cockpit/greetingShimmer.ts -> mercury/screen/cockpit/greetingShimmer.qk
+src/screen/cockpit/types.ts -> mercury/screen/cockpit/cockpitTypes.qk
+src/screen/cockpit/cockpitActiveContext.tsx -> mercury/screen/fullscreen-layout/frame.qk (folded: cockpit is frame's argument, handed to what it draws)
+src/screen/cockpit/popupOwnsKeys.ts -> mercury/screen/composer/composer.qk (folded: covered(), where the settings popup, the files menu and the crew view are composer.popup)
+src/screen/cockpit/modelPickerPopup.ts -> mercury/screen/composer/useComposerState.qk (folded: the claim is Composer.model)
+src/screen/cockpit/hoverOwner.ts -> mercury/screen/mouse/pointer.qk (folded: Pointer.hover, cleared while a button is down)
+src/screen/cockpit/inputSelectionBridge.ts -> mercury/screen/composer/composerSelection.qk (folded: the input's selection is Composer.selection)
+src/screen/cockpit/pointerShape.ts -> mercury/screen/mouse/pointer.qk (folded: pointerShapeSeq and POINTER_SHAPE_RESET; the renderer writes a changed shape only under MERCURY_POINTER_SHAPE)
+src/screen/composer/input-core/messageQueueTypes.ts -> mercury/screen/composer/input-core/messageQueueTypes.qk (commandQueue logs each operation; the chat loop and the runner's turn driver write them as queue-operation rows through transcriptsWriter.recordQueueOperation)
+src/screen/cockpit/composerSeed.ts -> mercury/screen/cockpit/composerSeed.qk (the seeder, trimmer, arming and decline-row report are folded: the card hands its seed and trim to the composer's own text in useChatAsks.pressed and reads its decline row itself)
+src/screen/cockpit/warmBackground.ts -> mercury/screen/cockpit/warmBackground.qk
+src/screen/cockpit/deviceHeadroom.ts -> mercury/screen/cockpit/deviceHeadroom.qk
+src/screen/cockpit/turnSignals.ts -> mercury/screen/cockpit-gauges/critterSleep.qk (folded: the turn's liveness reaches the critter as observe(active, now) from the chat's state each paint)
+src/screen/cockpit-gauges/agentStateSnapshot.ts -> mercury/screen/cockpit-gauges/agentStateSnapshot.qk
+src/screen/cockpit-gauges/permissionsSnapshot.ts -> mercury/screen/cockpit-gauges/permissionsSnapshot.qk
+src/screen/cockpit-gauges/fleetGauge.ts -> mercury/screen/cockpit-gauges/fleetGauge.qk
+src/screen/cockpit-gauges/daemonRosterSnapshot.ts -> mercury/screen/cockpit-gauges/daemonRosterSnapshot.qk (the roster is asked when the verdict is older than its 30 s, in the call)
+src/screen/cockpit-gauges/mcpGauge.ts -> mercury/screen/cockpit-gauges/mcpGauge.qk (the active session supplies the MCP roster)
+src/screen/cockpit-gauges/substrateSnapshot.ts -> mercury/screen/cockpit-gauges/substrateSnapshot.qk
+src/screen/cockpit-gauges/harnessMap.ts -> mercury/screen/cockpit-gauges/harnessMap.qk
+src/screen/cockpit-gauges/index.ts -> not needed: a barrel; each gauge is named by its own module
+src/screen/cockpit/traceSnapshot.ts -> mercury/screen/cockpit/traceSnapshot.qk
+src/screen/cockpit/awaySummary.ts -> mercury/screen/cockpit/awaySummary.qk (collectAwayWork is engine/compaction/foldEntries.qk foldedWorkOf; the fold's prior work is handed in)
+src/screen/composer/useComposerVoice.ts -> mercury/screen/composer/useComposerVoice.qk (the hold-to-talk filter runs on the keys ChatKeys.press reads; holdToTalk's edits and a take's landed words are taken there; tick and the receipt run in the window's loop)
+src/screen/widgets/parity/AccountView.tsx -> mercury/screen/widgets/parity/AccountView.qk (hosted from commands/accounts: identities and the active families' usage settle in a kept job, ↵ that opens Logins closes the view and runs /logins, ⌫ and r go through the command's orders)
+src/screen/widgets/parity/accountRows.tsx -> mercury/screen/widgets/parity/accountRows.qk
+src/screen/overlays/overlayStack.ts -> mercury/screen/composer/composer.qk (folded: the open overlays are Composer's popup, modal, picker, surface, permission, model and command; covered() is anyOverlayActive)
+src/screen/overlays/overlayHooks.tsx -> mercury/screen/composer/composer.qk (folded: an overlay is open while its Composer field is set)
+src/screen/overlays/modalContext.tsx -> mercury/screen/settings/popupBodies.qk (folded: a popup body is handed its geometry)
+src/screen/overlays/popupFormContext.ts -> mercury/screen/cockpit/settingsPopup.qk (folded: settingsPopupCompact and settingsPopupMarker)
+src/screen/overlays/PopupForm.tsx -> mercury/screen/cockpit/settingsPopup.qk (folded: a body draws its rows in the popup's height and pages them through settingsPopupWindow)
+src/screen/overlays/PopupHost.tsx -> mercury/screen/fullscreen-layout/frame.qk (folded: the popup's host bounds come from the frame's own layout, nothing is measured)
+src/screen/overlays/promptOverlay.tsx -> mercury/screen/composer/ComposerFooterSuggestions.qk (folded: the suggestions are the typeahead state the composer draws)
+src/screen/focused-session/useSeatReceipts.ts -> mercury/screen/focused-session/useSeatReceipts.qk (a receipt is a notice row of the window)
+src/screen/focused-session/useCwdState.ts -> mercury/platform/files/filesCwd.qk (folded: getCwd is read where it is drawn)
+src/screen/focused-session/useFocusedWorkspaceCwd.ts -> mercury/platform/files/filesCwd.qk (folded: getCwd and getOriginalCwd are read where they are drawn)
+src/screen/focused-session/useFocusedWorkspaceBranch.ts -> mercury/screen/chat/Chat.qk (folded: AppState's folder and branch, read from .git/HEAD by branch())
+src/screen/focused-session/useFocusedTranscript.ts -> mercury/screen/app-state/AppStateStore.qk (folded: the transcript is AppState.history)
+src/screen/focused-session/useSessionConnector.ts -> mercury/screen/app-state/AppStateStore.qk (folded: the window draws the session it runs, from its AppState)
+src/screen/focused-session/useSessionSignInGate.ts -> mercury/screen/fullscreen-layout/MercuryHome.qk (folded: sessionSignIn.sessionSignInGate is read where the home facts are made)
+src/screen/renderer/terminal-session/terminalQuerier.ts -> mercury/screen/renderer/terminal-session/terminalQuerier.qk (with the probe App.tsx sends when the chat opens: XTVERSION, DECRQM 2026, the kitty flags, OSC 11 under MERCURY_WARM_BG and the width probe in one batch ended by DA1; the answers arrive as keys.feed's reply keys)
+src/screen/renderer/terminal-session/widthProbe.ts -> mercury/screen/renderer/terminal-session/widthProbe.qk
+src/screen/renderer/width-probe-table.ts -> library/compositor.qk (folded: widthMayDisagree is read where a row is written; an East Asian ambiguous character is never two columns here, so that class never decides)
+src/screen/mcp/mcpServerApproval.tsx -> mercury/screen/mcp/mcpServerApproval.qk (asked at launch after the settings check, as today's setupScreens)
+src/screen/mcp/MCPServerApprovalDialog.tsx -> mercury/screen/mcp/MCPServerApprovalDialog.qk
+src/screen/mcp/MCPServerMultiselectDialog.tsx -> mercury/screen/mcp/MCPServerMultiselectDialog.qk
+src/screen/mcp/MCPSettings.tsx -> mercury/commands/mcp/McpPopup.qk (folded: /mcp opens McpPopup itself)
+src/screen/mcp/MCPReconnect.tsx -> mercury/commands/mcp/mcpCommand.qk (folded: /mcp reconnect shows progress, then the result from the live runner)
+src/screen/widgets/faces/anthropicLoginModel.ts -> mercury/screen/widgets/faces/anthropicLoginModel.qk (the waiting headline after 30 s or a browser that did not open, the manual code, exchange and TLS words; models/sign-in/oauth/oauthIndex.signIn runs the flow, records the sign-in and fetches the roles in the background; the setup-token mode waits on oauthIndex's inference-only flow for auth mint, the forced-organisation check on oauthLifecycle.validateForceLoginOrg)
+src/screen/extensions/rowWords.ts -> mercury/screen/extensions/extensionRowWords.qk
+src/screen/extensions/bindings.ts -> mercury/screen/extensions/extensionBindings.qk
+src/screen/extensions/board/shapes.ts -> mercury/screen/extensions/board/extensionBoardShapes.qk
+src/screen/extensions/board/columns.tsx -> mercury/screen/extensions/board/extensionBoardColumns.qk
+src/screen/extensions/board/SidePanes.tsx -> mercury/screen/extensions/board/extensionSidePanes.qk
+src/screen/extensions/board/rowActions.ts -> mercury/screen/extensions/board/extensionRowActions.qk
+src/screen/boot-face/bootCardFacts.ts -> mercury/screen/boot-face/bootCardFacts.qk (subscribeCurrentProject's listeners have no twin: a screen reads currentProject as it paints, and a first chat's card forgets the cached project)
+src/screen/concourse/route/launchControls.ts -> mercury/screen/concourse/route/launchControls.qk (previewLaunch has no caller in today's)
+src/screen/concourse/route/controlContext.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: the route's refs are the Board's fields)
+src/screen/concourse/screen/capsule.ts -> mercury/screen/concourse/screen/concourseCapsule.qk (renamed: capsule is project-intel's)
+src/screen/concourse/screen/signInPicker.ts -> mercury/screen/concourse/screen/signInPicker.qk
+src/screen/concourse/screen/useConcourseMarks.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: armed, marks, the compact door note, and the pickers reopened after a sign-in)
+src/screen/concourse/screen/keys/chordKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: chatKeys and liveKeys)
+src/screen/concourse/route/useConcourseControlNotes.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: noteControl and settleControlNotes)
+src/screen/concourse/route/useConcourseSnapshot.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: rebuild on the watched stamp, the focused session among it, or every fifteen seconds; the snapshot is built before the first paint, so no last coherent one is kept)
+src/screen/prompts-panel/rows.ts -> mercury/screen/prompts-panel/promptsPanelRows.qk (the record's turns are split back into their rows by each part's row; the window's own queued words are the queued rows; a fold is AppState.fold)
+src/screen/prompts-panel/panelParts.tsx -> mercury/screen/prompts-panel/panelParts.qk
+src/screen/prompts-panel/PromptsPanel.tsx -> mercury/screen/prompts-panel/PromptsPanel.qk
+src/screen/prompts-panel/CrewChatPanel.tsx -> mercury/screen/prompts-panel/CrewChatPanel.qk (the board view is crew/board's, on the board rows the window holds; the lead's own traffic is not merged into it)
+src/screen/prompts-panel/composerLayout.ts -> mercury/screen/prompts-panel/composerLayout.qk
+src/screen/messages/transcriptMemory.ts -> mercury/screen/chat/CrewmateTranscript.qk (folded: each view's opened rows and place are the transcript swap's memories, 64 views kept)
+src/screen/messages/withheldThinkingDisclosure.ts -> mercury/screen/messages/Messages.qk (folded: the walk marks the row a withheld thought is disclosed on, the answer or else the work)
+src/screen/messages-list/useRowExpansion.ts -> mercury/screen/messages/Messages.qk (folded: keyOf names a row's expansion key, the draw marks what a click opens, the pointer holds the opened keys)
+src/screen/messages-list/useSearchFacets.ts -> mercury/screen/virtual-message-list/transcriptSearch.qk (folded: facetsOf and the row's search text)
+src/screen/messages-list/header.tsx -> mercury/screen/mouse/pane.qk (folded: the home above a conversation not yet begun; below the cockpit every frame is compact, so the hero and brand row never draw, as today's tiers; the status notices row waits on screen/status-notices)
+src/screen/concourse/route/useConcourseAdmissionPump.ts -> mercury/screen/concourse/route/useConcourseAdmissionPump.qk (the boot ground's seed reset has no twin: the board keeps no seed overrides, the repo choice moves the ground itself)
+src/screen/extensions/ExtensionsBoard.tsx -> mercury/screen/extensions/ExtensionsBoard.qk (hosted as the extensions modal; a mouse click on its rows waits for the modal panes' clicks to carry the terminal size)
+src/screen/extensions/ExtensionView.tsx -> mercury/screen/extensions/ExtensionView.qk (a server's live state and tool count wait on the extension health's runtime facts)
+src/screen/extensions/SourceView.tsx -> mercury/screen/extensions/SourceView.qk
+src/screen/extensions/ApprovalCardView.tsx -> mercury/screen/extensions/ApprovalCardView.qk
+src/screen/extensions/useExtensions.ts -> mercury/screen/extensions/useExtensions.qk (the boot load runs as a kept job; extensionsStateFrom folds to the board's facts)
+src/screen/extensions/board/slot.tsx -> mercury/screen/extensions/board/extensionBoardSlot.qk
+src/screen/extensions/board/actions.ts -> mercury/screen/extensions/board/extensionBoardActions.qk (install, update, add, refresh, fetch and reload run as kept jobs; their progress lines reach the board at its next tick)
+src/screen/concourse/route/Assembling.tsx -> mercury/screen/concourse/ConcourseScreen.qk (the board paints its snapshot directly)
+src/screen/workbench/contracts.ts -> mercury/screen/workbench/workbenchContracts.qk
+src/screen/workbench/selectors.ts -> mercury/screen/workbench/workbenchSelectors.qk
+src/screen/workbench/projection.ts -> mercury/screen/workbench/workbenchProjection.qk (the window's tick drives the engine: a gather in a kept job every 20 s and when the main owner's executions move; the crew's agents are the rich tasks and their seat meta, read from crew; the live attention is read into the snapshot when it is handed out)
+src/screen/workbench/serialCoalescer.ts -> mercury/screen/workbench/serialCoalescer.qk (a value its owner keeps: poke, due, started, finished; the owner spawns the job)
+src/screen/workbench/attentionBridge.ts -> mercury/screen/workbench/attentionBridge.qk (the projection publishes the facts after each gather, where today's registered a gatherer)
+src/screen/workbench/currentWork.ts -> mercury/screen/workbench/currentWork.qk (gatherCurrentWork takes the window's effort word)
+src/screen/theme/Ratchet.tsx -> mercury/screen/messages/Messages.qk (folded: ours lays the transcript out from its newest row up, so a row above the view that shrinks moves nothing; a row below the view while scrolled up is not held at its tallest)
+src/screen/concourse-model/boardControl.ts -> mercury/screen/concourse-model/boardControl.qk
+src/screen/chat/useChatTitle.tsx -> mercury/screen/chat/useChatTitle.qk (the renderer writes the title with its mark; the mark turns only while the terminal has focus, stands still as the glyph table's lead mark ◆, where today's stands ✻, when no turn runs or a card or dialog holds the window, and the machine is kept awake from the window's tick while it turns)
+src/screen/chat/useFinishMarks.ts -> mercury/screen/chat/useFinishMarks.qk (the window's tick marks the focused session seen as it changes, and when the window ends)
+src/screen/chat/useSovereignKillswitch.ts -> mercury/screen/chat/Chat.qk (folded: shown runs the check once at start, not in remote mode)
+src/screen/chat/useSessionTitleMint.ts -> mercury/screen/chat/Chat.qk (waits for screen/concourse-model/sessionTitleMint.ts, whose watch the window starts at open)
+src/screen/concourse-model/sessionTitle.ts -> mercury/screen/concourse-model/sessionTitle.qk
+src/screen/concourse-model/closeChordSlot.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: the board reads its own ⌃x ⌃x, so no slot hands the chord to it)
+src/screen/mcp/elicitation-dialog/form.tsx -> mercury/screen/mcp/elicitation-dialog/elicitationForm.qk (a date-time value reads as the locale writes the date until intl has today's date-time style)
+src/screen/chat/useChatScroll.ts -> mercury/screen/chat/useChatScroll.qk (the scroll is held in lines from the bottom, so the pin and the flip's restore are screen/mouse/pane's hold; the unseen count and divider are drawn by pane.draw; a prompt sent repins to the bottom from chat.pass)
+src/screen/concourse-model/sessionTitleMint.ts -> mercury/screen/concourse-model/sessionTitleMint.qk (a local helper's ask is not cut when a turn starts: the sweep skips while the session's turn runs, so the server is free for it)
+src/screen/concourse-model/sessionWarmth.ts -> not needed: entering a session from the board reads its record before the chat paints, so there is no loading gap for the mirror's warm rows to fill
+src/screen/shell-output/ExpandShellOutputContext.tsx -> mercury/screen/messages/Messages.qk (folded: latestShellOutput, the latest shell output drawn whole)
+src/screen/model-picker/useEngineModel.ts -> mercury/screen/model-picker/useEngineModel.qk
+src/screen/tips/tipHistory.ts -> mercury/screen/tips/tipHistory.qk
+src/screen/chat/useSessionTitleMint.ts -> mercury/screen/chat/Chat.qk (folded: the window starts sessionTitleMint.startSessionTitleMintWatch at open)
+src/screen/chat/useChatScroll.ts -> mercury/screen/chat/useChatScroll.qk (the scroll is held in lines from the bottom, so the pin and the flip's restore are screen/mouse/pane's hold; the unseen count and divider are drawn by pane.draw; a prompt sent repins to the bottom from chat.pass)
+src/screen/chat/useChatStatus.tsx -> mercury/screen/chat/useChatStatus.qk (the strip is Messages.working: the spinner's clock leaves out the time a permission card held the turn, and no spinner while only Sleep runs; the turn's tip is set as Chat.qk starts a turn; a model switch asked during a turn is the hosted seat's dial, applied there at the boundary; the cockpit reads the turn's signals from the state it draws)
+src/screen/chat/MercuryTurnRollup.tsx -> mercury/screen/chat/useChatStatus.qk (not drawn: today's draws the session rollup only in the inline chat outside the fullscreen surface, which waits for the inline renderer)
+src/screen/concourse/workerTranscriptFold.ts -> mercury/screen/concourse/SessionMirror.qk (folded: readFold re-reads the record when its size or time moves, keeps the last 500 turns with the shed count, and a read that fails keeps the rows it had with the error for the mirror's note; the rows are drawn by Messages)
+src/screen/concourse/screen/stage.tsx -> mercury/screen/concourse/ConcourseScreen.qk (folded: paint, paintCompact and withModals)
+src/screen/frame-rate/fpsTracker.ts -> mercury/screen/frame-rate/fpsTracker.qk
+src/screen/frame-rate/fpsMetrics.tsx -> mercury/screen/frame-rate/fpsTracker.qk (folded: no React context; the renderer records each frame and the cost save reads it)
+src/screen/event-hooks-menu/HooksConfigMenu.tsx -> mercury/screen/event-hooks-menu/HooksConfigMenu.qk (the hooks are read when the menu opens)
+src/screen/event-hooks-menu/SelectEventMode.tsx -> mercury/screen/event-hooks-menu/SelectEventMode.qk
+src/screen/event-hooks-menu/SelectMatcherMode.tsx -> mercury/screen/event-hooks-menu/SelectMatcherMode.qk
+src/screen/event-hooks-menu/SelectHookMode.tsx -> mercury/screen/event-hooks-menu/SelectHookMode.qk
+src/screen/event-hooks-menu/ViewHookMode.tsx -> mercury/screen/event-hooks-menu/ViewHookMode.qk
+src/screen/mcp/elicitation-dialog/form.tsx -> mercury/screen/mcp/elicitation-dialog/elicitationForm.qk
+src/screen/mcp/ElicitationDialog.tsx -> mercury/screen/mcp/ElicitationDialog.qk (the elicitation modal opens on the window's tick when nothing covers the input; a URL that fails to open says so without the system's reason)
+src/screen/status-notices/agentDescriptionTokens.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/model-picker/useProviderUsageOnShow.ts -> mercury/screen/chat/Chat.qk (folded: the metering job refreshes the session model's family on open, on a model switch and on sign-in, through anthropicUsageState.want)
+src/screen/scroll-keys/scrollKeyHandlers.ts -> mercury/screen/scroll-keys/scrollKeyHandlers.qk (a key the composer leaves goes through the Scroll context's bindings to it)
+src/screen/tips/tipRegistry.ts -> mercury/screen/tips/tipRegistry.qk (the cycle-mode tip names flow, sovereign and default, the apollo tip is gone with the mode, the skills tip names .quicksilver; the context overrides nothing sets are not carried)
+src/screen/tips/tipScheduler.ts -> mercury/screen/tips/tipScheduler.qk (the tip is chosen as the turn starts and held on the turn's live state, so it goes when the turn ends)
+src/screen/tips/types.ts -> mercury/screen/tips/tipRegistry.qk (folded)
+src/screen/chat/submit/sessionSend.ts -> mercury/screen/chat/submit/sessionSend.qk (a line sent to the hosted session; the landing hold is the concourse's, where a session lands)
+src/screen/chat/exportRenderer.tsx -> mercury/screen/chat/useChatSearch.qk (folded: plainTranscript draws the record's rows at the export width with their ink taken off)
+src/screen/shell-output/ShellTimeDisplay.tsx -> mercury/screen/shell-output/ShellTimeDisplay.qk
+src/screen/shell-output/ShellProgressMessage.tsx -> mercury/screen/shell-output/ShellProgressMessage.qk (the progress is read from the running task's live view, which shellProcess samples from its output file as today's TaskOutput does)
+src/screen/shell-output/liveShellTail.ts -> mercury/screen/shell-output/liveShellTail.qk
+src/screen/shell-output/ShellLiveTail.tsx -> mercury/screen/shell-output/ShellLiveTail.qk
+src/screen/chat/useChatSubmit.ts -> mercury/screen/chat/Chat.qk (folded: shown reads each act, resolves pasted references, sends to the hosted session through submit/sessionSend or runs the turn in the window)
+
+src/screen/chat/crashResume.ts -> mercury/screen/chat/crashResume.qk
+src/screen/chat/CrashResumeDialog.tsx -> mercury/screen/chat/CrashResumeDialog.qk (a card on the composer surface, as the cost card)
+src/screen/chat/useChatBoot.tsx -> mercury/screen/chat/useChatBoot.qk (today's subscriptions read once a second while the window lives; the session title mint, settings change, extensions, cost summary, daemon warm, update notice, sovereign killswitch and tmux hint stand in Chat.qk, background housekeeping in boot/main/deferredPrefetches; finish marks, skills and agents change, fps metrics, key reverify, project snapshot, settings errors, rate limit, model deprecation and LSP failure notices, and the transcript load degradation line wait for their own files)
+src/screen/chat/useChatDialogs.tsx -> mercury/screen/chat/useChatDialogs.qk (the crash card's resume; the cost card's due check is CostThresholdDialog's, the dialog slot and centred modal are frame.qk and panes.qk; the worktree exit flow waits for commands/exit/ExitFlow.tsx)
+src/screen/tasks/BackgroundTaskStatus.tsx -> mercury/screen/tasks/BackgroundTaskStatus.qk (the pill counts running background commands, monitors and running crewmates; a finished crewmate leaves it at once, where today's keeps it until its evictAfter; a click opens /runs, and the footer has no keyboard focus to reach it)
+src/screen/tasks/BackgroundTaskStatus.tsx -> mercury/screen/tasks/BackgroundTaskStatus.qk (the pill counts running background commands, monitors and running crewmates; a finished crewmate leaves it at once, where today's keeps it until its evictAfter; a click opens /runs, and the footer has no keyboard focus to reach it)
+src/screen/help/Commands.tsx -> mercury/screen/help/helpCommands.qk (named so beside commands.qk)
+src/screen/status-notices/statusNoticeDefinitions.tsx -> mercury/screen/status-notices/statusNoticeDefinitions.qk (a notice's rows are read once when the window opens, as today's reads its memory files once)
+src/screen/messages/StatusNotices.tsx -> mercury/screen/messages/StatusNotices.qk (drawn above the conversation by screen/mouse/pane.qk)
+src/screen/prompt-suggestion/promptSuggestion.ts -> not needed: today's launch sets promptSuggestionEnabled false and nothing sets it true, so no suggestion is ever made
+src/screen/prompt-suggestion/speculation.ts -> not needed: today's isSpeculationEnabled is false, so no speculation ever starts and nothing is ever active to abort or accept
+src/screen/tree-select/TreeSelect.tsx -> mercury/screen/session-chooser/SessionBrowser.qk (folded: its one user, the session list, flattens the tree with its markers and takes → and ← there)
+src/screen/effects/effects.ts -> not needed: React's effect lifecycle under named wrappers; a timer here is a kept job or the chat loop's wait, a subscription a door read at paint
+src/screen/effects/useElapsedTime.ts -> mercury/screen/tasks/ShellDetailDialog.qk (folded: each caller formats the time since the start, to the end once there is one, at paint; ours keeps no paused time)
+src/screen/effects/useIdleMotion.ts -> mercury/screen/cockpit/motionGovernor.qk (folded: idleMotionLevel and governedMotionLevel are read at paint)
+src/screen/effects/useMinDisplayTime.ts -> mercury/screen/effects/useMinDisplayTime.qk (held by key; the frame after the minimum shows the new value, where today's set a timer)
+src/screen/effects/useTypingPause.ts -> mercury/boot/process-state/typingActivity.qk (folded: isTypingActive is read into LiveGlyphs' typing at paint)
+
+src/screen/chat/chatStore.ts -> mercury/screen/chat/chatStore.qk (the store is door memory, one a process, as today's is one a chat; useChatAsks records the answered head and numbers the card from it)
+src/screen/messages/FoldSummary.tsx -> mercury/screen/messages/FoldSummary.qk
+src/screen/messages/MercuryFoldSummary.tsx -> mercury/screen/messages/MercuryFoldSummary.qk (what a typed /compact shows is kept on the fold's note as `live`, where today's keeps summarizeMetadata on the summary message)
+src/screen/notifications/notifications.tsx -> mercury/screen/notifications/notifications.qk (the chat's notices are checked here once a second; adding and removing one are chat.toast and chat.untoast)
+src/screen/notifications/useModelDeprecationNotice.tsx -> mercury/screen/notifications/useModelDeprecationNotice.qk
+src/screen/notifications/useSettingsErrors.tsx -> mercury/screen/notifications/useSettingsErrors.qk (checked when the settings' generation moves)
+src/screen/notifications/useLspFailureNotice.tsx -> mercury/screen/notifications/useLspFailureNotice.qk (a server's start failure as today's; ours' language-server manager has no failed state or start error of its own to tell)
+src/screen/notifications/useMcpConnectionNotices.tsx -> mercury/screen/notifications/useMcpConnectionNotices.qk (use the live session roster for connection notices)
+src/screen/notifications/useRateLimitWarningNotice.tsx -> mercury/screen/notifications/useRateLimitWarningNotice.qk (read once a second, where today's reads on each change of the limits and every fifteen seconds)
+src/screen/app-state/onChangeAppState.ts -> mercury/screen/app-state/onChangeAppState.qk (called where the permission context is set and where the settings are applied again; the engine model is set where it is chosen, tool output where /config writes it, MCP clients count their own generation, and ours keeps no api-key-helper cache to clear)
+src/screen/app-state/ephemeralProgressStore.ts -> mercury/engine/connector/daemon/live.qk (folded: the progress frames are its State.progress, keyed by the parent call)
+src/screen/memory/instructionFilePath.ts -> mercury/screen/memory/instructionFilePath.qk
+src/screen/tasks/renderToolActivity.tsx -> mercury/screen/tasks/renderToolActivity.qk (a crewmate's last five tool calls ride its crew seat as recent, newest first under Progress in its detail view)
+src/screen/tasks/useCrewLedger.ts -> mercury/screen/app-state/crewLedger.qk (folded: the session's crew is state.crew, whose roster keeps each crewmate until it is cleared, so no ledger is kept beside it)
+src/screen/tasks/background-tasks/overview.tsx -> mercury/screen/tasks/background-tasks/overview.qk (Enter on the compact work summary opens /runs with it on top; the repository line is read when it opens, and the session snapshot line reads unavailable: no daemon sessions list reaches the chat)
+src/screen/tasks/TaskList.tsx -> mercury/screen/tasks/TaskList.qk (under the spinner: ctrl+t shows the session's task list, saved as expandedView, and otherwise the next pending task reads next: …; the chat reloads the list whenever the task store says it changed)
+src/screen/model-picker/useDisplayedSessionModel.ts -> mercury/screen/model-picker/useDisplayedSessionModel.qk (the frame, the tag bar and the effort chip still read the window's own model and effort: the queued switch, the plan ride and the seat's sent effort show once they read these)
+src/screen/highlighted-code/cliHighlight.ts -> mercury/screen/highlighted-code/cliHighlight.qk (tree-sitter grammars, on the renderer)
+src/screen/highlighted-code/CliHighlightedCode.tsx -> mercury/screen/highlighted-code/CliHighlightedCode.qk
+src/screen/highlighted-code/HighlightedCode.tsx -> mercury/screen/highlighted-code/HighlightedCode.qk (the window is always the fullscreen layout, so it draws numbered lines)
+src/screen/structured-diff/StructuredDiff.tsx -> mercury/screen/structured-diff/StructuredDiff.qk (a hunk's lines are bounded and their tabs expanded, then drawn as ColorDiff draws them, or as Fallback does with syntax off, colours stripped or the Black and white theme; the syntax colours wait for highlighted-code/cliHighlight.qk)
+src/screen/structured-diff/colorDiff.ts -> mercury/screen/structured-diff/StructuredDiff.qk (folded: syntax and word changes in structuredDiffFallback.colorDiffRows)
+src/screen/diff/reviewLayer.ts -> mercury/screen/diff/reviewLayer.qk (the /diff dialog's review keys, comment, resolve and send, are not drawn by screen/diff/DiffDialog.qk yet)
+src/screen/copyedit/copyeditFacts.ts -> mercury/screen/copyedit/copyeditFacts.qk
+src/screen/copyedit/copyeditRows.ts -> mercury/screen/copyedit/copyeditRows.qk
+src/screen/chat/useChatCloudSeatAsk.tsx -> mercury/screen/chat/useChatCloudSeatAsk.qk (a kept job beside the chat reads ask mode, this process's asks and the daemon's projected asks every 250 ms and shows the head as a card)
+src/screen/memory/InstructionFileSelector.tsx -> mercury/screen/memory/InstructionFileSelector.qk (with memory.tsx's files route: /memory files, or the centre's instruction files row, opens a file in the editor)
+src/screen/select/ClickableImageRef.tsx -> mercury/screen/select/ClickableImageRef.qk
+src/screen/select/popup-list.tsx -> mercury/screen/select/popupList.qk (the measured viewport, the page owners and the scroll window are the screen library's: a popup is given its rows)
+src/screen/select/index.ts -> not needed: it only names what Select and SelectMulti give
+src/screen/chat/submit/submitLine.ts -> mercury/screen/chat/submit/submitLine.qk (readSubmitLine's seat: a slash line goes to the hosted session when its command's seat is the session's or it runs a prompt with its words; clearing the composer and the history are the composer's)
+src/screen/chat/submit/dialogCommand.ts -> mercury/engine/user-input/processSlashCommand.qk (folded: a dialog command runs inside its call while its surface covers the composer, so none queues behind another; onDone's one-line notice or receipt is closed and noticed)
+src/screen/chat/submit/submitLine.ts -> mercury/screen/chat/submit/submitLine.qk (folded: readSubmitLine's seat is runsInSession, takeComposer is the composer's own submit, refuseUnknownSlash is processSlashCommand's unknown-command line; differs: a hosted window sends a slash command to its session only when SESSION_COMMANDS names it, where today's reads the catalogue's commandSeat and sends a prompt command or one run with arguments; missing: armForLanding, a line kept until the landing session lands)
+src/screen/chat/submit/dialogCommand.ts -> mercury/screen/chat/Chat.qk (folded: a dialog command opens its popup in the window and its result is drawn as a receipt or a notice; missing: a second dialog command queued behind the open one (`/x queued — runs when /y settles`), `had nothing to show`, and the line held behind a sign-in wall resent after /logins or /model, see useAuthWallHold)
+
+src/screen/chat/useAuthWallHold.ts -> mercury/screen/chat/useAuthWallHold.qk (the hold is door memory; Chat.qk reads it after each turn, the hosted mirror on each change; /logins closing and the /model order once its picker is closed send it again; the sign-in refresh re-reads the global config, since ours keeps no token cache to clear)
+src/screen/cockpit-gauges/helm-lanes-model/sections.ts -> mercury/screen/cockpit-gauges/helm-lanes-model/helmLanesModelSections.qk
+src/screen/cockpit-gauges/helm-lanes-model/types.ts -> mercury/screen/cockpit-gauges/helm-lanes-model/helmLanesModelTypes.qk (the crew rows come from the board's seats, today's from the crew ledger)
+src/screen/select/popup-list.tsx -> mercury/screen/select/popupList.qk (the page owners and the measured scroll viewport are React's: ours pages the rows it is handed)
+src/screen/select/index.ts -> mercury/screen/select/Select.qk (folded: re-exports)
+src/screen/chat/computerPilot.ts -> mercury/screen/chat/computerPilot.qk (the pilot's state is door memory driven by the window's tick in place of a class with subscriptions)
+src/screen/chat/useComputerPilot.ts -> mercury/screen/chat/useComputerPilot.qk (a settings change is seen on the tick, where today's subscribes to the change detector)
+src/screen/app-state/vitalsBus.ts -> mercury/screen/app-state/vitalsBus.qk (refreshed by one job: every 15 s, or half a second after a poke; the compact work count reads its sessions glance)
+src/screen/copyedit/CopyeditPanel.tsx -> mercury/screen/copyedit/CopyeditPanel.qk (a settings popup with its own frame; its download runs in a job of its own, esc stops it; /copyedit opens it with CopyeditPanel.open)
+src/screen/model-picker/ModelPicker.tsx -> mercury/screen/model-picker/ModelPicker.qk (meta+p's picker, a modal over the composer; the choice goes through /model's select with its transition card)
+src/screen/renderer/terminal-session/terminalTextCells.ts -> mercury/screen/renderer/terminal-session/terminalTextCells.qk (joinerCells is given to library/wrap.qk at start; a cluster holding a joiner is measured with it, and the compositor writes a joined cluster wider than 2 part by part)
+src/screen/renderer/bidi.ts -> mercury/screen/renderer/bidi.qk (on library/unicodeBidi.qk and library/arabic.qk)
+src/screen/renderer/arabicPresentationForms.json -> library/arabic.qk
+src/screen/renderer/terminalBidiFrame.ts -> mercury/screen/renderer/terminalBidiFrame.qk (a frame row is cut into cells by its styles and links and written again in visual order)
+src/screen/samples/samplesListText.ts -> mercury/screen/samples/samplesListText.qk
+src/screen/samples/SamplesListView.tsx -> mercury/screen/samples/SamplesListView.qk (a card at the input; the rows are read again on each turn of the chat loop while it is open)
+src/screen/messages/RowErrorBoundary.tsx -> mercury/screen/messages/RowErrorBoundary.qk (a boundary awaits a spawned draw and keeps its row broken once it faults; no row is drawn through it yet)
+src/screen/messages/HookProgressMessage.tsx -> mercury/screen/messages/HookProgressMessage.qk (drawn by no tool row yet: no hook_progress frame reaches the screen)
+src/screen/messages/ResumeRecapCard.tsx -> mercury/screen/messages/ResumeRecapCard.qk (drawn by nothing yet: hopIntoSession makes no recap)
+src/screen/feedback/feedbackView.tsx -> mercury/screen/feedback/feedbackView.qk (drawn in the settings popup's frame)
+src/screen/frame-chips/chips.tsx -> mercury/screen/frame-chips/chips.qk (drawn by nothing yet: ours has no helm-home-off chrome, MERCURY_HELM_HOME=0, whose status row holds these chips)
+src/screen/deck-pane/deckPaneView.tsx -> mercury/screen/deck-pane/deckPaneView.qk (drawn by nothing yet: ours has no helm-home-off chrome, MERCURY_HELM_HOME=0 with MERCURY_DECK_PANE)
+src/screen/deck-pane/DeckPane.tsx -> mercury/screen/deck-pane/DeckPane.qk (drawn by nothing yet: ours has no helm-home-off chrome; the effort chip shows the session effort label, not the seat's served one)
+src/screen/local-engine/engineModelFacts.ts -> mercury/screen/local-engine/engineModelFacts.qk (the hook is useModelEngineFacts, which also brings the helper's heading words, read for onEngineAct, and watch, the liveness and notice loop /model runs as a job, telling the picker when new facts land)
+src/screen/chat/submit/screenCommand.ts -> mercury/screen/chat/submit/screenCommand.qk, mercury/screen/chat/Chat.qk (Hold session commands until the window has a session. e371451fd.)
+src/screen/tool-views/blender.tsx -> mercury/screen/tool-views/toolViewsMcp.qk (folded: blender draws as mcp)

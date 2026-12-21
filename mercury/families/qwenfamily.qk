@@ -1,0 +1,8 @@
+function choose(model: string): route.Target | null {
+  const id = model.trim()
+  return id == "" ? null : { family: "qwen", wire: "completions", host: "", port: 0, path: "", model: id, auth: "bearer", variant: "" }
+}
+
+function account(_target: route.Target): string | null {
+  return "qwen"
+}

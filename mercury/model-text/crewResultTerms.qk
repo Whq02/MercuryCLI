@@ -1,0 +1,18 @@
+const TERMS = [
+  "urgent",
+  "swarm",
+  "noun:cloud door",
+  "noun:worktree pin",
+  "noun:review receipt",
+  "noun:worktree preflight",
+  "noun:effort ladder",
+  "max",
+  "noun:compute cap",
+  "noun:dollar budget",
+  "noun:ownership command",
+  "noun:no such file or directory",
+  "realpath",
+  "noun:filesystem confinement",
+  "bubblewrap",
+  "noun:reviewer admission"
+]

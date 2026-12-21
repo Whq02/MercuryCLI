@@ -1,0 +1,429 @@
+const XAI_MANAGEMENT_KEY_HINT = "add a management key from the console's settings page to read usage \u{2014} /logins xai"
+const XAI_MANAGEMENT_KEY_PAGE = "Optional management key from console.x.ai's settings page unlocks the team usage meter."
+const POOL_READ_DEADLINE_MS = 10000
+
+type XaiUsageFailure = { atMs: int, kind: "refused" | "unreachable" | "invalid", endpoint: "inference" | "management" | "subscription", status?: int, said?: string }
+
+type Period = { type: string, startMs?: int, endMs?: int }
+
+type XaiSubscriptionCredits = { observedAtMs: int, usedPercent?: float, period?: Period, prepaidBalanceUsd?: float, tier?: string }
+
+type Cycle = { year: int, month: int }
+
+type XaiObservedUsage = { observedAtMs: int, prepaidBalanceUsd: float, cycle: Cycle, usageUsd: float, partial: bool, postpaidInvoiceUsd?: float, postpaidLimitUsd?: float }
+
+type XaiUsageProbe = { state: "confirmed" | "failed", usage: XaiObservedUsage | null, failure: XaiUsageFailure | null }
+
+type UsageRead = { body: json.Value, failure: XaiUsageFailure | null }
+
+type Series = { usd: float, partial: bool }
+
+type Observed = { credits: XaiSubscriptionCredits | null, failure: XaiUsageFailure | null }
+
+let poolObserved: XaiSubscriptionCredits | null = null
+let poolFailure: XaiUsageFailure | null = null
+let poolIdentity = ""
+let poolNextReadAtMs = 0
+let poolInFlight = false
+
+function xaiUsageFailureWords(failure: XaiUsageFailure): string {
+  const said = failure.said ?? ""
+  const status = failure.status != null ? ` (HTTP ${failure.status})${said != "" ? ` \u{2014} ${said}` : ""}` : ""
+  if (failure.endpoint == "subscription") {
+    if (failure.kind == "refused") {
+      return `Grok refused the subscription pool read${status} \u{2014} /logins xai reconnects the subscription`
+    }
+    if (failure.kind == "invalid") {
+      return "Grok subscription pool read returned an unrecognised response \u{2014} no new usage recorded"
+    }
+    return `Grok subscription pool read unavailable${status} \u{2014} retry /usage`
+  }
+  const credential = failure.endpoint == "management" ? "management key" : "API key team lookup"
+  if (failure.kind == "refused") {
+    return `xAI refused the ${credential}${status} \u{2014} check the key and its team permissions; /logins xai`
+  }
+  if (failure.kind == "invalid") {
+    return `xAI ${credential} usage read returned an unrecognised response \u{2014} no new usage recorded`
+  }
+  return `xAI ${credential} usage read unavailable${status} \u{2014} retry /usage`
+}
+
+function wholeNumber(text: string): int | null {
+  const digits = text.startsWith("-") ? text.slice(1) : text
+  if (digits == "" || !digits.split("").every(c => c >= "0" && c <= "9")) {
+    return null
+  }
+  return int(text)
+}
+
+function wireCents(value: json.Value): int | null {
+  const raw = wirecore.at(value, "val")
+  if (raw == null) {
+    return 0
+  }
+  if (raw.kind == "int") {
+    return raw.int
+  }
+  return raw.kind == "string" ? wholeNumber(raw.string) : null
+}
+
+function wireInstant(value: json.Value): int | null {
+  if (value == null || value.kind != "string" || value.string.trim() == "") {
+    return null
+  }
+  return dates.parse(value.string) catch {
+    return null
+  }
+}
+
+function either(config: json.Value, camel: string, snake: string): json.Value {
+  return wirecore.at(config, camel) ?? wirecore.at(config, snake)
+}
+
+function decodeXaiSubscriptionCredits(body: json.Value, observedAtMs: int): XaiSubscriptionCredits | null {
+  const config = wirecore.at(body, "config")
+  if (config == null || config.kind != "map") {
+    return null
+  }
+  const period = either(config, "currentPeriod", "current_period")
+  const named = wirecore.at(period, "type")
+  const startMs = wireInstant(wirecore.at(period, "start") ?? either(config, "billingPeriodStart", "billing_period_start"))
+  const endMs = wireInstant(wirecore.at(period, "end") ?? either(config, "billingPeriodEnd", "billing_period_end"))
+  let credits: XaiSubscriptionCredits = { observedAtMs }
+  const hundred: float = 100
+  const zero: float = 0
+  const explicit = catalogueBody.amount(either(config, "creditUsagePercent", "credit_usage_percent"))
+  if (explicit != null && explicit - explicit == 0.0 && explicit >= 0.0) {
+    credits.usedPercent = min(hundred, explicit)
+  } else {
+    const used = wireCents(wirecore.at(config, "used"))
+    const limit = wireCents(either(config, "monthlyLimit", "monthly_limit"))
+    if (used != null && limit != null && limit > 0) {
+      const share: float = used
+      credits.usedPercent = min(hundred, max(zero, share * hundred / limit))
+    }
+  }
+  if ((named != null && named.kind == "string") || startMs != null || endMs != null) {
+    let found: Period = { type: named != null && named.kind == "string" ? named.string : "" }
+    if (startMs != null) {
+      found.startMs = startMs
+    }
+    if (endMs != null) {
+      found.endMs = endMs
+    }
+    credits.period = found
+  }
+  const prepaid = either(config, "prepaidBalance", "prepaid_balance")
+  if (prepaid != null && prepaid.kind == "map") {
+    const cents = wireCents(prepaid)
+    if (cents != null && cents >= 0) {
+      const whole: float = cents
+      credits.prepaidBalanceUsd = whole / hundred
+    }
+  }
+  const tier = either(body, "subscription_tier", "subscriptionTier")
+  if (tier != null && tier.kind == "string" && tier.string.trim() != "" && tier.string.length <= 128 && xaiOauth.plainEmail(tier.string)) {
+    credits.tier = tier.string.trim()
+  }
+  return credits
+}
+
+function fetchXaiSubscriptionCredits(signed: Map<string, string>, token: string, now: int): Observed uses files, shell, network {
+  let headers = xaiAccounts.xaiGrokProxyBillingHeaders()
+  headers.set("accept", "application/json")
+  headers.set("authorization", signed.get("authorization") ?? "")
+  headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
+  const answer = fetchDeadline.fetchWithProviderDeadline("xai", POOL_READ_DEADLINE_MS, "GET", `${xaiAccounts.xaiGrokProxyBase()}/billing?format=credits`, headers, "")
+  if (answer.status == 0) {
+    return { credits: null, failure: { kind: "unreachable", endpoint: "subscription", atMs: now } }
+  }
+  if (answer.status < 200 || answer.status > 299) {
+    const words = catalogueBody.serviceWordsOf(wirecore.parse(answer.body))
+    const refused = answer.status == 401 || answer.status == 403 || (answer.status == 400 && catalogueBody.wordsNameTheKey(words))
+    const said = words.message ?? words.code
+    return { credits: null, failure: { kind: refused ? "refused" : "unreachable", endpoint: "subscription", atMs: now, status: answer.status, said: said == null || token == "" ? said : said.split(token).join("[redacted]") } }
+  }
+  const credits = decodeXaiSubscriptionCredits(wirecore.parse(answer.body), now)
+  return credits == null ? { credits: null, failure: { kind: "invalid", endpoint: "subscription", atMs: now } } : { credits, failure: null }
+}
+
+door function synced(identity: string) {
+  if (identity != poolIdentity) {
+    poolIdentity = identity
+    poolObserved = null
+    poolFailure = null
+    poolNextReadAtMs = 0
+    poolInFlight = false
+  }
+}
+
+door function xaiObservedSubscriptionCredits(): Observed {
+  return { credits: poolObserved, failure: poolFailure }
+}
+
+door function admitted(reason: anthropicUsageState.Reason, now: int): bool {
+  if (poolInFlight || (reason == "open" && now < poolNextReadAtMs)) {
+    return false
+  }
+  poolInFlight = true
+  poolNextReadAtMs = now + usageFreshness.USAGE_POLL_TTL_MS
+  return true
+}
+
+door function settled(read: Observed) {
+  poolInFlight = false
+  const credits = read.credits
+  if (credits != null) {
+    poolObserved = credits
+    poolFailure = null
+  } else {
+    poolFailure = read.failure
+  }
+}
+
+door function poolRead(now: int): Observed uses clock, files, shell, network, secrets {
+  xaiOauth.currentTokens(now)
+  const signed = xaiOauth.signed() catch {
+    return { credits: null, failure: { kind: "refused", endpoint: "subscription", atMs: now } }
+  }
+  const token = xaiOauth.accessToken() catch {
+    return { credits: null, failure: { kind: "refused", endpoint: "subscription", atMs: now } }
+  }
+  return fetchXaiSubscriptionCredits(signed, token, now)
+}
+
+function refreshXaiSubscriptionCredits(reason: anthropicUsageState.Reason): bool uses files, shell, network, secrets, clock {
+  const subscribed = xaiOauth.subscribed()
+  synced(`${subscribed ? "grok-subscription" : "none"}|${xaiOauth.readAuthFile().email ?? ""}|${xaiAccounts.xaiGrokProxyBase()}`)
+  if (!subscribed || !admitted(reason, clock.now())) {
+    return false
+  }
+  settled(poolRead(clock.now()))
+  return true
+}
+
+function digitsOnly(text: string): bool {
+  const body = text.startsWith("-") ? text.slice(1) : text
+  return body != "" && body.split("").every(c => c >= "0" && c <= "9")
+}
+
+function centsOf(value: json.Value): float | null {
+  if (value == null || value.kind != "string" || !digitsOnly(value.string)) {
+    return null
+  }
+  const whole = parseInt(value.string)
+  if (whole == null) {
+    return null
+  }
+  const n: float = whole ?? 0
+  return n / 100.0
+}
+
+function decodeXaiPrepaidBalance(body: json.Value): float | null {
+  const total = centsOf(wirecore.at(wirecore.at(body, "total"), "val"))
+  return total == null ? null : 0.0 - (total ?? 0.0)
+}
+
+function numberOf(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    const n: float = value.int
+    return n
+  }
+  return value.kind == "decimal" ? float(value.literal) : null
+}
+
+function stampReads(text: string): bool {
+  try {
+    dates.parse(text)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function decodeXaiUsageSeries(body: json.Value): Series | null {
+  const series = wirecore.at(body, "timeSeries")
+  const reached = wirecore.at(body, "limitReached")
+  if (series == null || series.kind != "list" || reached == null || reached.kind != "bool") {
+    return null
+  }
+  let usd = 0.0
+  for (const each of series.list) {
+    const points = wirecore.at(each, "dataPoints")
+    if (points == null || points.kind != "list") {
+      return null
+    }
+    for (const point of points.list) {
+      const stamp = wirecore.at(point, "timestamp")
+      if (stamp == null || stamp.kind != "string" || !stampReads(stamp.string)) {
+        return null
+      }
+      const values = wirecore.at(point, "values")
+      const value = values != null && values.kind == "list" && values.list.length == 1 ? numberOf(values.list[0]) : null
+      if (value == null) {
+        return null
+      }
+      usd += value ?? 0.0
+    }
+  }
+  return { usd, partial: reached.bool }
+}
+
+function decodeCycle(value: json.Value): Cycle | null {
+  const year = wirecore.at(value, "year")
+  const month = wirecore.at(value, "month")
+  if (year == null || year.kind != "int" || month == null || month.kind != "int" || year.int < 1970 || year.int > 9999 || month.int < 1 || month.int > 12) {
+    return null
+  }
+  return { year: year.int, month: month.int }
+}
+
+function utcStamp(ms: int): string {
+  const text = dates.format(ms) ?? ""
+  return text.slice(0, 19).split("T").join(" ")
+}
+
+function xaiUsageRequest(cycle: Cycle, nowMs: int): string | null {
+  const start = dates.stamp(cycle.year, cycle.month, 1, 0, 0)
+  const end = min(nowMs, cycle.month == 12 ? dates.stamp(cycle.year + 1, 1, 1, 0, 0) : dates.stamp(cycle.year, cycle.month + 1, 1, 0, 0))
+  if (end <= start) {
+    return null
+  }
+  return `{"analyticsRequest":{"timeRange":{"startTime":${wirecore.quote(utcStamp(start))},"endTime":${wirecore.quote(utcStamp(end))},"timezone":"Etc/GMT"},"timeUnit":"TIME_UNIT_DAY","values":[{"name":"usd","aggregation":"AGGREGATION_SUM"}],"groupBy":[],"filters":[]}}`
+}
+
+function usageRead(url: string, key: string, body: string, endpoint: "inference" | "management", now: int, apiKey: string, managementKey: string): UsageRead uses shell, network {
+  let headers: Map<string, string> = { accept: "application/json", authorization: `Bearer ${key}`, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
+  if (body != "") {
+    headers.set("content-type", "application/json")
+  }
+  const answer = fetchDeadline.fetchWithProviderDeadline("xai", POOL_READ_DEADLINE_MS, body == "" ? "GET" : "POST", url, headers, body)
+  if (answer.status == 0) {
+    return { body: null, failure: { atMs: now, kind: "unreachable", endpoint } }
+  }
+  if (answer.status < 200 || answer.status > 299) {
+    const words = catalogueBody.serviceWordsOf(wirecore.parse(answer.body))
+    const refused = answer.status == 401 || answer.status == 403 || (answer.status == 400 && catalogueBody.wordsNameTheKey(words))
+    let said = words.message ?? words.code
+    for (const secret of [apiKey, managementKey]) {
+      if (secret != "" && said != null) {
+        said = (said ?? "").split(secret).join("[redacted]")
+      }
+    }
+    return { body: null, failure: { atMs: now, kind: refused ? "refused" : "unreachable", endpoint, status: answer.status, said } }
+  }
+  const parsed = wirecore.parse(answer.body)
+  return parsed == null ? { body: null, failure: { atMs: now, kind: "invalid", endpoint } } : { body: parsed, failure: null }
+}
+
+function fetchXaiUsage(apiKey: string, managementKey: string, now: int): XaiUsageProbe uses shell, network {
+  const failed = (failure: XaiUsageFailure): XaiUsageProbe => ({ state: "failed", usage: null, failure })
+  const invalid = (endpoint: "inference" | "management"): XaiUsageProbe => failed({ atMs: now, kind: "invalid", endpoint })
+  const metadata = usageRead(`${xaiAccounts.xaiApiBase()}/api-key`, apiKey, "", "inference", now, apiKey, managementKey)
+  const refused = metadata.failure
+  if (refused != null) {
+    return failed(refused)
+  }
+  const teamId = wirecore.text(metadata.body, "team_id").trim()
+  if (teamId == "") {
+    return invalid("inference")
+  }
+  const base = `${xaiAccounts.xaiManagementBase()}/v1/billing/teams/${webUrl.encodeURIComponent(teamId)}`
+  const balanceRead = usageRead(`${base}/prepaid/balance`, managementKey, "", "management", now, apiKey, managementKey)
+  const balanceFailure = balanceRead.failure
+  if (balanceFailure != null) {
+    return failed(balanceFailure)
+  }
+  const balance = decodeXaiPrepaidBalance(balanceRead.body)
+  if (balance == null) {
+    return invalid("management")
+  }
+  const previewRead = usageRead(`${base}/postpaid/invoice/preview`, managementKey, "", "management", now, apiKey, managementKey)
+  const previewFailure = previewRead.failure
+  if (previewFailure != null) {
+    return failed(previewFailure)
+  }
+  const preview = previewRead.body
+  const cycle = decodeCycle(wirecore.at(preview, "billingCycle"))
+  if (cycle == null) {
+    return invalid("management")
+  }
+  const invoiceUsd = centsOf(wirecore.at(wirecore.at(preview, "coreInvoice"), "amountAfterVat"))
+  const previewLimit = centsOf(wirecore.at(preview, "effectiveSpendingLimit"))
+  let postpaidLimitUsd: float | null = null
+  if (previewLimit != null && (previewLimit ?? 0.0) > 0.0) {
+    const limitsRead = usageRead(`${base}/postpaid/spending-limits`, managementKey, "", "management", now, apiKey, managementKey)
+    const limitsFailure = limitsRead.failure
+    if (limitsFailure != null) {
+      return failed(limitsFailure)
+    }
+    postpaidLimitUsd = centsOf(wirecore.at(wirecore.at(wirecore.at(limitsRead.body, "spendingLimits"), "effectiveSl"), "val"))
+    if (postpaidLimitUsd == null) {
+      return invalid("management")
+    }
+  }
+  const request = xaiUsageRequest(cycle, now)
+  if (request == null) {
+    return invalid("management")
+  }
+  const seriesRead = usageRead(`${base}/usage`, managementKey, request ?? "", "management", now, apiKey, managementKey)
+  const seriesFailure = seriesRead.failure
+  if (seriesFailure != null) {
+    return failed(seriesFailure)
+  }
+  const series = decodeXaiUsageSeries(seriesRead.body)
+  if (series == null) {
+    return invalid("management")
+  }
+  const keepsInvoice = invoiceUsd != null && (previewLimit == null || (previewLimit ?? 0.0) > 0.0 || (invoiceUsd ?? 0.0) > 0.0)
+  return { state: "confirmed", usage: { observedAtMs: now, prepaidBalanceUsd: balance ?? 0.0, cycle, usageUsd: series.usd, partial: series.partial, postpaidInvoiceUsd: keepsInvoice ? invoiceUsd : null, postpaidLimitUsd }, failure: null }
+}
+
+type TeamObservation = { usage: XaiObservedUsage | null, failure: XaiUsageFailure | null }
+
+let teamIdentity = ""
+let teamRead: TeamObservation = { usage: null, failure: null }
+let teamNextReadAtMs = 0
+let teamInFlight = false
+
+function teamKey(apiKey: string, managementKey: string): string uses shell {
+  return json.stringify([xaiAccounts.xaiApiBase(), xaiAccounts.xaiManagementBase(), credentialIdentity.credentialFingerprint(apiKey), credentialIdentity.credentialFingerprint(managementKey)])
+}
+
+door function observedTeam(identity: string): TeamObservation {
+  return identity == teamIdentity ? teamRead : { usage: null, failure: null }
+}
+
+door function beginTeam(identity: string, force: bool, now: int): bool {
+  if (identity != teamIdentity) {
+    teamIdentity = identity
+    teamRead = { usage: null, failure: null }
+    teamNextReadAtMs = 0
+    teamInFlight = false
+  }
+  if (teamInFlight || (!force && now < teamNextReadAtMs)) return false
+  teamInFlight = true
+  teamNextReadAtMs = now + usageFreshness.USAGE_POLL_TTL_MS
+  return true
+}
+
+door function settleTeam(identity: string, probe: XaiUsageProbe) {
+  if (identity != teamIdentity) return
+  teamInFlight = false
+  teamRead = { usage: probe.usage, failure: probe.failure }
+}
+
+function refreshTeamUsage(force: bool): bool uses shell, secrets, clock, network, files {
+  const api = xaiAccounts.resolveXaiApiKey()
+  if (api == null) return false
+  const management = xaiAccounts.resolveXaiManagementApiKey()
+  if (management == null) return false
+  const identity = teamKey(api.key, management.key)
+  const now = clock.now()
+  if (!beginTeam(identity, force, now)) return false
+  settleTeam(identity, fetchXaiUsage(api.key, management.key, now))
+  return true
+}

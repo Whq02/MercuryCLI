@@ -1,0 +1,128 @@
+function finish(mut t: schema.Tree, mut b: schema.Table, build: bool) {
+  typekey.settle(t, b)
+  let memories = 0
+  for (const id of constants.ordered(t, b)) {
+    if (b.error != "") {
+      return
+    }
+    const kids = t.nodes[id].kids
+    const unit = syntax.unit(t, t.nodes[id].tok)
+    const fixed = t.nodes[id].tag == tag.GLOBAL
+    const wrong = literal(t, b, unit, kids[1], fixed)
+    if (wrong >= 0) {
+      diag.reject(t, b, wrong, constants.refusal(t, b, unit, wrong, fixed))
+      return
+    }
+    let s = scopes.empty(t, id, unit)
+    const needed = b.needed.length
+    statements.declare(t, b, s, id, 0)
+    if (fixed) {
+      needs.excuse(t, b, needed)
+    }
+    if (!fixed) {
+      ast.locate(t, id, memories)
+      memories += 1
+    }
+  }
+  if (b.mains.length == 0) {
+    if (build) {
+      diag.reject(t, b, -1, "declare function main: the program starts there")
+    }
+    return
+  }
+  const found = b.mains[0]
+  if (b.mains.length > 1) {
+    diag.reject(t, b, b.mains[1], `rename main: ${bindings.moduleOf(t, found)}.qk declares main too`)
+  }
+  const params = t.nodes[t.nodes[found].kids[0]].kids
+  for (const param of params) {
+    const ty = t.nodes[param].ty
+    if (t.forms[ty] == typekey.MAP && typekey.key(t, ty) == typekey.STRING && typekey.value(t, ty) == typekey.STRING) {
+      diag.reject(t, b, param, "read a variable with shell.env(name), or a secret with secrets.env(name) inside a door function: main takes no environment")
+    }
+  }
+  for (let k = 0; k < params.length; k += 1) {
+    const ty = t.nodes[params[k]].ty
+    const plain = ty == typekey.STRING || ty == typekey.INT || typekey.labels(t, b, ty).length > 0 || k == params.length - 1 && ty == typekey.list(t, typekey.STRING)
+    if (t.nodes[params[k]].tag != tag.PARAM || !plain && (t.forms[ty] != typekey.NAMED || b.error == "" && jsonform.make(t, b, t.types[ty]) < 0)) {
+      diag.reject(t, b, params[k], "give main string, int or label parameters, records json.parse reads, and a string[] only last")
+    }
+  }
+  const result = t.nodes[found].ty
+  if (result != typekey.INT && result != typekey.VOID && !lower.plain(t, b, result)) {
+    diag.reject(t, b, found, `make main return int, nothing or a value screen.print writes, not ${t.types[result]}`)
+  }
+}
+
+function give(t: schema.Tree, b: schema.Table, mut p: schema.Piece, value: int) {
+  const result = p.name == "main.main" ? t.nodes[b.mains[0]].ty : typekey.INT
+  if (result == typekey.INT || result == typekey.VOID) {
+    emitexpr.value(t, b, p, value)
+    return
+  }
+  ilist.heap(p)
+  ilist.number(p, doortable.find(t.doors, "screen.print").word)
+  emitexpr.value(t, b, p, value)
+  emitexpr.text(t, p, result)
+  ilist.number(p, 0)
+  ilist.call(p, "rt_door.call", 4)
+  ilist.check(p, p.handler)
+  ilist.drop(p)
+  ilist.number(p, 0)
+}
+
+function literal(mut t: schema.Tree, b: schema.Table, unit: int, id: int, fixed: bool): int {
+  if (t.nodes[id].tag == tag.NAME && t.nodes[id].text == "undefined") {
+    t.nodes[id].tag = tag.NONE_LIT
+  }
+  const kind = t.nodes[id].tag
+  const decl = constants.named(t, b, unit, id)
+  if (kind == tag.ARROW || decl >= 0 && (constants.callable(t, decl) || t.nodes[decl].tag == tag.GLOBAL)) {
+    return -1
+  }
+  let first = 0
+  if (kind == tag.CALL) {
+    const said = t.nodes[id].kids[0]
+    const callee = constants.named(t, b, unit, said)
+    if (callee < 0 && t.nodes[said].tag == tag.NAME && t.nodes[said].text == "carried") {
+      return -1
+    }
+    const on = t.nodes[said].tag == tag.MEMBER ? t.nodes[said].kids[0] : -1
+    if (callee < 0 && on >= 0 && t.nodes[on].tag == tag.NAME && t.nodes[on].text == "files" && t.nodes[said].text == "system" && t.nodes[id].kids.length == 1) {
+      return -1
+    }
+    if (fixed && callee < 0 && on >= 0 && !(t.nodes[on].tag == tag.NAME && (bindings.meant(t, on) >= 0 || t.doors.spaces.has(t.nodes[on].text)))) {
+      for (let k = 1; k < t.nodes[id].kids.length; k += 1) {
+        if (t.nodes[t.nodes[id].kids[k]].tag == tag.ARROW) {
+          return t.nodes[id].kids[k]
+        }
+      }
+      const wrong = literal(t, b, unit, on, fixed)
+      if (wrong >= 0) {
+        return wrong
+      }
+    } else if (callee < 0 || constants.reaching(t, callee) != "" || !fixed && needs.failures(t, callee).length > 0) {
+      return id
+    }
+    first = 1
+  } else if (kind == tag.UNARY && fixed) {
+    const word = t.nodes[id].text
+    if (word == "spawn" || word == "await" || word == "catch" || word == "arena") {
+      return id
+    }
+  } else if (!(fixed && (kind == tag.TEMPLATE || kind == tag.BINARY || kind == tag.TERNARY || kind == tag.MEMBER || kind == tag.INDEX)) && (kind < tag.INTEGER || kind > tag.MAP_LIT) && kind != tag.FLOAT_LIT) {
+    return id
+  }
+  const kids = t.nodes[id].kids
+  for (let k = first; k < kids.length; k += 1) {
+    const wrong = literal(t, b, unit, kids[k], fixed)
+    if (wrong >= 0) {
+      return wrong
+    }
+  }
+  return -1
+}
+
+function isMain(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.FN && t.nodes[id].text == "main"
+}

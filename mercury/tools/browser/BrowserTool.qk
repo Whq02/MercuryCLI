@@ -1,0 +1,116 @@
+type Letter = { kind: string, input: opsSchema.Input, rules?: opsPermissions.BrowserRule[], context?: opsPermissions.SentRules }
+
+const TOOL: tool.Tool = { name: namesBrowser.BROWSER_TOOL_NAME, maxResultSizeChars: 20000, description: deferredPrompts.BROWSER_DESCRIPTION, modelDescription: browserModelWords.DESCRIPTION.text, schema: deferredPrompts.BROWSER_SCHEMA, call, deferred: true, manual, searchHint: deferredWords.BROWSER, isReadOnly: (given, _seat) => metaBrowser.isReadOnlyGiven(given), validateInput: validated, checkPermissions, searchKeywords: ["playwright", "puppeteer", "selenium", "end-to-end", "e2e", "automation", "test", "verify", "web app", "frontend UI journey", "localhost dev server", "website", "fill", "submit", "form", "log in", "page", "reproduce", "UI bug", "click", "type", "scroll", "wait", "selector", "text", "navigation", "extract", "render", "accessibility tree", "DOM", "console errors", "screenshot", "headless", "chrome", "edge", "chromium", "provenance", "status", "emulate", "emulation", "mobile", "device", "iphone", "android", "responsive", "timezone", "locale", "geolocation", "offline", "throttle", "dark mode", "tab", "tabs", "several pages", "popup", "new window", "attach", "remote debugging", "running browser"] }
+
+function lane(seat: string): string {
+  return seat == "" ? "main" : seat
+}
+
+function validated(given: json.Value, _use: tool.Use): tool.Validation uses files, shell, network, clock, random, secrets {
+  try {
+    return webResultText.validation(opsValidate.validateBrowserInput(opsSchema.read(given)))
+  } catch (e: opsSchema.Invalid) {
+    return webResultText.validation(browserValidationText.issues(e.lines))
+  }
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen, network, secrets {
+  const asked = opsSchema.read(given) catch {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  let listed: opsPermissions.BrowserRule[] = []
+  const behaviors: permissions.PermissionBehavior[] = ["deny", "ask", "allow"]
+  for (const behavior of behaviors) {
+    for (const [content, rule] of rules.getRuleByContentsForToolName(context, namesBrowser.BROWSER_TOOL_NAME, behavior)) {
+      listed.push({ content, rule, words: ruleReason.ruleWords(rule) })
+    }
+  }
+  const checked = browserActor.ask(resolveOwner.processOwnerForLane(seat), lane(seat), json.stringify({ kind: "check", input: asked, rules: listed, context: opsPermissions.sentRules(context) }), seat) catch (e: rpcMail.Fell) {
+    const reason = `${e.what} at ${e.at}`
+    return { behavior: "deny", message: reason, decisionReason: { type: "other", reason } }
+  }
+  const decision = json.parse<permissions.PermissionResult>(checked) catch {
+    return { behavior: "deny", message: browserActionText.noOp(asked.op).today, decisionReason: { type: "other", reason: browserActionText.noOp(asked.op).today } }
+  }
+  return decision.behavior == "allow" ? { ...decision, updatedInput: given } : decision
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, network, shell, screen, clock, random, secrets {
+  let asked = opsSchema.blank("status")
+  try {
+    asked = opsSchema.read(given)
+  } catch (e: opsSchema.Invalid) {
+    const why = browserValidationText.issues(e.lines)
+    return dialog.result(use.id, prompts.toolUseError(why.today), true, prompts.toolUseError(why.text))
+  }
+  const startedAt = clock.now()
+  const reply = browserActor.ask(resolveOwner.processOwnerForLane(use.seat), lane(use.seat), json.stringify({ kind: "op", input: asked }), use.seat) catch (e: rpcMail.Fell) {
+    const reason = `${e.what} at ${e.at}`
+    return dialog.result(use.id, reason, true)
+  }
+  const out = json.parse<opsSchema.Output>(reply) catch {
+    const why = browserActionText.noOp(asked.op)
+    return dialog.result(use.id, why.today, true, why.text)
+  }
+  const imagePath = out.imagePath
+  return { ...imageResultBlock(out, use.id), toolUseResult: outputOf(out), effect: tool.effect(out.outcome == "failed" ? "failed" : out.outcome == "no-change" ? "no-change" : out.outcome == "indeterminate" ? "indeterminate" : "succeeded", `browser.${asked.op}`, imagePath == null ? [] : [imagePath], out.result.today, startedAt) }
+}
+
+function outputOf(out: opsSchema.Output): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("op", { kind: "string", string: out.op })
+  fields.set("result", { kind: "string", string: out.result.today })
+  fields.set("outcome", { kind: "string", string: out.outcome })
+  const imagePath = out.imagePath
+  if (imagePath != null) {
+    fields.set("imagePath", { kind: "string", string: imagePath })
+  }
+  const inlinePath = out.inlinePath
+  if (inlinePath != null) {
+    fields.set("inlinePath", { kind: "string", string: inlinePath })
+  }
+  const inlineMediaType = out.inlineMediaType
+  if (inlineMediaType != null) {
+    fields.set("inlineMediaType", { kind: "string", string: inlineMediaType })
+  }
+  return { kind: "map", map: fields }
+}
+
+function imageResultBlock(out: opsSchema.Output, id: string): dialog.Part uses files {
+  const failed = out.outcome == "failed"
+  const imagePath = out.imagePath
+  if (imagePath == null) {
+    return dialog.result(id, out.result.today, failed, resultText.changed(out.result.today, out.result.text))
+  }
+  const path = out.inlinePath ?? imagePath
+  if (out.unread != "") {
+    const message = webResultText.join([out.result, browserActionText.imageUnread(path, out.unread)], "")
+    return dialog.result(id, message.today, failed, message.text)
+  }
+  const bytes = files.read(path) catch {
+    const message = webResultText.join([out.result, browserActionText.imageUnread(path, prompts.browserFileUnread(path))], "")
+    return dialog.result(id, message.today, failed, message.text)
+  }
+  const media = out.inlinePath == null ? "image/png" : out.inlineMediaType ?? "image/png"
+  return { kind: "result", id, text: out.result.today, modelText: resultText.changed(out.result.today, out.result.text), failed, images: [{ media, data: wirebase64.encode(httpwire.bytes(bytes)) }] }
+}
+
+function serve(mut w: sessionShapes.World, body: string): string uses files, network, shell, clock, random, secrets {
+  if (paraphraseEngine.isParaphraseLetter(body)) {
+    return paraphraseEngine.serveParaphrase(w, body)
+  }
+  const letter = json.parse<Letter>(body) catch {
+    return browserCall.output("status", browserActionText.noOp("?"), "failed")
+  }
+  if (letter.kind == "check") {
+    return json.stringify(opsPermissions.checkBrowserPermissions(w, letter.input, letter.rules ?? [], opsPermissions.receivedRules(letter.context)))
+  }
+  return browserCall.call(w, letter.input)
+}
+
+
+function manual(): string uses shell {
+  const cap = sessionCap.browserSessionCap()
+  const capped = cap == null ? "" : manualWords.CAPPED.text.replace("{cap}", `${cap}`)
+  return resultText.fill(manualWords.BROWSER.text, [["navigationSeconds", `${sessionShapes.NAVIGATION_CAP_MS / 1000}`], ["emulationFields", prompts.BROWSER_EMULATION_FIELD_WORDS], ["extractCap", `${opsSchema.EXTRACT_CAP}`], ["ringCap", `${sessionShapes.CONSOLE_RING_CAP}`], ["protocolSeconds", `${sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS / 1000}`], ["closeSeconds", `${sessionShapes.BROWSER_CLOSE_BOUND_MS / 1000}`], ["capped", capped]])
+}

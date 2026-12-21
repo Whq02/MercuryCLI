@@ -1,0 +1,23 @@
+function reissueAtServedEffort(model: string, sentEffort: string, requestedEffort: string, fault: dialog.Fault, sourceKind: openaiCatalogue.OpenaiAccountSourceKind, now: int): string | null uses files, shell {
+  const refusal = openaiFaults.effortVocabularyRefusalOf(fault, sentEffort)
+  const candidate = openaiCatalogue.evaluateGptCandidate(model, sourceKind).candidate
+  if (refusal == null || candidate == null) {
+    return null
+  }
+  qualificationStore.recordWireEffortRefusal(model, sourceKind, refusal.refused, refusal.levels, now)
+  const served = candidate.live.supportedReasoningEfforts.filter(level => refusal.levels.includes(level))
+  return openaiCatalogue.resolveGptReasoningProfile(requestedEffort, { ...candidate.live, supportedReasoningEfforts: served }).wireEffort ?? ""
+}
+
+function trimResumedTranscript(request: dialog.Request, fault: dialog.Fault, prior4xxCode: string | null, carriedImage: bool, conversation4xxKey: string, now: int): resumeTrim.Trimmed | null uses files, shell, clock, random, screen {
+  const status = fault.status ?? 0
+  const code = fault.code ?? ""
+  if (prior4xxCode == null || resumeTrim.isFoldSource(request.querySource ?? "") || status < 400 || status >= 500 || openaiFaults.openaiFaultToTypedError(fault) != "invalid_request" || mediaRefusal.classifyImageRefusalFault({ ...fault, message: fault.said ?? fault.message }, carriedImage) != null || openaiFaults.overflowOf(fault) != null || openaiFaults.modelNotFound(code) || (prior4xxCode != "4xx" && prior4xxCode != code)) {
+    return null
+  }
+  const trimmed = resumeTrim.pruneTranscriptFor4xxResume(request.history, fault, conversation4xxKey, now)
+  if (trimmed != null) {
+    debugLog.logForDebugging(trimmed.note, "warn")
+  }
+  return trimmed
+}

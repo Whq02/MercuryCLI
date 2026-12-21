@@ -1,0 +1,67 @@
+const DESCRIPTION = { today: "Drive one isolated browser session per agent through the bundled driver. Returns page observations, action results and screenshots. Opening a new origin or first acting on a crossed-to origin asks; reads never ask. attach joins the user's own Chromium, where an origin's first read asks too. Grants belong to this agent and end with its session.", text: "Each agent has one isolated session with the supplied browser driver. Get page observations, action results and screenshots. New origins need approval on open or first action after navigation. Reads never ask except the first per origin in the user's Chromium (attach). Only this agent has approval until session end." }
+
+const FIELD_OP = { today: "Browser operation.", text: "Operation in the browser." }
+
+const FIELD_TAB = { today: "Named tab (default main)", text: "Tab name (default: `main`)." }
+
+const FIELD_URL = { today: "open: http/https URL", text: "`open`: HTTP or HTTPS URL." }
+
+const FIELD_ENDPOINT = { today: "attach: http://127.0.0.1:<port> or http://localhost:<port> (or the ws:// address under it) of a Chromium the user started with remote debugging on; omitted, attach joins the user's own running Chrome once they turn remote debugging on at chrome://inspect/#remote-debugging (Chrome 144+)", text: "attach: `http://127.0.0.1:<port>`, `http://localhost:<port>` or its `ws://` address for Chromium with remote debugging enabled by the user. Without it, attach connects to the Chrome that the user has open, after the user turns on remote debugging at chrome://inspect/#remote-debugging (Chrome 144 or later)." }
+
+const FIELD_PERSIST = { today: "open: no idle close", text: "`open`: keep idle sessions open." }
+
+const FIELD_WAIT_UNTIL = { today: "open/reload: default load", text: "`open` or `reload` (default: `load`)." }
+
+const FIELD_SELECTOR = { today: "CSS, aria/<name>[role=\"<role>\"] (exact name), text/<substring>, xpath/<expr>, or host >>> inner across shadow roots (omit: type uses focus, extract uses page)", text: "CSS, `aria/<name>[role=\"<role>\"]` (exact name), `text/<substring>`, `xpath/<expr>` or `host >>> inner` across shadow roots. Default: focus for `type`, page for `extract`." }
+
+const FIELD_FRAME = { today: "Frame index from extract (0 = main) or unique URL substring. Acts use that frame origin, including secret fills.", text: "Frame index from extract (0: main) or unique URL substring. Actions and secret input use its origin." }
+
+const FIELD_FORCE = { today: "click: DOM click to a covered selector target.", text: "`click`: use a DOM click on a covered selector target." }
+
+const FIELD_X = { today: "click: viewport x (with y; selector wins if both)", text: "`click`: viewport x with y. `selector` has priority." }
+
+const FIELD_Y = { today: "click: viewport y (with x)", text: "`click`: viewport y with x." }
+
+const FIELD_TEXT = { today: "type: characters · waitFor: page text", text: "`type`: characters. `waitFor`: page text." }
+
+const FIELD_SECRET_REF = { today: "type: operator-registered UPPER_SNAKE secret name, with selector. Credential fields require this instead of text; value stays out of the conversation, and each secret-and-origin pairing needs separate approval.", text: "type: operator-registered UPPER_SNAKE secret name with selector. Credentials require this instead of text. The value stays outside the chat. Each secret and origin pair needs approval." }
+
+const FIELD_CLEAR = { today: "type: clear selector target first", text: "`type`: clear the selector target first." }
+
+const FIELD_ENTER = { today: "type: press Enter after", text: "`type`: then press Enter." }
+
+const FIELD_DY = { today: "scroll: pixel delta (+down) when no selector", text: "scroll without selector: change in pixels (+down)." }
+
+const FIELD_TIMEOUT_MS = { today: "waitFor/selector deadline in ms (default 10000, cap 30000)", text: "`waitFor` or selector timeout in ms (default: 10000, maximum: 30000)." }
+
+const FIELD_STATE = { today: "waitFor selector: default visible", text: "`waitFor` selector state (default: `visible`)." }
+
+const FIELD_MODE = { today: "extract: default text (innerText); tree = accessibility tree", text: "`extract`: `text` for `innerText` (default) or `tree` for the accessibility tree." }
+
+const FIELD_VALUES = { today: "select: option values (visible-label fallback; multi only on <select multiple>)", text: "`select`: option values or, as a fallback, visible labels. Multiple values require `<select multiple>`." }
+
+const FIELD_KEY = { today: "press: Enter, Escape, Tab, ArrowUp/Down/Left/Right, Backspace, Delete, Home, End, PageUp, PageDown (use type for printable chars)", text: "`press`: Enter, Escape, Tab, ArrowUp/Down/Left/Right, Backspace, Delete, Home, End, PageUp or PageDown. Use `type` for printable characters." }
+
+const FIELD_MODIFIERS = { today: "press: held modifiers", text: "`press`: modifiers to hold." }
+
+const FIELD_BUILD_ID = { today: "provision: Chrome-for-Testing build (default stable)", text: "`provision`: Chrome-for-Testing build (default stable)." }
+
+const FIELD_WIDTH = { today: "viewport: CSS px (320–3840)", text: "`viewport`: width in CSS pixels (320–3840)." }
+
+const FIELD_HEIGHT = { today: "viewport: CSS px (240–2160)", text: "`viewport`: height in CSS pixels (240–2160)." }
+
+const FIELD_DEVICE_SCALE_FACTOR = { today: "viewport: scale 1–3", text: "`viewport`: scale (1–3)." }
+
+const FIELD_EMULATION = { today: "viewport: overrides; omitted stays, null clears, reset restores launch defaults", text: "`viewport`: overrides. Omit to keep, use `null` to clear or `reset` for launch defaults." }
+
+const FIELD_OFFSET = { today: "extract: text window char offset", text: "`extract`: character offset in the text." }
+
+const FIELD_LIMIT = { today: "console: last N entries (default 50)", text: "`console`: last N entries (default: 50)." }
+
+const FIELD_FULL_PAGE = { today: "screenshot: full scroll height (default viewport)", text: "`screenshot`: full scroll height instead of the viewport." }
+
+const FIELD_DOWNLOAD_ID = { today: "download: wait for this one", text: "`download`: wait for this download." }
+
+const FIELD_FILES = { today: "upload: local paths; [] clears the input", text: "`upload`: local paths. Use `[]` to clear the input." }
+
+const FIELD_LABEL = { today: "screenshot: filename hint", text: "`screenshot`: suggested file name." }

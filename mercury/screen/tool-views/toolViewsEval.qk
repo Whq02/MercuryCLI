@@ -1,0 +1,121 @@
+const PREVIEW_LINES = 10
+
+function renderToolUseMessage(input: json.Value, verbose: bool): string {
+  const code = wirecore.text(input, "code")
+  let parts: string[] = []
+  const language = wirecore.text(input, "language")
+  const title = wirecore.text(input, "title")
+  if (language != "") {
+    parts.push(language)
+  }
+  if (title != "") {
+    parts.push(title)
+  } else if (code != "") {
+    const first = (code.split("\n").find(line => line.trim() != "") ?? "").trim()
+    parts.push(utf8.slice(first, 0, 60))
+  }
+  if (truthy(input, "reset")) {
+    parts.push("(reset)")
+  }
+  const heading = parts.join(itemGap.GAP)
+  return wrap.plain(verbose && code != "" ? `${heading}\n${code}` : heading)
+}
+
+function running(seconds: int, limit: int): string {
+  const elapsed = textFormat.formatDuration(seconds * 1000, false)
+  return limit == 0 ? `running… (${elapsed})` : `running… (${elapsed}${itemGap.GAP}timeout ${textFormat.formatTimeLimitWith(limit, false, "short")})`
+}
+
+function progress(id: string, now: int, width: int): string[] {
+  const live = bridgeProgress.current(id)
+  let lines: string[] = []
+  if (live == null) {
+    const session = focusedConnector.focusedSessionId()
+    const entry = session == "" ? null : daemonConnector.progress(session).get(id)
+    if (entry == null || entry.dataType != "eval_progress") {
+      return MessageResponse.MessageResponse(ThemedText.dimColor("Starting kernel…"), width, 1)
+    }
+    if (entry.latestLine) {
+      lines.push(wrap.plain(entry.latestLine))
+    }
+    lines.push(running(entry.elapsedTimeSeconds ?? 0, entry.budgetMs ?? 0))
+  } else {
+    if (live.count > live.recent.length) {
+      lines.push(`+${live.count - live.recent.length} earlier bridge call(s) ` + CtrlOToExpand.CtrlOToExpand(false))
+    }
+    for (const call of live.recent) {
+      lines.push(`${call.name} ${call.target}${call.failed ? `${itemGap.GAP}error` : ""}`)
+    }
+    if (live.tail.trim() != "") {
+      lines.push(...wrap.plain(live.tail).trimEnd().split("\n").slice(-5))
+    }
+    if (lines.length == 0 || live.tail.trim() != "") {
+      lines.push(running(max(0, now - live.start) / 1000, live.limit))
+    }
+  }
+  return MessageResponse.MessageResponse(lines.map(line => ThemedText.dimColor(glyphs.truncateToWidth(line, max(1, width - 4)))).join("\n"), width, 0)
+}
+
+function truthy(value: json.Value, key: string): bool {
+  const found = wirecore.at(value, key)
+  return found != null && found.kind == "bool" && found.bool
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, verbose: bool, width: int): string[] {
+  const status = wirecore.text(output, "status")
+  const stdout = wirecore.at(output, "stdout")
+  const stderr = wirecore.at(output, "stderr")
+  let chips = [wirecore.text(output, "language"), `cell ${wirecore.number(output, "executionCount")}`]
+  if (status == "cancelled" || status == "error") {
+    chips.push(status)
+  }
+  if (truthy(stdout, "truncated") || truthy(stderr, "truncated")) {
+    chips.push("truncated")
+  }
+  if (wirecore.text(output, "spillPath") != "") {
+    chips.push("spilled")
+  }
+  const displays = wirecore.list(output, "displays").length
+  if (displays > 0) {
+    chips.push(`${displays} display(s)`)
+  }
+  let body: string[] = []
+  for (const text of [wirecore.text(stdout, "text"), wirecore.text(stderr, "text")]) {
+    if (text.trim() != "") {
+      body.push(text)
+    }
+  }
+  if (wirecore.text(output, "resultRepr") != "") {
+    body.push(`⇒ ${wirecore.text(output, "resultRepr")}`)
+  }
+  const error = wirecore.at(output, "error")
+  if (error != null) {
+    body.push(`${wirecore.text(error, "name")}: ${wirecore.text(error, "value")}`)
+  }
+  const lines = wrap.plain(body.join("\n")).split("\n").filter(line => line != "")
+  const shown = verbose ? lines : lines.slice(0, PREVIEW_LINES)
+  const tone = status == "ok" ? tok.success : status == "cancelled" ? tok.warning : tok.failure
+  let rows = [color.paint(status == "ok" ? "ran" : status, tone) + (chips.length > 0 ? ThemedText.dimColor(`${itemGap.GAP}${chips.join(itemGap.GAP)}`) : "")]
+  for (const line of shown) {
+    rows.push(ThemedText.dimColor(glyphs.truncateToWidth(line, max(1, width - 4))))
+  }
+  if (lines.length > shown.length) {
+    rows.push(ThemedText.dimColor(`\u{2026} +${lines.length - shown.length} more line(s) `) + CtrlOToExpand.CtrlOToExpand(false))
+  }
+  if (verbose) {
+    for (const note of wirecore.list(output, "annotations")) {
+      rows.push(style.paint(wrap.plain(note != null && note.kind == "string" ? note.string : ""), { ...style.plain(), dim: true, italic: true }))
+    }
+    for (const call of wirecore.list(wirecore.at(output, "bridgeTools"), "made")) {
+      const target = wirecore.text(call, "target")
+      const ms = wirecore.number(call, "ms")
+      const outcome = wirecore.text(call, "outcome")
+      rows.push(ThemedText.dimColor(glyphs.truncateToWidth(`${wirecore.text(call, "tool")} ${target.startsWith("/") ? FilePathLink.getDisplayPath(target) : target}${itemGap.GAP}${outcome == "ok" ? (ms < 1000 ? `${ms}ms` : textFormat.formatDuration(ms, false)) : outcome}`, max(1, width - 4))))
+    }
+  }
+  return MessageResponse.MessageResponse(rows.join("\n"), width, 0)
+}
+
+function isResultTruncated(output: json.Value): bool {
+  return truthy(wirecore.at(output, "stdout"), "truncated") || truthy(wirecore.at(output, "stderr"), "truncated")
+}

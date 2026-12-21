@@ -1,0 +1,294 @@
+const VIEW = "copyedit"
+const ORDER = "copyedit:send:"
+const COMPACT_ROWS = 18
+const FRAME_ROWS = 2
+const NAP = 50
+
+type Panel = {
+  facts: copyeditFacts.CopyeditFacts | null,
+  failure: string | null,
+  cursor: int | null,
+  ask: string | null,
+  notice: string | null,
+  busy: bool,
+  wanted: int,
+  stopping: bool,
+  cards: string[],
+  asks: string[],
+  voice: string | null
+}
+
+function idle(): Panel {
+  return { facts: null, failure: null, cursor: null, ask: null, notice: null, busy: false, wanted: -1, stopping: false, cards: [], asks: [], voice: null }
+}
+
+let panel: Panel = idle()
+
+door function current(): Panel {
+  return panel
+}
+
+door function begin() {
+  panel = idle()
+}
+
+door function factsRead(facts: copyeditFacts.CopyeditFacts, cards: string[], asks: string[], voice: string | null) {
+  panel.facts = facts
+  panel.cards = cards
+  panel.asks = asks
+  panel.voice = voice
+}
+
+door function failed(words: string) {
+  panel.failure = words
+}
+
+door function noticed(words: string | null) {
+  panel.notice = words
+}
+
+door function asking(id: string | null) {
+  panel.ask = id
+}
+
+door function working(on: bool) {
+  panel.busy = on
+  panel.stopping = false
+}
+
+door function moved(to: int) {
+  panel.cursor = to
+  panel.ask = null
+  panel.notice = null
+}
+
+door function want(index: int) {
+  panel.wanted = index
+}
+
+door function takeWanted(): int {
+  const index = panel.wanted
+  panel.wanted = -1
+  return index
+}
+
+door function stop() {
+  panel.stopping = true
+}
+
+door function stopRequested(): bool {
+  return panel.stopping
+}
+
+function open(): bool uses files, shell, network, clock, random, screen, secrets {
+  begin()
+  if (!chat.popup({ ...settingsPopup.request(VIEW, "", "", modelPickerGroups.MODEL_PICKER_PANEL_CAP, 0), bodyOwnsEscape: true, bodyOwnsFrame: true, door: "picker" })) {
+    return false
+  }
+  started()
+  return true
+}
+
+door function started(): int uses files, shell, network, clock, random, screen, secrets {
+  return jobs.kept(spawn running())
+}
+
+function load() uses files, shell, clock, random, screen {
+  try {
+    const facts = copyeditFacts.readCopyeditFacts()
+    factsRead(facts, facts.rows.map(row => copyeditRows.copyeditCard(facts, row)), facts.rows.map(row => copyeditRows.copyeditAskWords(facts, row)), copyeditVoice.copyeditVoiceWords(facts.voice))
+  } catch (e: copyeditFiles.CopyeditFileUnread) {
+    failed(copyeditRows.copyeditReadFailure(e.message))
+  }
+}
+
+function running() uses files, shell, network, clock, random, screen, secrets {
+  copyeditHost.stopOrphanedCopyeditEngines(filesCwd.getOriginalCwd())
+  load()
+  chat.repaint(clock.now())
+  while (chat.popupOpen(VIEW)) {
+    const index = takeWanted()
+    if (index >= 0) {
+      activate(index)
+      chat.repaint(clock.now())
+    } else {
+      pace.beat(NAP, "the copyedit panel follows its job while it is open")
+    }
+  }
+  if (current().busy) {
+    stop()
+  }
+}
+
+function sendThenClose(words: string) uses files, shell, screen, clock {
+  chat.orderDue(ORDER + words)
+  chat.repaint(clock.now())
+}
+
+function activate(index: int) uses files, shell, network, clock, random, screen, secrets {
+  const facts = current().facts
+  if (facts == null || current().busy) {
+    return
+  }
+  if (index >= facts.rows.length) {
+    sendThenClose("/copyedit off")
+    return
+  }
+  const picked = facts.rows[index]
+  if (!picked.fit.fits) {
+    noticed(picked.fit.sentence)
+    return
+  }
+  if (picked.place.state == "absent" && current().ask != picked.row.id) {
+    asking(picked.row.id)
+    noticed(null)
+    return
+  }
+  asking(null)
+  if (picked.place.state != "ready") {
+    working(true)
+    try {
+      copyeditFiles.installCopyeditFile(picked.row, words => noticed(words), stopRequested)
+    } catch (e: copyeditFiles.CopyeditFileUnread | copyeditFiles.CopyeditInstallFailed) {
+      const stopped = stopRequested()
+      working(false)
+      noticed(stopped ? `Stopped: ${picked.row.label} is not ready, and \u{21b5} on its row starts it again.` : e.message)
+      load()
+      return
+    }
+    working(false)
+    noticed(null)
+  }
+  globalConfig.saveGlobalConfig("copyeditEngine", picked.row.id)
+  sendThenClose(`/copyedit use ${picked.row.id}`)
+}
+
+function obey(words: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
+  if (focusedConnector.hasFocusedSession()) {
+    const receipt = focusedConnector.sendWords(operatorInput.gesture(words), {}, clock.now())
+    if (receipt.state == "refused") {
+      noticed(receipt.detail)
+      return "done"
+    }
+    chat.popdown(VIEW)
+    return "done"
+  }
+  chat.popdown(VIEW)
+  return submitLine.commanded(chatting, words)
+}
+
+function stops(facts: copyeditFacts.CopyeditFacts): int {
+  return facts.rows.length + 1
+}
+
+function at(p: Panel): int {
+  const facts = p.facts
+  if (facts == null) {
+    return 0
+  }
+  return min(p.cursor ?? copyeditRows.copyeditLanding(facts), stops(facts) - 1)
+}
+
+function press(key: keys.Key): settingsPopup.Pressed {
+  const p = current()
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(false))
+  if (action == "cancel") {
+    if (p.busy) {
+      stop()
+      return { position: 0 }
+    }
+    if (p.ask != null) {
+      asking(null)
+      return { position: 0 }
+    }
+    return { position: 0, close: true }
+  }
+  const facts = p.facts
+  if (action == null || facts == null || p.busy) {
+    return { position: 0 }
+  }
+  const last = stops(facts) - 1
+  const here = at(p)
+  switch (action) {
+    case "moveNext":
+      moved(max(0, min(last, here + 1)))
+    case "movePrevious":
+      moved(max(0, min(last, here - 1)))
+    case "first":
+      moved(0)
+    case "last":
+      moved(last)
+    case "activate":
+      want(here)
+  }
+  return { position: 0 }
+}
+
+function cellInk(tone: copyeditRows.CopyeditTone, tok: mercuryTokens.Tokens): int {
+  return tone == "warn" ? mercuryPalette.SAND : tone == "info" ? tok.info : mercuryPalette.FAINT
+}
+
+function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const tok = useMercuryTokens.tokens()
+  const accent = sessionAccentState.getSessionAccent().accent
+  const p = current()
+  const panelWidth = geometry.width
+  const inner = panelWidth - 4
+  let lines: string[] = [widgetsComponents.ProductLockup("copyedit", "", itemGap.GAP, true, tok)]
+  const facts = p.facts
+  if (facts == null) {
+    const failure = p.failure
+    if (failure == null) {
+      return { rows: [] }
+    }
+    lines = lines.concat(wrap.lines(color.paint(failure, tok.info), inner))
+    return { rows: GroundPicker.roundBox(lines, panelWidth, 1, tok.borderStrong) }
+  }
+  const compact = geometry.rowBudget + FRAME_ROWS < COMPACT_ROWS
+  const labelWidth = copyeditRows.copyeditLabelWidth(facts)
+  const asked = p.ask == null ? -1 : facts.rows.findIndex(candidate => candidate.row.id == p.ask)
+  const here = at(p)
+  lines.push(color.paint(wrap.clip(copyeditRows.copyeditMachineWords(facts), inner, "\u{2026}"), mercuryPalette.FAINT))
+  lines.push(color.paint(wrap.clip(copyeditRows.copyeditStateWords(facts), inner, "\u{2026}"), facts.on == null ? mercuryPalette.FAINT : mercuryPalette.IVORY))
+  lines.push(color.paint(wrap.clip(copyeditRows.COPYEDIT_WORDS.local, inner, "\u{2026}"), mercuryPalette.FAINT))
+  const voice = p.voice
+  if (voice != null) {
+    lines = lines.concat(wrap.lines(color.paint(voice, mercuryPalette.FAINT), inner))
+  }
+  for (const line of copyeditRows.copyeditAdvice(facts)) {
+    lines = lines.concat(wrap.lines(color.paint(line, mercuryPalette.SAND), inner))
+  }
+  if (!compact) {
+    lines.push("")
+  }
+  for (let index = 0; index < facts.rows.length; index += 1) {
+    const candidate = facts.rows[index]
+    const on = index == here
+    const head = color.paint(on ? `${glyphs.GLYPH.prompt} ` : "  ", on ? accent : mercuryPalette.FAINT) + color.bold(glyphs.padTo(candidate.row.label, labelWidth), candidate.fit.fits ? mercuryPalette.IVORY : mercuryPalette.FAINT) + copyeditRows.copyeditCells(facts, candidate, inner - 3 - labelWidth).map(cell => color.paint(cell.text, cellInk(cell.tone, tok))).join("")
+    let rowLines = [head]
+    if (on && !compact) {
+      rowLines.push(`    ${color.paint(wrap.clip(p.cards[index] ?? "", max(1, inner - 5), "\u{2026}"), mercuryPalette.SAND)}`)
+      const hint = copyeditRows.copyeditMemoryHint(facts, candidate)
+      if (hint != null) {
+        for (const piece of wrap.lines(hint, max(1, inner - 5))) {
+          rowLines.push(`    ${color.paint(piece, mercuryPalette.SAND)}`)
+        }
+      }
+    }
+    lines = lines.concat(InteractiveRow.InteractiveRow(rowLines, inner, InteractiveRow.row(on, false), "", tok))
+  }
+  const offOn = here == stops(facts) - 1
+  lines = lines.concat(InteractiveRow.InteractiveRow([color.paint(offOn ? `${glyphs.GLYPH.prompt} ` : "  ", offOn ? accent : mercuryPalette.FAINT) + color.bold(glyphs.padTo(copyeditRows.COPYEDIT_WORDS.off, labelWidth), mercuryPalette.IVORY) + color.paint(copyeditRows.COPYEDIT_WORDS.offWords, mercuryPalette.FAINT)], inner, InteractiveRow.row(offOn, false), "", tok))
+  if (!compact) {
+    lines.push("")
+  }
+  if (asked >= 0) {
+    lines = lines.concat(wrap.lines(color.paint(p.asks[asked] ?? "", tok.info), inner))
+  }
+  const notice = p.notice
+  if (notice != null) {
+    lines = lines.concat(wrap.lines(color.paint(notice, tok.info), inner))
+  }
+  lines.push(color.paint(wrap.clip(p.busy ? copyeditRows.COPYEDIT_WORDS.busyFooter : asked >= 0 ? copyeditRows.COPYEDIT_WORDS.askFooter : copyeditRows.COPYEDIT_WORDS.footer, inner, "\u{2026}"), mercuryPalette.FAINT))
+  return { rows: GroundPicker.roundBox(lines, panelWidth, 1, tok.borderStrong) }
+}

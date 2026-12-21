@@ -1,0 +1,26 @@
+function prefetched(): int uses files, shell, clock, random, screen {
+  requestContext.getUserContext()
+  if (processState.getIsNonInteractiveSession() || trust.checkHasTrustDialogAccepted()) {
+    requestContext.getSystemContext()
+  }
+  dapAdapters.isDapToolCatalogEnabled(filesCwd.getOriginalCwd())
+  changeDetector.initialize()
+  if (trust.checkHasTrustDialogAccepted()) {
+    githubRepoPathMapping.updateGithubRepoPathMapping()
+  }
+  return 0
+}
+
+door function startDeferredPrefetches() uses files, shell, clock, random, screen, network, secrets {
+  if (!loadSkillsDir.isBareMode()) {
+    jobs.kept(spawn clientContractLearned.peekClientContract())
+    jobs.kept(spawn antigravityClientContract.startAntigravityClientPeek())
+    jobs.kept(spawn zenClientContract.startZenClientPeek())
+    jobs.kept(spawn slotClientRelease.startClientReleasePeeks())
+    signInFreshness.startSignInsCheckAtOpen()
+    catalogueKeep.loadKept()
+    contextWindowWarmup.sourceBehind("openai", clock.now())
+    jobs.kept(spawn prefetched())
+  }
+  backgroundHousekeeping.startBackgroundHousekeeping()
+}

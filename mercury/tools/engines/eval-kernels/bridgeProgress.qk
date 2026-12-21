@@ -1,0 +1,75 @@
+type Call = { id: string, name: string, target: string, at: int, done: int, failed: bool }
+type Live = { start: int, limit: int, tail: string, count: int, recent: Call[], last: int, tick: int }
+
+let live: Map<string, Live> = new Map()
+let refusals: Map<string, bool> = new Map()
+
+door function denied(id: string) {
+  refusals.set(id, true)
+}
+
+door function wasDenied(id: string): bool {
+  return refusals.delete(id)
+}
+
+door function started(id: string, limit: int, now: int) {
+  live.set(id, { start: now, limit, tail: "", count: 0, recent: [], last: 0, tick: 0 })
+}
+
+door function output(id: string, text: string) {
+  const state = live.get(id)
+  if (state != null) {
+    const tail = state.tail + text
+    state.tail = tail.slice(outputSink.after(tail, max(0, tail.length - 2000)))
+    live.set(id, state)
+  }
+}
+
+door function called(id: string, nested: string, name: string, target: string, now: int) {
+  const state = live.get(id)
+  if (state != null) {
+    state.count += 1
+    state.recent.push({ id: nested, name, target, at: now, done: 0, failed: false })
+    state.recent = state.recent.slice(-4)
+    live.set(id, state)
+  }
+}
+
+door function settled(id: string, nested: string, failed: bool, now: int) {
+  const state = live.get(id)
+  if (state != null) {
+    for (let i = 0; i < state.recent.length; i += 1) {
+      if (state.recent[i].id == nested) {
+        state.recent[i].done = now
+        state.recent[i].failed = failed
+      }
+    }
+    live.set(id, state)
+  }
+}
+
+door function current(id: string): Live | null {
+  return live.get(id)
+}
+
+door function ended(id: string) {
+  live.delete(id)
+}
+
+door function takeTick(id: string, now: int): Live | null {
+  const state = live.get(id)
+  if (state == null || now - state.last < 1000) {
+    return null
+  }
+  state.last = now
+  state.tick += 1
+  live.set(id, state)
+  return state
+}
+
+function tick(id: string, now: int) {
+  const state = takeTick(id, now)
+  if (state != null) {
+    runnerRows.evalUpdate(id, state, now)
+  }
+}

@@ -1,0 +1,89 @@
+const TAIL_LINES = 5
+const QUIET_WINDOW_MS = 2000
+const SOFT_TIMEOUT_MS = 30000
+
+type ShellProgress = { output: string, fullOutput: string, elapsedTimeSeconds: int, totalLines: int, totalBytes: int | null, timeoutMs: int | null, taskId: string }
+
+type Latch = { taskId: string, latch: int }
+
+let latches: Map<string, Latch> = new Map()
+
+door function latched(id: string, taskId: string, shown: int): int {
+  for (const key of latches.keys()) {
+    if (key != id && shellTaskState.runningFor(key) == null) {
+      latches.delete(key)
+    }
+  }
+  const prior = latches.get(id)
+  const latch = min(TAIL_LINES, max(shown, prior == null || prior.taskId != taskId ? 0 : prior.latch))
+  latches.set(id, { taskId, latch })
+  return latch
+}
+
+function shellProgressOf(callId: string, name: string, input: json.Value, now: int): ShellProgress | null {
+  const task = shellTaskState.runningFor(callId)
+  if (task == null) {
+    return null
+  }
+  const elapsedMs = now - task.startTime
+  if (elapsedMs < QUIET_WINDOW_MS) {
+    return null
+  }
+  const view = shellTaskState.viewOf(task.id)
+  const requested = wirecore.number(input, "timeout")
+  const elapsedTimeSeconds = elapsedMs / 1000
+  let output = view == null ? "" : view.recent
+  if (elapsedMs >= SOFT_TIMEOUT_MS) {
+    output = `[still running after ${elapsedTimeSeconds}s${requested > 0 ? `, timing out at ${textFormat.formatTimeLimit(task.timeout)}` : ""}]\n${output}`
+  }
+  const power = name == "PowerShell"
+  const incomplete = view != null && view.incomplete
+  return {
+    output,
+    fullOutput: view == null ? "" : view.all,
+    elapsedTimeSeconds,
+    totalLines: view == null ? 0 : view.lines,
+    totalBytes: incomplete ? view?.bytes ?? 0 : power ? 0 : null,
+    timeoutMs: requested <= 0 ? null : power ? requested : task.timeout,
+    taskId: task.id
+  }
+}
+
+function runningLines(callId: string): int {
+  const task = shellTaskState.runningFor(callId)
+  if (task != null) {
+    return shellTaskState.viewOf(task.id)?.lines ?? 0
+  }
+  const session = focusedConnector.focusedSessionId()
+  return session == "" ? 0 : daemonConnector.progress(session).get(callId)?.totalLines ?? 0
+}
+
+function gap(parts: string[]): string {
+  return parts.filter(part => part != "").join(" ")
+}
+
+function ShellProgressMessage(id: string, p: ShellProgress, verbose: bool, width: int): string[] {
+  const cleanOutput = wrap.plain(p.output).trim()
+  const cleanFullOutput = wrap.plain(p.fullOutput).trim()
+  const time = ShellTimeDisplay.ShellTimeDisplay(p.elapsedTimeSeconds, p.timeoutMs)
+  const totalBytes = p.totalBytes ?? 0
+  const size = totalBytes > 0 ? ThemedText.dimColor(textFormat.formatFileSize(totalBytes)) : ""
+  if (verbose) {
+    const status = gap([ThemedText.dimColor("running\u{2026}"), time, size])
+    return MessageResponse.MessageResponse(cleanFullOutput.length > 0 ? `${cleanFullOutput}\n${status}` : status, width, 0)
+  }
+  const lines: string[] = cleanOutput == "" ? [] : cleanOutput.split("\n").map(line => line.endsWith("\r") ? line.slice(0, line.length - 1) : line).filter(line => line.trim() != "")
+  const shown = lines.slice(max(0, lines.length - TAIL_LINES))
+  const latch = latched(id, p.taskId, shown.length)
+  if (latch == 0) {
+    return MessageResponse.MessageResponse(gap([ThemedText.dimColor("running\u{2026}"), time]), width, 0)
+  }
+  const caption = p.totalBytes != null ? `~${p.totalLines} lines` : lines.length > shown.length ? `+${lines.length - shown.length} lines` : ""
+  const room = max(1, width - 4)
+  let rows = shown.map(line => wrap.clip(line, room, "\u{2026}"))
+  for (let i = shown.length; i < latch; i += 1) {
+    rows.push(" ")
+  }
+  rows.push(gap([caption == "" ? "" : ThemedText.dimColor(caption), time, size]))
+  return MessageResponse.MessageResponse(rows.join("\n"), width, latch + 1)
+}

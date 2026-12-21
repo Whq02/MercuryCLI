@@ -1,0 +1,64 @@
+const AGY_ROW_VALUE = "agy"
+const AGY_HELP_LINE = "Mercury starts the agy you installed and shows its work. agy signs you in and keeps the sign-in; its agent, tools and quota are Google's."
+const AGY_LOOKING_ROW = "Google's agy \u{2014} looking for it on this computer"
+const AGY_SESSION_RECEIPT = "Started a session with Google's agy"
+
+type AgyRowFacts = { found: agyBinary.AgyFound | null, suspension: agyFailures.AgyFailure | null }
+
+type AgyRun = { ok: bool, lines: string[], sessionId: string }
+
+let read = false
+let found: agyBinary.AgyFound | null = null
+
+door function refreshAgyRowFacts(): AgyRowFacts uses files, shell {
+  found = agyBinary.findAgy()
+  read = true
+  return { found, suspension: agyFailures.agySuspension() }
+}
+
+door function agyRowFacts(): AgyRowFacts | null uses files, shell {
+  if (!read) {
+    return null
+  }
+  return { found, suspension: agyFailures.agySuspension() }
+}
+
+function agyConnectRow(facts: AgyRowFacts | null): string[] {
+  if (facts == null) {
+    return [AGY_LOOKING_ROW, AGY_ROW_VALUE]
+  }
+  if (facts.suspension != null) {
+    return [`Google's agy \u{2014} disabled by Google${itemGap.GAP}\u{21b5} shows agy's message`, AGY_ROW_VALUE]
+  }
+  const agy = facts.found
+  if (agy == null) {
+    return [`Google's agy \u{2014} not found${itemGap.GAP}\u{21b5} shows Google's install command`, AGY_ROW_VALUE]
+  }
+  return [`Google's agy ${agy.version}${itemGap.GAP}\u{21b5} starts a session with it`, AGY_ROW_VALUE]
+}
+
+function agyRowLines(facts: AgyRowFacts | null): string[] | null uses files {
+  if (facts == null) {
+    return [AGY_LOOKING_ROW]
+  }
+  const suspension = facts.suspension
+  if (suspension != null) {
+    return [suspension.text]
+  }
+  if (facts.found == null) {
+    return ["Install Google's agy in a terminal, then open this row again:", agyBinary.agyInstallCommand()]
+  }
+  return null
+}
+
+function runAgyRow(): AgyRun uses files, shell, network, clock, random, screen, secrets {
+  const lines = agyRowLines(refreshAgyRowFacts())
+  if (lines != null) {
+    return { ok: false, lines: lines ?? [], sessionId: "" }
+  }
+  const born = bornSession.bornSession({ workspaceDir: processState.getOriginalCwd(), model: agyModel.AGY_MODEL, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null })
+  if (!born.ok) {
+    return { ok: false, lines: [born.reason], sessionId: "" }
+  }
+  return { ok: true, lines: [AGY_SESSION_RECEIPT], sessionId: born.sessionId }
+}

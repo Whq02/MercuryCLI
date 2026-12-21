@@ -1,0 +1,62 @@
+type Cursor = {
+  record: string,
+  at: string,
+  tip: string,
+  lastId: string,
+  turn: int,
+  open: bool,
+  asking: transcriptsFold.Ask | null,
+  past: transcriptReader.Past
+}
+
+type Projection = { past: transcriptReader.Past, cursor: Cursor | null }
+
+function project(record: string, at: string, entries: Map<string, json.Value>[]): Projection uses clock fails json.BadJson | json.Mismatch {
+  let state = transcriptsFold.freshFold()
+  for (const entry of entries) {
+    transcriptsFold.step(state, entry)
+  }
+  return projected(record, at, state, transcriptsFold.finished(state))
+}
+
+function projected(record: string, at: string, state: transcriptsFold.FoldState, seen: transcriptsFold.Folded): Projection {
+  let cursor: Cursor | null = null
+  if (at != "" && (seen.own || state.order.length == 0)) {
+    cursor = { record, at, tip: seen.tip ?? "", lastId: seen.lastId ?? "", turn: state.turns, open: state.turnOpen, asking: state.asking, past: seen.past }
+  }
+  return { past: seen.past, cursor }
+}
+
+function extended(prior: Cursor, at: string, entries: Map<string, json.Value>[]): Cursor | null uses clock fails json.BadJson | json.Mismatch {
+  let state = transcriptsFold.freshFold()
+  state.past = prior.past
+  state.turns = prior.turn
+  state.turnOpen = prior.open
+  state.asking = prior.asking
+  state.ownLast = true
+  let tip = prior.tip
+  let lastId = prior.lastId
+  let chain: Map<string, json.Value>[] = []
+  for (const entry of entries) {
+    const kind = rowGraph.typeOf(entry)
+    if (kind == "user" || kind == "assistant" || kind == "attachment" || kind == "system") {
+      const next = rowGraph.uuidOf(entry)
+      if (next == "" || rowGraph.parentOf(entry) != tip || rowGraph.isFoldBoundary(entry)) {
+        return null
+      }
+      tip = next
+      chain.push(entry)
+      lastId = kind == "assistant" ? rowGraph.messageIdOf(entry) : ""
+    } else if (kind != "turn-part" && kind != "turn-start" && kind != "turn-end" && kind != "last-prompt" && kind != "custom-title" && kind != "queue-operation") {
+      return null
+    }
+    transcriptsFold.step(state, entry)
+  }
+  if (!state.ownLast) {
+    return null
+  }
+  if (chain.length > 0) {
+    state.past.history = transcriptMessages.appendRows(state.past.history, prior.lastId, chain)
+  }
+  return { record: prior.record, at, tip, lastId, turn: state.turns, open: state.turnOpen, asking: state.asking, past: state.past }
+}

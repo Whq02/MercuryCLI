@@ -1,0 +1,208 @@
+type ProviderFrontierFact = { modelId: string, displayName: string, observedAt?: string }
+
+function providerFrontierFact(route: string): ProviderFrontierFact | null uses files, shell, secrets {
+  switch (route) {
+    case "anthropic": {
+      const decision = frontierPolicy.frontierOperatorDecision()
+      if (decision.candidates.length == 0) {
+        return null
+      }
+      const id = decision.candidates[0].id
+      return { modelId: id, displayName: engineModel.getMarketingNameForModel(id) ?? id }
+    }
+    case "openai": {
+      let best: gptPins.GptDisplayPin | null = null
+      let bestMajor = -1
+      let bestMinor = -1
+      for (const pin of gptPins.GPT_DISPLAY_PINS) {
+        const identity = gptPins.parseGptModelId(pin.id)
+        if (identity == null) {
+          continue
+        }
+        if (best == null || identity.major > bestMajor || (identity.major == bestMajor && identity.minor > bestMinor)) {
+          best = pin
+          bestMajor = identity.major
+          bestMinor = identity.minor
+        }
+      }
+      if (best == null) {
+        return null
+      }
+      return { modelId: best.id, displayName: best.displayName, observedAt: best.observedAt }
+    }
+    case "huggingface": {
+      const pin = huggingfacePins.HUGGINGFACE_DISPLAY_PINS.at(0)
+      return pin == null ? null : { modelId: `huggingface/${pin.id}`, displayName: pin.displayName, observedAt: pin.observedAt }
+    }
+    case "xai", "meta", "mistral", "zai", "moonshot", "deepseek", "minimax", "cohere", "qwen", "nous": {
+      const row = compatRoadCatalogue.rows(route).rows.at(0)
+      return row == null ? null : { modelId: row.id, displayName: row.displayName }
+    }
+  }
+  return null
+}
+
+const OPENAI_SESSION_TIER = "sol"
+
+type GptRanked = { major: int, minor: int, variant: string, pin: gptPins.GptDisplayPin }
+
+function openaiSessionDefault(served: string[]): ProviderFrontierFact | null {
+  let general: GptRanked[] = []
+  for (const pin of gptPins.GPT_DISPLAY_PINS) {
+    const identity = gptPins.parseGptModelId(pin.id)
+    if (identity != null && pin.variantKind == null && pin.status != "deprecated" && served.includes(pin.id)) {
+      general.push({ major: identity.major, minor: identity.minor, variant: identity.variant, pin })
+    }
+  }
+  let newest: GptRanked | null = null
+  for (const row of general) {
+    if (newest == null || row.major > newest.major || (row.major == newest.major && row.minor > newest.minor)) {
+      newest = row
+    }
+  }
+  if (newest == null) {
+    return null
+  }
+  const major = newest.major
+  const minor = newest.minor
+  const release = general.filter(row => row.major == major && row.minor == minor)
+  const pick = release.find(row => row.variant == OPENAI_SESSION_TIER) ?? release[0]
+  return { modelId: pick.pin.id, displayName: pick.pin.displayName, observedAt: pick.pin.observedAt }
+}
+
+type GptRank = { id: string, major: int, minor: int }
+
+type LabelPrice = { inputTokens: float, outputTokens: float }
+
+function newerThan(a: GptRank, b: GptRank): bool {
+  return a.major > b.major || (a.major == b.major && a.minor > b.minor)
+}
+
+function openaiServedIds(): string[] | null {
+  const account = openaiCatalogue.resolveOpenaiAccount()
+  if (account == null) {
+    return null
+  }
+  return openaiCatalogue.qualifiedGptCandidates(account.kind).map(candidate => candidate.canonicalId)
+}
+
+function openaiLightChoice(served: string[], ceiling: gptPins.GptModelIdentity | null): string | null {
+  if (ceiling == null) {
+    return null
+  }
+  let best: GptRank | null = null
+  for (const raw of served) {
+    const identity = gptPins.parseGptModelId(raw)
+    if (identity == null || identity.variant != "") {
+      continue
+    }
+    const below = identity.major < ceiling.major || (identity.major == ceiling.major && identity.minor < ceiling.minor)
+    if (!below) {
+      continue
+    }
+    const row: GptRank = { id: identity.canonicalId, major: identity.major, minor: identity.minor }
+    if (best == null || newerThan(row, best ?? row)) {
+      best = row
+    }
+  }
+  return best?.id
+}
+
+function providerLightFact(route: string): ProviderFrontierFact | null uses files, shell, secrets {
+  switch (route) {
+    case "anthropic": {
+      const modelId = engineModel.getDefaultSonnetModel()
+      return { modelId, displayName: engineModel.getMarketingNameForModel(modelId) ?? modelId }
+    }
+    case "openai": {
+      const frontier = providerFrontierFact("openai")
+      const ceiling = frontier == null ? null : gptPins.parseGptModelId(frontier.modelId)
+      const served = openaiServedIds()
+      if (ceiling == null || served == null) {
+        return null
+      }
+      const modelId = openaiLightChoice(served ?? [], ceiling)
+      if (modelId == null) {
+        return null
+      }
+      return { modelId: modelId ?? "", displayName: gptPins.gptDisplayName(modelId ?? "") ?? modelId ?? "" }
+    }
+  }
+  return null
+}
+
+function liveRowIds(lane: string): string[] {
+  return compatRoadCatalogue.rows(lane).rows.filter(row => row.listedLive ?? false).map(row => row.id)
+}
+
+function labelCandidates(route: string): string[] uses files, shell, secrets {
+  switch (route) {
+    case "anthropic": {
+      if (!oauthLifecycle.subscribed() && credentialsAuth.getAuthTokenSource() == "ANTHROPIC_AUTH_TOKEN") {
+        return []
+      }
+      const door: anthropicCatalogue.AnthropicDoor = oauthLifecycle.subscribed() ? "subscription" : "api-key"
+      return anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)?.models.map(row => row.id) ?? []
+    }
+    case "openai":
+      return openaiServedIds() ?? []
+    case "gemini":
+      return geminiAccounts.resolveGeminiAccount() == null ? [] : geminiCatalogue.geminiGenerateModels(geminiCatalogue.held()).map(row => row.id)
+    case "openrouter": {
+      const account = openrouterAccounts.resolveOpenrouterAccount()
+      if (account == null) {
+        return []
+      }
+      return (openrouterCatalogue.getCachedOpenrouterCatalogue(account.keySource)?.models ?? []).filter(row => (row.outputModalities ?? []).includes("text")).map(row => `openrouter/${row.id}`)
+    }
+    case "melious":
+    case "nous":
+      return liveRowIds(route)
+    case "huggingface":
+    case "openai-compat":
+    case "local":
+      return []
+  }
+  return modelOptions.keyLaneRead(route, true).pins.filter(row => row.listedLive ?? false).map(row => row.id)
+}
+
+function labelPrice(id: string, route: string): LabelPrice | null uses files, shell, clock, random, screen, secrets {
+  if (route == "melious") {
+    const rate = meliousCatalogue.meliousListedModel(id)?.pricing
+    return rate == null ? null : { inputTokens: rate.input, outputTokens: rate.output }
+  }
+  if (route == "together") {
+    const rate = compatRoadCatalogue.listedModel("together", compatRoadCatalogue.held("together"), id)?.pricing
+    if (rate != null) {
+      return { inputTokens: rate.input, outputTokens: rate.output }
+    }
+  }
+  const priced = modelCost.resolveModelPricing(route == "gemini" ? regex.replace(geminiPins.GEMINI_TIER_ROW, id, "") : id, null, null) catch {
+    return null
+  }
+  return priced.basis == "recorded" ? { inputTokens: priced.costs.inputTokens, outputTokens: priced.costs.outputTokens } : null
+}
+
+function labelModelOnRoute(seat: string, route: string): string uses files, shell, clock, random, screen, secrets {
+  const ceiling = labelPrice(seat, route)
+  if (ceiling == null) {
+    return seat
+  }
+  let best = seat
+  let lowest = ceiling.inputTokens + ceiling.outputTokens
+  for (const id of labelCandidates(route)) {
+    if (id == seat || routeLaw.declaredRouteOf(id) != route || !routeLaw.canonicalWireModelId(id).ok || !modelAllowlist.isModelAllowed(id)) {
+      continue
+    }
+    const costs = labelPrice(id, route)
+    if (costs == null || costs.inputTokens > ceiling.inputTokens || costs.outputTokens > ceiling.outputTokens) {
+      continue
+    }
+    const rate = costs.inputTokens + costs.outputTokens
+    if (rate < lowest) {
+      best = id
+      lowest = rate
+    }
+  }
+  return best
+}

@@ -1,0 +1,13 @@
+function on(): string {
+  return "\x1b[?2004h"
+}
+
+function off(): string {
+  return "\x1b[?2004l"
+}
+
+function clean(text: string, limit: int): string {
+  const cut = utf8.start(text, limit)
+  const kept = cut == text.length ? text : text.slice(0, cut)
+  return utf8.repair(kept.replaceAll("\r\n", "\n").replaceAll("\r", "\n"))
+}

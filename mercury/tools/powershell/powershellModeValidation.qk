@@ -1,0 +1,51 @@
+const PS_DASH = regex.compile("^[-\u{2013}\u{2014}\u{2015}]", "")
+const COMPLEX_COLON = regex.compile("[$(@{\\[]", "")
+const ITEM_TYPE = regex.compile("^-it(?:e(?:m(?:t(?:y(?:p(?:e)?)?)?)?)?)?$", "i")
+const TYPE_ALIAS = regex.compile("^-ty(?:p(?:e)?)?$", "i")
+
+const LINK_TYPES = ["symboliclink", "junction", "hardlink"]
+
+function pass(message: string): permissions.PermissionResult {
+  return { behavior: "passthrough", message }
+}
+
+function checkPermissionMode(context: permissions.ToolPermissionContext): permissions.PermissionResult {
+  if (permissionMode.modeBypassesPermissions(context.mode) || context.mode == "dontAsk") {
+    return pass("Bypass-posture or never-ask mode handles this command.")
+  }
+  return pass("No mode handling was required.")
+}
+
+function unquoted(value: string): string {
+  let out = value
+  if (out.startsWith("'") || out.startsWith("\"")) {
+    out = out.slice(1)
+  }
+  if (out.endsWith("'") || out.endsWith("\"")) {
+    out = out.slice(0, out.length - 1)
+  }
+  return out
+}
+
+function isSymlinkCreatingCommand(name: string, args: string[]): bool {
+  if (powershellReadOnlyValidation.resolveToCanonical(name) != "new-item") {
+    return false
+  }
+  for (let i = 0; i < args.length; i += 1) {
+    let arg = args[i].split("`").join("")
+    if (!regex.test(PS_DASH, arg)) {
+      continue
+    }
+    arg = "-" + arg.slice(1)
+    const colon = arg.indexOf(":", 1)
+    const flag = colon == -1 ? arg : arg.slice(0, colon)
+    if (!regex.test(ITEM_TYPE, flag) && !regex.test(TYPE_ALIAS, flag)) {
+      continue
+    }
+    const value = colon != -1 ? arg.slice(colon + 1) : (args.at(i + 1) ?? "")
+    if (LINK_TYPES.includes(unquoted(value.split("`").join("").toLowerCase()))) {
+      return true
+    }
+  }
+  return false
+}

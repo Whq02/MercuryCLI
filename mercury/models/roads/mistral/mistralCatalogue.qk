@@ -1,0 +1,72 @@
+type MistralModelFacts = { contextWindow?: int, reasoning?: bool, images?: bool, tools?: bool, efforts: string[] }
+
+function decodeMistralModel(raw: json.Value): compatRoadCatalogue.Live | null {
+  const id = wirecore.text(raw, "id")
+  if (!mistralPins.isMistralChatModelId(id)) {
+    return null
+  }
+  const capabilities = wirecore.at(raw, "capabilities")
+  if (catalogueBody.denied(capabilities, "completion_chat")) {
+    return null
+  }
+  let aliases: string[] = []
+  for (const alias of wirecore.list(raw, "aliases")) {
+    const name = catalogueBody.str(alias)
+    if (name != null) {
+      aliases.push(name)
+    }
+  }
+  return { id: id.trim(), created: catalogueBody.since(raw, "created"), aliases, contextWindow: catalogueBody.positive(raw, "max_context_length"), reasoning: catalogueBody.flag(capabilities, "reasoning"), vision: catalogueBody.flag(capabilities, "vision"), tools: catalogueBody.flag(capabilities, "function_calling"), deprecation: catalogueBody.str(wirecore.at(raw, "deprecation")) }
+}
+
+function mistralRank(model: compatRoadCatalogue.Live): int {
+  const wanted = model.id.toLowerCase()
+  let rank = mistralPins.MISTRAL_DISPLAY_PINS.length
+  for (let index = 0; index < mistralPins.MISTRAL_DISPLAY_PINS.length; index += 1) {
+    if (mistralPins.MISTRAL_DISPLAY_PINS[index].id == wanted || mistralPins.MISTRAL_DISPLAY_PINS[index].aliases.includes(wanted)) {
+      rank = index
+      break
+    }
+  }
+  const retiring = model.deprecation != null || mistralPins.mistralDisplayPin(model.id)?.retirement != null ? 1 : 0
+  return rank * 2 + retiring
+}
+
+function mistralRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  const pin = mistralPins.mistralDisplayPin(model.id)
+  return { id: model.id, displayName: mistralPins.mistralDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
+}
+
+function mistralPin(id: string): compatRoadCatalogue.Pin | null {
+  const pin = mistralPins.mistralDisplayPin(id)
+  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow }
+}
+
+function mistralWireId(model: string): string {
+  return model.trim()
+}
+
+function mistralModelFacts(id: string): MistralModelFacts {
+  const pin = mistralPins.mistralDisplayPin(id)
+  const live = compatRoadCatalogue.listedModel("mistral", compatRoadCatalogue.held("mistral"), id)
+  let facts: MistralModelFacts = { contextWindow: pin?.contextWindow, reasoning: pin?.reasoning, images: pin?.images, tools: pin?.tools, efforts: [] }
+  if (live != null) {
+    facts = { contextWindow: live.contextWindow ?? facts.contextWindow, reasoning: live.reasoning ?? facts.reasoning, images: live.vision ?? facts.images, tools: live.tools ?? facts.tools, efforts: [] }
+  }
+  if (facts.reasoning ?? false) {
+    facts.efforts = pin?.efforts ?? familyPins.LEVELS_NONE_HIGH.value
+  }
+  return facts
+}
+
+function mistralEfforts(id: string): string[] {
+  return mistralModelFacts(id).efforts
+}
+
+function mistralImages(id: string): bool {
+  return mistralModelFacts(id).images ?? true
+}
+
+function mistralReplays(id: string): bool {
+  return mistralModelFacts(id).reasoning ?? false
+}

@@ -1,0 +1,501 @@
+const METAL = `#include <metal_stdlib>
+using namespace metal;
+#define ARGS const device float* w [[buffer(0)]], device float* s [[buffer(1)]], constant uint* p [[buffer(2)]], constant uint* control [[buffer(3)]], uint i [[thread_position_in_grid]], uint lane [[thread_index_in_simdgroup]]
+#define IDX
+#define FP2(x) float2(x)
+#define FP4(x) float4(x)
+#define READ2(x) reinterpret_cast<device float2 *>(x)
+#define READ4(x) reinterpret_cast<const device float4 *>(x)
+#define FLOAT2(x) reinterpret_cast<const device float2 *>(x)
+#define BYTES(x) reinterpret_cast<const device uchar *>(x)
+#define FLAGS(x) (*reinterpret_cast<const device uint *>(x))
+#define SCALE(x) float2(*reinterpret_cast<const device half2 *>(x))
+#define U4(v) uint4(v)
+#define SHIFTS uint4(0,8,16,24)
+#define STEPS uint4(0,1,2,3)
+#define TO4(v) float4(v)
+#define GROUP_SUM simd_sum
+#define GROUP_MAX simd_max
+#define BROADCAST(v,j) simd_shuffle(v, ushort(j))
+#define STORE_WEIGHT(v)
+kernel void normalizeRow(ARGS) {
+    if (STOPPED) return;
+    threadgroup float partial[32];
+    float x = s[i];
+    float sm = simd_sum(x);
+    if (lane == 0) partial[i/32] = sm;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float mean = simd_sum(lane < D/32 ? partial[lane] : 0.f) / float(D);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float v = x - mean;
+    sm = simd_sum(v*v);
+    if (lane == 0) partial[i/32] = sm;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float variance = simd_sum(lane < D/32 ? partial[lane] : 0.f) / float(D);
+    s[D+i] = fma(v * rsqrt(variance + 0.00001f), w[p[0]+i], w[p[1]+i]);
+}
+
+`
+const OPENCL = `#define device __global
+#define ARGS const __global float *w, __global float *s, const __global uint *params, const __global uint *control, uint start
+#define IDX uint i=get_global_id(0), lane=get_local_id(0); const __global uint *p=params+start; __local float scratch[32]
+#define FP2(x) ((float2)(x))
+#define FP4(x) ((float4)(x))
+#define READ2(x) ((__global float2 *)(x))
+#define READ4(x) ((const __global float4 *)(x))
+#define FLOAT2(x) ((const __global float2 *)(x))
+#define BYTES(x) ((const __global uchar *)(x))
+#define FLAGS(x) (*((const __global uint *)(x)))
+#define SCALE(x) vload_half2(0, (const __global half *)(x))
+#define U4(v) ((uint4)(v))
+#define SHIFTS ((uint4)(0,8,16,24))
+#define STEPS ((uint4)(0,1,2,3))
+#define TO4(v) convert_float4(v)
+#define GROUP_SUM(v) reduce(scratch,lane,v,0)
+#define GROUP_MAX(v) reduce(scratch,lane,v,1)
+#define BROADCAST(v,j) scratch[j]
+inline float reduce(__local float *a, uint lane, float v, uint op) {
+    barrier(CLK_LOCAL_MEM_FENCE);
+    a[lane] = v;
+    for (uint span = 16; span; span /= 2) {
+        barrier(CLK_LOCAL_MEM_FENCE);
+        if (lane < span) a[lane] = op ? max(a[lane],a[lane+span]) : a[lane]+a[lane+span];
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
+    return a[0];
+}
+#define STORE_WEIGHT(v) barrier(CLK_LOCAL_MEM_FENCE); scratch[lane]=v; barrier(CLK_LOCAL_MEM_FENCE)
+kernel void normalizeRow(ARGS) {
+    IDX;
+    if (STOPPED) return;
+    float avg = 0;
+    for (uint j=lane; j<D; j+=32) avg += s[j];
+    avg = GROUP_SUM(avg) / ((float)D);
+    float v = 0;
+    for (uint j=lane; j<D; j+=32) { float delta=s[j]-avg; v += delta*delta; }
+    float inv = rsqrt(GROUP_SUM(v) / ((float)D) + 0.00001f);
+    for (uint j=lane; j<D; j+=32) s[D+j] = fma((s[j]-avg)*inv, w[p[0]+j], w[p[1]+j]);
+}
+`
+const SHAPES = `#define CLASSES (START+FRAMES+1)
+#define BANNED (LOGITS+CLASSES)
+#define STATE (BANNED+CLASSES)
+#define HISTORY (STATE+4)
+#define SCORES (HISTORY+3*TEXT)
+#define TILES ((CLASSES+255)/256)
+#define FRAME ((uint)s[STATE])
+#define STEP (FRAME-PREFIX)
+#define POS (control[0]+FRAME)
+#define PREVIOUS(n) ((uint)s[HISTORY+3*(STEP-n)])
+#define STOPPED (s[STATE+2]!=0.f)
+#define HEADS (D/64)
+#define KEYS (8*D)
+#define VALUES (KEYS+LAYERS*TEXT*D)
+#define CROSSK (VALUES+LAYERS*TEXT*D)
+#define CROSSV (CROSSK+LAYERS*FRAMES*D)
+#define PARTS (CROSSV+LAYERS*FRAMES*D)
+#define LOGITS (PARTS+HEADS*PARTITION*66)
+
+`
+const BODY = `kernel void affineRow(ARGS) {
+    IDX;
+    if (STOPPED) return;
+    uint r = i >> 5;
+    uint mode = p[0];
+    uint layer = p[1];
+    uint width = mode == 4 ? 4*D : D;
+    uint source = mode == 4 ? 4*D : mode == 1 ? 3*D : D;
+    uint target = mode == 3 ? 4*D : mode == 1 || mode == 4 ? 0 : 2*D;
+    uint wi = p[2], bi = p[3];
+    if (mode == 0 && r >= D) {
+        bool value = r >= 2*D;
+        target = (value ? VALUES : KEYS) + (layer*TEXT + POS)*D;
+        wi = value ? p[5] : p[4];
+        bi = value ? p[6] : 0xffffffff;
+        r -= value ? 2*D : D;
+    }
+    const device uchar *base = BYTES(w+wi) + r*(width/32)*24;
+    float4 acc = FP4(0.f);
+    uint group = lane/8, k = lane&7, shift = 4*k;
+    for (uint j = group; j < width/32; j += 4) {
+        const device uchar *block = base + 24*j;
+        float2 dm = SCALE(block);
+        uint bits = FLAGS(block+8+(k&3)*4) >> ((k>>2)*4);
+        uint high = FLAGS(block+4) >> shift;
+        uint4 code = (U4(bits) >> SHIFTS) & U4(15);
+        code |= ((U4(high) >> STEPS) & U4(1)) << U4(4);
+        float4 weight = fma(TO4(code), FP4(dm.x), FP4(dm.y));
+        acc = fma(READ4(s + source)[8*j+k], weight, acc);
+    }
+    float dotp = GROUP_SUM(acc.x + acc.y + acc.z + acc.w);
+    if (lane == 0) {
+        float y = bi == 0xffffffff ? dotp : dotp + w[bi+r];
+        if (mode == 3) y = (0.5f*y) * (1.f + tanh(clamp(0.7978845608028654f * (y + 0.044715f*y*y*y), -9.0f, 9.0f)));
+        if (mode == 1 || mode == 4) y += s[r];
+        s[target+r] = y;
+    }
+}
+
+kernel void partialAttention(ARGS) {
+    IDX;
+    if (STOPPED) return;
+    uint h = (i>>5) % HEADS, tile = (i>>5)/HEADS, begin = 32*tile;
+    uint len = p[0] ? FRAMES : POS+1;
+    if (begin >= len) return;
+    uint source = p[1] * (p[0] ? FRAMES : TEXT) * D + begin*D + h*64;
+    uint n = min(32u, len-begin);
+    const device float4 *q = READ4(s + 2*D + h*64);
+    const device float4 *k = READ4(s + (p[0] ? CROSSK : KEYS) + source + min(lane,n-1)*D);
+    float4 products = FP4(0.f);
+    for (uint j=0; j<16; ++j) products = fma(q[j], k[j], products);
+    float score = lane >= n ? -INFINITY : (products.x + products.y + products.z + products.w) * 0.125f;
+    float peak = GROUP_MAX(score);
+    float weight = exp(score - peak);
+    float total = GROUP_SUM(weight);
+    STORE_WEIGHT(weight);
+    float2 v = FP2(0.f);
+    const device float2 *vs = FLOAT2(s + (p[0] ? CROSSV : VALUES) + source);
+    for (uint j=0; j<n; ++j) v = fma(vs[j*(D/2)+lane], FP2(BROADCAST(weight,j)), v);
+    device float *dest = s + PARTS + (h*PARTITION + tile)*66;
+    READ2(dest)[lane] = v;
+    if (lane == 0) { dest[64] = peak; dest[65] = total; }
+}
+
+kernel void mergeAttention(ARGS) {
+    IDX;
+    if (STOPPED) return;
+    uint h = i>>5;
+    uint count = ((p[0] ? FRAMES : POS+1)+31)/32;
+    const device float *base = s + PARTS + h*PARTITION*66;
+    float high = -INFINITY;
+    for (uint j = lane; j < count; j+=32) high = max(high, base[j*66+64]);
+    high = GROUP_MAX(high);
+    float2 value = FP2(0.f);
+    float total = 0;
+    for (uint j = 0; j < count; ++j) {
+        float scale = exp(base[j*66+64]-high);
+        total = fma(base[j*66+65], scale, total);
+        value = fma(FLOAT2(base+j*66)[lane], FP2(scale), value);
+    }
+    READ2(s + 3*D)[i] = value / total;
+}
+
+kernel void vocabulary(ARGS) {
+    IDX;
+    if (STOPPED) return;
+    uint r = i>>5;
+    const device uchar *base = BYTES(w+p[0]) + r*(D/32)*24;
+    float4 acc = FP4(0.f);
+    uint group = lane/8, k = lane&7, shift = 4*k;
+    for (uint j = group; j < D/32; j += 4) {
+        const device uchar *block = base + 24*j;
+        float2 dm = SCALE(block);
+        uint bits = FLAGS(block+8+(k&3)*4) >> ((k>>2)*4);
+        uint high = FLAGS(block+4) >> shift;
+        uint4 code = (U4(bits) >> SHIFTS) & U4(15);
+        code |= ((U4(high) >> STEPS) & U4(1)) << U4(4);
+        float4 weight = fma(TO4(code), FP4(dm.x), FP4(dm.y));
+        acc = fma(READ4(s + D)[8*j+k], weight, acc);
+    }
+    float score = GROUP_SUM(acc.x + acc.y + acc.z + acc.w);
+    if (lane == 0) s[LOGITS+r] = score;
+}
+
+kernel void seedRow(ARGS) {
+    IDX;
+    if (STOPPED) return;
+    uint token = FRAME < PREFIX ? EOT+1+(FRAME == 0 ? 0 : (uint)s[STATE+3]) : STEP == 0 ? INITIAL_TOKEN : PREVIOUS(1);
+    const device uchar *block = BYTES(w+p[0]) + (token*(D/32)+i/32)*24;
+    float2 dm = SCALE(block);
+    uint byte = block[8+(lane&15)];
+    uint val = ((byte >> (lane >= 16 ? 4 : 0)) & 15) | (((FLAGS(block+4) >> lane) & 1) << 4);
+    s[i] = fma((float)val,dm.x,dm.y) + w[p[1]+POS*D+i];
+}
+
+kernel void scoreTiles(ARGS) {
+  IDX;
+  if (STOPPED || FRAME < PREFIX) return;
+    uint tile = i/32;
+    bool first = STEP == 0, prev = !first && PREVIOUS(1) >= START;
+    bool before = STEP < 2 || PREVIOUS(2) >= START;
+    uint lo = START + (uint)s[STATE+1];
+    uint end = prev && before ? lo : first ? START+51 : CLASSES;
+    uint firstText = prev && !before ? EOT : 0;
+    float x[8];
+    float textPeak = -1.e20f, stampPeak = -1.e20f, rawPeak = -1.e20f;
+    uint textId = 0, stampId = 0;
+    for (uint j = 0; j < 8; ++j) {
+        uint id = tile*256+32*j+lane;
+        float v = id < CLASSES ? s[LOGITS+id] : -1.e20f;
+        x[j] = v;
+        if (first) rawPeak = max(rawPeak,v);
+        if (id >= firstText && id <= EOT && s[BANNED+id] == 0.f && !(first && (id == EOT || id == 220)) && v > textPeak) {
+            textPeak = v;
+            textId = id;
+        }
+        if (id >= lo && id < end && v > stampPeak) { stampPeak = v; stampId = id; }
+    }
+    float t = GROUP_MAX(textPeak);
+    float a = GROUP_MAX(stampPeak);
+    float high = max(t,a);
+    float top = first ? GROUP_MAX(rawPeak) : 0.f;
+    float tid = -GROUP_MAX(textPeak == t ? -(float)textId : -1.e20f);
+    float aid = -GROUP_MAX(stampPeak == a ? -(float)stampId : -1.e20f);
+    float text = 0.f, stamps = 0.f, raw = 0.f;
+    for (uint j = 0; j < 8; ++j) {
+        uint id = tile*256+32*j+lane;
+        if (first && id < CLASSES) raw += exp(x[j]-top);
+        if (id >= firstText && id <= EOT && s[BANNED+id] == 0.f && !(first && (id == EOT || id == 220))) text += exp(x[j]-high);
+        if (id >= lo && id < end) stamps += exp(x[j]-high);
+    }
+    text = GROUP_SUM(text);
+    stamps = GROUP_SUM(stamps);
+    if (first) raw = GROUP_SUM(raw);
+    if (lane == 0) {
+        device float *out = s + SCORES + 8*tile;
+        out[0] = t; out[1] = tid; out[2] = a; out[3] = aid;
+        out[4] = text; out[5] = stamps; out[6] = top; out[7] = raw;
+    }
+}
+
+kernel void pickToken(ARGS) {
+  IDX;
+  if (STOPPED) return;
+  if (FRAME < PREFIX) {
+    if (lane == 0) {
+      if (FRAME == 0 && s[STATE+3] == 0.f) {
+        uint best = EOT+2;
+        for (uint id = best+1; id < EOT+2+LANG_COUNT; ++id) {
+          if (s[LOGITS+id] > s[LOGITS+best]) best = id;
+        }
+        s[STATE+3] = (float)(best-EOT-1);
+      }
+      s[STATE] += 1.f;
+    }
+    return;
+  }
+    float textPeak = -1.e20f, stampPeak = -1.e20f, rawPeak = -1.e20f;
+    float tid = 0.f, aid = 0.f;
+    for (uint j = lane; j < TILES; j += 32) {
+        const device float *r = s + SCORES + 8*j;
+        if (r[0] > textPeak) { textPeak = r[0]; tid = r[1]; }
+        if (r[2] > stampPeak) { stampPeak = r[2]; aid = r[3]; }
+        rawPeak = max(rawPeak,r[6]);
+    }
+    float t = GROUP_MAX(textPeak);
+    float a = GROUP_MAX(stampPeak);
+    float top = GROUP_MAX(rawPeak);
+    float high = max(t,a);
+    tid = -GROUP_MAX(textPeak == t ? -tid : -1.e20f);
+    aid = -GROUP_MAX(stampPeak == a ? -aid : -1.e20f);
+    float text = 0.f, stamps = 0.f, raw = 0.f;
+    for (uint j = lane; j < TILES; j += 32) {
+        const device float *r = s + SCORES + 8*j;
+        float scale = exp(max(r[0],r[2])-high);
+        text = fma(scale,r[4],text);
+        stamps = fma(scale,r[5],stamps);
+        if (STEP == 0) raw = fma(exp(r[6]-top),r[7],raw);
+    }
+    text = GROUP_SUM(text);
+    stamps = GROUP_SUM(stamps);
+    if (STEP == 0) raw = GROUP_SUM(raw);
+    if (lane == 0) {
+        uint index = STEP;
+        bool stamp = stamps > exp(t-high);
+        uint id = (uint)(stamp ? aid : tid);
+        device float *out = s + HISTORY + index*3;
+        out[0] = (float)id;
+        out[1] = (stamp ? a : t) - high - log(stamp ? stamps : text+stamps);
+        out[2] = index == 0 ? exp(s[LOGITS+START-2]-top)/raw : 0.f;
+        if (id > START) s[STATE+1] = (float)(id-START);
+        s[STATE+2] = id == EOT || (id > START && 2*(id-START)+10 >= control[1]) ? 1.f : 0.f;
+        s[STATE] = (float)(PREFIX+index+1);
+    }
+}`
+
+type Plan = { calls: computePlan.Call[], constants: computePlan.Weight[], bytes: int, capacity: int, logits: int, caches: int, cross: int }
+
+function put(mut plan: Plan, m: tensor.Model, key: string, packed: bool = false): int uses shell fails tensor.ModelFault {
+  const tensorInfo = m.tensors.get(key)
+  if (tensorInfo == null) { fail tensor.ModelFault { reason: "missing tensor " + key } }
+  const at = plan.bytes
+  const bytes = packed ? tensorInfo.rows * tensorInfo.cols / 32 * 24 : tensorInfo.rows * tensorInfo.cols * 4
+  plan.constants.push({ ptr: packed ? tensorInfo.raw : tensor.data(tensorInfo), bytes })
+  plan.bytes += (bytes + 15) / 16 * 16
+  return at / 4
+}
+
+function norm(mut plan: Plan, m: tensor.Model, prefix: string) uses shell fails tensor.ModelFault {
+  const w = put(plan, m, prefix + ".weight")
+  const b = put(plan, m, prefix + ".bias")
+  plan.calls.push({ name: "normalizeRow", count: m.dim, width: m.dim, arguments: [w, b] })
+}
+
+function linear(mut plan: Plan, m: tensor.Model, prefix: string, mode: int, layer: int) uses shell fails tensor.ModelFault {
+  const p = mode == 0 ? prefix + ".query" : prefix
+  const mat = put(plan, m, p + ".weight", true)
+  const bias = put(plan, m, p + ".bias")
+  let args = [mode, layer, mat, bias]
+  if (mode == 0) {
+    args.push(put(plan, m, prefix + ".key.weight", true))
+    args.push(put(plan, m, prefix + ".value.weight", true))
+    args.push(put(plan, m, prefix + ".value.bias"))
+  }
+  const rows = m.dim * (mode == 3 ? 4 : mode == 0 ? 3 : 1)
+  plan.calls.push({ name: "affineRow", count: 32 * rows, width: 128, arguments: args })
+}
+
+function attend(mut plan: Plan, m: tensor.Model, layer: int, cross: bool) {
+  const args = [cross ? 1 : 0, layer]
+  const blocks = ((cross ? m.frames : m.text) + 31) / 32
+  plan.calls.push({ name: "partialAttention", count: blocks * m.heads * 32, width: 128, arguments: args })
+  plan.calls.push({ name: "mergeAttention", count: m.heads * 32, width: 128, arguments: args })
+}
+
+function prepare(m: tensor.Model): Plan uses shell fails tensor.ModelFault {
+  const cache = 8 * m.dim
+  const cross = cache + 2 * m.layers * m.text * m.dim
+  const parts = cross + 2 * m.layers * m.frames * m.dim
+  const logits = parts + m.heads * ((max(m.frames, m.text) + 31) / 32) * 66
+  let plan: Plan = { calls: [], constants: [], bytes: 0, capacity: 4 * (logits + m.classes * 2 + 4 + 3 * m.text + 8 * ((m.classes + 255) / 256)), logits: 4 * logits, caches: 4 * cache, cross: 4 * cross }
+  const table = put(plan, m, "decoder.token_embedding.weight", true)
+  const position = put(plan, m, "decoder.positional_embedding")
+  plan.calls.push({ name: "seedRow", count: m.dim, width: 32, arguments: [table, position] })
+  for (let layer = 0; layer < m.layers; layer += 1) {
+    const base = "decoder.blocks." + String(layer) + "."
+    norm(plan, m, base + "attn_ln")
+    linear(plan, m, base + "attn", 0, layer)
+    attend(plan, m, layer, false)
+    linear(plan, m, base + "attn.out", 1, layer)
+    norm(plan, m, base + "cross_attn_ln")
+    linear(plan, m, base + "cross_attn.query", 2, layer)
+    attend(plan, m, layer, true)
+    linear(plan, m, base + "cross_attn.out", 1, layer)
+    norm(plan, m, base + "mlp_ln")
+    linear(plan, m, base + "mlp.0", 3, layer)
+    linear(plan, m, base + "mlp.2", 4, layer)
+  }
+  norm(plan, m, "decoder.ln")
+  plan.calls.push({ name: "vocabulary", count: m.classes * 32, width: 128, arguments: [table] })
+  plan.calls.push({ name: "scoreTiles", count: 32 * ((m.classes + 255) / 256), width: 32, arguments: [] })
+  plan.calls.push({ name: "pickToken", count: 32, width: 32, arguments: [] })
+  return plan
+}
+
+function source(m: tensor.Model, cl: bool): string {
+  return "#define PREFIX " + String(tensor.isMultilingual(m) ? 2 : 0) + "\n#define LANG_COUNT " + String(recognizer.LANGUAGES.length) + "\n#define INITIAL_TOKEN " + String(tensor.transcriptionToken(m)) + "\n#define START " + String(m.firstTime) + "\n#define EOT " + String(m.eot) + "\n#define D " + String(m.dim) + "\n#define LAYERS " + String(m.layers) + "\n#define TEXT " + String(m.text) + "\n#define FRAMES " + String(m.frames) + "\n#define PARTITION " + String((max(m.frames, m.text) + 31) / 32) + "\n" + SHAPES + (cl ? OPENCL : METAL) + BODY
+}
+
+type Active = { file: int, core: computePlan.Pipeline, logits: int, caches: int, cross: int }
+
+let cache: Active | null = null
+let crossIn = "cpu"
+
+door function release() uses shell {
+  const old = cache
+  if (old != null) {
+    computePlan.release(old.core)
+    cache = null
+  }
+}
+
+door function open(m: tensor.Model): Active | null uses files, shell fails tensor.ModelFault {
+  const projection = m.tensors.get("decoder.token_embedding.weight")
+  if (projection == null || projection.kind != 7 || m.dim != 64 * m.heads) { return null }
+  for (const [key, value] of m.tensors) {
+    if (key.startsWith("decoder.blocks.") && key.endsWith(".weight") && value.rows > 1 && value.kind != 7) { return null }
+  }
+  const plan = prepare(m)
+  let calls = plan.calls
+  if (files.system() != "macos") {
+    for (let i = 0; i < calls.length; i += 1) {
+      if (calls[i].name == "normalizeRow") { calls[i].count = 32 }
+      calls[i].width = 32
+    }
+  }
+  const input: computePlan.Plan = { calls, constants: plan.constants, bytes: plan.bytes, capacity: plan.capacity }
+  const core = computePlan.compile(input, source(m, false), source(m, true))
+  tensor.settle(m)
+  if (core == null) { return null }
+  return { file: m.file, core, logits: plan.logits, caches: plan.caches, cross: plan.cross }
+}
+
+door function opened(m: tensor.Model): Active | null uses files, shell fails tensor.ModelFault {
+  let active = cache
+  if (active == null || active.file != m.file) {
+    if (active != null) { computePlan.release(active.core) }
+    cache = null
+    active = open(m)
+    cache = active
+  }
+  return active
+}
+
+door function bank(m: tensor.Model): int uses files, shell fails tensor.ModelFault {
+  const active = opened(m)
+  if (active == null || active.core.backend != "metal") { return 0 }
+  return active.core.state + active.cross
+}
+
+door function bankBuffer(m: tensor.Model): int[] uses files, shell fails tensor.ModelFault {
+  const active = opened(m)
+  if (active == null) { return [] }
+  match (active.core) {
+    { backend: "metal", engine } => { return [engine.buffers[1], active.cross] },
+    _ => { return [] }
+  }
+}
+
+door function wrote(where: string) {
+  crossIn = where
+}
+
+door function cpuCross(m: tensor.Model, s: speechnet.State) uses shell {
+  const active = cache
+  if (crossIn != "bank" || active == null || active.file != m.file) { return }
+  const bank = m.frames * m.layers * 4 * m.dim
+  computePlan.copy(active.core, s.crossK, active.core.state + active.cross, bank)
+  computePlan.copy(active.core, s.crossV, active.core.state + active.cross + bank, bank)
+  crossIn = "both"
+}
+
+door function step(m: tensor.Model, s: speechnet.State, blocked: int[], offset: int, index: int, left: int, count: int, language: int): int uses files, shell fails tensor.ModelFault {
+  const active = opened(m)
+  if (active == null) { return 0 }
+  const p = active.core
+  const stride = 4 * m.dim
+  const bytes = m.layers * stride
+  const kv = m.text * bytes
+  const mask = active.logits + m.classes * 4
+  const cursor = mask + m.classes * 4
+  let writes: computePlan.Span[] = []
+  if (index == 0) {
+    for (const id of blocked) { system.setReal(p.state + mask + id * 4, 4, 1.0) }
+    system.setWord(p.state + cursor, 8, 0)
+    system.setWord(p.state + cursor + 8, 4, 0)
+    const languageCode: float = language + 1
+    system.setReal(p.state + cursor + 12, 4, languageCode)
+    writes.push({ offset: mask, length: m.classes * 4 + 16 })
+    if (offset > 0) {
+      computePlan.copy(p, p.state + active.caches, s.key, kv)
+      computePlan.copy(p, p.state + active.caches + kv, s.value, kv)
+      writes.push({ offset: active.caches, length: 2 * kv })
+    }
+    if (p.backend != "metal" || crossIn == "cpu") {
+      const bank = m.frames * bytes
+      computePlan.copy(p, p.state + active.cross, s.crossK, bank)
+      computePlan.copy(p, p.state + active.cross + bank, s.crossV, bank)
+      writes.push({ offset: active.cross, length: 2 * bank })
+      if (p.backend == "metal") { crossIn = "both" }
+    }
+  }
+  system.setWord(p.control, 4, offset)
+  system.setWord(p.control + 4, 4, left)
+  const result = cursor + 16 + index * 12
+  const pool = p.backend == "metal" ? graphMac.pool() : 0
+  const prompt = index == 0 && tensor.isMultilingual(m)
+  const extra = prompt ? 4 : 0
+  const ok = computePlan.execute(p, writes, [{ offset: result - extra, length: count * 12 + extra }], count + (prompt ? 2 : 0))
+  if (pool != 0) { graphMac.close(pool) }
+  return ok ? p.state + result : 0
+}

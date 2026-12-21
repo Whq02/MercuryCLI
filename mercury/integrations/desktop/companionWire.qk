@@ -1,0 +1,226 @@
+type CompanionEdge = "top" | "bottom" | "left" | "right"
+
+type CompanionRest = { edge: CompanionEdge, fraction: float }
+
+type CompanionLine = { mine: bool, text: string }
+
+type CompanionPoint = { x: float, y: float }
+
+type ToBar = { type: "hello", edge: CompanionEdge, fraction: float, work: CompanionPoint | null, shortcut: string | null } | { type: "lines", items: CompanionLine[] } | { type: "avoid", x: float, y: float } | { type: "pending", id: int } | { type: "accepted", id: int } | { type: "refused", id: int } | { type: "stopped", applied: bool } | { type: "held", active: bool } | { type: "ended" } | { type: "close" }
+
+type FromBar = { type: "ready", input: bool, x: float, y: float } | { type: "invalidated" } | { type: "send", id: int, text: string } | { type: "stop" } | { type: "off" } | { type: "rest", rest: CompanionRest }
+
+type BarRead = { kind: "frame", frame: FromBar } | { kind: "refused", refused: string }
+
+const COMPANION_WIRE_VERSION = 5
+const COMPANION_MAX_FRAME_BYTES = 65536
+const COMPANION_MAX_TEXT_BYTES = 4096
+const COMPANION_EDGES = ["top", "bottom", "left", "right"]
+const COMPANION_REST_DEFAULT: CompanionRest = { edge: "bottom", fraction: 0.5 }
+
+function fieldsFromBar(type: string): string[] | null {
+  switch (type) {
+    case "ready": return ["input", "x", "y"]
+    case "invalidated": return []
+    case "send": return ["id", "text"]
+    case "stop": return []
+    case "off": return []
+    case "rest": return ["edge", "fraction"]
+  }
+  return null
+}
+
+function sampleKind(type: string, field: string): string {
+  if (field == "input") {
+    return "bool"
+  }
+  if (field == "text" || field == "edge") {
+    return "string"
+  }
+  return type == "" ? "" : "number"
+}
+
+function numberOf(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    const whole: float = value.int
+    return whole
+  }
+  if (value.kind == "decimal") {
+    const read = parseFloat(value.literal)
+    return read == read && Math.abs(read) < 1e308 ? read : null
+  }
+  return null
+}
+
+function sameKind(kind: string, value: json.Value): bool {
+  if (value == null) {
+    return false
+  }
+  if (kind == "number") {
+    return numberOf(value) != null
+  }
+  return value.kind == kind
+}
+
+function edgeOf(value: string): CompanionEdge | null {
+  switch (value) {
+    case "top": return "top"
+    case "bottom": return "bottom"
+    case "left": return "left"
+    case "right": return "right"
+  }
+  return null
+}
+
+function restOf(edge: json.Value, fraction: json.Value): CompanionRest | null {
+  if (edge == null || edge.kind != "string") {
+    return null
+  }
+  const named = edgeOf(edge.string)
+  const share = numberOf(fraction)
+  if (named == null || share == null || !(share >= 0.0 && share <= 1.0)) {
+    return null
+  }
+  return { edge: named, fraction: share }
+}
+
+function written(value: json.Value | null): string {
+  if (value == null) {
+    return "undefined"
+  }
+  return value.kind == "string" ? value.string : json.stringify(value)
+}
+
+function readFromBar(line: string): BarRead {
+  if (line.length > COMPANION_MAX_FRAME_BYTES) {
+    return { kind: "refused", refused: `a frame of ${line.length} bytes is over ${COMPANION_MAX_FRAME_BYTES}` }
+  }
+  const parsed = json.parse(line) catch {
+    return { kind: "refused", refused: "a frame is not JSON" }
+  }
+  if (parsed == null || parsed.kind != "map") {
+    return { kind: "refused", refused: "a frame is not an object" }
+  }
+  const frame = parsed.map
+  const version = frame.get("v")
+  if (version == null || version.kind != "int" || version.int != COMPANION_WIRE_VERSION) {
+    return { kind: "refused", refused: `a frame speaks version ${frame.has("v") ? written(version) : "undefined"}, not ${COMPANION_WIRE_VERSION}` }
+  }
+  const typed = frame.get("type")
+  const type = typed != null && typed.kind == "string" ? typed.string : ""
+  const sample = typed != null && typed.kind == "string" ? fieldsFromBar(type) : null
+  if (sample == null) {
+    return { kind: "refused", refused: `no message ${frame.has("type") ? json.stringify(typed) : "undefined"} comes from the bar` }
+  }
+  let fields: string[] = []
+  for (const key of frame.keys()) {
+    if (key != "v" && key != "type") {
+      fields.push(key)
+    }
+  }
+  if (fields.length != sample.length || fields.some(key => !sample.includes(key) || !sameKind(sampleKind(type, key), frame.get(key) ?? null))) {
+    return { kind: "refused", refused: `${type} carries ${fields.length == 0 ? "nothing" : fields.join(", ")}; it carries ${sample.length == 0 ? "nothing" : sample.join(", ")}` }
+  }
+  switch (type) {
+    case "ready": {
+      const input = frame.get("input")
+      return { kind: "frame", frame: { type: "ready", input: input != null && input.kind == "bool" && input.bool, x: numberOf(frame.get("x") ?? null) ?? 0.0, y: numberOf(frame.get("y") ?? null) ?? 0.0 } }
+    }
+    case "invalidated": return { kind: "frame", frame: { type: "invalidated" } }
+    case "stop": return { kind: "frame", frame: { type: "stop" } }
+    case "off": return { kind: "frame", frame: { type: "off" } }
+    case "send": {
+      const id = frame.get("id")
+      const text = frame.get("text")
+      if (id == null || id.kind != "int" || id.int < 1) {
+        return { kind: "refused", refused: "send carries an id that is not a positive whole number" }
+      }
+      const said = text != null && text.kind == "string" ? text.string : ""
+      if (said.length > COMPANION_MAX_TEXT_BYTES) {
+        return { kind: "refused", refused: `send carries more than ${COMPANION_MAX_TEXT_BYTES} bytes` }
+      }
+      return { kind: "frame", frame: { type: "send", id: id.int, text: said } }
+    }
+  }
+  const rest = restOf(frame.get("edge") ?? null, frame.get("fraction") ?? null)
+  if (rest == null) {
+    return { kind: "refused", refused: "rest names no edge or a fraction outside 0 to 1" }
+  }
+  return { kind: "frame", frame: { type: "rest", rest } }
+}
+
+function cutToBytes(text: string, bytes: int): string {
+  if (text.length <= bytes) {
+    return text
+  }
+  let end = 0
+  for (let i = 0; i <= bytes && i <= text.length; i += 1) {
+    if (i == text.length || text.charCodeAt(i) < 128 || text.charCodeAt(i) >= 192) {
+      end = i
+    }
+  }
+  return text.slice(0, end)
+}
+
+function point(at: CompanionPoint): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("x", numberValue(at.x))
+  fields.set("y", numberValue(at.y))
+  return { kind: "map", map: fields }
+}
+
+function frameOf(message: ToBar): string {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("v", { kind: "int", int: COMPANION_WIRE_VERSION })
+  fields.set("type", { kind: "string", string: message.type })
+  switch (message.type) {
+    case "hello": {
+      fields.set("edge", { kind: "string", string: message.edge })
+      fields.set("fraction", numberValue(message.fraction))
+      const work = message.work
+      if (work != null) {
+        fields.set("work", point(work))
+      }
+      const shortcut = message.shortcut
+      if (shortcut != null) {
+        fields.set("shortcut", { kind: "string", string: shortcut })
+      }
+    }
+    case "lines": {
+      let items: json.Value[] = []
+      for (const item of message.items) {
+        let line: Map<string, json.Value> = new Map()
+        line.set("mine", { kind: "bool", bool: item.mine })
+        line.set("text", { kind: "string", string: cutToBytes(item.text, COMPANION_MAX_TEXT_BYTES) })
+        items.push({ kind: "map", map: line })
+      }
+      fields.set("items", { kind: "list", list: items })
+    }
+    case "avoid": {
+      fields.set("x", numberValue(message.x))
+      fields.set("y", numberValue(message.y))
+    }
+    case "pending", "accepted", "refused": {
+      fields.set("id", { kind: "int", int: message.id })
+    }
+    case "stopped": {
+      fields.set("applied", { kind: "bool", bool: message.applied })
+    }
+    case "held": {
+      fields.set("active", { kind: "bool", bool: message.active })
+    }
+    case "ended", "close": {
+    }
+  }
+  return `${json.stringify({ kind: "map", map: fields })}\n`
+}
+
+function numberValue(value: float): json.Value {
+  const read = json.parse(`${value}`) catch {
+    return null
+  }
+  return read
+}

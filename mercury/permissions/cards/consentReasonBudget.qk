@@ -1,0 +1,22 @@
+const ROWS_ROUND_THE_CARD_TEXT = 8
+
+function drawnRows(text: string, width: int): int {
+  return max(1, wrap.lines(text, width).length)
+}
+
+function reasonCutToFit(reason: permissions.PermissionDecisionReason | null, width: int, budget: int): permissions.PermissionDecisionReason | null {
+  if (reason == null || reason.type != "safetyCheck") {
+    return null
+  }
+  if (!reason.operatorOnly) {
+    return null
+  }
+  const drawn = wrap.lines(reason.reason, width)
+  if (drawn.length <= max(budget, 3)) {
+    return null
+  }
+  const kept = max(2, budget - 1)
+  const tail = kept / 2
+  const hidden = drawn.length - kept
+  return { ...reason, reason: [...drawn.slice(0, kept - tail), `\u{2026} +${hidden} more lines`, ...drawn.slice(drawn.length - tail)].join("\n") }
+}

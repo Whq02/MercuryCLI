@@ -1,0 +1,44 @@
+const MAX_CAUSE_HOPS = 5
+const RING_MAX = 8
+const RECENT_WINDOW_MS = 20000
+
+type Detail = { code: string, syscall: string, errno: int | null }
+type Failure = { detail: Detail, ts: int }
+
+let failures: Failure[] = []
+
+function deepestErrorDetail(fault: dialog.Fault): Detail {
+  let detail: Detail = { code: fault.code ?? "", syscall: "", errno: null }
+  const reason = fault.reason ?? ""
+  if (!reason.startsWith("{")) { return detail }
+  let cause = wirecore.parse(reason)
+  for (let hop = 0; hop < MAX_CAUSE_HOPS; hop += 1) {
+    if (cause == null || cause.kind != "map") { break }
+    const code = wirecore.text(cause, "code")
+    const syscall = wirecore.text(cause, "syscall")
+    const errno = wirecore.at(cause, "errno")
+    if (code != "") { detail.code = code }
+    if (syscall != "") { detail.syscall = syscall }
+    if (errno != null && errno.kind == "int") { detail.errno = errno.int }
+    cause = wirecore.at(cause, "cause")
+  }
+  return detail
+}
+
+door function recordTransportFailure(fault: dialog.Fault, now: int) {
+  if (failures.length == RING_MAX) { failures = failures.slice(1) }
+  failures.push({ detail: deepestErrorDetail(fault), ts: now })
+}
+
+door function recentTransportFailure(now: int, withinMs: int | null = null): Failure | null {
+  if (failures.length == 0) { return null }
+  const newest = failures[failures.length - 1]
+  return now - newest.ts <= (withinMs ?? RECENT_WINDOW_MS) ? newest : null
+}
+
+const STALE_SOCKET_CODES = ["ECONNRESET", "EPIPE", "UND_ERR_SOCKET", "UND_ERR_CLOSED", "UND_ERR_DESTROYED", "ERR_HTTP2_STREAM_ERROR", "ERR_HTTP2_STREAM_CANCEL", "ERR_HTTP2_GOAWAY_SESSION", "ERR_HTTP2_SESSION_ERROR", "ERR_HTTP2_INVALID_SESSION"]
+
+function isStaleSocketCode(code: string | null): bool {
+  return code != null && STALE_SOCKET_CODES.includes(code)
+}
+

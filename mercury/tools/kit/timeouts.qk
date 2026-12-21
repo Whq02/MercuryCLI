@@ -1,0 +1,24 @@
+const DEFAULT_BASH_TIMEOUT_MS = 120000
+const MAX_BASH_TIMEOUT_MS = 600000
+
+function parsePositiveInteger(value: string | null): int | null {
+  if (value == null || value.trim() == "") {
+    return null
+  }
+  const read = parseNumber(value.trim())
+  if (read == null) {
+    return null
+  }
+  const whole = Math.trunc(read)
+  return whole == read && whole > 0 ? whole : null
+}
+
+function getDefaultBashTimeoutMs(): int uses shell {
+  return parsePositiveInteger(flagRegistry.flagEnv("MERCURY_SHELL_TIMEOUT_MS")) ?? DEFAULT_BASH_TIMEOUT_MS
+}
+
+function getMaxBashTimeoutMs(): int uses shell {
+  const max = parsePositiveInteger(flagRegistry.flagEnv("MERCURY_SHELL_MAX_TIMEOUT_MS")) ?? MAX_BASH_TIMEOUT_MS
+  const least = getDefaultBashTimeoutMs()
+  return max > least ? max : least
+}

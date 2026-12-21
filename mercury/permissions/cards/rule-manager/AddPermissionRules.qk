@@ -1,0 +1,55 @@
+function destinationLabel(source: settingSources.EditableSettingSource): string {
+  switch (source) {
+    case "userSettings":
+      return "User settings"
+    case "projectSettings":
+      return "Project settings (checked in)"
+    case "localSettings":
+      return "Project settings (local)"
+  }
+}
+
+function destinationDescription(source: settingSources.EditableSettingSource): string uses files, shell {
+  if (source != "userSettings") {
+    return settings.getRelativeSettingsFilePathForSource(source)
+  }
+  const path = settings.getSettingsFilePathForSource(source)
+  return path != null ? filesPath.toTildePath(path) : "your user settings"
+}
+
+function destinationOptions(): optionMap.SelectOption[] uses files, shell {
+  return settingSources.SOURCES.map(source => optionMap.textOption(source, destinationLabel(source), destinationDescription(source)))
+}
+
+function sameSpelling(a: permissions.PermissionRuleValue, b: permissions.PermissionRuleValue): bool {
+  return a.toolName == b.toolName && (a.ruleContent ?? "") == (b.ruleContent ?? "")
+}
+
+function newlyUnreachable(context: permissions.ToolPermissionContext, added: permissions.PermissionRuleValue[]): shadowedRuleDetection.UnreachableRule[] {
+  return shadowedRuleDetection.detectUnreachableRules(context).filter(finding => added.some(value => sameSpelling(value, finding.rule.ruleValue)))
+}
+
+function addPermissionRules(ruleValues: permissions.PermissionRuleValue[], ruleBehavior: permissions.PermissionBehavior, destination: settingSources.EditableSettingSource): shadowedRuleDetection.UnreachableRule[] uses files, shell, clock, random, screen {
+  const update: permissions.PermissionUpdate = { type: "addRules", rules: ruleValues, behavior: ruleBehavior, destination }
+  const next = permissionUpdate.applyPermissionUpdate(permissionDoor.toolPermissionContext(), update, "unnamed")
+  permissionUpdate.persistPermissionUpdate(update)
+  permissionDoor.setToolPermissionContext(next)
+  return newlyUnreachable(next, ruleValues)
+}
+
+function AddPermissionRules(ruleValues: permissions.PermissionRuleValue[], choice: Select.State, destinations: optionMap.SelectOption[], columns: int, exitNotice: string): string[] {
+  const t = useMercuryTokens.tokens()
+  const inner = max(1, columns - 3)
+  let rows = [ruleValues.length == 1 ? "Where should this rule be saved?" : "Where should these rules be saved?"]
+  for (const ruleValue of ruleValues) {
+    rows.push(style.paint(permissionRuleParser.permissionRuleValueToString(ruleValue), { ...style.plain(), bold: true }))
+    const described = PermissionRuleDescription.PermissionRuleDescription(ruleValue)
+    if (described != null) {
+      rows.push(described)
+    }
+  }
+  for (const row of Select.view(choice, Select.props(destinations), columns, inner)) {
+    rows.push(row)
+  }
+  return Dialog.Dialog(`Add ${strings.plural(ruleValues.length, "rule", null)}`, "", rows, columns, true, exitNotice, t)
+}

@@ -1,0 +1,219 @@
+const PREFIX = "@callback:"
+const SYNC = "@callback:rt_job.flushWorker"
+const WATCH_EVENTS = "@callback:rt_os.watchEvents"
+const WATCH_TAKE = "@callback:rt_os.watchTake"
+
+function watchEntry(name: string): bool {
+  return name == WATCH_EVENTS || name == WATCH_TAKE
+}
+
+function trampoline(name: string, argc: int): schema.Piece {
+  let p = lower.piece(name, argc, argc)
+  for (let k = 0; k < argc; k += 1) { ilist.load(p, k) }
+  ilist.call(p, name.slice(PREFIX.length, name.length), argc)
+  ilist.finish(p)
+  return p
+}
+
+function syncEntry(): schema.Piece {
+  return trampoline(SYNC, 1)
+}
+const ROOT = "@callbackContext"
+const EPOCH = "@callback:@epoch"
+const CONSOLE = "@callback:@console"
+const SIZE = 40
+const BIND = SIZE
+
+function observer(name: string): bool {
+  return name == EPOCH || name == CONSOLE
+}
+const SIGNATURE = "pass the name of a door function to system.callback: take up to six int arguments, return int and catch every failure before returning to the system"
+
+function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
+  t.nodes[id].target = "#system.callback"
+  if (t.nodes[id].kids.length != 2) {
+    diag.reject(t, b, id, SIGNATURE)
+    return typekey.INT
+  }
+  const name = t.nodes[id].kids[1]
+  const simple = t.nodes[name].tag == tag.NAME && scopes.local(t, s, ast.key(t, name)) < 0
+  const qualified = t.nodes[name].tag == tag.MEMBER && bindings.home(t, s, t.nodes[name].kids[0], t.nodes[name].text) != ""
+  const fn = simple || qualified ? -1 - bindings.resolve(t, b, s, name) : -1
+  if (fn < 0 || !ast.isDoor(t, fn) || entry.isMain(t, fn) || t.nodes[fn].ty != typekey.INT || needs.failures(t, fn).length > 0) {
+    if (b.error == "") { diag.reject(t, b, name, SIGNATURE) }
+    return typekey.INT
+  }
+  const params = t.nodes[t.nodes[fn].kids[0]].kids
+  if (params.length > 6) { diag.reject(t, b, name, SIGNATURE) }
+  for (const param of params) {
+    if (t.nodes[param].ty != typekey.INT || t.nodes[param].tag != tag.PARAM) {
+      diag.reject(t, b, name, SIGNATURE)
+      break
+    }
+  }
+  t.nodes[name].ref = fn
+  t.nodes[name].ty = typekey.INT
+  return typekey.INT
+}
+
+function lowerEntries(mut functions: schema.Piece[]) {
+  let wanted: Map<string, bool> = new Map()
+  for (const p of functions) {
+    for (const op of p.ops) {
+      if ((op & 127) == opcode.FUNC && ilist.text(p, op).startsWith(PREFIX)) {
+        wanted.set(ilist.text(p, op), true)
+      }
+    }
+  }
+  if (wanted.size == 0) { return }
+  const count = functions.length
+  for (let i = 0; i < count; i += 1) {
+    const target = functions[i].name
+    const name = PREFIX + target
+    if (wanted.has(name)) {
+      const argc = functions[i].argc
+      functions.push(trampoline(name, argc))
+    }
+  }
+}
+
+function present(program: schema.Program): bool {
+  for (const f of program.functions) {
+    if (f.name != SYNC && !watchEntry(f.name) && f.name.startsWith(PREFIX)) { return true }
+  }
+  return false
+}
+
+function destination(p: schema.Piece): string {
+  for (const op of p.ops) {
+    if ((op & 127) == opcode.CALL) { return ilist.text(p, op) }
+  }
+  return p.name.slice(PREFIX.length, p.name.length)
+}
+
+function bind(mut a: schema.Code, target: schema.Target, offset: int) {
+  const slot = a.names.get(ROOT)
+  if (slot == null) { return }
+  a.labels[slot] = offset
+  for (const fix of a.patches) {
+    if ((fix >> 3 & 0x1fffffff) == slot) {
+      assembly.resolvePatch(a, fix, target.start - targets.front(target))
+    }
+  }
+}
+
+function armThread(mut a: schema.Code, target: schema.Target) {
+  if (target.system == "macos") {
+    arm64.word(a, 0xd53bd070)
+    arm64.word(a, 0xd343fe10)
+  } else if (target.system == "windows") {
+    arm64.word(a, 0xaa1203f0)
+  } else {
+    arm64.word(a, 0xd2801648)
+    arm64.word(a, 0xd4000001)
+    arm64.word(a, 0xaa0003f0)
+  }
+}
+
+function armBind(mut a: schema.Code, target: schema.Target) {
+  armThread(a, target)
+  arm64.locate(a, assembly.named(a, ROOT), 17)
+  arm64.word(a, 0xa900423c)
+  arm64.word(a, 0xaa1c03e0)
+}
+
+function armEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
+  if (p.name == SYNC || watchEntry(p.name)) {
+    arm64.word(a, 0xa9be7bfd)
+    arm64.word(a, 0xf9000bfc)
+    if (p.name == SYNC) { arm64.word(a, 0xf940281c) }
+    arm64.call(a, destination(p))
+    arm64.word(a, 0xf9400bfc)
+    arm64.word(a, 0xa8c27bfd)
+    arm64.word(a, 0xd65f03c0)
+    return
+  }
+  if (observer(p.name)) {
+    arm64.locate(a, assembly.named(a, ROOT), 17)
+    if (p.name == EPOCH) {
+      for (const code of [0x91004231, 0xc85f7e2a, 0x9100054a, 0xc80bfe2a, 0x35ffffab, 0x52800000, 0xd65f03c0]) { arm64.word(a, code) }
+    } else {
+      for (const code of [0x7100041f, 0x54000148, 0x91006231, 0x2a0003e0, 0xf9000620, 0xc85f7e2a, 0x9100054a, 0xc80bfe2a, 0x35ffffab, 0x52800020, 0xd65f03c0, 0x52800000, 0xd65f03c0]) { arm64.word(a, code) }
+    }
+    return
+  }
+  const other = assembly.fresh(a, 1)
+  for (const op of [0xa9be7bfd, 0x910003fd, 0xa90103fc]) { arm64.word(a, op) }
+  armThread(a, target)
+  arm64.locate(a, assembly.named(a, ROOT), 17)
+  arm64.word(a, 0xa940463c)
+  arm64.word(a, 0xeb11021f)
+  arm64.word(a, 0xd2800000)
+  arm64.fixup(a, assembly.BRANCH19, other, 0x54000001)
+  arm64.word(a, 0xf9400fe0)
+  arm64.call(a, destination(p))
+  assembly.place(a, other)
+  for (const op of [0xf9400bfc, 0xa8c27bfd, 0xd65f03c0]) { arm64.word(a, op) }
+}
+
+function xThread(mut a: schema.Code, target: schema.Target) {
+  if (target.system == "linux") {
+    x64.out(a, 0x1050f000000bab8)
+  } else {
+    for (const n of [0x65, 0x48, 0x8b, 4, 0x25, target.system == "macos" ? 0 : 0x30, 0, 0, 0]) { a.stage.push(n) }
+  }
+  x64.rel(a, 0x11d8d4c, assembly.named(a, ROOT))
+}
+
+function xBind(mut a: schema.Code, target: schema.Target) {
+  xThread(a, target)
+  x64.out(a, 0x13b894d)
+  x64.out(a, 0x108438949)
+}
+
+function xEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
+  if (observer(p.name)) {
+    x64.rel(a, 0x11d8d4c, assembly.named(a, ROOT))
+    if (p.name == EPOCH) {
+      for (const code of [0xf0, 0x49, 0xff, 0x43, 0x10, 0x31, 0xc0, 0xc3]) { a.stage.push(code) }
+    } else {
+      if (target.system != "windows") { x64.out(a, 0x1f989) }
+      for (const code of [0x83, 0xf9, 0x01, 0x77, 0x11, 0x89, 0xc8, 0x49, 0x89, 0x43, 0x20, 0xf0, 0x49, 0xff, 0x43, 0x18, 0xb8, 0x01, 0x00, 0x00, 0x00, 0xc3, 0x31, 0xc0, 0xc3]) { a.stage.push(code) }
+    }
+    return
+  }
+  const windows = target.system == "windows"
+  const params = windows ? [1, 2, 8, 9] : [7, 6, 2, 1, 8, 9]
+  const saved = [3, 5, 6, 7, 12, 13, 14, 15]
+  for (const reg of saved) { x64.out(a, reg >= 8 ? 0x15041 + ((reg - 8) << 8) : 0x150 + reg) }
+  for (let k = 0; k < p.argc; k += 1) {
+    if (k < params.length) {
+      const reg = params[k]
+      x64.out(a, reg >= 8 ? 0x15041 + ((reg - 8) << 8) : 0x150 + reg)
+    } else {
+      x64.move(a, 0x18b, 0, 4, 8 * (1 + saved.length + k * 2))
+      x64.out(a, 0x150)
+    }
+  }
+  if (p.name == SYNC || watchEntry(p.name)) {
+    if (p.name == SYNC) { x64.move(a, 0x18b, 15, params[0], 80) }
+    x64call.direct(a, destination(p))
+  } else {
+    const other = assembly.fresh(a, 2)
+    xThread(a, target)
+    x64.out(a, 0x108433949)
+    x64.rel(a, 0x1850f, other)
+    x64.out(a, 0x13b8b4d)
+    x64call.direct(a, destination(p))
+    x64.rel(a, 0x1e9, other + 1)
+    assembly.place(a, other)
+    x64.stack(a, p.argc * 8)
+    x64.out(a, 0x1c031)
+    assembly.place(a, other + 1)
+  }
+  for (let k = saved.length - 1; k >= 0; k -= 1) {
+    const reg = saved[k]
+    x64.out(a, reg >= 8 ? 0x15841 + ((reg - 8) << 8) : 0x158 + reg)
+  }
+  x64.out(a, 0x1c3)
+}

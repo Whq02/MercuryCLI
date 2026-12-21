@@ -1,0 +1,50 @@
+type MediaWrites = { folder: string | null, configured: bool, project: string }
+
+function configuredOutputs(): string | null uses files, shell {
+  const settings = mediaSettings.readMediaSettings()
+  const root = catch mediaSettings.mediaRoot(settings)
+  if (!root.ok) {
+    return null
+  }
+  const config = catch mediaConfig.readMediaConfig(root.value)
+  return config.ok ? config.value.outputs : null
+}
+
+function mediaWrites(tool: string, input: json.Value, seat: string): MediaWrites uses files, shell {
+  const style = filesPath.style()
+  const cwd = wirecore.at(input, "cwd")
+  const given = cwd != null && cwd.kind == "string" && cwd.string != "" ? cwd.string : null
+  const project = tool.startsWith("pipeline_") ? paths.join(style, filesCwd.getCwd(seat), given ?? ".") : given ?? filesCwd.getOriginalCwd()
+  if (!paths.isAbsolute(style, project)) {
+    return { folder: null, configured: false, project }
+  }
+  const dry = wirecore.at(input, "dry")
+  const isDry = dry != null && dry.kind == "bool" && dry.bool
+  const own = paths.join(style, project, "media")
+  if (tool == "image_generate" || tool == "video_generate") {
+    if (tool == "image_generate" && isDry) {
+      return { folder: null, configured: false, project }
+    }
+    const outputs = configuredOutputs()
+    return { folder: outputs ?? own, configured: outputs != null, project }
+  }
+  if (tool == "pipeline_run" && !isDry) {
+    return { folder: own, configured: false, project }
+  }
+  return { folder: null, configured: false, project }
+}
+
+function mediaLeaseRefusal(tool: string, input: json.Value, seat: string): permissions.LeaseRefusal | null uses files, shell, clock, random {
+  const writes = mediaWrites(tool, input, seat)
+  const folder = writes.folder
+  if (folder == null) {
+    return null
+  }
+  const saved = leaseGate.leaseRefusalForNewFilesIn(filesCwd.getCwd(seat), [folder], leaseHolders.acting(seat))
+  if (saved == null) {
+    return null
+  }
+  let refusal = saved
+  refusal.message = `${saved.message} ${writes.configured ? prompts.mediaSavesConfigured(tool, folder) : prompts.mediaSavesProject(tool, writes.project)}`
+  return refusal
+}

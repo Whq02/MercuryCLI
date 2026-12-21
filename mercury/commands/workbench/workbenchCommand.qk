@@ -1,0 +1,124 @@
+function project(): string uses files, shell {
+  const ws = focusedConnector.workspace()
+  return ws.projectRoot != "" ? ws.projectRoot : ws.cwd
+}
+
+let checking = 0
+
+door function cancelLoad() {
+  if (checking != 0) {
+    jobs.cancel(checking)
+    checking = 0
+  }
+}
+
+door function gathered(): panelParts.Facts uses files, shell, random {
+  if (checking != 0) jobs.cancel(checking)
+  const at = project()
+  checking = jobs.kept(spawn savedPromptsStore.loadSavedPrompts(at))
+  return withDrafts(null)
+}
+
+function withDrafts(loaded: savedPromptsStore.Loaded | null): panelParts.Facts uses files, shell, random {
+  const records = chat.history()
+  const focused = focusedConnector.focusedSessionId()
+  const ws = focusedConnector.workspace()
+  const drafts: savedPromptsStore.SavedPromptV1[] = loaded == null ? [] : loaded.drafts
+  let saved: panelParts.SavedRow[] = []
+  for (let i = 0; i < drafts.length; i += 1) {
+    saved.push({ kind: "saved", key: `saved:${drafts[i].id}`, n: i + 1, draft: drafts[i] })
+  }
+  const folder = paths.basename(filesPath.style(), ws.cwd)
+  return {
+    prompts: promptsPanelRows.promptRows(records, focused == "" ? chat.queuedWords() : []),
+    crew: promptsPanelRows.crewTrafficRows(records).map(panelParts.crewRowOf),
+    traffic: promptsPanelRows.crewTrafficMessages(records, false),
+    saved,
+    reading: loaded == null,
+    problem: loaded?.problem ?? null,
+    limits: promptsPanelRows.recordLimits(records, startupProfiler.startedAt(), chat.folded()),
+    zone: localtime.load(),
+    folder: folder != "" ? folder : ws.cwd,
+    session: focused != "" ? focused : processState.getSessionId(),
+    board: chat.boardRows(),
+    signature: chat.recordsSignature()
+  }
+}
+
+function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen, random {
+  if (!chat.modal({ kind: "workbench", workbench: PromptsPanel.opened(gathered(), "prompts") })) {
+    processSlashCommand.refuseUnavailable(command)
+  }
+  return "done"
+}
+
+door function loadState(): int {
+  if (checking == 0) return 0
+  if (!jobs.ended(checking)) return -1
+  const token = checking
+  checking = 0
+  return token
+}
+
+door function tick() uses files, shell, random {
+  const open = chat.openModal()
+  if (open == null || open.kind != "workbench") {
+    cancelLoad()
+    return
+  }
+  const facts = open.workbench.facts
+  const changed = facts.signature != chat.recordsSignature()
+  const token = loadState()
+  if (token > 0) {
+    const job: Job<savedPromptsStore.Loaded> | null = jobs.taken(token)
+    if (job != null) {
+      try {
+        const loaded = await job
+        chat.modal({ kind: "workbench", workbench: PromptsPanel.refreshed(open.workbench, withDrafts(loaded)) })
+        return
+      } catch (fault: Fault) {
+        chat.modal({ kind: "workbench", workbench: PromptsPanel.refreshed(open.workbench, withDrafts({ drafts: [], problem: fault.what })) })
+        return
+      }
+    }
+  }
+  if (changed || (facts.reading && token >= 0)) {
+    const next = token >= 0 ? gathered() : withDrafts(null)
+    chat.modal({ kind: "workbench", workbench: PromptsPanel.refreshed(open.workbench, next) })
+  }
+}
+
+function receipt(s: PromptsPanel.State, r: savedPromptsStore.SavedPromptsReceipt, okText: string): PromptsPanel.State {
+  return PromptsPanel.noted(s, r.ok, okText, r.reason)
+}
+
+function applied(s: PromptsPanel.State, pending: PromptsPanel.Pending): PromptsPanel.State uses files, shell, clock, random, screen {
+  const at = project()
+  switch (pending.op) {
+    case "add":
+      const added = savedPromptsStore.addSavedPrompt(at, pending.text)
+      return receipt(s, added, added.ok ? `saved prompt #${s.facts.saved.length + 1} written \u{2014} s hands it to the composer` : "")
+    case "edit":
+      return receipt(s, savedPromptsStore.editSavedPrompt(at, pending.id, pending.text), `edited #${pending.n}`)
+    case "move":
+      return receipt(s, savedPromptsStore.moveSavedPrompt(at, pending.id, pending.delta), `moved #${pending.n} ${pending.delta < 0 ? "up" : "down"}`)
+    case "delete":
+      return receipt(s, savedPromptsStore.deleteSavedPrompt(at, pending.id), `deleted #${pending.n}`)
+    case "clear":
+      const cleared = savedPromptsStore.clearSavedPrompts(at)
+      return PromptsPanel.noted(s, true, cleared == 0 ? "nothing to clear" : `cleared ${cleared == 1 ? "1 saved prompt" : `${cleared} saved prompts`} \u{2014} the list is empty`, "")
+  }
+}
+
+function obey(): processSlashCommand.Answer uses files, shell, clock, random, screen {
+  const open = chat.openModal()
+  if (open == null || open.kind != "workbench") {
+    return "done"
+  }
+  const pending = open.workbench.pending
+  if (pending == null) {
+    return "done"
+  }
+  chat.modal({ kind: "workbench", workbench: PromptsPanel.refreshed(applied(open.workbench, pending), gathered()) })
+  return "done"
+}

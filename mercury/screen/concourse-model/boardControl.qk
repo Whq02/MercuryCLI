@@ -1,0 +1,182 @@
+type BoardControlV1 =
+  | { verb: "session.pause", sessionId: string, by: string, reason: string, clientOpId: string | null }
+  | { verb: "session.resume", sessionId: string, by: string, clientOpId: string | null }
+  | { verb: "session.redirect", sessionId: string, clientMessageId: string, instruction: string, by: string }
+  | { verb: "obligation.answer", obligationId: string, sessionId: string, clientMessageId: string, answer: string, content: json.Value[], by: string }
+
+type BoardControlOutcomeV1 = { verb: string, objectRef: string, outcome: "applied" | "noop" | "refused" | "failed" | "queued", detail: string | null }
+
+const BOARD_CONTROL_EVENT_KIND = "mercury.board-control"
+
+const BOARD_CONTROL_ADAPTER = "board"
+
+const BOARD_CONTROL_SCOPE = "concourse"
+
+const OPERATOR = "operator"
+
+let noteSeq = 0
+
+let notedOps: string[] = []
+
+function said(reply: protocol.DaemonReply, key: string): string | null {
+  const v = reply.fields.get(key)
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function lost(reply: protocol.DaemonReply): bool {
+  return reply.code == "ETIMEOUT" || reply.code == "ENOCONN"
+}
+
+function sessionControl(verb: string, sessionId: string, action: string, by: string, reason: string | null, clientOpId: string | null): BoardControlOutcomeV1 uses files, shell, network, clock {
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", jsonvalue.text("sessionControl"))
+  asked.set("action", jsonvalue.text(action))
+  asked.set("sessionId", jsonvalue.text(sessionId))
+  asked.set("by", jsonvalue.text(by))
+  if (reason != null) {
+    asked.set("reason", jsonvalue.text(reason))
+  }
+  if (clientOpId != null) {
+    asked.set("clientOpId", jsonvalue.text(clientOpId))
+  }
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 15000 })
+  const outcome = said(reply, "outcome")
+  return {
+    verb,
+    objectRef: sessionId,
+    outcome: reply.ok ? (outcome == "noop" ? "noop" : outcome == "refused" ? "refused" : "applied") : lost(reply) ? "failed" : "refused",
+    detail: reply.ok ? said(reply, "detail") : reply.error != "" ? reply.error : lost(reply) ? "the daemon did not answer" : "daemon refused"
+  }
+}
+
+function redirect(sessionId: string, clientMessageId: string, instruction: string, by: string): BoardControlOutcomeV1 uses files, shell, network, clock {
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", jsonvalue.text("sessionDispatch"))
+  asked.set("clientMessageId", jsonvalue.text(clientMessageId))
+  asked.set("prompt", jsonvalue.text(instruction))
+  asked.set("workspaceDir", jsonvalue.text(""))
+  asked.set("targetSessionId", jsonvalue.text(sessionId))
+  asked.set("by", jsonvalue.text(by))
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 15000 })
+  const gone = !reply.ok && lost(reply)
+  const heldReason = said(reply, "heldReason")
+  const heldOpen = !reply.ok && said(reply, "state") == "queued" && heldReason != null
+  return {
+    verb: "session.redirect",
+    objectRef: sessionId,
+    outcome: reply.ok ? "applied" : gone ? "failed" : heldOpen ? "queued" : "refused",
+    detail: reply.ok ? `instruction delivered (${said(reply, "state") ?? "working"})` : heldOpen ? `instruction queued (${heldReason ?? ""}) \u{2014} it delivers when the hold lifts` : reply.error != "" ? reply.error : gone ? "the daemon did not answer" : "dispatch refused"
+  }
+}
+
+function answer(obligationId: string, sessionId: string, firstId: string, words: string, content: json.Value[], by: string): BoardControlOutcomeV1 uses files, shell, network, clock, random {
+  if (sessionId.startsWith("dispatch:")) {
+    return { verb: "obligation.answer", objectRef: obligationId, outcome: "refused", detail: "this question has no session to deliver to (the dispatch was refused before a session existed) \u{2014} withdraw it, or submit the instruction again" }
+  }
+  let clientMessageId = firstId
+  let delivered = false
+  let detail = ""
+  for (let hop = 0; hop < 5; hop += 1) {
+    let asked: Map<string, json.Value> = new Map()
+    asked.set("op", jsonvalue.text("sessionDispatch"))
+    asked.set("clientMessageId", jsonvalue.text(clientMessageId))
+    asked.set("prompt", jsonvalue.text(words))
+    asked.set("workspaceDir", jsonvalue.text(""))
+    asked.set("targetSessionId", jsonvalue.text(sessionId))
+    asked.set("by", jsonvalue.text(by))
+    if (content.length > 0) {
+      asked.set("content", { kind: "list", list: content })
+    }
+    const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 15000 })
+    if (!reply.ok && reply.fields.get("replay") != null && said(reply, "state") == "failed") {
+      const revision = reply.fields.get("stateRevision")
+      clientMessageId = `${clientMessageId}:r${revision != null && revision.kind == "int" ? revision.int : 0}`
+      continue
+    }
+    if (!reply.ok && lost(reply)) {
+      return { verb: "obligation.answer", objectRef: obligationId, outcome: "failed", detail: "the daemon did not answer \u{2014} the retry replays the same delivery" }
+    }
+    delivered = reply.ok
+    detail = delivered ? `answer delivered (${said(reply, "state") ?? "working"})` : reply.error != "" ? reply.error : "dispatch refused"
+    break
+  }
+  if (!delivered && detail == "") {
+    detail = "delivery retry chain exhausted \u{2014} the target keeps refusing"
+  }
+  if (!delivered) {
+    return { verb: "obligation.answer", objectRef: obligationId, outcome: "refused", detail }
+  }
+  const res = obligations.resolveObligation(obligationId, { kind: "answered", by, resumptionRef: firstId, scope: "switchboard" }, null) catch (e: storeLock.LockBusy) {
+    return { verb: "obligation.answer", objectRef: obligationId, outcome: "failed", detail: "the delivery failed" }
+  }
+  return { verb: "obligation.answer", objectRef: obligationId, outcome: res.settled ? "applied" : "noop", detail: res.settled ? `${detail}${itemGap.GAP}obligation settled` : `${detail}${itemGap.GAP}already ${res.status}` }
+}
+
+function executeBoardControl(decision: BoardControlV1): BoardControlOutcomeV1 uses files, shell, network, clock, random {
+  switch (decision.verb) {
+    case "session.pause":
+      return sessionControl(decision.verb, decision.sessionId, "pause", decision.by, decision.reason, decision.clientOpId)
+    case "session.resume":
+      return sessionControl(decision.verb, decision.sessionId, "resume", decision.by, null, decision.clientOpId)
+    case "session.redirect":
+      return redirect(decision.sessionId, decision.clientMessageId, decision.instruction, decision.by)
+    case "obligation.answer":
+      return answer(decision.obligationId, decision.sessionId, decision.clientMessageId, decision.answer, decision.content, decision.by)
+  }
+}
+
+function controlVerb(verb: string): string {
+  return match (verb) {
+    "session.pause" => "paused session",
+    "session.resume" => "resumed session",
+    "session.redirect" => "redirected session",
+    _ => "answered question"
+  }
+}
+
+function boardControlActivity(input: activity.ActivityInput): activity.AgentActivityV1 {
+  const r = input.event.payload
+  const verb = wirecore.text(r, "verb")
+  const objectRef = wirecore.text(r, "objectRef")
+  const outcome = wirecore.text(r, "outcome")
+  const detail = wirecore.text(r, "detail")
+  return {
+    activityId: activity.activityIdOf(input),
+    agentId: input.agentId,
+    sessionId: input.sessionId,
+    startedAt: input.event.atMs,
+    updatedAt: input.event.atMs,
+    evidenceRefs: [],
+    rawRefs: [`board-control:${verb}:${objectRef}`],
+    class: "question",
+    verb: controlVerb(verb),
+    objectLabel: objectRef.slice(0, 60),
+    phase: outcome == "refused" || outcome == "failed" ? "failed" : "succeeded",
+    outcomeLabel: `${outcome}${detail != "" ? ` \u{2014} ${detail}` : ""}`.slice(0, 80)
+  }
+}
+
+door function noteBoardControl(outcome: BoardControlOutcomeV1, opId: string | null): activity.AgentActivityV1[] uses clock {
+  if (opId != null) {
+    const key = `${outcome.verb} ${outcome.objectRef} ${opId} ${outcome.outcome}`
+    if (notedOps.includes(key)) {
+      return []
+    }
+    notedOps.push(key)
+    if (notedOps.length > 200) {
+      notedOps = notedOps.slice(notedOps.length - 200)
+    }
+  }
+  const atMs = clock.now()
+  let payload: Map<string, json.Value> = new Map()
+  payload.set("verb", jsonvalue.text(outcome.verb))
+  payload.set("objectRef", jsonvalue.text(outcome.objectRef))
+  payload.set("outcome", jsonvalue.text(outcome.outcome))
+  const detail = outcome.detail
+  if (detail != null) {
+    payload.set("detail", jsonvalue.text(detail))
+  }
+  const seq = noteSeq
+  noteSeq += 1
+  return activity.ingestActivity({ event: { sourceEventId: `board-control-${atMs}-${seq}`, kind: BOARD_CONTROL_EVENT_KIND, payload: { kind: "map", map: payload }, atMs }, agentId: OPERATOR, sessionId: BOARD_CONTROL_SCOPE, adapterKind: BOARD_CONTROL_ADAPTER })
+}

@@ -1,0 +1,152 @@
+type Input = { program: schema.Program, target: schema.Target, checked: Map<string, bool>, counts: bool, workers: bool, trace: bool, stamp: int }
+type Span = { first: int, end: int }
+type Part = { code: schema.Code, specs: string[], stubs: int[] }
+
+function one(mut a: schema.Code, input: Input, fn: schema.Piece, mut specs: string[], mut stubs: int[]) {
+  if (input.target.chip == "arm64") {
+    arm64.piece(a, fn, input.target, stubs, input.program.own)
+  } else if (input.target.system == "linux" && fn.name == "rt_os.matrixRelay") {
+    x64avx.relay(a, input.program)
+  } else {
+    x64.piece(a, fn, input.target, specs)
+  }
+}
+
+function part(input: Input, span: Span): Part {
+  const blank: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
+  let a = assembly.begin(blank, 0, false)
+  a.trace = relink.trace(input.trace, input.stamp)
+  a.checked = input.checked
+  a.counts = input.counts
+  if (input.workers) { assembly.named(a, parallel.START) }
+  let specs: string[] = []
+  let stubs: int[] = []
+  for (let i = span.first; i < span.end; i += 1) {
+    one(a, input, input.program.functions[i], specs, stubs)
+  }
+  bytebuf.flush(a)
+  a.checked = new Map()
+  return { code: a, specs: specs, stubs: stubs }
+}
+
+function append(mut a: schema.Code, block: schema.Code) {
+  const rest = a.size & 3
+  if (rest == 0) {
+    for (const word of block.words) { a.words.push(word) }
+  } else if (block.size > 0) {
+    let pending = a.words[a.words.length - 1]
+    a.words.pop()
+    const shift = rest << 3
+    for (const word of block.words) {
+      a.words.push(pending | (word << shift & 0xffffffff))
+      pending = word >> (32 - shift)
+    }
+    if (rest + block.size > block.words.length * 4) { a.words.push(pending) }
+  }
+  a.size += block.size
+}
+
+function rows(mut a: schema.Code, block: schema.Code, base: int) {
+  let sources: int[] = []
+  for (const path of block.sources) {
+    const prior = a.places.get(path)
+    if (prior == null) {
+      sources.push(a.sources.length)
+      a.places.set(path, a.sources.length)
+      a.sources.push(path)
+    } else {
+      sources.push(prior)
+    }
+  }
+  for (let i = 0; i < block.rows.length; i += 3) {
+    const file = block.rows[i + 1]
+    a.rows.push(base + block.rows[i])
+    a.rows.push(file < 0 ? file : sources[file])
+    a.rows.push(block.rows[i + 2])
+  }
+}
+
+function join(mut a: schema.Code, block: schema.Code) {
+  if (a.error == "") { a.error = block.error }
+  for (const name of block.frameBytes.keys()) { a.frameBytes.set(name, block.frameBytes[name]) }
+  bytebuf.flush(a)
+  const base = a.size
+  let ids: int[] = [assembly.IMPORTS]
+  for (let i = 1; i < block.labels.length; i += 1) {
+    ids.push(a.labels.length)
+    const at = block.labels[i]
+    a.labels.push(at < 0 ? at : base + at)
+  }
+  for (const name of block.names.keys()) {
+    const local = block.names[name]
+    const prior = a.names.get(name)
+    if (prior == null) {
+      a.names.set(name, ids[local])
+    } else {
+      ids[local] = prior
+      if (block.labels[local] >= 0) {
+        if (a.labels[prior] >= 0 && a.error == "") { a.error = `duplicate label ${name}` }
+        a.labels[prior] = base + block.labels[local]
+      }
+    }
+  }
+  for (const shape of block.shapes.keys()) {
+    ids[block.shapes[shape]] = assembly.shape(a, shape)
+  }
+  for (let i = 0; i < block.texts.length; i += 1) {
+    ids[block.pooled[i]] = assembly.literal(a, block.texts[i])
+  }
+  for (let i = 0; i < block.trace.guards.length; i += 3) {
+    a.trace.guards.push(block.trace.guards[i])
+    a.trace.guards.push(a.patches.length + block.trace.guards[i + 1])
+    a.trace.guards.push(block.trace.guards[i + 2])
+  }
+  for (const patch of block.patches) {
+    assembly.patch(a, patch & 7, base + (patch >> 32), ids[patch >> 3 & 0x1fffffff])
+  }
+  for (const site of block.trace.sites) { a.trace.sites.push(site) }
+  for (const mark of block.trace.marks) { a.trace.marks.push(base + mark) }
+  rows(a, block, base)
+  append(a, block)
+}
+
+function emit(mut a: schema.Code, program: schema.Program, target: schema.Target, mut specs: string[], mut stubs: int[]) {
+  const input: Input = { program: program, target: target, checked: a.checked, counts: a.counts, workers: a.names.has(parallel.START), trace: a.trace.active, stamp: a.trace.stamp }
+  let spans: Span[] = []
+  let first = 0
+  let weight = 0
+  for (let i = 0; i < program.functions.length && !a.debug; i += 1) {
+    const fn = program.functions[i]
+    if (fn.name == "rt_native.image" && target.system == "macos") {
+      if (first < i) { spans.push({ first: first, end: i }) }
+      spans.push({ first: i, end: i })
+      first = i + 1
+      weight = 0
+    } else {
+      weight += fn.ops.length
+      if (weight >= 32768) {
+        spans.push({ first: first, end: i + 1 })
+        first = i + 1
+        weight = 0
+      }
+    }
+  }
+  if (first < program.functions.length) { spans.push({ first: first, end: program.functions.length }) }
+  if (spans.length <= 1) {
+    for (const fn of program.functions) { one(a, input, fn, specs, stubs) }
+    return
+  }
+  let parts: Part[] = []
+  for (const span of spans) {
+    parts.push(arena part(input, span))
+  }
+  for (let i = 0; i < spans.length; i += 1) {
+    if (spans[i].first == spans[i].end) {
+      one(a, input, program.functions[spans[i].first], specs, stubs)
+    } else {
+      join(a, parts[i].code)
+      for (const spec of parts[i].specs) { specs.push(spec) }
+      for (const stub of parts[i].stubs) { stubs.push(stub) }
+    }
+  }
+}

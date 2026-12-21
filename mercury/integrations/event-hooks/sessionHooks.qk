@@ -1,0 +1,110 @@
+type HookScope = { sessionId: string, crewmateId: string, cwd: string }
+
+type SessionHookSet = { key: string, source: hookAnswer.HookSource, hooks: hooksConfigSnapshot.LayeredHook[] }
+
+let sets: SessionHookSet[] = []
+
+function hookScopeKey(scope: HookScope): string {
+  return scope.crewmateId != "" ? scope.crewmateId : scope.sessionId
+}
+
+function sameSource(a: hookAnswer.HookSource, b: hookAnswer.HookSource): bool {
+  if (a.kind == "skill" && b.kind == "skill") {
+    return a.root == b.root
+  }
+  if (a.kind == "agent" && b.kind == "agent") {
+    return a.name == b.name
+  }
+  return false
+}
+
+door function addSet(set: SessionHookSet) {
+  let kept: SessionHookSet[] = []
+  for (const had of sets) {
+    if (had.key != set.key || !sameSource(had.source, set.source)) {
+      kept.push(had)
+    }
+  }
+  kept.push(set)
+  sets = kept
+}
+
+door function setsOf(key: string): SessionHookSet[] {
+  return sets.filter(set => set.key == key)
+}
+
+door function removeSessionHooks(scope: HookScope) {
+  const key = hookScopeKey(scope)
+  sets = sets.filter(set => set.key != key)
+}
+
+door function pruneSkillSessionHooks(sessionId: string, liveSkillRoots: string[]): string[] {
+  let removed: string[] = []
+  let kept: SessionHookSet[] = []
+  for (const set of sets) {
+    if (set.key == sessionId && set.source.kind == "skill" && !liveSkillRoots.includes(set.source.root)) {
+      if (!removed.includes(set.source.root)) {
+        removed.push(set.source.root)
+      }
+      continue
+    }
+    kept.push(set)
+  }
+  sets = kept
+  return removed
+}
+
+function addSessionHooks(scope: HookScope, raw: json.Value, source: hookAnswer.HookSource): int {
+  const reading = hookSchema.readHooksMap(raw)
+  let hooks: hooksConfigSnapshot.LayeredHook[] = []
+  for (const event of contract.hookEvents()) {
+    for (const entry of reading.hooks.get(event) ?? []) {
+      hooks.push({ event, entry, source })
+    }
+  }
+  if (hooks.length == 0) {
+    return 0
+  }
+  addSet({ key: hookScopeKey(scope), source, hooks })
+  return hooks.length
+}
+
+function setIsLive(set: SessionHookSet): bool uses files {
+  if (set.source.kind != "skill") {
+    return true
+  }
+  try {
+    return files.stat(`${set.source.root}/SKILL.md`).kind == "file"
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function sessionHooksFor(scope: HookScope, event: string): hooksConfigSnapshot.LayeredHook[] uses files {
+  let out: hooksConfigSnapshot.LayeredHook[] = []
+  for (const set of setsOf(hookScopeKey(scope))) {
+    if (!setIsLive(set)) {
+      continue
+    }
+    for (const hook of set.hooks) {
+      if (event == "" || hook.event == event) {
+        out.push(hook)
+      }
+    }
+  }
+  return out
+}
+
+function registerAgentHooks(scope: HookScope, hooks: json.Value, agentType: string): int {
+  if (hooks == null) {
+    return 0
+  }
+  return addSessionHooks(scope, hooks, { kind: "agent", layer: "", name: agentType, id: "", root: "" })
+}
+
+function registerSkillHooks(scope: HookScope, hooks: json.Value, name: string, root: string): int {
+  if (hooks == null) {
+    return 0
+  }
+  return addSessionHooks(scope, hooks, { kind: "skill", layer: "", name, id: "", root })
+}

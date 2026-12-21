@@ -1,0 +1,97 @@
+const SECTION_TITLES = ["runs on your machine", "reaches the model", "needs"]
+
+const TITLE_KIND = regex.compile("\\s+\\(.*\\)$", "")
+
+type Built = { lines: string[], error: string | null, title: string, version: string | null }
+
+type Pressed = { act: "none" | "order", text: string, scroll: int }
+
+function built(card: extensionBoardShapes.CardSpec): Built uses files, shell, secrets {
+  const read = extensionManifest.readManifest(card.root, false)
+  if (read.status != "ok") {
+    return { lines: [], error: read.status == "missing" ? `no mercury-extension.json at ${card.root}` : `manifest invalid: ${read.errors.at(0) ?? "unknown"}`, title: card.id, version: null }
+  }
+  let previous: extensionCard.CardPrevious | null = null
+  const before = card.previous
+  if (before != null) {
+    const prev = extensionManifest.readManifest(before.root, false)
+    if (prev.status == "ok") {
+      previous = { manifest: prev.manifest, root: before.root, version: before.version }
+    }
+  }
+  const lines = extensionCard.approvalCardLines(read.manifest, card.root, card.cardKind, card.label, card.where, card.commit, previous)
+  return { lines: lines.slice(1), error: null, title: lines.at(0) ?? `approve ${card.id}`, version: extensionManifest.textOf(read.manifest, "version") }
+}
+
+function press(card: extensionBoardShapes.CardSpec, b: Built, key: keys.Key, scroll: int): Pressed {
+  const action = navSemantics.decodeNavKey(key, { orientation: "vertical", hierarchy: true, leftCloses: false, spaceToggles: false, pageKeys: false, tabFocus: false })
+  if (action == "cancel" || action == "leaveChild") {
+    return { act: "order", text: "card-esc", scroll }
+  }
+  const wheel = key.mouse?.action
+  if (wheel == "wheelup" || wheel == "wheeldown") {
+    return { act: "none", text: "", scroll: max(0, scroll + (wheel == "wheelup" ? -3 : 3)) }
+  }
+  if (key.ctrl || key.alt || b.error != null) {
+    return { act: "none", text: "", scroll }
+  }
+  const input = key.name == "text" ? key.text : ""
+  if (action == "activate") {
+    return { act: "order", text: "approve:everywhere", scroll }
+  }
+  if (input == "p" && card.cardKind != "update") {
+    return { act: "order", text: "approve:project", scroll }
+  }
+  if (input == "k") {
+    return { act: "order", text: "card-keep", scroll }
+  }
+  if (input == "x") {
+    return { act: "order", text: "card-uninstall", scroll }
+  }
+  return { act: "none", text: "", scroll }
+}
+
+function cardLine(line: string, width: int, t: mercuryTokens.Tokens): string {
+  if (line == "") {
+    return ""
+  }
+  if (SECTION_TITLES.includes(line)) {
+    return color.bold(`${line} `, t.textSecondary) + color.paint("\u{2500}".repeat(max(0, min(width - line.length - 1, 200))), t.borderSubtle)
+  }
+  if (line == "nothing above runs until you approve") {
+    return wrap.clip(color.bold(line, t.warning), width, "\u{2026}")
+  }
+  const tone = line.startsWith("  + ") ? t.success : line.startsWith("  \u{2212} ") ? t.failure : t.textPrimary
+  return wrap.clip(color.paint(line, tone), width, "\u{2026}")
+}
+
+function footerWords(card: extensionBoardShapes.CardSpec, b: Built): string {
+  const isUpdate = card.cardKind == "update"
+  const fetched = b.version ?? "the fetched copy"
+  let parts = ["\u{21b5} approve"]
+  if (!isUpdate) {
+    parts.push("p approve for this project only")
+  }
+  parts.push(isUpdate ? `k keep ${card.previous?.version ?? "the current version"} (removes the fetched ${fetched})` : "k keep installed, off")
+  parts.push(card.cardKind == "project folder" ? "x forget" : "x uninstall")
+  parts.push(isUpdate ? "esc back (same as k)" : "esc back")
+  return parts.join(itemGap.GAP)
+}
+
+function ApprovalCardView(card: extensionBoardShapes.CardSpec, b: Built, scroll: int, cols: int, termRows: int, compact: bool): string[] {
+  const t = useMercuryTokens.tokens()
+  const inner = max(10, cols - 4)
+  const err = b.error
+  let body = [""]
+  if (err != null) {
+    body.push(color.paint(err, t.failure))
+  } else {
+    for (const line of b.lines) {
+      body.push(cardLine(line, inner, t))
+    }
+  }
+  const top = min(scroll, ExtensionView.reach(body.length, termRows))
+  const header = ExtensionView.headerRow(regex.replace(TITLE_KIND, b.title, ""), color.paint(card.cardKind, t.textMuted), inner, compact, t)
+  const footer = wrap.clip(color.paint(footerHint.packFooter(footerWords(card, b), inner), t.textMuted), inner, "\u{2026}")
+  return ExtensionView.framed(header, body.slice(top), footer, cols, termRows, t)
+}

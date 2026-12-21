@@ -1,0 +1,86 @@
+type LandingWords = { model: string | null, effort: string | null, permissionMode: string | null }
+
+type BootBirthFacts = {
+  title: string | null,
+  model: string | null,
+  effort: string | null,
+  permissionMode: string | null,
+  permissionModeTyped: bool,
+  runnerArgv: string[],
+  bypassConsent: bool,
+  landing: LandingWords | null,
+}
+
+let facts: BootBirthFacts = { title: null, model: null, effort: null, permissionMode: null, permissionModeTyped: false, runnerArgv: [], bypassConsent: false, landing: null }
+
+door function setBootBirthFacts(next: BootBirthFacts) {
+  facts = next
+}
+
+door function bootBirthFacts(): BootBirthFacts {
+  return facts
+}
+
+door function armLandingWords(words: LandingWords) {
+  facts = { ...facts, landing: words }
+}
+
+door function settleLandingWords() {
+  facts = { ...facts, landing: null }
+}
+
+function landingWordsOf(record: BootBirthFacts): LandingWords {
+  return record.landing ?? { model: null, effort: null, permissionMode: null }
+}
+
+door function takeBootTitle(): string | null {
+  const title = facts.title
+  facts = { ...facts, title: null }
+  return title
+}
+
+function birthModelOf(record: BootBirthFacts, doorModel: string | null, screenModel: string | null): string | null {
+  return record.model ?? doorModel ?? screenModel
+}
+
+function screenBirthModel(): string | null uses files, shell, clock, random, screen, secrets {
+  if (processState.getEngineModelOverride() != null) {
+    return engineModel.getEngineModel()
+  }
+  const decision = computedDefault.computedDefault()
+  if (decision.source != "keyless") {
+    return engineModel.getEngineModel()
+  }
+  if (engineModel.getUserSpecifiedModelSetting() == null) {
+    return null
+  }
+  const saved = engineModel.getEngineModel()
+  const family = routeLaw.declaredRouteOf(saved)
+  if (family == "local" || agyModel.isAgyModel(saved)) {
+    return saved
+  }
+  if (family == null || !decision.considered.some(credential => credential.family == family)) {
+    return null
+  }
+  if (family != "openai-compat") {
+    return saved
+  }
+  try {
+    return compatAccounts.isCompatModelCredentialed(saved) ? saved : null
+  } catch (e: compatEndpoints.CompatSettingsError) {
+    return null
+  }
+}
+
+function nextBirthModel(): string | null uses files, shell, clock, random, screen, secrets {
+  const shown = screenBirthModel()
+  return shown == null ? null : birthModelOf(bootBirthFacts(), null, shown)
+}
+
+function resumeModelOf(model: string | null, restart: bool): string | null {
+  return model ?? (restart ? null : bootBirthFacts().model)
+}
+
+function resumeEffortOf(effort: string | null, restart: bool): string | null {
+  return effort ?? (restart ? null : bootBirthFacts().effort)
+}

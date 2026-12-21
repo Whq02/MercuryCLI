@@ -1,0 +1,250 @@
+const SHAPES = `#define ROWS ctl[0]
+#define SPAN (ctl[1]*D)
+#define GROUPS (D/64)
+#define INFO (SPAN*5+ctl[1]*HIDDEN)
+`
+
+const METAL = `#include <metal_stdlib>
+#include <metal_simdgroup_matrix>
+using namespace metal;
+#define ARGS const device float *w [[buffer(0)]], device float *s [[buffer(1)]], constant uint *p [[buffer(2)]], constant uint *ctl [[buffer(3)]], uint tid [[thread_position_in_grid]], uint lane [[thread_index_in_simdgroup]]
+#define BEGIN
+#define V4(x) reinterpret_cast<const device float4 *>(x)
+#define V2(x) reinterpret_cast<device float2 *>(x)
+#define ZERO4 float4(0.f)
+#define ZERO2 float2(0.f)
+#define EPS as_type<float>(ctl[2])
+#define SUM simd_sum
+#define MAX simd_max
+#define STORE(v)
+#define AT(v,j) simd_shuffle(v,ushort(j))
+
+kernel void project(ARGS) {
+    uint tile = tid/32, n = p[5], k = p[4];
+    uint row = tile / (n/16) * 16, col = tile % (n/16) * 16;
+    if (row >= ROWS) return;
+    const device float *x = s + p[0]*SPAN + row*k;
+    const device float *b = w + p[2] + col*k;
+    simdgroup_float8x8 c00(0.f), c01(0.f), c10(0.f), c11(0.f);
+    for (uint j = 0; j < k; j += 8) {
+        simdgroup_float8x8 a0, a1, b0, b1;
+        simdgroup_load(a0, x+j, k);
+        simdgroup_load(a1, x+j+8*k, k);
+        simdgroup_load(b0, b+j, k, ulong2(0), true);
+        simdgroup_load(b1, b+j+8*k, k, ulong2(0), true);
+        simdgroup_multiply_accumulate(c00, a0, b0, c00);
+        simdgroup_multiply_accumulate(c01, a0, b1, c01);
+        simdgroup_multiply_accumulate(c10, a1, b0, c10);
+        simdgroup_multiply_accumulate(c11, a1, b1, c11);
+    }
+    device float *y = s + p[1]*SPAN + row*n + col;
+    simdgroup_store(c00,y,n);
+    simdgroup_store(c01,y+8,n);
+    simdgroup_store(c10,y+8*n,n);
+    simdgroup_store(c11,y+8*n+8,n);
+}`
+
+const OPENCL = `#define device __global
+#define ARGS const __global float *w, __global float *s, const __global uint *params, const __global uint *ctl, uint base
+#define BEGIN uint tid=get_global_id(0), lane=get_local_id(0); const __global uint *p=params+base; __local float part[32]
+#define V4(x) ((const __global float4 *)(x))
+#define V2(x) ((__global float2 *)(x))
+#define ZERO4 ((float4)(0.f))
+#define ZERO2 ((float2)(0.f))
+#define EPS as_float(ctl[2])
+#define SUM(v) reduce(part,lane,v,0)
+#define MAX(v) reduce(part,lane,v,1)
+#define STORE(v) barrier(CLK_LOCAL_MEM_FENCE); part[lane]=v; barrier(CLK_LOCAL_MEM_FENCE)
+#define AT(v,j) part[j]
+inline float reduce(__local float *a, uint lane, float v, uint peak) {
+    barrier(CLK_LOCAL_MEM_FENCE);
+    a[lane] = v;
+    for (uint n=16; n; n/=2) {
+        barrier(CLK_LOCAL_MEM_FENCE);
+        if (lane<n) a[lane] = peak ? max(a[lane],a[lane+n]) : a[lane]+a[lane+n];
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
+    return a[0];
+}
+
+kernel void project(ARGS) {
+    const __global uint *p = params + base;
+    uint tile = get_group_id(0), id = get_local_id(0), n = p[5], k = p[4];
+    uint row = tile / (n/16) * 16, col = tile % (n/16) * 16;
+    if (row >= ROWS) return;
+    uint r = id/16, c = id%16;
+    __local float x[16][16], b[16][17];
+    float acc = 0.f;
+    for (uint j = 0; j < k; j += 16) {
+        x[r][c] = s[p[0]*SPAN + (row+r)*k+j+c];
+        b[r][c] = w[p[2] + (col+r)*k+j+c];
+        barrier(CLK_LOCAL_MEM_FENCE);
+        for (uint z = 0; z < 16; ++z) acc = fma(x[r][z],b[c][z],acc);
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+    s[p[1]*SPAN + (row+r)*n + col+c] = acc;
+}`
+
+const BODY = `
+
+kernel void bias(ARGS) {
+    BEGIN;
+    uint i = tid*4, cols = p[2];
+    if (i >= ROWS*cols) return;
+    device float *out = s + p[0]*SPAN + i;
+    for (uint j=0; j<4; ++j) {
+        float a = out[j] + w[p[1]+(i%cols)+j];
+        if (p[3]) a = 0.5f*a*(1.f+tanh(clamp(0.7978845608028654f*(a+0.044715f*a*a*a),-9.f,9.f)));
+        out[j] = a;
+    }
+}
+
+kernel void context(ARGS) {
+    BEGIN;
+    uint row = tid/(32*GROUPS), h = (tid/32)%GROUPS;
+    if (row >= ROWS) return;
+    uint first = (uint)s[INFO+2*row], stop = (uint)s[INFO+2*row+1];
+    const device float4 *q = V4(s + SPAN + row*D + 64*h);
+    float total = 0.f, high = -1.e20f;
+    float2 value = ZERO2;
+    for (uint start = first; start < stop; start += 32) {
+        uint n = min(32u,stop-start);
+        const device float4 *k = V4(s + 2*SPAN + (start+min(lane,n-1))*D + 64*h);
+        float4 dotp = ZERO4;
+        for (uint j=0; j<16; ++j) dotp = fma(q[j],k[j],dotp);
+        float score = lane >= n ? -1.e20f : (dotp.x+dotp.y+dotp.z+dotp.w)*0.125f;
+        float peak = max(high, MAX(score));
+        float scale = exp(high-peak);
+        float weight = exp(score-peak);
+        total = fma(total,scale,SUM(weight));
+        high = peak;
+        value *= scale;
+        STORE(weight);
+        for (uint j=0; j<n; ++j) value += V2(s + 3*SPAN + (start+j)*D + 64*h)[lane]*AT(weight,j);
+    }
+    V2(s+4*SPAN)[tid] = value / total;
+}
+
+kernel void residual(ARGS) {
+    BEGIN;
+    uint row = tid/32;
+    if (row >= ROWS) return;
+    device float *x = s + row*D;
+    const device float *y = s + SPAN + row*D;
+    float a[D/32], sum = 0.f;
+    for (uint j=0; j<D/32; ++j) {
+        uint col = 32*j+lane;
+        a[j] = x[col]+(y[col]+w[p[0]+col]);
+        sum += a[j];
+    }
+    float avg = SUM(sum)/(float)D;
+    float vv = 0.f;
+    for (uint j=0; j<D/32; ++j) {
+        a[j] -= avg;
+        vv = fma(a[j],a[j],vv);
+    }
+    float inv = rsqrt(SUM(vv)/(float)D+EPS);
+    for (uint j=0; j<D/32; ++j) {
+        uint col = 32*j+lane;
+        x[col] = fma(a[j]*inv,w[p[1]+col],w[p[2]+col]);
+    }
+}`
+
+type Build = { plan: computePlan.Plan, rows: int, metal: bool }
+type Active = { owner: int, rows: int, core: computePlan.Pipeline }
+let active: Active | null = null
+let unavailable = 0
+
+function append(mut b: Build, ptr: int, elements: int): int {
+  const at = b.plan.bytes
+  b.plan.constants.push({ ptr, bytes: elements * 4 })
+  b.plan.bytes += elements * 4
+  return at / 4
+}
+
+function project(mut b: Build, matrix: ggufBert.Pair, input: int, output: int, cols: int, n: int, residual: ggufBert.Pair | null = null) {
+  const mat = append(b, matrix.weight, cols * n)
+  const bias = append(b, matrix.bias, n)
+  const width = b.metal ? 32 : 256
+  b.plan.calls.push({ name: "project", count: b.rows / 16 * (n / 16) * width, width, arguments: [input, output, mat, bias, cols, n] })
+  if (residual == null) {
+    b.plan.calls.push({ name: "bias", count: b.rows * n / 4, width: 32, arguments: [output, bias, n, output == 5 ? 1 : 0] })
+  } else {
+    const scale = append(b, residual.weight, n)
+    const shift = append(b, residual.bias, n)
+    b.plan.calls.push({ name: "residual", count: b.rows * 32, width: 32, arguments: [bias, scale, shift] })
+  }
+}
+
+door function prepare(model: ggufBert.Model, total: int): Active | null uses files, shell {
+  const m = model.meta
+  const d = m.dim
+  const h = m.hidden
+  let rows = 16
+  while (rows < total) { rows *= 2 }
+  let build: Build = { plan: { calls: [], constants: [], bytes: 0, capacity: 4 * rows * (5*d + h + 2) }, rows, metal: files.system() == "macos" }
+  for (const l of model.layers) {
+    project(build, l.query, 0, 1, d, d)
+    project(build, l.key, 0, 2, d, d)
+    project(build, l.value, 0, 3, d, d)
+    build.plan.calls.push({ name: "context", count: rows * m.heads * 32, width: 32, arguments: [] })
+    project(build, l.projection, 4, 1, d, d, l.attention)
+    project(build, l.up, 0, 5, d, h)
+    project(build, l.down, 5, 1, h, d, l.output)
+  }
+  const shape = "#define D " + String(d) + "\n#define HIDDEN " + String(h) + "\n" + SHAPES
+  const core = computePlan.compile(build.plan, shape + METAL + BODY, shape + OPENCL + BODY)
+  if (core == null) { return null }
+  return { owner: model.storage, rows, core }
+}
+
+door function release(model: ggufBert.Model) uses shell {
+  if (unavailable == model.storage) { unavailable = 0 }
+  const current = active
+  if (current != null && current.owner == model.storage) {
+    computePlan.release(current.core)
+    active = null
+  }
+}
+
+door function encode(model: ggufBert.Model, x: int, inputs: int[][], total: int): bool uses files, shell {
+  const m = model.meta
+  if (m.arch != "bert" || m.dim != m.heads * 64 || m.hidden % 16 != 0) { return false }
+  if (unavailable == model.storage) { return false }
+  let current = active
+  if (current == null || current.owner != model.storage || current.rows < total) {
+    if (current != null) { computePlan.release(current.core) }
+    active = null
+    current = prepare(model, total)
+    active = current
+    if (current == null) { unavailable = model.storage; return false }
+  }
+  const p = current.core
+  const bytes = 4 * total * m.dim
+  const info = 4 * current.rows * (5*m.dim + m.hidden)
+  computePlan.copy(p, p.state, x, bytes)
+  system.setWord(p.control, 4, total)
+  system.setWord(p.control + 4, 4, current.rows)
+  system.setReal(p.control + 8, 4, m.epsilon)
+  let start = 0
+  for (const ids of inputs) {
+    const stop = start + ids.length
+    for (let i = start; i < stop; i += 1) {
+      system.setReal(p.state + info + i * 8, 4, 1.0 * start)
+      system.setReal(p.state + info + i * 8 + 4, 4, 1.0 * stop)
+    }
+    start = stop
+  }
+  const pool = p.backend == "metal" ? graphMac.pool() : 0
+  const output: computePlan.Span = { offset: 0, length: bytes }
+  const ok = computePlan.execute(p, [output, { offset: info, length: 8 * total }], [output])
+  if (pool != 0) { graphMac.close(pool) }
+  if (ok) {
+    computePlan.copy(p, x, p.state, bytes)
+  } else {
+    computePlan.release(p)
+    active = null
+    unavailable = model.storage
+  }
+  return ok
+}

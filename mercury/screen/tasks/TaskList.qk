@@ -1,0 +1,182 @@
+const RECENT_COMPLETION_MS = 30000
+
+let previous: Map<string, string> | null = null
+let completedAt: Map<string, int> = new Map()
+
+door function recentCompletions(mission: tasks.Task[], now: int): string[] {
+  const prev = previous
+  let next: Map<string, string> = new Map()
+  for (const task of mission) {
+    if (prev != null) {
+      if (task.status == "completed") {
+        if (prev.get(task.id) != "completed") {
+          completedAt.set(task.id, now)
+        }
+      } else {
+        completedAt.delete(task.id)
+      }
+    }
+    next.set(task.id, task.status)
+  }
+  for (const id of completedAt.keys()) {
+    if (!next.has(id)) {
+      completedAt.delete(id)
+    }
+  }
+  previous = next
+  let recent: string[] = []
+  for (const [id, at] of completedAt) {
+    if (now - at >= RECENT_COMPLETION_MS) {
+      completedAt.delete(id)
+    } else {
+      recent.push(id)
+    }
+  }
+  return recent
+}
+
+function compareIds(a: string, b: string): int {
+  const an = int(a)
+  const bn = int(b)
+  if (an != null && bn != null) {
+    return an - bn
+  }
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function sortById(list: tasks.Task[]): tasks.Task[] {
+  return list.sorted((a, b) => compareIds(a.id, b.id))
+}
+
+function TaskList(mission: tasks.Task[], seats: helmLanesModelTypes.CrewSeat[], columns: int, rows: int, isStandalone: bool, now: int): string[] {
+  const recent = recentCompletions(mission, now)
+  if (mission.length == 0) {
+    return []
+  }
+  let byId: Map<string, tasks.Task> = new Map()
+  for (const task of mission) {
+    byId.set(task.id, task)
+  }
+  function openBlockersOf(task: tasks.Task): string[] {
+    let open: string[] = []
+    for (const id of task.blockedBy) {
+      const blocker = byId.get(id)
+      if (blocker != null && blocker.status != "completed") {
+        open.push(id)
+      }
+    }
+    return open
+  }
+  const maxRows = rows <= 10 ? 0 : min(10, max(3, rows - 14))
+  let visibleTasks: tasks.Task[] = []
+  let hiddenTasks: tasks.Task[] = []
+  if (maxRows > 0 && mission.length > maxRows) {
+    let recentCompleted: tasks.Task[] = []
+    let inProgress: tasks.Task[] = []
+    let unblockedPending: tasks.Task[] = []
+    let blockedPending: tasks.Task[] = []
+    let olderCompleted: tasks.Task[] = []
+    for (const task of mission) {
+      if (task.status == "completed") {
+        if (recent.includes(task.id)) {
+          recentCompleted.push(task)
+        } else {
+          olderCompleted.push(task)
+        }
+      } else if (task.status == "in_progress") {
+        inProgress.push(task)
+      } else if (openBlockersOf(task).length == 0) {
+        unblockedPending.push(task)
+      } else {
+        blockedPending.push(task)
+      }
+    }
+    const prioritized = sortById(recentCompleted).concat(sortById(inProgress), sortById(unblockedPending), sortById(blockedPending), sortById(olderCompleted))
+    visibleTasks = sortById(prioritized.slice(0, maxRows))
+    hiddenTasks = prioritized.slice(maxRows)
+  } else if (maxRows > 0) {
+    visibleTasks = sortById(mission)
+  }
+  let doneCount = 0
+  let inProgressCount = 0
+  let openCount = 0
+  for (const task of mission) {
+    if (task.status == "completed") {
+      doneCount += 1
+    } else if (task.status == "in_progress") {
+      inProgressCount += 1
+    } else {
+      openCount += 1
+    }
+  }
+  let hiddenSummary = ""
+  if (maxRows > 0 && hiddenTasks.length > 0) {
+    let hiddenInProgress = 0
+    let hiddenPending = 0
+    let hiddenCompleted = 0
+    for (const task of hiddenTasks) {
+      if (task.status == "in_progress") {
+        hiddenInProgress += 1
+      } else if (task.status == "pending") {
+        hiddenPending += 1
+      } else {
+        hiddenCompleted += 1
+      }
+    }
+    let parts: string[] = []
+    if (hiddenInProgress > 0) {
+      parts.push(`${hiddenInProgress} in progress`)
+    }
+    if (hiddenPending > 0) {
+      parts.push(`${hiddenPending} pending`)
+    }
+    if (hiddenCompleted > 0) {
+      parts.push(`${hiddenCompleted} completed`)
+    }
+    hiddenSummary = `\u{2026} +${hiddenTasks.length} (${parts.join(", ")})`
+  }
+  if (!isStandalone && visibleTasks.length == 0 && hiddenSummary == "") {
+    return []
+  }
+  let running: string[] = []
+  let activity: Map<string, string> = new Map()
+  for (const facts of crewFacts.crewmatesOf(seats)) {
+    if (facts.running) {
+      running.push(facts.name, facts.id)
+      const doing = facts.activity
+      if (doing != null && doing != "") {
+        activity.set(facts.name, doing)
+        activity.set(facts.id, doing)
+      }
+    }
+  }
+  const theme = useMercuryTokens.theme()
+  const rowIndent = isStandalone ? 2 : 0
+  let out: string[] = []
+  if (isStandalone) {
+    out.push(ThemedText.dimColor([`${mission.length} tasks`, `${doneCount} done`, ...(inProgressCount > 0 ? [`${inProgressCount} in progress`] : []), `${openCount} open`].join(itemGap.GAP)))
+  }
+  for (const task of visibleTasks) {
+    const openBlockers: string[] = task.status == "completed" ? [] : openBlockersOf(task)
+    const isBlocked = task.status == "pending" && openBlockers.length > 0
+    const owner = task.owner ?? ""
+    const ownerIsRunning = owner != "" && running.includes(owner)
+    const ownerSuffix = columns >= 60 && task.status != "completed" && ownerIsRunning ? ` (${owner})` : ""
+    const liveActivity = task.status == "in_progress" && openBlockers.length == 0 && ownerIsRunning ? activity.get(owner) : null
+    const blockerSuffix = openBlockers.length > 0 ? ` ${glyphs.GLYPH.cursor} blocked by ${openBlockers.map(id => `#${id}`).join(", ")}` : ""
+    const glyph = task.status == "completed" ? glyphs.GLYPH.check : task.status == "in_progress" ? glyphs.GLYPH.inProgress : glyphs.GLYPH.pending
+    const prefixWidth = rowIndent + wrap.width(glyph) + 1
+    const suffixWidth = wrap.width(ownerSuffix) + wrap.width(blockerSuffix)
+    const subject = glyphs.truncateToWidth(task.subject, max(10, columns - prefixWidth - suffixWidth))
+    const lead = task.status == "completed" ? color.paint(`${glyph} `, theme.success) : task.status == "in_progress" ? color.paint(`${glyph} `, theme.brand) : isBlocked ? ThemedText.dimColor(`${glyph} `) : `${glyph} `
+    const look = task.status == "completed" ? { ...ThemedText.dim(), strike: true } : isBlocked ? ThemedText.dim() : { ...style.plain(), bold: task.status == "in_progress" }
+    out.push(lead + style.paint(subject, look) + (ownerSuffix == "" ? "" : ThemedText.dimColor(ownerSuffix)) + (blockerSuffix == "" ? "" : ThemedText.dimColor(blockerSuffix)))
+    if (liveActivity != null) {
+      out.push(`  ${ThemedText.dimColor(glyphs.truncateToWidth(liveActivity, max(10, columns - rowIndent - 2)))}`)
+    }
+  }
+  if (hiddenSummary != "") {
+    out.push(ThemedText.dimColor(hiddenSummary))
+  }
+  return isStandalone ? [""].concat(out.map(row => `  ${row}`)) : out
+}

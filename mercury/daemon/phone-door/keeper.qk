@@ -1,0 +1,129 @@
+type PortKeeper = { by: "nobody" | "another program" | "a program not named" | "this version" | "the version before" | "a daemon of the family", profile: int }
+
+type Look = { port: int, pid: int, keeper: PortKeeper, home: string, askedAt: int }
+
+type Answered = { keeper: PortKeeper, open: bool }
+
+const KEEPER_ANSWERS_WITHIN_MS = 3000
+const UNANSWERED_KEPT_MS = 10000
+const FAMILY_TOLD_WITHIN_MS = 3000
+
+let lastLook: Look | null = null
+
+door function looked(): Look | null {
+  return lastLook
+}
+
+door function lookKept(next: Look | null) {
+  lastLook = next
+}
+
+function daemonPidIn(home: string): int uses files {
+  return wirecore.number(profiles.storedJson(record.joined(record.joined(home, "daemon"), "daemon.json")), "pid")
+}
+
+function told(member: profiles.Member) uses files, shell, network, clock {
+  controlSocket.forMember(member, doorAsk("state"), FAMILY_TOLD_WITHIN_MS)
+}
+
+door function tellTheFamily() uses files, shell, network, clock {
+  for (const member of profiles.familyHomes()) {
+    if (!member.own && !member.offTheList) {
+      jobs.kept(spawn told(member))
+    }
+  }
+}
+
+function keeperMember(): profiles.Member | null uses files, shell {
+  const read = record.readDoorRecord(record.familyDoorFolder()) catch {
+    return null
+  }
+  const host = read?.host ?? null
+  if (host == null || !shell.alive(host.pid)) return null
+  return profiles.familyHomes().find(row => !row.offTheList && !row.own && row.home == host.home) ?? null
+}
+
+function ask(what: Map<string, json.Value>, timeoutMs: int): protocol.DaemonReply uses files, shell, network, clock {
+  const kept = keeperMember()
+  const answer = kept == null ? controlSocket.daemonControlRpc(what, { timeoutMs }) : controlSocket.forMember(kept, what, timeoutMs)
+  if (!answer.ok && answer.code == "EELSEWHERE") {
+    const next = keeperMember()
+    return next == null ? controlSocket.daemonControlRpc(what, { timeoutMs }) : controlSocket.forMember(next, what, timeoutMs)
+  }
+  if (!answer.ok && kept != null && answer.code == "ENOCONN") return controlSocket.daemonControlRpc(what, { timeoutMs })
+  return answer
+}
+
+function doorAsk(what: string): Map<string, json.Value> {
+  let m: Map<string, json.Value> = new Map()
+  m.set("op", jsonvalue.text(sessionVerbs.daemonOp("phoneDoor")))
+  m.set("do", jsonvalue.text(what))
+  return m
+}
+
+function answerOf(member: profiles.Member): Answered uses files, shell, network, clock {
+  const reply = controlSocket.forMember(member, doorAsk("state"), KEEPER_ANSWERS_WITHIN_MS)
+  if (!reply.ok) {
+    return { keeper: { by: reply.code == "EUNKNOWN" ? "the version before" : "a daemon of the family", profile: member.id }, open: false }
+  }
+  const door = reply.fields.get("door") ?? null
+  const family = wirecore.at(door, "family")
+  const open = wirecore.text(door, "state") == "open"
+  return { keeper: { by: family != null && family.kind == "bool" && family.bool ? "this version" : "the version before", profile: member.id }, open }
+}
+
+function whoKeepsThePort(port: int): PortKeeper uses files, shell, network, clock {
+  if (!doorPlace.listensAt(port)) {
+    lookKept(null)
+    return { by: "nobody", profile: 0 }
+  }
+  const last = looked()
+  const before = last != null && last.port == port && shell.alive(last.pid) ? last : null
+  if (before != null) {
+    if (before.home == "" && !profiles.familyHomes().some(member => daemonPidIn(member.home) == before.pid)) return before.keeper
+    if (before.keeper.by == "a daemon of the family" && clock.now() - before.askedAt < UNANSWERED_KEPT_MS) return before.keeper
+    const member = before.home == "" ? null : profiles.familyHomes().find(row => row.home == before.home) ?? null
+    if (member != null) {
+      const again = answerOf(member)
+      if (again.open || again.keeper.by == "a daemon of the family") {
+        lookKept({ port, pid: before.pid, keeper: again.keeper, home: before.home, askedAt: clock.now() })
+        return again.keeper
+      }
+    }
+  }
+  lookKept(null)
+  const pid = otherEnd.listenerOf(port)
+  if (pid == null) {
+    return { by: "a program not named", profile: 0 }
+  }
+  if (pid == 0) {
+    return { by: "nobody", profile: 0 }
+  }
+  if (pid == shell.self()) return { by: "this version", profile: profiles.currentProfileId() }
+  for (const member of profiles.familyHomes()) {
+    if (member.offTheList) continue
+    if (daemonPidIn(member.home) == pid) {
+      const answered = answerOf(member)
+      lookKept({ port, pid, keeper: answered.keeper, home: member.home, askedAt: clock.now() })
+      return answered.keeper
+    }
+  }
+  lookKept({ port, pid, keeper: { by: "another program", profile: 0 }, home: "", askedAt: clock.now() })
+  return { by: "another program", profile: 0 }
+}
+
+function stillOpenWords(keeper: PortKeeper, port: int): string | null {
+  switch (keeper.by) {
+    case "nobody":
+      return null
+    case "another program":
+      return `The phone\u{2019}s door is turned off, and a program that is not Mercury\u{2019}s listens on port ${port}.`
+    case "a program not named":
+      return `The phone\u{2019}s door is turned off, but a program Mercury could not name still listens on port ${port}: if it is Mercury\u{2019}s daemon of another profile, type /daemon restart in a window of that profile, and the door closes.`
+    case "a daemon of the family":
+    case "the version before":
+    case "this version":
+      return `The phone\u{2019}s door is turned off, but profile ${keeper.profile}\u{2019}s Mercury daemon${keeper.by == "the version before" ? " of the version before" : ""} still keeps it open and did not close it: type /daemon restart in a window of profile ${keeper.profile}, and the door closes.`
+  }
+  return null
+}

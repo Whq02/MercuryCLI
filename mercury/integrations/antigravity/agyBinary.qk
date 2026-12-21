@@ -1,0 +1,48 @@
+type AgyFound = { path: string, version: string }
+
+const VERSION_TIMEOUT_MS = 15000
+const VERSION_PATTERN = regex.compile("\\b(\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?)\\b", "")
+
+function agyLookupCandidates(system: string, path: string, home: string, localAppData: string): string[] uses files {
+  let out: string[] = []
+  const onPath = path == "" ? null : programs.resolveProgramInPath(vendors.agyProgramName(system), path, system)
+  if (onPath != null) {
+    out.push(onPath)
+  }
+  const atHome = vendors.agyDefaultPlace(home, localAppData, system)
+  if (!out.includes(atHome)) {
+    out.push(atHome)
+  }
+  return out
+}
+
+function agyCandidates(): string[] uses files, shell {
+  const roots = agyLaunchRoots.agyLaunchRoots()
+  return agyLookupCandidates(files.system(), roots.path, roots.home, roots.localAppData ?? "")
+}
+
+function readAgyVersion(path: string): string | null uses files, shell {
+  const run = shell.run([path, "--version"], { timeout: VERSION_TIMEOUT_MS, env: subprocessEnv.subprocessEnv(false) }) catch {
+    return null
+  }
+  if (run.code != 0) {
+    return null
+  }
+  const words = `${run.stdout}\n${run.stderr}`
+  const found = regex.find(VERSION_PATTERN, words, 0)
+  return found == null ? null : regex.group(found, words, 1)
+}
+
+function findAgy(): AgyFound | null uses files, shell {
+  for (const path of agyCandidates()) {
+    const version = readAgyVersion(path)
+    if (version != null) {
+      return { path, version }
+    }
+  }
+  return null
+}
+
+function agyInstallCommand(): string uses files {
+  return vendors.agyInstallCommand()
+}

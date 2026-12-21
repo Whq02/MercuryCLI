@@ -1,0 +1,121 @@
+type BackgroundNode = { id: string, run: () => void uses files, shell, screen, network, clock, random, secrets, memory }
+
+type NextNode =
+  | { kind: "node", node: BackgroundNode }
+  | { kind: "wait" }
+  | { kind: "done" }
+
+const BACKGROUND_SETTLE_MS = 250
+
+const BACKGROUND_DEADLINE_MS = 3000
+
+const BACKGROUND_LANE_WIDTH = 3
+
+let inputLive = false
+let backgroundNodes: BackgroundNode[] = []
+let backgroundStarted = false
+let backgroundArmed = false
+let inFlight = 0
+
+door function signalInputLive() {
+  inputLive = true
+}
+
+door function isInputLive(): bool {
+  return inputLive
+}
+
+door function queueNode(node: BackgroundNode): bool {
+  if (backgroundStarted) {
+    return false
+  }
+  backgroundNodes.push(node)
+  return true
+}
+
+door function claimArm(): bool {
+  if (backgroundArmed) {
+    return false
+  }
+  backgroundArmed = true
+  return true
+}
+
+door function startBackground() {
+  backgroundStarted = true
+}
+
+door function takeNode(): NextNode {
+  if (backgroundNodes.length == 0) {
+    return { kind: "done" }
+  }
+  if (inFlight >= BACKGROUND_LANE_WIDTH) {
+    return { kind: "wait" }
+  }
+  const node = backgroundNodes[0]
+  backgroundNodes = backgroundNodes.slice(1)
+  inFlight += 1
+  return { kind: "node", node }
+}
+
+door function laneDone() {
+  inFlight -= 1
+}
+
+door function keepNode(node: BackgroundNode): int uses files, shell, screen, network, clock, random, secrets, memory {
+  return jobs.kept(spawn runNode(node))
+}
+
+door function keepLaneNode(node: BackgroundNode): int uses files, shell, screen, network, clock, random, secrets, memory {
+  return jobs.kept(spawn runLaneNode(node))
+}
+
+door function keepRunner(): int uses files, shell, screen, network, clock, random, secrets, memory {
+  return jobs.kept(spawn runBackground())
+}
+
+function registerBackgroundNode(id: string, run: () => void uses files, shell, screen, network, clock, random, secrets, memory) uses files, shell, screen, network, clock, random, secrets, memory {
+  const node: BackgroundNode = { id, run }
+  if (!queueNode(node)) {
+    keepNode(node)
+  }
+}
+
+function runNode(node: BackgroundNode): int uses files, shell, screen, network, clock, random, secrets, memory {
+  node.run()
+  return 0
+}
+
+function runLaneNode(node: BackgroundNode): int uses files, shell, screen, network, clock, random, secrets, memory {
+  runNode(node)
+  laneDone()
+  return 0
+}
+
+function armBackgroundDiscovery() uses files, shell, screen, network, clock, random, secrets, memory {
+  if (claimArm()) {
+    keepRunner()
+  }
+}
+
+function runBackground(): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const deadline = clock.now() + BACKGROUND_DEADLINE_MS
+  while (!isInputLive() && clock.now() < deadline) {
+    clock.sleep(10)
+  }
+  clock.sleep(BACKGROUND_SETTLE_MS)
+  startBackground()
+  while (true) {
+    const next = takeNode()
+    if (next.kind == "done") {
+      break
+    }
+    if (next.kind == "wait") {
+      clock.sleep(10)
+      continue
+    }
+    keepLaneNode(next.node)
+    clock.sleep(0)
+  }
+  return 0
+}

@@ -1,0 +1,7 @@
+function keepWordsAsWritten(mut command: reading.ReadCommand, words: string[]) {
+  command.written = words
+}
+
+function wordsAsWritten(command: reading.ReadCommand): string[] | null {
+  return command.written
+}

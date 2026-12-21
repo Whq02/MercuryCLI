@@ -1,0 +1,166 @@
+src/sessions/mneme/entryPage.ts -> mercury/sessions/mneme/entryPage.qk
+src/sessions/mneme/handoffNovelty.ts -> mercury/sessions/mneme/handoffNovelty.qk
+src/sessions/mneme/ledger.ts -> mercury/sessions/mneme/ledger.qk
+src/sessions/mneme/mnemeText.ts -> mercury/sessions/mneme/mnemeText.qk
+src/sessions/pasteStore.ts -> mercury/sessions/pasteStore.qk
+src/sessions/promptHistory.ts -> mercury/sessions/promptHistory.qk
+src/sessions/transcripts/sessionStoragePortable.ts -> mercury/sessions/transcripts/sessionStoragePortable.qk
+src/sessions/transcripts/sessionIndex.ts -> mercury/sessions/transcripts/sessionIndex.qk
+src/sessions/transcripts/isolationNote.ts -> mercury/sessions/transcripts/isolationNote.qk
+src/sessions/fabric/record.ts -> mercury/sessions/fabric/entryCodec.qk (folded)
+src/sessions/fabric/ids.ts -> mercury/sessions/fabric/entryCodec.qk (folded)
+src/sessions/fabric/entryCodec.ts -> mercury/sessions/fabric/entryCodec.qk
+src/sessions/fabric/ordinal.ts -> mercury/sessions/fabric/ordinal.qk
+src/sessions/fabric/validate.ts -> mercury/sessions/fabric/fabricValidate.qk
+src/sessions/fabric/transcriptDecode.ts -> mercury/sessions/fabric/transcriptDecode.qk
+src/sessions/transcripts/fold.ts -> mercury/sessions/transcripts/transcriptsFold.qk, mercury/sessions/transcripts/liveHistory.qk (shared turn, session facts and window projection; f38d81858, 145611812, 67097a221) · Decode the text sent to the journal.
+src/sessions/transcripts/chain.ts -> mercury/sessions/transcripts/rowGraph.qk (folded)
+src/sessions/transcripts/rowGraph.ts -> mercury/sessions/transcripts/rowGraph.qk (the conversation's rows; the screen's side notes and stranded rows wait for a screen that draws a resumed today's record)
+src/sessions/transcripts/conversationEnd.ts -> mercury/sessions/transcripts/conversationEnd.qk (rows; screenRows waits as rowGraph's notes do)
+src/sessions/transcripts/loading.ts -> mercury/sessions/transcripts/transcriptsFold.qk (folded)
+src/sessions/mneme/mnemeTopicDocs.ts -> mercury/sessions/mneme/mnemeTopicDocs.qk
+src/sessions/mneme/mnemeLibrary.ts -> mercury/sessions/mneme/mnemeLibrary.qk
+src/sessions/mneme/memoryApplicability.ts -> mercury/sessions/mneme/memoryApplicability.qk
+src/sessions/mneme/mnemeUsage.ts -> mercury/sessions/mneme/mnemeUsage.qk
+src/sessions/mneme/memoryEvidence.ts -> mercury/sessions/mneme/memoryEvidence.qk
+src/sessions/mneme/mnemeArchive.ts -> mercury/sessions/mneme/mnemeArchive.qk
+src/sessions/mneme/mnemeFrontPage.ts -> mercury/sessions/mneme/mnemeFrontPage.qk
+src/sessions/transcripts/concurrentSessions.ts -> mercury/sessions/transcripts/concurrentSessions.qk (unchanged string fields keep the on-disk record; a Windows session without its process job is refused by jobRefusal, which the chat and the runner ask before they register)
+src/sessions/mneme/mnemeBuffer.ts -> mercury/sessions/mneme/mnemeBuffer.qk
+src/sessions/mneme/mnemeSecretGuard.ts -> mercury/sessions/mneme/mnemeSecretGuard.qk
+src/sessions/mneme/memoryPinIntent.ts -> mercury/sessions/mneme/memoryPinIntent.qk
+src/sessions/mneme/mnemeRetrieval.ts -> mercury/sessions/mneme/mnemeRetrieval.qk (the grep over pages and pending rows; the catalogue and recent rows come with consolidation)
+src/sessions/mneme/mnemeLookup.ts -> mercury/sessions/mneme/mnemeLookup.qk (the semantic hits, their tie groups and the automatic memory's semantic admission are today's and read nothing until mnemeIndex has an engine; the last 16 queries' scores are kept for the index file's stamp, where today's keeps them per index read)
+src/sessions/mneme/mnemeFootnotes.ts -> mercury/sessions/mneme/mnemeFootnotes.qk
+src/sessions/mneme/ledgerPointers.ts -> mercury/sessions/mneme/ledgerPointers.qk
+src/sessions/mneme/memoryVerbs.ts -> mercury/sessions/mneme/memoryVerbs.qk (retain, recall, read; correct and the judge come with Correct)
+src/sessions/mneme/mnemePointers.ts -> mercury/sessions/mneme/mnemePointers.qk (offered/opened signals come with mnemeSignal)
+src/sessions/mneme/mnemeContradiction.ts -> mercury/sessions/mneme/mnemeContradiction.qk (the word guard; the jev judge waits for models/jev)
+src/sessions/mneme/mnemePolarity.ts -> mercury/sessions/mneme/mnemePolarity.qk
+src/tools/memory/MemoryTools.ts -> mercury/tools/memory/MemoryTools.qk (Retain and Recall; Correct, Reflect and the rule card next)
+src/tools/memory/calls.ts -> mercury/tools/memory/MemoryTools.qk (folded)
+src/tools/kit/names/memory.ts -> mercury/tools/kit/names/namesMemory.qk
+src/sessions/mneme/entryKnapsack.ts -> mercury/sessions/mneme/entryKnapsack.qk · Rank facts and earlier notes for the first prompt. Read the Git state only if there is a candidate. Count pins and pending facts even when no text fits.
+src/sessions/mneme/entryState.ts -> mercury/sessions/mneme/entryState.qk
+src/sessions/memory-shapes/memoryFileDetection.ts -> mercury/sessions/memory-shapes/memoryFileDetection.qk (ours' and today's homes both count as memory)
+src/sessions/transcripts/builtInCommands.ts -> mercury/sessions/transcripts/builtInCommands.qk
+src/sessions/mneme/mnemeUnread.ts -> mercury/sessions/mneme/mnemeUnread.qk
+src/sessions/mneme/journal.ts -> mercury/sessions/mneme/journal.qk
+src/sessions/mneme/journalSetting.ts -> mercury/sessions/mneme/journal.qk (folded)
+src/sessions/mneme/memorySwitch.ts -> mercury/sessions/mneme/memorySwitch.qk
+src/sessions/mneme/mnemeMaintenance.ts -> mercury/sessions/mneme/mnemeMaintenance.qk (runs synchronously where today's runs it on a timer: at the session's start and at each main turn's end)
+src/sessions/mneme/mnemeHandover.ts -> mercury/sessions/mneme/mnemeHandover.qk (reading; the intake comes with consolidation)
+src/sessions/mneme/memoryRefs.ts -> mercury/sessions/mneme/memoryRefs.qk
+src/sessions/instruction-contracts/contracts.ts -> mercury/sessions/instruction-contracts/instructionContracts.qk
+src/sessions/instruction-contracts/instructionFileType.ts -> mercury/sessions/instruction-contracts/instructionFileType.qk
+src/sessions/instructions/adapters/shared.ts -> mercury/sessions/instructions/adapters/sharedFormat.qk
+src/sessions/instructions/adapters/index.ts -> mercury/sessions/instructions/adapters/adaptersIndex.qk
+src/sessions/instructions/adapters/agentsMd.ts -> mercury/sessions/instructions/compositionOrder.qk (folded)
+src/sessions/instructions/adapters/agentFolders.ts -> mercury/sessions/instructions/compositionOrder.qk (folded)
+src/sessions/instructions/adapters/claudeCode.ts -> mercury/sessions/instructions/compositionOrder.qk (folded)
+src/sessions/instructions/adapters/cline.ts -> mercury/sessions/instructions/compositionOrder.qk (folded)
+src/sessions/instructions/adapters/copilot.ts -> mercury/sessions/instructions/compositionOrder.qk (folded)
+src/sessions/instructions/adapters/cursor.ts -> mercury/sessions/instructions/compositionOrder.qk (folded)
+src/sessions/instructions/adapters/gemini.ts -> mercury/sessions/instructions/compositionOrder.qk (folded)
+src/sessions/instructions/adapters/windsurf.ts -> mercury/sessions/instructions/compositionOrder.qk (folded)
+src/sessions/instructions/compositionOrder.ts -> mercury/sessions/instructions/compositionOrder.qk
+src/sessions/instructions/nativeSource.ts -> mercury/sessions/instructions/nativeSource.qk
+src/sessions/instructions/profile.ts -> mercury/sessions/instructions/profile.qk
+src/sessions/instructions/checkoutInstructions.ts -> mercury/sessions/instructions/checkoutInstructions.qk
+src/sessions/instructions/sourceText.ts -> mercury/sessions/instructions/sourceText.qk
+src/sessions/instructions/discovery.ts -> mercury/sessions/instructions/discovery.qk
+src/sessions/instructions/attachedText.ts -> mercury/sessions/instructions/attachedText.qk
+src/sessions/resume/sessionIdentifier.ts -> mercury/sessions/resume/sessionIdentifier.qk
+src/sessions/transcripts/sessionListings.ts -> mercury/sessions/transcripts/sessionListings.qk (sessionToContinue, a project's sessions by last use, a session's record by id, the chooser's listings in this repo and across projects, their enrichment, read failures, title search and saveCustomTitle; fillSessionListing, lastSession, PR links, crewmate transcripts and the other metadata saves wait)
+src/sessions/transcripts/resumeMiss.ts -> mercury/sessions/transcripts/resumeMiss.qk
+src/sessions/mneme/lastSession.ts -> mercury/sessions/mneme/lastSession.qk
+src/sessions/mneme/lineageSession.ts -> mercury/sessions/mneme/lineage.qk (noteRetained, noteCorrected, noteFileTouched, noteSessionEngine beside the session's open and close; reconciling interrupted entries waits on the daemon's worker files)
+src/sessions/instructions/instructionFiles.ts -> mercury/sessions/instructions/instructionFiles.qk
+src/sessions/instructions/listing.ts -> mercury/sessions/instructions/listing.qk
+src/sessions/mneme/mnemeSignal.ts -> mercury/sessions/mneme/mnemeSignal.qk (offered, opened and cited per turn in ours' signals.json; each query's scoring features come with the signal ranking)
+src/sessions/mneme/memoryCitations.ts -> mercury/sessions/mneme/memoryCitations.qk
+src/sessions/instructions/projectInstructionWriter.ts -> mercury/sessions/instructions/projectInstructionWriter.qk
+src/sessions/notices/unreadLedger.ts -> mercury/sessions/notices/unreadLedger.qk
+src/sessions/mneme/mnemeSimilarity.ts -> mercury/sessions/mneme/mnemeSimilarity.qk
+src/sessions/transcripts/transcriptEntries.ts -> mercury/sessions/transcripts/transcriptEntries.qk (SessionListing, compareSessionListings, sortSessionListings; transcriptMessages.qk keeps the structured tool input and its original spelling when they differ)
+src/sessions/mneme/mnemeConsolidate.ts -> mercury/sessions/mneme/mnemeConsolidate.qk
+src/sessions/project-intel-pins/contracts.ts -> mercury/sessions/project-intel-pins/projectIntelContracts.qk
+src/sessions/project-intel-pins/pins.ts -> mercury/sessions/project-intel-pins/pins.qk
+src/sessions/project-intel/snapshot.ts -> mercury/sessions/project-intel/projectSnapshot.qk
+src/sessions/mneme/mnemeCorrect.ts -> mercury/sessions/mneme/mnemeCorrect.qk
+src/tools/memory/ruleCard.ts -> mercury/tools/memory/ruleCard.qk
+src/sessions/project-intel/capsule.ts -> mercury/sessions/project-intel/capsule.qk (a symbol named in the task finds its file by its declaration line, not by the TypeScript parser)
+src/sessions/project-intel/impact.ts -> mercury/sessions/project-intel/impact.qk (pending diagnostics read as today's does without a registry)
+src/sessions/project-intel/split.ts -> mercury/sessions/project-intel/split.qk
+src/sessions/project-intel/steering.ts -> mercury/sessions/project-intel/steering.qk
+src/tools/engines/eval-kernels/oneShotCompletion.ts -> mercury/tools/engines/eval-kernels/oneShotCompletion.qk
+src/sessions/resume/sessionRestore.ts -> mercury/sessions/resume/sessionRestore.qk (file history, cost and the mission card on a chat's resume; restoreAgentFromSession and restoreConversationModel come with the daemon's runner, which calls them; the last reply's time for the cache notice waits on processState keeping it)
+src/sessions/transcripts/fileHistory.ts -> mercury/tools/engines/change-transaction/fileHistory.qk (the snapshot shapes live with the change transaction's own types)
+src/sessions/transcripts/listedSessions.ts -> mercury/sessions/transcripts/listedSessions.qk
+src/sessions/transcripts/clearedSessions.ts -> mercury/sessions/transcripts/clearedSessions.qk (a held map is not ridden out on Windows: ours publishes once)
+src/sessions/transcripts/mirrorRecord.ts -> mercury/sessions/transcripts/mirrorRecord.qk
+src/sessions/saved-prompts/savedPromptsStore.ts -> mercury/sessions/saved-prompts/savedPromptsStore.qk (read on demand: no subscription, and the file carries no store revision; an unreadable or invalid file is the problem today's getSavedPromptsProblem reports, and a write quarantines it beside the file first)
+src/sessions/session-memory/extractionState.ts -> mercury/sessions/session-memory/extractionState.qk
+src/sessions/session-memory/template.ts -> mercury/sessions/session-memory/template.qk
+src/sessions/transcripts/sessionMeta.ts -> mercury/sessions/transcripts/transcriptsWriter.qk (restamp: the title, name and last request at a chat's close; tag, mode, model, worktree and PR rows come when ours keeps them)
+src/sessions/transcript-projector/registerTranscriptProjector.ts -> none (a seam for JavaScript's import cycles: ours calls screenshot retention and attachment text directly)
+src/sessions/transcripts/transcriptProjector.ts -> none (the same seam)
+src/sessions/artifacts/store.ts -> mercury/sessions/artifacts/artifactStore.qk (kept under the quicksilver home)
+src/sessions/mneme/sessionClose.ts -> mercury/sessions/mneme/sessionClose.qk (the journal's closer and ask are called by name, the only ones today's registers; lineage.close runs the closers, the handoff ask reads the asks and lets their tools run)
+src/sessions/transcripts/ids.ts -> mercury/sessions/transcripts/ids.qk (session and agent ids are plain strings here)
+src/sessions/transcripts/sessionHomePin.ts -> mercury/sessions/transcripts/sessionHomePin.qk
+src/sessions/transcripts/missingHistory.ts -> mercury/sessions/transcripts/missingHistory.qk (takes the record's path)
+src/sessions/transcripts/sessionWriter.ts -> mercury/sessions/transcripts/sessionWriter.qk (the writer lock is the system's file lock, given back when the process ends however it ends)
+src/sessions/transcripts/writer/storeHealth.ts -> mercury/sessions/transcripts/writer/storeHealth.qk (a reader asks transcriptStoreHealth when it draws)
+src/sessions/transcripts/materialize.ts -> mercury/sessions/transcripts/materialize.qk
+src/sessions/transcripts/historyParts.ts -> mercury/sessions/transcripts/historyParts.qk
+src/sessions/transcripts/transcriptBytes.ts -> mercury/sessions/transcripts/transcriptBytes.qk (transcriptFile, rangeFromFd and the reader's io are files.stat and files.part here)
+src/sessions/transcripts/sessionStorage.ts -> not needed: it only names again what lives in its own files here
+src/sessions/transcripts/settledSidechainMessages.ts -> not needed: a crewmate's turn is written whole when it ends, so no half-finished reply reaches its record
+src/sessions/transcripts/writer/sealPart.ts -> mercury/sessions/transcripts/writer/sealPart.qk (the record is copied into history/ where today's links it first; ours' last turn-start and turn-end ride with the carried rows, since ours numbers its turns from the record)
+src/sessions/transcripts/writer.ts -> mercury/sessions/transcripts/transcriptsWriter.qk (folded: a turn's rows are written whole when it ends, synced, while the running turn lives in its job record; a store that cannot be written says today's sentence; the lead's permission asks are written raised and left, and a resume writes the ones left standing as withdrawn; a crewmate's asks are not written into its own record yet)
+src/sessions/transcripts/writer/queue.ts -> mercury/sessions/transcripts/transcriptsWriter.qk (folded: every note is appended and synced at once, so there is no queue to drain; a fold's boundary seals the history first, as today's drain does) · Use the same file stamp for the ordinal and the live history after each append.
+src/sessions/transcripts/writer/settle.ts -> not needed: a reply is written once, whole, when its turn ends, so nothing is settled after it was written
+src/sessions/transcripts/writer/chainLinks.ts -> mercury/sessions/transcripts/transcriptMessages.qk (folded: the parent chain is laid as a turn's rows are made)
+src/sessions/transcripts/writer/files.ts -> mercury/sessions/transcripts/transcriptsWriter.qk (folded: a chat writes the record it was opened on)
+src/sessions/transcripts/retentionSweep.ts -> mercury/sessions/transcripts/retentionSweep.qk (ours keeps no error or MCP log files in a cache folder, so there is none of those to sweep, and no prompt draft holds pastes; platform/housekeeping starts it)
+src/sessions/notices/idleNudge.ts -> mercury/sessions/notices/idleNudge.qk (the runner's loop sleeps nextInMs between sweeps where today's re-arms a timer)
+src/sessions/auto-docs/magicDocs.ts -> not needed: today's initMagicDocs does nothing
+src/sessions/auto-docs/updatePrompt.ts -> not needed: only today's empty magicDocs names its prompt
+src/sessions/mission/contracts.ts -> mercury/sessions/mission/missionContracts.qk
+src/sessions/mission/projection.ts -> mercury/sessions/mission/missionProjection.qk (the session's model comes from the resource's context)
+src/sessions/mission/goal.ts -> mercury/sessions/mission/goal.qk
+src/sessions/mission/goalJudge.ts -> mercury/sessions/mission/goalJudge.qk
+src/sessions/mission/sentinel.ts -> mercury/sessions/mission/sentinel.qk
+src/sessions/mission/served.ts -> mercury/sessions/mission/served.qk
+src/sessions/mission-card/missionCard.ts -> mercury/sessions/mission-card/missionCard.qk
+src/sessions/transcripts/vnext.ts -> mercury/sessions/transcripts/transcriptsWriter.qk (folded: encoded lays the header, the ordinals and the interactive or sdk source as today's encodeTranscriptLine; a turn's end carries asksClear when no ask raised in the record since the last clear end still stands, read from the record itself)
+src/sessions/transcripts/streamFold.ts -> mercury/sessions/transcripts/transcriptsFold.qk (folded: the record is folded whole from its last seal)
+src/sessions/transcripts/branchSelection.ts -> mercury/sessions/transcripts/conversationEnd.qk (folded: the conversation's branch is elected over the whole row graph)
+src/sessions/transcripts/recordFacts.ts -> mercury/sessions/transcripts/rowGraph.qk (folded: a row's facts are read from the decoded row; recordedCrewmateCall reads today's subagents/agent-ID.jsonl, which ours' crew does not write: a crewmate's conversation is RECORD.NAME.crewmate)
+src/sessions/transcripts/paths.ts -> mercury/sessions/transcripts/transcriptsPaths.qk (a crewmate's conversation and launch facts are the crew's own files beside the record, RECORD.NAME.crewmate and RECORD.NAME.seat.json)
+src/sessions/transcripts/fileWatch.ts -> not needed: the readers of a changing record (the phone door's chat watch, the session board) look at its size and time when they tick; nothing is pushed to them in-process
+src/sessions/artifacts/reviewContracts.ts -> mercury/sessions/artifacts/reviewContracts.qk
+src/sessions/artifacts/anchors.ts -> mercury/sessions/artifacts/anchors.qk
+src/sessions/artifact-reviews/reviewStore.ts -> mercury/sessions/artifact-reviews/reviewStore.qk (kept under the quicksilver home; a status is not mirrored to the crew directory's conversations until crew/crewmates identity, conversations and activity come; the write lock is the system's file lock)
+src/sessions/walkthrough/assembleWalkthrough.ts -> mercury/sessions/walkthrough/assembleWalkthrough.qk (minted by permissions/guards/runStopAdapter.qk when an interactive run that changed files completes)
+src/sessions/branches/branchManifest.ts -> mercury/sessions/branches/branchManifest.qk (the source digest is of ours' fold of the prefix)
+src/sessions/instructions/effectiveSize.ts -> mercury/sessions/instructions/effectiveSize.qk (measured again each time the instruction files are read afresh, by a generation instructionFiles keeps)
+src/sessions/resume/conversationRecovery.ts -> mercury/sessions/resume/conversationRecovery.qk (loadConversationForResume is open: the turn journal read back, a branch session completed when the record's last row is another session's; deserializeMessages and the interrupted-turn read are here; the invoked skills of the record's fold attachments are taken up again; the live turn fold is engine/connector/daemon/daemonTranscript.rowFactsOf; the bound prefix the record carries is restored; the read ledger is rebuilt in engine/run/requestContextPlan)
+src/sessions/mneme/mnemeRerank.ts -> mercury/sessions/mneme/mnemeRerank.qk
+src/sessions/mneme/mnemeSignalRanking.ts -> mercury/sessions/mneme/mnemeSignalRanking.qk (the extra orderings carry their tie groups as a map, where today's passes a function)
+src/sessions/mneme/memorySwitchTurn.ts -> mercury/sessions/mneme/memorySwitchTurn.qk
+src/sessions/mneme/paths.ts -> mercury/sessions/mneme/mnemePaths.qk (paths is the library's name; hasMnemeHomeOverride and isMnemePath have no reader)
+src/sessions/mneme/types.ts -> mercury/sessions/mneme/ledger.qk (folded: Engine, Handoff and Entry; LiveSession has no reader)
+src/sessions/mneme/mnemeGates.ts -> mercury/sessions/mneme/mnemePaths.qk (folded: isMnemeEnabled and mnemeLibraryDir)
+src/sessions/mneme/mnemeStemmer.ts -> mercury/sessions/mneme/mnemeText.qk (folded)
+src/sessions/mneme/mnemeLinks.ts -> mercury/sessions/mneme/mnemeLinks.qk
+src/sessions/mneme/handoffAsk.ts -> mercury/commands/handoff/handoffCommand.qk (folded: the ask, the re-ask, the cap and the notices; noteGivenLine is sessions/mneme/lineage.qk's) (NotYet inside: the ask's 120 s budget, which needs a deadline a request carries)
+src/sessions/mneme/mnemeMeshPage.ts -> mercury/sessions/mneme/mnemeMeshPage.qk
+src/sessions/mneme/embedModels.ts -> mercury/sessions/mneme/embedModels.qk · Prefer the configured model, then the installed weights. Report actual pack readiness.
+src/sessions/mneme/mnemeIndex.ts -> mercury/sessions/mneme/mnemeIndex.qk · Rank from the matching indexed vectors. Reuse rows with unchanged text.
+vendor/embed-models.lock.json → integrations/debugger/optionalAdapters.qk, sessions/mneme/embedModels.qk · carry the 117974304-byte BGE base English q8_0 weights through install and prefer the configured model.
+native/embed/src/lib.rs -> sessions/mneme/ggufBert.qk, bertPieces.qk, bertEncoder.qk; library/f32.qk, unicodeLower.qk: GGUF BERT and Nomic-BERT, WordPiece, attention, pooling and normalized vectors.
+src/sessions/mneme/embedModels.ts, mnemeIndex.ts -> mercury/sessions/mneme/embedModels.qk, mnemeIndex.qk, embedWorker.qk · Load the pinned GGUF directly, encode batches and queries, keep Retain updates immediate and release the model after five idle minutes.
+src/sessions/transcripts/resumeSnapshot.ts -> mercury/sessions/transcripts/resumeSnapshot.qk (digest-checked prefix, history part and fold state; atomic publication on resume)
+src/sessions/transcripts/transcriptReader.ts -> mercury/sessions/transcripts/transcriptReader.qk, mercury/sessions/transcripts/resumeSnapshot.qk (two recent records, growth reads in 1 MiB slices)

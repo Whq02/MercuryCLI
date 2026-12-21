@@ -1,0 +1,2002 @@
+const CLOUD_HELP_TEXT = `Usage: mercury cloud <command>
+
+Run a command or an agent on a Linux machine you rent or own, and bring the
+result back. Off until you turn it on: mercury cloud mode ask
+
+  mode [off|ask|auto]       Show or change whether runners may start.
+  ci --target T -- COMMAND  Run COMMAND there on this commit and your tracked
+                            changes. Prints its output; exits as it exits.
+  ci                        In a Mercury session you set up in /cloud: run the
+                            project's saved CI on the machine you granted and
+                            print each part's verdict.
+  ci status                 Show this chat's CI budgets in /cloud.
+  ci run --target T [CI options] [-- COMMAND [ARG \u{2026}]]
+                            Run CI on this chat's budget for vast or modal.
+                            Omit the command to use the saved CI profile.
+  agent --target T --model-budget USD -- TASK
+                            Run a Mercury agent there on this commit. This
+                            computer makes its model calls, so no key goes
+                            there. Its commits come back as a ref; nothing is
+                            merged. Read them before you merge.
+  profile [--save] [--regenerate]
+                            Show this project's CI as Mercury reads it from
+                            the repository. --save writes it to
+                            .mercury/cloud-ci.json, where you can edit it.
+  ls                        List the runners this computer started.
+  logs <runner> [--from N]  Print a runner's saved log.
+  attach <runner>           Follow a ci run or an agent again. Ctrl-C leaves
+                            it running.
+  down <runner>             Stop a runner and remove its folder. A rented
+                            sandbox is ended.
+
+Targets
+  box:NAME     A Linux machine saved with mercury host add. Mercury rents
+               nothing, and the machine stays on when a runner ends.
+  modal        Rents a Modal sandbox from Mercury's own image, built once
+               (about a minute). Needs --cap-usd USD and a Modal token:
+               /cloud, MODAL.
+  modal:im-ID  The same, from an image of yours.
+  vast         Rents a Vast.ai machine and destroys it when the run ends.
+               Vast.ai has no stop of its own, so --cap-usd is refused and
+               the card shows the price. Needs a Vast.ai key, the same way.
+  vast:ID      The same, on an offer you name.
+  Whoever runs the machine can read what is sent and what runs there.
+
+Options
+  ci           --shards N  --parallel N  --setup SCRIPT
+               --image IMAGE | --runtime bare-ssh
+  agent        --model MODEL  --also-model A,B  --max-calls N
+  both         --cap-usd USD  --max-network-usd USD  --max-seconds N
+               --idle-seconds N  --cache-volume NAME  --json
+
+A terminal gets lines to read. A pipe, or --json, gets rows for a program.`
+
+type CloudStream = { isTTY: bool, columns: int, write: (words: string) => void uses screen, cursorTo: (col: int) => void uses screen, clearLine: () => void uses screen }
+
+type Tell = (words: string) => void uses screen
+
+type Ask = (question: string) => bool uses screen, files, shell, clock, network, random, secrets
+
+type FreeNetworkOffer = { listed: bool, id?: int, ratePerHourUsd?: float }
+
+type VastFactsLike = { ratePerHourUsd: float, limitSeconds: int, estimatedComputeUsd: float, inetUpCostPerGb?: float, inetDownCostPerGb?: float, maxNetworkUsd?: float, freeNetworkOffer?: FreeNetworkOffer, unconfirmedNotices?: string[] }
+
+type CiPlan = { target: string, vendor: string, capUsd?: float, shards: int, command: string[], buildsDefaultImage?: bool, defaultImageBuildEstimateSeconds?: int, vast?: VastFactsLike, facts?: VastFactsLike, ratePerHourUsd?: float, limitSeconds?: int, estimatedComputeUsd?: float, inetUpCostPerGb?: float, inetDownCostPerGb?: float, maxNetworkUsd?: float, unconfirmedNotices?: string[] }
+
+type AgentPlan = { target: string, vendor: string, capUsd?: float, buildsDefaultImage?: bool, defaultImageBuildEstimateSeconds?: int, vast?: VastFactsLike, facts?: VastFactsLike, ratePerHourUsd?: float, limitSeconds?: int, estimatedComputeUsd?: float, inetUpCostPerGb?: float, inetDownCostPerGb?: float, maxNetworkUsd?: float, unconfirmedNotices?: string[], models: string[], modelBudgetUsd: float, maxCalls: int }
+
+type Progress = { type: string, estimatedSeconds?: int, elapsedMs?: int }
+
+type HostKeySaved = { host: string, port: int, key: string }
+
+type CommitLog = { id: string, subject: string }
+
+type CommitLink = { path: string, target: string }
+
+type Row = { type: string, runner?: string, vendor?: string, expiresAt?: string, pricePerHour?: float, hostKeySaved?: HostKeySaved, shards?: int, completed?: int, passed?: int, running?: int, mode?: string, commit?: string, parallel?: int, text?: string, shard?: int, wallMs?: int, code?: int, words?: string, waitMs?: int, step?: string, reason?: string, elapsedMs?: int, estimatedComputeUsd?: float, estimatedSeconds?: int, offset?: int, calls?: int, spentUsd?: float, budgetUsd?: float, heldUsd?: float, waiting?: int, road?: string, from?: string, bytes?: int, why?: string, tool?: string, seconds?: int, exit?: int, uploaded?: string[], uploadedBytes?: int, models?: string[], modelBudgetUsd?: float, maxCalls?: int, ref?: string, row?: json.Value, kind?: string, about?: string, head?: string, commits?: int, failed?: string, uninspected?: string, log?: CommitLog[], steers?: string[], links?: CommitLink[], collides?: string[][], controlChars?: string[] }
+
+type ReplaySeed = { target: string, vendor: string, id: string, expires: string, rate: float | null }
+
+type RelayLedger = { calls: int, spentUsd: float, maxUsd: float }
+
+type Terminal = { out: CloudStream, live: bool, redraw: bool, color: bool, painted: bool, waiting: bool, paintedAt: int }
+
+type Fit = { text: string, cut: bool }
+
+type CiView = { term: Terminal, flags: string[], tell: Tell, attachMode: bool, replayed: bool, target: string, command: string, started: int, phaseStarted: int, lastOutput: int, step: string, ctrl: string, id: string, expires: string, rate: float | null, life: int, parts: int, startedAny: bool, active: int, passed: int, ended: int, setupFailed: bool, buildingImage: bool, vendor: string, buildNote: string, vastNet: string, fragments: Map<int, string>, finish: Row | null, attached: bool, linkLost: Map<string, bool>, reconnectStarted: int | null, lastReconnectWords: string }
+
+type ModelWait = { waiting: int, spentUsd: float, heldUsd: float, budgetUsd: float, since: int }
+
+type AgentView = { term: Terminal, flags: string[], task: string, tell: Tell, attachMode: bool, replayed: bool, target: string, vendor: string, started: int, phaseStarted: int, lastRow: int, startedAny: bool, buildingImage: bool, buildNote: string, vastNet: string, step: string | null, ctrl: string, doing: string, toolStarted: int | null, reconnectStarted: int | null, nextTryAt: int | null, lastReconnectWords: string, id: string, expires: string, rate: float | null, life: int, calls: int | null, spentUsd: float | null, budgetUsd: float | null, modelWait: ModelWait | null, commits: int, ref: string | null, attached: bool, callTools: Map<string, string>, seenCommits: Map<string, bool>, finish: Row | null }
+
+type CloudSession = { action: string, term: Terminal, ci: CiView | null, agent: AgentView | null, requested: string | null, logId: string, logRunning: bool }
+
+failure DownFailed { message: string }
+
+const NODE_DOWNLOAD = `DOWNLOADS${itemGap.GAP}a machine that does not hold Mercury\u{2019}s Node yet gets it from nodejs.org itself, if it has curl or wget${itemGap.GAP}used only if it is the archive this build pins${itemGap.GAP}this computer sends it otherwise`
+
+const VAST_START_WAIT = `${itemGap.GAP}a rented machine can take several minutes to start, and the wait is billed`
+
+const ALLOWED_CI_SGR = [0, 1, 22, 31, 32, 33, 34, 35, 36, 39, 91, 92, 93, 94, 95, 96]
+
+const SAFE_CI_SGR_RE = regex.compile("\\x1b\\[([0-9;]{0,32})m", "u")
+
+const BIDI_RE = regex.compile("[\\x{061c}\\x{200e}\\x{200f}\\x{202a}-\\x{202e}\\x{2066}-\\x{2069}]", "u")
+
+const SPACES_RE = regex.compile("[\\s\\x{2028}\\x{2029}]+", "u")
+
+const PLAIN_ARG_RE = regex.compile("^[a-zA-Z0-9_./:=+-]+$", "")
+
+const OWN_YES_RE = regex.compile("^This needs your own yes: (.+)\\. Run it in a terminal of your own, outside a Mercury session\\.$", "")
+
+const NEED_RE = regex.compile("^ssh exited \\d+: (Install Docker on the runner for --image|Install Docker on the runner for this Dockerfile|Install Docker Buildx on the runner for this Dockerfile|Install devcontainer CLI on the runner for this repo)", "")
+
+const SOURCE_SENTENCE_RE = regex.compile("^(?:ssh exited \\d+: )?((?:Install [^\\n]+|That machine is not Linux[^\\n]+|Runner requires Linux[^\\n]*))", "")
+
+const BEFORE_RENTING_RE = regex.compile("^.*before renting again: ", "u")
+
+const SSH_EXITED_RE = regex.compile("^(?:Error: )?(?:ssh exited \\d+: )?", "u")
+
+const MAX_CALLS_RE = regex.compile("^This cloud runner has made its (\\d+) model calls; start it again with a larger --max-calls to go on\\.$", "u")
+
+const BUILD_DIFF_RE = regex.compile("^The cloud runner runs Mercury build ([^ ]+) and this computer runs ([^;]+);", "u")
+
+const API_ERROR_RE = regex.compile("^API Error:\\s*", "u")
+
+const TAGS_RE = regex.compile("<[^>]+>", "u")
+
+const PAREN_DOT_RE = regex.compile("\\(([^)]+)\\)\\.", "")
+
+const PAREN_RE = regex.compile("\\(([^)]+)\\)", "")
+
+const ENDED_RE = regex.compile("^Runner (run-[0-9a-f-]+) is (released|unconfirmed|opening);", "")
+
+const NO_AGENT_RE = regex.compile("^Runner (run-[0-9a-f-]+) has no agent started from this computer", "")
+
+const RUNNER_ID_RE = regex.compile("^run-[0-9a-f-]{36}$", "")
+
+const USAGE_LINES: Map<string, string> = {
+  ci: "Usage: mercury cloud ci --target <box:NAME|modal|vast> [--cap-usd USD] -- COMMAND [ARG \u{2026}]",
+  agent: "Usage: mercury cloud agent --target <box:NAME|modal|vast> --model-budget USD -- TASK",
+  mode: "Usage: mercury cloud mode [off|ask|auto]",
+  profile: "Usage: mercury cloud profile [--save] [--regenerate] [--json]",
+  ls: "Usage: mercury cloud ls",
+  logs: "Usage: mercury cloud logs <runner> [--from N]",
+  attach: "Usage: mercury cloud attach <runner>",
+  down: "Usage: mercury cloud down <runner>"
+}
+
+function group(re: regex.Regex, text: string, k: int): string | null {
+  const m = regex.find(re, text, 0)
+  return m == null ? null : regex.group(m, text, k)
+}
+
+function stdoutStream(): CloudStream uses screen {
+  return { isTTY: screen.isTerminal(), columns: screen.columns(), write: (words: string) => { screen.write(words) }, cursorTo: (_col: int) => { screen.write("\r") }, clearLine: () => { screen.write("\u{1b}[2K") } }
+}
+
+function stderrTell(words: string) uses screen {
+  screen.error(words)
+}
+
+function cloudOutputArgs(args: string[], tty: bool): { args: string[], readable: bool, json: bool } {
+  const boundary = args.indexOf("--")
+  const options = boundary < 0 ? args : args.slice(0, boundary)
+  if (!options.includes("--json")) {
+    return { args, readable: tty, json: false }
+  }
+  return { args: [...options.filter(each => each != "--json"), ...args.slice(options.length)], readable: false, json: true }
+}
+
+function collapseCr(line: string): string {
+  let end = line.length
+  while (end > 0 && line[end - 1] == "\r") {
+    end -= 1
+  }
+  const trimmed = line.slice(0, end)
+  const at = trimmed.lastIndexOf("\r")
+  return at < 0 ? trimmed : trimmed.slice(at + 1)
+}
+
+function terminalText(text: string): string {
+  return regex.replace(BIDI_RE, strings.stripTerminalControls(text), "")
+}
+
+function inline(text: string): string {
+  return regex.replace(SPACES_RE, terminalText(text), " ").trim()
+}
+
+function arg(value: string): string {
+  return regex.test(PLAIN_ARG_RE, value) ? value : boxExecution.shQuote(inline(value))
+}
+
+function money(value: float): string {
+  return `$${value.toFixed(2)}`
+}
+
+function approxMoney(value: float): string {
+  return value > 0.0 && value < 0.01 ? "under $0.01" : "~" + money(value)
+}
+
+function exactMoney(value: float): string {
+  return parseFloat(value.toFixed(2)) == value ? money(value) : `$${value}`
+}
+
+function precision3(value: float): string {
+  if (value == 0.0) {
+    return "0"
+  }
+  const power = Math.floor(Math.log10(Math.abs(value)))
+  if (power >= 2) {
+    const unit = 10 ** (power - 2)
+    const whole = Math.round(value / (0.0 + unit)) * unit
+    return `${whole}`
+  }
+  return `${parseFloat(value.toFixed(2 - power))}`
+}
+
+function perGb(value: float): string {
+  return value > 0.0 && value < 0.0001 ? "under $0.0001" : "$" + precision3(value)
+}
+
+function duration(ms: int): string {
+  return textFormat.formatDuration(ms, false)
+}
+
+function measuredDuration(ms: int): string {
+  return ms < 1000 ? "under 1s" : duration(ms)
+}
+
+function clockAt(iso: string): string uses files, shell {
+  const ms = dates.parse(iso) catch { return "NaN:NaN" }
+  const at = dates.civil(localtime.local(localtime.load(), ms))
+  if (at == null) {
+    return "NaN:NaN"
+  }
+  return `${at.hour < 10 ? "0" : ""}${at.hour}:${at.minute < 10 ? "0" : ""}${at.minute}`
+}
+
+function parsedMs(iso: string): int | null {
+  const ms = dates.parse(iso) catch { return null }
+  return ms
+}
+
+function ciOutputText(text: string, allowColor: bool): string {
+  if (!allowColor || !text.includes("\u{1b}[")) {
+    return terminalText(text)
+  }
+  let out = ""
+  let last = 0
+  let keptColor = false
+  for (const match of regex.all(SAFE_CI_SGR_RE, text)) {
+    out += terminalText(text.slice(last, match.start))
+    const rawParams = regex.group(match, text, 1) ?? ""
+    if (rawParams == "" || rawParams.split(";").every(p => p.length > 0 && ALLOWED_CI_SGR.includes(parseInt(p) ?? -1))) {
+      out += text.slice(match.start, match.end)
+      keptColor = true
+    }
+    last = match.end
+  }
+  out += terminalText(text.slice(last))
+  return keptColor && !out.endsWith("\u{1b}[0m") && !out.endsWith("\u{1b}[m") ? out + "\u{1b}[0m" : out
+}
+
+function durationLimit(s: int): string {
+  return s % 60 == 0 ? `${s / 60} min` : duration(s * 1000)
+}
+
+function joined(facts: string[]): string {
+  return facts.filter(fact => fact != "").join(itemGap.GAP)
+}
+
+function countWord(n: int, one: string, many: string = ""): string {
+  return `${n} ${n == 1 ? one : many != "" ? many : one + "s"}`
+}
+
+function uploadSize(bytes: int): string {
+  return bytes >= 1000000 ? `${Math.round(bytes / 1000000.0)} MB` : `${max(1, Math.round(bytes / 1000.0))} KB`
+}
+
+function flagOf(flags: string[], name: string): string | null {
+  for (let i = 0; i < flags.length; i += 2) {
+    if (flags[i] == name) {
+      return flags[i + 1] ?? null
+    }
+  }
+  return null
+}
+
+function modalCapInfo(capUsd: float, maxSeconds: int): { life: int, most: string } fails hostCosts.Refused {
+  const rate = hostCosts.modalComputeRate()
+  const life = hostCosts.runnerComputeSeconds(capUsd, rate, maxSeconds * 1000)
+  const amount = Math.min(capUsd, Math.ceil(rate * life / 36.0) / 100.0)
+  return { life, most: exactMoney(amount) }
+}
+
+function fitStatus(prefix: string, flex: string, suffix: string, optional: string[], width: int): string {
+  const fixedWidth = wrap.width(prefix) + wrap.width(suffix)
+  const minFlex = min(wrap.width(flex), 20)
+  let kept: string[] = []
+  let extraWidth = 0
+  for (const fact of optional) {
+    if (fact == "") {
+      continue
+    }
+    const add = 3 + wrap.width(fact)
+    if (fixedWidth + minFlex + extraWidth + add > width) {
+      break
+    }
+    kept.push(fact)
+    extraWidth += add
+  }
+  const room = max(1, width - fixedWidth - extraWidth)
+  const body = prefix + truncate.truncateToWidth(flex, room) + suffix
+  return truncate.truncateToWidth(kept.length > 0 ? body + itemGap.GAP + kept.join(itemGap.GAP) : body, width)
+}
+
+function ownYesReason(text: string): string | null {
+  return group(OWN_YES_RE, text, 1)
+}
+
+function lastCause(text: string): string {
+  const lines = text.trim().split("\n")
+  return regex.replace(SSH_EXITED_RE, regex.replace(BEFORE_RENTING_RE, lines[lines.length - 1], ""), "")
+}
+
+function presentSharedError(action: string, target: string, id: string, vendor: string, rate: float | null, expires: string, text: string): string[] | null uses files, shell {
+  const need = group(NEED_RE, text, 1)
+  if (need != null) {
+    const dev = need.startsWith("Install devcontainer")
+    const buildx = need.startsWith("Install Docker Buildx")
+    return [
+      joined([target, dev ? "this repository has a devcontainer, and the machine has no devcontainer tool" : buildx ? "this repository has a Dockerfile, and the machine\u{2019}s Docker has no Buildx to build it with" : need.endsWith("--image") ? "--image needs Docker, and the machine has none" : "this repository has a Dockerfile, and the machine has no Docker", "nothing ran"]),
+      dev ? "Install it there (npm install -g @devcontainers/cli), or run on the machine itself: --runtime bare-ssh" : buildx ? "Install Docker\u{2019}s Buildx plugin there, or run on the machine itself: --runtime bare-ssh" : "Install Docker there, or run on the machine itself: --runtime bare-ssh"
+    ]
+  }
+  const sourceSentence = group(SOURCE_SENTENCE_RE, text, 1)
+  if (sourceSentence != null && target != "") {
+    return [joined([target, inline(sourceSentence)])]
+  }
+  if (text.startsWith(`Runner ${id} teardown is unconfirmed.`) && id != "") {
+    const cause = lastCause(text)
+    if (vendor == "vast") {
+      return [
+        joined([target, `destroy sent; Vast.ai did not confirm (${cause})`]),
+        joined([target, `it may still bill ${money(rate ?? 0.0)}/hr`]),
+        `Try again: mercury cloud down ${id}${itemGap.GAP}it is also under /llmhost, Machines I\u{2019}m paying for`
+      ]
+    }
+    return [
+      joined([target, vendor == "modal" ? "could not confirm the sandbox ended" : "could not confirm the cleanup", cause]),
+      joined([target, vendor == "modal" ? `if it still runs it bills ${money(rate ?? hostCosts.modalComputeRate())}/hr until Modal stops it, by ${clockAt(expires)} at the latest` : `Mercury\u{2019}s folder /tmp/mercury-${id} may still be there with its processes${itemGap.GAP}a watchdog on the machine removes them by ${clockAt(expires)}`]),
+      `Try again: mercury cloud down ${id}`
+    ]
+  }
+  if (vendor == "vast" && text.includes("destroy sent; Vast.ai did not confirm")) {
+    const lines = text.trim().split("\n")
+    let out: string[] = []
+    for (let i = 0; i < lines.length; i += 1) {
+      out.push(i < 2 && !lines[i].startsWith(target + itemGap.GAP) ? `${target}${itemGap.GAP}${lines[i]}` : lines[i])
+    }
+    return out
+  }
+  if (text == "Give --cap-usd for the Modal compute rental.") {
+    return ["Give --cap-usd USD: the most Modal may bill for this sandbox\u{2019}s compute. Nothing was rented."]
+  }
+  if (text.startsWith("Choose box:NAME")) {
+    return ["Give --target box:NAME (a Linux machine saved with mercury host add), modal (a Modal sandbox) or vast (a Vast.ai machine). Nothing was started."]
+  }
+  if (text.startsWith("cloudRunners.mode is ask,")) {
+    return [`Cloud runners are set to ask, and there is no terminal here to ask at, so mercury cloud ${action} started nothing. Run it in a terminal of your own.`]
+  }
+  const inside = ownYesReason(text)
+  if (inside != null) {
+    return [`Starting a cloud runner needs your own yes, and ${inside}, so mercury cloud ${action} started nothing. Run it in a terminal of your own, outside a Mercury session.`]
+  }
+  return null
+}
+
+function presentCommandUsage(action: string | null, text: string): string[] | null {
+  if (text == "Give the runner id from cloud ls.") {
+    return ["No runner has that id. mercury cloud ls lists them."]
+  }
+  if (action != null && action != "" && action != "--help" && action != "-h" && (text == CLOUD_HELP_TEXT || text.startsWith("Usage: mercury cloud ci "))) {
+    return [USAGE_LINES.get(action) ?? "Usage: mercury cloud <command>", "mercury cloud --help lists every command"]
+  }
+  return null
+}
+
+function reasonWords(reason: string | null): string {
+  switch (reason ?? "") {
+    case "completed": return "completed"
+    case "failed": return "failed"
+    case "cancelled": return "stopped by Ctrl+C"
+    case "deadline": return "stopped at its time limit"
+    case "idle": return "stopped after no use"
+    case "operator": return "stopped by mercury cloud down"
+    case "network-limit": return "stopped at its network charge limit"
+  }
+  return reason != null && reason != "" ? inline(reason) : "ended"
+}
+
+function shortCause(raw: string | null): string {
+  if (raw == null || raw == "") {
+    return ""
+  }
+  return inline(lastCause(raw))
+}
+
+function readRelayLedger(id: string): RelayLedger | null uses files, shell {
+  const file = `${hostStore.hostDirectory()}/runners/${id}.relay`
+  const text = files.read(file) catch { return null }
+  const parsed = json.parse<RelayLedger>(text) catch { return null }
+  return parsed
+}
+
+function resolveTarget(record: runnerLease.RunnerRecord, boxes: hostBoxes.HostBox[]): string {
+  const labelled = record.targetLabel
+  if (labelled != null && labelled != "") {
+    return labelled
+  }
+  if (record.vendor == "box") {
+    const target = record.target
+    if (target == null) {
+      return "box:"
+    }
+    const port = target.port ?? 22
+    const exact = boxes.find(b => b.kind == "ssh" && b.target != null && b.target.host == target.host && (b.target.port ?? 22) == port && b.target.user == target.user && b.target.key == target.key)
+    const matched = exact ?? boxes.find(b => b.kind == "ssh" && b.target != null && b.target.host == target.host && (b.target.port ?? 22) == port)
+    return matched != null ? `box:${matched.name}` : `box:${target.host}`
+  }
+  if (record.vendor == "vast") {
+    return "vast"
+  }
+  const resource = record.resourceId
+  return resource != null && resource != "" ? `modal:${resource}` : "modal"
+}
+
+function inferRunnerKind(record: runnerLease.RunnerRecord, hasRelay: bool): string uses files, shell {
+  if (record.kind == "agent") {
+    return "agent"
+  }
+  if (record.kind == "ci") {
+    return "ci"
+  }
+  if (hasRelay) {
+    return "agent"
+  }
+  const tail = runnerEvents.readRunnerEvents(record.id, 0) catch { return "" }
+  for (const line of tail.lines.slice(0, 8)) {
+    if (line.includes("\"type\":\"node\"") || line.includes("\"type\":\"staged\"") || line.includes("\"type\":\"started\"") || line.includes("\"type\":\"attached\"")) {
+      return "agent"
+    }
+    if (line.includes("\"type\":\"runtime\"") || line.includes("\"type\":\"verdict\"")) {
+      return "ci"
+    }
+  }
+  return ""
+}
+
+function rowOf(line: string): Row | null {
+  const row = json.parse<Row>(line) catch { return null }
+  return row
+}
+
+function vastNetworkLine(up: float, down: float, free: FreeNetworkOffer | null, maxNetworkUsd: float): string {
+  const bound = vastNetworkWatch.chargeMoney(maxNetworkUsd)
+  const bills = `bills ${perGb(up)}/GB out and ${perGb(down)}/GB in${itemGap.GAP}Mercury checks Vast.ai\u{2019}s charges every 15 s and destroys the machine at ${bound} or after 5 min unable to read them${itemGap.GAP}traffic billed between checks, or while this computer is gone, can pass it`
+  if (free == null) {
+    return `NETWORK${itemGap.GAP}this machine ${bills}`
+  }
+  if (!free.listed) {
+    return `NETWORK${itemGap.GAP}no machine with free network was on offer${itemGap.GAP}this one ${bills}`
+  }
+  return `NETWORK${itemGap.GAP}this machine ${bills}${itemGap.GAP}one with free network is on offer at ${money(free.ratePerHourUsd ?? 0.0)}/hr: --target vast:${free.id ?? 0}`
+}
+
+function vastStep(event: Progress): string | null {
+  switch (event.type) {
+    case "vast-waiting-ssh": return "waiting for the machine to answer\u{2026}"
+    case "vast-not-answering": return "Vast.ai is not answering, asking again\u{2026}"
+    case "vast-checking-identity": return "checking it is the rented machine\u{2026}"
+    case "vast-installing-tools": return "installing the tools a runner needs\u{2026}"
+  }
+  return null
+}
+
+type VastCard = { rate: float, life: int, vastNet: string, billsLine: string, netLine: string[], question: string }
+
+function vastCard(facts: VastFactsLike | null, rateOf: float | null, limitOf: int | null, estimateOf: float | null, upOf: float | null, downOf: float | null, maxOf: float | null, maxSeconds: int): VastCard {
+  const rate = facts?.ratePerHourUsd ?? rateOf ?? 0.0
+  const life = facts?.limitSeconds ?? limitOf ?? maxSeconds
+  const est = facts?.estimatedComputeUsd ?? estimateOf ?? rate * life / 3600.0
+  const up = facts?.inetUpCostPerGb ?? upOf
+  const down = facts?.inetDownCostPerGb ?? downOf
+  const freeNet = up == 0.0 && down == 0.0
+  const pricedNet = up != null && down != null && (up > 0.0 || down > 0.0)
+  const vastNet = freeNet ? "network free" : up != null && down != null && pricedNet ? `network ${perGb(up)}/GB out and ${perGb(down)}/GB in` : "network extra"
+  const billsLine = freeNet ? `BILLS${itemGap.GAP}Vast.ai bills your account for the machine${itemGap.GAP}${money(rate)}/hr with its disk${itemGap.GAP}network is free on this machine${itemGap.GAP}~${money(est)} for ${durationLimit(life)}${itemGap.GAP}an estimate, not a cap` : pricedNet ? `BILLS${itemGap.GAP}Vast.ai bills your account for the machine${itemGap.GAP}${money(rate)}/hr with its disk${itemGap.GAP}~${money(est)} for ${durationLimit(life)}${itemGap.GAP}an estimate, not a cap` : `BILLS${itemGap.GAP}Vast.ai bills your account for the machine${itemGap.GAP}${money(rate)}/hr with its disk${itemGap.GAP}network is extra, at the host\u{2019}s price${itemGap.GAP}~${money(est)} for ${durationLimit(life)}${itemGap.GAP}an estimate, not a cap`
+  const maxNet = facts?.maxNetworkUsd ?? maxOf ?? vastNetworkWatch.VAST_DEFAULT_MAX_NETWORK_USD
+  const netLine = up != null && down != null && pricedNet ? [vastNetworkLine(up, down, facts?.freeNetworkOffer, maxNet)] : []
+  const question = pricedNet ? `Rent a Vast.ai machine at ${money(rate)}/hr, its network billed by the GB (watched to ${vastNetworkWatch.chargeMoney(maxNet)}), and ` : `Rent a Vast.ai machine at ${money(rate)}/hr and `
+  return { rate, life, vastNet, billsLine, netLine, question }
+}
+
+function terminalOf(out: CloudStream, live: bool): Terminal uses shell {
+  const plain = out.isTTY && shell.env("TERM") != "dumb"
+  return { out, live, redraw: live && plain && out.columns > 1, color: plain && shell.env("NO_COLOR") == null, painted: false, waiting: false, paintedAt: 0 }
+}
+
+function termWidth(t: Terminal): int {
+  return max(1, (t.out.columns != 0 ? t.out.columns : 80) - 1)
+}
+
+function termClear(mut t: Terminal) uses screen {
+  if (!t.painted) {
+    return
+  }
+  t.out.cursorTo(0)
+  t.out.clearLine()
+  t.painted = false
+}
+
+function termLine(mut t: Terminal, words: string) uses screen {
+  termClear(t)
+  t.out.write(terminalText(words) + "\n")
+}
+
+function termCiLine(mut t: Terminal, prefix: string, body: string) uses screen {
+  termClear(t)
+  t.out.write(terminalText(prefix) + ciOutputText(body, t.color) + "\n")
+}
+
+function termPaint(mut t: Terminal, words: string) uses screen, clock {
+  if (!t.live) {
+    return
+  }
+  termClear(t)
+  t.paintedAt = clock.now()
+  if (!t.redraw) {
+    termLine(t, words)
+    return
+  }
+  t.out.write(words)
+  t.painted = true
+}
+
+function termWait(mut t: Terminal, words: string) uses screen, clock {
+  if (!t.live) {
+    return
+  }
+  termStop(t)
+  termPaint(t, words)
+  t.waiting = true
+}
+
+function termRefresh(mut t: Terminal, words: string) uses screen, clock {
+  if (t.redraw) {
+    termPaint(t, words)
+  }
+}
+
+function termStop(mut t: Terminal) uses screen {
+  t.waiting = false
+  termClear(t)
+}
+
+function termDue(t: Terminal, now: int): bool {
+  return t.waiting && now - t.paintedAt >= (t.redraw ? 1000 : 30000)
+}
+
+function ciOf(rest: string[], out: CloudStream, tell: Tell, replay: ReplaySeed | null, attachMode: bool): CiView uses shell {
+  const split = rest.indexOf("--")
+  return { term: terminalOf(out, replay == null), flags: split < 0 ? rest : rest.slice(0, split), tell, attachMode, replayed: replay != null, target: replay?.target ?? "", command: "", started: 0, phaseStarted: 0, lastOutput: 0, step: "", ctrl: "", id: replay?.id ?? "", expires: replay?.expires ?? "", rate: replay?.rate, life: 3600, parts: 1, startedAny: false, active: 0, passed: 0, ended: 0, setupFailed: false, buildingImage: false, vendor: replay?.vendor ?? "box", buildNote: "", vastNet: "network extra", fragments: new Map(), finish: null, attached: false, linkLost: new Map(), reconnectStarted: null, lastReconnectWords: "" }
+}
+
+function ciSeedAttach(mut v: CiView, seed: ReplaySeed) uses clock {
+  v.target = seed.target
+  v.vendor = seed.vendor
+  v.id = seed.id
+  v.expires = seed.expires
+  v.rate = seed.rate
+  v.started = clock.now()
+  v.lastOutput = v.started
+}
+
+function ciEmitDetached(mut v: CiView, expiresAt: string) uses screen, files, shell, clock {
+  const elapsed = duration(max(0, clock.now() - (v.reconnectStarted ?? v.started)))
+  termLine(v.term, joined([v.target, `gave up reaching the machine after ${elapsed}`, v.lastReconnectWords]))
+  termLine(v.term, v.vendor == "modal" ? `${v.target}${itemGap.GAP}if the sandbox still runs it bills ${money(v.rate ?? hostCosts.modalComputeRate())}/hr until Modal stops it, by ${clockAt(expiresAt)} at the latest` : v.vendor == "vast" ? `${v.target}${itemGap.GAP}if the machine still runs it bills ${money(v.rate ?? 0.0)}/hr until --max-seconds (${clockAt(expiresAt)}) or mercury cloud down ${v.id}${itemGap.GAP}mercury cloud ls shows it` : `${v.target}${itemGap.GAP}the run goes on there until ${clockAt(expiresAt)}`)
+  termLine(v.term, `Follow it again: mercury cloud attach ${v.id}${itemGap.GAP}stop it now: mercury cloud down ${v.id}`)
+}
+
+function ciStatus(v: CiView, width: int): string uses clock {
+  const now = clock.now()
+  const runMs = max(0, now - v.started)
+  const lost = v.linkLost.size > 0
+  const step = lost ? "reconnecting\u{2026}" : v.step
+  const waiting = step.endsWith("\u{2026}")
+  const age = duration(waiting ? max(0, now - (lost ? v.reconnectStarted ?? now : v.phaseStarted)) : runMs)
+  const suffix = waiting ? " " + age : itemGap.GAP + age
+  const rate = v.rate
+  const ratePart = v.vendor == "vast" && rate != null && v.id != "" ? `${money(rate)}/hr` : ""
+  const billed = rate == null || v.id == "" ? "" : `${approxMoney(rate * Math.min(runMs / 1000.0, 0.0 + v.life) / 3600.0)} so far`
+  const quiet = !lost && v.active != 0 && now - v.lastOutput >= 10000 ? `quiet ${duration(now - v.lastOutput)}` : ""
+  const extra = v.buildingImage ? [v.ctrl, v.buildNote] : [ratePart, billed, quiet, v.ctrl]
+  return fitStatus(`${v.target}${itemGap.GAP}`, step, suffix, extra, width)
+}
+
+function ciDefaultCtrl(v: CiView, many: bool): string {
+  if (v.vendor == "modal") {
+    return "Ctrl+C ends the sandbox"
+  }
+  if (v.vendor == "vast") {
+    return "Ctrl+C destroys it"
+  }
+  return many ? "Ctrl+C stops them" : "Ctrl+C stops it"
+}
+
+function ciPhase(mut v: CiView, step: string, ctrl: string) uses screen, clock {
+  v.step = step
+  v.ctrl = ctrl
+  v.phaseStarted = clock.now()
+  termWait(v.term, ciStatus(v, termWidth(v.term)))
+}
+
+function ciRefresh(mut v: CiView) uses screen, clock {
+  termRefresh(v.term, ciStatus(v, termWidth(v.term)))
+}
+
+function ciProgress(mut v: CiView, event: Progress) uses screen, clock {
+  const step = vastStep(event)
+  if (step != null) {
+    ciPhase(v, step, "Ctrl+C destroys it")
+    return
+  }
+  if (event.type == "image-build-start") {
+    v.buildingImage = true
+    v.buildNote = `about ${durationLimit(event.estimatedSeconds ?? 0)}, once`
+    ciPhase(v, "building Mercury\u{2019}s image\u{2026}", "Ctrl+C stops waiting, not the build")
+    return
+  }
+  if (event.type == "image-build-done") {
+    v.buildingImage = false
+    v.buildNote = ""
+    termLine(v.term, `${v.target}${itemGap.GAP}image built${itemGap.GAP}${measuredDuration(event.elapsedMs ?? 0)}${itemGap.GAP}kept on Modal for next time`)
+    ciPhase(v, "renting a sandbox\u{2026}", "Ctrl+C ends it")
+  }
+}
+
+function ciConfirm(mut v: CiView, plan: CiPlan, ask: Ask | null): bool uses screen, files, shell, clock, network, random, secrets fails hostCosts.Refused | hostVendors.NotYet {
+  v.target = plan.target
+  v.vendor = plan.vendor
+  v.command = truncate.truncateToWidth(plan.command.map(each => arg(each)).join(" "), 60)
+  v.parts = plan.shards
+  const parallel = parseInt(flagOf(v.flags, "--parallel") ?? `${min(4, v.parts)}`) ?? 0
+  const maxSeconds = parseInt(flagOf(v.flags, "--max-seconds") ?? "3600") ?? 0
+  const vast = plan.vast ?? plan.facts
+  for (const notice of vast?.unconfirmedNotices ?? plan.unconfirmedNotices ?? []) {
+    v.tell(notice)
+  }
+  const head = joined([`Run on ${v.target}`, v.command, v.parts > 1 ? `${v.parts} parts, ${parallel} at a time` : ""])
+  const sends = `SENDS${itemGap.GAP}every file of this commit and your changes to tracked files, secrets in them included${itemGap.GAP}not its history, no untracked file, nothing from outside this repository`
+  if (v.vendor == "vast") {
+    const card = vastCard(vast, plan.ratePerHourUsd, plan.limitSeconds, plan.estimatedComputeUsd, plan.inetUpCostPerGb, plan.inetDownCostPerGb, plan.maxNetworkUsd, maxSeconds)
+    v.rate = card.rate
+    v.life = card.life
+    v.vastNet = card.vastNet
+    const lines = [
+      head,
+      sends,
+      `SEEN BY${itemGap.GAP}whoever hosts that Vast.ai machine can read what is sent and everything that runs there`,
+      ...(computeRuntime.forcedRuntimeForVendor(v.vendor) == "bare-ssh" ? [`RUNS${itemGap.GAP}on the machine itself${itemGap.GAP}a Vast.ai machine is a container with no Docker, so a Dockerfile or devcontainer in this repository is not used`] : []),
+      card.billsLine + VAST_START_WAIT,
+      ...card.netLine,
+      `ENDS${itemGap.GAP}when the command ends, on Ctrl+C, or after ${durationLimit(v.life)}: Mercury destroys the machine and checks that it is gone`,
+      `IF THIS COMPUTER IS GONE${itemGap.GAP}billing goes on until you next run Mercury, or until your Vast.ai balance runs out${itemGap.GAP}a saved card removes that last limit`,
+      `KEY${itemGap.GAP}${hostVendors.vendorKeyNotice("vast")}`
+    ]
+    v.tell(lines.join("\n"))
+    if (ask != null && !ask(`${card.question}run ${v.command}?`)) {
+      return false
+    }
+    v.started = clock.now()
+    v.lastOutput = v.started
+    ciPhase(v, "renting a Vast.ai machine\u{2026}", "Ctrl+C destroys it")
+    return true
+  }
+  const modal = v.vendor == "modal"
+  const cap = modal ? modalCapInfo(plan.capUsd ?? 0.0, maxSeconds) : { life: hostCosts.runnerComputeSeconds(0.0, 0.0, maxSeconds * 1000), most: "$0.00" }
+  v.life = cap.life
+  const firstTime = modal && plan.buildsDefaultImage == true ? [`FIRST TIME${itemGap.GAP}builds Mercury\u{2019}s image on Modal, about ${durationLimit(plan.defaultImageBuildEstimateSeconds ?? 60)}, once${itemGap.GAP}its time counts in the same limit`] : []
+  const lines = [
+    head,
+    sends,
+    modal ? `SEEN BY${itemGap.GAP}Modal runs the sandbox and can read what is sent and everything that runs there` : `SEEN BY${itemGap.GAP}whoever runs ${v.target} can read what is sent and everything that runs there`,
+    ...firstTime,
+    modal ? `BILLS${itemGap.GAP}Modal bills your account for a sandbox${itemGap.GAP}${money(hostCosts.modalComputeRate())}/hr${itemGap.GAP}at most ${cap.most} of compute: Modal stops it after ${durationLimit(v.life)}${itemGap.GAP}a volume and network are extra` : `BILLS${itemGap.GAP}nothing new${itemGap.GAP}${v.target} is a machine you already run`,
+    modal ? `ENDS${itemGap.GAP}when the command ends, on Ctrl+C, or when Modal stops it, with this computer on or off` : `ENDS${itemGap.GAP}when the command ends, on Ctrl+C, or after ${durationLimit(v.life)}${itemGap.GAP}Mercury removes its folder and the machine stays on`
+  ]
+  v.tell(lines.join("\n"))
+  if (ask != null && !ask(modal ? `Rent a Modal sandbox (at most ${cap.most} of compute) and run ${v.command}?` : `Run ${v.command} on ${v.target}?`)) {
+    return false
+  }
+  v.started = clock.now()
+  v.lastOutput = v.started
+  ciPhase(v, modal ? "renting a sandbox\u{2026}" : "connecting\u{2026}", modal ? "Ctrl+C ends it" : `Ctrl+C stops${itemGap.GAP}nothing has started`)
+  return true
+}
+
+function ciEmit(mut v: CiView, shard: int, raw: string) uses screen {
+  const clean = collapseCr(raw)
+  const prefix = v.parts > 1 && shard >= 0 ? (clean != "" ? `${shard + 1}\u{2502} ` : `${shard + 1}\u{2502}`) : (clean != "" ? "\u{2502} " : "\u{2502}")
+  termCiLine(v.term, prefix, clean)
+}
+
+function ciLog(mut v: CiView, shard: int, text: string, flush: bool) uses screen {
+  let lines = ((v.fragments.get(shard) ?? "") + text).split("\n")
+  const tail = lines.pop() ?? ""
+  for (const each of lines) {
+    ciEmit(v, shard, each)
+  }
+  if ((flush || tail.length >= 65536) && tail != "") {
+    ciEmit(v, shard, tail)
+    v.fragments.delete(shard)
+  } else if (tail != "") {
+    v.fragments.set(shard, tail)
+  } else {
+    v.fragments.delete(shard)
+  }
+}
+
+function ciSay(mut v: CiView, words: string) uses screen {
+  termLine(v.term, v.target + itemGap.GAP + words)
+}
+
+function leaseSaid(vendor: string, rate: float | null, vastNet: string, id: string, expires: string, saved: HostKeySaved | null): string[] uses files, shell {
+  let out: string[] = []
+  if (saved != null) {
+    out.push(`first connection to ${inline(saved.host)} port ${saved.port}${itemGap.GAP}its host key is saved${itemGap.GAP}${inline(saved.key)}`)
+  }
+  if (vendor == "vast" && rate != null) {
+    out.push(`machine rented${itemGap.GAP}${money(rate)}/hr with its disk, ${vastNet}${itemGap.GAP}runner ${id}${itemGap.GAP}Mercury destroys it by ${clockAt(expires)}`)
+  } else if (vendor == "modal" && rate != null) {
+    out.push(`sandbox rented${itemGap.GAP}${money(rate)}/hr${itemGap.GAP}Modal stops it by ${clockAt(expires)}${itemGap.GAP}runner ${id}`)
+  } else {
+    out.push(`connected${itemGap.GAP}runner ${id}${itemGap.GAP}ends by ${clockAt(expires)}`)
+  }
+  return out
+}
+
+function endingStep(vendor: string): string {
+  return vendor == "modal" ? "ending the sandbox\u{2026}" : vendor == "vast" ? "destroying the machine\u{2026}" : "removing Mercury\u{2019}s folder\u{2026}"
+}
+
+function ciWrite(mut v: CiView, line: string) uses screen, files, shell, clock fails json.BadJson | json.Mismatch {
+  const r = json.parse<Row>(line)
+  if (r.type == "image-build-start" || r.type == "image-build-done") {
+    ciProgress(v, { type: r.type, estimatedSeconds: r.estimatedSeconds, elapsedMs: r.elapsedMs })
+    return
+  }
+  switch (r.type) {
+    case "lease": {
+      v.buildingImage = false
+      v.buildNote = ""
+      v.id = r.runner ?? ""
+      if (r.vendor != null && r.vendor != "") {
+        v.vendor = r.vendor
+      }
+      v.rate = r.pricePerHour ?? v.rate
+      v.expires = r.expiresAt ?? ""
+      for (const words of leaseSaid(v.vendor, v.rate, v.vastNet, v.id, v.expires, r.hostKeySaved)) {
+        ciSay(v, words)
+      }
+      ciPhase(v, "sending your commit\u{2026}", ciDefaultCtrl(v, false))
+    }
+    case "runtime": {
+      const shards = r.shards ?? 1
+      v.parts = shards
+      const image = flagOf(v.flags, "--image")
+      const runtime = r.mode == "bare-ssh" ? "runs on the machine itself" : r.mode == "dockerfile" ? "runs in an image built from its Dockerfile" : r.mode == "devcontainer" ? "runs in the repository\u{2019}s devcontainer" : image != null && image != "" ? `runs in the image ${image}` : "runs in a container"
+      ciSay(v, joined([`commit ${(r.commit ?? "").slice(0, 7)} sent with your tracked changes`, runtime, shards > 1 ? `${shards} parts, ${r.parallel ?? 0} at a time` : ""]))
+      if (r.mode == "dockerfile") {
+        ciPhase(v, "building the image\u{2026}", ciDefaultCtrl(v, false))
+      }
+    }
+    case "attached": {
+      v.attached = true
+      v.startedAny = true
+      v.lastOutput = clock.now()
+      v.parts = r.shards ?? 1
+      v.ended = r.completed ?? 0
+      v.passed = r.passed ?? 0
+      v.active = r.running ?? 0
+      ciSay(v, `following runner ${v.id} again`)
+      ciPhase(v, v.parts > 1 ? `following ${v.parts} parts\u{2026}` : "following the run\u{2026}", "Ctrl+C stops following, the run goes on")
+    }
+    case "log", "build": {
+      v.lastOutput = clock.now()
+      ciLog(v, r.shard ?? -1, r.text ?? "", false)
+      ciRefresh(v)
+    }
+    case "setup-start": {
+      ciLog(v, -1, "", true)
+      v.startedAny = true
+      v.lastOutput = clock.now()
+      ciPhase(v, "running setup\u{2026}", v.attachMode ? "Ctrl+C stops following, the run goes on" : ciDefaultCtrl(v, false))
+    }
+    case "setup": {
+      v.lastOutput = clock.now()
+      ciLog(v, -2, r.text ?? "", false)
+      ciRefresh(v)
+    }
+    case "setup-verdict": {
+      ciLog(v, -2, "", true)
+      const code = r.code ?? 0
+      if (code != 0) {
+        v.setupFailed = true
+      }
+      ciSay(v, `setup ${code == 0 ? "passed" : `failed${itemGap.GAP}exit ` + code}${itemGap.GAP}${measuredDuration(r.wallMs ?? 0)}`)
+      if (code != 0) {
+        ciPhase(v, endingStep(v.vendor), "")
+      }
+    }
+    case "start": {
+      ciLog(v, -1, "", true)
+      v.startedAny = true
+      v.active += 1
+      v.lastOutput = clock.now()
+      if (v.parts > 1) {
+        ciSay(v, `part ${(r.shard ?? 0) + 1} of ${v.parts} started`)
+      }
+      ciPhase(v, v.parts == 1 ? `running ${v.command != "" ? v.command : "command"}` : `running ${v.active} of ${v.parts} parts`, v.attachMode ? "Ctrl+C stops following, the run goes on" : ciDefaultCtrl(v, v.parts > 1))
+    }
+    case "verdict": {
+      const shard = r.shard ?? 0
+      ciLog(v, shard, "", true)
+      v.active -= 1
+      v.ended += 1
+      const code = r.code ?? 0
+      if (code == 0) {
+        v.passed += 1
+      }
+      ciSay(v, `${v.parts == 1 ? (v.command != "" ? v.command : "command") : `part ${shard + 1} of ${v.parts}`} ${code == 0 ? "passed" : `failed${itemGap.GAP}exit ` + code}${itemGap.GAP}${measuredDuration(r.wallMs ?? 0)}`)
+      if (v.ended == v.parts) {
+        ciPhase(v, endingStep(v.vendor), "")
+      } else {
+        v.step = `running ${v.active} of ${v.parts} parts`
+        ciRefresh(v)
+      }
+    }
+    case "reconnecting": {
+      v.lastReconnectWords = inline(r.words ?? "")
+      if (v.linkLost.size == 0) {
+        v.reconnectStarted = clock.now()
+        ciSay(v, `connection lost${v.lastReconnectWords != "" ? ` (${v.lastReconnectWords})` : ""}${itemGap.GAP}reconnecting${itemGap.GAP}the run goes on there`)
+      }
+      v.linkLost.set(r.shard != null ? `${r.shard}` : r.step ?? "", true)
+      termWait(v.term, ciStatus(v, termWidth(v.term)))
+    }
+    case "reconnected": {
+      if (v.linkLost.delete(r.shard != null ? `${r.shard}` : r.step ?? "") && v.linkLost.size == 0) {
+        ciSay(v, `reconnected after ${duration(max(0, clock.now() - (v.reconnectStarted ?? clock.now())))}`)
+        v.reconnectStarted = null
+        v.lastReconnectWords = ""
+      }
+      termWait(v.term, ciStatus(v, termWidth(v.term)))
+    }
+    case "detached": {
+      termStop(v.term)
+      ciEmitDetached(v, r.expiresAt ?? "")
+    }
+    case "warning": {
+      termLine(v.term, inline(r.words ?? ""))
+      ciRefresh(v)
+    }
+    case "failed": {
+      if (v.replayed) {
+        const words = r.words ?? ""
+        for (const each of presentSharedError("ci", v.target, v.id, v.vendor, v.rate, v.expires, words) ?? [`${v.target}${itemGap.GAP}${inline(words)}`]) {
+          termLine(v.term, each)
+        }
+      }
+    }
+    case "finished": {
+      v.finish = r
+      termStop(v.term)
+    }
+  }
+}
+
+function ciPrint(mut v: CiView, text: string) uses screen, files, shell, clock {
+  termStop(v.term)
+  if (v.finish != null && text == v.finish.reason) {
+    return
+  }
+  if (v.buildingImage && v.id == "" && text == "cancelled") {
+    v.buildingImage = false
+    termLine(v.term, `${v.target}${itemGap.GAP}stopped waiting for the image${itemGap.GAP}no sandbox was started${itemGap.GAP}the build may still finish at Modal and bill its seconds; the next run finds it or builds again`)
+    return
+  }
+  if (v.attachMode && text == "cancelled" && v.attached && v.finish == null) {
+    const until = v.expires != "" ? ` until ${clockAt(v.expires)}` : ""
+    termLine(v.term, `${v.target}${itemGap.GAP}stopped following${itemGap.GAP}the run goes on there${until}`)
+    termLine(v.term, `Follow it again: mercury cloud attach ${v.id}${itemGap.GAP}stop it: mercury cloud down ${v.id}`)
+    return
+  }
+  const lines = presentCommandUsage(v.attachMode ? "attach" : "ci", text) ?? presentSharedError("ci", v.target, v.id, v.vendor, v.rate, v.expires, text)
+  if (lines != null) {
+    for (const each of lines) {
+      termLine(v.term, each)
+    }
+    return
+  }
+  termLine(v.term, text)
+}
+
+function ciClose(mut v: CiView) uses screen {
+  termStop(v.term)
+  for (const shard of v.fragments.keys()) {
+    ciLog(v, shard, "", true)
+  }
+  const r = v.finish
+  if (r == null) {
+    return
+  }
+  const reason = r.reason ?? ""
+  const state = reason == "cancelled" ? "stopped by Ctrl+C" : reason == "deadline" ? "stopped at its time limit" : reason == "idle" ? "stopped after no use" : reason == "operator" ? "stopped by mercury cloud down from another terminal" : reason == "network-limit" ? "stopped at its network charge limit" : v.setupFailed ? "setup failed" : v.parts > 1 && (reason == "completed" || reason == "failed") ? `${v.passed} of ${v.parts} parts passed` : reason == "completed" ? "done" : reason
+  const spent = approxMoney(r.estimatedComputeUsd ?? 0.0)
+  const after = v.vendor == "modal" ? `the sandbox is ended${itemGap.GAP}${spent} of compute` + (reason == "completed" || reason == "failed" ? `${itemGap.GAP}a volume and network are extra` : "") : v.vendor == "vast" ? `the machine is destroyed, and Vast.ai no longer lists it${itemGap.GAP}${spent} for the machine and its disk, ${v.vastNet == "network free" ? "network free" : "network extra"}` : (reason == "cancelled" && v.active != 0 ? `the command was killed there${itemGap.GAP}` : "") + `Mercury\u{2019}s folder is removed${itemGap.GAP}the machine stays on`
+  termLine(v.term, joined([v.target, state, measuredDuration(r.elapsedMs ?? 0), after]))
+  if (reason == "failed" && v.startedAny) {
+    termLine(v.term, `Its log again: mercury cloud logs ${v.id}`)
+  } else if (reason == "deadline" && v.vendor == "box") {
+    termLine(v.term, "A longer run: add --max-seconds <N>")
+  }
+  v.finish = null
+}
+
+function toolGist(tool: string, input: json.Value): string {
+  if (tool == "Bash") {
+    const command = wirecore.at(input, "command")
+    if (command != null && command.kind == "string") {
+      return inline(command.string)
+    }
+  }
+  if (tool == "Read" || tool == "Edit" || tool == "Write") {
+    const path = wirecore.at(input, "file_path")
+    if (path != null && path.kind == "string") {
+      return inline(path.string)
+    }
+  }
+  return ""
+}
+
+function firstErrorLine(output: json.Value): string {
+  if (output == null || output.kind != "string") {
+    return ""
+  }
+  const stripped = regex.replace(TAGS_RE, terminalText(output.string), " ")
+  for (const each of stripped.split("\n")) {
+    const clean = inline(each)
+    if (clean != "") {
+      return clean
+    }
+  }
+  return ""
+}
+
+function site(address: string | null): string {
+  const url = webUrl.parse(address ?? "")
+  return url == null ? "the pinned address" : inline(url.hostname)
+}
+
+function nodeArrivalWords(row: Row): string {
+  if (row.road == "fetched") {
+    return `the machine downloaded Mercury\u{2019}s Node from ${site(row.from)} itself${itemGap.GAP}it is the archive this build pins`
+  }
+  const sending = `sending Mercury\u{2019}s Node from this computer (${uploadSize(row.bytes ?? 0)})`
+  const tool = inline(row.tool ?? "")
+  switch (row.why ?? "") {
+    case "no-tool": return `${sending}${itemGap.GAP}the machine has neither curl nor wget to download it itself`
+    case "digest": return `what the machine downloaded from ${site(row.from)} is not the Node archive this build pins, so none of it is used${itemGap.GAP}${sending}`
+    case "timeout": return `the machine\u{2019}s own download of Mercury\u{2019}s Node from ${site(row.from)} did not finish in ${row.seconds ?? 0} s${itemGap.GAP}${sending}`
+    case "failed": return `the machine could not download Mercury\u{2019}s Node from ${site(row.from)} itself (${tool} exited ${row.exit ?? 0})${itemGap.GAP}${sending}`
+  }
+  return sending
+}
+
+function uploadedWhat(uploaded: string[]): string {
+  const hasBuild = uploaded.includes("build")
+  const hasNode = uploaded.includes("node")
+  if (hasBuild && hasNode) {
+    return "Mercury\u{2019}s build and Node"
+  }
+  if (hasBuild) {
+    return "Mercury\u{2019}s build"
+  }
+  if (hasNode) {
+    return "Node"
+  }
+  return uploaded.join(" and ")
+}
+
+function formatOutcomeError(message: string, id: string): string {
+  const clean = inline(regex.replace(API_ERROR_RE, message, ""))
+  const maxCalls = group(MAX_CALLS_RE, clean, 1)
+  if (maxCalls != null) {
+    return `It has made its ${countWord(parseInt(maxCalls) ?? 0, "model call")}, the limit you set. Start it again with a larger --max-calls; its commits so far are at the ref below.`
+  }
+  const buildDiff = regex.find(BUILD_DIFF_RE, clean, 0)
+  if (buildDiff != null && id != "") {
+    return `Mercury on this computer changed during the run (build ${regex.group(buildDiff, clean, 1) ?? ""} there, ${regex.group(buildDiff, clean, 2) ?? ""} here)${itemGap.GAP}start the agent again; its commits so far are at refs/mercury/cloud/${id}/head`
+  }
+  return clean
+}
+
+function agentOf(rest: string[], out: CloudStream, tell: Tell, replay: ReplaySeed | null, attachMode: bool): AgentView uses shell {
+  const split = rest.indexOf("--")
+  return { term: terminalOf(out, replay == null), flags: split < 0 ? rest : rest.slice(0, split), task: split < 0 ? "" : truncate.truncateToWidth(inline(rest.slice(split + 1).join(" ")), 60), tell, attachMode, replayed: replay != null, target: replay?.target ?? "", vendor: replay?.vendor ?? "box", started: 0, phaseStarted: 0, lastRow: 0, startedAny: false, buildingImage: false, buildNote: "", vastNet: "network extra", step: null, ctrl: "", doing: "waiting for the model", toolStarted: null, reconnectStarted: null, nextTryAt: null, lastReconnectWords: "", id: replay?.id ?? "", expires: replay?.expires ?? "", rate: replay?.rate, life: 3600, calls: null, spentUsd: null, budgetUsd: null, modelWait: null, commits: 0, ref: null, attached: false, callTools: new Map(), seenCommits: new Map(), finish: null }
+}
+
+function agentSeedAttach(mut v: AgentView, seed: ReplaySeed, budgetUsd: float | null) uses clock {
+  v.target = seed.target
+  v.vendor = seed.vendor
+  v.id = seed.id
+  v.expires = seed.expires
+  v.rate = seed.rate
+  if (budgetUsd != null) {
+    v.budgetUsd = budgetUsd
+  }
+  v.ref = `refs/mercury/cloud/${seed.id}/head`
+  v.started = clock.now()
+  v.lastRow = v.started
+}
+
+function agentDefaultCtrl(v: AgentView): string {
+  if (v.vendor == "modal") {
+    return "Ctrl+C ends the sandbox"
+  }
+  if (v.vendor == "vast") {
+    return "Ctrl+C destroys it"
+  }
+  return "Ctrl+C stops it"
+}
+
+function agentStatus(v: AgentView, width: int): string uses files, shell, clock {
+  const now = clock.now()
+  const lostAt = v.reconnectStarted
+  if (lostAt != null) {
+    const lost = duration(max(0, now - lostAt))
+    const waitS = max(0, Math.ceil(((v.nextTryAt ?? now) - now) / 1000.0))
+    const stay = v.expires != "" ? `the agent goes on there until ${clockAt(v.expires)}` : ""
+    return fitStatus(`${v.target}${itemGap.GAP}`, `no answer from the machine for ${lost}`, "", [`next try in ${waitS}s`, stay], width)
+  }
+  const elapsedMs = max(0, now - v.started)
+  const rate = v.rate
+  const ratePart = v.vendor == "vast" && rate != null && v.id != "" ? `${money(rate)}/hr` : ""
+  const compute = rate == null || v.id == "" ? "" : `${approxMoney(rate * Math.min(elapsedMs / 1000.0, 0.0 + v.life) / 3600.0)} so far`
+  const step = v.step
+  if (step != null) {
+    const waiting = step.endsWith("\u{2026}")
+    const age = duration(waiting ? max(0, now - v.phaseStarted) : elapsedMs)
+    const suffix = waiting ? " " + age : itemGap.GAP + age
+    const extra = v.buildingImage ? [v.ctrl, v.buildNote] : [ratePart, compute, v.ctrl]
+    return fitStatus(`${v.target}${itemGap.GAP}`, step, suffix, extra, width)
+  }
+  const held = v.modelWait
+  if (held != null) {
+    const waitAge = duration(max(0, now - held.since))
+    const who = held.waiting == 1 ? "1 model call waits" : `${held.waiting} model calls wait`
+    const base = `${v.target}${itemGap.GAP}agent${itemGap.GAP}${who} for room in the ${exactMoney(held.budgetUsd)} budget${itemGap.GAP}${waitAge}`
+    const shortMoney = `${approxMoney(held.spentUsd)} spent, ${money(held.heldUsd)} held`
+    const longMoney = `${shortMoney} for calls still running`
+    const extras = [ratePart, compute, v.ctrl].filter(each => each != "")
+    const pick = (leadText: string): string => {
+      let out = leadText
+      for (const extra of extras) {
+        if (wrap.width(out) + 3 + wrap.width(extra) > width) {
+          break
+        }
+        out += itemGap.GAP + extra
+      }
+      return truncate.truncateToWidth(out, width)
+    }
+    if (wrap.width(base) + 3 + wrap.width(longMoney) <= width) {
+      return pick(`${base}${itemGap.GAP}${longMoney}`)
+    }
+    if (wrap.width(base) + 3 + wrap.width(shortMoney) <= width) {
+      return pick(`${base}${itemGap.GAP}${shortMoney}`)
+    }
+    return truncate.truncateToWidth(base, width)
+  }
+  const age = duration(max(0, now - (v.toolStarted ?? v.started)))
+  const calls = v.calls
+  const spentUsd = v.spentUsd
+  const budgetUsd = v.budgetUsd
+  const spend = calls != null && spentUsd != null ? budgetUsd != null ? `${countWord(calls, "call")}, ~${money(spentUsd)} of ${exactMoney(budgetUsd)}` : `${countWord(calls, "call")}, ~${money(spentUsd)} so far` : ""
+  const quiet = now - v.lastRow >= 10000 ? `quiet ${duration(now - v.lastRow)}` : ""
+  return fitStatus(`${v.target}${itemGap.GAP}agent${itemGap.GAP}`, v.doing, `${itemGap.GAP}${age}`, [spend, ratePart, compute, quiet, v.ctrl], width)
+}
+
+function agentWait(mut v: AgentView) uses screen, files, shell, clock {
+  termWait(v.term, agentStatus(v, termWidth(v.term)))
+}
+
+function agentRefresh(mut v: AgentView) uses screen, files, shell, clock {
+  termRefresh(v.term, agentStatus(v, termWidth(v.term)))
+}
+
+function agentPhase(mut v: AgentView, step: string, ctrl: string) uses screen, files, shell, clock {
+  v.step = step
+  v.ctrl = ctrl
+  v.phaseStarted = clock.now()
+  agentWait(v)
+}
+
+function agentProgress(mut v: AgentView, event: Progress) uses screen, files, shell, clock {
+  const step = vastStep(event)
+  if (step != null) {
+    agentPhase(v, step, "Ctrl+C destroys it")
+    return
+  }
+  if (event.type == "image-build-start") {
+    v.buildingImage = true
+    v.buildNote = `about ${durationLimit(event.estimatedSeconds ?? 0)}, once`
+    agentPhase(v, "building Mercury\u{2019}s image\u{2026}", "Ctrl+C stops waiting, not the build")
+    return
+  }
+  if (event.type == "image-build-done") {
+    v.buildingImage = false
+    v.buildNote = ""
+    termLine(v.term, `${v.target}${itemGap.GAP}image built${itemGap.GAP}${measuredDuration(event.elapsedMs ?? 0)}${itemGap.GAP}kept on Modal for next time`)
+    agentPhase(v, "renting a sandbox\u{2026}", "Ctrl+C ends it")
+  }
+}
+
+function agentConfirm(mut v: AgentView, plan: AgentPlan, ask: Ask | null): bool uses screen, files, shell, clock, network, random, secrets fails hostCosts.Refused | hostVendors.NotYet | modelCost.NotYet {
+  v.target = plan.target
+  v.vendor = plan.vendor
+  v.budgetUsd = plan.modelBudgetUsd
+  const maxSeconds = parseInt(flagOf(v.flags, "--max-seconds") ?? "3600") ?? 0
+  const budget = exactMoney(plan.modelBudgetUsd)
+  let unpriced: string[] = []
+  for (const name of plan.models) {
+    if (modelCost.modelPricingBasis(name) == "unpriced") {
+      unpriced.push(name)
+    }
+  }
+  const unpricedClause = unpriced.length > 0 ? `${itemGap.GAP}Mercury has no price for ${unpriced.join(", ")}: only the ${plan.maxCalls}-call limit stops those` : ""
+  const vast = plan.vast ?? plan.facts
+  for (const notice of vast?.unconfirmedNotices ?? plan.unconfirmedNotices ?? []) {
+    v.tell(notice)
+  }
+  const head = joined([`Start an agent on ${v.target}`, v.task])
+  const sends = `SENDS${itemGap.GAP}every file of this commit, secrets in them included, the task, and this build of Mercury${itemGap.GAP}not its history, nothing uncommitted, nothing from outside this repository`
+  const runs = `RUNS${itemGap.GAP}without permission prompts, as the SSH user on that machine${itemGap.GAP}this computer makes its model calls, so no key or sign-in goes there`
+  const modelBills = `BILLS${itemGap.GAP}model calls on your accounts${itemGap.GAP}${plan.models.join(", ")}${itemGap.GAP}no new call once they have cost ${budget} or after ${plan.maxCalls} calls${itemGap.GAP}calls already running can pass it${unpricedClause}`
+  const returns = `RETURNS${itemGap.GAP}its commits as refs/mercury/cloud/<runner>/head${itemGap.GAP}nothing is merged or checked out${itemGap.GAP}they were written on that machine: read them before you merge`
+  if (v.vendor == "vast") {
+    const card = vastCard(vast, plan.ratePerHourUsd, plan.limitSeconds, plan.estimatedComputeUsd, plan.inetUpCostPerGb, plan.inetDownCostPerGb, plan.maxNetworkUsd, maxSeconds)
+    v.rate = card.rate
+    v.life = card.life
+    v.vastNet = card.vastNet
+    const lines = [
+      head,
+      sends,
+      NODE_DOWNLOAD,
+      `SEEN BY${itemGap.GAP}whoever hosts that Vast.ai machine can read what is sent and everything that runs there`,
+      runs,
+      card.billsLine + VAST_START_WAIT,
+      ...card.netLine,
+      modelBills,
+      `ENDS${itemGap.GAP}when the agent finishes, on Ctrl+C, or after ${durationLimit(v.life)}: Mercury destroys the machine and checks that it is gone`,
+      `IF THIS COMPUTER IS GONE${itemGap.GAP}billing goes on until you next run Mercury, or until your Vast.ai balance runs out${itemGap.GAP}a saved card removes that last limit`,
+      `KEY${itemGap.GAP}${hostVendors.vendorKeyNotice("vast")}`,
+      returns
+    ]
+    v.tell(lines.join("\n"))
+    if (ask != null && !ask(`${card.question}start the agent, with up to ${budget} of model calls?`)) {
+      return false
+    }
+    v.started = clock.now()
+    v.lastRow = v.started
+    agentPhase(v, "renting a Vast.ai machine\u{2026}", "Ctrl+C destroys it")
+    return true
+  }
+  const modal = v.vendor == "modal"
+  const cap = modal ? modalCapInfo(plan.capUsd ?? 0.0, maxSeconds) : { life: hostCosts.runnerComputeSeconds(0.0, 0.0, maxSeconds * 1000), most: "$0.00" }
+  v.life = cap.life
+  const firstTime = modal && plan.buildsDefaultImage == true ? [`FIRST TIME${itemGap.GAP}builds Mercury\u{2019}s image on Modal, about ${durationLimit(plan.defaultImageBuildEstimateSeconds ?? 60)}, once${itemGap.GAP}its time counts in the same limit`] : []
+  const lines = [
+    head,
+    sends,
+    NODE_DOWNLOAD,
+    modal ? `SEEN BY${itemGap.GAP}Modal runs the sandbox and can read what is sent and everything that runs there` : `SEEN BY${itemGap.GAP}whoever runs ${v.target} can read what is sent and everything that runs there`,
+    runs,
+    ...firstTime,
+    ...(modal ? [`BILLS${itemGap.GAP}Modal bills your account for a sandbox${itemGap.GAP}${money(hostCosts.modalComputeRate())}/hr${itemGap.GAP}at most ${cap.most} of compute: Modal stops it after ${durationLimit(v.life)}${itemGap.GAP}a volume and network are extra`] : []),
+    modelBills,
+    modal ? `ENDS${itemGap.GAP}when the agent finishes, on Ctrl+C, or when Modal stops it after ${durationLimit(v.life)}, with this computer on or off` : `ENDS${itemGap.GAP}when the agent finishes, on Ctrl+C, or after ${durationLimit(v.life)}${itemGap.GAP}Mercury removes its folder and the machine stays on`,
+    returns
+  ]
+  v.tell(lines.join("\n"))
+  if (ask != null && !ask(modal ? `Rent a Modal sandbox (at most ${cap.most} of compute) and start the agent, with up to ${budget} of model calls?` : `Start the agent on ${v.target}, with up to ${budget} of model calls?`)) {
+    return false
+  }
+  v.started = clock.now()
+  v.lastRow = v.started
+  agentPhase(v, modal ? "renting a sandbox\u{2026}" : "connecting\u{2026}", modal ? "Ctrl+C ends it" : `Ctrl+C stops${itemGap.GAP}nothing has started`)
+  return true
+}
+
+function agentReconnected(mut v: AgentView) uses screen, files, shell, clock {
+  const lostAt = v.reconnectStarted
+  if (lostAt == null) {
+    return
+  }
+  const down = duration(max(0, clock.now() - lostAt))
+  v.reconnectStarted = null
+  v.nextTryAt = null
+  termLine(v.term, `${v.target}${itemGap.GAP}connected again after ${down}`)
+  agentWait(v)
+}
+
+function agentNested(mut v: AgentView, row: json.Value) uses screen, files, shell, clock {
+  const kind = wirecore.text(row, "type")
+  if (kind == "wait" && wirecore.text(row, "state") == "first_byte") {
+    v.doing = "waiting for the model"
+    v.toolStarted = null
+    agentRefresh(v)
+    return
+  }
+  if (kind == "tool_call") {
+    const named = wirecore.at(row, "tool")
+    const tool = named != null && named.kind == "string" ? inline(named.string) : "tool"
+    const gist = toolGist(tool, wirecore.at(row, "input"))
+    const callId = wirecore.at(row, "call_id")
+    if (callId != null && callId.kind == "string") {
+      v.callTools.set(callId.string, tool)
+    }
+    v.doing = gist != "" ? `${tool}${itemGap.GAP}${gist}` : tool
+    v.toolStarted = clock.now()
+    if (tool != "CrewBoard") {
+      termLine(v.term, truncate.truncateToWidth(joined([v.target, tool, gist]), termWidth(v.term)))
+    }
+    agentRefresh(v)
+    return
+  }
+  if (kind == "tool_update") {
+    const elapsed = wirecore.at(row, "elapsed_s")
+    if (elapsed != null && elapsed.kind == "int") {
+      v.toolStarted = clock.now() - elapsed.int * 1000
+    } else if (elapsed != null && elapsed.kind == "decimal") {
+      const seconds = parseFloat(elapsed.literal)
+      if (Number.isFinite(seconds)) {
+        v.toolStarted = clock.now() - Math.round(seconds * 1000.0)
+      }
+    }
+    agentRefresh(v)
+    return
+  }
+  if (kind == "tool_result") {
+    const callId = wirecore.text(row, "call_id")
+    const tool = (callId != "" ? v.callTools.get(callId) : null) ?? "tool"
+    if (callId != "") {
+      v.callTools.delete(callId)
+    }
+    v.doing = "waiting for the model"
+    v.toolStarted = null
+    if (wirecore.text(row, "status") != "ok") {
+      const detail = firstErrorLine(wirecore.at(row, "output"))
+      termLine(v.term, truncate.truncateToWidth(joined([v.target, `${tool} did not work`, detail]), termWidth(v.term)))
+    }
+    agentRefresh(v)
+    return
+  }
+  const text = wirecore.at(row, "text")
+  if (kind == "text" && text != null && text.kind == "string") {
+    let lines = terminalText(text.string).split("\r").join("").split("\n")
+    while (lines.length > 0 && lines[0].trim() == "") {
+      lines = lines.slice(1)
+    }
+    while (lines.length > 0 && lines[lines.length - 1].trim() == "") {
+      lines.pop()
+    }
+    if (lines.length == 0) {
+      return
+    }
+    termLine(v.term, `${v.target}${itemGap.GAP}agent: ${lines[0]}`)
+    for (const each of lines.slice(1)) {
+      termLine(v.term, `  ${each}`)
+    }
+    agentRefresh(v)
+    return
+  }
+  if (kind == "outcome" && wirecore.text(row, "status") != "completed") {
+    const err = wirecore.at(row, "error")
+    const raw = err != null && err.kind == "string" ? err.string : wirecore.text(err, "message")
+    const msg = raw != "" ? formatOutcomeError(raw, v.id) : ""
+    termLine(v.term, joined([v.target, "the agent stopped", msg]))
+    agentRefresh(v)
+    return
+  }
+  agentRefresh(v)
+}
+
+function capped(items: string[]): Fit {
+  return items.length <= 4 ? { text: items.join(", "), cut: false } : { text: `${items.slice(0, 4).join(", ")} and ${items.length - 4} more`, cut: true }
+}
+
+function agentSay(mut v: AgentView, words: string) uses screen {
+  termLine(v.term, v.target + itemGap.GAP + words)
+}
+
+function agentCommits(mut v: AgentView, r: Row) uses screen, files, shell, clock {
+  v.lastRow = clock.now()
+  agentReconnected(v)
+  const failed = r.failed
+  const ref = r.ref
+  const headCommit = r.head
+  const commits = r.commits
+  if (failed != null && failed != "") {
+    agentSay(v, `could not fetch its commits${itemGap.GAP}${inline(failed)}${itemGap.GAP}tried again when it ends`)
+  } else if (ref != null && ref != "" && headCommit != null && headCommit != "" && commits != null) {
+    v.commits = commits
+    v.ref = ref
+    const uninspected = r.uninspected
+    if (uninspected != null && uninspected != "") {
+      const cause = group(PAREN_RE, uninspected, 1) ?? (uninspected.includes("too large") ? "it is too large" : inline(uninspected))
+      agentSay(v, `${countWord(commits, "commit")} fetched, not inspected (${inline(cause)})${itemGap.GAP}nothing in them has been checked: read every file before you merge`)
+    } else {
+      agentSay(v, `${countWord(commits, "commit")} fetched${itemGap.GAP}${headCommit.slice(0, 7)}${itemGap.GAP}${ref}`)
+    }
+    let fresh: CommitLog[] = []
+    for (const item of r.log ?? []) {
+      if (!v.seenCommits.has(item.id)) {
+        v.seenCommits.set(item.id, true)
+        fresh.push(item)
+      }
+    }
+    for (const item of fresh.slice(0, 10)) {
+      termLine(v.term, truncate.truncateToWidth(`  ${item.id.slice(0, 7)} ${inline(item.subject)}`, termWidth(v.term)))
+    }
+    if (fresh.length > 10) {
+      termLine(v.term, `  \u{2026} and ${fresh.length - 10} more: git log --oneline HEAD..${ref} | cat -v`)
+    }
+    let anyCut = false
+    const steers = r.steers ?? []
+    if (steers.length > 0) {
+      const list = capped(steers.map(p => truncate.truncateToWidth(inline(p), 60)))
+      anyCut = anyCut || list.cut
+      agentSay(v, `these change what Mercury runs or reads here once merged: ${list.text}${itemGap.GAP}read them first`)
+    }
+    const links = r.links ?? []
+    if (links.length > 0) {
+      const list = capped(links.map(l => `${truncate.truncateToWidth(inline(l.path), 60)} \u{2192} ${truncate.truncateToWidth(inline(l.target), 60)}`))
+      anyCut = anyCut || list.cut
+      agentSay(v, `links in it: ${list.text}`)
+    }
+    const collides = r.collides ?? []
+    if (collides.length > 0) {
+      const list = capped(collides.map(pair => `${truncate.truncateToWidth(inline(pair[0] ?? ""), 60)} / ${truncate.truncateToWidth(inline(pair[1] ?? ""), 60)}`))
+      anyCut = anyCut || list.cut
+      agentSay(v, `names that collide on this disk: ${list.text}`)
+    }
+    if (anyCut) {
+      termLine(v.term, `Every changed path: git diff --stat HEAD...${ref} | cat -v`)
+    }
+    const controlChars = r.controlChars ?? []
+    if (controlChars.length > 0) {
+      const list = capped(controlChars.map(p => truncate.truncateToWidth(inline(p), 60)))
+      agentSay(v, `${list.text} ${controlChars.length == 1 ? "holds" : "hold"} characters a terminal hides${itemGap.GAP}read ${controlChars.length == 1 ? "it" : "them"} with cat -v`)
+    }
+  }
+  agentRefresh(v)
+}
+
+function agentWrite(mut v: AgentView, line: string) uses screen, files, shell, clock fails json.BadJson | json.Mismatch {
+  const r = json.parse<Row>(line)
+  if (r.type == "image-build-start" || r.type == "image-build-done") {
+    agentProgress(v, { type: r.type, estimatedSeconds: r.estimatedSeconds, elapsedMs: r.elapsedMs })
+    return
+  }
+  switch (r.type) {
+    case "lease": {
+      v.buildingImage = false
+      v.buildNote = ""
+      v.id = r.runner ?? ""
+      if (r.vendor != null && r.vendor != "") {
+        v.vendor = r.vendor
+      }
+      v.rate = r.pricePerHour ?? v.rate
+      v.expires = r.expiresAt ?? ""
+      for (const words of leaseSaid(v.vendor, v.rate, v.vastNet, v.id, v.expires, r.hostKeySaved)) {
+        agentSay(v, words)
+      }
+      agentPhase(v, "sending your commit and Mercury\u{2019}s build\u{2026}", agentDefaultCtrl(v))
+    }
+    case "node": {
+      agentSay(v, nodeArrivalWords(r))
+    }
+    case "staged": {
+      const uploaded = r.uploaded ?? []
+      const commit = (r.commit ?? "").slice(0, 7)
+      agentSay(v, uploaded.length > 0 ? `commit ${commit} sent${itemGap.GAP}${uploadedWhat(uploaded)} sent (${uploadSize(r.uploadedBytes ?? 0)}), kept on the machine for next time` : `commit ${commit} sent${itemGap.GAP}Mercury\u{2019}s build was already there`)
+      agentPhase(v, "starting the agent\u{2026}", agentDefaultCtrl(v))
+    }
+    case "started": {
+      v.startedAny = true
+      v.budgetUsd = r.modelBudgetUsd
+      v.ref = r.ref
+      agentSay(v, `agent started${itemGap.GAP}${(r.models ?? []).join(", ")}${itemGap.GAP}${exactMoney(r.modelBudgetUsd ?? 0.0)} or ${r.maxCalls ?? 0} calls`)
+      v.step = null
+      v.doing = "waiting for the model"
+      v.lastRow = clock.now()
+      v.ctrl = agentDefaultCtrl(v)
+      agentWait(v)
+    }
+    case "agent": {
+      v.lastRow = clock.now()
+      agentReconnected(v)
+      const nested = r.row
+      if (nested != null && nested.kind == "map") {
+        agentNested(v, nested)
+      } else if (r.text != null && inline(r.text) != "") {
+        termLine(v.term, truncate.truncateToWidth(`${v.target}${itemGap.GAP}${inline(r.text)}`, termWidth(v.term)))
+      }
+    }
+    case "board": {
+      v.lastRow = clock.now()
+      const head = joined([v.target, "on the agent\u{2019}s own board, not yours", r.kind != null ? inline(r.kind) : "", r.about != null ? inline(r.about) : ""])
+      termLine(v.term, `${head}: ${inline(r.text ?? "")}`)
+      agentRefresh(v)
+    }
+    case "commits": {
+      agentCommits(v, r)
+    }
+    case "reconnecting": {
+      v.lastRow = clock.now()
+      v.lastReconnectWords = r.words != null && r.words != "" ? inline(r.words) : ""
+      if (v.reconnectStarted == null) {
+        v.reconnectStarted = clock.now()
+        termLine(v.term, joined([v.target, "connection lost", v.lastReconnectWords]))
+      }
+      v.nextTryAt = clock.now() + (r.waitMs ?? 0)
+      agentWait(v)
+    }
+    case "model": {
+      v.calls = r.calls
+      v.spentUsd = r.spentUsd
+      v.budgetUsd = r.budgetUsd
+    }
+    case "model-wait": {
+      v.lastRow = clock.now()
+      agentReconnected(v)
+      const waiting = r.waiting ?? 0
+      if (waiting > 0) {
+        v.modelWait = { waiting, spentUsd: r.spentUsd ?? 0.0, heldUsd: r.heldUsd ?? 0.0, budgetUsd: r.budgetUsd ?? 0.0, since: v.modelWait?.since ?? clock.now() }
+        agentWait(v)
+      } else {
+        v.modelWait = null
+        agentRefresh(v)
+      }
+    }
+    case "returned": {
+      v.lastRow = clock.now()
+      agentReconnected(v)
+      const commits = r.commits ?? 0
+      const ref = r.ref
+      if (commits > 0 && ref != null && ref != "") {
+        v.commits = commits
+        v.ref = ref
+      }
+      const code = r.code ?? 0
+      const result = commits > 0 && ref != null && ref != "" ? `${countWord(commits, "commit")} at ${ref}` : "it made no commit"
+      agentSay(v, `${code == 0 ? "the agent finished" : `the agent stopped early (exit ${code})`}${itemGap.GAP}${result}`)
+      agentPhase(v, endingStep(v.vendor), "")
+    }
+    case "attached": {
+      v.attached = true
+      v.startedAny = true
+      v.calls = r.calls
+      v.spentUsd = r.spentUsd
+      agentSay(v, `following runner ${v.id} again${itemGap.GAP}${countWord(r.calls ?? 0, "model call")}, ~${money(r.spentUsd ?? 0.0)} so far`)
+      v.step = null
+      v.doing = "waiting for the model"
+      v.lastRow = clock.now()
+      v.ctrl = "Ctrl+C stops following, the agent goes on"
+      agentWait(v)
+    }
+    case "detached": {
+      termStop(v.term)
+      agentEmitDetached(v, r.words ?? "", r.expiresAt ?? "")
+    }
+    case "warning": {
+      termLine(v.term, inline(r.words ?? ""))
+      agentRefresh(v)
+    }
+    case "failed": {
+      if (v.replayed) {
+        const words = r.words ?? ""
+        for (const each of presentSharedError("agent", v.target, v.id, v.vendor, v.rate, v.expires, words) ?? [`${v.target}${itemGap.GAP}${inline(words)}`]) {
+          termLine(v.term, each)
+        }
+      }
+    }
+    case "finished": {
+      v.finish = r
+      termStop(v.term)
+    }
+  }
+}
+
+function agentSpendWords(v: AgentView): string {
+  const calls = v.calls
+  const spentUsd = v.spentUsd
+  if (calls == null || spentUsd == null) {
+    return ""
+  }
+  const head = countWord(calls, "model call")
+  const budgetUsd = v.budgetUsd
+  return budgetUsd != null ? `${head}, ~${money(spentUsd)} of ${exactMoney(budgetUsd)}` : `${head}, ~${money(spentUsd)} so far`
+}
+
+function agentEmitDetached(mut v: AgentView, words: string, expiresAt: string) uses screen, files, shell, clock {
+  const elapsed = duration(max(0, clock.now() - (v.reconnectStarted ?? v.started)))
+  const fromWords = group(PAREN_DOT_RE, words, 1)
+  const cause = inline(v.lastReconnectWords != "" ? v.lastReconnectWords : fromWords ?? "")
+  termLine(v.term, joined([v.target, `gave up reaching the machine after ${elapsed}`, cause, agentSpendWords(v)]))
+  const ref = v.ref ?? `refs/mercury/cloud/${v.id}/head`
+  termLine(v.term, v.vendor == "modal" ? `${v.target}${itemGap.GAP}if the sandbox still runs it bills ${money(v.rate ?? hostCosts.modalComputeRate())}/hr until Modal stops it, by ${clockAt(expiresAt)} at the latest${itemGap.GAP}commits fetched so far are at ${ref}` : v.vendor == "vast" ? `${v.target}${itemGap.GAP}if the machine still runs it bills ${money(v.rate ?? 0.0)}/hr until you destroy it${itemGap.GAP}commits fetched so far are at ${ref}` : `${v.target}${itemGap.GAP}the agent goes on there until ${clockAt(expiresAt)}, and your code stays on that machine until then${itemGap.GAP}commits fetched so far are at ${ref}`)
+  termLine(v.term, `Follow it again: mercury cloud attach ${v.id}${itemGap.GAP}remove it now: mercury cloud down ${v.id}`)
+}
+
+function agentPrint(mut v: AgentView, text: string) uses screen, files, shell, clock {
+  termStop(v.term)
+  if (v.finish != null && text == v.finish.reason) {
+    return
+  }
+  if (v.buildingImage && v.id == "" && text == "cancelled") {
+    v.buildingImage = false
+    termLine(v.term, `${v.target}${itemGap.GAP}stopped waiting for the image${itemGap.GAP}no sandbox was started${itemGap.GAP}the build may still finish at Modal and bill its seconds; the next run finds it or builds again`)
+    return
+  }
+  if (v.attachMode && text == "cancelled" && v.attached && v.finish == null) {
+    const until = v.expires != "" ? ` until ${clockAt(v.expires)}` : ""
+    termLine(v.term, `${v.target}${itemGap.GAP}stopped following${itemGap.GAP}the agent goes on there${until}`)
+    termLine(v.term, `Follow it again: mercury cloud attach ${v.id}${itemGap.GAP}stop it: mercury cloud down ${v.id}`)
+    return
+  }
+  if (v.attachMode) {
+    const ended = regex.find(ENDED_RE, text, 0)
+    if (ended != null) {
+      const runner = regex.group(ended, text, 1) ?? ""
+      let why = regex.group(ended, text, 2) ?? ""
+      const record: runnerLease.RunnerRecord | null = runnerLease.readRunnerRecord(runner) catch { null }
+      if (record != null) {
+        why = reasonWords(record.reason ?? record.status)
+      }
+      termLine(v.term, `Runner ${runner} has ended (${why}), so there is nothing to follow. Its log: mercury cloud logs ${runner}`)
+      return
+    }
+    const noAgent = group(NO_AGENT_RE, text, 1)
+    if (noAgent != null) {
+      termLine(v.term, `Runner ${noAgent} runs a command, not an agent, and its own terminal follows it. Its log so far: mercury cloud logs ${noAgent}`)
+      return
+    }
+    if (text.startsWith("the runner cannot be reached over SSH after") && v.id != "") {
+      agentEmitDetached(v, text, v.expires)
+      return
+    }
+  }
+  const lines = presentCommandUsage(v.attachMode ? "attach" : "agent", text) ?? presentSharedError("agent", v.target, v.id, v.vendor, v.rate, v.expires, text)
+  if (lines != null) {
+    for (const each of lines) {
+      termLine(v.term, each)
+    }
+    return
+  }
+  termLine(v.term, text)
+}
+
+function agentClose(mut v: AgentView) uses screen {
+  termStop(v.term)
+  const r = v.finish
+  if (r == null) {
+    return
+  }
+  const reason = r.reason ?? ""
+  const elapsedMs = r.elapsedMs
+  const time = elapsedMs != null ? measuredDuration(elapsedMs) : ""
+  const spend = agentSpendWords(v)
+  const state = reason == "cancelled" ? "stopped by Ctrl+C" : reason == "deadline" ? "stopped at its time limit" : reason == "idle" ? "stopped after no use" : reason == "operator" ? "stopped by mercury cloud down from another terminal" : reason == "network-limit" ? "stopped at its network charge limit" : reason == "completed" ? "done" : reason
+  const estimate = r.estimatedComputeUsd
+  const after = v.vendor == "modal" ? estimate != null ? `the sandbox is ended${itemGap.GAP}${approxMoney(estimate)} of compute` + (reason == "completed" || reason == "failed" ? `${itemGap.GAP}a volume and network are extra` : "") : "the sandbox is ended" : v.vendor == "vast" ? estimate != null ? `the machine is destroyed, and Vast.ai no longer lists it${itemGap.GAP}${approxMoney(estimate)} for the machine and its disk, ${v.vastNet == "network free" ? "network free" : "network extra"}` : "the machine is destroyed, and Vast.ai no longer lists it" : (reason == "cancelled" || reason == "operator" ? `the agent was ended there${itemGap.GAP}` : "") + `Mercury\u{2019}s folder is removed${itemGap.GAP}the machine stays on`
+  termLine(v.term, joined([v.target, state, time, spend, after]))
+  if (reason == "failed" && v.startedAny) {
+    termLine(v.term, `Its log again: mercury cloud logs ${v.id}`)
+  }
+  const ref = v.ref
+  if (v.commits > 0 && ref != null && ref != "") {
+    termLine(v.term, `They were written on that machine. Read them before you merge: git diff HEAD...${ref} | cat -v`)
+  }
+  v.finish = null
+}
+
+function seedOf(record: runnerLease.RunnerRecord, target: string, id: string): ReplaySeed {
+  return { target, vendor: record.vendor, id, expires: record.expiresAt, rate: record.vendor == "box" ? null : record.pricePerHour }
+}
+
+function sessionOf(action: string, term: Terminal, ci: CiView | null, agent: AgentView | null, requested: string | null): CloudSession {
+  return { action, term, ci, agent, requested, logId: "", logRunning: false }
+}
+
+function createCloudSession(action: string | null, rest: string[], out: CloudStream, tell: Tell | null): CloudSession | null uses shell, files, clock {
+  const told: Tell = tell ?? stderrTell
+  if (action == "ci") {
+    return sessionOf("ci", terminalOf(out, false), ciOf(rest, out, told, null, false), null, null)
+  }
+  if (action == "agent") {
+    return sessionOf("agent", terminalOf(out, false), null, agentOf(rest, out, told, null, false), null)
+  }
+  if (action == "attach") {
+    return attachOf(rest, out, told)
+  }
+  if (action == "ls" || action == "logs" || action == "mode") {
+    return sessionOf(action ?? "", terminalOf(out, false), null, null, rest[0] ?? null)
+  }
+  if (action == "down") {
+    return sessionOf("down", terminalOf(out, true), null, null, null)
+  }
+  if (action == "profile") {
+    return null
+  }
+  if (action != null && action != "" && action != "--help" && action != "-h") {
+    return sessionOf(action ?? "", terminalOf(out, false), null, null, null)
+  }
+  return null
+}
+
+function attachOf(rest: string[], out: CloudStream, tell: Tell): CloudSession uses shell, files, clock {
+  const id = rest[0]
+  const ci = id != null && cloudCi.hasCloudCiRecord(id)
+  let ciView: CiView | null = ci ? ciOf([], out, tell, null, true) : null
+  let agentView: AgentView | null = ci ? null : agentOf([], out, tell, null, true)
+  if (id != null && regex.test(RUNNER_ID_RE, id)) {
+    const record: runnerLease.RunnerRecord | null = runnerLease.readRunnerRecord(id) catch { null }
+    if (record != null) {
+      const seed = seedOf(record, resolveTarget(record, hostBoxes.listBoxes()), id)
+      if (ciView != null) {
+        ciSeedAttach(ciView, seed)
+      } else if (agentView != null) {
+        agentSeedAttach(agentView, seed, readRelayLedger(id)?.maxUsd)
+      }
+    }
+  }
+  return sessionOf("attach", terminalOf(out, false), ciView, agentView, null)
+}
+
+function write(mut s: CloudSession, line: string) uses screen, files, shell, clock fails json.BadJson | json.Mismatch {
+  if (s.action == "logs") {
+    logsWrite(s, line)
+    return
+  }
+  if (s.ci != null) {
+    ciWrite(s.ci, line)
+    return
+  }
+  if (s.agent != null) {
+    agentWrite(s.agent, line)
+    return
+  }
+  termLine(s.term, line)
+}
+
+function print(mut s: CloudSession, text: string) uses screen, files, shell, clock {
+  if (s.action == "logs") {
+    printUsage(s, "logs", text)
+    return
+  }
+  if (s.ci != null) {
+    ciPrint(s.ci, text)
+    return
+  }
+  if (s.agent != null) {
+    agentPrint(s.agent, text)
+    return
+  }
+  if (s.action == "down") {
+    termStop(s.term)
+  }
+  if (s.action == "mode") {
+    modePrint(s, text)
+    return
+  }
+  printUsage(s, s.action, text)
+}
+
+function printUsage(mut s: CloudSession, action: string, text: string) uses screen {
+  const lines = presentCommandUsage(action, text)
+  if (lines != null) {
+    for (const each of lines) {
+      termLine(s.term, each)
+    }
+    return
+  }
+  termLine(s.term, text)
+}
+
+function tick(mut s: CloudSession) uses screen, files, shell, clock {
+  const now = clock.now()
+  if (s.ci != null && termDue(s.ci.term, now)) {
+    termPaint(s.ci.term, ciStatus(s.ci, termWidth(s.ci.term)))
+  }
+  if (s.agent != null && termDue(s.agent.term, now)) {
+    termPaint(s.agent.term, agentStatus(s.agent, termWidth(s.agent.term)))
+  }
+}
+
+function confirmCi(mut s: CloudSession, plan: CiPlan, ask: Ask | null): bool uses screen, files, shell, clock, network, random, secrets fails hostCosts.Refused | hostVendors.NotYet {
+  if (s.ci == null) {
+    return true
+  }
+  return ciConfirm(s.ci, plan, ask)
+}
+
+function confirmAgent(mut s: CloudSession, plan: AgentPlan, ask: Ask | null): bool uses screen, files, shell, clock, network, random, secrets fails hostCosts.Refused | hostVendors.NotYet | modelCost.NotYet {
+  if (s.agent == null) {
+    return true
+  }
+  return agentConfirm(s.agent, plan, ask)
+}
+
+function onProgress(mut s: CloudSession, event: Progress) uses screen, files, shell, clock {
+  if (s.ci != null) {
+    ciProgress(s.ci, event)
+  } else if (s.agent != null) {
+    agentProgress(s.agent, event)
+  }
+}
+
+function close(mut s: CloudSession) uses screen {
+  if (s.ci != null) {
+    ciClose(s.ci)
+  } else if (s.agent != null) {
+    agentClose(s.agent)
+  } else if (s.action == "down") {
+    termStop(s.term)
+  }
+}
+
+function modePrint(mut s: CloudSession, text: string) uses screen, files, shell {
+  if (text == "off") {
+    termLine(s.term, s.requested == "off" ? `Cloud runners: off${itemGap.GAP}nothing new starts${itemGap.GAP}a runner already started goes on: mercury cloud ls` : `Cloud runners: off${itemGap.GAP}mercury cloud ci and agent start nothing${itemGap.GAP}turn on: mercury cloud mode ask`)
+    return
+  }
+  if (text == "ask") {
+    termLine(s.term, `Cloud runners: ask${itemGap.GAP}Mercury asks here before each start${itemGap.GAP}change: mercury cloud mode off, or auto`)
+    return
+  }
+  if (text == "auto") {
+    termLine(s.term, `Cloud runners: auto${itemGap.GAP}starts are not asked, an agent\u{2019}s included${itemGap.GAP}change: mercury cloud mode ask, or off`)
+    return
+  }
+  if (text == "Cloud runner mode unchanged.") {
+    const mode = wirecore.at(wirecore.at(settings.getSettingsForSource("userSettings"), "cloudRunners"), "mode")
+    termLine(s.term, `Cloud runners stay ${mode != null && mode.kind == "string" ? mode.string : cloudRunnerModes.CLOUD_RUNNER_MODE_DEFAULT}.`)
+    return
+  }
+  const inside = ownYesReason(text)
+  const requested = s.requested
+  if (inside != null && requested != null && requested != "") {
+    termLine(s.term, `Turning cloud runners on needs your own yes, and ${inside}, so the mode is unchanged. Run mercury cloud mode ${requested} in a terminal of your own, outside a Mercury session.`)
+    return
+  }
+  printUsage(s, "mode", text)
+}
+
+function renderLs(mut s: CloudSession, records: runnerLease.RunnerRecord[]) uses screen, files, shell, clock {
+  if (records.length == 0) {
+    termLine(s.term, "No runners yet. Start one: mercury cloud ci --target box:NAME -- COMMAND")
+    return
+  }
+  const now = clock.now()
+  const boxes = hostBoxes.listBoxes()
+  let running: runnerLease.RunnerRecord[] = []
+  let toClear: runnerLease.RunnerRecord[] = []
+  let ended: runnerLease.RunnerRecord[] = []
+  for (const r of records) {
+    const expired = (parsedMs(r.expiresAt) ?? now + 1) <= now
+    if (r.status == "released") {
+      ended.push(r)
+    } else if (r.status == "unconfirmed" && r.vendor == "box" && expired) {
+      ended.push(r)
+    } else if (r.status == "unconfirmed" || (r.status == "running" && expired)) {
+      toClear.push(r)
+    } else {
+      running.push(r)
+    }
+  }
+  const cutoff = now - 24 * 60 * 60 * 1000
+  const recentEnded = ended.filter(r => {
+    const parsed = parsedMs(r.endedAt ?? r.startedAt)
+    return parsed == null || parsed >= cutoff
+  })
+  const olderCount = ended.length - recentEnded.length
+  if (running.length > 0) {
+    let rentalRateSum = 0.0
+    let rentalComputeSum = 0.0
+    let modelSpendSum = 0.0
+    let rows: string[] = []
+    for (const record of running) {
+      const target = resolveTarget(record, boxes)
+      const relay = readRelayLedger(record.id)
+      const what = inferRunnerKind(record, relay != null)
+      const elapsedMs = max(0, now - (parsedMs(record.startedAt) ?? now))
+      const priced = record.pricePerHour
+      const rate = record.vendor == "box" || priced == null || !Number.isFinite(priced) ? null : priced
+      const rentalCompute = rate == null ? 0.0 : rate * Math.min(0.0 + (record.providerSeconds ?? 0), elapsedMs / 1000.0) / 3600.0
+      if (rate != null) {
+        rentalRateSum += rate
+        rentalComputeSum += rentalCompute
+      }
+      if (relay != null) {
+        modelSpendSum += relay.spentUsd
+      }
+      if (record.status == "opening") {
+        rows.push("  " + joined([target, what, "opening", `started ${duration(elapsedMs)} ago`, record.id]))
+      } else {
+        const rentalParts: string[] = rate == null ? [] : [`${money(rate)}/hr`, `${approxMoney(rentalCompute)} so far`]
+        const spendPart = relay != null ? `${countWord(relay.calls, "call")}, ${approxMoney(relay.spentUsd)} of ${exactMoney(relay.maxUsd)}` : ""
+        rows.push("  " + joined([target, what, `running ${duration(elapsedMs)}`, ...rentalParts, `ends by ${clockAt(record.expiresAt)}`, spendPart, record.id]))
+      }
+    }
+    let heading = ["RUNNING", `${running.length}`]
+    if (rentalRateSum > 0.0) {
+      heading.push(`${money(rentalRateSum)}/hr now`)
+    }
+    if (modelSpendSum > 0.0 && rentalComputeSum == 0.0) {
+      heading.push(`${approxMoney(modelSpendSum)} of model calls so far`)
+    } else if (modelSpendSum + rentalComputeSum > 0.0) {
+      heading.push(`${approxMoney(modelSpendSum + rentalComputeSum)} so far`)
+    }
+    termLine(s.term, joined(heading))
+    for (const row of rows) {
+      termLine(s.term, row)
+    }
+  }
+  if (toClear.length > 0) {
+    let mayBillSum = 0.0
+    let clearRows: string[] = []
+    for (const record of toClear) {
+      const target = resolveTarget(record, boxes)
+      const relay = readRelayLedger(record.id)
+      const what = inferRunnerKind(record, relay != null)
+      if (record.status == "unconfirmed") {
+        const cause = shortCause(record.reason)
+        const priced = record.pricePerHour
+        const rate = record.vendor == "box" || priced == null || !Number.isFinite(priced) ? null : priced
+        if (rate != null) {
+          mayBillSum += rate
+        }
+        if (record.vendor == "vast") {
+          const resource = record.resourceId
+          const inst = resource != null && resource != "" ? `Vast.ai instance ${resource}` : ""
+          const stateWord = cause != "" ? `destroy not confirmed (${cause})` : "destroy not confirmed"
+          clearRows.push("  " + joined([target, inst, what, stateWord, rate != null ? `may still bill ${money(rate)}/hr` : "", record.id]))
+        } else {
+          const mayBill = rate != null && record.vendor == "modal" ? `may bill ${money(rate)}/hr until ${clockAt(record.expiresAt)}` : ""
+          clearRows.push("  " + joined([target, what, "cleanup not confirmed", cause, mayBill, record.id]))
+        }
+      } else {
+        clearRows.push("  " + joined([target, what, `past its time limit since ${clockAt(record.expiresAt)}`, record.id]))
+      }
+    }
+    termLine(s.term, joined(["TO CLEAR", `${toClear.length}`, mayBillSum > 0.0 ? `may still bill ${money(mayBillSum)}/hr` : "", "mercury cloud down <id> checks each and clears it"]))
+    for (const row of clearRows) {
+      termLine(s.term, row)
+    }
+  }
+  if (recentEnded.length > 0) {
+    termLine(s.term, `ENDED${itemGap.GAP}${recentEnded.length} in the last 24 hours`)
+    for (const record of recentEnded) {
+      const target = resolveTarget(record, boxes)
+      const what = inferRunnerKind(record, false)
+      const stamp = record.endedAt ?? (record.status == "unconfirmed" ? record.expiresAt : record.startedAt)
+      const stateText = record.status == "unconfirmed" ? `ended at its time limit${itemGap.GAP}cleanup not confirmed` : reasonWords(record.reason)
+      termLine(s.term, "  " + joined([target, what, stateText, clockAt(stamp), record.id]))
+    }
+  }
+  if (olderCount > 0) {
+    termLine(s.term, `${olderCount} older ${olderCount == 1 ? "runner is" : "runners are"} not shown${itemGap.GAP}mercury cloud ls --json lists every one`)
+  }
+  termLine(s.term, `mercury cloud attach <id> follows a running runner${itemGap.GAP}logs <id> prints its log${itemGap.GAP}down <id> stops it`)
+}
+
+function beginLogs(mut s: CloudSession, id: string) uses screen, files, shell, clock fails computeTransport.ComputeFailed {
+  s.logId = id
+  const record = runnerLease.readRunnerRecord(id)
+  const target = resolveTarget(record, hostBoxes.listBoxes())
+  const what = inferRunnerKind(record, readRelayLedger(id) != null)
+  s.logRunning = record.status == "running" || record.status == "opening"
+  termLine(s.term, `Log of runner ${id}${itemGap.GAP}${target}${itemGap.GAP}started ${clockAt(record.startedAt)}`)
+  const seed = seedOf(record, target, id)
+  const quiet: Tell = (_words: string) => {}
+  if (what == "agent") {
+    s.agent = agentOf([], s.term.out, quiet, seed, false)
+  } else {
+    s.ci = ciOf([], s.term.out, quiet, seed, false)
+  }
+}
+
+function logsWrite(mut s: CloudSession, line: string) uses screen, files, shell, clock fails json.BadJson | json.Mismatch {
+  const trimmed = line.trimEnd()
+  if (trimmed == "") {
+    return
+  }
+  const parsed = json.parse(trimmed) catch {
+    termLine(s.term, trimmed)
+    return
+  }
+  const kind = wirecore.text(parsed, "type")
+  if (kind == "omitted") {
+    const events = wirecore.at(parsed, "events")
+    const bytes = wirecore.at(parsed, "bytes")
+    if (events != null && events.kind == "int") {
+      termLine(s.term, `\u{2026} ${events.int} earlier lines are no longer kept`)
+    } else if (bytes != null && bytes.kind == "int") {
+      termLine(s.term, `\u{2026} one line too large to keep (${textFormat.formatFileSize(bytes.int)})`)
+    }
+    return
+  }
+  if (kind == "cursor") {
+    logsInnerClose(s)
+    const next = wirecore.at(parsed, "next")
+    if (s.logRunning && next != null && next.kind == "int") {
+      termLine(s.term, `Still running. Later lines: mercury cloud logs ${s.logId} --from ${next.int}${itemGap.GAP}follow it live: mercury cloud attach ${s.logId}`)
+    }
+    return
+  }
+  if (s.ci != null) {
+    ciWrite(s.ci, trimmed)
+  } else if (s.agent != null) {
+    agentWrite(s.agent, trimmed)
+  }
+}
+
+function logsInnerClose(mut s: CloudSession) uses screen {
+  if (s.ci != null) {
+    ciClose(s.ci)
+  } else if (s.agent != null) {
+    agentClose(s.agent)
+  }
+}
+
+function runDown(mut s: CloudSession, id: string, release: () => void uses files, shell, network, clock, random, secrets, screen fails DownFailed, forget: () => void uses files, shell) : int uses screen, files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {
+  const record = runnerLease.readRunnerRecord(id)
+  if (record.status == "released") {
+    forget()
+    termLine(s.term, `Runner ${id} had already ended (${reasonWords(record.reason)}). Nothing was changed.`)
+    return 0
+  }
+  const target = resolveTarget(record, hostBoxes.listBoxes())
+  const vendor = record.vendor
+  const rate = vendor == "box" ? null : record.pricePerHour
+  const started = clock.now()
+  const waitWord = vendor == "vast" ? "destroying the machine\u{2026}" : "stopping the runner\u{2026}"
+  termWait(s.term, fitStatus(`${target}${itemGap.GAP}`, waitWord, ` ${duration(max(0, clock.now() - started))}`, [], termWidth(s.term)))
+  release() catch (e) {
+    termStop(s.term)
+    const lines = presentSharedError("ci", target, id, vendor, rate, record.expiresAt, e.message)
+    if (lines != null) {
+      for (const each of lines) {
+        termLine(s.term, each)
+      }
+    } else {
+      termLine(s.term, e.message)
+    }
+    return 1
+  }
+  forget()
+  termStop(s.term)
+  termLine(s.term, vendor == "modal" ? `${target}${itemGap.GAP}sandbox ended${itemGap.GAP}its compute bills nothing more${itemGap.GAP}a volume you named still does` : vendor == "vast" ? `${target}${itemGap.GAP}the machine is destroyed, and Vast.ai no longer lists it` : `${target}${itemGap.GAP}runner stopped${itemGap.GAP}Mercury\u{2019}s folder and its processes are removed${itemGap.GAP}the machine stays on`)
+  return 0
+}
+
+function cloudLogLines(id: string, columns: int): string[] uses screen, files, shell, clock fails computeTransport.ComputeFailed | json.BadJson | json.Mismatch {
+  let lines: string[] = []
+  const out: CloudStream = { isTTY: false, columns, write: (words: string) => {
+    const text = words.endsWith("\n") ? words.slice(0, words.length - 1) : words
+    for (const each of text.split("\n")) {
+      lines.push(each)
+    }
+  }, cursorTo: (_col: int) => {}, clearLine: () => {} }
+  let view = sessionOf("logs", terminalOf(out, false), null, null, null)
+  beginLogs(view, id)
+  for (const line of runnerEvents.readRunnerEvents(id, 0).lines) {
+    logsWrite(view, line)
+  }
+  logsInnerClose(view)
+  return lines
+}

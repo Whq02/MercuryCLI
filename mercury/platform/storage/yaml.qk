@@ -1,0 +1,807 @@
+type BadYaml = { message: string, line: int, column: int }
+
+type Row = { indent: int, text: string, raw: string, number: int }
+
+type Reader = { rows: Row[], at: int, anchors: Map<string, json.Value> }
+
+type Cursor = { text: string, at: int, line: int }
+
+function parseYaml(input: string): json.Value fails BadYaml {
+  let r: Reader = { rows: rowsOf(input), at: 0, anchors: new Map() }
+  skipBlank(r)
+  if (r.at < r.rows.length && r.rows[r.at].indent == 0 && marker(r.rows[r.at].text, "---")) {
+    const rest = r.rows[r.at].text.slice(3).trim()
+    if (rest == "" || rest.startsWith("#")) {
+      r.at += 1
+    } else {
+      r.rows[r.at] = { ...r.rows[r.at], indent: 4, text: rest }
+    }
+  }
+  skipBlank(r)
+  if (r.at >= r.rows.length) {
+    return null
+  }
+  const value = node(r, -1)
+  skipBlank(r)
+  if (r.at < r.rows.length && r.rows[r.at].indent == 0 && marker(r.rows[r.at].text, "...")) {
+    r.at += 1
+    skipBlank(r)
+  }
+  if (r.at < r.rows.length) {
+    const row = r.rows[r.at]
+    fail BadYaml { message: "Unexpected content after the document", line: row.number, column: row.indent + 1 }
+  }
+  return value
+}
+
+function marker(text: string, mark: string): bool {
+  return text == mark || text.startsWith(`${mark} `) || text.startsWith(`${mark}\t`)
+}
+
+function rowsOf(input: string): Row[] {
+  let rows: Row[] = []
+  const text = input.startsWith("\u{feff}") ? input.slice(3) : input
+  let number = 1
+  for (const piece of text.split("\n")) {
+    const raw = piece.endsWith("\r") ? piece.slice(0, piece.length - 1) : piece
+    let indent = 0
+    while (indent < raw.length && raw[indent] == " ") {
+      indent += 1
+    }
+    rows.push({ indent, text: raw.slice(indent).trimEnd(), raw, number })
+    number += 1
+  }
+  return rows
+}
+
+function blank(row: Row): bool {
+  return row.text == "" || row.text.startsWith("#")
+}
+
+function skipBlank(mut r: Reader) {
+  while (r.at < r.rows.length && blank(r.rows[r.at])) {
+    r.at += 1
+  }
+}
+
+function seqItem(text: string): bool {
+  return text == "-" || text.startsWith("- ") || text.startsWith("-\t")
+}
+
+function node(mut r: Reader, parent: int): json.Value fails BadYaml {
+  skipBlank(r)
+  if (r.at >= r.rows.length || r.rows[r.at].indent <= parent) {
+    return null
+  }
+  const row = r.rows[r.at]
+  if (seqItem(row.text)) {
+    return sequence(r, row.indent)
+  }
+  if (splitKey(row.text) != null) {
+    return mapping(r, row.indent)
+  }
+  r.at += 1
+  return inline(r, parent, row.text, row, false)
+}
+
+type Keyed = { key: string, rest: string }
+
+function splitKey(text: string): Keyed | null {
+  if (text == "" || text.startsWith("#") || seqItem(text) || text.startsWith("[") || text.startsWith("{")) {
+    return null
+  }
+  if (text.startsWith("\"") || text.startsWith("'")) {
+    let c: Cursor = { text, at: 0, line: 0 }
+    const key = quotedIn(c) catch {
+      return null
+    }
+    let at = c.at
+    while (at < text.length && (text[at] == " " || text[at] == "\t")) {
+      at += 1
+    }
+    if (at < text.length && text[at] == ":" && (at + 1 == text.length || text[at + 1] == " " || text[at + 1] == "\t")) {
+      return { key, rest: text.slice(at + 1).trimStart() }
+    }
+    return null
+  }
+  let at = 0
+  while (at < text.length) {
+    const c = text[at]
+    if (c == "#" && at > 0 && (text[at - 1] == " " || text[at - 1] == "\t")) {
+      return null
+    }
+    if (c == ":" && (at + 1 == text.length || text[at + 1] == " " || text[at + 1] == "\t")) {
+      return { key: text.slice(0, at).trimEnd(), rest: text.slice(at + 1).trimStart() }
+    }
+    at += 1
+  }
+  return null
+}
+
+function mapping(mut r: Reader, indent: int): json.Value fails BadYaml {
+  let m: Map<string, json.Value> = new Map()
+  while (true) {
+    skipBlank(r)
+    if (r.at >= r.rows.length) {
+      break
+    }
+    const row = r.rows[r.at]
+    if (row.indent < indent) {
+      break
+    }
+    if (row.indent > indent) {
+      fail BadYaml { message: "Bad indentation of a mapping entry", line: row.number, column: row.indent + 1 }
+    }
+    const keyed = splitKey(row.text)
+    if (keyed == null) {
+      if (seqItem(row.text)) {
+        fail BadYaml { message: "A block sequence may not be used as an implicit map key", line: row.number, column: row.indent + 1 }
+      }
+      fail BadYaml { message: "Implicit map keys need to be followed by map values", line: row.number, column: row.indent + 1 }
+    }
+    if (m.has(keyed.key)) {
+      fail BadYaml { message: "Map keys must be unique", line: row.number, column: row.indent + 1 }
+    }
+    r.at += 1
+    m.set(keyed.key, inline(r, indent, keyed.rest, row, true))
+  }
+  return m
+}
+
+function sequence(mut r: Reader, indent: int): json.Value fails BadYaml {
+  let items: json.Value[] = []
+  while (true) {
+    skipBlank(r)
+    if (r.at >= r.rows.length) {
+      break
+    }
+    const row = r.rows[r.at]
+    if (row.indent != indent || !seqItem(row.text)) {
+      if (row.indent > indent) {
+        fail BadYaml { message: "Bad indentation of a sequence entry", line: row.number, column: row.indent + 1 }
+      }
+      break
+    }
+    let gap = 1
+    while (gap < row.text.length && (row.text[gap] == " " || row.text[gap] == "\t")) {
+      gap += 1
+    }
+    const rest = row.text.slice(gap)
+    if (rest == "" || rest.startsWith("#")) {
+      r.at += 1
+      items.push(node(r, indent))
+    } else if (seqItem(rest) || splitKey(rest) != null) {
+      r.rows[r.at] = { ...row, indent: row.indent + gap, text: rest }
+      items.push(node(r, indent))
+    } else {
+      r.at += 1
+      items.push(inline(r, indent, rest, row, false))
+    }
+  }
+  return items
+}
+
+function inline(mut r: Reader, indent: int, given: string, row: Row, inMap: bool): json.Value fails BadYaml {
+  let rest = given
+  let anchor = ""
+  let tag = ""
+  while (rest.startsWith("&") || rest.startsWith("!")) {
+    let end = 0
+    while (end < rest.length && rest[end] != " " && rest[end] != "\t") {
+      end += 1
+    }
+    if (rest.startsWith("&")) {
+      anchor = rest.slice(1, end)
+    } else {
+      tag = rest.slice(0, end)
+    }
+    rest = rest.slice(end).trimStart()
+  }
+  const value = valueOf(r, indent, rest, row, inMap, tag)
+  if (anchor != "") {
+    r.anchors.set(anchor, value)
+  }
+  return value
+}
+
+function valueOf(mut r: Reader, indent: int, rest: string, row: Row, inMap: bool, tag: string): json.Value fails BadYaml {
+  if (rest == "" || rest.startsWith("#")) {
+    skipBlank(r)
+    if (r.at < r.rows.length) {
+      const next = r.rows[r.at]
+      if (next.indent > indent) {
+        return node(r, indent)
+      }
+      if (inMap && next.indent == indent && seqItem(next.text)) {
+        return sequence(r, indent)
+      }
+    }
+    return tag == "!!str" ? "" : null
+  }
+  if (rest.startsWith("*")) {
+    const name = uncommented(rest.slice(1)).trim()
+    const found = r.anchors.get(name)
+    if (!r.anchors.has(name)) {
+      fail BadYaml { message: `Aliased anchor not found: ${name}`, line: row.number, column: row.indent + 1 }
+    }
+    return found
+  }
+  if (rest.startsWith("|") || rest.startsWith(">")) {
+    return blockScalar(r, indent, rest, row)
+  }
+  if (rest.startsWith("[") || rest.startsWith("{")) {
+    let text = rest
+    while (!balanced(text) && r.at < r.rows.length && (r.rows[r.at].indent > indent || r.rows[r.at].text == "")) {
+      text += `\n${r.rows[r.at].text}`
+      r.at += 1
+    }
+    let c: Cursor = { text, at: 0, line: row.number }
+    const value = flow(r, c)
+    skipSpace(c)
+    if (c.at < c.text.length && c.text[c.at] != "#") {
+      fail BadYaml { message: "Unexpected content after a flow collection", line: row.number, column: row.indent + 1 }
+    }
+    return value
+  }
+  if (rest.startsWith("\"") || rest.startsWith("'")) {
+    let text = rest
+    while (!closed(text) && r.at < r.rows.length) {
+      text += `\n${r.rows[r.at].text}`
+      r.at += 1
+    }
+    let c: Cursor = { text, at: 0, line: row.number }
+    const value = quotedIn(c)
+    const after = text.slice(c.at).trim()
+    if (after != "" && !after.startsWith("#")) {
+      if (inMap && after.startsWith(":")) {
+        fail BadYaml { message: "Nested mappings are not allowed in compact mappings", line: row.number, column: row.indent + 1 }
+      }
+      fail BadYaml { message: "Unexpected scalar after a quoted value", line: row.number, column: row.indent + 1 }
+    }
+    return value
+  }
+  const first = uncommented(rest).trimEnd()
+  if (first.startsWith("@") || first.startsWith("`") || first.startsWith("%")) {
+    fail BadYaml { message: `Plain value cannot start with reserved character ${first[0]}`, line: row.number, column: row.indent + 1 }
+  }
+  if (inMap && splitKey(first) != null) {
+    fail BadYaml { message: "Nested mappings are not allowed in compact mappings", line: row.number, column: row.indent + 1 }
+  }
+  let text = first
+  let breaks = 0
+  let folded = false
+  while (r.at < r.rows.length) {
+    const next = r.rows[r.at]
+    if (next.text == "") {
+      breaks += 1
+      r.at += 1
+      continue
+    }
+    if (next.indent <= indent || next.text.startsWith("#") || rest.endsWith(" #") || uncommented(rest) != rest) {
+      break
+    }
+    if (splitKey(next.text) != null) {
+      fail BadYaml { message: "Implicit keys need to be on a single line", line: next.number, column: next.indent + 1 }
+    }
+    text += breaks == 0 ? " " : repeat("\n", breaks).join("")
+    text += uncommented(next.text).trim()
+    breaks = 0
+    folded = true
+    r.at += 1
+    if (uncommented(next.text) != next.text) {
+      break
+    }
+  }
+  if (breaks > 0) {
+    r.at -= trailingBlanks(r, breaks)
+  }
+  return folded || tag == "!!str" ? text : resolve(text)
+}
+
+function trailingBlanks(r: Reader, breaks: int): int {
+  let back = 0
+  while (back < breaks && r.at - back - 1 >= 0 && r.rows[r.at - back - 1].text == "") {
+    back += 1
+  }
+  return back
+}
+
+function uncommented(text: string): string {
+  for (let at = 0; at < text.length; at += 1) {
+    if (text[at] == "#" && (at == 0 || text[at - 1] == " " || text[at - 1] == "\t")) {
+      return text.slice(0, at)
+    }
+  }
+  return text
+}
+
+function closed(text: string): bool {
+  const quote = text[0]
+  let at = 1
+  while (at < text.length) {
+    const c = text[at]
+    if (quote == "\"" && c == "\\") {
+      at += 2
+      continue
+    }
+    if (c == quote) {
+      if (quote == "'" && at + 1 < text.length && text[at + 1] == "'") {
+        at += 2
+        continue
+      }
+      return true
+    }
+    at += 1
+  }
+  return false
+}
+
+function balanced(text: string): bool {
+  let depth = 0
+  let quote = ""
+  let at = 0
+  while (at < text.length) {
+    const c = text[at]
+    if (quote != "") {
+      if (quote == "\"" && c == "\\") {
+        at += 2
+        continue
+      }
+      if (c == quote) {
+        quote = ""
+      }
+    } else if (c == "\"" || c == "'") {
+      quote = c
+    } else if (c == "[" || c == "{") {
+      depth += 1
+    } else if (c == "]" || c == "}") {
+      depth -= 1
+    }
+    at += 1
+  }
+  return depth <= 0
+}
+
+function blockScalar(mut r: Reader, indent: int, header: string, row: Row): json.Value fails BadYaml {
+  const literal = header[0] == "|"
+  let chomp = "clip"
+  let explicit = 0
+  let at = 1
+  while (at < header.length && header[at] != " " && header[at] != "\t" && header[at] != "#") {
+    const c = header[at]
+    if (c == "+") {
+      chomp = "keep"
+    } else if (c == "-") {
+      chomp = "strip"
+    } else if (c >= "1" && c <= "9") {
+      explicit = c.charCodeAt(0) - 48
+    } else {
+      fail BadYaml { message: "Block scalars with more-indented leading empty lines must use an explicit indentation indicator", line: row.number, column: row.indent + 1 }
+    }
+    at += 1
+  }
+  const after = header.slice(at).trim()
+  if (after != "" && !after.startsWith("#")) {
+    fail BadYaml { message: "Unexpected content after a block scalar header", line: row.number, column: row.indent + 1 }
+  }
+  let content = explicit > 0 ? (indent < 0 ? 0 : indent) + explicit : -1
+  if (content < 0) {
+    let look = r.at
+    while (look < r.rows.length && r.rows[look].text == "") {
+      look += 1
+    }
+    content = look < r.rows.length && r.rows[look].indent > indent ? r.rows[look].indent : indent + 1
+  }
+  let lines: string[] = []
+  while (r.at < r.rows.length) {
+    const next = r.rows[r.at]
+    if (next.raw.trim() == "") {
+      lines.push(next.raw.length > content ? next.raw.slice(content) : "")
+      r.at += 1
+      continue
+    }
+    if (next.indent < content) {
+      break
+    }
+    lines.push(next.raw.slice(content))
+    r.at += 1
+  }
+  let trailing = 0
+  while (lines.length > 0 && lines[lines.length - 1].trim() == "") {
+    lines.pop()
+    trailing += 1
+  }
+  if (trailing > 0) {
+    r.at -= trailingBlanks(r, trailing)
+  }
+  const body = literal ? lines.join("\n") : fold(lines)
+  if (lines.length == 0) {
+    return chomp == "keep" ? repeat("\n", trailing).join("") : ""
+  }
+  switch (chomp) {
+    case "strip":
+      return body
+    case "keep":
+      return `${body}\n${repeat("\n", trailing).join("")}`
+  }
+  return `${body}\n`
+}
+
+function fold(lines: string[]): string {
+  let out = ""
+  let last = "none"
+  let breaks = 0
+  for (const line of lines) {
+    if (line == "") {
+      breaks += 1
+      continue
+    }
+    const kind = line.startsWith(" ") || line.startsWith("\t") ? "more" : "normal"
+    if (last == "none") {
+      out += repeat("\n", breaks).join("")
+    } else if (last == "normal" && kind == "normal") {
+      out += breaks == 0 ? " " : repeat("\n", breaks).join("")
+    } else {
+      out += `\n${repeat("\n", breaks).join("")}`
+    }
+    out += line
+    last = kind
+    breaks = 0
+  }
+  return out
+}
+
+function skipSpace(mut c: Cursor) {
+  while (c.at < c.text.length) {
+    const ch = c.text[c.at]
+    if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r") {
+      c.at += 1
+    } else if (ch == "#" && (c.at == 0 || c.text[c.at - 1] == " " || c.text[c.at - 1] == "\n")) {
+      while (c.at < c.text.length && c.text[c.at] != "\n") {
+        c.at += 1
+      }
+    } else {
+      return
+    }
+  }
+}
+
+function flow(mut r: Reader, mut c: Cursor): json.Value fails BadYaml {
+  skipSpace(c)
+  if (c.at >= c.text.length) {
+    fail BadYaml { message: "Unexpected end of flow collection", line: c.line, column: c.at + 1 }
+  }
+  const ch = c.text[c.at]
+  if (ch == "[") {
+    c.at += 1
+    let items: json.Value[] = []
+    while (true) {
+      skipSpace(c)
+      if (c.at >= c.text.length) {
+        fail BadYaml { message: "Expected flow sequence to end with ]", line: c.line, column: c.at + 1 }
+      }
+      if (c.text[c.at] == "]") {
+        c.at += 1
+        return items
+      }
+      const keyStart = c.at
+      const item = flow(r, c)
+      skipSpace(c)
+      if (c.at < c.text.length && c.text[c.at] == ":") {
+        c.at += 1
+        let pair: Map<string, json.Value> = new Map()
+        pair.set(keyText(item, c.text.slice(keyStart, c.at - 1)), flowItem(r, c))
+        items.push(pair)
+        skipSpace(c)
+      } else {
+        items.push(item)
+      }
+      if (c.at < c.text.length && c.text[c.at] == ",") {
+        c.at += 1
+      } else if (c.at < c.text.length && c.text[c.at] != "]") {
+        fail BadYaml { message: "Missing , between flow sequence items", line: c.line, column: c.at + 1 }
+      }
+    }
+  }
+  if (ch == "{") {
+    c.at += 1
+    let m: Map<string, json.Value> = new Map()
+    while (true) {
+      skipSpace(c)
+      if (c.at >= c.text.length) {
+        fail BadYaml { message: "Expected flow map to end with }", line: c.line, column: c.at + 1 }
+      }
+      if (c.text[c.at] == "}") {
+        c.at += 1
+        return m
+      }
+      const keyStart = c.at
+      const key = flow(r, c)
+      const name = keyText(key, c.text.slice(keyStart, c.at))
+      skipSpace(c)
+      let value: json.Value = null
+      if (c.at < c.text.length && c.text[c.at] == ":") {
+        c.at += 1
+        value = flowItem(r, c)
+        skipSpace(c)
+      }
+      if (m.has(name)) {
+        fail BadYaml { message: "Map keys must be unique", line: c.line, column: c.at + 1 }
+      }
+      m.set(name, value)
+      if (c.at < c.text.length && c.text[c.at] == ",") {
+        c.at += 1
+      } else if (c.at < c.text.length && c.text[c.at] != "}") {
+        fail BadYaml { message: "Missing , between flow map items", line: c.line, column: c.at + 1 }
+      }
+    }
+  }
+  if (ch == "\"" || ch == "'") {
+    return quotedIn(c)
+  }
+  if (ch == "*") {
+    c.at += 1
+    const start = c.at
+    while (c.at < c.text.length && ",[]{} \t\n".indexOf(c.text[c.at]) < 0) {
+      c.at += 1
+    }
+    const name = c.text.slice(start, c.at)
+    if (!r.anchors.has(name)) {
+      fail BadYaml { message: `Aliased anchor not found: ${name}`, line: c.line, column: c.at + 1 }
+    }
+    return r.anchors.get(name)
+  }
+  const start = c.at
+  while (c.at < c.text.length) {
+    const here = c.text[c.at]
+    if (here == "," || here == "]" || here == "}" || here == "[" || here == "{") {
+      break
+    }
+    if (here == ":" && (c.at + 1 == c.text.length || ", \t\n]}".indexOf(c.text[c.at + 1]) >= 0)) {
+      break
+    }
+    if (here == "#" && c.at > start && (c.text[c.at - 1] == " " || c.text[c.at - 1] == "\n")) {
+      break
+    }
+    c.at += 1
+  }
+  const words: string[] = []
+  for (const piece of c.text.slice(start, c.at).split("\n")) {
+    const word = piece.trim()
+    if (word != "") {
+      words.push(word)
+    }
+  }
+  return resolve(words.join(" "))
+}
+
+function flowItem(mut r: Reader, mut c: Cursor): json.Value fails BadYaml {
+  skipSpace(c)
+  if (c.at >= c.text.length || c.text[c.at] == "," || c.text[c.at] == "]" || c.text[c.at] == "}") {
+    return null
+  }
+  return flow(r, c)
+}
+
+function keyText(key: json.Value, written: string): string {
+  if (key == null) {
+    return written.trim() == "" ? "" : "null"
+  }
+  if (key.kind == "string") {
+    return key.string
+  }
+  return written.trim()
+}
+
+function quotedIn(mut c: Cursor): string fails BadYaml {
+  const quote = c.text[c.at]
+  c.at += 1
+  let raw = ""
+  while (true) {
+    if (c.at >= c.text.length) {
+      fail BadYaml { message: "Missing closing quote", line: c.line, column: c.at + 1 }
+    }
+    const ch = c.text[c.at]
+    if (quote == "'" && ch == "'") {
+      if (c.at + 1 < c.text.length && c.text[c.at + 1] == "'") {
+        raw += "'"
+        c.at += 2
+        continue
+      }
+      c.at += 1
+      break
+    }
+    if (quote == "\"" && ch == "\"") {
+      c.at += 1
+      break
+    }
+    if (quote == "\"" && ch == "\\") {
+      if (c.at + 1 >= c.text.length) {
+        fail BadYaml { message: "Missing closing quote", line: c.line, column: c.at + 1 }
+      }
+      const next = c.text[c.at + 1]
+      if (next == "\n") {
+        c.at += 2
+        while (c.at < c.text.length && (c.text[c.at] == " " || c.text[c.at] == "\t")) {
+          c.at += 1
+        }
+        raw += "\u{1}"
+        continue
+      }
+      raw += escaped(c)
+      continue
+    }
+    raw += ch
+    c.at += 1
+  }
+  return folded(raw)
+}
+
+function escaped(mut c: Cursor): string fails BadYaml {
+  const e = c.text[c.at + 1]
+  c.at += 2
+  switch (e) {
+    case "0":
+      return "\0"
+    case "a":
+      return "\x07"
+    case "b":
+      return "\x08"
+    case "t", "\t":
+      return "\t"
+    case "n":
+      return "\n"
+    case "v":
+      return "\x0b"
+    case "f":
+      return "\x0c"
+    case "r":
+      return "\r"
+    case "e":
+      return "\x1b"
+    case " ":
+      return " "
+    case "\"":
+      return "\""
+    case "/":
+      return "/"
+    case "\\":
+      return "\\"
+    case "N":
+      return "\u{85}"
+    case "_":
+      return "\u{a0}"
+    case "L":
+      return "\u{2028}"
+    case "P":
+      return "\u{2029}"
+    case "x":
+      return hexChar(c, 2)
+    case "u":
+      return hexChar(c, 4)
+    case "U":
+      return hexChar(c, 8)
+  }
+  fail BadYaml { message: `Invalid escape sequence \\${e}`, line: c.line, column: c.at + 1 }
+}
+
+function hexChar(mut c: Cursor, digits: int): string fails BadYaml {
+  const code = parseInt(c.text.slice(c.at, c.at + digits), 16)
+  if (code == null || c.at + digits > c.text.length) {
+    fail BadYaml { message: "Invalid escape sequence", line: c.line, column: c.at + 1 }
+  }
+  c.at += digits
+  if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+    return "\u{fffd}"
+  }
+  return String.fromCodePoint(code)
+}
+
+function folded(raw: string): string {
+  if (raw.indexOf("\n") < 0) {
+    return raw.split("\u{1}").join("")
+  }
+  const lines = raw.split("\n")
+  let out = lines[0].trimEnd()
+  let breaks = 0
+  for (let i = 1; i < lines.length; i += 1) {
+    const line = i == lines.length - 1 ? lines[i].trimStart() : lines[i].trim()
+    if (line == "" && i < lines.length - 1) {
+      breaks += 1
+      continue
+    }
+    if (out.endsWith("\u{1}")) {
+      out = out.slice(0, out.length - 1)
+    } else {
+      out += breaks == 0 ? " " : repeat("\n", breaks).join("")
+    }
+    out += line
+    breaks = 0
+  }
+  return out.split("\u{1}").join("")
+}
+
+function resolve(text: string): json.Value {
+  switch (text) {
+    case "", "~", "null", "Null", "NULL":
+      return null
+    case "true", "True", "TRUE":
+      return true
+    case "false", "False", "FALSE":
+      return false
+  }
+  if (integer(text)) {
+    const value = parseInt(text.startsWith("+") ? text.slice(1) : text)
+    if (value != null) {
+      return value
+    }
+  }
+  if (text.startsWith("0o") && text.length > 2) {
+    const value = parseInt(text.slice(2), 8)
+    if (value != null) {
+      return value
+    }
+  }
+  if (text.startsWith("0x") && text.length > 2) {
+    const value = parseInt(text.slice(2), 16)
+    if (value != null) {
+      return value
+    }
+  }
+  if (decimal(text)) {
+    const value = parseFloat(text)
+    const whole = Math.trunc(value)
+    if (value == whole && value < 9007199254740992.0 && value > -9007199254740992.0) {
+      return whole
+    }
+    return { kind: "decimal", literal: `${value}` }
+  }
+  return text
+}
+
+function integer(text: string): bool {
+  let at = text.startsWith("-") || text.startsWith("+") ? 1 : 0
+  if (at >= text.length) {
+    return false
+  }
+  while (at < text.length) {
+    if (text[at] < "0" || text[at] > "9") {
+      return false
+    }
+    at += 1
+  }
+  return true
+}
+
+function decimal(text: string): bool {
+  let at = text.startsWith("-") || text.startsWith("+") ? 1 : 0
+  let digits = 0
+  while (at < text.length && text[at] >= "0" && text[at] <= "9") {
+    at += 1
+    digits += 1
+  }
+  if (at < text.length && text[at] == ".") {
+    at += 1
+    while (at < text.length && text[at] >= "0" && text[at] <= "9") {
+      at += 1
+      digits += 1
+    }
+  }
+  if (digits == 0) {
+    return false
+  }
+  if (at < text.length && (text[at] == "e" || text[at] == "E")) {
+    at += 1
+    if (at < text.length && (text[at] == "-" || text[at] == "+")) {
+      at += 1
+    }
+    const start = at
+    while (at < text.length && text[at] >= "0" && text[at] <= "9") {
+      at += 1
+    }
+    if (at == start) {
+      return false
+    }
+  }
+  return at == text.length
+}

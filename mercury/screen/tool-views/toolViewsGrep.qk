@@ -1,0 +1,44 @@
+function renderToolUseMessage(input: json.Value): string {
+  const pattern = wrap.plain(wirecore.text(input, "pattern"))
+  const path = wrap.plain(wirecore.text(input, "path"))
+  return path == "" ? pattern : pattern + ThemedText.dimColor(` in ${path}`)
+}
+
+function renderToolResultMessage(theme: themeTheme.Theme, output: json.Value, revealed: bool, width: int): string[] {
+  const limit = wirecore.at(output, "appliedLimit")
+  const page = limit == null ? "" : `${wirecore.number(output, "appliedOffset") > 0 ? "one page" : "first page"}, more exist`
+  switch (wirecore.text(output, "mode")) {
+    case "content":
+      return SearchResultSummary.SearchResultSummary(theme, max(0, wirecore.number(output, "numLines")), "lines", 0, "", wirecore.text(output, "content"), revealed, page, width)
+    case "count":
+      return SearchResultSummary.SearchResultSummary(theme, max(0, wirecore.number(output, "numMatches")), "matches", max(0, wirecore.number(output, "numFiles")), "files", wirecore.text(output, "content"), revealed, page, width)
+  }
+  return SearchResultSummary.SearchResultSummary(theme, max(0, wirecore.number(output, "numFiles")), "files", 0, "", filenames(output), revealed, page, width)
+}
+
+function filenames(output: json.Value): string {
+  let names: string[] = []
+  for (const name of wirecore.list(output, "filenames")) {
+    if (name != null && name.kind == "string") {
+      names.push(name.string)
+    }
+  }
+  return names.join("\n")
+}
+
+function isResultTruncated(output: json.Value): bool {
+  switch (wirecore.text(output, "mode")) {
+    case "content":
+      return wirecore.number(output, "numLines") > 0 && wirecore.text(output, "content") != ""
+    case "count":
+      return wirecore.number(output, "numMatches") > 0 && wirecore.text(output, "content") != ""
+  }
+  return wirecore.number(output, "numFiles") > 0 && wirecore.list(output, "filenames").length > 0
+}
+
+function renderSearchToolUseErrorMessage(tok: mercuryTokens.Tokens, result: string, verbose: bool, width: int): string[] {
+  if (!verbose && result.includes(prompts.TOOL_USE_ERROR_OPEN)) {
+    return FallbackToolUseErrorMessage.ShortErrorLine(result.includes(prompts.FILE_NOT_FOUND_CWD_NOTE) ? "File not found" : "Error searching files", tok, width)
+  }
+  return FallbackToolUseErrorMessage.FallbackToolUseErrorMessage(result, verbose, tok, width)
+}

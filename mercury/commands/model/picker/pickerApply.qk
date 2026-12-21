@@ -1,0 +1,78 @@
+type Applied = { words: string, refused: bool }
+
+type Settled = { words: string, refused: bool, by: "daemon" | "in-process" }
+
+function seatOf(chatting: chat.Chatting): modelTransition.TransitionStateSlice {
+  return { engineModel: chatting.target.family == "local" ? localfamily.name(chatting.target) : chatting.selector, engineModelForSession: null, pendingModelSwitch: null }
+}
+
+function flipDoorNote(pick: pickerSelect.PickRoad): string uses files, shell, screen, clock, secrets {
+  if (!pick.flip) {
+    return ""
+  }
+  const receipt = pickerRows.slotSwitchOf(modelOptions.ANTHROPIC_MODEL_GROUP)
+  return receipt == null ? "" : `${itemGap.GAP}${receipt}`
+}
+
+function applyOnSeat(session: string, value: string, label: string, pick: pickerSelect.PickRoad, now: int): Applied uses files, shell, screen, network, clock, secrets, random {
+  const before = focusedConnector.modelFacts()
+  const messagesBefore = focusedConnector.records()
+  const choice = persistModelChoice.persistModelChoice(value)
+  const receipt = dials.setModel(session, value, null, choice.replacedDefault, now)
+  if (receipt.state == "refused") {
+    persistModelChoice.restoreModelChoice(choice)
+    return { words: `The model switch was refused: ${receipt.detail}`, refused: true }
+  }
+  const slotNote = flipDoorNote(pick)
+  const saved = choice.sentence
+  if (receipt.state == "no-op") {
+    return { words: saved == "" && slotNote == "" ? `Already on ${label} \u{2014} nothing to change` : `Already on ${label}${saved}${slotNote}`, refused: false }
+  }
+  pickerRows.noteModelUse(value, pick.door, now)
+  const doorCross = modelTransition.providerFamilyOfSetting(before.effective) != modelTransition.providerFamilyOfSetting(value) ? modelTransition.crossProviderNote(value) : ""
+  const lossNote = transitionPreview.transitionPlanSummary(transitionPreview.previewForSelection(messagesBefore, before.effective, value, now))
+  if (receipt.state == "queued") {
+    return { words: `Model switch queued: ${label}${saved} \u{2014} applies when this session's turn settles (the running turn keeps its model)${doorCross}${lossNote}${slotNote}`, refused: false }
+  }
+  const note = receipt.state == "applied" ? receipt.note : null
+  return { words: `Set model to ${label}${saved} \u{2014} this session's next message runs it${note != null ? ` (${note})` : ""}${doorCross}${lossNote}${slotNote}`, refused: false }
+}
+
+function applyWhereItRuns(mut chatting: chat.Chatting, value: string, now: int): Settled uses files, shell, screen, network, clock, secrets, random {
+  const session = focusedConnector.focusedSessionId()
+  if (session != "") {
+    const seated = applyOnSeat(session, value, value, { flip: false }, now)
+    return { words: seated.words, refused: seated.refused, by: "daemon" }
+  }
+  const applied = applyLocally(chatting, value, value, { flip: false }, transcriptReader.history(chatting.kept.record), now)
+  if (!applied.refused) {
+    mercuryModel.switched(chatting)
+  }
+  return { words: applied.words, refused: applied.refused, by: "in-process" }
+}
+
+function applyLocally(mut chatting: chat.Chatting, value: string, label: string, pick: pickerSelect.PickRoad, messages: dialog.Turn[], now: int): Applied uses files, shell, screen, clock, secrets {
+  const stateNow = seatOf(chatting)
+  const settled = modelTransition.settleModelSelection(stateNow, value, false, "idle")
+  const slotNote = flipDoorNote(pick)
+  if (settled.kind == "no-op" || settled.kind == "cancelled-pending" || settled.kind == "queued") {
+    const saved = persistModelChoice.persistModelChoice(value).sentence
+    return { words: saved == "" && slotNote == "" ? `Already on ${label} \u{2014} nothing to change` : `Already on ${label}${saved}${slotNote}`, refused: false }
+  }
+  let opened: callModelRouter.Opened | null = null
+  try {
+    opened = callModelRouter.open(value, chatting.effort)
+  } catch (e: callModelRouter.Refused) {
+    return { words: callModelRouter.words(e), refused: true }
+  }
+  if (opened == null) {
+    return { words: "", refused: true }
+  }
+  const saved = persistModelChoice.persistModelChoice(value).sentence
+  pickerRows.noteModelUse(value, pick.door, now)
+  const lossNote = transitionPreview.transitionPlanSummary(transitionPreview.previewForSelection(messages, stateNow.engineModel, value, now))
+  chatting.target = opened.target
+  chatting.selector = opened.selector
+  chatting.kept.setting = modelCommand.setting(chatting.target, chatting.selector, chatting.allowed)
+  return { words: `Set model to ${label}${saved}${settled.receipt.crossProvider ? modelTransition.crossProviderNote(value) : ""}${lossNote}${slotNote}`, refused: false }
+}

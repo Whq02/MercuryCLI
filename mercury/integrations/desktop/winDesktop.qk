@@ -1,0 +1,1447 @@
+type WinFound = { automation: int, window: int, element: int }
+
+type WinRect = { left: int, top: int, right: int, bottom: int }
+
+type WinWalk = { walker: int, cache: int, started: int, maxDepth: int, maxCount: int, depthTruncates: bool, elements: desktopDriver.DesktopTreeElement[], truncated: bool, timedOut: bool, unanswered: bool, webSurface: bool }
+
+failure WinFault { note: string }
+
+const USER32 = "user32.dll"
+const GDI32 = "gdi32.dll"
+const KERNEL32 = "kernel32.dll"
+const ADVAPI32 = "advapi32.dll"
+const OLE32 = "ole32.dll"
+const OLEAUT32 = "oleaut32.dll"
+
+const OBSERVATION_DEPTH = 3
+const OBSERVATION_COUNT = 200
+const CLICKABLE_SCAN_STEP = 2.0
+const CLICKABLE_SCAN_ROWS = 40
+const TREE_BUDGET_MS = 6000
+const TREE_VALUE_CHARS = 300
+const WEB_FRAMEWORKS = ["Chrome", "Gecko"]
+const UNANSWERED_HRESULT = -2146233083
+
+const CLSID_CUIAUTOMATION = "ff48dba4-60ef-4201-aa87-54103eef594e"
+const IID_IUIAUTOMATION = "30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"
+const IID_VALUE_PATTERN = "a94cd8b1-0844-4cd6-9d2d-640537ab39e9"
+const IID_SCROLL_ITEM_PATTERN = "b488300f-d015-4f19-9c29-bb595e3645ef"
+const IID_TOGGLE_PATTERN = "94cf8058-9b8d-4ab9-8bfd-4cd0a33c8c70"
+const IID_RANGE_VALUE_PATTERN = "59213f4f-7346-49e5-b120-80555987a148"
+const IID_SELECTION_ITEM_PATTERN = "a8efa66a-0fda-421a-9194-38021f3578ea"
+const IID_SCROLL_PATTERN = "88f4d42a-e881-459d-a77c-73bbbb7e02dc"
+const IID_ELEMENT9 = "39325fac-039d-440e-a3a3-5eb81a5cecc3"
+
+const UIA_BOUNDING_RECTANGLE = 30001
+const UIA_PROCESS_ID = 30002
+const UIA_CONTROL_TYPE = 30003
+const UIA_LOCALIZED_CONTROL_TYPE = 30004
+const UIA_NAME = 30005
+const UIA_HAS_KEYBOARD_FOCUS = 30008
+const UIA_IS_PASSWORD = 30019
+const UIA_NATIVE_WINDOW_HANDLE = 30020
+const UIA_IS_OFFSCREEN = 30022
+const UIA_FRAMEWORK_ID = 30024
+const UIA_VALUE_VALUE = 30045
+const UIA_RANGE_VALUE_VALUE = 30047
+const UIA_SELECTION_ITEM_IS_SELECTED = 30079
+const UIA_TOGGLE_TOGGLE_STATE = 30086
+const UIA_IS_DIALOG = 30174
+const UIA_VALUE_PATTERN = 10002
+const UIA_RANGE_VALUE_PATTERN = 10003
+const UIA_SCROLL_PATTERN = 10004
+const UIA_SELECTION_ITEM_PATTERN = 10010
+const UIA_TOGGLE_PATTERN = 10015
+const UIA_SCROLL_ITEM_PATTERN = 10017
+const TREE_SCOPE_CHILDREN = 2
+const TREE_SCOPE_SUBTREE = 7
+
+const AUTOMATION_COMPARE = 3
+const AUTOMATION_ROOT = 5
+const AUTOMATION_FROM_POINT = 7
+const AUTOMATION_FROM_HANDLE_CACHED = 10
+const AUTOMATION_FOCUSED_CACHED = 12
+const AUTOMATION_CONTROL_WALKER = 14
+const AUTOMATION_CACHE_REQUEST = 20
+const AUTOMATION_TRUE_CONDITION = 21
+const CACHE_ADD_PROPERTY = 3
+const CACHE_ADD_PATTERN = 4
+const WALKER_PARENT = 3
+const WALKER_FIRST_CHILD = 4
+const WALKER_FIRST_CHILD_CACHED = 10
+const WALKER_NEXT_SIBLING_CACHED = 12
+const ARRAY_LENGTH = 3
+const ARRAY_ELEMENT = 4
+const ELEMENT_FIND_ALL_CACHED = 8
+const ELEMENT_CURRENT_PATTERN_AS = 14
+const ELEMENT_CACHED_PATTERN_AS = 15
+const ELEMENT_CURRENT_IS_PASSWORD = 35
+const ELEMENT_CURRENT_BOUNDS = 43
+const ELEMENT_CACHED_PROCESS_ID = 52
+const ELEMENT_CACHED_CONTROL_TYPE = 53
+const ELEMENT_CACHED_LOCALIZED_TYPE = 54
+const ELEMENT_CACHED_NAME = 55
+const ELEMENT_CACHED_KEYBOARD_FOCUS = 58
+const ELEMENT_CACHED_IS_PASSWORD = 67
+const ELEMENT_CACHED_WINDOW_HANDLE = 68
+const ELEMENT_CACHED_OFFSCREEN = 70
+const ELEMENT_CACHED_FRAMEWORK = 72
+const ELEMENT_CACHED_BOUNDS = 75
+const ELEMENT_CLICKABLE_POINT = 84
+const ELEMENT9_CACHED_IS_DIALOG = 118
+const VALUE_SET = 3
+const VALUE_CURRENT = 4
+const VALUE_CURRENT_READ_ONLY = 5
+const VALUE_CACHED = 6
+const TOGGLE_CACHED_STATE = 5
+const RANGE_CACHED_VALUE = 10
+const SELECTION_CACHED_IS_SELECTED = 8
+const SCROLL_ITEM_INTO_VIEW = 3
+
+const INPUT_SIZE = 40
+const INPUT_MOUSE = 0
+const INPUT_KEYBOARD = 1
+const MOUSE_MOVE = 0x0001
+const MOUSE_LEFT_DOWN = 0x0002
+const MOUSE_LEFT_UP = 0x0004
+const MOUSE_RIGHT_DOWN = 0x0008
+const MOUSE_RIGHT_UP = 0x0010
+const MOUSE_MIDDLE_DOWN = 0x0020
+const MOUSE_MIDDLE_UP = 0x0040
+const MOUSE_WHEEL = 0x0800
+const MOUSE_HWHEEL = 0x1000
+const MOUSE_VIRTUAL_DESK = 0x4000
+const MOUSE_ABSOLUTE = 0x8000
+const WHEEL_DELTA = 120
+const KEY_UP = 0x0002
+const KEY_UNICODE = 0x0004
+const VK_BACK = 0x08
+const VK_TAB = 0x09
+const VK_RETURN = 0x0d
+const VK_SHIFT = 0x10
+const VK_CONTROL = 0x11
+const VK_MENU = 0x12
+const VK_ESCAPE = 0x1b
+const VK_SPACE = 0x20
+const VK_PRIOR = 0x21
+const VK_NEXT = 0x22
+const VK_END = 0x23
+const VK_HOME = 0x24
+const VK_LEFT = 0x25
+const VK_UP = 0x26
+const VK_RIGHT = 0x27
+const VK_DOWN = 0x28
+const VK_DELETE = 0x2e
+const VK_LWIN = 0x5b
+const VK_F1 = 0x70
+const SM_XVIRTUALSCREEN = 76
+const SM_YVIRTUALSCREEN = 77
+const SM_CXVIRTUALSCREEN = 78
+const SM_CYVIRTUALSCREEN = 79
+const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+const DESKTOP_READ_OBJECTS = 0x0001
+const UOI_NAME = 2
+const TOKEN_QUERY = 0x0008
+const TOKEN_ELEVATION = 20
+const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+const DISPLAY_DEVICE_SIZE = 840
+const DISPLAY_DEVICE_ATTACHED = 0x00000001
+const DEVMODE_SIZE = 220
+const ENUM_CURRENT_SETTINGS = 0xffffffff
+const MONITOR_INFO_SIZE = 104
+const MONITOR_PRIMARY = 0x00000001
+const SRCCOPY_CAPTUREBLT = 0x40cc0020
+const COINIT_MULTITHREADED = 0
+const CLSCTX_INPROC_SERVER = 1
+const FORMAT_MESSAGE_SYSTEM = 0x1200
+
+door function fn(library: string, name: string): int uses shell fails system.Missing {
+  return windowNative.symbol(library, name)
+}
+
+door function wide(text: string): int uses shell {
+  let units: int[] = []
+  for (const piece of text) {
+    const point = piece.codePointAt(0)
+    if (point > 0xffff) {
+      units.push(0xd800 + ((point - 0x10000) >> 10), 0xdc00 + ((point - 0x10000) & 0x3ff))
+    } else {
+      units.push(point)
+    }
+  }
+  const at = system.memory(units.length * 2 + 2)
+  for (let i = 0; i < units.length; i += 1) {
+    system.setWord(at + i * 2, 2, units[i])
+  }
+  return at
+}
+
+function fromUnits(units: int[]): string {
+  let out = ""
+  let i = 0
+  while (i < units.length) {
+    const unit = units[i]
+    if (unit >= 0xd800 && unit < 0xdc00 && i + 1 < units.length && units[i + 1] >= 0xdc00 && units[i + 1] < 0xe000) {
+      out += String.fromCodePoint(0x10000 + ((unit - 0xd800) << 10) + (units[i + 1] - 0xdc00))
+      i += 2
+      continue
+    }
+    out += String.fromCodePoint(unit >= 0xd800 && unit < 0xe000 ? 0xfffd : unit)
+    i += 1
+  }
+  return out
+}
+
+door function readWide(at: int, count: int): string uses shell {
+  let units: int[] = []
+  for (let i = 0; i < count; i += 1) {
+    const unit = system.word(at + i * 2, 2)
+    if (unit == 0) {
+      break
+    }
+    units.push(unit)
+  }
+  return fromUnits(units)
+}
+
+door function guid(text: string): int uses shell {
+  const hex = text.split("-").join("")
+  const at = system.memory(16)
+  system.setWord(at, 4, parseInt(hex.slice(0, 8), 16) ?? 0)
+  system.setWord(at + 4, 2, parseInt(hex.slice(8, 12), 16) ?? 0)
+  system.setWord(at + 6, 2, parseInt(hex.slice(12, 16), 16) ?? 0)
+  for (let i = 0; i < 8; i += 1) {
+    system.setWord(at + 8 + i, 1, parseInt(hex.slice(16 + i * 2, 18 + i * 2), 16) ?? 0)
+  }
+  return at
+}
+
+door function systemMessage(code: int): string uses shell fails system.Missing {
+  const buffer = system.memory(1024)
+  const length = system.call(fn(KERNEL32, "FormatMessageW"), "ppppppp>u", [FORMAT_MESSAGE_SYSTEM, 0, code, 0, buffer, 512, 0])
+  const text = length == 0 ? `error 0x${(code & 0xffffffff).toString(16)}` : readWide(buffer, length).trim()
+  system.release(buffer)
+  return text
+}
+
+door function lastError(what: string): string uses shell fails system.Missing {
+  return `${what} failed: ${systemMessage(system.call(fn(KERNEL32, "GetLastError"), ">u", []))}`
+}
+
+door function enterDpi() uses shell fails system.Missing {
+  system.call(fn(USER32, "SetThreadDpiAwarenessContext"), "p>p", [DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2])
+}
+
+door function method(object: int, slot: int): int uses shell {
+  return system.word(system.word(object, 8) + 8 * slot, 8)
+}
+
+door function comRelease(object: int) uses shell {
+  if (object != 0) {
+    system.call(method(object, 2), "p>u", [object])
+  }
+}
+
+door function outPointer(object: int, slot: int, args: int[]): int uses shell {
+  const out = system.memory(8)
+  let all = [object]
+  for (const arg of args) {
+    all.push(arg)
+  }
+  all.push(out)
+  const shape = `${"p".repeat(all.length)}>i`
+  const status = system.call(method(object, slot), shape, all)
+  const value = system.word(out, 8)
+  system.release(out)
+  return status == 0 ? value : 0
+}
+
+door function outStatus(object: int, slot: int, args: int[]): int uses shell {
+  const out = system.memory(8)
+  let all = [object]
+  for (const arg of args) {
+    all.push(arg)
+  }
+  all.push(out)
+  const status = system.call(method(object, slot), `${"p".repeat(all.length)}>i`, all)
+  system.release(out)
+  return status
+}
+
+door function outInt(object: int, slot: int): int | null uses shell {
+  const out = system.memory(8)
+  const status = system.call(method(object, slot), "pp>i", [object, out])
+  const value = system.word(out, 4)
+  system.release(out)
+  if (status != 0) {
+    return null
+  }
+  return value >= 0x80000000 ? value - 0x100000000 : value
+}
+
+door function outBool(object: int, slot: int): bool | null uses shell {
+  const value = outInt(object, slot)
+  return value == null ? null : value != 0
+}
+
+door function outBstr(object: int, slot: int): string | null uses shell fails system.Missing {
+  const out = system.memory(8)
+  const status = system.call(method(object, slot), "pp>i", [object, out])
+  const bstr = system.word(out, 8)
+  system.release(out)
+  if (status != 0 || bstr == 0) {
+    return null
+  }
+  const length = system.word(bstr - 4, 4) / 2
+  const text = readWide(bstr, length)
+  system.call(fn(OLEAUT32, "SysFreeString"), "p>v", [bstr])
+  return text
+}
+
+door function outRect(object: int, slot: int): WinRect | null uses shell {
+  const out = system.memory(16)
+  const status = system.call(method(object, slot), "pp>i", [object, out])
+  const rect = rectAt(out)
+  system.release(out)
+  return status == 0 ? rect : null
+}
+
+door function signed32(value: int): int {
+  return value >= 0x80000000 ? value - 0x100000000 : value
+}
+
+door function rectAt(at: int): WinRect uses shell {
+  return { left: signed32(system.word(at, 4)), top: signed32(system.word(at + 4, 4)), right: signed32(system.word(at + 8, 4)), bottom: signed32(system.word(at + 12, 4)) }
+}
+
+function rectFrame(r: WinRect | null): desktopDriver.DesktopBounds | null {
+  if (r == null || r.right <= r.left || r.bottom <= r.top) {
+    return null
+  }
+  const x: float = r.left
+  const y: float = r.top
+  const width: float = r.right - r.left
+  const height: float = r.bottom - r.top
+  return { x, y, width, height }
+}
+
+function packedPoint(x: float, y: float): int {
+  return (Math.round(y) << 32) | (Math.round(x) & 0xffffffff)
+}
+
+door function desktopName(): string | null uses shell fails system.Missing {
+  const desktop = system.call(fn(USER32, "OpenInputDesktop"), "ppp>p", [0, 0, DESKTOP_READ_OBJECTS])
+  if (desktop == 0) {
+    return null
+  }
+  const name = system.memory(256)
+  const needed = system.memory(4)
+  const read = system.call(fn(USER32, "GetUserObjectInformationW"), "ppppp>i", [desktop, UOI_NAME, name, 256, needed])
+  system.call(fn(USER32, "CloseDesktop"), "p>i", [desktop])
+  const text = read != 0 ? readWide(name, 128) : null
+  system.release(name)
+  system.release(needed)
+  return text
+}
+
+door function elevated(): bool | null uses shell fails system.Missing {
+  const token = system.memory(8)
+  const process = system.call(fn(KERNEL32, "GetCurrentProcess"), ">p", [])
+  if (system.call(fn(ADVAPI32, "OpenProcessToken"), "ppp>i", [process, TOKEN_QUERY, token]) == 0) {
+    system.release(token)
+    return null
+  }
+  const handle = system.word(token, 8)
+  system.release(token)
+  const elevation = system.memory(4)
+  const returned = system.memory(4)
+  const read = system.call(fn(ADVAPI32, "GetTokenInformation"), "ppppp>i", [handle, TOKEN_ELEVATION, elevation, 4, returned])
+  system.call(fn(KERNEL32, "CloseHandle"), "p>i", [handle])
+  const on = system.word(elevation, 4) != 0
+  system.release(elevation)
+  system.release(returned)
+  return read != 0 ? on : null
+}
+
+door function permissions(): desktopDriver.DesktopPermissions uses shell fails system.Missing {
+  enterDpi()
+  const sid = system.memory(4)
+  const pid = system.call(fn(KERNEL32, "GetCurrentProcessId"), ">u", [])
+  const inSession = system.call(fn(KERNEL32, "ProcessIdToSessionId"), "pp>i", [pid, sid]) != 0
+  const sessionId = system.word(sid, 4)
+  system.release(sid)
+  let session: desktopDriver.DesktopSessionKind = "desktop"
+  let reasons: string[] = []
+  if (!inSession || sessionId == 0) {
+    session = "service"
+    reasons.push("this process runs in session 0 (a service), which has no interactive desktop")
+  } else {
+    const name = desktopName()
+    if (name == null) {
+      session = "no-display"
+      reasons.push("the input desktop could not be opened (no interactive window station, or a disconnected session)")
+    } else if (name.toLowerCase() != "default") {
+      session = "locked"
+      reasons.push(`the input desktop is ${name}, not the interactive Default desktop (locked, or a secure desktop in front)`)
+    }
+  }
+  const raised = elevated()
+  if (raised == true) {
+    reasons.push("this process is elevated: it can drive elevated and ordinary windows alike")
+  } else if (raised == false) {
+    reasons.push("this process is not elevated: Windows drops input into a window that runs elevated")
+  }
+  return { session, screenCapture: "not-required", input: "not-required", reason: reasons.length == 0 ? null : reasons.join("; ") }
+}
+
+door function monitorOf(x: int, y: int): desktopDriver.DesktopDisplay | null uses shell fails system.Missing {
+  const monitor = system.call(fn(USER32, "MonitorFromPoint"), "pp>p", [(y << 32) | (x & 0xffffffff), 0])
+  if (monitor == 0) {
+    return null
+  }
+  const info = system.memory(MONITOR_INFO_SIZE)
+  system.setWord(info, 4, MONITOR_INFO_SIZE)
+  const ok = system.call(fn(USER32, "GetMonitorInfoW"), "pp>i", [monitor, info]) != 0
+  const whole = rectAt(info + 4)
+  const work = rectAt(info + 20)
+  const flags = system.word(info + 36, 4)
+  const device = readWide(info + 40, 32)
+  system.release(info)
+  if (!ok) {
+    return null
+  }
+  const frame = rectFrame(whole)
+  if (frame == null) {
+    return null
+  }
+  let display: desktopDriver.DesktopDisplay = { index: 0, id: device, originX: frame.x, originY: frame.y, width: frame.width, height: frame.height, scale: 1.0, primary: (flags & MONITOR_PRIMARY) != 0 }
+  const workArea = rectFrame(work)
+  if (workArea != null) {
+    display.work = workArea
+  }
+  return display
+}
+
+door function displays(): desktopDriver.DesktopDisplay[] uses shell fails system.Missing | WinFault {
+  enterDpi()
+  let out: desktopDriver.DesktopDisplay[] = []
+  const device = system.memory(DISPLAY_DEVICE_SIZE)
+  const mode = system.memory(DEVMODE_SIZE)
+  for (let index = 0; index < 64; index += 1) {
+    system.setWord(device, 4, DISPLAY_DEVICE_SIZE)
+    if (system.call(fn(USER32, "EnumDisplayDevicesW"), "pppp>i", [0, index, device, 0]) == 0) {
+      break
+    }
+    if ((system.word(device + 324, 4) & DISPLAY_DEVICE_ATTACHED) == 0) {
+      continue
+    }
+    system.setWord(mode + 68, 2, DEVMODE_SIZE)
+    if (system.call(fn(USER32, "EnumDisplaySettingsExW"), "pppp>i", [device + 4, ENUM_CURRENT_SETTINGS, mode, 0]) == 0) {
+      continue
+    }
+    const x = signed32(system.word(mode + 76, 4))
+    const y = signed32(system.word(mode + 80, 4))
+    const width = system.word(mode + 172, 4)
+    const height = system.word(mode + 176, 4)
+    const found = monitorOf(x + width / 2, y + height / 2)
+    if (found != null && !out.some(d => d.id == found.id)) {
+      out.push(found)
+    }
+  }
+  system.release(device)
+  system.release(mode)
+  if (out.length == 0) {
+    fail WinFault { note: "no displays" }
+  }
+  return out
+}
+
+door function capture(display: desktopDriver.DesktopDisplay): png.Pixels32 uses shell fails system.Missing | WinFault {
+  enterDpi()
+  const width = Math.round(display.width)
+  const height = Math.round(display.height)
+  if (width <= 0 || height <= 0) {
+    fail WinFault { note: `no display ${display.index} area to capture` }
+  }
+  const screen = system.call(fn(USER32, "GetDC"), "p>p", [0])
+  if (screen == 0) {
+    fail WinFault { note: lastError("GetDC") }
+  }
+  const memory = system.call(fn(GDI32, "CreateCompatibleDC"), "p>p", [screen])
+  const bitmap = system.call(fn(GDI32, "CreateCompatibleBitmap"), "ppp>p", [screen, width, height])
+  const previous = system.call(fn(GDI32, "SelectObject"), "pp>p", [memory, bitmap])
+  const blit = system.call(fn(GDI32, "BitBlt"), "ppppppppp>i", [memory, 0, 0, width, height, screen, Math.trunc(display.originX), Math.trunc(display.originY), SRCCOPY_CAPTUREBLT])
+  const blitError = blit == 0 ? lastError("BitBlt") : ""
+  system.call(fn(GDI32, "SelectObject"), "pp>p", [memory, previous])
+  let failure = ""
+  let bytes = ""
+  if (blit == 0) {
+    failure = blitError
+  } else {
+    const info = system.memory(44)
+    system.setWord(info, 4, 40)
+    system.setWord(info + 4, 4, width)
+    system.setWord(info + 8, 4, (-height) & 0xffffffff)
+    system.setWord(info + 12, 2, 1)
+    system.setWord(info + 14, 2, 32)
+    const size = width * height * 4
+    const pixels = system.memory(size)
+    const lines = system.call(fn(GDI32, "GetDIBits"), "ppppppp>i", [memory, bitmap, 0, height, pixels, info, 0])
+    if (lines != height) {
+      failure = `GetDIBits copied ${lines} of ${height} rows: ${lastError("GetDIBits")}`
+    } else {
+      bytes = system.read(pixels, size)
+    }
+    system.release(pixels)
+    system.release(info)
+  }
+  system.call(fn(GDI32, "DeleteObject"), "p>i", [bitmap])
+  system.call(fn(GDI32, "DeleteDC"), "p>i", [memory])
+  system.call(fn(USER32, "ReleaseDC"), "pp>i", [0, screen])
+  if (failure != "") {
+    fail WinFault { note: failure }
+  }
+  return { width, height, bytes, stride: width * 4, red: 2, green: 1, blue: 0 }
+}
+
+door function processImage(pid: int): string | null uses shell fails system.Missing {
+  const process = system.call(fn(KERNEL32, "OpenProcess"), "ppp>p", [PROCESS_QUERY_LIMITED_INFORMATION, 0, pid])
+  if (process == 0) {
+    return null
+  }
+  const name = system.memory(2048)
+  const length = system.memory(4)
+  system.setWord(length, 4, 1024)
+  const read = system.call(fn(KERNEL32, "QueryFullProcessImageNameW"), "pppp>i", [process, 0, name, length])
+  system.call(fn(KERNEL32, "CloseHandle"), "p>i", [process])
+  const text = read != 0 ? readWide(name, system.word(length, 4)) : null
+  system.release(name)
+  system.release(length)
+  return text
+}
+
+function baseOf(image: string): string {
+  const cut = max(image.lastIndexOf("\\"), image.lastIndexOf("/"))
+  return image.slice(cut + 1)
+}
+
+function identityOf(image: string): string {
+  return baseOf(image).toLowerCase()
+}
+
+function nameOf(image: string): string {
+  const base = baseOf(image)
+  const dot = base.lastIndexOf(".")
+  return dot > 0 ? base.slice(0, dot) : base
+}
+
+door function windowBounds(window: int): desktopDriver.DesktopBounds | null uses shell fails system.Missing {
+  const out = system.memory(16)
+  const ok = system.call(fn(USER32, "GetWindowRect"), "pp>i", [window, out]) != 0
+  const rect = rectAt(out)
+  system.release(out)
+  if (!ok) {
+    return null
+  }
+  const x: float = rect.left
+  const y: float = rect.top
+  const width: float = rect.right - rect.left
+  const height: float = rect.bottom - rect.top
+  return { x, y, width, height }
+}
+
+door function windowTitle(window: int): string | null uses shell fails system.Missing {
+  const text = system.memory(1024)
+  const length = system.call(fn(USER32, "GetWindowTextW"), "ppp>i", [window, text, 512])
+  const title = length > 0 ? readWide(text, length) : null
+  system.release(text)
+  return title
+}
+
+door function ownerOf(window: int): int uses shell fails system.Missing {
+  const pid = system.memory(4)
+  system.call(fn(USER32, "GetWindowThreadProcessId"), "pp>u", [window, pid])
+  const owner = system.word(pid, 4)
+  system.release(pid)
+  return owner
+}
+
+door function applicationOf(window: int): nativeHost.HostApp uses shell fails system.Missing | WinFault {
+  if (window == 0) {
+    fail WinFault { note: "no frontmost window" }
+  }
+  const pid = ownerOf(window)
+  if (pid == 0) {
+    fail WinFault { note: "the frontmost window has no owner process" }
+  }
+  const image = processImage(pid)
+  if (image == null) {
+    fail WinFault { note: "the frontmost window's owner process could not be read" }
+  }
+  const cut = max(image.lastIndexOf("\\"), image.lastIndexOf("/"))
+  return { identity: identityOf(image), name: nameOf(image), pid, title: windowTitle(window), bounds: windowBounds(window), windowId: `${window}`, tty: null, bundlePath: cut < 0 ? null : image.slice(0, cut) }
+}
+
+door function frontmostApplication(): nativeHost.HostApp uses shell fails system.Missing | WinFault {
+  enterDpi()
+  return applicationOf(system.call(fn(USER32, "GetForegroundWindow"), ">p", []))
+}
+
+door function ownTerminalApplication(): nativeHost.HostApp uses shell fails system.Missing | WinFault {
+  enterDpi()
+  const console = system.call(fn(KERNEL32, "GetConsoleWindow"), ">p", [])
+  if (shell.env("WT_SESSION") != null) {
+    return { identity: "windowsterminal.exe", name: "WindowsTerminal", pid: null, title: null, bounds: console == 0 ? null : windowBounds(console), windowId: null, tty: null, bundlePath: null }
+  }
+  if (console == 0) {
+    fail WinFault { note: "no console window owns this process" }
+  }
+  return applicationOf(console)
+}
+
+type AutomationClient = { api: int, request: int, walker: int }
+
+let client: AutomationClient | null = null
+let enteredAutomation = false
+
+door function enterAutomation() uses shell fails system.Missing {
+  if (!enteredAutomation) {
+    const init = fn(OLE32, "CoInitializeEx")
+    enteredAutomation = system.call(init, "pp>i", [0, COINIT_MULTITHREADED]) >= 0
+  }
+}
+
+door function automation(): int uses shell fails system.Missing | WinFault {
+  enterAutomation()
+  const clsid = guid(CLSID_CUIAUTOMATION)
+  const iid = guid(IID_IUIAUTOMATION)
+  const out = system.memory(8)
+  const status = system.call(fn(OLE32, "CoCreateInstance"), "ppppp>i", [clsid, 0, CLSCTX_INPROC_SERVER, iid, out])
+  const made = system.word(out, 8)
+  system.release(out)
+  system.release(clsid)
+  system.release(iid)
+  if (status != 0 || made == 0) {
+    fail WinFault { note: `UI Automation is unavailable: ${systemMessage(status)}` }
+  }
+  return made
+}
+
+door function treeCache(automation: int): int uses shell fails system.Missing | WinFault {
+  const cache = outPointer(automation, AUTOMATION_CACHE_REQUEST, [])
+  if (cache == 0) {
+    fail WinFault { note: "UI Automation refused a cache request" }
+  }
+  for (const property of [UIA_NAME, UIA_CONTROL_TYPE, UIA_LOCALIZED_CONTROL_TYPE, UIA_BOUNDING_RECTANGLE, UIA_IS_OFFSCREEN, UIA_HAS_KEYBOARD_FOCUS, UIA_IS_PASSWORD, UIA_FRAMEWORK_ID, UIA_PROCESS_ID, UIA_NATIVE_WINDOW_HANDLE, UIA_IS_DIALOG, UIA_VALUE_VALUE, UIA_TOGGLE_TOGGLE_STATE, UIA_RANGE_VALUE_VALUE, UIA_SELECTION_ITEM_IS_SELECTED]) {
+    system.call(method(cache, CACHE_ADD_PROPERTY), "pp>i", [cache, property])
+  }
+  for (const pattern of [UIA_VALUE_PATTERN, UIA_SCROLL_PATTERN, UIA_TOGGLE_PATTERN, UIA_RANGE_VALUE_PATTERN, UIA_SELECTION_ITEM_PATTERN]) {
+    system.call(method(cache, CACHE_ADD_PATTERN), "pp>i", [cache, pattern])
+  }
+  return cache
+}
+
+door function automationClient(): AutomationClient uses shell fails system.Missing | WinFault {
+  const existing = client
+  if (existing != null) return existing
+  const api = automation()
+  const request = treeCache(api) catch {
+    e => {
+      comRelease(api)
+      fail e
+    }
+  }
+  const made: AutomationClient = { api, request, walker: outPointer(api, AUTOMATION_CONTROL_WALKER, []) }
+  client = made
+  return made
+}
+
+door function closeAutomation() uses shell fails system.Missing {
+  const active = client
+  if (active != null) {
+    client = null
+    comRelease(active.walker)
+    comRelease(active.request)
+    comRelease(active.api)
+  }
+  if (enteredAutomation) {
+    enteredAutomation = false
+    system.call(fn(OLE32, "CoUninitialize"), ">v", [])
+  }
+}
+
+door function patternAs(element: int, slot: int, pattern: int, iid: string): int uses shell {
+  const id = guid(iid)
+  const found = outPointer(element, slot, [pattern, id])
+  system.release(id)
+  return found
+}
+
+function numberWords(number: float): string {
+  return Math.floor(number) == number && Math.abs(number) < 1e15 ? `${Math.trunc(number)}` : `${number}`
+}
+
+door function cachedValue(element: int): string | null uses shell fails system.Missing {
+  const value = patternAs(element, ELEMENT_CACHED_PATTERN_AS, UIA_VALUE_PATTERN, IID_VALUE_PATTERN)
+  if (value != 0) {
+    const text = outBstr(value, VALUE_CACHED)
+    comRelease(value)
+    if (text != null && text != "") {
+      return text
+    }
+  }
+  const toggle = patternAs(element, ELEMENT_CACHED_PATTERN_AS, UIA_TOGGLE_PATTERN, IID_TOGGLE_PATTERN)
+  if (toggle != 0) {
+    const state = outInt(toggle, TOGGLE_CACHED_STATE)
+    comRelease(toggle)
+    return state == null ? null : state == 1 ? "1" : numberWords(0.0 + state)
+  }
+  const range = patternAs(element, ELEMENT_CACHED_PATTERN_AS, UIA_RANGE_VALUE_PATTERN, IID_RANGE_VALUE_PATTERN)
+  if (range != 0) {
+    const out = system.memory(8)
+    const status = system.call(method(range, RANGE_CACHED_VALUE), "pp>i", [range, out])
+    const number = system.real(out, 8)
+    system.release(out)
+    comRelease(range)
+    return status == 0 ? numberWords(number) : null
+  }
+  const selection = patternAs(element, ELEMENT_CACHED_PATTERN_AS, UIA_SELECTION_ITEM_PATTERN, IID_SELECTION_ITEM_PATTERN)
+  if (selection != 0) {
+    const selected = outBool(selection, SELECTION_CACHED_IS_SELECTED)
+    comRelease(selection)
+    return selected == null ? null : selected ? "1" : "0"
+  }
+  return null
+}
+
+function windowsControlType(kind: int): string {
+  const names = ["Button", "Calendar", "CheckBox", "ComboBox", "Edit", "Hyperlink", "Image", "ListItem", "List", "Menu", "MenuBar", "MenuItem", "ProgressBar", "RadioButton", "ScrollBar", "Slider", "Spinner", "StatusBar", "Tab", "TabItem", "Text", "ToolBar", "ToolTip", "Tree", "TreeItem", "Custom", "Group", "Thumb", "DataGrid", "DataItem", "Document", "SplitButton", "Window", "Pane", "Header", "HeaderItem", "Table", "TitleBar", "Separator", "SemanticZoom", "AppBar"]
+  return kind >= 50000 && kind <= 50040 ? names[kind - 50000] : "Unknown"
+}
+
+function windowsWord(kind: int, framework: string): string {
+  switch (kind) {
+    case 50000: return "AXButton"
+    case 50002: return "AXCheckBox"
+    case 50003: return "AXComboBox"
+    case 50004: return "AXTextField"
+    case 50005: return "AXLink"
+    case 50006: return "AXImage"
+    case 50007, 50024, 50029: return "AXRow"
+    case 50008: return "AXList"
+    case 50009: return "AXMenu"
+    case 50010: return "AXMenuBar"
+    case 50011: return "AXMenuItem"
+    case 50012: return "AXProgressIndicator"
+    case 50013: return "AXRadioButton"
+    case 50014: return "AXScrollBar"
+    case 50015: return "AXSlider"
+    case 50016: return "AXIncrementor"
+    case 50018: return "AXTabGroup"
+    case 50020: return "AXStaticText"
+    case 50021: return "AXToolbar"
+    case 50022: return "AXHelpTag"
+    case 50023: return "AXOutline"
+    case 50025, 50026, 50033: return "AXGroup"
+    case 50028, 50036: return "AXTable"
+    case 50030: return WEB_FRAMEWORKS.includes(framework) ? "AXWebArea" : "AXTextArea"
+    case 50031: return "AXMenuButton"
+    case 50032: return "AXWindow"
+    case 50038: return "AXSplitter"
+  }
+  return windowsControlType(kind)
+}
+
+function windowsRole(kind: int, framework: string, password: bool, scrolls: bool, dialog: bool, switched: bool): string {
+  const word = windowsWord(kind, framework)
+  if (word == "AXButton" && !dialog && switched) {
+    return "AXCheckBox (AXSwitch)"
+  }
+  if (word == "AXTextField" && password) {
+    return "AXTextField (AXSecureTextField)"
+  }
+  if (word == "AXGroup" && scrolls && !dialog) {
+    return "AXScrollArea"
+  }
+  if (word == "AXWindow" && dialog) {
+    return "AXWindow (AXDialog)"
+  }
+  if (dialog) {
+    return `${word} (AXApplicationDialog)`
+  }
+  return word
+}
+
+door function treeRow(element: int, depth: int): desktopDriver.DesktopTreeElement uses shell fails system.Missing {
+  const kind = outInt(element, ELEMENT_CACHED_CONTROL_TYPE) ?? 0
+  const named = outBstr(element, ELEMENT_CACHED_NAME)
+  const name = named == null || named == "" ? null : named
+  const framework = outBstr(element, ELEMENT_CACHED_FRAMEWORK) ?? ""
+  const password = outBool(element, ELEMENT_CACHED_IS_PASSWORD) ?? false
+  const scroll = patternAs(element, ELEMENT_CACHED_PATTERN_AS, UIA_SCROLL_PATTERN, IID_SCROLL_PATTERN)
+  comRelease(scroll)
+  const iid = guid(IID_ELEMENT9)
+  const newer = outPointer(element, 0, [iid])
+  system.release(iid)
+  let dialog = false
+  if (newer != 0) {
+    dialog = outBool(newer, ELEMENT9_CACHED_IS_DIALOG) ?? false
+    comRelease(newer)
+  }
+  const value = cachedValue(element)
+  const localized = outBstr(element, ELEMENT_CACHED_LOCALIZED_TYPE)
+  const switched = localized != null && localized.toLowerCase().includes("switch")
+  const role = windowsRole(kind, framework, password, scroll != 0, dialog, switched)
+  const swap = role == "AXStaticText" && value == null
+  const title = swap ? null : name
+  const shown = swap ? name : value
+  let row: desktopDriver.DesktopTreeElement = { depth, role, title: title == null ? null : macDesktop.clipped(title, TREE_VALUE_CHARS), value: shown == null ? null : macDesktop.clipped(shown, TREE_VALUE_CHARS), frame: rectFrame(outRect(element, ELEMENT_CACHED_BOUNDS)) }
+  const focused = outBool(element, ELEMENT_CACHED_KEYBOARD_FOCUS)
+  if (focused != null) {
+    row.focused = focused
+  }
+  const offscreen = outBool(element, ELEMENT_CACHED_OFFSCREEN)
+  if (offscreen != null) {
+    row.offscreen = offscreen
+  }
+  return row
+}
+
+function matchingElement(candidate: desktopDriver.DesktopTreeElement, wanted: desktopDriver.DesktopTreeElement): bool {
+  return candidate.role == wanted.role && candidate.title == wanted.title && nativeHost.sameFrame(candidate.frame, wanted.frame)
+}
+
+door function foregroundOf(pid: int): int uses shell fails system.Missing | WinFault {
+  const front = system.call(fn(USER32, "GetForegroundWindow"), ">p", [])
+  if (front == 0 || ownerOf(front) != pid) {
+    fail WinFault { note: "the focused window is unavailable" }
+  }
+  return front
+}
+
+door function uniqueElement(pid: int, wanted: desktopDriver.DesktopTreeElement): WinFound uses shell fails system.Missing | WinFault {
+  const reader = automationClient()
+  const automation = reader.api
+  const cache = reader.request
+  const front = foregroundOf(pid)
+  const window = outPointer(automation, AUTOMATION_FROM_HANDLE_CACHED, [front, cache])
+  if (window == 0) {
+    fail WinFault { note: "the focused window has no automation element" }
+  }
+  const condition = outPointer(automation, AUTOMATION_TRUE_CONDITION, [])
+  if (condition == 0) {
+    comRelease(window)
+    fail WinFault { note: "UI Automation refused a condition" }
+  }
+  const found = outPointer(window, ELEMENT_FIND_ALL_CACHED, [TREE_SCOPE_SUBTREE, condition, cache])
+  comRelease(condition)
+  if (found == 0) {
+    comRelease(window)
+    fail WinFault { note: "the window tree could not be read" }
+  }
+  const count = outInt(found, ARRAY_LENGTH) ?? 0
+  let matches: int[] = []
+  for (let index = 0; index < count; index += 1) {
+    const element = outPointer(found, ARRAY_ELEMENT, [index])
+    if (element == 0) {
+      continue
+    }
+    if (matchingElement(treeRow(element, 0), wanted)) {
+      matches.push(element)
+    } else {
+      comRelease(element)
+    }
+  }
+  comRelease(found)
+  const nth = wanted.nth
+  const chosen = nth != null ? (nth >= 0 && nth < matches.length ? nth : -1) : (matches.length == 1 ? 0 : -1)
+  if (chosen < 0) {
+    for (const element of matches) {
+      comRelease(element)
+    }
+    comRelease(window)
+    fail WinFault { note: nativeHost.ELEMENT_NOT_UNIQUE }
+  }
+  for (let i = 0; i < matches.length; i += 1) {
+    if (i != chosen) {
+      comRelease(matches[i])
+    }
+  }
+  return { automation, window, element: matches[chosen] }
+}
+
+door function childrenOf(walk: WinWalk, element: int): { list: int[], unanswered: bool } uses shell {
+  let list: int[] = []
+  const out = system.memory(8)
+  let status = system.call(method(walk.walker, WALKER_FIRST_CHILD_CACHED), "pppp>i", [walk.walker, element, walk.cache, out])
+  let child = system.word(out, 8)
+  while (status == 0 && child != 0) {
+    list.push(child)
+    system.setWord(out, 8, 0)
+    status = system.call(method(walk.walker, WALKER_NEXT_SIBLING_CACHED), "pppp>i", [walk.walker, child, walk.cache, out])
+    child = system.word(out, 8)
+  }
+  system.release(out)
+  return { list, unanswered: status == UNANSWERED_HRESULT }
+}
+
+door function visit(walk: WinWalk, root: int, depth: int): WinWalk uses shell, clock fails system.Missing {
+  let state = walk
+  let stack = [root]
+  let depths = [depth]
+  while (stack.length > 0) {
+    const element = stack.pop() ?? 0
+    const level = depths.pop() ?? 0
+    const late = clock.now() - state.started > TREE_BUDGET_MS
+    if (state.elements.length >= state.maxCount || late) {
+      state.truncated = true
+      state.timedOut = state.timedOut || late
+      comRelease(element)
+      for (const rest of stack) {
+        comRelease(rest)
+      }
+      return state
+    }
+    state.elements.push(treeRow(element, level))
+    const framework = outBstr(element, ELEMENT_CACHED_FRAMEWORK) ?? ""
+    state.webSurface = state.webSurface || WEB_FRAMEWORKS.includes(framework)
+    if (level < state.maxDepth) {
+      const read = childrenOf(state, element)
+      if (read.unanswered) {
+        state.truncated = true
+        state.unanswered = true
+      }
+      for (let i = read.list.length - 1; i >= 0; i -= 1) {
+        stack.push(read.list[i])
+        depths.push(level + 1)
+      }
+    } else if (state.depthTruncates) {
+      const out = system.memory(8)
+      const status = system.call(method(state.walker, WALKER_FIRST_CHILD), "ppp>i", [state.walker, element, out])
+      const child = system.word(out, 8)
+      system.release(out)
+      comRelease(child)
+      if ((status == 0 && child != 0) || status == UNANSWERED_HRESULT) {
+        state.truncated = true
+      }
+    }
+    comRelease(element)
+  }
+  return state
+}
+
+door function topLevelWindows(automation: int, cache: int, pid: int): int[] uses shell fails system.Missing | WinFault {
+  const root = outPointer(automation, AUTOMATION_ROOT, [])
+  if (root == 0) {
+    fail WinFault { note: "the desktop has no automation element" }
+  }
+  const condition = outPointer(automation, AUTOMATION_TRUE_CONDITION, [])
+  const found = outPointer(root, ELEMENT_FIND_ALL_CACHED, [TREE_SCOPE_CHILDREN, condition, cache])
+  comRelease(condition)
+  comRelease(root)
+  if (found == 0) {
+    fail WinFault { note: "the desktop's windows could not be read" }
+  }
+  const front = system.call(fn(USER32, "GetForegroundWindow"), ">p", [])
+  let windows: int[] = []
+  const count = outInt(found, ARRAY_LENGTH) ?? 0
+  for (let index = 0; index < count; index += 1) {
+    const element = outPointer(found, ARRAY_ELEMENT, [index])
+    if (element == 0) {
+      continue
+    }
+    if (outInt(element, ELEMENT_CACHED_PROCESS_ID) != pid) {
+      comRelease(element)
+      continue
+    }
+    const out = system.memory(8)
+    const status = system.call(method(element, ELEMENT_CACHED_WINDOW_HANDLE), "pp>i", [element, out])
+    const handle = system.word(out, 8)
+    system.release(out)
+    if (status == 0 && handle == front) {
+      windows = [element, ...windows]
+    } else {
+      windows.push(element)
+    }
+  }
+  comRelease(found)
+  return windows
+}
+
+door function sameElement(automation: int, a: int, b: int): bool uses shell {
+  const out = system.memory(4)
+  const status = system.call(method(automation, AUTOMATION_COMPARE), "pppp>i", [automation, a, b, out])
+  const same = system.word(out, 4) != 0
+  system.release(out)
+  return status == 0 && same
+}
+
+door function focusedRow(automation: int, walker: int, cache: int, pid: int, within: int): desktopDriver.DesktopTreeElement | null uses shell fails system.Missing {
+  const focused = outPointer(automation, AUTOMATION_FOCUSED_CACHED, [cache])
+  if (focused == 0) {
+    return null
+  }
+  if (outInt(focused, ELEMENT_CACHED_PROCESS_ID) != pid) {
+    comRelease(focused)
+    return null
+  }
+  if (within != 0) {
+    let cursor = focused
+    let inside = false
+    for (let step = 0; step < 64 && cursor != 0; step += 1) {
+      if (sameElement(automation, cursor, within)) {
+        inside = true
+        break
+      }
+      const parent = outPointer(walker, WALKER_PARENT, [cursor])
+      if (cursor != focused) {
+        comRelease(cursor)
+      }
+      cursor = parent
+    }
+    if (cursor != focused) {
+      comRelease(cursor)
+    }
+    if (!inside) {
+      comRelease(focused)
+      return null
+    }
+  }
+  const row = treeRow(focused, 0)
+  comRelease(focused)
+  return row
+}
+
+function treeAnswer(walk: WinWalk, focused: desktopDriver.DesktopTreeElement | null, scope: string, observation: bool, windowId: string | null): nativeHost.HostTree {
+  const web = observation ? null : walk.elements.some(element => element.role.startsWith("AXWebArea")) ? "available" : walk.truncated ? null : "absent"
+  const reason = walk.timedOut ? `the walk stopped after ${TREE_BUDGET_MS} ms` : walk.unanswered ? desktopDriver.TREE_UNANSWERED_REASON : null
+  return { elements: walk.elements, focused, truncated: walk.truncated, reason, scope, webContent: web, webAccessibility: observation ? null : true, webSurface: walk.webSurface && !observation ? true : null, windowId }
+}
+
+door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: string, observation: bool): nativeHost.HostTree uses shell, clock fails system.Missing | WinFault {
+  enterDpi()
+  const reader = automationClient()
+  const automation = reader.api
+  const cache = reader.request
+  const walker = reader.walker
+  if (walker == 0) {
+    fail WinFault { note: "UI Automation refused a tree walker" }
+  }
+  const started = clock.now()
+  const front = system.call(fn(USER32, "GetForegroundWindow"), ">p", [])
+  const handle = front != 0 && ownerOf(front) == pid ? front : 0
+  const window = handle == 0 ? 0 : outPointer(automation, AUTOMATION_FROM_HANDLE_CACHED, [handle, cache])
+  if (observation) {
+    if (window == 0) {
+      fail WinFault { note: "the focused window is unavailable" }
+    }
+    let walk: WinWalk = { walker, cache, started, maxDepth: OBSERVATION_DEPTH, maxCount: OBSERVATION_COUNT, depthTruncates: false, elements: [], truncated: false, timedOut: false, unanswered: false, webSurface: false }
+    system.call(method(window, 1), "p>u", [window])
+    walk = visit(walk, window, 0)
+    const focused = focusedRow(automation, walker, cache, pid, window)
+    comRelease(window)
+    return treeAnswer(walk, focused, "window", true, null)
+  }
+  let windows: int[] = []
+  if (scope == "window") {
+    if (window == 0) {
+      fail WinFault { note: "the focused window is unavailable \u{2014} use scope:app to read the application's tree or take a screenshot" }
+    }
+    windows = [window]
+  } else {
+    comRelease(window)
+    windows = topLevelWindows(automation, cache, pid)
+  }
+  if (windows.length == 0) {
+    fail WinFault { note: "the application answered no accessibility element (no such process, or it is not responding)" }
+  }
+  const image = processImage(pid)
+  let walk: WinWalk = { walker, cache, started, maxDepth, maxCount, depthTruncates: true, elements: [{ depth: 0, role: "AXApplication", title: image == null ? null : nameOf(image), value: null, frame: null }], truncated: false, timedOut: false, unanswered: false, webSurface: false }
+  for (const each of windows) {
+    if (walk.truncated || maxDepth < 1) {
+      walk.truncated = true
+      comRelease(each)
+      continue
+    }
+    walk = visit(walk, each, 1)
+  }
+  const focused = focusedRow(automation, walker, cache, pid, 0)
+  return treeAnswer(walk, focused, scope, false, scope == "window" && handle != 0 ? `${handle}` : null)
+}
+
+door function elementFrame(element: int): desktopDriver.DesktopBounds | null uses shell {
+  return rectFrame(outRect(element, ELEMENT_CURRENT_BOUNDS))
+}
+
+door function settledFrame(element: int, before: desktopDriver.DesktopBounds | null): desktopDriver.DesktopBounds | null uses shell, clock {
+  let frame = before
+  let moved = false
+  for (let i = 0; i < nativeHost.SCROLL_SETTLE_READS; i += 1) {
+    clock.sleep(nativeHost.SCROLL_SETTLE_MS)
+    const next = elementFrame(element)
+    const changed = !nativeHost.sameFrame(next, frame)
+    frame = next
+    if (moved && !changed) {
+      break
+    }
+    moved = moved || changed
+  }
+  return frame
+}
+
+door function pidUnder(x: float, y: float): int | null uses shell fails system.Missing {
+  const window = system.call(fn(USER32, "WindowFromPoint"), "p>p", [packedPoint(x, y)])
+  if (window == 0) {
+    return null
+  }
+  const owner = ownerOf(window)
+  return owner == 0 ? null : owner
+}
+
+door function wheelIntoView(pid: int, window: int, element: int, started: int): nativeHost.ScrollRead uses shell, clock fails system.Missing {
+  const viewport = elementFrame(window)
+  if (viewport == null) {
+    return { scrolled: false, road: null, frame: elementFrame(element), reason: `${nativeHost.WHEEL_FAILED}: the window's frame is unavailable` }
+  }
+  let frame = elementFrame(element)
+  let at: desktopDriver.DesktopPoint | null = null
+  for (let step = 0; step < nativeHost.SCROLL_WHEEL_STEPS; step += 1) {
+    const current = frame
+    if (current == null) {
+      break
+    }
+    const hidden = nativeHost.hiddenBy(current, viewport)
+    if (hidden.x == 0 && hidden.y == 0) {
+      return { scrolled: true, road: nativeHost.ROAD_WHEEL, frame, reason: at == null ? null : nativeHost.wheelWords(at.x, at.y) }
+    }
+    if (clock.now() - started > TREE_BUDGET_MS) {
+      break
+    }
+    const x = Math.min(Math.max(current.x + current.width / 2.0, viewport.x + 2.0), viewport.x + viewport.width - 2.0)
+    const y = viewport.y + viewport.height / 2.0
+    const owner = pidUnder(x, y)
+    if (owner != null && owner != pid) {
+      return { scrolled: false, road: null, frame, reason: nativeHost.coveredWords(x, y) }
+    }
+    try {
+      mouseMove({ x, y })
+      scroll(hidden.x * nativeHost.SCROLL_WHEEL_LINES, hidden.y * nativeHost.SCROLL_WHEEL_LINES)
+    } catch (e: WinFault) {
+      break
+    }
+    at = { x, y }
+    frame = settledFrame(element, frame)
+  }
+  return { scrolled: false, road: null, frame, reason: nativeHost.WHEEL_FAILED }
+}
+
+door function scrollToVisible(pid: int, wanted: desktopDriver.DesktopTreeElement, wheel: bool): nativeHost.ScrollRead uses shell, clock fails system.Missing | WinFault {
+  enterDpi()
+  const started = clock.now()
+  const found = uniqueElement(pid, wanted)
+  const pattern = patternAs(found.element, ELEMENT_CURRENT_PATTERN_AS, UIA_SCROLL_ITEM_PATTERN, IID_SCROLL_ITEM_PATTERN)
+  let answer: nativeHost.ScrollRead = { scrolled: false, road: null, frame: null, reason: null }
+  if (pattern != 0) {
+    const before = elementFrame(found.element)
+    const status = system.call(method(pattern, SCROLL_ITEM_INTO_VIEW), "p>i", [pattern])
+    comRelease(pattern)
+    answer = status == 0 ? { scrolled: true, road: nativeHost.ROAD_ACTION, frame: settledFrame(found.element, before), reason: null } : { scrolled: false, road: null, frame: before, reason: `${nativeHost.SCROLL_UNSUPPORTED}; the pattern answered ${systemMessage(status)}` }
+  } else if (wheel) {
+    answer = wheelIntoView(pid, found.window, found.element, started)
+  } else {
+    answer = { scrolled: false, road: null, frame: elementFrame(found.element), reason: nativeHost.SCROLL_UNSUPPORTED }
+  }
+  comRelease(found.element)
+  comRelease(found.window)
+  return answer
+}
+
+door function hits(automation: int, element: int, x: int, y: int): bool uses shell {
+  const hit = outPointer(automation, AUTOMATION_FROM_POINT, [(y << 32) | (x & 0xffffffff)])
+  if (hit == 0) {
+    return false
+  }
+  const same = sameElement(automation, hit, element)
+  comRelease(hit)
+  return same
+}
+
+function rowY(frame: desktopDriver.DesktopBounds, rows: int, row: int): int {
+  const at: float = row
+  const many: float = rows
+  return Math.round(Math.max(Math.min(frame.y + at * frame.height / many, frame.y + frame.height - 1.0), frame.y))
+}
+
+door function clickablePoint(pid: int, wanted: desktopDriver.DesktopTreeElement): nativeHost.ClickRead uses shell fails system.Missing | WinFault {
+  enterDpi()
+  const found = uniqueElement(pid, wanted)
+  const point = system.memory(8)
+  const got = system.memory(4)
+  const status = system.call(method(found.element, ELEMENT_CLICKABLE_POINT), "ppp>i", [found.element, point, got])
+  const px = signed32(system.word(point, 4))
+  const py = signed32(system.word(point + 4, 4))
+  const gotIt = system.word(got, 4) != 0
+  system.release(point)
+  system.release(got)
+  if (status != 0) {
+    comRelease(found.element)
+    comRelease(found.window)
+    return { x: null, y: null, road: null, reason: `the clickable point could not be read: ${systemMessage(status)}` }
+  }
+  if (gotIt) {
+    comRelease(found.element)
+    comRelease(found.window)
+    return { x: 0.0 + px, y: 0.0 + py, road: "native", reason: null }
+  }
+  const frame = elementFrame(found.element)
+  let answer: nativeHost.ClickRead = { x: null, y: null, road: null, reason: "UI Automation reports no clickable point for it and no point of its frame hits it (covered, or scrolled out of its pane)" }
+  if (frame == null) {
+    answer = { x: null, y: null, road: null, reason: "no clickable point and no frame" }
+  } else {
+    const rows = min(max(Math.ceil(frame.height / CLICKABLE_SCAN_STEP), 1), CLICKABLE_SCAN_ROWS)
+    rows: for (let row = 0; row <= rows; row += 1) {
+      const y = rowY(frame, rows, row)
+      for (const column of [0.5, 0.25, 0.75]) {
+        const x = Math.round(frame.x + frame.width * column)
+        if (!hits(found.automation, found.element, x, y)) {
+          continue
+        }
+        let last = row
+        while (last < rows && hits(found.automation, found.element, x, rowY(frame, rows, last + 1))) {
+          last += 1
+        }
+        answer = { x: 0.0 + x, y: 0.0 + rowY(frame, rows, (row + last) / 2), road: "hit-test", reason: null }
+        break rows
+      }
+    }
+  }
+  comRelease(found.element)
+  comRelease(found.window)
+  return answer
+}
+
+door function currentValueOf(pattern: int): string | null uses shell fails system.Missing {
+  const value = outBstr(pattern, VALUE_CURRENT)
+  return value == null || value == "" ? null : value
+}
+
+door function setValue(pid: int, wanted: desktopDriver.DesktopTreeElement, text: string): nativeHost.ValueRead uses shell, clock fails system.Missing | WinFault {
+  enterDpi()
+  const found = uniqueElement(pid, wanted)
+  const secure = wanted.role.includes("Secure") || (outBool(found.element, ELEMENT_CURRENT_IS_PASSWORD) ?? false)
+  const pattern = patternAs(found.element, ELEMENT_CURRENT_PATTERN_AS, UIA_VALUE_PATTERN, IID_VALUE_PATTERN)
+  comRelease(found.element)
+  comRelease(found.window)
+  if (pattern == 0) {
+    return { set: false, value: null, reason: nativeHost.VALUE_UNSUPPORTED }
+  }
+  const readOnly = outBool(pattern, VALUE_CURRENT_READ_ONLY) ?? true
+  if (readOnly) {
+    const now = secure ? null : currentValueOf(pattern)
+    comRelease(pattern)
+    return { set: false, value: now, reason: nativeHost.VALUE_UNSUPPORTED }
+  }
+  const units = wide(text)
+  const bstr = system.call(fn(OLEAUT32, "SysAllocString"), "p>p", [units])
+  system.release(units)
+  const status = system.call(method(pattern, VALUE_SET), "pp>i", [pattern, bstr])
+  system.call(fn(OLEAUT32, "SysFreeString"), "p>v", [bstr])
+  if (status != 0) {
+    const now = secure ? null : currentValueOf(pattern)
+    comRelease(pattern)
+    return { set: false, value: now, reason: `${nativeHost.VALUE_UNSUPPORTED}; the pattern answered ${systemMessage(status)}` }
+  }
+  if (secure) {
+    comRelease(pattern)
+    return { set: true, value: null, reason: nativeHost.SECURE_NOT_READ_BACK }
+  }
+  const wantedValue = text == "" ? null : text
+  let value = currentValueOf(pattern)
+  for (let i = 0; i < nativeHost.SCROLL_SETTLE_READS; i += 1) {
+    if (value == wantedValue) {
+      break
+    }
+    clock.sleep(nativeHost.SCROLL_SETTLE_MS)
+    value = currentValueOf(pattern)
+  }
+  comRelease(pattern)
+  return { set: true, value, reason: null }
+}
+
+door function cursor(): desktopDriver.DesktopPoint uses shell fails system.Missing | WinFault {
+  enterDpi()
+  const point = system.memory(8)
+  const ok = system.call(fn(USER32, "GetCursorPos"), "p>i", [point]) != 0
+  const x = signed32(system.word(point, 4))
+  const y = signed32(system.word(point + 4, 4))
+  system.release(point)
+  if (!ok) {
+    fail WinFault { note: lastError("GetCursorPos") }
+  }
+  return { x: 0.0 + x, y: 0.0 + y }
+}
+
+door function send(inputs: int[][]) uses shell fails system.Missing | WinFault {
+  const buffer = system.memory(INPUT_SIZE * inputs.length)
+  for (let i = 0; i < inputs.length; i += 1) {
+    const at = buffer + i * INPUT_SIZE
+    const input = inputs[i]
+    system.setWord(at, 4, input[0])
+    if (input[0] == INPUT_MOUSE) {
+      system.setWord(at + 8, 4, input[1] & 0xffffffff)
+      system.setWord(at + 12, 4, input[2] & 0xffffffff)
+      system.setWord(at + 16, 4, input[3] & 0xffffffff)
+      system.setWord(at + 20, 4, input[4])
+    } else {
+      system.setWord(at + 8, 2, input[1])
+      system.setWord(at + 10, 2, input[2])
+      system.setWord(at + 12, 4, input[3])
+    }
+  }
+  const sent = system.call(fn(USER32, "SendInput"), "ppp>u", [inputs.length, buffer, INPUT_SIZE])
+  system.release(buffer)
+  if (sent != inputs.length) {
+    fail WinFault { note: lastError("SendInput") }
+  }
+}
+
+function mouseInput(dx: int, dy: int, data: int, flags: int): int[] {
+  return [INPUT_MOUSE, dx, dy, data, flags]
+}
+
+function keyInput(vk: int, scan: int, flags: int): int[] {
+  return [INPUT_KEYBOARD, vk, scan, flags]
+}
+
+door function absolute(x: float, y: float): int[] uses shell fails system.Missing {
+  const metric = fn(USER32, "GetSystemMetrics")
+  const left: float = signed32(system.call(metric, "p>i", [SM_XVIRTUALSCREEN]) & 0xffffffff)
+  const top: float = signed32(system.call(metric, "p>i", [SM_YVIRTUALSCREEN]) & 0xffffffff)
+  const width: float = max(system.call(metric, "p>i", [SM_CXVIRTUALSCREEN]), 1)
+  const height: float = max(system.call(metric, "p>i", [SM_CYVIRTUALSCREEN]), 1)
+  const nx = Math.round(Math.min(Math.max((x - left) * 65535.0 / width, 0.0), 65535.0))
+  const ny = Math.round(Math.min(Math.max((y - top) * 65535.0 / height, 0.0), 65535.0))
+  return [nx, ny]
+}
+
+door function moveInput(at: desktopDriver.DesktopPoint): int[] uses shell fails system.Missing {
+  enterDpi()
+  const n = absolute(at.x, at.y)
+  return mouseInput(n[0], n[1], 0, MOUSE_MOVE | MOUSE_ABSOLUTE | MOUSE_VIRTUAL_DESK)
+}
+
+door function mouseMove(at: desktopDriver.DesktopPoint) uses shell fails system.Missing | WinFault {
+  send([moveInput(at)])
+}
+
+door function click(at: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int) uses shell fails system.Missing | WinFault {
+  let inputs = [moveInput(at)]
+  for (let i = 0; i < count; i += 1) {
+    inputs.push(mouseInput(0, 0, 0, buttonFlag(button, true)), mouseInput(0, 0, 0, buttonFlag(button, false)))
+  }
+  send(inputs)
+}
+
+function buttonFlag(button: desktopDriver.DesktopButton, down: bool): int {
+  if (button == "left") {
+    return down ? MOUSE_LEFT_DOWN : MOUSE_LEFT_UP
+  }
+  if (button == "right") {
+    return down ? MOUSE_RIGHT_DOWN : MOUSE_RIGHT_UP
+  }
+  return down ? MOUSE_MIDDLE_DOWN : MOUSE_MIDDLE_UP
+}
+
+door function mouseButton(button: desktopDriver.DesktopButton, down: bool) uses shell fails system.Missing | WinFault {
+  enterDpi()
+  send([mouseInput(0, 0, 0, buttonFlag(button, down))])
+}
+
+door function scroll(deltaX: int, deltaY: int) uses shell fails system.Missing | WinFault {
+  enterDpi()
+  let inputs: int[][] = []
+  if (deltaY != 0) {
+    inputs.push(mouseInput(0, 0, -deltaY * WHEEL_DELTA, MOUSE_WHEEL))
+  }
+  if (deltaX != 0) {
+    inputs.push(mouseInput(0, 0, deltaX * WHEEL_DELTA, MOUSE_HWHEEL))
+  }
+  if (inputs.length > 0) {
+    send(inputs)
+  }
+}
+
+function namedVirtualKey(key: string): int | null {
+  switch (key) {
+    case "enter": return VK_RETURN
+    case "tab": return VK_TAB
+    case "escape": return VK_ESCAPE
+    case "backspace": return VK_BACK
+    case "delete": return VK_DELETE
+    case "space": return VK_SPACE
+    case "up": return VK_UP
+    case "down": return VK_DOWN
+    case "left": return VK_LEFT
+    case "right": return VK_RIGHT
+    case "home": return VK_HOME
+    case "end": return VK_END
+    case "pageup": return VK_PRIOR
+    case "pagedown": return VK_NEXT
+    case "shift": return VK_SHIFT
+    case "control": return VK_CONTROL
+    case "alt": return VK_MENU
+    case "super": return VK_LWIN
+  }
+  return null
+}
+
+door function virtualKey(key: string): int[] uses shell fails system.Missing | WinFault {
+  const named = namedVirtualKey(key)
+  if (named != null) {
+    return [named, 0]
+  }
+  const number = desktopKeys.functionNumber(key)
+  if (number != null) {
+    return [VK_F1 + max(number - 1, 0), 0]
+  }
+  const scan = system.call(fn(USER32, "VkKeyScanW"), "p>h", [key.charCodeAt(0)])
+  if (scan == -1) {
+    fail WinFault { note: `no such key: ${key}` }
+  }
+  return [scan & 0xff, (scan >> 8) & 1]
+}
+
+door function key(name: string, down: bool, shifted: bool, active: desktopDriver.DesktopModifier[]) uses shell fails system.Missing | WinFault {
+  enterDpi()
+  const found = virtualKey(name)
+  const wantsShift = (shifted || found[1] == 1) && !active.includes("shift") && name != "shift"
+  let inputs: int[][] = []
+  if (wantsShift && down) {
+    inputs.push(keyInput(VK_SHIFT, 0, 0))
+  }
+  inputs.push(keyInput(found[0], 0, down ? 0 : KEY_UP))
+  if (wantsShift && !down) {
+    inputs.push(keyInput(VK_SHIFT, 0, KEY_UP))
+  }
+  send(inputs)
+}
+
+door function typeChar(character: string) uses shell fails system.Missing | WinFault {
+  enterDpi()
+  if (character == "\n" || character == "\r") {
+    send([keyInput(VK_RETURN, 0, 0), keyInput(VK_RETURN, 0, KEY_UP)])
+    return
+  }
+  if (character == "\t") {
+    send([keyInput(VK_TAB, 0, 0), keyInput(VK_TAB, 0, KEY_UP)])
+    return
+  }
+  const point = character.codePointAt(0)
+  const units = point > 0xffff ? [0xd800 + ((point - 0x10000) >> 10), 0xdc00 + ((point - 0x10000) & 0x3ff)] : [point]
+  let inputs: int[][] = []
+  for (const unit of units) {
+    inputs.push(keyInput(0, unit, KEY_UNICODE))
+    inputs.push(keyInput(0, unit, KEY_UNICODE | KEY_UP))
+  }
+  send(inputs)
+}

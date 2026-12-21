@@ -1,0 +1,304 @@
+const VIEW = "runs"
+const ORDER = "runs:"
+const LEAD_ROW_ID = "lead"
+
+type Model = { selectedId: string | null, mission: tasks.Task[], stopArm: crewStopChord.CrewStopArm | null, detail: string | null, skipList: bool, tail: ShellDetailDialog.Tail | null, summary: bool, git: git.GitRepoState | null, billing: bool }
+
+let held: Model | null = null
+
+door function keep(model: Model) {
+  held = model
+}
+
+door function kept(): Model | null {
+  return held
+}
+
+function byRunning(aRunning: bool, aStart: int, bRunning: bool, bStart: int): int {
+  if (aRunning != bRunning) {
+    return aRunning ? -1 : 1
+  }
+  return bStart - aStart
+}
+
+function itemsOf(seats: helmLanesModelTypes.CrewSeat[], viewing: string): rows.BoardItem[] {
+  const shells = shellTaskState.all().filter(task => task.backgrounded || task.kind == "monitor").sort((a, b) => byRunning(a.status == "running", a.startTime, b.status == "running", b.startTime))
+  const crewmates = crewFacts.crewmatesOf(seats).filter(facts => facts.id != viewing).sort((a, b) => byRunning(a.running, a.startedAt, b.running, b.startedAt))
+  const roster = focusedConnector.hasFocusedSession() ? focusedConnector.workRoster().rows : crew.everyAgent().map(agent => workRoster.agentRow(agent))
+  let items: rows.BoardItem[] = []
+  for (const kind of ["shell", "monitor"]) {
+    for (const shell of shells) {
+      if ((shell.kind == "monitor") == (kind == "monitor")) {
+        items.push({ id: shell.id, kind: shell.kind == "monitor" ? "monitor" : "shell", shell: ShellDetailDialog.shellCardFactsOf(shell), crew: null, work: null })
+      }
+    }
+    for (const row of roster) {
+      if (row.kind == kind && !items.some(item => item.id == row.id)) {
+        items.push({ id: row.id, kind: row.kind == "monitor" ? "monitor" : "shell", shell: ShellDetailDialog.shellCardFactsOfRow(row), crew: null, work: row })
+      }
+    }
+  }
+  if (viewing != "") {
+    items.push({ id: LEAD_ROW_ID, kind: "lead", shell: null, crew: null, work: null })
+  }
+  for (const facts of crewmates) {
+    items.push({ id: facts.id, kind: "agent", shell: null, crew: facts, work: roster.find(row => row.id == facts.id || crew.addressed(row.id) == facts.id) ?? null })
+  }
+  return items
+}
+
+function selectedIndexOf(items: rows.BoardItem[], model: Model): int {
+  for (let i = 0; i < items.length; i += 1) {
+    if (items[i].id == model.selectedId) {
+      return i
+    }
+  }
+  return 0
+}
+
+function runs(item: rows.BoardItem): bool {
+  const shell = item.shell
+  const crew = item.crew
+  return shell != null ? shell.status == "running" || shell.status == "starting" : crew != null && crew.running
+}
+
+function fresh(mission: tasks.Task[], initial: string): Model {
+  return { selectedId: null, mission, stopArm: null, detail: initial == "" ? null : initial, skipList: initial == "", tail: null, summary: false, git: null, billing: false }
+}
+
+function open(initial: string) uses files, shell, random, clock {
+  const mission = tasks.listSessionMission() catch {
+    keep(fresh([], initial))
+    return
+  }
+  keep(fresh(mission, initial))
+}
+
+function summarize() uses files, shell, clock, random, screen, secrets {
+  if (kept() == null) {
+    return
+  }
+  const facts = sessionFactsArm.identityFacts()
+  const billing = wirecore.at(facts, "consoleBilling")
+  const repository = git.getGitState(processState.getOriginalCwd(), { untrackedFiles: "normal", fresh: true })
+  const model = kept()
+  if (model == null) {
+    return
+  }
+  keep({ ...model, summary: true, skipList: false, git: repository, billing: billing != null && billing.kind == "bool" && billing.bool })
+}
+
+function detailOf(model: Model, items: rows.BoardItem[]): rows.BoardItem | null {
+  const wanted = model.detail ?? (model.skipList && items.length == 1 ? items[0].id : null)
+  for (const item of items) {
+    if (item.id == wanted) {
+      return item
+    }
+  }
+  return null
+}
+
+function shellOf(model: Model): ShellDetailDialog.ShellCardFacts | null {
+  return detailOf(model, itemsOf([], ""))?.shell
+}
+
+type Act = "" | "view" | "lead" | "main" | "stop" | "resume"
+
+type Pressed = { open: bool, order: string, act: Act, id: string }
+
+function stay(order: string): Pressed {
+  return { open: true, order, act: "", id: "" }
+}
+
+function shut(act: Act, id: string): Pressed {
+  return { open: false, order: "", act, id }
+}
+
+function crewAct(act: Act, id: string): Pressed {
+  return { open: true, order: "", act, id }
+}
+
+function body(facts: useComposerState.Facts, viewing: string, turns: int, contextUsedPct: int | null, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const model = kept()
+  if (model == null) {
+    return { rows: [] }
+  }
+  const items = itemsOf(facts.seats, viewing)
+  const detail = detailOf(model, items)
+  const g: LiveGlyphs.Glyphs = { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }
+  const shell = detail?.shell
+  if (shell != null) {
+    const found = ShellDetailDialog.ShellDetailDialog(useMercuryTokens.tokens(), shell, model.tail ?? ShellDetailDialog.freshTail(shell.outputFile), g, geometry.inner, geometry.rowBudget)
+    return { ...found, view: shell.kind == "monitor" ? "monitor" : "shell" }
+  }
+  const work = detail?.work
+  if (work != null) {
+    return rows.RosterWorkDetail(useMercuryTokens.tokens(), work, facts.now, geometry.inner, focusedConnector.identity().consoleBilling)
+  }
+  const crew = detail?.crew
+  if (crew != null) {
+    return CrewmateDetailDialog.CrewmateDetailDialog(useMercuryTokens.tokens(), crew, facts.now)
+  }
+  const shown = model.selectedId == null && items.length > 0 ? { ...model, selectedId: items[0].id } : model
+  if (shown.selectedId != model.selectedId) {
+    keep(shown)
+  }
+  const board = backgroundTasksViews.boardListView(useMercuryTokens.tokens(), g, shown, items, geometry)
+  if (!model.summary) {
+    return board
+  }
+  return { ...board, rows: overview.CompactSessionOverview(useMercuryTokens.tokens(), facts, turns, contextUsedPct, model.git, model.billing, geometry.inner).concat([""], board.rows), view: "activity" }
+}
+
+function centerView(state: AppStateStore.AppState, slot: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
+  const facts = useComposerState.facts(state)
+  return { rows: widgetsComponents.ElevatedCenter(body(facts, state.viewingCrewmateTaskId ?? "", operatorTurns.countOperatorTurns(state.history), state.contextUsedPct, widgetsComponents.elevatedGeometry(slot)), VIEW, facts.folder, slot, useMercuryTokens.tokens()) }
+}
+
+function pressed(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed uses files, shell {
+  const board = press(key, useComposerState.facts(state), state.viewingCrewmateTaskId ?? "")
+  if (board.order != "") {
+    state.order = board.order
+  }
+  if (board.act == "view") {
+    crewmateView.enterCrewmateView(state, board.id)
+  } else if (board.act == "lead") {
+    crewmateView.exitCrewmateView(state)
+  } else if (board.act == "main") {
+    crewmateView.clearMainChat(state)
+  } else if (board.act != "") {
+    state.crewOrders.push(`${board.act} ${board.id}`)
+  }
+  return { position: request.position, close: !board.open }
+}
+
+function refresh(): bool uses files {
+  const model = kept()
+  const shell = model == null || !chat.popupOpen(VIEW) ? null : shellOf(model)
+  if (model == null || shell == null) {
+    return false
+  }
+  const prior = model.tail
+  const next = ShellDetailDialog.readTail(prior != null && prior.path == shell.outputFile ? prior : ShellDetailDialog.freshTail(shell.outputFile))
+  if (prior != null && prior.content == next.content && prior.totalLines == next.totalLines && prior.present == next.present) {
+    return false
+  }
+  const current = kept()
+  if (current == null || shellOf(current)?.outputFile != shell.outputFile) {
+    return false
+  }
+  keep({ ...current, tail: next })
+  return true
+}
+
+function select(model: Model, items: rows.BoardItem[], index: int) {
+  keep({ ...model, selectedId: items.length == 0 ? null : items[max(0, min(items.length - 1, index))].id })
+}
+
+function back(model: Model, items: rows.BoardItem[]): Pressed {
+  if (model.skipList && items.length <= 1 && !model.mission.some(task => task.status != "completed")) {
+    return shut("", "")
+  }
+  keep({ ...model, detail: null, skipList: false, tail: null })
+  return stay("")
+}
+
+function pinned(model: Model, detail: rows.BoardItem): Pressed {
+  if (model.detail == null) {
+    keep({ ...model, detail: detail.id })
+  }
+  return stay("")
+}
+
+function stopSelected(model: Model, item: rows.BoardItem, now: int): Pressed {
+  if (!runs(item)) {
+    return stay("")
+  }
+  if (item.work == null) {
+    return stay(`${ORDER}${item.kind == "agent" ? "cut" : "kill"}:${item.id}`)
+  }
+  const press = crewStopChord.pressCrewStop(model.stopArm, item.id, now)
+  keep({ ...model, stopArm: press.arm })
+  return press.fire ? crewAct("stop", item.id) : stay("")
+}
+
+function press(key: keys.Key, facts: useComposerState.Facts, viewing: string): Pressed {
+  const model = kept()
+  if (model == null) {
+    return shut("", "")
+  }
+  const items = itemsOf(facts.seats, viewing)
+  const detail = detailOf(model, items)
+  if (detail != null) {
+    if (detail.work != null && detail.shell == null) {
+      return key.name == "escape" ? back(model, items) : pinned(model, detail)
+    }
+    if (key.name == "escape" || key.name == "text" && key.text == " ") {
+      return shut("", "")
+    }
+    if (key.name == "left") {
+      return back(model, items)
+    }
+    if (key.name == "text" && key.text == "x" && runs(detail)) {
+      if (detail.work != null) return crewAct("stop", detail.id)
+      return stay(`${ORDER}${detail.shell != null ? "kill" : "cut"}:${detail.id}`)
+    }
+    if (key.name == "text" && (key.text == "f" || key.text == "m") && detail.crew != null) {
+      return shut("view", detail.id)
+    }
+    return pinned(model, detail)
+  }
+  const at = selectedIndexOf(items, model)
+  const item = items.length == 0 ? null : items[at]
+  switch (key.name) {
+    case "escape", "left":
+      return shut("", "")
+    case "enter":
+      if (item != null) {
+        if (item.kind == "lead") {
+          return shut("lead", "")
+        }
+        if (item.kind == "agent") {
+          return shut("view", item.id)
+        }
+        keep({ ...model, selectedId: item.id, detail: item.id, skipList: false, tail: null })
+      }
+    case "up":
+      select(model, items, at - 1)
+    case "down":
+      select(model, items, at + 1)
+    case "pageup", "pagedown", "mouse":
+      const target = popupList.usePopupListPaging(key, at, items.length, rows.WINDOW)
+      if (target != null) select(model, items, target)
+    case "text":
+      if (item != null) {
+        if (key.text == "x") {
+          return stopSelected(model, item, facts.now)
+        }
+        if (key.text == "r" && item.work != null && item.kind == "agent" && !runs(item)) {
+          return crewAct("resume", item.id)
+        }
+        if (key.text == "X") {
+          const running = items.filter(candidate => candidate.kind == "agent" && candidate.work == null && runs(candidate)).map(candidate => candidate.id)
+          return stay(running.length == 0 ? "" : `${ORDER}cut:${running.join(",")}`)
+        }
+        if (key.text == "m" && item.kind == "lead") {
+          return shut("main", "")
+        }
+        if ((key.text == "f" || key.text == "m") && item.kind == "agent" && item.work == null) {
+          return shut("view", item.id)
+        }
+      }
+  }
+  return stay("")
+}
+
+function obey(order: string) uses files, shell, screen, network, clock, random, secrets {
+  if (order.startsWith("kill:")) {
+    killShellTasks.killTask(order.slice(5), "operator")
+  } else if (order.startsWith("cut:")) {
+    for (const id of order.slice(4).split(",")) {
+      crew.obey(`cut ${id}`)
+    }
+  }
+}

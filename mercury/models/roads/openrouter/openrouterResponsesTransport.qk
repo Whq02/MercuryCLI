@@ -1,0 +1,8 @@
+function openrouterSystemText(contract: behaviourContract.BehaviourContract, model: string): headFirst.Told {
+  const split = behaviourContract.renderGenericInstructionsByLifetime(contract)
+  if (!openrouterCache.openrouterCachesDeveloperInput(model)) {
+    return { system: { instructions: split.shared != "" ? split.shared : behaviourContract.renderGenericInstructions(contract), developer: "", developerCacheBreakpoint: false }, session: behaviourContract.afterShared(split) }
+  }
+  const shared = split.shared != ""
+  return { system: { instructions: split.turn, developer: shared ? split.shared : split.session, developerCacheBreakpoint: shared }, session: shared ? split.session : "" }
+}

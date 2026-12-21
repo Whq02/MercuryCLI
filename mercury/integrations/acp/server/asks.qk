@@ -1,0 +1,84 @@
+function option(id: string, name: string, kind: string): json.Value {
+  let row: Map<string, json.Value> = new Map()
+  row.set("optionId", jsonvalue.text(id))
+  row.set("name", jsonvalue.text(name))
+  row.set("kind", jsonvalue.text(kind))
+  return { kind: "map", map: row }
+}
+
+function permissionAskWire(toolUseId: string, toolName: string, input: json.Value, title: string, description: string, suggestions: json.Value, requestId: string, acpSessionId: string): json.Value {
+  let call: Map<string, json.Value> = new Map()
+  call.set("toolCallId", jsonvalue.text(toolUseId != "" ? toolUseId : `ask-${requestId}`))
+  call.set("title", jsonvalue.text(title != "" ? title : description != "" ? description : toolName))
+  call.set("status", jsonvalue.text("pending"))
+  call.set("rawInput", input)
+  let options: json.Value[] = [option("allow", `Allow ${toolName}`, "allow_once")]
+  if (suggestions != null && suggestions.kind == "list" && suggestions.list.length > 0) {
+    options.push(option("allow_always", `Always allow ${toolName}`, "allow_always"))
+  }
+  options.push(option("deny", "Deny", "reject_once"))
+  let out: Map<string, json.Value> = new Map()
+  out.set("sessionId", jsonvalue.text(acpSessionId))
+  out.set("toolCall", { kind: "map", map: call })
+  out.set("options", { kind: "list", list: options })
+  return { kind: "map", map: out }
+}
+
+function permissionAllowedOf(result: json.Value): bool {
+  const outcome = wirecore.at(result, "outcome")
+  const chosen = wirecore.text(outcome, "optionId")
+  return wirecore.text(outcome, "outcome") == "selected" && (chosen == "allow" || chosen == "allow_always")
+}
+
+function permissionAnswerOf(result: json.Value, suggestions: json.Value): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  if (!permissionAllowedOf(result)) {
+    out.set("outcome", jsonvalue.text("deny"))
+    out.set("message", jsonvalue.text("denied by the ACP client"))
+    return { kind: "map", map: out }
+  }
+  out.set("outcome", jsonvalue.text("allow"))
+  if (wirecore.text(wirecore.at(result, "outcome"), "optionId") == "allow_always" && suggestions != null && suggestions.kind == "list" && suggestions.list.length > 0) {
+    out.set("rules", suggestions)
+  }
+  return { kind: "map", map: out }
+}
+
+function elicitationWire(params: json.Value, acpSessionId: string): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("sessionId", jsonvalue.text(acpSessionId))
+  if (wirecore.text(params, "mode") == "url") {
+    out.set("mode", jsonvalue.text("url"))
+    out.set("message", jsonvalue.text(wirecore.text(params, "message")))
+    out.set("url", jsonvalue.text(wirecore.text(params, "url")))
+    out.set("elicitationId", jsonvalue.text(wirecore.text(params, "elicitation_id")))
+    return { kind: "map", map: out }
+  }
+  out.set("mode", jsonvalue.text("form"))
+  out.set("message", jsonvalue.text(wirecore.text(params, "message")))
+  const schema = wirecore.at(params, "schema")
+  if (schema != null) {
+    out.set("requestedSchema", schema)
+  } else {
+    let empty: Map<string, json.Value> = new Map()
+    empty.set("type", jsonvalue.text("object"))
+    empty.set("properties", { kind: "map", map: new Map() })
+    out.set("requestedSchema", { kind: "map", map: empty })
+  }
+  return { kind: "map", map: out }
+}
+
+function elicitationAnswerOf(result: json.Value): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  const action = wirecore.text(result, "action")
+  if (action == "accept") {
+    out.set("action", jsonvalue.text("accept"))
+    const content = wirecore.at(result, "content")
+    if (content != null && content.kind == "map") {
+      out.set("content", content)
+    }
+    return { kind: "map", map: out }
+  }
+  out.set("action", jsonvalue.text(action == "decline" ? "decline" : "cancel"))
+  return { kind: "map", map: out }
+}

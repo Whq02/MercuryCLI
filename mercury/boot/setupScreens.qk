@@ -1,0 +1,294 @@
+function enterSetup(): string uses files, shell {
+  return compositor.enter() + paste.on() + keys.focusOn() + mouseCapture.armScrollInput(mouseCapture.isMouseCaptureEnabled(), files.system())
+}
+
+function leaveSetup(): string {
+  return keys.mouseOff() + keys.scrollOff() + keys.focusOff() + paste.off() + compositor.leave()
+}
+
+function showSetupScreens(allowSovereign: bool): string uses files, shell, screen, network, clock, random, secrets, memory {
+  if (flagRegistry.flagEnv("MERCURY_DEMO") != null || !screen.isTerminal()) {
+    return "done"
+  }
+  terminalProfile.fitMarks()
+  const cwd = filesCwd.getOriginalCwd()
+  const trustedBefore = trust.checkHasTrustDialogAccepted()
+  const pathTrusted = trust.isPathTrusted(cwd)
+  if (!pathTrusted && trustedBefore) {
+    trust.setPathTrusted(cwd)
+  }
+  const askTrust = !pathTrusted && !trustedBefore
+  const onboarding = Onboarding.needsOnboarding()
+  if ((askTrust || onboarding) && oasisBg.openTerminal(shutdownRestoration.cleanupTerminalModes())) {
+    screen.write(enterSetup())
+    const ending = Onboarding.Onboarding(askTrust, onboarding)
+    screen.write(leaveSetup())
+    oasisBg.finishTerminal()
+    if (ending == "stopped") {
+      screen.error(TrustDialog.stoppedLine())
+    }
+    if (ending != "done") {
+      return ending
+    }
+  }
+  if (trust.isPathTrusted(cwd)) {
+    projectConsent.sealProjectSettings(cwd)
+    startupProfiler.profileCheckpoint("workspace_consent_loaded")
+    const changes = projectConsent.pendingProjectChanges(cwd)
+    if (changes.length > 0) {
+      const inside = operatorCaller.callerInsideMercury() catch {
+        null
+      }
+      if (inside == null && screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+        earlyInput.captureBeforeFirstScreen()
+        screen.write(enterSetup())
+        const approved = projectSettingsCard(cwd, changes)
+        screen.write(leaveSetup())
+        screen.cooked()
+        if (approved && projectConsent.approveProjectChanges(changes).length > 0) {
+          settings.resetSettingsCache()
+          hooksConfigSnapshot.refreshHooksSnapshot()
+          permissionDoor.setToolPermissionContext(permissionDoor.syncPermissionRulesFromDisk(permissionDoor.toolPermissionContext(), permissionsLoader.loadAllPermissionRulesFromDisk()))
+        }
+      }
+    }
+    startupProfiler.profileCheckpoint("before_workspace_instructions")
+    const includes = instructionFiles.pendingExternalInstructionIncludes()
+    if (includes.length > 0) {
+      const inside = operatorCaller.callerInsideMercury() catch {
+        null
+      }
+      if (inside == null && screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+        earlyInput.captureBeforeFirstScreen()
+        screen.write(enterSetup())
+        const approved = externalInstructionCard(includes)
+        screen.write(leaveSetup())
+        screen.cooked()
+        if (approved != null) {
+          const problem = instructionFiles.saveExternalInstructionChoice(approved)
+          if (problem != "") screen.error(problem)
+        }
+      }
+    }
+  }
+  startupProfiler.profileCheckpoint("workspace_instructions_ready")
+  if (settingsFaultsAtLaunch() == "exit") {
+    return "stopped-quiet"
+  }
+  startupProfiler.profileCheckpoint("workspace_settings_ready")
+  if (settings.getSettingsWithErrors().errors.length == 0) {
+    mcpServerApproval.handleProjectMcpServerApprovals()
+  }
+  startupProfiler.profileCheckpoint("workspace_servers_ready")
+  return launchCards(allowSovereign)
+}
+
+function settingsFaultsAtLaunch(): string uses files, shell, screen, clock {
+  const errors = settings.getSettingsWithErrors().errors
+  if (errors.length == 0 || !screen.isTerminal()) {
+    return "continue"
+  }
+  const removals = unknownKeyRemoval.removableUnknownKeys(errors)
+  if (!screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+    return "continue"
+  }
+  earlyInput.captureBeforeFirstScreen()
+  screen.write(enterSetup())
+  const chosen = InvalidSettingsDialog.InvalidSettingsDialog(errors, removals.length > 0)
+  screen.write(leaveSetup())
+  screen.cooked()
+  if (chosen == "remove") {
+    const fault = unknownKeyRemoval.removeUnknownKeys(removals)
+    if (fault != "") {
+      bootNotes.addBootNote("warn", `settings: the unrecognized fields were not removed \u{2014} ${fault}`)
+    }
+  }
+  return chosen
+}
+
+function sovereignOptions(): optionMap.SelectOption[] {
+  return [optionMap.textOption("decline", "No, exit", ""), optionMap.textOption("accept", "Yes, I accept", "")]
+}
+
+function sovereignProps(): Select.Props {
+  return { ...Select.props(sovereignOptions()), scrollMovesFocus: false }
+}
+
+function sovereignCard(select: Select.State, columns: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const body = columns - 4
+  let content = [color.bold("WARNING: Mercury running in Sovereign Mode", t.failure), ""]
+  for (const paragraph of ["In Sovereign Mode, Mercury will not ask for your approval before running potentially dangerous commands.", "This mode should only be used in an isolated container or VM that has restricted internet access and can easily be restored if damaged.", "By proceeding, you accept all responsibility for actions taken while running in Sovereign Mode."]) {
+    for (const line of wrap.lines(paragraph, body)) {
+      content.push(line)
+    }
+  }
+  content.push("")
+  for (const line of Select.view(select, sovereignProps(), columns, body)) {
+    content.push(line)
+  }
+  content.push("")
+  content.push(color.paint(`\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} confirm${itemGap.GAP}esc exits`, t.textMuted))
+  let boxed = [color.paint(`\u{256d}${"\u{2500}".repeat(columns - 2)}\u{256e}`, t.failure)]
+  for (const line of content) {
+    const fitted = wrap.width(line) > body ? wrap.clip(line, body, "\u{2026}") : line
+    boxed.push(`${color.paint("\u{2502}", t.failure)} ${fitted}${" ".repeat(max(0, body - wrap.width(fitted)))} ${color.paint("\u{2502}", t.failure)}`)
+  }
+  boxed.push(color.paint(`\u{2570}${"\u{2500}".repeat(columns - 2)}\u{256f}`, t.failure))
+  return boxed
+}
+
+function paintCard(card: string[], previous: compositor.Frame): compositor.Frame uses files, shell, screen {
+  const columns = screen.columns()
+  const rows = screen.rows()
+  let lines: string[] = []
+  for (let i = 0; i < rows; i += 1) {
+    lines.push(card.at(i) ?? "")
+  }
+  const depth = compositor.depth()
+  const next = compositor.frame(lines, columns, rows, -1, 0, mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth), depth)
+  const changed = compositor.draw(previous, next)
+  if (changed != "") {
+    screen.write(changed)
+  }
+  return next
+}
+
+function nextKeys(mut reader: keys.Reader): keys.Key[] | null uses screen {
+  const bytes = screen.keys(reader.pending != "" ? 30 : 500)
+  if (bytes == null) {
+    return null
+  }
+  return bytes != "" ? keys.feed(reader, bytes) : keyCarry.expire(reader)
+}
+
+function keyApprovalCard(tail: string): bool uses files, shell, screen, clock {
+  let select = Select.start(Onboarding.keyOptions(), 5, "no", "no")
+  let reader = keys.start(1048576)
+  let previous = paintCard(Onboarding.apiKeyCard(select, tail, screen.columns(), screen.columns()), compositor.start())
+  while (true) {
+    const found = nextKeys(reader)
+    if (found != null && instanceStopContinue.suspended(found, enterSetup())) {
+      previous = compositor.start()
+    }
+    if (found == null) {
+      return false
+    }
+    for (const key of found) {
+      const pressed = Select.press(select, Select.props(Onboarding.keyOptions()), key, screen.columns())
+      select = pressed.state
+      if (pressed.event == "change" || pressed.event == "cancel" || key.name == "escape") {
+        Onboarding.recordKeyChoice(tail, pressed.event == "change" && pressed.value == "yes")
+        return true
+      }
+    }
+    previous = paintCard(Onboarding.apiKeyCard(select, tail, screen.columns(), screen.columns()), previous)
+  }
+  return true
+}
+
+function externalInstructionCard(includes: discovery.HeldShare[]): bool | null uses files, shell, screen, clock {
+  const options = ExternalInstructionIncludesDialog.choices()
+  let select = Select.start(options, 5, null, null)
+  let reader = keys.start(1048576)
+  let previous = paintCard(ExternalInstructionIncludesDialog.ExternalInstructionIncludesDialog(includes, select, screen.columns()), compositor.start())
+  while (true) {
+    const found = nextKeys(reader)
+    if (found != null && instanceStopContinue.suspended(found, enterSetup())) {
+      previous = compositor.start()
+    }
+    if (found == null) {
+      return null
+    }
+    for (const key of found) {
+      const pressed = Select.press(select, Select.props(options), key, screen.columns())
+      select = pressed.state
+      if (pressed.event == "cancel" || key.name == "escape") return false
+      if (pressed.event == "change") return pressed.value == "yes"
+    }
+    previous = paintCard(ExternalInstructionIncludesDialog.ExternalInstructionIncludesDialog(includes, select, screen.columns()), previous)
+  }
+  return null
+}
+
+function projectSettingsCard(folder: string, changes: projectConsent.ConsentChange[]): bool uses files, shell, screen, clock {
+  let cursor = ProjectSettingsChangedDialog.start()
+  let reader = keys.start(1048576)
+  let previous = paintCard(ProjectSettingsChangedDialog.ProjectSettingsChangedDialog(folder, changes, cursor, screen.rows(), screen.columns()), compositor.start())
+  while (true) {
+    const found = nextKeys(reader)
+    if (found != null && instanceStopContinue.suspended(found, enterSetup())) {
+      previous = compositor.start()
+    }
+    if (found == null) {
+      return false
+    }
+    for (const key of found) {
+      const pressed = ProjectSettingsChangedDialog.press(changes, cursor, key, screen.rows())
+      cursor = pressed.cursor
+      if (pressed.done) {
+        return pressed.approved
+      }
+    }
+    previous = paintCard(ProjectSettingsChangedDialog.ProjectSettingsChangedDialog(folder, changes, cursor, screen.rows(), screen.columns()), previous)
+  }
+  return false
+}
+
+function sovereignConsentCard(): string uses files, shell, screen, clock {
+  let select = Select.start(sovereignOptions(), 5, null, null)
+  let reader = keys.start(1048576)
+  let previous = paintCard(sovereignCard(select, screen.columns()), compositor.start())
+  while (true) {
+    const found = nextKeys(reader)
+    if (found != null && instanceStopContinue.suspended(found, enterSetup())) {
+      previous = compositor.start()
+    }
+    if (found == null) {
+      return "exit"
+    }
+    for (const key of found) {
+      const pressed = Select.press(select, sovereignProps(), key, screen.columns())
+      select = pressed.state
+      if (pressed.event == "change") {
+        if (pressed.value != "accept") {
+          return "stopped-quiet"
+        }
+        settings.updateSettingsForSource("userSettings", { guardrails: { sovereignConsentSeen: true } })
+        return "done"
+      }
+      if (pressed.event == "cancel" || key.name == "escape") {
+        return "exit"
+      }
+    }
+    previous = paintCard(sovereignCard(select, screen.columns()), previous)
+  }
+  return "exit"
+}
+
+function launchCards(allowSovereign: bool): string uses files, shell, screen, clock, secrets, memory {
+  const tail = Onboarding.envKeyTail()
+  const keyNew = tail != "" && Onboarding.keyIsNew(tail)
+  const envArmed = flagRegistry.flagEnabled("MERCURY_SKIP_PERMISSIONS")
+  const bypassArmed = processState.getSessionSovereign() || allowSovereign
+  const suppressed = settings.hasSkipSovereignConsentPrompt()
+  let ending = "done"
+  if ((keyNew || (bypassArmed && !suppressed)) && oasisBg.openTerminal(shutdownRestoration.cleanupTerminalModes())) {
+    earlyInput.captureBeforeFirstScreen()
+    screen.write(enterSetup())
+    oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
+    if (keyNew && !keyApprovalCard(tail)) {
+      ending = "exit"
+    }
+    if (ending == "done" && bypassArmed && !suppressed) {
+      ending = sovereignConsentCard()
+    }
+    screen.write(leaveSetup())
+    oasisBg.finishTerminal()
+  }
+  if (ending == "done") {
+    startupProfiler.profileCheckpoint("launch_consent_settled")
+    trust.recordPermissionPosture(bypassArmed, envArmed, allowSovereign, suppressed, clock.now())
+  }
+  return ending
+}

@@ -1,0 +1,177 @@
+function rowReceiptClock(zone: localtime.Zone, now: int): string {
+  return concourseSnapshot.clockOf(zone, now)
+}
+
+function rowReceipt(what: string, zone: localtime.Zone, now: int): string {
+  return `${what} \u{2014} you${itemGap.GAP}${rowReceiptClock(zone, now)}`
+}
+
+function field(reply: protocol.DaemonReply, key: string): string | null {
+  const v = reply.fields.get(key)
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function lost(reply: protocol.DaemonReply): bool {
+  return reply.code == "ETIMEOUT" || reply.code == "ENOCONN"
+}
+
+const CONTROL_RETRY_WINDOW_MS = 15000
+
+type Retry = { id: string, mintedAtMs: int }
+
+let retries: Map<string, Retry> = new Map()
+
+door function mintControlOpId(action: string, sessionId: string): string uses random, clock {
+  const key = `${action}:${sessionId}`
+  const now = clock.now()
+  const prior = retries.get(key)
+  if (prior != null && now - prior.mintedAtMs < CONTROL_RETRY_WINDOW_MS) return prior.id
+  for (const [k, item] of retries) {
+    if (now - item.mintedAtMs >= CONTROL_RETRY_WINDOW_MS) retries.delete(k)
+  }
+  const id = `concourse-op-${uuid.randomUUID()}`
+  retries.set(key, { id, mintedAtMs: now })
+  return id
+}
+
+door function clearControlOp(action: string, sessionId: string, id: string) {
+  const key = `${action}:${sessionId}`
+  if (retries.get(key)?.id != id) return
+  retries.delete(key)
+  if (action == "pause" || action == "resume") {
+    retries.delete(`${action == "pause" ? "resume" : "pause"}:${sessionId}`)
+  }
+}
+
+function requestControl(action: string, sessionId: string, fields: Map<string, json.Value>, timeoutMs: int = 15000): protocol.DaemonReply uses files, shell, network, clock, random {
+  const id = mintControlOpId(action, sessionId)
+  let asked = fields
+  asked.set("clientOpId", jsonvalue.text(id))
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs })
+  if (!lost(reply)) clearControlOp(action, sessionId, id)
+  return reply
+}
+
+function ask(fields: Map<string, json.Value>): protocol.DaemonReply uses files, shell, network, clock {
+  return controlSocket.daemonControlRpc(fields, { timeoutMs: 15000 })
+}
+
+function noteFromReceipt(reply: protocol.DaemonReply): contracts.ControlNote {
+  const outcome = reply.ok ? field(reply, "outcome") ?? "applied" : lost(reply) ? "failed" : "refused"
+  const detail = reply.ok ? field(reply, "detail") : reply.error != "" ? reply.error : lost(reply) ? "the daemon did not answer" : "daemon refused"
+  return noteOf(outcome, detail)
+}
+
+function noteOf(outcome: string, detail: string | null): contracts.ControlNote {
+  return match (outcome) {
+    "applied" => { state: "applied" },
+    "noop" => { state: "applied", reason: detail ?? "no change" },
+    "failed" => { state: "failed", reason: detail ?? "the daemon did not answer", next: "\u{21b5} retries the same request" },
+    _ => { state: "refused", reason: detail, next: `the draft is kept${itemGap.GAP}\u{21b5} retries` }
+  }
+}
+
+function pauseOrResume(sessionId: string, pause: bool, zone: localtime.Zone): contracts.ControlNote uses files, shell, network, clock, random {
+  const action = pause ? "pause" : "resume"
+  const clientOpId = mintControlOpId(action, sessionId)
+  const receipt = pause
+    ? boardControl.executeBoardControl({ verb: "session.pause", sessionId, by: "operator", reason: "operator pause after turn", clientOpId })
+    : boardControl.executeBoardControl({ verb: "session.resume", sessionId, by: "operator", clientOpId })
+  if (receipt.outcome != "failed") clearControlOp(action, sessionId, clientOpId)
+  boardControl.noteBoardControl(receipt, clientOpId)
+  if (receipt.outcome == "applied") {
+    return { state: "applied", reason: pause ? `paused by you${itemGap.GAP}${rowReceiptClock(zone, clock.now())}` : rowReceipt("resumed", zone, clock.now()) }
+  }
+  return noteOf(receipt.outcome, receipt.detail)
+}
+
+function interruptSession(sessionId: string, zone: localtime.Zone): contracts.ControlNote uses files, shell, network, clock, random {
+  const reply = requestControl("interrupt", sessionId, { op: "concourseControl", action: "interrupt", sessionId, by: "operator" })
+  if (!reply.ok) {
+    return { state: lost(reply) ? "failed" : "refused", reason: reply.error != "" ? reply.error : "the interrupt did not reach the daemon", next: "i retries" }
+  }
+  const outcome = field(reply, "outcome") ?? "applied"
+  return outcome == "applied" ? { state: "applied", reason: rowReceipt(`interrupted${itemGap.GAP}idle`, zone, clock.now()) } : outcome == "noop" ? { state: "applied", reason: field(reply, "detail") ?? "no turn to interrupt" } : { state: "refused", reason: field(reply, "detail") ?? "the session refused the interrupt" }
+}
+
+function redirectSession(sessionId: string, instruction: string, clientMessageId: string): contracts.ControlNote uses files, shell, network, clock, random {
+  const receipt = boardControl.executeBoardControl({ verb: "session.redirect", sessionId, clientMessageId, instruction, by: "operator" })
+  boardControl.noteBoardControl(receipt, null)
+  const detail = receipt.detail ?? ""
+  if (detail.startsWith("session-paused") || receipt.outcome == "failed") {
+    return { state: "held", reason: detail, next: "\u{21b5} again replays after resume" }
+  }
+  return noteOf(receipt.outcome, receipt.detail)
+}
+
+function setSessionModel(sessionId: string, modelId: string, spoken: string, zone: localtime.Zone): contracts.ControlNote uses files, shell, network, clock {
+  const reply = ask({ op: "concourseControl", action: "set-model", sessionId, by: "operator", model: modelId })
+  const outcome = field(reply, "outcome")
+  const detail = field(reply, "detail")
+  const now = clock.now()
+  if (reply.ok && outcome == "applied") {
+    return { state: "applied", reason: rowReceipt(`model \u{2192} ${spoken}`, zone, now) }
+  }
+  if (reply.ok && outcome == "queued") {
+    return { state: "held", reason: rowReceipt(detail ?? `${spoken} applies when this turn ends`, zone, now) }
+  }
+  if (reply.ok && outcome == "noop") {
+    return { state: "applied", reason: detail ?? `already on ${spoken}` }
+  }
+  return { state: lost(reply) ? "failed" : "refused", reason: (reply.ok ? detail : reply.error != "" ? reply.error : null) ?? "the model was not switched", next: "m retries" }
+}
+
+function setSessionEffort(sessionId: string, effort: string, zone: localtime.Zone): contracts.ControlNote uses files, shell, network, clock {
+  const reply = ask({ op: "concourseControl", action: "set-effort", sessionId, by: "operator", effort })
+  const outcome = field(reply, "outcome")
+  const detail = field(reply, "detail")
+  const now = clock.now()
+  if (reply.ok && outcome == "applied") {
+    return { state: "applied", reason: rowReceipt(`effort \u{2192} ${effort}`, zone, now) }
+  }
+  if (reply.ok && outcome == "queued") {
+    return { state: "held", reason: rowReceipt(detail ?? `${effort} applies when this turn ends`, zone, now) }
+  }
+  if (reply.ok && outcome == "noop") {
+    return { state: "applied", reason: detail ?? `already at ${effort}` }
+  }
+  return { state: lost(reply) ? "failed" : "refused", reason: (reply.ok ? detail : reply.error != "" ? reply.error : null) ?? "the effort was not set", next: "e retries" }
+}
+
+type RowResult = { control: string, note: contracts.ControlNote }
+
+let controlsInFlight: Map<string, bool> = new Map()
+let landedControls: RowResult[] = []
+
+door function controlsRunning(): bool {
+  return controlsInFlight.size != 0 || landedControls.length != 0
+}
+
+door function takeControls(): RowResult[] {
+  const ready = landedControls
+  landedControls = []
+  return ready
+}
+
+door function finishControl(control: string, note: contracts.ControlNote) {
+  controlsInFlight.delete(control)
+  landedControls.push({ control, note })
+}
+
+function controlWorker(control: string, sessionId: string, action: string, zone: localtime.Zone): int uses files, shell, network, clock, random {
+  try {
+    const note = action == "interrupt" ? await spawn interruptSession(sessionId, zone) : await spawn pauseOrResume(sessionId, action == "pause", zone)
+    finishControl(control, note)
+  } catch (fault: Fault) {
+    finishControl(control, { state: "failed", reason: `${fault.at}: ${fault.what}` })
+  }
+  return 0
+}
+
+door function startControl(control: string, sessionId: string, action: string, zone: localtime.Zone) uses files, shell, network, clock, random {
+  if (controlsInFlight.has(control)) {
+    return
+  }
+  controlsInFlight.set(control, true)
+  jobs.kept(spawn controlWorker(control, sessionId, action, zone))
+}

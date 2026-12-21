@@ -1,0 +1,339 @@
+const DELIVERY_STATES = ["delivered", "not-delivered", "delivery-unknown"]
+const DISPATCH_DISPOSITIONS = ["steer-current", "hold-next", "start-turn"]
+const INSTRUCTION_OUTCOMES = ["accepted", "rejected", "unknown"]
+const MAX_RECEIPTS = 200
+const MAX_SETTLED_IDS = 2000
+
+type DeliveryState = "delivered" | "not-delivered" | "delivery-unknown"
+
+type DispatchDisposition = "steer-current" | "hold-next" | "start-turn"
+
+type AgentAddressV1 = { agentId: string, seatId?: string, sessionId?: string, conversationId?: string }
+
+type DispatchDraftV1 = { clientMessageId: string, sourceConversationId?: string, requestedAddress: AgentAddressV1, requestedDisposition: DispatchDisposition, instruction: string, attachments: seatBridge.SeatAttachment[] }
+
+type AttachmentOutcome = { attachmentId: string, outcome: "accepted" | "rejected" | "unknown", reason?: string }
+
+type DeliveryReceiptV1 = {
+  schema: int,
+  clientMessageId: string,
+  state: DeliveryState,
+  sourceConversationId?: string,
+  requestedAddress: AgentAddressV1,
+  requestedDisposition: DispatchDisposition,
+  resolvedAgentId?: string,
+  resultingSessionId?: string,
+  disposition?: "steered-current" | "queued-next" | "started-turn" | "delivered-next-moment",
+  instructionOutcome: "accepted" | "rejected" | "unknown",
+  attachmentOutcomes: AttachmentOutcome[],
+  reason?: string,
+  adapterOutcome?: string,
+  route?: string,
+  observedAt: int
+}
+
+type ReceiptFile = { receipts: DeliveryReceiptV1[], settledIds: string[] }
+
+type Reservation = { kind: "existing", receipt: DeliveryReceiptV1 } | { kind: "settled-evicted" } | { kind: "reserved" }
+
+type AttachmentAuth = { attachment: seatBridge.SeatAttachment, ok: bool, reason: string }
+
+ring(256) let droppedReceiptRowsNamed: string[] = []
+let pendingDispatches: string[] = []
+
+door function dropNamed(path: string): bool {
+  if (droppedReceiptRowsNamed.includes(path)) {
+    return false
+  }
+  droppedReceiptRowsNamed.push(path)
+  return true
+}
+
+door function pendingTaken(clientMessageId: string): bool {
+  if (pendingDispatches.includes(clientMessageId)) {
+    return false
+  }
+  pendingDispatches.push(clientMessageId)
+  return true
+}
+
+door function pendingLeft(clientMessageId: string) {
+  pendingDispatches = pendingDispatches.filter(id => id != clientMessageId)
+}
+
+door function pending(clientMessageId: string): bool {
+  return pendingDispatches.includes(clientMessageId)
+}
+
+function storePath(): string uses files, shell {
+  return paths.join("posix", crewIdentity.crewStoreRoot(), `receipts-${obligations.projectKey()}.json`)
+}
+
+function isDeliveryReceipt(v: json.Value): bool {
+  if (v == null || v.kind != "map") {
+    return false
+  }
+  const schema = wirecore.at(v, "schema")
+  const address = wirecore.at(v, "requestedAddress")
+  const outcomes = wirecore.at(v, "attachmentOutcomes")
+  return schema != null && schema.kind == "int" && schema.int == 1 && wirecore.isKind(wirecore.at(v, "clientMessageId"), "string") && DELIVERY_STATES.includes(wirecore.text(v, "state")) && address != null && address.kind == "map" && wirecore.isKind(wirecore.at(address, "agentId"), "string") && DISPATCH_DISPOSITIONS.includes(wirecore.text(v, "requestedDisposition")) && INSTRUCTION_OUTCOMES.includes(wirecore.text(v, "instructionOutcome")) && outcomes != null && outcomes.kind == "list" && wirecore.isKind(wirecore.at(v, "observedAt"), "int")
+}
+
+function readStore(): ReceiptFile uses files, shell, clock, random, screen {
+  let out: ReceiptFile = { receipts: [], settledIds: [] }
+  const path = storePath()
+  const text = files.read(path) catch {
+    return out
+  }
+  const raw = wirecore.parse(text)
+  if (raw == null || raw.kind != "map") {
+    return out
+  }
+  const rows = wirecore.at(raw, "receipts")
+  const ids = wirecore.at(raw, "settledIds")
+  if ((rows != null && rows.kind != "list") || (ids != null && ids.kind != "list")) {
+    return out
+  }
+  let dropped = 0
+  if (rows != null && rows.kind == "list") {
+    for (const row of rows.list) {
+      if (!isDeliveryReceipt(row)) {
+        dropped += 1
+        continue
+      }
+      const receipt: DeliveryReceiptV1 = json.parse(json.stringify(row)) catch {
+        dropped += 1
+        continue
+      }
+      out.receipts.push(receipt)
+    }
+  }
+  if (ids != null && ids.kind == "list") {
+    for (const id of ids.list) {
+      if (id != null && id.kind == "string") {
+        out.settledIds.push(id.string)
+      } else {
+        dropped += 1
+      }
+    }
+  }
+  if (dropped > 0 && dropNamed(path)) {
+    const reason = `${dropped} row(s) not decodable as receipts or settled ids: dropped from the read, the rest kept`
+    debugLog.logForDebugging(`[crew-dispatch-receipts] ${reason}`, "warn")
+    storeRecovery.recordRefusedDurableFile("crew-dispatch-receipts", path, reason)
+  }
+  return out
+}
+
+function writeStore(file: ReceiptFile) uses files, shell {
+  ledger.ensured(crewIdentity.crewStoreRoot())
+  files.write(storePath(), json.stringify({ receipts: file.receipts, settledIds: file.settledIds, _v: 1 }))
+}
+
+function underLock<T>(run: () => T uses files, shell, clock, random, screen): T uses files, shell, clock, random, screen fails storeLock.LockBusy {
+  ledger.ensured(crewIdentity.crewStoreRoot())
+  return storeLock.withDaemonStoreLock("the crew dispatch receipts", storePath(), run)
+}
+
+function boundReceiptFile(file: ReceiptFile): ReceiptFile {
+  if (file.receipts.length <= MAX_RECEIPTS) {
+    return file
+  }
+  const unknown = file.receipts.filter(r => r.state == "delivery-unknown")
+  const resolved = file.receipts.filter(r => r.state != "delivery-unknown")
+  const keptResolved = resolved.slice(max(0, resolved.length - MAX_RECEIPTS)).map(r => r.clientMessageId)
+  const keptUnknown = unknown.slice(max(0, unknown.length - MAX_RECEIPTS)).map(r => r.clientMessageId)
+  const evicted = resolved.filter(r => !keptResolved.includes(r.clientMessageId)).concat(unknown.filter(r => !keptUnknown.includes(r.clientMessageId))).map(r => r.clientMessageId)
+  const settled = file.settledIds.concat(evicted)
+  return { receipts: file.receipts.filter(r => keptResolved.includes(r.clientMessageId) || keptUnknown.includes(r.clientMessageId)), settledIds: settled.slice(max(0, settled.length - MAX_SETTLED_IDS)) }
+}
+
+function listDeliveryReceipts(): DeliveryReceiptV1[] uses files, shell, clock, random, screen {
+  return readStore().receipts
+}
+
+function persisted(receipt: DeliveryReceiptV1): bool uses files, shell, clock, random, screen {
+  const current = readStore()
+  writeStore(boundReceiptFile({ receipts: current.receipts.filter(r => r.clientMessageId != receipt.clientMessageId).concat([receipt]), settledIds: current.settledIds }))
+  return true
+}
+
+function persistReceipt(receipt: DeliveryReceiptV1): DeliveryReceiptV1 uses files, shell, clock, random, screen fails storeLock.LockBusy {
+  underLock(() => persisted(receipt))
+  return receipt
+}
+
+function outcomes(draft: DispatchDraftV1, outcome: "accepted" | "rejected" | "unknown", reason: string): AttachmentOutcome[] {
+  return draft.attachments.map(a => reason == "" ? { attachmentId: a.attachmentId, outcome } : { attachmentId: a.attachmentId, outcome, reason })
+}
+
+function baseOf(draft: DispatchDraftV1, now: int, state: DeliveryState, instructionOutcome: "accepted" | "rejected" | "unknown", attachmentOutcomes: AttachmentOutcome[], reason: string): DeliveryReceiptV1 {
+  let receipt: DeliveryReceiptV1 = { schema: 1, clientMessageId: draft.clientMessageId, state, requestedAddress: draft.requestedAddress, requestedDisposition: draft.requestedDisposition, instructionOutcome, attachmentOutcomes, observedAt: now }
+  const source = draft.sourceConversationId
+  if (source != null) {
+    receipt.sourceConversationId = source
+  }
+  if (reason != "") {
+    receipt.reason = reason
+  }
+  return receipt
+}
+
+function reserved(draft: DispatchDraftV1, placeholder: DeliveryReceiptV1): Reservation uses files, shell, clock, random, screen {
+  const current = readStore()
+  for (const found of current.receipts) {
+    if (found.clientMessageId == draft.clientMessageId) {
+      return { kind: "existing", receipt: found }
+    }
+  }
+  if (current.settledIds.includes(draft.clientMessageId)) {
+    return { kind: "settled-evicted" }
+  }
+  writeStore(boundReceiptFile({ receipts: current.receipts.concat([placeholder]), settledIds: current.settledIds }))
+  return { kind: "reserved" }
+}
+
+function capabilityOfAttachment(kind: string): crewCapabilities.CapabilityKind | null {
+  return kind == "file" ? "attach-file" : kind == "image" ? "attach-image" : kind == "selection" ? "attach-selection" : null
+}
+
+function performDispatch(draft: DispatchDraftV1, now: int, retryingUnknown: DeliveryReceiptV1 | null): DeliveryReceiptV1 uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy {
+  const agent = crewIdentity.agentOf(draft.requestedAddress.agentId)
+  if (agent == null) {
+    return persistReceipt(baseOf(draft, now, "not-delivered", "rejected", outcomes(draft, "rejected", "target unresolved"), `no registry agent '${draft.requestedAddress.agentId}'`))
+  }
+  const addressedSeatId = draft.requestedAddress.seatId
+  const seat = seatBridge.seatOfAgent(agent.agentId, addressedSeatId)
+  if (seat == null && addressedSeatId != null) {
+    return persistReceipt({ ...baseOf(draft, now, "not-delivered", "rejected", outcomes(draft, "rejected", "target unresolved"), `no attached seat '${addressedSeatId}' for '${agent.displayName}'`), resolvedAgentId: agent.agentId })
+  }
+  if (seat != null) {
+    if (retryingUnknown != null && !seat.declaresIdempotentDelivery) {
+      return retryingUnknown
+    }
+    const route = `seat:${seat.adapterKind}`
+    const auth = crewCapabilities.authorizeCapability(seat.seatId, draft.requestedDisposition)
+    if (!auth.ok) {
+      return persistReceipt({ ...baseOf(draft, now, "not-delivered", "rejected", outcomes(draft, "rejected", "disposition refused pre-flight"), auth.reason), resolvedAgentId: agent.agentId, route })
+    }
+    let attachmentAuth: AttachmentAuth[] = []
+    for (const a of draft.attachments) {
+      const kind = capabilityOfAttachment(a.kind)
+      if (kind == null) {
+        attachmentAuth.push({ attachment: a, ok: true, reason: "" })
+        continue
+      }
+      const allowed = crewCapabilities.authorizeCapability(seat.seatId, kind)
+      attachmentAuth.push({ attachment: a, ok: allowed.ok, reason: allowed.reason })
+    }
+    const outcome = seatBridge.deliverToSeat(seat.seatId, { clientMessageId: draft.clientMessageId, disposition: draft.requestedDisposition, instruction: draft.instruction, attachments: attachmentAuth.filter(x => x.ok).map(x => x.attachment) })
+    if (outcome.result == "accepted") {
+      let reported: AttachmentOutcome[] = []
+      for (const a of draft.attachments) {
+        const refused = attachmentAuth.find(x => x.attachment.attachmentId == a.attachmentId && !x.ok)
+        if (refused != null) {
+          reported.push({ attachmentId: a.attachmentId, outcome: "rejected", reason: refused.reason != "" ? refused.reason : "capability refused" })
+          continue
+        }
+        const said = outcome.attachments.find(r => r.attachmentId == a.attachmentId)
+        if (said == null) {
+          reported.push({ attachmentId: a.attachmentId, outcome: "unknown", reason: "adapter reported nothing for this part" })
+          continue
+        }
+        const why = said.reason
+        reported.push(why != null && why != "" ? { attachmentId: a.attachmentId, outcome: said.outcome, reason: why } : { attachmentId: a.attachmentId, outcome: said.outcome })
+      }
+      let receipt: DeliveryReceiptV1 = { ...baseOf(draft, now, "delivered", "accepted", reported, ""), resolvedAgentId: agent.agentId, disposition: outcome.disposition, route }
+      const session = seat.externalSessionId
+      if (session != null) {
+        receipt.resultingSessionId = session
+      }
+      const adapterOutcome = outcome.adapterOutcome
+      if (adapterOutcome != null) {
+        receipt.adapterOutcome = adapterOutcome
+      }
+      return persistReceipt(receipt)
+    }
+    if (outcome.result == "rejected") {
+      return persistReceipt({ ...baseOf(draft, now, "not-delivered", "rejected", outcomes(draft, "rejected", ""), outcome.reason), resolvedAgentId: agent.agentId, route })
+    }
+    return persistReceipt({ ...baseOf(draft, now, "delivery-unknown", "unknown", outcomes(draft, "unknown", ""), outcome.reason), resolvedAgentId: agent.agentId, route })
+  }
+  const isMain = crewIdentity.listAgentBindings(agent.agentId).some(b => b.bindingKind == "principal" && b.bindingId == "agent-mercury")
+  if (isMain) {
+    if (retryingUnknown != null) {
+      return retryingUnknown
+    }
+    if (draft.requestedDisposition != "hold-next" && draft.requestedDisposition != "start-turn") {
+      return persistReceipt({ ...baseOf(draft, now, "not-delivered", "rejected", outcomes(draft, "rejected", ""), "the local queue holds next and starts turns; a Mercury-local queue is never advertised as current-turn steering \u{2014} use the composer's own steer grammar"), resolvedAgentId: agent.agentId, route: "local:command-queue" })
+    }
+    const receipt = attentionActions.submitDispatch({ intentId: attentionActions.mintIntentId(), kind: "board-dispatch", value: operatorInput.gesture(draft.instruction), pastedContents: null }, clock.now())
+    if (receipt.kind == "dispatch-accepted") {
+      return persistReceipt({ ...baseOf(draft, now, "delivered", "accepted", outcomes(draft, "rejected", "the session-delivery route carries no attachments \u{2014} include the content inline"), ""), resolvedAgentId: agent.agentId, disposition: "delivered-next-moment", adapterOutcome: "session-delivery-accepted", route: "local:session-delivery" })
+    }
+    return persistReceipt({ ...baseOf(draft, now, "not-delivered", "rejected", outcomes(draft, "rejected", ""), receipt.reason), resolvedAgentId: agent.agentId, route: "local:session-delivery" })
+  }
+  return persistReceipt({ ...baseOf(draft, now, "not-delivered", "rejected", outcomes(draft, "rejected", ""), `no active endpoint for '${agent.displayName}' \u{2014} no live seat, no local route`), resolvedAgentId: agent.agentId })
+}
+
+function mirrored(draft: DispatchDraftV1, receipt: DeliveryReceiptV1, source: string) uses files, shell, clock, random, screen {
+  const ref = `receipt:${receipt.clientMessageId}`
+  const why = receipt.reason ?? ""
+  try {
+    if (receipt.state == "delivered") {
+      const disposition = receipt.disposition
+      conversations.appendConversationEvent(source, { kind: "delivery", ref, label: disposition == null ? `delivered${itemGap.GAP}accepted` : `delivered${itemGap.GAP}${disposition}` })
+      conversations.resolveEventByRef(source, "failure", ref)
+    } else {
+      conversations.upsertUnresolvedEvent(source, { kind: "failure", ref, label: `${receipt.state}${why == "" ? "" : ` \u{2014} ${why.slice(0, 80)}`}` })
+    }
+  } catch (e: storeLock.LockBusy) {
+    debugLog.logForDebugging(`[crew/dispatch] conversation mirror failed for ${ref}: the crew directory is busy`, "debug")
+  }
+  try {
+    if (receipt.state == "delivered") {
+      obligations.resolveObligationByRef(ref, { kind: "resolved", answerRef: ref, scope: "switchboard" })
+    } else {
+      obligations.upsertObligation({ ref, sessionId: processState.getSessionId(), conversationId: source, sourceEventRef: ref, question: `dispatch to ${draft.requestedAddress.agentId} was ${receipt.state}${why == "" ? "" : ` \u{2014} ${why.slice(0, 80)}`}; retry or withdraw?`, owner: "operator", scope: "switchboard" })
+    }
+  } catch (e: storeLock.LockBusy) {
+    debugLog.logForDebugging(`[crew/dispatch] obligation mirror failed for ${ref}: the crew directory is busy`, "debug")
+  }
+}
+
+function runDispatchTransaction(draft: DispatchDraftV1, retryDeclaredIdempotent: bool): DeliveryReceiptV1 uses files, shell, screen, network, clock, random, secrets {
+  const now = clock.now()
+  const placeholder = baseOf(draft, now, "delivery-unknown", "unknown", outcomes(draft, "unknown", "dispatch in flight"), "dispatch in flight \u{2014} outcome not yet observed")
+  const reservation = underLock(() => reserved(draft, placeholder)) catch (e: storeLock.LockBusy) {
+    return baseOf(draft, now, "delivery-unknown", "unknown", outcomes(draft, "unknown", ""), "transaction failed mid-flight (the crew directory is busy) \u{2014} outcome not observed")
+  }
+  if (reservation.kind == "settled-evicted") {
+    return { ...baseOf(draft, now, "not-delivered", "rejected", outcomes(draft, "rejected", "replayed id"), "replayed clientMessageId: the original receipt aged out of the ring \u{2014} refusing re-delivery; an explicit new send mints a new id"), route: "replay-guard" }
+  }
+  let retryingUnknown: DeliveryReceiptV1 | null = null
+  if (reservation.kind == "existing") {
+    if (reservation.receipt.state == "delivery-unknown" && retryDeclaredIdempotent) {
+      retryingUnknown = reservation.receipt
+    } else {
+      return reservation.receipt
+    }
+  }
+  const receipt = performDispatch(draft, now, retryingUnknown) catch (e: storeLock.LockBusy) {
+    return baseOf(draft, now, "delivery-unknown", "unknown", outcomes(draft, "unknown", ""), "transaction failed mid-flight (the crew directory is busy) \u{2014} outcome not observed")
+  }
+  const source = draft.sourceConversationId
+  const ranTransaction = reservation.kind == "reserved" || (retryingUnknown != null && receipt.observedAt != retryingUnknown.observedAt)
+  if (source != null && ranTransaction) {
+    mirrored(draft, receipt, source)
+  }
+  return receipt
+}
+
+function dispatchToAgent(draft: DispatchDraftV1, retryDeclaredIdempotent: bool): DeliveryReceiptV1 uses files, shell, screen, network, clock, random, secrets {
+  while (!pendingTaken(draft.clientMessageId)) {
+    clock.sleep(20)
+  }
+  const receipt = runDispatchTransaction(draft, retryDeclaredIdempotent)
+  pendingLeft(draft.clientMessageId)
+  return receipt
+}

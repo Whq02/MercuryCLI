@@ -1,0 +1,64 @@
+function tagNameEnd(text: string, at: int): int {
+  if (at >= text.length || !(text[at] >= "a" && text[at] <= "z")) {
+    return -1
+  }
+  let i = at + 1
+  while (i < text.length && ((text[i] >= "a" && text[i] <= "z") || (text[i] >= "A" && text[i] <= "Z") || (text[i] >= "0" && text[i] <= "9") || text[i] == "_" || text[i] == "-")) {
+    i += 1
+  }
+  return i
+}
+
+function blockEnd(text: string, open: int, only: string[] | null): int {
+  const nameEnd = tagNameEnd(text, open + 1)
+  if (nameEnd == -1) {
+    return -1
+  }
+  const name = text.slice(open + 1, nameEnd)
+  if (only != null && !only.includes(name)) {
+    return -1
+  }
+  const close = text.indexOf(">", nameEnd)
+  if (close == -1 || (close > nameEnd && !(text[nameEnd] == " " || text[nameEnd] == "\t" || text[nameEnd] == "\n" || text[nameEnd] == "\r")) || text[close - 1] == "/") {
+    return -1
+  }
+  const ending = text.indexOf(`</${name}>`, close + 1)
+  if (ending == -1) {
+    return -1
+  }
+  const after = ending + name.length + 3
+  return after < text.length && text[after] == "\n" ? after + 1 : after
+}
+
+function withoutBlocks(text: string, only: string[] | null): string {
+  let out = ""
+  let at = 0
+  while (at < text.length) {
+    const open = text.indexOf("<", at)
+    if (open == -1) {
+      break
+    }
+    const end = blockEnd(text, open, only)
+    if (end == -1) {
+      out += text.slice(at, open + 1)
+      at = open + 1
+      continue
+    }
+    out += text.slice(at, open)
+    at = end
+  }
+  return (out + text.slice(at)).trim()
+}
+
+function stripDisplayTags(text: string): string {
+  const stripped = stripDisplayTagsAllowEmpty(text)
+  return stripped == "" ? text : stripped
+}
+
+function stripDisplayTagsAllowEmpty(text: string): string {
+  return withoutBlocks(text, null)
+}
+
+function stripIdeContextTags(text: string): string {
+  return withoutBlocks(text, ["ide_opened_file", "ide_selection"])
+}

@@ -1,0 +1,179 @@
+function acting(mut w: sessionShapes.World, run: browserOps.OpRun, t: int) {
+  for (const a of w.call.acted) {
+    if (a.tab == w.tabs[t].tab) {
+      return
+    }
+  }
+  const wired = opsSettle.wiringOf(w, t)
+  w.call.acted.push({ tab: w.tabs[t].tab, popups: wired == null ? 0 : wired.popups.count })
+  w.tabs[t].acting += 1
+  w.tabs[t].actOp = run.input.op
+  if (opsSchema.TOUCH_OPS.includes(run.input.op)) {
+    w.tabs[t].touched = true
+  }
+}
+
+function output(op: string, result: resultText.Pair, outcome: string): string {
+  const out: opsSchema.Output = { op, result, outcome, imagePath: null, inlinePath: null, inlineMediaType: null, unread: "" }
+  return json.stringify(out)
+}
+
+function networkCount(w: sessionShapes.World, t: int): sessionShapes.NetworkRefusal {
+  if (t < 0) {
+    return { count: 0, last: null }
+  }
+  const h = owners.holdOf(w, t)
+  return h < 0 ? { count: 0, last: null } : metadataProxy.refusal(w.holds[h].proxy)
+}
+
+function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses files, network, shell, clock, random, secrets {
+  const input = downloads.downloadAct(asked)
+  const startedAt = clock.now()
+  const tab = input.tab ?? sessionShapes.MAIN_TAB
+  w.call = sessionShapes.freshCall()
+  owners.beginBrowserActivity(w)
+  const sessionAtEntry = owners.activeSession(w, tab)
+  const entryTarget = sessionAtEntry < 0 ? "" : w.tabs[sessionAtEntry].target
+  const networkMark = networkCount(w, sessionAtEntry).count
+  const crashedAtEntry = sessionAtEntry >= 0 && w.tabs[sessionAtEntry].crashed
+  if (sessionAtEntry >= 0 && !crashedAtEntry) {
+    w.call.watch = entryTarget
+  }
+  let downloadsAtEntry = 0
+  if (sessionAtEntry >= 0) {
+    const wired = opsSettle.wiringOf(w, sessionAtEntry)
+    if (wired != null) {
+      downloadsAtEntry = wired.downloads.count
+    }
+  }
+  const run: browserOps.OpRun = { input, tab, sessionAtEntry, crashedAtEntry }
+  let result = webResultText.raw("")
+  let outcome = "no-change"
+  try {
+    if (sessionAtEntry >= 0 && opsSchema.ACT_OPS.includes(input.op)) {
+      acting(w, run, sessionAtEntry)
+    }
+    if (sessionAtEntry >= 0 && !crashedAtEntry && opsSchema.FRONT_OPS.includes(input.op)) {
+      sessionNavigation.bringTabToFront(w, sessionAtEntry)
+    }
+    let moved = webResultText.raw("")
+    if (sessionAtEntry >= 0 && !crashedAtEntry && opsSchema.ATTACHED_ASK_OPS.includes(input.op) && !opsPermissions.sendsByEmulation(input) && owners.sessionAttached(w, sessionAtEntry)) {
+      moved = opsTargets.actOriginGate(w, sessionAtEntry, input)
+    }
+    if (moved.today != "") {
+      result = moved
+      outcome = "failed"
+    } else {
+      const done = browserOps.runOp(w, run)
+      result = done.result
+      outcome = done.outcome
+    }
+  } catch (e: cdp.Halted) {
+    const crashed = cdp.crashedMidOp(w)
+    result = crashed >= 0 ? failures.crashedWords(w, crashed, input.tab != null, input.op) : browserActionText.interrupted(input.op)
+    outcome = "failed"
+  } catch (e: failures.Failed) {
+    result = failed(w, input, tab, sessionAtEntry, entryTarget, crashedAtEntry, startedAt, e.message)
+    outcome = "failed"
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout) {
+    result = failed(w, input, tab, sessionAtEntry, entryTarget, crashedAtEntry, startedAt, webResultText.raw(e.message))
+    outcome = "failed"
+  }
+  w.call.watch = ""
+  const sought = input.op == asked.op || outcome == "failed" ? -1 : owners.activeSession(w, tab)
+  if (sought >= 0) {
+    result = webResultText.join([result, downloads.downloadSought(w, sought, w.tabs[sought].target == entryTarget ? downloadsAtEntry : 0, asked.timeoutMs)], "")
+  }
+  for (const a of w.call.acted) {
+    const t = owners.activeSession(w, a.tab)
+    if (t >= 0 && outcome != "failed") {
+      try {
+        result = webResultText.join([result, opsSettle.popupWords(w, t, a.popups)], "")
+      } catch (e: cdp.Halted) {
+      }
+    }
+  }
+  for (const a of w.call.acted) {
+    for (let t = 0; t < w.tabs.length; t += 1) {
+      if (w.tabs[t].tab == a.tab && w.tabs[t].acting > 0) {
+        w.tabs[t].acting -= 1
+      }
+    }
+  }
+  owners.endBrowserActivity(w)
+  result = { today: browserSecrets.scrubHeld(w, result.today), text: browserSecrets.scrubHeld(w, result.text) }
+  const atExit = owners.activeSession(w, tab)
+  if (input.op == "open" && atExit >= 0) {
+    const at = page.where(w, atExit)
+    if (at.p >= 0 && w.holds[at.h].pages[at.p].kit.firstRequestUnarmed) {
+      result = webResultText.join([result, browserActionText.note(opsSettle.firstRequestWords(w, atExit))], "")
+    }
+  }
+  const refused = networkCount(w, atExit)
+  const refusalMark = atExit >= 0 && sessionAtEntry >= 0 && w.tabs[atExit].target == entryTarget ? networkMark : 0
+  const last = refused.last
+  if (last != null && refused.count > refusalMark) {
+    result = browserActionText.refusedBy(input.op, last)
+    outcome = "failed"
+  }
+  if (atExit >= 0 && !opsSchema.TABLESS_OPS.includes(input.op)) {
+    const at = page.where(w, atExit)
+    if (at.p >= 0) {
+      const late = w.holds[at.h].pages[at.p].wiring.downloads.late
+      w.holds[at.h].pages[at.p].wiring.downloads.late = []
+      for (const note of late) {
+        if (note.transfer == "") {
+          result = webResultText.join([result, browserActionText.note(webResultText.raw(note.words))], "")
+        } else {
+          const i = browserTransfers.at(w, note.transfer)
+          if (i >= 0 && !w.transfers.list[i].named) {
+            result = webResultText.join([result, browserActionText.note(browserActionText.lateDownload(w.transfers.list[i].startedAt >= startedAt, downloads.transferWords(w, i)))], "")
+          }
+        }
+      }
+    }
+  }
+  if (input.tab != null && !opsSchema.TABLESS_OPS.includes(input.op)) {
+    if (input.op == "open" && outcome == "failed") {
+      result = webResultText.join([result, atExit < 0 ? browserActionText.tabNotOpen(tab) : browserActionText.tabStays(tab, page.pageWhere(w, atExit))], "")
+    }
+    if (!result.today.split("\n")[0].includes(`tab ${tab}`)) {
+      result = { today: `[${tab}] ${result.today}`, text: `[${tab}] ${result.text}` }
+    }
+  }
+  const out: opsSchema.Output = { op: asked.op, result, outcome, imagePath: w.call.imagePath, inlinePath: w.call.inlinePath, inlineMediaType: w.call.inlineMediaType, unread: w.call.unread }
+  return json.stringify(out)
+}
+
+function failed(mut w: sessionShapes.World, input: opsSchema.Input, tab: string, sessionAtEntry: int, entryTarget: string, crashedAtEntry: bool, startedAt: int, why: resultText.Pair): resultText.Pair {
+  const message = why.today
+  const atEntry = sessionAtEntry >= 0 && sessionAtEntry < w.tabs.length && w.tabs[sessionAtEntry].target == entryTarget ? sessionAtEntry : -1
+  const h = atEntry < 0 ? -1 : owners.holdOf(w, atEntry)
+  const gone = atEntry >= 0 && (h < 0 || !w.holds[h].connected)
+  if (gone) {
+    return failures.browserGoneMidOpWords(input.op)
+  }
+  const crashed = atEntry >= 0 && !crashedAtEntry && w.tabs[atEntry].crashed
+  if (crashed) {
+    return failures.crashedWords(w, atEntry, input.tab != null, input.op)
+  }
+  let policy: string | null = null
+  const marker = "net::ERR_BLOCKED_BY_CLIENT at "
+  const at = message.indexOf(marker)
+  const blockedUrl = at >= 0 ? message.slice(at + marker.length).split(" ")[0] : input.url ?? ""
+  if (blockedUrl != "") {
+    const t = owners.activeSession(w, tab)
+    let wired: sessionShapes.Wiring | null = null
+    if (t >= 0) {
+      wired = opsSettle.wiringOf(w, t)
+    }
+    if (wired != null) {
+      for (const block of wired.policyBlocks) {
+        if (block.url == blockedUrl.split("?")[0] && block.at >= startedAt) {
+          policy = block.reason
+        }
+      }
+    }
+  }
+  return failures.driverFailureWords(input.op, message, policy) ?? browserActionText.opFailed(input.op, why)
+}

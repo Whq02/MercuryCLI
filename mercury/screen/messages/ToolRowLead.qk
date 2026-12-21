@@ -1,0 +1,18 @@
+type ToolRowState = "pending" | "done" | "error" | "denied"
+
+function toolRowStateOf(resolved: bool, errored: bool, denied: bool): ToolRowState {
+  if (denied) {
+    return "denied"
+  }
+  if (errored) {
+    return "error"
+  }
+  return resolved ? "done" : "pending"
+}
+
+function ToolRowLead(tok: mercuryTokens.Tokens, state: ToolRowState): string {
+  if (state == "denied" || state == "error") {
+    return color.paint(`${glyphs.GLYPH.failed} `, tok.failure)
+  }
+  return "  "
+}

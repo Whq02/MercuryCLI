@@ -1,0 +1,33 @@
+function run(command: string, rest: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+  switch (command) {
+    case "daemon": return daemonMain.daemonMain(rest)
+    case "desktop-host": return nativeHost.desktopHostMain(rest)
+    case "extensions": return subcommands.runGroup(extensionsCli.GROUP, rest)
+    case "extension-api": return subcommands.runAlone(extensionApi.EXTENSION_API, rest)
+    case "acp": return acpServer.acpCommand(rest)
+    case "auth": return subcommands.runGroup(auth.GROUP, rest)
+    case "bridge": return subcommands.runAlone(editorBridge.BRIDGE, rest)
+    case "health": return verbActions.healthAction(rest)
+    case "help": return commandHelp.showCommandHelp(rest.length == 1 && commandLine.helpAsked(rest) ? ["help"] : rest)
+    case "host": return hostCommand.hostCommand(rest)
+    case "cloud": return cloudVerb.cloudCommand(rest, { ...cloudVerb.options(), holdSettings: true })
+    case "lsp": return subcommands.runGroup(lspVerb.GROUP, rest)
+    case "mcp": return subcommands.runGroup(mcp.GROUP, rest)
+    case "mcp-server": return subcommands.runAlone(mcpServerVerb.MCP_SERVER, rest)
+    case "image": return subcommands.runAlone(verbActions.IMAGE, rest)
+    case "pty-host": return ptyHost.ptyHostMain(rest)
+    case "models": return subcommands.runAlone(modelsVerb.MODELS, rest)
+    case "run": return sessionDoors.run(rest, given)
+    case "runner": return runLaunch.runner(rest, given)
+    case "sessions": return subcommands.runGroup(sessionsVerb.GROUP, rest)
+    case "trust": return trustVerb.trustAction(rest)
+    case "install": return installVerb.installAction(rest)
+    case "update": return update.updateAction(rest)
+    case "upgrade": return update.updateAction(rest)
+    case "tune": return tuneDoor.tuneMain(rest)
+    case "usage": return subcommands.runAlone(usage.USAGE, rest)
+    case "version": return subcommands.runAlone(subcommands.VERSION, rest)
+  }
+  screen.error(`unknown command: ${command} \u{2014} ${product.binaryName()} --help lists every command`)
+  return 2
+}

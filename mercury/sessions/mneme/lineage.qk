@@ -1,0 +1,111 @@
+let session = ""
+let entry = ""
+let kept = ""
+
+door function join(record: string, _began: int, model: string, asked: bool, _last: string, now: int) uses files, shell, random {
+  const sessionId = processState.getSessionId()
+  session = ""
+  entry = ""
+  kept = ""
+  const key = mnemePaths.mnemeProjectKey()
+  if (key == null) {
+    return
+  }
+  if (retentionSweep.transcriptWritingOff()) {
+    entry = `${prompts.ENTRY_PAGE_HEADING}\n${prompts.NO_RECORD_KEPT_LINE}`
+    return
+  }
+  if (processState.isSessionPersistenceDisabled()) return
+  const path = mnemePaths.lineagePath(key)
+  if (path == null) {
+    return
+  }
+  const opened = ledger.openEntry(path, sessionId, model, dates.iso(now))
+  if (opened != null) {
+    session = sessionId
+    kept = path
+    if (asked && opened.askedAt == null) {
+      ledger.recordAsked(path, sessionId, dates.iso(now))
+    }
+    const left = sessionReceipts.clearOriginOf(paths.dirname(gitRoot.style(), record), sessionId)
+    entry = entryPage.composeEntryPage(ledger.readLedger(path), sessionId, localtime.load(), paths.dirname(gitRoot.style(), path), mnemePaths.libraryDirs(), key, left)
+  }
+}
+
+door function page(): string {
+  return entry
+}
+
+door function asked(_line: string, now: int) uses files {
+  if (session != "") {
+    ledger.recordAsked(kept, session, dates.iso(now))
+  }
+}
+
+door function close(status: int, _title: string, now: int) uses files, shell, clock {
+  if (session == "") {
+    return
+  }
+  const outcome = status == 130 ? ledger.INTERRUPTED_OUTCOME : "closed"
+  const closed = ledger.closeEntry(kept, session, outcome, "", dates.iso(now))
+  const handoff = closed == null ? null : closed.handoff
+  sessionClose.runSessionClosers({ projectKey: mnemePaths.mnemeProjectKey() ?? "", sessionId: session, endedAt: closed == null ? dates.iso(now) : closed.endedAt ?? dates.iso(now), outcome, transcriptPath: "", handoff: handoff == null ? null : handoff.text })
+  session = ""
+}
+
+door function own(): ledger.Entry | null uses files {
+  return session == "" ? null : ledger.ledgerEntryOf(ledger.readLedger(kept), session)
+}
+
+door function previousNote(): string | null uses files {
+  return session == "" ? null : ledger.previousNote(ledger.readLedger(kept), session)
+}
+
+door function noted(text: string, now: int): bool uses files {
+  if (session == "") {
+    return false
+  }
+  const written = ledger.recordHandoff(kept, session, text, dates.iso(now))
+  const handoff = written == null ? null : written.handoff
+  return handoff != null && handoff.text == ledger.clipHandoff(text)
+}
+
+door function noteGivenLine(now: int): string | null uses files, shell {
+  if (session == "") {
+    return null
+  }
+  return noteGivenFor(kept, session, now)
+}
+
+function noteGivenFor(path: string, sessionId: string, now: int): string | null uses files, shell {
+  const note = ledger.noteGivenBy(ledger.lastThatAsked(ledger.readLedger(path), sessionId))
+  return note == null ? null : `Started from the note the last session left, written ${entryPage.stampToday(localtime.load(), entryPage.msOf(note.at) ?? now, now)} (${handoffCommand.inThousands(handoffCommand.characters(note.text))} characters).`
+}
+
+door function noteRetained(id: string, pinned: bool) uses files {
+  if (session == "") {
+    return
+  }
+  ledger.recordFact(kept, session, id, "retained")
+  if (pinned) {
+    ledger.recordRuling(kept, session, id)
+  }
+}
+
+door function noteCorrected(id: string) uses files {
+  if (session != "") {
+    ledger.recordFact(kept, session, id, "corrected")
+  }
+}
+
+door function noteFileTouched(path: string) uses files {
+  if (session != "") {
+    ledger.recordFile(kept, session, path)
+  }
+}
+
+door function noteSessionEngine(model: string, now: int) uses files {
+  if (session != "") {
+    ledger.recordEngine(kept, session, model, dates.iso(now))
+  }
+}

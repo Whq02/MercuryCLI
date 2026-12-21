@@ -1,0 +1,137 @@
+function openrouterCachesDeveloperInput(model: string): bool {
+  return model.startsWith("openai/") && gptPins.gptDisplayPin(model.slice(7))?.promptCache?.instructions == "after-input"
+}
+
+function openrouterResponsesCache(model: string): bool {
+  return model.startsWith("anthropic/")
+}
+
+const ALIBABA_EXPLICIT = routePins.ALIBABA_EXPLICIT.value
+
+function ephemeral(): json.Value {
+  let held: Map<string, json.Value> = new Map()
+  held.set("type", "ephemeral")
+  return { kind: "map", map: held }
+}
+
+function withField(holder: json.Value, name: string, value: json.Value): json.Value {
+  let next: Map<string, json.Value> = new Map()
+  if (holder != null && holder.kind == "map") {
+    for (const [key, held] of holder.map) {
+      next.set(key, held)
+    }
+  }
+  next.set(name, value)
+  return { kind: "map", map: next }
+}
+
+function textPart(text: string, field: string, value: json.Value): json.Value {
+  let part: Map<string, json.Value> = new Map()
+  part.set("type", "text")
+  part.set("text", text)
+  part.set(field, value)
+  return { kind: "map", map: part }
+}
+
+function cacheableText(content: json.Value): bool {
+  if (content == null) {
+    return false
+  }
+  if (content.kind == "string") {
+    return content != ""
+  }
+  return content.kind == "list" && content.list.some(part => wirecore.text(part, "type") == "text" && wirecore.text(part, "text") != "")
+}
+
+function cacheContent(content: json.Value, both: bool): json.Value {
+  if (content == null) {
+    return content
+  }
+  if (content.kind == "string") {
+    return content == "" ? content : { kind: "list", list: [textPart(content, "cache_control", ephemeral())] }
+  }
+  if (content.kind != "list") {
+    return content
+  }
+  let texts: int[] = []
+  for (let i = 0; i < content.list.length; i += 1) {
+    if (wirecore.text(content.list[i], "type") == "text" && wirecore.text(content.list[i], "text") != "") {
+      texts.push(i)
+    }
+  }
+  if (texts.length == 0) {
+    return content
+  }
+  const last = texts[texts.length - 1]
+  const first = both ? texts[0] : last
+  let parts: json.Value[] = []
+  for (let i = 0; i < content.list.length; i += 1) {
+    parts.push(i == first || i == last ? withField(content.list[i], "cache_control", ephemeral()) : content.list[i])
+  }
+  return { kind: "list", list: parts }
+}
+
+function openrouterChatCache(body: string, model: string, shared: string): string {
+  const developer = openrouterCachesDeveloperInput(model) && shared != ""
+  const anthropic = model.startsWith("anthropic/")
+  if (!developer && !anthropic && !ALIBABA_EXPLICIT.includes(model)) {
+    return body
+  }
+  const request = wirecore.parse(body)
+  if (request == null || request.kind != "map") {
+    return body
+  }
+  if (!developer) {
+    return blockMarks(request, anthropic, anthropic)
+  }
+  let messages = wirecore.list(request, "messages")
+  if (messages.length == 0 || wirecore.text(messages[0], "role") != "system" || wirecore.text(messages[0], "content") != shared) {
+    return body
+  }
+  let explicit: Map<string, json.Value> = new Map()
+  explicit.set("mode", "explicit")
+  messages[0] = withField(messages[0], "content", { kind: "list", list: [textPart(shared, "prompt_cache_breakpoint", { kind: "map", map: explicit })] })
+  return rebuilt(request, messages, wirecore.list(request, "tools"))
+}
+
+function claudeChatCache(body: string): string {
+  const request = wirecore.parse(body)
+  return request == null || request.kind != "map" ? body : blockMarks(request, true, false)
+}
+
+function blockMarks(request: json.Value, anthropic: bool, tools: bool): string {
+  let messages = wirecore.list(request, "messages")
+  let listed = wirecore.list(request, "tools")
+  let firstSystem = -1
+  let tail = -1
+  for (let i = 0; i < messages.length; i += 1) {
+    if (!cacheableText(wirecore.at(messages[i], "content"))) {
+      continue
+    }
+    if (wirecore.text(messages[i], "role") != "system") {
+      tail = i
+    } else if (firstSystem < 0) {
+      firstSystem = i
+    }
+  }
+  if (firstSystem >= 0) {
+    messages[firstSystem] = withField(messages[firstSystem], "content", cacheContent(wirecore.at(messages[firstSystem], "content"), anthropic))
+  }
+  if (tail >= 0) {
+    messages[tail] = withField(messages[tail], "content", cacheContent(wirecore.at(messages[tail], "content"), false))
+  }
+  if (tools && listed.length > 0) {
+    listed[listed.length - 1] = withField(listed[listed.length - 1], "cache_control", ephemeral())
+  }
+  return rebuilt(request, messages, listed)
+}
+
+function rebuilt(request: json.Value, messages: json.Value[], tools: json.Value[]): string {
+  let next: Map<string, json.Value> = new Map()
+  if (request != null && request.kind == "map") {
+    for (const [key, held] of request.map) {
+      next.set(key, key == "messages" ? { kind: "list", list: messages } : key == "tools" ? { kind: "list", list: tools } : held)
+    }
+  }
+  return json.stringify({ kind: "map", map: next })
+}

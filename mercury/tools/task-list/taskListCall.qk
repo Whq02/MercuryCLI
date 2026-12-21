@@ -1,0 +1,55 @@
+type Row = { id: string, subject: string, status: string, owner: string | null, blockedBy: string[] }
+
+function visible(task: tasks.Task): bool {
+  const metadata = task.metadata
+  if (metadata == null) {
+    return true
+  }
+  const internal = metadata.get("_internal")
+  return internal == null || (internal.kind == "bool" && !internal.bool) || (internal.kind == "string" && internal.string == "") || (internal.kind == "int" && internal.int == 0)
+}
+
+function lineOf(row: Row): resultText.Pair {
+  let line = resultText.format(taskResultWords.LINE, [["id", row.id], ["status", row.status], ["subject", row.subject]])
+  const owner = row.owner
+  if (owner != null && owner != "") {
+    line = resultText.append(line, resultText.format(taskResultWords.OWNER, [["owner", owner]]))
+  }
+  if (row.blockedBy.length > 0) {
+    line = resultText.append(line, resultText.format(taskResultWords.BLOCKED, [["ids", taskGetCall.hashed(row.blockedBy)]]))
+  }
+  return line
+}
+
+function taskListCall(use: tool.Use): dialog.Part uses files, shell, random fails tools.Refused {
+  const listed = tasks.listTasks(tasks.getTaskListId()) catch (e: tasks.TaskStoreFault) {
+    fail tools.Refused { why: e.message }
+  }
+  const shown = listed.filter(visible)
+  let completed: string[] = []
+  for (const task of shown) {
+    if (task.status == "completed") {
+      completed.push(task.id)
+    }
+  }
+  let rows: Row[] = []
+  let values: json.Value[] = []
+  for (const task of shown) {
+    const row: Row = { id: task.id, subject: task.subject, status: task.status, owner: task.owner ?? null, blockedBy: task.blockedBy.filter(id => !completed.includes(id)) }
+    rows.push(row)
+    let value: Map<string, json.Value> = new Map()
+    value.set("id", jsonvalue.text(row.id))
+    value.set("subject", jsonvalue.text(row.subject))
+    value.set("status", jsonvalue.text(row.status))
+    const owner = row.owner
+    if (owner != null) {
+      value.set("owner", jsonvalue.text(owner))
+    }
+    value.set("blockedBy", tasks.wordList(row.blockedBy))
+    values.push({ kind: "map", map: value })
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("tasks", { kind: "list", list: values })
+  const words = rows.length == 0 ? taskResultWords.EMPTY : resultText.join(rows.map(lineOf), "\n")
+  return { ...dialog.result(use.id, words.today, false, resultText.changed(words.today, words.text)), toolUseResult: { kind: "map", map: out } }
+}

@@ -1,0 +1,5 @@
+function ShellLine(tok: mercuryTokens.Tokens, shell: ShellDetailDialog.ShellCardFacts, width: int, g: LiveGlyphs.Glyphs): string {
+  const body = shell.kind == "monitor" ? shell.description : shell.command
+  const live = shell.status == "running" || shell.status == "starting" || shell.status == "pending"
+  return `${HelmLanesRail.runMark(tok, g, live)} ${truncate.truncateToWidth(wrap.plain(body), max(1, width - 2))} ${taskStatus.TaskStatusText(tok, shell.status, taskStatus.shellStatusWord(shell.status), "")}`
+}

@@ -1,0 +1,90 @@
+function applySeatModel(selector: string, words: string | null, replacedDefault: string | null) uses files, shell, screen, network, clock, random, secrets {
+  const live = runnerPorts.state()
+  const previous = live.selector
+  const opened = callModelRouter.resolve(selector, live.effort) catch (e: callModelRouter.Refused) {
+    runnerRows.noticed("error", callModelRouter.words(e), "", clock.now())
+    return
+  }
+  runnerPorts.chose(opened.target, opened.selector, live.effort, live.mode, live.allowed)
+  if (localCatalogue.isLocalModelId(opened.selector)) {
+    localDiscovery.refreshLocalDiscovery(false, clock.now())
+  }
+  processState.setEngineModelOverride(opened.selector)
+  factsCapabilities.noteStatedContextWindow(opened.selector)
+  localWarm.switched()
+  shell.setenv("MERCURY_MODEL", opened.selector)
+  processState.setModelChoice(opened.selector, providerUsage.choiceSignOuts(opened.selector))
+  if (opened.selector != previous && live.record != "") {
+    switchBreadcrumbs(live.record, opened.selector, previous, words, replacedDefault)
+    tellSeatEngineSwitch(live.record, opened.selector)
+  }
+}
+
+function tellSeatEngineSwitch(record: string, model: string) uses files, shell, screen, clock, random {
+  const memory = wirecore.at(settings.getSettingsWithSources().effective, "memory")
+  const tell = wirecore.at(memory, "tellEngineSwitch")
+  if (tell == null || tell.kind != "bool" || !tell.bool) {
+    return
+  }
+  let display = model
+  for (const entry of catalogueModels.buildModelCatalogue()) {
+    if (entry.value == model) {
+      display = entry.display_name
+      break
+    }
+  }
+  const at = clock.now()
+  const content = text.wrapInSystemReminder(factories.engineSwitchNoticeText(model, display, dates.iso(at)))
+  const notice: transcriptEntries.Note = { kind: "engineSwitch", at, content }
+  transcriptsWriter.keep(record, json.stringify(notice))
+}
+
+function savedDefaultModel(): string | null uses files, shell {
+  const stored = wirecore.text(wirecore.at(settings.getSettingsForSource("userSettings"), "engine"), "model")
+  return stored == "" ? null : engineModel.parseUserSpecifiedModel(stored)
+}
+
+function switchBreadcrumbs(record: string, toModel: string, fromModel: string, words: string | null, replacedDefault: string | null) uses files, shell, screen, clock, random {
+  const saved = savedDefaultModel() == toModel
+  let facts: factories.ModelSwitchFacts = { previousModel: fromModel, previousDisplay: engineModel.renderModelName(fromModel), savedAsDefault: saved, model: toModel, at: factories.switchClockWords(clock.now()) }
+  if (saved && replacedDefault != null && replacedDefault != fromModel && replacedDefault != toModel) {
+    facts.replacedDefaultModel = replacedDefault
+    facts.replacedDefaultDisplay = engineModel.renderModelName(replacedDefault)
+  }
+  if (words != null) {
+    facts.words = words
+  }
+  const text = factories.modelSwitchStdoutText(engineModel.renderModelName(toModel), facts)
+  const note: transcriptEntries.Note = { kind: "command", at: clock.now(), echo: factories.formatCommandInputTags("model", words ?? toModel), echoed: "user", said: processSlashCommand.stdoutWrapped(text), answered: "user", caveat: true, asWritten: true, virtual: true }
+  transcriptsWriter.keep(record, json.stringify(note))
+}
+
+function applySeatEffort(level: string) uses files, shell, screen, network, clock, random, secrets {
+  if (effortLadder.requestedLevel(level) == null) {
+    return
+  }
+  shell.setenv("MERCURY_EFFORT_LEVEL", level)
+  modelEffort.noteSessionEffortFacts()
+  const live = runnerPorts.state()
+  runnerPorts.chose(live.target, live.selector, level, live.mode, live.allowed)
+}
+
+function applyHeld() uses files, shell, screen, network, clock, random, secrets {
+  const held = runnerPorts.takeHeld()
+  if (held.heldModel != "") {
+    applySeatModel(held.heldModel, held.heldWords == "" ? null : held.heldWords, held.heldReplaced == "" ? null : held.heldReplaced)
+    runnerRows.sessionApplied({ kind: "map", map: new Map([["request_id", jsonvalue.number(held.heldModelRequest)], ["verb", jsonvalue.text("set_model")], ["model", jsonvalue.text(held.heldModel)]]) })
+  }
+  if (held.heldEffort != "") {
+    applySeatEffort(held.heldEffort)
+    runnerRows.sessionApplied({ kind: "map", map: new Map([["request_id", jsonvalue.number(held.heldEffortRequest)], ["verb", jsonvalue.text("set_effort")], ["effort", jsonvalue.text(held.heldEffort)]]) })
+  }
+}
+
+function recordedModelUnusableWords(recorded: string, why: string, hosted: bool): string uses files, shell, secrets {
+  const instead = engineModel.getEngineModel()
+  if (chooseAModel.isChooseAModel(instead)) {
+    return `The resumed session's model '${recorded}' is not usable (${why}), and no default model is set; ${hosted ? "/model chooses one" : "name one with --model"}.`
+  }
+  return `The resumed session's model '${recorded}' is not usable (${why}) — this run uses ${instead} instead.`
+}

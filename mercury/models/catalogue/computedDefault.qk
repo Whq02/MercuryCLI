@@ -1,0 +1,326 @@
+const NO_SIGN_IN_ROW = "no sign-in yet"
+const NO_SIGN_IN_REASON = "no sign-in yet \u{2014} /logins signs a provider in"
+const NO_USABLE_ROW = "no usable row yet"
+const KEY_LANES = ["zai", "moonshot", "deepseek", "xai", "meta", "mistral", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
+const GATED_FAMILIES = ["huggingface", "openrouter", "gemini", "openai", "local", "nous"]
+
+const KIND_WORDS: Map<string, string> = {
+  "oauth": "OAuth sign-in",
+  "subscription": "subscription sign-in",
+  "api-key": "API key",
+  "operator-switch": "/defaultprovider switch"
+}
+
+type ComputedDefaultSource = "sign-in" | "fallthrough" | "keyless"
+
+type CredentialFact = { family: string, at: int | null, kind?: string, label?: string }
+
+type LaneRowVerdict = { usable: bool, setting: string, row: string, why: string, unfetched?: bool }
+
+type KeylessFact = { setting: string, why: string }
+
+type ConsideredCredential = { family: string, at: int | null, kind?: string, label?: string, timed: bool, recency: string, verdict: LaneRowVerdict }
+
+type ComputedDefault = { setting: string, row: string, provider: string | null, source: ComputedDefaultSource, chosen: ConsideredCredential | null, considered: ConsideredCredential[], why: string }
+
+type KeyLaneList = { kind: "live" | "pin" | "unread", count?: int, reading?: bool, error?: string }
+
+function formatSignInTime(ms: int): string {
+  const iso = dates.iso(ms)
+  return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`
+}
+
+function named(a: string, b: string): int {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function orderCredentials(credentials: CredentialFact[], recorded: string | null, registryOrder: string[]): CredentialFact[] {
+  const rank = (family: string): int => registryOrder.includes(family) ? registryOrder.indexOf(family) : registryOrder.length
+  const untimedRank = (family: string): int => family == recorded ? -1 : rank(family)
+  const timed = credentials.filter(c => c.at != null).sorted((a, b) => (b.at ?? 0) != (a.at ?? 0) ? (b.at ?? 0) - (a.at ?? 0) : rank(a.family) != rank(b.family) ? rank(a.family) - rank(b.family) : named(a.family, b.family))
+  const untimed = credentials.filter(c => c.at == null).sorted((a, b) => untimedRank(a.family) != untimedRank(b.family) ? untimedRank(a.family) - untimedRank(b.family) : named(a.family, b.family))
+  return timed.concat(untimed)
+}
+
+function recencyWords(credential: CredentialFact, index: int, recorded: string | null): string {
+  const at = credential.at
+  if (at != null) {
+    const kind = credential.kind
+    return `${index == 0 ? "the most recent sign-in" : "an earlier sign-in"} (${kind == null ? "" : `${KIND_WORDS.get(kind) ?? kind}, `}${formatSignInTime(at)})`
+  }
+  const label = credential.label
+  return `${credential.family == recorded ? "the recorded default provider, " : ""}sign-in time not recorded${label == null ? "" : ` (${label})`}`
+}
+
+function evaluateComputedDefault(considered: ConsideredCredential[], keyless: KeylessFact): ComputedDefault {
+  let chosenIndex = -1
+  for (let i = 0; i < considered.length && chosenIndex < 0; i += 1) {
+    if (considered[i].verdict.usable) {
+      chosenIndex = i
+    }
+  }
+  if (chosenIndex < 0) {
+    const why = considered.length == 0
+      ? keyless.why
+      : `no signed-in provider has a usable model (${considered.map(c => `${routeLaw.providerDisplayName(c.family)}: ${c.verdict.why}`).join("; ")}); name a model by id with /model, or sign in with /logins`
+    return { setting: keyless.setting, row: considered.length == 0 ? NO_SIGN_IN_ROW : NO_USABLE_ROW, provider: null, source: "keyless", chosen: null, considered, why }
+  }
+  const chosen = considered[chosenIndex]
+  const lead = `${chosen.verdict.row} \u{2014} ${routeLaw.providerDisplayName(chosen.family)}, ${chosen.recency}; ${chosen.verdict.why}`
+  const skipped = considered.slice(0, chosenIndex).map(c => `${routeLaw.providerDisplayName(c.family)} (${c.recency}) \u{2014} ${c.verdict.why}`).join("; ")
+  return {
+    setting: chosen.verdict.setting,
+    row: chosen.verdict.row,
+    provider: chosen.family,
+    source: chosenIndex == 0 ? "sign-in" : "fallthrough",
+    chosen,
+    considered,
+    why: chosenIndex == 0 ? lead : `${lead}. Skipped: ${skipped}`
+  }
+}
+
+function sourceWords(decision: ComputedDefault): string {
+  switch (decision.source) {
+    case "sign-in": {
+      const chosen = decision.chosen
+      return chosen != null && chosen.timed ? "the most recent sign-in" : chosen != null && chosen.recency.startsWith("the recorded default provider") ? "the recorded default provider" : "a sign-in with no recorded time"
+    }
+    case "fallthrough":
+      return "the most recent sign-in with a usable row"
+  }
+  return NO_SIGN_IN_ROW
+}
+
+function keylessReason(decision: ComputedDefault): string {
+  return decision.considered.length == 0 ? NO_SIGN_IN_REASON : decision.why
+}
+
+function describeComputedDefaultRow(decision: ComputedDefault): string {
+  const provider = decision.provider
+  if (decision.source == "keyless" || provider == null) {
+    return `Default (${keylessReason(decision)})`
+  }
+  return `Default (${decision.row} \u{2014} ${routeLaw.providerDisplayName(provider)}, ${sourceWords(decision)})`
+}
+
+function describeComputedDefaultLabel(decision: ComputedDefault): string {
+  const provider = decision.provider
+  if (decision.source == "keyless" || provider == null) {
+    return decision.considered.length == 0 ? `${NO_SIGN_IN_ROW} (default \u{2014} /logins signs a provider in)` : `${NO_USABLE_ROW} (default \u{2014} ${decision.why})`
+  }
+  return `${decision.row} (default \u{2014} ${routeLaw.providerDisplayName(provider)}, ${sourceWords(decision)})`
+}
+
+function describeComputedDefault(decision: ComputedDefault): string {
+  const chosen = decision.chosen
+  const provider = decision.provider
+  if (chosen == null || provider == null) {
+    return `${decision.row}${itemGap.GAP}${decision.why}`
+  }
+  return `${decision.row}${itemGap.GAP}${routeLaw.providerDisplayName(provider)}${itemGap.GAP}${chosen.recency}${itemGap.GAP}${chosen.verdict.why}`
+}
+
+const FIRST_PARTY_EVIDENCE: Map<string, string> = {
+  "eligible-env-pin": "the MERCURY_DEFAULT_FABLE_MODEL pin names it",
+  "eligible-allowlist": "the model allowlist names it",
+  "eligible-max-20x": "a confirmed Max 20x subscription"
+}
+
+const FIRST_PARTY_GATE: Map<string, string> = {
+  "not-subscriber": "a Claude subscription at the confirmed Max 20x tier (this credential is not a subscription)",
+  "not-max": "a Max subscription at the confirmed 20x tier",
+  "unknown-rate-limit-tier": "a confirmed Max 20x tier (this subscription's tier is not known yet)",
+  "not-20x": "the Max 20x tier",
+  "allowlist-excluded": "a place on the model allowlist",
+  "no-registered-candidate": "a registered frontier row"
+}
+
+function liveFirstPartyRow(): LaneRowVerdict uses files, shell, secrets {
+  const decision = frontierPolicy.frontierOperatorDecision()
+  const row = engineModel.renderModelName(decision.setting)
+  if (decision.source == "frontier") {
+    return { usable: true, setting: decision.setting, row, why: `the newest row this sign-in can use (${FIRST_PARTY_EVIDENCE.get(decision.code) ?? decision.code})` }
+  }
+  const gated = decision.candidates.length > 0 ? engineModel.renderModelName(decision.candidates[0].id) : "the frontier row"
+  return { usable: true, setting: decision.setting, row, why: `${gated} needs ${FIRST_PARTY_GATE.get(decision.code) ?? decision.code}; ${row} is the newest row this sign-in can use` }
+}
+
+function unusable(why: string, unfetched: bool): LaneRowVerdict {
+  let verdict: LaneRowVerdict = { usable: false, setting: "", row: "", why }
+  if (unfetched) {
+    verdict.unfetched = true
+  }
+  return verdict
+}
+
+function keyLaneListState(family: string): KeyLaneList uses files, shell, secrets {
+  const source = compatRoadCatalogue.rows(family).source
+  if (source.kind == "live") {
+    return { kind: "live", count: source.count }
+  }
+  const gate = catalogueGate.catalogueTrafficVerdict(family)
+  const error = !gate.allowed ? gate.reason : compatRoadCatalogue.getCached(family)?.lastError
+  return { kind: "unread", reading: error == null, error }
+}
+
+function keyLaneRow(family: string): LaneRowVerdict uses files, shell, secrets {
+  const pins = compatRoadCatalogue.rows(family).rows
+  const pin = family == "meta" ? pins.find(row => !row.id.toLowerCase().endsWith("-contributor")) : pins.at(0)
+  if (pin == null) {
+    const list = keyLaneListState(family)
+    if (list.kind == "unread") {
+      const error = list.error
+      return unusable(`the account's model list has not been read${error == null ? "" : ` (${error})`}`, list.reading ?? false)
+    }
+    return unusable("no selectable row in the catalogue", false)
+  }
+  const why = family == "deepseek"
+    ? `the newest row this sign-in can use (the recorded frontier, ${pin.observedAt})`
+    : pin.listedLive
+      ? "the newest row this sign-in can use (the live catalogue)"
+      : `the newest recorded row this sign-in can use (observed ${pin.observedAt}; no live list)`
+  return { usable: true, setting: pin.id, row: pin.displayName, why }
+}
+
+function sameId(value: string, id: string): bool {
+  return engineModel.normalizeModelStringForAPI(value).toLowerCase() == engineModel.normalizeModelStringForAPI(id).toLowerCase()
+}
+
+function pickerRowFor(family: string, rows: modelOptions.ModelOption[]): LaneRowVerdict uses files, shell, secrets {
+  const familyRows = rows.filter(option => !option.value.startsWith("__") && !modelOptions.isProviderActionRow(option.value) && routeLaw.declaredRouteOf(option.value) == family)
+  const selectable = familyRows.filter(option => option.unavailable == null)
+  if (selectable.length == 0) {
+    const first = familyRows.at(0)
+    const blocked = first?.unavailable
+    if (first != null && blocked != null) {
+      return unusable(`${first.label}: ${blocked}`, false)
+    }
+    if (GATED_FAMILIES.includes(family)) {
+      const gate = catalogueGate.catalogueTrafficVerdict(family)
+      const reason = gate.reason
+      if (!gate.allowed && reason != null) {
+        return unusable(reason, false)
+      }
+    }
+    return unusable("no selectable row in the catalogue yet", true)
+  }
+  const fact = family == "openai"
+    ? providerFrontier.openaiSessionDefault(selectable.map(option => engineModel.normalizeModelStringForAPI(option.value).toLowerCase()))
+    : providerFrontier.providerFrontierFact(family)
+  const preferred = fact == null ? null : selectable.find(option => sameId(option.value, fact.modelId))
+  const newest = geminiCatalogue.newestGeminiGenerationFirst(selectable)[0]
+  const generationKnown = geminiCatalogue.geminiGeneration(engineModel.normalizeModelStringForAPI(newest.value))[0] > 0
+  const pick = preferred ?? newest
+  const observed = fact?.observedAt
+  const why = preferred != null
+    ? `the newest row this sign-in can use (the recorded ${family == "openai" ? "release" : "frontier"}${observed == null ? "" : `, ${observed}`})`
+    : generationKnown
+      ? "the newest generation this sign-in can use (by the id's version, then the catalogue's order)"
+      : "the first row this sign-in can use (the catalogue's own order)"
+  return { usable: true, setting: pick.value, row: pick.label, why }
+}
+
+function liveKeyless(): KeylessFact {
+  return { setting: chooseAModel.CHOOSE_A_MODEL_ID, why: "no provider is signed in yet \u{2014} /logins signs one in, and its newest usable row becomes the default" }
+}
+
+function signedInCredentials(): CredentialFact[] uses files, shell, secrets {
+  const ledger = signInLedger.readSignInLedger()
+  let credentials: CredentialFact[] = []
+  for (const presence of providerUsage.signedInPresences()) {
+    const record = ledger.get(presence.id)
+    credentials.push({ family: presence.id, at: record?.at, kind: record?.kind, label: presence.credentialLabel })
+  }
+  return credentials
+}
+
+function recentSignIns(): CredentialFact[] uses files, shell, secrets {
+  return orderCredentials(signedInCredentials(), defaultProviderRung.configuredDefaultProvider(), modelRegistry.PROVIDER_ORDER)
+}
+
+function mostRecentSignInFamily(): string | null uses files, shell, secrets {
+  return recentSignIns().at(0)?.family
+}
+
+function laneRow(family: string, rows: modelOptions.ModelOption[]): LaneRowVerdict uses files, shell, secrets {
+  const refusal = signInRefusal.readSignInRefusal(family)
+  if (refusal != null) {
+    return unusable(signInRefusal.signInRefusalWords(refusal, family), false)
+  }
+  if (family == "anthropic") {
+    return liveFirstPartyRow()
+  }
+  if (KEY_LANES.includes(family) && compatChatCallModel.road(family) != null) {
+    return keyLaneRow(family)
+  }
+  return pickerRowFor(family, rows)
+}
+
+function readComputedDefaultCatalogue() uses files, screen, shell, network, clock, random, secrets {
+  if (engineModel.getUserSpecifiedModelSetting() != null) {
+    return
+  }
+  const family = mostRecentSignInFamily()
+  if (family == null || !catalogueOnDemand.isKeyedCatalogueFamily(family)) {
+    return
+  }
+  const read = catalogueOnDemand.readCatalogueIfPending(family, true)
+  if (read) {
+    resetComputedDefaultMemo()
+  }
+}
+
+const MEMO_TTL_MS = 2000
+
+type Memo = { at: int, epoch: int, catalogue: int, decision: ComputedDefault }
+
+let memo: Memo | null = null
+
+door function resetComputedDefaultMemo() {
+  memo = null
+}
+
+door function heldComputedDefault(): ComputedDefault | null {
+  const held = memo
+  return held != null && held.epoch == signInLedger.signInLedgerEpoch() && held.catalogue == catalogueEpoch.catalogueEpoch() && clock.ticks() - held.at < MEMO_TTL_MS * 1000000 ? held.decision : null
+}
+
+door function keepComputedDefault(decision: ComputedDefault, epoch: int, catalogue: int) {
+  memo = { at: clock.ticks(), epoch, catalogue, decision }
+}
+
+function computedDefault(): ComputedDefault uses files, shell, secrets {
+  const epoch = signInLedger.signInLedgerEpoch()
+  const catalogue = catalogueEpoch.catalogueEpoch()
+  const held = heldComputedDefault()
+  if (held != null) {
+    return held
+  }
+  const decision = gatherComputedDefault()
+  keepComputedDefault(decision, epoch, catalogue)
+  return decision
+}
+
+function unreadAnthropic(credentials: CredentialFact[]): CredentialFact | null uses files, shell, secrets {
+  if (!macOsKeychainStorage.keychainRefused() || credentials.some(c => c.family == "anthropic")) {
+    return null
+  }
+  const record = signInLedger.readSignInLedger().get("anthropic")
+  return { family: "anthropic", at: record?.at, kind: record?.kind, label: "kept in the macOS keychain, which refused the read" }
+}
+
+function gatherComputedDefault(): ComputedDefault uses files, shell, secrets {
+  const recorded = defaultProviderRung.configuredDefaultProvider()
+  const credentials = signedInCredentials()
+  const unread = unreadAnthropic(credentials)
+  const sorted = orderCredentials(unread == null ? credentials : [...credentials, unread], recorded, modelRegistry.PROVIDER_ORDER)
+  const ordered = unread == null || unread.at != null ? sorted : [unread, ...sorted.filter(c => c.family != "anthropic")]
+  modelOptions.read()
+  const rows = modelOptions.getModelOptions()
+  let considered: ConsideredCredential[] = []
+  for (let index = 0; index < ordered.length; index += 1) {
+    const credential = ordered[index]
+    considered.push({ family: credential.family, at: credential.at, kind: credential.kind, label: credential.label, timed: credential.at != null, recency: recencyWords(credential, index, recorded), verdict: laneRow(credential.family, rows) })
+  }
+  return evaluateComputedDefault(considered, liveKeyless())
+}

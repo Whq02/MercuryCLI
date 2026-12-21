@@ -1,0 +1,1 @@
+const TOOL: tool.Tool = { name: "Skill", maxResultSizeChars: 100000, description: deferredPrompts.SKILL_DESCRIPTION, modelDescription: skillWords.DESCRIPTION.text, schema: deferredPrompts.SKILL_SCHEMA, call: skillCall.skillCall, validateInput: skillCall.validateInput, checkPermissions: skillCall.checkPermissions, deferred: true, searchHint: deferredWords.SKILL }

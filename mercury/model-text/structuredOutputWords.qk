@@ -1,0 +1,1 @@
+const DESCRIPTION = { today: "Use this tool to provide your final structured output. Call it exactly once, at the end of your response, with the output in the requested format.", text: "Finish the response with exactly one call to this tool. Supply the final structured output in the requested format." }

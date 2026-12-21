@@ -1,0 +1,6 @@
+function zaiSlots(slots: accountSlots.AccountSlot[]): accountSlots.AccountSlot[] uses secrets, files, shell {
+  if (zaiCatalogue.storedZaiKeyPlan() != "coding") {
+    return slots
+  }
+  return slots.map(slot => slot.envPinned || slot.kind != "api-key" ? slot : { ...slot, kindLabel: "Coding Plan key", identity: accountSlots.slotLabel(["GLM Coding Plan key (auth-scoped)", slot.identity.startsWith("stored key (auth-scoped) ") ? slot.identity.slice(25) : ""]) })
+}

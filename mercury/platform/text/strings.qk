@@ -1,0 +1,173 @@
+const MAX_CONTENT_SIZE = 33554432
+const TRUNCATION_MARK = "…[content truncated]"
+
+type EndTruncatingAccumulator = { content: string, hasTruncated: bool, totalReceived: int }
+
+function escapeRegExp(str: string): string {
+  let out = ""
+  for (let i = 0; i < str.length; i += 1) {
+    const c = str[i]
+    out += "\\^$.*+?()[]{}|".includes(c) ? `\\${c}` : c
+  }
+  return out
+}
+
+function capitalize(str: string): string {
+  return str.slice(0, 1).toUpperCase() + str.slice(1)
+}
+
+function plural(n: int, word: string, pluralWord: string | null): string {
+  if (n == 1) {
+    return word
+  }
+  if (pluralWord != null) {
+    return pluralWord
+  }
+  const lower = word.toLowerCase()
+  const consonantY = lower.length >= 2 && lower.endsWith("y") && !"aeiou".includes(lower[lower.length - 2])
+  return consonantY ? `${word.slice(0, word.length - 1)}ies` : `${word}s`
+}
+
+function firstLineOf(s: string): string {
+  const end = s.indexOf("\n")
+  return end < 0 ? s : s.slice(0, end)
+}
+
+function space(c: string): bool {
+  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\x0b" || c == "\x0c"
+}
+
+function collapseWhitespace(text: string): string {
+  let out = ""
+  let gap = false
+  for (let i = 0; i < text.length; i += 1) {
+    if (space(text[i])) {
+      gap = true
+      continue
+    }
+    if (gap && out != "") {
+      out += " "
+    }
+    gap = false
+    out += text[i]
+  }
+  return out.trim()
+}
+
+function clipWithEllipsis(text: string, max: int): string {
+  return text.length <= max ? text : text.slice(0, max - 1) + "…"
+}
+
+function collapseAndClip(text: string, max: int): string {
+  return clipWithEllipsis(collapseWhitespace(text), max)
+}
+
+function collapseAndSlice(text: string, max: int): string {
+  return collapseWhitespace(text).slice(0, max)
+}
+
+function wordCount(text: string): int {
+  const collapsed = collapseWhitespace(text)
+  return collapsed == "" ? 0 : collapsed.split(" ").length
+}
+
+function countCharInString(haystack: string, char: string): int {
+  let count = 0
+  let index = haystack.indexOf(char, 0)
+  while (index >= 0) {
+    count += 1
+    const next = haystack.indexOf(char, index + 1)
+    if (next <= index) {
+      break
+    }
+    index = next
+  }
+  return count
+}
+
+function precedingBackslashCount(text: string, i: int): int {
+  let count = 0
+  let j = i - 1
+  while (j >= 0 && text[j] == "\\") {
+    count += 1
+    j -= 1
+  }
+  return count
+}
+
+function normalizeFullWidthDigits(input: string): string {
+  let out = input
+  for (let d = 0; d < 10; d += 1) {
+    out = out.split(string.fromCode(0xff10 + d)).join(`${d}`)
+  }
+  return out
+}
+
+function normalizeFullWidthSpace(input: string): string {
+  return input.split("\u{3000}").join(" ")
+}
+
+function safeJoinLines(lines: string[], delimiter: string): string {
+  let content = ""
+  for (const line of lines) {
+    const joiner = content != "" ? delimiter : ""
+    const length = content.length + joiner.length
+    if (length + line.length > MAX_CONTENT_SIZE) {
+      const room = MAX_CONTENT_SIZE - length - TRUNCATION_MARK.length
+      return content + (room > 0 ? joiner + line.slice(0, room) : "") + TRUNCATION_MARK
+    }
+    content += joiner + line
+  }
+  return content
+}
+
+function newEndTruncatingAccumulator(): EndTruncatingAccumulator {
+  return { content: "", hasTruncated: false, totalReceived: 0 }
+}
+
+function accumulate(mut acc: EndTruncatingAccumulator, text: string) {
+  acc.totalReceived += text.length
+  if (acc.hasTruncated) {
+    return
+  }
+  const room = MAX_CONTENT_SIZE - acc.content.length
+  if (text.length <= room) {
+    acc.content += text
+  } else {
+    acc.content += text.slice(0, room > 0 ? room : 0)
+    acc.hasTruncated = true
+  }
+}
+
+function accumulated(acc: EndTruncatingAccumulator): string {
+  if (!acc.hasTruncated) {
+    return acc.content
+  }
+  const kb = (acc.totalReceived - MAX_CONTENT_SIZE + 512) / 1024
+  return `${acc.content}\n[${kb}KB truncated from the end of the output]`
+}
+
+function truncateToLines(text: string, maxLines: int): string {
+  const lines = text.split("\n")
+  return lines.length <= maxLines ? text : lines.slice(0, maxLines).join("\n") + "…"
+}
+
+function stripTerminalControls(text: string): string {
+  const plain = sliceAnsi.stripAnsi(text).split("\r\n").join("\n").split("\r").join("\n")
+  let out = ""
+  let i = 0
+  while (i < plain.length) {
+    const c = plain.charCodeAt(i)
+    if (c == 0xc2 && i + 1 < plain.length && plain.charCodeAt(i + 1) >= 0x80 && plain.charCodeAt(i + 1) <= 0x9f) {
+      i += 2
+      continue
+    }
+    if ((c <= 0x08) || c == 0x0b || c == 0x0c || (c >= 0x0e && c <= 0x1f) || c == 0x7f) {
+      i += 1
+      continue
+    }
+    out += plain[i]
+    i += 1
+  }
+  return out
+}

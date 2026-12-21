@@ -1,0 +1,610 @@
+type AgentPlan = {
+  target: string,
+  vendor: "box" | "modal" | "vast",
+  capUsd?: float,
+  buildsDefaultImage?: bool,
+  defaultImageBuildEstimateSeconds?: int,
+  defaultImageCountsAgainstLimit?: bool,
+  cachedImageId?: string,
+  vast?: rental.VastRentalCardFacts,
+  ratePerHourUsd?: float,
+  limitSeconds?: int,
+  estimatedComputeUsd?: float,
+  inetUpCostPerGb?: float,
+  inetDownCostPerGb?: float,
+  maxNetworkUsd?: float,
+  unconfirmedNotices?: string[],
+  models: string[],
+  modelBudgetUsd: float,
+  maxCalls: int,
+  callsInFlight: int
+}
+
+type AgentIo = {
+  cwd: string,
+  stopped: () => bool,
+  write: ((text: string) => void uses screen, files, shell, clock),
+  confirm?: ((plan: AgentPlan) => bool uses files, shell, screen, network, clock, random, secrets),
+  onProgress?: rental.OnProgress
+}
+
+type AgentRecord = { capability: string, models: string[], maxUsd: float, maxCalls: int, calls: int, spentUsd: float, repo: string, base: string, worktree: string, offset: int, pulled: string, program?: string }
+
+type Parsed = { target: string, task: string, maxUsd: float, maxCalls: int, models: string[], spec: computeAdmission.RunnerSpec }
+
+type Opened = { plan: Parsed, repo: string, lease: runnerLease.RunnerLease }
+
+type Followed = { code: int, ref?: string, head?: string, commits: int, log?: pullBack.PulledCommit[], steers?: string[], links?: pullBack.PulledLink[], collides?: string[][], controlChars?: string[], uninspected?: string }
+
+type AgentRow = {
+  runner: string,
+  type: string,
+  vendor?: string,
+  pricePerHour?: float,
+  inetUpCostPerGb?: float,
+  inetDownCostPerGb?: float,
+  networkFree?: bool,
+  maxNetworkUsd?: float,
+  expiresAt?: string,
+  hostKeySaved?: firstContact.HostKeySaved,
+  seat?: string,
+  commit?: string,
+  uploaded?: string[],
+  uploadedBytes?: int,
+  models?: string[],
+  modelBudgetUsd?: float,
+  maxCalls?: int,
+  row?: json.Value,
+  kind?: json.Value,
+  about?: json.Value,
+  text?: string,
+  words?: string,
+  waitMs?: int,
+  waiting?: int,
+  offset?: int,
+  calls?: int,
+  spentUsd?: float,
+  heldUsd?: float,
+  budgetUsd?: float,
+  code?: int,
+  ref?: string,
+  head?: string,
+  commits?: int,
+  log?: pullBack.PulledCommit[],
+  failed?: string,
+  steers?: string[],
+  links?: pullBack.PulledLink[],
+  collides?: string[][],
+  controlChars?: string[],
+  uninspected?: string,
+  warning?: string,
+  reason?: string,
+  elapsedMs?: int,
+  estimatedComputeUsd?: float
+}
+
+const CLOUD_AGENT_CALLS_IN_FLIGHT = 4
+
+const DEFAULT_MAX_CALLS = 1000
+
+const USAGE = "Use cloud agent --target TARGET --model-budget USD [--model MODEL] [--also-model MODEL,\u{2026}] [--max-calls N] [--cap-usd USD] [--max-seconds N] [--idle-seconds N] [--cache-volume NAME] -- TASK."
+
+const ALLOWED = ["--target", "--model", "--also-model", "--model-budget", "--max-calls", "--cap-usd", "--max-network-usd", "--max-seconds", "--idle-seconds", "--cache-volume"]
+
+let records: Map<string, AgentRecord> = new Map()
+
+let warnings: Map<string, string[]> = new Map()
+
+let downs: Map<string, bool> = new Map()
+
+door function held(id: string): AgentRecord | null {
+  return records.get(id)
+}
+
+door function hold(id: string, record: AgentRecord) {
+  records.set(id, record)
+}
+
+door function unhold(id: string) {
+  records.delete(id)
+}
+
+door function warned(key: string, words: string) {
+  warnings.set(key, [...(warnings.get(key) ?? []), words])
+}
+
+door function down(id: string, on: bool) {
+  if (on) {
+    downs.set(id, true)
+  } else {
+    downs.delete(id)
+  }
+}
+
+door function takenDown(id: string): bool {
+  return downs.has(id)
+}
+
+door function takeWarnings(key: string): string[] {
+  const kept = warnings.get(key) ?? []
+  warnings.delete(key)
+  return kept
+}
+
+function refused(message: string): computeTransport.ComputeFailed {
+  return { message }
+}
+
+function recordPath(id: string): string uses files, shell {
+  return hostStore.joined(hostStore.joined(hostStore.hostDirectory(), "runners"), `${id}.relay`)
+}
+
+function save(id: string, record: AgentRecord) uses files, shell, clock, random fails computeTransport.ComputeFailed {
+  hold(id, record)
+  fileStore.publishAtomicSync(recordPath(id), `${json.stringify(record)}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+    fail refused(e.message)
+  }
+}
+
+function forgetCloudAgent(id: string) uses files, shell {
+  unhold(id)
+  files.remove(recordPath(id)) catch {
+  }
+}
+
+function event(io: AgentIo, row: AgentRow) uses screen, files, shell, clock, random {
+  const line = json.stringify(row)
+  runnerEvents.append(row.runner, line) catch {
+  }
+  io.write(`${line}\n`)
+}
+
+function flushWarnings(io: AgentIo, id: string, key: string) uses screen, files, shell, clock, random {
+  for (const words of takeWarnings(key)) {
+    event(io, { runner: id, type: "warning", words })
+  }
+}
+
+function amount(flags: Map<string, string>, name: string): float | null fails computeTransport.ComputeFailed {
+  const text = flags.get(name)
+  if (text == null) {
+    return null
+  }
+  return parseNumber(text.trim()) ?? fail refused(USAGE)
+}
+
+function parse(args: string[]): Parsed uses files, shell, screen, clock, random, secrets fails computeTransport.ComputeFailed {
+  const split = args.indexOf("--")
+  const task = split < 0 ? "" : args.slice(split + 1).join(" ").trim()
+  if (task == "") {
+    fail refused(USAGE)
+  }
+  let flags: Map<string, string> = new Map()
+  for (let i = 0; i < split; i += 2) {
+    const name = args[i]
+    const value = args.at(i + 1) ?? ""
+    if (!ALLOWED.includes(name) || flags.has(name) || value == "" || i + 1 >= split) {
+      fail refused(`Unknown, repeated or incomplete cloud agent option: ${name}`)
+    }
+    flags.set(name, value)
+  }
+  const target = flags.get("--target") ?? fail refused("Choose a target with --target box:NAME, --target modal[:im-ID], or --target vast.")
+  const maxUsd = parseNumber((flags.get("--model-budget") ?? "").trim())
+  if (maxUsd == null || !Number.isFinite(maxUsd) || maxUsd <= 0.0) {
+    fail refused("Give --model-budget USD: once this runner\u{2019}s model calls have cost that much on your accounts, this computer takes no new one.")
+  }
+  const asked = flags.get("--max-calls")
+  const calls = asked == null ? 0.0 + DEFAULT_MAX_CALLS : parseNumber(asked.trim())
+  if (calls == null || !Number.isFinite(calls) || calls != Math.floor(calls) || calls < 1.0) {
+    fail refused("Give --max-calls a whole number of model calls, one or more.")
+  }
+  const named = flags.get("--model")
+  const model = named != null ? engineModel.parseUserSpecifiedModel(named) : engineModel.getEngineModel()
+  if (chooseAModel.isChooseAModel(model)) {
+    fail refused("No default model is set; name one with --model.")
+  }
+  const also = (flags.get("--also-model") ?? "").split(",").map(name => name.trim()).filter(name => name != "").map(name => engineModel.parseUserSpecifiedModel(name))
+  let models = [model]
+  for (const name of also) {
+    if (!models.includes(name)) {
+      models.push(name)
+    }
+  }
+  let unpriced: string[] = []
+  for (const name of models) {
+    const basis = modelCost.modelPricingBasis(name) catch {
+      "unpriced"
+    }
+    if (basis == "unpriced") {
+      unpriced.push(name)
+    }
+  }
+  if (unpriced.length > 0 && asked == null) {
+    fail refused(`Give --max-calls for ${unpriced.join(", ")}: Mercury has no price for this model, so a dollar budget cannot limit it.`)
+  }
+  const idle = amount(flags, "--idle-seconds")
+  const most = amount(flags, "--max-seconds")
+  const spec = computeAdmission.runnerSpec(target, { capUsd: amount(flags, "--cap-usd"), maxNetworkUsd: amount(flags, "--max-network-usd"), idleMs: idle == null ? null : Math.round(idle * 1000.0), maxMs: most == null ? null : Math.round(most * 1000.0), cacheVolume: flags.get("--cache-volume") }) catch (e: computeAdmission.Refused) {
+    fail refused(e.message)
+  }
+  return { target, task, maxUsd, maxCalls: Math.floor(calls), models, spec }
+}
+
+function advised(row: AgentRow, steers: string[] | null, links: pullBack.PulledLink[] | null, collides: string[][] | null, controlChars: string[] | null, uninspected: string | null): AgentRow {
+  let out = row
+  if (steers != null && steers.length > 0) {
+    out.steers = steers
+  }
+  if (links != null && links.length > 0) {
+    out.links = links
+  }
+  if (collides != null && collides.length > 0) {
+    out.collides = collides
+  }
+  if (controlChars != null && controlChars.length > 0) {
+    out.controlChars = controlChars
+  }
+  if (uninspected != null && uninspected != "") {
+    out.uninspected = uninspected
+  }
+  return out
+}
+
+function returned(id: string, followed: Followed): AgentRow {
+  let row = advised({ runner: id, type: "returned", code: followed.code, ref: followed.ref, head: followed.head, commits: followed.commits }, followed.steers, followed.links, followed.collides, followed.controlChars, followed.uninspected)
+  if (row.uninspected != null) {
+    row.warning = row.uninspected
+  } else if (row.steers != null || row.links != null || row.collides != null || row.controlChars != null) {
+    row.warning = "these run or steer on this computer once merged; read them first"
+  }
+  return row
+}
+
+function lostWords(vendor: string, id: string, lost: string): string {
+  return runnerFollow.detachedWords(vendor, id, lost, `Commits fetched so far are at ${pullBack.pullBackRef(id)}.`)
+}
+
+function leaseRuns(id: string, operatorToo: bool): bool uses files, shell {
+  const runner = runnerLease.readRunnerRecord(id) catch {
+    return false
+  }
+  return runner.status == "running" && (operatorToo || runner.reason != "operator")
+}
+
+function ledgerSaved(id: string, ledger: relayServer.RelayLedger) uses files, shell, clock, random {
+  const record = held(id)
+  if (record != null) {
+    save(id, { ...record, calls: ledger.calls, spentUsd: ledger.spentUsd }) catch {
+    }
+  }
+}
+
+function follow(place: runnerSession.RunnerPlace, io: AgentIo, key: string, stopped: () => bool): Followed uses files, shell, screen, network, clock, random, secrets fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | runnerFollow.RunnerLost | runnerFollow.FollowBroken {
+  const id = place.id
+  const record = held(id) ?? fail refused(`Runner ${id} has no agent started from this computer to follow; mercury cloud logs ${id} shows its log.`)
+  const budgetUsd = record.maxUsd
+  const relay = relayServer.startModelRelay({ lease: id, capability: record.capability, models: record.models, maxUsd: record.maxUsd, maxCalls: record.maxCalls, maxInFlight: CLOUD_AGENT_CALLS_IN_FLIGHT, seatAgentId: null }, { calls: record.calls, spentUsd: record.spentUsd }, null, {
+    running: () => leaseRuns(id, false),
+    settled: ledger => ledgerSaved(id, ledger),
+    waiting: state => event(io, { runner: id, type: "model-wait", waiting: state.calls, spentUsd: state.spentUsd, heldUsd: state.heldUsd, budgetUsd })
+  }) catch (e: relayServer.RelayStartFailed) {
+    fail refused(e.message)
+  }
+  const source: pullBack.PullBackSource = { target: place.target, worktree: place.worktree, base: record.base }
+  let committing: Set<string> = new Set()
+  let posting: Map<string, AgentRow> = new Map()
+  let pulled: Followed = { code: 1, commits: 0 }
+  function pullOnce() uses files, shell, screen, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+    const now = held(id)
+    if (now == null) {
+      return
+    }
+    const got = pullBack.pullBack(source, now.repo, id, now.pulled, stopped)
+    if (got == null) {
+      return
+    }
+    save(id, { ...(held(id) ?? now), pulled: got.head })
+    pulled = { ...pulled, ref: got.ref, head: got.head, commits: got.commits, log: got.log, steers: got.steers, links: got.links, collides: got.collides, controlChars: got.controlChars, uninspected: got.uninspected }
+    event(io, advised({ runner: id, type: "commits", ref: got.ref, head: got.head, commits: got.commits, log: got.log }, got.steers, got.links, got.collides, got.controlChars, got.uninspected))
+  }
+  try {
+    pulled.code = runnerSession.followRunner(place, relay, {
+      offset: () => held(id)?.offset ?? 0,
+      active: () => leaseRuns(id, true),
+      waiting: (words, waitMs) => {
+        flushWarnings(io, id, key)
+        event(io, { runner: id, type: "reconnecting", words, waitMs })
+      },
+      rows: (lines, bytes) => {
+        flushWarnings(io, id, key)
+        for (const line of lines) {
+          const row: json.Value = json.parse(line) catch {
+            event(io, { runner: id, type: "agent", text: line })
+            continue
+          }
+          event(io, { runner: id, type: "agent", row })
+          const call = wirecore.text(row, "call_id")
+          const type = wirecore.text(row, "type")
+          const tool = wirecore.text(row, "tool")
+          if (type == "tool_call" && (tool == "Bash" || tool == "Git")) {
+            committing.add(call)
+          }
+          if (type == "tool_call" && tool == "CrewBoard") {
+            const post = wirecore.at(row, "input")
+            const text = wirecore.at(post, "text")
+            if (wirecore.text(post, "op") == "post" && text != null && text.kind == "string") {
+              posting.set(call, { runner: id, type: "board", kind: wirecore.at(post, "kind"), about: wirecore.at(post, "about"), text: text.string })
+            }
+          }
+          if (type == "tool_result") {
+            const posted = posting.get(call)
+            posting.delete(call)
+            if (posted != null && wirecore.text(row, "status") != "error") {
+              event(io, posted)
+            }
+          }
+          if ((type == "tool_result" && committing.delete(call)) || type == "outcome") {
+            try {
+              pullOnce()
+            } catch (e: computeTransport.ComputeFailed) {
+              event(io, { runner: id, type: "commits", failed: e.message })
+            } catch (e: computeTransport.ComputeStopped) {
+            }
+          }
+        }
+        const now = held(id)
+        if (now != null) {
+          save(id, { ...now, offset: now.offset + bytes }) catch {
+          }
+        }
+      }
+    }, stopped)
+    pullOnce()
+    return pulled
+  } finally {
+    const ledger = relayServer.relayLedger(relay.id)
+    const spentUsd = relayServer.relaySpentUsd(relay.id)
+    relayServer.closeModelRelay(relay)
+    event(io, { runner: id, type: "model", calls: ledger.calls, spentUsd, budgetUsd })
+  }
+}
+
+function modelRefusal(model: string): string | null uses files, shell, secrets {
+  callModelRouter.open(model, "") catch (e) {
+    return callModelRouter.words(e)
+  }
+  return null
+}
+
+function openAgent(args: string[], io: AgentIo, key: string): Opened | null uses files, shell, screen, network, clock, random, secrets fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | vastNetworkWatch.NetworkLimitError {
+  const plan = parse(args)
+  for (const model of plan.models) {
+    const refusal = modelRefusal(model)
+    if (refusal != null) {
+      fail refused(refusal)
+    }
+  }
+  const spec = plan.spec
+  const repo = computeTransport.checked("git", ["rev-parse", "--show-toplevel"], { cwd: io.cwd, inputFile: null, outputFile: null }, io.stopped)
+  if (spec.vendor == "box") {
+    runnerLease.savedRunnerBox(spec.name)
+  }
+  let card: AgentPlan = { target: plan.target, vendor: spec.vendor, capUsd: spec.vendor == "modal" ? spec.capUsd : null, models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls, callsInFlight: CLOUD_AGENT_CALLS_IN_FLIGHT }
+  let prepared: rental.Prepared | null = null
+  if (spec.vendor == "vast") {
+    const priced = rental.prepareVastRental({ vendor: "vast", askId: spec.askId, maxMs: spec.maxMs, idleMs: spec.idleMs, maxNetworkUsd: spec.maxNetworkUsd, image: spec.image }, io.stopped)
+    const facts = priced.facts
+    prepared = priced
+    card = { ...card, vast: facts, ratePerHourUsd: facts.ratePerHourUsd, limitSeconds: facts.limitSeconds, estimatedComputeUsd: facts.estimatedComputeUsd, inetUpCostPerGb: facts.inetUpCostPerGb, inetDownCostPerGb: facts.inetDownCostPerGb, maxNetworkUsd: facts.maxNetworkUsd, unconfirmedNotices: facts.unconfirmedNotices }
+  } else if (spec.vendor == "modal" && (spec.image ?? "") == "") {
+    const facts = rental.modalDefaultImageFacts(null)
+    card = { ...card, buildsDefaultImage: facts.buildsDefaultImage, defaultImageBuildEstimateSeconds: facts.defaultImageBuildEstimateSeconds, defaultImageCountsAgainstLimit: facts.defaultImageCountsAgainstLimit, cachedImageId: facts.cachedImageId }
+  }
+  const confirm = io.confirm
+  if (confirm != null && !confirm(card)) {
+    return null
+  }
+  projectConsent.sealProjectSettings(repo)
+  const write = io.write
+  const lease = runnerLease.openRunnerLease(spec, io.stopped, { onProgress: io.onProgress ?? (progress => write(`${json.stringify(progress)}\n`)), onWarning: words => warned(key, words), prepared, targetLabel: plan.target, kind: "agent" })
+  return { plan, repo, lease }
+}
+
+function runCloudAgent(args: string[], io: AgentIo): int uses files, shell, screen, network, clock, random, secrets fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | vastNetworkWatch.NetworkLimitError {
+  const key = hash.hexOf(random.bytes(8))
+  let found: Opened | null = null
+  try {
+    found = openAgent(args, io, key)
+  } catch (e: computeTransport.ComputeFailed) {
+    io.write(`${json.stringify(runnerEvents.failedRow(e.message))}\n`)
+    fail e
+  } catch (e: vastNetworkWatch.NetworkLimitError) {
+    io.write(`${json.stringify(runnerEvents.failedRow(e.message))}\n`)
+    fail e
+  }
+  const opened = found
+  if (opened == null) {
+    return 0
+  }
+  const plan = opened.plan
+  const repo = opened.repo
+  const lease = opened.lease
+  const id = lease.id
+  const stopped = () => runnerLease.stopped(id)
+  runnerEvents.runnerEventWriter(id)
+  let reason: "completed" | "failed" = "failed"
+  let lost: string | null = null
+  let broken: string | null = null
+  let code = 1
+  let follower: string | null = null
+  const stopWatch = runnerLease.onOperatorStop(id, () => {
+    runnerLease.release(id, "operator") catch {
+    }
+  })
+  const style = filesPath.style()
+  const scratch = paths.join(style, filesPath.tmpdir(), `runner-launch-${hash.hexOf(random.bytes(6))}`)
+  try {
+    follower = runnerFollow.acquireRunnerFollower(id, "agent")
+    code = runnerLease.active(id, () => {
+      flushWarnings(io, id, key)
+      const vast = lease.vendor == "vast"
+      event(io, { runner: id, type: "lease", vendor: lease.vendor, pricePerHour: lease.vendor == "box" ? null : lease.pricePerHour, inetUpCostPerGb: vast ? lease.inetUpCostPerGb : null, inetDownCostPerGb: vast ? lease.inetDownCostPerGb : null, networkFree: vast ? lease.networkFree : null, maxNetworkUsd: vast ? lease.maxNetworkUsd : null, expiresAt: lease.expiresAt, hostKeySaved: lease.hostKeySaved })
+      const synced = runnerSync.syncCommit(lease.target, lease.workdir, { repo, commit: "HEAD", trackedPatch: false }, stopped)
+      if (runnerLease.stoppedByOperator(id)) {
+        fail refused("operator")
+      }
+      const staged = payload.stageRunnerPayload(lease.target, plan.spec.vendor == "modal" && (plan.spec.cacheVolume ?? "") != "" ? "/mercury-cache/mercury-runner" : null, stopped)
+      if (runnerLease.stoppedByOperator(id)) {
+        fail refused("operator")
+      }
+      event(io, { runner: id, type: "staged", commit: synced.commit, uploaded: staged.uploaded, uploadedBytes: staged.uploadedBytes })
+      const capability = hash.hexOf(random.bytes(32))
+      save(id, { capability, models: plan.models, maxUsd: plan.maxUsd, maxCalls: plan.maxCalls, calls: 0, spentUsd: 0.0, repo, base: synced.commit, worktree: synced.worktree, offset: 0, pulled: synced.commit, program: staged.program })
+      const place: runnerSession.RunnerPlace = { id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, worktree: synced.worktree, program: staged.program }
+      const capabilityFile = paths.join(style, scratch, "capability")
+      const promptFile = paths.join(style, scratch, "prompt")
+      try {
+        folders.make(scratch)
+        files.chmod(scratch, 0o700)
+        files.writeNew(capabilityFile, `${capability}\n`, 0o600)
+        files.writeNew(promptFile, plan.task, 0o600)
+      } catch (e: NotFound | Denied | files.Exists) {
+        fail refused(`This computer could not write the runner\u{2019}s launch files in ${scratch}.`)
+      }
+      const expires = dates.parse(lease.expiresAt) catch {
+        clock.now()
+      }
+      runnerSession.launchRunner(place, { program: staged.program, model: plan.models[0], seconds: Math.max(1, (expires - clock.now() + 999) / 1000), capabilityFile, promptFile }, stopped)
+      files.remove(capabilityFile) catch {
+      }
+      event(io, { runner: id, type: "started", models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls, ref: pullBack.pullBackRef(id) })
+      const followed = follow(place, io, key, stopped)
+      reason = followed.code == 0 ? "completed" : "failed"
+      event(io, returned(id, followed))
+      return followed.code
+    })
+  } catch (e: runnerFollow.RunnerLost) {
+    lost = e.message
+  } catch (e: computeTransport.ComputeFailed) {
+    broken = e.message
+  } catch (e: runnerFollow.FollowBroken) {
+    broken = e.message
+  } catch (e: computeTransport.ComputeStopped) {
+    broken = e.reason
+  }
+  flushWarnings(io, id, key)
+  const limit = runnerLease.networkLimit(id)
+  const quiet = limit != null || runnerLease.stopped(id) || runnerLease.stoppedByOperator(id)
+  if (broken != null && !quiet) {
+    event(io, { runner: id, type: "failed", words: broken })
+  }
+  runnerLease.offOperatorStop(stopWatch)
+  folders.remove(scratch) catch {
+  }
+  try {
+    if (lost == null || quiet) {
+      const down = runnerLease.stoppedByOperator(id)
+      const why = runnerLease.stopReason(id)
+      runnerLease.release(id, down ? "operator" : limit != null ? "network-limit" : reason)
+      forgetCloudAgent(id)
+      if (limit != null) {
+        event(io, { runner: id, type: "failed", words: limit.message })
+      }
+      const started = dates.parse(lease.startedAt) catch {
+        clock.now()
+      }
+      const elapsedMs = clock.now() - started
+      event(io, { runner: id, type: "finished", reason: down ? "operator" : limit != null ? "network-limit" : why ?? reason, elapsedMs, estimatedComputeUsd: lease.vendor == "box" ? 0.0 : (lease.pricePerHour ?? 0.0) * Math.min(0.0 + (lease.providerSeconds ?? 0), elapsedMs / 1000.0) / 3600.0 })
+    } else {
+      runnerLease.detach(id)
+      event(io, { runner: id, type: "detached", words: lostWords(lease.vendor, id, lost), expiresAt: lease.expiresAt })
+    }
+  } finally {
+    if (follower != null) {
+      runnerFollow.releaseRunnerFollower(id, follower)
+    }
+    runnerEvents.close(id)
+  }
+  if (limit != null) {
+    fail limit
+  }
+  if (broken != null && !quiet) {
+    fail refused(broken)
+  }
+  return broken != null || lost != null ? 1 : code
+}
+
+function attachCloudAgent(id: string, io: AgentIo): int uses files, shell, screen, network, clock, random, secrets fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  function running(): runnerLease.RunnerRecord uses files, shell fails computeTransport.ComputeFailed {
+    const lease = runnerLease.readRunnerRecord(id)
+    if (lease.status != "running" || lease.target == null) {
+      fail refused(`Runner ${id} is ${lease.status}; mercury cloud ls lists the runners that still run.`)
+    }
+    const text = files.read(recordPath(id)) catch {
+      fail refused(`Runner ${id} has no agent started from this computer to follow; mercury cloud logs ${id} shows its log.`)
+    }
+    const record: AgentRecord = json.parse(text) catch {
+      fail refused(`Runner ${id} has no agent started from this computer to follow; mercury cloud logs ${id} shows its log.`)
+    }
+    hold(id, record)
+    return lease
+  }
+  running()
+  const follower = runnerFollow.acquireRunnerFollower(id, "attach")
+  const key = hash.hexOf(random.bytes(8))
+  const stopWatch = runnerLease.onOperatorStop(id, () => down(id, true))
+  const stopped = () => io.stopped() || takenDown(id)
+  const byOperator = () => stopped() && leaseOperatorStopped(id)
+  try {
+    const lease = running()
+    const target = lease.target ?? fail refused(`Runner ${id} is ${lease.status}; mercury cloud ls lists the runners that still run.`)
+    const record = held(id) ?? fail refused(`Runner ${id} has no agent started from this computer to follow; mercury cloud logs ${id} shows its log.`)
+    runnerEvents.runnerEventWriter(id)
+    try {
+      event(io, { runner: id, type: "attached", offset: record.offset, calls: record.calls, spentUsd: record.spentUsd })
+      let followed: Followed | null = null
+      try {
+        followed = follow({ id, target: { ...target, strictHostKey: true }, workdir: lease.workdir, worktree: record.worktree, program: record.program }, io, key, stopped)
+      } catch (e: runnerFollow.RunnerLost) {
+        if (!byOperator()) {
+          fail refused(lostWords(lease.vendor, id, e.message))
+        }
+      } catch (e: runnerFollow.FollowBroken) {
+        if (!byOperator()) {
+          fail refused(e.message)
+        }
+      } catch (e: computeTransport.ComputeStopped) {
+        if (!byOperator()) {
+          fail e
+        }
+      } catch (e: computeTransport.ComputeFailed) {
+        if (!byOperator()) {
+          fail e
+        }
+      }
+      if (followed == null) {
+        event(io, { runner: id, type: "finished", reason: "operator" })
+        return 1
+      }
+      event(io, returned(id, followed))
+      const reason: runnerLease.Reason = followed.code == 0 ? "completed" : "failed"
+      runnerLease.releaseRunnerRecord(id, reason)
+      forgetCloudAgent(id)
+      event(io, { runner: id, type: "finished", reason })
+      return followed.code
+    } finally {
+      runnerEvents.close(id)
+    }
+  } finally {
+    runnerLease.offOperatorStop(stopWatch)
+    down(id, false)
+    runnerFollow.releaseRunnerFollower(id, follower)
+  }
+}
+
+function leaseOperatorStopped(id: string): bool uses files, shell {
+  const lease = runnerLease.readRunnerRecord(id) catch {
+    return false
+  }
+  return lease.reason == "operator"
+}

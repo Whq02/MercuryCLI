@@ -1,0 +1,270 @@
+type WireDumpResponse = {
+  status: int,
+  ms: int,
+  firstByteMs?: int,
+  contentType?: string,
+  usage?: Map<string, json.Value>,
+  input_transformations?: json.Value[],
+  model?: string,
+  stop_reason?: string,
+  text?: string,
+  error?: string,
+}
+
+type WireDumpRow = { kind: string, seq: int, at: int, url: string, model: string, source?: string, body: json.Value, response: WireDumpResponse }
+
+let wireSeq = 0
+
+function wireDumpDir(): string | null uses shell {
+  const raw = (flagRegistry.flagEnv("MERCURY_WIRE_DUMP") ?? "").trim()
+  return raw == "" ? null : raw
+}
+
+function responseOf(r: wireDumpReader.WireReader, fault: dialog.Fault | null, now: int): WireDumpResponse {
+  if (!r.head) {
+    return { status: 0, ms: now - r.at, error: fault == null ? "the request ended before an answer" : fault.message }
+  }
+  let response: WireDumpResponse = { status: r.status, ms: now - r.at, firstByteMs: r.firstByteMs }
+  if (r.contentType != "") {
+    response.contentType = r.contentType
+  }
+  response.usage = r.usage
+  response.input_transformations = r.transformations
+  response.model = r.model
+  response.stop_reason = r.stop
+  if (r.text.length > 0) {
+    response.text = r.text.slice(0, wireDumpReader.REPLY_TEXT_KEEP)
+  }
+  response.error = r.error
+  const cut = fault == null ? null : fault.cut
+  const terminal = r.stopSeen || r.usage != null || r.error != null
+  if (cut != null && !terminal) {
+    response.error = `the body ended early: ${cut.words}`
+  }
+  return response
+}
+
+door function nextWireSeq(): int {
+  wireSeq += 1
+  return wireSeq
+}
+
+function appendWireRow(dir: string, row: string) uses files, shell, random {
+  try {
+    files.mkdir(dir)
+  } catch {
+  }
+  try {
+    files.append(paths.join(filesPath.style(), dir, `${processState.getSessionId()}.jsonl`), `${row}\n`)
+  } catch {
+  }
+}
+
+function recordWireRequest(dir: string, r: wireDumpReader.WireReader, fault: dialog.Fault | null, now: int) uses files, shell, random {
+  const seq = nextWireSeq()
+  let parsed = wirecore.parse(wireDumpReader.scrubCredentials(r.sent))
+  if (parsed == null) {
+    let marker: Map<string, json.Value> = new Map()
+    marker.set("unparseable", { kind: "bool", bool: true })
+    parsed = { kind: "map", map: marker }
+  }
+  const model = wirecore.text(parsed, "model")
+  const row: WireDumpRow = { kind: "request", seq, at: r.at, url: r.path, model, source: r.source == "" ? null : r.source, body: parsed, response: responseOf(r, fault, now) }
+  appendWireRow(dir, json.stringify(row))
+}
+
+const CAPTURE_NAME = regex.compile("^openai-[0-9]{3}-[0-9]+-[0-9]+[.]json$", "")
+const CAPTURE_BYTES = 48 * 1024
+let captureSequence = 0
+
+door function nextCapture(): int {
+  captureSequence += 1
+  return captureSequence
+}
+
+function captureUnits(s: string): int {
+  let units = 0
+  for (let i = 0; i < s.length; i += 1) {
+    const b = s.charCodeAt(i)
+    units += b < 128 ? 1 : b < 192 ? 0 : b < 240 ? 1 : 2
+  }
+  return units
+}
+
+function captureSlice(s: string, start: int, end: int): string {
+  let out: string[] = []
+  let unit = 0
+  let i = 0
+  while (i < s.length && unit < end) {
+    const b = s.charCodeAt(i)
+    const size = b < 128 ? 1 : b < 224 ? 2 : b < 240 ? 3 : 4
+    const next = unit + (size == 4 ? 2 : 1)
+    if (next > start) {
+      out.push(unit < start || next > end || i + size > s.length ? "\u{fffd}" : s.slice(i, i + size))
+    }
+    unit = next
+    i += size
+  }
+  return out.join("")
+}
+
+function captureText(text: string, path: string, key: string, mut notes: json.Value[]): string {
+  const secret = wireDumpReader.redacted(key, text)
+  if (secret != null) {
+    return secret
+  }
+  const blob = key == "encrypted_content" || key == "file_data" || (key == "image_url" && text.startsWith("data:"))
+  const chars = captureUnits(text)
+  const detail = `${chars} chars, ${text.length} bytes`
+  if (text.length > 16384 && key != "instructions" && notes.length < 16) {
+    notes.push(jsonvalue.map(new Map([["path", jsonvalue.text(path)], ["kind", jsonvalue.text("oversized-part")], ["detail", jsonvalue.text(detail)]])))
+  }
+  const safe = wireDumpReader.scrubCredentials(text)
+  const length = captureUnits(safe)
+  if (blob) {
+    return length <= 48 ? safe : `${captureSlice(safe, 0, 48)}… [truncated: ${detail}]`
+  }
+  return length <= 512 ? safe : `${captureSlice(safe, 0, 240)}… [truncated: ${detail}] …${captureSlice(safe, length - 120, length)}`
+}
+
+function captureShape(value: json.Value, path: string, key: string, depth: int, mut notes: json.Value[]): json.Value {
+  if (depth > 16) {
+    return jsonvalue.text("[depth-truncated]")
+  }
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "string") {
+    return jsonvalue.text(captureText(value.string, path, key, notes))
+  }
+  if (value.kind == "list") {
+    let shaped: json.Value[] = []
+    for (const item of value.list) {
+      shaped.push(captureShape(item, `${path}[${shaped.length}]`, key, depth + 1, notes))
+    }
+    return { kind: "list", list: shaped }
+  }
+  if (value.kind == "map") {
+    let fields: Map<string, json.Value> = new Map()
+    for (const [name, field] of value.map) {
+      fields.set(name, captureShape(field, `${path}.${name}`, name, depth + 1, notes))
+    }
+    return jsonvalue.map(fields)
+  }
+  return value
+}
+
+function fitCapture(mut record: Map<string, json.Value>, request: json.Value): string {
+  record.set("request", request)
+  const whole = json.stringify(record, 2)
+  if (whole.length <= CAPTURE_BYTES || request == null || request.kind != "map") {
+    return whole
+  }
+  let fields = request.map
+  const input = wirecore.list(request, "input")
+  const tools = wirecore.list(request, "tools")
+  if (input.length > 12) {
+    const middle = jsonvalue.map(new Map([["type", jsonvalue.text("elided_middle_items")], ["count", jsonvalue.number(input.length - 9)], ["totalInputItems", jsonvalue.number(input.length)]]))
+    fields.set("input", { kind: "list", list: input.slice(0, 3).concat(middle, input.slice(-6)) })
+  }
+  if (tools.length > 4) {
+    const elided = jsonvalue.map(new Map([["type", jsonvalue.text("elided_tools")], ["count", jsonvalue.number(tools.length)]]))
+    fields.set("tools", { kind: "list", list: [elided] })
+  }
+  record.set("request", jsonvalue.map(fields))
+  const smaller = json.stringify(record, 2)
+  if (smaller.length <= CAPTURE_BYTES) {
+    return smaller
+  }
+  let last: Map<string, json.Value> = new Map()
+  if (fields.has("model")) {
+    last.set("model", fields.get("model"))
+  }
+  last.set("inputItemCount", jsonvalue.number(input.length))
+  last.set("toolCount", jsonvalue.number(tools.length))
+  last.set("lastInputItems", { kind: "list", list: input.slice(-2) })
+  last.set("truncatedToFitCapBytes", jsonvalue.number(CAPTURE_BYTES))
+  record.set("request", jsonvalue.map(last))
+  return json.stringify(record, 2)
+}
+
+function captureOrder(name: string): int {
+  const parts = name.split("-")
+  return (parseInt(parts[2]) ?? 0) * 100000 + (parseInt(parts[3].split(".")[0]) ?? 0)
+}
+
+function pruneCaptures(dir: string) uses files {
+  const entries = files.list(dir) catch {
+    return
+  }
+  const names = entries.filter(e => e.kind == "file" && regex.test(CAPTURE_NAME, e.name)).map(e => e.name)
+  names.sort((a, b) => captureOrder(a) - captureOrder(b))
+  for (let i = 0; i + 20 < names.length; i += 1) {
+    files.remove(paths.join(filesPath.style(), dir, names[i])) catch {}
+  }
+}
+
+function recovering(status: int, fault: dialog.Fault, request: json.Value, sent: string): bool {
+  if (status != 400) {
+    return false
+  }
+  const message = fault.said ?? fault.message
+  if (fault.code == "openai-invalid_value" && message.includes("Invalid value: '") && message.includes("'. Supported values are: ")) {
+    return true
+  }
+  if (message.toLowerCase().includes("encrypted reasoning or compaction content from multiple providers")) {
+    for (const item of wirecore.list(request, "input")) {
+      if (wirecore.text(item, "type") == "reasoning" && wirecore.text(item, "encrypted_content") != "") {
+        return true
+      }
+    }
+  }
+  return message.includes("prompt_cache_breakpoint") && sent.includes('"prompt_cache_breakpoint":')
+}
+
+function captureRejectedOpenaiRequest(capture: wireDumpReader.Rejected, fault: dialog.Fault, now: int): string | null uses files, shell, random {
+  const status = fault.status ?? 0
+  if (status < 400 || status >= 500 || status == 401 || status == 402 || status == 403 || capture.response == null) {
+    return null
+  }
+  const request = wirecore.parse(capture.sent)
+  if (request == null || recovering(status, fault, request, capture.sent)) {
+    return null
+  }
+  const root = processState.getSessionProjectDir() ?? transcriptsPaths.activeProjectDir()
+  if (root == null) {
+    return null
+  }
+  const sid = processState.getSessionId()
+  const dir = paths.join(filesPath.style(), root, sid)
+  const file = paths.join(filesPath.style(), dir, `openai-${status}-${now}-${nextCapture()}.json`)
+  let notes: json.Value[] = []
+  const shaped = captureShape(request, "request", "request", 0, notes)
+  const headers = capture.headers.size > 0 ? captureShape(jsonvalue.map(capture.headers), "headers", "headers", 0, notes) : null
+  const reply = captureShape(wirecore.parse(capture.response), "responseBody", "responseBody", 0, notes)
+  let record: Map<string, json.Value> = new Map()
+  record.set("status", jsonvalue.number(status))
+  record.set("at", jsonvalue.number(now))
+  record.set("sessionId", jsonvalue.text(sid))
+  record.set("url", jsonvalue.text(wireDumpReader.scrubCredentials(capture.url)))
+  record.set("requestBytes", jsonvalue.number(capture.sent.length))
+  if (notes.length > 0) {
+    record.set("anomalies", { kind: "list", list: notes })
+  }
+  if (headers != null) {
+    record.set("headers", headers)
+  }
+  if (reply != null) {
+    record.set("responseBody", reply)
+  }
+  const body = fitCapture(record, shaped)
+  try {
+    files.mkdir(dir)
+    files.chmod(dir, 0o700)
+    files.writeNew(file, `${body}\n`, 0o600)
+  } catch {
+    return null
+  }
+  pruneCaptures(dir)
+  return file
+}

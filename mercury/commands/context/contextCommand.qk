@@ -1,0 +1,265 @@
+const FREE_SPACE_NAME = "Free space"
+const RESERVE_NAMES = ["Autocompact buffer", "Compact buffer"]
+const SECTION_ROWS = 8
+const SOURCE_ORDER = ["project", "user", "managed", "extension", "built-in"]
+const VIEW = "context"
+const ORDER = "context:"
+const CHARTED = "charted"
+const CLOSED = "closed"
+const COUNTING_WORDS = `counting the context window\u{2026}${itemGap.GAP}esc closes`
+const CLOSED_WHILE_COUNTING = "/context closed \u{2014} the chart was not counted"
+const CLOSE_HINT = "esc closes"
+
+type DetailRow = { label: string, tokens: int | null, note: string }
+
+type Sourced = { name: string, source: string, tokens: int }
+
+type Card = { counting: bool, failure: string, chart: string, settled: bool }
+
+let card: Card = { counting: false, failure: "", chart: "", settled: true }
+
+door function cardNow(): Card {
+  return card
+}
+
+door function cardBegun() {
+  card = { counting: true, failure: "", chart: "", settled: false }
+}
+
+door function cardCharted(chart: string): bool {
+  if (card.settled) {
+    return false
+  }
+  card = { ...card, counting: false, chart }
+  return true
+}
+
+door function cardFailed(failure: string) {
+  if (!card.settled) {
+    card = { ...card, counting: false, failure }
+  }
+}
+
+door function cardSettled(): Card {
+  const was = card
+  card = { ...card, settled: true }
+  return was
+}
+
+function failedWords(reason: string): string {
+  return `the chart could not be built \u{2014} ${reason}`
+}
+
+function meterGlyph(square: analyzeContext.GridSquare): string {
+  if (square.categoryName == FREE_SPACE_NAME) {
+    return "\u{b7}"
+  }
+  if (RESERVE_NAMES.includes(square.categoryName)) {
+    return "\u{2592}"
+  }
+  return square.squareFullness >= 0.7 ? "\u{2588}" : "\u{2593}"
+}
+
+function gaugeColor(theme: themeTheme.Theme, percentage: int): int {
+  if (percentage >= 90) {
+    return theme.error
+  }
+  if (percentage >= 70) {
+    return theme.warning
+  }
+  return theme.success
+}
+
+function sourceRank(source: string): int {
+  const at = SOURCE_ORDER.indexOf(source)
+  return at == -1 ? 99 : at
+}
+
+function bySourceThenTokens(rows: Sourced[]): Sourced[] {
+  return rows.sorted((a, b) => sourceRank(a.source) != sourceRank(b.source) ? sourceRank(a.source) - sourceRank(b.source) : b.tokens - a.tokens)
+}
+
+function percent(tokens: int, window: int): string {
+  const tenths = window > 0 ? (tokens * 1000 + window / 2) / window : 0
+  return `${tenths / 10}.${tenths % 10}%`
+}
+
+function DetailSection(title: string, board: string, rows: DetailRow[], extraHeader: string): string[] {
+  if (rows.length == 0) {
+    return []
+  }
+  const dim = ThemedText.dim()
+  let lines = ["", style.paint(title, { ...style.plain(), bold: true }) + style.paint(`${itemGap.GAP}${board}`, dim) + extraHeader]
+  for (const row of rows.slice(0, SECTION_ROWS)) {
+    const tokens = row.tokens
+    lines.push(style.paint(`  ${row.label}${tokens != null ? `${itemGap.GAP}${textFormat.formatNumber(tokens)}` : ""}${row.note != "" ? ` ${row.note}` : ""}`, dim))
+  }
+  const hidden = rows.length - SECTION_ROWS
+  if (hidden > 0) {
+    lines.push(style.paint(`  +${hidden} more${itemGap.GAP}${board}`, dim))
+  }
+  return lines
+}
+
+function ContextVisualization(data: analyzeContext.ContextData, plan: contextHeadless.InspectionPlan, signedOut: bool, columns: int): string {
+  const theme = useMercuryTokens.theme()
+  const dim = ThemedText.dim()
+  const bold = { ...style.plain(), bold: true }
+  const visible = data.categories.filter(category => category.name != FREE_SPACE_NAME && !RESERVE_NAMES.includes(category.name) && !category.isDeferred && category.tokens > 0)
+  const freeSpace = data.categories.find(category => category.name == FREE_SPACE_NAME)
+  const reserved = data.categories.filter(category => RESERVE_NAMES.includes(category.name))
+  let lines = [assets.Wordmark("") + style.paint(" \u{2014} context", dim), ""]
+  lines.push(style.paint(data.model, bold) + style.paint(` ${textFormat.formatNumber(data.totalTokens)}/${textFormat.formatModelWindow(data.maxTokens, localCatalogue.isLocalModelId(data.model))} tokens `, dim) + color.paint(`(${data.percentage}%)`, gaugeColor(theme, data.percentage)))
+  lines.push(style.paint(`plan ${plan.digest.slice(0, 12)}${itemGap.GAP}epoch ${plan.epoch}${itemGap.GAP}${plan.mode == "apply" ? "what was sent" : "what the next request would send"}`, dim))
+  for (const reason of plan.reasons) {
+    lines.push(style.paint(`  \u{2212} ${reason}`, dim))
+  }
+  for (const field of plan.unknownFields) {
+    lines.push(style.paint(`  ? ${field}`, dim))
+  }
+  if (signedOut) {
+    lines.push(style.paint("not logged in \u{2014} /logins connects", dim))
+  }
+  if (!data.countsAvailable) {
+    lines.push(style.paint("category sizes not measured on this source \u{2014} the total, the grid and free space follow the recorded usage", dim))
+  }
+  if (data.toolDefinitionsUnmeasured) {
+    lines.push(style.paint("Some tool definitions could not be measured; tool token counts may be understated.", dim))
+  }
+  if (data.messageBlocksUnmeasured) {
+    lines.push(style.paint("Some message blocks could not be measured; message breakdown figures may be understated.", dim))
+  }
+  lines.push("")
+  let grid: string[] = []
+  for (const row of data.gridRows) {
+    grid.push(row.map(square => color.paint(meterGlyph(square), square.tint)).join(""))
+  }
+  let side = [style.paint("Breakdown", bold)]
+  for (const category of visible) {
+    side.push(color.paint("\u{25a0} ", category.tint) + category.name + style.paint(` ${textFormat.formatNumber(category.tokens)} (${percent(category.tokens, data.maxTokens)})`, dim))
+  }
+  if (visible.length == 0) {
+    side.push(style.paint(data.countsAvailable ? "nothing measured yet" : "unmeasured", dim))
+  }
+  if (freeSpace != null && freeSpace.tokens > 0) {
+    side.push(style.paint("\u{b7} ", dim) + FREE_SPACE_NAME + style.paint(` ${textFormat.formatNumber(freeSpace.tokens)}`, dim))
+  }
+  for (const category of reserved) {
+    if (category.tokens > 0) {
+      side.push(style.paint("\u{2592} ", dim) + category.name + style.paint(` ${textFormat.formatNumber(category.tokens)}`, dim))
+    }
+  }
+  const gridWidth = grid.length > 0 ? wrap.width(grid[0]) : 0
+  for (let i = 0; i < max(grid.length, side.length); i += 1) {
+    const left = i < grid.length ? grid[i] : glyphs.padTo("", gridWidth)
+    lines.push(i < side.length ? `${left}  ${side[i]}` : left)
+  }
+  const deferredMcp = data.mcpTools.filter(tool => !tool.isLoaded)
+  let mcpRows: DetailRow[] = []
+  for (const tool of data.mcpTools.filter(tool => tool.isLoaded).sorted((a, b) => b.tokens - a.tokens)) {
+    mcpRows.push({ label: `${tool.serverName}${itemGap.GAP}${tool.name}`, tokens: tool.tokens, note: "" })
+  }
+  lines = lines.concat(DetailSection("MCP tools", "/mcp", mcpRows, deferredMcp.length > 0 ? style.paint(` (${deferredMcp.length} load on demand)`, dim) : ""))
+  let memoryRows: DetailRow[] = []
+  for (const file of data.memoryFiles) {
+    memoryRows.push({ label: file.path, tokens: file.tokens, note: "" })
+  }
+  lines = lines.concat(DetailSection("Memory files", "/memory", memoryRows, ""))
+  const skills = data.skills
+  let skillRows: DetailRow[] = []
+  if (skills != null) {
+    for (const skill of bySourceThenTokens(skills.skillFrontmatter.map(skill => ({ name: skill.name, source: skill.source, tokens: skill.tokens })))) {
+      skillRows.push({ label: `${skill.name} (${skill.source})`, tokens: skill.tokens, note: "" })
+    }
+  }
+  lines = lines.concat(DetailSection("Skills", "/skills", skillRows, ""))
+  const truncation = skills == null ? null : skills.listingTruncation
+  if (truncation != null && (truncation.nameOnly > 0 || truncation.withheld > 0)) {
+    lines.push("  " + style.paint(glyphs.truncateToWidth(`skill listing degraded by its budget: ${truncation.nameOnly} entr${truncation.nameOnly == 1 ? "y" : "ies"} name-only${truncation.withheld > 0 ? `${itemGap.GAP}${truncation.withheld} name(s) withheld` : ""}`, max(1, columns - 2)), dim))
+  }
+  lines = lines.concat(ContextSuggestions.ContextSuggestions(contextSuggestions.generateContextSuggestions(data), theme, columns))
+  return `${lines.join("\n")}\n`
+}
+
+function renderContextChart(record: string, selector: string, columns: int): string uses files, shell, screen, secrets, random, clock, network {
+  const offered = useChatSession.offeredParts(selector)
+  const plan = contextHeadless.buildContextInspectionPlan("", transcriptReader.history(record), offered.request.tools.map(tool => tool.name), offered.request.model)
+  const data = analyzeContext.analyzeContextUsage(plan.messages, offered.request, offered.effective, offered.context, useMercuryTokens.theme(), columns, plan.messages)
+  return ContextVisualization(data, plan, providerUsage.activeSourceUsage(selector).sourceKind == "none", columns)
+}
+
+function charting(record: string, selector: string, columns: int): int uses files, shell, screen, secrets, random, clock, network {
+  if (cardCharted(renderContextChart(record, selector, columns))) {
+    chat.orderDue(`${ORDER}${CHARTED}`)
+    chat.repaint(clock.now())
+  }
+  return 0
+}
+
+function watched(record: string, selector: string, columns: int) uses files, shell, screen, secrets, random, clock, network {
+  const job = spawn charting(record, selector, columns)
+  try {
+    await job
+  } catch (e: Fault) {
+    cardFailed(`${e.what} at ${e.at}`)
+    chat.repaint(clock.now())
+  }
+}
+
+door function started(record: string, selector: string, columns: int): int uses files, shell, screen, secrets, random, clock, network {
+  return jobs.kept(spawn watched(record, selector, columns))
+}
+
+function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const t = useMercuryTokens.tokens()
+  const dim = ThemedText.dim()
+  const now = cardNow()
+  let rows = [assets.Wordmark("") + style.paint(" \u{2014} context", dim)]
+  if (now.failure == "") {
+    rows.push(style.paint(COUNTING_WORDS, dim))
+  } else {
+    rows.push(color.paint(wrap.clip(failedWords(now.failure), geometry.inner, "\u{2026}"), t.warning))
+    rows.push(style.paint(CLOSE_HINT, dim))
+  }
+  return { rows }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
+  if (key.name != "escape") {
+    return { position: request.position }
+  }
+  state.order = `${ORDER}${CLOSED}`
+  return { position: request.position, close: true }
+}
+
+function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  if (order == CHARTED) {
+    const was = cardSettled()
+    if (was.settled || was.chart == "") {
+      return "done"
+    }
+    chat.unpop(VIEW)
+    return processSlashCommand.closed("context", "", was.chart, "user", false, chatting)
+  }
+  if (order == CLOSED) {
+    const was = cardSettled()
+    if (was.settled) {
+      return "done"
+    }
+    return processSlashCommand.closed("context", "", was.failure == "" ? CLOSED_WHILE_COUNTING : `/context \u{2014} ${failedWords(was.failure)}`, "user", false, chatting)
+  }
+  return "done"
+}
+
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, random, clock, network {
+  if (processState.getIsNonInteractiveSession()) {
+    return contextHeadless.call(chatting)
+  }
+  cardBegun()
+  if (!chat.popup(settingsPopup.inputCard(VIEW))) {
+    cardSettled()
+    return processSlashCommand.closed("context", "", renderContextChart(chatting.kept.record, chatting.selector, max(20, screen.columns())), "user", false, chatting)
+  }
+  started(chatting.kept.record, chatting.selector, max(20, screen.columns()))
+  return "done"
+}

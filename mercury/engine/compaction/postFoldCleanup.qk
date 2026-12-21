@@ -1,0 +1,21 @@
+function runPostFoldCleanup(seat: string, preserved: dialog.Turn[]) uses files, shell, clock, random, screen {
+  let live: Set<string> = new Set()
+  for (const turn of preserved) {
+    for (const part of turn.parts) {
+      if (part.kind == "result") live.add(part.id)
+    }
+  }
+  toolResultStorage.retainBudgetResults(seat, live)
+  const owner = resolveOwner.processOwnerForLane(seat)
+  requestContextPlan.retainRemovedReads(owner, live)
+  toolEconomy.clearToolRosterLatches(owner)
+  boundPrefixRecord.forgetOwner(owner)
+  if (seat != "") {
+    boundPrefixRecord.restoreBoundPrefixFromMessages(preserved, { rosterOnly: true, fold: true })
+    return
+  }
+  requestContext.clearContexts()
+  instructionFiles.resetInstructionFilesCache("compact")
+  systemPromptSections.clearSystemPromptSections()
+  boundPrefixRecord.restoreBoundPrefixFromMessages(preserved, { fold: true })
+}

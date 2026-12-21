@@ -1,0 +1,43 @@
+const DESCRIPTION = { today: "One paid round trip to TypeSafe's Jev for a second opinion on a judgement you have framed. Jev reads only the `evidence` you supply and answers each typed question with numbers: `noul` the probability, 0..1, that a yes/no statement holds; `choice` one of your options, with a probability per option and a confidence; `score` a position on your ordered levels, with a confidence. It writes no prose and gives no reasons, and a number is an opinion, not evidence: 0 and 1 prove nothing, and a confidence measures how concentrated the distribution is, not how often Jev is right. Use it whenever a closed question over evidence in front of you decides the next step.\n\nOne table comes back: a row per evidence item, keyed by its id or by position, a column per question, and a row that no answer reached says so in place. The header names the floor, 0.6: a choice or score whose confidence is under it, or a noul whose p(yes) lies from 0.4 through 0.6 (the floor mirrored around a half, since a noul carries no confidence), reads unsure with its numbers kept.", text: "Get a second opinion from TypeSafe's Jev in one paid call. Use whenever a closed question about available evidence determines the next step. Jev reads only your evidence. Each typed question gives numbers, not prose or reasons. \n\n`noul`: probability (0–1) that a yes/no statement holds. `choice`: one option, probability per option and confidence.\n\n`score`: position on ordered levels and confidence. Numbers are opinions, not evidence. Even 0 and 1 prove nothing. Confidence measures distribution concentration, not accuracy.\n\nOne table gives a row per item by ID or position and a column per question. Rows without answers say so. The header gives the 0.6 threshold. Lower confidence for choice or score marks the answer unsure but keeps its numbers. Without confidence, noul uses the mirrored range: p(yes) from 0.4 through 0.6 means unsure." }
+
+const FIELD_GOAL = { today: "One line: the decision this call serves (shown to the operator, not sent to Jev)", text: "One-line decision for the operator, not Jev." }
+
+const FIELD_EVIDENCE_0 = { today: "A paragraph, sent as the one fact `text`; its row is keyed by position (#1, #2, …)", text: "Paragraph sent as fact `text`. Position gives the row key (#1, #2, …)." }
+
+const FIELD_EVIDENCE_1_FILE_PATH = { today: "The file to read: an absolute path (a relative one resolves against the working directory, ~ expands), under this session's read permissions", text: "Absolute path under session read permissions. Relative paths start at the working directory. `~` expands." }
+
+const FIELD_EVIDENCE_1_FILE_FORMAT = { today: "Absent, the extension decides: .tsv tsv, .csv csv, .md/.markdown markdown (the first pipe table), .jsonl/.ndjson jsonl (one object per line), anything else text (the whole file is one item as the fact `text`); paragraphs splits a text file on blank lines, one item each", text: "Default by extension: `.tsv` tsv, `.csv` csv, `.md`/`.markdown` markdown (first pipe table), `.jsonl`/`.ndjson` jsonl (one object per line). Otherwise text: one item with fact `text` for the file. paragraphs splits items at blank lines." }
+
+const FIELD_EVIDENCE_1_FILE_ID_COLUMN = { today: "The column whose cell keys the row (the row label, never sent); absent, a column named id when there is one, else the rows are keyed by position", text: "Row label column (not sent). Default: id column if present, otherwise position." }
+
+const FIELD_EVIDENCE_1_FILE = { today: "A file of evidence: a table file is one item per row, its header naming the facts; a text file one item", text: "Evidence file: one item per table row with fact names from the header or one item per text file." }
+
+const FIELD_EVIDENCE_2_TABLE_COLUMNS = { today: "The fact names, one per column, each once", text: "One unique fact name per column." }
+
+const FIELD_EVIDENCE_2_TABLE_ROWS = { today: "One item per row, one cell per column, in the columns' order", text: "One item per row with one cell per column in order." }
+
+const FIELD_EVIDENCE_2_TABLE_ID_COLUMN = { today: "The column whose cell keys the row (the row label, never sent); absent, a column named id when there is one, else the rows are keyed by position", text: "Row label column (not sent). Default: id column if present, otherwise position." }
+
+const FIELD_EVIDENCE_2_TABLE = { today: "An inline table: one item per row, the columns the fact names", text: "Inline table with one item per row and fact names as columns." }
+
+const FIELD_EVIDENCE_3_ID = { today: "The row label (letters, digits, _ and -); never sent to Jev; absent, the row is keyed by position", text: "Row label (letters, digits, `_`, `-`). Not sent to Jev. Default: position." }
+
+const FIELD_EVIDENCE_3 = { today: "Named facts, sent verbatim as Jev's state, which leaves the machine under the selected road's data policy; unrelated material costs accuracy", text: "Named facts leave the machine unchanged as Jev's state under the selected provider policy for data. Unrelated data reduces accuracy." }
+
+const FIELD_EVIDENCE = { today: "The evidence items: records of named facts, paragraphs, files ({\"file\":{\"path\":…}}) and inline tables ({\"table\":{\"columns\":[…],\"rows\":[[…]]}}), every item judged against every question, one request each, all at once; the rows come back keyed by the item's id (a record's id, a row's id column, never sent) or by position. Files and tables add at most 100 rows to one call, and a file is at most 1048576 bytes", text: "Evidence: named facts, paragraphs, files (`{\"file\":{\"path\":…}}`) and tables (`{\"table\":{\"columns\":[…],\"rows\":[[…]]}}`). Each item gets every question in one request per item, all at once. Row keys use record ID or ID column (not sent), otherwise position. \n\nFiles and tables add at most 100 rows per call. Maximum file size: 1048576 bytes." }
+
+const FIELD_QUESTIONS_ID = { today: "Your handle for this answer column (letters, digits, _ and -); never sent to Jev", text: "Answer column ID (letters, digits, `_`, `-`). Not sent to Jev." }
+
+const FIELD_QUESTIONS_KIND = { today: "noul: the probability a yes/no statement holds · choice: one of your options · score: a position on your ordered levels", text: "noul: probability of a true statement. choice: one supplied option. score: position on ordered levels." }
+
+const FIELD_QUESTIONS_ASK = { today: "The question; Jev reads only this and `evidence`", text: "Question. Jev reads only this and evidence." }
+
+const FIELD_QUESTIONS_OPTIONS = { today: "choice only: label → the exact condition it stands for (null when the label says it all); an option you omit cannot be chosen", text: "choice: label to exact condition. Use null for a complete label. Jev cannot select omitted options." }
+
+const FIELD_QUESTIONS_LEVELS = { today: "score only: 2..10 ordered level descriptions, lowest first, each distinct", text: "score: 2–10 distinct descriptions in order from lowest level." }
+
+const FIELD_QUESTIONS_ALLOW_NONE = { today: "choice only, and required there: true appends the escape option `none` so Jev can say none of these fit; false forces a pick", text: "Required for choice. true adds `none` for no match. false requires a selection." }
+
+const FIELD_QUESTIONS_NONE_MEANS = { today: "choice with allow_none true: what `none` stands for, phrased positively", text: "choice with `allow_none:true`: what `none` means in positive words." }
+
+const FIELD_QUESTIONS = { today: "The one question set, asked of every evidence item", text: "Same questions for every evidence item." }

@@ -1,0 +1,42 @@
+{
+  "credit": {
+    "mercury": true,
+    "lines": {
+      "commit": "Co-Authored-By: Mercury CLI <https://mercury-cli.ai>"
+    }
+  },
+  "guardrails": {
+    "deny": [
+      "Write(**/*.test.*)",
+      "Edit(**/*.test.*)",
+      "Write(**/*.spec.*)",
+      "Edit(**/*.spec.*)",
+      "Write(**/__tests__/**)",
+      "Edit(**/__tests__/**)",
+      "Write(**/prove-*)",
+      "Edit(**/prove-*)",
+      "Write(**/fixtures/**)",
+      "Edit(**/fixtures/**)",
+      "Write(bench/**)",
+      "Edit(bench/**)",
+      "Write(scripts/test.sh)",
+      "Edit(scripts/test.sh)"
+    ],
+    "reasons": {
+      "Write(**/*.test.*)": "Tests, fakes, fixtures and proof files are banned in this repository: none exists and none is added. A change is verified by running the built app as a user would.",
+      "Edit(**/*.test.*)": "Tests, fakes, fixtures and proof files are banned in this repository: none exists and none is added. A change is verified by running the built app as a user would.",
+      "Write(**/*.spec.*)": "Tests, fakes, fixtures and proof files are banned in this repository: none exists and none is added. A change is verified by running the built app as a user would.",
+      "Edit(**/*.spec.*)": "Tests, fakes, fixtures and proof files are banned in this repository: none exists and none is added. A change is verified by running the built app as a user would.",
+      "Write(**/__tests__/**)": "Tests, fakes, fixtures and proof files are banned in this repository: none exists and none is added. A change is verified by running the built app as a user would.",
+      "Edit(**/__tests__/**)": "Tests, fakes, fixtures and proof files are banned in this repository: none exists and none is added. A change is verified by running the built app as a user would.",
+      "Write(**/prove-*)": "Tests, fakes, fixtures and proof files are banned in this repository: none exists and none is added. A change is verified by running the built app as a user would.",
+      "Edit(**/prove-*)": "Tests, fakes, fixtures and proof files are banned in this repository: none exists and none is added. A change is verified by running the built app as a user would.",
+      "Write(**/fixtures/**)": "Tests, fakes, fixtures and proof files are banned in this repository: none exists and none is added. A change is verified by running the built app as a user would.",
+      "Edit(**/fixtures/**)": "Tests, fakes, fixtures and proof files are banned in this repository: none exists and none is added. A change is verified by running the built app as a user would.",
+      "Write(bench/**)": "Tests, fakes, fixtures and proof files are banned in this repository: none exists and none is added. A change is verified by running the built app as a user would.",
+      "Edit(bench/**)": "Tests, fakes, fixtures and proof files are banned in this repository: none exists and none is added. A change is verified by running the built app as a user would.",
+      "Write(scripts/test.sh)": "Tests, fakes, fixtures and proof files are banned in this repository: none exists and none is added. A change is verified by running the built app as a user would.",
+      "Edit(scripts/test.sh)": "Tests, fakes, fixtures and proof files are banned in this repository: none exists and none is added. A change is verified by running the built app as a user would."
+    }
+  }
+}

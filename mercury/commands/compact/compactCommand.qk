@@ -1,0 +1,137 @@
+function manualFoldDisplayText(folded: int, pre: int, post: int, kept: int, notes: string[], model: string): string uses shell {
+  let facts: string[] = []
+  if (folded > 0) {
+    facts.push(`folded ${folded} message${folded == 1 ? "" : "s"} into the summary`)
+  }
+  if (pre > 0 && post >= 0) {
+    facts.push(`context ${textFormat.formatTokens(pre)} \u{2192} ${textFormat.formatTokens(post)} tokens`)
+  }
+  if (kept > 0) {
+    facts.push(`last ${kept} message${kept == 1 ? "" : "s"} kept verbatim`)
+  }
+  const head = facts.length > 0 ? `Compacted \u{2014} ${facts.join(itemGap.GAP)}` : "Compacted"
+  const live = !processState.getIsNonInteractiveSession() || flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1"
+  let parts: string[] = live ? ["(ctrl+o reads the full summary \u{2014} what the agent retains)"] : []
+  for (const note of notes) {
+    parts.push(note)
+  }
+  const tip = contextWindowUpgradeCheck.getUpgradeMessage(model)?.tip
+  if (tip != null) {
+    parts.push(tip)
+  }
+  return parts.length > 0 ? `${head}\n${parts.join("\n")}` : head
+}
+
+function refused(args: string, mut chatting: chat.Chatting, line: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  chatting.status = 1
+  return processSlashCommand.failed("compact", args, line, chatting)
+}
+
+function failureLine(e: foldLimits.Failed): string {
+  if (e.cause == "abort") {
+    return foldLimits.ERROR_MESSAGE_USER_ABORT
+  }
+  if (e.message == foldLimits.ERROR_MESSAGE_NOT_ENOUGH_MESSAGES || e.message == foldLimits.ERROR_MESSAGE_INCOMPLETE_RESPONSE || e.message == foldBound.ERROR_MESSAGE_FOLD_TIMEOUT || foldLimits.isNothingToFoldMessage(e.message)) {
+    return e.message
+  }
+  return `Error during compaction: ${e.message}`
+}
+
+function call(args: string, mut chatting: chat.Chatting, fromMessageId?: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const past = transcriptReader.past(chatting.kept.record)
+  const partial = fromMessageId != null
+  const start = fromMessageId == null ? 0 : controlHandlers.operatorTurnAt(past.history, fromMessageId)
+  if (start < 0) {
+    return refused(args, chatting, "that point is not in this session's conversation")
+  }
+  const history = partial ? past.history.slice(start) : past.history
+  const prefix = past.history.slice(0, start)
+  if (history.length == 0) {
+    return refused(args, chatting, foldLimits.NO_MESSAGES_TO_FOLD)
+  }
+  const request: dialog.Request = { ...useChatSession.offered(chatting), effort: modelEffort.requestEffort(chatting.target, chatting.effort) }
+  contextWindowWarmup.awaitContextWindowSource(request.model, messageContextFill.messageContextFill(history).tokens, clock.now())
+  const seated = autoFoldWindow.seated(chatting.selector)
+  const fixed = summariserFit.fixedRequestTokens(history, request)
+  const meter = foldMeasure.createFoldMeter(history, [], fixed, request.model)
+  if (!partial && !history.some(turn => turn.role == "assistant" && !awaySummary.isSyntheticResumeAssistant(turn))) {
+    return refused(args, chatting, foldLimits.nothingToFoldLine(meter.context, { kind: "too-few-messages" }))
+  }
+  const density = meter.density.ratio
+  const ceiling = autoFoldWindow.getAutoFoldThreshold(seated)
+  const refold = projection.isRefold(history)
+  const tokenBudget = autoFoldWindow.getFoldTailTokenBudget(seated, null)
+  const owner = resolveOwner.processOwnerForLane(null)
+  const priorLedger = past.ledger
+  const previous = past.entries.length == 0 ? null : past.entries[past.entries.length - 1].retired ?? null
+  const rows = foldLedger.rowsOf(history)
+  const memoryText = foldRetirement.previewFoldMemoryText({ history, rows, previous, owner, epoch: max(contextEpochs.getContextEpoch(owner).epoch, priorLedger == null ? 0 : priorLedger.epoch) + 1, records: foldLedger.totalsThrough(priorLedger).records + rows.length, aborted: false, crewmate: "" })
+  const input: foldConversation.FoldInput = {
+    target: chatting.target,
+    selector: chatting.selector,
+    seat: "",
+    request,
+    history,
+    carry: prefix,
+    partial,
+    entries: partial ? [] : past.entries,
+    now: partial ? "" : past.now,
+    rules: past.rules,
+    asked: past.asked,
+    openerAt: -1,
+    ledger: past.ledger,
+    instructions: args,
+    auto: false,
+    refold: { isRefold: false, turnsSincePreviousFold: -1, autoFoldThreshold: ceiling, previousFoldTurnId: "", mustShrink: !partial },
+    overflow: null,
+    zone: localtime.load()
+  }
+  const notes = args.trim() == "" && !partial ? sessionNotesFold.notesFold(history) : null
+  if (notes != null) {
+    foldStatusAndRestore.began("", "manual", clock.now())
+    const fromNotes = catch foldConversation.foldConversation({ ...input, notes })
+    if (fromNotes.ok) {
+      return landedFold(fromNotes.value, args, chatting, past, fromMessageId)
+    }
+  }
+  const projected = partial ? null : projection.projectManualFold(history, meter, past.now, memoryText, {
+    keepTail: verbatimTail.isMercuryFoldKeepTailEnabled(),
+    tokenBudget,
+    density,
+    ask: null,
+    selectTail: opts => verbatimTail.computeVerbatimRecentTail(history, { tokenBudget, density, maxRounds: opts.maxRounds, fits: opts.fits }),
+    fitsUnder: foldConversation.makeFitsUnder({ messages: history, turnAsk: null, density }),
+    base: 0,
+    landing: verbatimTail.foldLandingCeiling(ceiling, history, density, meter.density.residuals, autoFoldWindow.getTurnReserveTokens(seated)),
+    ceiling,
+    wall: null
+  })
+  if (projected != null && (refold ? projection.manualFoldHasNothingToFold(projected) : projected.workingRoundsFolded == 0 || projected.after >= projected.before)) {
+    return refused(args, chatting, foldLimits.nothingToFoldLine(projected.context, projection.nothingToFoldReason(projected, refold)))
+  }
+  const started = clock.now()
+  foldStatusAndRestore.began("", "manual", started)
+  const result = foldConversation.foldConversation(input) catch (e: foldLimits.Failed) {
+    const line = failureLine(e)
+    foldStatusAndRestore.ended("", e.cause == "abort" ? "cancelled" : "failed", clock.now(), line, null)
+    chat.settled(past.history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
+    return refused(args, chatting, line)
+  }
+  return landedFold(result, args, chatting, past, fromMessageId)
+}
+
+function landedFold(result: foldResult.FoldResult, args: string, mut chatting: chat.Chatting, past: transcriptReader.Past, fromMessageId?: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const now = clock.now()
+  const keptRows = result.ledger.keptRecordIds.length
+  const landed: foldResult.FoldResult = { ...result, fromMessageId, facts: { ...result.facts, live: { summarized: max(0, result.handedIn - keptRows), kept: keptRows, focus: args.trim() } } }
+  if (!foldResult.folded(chatting.kept.record, now, landed)) {
+    foldStatusAndRestore.ended("", "failed", now, "the record could not be written", null)
+    chat.settled(past.history, providerUsage.activeSourceUsage(chatting.selector), now)
+    return refused(args, chatting, "Error during compaction: the record could not be written")
+  }
+  foldWarningSuppression.suppressFoldWarning()
+  postFoldCleanup.runPostFoldCleanup("", result.history)
+  foldStatusAndRestore.ended("", "landed", clock.now(), "", result.preFoldTokenCount)
+  chat.renewed(transcriptReader.past(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), now)
+  return processSlashCommand.closed("compact", args, manualFoldDisplayText(max(0, result.handedIn - result.ledger.keptRecordIds.length), result.preFoldTokenCount, result.facts.after, result.ledger.keptRecordIds.length, result.notes ?? [], chatting.selector), "user", false, chatting)
+}

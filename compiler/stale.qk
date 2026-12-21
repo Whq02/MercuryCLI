@@ -1,0 +1,834 @@
+const MOST = 12
+
+type Shape = {
+  callers: Map<int, int[]>,
+  waits: Map<int, int>,
+  store: Map<int, int>,
+  hands: Map<int, int>,
+  late: Map<int, int>,
+  puts: Map<int, int[]>,
+  behind: Map<int, int[]>,
+  found: string[]
+}
+
+type Read = { call: int, unit: int, late: int, shield: int }
+
+type Body = { parent: Map<int, int>, sites: int[], sets: Map<int, int[]>, gives: int[], hands: int[] }
+
+function check(mut t: schema.Tree, mut b: schema.Table) {
+  if (!t.spawning) {
+    return
+  }
+  let any = false
+  for (const root of t.roots) {
+    any = any || t.nodes[root].tag == tag.MEMORY
+  }
+  if (!any) {
+    return
+  }
+  let s: Shape = { callers: new Map(), waits: new Map(), store: new Map(), hands: new Map(), late: new Map(), puts: new Map(), behind: new Map(), found: [] }
+  let queue: int[] = []
+  for (const fn of b.functions) {
+    const body = t.nodes[fn].kids[3]
+    if (body < 0) {
+      continue
+    }
+    let named: int[] = []
+    const first = gather(t, s, fn, body, named)
+    if (first >= 0) {
+      s.waits.set(fn, first)
+      queue.push(fn)
+    }
+    if (ast.isDoor(t, fn) && named.length > 0) {
+      s.store.set(fn, syntax.unit(t, t.nodes[named[0]].tok))
+    }
+  }
+  for (let i = 0; i < queue.length; i += 1) {
+    const pairs = s.callers.get(queue[i])
+    if (pairs == null) {
+      continue
+    }
+    for (let k = 0; k < pairs.length; k += 2) {
+      if (!s.waits.has(pairs[k])) {
+        s.waits.set(pairs[k], pairs[k + 1])
+        queue.push(pairs[k])
+      }
+    }
+  }
+  let due: int[] = []
+  let listed: Map<int, bool> = new Map()
+  for (const fn of s.store.keys()) {
+    const unit = s.store.get(fn)
+    if (unit == null) {
+      continue
+    }
+    let moved = false
+    const body = t.nodes[fn].kids[3]
+    if (heavy(t, b, t.nodes[fn].ty, 0) && given(t, body, spread(t, body, new Map(), true)) && !empties(t, body)) {
+      s.hands.set(fn, unit)
+      moved = true
+    }
+    const params = t.nodes[t.nodes[fn].kids[0]].kids
+    let takes: int[] = []
+    let behind: int[] = []
+    let some = false
+    for (const param of params) {
+      let seed: Map<int, bool> = new Map()
+      seed.set(param, true)
+      const taken = heavy(t, b, t.nodes[param].ty, 0) && kept(t, body, spread(t, body, seed, false), [])
+      takes.push(taken ? unit : -1)
+      behind.push(-1)
+      some = some || taken
+    }
+    if (some) {
+      s.puts.set(fn, takes)
+      s.behind.set(fn, behind)
+      moved = true
+    }
+    if (moved) {
+      enlist(s, fn, due, listed)
+    }
+  }
+  for (let i = 0; i < due.length; i += 1) {
+    listed.delete(due[i])
+    if (study(t, b, s, due[i], false)) {
+      enlist(s, due[i], due, listed)
+    }
+  }
+  let seen: Map<int, bool> = new Map()
+  for (const fn of due) {
+    if (!seen.has(fn) && !ast.isDoor(t, fn)) {
+      seen.set(fn, true)
+      study(t, b, s, fn, true)
+    }
+  }
+  if (s.found.length > 0 && b.error == "") {
+    b.error = s.found.slice(0, MOST).join("\n")
+  }
+}
+
+function enlist(s: Shape, fn: int, mut due: int[], mut listed: Map<int, bool>) {
+  const pairs = s.callers.get(fn)
+  if (pairs == null) {
+    return
+  }
+  for (let k = 0; k < pairs.length; k += 2) {
+    if (!listed.has(pairs[k])) {
+      listed.set(pairs[k], true)
+      due.push(pairs[k])
+    }
+  }
+}
+
+function opens(t: schema.Tree, id: int): bool {
+  const kind = t.nodes[id].tag
+  if (kind == tag.UNARY) {
+    return t.nodes[id].text == "await" || t.nodes[id].text == "spawn"
+  }
+  if (kind != tag.CALL || t.nodes[id].ref >= 0) {
+    return false
+  }
+  const target = t.nodes[id].target
+  if (target == closures.ARROW) {
+    return t.sigs[t.outer[t.nodes[t.nodes[id].kids[0]].ty]].doors.length > 0
+  }
+  return doortable.pauses(doortable.called(t.doors, target))
+}
+
+function gather(t: schema.Tree, mut s: Shape, fn: int, id: int, mut named: int[]): int {
+  if (id < 0) {
+    return -1
+  }
+  const kind = t.nodes[id].tag
+  const ref = t.nodes[id].ref
+  let first = opens(t, id) ? id : -1
+  if ((kind == tag.CALL || kind == tag.FOR_OF) && ref >= 0 && t.nodes[ref].tag == tag.FN) {
+    let pairs = s.callers.get(ref)
+    if (pairs == null) {
+      s.callers.set(ref, [fn, id])
+    } else {
+      pairs.push(fn)
+      pairs.push(id)
+      s.callers.set(ref, pairs)
+    }
+  }
+  if (kind == tag.NAME && ref >= 0 && t.nodes[ref].tag == tag.MEMORY && named.length == 0) {
+    named.push(ref)
+  }
+  for (const kid of t.nodes[id].kids) {
+    const inner = gather(t, s, fn, kid, named)
+    if (first < 0) {
+      first = inner
+    }
+  }
+  return first
+}
+
+function heavy(t: schema.Tree, b: schema.Table, ty: int, depth: int): bool {
+  if (ty <= 0 || depth > 4) {
+    return false
+  }
+  const form = t.forms[ty]
+  if (form == typekey.LIST || form == typekey.MAP) {
+    return true
+  }
+  if (form == typekey.OPTIONAL) {
+    return heavy(t, b, typekey.base(t, ty), depth + 1)
+  }
+  if (form != typekey.NAMED) {
+    return false
+  }
+  const decl = b.symbols.get(t.types[ty])
+  if (decl == null || t.nodes[decl].tag != tag.TYPE_DECL) {
+    return false
+  }
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    for (const field of t.nodes[arm].kids) {
+      if (field >= 0 && t.nodes[field].tag == tag.FIELD) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function mentions(t: schema.Tree, id: int, marked: Map<int, bool>, memory: bool): bool {
+  if (id < 0) {
+    return false
+  }
+  const ref = t.nodes[id].ref
+  if (t.nodes[id].tag == tag.NAME && ref >= 0 && (marked.has(ref) || memory && t.nodes[ref].tag == tag.MEMORY)) {
+    return true
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (mentions(t, kid, marked, memory)) {
+      return true
+    }
+  }
+  return false
+}
+
+function root(t: schema.Tree, id: int): int {
+  let at = id
+  while (at >= 0 && (t.nodes[at].tag == tag.MEMBER || t.nodes[at].tag == tag.OPTIONAL_MEMBER || t.nodes[at].tag == tag.INDEX) && t.nodes[at].kids.length > 0) {
+    at = t.nodes[at].kids[0]
+  }
+  return at >= 0 && t.nodes[at].tag == tag.NAME ? t.nodes[at].ref : -1
+}
+
+function marks(t: schema.Tree, id: int, mut marked: Map<int, bool>, memory: bool): bool {
+  if (id < 0) {
+    return false
+  }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  let moved = false
+  if ((kind == tag.LET_DECL || kind == tag.CONST_DECL) && !marked.has(id) && mentions(t, kids[1], marked, memory)) {
+    marked.set(id, true)
+    moved = true
+  }
+  if (kind == tag.ASSIGN) {
+    const held = root(t, kids[0])
+    if (held >= 0 && !marked.has(held) && (t.nodes[held].tag == tag.LET_DECL || t.nodes[held].tag == tag.CONST_DECL) && mentions(t, kids[1], marked, memory)) {
+      marked.set(held, true)
+      moved = true
+    }
+  }
+  for (const kid of kids) {
+    moved = marks(t, kid, marked, memory) || moved
+  }
+  return moved
+}
+
+function spread(t: schema.Tree, body: int, seed: Map<int, bool>, memory: bool): Map<int, bool> {
+  let marked = seed
+  let rounds = 0
+  while (rounds < 6 && marks(t, body, marked, memory)) {
+    rounds += 1
+  }
+  return marked
+}
+
+function given(t: schema.Tree, id: int, marked: Map<int, bool>): bool {
+  if (id < 0) {
+    return false
+  }
+  if (t.nodes[id].tag == tag.RETURN_STMT) {
+    return mentions(t, t.nodes[id].kids[0], marked, true)
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (given(t, kid, marked)) {
+      return true
+    }
+  }
+  return false
+}
+
+function kept(t: schema.Tree, id: int, marked: Map<int, bool>, tested: int[]): bool {
+  if (id < 0) {
+    return false
+  }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (kind == tag.IF_STMT) {
+    let inner: int[] = []
+    for (const one of tested) {
+      inner.push(one)
+    }
+    stores(t, kids[0], inner)
+    for (let k = 1; k < kids.length; k += 1) {
+      if (kept(t, kids[k], marked, inner)) {
+        return true
+      }
+    }
+    return false
+  }
+  if (kind == tag.BLOCK) {
+    let inner: int[] = []
+    for (const one of tested) {
+      inner.push(one)
+    }
+    for (const kid of kids) {
+      if (kept(t, kid, marked, inner)) {
+        return true
+      }
+      if (kid >= 0 && t.nodes[kid].tag == tag.IF_STMT && leaves(t, t.nodes[kid].kids[1])) {
+        stores(t, t.nodes[kid].kids[0], inner)
+      }
+    }
+    return false
+  }
+  if (kind == tag.ASSIGN) {
+    const held = root(t, kids[0])
+    if (held >= 0 && t.nodes[held].tag == tag.MEMORY && !among(tested, held) && mentions(t, kids[1], marked, false) && !touches(t, kids[1], held)) {
+      return true
+    }
+  }
+  if (kind == tag.CALL && kids.length > 1) {
+    const callee = kids[0]
+    const method = t.nodes[callee].tag == tag.MEMBER && t.nodes[callee].kids.length > 0 ? root(t, t.nodes[callee].kids[0]) : -1
+    let onto = method >= 0 && t.nodes[method].tag == tag.MEMORY && !among(tested, method)
+    let from = t.nodes[callee].text == "set" && kids.length > 2 ? 2 : 1
+    if (!onto && t.nodes[id].ref >= 0) {
+      from = 1
+      for (let k = 1; k < kids.length; k += 1) {
+        const handed = root(t, kids[k])
+        onto = onto || handed >= 0 && t.nodes[handed].tag == tag.MEMORY && !among(tested, handed)
+      }
+    }
+    for (let k = from; onto && k < kids.length; k += 1) {
+      if (mentions(t, kids[k], marked, false)) {
+        return true
+      }
+    }
+  }
+  for (const kid of kids) {
+    if (kept(t, kid, marked, tested)) {
+      return true
+    }
+  }
+  return false
+}
+
+function among(list: int[], id: int): bool {
+  for (const one of list) {
+    if (one == id) {
+      return true
+    }
+  }
+  return false
+}
+
+function stores(t: schema.Tree, id: int, mut out: int[]) {
+  if (id < 0) {
+    return
+  }
+  const ref = t.nodes[id].ref
+  if (t.nodes[id].tag == tag.NAME && ref >= 0 && t.nodes[ref].tag == tag.MEMORY && !among(out, ref)) {
+    out.push(ref)
+  }
+  for (const kid of t.nodes[id].kids) {
+    stores(t, kid, out)
+  }
+}
+
+function touches(t: schema.Tree, id: int, held: int): bool {
+  if (id < 0) {
+    return false
+  }
+  if (t.nodes[id].tag == tag.NAME && t.nodes[id].ref == held) {
+    return true
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (touches(t, kid, held)) {
+      return true
+    }
+  }
+  return false
+}
+
+function leaves(t: schema.Tree, id: int): bool {
+  if (id < 0) {
+    return false
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.RETURN_STMT || kind == tag.FAIL_STMT) {
+    return true
+  }
+  const kids = t.nodes[id].kids
+  return kind == tag.BLOCK && kids.length > 0 && leaves(t, kids[kids.length - 1])
+}
+
+function blank(t: schema.Tree, id: int): bool {
+  if (id < 0) {
+    return false
+  }
+  const kind = t.nodes[id].tag
+  return kind == tag.NONE_LIT || (kind == tag.LIST_LIT || kind == tag.MAP_LIT) && t.nodes[id].kids.length == 0
+}
+
+function empties(t: schema.Tree, id: int): bool {
+  if (id < 0) {
+    return false
+  }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (kind == tag.ASSIGN && t.nodes[id].text == "=") {
+    const held = root(t, kids[0])
+    if (held >= 0 && t.nodes[held].tag == tag.MEMORY && blank(t, kids[1])) {
+      return true
+    }
+  }
+  if (kind == tag.CALL && kids.length > 0 && t.nodes[kids[0]].tag == tag.MEMBER && (t.nodes[kids[0]].text == "delete" || t.nodes[kids[0]].text == "clear") && t.nodes[kids[0]].kids.length > 0) {
+    const held = root(t, t.nodes[kids[0]].kids[0])
+    if (held >= 0 && t.nodes[held].tag == tag.MEMORY) {
+      return true
+    }
+  }
+  for (const kid of kids) {
+    if (empties(t, kid)) {
+      return true
+    }
+  }
+  return false
+}
+
+function lets(t: schema.Tree, s: Shape, id: int): bool {
+  const kind = t.nodes[id].tag
+  const ref = t.nodes[id].ref
+  if ((kind == tag.CALL || kind == tag.FOR_OF) && ref >= 0 && t.nodes[ref].tag == tag.FN) {
+    return s.waits.has(ref)
+  }
+  return opens(t, id)
+}
+
+function chart(t: schema.Tree, s: Shape, id: int, up: int, mut within: Body) {
+  if (id < 0) {
+    return
+  }
+  within.parent.set(id, up)
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (lets(t, s, id)) {
+    within.sites.push(id)
+  }
+  if (kind == tag.CALL && t.nodes[id].ref >= 0 && s.puts.has(t.nodes[id].ref)) {
+    within.hands.push(id)
+  }
+  if (kind == tag.RETURN_STMT) {
+    within.gives.push(id)
+  }
+  let decl = -1
+  if (kind == tag.LET_DECL || kind == tag.CONST_DECL) {
+    decl = id
+  } else if (kind == tag.ASSIGN && t.nodes[id].text == "=" && t.nodes[kids[0]].tag == tag.NAME) {
+    decl = t.nodes[kids[0]].ref
+  }
+  if (decl >= 0) {
+    let sets = within.sets.get(decl)
+    if (sets == null) {
+      within.sets.set(decl, [id])
+    } else {
+      sets.push(id)
+      within.sets.set(decl, sets)
+    }
+  }
+  for (const kid of kids) {
+    chart(t, s, kid, id, within)
+  }
+}
+
+function inside(within: Body, id: int, top: int): bool {
+  let at = id
+  while (at >= 0) {
+    if (at == top) {
+      return true
+    }
+    const up = within.parent.get(at)
+    at = up == null ? -1 : up
+  }
+  return false
+}
+
+function above(within: Body, id: int): int {
+  const up = within.parent.get(id)
+  return up == null ? -1 : up
+}
+
+function loop(kind: int): bool {
+  return kind == tag.WHILE_STMT || kind == tag.FOR_STMT || kind == tag.FOR_OF
+}
+
+function ends(t: schema.Tree, within: Body, block: int, from: int, to: int): bool {
+  const kids = t.nodes[block].kids
+  if (kids.length == 0) {
+    return false
+  }
+  const last = kids[kids.length - 1]
+  if (last < 0) {
+    return false
+  }
+  const kind = t.nodes[last].tag
+  if (kind == tag.RETURN_STMT || kind == tag.FAIL_STMT) {
+    return true
+  }
+  if (kind != tag.BREAK_STMT && kind != tag.CONTINUE_STMT || t.nodes[last].text != "") {
+    return false
+  }
+  let at = above(within, block)
+  while (at >= 0 && !loop(t.nodes[at].tag) && !(kind == tag.BREAK_STMT && t.nodes[at].tag == tag.SWITCH_STMT) && t.nodes[at].tag != tag.ARROW) {
+    at = above(within, at)
+  }
+  if (at < 0 || !loop(t.nodes[at].tag) || !inside(within, to, at)) {
+    return false
+  }
+  return kind == tag.BREAK_STMT || from >= 0 && inside(within, from, at)
+}
+
+function apart(t: schema.Tree, within: Body, site: int, from: int, to: int, stop: int): bool {
+  let below = site
+  let at = above(within, site)
+  let leaves = false
+  while (at >= 0 && at != stop && !inside(within, to, at)) {
+    if (t.nodes[at].tag == tag.BLOCK && ends(t, within, at, from, to)) {
+      leaves = true
+    }
+    if (t.nodes[at].tag == tag.TRY_STMT && t.nodes[at].kids[0] == below) {
+      leaves = false
+    }
+    below = at
+    at = above(within, at)
+  }
+  if (leaves) {
+    return true
+  }
+  if (at < 0 || at == to || stop >= 0) {
+    return false
+  }
+  let toward = to
+  while (above(within, toward) != at) {
+    toward = above(within, toward)
+  }
+  if (below == toward) {
+    return false
+  }
+  const kind = t.nodes[at].tag
+  const kids = t.nodes[at].kids
+  if (kind == tag.IF_STMT || kind == tag.TERNARY) {
+    return below != kids[0] && toward != kids[0]
+  }
+  if (kind == tag.SWITCH_STMT) {
+    return t.nodes[below].tag == tag.CASE_STMT && t.nodes[toward].tag == tag.CASE_STMT
+  }
+  if (kind == tag.MATCH) {
+    return t.nodes[below].tag == tag.MATCH_ARM && t.nodes[toward].tag == tag.MATCH_ARM
+  }
+  if (kind == tag.TRY_STMT) {
+    return t.nodes[below].tag == tag.CATCH && t.nodes[toward].tag == tag.CATCH
+  }
+  return false
+}
+
+function between(t: schema.Tree, within: Body, from: int, to: int, shield: int): int {
+  let rounds: int[] = []
+  let at = above(within, to)
+  while (at >= 0) {
+    if (loop(t.nodes[at].tag) && (from < 0 || !inside(within, from, at))) {
+      rounds.push(at)
+    }
+    at = above(within, at)
+  }
+  const start = from < 0 ? -1 : t.nodes[from].tok
+  const end = t.nodes[to].tok
+  let best = -1
+  for (const site of within.sites) {
+    if (site == from || site == to || from >= 0 && inside(within, site, from) || shield >= 0 && inside(within, site, shield)) {
+      continue
+    }
+    const place = t.nodes[site].tok
+    let counts = false
+    if (place > start && place < end || inside(within, site, to)) {
+      counts = !apart(t, within, site, from, to, -1)
+    }
+    for (const round of rounds) {
+      if (!counts && inside(within, site, round)) {
+        counts = !apart(t, within, site, from, to, round)
+      }
+    }
+    if (counts && (best < 0 || place < t.nodes[best].tok)) {
+      best = site
+    }
+  }
+  return best
+}
+
+function local(t: schema.Tree, id: int): int {
+  if (id < 0) {
+    return -1
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.NAME) {
+    const ref = t.nodes[id].ref
+    if (ref < 0) {
+      return -1
+    }
+    const held = t.nodes[ref].tag
+    return held == tag.LET_DECL || held == tag.CONST_DECL || held == tag.PARAM || held == tag.MUT_PARAM ? ref : -1
+  }
+  if (kind == tag.RECORD_LIT) {
+    for (const entry of t.nodes[id].kids) {
+      if (entry >= 0 && t.nodes[entry].tag == tag.ENTRY && t.nodes[entry].text == "..." && t.nodes[entry].kids.length > 0) {
+        const found = local(t, t.nodes[entry].kids[0])
+        if (found >= 0) {
+          return found
+        }
+      }
+    }
+  }
+  return -1
+}
+
+function reaching(t: schema.Tree, within: Body, decl: int, at: int): int[] {
+  let out: int[] = []
+  const all = within.sets.get(decl)
+  if (all == null) {
+    return out
+  }
+  const end = t.nodes[at].tok
+  for (const set of all) {
+    const place = t.nodes[set].tok
+    if (place >= end) {
+      continue
+    }
+    let killed = false
+    for (const next of all) {
+      const later = t.nodes[next].tok
+      if (later > place && later < end && inside(within, at, above(within, next))) {
+        killed = true
+      }
+    }
+    if (!killed) {
+      out.push(set)
+    }
+  }
+  return out
+}
+
+function reads(t: schema.Tree, b: schema.Table, s: Shape, within: Body, id: int, at: int, depth: int, mut out: Read[]) {
+  if (id < 0 || depth > 6) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (kind == tag.CALL) {
+    const callee = t.nodes[id].ref
+    if (callee >= 0) {
+      const unit = s.hands.get(callee)
+      if (unit != null) {
+        const late = s.late.get(callee)
+        out.push({ call: id, unit: unit, late: late == null ? -1 : late, shield: -1 })
+      }
+    }
+    return
+  }
+  if (kind == tag.TRY_STMT) {
+    reads(t, b, s, within, kids[0], at, depth + 1, out)
+    return
+  }
+  if (kind == tag.BINARY && (t.nodes[id].text == "??" || t.nodes[id].text == "||")) {
+    const first = out.length
+    reads(t, b, s, within, kids[0], at, depth + 1, out)
+    if (t.nodes[id].text == "??") {
+      for (let i = first; i < out.length; i += 1) {
+        if (out[i].shield < 0) {
+          let shielded = out[i]
+          shielded.shield = kids[1]
+          out[i] = shielded
+        }
+      }
+    }
+    reads(t, b, s, within, kids[1], at, depth + 1, out)
+    return
+  }
+  if (kind == tag.TERNARY) {
+    reads(t, b, s, within, kids[1], at, depth + 1, out)
+    reads(t, b, s, within, kids[2], at, depth + 1, out)
+    return
+  }
+  if ((kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER || kind == tag.INDEX) && kids.length > 0 && heavy(t, b, t.nodes[id].ty, 0)) {
+    reads(t, b, s, within, kids[0], at, depth + 1, out)
+    return
+  }
+  if (kind == tag.RECORD_LIT) {
+    for (const entry of kids) {
+      if (entry >= 0 && t.nodes[entry].tag == tag.ENTRY && t.nodes[entry].text == "..." && t.nodes[entry].kids.length > 0) {
+        reads(t, b, s, within, t.nodes[entry].kids[0], at, depth + 1, out)
+      }
+    }
+    return
+  }
+  if (kind == tag.NAME) {
+    const decl = local(t, id)
+    if (decl < 0) {
+      return
+    }
+    for (const set of reaching(t, within, decl, at)) {
+      reads(t, b, s, within, t.nodes[set].kids[1], set, depth + 1, out)
+    }
+  }
+}
+
+function place(t: schema.Tree, fn: int, decl: int): int {
+  const params = t.nodes[t.nodes[fn].kids[0]].kids
+  for (let i = 0; i < params.length; i += 1) {
+    if (params[i] == decl) {
+      return i
+    }
+  }
+  return -1
+}
+
+function arrowed(t: schema.Tree, within: Body, id: int): bool {
+  let at = above(within, id)
+  while (at >= 0) {
+    if (t.nodes[at].tag == tag.ARROW) {
+      return true
+    }
+    at = above(within, at)
+  }
+  return false
+}
+
+function said(t: schema.Tree, id: int): string {
+  if (t.nodes[id].tag == tag.UNARY) {
+    return t.nodes[id].text
+  }
+  if (t.nodes[id].tag == tag.FOR_OF) {
+    return "the loop"
+  }
+  const target = t.nodes[id].target
+  if (target == closures.ARROW) {
+    const callee = t.nodes[id].kids[0]
+    return t.nodes[callee].text == "" ? "the call" : t.nodes[callee].text
+  }
+  return target.startsWith("#") ? target.slice(1, target.length) : target
+}
+
+function study(t: schema.Tree, b: schema.Table, mut s: Shape, fn: int, report: bool): bool {
+  const body = t.nodes[fn].kids[3]
+  if (body < 0) {
+    return false
+  }
+  let within: Body = { parent: new Map(), sites: [], sets: new Map(), gives: [], hands: [] }
+  chart(t, s, body, -1, within)
+  const door = ast.isDoor(t, fn)
+  const count = t.nodes[t.nodes[fn].kids[0]].kids.length
+  let moved = false
+  for (const call of within.hands) {
+    const callee = t.nodes[call].ref
+    const takes = s.puts.get(callee)
+    const behind = s.behind.get(callee)
+    if (takes == null || behind == null) {
+      continue
+    }
+    const args = t.nodes[call].kids
+    for (let k = 1; k < args.length && k - 1 < takes.length; k += 1) {
+      const unit = takes[k - 1]
+      const held = unit < 0 ? -1 : local(t, args[k])
+      if (held < 0) {
+        continue
+      }
+      const at = place(t, fn, held)
+      if (at >= 0 && !report && !s.store.has(fn)) {
+        const wait = door ? -1 : behind[k - 1] >= 0 ? behind[k - 1] : between(t, within, -1, call, -1)
+        let mine = s.puts.get(fn)
+        let after = s.behind.get(fn)
+        if (mine == null || after == null) {
+          mine = []
+          after = []
+          for (let i = 0; i < count; i += 1) {
+            mine.push(-1)
+            after.push(-1)
+          }
+        }
+        if (mine[at] < 0 || after[at] < 0 && wait >= 0) {
+          mine[at] = unit
+          after[at] = wait
+          s.puts.set(fn, mine)
+          s.behind.set(fn, after)
+          moved = true
+        }
+      }
+      if (door || !report) {
+        continue
+      }
+      let found: Read[] = []
+      reads(t, b, s, within, args[k], call, 0, found)
+      for (const read of found) {
+        if (read.unit != unit) {
+          continue
+        }
+        const name = t.nodes[held].text
+        const home = t.files[unit].name
+        const gave = `${name} is ${home}.qk's memory as ${said(t, read.call)} gave it at ${diag.where(t, t.nodes[read.call].tok)}`
+        const lost = `lets other jobs run before ${said(t, call)} writes ${name} back, and what one of them changes there is lost`
+        const fix = `make this change in one door function of ${home}.qk, which runs whole`
+        const wait = between(t, within, read.call, call, read.shield)
+        if (wait >= 0) {
+          s.found.push(diag.at(t, t.nodes[call].tok, `${fix}, or read ${name} again after ${said(t, wait)} at ${diag.where(t, t.nodes[wait].tok)}: ${gave}, and ${said(t, wait)} ${lost}`))
+          break
+        }
+        if (read.late >= 0) {
+          s.found.push(diag.at(t, t.nodes[call].tok, `${fix}: ${gave}, and ${said(t, read.call)} goes on to ${said(t, read.late)} at ${diag.where(t, t.nodes[read.late].tok)}, which ${lost}`))
+          break
+        }
+        if (behind[k - 1] >= 0) {
+          s.found.push(diag.at(t, t.nodes[call].tok, `${fix}: ${gave}, and ${said(t, call)} reaches ${said(t, behind[k - 1])} at ${diag.where(t, t.nodes[behind[k - 1]].tok)} first, which ${lost}`))
+          break
+        }
+      }
+    }
+  }
+  if (report || s.store.has(fn) || !heavy(t, b, t.nodes[fn].ty, 0)) {
+    return moved
+  }
+  for (const give of within.gives) {
+    if (arrowed(t, within, give)) {
+      continue
+    }
+    let found: Read[] = []
+    reads(t, b, s, within, t.nodes[give].kids[0], give, 0, found)
+    for (const read of found) {
+      const wait = door ? -1 : read.late >= 0 ? read.late : between(t, within, read.call, give, read.shield)
+      if (!s.hands.has(fn)) {
+        s.hands.set(fn, read.unit)
+        moved = true
+      }
+      if (wait >= 0 && !s.late.has(fn)) {
+        s.late.set(fn, wait)
+        moved = true
+      }
+    }
+  }
+  return moved
+}

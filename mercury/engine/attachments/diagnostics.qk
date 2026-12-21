@@ -1,0 +1,15 @@
+function getLSPDiagnosticAttachments(offered: dialog.Tool[], seat: string): contextCapsule.Raw[] uses files, shell, network, clock, random {
+  const fixers = [bash.BASH_TOOL_NAME, namesEdit.EDIT_TOOL_NAME, namesWrite.WRITE_TOOL_NAME, "ChangeSet", "AstEdit", ...lsp.LSP_TOOL_NAMES.filter(name => name != "LspRead" && name != "LspRequest")]
+  if (!offered.some(tool => fixers.includes(tool.name))) {
+    return []
+  }
+  let rows: contextCapsule.Raw[] = []
+  for (const set of lspActor.diagnostics(seat)) {
+    const fields = wirecore.parse(json.stringify({ files: set.files, isNew: true }))
+    const text = attachmentText.attachmentPart("diagnostics", fields)
+    if (text != null) {
+      rows.push({ type: "diagnostics", text, fields })
+    }
+  }
+  return rows
+}

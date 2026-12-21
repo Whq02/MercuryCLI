@@ -1,0 +1,27 @@
+const ORDER = "skills:"
+
+function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen {
+  const session = focusedConnector.focusedSessionId()
+  const cwd = processState.getOriginalCwd()
+  const view: panes.Modal = session != "" ? { kind: "sessionSkills", dial: SessionSkillsDial.open(), session } : { kind: "skills", skills: SkillsMenu.open(loadSkillsDir.getSkillDirCommands(cwd), cwd, filesPath.toTildePath(settings.home() ?? "")) }
+  if (!chat.modal(view)) {
+    processSlashCommand.refuseUnavailable(command)
+  }
+  return "done"
+}
+
+function obey(order: string): processSlashCommand.Answer uses files, shell, network, clock, random, screen {
+  const session = focusedConnector.focusedSessionId()
+  if (session == "" || !order.startsWith(SessionSkillsDial.DIAL)) {
+    return "done"
+  }
+  const edit = json.parse(order.slice(SessionSkillsDial.DIAL.length)) catch {
+    return "done"
+  }
+  const receipt = dials.setKit(session, { kind: "map", map: { skills: { kind: "list", list: [edit] } } })
+  if (receipt.outcome != "refused") {
+    kitStore.setSkillStateForWorkspace(focusedConnector.workspace().projectRoot, wirecore.text(edit, "name"), wirecore.text(edit, "state"))
+  }
+  chat.skillsNoted(mcpRoute.kitDialLine(receipt, `Skill "${wirecore.text(edit, "name")}" ${wirecore.text(edit, "state")}`))
+  return "done"
+}

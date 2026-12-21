@@ -1,0 +1,244 @@
+const DECIDERS = ["rule", "mode", "hook", "operator", "safety", "other"]
+
+type HookPermissionOutcome = { behavior: "allow" | "ask" | "deny", message: string }
+
+ring(256) let notifiedUnread: string[] = []
+
+door function firstNotice(key: string): bool {
+  if (notifiedUnread.includes(key)) {
+    return false
+  }
+  notifiedUnread.push(key)
+  return true
+}
+
+function unreadHookSettings(scope: sessionHooks.HookScope, settings: hooksConfigSnapshot.HooksSnapshot): string[] {
+  let lines: string[] = []
+  for (const unread of settings.unreadErrors) {
+    if (firstNotice(`${scope.sessionId}\n${unread.path}`)) {
+      lines.push(`hook settings at ${unread.path} could not be read (${unread.error}), so no hook runs \u{2014} fix the file to bring them back`)
+    }
+  }
+  return lines
+}
+
+function publishWait(callId: string, wait: hookWait.HookWait | null, now: int) {
+  if (runnerRows.isArmed()) {
+    runnerRows.hookUpdate(callId, wait, now)
+  } else {
+    chat.hookWaiting(callId, wait)
+  }
+}
+
+function runToolHooks(callId: string, prepared: hookFire.PreparedHooks): hookFire.HookFireResult uses files, shell, clock, random, screen, network, secrets {
+  let names: string[] = []
+  let timeoutS = 0
+  if (prepared.options.scope.crewmateId == "") {
+    for (let i = 0; i < prepared.matched.length; i += 1) {
+      const entry = prepared.matched[i].entry
+      if (!entry.background && !entry.wake) {
+        names.push(prepared.names[i])
+        timeoutS = max(timeoutS, prepared.timeoutsS[i])
+      }
+    }
+  }
+  if (names.length == 0) return hookFire.runPrepared(prepared)
+  const sinceMs = clock.now()
+  publishWait(callId, { event: prepared.event, names, sinceMs, timeoutS }, sinceMs)
+  const result = hookFire.runPrepared(prepared)
+  publishWait(callId, null, clock.now())
+  return result
+}
+
+function beforeToolHooks(tool: string, callId: string, input: json.Value, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random, screen, network, secrets {
+  const scope = hookFire.scopeOf(seat)
+  const settings = hooksConfigSnapshot.hooksSnapshot()
+  for (const line of unreadHookSettings(scope, settings)) {
+    chat.told(seat, line)
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("tool", tool)
+  fields.set("input", input)
+  fields.set("call_id", callId)
+  const prepared = hookFire.prepareHooks("tool.before", fields, { scope, budgetMs: 0, permissionMode }, settings)
+  return runToolHooks(callId, prepared)
+}
+
+function afterToolHooks(tool: string, callId: string, input: json.Value, result: dialog.Part, wallMs: int, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random, screen, network, secrets {
+  const scope = hookFire.scopeOf(seat)
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("tool", tool)
+  fields.set("input", input)
+  const failed = result.kind == "result" && result.failed
+  const text = result.kind == "result" ? result.text : ""
+  const data = result.kind == "result" ? result.toolUseResult ?? null : null
+  fields.set("output", data != null ? data : failed ? null : text)
+  fields.set("call_id", callId)
+  fields.set("ok", !failed)
+  if (failed) {
+    fields.set("error", text)
+  }
+  fields.set("cut", false)
+  fields.set("wall_ms", wallMs > 0 ? wallMs : 0)
+  const prepared = hookFire.prepareHooks("tool.after", fields, { scope, budgetMs: 0, permissionMode })
+  return runToolHooks(callId, prepared)
+}
+
+function permissionDecidedHooks(tool: string, callId: string, input: json.Value, decision: string, by: string, reason: string, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random, screen, network, secrets {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("tool", tool)
+  fields.set("input", input)
+  fields.set("call_id", callId)
+  fields.set("decision", decision)
+  fields.set("by", DECIDERS.includes(by) ? by : "other")
+  if (reason != "") {
+    fields.set("reason", reason)
+  }
+  return hookFire.fireHooks("permission.decided", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode })
+}
+
+function hookPermissionOutcomeOf(result: hookFire.HookFireResult, tool: string): HookPermissionOutcome | null {
+  const names = result.outcomes.map(outcome => outcome.name).join(", ")
+  const answer = result.answer
+  const block = answer.block
+  if (block != null) {
+    return { behavior: "deny", message: block }
+  }
+  if (answer.permission == "allow") {
+    return { behavior: "allow", message: "" }
+  }
+  if (answer.permission == "ask") {
+    return { behavior: "ask", message: prompts.hookAskedPermission(names, tool) }
+  }
+  return null
+}
+
+function noticed(outcome: string, event: string, name: string, words: string): dialog.HookRow uses files, shell, random {
+  if (outcome == "context") {
+    return { outcome, event, name, words, notice: prompts.hookContextNotice(name, event, contextBound.boundHookContext(words, `${name}-context`).text) }
+  }
+  if (outcome == "block" && event == "tool.after") {
+    return { outcome, event, name, words, notice: prompts.hookObjected(name, event, contextBound.boundHookContext(words, `${name}-block`).text) }
+  }
+  return { outcome, event, name, words }
+}
+
+function hookContexts(result: hookFire.HookFireResult): dialog.Part[] uses files, shell, random {
+  let parts: dialog.Part[] = []
+  for (const row of hookRowsOf(result)) {
+    const notice = row.notice
+    if (notice != null) {
+      parts.push({ kind: "text", id: "", text: notice, meta: true, attachment: "hook", fields: wirecore.parse(json.stringify({ outcome: row.outcome, event: row.event, name: row.name, words: row.words })) })
+    }
+  }
+  return parts
+}
+
+function hookRowParts(result: hookFire.HookFireResult): dialog.Part[] uses files, shell, random {
+  return hookRowsOf(result).map(row => ({ kind: "text", id: "", text: row.notice ?? "", meta: true, attachment: "hook", fields: wirecore.parse(json.stringify({ outcome: row.outcome, event: row.event, name: row.name, words: row.words })) }))
+}
+
+function hookRowsOf(result: hookFire.HookFireResult): dialog.HookRow[] uses files, shell, random {
+  return hookRows.hookRowsOfResult(result).map(row => noticed(row.outcome, row.event, row.name, row.words))
+}
+
+function withHooks(part: dialog.Part, rows: dialog.HookRow[]): dialog.Part {
+  if (rows.length == 0 || part.kind != "result") {
+    return part
+  }
+  return { ...part, hooks: (part.hooks ?? []).concat(rows) }
+}
+
+function hookLines(result: hookFire.HookFireResult): string[] {
+  let lines: string[] = []
+  for (const outcome of result.outcomes) {
+    const state = outcome.state
+    if (state.kind == "failed" || state.kind == "text") {
+      lines.push(state.text)
+      continue
+    }
+    if (state.kind != "answered") {
+      continue
+    }
+    for (const words of [state.answer.block, state.answer.stop, state.answer.notice]) {
+      if (words != null) {
+        lines.push(words)
+      }
+    }
+  }
+  for (const conflict of result.answer.conflicts) {
+    lines.push(conflict.words)
+  }
+  return lines
+}
+
+type Pending = { seat: string, parts: dialog.Part[] }
+
+let pending: Pending[] = []
+
+door function pend(seat: string, parts: dialog.Part[]) {
+  if (parts.length == 0) {
+    return
+  }
+  let kept: Pending[] = []
+  let added = false
+  for (const had of pending) {
+    if (had.seat == seat) {
+      kept.push({ seat, parts: had.parts.concat(parts) })
+      added = true
+    } else {
+      kept.push(had)
+    }
+  }
+  if (!added) {
+    kept.push({ seat, parts })
+  }
+  pending = kept
+}
+
+door function taken(seat: string): dialog.Part[] {
+  let out: dialog.Part[] = []
+  let kept: Pending[] = []
+  for (const had of pending) {
+    if (had.seat == seat) {
+      out = had.parts
+    } else {
+      kept.push(had)
+    }
+  }
+  pending = kept
+  return out
+}
+
+function shown(seat: string, result: hookFire.HookFireResult) uses screen {
+  for (const line of hookLines(result)) {
+    chat.told(seat, line)
+  }
+}
+
+function around(part: dialog.Part, input: json.Value, seat: string, mode: string, call: (given: json.Value) => dialog.Part uses files, shell, screen, network, clock, random, secrets): dialog.Part uses files, shell, screen, network, clock, random, secrets
+  requires part.kind == "call"
+{
+  const before = beforeToolHooks(part.name, part.id, input, seat, mode)
+  shown(seat, before)
+  const outcome = hookPermissionOutcomeOf(before, part.name)
+  if (outcome != null && outcome.behavior == "deny") {
+    return withHooks(dialog.result(part.id, prompts.toolUseError(outcome.message), true), hookRowsOf(before))
+  }
+  let given = input
+  const replaced = before.answer.input
+  if (replaced != null) {
+    given = { kind: "map", map: replaced }
+  }
+  const started = clock.now()
+  const result = call(given)
+  const after = afterToolHooks(part.name, part.id, given, result, clock.now() - started, seat, mode)
+  shown(seat, after)
+  const rows = hookRowsOf(before).concat(hookRowsOf(after))
+  if (after.answer.outputSet && result.kind == "result") {
+    const out = after.answer.output
+    const text = out != null && out.kind == "string" ? out.string : json.stringify(out)
+    return withHooks(dialog.result(part.id, text, result.failed), rows)
+  }
+  return withHooks(result, rows)
+}

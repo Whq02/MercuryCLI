@@ -1,0 +1,14 @@
+type AttributionTexts = { commit: string, pr: string }
+
+function getAttributionTexts(): AttributionTexts uses files, shell {
+  const credit = wirecore.at(settings.getInitialSettings(), "credit")
+  const flag = wirecore.at(credit, "mercury")
+  const mercury = flag != null && flag.kind == "bool" && flag.bool
+  const lines = wirecore.at(credit, "lines")
+  const commit = wirecore.at(lines, "commit")
+  const pr = wirecore.at(lines, "pr")
+  return {
+    commit: commit != null && commit.kind == "string" ? commit.string : mercury ? prompts.MERCURY_COMMIT_ATTRIBUTION : "",
+    pr: pr != null && pr.kind == "string" ? pr.string : mercury ? prompts.MERCURY_PR_ATTRIBUTION : ""
+  }
+}

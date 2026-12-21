@@ -1,0 +1,32 @@
+type CopyeditRowFacts = { row: copyeditEngine.CopyeditEngineRow, fit: copyeditFit.CopyeditFit, place: copyeditFiles.CopyeditFilePlace, best: bool }
+
+type CopyeditFacts = {
+  machine: copyeditFit.CopyeditMachine,
+  available: int | null,
+  slow: bool,
+  on: string | null,
+  remembered: string | null,
+  disconnected: string | null,
+  voice: copyeditVoice.CopyeditVoice | null,
+  rows: CopyeditRowFacts[]
+}
+
+function readCopyeditFacts(): CopyeditFacts uses files, shell, clock, random, screen fails copyeditFiles.CopyeditFileUnread {
+  const rows = copyeditTable.copyeditRows()
+  const machine = copyeditSession.copyeditMachine()
+  const best = copyeditFit.bestCopyeditFit(rows, machine)
+  let facts: CopyeditRowFacts[] = []
+  for (const row of rows) {
+    facts.push({ row, fit: copyeditFit.copyeditFit(row, machine), place: copyeditFiles.locateCopyeditFile(row), best: row.id == best })
+  }
+  return {
+    machine,
+    available: availableMemory.readAvailableRamBytes(),
+    slow: rows.length > 0 && rows.every(row => copyeditFit.copyeditOnCpu(row, machine)),
+    on: copyeditSession.copyeditSwitchOf(focusedConnector.conversationIdHere()),
+    remembered: globalConfig.getGlobalConfig().copyeditEngine,
+    disconnected: copyeditFiles.disconnectedCopyeditBank(),
+    voice: copyeditVoice.copyeditVoiceOfUser(),
+    rows: facts
+  }
+}

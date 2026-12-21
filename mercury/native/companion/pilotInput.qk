@@ -1,0 +1,40 @@
+let scene: pilotUi.Scene | null = null
+let started = 0
+
+door function hold(value: pilotUi.Scene | null) {
+  scene = value
+}
+
+door function received(value: pilotUi.Scene) uses shell {
+  if (value.press?.target == "stop") { pilotSignal.requestStop() }
+  hold(value)
+}
+
+door function take(): pilotUi.Scene | null {
+  const value = scene
+  scene = null
+  return value
+}
+
+door function start() uses clock {
+  started = clock.ticks()
+}
+
+door function now(): float uses clock {
+  return (clock.ticks() - started) / 1000000000.0
+}
+
+function typed(value: string): pilotUi.Input {
+  for (const c of value) {
+    const code = c.codePointAt(0) ?? 0
+    if (code < 32 || (code >= 127 && code <= 159) || (code >= 0xf700 && code <= 0xf8ff)) { return { key: "other" } }
+  }
+  return value == "" ? { key: "other" } : { key: "text", text: value }
+}
+
+function lost(mut s: pilotUi.Scene) {
+  pilotUi.leave(s)
+  s.access = false
+  s.changed = true
+  s.keys = new Map()
+}

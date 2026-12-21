@@ -1,0 +1,65 @@
+function canonical(chord: string): string | null {
+  const parsed = keysParser.parseChord(chord)
+  return parsed.length == 0 ? null : keysParser.chordToString(parsed)
+}
+
+function chordsIn(blocks: keysTypes.KeybindingBlock[], mut into: string[]) {
+  for (const block of blocks) {
+    for (const [chord, value] of block.bindings) {
+      if (value == null) {
+        continue
+      }
+      const key = canonical(chord)
+      if (key != null && !into.includes(key)) {
+        into.push(key)
+      }
+    }
+  }
+}
+
+function operatorBlocks(): keysTypes.KeybindingBlock[] uses files, shell {
+  let blocks: keysTypes.KeybindingBlock[] = []
+  for (const path of [loadUserBindings.getKeybindingsPath(), loadUserBindings.getProjectKeybindingsPath()]) {
+    if (path == null) {
+      continue
+    }
+    const raw = files.read(path) catch {
+      continue
+    }
+    const parsed = json.parse(raw) catch {
+      continue
+    }
+    const list = parsed != null && parsed.kind == "map" ? parsed.map.get("bindings") : null
+    if (list == null || list.kind != "list") {
+      continue
+    }
+    for (const block of list.list) {
+      if (loadUserBindings.isBlockShape(block)) {
+        blocks.push(loadUserBindings.blockOf(block))
+      }
+    }
+  }
+  return blocks
+}
+
+function getExtensionKeybindingBlocks(system: string): keysTypes.KeybindingBlock[] uses files, shell {
+  let taken: string[] = []
+  chordsIn(defaultBindings.DEFAULT_BINDINGS(system), taken)
+  chordsIn(operatorBlocks(), taken)
+  let blocks: keysTypes.KeybindingBlock[] = []
+  for (const ext of activeExtensions.activeFor("keybindings")) {
+    let bindings: Map<string, string | null> = new Map()
+    for (const binding of ext.resolution.keybindings) {
+      const key = canonical(binding.chord)
+      if (key == null || taken.includes(key)) {
+        continue
+      }
+      bindings.set(binding.chord, `command:${binding.target.startsWith("/") ? binding.target.slice(1) : binding.target}`)
+      taken.push(key)
+    }
+    if (bindings.size > 0) {
+      blocks.push({ context: "Chat", bindings })
+    }
+  }
+  return blocks
+}

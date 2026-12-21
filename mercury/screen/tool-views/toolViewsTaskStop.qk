@@ -1,0 +1,19 @@
+const MAX_COMMAND_LINES = 2
+const MAX_COMMAND_COLUMNS = 160
+
+function renderToolResultMessage(output: json.Value, verbose: bool, width: int): string[] {
+  const command = toolViewsRegistry.field(output, "command")
+  let shown = command
+  if (!verbose) {
+    shown = wrap.clip(command.split("\n").slice(0, MAX_COMMAND_LINES).join("\n"), MAX_COMMAND_COLUMNS, "").trim()
+  }
+  const cut = shown != command ? "\u{2026}" : ""
+  const finished = toolViewsRegistry.field(output, "already_finished")
+  if (finished != "") {
+    return MessageResponse.MessageResponse(`${shown}${cut} already ${finished}`, width, 0)
+  }
+  const ended = wirecore.at(output, "processes_ended")
+  const survivors = wirecore.number(output, "process_survivors")
+  const count = ended != null && ended.kind == "int" ? `${itemGap.GAP}ended ${ended.int} process${ended.int == 1 ? "" : "es"}${survivors > 0 ? ` (${survivors} unconfirmed)` : ""}` : ""
+  return MessageResponse.MessageResponse(`${shown}${cut} stopped${count}`, width, 0)
+}

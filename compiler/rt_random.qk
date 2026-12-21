@@ -1,0 +1,45 @@
+function bytes(h: block, n: number): int {
+  if (n < 0) {
+    return rt_fail.stop(13)
+  }
+  if (n > 0x07ffffffffffffff) {
+    return rt_fail.stop(4)
+  }
+  const out = rt_list.make(h, 0, n)
+  const data = load(out + layout.DATA)
+  if (rt_os.randomFill(data, n) != 0) {
+    return rt_fail.stop(7)
+  }
+  let i = n
+  while (i > 0) {
+    i -= 1
+    store(data + i * 8, load8(data + i))
+  }
+  store(out + layout.LENGTH, n)
+  return out
+}
+
+function secret(h: block, n: number): int {
+  const draw = protectedBytes(h, n)
+  rt_codec.hide(h, draw, false)
+  return draw
+}
+
+function connected(h: block, n: number, fd: handle): int {
+  const native = rt_network.connection(h, fd)
+  if (native < 0) { return rt_fail.stop(13) }
+  const draw = protectedBytes(h, n)
+  rt_codec.attach(h, native, rt_codec.hide(h, draw, true))
+  return draw
+}
+
+function protectedBytes(h: block, n: number): int {
+  if (n < 16 || n > 65536) {
+    return rt_fail.stop(14)
+  }
+  if (rt_os.shield(h) < 0) {
+    rt_fail.say(0x3a73746572636573, 0x69727020746f6e20, 0xa65746176, 21)
+    return rt_segment.exit(70)
+  }
+  return bytes(h, n)
+}

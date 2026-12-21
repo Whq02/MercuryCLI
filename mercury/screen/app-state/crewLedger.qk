@@ -1,0 +1,19 @@
+function crewLedgerClearable(facts: crewFacts.CrewmateFacts | null): bool {
+  return facts != null && crewFacts.crewSettled(facts)
+}
+
+function clearCrewmate(mut state: AppStateStore.AppState, id: string): bool {
+  if (!crewLedgerClearable(useCrewmateView.crewmateFacts(id, state.crew))) {
+    return false
+  }
+  state.crew = state.crew.filter(seat => seat.name != id)
+  state.crewOrders.push(`clear ${id}`)
+  if (state.viewingCrewmateTaskId == id) {
+    state.viewingCrewmateTaskId = null
+    state.viewSelectionMode = "none"
+  }
+  if (state.mainChatTaskId == id) {
+    state.mainChatTaskId = null
+  }
+  return true
+}

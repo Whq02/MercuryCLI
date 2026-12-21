@@ -1,0 +1,106 @@
+const ENGINE_LIVENESS_MS = 1000
+
+type ModelEngine = { picker: engineRows.EnginePickerFacts | null, ownPorts: int[] }
+
+type Held = { facts: engineFacts.EngineFacts | null, engine: localEngine.LocalEngine | null }
+
+let held: Held = { facts: null, engine: null }
+
+door function kept(): engineFacts.EngineFacts | null {
+  return held.facts
+}
+
+door function keptEngine(): localEngine.LocalEngine | null {
+  return held.engine
+}
+
+door function keep(facts: engineFacts.EngineFacts) {
+  held = { facts, engine: facts.engine }
+}
+
+door function forgetEngine() {
+  held.engine = null
+}
+
+function servedWords(served: localEngineContracts.EngineServed[]): string {
+  return served.map(row => `${row.port} ${row.pid}`).join(",")
+}
+
+function read(again: bool): engineFacts.EngineFacts uses files, shell, clock, random, screen {
+  if (again) {
+    forgetEngine()
+  }
+  const facts = engineFacts.readEngineFacts(keptEngine(), engineRoad.engineRoadActs())
+  keep(facts)
+  return facts
+}
+
+function useModelEngineFacts(): ModelEngine | null uses files, shell, secrets {
+  if (localServerTruth.localServerProbingOff()) {
+    return null
+  }
+  const facts = kept()
+  if (facts == null) {
+    return { picker: null, ownPorts: [] }
+  }
+  let picker = engineFacts.enginePickerFactsOf(facts)
+  const helper = helperModel.helperHeadingWords()
+  if (helper != null) {
+    picker.helper = helper
+  }
+  return { picker, ownPorts: facts.ownPorts }
+}
+
+function reread(): engineFacts.EngineFacts uses files, shell, network, clock, random, screen {
+  localDiscovery.refreshLocalDiscovery(true, clock.now())
+  return read(false)
+}
+
+type Noticed = (words: string) => void uses screen, clock, files, shell
+
+type Landed = () => void uses files, shell, clock, random, screen, secrets fails files.Denied
+
+function watch(open: () => bool, onNotice: Noticed, onFacts: Landed) uses files, shell, network, clock, random, screen, secrets {
+  if (localServerTruth.localServerProbingOff()) {
+    return
+  }
+  let version = engineRoad.engineRoadVersion()
+  let probed = localDiscovery.getCachedLocalDiscovery()?.probedAtMs ?? -1
+  let notice = engineRoad.engineRoadNotice()
+  let facts = read(false)
+  onFacts()
+  let asked = servedWords(facts.served)
+  while (open()) {
+    clock.sleep(ENGINE_LIVENESS_MS)
+    const nextVersion = engineRoad.engineRoadVersion()
+    const nextProbed = localDiscovery.getCachedLocalDiscovery()?.probedAtMs ?? -1
+    if (nextVersion != version || nextProbed != probed) {
+      version = nextVersion
+      probed = nextProbed
+      facts = read(false)
+      onFacts()
+      asked = servedWords(facts.served)
+    }
+    const said = engineRoad.engineRoadNotice()
+    if (said != notice) {
+      notice = said
+      if (said != null) {
+        onNotice(said)
+      }
+    }
+    const now = servedWords(engineServe.servedByEngine("session"))
+    if (now != asked) {
+      facts = reread()
+      onFacts()
+      asked = servedWords(facts.served)
+      probed = localDiscovery.getCachedLocalDiscovery()?.probedAtMs ?? -1
+      continue
+    }
+    if (facts.outsideAt.some(at => !engineServe.engineAddressHeld(at, ENGINE_LIVENESS_MS))) {
+      facts = reread()
+      onFacts()
+      asked = servedWords(facts.served)
+      probed = localDiscovery.getCachedLocalDiscovery()?.probedAtMs ?? -1
+    }
+  }
+}

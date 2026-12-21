@@ -1,0 +1,154 @@
+const REAP_BOUND_MS = 800
+const REAP_POLL_MS = 40
+
+type ProcessTreeKillReceipt = { ended: int, survivors: int[] }
+
+type PosixTableRow = { pid: int, ppid: int, pgid: int }
+
+function listPosixProcessTable(): PosixTableRow[] uses shell {
+  const listed = shell.run("ps -A -o pid=,ppid=,pgid=", 5000) catch {
+    return []
+  }
+  if (listed.code != 0) {
+    return []
+  }
+  let rows: PosixTableRow[] = []
+  for (const line of listed.stdout.split("\n")) {
+    const parts = line.trim().split(" ").filter(part => part != "")
+    if (parts.length < 3) {
+      continue
+    }
+    const pid = parseInt(parts[0])
+    const ppid = parseInt(parts[1])
+    const pgid = parseInt(parts[2])
+    if (pid != null && ppid != null && pgid != null) {
+      rows.push({ pid, ppid, pgid })
+    }
+  }
+  return rows
+}
+
+function collectPosixTargets(table: PosixTableRow[], roots: int[], groupPgid: int | null, own: int): int[] {
+  let byParent: Map<int, int[]> = new Map()
+  for (const row of table) {
+    byParent.set(row.ppid, [...(byParent.get(row.ppid) ?? []), row.pid])
+  }
+  let targets: int[] = []
+  let queue = [...roots]
+  while (queue.length > 0) {
+    const pid = queue.pop() ?? 0
+    if (targets.includes(pid)) {
+      continue
+    }
+    targets.push(pid)
+    for (const kid of byParent.get(pid) ?? []) {
+      queue.push(kid)
+    }
+  }
+  if (groupPgid != null) {
+    for (const row of table) {
+      if (row.pgid == groupPgid && !targets.includes(row.pid)) {
+        targets.push(row.pid)
+      }
+    }
+  }
+  return targets.filter(pid => pid != own && pid > 1)
+}
+
+function processStandsInTree(table: PosixTableRow[], rootPid: int, own: int): bool {
+  let byPid: Map<int, PosixTableRow> = new Map()
+  for (const row of table) {
+    byPid.set(row.pid, row)
+  }
+  let seen: int[] = []
+  let at = own
+  while (at > 1 && !seen.includes(at)) {
+    if (at == rootPid) {
+      return true
+    }
+    const row = byPid.get(at)
+    if (row == null) {
+      return false
+    }
+    if (row.pgid == rootPid) {
+      return true
+    }
+    seen.push(at)
+    at = row.ppid
+  }
+  return false
+}
+
+function filterOutZombies(pids: int[]): int[] uses shell {
+  if (pids.length == 0) {
+    return []
+  }
+  const listed = shell.run(`ps -o pid=,stat= -p ${pids.map(pid => String(pid)).join(",")}`, 5000) catch {
+    return pids
+  }
+  let alive: int[] = []
+  for (const line of listed.stdout.split("\n")) {
+    const parts = line.trim().split(" ").filter(part => part != "")
+    if (parts.length < 2) {
+      continue
+    }
+    const pid = parseInt(parts[0])
+    if (pid != null && !parts[1].startsWith("Z")) {
+      alive.push(pid)
+    }
+  }
+  return pids.filter(pid => alive.includes(pid))
+}
+
+function reapRemainingPids(pids: int[]): int[] uses shell, clock {
+  let remaining = pids.filter(pid => shell.alive(pid))
+  const started = clock.now()
+  while (remaining.length > 0 && clock.now() - started < REAP_BOUND_MS) {
+    clock.sleep(REAP_POLL_MS)
+    remaining = remaining.filter(pid => shell.alive(pid))
+  }
+  return remaining
+}
+
+function endProcessTree(pid: int, signal: string): ProcessTreeKillReceipt uses files, shell, clock {
+  const own = shell.self()
+  if (pid <= 1 || pid == own) {
+    return { ended: 0, survivors: [] }
+  }
+  if (files.system() == "windows") {
+    try {
+      shell.run(`taskkill.exe /PID ${pid} /T /F`, 5000)
+    } catch (e: shell.TimedOut | shell.NotStarted) {
+      shell.signal(pid, signal)
+    }
+    const left = reapRemainingPids([pid])
+    return { ended: 1 - left.length, survivors: left }
+  }
+  const table = listPosixProcessTable()
+  const ownRow = table.find(row => row.pid == own)
+  if ((ownRow != null && ownRow.pgid == pid) || processStandsInTree(table, pid, own)) {
+    return { ended: 0, survivors: shell.alive(pid) ? [pid] : [] }
+  }
+  const rootRow = table.find(row => row.pid == pid)
+  const groupPgid = rootRow != null && rootRow.pgid == pid ? pid : null
+  let targets = table.length > 0 ? collectPosixTargets(table, [pid], groupPgid, own) : [pid]
+  shell.signal(0 - pid, signal)
+  for (const target of targets) {
+    shell.signal(target, signal)
+  }
+  clock.sleep(REAP_POLL_MS)
+  const second = listPosixProcessTable()
+  if (second.length > 0) {
+    for (const target of collectPosixTargets(second, [pid, ...targets], groupPgid, own)) {
+      if (!targets.includes(target)) {
+        shell.signal(target, signal)
+        targets.push(target)
+      }
+    }
+  }
+  let remaining = reapRemainingPids(targets)
+  if (remaining.length > 0) {
+    remaining = filterOutZombies(remaining)
+  }
+  return { ended: targets.length - remaining.length, survivors: remaining }
+}

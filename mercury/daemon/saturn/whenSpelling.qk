@@ -1,0 +1,263 @@
+type WhenSpellingCompile =
+  | { kind: "ok", when: saturn.SaturnWhenV1 }
+  | { kind: "no", reason: string }
+
+const WHEN_SPELLING_EXAMPLES = ["6am", "18:30", "tomorrow 07:30", "in 20m", "every 5 minutes", "every hour at :07", "every day 09:00", "weekdays 9am", "every mon,fri 17:00", "0 9 * * 1-5"]
+
+const FORMS_LINE = "a time ('6am', '18:30'), 'tomorrow <time>', 'in <n>m/h/d', 'every <n> minutes', 'hourly', 'every day <time>', 'weekdays <time>', 'every mon,fri <time>', or a 5-field cron"
+
+const DAY_NUMBERS: Map<string, int> = { sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2, tuesday: 2, wed: 3, weds: 3, wednesday: 3, thu: 4, thur: 4, thurs: 4, thursday: 4, fri: 5, friday: 5, sat: 6, saturday: 6 }
+
+const AMPM = regex.compile("^(\\d{1,2})(?::([0-5]\\d))?\\s*(am|pm)$", "")
+const H24 = regex.compile("^([01]?\\d|2[0-3]):([0-5]\\d)$", "")
+const DELAY = regex.compile("^(\\d{1,5})\\s*(s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?|d|days?)$", "")
+const CONTROL = regex.compile("[\\x00-\\x1f\\x7f]", "")
+const SPACES = regex.compile("\\s+", "u")
+const AT_PREFIX = regex.compile("^at\\s+", "u")
+const IN_ARM = regex.compile("^in (.+)$", "")
+const TOMORROW_ARM = regex.compile("^tomorrow(?: (.+))?$", "")
+const HOUR_AT = regex.compile("^every hour at :?([0-5]?\\d)$", "")
+const EVERY_N = regex.compile("^every (\\d{1,2}) ?(m|min|mins|minutes?|h|hr|hrs|hours?)$", "")
+const DAILY_ARM = regex.compile("^(?:every day|daily)(?: (.+))?$", "")
+const WEEK_ARM = regex.compile("^(?:every )?(weekdays?|weekends?)(?: (.+))?$", "")
+const DAYS_ARM = regex.compile("^every ([a-z, ]+?) (.+)$", "")
+
+type TimeOfDay = { hour: int, minute: int }
+
+function group(m: regex.Match, text: string, k: int): string | null {
+  return regex.group(m, text, k)
+}
+
+function number(text: string): int {
+  let value = 0
+  for (let i = 0; i < text.length; i += 1) {
+    value = value * 10 + text.charCodeAt(i) - 48
+  }
+  return value
+}
+
+function parseTimeOfDay(raw: string): TimeOfDay | null {
+  const s = raw.trim().toLowerCase()
+  if (s == "noon") {
+    return { hour: 12, minute: 0 }
+  }
+  if (s == "midnight") {
+    return { hour: 0, minute: 0 }
+  }
+  const ampm = regex.find(AMPM, s, 0)
+  if (ampm != null) {
+    const h = number(group(ampm, s, 1) ?? "")
+    if (h < 1 || h > 12) {
+      return null
+    }
+    const minutes = group(ampm, s, 2)
+    const minute = minutes != null ? number(minutes) : 0
+    const hour = group(ampm, s, 3) == "pm" ? (h == 12 ? 12 : h + 12) : h == 12 ? 0 : h
+    return { hour, minute }
+  }
+  const h24 = regex.find(H24, s, 0)
+  if (h24 != null) {
+    return { hour: number(group(h24, s, 1) ?? ""), minute: number(group(h24, s, 2) ?? "") }
+  }
+  return null
+}
+
+function nextLocalOccurrence(spelling: string, fromMs: int, hour: int, minute: int, dayOffset: int): WhenSpellingCompile uses files, shell {
+  const base = dates.civil(cron.localWall(fromMs))
+  if (base == null) {
+    return no(`'${spelling}' is not a schedule spelling — ${FORMS_LINE}`)
+  }
+  const candidate = cron.localInstant(base.year, base.month - 1, base.day + dayOffset, hour, minute, 0, 0)
+  const at = cron.nextLocalInstant(candidate, fromMs + 1)
+  const landed = dates.civil(cron.localWall(candidate))
+  const skipped = landed == null || landed.hour != hour || landed.minute != minute
+  if (dayOffset == 0 && (at <= fromMs || (skipped && hour * 60 + minute < base.hour * 60 + base.minute))) {
+    return nextLocalOccurrence(spelling, fromMs, hour, minute, 1)
+  }
+  if (skipped) {
+    return no(`'${spelling}' does not exist in ${cron.timeZone()}: the clocks skip that time that night. Pass a time outside the skipped hour, or 'in 20m'.`)
+  }
+  return ok({ kind: "at", atMs: at, spelling })
+}
+
+function ok(when: saturn.SaturnWhenV1): WhenSpellingCompile {
+  return { kind: "ok", when }
+}
+
+function no(reason: string): WhenSpellingCompile {
+  return { kind: "no", reason }
+}
+
+function every(cronText: string, spelling: string): WhenSpellingCompile {
+  if (cron.parseCronExpression(cronText) == null) {
+    return no(`'${spelling}' compiled to an expression the cron parser refuses ('${cronText}')`)
+  }
+  return ok({ kind: "every", cron: cronText, spelling })
+}
+
+function parseDelayMs(s: string): int | null {
+  if (s == "a minute" || s == "one minute") {
+    return 60000
+  }
+  if (s == "an hour" || s == "one hour") {
+    return 3600000
+  }
+  if (s == "a day" || s == "one day") {
+    return 86400000
+  }
+  const m = regex.find(DELAY, s, 0)
+  if (m == null) {
+    return null
+  }
+  const n = number(group(m, s, 1) ?? "")
+  if (n == 0) {
+    return null
+  }
+  const unit = (group(m, s, 2) ?? "s")[0]
+  return unit == "s" ? n * 1000 : unit == "m" ? n * 60000 : unit == "h" ? n * 3600000 : n * 86400000
+}
+
+function timeOfClause(clause: string): TimeOfDay | null {
+  return parseTimeOfDay(regex.replace(AT_PREFIX, clause, ""))
+}
+
+function compileWhenSpelling(raw: string, nowMs: int): WhenSpellingCompile uses files, shell {
+  const spelling = raw.trim()
+  if (spelling.length == 0) {
+    return no(`say when — ${FORMS_LINE}`)
+  }
+  if (secretRefusal.units(spelling) > saturn.SATURN_SPELLING_CAP) {
+    return no(`a schedule spelling stays under ${saturn.SATURN_SPELLING_CAP} characters`)
+  }
+  if (regex.test(CONTROL, spelling)) {
+    return no("a schedule spelling is one plain line")
+  }
+  const s = regex.replace(SPACES, spelling.toLowerCase(), " ")
+
+  const fields = cron.parseCronExpression(spelling)
+  if (fields != null) {
+    if (!cron.cronHasCalendarDate(fields)) {
+      return no(`'${spelling}' matches no calendar date — check the day and month`)
+    }
+    return ok({ kind: "every", cron: regex.replace(SPACES, spelling, " "), spelling })
+  }
+
+  const inArm = regex.find(IN_ARM, s, 0)
+  if (inArm != null) {
+    const clause = group(inArm, s, 1) ?? ""
+    const delay = parseDelayMs(clause)
+    if (delay == null) {
+      return no(`'in ${clause}' is not a delay — 'in 20m', 'in 2h', 'in a minute'`)
+    }
+    return ok({ kind: "at", atMs: nowMs + delay, spelling })
+  }
+
+  const tomorrowArm = regex.find(TOMORROW_ARM, s, 0)
+  if (tomorrowArm != null) {
+    const clause = group(tomorrowArm, s, 1)
+    if (clause == null || clause == "morning") {
+      return nextLocalOccurrence(spelling, nowMs, 9, 0, 1)
+    }
+    const time = timeOfClause(clause)
+    if (time == null) {
+      return no(`'${clause}' is not a time — 'tomorrow 07:30', 'tomorrow 6am', 'tomorrow morning'`)
+    }
+    return nextLocalOccurrence(spelling, nowMs, time.hour, time.minute, 1)
+  }
+
+  if (s == "hourly" || s == "every hour") {
+    return every("0 * * * *", spelling)
+  }
+  if (s == "every minute") {
+    return every("* * * * *", spelling)
+  }
+  const hourAt = regex.find(HOUR_AT, s, 0)
+  if (hourAt != null) {
+    return every(`${number(group(hourAt, s, 1) ?? "")} * * * *`, spelling)
+  }
+  const everyN = regex.find(EVERY_N, s, 0)
+  if (everyN != null) {
+    const n = number(group(everyN, s, 1) ?? "")
+    const hours = (group(everyN, s, 2) ?? "m")[0] == "h"
+    if (n == 0) {
+      return no(`'${spelling}' names a zero interval`)
+    }
+    if (hours && n > 23) {
+      return no(`'every ${n} hours' does not fit a day — use 'every 12 hours' or a time like 'daily 9am'`)
+    }
+    if (!hours && n > 59) {
+      return no(`'every ${n} minutes' does not fit an hour — use 'hourly' or a wider interval`)
+    }
+    if (n == 1) {
+      return every(hours ? "0 * * * *" : "* * * * *", spelling)
+    }
+    const cronText = hours ? `0 */${n} * * *` : `*/${n} * * * *`
+    const uneven = cron.unevenStepWords(cronText)
+    if (uneven != null) {
+      const size = hours ? 24 : 60
+      let divisors: string[] = []
+      for (let step = 1; step < size; step += 1) {
+        if (size % step == 0) {
+          divisors.push(`${step}`)
+        }
+      }
+      return no(`${n} does not divide ${hours ? "a day" : "an hour"} evenly. '${cronText}': ${uneven}. For equal intervals choose ${divisors.join(", ")} ${hours ? "hours" : "minutes"}.`)
+    }
+    return every(cronText, spelling)
+  }
+  const dailyArm = regex.find(DAILY_ARM, s, 0)
+  if (dailyArm != null) {
+    const clause = group(dailyArm, s, 1)
+    if (clause == null) {
+      return no("say the time too — 'every day 09:00', 'daily 6pm'")
+    }
+    const time = timeOfClause(clause)
+    if (time == null) {
+      return no(`'${clause}' is not a time — 'every day 09:00', 'daily 6pm'`)
+    }
+    return every(`${time.minute} ${time.hour} * * *`, spelling)
+  }
+  const weekArm = regex.find(WEEK_ARM, s, 0)
+  if (weekArm != null) {
+    const dow = (group(weekArm, s, 1) ?? "").startsWith("weekday") ? "1-5" : "0,6"
+    const clause = group(weekArm, s, 2)
+    if (clause == null) {
+      return no("say the time too — 'weekdays 9am', 'weekends 10:00'")
+    }
+    const time = timeOfClause(clause)
+    if (time == null) {
+      return no(`'${clause}' is not a time — 'weekdays 9am', 'weekends 10:00'`)
+    }
+    return every(`${time.minute} ${time.hour} * * ${dow}`, spelling)
+  }
+  const daysArm = regex.find(DAYS_ARM, s, 0)
+  if (daysArm != null) {
+    const names = (group(daysArm, s, 1) ?? "").split(",").map(d => d.trim()).filter(d => d.length > 0)
+    let nums: int[] = []
+    let all = names.length > 0
+    for (const name of names) {
+      const n = DAY_NUMBERS.get(name)
+      if (n == null) {
+        all = false
+      } else if (!nums.includes(n)) {
+        nums.push(n)
+      }
+    }
+    if (all) {
+      const clause = group(daysArm, s, 2) ?? ""
+      const time = timeOfClause(clause)
+      if (time == null) {
+        return no(`'${clause}' is not a time — 'every monday 9am', 'every mon,fri 17:00'`)
+      }
+      const dow = nums.sorted().map(n => `${n}`).join(",")
+      return every(`${time.minute} ${time.hour} * * ${dow}`, spelling)
+    }
+  }
+
+  const time = timeOfClause(s)
+  if (time != null) {
+    return nextLocalOccurrence(spelling, nowMs, time.hour, time.minute, 0)
+  }
+
+  return no(`'${spelling}' is not a schedule spelling — ${FORMS_LINE}`)
+}

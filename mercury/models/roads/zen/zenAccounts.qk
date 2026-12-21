@@ -1,0 +1,48 @@
+const ZEN_API_BASE_URL = "https://opencode.ai/zen/v1"
+const ZEN_GO_API_BASE_URL = "https://opencode.ai/zen/go/v1"
+const ZEN_ENV_KEY = "OPENCODE_API_KEY"
+
+ring(256) let goneBases: string[] = []
+
+function zenFallbackBase(base: string): string | null {
+  if (base.endsWith("/zen/go/v1")) {
+    return `${base.slice(0, base.length - 10)}/inference/go/v1`
+  }
+  if (base.endsWith("/zen/v1")) {
+    return `${base.slice(0, base.length - 7)}/inference/v1`
+  }
+  return null
+}
+
+door function gone(base: string): bool {
+  return goneBases.includes(base)
+}
+
+door function moved(base: string) {
+  if (!goneBases.includes(base)) {
+    goneBases.push(base)
+  }
+}
+
+function zenServingBase(base: string): string {
+  return gone(base) ? (zenFallbackBase(base) ?? base) : base
+}
+
+function zenApiBase(): string uses shell {
+  return zenServingBase(compatRoadAccounts.apiBase("zen"))
+}
+
+function zenGoApiBase(): string uses shell {
+  let base = (shell.env("MERCURY_ZEN_GO_API_BASE") ?? "").trim()
+  if (base == "") {
+    base = ZEN_GO_API_BASE_URL
+  }
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  return zenServingBase(base)
+}
+
+function zenGoUsageUrl(): string uses shell {
+  return `${zenGoApiBase()}/usage`
+}

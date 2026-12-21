@@ -1,0 +1,9 @@
+const DESCRIPTION = { today: "Fetch HTTP(S) pages without credentials. Returns the page's body as Markdown — the HTML head and its title are not included — or a saved binary path. Sparse HTML on public hosts may send the full URL to r.jina.ai; private addresses are excluded and no cookies or credentials go to that reader. Repeat pulls ride a fifteen-minute cache.", text: "Fetch HTTP(S) without credentials. Get the body as Markdown without the HTML head and title, or the saved binary path. Sparse public HTML can send the full URL to `r.jina.ai`, never private addresses, cookies or credentials. Repeat requests use a 15-minute cache." }
+
+const FIELD_URL = { today: "Single URL (use url or urls)", text: "One URL. Use url or urls." }
+
+const FIELD_URLS = { today: "1–3 URLs in order, each with its own result and permission; page text is bounded to 38,000 bytes each, total result 132,000 bytes", text: "1–3 ordered URLs with separate results and permissions. Maximum 38000 bytes per page and 132000 bytes total." }
+
+const FIELD_FROM = { today: "Continue at the character offset the previous result names", text: "Continue at the previous character offset in the result." }
+
+const FIELD_PROMPT = { today: "Ask a model for a reading of the page; omit to receive the page’s own words", text: "Ask a model to interpret the page. Omit for the original words." }

@@ -1,0 +1,15 @@
+function CrewChatPanel(rows: boardChat.ChatRow[], board: boardImplementation.State, columns: int, termRows: int, compact: bool, t: mercuryTokens.Tokens): string[] {
+  const center: widgetsComponents.Center = { view: "workbench", subtitle: "", footer: "", footerWarning: "", captureInput: false, closeKeys: "none", bodyScrolls: false }
+  const head = ThemedText.dimColor("PROMPTS") + itemGap.GAP + style.paint("Crew chat", { ...style.plain(), bold: true }) + itemGap.GAP + ThemedText.dimColor("SAVED PROMPTS")
+  return widgetsComponents.CommandCenter(center, [head, ...boardImplementation.view(rows, board, max(1, columns - 6), max(3, termRows - 8), t)], columns, termRows, compact, t)
+}
+
+function section(key: keys.Key): panelParts.SectionId | null {
+  if (key.name == "tab") {
+    return key.shift ? "prompts" : "saved"
+  }
+  if (key.name == "text" && key.text == "1") {
+    return "prompts"
+  }
+  return key.name == "text" && key.text == "3" ? "saved" : null
+}

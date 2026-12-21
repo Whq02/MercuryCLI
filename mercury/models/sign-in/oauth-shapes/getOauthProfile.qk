@@ -1,0 +1,14 @@
+const PROFILE_TIMEOUT_MS = 10000
+
+function getOauthProfileFromOauthToken(accessToken: string): oauthShapesTypes.OAuthProfileResponse | null uses network {
+  const r = fetchDeadline.fetchWithProviderDeadline("anthropic", PROFILE_TIMEOUT_MS, "GET", `${oauth.BASE_API_URL}/api/oauth/profile`, { authorization: `Bearer ${accessToken}`, "content-type": "application/json" }, "")
+  if (r.status != 200) {
+    return null
+  }
+  try {
+    const profile: oauthShapesTypes.OAuthProfileResponse = json.parse(r.body)
+    return profile
+  } catch {
+    return null
+  }
+}

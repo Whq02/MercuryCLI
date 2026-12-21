@@ -1,0 +1,430 @@
+type CloudOptions = { cwd: string | null, mode: string | null, stopped: (() => bool) | null, print: ((text: string) => void uses files, shell, network, clock, random, secrets, screen) | null, write: ((line: string) => void uses files, shell, clock, screen) | null, confirm: ((question: string) => bool uses files, shell, network, clock, random, secrets, screen) | null, out: presentation.CloudStream | null, tell: presentation.Tell | null, holdSettings: bool }
+
+failure CloudRefused { message: string }
+
+
+function options(): CloudOptions {
+  return { cwd: null, mode: null, stopped: null, print: null, write: null, confirm: null, out: null, tell: null, holdSettings: false }
+}
+
+function userMode(): string uses files, shell {
+  const mode = wirecore.at(wirecore.at(settings.getSettingsForSource("userSettings"), "cloudRunners"), "mode")
+  return mode != null && mode.kind == "string" ? mode.string : cloudRunnerModes.CLOUD_RUNNER_MODE_DEFAULT
+}
+
+function ownTerminal(inside: string): string {
+  return `This needs your own yes: ${inside}. Run it in a terminal of your own, outside a Mercury session.`
+}
+
+function one(rest: string[], most: int = 1): string fails CloudRefused {
+  if (rest.length < 1 || rest.length > most) {
+    fail CloudRefused { message: presentation.CLOUD_HELP_TEXT }
+  }
+  if (!regex.test(presentation.RUNNER_ID_RE, rest[0])) {
+    fail CloudRefused { message: "Give the runner id from cloud ls." }
+  }
+  return rest[0]
+}
+
+
+type May = { refused: string, ask: ((question: string) => bool uses files, shell, network, clock, random, secrets, screen) | null }
+
+const CLI_PROFILE_FLAGS = ["--target", "--cap-usd", "--shards", "--parallel", "--max-seconds", "--idle-seconds", "--cache-volume", "--runtime", "--image", "--max-network-usd", "--setup"]
+
+function ciQuestion(plan: cloudCi.CiConsent): string {
+  const rented = plan.vendor == "modal" ? ` Modal bills your account for the sandbox, up to the compute cap of ${plan.capUsd ?? 0.0}.` : plan.vendor == "vast" ? ` Vast.ai bills your account at ${(plan.ratePerHourUsd ?? 0.0).toFixed(2)}/hr with its disk; an estimate, not a cap.` : ""
+  const first = plan.command[0] ?? ""
+  return `${plan.shards == 1 ? `Run ${first}` : `Start ${first} ${plan.shards} times`} on ${plan.target} now? It gets your commit and your tracked changes.${rented}`
+}
+
+function mayStart(action: string, o: CloudOptions): May uses files, shell, clock, screen {
+  const mode = o.mode ?? userMode()
+  if (mode == "auto") {
+    return { refused: "", ask: null }
+  }
+  if (mode == "off") {
+    return { refused: `Cloud runners are off, so mercury cloud ${action} started nothing. Run mercury cloud mode ask at your terminal to turn them on.`, ask: null }
+  }
+  const inside = operatorCaller.callerInsideMercury()
+  if (inside != null) {
+    return { refused: ownTerminal(inside), ask: null }
+  }
+  const confirm = o.confirm
+  if (confirm != null) {
+    return { refused: "", ask: confirm }
+  }
+  if (!screen.isTerminal("in")) {
+    return { refused: `cloudRunners.mode is ask, and there is no terminal here to ask at, so mercury cloud ${action} started nothing. Run it from your terminal.`, ask: null }
+  }
+  return { refused: "", ask: (question: string) => installerUpgrade.askYesNo(question) }
+}
+
+function stripFlag(list: string[], key: string): string[] {
+  let out: string[] = []
+  for (let i = 0; i < list.length; i += 1) {
+    if (list[i] == key) {
+      i += 1
+      continue
+    }
+    out.push(list[i])
+  }
+  return out
+}
+
+function composeCliProfileArgs(rest: string[], cwd: string): string[] uses files fails CloudRefused {
+  let flags: Map<string, string> = new Map()
+  for (let i = 0; i < rest.length; i += 2) {
+    const name = rest[i]
+    const value = rest[i + 1] ?? ""
+    if (!CLI_PROFILE_FLAGS.includes(name) || flags.has(name) || value == "" || i + 1 >= rest.length) {
+      fail CloudRefused { message: "Unknown, repeated or incomplete cloud ci option: " + name }
+    }
+    flags.set(name, value)
+  }
+  if (flags.has("--runtime") && flags.has("--image")) {
+    fail CloudRefused { message: "Choose an image or bare SSH, not both." }
+  }
+  const target = flags.get("--target") ?? ""
+  if (target == "") {
+    fail CloudRefused { message: `Choose a target with --target box:NAME, --target modal[:im-ID], or --target vast[:ID], and either save ${cloudCiSkill.CLOUD_CI_PROFILE_REL} or pass -- COMMAND [ARG \u{2026}].` }
+  }
+  const saved = cloudCiSkill.loadSavedCiProfile(cwd) catch (e) {
+    fail CloudRefused { message: e.message }
+  }
+  if (saved == null) {
+    fail CloudRefused { message: `No saved CI profile at ${cloudCiSkill.CLOUD_CI_PROFILE_REL} and no -- COMMAND given. Run mercury cloud profile --save or pass -- COMMAND [ARG \u{2026}].` }
+  }
+  const cap = flags.get("--cap-usd")
+  const capUsd = cap == null ? null : parseNumber(cap) ?? 0.0 / 0.0
+  const cliShards = flags.has("--shards") ? parseInt(flags.get("--shards") ?? "") : null
+  const cliParallel = flags.has("--parallel") ? parseInt(flags.get("--parallel") ?? "") : null
+  const cliMaxSeconds = flags.has("--max-seconds") ? parseInt(flags.get("--max-seconds") ?? "") : null
+  const maxSeconds = cliMaxSeconds ?? saved.profile.limits.maxSeconds
+  const maxShards = cliShards ?? saved.profile.shards?.total ?? 1
+  let profile = saved.profile
+  const shards = saved.profile.shards
+  if (cliShards != null) {
+    profile = { ...saved.profile, shards: cliShards == 1 ? null : { total: cliShards, parallel: cliParallel ?? shards?.parallel ?? min(4, cliShards), indexBase: shards?.indexBase ?? 1 } }
+  } else if (cliParallel != null && shards != null) {
+    profile = { ...saved.profile, shards: { ...shards, parallel: cliParallel } }
+  }
+  const composed = cloudCiSkill.composeCloudCiArgs(profile, { target, capUsd, maxSeconds, maxShards }) catch (e) {
+    fail CloudRefused { message: e.message }
+  }
+  const split = composed.args.indexOf("--")
+  let merged = composed.args.slice(0, split)
+  const tail = composed.args.slice(split)
+  if (flags.has("--runtime")) {
+    merged = [...stripFlag(stripFlag(merged, "--runtime"), "--image"), "--runtime", flags.get("--runtime") ?? ""]
+  }
+  if (flags.has("--image")) {
+    merged = [...stripFlag(stripFlag(merged, "--runtime"), "--image"), "--image", flags.get("--image") ?? ""]
+  }
+  for (const key of ["--idle-seconds", "--cache-volume", "--max-network-usd", "--setup"]) {
+    if (flags.has(key)) {
+      merged = [...stripFlag(merged, key), key, flags.get(key) ?? ""]
+    }
+  }
+  return [...merged, ...tail]
+}
+
+function factsOf(facts: rental.VastRentalCardFacts | null): presentation.VastFactsLike | null {
+  if (facts == null) {
+    return null
+  }
+  return { ratePerHourUsd: facts.ratePerHourUsd, limitSeconds: facts.limitSeconds, estimatedComputeUsd: facts.estimatedComputeUsd, inetUpCostPerGb: facts.inetUpCostPerGb, inetDownCostPerGb: facts.inetDownCostPerGb, maxNetworkUsd: facts.maxNetworkUsd, freeNetworkOffer: facts.freeNetworkOffer, unconfirmedNotices: facts.unconfirmedNotices }
+}
+
+function planOf(plan: cloudCi.CiConsent): presentation.CiPlan {
+  return { target: plan.target, vendor: plan.vendor, capUsd: plan.capUsd, shards: plan.shards, command: plan.command, buildsDefaultImage: plan.buildsDefaultImage, defaultImageBuildEstimateSeconds: plan.defaultImageBuildEstimateSeconds, vast: factsOf(plan.vast), ratePerHourUsd: plan.ratePerHourUsd, limitSeconds: plan.limitSeconds, estimatedComputeUsd: plan.estimatedComputeUsd, inetUpCostPerGb: plan.inetUpCostPerGb, inetDownCostPerGb: plan.inetDownCostPerGb }
+}
+
+function agentQuestion(plan: cloudAgent.AgentPlan): string uses files, shell, screen, clock, random, secrets {
+  let unpriced: string[] = []
+  for (const name of plan.models) {
+    const basis = modelCost.modelPricingBasis(name) catch { "unpriced" }
+    if (basis == "unpriced") {
+      unpriced.push(name)
+    }
+  }
+  const noPrice = unpriced.length > 0 ? ` Mercury has no price for ${unpriced.join(", ")}; only the ${plan.maxCalls}-call limit applies there.` : ""
+  const rented = plan.vendor == "modal" ? ` Modal bills your account for the sandbox, up to the compute cap of $${plan.capUsd ?? 0.0}.` : plan.vendor == "vast" ? ` Vast.ai bills your account at $${(plan.ratePerHourUsd ?? 0.0).toFixed(2)}/hr with its disk; an estimate, not a cap.` : ""
+  return `Start an agent on ${plan.target} now? It gets your committed work and runs without permission prompts on that machine. This computer makes its model calls (${plan.models.join(", ")}) on your accounts until they have cost $${plan.modelBudgetUsd} or number ${plan.maxCalls}; up to ${plan.callsInFlight} calls already running can pass the cost.${noPrice}${rented}`
+}
+
+function agentPlanOf(plan: cloudAgent.AgentPlan): presentation.AgentPlan {
+  return { target: plan.target, vendor: plan.vendor, capUsd: plan.capUsd, buildsDefaultImage: plan.buildsDefaultImage, defaultImageBuildEstimateSeconds: plan.defaultImageBuildEstimateSeconds, vast: factsOf(plan.vast), ratePerHourUsd: plan.ratePerHourUsd, limitSeconds: plan.limitSeconds, estimatedComputeUsd: plan.estimatedComputeUsd, inetUpCostPerGb: plan.inetUpCostPerGb, inetDownCostPerGb: plan.inetDownCostPerGb, maxNetworkUsd: plan.maxNetworkUsd, unconfirmedNotices: plan.unconfirmedNotices, models: plan.models, modelBudgetUsd: plan.modelBudgetUsd, maxCalls: plan.maxCalls }
+}
+
+function progressOf(event: rental.CloudRentalProgress): presentation.Progress {
+  if (event.type == "image-build-start") {
+    return { type: event.type, estimatedSeconds: event.estimatedSeconds }
+  }
+  if (event.type == "image-build-done") {
+    return { type: event.type, elapsedMs: event.elapsedMs }
+  }
+  return { type: event.type }
+}
+
+function cloudCommand(given: string[], o: CloudOptions): int uses files, shell, network, clock, random, secrets, screen {
+  const output = presentation.cloudOutputArgs(given, o.write == null && o.print == null && screen.isTerminal())
+  const args = output.args
+  const out = o.out
+  let ui: presentation.CloudSession | null = out != null ? presentation.createCloudSession(args[0] ?? null, args.slice(1), out, o.tell) : output.readable ? presentation.createCloudSession(args[0] ?? null, args.slice(1), presentation.stdoutStream(), null) : null
+  const say = (text: string) => {
+    if (ui != null) {
+      presentation.print(ui, text) catch { }
+    } else if (o.print != null) {
+      o.print(text)
+    } else {
+      screen.print(text)
+    }
+  }
+  const put = (line: string) => {
+    if (o.write != null) {
+      o.write(line)
+    }
+    if (ui != null) {
+      presentation.write(ui, line) catch { }
+    } else if (o.write == null) {
+      const text = machineJson.machineJsonFromText(line) catch { line }
+      screen.write(text)
+    }
+  }
+  const code = run(args, o, ui, say, put, output.json) catch (e) {
+    say(e.kind == "CloudRefused" ? e.message : `${e}`)
+    1
+  }
+  if (ui != null) {
+    presentation.close(ui)
+  }
+  return code
+}
+
+function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession | null, say: (text: string) => void uses files, shell, network, clock, random, secrets, screen, put: (line: string) => void uses files, shell, clock, screen, asJson: bool): int uses files, shell, network, clock, random, secrets, screen fails CloudRefused {
+  const action = args.at(0) ?? ""
+  const rest = args.slice(1)
+  if (action == "" || action == "--help" || action == "-h") {
+    say(presentation.CLOUD_HELP_TEXT)
+    return 0
+  }
+  if (action == "mode") {
+    if (rest.length == 0) {
+      say(userMode())
+      return 0
+    }
+    const mode = rest[0]
+    if (rest.length != 1 || (mode != "off" && mode != "ask" && mode != "auto")) {
+      fail CloudRefused { message: "Usage: mercury cloud mode [off|ask|auto]" }
+    }
+    if (mode != "off") {
+      const inside = operatorCaller.callerInsideMercury()
+      if (inside != null) {
+        fail CloudRefused { message: ownTerminal(inside) }
+      }
+      let confirm = o.confirm
+      if (confirm == null && screen.isTerminal("in") && screen.isTerminal("error")) {
+        confirm = (words: string) => installerUpgrade.askYesNo(words)
+      }
+      if (confirm == null) {
+        fail CloudRefused { message: "Turning on cloud runners needs your confirmation. Run mercury cloud mode " + mode + " at your terminal." }
+      }
+      const question = mode == "ask" ? "Turn cloud runners on? Mercury will ask before each start. A start sends your work to another machine and can bill your accounts." : "Turn cloud runners on without asking? Any cloud start, including one an agent requests, can then send your work to another machine and bill your accounts."
+      if (!confirm(question)) {
+        say("Cloud runner mode unchanged.")
+        return 0
+      }
+    }
+    const trouble = settings.updateSettingsForSource("userSettings", { cloudRunners: { mode } })
+    if (trouble != "") {
+      fail CloudRefused { message: trouble }
+    }
+    say(mode)
+    return 0
+  }
+  if (action == "ls") {
+    if (rest.length > 0) {
+      fail CloudRefused { message: presentation.CLOUD_HELP_TEXT }
+    }
+    const records = runnerLease.listRunnerRecords() catch (e) {
+      fail CloudRefused { message: e.message }
+    }
+    const sorted = records.sorted((a, b) => a.startedAt.localeCompare(b.startedAt))
+    if (ui != null) {
+      presentation.renderLs(ui, sorted)
+      return 0
+    }
+    const now = clock.now()
+    for (const record of sorted) {
+      const expired = (presentation.parsedMs(record.expiresAt) ?? now + 1) <= now
+      const state = record.status == "running" && expired ? "past its time limit" : record.status
+      const reason = record.reason
+      say(`${record.id}${itemGap.GAP}${record.vendor}${itemGap.GAP}${state}${reason != null && reason != "" ? ` (${reason})` : ""}${itemGap.GAP}started ${record.startedAt}${itemGap.GAP}ends ${record.expiresAt}`)
+    }
+    return 0
+  }
+  if (action == "logs") {
+    const id = one(rest, 3)
+    if (rest.length == 2 || (rest.length == 3 && rest[1] != "--from")) {
+      fail CloudRefused { message: presentation.CLOUD_HELP_TEXT }
+    }
+    const tail = runnerEvents.readRunnerEvents(id, rest.length == 3 ? parseInt(rest[2]) ?? 0 : 0) catch (e) {
+      fail CloudRefused { message: e.message }
+    }
+    if (ui != null) {
+      presentation.beginLogs(ui, id) catch (e) {
+        fail CloudRefused { message: e.message }
+      }
+    }
+    for (const line of tail.lines) {
+      put(line + "\n")
+    }
+    put(json.stringify({ runner: id, type: "cursor", next: tail.next }) + "\n")
+    return 0
+  }
+  if (action == "down") {
+    const id = one(rest)
+    const release = () => {
+      runnerLease.markRunnerStopping(id, "operator") catch (e) {
+        fail presentation.DownFailed { message: e.message }
+      }
+      runnerFollow.stopRunnerFollower(id)
+      runnerLease.releaseRunnerRecord(id, "operator") catch (e) {
+        fail presentation.DownFailed { message: e.message }
+      }
+    }
+    const forget = () => {
+      cloudAgent.forgetCloudAgent(id)
+      cloudCi.forgetCloudCi(id)
+    }
+    if (ui != null) {
+      return presentation.runDown(ui, id, release, forget) catch (e) {
+        fail CloudRefused { message: e.message }
+      }
+    }
+    release() catch (e) {
+      fail CloudRefused { message: e.message }
+    }
+    forget()
+    say(`Runner ${id} is down.`)
+    return 0
+  }
+  if (o.holdSettings && (action == "ci" || action == "agent" || action == "attach")) {
+    readOnce.holdSettingsForThisProcess()
+  }
+  if (action == "ci") {
+    const first = rest.at(0)
+    const delegated = first == "run" || first == "status"
+    const session = rest.length == 0 || delegated ? operatorCaller.callerSessionId() : null
+    if (delegated && session == null) {
+      fail CloudRefused { message: "A CI budget belongs to a chat. Open /cloud in that chat and choose CI." }
+    }
+    if (session != null) {
+      return grant.askGrantedCi(session, say)
+    }
+    const may = mayStart("ci", o)
+    if (may.refused != "") {
+      say(may.refused)
+      return 1
+    }
+    const ask = may.ask
+    const asked = (question: string): bool => {
+      const yes = ask != null && ask(question)
+      if (!yes) {
+        say("Nothing was started.")
+      }
+      return yes
+    }
+    let ciArgs = rest
+    if (!rest.includes("--")) {
+      ciArgs = composeCliProfileArgs(rest, o.cwd ?? filesystem.cwd()) catch (e) {
+        put(json.stringify(runnerEvents.failedRow(e.message)) + "\n")
+        fail CloudRefused { message: e.message }
+      }
+    }
+    const confirm = (plan: cloudCi.CiConsent): bool => {
+      if (ui != null) {
+        const yes = presentation.confirmCi(ui, planOf(plan), ask == null ? null : asked) catch (e) {
+          say(`${e}`)
+          false
+        }
+        return yes
+      }
+      return ask == null || asked(ciQuestion(plan))
+    }
+    const progress = (event: rental.CloudRentalProgress) => {
+      if (ui != null) {
+        presentation.onProgress(ui, progressOf(event))
+      }
+    }
+    try {
+      return cloudCi.runCloudCi(ciArgs, { cwd: o.cwd ?? filesystem.cwd(), stopped: o.stopped ?? (() => false), write: put, confirm, onProgress: progress })
+    } catch (e: computeTransport.ComputeStopped) {
+      fail CloudRefused { message: e.reason }
+    } catch (e: computeTransport.ComputeFailed | vastNetworkWatch.NetworkLimitError) {
+      fail CloudRefused { message: e.message }
+    }
+  }
+  if (action == "attach") {
+    const id = one(rest)
+    if (cloudCi.hasCloudCiRecord(id)) {
+      try {
+        return cloudCi.attachCloudCi(id, o.stopped ?? (() => false), put)
+      } catch (e: runnerFollow.FollowBroken) {
+        fail CloudRefused { message: `${e}` }
+      } catch (e: computeTransport.ComputeStopped) {
+        fail CloudRefused { message: e.reason }
+      } catch (e: computeTransport.ComputeFailed) {
+        fail CloudRefused { message: e.message }
+      }
+    }
+    try {
+      return cloudAgent.attachCloudAgent(id, { cwd: o.cwd ?? filesystem.cwd(), stopped: o.stopped ?? (() => false), write: put })
+    } catch (e: computeTransport.ComputeStopped) {
+      fail CloudRefused { message: e.reason }
+    } catch (e: computeTransport.ComputeFailed) {
+      fail CloudRefused { message: e.message }
+    }
+  }
+  if (action == "profile") {
+    return cloudCiSkill.cloudProfileCommand(rest, o.cwd ?? filesystem.cwd(), asJson)
+  }
+  if (action == "agent") {
+    const may = mayStart("agent", o)
+    if (may.refused != "") {
+      say(may.refused)
+      return 1
+    }
+    const ask = may.ask
+    const asked = (question: string): bool => {
+      const yes = ask != null && ask(question)
+      if (!yes) {
+        say("Nothing was started.")
+      }
+      return yes
+    }
+    const confirm = (plan: cloudAgent.AgentPlan): bool => {
+      if (ui != null) {
+        const yes = presentation.confirmAgent(ui, agentPlanOf(plan), ask == null ? null : asked) catch (e) {
+          say(`${e}`)
+          false
+        }
+        return yes
+      }
+      return ask == null || asked(agentQuestion(plan))
+    }
+    const progress = (event: rental.CloudRentalProgress) => {
+      if (ui != null) {
+        presentation.onProgress(ui, progressOf(event))
+      }
+    }
+    try {
+      return cloudAgent.runCloudAgent(rest, { cwd: o.cwd ?? filesystem.cwd(), stopped: o.stopped ?? (() => false), write: put, confirm, onProgress: progress })
+    } catch (e: computeTransport.ComputeStopped) {
+      fail CloudRefused { message: e.reason }
+    } catch (e: computeTransport.ComputeFailed | vastNetworkWatch.NetworkLimitError) {
+      fail CloudRefused { message: e.message }
+    }
+  }
+  fail CloudRefused { message: presentation.CLOUD_HELP_TEXT }
+}

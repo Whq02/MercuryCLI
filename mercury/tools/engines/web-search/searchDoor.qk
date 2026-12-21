@@ -1,0 +1,138 @@
+const WALK_LINE_BYTES = 2000
+const SPACE_RUN = regex.compile("\\s+", "")
+
+type SearchDoorKind = "chromium" | "keyless"
+
+type SearchDoor = { kind: SearchDoorKind }
+
+type SearchDoorReads = { keylessAllowed: bool, chromium: bool }
+
+type SearchDoorPlan = { doors: SearchDoor[], closed: resultText.Pair[] }
+
+type WebSearchRun = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: searchContract.SearchHit[], sequence: searchContract.SequenceEntry[], queries: string[], notes: resultText.Pair[], cached: bool }
+
+type Walked = { run: WebSearchRun | null, failure: resultText.Pair }
+
+function resolveSearchDoorPlan(reads: SearchDoorReads): SearchDoorPlan {
+  let doors: SearchDoor[] = []
+  if (reads.chromium) {
+    doors.push({ kind: "chromium" })
+  }
+  if (reads.keylessAllowed) {
+    doors.push({ kind: "keyless" })
+  }
+  return { doors, closed: reads.keylessAllowed ? [] : [webSearchResultWords.DDG_OFF] }
+}
+
+function liveSearchDoorReads(): SearchDoorReads uses files, shell, clock, secrets {
+  return { keylessAllowed: searchSetting.duckduckgoScrapingEnabled(), chromium: chromiumSearch.available() }
+}
+
+function searchDoorLabel(d: SearchDoor): string {
+  switch (d.kind) {
+    case "chromium":
+      return "Google \u{2192} DuckDuckGo \u{2192} Brave Search (Chromium)"
+    case "keyless":
+      return "DuckDuckGo (keyless)"
+  }
+}
+
+function notInWalk(plan: SearchDoorPlan): string {
+  return plan.closed.length > 0 ? ` \u{b7} not in the walk: ${webResultText.lines(plan.closed).join("; ")}` : ""
+}
+
+function openDoor(d: SearchDoor, request: searchContract.SearchRequest, use: tool.Use): searchContract.SearchOutcome uses files, shell, screen, network, clock, random, secrets {
+  switch (d.kind) {
+    case "chromium":
+      return chromiumSearch.search(request, use)
+    case "keyless":
+      return duckduckgo.keylessSearch(request)
+  }
+}
+
+function emptyAnswerLine(failure: searchContract.SearchFailure, answered: bool): resultText.Pair {
+  return webResultText.compose(answered ? webSearchResultWords.EMPTY_NEXT : webSearchResultWords.EMPTY_LAST, [["message", failure.message]])
+}
+
+function collapseSpaces(text: string): string {
+  return jsSpace.trim(regex.replace(SPACE_RUN, text, " "))
+}
+
+function walkFailureLine(failures: searchContract.SearchFailure[], empties: bool[], plan: SearchDoorPlan): resultText.Pair {
+  let line = webSearchResultWords.NO_SOURCE
+  const terms = webSearchResultWords.TERMS
+  for (const failure of failures) {
+    if (failure.message.today.includes(terms.today)) {
+      line = webResultText.join([line, terms], " ")
+      break
+    }
+  }
+  let facts: resultText.Pair[] = []
+  for (let i = 0; i < failures.length; i += 1) {
+    facts.push(empties[i] ? emptyAnswerLine(failures[i], false) : searchContract.failureLine(failures[i]))
+  }
+  facts.push(...plan.closed)
+  for (const fact of facts) {
+    const today = `${line.today} ${collapseSpaces(fact.today.split(terms.today).join(""))}`
+    if (today.length < WALK_LINE_BYTES) {
+      line = { today, text: `${line.text} ${collapseSpaces(fact.text.split(terms.text).join(""))}` }
+    }
+  }
+  return line
+}
+
+function performWebSearch(input: searchContract.SearchRequest, use: tool.Use): Walked uses files, shell, screen, network, clock, random, secrets {
+  const plan = resolveSearchDoorPlan(liveSearchDoorReads())
+  let doorKeys: string[] = []
+  for (const d of plan.doors) {
+    doorKeys.push(d.kind)
+  }
+  const request: searchContract.SearchRequest = { ...input, cacheScope: json.stringify([use.seat, use.model, doorKeys.join("|"), webResultText.lines(plan.closed).join("|")]) }
+  const cached = searchPacing.takeCachedSearch(request, clock.now())
+  if (cached != null) {
+    const id = searchPacing.nextSearchGroupId(cached.via)
+    return { run: { via: cached.via, tier: cached.tier, hits: cached.hits, sequence: [{ kind: "hits", toolUseId: id, hits: cached.hits }], queries: cached.queries, notes: [...(cached.notes ?? []), searchPacing.cachedAnswerNote(metaWebSearch.searchBackendLabel(cached.via))], cached: true }, failure: webResultText.raw("") }
+  }
+  let failures: searchContract.SearchFailure[] = []
+  let empties: bool[] = []
+  let fromChromium: bool[] = []
+  for (const d of plan.doors) {
+    const outcome = openDoor(d, request, use)
+    const success = outcome.success
+    if (success != null) {
+      const normalized = searchContract.normaliseHits(success.hits, request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS)
+      const hits = d.kind == "chromium" ? searchExcerpts.enrich(normalized, request.query, use) : normalized
+      if (hits.length == 0) {
+        failures.push({ kind: "no-backend", via: success.via, message: webResultText.join([...(success.notes ?? []), resultText.format(webSearchResultWords.NO_LINKS, [["source", metaWebSearch.searchBackendLabel(success.via)]])], " ") })
+        empties.push(true)
+        fromChromium.push(d.kind == "chromium")
+        continue
+      }
+      const queries = [request.query]
+      let keptNotes: resultText.Pair[] = []
+      for (const note of success.notes ?? []) {
+        if (note.today != searchSetting.DUCKDUCKGO_TERMS) {
+          keptNotes.push(note)
+        }
+      }
+      searchPacing.rememberSearch(request, { via: success.via, tier: success.tier, hits, queries, notes: keptNotes }, clock.now())
+      const id = searchPacing.nextSearchGroupId(success.via)
+      let notes = success.notes ?? []
+      for (let i = 0; i < failures.length; i += 1) {
+        if (fromChromium[i]) {
+          continue
+        }
+        notes.push(empties[i] ? emptyAnswerLine(failures[i], true) : searchContract.failureLine(failures[i]))
+      }
+      return { run: { via: success.via, tier: success.tier, hits, sequence: [{ kind: "hits", toolUseId: id, hits }], queries, notes, cached: false }, failure: webResultText.raw("") }
+    }
+    const failure = outcome.failure
+    if (failure == null) {
+      continue
+    }
+    failures.push(failure)
+    empties.push(false)
+    fromChromium.push(d.kind == "chromium")
+  }
+  return { run: null, failure: walkFailureLine(failures, empties, plan) }
+}

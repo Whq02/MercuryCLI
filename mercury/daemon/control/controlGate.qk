@@ -1,0 +1,158 @@
+const AT_THE_SCREEN = "Do it at the session\u{2019}s screen, or from a terminal of your own outside any Mercury session"
+const OUTSIDE_KEPT = 256
+
+type GateVerdict = { admit: bool, code: string, error: string, passagePid: int, host: int, phone: keeperDispatch.KeeperEpoch | null }
+
+type PeerStanding =
+  | { kind: "unread", why: string }
+  | { kind: "daemon", pid: int }
+  | { kind: "runner", pid: int, short: string, session: string | null }
+  | { kind: "service", pid: int, name: string, session: string }
+  | { kind: "outside", pid: int }
+  | { kind: "inside", pid: int, why: string, session: string | null }
+
+let outside: string[] = []
+
+door function knownOutside(key: string): bool {
+  return outside.includes(key)
+}
+
+door function rememberOutside(key: string) {
+  outside = outside.filter(one => one != key)
+  outside.push(key)
+  if (outside.length > OUTSIDE_KEPT) {
+    outside = outside.slice(outside.length - OUTSIDE_KEPT)
+  }
+}
+
+function callerOf(op: string, action: string): string {
+  let whole = ""
+  for (const row of sessionVerbs.SESSION_VERBS) {
+    const face = row.daemon
+    if (face == null || (face.op != op && face.legacyOp != op)) {
+      continue
+    }
+    if (face.action == null) {
+      whole = face.caller
+    } else if (face.action == action) {
+      return face.caller
+    }
+  }
+  return whole
+}
+
+function isServedOp(op: string): bool {
+  return sessionVerbs.SESSION_VERBS.some(row => row.daemon != null && row.daemon?.action == null && (row.daemon?.op == op || row.daemon?.legacyOp == op))
+}
+
+function canonicalOp(op: string): string {
+  for (const row of sessionVerbs.SESSION_VERBS) {
+    const face = row.daemon
+    if (face != null && face.legacyOp == op) {
+      return face.op
+    }
+  }
+  return op
+}
+
+function runnerSessions(): Map<int, string> uses files, shell {
+  let sessions: Map<int, string> = new Map()
+  for (const fact of roster.liveWorkerFacts()) {
+    const pid = fact.pid
+    const session = roster.sessionOfRunner(fact.short)
+    if (pid != null && session != null) {
+      sessions.set(pid, session)
+    }
+  }
+  return sessions
+}
+
+function standingOfPeer(peer: peerProcess.PeerRead): PeerStanding uses files, shell, clock {
+  if (peer.kind == "unread") {
+    return { kind: "unread", why: peer.unread }
+  }
+  const who = peer.process
+  if (who.pid == shell.self()) {
+    return { kind: "daemon", pid: who.pid }
+  }
+  const short = roster.runnerOf(who.pid)
+  if (short != null) {
+    return { kind: "runner", pid: who.pid, short, session: roster.sessionOfRunner(short) }
+  }
+  for (const live of serviceManager.liveServiceChildren()) {
+    if (live.pid == who.pid) {
+      return { kind: "service", pid: who.pid, name: live.key, session: live.session }
+    }
+  }
+  const key = `${who.pid}:${who.startedAtMs}`
+  if (knownOutside(key)) {
+    return { kind: "outside", pid: who.pid }
+  }
+  const sessions = runnerSessions()
+  const judged = operatorCaller.judgePeer(who, pid => sessions.get(pid))
+  const inside = judged.inside
+  if (inside != null) {
+    return { kind: "inside", pid: who.pid, why: inside, session: judged.session }
+  }
+  rememberOutside(key)
+  return { kind: "outside", pid: who.pid }
+}
+
+function admitted(pid: int): GateVerdict {
+  return { admit: true, code: "", error: "", passagePid: pid, host: 0, phone: null }
+}
+
+function refusal(verb: string, why: string, remedy: string): GateVerdict {
+  return { admit: false, code: "EOPERATOR", error: `${verb} acts for the operator, so the daemon did not take it: ${why}. ${remedy}`, passagePid: 0, host: 0, phone: null }
+}
+
+function gateControlRequest(controlKey: string, conn: int, op: string, raw: Map<string, json.Value>): GateVerdict uses files, shell, clock, network {
+  const action = protocol.text(raw, "action")
+  const caller = callerOf(op, action)
+  if (caller == "" || caller == "anyone") {
+    return admitted(0)
+  }
+  if (!controlSocket.verifyControlAuth(protocol.text(raw, "auth"), controlKey)) {
+    return { admit: false, code: "EAUTH", error: `${op} rejected: this client didn't present the daemon control key`, passagePid: 0, host: 0, phone: null }
+  }
+  if (caller == "keyholder") {
+    return admitted(0)
+  }
+  const host = handover.gatedHostOf(raw)
+  if (host != null) {
+    return { admit: false, code: "EREDIRECT", error: `this session runs on an earlier Mercury daemon (process ${host}), which takes this from your terminal directly: restart Mercury in this terminal, and the session and its asks stay as they are`, passagePid: 0, host, phone: null }
+  }
+  const verb = op == sessionVerbs.daemonOp("sessionControl") && action != "" ? `\`${action}\`` : `\`${op}\``
+  const remedy = caller == "operator-or-own-session-report" ? `${AT_THE_SCREEN}; from inside a session, talk to the other seats on the crew board` : AT_THE_SCREEN
+  const ownRunner = caller == "operator-or-own-runner"
+  const session = protocol.text(raw, "sessionId")
+  const peer = peerProcess.readPeerProcess(conn)
+  const standing = standingOfPeer(peer)
+  const sending = op == sessionVerbs.daemonOp("sendWords")
+  const candidate = standing.kind == "inside" ? standing.session == null : standing.kind == "outside" && sending && protocol.text(raw, "by").startsWith("operator:phone:")
+  if (candidate && peer.kind == "process" && protocol.text(raw, "op") == op) {
+    const keeper = keeperDispatch.verifiedKeeper(peer.process, raw, daemonRunState.facts().startedAt)
+    if (keeper != null) {
+      return { ...admitted(0), phone: sending ? keeper : null }
+    }
+  }
+  if (standing.kind == "unread") {
+    return refusal(verb, `${standing.why}, so it cannot be told apart from a Mercury session`, remedy)
+  }
+  if (standing.kind == "daemon" || standing.kind == "outside") {
+    return admitted(standing.pid)
+  }
+  if (standing.kind == "runner") {
+    if (ownRunner && session != "" && session == standing.session) {
+      return admitted(standing.pid)
+    }
+    return refusal(verb, `it comes from runner ${standing.short} of this daemon, and that runner may not ${ownRunner ? "act on another session" : "send it"}`, remedy)
+  }
+  if (standing.kind == "service") {
+    if (ownRunner && session != "" && session == standing.session) {
+      return admitted(standing.pid)
+    }
+    return refusal(verb, `it comes from ${standing.name}, a service this daemon started, and that service may not ${ownRunner ? "act on a session other than the one that started it" : "send it"}`, remedy)
+  }
+  return refusal(verb, `process ${standing.pid} cannot be the operator \u{2014} ${standing.why}`, remedy)
+}

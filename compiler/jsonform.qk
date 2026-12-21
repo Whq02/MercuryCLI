@@ -1,0 +1,708 @@
+const VALUE = "json.Value|null"
+const HEX = "0123456789abcdef"
+
+type Make = { base: int, way: string, holders: Map<string, string>, names: Map<string, string>, pending: string[], lines: string[] }
+
+function raw(ty: string): bool {
+  return ty == VALUE || ty == "json.Value"
+}
+
+function given(mut t: schema.Tree, left: int): bool {
+  const owner = t.nodes[left].tag == tag.MEMBER ? t.nodes[t.nodes[left].kids[0]].text : ""
+  const name = t.nodes[left].text
+  const reader = (owner == "json" || owner == "JSON" || t.nodes[left].tag == tag.NAME && name != "parse" && name != "read") && calls.spelled("json", name) == "parse" || owner == "network" && name == "stream"
+  let at = t.cursor + 1
+  let depth = 0
+  while (reader && depth >= 0) {
+    const kind = (t.tokens[at] >> 24) & 7
+    const op = kind == tokenkind.PUNCT ? (t.tokens[at] & 16777215) : -1
+    if (kind != tokenkind.ID && kind != tokenkind.STRING && op != lex.DOT && op != lex.COMMA && op != lex.OR && op != lex.LB && op != lex.RB && op != lex.LC && op != lex.RC && op != lex.COLON && op != lex.QUESTION && op != lex.LT && op != lex.GT && op != lex.SHR) {
+      return false
+    }
+    depth += op == lex.LT ? 1 : op == lex.GT ? -1 : op == lex.SHR ? -2 : 0
+    at += 1
+    if (at >= t.ready) {
+      lexer.ensure(t, at)
+    }
+  }
+  return reader && depth == -1 && at > t.cursor + 2 && (t.tokens[at] & 16777215) == lex.LP
+}
+
+function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
+  const given = t.nodes[id].text
+  const want = given == "" ? expected : typekey.qualify(t, b, id, s.module, given)
+  if (t.nodes[id].kids.length != 2 || want == 0 || raw(t.types[want]) || bindings.found(b, "json.parse") < 0) {
+    return 0
+  }
+  let nested: Map<int, bool> = new Map()
+  const sealed = records.confined(t, b, id, want, nested)
+  if (sealed != "") {
+    diag.reject(t, b, id, `${sealed} is sealed; decode it in its defining module and pass the value here`)
+    return 0
+  }
+  const decl = make(t, b, t.types[want])
+  if (decl < 0) {
+    if (given != "") {
+      diag.reject(t, b, id, "json.parse cannot read " + given)
+    }
+    return 0
+  }
+  expressions.infer(t, b, s, t.nodes[id].kids[1], typekey.STRING)
+  t.nodes[id].target = t.nodes[decl].target
+  t.nodes[id].ref = decl
+  return b.error == "" ? t.nodes[decl].ty : 0
+}
+
+function make(mut t: schema.Tree, mut b: schema.Table, ty: string): int {
+  return form(t, b, ty, "take")
+}
+
+function prepare(mut t: schema.Tree, id: int) {
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (kind == tag.LIST_LIT || kind == tag.RECORD_LIT && t.nodes[id].text == "") {
+    for (const kid of kids) {
+      if (kind == tag.RECORD_LIT) {
+        prepare(t, t.nodes[kid].kids[0])
+      } else if (t.nodes[kid].tag != tag.ENTRY) {
+        prepare(t, kid)
+      }
+    }
+  } else if (kind == tag.TERNARY) {
+    prepare(t, kids[1])
+    prepare(t, kids[2])
+  } else if (kind != tag.MAP_LIT && kind != tag.NONE_LIT && kind != tag.STRING_LIT && kind != tag.INTEGER && kind != tag.BOOL_LIT) {
+    const inner = ast.twin(t, id, kids)
+    t.nodes[id].tag = tag.JSON_ITEM
+    t.nodes[id].kids = [inner]
+  }
+}
+
+function write(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+  const kids = t.nodes[id].kids
+  const found = bindings.found(b, "json.stringify")
+  const item = t.nodes[id].tag == tag.JSON_ITEM
+  if (found < 0 || !item && kids.length != 2) {
+    return ""
+  }
+  const value = kids[kids.length - 1]
+  const kind = t.nodes[value].tag
+  if (!item && (kind == tag.LIST_LIT || kind == tag.RECORD_LIT && t.nodes[value].text == "" || kind == tag.TERNARY || kind == tag.MAP_LIT)) {
+    prepare(t, value)
+    return ""
+  }
+  const inferred = expressions.infer(t, b, s, value, 0)
+  const ty = t.types[inferred]
+  if (b.error != "") {
+    return ""
+  }
+  let to = found
+  const json = typekey.id(t, b, VALUE)
+  if (!expressions.fit(t, b, value, inferred, json)) {
+    const wrong = b.error
+    b.error = ""
+    to = form(t, b, ty, item ? "give" : "render")
+    if (to < 0) {
+      const why = blamed(t, b, ty, "", 0)
+      if (b.error == "" && why != "") {
+        diag.reject(t, b, value, `json.stringify cannot write ${why}: make it a record, a list or a map with string keys of what json writes`)
+      }
+      b.error = b.error == "" ? wrong : b.error
+      return ""
+    }
+  }
+  if (item) {
+    if (to == found) {
+      t.nodes[id] = t.nodes[value]
+      return ty
+    }
+    to = bindings.found(b, "json.give<" + ty + ">")
+    const tok = t.nodes[id].tok
+    t.nodes[id].tag = tag.CALL
+    ast.rename(t, id, "")
+    t.nodes[id].kids = [ast.add(t, tag.MEMBER, t.nodes[to].text, tok, [ast.put(t, tag.NAME, "json", -1, tok, t.emptyKids)]), value]
+    bindings.note(t, b)
+    t.nodes[id].ty = json
+  }
+  t.nodes[id].target = t.nodes[to].target
+  t.nodes[id].ref = to
+  return b.error == "" ? item ? VALUE : syntax.STRING : ""
+}
+
+function at(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, key: int): string {
+  const ty = expressions.infer(t, b, s, key, 0)
+  const fn = bindings.found(b, ty == typekey.STRING ? "json.field" : "json.item")
+  if (ty != typekey.STRING && ty != typekey.INT || fn < 0) {
+    diag.reject(t, b, key, "read a json value by a string or an int, not " + t.types[ty])
+    return ""
+  }
+  const tok = t.nodes[id].tok
+  t.nodes[id].kids = [ast.add(t, tag.MEMBER, t.nodes[fn].text, tok, [ast.add(t, tag.NAME, "json", tok, t.emptyKids)]), t.nodes[id].kids[0], key]
+  t.nodes[id].tag = tag.CALL
+  ast.rename(t, id, "")
+  bindings.note(t, b)
+  t.nodes[id].target = t.nodes[fn].target
+  t.nodes[id].ref = fn
+  return t.types[t.nodes[fn].ty]
+}
+
+function read(t: schema.Tree, b: schema.Table, id: int): bool {
+  const ref = t.nodes[id].ref
+  const from = t.nodes[id].tag == tag.NAME && ref >= 0 && t.nodes[ref].tag == tag.CONST_DECL ? ast.initializer(t, ref, id) : id
+  const fn = t.nodes[from].tag == tag.CALL ? t.nodes[from].ref : -1
+  return fn >= 0 && (fn == bindings.found(b, "json.field") || fn == bindings.found(b, "json.item"))
+}
+
+function typed(mut t: schema.Tree, mut b: schema.Table, id: int, actual: string, expected: string): bool {
+  if (!raw(actual) || raw(expected) || !read(t, b, id) || make(t, b, expected) < 0) {
+    return false
+  }
+  const made = typekey.id(t, b, expected)
+  wrap(t, b, id, bindings.found(b, "json.take<" + expected + ">"), t.plains[made])
+  return true
+}
+
+function shown(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {
+  if (!raw(ty) || !read(t, b, id)) {
+    return ty
+  }
+  wrap(t, b, id, bindings.found(b, "json.text"), typekey.STRING)
+  return syntax.STRING
+}
+
+function wrap(mut t: schema.Tree, mut b: schema.Table, id: int, fn: int, ty: int) {
+  const tok = t.nodes[id].tok
+  const inner = ast.twin(t, id, t.nodes[id].kids)
+  t.nodes[id].tag = tag.CALL
+  ast.rename(t, id, "")
+  t.nodes[id].kids = [ast.add(t, tag.MEMBER, t.nodes[fn].text, tok, [ast.add(t, tag.NAME, "json", tok, t.emptyKids)]), inner]
+  bindings.note(t, b)
+  t.nodes[id].target = t.nodes[fn].target
+  t.nodes[id].ref = fn
+  t.nodes[id].ty = ty
+  ast.convert(t, id, 0)
+  b.needed.push(id)
+}
+
+function matched(mut t: schema.Tree, mut b: schema.Table, id: int) {
+  const kids = t.nodes[id].kids
+  const subject = kids[0]
+  if (t.nodes[id].text != "" || t.nodes[subject].tag != tag.NAME || t.nodes[kids[kids.length - 1]].kids.length != 1) {
+    diag.reject(t, b, id, t.nodes[id].text != "" ? "match a json value in a statement" : t.nodes[subject].tag != tag.NAME ? "match a json value held in a name" : "add _ to this match")
+    return
+  }
+  const held = ast.add(t, tag.CONST_DECL, `match:${id}`, t.nodes[id].tok, [-1, subject])
+  let tail = t.nodes[kids[kids.length - 1]].kids[0]
+  for (let i = kids.length - 2; i > 0; i -= 1) {
+    const parts = t.nodes[kids[i]].kids
+    const tok = t.nodes[kids[i]].tok
+    if (parts.length == 1) {
+      diag.reject(t, b, kids[i], "put _ in the last arm")
+      return
+    }
+    let test = -1
+    let items: int[] = []
+    for (let k = 0; k < parts.length - 1; k += 1) {
+      const one = tests(t, b, parts[k], held, [], items, parts.length == 2)
+      test = test < 0 ? one : one < 0 ? test : ast.add(t, tag.BINARY, "||", tok, [test, one])
+    }
+    items.push(parts[parts.length - 1])
+    tail = ast.add(t, tag.IF_STMT, "", tok, [test < 0 ? ast.add(t, tag.BOOL_LIT, "true", tok, t.emptyKids) : test, ast.add(t, tag.BLOCK, "", tok, items), tail])
+  }
+  t.nodes[id].tag = tag.BLOCK
+  ast.rename(t, id, "")
+  t.nodes[id].kids = kids.length == 2 ? [tail] : [held, tail]
+  bindings.note(t, b)
+}
+
+function tests(mut t: schema.Tree, mut b: schema.Table, pattern: int, subject: int, path: string[], mut binds: int[], alone: bool): int {
+  if (t.nodes[pattern].tag != tag.RECORD_LIT) {
+    diag.reject(t, b, pattern, "match a json value with a record pattern")
+    return -1
+  }
+  if (t.nodes[pattern].kids.length == 0) {
+    const tok = t.nodes[pattern].tok
+    const direct = path.length == 0 && t.types[t.nodes[t.nodes[subject].kids[1]].ty] != VALUE
+    const kind = ast.add(t, direct ? tag.MEMBER : tag.OPTIONAL_MEMBER, "kind", tok, [chain(t, subject, path, tok)])
+    return ast.add(t, tag.BINARY, "==", tok, [kind, ast.add(t, tag.STRING_LIT, "map", tok, t.emptyKids)])
+  }
+  let test = -1
+  for (const entry of t.nodes[pattern].kids) {
+    const value = t.nodes[entry].kids[0]
+    const kind = t.nodes[value].tag
+    const tok = t.nodes[entry].tok
+    let where: string[] = []
+    for (const name of path) {
+      where.push(name)
+    }
+    where.push(t.nodes[entry].text)
+    const module = ast.put(t, tag.NAME, "json", -1, tok, t.emptyKids)
+    let one = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "has", tok, [module]), chain(t, subject, path, tok), ast.add(t, tag.STRING_LIT, t.nodes[entry].text, tok, t.emptyKids)])
+    const inner = kind == tag.RECORD_LIT ? tests(t, b, value, subject, where, binds, alone) : kind == tag.CONST_DECL || kind == tag.NAME ? -1 : ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "matches", tok, [module]), chain(t, subject, where, tok), value])
+    if (kind == tag.CONST_DECL || kind == tag.NAME) {
+      if (!alone) {
+        diag.reject(t, b, value, "bind names only in an arm with one pattern")
+      }
+      binds.push(ast.add(t, tag.CONST_DECL, t.nodes[value].text, tok, [-1, chain(t, subject, where, tok)]))
+    }
+    one = inner < 0 ? one : ast.add(t, tag.BINARY, "&&", tok, [one, inner])
+    test = test < 0 ? one : ast.add(t, tag.BINARY, "&&", tok, [test, one])
+  }
+  return test
+}
+
+function chain(mut t: schema.Tree, subject: int, where: string[], tok: int): int {
+  let at = ast.add(t, tag.NAME, t.nodes[subject].text, t.nodes[subject].tok, t.emptyKids)
+  for (const name of where) {
+    at = ast.add(t, tag.INDEX, "", tok, [at, ast.add(t, tag.STRING_LIT, name, tok, t.emptyKids)])
+  }
+  return at
+}
+
+function compared(mut t: schema.Tree, mut b: schema.Table, id: int, ty: int, other: int): int {
+  if (!raw(t.types[ty]) || !read(t, b, id) || other == 0 || other == typekey.NONE || raw(t.types[other])) {
+    return ty
+  }
+  const want = t.nulls[other]
+  return expressions.fit(t, b, id, ty, want) ? want : ty
+}
+
+function form(mut t: schema.Tree, mut b: schema.Table, ty: string, way: string): int {
+  const key = way == "take" ? "json.read<" + ty + ">" : way == "render" ? "json.rendered<" + ty + ">" : "json.write<" + ty + ">"
+  if (bindings.found(b, key) >= 0) {
+    return bindings.found(b, key)
+  }
+  let m: Make = { base: t.files.length, way: way, holders: new Map(), names: new Map(), pending: [], lines: [] }
+  const top = spot(m, ty)
+  if (way == "render") {
+    const body = renderValue(t, b, m, ty, "x")
+    m.lines.push("function r" + String(m.base) + "(x: " + top + "): string {\nlet out: string[] = []\n" + body + "\nreturn out.join(\"\")\n}")
+  } else {
+    m.lines.push("function r" + String(m.base) + (way == "take" ? "(text: string): " + top + " fails BadJson | Mismatch {\nreturn " + take(t, b, m, ty, "parse(text)") : "(x: " + top + "): string {\nreturn stringify(" + take(t, b, m, ty, "x") + ")") + "\n}")
+  }
+  for (let i = 0; i < m.pending.length; i += 1) {
+    const name = "t" + String(m.base) + "x" + String(i)
+    if (!(way == "take" ? body(t, b, m, m.pending[i], name) : way == "render" ? render(t, b, m, m.pending[i], name) : out(t, b, m, m.pending[i], name))) {
+      return -1
+    }
+  }
+  const roots = t.roots.length
+  const first = t.nodes.length
+  source(t, b, m.lines.join("\n"))
+  if (t.error != "") {
+    b.error = t.error
+    return -1
+  }
+  for (let id = first; id < t.nodes.length; id += 1) {
+    const real = t.nodes[id].tag == tag.TYPE_NAME ? m.holders.get(t.nodes[id].text) : null
+    if (real != null) {
+      t.nodes[id].text = real
+    }
+  }
+  bindings.note(t, b)
+  bindings.declare(t, b, key, t.roots[roots])
+  for (let i = 0; i < m.pending.length; i += 1) {
+    bindings.declare(t, b, "json." + way + "<" + m.pending[i] + ">", t.roots[roots + 1 + i])
+  }
+  typekey.settle(t, b)
+  return t.roots[roots]
+}
+
+function source(mut t: schema.Tree, mut b: schema.Table, text: string) {
+  const unit = t.files.length
+  t.files.push({ name: "json", path: "compiler/json.qk", text: text, supplied: false })
+  lexer.begin(t, unit)
+  declparse.file(t, b, unit)
+  lexer.finish(t)
+}
+
+function predicate(mut t: schema.Tree, mut b: schema.Table, ty: string): int {
+  if (make(t, b, ty) < 0) { return -1 }
+  const read = bindings.found(b, "json.take<" + ty + ">")
+  if (read < 0) { return -1 }
+  const fn = t.nodes[read].text
+  const key = "json.is" + fn
+  const known = bindings.found(b, key)
+  if (known >= 0) { return known }
+  source(t, b, "function is" + fn + "(v: Value): bool {\ntry {\n" + fn + "(v)\n} catch { return false }\nreturn true\n}")
+  if (t.error != "") {
+    b.error = t.error
+    return -1
+  }
+  const made = t.roots[t.roots.length - 1]
+  bindings.note(t, b)
+  typekey.settle(t, b)
+  return made
+}
+
+function spot(mut m: Make, ty: string): string {
+  const name = "T" + String(m.holders.size)
+  m.holders.set(name, ty)
+  return name
+}
+
+function named(t: schema.Tree, b: schema.Table, mut m: Make, ty: string): string {
+  const known = bindings.found(b, "json." + m.way + "<" + ty + ">")
+  if (known >= 0) {
+    return t.nodes[known].text
+  }
+  const mine = m.names.get(ty)
+  if (mine != null) {
+    return mine
+  }
+  const name = "t" + String(m.base) + "x" + String(m.pending.length)
+  m.names.set(ty, name)
+  m.pending.push(ty)
+  return name
+}
+
+function take(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, v: string): string {
+  return raw(ty) || m.way == "give" && bare(b, ty) ? v : named(t, b, m, ty) + "(" + v + ")"
+}
+
+function bare(b: schema.Table, ty: string): bool {
+  return raw(ty) || ty == syntax.STRING || ty == syntax.INT || ty == syntax.BOOL || syntax.quoted(ty) || b.labels.has(ty)
+}
+
+function body(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: string): bool {
+  const kind = spot(m, ty)
+  const shape = syntax.form(ty)
+  let lines = ["function " + name + "(v: Value): " + kind + " fails Mismatch {"]
+  let word = "map"
+  let inner: string[] = []
+  if (shape == syntax.OPTIONAL) {
+    m.lines.push(lines[0] + "\nreturn v == null ? null : " + take(t, b, m, syntax.base(ty), "v") + "\n}")
+    return true
+  }
+  if (shape == syntax.LIST) {
+    word = "list"
+    inner.push("let items: " + kind + " = []\nfor (const each of v) {\nitems.push(" + take(t, b, m, syntax.element(ty), "each") + ")\n}\nreturn items")
+  } else if (shape == syntax.MAP) {
+    if (syntax.key(ty) != syntax.STRING) {
+      return false
+    }
+    inner.push("let items: " + kind + " = new Map()\nfor (const [key, each] of v) {\nitems.set(key, " + take(t, b, m, syntax.value(ty), "each") + ")\n}\nreturn items")
+  } else if (ty == syntax.STRING || ty == syntax.INT || ty == syntax.BOOL) {
+    word = ty
+    inner.push("return v")
+  } else if (ty == syntax.FLOAT) {
+    lines.push("if (v != null && v.kind == \"int\") {\nreturn v\n}")
+    word = "decimal"
+    inner.push("return parseFloat(v.literal)")
+  } else if (syntax.quoted(ty) || b.labels.has(ty)) {
+    word = syntax.STRING
+    for (const label of typekey.spelled(t, b, ty)) {
+      inner.push("if (v == " + literal(label) + ") {\nreturn " + literal(label) + "\n}")
+    }
+  } else if (wholes(t, b, ty).length > 0) {
+    let tries: string[] = []
+    for (const arm of wholes(t, b, ty)) {
+      if (raw(arm)) {
+        return false
+      }
+      tries.push("try {\nreturn " + take(t, b, m, arm, "v") + "\n} catch (e: Mismatch) {\n}")
+    }
+    m.lines.push(lines[0] + "\n" + tries.join("\n") + "\nfail Mismatch\n}")
+    return true
+  } else {
+    const arms = cases(t, b, ty)
+    if (arms.length == 0) {
+      return false
+    }
+    const field = records.discriminant(t, arms[0])
+    for (const arm of arms) {
+      const variant = tagged.variant(t, arm)
+      if (variant != 0) {
+        lines.push("try {\nreturn " + take(t, b, m, t.types[variant], "v") + "\n} catch (e: Mismatch) {\n}")
+        continue
+      }
+      let chosen = ""
+      let tests: string[] = []
+      let entries: string[] = []
+      for (const each of t.nodes[arm].kids) {
+        const got = "v.get(" + literal(t.nodes[each].text) + ")"
+        const kid = t.nodes[each].kids[0]
+        const quoted = t.nodes[kid].tag == tag.KIND_TYPE ? literal(t.nodes[kid].text) : ""
+        if (quoted != "") {
+          const test = take(t, b, m, syntax.STRING, got) + " == " + quoted
+          if (t.nodes[each].text == field) {
+            chosen = test
+          } else {
+            tests.push(test)
+          }
+        }
+        entries.push(t.nodes[each].text + ": " + (quoted != "" ? quoted : take(t, b, m, t.types[t.nodes[each].ty], got)))
+      }
+      const made = (tests.length > 0 ? "if (!(" + tests.join(" && ") + ")) {\nfail Mismatch\n}\n" : "") + "return { " + entries.join(", ") + " }"
+      inner.push(chosen != "" ? "if (" + chosen + ") {\n" + made + "\n}" : made)
+    }
+  }
+  lines.push("if (v != null && v.kind == \"" + word + "\") {\n" + inner.join("\n") + "\n}\nfail Mismatch\n}")
+  m.lines.push(lines.join("\n"))
+  return true
+}
+
+function renderQuoted(text: string): string {
+  return escapedLiteral(text, "\\u00")
+}
+
+function renderValue(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, value: string): string {
+  if (raw(ty)) {
+    return "appendValue(" + value + ", out)"
+  }
+  if (ty == syntax.INT) {
+    return "out.push(String(" + value + "))"
+  }
+  if (ty == syntax.BOOL) {
+    return "out.push(" + value + " ? \"true\" : \"false\")"
+  }
+  if (bare(b, ty)) {
+    return "quote(" + value + ", out)"
+  }
+  return named(t, b, m, ty) + "(" + value + ", out)"
+}
+
+function render(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: string): bool {
+  const shape = syntax.form(ty)
+  let lines = ["function " + name + "(x: " + spot(m, ty) + ", mut out: string[]) {"]
+  if (shape == syntax.OPTIONAL) {
+    lines.push("if (x == null) {\nout.push(\"null\")\nreturn\n}")
+    lines.push(renderValue(t, b, m, syntax.base(ty), "x"))
+  } else if (shape == syntax.LIST || shape == syntax.MAP && syntax.key(ty) == syntax.STRING) {
+    const list = shape == syntax.LIST
+    lines.push(list ? "out.push(\"[\")" : "out.push(\"{\")")
+    lines.push("const start = out.length")
+    lines.push(list ? "for (const item of x) {" : "for (const [key, item] of x) {")
+    lines.push("if (out.length != start) {\nout.push(\",\")\n}")
+    if (!list) {
+      lines.push("quote(key, out)\nout.push(\":\")")
+    }
+    lines.push(renderValue(t, b, m, list ? syntax.element(ty) : syntax.value(ty), "item"))
+    lines.push(list ? "}\nout.push(\"]\")" : "}\nout.push(\"}\")")
+  } else if (ty == syntax.FLOAT) {
+    lines.push("out.push(x - x == 0 ? String(x) : \"null\")")
+  } else if (wholes(t, b, ty).length > 0) {
+    const arms = wholes(t, b, ty)
+    let seen: string[] = []
+    for (let i = 0; i < arms.length; i += 1) {
+      const test = told(b, arms[i])
+      if (seen.indexOf(test) >= 0) {
+        return false
+      }
+      seen.push(test)
+      const emit = renderValue(t, b, m, arms[i], "x")
+      lines.push(i == arms.length - 1 ? emit : "if (" + test + ") {\n" + emit + "\nreturn\n}")
+    }
+  } else {
+    const arms = cases(t, b, ty)
+    if (arms.length == 0) {
+      return false
+    }
+    const field = records.discriminant(t, arms[0])
+    for (const arm of arms) {
+      const last = arm == arms[arms.length - 1]
+      if (!last) {
+        lines.push("if (x." + field + " == " + literal(tagged.label(t, arm, field)) + ") {")
+      }
+      const variant = tagged.variant(t, arm)
+      if (variant != 0) {
+        lines.push(renderValue(t, b, m, t.types[variant], "x") + "\nreturn\n}")
+        continue
+      }
+      lines.push("out.push(\"{\")")
+      let always = false
+      let first = true
+      for (const each of t.nodes[arm].kids) {
+        const part = t.nodes[each]
+        const kid = part.kids[0]
+        const omitted = part.target == typekey.OMITTED
+        if (first && omitted) {
+          lines.push("const start = out.length")
+        }
+        if (omitted) {
+          lines.push("if (x." + part.text + " != null) {")
+        }
+        if (!always && !first) {
+          lines.push("if (out.length != start) {\nout.push(\",\")\n}")
+        }
+        const kind = t.nodes[kid].tag == tag.KIND_TYPE
+        const key = (always ? "," : "") + renderQuoted(part.text) + ":"
+        lines.push("out.push(" + literal(kind ? key + renderQuoted(t.nodes[kid].text) : key) + ")")
+        if (!kind) {
+          lines.push(renderValue(t, b, m, t.types[part.ty], "x." + part.text))
+        }
+        if (omitted) {
+          lines.push("}")
+        }
+        always = always || !omitted
+        first = false
+      }
+      lines.push("out.push(\"}\")")
+      if (!last) {
+        lines.push("return\n}")
+      }
+    }
+  }
+  lines.push("}")
+  m.lines.push(lines.join("\n"))
+  return true
+}
+
+function out(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: string): bool {
+  const shape = syntax.form(ty)
+  let inner = ""
+  if (shape == syntax.OPTIONAL) {
+    inner = "return x == null ? null : " + take(t, b, m, syntax.base(ty), "x")
+  } else if (shape == syntax.LIST) {
+    inner = "let items: Value[] = []\nfor (const each of x) {\nitems.push(" + take(t, b, m, syntax.element(ty), "each") + ")\n}\nreturn items"
+  } else if (shape == syntax.MAP && syntax.key(ty) == syntax.STRING) {
+    inner = "let items: Map<string, Value> = new Map()\nfor (const [key, each] of x) {\nitems.set(key, " + take(t, b, m, syntax.value(ty), "each") + ")\n}\nreturn items"
+  } else if (ty == syntax.FLOAT) {
+    inner = "return x - x == 0 ? { kind: \"decimal\", literal: String(x) } : null"
+  } else if (wholes(t, b, ty).length > 0) {
+    const arms = wholes(t, b, ty)
+    let seen: string[] = []
+    for (let i = 0; i < arms.length; i += 1) {
+      const test = told(b, arms[i])
+      if (seen.indexOf(test) >= 0) {
+        return false
+      }
+      seen.push(test)
+      inner = inner + (i == arms.length - 1 ? "return " + take(t, b, m, arms[i], "x") : "if (" + test + ") {\nreturn " + take(t, b, m, arms[i], "x") + "\n}\n")
+    }
+  } else {
+    const arms = cases(t, b, ty)
+    if (arms.length == 0) {
+      return false
+    }
+    const field = records.discriminant(t, arms[0])
+    for (const arm of arms) {
+      const variant = tagged.variant(t, arm)
+      if (variant != 0) {
+        inner = inner + "if (x." + field + " == " + literal(tagged.label(t, arm, field)) + ") {\nreturn " + take(t, b, m, t.types[variant], "x") + "\n}\n"
+        continue
+      }
+      let sets = ["let o: Map<string, Value> = new Map()"]
+      for (const each of t.nodes[arm].kids) {
+        const kid = t.nodes[each].kids[0]
+        const set = "o.set(" + literal(t.nodes[each].text) + ", " + (t.nodes[kid].tag == tag.KIND_TYPE ? literal(t.nodes[kid].text) : take(t, b, m, t.types[t.nodes[each].ty], "x." + t.nodes[each].text)) + ")"
+        sets.push(t.nodes[each].target == typekey.OMITTED ? "if (x." + t.nodes[each].text + " != null) {\n" + set + "\n}" : set)
+      }
+      sets.push("return o")
+      inner = inner + (arm == arms[arms.length - 1] ? sets.join("\n") : "if (x." + field + " == " + literal(tagged.label(t, arm, field)) + ") {\n" + sets.join("\n") + "\n}\n")
+    }
+  }
+  m.lines.push("function " + name + "(x: " + spot(m, ty) + "): Value {\n" + inner + "\n}")
+  return true
+}
+
+function blamed(t: schema.Tree, b: schema.Table, ty: string, path: string, depth: int): string {
+  const shape = syntax.form(ty)
+  if (depth > 8 || bare(b, ty) || ty == syntax.FLOAT) {
+    return ""
+  }
+  if (shape == syntax.OPTIONAL) {
+    return blamed(t, b, syntax.base(ty), path, depth + 1)
+  }
+  if (shape == syntax.LIST) {
+    return blamed(t, b, syntax.element(ty), path, depth + 1)
+  }
+  if (shape == syntax.MAP && syntax.key(ty) == syntax.STRING) {
+    return blamed(t, b, syntax.value(ty), path, depth + 1)
+  }
+  const arms = cases(t, b, ty)
+  if (shape != syntax.NAMED || arms.length == 0 && wholes(t, b, ty).length == 0) {
+    const made = bindings.found(b, ty)
+    const pair = made >= 0 && t.nodes[made].tag == tag.TYPE_DECL && ast.typeDeclArms(t, made).length == 1 && t.nodes[ast.typeDeclArms(t, made)[0]].kids.length == 2 && t.nodes[t.nodes[ast.typeDeclArms(t, made)[0]].kids[0]].text == "0"
+    return `${path == "" ? "this value" : path.slice(1, path.length)}, ${pair ? "a pair" : shape == syntax.FUNCTION ? "a function" : shape == syntax.MAP ? "a map whose keys are not strings" : "which is no record"}`
+  }
+  for (const arm of arms) {
+    for (const each of t.nodes[arm].kids) {
+      const why = t.nodes[t.nodes[each].kids[0]].tag == tag.KIND_TYPE ? "" : blamed(t, b, t.types[t.nodes[each].ty], `${path}.${t.nodes[each].text}`, depth + 1)
+      if (why != "") {
+        return why
+      }
+    }
+  }
+  return ""
+}
+
+function wholes(t: schema.Tree, b: schema.Table, ty: string): string[] {
+  const decl = bindings.found(b, ty)
+  let found: string[] = []
+  if (decl < 0 || t.nodes[decl].tag != tag.TYPE_DECL) {
+    return found
+  }
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    if (!declparse.aliased(t, arm)) {
+      return []
+    }
+    found.push(t.types[t.nodes[t.nodes[arm].kids[1]].ty])
+  }
+  return found.length > 1 ? found : []
+}
+
+function told(b: schema.Table, ty: string): string {
+  const shape = syntax.form(ty)
+  if (ty == syntax.INT || ty == syntax.FLOAT) {
+    return "typeof x == \"number\""
+  }
+  if (ty == syntax.BOOL) {
+    return "typeof x == \"boolean\""
+  }
+  if (ty == syntax.STRING || syntax.quoted(ty) || b.labels.has(ty)) {
+    return "typeof x == \"string\""
+  }
+  return shape == syntax.LIST ? "Array.isArray(x)" : "typeof x == \"object\""
+}
+
+function cases(t: schema.Tree, b: schema.Table, ty: string): int[] {
+  const decl = bindings.found(b, ty)
+  const file = decl < 0 ? -1 : syntax.unit(t, t.nodes[decl].tok)
+  const arms = decl >= 0 && t.nodes[decl].tag == tag.TYPE_DECL && (ty.startsWith("{") || t.files[file].supplied || !t.files[file].path.startsWith("compiler/")) ? ast.typeDeclArms(t, decl) : []
+  const field = arms.length > 0 ? records.discriminant(t, arms[0]) : ""
+  let labels: Map<string, bool> = new Map()
+  let plain: int[] = []
+  let whole: int[] = []
+  let tests: string[] = []
+  for (const arm of arms) {
+    const fields = t.nodes[arm].kids
+    const label = tagged.label(t, arm, field)
+    if (arms.length > 1 && (label == "" && !records.fallback(t, arm, field) || labels.has(label))) {
+      return []
+    }
+    labels.set(label, true)
+    if (declparse.aliased(t, arm)) {
+      const test = told(b, t.types[tagged.variant(t, arm)])
+      if (test == "typeof x == \"object\"" || tests.indexOf(test) >= 0) {
+        return []
+      }
+      tests.push(test)
+      whole.push(arm)
+    } else if (fields.length > 0 && t.nodes[fields[0]].tok == t.nodes[arm].tok) {
+      return []
+    } else {
+      plain.push(arm)
+    }
+  }
+  if (whole.length == 0 || plain.length == 0) {
+    return plain
+  }
+  for (const arm of plain) {
+    whole.push(arm)
+  }
+  return whole
+}
+
+function literal(text: string): string {
+  return escapedLiteral(text, "\\x")
+}
+
+function escapedLiteral(text: string, control: string): string {
+  let out = "\""
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    out = out + (c == 34 || c == 92 ? "\\" + text[i] : c < 32 ? control + HEX[c >> 4] + HEX[c & 15] : text[i])
+  }
+  return out + "\""
+}

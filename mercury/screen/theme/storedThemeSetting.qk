@@ -1,0 +1,8 @@
+const DEFAULT_THEME_SETTING = "true-black"
+
+function initialThemeSetting(pin: string | null, stored: string | null): string {
+  if (pin != null && themeTheme.THEME_SETTINGS.includes(pin)) {
+    return pin
+  }
+  return stored != null && themeTheme.REACHABLE_THEME_SETTINGS.includes(stored) ? stored : DEFAULT_THEME_SETTING
+}

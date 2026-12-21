@@ -1,0 +1,2 @@
+const TOOL: tool.Tool = { name: namesEdit.EDIT_TOOL_NAME, maxResultSizeChars: 100000, description: editWords.DESCRIPTION.today, modelDescription: prompts.EDIT_DESCRIPTION, schema: prompts.editSchema(), call: editCall.call, validateInput: editCall.validateInput, getPath: given => sqliteTargetPreview.hostPartOfWriteTarget(wirecore.text(given, "file_path")), checkPermissions: (given, context, seat) => editCall.checkPermissions(given, context, seat) }
+

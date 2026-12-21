@@ -1,0 +1,32 @@
+function mac(bits: int, key: int[], data: int[]): int[] {
+  let seen = bits == 256 || bits == 384 ? 0 : 256
+  for (const v of key) {
+    seen = seen | v
+  }
+  for (const v of data) {
+    seen = seen | v
+  }
+  if ((seen | 255) != 255) {
+    return []
+  }
+  const block = bits == 256 ? 64 : 128
+  const k = key.length > block ? digest(bits, key) : key
+  let inner: int[] = []
+  let outer: int[] = []
+  for (let i = 0; i < block; i += 1) {
+    const v = i < k.length ? k[i] : 0
+    inner.push(v ^ 0x36)
+    outer.push(v ^ 0x5c)
+  }
+  for (const v of data) {
+    inner.push(v)
+  }
+  for (const v of digest(bits, inner)) {
+    outer.push(v)
+  }
+  return digest(bits, outer)
+}
+
+function digest(bits: int, data: int[]): int[] {
+  return bits == 256 ? shash256.digest(data) : shash384.digest(data)
+}

@@ -1,0 +1,480 @@
+const INITIALIZE_TIMEOUT_MS = 20000
+const SESSION_OPEN_TIMEOUT_MS = 60000
+const CONFIG_TIMEOUT_MS = 20000
+const AUTH_TIMEOUT_MS = 300000
+const AGY_CANCEL_GRACE_MS = 2000
+const TURN_TEXT_TAIL_CHARS = 65536
+
+type AgyChoice = { value: string, name: string }
+
+type AgyConfig = { models: AgyChoice[], model?: string, thoughtLevels: AgyChoice[], thoughtLevel?: string }
+
+type AgySessionOpened = { sessionId: string, config: AgyConfig }
+
+type AgyTurnEnd = { stopReason: string | null, failure: agyFailures.AgyFailure | null }
+
+type ChoiceMatch = { choice: AgyChoice | null, matches: AgyChoice[] }
+
+type Choices = { choices: AgyChoice[], current: string | null }
+
+type UpdateHandler = (sessionId: string, update: json.Value) => void uses files, shell, screen, network, clock, random, secrets
+
+type PermissionHandler = (req: json.Value, stopped: () => bool) => json.Value uses files, shell, screen, network, clock, random, secrets
+
+type ExitHandler = (code: int | null, reason: string | null) => void uses files, shell, screen, network, clock, random, secrets
+
+type AgyStartOptions = { stopped: (() => bool) | null, path: string, cwd: string, mcpServers: json.Value[], onUpdate: UpdateHandler, onPermission: PermissionHandler, onExit: ExitHandler | null }
+
+type AgyClient = { id: int, agent: { name: string, version: string }, init: json.Value, canLoad: bool, canResume: bool }
+
+type ClientState = {
+  child: int,
+  conn: int,
+  cwd: string,
+  mcpServers: json.Value[],
+  sessions: string[],
+  turnText: Map<string, string>,
+  asks: Map<string, int[]>,
+  aborted: int[],
+  asksMade: int,
+  exited: bool,
+  onUpdate: UpdateHandler,
+  onPermission: PermissionHandler,
+  onExit: ExitHandler | null
+}
+
+failure AgyError { message: string }
+
+let clients: Map<int, ClientState> = new Map()
+let made = 0
+
+function obj(pairs: [string, json.Value][]): json.Value {
+  let map: Map<string, json.Value> = new Map()
+  for (const [key, value] of pairs) {
+    map.set(key, value)
+  }
+  return { kind: "map", map }
+}
+
+function note(words: string) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(words, "debug")
+}
+
+door function opened(state: ClientState): int {
+  made += 1
+  clients.set(made, state)
+  return made
+}
+
+door function stateOf(aid: int): ClientState | null {
+  return clients.get(aid)
+}
+
+door function connSet(aid: int, conn: int) {
+  const found = clients.get(aid)
+  if (found != null) {
+    clients.set(aid, { ...found, conn })
+  }
+}
+
+door function markedExited(aid: int) {
+  const found = clients.get(aid)
+  if (found != null) {
+    clients.set(aid, { ...found, exited: true })
+  }
+}
+
+door function sessionAdded(aid: int, sessionId: string) {
+  const found = clients.get(aid)
+  if (found != null && !found.sessions.includes(sessionId)) {
+    clients.set(aid, { ...found, sessions: found.sessions.concat([sessionId]) })
+  }
+}
+
+door function sessionDropped(aid: int, sessionId: string) {
+  const found = clients.get(aid)
+  if (found != null) {
+    clients.set(aid, { ...found, sessions: found.sessions.filter(each => each != sessionId) })
+  }
+}
+
+door function turnTextSet(aid: int, sessionId: string, text: string | null) {
+  const found = clients.get(aid)
+  if (found != null) {
+    if (text == null) {
+      found.turnText.delete(sessionId)
+    } else {
+      found.turnText.set(sessionId, text)
+    }
+    clients.set(aid, found)
+  }
+}
+
+door function askOpened(aid: int, sessionId: string): int {
+  const found = clients.get(aid)
+  if (found == null) {
+    return 0
+  }
+  const ask = found.asksMade + 1
+  found.asks.set(sessionId, (found.asks.get(sessionId) ?? []).concat([ask]))
+  clients.set(aid, { ...found, asksMade: ask })
+  return ask
+}
+
+door function askClosed(aid: int, sessionId: string, ask: int) {
+  const found = clients.get(aid)
+  if (found != null) {
+    found.asks.set(sessionId, (found.asks.get(sessionId) ?? []).filter(each => each != ask))
+    clients.set(aid, found)
+  }
+}
+
+door function abortAsks(aid: int, sessionId: string | null) {
+  const found = clients.get(aid)
+  if (found == null) {
+    return
+  }
+  let aborted = found.aborted
+  for (const [sid, asks] of found.asks) {
+    if (sessionId != null && sid != sessionId) {
+      continue
+    }
+    aborted = aborted.concat(asks)
+  }
+  clients.set(aid, { ...found, aborted })
+}
+
+function askAborted(aid: int, ask: int): bool {
+  const found = stateOf(aid)
+  return found == null || found.aborted.includes(ask) || acpProfile.connClosed(found.conn) != null
+}
+
+function askStopper(aid: int, ask: int): () => bool {
+  return () => askAborted(aid, ask)
+}
+
+function agyArgs(mcpServers: json.Value[]): string[] {
+  return mcpServers.some(server => jsonvalue.textOf(wirecore.at(server, "type")) == "http") ? ["acp", "--process-per-session"] : ["acp"]
+}
+
+function agyClientInfo(): json.Value {
+  return obj([["name", jsonvalue.text("mercury")], ["title", jsonvalue.text("Mercury")], ["version", jsonvalue.text(product.MERCURY_VERSION)]])
+}
+
+function choicesOf(option: json.Value): Choices {
+  if (option == null || option.kind != "map" || !option.map.has("options")) {
+    return { choices: [], current: null }
+  }
+  let choices: AgyChoice[] = []
+  for (const entry of wirecore.list(option, "options")) {
+    if (entry != null && entry.kind == "map" && entry.map.has("group")) {
+      for (const inner of wirecore.list(entry, "options")) {
+        choices.push({ value: wirecore.text(inner, "value"), name: wirecore.text(inner, "name") })
+      }
+    } else {
+      choices.push({ value: wirecore.text(entry, "value"), name: wirecore.text(entry, "name") })
+    }
+  }
+  return { choices, current: jsonvalue.textOf(wirecore.at(option, "currentValue")) }
+}
+
+function agyConfigOf(options: json.Value): AgyConfig {
+  let model: json.Value = null
+  let thought: json.Value = null
+  if (options != null && options.kind == "list") {
+    model = options.list.find(o => jsonvalue.textOf(wirecore.at(o, "id")) == "model")
+    thought = options.list.find(o => jsonvalue.textOf(wirecore.at(o, "id")) == "thought_level")
+  }
+  const models = choicesOf(model)
+  const levels = choicesOf(thought)
+  let config: AgyConfig = { models: models.choices, thoughtLevels: levels.choices }
+  const current = models.current
+  if (current != null) {
+    config.model = current
+  }
+  const level = levels.current
+  if (level != null) {
+    config.thoughtLevel = level
+  }
+  return config
+}
+
+function matchAgyChoice(word: string, choices: AgyChoice[]): ChoiceMatch {
+  const wanted = word.trim().toLowerCase()
+  const exact = choices.find(c => c.value.toLowerCase() == wanted || c.name.toLowerCase() == wanted)
+  if (exact != null) {
+    return { choice: exact, matches: [] }
+  }
+  const matches = choices.filter(c => c.value.toLowerCase().includes(wanted) || c.name.toLowerCase().includes(wanted))
+  return matches.length == 1 ? { choice: matches[0], matches: [] } : { choice: null, matches }
+}
+
+function refuseWhenSuspended() uses files, shell fails agyFailures.AgyFailureError {
+  const held = agyFailures.agySuspension()
+  if (held != null) {
+    fail agyFailures.AgyFailureError { failure: held }
+  }
+}
+
+function noted(failure: agyFailures.AgyFailure) uses files, shell, clock, random, screen {
+  agyFailures.noteAgyFailure(failure) catch (e: pidLock.PidLockBusyError | durablePublish.DurablePublishError) {
+    note(`[agy] the suspension was not recorded: ${e.kind}`)
+  }
+}
+
+function failureOf(e: acpProfile.AcpFailed) uses files, shell, clock, random, screen fails AgyError | agyFailures.AgyFailureError {
+  const failure = agyFailures.classifyAgyRpcError(e.rpc)
+  if (failure == null) {
+    fail AgyError { message: e.message }
+  }
+  noted(failure)
+  fail agyFailures.AgyFailureError { failure }
+}
+
+function deadlineWords(what: string, limitMs: int): string {
+  return `agy did not answer ${what} within ${limitMs / 1000}s`
+}
+
+function answerAsk(aid: int, req: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets {
+  const state = stateOf(aid)
+  const sessionId = wirecore.text(req, "sessionId")
+  if (state == null || state.exited || !state.sessions.includes(sessionId) || !state.turnText.has(sessionId)) {
+    return agyPermission.agyAskCancelled()
+  }
+  const ask = askOpened(aid, sessionId)
+  const response = state.onPermission(req, askStopper(aid, ask))
+  const cancelled = askAborted(aid, ask)
+  askClosed(aid, sessionId, ask)
+  return cancelled ? agyPermission.agyAskCancelled() : response
+}
+
+function heardUpdate(aid: int, params: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  const state = stateOf(aid)
+  const sessionId = wirecore.text(params, "sessionId")
+  if (state == null || state.exited || !state.sessions.includes(sessionId)) {
+    return
+  }
+  const update = wirecore.at(params, "update")
+  const content = wirecore.at(update, "content")
+  const text = state.turnText.get(sessionId)
+  if (text != null && wirecore.text(update, "sessionUpdate") == "agent_message_chunk" && wirecore.text(content, "type") == "text") {
+    const grown = text + wirecore.text(content, "text")
+    turnTextSet(aid, sessionId, grown.length > TURN_TEXT_TAIL_CHARS ? grown.slice(grown.length - TURN_TEXT_TAIL_CHARS) : grown)
+  }
+  state.onUpdate(sessionId, update)
+}
+
+function exitedNow(aid: int, code: int | null, reason: string | null) uses files, shell, screen, network, clock, random, secrets {
+  const state = stateOf(aid)
+  if (state == null) {
+    return
+  }
+  markedExited(aid)
+  abortAsks(aid, null)
+  acpProfile.closeConn(state.conn, reason ?? `agy exited (code ${code == null ? "null" : `${code}`})`)
+  const onExit = state.onExit
+  if (onExit != null) {
+    onExit(code, reason)
+  }
+}
+
+function requestHandler(aid: int): acpProfile.IncomingHandler {
+  return (method, params, _reqId) => method == "session/request_permission" ? answerAsk(aid, params) : null
+}
+
+function notificationHandler(aid: int): acpProfile.NotificationHandler {
+  return (method, params) => {
+    if (method == "session/update") {
+      heardUpdate(aid, params)
+    }
+  }
+}
+
+function exitHandler(aid: int): ndjsonChild.ExitListener {
+  return (code, reason) => exitedNow(aid, code, reason)
+}
+
+door function released(aid: int) {
+  clients.delete(aid)
+}
+
+function stop(aid: int) uses files, shell, clock, random, screen fails AgyError {
+  const state = stateOf(aid)
+  if (state == null) {
+    return
+  }
+  markedExited(aid)
+  abortAsks(aid, null)
+  acpProfile.closeConn(state.conn, "ACP connection closed")
+  ndjsonChild.killAndWait(state.child, ndjsonChild.KILL_ESCALATION_GRACE_MS) catch (e: ndjsonChild.NotExited) {
+    fail AgyError { message: e.message }
+  }
+  released(aid)
+}
+
+function initializeParams(): json.Value {
+  return obj([
+    ["protocolVersion", { kind: "int", int: 1 }],
+    ["clientCapabilities", obj([["fs", obj([["readTextFile", { kind: "bool", bool: false }], ["writeTextFile", { kind: "bool", bool: false }]])], ["terminal", { kind: "bool", bool: false }]])],
+    ["clientInfo", agyClientInfo()]
+  ])
+}
+
+function startAgy(opts: AgyStartOptions): AgyClient uses files, shell, screen, network, clock, random, secrets fails AgyError | agyFailures.AgyFailureError {
+  const stopped = opts.stopped
+  if (stopped != null && stopped()) {
+    fail AgyError { message: acpProfile.ABORTED }
+  }
+  refuseWhenSuspended()
+  const env = subprocessEnv.subprocessEnv(false)
+  const child = ndjsonChild.realNdjsonChild(opts.path, agyArgs(opts.mcpServers), opts.cwd, env)
+  const aid = opened({ child, conn: 0, cwd: opts.cwd, mcpServers: opts.mcpServers, sessions: [], turnText: new Map(), asks: new Map(), aborted: [], asksMade: 0, exited: false, onUpdate: opts.onUpdate, onPermission: opts.onPermission, onExit: opts.onExit })
+  connSet(aid, acpProfile.connect(child, requestHandler(aid), notificationHandler(aid)))
+  ndjsonChild.onExit(child, exitHandler(aid))
+  const conn = stateOf(aid)?.conn ?? 0
+  let init: json.Value = null
+  try {
+    init = acpProfile.request(conn, "initialize", initializeParams(), INITIALIZE_TIMEOUT_MS, deadlineWords("initialize", INITIALIZE_TIMEOUT_MS), stopped)
+    if (stopped != null && stopped()) {
+      fail acpProfile.AcpFailed { message: acpProfile.ABORTED, rpc: null }
+    }
+  } catch (e: acpProfile.AcpFailed) {
+    stop(aid)
+    failureOf(e)
+  }
+  const checked = acpProfile.validateInitialize("agy", init)
+  if (!checked.ok) {
+    stop(aid)
+    fail AgyError { message: checked.reason }
+  }
+  const info = jsonvalue.isMap(wirecore.at(init, "agentInfo")) ? wirecore.at(init, "agentInfo") : obj([])
+  const caps = jsonvalue.isMap(wirecore.at(init, "agentCapabilities")) ? wirecore.at(init, "agentCapabilities") : obj([])
+  const sessionCaps = jsonvalue.isMap(wirecore.at(caps, "sessionCapabilities")) ? wirecore.at(caps, "sessionCapabilities") : obj([])
+  const loads = wirecore.at(caps, "loadSession")
+  return {
+    id: aid,
+    agent: { name: jsonvalue.textOf(wirecore.at(info, "name")) ?? "agy", version: jsonvalue.textOf(wirecore.at(info, "version")) ?? "unknown" },
+    init,
+    canLoad: loads != null && loads.kind == "bool" && loads.bool,
+    canResume: jsonvalue.isMap(wirecore.at(sessionCaps, "resume"))
+  }
+}
+
+function connOf(client: AgyClient): int {
+  return stateOf(client.id)?.conn ?? 0
+}
+
+function open(client: AgyClient, sessionId: string | null, method: string, params: json.Value) : AgySessionOpened uses files, shell, screen, network, clock, random, secrets fails AgyError | agyFailures.AgyFailureError {
+  refuseWhenSuspended()
+  if (sessionId != null) {
+    sessionAdded(client.id, sessionId)
+  }
+  const res = acpProfile.request(connOf(client), method, params, SESSION_OPEN_TIMEOUT_MS, deadlineWords(method, SESSION_OPEN_TIMEOUT_MS), null) catch (e: acpProfile.AcpFailed) {
+    if (sessionId != null) {
+      sessionDropped(client.id, sessionId)
+    }
+    failureOf(e)
+    return { sessionId: "", config: { models: [], thoughtLevels: [] } }
+  }
+  const sid = sessionId ?? (jsonvalue.isMap(res) ? (jsonvalue.textOf(wirecore.at(res, "sessionId")) ?? "").trim() : "")
+  if (sid == "") {
+    fail AgyError { message: "agy returned no sessionId from session/new" }
+  }
+  sessionAdded(client.id, sid)
+  return { sessionId: sid, config: agyConfigOf(jsonvalue.isMap(res) ? wirecore.at(res, "configOptions") : null) }
+}
+
+function sessionParams(client: AgyClient, sessionId: string | null): json.Value {
+  const state = stateOf(client.id)
+  let pairs: [string, json.Value][] = []
+  if (sessionId != null) {
+    pairs.push(["sessionId", jsonvalue.text(sessionId)])
+  }
+  pairs.push(["cwd", jsonvalue.text(state?.cwd ?? "")])
+  pairs.push(["mcpServers", { kind: "list", list: state?.mcpServers ?? [] }])
+  return obj(pairs)
+}
+
+function newSession(client: AgyClient): AgySessionOpened uses files, shell, screen, network, clock, random, secrets fails AgyError | agyFailures.AgyFailureError {
+  return open(client, null, "session/new", sessionParams(client, null))
+}
+
+function loadSession(client: AgyClient, sessionId: string): AgySessionOpened uses files, shell, screen, network, clock, random, secrets fails AgyError | agyFailures.AgyFailureError {
+  return open(client, sessionId, "session/load", sessionParams(client, sessionId))
+}
+
+function resumeSession(client: AgyClient, sessionId: string): AgySessionOpened uses files, shell, screen, network, clock, random, secrets fails AgyError | agyFailures.AgyFailureError {
+  return open(client, sessionId, "session/resume", sessionParams(client, sessionId))
+}
+
+function setConfig(client: AgyClient, sessionId: string, configId: "model" | "thought_level", value: string): AgyConfig uses files, shell, screen, network, clock, random, secrets fails AgyError | agyFailures.AgyFailureError {
+  refuseWhenSuspended()
+  const res = acpProfile.request(connOf(client), "session/set_config_option", obj([["sessionId", jsonvalue.text(sessionId)], ["configId", jsonvalue.text(configId)], ["value", jsonvalue.text(value)]]), CONFIG_TIMEOUT_MS, deadlineWords("session/set_config_option", CONFIG_TIMEOUT_MS), null) catch (e: acpProfile.AcpFailed) {
+    failureOf(e)
+    return { models: [], thoughtLevels: [] }
+  }
+  return agyConfigOf(wirecore.at(res, "configOptions"))
+}
+
+function prompt(client: AgyClient, sessionId: string, blocks: json.Value[]): AgyTurnEnd uses files, shell, screen, network, clock, random, secrets fails AgyError {
+  const held = agyFailures.agySuspension()
+  if (held != null) {
+    return { stopReason: null, failure: held }
+  }
+  const state = stateOf(client.id)
+  if (state == null || !state.sessions.includes(sessionId)) {
+    fail AgyError { message: `agy has not opened session ${sessionId}` }
+  }
+  turnTextSet(client.id, sessionId, "")
+  const res = acpProfile.request(connOf(client), "session/prompt", obj([["sessionId", jsonvalue.text(sessionId)], ["prompt", { kind: "list", list: blocks }]]), null, "", null) catch (e: acpProfile.AcpFailed) {
+    turnTextSet(client.id, sessionId, null)
+    abortAsks(client.id, sessionId)
+    const failure = agyFailures.classifyAgyRpcError(e.rpc)
+    if (failure == null) {
+      fail AgyError { message: e.message }
+    }
+    noted(failure)
+    return { stopReason: null, failure }
+  }
+  const text = stateOf(client.id)?.turnText.get(sessionId) ?? ""
+  turnTextSet(client.id, sessionId, null)
+  abortAsks(client.id, sessionId)
+  const stopReason = jsonvalue.isMap(res) && acpProfile.isValidStopReason(wirecore.at(res, "stopReason")) ? jsonvalue.textOf(wirecore.at(res, "stopReason")) : null
+  if (stopReason == null) {
+    fail AgyError { message: "agy returned no stopReason from session/prompt" }
+  }
+  const failure = agyFailures.classifyAgyText(text, stopReason)
+  if (failure != null) {
+    noted(failure)
+  }
+  return { stopReason, failure }
+}
+
+function cancel(client: AgyClient, sessionId: string) uses files, shell, screen, network, clock, random, secrets fails AgyError {
+  abortAsks(client.id, sessionId)
+  const state = stateOf(client.id)
+  if (state == null || state.exited || !state.sessions.includes(sessionId)) {
+    return
+  }
+  acpProfile.notify(state.conn, "session/cancel", obj([["sessionId", jsonvalue.text(sessionId)]])) catch (e: acpProfile.AcpFailed) {
+    fail AgyError { message: e.message }
+  }
+}
+
+function authenticate(client: AgyClient, stopped: (() => bool) | null) uses files, shell, screen, network, clock, random, secrets fails AgyError | agyFailures.AgyFailureError {
+  refuseWhenSuspended()
+  const late = deadlineWords("authenticate", AUTH_TIMEOUT_MS)
+  if (stopped != null && stopped()) {
+    fail AgyError { message: acpProfile.ABORTED }
+  }
+  acpProfile.request(connOf(client), "authenticate", obj([["methodId", jsonvalue.text("oauth-personal")]]), AUTH_TIMEOUT_MS, late, stopped) catch (e: acpProfile.AcpFailed) {
+    if ((stopped != null && stopped()) || e.message == late) {
+      stop(client.id)
+    }
+    failureOf(e)
+  }
+}
+
+function close(client: AgyClient) uses files, shell, clock, random, screen fails AgyError {
+  stop(client.id)
+}

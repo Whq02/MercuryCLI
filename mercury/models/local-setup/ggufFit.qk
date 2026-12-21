@@ -1,0 +1,228 @@
+type GgufCacheType = "f16" | "q8_0" | "q4_0"
+
+type GgufMachine = { limitBytes: int, source: string, system?: bool }
+
+type GgufRoom = { projector?: "cpu", ubatch?: int, depth?: int }
+
+type GgufLine = { window: int, cache: GgufCacheType, draft: bool, projector?: "cpu", ubatch?: int, depth?: int }
+
+type GgufFitOption = { window: int, cache: GgufCacheType, draft: bool, projector?: "cpu", ubatch?: int, depth?: int, needBytes: int, takesBytes: int, limitBytes: int, fits: bool }
+
+type GgufShort = { needBytes: int, freeBytes: int }
+
+type GgufFit = { trainedWindow: int, limitBytes: int, chosen?: GgufFitOption, next?: GgufFitOption, options: GgufFitOption[], drafted: GgufFitOption[], smallest?: GgufFitOption, short?: GgufShort }
+
+type GgufAsk = (line: GgufLine) => localEngineProjection.LlamaProjection | null uses files, shell, network, clock, random
+
+type Largest = { state: "found" | "none" | "unknown", option?: GgufFitOption, seen: GgufFitOption[] }
+
+const GGUF_FIT_MARGIN_BYTES = 1073741824
+const GGUF_FIT_FLOOR_WINDOW = 32768
+const GGUF_CACHE_TYPES: GgufCacheType[] = ["f16", "q8_0", "q4_0"]
+const GGUF_LARGEST_FIRST = [modelIds.QWEN4EXP.value]
+const GGUF_LAZY_TENSOR = "per_layer_token_embd"
+const GGUF_DRAFT_HEAD_TENSOR = regex.compile("\\.nextn\\.eh_proj\\.weight$", "")
+const GGUF_DRAFT_DEPTH = 2
+const GGUF_DRAFT_CACHE = "q4_0"
+const GGUF_DRAFT_UBATCH = 64
+const GGUF_ROOM: GgufRoom = { projector: "cpu", ubatch: 352, depth: 1 }
+
+function ggufCacheWords(cache: GgufCacheType): string {
+  match (cache) {
+    "f16" => { return "at full precision" },
+    "q8_0" => { return "with an 8-bit cache" },
+    "q4_0" => { return "with a 4-bit cache" }
+  }
+}
+
+function ggufStartsNow(option: GgufFitOption, freeBytes: int | null): bool {
+  return option.fits && (freeBytes == null || freeBytes >= option.takesBytes)
+}
+
+function ggufOptionOf(line: GgufLine, projection: localEngineProjection.LlamaProjection): GgufFitOption {
+  const needs = localEngineProjection.llamaProjectionNeeds(projection)
+  let option: GgufFitOption = { window: line.window, cache: line.cache, draft: line.draft, needBytes: needs.needBytes, limitBytes: needs.limitBytes, takesBytes: projection.projectedBytes + Math.max(0, projection.targetBytes - GGUF_FIT_MARGIN_BYTES), fits: !localEngineProjection.llamaProjectionRefuses(projection) }
+  if (line.projector != null) {
+    option.projector = line.projector
+  }
+  if (line.ubatch != null) {
+    option.ubatch = line.ubatch
+  }
+  if (line.depth != null) {
+    option.depth = line.depth
+  }
+  return option
+}
+
+function ggufFitWindows(trainedWindow: int): int[] {
+  let windows = [trainedWindow]
+  let window = 1
+  while (window * 2 <= trainedWindow) {
+    window *= 2
+  }
+  if (window == trainedWindow) {
+    window /= 2
+  }
+  while (window >= GGUF_FIT_FLOOR_WINDOW) {
+    windows.push(window)
+    window /= 2
+  }
+  return windows
+}
+
+function keyOf(window: int, cache: GgufCacheType, draft: bool): string {
+  return `${window}:${cache}:${draft}`
+}
+
+function largest(cache: GgufCacheType, draft: bool, rungs: int[], room: GgufRoom | null, ask: GgufAsk, freeBytes: int | null): Largest uses files, shell, network, clock, random {
+  let seen: GgufFitOption[] = []
+  for (const window of rungs) {
+    let line: GgufLine = { window, cache, draft }
+    if (room != null) {
+      if (room.projector != null) {
+        line.projector = room.projector
+      }
+      if (room.ubatch != null) {
+        line.ubatch = room.ubatch
+      }
+      if (room.depth != null) {
+        line.depth = room.depth
+      }
+    }
+    const projection = ask(line)
+    if (projection == null) {
+      return { state: "unknown", seen }
+    }
+    const option = ggufOptionOf(line, projection)
+    if (room == null) {
+      seen.push(option)
+    }
+    if (ggufStartsNow(option, freeBytes)) {
+      return { state: "found", option, seen }
+    }
+  }
+  return { state: "none", seen }
+}
+
+function noneRun(): Largest {
+  const seen: GgufFitOption[] = []
+  return { state: "none", seen }
+}
+
+function ladder(walk: Largest[], above: GgufFitOption[]): GgufFitOption[] | null {
+  let found = [...above]
+  for (const best of walk) {
+    if (best.state == "unknown") {
+      return null
+    }
+    const option = best.option
+    if (option != null && !found.some(o => o.window >= option.window)) {
+      found.push(option)
+    }
+  }
+  return found.sorted((a, b) => b.window - a.window)
+}
+
+function cacheLadder(draft: bool, rungs: int[], room: GgufRoom | null, ask: GgufAsk, freeBytes: int | null): Largest[] uses files, shell, network, clock, random {
+  const f16 = spawn largest("f16", draft, rungs, room, ask, freeBytes)
+  const q8 = spawn largest("q8_0", draft, rungs, room, ask, freeBytes)
+  const q4 = spawn largest("q4_0", draft, rungs, room, ask, freeBytes)
+  return [await f16, await q8, await q4]
+}
+
+function ggufProjectedFit(trainedWindow: int, head: bool, ask: GgufAsk, room: GgufRoom | null, freeBytes: int | null): GgufFit | null uses files, shell, network, clock, random {
+  const windows = ggufFitWindows(trainedWindow)
+  const plainRuns = cacheLadder(false, windows, null, ask, freeBytes)
+  const draftRuns = head ? cacheLadder(true, windows, null, ask, freeBytes) : []
+  let known: Map<string, GgufFitOption> = new Map()
+  for (const run of [...plainRuns, ...draftRuns]) {
+    for (const option of run.seen) {
+      known.set(keyOf(option.window, option.cache, option.draft), option)
+    }
+  }
+  const plain = ladder(plainRuns, [])
+  const drafted = head ? ladder(draftRuns, []) : null
+  if (plain == null || (head && drafted == null)) {
+    return null
+  }
+  let roomy = drafted
+  if (room != null && drafted != null) {
+    const top = drafted.length > 0 ? drafted[0].window : 0
+    const roomRuns = cacheLadder(true, windows.filter(window => window > top), room, ask, freeBytes).map(run => run.state == "unknown" ? noneRun() : run)
+    roomy = ladder(roomRuns, drafted) ?? drafted
+  }
+  const smallest = known.get(keyOf(windows[windows.length - 1], "q4_0", false))
+  const short: GgufShort | null = plain.length == 0 && freeBytes != null && smallest != null && smallest.fits ? { needBytes: smallest.takesBytes, freeBytes } : null
+  const options = short != null && smallest != null ? [smallest] : plain
+  const chosen = options.length > 0 ? options[0] : null
+  const higher: int[] = chosen == null ? [] : windows.filter(window => window > chosen.window)
+  const next = higher.length == 0 ? null : known.get(keyOf(higher[higher.length - 1], "q4_0", false))
+  const first = known.values()
+  let fit: GgufFit = { trainedWindow, limitBytes: first.length > 0 ? first[0].limitBytes : 0, options, drafted: roomy ?? [] }
+  if (chosen != null) {
+    fit.chosen = chosen
+  }
+  if (next != null) {
+    fit.next = next
+  }
+  if (smallest != null) {
+    fit.smallest = smallest
+  }
+  if (short != null) {
+    fit.short = short
+  }
+  return fit
+}
+
+function ggufWindowWords(window: int): string {
+  return window >= 1048576 && window % 1048576 == 0 ? `${window / 1048576}M` : window % 1024 == 0 ? `${window / 1024}k` : `${window}`
+}
+
+function ggufOptionCacheWords(option: GgufFitOption): string {
+  return ggufCacheWords(option.cache) + (option.draft ? `${option.cache == "f16" ? " with" : " and"} the draft head` : "") + (option.projector == "cpu" ? ", pictures on the CPU" : "") + (option.ubatch != null ? `, batch ${option.ubatch}` : "")
+}
+
+function ggufRoomWords(option: GgufFitOption): string {
+  let made: string[] = []
+  if (option.projector == "cpu") {
+    made.push("pictures are read on the CPU")
+  }
+  if (option.ubatch != null) {
+    made.push(`a prompt is read ${option.ubatch} tokens at a time`)
+  }
+  return made.length == 0 ? "" : ` The draft head fits at this window because ${made.join(" and ")}: ${made.length > 1 ? "both are" : "that is"} slower.`
+}
+
+function ggufOptionWords(option: GgufFitOption): string {
+  return `${numerals.grouped(option.window)} ${ggufOptionCacheWords(option)}`
+}
+
+function ggufFitRowWords(fit: GgufFit): string {
+  const chosen = fit.chosen
+  if (chosen == null) {
+    const smallest = fit.smallest
+    return `does not fit${itemGap.GAP}needs ${localServerMemory.gibWords(smallest == null ? 0 : smallest.needBytes)} of ${localServerMemory.gibWords(fit.limitBytes)}`
+  }
+  const window = ggufWindowWords(chosen.window)
+  const short = fit.short
+  if (short != null) {
+    return `${localFitEvaluate.freeMemoryGapWords(short.needBytes, short.freeBytes)}${itemGap.GAP}${window} ctx ${ggufCacheWords(chosen.cache)}`
+  }
+  const next = fit.next
+  if (chosen.window == fit.trainedWindow || next == null) {
+    return `fits${itemGap.GAP}${window} ctx ${ggufCacheWords(chosen.cache)}`
+  }
+  return `fits at ${window} ${ggufCacheWords(chosen.cache)}${itemGap.GAP}${ggufWindowWords(next.window)} needs ${localServerMemory.gibWords(next.needBytes - fit.limitBytes)} more`
+}
+
+function readGgufMachine(): GgufMachine uses files, shell, clock {
+  const machine = localFitMachine.readLocalMachineHardware(null)
+  const gpu = machine.gpu
+  if (gpu != null) {
+    return gpu.kind == "discrete" ? { limitBytes: gpu.usableBytes, source: gpu.source, system: true } : { limitBytes: gpu.usableBytes, source: gpu.source }
+  }
+  if (machine.platform != "darwin") {
+    return { limitBytes: machine.ramBytes, source: "total memory", system: true }
+  }
+  return { limitBytes: machine.ramUsableBytes, source: "usable memory" }
+}

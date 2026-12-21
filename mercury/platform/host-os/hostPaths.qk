@@ -1,0 +1,290 @@
+const HEX = "0123456789ABCDEF"
+
+function foldDriveCase(path: string): string {
+  if (path.length >= 3 && path[0] >= "a" && path[0] <= "z" && path[1] == ":" && (path[2] == "\\" || path[2] == "/")) {
+    return `${path[0].toUpperCase()}${path.slice(1)}`
+  }
+  return path
+}
+
+function schemed(text: string): bool {
+  let i = 0
+  while (i < text.length) {
+    const c = text[i]
+    const letter = c >= "a" && c <= "z" || c >= "A" && c <= "Z"
+    const other = c >= "0" && c <= "9" || c == "+" || c == "." || c == "-"
+    if (c == ":") {
+      return i >= 2
+    }
+    if (!(letter || i > 0 && other)) {
+      return false
+    }
+    i += 1
+  }
+  return false
+}
+
+function resolved(path: string): string uses files, shell {
+  const system = filesPath.style()
+  if (paths.isAbsolute(system, path)) {
+    return paths.normalize(system, path)
+  }
+  return paths.join(system, filesCwd.getCwd(""), path)
+}
+
+function documentPath(uriOrPath: string): string uses files, shell {
+  if (!uriOrPath.toLowerCase().startsWith("file:")) {
+    return schemed(uriOrPath) ? uriOrPath : foldDriveCase(resolved(uriOrPath))
+  }
+  const path = fileURLToPath(uriOrPath)
+  return path == null ? uriOrPath : foldDriveCase(path)
+}
+
+function documentUri(path: string): string uses files, shell {
+  return pathToFileURL(documentPath(path))
+}
+
+function escaped(b: int): string {
+  return `%${HEX[b >> 4]}${HEX[b & 15]}`
+}
+
+function pathToFileURL(path: string): string uses files, shell {
+  let full = resolved(path)
+  if ((path.endsWith("/") || files.system() == "windows" && path.endsWith("\\")) && !full.endsWith("/")) {
+    full = `${full}/`
+  }
+  if (files.system() == "windows") {
+    full = `/${full.split("\\").join("/")}`
+  }
+  let out = "file://"
+  for (const b of full.bytes()) {
+    const c = String.fromCharCode(b)
+    if (b < 33 || b > 126 || c == "\"" || c == "#" || c == "%" || c == "<" || c == ">" || c == "?" || c == "`" || c == "{" || c == "}" || c == "\\" && files.system() != "windows") {
+      out = `${out}${escaped(b)}`
+    } else {
+      out = `${out}${c}`
+    }
+  }
+  return out
+}
+
+function hexValue(c: string): int {
+  const code = c.charCodeAt(0)
+  if (code >= 48 && code <= 57) {
+    return code - 48
+  }
+  if (code >= 65 && code <= 70) {
+    return code - 55
+  }
+  if (code >= 97 && code <= 102) {
+    return code - 87
+  }
+  return -1
+}
+
+function percentDecoded(text: string): string | null {
+  let bytes: int[] = []
+  let i = 0
+  while (i < text.length) {
+    if (text[i] == "%") {
+      if (i + 2 >= text.length) {
+        return null
+      }
+      const hi = hexValue(text[i + 1])
+      const lo = hexValue(text[i + 2])
+      if (hi < 0 || lo < 0) {
+        return null
+      }
+      bytes.push(hi * 16 + lo)
+      i += 3
+    } else {
+      bytes.push(text.charCodeAt(i))
+      i += 1
+    }
+  }
+  return String.fromCharCode(...bytes)
+}
+
+function fileURLToPath(uri: string): string | null uses files {
+  if (!uri.toLowerCase().startsWith("file:")) {
+    return null
+  }
+  let rest = uri.slice(5)
+  if (!rest.startsWith("//")) {
+    return null
+  }
+  rest = rest.slice(2)
+  const slash = rest.indexOf("/")
+  const host = slash < 0 ? rest : rest.slice(0, slash)
+  let path = slash < 0 ? "/" : rest.slice(slash)
+  const cut = path.indexOf("?")
+  if (cut >= 0) {
+    path = path.slice(0, cut)
+  }
+  const hash = path.indexOf("#")
+  if (hash >= 0) {
+    path = path.slice(0, hash)
+  }
+  if (path.toLowerCase().includes("%2f") || files.system() == "windows" && path.toLowerCase().includes("%5c")) {
+    return null
+  }
+  const decoded = percentDecoded(path)
+  if (decoded == null) {
+    return null
+  }
+  if (files.system() == "windows") {
+    const native = decoded.split("/").join("\\")
+    if (host != "" && host != "localhost") {
+      return `\\\\${host}${native}`
+    }
+    const letter = native.length >= 3 ? native[1].toLowerCase() : ""
+    return letter != "" && "abcdefghijklmnopqrstuvwxyz".includes(letter) && native[2] == ":" ? native.slice(1) : null
+  }
+  if (host != "" && host != "localhost") {
+    return null
+  }
+  return decoded
+}
+
+function foldCaseInsensitivePath(filePath: string): string uses files {
+  const system = files.system()
+  return system == "macos" || system == "windows" ? filePath.toLowerCase() : filePath
+}
+
+function foldHostCaseInsensitivePath(filePath: string): string uses files {
+  const host = platform.getPlatform()
+  return host == "macos" || host == "windows" || host == "wsl" ? filePath.toLowerCase() : filePath
+}
+
+const WINDOWS_SEPARATORS = regex.compile("[/\\\\]", "g")
+const POSIX_SEPARATORS = regex.compile("\\/", "g")
+const CYGDRIVE = regex.compile("^\\/cygdrive\\/([A-Za-z])(\\/.*)?\$", "s")
+const MSYS_DRIVE = regex.compile("^\\/([A-Za-z])(\\/.*)?\$", "s")
+const WINDOWS_DRIVE = regex.compile("^([A-Za-z]):([\\\\/])(.*)\$", "s")
+const MSYS_DRIVE_HEAD = regex.compile("^\\/[A-Za-z]\\/", "")
+const MSYS_BARE_DRIVE_HEAD = regex.compile("^\\/[A-Za-z](?:\\/|\$)", "")
+const DRIVE_OPERAND = regex.compile("^[a-z]:[/\\\\]", "i")
+
+function windowsHost(): bool uses files {
+  return files.system() == "windows"
+}
+
+function foldPathCase(filePath: string): string uses files {
+  return windowsHost() ? filePath.toLowerCase() : filePath
+}
+
+function samePathCase(left: string, right: string): bool uses files {
+  return foldPathCase(left) == foldPathCase(right)
+}
+
+function pathSeparatorRegex(): regex.Regex uses files {
+  return windowsHost() ? WINDOWS_SEPARATORS : POSIX_SEPARATORS
+}
+
+function expandTildeWithHome(filePath: string, home: string): string uses files {
+  if (filePath == "~") {
+    return home
+  }
+  if (filePath.startsWith("~/") || (windowsHost() && filePath.startsWith("~\\"))) {
+    return home + filePath.slice(1)
+  }
+  return filePath
+}
+
+function preferredHomeEnv(env: Map<string, string>): string uses files {
+  const home = env.get("HOME") ?? ""
+  const profile = env.get("USERPROFILE") ?? ""
+  if (windowsHost()) {
+    return profile != "" ? profile : home
+  }
+  return home != "" ? home : profile
+}
+
+function joinPosixLexical(cwd: string, operand: string): string {
+  let segments: string[] = []
+  for (const segment of `${cwd}/${operand}`.split("/")) {
+    if (segment == "" || segment == ".") {
+      continue
+    }
+    if (segment == "..") {
+      segments = segments.slice(0, segments.length == 0 ? 0 : segments.length - 1)
+    } else {
+      segments.push(segment)
+    }
+  }
+  return "/" + segments.join("/")
+}
+
+function resolveLexicalOperandPath(cwd: string, operand: string): string uses files {
+  if (operand.startsWith("/") || (windowsHost() && regex.test(DRIVE_OPERAND, operand))) {
+    return operand
+  }
+  return windowsHost() ? paths.join("windows", cwd, operand) : joinPosixLexical(cwd, operand)
+}
+
+function groupText(text: string, found: regex.Match, n: int): string {
+  return found.groups[2 * n] < 0 ? "" : text.slice(found.groups[2 * n], found.groups[2 * n + 1])
+}
+
+function posixToWin32Path(posixPath: string): string {
+  if (posixPath.startsWith("//")) {
+    return `\\\\${posixPath.slice(2).split("/").join("\\")}`
+  }
+  const drive = regex.find(CYGDRIVE, posixPath, 0) ?? regex.find(MSYS_DRIVE, posixPath, 0)
+  if (drive != null) {
+    const rest = groupText(posixPath, drive, 2).split("/").join("\\")
+    return `${groupText(posixPath, drive, 1).toUpperCase()}:${rest == "" ? "\\" : rest}`
+  }
+  return posixPath.split("/").join("\\")
+}
+
+function win32ToPosixPath(windowsPath: string): string {
+  if (windowsPath.startsWith("\\\\")) {
+    return `//${windowsPath.slice(2).split("\\").join("/")}`
+  }
+  const drive = regex.find(WINDOWS_DRIVE, windowsPath, 0)
+  if (drive != null) {
+    return `/${groupText(windowsPath, drive, 1).toLowerCase()}/${groupText(windowsPath, drive, 3).split("\\").join("/")}`
+  }
+  return windowsPath.split("\\").join("/")
+}
+
+function shellPathToNative(filePath: string): string uses files {
+  return windowsHost() ? posixToWin32Path(filePath) : filePath
+}
+
+function nativePathToShell(filePath: string): string uses files {
+  return windowsHost() ? win32ToPosixPath(filePath) : filePath
+}
+
+function msysDrivePathToNative(filePath: string, allowBareDrive: bool): string uses files {
+  if (!windowsHost()) {
+    return filePath
+  }
+  return regex.test(allowBareDrive ? MSYS_BARE_DRIVE_HEAD : MSYS_DRIVE_HEAD, filePath) ? posixToWin32Path(filePath) : filePath
+}
+
+function joinedAll(base: string, parts: string[]): string uses files {
+  let out = base
+  for (const part of parts) {
+    out = paths.join(filesPath.style(), out, part)
+  }
+  return out
+}
+
+function localAppDataFolders(home: string, segments: string[], win32Segments: string[]): string[] uses files, shell {
+  const homeFolder = joinedAll(home, segments)
+  if (files.system() != "windows") {
+    return [homeFolder]
+  }
+  const local = home == filesPath.homedir() ? shell.env("LOCALAPPDATA") : null
+  return [joinedAll(local != null && local != "" ? local : joinedAll(home, ["AppData", "Local"]), win32Segments), homeFolder]
+}
+
+function homeDisplayPath(segments: string[], platform: string): string {
+  return platform == "win32" ? `~\\${segments.join("\\")}` : `~/${segments.join("/")}`
+}
+
+function localAppDataDisplayPath(segments: string[], win32Segments: string[], platform: string): string {
+  return platform == "win32" ? ["%LOCALAPPDATA%", ...win32Segments].join("\\") : homeDisplayPath(segments, platform)
+}

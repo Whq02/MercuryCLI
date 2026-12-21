@@ -1,0 +1,110 @@
+type LaunchWonV1 = { model?: { launch: string, session: string }, effort?: { launch: string, session: string } }
+
+type AwayRecapMetadata = { endedOnError?: bool, turns?: int, filesTouched?: int, toolFailures?: int, topTools?: string, lastActiveGapMs?: int, branch?: string, dirtyCount?: int, dirtyDelta?: string, certVerdict?: string, certAgeMs?: int, launchWon?: LaunchWonV1 }
+
+function repoHealthTail(m: AwayRecapMetadata): string {
+  let parts: string[] = []
+  const branch = m.branch
+  if (branch != null && branch != "") {
+    parts.push(branch)
+  }
+  const dirty = m.dirtyCount ?? 0
+  if (dirty > 0) {
+    const delta = m.dirtyDelta ?? ""
+    parts.push(`${dirty} uncommitted${delta != "" ? ` (${delta})` : ""}`)
+  }
+  const verdict = m.certVerdict ?? ""
+  if (verdict == "none") {
+    parts.push("health none \u{2014} /health")
+  } else if (verdict != "") {
+    const certAge = m.certAgeMs
+    const age = certAge != null ? awaySummary.humanGap(certAge) : ""
+    const glyph = verdict == "certified" ? glyphs.GLYPH.check : verdict == "caution" ? glyphs.GLYPH.warn : glyphs.GLYPH.failed
+    const bare = age.endsWith(" ago") ? age.slice(0, age.length - 4) : age
+    parts.push(`health ${glyph} ${verdict}${age != "" ? `${itemGap.GAP}${bare}` : ""}`)
+  }
+  return itemGap.join(parts)
+}
+
+function shapeCounts(m: AwayRecapMetadata): string {
+  let parts: string[] = []
+  const turns = m.turns
+  if (turns != null) {
+    parts.push(`${turns} turn${turns == 1 ? "" : "s"}`)
+  }
+  const files = m.filesTouched ?? 0
+  if (files > 0) {
+    parts.push(`${files} file${files == 1 ? "" : "s"} touched`)
+  }
+  const failures = m.toolFailures ?? 0
+  if ((m.endedOnError ?? false) && failures > 0) {
+    parts.push(`${failures} tool call${failures == 1 ? "" : "s"} failed`)
+  }
+  const idle = m.lastActiveGapMs
+  if (idle != null) {
+    const gap = awaySummary.humanGap(idle)
+    if (gap != "") {
+      parts.push(`last active ${gap}`)
+    }
+  }
+  const top = m.topTools ?? ""
+  if (top != "") {
+    parts.push(top)
+  }
+  return itemGap.join(parts)
+}
+
+function launchWonRows(m: AwayRecapMetadata): string[] {
+  let rows: string[] = []
+  const model = m.launchWon?.model
+  if (model != null) {
+    rows.push(`--model ${model.launch} wins over the session's ${model.session}`)
+  }
+  const effort = m.launchWon?.effort
+  if (effort != null) {
+    rows.push(`--effort ${effort.launch} wins over the session's ${effort.session}`)
+  }
+  return rows
+}
+
+function ResumeRecapCard(metadata: AwayRecapMetadata, addMargin: bool, width: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const shape = shapeCounts(metadata)
+  const tail = repoHealthTail(metadata)
+  const toolFailures = metadata.toolFailures ?? 0
+  const ended = metadata.endedOnError ?? false
+  const tone = ended ? t.failure : toolFailures > 0 ? t.warning : t.borderStrong
+  const inner = Math.max(1, width - 4)
+  let plain: string[] = []
+  let rows: string[] = []
+  if (ended) {
+    plain.push(`${glyphs.GLYPH.failed} prior run ended on an error`)
+    rows.push(color.paint(glyphs.padTo(glyphs.GLYPH.failed, 2), t.failure) + color.paint("prior run ended on an error", t.failure))
+  } else if (toolFailures > 0) {
+    const words = `resumed \u{2014} ${toolFailures} tool call${toolFailures == 1 ? "" : "s"} failed`
+    plain.push(`${glyphs.GLYPH.warn} ${words}`)
+    rows.push(color.paint(glyphs.padTo(glyphs.GLYPH.warn, 2), t.warning) + color.paint(words, t.warning))
+  } else {
+    plain.push(`${glyphs.GLYPH.check} resumed clean`)
+    rows.push(color.paint(glyphs.padTo(glyphs.GLYPH.check, 2), t.success) + color.paint("resumed clean", t.textPrimary))
+  }
+  let lines: string[] = []
+  if (shape != "") {
+    lines.push(shape)
+    rows.push("  " + color.paint(wrap.clip(shape, inner - 2, ""), t.textSecondary))
+  }
+  if (tail != "") {
+    lines.push(tail)
+    rows.push("  " + color.paint(wrap.clip(tail, inner - 2, ""), t.textMuted))
+  }
+  for (const row of launchWonRows(metadata)) {
+    lines.push(row)
+    rows.push("  " + color.paint(wrap.clip(row, inner - 2, ""), t.textSecondary))
+  }
+  let widest = wrap.width(plain[0])
+  for (const line of lines) {
+    widest = Math.max(widest, 2 + wrap.width(line))
+  }
+  const boxed = compositor.box(rows, Math.min(width, widest + 4), rows.length + 2, color.ink(tone), 1)
+  return addMargin ? ["", ...boxed] : boxed
+}

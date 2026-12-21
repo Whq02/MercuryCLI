@@ -1,0 +1,237 @@
+const LOCK_POLL_MS = 100
+const LOCK_STALE_MARGIN_MS = 2000
+const LOCK_PATIENCE_MARGIN_MS = 1000
+const REFRESH_LOCK_FILE_STALE_MS = 30000
+
+type RefreshablePair = { accessToken: string, refreshToken: string }
+
+type RefreshExchange<T> = { state: "refreshed", pair: T } | { state: "dead", error: string } | { state: "failed", error: string }
+
+type LockedRefreshAnswer<T> =
+  { state: "refreshed", pair: T }
+  | { state: "current", pair: T }
+  | { state: "absent" }
+  | { state: "dead", pair: T, error: string }
+  | { state: "busy", pair: T }
+  | { state: "failed", pair: T, error: string }
+
+type LockedRefreshRoad<T> = {
+  path: string,
+  exchangeDeadlineMs: int,
+  refreshLockFile: "stale-by-age" | "stale-by-holder" | null,
+  force: bool,
+  read: () => T | null uses files, shell, secrets,
+  write: (pair: T) => string uses files, shell, clock, secrets,
+  fresh: (pair: T) => bool uses clock,
+  tokens: (pair: T) => RefreshablePair,
+  spent: (pair: T) => T,
+  exchange: (old: T) => RefreshExchange<T> uses files, shell, network, clock, random, secrets
+}
+
+type Unsaved<T> = { replaces: T, pair: T }
+
+type LockedRefresh<T> = { unsaved: Map<string, Unsaved<T>>, dead: Map<string, string>, ownStamps: Map<string, string> }
+
+type Standing<T> = { answer: LockedRefreshAnswer<T> | null, pair: T | null, stored: T | null, refreshToken: string }
+
+type Held = { folder: int, file: string, stamp: string }
+
+function samePair(a: RefreshablePair, b: RefreshablePair): bool {
+  return a.refreshToken == b.refreshToken && a.accessToken == b.accessToken
+}
+
+function refreshLockFileStale(path: string, rule: string, stamp: string, now: int): bool uses files, shell {
+  const parts = stamp.trim().split(" ").filter(part => part != "")
+  const holder = int(parts.at(0) ?? "") ?? 0
+  if (rule == "stale-by-holder" && holder > 0 && !shell.alive(holder)) {
+    return true
+  }
+  const stampedAt = int(parts.at(1) ?? "")
+  if (rule == "stale-by-age" && stampedAt != null) {
+    return now - (stampedAt ?? 0) > REFRESH_LOCK_FILE_STALE_MS
+  }
+  const info = files.stat(path) catch {
+    return true
+  }
+  const since = info.modified
+  return now - since > REFRESH_LOCK_FILE_STALE_MS
+}
+
+function clearStaleRefreshLockFile(path: string, rule: string, own: string | null, now: int) uses files, shell {
+  const stamp = files.read(path) catch {
+    return
+  }
+  if (stamp == own || refreshLockFileStale(path, rule, stamp, now)) {
+    const again = files.read(path) catch {
+      return
+    }
+    if (again == stamp) {
+      files.remove(path) catch {}
+    }
+  }
+}
+
+function takeRefreshLockFile<T>(mut kept: LockedRefresh<T>, path: string, rule: string, now: int): string | null uses files, shell {
+  const stamp = `${shell.self()} ${now}\n`
+  try {
+    files.writeNew(path, stamp, 0o600)
+  } catch (e: files.Exists) {
+    clearStaleRefreshLockFile(path, rule, kept.ownStamps.get(path), now)
+    return null
+  }
+  kept.ownStamps.set(path, stamp)
+  return stamp
+}
+
+function leaveRefreshLockFile<T>(mut kept: LockedRefresh<T>, path: string, stamp: string) uses files {
+  const held = files.read(path) catch {
+    kept.ownStamps.delete(path)
+    return
+  }
+  if (held == stamp) {
+    files.remove(path) catch {}
+  }
+  kept.ownStamps.delete(path)
+}
+
+function bothLocks<T>(mut kept: LockedRefresh<T>, road: LockedRefreshRoad<T>, now: int): Held | null uses files, shell {
+  const file = `${road.path}.refresh-lock`
+  let stamp = ""
+  const rule = road.refreshLockFile
+  if (rule != null) {
+    const took = takeRefreshLockFile(kept, file, rule, now)
+    if (took == null) {
+      return null
+    }
+    stamp = took ?? ""
+  }
+  const folder = files.lock(`${road.path}.lock`) catch {
+    if (stamp != "") {
+      leaveRefreshLockFile(kept, file, stamp)
+    }
+    return null
+  }
+  return { folder, file, stamp }
+}
+
+function release<T>(mut kept: LockedRefresh<T>, held: Held) uses files {
+  files.unlock(held.folder)
+  if (held.stamp != "") {
+    leaveRefreshLockFile(kept, held.file, held.stamp)
+  }
+}
+
+function standing<T>(mut kept: LockedRefresh<T>, road: LockedRefreshRoad<T>, began: T | null): Standing<T> uses files, shell, clock, secrets {
+  const stored = road.read()
+  const held = kept.unsaved.get(road.path)
+  let pair = stored
+  if (held != null) {
+    if (stored != null && samePair(road.tokens(stored), road.tokens(held.replaces))) {
+      pair = held.pair
+    } else {
+      kept.unsaved.delete(road.path)
+    }
+  }
+  if (stored == null || pair == null) {
+    return { answer: { state: "absent" }, pair: null, stored: null, refreshToken: "" }
+  }
+  const current = pair ?? stored
+  const refreshToken = road.tokens(current).refreshToken
+  if (refreshToken == "") {
+    return { answer: { state: "absent" }, pair: null, stored: null, refreshToken: "" }
+  }
+  const buried = kept.dead.get(refreshToken)
+  if (buried != null) {
+    return { answer: { state: "dead", pair: current, error: buried }, pair: current, stored, refreshToken }
+  }
+  const forced = road.force && (began == null || samePair(road.tokens(current), road.tokens(began)))
+  if (road.fresh(current) && !forced) {
+    return { answer: { state: "current", pair: current }, pair: current, stored, refreshToken }
+  }
+  return { answer: null, pair: current, stored, refreshToken }
+}
+
+function saveUnsaved<T>(mut kept: LockedRefresh<T>, road: LockedRefreshRoad<T>) uses files, shell, clock, secrets {
+  const held = kept.unsaved.get(road.path)
+  const stored = road.read()
+  if (held == null || stored == null || !samePair(road.tokens(stored), road.tokens(held.replaces))) {
+    return
+  }
+  if (road.write(held.pair) == "") {
+    kept.unsaved.delete(road.path)
+  }
+}
+
+function exchange<T>(mut kept: LockedRefresh<T>, road: LockedRefreshRoad<T>, pair: T, stored: T, refreshToken: string): LockedRefreshAnswer<T> uses files, shell, network, clock, random, secrets, screen {
+  const exchanged = road.exchange(pair)
+  const after = road.read()
+  const blanked = exchanged.state == "refreshed" && after != null && road.tokens(after).refreshToken == "" && road.tokens(after).accessToken == road.tokens(stored).accessToken
+  if (after == null || !(blanked || samePair(road.tokens(after), road.tokens(stored)))) {
+    return after != null && road.tokens(after).refreshToken != "" ? { state: "current", pair: after } : { state: "absent" }
+  }
+  switch (exchanged.state) {
+    case "failed":
+      return { state: "failed", pair, error: exchanged.error }
+    case "dead": {
+      kept.dead.set(refreshToken, exchanged.error)
+      kept.unsaved.delete(road.path)
+      const unwritten = road.write(road.spent(pair))
+      if (unwritten != "") {
+        errorLog.logError(unwritten)
+      }
+      return { state: "dead", pair, error: exchanged.error }
+    }
+    case "refreshed": {
+      const unwritten = road.write(exchanged.pair)
+      if (unwritten == "") {
+        kept.unsaved.delete(road.path)
+      } else {
+        kept.unsaved.set(road.path, { replaces: after ?? stored, pair: exchanged.pair })
+        errorLog.logError(unwritten)
+      }
+      return { state: "refreshed", pair: exchanged.pair }
+    }
+  }
+}
+
+function renew<T>(mut kept: LockedRefresh<T>, road: LockedRefreshRoad<T>): LockedRefreshAnswer<T> uses files, shell, network, clock, random, secrets, screen {
+  const first = standing(kept, road, null)
+  const known = first.answer
+  if (known != null && !kept.unsaved.has(road.path)) {
+    return known
+  }
+  const began = first.pair
+  const stale = road.exchangeDeadlineMs + LOCK_STALE_MARGIN_MS
+  const until = clock.now() + stale + LOCK_PATIENCE_MARGIN_MS
+  let held = bothLocks(kept, road, clock.now())
+  while (held == null && clock.now() < until) {
+    clock.sleep(LOCK_POLL_MS)
+    held = bothLocks(kept, road, clock.now())
+  }
+  const taken = held
+  if (taken == null) {
+    const waited = standing(kept, road, began)
+    const settled = waited.answer
+    if (settled != null) {
+      return settled
+    }
+    const pair = waited.pair
+    return pair != null ? { state: "busy", pair } : { state: "absent" }
+  }
+  saveUnsaved(kept, road)
+  const under = standing(kept, road, began)
+  const settled = under.answer
+  if (settled != null) {
+    release(kept, taken)
+    return settled
+  }
+  const pair = under.pair
+  const stored = under.stored
+  if (pair == null || stored == null) {
+    release(kept, taken)
+    return { state: "absent" }
+  }
+  const answered = exchange(kept, road, pair, stored, under.refreshToken)
+  release(kept, taken)
+  return answered
+}

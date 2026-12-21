@@ -1,0 +1,17 @@
+const COMPOSER_BORDER_SHED_ROWS = 14
+
+const WHEEL_STEP_ROWS = 3
+
+const WHEEL_ROWS_PER_NOTCH = 3
+
+function composerBorderRole(empty: bool): string {
+  return empty ? "promptBorderResting" : "promptBorder"
+}
+
+function composerBorderStyle(rows: int): string | null {
+  return rows < COMPOSER_BORDER_SHED_ROWS ? null : "round"
+}
+
+function pageStepRows(viewportRows: int): int {
+  return max(4, viewportRows - 1)
+}

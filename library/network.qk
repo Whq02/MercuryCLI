@@ -1,0 +1,695 @@
+type Request = { method: string, url: string, headers?: Map<string, string>, body?: string, timeout?: int, timeoutMs?: int }
+
+type Response = { status: int, headers: Map<string, string>, body: string, id?: int }
+
+type Stream = { status: int, headers: Map<string, string>, lines: Lines }
+
+type Init = { method: string, headers?: Map<string, string>, body?: string, timeout?: int, timeoutMs?: int }
+
+type Lines = { id: int, fd: int, frame: string }
+
+type Held =
+  | { kind: "secure", tls: secureio.Connection, fd: int, limit: int, ended: bool }
+  | { kind: "plain", loop: loophttp.Connection, fd: int, limit: int, ended: bool }
+
+type Target = { secure: bool, host: string, port: int, path: string, bare: bool }
+
+type Downloaded = { status: int, bytes: int, sha256: string, whole: bool }
+
+type Parked = { cut: linecut.Cut, live: Held | null }
+
+const LIMIT = 300000
+
+let held: Map<int, Held> = new Map()
+let cuts: Map<int, linecut.Cut> = new Map()
+growing with responseCursors let reads: Map<int, int> = new Map()
+let born = 0
+let made = 0
+
+door function request(r: Request, addresses?: string[]): Response uses network fails Unreachable | TimedOut | Untrusted | Closed {
+  const at = target(r.url)
+  let h = dial(at, r, true, addresses)
+  let parts: string[] = []
+  while (!h.ended) {
+    const got = head(h, at.host)
+    if (got.length > 0) {
+      parts.push(String.fromCharCode(...got))
+    }
+  }
+  return { status: code(h), headers: heads(h), body: parts.join(""), id: mint() }
+}
+
+function download(url: string, path: string, deadlineMs: int, maxBytes: int): Downloaded uses network, files fails Unreachable | TimedOut | Untrusted | Closed | NotFound | Denied {
+  const until = network.now() + deadlineMs
+  let from = url
+  for (let hop = 0; hop <= 20; hop += 1) {
+    const left = until - network.now()
+    if (left <= 0) {
+      fail TimedOut { ms: deadlineMs }
+    }
+    const at = target(from)
+    let h = dial(at, { method: "GET", url: from, timeoutMs: left }, true)
+    files.write(path, "")
+    let bytes = 0
+    while (!h.ended && bytes <= maxBytes && (code(h) == 0 || code(h) >= 200 && code(h) < 300)) {
+      const got = head(h, at.host)
+      if (got.length > 0 && code(h) >= 200 && code(h) < 300) {
+        bytes += got.length
+        if (bytes <= maxBytes) {
+          files.append(path, String.fromCharCode(...got))
+        }
+      }
+    }
+    const status = code(h)
+    const next = heads(h).get("location")
+    release(h)
+    if (next == null || status < 301 || status > 308 || status == 304) {
+      const whole = bytes <= maxBytes
+      return { status, bytes, sha256: whole && status >= 200 && status < 300 ? files.digest(path) : "", whole }
+    }
+    from = toward(from, next)
+  }
+  fail Unreachable { host: url, code: "ERR_TOO_MANY_REDIRECTS" }
+}
+
+function resume(r: Request, path: string, deadlineMs: int, maxBytes: int, stopped?: () => bool, checksum?: "sha256" | "deferred"): Downloaded uses network, files fails Unreachable | TimedOut | Untrusted | Closed | NotFound | Denied {
+  const until = network.now() + deadlineMs
+  const first = target(r.url)
+  let from = r.url
+  for (let hop = 0; hop <= 20; hop += 1) {
+    const left = until - network.now()
+    if (left <= 0) {
+      fail TimedOut { ms: deadlineMs }
+    }
+    const at = target(from)
+    const had = present(path)
+    let headers: Map<string, string> = new Map()
+    const given = r.headers
+    if (given != null) {
+      const own = at.host == first.host && at.port == first.port && at.secure == first.secure
+      for (const key of given.keys()) {
+        const name = key.toLowerCase()
+        if (own || name != "authorization" && name != "cookie" && name != "proxy-authorization") {
+          headers.set(key, given.get(key) ?? "")
+        }
+      }
+    }
+    if (had > 0) {
+      headers.set("Range", `bytes=${had}-`)
+    }
+    let h = dial(at, { method: r.method, url: from, headers, timeoutMs: left }, true)
+    let bytes = had
+    let begun = false
+    let pieces: string[] = []
+    let pending = 0
+    let flushAt = network.now() + 1000
+    try {
+      while (!h.ended && bytes <= maxBytes && (code(h) == 0 || code(h) >= 200 && code(h) < 300)) {
+        if (stopped != null && stopped()) {
+          fail Closed { fd: h.fd }
+        }
+        const got = head(h, at.host, stopped == null ? 0 : 100)
+        if (got.length > 0 && code(h) >= 200 && code(h) < 300) {
+          if (!begun && code(h) != 206) {
+            files.write(path, "")
+            bytes = 0
+          }
+          begun = true
+          bytes += got.length
+          if (bytes <= maxBytes) {
+            pieces.push(String.fromCharCode(...got))
+            pending += got.length
+          }
+        }
+        if (pending >= 4194304 || (pending > 0 && network.now() >= flushAt)) {
+          const chunk = pieces.join("")
+          pieces = []
+          pending = 0
+          files.append(path, chunk)
+          flushAt = network.now() + 1000
+        }
+      }
+    } finally {
+      release(h)
+      if (pending > 0) {
+        files.append(path, pieces.join(""))
+      }
+    }
+    const status = code(h)
+    const next = heads(h).get("location")
+    const range = heads(h).get("content-range") ?? ""
+    if (next == null || status < 301 || status > 308 || status == 304) {
+      if (!begun && status >= 200 && status < 300 && status != 206) {
+        files.write(path, "")
+        bytes = 0
+      }
+      const done = status >= 200 && status < 300 || status == 416 && had > 0 && range.endsWith(`/${had}`)
+      const whole = bytes <= maxBytes && done
+      return { status, bytes, sha256: whole && checksum != "deferred" ? files.digest(path) : "", whole }
+    }
+    from = toward(from, next)
+  }
+  fail Unreachable { host: r.url, code: "ERR_TOO_MANY_REDIRECTS" }
+}
+
+function present(path: string): int uses files {
+  const facts = files.stat(path) catch (e: files.NotFound | files.Denied) {
+    return 0
+  }
+  return facts.kind == "file" ? facts.size : 0
+}
+
+function toward(from: string, next: string): string {
+  if (next.startsWith("http://") || next.startsWith("https://")) {
+    return next
+  }
+  const origin = from.indexOf("/", from.indexOf("://") + 3)
+  const base = origin < 0 ? from : from.slice(0, origin)
+  if (next.startsWith("//")) {
+    return from.slice(0, from.indexOf("://") + 1) + next
+  }
+  if (next.startsWith("/")) {
+    return base + next
+  }
+  let folder = origin < 0 ? "/" : from.slice(origin, from.length)
+  for (const stop of ["#", "?"]) {
+    const cut = folder.indexOf(stop)
+    if (cut >= 0) {
+      folder = folder.slice(0, cut)
+    }
+  }
+  const mark = next.indexOf("?") < 0 ? next.indexOf("#") : next.indexOf("?")
+  const tail = mark < 0 ? "" : next.slice(mark, next.length)
+  let kept: string[] = []
+  for (const part of (folder.slice(0, folder.lastIndexOf("/") + 1) + (mark < 0 ? next : next.slice(0, mark))).split("/")) {
+    if (part == "..") {
+      if (kept.length > 1) {
+        kept.pop()
+      }
+    } else if (part != ".") {
+      kept.push(part)
+    }
+  }
+  return base + kept.join("/") + tail
+}
+
+door function keep(conn: int): int uses network {
+  return network.kept(conn)
+}
+
+door function take(token: int): int uses network {
+  return network.taken(token)
+}
+
+function identity(certPem: string, keyPem: string): string {
+  return clientcert.set(certPem, keyPem)
+}
+
+function get(url: string): Response uses network fails Unreachable | TimedOut | Untrusted | Closed {
+  return request({ method: "GET", url })
+}
+
+function send(r: Request): Response uses network fails Unreachable | TimedOut | Untrusted | Closed {
+  return request(r)
+}
+
+door function stream(r: Request): Stream uses network fails Unreachable | TimedOut | Untrusted | Closed {
+  const at = target(r.url)
+  let h = dial(at, r, false)
+  let cut = linecut.start()
+  while (!h.ended && code(h) == 0) {
+    const got = head(h, at.host)
+    if (got.length > 0) {
+      linecut.add(cut, got)
+    }
+  }
+  const status = code(h)
+  const headers = heads(h)
+  const id = mint()
+  if (!h.ended) {
+    adopt(h, network.kept(wire(h)))
+  }
+  lodge(id, h, cut)
+  return { status, headers, lines: { id, fd: h.fd, frame: "" } }
+}
+
+function open(r: Request): Stream uses network fails Unreachable | TimedOut | Untrusted | Closed {
+  return stream(r)
+}
+
+function next(mut lines: Lines): string | null uses network fails TimedOut | Closed {
+  let got = line(lines.id, lines.fd)
+  if (lines.frame == "") {
+    return got
+  }
+  if (lines.frame == "json") {
+    while (got != null && got.trim() == "") {
+      got = line(lines.id, lines.fd)
+    }
+    return bare(got)
+  }
+  let reader = events.start()
+  reader.fresh = lines.frame == "start"
+  lines.frame = "events"
+  let ready: events.Event[] = []
+  while (got != null) {
+    const text = plain(got)
+    events.field(reader, ready, text, 0, text.length, false)
+    if (reader.failed) {
+      stop(lines)
+      fail Closed { fd: lines.fd }
+    }
+    if (ready.length > 0) {
+      const data = ready[0].data
+      return data == "[DONE]" ? null : data
+    }
+    got = line(lines.id, lines.fd)
+  }
+  return null
+}
+
+function lines(r: Request): Lines uses network fails Unreachable | TimedOut | Untrusted | Closed | Status {
+  return opened(r).lines
+}
+
+function events(r: Request): Lines uses network fails Unreachable | TimedOut | Untrusted | Closed | Status {
+  const reply = opened(r)
+  const kind = reply.headers.get("content-type")
+  let got = reply.lines
+  got.frame = kind != null && kind.split(";")[0].trim().toLowerCase() == "text/event-stream" ? "start" : "json"
+  return got
+}
+
+function eventsAt(url: string, init: Init): Lines uses network fails Unreachable | TimedOut | Untrusted | Closed | Status {
+  return events({ method: init.method, url, headers: init.headers, body: init.body, timeout: init.timeout, timeoutMs: init.timeoutMs })
+}
+
+function opened(r: Request): Stream uses network fails Unreachable | TimedOut | Untrusted | Closed | Status {
+  const reply = stream(r)
+  if (reply.status < 200 || reply.status > 299) {
+    let got = reply.lines
+    stop(got)
+    fail Status { status: reply.status }
+  }
+  return reply
+}
+
+function stop(mut lines: Lines) uses network {
+  shut(lines.id)
+}
+
+function fetch(r: Request): Response uses network fails Unreachable | TimedOut | Untrusted | Closed {
+  return request(r)
+}
+
+function bodyText(r: Response): string {
+  return r.body
+}
+
+function bodyLines(r: Response): string[] {
+  let cut = linecut.start()
+  linecut.put(cut, r.body)
+  let lines: string[] = []
+  let line = linecut.take(cut)
+  while (line != null) {
+    lines.push(line)
+    line = linecut.take(cut)
+  }
+  const last = linecut.rest(cut)
+  if (last != null) {
+    lines.push(last)
+  }
+  return lines
+}
+
+function bodyNext(r: Response): string | null fails Closed {
+  const id = r.id
+  if (id == null) {
+    fail Closed { fd: -1 }
+  }
+  const at = place(id)
+  const size = r.body.length
+  if (at >= size) {
+    return null
+  }
+  let end = at
+  while (end < size && r.body.charCodeAt(end) != 10 && r.body.charCodeAt(end) != 13) {
+    end += 1
+  }
+  if (end < size) {
+    end += r.body.charCodeAt(end) == 13 && end + 1 < size && r.body.charCodeAt(end + 1) == 10 ? 2 : 1
+  }
+  moved(id, end)
+  return r.body.slice(at, end)
+}
+
+function bodyLine(r: Response): string | null fails Closed {
+  return bare(bodyNext(r))
+}
+
+function streamText(s: Stream): string uses network fails TimedOut | Closed {
+  return joined(s.lines, "")
+}
+
+function joined(lines: Lines, between: string): string uses network fails TimedOut | Closed {
+  let parts: string[] = []
+  let got = line(lines.id, lines.fd)
+  while (got != null) {
+    parts.push(got)
+    got = line(lines.id, lines.fd)
+  }
+  return parts.join(between)
+}
+
+function streamLines(s: Stream): Lines {
+  return s.lines
+}
+
+function streamNext(s: Stream): string | null uses network fails TimedOut | Closed {
+  return line(s.lines.id, s.lines.fd)
+}
+
+function streamLine(s: Stream): string | null uses network fails TimedOut | Closed {
+  return bare(line(s.lines.id, s.lines.fd))
+}
+
+function bare(got: string | null): string | null {
+  return got == null ? null : plain(got)
+}
+
+function plain(line: string): string {
+  return line.slice(0, line.length - (line.endsWith("\r\n") ? 2 : line.endsWith("\n") || line.endsWith("\r") ? 1 : 0))
+}
+
+door function mint(): int uses network {
+  if (born == 0) {
+    const drawn = network.fresh(16)
+    born = 1
+    for (let i = 0; i < 6; i += 1) {
+      born = born * 256 + drawn[i]
+    }
+  }
+  made += 1
+  return born + made
+}
+
+door function place(id: int): int fails Closed {
+  const at = reads.get(id)
+  if (at != null) {
+    return at
+  }
+  if (id <= born || id > born + made) {
+    fail Closed { fd: -1 }
+  }
+  return 0
+}
+
+door function moved(id: int, at: int) {
+  reads.set(id, at)
+}
+
+door function line(id: int, fd: int): string | null uses network fails TimedOut | Closed {
+  const parked = unlodge(id)
+  if (parked == null) {
+    fail Closed { fd }
+  }
+  let cut = parked.cut
+  let got = linecut.take(cut)
+  const live = parked.live
+  if (live == null && got == null) {
+    got = linecut.rest(cut)
+  }
+  if (live == null || got != null) {
+    lodge(id, live, cut)
+    return got
+  }
+  let h = live
+  adopt(h, network.taken(wire(h)))
+  while (got == null && !h.ended) {
+    const bytes = pull(h)
+    if (bytes.length > 0) {
+      if (!linecut.add(cut, bytes)) {
+        release(h)
+        fail Closed { fd }
+      }
+      got = linecut.take(cut)
+    }
+  }
+  if (!h.ended) {
+    adopt(h, network.kept(wire(h)))
+  }
+  lodge(id, h, cut)
+  return got == null ? linecut.rest(cut) : got
+}
+
+door function shut(id: int) uses network {
+  const parked = unlodge(id)
+  if (parked == null) {
+    return
+  }
+  const live = parked.live
+  if (live != null) {
+    let h = live
+    adopt(h, network.taken(wire(h)))
+    release(h)
+  }
+}
+
+door function lodge(id: int, live: Held | null, cut: linecut.Cut) {
+  if (live != null && !live.ended) {
+    held.set(id, live)
+  }
+  cuts.set(id, cut)
+}
+
+door function unlodge(id: int): Parked | null {
+  const cut = cuts.get(id)
+  if (cut == null) {
+    return null
+  }
+  const live = held.get(id)
+  cuts.delete(id)
+  held.delete(id)
+  return { cut, live }
+}
+
+function release(h: Held) uses network {
+  if (h.kind == "plain") {
+    let c = h.loop
+    loophttp.close(c)
+  } else {
+    let c = h.tls
+    secureio.close(c)
+  }
+}
+
+function uncoded(headers: Map<string, string>): Map<string, string> {
+  for (const key of headers.keys()) {
+    if (key.toLowerCase() == "accept-encoding") {
+      return headers
+    }
+  }
+  let asked = headers
+  asked.set("Accept-Encoding", "identity")
+  return asked
+}
+
+function dial(at: Target, r: Request, whole: bool, addresses?: string[]): Held uses network fails Unreachable | TimedOut | Untrusted | Closed {
+  const limit = timeout(r)
+  const connect = httpagent.budget(limit)
+  let headers: Map<string, string> = new Map()
+  const given = r.headers
+  if (given != null) {
+    headers = given
+  }
+  if (!whole) {
+    headers = uncoded(headers)
+  }
+  let body = ""
+  const sent = r.body
+  if (sent != null) {
+    body = sent
+  }
+  if (!at.secure) {
+    if (httpwire.objection(`${site(at)}:${at.port}`, r.method, at.path, headers) != "") {
+      fail Untrusted { host: at.host, reason: refusal(`${site(at)}:${at.port}`, r.method, at.path, headers) }
+    }
+    let c = loophttp.reach(at.host, at.port, r.method, at.path, headers, body, limit, false, addresses)
+    c.raw = true
+    c.http.bare = r.method == "HEAD"
+    if (whole) {
+      c.deadline = c.began + limit
+    }
+    failed(c.fault, at.host, c.error, c.fd, connect, c.code)
+    return { kind: "plain", loop: c, fd: c.fd, limit, ended: false }
+  }
+  if (httpwire.objection(at.port == 443 ? site(at) : `${site(at)}:${at.port}`, r.method, at.path, headers) != "") {
+    fail Untrusted { host: at.host, reason: refusal(at.port == 443 ? site(at) : `${site(at)}:${at.port}`, r.method, at.path, headers) }
+  }
+  if (at.bare) {
+    network.close(tunnel.open(at.host, at.port, connect, addresses))
+    fail Untrusted { host: at.host, reason: `ERR_TLS_CERT_ALTNAME_INVALID: https needs a host name with a dot in it: a certificate is not checked against ${at.host}` }
+  }
+  let c = secureio.requestAt(at.host, at.port, r.method, at.path, headers, body, limit, false, addresses)
+  c.raw = true
+  c.http.bare = r.method == "HEAD"
+  if (whole) {
+    c.deadline = c.began + limit
+  }
+  failed(c.fault, at.host, c.error, c.fd, connect, c.code)
+  return { kind: "secure", tls: c, fd: c.fd, limit, ended: false }
+}
+
+function site(at: Target): string {
+  return at.host.includes(":") ? `[${at.host}]` : at.host
+}
+
+function pull(mut h: Held): int[] uses network fails TimedOut | Closed {
+  const got = step(h)
+  settle(h)
+  return got
+}
+
+function head(mut h: Held, host: string, sliceMs?: int): int[] uses network fails TimedOut | Untrusted | Closed {
+  const got = step(h, sliceMs)
+  if (fault(h) == "untrusted" && code(h) == 0) {
+    fail Untrusted { host, reason: h.kind == "plain" ? h.loop.error : h.tls.error }
+  }
+  settle(h)
+  return got
+}
+
+function step(mut h: Held, sliceMs?: int): int[] uses network {
+  let got: int[] = []
+  if (h.kind == "plain") {
+    let c = h.loop
+    got = loophttp.within(c, sliceMs ?? 0)
+    h.loop = c
+    h.ended = c.done
+  } else {
+    let c = h.tls
+    got = secureio.within(c, sliceMs ?? 0)
+    h.tls = c
+    h.ended = c.done
+  }
+  return got
+}
+
+function fault(h: Held): string {
+  return h.kind == "plain" ? h.loop.fault : h.tls.fault
+}
+
+function settle(h: Held) fails TimedOut | Closed {
+  if (fault(h) == "timeout") {
+    fail TimedOut { ms: h.limit }
+  }
+  if (fault(h) != "") {
+    fail Closed { fd: h.fd }
+  }
+}
+
+function wire(h: Held): int {
+  return h.kind == "plain" ? h.loop.fd : h.tls.fd
+}
+
+function adopt(mut h: Held, fd: int) {
+  if (h.kind == "plain") {
+    let c = h.loop
+    c.fd = fd
+    h.loop = c
+  } else {
+    let c = h.tls
+    c.fd = fd
+    h.tls = c
+  }
+}
+
+function failed(fault: string, host: string, reason: string, fd: int, connect: int, code: string) fails Unreachable | TimedOut | Untrusted | Closed {
+  if (fault == "timeout") {
+    fail TimedOut { ms: connect }
+  }
+  if (fault == "untrusted") {
+    fail Untrusted { host, reason }
+  }
+  if (fault == "closed") {
+    fail Closed { fd }
+  }
+  if (fault != "") {
+    fail Unreachable { host, code }
+  }
+}
+
+function code(h: Held): int {
+  return h.kind == "plain" ? h.loop.http.code : h.tls.http.code
+}
+
+function heads(h: Held): Map<string, string> {
+  return h.kind == "plain" ? h.loop.http.headers : h.tls.http.headers
+}
+
+function target(url: string): Target fails Unreachable | Untrusted {
+  const scheme = url.slice(0, 8).toLowerCase()
+  const secure = scheme == "https://"
+  if (!secure && !scheme.startsWith("http://")) {
+    fail Unreachable { host: url, code: "" }
+  }
+  const from = secure ? 8 : 7
+  let end = from
+  while (end < url.length && url[end] != "/" && url[end] != "?" && url[end] != "#") {
+    end += 1
+  }
+  const authority = url.slice(from, end)
+  const close = authority.startsWith("[") ? authority.indexOf("]") : -1
+  const colon = close < 0 ? authority.indexOf(":") : authority.length > close + 1 ? close + 1 : -1
+  const named = (close > 0 ? authority.slice(1, close) : colon < 0 ? authority : authority.slice(0, colon)).toLowerCase()
+  const port = colon < 0 ? (secure ? 443 : 80) : number(authority.slice(colon + 1, authority.length))
+  if (port < 1 || port > 65535) {
+    fail Unreachable { host: authority, code: "" }
+  }
+  const host = named
+  const canonical = secure ? certnames.host(host) : httpwire.address(close > 0 ? `[${host}]` : host) < 0 ? null : host
+  const bare = canonical == null && secure && (httpwire.address(host) >= 0 || host.indexOf(".") < 0)
+  if (!bare && canonical != host) {
+    fail Unreachable { host: authority, code: "" }
+  }
+  let path = url.slice(end, url.length)
+  const mark = path.indexOf("#")
+  if (mark >= 0) {
+    path = path.slice(0, mark)
+  }
+  if (!path.startsWith("/")) {
+    path = "/" + path
+  }
+  return { secure, host, port, path, bare }
+}
+
+function refusal(authority: string, method: string, path: string, headers: Map<string, string>): string {
+  return `HTTP/1.1 cannot carry this ${method} ${path}: ${httpwire.objection(authority, method, path, headers)}`
+}
+
+function timeout(r: Request): int {
+  let limit = LIMIT
+  const ms = r.timeoutMs
+  const given = r.timeout
+  if (ms != null) {
+    limit = ms
+  } else if (given != null) {
+    limit = given
+  }
+  return limit < 1 ? 1 : limit
+}
+
+function number(digits: string): int {
+  if (digits.length == 0 || digits.length > 5) {
+    return -1
+  }
+  let n = 0
+  for (let i = 0; i < digits.length; i += 1) {
+    const c = digits.charCodeAt(i)
+    if (c < 48 || c > 57) {
+      return -1
+    }
+    n = n * 10 + c - 48
+  }
+  return n
+}

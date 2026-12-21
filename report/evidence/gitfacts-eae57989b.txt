@@ -1,0 +1,31 @@
+commit: eae57989ba740b18afae547d7edc965432cbd5b5
+commit date: 2026-12-20T23:53:42Z
+first commit date: 2026-12-15T23:23:02Z
+hours from the first commit to this commit: 120
+commits: 9643
+commits that are not merges: 6494
+merge commits: 3149
+commits with the subject 'Land NAME's lane': 3140
+different lane names in those subjects: 250
+clock hours with a commit: 91
+commits a day (UTC):
+   1 2026-12-15
+1158 2026-12-16
+ 434 2026-12-17
+3805 2026-12-18
+2107 2026-12-19
+2138 2026-12-20
+.qk under mercury: 3719 files, 633618 lines
+.qk under compiler: 175 files, 67869 lines
+.qk under library: 84 files, 29191 lines
+.qk under secure: 40 files, 13335 lines
+.qk under editor: 3 files, 726 lines
+.qk under quicksilver: 1 files, 100 lines
+.qk in the whole tree: 4022 files
+files under seed/: 51, bytes: 158793
+largest file under seed/: seed/zero/seed 16592 bytes
+tracked files: 4336
+.qk in the whole tree: 744839 lines
+seed/zero/seed: 16592 bytes, 1544 of them not zero
+seed/linux/seed: 16384 bytes, 435 of them not zero
+seed/x64/seed: 16384 bytes, 349 of them not zero

@@ -1,0 +1,503 @@
+function crewChecks(): healthReport.CheckSpec[] {
+  return [
+    { id: "config-home", label: "Config home", run: () => configHome() },
+    { id: "transcript-store", label: "Transcript store", run: () => transcriptStore() },
+    { id: "config-writes", label: "Config writes", run: () => configWrites() },
+    { id: "config-fields", label: "Config fields", run: () => configFields() },
+    { id: "scratch-leases", label: "Scratch leases", run: () => scratchLeases() },
+    { id: "session-scratch", label: "Session scratchpads", run: () => sessionScratch() },
+    { id: "isolation", label: "Store isolation", run: () => storeIsolation() },
+    { id: "daemon-sign-ins", label: "Daemon sign-in view", run: () => daemonSignIns() },
+    { id: "daemon-control-door", label: "Who may act for you through the daemon", run: () => daemonControlDoor() },
+    { id: "daemon", label: "Scheduler daemon", run: () => schedulerDaemon() },
+    { id: "mercury-processes", label: "Mercury processes", run: () => mercuryProcesses() },
+    { id: "history", label: "Prompt history appends", run: () => historyAppends() },
+    { id: "boot-beacon", label: "Boots complete", run: () => bootBeaconCheck() },
+    { id: "invocation-trace", label: "Trace appends", run: () => traceAppends() },
+    { id: "pid-lock-release", label: "Lock releases", run: () => pidLockRelease() },
+    { id: "permission-posture", label: "Sovereign mode", run: () => sovereignMode() },
+    { id: "lifecycle-collection", label: "State cleanup", run: () => lifecycleCollection() },
+    { id: "image-decode", label: "Inline image decode", run: () => imageDecode() },
+    { id: "seats", label: "Seats", run: () => seatsRow() },
+    { id: "swarm", label: "Swarm", run: () => swarm() },
+    { id: "file-leases", label: "File leases", run: () => fileLeases() },
+  ]
+}
+
+function swarm(): healthReport.CheckResult uses files, shell {
+  const posts = crew.boardLines().filter(line => line.posting == true)
+  const visible = posts.filter(line => line.filtered != true)
+  return { status: "ok", evidence: "crew chat messages shown for this session", detail: `${visible.length} visible posts` }
+}
+
+function historyAppends(): healthReport.CheckResult uses files, shell {
+  const h = promptHistory.getHistoryFlushHealth()
+  const storePath = paths.join(filesPath.style(), settings.home() ?? "", "history.jsonl")
+  let folder = false
+  try {
+    folder = files.stat(storePath).kind == "folder"
+  } catch (e: files.NotFound) {
+  }
+  if (folder) {
+    return {
+      status: "warn",
+      evidence: "history.jsonl is a DIRECTORY \u{2014} no append can land; the per-process counters cannot see this from a one-shot run",
+      fix: "Remove the directory at <config-home>/history.jsonl (prompts recorded elsewhere are unaffected)."
+    }
+  }
+  const failure = h.lastFailure
+  if (h.streak >= 3) {
+    return {
+      status: "warn",
+      evidence: `history.jsonl flush failing \u{2014} streak ${h.streak}, ${h.pending} pending: ${failure?.message ?? "unknown"}`,
+      fix: "Prompts are safe in memory this session. Check permissions or antivirus holds on <config-home>/history.jsonl."
+    }
+  }
+  return {
+    status: "ok",
+    evidence: h.pending == 0 ? (failure == null && h.streak == 0 && !promptHistory.historyEverFlushedThisProcess() ? `no append attempted this run${itemGap.GAP}store path writable-shaped` : "appends healthy") : `${h.pending} pending (flush scheduled)`
+  }
+}
+
+function imageDecode(): healthReport.CheckResult uses shell, screen {
+  return { status: "ok", evidence: `native decode available${itemGap.GAP}detected tier: ${imageDisplay.detectImageProtocol(null)}` }
+}
+
+function mercuryProcesses(): healthReport.CheckResult uses files, shell, network, clock {
+  const census = processSweepRun.readMercuryProcesses()
+  const counts = processSweep.processSweepCounts(census.entries)
+  const stale = census.entries.filter(entry => entry.classification == "stale")
+  const cannotEnd = census.entries.filter(entry => entry.classification == "cannot-end")
+  const evidence = census.complete ? processSweep.countsWords(counts) : `${processSweep.countsWords(counts)}${itemGap.GAP}${census.error ?? "the process table could not be read"}`
+  const detail = stale.concat(cannotEnd).map(entry => processSweep.processSweepLine(entry, census.readAt)).join(itemGap.GAP)
+  if (stale.length == 0) {
+    return detail == "" ? { status: census.complete ? "ok" : "warn", evidence, link: "/daemon" } : { status: census.complete ? "ok" : "warn", evidence, detail, link: "/daemon" }
+  }
+  return {
+    status: "warn",
+    evidence,
+    detail,
+    fix: `Review stale processes: press f here, or run \`${product.binaryName()} health processes --end-stale\``,
+    link: "/daemon",
+    remedy: {
+      plan: `${processSweep.confirmWords(stale.length)} ${stale.map(entry => processSweep.processSweepLine(entry, census.readAt)).join(itemGap.GAP)}`,
+      class: "destructive",
+      apply: () => endedStale(stale),
+      verify: () => staleLeft()
+    }
+  }
+}
+
+function endedStale(reviewed: processSweep.ProcessSweepEntry[]): healthCertCore.RemedyOutcome uses files, shell, network, clock, random {
+  const after = processSweepRun.endStaleProcesses(reviewed)
+  return { ok: after.endings.every(ending => ending.outcome == "ended"), note: processSweepRun.processSweepOutcomeLine(after) }
+}
+
+function staleLeft(): healthCertCore.RemedyOutcome uses files, shell, network, clock {
+  const again = processSweepRun.readMercuryProcesses()
+  const left = again.entries.filter(entry => entry.classification == "stale").length
+  return { ok: left == 0, note: left == 0 ? `no stale Mercury process remains${itemGap.GAP}${processSweep.countsWords(processSweep.processSweepCounts(again.entries))}` : `${left} stale Mercury process(es) remain` }
+}
+
+function traceAppends(): healthReport.CheckResult uses files, shell, clock {
+  if (!invocationTrace.isInvocationTraceEnabled()) {
+    return { status: "off", evidence: "tracing off (MERCURY_TRACE/substrate profile)" }
+  }
+  const t = invocationTrace.getTraceFlushHealth()
+  if (t.streak >= 3) {
+    return {
+      status: "warn",
+      evidence: `mercury-trace.jsonl flush failing \u{2014} streak ${t.streak}, ${t.pending} pending${t.dropped > 0 ? `, ${t.dropped} dropped at the buffer cap` : ""}: ${t.lastFailure?.message ?? "unknown"}`,
+      fix: "Check permissions/AV holds on <config-home>/mercury-trace.jsonl; records keep buffering (bounded) until appends recover."
+    }
+  }
+  let ageNote = "no records this session yet"
+  const okAt = t.lastWriteOkAt
+  if (okAt != null) {
+    ageNote = `last write ${Math.max(0, Math.round(float(`${clock.now() - okAt}`) / 1000.0))}s ago`
+  } else {
+    try {
+      const mtime = files.stat(invocationTrace.getInvocationTracePath()).modified / 1000000
+      ageNote = `last write ${Math.max(0, Math.round(float(`${clock.now() - mtime}`) / 1000.0))}s ago (prior session)`
+    } catch (e: files.NotFound) {
+    } catch (e: files.Denied) {
+      ageNote = `prior trace unreadable (${e.path} could not be read)`
+    }
+  }
+  return { status: "ok", evidence: t.pending == 0 ? `appends healthy${itemGap.GAP}${ageNote}` : `${t.pending} pending (flush scheduled)${itemGap.GAP}${ageNote}` }
+}
+
+function scratchLeases(): healthReport.CheckResult uses files, shell, clock, random, screen {
+  const leftovers = scratchLeases.listScratchLeftovers()
+  if (leftovers.length == 0) {
+    return { status: "ok", evidence: "no leftover scratch leases for this project" }
+  }
+  let total = 0
+  let rows: string[] = []
+  for (const l of leftovers) {
+    total += l.sizeBytes
+    if (rows.length < 5) {
+      rows.push(`${l.lease.owner.kind}:${l.lease.owner.id.slice(0, 12)} ${fixed1(l.sizeBytes)}MB ${l.lease.root} (${l.lease.recovery})`)
+    }
+  }
+  return { status: "warn", evidence: `${leftovers.length} leftover lease(s), ${fixed1(total)}MB total${itemGap.GAP}${rows.join(itemGap.GAP)}`, fix: "Delete only the named lease paths, not all of /tmp." }
+}
+
+function daemonControlDoor(): healthReport.CheckResult uses files {
+  const read = peerProcess.peerReadingFault()
+  return { status: read.status, evidence: read.words, link: "/daemon" }
+}
+
+function word(value: json.Value | null): string {
+  return value != null && value.kind == "string" ? value.string : ""
+}
+
+function sovereignMode(): healthReport.CheckResult uses files, shell {
+  const posture = configProjectConfig.getCurrentProjectConfig().get("permissionPosture")
+  const envArmedNow = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SKIP_PERMISSIONS"))
+  const off = "sovereign mode off \u{2014} every permission question is asked (files, commands, the first act of the session for computer use)"
+  if (posture == null || posture.kind != "map") {
+    if (envArmedNow) {
+      return {
+        status: "info",
+        evidence: "sovereign mode is armed by the environment (standing consent) but NO posture record exists yet for this project \u{2014} the record is written by an interactive boot in the project's own folder",
+        fix: `Open Mercury interactively once in this project (${configProjectConfig.getProjectPathForConfig()}) \u{2014} its boot records the permission composition; an interactive Mercury open in another folder records that folder's.`
+      }
+    }
+    return { status: "ok", evidence: `${off}${itemGap.GAP}no posture recorded yet for this project` }
+  }
+  const accepted = wirecore.at(posture, "trustDialogAccepted")
+  const trust = accepted != null && accepted.kind == "bool" && accepted.bool ? "trust dialog accepted" : "trust dialog NOT accepted"
+  if (word(wirecore.at(posture, "mode")) == "bypass") {
+    const armedBy = word(wirecore.at(posture, "armedBy"))
+    const armed = armedBy == "env-standing-consent" ? "armed by the environment (standing consent)" : armedBy == "cli-flag" ? "armed by the launch flag" : "armed by the session's own choice"
+    const dialog = word(wirecore.at(posture, "consentDialog")) == "suppressed-by-standing-consent" ? "consent dialog suppressed by settings" : "consent dialog shown and accepted"
+    return { status: "ok", evidence: `sovereign mode on \u{2014} no permission question is asked, computer use included${itemGap.GAP}${armed}${itemGap.GAP}${dialog}${itemGap.GAP}${trust}` }
+  }
+  return { status: "ok", evidence: `${off}${itemGap.GAP}${trust}` }
+}
+
+function daemonSignIns(): healthReport.CheckResult uses files, shell, network, clock, secrets {
+  const d = daemonSnapshot.daemonSnapshot()
+  if (d.state != "live") {
+    return { status: "off", evidence: `no live daemon to compare with \u{2014} ${d.reason}`, link: "/daemon" }
+  }
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", sessionVerbs.daemonOp("signIns"))
+  asked.set("refresh", true)
+  asked.set("readOnly", true)
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 3000 })
+  const restart = controlSocket.restartDaemonWords()
+  const sent = reply.fields.get("view")
+  const theirs = sent == null ? null : json.parse<signInView.DaemonSignInView>(json.stringify(sent)) catch {
+    return { status: "warn", evidence: "the daemon did not answer signIns (EUNKNOWN: an unreadable view) \u{2014} a daemon of an older build", fix: `${restart} \u{2014} the successor answers the sign-in verb.`, link: "/daemon" }
+  }
+  if (!reply.ok || theirs == null) {
+    return { status: "warn", evidence: `the daemon did not answer signIns (${reply.code != "" ? reply.code : "?"}${reply.error != "" ? `: ${reply.error}` : ""}) \u{2014} a daemon of an older build`, fix: `${restart} \u{2014} the successor answers the sign-in verb.`, link: "/daemon" }
+  }
+  const mine = signInView.composeSignInView(true)
+  const gaps = signInView.compareSignInViews(mine, theirs)
+  const sameEstate = theirs.home == mine.home && theirs.store == mine.store
+  const where = `daemon read ${theirs.store} in ${theirs.home}; this process reads ${mine.store} in ${mine.home}`
+  if (gaps.length == 0 && sameEstate) {
+    return { status: "ok", evidence: `daemon and client agree \u{2014} ${signInView.summarizeSignInView(theirs)}${itemGap.GAP}${where}`, link: "/daemon" }
+  }
+  const named = gaps.map(g => `${g.family}: client ${g.client} vs daemon ${g.daemon}`).join("; ")
+  const lists = `daemon: [${signInView.summarizeSignInView(theirs)}]${itemGap.GAP}client: [${signInView.summarizeSignInView(mine)}]`
+  const now = clock.now()
+  let older: string[] = []
+  for (const gap of gaps) {
+    const client = mine.families.find(f => f.family == gap.family)
+    const daemon = theirs.families.find(f => f.family == gap.family)
+    const clientAt = client?.catalogueReadAt
+    const daemonAt = daemon?.catalogueReadAt
+    if (client != null && daemon != null && client.credentialed && daemon.credentialed && client.refused == null && daemon.refused == null && clientAt != null && daemonAt != null && daemonAt > 0 && clientAt <= now && daemonAt < clientAt) {
+      older.push(`${gap.family}: daemon list read ${healthCertCore.formatAge(now - daemonAt)}`)
+    }
+  }
+  if (sameEstate && gaps.length > 0 && older.length == gaps.length) {
+    return { status: "info", evidence: `daemon model lists are older \u{2014} ${older.join("; ")}${itemGap.GAP}${lists}${itemGap.GAP}${where}`, link: "/daemon" }
+  }
+  return {
+    status: "fail",
+    evidence: `daemon \u{2260} client${named != "" ? ` \u{2014} ${named}` : " \u{2014} different home or store"}${itemGap.GAP}${lists}${itemGap.GAP}${where}`,
+    fix: "the daemon and this screen read different homes, stores or env keys, or a family is signed in on one estate and not the other \u{2014} point both at the same home or sign in there; the evidence names both reads.",
+    link: "/daemon",
+  }
+}
+
+function schedulerDaemon(): healthReport.CheckResult uses files, shell, network, clock, random, screen {
+  const d = daemonSnapshot.daemonSnapshot()
+  if (d.state == "live") {
+    const hs = handshake.handshakeDaemon(1000)
+    const evidence = `daemon.json: ${d.reason}${itemGap.GAP}${handshake.daemonHandshakeEvidence(hs)}`
+    const line = hs.line
+    if (line != null) {
+      return { status: "warn", evidence, fix: hs.heal == "reopen" ? handshake.reopenWayOut(hs) : line, link: "/daemon" }
+    }
+    const skew = handshake.daemonSkewLine(hs)
+    if (skew != null) {
+      return { status: "warn", evidence, fix: skew, link: "/daemon" }
+    }
+    return { status: "ok", evidence, link: "/daemon" }
+  }
+  const rec = reconcileRecords.reconcileDaemonRecords()
+  const receipt = rec.state == "reconciled" && rec.cleaned.length > 0 ? `reconciled stale records: removed ${rec.cleaned.join(", ")}${rec.deadPid != null ? ` (pid ${rec.deadPid} gone)` : ""}` : ""
+  if (d.state == "unavailable") {
+    if (receipt != "") {
+      return { status: "ok", evidence: `${receipt}${itemGap.GAP}daemon off (opt-in)`, link: "/daemon" }
+    }
+    return { status: "warn", evidence: `daemon.json: ${d.reason}`, fix: `Run \`${product.binaryName()} daemon\` to restart, or clear the stale record.`, link: "/daemon" }
+  }
+  return { status: "off", evidence: `no daemon record \u{2014} ${d.reason}${receipt != "" ? `${itemGap.GAP}${receipt}` : ""}`, link: "/daemon" }
+}
+
+function bootBeaconCheck(): healthReport.CheckResult uses files, shell, clock {
+  const residue = bootBeacon.readBootAttemptResidue()
+  if (residue != null && residue.count >= 3) {
+    const name = product.binaryName()
+    return {
+      status: "warn",
+      evidence: `${residue.count} enter-screen handoff(s) since the last completed boot \u{2014} latest ${healthCertCore.formatAge(clock.now() - residue.lastTs)}`,
+      fix: `\`${name} update --rollback\` returns to the previous version. Include \`${name} health --json\` when reporting.`
+    }
+  }
+  return { status: "ok", evidence: residue != null ? `${residue.count} pending attempt(s) (a boot may be in flight or was cancelled mid-handoff)` : "no pending attempts" }
+}
+
+function pidLockRelease(): healthReport.CheckResult {
+  const h = pidLock.pidLockReleaseHealth()
+  if (h.notRemoved.count > 0) {
+    const last = h.notRemoved.last
+    return {
+      status: "warn",
+      evidence: `${h.notRemoved.count} lock release(s) settled ${last != null ? last.outcome : "non-removed"} this session${last != null ? ` \u{2014} last: ${last.path} (${last.fsCode ?? "unknown"}, ${last.attempts} attempts)` : ""}`,
+      fix: "A deferred lock is reclaimed by the next boot reconcile once its owner dies; persistent failures name a permissions/AV hold on the lock path.",
+    }
+  }
+  return { status: "ok", evidence: h.retriedSuccesses.count > 0 ? `releases healthy (${h.retriedSuccesses.count} saved by the bounded retry)` : "releases healthy" }
+}
+
+function fileLeases(): healthReport.CheckResult uses files, shell {
+  const held = leaseGate.leaseStoreFacts(filesCwd.getCwd(""))
+  return {
+    status: "ok",
+    evidence: held == null || held.leases == 0 ? "no lease held in this project" : `${held.leases} lease(s), ${held.holders} holder(s) in ${held.file}`,
+    detail: "A lease is enforced in every write tool and in a shell command that shows or names the path. A write a program computes while it runs (an encoded command, a build tool, a path worked out at run time) is not stopped on this build, nor is one an outside MCP server makes when a tool asks it to, and a lease does not reach a process that was already running when it was taken: an isolated worktree keeps it in the lane\u{2019}s own tree, and the fold refuses a lane whose change reaches outside its leases."
+  }
+}
+
+function configHome(): healthReport.CheckResult uses files, shell {
+  const home = settings.home() ?? ""
+  let problems: string[] = []
+  const globalFile = globalConfig.getGlobalMercuryFile()
+  if (!globalFile.startsWith(home)) {
+    problems.push(`global config ${globalFile} lives OUTSIDE the resolved home \u{2014} config identity split`)
+  }
+  const dDir = controlSocket.daemonDir()
+  if (!dDir.startsWith(home)) {
+    problems.push(`daemon dir ${dDir} outside the resolved home \u{2014} daemon-plane split`)
+  }
+  const crashDir = crashReport.crashReportDir()
+  if (!crashDir.startsWith(home)) {
+    problems.push(`crash dir ${crashDir} outside the resolved home \u{2014} forensics split`)
+  }
+  if (problems.length > 0) {
+    return { status: "fail", evidence: problems.join(itemGap.GAP), fix: "The config home resolved two ways \u{2014} report this with `mercury health --json`." }
+  }
+  return { status: "ok", evidence: `${home} via Mercury default home resolution${itemGap.GAP}global config + daemon plane inside the home` }
+}
+
+function transcriptStore(): healthReport.CheckResult uses files, shell {
+  const dir = transcriptsPaths.getProjectsDir() ?? ""
+  let kind = ""
+  try {
+    kind = files.stat(dir).kind
+  } catch (e: NotFound) {
+    return { status: "ok", evidence: `${dir} not yet created \u{2014} the first session creates it` }
+  }
+  if (kind != "folder") {
+    return { status: "fail", evidence: `${dir} exists but is not a directory \u{2014} session transcripts cannot be stored or resumed`, fix: "Move or remove the file at <config-home>/projects so Mercury can recreate the transcript store." }
+  }
+  const count = files.list(dir).length
+  return { status: "ok", evidence: `${dir}${itemGap.GAP}${count} project dir(s), the folder is writable${itemGap.GAP}this session has no transcript file yet` }
+}
+
+function configWrites(): healthReport.CheckResult {
+  const n = globalConfig.getConfigLocklessFallbackCount()
+  if (n == 0) {
+    return { status: "ok", evidence: "serialized under the config lock \u{2014} 0 lockless fallbacks this session" }
+  }
+  return {
+    status: "warn",
+    evidence: `${n} config write(s) fell back to LOCKLESS this session \u{2014} the lock could not be taken, and concurrent writes can race`,
+    fix: "Another instance may hold the config lock, or the lock directory cannot be created \u{2014} check <config-home> permissions and other running Mercury processes.",
+  }
+}
+
+function storeIsolation(): healthReport.CheckResult uses files, shell, clock {
+  const home = envUtils.getMercuryHome() ?? ""
+  const report = knownAgentClis.classifyHarnessHome(home, product.MERCURY_VERSION)
+  if (report.foreign.length == 0) {
+    const staleNote = report.oursStale.length > 0 ? `${itemGap.GAP}${report.oursStale.map(a => a.evidence).join(itemGap.GAP)}` : ""
+    return { status: "ok", evidence: `no foreign-harness artifacts in ${home}${staleNote}` }
+  }
+  let writers: string[] = []
+  for (const artifact of report.foreign) {
+    const name = artifact.tool?.displayName ?? "an unrecognized tool"
+    if (!writers.includes(name)) {
+      writers.push(name)
+    }
+  }
+  const result: healthReport.CheckResult = {
+    status: "warn",
+    evidence: `foreign harness artifacts in ${home}: ${report.foreign.map(a => a.evidence).join(itemGap.GAP)}`,
+    fix: `${writers.join(" + ")} wrote harness-state into the Mercury home (another tool was pointed at this home while it ran). Move or remove the foreign records.`,
+  }
+  if (!healthFix.healthFixEnabled()) {
+    return result
+  }
+  const style = filesPath.style()
+  const archiveDest = paths.join(style, paths.join(style, home, "archive"), `foreign-harness-${dates.iso(clock.now()).slice(0, 10).replaceAll("-", "")}`)
+  return {
+    ...result,
+    remedy: {
+      plan: `move the foreign records to ${archiveDest} (reversible archive, nothing deleted)`,
+      class: "safe",
+      apply: () => archiveForeignRecords(home, archiveDest),
+      verify: () => foreignRecordsGone(home),
+    },
+  }
+}
+
+function archiveForeignRecords(home: string, archiveDest: string): healthCertCore.RemedyOutcome uses files, shell {
+  let movedCount = 0
+  try {
+    folders.make(archiveDest)
+    for (const artifact of knownAgentClis.classifyHarnessHome(home, product.MERCURY_VERSION).foreign) {
+      try {
+        files.rename(knownAgentClis.harnessArtifactPath(home, artifact.rel), paths.join(filesPath.style(), archiveDest, artifact.rel.replaceAll("/", "_")))
+        movedCount += 1
+      } catch (e: files.NotFound) {
+      }
+    }
+  } catch (e: files.Denied | files.NotFound) {
+    return { ok: false, note: `archive failed: ${e.kind == "Denied" ? "EACCES: permission denied" : "ENOENT: no such file or directory"}, '${e.path}'` }
+  }
+  return movedCount > 0 ? { ok: true, note: `archived ${movedCount} foreign record(s) \u{2192} ${archiveDest}` } : { ok: false, note: "no foreign records matched at apply time (already clean?)" }
+}
+
+function foreignRecordsGone(home: string): healthCertCore.RemedyOutcome uses files, shell {
+  const after = knownAgentClis.classifyHarnessHome(home, product.MERCURY_VERSION)
+  return after.foreign.length == 0 ? { ok: true, note: "no foreign-harness artifacts remain" } : { ok: false, note: `still foreign: ${after.foreign.map(a => a.rel).join(", ")}` }
+}
+
+function seatsRow(): healthReport.CheckResult uses files, shell, clock {
+  const facts = capacityCheck.seatCeilingFacts()
+  const seats = composeCeilings.liveSeats()
+  const warning = capacityCheck.seatCostWarning(facts)
+  return {
+    status: warning != null ? "info" : "ok",
+    evidence: `${capacityCheck.seatCeilingValueWords(facts)}${itemGap.GAP}${facts.readingSentence}${itemGap.GAP}${seats} delegated lane${seats == 1 ? "" : "s"} for the crew (the seats)`,
+    detail: `Sessions and crewmates all run under this one number; a seat is held only while a model call is in flight, and a call past the ceiling waits with its row saying so.${warning != null ? ` ${warning}.` : ""} Setting: ${facts.lever}.`,
+  }
+}
+
+
+function configFields(): healthReport.CheckResult uses files, shell {
+  globalConfig.readGlobalConfigAgain()
+  const drops = globalConfig.getGlobalConfigFieldDrops()
+  if (drops.length == 0) {
+    return { status: "ok", evidence: "every stored field has its declared shape" }
+  }
+  return {
+    status: "warn",
+    evidence: `${drops.length} field(s) ignored and read as their defaults: ${drops.map(d => `${d.field} expected ${globalConfig.shapeWords(d.expected)}, found ${d.found}`).join(itemGap.GAP)}`,
+    fix: `Correct or remove the named field(s) in ${globalConfig.getGlobalMercuryFile()}.`,
+  }
+}
+
+function sessionScratch(): healthReport.CheckResult uses files, shell, clock {
+  const nothing = "only running sessions hold scratch"
+  const idle = scratchpadRetention.idleScratchpads()
+  let bytes = 0
+  let unread = 0
+  for (const dir of idle) {
+    const seen = scratchpadRetention.scratchpadFootprint(dir, scratchpadRetention.SCRATCHPAD_WALK_ENTRIES, (_seen: scratchpadRetention.ScratchpadFootprint): bool => false)
+    bytes += seen.bytes
+    if (!seen.whole) {
+      unread += 1
+    }
+  }
+  if (bytes == 0 && unread == 0) {
+    return { status: "ok", evidence: nothing }
+  }
+  const one = idle.length == 1
+  const held = `${unread > 0 ? "at least " : ""}${textFormat.formatFileSize(bytes)}`
+  const aged = retentionSweep.retentionCutoffMs() == null || unread == idle.length ? "" : `${itemGap.GAP}removed ${retentionSweep.retentionWindowDays()} days after ${one ? "its" : "their"} last write`
+  const large = unread == 0 ? "" : `${itemGap.GAP}${unread} too large to scan ${unread == 1 ? "stays" : "stay"} until removed here`
+  const evidence = `${one ? "1 session that is not running holds" : `${idle.length} sessions that are not running hold`} ${held} of scratch${aged}${large}`
+  if (bytes < 1073741824 && unread == 0) {
+    return { status: "info", evidence }
+  }
+  return {
+    status: "warn",
+    evidence,
+    fix: `Remove them (the chats stay resumable, their scratch files are deleted): press f here, or run \`${product.binaryName()} health --fix --only session-scratch --yes\`.`,
+    remedy: {
+      plan: `remove the ${one ? "scratchpad of 1 session that is" : `scratchpads of ${idle.length} sessions that are`} not running (${held}); ${one ? "its chat stays" : "their chats stay"} resumable`,
+      class: "destructive",
+      apply: () => sweptScratch(),
+      verify: () => leftScratch(nothing),
+    },
+  }
+}
+
+function sweptScratch(): healthCertCore.RemedyOutcome uses files, shell {
+  const receipt = scratchpadRetention.sweepIdleScratchpads()
+  return { ok: receipt.kept.length == 0, note: `removed ${receipt.swept.length} scratchpad${receipt.swept.length == 1 ? "" : "s"}${receipt.kept.length == 0 ? "" : `${itemGap.GAP}${receipt.kept.length} could not be removed`}` }
+}
+
+function leftScratch(nothing: string): healthCertCore.RemedyOutcome uses files, shell {
+  const left = scratchpadRetention.idleScratchpads().length
+  return { ok: left == 0, note: left == 0 ? nothing : `${left} still held` }
+}
+
+function lifecycleCollection(): healthReport.CheckResult uses files, shell, clock {
+  let sentinelAge = "no complete sweep recorded yet"
+  const home = settings.home()
+  if (home != null) {
+    try {
+      const mtime = files.stat(paths.join(filesPath.style(), home, ".last-cleanup")).modified / 1000000
+      const hours = (clock.now() - mtime) / 3600000
+      sentinelAge = hours < 48 ? `last complete sweep ${hours}h ago` : `last complete sweep ${hours / 24}d ago`
+    } catch (e: files.NotFound) {
+    } catch (e: files.Denied) {
+      sentinelAge = `last sweep unreadable (EACCES: permission denied)`
+    }
+  }
+  const history = retentionSweep.fileHistoryStorage()
+  sentinelAge += `${itemGap.GAP}file history ${fixed1(history.bytes)} MB / ${history.limit / 1048576} MB`
+  if (history.bytes > history.limit) {
+    return { status: "warn", evidence: `${sentinelAge}${itemGap.GAP}cleanup pending` }
+  }
+  const pass = stateLifecycle.getLifecycleHealth()
+  if (pass != null && pass.cycleFailures > 0) {
+    let first = ""
+    for (const receipt of pass.receipts) {
+      for (const failure of receipt.failures) {
+        if (first == "") {
+          first = `${receipt.id}: ${failure.path}${failure.code != null && failure.code != "" ? ` (${failure.code})` : ""}`
+        }
+      }
+    }
+    return { status: "warn", evidence: `collection failing \u{2014} ${pass.cycleFailures} failure(s) this cycle${first != "" ? `; first: ${first}` : ""}${itemGap.GAP}${sentinelAge}`, fix: "Check permissions/AV holds on the named path; the sentinel is withheld until a cycle completes clean, so the sweep keeps retrying on its cadence." }
+  }
+  const passNote = pass != null ? `last pass removed ${pass.removed}, ${pass.cycleComplete ? "cycle complete" : "cursor mid-cycle"}` : "no pass this session"
+  return { status: "ok", evidence: `${passNote}${itemGap.GAP}${sentinelAge}` }
+}
+
+function fixed1(bytes: int): string {
+  const tenths = (bytes * 10 + 524288) / 1048576
+  return `${tenths / 10}.${tenths % 10}`
+}

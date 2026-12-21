@@ -1,0 +1,232 @@
+type BoxGpu = { name: string, memory: float }
+
+type BoxEngine = { kind: string, path: string, version: string, port: int }
+
+type BoxTarget = { host: string, user?: string, key?: string, port?: int }
+
+type HostBox = { name: string, kind: "this-computer" | "ssh", target?: BoxTarget, os: string, arch: string, home: string, uid?: int, memoryGb: float, unifiedMemory: bool, gpus: BoxGpu[], engines: BoxEngine[], bankPaths: string[], discoveredAt: string }
+
+type BoxInput = { name: string, kind: "this-computer" | "ssh", target?: hostSsh.SshTarget }
+
+const GIB: float = 1073741824.0
+
+function valueOf(lines: string[], key: string): string {
+  for (const line of lines) {
+    if (line.startsWith(key + " ")) {
+      return line.slice(key.length + 1).trim()
+    }
+  }
+  return ""
+}
+
+function gpuOf(line: string): BoxGpu | null {
+  const body = line.slice(4)
+  const comma = body.lastIndexOf(",")
+  if (comma <= 0) {
+    return null
+  }
+  const amount = body.slice(comma + 1).trim()
+  if (amount == "" || !amount.split("").every(c => (c >= "0" && c <= "9") || c == ".")) {
+    return null
+  }
+  const mib = parseFloat(amount)
+  return { name: body.slice(0, comma), memory: mib / 1024.0 }
+}
+
+function boxFacts(input: BoxInput, text: string, now: int): HostBox {
+  const lines = text.split("\n").map(line => line.endsWith("\r") ? line.slice(0, line.length - 1) : line)
+  const os = valueOf(lines, "OS").toLowerCase()
+  const arch = valueOf(lines, "ARCH").toLowerCase()
+  const memory = parseFloat(valueOf(lines, "MEMORY"))
+  const memoryGb = memory / GIB
+  const unifiedMemory = os == "darwin" && (arch == "arm64" || arch == "aarch64")
+  let gpus: BoxGpu[] = []
+  for (const line of lines) {
+    if (line.startsWith("GPU ")) {
+      const gpu = gpuOf(line)
+      if (gpu != null) {
+        gpus.push(gpu)
+      }
+    }
+  }
+  const displays = valueOf(lines, "DISPLAYS")
+  if (displays != "") {
+    let parsed: json.Value = null
+    try {
+      parsed = json.parse(displays)
+    } catch (e: json.BadJson) {
+      parsed = null
+    }
+    const listed = wirecore.at(parsed, "SPDisplaysDataType")
+    if (listed != null && listed.kind == "list") {
+      for (const gpu of listed.list) {
+        const model = wirecore.text(gpu, "sppci_model")
+        if (model != "") {
+          gpus.push({ name: model, memory: unifiedMemory ? memoryGb : 0.0 })
+        }
+      }
+    }
+  }
+  let engines: BoxEngine[] = []
+  for (const line of lines) {
+    if (line.startsWith("ENGINE ")) {
+      const cells = line.slice(7).split("|")
+      engines.push({ kind: cells[0] ?? "", path: cells[1] ?? "", version: cells[2] ?? "", port: int(cells[3] ?? "") ?? 0 })
+    }
+  }
+  let bankPaths: string[] = []
+  for (const line of lines) {
+    if (line.startsWith("BANK ")) {
+      bankPaths.push(line.slice(5))
+    }
+  }
+  const uid = valueOf(lines, "UID")
+  const target = input.target
+  return { name: input.name, kind: input.kind, target: target == null ? null : { host: target.host, user: target.user, key: target.key, port: target.port }, os, arch, home: valueOf(lines, "HOME"), uid: uid == "" ? null : int(uid), memoryGb, unifiedMemory, gpus, engines, bankPaths, discoveredAt: dates.format(now) ?? "" }
+}
+
+function boxNameFits(name: string): bool {
+  if (name == "" || name.length > 28) {
+    return false
+  }
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name[i]
+    if (!((c >= "a" && c <= "z") || (c >= "0" && c <= "9") || (c == "-" && i > 0))) {
+      return false
+    }
+  }
+  return true
+}
+
+function boxesDirectory(): string uses files, shell {
+  return hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "boxes"))
+}
+
+function boxPath(name: string): string uses files, shell fails hostStore.HostFailed {
+  if (!boxNameFits(name)) {
+    fail hostStore.HostFailed { message: `Invalid box name: ${name}` }
+  }
+  return hostStore.joined(boxesDirectory(), `${name}.json`)
+}
+
+function boxRead(text: string): HostBox | null {
+  const read = catch json.parse<HostBox>(text)
+  if (!read.ok || !boxNameFits(read.value.name) || (read.value.kind == "this-computer") != (read.value.target == null) || read.value.home == "" || read.value.memoryGb <= 0.0) {
+    return null
+  }
+  return read.value
+}
+
+function readBox(name: string): HostBox | null uses files, shell fails hostStore.HostFailed {
+  const text = files.read(boxPath(name)) catch {
+    return null
+  }
+  return boxRead(text)
+}
+
+function writeBox(box: HostBox) uses files, shell, clock, random fails hostStore.HostFailed {
+  try {
+    fileStore.publishAtomicSync(boxPath(box.name), `${json.stringify(box)}\n`, { mode: 384 })
+  } catch {
+    fail hostStore.HostFailed { message: `The box ${box.name} could not be saved.` }
+  }
+}
+
+function removeBox(name: string): bool uses files, shell fails hostStore.HostFailed {
+  if (name == "this-computer") {
+    fail hostStore.HostFailed { message: "this-computer cannot be removed." }
+  }
+  const path = boxPath(name)
+  files.stat(path) catch {
+    return false
+  }
+  hostStore.removeQuietly(path)
+  return true
+}
+
+function listBoxes(): HostBox[] uses files, shell {
+  const names = files.list(hostStore.joined(hostStore.hostDirectory(), "boxes")) catch {
+    return []
+  }
+  let boxes: HostBox[] = []
+  for (const entry of names) {
+    if (!entry.name.endsWith(".json")) {
+      continue
+    }
+    const text = files.read(hostStore.joined(boxesDirectory(), entry.name)) catch {
+      continue
+    }
+    const box = boxRead(text)
+    if (box != null) {
+      boxes.push(box)
+    }
+  }
+  return boxes
+}
+
+function boxTargetSummary(box: HostBox): string {
+  const target = box.target
+  if (target == null) {
+    return "this computer"
+  }
+  return `${target.user != null ? `${target.user}@` : ""}${target.host}${target.port != null ? `:${target.port}` : ""}`
+}
+
+function boxHardwareWords(box: HostBox): string {
+  const engines = box.engines.map(engine => `${engine.kind} ${engine.version}`).join(itemGap.GAP)
+  return `${box.os}${itemGap.GAP}${Math.round(box.memoryGb)} GB ${box.unifiedMemory ? "unified memory" : "RAM"}${itemGap.GAP}${engines != "" ? engines : "no engine found"}`
+}
+
+type Discovered = { box: HostBox, hostKeySaved: firstContact.HostKeySaved | null }
+
+function sameTarget(a: BoxTarget | null, b: hostSsh.SshTarget | null): bool {
+  if (a == null || b == null) {
+    return a == null && b == null
+  }
+  return a.host == b.host && a.user == b.user && a.key == b.key && a.port == b.port
+}
+
+function discoverBox(input: BoxInput, os: string | null, replace: bool, now: int): Discovered uses files, shell, clock, random fails hostStore.HostFailed {
+  if (!boxNameFits(input.name)) {
+    fail hostStore.HostFailed { message: "Use 1\u{2013}28 lowercase letters, digits or hyphens." }
+  }
+  const target = input.target
+  if (input.kind == "ssh" && input.name == "this-computer") {
+    fail hostStore.HostFailed { message: "The name this-computer is reserved for the computer running Mercury." }
+  }
+  if ((input.kind == "ssh" && target == null) || (input.kind == "this-computer" && target != null)) {
+    fail hostStore.HostFailed { message: "Choose this computer or an SSH target, not both." }
+  }
+  const previous = readBox(input.name)
+  const changed = previous != null && (previous.kind != input.kind || !sameTarget(previous.target, target))
+  if (previous != null && changed && (!replace || previous.kind != input.kind)) {
+    fail hostStore.HostFailed { message: `That name is already saved for ${boxTargetSummary(previous)}, so nothing was changed. Pass --replace to update it, or run mercury host remove ${input.name} first.` }
+  }
+  const watch = target == null ? null : firstContact.watchHostKey(target)
+  let text = ""
+  if (target != null) {
+    const read = catch hostSsh.inspectSsh(target, os ?? "linux")
+    if (read.ok) {
+      text = read.value.facts ?? ""
+    } else {
+      failDiscovery(input.name, read.failure.message, changed ? previous : null)
+    }
+  } else {
+    const inspected = hostSsh.inspectBoxMachine(null, os)
+    if (!inspected.ok) {
+      failDiscovery(input.name, inspected.said, changed ? previous : null)
+    }
+    text = inspected.text
+  }
+  const box = boxFacts(input, text, now)
+  writeBox(box)
+  return { box, hostKeySaved: watch == null ? null : firstContact.savedAfter(watch) }
+}
+
+function failDiscovery(name: string, said: string, previous: HostBox | null) uses files, shell fails hostStore.HostFailed {
+  const keyChanged = firstContact.hostKeyChangedWords(name, said, "nothing was saved")
+  if (keyChanged == null && previous == null) {
+    fail hostStore.HostFailed { message: said }
+  }
+  fail hostStore.HostFailed { message: `${keyChanged ?? said.trimEnd()}${previous != null ? `\n${name} was not changed: it is still ${boxTargetSummary(previous)}.` : ""}` }
+}

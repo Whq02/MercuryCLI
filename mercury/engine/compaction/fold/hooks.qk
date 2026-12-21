@@ -1,0 +1,36 @@
+function foldBeforeHooks(trigger: string, instructions: string, tokens: int, seat: string): hookFire.HookFireResult uses files, shell, clock, random, screen, network, secrets {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("trigger", trigger)
+  if (instructions != "") {
+    fields.set("instructions", instructions)
+  }
+  fields.set("tokens", tokens)
+  return hookFire.fireHooks("compaction.before", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode: hookFire.modeOf(seat) })
+}
+
+function mergeHookInstructions(userInstructions: string, hookInstructions: string | null): string uses files, shell, random {
+  const user = userInstructions.trim()
+  const words = (hookInstructions ?? "").trim()
+  const hook = words == "" ? "" : contextBound.boundHookContext(words, "compaction-before-instructions").text
+  if (user != "" && hook != "") {
+    return `${user}\n\n${hook}`
+  }
+  return user != "" ? user : hook
+}
+
+function foldAfterHooks(method: string, trigger: string, tokensBefore: int, tokensAfter: int, summary: string, seat: string): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("method", method)
+  fields.set("trigger", trigger)
+  fields.set("tokens_before", tokensBefore)
+  fields.set("tokens_after", tokensAfter)
+  if (summary != "") {
+    fields.set("summary", summary)
+  }
+  const result = hookFire.fireHooks("compaction.after", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode: hookFire.modeOf(seat) })
+  let parts = toolHooks.hookContexts(result)
+  for (const words of result.answer.contexts) {
+    parts.push(dialog.text(prompts.systemReminder(words)))
+  }
+  return parts
+}

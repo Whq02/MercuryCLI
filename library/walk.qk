@@ -1,0 +1,183 @@
+type Item = { path: string, relative: string, kind: string, ignored: bool }
+
+type Options = { within?: string, depth?: int, limit?: int, hidden?: bool, ignored?: bool }
+
+type Layers = { rules: ignore.Rules[], exclude: int, git: int }
+
+type Frame = { relative: string, entries: files.Entry[], depth: int, outer: Layers, ignored: bool }
+
+type Folder = { relative: string, depth: int, ignored: bool }
+
+type Walker = { root: string, prefix: string, depth: int, limit: int, hidden: bool, ignored: bool, frames: Frame[], cursors: int[], layers: Layers, waiting: Folder | null, seen: int, skipped: int, unread: string[], cut: bool }
+
+const LIMIT = 1_000_000
+
+function start(root: string, options: Options): Walker uses files fails NotFound | Denied {
+  const inside = options.within
+  const within = inside == null ? "" : inside
+  const most = options.limit
+  const limit = most == null ? LIMIT : most
+  const deepest = options.depth
+  const hidden = options.hidden
+  const ignored = options.ignored
+  let w: Walker = {
+    root,
+    prefix: root.endsWith("/") ? root : root + "/",
+    depth: deepest == null ? -1 : deepest,
+    limit,
+    hidden: hidden != null && hidden,
+    ignored: ignored != null && ignored,
+    frames: [],
+    cursors: [],
+    layers: { rules: [], exclude: 0, git: 0 },
+    waiting: null,
+    seen: 0,
+    skipped: 0,
+    unread: [],
+    cut: false
+  }
+  let folder = ""
+  let excluded = false
+  while (folder != within && !excluded) {
+    read(w, folder, files.list(place(w, folder)))
+    const cut = within.indexOf("/", folder.length + 1)
+    folder = cut < 0 ? within : within.slice(0, cut)
+    excluded = ignore.ignored(w.layers.rules, folder, true)
+  }
+  const entries = files.list(place(w, within))
+  if (excluded && !w.ignored) {
+    w.skipped += 1
+  } else if (w.depth != 0) {
+    descend(w, within, 0, excluded, entries)
+  }
+  return w
+}
+
+function next(mut w: Walker): Item | null uses files {
+  const pending = w.waiting
+  if (pending != null) {
+    w.waiting = null
+    try {
+      descend(w, pending.relative, pending.depth, pending.ignored, files.list(place(w, pending.relative)))
+    } catch (e: NotFound | Denied) {
+      w.unread.push(pending.relative)
+    }
+  }
+  while (w.frames.length > 0) {
+    const top = w.frames.length - 1
+    const frame = w.frames[top]
+    const at = w.cursors[top]
+    if (at == frame.entries.length) {
+      ascend(w)
+    } else if (w.seen == w.limit) {
+      w.cut = true
+      w.frames = []
+      w.cursors = []
+    } else {
+      w.cursors[top] = at + 1
+      w.seen += 1
+      const entry = frame.entries[at]
+      const kind = entry.kind
+      const name = entry.name
+      if ((kind == "file" || kind == "folder") && (!name.startsWith(".") || w.hidden && !repository(name))) {
+        if (workspace.portable(name)) {
+          const folder = kind == "folder"
+          const relative = join(frame.relative, name)
+          const excluded = frame.ignored || ignore.ignored(w.layers.rules, relative, folder)
+          if (!excluded || w.ignored) {
+            if (folder && (w.depth < 0 || frame.depth + 1 < w.depth)) {
+              w.waiting = { relative, depth: frame.depth + 1, ignored: excluded }
+            }
+            return { path: w.prefix + relative, relative, kind, ignored: excluded }
+          }
+        }
+        w.skipped += 1
+      }
+    }
+  }
+  return null
+}
+
+function skip(mut w: Walker) {
+  w.waiting = null
+}
+
+function descend(mut w: Walker, relative: string, depth: int, excluded: bool, entries: files.Entry[]) uses files {
+  const outer = excluded ? w.layers : read(w, relative, entries)
+  w.frames.push({ relative, entries, depth, outer, ignored: excluded })
+  w.cursors.push(0)
+}
+
+function read(mut w: Walker, relative: string, entries: files.Entry[]): Layers uses files {
+  const outer = w.layers
+  let root = false
+  let info = false
+  let gitignore = false
+  let dot = false
+  for (const entry of entries) {
+    const name = entry.name
+    if (name > ".ignore") {
+      break
+    }
+    if (name == ".git") {
+      root = true
+      info = entry.kind == "folder"
+    } else if (name == ".gitignore") {
+      gitignore = entry.kind == "file"
+    } else if (name == ".ignore") {
+      dot = entry.kind == "file"
+    }
+  }
+  if (!root && !gitignore && !dot) {
+    return outer
+  }
+  const kept = outer.exclude + outer.git
+  let rules = outer.rules.slice(0, root ? 0 : kept)
+  if (info) {
+    load(w, rules, relative, ".git/info/exclude")
+  }
+  const exclude = root ? rules.length : outer.exclude
+  if (gitignore) {
+    load(w, rules, relative, ".gitignore")
+  }
+  const git = rules.length - exclude
+  for (const layer of outer.rules.slice(kept, outer.rules.length)) {
+    rules.push(layer)
+  }
+  if (dot) {
+    load(w, rules, relative, ".ignore")
+  }
+  w.layers = { rules, exclude, git }
+  return outer
+}
+
+function load(mut w: Walker, mut rules: ignore.Rules[], relative: string, name: string) uses files {
+  const file = join(relative, name)
+  try {
+    rules.push(ignore.parse(files.read(w.prefix + file), relative))
+  } catch (e: NotFound | Denied) {
+    if (name != ".git/info/exclude") {
+      w.unread.push(file)
+    }
+  }
+}
+
+function ascend(mut w: Walker) {
+  const frame = w.frames.pop()
+  w.cursors.pop()
+  if (frame != null) {
+    w.layers = frame.outer
+  }
+}
+
+function join(folder: string, name: string): string {
+  return folder == "" ? name : folder + "/" + name
+}
+
+function place(w: Walker, relative: string): string {
+  return relative == "" ? w.root : w.prefix + relative
+}
+
+function repository(name: string): bool {
+  return name == ".git" || name == ".hg" || name == ".svn" || name == ".bzr" || name == ".jj" || name == ".sl"
+}

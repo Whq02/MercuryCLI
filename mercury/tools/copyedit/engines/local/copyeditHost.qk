@@ -1,0 +1,393 @@
+type Served = { port: int, spec: serviceContracts.ServiceSpec }
+
+type Started = { served: Served | null, sentence: string }
+
+type Answer = { status: int, text: string }
+
+type Built = { version: string, build: int }
+
+type FaultCount = { fault: copyeditCheck.CopyeditFault, count: int }
+
+failure HostUnanswered { message: string }
+
+const START_WAIT_MS = 300000
+const ANSWER_WAIT_MS = 600000
+const PROBE_WAIT_MS = 2000
+const UPSTREAM_BUILD_FLOOR = 1000
+const LONGEST_PART = 4
+const MOSTLY_NAMES = 0.8
+const KEEP_AS_WRITTEN = " Keep it as written; do not rewrite it yourself."
+const TRIES = 4
+const SERVICE_PREFIX = "copyedit-"
+const BLANKS = regex.compile("\\s+", "")
+const HAN = regex.compile("[\u{3400}-\u{9fff}]", "")
+const TRAILING = regex.compile("[.\\s]+$", "")
+const BUILD_LINE = regex.compile("version:\\s*(\\S+)\\s*\\(build (\\d+)", "")
+
+let served: Served | null = null
+let spawned: serviceContracts.ServiceSpec | null = null
+
+door function servedNow(): Served | null {
+  return served
+}
+
+door function spawnedNow(): serviceContracts.ServiceSpec | null {
+  return spawned
+}
+
+door function keepSpawned(spec: serviceContracts.ServiceSpec | null) {
+  spawned = spec
+}
+
+door function keepServed(next: Served | null) {
+  served = next
+}
+
+function faultWords(fault: copyeditCheck.CopyeditFault): string {
+  return match (fault) {
+    "missing" => "a name, number, link or code of the draft missing",
+    "lowered" => "a name in lower case",
+    "small start" => "a sentence starting with a small letter",
+    "dash" => "a dash between words",
+    "length" => "too short or too long",
+    "praise" => "a praise word the draft does not use",
+    "we" => "\"we\", \"us\" or \"our\" where the draft has none",
+    "script" => "another alphabet",
+    "unchanged" => "the draft handed back unchanged or nearly so",
+    "echo" => "the instruction or an example handed back",
+    "placeholder" => "a name's placeholder made up, doubled or lost",
+    _ => "a brace the draft does not have"
+  }
+}
+
+function wordCount(text: string): int {
+  return regex.split(BLANKS, text.trim()).filter(word => word != "").length + regex.all(HAN, text).length
+}
+
+function failedTries(tries: copyeditCheck.CopyeditFault[][]): string {
+  let counts: FaultCount[] = []
+  for (const faults of tries) {
+    for (const fault of faults) {
+      const at = counts.findIndex(row => row.fault == fault)
+      if (at < 0) {
+        counts.push({ fault, count: 1 })
+      } else {
+        counts[at].count += 1
+      }
+    }
+  }
+  counts.sort((a, b) => b.count - a.count)
+  const listed = counts.map(row => `${faultWords(row.fault)} in ${row.count}`)
+  const joined = listed.length > 1 ? `${listed.slice(0, listed.length - 1).join(", ")} and ${listed[listed.length - 1]}` : listed.at(0) ?? ""
+  return `Copyedit returned this as written: none of its ${tries.length} tries passed every check (${joined}).${KEEP_AS_WRITTEN}`
+}
+
+function freePort(): int | null uses network {
+  try {
+    const probe = network.listen("127.0.0.1", 0)
+    const port = network.port(probe)
+    network.close(probe)
+    return port > 0 ? port : null
+  } catch (e: network.Taken | network.Untrusted | network.Closed) {
+    return null
+  }
+}
+
+function ask(port: int, path: string, body: string | null, waitMs: int): Answer uses network fails HostUnanswered {
+  let headers: Map<string, string> = new Map()
+  if (body != null) {
+    headers.set("content-type", "application/json")
+  }
+  let c = loophttp.request(port, body == null ? "GET" : "POST", path, headers, body ?? "", waitMs)
+  let parts: string[] = []
+  while (!c.done) {
+    const piece = loophttp.next(c)
+    if (piece.length > 0) {
+      parts.push(String.fromCharCode(...piece))
+    }
+  }
+  loophttp.close(c)
+  if (c.http.code == 0) {
+    fail HostUnanswered { message: c.error != "" ? c.error : `127.0.0.1:${port} did not answer` }
+  }
+  return { status: c.http.code, text: parts.join("") }
+}
+
+function answers(port: int, path: string): Answer | null uses network {
+  try {
+    return ask(port, path, null, PROBE_WAIT_MS)
+  } catch (e: HostUnanswered) {
+    return null
+  }
+}
+
+function servedFile(props: string): string | null {
+  try {
+    const parsed = json.parse(props)
+    const path = wirecore.at(parsed, "model_path")
+    return path != null && path.kind == "string" ? path.string : null
+  } catch (e: json.BadJson) {
+    return null
+  }
+}
+
+function buildOf(command: string): Built | null uses shell {
+  try {
+    const ran = shell.run([command, "--version"], { timeout: 5000 })
+    const said = `${ran.stdout}\n${ran.stderr}`
+    const m = regex.find(BUILD_LINE, said, 0)
+    if (m == null) {
+      return null
+    }
+    return { version: regex.group(m, said, 1) ?? "", build: int(regex.group(m, said, 2) ?? "") ?? 0 }
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+    return null
+  }
+}
+
+function recordAlive(spec: serviceContracts.ServiceSpec): bool uses files, shell, clock, random {
+  const own = serviceManager.reconcileRecord(spec.cwd, spec.name)
+  return own != null && own.pid != null && ["starting", "ready", "running"].includes(own.state)
+}
+
+function ownerGone(args: string[]): bool uses shell {
+  const at = args.indexOf(copyeditKeeper.KEEPER_MARK)
+  const owner = at < 0 ? null : int(args.at(at + 1) ?? "")
+  return owner != null && (owner ?? 0) > 0 && owner != shell.self() && !shell.alive(owner ?? 0)
+}
+
+function stopOrphanedCopyeditEngines(cwd: string) uses files, shell, clock, random, screen {
+  for (const record of serviceManager.listRecords(cwd)) {
+    if (!record.spec.name.startsWith(SERVICE_PREFIX) || record.pid == null || !ownerGone(record.spec.args)) {
+      continue
+    }
+    const stopped = serviceManager.stopService(cwd, record.spec.name)
+    if (stopped.error != "" || stopped.note != "") {
+      debugLog.logForDebugging(`[copyedit] ${record.spec.name}, whose owner is gone, was not stopped cleanly: ${stopped.error != "" ? stopped.error : stopped.note}`, "debug")
+    }
+  }
+}
+
+function hostStop() uses files, shell, clock, random, screen {
+  const mine = spawnedNow()
+  keepSpawned(null)
+  keepServed(null)
+  if (mine == null) {
+    return
+  }
+  const stopped = serviceManager.stopService(mine.cwd, mine.name)
+  if (stopped.error != "" || stopped.note != "") {
+    debugLog.logForDebugging(`[copyedit] ${mine.name} was not stopped cleanly: ${stopped.error != "" ? stopped.error : stopped.note}`, "debug")
+  }
+}
+
+function refusedStart(sentence: string): Started {
+  return { served: null, sentence }
+}
+
+function hostStart(row: copyeditEngine.CopyeditEngineRow, stopped: () => bool): Started uses files, shell, network, clock, random, screen {
+  const held = servedNow()
+  if (held != null) {
+    if (recordAlive(held.spec)) {
+      return { served: held, sentence: "" }
+    }
+    hostStop()
+  }
+  const machine = copyeditFit.readCopyeditMachine()
+  const fit = copyeditFit.copyeditFit(row, machine)
+  if (!fit.fits) {
+    return refusedStart(fit.sentence)
+  }
+  let place: copyeditFiles.CopyeditFilePlace = { folder: "", state: "absent" }
+  try {
+    place = copyeditFiles.locateCopyeditFile(row)
+  } catch (e: copyeditFiles.CopyeditFileUnread) {
+    return refusedStart(e.message)
+  }
+  const refusal = copyeditFiles.copyeditFileRefusal(row, place)
+  if (refusal != null) {
+    return refusedStart(refusal)
+  }
+  const command = ggufServer.findLlamaServer()
+  if (command == null) {
+    return refusedStart("Copyedit runs its local engines on llama.cpp and none is installed: install it (macOS: brew install llama.cpp; Windows: winget install llama.cpp), then run Copyedit again.")
+  }
+  const cwd = filesCwd.getCwd("")
+  stopOrphanedCopyeditEngines(cwd)
+  const freeBytes = availableMemory.readAvailableRamBytes()
+  if (localFitEvaluate.localStartShort(copyeditFit.copyeditStartNeed(fit.neededBytes), freeBytes)) {
+    return refusedStart(`${row.label} ${copyeditFit.copyeditShortWords(fit.neededBytes, freeBytes)} \u{2014} close other apps and run Copyedit again, or use /paraphrase, which sends the text to Scribbr's site (enable paraphrase in /extensions).`)
+  }
+  if (stopped()) {
+    return refusedStart("")
+  }
+  const port = freePort()
+  if (port == null) {
+    return refusedStart("llama-server did not start (no loopback port): run Copyedit again.")
+  }
+  const file = copyeditFiles.copyeditFilePath(row, place.folder)
+  const offloadArgs = fit.placement == "cpu"
+    ? ["-ngl", "0", "--no-repack"]
+    : fit.placement == "gpu-cpu"
+      ? ["--fit", "on", "--fit-target", `${fit.fitTargetMib ?? 1024}`, "--fit-ctx", `${copyeditFit.COPYEDIT_WINDOW}`]
+      : ["--n-gpu-layers", "all"]
+  const spec: serviceContracts.ServiceSpec = {
+    name: `${SERVICE_PREFIX}${processState.getSessionId().slice(0, 8).toLowerCase()}`,
+    command: shell.program(),
+    args: [copyeditKeeper.KEEPER_MARK, `${shell.self()}`, command ?? "", "-m", file, "-c", `${copyeditFit.COPYEDIT_WINDOW}`, "-np", "1", ...offloadArgs, "--cache-ram", `${fit.promptCacheMib}`, "--host", "127.0.0.1", "--port", `${port}`],
+    cwd,
+    lifecycle: "session",
+    readiness: [{ kind: "tcp", port: port ?? 0 }],
+    readinessMode: "all",
+    restart: "never"
+  }
+  if (serviceManager.readRecord(spec.cwd, spec.name) != null) {
+    serviceManager.stopService(spec.cwd, spec.name)
+  }
+  const started = serviceManager.startService(spec, processState.getSessionId(), null)
+  const record = started.record
+  if (started.error != "" || record == null) {
+    return refusedStart(`llama-server did not start (${regex.replace(TRAILING, started.error, "")}): run Copyedit again.`)
+  }
+  keepSpawned(spec)
+  const deadline = clock.now() + START_WAIT_MS
+  while (true) {
+    if (stopped()) {
+      hostStop()
+      return refusedStart("")
+    }
+    const ready = serviceManager.waitForReady(spec.cwd, spec.name, 500)
+    const readyRecord = ready.record
+    const gone = readyRecord == null || readyRecord.state == "failed" || readyRecord.state == "stopped"
+    if (!gone && ready.ready && answers(port ?? 0, "/health")?.status == 200) {
+      break
+    }
+    if (!gone && clock.now() < deadline) {
+      if (ready.ready) {
+        clock.sleep(250)
+      }
+      continue
+    }
+    const log = record.logFile
+    hostStop()
+    const needs = row.needsBuild
+    const found = gone && needs != null ? buildOf(command ?? "") : null
+    if (found != null && needs != null && found.build >= UPSTREAM_BUILD_FLOOR && found.build < (needs ?? 0)) {
+      return refusedStart(`This llama.cpp is ${found.version} (build ${found.build}) and ${row.label} needs build ${needs ?? 0} or newer: update llama.cpp (macOS: brew upgrade llama.cpp; Windows: winget upgrade llama.cpp), then run Copyedit again.`)
+    }
+    return refusedStart(gone ? `llama-server stopped while loading ${row.label}: read its log at ${log}, then run Copyedit again.` : `llama-server has not loaded ${row.label} in time: read its log at ${log}, then run Copyedit again.`)
+  }
+  const alive = recordAlive(spec)
+  const props = answers(port ?? 0, "/props")
+  if (!alive || props == null || props.status != 200 || servedFile(props.text) != file) {
+    hostStop()
+    return refusedStart(`Another server answered on port ${port ?? 0} while ${row.label} was loading: run Copyedit again.`)
+  }
+  const ready: Served = { port: port ?? 0, spec }
+  keepServed(ready)
+  return { served: ready, sentence: "" }
+}
+
+function tokensOf(ready: Served, text: string): int uses network fails HostUnanswered {
+  const answer = ask(ready.port, "/tokenize", json.stringify({ content: text }), ANSWER_WAIT_MS)
+  let tokens: json.Value = null
+  if (answer.status == 200) {
+    try {
+      tokens = wirecore.at(json.parse(answer.text), "tokens")
+    } catch (e: json.BadJson) {
+      tokens = null
+    }
+  }
+  if (tokens == null || tokens.kind != "list") {
+    fail HostUnanswered { message: `llama-server answered ${answer.status} to /tokenize` }
+  }
+  return tokens.list.length
+}
+
+function sample(ready: Served, row: copyeditEngine.CopyeditEngineRow, body: json.Value): copyeditEngine.CopyeditSample uses network fails HostUnanswered {
+  const answer = ask(ready.port, row.recipe.path, json.stringify(body), ANSWER_WAIT_MS)
+  if (answer.status != 200) {
+    fail HostUnanswered { message: `llama-server answered ${answer.status}` }
+  }
+  let parsed: json.Value = null
+  try {
+    parsed = json.parse(answer.text)
+  } catch (e: json.BadJson) {
+    fail HostUnanswered { message: "llama-server answered with no JSON" }
+  }
+  const read = row.recipe.read(parsed)
+  return { text: (read == null ? "" : read.text).trim(), capped: read == null ? false : read.capped }
+}
+
+function stoppedReply(): copyeditEngine.CopyeditReply {
+  return { ok: false, text: "", sentence: "", stopped: true }
+}
+
+function hostRewrite(row: copyeditEngine.CopyeditEngineRow, text: string, voice: copyeditVoice.CopyeditVoicePair[] | null, stopped: () => bool): copyeditEngine.CopyeditReply uses files, shell, network, clock, random, screen {
+  const held = copyeditCheck.copyeditKeepNames(text)
+  if (held.share >= MOSTLY_NAMES) {
+    return { ok: true, text, asWritten: `Copyedit returned this as written: ${Math.round(held.share * 100)}% of it is names, links and code, which never go to its engine, so too little prose was left to rewrite.${KEEP_AS_WRITTEN}`, sentence: "" }
+  }
+  const parts: copyeditProse.ProsePart[] = wordCount(held.text) <= row.recipe.partWords ? [{ text: held.text, gap: "" }] : copyeditProse.proseParts(held.text, candidate => wordCount(candidate) <= row.recipe.partWords)
+  const long = parts.find(part => wordCount(part.text) > row.recipe.partWords * LONGEST_PART)
+  if (long != null) {
+    return { ok: false, text: "", sentence: `One sentence of this piece runs to ${wordCount(long.text)} words, more than ${row.label} can take at once: break it up, then run Copyedit again.` }
+  }
+  const started = hostStart(row, stopped)
+  const ready = started.served
+  if (ready == null) {
+    return started.sentence == "" ? stoppedReply() : { ok: false, text: "", sentence: started.sentence }
+  }
+  const asked = voice ?? []
+  let examples: string[] | null = null
+  if (voice != null) {
+    examples = asked.map(pair => `${pair.bland}\n${pair.words}`)
+  }
+  let whole = ""
+  for (const part of parts) {
+    const draft = copyeditCheck.copyeditPutBack(part.text, held.kept)
+    let failed: copyeditCheck.CopyeditFault[][] = []
+    let kept: string | null = null
+    try {
+      const body = row.recipe.body(part.text, tokensOf(ready, part.text), asked)
+      if (asked.length > 0) {
+        const promptTokens = tokensOf(ready, wirecore.text(body, "prompt"))
+        const predict = wirecore.number(body, "n_predict")
+        const over = promptTokens + predict - copyeditFit.COPYEDIT_WINDOW
+        if (over > 0) {
+          return { ok: false, text: "", sentence: `The voice's ${asked.length} examples take ${tokensOf(ready, row.recipe.examples(asked))} of the engine's ${copyeditFit.COPYEDIT_WINDOW} tokens, which leaves too little for this piece and its answer: cut about ${over} tokens from the examples, or send a shorter piece.` }
+        }
+      }
+      while (kept == null && failed.length < TRIES) {
+        if (stopped()) {
+          return stoppedReply()
+        }
+        const answer = sample(ready, row, body)
+        const rewritten = copyeditCheck.copyeditPutBack(answer.text, held.kept)
+        let more: copyeditCheck.FaultsAsked = { instruction: row.recipe.instruction, capped: answer.capped, placeholders: { sent: part.text, answer: answer.text } }
+        if (examples != null) {
+          more.examples = examples
+        }
+        const faults = copyeditCheck.copyeditFaults(draft, rewritten, more)
+        if (faults.length == 0) {
+          kept = rewritten
+        } else {
+          failed.push(faults)
+        }
+      }
+    } catch (e: HostUnanswered) {
+      if (stopped()) {
+        return stoppedReply()
+      }
+      debugLog.logForDebugging(`[copyedit] ${row.id} did not answer: ${e.message}`, "debug")
+      hostStop()
+      return { ok: false, text: "", sentence: `${row.label} stopped answering: run Copyedit again and it starts afresh.` }
+    }
+    const settled = kept
+    if (settled == null) {
+      return { ok: true, text, asWritten: failedTries(failed), sentence: "" }
+    }
+    whole += settled + part.gap
+  }
+  return { ok: true, text: whole, sentence: "" }
+}

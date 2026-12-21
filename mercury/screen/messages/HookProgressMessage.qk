@@ -1,0 +1,14 @@
+function HookProgressMessage(hookEvent: string, started: int, resolved: int, progress: (hookProgress.HookProgress | null)[], isTranscriptMode: bool): string | null {
+  const waitLine = hookWait.hookWaitLineOf(progress)
+  if (waitLine != null) {
+    return ThemedText.dimColor(waitLine)
+  }
+  const named = style.paint(hookEvent, { ...ThemedText.dim(), bold: true })
+  if (started > resolved) {
+    return ThemedText.dimColor(`running ${started} `) + named + ThemedText.dimColor(` ${strings.plural(started, "hook", null)}\u{2026}`)
+  }
+  if (isTranscriptMode && resolved > 0) {
+    return ThemedText.dimColor(`ran ${resolved} `) + named + ThemedText.dimColor(` ${strings.plural(resolved, "hook", null)}`)
+  }
+  return null
+}

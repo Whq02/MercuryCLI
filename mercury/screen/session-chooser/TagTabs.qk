@@ -1,0 +1,74 @@
+type TagTab = { label: string, isAll: bool }
+
+function tabCost(tab: TagTab, cap: int): int {
+  if (tab.isAll) {
+    return wrap.width(tab.label) + 2
+  }
+  return min(wrap.width(tab.label), cap - 3) + 3
+}
+
+function displayText(tab: TagTab, cap: int): string {
+  if (tab.isAll) {
+    return tab.label
+  }
+  const renderBudget = cap - 2 - 3
+  if (renderBudget < 1) {
+    return `#${tab.label.slice(0, 1)}`
+  }
+  return `#${glyphs.truncateToWidth(tab.label, renderBudget)}`
+}
+
+function TagTabs(tabs: TagTab[], selectedIndex: int, availableWidth: int, showAllProjects: bool): string {
+  if (tabs.length == 0) {
+    return ""
+  }
+  const theme = useMercuryTokens.theme()
+  const label = showAllProjects ? "tags across projects" : "tags"
+  const rightReserve = max(wrap.width("(tab to switch)"), wrap.width("\u{2192} 99 ") + wrap.width("(tab to switch)"))
+  const budget = availableWidth - (wrap.width(label) + 1) - rightReserve - 2
+  const cap = max(20, budget / 2)
+  const costs = tabs.map(tab => tabCost(tab, cap))
+  let totalCost = max(0, tabs.length - 1)
+  for (const cost of costs) {
+    totalCost += cost
+  }
+  const clamped = max(0, min(selectedIndex, tabs.length - 1))
+  let from = 0
+  let to = tabs.length
+  if (totalCost > budget) {
+    const windowBudget = budget - wrap.width("\u{2190} 99 ")
+    from = clamped
+    to = clamped + 1
+    let used = costs[clamped]
+    while (from > 0 || to < tabs.length) {
+      let grew = false
+      if (from > 0 && used + costs[from - 1] + 1 <= windowBudget) {
+        from -= 1
+        used += costs[from] + 1
+        grew = true
+      }
+      if (to < tabs.length && used + costs[to] + 1 <= windowBudget) {
+        used += costs[to] + 1
+        to += 1
+        grew = true
+      }
+      if (!grew) {
+        break
+      }
+    }
+  }
+  const quiet = ThemedText.dim()
+  let parts = [color.paint(label, theme.suggestion)]
+  if (from > 0) {
+    parts.push(style.paint(`\u{2190} ${from}`, quiet))
+  }
+  let shown: string[] = []
+  for (let i = from; i < to; i += 1) {
+    const text = ` ${displayText(tabs[i], cap)} `
+    shown.push(i == clamped ? style.paint(text, { ...color.ink(theme.inverseText), bold: true, bg: { kind: "rgb", value: theme.suggestion } }) : text)
+  }
+  parts.push(shown.join(" "))
+  const hiddenRight = tabs.length - to
+  parts.push(style.paint(hiddenRight > 0 ? `\u{2192} ${hiddenRight} (tab to switch)` : "(tab to switch)", quiet))
+  return parts.join(" ")
+}

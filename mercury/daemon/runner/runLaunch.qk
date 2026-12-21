@@ -1,0 +1,365 @@
+type Chosen = { target: route.Target, selector: string }
+
+function booted(given: Map<string, string[]>, chosen: Chosen | null): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const switchedOff = sovereignKillswitch.checkAndDisableSovereignIfNeeded() != null
+  const sovereign = commandLine.on(given, "sovereign") && !switchedOff
+  budgetGuard.armedBy(given, clock.now())
+  const typedMode = permissionMode.permissionModeFromString(commandLine.text(given, "mode") ?? permissionSetup.sessionStartMode())
+  const asking = typedMode == "flow" ? permissionSetup.sessionStartMode() : typedMode
+  const mode = sovereign ? "sovereign" : switchedOff && asking == "sovereign" ? "default" : asking
+  const allowed = sovereign || mode == "dontAsk"
+  const asked = commandLine.text(given, "model") ?? engineModel.getEngineModel()
+  const effortWord = commandLine.text(given, "effort") ?? effortCommand.session()
+  let selector = chosen == null ? asked : chosen.selector
+  let target: route.Target | null = chosen == null ? null : chosen.target
+  if (chosen == null) {
+    try {
+      const opened = callModelRouter.resolve(asked, "")
+      target = opened.target
+      selector = opened.selector
+    } catch (e: callModelRouter.Refused) {
+      screen.error(callModelRouter.words(e))
+    }
+  }
+  if (!main.enroll()) {
+    return 1
+  }
+  const refused = sessionChoices.resolvePermissions(given, true)
+  if (refused != "") {
+    screen.error(refused)
+    return 1
+  }
+  const briefRefusal = turnPrompt.readBriefFlags(given)
+  if (briefRefusal != "") {
+    screen.error(briefRefusal)
+    return 2
+  }
+  const preview = commandLine.list(given, "providerPreview")
+  if (preview.length > 0) {
+    processState.setSdkBetas(betas.filterAllowedSdkBetas(preview))
+  }
+  runtimePosture.markSessionPosture(sessionKind.consumeSessionKindPin().kind == "oculus" ? "oculus" : "host")
+  ownSignals.ownSignals()
+  hostedCaller.armWorkerParentWatch()
+  watchSkills.start(filesCwd.getOriginalCwd())
+  localWarm.armLocalWarm()
+  receipts.installChangeReceiptObserver()
+  txAutoCapture.installTxAutoCapture()
+  const unadopted = adoptOrphans.adoptOrphans()
+  if (unadopted != null) {
+    debugLog.logForDebugging(`[runner] processes this run's tools leave behind are not adopted: ${unadopted}`, "debug")
+  }
+  const unheld = concurrentSessions.jobRefusal()
+  if (unheld != null) {
+    screen.error(unheld)
+    return 1
+  }
+  concurrentSessions.registerSession("headless")
+  runnerPorts.chose(target, selector, effortWord, mode, allowed)
+  if (commandLine.on(given, "confine")) {
+    toolExecution.confine()
+  }
+  runnerPorts.booted(chosen != null || commandLine.text(given, "model") != null, sovereign || !switchedOff && commandLine.on(given, "allowSovereign"))
+  return 0
+}
+
+const NO_CLAIM_ON_THE_ROWS_DOOR = "run was started as a session worker (MERCURY_CONCOURSE_WORKER=1) with no session named, so it waits for a session/claim, and a claim arrives only on the wire of"
+
+function claimlessRowsDoor(given: Map<string, string[]>): string uses shell {
+  if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" || given.has("sessionId") || given.has("continue") || given.has("resume")) return ""
+  const name = product.binaryName()
+  return `${name} ${NO_CLAIM_ON_THE_ROWS_DOOR} ${name} runner: name the session with --session-id, --continue or --resume, or unset MERCURY_CONCOURSE_WORKER`
+}
+
+function badOptions(given: Map<string, string[]>, prompt: string | null): string {
+  if (commandLine.text(given, "restoreFiles") == null) return ""
+  if (!given.has("resume")) return "--restore-files requires --resume"
+  return prompt != null && prompt.trim() != "" ? "--restore-files is a standalone operation and cannot be combined with a prompt" : ""
+}
+
+function messageTypeOf(record: string, id: string): string uses files, clock {
+  let found = ""
+  historyParts.historyLinesBackwards(record, line => {
+    for (const row of transcriptDecode.decodeTranscriptBuffer(line).entries) {
+      if (rowGraph.uuidOf(row) == id) {
+        found = rowGraph.typeOf(row)
+        return true
+      }
+    }
+    return false
+  }) catch {
+    return ""
+  }
+  return found
+}
+
+function restoredAlone(record: string, id: string): int uses files, shell, screen, clock, random {
+  const kind = messageTypeOf(record, id)
+  if (kind != "user") {
+    const message = kind == "assistant" || kind == "attachment" || kind == "system"
+    screen.error(`Cannot rewind files to ${id}: ${message ? "the target is not a user message (file snapshots are only taken at user messages)" : "no message with that uuid exists in the loaded session"}`)
+    return 1
+  }
+  if (!fileHistory.fileHistoryEnabled()) {
+    screen.error("File rewinding is not enabled.")
+    return 1
+  }
+  if (!fileHistory.fileHistoryCanRestore(id)) {
+    screen.error("No file checkpoint found for this message.")
+    return 1
+  }
+  const result = controlHandlers.restoreFiles(id, { dryRun: false, ownerKey: `rewind:${id}`, seat: "", filePath: null, undo: false }, "")
+  if (!result.ok) {
+    screen.error(`Failed to rewind: ${result.detail}`)
+    return 1
+  }
+  screen.print(`Rewound files to message ${id}`)
+  return 0
+}
+
+function rows(given: Map<string, string[]>, prompt: string | null, record: string, resumeOf: string | null, chosen: Chosen | null): int uses files, shell, screen, network, clock, random, secrets, memory {
+  startupProfiler.profileCheckpoint("run_session_open")
+  const bad = badOptions(given, prompt)
+  if (bad != "") {
+    screen.error(bad)
+    return 1
+  }
+  if (retentionSweep.transcriptWritingOff()) {
+    processState.setSessionPersistenceDisabled(true)
+  }
+  const said = commandLine.text(given, "say")
+  if (said != null && prompt == said) {
+    const found = transcriptReader.read(record)
+    if (found != null && found.last == said) {
+      return found.status
+    }
+  }
+  requestHeaders.setEntrypoint("headless")
+  const refused = booted(given, chosen)
+  if (refused != 0) {
+    return refused
+  }
+  const claimless = claimlessRowsDoor(given)
+  if (claimless != "") {
+    screen.error(claimless)
+    return 2
+  }
+  runtimePosture.markSessionPosture("run")
+  const sid = transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId()
+  if (!takeSessionWriter.atBoot(record, resumeOf != null)) return 1
+  processState.switchSession(sid)
+  warnAtBoot.warnAtBoot(false)
+  startupProfiler.profileCheckpoint("run_session_ready")
+  runnerRows.arm(sid, commandLine.on(given, "partial"))
+  runnerRows.armHookRows()
+  if (resumeOf != null) {
+    resumeSnapshot.prime(record)
+    const past = claimSession.readHistory(record)
+    fileHistory.fileHistoryRestoreStateFromSnapshots(past.fileHistorySnapshots)
+    const history = past.history
+    runnerPorts.resumed(resumeOf)
+    runnerRows.resumedAt(claimSession.priorTurnCount(history))
+    const unusable = restoreRecordedModel.restoreRecordedModel(history, false)
+    if (unusable != 0) {
+      return unusable
+    }
+    const restoring = commandLine.text(given, "restoreFiles")
+    if (restoring != null) {
+      return restoredAlone(record, restoring)
+    }
+  }
+  startupProfiler.profileCheckpoint("run_hooks")
+  sessionStart.runSessionStartHooks(resumeOf != null ? "resumed" : "new", sid, runnerPorts.state().selector)
+  const title = (commandLine.text(given, "title") ?? "").trim()
+  if (title != "" && !processState.isSessionPersistenceDisabled()) sessionListings.saveCustomTitle(record, title, clock.now())
+  runnerPorts.seated(sid, record, title)
+  startupProfiler.profileCheckpoint("run_services")
+  startSessionServices()
+  startupProfiler.profileCheckpoint("run_services_ready")
+  const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
+  runnerPorts.opened(p)
+  const input = commandLine.text(given, "input") == "rows"
+  processState.setHeadlessOneShot(!input)
+  if (prompt != null && prompt.trim() != "") {
+    const schemaText = commandLine.text(given, "schema")
+    const schema = schemaText == null ? null : json.parse(schemaText) catch {
+      return 2
+    }
+    runnerPorts.enqueue({ id: uuid.randomUUID(), kind: "input", input: operatorInput.prompt(prompt), parts: [dialog.text(prompt)], priority: "", at: clock.now(), literal: said != null && prompt == said, schema })
+  }
+  if (!input) {
+    runnerPorts.closeInput()
+  }
+  const asked = commandLine.text(given, "format")
+  const written: "rows" | "json" | "text" = asked == "rows" ? "rows" : asked == "json" ? "json" : "text"
+  structuredIO.openRows(p, input, written)
+  startupProfiler.profileCheckpoint("run_drive")
+  const status = turnDriver.drive(p)
+  lineage.close(status, title, clock.now())
+  sessionStart.runSessionEndHooks("closed", sid)
+  ownerLifecycle.disposeAllOwnersForShutdown()
+  dapActor.reap()
+  lspActor.reap()
+  sessionWriter.releaseAll()
+  startupProfiler.profileCheckpoint("run_settled")
+  startupProfiler.profileReport()
+  if (written != "rows") {
+    return structuredIO.writeDocument(status)
+  }
+  return status == 0 && !input && !runnerRows.completed() ? 1 : status
+}
+
+function startSessionServices() uses files, network, shell, clock, random, secrets, screen {
+  const selector = runnerPorts.state().selector
+  if (localCatalogue.isLocalModelId(selector)) {
+    localDiscovery.refreshLocalDiscovery(false, clock.now())
+  }
+  defaultSystemPrompt.prepareRunnerSections(selector)
+  projectConsent.prepareProjectConsent()
+  wireProcess.wireProcess()
+  contextCapsule.prepareOpeningProject()
+  lspActor.request()
+  optionalAdapters.layOutCarriedBehind()
+  if (!envUtils.isEnvTruthy(shell.env("MERCURY_BARE")) && !hooksConfigSnapshot.managedHooksOnly()) {
+    extensionBoot.ensureExtensionsLoaded()
+  }
+  mcpClient.startConnecting()
+}
+
+function runLaunch(given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+  processState.setSessionPersistenceDisabled(commandLine.on(given, "ephemeral") || retentionSweep.transcriptWritingOff())
+  catalogueKeep.loadKept()
+  const mcpRefused = mcpConfigs.resolveMcpConfigs(given)
+  if (mcpRefused != null) {
+    screen.error(mcpRefused.message)
+    return mcpRefused.code
+  }
+  const refused = booted(given, null)
+  if (refused != 0) {
+    return refused
+  }
+  runnerPorts.onWire()
+  requestContext.startPreparing()
+  warnAtBoot.warnAtBoot(true)
+  let pinned = commandLine.text(given, "sessionId")
+  if (pinned == null) {
+    pinned = commandLine.text(given, "resume")
+  }
+  if (pinned != null && pinned != "") {
+    const record = transcriptsPaths.getTranscriptPathForSession(pinned)
+    if (record == null) {
+      screen.error("Cannot keep this session: no home folder is set.")
+      return 1
+    }
+    if (!takeSessionWriter.atBoot(record, commandLine.text(given, "resume") != null)) return 1
+    processState.switchSession(pinned)
+    if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1") {
+      crewIdentity.bootCrewIdentity(pinned, filesCwd.getCwd(""))
+    }
+    runnerPorts.seated(pinned, record, commandLine.text(given, "title") ?? "")
+    startSessionServices()
+    if (commandLine.text(given, "resume") != null) resumeSnapshot.prime(record)
+    const past = claimSession.readHistory(record)
+    fileHistory.fileHistoryRestoreStateFromSnapshots(past.fileHistorySnapshots)
+    const history = past.history
+    if (commandLine.text(given, "resume") != null) {
+      sessionCost.restoreCostStateForSession(pinned, record)
+      runnerPorts.resumed(pinned)
+      runnerRows.resumedAt(claimSession.priorTurnCount(history))
+      restoreRecordedModel.restoreRecordedModel(history, true)
+    }
+    sessionStart.runSessionStartHooks(history.length > 0 ? "resumed" : "new", pinned, runnerPorts.state().selector)
+  } else if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1") {
+    const born = processState.getSessionId()
+    const record = transcriptsPaths.getTranscriptPathForSession(born)
+    if (record == null) {
+      screen.error("Cannot keep this session: no home folder is set.")
+      return 1
+    }
+    if (!takeSessionWriter.atBoot(record, false)) return 1
+    runnerPorts.seated(born, record, commandLine.text(given, "title") ?? "")
+    startSessionServices()
+    sessionStart.runSessionStartHooks("new", born, runnerPorts.state().selector)
+  }
+  const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
+  runnerPorts.opened(p)
+  sessionScheduleBridge.registerScheduleEditDoor((edit, deadlineMs) => scheduleEdited(p, edit, deadlineMs))
+  seatAsk.registerCloudSeatAskDoor((card, stopped) => cloudSeatAsked(p, card, stopped))
+  if (runnerPorts.state().awaitingClaim) {
+    peer.holdScope(p, "queue")
+  }
+  runnerMethods.bindRunnerMethods(p)
+  structuredIO.open(p)
+  const status = turnDriver.drive(p)
+  const record = runnerPorts.state().record
+  lineage.close(status, record == "" ? "" : transcriptReader.past(record).title, clock.now())
+  const seated = runnerPorts.state().sessionId
+  if (seated != "") sessionStart.runSessionEndHooks("closed", seated)
+  ownerLifecycle.disposeAllOwnersForShutdown()
+  dapActor.reap()
+  lspActor.reap()
+  sessionWriter.releaseAll()
+  return status
+}
+
+function cloudSeatAsked(p: int, card: seatAsk.CloudSeatCardPlan, stopped: () => bool): seatAsk.CloudSeatAskOutcome uses clock {
+  let params: Map<string, json.Value> = new Map()
+  params.set("card", wirecore.parse(json.stringify(card)))
+  const answer = peer.requestUnless(p, sessionVerbs.runnerName("answerCloudSeatAsk"), { kind: "map", map: params }, stopped) catch {
+    return { outcome: "no-screen", reason: seatAsk.CLOUD_SEAT_NO_SCREEN_REFUSAL }
+  }
+  const status = wirecore.text(answer, "outcome")
+  if (status == "approved") {
+    return { outcome: "approved", reason: "" }
+  }
+  if (status == "declined") {
+    return { outcome: "declined", reason: wirecore.text(answer, "reason") ?? seatAsk.DECLINED }
+  }
+  return { outcome: "no-screen", reason: seatAsk.CLOUD_SEAT_NO_SCREEN_REFUSAL }
+}
+
+function scheduleEdited(p: int, edit: saturn.ScheduleOpRequestV1, deadlineMs: int): wireMethods.ScheduleEditResult uses clock fails wireErrors.RpcError | peer.PeerClosed | peer.PeerDeadline {
+  let params: Map<string, json.Value> = new Map()
+  params.set("edit", seatWire.scheduleEditToWire(wirecore.parse(json.stringify(edit))))
+  const answer = peer.request(p, "schedule/edit", { kind: "map", map: params }, deadlineMs)
+  const result = json.parse<wireMethods.ScheduleEditResult>(json.stringify(answer)) catch {
+    return { outcome: "refused" }
+  }
+  return result
+}
+
+function runnerOptions(): commandLine.Option[] {
+  return sessionDoors.runOptions().filter(each => !cli.RUN_OUTPUT_OPTIONS.includes(commandLine.shape(each).long))
+}
+
+function runner(rest: string[], root: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const options = runnerOptions()
+  const parsed = commandLine.parse(options, [], rest)
+  if (parsed.fault != "") {
+    screen.error(parsed.fault)
+    return 2
+  }
+  if (parsed.unknown.length > 0) {
+    screen.error(commandLine.unknownOption(parsed.unknown[0], options))
+    return 2
+  }
+  if (parsed.operands.length > 0) {
+    screen.error(commandLine.excess("runner", 0, parsed.operands))
+    return 2
+  }
+  const code = runLaunch(commandLine.merged(root, parsed.given))
+  screen.error(`[runner] leaves with ${code}: ${leaving()}`)
+  return code
+}
+
+function leaving(): string {
+  const signalled = ownSignals.signalled()
+  if (signalled != 0) {
+    return signalled == 130 ? "SIGINT" : signalled == 129 ? "SIGHUP" : signalled == 149 ? "SIGBREAK" : "SIGTERM"
+  }
+  const live = runnerPorts.state()
+  if (live.exitCode >= 0) {
+    return `asked to end with ${live.exitCode} (${runnerPorts.endAsked()})`
+  }
+  return live.inputClosed ? "its input closed: the daemon's end is gone" : "no road said why"
+}

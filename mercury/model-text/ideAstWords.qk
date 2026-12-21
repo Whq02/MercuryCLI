@@ -1,0 +1,135 @@
+const astPatternInLanguage: resultText.Pair = { today: "A pattern is ONE complete node of the target language, written as code. In {lang}: {examples}.", text: "Give one complete node as code in the target language. In {lang}: {examples}." }
+
+const astGlobTooWide: resultText.Pair = { today: "glob \"{glob}\" expands to more than 64 alternatives — use fewer {a,b} lists or a broader glob.", text: "glob \"{glob}\" gives more than 64 alternatives. Reduce the number of {a,b} lists or use a less specific glob." }
+
+const astPathMissing: resultText.Pair = { today: "Path does not exist: {display} (resolved against {cwd}).", text: "Path not found: {display} (relative to {cwd})." }
+
+const astNoGrammar: resultText.Pair = { today: "{display} has no grammar for its extension {ext}, so it cannot be searched structurally. Supported languages: {names}. Pass lang to force one when the extension is misleading.", text: "No structural search for {display}: no grammar for {ext}. Supported languages: {names}. If the extension is incorrect, specify lang." }
+
+const astReadDenied: resultText.Pair = { today: "{display} is hidden by a read-deny permission rule.", text: "A read-deny rule hides {display}." }
+
+const astNeitherFileNorDirectory: resultText.Pair = { today: "{display} is neither a file nor a directory.", text: "{display} is neither a file nor a directory." }
+
+const astMoreRecovered: resultText.Pair = { today: "+{n} more files searched over recovered trees.", text: "+{n} more files searched with recovered trees." }
+
+const astNotSearched: resultText.Pair = { today: "Not searched: {refused}.", text: "Not searched: {refused}." }
+
+const astUnreadable: resultText.Pair = { today: "{count} folders or files could not be read and were not searched (first: {firstPath}: {firstError})", text: "Cannot read or search {count} folders or files. First: {firstPath}: {firstError}" }
+
+const astParseStopped: resultText.Pair = { today: "Stopped after {bound} parsed files — narrow path or glob to search the rest.", text: "Stopped after {bound} parsed files. Narrow path or glob to search the rest." }
+
+const astTooManyMatches: resultText.Pair = { today: "More than {n} matches in one edit — narrow the scope (path or glob) or the {what}, then run again. Nothing was written.", text: "More than {n} matches for one edit. Narrow path, glob or the {what}. Try again. Nothing written." }
+
+const astTooManyFiles: resultText.Pair = { today: "Matches in {count} files, more than the {bound}-file bound for one edit — narrow the scope (path or glob), then run again. Nothing was written.", text: "Matches in {count} files. Limit per edit: {bound} files. Narrow path or glob. Try again. Nothing written." }
+
+const astPastMatches: resultText.Pair = { today: "more than {n} matches in one edit", text: "more than {n} matches in one edit" }
+
+const astPastFiles: resultText.Pair = { today: "more than the {bound}-file bound for one edit", text: "more than {bound} files in one edit" }
+
+const astNoGrammarForFile: resultText.Pair = { today: "{rel}: no grammar for this file (it should not have matched).", text: "{rel}: no grammar. This file must not match." }
+
+const astFileUnreadable: resultText.Pair = { today: "{rel}: unreadable — {message}. Nothing was written.", text: "Cannot read {rel}: {message}. Nothing written." }
+
+const astNestedMatch: resultText.Pair = { today: "Ambiguous rewrite in {rel}: the match at line {curLine} sits inside the match at line {prevLine} ({curText} inside {prevText}), so rewriting both would rewrite the same bytes twice. Narrow the pattern so matches do not nest, or split the scope. Nothing was written.", text: "Ambiguous rewrite in {rel}. Line {curLine} matches inside line {prevLine} ({curText} inside {prevText}). Both rewrites affect the same bytes twice. Narrow the pattern to prevent nested matches or split the scope. Nothing written." }
+
+const astNestedNote: resultText.Pair = { today: "{line}:{col} the match sits inside the match at line {prevLine}", text: "{line}:{col} match inside the match at line {prevLine}" }
+
+const astTouchesNote: resultText.Pair = { today: "{line}:{col} the match touches a syntax-error region", text: "{line}:{col} match in a syntax error region" }
+
+const astTouchesError: resultText.Pair = { today: "Cannot rewrite {rel}:{line}:{col}{rule}: the match touches a syntax-error region. Nothing was written.", text: "Cannot rewrite {rel}:{line}:{col}{rule}. The match overlaps a syntax error region. Nothing written." }
+
+const astRewriteUncaptured: resultText.Pair = { today: "{rel}:{line}: the rewrite {refuse} — every meta-variable in the rewrite must be captured by the pattern. Nothing was written.", text: "{rel}:{line}: the rewrite {refuse}. The pattern must capture each meta-variable in the rewrite. Nothing written." }
+
+const astRuleRewriteUncaptured: resultText.Pair = { today: "Rule {index} at {rel}:{line}: the rewrite {refuse} — every meta-variable in the rewrite must be captured by the pattern. Nothing was written.", text: "Rule {index} at {rel}:{line}: the rewrite {refuse}. The pattern must capture each meta-variable in the rewrite. Nothing written." }
+
+const astRuleRewriteUncapturedWhole: resultText.Pair = { today: "Rule {index} ({pattern} → {rewrite}): the rewrite {refuse} — every meta-variable in the rewrite must be captured by the pattern. Nothing was written.", text: "Rule {index} ({pattern} → {rewrite}): the rewrite {refuse}. The pattern must capture each meta-variable in the rewrite. Nothing written." }
+
+const astSharedLineSingle: resultText.Pair = { today: "Ambiguous rewrite in {rel}: two deletions share a line — narrow the pattern. Nothing was written.", text: "Ambiguous rewrite in {rel}: two deletions on one line. Narrow the pattern. Nothing written." }
+
+const astSharedLineRules: resultText.Pair = { today: "Ambiguous rewrite in {rel}: two deletions share a line — narrow the rules so their matches do not overlap. Nothing was written.", text: "Ambiguous rewrite in {rel}: two deletions on one line. Narrow the rules to prevent overlap. Nothing written." }
+
+const astSharingNote: resultText.Pair = { today: "{line}:{col} two deletions share a line", text: "{line}:{col} two deletions on one line" }
+
+const astReparseUnavailable: resultText.Pair = { today: "{rel}: {note}. Nothing was written.", text: "{rel}: {note}. Nothing written." }
+
+const astLeavesUnparsable: resultText.Pair = { today: "The rewrite would leave {rel} unparsable as {lang} ({error}) — adjust the rewrite so the result is valid code. Nothing was written.", text: "Cannot parse {rel} as {lang} after the rewrite ({error}). Adjust the rewrite for valid code. Nothing written." }
+
+const astOverlappingRewrites: resultText.Pair = { today: "Overlapping rewrites in {rel}: rule {ruleA} ({patA}) at {lineA}:{colA} and rule {ruleB} ({patB}) at {lineB}:{colB} touch the same source span with different replacements. Narrow the rules so their matches do not overlap. Nothing was written.", text: "Different replacements for the same source in {rel}: rule {ruleA} ({patA}) at {lineA}:{colA} and rule {ruleB} ({patB}) at {lineB}:{colB}. Narrow the rules to prevent overlap. Nothing written." }
+
+const astOverlapNote: resultText.Pair = { today: "{line}:{col} rule {a} and rule {b} touch the same source span with different replacements", text: "{line}:{col} rules {a} and {b} give different replacements for the same source" }
+
+const astPlanLine: resultText.Pair = { today: "plan: {token} — write these changes with apply: true, plan: \"{token}\" (refused if any of these files changes first).", text: "plan: {token}. To write, use apply: true, plan: \"{token}\". A change to any of these files stops apply." }
+
+const astNothingToRewrite: resultText.Pair = { today: "Nothing searched: no files with a supported language {where} — nothing to rewrite.", text: "No search: no files in a supported language {where}. Nothing to rewrite." }
+
+const astApplyFailed: resultText.Pair = { today: "Apply FAILED ({reason}) — partial application is failure; every touched file was restored to its original bytes and VERIFIED by reread.", text: "Apply failed ({reason}). Partial changes count as failure. Restored the original bytes of each affected file. Verified by a second read." }
+
+const astApplyIndeterminate: resultText.Pair = { today: "Apply INDETERMINATE ({reason}) — the final state differs from both the plan and the original at: {rels}; re-read those files before relying on them.", text: "Apply status unknown ({reason}). Files that match neither plan nor original: {rels}. Read these files again before use." }
+
+const astSyncFailed: resultText.Pair = { today: "Written and verified, but the editor/language-server sync failed for: {failures} — re-open those files before relying on live diagnostics.", text: "Files written and verified. Sync with the editor or language server failed for: {failures}. Open these files again before use of live diagnostics." }
+
+const AST_PATTERN_GRAMMAR_FIRST: resultText.Pair = { today: "A pattern is ONE complete node of the target language, written as code: a call \"$FN($$$ARGS)\", a statement \"if ($COND) { $$$BODY }\", a declaration \"function $NAME($$$ARGS) { $$$BODY }\", an import \"import { $$$NAMES } from '$MODULE'\". Wrap a fragment that is not standalone in its container: \"class $_ { $$$BODY }\".", text: "Write one complete node as code in the target language. Call: \"$FN($$$ARGS)\".\n\nStatement: \"if ($COND) { $$$BODY }\".\n\nDeclaration: \"function $NAME($$$ARGS) { $$$BODY }\". Import: \"import { $$$NAMES } from '$MODULE'\".\n\nPut a fragment that needs a container inside that container: \"class $_ { $$$BODY }\"." }
+
+const AST_METAVAR_NAMES: resultText.Pair = { today: "Meta-variable names are UPPERCASE: $NAME for one node, $$$NAME for a sequence ($$X and $$$name are literal text).", text: "Use uppercase meta-variable names: $NAME for one node, $$$NAME for a sequence. $$X and $$$name are literal text." }
+
+const AST_REWRITE_ANONYMOUS: resultText.Pair = { today: "The rewrite uses an anonymous meta-variable ($$$ or $_), which captures nothing and so cannot be inserted. Name it in both the pattern and the rewrite (for example $$$ARGS), or drop it from the rewrite.", text: "Unnamed meta-variables ($$$ or $_) capture nothing. The rewrite cannot insert them. Give the same name in pattern and rewrite (example: $$$ARGS) or remove the meta-variable from the rewrite." }
+
+const AST_WALK_STOPPED: resultText.Pair = { today: "The directory walk stopped at its file bound — narrow path or glob to search the rest.", text: "Directory search reached the file limit. Narrow path or glob to search the rest." }
+
+const EXAMPLES: resultText.Pair = { today: "Try one of: {examples}.", text: "Try one of: {examples}." }
+
+const NOT_PARSED: resultText.Pair = { today: "The pattern {shown} did not parse{where}.", text: "Cannot parse pattern {shown}{where}." }
+
+const OTHER_LANGUAGES: resultText.Pair = { today: "The pattern {shown} did not parse{where}; nor as {others}.", text: "Cannot parse pattern {shown}{where} or as {others}." }
+
+const REMEDY: resultText.Pair = { today: "the grammar-pack extension is not vendored in this build — the operator prepares it with `bun run scripts/vendor/fetch-grammars.ts` and rebuilds (release archives carry it)", text: "This build lacks the grammar-pack extension. The operator must run `bun run scripts/vendor/fetch-grammars.ts` and rebuild. Release archives include it" }
+
+const astUncarried: resultText.Pair = { today: "{what} routes to {lang}, but this build does not carry the {lang} grammar: {remedy}. Languages this build carries: {names}.", text: "{what} selects {lang}. This build lacks the {lang} grammar: {remedy}. Available languages: {names}." }
+
+const astIntroducedNote: resultText.Pair = { today: "{line}:{col} the rewrite would introduce a syntax error{missingKind}", text: "{line}:{col} syntax error after rewrite{missingKind}" }
+
+const astIntroducedError: resultText.Pair = { today: "The rewrite introduces a syntax error in {rel} at {line}:{col} ({error}). Nothing was written.", text: "New syntax error in {rel} at {line}:{col} ({error}). Nothing written." }
+
+const astAlreadyRewritten: resultText.Pair = { today: "{n} {unit} of {target} already read exactly as the rewrite — nothing to write.", text: "{n} {unit} of {target} already match the rewrite exactly. Nothing to write." }
+
+const astReplayed: resultText.Pair = { today: "Plan {token} was already committed — replayed the prior result without writing twice ({files} {unit}).", text: "Prior commit for plan {token}. Previous result returned without a second write ({files} {unit})." }
+
+const astLeftUnchanged: resultText.Pair = { today: "Left unchanged: {shown}{tail}.", text: "Unchanged: {shown}{tail}." }
+
+const astDidNotParse: resultText.Pair = { today: "Did not parse, never matched: {shown}{tail}.", text: "Parse failed. No matches possible: {shown}{tail}." }
+
+const astSkippedNoGrammar: resultText.Pair = { today: "Skipped {n} {unit} with no grammar for the extension: {described}.", text: "Skipped {n} {unit}: no grammar for the extension: {described}." }
+
+const astSkippedUncarried: resultText.Pair = { today: "Skipped {n} {unit} whose grammar this build does not carry ({described}): {remedy}.", text: "Skipped {n} {unit}: grammar not in this build ({described}): {remedy}." }
+
+const astSkippedDenied: resultText.Pair = { today: "Skipped {n} {unit} hidden by read-deny rules.", text: "Skipped {n} {unit} hidden by read-deny rules." }
+
+const astSkippedLarge: resultText.Pair = { today: "Skipped {n} {unit} over {megabytes}MB.", text: "Skipped {n} {unit} over {megabytes}MB." }
+
+const astSearchedRecovered: resultText.Pair = { today: "Searched recovered tree: {rel} ({lang}; {notes}{tail}). Matches may include parser recovery; code inside a syntax error may go unmatched.", text: "Searched a recovered tree: {rel} ({lang}, {notes}{tail}). Matches can include parser recovery. Code in a syntax error can have no match." }
+
+const SEARCHED: resultText.Pair = { today: "Searched {parsed} of {total} files {where}{langs}.", text: "Searched {parsed} of {total} files {where}{langs}." }
+
+const PARTIAL: resultText.Pair = { today: "Searched {parsed} of {total} files {where}{langs} (files that cannot contain the pattern were not parsed).", text: "Searched {parsed} of {total} files {where}{langs}. No parse for files that cannot contain the pattern." }
+
+const COUNT_LIMIT: resultText.Pair = { today: " (counting stopped at {matchCap} — narrow the scope for an exact total)", text: " (count stopped at {matchCap}. Narrow the scope for an exact total)" }
+
+const SHOWING: resultText.Pair = { today: "Showing {first}-{last} of {total} {matches} in {files} {unit} — {remaining} more; pass offset: {next} for the next page.", text: "{first}-{last} of {total} {matches} in {files} {unit}. {remaining} more. Next page: offset: {next}." }
+
+const DRY: resultText.Pair = { today: "Dry run — {matches} {count} in {files} {unit} would change{rules}; nothing written.", text: "Dry run: proposed changes to {matches} {count} in {files} {unit}{rules}. Nothing written." }
+
+const ALREADY: resultText.Pair = { today: "{unchanged} {unit} already in the rewritten form stay untouched.", text: "No change to {unchanged} {unit} already in the target form." }
+
+const MISMATCH: resultText.Pair = { today: "Plan {given} does not match the current dry run ({token}): {reason}. Nothing was written. The current dry run follows — apply it with plan: \"{token}\" if it is what you want.", text: "Plan {given} does not match the current dry run ({token}): {reason}. Nothing written. To apply the current dry run below, use plan: \"{token}\"." }
+
+const RULE_DIFF: resultText.Pair = { today: "a file, the rules or the scope differs from the dry run you read", text: "a file, the rules or the scope changed since the previous dry run" }
+
+const PATTERN_DIFF: resultText.Pair = { today: "a file, the pattern, the rewrite or the scope differs from the dry run you read", text: "a file, the pattern, the rewrite or the scope changed since the previous dry run" }
+
+const DENIED: resultText.Pair = { today: "Apply refused — {n} {unit} not writable:", text: "Cannot apply. No write access to {n} {unit}:" }
+
+const RULES: resultText.Pair = { today: "Nothing was written (a denied path refuses the whole edit). Adjust permission rules, then apply again.", text: "Access denial for one path stops the whole edit. Nothing written. Adjust permission rules. Apply again." }
+
+const FREE: resultText.Pair = { today: "Nothing was written (a denied path refuses the whole edit). Apply again once the paths above are free.", text: "Access denial for one path stops the whole edit. Nothing written. Apply again when these paths are available." }
+
+const APPLIED: resultText.Pair = { today: "Applied {n} structural {changes} in {files} {unit} (re-read verified):", text: "Applied {n} structural {changes} in {files} {unit}. Verified by a second read:" }

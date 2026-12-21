@@ -1,0 +1,445 @@
+const RULES_ATTACHMENT = "operator_rules"
+
+type Row = { kind: "plain" | "attachment" | "rules" | "result", parts: dialog.Part[] }
+
+function rowKind(part: dialog.Part): string {
+  if (part.kind == "result") {
+    return "result"
+  }
+  if (part.kind == "text") {
+    const attachment = part.attachment ?? ""
+    if (attachment == RULES_ATTACHMENT) {
+      return "rules"
+    }
+    if (attachment != "") {
+      return "attachment"
+    }
+  }
+  return "plain"
+}
+
+function capsuleReceipt(part: dialog.Part): bool {
+  return part.kind == "text" && part.fields != null && wirecore.text(part.fields, "capsuleReceipt") != ""
+}
+
+function withToolReferenceTurnBoundary(parts: dialog.Part[]): dialog.Part[] {
+  if (parts.some(part => part.kind == "text" && part.text.startsWith(prompts.TOOL_REFERENCE_TURN_BOUNDARY))) {
+    return parts
+  }
+  let at = -1
+  let referenced = false
+  for (let i = 0; i < parts.length && (at < 0 || i == at + 1); i += 1) {
+    const part = parts[i]
+    if (part.kind == "result") {
+      at = i
+      referenced = referenced || (part.references ?? []).length > 0
+    }
+  }
+  return referenced ? [...parts.slice(0, at + 1), dialog.text(prompts.TOOL_REFERENCE_TURN_BOUNDARY), ...parts.slice(at + 1)] : parts
+}
+
+function sameRecord(left: dialog.Part, right: dialog.Part): bool {
+  const a = dialog.rowOf(left)
+  const b = dialog.rowOf(right)
+  return a == null || b == null || a == b
+}
+
+function reorderedRun(run: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Part[] = []
+  let attachments: dialog.Part[] = []
+  let rest: dialog.Part[] = []
+  let moved = false
+  for (const turn of run) {
+    const answers = turn.parts.some(part => part.kind == "result")
+    for (const part of turn.parts) {
+      if (part.kind == "result") {
+        out.push(...attachments)
+        out.push(...rest)
+        out.push(part)
+        attachments = []
+        rest = []
+      } else if (answers || rowKind(part) == "attachment") {
+        moved = moved || rest.length > 0
+        attachments.push(part)
+      } else {
+        rest.push(part)
+      }
+    }
+  }
+  return moved ? [{ ...run[0], parts: out.concat(attachments, rest) }] : run
+}
+
+function reorderAttachmentsForAPI(history: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  let at = 0
+  while (at < history.length) {
+    let end = at + 1
+    if (history[at].role == "user") {
+      while (end < history.length && history[end].role == "user") {
+        end += 1
+      }
+    }
+    if (end - at > 1) {
+      out.push(...reorderedRun(history.slice(at, end)))
+    } else {
+      out.push(history[at])
+    }
+    at = end
+  }
+  return out
+}
+
+function rowsOf(given: dialog.Part[]): Row[] {
+  let rows: Row[] = []
+  for (const part of withToolReferenceTurnBoundary(given.filter(each => !capsuleReceipt(each)))) {
+    const kind = rowKind(part)
+    const last = rows.length - 1
+    if (last >= 0 && (kind == "plain" || kind == "result") && rows[last].kind == kind && (kind == "result" || sameRecord(rows[last].parts[rows[last].parts.length - 1], part))) {
+      rows[last].parts.push(part)
+    } else if (kind == "result") {
+      rows.push({ kind: "result", parts: [part] })
+    } else if (kind == "attachment") {
+      rows.push({ kind: "attachment", parts: [part] })
+    } else if (kind == "rules") {
+      rows.push({ kind: "rules", parts: [part] })
+    } else {
+      rows.push({ kind: "plain", parts: [part] })
+    }
+  }
+  return rows
+}
+
+function resultsFirst(content: dialog.Part[]): dialog.Part[] {
+  let results: dialog.Part[] = []
+  let rest: dialog.Part[] = []
+  for (const part of content) {
+    if (part.kind == "result") {
+      results.push(part)
+    } else {
+      rest.push(part)
+    }
+  }
+  return [...results, ...rest]
+}
+
+function smooshed(result: dialog.Part, texts: string[]): dialog.Part | null {
+  if (result.kind != "result" || (result.images ?? []).length > 0 || result.blocks != null || (result.references ?? []).length > 0) {
+    return null
+  }
+  let run: string[] = []
+  for (const each of [result.text, ...texts]) {
+    const trimmed = each.trim()
+    if (trimmed != "") {
+      run.push(trimmed)
+    }
+  }
+  return { ...result, text: run.join("\n\n") }
+}
+
+sealed type TurnReminder = { after: int, text: string }
+
+type ScopedMessages = { turns: dialog.Turn[], reminders: TurnReminder[] }
+
+function scopedReminder(part: dialog.Part): bool {
+  if (part.kind != "text" || part.meta != true || part.text == "" || part.fields == null || wirecore.text(part.fields, "lifetime") != "step") return false
+  return part.attachment == "budget_usd" || part.attachment == "usage_limit_notice" || part.attachment == "mission_status" || part.attachment == "task_reminder"
+}
+
+function scopeMessages(history: dialog.Turn[], enabled: bool): ScopedMessages {
+  let reminders: TurnReminder[] = []
+  if (!enabled) return { turns: history, reminders }
+  let turns = history
+  for (let i = 0; i < history.length; i += 1) {
+    const turn = history[i]
+    if (turn.role != "user" || !turn.parts.some(scopedReminder)) continue
+    let next = i + 1
+    while (next < history.length && history[next].parts.length == 0) next += 1
+    if (next < history.length && history[next].role != "assistant") continue
+    const kept = turn.parts.filter(part => !scopedReminder(part))
+    if (kept.length == 0) continue
+    for (const part of turn.parts) {
+      if (part.kind == "text" && scopedReminder(part)) reminders.push({ after: i, text: part.text })
+    }
+    turns[i] = { ...turn, parts: kept }
+  }
+  return { turns, reminders }
+}
+
+function joined(content: dialog.Part[], row: Row, scoped: bool): dialog.Part[] {
+  if (content.length == 0) {
+    return row.parts
+  }
+  const last = content[content.length - 1]
+  if (row.kind == "attachment" && last.kind == "result" && !row.parts.some(part => part.kind == "text" && (part.attachment == "queued_command" || (scoped && scopedReminder(part))))) {
+    let texts: string[] = []
+    for (const part of row.parts) {
+      if (part.kind == "text") {
+        texts.push(part.text)
+      }
+    }
+    const folded = smooshed(last, texts)
+    if (folded != null) {
+      return [...content.slice(0, content.length - 1), folded]
+    }
+  }
+  const first = row.parts[0]
+  if ((row.kind == "plain" || row.kind == "result") && last.kind == "text" && first.kind == "text" && !(scoped && scopedReminder(last))) {
+    return resultsFirst([...content.slice(0, content.length - 1), { ...last, text: `${last.text}\n` }, ...row.parts])
+  }
+  return resultsFirst([...content, ...row.parts])
+}
+
+function dropEmptyTextBlocks(turn: dialog.Turn): dialog.Turn {
+  if (turn.role == "user") {
+    const kept = turn.parts.filter(part => part.kind != "text" || part.text != "")
+    if (kept.length == turn.parts.length && kept.length > 0) {
+      return turn
+    }
+    return { ...turn, parts: kept.length > 0 ? kept : [dialog.text(prompts.NO_CONTENT_MESSAGE)] }
+  }
+  if (turn.parts.length < 2) {
+    return turn
+  }
+  const kept = turn.parts.filter(part => part.kind != "text" || part.text.trim() != "")
+  return kept.length > 0 && kept.length != turn.parts.length ? { ...turn, parts: kept } : turn
+}
+
+function mergeUserTurns(left: dialog.Turn, right: dialog.Turn): dialog.Turn {
+  const at = left.parts.length - 1
+  if (at >= 0 && right.parts.length > 0) {
+    const last = left.parts[at]
+    const first = right.parts[0]
+    if (last.kind == "text" && first.kind == "text") {
+      return { ...left, parts: resultsFirst([...left.parts.slice(0, at), { ...last, text: `${last.text}\n` }, ...right.parts]) }
+    }
+  }
+  return { ...left, parts: resultsFirst([...left.parts, ...right.parts]) }
+}
+
+function hookNotice(hook: dialog.HookRow, after: bool): dialog.Part[] {
+  const notice = hook.notice
+  return notice == null || (hook.event == "tool.after") != after ? [] : [{ kind: "text", id: "", text: notice, meta: true, attachment: "hook" }]
+}
+
+function forModel(part: dialog.Part): dialog.Part {
+  if (part.kind == "text" && part.modelText != null) {
+    return { ...part, text: part.modelText, modelText: null }
+  }
+  if (part.kind != "result" || part.modelText == null) return part
+  const text = dialog.words(part.modelText)
+  const blocks = part.blocks
+  if (blocks == null || blocks.length == 0) return { ...part, text, modelText: null }
+  let projected: dialog.Block[] = []
+  for (const block of blocks) {
+    if (block.kind == "text" && block.modelText != null) {
+      projected.push({ kind: "text", text: block.modelText })
+    } else if (block.kind == "text" && block.text == part.text) {
+      projected.push({ kind: "text", text })
+    } else {
+      projected.push(block)
+    }
+  }
+  return { ...part, text, blocks: projected, modelText: null }
+}
+
+function modelTurn(turn: dialog.Turn): dialog.Turn {
+  if (!turn.parts.some(part => (part.kind == "text" && part.modelText != null) || (turn.role == "user" && part.kind == "result" && (part.modelText != null || (part.hooks ?? []).some(hook => hook.notice != null))))) {
+    return turn
+  }
+  let parts: dialog.Part[] = []
+  for (const part of turn.parts) {
+    const hooks: dialog.HookRow[] = part.kind == "result" ? part.hooks ?? [] : []
+    for (const hook of hooks) {
+      parts.push(...hookNotice(hook, false))
+    }
+    parts.push(forModel(part))
+    for (const hook of hooks) {
+      parts.push(...hookNotice(hook, true))
+    }
+  }
+  return { ...turn, parts }
+}
+
+const BOUND_PREFIX_ATTACHMENT = "bound_prefix"
+
+function visibleForRequest(history: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (const turn of history) {
+    if (turn.apiError == true) {
+      continue
+    }
+    if (!turn.parts.some(part => part.kind == "text" && (part.attachment == BOUND_PREFIX_ATTACHMENT || part.virtual == true))) {
+      out.push(turn)
+      continue
+    }
+    const parts = turn.parts.filter(part => part.kind != "text" || part.attachment != BOUND_PREFIX_ATTACHMENT && part.virtual != true)
+    if (parts.length > 0) {
+      out.push({ ...turn, parts })
+    }
+  }
+  return out
+}
+
+function withoutVirtualParts(history: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (const turn of history) {
+    if (!turn.parts.some(part => part.kind == "text" && part.virtual == true)) {
+      out.push(turn)
+      continue
+    }
+    const kept = turn.parts.filter(part => part.kind != "text" || part.virtual != true)
+    if (kept.length > 0) {
+      out.push({ ...turn, parts: kept })
+    }
+  }
+  return out
+}
+
+function planned(history: dialog.Turn[]): dialog.Turn[] {
+  return reorderAttachmentsForAPI(apiFilters.withoutOrphanCaveats(apiFilters.withoutRefusedTurns(apiFilters.markRepliesCutWhileThinking(visibleForRequest(history)))).map(modelTurn))
+}
+
+function projectForAnthropic(history: dialog.Turn[], scoped: bool): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (const turn of history) {
+    if (turn.parts.length == 0) {
+      continue
+    }
+    const last = out.length - 1
+    if (turn.role != "user") {
+      out.push(turn)
+    } else {
+      const merge = last >= 0 && out[last].role == "user"
+      if (!merge && turn.parts.length == 1) {
+        const only = turn.parts[0]
+        if (!capsuleReceipt(only) && (only.kind != "result" || (only.references ?? []).length == 0)) {
+          out.push(turn)
+          continue
+        }
+      }
+      let content: dialog.Part[] = merge ? out[last].parts : []
+      for (const row of rowsOf(turn.parts)) {
+        content = joined(content, row, scoped)
+      }
+      if (merge) {
+        out[last].parts = content
+      } else {
+        out.push({ ...turn, parts: content })
+      }
+    }
+  }
+  return out
+}
+
+function finishApiContent(history: dialog.Turn[]): dialog.Turn[] {
+  return apiFilters.sanitizeErrorToolResultContent(apiFilters.ensureNonEmptyAssistantContent(apiFilters.filterWhitespaceOnlyAssistantMessages(apiFilters.filterTrailingThinkingFromLastAssistant(apiFilters.filterOrphanedThinkingOnlyMessages(history.map(dropEmptyTextBlocks))))))
+}
+
+function requestConversationPlan(history: dialog.Turn[], scoped: bool = false): dialog.Turn[] {
+  return resultPairing.pairConversationMessages(finishApiContent(projectForAnthropic(planned(history), scoped)))
+}
+
+function pureKindOf(turn: dialog.Turn): string {
+  if (turn.parts.length == 0) {
+    return ""
+  }
+  if (turn.parts.every(part => part.kind == "text")) {
+    return "text"
+  }
+  return turn.parts.every(part => part.kind == "result") ? "result" : ""
+}
+
+function holdsTurnCutText(turn: dialog.Turn): bool {
+  return turn.parts.some(part => part.kind == "text" && turnCut.isTurnCutText(part.text))
+}
+
+function coalesceAdjacentUsers(history: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (const turn of history) {
+    const at = out.length - 1
+    const kind = turn.role == "user" && at >= 0 && out[at].role == "user" ? pureKindOf(turn) : ""
+    if (kind == "" || kind != pureKindOf(out[at])) {
+      out.push(turn)
+    } else if (kind == "result" || holdsTurnCutText(out[at]) || holdsTurnCutText(turn)) {
+      out[at] = mergeUserTurns(out[at], turn)
+    } else {
+      out.push(turn)
+    }
+  }
+  return out
+}
+
+function holdsImage(turn: dialog.Turn): bool {
+  return turn.role == "user" && turn.parts.some(part => part.kind == "image" || (part.kind == "result" && ((part.images ?? []).length > 0 || (part.blocks ?? []).some(block => block.kind == "image"))))
+}
+
+function withoutImages(part: dialog.Part): dialog.Part {
+  const elided = attachmentWords.ELIDED.text
+  if (part.kind == "image") return dialog.text(elided)
+  if (part.kind != "result") return part
+  const blocks = part.blocks ?? []
+  if (blocks.some(block => block.kind == "image")) {
+    let visible: dialog.Block[] = []
+    let text = ""
+    for (const block of blocks) {
+      const words = block.kind == "image" ? elided : block.modelText ?? (block.text == part.text ? dialog.said(block.text, part.modelText) : block.text)
+      visible.push({ kind: "text", text: words })
+      text += words
+    }
+    return { ...part, images: null, blocks: visible, text, modelText: null }
+  }
+  const images = part.images ?? []
+  if (images.length == 0) return part
+  const text = dialog.said(part.text, part.modelText) + elided.repeat(images.length)
+  return { ...part, images: null, text, modelText: null }
+}
+
+function stripImagesRefusedByStamp(history: dialog.Turn[]): dialog.Turn[] {
+  let claimed: int[] = []
+  for (let at = 0; at < history.length; at += 1) {
+    const stamp = mediaRefusal.mediaRefusalOf(history[at])
+    if (stamp == null || !stamp.blockTypes.includes("image")) {
+      continue
+    }
+    for (let earlier = at - 1; earlier >= 0; earlier -= 1) {
+      if (!claimed.includes(earlier) && holdsImage(history[earlier])) {
+        claimed.push(earlier)
+        break
+      }
+    }
+  }
+  if (claimed.length == 0) {
+    return history
+  }
+  let out: dialog.Turn[] = []
+  for (let at = 0; at < history.length; at += 1) {
+    out.push(claimed.includes(at) ? { ...history[at], parts: history[at].parts.map(withoutImages) } : history[at])
+  }
+  return out
+}
+
+function projectForFamily(history: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (const turn of planned(stripImagesRefusedByStamp(history))) {
+    if (turn.role != "user") {
+      out.push(turn)
+      continue
+    }
+    const answers = turn.parts.some(part => part.kind == "result")
+    let own: dialog.Part[] = []
+    let apart: dialog.Turn[] = []
+    for (const part of turn.parts) {
+      if (capsuleReceipt(part)) {
+        continue
+      }
+      if (rowKind(part) != "attachment" && rowKind(part) != "rules") {
+        own.push(part)
+      } else if (part.kind != "text" || part.text != "") {
+        apart.push({ role: "user", parts: [part] })
+      }
+    }
+    const said: dialog.Turn[] = own.length > 0 ? [{ ...turn, parts: own }] : []
+    out.push(...(answers ? said.concat(apart) : apart.concat(said)))
+  }
+  return coalesceAdjacentUsers(resultPairing.pairSplitMessages(out))
+}

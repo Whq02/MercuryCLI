@@ -1,0 +1,106 @@
+const CLASS_WORDS = ["default", "gpt", "glm", "kimi", "deepseek", "grok", "compat", "huggingface", "local", "gemini", "openrouter", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "bedrock", "meta", "inherit"]
+const FIRST_PARTY_FAMILY_WORDS = ["fable", "mythos", "opus", "sonnet", "haiku"]
+const QUALIFIED = ["compat/", "huggingface/", "local/", "openrouter/", "nous/", "zen/"]
+
+function reachableModelEntries(): modelNameMatcher.ModelNameEntry[] {
+  let entries: modelNameMatcher.ModelNameEntry[] = []
+  for (const option of modelOptions.getModelOptions()) {
+    if (!modelOptions.isProviderActionRow(option.value)) {
+      entries.push({ id: option.value, name: option.label })
+    }
+  }
+  return entries
+}
+
+function routeOf(id: string): string uses shell {
+  const recognition = idSpaces.recognizeModelId(id)
+  return recognition.kind == "declared" ? recognition.route : ""
+}
+
+function entriesOnRoadOf(typed: string): modelNameMatcher.ModelNameEntry[] uses shell {
+  const road = routeOf(typed)
+  const entries = reachableModelEntries()
+  if (road == "") {
+    return entries
+  }
+  return entries.filter(entry => routeOf(entry.id) == road)
+}
+
+function isIdShapedModelWord(word: string): bool {
+  const lowered = word.toLowerCase()
+  if (lowered == "" || !"abcdefghijklmnopqrstuvwxyz0123456789".includes(lowered[0])) {
+    return false
+  }
+  for (let i = 1; i < lowered.length; i += 1) {
+    if (!"abcdefghijklmnopqrstuvwxyz0123456789._:/-".includes(lowered[i])) {
+      return false
+    }
+  }
+  return lowered.includes("-") || lowered.includes(".") || lowered.includes("/")
+}
+
+function readUnreadLiveLists(now: int): bool uses files, shell, network, secrets, clock {
+  let read = false
+  for (const door of anthropicCatalogue.anthropicDoors()) {
+    if (anthropicCatalogue.getCachedAnthropicDoorCatalogue(door) == null && anthropicCatalogue.refreshAnthropicCatalogue(door, false, now)) {
+      read = true
+    }
+  }
+  return read
+}
+
+function matchReachableModelName(typed: string, unlistedIds: "ask" | "pass"): modelNameMatcher.ModelNameMatch | null uses shell {
+  const lowered = typed.trim().toLowerCase()
+  if (lowered == "" || modelAliases.isModelAlias(lowered) || modelFamilies.isModelFamilyWord(lowered) || CLASS_WORDS.includes(lowered)) {
+    return null
+  }
+  for (const prefix of QUALIFIED) {
+    if (lowered.startsWith(prefix)) {
+      return null
+    }
+  }
+  const served = gptPins.hasGptServedWindowSuffix(lowered) && gptPins.parseGptModelId(lowered) != null
+  const window = served ? gptPins.GPT_SERVED_WINDOW_SUFFIX : engineModel.hasContext1mSuffix(lowered) ? typed.trim().slice(typed.trim().length - engineModel.CONTEXT_SUFFIX.length) : ""
+  const bare = typed.trim().slice(0, typed.trim().length - window.length)
+  const matched = modelNameMatcher.matchModelName(bare, entriesOnRoadOf(bare), engineModel.declaredIds())
+  if (window != "" && matched.kind == "exact") {
+    return { kind: "exact", typed: matched.typed, id: `${matched.id}${window}` }
+  }
+  if (window != "" && matched.kind == "match") {
+    return { kind: "match", typed: matched.typed, id: `${matched.id}${window}`, said: `${typed.trim()} \u{2192} ${matched.id}${window}` }
+  }
+  if (matched.kind == "none" && unlistedIds == "pass" && isIdShapedModelWord(bare)) {
+    return null
+  }
+  return matched
+}
+
+function labelsOf(ids: string[]): string[] {
+  let names: string[] = []
+  for (const id of ids) {
+    names.push(engineModel.renderModelName(id))
+  }
+  return names
+}
+
+function modelNameAskWords(match: modelNameMatcher.ModelNameMatch): string {
+  if (match.kind == "ambiguous") {
+    const names = labelsOf(match.candidates)
+    const list = names.length <= 2 ? names.join(" or ") : `${names.slice(0, names.length - 1).join(", ")} or ${names[names.length - 1]}`
+    return `'${match.typed}' could be ${list} \u{2014} pick a row below`
+  }
+  if (match.kind == "none") {
+    return match.nearest.length == 0 ? `'${match.typed}' names no listed model \u{2014} pick a row below` : `'${match.typed}' names no listed model (nearest: ${labelsOf(match.nearest).join(itemGap.GAP)}); pick a row below`
+  }
+  return ""
+}
+
+function modelNameHeadlessRefusal(match: modelNameMatcher.ModelNameMatch, flag: string): string {
+  if (match.kind == "ambiguous") {
+    return `${flag} '${match.typed}' could be ${match.candidates.join(" or ")} \u{2014} name one.`
+  }
+  if (match.kind == "none") {
+    return match.nearest.length == 0 ? `${flag} '${match.typed}' names no listed model.` : `${flag} '${match.typed}' names no listed model \u{2014} nearest: ${match.nearest.join(itemGap.GAP)}.`
+  }
+  return ""
+}

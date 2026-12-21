@@ -1,0 +1,92 @@
+type TreeEntry = { name: string, path: string, dir: bool }
+
+type TreeRow = { name: string, path: string, dir: bool, depth: int, open: bool }
+
+type GitMark = "M" | "U"
+
+function sortEntries(entries: TreeEntry[]): TreeEntry[] {
+  return entries.sorted((a, b) => a.dir == b.dir ? (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) : a.dir ? -1 : 1)
+}
+
+function childPath(parent: string, name: string): string {
+  return parent == "" ? name : `${parent}/${name}`
+}
+
+function parentPath(path: string): string {
+  const cut = path.lastIndexOf("/")
+  return cut == -1 ? "" : path.slice(0, cut)
+}
+
+function flattenTree(children: Map<string, TreeEntry[]>, open: string[]): TreeRow[] {
+  let rows: TreeRow[] = []
+  walk(children, open, "", 0, rows)
+  return rows
+}
+
+function walk(children: Map<string, TreeEntry[]>, open: string[], dir: string, depth: int, mut rows: TreeRow[]) {
+  for (const entry of children.get(dir) ?? []) {
+    const isOpen = entry.dir && open.includes(entry.path)
+    rows.push({ name: entry.name, path: entry.path, dir: entry.dir, depth, open: isOpen })
+    if (isOpen) {
+      walk(children, open, entry.path, depth + 1, rows)
+    }
+  }
+}
+
+function filterRows(rows: TreeRow[], filter: string): TreeRow[] {
+  const needle = filter.trim().toLowerCase()
+  if (needle == "") {
+    return rows
+  }
+  let keep: string[] = []
+  for (const row of rows) {
+    if (!row.name.toLowerCase().includes(needle)) {
+      continue
+    }
+    keep.push(row.path)
+    let parent = parentPath(row.path)
+    while (parent != "") {
+      keep.push(parent)
+      parent = parentPath(parent)
+    }
+  }
+  let out: TreeRow[] = []
+  for (const row of rows) {
+    if (keep.includes(row.path)) {
+      out.push(row)
+    }
+  }
+  return out
+}
+
+function parseGitMarks(porcelainZ: string, topDir: string, base: string): Map<string, GitMark> {
+  let marks: Map<string, GitMark> = new Map()
+  const tokens = porcelainZ.split("\0")
+  let i = 0
+  while (i < tokens.length) {
+    const token = tokens[i]
+    i += 1
+    if (token == "") {
+      continue
+    }
+    const status = token.slice(0, 2)
+    const repoPath = token.slice(3)
+    if (status[0] == "R" || status[0] == "C") {
+      i += 1
+    }
+    const path = rebase(topDir, base, repoPath)
+    if (path == null || path == "") {
+      continue
+    }
+    marks.set(path, status == "??" ? "U" : "M")
+  }
+  return marks
+}
+
+function rebase(topDir: string, base: string, repoPath: string): string | null {
+  const rel = paths.relative("posix", base, paths.join("posix", topDir, repoPath))
+  if (rel == null || rel == "" || rel.startsWith("..")) {
+    return null
+  }
+  return rel
+}

@@ -1,0 +1,285 @@
+run	arm	harness_build	task	solved	requests	plain_input	written_5m	written_1h	read	output	thinking	dollars	wall_s	peak_rss_mib
+smoke2-far-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	far	True	6	14	6686	8592	56127	1340	153	0.140247	26.3	
+smoke2-far-A	A	omp 19.8.6	far	True	6	12	17978	0	62576	938	43	0.121213	21.4	
+n1-alike-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	alike	True	6	14	4203	0	61141	1080	0	0.054899	21.2	
+n1-alike-A	A	omp 19.8.6	alike	True	6	14	3814	0	91629	987	36	0.057192	15.7	
+n1-cachetools-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	cachetools	True	5	12	7006	0	58680	1515	236	0.077114	25.3	
+n1-cachetools-A	A	omp 19.8.6	cachetools	True	5	10	8252	0	63844	1522	349	0.084509	18.1	
+n1-far-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	far	True	6	14	6890	0	65575	1346	110	0.074541	20.5	
+n1-far-A	A	omp 19.8.6	far	True	6	12	4766	0	76154	1128	73	0.061669	15.8	
+n1-idna-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	idna	True	3	8	2885	0	28862	824	31	0.036709	13.6	
+n1-idna-A	A	omp 19.8.6	idna	True	4	10	1921	0	57086	675	0	0.034562	10.1	
+n1-parse-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	parse	True	3	8	2715	0	28557	847	136	0.036258	12.0	
+n1-parse-A	A	omp 19.8.6	parse	True	4	10	2083	0	58351	851	21	0.039145	11.8	
+n1-rename-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	rename	True	9	18	7706	0	98371	2833	395	0.114936	44.9	
+n1-rename-A	A	omp 19.8.6	rename	True	8	18	8236	0	137425	2962	453	0.127977	38.6	
+n1-schema-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	schema	True	6	14	5002	0	63530	1347	50	0.064712	17.6	
+n1-schema-A	A	omp 19.8.6	schema	True	5	12	3563	0	75657	898	120	0.050954	15.2	
+n1-sorteddict-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	sorteddict	True	5	12	4345	0	50621	1329	92	0.058477	22.4	
+n1-sorteddict-A	A	omp 19.8.6	sorteddict	True	5	12	2717	0	74069	928	19	0.047007	16.2	
+n1-three-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	three	True	13	24	12892	0	171292	3852	843	0.175854	52.5	
+n1-three-A	A	omp 19.8.6	three	True	5	12	6539	0	81798	1567	179	0.080443	26.2	
+n1-tomli-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	tomli	True	6	14	4478	0	63268	1140	25	0.0579	18.8	
+n1-tomli-A	A	omp 19.8.6	tomli	True	4	10	2969	0	59508	868	26	0.044147	23.9	
+n1-toolz-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	toolz	True	6	14	7893	0	75077	2188	230	0.098296	34.9	39
+n1-toolz-A	A	omp 19.8.6	toolz	True	4	10	5919	0	62677	1257	129	0.06731	25.7	363
+n1-xmltodict-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	xmltodict	True	5	12	3578	0	51193	833	0	0.044837	19.5	38
+n1-xmltodict-A	A	omp 19.8.6	xmltodict	True	7	16	3210	0	107923	966	0	0.057019	24.8	362
+n2-alike-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	alike	True	7	16	3569	0	71164	1095	27	0.054042	22.3	38
+n2-alike-A	A	omp 19.8.6	alike	True	5	12	3883	0	74460	1103	88	0.056415	22.4	347
+n2-cachetools-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	cachetools	True	5	12	10641	0	65383	1443	180	0.09519	23.4	36
+n2-cachetools-A	A	omp 19.8.6	cachetools	True	4	10	8163	0	63844	1337	342	0.080364	22.8	343
+n2-far-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	far	True	7	16	5452	0	77366	1325	66	0.069297	23.1	35
+n2-far-A	A	omp 19.8.6	far	True	5	12	4372	0	76275	998	85	0.057123	16.6	350
+n2-idna-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	idna	True	4	10	2929	0	38475	1084	68	0.04406	13.5	37
+n2-idna-A	A	omp 19.8.6	idna	True	4	10	2015	0	57180	679	0	0.035131	14.9	378
+n2-parse-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	parse	True	3	8	2774	0	28557	913	174	0.037873	12.0	38
+n2-parse-A	A	omp 19.8.6	parse	True	3	8	2060	0	42847	737	89	0.033641	14.6	369
+n2-rename-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	rename	True	10	20	9866	0	109724	2825	521	0.127855	41.0	37
+n2-rename-A	A	omp 19.8.6	rename	True	7	16	4767	0	110033	1846	328	0.082826	33.7	377
+n2-schema-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	schema	True	5	12	7316	0	54952	1281	147	0.073238	24.3	37
+n2-schema-A	A	omp 19.8.6	schema	True	6	14	4033	0	93133	1309	101	0.065028	27.8	369
+n2-sorteddict-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	sorteddict	True	4	10	4551	0	40659	1106	61	0.053047	26.1	35
+n2-sorteddict-A	A	omp 19.8.6	sorteddict	True	4	10	3083	0	59298	936	65	0.046035	23.7	301
+n2-three-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	three	True	9	20	11495	0	132381	3190	565	0.147831	60.7	36
+n2-three-A	A	omp 19.8.6	three	True	6	14	5925	0	100122	1566	176	0.081025	27.0	367
+n2-tomli-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	tomli	True	6	14	4370	0	63383	1189	5	0.058363	46.9	35
+n2-tomli-A	A	omp 19.8.6	tomli	True	4	10	3065	0	59596	851	43	0.044304	52.2	322
+n2-toolz-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	toolz	False	6	14	6651	0	72172	1728	266	0.082305	32.0	34
+n2-toolz-A	A	omp 19.8.6	toolz	True	4	10	5707	0	62492	1271	125	0.066493	28.0	286
+n2-xmltodict-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	xmltodict	True	5	12	3360	0	50611	821	15	0.04339	18.2	36
+n2-xmltodict-A	A	omp 19.8.6	xmltodict	True	6	14	3251	0	90771	1088	32	0.056225	29.3	307
+n3-alike-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	alike	True	5	12	3882	0	49593	1213	43	0.053637	22.8	37
+n3-alike-A	A	omp 19.8.6	alike	True	5	12	2259	0	73606	816	26	0.042384	15.1	358
+n3-cachetools-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	cachetools	True	4	10	10558	0	46795	1687	456	0.095929	28.1	36
+n3-cachetools-A	A	omp 19.8.6	cachetools	True	5	12	8744	0	86474	1532	456	0.091703	21.8	369
+n3-far-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	far	True	7	16	5624	0	78399	1277	25	0.069404	22.6	37
+n3-far-A	A	omp 19.8.6	far	True	5	12	5029	0	78184	1067	78	0.06217	16.7	378
+n3-idna-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	idna	True	4	10	2671	0	38078	726	55	0.035531	20.0	34
+n3-idna-A	A	omp 19.8.6	idna	True	4	10	1981	0	57146	689	12	0.035154	21.1	348
+n3-parse-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	parse	True	3	8	2676	0	28555	816	99	0.035443	19.9	34
+n3-parse-A	A	omp 19.8.6	parse	True	4	10	2103	0	58345	791	124	0.038044	22.0	303
+n3-rename-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	rename	True	10	20	10034	0	123133	4026	458	0.155397	44.5	35
+n3-rename-A	A	omp 19.8.6	rename	True	6	14	4670	0	93346	1748	247	0.077035	34.9	315
+n3-schema-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	schema	True	5	12	5133	0	52962	1332	114	0.062945	18.1	35
+n3-schema-A	A	omp 19.8.6	schema	True	6	14	3851	0	93844	1274	80	0.06356	17.8	350
+n3-sorteddict-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	sorteddict	True	4	10	4832	0	40993	1112	60	0.054639	20.1	37
+n3-sorteddict-A	A	omp 19.8.6	sorteddict	True	4	10	2903	0	59023	916	90	0.04468	13.8	315
+n3-three-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	three	True	12	22	9145	0	135816	3361	469	0.140196	50.0	39
+n3-three-A	A	omp 19.8.6	three	True	6	14	6025	0	100348	1645	197	0.083151	23.6	358
+n3-tomli-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	tomli	True	7	16	4587	0	76475	1352	19	0.065334	19.1	36
+n3-tomli-A	A	omp 19.8.6	tomli	True	6	14	4884	0	94204	1236	21	0.068037	16.5	344
+n3-toolz-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	toolz	True	4	10	7776	0	44249	1176	137	0.07129	12.9	37
+n3-toolz-A	A	omp 19.8.6	toolz	True	5	12	5284	0	80858	1187	57	0.06638	16.9	358
+n3-xmltodict-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	xmltodict	True	5	12	3592	0	51213	940	8	0.047051	19.6	35
+n3-xmltodict-A	A	omp 19.8.6	xmltodict	True	5	12	2419	0	73649	749	14	0.041853	11.5	359
+n4-alike-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	alike	True	5	12	3511	0	49453	984	0	0.047174	45.0	35
+n4-alike-A	A	omp 19.8.6	alike	True	4	10	2290	0	57952	760	0	0.03828	42.9	289
+n4-cachetools-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	cachetools	True	4	10	10329	0	45991	1576	421	0.092403	46.5	35
+n4-cachetools-A	A	omp 19.8.6	cachetools	True	5	12	8630	0	86338	1329	263	0.087046	47.7	306
+n4-far-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	far	True	6	14	5636	0	64381	1273	48	0.066572	37.1	35
+n4-far-A	A	omp 19.8.6	far	True	5	12	5686	0	77505	939	57	0.062759	32.6	298
+n4-idna-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	idna	True	4	10	2692	0	38180	655	0	0.034236	15.4	36
+n4-idna-A	A	omp 19.8.6	idna	True	4	10	1935	0	57086	695	16	0.035032	21.9	332
+n4-parse-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	parse	True	5	12	2767	0	49518	1100	142	0.045787	20.8	36
+n4-parse-A	A	omp 19.8.6	parse	True	3	8	2083	0	42847	765	90	0.034316	20.6	339
+n4-rename-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	rename	True	8	18	7234	0	97532	2638	431	0.108508	44.3	35
+n4-rename-A	A	omp 19.8.6	rename	True	5	12	3369	0	75385	1520	428	0.06237	37.9	327
+n4-schema-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	schema	True	4	10	3830	0	40028	1060	88	0.048396	20.3	36
+n4-schema-A	A	omp 19.8.6	schema	True	7	16	3638	0	108439	1211	140	0.064162	28.1	322
+n4-sorteddict-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	sorteddict	True	5	12	4174	0	51745	1059	60	0.052447	31.3	34
+n4-sorteddict-A	A	omp 19.8.6	sorteddict	True	5	12	2480	0	73840	925	38	0.045716	24.5	300
+n4-three-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	three	True	10	18	8237	0	100299	2862	659	0.118557	42.5	36
+n4-three-A	A	omp 19.8.6	three	True	6	14	6004	0	100235	1601	175	0.082143	28.1	336
+n4-tomli-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	tomli	True	6	14	4873	0	64284	1294	50	0.063158	23.8	34
+n4-tomli-A	A	omp 19.8.6	tomli	True	6	14	3973	0	93554	1057	12	0.059772	22.8	328
+n4-toolz-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	toolz	True	5	12	8666	0	66582	1784	271	0.092374	27.7	37
+n4-toolz-A	A	omp 19.8.6	toolz	True	5	12	5207	0	80586	1226	152	0.06672	19.1	294
+n4-xmltodict-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	xmltodict	True	5	12	3557	0	51209	838	0	0.044835	18.9	34
+n4-xmltodict-A	A	omp 19.8.6	xmltodict	True	7	16	3257	0	107802	1082	41	0.059549	19.6	332
+e1-alike-2	2	ours e26adea91 (main at 20:00, before B22's Bash mend)	alike	True	6	14	3548	0	61434	1054	95	0.051163	23.9	35
+e1-cachetools-2	2	ours e26adea91 (main at 20:00, before B22's Bash mend)	cachetools	True	4	10	7969	0	44305	1646	375	0.081666	24.7	35
+e1-far-2	2	ours e26adea91 (main at 20:00, before B22's Bash mend)	far	True	6	14	5869	0	64642	1250	52	0.067329	22.0	36
+e1-idna-2	2	ours e26adea91 (main at 20:00, before B22's Bash mend)	idna	True	3	8	2636	0	28618	785	23	0.034636	9.9	36
+e1-parse-2	2	ours e26adea91 (main at 20:00, before B22's Bash mend)	parse	True	3	8	2677	0	28583	799	100	0.035114	10.5	36
+e1-rename-2	2	ours e26adea91 (main at 20:00, before B22's Bash mend)	rename	True	9	20	11581	0	132195	3946	509	0.163344	46.2	35
+e1-schema-2	2	ours e26adea91 (main at 20:00, before B22's Bash mend)	schema	True	5	12	4724	0	52406	1201	87	0.058169	21.2	37
+e1-sorteddict-2	2	ours e26adea91 (main at 20:00, before B22's Bash mend)	sorteddict	True	5	12	4686	0	50749	1324	107	0.060108	32.8	35
+e1-three-2	2	ours e26adea91 (main at 20:00, before B22's Bash mend)	three	True	9	20	10481	0	128280	3067	329	0.139481	41.6	36
+e1-tomli-2	2	ours e26adea91 (main at 20:00, before B22's Bash mend)	tomli	True	6	14	4466	0	63308	1056	0	0.056168	20.4	35
+e1-toolz-2	2	ours e26adea91 (main at 20:00, before B22's Bash mend)	toolz	True	5	12	6798	0	57726	1763	237	0.080843	32.8	36
+e1-xmltodict-2	2	ours e26adea91 (main at 20:00, before B22's Bash mend)	xmltodict	True	5	12	3585	0	51201	886	0	0.045933	22.1	35
+c1-alike-3	3	ours 2f45c1716 (main at 16:23: lean, tool mark, layout, one-hour head, relative paths, one crewmate kind)	alike	True	4	10	2729	7208	25864	875	29	0.094022	31.2	36
+c1-alike-A	A	omp 19.8.6	alike	True	4	10	2306	0	57918	800	17	0.039154	24.6	349
+c1-cachetools-3	3	ours 2f45c1716 (main at 16:23: lean, tool mark, layout, one-hour head, relative paths, one crewmate kind)	cachetools	True	5	12	9383	7208	48211	1884	391	0.151949	42.3	36
+c1-cachetools-A	A	omp 19.8.6	cachetools	True	5	12	6676	0	82603	1305	340	0.076049	28.8	352
+c1-far-3	3	ours 2f45c1716 (main at 16:23: lean, tool mark, layout, one-hour head, relative paths, one crewmate kind)	far	True	6	14	5172	0	57657	1465	266	0.066747	35.4	34
+c1-far-A	A	omp 19.8.6	far	True	5	12	5006	0	76911	947	53	0.0594	40.6	330
+c1-idna-3	3	ours 2f45c1716 (main at 16:23: lean, tool mark, layout, one-hour head, relative paths, one crewmate kind)	idna	True	3	8	2771	0	24553	778	29	0.034358	34.0	37
+c1-idna-A	A	omp 19.8.6	idna	True	4	10	1827	0	57254	692	0	0.034466	46.0	316
+c1-parse-3	3	ours 2f45c1716 (main at 16:23: lean, tool mark, layout, one-hour head, relative paths, one crewmate kind)	parse	True	4	10	2511	0	33255	816	18	0.035566	28.4	38
+c1-parse-A	A	omp 19.8.6	parse	True	7	16	3269	0	107058	1561	365	0.069041	59.7	326
+c1-rename-3	3	ours 2f45c1716 (main at 16:23: lean, tool mark, layout, one-hour head, relative paths, one crewmate kind)	rename	True	9	20	7174	0	98325	2489	365	0.105395	46.4	32
+c1-rename-A	A	omp 19.8.6	rename	True	4	10	2761	0	58395	1256	279	0.050644	20.3	324
+c1-schema-3	3	ours 2f45c1716 (main at 16:23: lean, tool mark, layout, one-hour head, relative paths, one crewmate kind)	schema	True	4	10	4369	0	35280	1259	113	0.054121	17.0	35
+c1-schema-A	A	omp 19.8.6	schema	True	4	10	3696	0	59784	1046	68	0.051397	16.8	353
+c1-sorteddict-3	3	ours 2f45c1716 (main at 16:23: lean, tool mark, layout, one-hour head, relative paths, one crewmate kind)	sorteddict	True	4	10	3642	0	34650	1048	48	0.04614	26.6	37
+c1-sorteddict-A	A	omp 19.8.6	sorteddict	True	4	10	2983	0	59119	1000	43	0.046779	15.1	313
+c1-three-3	3	ours 2f45c1716 (main at 16:23: lean, tool mark, layout, one-hour head, relative paths, one crewmate kind)	three	True	7	16	7525	0	76646	2115	269	0.095318	56.2	33
+c1-three-A	A	omp 19.8.6	three	True	6	14	6000	0	100331	1581	98	0.081742	25.2	322
+c1-tomli-3	3	ours 2f45c1716 (main at 16:23: lean, tool mark, layout, one-hour head, relative paths, one crewmate kind)	tomli	True	6	14	4555	0	55246	1231	40	0.0585	37.3	33
+c1-tomli-A	A	omp 19.8.6	tomli	True	5	12	3860	0	76642	988	19	0.054436	27.5	356
+c1-toolz-3	3	ours 2f45c1716 (main at 16:23: lean, tool mark, layout, one-hour head, relative paths, one crewmate kind)	toolz	True	6	14	9721	0	70076	1853	286	0.099736	54.2	34
+c1-toolz-A	A	omp 19.8.6	toolz	True	5	12	5205	0	79737	1229	102	0.0666	22.8	313
+c1-xmltodict-3	3	ours 2f45c1716 (main at 16:23: lean, tool mark, layout, one-hour head, relative paths, one crewmate kind)	xmltodict	True	5	12	3582	0	44429	946	32	0.045764	30.0	34
+c1-xmltodict-A	A	omp 19.8.6	xmltodict	True	5	12	2633	0	74249	761	17	0.043283	13.9	362
+q1-alike-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	alike	True	5	12	3720	0	49676	1040	38	0.049383	31.4	36
+q1-alike-A	A	omp 19.8.6	alike	True	5	12	16160	0	60499	1061	36	0.114168	35.8	355
+q1-alike-p	p	ours f78416d0d (main just before B22's first landing of the Bash mend, 0cf8c4b22)	alike	True	4	10	2739	8494	29696	832	0	0.104266	31.0	36
+q1-cachetools-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	cachetools	True	4	10	7663	0	43942	1589	372	0.078923	32.3	35
+q1-cachetools-A	A	omp 19.8.6	cachetools	True	5	12	21689	0	70841	1350	343	0.149661	37.5	343
+q1-cachetools-p	p	ours f78416d0d (main just before B22's first landing of the Bash mend, 0cf8c4b22)	cachetools	True	5	12	10682	0	64626	1440	341	0.095183	16.4	37
+q1-far-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	far	True	6	14	6708	0	64714	1410	203	0.074739	20.2	38
+q1-far-A	A	omp 19.8.6	far	True	5	12	5083	0	76988	996	52	0.060781	15.7	353
+q1-far-p	p	ours f78416d0d (main just before B22's first landing of the Bash mend, 0cf8c4b22)	far	True	5	12	4496	0	52821	1138	29	0.055852	18.1	35
+q1-idna-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	idna	True	3	8	2699	0	28683	691	0	0.033084	8.7	36
+q1-idna-A	A	omp 19.8.6	idna	True	4	10	2041	0	57206	625	17	0.034186	9.4	350
+q1-idna-p	p	ours f78416d0d (main just before B22's first landing of the Bash mend, 0cf8c4b22)	idna	True	3	8	2821	0	28421	816	42	0.036141	9.9	37
+q1-parse-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	parse	True	5	12	3063	0	49914	1072	145	0.046786	12.6	37
+q1-parse-A	A	omp 19.8.6	parse	True	4	10	2031	0	58305	720	95	0.036256	9.9	364
+q1-parse-p	p	ours f78416d0d (main just before B22's first landing of the Bash mend, 0cf8c4b22)	parse	True	4	10	2561	0	38457	911	130	0.038756	11.9	38
+q1-rename-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	rename	True	9	18	9334	0	104235	2937	424	0.126329	39.6	40
+q1-rename-A	A	omp 19.8.6	rename	True	4	10	2753	0	58380	1370	415	0.052881	21.5	365
+q1-rename-p	p	ours f78416d0d (main just before B22's first landing of the Bash mend, 0cf8c4b22)	rename	True	7	16	7297	0	82031	2109	362	0.095135	32.4	36
+q1-schema-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	schema	True	4	10	3867	0	40058	970	67	0.046787	13.0	38
+q1-schema-A	A	omp 19.8.6	schema	True	5	12	3395	0	74304	967	100	0.051224	19.0	355
+q1-schema-p	p	ours f78416d0d (main just before B22's first landing of the Bash mend, 0cf8c4b22)	schema	True	4	10	3876	0	39781	1006	111	0.047496	19.7	38
+q1-sorteddict-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	sorteddict	True	4	10	4893	0	40999	1097	60	0.054645	21.3	38
+q1-sorteddict-A	A	omp 19.8.6	sorteddict	True	6	14	3089	0	90681	1146	21	0.056557	21.8	365
+q1-sorteddict-p	p	ours f78416d0d (main just before B22's first landing of the Bash mend, 0cf8c4b22)	sorteddict	True	4	10	3240	0	39041	975	48	0.043548	33.2	38
+q1-three-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	three	True	10	18	9361	0	108852	2669	206	0.122027	48.0	39
+q1-three-A	A	omp 19.8.6	three	True	5	12	6185	0	81244	1516	136	0.077542	27.8	365
+q1-three-p	p	ours f78416d0d (main just before B22's first landing of the Bash mend, 0cf8c4b22)	three	True	7	16	7195	0	87373	2103	251	0.095574	33.4	35
+q1-tomli-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	tomli	True	6	14	4455	0	63263	1079	8	0.056564	26.1	37
+q1-tomli-A	A	omp 19.8.6	tomli	True	4	10	3019	0	59758	692	32	0.040927	25.7	331
+q1-tomli-p	p	ours f78416d0d (main just before B22's first landing of the Bash mend, 0cf8c4b22)	tomli	True	6	14	4135	0	63695	1211	62	0.05769	15.9	34
+q1-toolz-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	toolz	True	7	16	8463	0	93274	1900	284	0.099034	37.6	37
+q1-toolz-A	A	omp 19.8.6	toolz	True	4	10	5307	0	61992	1195	144	0.062873	21.3	353
+q1-toolz-p	p	ours f78416d0d (main just before B22's first landing of the Bash mend, 0cf8c4b22)	toolz	False	6	14	8756	0	77749	1915	268	0.097686	29.5	37
+q1-xmltodict-0	0	ours 9635997c9 (main at 20:00:36, with B22's Bash mend 9c259bc1a)	xmltodict	True	5	12	3556	0	51205	874	14	0.045549	12.9	38
+q1-xmltodict-A	A	omp 19.8.6	xmltodict	True	6	14	2555	0	90252	685	0	0.044581	11.9	365
+q1-xmltodict-p	p	ours f78416d0d (main just before B22's first landing of the Bash mend, 0cf8c4b22)	xmltodict	True	4	10	3288	0	39698	734	0	0.0391	10.9	37
+sp1-alike-A	A	omp 19.8.6	alike	True	6	14	2909	0	89894	1065	0	0.05388	30.6	367
+sp1-alike-f	f	ours 9635997c9 with only the mend's folder part	alike	True	4	10	2789	8477	29710	886	0	0.105463	99.1	37
+sp1-alike-g	g	ours 9635997c9 with only the mend's git part	alike	True	4	10	2774	8523	29873	830	0	0.104669	29.8	38
+sp1-cachetools-A	A	omp 19.8.6	cachetools	True	5	12	8137	0	85414	1356	355	0.084936	30.5	370
+sp1-cachetools-f	f	ours 9635997c9 with only the mend's folder part	cachetools	True	5	12	11859	8477	58467	1845	356	0.175752	123.6	36
+sp1-cachetools-g	g	ours 9635997c9 with only the mend's git part	cachetools	True	5	12	11602	8523	56313	1715	402	0.171805	39.9	38
+sp1-far-A	A	omp 19.8.6	far	True	5	12	4357	0	76219	1078	48	0.058637	30.5	374
+sp1-far-f	f	ours 9635997c9 with only the mend's folder part	far	True	5	12	4856	0	53039	1044	75	0.055816	38.1	35
+sp1-far-g	g	ours 9635997c9 with only the mend's git part	far	True	6	14	6789	0	65000	1290	94	0.072801	30.8	39
+sp1-idna-A	A	omp 19.8.6	idna	True	4	10	2181	0	57442	763	0	0.037693	20.5	347
+sp1-idna-f	f	ours 9635997c9 with only the mend's folder part	idna	True	3	8	2730	0	28685	681	0	0.033039	18.9	33
+sp1-idna-g	g	ours 9635997c9 with only the mend's git part	idna	True	3	8	3153	0	28823	844	11	0.038442	18.9	38
+sp1-parse-A	A	omp 19.8.6	parse	True	3	8	2017	0	42849	703	24	0.032747	19.1	367
+sp1-parse-f	f	ours 9635997c9 with only the mend's folder part	parse	True	4	10	2593	0	38412	884	111	0.038367	102.4	36
+sp1-parse-g	g	ours 9635997c9 with only the mend's git part	parse	True	4	10	2894	0	38897	921	150	0.040709	13.5	36
+sp1-rename-A	A	omp 19.8.6	rename	True	6	14	5075	0	94666	1715	475	0.078664	45.1	348
+sp1-rename-f	f	ours 9635997c9 with only the mend's folder part	rename	True	7	16	5963	0	79260	2052	318	0.086771	52.2	33
+sp1-rename-g	g	ours 9635997c9 with only the mend's git part	rename	True	8	18	6989	0	94901	2099	250	0.095977	41.5	34
+sp1-schema-A	A	omp 19.8.6	schema	True	5	12	3766	0	74905	977	85	0.053399	36.3	315
+sp1-schema-f	f	ours 9635997c9 with only the mend's folder part	schema	True	4	10	4240	0	40249	1018	127	0.04965	30.4	37
+sp1-schema-g	g	ours 9635997c9 with only the mend's git part	schema	True	4	10	4040	0	40243	917	66	0.046629	16.5	36
+sp1-sorteddict-A	A	omp 19.8.6	sorteddict	True	4	10	2922	0	59026	961	100	0.045675	48.1	335
+sp1-sorteddict-f	f	ours 9635997c9 with only the mend's folder part	sorteddict	True	4	10	3626	0	39741	960	74	0.045318	27.7	34
+sp1-sorteddict-g	g	ours 9635997c9 with only the mend's git part	sorteddict	True	4	10	3523	0	39931	902	69	0.043681	31.3	38
+sp1-three-A	A	omp 19.8.6	three	True	6	14	5883	0	100035	1493	126	0.079338	54.4	334
+sp1-three-f	f	ours 9635997c9 with only the mend's folder part	three	True	7	16	8341	0	88954	2732	301	0.1142	76.9	38
+sp1-three-g	g	ours 9635997c9 with only the mend's git part	three	True	5	12	5939	0	56833	1915	296	0.07941	45.7	34
+sp1-tomli-A	A	omp 19.8.6	tomli	True	5	12	3743	0	76264	921	40	0.052436	52.3	314
+sp1-tomli-f	f	ours 9635997c9 with only the mend's folder part	tomli	True	5	12	4266	0	51814	978	20	0.051301	48.0	38
+sp1-tomli-g	g	ours 9635997c9 with only the mend's git part	tomli	True	5	12	3714	0	51333	1082	39	0.050525	41.9	36
+sp1-toolz-A	A	omp 19.8.6	toolz	True	4	10	5228	0	61919	1234	151	0.063244	29.9	379
+sp1-toolz-f	f	ours 9635997c9 with only the mend's folder part	toolz	True	5	12	9042	0	60254	1703	244	0.091369	75.9	35
+sp1-toolz-g	g	ours 9635997c9 with only the mend's git part	toolz	True	5	12	7142	0	57593	1678	242	0.080837	36.5	35
+sp1-xmltodict-A	A	omp 19.8.6	xmltodict	True	6	14	3434	0	91353	1270	75	0.060897	24.1	344
+sp1-xmltodict-f	f	ours 9635997c9 with only the mend's folder part	xmltodict	True	5	12	3648	0	50912	866	0	0.04579	42.1	38
+sp1-xmltodict-g	g	ours 9635997c9 with only the mend's git part	xmltodict	True	4	10	3052	0	39458	723	0	0.037652	30.0	38
+w1-alike-A	A	omp 19.8.6	alike	True	6	14	16217	0	75723	984	34	0.115966	34.0	387
+w1-alike-k	k	ours 9e86ba3a2 with the command sentence back (f427b1a15 undone)	alike	True	5	12	2881	0	50025	886	30	0.042178	29.8	39
+w1-alike-m	m	ours 9e86ba3a2 (main 20:40: command sentence reverted, R4's three Grep commits)	alike	True	4	10	2219	0	38252	759	21	0.033965	18.2	35
+w1-cachetools-A	A	omp 19.8.6	cachetools	True	5	12	20523	0	69383	1307	312	0.14268	34.0	372
+w1-cachetools-k	k	ours 9e86ba3a2 with the command sentence back (f427b1a15 undone)	cachetools	True	5	12	11318	0	66325	1750	316	0.104903	37.3	38
+w1-cachetools-m	m	ours 9e86ba3a2 (main 20:40: command sentence reverted, R4's three Grep commits)	cachetools	True	4	10	10370	0	46120	1679	431	0.094694	35.6	38
+w1-far-A	A	omp 19.8.6	far	True	5	12	5018	0	76796	966	57	0.059817	24.7	366
+w1-far-k	k	ours 9e86ba3a2 with the command sentence back (f427b1a15 undone)	far	True	5	12	6511	0	54044	1201	139	0.067432	27.1	39
+w1-far-m	m	ours 9e86ba3a2 (main 20:40: command sentence reverted, R4's three Grep commits)	far	True	5	12	9072	0	57962	1184	52	0.08068	36.0	39
+w1-idna-A	A	omp 19.8.6	idna	True	4	10	1998	0	57148	688	0	0.03522	20.2	350
+w1-idna-k	k	ours 9e86ba3a2 with the command sentence back (f427b1a15 undone)	idna	True	3	8	3658	0	29669	706	0	0.038376	16.9	39
+w1-idna-m	m	ours 9e86ba3a2 (main 20:40: command sentence reverted, R4's three Grep commits)	idna	True	3	8	2774	0	28462	836	34	0.036314	18.3	38
+w1-parse-A	A	omp 19.8.6	parse	True	3	8	1999	0	42855	692	53	0.032438	17.3	358
+w1-parse-k	k	ours 9e86ba3a2 with the command sentence back (f427b1a15 undone)	parse	True	3	8	2583	0	28555	757	88	0.033798	16.6	38
+w1-parse-m	m	ours 9e86ba3a2 (main 20:40: command sentence reverted, R4's three Grep commits)	parse	True	4	10	2863	0	38770	1001	146	0.042129	18.6	37
+w1-rename-A	A	omp 19.8.6	rename	True	6	14	3970	0	91993	1690	275	0.072105	150.7	334
+w1-rename-k	k	ours 9e86ba3a2 with the command sentence back (f427b1a15 undone)	rename	True	10	22	11665	0	144062	4488	651	0.176985	116.8	38
+w1-rename-m	m	ours 9e86ba3a2 (main 20:40: command sentence reverted, R4's three Grep commits)	rename	True	10	20	9293	0	114673	3490	374	0.13928	121.5	38
+w1-schema-A	A	omp 19.8.6	schema	True	6	14	3716	0	92806	995	96	0.057097	142.7	322
+w1-schema-k	k	ours 9e86ba3a2 with the command sentence back (f427b1a15 undone)	schema	True	5	12	5425	0	53003	1154	108	0.060854	29.0	39
+w1-schema-m	m	ours 9e86ba3a2 (main 20:40: command sentence reverted, R4's three Grep commits)	schema	True	4	10	3959	0	40135	1036	86	0.048582	29.2	38
+w1-sorteddict-A	A	omp 19.8.6	sorteddict	True	4	10	2528	0	57916	806	0	0.040383	109.3	352
+w1-sorteddict-k	k	ours 9e86ba3a2 with the command sentence back (f427b1a15 undone)	sorteddict	True	4	10	3512	0	40219	934	56	0.044324	21.1	38
+w1-sorteddict-m	m	ours 9e86ba3a2 (main 20:40: command sentence reverted, R4's three Grep commits)	sorteddict	True	4	10	3464	0	39798	916	63	0.04364	20.5	38
+w1-three-A	A	omp 19.8.6	three	True	7	16	6128	0	119269	1702	94	0.088598	126.6	358
+w1-three-k	k	ours 9e86ba3a2 with the command sentence back (f427b1a15 undone)	three	True	5	12	6909	0	56447	1744	259	0.080762	50.3	39
+w1-three-m	m	ours 9e86ba3a2 (main 20:40: command sentence reverted, R4's three Grep commits)	three	True	7	16	6727	0	86103	1992	276	0.09076	45.4	36
+w1-tomli-A	A	omp 19.8.6	tomli	True	5	12	3354	0	76293	882	0	0.049717	115.5	352
+w1-tomli-k	k	ours 9e86ba3a2 with the command sentence back (f427b1a15 undone)	tomli	True	5	12	3910	0	51697	1087	42	0.051677	33.9	38
+w1-tomli-m	m	ours 9e86ba3a2 (main 20:40: command sentence reverted, R4's three Grep commits)	tomli	True	5	12	4240	0	51723	1099	33	0.053573	33.3	38
+w1-toolz-A	A	omp 19.8.6	toolz	True	4	10	5024	0	61780	1181	137	0.061136	49.6	370
+w1-toolz-k	k	ours 9e86ba3a2 with the command sentence back (f427b1a15 undone)	toolz	True	4	10	7496	0	44049	1291	233	0.07215	116.2	36
+w1-toolz-m	m	ours 9e86ba3a2 (main 20:40: command sentence reverted, R4's three Grep commits)	toolz	True	4	10	4164	0	40447	1330	170	0.055549	96.7	34
+w1-xmltodict-A	A	omp 19.8.6	xmltodict	True	5	12	2731	0	74364	767	5	0.043916	43.8	382
+w1-xmltodict-k	k	ours 9e86ba3a2 with the command sentence back (f427b1a15 undone)	xmltodict	True	4	10	2966	0	39556	784	0	0.038461	115.0	35
+w1-xmltodict-m	m	ours 9e86ba3a2 (main 20:40: command sentence reverted, R4's three Grep commits)	xmltodict	True	4	10	3225	0	39765	792	9	0.039958	92.9	37
+bis-far-4	4	ours a0a8d745d (a0a8d745d)	far	True	5	12	4260	0	45913	1393	74	0.058391	37.2	34
+bis-far-5	5	ours 4c0003fc5 (51bef73f2^1)	far	True	5	12	5708	0	55204	1400	86	0.067629	43.2	37
+bis-far-6	6	ours 51bef73f2 (51bef73f2)	far	True	6	14	6422	0	63966	1187	44	0.068699	26.7	37
+bis-far-7	7	ours baa458463 (baa458463)	far	True	6	14	7897	0	72379	1443	60	0.082877	33.7	38
+bis-far-8	8	ours f57b9c243 (f57b9c243)	far	True	5	12	7101	0	53721	1272	204	0.071737	35.1	37
+bis-far-9	9	ours a3dece745 (a3dece745)	far	True	6	14	5654	0	63742	1267	86	0.066414	34.5	38
+bis-schema-4	4	ours a0a8d745d (a0a8d745d)	schema	True	4	10	4276	7260	28022	1170	230	0.108504	27.8	35
+bis-schema-5	5	ours 4c0003fc5 (51bef73f2^1)	schema	True	4	10	3943	8494	31742	890	121	0.111855	20.1	33
+bis-schema-6	6	ours 51bef73f2 (51bef73f2)	schema	True	4	10	4307	8494	31763	940	64	0.11468	27.2	35
+bis-schema-7	7	ours baa458463 (baa458463)	schema	True	4	10	4235	8494	31791	1021	109	0.115945	26.9	34
+bis-schema-8	8	ours f57b9c243 (f57b9c243)	schema	True	5	12	5530	8494	44088	1197	133	0.128408	24.1	36
+bis-schema-9	9	ours a3dece745 (a3dece745)	schema	True	4	10	4170	8494	31791	955	69	0.1143	26.8	35
+bis-three-4	4	ours a0a8d745d (a0a8d745d)	three	True	14	18	8724	7260	88125	3138	598	0.182157	67.4	35
+bis-three-5	5	ours 4c0003fc5 (51bef73f2^1)	three	True	8	18	8983	8494	95912	2888	377	0.189881	53.0	34
+bis-three-6	6	ours 51bef73f2 (51bef73f2)	three	True	7	16	7132	8494	78209	2168	315	0.162678	43.3	32
+bis-three-7	7	ours baa458463 (baa458463)	three	True	7	16	8027	8494	81277	2187	271	0.168146	43.7	31
+bis-three-8	8	ours f57b9c243 (f57b9c243)	three	True	5	12	6573	8494	48207	2049	347	0.151486	37.1	34
+bis-three-9	9	ours a3dece745 (a3dece745)	three	True	8	14	6741	8494	61259	2306	356	0.160085	45.6	34
+bis-tomli-4	4	ours a0a8d745d (a0a8d745d)	tomli	True	6	14	4249	0	56556	1123	22	0.055072	21.2	32
+bis-tomli-5	5	ours 4c0003fc5 (51bef73f2^1)	tomli	True	5	12	3804	0	50686	1080	9	0.050805	28.0	34
+bis-tomli-6	6	ours 51bef73f2 (51bef73f2)	tomli	True	5	12	4385	0	52144	1163	56	0.055662	23.0	34
+bis-tomli-7	7	ours baa458463 (baa458463)	tomli	True	6	14	4460	0	63825	1198	55	0.059081	21.7	32
+bis-tomli-8	8	ours f57b9c243 (f57b9c243)	tomli	True	5	12	4177	0	51681	1003	32	0.051329	26.1	33
+bis-tomli-9	9	ours a3dece745 (a3dece745)	tomli	True	4	10	4015	0	39787	857	75	0.045212	17.7	32
+pe1-far-e	e	ours 8a3adcc44 (R4's shorter Edit receipt on its Grep commits)	far	True	5	12	5062	0	53280	1072	43	0.057454	69.6	39
+pe1-schema-e	e	ours 8a3adcc44 (R4's shorter Edit receipt on its Grep commits)	schema	True	4	10	3737	0	39987	915	108	0.045022	49.0	38
+pe1-three-e	e	ours 8a3adcc44 (R4's shorter Edit receipt on its Grep commits)	three	True	6	14	5692	0	69535	1873	323	0.079883	44.4	35
+pe1-tomli-e	e	ours 8a3adcc44 (R4's shorter Edit receipt on its Grep commits)	tomli	True	5	12	3795	0	51522	1012	11	0.049567	59.2	38
+pc1-cachetools-y	y	ours quicksilver-c1p	cachetools	True	5	12	11038	0	59645	1621	374	0.099587	18.2	37
+pc1-cachetools-z	z	ours 3c724df0f (main at 21:03, the last comparison)	cachetools	True	4	10	10735	0	46147	1664	520	0.096224	17.4	37
+pc1-rename-y	y	ours quicksilver-c1p	rename	True	9	20	8162	0	105347	2487	442	0.111699	27.3	38
+pc1-rename-z	z	ours 3c724df0f (main at 21:03, the last comparison)	rename	True	9	20	9094	0	113903	2668	548	0.121691	28.1	37
+pc1-three-y	y	ours quicksilver-c1p	three	True	7	16	7529	0	78901	2431	307	0.102109	28.1	34
+pc1-three-z	z	ours 3c724df0f (main at 21:03, the last comparison)	three	True	6	14	7367	0	73327	2543	429	0.102416	28.3	38
+pc1-toolz-y	y	ours quicksilver-c1p	toolz	True	5	12	10904	0	58941	2047	258	0.107296	21.8	38
+pc1-toolz-z	z	ours 3c724df0f (main at 21:03, the last comparison)	toolz	True	4	10	7040	0	47827	1246	159	0.069725	13.8	34
+warm-A-fin	A	omp 19.8.6	none	None	1	4	401	0	13598	6	0	0.004861	1.1	330
+warm-e	e	ours 8a3adcc44 (R4's shorter Edit receipt on its Grep commits)	none	None	1	4	564	0	8524	6	0	0.004661	6.7	30
+warm-k	k	ours 9e86ba3a2 with the command sentence back (f427b1a15 undone)	none	None	1	4	557	8610	0	6	0	0.071801	12.9	30
+warm-m	m	ours 9e86ba3a2 (main 20:40: command sentence reverted, R4's three Grep commits)	none	None	1	4	558	8524	0	6	0	0.071118	6.3	30
+warm-y	y	ours quicksilver-c1p	none	None	1	4	564	0	7356	6	0	0.004427	1.1	28
+warm-z	z	ours 3c724df0f (main at 21:03, the last comparison)	none	None	1	4	558	0	8524	6	0	0.004631	1.3	27

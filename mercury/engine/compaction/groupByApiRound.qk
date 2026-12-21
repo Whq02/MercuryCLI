@@ -1,0 +1,9 @@
+function groupMessagesByApiRound(history: dialog.Turn[]): int[] {
+  let starts: int[] = []
+  for (let i = 0; i < history.length; i += 1) {
+    if (i == 0 || history[i].role == "assistant") {
+      starts.push(i)
+    }
+  }
+  return starts
+}

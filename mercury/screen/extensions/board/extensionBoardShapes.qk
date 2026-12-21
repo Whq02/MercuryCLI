@@ -1,0 +1,15 @@
+type BoardRow = { kind: "ext", entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null } | { kind: "src", row: extensionSources.SourceRow }
+
+type BoardSeed = { section: "installed" | "sources" | null, row: string | null }
+
+type CardPrevious = { root: string, version: string }
+
+type CardSpec = { id: string, cardKind: string, root: string, label: string, where: string | null, commit: string | null, previous: CardPrevious | null, back: BoardSeed }
+
+type View = { kind: "board", seed: BoardSeed } | { kind: "source", label: string } | { kind: "ext", id: string } | { kind: "card", card: CardSpec }
+
+type Slot = { kind: "add", text: string, busy: string | null, error: string | null } | { kind: "filter", text: string } | { kind: "uninstall", id: string, name: string, version: string, label: string, dataBytes: int, inPlace: bool } | { kind: "remove-source", label: string, installedIds: string[] } | { kind: "fetch", id: string, name: string, url: string, ref: string | null } | { kind: "option", id: string, schema: Map<string, json.Value>, keys: string[], index: int, text: string }
+
+function rowKeyOf(row: BoardRow): string {
+  return row.kind == "ext" ? `ext:${row.entry.id}` : `src:${row.row.label}`
+}

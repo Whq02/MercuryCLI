@@ -1,0 +1,60 @@
+type CompletionReply = { model: string, costUsd: float | null, inputTokens: int, outputTokens: int, ok: bool, text: string, error: string }
+
+function replyJson(reply: CompletionReply): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("model", reply.model)
+  const cost = reply.costUsd
+  out.set("costUsd", cost == null ? null : { kind: "decimal", literal: String(cost) })
+  out.set("inputTokens", reply.inputTokens)
+  out.set("outputTokens", reply.outputTokens)
+  out.set("ok", reply.ok)
+  if (reply.ok) {
+    out.set("text", reply.text)
+  } else {
+    out.set("error", reply.error)
+  }
+  return { kind: "map", map: out }
+}
+
+function completeExternal(model: string, system: string, prompt: string): CompletionReply uses files, shell, screen, network, clock, random, secrets {
+  const workload = `external_${uuid.randomUUID().replaceAll("-", "").slice(0, 27)}`
+  let error = ""
+  let text = ""
+  let answered = model
+  const opened = callModelRouter.open(model, "") catch (e: callModelRouter.Refused) {
+    return { model, costUsd: null, inputTokens: 0, outputTokens: 0, ok: false, text: "", error: callModelRouter.words(e) }
+  }
+  const request: dialog.Request = { model: opened.selector, systemPrompt: [system], history: [{ role: "user", parts: [dialog.text(prompt)] }], tools: [], maxOutput: 0, effort: opened.effort, querySource: "sdk", thinking: "session", workload }
+  const reply = withRetry.receive(opened.target, request, false)
+  const fault = reply.fault
+  for (const part of reply.parts) {
+    if (part.kind == "text") {
+      text += part.text
+    }
+  }
+  if (fault != null) {
+    error = text != "" ? text : fault.message != "" ? fault.message : "The model refused the request."
+  }
+  const served = reply.served
+  if (served != null && served != "") {
+    answered = served
+  }
+  if (error == "" && reply.stop != "end_turn" && reply.stop != "stop_sequence") {
+    error = "The model did not finish the response."
+  }
+  if (error == "" && text.trim() == "") {
+    error = "The model returned no response."
+  }
+  const metered = processState.getWorkloadUsage().get(workload) ?? new Map()
+  const unpriced = (processState.getWorkloadUnpricedTurns().get(workload) ?? new Map()).values().some(count => count > 0)
+  let cost = 0.0
+  let inputTokens = 0
+  let outputTokens = 0
+  for (const row of metered.values()) {
+    cost += row.costUSD
+    inputTokens += row.inputTokens + row.cacheReadInputTokens + row.cacheCreationInputTokens
+    outputTokens += row.outputTokens
+  }
+  const costUsd: float | null = metered.size == 0 || unpriced ? null : cost
+  return { model: answered, costUsd, inputTokens, outputTokens, ok: error == "", text: error == "" ? text : "", error }
+}

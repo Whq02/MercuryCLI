@@ -1,0 +1,88 @@
+function program(sources: string[], given: Map<string, string>, target: schema.Target, runtime: string, reach: bool, carrying: bool, check: bool, counting: bool, meter: times.Meter): front.Front uses files, clock fails NotFound | Denied {
+  if (check && sources.length == 1 && given.size == 0 && !carrying) {
+    const component = inputs.component(sources[0])
+    if (component != "") {
+      return read([], given, target, runtime, component, false, true, false, meter)
+    }
+  }
+  let built = read(sources, given, target, runtime, "", carrying, check, counting, meter)
+  let door = ""
+  while (built.lacks != "" && (reach || !fromTree(built.lacks)) && (" " + door).indexOf(" " + built.lacks + ".") < 0) {
+    door = door + built.lacks + ". "
+    built = read(sources, given, target, runtime, door, carrying, check, counting, built.meter)
+  }
+  return built
+}
+
+function fromTree(name: string): bool {
+  return name == "models" || inputs.listed(name)
+}
+
+function read(sources: string[], given: Map<string, string>, target: schema.Target, runtime: string, door: string, carrying: bool, check: bool, counting: bool, meter: times.Meter): front.Front uses files, clock fails NotFound | Denied {
+  let t = schema.empty([], target)
+  let timing = meter
+  shelf.open(t, sources, given, runtime, door)
+  times.mark(timing, "open")
+  if (t.error != "") {
+    const nothing: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
+    return { program: nothing, error: t.error, lacks: "", claims: false, meter: timing, doors: [] }
+  }
+  dwarf.index(t)
+  const pack = t.catalog.length
+  if (carrying) {
+    t.catalog = t.catalog + inputs.packed(false)
+  }
+  return settled(t, runtime, pack, front.compile(t, check, counting, timing))
+}
+
+function links(sources: string[], target: schema.Target, runtime: string, doors: string): front.Front uses files, clock fails NotFound | Denied {
+  return query(sources, target, runtime, doors, { path: "", at: 0, links: true })
+}
+
+function query(sources: string[], target: schema.Target, runtime: string, doors: string, ask: probe.Ask): front.Front uses files, clock fails NotFound | Denied {
+  let built = linked(sources, target, runtime, doors, ask)
+  let door = doors
+  while (built.lacks != "" && (" " + door).indexOf(" " + built.lacks + ".") < 0) {
+    door = door + built.lacks + ". "
+    built = linked(sources, target, runtime, door, ask)
+  }
+  return built
+}
+
+function linked(sources: string[], target: schema.Target, runtime: string, door: string, ask: probe.Ask): front.Front uses files, clock fails NotFound | Denied {
+  let t = schema.empty([], target)
+  shelf.open(t, sources, new Map(), runtime, door)
+  if (t.error != "") {
+    const nothing: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
+    return { program: nothing, error: t.error, lacks: "", claims: false, meter: times.start(false), doors: [] }
+  }
+  t.whole = true
+  return front.examine(t, true, false, times.start(false), ask)
+}
+
+function settled(mut t: schema.Tree, runtime: string, pack: int, built: front.Front): front.Front uses files fails NotFound | Denied {
+  if (built.error != "" || !built.claims) {
+    return built
+  }
+  let named: string[] = []
+  inputs.settle(t, named, runtime, pack, false)
+  return { program: built.program, error: t.error, lacks: "", claims: true, meter: built.meter, doors: built.doors, origin: built.origin, copyNotes: built.copyNotes }
+}
+
+function verdict(sources: string[], given: Map<string, string>, target: schema.Target, runtime: string, prior: freshcheck.Receipt | null): front.Front uses files, clock fails NotFound | Denied {
+  let t = schema.empty([], target)
+  const timing = times.start(false)
+  shelf.open(t, sources, given, runtime, "")
+  if (t.error != "") {
+    const nothing: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
+    return { program: nothing, error: t.error, lacks: "", claims: false, meter: timing, doors: [] }
+  }
+  t.whole = true
+  t.reviewing = true
+  const answer = arena freshcheck.review(t, prior, timing)
+  if (answer.lacks != "") {
+    return program(sources, given, target, runtime, true, false, false, false, timing)
+  }
+  const checked = settled(t, runtime, t.catalog.length, answer)
+  return { program: checked.program, error: checked.error, lacks: checked.lacks, claims: checked.claims, meter: checked.meter, doors: checked.doors, receipt: answer.receipt }
+}

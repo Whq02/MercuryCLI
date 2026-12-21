@@ -1,0 +1,150 @@
+const SNAPSHOT_SCHEMA = 12
+const DIGEST_TAIL_BYTES = 4096
+const SNAPSHOT_MIN_BYTES = 256 * 1024
+const RECORD_ID_SCAN_CHUNK = 1024 * 1024
+const FOLD_SLICE = 64 * 1024
+
+type Snapshot = { schemaVersion: int, historyPart: string | null, byteCursor: int, prefixDigest: string, fold: transcriptsFold.FoldState }
+type View = { identity: string, modified: int, changed: int, snap: Snapshot, result: transcriptReader.Past, cursor: liveHistory.Cursor | null, rows: daemonTranscript.FactsState | null }
+
+function current(view: View, stat: files.Stat): bool {
+  return view.identity == `${stat.device}:${stat.inode}` && view.modified == stat.modified && view.changed == stat.changed && view.snap.byteCursor == stat.size
+}
+
+cache(2) let views: Map<string, View> = new Map()
+
+door function cached(path: string): View | null {
+  const hit = views.get(path)
+  if (hit != null) {
+    views.delete(path)
+    views.set(path, hit)
+  }
+  return hit
+}
+
+door function keep(path: string, view: View) {
+  views.delete(path)
+  views.set(path, view)
+}
+
+door function released(path: string) {
+  views.delete(path)
+}
+
+function snapshotPathFor(path: string): string {
+  return `${path}.resume-snapshot.json`
+}
+
+function prefixDigest(path: string, cursor: int): string uses files {
+  const size = min(cursor, DIGEST_TAIL_BYTES)
+  const bytes = files.part(path, cursor - size, size) catch {
+    return ""
+  }
+  return bytes.length == size ? hash.sha256Hex(bytes) : ""
+}
+
+function covers(path: string, snap: Snapshot, head: historyParts.HistoryExtent): bool uses files {
+  return snap.schemaVersion == SNAPSHOT_SCHEMA && snap.byteCursor > 0 && snap.byteCursor <= head.end && snap.historyPart == head.boundary && snap.prefixDigest != "" && snap.prefixDigest == prefixDigest(path, snap.byteCursor)
+}
+
+function readSaved(path: string): Snapshot | null uses files {
+  const text = files.read(snapshotPathFor(path)) catch { return null }
+  return json.parse<Snapshot>(text) catch {
+    const raw = json.parse(text) catch { return null }
+    if (raw == null || raw.kind != "map") return null
+    const fold = entryCodec.object(raw.map.get("fold"))
+    if (fold == null) return null
+    const past = entryCodec.object(fold.get("past"))
+    if (past == null) return null
+    const history = past.get("history")
+    if (history == null || history.kind != "list") return null
+    let restored = past
+    restored.set("history", entryCodec.list(history.list.map(transcriptUsage.turnValue)))
+    let state = fold
+    state.set("past", entryCodec.value(restored))
+    let updated = raw.map
+    updated.set("fold", entryCodec.value(state))
+    const converted = entryCodec.value(updated)
+    return converted is Snapshot ? converted : null
+  }
+}
+
+function extend(path: string, start: int, end: int, mut fold: transcriptsFold.FoldState, mut rows: daemonTranscript.FactsState | null): int uses files, clock fails json.BadJson | json.Mismatch {
+  let at = start
+  let rest = ""
+  while (at < end) {
+    if (at > start) clock.sleep(0)
+    const bytes = files.part(path, at, min(FOLD_SLICE, end - at))
+    if (bytes.length == 0) return -1
+    at += bytes.length
+    rest += bytes
+    const next = rest.lastIndexOf("\n") + 1
+    if (next == 0) continue
+    const chunk = transcriptDecode.decodeTranscriptBuffer(rest.slice(0, next))
+    if (chunk.refusal != "" || chunk.invalid.length > 0 || chunk.malformed.length > 0) rows = null
+    for (const entry of chunk.entries) {
+      transcriptsFold.step(fold, entry)
+      if (rows != null) daemonTranscript.factsStep(rows, entry)
+    }
+    rest = rest.slice(next)
+  }
+  return at - rest.length
+}
+
+function read(path: string, restore: bool): View | null uses files, clock {
+  const stat = files.stat(path) catch { return null }
+  if (stat.size == 0) return null
+  const identity = `${stat.device}:${stat.inode}`
+  const hit = cached(path)
+  if (hit != null && current(hit, stat)) return hit
+  const head = historyParts.historyHead(path)
+  if (head.end != stat.size) return null
+  let prior: Snapshot | null = null
+  if (hit != null && hit.identity == identity && hit.snap.byteCursor < head.end) {
+    prior = hit.snap
+  } else if (restore && stat.size >= SNAPSHOT_MIN_BYTES) {
+    prior = readSaved(path)
+  }
+  let fold = transcriptsFold.freshFold()
+  let rows: daemonTranscript.FactsState | null = restore || runtimePosture.marked().kind == "host" || runtimePosture.isUnattendedRun() ? null : daemonTranscript.freshFacts()
+  let cursor = 0
+  if (prior != null && covers(path, prior, head)) {
+    cursor = prior.byteCursor
+    fold = prior.fold
+    rows = hit != null && hit.identity == identity && hit.snap.byteCursor == cursor ? hit.rows : null
+  }
+  const next = extend(path, cursor, head.end, fold, rows) catch { return null }
+  if (next <= 0) return null
+  const seen = transcriptsFold.finished(fold) catch { return null }
+  const ready = liveHistory.projected(path, identity, fold, seen)
+  const digest = prefixDigest(path, next)
+  const after = files.stat(path) catch { return null }
+  if (digest == "" || after.size != stat.size || after.modified != stat.modified || after.changed != stat.changed || after.inode != stat.inode || after.device != stat.device) return null
+  const view: View = { identity, modified: after.modified, changed: after.changed, snap: { schemaVersion: SNAPSHOT_SCHEMA, historyPart: head.boundary, byteCursor: next, prefixDigest: digest, fold }, result: ready.past, cursor: ready.cursor, rows }
+  keep(path, view)
+  return view
+}
+
+function prime(path: string) uses files, shell, clock, random {
+  const size = files.stat(path).size catch { return }
+  if (size < SNAPSHOT_MIN_BYTES) return
+  const view = read(path, true)
+  if (view == null) return
+  const stored = readSaved(path)
+  if (stored != null && stored.byteCursor == view.snap.byteCursor && stored.historyPart == view.snap.historyPart && stored.prefixDigest == view.snap.prefixDigest) return
+  durablePublish.durableAtomicPublishSync(snapshotPathFor(path), json.stringify(view.snap), { mode: 0o600, parent: "must-stand" }) catch { return }
+}
+
+function beforeTurn(path: string, before: string): transcriptReader.Past uses clock fails json.BadJson | json.Mismatch {
+  const hit = cached(path)
+  if (hit != null && hit.snap.byteCursor <= before.length) {
+    const cut = hit.snap.byteCursor
+    if (hit.snap.prefixDigest == hash.sha256Hex(before.slice(max(0, cut - DIGEST_TAIL_BYTES), cut))) {
+      if (cut == before.length) return hit.result
+      let fold = hit.snap.fold
+      transcriptsFold.stepAll(fold, before.slice(cut))
+      return transcriptsFold.finished(fold).past
+    }
+  }
+  return transcriptsFold.recall(before)
+}

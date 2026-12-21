@@ -1,0 +1,369 @@
+const ROW_SECOND_CLOCK_GAP_MS = 60000
+
+type TaskNotice = { plate: string, outcome: string, status: string, lines: string[], count: int, last: string, detail: string, fold: string[], folded: bool }
+
+function noticeLines(text: string): string[] {
+  let lines: string[] = []
+  for (const line of wrap.plain(text).split("\n")) {
+    const kept = line.trimEnd()
+    if (kept.trim() != "") {
+      lines.push(kept)
+    }
+  }
+  return lines
+}
+
+function taskStatusOf(kind: string): string {
+  switch (kind) {
+    case "result":
+      return "completed"
+    case "blocker":
+      return "failed"
+    case "stopped":
+      return "killed"
+  }
+  return kind
+}
+
+function crewmateSummary(description: string, status: string, said: string): string {
+  switch (status) {
+    case "completed":
+      return `Crewmate "${description}" completed`
+    case "failed":
+      return `Crewmate "${description}" failed: ${noticeLines(said).join(" ")}`
+    case "killed":
+      return `Crewmate "${description}" was stopped`
+  }
+  return `Crewmate "${description}" was ${crewFacts.CREW_INTERRUPTED_BY_OPERATOR_WORDS}`
+}
+
+function summaryNoticeBlock(status: string, summary: string): TaskNotice {
+  const lines = noticeLines(summary)
+  return { plate: summary.split("\n")[0], outcome: "", status, lines, count: lines.length, last: "", detail: "", fold: [], folded: false }
+}
+
+function partialKept(status: string, result: string): string[] {
+  return (status == "failed" || status == "killed") && result != "" ? [`partial result kept (${utf8.count(result)} chars) \u{2014} send it a message to resume`] : []
+}
+
+function taskNoticeBlock(description: string, status: string, result: string, details: string = ""): TaskNotice {
+  const lines = noticeLines(result != "" ? result : details)
+  const kept = partialKept(status, result)
+  return { plate: `[Crewmate] ${description}`, outcome: status == "killed" ? "stopped" : status, status, lines: kept.concat(lines), count: kept.length + lines.length, last: "", detail: "", fold: [], folded: false }
+}
+
+function tagged(text: string, name: string): string {
+  const open = `<${name}>`
+  const from = text.indexOf(open)
+  const to = from < 0 ? -1 : text.indexOf(`</${name}>`, from + open.length)
+  return to < 0 ? "" : text.slice(from + open.length, to).trim()
+}
+
+function taskNoticeBlocks(text: string): TaskNotice[] {
+  let found: TaskNotice[] = []
+  for (const piece of text.split("<task-notification>").slice(1)) {
+    const summary = tagged(piece, "summary")
+    if (summary == "") {
+      continue
+    }
+    const status = tagged(piece, "status")
+    const head = summary.startsWith("Crewmate \"") ? "Crewmate \"" : summary.startsWith("Agent \"") ? "Agent \"" : "Background command \""
+    let named = -1
+    for (let at = head.length; summary.startsWith(head) && named < 0 && at < summary.length; at += 1) {
+      const rest = summary.slice(at + 1)
+      if (summary[at] == "\"" && !rest.includes("\n") && (rest == "" || rest.startsWith(" "))) {
+        named = at
+      }
+    }
+    let details: string[] = [summary]
+    for (const name of ["command", "output-file"]) {
+      const value = tagged(piece, name)
+      if (value != "") {
+        details.push(value)
+      }
+    }
+    const said = named < 0 ? "" : summary.slice(named + 1).trim()
+    const result = tagged(piece, "result") != "" ? tagged(piece, "result") : tagged(piece, "message")
+    if (named >= 0 && head != "Background command \"") {
+      found.push(taskNoticeBlock(summary.slice(head.length, named), status, result, details.join("\n")))
+      continue
+    }
+    const lines = partialKept(status, result).concat(noticeLines(result != "" ? result : details.join("\n")))
+    const shell = summary.startsWith("Background command ")
+    found.push({
+      plate: named < 0 ? summary.split("\n")[0] : `[Background] ${summary.slice(head.length, named)}`,
+      outcome: named < 0 ? "" : status == "completed" ? "done" : status == "killed" ? "stopped" : status != "" ? status : said,
+      status, lines, count: named >= 0 && result == "" ? -1 : lines.length, last: "", detail: shell ? summary.slice("Background command ".length).trim() : "", fold: shell ? noticeLines(result != "" ? result : summary) : [], folded: false
+    })
+  }
+  return found
+}
+
+type AdvisorOrigin = { kind: "advisor", model: string, minutes: int, at: string }
+
+const ADVISOR_QUIET_ATTACHMENT = "advisor_quiet"
+
+function advisorMinutesWords(minutes: int): string {
+  return `every ${minutes} minute${minutes == 1 ? "" : "s"}`
+}
+
+function advisorFirstLine(origin: AdvisorOrigin): string {
+  return `${origin.model}${itemGap.GAP}${advisorMinutesWords(origin.minutes)}`
+}
+
+function advisorPlate(origin: AdvisorOrigin): string {
+  return `[advisor]${itemGap.GAP}${advisorFirstLine(origin)}`
+}
+
+function advisorOriginValue(origin: AdvisorOrigin): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("kind", "advisor")
+  fields.set("model", origin.model)
+  fields.set("minutes", origin.minutes)
+  fields.set("at", origin.at)
+  return entryCodec.value(fields)
+}
+
+function advisorOriginOf(origin: json.Value): AdvisorOrigin | null {
+  const minutes = wirecore.at(origin, "minutes")
+  const model = wirecore.at(origin, "model")
+  const at = wirecore.at(origin, "at")
+  if (wirecore.text(origin, "kind") != "advisor" || model == null || model.kind != "string" || minutes == null || minutes.kind != "int" || at == null || at.kind != "string") {
+    return null
+  }
+  return { kind: "advisor", model: model.string, minutes: minutes.int, at: at.string }
+}
+
+function advisorPromptLines(text: string): string[] {
+  let body = text
+  if (body.startsWith(prompts.ADVISOR_NOTE_HEAD)) {
+    body = body.slice(prompts.ADVISOR_NOTE_HEAD.length)
+  }
+  const tailAt = body.lastIndexOf(prompts.ADVISOR_NOTE_TAIL)
+  if (tailAt >= 0 && body.slice(tailAt + prompts.ADVISOR_NOTE_TAIL.length).trim() == "") {
+    body = body.slice(0, tailAt)
+  }
+  return noticeLines(body)
+}
+
+type SaturnOrigin = { kind: "saturn", fire: "wake" | "cron", firedAt: string, scheduleId?: string, title?: string, spelling?: string, reason?: string, heldSince?: string, heldWhy?: "window" | "parked" }
+
+const WAKE_SPELLING = regex.compile("^in ~(\\d+)s$", "")
+
+function wakeDelaySpelling(delaySeconds: int): string {
+  return `in ~${delaySeconds}s`
+}
+
+function wakeDelayOfSpelling(spelling: string | null): int | null {
+  if (spelling == null) {
+    return null
+  }
+  const match = regex.find(WAKE_SPELLING, spelling, 0)
+  if (match == null) {
+    return null
+  }
+  return int(regex.group(match, spelling, 1) ?? "")
+}
+
+const WAKE_REASON = regex.compile("^\\[self-paced wake — why you woke: [^\\n]*\\]\\n*", "")
+const MINUTE_WORDS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"]
+
+function saturnOriginOf(origin: json.Value): SaturnOrigin | null {
+  if (wirecore.text(origin, "kind") != "saturn") return null
+  return json.parse<SaturnOrigin>(json.stringify(origin)) catch { return null }
+}
+
+function cadenceWords(seconds: int): string {
+  if (seconds <= 0) return ""
+  if (seconds % 60 != 0) return `${seconds}-second cadence`
+  const minutes = seconds / 60
+  const word = minutes <= 20 ? MINUTE_WORDS[minutes] : minutes == 30 ? "thirty" : minutes == 40 ? "forty" : minutes == 50 ? "fifty" : minutes == 60 ? "sixty" : `${minutes}`
+  return `${word}-minute cadence`
+}
+
+function saturnPlate(origin: SaturnOrigin): string {
+  const wake = origin.fire == "wake"
+  const name = (origin.title ?? "").trim()
+  const id = origin.scheduleId ?? ""
+  const title = name != "" ? name : id == "" ? "schedule" : `schedule ${id}`
+  let plate = wake ? `[Saturn]${itemGap.GAP}self-paced wake` : `[Saturn]${itemGap.GAP}${title}`
+  const spelling = origin.spelling ?? ""
+  if (spelling != "") {
+    const cadence = wake ? cadenceWords(wakeDelayOfSpelling(spelling) ?? 0) : ""
+    const lower = spelling.length > 1 && spelling[1] == spelling[1].toLowerCase()
+    const words = lower ? spelling.slice(0, 1).toLowerCase() + spelling.slice(1) : spelling
+    plate += `${itemGap.GAP}${cadence != "" ? cadence : words}`
+  }
+  const reason = regex.replace(sessionScheduleBridge.NEWLINES, origin.reason ?? "", " ").trim()
+  if (wake && reason != "") plate += `${itemGap.GAP}reason: ${reason}`
+  return plate
+}
+
+function saturnBlock(origin: SaturnOrigin, prompt: string): TaskNotice {
+  const lines = noticeLines(regex.replace(WAKE_REASON, prompt, ""))
+  return { ...plainNotice(lines), plate: saturnPlate(origin) }
+}
+
+const MONITOR_OPEN = regex.compile("^<monitor task=(\"(?:[^\"\\\\]|\\\\.)*\") name=(\"(?:[^\"\\\\]|\\\\.)*\")(?: lines=(\\d+) last=(\"(?:[^\"\\\\]|\\\\.)*\"))?>", "")
+
+const MONITOR_CLOSE = "</monitor>"
+const MONITOR_PLATE_NAME = "Monitor"
+const PLAIN_NOTICE_WORD = "notice"
+const REMINDER_OPEN = "<system-reminder>"
+const REMINDER_CLOSE = "</system-reminder>"
+
+function unquote(text: string): string {
+  const value = wirecore.parse(text)
+  return value != null && value.kind == "string" ? value.string : text
+}
+
+function isMonitorText(text: string): bool {
+  return regex.test(MONITOR_OPEN, text.trimStart())
+}
+
+type MonitorHead = { block: TaskNotice, end: int }
+
+function monitorHead(rest: string): MonitorHead | null {
+  const open = regex.find(MONITOR_OPEN, rest, 0)
+  const close = open == null ? -1 : rest.indexOf(MONITOR_CLOSE, open.end)
+  if (open == null || close < 0) {
+    return null
+  }
+  const name = unquote(regex.group(open, rest, 2) ?? "")
+  const lines = noticeLines(rest.slice(open.end, close))
+  const given = regex.group(open, rest, 3) ?? ""
+    const block: TaskNotice = { plate: name == "" ? `[${MONITOR_PLATE_NAME}]` : `[${MONITOR_PLATE_NAME}] ${name}`, outcome: "", status: "", lines, count: given == "" ? lines.length : int(given), last: given == "" ? "" : unquote(regex.group(open, rest, 4) ?? "").split("\r").join(" ").split("\n").join(" "), detail: "", fold: [], folded: false }
+  return { block, end: close + MONITOR_CLOSE.length }
+}
+
+function foldSameWatch(mut found: TaskNotice[], block: TaskNotice) {
+  if (found.length > 0 && found[found.length - 1].plate == block.plate && block.plate.startsWith(`[${MONITOR_PLATE_NAME}]`)) {
+    const previous = found[found.length - 1]
+    found[found.length - 1] = { ...previous, lines: previous.lines.concat(block.lines), count: previous.count + block.count, last: block.last != "" ? block.last : previous.last }
+  } else {
+    found.push(block)
+  }
+}
+
+function monitorNoticeBlocks(text: string): TaskNotice[] {
+  let found: TaskNotice[] = []
+  let rest = text
+  let at = rest.indexOf("<monitor ")
+  while (at >= 0) {
+    rest = rest.slice(at)
+    const head = monitorHead(rest)
+    if (head == null) {
+      return found
+    }
+    foldSameWatch(found, head.block)
+    rest = rest.slice(head.end)
+    at = rest.indexOf("<monitor ")
+  }
+  return found
+}
+
+function plainNotice(lines: string[]): TaskNotice {
+  return { plate: PLAIN_NOTICE_WORD, outcome: "", status: "", lines, count: lines.length, last: "", detail: "", fold: [], folded: false }
+}
+
+function wrappedNoticeBlocks(text: string): TaskNotice[] | null {
+  let blocks: TaskNotice[] = []
+  let rest = text.trimStart()
+  while (rest != "") {
+    const head = monitorHead(rest)
+    if (head != null) {
+      foldSameWatch(blocks, head.block)
+      rest = rest.slice(head.end).trimStart()
+      continue
+    }
+    const closeAt = rest.startsWith(REMINDER_OPEN) ? rest.indexOf(REMINDER_CLOSE, REMINDER_OPEN.length) : -1
+    if (closeAt < 0) {
+      return null
+    }
+    blocks.push(plainNotice(noticeLines(rest.slice(REMINDER_OPEN.length, closeAt))))
+    rest = rest.slice(closeAt + REMINDER_CLOSE.length).trimStart()
+  }
+  return blocks.length == 0 ? null : blocks
+}
+
+function noticeOfText(text: string, fromNotificationLane: bool): TaskNotice[] | null {
+  if (text.trimStart().startsWith(`<${messageTags.TASK_NOTIFICATION_TAG}`)) {
+    return null
+  }
+  const wrapped = wrappedNoticeBlocks(text)
+  if (wrapped != null || !fromNotificationLane) {
+    return wrapped
+  }
+  const lines = noticeLines(text)
+  return lines.length == 0 ? null : [plainNotice(lines)]
+}
+
+function titleOf(detail: string): string {
+  if (detail.startsWith("\"")) {
+    const close = detail.indexOf("\"", 1)
+    if (close > 0) {
+      const rest = detail.slice(close + 1)
+      for (const word of [" completed", " ended", " failed", " was stopped"]) {
+        if (rest.startsWith(word)) {
+          return `${detail.slice(0, close + 1)}${rest.slice(word.length)}`
+        }
+      }
+    }
+  }
+  return detail
+}
+
+function foldedSummary(run: TaskNotice[], queued: bool): string {
+  const done = run.filter(n => n.status == "completed").length
+  const failed = run.filter(n => n.status == "failed")
+  const stopped = run.filter(n => n.status == "killed")
+  if (!queued && failed.length == 0 && stopped.length == 0) {
+    return `${run.length} background commands completed`
+  }
+  let parts = [queued ? `${run.length} queued for the next turn` : `${run.length} background commands`]
+  if (done > 0) {
+    parts.push(`${done} done`)
+  }
+  if (failed.length > 0) {
+    parts.push(`${failed.length} failed`)
+  }
+  if (stopped.length > 0) {
+    parts.push(`${stopped.length} stopped`)
+  }
+  const named = [...failed, ...stopped].map(n => titleOf(n.detail))
+  return parts.join(itemGap.GAP) + (named.length > 0 ? ` \u{2014} ${named.join(", ")}` : "")
+}
+
+function foldedBlock(run: TaskNotice[], queued: bool): TaskNotice {
+  const status = run.some(n => n.status == "failed") ? "failed" : run.some(n => n.status == "killed") ? "killed" : "completed"
+  let lines: string[] = []
+  for (const notice of run) {
+    lines = lines.concat(notice.fold)
+  }
+  return { plate: foldedSummary(run, queued), outcome: "", status, lines, count: lines.length, last: "", detail: "", fold: [], folded: true }
+}
+
+function isShellNotice(block: TaskNotice): bool {
+  return block.detail != "" && (block.status == "completed" || block.status == "failed" || block.status == "killed")
+}
+
+type FoldedRun = { text: string, status: string }
+
+function foldedSummaryRuns(summary: string): FoldedRun[] {
+  const cut = summary.indexOf(" \u{2014} ")
+  const head = cut < 0 ? summary : summary.slice(0, cut)
+  let runs: FoldedRun[] = []
+  for (const piece of head.split(itemGap.GAP)) {
+    const glue = runs.length == 0 ? "" : itemGap.GAP
+    const word = piece.slice(piece.indexOf(" ") + 1)
+    const status = word == "done" || word == "completed" ? "completed" : word == "failed" ? "failed" : word == "stopped" ? "killed" : ""
+    if (piece.endsWith(" completed")) {
+      runs.push({ text: glue + piece.slice(0, piece.length - "completed".length), status: "" })
+      runs.push({ text: "completed", status: "completed" })
+    } else {
+      runs.push({ text: glue, status: "" })
+      runs.push({ text: piece, status: status })
+    }
+  }
+  return cut < 0 ? runs : [...runs, { text: summary.slice(cut), status: "" }]
+}

@@ -1,0 +1,36 @@
+type BlockRecord = { kind: string, digest: string, index: int }
+
+type ThinkingRecord = { digest: string, index: int }
+
+type MessageRecord = { role: string, digest: string, fields: string, blocks: BlockRecord[], thinking: ThinkingRecord[] }
+
+function isThinkingBlock(kind: string): bool {
+  return kind == "thinking" || kind == "redacted_thinking"
+}
+
+function prefixHash(text: string): string {
+  return hash.sha256Hex(text).slice(0, 16)
+}
+
+function prefixMessage(message: anthropic.WireMessage): MessageRecord {
+  let blocks: BlockRecord[] = []
+  let thinking: ThinkingRecord[] = []
+  let visible: string[] = []
+  for (let index = 0; index < message.blocks.length; index += 1) {
+    const block = message.blocks[index]
+    if (isThinkingBlock(block.kind)) {
+      thinking.push({ digest: prefixHash(block.json), index })
+    } else if (!block.dead) {
+      visible.push(block.json)
+      blocks.push({ kind: block.kind, digest: prefixHash(block.json), index })
+    }
+  }
+  const role = json.stringify(message.role)
+  return {
+    role: message.role,
+    digest: prefixHash(`{"role":${role},"content":[${visible.join(",")}]${message.fields}}`),
+    fields: prefixHash(`{"role":${role}${message.fields}}`),
+    blocks,
+    thinking
+  }
+}

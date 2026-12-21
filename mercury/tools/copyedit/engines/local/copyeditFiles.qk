@@ -1,0 +1,251 @@
+type CopyeditFileState = "ready" | "unchecked" | "absent"
+
+type CopyeditFilePlace = { folder: string, state: CopyeditFileState }
+
+failure CopyeditFileUnread { message: string }
+
+failure CopyeditInstallFailed { message: string, stopped: bool }
+
+const STALE_PART_MS = 60000
+const TRAILING = regex.compile("[.\\s]+$", "")
+const TRAILING_STOP = regex.compile("[.:\\s]+$", "")
+const SENTENCE_JOIN = regex.compile("[.!?] (?=[A-Z])", "")
+
+function copyeditBank(): string uses files, shell {
+  return hostBank.bankFolder() ?? paths.join(filesPath.style(), filesPath.homedir(), "mercury-model-bank")
+}
+
+function partsOf(row: copyeditEngine.CopyeditEngineRow, folder: string): string[] uses files, shell {
+  const target = copyeditFilePath(row, folder)
+  const part = target + bankPull.PART_SUFFIX
+  let found: string[] = present(part) ? [part] : []
+  const style = filesPath.style()
+  const cache = paths.join(style, paths.dirname(style, target), ".cache/huggingface/download")
+  const entries = files.list(cache) catch {
+    return found
+  }
+  for (const entry of entries) {
+    if (entry.name.endsWith(bankPull.PART_SUFFIX) && entry.name.includes(`.${row.sha256}.`)) {
+      found.push(paths.join(style, cache, entry.name))
+    }
+  }
+  return found
+}
+
+function removeStaleParts(parts: string[], now: int) uses files {
+  for (const part of parts) {
+    try {
+      if (now - files.stat(part).modified / 1000000 >= STALE_PART_MS) {
+        files.remove(part)
+      }
+    } catch (e: files.NotFound | files.Denied) {
+    }
+  }
+}
+
+function present(path: string): bool uses files {
+  try {
+    files.lstat(path)
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function freeBytesFor(folder: string): int | null uses files {
+  let at = folder
+  while (!present(at) && paths.dirname(filesPath.style(), at) != at) {
+    at = paths.dirname(filesPath.style(), at)
+  }
+  return hostBank.bankFree(at)
+}
+
+function disconnectedCopyeditBank(): string | null uses files, shell {
+  const folder = hostBank.readBankRegistry().folder
+  return folder != null && folder != "" && !present(folder ?? "") ? folder : null
+}
+
+function hostRecipeOf(row: copyeditEngine.CopyeditEngineRow): recipes.HostRecipe {
+  const template = recipes.HOST_RECIPES.find(recipe => recipe.engine == "llamacpp")
+  const source = `https://huggingface.co/${row.repo}`
+  const gb: float = 1000000000
+  const weightsGb = row.bytes / gb
+  let recipe: recipes.HostRecipe = {
+    id: `local-${numerals.hex(shash256.digest(`${row.repo}/${row.file}`.bytes())).slice(0, 20)}`,
+    label: row.label,
+    model: row.repo,
+    gpu: "local",
+    count: 1,
+    vramGb: Math.ceil(weightsGb),
+    diskGb: Math.max(1, Math.ceil(weightsGb)),
+    weightsGb,
+    image: template == null ? "" : template.image,
+    cuda: template == null ? "" : template.cuda,
+    flags: [],
+    source,
+    verification: "Hugging Face file manifest",
+    verified: { by: "unverified", source },
+    engine: "llamacpp",
+    weightFile: row.file,
+    include: row.file,
+    weightManifest: { model: row.repo, revision: row.revision, include: row.file, files: [{ path: row.file, size: row.bytes, sha256: row.sha256 }] }
+  }
+  const install = template == null ? null : template.install
+  if (install != null) {
+    recipe.install = install
+  }
+  return recipe
+}
+
+function copyeditFilePath(row: copyeditEngine.CopyeditEngineRow, folder: string): string uses files, shell {
+  return paths.join(filesPath.style(), hostBank.bankModelPath(folder, hostRecipeOf(row)), row.file)
+}
+
+function copyeditFileState(row: copyeditEngine.CopyeditEngineRow, folder: string): CopyeditFileState uses files, shell fails CopyeditFileUnread {
+  const recipe = hostRecipeOf(row)
+  const directory = hostBank.bankModelPath(folder, recipe)
+  let changedAt = 0
+  try {
+    const seen = files.lstat(paths.join(filesPath.style(), directory, row.file))
+    if (seen.kind != "file" || seen.size != row.bytes) {
+      return "unchecked"
+    }
+    changedAt = seen.modified / 1000000
+  } catch (e: files.NotFound) {
+    return "absent"
+  } catch (e: files.Denied) {
+    fail CopyeditFileUnread { message: `EACCES: permission denied, lstat '${paths.join(filesPath.style(), directory, row.file)}'` }
+  }
+  const receipt = hostBank.readBankRegistry().models.get(hostVolumes.volumeModel(recipe))
+  const verifiedAt = receipt == null ? null : receipt.verifiedAt
+  let verifiedMs: int | null = null
+  try {
+    verifiedMs = verifiedAt == null ? null : dates.parse(verifiedAt ?? "")
+  } catch (e: dates.BadDate) {
+    verifiedMs = null
+  }
+  if (receipt == null || verifiedAt == null || paths.normalize(filesPath.style(), receipt.path) != paths.normalize(filesPath.style(), directory) || (verifiedMs != null && (verifiedMs ?? 0) < changedAt)) {
+    return "unchecked"
+  }
+  let sums = ""
+  try {
+    sums = files.read(paths.join(filesPath.style(), directory, "SHA256SUMS"))
+  } catch (e: files.NotFound) {
+    return "unchecked"
+  } catch (e: files.Denied) {
+    fail CopyeditFileUnread { message: `EACCES: permission denied, open '${paths.join(filesPath.style(), directory, "SHA256SUMS")}'` }
+  }
+  try {
+    return boxBank.parseBankSums(sums).get(row.file) == row.sha256 ? "ready" : "unchecked"
+  } catch (e: boxBank.BadSums) {
+    return "unchecked"
+  }
+}
+
+function locateCopyeditFile(row: copyeditEngine.CopyeditEngineRow): CopyeditFilePlace uses files, shell fails CopyeditFileUnread {
+  const target = copyeditBank()
+  let held: string | null = null
+  let folders: string[] = [target]
+  for (const candidate of hostBank.bankCandidates()) {
+    if (!folders.includes(candidate)) {
+      folders.push(candidate)
+    }
+  }
+  for (const folder of folders) {
+    let state: CopyeditFileState = "absent"
+    try {
+      state = copyeditFileState(row, folder)
+    } catch (e: CopyeditFileUnread) {
+      if (folder == target) {
+        fail e
+      }
+      continue
+    }
+    if (state == "ready") {
+      return { folder, state }
+    }
+    if (state == "unchecked" && held == null) {
+      held = folder
+    }
+  }
+  const found = held
+  return found != null ? { folder: found, state: "unchecked" } : { folder: target, state: "absent" }
+}
+
+function copyeditFileRefusal(row: copyeditEngine.CopyeditEngineRow, place: CopyeditFilePlace): string | null {
+  if (place.state == "absent") {
+    return `${row.label} is not downloaded: open /copyedit and press Enter on its row.`
+  }
+  if (place.state == "unchecked") {
+    return `${row.label} is in the Bank and has not been checked: open /copyedit and press Enter on its row.`
+  }
+  return null
+}
+
+function grouped(n: int): string {
+  const digits = `${n}`
+  let out = ""
+  let i = digits.length
+  while (i > 3) {
+    out = `,${digits.slice(i - 3, i)}${out}`
+    i -= 3
+  }
+  return `${digits.slice(0, i)}${out}`
+}
+
+function misplacedWords(path: string, row: copyeditEngine.CopyeditEngineRow): string | null uses files fails CopyeditFileUnread {
+  try {
+    const seen = files.lstat(path)
+    if (seen.kind == "link") {
+      return "a link, not a file"
+    }
+    if (seen.kind != "file") {
+      return "not a file"
+    }
+    return seen.size != row.bytes ? `${grouped(seen.size)} bytes, where the engine's file is ${grouped(row.bytes)}` : null
+  } catch (e: files.NotFound | files.Denied) {
+    fail CopyeditFileUnread { message: `ENOENT: no such file or directory, lstat '${path}'` }
+  }
+}
+
+function installCopyeditFile(row: copyeditEngine.CopyeditEngineRow, progress: hostBank.BankProgress, stopped: () => bool) uses files, shell, network, clock, random fails CopyeditFileUnread | CopyeditInstallFailed {
+  const bank = copyeditBank()
+  for (const each of copyeditTable.copyeditRows()) {
+    removeStaleParts(partsOf(each, bank), clock.now())
+  }
+  const place = locateCopyeditFile(row)
+  if (place.state == "ready") {
+    return
+  }
+  const recipe = hostRecipeOf(row)
+  if (place.state == "unchecked") {
+    const path = copyeditFilePath(row, place.folder)
+    const misplaced = misplacedWords(path, row)
+    if (misplaced != null) {
+      fail CopyeditInstallFailed { message: `The file at ${path} is not the one Copyedit expects (${misplaced ?? ""}): move it away, then pick the engine again to download it.`, stopped: false }
+    }
+    try {
+      hostBank.sealBank(recipe, place.folder, progress, stopped)
+    } catch (e: hostStore.HostFailed) {
+      if (stopped()) {
+        fail CopyeditInstallFailed { message: e.message, stopped: true }
+      }
+      fail CopyeditInstallFailed { message: `The file at ${path} is not the one Copyedit expects (${regex.replace(TRAILING, e.message, "")}): move it away, then pick the engine again to download it.`, stopped: false }
+    }
+    return
+  }
+  const free = freeBytesFor(place.folder)
+  if (free != null && (free ?? 0) < row.bytes) {
+    fail CopyeditInstallFailed { message: `${row.label} is ${hostBank.bytesWords(row.bytes)} and ${place.folder} has ${hostBank.bytesWords(free ?? 0)} free: free some space, then pick the engine again.`, stopped: false }
+  }
+  try {
+    bankPull.pullIntoBank(recipe, place.folder, null, progress, stopped)
+  } catch (e: hostStore.HostFailed) {
+    if (stopped()) {
+      fail CopyeditInstallFailed { message: e.message, stopped: true }
+    }
+    const lines = e.message.split("\n").map(line => line.trim()).filter(line => line != "")
+    const last = lines.at(-1) ?? "no reason given"
+    fail CopyeditInstallFailed { message: `The download of ${row.label} did not finish (${regex.replace(SENTENCE_JOIN, regex.replace(TRAILING_STOP, last.slice(0, 200), ""), ", ")}): check the connection, then pick the engine again to download it again.`, stopped: false }
+  }
+}

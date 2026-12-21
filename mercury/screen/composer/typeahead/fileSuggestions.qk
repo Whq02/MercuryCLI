@@ -1,0 +1,388 @@
+type SuggestionItem = { id: string, displayText: string, description: string, score?: float }
+
+const RESULT_CAP = 15
+const GIT_TRACKED_TIMEOUT_MS = 5000
+const GIT_UNTRACKED_TIMEOUT_MS = 10000
+const WALK_TIMEOUT_MS = 10000
+const WALK_MAX_BUFFER = 67108864
+const REFRESH_FLOOR_MS = 5000
+const FILE_SUGGESTER_TIMEOUT_MS = 5000
+
+let index: fileIndex.FileIndex | null = null
+let indexedFiles: string[] = []
+let wanted = true
+let refreshInFlight = false
+let lastRefreshAt = 0
+let indexHome: string | null = null
+let indexCwd = ""
+let gitDirectory: string | null = null
+let indexStamp: int | null = null
+let builds = 0
+let cachedQuery = ""
+let cachedBuild = -1
+let cachedItems: SuggestionItem[] = []
+let suggester = ""
+let suggesterWanted: string | null = null
+let suggesterAsked: string | null = null
+let suggesterQuery: string | null = null
+let suggesterItems: SuggestionItem[] = []
+
+function canonicalizeSuggestionPath(path: string, windows: bool): string {
+  return windows ? path.split("\\").join("/") : path
+}
+
+function displaySuggestionPath(path: string, windows: bool): string {
+  return windows ? path.split("/").join("\\") : path
+}
+
+function topLevel(paths: string[], windows: bool): SuggestionItem[] {
+  let seen: Map<string, bool> = new Map()
+  let items: SuggestionItem[] = []
+  for (const file of paths) {
+    const slash = file.indexOf("/")
+    const top = slash < 0 ? file : file.slice(0, slash + 1)
+    if (seen.has(top)) {
+      continue
+    }
+    seen.set(top, true)
+    items.push({ id: `file-${top}`, displayText: displaySuggestionPath(top, windows), description: "" })
+    if (items.length >= RESULT_CAP) {
+      break
+    }
+  }
+  return items
+}
+
+function searched(held: fileIndex.FileIndex, partialPath: string, windows: bool, home: string): SuggestionItem[] {
+  let query = canonicalizeSuggestionPath(partialPath, windows)
+  if (query.startsWith("./")) {
+    query = query.slice(2)
+  }
+  if (query == "~" || query.startsWith("~/")) {
+    query = canonicalizeSuggestionPath(home, windows) + query.slice(1)
+  }
+  return fileIndex.search(held, query, RESULT_CAP).map(result => ({ id: `file-${result.path}`, displayText: displaySuggestionPath(result.path, windows), description: "", score: result.score }))
+}
+
+door function generateFileSuggestions(partialPath: string, showOnEmpty: bool, windows: bool, home: string): SuggestionItem[] {
+  if (partialPath == "" && !showOnEmpty) {
+    return []
+  }
+  if (suggester != "") {
+    if (suggesterQuery == partialPath) {
+      return suggesterItems
+    }
+    if (suggesterAsked != partialPath) {
+      suggesterWanted = partialPath
+      chat.workDue()
+    }
+    return []
+  }
+  if (!wanted) {
+    wanted = true
+    chat.workDue()
+  }
+  const held = index
+  if (held == null) {
+    return []
+  }
+  if (cachedBuild == builds && cachedQuery == partialPath) {
+    return cachedItems
+  }
+  cachedQuery = partialPath
+  cachedBuild = builds
+  cachedItems = partialPath == "" || partialPath == "." || partialPath == "./" || partialPath == ".\\" ? topLevel(indexedFiles, windows) : searched(held, partialPath, windows, home)
+  return cachedItems
+}
+
+function activeFileSuggesterCommand(): string uses files, shell {
+  if (hooksConfigSnapshot.hooksDisabled()) {
+    return ""
+  }
+  const source = hooksConfigSnapshot.managedHooksOnly() ? settings.getSettingsForSource("policySettings") : settings.getInitialSettings()
+  const found = wirecore.at(wirecore.at(source, "files"), "suggester")
+  return wirecore.text(found, "type") == "command" ? wirecore.text(found, "command") : ""
+}
+
+door function noteSuggester(command: string) {
+  if (command != suggester) {
+    suggester = command
+    suggesterQuery = null
+    suggesterItems = []
+  }
+}
+
+door function suggesterClaimed(): string | null {
+  const query = suggesterWanted
+  suggesterWanted = null
+  suggesterAsked = query
+  return query
+}
+
+door function suggesterSettled(query: string, items: SuggestionItem[]) {
+  suggesterAsked = null
+  suggesterQuery = query
+  suggesterItems = items
+}
+
+function runFileSuggester(command: string, query: string, now: int): SuggestionItem[] uses files, shell, clock, random, screen, secrets {
+  const sessionId = processState.getSessionId()
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("session_id", { kind: "string", string: sessionId })
+  fields.set("transcript_path", { kind: "string", string: transcriptsPaths.getTranscriptPathForSession(sessionId) ?? "" })
+  fields.set("cwd", { kind: "string", string: filesCwd.getCwd("") })
+  fields.set("query", { kind: "string", string: query })
+  const payload: json.Value = { kind: "map", map: fields }
+  const run: commandRunner.CommandHookRun = { command, shell: "bash", name: "files.suggester", event: "files.suggester", index: 0, payloadJson: json.stringify(payload), timeoutMs: FILE_SUGGESTER_TIMEOUT_MS, source: { kind: "settings", layer: "", name: "", id: "", root: "" }, cwd: filesCwd.getCwd("") }
+  const end = commandRunner.finishCommandHook(commandRunner.startCommandHook(run, sessionId, now), now)
+  if (end.kind != "exited" || end.code != 0) {
+    if (end.ending.detail != null) {
+      debugLog.logForDebugging(`files.suggester failed: ${end.ending.detail}`, "error")
+    }
+    return []
+  }
+  let items: SuggestionItem[] = []
+  for (const line of end.stdout.split("\n")) {
+    const path = line.trim()
+    if (path != "" && items.length < RESULT_CAP) {
+      items.push({ id: `file-${path}`, displayText: path, description: "" })
+    }
+  }
+  return items
+}
+
+door function scanning(): bool {
+  return index == null
+}
+
+door function files(): string[] {
+  return indexedFiles
+}
+
+function stamp(dir: string | null): int | null uses files {
+  if (dir == null) {
+    return null
+  }
+  const info = files.stat(gitFilesystem.under(dir, "index")) catch {
+    return null
+  }
+  return info.modified
+}
+
+door function entered() {
+  wanted = true
+}
+
+door function startBackgroundCacheRefresh(now: int): bool uses files, shell {
+  if (refreshInFlight || !wanted) {
+    return false
+  }
+  const cwd = filesCwd.getCwd("")
+  const home = settings.home()
+  const moved = indexCwd != cwd || indexHome != home
+  if (moved) {
+    indexCwd = cwd
+    indexHome = home
+    index = null
+    indexedFiles = []
+    cachedItems = []
+    cachedBuild = -1
+    suggesterQuery = null
+    suggesterItems = []
+  }
+  const due = index == null || now - lastRefreshAt >= REFRESH_FLOOR_MS
+  if (due) {
+    gitDirectory = gitFilesystem.resolveGitDir(cwd)
+  }
+  const current = stamp(gitDirectory)
+  if (!due && current == indexStamp) {
+    return false
+  }
+  indexStamp = current
+  wanted = false
+  refreshInFlight = true
+  return true
+}
+
+function configMarkdown(mut out: string[], dir: string, depth: int, windows: bool) uses files {
+  const entries = files.list(dir) catch {
+    return
+  }
+  for (const entry of entries) {
+    const path = paths.join(filesPath.style(), dir, entry.name)
+    if (entry.kind == "folder") {
+      if (depth < 3) {
+        configMarkdown(out, path, depth + 1, windows)
+      }
+    } else if (entry.name.endsWith(".md")) {
+      out.push(canonicalizeSuggestionPath(path, windows))
+    }
+  }
+}
+
+function configFiles(windows: bool): string[] uses files, shell {
+  let out: string[] = []
+  const home = settings.home()
+  if (home != null) {
+    configMarkdown(out, paths.join(filesPath.style(), home, "skills"), 0, windows)
+  }
+  return out
+}
+
+function buildIndexFrom(paths: string[], extra: string[], now: int) uses clock {
+  let seen: Map<string, bool> = new Map()
+  let directories: string[] = []
+  let started = clock.ticks()
+  for (let i = 0; i < paths.length; i += 1) {
+    const file = paths[i]
+    let cut = file.lastIndexOf("/")
+    while (cut > 0 && !seen.has(file.slice(0, cut + 1))) {
+      const directory = file.slice(0, cut + 1)
+      seen.set(directory, true)
+      directories.push(directory)
+      cut = file.slice(0, cut).lastIndexOf("/")
+    }
+    started = fileIndex.yieldIfDue(i, started)
+  }
+  const fresh = fileIndex.loadFromFileList([...paths, ...directories, ...extra])
+  publishIndex(fresh, paths, now)
+}
+
+door function publishIndex(fresh: fileIndex.FileIndex, paths: string[], now: int) {
+  index = fresh
+  indexedFiles = paths
+  lastRefreshAt = now
+  builds += 1
+}
+
+door function settled() {
+  refreshInFlight = false
+}
+
+function globToRegExp(pattern: string): regex.Regex | null {
+  let escaped = ""
+  let at = 0
+  while (at < pattern.length) {
+    const c = pattern.slice(at, at + 1)
+    if (c == "*" && pattern.slice(at + 1, at + 2) == "*") {
+      escaped += ".*"
+      at += 2
+      continue
+    }
+    escaped += c == "*" ? "[^/]*" : (c == "?" ? "[^/]" : (".+^${}()|[]\\".includes(c) ? `\\${c}` : c))
+    at += 1
+  }
+  const re = regex.compile(pattern.startsWith("/") ? `^${escaped.slice(1)}` : `(^|/)${escaped}`, "") catch {
+    return null
+  }
+  return re
+}
+
+function ignorePatterns(dirs: string[]): regex.Regex[] uses files {
+  let patterns: regex.Regex[] = []
+  for (const dir of dirs) {
+    for (const name of [".ignore", ".rgignore"]) {
+      const body = files.read(`${dir}/${name}`) catch {
+        continue
+      }
+      for (const raw of body.split("\n")) {
+        const line = raw.trim()
+        if (line == "" || line.startsWith("#")) {
+          continue
+        }
+        const re = globToRegExp(line)
+        if (re != null) {
+          patterns.push(re)
+        }
+      }
+    }
+  }
+  return patterns
+}
+
+function surviving(paths: string[], patterns: regex.Regex[]): string[] {
+  if (patterns.length == 0) {
+    return paths
+  }
+  let out: string[] = []
+  for (const path of paths) {
+    let ignored = false
+    for (let i = 0; i < patterns.length && !ignored; i += 1) {
+      ignored = regex.test(patterns[i], path)
+    }
+    if (!ignored) {
+      out.push(path)
+    }
+  }
+  return out
+}
+
+function listed(output: string, windows: bool): string[] {
+  return output.split("\n").filter(line => line != "").map(line => canonicalizeSuggestionPath(line, windows))
+}
+
+function honourGitignore(): bool uses files, shell {
+  const flag = wirecore.at(wirecore.at(settings.getInitialSettings(), "files"), "honourGitignore")
+  return flag == null || flag.kind != "bool" || flag.bool
+}
+
+function walkFiles(windows: bool): string[] uses files, shell, clock {
+  let args = ["--files", "--follow", "--hidden"]
+  for (const dir of [".git/", ".svn/", ".hg/", ".bzr/", ".jj/", ".sl/"]) {
+    args.push("--glob", `!${dir}`)
+  }
+  if (!honourGitignore()) {
+    args.push("--no-ignore-vcs")
+  }
+  const found = ripgrep.ripGrepAnswer(args, ".", WALK_TIMEOUT_MS, "", [], null, WALK_MAX_BUFFER) catch {
+    return []
+  }
+  return found.complete ? found.lines.map(line => canonicalizeSuggestionPath(line.slice(2), windows)) : []
+}
+
+function refresh() uses files, shell, clock {
+  const windows = files.system() == "windows"
+  const extra = configFiles(windows)
+  const root = shell.run("git rev-parse --show-toplevel", GIT_TRACKED_TIMEOUT_MS) catch {
+    buildIndexFrom(surviving(walkFiles(windows), ignorePatterns(["."])), extra, clock.now())
+    settled()
+    return
+  }
+  if (root.code != 0) {
+    buildIndexFrom(surviving(walkFiles(windows), ignorePatterns(["."])), extra, clock.now())
+    settled()
+    return
+  }
+  let patterns = ignorePatterns(root.stdout.trim() == "" ? ["."] : [root.stdout.trim(), "."])
+  const tracked = shell.run("git -c core.quotepath=false ls-files --recurse-submodules", GIT_TRACKED_TIMEOUT_MS) catch {
+    settled()
+    return
+  }
+  if (tracked.code != 0) {
+    buildIndexFrom(surviving(walkFiles(windows), patterns), extra, clock.now())
+    settled()
+    return
+  }
+  const trackedOnly = surviving(listed(tracked.stdout, windows), patterns)
+  buildIndexFrom(trackedOnly, extra, clock.now())
+  const others = shell.run(honourGitignore() ? "git -c core.quotepath=false ls-files --others --exclude-standard" : "git -c core.quotepath=false ls-files --others", GIT_UNTRACKED_TIMEOUT_MS) catch {
+    settled()
+    return
+  }
+  const untracked = others.code == 0 ? surviving(listed(others.stdout, windows), patterns) : []
+  if (untracked.length > 0) {
+    let seen: Map<string, bool> = new Map()
+    for (const path of trackedOnly) {
+      seen.set(path, true)
+    }
+    let merged = trackedOnly
+    for (const path of untracked) {
+      if (!seen.has(path)) {
+        seen.set(path, true)
+        merged.push(path)
+      }
+    }
+    buildIndexFrom(merged, extra, clock.now())
+  }
+  settled()
+}

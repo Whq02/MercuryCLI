@@ -1,0 +1,156 @@
+const ESCAPE_OPTION = "none"
+
+type Question = { id: string, kind: string, ask: string, options: [string, string | null][] | null, levels: string[] | null, allowNone: bool | null, noneMeans: string | null }
+
+type Input = { goal: string, evidence: json.Value[], questions: Question[] }
+
+function issue(path: string, message: string): string {
+  return message.includes(path) ? message : `\`${path}\`: ${message}`
+}
+
+function questionOf(raw: json.Value): Question {
+  const kind = wirecore.text(raw, "kind")
+  const levels = wirecore.at(raw, "levels")
+  const options = wirecore.at(raw, "options")
+  const allowNone = wirecore.at(raw, "allow_none")
+  const noneMeans = wirecore.at(raw, "none_means")
+  let question: Question = { id: wirecore.text(raw, "id"), kind, ask: wirecore.text(raw, "ask"), options: null, levels: null, allowNone: null, noneMeans: null }
+  if (levels != null && levels.kind == "list" && levels.list.length > 0) {
+    question.levels = levels.list.map(each => each != null && each.kind == "string" ? each.string : "")
+  }
+  if (options != null && options.kind == "map" && (options.map.size > 0 || kind == "choice")) {
+    let pairs: [string, string | null][] = []
+    for (const label of options.map.keys()) {
+      const condition = options.map.get(label)
+      pairs.push([label, condition != null && condition.kind == "string" ? condition.string : null])
+    }
+    question.options = pairs
+  }
+  if (allowNone != null && allowNone.kind == "bool" && (allowNone.bool || kind == "choice")) {
+    question.allowNone = allowNone.bool
+  }
+  if (noneMeans != null && noneMeans.kind == "string" && noneMeans.string != "") {
+    question.noneMeans = noneMeans.string
+  }
+  return question
+}
+
+function inputOf(given: json.Value): Input {
+  const evidence = wirecore.at(given, "evidence")
+  const questions = wirecore.at(given, "questions")
+  return { goal: wirecore.text(given, "goal"), evidence: evidence != null && evidence.kind == "list" ? evidence.list : [], questions: questions != null && questions.kind == "list" ? questions.list.map(questionOf) : [] }
+}
+
+function questionIssues(question: Question, index: int, mut seen: string[], mut issues: string[]) {
+  const at = (field: string, message: string) => issues.push(issue(`questions[${index}].${field}`, prompts.jevEvalQuestionIssue(question.id, message)))
+  if (seen.includes(question.id)) {
+    at("id", prompts.JEV_EVAL_QUESTION_ID_TWICE)
+  }
+  seen.push(question.id)
+  if (question.kind == "choice") {
+    const labels = (question.options ?? []).map(each => each[0])
+    if (question.options == null || labels.length == 0) {
+      at("options", prompts.JEV_EVAL_CHOICE_NEEDS_OPTIONS)
+    }
+    if (labels.some(label => label.trim() == "")) {
+      at("options", prompts.JEV_EVAL_OPTION_EMPTY)
+    }
+    if (labels.includes(ESCAPE_OPTION)) {
+      at("options", prompts.jevEvalOptionReserved(ESCAPE_OPTION))
+    }
+    if (question.allowNone == null) {
+      at("allow_none", prompts.JEV_EVAL_CHOICE_ALLOW_NONE)
+    }
+    const outcomes = labels.length + (question.allowNone == true ? 1 : 0)
+    if (labels.length > 0 && outcomes < 2) {
+      at("options", prompts.JEV_EVAL_CHOICE_TWO_OUTCOMES)
+    }
+    if (outcomes > jevContract.JEV_MAX_CHOICE_OPTIONS) {
+      at("options", prompts.jevEvalChoiceTooMany(outcomes, jevContract.JEV_MAX_CHOICE_OPTIONS))
+    }
+    if (question.noneMeans != null && question.allowNone != true) {
+      at("none_means", prompts.JEV_EVAL_NONE_MEANS_ALONE)
+    }
+    if (question.levels != null) {
+      at("levels", prompts.JEV_EVAL_LEVELS_NOT_CHOICE)
+    }
+    return
+  }
+  if (question.options != null) {
+    at("options", prompts.jevEvalNotChoice("options", question.kind))
+  }
+  if (question.allowNone != null) {
+    at("allow_none", prompts.jevEvalNotChoice("allow_none", question.kind))
+  }
+  if (question.noneMeans != null) {
+    at("none_means", prompts.jevEvalNotChoice("none_means", question.kind))
+  }
+  if (question.kind == "score") {
+    const levels = question.levels
+    if (levels == null) {
+      at("levels", prompts.JEV_EVAL_SCORE_NEEDS_LEVELS)
+    } else {
+      let trimmed: string[] = []
+      for (const level of levels) {
+        if (!trimmed.includes(level.trim())) {
+          trimmed.push(level.trim())
+        }
+      }
+      if (trimmed.length != levels.length) {
+        at("levels", prompts.JEV_EVAL_LEVELS_DISTINCT)
+      }
+    }
+  } else if (question.levels != null) {
+    at("levels", prompts.JEV_EVAL_LEVELS_NOT_NOUL)
+  }
+}
+
+function inputIssues(input: Input): string[] {
+  let issues: string[] = []
+  let seen: Map<string, string> = new Map()
+  for (let index = 0; index < input.evidence.length; index += 1) {
+    const item = input.evidence[index]
+    if (item != null && item.kind == "string") {
+      if (item.string.trim() == "") {
+        issues.push(issue(`evidence[${index}]`, prompts.jevEvalEmptyParagraph(index)))
+      }
+      continue
+    }
+    if (jevEvalEvidence.fileOf(item) != null) {
+      continue
+    }
+    const table = jevEvalEvidence.tableOf(item)
+    if (table != null) {
+      try {
+        jevEvalEvidence.tableRows(jevEvalEvidence.cellsOf(wirecore.at(table, "columns")), jevEvalEvidence.rowsOfTable(table), jevEvalEvidence.stringField(table, "id_column"), { index, name: "table", unit: "row" }, seen, [])
+      } catch (e: jevEvalEvidence.Refused) {
+        issues.push(issue(`evidence[${index}]`, e.reason))
+      }
+      continue
+    }
+    if (item == null || item.kind != "map") {
+      continue
+    }
+    let facts = 0
+    for (const key of item.map.keys()) {
+      if (key != "id") {
+        facts += 1
+      }
+    }
+    if (facts == 0) {
+      issues.push(issue(`evidence[${index}]`, prompts.jevEvalNeedsNamedFact(index)))
+    }
+    const id = wirecore.at(item, "id")
+    if (id != null && id.kind == "string") {
+      if (seen.has(id.string)) {
+        issues.push(issue(`evidence[${index}].id`, prompts.jevEvalIdTwice(index, id.string)))
+      }
+      seen.set(id.string, `evidence[${index}]`)
+    }
+  }
+  let ids: string[] = []
+  for (let index = 0; index < input.questions.length; index += 1) {
+    questionIssues(input.questions[index], index, ids, issues)
+  }
+  return issues
+}

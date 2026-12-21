@@ -1,0 +1,29 @@
+const HUMANIZER_INSTRUCTION = "Rewrite the text below so it reads like a person wrote it, not a language model.\n\nReorganize it as you see fit. Vary sentence length on purpose. Cut hedging,\nthroat-clearing, and any sentence that only announces what comes next.\nPrefer the concrete word over the abstract one. It is fine to sound uneven.\n\nEvery fact, number, unit, date, name and quotation must survive unchanged."
+const HUMANIZER_SEPARATOR = "\n\n### Rewritten:\n\n"
+const HUMANIZER_LENGTH_RATIO = 2
+const HUMANIZER_LENGTH_FLOOR = 32
+const HUMANIZER_LENGTH_CEILING = 2048
+const HUMANIZER_VOICE_TEMPERATURE = 0.6
+const HUMANIZER_VOICE_STOPS = ["\n\n\nRewrite the text below", "Rewrite the text below so it reads", "### Rewritten:"]
+const HUMANIZER_BETWEEN_EXAMPLES = "\n\n\n"
+
+function shotsOf(voice: copyeditVoice.CopyeditVoicePair[]): string {
+  return voice.map(pair => HUMANIZER_INSTRUCTION + "\n\n" + pair.bland + HUMANIZER_SEPARATOR + pair.words + HUMANIZER_BETWEEN_EXAMPLES).join("")
+}
+
+function humanizerBody(text: string, tokens: int, voice: copyeditVoice.CopyeditVoicePair[]): json.Value {
+  const predict = Math.min(HUMANIZER_LENGTH_CEILING, Math.max(HUMANIZER_LENGTH_FLOOR, HUMANIZER_LENGTH_RATIO * tokens))
+  const prompt = HUMANIZER_INSTRUCTION + "\n\n" + text.trim() + HUMANIZER_SEPARATOR
+  if (voice.length == 0) {
+    return { prompt, temperature: 1, top_p: { kind: "decimal", literal: "0.95" }, top_k: 0, min_p: 0, repeat_penalty: 1, n_predict: predict }
+  }
+  const stops: json.Value[] = HUMANIZER_VOICE_STOPS.map(stop => { const v: json.Value = stop; return v })
+  return { prompt: shotsOf(voice) + prompt, temperature: { kind: "decimal", literal: `${HUMANIZER_VOICE_TEMPERATURE}` }, top_p: { kind: "decimal", literal: "0.95" }, top_k: 0, min_p: 0, repeat_penalty: 1, n_predict: predict, stop: stops }
+}
+
+function humanizerRead(answer: json.Value): copyeditEngine.CopyeditSample | null {
+  const content = wirecore.at(answer, "content")
+  return content != null && content.kind == "string" ? { text: content.string, capped: wirecore.text(answer, "stop_type") == "limit" } : null
+}
+
+const HUMANIZER_RECIPE: copyeditEngine.CopyeditRecipe = { path: "/completion", partWords: 350, instruction: HUMANIZER_INSTRUCTION, body: humanizerBody, examples: shotsOf, read: humanizerRead }

@@ -1,0 +1,8 @@
+function holdSettingsForThisProcess() uses files, shell {
+  settings.holdFromNowOn()
+  settings.getInitialSettings()
+  for (const source of settingSources.SETTING_SOURCES) {
+    settings.getSettingsForSource(source)
+  }
+  compatEndpoints.holdGlobalConfigEndpoints()
+}

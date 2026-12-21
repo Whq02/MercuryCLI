@@ -1,0 +1,49 @@
+const FOREIGN_AST: resultText.Pair = { today: "Structure reads only .js .jsx .mjs .cjs .ts .mts .cts .tsx files, and every files glob here ends in another extension ({globs}). For another language call AstSearch with lang; a symbol by name is its declaration: {\"pattern\": \"def process_order($$$ARGS): $$$BODY\", \"lang\": \"python\"}.", text: "Structure reads only `.js .jsx .mjs .cjs .ts .mts .cts .tsx` files. All files globs end in other extensions ({globs}). For other languages use AstSearch with lang. For a symbol name, use the declaration: {\"pattern\": \"def process_order($$$ARGS): $$$BODY\", \"lang\": \"python\"}." }
+
+const FOREIGN: resultText.Pair = { today: "Structure reads only .js .jsx .mjs .cjs .ts .mts .cts .tsx files, and every files glob here ends in another extension ({globs}); this session offers no structural search for other languages.", text: "Structure reads only `.js .jsx .mjs .cjs .ts .mts .cts .tsx` files. All files globs end in other extensions ({globs}). No structural search for other languages in this session." }
+
+const TRUNCATED: resultText.Pair = { today: "TRUNCATED (narrow with files/limit)", text: "Partial result. Narrow with files/limit." }
+
+const HIDDEN: resultText.Pair = { today: "… +{count} more edit(s) in this file, not shown — apply writes all {total}", text: "… +{count} edits not shown in this file. apply writes all {total}." }
+
+const APPLIED: resultText.Pair = { today: "{id} APPLIED — {count} file(s) written, re-read verified", text: "{id} applied. Files written and verified by a second read: {count}." }
+
+const PARSE: resultText.Pair = { today: "post-apply parse diagnostics:", text: "Parse diagnostics after apply:" }
+
+const RECORD: resultText.Pair = { today: "record: mercury://structure/preview/{id} (receipt + transaction refs attach at the exactly-once seam)", text: "Record: mercury://structure/preview/{id} (receipt and transaction references at the exactly-once step)." }
+
+const UNREADABLE: resultText.Pair = { today: "{file}: unreadable — {error}", text: "Cannot read {file}: {error}" }
+
+const NAME: resultText.Pair = { today: "{id}: '{kind}' has no name token to rename", text: "{id}: no name token to rename in '{kind}'." }
+
+const IMPORT: resultText.Pair = { today: "{id}: replace-import needs an import-declaration match", text: "{id}: replace-import needs an import declaration match." }
+
+const CALLEE: resultText.Pair = { today: "{id}: replace-callee needs a call match", text: "{id}: replace-callee needs a call match." }
+
+const VALUE: resultText.Pair = { today: "{id}: set-value needs an object-property match", text: "{id}: set-value needs an object property match." }
+
+const UNKNOWN: resultText.Pair = { today: "unknown match id(s): {ids}", text: "Unknown match IDs: {ids}." }
+
+const EMPTY: resultText.Pair = { today: "no matches selected — an empty preview would be a no-op claim", text: "No matches selected. An empty preview reports no change." }
+
+const LARGE: resultText.Pair = { today: "preview exceeds the 4MB bounded working set — narrow the match set", text: "Preview exceeds the 4MB limit for the working set. Narrow the match set." }
+
+const MISSING: resultText.Pair = { today: "{file}: match(es) {ids} no longer reproduce — the file changed since the query; re-query", text: "{file} changed since the query. Matches no longer found: {ids}. Repeat the query." }
+
+const OVERLAP: resultText.Pair = { today: "{file}: overlapping edits (nested matches?) — narrow the match set", text: "{file}: edits overlap. Possible nested matches. Narrow the match set." }
+
+const ABSENT: resultText.Pair = { today: "no preview '{id}' in this conversation — previews live only in the process that made them, 16 at a time; run the query and the preview again", text: "No preview '{id}' in this conversation. Only the original process keeps previews, 16 at a time. Repeat the query. Repeat the preview." }
+
+const APPLIED_TWICE: resultText.Pair = { today: "{id} already applied — a second apply would double-write", text: "{id} already applied. A second apply writes twice." }
+
+const STALE: resultText.Pair = { today: "stale preview — changed since preview: {files}; re-query and re-preview", text: "Stale preview. Files changed since preview: {files}. Repeat the query. Repeat the preview." }
+
+const PARSE_GUARD: resultText.Pair = { today: "{file}: the transformed output would not parse ({error}) — files untouched", text: "{file}: cannot parse the proposed result ({error}). No file changes." }
+
+const CANCELLED: resultText.Pair = { today: "cancelled before applying — nothing written", text: "Canceled before apply. Nothing written." }
+
+const IN_FLIGHT: resultText.Pair = { today: "another live Mercury process is committing this exact change set (operation {operation}) — nothing written here", text: "Another Mercury process has a commit in progress for this exact change set (operation {operation}). Nothing written here." }
+
+const FAILED: resultText.Pair = { today: "apply FAILED ({reason}) — partial application is failure; every touched file was restored to its original bytes and VERIFIED by reread", text: "Apply failed ({reason}). Partial changes count as failure. Restored the original bytes of each affected file. Verified by a second read." }
+
+const INDETERMINATE: resultText.Pair = { today: "apply INDETERMINATE ({reason}) — final state differs from both plan and original at: {files}; re-read before relying on those files", text: "Apply status unknown ({reason}). Files that match neither plan nor original: {files}. Read them again before use." }

@@ -1,0 +1,320 @@
+type GlanceLabels = { usage: string, ctx: string, health: string, healthTone: int, healthGlyph: string }
+
+type StatusTone = { label: string, tone: int }
+
+type SectionFacts = {
+  input: helmLanesModelTypes.LanesInput,
+  tok: mercuryTokens.Tokens,
+  accent: int,
+  nowMs: int,
+  keptIds: string[],
+  crewEntries: helmLanesModelTypes.CrewEntry[],
+  crewShown: helmLanesModelTypes.CrewEntry[],
+  crewMore: int,
+  runsShown: helmLanesModelTypes.RunRow[],
+  runsMore: int,
+  runsLive: int,
+  viewingChild: bool,
+  mainChatTint: int,
+  workbenchRows: string[] | null,
+  solo: bool,
+  mission: string | null,
+  hintCap: int
+}
+
+function leadWindow(usage: providerUsage.ActiveSourceUsage): providerUsage.UsageWindowView | null {
+  for (const w of usage.windows) {
+    if (w.state == "live" && w.usedPct != null) {
+      return w
+    }
+  }
+  return null
+}
+
+function bindingPoolOf(usage: providerUsage.ActiveSourceUsage): providerUsage.UsageWindowView | null {
+  const binding = usage.binding
+  if (binding == null) {
+    return null
+  }
+  for (const pool of usage.pools) {
+    if (pool.state == "live" && pool.usedPct != null && pool.key == binding.window.key) {
+      return pool
+    }
+  }
+  return null
+}
+
+function usageGlanceLabel(reads: helmLanesModelTypes.GlanceReads): string {
+  const usage = reads.usage
+  const nowMs = reads.nowMs
+  const bindingPool = bindingPoolOf(usage)
+  let lead = leadWindow(usage)
+  if (bindingPool != null) {
+    lead = bindingPool
+  }
+  if (lead != null) {
+    const used = lead.usedPct ?? 0.0
+    const resets = lead.resetsAtMs
+    const age = usageFreshness.usageAgeTail(providerUsage.windowFacts(lead), nowMs)
+    const reset = resets == null ? "" : ` ${bindingPool != null ? quota.formatCountdownCoarse(resets - nowMs) : quota.formatCountdown(resets - nowMs)}`
+    return `${lead.label} ${Math.round(used)}%${reset}${age == null ? "" : ` ${age}`}`
+  }
+  if (usage.shape == "api-spend") {
+    const figure = reads.focusedUnpriced > 0
+      ? spendSpelling.formatSessionCost(reads.focusedSpendUSD, reads.focusedUnpriced)
+      : reads.focusedSpendUSD > 0.0 ? `$${spendSpelling.fixed(reads.focusedSpendUSD, 2)}` : "\u{2014}"
+    return `spend ${figure}`
+  }
+  return usage.absence ?? "usage \u{2014} after first reply"
+}
+
+function glanceLabelsOf(reads: helmLanesModelTypes.GlanceReads, tok: mercuryTokens.Tokens): GlanceLabels {
+  const ctx = reads.ctx
+  const chip = reads.chip
+  const ctxLabel = `ctx ${contextWindowContextFill.contextPercentLabel(ctx.usedPct, ctx.fillSource)} ${contextWindowContextFill.contextWindowLabel(ctx.window, ctx.windowSource, ctx.windowPinned, localCatalogue.isLocalModelId(reads.sessionModel))}`
+  const verdict = chip.verdict
+  const age = chip.ageMs
+  const health = verdict == null ? "health \u{2014} run /health" : `${verdict}${age == null ? "" : ` ${quota.formatCountdown(age)} old`}`
+  const healthTone = verdict == "fault" ? tok.failure : verdict == "caution" ? tok.warning : tok.textSecondary
+  const healthGlyph = verdict == "fault" ? glyphs.GLYPH.failed : verdict == "caution" ? glyphs.GLYPH.warn : ""
+  return { usage: usageGlanceLabel(reads), ctx: ctxLabel, health, healthTone, healthGlyph }
+}
+
+function statusTone(status: string, tok: mercuryTokens.Tokens): StatusTone {
+  switch (status) {
+    case "running":
+      return { label: "running", tone: tok.success }
+    case "pending":
+      return { label: "pending", tone: tok.textSecondary }
+    case "completed":
+      return { label: "done", tone: tok.textMuted }
+    case "failed":
+      return { label: "failed", tone: tok.failure }
+    case "killed":
+      return { label: "killed", tone: tok.failure }
+  }
+  return { label: status, tone: tok.textMuted }
+}
+
+function crewSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  if (facts.solo) {
+    return null
+  }
+  if (facts.crewEntries.length == 0 && facts.keptIds.length == 0) {
+    return null
+  }
+  const tok = facts.tok
+  const input = facts.input
+  let rows: helmLanesModelTypes.LanesRowSpec[] = [{
+    kind: "rail",
+    key: "crewroot",
+    glyph: glyphs.GLYPH.spark,
+    glyphColor: facts.viewingChild ? tok.textMuted : facts.accent,
+    name: crewmateWords.LEAD_ROW_NAME,
+    nameColor: facts.viewingChild ? tok.textPrimary : facts.accent,
+    nameBold: true,
+    marked: !facts.viewingChild,
+    directActivate: true,
+    row: { kind: "main", label: "crew:root" }
+  }]
+  for (const entry of facts.crewShown) {
+    const c = entry.row
+    const isViewing = input.viewingCrewmateTaskId != null && c.id == input.viewingCrewmateTaskId
+    const isMainChat = input.mainChatTaskId != null && c.id == input.mainChatTaskId
+    const base = statusTone(c.status, tok)
+    const finished = crewFacts.crewSettled(c.facts)
+    const greyed = finished && c.facts.state != "failed"
+    const idle = c.facts.state == "idle"
+    const live = c.status == "running" && !idle
+    const tokensVerb = live ? crewFacts.crewTokensLabel(c.facts) : null
+    const verbLabel = tokensVerb ?? crewFacts.crewStateLabel(c.facts)
+    rows.push({
+      kind: "rail",
+      key: `crew:${c.id}`,
+      glyph: isMainChat ? glyphs.GLYPH.star : live ? glyphs.GLYPH.busy : glyphs.stateMark(c.facts.state),
+      glyphColor: isMainChat ? tok.warning : isViewing ? facts.accent : live ? tok.success : tok.textMuted,
+      glyphLive: live && !isMainChat,
+      name: c.label,
+      nameColor: greyed ? tok.textMuted : tok.textPrimary,
+      nameBold: isViewing || isMainChat,
+      marked: isViewing,
+      tint: isMainChat ? facts.mainChatTint : isViewing ? tok.selection : null,
+      directActivate: true,
+      verb: verbLabel,
+      verbColor: greyed ? tok.textMuted : base.tone,
+      row: { kind: "crewmate", id: c.id, label: c.label }
+    })
+  }
+  if (facts.crewMore > 0) {
+    rows.push({ kind: "more", key: "crew:more", n: facts.crewMore, row: { kind: "command", command: "/crewmates", label: "crew:more" } })
+  }
+  return { key: "crew", glyph: glyphs.GLYPH.crew, label: "crew", count: `${facts.crewEntries.length}`, open: "/crewmates", rows }
+}
+
+function recentLaneLabel(log: transcriptEntries.SessionListing): string {
+  let cleaned = ""
+  for (const ch of errorLog.getListingDisplayTitle(log, "untitled")) {
+    cleaned += ch.charCodeAt(0) < 0x20 ? " " : ch
+  }
+  const words = cleaned.split(" ").filter(word => word != "").join(" ")
+  return words != "" ? words : "untitled"
+}
+
+function recentSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  if (!facts.solo) {
+    return null
+  }
+  let rows: helmLanesModelTypes.LanesRowSpec[] = []
+  const recent = facts.input.recent
+  for (const log of recent ?? []) {
+    const label = recentLaneLabel(log)
+    rows.push({ kind: "rail", key: `recent:${log.value}`, glyph: glyphs.GLYPH.pending, glyphColor: facts.tok.textMuted, name: label, nameColor: facts.tok.textSecondary, row: { kind: "command", command: "/sessions", label: `recent:${label}` } })
+  }
+  if (recent == null) {
+    rows.push({ kind: "text", key: "recent:scanning", text: "  scanning\u{2026}", color: facts.tok.textMuted })
+  }
+  if (rows.length == 0) {
+    return null
+  }
+  return { key: "recent", glyph: glyphs.GLYPH.read, label: "recent", open: "/sessions", rows }
+}
+
+function workbenchSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec {
+  const opens = commands.isBuilt("/workbench")
+  return {
+    key: "workbench",
+    glyph: glyphs.GLYPH.prompt,
+    label: "workbench",
+    open: opens ? "/workbench" : null,
+    rows: [{ kind: "card", key: "workbench:last", lines: facts.workbenchRows, row: opens ? { kind: "command", command: "/workbench", label: "workbench:last" } : null }]
+  }
+}
+
+function nextSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  if (!facts.solo) {
+    return null
+  }
+  let hints = ["/health", "/memory"]
+  if (facts.mission == null) {
+    hints.push("/goal")
+  }
+  let rows: helmLanesModelTypes.LanesRowSpec[] = []
+  for (const command of hints.filter(hint => commands.isBuilt(hint)).slice(0, facts.hintCap)) {
+    rows.push({ kind: "rail", key: `hint:${command}`, glyph: "", glyphColor: facts.tok.textMuted, name: command, nameColor: facts.tok.textMuted, row: { kind: "command", command, label: `hint:${command}` } })
+  }
+  if (rows.length == 0) {
+    return null
+  }
+  return { key: "next", glyph: glyphs.GLYPH.cursor, label: "next", open: "/help", rows }
+}
+
+function filesSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  if (facts.input.filesOff) {
+    return null
+  }
+  return {
+    key: "files",
+    glyph: glyphs.GLYPH.files,
+    label: "files",
+    count: facts.input.filesFolder,
+    open: "files",
+    rows: [{ kind: "rail", key: "files:browse", glyph: "\u{21b5}", glyphColor: facts.tok.textMuted, name: "browse", nameColor: facts.tok.textMuted, row: { kind: "files", label: "files:browse" } }]
+  }
+}
+
+function phoneSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  const phone = facts.input.phone
+  if (phone == null) {
+    return null
+  }
+  const ready = phone == "ready"
+  const tone = ready ? facts.tok.success : facts.tok.textSecondary
+  return {
+    key: "phone",
+    glyph: glyphs.GLYPH.handoff,
+    label: "phone",
+    open: "/phone",
+    rows: [
+      { kind: "rail", key: "phone:tailscale", glyph: "", glyphColor: tone, name: "tailscale", nameColor: tone, verb: ready ? null : "/phone", verbColor: tone, row: { kind: "command", command: "/phone", label: "phone:tailscale" } },
+      { kind: "rail", key: "phone:remote", glyph: "", glyphColor: facts.tok.textMuted, name: "remote", nameColor: facts.tok.textMuted }
+    ]
+  }
+}
+
+function muted(name: string, label: string, command: string, tok: mercuryTokens.Tokens): helmLanesModelTypes.LanesRowSpec {
+  return { kind: "rail", key: label, glyph: "", glyphColor: tok.textMuted, name, nameColor: tok.textSecondary, row: { kind: "command", command, label } }
+}
+
+function glanceSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  const glance = facts.input.glance
+  if (!facts.input.mergedVitals || glance == null) {
+    return null
+  }
+  const tok = facts.tok
+  const labels = glanceLabelsOf(glance, tok)
+  let rows: helmLanesModelTypes.LanesRowSpec[] = [muted(labels.usage, "tel:usage", "/usage", tok), muted(labels.ctx, "tel:ctx", "/context", tok)]
+  if (commands.isBuilt("/health")) {
+    rows.push({
+      kind: "rail",
+      key: "tel:health",
+      glyph: labels.healthGlyph,
+      glyphColor: labels.healthTone == tok.textSecondary ? tok.textMuted : labels.healthTone,
+      name: labels.health,
+      nameColor: labels.healthTone,
+      row: { kind: "command", command: "/health", label: "tel:health" }
+    })
+  }
+  return { key: "vitals", glyph: "", label: "usage", marginAlways: true, rows }
+}
+
+function formatSpan(ms: int): string {
+  const span: float = max(0, ms)
+  const s = Math.round(span / 1000)
+  if (s < 60) {
+    return `${s}s`
+  }
+  const secs: float = s
+  const m = secs / 60
+  if (m < 90) {
+    return `${Math.round(m)}m`
+  }
+  const h = m / 60
+  if (h < 48) {
+    const tenths = Math.round(h * 10)
+    return h < 10 ? `${tenths / 10}.${tenths % 10}h` : `${Math.round(h)}h`
+  }
+  return `${Math.round(h / 24)}d`
+}
+
+function runsSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  if (facts.solo || facts.runsShown.length == 0) {
+    return null
+  }
+  const tok = facts.tok
+  let rows: helmLanesModelTypes.LanesRowSpec[] = []
+  for (const r of facts.runsShown) {
+    const live = r.status == "running"
+    rows.push({ kind: "rail", key: `run:${r.id}`, glyph: live ? glyphs.GLYPH.busy : glyphs.GLYPH.pending, glyphColor: live ? tok.success : tok.textMuted, glyphLive: live, name: r.title, nameColor: live ? tok.textPrimary : tok.textSecondary, verb: live && r.startedAtMs > 0 ? `${r.kind} ${formatSpan(facts.nowMs - r.startedAtMs)}` : r.kind, verbColor: live ? tok.textSecondary : tok.textMuted, row: { kind: "command", command: `/runs ${r.id}`, label: `run:${r.id}` } })
+  }
+  if (facts.runsMore > 0) {
+    rows.push({ kind: "more", key: "runs:more", n: facts.runsMore, row: { kind: "command", command: "/runs", label: "runs:more" } })
+  }
+  return { key: "runs", glyph: glyphs.GLYPH.turns, label: "runs", count: `${facts.runsLive}`, open: "/runs", rows }
+}
+
+function missionSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  const mission = facts.mission
+  if (!facts.solo || mission == null) {
+    return null
+  }
+  return { key: "mission", glyph: glyphs.GLYPH.mission, label: "goal", open: "/goal", rows: [{ kind: "rail", key: "mission", glyph: glyphs.GLYPH.mission, glyphColor: facts.tok.success, name: mission, nameColor: facts.tok.textPrimary, row: { kind: "command", command: "/goal", label: "goal" } }] }
+}
+
+function saturnSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  const glance = facts.input.wakeGlance
+  if (glance == null) {
+    return null
+  }
+  const words = saturn.saturnWakeGlanceWords(glance, facts.nowMs)
+  return { key: "saturn", glyph: glyphs.GLYPH.inProgress, label: "schedule", open: "/schedule", rows: [{ kind: "rail", key: "wake:glance", glyph: glyphs.GLYPH.inProgress, glyphColor: facts.tok.success, name: words.name, nameColor: facts.tok.textSecondary, verb: words.verb, verbColor: facts.tok.textMuted, row: { kind: "command", command: "/schedule", label: "wake:glance" } }] }
+}

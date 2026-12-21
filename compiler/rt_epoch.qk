@@ -1,0 +1,12 @@
+type Event = { callback: int, counter: int }
+
+type Console = { callback: int, counter: int, argument: int }
+
+function event(h: block): Event {
+  return { callback: nativeEventAddress(), counter: nativeEpochBase() + 16 }
+}
+
+function console(h: block): Console {
+  const data = nativeEpochBase()
+  return { callback: nativeConsoleAddress(), counter: data + 24, argument: data + 32 }
+}

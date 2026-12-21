@@ -1,0 +1,46 @@
+const ORDER = "crash-resume:"
+
+type State = { select: Select.State, staged: crashResume.CrashResumeStaged, where: string }
+
+function options(): optionMap.SelectOption[] {
+  return [optionMap.textOption("resume", "Resume that session", ""), optionMap.textOption("dismiss", "Not now", "")]
+}
+
+function opened(staged: crashResume.CrashResumeStaged): composerSurface.Open uses files {
+  const cwd = staged.cwd
+  const base = cwd == null ? "" : paths.basename(filesPath.style(), cwd)
+  const where = cwd == null ? "" : ` in ${base == "" ? cwd : base}`
+  return { kind: "crashResume", crashResume: { select: Select.start(options(), 5, null, null), staged, where } }
+}
+
+function press(s: State, key: keys.Key, columns: int): composerSurface.Pressed {
+  if (key.name == "escape") {
+    return { surface: null, act: "none", text: "" }
+  }
+  const pressed = Select.press(s.select, Select.props(options()), key, columns)
+  if (pressed.event != "change") {
+    return { surface: { kind: "crashResume", crashResume: { ...s, select: pressed.state } }, act: "none", text: "" }
+  }
+  if (pressed.value != "resume") {
+    return { surface: null, act: "none", text: "" }
+  }
+  return { surface: null, act: "order", text: `${ORDER}${s.staged.sessionId}:${s.staged.transcriptPath}` }
+}
+
+function CrashResumeDialog(s: State, columns: int, rows: int, compact: bool): string[] {
+  const t = useMercuryTokens.tokens()
+  const center: widgetsComponents.Center = { view: "previous session crashed", subtitle: "", footer: `\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} choose${itemGap.GAP}esc dismisses`, footerWarning: "", captureInput: true, closeKeys: "esc-arrow", bodyScrolls: false }
+  const width = max(1, columns - 4)
+  const staged = s.staged
+  const component = staged.component
+  const what = `${staged.origin}${component != null && component != "" ? ` in ${component}` : ""} \u{2014} ${staged.message.slice(0, 80)}`
+  const which = `session ${staged.sessionId.slice(0, 8)}${s.where}${staged.moreCount > 0 ? `${itemGap.GAP}+${staged.moreCount} more report(s) in /health` : ""}`
+  const body = [
+    "",
+    color.paint(glyphs.truncateToWidth(what, width), t.textPrimary),
+    color.paint(glyphs.truncateToWidth(which, width), t.textSecondary),
+    "",
+    ...Select.view(s.select, Select.props(options()), columns, width)
+  ]
+  return widgetsComponents.CommandCenter(center, body, columns, rows, compact, t)
+}

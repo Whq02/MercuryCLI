@@ -1,0 +1,132 @@
+function flag(value: json.Value, key: string): bool {
+  const data = wirecore.at(value, key)
+  return data != null && data.kind == "bool" && data.bool
+}
+
+function mediaHostChoices(): hostStore.HostRecord[] uses files, shell fails hostStore.HostFailed {
+  return hostStore.hostRecords().filter(record => record.target != null && record.cluster == null && record.jobState == "ready" && record.status == "RUNNING")
+}
+
+function requireMediaHost(id: string): hostStore.HostRecord uses files, shell fails mediaSettings.MediaFailed {
+  const record = hostStore.readHostRecord(id) catch (e: hostStore.HostFailed) {
+    fail mediaSettings.MediaFailed { message: e.message }
+  }
+  if (record == null || record.status == "TERMINATED") {
+    fail mediaSettings.MediaFailed { message: llmhostWords.LLM_HOST_WORDS.terminatedPod }
+  }
+  if (record.status == "EXITED" || record.jobState == "stopped") {
+    fail mediaSettings.MediaFailed { message: llmhostWords.LLM_HOST_WORDS.stoppedDisk }
+  }
+  if (record.target == null || record.cluster != null || record.status != "RUNNING" || record.jobState != "ready") {
+    fail mediaSettings.MediaFailed { message: llmhostWords.LLM_HOST_WORDS.manage }
+  }
+  return record
+}
+
+function mediaHostLocation(given: mediaSettings.MediaSettings): string | null uses files, shell fails mediaSettings.MediaFailed {
+  const host = given.host ?? ""
+  if (host == "") {
+    return null
+  }
+  const record = requireMediaHost(host)
+  return llmhostWords.hostMachineName(record.vendor ?? "runpod", record.id)
+}
+
+const TRANSPORT = carried("mercury/integrations/media/mediaRemote.cjs")
+
+function entry(given: mediaSettings.MediaSettings): string uses files, shell fails mediaSettings.MediaFailed {
+  const explicit = given.serverPath
+  if (explicit != null) {
+    return explicit
+  }
+  const def = bundledExtensions.bundledRoster().find(row => row.name == "mercury-media")
+  if (def == null) {
+    fail mediaSettings.MediaFailed { message: "Media extension is missing. Reinstall Mercury." }
+  }
+  const style = filesPath.style()
+  return paths.join(style, paths.join(style, def.root, "server"), "server.js")
+}
+
+function remoteArgs(given: mediaSettings.MediaSettings, action: string, args: json.Value): string[] uses files, shell fails mediaSettings.MediaFailed {
+  const record = requireMediaHost(given.host ?? "")
+  const id = record.id
+  const target = record.target
+  if (target == null) {
+    fail mediaSettings.MediaFailed { message: llmhostWords.LLM_HOST_WORDS.manage }
+  }
+  const env = mediaSettings.mediaEnvironment(given)
+  const server = entry(given)
+  const root = mediaSettings.mediaRoot(given)
+  const stateFile = env.get("MEDIA_REMOTE_STATE") ?? ""
+  const name = llmhostWords.hostMachineName(record.vendor ?? "runpod", id)
+  try {
+    const ssh = hostSsh.sshArguments(target)
+    const scp = hostSsh.scpArguments(target)
+    const address = (target.user ?? "") == "" ? target.host : (target.user ?? "") + "@" + target.host
+    const request = json.stringify({ action, id, name, ssh, scp, target: address, root, server, stateFile, args })
+    return ["--input-type=commonjs", "-e", TRANSPORT, "--", request]
+  } catch (e: hostStore.HostFailed) {
+    fail mediaSettings.MediaFailed { message: e.message }
+  }
+}
+
+function request(given: mediaSettings.MediaSettings, action: string, args: json.Value): json.Value uses files, shell fails mediaSettings.MediaFailed {
+  const node = mediaBundle.nodeForMedia()
+  const command = [node].concat(remoteArgs(given, action, args))
+  let env = subprocessEnv.subprocessEnv(false)
+  compileCachePath.apply(env)
+  const libraries = optionalAdapters.nodeLibraryPath()
+  if (libraries != null) {
+    env.set("LD_LIBRARY_PATH", libraries)
+  }
+  const done = shell.run(command, { env }) catch {
+    e => fail mediaSettings.MediaFailed { message: prompts.mediaSpawnFailed(node) }
+  }
+  if (done.code != 0) {
+    fail mediaSettings.MediaFailed { message: done.stderr.trim() }
+  }
+  return json.parse(done.stdout) catch {
+    fail mediaSettings.MediaFailed { message: "Media setup returned an unreadable response." }
+  }
+}
+
+function readMediaHostDefaults(given: mediaSettings.MediaSettings): { imageModel: string, videoModel: string } uses files, shell fails mediaSettings.MediaFailed {
+  const value = request(given, "defaults", null)
+  return { imageModel: wirecore.text(value, "imageModel"), videoModel: wirecore.text(value, "videoModel") }
+}
+
+function setMediaHostDefaults(given: mediaSettings.MediaSettings, imageModel: string | null, videoModel: string | null) uses files, shell fails mediaSettings.MediaFailed {
+  let patch: Map<string, json.Value> = new Map()
+  if (imageModel != null) {
+    patch.set("imageModel", jsonvalue.text(imageModel))
+  }
+  if (videoModel != null) {
+    patch.set("videoModel", jsonvalue.text(videoModel))
+  }
+  request(given, "set", { kind: "map", map: patch })
+}
+
+function readMediaHostSnapshot(given: mediaSettings.MediaSettings): mediaSetup.MediaSnapshot uses files, shell fails mediaSettings.MediaFailed {
+  const snapshot = request(given, "snapshot", null)
+  const catalogue = mediaCatalogue.readMediaCatalogue(given)
+  const root = mediaSettings.mediaRoot(given)
+  const config = mediaConfig.readMediaConfig(root)
+  const totalMemoryBytes = wirecore.number(snapshot, "totalMemoryBytes")
+  const usableMemoryBytes = wirecore.number(snapshot, "usableMemoryBytes")
+  const freeBytes = wirecore.number(snapshot, "freeBytes")
+  const rows = mediaSetup.mediaRows(catalogue, root, { totalMemoryBytes, usableMemoryBytes }, freeBytes, wirecore.list(snapshot, "files"))
+  const active = wirecore.at(snapshot, "runtime")
+  const runtimeInstalled = flag(active, "installed")
+  const variant = wirecore.text(active, "variant")
+  const runtime = mediaSetup.mediaRuntimeChoice(catalogue, "nvidia", null, "linux-x64", runtimeInstalled ? variant : "")
+  return { root, host: given.host, location: mediaHostLocation(given), runtimeInstalled, runtime, catalogue, config, totalMemoryBytes, usableMemoryBytes, freeBytes, rows }
+}
+
+function refreshMediaHostActivity(id: string) uses files, shell fails mediaSettings.MediaFailed {
+  const given: mediaSettings.MediaSettings = { host: id }
+  const path = mediaSettings.mediaEnvironment(given).get("MEDIA_REMOTE_STATE") ?? ""
+  const found = catch files.stat(path)
+  if (found.ok) {
+    request(given, "activity", null)
+  }
+}

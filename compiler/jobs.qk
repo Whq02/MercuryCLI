@@ -1,0 +1,803 @@
+const STEP = "main.main$step"
+const TURNABLE = 0x100000000
+
+function signalRoot(functions: schema.Piece[]): bool {
+  for (const p of functions) {
+    if (!p.name.startsWith("rt_") && p.texts.indexOf("rt_clock.signal") >= 0) {
+      for (const word of p.ops) {
+        if ((word & 127) == opcode.CALL && ilist.text(p, word) == "rt_clock.signal") { return true }
+      }
+    }
+  }
+  return false
+}
+
+function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Piece[]): bool {
+  if (!t.spawning && !t.remembering) {
+    return false
+  }
+  let spots: string[][] = []
+  let codes: Map<string, int> = new Map()
+  let sizes: Map<string, int> = new Map()
+  let gives: Map<string, int> = new Map()
+  let index: Map<string, int> = new Map()
+  for (let i = 0; i < functions.length; i += 1) {
+    index.set(functions[i].name, i)
+    let shapes: string[] = []
+    for (const word of functions[i].ops) {
+      const code = word & 127
+      if (code == opcode.INTR) {
+        const at = word >> 8 & 0xffffff
+        const text = functions[i].texts[at]
+        if (text.length > closures.INVOKE.length && text.startsWith(closures.INVOKE)) {
+          shapes.push(text.slice(closures.INVOKE.length + 1, text.length))
+          functions[i].texts[at] = closures.INVOKE
+        }
+      } else if (code == opcode.SPAWN || code == opcode.NAMED) {
+        const name = ilist.text(functions[i], word)
+        if (!codes.has(name)) { codes.set(name, codes.size) }
+      }
+    }
+    spots.push(shapes)
+  }
+  let values: Map<string, int> = new Map()
+  for (const id of t.arrows) {
+    if (t.forms[t.nodes[id].ty] == typekey.FUNCTION) {
+      values.set(closures.ARROW + String(id), t.nodes[id].ty)
+    }
+  }
+  alone(t, b, functions, index, spots, values)
+  if (codes.size == 0) {
+    if (!index.has("main.main") || !signalRoot(functions)) { return false }
+    codes.set("main.main", 0)
+  }
+  let on: bool[] = []
+  let calls: int[][] = []
+  for (const p of functions) {
+    on.push(codes.has(p.name))
+    calls.push(on[on.length - 1] || p.name.startsWith("rt_") ? [] : waits(p, codes, index))
+  }
+  let waiting: Map<string, int[]> = new Map()
+  let grew = true
+  while (grew) {
+    grew = false
+    for (let i = 0; i < functions.length; i += 1) {
+      if (!on[i] && (coded(calls[i], on) || paused(t, spots[i], waiting))) {
+        codes.set(functions[i].name, codes.size)
+        on[i] = true
+        grew = true
+        const held = values.get(functions[i].name)
+        if (held != null) {
+          hold(waiting, closures.shape(t, held, false), held)
+          hold(waiting, closures.shape(t, held, true), held)
+        }
+      }
+    }
+  }
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.FN && codes.has(callbackAbi.PREFIX + t.nodes[root].target)) {
+      diag.reject(t, b, root, "return from a system callback without waiting: start or await a job after the system call returns")
+    }
+  }
+  for (const id of t.arenas) {
+    const call = t.nodes[id].kids[0]
+    if (t.nodes[id].target == arenas.RUNTIME && codes.has(t.nodes[call].target)) {
+      diag.reject(t, b, call, "call a function that cannot pause in arena: " + t.nodes[call].target + " waits for a door or a job")
+    }
+  }
+  for (const order of t.orders) {
+    const ty = t.nodes[order].ty
+    if (t.nodes[order].tag == tag.ARROW ? codes.has(closures.ARROW + String(order)) : t.forms[ty] == typekey.FUNCTION && compatible(t, waiting, closures.shape(t, ty, false), t.sigs[t.outer[ty]].doors)) {
+      diag.reject(t, b, order, "order with a comparator that does not wait: sort calls it between two items, where no job can pause")
+    }
+  }
+  let levels: int[][] = []
+  for (const piece of functions) {
+    if (codes.has(piece.name)) {
+      const before = depths(piece)
+      levels.push(before)
+      sizes.set(piece.name, piece.slots + before[piece.ops.length] + 2)
+    }
+  }
+  let heaps: Map<string, int> = new Map()
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.FN && typekey.heap(t.nodes[root].ty)) {
+      gives.set(t.nodes[root].target, 1)
+    }
+    if (t.nodes[root].tag == tag.FN) {
+      const params = t.nodes[t.nodes[root].kids[0]].kids
+      let mask = 0
+      for (let i = 0; i < params.length; i += 1) {
+        if (typekey.heap(t.nodes[params[i]].ty)) {
+          mask = mask | 1 << i
+        }
+      }
+      heaps.set(t.nodes[root].target, mask)
+    }
+  }
+  let next = 0
+  for (let i = 0; i < functions.length; i += 1) {
+    if (codes.has(functions[i].name)) {
+      functions[i] = step(t, functions[i], codes, sizes, gives, heaps, spots[i], waiting, levels[next])
+      next += 1
+    }
+  }
+  functions.push(holds.bare(driver(t, b, codes, at(sizes, "main.main"))))
+  functions.push(stepper(codes))
+  functions.push(callbackAbi.syncEntry())
+  for (let i = 0; i < functions.length; i += 1) {
+    for (let k = 0; k < functions[i].ops.length; k += 1) {
+      const word = functions[i].ops[k]
+      const index = word >> 8 & 0xffffff
+      if ((word & 127) == opcode.CALL) {
+        const name = functions[i].texts[index]
+        const next = target(opcode.CALL, name)
+        if (next != name) { functions[i].texts[index] = next }
+      } else if ((word & 127) == opcode.FUNC && codes.has(functions[i].texts[index])) {
+        const name = functions[i].texts[index]
+        const packed = -1 - (at(codes, name) | at(sizes, name) << 24)
+        if (packed << 32 >> 32 == packed) {
+          functions[i].ops[k] = opcode.CONST | packed << 32
+        } else {
+          functions[i].ops[k] = opcode.CONST | 128 | functions[i].wide.length << 32
+          functions[i].wide.push(packed)
+        }
+      }
+    }
+  }
+  return true
+}
+
+function alone(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piece[], index: Map<string, int>, asks: string[][], values: Map<string, int>) {
+  let doors: Map<int, int> = new Map()
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.FN && ast.isDoor(t, root) && memory.named(t, b, root)) {
+      const body = index.get(t.nodes[root].target + doorwrap.BODY)
+      if (body != null) {
+        doors.set(body, root)
+      }
+    }
+  }
+  if (doors.size == 0) {
+    return
+  }
+  let own: Map<int, bool> = new Map()
+  for (const id of t.arrows) {
+    const piece = index.get(closures.ARROW + String(id))
+    if (piece != null && t.called.has(id)) {
+      own.set(piece, true)
+    }
+  }
+  let placed: Map<int, string> = new Map()
+  let mixed: Map<string, bool> = new Map()
+  let loose: Map<string, bool> = new Map()
+  fields(t, placed, mixed, loose)
+  let held: Map<string, int[]> = new Map()
+  let wants: Map<int, string[]> = new Map()
+  for (const id of t.arrows) {
+    const piece = index.get(closures.ARROW + String(id))
+    const ty = values.get(closures.ARROW + String(id))
+    if (piece != null && ty != null && !own.has(piece)) {
+      wants.set(piece, t.sigs[t.outer[ty]].doors)
+      const field = placed.get(id)
+      for (const bare of [false, true]) {
+        const shape = closures.shape(t, ty, bare)
+        if (field == null || loose.has(field)) {
+          hold(held, shape, piece)
+        }
+        if (field != null) {
+          hold(held, `${shape}\n${field}`, piece)
+        }
+      }
+    }
+  }
+  let known: Map<int, int[]> = new Map()
+  for (const start of doors.keys()) {
+    const root = doors.get(start)
+    if (root != null && b.error == "") {
+      reaches(t, b, functions, index, asks, held, wants, mixed, own, doors, known, start, root)
+    }
+  }
+}
+
+function hold(mut held: Map<string, int[]>, key: string, piece: int) {
+  let pieces: int[] = []
+  const known = held.get(key)
+  if (known != null) {
+    pieces = known
+  }
+  pieces.push(piece)
+  held.set(key, pieces)
+}
+
+function valued(t: schema.Tree, id: int): bool {
+  const ty = t.nodes[id].ty
+  return ty > 0 && t.forms[typekey.base(t, ty)] == typekey.FUNCTION
+}
+
+function fields(t: schema.Tree, mut placed: Map<int, string>, mut mixed: Map<string, bool>, mut loose: Map<string, bool>) {
+  let named: Map<int, bool> = new Map()
+  for (const node of t.nodes) {
+    if ((node.tag == tag.CALL || node.tag == tag.ASSIGN) && node.kids.length > 0 && node.kids[0] >= 0 && closures.read(t, node.kids[0])) {
+      named.set(node.kids[0], true)
+    }
+  }
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    const node = t.nodes[id]
+    if ((node.tag == tag.MEMBER || node.tag == tag.OPTIONAL_MEMBER) && valued(t, id) && !named.has(id)) {
+      loose.set(node.text, true)
+    } else if (node.tag == tag.RECORD_LIT) {
+      const known = node.ty > 0 && t.forms[typekey.base(t, node.ty)] != typekey.MAP
+      for (const entry of node.kids) {
+        if (entry >= 0 && t.nodes[entry].tag == tag.ENTRY && t.nodes[entry].kids.length == 1) {
+          put(t, placed, mixed, t.nodes[entry].text, t.nodes[entry].kids[0], known)
+        }
+      }
+    } else if (node.tag == tag.ASSIGN && node.kids.length == 2 && closures.read(t, node.kids[0])) {
+      put(t, placed, mixed, t.nodes[node.kids[0]].text, node.kids[1], true)
+    }
+  }
+}
+
+function put(t: schema.Tree, mut placed: Map<int, string>, mut mixed: Map<string, bool>, field: string, value: int, known: bool) {
+  if (value < 0) {
+    return
+  }
+  if (known && t.nodes[value].tag == tag.ARROW) {
+    placed.set(value, field)
+  } else if (t.nodes[value].tag == tag.ARROW || valued(t, value)) {
+    mixed.set(field, true)
+  }
+}
+
+function reaches(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piece[], index: Map<string, int>, asks: string[][], held: Map<string, int[]>, wants: Map<int, string[]>, mixed: Map<string, bool>, own: Map<int, bool>, doors: Map<int, int>, mut known: Map<int, int[]>, start: int, root: int) {
+  const names = memory.learn(t, b, root).names
+  const name = t.nodes[root].text
+  const kept = t.nodes[names[0]].text
+  let seen: Map<int, int> = new Map()
+  let queue = [start]
+  seen.set(start, start)
+  for (let k = 0; k < queue.length; k += 1) {
+    if (!known.has(queue[k])) {
+      known.set(queue[k], reached(functions[queue[k]], index, asks[queue[k]], held, wants, mixed, own))
+    }
+    for (const to of pieces(known, queue[k])) {
+      if (to < 0) {
+        diag.reject(t, b, root, `call the function outside door function ${name}: ${name} names ${kept} and runs alone, and a function value it calls${through(t, functions, seen, start, queue[k])} awaits`)
+        return
+      }
+      const other = doors.get(to)
+      if (other != null) {
+        for (const each of memory.learn(t, b, other).names) {
+          if (memory.listed(names, each)) {
+            diag.reject(t, b, root, `call the function outside door function ${name}: ${name} names ${t.nodes[each].text} and runs alone, and a function value it calls${through(t, functions, seen, start, queue[k])} reaches ${t.nodes[other].text}, which names ${t.nodes[each].text} too`)
+            return
+          }
+        }
+      }
+      if (!seen.has(to)) {
+        seen.set(to, queue[k])
+        queue.push(to)
+      }
+    }
+  }
+}
+
+function through(t: schema.Tree, functions: schema.Piece[], seen: Map<int, int>, start: int, last: int): string {
+  let arrow = -1
+  let at = last
+  while (at != start) {
+    const name = functions[at].name
+    if (name.startsWith(closures.ARROW)) {
+      arrow = diag.number(name, closures.ARROW.length, name.length)
+    }
+    const before = seen.get(at)
+    at = before == null ? start : before
+  }
+  if (arrow < 0) {
+    return ""
+  }
+  const place = diag.at(t, t.nodes[arrow].tok, "")
+  return ", the arrow at " + place.slice(0, place.length - 2) + ","
+}
+
+function pieces(known: Map<int, int[]>, piece: int): int[] {
+  const found = known.get(piece)
+  return found == null ? [] : found
+}
+
+function reached(p: schema.Piece, index: Map<string, int>, shapes: string[], held: Map<string, int[]>, wants: Map<int, string[]>, mixed: Map<string, bool>, own: Map<int, bool>): int[] {
+  let found: int[] = []
+  let count = 0
+  for (const word of p.ops) {
+    const code = word & 127
+    if (code == opcode.AWAIT) {
+      found.push(-1)
+    } else if (code == opcode.CALL) {
+      const to = index.get(ilist.text(p, word))
+      if (to != null) {
+        found.push(to)
+      }
+    } else if (code == opcode.FUNC) {
+      const to = index.get(ilist.text(p, word))
+      if (to != null && own.has(to)) {
+        found.push(to)
+      }
+    } else if (code == opcode.INTR && count < shapes.length && ilist.text(p, word) == closures.INVOKE) {
+      const tab = shapes[count].indexOf("\t")
+      const key = shapes[count].slice(0, tab)
+      const open = shapes[count].slice(tab + 1, shapes[count].length).split(",")
+      const cut = key.indexOf("\n")
+      for (const to of taken(held, key)) {
+        if (flows(wants, to, open)) {
+          found.push(to)
+        }
+      }
+      if (cut >= 0 && mixed.has(key.slice(cut + 1, key.length))) {
+        for (const to of taken(held, key.slice(0, cut))) {
+          if (flows(wants, to, open)) {
+            found.push(to)
+          }
+        }
+      }
+      count += 1
+    }
+  }
+  return found
+}
+
+function accepts(doors: string[], open: string[]): bool {
+  for (const door of doors) {
+    if (open.indexOf(door) < 0) { return false }
+  }
+  return true
+}
+
+function flows(wants: Map<int, string[]>, piece: int, open: string[]): bool {
+  const doors = wants.get(piece)
+  return doors == null || accepts(doors, open)
+}
+
+function taken(held: Map<string, int[]>, key: string): int[] {
+  const found = held.get(key)
+  return found == null ? [] : found
+}
+
+function compatible(t: schema.Tree, waiting: Map<string, int[]>, shape: string, open: string[]): bool {
+  const candidates = waiting.get(shape)
+  if (candidates != null) {
+    for (const ty of candidates) {
+      if (accepts(t.sigs[t.outer[ty]].doors, open)) { return true }
+    }
+  }
+  return false
+}
+
+function suspends(t: schema.Tree, waiting: Map<string, int[]>, spot: string): bool {
+  const tab = spot.indexOf("\t")
+  const signature = spot.slice(0, tab).split("\n")[0]
+  return compatible(t, waiting, signature, spot.slice(tab + 1, spot.length).split(","))
+}
+
+function paused(t: schema.Tree, shapes: string[], waiting: Map<string, int[]>): bool {
+  for (const shape of shapes) {
+    if (suspends(t, waiting, shape)) {
+      return true
+    }
+  }
+  return false
+}
+
+function target(code: int, text: string): string {
+  return code == opcode.CALL && text == "rt_door.call" ? "rt_job.door" : text
+}
+
+function waits(p: schema.Piece, codes: Map<string, int>, index: Map<string, int>): int[] {
+  let out: int[] = []
+  for (const word of p.ops) {
+    const code = word & 127
+    if (code == opcode.SPAWN || code == opcode.NAMED || code == opcode.AWAIT) {
+      return [-1]
+    }
+    if (code == opcode.CALL) {
+      const text = ilist.text(p, word)
+      if (text == "rt_door.call" || codes.has(text)) {
+        return [-1]
+      }
+      const to = index.get(text)
+      if (to != null) {
+        out.push(to)
+      }
+    }
+  }
+  return out
+}
+
+function coded(calls: int[], on: bool[]): bool {
+  for (const k of calls) {
+    if (k < 0 || on[k]) {
+      return true
+    }
+  }
+  return false
+}
+
+function at(table: Map<string, int>, key: string): int {
+  const found = table.get(key)
+  return found == null ? 0 : found
+}
+
+function shift(word: int): int {
+  switch (word & 127) {
+    case opcode.CONST:
+    case opcode.HEAP:
+    case opcode.DATA:
+    case opcode.SHAPE:
+    case opcode.FUNC:
+    case opcode.LOAD:
+    case opcode.STACK:
+    case opcode.ADDR:
+    case opcode.DUP:
+      return 1
+    case opcode.SAVE:
+    case opcode.DROP:
+    case opcode.ZERO:
+    case opcode.BINARY:
+    case opcode.RETURN:
+    case opcode.RAISE:
+    case opcode.FLAG:
+      return -1
+    case opcode.PUT:
+      return -2
+    case opcode.CALL:
+    case opcode.INTR:
+    case opcode.SPAWN:
+      return 1 - (word >> 32)
+    case opcode.NAMED:
+      return -1 - (word >> 32)
+  }
+  return 0
+}
+
+function peak(p: schema.Piece): int {
+  let known: Map<int, int> = new Map()
+  return survey(p, known, false)[0]
+}
+
+function depths(p: schema.Piece): int[] {
+  let known: Map<int, int> = new Map()
+  return survey(p, known, true)
+}
+
+function landings(p: schema.Piece): int[] {
+  let known: Map<int, int> = new Map()
+  survey(p, known, false)
+  let held: int[] = []
+  for (let k = 0; k < p.labels; k += 1) {
+    const found = known.get(k)
+    held.push(found == null ? -1 : found)
+  }
+  return held
+}
+
+function survey(p: schema.Piece, mut known: Map<int, int>, keep: bool): int[] {
+  let before: int[] = []
+  let settled = -1
+  while (known.size != settled) {
+    settled = known.size
+    before = []
+    let depth = 0
+    let peak = 0
+    let live = true
+    for (const word of p.ops) {
+      const code = word & 127
+      const n = word >> 32
+      if (code == opcode.LABEL) {
+        const joined = known.get(n)
+        if (joined != null) {
+          depth = joined
+          live = true
+        } else if (live) {
+          known.set(n, depth)
+        }
+      }
+      if (keep) {
+        before.push(depth)
+      }
+      if (live) {
+        depth += shift(word)
+        const high = code == opcode.READ && n != 0 ? depth + 1 : depth
+        peak = high > peak ? high : peak
+        if ((code == opcode.JUMP || code == opcode.ZERO) && !known.has(n)) {
+          known.set(n, depth)
+        }
+        if (code == opcode.CHECK && n >= 0 && !known.has(n)) {
+          known.set(n, 1)
+        }
+        if (code == opcode.JUMP || code == opcode.RETURN || code == opcode.RAISE) {
+          live = false
+        }
+      }
+    }
+    before.push(peak)
+  }
+  return before
+}
+
+function cell(mut q: schema.Piece, index: int) {
+  ilist.load(q, 0)
+  ilist.number(q, 32 + 8 * index)
+  ilist.binary(q, "+")
+}
+
+function park(mut q: schema.Piece, words: int, count: int) {
+  for (let i = words - count; i < words; i += 1) {
+    cell(q, i)
+    ilist.swap(q)
+    ilist.put(q)
+  }
+}
+
+function unpark(mut q: schema.Piece, words: int, count: int) {
+  for (let i = 1; i <= count; i += 1) {
+    cell(q, words - i)
+    ilist.read(q)
+  }
+}
+
+function enter(mut q: schema.Piece, words: int, depth: int) {
+  park(q, words, depth)
+  cell(q, -1)
+  cell(q, words - depth)
+  ilist.put(q)
+  ilist.heap(q)
+  ilist.load(q, 0)
+}
+
+function pause(mut q: schema.Piece, mut stops: int[], call: string, argc: int, mark: int) {
+  ilist.number(q, stops.length | mark)
+  stops.push(ilist.label(q))
+  ilist.call(q, call, argc)
+  ilist.finish(q)
+  ilist.here(q, stops[stops.length - 1])
+}
+
+function quit(mut q: schema.Piece, call: string) {
+  ilist.heap(q)
+  ilist.swap(q)
+  ilist.load(q, 0)
+  ilist.swap(q)
+  ilist.call(q, call, 3)
+  ilist.finish(q)
+}
+
+function settle(mut q: schema.Piece, words: int, below: int, handler: int) {
+  if (handler >= 0) {
+    const fine = ilist.label(q)
+    cell(q, words - below - 1)
+    ilist.read(q)
+    ilist.dup(q)
+    ilist.zero(q, fine)
+    ilist.jump(q, handler)
+    ilist.here(q, fine)
+    ilist.drop(q)
+  }
+  unpark(q, words, below)
+  cell(q, words - below - 2)
+  ilist.read(q)
+}
+
+function stepper(codes: Map<string, int>): schema.Piece {
+  let q = lower.piece(STEP, 1, 2)
+  const top = ilist.label(q)
+  const done = ilist.label(q)
+  let stops: int[] = []
+  ilist.load(q, 0)
+  ilist.read(q)
+  ilist.save(q, 1)
+  ilist.jump(q, top)
+  for (const name of codes.keys()) {
+    stops.push(ilist.label(q))
+    ilist.here(q, stops[stops.length - 1])
+    ilist.load(q, 0)
+    ilist.call(q, name + "#", 1)
+    ilist.drop(q)
+    ilist.jump(q, done)
+  }
+  ilist.here(q, top)
+  route(q, stops, 0, stops.length - 1)
+  ilist.here(q, done)
+  ilist.number(q, 0)
+  ilist.finish(q)
+  return q
+}
+
+function route(mut q: schema.Piece, stops: int[], low: int, high: int) {
+  if (low == high) {
+    ilist.jump(q, stops[low])
+    return
+  }
+  const middle = (low + high + 1) >> 1
+  const right = ilist.label(q)
+  ilist.load(q, 1)
+  ilist.number(q, middle)
+  ilist.binary(q, "<")
+  ilist.zero(q, right)
+  route(q, stops, low, middle - 1)
+  ilist.here(q, right)
+  route(q, stops, middle, high)
+}
+
+function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>, gives: Map<string, int>, heaps: Map<string, int>, shapes: string[], waiting: Map<string, int[]>, levels: int[]): schema.Piece {
+  const words = at(sizes, p.name)
+  let asks = 0
+  let q = lower.piece(p.name + "#", 1, 2)
+  q.jobBytes = layout.JOB_FRAME + words * 8
+  q.shows = p.shows
+  q.labels = p.labels
+  const pick = ilist.label(q)
+  const exit = ilist.label(q)
+  let raised = false
+  let stops: int[] = [ilist.label(q)]
+  let path = ""
+  let line = 0
+  ilist.jump(q, pick)
+  ilist.here(q, stops[0])
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const word = p.ops[i]
+    const code = word & 127
+    const n = word >> 32
+    const text = ilist.text(p, word)
+    if (code == opcode.LINE) {
+      path = text
+      line = n
+    }
+    const depth = levels[i]
+    const to = code == opcode.SPAWN ? "rt_job.launch" : code == opcode.NAMED ? "rt_job.named" : code == opcode.CALL && codes.has(text) ? "rt_job.enter" : ""
+    let handler = -1
+    if ((code == opcode.CALL || code == opcode.INTR || code == opcode.AWAIT) && (p.ops[i + 1] & 127) == opcode.CHECK) {
+      handler = p.ops[i + 1] < 0 ? exit : p.ops[i + 1] >> 32
+      i += 1
+    }
+    if (handler == exit || code == opcode.RAISE) {
+      raised = true
+    }
+    const value = code == opcode.INTR && text == closures.INVOKE
+    if (value) {
+      asks += 1
+    }
+    if (value && suspends(t, waiting, shapes[asks - 1])) {
+      const direct = ilist.label(q)
+      const done = ilist.label(q)
+      const from = words - depth + n - 1
+      enter(q, words, depth)
+      cell(q, from)
+      ilist.read(q)
+      ilist.dup(q)
+      ilist.number(q, 0)
+      ilist.binary(q, "<")
+      ilist.zero(q, direct)
+      ilist.number(q, n - 1)
+      pause(q, stops, "rt_job.call", 5, 0)
+      settle(q, words, depth - n + 1, handler)
+      ilist.swap(q)
+      ilist.drop(q)
+      ilist.jump(q, done)
+      ilist.here(q, direct)
+      ilist.drop(q)
+      ilist.drop(q)
+      ilist.drop(q)
+      unpark(q, words, depth)
+      ilist.copy(q, p, word)
+      if (handler >= 0) {
+        ilist.check(q, handler)
+      }
+      ilist.here(q, done)
+    } else if (to != "") {
+      enter(q, words, depth)
+      ilist.number(q, at(codes, text))
+      ilist.number(q, n)
+      ilist.number(q, at(sizes, text))
+      if (code == opcode.CALL) {
+        q.jobCalls.push(text + "#")
+        pause(q, stops, to, 6, 0)
+        settle(q, words, depth - n, handler)
+      } else {
+        ilist.number(q, at(gives, text))
+        ilist.number(q, at(heaps, text))
+        if (code == opcode.NAMED) {
+          ilist.data(q, line == 0 ? "" : path + ":" + String(line))
+        }
+        pause(q, stops, to, code == opcode.NAMED ? 9 : 8, 0)
+        unpark(q, words, depth - n + (code == opcode.SPAWN ? 1 : -1))
+      }
+    } else if (code == opcode.AWAIT) {
+      ilist.save(q, 1)
+      enter(q, words, depth - 1)
+      ilist.load(q, 1)
+      ilist.data(q, path)
+      ilist.number(q, line)
+      ilist.data(q, text)
+      pause(q, stops, "rt_job.join", 7, depth == 1 ? TURNABLE : 0)
+      settle(q, words, depth - 1, handler)
+    } else if (code == opcode.LOAD) {
+      cell(q, n)
+      ilist.read(q)
+    } else if (code == opcode.SAVE) {
+      cell(q, n)
+      ilist.swap(q)
+      ilist.put(q)
+    } else if (code == opcode.ADDR) {
+      cell(q, n)
+    } else if (code == opcode.RETURN) {
+      quit(q, "rt_job.complete")
+    } else if (code == opcode.RAISE) {
+      ilist.jump(q, exit)
+    } else {
+      ilist.copy(q, p, word)
+      if (handler >= 0) {
+        ilist.check(q, handler)
+      }
+      if (code == opcode.CALL && text == "rt_door.call") {
+        park(q, words, depth - 3)
+        ilist.heap(q)
+        ilist.load(q, 0)
+        pause(q, stops, "rt_job.again", 3, depth - 3 == 1 ? TURNABLE : 0)
+        unpark(q, words, depth - 3)
+        ilist.heap(q)
+        ilist.swap(q)
+        ilist.call(q, "rt_job.settled", 2)
+        raised = raised || handler < 0
+        ilist.check(q, handler < 0 ? exit : handler)
+      }
+    }
+  }
+  if (raised) {
+    ilist.here(q, exit)
+    quit(q, "rt_job.raise")
+  }
+  ilist.here(q, pick)
+  cell(q, -3)
+  ilist.read(q)
+  ilist.save(q, 1)
+  route(q, stops, 0, stops.length - 1)
+  return q
+}
+
+function driver(t: schema.Tree, b: schema.Table, codes: Map<string, int>, words: int): schema.Piece {
+  let q = lower.piece("main.main", 1, 1)
+  const top = ilist.label(q)
+  const done = ilist.label(q)
+  ilist.heap(q)
+  ilist.load(q, 0)
+  ilist.number(q, t.stamp)
+  ilist.number(q, at(codes, "main.main"))
+  ilist.number(q, words)
+  ilist.shape(q, assembly.REGISTRY)
+  ilist.call(q, "rt_job.begin", 6)
+  ilist.drop(q)
+  jobemit.faults(t, q)
+  jobemit.words(t, b, q)
+  ilist.heap(q)
+  ilist.func(q, STEP)
+  ilist.func(q, callbackAbi.SYNC)
+  ilist.call(q, "rt_job.stepper", 3)
+  ilist.drop(q)
+  ilist.heap(q)
+  ilist.call(q, "rt_job.landing", 1)
+  ilist.call(q, "rt_fault.arm", 1)
+  ilist.drop(q)
+  ilist.here(q, top)
+  ilist.heap(q)
+  ilist.call(q, "rt_job.next", 1)
+  ilist.dup(q)
+  ilist.save(q, 0)
+  ilist.zero(q, done)
+  ilist.load(q, 0)
+  ilist.call(q, STEP, 1)
+  ilist.drop(q)
+  ilist.jump(q, top)
+  ilist.here(q, done)
+  jobemit.finish(t, b, q)
+  return q
+}

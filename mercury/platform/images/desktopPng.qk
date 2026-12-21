@@ -1,0 +1,81 @@
+function encode(frame: png.Pixels32, photo: bool): string uses shell {
+  const bytes = native(frame, photo) catch { null }
+  if (bytes != null && desktopPreview.sized(bytes, "png", frame.width, frame.height)) return bytes
+  return png.encode32(frame, true, "fast")
+}
+
+door function native(frame: png.Pixels32, photo: bool): string | null uses shell fails system.Missing {
+  if (files.system() == "macos") return imageIO(frame)
+  if (frame.red != 2 || frame.green != 1 || frame.blue != 0) return null
+  if (files.system() == "windows") return nativeImage.wic(frame.bytes, frame.width, frame.height, false, frame.stride)
+  if (files.system() == "linux") return libpng(frame, photo)
+  return null
+}
+
+door function imageIO(frame: png.Pixels32): string | null uses shell fails system.Missing {
+  const memory = system.memory(frame.bytes.length)
+  if (memory == 0) return null
+  let refs: int[] = []
+  try {
+    system.write(memory, frame.bytes)
+    const provider = system.call(macDesktop.cg("CGDataProviderCreateWithData"), "pppp>p", [0, memory, frame.bytes.length, 0])
+    if (provider == 0) return null
+    refs.push(provider)
+    const space = system.call(macDesktop.cg("CGColorSpaceCreateDeviceRGB"), ">p", [])
+    if (space == 0) return null
+    refs.push(space)
+    const layout = frame.red == 2 ? 0x2006 : frame.red == 3 ? 0x2005 : frame.red == 0 ? 0x4005 : 0x4006
+    const picture = system.call(macDesktop.cg("CGImageCreate"), "ppppppppppp>p", [frame.width, frame.height, 8, 32, frame.stride, space, layout, provider, 0, 0, 0])
+    if (picture == 0) return null
+    refs.push(picture)
+    return nativeImage.pictureData(picture, false)
+  } finally {
+    for (let i = refs.length - 1; i >= 0; i -= 1) macDesktop.release(refs[i])
+    system.release(memory)
+  }
+}
+
+const PIXMAN = "libpixman-1.so.0"
+const PIXMAN_X8R8G8B8 = 0x20020888
+const PIXMAN_B8G8R8 = 0x18030888
+const PNG_IMAGE_VERSION = 1
+const PNG_FORMAT_RGB = 2
+const PNG_IMAGE_FLAG_FAST = 2
+
+door function libpng(frame: png.Pixels32, photo: bool): string | null uses shell fails system.Missing {
+  const make = windowNative.symbol(PIXMAN, "pixman_image_create_bits")
+  const copy = windowNative.symbol(PIXMAN, "pixman_image_composite32")
+  const drop = windowNative.symbol(PIXMAN, "pixman_image_unref")
+  const encode = windowNative.symbol("libpng16.so.16", "png_image_write_to_memory")
+  const width = frame.width
+  const height = frame.height
+  const stride = (width * 3 + 3) & ~3
+  const capacity = (width * 4 + 1) * height + 4096
+  const memory = system.memory(frame.bytes.length)
+  const rgb = system.memory(stride * height)
+  const image = system.memory(112)
+  const output = system.memory(capacity)
+  let source = 0
+  let target = 0
+  try {
+    if (memory == 0 || rgb == 0 || image == 0 || output == 0) return null
+    system.write(memory, frame.bytes)
+    source = system.call(make, "ppppp>p", [PIXMAN_X8R8G8B8, width, height, memory, frame.stride])
+    target = system.call(make, "ppppp>p", [PIXMAN_B8G8R8, width, height, rgb, stride])
+    if (source == 0 || target == 0) return null
+    system.call(copy, "pppppppppppp>v", [1, source, 0, target, 0, 0, 0, 0, 0, 0, width, height])
+    system.setWord(image + 8, 4, PNG_IMAGE_VERSION)
+    system.setWord(image + 12, 4, width)
+    system.setWord(image + 16, 4, height)
+    system.setWord(image + 20, 4, PNG_FORMAT_RGB)
+    if (photo) system.setWord(image + 24, 4, PNG_IMAGE_FLAG_FAST)
+    const size = image + 104
+    system.setWord(size, 8, capacity)
+    if (system.call(encode, "ppppppp>i", [image, output, size, 0, rgb, stride, 0]) == 0) return null
+    return system.read(output, system.word(size, 8))
+  } finally {
+    if (source != 0) system.call(drop, "p>i", [source])
+    if (target != 0) system.call(drop, "p>i", [target])
+    for (const address of [memory, rgb, image, output]) system.release(address)
+  }
+}

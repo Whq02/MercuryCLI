@@ -1,0 +1,52 @@
+function keep(h: block, token: int, at: number, count: number, value: int): int {
+  let roots = load(h + layout.CONSTS)
+  if (roots == 0) {
+    roots = rt_heap.alloc(h, count * 8)
+    for (let i = 0; i < count; i += 1) {
+      store(roots + i * 8, 0)
+    }
+    store(h + layout.CONSTS, roots)
+  }
+  fix(h, value)
+  store(roots + at * 8, value)
+  rt_arena.resume(h, token)
+  return value
+}
+
+function fix(h: block, value: int): int {
+  const pending = rt_list.make(h, 0, 8)
+  rt_list.push(h, pending, value)
+  while (load(pending + layout.LENGTH) > 0) {
+    const at = rt_list.pop(h, pending, 0)
+    const shape = at == 0 ? 0 : load(at + layout.SHAPE)
+    if (shape != 0 && load(at + layout.SHARED) != layout.STATIC) {
+      store(at + layout.SHARED, layout.STATIC)
+      const kind = load(shape)
+      if (kind > 0) {
+        for (let i = 0; i < kind; i += 1) {
+          if (load(shape + 16 + i * 16) != 0) {
+            rt_list.push(h, pending, load(at + layout.FIELDS + i * 8))
+          }
+        }
+      } else if (kind == layout.REFS_TAG) {
+        each(h, pending, load(at + layout.DATA), load(at + layout.LENGTH))
+      } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
+        if (load(rt_map.settle(at) + layout.STRING_KEYS) != 0) {
+          each(h, pending, load(at + layout.DATA), load(at + layout.LENGTH))
+        }
+        if (kind == layout.MAP_REFS_TAG) {
+          each(h, pending, load(at + layout.VALUES), load(at + layout.LENGTH))
+        }
+      }
+    }
+  }
+  rt_share.lose(h, pending)
+  return 0
+}
+
+function each(h: block, pending: list, at: block, count: number): int {
+  for (let i = 0; i < count; i += 1) {
+    rt_list.push(h, pending, load(at + i * 8))
+  }
+  return 0
+}

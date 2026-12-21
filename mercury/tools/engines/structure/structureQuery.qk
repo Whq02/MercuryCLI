@@ -1,0 +1,599 @@
+const MAX_FILES_SCANNED = 3000
+const MAX_FILES_PARSED = 500
+const MAX_MATCH_TEXT = 400
+const DEFAULT_LIMIT = 50
+const MAX_LIMIT = 200
+const MAX_SOURCE_BYTES = 2000000
+const SKIP_DIRS = ["node_modules", ".git", "dist", "build", "out", "coverage", ".venv", "venv", "__pycache__", ".next", ".cache", "vendor"]
+const LINE_BREAKS = ["\n", "\r", "\u{2028}", "\u{2029}"]
+
+type Seen = { at: int, kind: string, start: int, end: int, startRow: int, startColumn: int, endRow: int, endColumn: int, synthetic: bool }
+
+type Verdict = { matched: bool, name: string | null }
+
+type Found = { match: structureContracts.StructureMatch, seen: Seen }
+
+type Discovered = { files: string[], scanned: int, truncatedWalk: bool, readFailures: structureContracts.ParseFailure[] }
+
+type Scan = { matches: structureContracts.StructureMatch[], parsed: int, parseFailures: structureContracts.ParseFailure[], truncated: bool }
+
+type Located = { id: string, edits: structureTransform.Edit[], refuse: ideResult.Note | null }
+
+type Plan = { parseError: string, located: Located[] }
+
+type Explained = { parseError: string, ancestry: string[] | null }
+
+type Opening = { parseError: string, opens: bool, start: int, end: int, startLine: int, endLine: int, kind: string }
+
+let grammarEngine: grammarFacility.LoadedEngine | null = null
+
+function matchesGlob(value: string, glob: string): bool {
+  if (!glob.includes("*")) {
+    return value == glob
+  }
+  const parts = glob.split("*")
+  if (!value.startsWith(parts[0])) {
+    return false
+  }
+  let at = parts[0].length
+  for (let k = 1; k < parts.length - 1; k += 1) {
+    const hit = value.indexOf(parts[k], at)
+    if (hit < 0 || broken(value.slice(at, hit))) {
+      return false
+    }
+    at = hit + parts[k].length
+  }
+  const last = parts[parts.length - 1]
+  const tail = value.length - last.length
+  return tail >= at && value.endsWith(last) && !broken(value.slice(at, tail))
+}
+
+function broken(gap: string): bool {
+  for (const b of LINE_BREAKS) {
+    if (gap.includes(b)) {
+      return true
+    }
+  }
+  return false
+}
+
+function admitsScannedFile(rel: string, globs: string[] | null): bool {
+  if (globs == null) {
+    return true
+  }
+  for (const g of globs) {
+    if (matchesGlob(rel, g)) {
+      return true
+    }
+  }
+  return false
+}
+
+function nodeFailure(denied: bool, call: string, path: string): string {
+  return denied ? `EACCES: permission denied, ${call} '${path}'` : `ENOENT: no such file or directory, ${call} '${path}'`
+}
+
+function walk(mut found: Discovered, root: string, dir: string, prefix: string, globs: string[] | null) uses files {
+  if (found.truncatedWalk) {
+    return
+  }
+  let entries: files.Entry[] = []
+  try {
+    entries = files.list(dir)
+  } catch (e: files.NotFound) {
+    const rel = structureScanPaths.posixRelative(root, dir)
+    found.readFailures.push({ file: rel == "" ? "." : rel, message: nodeFailure(false, "scandir", dir) })
+    return
+  } catch (e: files.Denied) {
+    const rel = structureScanPaths.posixRelative(root, dir)
+    found.readFailures.push({ file: rel == "" ? "." : rel, message: nodeFailure(true, "scandir", dir) })
+    return
+  }
+  entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+  for (const entry of entries) {
+    if (found.truncatedWalk) {
+      return
+    }
+    if (entry.name.startsWith(".")) {
+      continue
+    }
+    let kind = entry.kind
+    const rel = prefix + entry.name
+    if (kind == "link") {
+      const full = paths.join(filesPath.style(), dir, entry.name)
+      try {
+        kind = files.stat(full).kind
+      } catch (e: files.NotFound) {
+        if (tsFacility.isSupportedSourceFile(entry.name)) {
+          found.readFailures.push({ file: rel, message: nodeFailure(false, "stat", full) })
+        }
+        continue
+      } catch (e: files.Denied) {
+        found.readFailures.push({ file: rel, message: nodeFailure(true, "stat", full) })
+        continue
+      }
+    }
+    if (kind == "folder") {
+      if (!SKIP_DIRS.includes(entry.name)) {
+        walk(found, root, paths.join(filesPath.style(), dir, entry.name), `${rel}/`, globs)
+      }
+    } else if (kind == "file") {
+      found.scanned += 1
+      if (found.scanned > MAX_FILES_SCANNED) {
+        found.truncatedWalk = true
+        return
+      }
+      if (!tsFacility.isSupportedSourceFile(entry.name)) {
+        continue
+      }
+      if (admitsScannedFile(rel, globs)) {
+        found.files.push(rel)
+      }
+    }
+  }
+}
+
+function discoverSourceFiles(root: string, fileGlobs: string[] | null): Discovered uses files {
+  let found: Discovered = { files: [], scanned: 0, truncatedWalk: false, readFailures: [] }
+  walk(found, root, root, "", structureScanPaths.normalizeFileGlobs(fileGlobs))
+  found.files.sort()
+  return found
+}
+
+function preFilterToken(query: structureContracts.StructureQuery): string | null {
+  for (const candidate of [query.name, query.callee, query.module, query.value]) {
+    if (candidate == null || candidate == "") {
+      continue
+    }
+    const literalHead = candidate.split("*")[0]
+    if (literalHead.length >= 3) {
+      return literalHead
+    }
+  }
+  return null
+}
+
+function units(text: string): int {
+  let count = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const b = text.charCodeAt(i)
+    if ((b & 0xc0) != 0x80) {
+      count += b >= 0xf0 ? 2 : 1
+    }
+  }
+  return count
+}
+
+function prefix(text: string, limit: int): string {
+  let count = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const b = text.charCodeAt(i)
+    if ((b & 0xc0) != 0x80) {
+      count += b >= 0xf0 ? 2 : 1
+      if (count > limit) {
+        return text.slice(0, i)
+      }
+    }
+  }
+  return text
+}
+
+function seen(tree: treesitter.Tree, i: int): Seen | null {
+  const n = tree.nodes[i]
+  const parent = n.parent < 0 ? "" : tree.nodes[n.parent].type
+  if (n.field == "left" && parent == "for_in_statement" && tsFacility.field(tree, n.parent, "kind") >= 0) {
+    return { at: i, kind: "VariableDeclaration", start: n.start, end: n.end, startRow: n.startRow, startColumn: n.startColumn, endRow: n.endRow, endColumn: n.endColumn, synthetic: true }
+  }
+  if (n.field == "parameter" && parent == "catch_clause") {
+    const typed = tsFacility.field(tree, n.parent, "type")
+    const last = typed < 0 ? n : tree.nodes[typed]
+    return { at: i, kind: "VariableDeclaration", start: n.start, end: last.end, startRow: n.startRow, startColumn: n.startColumn, endRow: last.endRow, endColumn: last.endColumn, synthetic: true }
+  }
+  const kind = tsFacility.kindOf(tree, i)
+  if (kind == "") {
+    return null
+  }
+  const first = tree.nodes[tsFacility.outermost(tree, i)]
+  let last = n
+  if ((n.type == "function_signature" || n.type == "abstract_method_signature" || n.type == "method_signature") && n.parent >= 0) {
+    const siblings = tree.nodes[n.parent].children
+    const next = siblings.indexOf(i) + 1
+    if (next < siblings.length && !tree.nodes[siblings[next]].named && tree.nodes[siblings[next]].type == ";") {
+      last = tree.nodes[siblings[next]]
+    }
+  }
+  return { at: i, kind, start: first.start, end: last.end, startRow: first.startRow, startColumn: first.startColumn, endRow: last.endRow, endColumn: last.endColumn, synthetic: false }
+}
+
+function matchId(relFile: string, start: int, end: int, kind: string, text: string): string {
+  return `sm-${hash.sha1Hex(`${relFile}:${start}:${end}:${kind}:${prefix(text, 200)}`).slice(0, 12)}`
+}
+
+function nodeName(t: tsNative.Source, i: int): string | null {
+  const name = tsNative.child(t, i, "name")
+  if (name == 0) return null
+  return t.nodes[name].kind == "StringLiteral" ? tsFacility.cooked(tsNative.code(t, name)) : tsNative.code(t, name)
+}
+
+function named(q: structureContracts.StructureQuery, n: string | null): Verdict {
+  const wanted = q.name ?? ""
+  return { matched: wanted == "" || (n != null && matchesGlob(n, wanted)), name: n }
+}
+
+function matchNode(t: tsNative.Source, i: int, q: structureContracts.StructureQuery): Verdict {
+  const select = q.select ?? ""
+  const wanted = q.name ?? ""
+  const n = t.nodes[i]
+  const k = n.kind
+  const no: Verdict = { matched: false, name: null }
+  if (select == "call" && k == "CallExpression") {
+    const callee = tsNative.code(t, tsNative.child(t, i, "expression"))
+    return (q.callee ?? "") != "" && !matchesGlob(callee, q.callee ?? "") ? no : named(q, callee)
+  }
+  if (select == "import" && k == "ImportDeclaration" || select == "export" && k == "ExportDeclaration") {
+    const source = tsNative.child(t, i, "moduleSpecifier")
+    const spec = t.nodes[source].kind == "StringLiteral" ? tsFacility.cooked(tsNative.code(t, source)) : ""
+    if ((q.module ?? "") != "" && !matchesGlob(spec, q.module ?? "")) return no
+    if (wanted != "") {
+      let hit = false
+      for (let j = i + 1; j < n.after; j += 1) {
+        const shape = t.nodes[j].kind
+        if (select == "import" ? ["ImportClause", "ImportSpecifier", "NamespaceImport"].includes(shape) : shape == "ExportSpecifier") {
+          const name = nodeName(t, j)
+          if (name != null && matchesGlob(name, wanted)) hit = true
+        }
+      }
+      if (!hit) return no
+    }
+    return { matched: true, name: spec }
+  }
+  if (select == "export") {
+    if (k == "ExportAssignment") return named(q, "default")
+    let exported = false
+    for (const c of n.children) {
+      if (t.nodes[c].kind == "ExportKeyword") exported = true
+    }
+    if (!exported) return no
+    if (k != "VariableStatement") return named(q, nodeName(t, i))
+    let names: string[] = []
+    let matches = wanted == ""
+    for (const c of t.nodes[tsNative.child(t, i, "declarationList")].children) {
+      const name = nodeName(t, c)
+      if (name == null) continue
+      names.push(name)
+      if (matchesGlob(name, wanted)) matches = true
+    }
+    return { matched: matches, name: names.join(", ") }
+  }
+  if (select == "string" && (k == "StringLiteral" || k == "NoSubstitutionTemplateLiteral")) {
+    const value = tsFacility.cooked(tsNative.code(t, i))
+    return { matched: value.includes(q.value ?? "") && (wanted == "" || matchesGlob(value, wanted)), name: prefix(value, 40) }
+  }
+  if (select == "jsx-element" && (k == "JsxElement" || k == "JsxSelfClosingElement")) {
+    const tag = k == "JsxElement" ? tsNative.child(t, i, "openingElement") : i
+    return named(q, tsNative.code(t, tsNative.child(t, tag, "tagName")))
+  }
+  const accepted = match (select) {
+    "function" => k == "FunctionDeclaration" || k == "VariableDeclaration" && ["ArrowFunction", "FunctionExpression"].includes(t.nodes[tsNative.child(t, i, "initializer")].kind),
+    "class" => k == "ClassDeclaration" || k == "ClassExpression",
+    "interface" => k == "InterfaceDeclaration",
+    "type-alias" => k == "TypeAliasDeclaration",
+    "enum" => k == "EnumDeclaration",
+    "method" => k == "MethodDeclaration",
+    "variable" => k == "VariableDeclaration",
+    "property" => k == "PropertyAssignment" || k == "ShorthandPropertyAssignment",
+    _ => false
+  }
+  return accepted ? named(q, nodeName(t, i)) : no
+}
+
+function withinOk(t: tsNative.Source, i: int, within: string): bool {
+  if (within == "") return true
+  const colon = within.indexOf(":")
+  const shape = colon < 0 ? within : within.slice(0, colon)
+  const name = colon < 0 ? "" : within.slice(colon + 1)
+  for (let j = t.nodes[i].parent; j != 0; j = t.nodes[j].parent) {
+    const k = t.nodes[j].kind
+    if (shape == "class" && (k == "ClassDeclaration" || k == "ClassExpression") || shape == "interface" && k == "InterfaceDeclaration" || shape == "function" && ["FunctionDeclaration", "MethodDeclaration", "ArrowFunction", "FunctionExpression"].includes(k)) {
+      if (name == "") return true
+      let own = nodeName(t, j)
+      const p = t.nodes[j].parent
+      if (own == null && (k == "ArrowFunction" || k == "FunctionExpression") && t.nodes[p].kind == "VariableDeclaration") own = nodeName(t, p)
+      if (own != null && matchesGlob(own, name)) return true
+    }
+  }
+  return false
+}
+
+function queryMatches(tree: tsNative.Source, text: string, rel: string, query: structureContracts.StructureQuery, limit: int, wanted: string[]): Found[] {
+  const anchor = snapshotAnchor.mintFileAnchor(text)
+  let remaining: Set<string> = new Set()
+  for (const id of wanted) remaining.add(id)
+  let found: Found[] = []
+  let cursor = 0
+  let start = 0
+  for (let i = 1; i < tree.nodes.length && found.length < limit; i += 1) {
+    const verdict = matchNode(tree, i, query)
+    if (!verdict.matched || !withinOk(tree, i, query.within ?? "")) continue
+    const n = tree.nodes[i]
+    if (n.start < cursor) {
+      cursor = 0
+      start = 0
+    }
+    start += workspaceEditApply.bytesToUnits(text, cursor, n.start)
+    cursor = n.start
+    const length = workspaceEditApply.bytesToUnits(text, n.start, n.end)
+    const kind = tsNative.displayKind(n.kind)
+    const nodeText = text.slice(n.start, n.end)
+    const id = matchId(rel, start, start + length, kind, nodeText)
+    if (wanted.length > 0) {
+      if (!remaining.has(id)) continue
+      remaining.delete(id)
+    }
+    const p = tsNative.position(tree, n.start)
+    const endPos = tsNative.position(tree, n.end)
+    const s: Seen = { at: i, kind, start: n.start, end: n.end, startRow: p.line, startColumn: p.character, endRow: endPos.line, endColumn: endPos.character, synthetic: false }
+    const name = verdict.name ?? ""
+    found.push({ match: { id, file: rel, range: { startLine: p.line + 1, startCol: p.character + 1, endLine: endPos.line + 1, endCol: endPos.character + 1 }, kind, text: length > MAX_MATCH_TEXT ? `${prefix(nodeText, MAX_MATCH_TEXT)}\u{2026}` : nodeText, context: `${name != "" ? `${name} \u{2014} ` : ""}${prefix(nodeText.split("\n")[0].trim(), 160)}`, anchor }, seen: s })
+    if (wanted.length > 0 && remaining.size == 0) break
+  }
+  return found
+}
+
+type Parsed = { tree: tsNative.Source, parseErrors: string[] }
+
+function nativeParse(mut compiler: Compiler, fileName: string, text: string): Parsed uses shell, network, clock fails lspServerManager.LspError {
+  const prior = compiler.parsed.get(fileName)
+  if (prior != null && prior.tree.text == text) return prior
+  const tree = tsNative.parse(compiler.session, fileName, text)
+  let parseErrors: string[] = []
+  if ((tree.nodes[1].flags & 0x28000) != 0) {
+    const response = tsNative.request(compiler.session, "transpileModule", `{"input":${json.stringify(text)},"options":{"fileName":${json.stringify(fileName)},"reportDiagnostics":true}}`)
+    for (const d of wirecore.list(response, "diagnostics")) {
+      if (wirecore.number(d, "category") != 1) continue
+      const pos = wirecore.at(d, "startPosition")
+      const label = pos == null ? "" : `${wirecore.number(pos, "line") + 1}:${wirecore.number(pos, "character") + 1} `
+      parseErrors.push(`${label}${wirecore.text(d, "text")}`)
+      if (parseErrors.length == 5) break
+    }
+  }
+  const parsed: Parsed = { tree, parseErrors }
+  if (prior != null) {
+    compiler.weight -= syntaxWeight(prior.tree)
+    compiler.parsed.delete(fileName)
+  }
+  const weight = syntaxWeight(tree)
+  if (weight <= SYNTAX_BUDGET) {
+    while (compiler.weight + weight > SYNTAX_BUDGET) {
+      const oldest = compiler.parsed.keys()[0]
+      compiler.weight -= syntaxWeight(compiler.parsed[oldest].tree)
+      compiler.parsed.delete(oldest)
+    }
+    compiler.parsed.set(fileName, parsed)
+    compiler.weight += weight
+  }
+  return parsed
+}
+
+const SYNTAX_BUDGET = 16777216
+
+function syntaxWeight(tree: tsNative.Source): int {
+  return tree.text.length + tree.lines.length * 8 + tree.nodes.length * 192
+}
+
+type Compiler = { root: string, session: tsNative.Session, parsed: Map<string, Parsed>, weight: int }
+
+let parked: Compiler | null = null
+
+door function unpark(): Compiler | null {
+  const old = parked
+  parked = null
+  return old
+}
+
+function acquire(root: string): Compiler uses files, shell, network, clock fails grammarFacility.Unavailable {
+  const held = unpark()
+  if (held != null) {
+    let old = held
+    if (old.root == root && rpcChild.alive(old.session.channel) && old.session.confined == toolExecution.confined()) {
+      return old
+    }
+    rpcChild.close(old.session.channel)
+  }
+  let session = tsNative.open(root) catch (e: lspServerManager.LspError) {
+    fail grammarFacility.Unavailable { note: e.message }
+  }
+  session.retained = true
+  return { root, session, parsed: new Map(), weight: 0 }
+}
+
+door function park(compiler: Compiler) uses shell, network {
+  let old = parked
+  parked = compiler
+  if (old != null) rpcChild.close(old.session.channel)
+}
+
+function nativeFile(root: string, fileName: string, text: string): Parsed uses files, shell, network, clock fails grammarFacility.Unavailable {
+  let compiler = acquire(root)
+  const parsed = nativeParse(compiler, fileName, text) catch (e: lspServerManager.LspError) {
+    rpcChild.close(compiler.session.channel)
+    fail grammarFacility.Unavailable { note: e.message }
+  }
+  park(compiler)
+  return parsed
+}
+
+function scan(root: string, rels: string[], query: structureContracts.StructureQuery, limit: int): Scan uses files, shell, network, clock fails grammarFacility.Unavailable {
+  let compiler = acquire(root)
+  const result = scanWith(compiler, rels, query, limit) catch (e: lspServerManager.LspError) {
+    rpcChild.close(compiler.session.channel)
+    fail grammarFacility.Unavailable { note: e.message }
+  }
+  park(compiler)
+  return result
+}
+
+function scanWith(mut compiler: Compiler, rels: string[], query: structureContracts.StructureQuery, limit: int): Scan uses files, shell, network, clock fails lspServerManager.LspError {
+  const preToken = preFilterToken(query)
+  let made: Scan = { matches: [], parsed: 0, parseFailures: [], truncated: false }
+  for (const rel of rels) {
+    if (made.matches.length >= limit || made.parsed >= MAX_FILES_PARSED) {
+      made.truncated = true
+      break
+    }
+    const full = paths.join(filesPath.style(), compiler.root, rel)
+    let text = ""
+    try {
+      text = files.read(full)
+    } catch (e: files.NotFound) {
+      made.parseFailures.push({ file: rel, message: nodeFailure(false, "open", full) })
+      continue
+    } catch (e: files.Denied) {
+      made.parseFailures.push({ file: rel, message: nodeFailure(true, "open", full) })
+      continue
+    }
+    if (text.length > MAX_SOURCE_BYTES && units(text) > MAX_SOURCE_BYTES || (preToken != null && !text.includes(preToken))) {
+      continue
+    }
+    made.parsed += 1
+    const parsed = nativeParse(compiler, full, text)
+    if (parsed.parseErrors.length > 0) {
+      made.parseFailures.push({ file: rel, message: parsed.parseErrors[0] })
+      continue
+    }
+    for (const hit of queryMatches(parsed.tree, text, rel, query, limit - made.matches.length, [])) {
+      made.matches.push(hit.match)
+    }
+  }
+  return made
+}
+
+door function parseErrorsOf(fileName: string, text: string): string[] uses files, shell, network, clock fails grammarFacility.Unavailable {
+  if (grammarEngine == null) {
+    grammarEngine = grammarFacility.loadGrammarEngine()
+  }
+  return parseErrorsWith(grammarEngine, fileName, text)
+}
+
+function parseErrorsWith(mut engine: grammarFacility.LoadedEngine, fileName: string, text: string): string[] uses files, shell, network, clock fails grammarFacility.Unavailable {
+  return tsFacility.parseSource(engine, fileName, text).parseErrors
+}
+
+function plan(root: string, rel: string, text: string, query: structureContracts.StructureQuery, wanted: string[], transform: structureContracts.StructureTransform): Plan uses files, shell, network, clock fails grammarFacility.Unavailable {
+  const parsed = nativeFile(root, paths.join(filesPath.style(), root, rel), text)
+  if (parsed.parseErrors.length > 0) {
+    return { parseError: parsed.parseErrors[0], located: [] }
+  }
+  let located: Located[] = []
+  for (const hit of queryMatches(parsed.tree, text, rel, query, wanted.length, wanted)) {
+    located.push(structureTransform.editsForMatch(parsed.tree, text, hit.seen, hit.match, transform))
+  }
+  return { parseError: "", located }
+}
+
+function explain(root: string, rel: string, text: string, query: structureContracts.StructureQuery, id: string): Explained uses files, shell, network, clock fails grammarFacility.Unavailable {
+  const parsed = nativeFile(root, paths.join(filesPath.style(), root, rel), text)
+  if (parsed.parseErrors.length > 0) {
+    return { parseError: parsed.parseErrors[0], ancestry: null }
+  }
+  for (const hit of queryMatches(parsed.tree, text, rel, query, 1, [id])) {
+    let chain = [hit.seen.kind]
+    let cur = parsed.tree.nodes[hit.seen.at].parent
+    while (cur > 1) {
+      chain = [tsNative.displayKind(parsed.tree.nodes[cur].kind), ...chain]
+      cur = parsed.tree.nodes[cur].parent
+    }
+    return { parseError: "", ancestry: chain }
+  }
+  return { parseError: "", ancestry: null }
+}
+
+door function blockAt(fileName: string, text: string, line: int): Opening uses files, shell, network, clock fails grammarFacility.Unavailable {
+  if (grammarEngine == null) {
+    grammarEngine = grammarFacility.loadGrammarEngine()
+  }
+  return blockWith(grammarEngine, fileName, text, line)
+}
+
+function blockWith(mut engine: grammarFacility.LoadedEngine, fileName: string, text: string, line: int): Opening uses files, shell, network, clock fails grammarFacility.Unavailable {
+  const parsed = tsFacility.parseSource(engine, fileName, text)
+  let made: Opening = { parseError: parsed.parseErrors.length > 0 ? parsed.parseErrors[0] : "", opens: false, start: 0, end: 0, startLine: 0, endLine: 0, kind: "" }
+  if (made.parseError != "") {
+    return made
+  }
+  let stack = [0]
+  while (stack.length > 0) {
+    const i = stack[stack.length - 1]
+    stack.pop()
+    const s = seen(parsed.tree, i)
+    if (s != null) {
+      if (s.startRow + 1 == line) {
+        return { parseError: "", opens: true, start: s.start, end: s.end, startLine: s.startRow + 1, endLine: s.endRow + 1, kind: s.kind }
+      }
+      if (s.startRow + 1 > line) {
+        continue
+      }
+    }
+    const children = parsed.tree.nodes[i].children
+    for (let k = children.length - 1; k >= 0; k -= 1) {
+      stack.push(children[k])
+    }
+  }
+  return made
+}
+
+function queryJson(query: structureContracts.StructureQuery): string {
+  let fields: string[] = []
+  const select = query.select
+  if (select != null) {
+    fields.push(`"select":${json.stringify(select)}`)
+  }
+  const name = query.name
+  if (name != null) {
+    fields.push(`"name":${json.stringify(name)}`)
+  }
+  const callee = query.callee
+  if (callee != null) {
+    fields.push(`"callee":${json.stringify(callee)}`)
+  }
+  const moduleGlob = query.module
+  if (moduleGlob != null) {
+    fields.push(`"module":${json.stringify(moduleGlob)}`)
+  }
+  const value = query.value
+  if (value != null) {
+    fields.push(`"value":${json.stringify(value)}`)
+  }
+  const within = query.within
+  if (within != null) {
+    fields.push(`"within":${json.stringify(within)}`)
+  }
+  const globs = query.files
+  if (globs != null) {
+    fields.push(`"files":${json.stringify(globs)}`)
+  }
+  const limit = query.limit
+  if (limit != null) {
+    fields.push(`"limit":${limit}`)
+  }
+  return `{${fields.join(",")}}`
+}
+
+function runStructureQuery(root: string, query: structureContracts.StructureQuery): structureContracts.StructureQueryResult uses files, shell, network, clock fails grammarFacility.Unavailable {
+  const started = clock.now()
+  const limit = math.min(math.max(query.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT)
+  const discovered = discoverSourceFiles(root, query.files ?? null)
+  const made = scan(root, discovered.files, query, limit)
+  const base = paths.basename(filesPath.style(), root)
+  return {
+    id: `sq-${hash.sha1Hex(`{"query":${queryJson(query)},"root":${json.stringify(base)}}`).slice(0, 10)}`,
+    query,
+    root,
+    scanned: discovered.scanned,
+    parsed: made.parsed,
+    parseFailures: discovered.readFailures.concat(made.parseFailures).slice(0, 10),
+    matches: made.matches,
+    truncated: discovered.truncatedWalk || made.truncated,
+    elapsedMs: clock.now() - started
+  }
+}

@@ -1,0 +1,7 @@
+function call(command: commands.Command): processSlashCommand.Answer uses screen, files, shell {
+  const opened: Help.Opened = { commands: commands.builtinCommands().filter(each => !each.isHidden && commands.isCommandEnabled(each)) }
+  if (!chat.modal(panes.help(opened))) {
+    processSlashCommand.refuseUnavailable(command)
+  }
+  return "done"
+}

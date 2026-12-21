@@ -1,0 +1,3 @@
+function resourceKinds(): resourceContracts.ResourceAdapter[] {
+  return [gitAdapter.ADAPTER, journeyAdapter.ADAPTER, serviceAdapter.ADAPTER, structureAdapter.ADAPTER, testAdapter.ADAPTER, ideAdapter.ADAPTER, missionAdapter.ADAPTER, projectAdapter.ADAPTER, repoAdapter.ADAPTER, transcriptAdapter.ADAPTER, workbenchAdapter.ADAPTER]
+}

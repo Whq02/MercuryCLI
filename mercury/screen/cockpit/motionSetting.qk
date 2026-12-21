@@ -1,0 +1,49 @@
+const MOTION_SETTINGS = ["auto", "full", "reduced", "off"]
+
+const MOTION_DOORS = "the Motion row of /config"
+
+function readMotionSetting(): string uses files, shell {
+  const raw = globalConfig.getGlobalConfig().motion ?? ""
+  return MOTION_SETTINGS.includes(raw) ? raw : "auto"
+}
+
+function setMotionSetting(next: string): string uses files, shell, clock {
+  globalConfig.updateGlobalConfig(config => {
+    let out = config
+    if (next == "auto") {
+      out.delete("motion")
+    } else {
+      out.set("motion", next)
+    }
+    return out
+  })
+  return next
+}
+
+function motionValueWords(setting: string): string uses files, shell {
+  if (setting != "auto") {
+    return setting
+  }
+  return `auto${itemGap.GAP}${motionGovernor.governedMotionLevel(motionGovernor.readMotion(), "clock")}`
+}
+
+function motionReceiptWords(setting: string): string uses files, shell {
+  if (setting == "auto") {
+    return `motion follows the machine again (${motionValueWords("auto")}) \u{2014} applies now`
+  }
+  return `motion ${setting}${itemGap.GAP}set by you \u{2014} applies now`
+}
+
+function motionDetailLines(): string[] uses files, shell {
+  const facts = motionGovernor.motionGovernorFacts(motionGovernor.readMotion())
+  let lines = [`now: ${facts.effective}${facts.posture == "auto" ? ` (auto \u{2014} the governor says ${facts.level})` : " (set by you)"}`, `reduced cadence: ${facts.reducedPeriodMs} ms a tick (${motionGovernor.REDUCED_FLOOR_MS} ms floor)`]
+  if (!critterIdle.critterIdleEnabled()) {
+    lines.push("MERCURY_CRITTER_IDLE=0 holds the critter part off")
+  }
+  if (!liveGlyphs.liveGlyphsEnabled()) {
+    lines.push("MERCURY_LIVE_GLYPHS=0 holds the glyph part off")
+  }
+  lines.push("doors: /config")
+  lines.push("the status line says reduced while reduced")
+  return lines
+}

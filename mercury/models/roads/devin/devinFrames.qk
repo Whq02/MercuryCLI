@@ -1,0 +1,24 @@
+type ConnectError = { code: string, message: string, coded: bool }
+
+function connectErrorOf(value: json.Value): ConnectError | null {
+  if (!wirecore.isKind(value, "map")) {
+    return null
+  }
+  const code = wirecore.text(value, "code")
+  const message = wirecore.text(value, "message")
+  if (code == "" && message == "") {
+    return null
+  }
+  return { code: code == "" ? "unknown" : code, message, coded: code != "" }
+}
+
+function connectStreamError(payload: string): ConnectError | null {
+  const trailer = wirecore.parse(payload)
+  return connectErrorOf(wirecore.at(trailer, "error"))
+}
+
+function connectUnaryError(body: string): ConnectError | null {
+  const parsed = wirecore.parse(body)
+  const inner = wirecore.at(parsed, "error")
+  return connectErrorOf(wirecore.isKind(inner, "map") ? inner : parsed)
+}

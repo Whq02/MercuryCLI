@@ -1,0 +1,219 @@
+const LSOF = "/usr/sbin/lsof"
+const LOOPBACK = "127.0.0.1"
+const PROC_LOOPBACK = "0100007F"
+const LISTENER_PID = regex.compile("^p(\\d+)$", "m")
+
+type OtherEnd = { kind: "holders", holders: operatorCaller.PeerProcess[] } | { kind: "unread", unread: string }
+
+function unnamed(fault: string): string {
+  return `the process on the other end of the connection could not be named (${fault})`
+}
+
+function holdersOnDarwin(doorPort: int, remotePort: int): OtherEnd uses files, shell {
+  const listed = peerProcess.ran(LSOF, ["-nP", `-iTCP@${LOOPBACK}:${remotePort}`, "-sTCP:ESTABLISHED", "-Fpn"], false)
+  const theirs = `n${LOOPBACK}:${remotePort}->${LOOPBACK}:${doorPort}`
+  let pids: int[] = []
+  let pid = 0
+  for (const line of listed.said.split("\n")) {
+    if (line.startsWith("p")) {
+      pid = int(line.slice(1)) ?? 0
+    } else if (line == theirs && pid > 0 && !pids.includes(pid)) {
+      pids.push(pid)
+    }
+  }
+  const fault = listed.fault
+  if (pids.length == 0) {
+    return fault == null ? { kind: "holders", holders: [] } : { kind: "unread", unread: unnamed(fault) }
+  }
+  const started = peerProcess.startedOnDarwin(pids)
+  const holders = started.processes
+  const unstarted = pids.find(holder => !holders.some(one => one.pid == holder))
+  if (unstarted == null) {
+    return { kind: "holders", holders }
+  }
+  const late = started.fault
+  return { kind: "unread", unread: late == null ? `process ${unstarted} ended before it could be read` : unnamed(late) }
+}
+
+function hex4(n: int): string {
+  const digits = "0123456789ABCDEF"
+  return `${digits[(n >> 12) & 15]}${digits[(n >> 8) & 15]}${digits[(n >> 4) & 15]}${digits[n & 15]}`
+}
+
+function socketInode(doorPort: int, remotePort: int): string | null uses files, shell fails NotFound | Denied {
+  const local = `${PROC_LOOPBACK}:${hex4(remotePort)}`
+  const remote = `${PROC_LOOPBACK}:${hex4(doorPort)}`
+  const uid = String(shell.uid())
+  for (const line of files.read("/proc/net/tcp").split("\n")) {
+    const fields = line.trim().split(" ").filter(field => field != "")
+    if (fields.length > 9 && fields[1] == local && fields[2] == remote && fields[7] == uid && fields[9] != "0") {
+      return fields[9]
+    }
+  }
+  return null
+}
+
+function holdingPids(socket: string, skipSelf: bool): int[] uses files, shell fails NotFound | Denied {
+  const held = `socket:[${socket}]`
+  let pids: int[] = []
+  for (const entry of files.list("/proc")) {
+    const pid = int(entry.name)
+    if (pid == null || (skipSelf && pid == shell.self())) continue
+    const descriptors = record.listed(`/proc/${pid}/fd`)
+    for (const descriptor of descriptors) {
+      const link = files.readlink(`/proc/${pid}/fd/${descriptor.name}`) catch {
+        continue
+      }
+      if (link == held) {
+        pids.push(pid)
+        break
+      }
+    }
+  }
+  return pids
+}
+
+function holdersOnLinux(doorPort: int, remotePort: int): OtherEnd uses files, shell {
+  try {
+    const inode = socketInode(doorPort, remotePort)
+    if (inode == null) {
+      return { kind: "holders", holders: [] }
+    }
+    let holders: operatorCaller.PeerProcess[] = []
+    for (const pid of holdingPids(inode, true)) {
+      const at = peerProcess.startedOnLinux(pid)
+      if (at == null) {
+        return { kind: "unread", unread: `process ${pid} ended before it could be read` }
+      }
+      holders.push({ pid, startedAtMs: at })
+    }
+    return { kind: "holders", holders }
+  } catch (e: NotFound | Denied) {
+    return { kind: "unread", unread: `the system's list of open connections could not be read (${e})` }
+  }
+}
+
+const TCP_STATE_LISTEN = 2
+const TCP_STATE_ESTABLISHED = 5
+const TCP_TABLE_OWNER_PID_ALL = 5
+const AF_INET = 2
+const ERROR_INSUFFICIENT_BUFFER = 122
+const LOOPBACK_WORD = 16777343
+const TCP_ROW_BYTES = 24
+
+type TcpRow = { state: int, localAddr: int, localPort: int, remoteAddr: int, remotePort: int, pid: int }
+
+type TcpTable = { rows: TcpRow[], fault: string | null }
+
+function portOf(word: int): int {
+  return ((word & 255) << 8) | ((word >> 8) & 255)
+}
+
+door function tcpTableOnWindows(): TcpTable uses shell {
+  let table = 0
+  let call = 0
+  try {
+    call = system.find(system.open("iphlpapi.dll"), "GetExtendedTcpTable")
+  } catch (e: system.Missing) {
+    return { rows: [], fault: `${e.name} could not be loaded` }
+  }
+  const size = system.memory(4)
+  let answer = system.call(call, "pppppp>u", [0, size, 0, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0])
+  let tries = 0
+  while (answer == ERROR_INSUFFICIENT_BUFFER && tries < 4) {
+    if (table != 0) {
+      system.release(table)
+    }
+    table = system.memory(system.word(size, 4))
+    answer = system.call(call, "pppppp>u", [table, size, 0, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0])
+    tries += 1
+  }
+  system.release(size)
+  if (answer != 0) {
+    if (table != 0) {
+      system.release(table)
+    }
+    return { rows: [], fault: `GetExtendedTcpTable answered ${answer}` }
+  }
+  let rows: TcpRow[] = []
+  const count = system.word(table, 4)
+  for (let i = 0; i < count; i += 1) {
+    const at = table + 4 + i * TCP_ROW_BYTES
+    rows.push({ state: system.word(at, 4), localAddr: system.word(at + 4, 4), localPort: portOf(system.word(at + 8, 4)), remoteAddr: system.word(at + 12, 4), remotePort: portOf(system.word(at + 16, 4)), pid: system.word(at + 20, 4) })
+  }
+  system.release(table)
+  return { rows, fault: null }
+}
+
+function holdersOnWindows(doorPort: int, remotePort: int): OtherEnd uses shell {
+  const table = tcpTableOnWindows()
+  const fault = table.fault
+  if (fault != null) {
+    return { kind: "unread", unread: unnamed(fault) }
+  }
+  const held = table.rows.find(row => row.state == TCP_STATE_ESTABLISHED && row.localAddr == LOOPBACK_WORD && row.localPort == remotePort && row.remoteAddr == LOOPBACK_WORD && row.remotePort == doorPort)
+  if (held == null) {
+    return { kind: "holders", holders: [] }
+  }
+  const started = shell.usage(held.pid)?.started
+  if (started == null) {
+    return { kind: "unread", unread: `process ${held.pid} ended before it could be read` }
+  }
+  return { kind: "holders", holders: [{ pid: held.pid, startedAtMs: started }] }
+}
+
+function listenerOnWindows(port: int): int | null uses shell {
+  const table = tcpTableOnWindows()
+  if (table.fault != null) {
+    return null
+  }
+  return table.rows.find(row => row.state == TCP_STATE_LISTEN && row.localAddr == LOOPBACK_WORD && row.localPort == port)?.pid ?? 0
+}
+
+function holdersOfOtherEnd(doorPort: int, remotePort: int): OtherEnd uses files, shell {
+  const system = files.system()
+  if (system == "macos") return holdersOnDarwin(doorPort, remotePort)
+  if (system == "linux") return holdersOnLinux(doorPort, remotePort)
+  if (system == "windows") return holdersOnWindows(doorPort, remotePort)
+  return { kind: "unread", unread: `Mercury names the process on the other end of a TCP connection only on macOS, Linux and Windows, and this is ${system}` }
+}
+
+function listenerOnDarwin(port: int): int | null uses files, shell {
+  const listed = peerProcess.ran(LSOF, ["-nP", `-iTCP@${LOOPBACK}:${port}`, "-sTCP:LISTEN", "-Fp"], false)
+  const m = regex.find(LISTENER_PID, listed.said, 0)
+  const pid = m == null ? null : int(regex.group(m, listed.said, 1) ?? "")
+  if (pid != null && pid > 0) {
+    return pid
+  }
+  return listed.fault == null ? 0 : null
+}
+
+function listenerOnLinux(port: int): int | null uses files, shell {
+  const local = `${PROC_LOOPBACK}:${hex4(port)}`
+  const uid = String(shell.uid())
+  try {
+    let inode = ""
+    for (const line of files.read("/proc/net/tcp").split("\n")) {
+      const fields = line.trim().split(" ").filter(field => field != "")
+      if (fields.length > 9 && fields[1] == local && fields[3] == "0A" && fields[7] == uid) {
+        inode = fields[9]
+        break
+      }
+    }
+    if (inode == "" || inode == "0") {
+      return 0
+    }
+    const pids = holdingPids(inode, false)
+    return pids.length > 0 ? pids[0] : null
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function listenerOf(port: int): int | null uses files, shell {
+  const system = files.system()
+  if (system == "macos") return listenerOnDarwin(port)
+  if (system == "linux") return listenerOnLinux(port)
+  if (system == "windows") return listenerOnWindows(port)
+  return null
+}

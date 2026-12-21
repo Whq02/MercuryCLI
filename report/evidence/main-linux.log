@@ -1,0 +1,42 @@
+2026-12-20T01:34:18Z check-error 047fb3ac0 unverified shutdown sample: own pid 2857788 quicksilver daemon; window-left 01:32:38.143, shutdown 01:32:38.609; no elapsed-time or argv observation. rejudge.
+2026-12-20T01:35:42Z check-error a81bca400 unpublished revision, not a product verdict: driver PermissionError reading process identity.
+2026-12-20T01:37:16Z check-error 796239061 unpublished revision, not a product verdict: driver PermissionError reading process identity.
+2026-12-20T01:43:07Z check-error 047fb3ac0 linux-x86-64 main=ok turn · no natural client exit: B8-main-turn-047fb3ac0-1797730897637754000
+2026-12-20T01:44:56Z check-error 0828b0df1 linux-x86-64 main=ok turn · no natural client exit: B8-main-turn-0828b0df1-1797731007385440000
+2026-12-20T01:44:56Z skipped: cc1110396 main not built · main=BROKEN
+2026-12-20T01:44:56Z skipped: 73e46c03f main not built · main=BROKEN
+2026-12-20T01:44:56Z skipped: 6ea24f41a main not built · main=BROKEN
+2026-12-20T01:44:56Z skipped: c5c1e33c6 main not built · main=BROKEN
+2026-12-20T01:44:56Z skipped: 48be8a597 main not built · main=BROKEN
+2026-12-20T01:47:50Z check-error 047fb3ac0 linux-x86-64 main=ok turn · unattributed driver child 864297, role=['daemon'], B8t-047fb3ac0-488000
+2026-12-20T01:49:53Z check-error 0828b0df1 linux-x86-64 main=ok turn · no natural client exit: B8t-0828b0df1-125000
+2026-12-20T01:51:18Z red 6ae9b200a linux-x86-64 main=ok turn · pid 1564530 still present +25ms: /work/A21/tmp/pair-nvn92tn2/bin/quicksilver --secrets /work/A21/tmp/pair-nvn92tn2/B8t-6ae9b200a-308000/ohome/.quicksilver/secret in B8t-6ae9b200a-308000
+2026-12-20T01:52:43Z check-error eae2fa8f6 linux-x86-64 main=ok turn · no natural client exit: B8t-eae2fa8f6-330000
+2026-12-20T01:54:03Z green b69797b47 linux-x86-64 main=ok build/help/turn 61.1/3.2/15.7s B8h-b69797b47-405000 B8t-b69797b47-276000
+2026-12-20T01:57:07Z check-error a4152b5b1 linux-x86-64 main=ok turn · no natural client exit: B8t-a4152b5b1-167000
+2026-12-20T01:58:31Z green 670aa7247 linux-x86-64 main=ok build/help/turn 59.5/4.0/20.9s B8h-670aa7247-829000 B8t-670aa7247-011000
+2026-12-20T02:00:38Z green 3b8a26c7f linux-x86-64 main=ok build/help/turn 106.6/4.2/16.2s B8h-3b8a26c7f-324000 B8t-3b8a26c7f-685000
+2026-12-20T02:04:09Z green 35749e69d linux-x86-64 main=ok build/help/turn 171.1/4.0/35.3s B8h-35749e69d-830000 B8t-35749e69d-718000
+2026-12-20T02:07:26Z green c208ba21c linux-x86-64 main=ok build/help/turn 137.1/5.0/54.9s B8h-c208ba21c-955000 B8t-c208ba21c-320000
+2026-12-20T02:09:13Z green 5a9b40c04 linux-x86-64 main=ok build/help/turn 83.8/3.5/19.7s B8h-5a9b40c04-699000 B8t-5a9b40c04-088000
+2026-12-20T02:11:03Z check-error 3cdc4ba32 linux-x86-64 main=ok turn · no natural client exit: B8t-3cdc4ba32-143000
+2026-12-20T02:13:19Z check-error 174b13d0d linux-x86-64 main=ok turn · no natural client exit: B8t-174b13d0d-959000
+2026-12-20T02:15:33Z check-error 2a8c71d52 linux-x86-64 main=ok turn · no natural client exit: B8t-2a8c71d52-465000
+2026-12-20T02:18:01Z check-error f9b21f525 linux-x86-64 main=ok turn · no natural client exit: B8t-f9b21f525-794000
+2026-12-20T02:20:55Z check-error 1628de775 linux-x86-64 main=ok turn · no natural client exit: B8t-1628de775-595000
+2026-12-20T02:22:35Z check-error 375116e3a linux-x86-64 main=ok turn · no natural client exit: B8t-375116e3a-920000
+2026-12-20T02:22:35Z skipped: 993d7da4e main not built · main=BROKEN
+2026-12-20T02:22:35Z skipped: b1cac0bbf main not built · main=BROKEN
+2026-12-20T02:22:35Z skipped: ddc153e8d main not built · main=BROKEN
+2026-12-20T02:22:35Z skipped: 64919aed5 main not built · main=BROKEN
+2026-12-20T02:22:35Z skipped: 84de3d3f2 main not built · main=BROKEN
+2026-12-20T02:22:35Z skipped: 683f80308 main not built · main=BROKEN
+2026-12-20T02:22:35Z skipped: 74b1d039f main not built · main=BROKEN
+2026-12-20T02:30:05Z check-error 137c98cb5 linux-x86-64 main=ok turn · no natural client exit: B8t-137c98cb5-503000 from-publish=150.6s
+2026-12-20T02:32:21Z green 333a0e57d linux-x86-64 main=ok build/help/turn 72.2/10.1/29.5s B8h-333a0e57d-998000 B8t-333a0e57d-720000 from-publish=253.4s
+2026-12-20T02:35:03Z check-error 1c10aeacb linux-x86-64 main=ok turn · no natural client exit: B8t-1c10aeacb-928000 from-publish=138.3s
+2026-12-20T02:39:39Z check-error ec785746f linux-x86-64 main=ok turn · no natural client exit: B8t-ec785746f-456000 from-publish=268.6s
+2026-12-20T02:41:29Z skipped: 6beaafb41 main not built · main=BROKEN
+2026-12-20T02:41:29Z skipped: 5f9b180c7 main not built · main=BROKEN
+2026-12-20T02:41:29Z skipped: ca707515f main not built · main=BROKEN
+2026-12-20T02:42:41Z check-error db31d4311 linux-x86-64 main=ok --help · B8h-db31d4311-884000.log fault: rea = sha(json.dumps([sha(here_id), 'linux-x86-64'], separators=(',', ':')).encode()) ^^^ UnboundLocalError: cannot access local variable 'sha' where it is not associated with a value from-publish=107.9s

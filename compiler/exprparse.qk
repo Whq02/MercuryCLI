@@ -1,0 +1,204 @@
+function expr(mut t: schema.Tree, floor: int): int {
+  const start = t.cursor
+  const token = t.tokens[start]
+  const written = token & 16777215
+  const code = written >= lex.START && written <= lex.WAIT ? job(t, start, written) : written
+  let left = -1
+  const site = token >> 24
+  let suffix = code
+  if (code <= lex.MATCH && (code == lex.SPAWN || code == lex.AWAIT || code == lex.ARENA || code == lex.TRY || code == lex.CATCH || t.error == "" && (code == lex.NOT || code == lex.MINUS))) {
+    suffix = 0
+    syntax.advance(t, 1)
+    if (code == lex.MINUS && syntax.kind(t) == tokenkind.NUMBER) {
+      left = atoms.number(t, start)
+    } else {
+      const child = expr(t, 12)
+      if (code == lex.TRY) {
+        left = child
+      } else if (code == lex.AWAIT && t.error == "" && t.nodes[child].tag == tag.LIST_LIT) {
+        left = pairs.awaited(t, start, child)
+      } else {
+        const kids = code == lex.SPAWN && syntax.eat(t, lex.RECORD) ? [child, expr(t, 0)] : [child]
+        left = ast.at(t, tag.UNARY, t.words[code], start, kids)
+      }
+    }
+  } else if (code == lex.TILDE && (site & 7) == tokenkind.PUNCT) {
+    suffix = 0
+    syntax.advance(t, 1)
+    const zero = ast.leaf(t, tag.INTEGER, "0", start)
+    const one = ast.leaf(t, tag.INTEGER, "1", start)
+    left = ast.put(t, tag.BINARY, "-", -1, site, [ast.put(t, tag.BINARY, "-", -1, site, [zero, expr(t, 12)]), one])
+  } else if ((site & 7) != tokenkind.ID) {
+    left = atoms.primary(t, code)
+  } else if (code == lex.TRUE || code == lex.FALSE) {
+    left = ast.leaf(t, tag.BOOL_LIT, t.words[code], syntax.take(t))
+  } else if (code == lex.NULL || code == lex.NONE) {
+    left = ast.leaf(t, tag.NONE_LIT, "", syntax.take(t))
+  } else if (code == lex.NEW) {
+    syntax.advance(t, 1)
+    const set = syntax.text(t) == "Set"
+    if (set) {
+      syntax.advance(t, 1)
+    } else {
+      syntax.want(t, lex.MAP)
+    }
+    let spelled = ""
+    if (syntax.eat(t, lex.LT)) {
+      const first = declparse.spell(t)
+      spelled = syntax.map(first, set ? syntax.BOOL : syntax.eat(t, lex.COMMA) ? declparse.spell(t) : syntax.BOOL)
+      declparse.close(t)
+    }
+    syntax.want(t, lex.LP)
+    if (set && !syntax.sees(t, lex.RP)) {
+      const given = expr(t, 0)
+      syntax.want(t, lex.RP)
+      left = ast.put(t, tag.CALL, "", -1, site, [ast.at(t, tag.MEMBER, "gathered", start, [ast.at(t, tag.NAME, "spelt", start, t.emptyKids)]), given])
+    } else if (!set && !syntax.sees(t, lex.RP)) {
+      const given = expr(t, 0)
+      syntax.want(t, lex.RP)
+      left = ast.put(t, tag.CALL, "", -1, site, [ast.at(t, tag.MEMBER, "mapped", start, [ast.at(t, tag.NAME, "spelt", start, t.emptyKids)]), given])
+    } else {
+      syntax.want(t, lex.RP)
+      left = ast.at(t, tag.MAP_LIT, spelled, start, t.emptyKids)
+    }
+  } else if (code == lex.MATCH && matching.ahead(t)) {
+    left = matching.parse(t, true)
+  } else if ((t.tokens[start + 1] & 16777215) == lex.ARROW) {
+    left = atoms.lambda(t)
+  } else {
+    const word = t.words[code]
+    if (code >= lex.IF && code <= lex.FUNCTION && start > 0 && syntax.fresh(t)) {
+      diag.bad(t, start, `finish the line above: it ends in ${syntax.at(t, start - 1)}, and ${word} begins a new statement`)
+    } else if (code == lex.RETURN || code == lex.BREAK || code == lex.CONTINUE || code == lex.CONST || code == lex.LET || code == lex.WHILE || code == lex.FOR) {
+      diag.bad(t, start, `write a value here, not ${word}: ${word} begins a statement`)
+    }
+    syntax.advance(t, 1)
+    left = ast.put(t, tag.NAME, word, code, site, t.emptyKids)
+    if (code > lex.MATCH && word == "typeof" && t.error == "" && syntax.kind(t) <= tokenkind.STRING && !syntax.sees(t, lex.IN) && (syntax.kind(t) != tokenkind.ID || syntax.text(t) != "is") && !syntax.fresh(t)) {
+      left = ast.at(t, tag.UNARY, "typeof", start, [expr(t, 12)])
+      suffix = 0
+    }
+  }
+  let family = floor
+  let lifts = t.emptyKids
+  let loose = false
+  while (t.error == "") {
+    const tok = t.cursor
+    const op = (t.tokens[tok] & 16777215)
+    const chained = op >= lex.DOT && suffix != 0 && (op <= lex.LB || op == lex.OPTION || op == lex.LT && jsonform.given(t, left))
+    if (!chained && (loose || lifts.length > 0)) {
+      for (let k = lifts.length - 1; k >= 0; k -= 1) {
+        left = ast.put(t, tag.LIFT, "", -1, t.nodes[lifts[k]].tok, [lifts[k], left])
+      }
+      lifts = t.emptyKids
+      loose = false
+    }
+    if (op < lex.DOT) {
+      break
+    }
+    if (chained) {
+      syntax.advance(t, 1)
+      if (loose && (op == lex.LP || op == lex.LB || op == lex.LT) && t.nodes[left].tag == tag.OPTIONAL_MEMBER) {
+        lifts.push(t.nodes[left].kids[0])
+        const hole = ast.put(t, tag.HOLE, "", -1, t.nodes[left].tok, t.emptyKids)
+        left = ast.put(t, tag.MEMBER, t.nodes[left].text, ast.key(t, left), t.nodes[left].tok, [hole])
+        loose = false
+      }
+      if (op == lex.OPTION && syntax.sees(t, lex.LB)) {
+        lifts.push(left)
+        left = ast.put(t, tag.HOLE, "", -1, t.tokens[tok] >> 24, t.emptyKids)
+        syntax.advance(t, 1)
+        const offset = expr(t, 0)
+        syntax.want(t, lex.RB)
+        left = ast.branch(t, tag.INDEX, tok, [left, offset])
+      } else if (op == lex.LP || op == lex.LT) {
+        const given = op == lex.LT ? declparse.spell(t) : ""
+        if (op == lex.LT) {
+          declparse.close(t)
+          syntax.want(t, lex.LP)
+        }
+        const kids = atoms.items(t, lex.RP, left)
+        left = ast.put(t, tag.CALL, given, -1, t.nodes[left].tok, kids)
+      } else if (op == lex.LB) {
+        const offset = expr(t, 0)
+        syntax.want(t, lex.RB)
+        left = ast.branch(t, tag.INDEX, tok, [left, offset])
+      } else if (op == lex.OPTION && syntax.eat(t, lex.LP)) {
+        const kids = atoms.items(t, lex.RP, left)
+        left = ast.put(t, tag.CALL, closures.MAYBE, -1, t.nodes[left].tok, kids)
+      } else {
+        const field = syntax.field(t)
+        loose = loose || op == lex.OPTION
+        left = ast.word(t, loose ? tag.OPTIONAL_MEMBER : tag.MEMBER, field, [left])
+      }
+      suffix = op
+      continue
+    }
+    const typed = op == lex.LC && suffix != 0 && !syntax.fresh(t) ? atoms.spelled(t, left) : ""
+    if (typed != "") {
+      syntax.advance(t, 1)
+      const entries = atoms.items(t, lex.RC, -1)
+      left = ast.put(t, tag.RECORD_LIT, typed, -1, site, entries)
+      suffix = op
+      continue
+    }
+    if (floor < 8 && syntax.kind(t) == tokenkind.ID && syntax.at(t, tok) == "is" && !syntax.fresh(t) && ((t.tokens[tok + 1] >> 24) & 7) == tokenkind.ID) {
+      syntax.advance(t, 1)
+      const named = t.cursor
+      let spelling = syntax.at(t, named)
+      syntax.advance(t, 1)
+      while ((t.tokens[t.cursor] & 16777215) == lex.DOT && ((t.tokens[t.cursor + 1] >> 24) & 7) == tokenkind.ID) {
+        spelling = spelling + "." + syntax.at(t, t.cursor + 1)
+        syntax.advance(t, 2)
+      }
+      left = ast.at(t, tag.BINARY, "is", tok, [left, ast.at(t, tag.STRING_LIT, spelling, named, t.emptyKids)])
+      suffix = 0
+      continue
+    }
+    suffix = 0
+    if (op < lex.QUESTION || op > lex.POW) {
+      break
+    }
+    const level = op <= lex.AND ? (op == lex.QUESTION ? 1 : op == lex.COALESCE ? 2 : op - lex.EITHER + 2)
+      : op <= lex.DISTINCT ? 7 : op <= lex.IN ? 8 : op <= lex.SHR ? 9 : op <= lex.MINUS ? 10 : op == lex.POW ? 12 : 11
+    if (level <= floor || op == lex.IN && syntax.fresh(t)) {
+      break
+    }
+    syntax.advance(t, 1)
+    if (op == lex.QUESTION) {
+      const yes = expr(t, 0)
+      syntax.want(t, lex.COLON)
+      const no = expr(t, 0)
+      left = ast.branch(t, tag.TERNARY, tok, [left, yes, no])
+    } else {
+      const kind = op == lex.COALESCE ? 1 : level
+      if (kind < 4) {
+        if (family > 0 && (family == 1) != (kind == 1)) {
+          diag.bad(t, tok, "use parentheses to mix ?? with && or ||")
+        }
+        family = kind
+      }
+      if (op == lex.POW && syntax.at(t, start) == "-") {
+        diag.bad(t, tok, "write (-a) ** b or -(a ** b): a minus before ** needs parentheses")
+      }
+      const right = op == lex.COALESCE && syntax.sees(t, lex.FAIL) ? stmtparse.failure(t) : expr(t, op == lex.POW ? kind - 1 : kind)
+      const word = op == lex.EXACT ? "==" : op == lex.DISTINCT ? "!=" : t.words[op]
+      left = ast.put(t, tag.BINARY, word, -1, (t.tokens[tok] >> 24), [left, right])
+    }
+  }
+  return left
+}
+
+function job(mut t: schema.Tree, at: int, written: int): int {
+  if (((t.tokens[at] >> 24) & 7) != tokenkind.ID) { return written }
+  const next = (t.tokens[at + 1] & 16777215)
+  if (written == lex.WAIT) {
+    if (next != lex.LB || at + 3 >= t.tokens.length || (t.tokens[at + 3] & 16777215) != lex.COMMA || ((t.tokens[at + 2] >> 24) & 7) != tokenkind.ID) { return written }
+  } else if (((t.tokens[at + 1] >> 24) & 7) != tokenkind.ID || next < lex.START) {
+    return written
+  }
+  t.cursor = at + 1
+  const apart = syntax.fresh(t)
+  t.cursor = at
+  return apart ? written : written == lex.WAIT ? lex.AWAIT : lex.SPAWN
+}

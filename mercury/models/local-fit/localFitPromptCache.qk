@@ -1,0 +1,11 @@
+const MIB = 1048576
+const PROMPT_CACHE_STEP_MIB = 256
+const PROMPT_CACHE_MAX_MIB = 1024
+
+function sizedPromptCacheMib(headroomBytes: int, maxMib: int): int {
+  if (headroomBytes <= 0 || maxMib <= 0) {
+    return 0
+  }
+  const steps = headroomBytes / (PROMPT_CACHE_STEP_MIB * MIB)
+  return Math.min(maxMib, Math.max(0, steps * PROMPT_CACHE_STEP_MIB))
+}

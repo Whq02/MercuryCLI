@@ -1,0 +1,12 @@
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
+  const input = WebSearchTool.readInput(given)
+  const started = clock.now()
+  const walked = searchDoor.performWebSearch(WebSearchTool.requestOf(input), use)
+  const run = walked.run
+  if (run == null) {
+    return dialog.result(use.id, prompts.toolUseError(walked.failure.today), true, prompts.toolUseError(walked.failure.text))
+  }
+  const elapsed: float = clock.now() - started
+  const result = searchOutput.mapSearchResult(run)
+  return { ...dialog.result(use.id, result.today, false, result.text), toolUseResult: searchOutput.outputOf(input.query, run, elapsed / 1000.0) }
+}

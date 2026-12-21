@@ -1,0 +1,598 @@
+type Frame = { rows: string[], width: int, height: int, row: int, column: int }
+
+type Measured = { vs16: int, skin: int, zwj: int, flag: int, combining: int, zeroWidth: int, sextant: int, ambiguous: int }
+
+const UNMEASURED: Measured = { vs16: -1, skin: -1, zwj: -1, flag: -1, combining: -1, zeroWidth: -1, sextant: -1, ambiguous: -1 }
+
+const MARK = regex.compile("\\p{M}", "")
+
+const ENTER = "\x1b[?1049h\x1b[2J\x1b[H"
+
+const LEAVE = "\x1b[?25h\x1b[?1049l"
+
+const HIDE = "\x1b[?25l"
+
+const HOLD = "\x1b[?2026h"
+
+const RELEASE = "\x1b[?2026l"
+
+const BLANKS = "                                                                                                                                                                                                                                                                "
+
+function start(): Frame {
+  return { rows: [], width: 0, height: 0, row: -1, column: 0 }
+}
+
+function enter(): string {
+  return ENTER
+}
+
+function leave(): string {
+  return LEAVE
+}
+
+type Painted = { source: string[], frame: Frame, ground: style.Style, depth: style.Depth, joiner: int }
+
+function frame(rows: string[], width: int, height: int, row: int, column: int, ground: style.Style, depth: style.Depth, previous?: Painted): Frame {
+  const shown = row >= 0 && row < height && column >= 0 && column < width
+  const reuse = previous != null && previous.frame.width == width && previous.ground == ground && previous.depth == depth && previous.joiner == wrap.joinerCells() ? previous : null
+  let painted: string[] = []
+  for (let i = 0; i < height; i += 1) {
+    const text = i < rows.length ? rows[i] : ""
+    if (reuse != null && i < reuse.frame.rows.length && text == (i < reuse.source.length ? reuse.source[i] : "")) {
+      painted.push(reuse.frame.rows[i])
+      continue
+    }
+    const laid = style.paint(text == "" ? spaces(width) : fit(drawable(text), width), ground)
+    painted.push(depth == "rgb" ? laid : style.fit(laid, depth))
+  }
+  return { rows: painted, width, height, row: shown ? row : -1, column: shown ? column : 0 }
+}
+
+let plain: Map<string, string> = new Map()
+
+door function plainMarks(pairs: string[][]) {
+  let next: Map<string, string> = new Map()
+  for (const pair of pairs) {
+    next.set(pair[0], pair[1])
+  }
+  plain = next
+}
+
+door function drawable(text: string): string {
+  if (plain.size == 0 || simple(text)) {
+    return text
+  }
+  let out: string[] = []
+  let swapped = false
+  for (const mark of text) {
+    const form = plain.get(mark)
+    swapped = swapped || form != null
+    out.push(form ?? mark)
+  }
+  return swapped ? out.join("") : text
+}
+
+function depth(): style.Depth uses shell {
+  const term = shell.env("TERM") ?? ""
+  if (shell.env("NO_COLOR") != null || term == "dumb") {
+    return "none"
+  }
+  const colorterm = shell.env("COLORTERM") ?? ""
+  if (colorterm == "truecolor" || colorterm == "24bit") {
+    return "rgb"
+  }
+  return term.endsWith("256color") ? "palette" : "basic"
+}
+
+function spaces(count: int): string {
+  if (count <= BLANKS.length) {
+    return count <= 0 ? "" : BLANKS.slice(0, count)
+  }
+  let out = ""
+  for (let left = count; left > 0; left -= BLANKS.length) {
+    out += left < BLANKS.length ? BLANKS.slice(0, left) : BLANKS
+  }
+  return out
+}
+
+function simple(text: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 32 || c > 126) {
+      return false
+    }
+  }
+  return true
+}
+
+function fit(text: string, width: int): string {
+  if (width <= 0) {
+    return ""
+  }
+  const used = simple(text) ? text.length : wrap.width(text)
+  if (used == width && text.indexOf("\n") < 0) {
+    return text
+  }
+  if (used < width && text.indexOf("\n") < 0) {
+    return text + spaces(width - used)
+  }
+  const clipped = wrap.clip(text, width, "")
+  return clipped + spaces(width - wrap.width(clipped))
+}
+
+function block(rows: string[], width: int, height: int): string[] {
+  let out: string[] = []
+  for (let i = 0; i < height; i += 1) {
+    out.push(i < rows.length ? fit(rows[i], width) : spaces(width))
+  }
+  return out
+}
+
+function beside(columns: string[][]): string[] {
+  let height = 0
+  for (const column of columns) {
+    height = max(height, column.length)
+  }
+  let out: string[] = []
+  for (let i = 0; i < height; i += 1) {
+    let parts: string[] = []
+    for (const column of columns) {
+      if (i < column.length) {
+        parts.push(column[i])
+      }
+    }
+    out.push(parts.join(""))
+  }
+  return out
+}
+
+function box(rows: string[], width: int, height: int, edge: style.Style, pad: int): string[] {
+  if (width < 2 || height < 2) {
+    return block([], width, height)
+  }
+  const gap = width - 2 < 2 * pad ? 0 : pad
+  const inner = width - 2 - 2 * gap
+  const line = repeat("\u{2500}", width - 2).join("")
+  const side = style.paint("\u{2502}", edge)
+  const margin = spaces(gap)
+  let out = [style.paint(`\u{256d}${line}\u{256e}`, edge)]
+  for (let i = 0; i < height - 2; i += 1) {
+    out.push(side + margin + (i < rows.length ? fit(rows[i], inner) : spaces(inner)) + margin + side)
+  }
+  out.push(style.paint(`\u{2570}${line}\u{256f}`, edge))
+  return out
+}
+
+function draw(previous: Frame, next: Frame, measured: Measured | null = null): string {
+  const body = compose(previous, next, measured)
+  return body.startsWith(HIDE) ? HOLD + body + RELEASE : body
+}
+
+type Pen = { known: bool, attrs: string[], fg: string, bg: string }
+
+const UNKNOWN_PEN: Pen = { known: false, attrs: [], fg: "", bg: "" }
+const CLEAN_PEN: Pen = { known: true, attrs: [], fg: "", bg: "" }
+const PEN_ATTRS = ["1", "2", "3", "4", "5", "7", "8", "9"]
+
+function digits(part: string): bool {
+  return part != "" && part.split("").every(ch => ch >= "0" && ch <= "9")
+}
+
+function penAfter(base: Pen, params: string): Pen {
+  const parts = params == "" ? ["0"] : params.split(";")
+  let pen: Pen = base
+  let i = 0
+  while (i < parts.length) {
+    const part = parts[i]
+    if (!digits(part)) {
+      return UNKNOWN_PEN
+    }
+    const n = parseInt(part)
+    if (part == "38" || part == "48") {
+      const kind = parts[i + 1] ?? ""
+      const span = kind == "2" ? 5 : kind == "5" ? 3 : 0
+      if (span == 0 || i + span > parts.length || !parts.slice(i + 1, i + span).every(each => digits(each))) {
+        return UNKNOWN_PEN
+      }
+      const value = parts.slice(i, i + span).join(";")
+      pen = part == "38" ? { ...pen, fg: value } : { ...pen, bg: value }
+      i += span
+      continue
+    }
+    if (n == 0) {
+      pen = CLEAN_PEN
+    } else if (!pen.known) {
+      return UNKNOWN_PEN
+    } else if (PEN_ATTRS.includes(part)) {
+      pen = pen.attrs.includes(part) ? pen : { ...pen, attrs: [...pen.attrs, part].sort() }
+    } else if ((n >= 30 && n <= 37) || (n >= 90 && n <= 97)) {
+      pen = { ...pen, fg: part }
+    } else if (n == 39) {
+      pen = { ...pen, fg: "" }
+    } else if ((n >= 40 && n <= 47) || (n >= 100 && n <= 107)) {
+      pen = { ...pen, bg: part }
+    } else if (n == 49) {
+      pen = { ...pen, bg: "" }
+    } else {
+      return UNKNOWN_PEN
+    }
+    i += 1
+  }
+  return pen
+}
+
+function penMove(from: Pen, to: Pen): string {
+  if (from.known && from.fg == to.fg && from.bg == to.bg && from.attrs.join(";") == to.attrs.join(";")) {
+    return ""
+  }
+  let codes: string[] = []
+  const gone = from.known ? from.attrs.filter(attr => !to.attrs.includes(attr)) : []
+  if (!from.known || gone.some(attr => attrOff(attr) == "")) {
+    codes.push("0")
+    codes.push(...to.attrs)
+    if (to.fg != "") codes.push(to.fg)
+    if (to.bg != "") codes.push(to.bg)
+  } else {
+    let kept = from.attrs.filter(attr => to.attrs.includes(attr))
+    for (const attr of gone) {
+      const off = attrOff(attr)
+      if (!codes.includes(off)) codes.push(off)
+      if (off == "22") kept = kept.filter(each => each != "1" && each != "2")
+    }
+    codes.push(...to.attrs.filter(attr => !kept.includes(attr)))
+    if (to.fg != from.fg) codes.push(to.fg == "" ? "39" : to.fg)
+    if (to.bg != from.bg) codes.push(to.bg == "" ? "49" : to.bg)
+  }
+  return `\x1b[${codes.join(";")}m`
+}
+
+function attrOff(attr: string): string {
+  return attr == "1" || attr == "2" ? "22" : attr == "3" ? "23" : attr == "4" ? "24" : attr == "7" ? "27" : ""
+}
+
+function leanColours(row: string): string {
+  if (!row.includes("\x1b[")) {
+    return row
+  }
+  let out = ""
+  let pen = UNKNOWN_PEN
+  let pending = UNKNOWN_PEN
+  let raw = ""
+  let held = false
+  let at = 0
+  let text = 0
+  while (at < row.length) {
+    if (row.charCodeAt(at) == 27 && row[at + 1] == "[") {
+      let end = at + 2
+      while (end < row.length && row.charCodeAt(end) >= 0x30 && row.charCodeAt(end) <= 0x3f) {
+        end += 1
+      }
+      if (end < row.length && row[end] == "m") {
+        out += row.slice(text, at)
+        if (!held) {
+          pending = pen
+          raw = ""
+          held = true
+        }
+        pending = penAfter(pending, row.slice(at + 2, end))
+        raw += row.slice(at, end + 1)
+        at = end + 1
+        text = at
+        continue
+      }
+    }
+    if (held) {
+      out += pending.known ? penMove(pen, pending) : raw
+      pen = pending
+      held = false
+    }
+    at += 1
+  }
+  out += row.slice(text)
+  if (held) {
+    out += pending.known ? penMove(pen, pending) : raw
+  }
+  return out
+}
+
+type PenCell = { pen: Pen, text: string, width: int }
+
+function penCells(row: string): PenCell[] | null {
+  let out: PenCell[] = []
+  let pen = CLEAN_PEN
+  let at = 0
+  while (at < row.length) {
+    if (row.charCodeAt(at) == 27) {
+      if (row[at + 1] != "[") {
+        return null
+      }
+      let end = at + 2
+      while (end < row.length && row.charCodeAt(end) >= 0x30 && row.charCodeAt(end) <= 0x3f) {
+        end += 1
+      }
+      if (end >= row.length || row[end] != "m") {
+        return null
+      }
+      pen = penAfter(pen, row.slice(at + 2, end))
+      if (!pen.known) {
+        return null
+      }
+      at = end + 1
+      continue
+    }
+    const end = wrap.step(row, at)
+    const cells = wrap.measure(row, at, end)
+    if (cells <= 0) {
+      if (out.length == 0) {
+        return null
+      }
+      const last = out[out.length - 1]
+      out[out.length - 1] = { ...last, text: last.text + row.slice(at, end) }
+    } else {
+      out.push({ pen, text: row.slice(at, end), width: cells })
+    }
+    at = end
+  }
+  return out
+}
+
+function columnStarts(cells: PenCell[]): int[] {
+  let starts: int[] = []
+  let column = 0
+  for (const cell of cells) {
+    starts.push(column)
+    column += cell.width
+  }
+  return starts
+}
+
+function samePenCell(a: PenCell, b: PenCell): bool {
+  return a.text == b.text && a.width == b.width && a.pen.fg == b.pen.fg && a.pen.bg == b.pen.bg && a.pen.attrs.join(";") == b.pen.attrs.join(";")
+}
+
+const BLANK_SHOWS = ["4", "7", "9"]
+
+type RowChange = { out: string, pen: Pen }
+
+function agreedCell(cell: PenCell): bool {
+  return cell.width == 1 && agreedAdvance(cell.text, 0, cell.text.length)
+}
+
+function blankPen(pen: Pen, cell: PenCell): Pen {
+  if (cell.text != " " || !pen.known || pen.attrs.some(attr => BLANK_SHOWS.includes(attr)) || cell.pen.attrs.some(attr => BLANK_SHOWS.includes(attr))) {
+    return cell.pen
+  }
+  return { ...pen, bg: cell.pen.bg }
+}
+
+function rowChange(before: string, after: string, row: int, width: int, probe: Measured, start: Pen): RowChange | null {
+  const old = penCells(before)
+  const now = penCells(after)
+  if (old == null || now == null) {
+    return null
+  }
+  const oldAt = columnStarts(old)
+  const nowAt = columnStarts(now)
+  if (old.length == 0 || now.length == 0 || oldAt[oldAt.length - 1] + old[old.length - 1].width != nowAt[nowAt.length - 1] + now[now.length - 1].width) {
+    return null
+  }
+  let same: bool[] = []
+  let j = 0
+  for (let k = 0; k < now.length; k += 1) {
+    while (j < old.length && oldAt[j] < nowAt[k]) {
+      j += 1
+    }
+    same.push(j < old.length && oldAt[j] == nowAt[k] && samePenCell(old[j], now[k]))
+  }
+  let out = ""
+  let pen = start
+  let first = true
+  let k = 0
+  while (k < now.length) {
+    if (same[k]) {
+      k += 1
+      continue
+    }
+    let text = ""
+    let last = k
+    let open = true
+    while (open) {
+      const want = blankPen(pen, now[last])
+      text += penMove(pen, want) + now[last].text
+      pen = want
+      let gapEnd = last + 1
+      while (gapEnd < now.length && same[gapEnd]) {
+        gapEnd += 1
+      }
+      let through = 0
+      let ahead = pen
+      for (let g = last + 1; g < gapEnd; g += 1) {
+        const step = blankPen(ahead, now[g])
+        through += penMove(ahead, step).length + now[g].text.length
+        ahead = step
+      }
+      const skip = gapEnd >= now.length ? 0 : `\x1b[${nowAt[gapEnd] + 1}G`.length + penMove(pen, blankPen(pen, now[gapEnd])).length
+      if (gapEnd < now.length) {
+        through += penMove(ahead, blankPen(ahead, now[gapEnd])).length
+      }
+      if (gapEnd > last + 1 && agreedCell(now[last]) && skip < through) {
+        open = false
+      } else {
+        for (let g = last + 1; g < gapEnd; g += 1) {
+          const step = blankPen(pen, now[g])
+          text += penMove(pen, step) + now[g].text
+          pen = step
+        }
+        last = gapEnd >= now.length ? now.length - 1 : gapEnd
+        open = gapEnd < now.length
+      }
+    }
+    out += (first ? `\x1b[${row + 1};${nowAt[k] + 1}H` : `\x1b[${nowAt[k] + 1}G`) + anchored(text, width, probe, nowAt[k])
+    first = false
+    k = last + 1
+  }
+  return { out, pen }
+}
+
+function compose(previous: Frame, next: Frame, measured: Measured | null = null): string {
+  const whole = previous.width != next.width || previous.height != next.height
+  const probe = measured ?? UNMEASURED
+  let body: string[] = []
+  let pen = UNKNOWN_PEN
+  for (let i = 0; i < next.rows.length; i += 1) {
+    if (whole || previous.rows[i] != next.rows[i]) {
+      const change = whole ? null : rowChange(previous.rows[i], next.rows[i], i, next.width, probe, pen)
+      if (change == null) {
+        body.push(`\x1b[${i + 1};1H`)
+        body.push(anchored(leanColours(next.rows[i]), next.width, probe))
+        pen = UNKNOWN_PEN
+      } else if (change.out != "") {
+        body.push(change.out)
+        pen = change.pen
+      }
+    }
+  }
+  if (body.length > 0) {
+    body.push(penMove(pen, CLEAN_PEN))
+  }
+  if (body.length == 0 && previous.row == next.row && previous.column == next.column) {
+    return ""
+  }
+  const cursor = next.row < 0 ? "" : `\x1b[${next.row + 1};${next.column + 1}H`
+  if (body.length == 0) {
+    return cursor
+  }
+  return HIDE + body.join("") + cursor
+}
+
+function anchored(row: string, width: int, measured: Measured, start: int = 0): string {
+  if (simple(row)) {
+    return row
+  }
+  let out = ""
+  let from = 0
+  let column = start
+  let at = 0
+  let loose = false
+  while (at < row.length) {
+    if (row.charCodeAt(at) == 27) {
+      at = wrap.sequence(row, at)
+      continue
+    }
+    const end = wrap.step(row, at)
+    const cells = wrap.measure(row, at, end)
+    if (loose) {
+      out += `${row.slice(from, at)}\x1b[${column + 1}G`
+      from = at
+    }
+    loose = false
+    if (cells > 2 && wrap.joined(row, at, end) && wrap.joinerCells() > 0) {
+      out += `${row.slice(from, at)}${parted(row, at, end, column)}\x1b[${column + cells + 1}G`
+      from = end
+    } else if (cells == 2 && column + 2 < width && widthMayDisagree(row.slice(at, end), cells, measured)) {
+      out += `${row.slice(from, at)}\x1b[${column + 2}G \x1b[${column + 1}G${row.slice(at, end)}\x1b[${column + 3}G`
+      from = end
+    } else {
+      loose = !agreedAdvance(row, at, end)
+    }
+    column += cells
+    at = end
+  }
+  return from == 0 ? row : out + row.slice(from)
+}
+
+function agreedAdvance(row: string, at: int, end: int): bool {
+  if (end == at + 1) {
+    const c = row.charCodeAt(at)
+    return c >= 0x20 && c <= 0x7E
+  }
+  const point = end == at + 3 ? utf8.point(row, at) : 0
+  return point >= 0x2500 && point <= 0x257F
+}
+
+function parted(row: string, at: int, end: int, column: int): string {
+  let out = ""
+  let col = column
+  let from = at
+  let i = at
+  while (i <= end) {
+    const joiner = wrap.joined(row, i, i + 3)
+    if (i == end || joiner) {
+      if (i > from) {
+        out += `\x1b[${col + 1}G${row.slice(from, i)}`
+        col += cells.columns(row, from, i)
+      }
+      if (i == end) {
+        break
+      }
+      out += `\x1b[${col + 1}G${row.slice(i, i + 3)}`
+      col += wrap.joinerCells()
+      i += 3
+      from = i
+      continue
+    }
+    i = utf8.next(row, i)
+  }
+  return out
+}
+
+function textWidthClass(cluster: string, cells: int): string {
+  let points: int[] = []
+  for (let i = 0; i < cluster.length; i = utf8.next(cluster, i)) {
+    points.push(utf8.point(cluster, i))
+  }
+  if (points.includes(0x20E3)) {
+    return ""
+  }
+  const joined = points.includes(0x200D) && utf8.count(cluster) > 1
+  const toned = points.some(p => p >= 0x1F3FB && p <= 0x1F3FF)
+  const presentation = points.includes(0xFE0F)
+  if ((joined ? 1 : 0) + (toned ? 1 : 0) + (presentation ? 1 : 0) > 1) {
+    return ""
+  }
+  if (joined) {
+    return "zwj"
+  }
+  if (toned && points.length > 1) {
+    return "skin"
+  }
+  if (points.length == 2 && points.every(p => p >= 0x1F1E6 && p <= 0x1F1FF)) {
+    return "flag"
+  }
+  if (presentation) {
+    return cells == 2 ? "vs16" : ""
+  }
+  if (cells == 0 && cluster.length > 0) {
+    return "zeroWidth"
+  }
+  if (regex.test(MARK, cluster)) {
+    return "combining"
+  }
+  if (points.length != 1) {
+    return ""
+  }
+  return points[0] >= 0x1FB00 && points[0] <= 0x1FB3B ? "sextant" : ""
+}
+
+function advance(measured: Measured, kind: string): int {
+  return match (kind) {
+    "vs16" => measured.vs16,
+    "skin" => measured.skin,
+    "zwj" => measured.zwj,
+    "flag" => measured.flag,
+    "combining" => measured.combining,
+    "zeroWidth" => measured.zeroWidth,
+    "sextant" => measured.sextant,
+    _ => -1
+  }
+}
+
+function widthMayDisagree(cluster: string, cells: int, measured: Measured): bool {
+  const kind = textWidthClass(cluster, cells)
+  const measuredAdvance = kind == "" ? -1 : advance(measured, kind)
+  if (measuredAdvance >= 0) {
+    return measuredAdvance != cells
+  }
+  const point = utf8.point(cluster, 0)
+  return point >= 0x1FA70 && point <= 0x1FBFF || utf8.count(cluster) >= 2 && cluster.indexOf("\u{fe0f}") >= 0
+}

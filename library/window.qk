@@ -1,0 +1,68 @@
+type Options = { above?: bool, input?: bool, private?: bool, work?: canvas.Point | null }
+type Display = { x: float, y: float, width: float, height: float, scale: float, unit: float, primaryHeight: float }
+type Mac = { platform: "macos", handle: int, display: Display, view: int, space: int }
+type Win = { platform: "windows", handle: int, display: Display }
+type X11 = { platform: "linux", handle: int, display: Display, server: int, visual: int, depth: int, gc: int, colormap: int, composited: bool }
+type Pane = Mac | Win | X11
+type Platform = "macos" | "windows" | "linux"
+
+door function open(options: Options): Pane uses files, shell fails system.Missing {
+  const os = files.system()
+  if (os == "macos") { return windowMac.open(options) }
+  if (os == "windows") { return windowWin.open(options) }
+  return windowX11.open(options)
+}
+
+door function present(pane: Pane, frame: canvas.Frame, x: float, y: float) uses shell fails system.Missing {
+  const left = pane.display.x + x * pane.display.unit
+  const top = pane.display.y + y * pane.display.unit
+  switch (pane.platform) {
+    case "macos": windowMac.show(pane, frame, left, top)
+    case "windows": windowWin.show(pane, frame, left, top)
+    case "linux": windowX11.show(pane, frame, left, top)
+  }
+}
+
+door function wait(pane: Pane, ms: int) uses shell fails system.Missing {
+  switch (pane.platform) {
+    case "macos": windowMac.wait(ms)
+    case "windows": windowWin.wait(ms)
+    case "linux": windowX11.wait(pane, ms)
+  }
+}
+
+door function close(pane: Pane) uses shell fails system.Missing {
+  switch (pane.platform) {
+    case "macos": windowMac.close(pane)
+    case "windows": windowWin.close(pane)
+    case "linux": windowX11.close(pane)
+  }
+}
+
+door function measure(platform: Platform, text: string, font: canvas.Font): float uses shell fails system.Missing {
+  if (text == "") { return 0.0 }
+  switch (platform) {
+    case "macos": return windowTextMac.measure(text, font)
+    case "windows": return windowTextWin.measure(text, font)
+    case "linux": return windowTextX11.paint(null, text, font, null)
+  }
+}
+
+door function text(platform: Platform, frame: canvas.Frame, label: canvas.Label) uses shell fails system.Missing {
+  if (label.text == "" || label.alpha <= 0.0 || label.left >= label.right) { return }
+  switch (platform) {
+    case "macos": windowTextMac.draw(frame, label)
+    case "windows": windowTextWin.draw(frame, label)
+    case "linux": windowTextX11.paint(frame, label.text, label.font, label)
+  }
+}
+
+type Event = { kind: "pointer", action: "down" | "up" | "move", x: float, y: float, button: int } | { kind: "key", code: int, down: bool } | { kind: "redraw" } | { kind: "close" }
+
+door function next(pane: Pane): Event | null uses files, shell fails system.Missing {
+  switch (pane.platform) {
+    case "macos": return windowMac.next(pane)
+    case "windows": return windowWin.next(pane)
+    case "linux": return windowX11.next(pane)
+  }
+}

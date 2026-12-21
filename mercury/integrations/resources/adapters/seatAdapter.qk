@@ -1,0 +1,59 @@
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "seat", describe: prompts.RESOURCE_SEAT_DESCRIBE, resolve: (ref, ctx) => resolveSeat(ref, ctx) }
+
+const SEAT_REF = "mercury://seat"
+const SWITCH = "The operator switches the model with /model and the effort with /effort, typed in the chat; a switch takes effect from the next message, and this page is read live, so it already shows it."
+const EVIDENCE = "Asked which model runs you, answer from this reference: the id above is the one this turn dispatched on. The engines list is the record of switches in this session, in local time with the zone in brackets; a model named in an earlier reply, an environment variable such as MERCURY_MODEL, or a copy of the ledger read earlier is not evidence of the one running now."
+
+type SeatReference = { model: string, effort: string | null, posture: string, engines: ledger.Engine[] }
+
+function asks(): string {
+  if (processState.getAskChannel() == "operator") {
+    return "interactive: a permission ask or a question reaches the operator at the prompt"
+  }
+  if (!processState.canAnswerAsks()) {
+    return "headless, non-interactive: no host answers an ask, so a call that would need an interactive approval is denied; that denial is policy, not tool failure"
+  }
+  if (processState.getSessionKind() == "oculus") {
+    return "oculus: a screen belongs to this session \u{2014} a permission ask or a question travels to the operator on the screen and waits for their answer, however long they are away; nothing expires it"
+  }
+  return "headless, a host holds the asks: a permission ask or a question travels to the connected client, which answers allow or deny"
+}
+
+function modelWords(model: string): string {
+  const id = engineModel.normalizeModelStringForAPI(model)
+  const name = engineModel.getMarketingNameForModel(id)
+  return name == null || name == "" ? id : `${id} (${name})`
+}
+
+function engines(): ledger.Engine[] uses files, shell, random {
+  const key = mnemePaths.mnemeProjectKey()
+  const path = key == null ? null : mnemePaths.lineagePath(key)
+  if (path == null) return []
+  return ledger.ledgerEntryOf(ledger.readLedger(path), processState.getSessionId())?.engines ?? []
+}
+
+function resolveSeat(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, random, clock, screen {
+  if (ref.id != "") return resourceContracts.missing("absent", "the seat reference has one form: mercury://seat")
+  const model = ctx.engineModel
+  if (model == null) return resourceContracts.missing("unavailable", "the seat reference answers inside a session turn (the model it runs on is a fact of the turn)")
+  const live = runnerPorts.state()
+  const effort = ctx.seat != "" ? crew.wantedEffort(ctx.seat) : live.sessionId != "" ? live.effort : effortCommand.session()
+  const posture = `${asks()}; permission mode ${permissionDoor.toolPermissionContext().mode}`
+  const seat: SeatReference = { model, effort: effort == "" ? null : effort, posture, engines: engines() }
+  const label = modelWords(model)
+  const count = seat.engines.length
+  let rows = [`model this turn runs on: ${label}`, `effort: ${seat.effort ?? "not set (the provider default applies)"}`, `posture: ${posture}`]
+  if (count == 0) {
+    rows.push("engines this session: no ledger entry for this session yet")
+  } else {
+    rows.push("engines this session, from the lineage ledger (local time, the zone in brackets; the first row is the start, each later row a switch, stamped by the clock at the write):")
+    const zone = localtime.load()
+    for (const engine of seat.engines) {
+      rows.push(`  ${entryPage.stampLocalIso(zone, engine.at)}  ${modelWords(engine.model)}`)
+    }
+  }
+  rows.push(SWITCH)
+  rows.push("")
+  rows.push(EVIDENCE)
+  return resourceContracts.found({ ref: SEAT_REF, kind: "seat", title: "this seat", summary: `model ${label} \u{b7} effort ${seat.effort ?? "not set"} \u{b7} ${count} engine${count == 1 ? "" : "s"} this session`, mutable: true, structured: wirecore.parse(json.stringify(seat)), text: rows.join("\n") })
+}

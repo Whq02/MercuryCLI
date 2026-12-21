@@ -1,0 +1,268 @@
+const NUMERAL = "write a number as in 12, 1_000, 0xff, 250ms, 30s, 10m or 1h"
+
+function primary(mut t: schema.Tree, code: int): int {
+  const tok = t.cursor
+  const kind = (t.tokens[tok] >> 24) & 7
+  if (kind == tokenkind.STRING) {
+    return literal(t)
+  }
+  if (kind == tokenkind.HEAD) {
+    return template(t)
+  }
+  if (kind == tokenkind.NUMBER) {
+    return number(t, -1)
+  }
+  if (code == lex.LP) {
+    if ((t.tokens[tok + 1] & 16777215) == lex.RP || (((t.tokens[tok + 1] >> 24) & 7) == tokenkind.ID && ((t.tokens[tok + 2] & 16777215) == lex.COMMA || (t.tokens[tok + 2] & 16777215) == lex.COLON || ((t.tokens[tok + 2] & 16777215) == lex.RP && (t.tokens[tok + 3] & 16777215) == lex.ARROW)))) {
+      return lambda(t)
+    }
+    syntax.advance(t, 1)
+    const inner = exprparse.expr(t, 0)
+    syntax.want(t, lex.RP)
+    return inner
+  }
+  if (code == lex.LB || code == lex.LC) {
+    syntax.advance(t, 1)
+    const list = code == lex.LB
+    return ast.branch(t, list ? tag.LIST_LIT : tag.RECORD_LIT, tok, items(t, list ? lex.RB : lex.RC, -1))
+  }
+  const instead = syntax.stray(t)
+  diag.bad(t, tok, instead != "" ? instead : "write an expression here")
+  return -1
+}
+
+function number(mut t: schema.Tree, sign: int): int {
+  const tok = t.cursor
+  syntax.advance(t, 1)
+  const text = t.words[(t.tokens[tok] & 16777215)]
+  if (sign < 0 && text.length <= 18 && (text.length == 1 || text.charCodeAt(0) != 48)) {
+    let end = 0
+    while (end < text.length && text.charCodeAt(end) >= 48 && text.charCodeAt(end) <= 57) { end += 1 }
+    if (end == text.length) { return ast.leaf(t, tag.INTEGER, text, tok) }
+  }
+  const x = text.length > 1 && text.charCodeAt(0) == 48 ? text.charCodeAt(1) | 32 : 0
+  const radix = x == 120 ? 16 : x == 111 ? 8 : x == 98 ? 2 : 10
+  const least = -9223372036854775807 - (sign < 0 ? 0 : 1)
+  let n = 0
+  let zeros = 0
+  let places = 0
+  let power = 0
+  let scale = 0
+  let point = false
+  let gap = true
+  let fits = true
+  let i = radix == 10 ? 0 : 2
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    const d = c < 58 ? c - 48 : (c | 32) - 87
+    if (!gap && (c == 95 || c == 46 && radix == 10 && !point && scale == 0)) {
+      point = point || c == 46
+      gap = true
+    } else if (!gap && radix == 10 && scale == 0 && d == 14) {
+      const s = i + 1 < text.length ? text.charCodeAt(i + 1) : 0
+      scale = s == 45 ? -1 : 1
+      i += s == 45 || s == 43 ? 1 : 0
+      gap = true
+    } else if (d >= 0 && d < radix && scale != 0) {
+      power = power > 99999 ? power : power * 10 + d
+      gap = false
+    } else if (d >= 0 && d < radix) {
+      zeros += 1
+      while (d > 0 && zeros > 0) {
+        const e = zeros == 1 ? d : 0
+        fits = fits && room(n, e, radix, least)
+        n = n * radix - e
+        zeros -= 1
+      }
+      places += point ? 1 : 0
+      gap = false
+    } else {
+      break
+    }
+    i += 1
+  }
+  const unit = i == text.length ? "" : text.slice(i, text.length)
+  const tens = unit == "" ? 0 : radix != 10 ? -1 : unit == "ms" ? 0 : unit == "s" ? 3 : unit == "m" ? 4 : unit == "h" ? 5 : -1
+  let up = zeros + scale * power - places + tens
+  if (gap || tens < 0) {
+    diag.bad(t, tok, NUMERAL)
+  } else if (x == 127 || x >= 48 && x <= 57) {
+    diag.bad(t, tok, "remove the leading 0, or write octal as 0o755")
+  } else if (point && unit == "" || (n != 0 || !fits) && up < 0) {
+    if (unit == "") {
+      return fraction(t, sign, tok, text)
+    }
+    diag.bad(t, tok, "write a duration in whole milliseconds, as in 1500ms")
+  } else {
+    while (up > 0 && n != 0 && fits) {
+      fits = room(n, 0, radix, least)
+      n = n * radix
+      up -= 1
+    }
+    const times = tens == 4 ? 6 : tens == 5 ? 36 : 1
+    fits = fits && (times == 1 || n >= least / times)
+    n = n * times
+    if (!fits) {
+      if (unit == "" && (point || scale != 0)) { return fraction(t, sign, tok, text) }
+      diag.bad(t, tok, radix == 16 ? "write at most 16 hex digits" : radix == 8 ? "write at most 0o1777777777777777777777" : radix == 2 ? "write at most 64 binary digits" : "write an int from -9223372036854775808 to 9223372036854775807")
+    }
+  }
+  return ast.leaf(t, tag.INTEGER, String(sign < 0 ? -n : n), sign < 0 ? tok : sign)
+}
+
+function fraction(mut t: schema.Tree, sign: int, tok: int, text: string): int {
+  let raw = text
+  if (text.indexOf("_") >= 0) {
+    let parts: string[] = []
+    let at = 0
+    for (let k = 0; k < text.length; k += 1) {
+      if (text.charCodeAt(k) == 95) {
+        parts.push(text.slice(at, k))
+        at = k + 1
+      }
+    }
+    parts.push(text.slice(at, text.length))
+    raw = parts.join("")
+  }
+  if (sign >= 0) { raw = "-" + raw }
+  return ast.leaf(t, tag.FLOAT_LIT, raw, sign < 0 ? tok : sign)
+}
+
+function pointed(t: schema.Tree, id: int): string {
+  if (t.nodes[id].tag != tag.INTEGER) {
+    return ""
+  }
+  const site = t.nodes[id].tok
+  const file = syntax.unit(t, site)
+  const src = t.files[file].text
+  const first = (site >> 3) - t.starts[file]
+  let at = first
+  if (src.charCodeAt(at) == 45) {
+    at += 1
+    while (src.charCodeAt(at) == 32 || src.charCodeAt(at) == 9) {
+      at += 1
+    }
+  }
+  const digits = at
+  let shaped = false
+  while (at < src.length) {
+    const c = src.charCodeAt(at)
+    const after = at > digits && (src.charCodeAt(at - 1) | 32) == 101
+    if (c == 46 || (c | 32) == 101) {
+      shaped = true
+    } else if (!(c >= 48 && c <= 57 || c == 95 || after && (c == 43 || c == 45))) {
+      break
+    }
+    at += 1
+  }
+  const next = at < src.length ? src.charCodeAt(at) | 32 : 0
+  if (!shaped || at == digits || src.charCodeAt(digits) < 48 || src.charCodeAt(digits) > 57 || next >= 97 && next <= 122) {
+    return ""
+  }
+  return (digits > first ? "-" : "") + src.slice(digits, at)
+}
+
+function room(n: int, d: int, radix: int, least: int): bool {
+  return radix == 10 ? n >= (least + d) / 10 : (0 - n) >> (radix == 16 ? 60 : radix == 8 ? 61 : 63) == 0
+}
+
+function lambda(mut t: schema.Tree): int {
+  const params = ast.leaf(t, tag.PARAMS, "", t.cursor)
+  let names: int[] = []
+  if (!syntax.eat(t, lex.LP)) {
+    names.push(param(t))
+  } else if (!syntax.eat(t, lex.RP)) {
+    names.push(param(t))
+    while (syntax.eat(t, lex.COMMA)) {
+      names.push(param(t))
+    }
+    syntax.want(t, lex.RP)
+  }
+  t.nodes[params].kids = names
+  const result = syntax.eat(t, lex.COLON) ? declparse.typeName(t) : -1
+  const tok = syntax.want(t, lex.ARROW)
+  const body = syntax.sees(t, lex.LC) ? stmtparse.block(t) : exprparse.expr(t, 0)
+  return ast.branch(t, tag.ARROW, tok, result < 0 ? [params, body] : [params, body, result])
+}
+
+function param(mut t: schema.Tree): int {
+  const at = syntax.name(t)
+  return ast.word(t, tag.PARAM, at, [syntax.eat(t, lex.COLON) ? declparse.typeName(t) : -1])
+}
+
+function literal(mut t: schema.Tree): int {
+  const tok = syntax.take(t)
+  return ast.leaf(t, tag.STRING_LIT, syntax.at(t, tok), tok)
+}
+
+function template(mut t: schema.Tree): int {
+  const head = t.cursor
+  let parts = [literal(t), exprparse.expr(t, 0)]
+  while (t.error == "" && syntax.kind(t) == tokenkind.MIDDLE) {
+    parts.push(literal(t))
+    parts.push(exprparse.expr(t, 0))
+  }
+  if (syntax.kind(t) == tokenkind.TAIL) {
+    parts.push(literal(t))
+  } else {
+    diag.bad(t, t.cursor, "end the interpolation with } right after its expression")
+  }
+  return ast.branch(t, tag.TEMPLATE, head, parts)
+}
+
+function items(mut t: schema.Tree, close: int, first: int): int[] {
+  let found: int[] = []
+  if (first >= 0) {
+    found.push(first)
+  }
+  while (t.error == "") {
+    const tok = t.cursor
+    const code = (t.tokens[tok] & 16777215)
+    if (code == close) {
+      syntax.advance(t, 1)
+      break
+    }
+    if (code == lex.SPREAD) {
+      syntax.advance(t, 1)
+      if (close == lex.RC && found.length > 0) {
+        diag.bad(t, tok, "spread one record, at the start")
+      }
+      const value = exprparse.expr(t, 0)
+      found.push(ast.at(t, tag.ENTRY, "...", tok, [value]))
+    } else {
+      found.push(close == lex.RC ? entry(t) : exprparse.expr(t, 0))
+    }
+    if (!syntax.eat(t, lex.COMMA)) {
+      syntax.want(t, close)
+      break
+    }
+  }
+  return found
+}
+
+function spelled(t: schema.Tree, id: int): string {
+  const kind = t.nodes[id].tag
+  if (kind == tag.NAME) {
+    return t.nodes[id].text
+  }
+  const inner = kind == tag.MEMBER ? spelled(t, t.nodes[id].kids[0]) : ""
+  return inner == "" ? "" : inner + "." + t.nodes[id].text
+}
+
+function entry(mut t: schema.Tree): int {
+  if (syntax.eat(t, lex.LB)) {
+    const key = exprparse.expr(t, 0)
+    syntax.want(t, lex.RB)
+    syntax.want(t, lex.COLON)
+    const value = exprparse.expr(t, 0)
+    return t.error != "" ? value : ast.add(t, tag.ENTRY, "", (t.nodes[key].tok >> 3 << 3) | tokenkind.ID, [value, key])
+  }
+  const label = syntax.text(t)
+  const quoted = syntax.kind(t) == tokenkind.STRING
+  const at = quoted ? syntax.take(t) : (t.tokens[t.cursor + 1] & 16777215) == lex.COLON ? syntax.field(t) : syntax.name(t)
+  if (quoted) {
+    syntax.want(t, lex.COLON)
+  }
+  const item = quoted || syntax.eat(t, lex.COLON) ? exprparse.expr(t, 0) : ast.leaf(t, tag.NAME, label, at)
+  return ast.at(t, tag.ENTRY, label, at, [item])
+}

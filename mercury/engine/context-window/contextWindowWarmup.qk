@@ -1,0 +1,221 @@
+const SOURCE_WAIT_MS = 3000
+const LOCAL_WINDOW_WAIT_MS = 10000
+const SOURCE_NAP_MS = 20
+
+let behind: Map<string, int> = new Map()
+
+function contextWindowSourceReady(model: string): bool uses files, shell, secrets {
+  const lane = routeLaw.declaredRouteOf(model) ?? ""
+  if (lane == "openrouter") {
+    const account = openrouterAccounts.resolveOpenrouterAccount()
+    if (account == null) {
+      return true
+    }
+    const snapshot = openrouterCatalogue.getCachedOpenrouterCatalogue(account.keySource)
+    return snapshot != null && snapshot.models.length > 0
+  }
+  if (lane == "gemini") {
+    if (geminiAccounts.resolveGeminiAccount() == null) {
+      return true
+    }
+    const snapshot = geminiCatalogue.held()
+    return snapshot != null && snapshot.models.length > 0
+  }
+  if (lane == "huggingface" || lane == "nous") {
+    if (!compatChatCallModel.credentialed(lane)) {
+      return true
+    }
+    const snapshot = compatRoadCatalogue.getCached(lane)
+    return snapshot != null && snapshot.models.length > 0
+  }
+  if (lane == "openai") {
+    const account = openaiCatalogue.resolveOpenaiAccount()
+    if (account == null) {
+      return true
+    }
+    const snapshot = openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
+    return snapshot != null && snapshot.models.length > 0
+  }
+  if (lane == "local") {
+    return localWindowKnown(model)
+  }
+  return true
+}
+
+function localWindowKnown(model: string): bool {
+  const record = localCatalogue.localRecordFor(model)
+  if (record == null) {
+    return false
+  }
+  const application = localWindow.localWindowApplication(record)
+  if (application == "request" || application == "load") {
+    const hold = localWindow.heldLocalWindow(record)
+    if (hold == null || hold.setting != localWindow.localWindowSettingOf(record) || localWindow.localWindowHeldUnread(hold, record)) {
+      return false
+    }
+  }
+  return localWindow.localPlannedWindow(record) != null
+}
+
+door function current(key: string): int {
+  return behind.get(key) ?? -1
+}
+
+door function held(key: string, token: int): int {
+  behind.set(key, token)
+  return token
+}
+
+door function release(key: string, token: int) {
+  if (behind.get(key) == token) {
+    behind.delete(key)
+  }
+}
+
+door function joined(key: string): int {
+  const token = current(key)
+  if (token < 0) {
+    return -1
+  }
+  if (!jobs.ended(token)) {
+    return token
+  }
+  release(key, token)
+  reap(token)
+  return -1
+}
+
+door function taken(key: string): bool {
+  const token = current(key)
+  if (token < 0) {
+    return false
+  }
+  release(key, token)
+  return reap(token)
+}
+
+door function reap(token: int): bool {
+  const job: Job<bool> | null = jobs.taken(token)
+  if (job == null) {
+    return false
+  }
+  try {
+    return await job
+  } catch (fault: Fault) {
+    return false
+  }
+}
+
+door function refreshing(lane: string): bool {
+  const token = behind.get(lane)
+  return token != null && !jobs.ended(token)
+}
+
+door function settledWithin(token: int, ms: int): bool uses clock {
+  const until = clock.now() + ms
+  while (!jobs.ended(token) && clock.now() < until) {
+    clock.sleep(SOURCE_NAP_MS)
+  }
+  return jobs.ended(token)
+}
+
+function refreshSource(lane: string, now: int): bool uses files, shell, clock, network, secrets {
+  if (lane == "openrouter") {
+    const account = openrouterAccounts.resolveOpenrouterAccount()
+    if (account != null) {
+      openrouterCatalogue.refreshOpenrouterCatalogue(account.keySource, false, now)
+    }
+  } else if (lane == "gemini") {
+    geminiCatalogue.refreshGeminiCatalogue(false, now)
+  } else if (lane == "huggingface" || lane == "nous" || lane == "orcarouter") {
+    compatRoadCatalogue.refresh(lane, false, now)
+  } else if (lane == "openai") {
+    const account = openaiCatalogue.resolveOpenaiAccount()
+    if (account != null) {
+      openaiCatalogue.refreshOpenaiCatalogue(account.kind, false, now)
+    }
+  }
+  return true
+}
+
+door function sourceBehind(lane: string, now: int): int uses files, shell, clock, network, secrets {
+  const running = joined(lane)
+  if (running >= 0) {
+    return running
+  }
+  return held(lane, jobs.kept(spawn refreshSource(lane, now)))
+}
+
+door function discoveryBehind(force: bool, now: int): int uses shell, network, clock, files, random, screen {
+  const running = joined("local")
+  if (running >= 0) {
+    return running
+  }
+  return held("local", jobs.kept(spawn localDiscovery.refreshLocalDiscovery(force, now)))
+}
+
+function settleLocalWindow(record: localDiscovery.LocalModelRecord, estTokens: int, setting: localWindow.LocalWindowSetting | null, now: int): bool uses files, shell, clock {
+  const truth = localWindow.ensureLocalWindowTruth(record, setting, now)
+  if (truth == null) {
+    return false
+  }
+  localWindow.decideLocalWindow(record, estTokens, setting, truth)
+  return true
+}
+
+door function windowBehind(key: string, record: localDiscovery.LocalModelRecord, estTokens: int, setting: localWindow.LocalWindowSetting | null, now: int): int uses files, shell, clock {
+  const running = joined(key)
+  if (running >= 0) {
+    return running
+  }
+  return held(key, jobs.kept(spawn settleLocalWindow(record, estTokens, setting, now)))
+}
+
+function awaitLocalWindow(model: string, estTokens: int, now: int): bool uses files, shell, network, clock, random, screen {
+  let record = localCatalogue.localRecordFor(model)
+  if (record == null) {
+    settledWithin(discoveryBehind(false, now), LOCAL_WINDOW_WAIT_MS)
+    record = localCatalogue.localRecordFor(model)
+  }
+  if (record == null) {
+    settledWithin(discoveryBehind(true, now), LOCAL_WINDOW_WAIT_MS)
+    record = localCatalogue.localRecordFor(model)
+  }
+  if (record == null) {
+    return false
+  }
+  if (record.factsUnread == true && localWindow.heldLocalWindow(record) == null) {
+    settledWithin(discoveryBehind(true, now), LOCAL_WINDOW_WAIT_MS)
+    record = localCatalogue.localRecordFor(model) ?? record
+  }
+  const application = localWindow.localWindowApplication(record)
+  if (application == "request" || application == "load") {
+    const setting = localWindow.localWindowSettingOf(record)
+    const hold = localWindow.heldLocalWindow(record)
+    if (hold == null || hold.setting != setting || localWindow.localWindowHeldUnread(hold, record)) {
+      const key = `window:${model}`
+      if (!settledWithin(windowBehind(key, record, estTokens, setting, now), LOCAL_WINDOW_WAIT_MS) || !taken(key)) {
+        return false
+      }
+    }
+  }
+  return localWindow.localPlannedWindow(record) != null
+}
+
+door function awaitContextWindowSource(model: string, estTokens: int, now: int): bool uses files, shell, network, secrets, clock, random, screen {
+  const keyed = routeLaw.declaredRouteOf(model) ?? ""
+  if ((keyed == "huggingface" || keyed == "nous") && compatRoadAccounts.envKey(keyed) == null && providerKeyCommand.configuredProviderKeyCommand(keyed) != null) {
+    providerKeyCommand.resolveProviderKeyCommand(keyed)
+  }
+  if (contextWindowSourceReady(model)) {
+    return true
+  }
+  const lane = routeLaw.declaredRouteOf(model) ?? ""
+  if (lane == "local") {
+    return awaitLocalWindow(model, estTokens, now)
+  }
+  if (lane == "openrouter" || lane == "gemini" || lane == "huggingface" || lane == "nous" || lane == "openai") {
+    settledWithin(sourceBehind(lane, now), SOURCE_WAIT_MS)
+  }
+  return true
+}

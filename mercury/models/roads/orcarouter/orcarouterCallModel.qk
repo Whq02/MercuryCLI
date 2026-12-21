@@ -1,0 +1,52 @@
+function buildOrcarouterExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("stream_options", compatWire.includeUsage())
+  const effort = args.effortValue
+  if (effort != null) {
+    extras.set("reasoning_effort", effort)
+  }
+  const output = args.maxOutputTokensOverride ?? orcarouterCatalogue.orcarouterListedModel(orcarouterCatalogue.orcarouterQualifiedId(args.wireModel))?.outputMax
+  if (output != null) {
+    extras.set("max_completion_tokens", output)
+  }
+  if (args.conversationKey != "") {
+    extras.set("prompt_cache_key", cacheDomain.mintConversationCacheKey(args.conversationKey))
+  }
+  return extras
+}
+
+function orcarouterHeaders(_conversationKey: string, sessionKey: string): Map<string, string> {
+  let headers: Map<string, string> = new Map()
+  headers.set("X-OrcaRouter-Include-Cost", "true")
+  headers.set("X-OrcaRouter-Session-Id", cacheDomain.mintConversationCacheKey(sessionKey))
+  return headers
+}
+
+
+
+function orcarouterPolicyFaultNote(fault: dialog.Fault): string {
+  if (fault.code == "api-budget_exceeded") {
+    return " Ask the workspace administrator to raise the member or agent budget."
+  }
+  return fault.code == "api-pre_consume_token_quota_failed" ? " Raise this key\u{2019}s quota in the OrcaRouter console." : ""
+}
+
+const POLICY_CODES = ["api-budget_exceeded", "api-pre_consume_token_quota_failed", "api-access_denied", "api-free_quota_exhausted", "api-model_not_yet_available", "api-violation_fee.grok.csam"]
+
+function orcarouterServed(headers: Map<string, string>): string | null {
+  const fallback = (retryAfter.headerValue(headers, "x-orca-fallback-model") ?? "").trim()
+  if (fallback != "") return fallback
+  const resolved = (retryAfter.headerValue(headers, "x-orca-resolved-model") ?? "").trim()
+  return resolved == "" ? null : resolved
+}
+
+function orcarouterRefault(fault: dialog.Fault, _headers: Map<string, string>, _started: bool): dialog.Fault {
+  const code = (fault.code ?? "").toLowerCase()
+  if (code == "api-insufficient_user_quota") {
+    return { ...fault, kind: "billing", classification: "billing_error", retryable: false, retryMs: -1 }
+  }
+  if (fault.status == 403 || POLICY_CODES.includes(code) || code.startsWith("api-byok_") || code.startsWith("api-byok:")) {
+    return { ...fault, kind: "bad_request", classification: "invalid_request", retryable: false, retryMs: -1 }
+  }
+  return fault
+}

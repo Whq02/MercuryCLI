@@ -1,0 +1,725 @@
+const HF_SEARCH_LIMIT = 20
+const HF_OFFLINE_WORDS = "Hugging Face is unreachable"
+const HF_RATE_LIMIT_WORDS = "Hugging Face rate limit reached"
+const HF_NOT_CHAT_WORDS = "\u{2014} not a chat model"
+const HF_HUB = "https://huggingface.co"
+const HF_TIMEOUT_MS = 5000
+const HF_GATED_WORDS = `gated${itemGap.GAP}sign in with /logins huggingface`
+const HF_GPU_SHAPES = [{ gpu: "H100", vramGb: 80 }, { gpu: "H200", vramGb: 141 }, { gpu: "B200", vramGb: 180 }, { gpu: "B300", vramGb: 288 }]
+const HF_COUNTS = [1, 2, 4, 8]
+const HF_SLOT_CONTEXT = 131072
+const HF_PARALLEL = 4
+const DTYPE_BYTES: Map<string, int> = { F64: 8, I64: 8, U64: 8, F32: 4, I32: 4, U32: 4, BF16: 2, F16: 2, I16: 2, U16: 2, F8_E4M3: 1, F8_E5M2: 1, F8_E8M0: 1, I8: 1, U8: 1, BOOL: 1 }
+const VLLM_QUANT_METHODS = ["awq", "auto_awq", "awq_marlin", "gptq", "auto_gptq", "gptq_marlin", "fp8", "fbgemm_fp8", "fp_quant", "modelopt", "modelopt_fp4", "modelopt_mxfp8", "modelopt_mixed", "compressed-tensors", "experts_int8", "quark", "moe_wna16", "torchao", "inc", "mxfp4", "gpt_oss_mxfp4", "deepseek_v4_fp8", "mxfp8", "humming", "bitsandbytes", "gguf"]
+const EXL_FORMATS: Map<string, string> = { exl2: "EXL2", exl3: "EXL3" }
+const HF_LOOK_FOR_WORDS = "look for a GGUF, FP8, AWQ or GPTQ copy"
+const FIRST_SHARD = regex.compile("-00001-of-\\d{5}\\.gguf$", "i")
+const FOUR_BIT_QUANTS = ["Q4_K_M", "UD-Q4_K_XL", "Q4_K_L", "Q4_K_S", "Q4_K", "IQ4_XS", "UD-IQ4_XS", "IQ4_NL", "Q4_0", "Q4_1"]
+const EXPAND = ["downloads", "gated", "private", "library_name", "tags", "safetensors", "cardData", "siblings", "config", "pipeline_tag", "gguf"]
+const NOT_CHAT_TAGS: Map<string, string> = { "image-text-to-text": "vision", "image-to-text": "vision", "visual-question-answering": "vision", "any-to-any": "multimodal", "feature-extraction": "embeddings", "sentence-similarity": "embeddings", "text-classification": "classifier", "token-classification": "classifier", "fill-mask": "masked language model", "text-to-image": "image generation", "text-to-speech": "speech", "automatic-speech-recognition": "speech", "audio-to-audio": "audio", "text-to-video": "video", "image-classification": "vision", "object-detection": "vision", "reinforcement-learning": "policy", "text-to-audio": "audio", "audio-classification": "audio", "zero-shot-image-classification": "vision", "image-feature-extraction": "embeddings", translation: "translation", summarization: "summarisation", "question-answering": "extractive QA", "text2text-generation": "seq2seq" }
+const SHARD = regex.compile("-\\d{5}-of-\\d{5}\\.gguf$", "i")
+const SHARD_PARTS = regex.compile("-(\\d{5})-of-(\\d{5})\\.gguf$", "i")
+const GGUF_END = regex.compile("\\.gguf$", "i")
+const QUANT_TAG = regex.compile("^(?:UD-)?(?:IQ|Q)\\d(?:_[A-Z0-9]+)*$|^(?:BF16|F16|F32|MXFP4|NVFP4)$", "i")
+const QUANT_FOUND = regex.compile("(?:UD-)?(?:IQ|Q)\\d(?:_[A-Z0-9]+)*|(?<![A-Z0-9])(?:BF16|F16|F32|MXFP4|NVFP4)(?![A-Z0-9])", "i")
+const MMPROJ = regex.compile("(^|/)mmproj", "i")
+const SAFETENSORS = regex.compile("\\.safetensors$", "i")
+const ORIGINAL = regex.compile("(^|/)(original|consolidated)/", "i")
+const REVISION = regex.compile("^[a-f0-9]{40}$", "")
+const NEXT_LINK = regex.compile("<([^>]+)>;\\s*rel=\"next\"", "")
+const NOT_CHAT_ARCH = regex.compile("ForConditionalGeneration|Vision|ForImage|Embedding|ForSequenceClassification|ForTokenClassification|ForMaskedLM|Encoder$", "i")
+
+type HfModel = { id: string, downloads: int, gated: bool, private: bool, library?: string, pipeline?: string, tags: string[], files: string[], params?: int, dtypes: Map<string, int>, license?: string, ggufContext?: int, config: Map<string, json.Value> }
+
+type HfFile = { path: string, size: int, sha256?: string, git?: string }
+
+type HfSearchOutcome = { state: "ready", models: HfModel[] } | { state: "offline", words: string }
+
+type HuggingFaceTokenRead = { state: "ok", token: string } | { state: "absent" } | { state: "unread", error: string }
+
+type QuantGroup = { quant: string, files: HfFile[], bytes: int }
+
+type HfShape = { gpu: string, vramGb: int, count: int }
+
+type HfDerivation = { recipe: recipes.HostRecipe | null, reason: string }
+
+type HfPick = { recipe: recipes.HostRecipe | null, words: string }
+
+type HfRepoOutcome = { ok: bool, files: HfFile[], config: Map<string, json.Value>, revision: string | null, words: string }
+
+type TreeLfs = { size?: int, oid?: string }
+
+type TreeEntry = { type: string, path: string, size?: int, oid?: string, lfs?: TreeLfs }
+
+failure Unreachable { why: string }
+
+type Sibling = { rfilename: string }
+
+type Safetensors = { parameters?: Map<string, json.Value>, total?: json.Value }
+
+type Gguf = { total?: json.Value, context_length?: json.Value }
+
+type CardData = { license?: json.Value, license_name?: string }
+
+type ModelRow = { id: string, downloads?: json.Value, gated?: json.Value, private?: bool, library_name?: string, pipeline_tag?: string, tags?: string[], siblings?: Sibling[], safetensors?: Safetensors, gguf?: Gguf, cardData?: CardData, config?: Map<string, json.Value> }
+
+function huggingFaceHubBase(): string | null uses shell {
+  const base = (flagRegistry.flagEnv("MERCURY_HOST_HF_API_BASE") ?? "").trim()
+  return base == "" ? null : base
+}
+
+function huggingFaceTokenUnreadWords(error: string): string {
+  return `the Hugging Face key could not be read (${error})`
+}
+
+function huggingFaceTokenUnreadNote(error: string): string {
+  return `${huggingFaceTokenUnreadWords(error)}, so this went out without it`
+}
+
+function huggingFaceTokenRead(): HuggingFaceTokenRead uses files, shell, secrets {
+  const key = jobCredentials.currentKey()
+  return key != null && key != "" ? { state: "ok", token: key } : { state: "absent" }
+}
+
+function hubGet(path: string, base: string | null, token: string | null, accept: string): fetchDeadline.Answered uses network {
+  let root = base ?? HF_HUB
+  while (root.endsWith("/")) {
+    root = root.slice(0, root.length - 1)
+  }
+  let headers: Map<string, string> = { Accept: accept }
+  if (token != null && token != "") {
+    headers.set("Authorization", `Bearer ${token}`)
+  }
+  return fetchDeadline.fetchWithProviderDeadline("Hugging Face", HF_TIMEOUT_MS, "GET", `${root}${path}`, headers, "")
+}
+
+function digitsOnly(text: string): bool {
+  return text != "" && text.split("").every(c => c >= "0" && c <= "9")
+}
+
+function hfRateLimitWords(answer: fetchDeadline.Answered, token: string | null): string {
+  const limit = answer.headers.get("ratelimit") ?? ""
+  const mark = limit.indexOf("t=")
+  let reset = ""
+  if (mark >= 0 && (mark == 0 || !"abcdefghijklmnopqrstuvwxyz0123456789_".includes(limit[mark - 1]))) {
+    let end = mark + 2
+    while (end < limit.length && limit[end] >= "0" && limit[end] <= "9") {
+      end += 1
+    }
+    reset = limit.slice(mark + 2, end)
+  }
+  if (reset == "") {
+    const after = (answer.headers.get("retry-after") ?? "").trim()
+    reset = digitsOnly(after) ? after : ""
+  }
+  return `${HF_RATE_LIMIT_WORDS}${reset != "" ? `${itemGap.GAP}resets in ${reset} s` : ""}${token != null && token != "" ? "" : `${itemGap.GAP}sign in with /logins huggingface for a higher limit`}`
+}
+
+function originOf(url: string): string {
+  const scheme = url.indexOf("://")
+  if (scheme < 0) {
+    return ""
+  }
+  const slash = url.indexOf("/", scheme + 3)
+  return slash < 0 ? url : url.slice(0, slash)
+}
+
+function repoRefused(words: string): HfRepoOutcome {
+  return { ok: false, files: [], config: new Map(), revision: null, words }
+}
+
+function gatedWords(id: string): string {
+  return `gated${itemGap.GAP}your Hugging Face account has no access to ${id}${itemGap.GAP}accept its terms at https://huggingface.co/${id}`
+}
+
+function repoFiles(id: string, base: string | null, token: string | null): HfRepoOutcome uses network fails Unreachable {
+  const repoPath = id.split("/").map(part => webUrl.encodeURIComponent(part)).join("/")
+  const info = hubGet(`/api/models/${repoPath}?expand=sha`, base, token, "application/json")
+  if (info.status == 401 || info.status == 403) {
+    return repoRefused(gatedWords(id))
+  }
+  if (info.status == 429) {
+    return repoRefused(`${hfRateLimitWords(info, token)}${itemGap.GAP}nothing was derived`)
+  }
+  if (info.status < 200 || info.status >= 300) {
+    fail Unreachable { why: `HTTP ${info.status}` }
+  }
+  const said = json.parse(info.body) catch {
+    fail Unreachable { why: "not JSON" }
+  }
+  const sha = wirecore.text(said, "sha")
+  if (!regex.test(REVISION, sha)) {
+    fail Unreachable { why: "no revision" }
+  }
+  let files: HfFile[] = []
+  const treePath = `/api/models/${repoPath}/tree/${sha}`
+  let next: string | null = `${treePath}?recursive=true&limit=1000`
+  let pages: string[] = []
+  while (next != null) {
+    const page = next
+    if (pages.includes(page)) {
+      fail Unreachable { why: "Repeated file-list page" }
+    }
+    pages.push(page)
+    const response = hubGet(page, base, token, "application/json")
+    if (response.status == 401 || response.status == 403) {
+      return repoRefused(gatedWords(id))
+    }
+    if (response.status == 429) {
+      return repoRefused(`${hfRateLimitWords(response, token)}${itemGap.GAP}nothing was derived`)
+    }
+    if (response.status < 200 || response.status >= 300) {
+      fail Unreachable { why: `HTTP ${response.status}` }
+    }
+    const entries = json.parse<TreeEntry[]>(response.body) catch {
+      fail Unreachable { why: "not a file list" }
+    }
+    for (const entry of entries) {
+      if (entry.type == "file") {
+        const lfs = entry.lfs
+        const lfsOid = lfs?.oid
+        const oid = entry.oid
+        let file: HfFile = { path: entry.path, size: lfs?.size ?? entry.size ?? 0 }
+        if (lfsOid != null && lfsOid != "") {
+          file.sha256 = lfsOid
+        } else if (oid != null && oid != "") {
+          file.git = oid
+        }
+        files.push(file)
+      }
+    }
+    const linked = regex.find(NEXT_LINK, response.headers.get("link") ?? "", 0)
+    const link = linked == null ? null : regex.group(linked, response.headers.get("link") ?? "", 1)
+    next = null
+    if (link != null) {
+      const root = base ?? HF_HUB
+      const absolute = link.startsWith("/") ? `${originOf(root)}${link}` : link
+      const origin = originOf(absolute)
+      const rest = absolute.slice(origin.length)
+      const query = rest.indexOf("?")
+      const pathname = query < 0 ? rest : rest.slice(0, query)
+      if (origin != originOf(root) || pathname != treePath) {
+        fail Unreachable { why: "File-list page changed repository or revision" }
+      }
+      next = rest
+    }
+  }
+  let config: Map<string, json.Value> = new Map()
+  if (files.some(file => file.path == "config.json")) {
+    const response = hubGet(`/${repoPath}/raw/${sha}/config.json`, base, token, "text/plain")
+    if (response.status == 429) {
+      return repoRefused(`${hfRateLimitWords(response, token)}${itemGap.GAP}nothing was derived`)
+    }
+    if (response.status >= 200 && response.status < 300) {
+      const parsed = json.parse(response.body) catch {
+        fail Unreachable { why: "config.json is not JSON" }
+      }
+      if ((parsed == null || parsed.kind != "map")) {
+        fail Unreachable { why: "config.json is not an object" }
+      }
+      config = parsed.map
+    } else if (response.status != 404) {
+      fail Unreachable { why: `HTTP ${response.status}` }
+    }
+  }
+  return { ok: true, files, config, revision: sha, words: "" }
+}
+
+function fetchHuggingFaceRepo(id: string, base: string | null, token: string | null): HfRepoOutcome uses network {
+  const outcome = repoFiles(id, base, token) catch (e: Unreachable) {
+    return repoRefused(`${HF_OFFLINE_WORDS}${itemGap.GAP}nothing was derived`)
+  }
+  return outcome
+}
+
+function licenceWords(row: ModelRow): string | null {
+  const card = row.cardData?.license
+  let named = ""
+  if (card != null && card.kind == "list") {
+    named = card.list.map(each => each != null && each.kind == "string" ? each.string : "").join("/")
+  } else if (card != null && card.kind == "string") {
+    named = card.string
+  } else {
+    const tag = (row.tags ?? []).find(each => each.startsWith("license:"))
+    named = tag == null ? "" : tag.slice(8)
+  }
+  if (named == "") {
+    return null
+  }
+  const own = row.cardData?.license_name ?? ""
+  if (named == "other" && own != "") {
+    return own
+  }
+  if (named == "mit") {
+    return "MIT"
+  }
+  return named.startsWith("apache-") ? `Apache-${named.slice(7)}` : named.startsWith("gpl") ? `GPL${named.slice(3)}` : named.startsWith("cc-") ? `CC-${named.slice(3)}` : named
+}
+
+function wholeOf(value: json.Value): int | null {
+  const number = hostHttp.numberOf(value)
+  return number == null || !Number.isFinite(number) ? null : Math.round(number)
+}
+
+function hfModel(row: ModelRow): HfModel {
+  let dtypes: Map<string, int> = new Map()
+  for (const [name, count] of row.safetensors?.parameters ?? new Map()) {
+    const whole = wholeOf(count)
+    if (whole != null && whole > 0) {
+      dtypes.set(name, whole)
+    }
+  }
+  let summed = 0
+  for (const count of dtypes.values()) {
+    summed += count
+  }
+  const total = wholeOf(row.safetensors?.total) ?? wholeOf(row.gguf?.total)
+  const params = total != null && total != 0 ? total : dtypes.size > 0 ? summed : null
+  const gated = row.gated
+  const context = wholeOf(row.gguf?.context_length)
+  return {
+    id: row.id,
+    downloads: wholeOf(row.downloads) ?? 0,
+    gated: gated != null && ((gated.kind == "bool" && gated.bool) || (gated.kind == "string" && gated.string != "")),
+    private: row.private ?? false,
+    library: row.library_name != "" ? row.library_name : null,
+    pipeline: row.pipeline_tag != "" ? row.pipeline_tag : null,
+    tags: row.tags ?? [],
+    files: (row.siblings ?? []).map(file => file.rfilename),
+    params,
+    dtypes,
+    license: licenceWords(row),
+    ggufContext: context != null && context != 0 ? context : null,
+    config: row.config ?? new Map()
+  }
+}
+
+function searchHuggingFace(query: string, base: string | null, token: string | null, gguf: bool): HfSearchOutcome uses network {
+  let params = [`search=${searchContract.formEncode(query)}`, gguf ? "filter=gguf" : "pipeline_tag=text-generation", "sort=downloads", `limit=${HF_SEARCH_LIMIT}`]
+  for (const key of EXPAND) {
+    params.push(`expand=${key}`)
+  }
+  const answer = hubGet(`/api/models?${params.join("&")}`, base, token, "application/json")
+  if (answer.status == 429) {
+    return { state: "offline", words: hfRateLimitWords(answer, token) }
+  }
+  if (answer.status < 200 || answer.status > 299) {
+    return { state: "offline", words: HF_OFFLINE_WORDS }
+  }
+  const listed = wirecore.parse(answer.body)
+  if (listed == null || listed.kind != "list") {
+    return { state: "offline", words: HF_OFFLINE_WORDS }
+  }
+  let models: HfModel[] = []
+  for (const each of listed.list) {
+    const row = catch json.parse<ModelRow>(json.stringify(each))
+    if (row.ok && row.value.id != "") {
+      models.push(hfModel(row.value))
+    }
+  }
+  models.sort((a, b) => b.downloads - a.downloads)
+  return { state: "ready", models }
+}
+
+function oneDecimal(value: float, whole: bool): string {
+  const text = spendSpelling.fixed(value, whole ? 0 : 1)
+  return text.endsWith(".0") ? text.slice(0, text.length - 2) : text
+}
+
+function shortCount(count: int): string {
+  const held: float = count
+  if (count >= 1000000) {
+    return `${oneDecimal(held / 1000000.0, count >= 10000000)}M`
+  }
+  if (count >= 1000) {
+    return `${oneDecimal(held / 1000.0, count >= 10000)}k`
+  }
+  return `${count}`
+}
+
+function hfParamWords(params: int | null): string {
+  if (params == null) {
+    return "size unknown"
+  }
+  const held: float = params
+  if (params >= 1000000000000) {
+    return `${oneDecimal(held / 1000000000000.0, false)}T`
+  }
+  if (params >= 1000000000) {
+    return `${Math.round(held / 1000000000.0)}B`
+  }
+  if (params >= 1000000) {
+    return `${Math.round(held / 1000000.0)}M`
+  }
+  return `${params}`
+}
+
+function stemOf(path: string): string {
+  return regex.replace(GGUF_END, regex.replace(SHARD, path, ""), "")
+}
+
+function quantOf(path: string): string | null {
+  const stem = stemOf(path)
+  const cut = stem.lastIndexOf("/")
+  const folder = cut < 0 ? "" : stem.slice(0, cut).split("/").at(-1) ?? ""
+  if (folder != "" && regex.test(QUANT_TAG, folder)) {
+    return folder.toUpperCase()
+  }
+  const name = stem.split("/").at(-1) ?? ""
+  const found = regex.all(QUANT_FOUND, name).at(-1)
+  return found == null ? null : name.slice(found.start, found.end).toUpperCase()
+}
+
+function isGgufWeight(path: string): bool {
+  return regex.test(GGUF_END, path) && !regex.test(MMPROJ, path)
+}
+
+function isSafetensorsWeight(path: string): bool {
+  return regex.test(SAFETENSORS, path) && !regex.test(ORIGINAL, path)
+}
+
+function ggufQuantGroups(listed: HfFile[], includeUnlabelled: bool): QuantGroup[] {
+  let keys: string[] = []
+  let groups: Map<string, QuantGroup> = new Map()
+  for (const file of listed) {
+    if (!isGgufWeight(file.path)) {
+      continue
+    }
+    const quant = quantOf(file.path) ?? (includeUnlabelled ? "GGUF" : null)
+    if (quant == null) {
+      continue
+    }
+    const sharded = regex.test(SHARD, file.path)
+    const cut = file.path.lastIndexOf("/")
+    const key = `${cut < 0 ? "" : file.path.slice(0, cut)}|${quant}|${stemOf(file.path)}|${sharded ? "shards" : "single"}`
+    const group = groups.get(key) ?? { quant, files: [], bytes: 0 }
+    if (!groups.has(key)) {
+      keys.push(key)
+    }
+    groups.set(key, { quant: group.quant, files: [...group.files, file], bytes: group.bytes + file.size })
+  }
+  let out: QuantGroup[] = []
+  for (const key of keys) {
+    const group = groups.get(key)
+    if (group != null && complete(group)) {
+      out.push(group)
+    }
+  }
+  return out
+}
+
+function complete(group: QuantGroup): bool {
+  let parts: int[] = []
+  let totals: int[] = []
+  for (const file of group.files) {
+    const found = regex.find(SHARD_PARTS, file.path, 0)
+    if (found != null) {
+      parts.push(int(regex.group(found, file.path, 1) ?? "") ?? 0)
+      totals.push(int(regex.group(found, file.path, 2) ?? "") ?? 0)
+    }
+  }
+  if (parts.length == 0) {
+    return group.files.length == 1
+  }
+  const total = totals[0]
+  let seen: int[] = []
+  for (const part of parts) {
+    if (!seen.includes(part)) {
+      seen.push(part)
+    }
+  }
+  return parts.length == total && parts.length == group.files.length && seen.length == total && parts.every(part => part >= 1 && part <= total) && totals.every(each => each == total)
+}
+
+function chooseGgufQuant(listed: HfFile[]): QuantGroup | null {
+  const groups = ggufQuantGroups(listed, false)
+  for (const quant of FOUR_BIT_QUANTS) {
+    const found = groups.find(group => group.quant == quant)
+    if (found != null) {
+      return found
+    }
+  }
+  return groups.sorted((a, b) => b.bytes - a.bytes).at(0)
+}
+
+function notChatReason(model: HfModel): string | null {
+  const pipeline = model.pipeline
+  if (pipeline != null && pipeline != "" && pipeline != "text-generation") {
+    return NOT_CHAT_TAGS.get(pipeline) ?? pipeline
+  }
+  let tagged: string | null = null
+  for (const tag of model.tags) {
+    tagged = tagged ?? NOT_CHAT_TAGS.get(tag)
+  }
+  if (tagged != null && !model.tags.includes("text-generation")) {
+    return tagged
+  }
+  const architectures = model.config.get("architectures")
+  if (architectures != null && architectures.kind == "list" && architectures.list.length > 0 && architectures.list.every(name => regex.test(NOT_CHAT_ARCH, name != null && name.kind == "string" ? name.string : json.stringify(name)))) {
+    return "vision or encoder"
+  }
+  if (!model.files.some(path => isGgufWeight(path) || isSafetensorsWeight(path))) {
+    return "no weight files"
+  }
+  return null
+}
+
+function hfFormatWords(model: HfModel): string {
+  if (model.files.some(isGgufWeight) || model.library == "gguf") {
+    const quant = chooseGgufQuant(model.files.filter(isGgufWeight).map(path => ({ path, size: 0 })))
+    return `GGUF${quant != null ? ` ${quant.quant}` : ""}`
+  }
+  const quantization = model.config.get("quantization_config")
+  const method = hostHttp.str(quantization, "quant_method")
+  const algo = wirecore.at(quantization, "quant_algo")
+  let dominant = ""
+  let most = -1
+  for (const [name, count] of model.dtypes) {
+    if (count > most) {
+      most = count
+      dominant = name
+    }
+  }
+  const dtype = dominant == "F8_E4M3" || dominant == "F8_E5M2" ? "FP8" : dominant == "BF16" ? "BF16" : dominant == "F16" ? "FP16" : dominant == "F32" ? "FP32" : dominant == "I8" || dominant == "U8" ? "8-bit" : ""
+  const algoWords = algo == null ? "" : algo.kind == "string" ? algo.string : json.stringify(algo)
+  const word = method == "fp8" ? "FP8" : method == "mxfp4" ? "MXFP4" : method == "modelopt" ? (algoWords.includes("FP4") ? "NVFP4" : "FP8") : method != null && method != "" && method != "compressed-tensors" ? method.toUpperCase() : dtype
+  return `safetensors${word != "" ? ` ${word}` : ""}`
+}
+
+function hfRowLabel(model: HfModel, width: int): string {
+  const head = `${model.id}${repeat(" ", max(0, width - model.id.length)).join("")}`
+  const reason = notChatReason(model)
+  if (reason != null) {
+    return `${head}${itemGap.GAP}${HF_NOT_CHAT_WORDS} (${reason})${itemGap.GAP}\u{2193} ${shortCount(model.downloads)}`
+  }
+  let words = [head]
+  if (model.params != null) {
+    words.push(hfParamWords(model.params))
+  }
+  words.push(hfFormatWords(model))
+  words.push(`\u{2193} ${shortCount(model.downloads)}`)
+  const license = model.license
+  if (license != null) {
+    words.push(license)
+  }
+  if (model.gated) {
+    words.push("gated")
+  }
+  if (model.private) {
+    words.push("private")
+  }
+  return words.join(itemGap.GAP)
+}
+
+cache(64) let derivedRecipes: Map<string, recipes.HostRecipe> = new Map()
+
+door function derivedRecipe(id: string): recipes.HostRecipe | null {
+  return derivedRecipes.get(id)
+}
+
+door function keepDerived(id: string, recipe: recipes.HostRecipe) {
+  derivedRecipes.set(id, recipe)
+}
+
+function smallestShape(needGb: float): HfShape | null {
+  let best: HfShape | null = null
+  for (const shape of HF_GPU_SHAPES) {
+    for (const count of HF_COUNTS) {
+      const total = shape.vramGb * count
+      const held = best
+      if (total * 1.0 >= needGb && (held == null || total < held.vramGb * held.count || (total == held.vramGb * held.count && count < held.count))) {
+        best = { gpu: shape.gpu, vramGb: shape.vramGb, count }
+      }
+    }
+  }
+  return best
+}
+
+function diskFor(weightsGb: float): int {
+  return max(50, Math.ceil((weightsGb * 1.25 + 40.0) / 50.0) * 50)
+}
+
+function slug(id: string): string {
+  let out = ""
+  let gap = false
+  for (const c of id.toLowerCase()) {
+    if ((c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "." || c == "_" || c == "-") {
+      if (gap) {
+        out += "-"
+      }
+      out += c
+      gap = false
+    } else {
+      gap = true
+    }
+  }
+  if (gap) {
+    out += "-"
+  }
+  let at = 0
+  while (at < out.length && !((out[at] >= "a" && out[at] <= "z") || (out[at] >= "0" && out[at] <= "9"))) {
+    at += 1
+  }
+  return out.slice(at, out.length)
+}
+
+function commonPrefix(paths: string[]): string {
+  let prefix = paths.at(0) ?? ""
+  for (const path of paths) {
+    let at = 0
+    while (at < prefix.length && at < path.length && prefix[at] == path[at]) {
+      at += 1
+    }
+    prefix = prefix.slice(0, at)
+  }
+  return prefix
+}
+
+function merged(model: HfModel, config: Map<string, json.Value>): HfModel {
+  let both: Map<string, json.Value> = new Map()
+  for (const [key, value] of model.config) {
+    both.set(key, value)
+  }
+  for (const [key, value] of config) {
+    both.set(key, value)
+  }
+  return { ...model, config: both }
+}
+
+function quantMethod(model: HfModel, config: Map<string, json.Value>): string | null {
+  const quantization = config.get("quantization_config") ?? model.config.get("quantization_config")
+  const method = quantization == null ? null : wirecore.at(quantization, "quant_method")
+  return method != null && method.kind == "string" ? method.string.trim().toLowerCase() : null
+}
+
+function unloadableQuantisation(model: HfModel, config: Map<string, json.Value>, listed: HfFile[]): string | null {
+  const method = quantMethod(model, config)
+  const library = (model.library ?? "").toLowerCase()
+  const exl = (method == null ? null : EXL_FORMATS.get(method)) ?? (library == "exllamav3" || model.tags.includes("exl3") || listed.some(file => file.path == "exl3_k_map.json") ? "EXL3" : library == "exllamav2" || model.tags.includes("exl2") ? "EXL2" : null)
+  if (exl != null) {
+    return `this file is an ${exl} quantisation; none of Mercury\u{2019}s engines (vLLM, SGLang, llama.cpp) run it \u{2014} ${HF_LOOK_FOR_WORDS}`
+  }
+  if (method != null && !VLLM_QUANT_METHODS.includes(method)) {
+    return `this file is a ${method.toUpperCase()} quantisation, which vLLM does not load \u{2014} ${HF_LOOK_FOR_WORDS}`
+  }
+  return null
+}
+
+function withWeightManifest(recipe: recipes.HostRecipe, listed: HfFile[], revision: string | null): recipes.HostRecipe {
+  if (revision == null || !regex.test(REVISION, revision) || listed.length == 0) {
+    return recipe
+  }
+  let paths: string[] = []
+  let total = 0
+  for (const file of listed) {
+    if ((file.sha256 == null && file.git == null) || !recipesFile.weightPath(file.path) || paths.includes(file.path)) {
+      return recipe
+    }
+    paths.push(file.path)
+    total += file.size
+  }
+  const files: recipes.HostWeightFile[] = listed.map(file => ({ path: file.path, size: file.size, sha256: file.sha256, git: file.git }))
+  return { ...recipe, weightsGb: total / 1000000000.0, weightManifest: { model: recipe.model, include: recipe.include ?? "", revision, files } }
+}
+
+function deriveHostRecipe(model: HfModel, listed: HfFile[], config: Map<string, json.Value>, revision: string | null, today: string): HfDerivation {
+  const reason = notChatReason(merged(model, config))
+  if (reason != null) {
+    return { recipe: null, reason: `${HF_NOT_CHAT_WORDS} (${reason})` }
+  }
+  const source = `https://huggingface.co/${model.id}`
+  const verified: recipes.HostRecipeVerified = { by: "unverified", on: today, note: "derived from the repo's config and file list; nobody has booted this recipe", source }
+  const gguf = chooseGgufQuant(listed)
+  const safetensors = listed.filter(file => isSafetensorsWeight(file.path))
+  if (gguf == null && safetensors.length == 0) {
+    return { recipe: null, reason: `${HF_NOT_CHAT_WORDS} (no GGUF or safetensors weights)` }
+  }
+  let repoBytes = 0
+  for (const file of listed) {
+    repoBytes += file.size
+  }
+  if (gguf != null) {
+    const shipped = recipes.HOST_RECIPES.find(row => row.engine == "llamacpp" && row.install != null && row.image != "")
+    if (shipped == null) {
+      return { recipe: null, reason: "no llama.cpp image is shipped" }
+    }
+    if (gguf.bytes <= 0) {
+      return { recipe: null, reason: "the repo lists no file sizes" }
+    }
+    const weightsGb = gguf.bytes / 1000000000.0
+    const shape = smallestShape(weightsGb * 1.2)
+    if (shape == null) {
+      return { recipe: null, reason: `needs more than 8\u{d7} B300 (${Math.ceil(weightsGb * 1.2)} GB)${itemGap.GAP}no single-machine recipe` }
+    }
+    const slot = model.ggufContext ?? HF_SLOT_CONTEXT
+    let paths = gguf.files.map(file => file.path)
+    paths.sort()
+    const first = paths.find(path => regex.test(FIRST_SHARD, path)) ?? paths[0]
+    const format = `GGUF ${gguf.quant}`
+    const recipe: recipes.HostRecipe = { id: `hf-${slug(model.id)}`, label: `${model.id}${itemGap.GAP}${format}`, model: model.id, gpu: shape.gpu, count: shape.count, vramGb: shape.vramGb, diskGb: diskFor(weightsGb), weightsGb, engine: "llamacpp", image: shipped.image, cuda: shipped.cuda, imageSource: shipped.imageSource, install: shipped.install, source, verification: `unverified${itemGap.GAP}derived from the repo${itemGap.GAP}llama.cpp (${format})${itemGap.GAP}not booted`, verified, context: slot, contextPerSlot: slot, include: paths.length == 1 ? first : `${commonPrefix(paths)}*`, weightFile: first, flags: ["--n-gpu-layers", "all", "--jinja", "--ctx-size", `${slot * HF_PARALLEL}`, "--parallel", `${HF_PARALLEL}`, "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--cache-reuse", "256"] }
+    return { recipe: withWeightManifest(recipe, gguf.files, revision), reason: "" }
+  }
+  const unloadable = unloadableQuantisation(model, config, listed)
+  if (unloadable != null) {
+    return { recipe: null, reason: unloadable }
+  }
+  let fileBytes = 0
+  for (const file of safetensors) {
+    fileBytes += file.size
+  }
+  let dtypeBytes = 0
+  for (const [dtype, count] of model.dtypes) {
+    dtypeBytes += count * (DTYPE_BYTES.get(dtype) ?? 2)
+  }
+  const bytes = dtypeBytes > 0 ? dtypeBytes : fileBytes
+  if (bytes <= 0) {
+    return { recipe: null, reason: "the repo lists no weight sizes" }
+  }
+  const weightsGb = (fileBytes > 0 ? fileBytes : bytes) / 1000000000.0
+  const shape = smallestShape(bytes * 1.2 / 1000000000.0)
+  if (shape == null) {
+    return { recipe: null, reason: `needs more than 8\u{d7} B300 (${Math.ceil(bytes * 1.2 / 1000000000.0)} GB)${itemGap.GAP}no single-machine recipe` }
+  }
+  const positions = config.get("max_position_embeddings") ?? model.config.get("max_position_embeddings")
+  const context = positions != null && positions.kind == "int" && positions.int > 0 ? positions.int : null
+  const format = hfFormatWords(merged(model, config))
+  const repoGb = repoBytes / 1000000000.0
+  const recipe: recipes.HostRecipe = { id: `hf-${slug(model.id)}`, label: `${model.id}${itemGap.GAP}${format}`, model: model.id, gpu: shape.gpu, count: shape.count, vramGb: shape.vramGb, diskGb: diskFor(weightsGb > repoGb ? weightsGb : repoGb), weightsGb, engine: "vllm", image: "vllm/vllm-openai:v0.35.0", cuda: "13.0", source, verification: `unverified${itemGap.GAP}derived from the repo${itemGap.GAP}vLLM (${format})${itemGap.GAP}not booted`, verified, context: context ?? undefined, contextPerSlot: context ?? undefined, flags: [...(context != null ? ["--max-model-len", `${context}`] : []), "--tensor-parallel-size", `${shape.count}`, ...(model.tags.includes("custom_code") ? ["--trust-remote-code"] : [])] }
+  return { recipe: withWeightManifest(recipe, listed, revision), reason: "" }
+}
+
+function pickHuggingFaceModel(model: HfModel, base: string | null, token: string | null): HfPick uses files, shell, network, clock, random, screen, secrets {
+  const known = derivedRecipe(model.id)
+  if (known != null) {
+    return { recipe: known, words: "" }
+  }
+  const reason = notChatReason(model)
+  if (reason != null) {
+    return { recipe: null, words: `${model.id}${itemGap.GAP}${HF_NOT_CHAT_WORDS} (${reason})` }
+  }
+  if (model.gated && token == null) {
+    return { recipe: null, words: `${model.id}${itemGap.GAP}${HF_GATED_WORDS}` }
+  }
+  const repo = fetchHuggingFaceRepo(model.id, base, token)
+  if (!repo.ok) {
+    return { recipe: null, words: `${model.id}${itemGap.GAP}${repo.words}` }
+  }
+  const derivation = deriveHostRecipe(model, repo.files, repo.config, repo.revision, (dates.format(clock.now()) ?? "").slice(0, 10))
+  let recipe = derivation.recipe
+  if (recipe == null) {
+    return { recipe: null, words: `${model.id}${itemGap.GAP}${derivation.reason}` }
+  }
+  const weightFile = recipe.weightFile
+  if (recipe.engine == "llamacpp" && weightFile != null) {
+    const check = ggufHeader.checkGgufAgainstEngine(base ?? HF_HUB, model.id, repo.revision ?? "main", weightFile, token)
+    if (check.state == "unknown") {
+      return { recipe: null, words: `${model.id}${itemGap.GAP}${check.words}` }
+    }
+    recipe = { ...recipe, verification: `${recipe.verification}${itemGap.GAP}${check.state == "known" ? "header checked against the engine" : "header unread"}` }
+  }
+  const kept = recipesFile.rememberSessionHostRecipe(recipe) catch (e: hostStore.HostFailed) {
+    return { recipe: null, words: `${model.id}${itemGap.GAP}${e.message}` }
+  }
+  keepDerived(model.id, kept)
+  return { recipe: kept, words: "" }
+}

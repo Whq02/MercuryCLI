@@ -1,0 +1,23 @@
+function restoreRecordedModel(history: dialog.Turn[], wire: bool): int uses files, shell, screen, network, clock, random, secrets {
+  const live = runnerPorts.state()
+  if (live.modelPinned) {
+    return 0
+  }
+  const recorded = claimSession.recordedModelOf(history)
+  if (recorded == "") {
+    return 0
+  }
+  try {
+    const opened = callModelRouter.resolve(recorded, live.effort)
+    runnerPorts.chose(opened.target, opened.selector, live.effort, live.mode, live.allowed)
+    shell.setenv("MERCURY_MODEL", opened.selector)
+  } catch (e: callModelRouter.Refused) {
+    const why = callModelRouter.words(e)
+    if (recorded.toLowerCase().startsWith("compat/") && !wire) {
+      screen.error(`The resumed session's model '${recorded}' is not usable: ${why}`)
+      return 1
+    }
+    runnerRows.noticed("warning", runnerModel.recordedModelUnusableWords(recorded, why, wire), "", clock.now())
+  }
+  return 0
+}

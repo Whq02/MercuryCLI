@@ -1,0 +1,85 @@
+type SampleSpec = { name: string, title: string | null, html: string, ask: string | null, source: sampleContracts.SampleHtmlSource }
+
+const SAMPLE_DOC_REFUSAL = "sample() takes doc: { parts: [...] } \u{2014} raw html is retired"
+
+const SPACES = regex.compile("\\s+", "")
+
+function handleSampleCall(payload: json.Value): sampleContracts.SampleItem uses files, shell, network, clock, random, screen fails renderDoc.SampleRefused | sampleStore.SampleStoreFailed {
+  return keepSample(processState.getSessionId(), specOf(payload))
+}
+
+function keepSample(sessionId: string, spec: SampleSpec): sampleContracts.SampleItem uses files, shell, network, clock, random, screen fails renderDoc.SampleRefused | sampleStore.SampleStoreFailed {
+  const kept = sampleStore.createOrAppendSample(sessionId, spec.name, spec.title, spec.html)
+  if (sampleListener.ensureSampleListener() == null) {
+    sampleStore.writeFallbackPage(sessionId, kept.record.id)
+  }
+  const url = sampleStore.sampleUrl(kept.record.id)
+  if (url == null) {
+    fail renderDoc.SampleRefused { message: `the sample ${kept.record.id} was kept but has no address to open` }
+  }
+  let item: sampleContracts.SampleItem = { id: kept.record.id, title: kept.record.title, version: kept.version, url }
+  const ask = spec.ask
+  if (ask != null) {
+    item.ask = ask
+  }
+  return item
+}
+
+function docInputOf(spec: Map<string, json.Value>): json.Value {
+  const doc = spec.get("doc")
+  if (doc != null) {
+    return doc
+  }
+  const parts = spec.get("parts")
+  if (parts == null || parts.kind != "list") {
+    return null
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("parts", parts)
+  for (const key of ["subtitle", "meta", "verdict", "eyebrow"]) {
+    const value = spec.get(key)
+    if (value != null) {
+      out.set(key, value)
+    }
+  }
+  return entryCodec.value(out)
+}
+
+function specOf(payload: json.Value): SampleSpec fails renderDoc.SampleRefused {
+  if (payload == null || payload.kind != "map") {
+    fail renderDoc.SampleRefused { message: "sample() takes one object: { name, title?, doc, ask? }" }
+  }
+  const spec = payload.map
+  const name = spec.get("name")
+  if (name == null || name.kind != "string" || name.string.trim() == "") {
+    fail renderDoc.SampleRefused { message: "sample() needs a name (the same name publishes the next version)" }
+  }
+  const title = spec.get("title")
+  if (title != null && title.kind != "string") {
+    fail renderDoc.SampleRefused { message: "sample(): title must be a string" }
+  }
+  const ask = spec.get("ask")
+  if (ask != null && ask.kind != "string") {
+    fail renderDoc.SampleRefused { message: "sample(): ask must be a string" }
+  }
+  const docInput = docInputOf(spec)
+  if (docInput == null) {
+    if (spec.get("html") != null) {
+      fail renderDoc.SampleRefused { message: SAMPLE_DOC_REFUSAL }
+    }
+    fail renderDoc.SampleRefused { message: "sample() needs doc: { parts: [...] } \u{2014} the blocks Mercury draws" }
+  }
+  const cap = `sample() keeps at most ${sampleContracts.SAMPLE_HTML_CAP_BYTES / 1048576} MB per version`
+  if (json.stringify(docInput).length > sampleContracts.SAMPLE_HTML_CAP_BYTES) {
+    fail renderDoc.SampleRefused { message: cap }
+  }
+  const doc = renderDoc.normalizeSampleDoc(docInput)
+  const givenTitle = title != null && title.kind == "string" ? regex.replace(SPACES, title.string, " ").trim() : ""
+  const kept = givenTitle != "" ? givenTitle : doc.title
+  const html = renderDoc.renderSampleDoc(doc, kept ?? name.string)
+  if (html.length > sampleContracts.SAMPLE_HTML_CAP_BYTES) {
+    fail renderDoc.SampleRefused { message: cap }
+  }
+  const asked = ask != null && ask.kind == "string" ? utf8.slice(regex.replace(SPACES, ask.string, " ").trim(), 0, 400) : ""
+  return { name: utf8.slice(name.string, 0, 120), title: kept, html, ask: asked != "" ? asked : null, source: "doc" }
+}

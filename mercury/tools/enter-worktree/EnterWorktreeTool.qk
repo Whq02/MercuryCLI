@@ -1,0 +1,49 @@
+const ENTER_WORKTREE_TOOL_NAME = "EnterWorktree"
+
+type Input = { name?: string }
+
+const TOOL: tool.Tool = { checkPermissions: tool.allows, name: ENTER_WORKTREE_TOOL_NAME, maxResultSizeChars: 100000, description: deferredPrompts.ENTER_WORKTREE_DESCRIPTION, modelDescription: enterWorktreeWords.DESCRIPTION.text, schema: deferredPrompts.ENTER_WORKTREE_SCHEMA, validateInput: validateInput, call, deferred: true, searchHint: deferredWords.ENTER_WORKTREE, isReadOnly: (_given, _seat) => false }
+
+function validateInput(given: json.Value, _use: tool.Use): tool.Validation {
+  const named = wirecore.at(given, "name")
+  if (named != null && named.kind == "string") {
+    try {
+      worktreeSlug.validateWorktreeSlug(named.string)
+    } catch (e: worktreeSlug.InvalidSlug) {
+      const original = toolErrors.issues(ENTER_WORKTREE_TOOL_NAME, [prompts.toolErrorInvalid("name", e.message)])
+      return tool.schemaIssue({ today: original, text: toolErrors.issues(ENTER_WORKTREE_TOOL_NAME, [e.modelMessage]) })
+    }
+  }
+  return ""
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const named = input.name
+  const existing = session.getCurrentWorktreeSession()
+  if (existing != null) {
+    fail gitResult.refused(gitResult.worktreeAlreadyEntered(existing.worktreePath))
+  }
+  const root = git.findCanonicalGitRoot(filesCwd.getCwd(""))
+  let options: worktree.SessionWorktreeOptions = { permission: permissionDoor.toolPermissionContext() }
+  if (root != null) {
+    options.gitRoot = root
+  }
+  const made = worktree.createWorktreeForSession(processState.getSessionId(), named ?? plans.getPlanSlug(), null, options) catch (e: worktree.WorktreeError) {
+    fail tools.Refused { why: e.message }
+  }
+  files.chdir(made.worktreePath)
+  filesCwd.keep(made.worktreePath)
+  filesCwd.settle("")
+  instructionFiles.clearInstructionFileCaches()
+  const message = gitResult.worktreeEntered(made.worktreePath, made.worktreeBranch ?? "", made.prepareFailure ?? "")
+  let out: Map<string, json.Value> = { worktreePath: made.worktreePath }
+  const branch = made.worktreeBranch
+  if (branch != null) {
+    out.set("worktreeBranch", branch)
+  }
+  out.set("message", message.today)
+  return { ...dialog.result(use.id, message.today, false, resultText.changed(message.today, message.text)), toolUseResult: out }
+}

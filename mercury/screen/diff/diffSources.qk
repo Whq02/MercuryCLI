@@ -1,0 +1,120 @@
+const MAX_LANE_SOURCES = 4
+
+type WorkspaceDiffSource =
+  | { type: "current" }
+  | { type: "unstaged" }
+  | { type: "staged" }
+  | { type: "branch", base: string, spec: gitDiff.GitDiffSpec }
+  | { type: "lane", label: string, worktreePath: string }
+  | { type: "turn", turn: useTurnDiffs.TurnDiff }
+
+type Title = { title: string, subtitle: string }
+
+function sourceKey(s: WorkspaceDiffSource): string {
+  switch (s.type) {
+    case "current", "unstaged", "staged":
+      return s.type
+    case "branch":
+      return `branch:${s.base}`
+    case "lane":
+      return `lane:${s.worktreePath}`
+    case "turn":
+      return `turn:${s.turn.turnIndex}`
+  }
+}
+
+function sourceLabel(s: WorkspaceDiffSource): string {
+  switch (s.type) {
+    case "current":
+      return "Current"
+    case "unstaged":
+      return "Unstaged"
+    case "staged":
+      return "Staged"
+    case "branch":
+      return `Branch~${s.base}`
+    case "lane":
+      return `wt:${s.label}`
+    case "turn":
+      return `T${s.turn.turnIndex}`
+  }
+}
+
+function sourceTitle(s: WorkspaceDiffSource): Title {
+  switch (s.type) {
+    case "current":
+      return { title: "Uncommitted changes", subtitle: "(git diff HEAD)" }
+    case "unstaged":
+      return { title: "Unstaged changes", subtitle: "(git diff)" }
+    case "staged":
+      return { title: "Staged changes", subtitle: "(git diff --cached)" }
+    case "branch":
+      return { title: "Branch vs base", subtitle: `(merge-base ${s.base}\u{2026}HEAD)` }
+    case "lane":
+      return { title: `Lane ${s.label}`, subtitle: s.worktreePath }
+    case "turn":
+      return { title: `Turn ${s.turn.turnIndex}`, subtitle: s.turn.userPromptPreview != "" ? `"${s.turn.userPromptPreview}"` : "" }
+  }
+}
+
+function sourceSummaryValue(s: WorkspaceDiffSource): string {
+  switch (s.type) {
+    case "current":
+      return "uncommitted (HEAD)"
+    case "turn":
+      return `turn ${s.turn.turnIndex}`
+    case "unstaged":
+      return "unstaged (worktree)"
+    case "staged":
+      return "staged (index)"
+    case "branch":
+      return `vs base ${s.base}`
+    case "lane":
+      return `worktree ${s.label}`
+  }
+}
+
+function sourceGitSpec(s: WorkspaceDiffSource): gitDiff.GitDiffSpec | null {
+  switch (s.type) {
+    case "current":
+      return { args: ["HEAD"], cwd: null, includeUntracked: true }
+    case "unstaged":
+      return { args: [], cwd: null, includeUntracked: true }
+    case "staged":
+      return { args: ["--cached"], cwd: null, includeUntracked: null }
+    case "branch":
+      return s.spec
+    case "lane":
+      return { args: ["HEAD"], cwd: s.worktreePath, includeUntracked: true }
+  }
+  return null
+}
+
+function laneDisplayName(worktreePath: string): string {
+  let trimmed = worktreePath
+  while (trimmed.endsWith("/") || trimmed.endsWith("\\")) {
+    trimmed = trimmed.slice(0, trimmed.length - 1)
+  }
+  const base = trimmed.slice(max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\")) + 1)
+  return base != "" ? base : "(lane)"
+}
+
+function enumerateExtraSources(here: string): WorkspaceDiffSource[] uses files, shell {
+  let out: WorkspaceDiffSource[] = []
+  const branch = gitDiff.branchDiffSpec(here)
+  if (branch != null) {
+    out.push({ type: "branch", base: branch.base, spec: branch.spec })
+  }
+  let budget = MAX_LANE_SOURCES
+  for (const wt of observe.gitWorktrees(here).worktrees ?? []) {
+    if (wt.isMain) {
+      continue
+    }
+    if (budget <= 0) {
+      break
+    }
+    budget -= 1
+    out.push({ type: "lane", label: laneDisplayName(wt.path).slice(0, 14), worktreePath: wt.path })
+  }
+  return out
+}

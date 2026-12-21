@@ -1,0 +1,216 @@
+const MAX_CONSECUTIVE_FAILURES = 3
+const RAPID_REFILL_TURN_WINDOW = 2
+const RAPID_REFILL_LIMIT = 3
+const FOLD_PAUSED_KEY = "automatic compaction failed"
+
+type AutoFoldTrackingState = {
+  folded: bool,
+  turnCounter: int,
+  turnId: string,
+  consecutiveFailures: int | null,
+  consecutiveRapidRefills: int | null,
+  rapidRefillPaused: bool
+}
+
+function foldBreakerText(nonInteractive: bool): string {
+  const byHand = nonInteractive ? "The" : "/compact folds the conversation by hand; the"
+  const next = nonInteractive ? "prompt" : "message"
+  return `${FOLD_PAUSED_KEY} ${MAX_CONSECUTIVE_FAILURES} times in a row and is paused for the rest of this run. ${byHand} next ${next} makes a fresh automatic attempt.`
+}
+
+function autoFoldThrashMessage(): string {
+  return `Auto-compaction is looping: the context refilled within ${RAPID_REFILL_TURN_WINDOW - 1} turn of each fold ${RAPID_REFILL_LIMIT} times in a row \u{2014} each turn brings in more than a fold can free, a file read or a tool output larger than the room a fold leaves.`
+}
+
+function rapidRefillPauseText(nonInteractive: bool): string {
+  const remedy = nonInteractive ? "read in smaller pieces, or start a fresh run" : "read in smaller pieces, /compact folds the conversation by hand, and the next message makes a fresh automatic attempt"
+  return `Automatic compaction is paused for the rest of this run; ${remedy}.`
+}
+
+function rapidRefillCount(tracking: AutoFoldTrackingState | null): int {
+  if (tracking == null) {
+    return 0
+  }
+  if (tracking.folded && tracking.turnCounter < RAPID_REFILL_TURN_WINDOW) {
+    return (tracking.consecutiveRapidRefills ?? 0) + 1
+  }
+  return 0
+}
+
+type AutoFolded = {
+  result: foldResult.FoldResult | null,
+  consecutiveFailures: int | null,
+  consecutiveRapidRefills: int | null,
+  rapidRefillBreakerTripped: bool,
+  measuredRawTokenCount: int | null,
+  refusal: string | null,
+  paused: bool
+}
+
+type Asking = {
+  record: string,
+  target: route.Target,
+  seated: autoFoldWindow.Seated,
+  seat: string,
+  request: dialog.Request,
+  head: dialog.Turn[],
+  carry: dialog.Turn[],
+  entries: foldEntries.Entry[],
+  now: string,
+  rules: operatorRules.Rule[],
+  asked: transcriptReader.Asked[],
+  openerAt: int,
+  ledger: foldLedger.FoldLedger | null,
+  zone: localtime.Zone,
+  nonInteractive: bool,
+  turnCounter: int | null
+}
+
+type FixedPrefixOverflow = { prefixTokens: int, thresholdTokens: int }
+
+function notFolded(priorFailures: int | null, measuredRawTokenCount: int | null, refusal: string | null): AutoFolded {
+  return { result: null, consecutiveFailures: priorFailures, consecutiveRapidRefills: null, rapidRefillBreakerTripped: false, measuredRawTokenCount, refusal, paused: false }
+}
+
+function foldModelFor(seated: string): string uses files, shell, secrets {
+  return helperModel.helperFoldModelId() ?? seated
+}
+
+function detectFixedPrefixOverflow(history: dialog.Turn[], s: autoFoldWindow.Seated, snipTokensFreed: int, fixedTokens: int): FixedPrefixOverflow | null {
+  let totalInput = -1
+  for (let index = history.length - 1; index >= 0 && totalInput < 0; index -= 1) {
+    const usage = messageContextFill.getTokenUsage(history[index])
+    if (usage != null) {
+      totalInput = dialog.inputTokens(usage)
+    }
+  }
+  if (totalInput < 0) {
+    return null
+  }
+  const holding = autoFoldWindow.windowHolding(s, totalInput - snipTokensFreed)
+  const prefixTokens = min(max(0, totalInput - snipTokensFreed - pruneToolResults.estimateMessageTokens(history)), holding.effective)
+  const thresholdTokens = holding.own ? autoFoldWindow.getModelFoldThreshold(s, fixedTokens) : autoFoldWindow.getAutoFoldThresholdWithFixed(s, fixedTokens)
+  return prefixTokens <= thresholdTokens ? null : { prefixTokens, thresholdTokens }
+}
+
+function suppressBreakerEnabled(): bool uses shell {
+  return envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_CTX_COMPACTION")) || derived.isMercurySubstrateProfileOn()
+}
+
+function tryAdvanceTrigger(mut advance: foldPolicy.FoldPolicyState, effectiveTokens: int, s: autoFoldWindow.Seated, turnCounter: int | null, foldLine: int): bool {
+  const warning = autoFoldWindow.calculateTokenWarningState(effectiveTokens, s, null, { kind: "line", tokens: foldLine })
+  const decision = foldPolicy.decideFold(foldPolicy.percentUsedFromPercentLeft(warning.pctLeft), advance, turnCounter)
+  advance.lastFiredTurn = decision.state.lastFiredTurn
+  advance.rearmed = decision.state.rearmed
+  return decision.action == "compact"
+}
+
+function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, snipTokensFreed: int, overflow: overflowSignal.OverflowSignal | null, mut advance: foldPolicy.FoldPolicyState): AutoFolded uses files, shell, screen, network, clock, random, secrets {
+  let priorFailures: int | null = null
+  if (tracking != null) {
+    priorFailures = tracking.consecutiveFailures
+  }
+  const forced = overflow != null
+  if (!flagRegistry.flagEnabled("MERCURY_COMPACT")) {
+    return notFolded(priorFailures, null, forced ? "compaction is disabled (MERCURY_COMPACT=0)" : null)
+  }
+  if (tracking != null && tracking.rapidRefillPaused) {
+    return notFolded(priorFailures, null, forced ? rapidRefillPauseText(a.nonInteractive) : null)
+  }
+  if ((priorFailures ?? 0) >= MAX_CONSECUTIVE_FAILURES || (suppressBreakerEnabled() && !foldPolicy.foldBreakerAllows(priorFailures))) {
+    return notFolded(priorFailures, null, forced ? foldBreakerText(a.nonInteractive) : null)
+  }
+  const s = a.seated
+  const fixedTokens = summariserFit.fixedRequestTokens(a.head, a.request)
+  const manual = a.seat != "" && crew.takeCompact(a.seat) && !forced
+  let shouldFold = forced || (manual && a.head.length > 0)
+  let measuredRawTokenCount: int | null = null
+  let heldByFixedMaterial = false
+  if (!forced && !manual) {
+    const raw = messageContextFill.messageContextFill([...a.head, ...a.carry]).tokens
+    const tokenCount = raw - snipTokensFreed
+    measuredRawTokenCount = raw
+    if (autoFoldWindow.isAutoFoldEnabled(s) && !contextWindowWarmup.awaitContextWindowSource(a.request.model, raw, clock.now())) {
+      return notFolded(priorFailures, measuredRawTokenCount, null)
+    }
+    if (autoFoldWindow.isAutoFoldEnabled(s)) {
+      const due = windowHold.workingWindow(a.seat, s, tokenCount).foldLine
+      const level = autoFoldWindow.calculateTokenWarningState(tokenCount, s, null, { kind: "line", tokens: due }).level
+      shouldFold = level == "compact" || level == "blocked"
+    }
+    if (shouldFold && a.head.length == 0) {
+      return notFolded(priorFailures, measuredRawTokenCount, null)
+    }
+    if (shouldFold) {
+      const blockingLimit = autoFoldWindow.windowHolding(s, tokenCount).blockingLimit
+      const whole = autoFoldWindow.getBlockingLimit(s, null)
+      const oneTurnReserve = (whole + autoFoldWindow.SUMMARY_RESERVE_MAX_WINDOW_DIVISOR - 1) / autoFoldWindow.SUMMARY_RESERVE_MAX_WINDOW_DIVISOR
+      if (fixedTokens + oneTurnReserve > blockingLimit || tokenCount < autoFoldWindow.getAutoFoldThresholdWithFixed(s, fixedTokens)) {
+        heldByFixedMaterial = true
+        shouldFold = false
+      }
+    }
+    if (!shouldFold && !heldByFixedMaterial && envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_CTX_COMPACTION")) && autoFoldWindow.isAutoFoldEnabled(s)) {
+      shouldFold = tryAdvanceTrigger(advance, tokenCount, s, a.turnCounter, windowHold.workingWindow(a.seat, s, tokenCount).foldLine)
+    }
+  }
+  if (!shouldFold) {
+    return notFolded(priorFailures, measuredRawTokenCount, null)
+  }
+  if (!forced && !manual && detectFixedPrefixOverflow(a.head, s, snipTokensFreed, fixedTokens) != null) {
+    return notFolded(priorFailures, measuredRawTokenCount, null)
+  }
+  const consecutiveRapidRefills = rapidRefillCount(tracking)
+  const rapidRefillBreakerTripped = consecutiveRapidRefills >= RAPID_REFILL_LIMIT
+  const refold: foldResult.RefoldInfo = {
+    isRefold: tracking != null && tracking.folded,
+    turnsSincePreviousFold: tracking != null && tracking.folded ? tracking.turnCounter : -1,
+    autoFoldThreshold: autoFoldWindow.getAutoFoldThresholdWithFixed(s, fixedTokens),
+    previousFoldTurnId: tracking == null ? "" : tracking.turnId,
+    mustShrink: manual
+  }
+  const started = clock.now()
+  foldStatusAndRestore.began(a.seat, manual ? "manual" : "auto", started)
+  try {
+    foldBound.sealOnDispatch(a.seat, a.record)
+    const input: foldConversation.FoldInput = {
+      target: a.target,
+      selector: foldModelFor(s.model),
+      seat: a.seat,
+      request: a.request,
+      history: a.head,
+      carry: a.carry,
+      entries: a.entries,
+      now: a.now,
+      rules: a.rules,
+      asked: a.asked,
+      openerAt: a.openerAt,
+      ledger: a.ledger,
+      instructions: "",
+      auto: !manual,
+      refold,
+      overflow,
+      zone: a.zone
+    }
+    const notes = sessionNotesFold.notesFold(a.head)
+    if (notes != null) {
+      const fromNotes = catch foldConversation.foldConversation({ ...input, notes })
+      if (fromNotes.ok) {
+        foldStatusAndRestore.ended(a.seat, "landed", clock.now(), "", fromNotes.value.preFoldTokenCount, forced)
+        return { result: fromNotes.value, consecutiveFailures: 0, consecutiveRapidRefills, rapidRefillBreakerTripped, measuredRawTokenCount, refusal: null, paused: false }
+      }
+    }
+    const result = foldConversation.foldConversation(input)
+    foldStatusAndRestore.ended(a.seat, "landed", clock.now(), "", result.preFoldTokenCount, forced)
+    return { result, consecutiveFailures: 0, consecutiveRapidRefills, rapidRefillBreakerTripped, measuredRawTokenCount, refusal: null, paused: false }
+  } catch (e: foldLimits.Failed) {
+    foldStatusAndRestore.ended(a.seat, e.cause == "abort" ? "cancelled" : "failed", clock.now(), e.message, null)
+    if (e.cause == "abort") {
+      return notFolded(priorFailures, measuredRawTokenCount, forced ? foldLimits.ERROR_MESSAGE_USER_ABORT : null)
+    }
+    if (e.cause == "history") {
+      return { result: null, consecutiveFailures: MAX_CONSECUTIVE_FAILURES, consecutiveRapidRefills: null, rapidRefillBreakerTripped: false, measuredRawTokenCount, refusal: refusals.foldPausedForHistoryText(e.message, a.nonInteractive), paused: true }
+    }
+    return { result: null, consecutiveFailures: (priorFailures ?? 0) + 1, consecutiveRapidRefills: null, rapidRefillBreakerTripped, measuredRawTokenCount, refusal: e.message, paused: false }
+  }
+}

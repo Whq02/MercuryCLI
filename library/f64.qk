@@ -1,0 +1,20 @@
+door function dot(a: int, b: int, n: int): float uses shell {
+  return system.dot64(a, b, n)
+}
+
+door function gemm(a: int, b: int, out: int, m: int, n: int, k: int, lda: int, ldb: int, ldc: int, transposeB: bool, alpha: float) uses files, shell {
+  const blas = f32.accelerate("cblas_dgemm")
+  if (blas != 0) {
+    system.call(blas, "ppppppdppppdpp>v", [101, 111, transposeB ? 112 : 111, m, n, k, a, lda, b, ldb, out, ldc], [alpha, 0.0])
+    return
+  }
+  system.gemm64(a, b, out, m, n, k, lda, ldb, ldc, transposeB, alpha)
+}
+
+door function matmul(a: int, b: int, out: int, m: int, n: int, k: int) uses files, shell {
+  gemm(a, b, out, m, n, k, k, k, n, true, 1.0)
+}
+
+door function softmax(x: int, n: int, rows: int = 1) uses shell {
+  system.softmax64(x, n, rows)
+}

@@ -1,0 +1,11 @@
+const REFUSAL_KEY = "permission-focus-refusal"
+
+const REFUSAL_MS = 4000
+
+function refuseGestureWhileModal(mut state: AppStateStore.AppState, what: string, now: int): bool {
+  if (state.composer.permission == null) {
+    return false
+  }
+  state.composer.notifications = notificationQueue.enqueueNotification(state.composer.notifications, { key: REFUSAL_KEY, text: `${what} waits \u{2014} answer the open question first (esc dismisses it)`, priority: "high", timeoutMs: REFUSAL_MS }, now)
+  return true
+}

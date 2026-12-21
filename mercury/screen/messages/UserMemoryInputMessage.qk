@@ -1,0 +1,9 @@
+const ACKNOWLEDGEMENTS = ["Noted.", "Got it \u{2014} remembering that.", "Saved to memory.", "Understood."]
+
+function UserMemoryInputMessage(theme: themeTheme.Theme, text: string, seed: int): string[] {
+  const note = UserCommandMessage.extractTag(text, "user-memory-input")
+  if (note == null || note == "") {
+    return []
+  }
+  return [color.ground(color.paint("# ", theme.remember) + wrap.plain(note), theme.memoryBackgroundColor), ThemedText.dimColor(ACKNOWLEDGEMENTS[seed % ACKNOWLEDGEMENTS.length])]
+}

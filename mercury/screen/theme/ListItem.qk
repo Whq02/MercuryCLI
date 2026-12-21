@@ -1,0 +1,18 @@
+type ListItemProps = { isFocused: bool, isSelected: bool, description: string, showScrollDown: bool, showScrollUp: bool, styled: bool, disabled: bool }
+
+function props(): ListItemProps {
+  return { isFocused: false, isSelected: false, description: "", showScrollDown: false, showScrollUp: false, styled: true, disabled: false }
+}
+
+function ListItem(p: ListItemProps, text: string, width: int): string[] {
+  const tok = useMercuryTokens.tokens()
+  const theme = useMercuryTokens.theme()
+  const dim: style.Style = { ...style.plain(), dim: true }
+  const indicator = p.disabled ? " " : p.isFocused ? color.paint("\u{276f}", theme.suggestion) : p.showScrollDown ? style.paint("\u{2193}", dim) : p.showScrollUp ? style.paint("\u{2191}", dim) : " "
+  const ink: int | null = p.disabled ? theme.inactive : !p.styled ? null : p.isSelected ? theme.success : p.isFocused ? theme.suggestion : null
+  const shown = ink == null ? text : color.paint(text, ink)
+  const body = p.disabled ? style.paint(shown, dim) : shown
+  const row = `${indicator} ${body}${p.isSelected && !p.disabled ? " " + color.paint(glyphs.GLYPH.check, theme.success) : ""}`
+  const line = p.isFocused && !p.disabled ? style.paint(compositor.fit(row, width), { ...style.plain(), bg: { kind: "rgb", value: tok.selectionBand } }) : row
+  return p.description == "" ? [line] : [line, "  " + color.paint(p.description, theme.inactive)]
+}

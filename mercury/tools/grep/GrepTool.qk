@@ -1,0 +1,233 @@
+const TOOL: tool.Tool = { validateInput: validated, name: "Grep", description: grepWords.DESCRIPTION.today, prompt: description, schema: prompts.grepSchema(), inputSchema: inputSchema, call: grepAnswer, isReadOnly: (_given, _seat) => true, isConcurrencySafe: (_given, _seat) => true, getPath: given => wirecore.text(given, "path"), checkPermissions: (given, context, seat) => grepCall.checkPermissions(given, context, seat), maxResultSizeChars: 20000 }
+
+function inputSchema(): string {
+  return prompts.grepSchema()
+}
+
+function description(): string {
+  return prompts.GREP_DESCRIPTION
+}
+
+const DEFAULT_HEAD_LIMIT = 250
+const DEFAULT_PER_FILE_MATCHES = 25
+
+type Count = { given: bool, text: string, whole: int }
+
+type Input = {
+  pattern: string, path: string, glob: string, output_mode: string,
+  before: Count, after: Count, around: Count, context: Count,
+  numbered: bool, caseless: bool, type: string, head_limit: Count, offset: Count, multiline: bool, literal: bool
+}
+
+type Output = {
+  mode: string, numFiles: int, filenames: string[], content: string, numLines: int, numMatches: int,
+  limited: bool, appliedLimit: int, appliedOffset: int, incomplete: string, engine: string, withheld: string, cappedFiles: string[], readElsewhere: string,
+  modelWithheld?: string, modelIncomplete?: string, modelReadElsewhere?: string, modelContent?: string
+}
+
+type Page = { items: string[], start: int, limited: bool, appliedLimit: int, appliedOffset: int }
+
+function absent(): Count {
+  return { given: false, text: "", whole: 0 }
+}
+
+function semanticNumber(args: Map<string, json.Value>, name: string): Count fails tools.Refused {
+  const value = args.get(name)
+  if (value == null) {
+    return absent()
+  }
+  if (value.kind == "int") {
+    return { given: true, text: `${value.int}`, whole: value.int }
+  }
+  let literal = ""
+  if (value.kind == "decimal") {
+    literal = value.literal
+  } else if (value.kind == "string" && numeric(value.string)) {
+    literal = value.string
+  } else {
+    fail tools.Refused { why: searchResultText.asWhole(name), modelWhy: searchResultText.asWhole(name, true) }
+  }
+  const read = parseNumber(literal)
+  if (read == null) {
+    fail tools.Refused { why: searchResultText.asWhole(name), modelWhy: searchResultText.asWhole(name, true) }
+  }
+  const down = Math.trunc(read)
+  return { given: true, text: down == read ? `${down}` : `${read}`, whole: down }
+}
+
+function numeric(text: string): bool {
+  let i = text.startsWith("-") ? 1 : 0
+  const first = i
+  while (i < text.length && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) {
+    i += 1
+  }
+  if (i == first) {
+    return false
+  }
+  if (i == text.length) {
+    return true
+  }
+  if (text.charCodeAt(i) != 46) {
+    return false
+  }
+  i += 1
+  const fraction = i
+  while (i < text.length && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) {
+    i += 1
+  }
+  return i > fraction && i == text.length
+}
+
+function semanticBoolean(args: Map<string, json.Value>, name: string, otherwise: bool): bool fails tools.Refused {
+  const value = args.get(name)
+  if (value == null) {
+    return otherwise
+  }
+  if (value.kind == "bool") {
+    return value.bool
+  }
+  if (value.kind == "string" && (value.string == "true" || value.string == "false")) {
+    return value.string == "true"
+  }
+  fail tools.Refused { why: searchResultText.asBool(name), modelWhy: searchResultText.asBool(name, true) }
+}
+
+function optional(args: Map<string, json.Value>, name: string): string fails tools.Refused {
+  return args.has(name) ? tools.field(args, name) : ""
+}
+
+function validated(given: json.Value, use: tool.Use): tool.Validation uses files, shell {
+  try {
+    grepCall.validateGrepInput(read(given), use.seat)
+  } catch (e: tools.Refused) {
+    return e.modelWhy == null ? e.why : { today: e.why, text: e.modelWhy }
+  }
+  return ""
+}
+
+function read(given: json.Value): Input uses shell fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
+  }
+  const args = given.map
+  for (const key of args.keys()) {
+    if (!["pattern", "path", "glob", "output_mode", "-B", "-A", "-C", "context", "-n", "-i", "type", "head_limit", "offset", "multiline", "literal"].includes(key)) {
+      fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
+    }
+  }
+  const mode = optional(args, "output_mode")
+  if (mode != "" && mode != "content" && mode != "files_with_matches" && mode != "count") {
+    fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
+  }
+  return {
+    pattern: tools.field(args, "pattern"), path: optional(args, "path"), glob: optional(args, "glob"), output_mode: mode,
+    before: semanticNumber(args, "-B"), after: semanticNumber(args, "-A"), around: semanticNumber(args, "-C"), context: semanticNumber(args, "context"),
+    numbered: semanticBoolean(args, "-n", true), caseless: semanticBoolean(args, "-i", false), type: optional(args, "type"),
+    head_limit: semanticNumber(args, "head_limit"), offset: semanticNumber(args, "offset"),
+    multiline: semanticBoolean(args, "multiline", false), literal: semanticBoolean(args, "literal", false)
+  }
+}
+
+function inputValue(input: Input): json.Value {
+  let m: Map<string, json.Value> = new Map()
+  m.set("pattern", input.pattern)
+  if (input.path != "") {
+    m.set("path", input.path)
+  }
+  if (input.glob != "") {
+    m.set("glob", input.glob)
+  }
+  if (input.output_mode != "") {
+    m.set("output_mode", input.output_mode)
+  }
+  for (const [name, count] of [["-B", input.before], ["-A", input.after], ["-C", input.around], ["context", input.context], ["head_limit", input.head_limit], ["offset", input.offset]]) {
+    if (count.given) {
+      m.set(name, count.whole)
+    }
+  }
+  m.set("-n", input.numbered)
+  m.set("-i", input.caseless)
+  if (input.type != "") {
+    m.set("type", input.type)
+  }
+  m.set("multiline", input.multiline)
+  m.set("literal", input.literal)
+  return m
+}
+
+function paginate(items: string[], headLimit: Count, offset: Count): Page {
+  const capped = !(headLimit.given && headLimit.whole == 0)
+  const limit = headLimit.given ? headLimit.whole : DEFAULT_HEAD_LIMIT
+  const rawOffset = offset.given && offset.whole > 0 ? offset.whole : 0
+  const start = rawOffset < items.length ? rawOffset : items.length
+  const rest = items.slice(start)
+  if (capped && rest.length > limit) {
+    return { items: rest.slice(0, limit), start, limited: true, appliedLimit: limit, appliedOffset: rawOffset }
+  }
+  return { items: rest, start, limited: false, appliedLimit: 0, appliedOffset: rawOffset }
+}
+
+function blank(mode: string): Output {
+  return { mode, numFiles: 0, filenames: [], content: "", numLines: 0, numMatches: 0, limited: false, appliedLimit: 0, appliedOffset: 0, incomplete: "", engine: "", withheld: "", cappedFiles: [], readElsewhere: "" }
+}
+
+function mapGrepResultToBlock(output: Output, model?: bool): string {
+  const note = searchResultText.paginationNote(output.limited, output.appliedLimit, output.appliedOffset, model)
+  let text = ""
+  if (output.mode == "content") {
+    const trimmed = note.trim()
+    const content = model == true ? output.modelContent ?? output.content : output.content
+    text = content != "" ? (trimmed != "" ? `${content}\n${trimmed}` : content) : grepResultWords.NO_MATCHES_FOUND.today
+    if (output.cappedFiles.length > 0) {
+      text += `\n${searchResultText.cappedMatches(DEFAULT_PER_FILE_MATCHES, output.cappedFiles, model)}`
+    }
+  } else if (output.mode == "count") {
+    const body = output.content != "" ? output.content : grepResultWords.NO_MATCHES_FOUND.today
+    const summary = searchResultText.countSummary(output.numMatches, output.numFiles, model)
+    text = `${body}\n${output.limited ? searchResultText.pageMore(output.appliedOffset, summary, note, model) : `${summary}${note}`}`
+  } else if (output.numFiles == 0) {
+    text = grepResultWords.NO_FILES_FOUND.today
+  } else {
+    const header = output.limited ? searchResultText.pageMore(output.appliedOffset, prompts.filesOf(output.numFiles), note, model) : searchResultText.foundFiles(output.numFiles, note, model)
+    text = `${header}\n${output.filenames.join("\n")}`
+  }
+  if (output.engine != "") {
+    text += `\n${prompts.bracketed(searchResultText.matchedWithPcre2(output.engine, model))}`
+  }
+  if (output.withheld != "") {
+    text += `\n${prompts.bracketed(model == true ? output.modelWithheld ?? output.withheld : output.withheld)}`
+  }
+  if (output.readElsewhere != "") {
+    text += `\n${prompts.bracketed(model == true ? output.modelReadElsewhere ?? output.readElsewhere : output.readElsewhere)}`
+  }
+  if (output.incomplete != "") {
+    text += `\n${searchResultText.incompleteSearch(model == true ? output.modelIncomplete ?? output.incomplete : output.incomplete, model)}`
+  }
+  return text
+}
+
+function grepAnswer(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, secrets, network fails tools.Refused {
+  const output = grepCall.grepCall(read(given), use)
+  const text = mapGrepResultToBlock(output)
+  const modelText = resultText.changed(text, mapGrepResultToBlock(output, true))
+  return { kind: "result", id: use.id, text, modelText, failed: false, toolUseResult: toolUseResultOf(output) }
+}
+
+function toolUseResultOf(output: Output): json.Value {
+  const page: Map<string, json.Value> = new Map()
+  if (output.limited) {
+    page.set("appliedLimit", output.appliedLimit)
+    if (output.appliedOffset > 0) {
+      page.set("appliedOffset", output.appliedOffset)
+    }
+  }
+  const shown = json.parse(json.stringify(output.mode == "files_with_matches" ? { mode: output.mode, numFiles: output.numFiles, filenames: output.filenames } : { mode: output.mode, numFiles: output.numFiles, filenames: output.filenames, content: output.content, numLines: output.numLines, numMatches: output.numMatches })) catch {
+    return null
+  }
+  if (shown != null && shown.kind == "map") {
+    for (const [key, value] of page) {
+      shown.map.set(key, value)
+    }
+  }
+  return shown
+}

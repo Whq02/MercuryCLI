@@ -1,0 +1,526 @@
+type BankActionKind = "bank" | "verify" | "mirror" | "drop" | "keep-safe"
+
+const BANK_KEYS: llmHost.LlmHostKey[] = [{ key: "b", value: "bank", label: "bank" }, { key: "v", value: "verify", label: "verify" }, { key: "m", value: "mirror", label: "mirror" }, { key: "d", value: "drop", label: "drop" }, { key: "k", value: "keep-safe", label: "keep safe" }]
+
+function fastLoadRecipes(): recipes.HostRecipe[] uses files, shell, clock, random, screen {
+  const current = recipesFile.currentHostRecipes()
+  let saved = hostBank.bankedHostRecipes(hostBank.bankFolder()).filter(recipe => !copyeditTable.isCopyeditModel(recipe.model))
+  for (const volume of hostBank.keptOrNone()) {
+    const row = volume.recipeRow
+    if (volume.state != "gone" && row != null && hostVolumes.matchesVolume(volume, row)) {
+      saved.push(row)
+    }
+  }
+  for (const recipe of saved) {
+    if (!current.some(row => row.id == recipe.id)) {
+      recipesFile.rememberSessionHostRecipe(recipe) catch {
+      }
+    }
+  }
+  let byModel: Map<string, recipes.HostRecipe> = new Map()
+  for (const row of recipesFile.currentHostRecipes()) {
+    byModel.set(hostVolumes.volumeModel(row), row)
+  }
+  return byModel.values()
+}
+
+function runpodKeptOrNone(): hostVolumes.KeptVolume[] uses files, shell {
+  return hostVolumes.runpodKeptVolumes() catch {
+    return []
+  }
+}
+
+function volumeFitsOffer(offer: runpod.HostOffer): bool uses files, shell {
+  const volume = runpodKeptOrNone().find(row => hostVolumes.matchesVolume(row, offer.recipe) && row.state != "gone")
+  return volume == null || volume.kind == "global" || offer.dataCenter == null || volume.dataCenter == offer.dataCenter
+}
+
+function keptOf(id: string): hostVolumes.KeptVolume | null uses files, shell {
+  return hostVolumes.readKeptVolume(id) catch {
+    return null
+  }
+}
+
+function keptDiskForPod(pod: runpod.HostPod, record: hostStore.HostRecord | null): string | null uses files, shell {
+  const mounts = pod.mounts
+  const all = [...(mounts?.network ?? []), ...(mounts?.global ?? [])]
+  return all.find(row => keptOf(row.volumeId) != null)?.volumeId ?? record?.volumeId
+}
+
+function terminateVolumeChoice(id: string | null, ask: llmHost.LlmHostAsk): string | null uses files, shell, clock, screen {
+  const volume = id == null ? null : keptOf(id)
+  if (volume == null || volume.state == "gone") {
+    return "keep"
+  }
+  const price = hostVolumes.volumePrice(volume.kind, volume.price)
+  const choice = ask({ step: "terminate-weights", title: "Keep the weights disk or delete it?", found: `${volume.id}${itemGap.GAP}${price}`, willRun: "Keep: disk bills without a pod. Delete: weights are gone; the next rental downloads them again.", rows: [{ value: "keep", label: `Keep the weights disk (${price})` }, { value: "delete", label: "Delete the weights disk too" }, { value: "cancel", label: "Cancel termination" }] })
+  return choice == "keep" || choice == "delete" ? choice : null
+}
+
+function modelTitle(recipe: recipes.HostRecipe): string {
+  return recipe.label.split(itemGap.GAP)[0]
+}
+
+function pad(text: string, width: int): string {
+  return text + repeat(" ", max(1, width - wrap.width(text))).join("")
+}
+
+function fit(text: string, width: int): string {
+  return wrap.clip(text, width, "\u{2026}")
+}
+
+function bankDrive(folder: string): string uses files, shell {
+  return hostBank.shortFolder(paths.basename(filesPath.style(), folder) == "mercury-model-bank" ? hostBank.parentOf(folder) : folder)
+}
+
+function bankCell(state: hostBank.BankState, job: hostStore.HostRecord | null, width: int): string uses files, shell {
+  if (job != null) {
+    return pad(fit("\u{2026} " + (job.step ?? "starting"), width - 1), width)
+  }
+  if (state.banked) {
+    return pad("\u{2713} " + fit(bankDrive(state.folder ?? ""), width - 3), width)
+  }
+  if (state.files > 0 && state.missing < state.files) {
+    return pad(fit(`\u{2026} ${state.files - state.missing}/${state.files} files${itemGap.GAP}b resumes`, width - 1), width)
+  }
+  return pad("\u{2014} b to bank", width)
+}
+
+function volumeCell(recipe: recipes.HostRecipe, state: hostBank.BankState, volume: hostVolumes.KeptVolume | null): string uses files, shell {
+  if (volume != null) {
+    const place = volume.kind == "vast" ? `Vast.ai machine ${volume.machineId}` : volume.dataCenter
+    if (volume.state == "kept") {
+      return `\u{2713} ${place}${itemGap.GAP}boots ~${hostBank.bootMinutes(recipe, volume)} min`
+    }
+    if (volume.state == "preparing" || volume.state == "creating") {
+      return `\u{2026} preparing in ${place}`
+    }
+    if (volume.state == "failed") {
+      return `\u{2717} failed in ${place}${itemGap.GAP}d to drop`
+    }
+  }
+  return !state.banked ? "\u{2014}" : state.pinned ? "\u{2014} m to mirror" : `\u{2014} cannot mirror${itemGap.GAP}Enter says why`
+}
+
+function ensureBankFolder(ask: llmHost.LlmHostAsk, change: bool): string | null uses files, shell, clock, random, screen fails hostStore.HostFailed {
+  const folder = hostBank.bankFolder()
+  if (folder != null && !change) {
+    return folder
+  }
+  const named = ask({ step: "door-bank-folder", title: "Where should the bank live?", found: folder != null ? hostBank.shortFolder(folder) : words.modelBankCandidateWords(), willRun: "Existing weights stay in their current folder.", initial: hostBank.shortFolder(folder ?? hostBank.bankCandidates()[0]) })
+  return named == null ? null : hostBank.rememberBankFolder(named)
+}
+
+function bankDoorQueue(recipe: recipes.HostRecipe, task: "bank" | "verify", folder: string, emit: llmHost.LlmHostEmit) uses files, shell, clock, random, screen, secrets fails hostStore.HostFailed {
+  hostJobs.requireHostJobOwner()
+  const id = `${task}-${uuid.randomUUID().slice(0, 12)}`
+  const name = modelTitle(recipe)
+  let given: hostStore.HostRecord = { id, name, recipe: recipe.id, price: 0.0, startedAt: dates.iso(clock.now()), status: task == "verify" ? "VERIFYING" : "BANKING", workspace: processState.getOriginalCwd(), bankTask: task, bankFolder: folder }
+  const session = processState.getSessionId()
+  if (session != "") {
+    given = { ...given, sessionId: session }
+  }
+  const record = hostJobs.queueHostBank(given)
+  emit({ title: name, words: record.id == id ? (task == "verify" ? "Checking " : "Downloading to ") + hostBank.shortFolder(folder) : "Already running" })
+}
+
+function bankLocal(recipe: recipes.HostRecipe, action: string, folder: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit) uses files, shell, clock, random, screen, secrets fails hostStore.HostFailed {
+  const job = hostJobs.activeHostBanks().find(row => hostJobs.bankJobModel(row) == hostVolumes.volumeModel(recipe))
+  const title = modelTitle(recipe)
+  if (job != null) {
+    emit({ title, words: `Already ${job.bankTask == "verify" ? "verifying" : "banking"}${itemGap.GAP}${job.step}` })
+    return
+  }
+  const state = hostBank.bankState(recipe, folder)
+  if (action == "verify" && !state.banked) {
+    emit({ title, words: state.sealed ? `The folder is missing ${state.missing} of ${state.files} files${itemGap.GAP}b banks the weights` : `Not banked yet${itemGap.GAP}b banks the weights to ${hostBank.shortFolder(folder)}` })
+    return
+  }
+  let task: "bank" | "verify" = action == "verify" ? "verify" : "bank"
+  if (task == "bank" && state.banked) {
+    const again = ask({ step: "door-bank-again", title: title + `${itemGap.GAP}already banked`, found: state.path ?? "", willRun: "", rows: [{ value: "verify", label: "Verify instead (no download)" }, { value: "bank", label: "Bank again" }, { value: "cancel", label: "Cancel" }] })
+    if (again != "verify" && again != "bank") {
+      return
+    }
+    task = again == "verify" ? "verify" : "bank"
+  }
+  if (task == "bank") {
+    const free = hostBank.bankFree(folder)
+    const size = hostBank.sizeWords(recipe.weightsGb)
+    const space = free != null && free * 1.0 < recipe.weightsGb * 1000000000.0 ? `${itemGap.GAP}only ${hostBank.bytesWords(free)} free on the drive` : ""
+    const confirm = ask({ step: "door-bank-confirm", title: "Bank " + title, found: `${size} from https://huggingface.co/${recipe.model} \u{2192} ${state.path}${space}`, willRun: `Downloads to this computer${itemGap.GAP}$0.00.`, rows: [{ value: "bank", label: `Bank it${itemGap.GAP}${size} download` }, { value: "cancel", label: "Cancel" }] })
+    if (confirm != "bank") {
+      return
+    }
+  }
+  bankDoorQueue(recipe, task, folder, emit)
+}
+
+type BankTable = { question: llmHost.LlmHostQuestion, kept: int }
+
+function bankTable(folder: string, models: recipes.HostRecipe[], volumes: hostVolumes.KeptVolume[]): BankTable uses files, shell, clock, random, screen {
+  const jobs = hostJobs.activeHostBanks()
+  const bankedWidth = min(20, max(14, wrap.width(bankDrive(folder)) + 3))
+  let labels: Map<string, string> = new Map()
+  let nameWidth = 10
+  for (const recipe of models) {
+    const title = modelTitle(recipe)
+    const label = models.some(row => row.id != recipe.id && modelTitle(row) == title) ? recipe.label : title
+    nameWidth = max(nameWidth, wrap.width(label) + 2)
+    labels.set(recipe.id, label)
+  }
+  nameWidth = min(45 - bankedWidth, nameWidth)
+  let rows: llmHost.LlmHostRow[] = []
+  let count = 0
+  let bytes = 0
+  for (const recipe of models) {
+    const state = hostBank.bankState(recipe, folder)
+    if (state.banked) {
+      count += 1
+      bytes += state.bytes
+    }
+    const job = jobs.find(row => hostJobs.bankJobModel(row) == hostVolumes.volumeModel(recipe))
+    const volume = volumes.find(row => hostVolumes.matchesVolume(row, recipe) && row.state != "gone")
+    const label = pad(fit(labels.get(recipe.id) ?? recipe.label, nameWidth - 1), nameWidth) + pad(hostBank.sizeWords(recipe.weightsGb), 8) + bankCell(state, job, bankedWidth) + pad(state.error != null ? `failed${itemGap.GAP}v` : "", 11) + volumeCell(recipe, state, volume)
+    const header = rows.length == 0 ? "\u{2500} " + pad("MODEL", nameWidth) + pad("SIZE", 8) + pad("BANKED", bankedWidth) + pad("CHECK", 11) + "VOLUME\n" : ""
+    rows.push({ value: recipe.id, label: header + label })
+  }
+  let kept = 0
+  let keptGb = 0.0
+  let price = 0.0
+  for (const volume of volumes) {
+    const matching = models.find(row => hostVolumes.matchesVolume(volume, row))
+    if (volume.state == "kept" && matching != null) {
+      kept += 1
+      keptGb += matching.weightsGb
+      price += volume.price
+    }
+  }
+  const totals = `Banked: ${count} of ${models.length} models${itemGap.GAP}${hostBank.bytesWords(bytes)}` + (kept > 0 ? `${itemGap.GAP}volumes: ${kept}${itemGap.GAP}${hostBank.sizeWords(keptGb)}${itemGap.GAP}$${spendSpelling.fixed(price, 2)}/month` : "")
+  const free = hostBank.bankFree(folder)
+  const found = hostBank.shortFolder(folder) + (free == null ? "" : itemGap.GAP + hostBank.bytesWords(free) + " free") + "\n" + totals
+  let question: llmHost.LlmHostQuestion = { step: "door-bank", title: "Bank", found, willRun: "", keys: BANK_KEYS }
+  if (rows.length > 0) {
+    question = { ...question, initial: rows[0].value }
+  }
+  rows.push({ value: "change-folder", label: "Change folder" })
+  rows.push({ value: "refresh", label: "\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\nRefresh" })
+  rows.push({ value: "back", label: "Back" })
+  return { question: { ...question, rows }, kept }
+}
+
+const FAST_LOAD_DOOR = "Fast-load volume"
+
+function cancelled(): llmHost.LlmHostResult {
+  return { ok: true, words: "Bank closed. Existing weights disks keep billing until deleted." }
+}
+
+function runpodFastLoadState(row: hostVolumes.KeptVolume): string {
+  if (row.state == "gone") {
+    return `not kept${itemGap.GAP}` + (row.error ?? "disk gone")
+  }
+  if (row.state == "creating") {
+    return `preparing${itemGap.GAP}create answer unclear; disk may exist and bill`
+  }
+  if (row.state == "kept") {
+    return "kept on " + row.id + itemGap.GAP + row.dataCenter + itemGap.GAP + hostVolumes.volumePrice(row.kind, row.price)
+  }
+  if (row.state == "failed") {
+    return `failed${itemGap.GAP}` + row.id + " in " + row.dataCenter + itemGap.GAP + hostVolumes.keptDiskPrice(row) + (row.error != null ? itemGap.GAP + row.error : "") + `${itemGap.GAP}the next rental downloads again`
+  }
+  return `preparing${itemGap.GAP}` + row.id + " in " + row.dataCenter + itemGap.GAP + hostVolumes.volumePrice(row.kind, row.price) + (row.preparingPod != null ? `${itemGap.GAP}on pod ` + row.preparingPod : "")
+}
+
+function confirmDelete(label: string, id: string, title: string, emit: llmHost.LlmHostEmit): hostRetry.HostReadOnly {
+  return { label, pauseMs: 1000, timeoutMs: 240000, stopped: () => false, mark: step => emit({ title, words: id + itemGap.GAP + step }) }
+}
+
+function volumeDeleteDoor(api: runpod.RunpodClient, id: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, clock, random, network, screen, secrets fails hostVendors.VendorFailure {
+  const record = hostVolumes.readKeptVolume(id)
+  if (record == null) {
+    return { ok: true, words: `Created outside Mercury${itemGap.GAP}read-only. Manage this disk in Runpod.` }
+  }
+  if (record.state == "gone") {
+    return { ok: true, words: "The disk is gone. The next rental downloads the weights again." }
+  }
+  if (ask({ step: "volume-delete", title: "Delete weights disk?", found: id + itemGap.GAP + hostVolumes.volumePrice(record.kind, record.price), willRun: "The weights are gone after deletion; the next rental downloads them again.", rows: [{ value: "delete", label: "Confirm Delete weights disk" }, { value: "cancel", label: "Cancel" }] }) != "delete") {
+    return cancelled()
+  }
+  const title = "Delete weights disk"
+  emit({ title, words: id + `${itemGap.GAP}deleting${itemGap.GAP}waiting for Runpod to drop it from the volume list` })
+  hostVolumes.deleteKeptVolume(api, id, confirmDelete("Runpod", id, title, emit)) catch (e) {
+    return hostRoad.roadFailure(() => { fail e })
+  }
+  return { ok: true, words: `Weights disk deleted${itemGap.GAP}next rental downloads the weights again.` }
+}
+
+function fillOffer(offers: runpod.HostOffer[], recipe: recipes.HostRecipe, kind: string, dataCenter: string): runpod.HostOffer | null {
+  let cheapest: runpod.HostOffer | null = null
+  for (const row of offers) {
+    if ((row.recipe.nodes ?? 1) != 1 || (kind != "global" && row.dataCenter != null && row.dataCenter != "" && row.dataCenter != dataCenter)) {
+      continue
+    }
+    if (cheapest == null || row.price < cheapest.price || (row.price == cheapest.price && cheapest.recipe.id != recipe.id && (row.recipe.id == recipe.id || row.recipe.id < cheapest.recipe.id))) {
+      cheapest = row
+    }
+  }
+  if (cheapest == null) {
+    return null
+  }
+  const shape = cheapest.recipe
+  return { ...cheapest, recipe: { ...recipe, gpu: shape.gpu, count: shape.count, vramGb: shape.vramGb, cuda: shape.cuda, nodes: null } }
+}
+
+function fillPodWords(offer: runpod.HostOffer): string {
+  return "a temporary " + hostCluster.hostShape(offer.recipe) + " pod at $" + spendSpelling.fixed(offer.price, 2) + "/hr"
+}
+
+function prepareVolume(api: hostVendors.HostVendor, volume: hostVolumes.KeptVolume, offer: runpod.HostOffer, fully: bool): hostStore.HostRecord uses files, shell, clock, random, network, screen, secrets fails hostVendors.VendorFailure {
+  hostJobs.requireHostJobOwner()
+  const sshKey = hostSsh.ensureHostKey()
+  const name = "mercury-fill-" + uuid.randomUUID().slice(0, 12)
+  let created: string | null = null
+  try {
+    const pod = hostVendors.create(api, offer, sshKey.publicKey, name, hostRoad.mountOf(volume))
+    created = pod.id
+    hostVolumes.writeKeptVolume({ ...volume, state: "preparing", preparingPod: pod.id, error: null })
+    let given: hostStore.HostRecord = { vendor: api.vendor, id: pod.id, name: pod.name, recipe: offer.recipe.id, recipeRow: offer.recipe, price: offer.price, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, workspace: processState.getOriginalCwd(), sshKey: sshKey.path, volumeId: volume.id, prepareWeightsOnly: true, verifyWeightsFully: fully }
+    const session = processState.getSessionId()
+    if (session != "") {
+      given = { ...given, sessionId: session }
+    }
+    return hostJobs.queueHostSetup(given)
+  } catch (e: hostVendors.VendorFailure) {
+    const error = hostRoad.createFailureWords(api.vendor, () => { fail e })
+    const detail = (created ?? name) + (created != null ? " exists and may still bill; Machines I’m paying for \u{2192} Terminate. " : " may exist and bill; inspect Machines I’m paying for before retrying. ")
+    hostVolumes.writeKeptVolume({ ...volume, state: "failed", preparingPod: created, error: detail + error })
+    fail hostStore.HostFailed { message: detail + "The weights disk still bills " + hostVolumes.keptDiskPrice(volume) + ". " + error }
+  }
+}
+
+function mirrorToVolume(runpodHost: hostVendors.HostVendor | null, vastHost: hostVendors.HostVendor | null, selected: recipes.HostRecipe, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult | null uses files, shell, clock, random, network, screen, secrets fails hostVendors.VendorFailure {
+  const manifest = keptWeights.pinnedWeightManifest(selected)
+  if (manifest == null) {
+    emit({ title: modelTitle(selected), words: "This recipe cannot be mirrored without a trusted file manifest: " + keptWeights.weightManifestWords(selected) + ". No volume or pod was created." })
+    return null
+  }
+  const recipe: recipes.HostRecipe = { ...selected, weightManifest: manifest }
+  const api = runpodHost?.runpod
+  const other = vastHost?.vast
+  if (api == null || runpodHost == null) {
+    return other != null && vastHost != null ? vastVolumes.mirrorToVastVolume(vastHost, other, recipe, manifest, ask, emit) : null
+  }
+  hostVolumes.reconcileVolumes(api)
+  const existing = hostVolumes.runpodKeptVolumes().find(row => hostVolumes.matchesVolume(row, recipe) && row.state != "gone")
+  const vastDisk = vastVolumes.vastVolumeFor(recipe)
+  let vastRow: llmHost.LlmHostRow[] = []
+  if (other != null) {
+    vastRow.push({ value: "vast", label: `Vast.ai volume${itemGap.GAP}keep on one Vast.ai machine${itemGap.GAP}per GB-month at the machine’s rate${itemGap.GAP}` + (vastDisk != null ? "kept" : "not kept") })
+  }
+  if (existing != null) {
+    const action = ask({ step: "fast-load-kept", title: recipe.label, found: runpodFastLoadState(existing), willRun: "Disks bill whether or not a pod exists. Reopen the Bank to refresh preparation.", rows: [...(existing.state == "kept" ? [{ value: "verify", label: `Verify fully${itemGap.GAP}rent a temporary pod to check every file` }] : []), ...(existing.state != "creating" ? [{ value: "delete", label: "Delete weights disk" }] : []), ...vastRow, { value: "back", label: "Back" }] })
+    if (action == "vast" && other != null && vastHost != null) {
+      return vastVolumes.mirrorToVastVolume(vastHost, other, recipe, manifest, ask, emit)
+    }
+    if (action == "verify") {
+      const offer = fillOffer(runpod.offers(api), recipe, existing.kind, existing.dataCenter)
+      if (offer == null) {
+        emit({ title: FAST_LOAD_DOOR, words: "No pod has stock in " + existing.dataCenter + " for the verification. No pod was created; the kept disk still bills." })
+        return null
+      }
+      const confirm = ask({ step: "fast-load-verify-confirm", title: `Verify fully${itemGap.GAP}check every file`, found: existing.id + itemGap.GAP + hostVolumes.volumePrice(existing.kind, existing.price) + `${itemGap.GAP}full check ` + hostVolumes.fullCheckMinutes(recipe.weightsGb), willRun: "Rent " + fillPodWords(offer) + " for the verification (the cheapest in stock there; checking files needs no particular GPU), then terminate it. A mismatch downloads the weights again on that pod first. The disk keeps billing without a pod.", rows: [{ value: "verify", label: `Confirm full verification${itemGap.GAP}temporary pod ` + hostCluster.hostShape(offer.recipe) + " $" + spendSpelling.fixed(offer.price, 2) + "/hr" }, { value: "cancel", label: "Cancel" }] })
+      if (confirm == "verify") {
+        prepareVolume(runpodHost, existing, offer, true)
+      }
+      return null
+    }
+    if (action == "delete") {
+      const result = volumeDeleteDoor(api, existing.id, ask, emit)
+      emit({ title: FAST_LOAD_DOOR, words: result.words })
+    }
+    return action == null ? cancelled() : null
+  }
+  const how = ask({ step: "fast-load-how", title: recipe.label + `${itemGap.GAP}How?`, found: spendSpelling.fixed(recipe.weightsGb, 2) + ` GB of weights${itemGap.GAP}` + (vastDisk != null ? vastVolumes.vastVolumeState(recipe, vastDisk) : "not kept"), willRun: "Choose where to keep this model. No disk has been created.", rows: [{ value: "network", label: `Runpod network volume${itemGap.GAP}one data centre${itemGap.GAP}$${spendSpelling.fixed(hostVolumes.STANDARD_GB_MONTH, 2)}/GB/month` }, { value: "global", label: `Runpod global volume (beta)${itemGap.GAP}any data centre${itemGap.GAP}$0.09/GB/month + IOPS` }, ...vastRow, { value: "ssh", label: `My own bank over SSH${itemGap.GAP}mercury host` }, { value: "back", label: "Back" }] })
+  if (how == null) {
+    return cancelled()
+  }
+  if (how == "back") {
+    return null
+  }
+  if (how == "vast" && other != null && vastHost != null) {
+    return vastVolumes.mirrorToVastVolume(vastHost, other, recipe, manifest, ask, emit)
+  }
+  if (how == "ssh") {
+    emit({ title: "My own bank over SSH", words: "Use mercury host for an SSH bank. Mirroring from the Bank creates a Runpod volume only; it does not create or copy an SSH bank." })
+    return null
+  }
+  if (how != "network" && how != "global") {
+    fail hostStore.HostFailed { message: "Choose a storage kind from the catalogue." }
+  }
+  let dataCenter = "any DC"
+  if (how == "network") {
+    const centres = runpod.dataCenters(api).filter(row => row.networkVolumeTypes.includes("STANDARD"))
+    let whereRows: llmHost.LlmHostRow[] = centres.map(row => ({ value: row.id, label: row.id + itemGap.GAP + row.name }))
+    whereRows.push({ value: "back", label: "Back" })
+    const where = ask({ step: "fast-load-where", title: "Where should the weights live?", found: recipe.label, willRun: "Network volumes attach only to new pods in the same data centre.", rows: whereRows })
+    if (where == null) {
+      return cancelled()
+    }
+    if (where == "back") {
+      return null
+    }
+    if (!centres.some(row => row.id == where)) {
+      fail hostStore.HostFailed { message: "Choose a data centre from the live catalogue." }
+    }
+    dataCenter = where
+    if (keptWeights.manifestBytes(manifest) > recipe.diskGb * 1000000000) {
+      emit({ title: FAST_LOAD_DOOR, words: "The recipe’s " + String(recipe.diskGb) + " GB disk has no room for its " + spendSpelling.fixed(keptWeights.manifestBytes(manifest) / 1000000000.0, 2) + " GB of weights. Nothing was created." })
+      return null
+    }
+  }
+  const when = ask({ step: "fast-load-when", title: "When should the weights be prepared?", found: recipe.label + itemGap.GAP + dataCenter, willRun: "Prepare now rents the cheapest pod in stock with room for the weights (any GPU shape; it only downloads), downloads and verifies them, then terminates that pod.", rows: [{ value: "now", label: `Prepare now${itemGap.GAP}temporary pod charges plus disk` }, { value: "next", label: `At the next rental${itemGap.GAP}create disk now; fill it when I rent` }, { value: "back", label: "Back" }] })
+  if (when == null) {
+    return cancelled()
+  }
+  if (when == "back") {
+    return null
+  }
+  if (when != "now" && when != "next") {
+    fail hostStore.HostFailed { message: "Choose a preparation time." }
+  }
+  const offer = when == "now" ? fillOffer(runpod.offers(api), recipe, how, dataCenter) : null
+  if (when == "now" && offer == null) {
+    emit({ title: FAST_LOAD_DOOR, words: "No pod has stock in " + dataCenter + " to fill the disk. Nothing was created; try another data centre or prepare at the next rental." })
+    return null
+  }
+  const amount = hostVolumes.volumePrice(how, how == "global" ? recipe.weightsGb * 0.09 : hostVolumes.networkMonthly(recipe.diskGb))
+  const confirm = ask({ step: "fast-load-confirm", title: `Confirm weights disk${itemGap.GAP}` + amount, found: recipe.label + itemGap.GAP + (how == "network" ? String(recipe.diskGb) + " GB disk" : spendSpelling.fixed(recipe.weightsGb, 2) + " GB estimated usage") + itemGap.GAP + dataCenter, willRun: "Disk bills whether or not a pod exists." + (offer != null ? " Prepare now: " + fillPodWords(offer) + " (the cheapest in stock in " + dataCenter + " with room for the weights; filling a disk needs no particular GPU) until the download verifies; then terminate. A temporary pod fills the volume from Hugging Face and verifies the same files next to the GPUs; nothing is uploaded from your drive. A stalled download (" + download.KEPT_STALL_WORDS + ") or one past " + String(download.keptDownloadMinutes(recipe)) + " min pauses the pod, which keeps billing; the partial disk is kept." : " No pod now; the next rental downloads the weights from Hugging Face onto the disk and verifies them there; nothing is uploaded from your drive."), rows: [{ value: "confirm", label: "Confirm " + amount + (offer != null ? " + temporary pod " + hostCluster.hostShape(offer.recipe) + " $" + spendSpelling.fixed(offer.price, 2) + "/hr" : "") }, { value: "cancel", label: "Cancel" }] })
+  if (confirm != "confirm") {
+    return null
+  }
+  if (offer != null) {
+    hostJobs.requireHostJobOwner()
+  }
+  const volume = hostVolumes.createKeptVolume(api, recipe, how == "network" ? "network" : "global", dataCenter, clock.now())
+  if (offer != null) {
+    prepareVolume(runpodHost, volume, offer, false) catch (e) {
+      fail hostStore.HostFailed { message: "Weights disk " + volume.id + " exists and bills " + amount + ". Machines I’m paying for \u{2192} Delete. " + hostVendors.failureWords(() => { fail e }) }
+    }
+  }
+  emit({ title: FAST_LOAD_DOOR, words: volume.id + `${itemGap.GAP}preparing` + (offer != null ? `${itemGap.GAP}temporary pod terminates after verification` : " at the next rental") + itemGap.GAP + amount })
+  return null
+}
+
+function fastLoadState(recipe: recipes.HostRecipe, volumes: hostVolumes.KeptVolume[]): string {
+  const matches = volumes.filter(row => hostVolumes.matchesVolume(row, recipe))
+  const local = matches.find(row => row.kind != "vast" && row.state != "gone") ?? matches.find(row => row.kind != "vast")
+  const remote = matches.find(row => row.kind == "vast" && row.state != "gone") ?? matches.find(row => row.kind == "vast")
+  return (local == null ? "not kept" : runpodFastLoadState(local)) + (remote == null ? "" : itemGap.GAP + vastVolumes.vastVolumeState(recipe, remote))
+}
+
+function showDetails(recipe: recipes.HostRecipe, folder: string, volumes: hostVolumes.KeptVolume[], emit: llmHost.LlmHostEmit) uses files, shell, clock, screen {
+  const state = hostBank.bankState(recipe, folder)
+  const status = state.banked ? `banked on ${state.path}` : state.files > 0 && state.missing < state.files ? `${state.files - state.missing} of ${state.files} files on ${state.path}` : "not banked"
+  emit({ title: modelTitle(recipe), words: state.error != null ? state.error + `${itemGap.GAP}v to retry` : status + itemGap.GAP + fastLoadState(recipe, volumes) })
+}
+
+function bankAction(recipe: recipes.HostRecipe, action: string, folder: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult | null uses files, shell, clock, random, network, screen, secrets fails hostVendors.VendorFailure {
+  if (action == "bank" || action == "verify") {
+    bankLocal(recipe, action, folder, ask, emit)
+    return null
+  }
+  if (action == "keep-safe" && !keepSafe.keepSafeDoor(recipe, folder, ask, emit)) {
+    return null
+  }
+  let runpodHost = hostRoad.clientOf("runpod")
+  const vastHost = hostRoad.clientOf("vast")
+  const title = modelTitle(recipe)
+  if (runpodHost == null && vastHost == null) {
+    if (!hostRoad.connect("runpod", ask, emit)) {
+      return null
+    }
+    runpodHost = hostRoad.clientOf("runpod")
+  }
+  if (action == "drop") {
+    const volume = hostVolumes.keptVolumes().find(row => hostVolumes.matchesVolume(row, recipe) && row.state != "gone")
+    if (volume == null) {
+      emit({ title, words: `No fast-load volume for this model${itemGap.GAP}the bank stays as it is` })
+      return null
+    }
+    const remote = vastHost?.vast
+    const local = runpodHost?.runpod
+    if (volume.kind == "vast" && remote == null) {
+      emit({ title, words: `Connect Vast.ai to delete its volume${itemGap.GAP}the bank stays as it is` })
+      return null
+    }
+    if (volume.kind != "vast" && local == null) {
+      emit({ title, words: `Connect Runpod to delete its disk${itemGap.GAP}the bank stays as it is` })
+      return null
+    }
+    if (volume.kind == "vast" && remote != null) {
+      const result = vastVolumes.vastVolumeDeleteDoor(remote, volume.id, ask, emit)
+      emit({ title, words: result.words + `${itemGap.GAP}the bank on your drive is untouched` })
+    } else if (local != null) {
+      const result = volumeDeleteDoor(local, volume.id, ask, emit)
+      emit({ title, words: result.words + `${itemGap.GAP}the bank on your drive is untouched` })
+    }
+    return null
+  }
+  return mirrorToVolume(runpodHost, vastHost, recipe, ask, emit)
+}
+
+function bankDoor(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, clock, random, network, screen, secrets fails hostVendors.VendorFailure {
+  const first = ensureBankFolder(ask, false)
+  if (first == null) {
+    return { ok: true, words: "Bank closed. No folder was chosen." }
+  }
+  let folder = first
+  while (true) {
+    const local = hostRoad.clientOf("runpod")?.runpod
+    if (local != null) {
+      hostRoad.readVendor("runpod", "volumes", () => hostVolumes.reconcileVolumes(local)) catch (e) {
+        emit({ title: hostBank.BANK_DOOR, words: "Volume list unavailable; the VOLUME column may be stale. " + hostVendors.failureWords(() => { fail e }) })
+      }
+    }
+    const remote = hostRoad.clientOf("vast")?.vast
+    if (remote != null) {
+      hostRoad.readVendor("vast", "volumes", () => vastVolumes.reconcileVastVolumes(remote)) catch (e) {
+        emit({ title: hostBank.BANK_DOOR, words: "Vast.ai volume list unavailable; the VOLUME column may be stale. " + hostVendors.failureWords(() => { fail e }) })
+      }
+    }
+    for (const record of hostStore.hostRecords()) {
+      if (record.jobKind == "bank" && (record.jobState == "failed" || record.jobState == "stopped")) {
+        hostStore.removeHostRecord(record.id)
+      }
+    }
+    const models = fastLoadRecipes()
+    const volumes = hostVolumes.keptVolumes()
+    const table = bankTable(folder, models, volumes)
+    const choice = ask(table.question)
+    if (choice == null || choice == "" || choice == "back") {
+      return { ok: true, words: "Bank closed." + (table.kept == 0 ? "" : " Kept weights disks keep billing until deleted.") }
+    }
+    if (choice == "change-folder") {
+      folder = ensureBankFolder(ask, true) ?? folder
+      continue
+    }
+    if (choice == "refresh") {
+      continue
+    }
+    const split = choice.indexOf(":")
+    const action = split < 0 ? "open" : choice.slice(0, split)
+    const target = choice.slice(split + 1)
+    const recipe = models.find(row => row.id == target)
+    if (recipe == null) {
+      continue
+    }
+    if (action == "open") {
+      showDetails(recipe, folder, volumes, emit)
+    } else if (BANK_KEYS.some(row => row.value == action)) {
+      const result = bankAction(recipe, action, folder, ask, emit)
+      if (result != null) {
+        return result
+      }
+    }
+  }
+}

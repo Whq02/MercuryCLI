@@ -1,0 +1,280 @@
+function lspFileTooLarge(megabytes: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspFileTooLarge, { megabytes: megabytes })
+}
+
+function lspNoBaseMapping(operation: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspNoBaseMapping, { operation: operation })
+}
+
+function lspNoServerConfigured(note: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspNoServerConfigured, { note: note })
+}
+
+function lspNoSymbolsFor(query: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspNoSymbolsFor, { query: query })
+}
+
+function lspOperationFailed(operation: string, message: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspOperationFailed, { operation: operation, message: message })
+}
+
+function lspShowingSymbols(shown: int, total: int, most: int): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspShowingSymbols, { shown: `${shown}`, total: `${total}`, most: `${most}` })
+}
+
+function lspSymbolsIncomplete(error: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspSymbolsIncomplete, { error: error })
+}
+
+function lspWorkspaceSymbolFailed(query: string, message: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspWorkspaceSymbolFailed, { query: query, message: message })
+}
+
+
+function lspNoTypeDefinition(display: string, line: int, character: int): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspNoTypeDefinition, { display: display, line: `${line}`, character: `${character}` })
+}
+
+function lspNoTypeDefinitionSupport(display: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspNoTypeDefinitionSupport, { display: display })
+}
+
+function lspRawNoClaimant(display: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspRawNoClaimant, { display: display })
+}
+
+function lspRawParamsNotJson(why: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspRawParamsNotJson, { why: why })
+}
+
+function lspRawFailed(method: string, message: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspRawFailed, { method: method, message: message })
+}
+
+function lspMoveIntoItself(display: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspMoveIntoItself, { display: display })
+}
+
+function lspMoveUnclaimed(display: string, extension: string, remedy: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspMoveUnclaimed, { display: display, extension: extension, remedy: remedy })
+}
+
+function lspNoSymbolMove(server: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspNoSymbolMove, { server: server })
+}
+
+function lspMoveFailed(reason: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspMoveFailed, { reason: reason })
+}
+
+function lspRenameBadName(given: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspRenameBadName, { given: given })
+}
+
+function lspRenameFailed(reason: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspRenameFailed, { reason: reason })
+}
+
+function lspFormatFailed(reason: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspFormatFailed, { reason: reason })
+}
+
+function lspNoServerClaims(display: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspNoServerClaims, { display: display })
+}
+
+function lspImportsAlreadyOrganized(owner: string, display: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspImportsAlreadyOrganized, { owner: owner, display: display })
+}
+
+function lspAlreadyFormatted(owner: string, display: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspAlreadyFormatted, { owner: owner, display: display })
+}
+
+function lspPreviewOnly(token: string, purpose: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspPreviewOnly, { token: token, purpose: purpose })
+}
+
+function lspPreviewFailed(operation: string, reason: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspPreviewFailed, { operation: operation, reason: reason })
+}
+
+function lspStalePlan(plan: string, fileCount: int): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspStalePlan, { plan: plan, fileCount: `${fileCount}` })
+}
+
+function lspReadBeforeEdit(count: int, unread: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspReadBeforeEdit, { count: `${count}`, unread: unread })
+}
+
+function lspDiskDrift(display: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspDiskDrift, { display: display })
+}
+
+function lspAbortedBeforeCommit(kind: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspAbortedBeforeCommit, { kind: kind })
+}
+
+function lspApplyAborted(reason: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspApplyAborted, { reason: reason })
+}
+
+function lspApplyRefused(lines: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspApplyRefused, { lines: lines })
+}
+
+function lspApplyFailedRestored(reason: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspApplyFailedRestored, { reason: reason })
+}
+
+function lspAppliedSyncUnconfirmed(lead: string, failures: string, note: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspAppliedSyncUnconfirmed, { lead: lead, failures: failures, note: note })
+}
+
+function lspNothingToWrite(operation: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspNothingToWrite, { operation: operation })
+}
+
+function lspActionIdAmbiguous(id: string, count: int): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspActionIdAmbiguous, { id: id, count: `${count}` })
+}
+
+function lspActionIdVanished(id: string, rows: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspActionIdVanished, { id: id, rows: rows })
+}
+
+function lspActionResolveFailed(title: string, failure: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspActionResolveFailed, { title: title, failure: failure })
+}
+
+function lspActionSelectorsDisagree(id: string, index: int): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspActionSelectorsDisagree, { id: id, index: `${index}` })
+}
+
+function lspNoCodeActions(where: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspNoCodeActions, { where: where })
+}
+
+function lspMoveFilePlanFailed(reason: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspMoveFilePlanFailed, { reason: reason })
+}
+
+function lspMoveFilePrepareFailed(reason: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspMoveFilePrepareFailed, { reason: reason })
+}
+
+function lspMoveFileSourceMissing(display: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspMoveFileSourceMissing, { display: display })
+}
+
+function lspMoveFileSourceUnchecked(display: string, why: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspMoveFileSourceUnchecked, { display: display, why: why })
+}
+
+function lspMoveFileTargetUnchecked(newDisplay: string, why: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspMoveFileTargetUnchecked, { newDisplay: newDisplay, why: why })
+}
+
+function lspMoveFileTargetExists(newDisplay: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspMoveFileTargetExists, { newDisplay: newDisplay })
+}
+
+function lspMoveFileDenied(display: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspMoveFileDenied, { display: display })
+}
+
+function lspMoveFileCap(files: int, cap: int): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspMoveFileCap, { files: `${files}`, cap: `${cap}` })
+}
+
+function lspMoveFileRerunPlan(token: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspMoveFileRerunPlan, { token: token })
+}
+
+function lspMoveFileIndeterminate(why: string, display: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspMoveFileIndeterminate, { why: why, display: display })
+}
+
+function lspNotCheckedUnclaimed(display: string, extension: string, remedy: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspNotCheckedUnclaimed, { display: display, extension: extension, remedy: remedy })
+}
+
+function lspDiagnosticsIndeterminate(display: string, detail: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspDiagnosticsIndeterminate, { display: display, detail: detail })
+}
+
+function lspNoDiagnosticsPartly(display: string, provenance: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspNoDiagnosticsPartly, { display: display, provenance: provenance })
+}
+
+function lspClean(display: string, provenance: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspClean, { display: display, provenance: provenance })
+}
+
+function lspApplyIndeterminate(reason: string, diverged: string, landed: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspApplyIndeterminate, { reason: reason, diverged: diverged != "" ? diverged : "(none listed)", landed: landed != "" ? landed : "(none)" })
+}
+
+function lspStartFailed(operation: string, title: string, cause: string, remedy: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspStartFailed, { operation: operation, title: title, cause: cause, help: remedy != "" ? ` What helps: ${remedy}.` : "" })
+}
+
+function lspUnclaimed(operation: string, ext: string, cause: string, remedy: string, note: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspUnclaimed, { operation: operation, ext: ext, cause: cause, note: note, help: remedy != "" ? ` What helps: ${remedy}.` : "" })
+}
+
+function lspNotChecked(display: string, what: string, remedy: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspNotChecked, { display: display, what: what, help: remedy != "" ? ` What helps: ${remedy}.` : "" })
+}
+
+function lspNotCheckedPushOnly(display: string, names: string, one: bool): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspNotCheckedPushOnly, { display: display, names: names, publish: one ? "publishes" : "publish" })
+}
+
+function lspActionPrepareFailed(apply: bool, title: string, reason: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspActionPrepareFailed, { title: title, reason: reason, action: apply ? "Apply" : "Preview" })
+}
+
+function lspRawEditClassRefused(method: string, reason: ideResult.Note): ideResult.Note {
+  const head = ideResult.fill(ideLspWords.RAW_REFUSED, { method: method })
+  return ideResult.join(ideResult.join(head, "", reason), "", ideLspWords.RAW_END)
+}
+
+function lspRawAnswer(server: string, method: string, text: string): ideResult.Note {
+  const body = `${server} \u{b7} ${method}:\n${text}\n\n`
+  return { today: body + ideLspWords.RAW.today, text: body + ideLspWords.RAW.text }
+}
+
+function lspRefactorRefused(reason: ideResult.Note): ideResult.Note {
+  return ideResult.nested(ideLspWords.REFACTOR, [], "reason", reason)
+}
+
+function lspCodeActionsListed(count: int, where: string, rows: string): ideResult.Note {
+  const body = `${count} code action(s) at ${where}:\n${rows}\n`
+  return { today: body + ideLspWords.LSP_CODE_ACTION_RERUN_HINT.today, text: body + ideLspWords.LSP_CODE_ACTION_RERUN_HINT.text }
+}
+
+function lspActionNeedsSelector(last: int, kind: string, count: int, rows: string): ideResult.Note {
+  let intro = ideResult.fill(ideLspWords.SELECT, { last: `${last}` })
+  if (kind != "") {
+    const byKind = ideResult.fill(ideLspWords.SELECT_KIND, { count: `${count}`, kind: kind })
+    intro = ideResult.join(intro, "", byKind)
+  }
+  return ideResult.join(intro, "", ideResult.verbatim(`. Current list:\n${rows}`))
+}
+
+function lspMoveFilePreview(display: string, newDisplay: string, supportNote: string, notesBlock: string, editPreview: string, rerun: ideResult.Note): ideResult.Note {
+  const body = `Move: ${display} \u{2192} ${newDisplay}\n${supportNote}${notesBlock}${editPreview}\n`
+  return ideResult.join(ideResult.verbatim(body), "", ideResult.join(ideLspWords.MOVE_ONLY, " ", rerun))
+}
+
+function lspNoFormatClaimant(want: string, rows: string, python: bool): ideResult.Note {
+  const head = ideResult.fill(ideLspWords.NO_FORMAT, { want: want })
+  const result = ideResult.join(head, "\n", ideResult.verbatim(rows))
+  return python ? ideResult.join(result, "\n", ideLspWords.RUFF) : result
+}
+
+function moved(display: string, newDisplay: string, supportNote: string, notesBlock: string, editedList: string, postMoveNote: ideResult.Note): ideResult.Note {
+  const body = `Moved ${display} \u{2192} ${newDisplay}\n${supportNote}${notesBlock}${editedList}\n`
+  return { today: body + postMoveNote.today, text: body + postMoveNote.text }
+}

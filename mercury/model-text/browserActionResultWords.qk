@@ -1,0 +1,413 @@
+const PRESS_REFUSED: resultText.Pair = { today: "press refused: \"{key}\" is not in the key allowlist [{keys}] — printable characters go through op:\"type\" (where credential fields refuse)", text: "press refused: \"{key}\" is not on the allowlist [{keys}]. Use op:\"type\" for printable characters, except in credential fields that refuse them." }
+
+const NO_SESSION: resultText.Pair = { today: "no open session — use op:\"open\" first", text: "No open session. Use op:\"open\" first." }
+
+const GONE: resultText.Pair = { today: "the browser is gone (its process exited) — op:\"open\" starts a new one", text: "The browser process ended. Use op:\"open\" to start a new browser." }
+
+const NOT_CLICKABLE: resultText.Pair = { today: "{op} refused: the target is not a clickable element. Use op:\"scroll\" to bring it into view or op:\"waitFor\" until the route settles, then extract the page again.", text: "{op} refused: The target is not clickable. Use op:\"scroll\" to show it or op:\"waitFor\" until navigation stops. Then extract the page again." }
+
+const AUTH_CREDENTIALS: resultText.Pair = { today: "{op} failed: {message} — the site asks for basic credentials: op:\"viewport\" with emulation.credentials sets them, then op:\"reload\"", text: "{op} failed: {message}. The site needs basic credentials.\n\nSet emulation.credentials with op:\"viewport\". Then use op:\"reload\"." }
+
+const PROTOCOL_TIMEOUT: resultText.Pair = { today: "{op}: the browser did not answer within {seconds}s — its process may be gone; op:\"close\" ends the session, op:\"open\" starts a new one", text: "{op}: No browser reply within {seconds}s. Its process possibly ended.\n\nUse op:\"close\" to end the session. Use op:\"open\" to start one." }
+
+const GONE_MID_OP: resultText.Pair = { today: "{op}: the browser is gone (its process exited mid-op) — op:\"open\" starts a new one", text: "{op}: The browser process ended during the operation. Use op:\"open\" to start a new browser." }
+
+const RECOVERED_NOTE: resultText.Pair = { today: "\n  note: the page had crashed and this is a fresh load: form values and script state are gone; history, cookies and stored data stay", text: "\n  note: New page after a crash. Form values and script state are gone. History, cookies and stored data stay." }
+
+const INTERRUPTED: resultText.Pair = { today: "{op} interrupted by the operator — the wait was released, nothing further was done", text: "The operator interrupted {op}. Mercury no longer waits. No other action." }
+
+const OP_FAILED: resultText.Pair = { today: "{op} failed: {message}", text: "{op} failed: {message}" }
+
+const REFUSED_BY: resultText.Pair = { today: "{op} refused: {reason}", text: "{op} refused: {reason}" }
+
+const NOTE: resultText.Pair = { today: "\n  note: {text}", text: "\n  note: {text}" }
+
+const NOTE_LINE: resultText.Pair = { today: "note: {text}", text: "note: {text}" }
+
+const TAB_NOT_OPEN: resultText.Pair = { today: "\n  note: tab {tab} is not open", text: "\n  note: Tab {tab} is not open." }
+
+const TAB_STAYS: resultText.Pair = { today: "\n  note: tab {tab} stays open at {where}", text: "\n  note: Tab {tab} stays open at {where}." }
+
+const FIRST_REQUEST: resultText.Pair = { today: "tab {tab}: its first request was not armed with the presented browser identity; the page stayed open", text: "Tab {tab}: The first request did not use the specified browser identity. The page stayed open." }
+
+const NO_OP: resultText.Pair = { today: "{op} failed: no such op", text: "{op} failed: Unknown op." }
+
+const EXTRACT_NAVIGATING: resultText.Pair = { today: "extract failed: the page is {navigating}", text: "extract failed: The page is {navigating}" }
+
+const PAGE_GONE: resultText.Pair = { today: "the page is gone", text: "The page is gone." }
+
+const FRAME_MATCHED: resultText.Pair = { today: "frame {frame} matched {matched} child frames; extract lists their indices and URLs", text: "frame {frame} matched {matched} child frames. Use extract for frame indices and URLs." }
+
+const ERROR_PAGE: resultText.Pair = { today: "the browser's own error page — the site did not load", text: "Browser error page. The site did not load." }
+
+const ERROR_PAGE_AT: resultText.Pair = { today: "the browser's own error page — {errorText} at {url}; the site did not load", text: "Browser error page: {errorText} at {url}. The site did not load." }
+
+const UNAVAILABLE_OPEN: resultText.Pair = { today: "browser unavailable: {note}\n  Report this block to the operator or use op:\"provision\" — do NOT hand-build a browser harness.", text: "Browser unavailable: {note}\n  Report this to the operator or use op:\"provision\". Do NOT build a browser harness yourself." }
+
+const SESSION_REFUSED: resultText.Pair = { today: "browser session refused: {note}", text: "Browser session refused: {note}" }
+
+const OPEN_BLANK: resultText.Pair = { today: "open: tab {tab} is a blank page ({source}: {label}){lease}", text: "open: tab {tab} is a blank page ({source}: {label}){lease}" }
+
+const OPEN_STAYS: resultText.Pair = { today: "open: tab {tab} stays at {where} — no url, nothing was loaded{lease}", text: "open: Tab {tab} stays at {where}. No url. Nothing loaded.{lease}" }
+
+const OPEN_DOWNLOAD_FAILED: resultText.Pair = { today: "open failed: {url} is {words}", text: "open failed: {url} is {words}" }
+
+const OPEN_DOWNLOAD: resultText.Pair = { today: "open: {url} is {words}\n  note: the tab stays at {where}", text: "open: {url} is {words}\n  note: The tab stays at {where}." }
+
+const OPEN_STILL_NAVIGATING: resultText.Pair = { today: "open failed: {url} loaded and is now {navigating}", text: "open failed: {url} loaded. The page is now {navigating}" }
+
+const OPENED: resultText.Pair = { today: "open: {url}{statusBit} — {title} ({source}: {label}){crossed}{census}{layer}{lease}{recovered}", text: "open: {url}{statusBit} — {title} ({source}: {label}){crossed}{census}{layer}{lease}{recovered}" }
+
+const CHILD_FRAME_HOLDS: resultText.Pair = { today: "; child frame {index} ({url}) holds it (set frame to wait there)", text: ". Child frame {index} ({url}) contains it. Set frame to wait there." }
+
+const TEXT_HIDDEN: resultText.Pair = { today: "; the page holds it in content that is not rendered (extract with a selector reads hidden content)", text: ". The page has the text but does not display it. Use extract with a selector to read hidden content." }
+
+const STILL_VISIBLE: resultText.Pair = { today: "{selector} is still present and visible after the {deadline}ms deadline", text: "{selector} is still present and visible after {deadline}ms." }
+
+const WAIT_STATE_FAILED: resultText.Pair = { today: " ({state}) failed at {where}: {stood}", text: " ({state}) failed at {where}: {stood}" }
+
+const WAIT_TEXT_FAILED: resultText.Pair = { today: " failed at {where}: not in the page's rendered text within the {deadline}ms deadline{elsewhere}", text: " failed at {where}: Not in the visible page text within {deadline}ms{elsewhere}" }
+
+const WAIT_NAVIGATION_FAILED: resultText.Pair = { today: " failed: no navigation within the {deadline}ms deadline; the tab stayed at {where}", text: " failed: No navigation within {deadline}ms. The tab stayed at {where}." }
+
+const WAIT_SELECTOR: resultText.Pair = { today: "waitFor selector {selector}: {state} after {ms}ms at {where}", text: "waitFor selector {selector}: {state} after {ms}ms at {where}" }
+
+const WAIT_TEXT: resultText.Pair = { today: "waitFor text \"{text}\": present after {ms}ms at {where}", text: "waitFor text \"{text}\": present after {ms}ms at {where}" }
+
+const WAIT_NAVIGATION_PENDING: resultText.Pair = { today: "waitFor navigation failed: the page is {navigating}", text: "waitFor navigation failed: The page is {navigating}" }
+
+const WAIT_LANDED: resultText.Pair = { today: "waitFor navigation: landed {url} after {ms}ms", text: "waitFor navigation: Reached {url} after {ms}ms." }
+
+const WAIT_ALREADY: resultText.Pair = { today: "waitFor navigation: already landed at {where} ({ms}ms — the navigation completed during the previous act)", text: "waitFor navigation: Already at {where} ({ms}ms). Navigation ended during the previous action." }
+
+const BACK_NONE: resultText.Pair = { today: "back: no earlier history entry", text: "back: No earlier history entry." }
+
+const RELOAD_STILL_NAVIGATING: resultText.Pair = { today: "reload failed: {url} loaded and is now {navigating}", text: "reload failed: {url} loaded. The page is now {navigating}" }
+
+const RELOADED: resultText.Pair = { today: "reload: {url}{statusBit} — {title}{recovered}", text: "reload: {url}{statusBit} — {title}{recovered}" }
+
+const CONSOLE_EMPTY: resultText.Pair = { today: "console: empty (the ring keeps the last {cap} console/net/dialog entries)", text: "console: Empty. The ring keeps the last {cap} console, network and dialog entries." }
+
+const CONSOLE_HEAD: resultText.Pair = { today: "console: last {shown} of {total} entries (console+net+dialog ring, cap {cap})", text: "console: Last {shown} of {total} entries (console, network and dialog ring, limit {cap})." }
+
+const INFO_URL: resultText.Pair = { today: "url: {url}", text: "url: {url}" }
+
+const INFO_TITLE: resultText.Pair = { today: "title: {title}", text: "title: {title}" }
+
+const INFO_TITLE_NAVIGATING: resultText.Pair = { today: "title: not read — the page is navigating to {pending}, and a page answers no read until its navigation ends", text: "title: Not read until navigation to {pending} ends." }
+
+const INFO_ORIGIN: resultText.Pair = { today: "origin: {origin}{approval}", text: "origin: {origin}{approval}" }
+
+const EMULATION_HEAD: resultText.Pair = { today: "emulation:", text: "emulation:" }
+
+const APPROVED: resultText.Pair = { today: " (approved this session)", text: " (approved this session)" }
+
+const NOT_APPROVED_READS: resultText.Pair = { today: " (NOT approved — reads and acts will ask)", text: " (NOT approved. Reads and actions need permission.)" }
+
+const NOT_APPROVED_ACTS: resultText.Pair = { today: " (NOT approved — acts will ask)", text: " (NOT approved. Actions need permission.)" }
+
+const PROVISIONED: resultText.Pair = { today: "provisioned Chrome for Testing {buildId} — {megabytes} MB on disk\n  {executable}\n  remove any time: /browser remove {buildId}", text: "Installed Chrome for Testing {buildId}. Disk space: {megabytes} MB.\n  {executable}\n  Remove at any time: /browser remove {buildId}" }
+
+const NO_TAB_OPEN: resultText.Pair = { today: "no tab {tab} — open: {open}", text: "No tab {tab}. Open: {open}" }
+
+const TAB_LET_GO: resultText.Pair = { today: "tab {tab} let go: it stays open in its browser — open: {open}", text: "Released tab {tab}. It stays open in its browser. Open: {open}" }
+
+const TAB_CLOSED: resultText.Pair = { today: "tab {tab} closed — open: {open}", text: "Tab {tab} closed. Open: {open}" }
+
+const SESSION_CLOSED: resultText.Pair = { today: "session closed (browser reaped{several}; origin approvals wiped)", text: "Session closed. Browser process ended{several}. Origin approvals cleared." }
+
+const SESSION_KILLED: resultText.Pair = { today: "session closed — the browser did not answer within {seconds}s and its process was ended (origin approvals wiped{several})", text: "Session closed. No browser reply within {seconds}s. Mercury ended the browser process and cleared origin approvals{several}." }
+
+const SESSION_UNFINISHED: resultText.Pair = { today: "session closed — the browser did not finish quitting within {seconds}s and its process was ended (origin approvals wiped{several})", text: "Session closed. Browser did not exit within {seconds}s. Mercury ended its process and cleared origin approvals{several}." }
+
+const ALREADY_GONE: resultText.Pair = { today: "closed (the browser was already gone)", text: "Closed. The browser was already gone." }
+
+const NO_OPEN_SESSION: resultText.Pair = { today: "no open session", text: "No open session." }
+
+const FRAMES_DIAGNOSIS: resultText.Pair = { today: "; {count} child frame(s) present ({urls}); set frame to an index from extract or a unique URL substring", text: ". {count} child frames ({urls}). Set frame to an index from extract or a unique URL substring." }
+
+const OTHER_PAGE: resultText.Pair = { today: "{op} refused: tab {tab} holds another page than the one the permission check saw — nothing done; re-issue to act on the page that is there now", text: "{op} refused: Tab {tab} has a different page than at the permission check. No action. Retry on the current page." }
+
+const OTHER_FRAME: resultText.Pair = { today: "{op} refused: the frame is another one than the permission check saw — nothing done; re-issue to act on the frame that is there now", text: "{op} refused: The frame changed after the permission check. No action. Retry on the current frame." }
+
+const MOVED: resultText.Pair = { today: "{op} refused: the page moved from {judged} to {live} between the permission check and the act — nothing done; re-issue to ask for the new origin", text: "{op} refused: The page moved from {judged} to {live} after the permission check. No action. Retry to request the new origin." }
+
+const NEVER_VISIBLE: resultText.Pair = { today: "{selector} is present but never became visible within the {deadline}ms deadline (hidden or zero-sized — acts need a visible target; waitFor state:\"attached\" can read its arrival){hidden}{layer}", text: "{selector} is present but not visible within {deadline}ms (hidden or zero size). Actions need a visible target. Use waitFor state:\"attached\" to see when it arrives.{hidden}{layer}" }
+
+const FRAMED_TARGET: resultText.Pair = { today: "{selector} lives inside a child frame ({frameUrl}); set frame to its index from extract or a unique URL substring", text: "{selector} is in a child frame ({frameUrl}). Set frame to its index from extract or a unique URL substring." }
+
+const UNANSWERED: resultText.Pair = { today: "{selector} did not become visible within the {deadline}ms deadline, and the page did not answer within {look}ms when asked whether it is there (its script may be busy)", text: "{selector} did not become visible within {deadline}ms. No reply within {look}ms to the query for it. A script can be active." }
+
+const IN_SHADOW: resultText.Pair = { today: "; it is inside the shadow root of {host}: the selector \">>> {selector}\" reaches it", text: ". The element is in the shadow root of {host}. Use selector \">>> {selector}\"." }
+
+const NO_ELEMENT: resultText.Pair = { today: "no element for selector {selector} within the {deadline}ms deadline{absentNote}{where}{layer}", text: "No element for selector {selector} within {deadline}ms{absentNote}{where}{layer}" }
+
+const NO_ELEMENT_PLAIN: resultText.Pair = { today: "no element for selector {selector} within the {deadline}ms deadline", text: "No element for selector {selector} within {deadline}ms." }
+
+const LINK_IS: resultText.Pair = { today: "the link is {words}", text: "the link is {words}" }
+
+const DIALOG_NOTE: resultText.Pair = { today: "the page opened a dialog: {text}", text: "The page opened a dialog: {text}" }
+
+const TRANSFER_FAILED: resultText.Pair = { today: "download {id} failed: {failure} ({name} from {url})", text: "download {id} failed: {failure} ({name} from {url})" }
+
+const ADOWNLOAD: resultText.Pair = { today: "a download — {words}", text: "a download — {words}" }
+
+const ADOWNLOAD_NOT_FOLLOWED: resultText.Pair = { today: "a download ({facts}) — downloads are not followed here; fetch the file with WebFetch or Bash instead", text: "a download ({facts}). Mercury does not follow downloads here. Fetch the file with WebFetch or Bash instead." }
+
+const NO_DOWNLOAD: resultText.Pair = { today: "no download {id} — op:\"download\" without downloadId lists the {count} of this session", text: "No download {id}. To list all {count} downloads in this session, use op:\"download\" without downloadId." }
+
+const DOWNLOAD_LINE: resultText.Pair = { today: "download: {words}", text: "download: {words}" }
+
+const DOWNLOADS_NONE: resultText.Pair = { today: "downloads: none — a download that an act starts is saved in the session scratchpad and named in that act’s answer", text: "downloads: None. A download from an action goes to the session scratchpad. The action result gives its name." }
+
+const DOWNLOADS_ROW: resultText.Pair = { today: "  tab {tab}: {words}", text: "  tab {tab}: {words}" }
+
+const DOWNLOADS_MORE: resultText.Pair = { today: "  … {left} more — continue with offset: {next}", text: "  … {left} more. Continue with offset: {next}" }
+
+const TARGET_DISABLED: resultText.Pair = { today: "the target is disabled", text: "The target is disabled." }
+
+const COVERED: resultText.Pair = { today: "the click point ({x}, {y}) is covered by {occluder}; click the covering element to dismiss it, or scroll the target into view; after reading the overlay, force: true dispatches a DOM click to the target", text: "{occluder} covers the click point ({x}, {y}). Click the cover to dismiss it or scroll the target into view. After you read the overlay, force: true sends a DOM click to the target." }
+
+const CLICK_WAITED: resultText.Pair = { today: "\n  note: the click waited {ms}ms for {first}, which covered the target, to leave", text: "\n  note: The click waited {ms}ms until {first} no longer covered the target." }
+
+const COVER_STILL: resultText.Pair = { today: " (watched {ms}ms: the cover did not move)", text: " (Cover did not move for {ms}ms.)" }
+
+const COVER_WATCHED: resultText.Pair = { today: " (watched {ms}ms because {because}: the target stayed covered)", text: " (Watched for {ms}ms because {because}. The target stayed covered.)" }
+
+const NAVIGATED_WHILE_WAITING: resultText.Pair = { today: "the page navigated away while the click waited for {first} to leave", text: "Navigation left the page while the click waited for {first} to leave." }
+
+const CLICK_REFUSED: resultText.Pair = { today: "click {selector} refused: {refusal} — nothing clicked{stood}{layer}", text: "click {selector} refused: {refusal} Nothing clicked.{stood}{layer}" }
+
+const CLICK_REFUSED_AT_PRESS: resultText.Pair = { today: "click {selector} refused: {refusal} — nothing clicked (looked at again right before the press){layer}", text: "click {selector} refused: {refusal} Nothing clicked. Checked again directly before the press.{layer}" }
+
+const CLICK_OUTSIDE: resultText.Pair = { today: "click ({x}, {y}) refused: the point is outside the {width}x{height} viewport — nothing clicked (op:\"scroll\" brings a target into view; op:\"viewport\" resizes)", text: "click ({x}, {y}) refused: Outside the {width}x{height} viewport. Nothing clicked.\n\nUse op:\"scroll\" to show a target. Use op:\"viewport\" to change size." }
+
+const CLICKED: resultText.Pair = { today: "click {target} at {where}", text: "click {target} at {where}" }
+
+const CLICK_NAVIGATED: resultText.Pair = { today: "click {target} — navigated to {where} (from {from}; waitFor settles late loads)", text: "click {target}: Moved to {where} from {from}. Use waitFor for late loads." }
+
+const SCROLL_NAVIGATING: resultText.Pair = { today: "scroll failed: the page is {navigating}", text: "scroll failed: The page is {navigating}" }
+
+const SCROLLED_INTO: resultText.Pair = { today: "scroll: {selector} into view (scrollY {scrollY}) at {where}", text: "scroll: {selector} into view (scrollY {scrollY}) at {where}" }
+
+const SCROLLED_BY: resultText.Pair = { today: "scroll: by {dy} (scrollY now {scrollY}) at {where}", text: "scroll: by {dy} (scrollY now {scrollY}) at {where}" }
+
+const SELECT_NOT_SELECT: resultText.Pair = { today: "select refused: {selector} is not a <select> element — op:\"type\" fills text fields, op:\"click\" toggles checkboxes", text: "select refused: {selector} is not a <select> element. Use op:\"type\" for text fields. Use op:\"click\" to toggle checkboxes." }
+
+const SELECT_NO_MATCH: resultText.Pair = { today: "select: no option matched [{values}] on {selector} — options: {options}", text: "select: No option matched [{values}] on {selector}. Options: {options}" }
+
+const SELECTED: resultText.Pair = { today: "select {selector} (by {via}): now {chosen} at {where}", text: "select {selector} (by {via}): now {chosen} at {where}" }
+
+const PRESSED: resultText.Pair = { today: "press {keys} at {where}", text: "press {keys} at {where}" }
+
+const PRESS_NAVIGATED: resultText.Pair = { today: "press {keys} — navigated to {where} (from {from})", text: "press {keys}: Moved to {where} from {from}." }
+
+const HOVERED: resultText.Pair = { today: "hover {selector} at {where}", text: "hover {selector} at {where}" }
+
+const SECRET_NOT_CREDENTIAL: resultText.Pair = { today: "type refused: secretRef fills only credential-shaped targets, and {desc} is not one — pass text for an ordinary field", text: "type refused: {desc} is not a credential field. secretRef only fills credential fields. Use text for a non-credential field." }
+
+const TYPE_REFUSED: resultText.Pair = { today: "type refused: {note}", text: "type refused: {note}" }
+
+const FILL_MOVED: resultText.Pair = { today: "type refused mid-act: focus moved to {desc} before the fill — nothing filled", text: "type refused: Focus moved to {desc} before Mercury filled the field. Nothing filled." }
+
+const TYPE_NAVIGATING: resultText.Pair = { today: "type failed: the page is {navigating}; nothing typed", text: "type failed: The page is {navigating}. Nothing typed." }
+
+const NOT_EDITABLE: resultText.Pair = { today: "type refused: {target} is not an editable field (input/textarea/contenteditable) — nothing typed", text: "type refused: {target} is not an editable field (input/textarea/contenteditable). Nothing typed." }
+
+const CREDENTIAL_FIELD: resultText.Pair = { today: "type refused: {desc} is a credential field ({why}) — plain text never types into credential fields; pass secretRef instead (the operator registers the secret out-of-band and the value never enters the conversation)", text: "type refused: {desc} is a credential field ({why}). Plain text never goes into credential fields. Use secretRef. The operator registers the secret outside the conversation. The value never enters the conversation." }
+
+const READ_ONLY: resultText.Pair = { today: "type refused: {desc} is readOnly — nothing typed", text: "type refused: {desc} is readOnly. Nothing typed." }
+
+const FILE_INPUT: resultText.Pair = { today: "type refused: {desc} is a file input — op:\"upload\" with files sets it", text: "type refused: {desc} is a file input. Use op:\"upload\" with files to set it." }
+
+const BUTTON_INPUT: resultText.Pair = { today: "type refused: {desc} is type={kind} — use op:\"click\" to operate it", text: "type refused: {desc} is type={kind}. Use op:\"click\" to operate it." }
+
+const NOT_TEXT_INPUT: resultText.Pair = { today: "type refused: {desc} is type={kind}, not a text-bearing input — nothing typed", text: "type refused: {desc} is type={kind}, not a text input. Nothing typed." }
+
+const CREDENTIAL_MID_ACT: resultText.Pair = { today: "type refused mid-act: focus moved to {desc} — a credential field; nothing typed", text: "type refused during the action: Focus moved to credential field {desc}. Nothing typed." }
+
+const FOCUS_LEFT_FRAME: resultText.Pair = { today: "type refused mid-act: focus left the target frame; nothing typed", text: "type refused during the action: Focus left the target frame. Nothing typed." }
+
+const SHOT_UNREADABLE: resultText.Pair = { today: "the browser's screenshot could not be decoded for {path}", text: "Cannot decode the browser screenshot for {path}." }
+
+const IMAGE_UNREAD: resultText.Pair = { today: "\n(image not inlined — could not read {path} ({message}))", text: "\n(No inline image. Cannot read {path} ({message}).)" }
+
+const TAB_NOTE: resultText.Pair = { today: "tab {tab}: {line}", text: "tab {tab}: {line}" }
+
+const VIEWPORT_REFUSED: resultText.Pair = { today: "viewport refused: {words}", text: "viewport refused: {words}" }
+
+const VIEWPORT_REFUSED_NOTHING: resultText.Pair = { today: "viewport refused: {words} — nothing changed", text: "viewport refused: {words}. Nothing changed." }
+
+const CREDENTIALS_NEED_WEB: resultText.Pair = { today: "viewport refused: credentials answer a web origin, and this page is {origin} content — op:\"open\" the site first (it fails while the site asks for credentials), set them, then op:\"reload\"", text: "viewport refused: Credentials need a web origin. This page has {origin} content.\n\nUse op:\"open\" for the site first. It fails when the site requests credentials. Set them. Then use op:\"reload\"." }
+
+const KEPT_EMULATED: resultText.Pair = { today: "kept: the emulated mobile, touch and orientation", text: "kept: Emulated mobile, touch and orientation." }
+
+const BASELINE_RESTORED: resultText.Pair = { today: "emulation: none, the launch baseline is restored", text: "emulation: None. Launch settings restored." }
+
+const STALE_AGENT: resultText.Pair = { today: "note: this document was fetched before the user agent changed; op:\"reload\" asks the server again", text: "note: The page loaded before the user agent changed. With op:\"reload\", Mercury requests it again." }
+
+const ATTACH_FAILED: resultText.Pair = { today: "attach failed: {note}", text: "attach failed: {note}" }
+
+const ATTACHED_NOTE: resultText.Pair = { today: "  note: this is the user's own browser — every origin asks before its first read and its first act; op:\"open\" adds a tab here; op:\"close\" detaches and leaves the browser and these tabs open", text: "  note: The user browser asks before the first read and action on each origin. op:\"open\" adds a tab. op:\"close\" ends the connection but keeps the browser and tabs open." }
+
+const UPLOAD_REFUSED: resultText.Pair = { today: "upload refused: {why} — nothing sent", text: "upload refused: {why}. Nothing sent." }
+
+const UPLOAD_REJUDGE: resultText.Pair = { today: "{changed}; re-issue to have what is there now judged", text: "{changed}. Retry to check the current files." }
+
+const THEN_NAVIGATED: resultText.Pair = { today: "\n  note: the page then navigated to {where} (from {from})", text: "\n  note: The page then moved to {where} from {from}." }
+
+const UPLOAD_DISABLED: resultText.Pair = { today: "{selector} is disabled", text: "{selector} is disabled" }
+
+const UPLOAD_CLEARED: resultText.Pair = { today: "upload: {selector} cleared at {where} (it held {held})", text: "upload: Cleared {selector} at {where}. It held {held}." }
+
+const UPLOAD_NOT_FOLDER_INPUT: resultText.Pair = { today: "{given} is a folder and {selector} is not a folder input (webkitdirectory); name its files", text: "{given} is a folder. {selector} is not a folder input (webkitdirectory). Specify the files." }
+
+const UPLOAD_HOLDS: resultText.Pair = { today: "upload: {selector} holds {held} at {where} (set on the page; nothing reaches the site until the page sends it)", text: "upload: {selector} holds {held} at {where}. Set on the page. Nothing reaches the site until the page sends it." }
+
+const UPLOAD_EMPTY_NOT_INPUT: resultText.Pair = { today: "an empty list clears a file input, and {selector} is not one", text: "An empty list clears a file input. {selector} is not a file input." }
+
+const UPLOAD_DROP_REFUSED: resultText.Pair = { today: "upload: {selector} accepted the drag and did not take the drop — the page received nothing", text: "upload: {selector} accepted the drag but not the drop. The page received nothing." }
+
+const UPLOAD_DROPPED: resultText.Pair = { today: "upload: {count} dropped on {selector} at {where} and taken by the page — {names} (whether the site accepted them is the page’s to show)", text: "upload: The page took {count} dropped on {selector} at {where}: {names}. The page shows if the site accepted them." }
+
+const UPLOAD_NO_CHOOSER_CLICK: resultText.Pair = { today: "{selector} took no dropped file, and a click to open its file chooser is refused: {covered}", text: "{selector} took no dropped file. Click to open its file chooser refused: {covered}" }
+
+const UPLOAD_NO_CHOOSER: resultText.Pair = { today: "upload: {selector} is not a file input, took no dropped file and opened no file chooser when clicked — the click went through and nothing was sent", text: "upload: {selector} is not a file input. It accepted no dropped file. The click opened no file chooser. The click took effect. Nothing sent." }
+
+const UPLOAD_OWN_PICKER: resultText.Pair = { today: "upload: {selector} asks for a file through the page’s own file picker (showOpenFilePicker), which cannot be filled — nothing sent; a file input or a drop zone takes files", text: "upload: {selector} uses the page file picker (showOpenFilePicker). Mercury cannot fill it. Nothing sent. Use a file input or drop zone for files." }
+
+const UPLOAD_FOREIGN_CHOOSER: resultText.Pair = { today: "the file chooser that {selector} opened belongs to a frame of {origin}, which this permission check did not judge", text: "{selector} opened a file chooser in a frame of {origin}. This permission check did not include that frame." }
+
+const UPLOAD_CHOOSER_NOT_FOLDER: resultText.Pair = { today: "{given} is a folder and {desc}, which {selector} opens a chooser for, is not a folder input (webkitdirectory); name its files", text: "{given} is a folder. {selector} opens a chooser for {desc}, not a folder input (webkitdirectory). Specify the files." }
+
+const UPLOAD_CHOSEN: resultText.Pair = { today: "upload: {desc} holds {held}, chosen through the file chooser that {selector} opened at {where} (set on the page; nothing reaches the site until the page sends it)", text: "upload: {desc} holds {held} from the file chooser that {selector} opened at {where}. Set on the page. Nothing reaches the site until the page sends it." }
+
+const PAGE_STARTED: resultText.Pair = { today: "\n  note: the page started {words}", text: "\n  note: The page started {words}" }
+
+const SHOT_INLINED: resultText.Pair = { today: " (inlined copy downscaled to the image budget: {diskKb}KB on disk, ~{inlineKb}KB inlined)", text: " (Inline copy reduced to the image budget: {diskKb}KB on disk, ≈{inlineKb}KB inline.)" }
+
+const NO_TAB_NONE: resultText.Pair = { today: "no tab {tab} — op:\"open\" with tab:\"{tab}\" opens it; open: {open}", text: "No tab {tab}. Use op:\"open\" with tab:\"{tab}\". Open: {open}" }
+
+const NO_TAB_ENDED: resultText.Pair = { today: "tab {tab} {ended} — op:\"open\" with tab:\"{tab}\" opens it; open: {open}", text: "Tab {tab} {ended}. Use op:\"open\" with tab:\"{tab}\". Open: {open}" }
+
+const BLOCKED_UNKNOWN: resultText.Pair = { today: "{op} refused: the browser blocked this request and did not report which policy. Use op:\"console\" for the request details; ask the operator before changing browser policy.", text: "{op} refused: The browser blocked the request. No policy specified. Use op:\"console\" for request details. Ask the operator before you change browser policy." }
+
+const BLOCKED_POLICY: resultText.Pair = { today: "{op} refused: the browser blocked this request under its {policy} policy. Use op:\"console\" for the request details; ask the operator before changing browser policy.", text: "{op} refused: Browser policy {policy} blocked this request. Use op:\"console\" for request details. Ask the operator before you change browser policy." }
+
+const CRASHED_TAB: resultText.Pair = { today: "{doing}tab {tab} crashed (its process exited{mid}) — op:\"reload\" loads it again with its form values and script state gone; op:\"close\" with tab:\"{tab}\" drops it", text: "{doing}Tab {tab} crashed. Its process ended{mid}.\n\nUse op:\"reload\" to reload without form values or script state. Use op:\"close\" with tab:\"{tab}\" to close it." }
+
+const CRASHED_PAGE: resultText.Pair = { today: "{doing}the page crashed (its process exited{mid}) — op:\"reload\" loads it again with its form values and script state gone; op:\"close\" ends the session", text: "{doing}Page crash. The process ended{mid}.\n\nUse op:\"reload\" to reload without form values or script state. Use op:\"close\" to end the session." }
+
+const LATE_DOWNLOAD_NOW: resultText.Pair = { today: "the page started a download — {words}", text: "The page started a download: {words}" }
+
+const LATE_DOWNLOAD_LATE: resultText.Pair = { today: "a download began after the last act — {words}", text: "A download started after the last action: {words}" }
+
+const NAVIGATING_WAIT: resultText.Pair = { today: "navigating to {pending}, which had not arrived when the {deadline}ms deadline passed — a page answers no read until its navigation ends (op:\"waitFor\" with a timeoutMs waits for it to land; op:\"open\" elsewhere leaves it for sure; op:\"reload\" loads {url} again, and a page that sends itself on each time it loads will do so again)", text: "loading {pending} after {deadline}ms. Reads must wait until navigation ends.\n\n Use op:\"waitFor\" with timeoutMs to wait. \n\nUse op:\"open\" elsewhere to leave. Use op:\"reload\" to reload {url}. Pages that redirect on each load will redirect again." }
+
+const NAVIGATING_REPEAT: resultText.Pair = { today: "navigating to {pending}, which had not arrived when the {deadline}ms deadline passed — a page answers no read until its navigation ends (the same call with a longer timeoutMs waits for it; op:\"open\" elsewhere leaves it for sure; op:\"reload\" loads {url} again, and a page that sends itself on each time it loads will do so again)", text: "loading {pending} after {deadline}ms. Reads must wait until navigation ends.\n\n Repeat this call with a longer timeoutMs to wait. Use op:\"open\" elsewhere to leave. Use op:\"reload\" to reload {url}. Pages that redirect on each load will redirect again." }
+
+const LEASE_KEEP: resultText.Pair = { today: "\n  note: tab {tab} is kept past the 5-minute idle lease, until op:\"close\" or the session ends", text: "\n  note: Tab {tab} stays open after 5 idle minutes until op:\"close\" or session end." }
+
+const LEASE_RESET: resultText.Pair = { today: "\n  note: tab {tab} closes with the 5-minute idle lease again", text: "\n  note: Tab {tab} again closes after 5 idle minutes." }
+
+const CENSUS: resultText.Pair = { today: "\n  page: {chars} chars of body text", text: "\n  page: {chars} characters of body text" }
+
+const ERROR_COUNT: resultText.Pair = { today: ", {errors} page error(s) — op:\"console\" reads them", text: ", {errors} page errors. Read with op:\"console\"." }
+
+const STILL_RENDERING: resultText.Pair = { today: " (the app may still be rendering — waitFor a selector or text)", text: " The app can still render more. Use waitFor with a selector or text." }
+
+const LANDED_APPROVED: resultText.Pair = { today: "\n  note: landed on {origin} (a redirect crossed origins)", text: "\n  note: Redirect to another origin: {origin}." }
+
+const LANDED_ASK: resultText.Pair = { today: "\n  note: landed on {origin} (a redirect crossed origins — acts there will ask)", text: "\n  note: Redirect to another origin: {origin}. Actions there need permission." }
+
+const BACK_FRAGMENT: resultText.Pair = { today: " (the same page, only its fragment changed; the server was not asked)", text: " (Same page. Only the fragment changed. No server request.)" }
+
+const BACK_RESTORED: resultText.Pair = { today: " (restored from the browser's cache; the server was not asked)", text: " (Restored from the browser cache. No server request.)" }
+
+const BACK_CACHE: resultText.Pair = { today: " (served from the browser's cache; the server was not asked)", text: " (From the browser cache. No server request.)" }
+
+const DEVICES: resultText.Pair = { today: "devices: {count} profiles — pass one as emulation.device with op:\"viewport\"\n{names}", text: "devices: {count} profiles. Use one as emulation.device with op:\"viewport\".\n{names}" }
+
+const DETACHED: resultText.Pair = { today: "detached from {endpoint}: that browser and its user's tabs stay open{closed} (origin approvals wiped)", text: "Detached from {endpoint}. The browser and user tabs stay open.{closed} Origin approvals cleared." }
+
+const POPUP_GONE_CLOSED: resultText.Pair = { today: "the page opened a new tab ({url}) that could not be kept; it was closed. op:\"open\" that URL follows it (a new origin will ask).", text: "Mercury closed a new tab ({url}) because it cannot keep it. Use op:\"open\" with that URL. A new origin needs permission." }
+
+const POPUP_GONE_KEPT: resultText.Pair = { today: "the page opened a new tab ({url}), kept as tab {tab}, which has closed since", text: "The page opened a new tab ({url}). Tab {tab} was kept but has since closed." }
+
+const POPUP_KEPT_ASK: resultText.Pair = { today: "the page opened a new tab — kept as tab {tab} at {where} (its origin is not approved: acts there will ask); pass tab:\"{tab}\" to use it", text: "The page opened tab {tab} at {where}. Its origin has no approval. Actions there need permission. Use tab:\"{tab}\"." }
+
+const POPUP_KEPT_OPEN: resultText.Pair = { today: "the page opened a new tab — kept as tab {tab} at {where}; pass tab:\"{tab}\" to use it", text: "The page opened tab {tab} at {where}. Use tab:\"{tab}\"." }
+
+const TRANSFER_COMPLETE: resultText.Pair = { today: "saved to {path} ({size}, {type}, suggested name {name}, from {url}, sha256 {sha256}) — download {id}, in the session scratchpad", text: "Saved {path} in the session scratchpad ({size}, {type}, suggested name {name}, from {url}, sha256 {sha256}). Download {id}." }
+
+const TRANSFER_ARRIVING: resultText.Pair = { today: "download {id} is still arriving ({received}{expected} of {name} from {url}{pause}) — op:\"download\" with downloadId:\"{id}\" waits for it", text: "Download {id} in progress ({received}{expected} of {name} from {url}{pause}). Use op:\"download\" with downloadId:\"{id}\" to wait." }
+
+const DOWNLOADS_HEAD: resultText.Pair = { today: "downloads: {all} ({complete} complete, {pending} arriving, {failed} failed){offset}", text: "downloads: {all} ({complete} complete, {pending} in progress, {failed} failed){offset}" }
+
+const TYPE_DISABLED_FILL: resultText.Pair = { today: "type refused: {selector} is disabled — nothing filled", text: "type refused: {selector} is disabled. Nothing filled." }
+
+const TYPE_DISABLED_TEXT: resultText.Pair = { today: "type refused: {selector} is disabled — nothing typed", text: "type refused: {selector} is disabled. Nothing typed." }
+
+const FOCUS_MISSED_FILL: resultText.Pair = { today: "type refused: focus did not land on {target}{focus}; nothing filled", text: "type refused: No focus on {target}{focus}. Nothing filled." }
+
+const FOCUS_MISSED_TEXT: resultText.Pair = { today: "type refused: focus did not land on {target}{focus}; nothing typed", text: "type refused: No focus on {target}{focus}. Nothing typed." }
+
+const SECRET_NOT_EDITABLE_READONLY: resultText.Pair = { today: "type refused: {desc} is readOnly — nothing filled", text: "type refused: {desc} is readOnly. Nothing filled." }
+
+const SECRET_NOT_EDITABLE_OTHER: resultText.Pair = { today: "type refused: {desc} is not an editable field — nothing filled", text: "type refused: {desc} is not an editable field. Nothing filled." }
+
+const FILLED_SECRET: resultText.Pair = { today: "type: filled secret {ref} into {desc}{enter} at {where}", text: "type: Filled secret {ref} into {desc}{enter} at {where}" }
+
+const SCREENSHOT: resultText.Pair = { today: "screenshot: {file}{target} ({where}, {viewport}){sizeNote}{scaleNote}", text: "screenshot: {file}{target} ({where}, {viewport}){sizeNote}{scaleNote}" }
+
+const EMULATION_CARRIED: resultText.Pair = { today: "\n  note: this page is in another browser; the emulation came with it before it loaded ({active})", text: "\n  note: Another browser loaded this page. It received the emulation before the page loaded ({active})." }
+
+const EMULATION_LOST_TAB: resultText.Pair = { today: "\n  note: the earlier page of tab {tab} is gone and its emulation with it ({summary}) — this page starts at the launch baseline", text: "\n  note: The earlier page of tab {tab} and its emulation are gone ({summary}). This page uses launch settings." }
+
+const EMULATION_LOST_SESSION: resultText.Pair = { today: "\n  note: the earlier browser is gone and its emulation with it ({summary}) — this page starts at the launch baseline", text: "\n  note: The earlier browser and its emulation are gone ({summary}). This page uses launch settings." }
+
+const EMULATION_CAME: resultText.Pair = { today: "; the emulation came with it ({active}){reload}", text: ", with emulation ({active}){reload}" }
+
+const VIEWPORT_SET: resultText.Pair = { today: "viewport: {width}x{height}{scaleText} at {where}", text: "viewport: {width}x{height}{scaleText} at {where}" }
+
+const KEPT_DEVICE_SCALE: resultText.Pair = { today: "kept: device {device} with its mobile, touch, scale and user agent", text: "Kept device {device} with mobile, touch, scale and user agent." }
+
+const KEPT_DEVICE_SIZE: resultText.Pair = { today: "kept: device {device} with its mobile, touch and user agent", text: "Kept device {device} with mobile, touch and user agent." }
+
+const VIEWPORT_ANSWER_RELOAD: resultText.Pair = { today: "{viewport} at {where} (the page was reloaded: mobile or touch changed)", text: "{viewport} at {where}. Page reload after a mobile or touch change." }
+
+const VIEWPORT_ANSWER_UNCHANGED: resultText.Pair = { today: "{viewport} at {where}", text: "{viewport} at {where}" }
+
+const TYPED: resultText.Pair = { today: "type: {chars} chars into {desc}{plus}{length} at {where}", text: "type: {chars} characters into {desc}{plus}{length} at {where}" }
+
+const ATTACHED_TABS: resultText.Pair = { today: "attached: {endpoint}{version} — {count} tab{suffix}", text: "attached: {endpoint}{version} — {count} tab{suffix}" }
+
+const UPLOAD_TAKES_ONE_FOLDER: resultText.Pair = { today: "{selector} takes one folder (it has no multiple attribute) and {count} were given", text: "{selector} takes one folder. No multiple attribute. Received {count}." }
+
+const UPLOAD_TAKES_ONE_FILE: resultText.Pair = { today: "{selector} takes one file (it has no multiple attribute) and {count} were given", text: "{selector} takes one file. No multiple attribute. Received {count}." }
+
+const UPLOAD_CHOOSER_TAKES_ONE_FOLDER: resultText.Pair = { today: "{desc}, which {selector} opens a chooser for, takes one folder (it has no multiple attribute) and {count} were given", text: "{desc} (chooser from {selector}) takes one folder. No multiple attribute. Received {count}." }
+
+const UPLOAD_CHOOSER_TAKES_ONE_FILE: resultText.Pair = { today: "{desc}, which {selector} opens a chooser for, takes one file (it has no multiple attribute) and {count} were given", text: "{desc} (chooser from {selector}) takes one file. No multiple attribute. Received {count}." }
+
+const DOWNLOAD_WAIT_CUT: resultText.Pair = { today: "\n  note: the wait for a download was interrupted — this tab stays followed: one that begins later is saved and named in the next answer on it", text: "\n  note: Mercury no longer waits for the download after the interruption. Mercury tracks this tab and saves later downloads. The next result for the tab gives the download name." }
+
+const DOWNLOAD_WAIT_END: resultText.Pair = { today: "\n  note: no download has begun in {duration} — this tab stays followed: one that begins later is saved and named in the next answer on it", text: "\n  note: No download started in {duration}. Mercury tracks this tab and saves later downloads. The next result for the tab gives the download name." }
+
+const ATTACH_NO_ANSWER: resultText.Pair = { today: "no browser answers at {address} (fetch failed) — {start}, then attach again", text: "No browser reply at {address} (fetch failed). {start}. Then attach again." }
+
+const ATTACH_NOT_FOUND: resultText.Pair = { today: "{address} answers 404 at /json/version — a Chrome whose remote debugging was turned on at chrome://inspect answers at its ws:// address alone: its endpoint is ws://127.0.0.1:<port>/devtools/browser/<id> (the two lines of the DevToolsActivePort file in its profile folder), or {start}", text: "{address} returned 404 at /json/version. Chrome with remote debugging from chrome://inspect answers only at ws://127.0.0.1:<port>/devtools/browser/<id>. Use the two lines of DevToolsActivePort in its profile folder for endpoint. Or {start}." }
+
+const ATTACH_NO_CONNECTION: resultText.Pair = { today: "the browser at {address} did not take the connection ({why}) — {start}, then attach again", text: "The browser at {address} refused the connection ({why}). {start}. Then attach again." }
+
+const ATTACH_ANSWERED_HTTP: resultText.Pair = { today: "{address} answered HTTP {status} at /json/version — that is not a browser's debugging port", text: "{address} returned HTTP {status} at /json/version. This is not a browser debug port." }
+
+const ATTACH_NO_SOCKET: resultText.Pair = { today: "{address} answered /json/version without a webSocketDebuggerUrl — that is not a browser's debugging port", text: "{address} returned no webSocketDebuggerUrl at /json/version. This is not a browser debug port." }
+
+const ATTACH_FOREIGN_SOCKET: resultText.Pair = { today: "{address} names a WebSocket that is not its own ({named}) — nothing was attached", text: "{address} gave another WebSocket ({named}). No attachment." }
+
+const ATTACH_TORN_DOWN: resultText.Pair = { today: "the owner was torn down while the attach was in flight — nothing is attached", text: "The owner ended during attach. Nothing attached." }
+
+const ATTACH_BESIDE_SESSION: resultText.Pair = { today: "a browser session is open ({names}) — op:\"close\" ends it first; an attached browser is never driven beside another", text: "Browser session open ({names}). End it first with op:\"close\". Mercury never uses an attached browser with another browser." }
+
+const ATTACH_NO_TAB: resultText.Pair = { today: "the browser at {address} listed no open tab — open one there, then attach again", text: "The browser at {address} listed no open tabs. Open a tab there. Then attach again." }

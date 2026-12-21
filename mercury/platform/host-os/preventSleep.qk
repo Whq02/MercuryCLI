@@ -1,0 +1,49 @@
+const HELPER_SECONDS = 300
+const RESTART_MS = 240000
+const GLANCE_MS = 1000
+
+let referenceCount = 0
+let keeperRuns = false
+
+door function held(): int {
+  return referenceCount
+}
+
+door function keeperEnded() {
+  keeperRuns = false
+}
+
+door function startPreventSleep() uses files, shell, clock {
+  referenceCount += 1
+  if (referenceCount == 1 && !keeperRuns && files.system() == "macos") {
+    keeperRuns = true
+    jobs.kept(spawn keeper())
+  }
+}
+
+door function stopPreventSleep() {
+  referenceCount = max(0, referenceCount - 1)
+}
+
+function helper(): int uses files, shell {
+  const env = subprocessEnv.subprocessEnv(false)
+  const child = shell.start(`exec caffeinate -i -t ${HELPER_SECONDS}`, { env }) catch (e: shell.NotStarted) {
+    return -1
+  }
+  return child
+}
+
+function keeper(): int uses files, shell, clock {
+  while (held() > 0) {
+    const child = helper()
+    const until = clock.now() + RESTART_MS
+    while (held() > 0 && clock.now() < until) {
+      clock.sleep(GLANCE_MS)
+    }
+    if (child >= 0) {
+      shell.stop(child)
+    }
+  }
+  keeperEnded()
+  return 0
+}

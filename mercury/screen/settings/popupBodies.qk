@@ -1,0 +1,54 @@
+function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, plain?: bool): settingsPopup.Body uses files, shell {
+  switch (request.view) {
+    case "logins": return SignInFlow.body(geometry, state.now)
+    case "llmhost", "cloud": return LlmHostDialog.body(geometry, state.now)
+    case "localsetup": return localsetupCommand.body(geometry)
+    case "imagesetup": return ImageSetupDialog.body(geometry)
+    case "usage": return Usage.body(request, state, geometry)
+    case "diff": return DiffDialog.centerView(state, geometry)
+    case "runs": return BackgroundTasksDialog.centerView(state, geometry)
+    case "appearance": return appearanceCommand.body(state, geometry)
+    case "context": return contextCommand.body(geometry)
+    case "phone": return phoneCommand.body(geometry)
+    case "health": return healthCommand.body(request, geometry, plain ?? false)
+    case "rules": return RulesView.body(request, geometry)
+    case "saturn": return saturnCommand.body(request, geometry)
+    case "caching": return caching.body(request, geometry)
+    case "config": return Config.body(geometry, state.verbose)
+    case "memory": return MemoryCentreView.body(geometry)
+    case "memory-files": return InstructionFileSelector.body(geometry)
+    case "samples": return SamplesListView.body(geometry, state.now)
+    case "feedback": return BugReport.body(state, geometry)
+    case "copyedit": return CopyeditPanel.body(geometry)
+    case "jev": return Jev.body(geometry, state.zone)
+  }
+  return { rows: [] }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool): settingsPopup.Pressed uses files, shell {
+  switch (request.view) {
+    case "logins": return SignInFlow.press(geometry, key, outside, state.now)
+    case "llmhost", "cloud": return LlmHostDialog.press(geometry, key, state.now)
+    case "localsetup": return localsetupCommand.press(geometry, key, outside, state.now)
+    case "imagesetup": return ImageSetupDialog.press(state, key)
+    case "usage": return Usage.press(request, state, geometry, key)
+    case "diff": return DiffDialog.pressed(request, state, geometry, key)
+    case "runs": return BackgroundTasksDialog.pressed(request, state, key)
+    case "appearance": return appearanceCommand.press(request, state, key)
+    case "context": return contextCommand.press(request, state, key)
+    case "phone": return phoneCommand.press(request, state, key)
+    case "health": return healthCommand.press(request, state, geometry, key)
+    case "rules": return RulesView.press(request, state, key)
+    case "saturn": return saturnCommand.press(request, state, geometry, key)
+    case "caching": return caching.press(request, geometry, key)
+    case "config": return Config.press(request, state, geometry, key, outside)
+    case "files": return MercuryFilesMenu.press(request, state, key, outside)
+    case "memory": return MemoryCentreView.press(request, state, key, outside)
+    case "memory-files": return InstructionFileSelector.press(request, state, key, outside)
+    case "samples": return SamplesListView.press(request, key)
+    case "feedback": return BugReport.press(request, state, geometry, key)
+    case "copyedit": return CopyeditPanel.press(key)
+    case "jev": return Jev.press(request, state, geometry, key)
+  }
+  return { position: request.position }
+}

@@ -1,0 +1,303 @@
+type RemoteCloudSeatInfo = { name: string, team: string | null, captain: string | null }
+
+type BoardPacket = { text: string, eventIds: string[], named: bool, lead: bool, from: string[] }
+
+type Answered = { status: int, body: string, down: string }
+
+const BOARD_TUNNEL_DOWN = "the cloud board tunnel is down"
+
+const OPEN_LIMIT_MS = 30000
+
+const RECEIVE_BYTES = 65536
+
+const NOT_KEY = regex.compile("[^A-Za-z0-9_-]", "")
+
+const REMOTE_BOARD_SCHEMA = `{"type":"object","properties":{"op":{"type":"string","enum":["read","post"],"description":${json.stringify(cloudBoardWords.FIELD_OP.text)}},"clientOpId":{"type":"string","minLength":1,"maxLength":64,"description":${json.stringify(cloudBoardWords.FIELD_CLIENT_OP_ID.text)}},"kind":{"type":"string","enum":["ask","answer","blocker","result","correction"],"description":${json.stringify(cloudBoardWords.FIELD_KIND.text)}},"text":{"type":"string","minLength":1,"description":${json.stringify(cloudBoardWords.FIELD_TEXT.text)}},"mentions":{"type":"array","items":{"type":"string"},"maxItems":8,"description":${json.stringify(cloudBoardWords.FIELD_MENTIONS.text)}},"about":{"type":"string","maxLength":200,"description":${json.stringify(cloudBoardWords.FIELD_ABOUT.text)}},"replyTo":{"type":"string","maxLength":160,"description":${json.stringify(cloudBoardWords.FIELD_REPLY_TO.text)}},"corrects":{"type":"string","maxLength":160,"description":${json.stringify(cloudBoardWords.FIELD_CORRECTS.text)}},"acknowledge":{"type":"array","items":{"type":"string","maxLength":160},"maxItems":32,"description":${json.stringify(cloudBoardWords.FIELD_ACKNOWLEDGE.text)}}},"required":["op"],"additionalProperties":false}`
+
+const TOOL: tool.Tool = {
+  checkPermissions: tool.allows,
+  name: "CrewBoard",
+  description: cloudBoardWords.DESCRIPTION.today,
+  modelDescription: cloudBoardWords.DESCRIPTION.text,
+  prompt: remotePrompt,
+  schema: REMOTE_BOARD_SCHEMA,
+  call: remoteCall,
+  deferred: false,
+  alwaysLoad: true,
+  loadInFullOnCloud: true,
+  maxResultSizeChars: 100000,
+  searchHint: deferredWords.CLOUD_BOARD,
+  searchKeywords: ["swarm", "board", "posts", "messages", "crew"],
+  isReadOnly: readsOnly,
+  isConcurrencySafe: never
+}
+
+let seated: RemoteCloudSeatInfo | null = null
+
+door function noteCloudSeat(info: RemoteCloudSeatInfo | null) {
+  seated = info
+}
+
+door function cloudSeat(): RemoteCloudSeatInfo | null {
+  return seated
+}
+
+function remotePrompt(): string {
+  return cloudBoardWords.PROMPT.text
+}
+
+function readsOnly(given: json.Value, _seat: string): bool {
+  return wirecore.text(given, "op") == "read" && wirecore.list(given, "acknowledge").length == 0
+}
+
+function never(_given: json.Value, _seat: string): bool {
+  return false
+}
+
+function trimmedEnv(name: flagNames.Flag): string | null uses shell {
+  const raw = flagRegistry.flagEnv(name)
+  if (raw == null || raw.trim() == "") {
+    return null
+  }
+  return raw.trim()
+}
+
+function remoteCloudSeatInfo(): RemoteCloudSeatInfo | null uses shell {
+  if (relayArm.armedRelay() == null) {
+    return null
+  }
+  const name = trimmedEnv("MERCURY_CLOUD_SEAT_NAME")
+  if (name == null) {
+    return null
+  }
+  return { name, team: trimmedEnv("MERCURY_CLOUD_SEAT_TEAM"), captain: trimmedEnv("MERCURY_CLOUD_SEAT_CAPTAIN") }
+}
+
+function exchange(link: relayArm.RelayLink, path: string, body: string): Answered uses network, clock {
+  const bytes = body.bytes()
+  let fd = -1
+  try {
+    fd = network.connect(link.socketPath, OPEN_LIMIT_MS)
+  } catch (e: network.Unreachable) {
+    return { status: 0, body: "", down: e.code }
+  } catch (e: network.TimedOut | network.Closed | files.NotFound | files.Denied) {
+    return { status: 0, body: "", down: "ECONNREFUSED" }
+  }
+  const head = `POST ${path} HTTP/1.1\r\nHost: relay\r\nAuthorization: Bearer ${link.capability}\r\nContent-Type: application/json\r\nContent-Length: ${bytes.length}\r\nConnection: close\r\n\r\n`
+  let held: int[] = []
+  try {
+    network.send(fd, head.bytes().concat(bytes), OPEN_LIMIT_MS)
+    while (true) {
+      const heard = network.receive(fd, RECEIVE_BYTES, OPEN_LIMIT_MS)
+      if (heard.length == 0) {
+        break
+      }
+      for (const b of heard) {
+        held.push(b)
+      }
+    }
+  } catch (e: network.Closed | network.TimedOut) {
+    network.close(fd)
+    return { status: 0, body: "", down: "ECONNRESET" }
+  }
+  network.close(fd)
+  const text = String.fromCharCode(...held)
+  const end = text.indexOf("\r\n\r\n")
+  if (end < 0) {
+    return { status: 0, body: "", down: "ECONNRESET" }
+  }
+  const words = text.slice(0, end).split(" ")
+  return { status: words.length > 1 ? int(words[1]) ?? 0 : 0, body: text.slice(end + 4), down: "" }
+}
+
+type BoardReply = { data: json.Value, modelReason?: string }
+
+function refusedOp(reason: resultText.Pair): BoardReply {
+  return { data: { ok: false, reason: reason.today }, modelReason: resultText.changed(reason.today, reason.text) }
+}
+
+function relayStatus(status: int): BoardReply {
+  return refusedOp(status > 0 ? resultText.format(cloudBoardWords.STATUS, [["status", `${status}`]]) : cloudBoardWords.NO_STATUS)
+}
+
+function reply(use: tool.Use, result: BoardReply): dialog.Part {
+  const reason = result.modelReason
+  const original = crewFrames.crewFrameJson(result.data)
+  return dialog.result(use.id, original, false, reason == null ? null : crewFrames.crewFrameJson({ ok: false, reason }))
+}
+
+function sendBoardOp(path: string, payload: json.Value): BoardReply uses files, shell, network, clock {
+  const link = relayArm.armedRelay()
+  if (link == null) {
+    return refusedOp(cloudBoardWords.RELAY)
+  }
+  const body = json.stringify(payload)
+  let ladder: reconnectLadder.ReconnectLadder | null = null
+  while (true) {
+    const answered = exchange(link, path, body)
+    if (answered.down == "") {
+      const parsed = json.parse(answered.body) catch {
+        return relayStatus(answered.status)
+      }
+      const ok = wirecore.at(parsed, "ok")
+      if (ok != null && ok.kind == "bool") {
+        return { data: parsed }
+      }
+      const refused = wirecore.at(parsed, "refused")
+      if (refused != null && refused.kind == "string") {
+        return refusedOp(resultText.data(refused.string))
+      }
+      return relayStatus(answered.status)
+    }
+    const cause: reconnectLadder.OutageCause = { code: answered.down, words: BOARD_TUNNEL_DOWN }
+    const now = clock.now()
+    let climbing = ladder ?? reconnectLadder.openReconnectLadder(now, cause, reconnectLadder.reconnectBudgetMs())
+    const wait = reconnectLadder.nextReconnect(climbing, cause, now)
+    ladder = climbing
+    if (wait.waitMs <= 0) {
+      return refusedOp(cloudBoardWords.TIMEOUT)
+    }
+    clock.sleep(wait.waitMs)
+  }
+  return refusedOp(cloudBoardWords.TIMEOUT)
+}
+
+function okOf(v: json.Value): bool {
+  const ok = wirecore.at(v, "ok")
+  return ok != null && ok.kind == "bool" && ok.bool
+}
+
+function eventOf(v: json.Value): cloudDoor.CloudBoardEvent {
+  const role = wirecore.text(v, "role")
+  let event: cloudDoor.CloudBoardEvent = {
+    eventId: wirecore.text(v, "eventId"),
+    kind: wirecore.text(v, "kind"),
+    from: wirecore.text(v, "from"),
+    role: role == "lead" ? "lead" : role == "owner" ? "owner" : role == "system" ? "system" : role == "cloud" ? "cloud" : "peer",
+    thread: wirecore.text(v, "thread"),
+    text: wirecore.text(v, "text"),
+    at: wirecore.text(v, "at")
+  }
+  if (wirecore.at(v, "replyTo") != null) {
+    event.replyTo = wirecore.text(v, "replyTo")
+  }
+  if (wirecore.at(v, "about") != null) {
+    event.about = wirecore.text(v, "about")
+  }
+  return event
+}
+
+function readResultOf(v: json.Value): cloudDoor.CloudReadResult {
+  const count = wirecore.at(v, "count")
+  const acknowledged = wirecore.at(v, "acknowledged")
+  return { ok: okOf(v), reason: wirecore.text(v, "reason"), count: count != null && count.kind == "int" ? count.int : 0, events: wirecore.list(v, "events").map(eventOf), acknowledged: acknowledged != null && acknowledged.kind == "int" ? acknowledged.int : 0 }
+}
+
+function remoteBoardPost(op: json.Value): BoardReply uses files, shell, network, clock {
+  return sendBoardOp(relayWire.RELAY_BOARD_POST_PATH, op)
+}
+
+function remoteBoardRead(acknowledge: string[]): BoardReply uses files, shell, network, clock {
+  let payload: Map<string, json.Value> = new Map()
+  if (acknowledge.length > 0) {
+    let ids: json.Value[] = []
+    for (const id of acknowledge) {
+      ids.push(id)
+    }
+    payload.set("acknowledge", ids)
+  }
+  return sendBoardOp(relayWire.RELAY_BOARD_READ_PATH, payload)
+}
+
+function sanitizeKey(raw: string): string uses random {
+  const cleaned = regex.replace(NOT_KEY, raw, "_").slice(0, 64)
+  return cleaned.length > 0 ? cleaned : hash.hexOf(random.bytes(16))
+}
+
+function formatRemoteEvent(event: cloudDoor.CloudBoardEvent): string {
+  let envelope: Map<string, json.Value> = new Map()
+  envelope.set("eventId", event.eventId)
+  envelope.set("who", event.from)
+  envelope.set("when", event.at)
+  envelope.set("kind", event.kind)
+  envelope.set("authorRole", event.role)
+  envelope.set("thread", event.thread)
+  const replyTo = event.replyTo
+  if (replyTo != null) {
+    envelope.set("replyTo", replyTo)
+  }
+  const about = event.about
+  if (about != null) {
+    envelope.set("about", about)
+  }
+  const framed = crewFrames.crewFrameJson(envelope)
+  if (event.role == "owner") {
+    return `${boardStore.EVENT_HEAD}${event.eventId}\n${framed}\n${boardStore.OWNER_HEAD}: ${crewFrames.proseForCaller(event.text)}`
+  }
+  return `${boardStore.EVENT_HEAD}${event.eventId}\n${framed}\n${crewFrames.proseForCaller(`[${event.from}] [${event.kind}]: ${event.text}`)}`
+}
+
+function remoteBoardBoundary(seen: string[]): BoardPacket | null uses files, shell, network, clock {
+  const packet = readResultOf(remoteBoardRead([]).data)
+  if (!packet.ok || packet.events.length == 0) {
+    return null
+  }
+  const fresh = packet.events.filter(event => !seen.includes(event.eventId))
+  if (fresh.length == 0) {
+    return null
+  }
+  return {
+    text: `${prompts.BOARD_PACKET_RULE}\n${fresh.map(formatRemoteEvent).join("\n")}`,
+    eventIds: fresh.map(event => event.eventId),
+    named: true,
+    lead: fresh.some(event => event.role == "lead" || event.from == "main"),
+    from: fresh.filter(event => event.role != "owner").map(event => event.from)
+  }
+}
+
+function remoteBoardAcknowledge(ids: string[]) uses files, shell, network, clock {
+  let unique: string[] = []
+  for (const id of ids) {
+    if (id.length > 0 && id.length <= 160 && !unique.includes(id)) {
+      unique.push(id)
+    }
+  }
+  if (unique.length == 0) {
+    return
+  }
+  remoteBoardRead(unique.slice(0, 32))
+}
+
+function remoteCloudSeatBrief(info: RemoteCloudSeatInfo): string {
+  const team = info.team
+  const captain = info.captain
+  return [
+    `You are ${info.name}${team != null ? `, team ${team},` : ""} on this session's live crew board as a cloud seat, with the lead (main)${captain != null ? ` and captain ${captain}` : ""}.`,
+    "Use CrewBoard to read posts delivered to you and post replies or results.",
+    "You may post to main, your captain, your team, or the author of a post sent to you; address recipients in mentions (never @all).",
+    "Plain output reaches no other seat: your words reach a seat only as a CrewBoard post or in your final result."
+  ].join(" ")
+}
+
+function remoteCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  if (wirecore.text(given, "op") == "read") {
+    return reply(use, remoteBoardRead(wirecore.list(given, "acknowledge").map(id => (id != null && id.kind == "string") ? id.string : "")))
+  }
+  const kind = wirecore.text(given, "kind")
+  const text = wirecore.text(given, "text")
+  if (kind == "" || text == "") {
+    return reply(use, refusedOp(cloudBoardWords.POST))
+  }
+  const opId = wirecore.text(given, "clientOpId")
+  let payload: Map<string, json.Value> = new Map()
+  payload.set("key", sanitizeKey(opId != "" ? opId : use.id != "" ? use.id : hash.hexOf(random.bytes(16))))
+  payload.set("kind", kind)
+  payload.set("text", text)
+  for (const field of ["mentions", "about", "replyTo", "corrects"]) {
+    const value = wirecore.at(given, field)
+    if (value != null) {
+      payload.set(field, value)
+    }
+  }
+  return reply(use, remoteBoardPost(payload))
+}

@@ -1,0 +1,14 @@
+function shown(fold: foldResult.Fold | null, transcript: bool): bool {
+  return transcript || fold?.live != null
+}
+
+function FoldSummary(tok: mercuryTokens.Tokens, summary: string, fold: foldResult.Fold | null, transcript: bool, chord: string, width: int): string[] {
+  const live = fold?.live ?? null
+  if (fold != null && live != null) {
+    return MercuryFoldSummary.MercuryFoldSummary(tok, summary, fold, live, transcript, KeyboardShortcutHint.KeyboardShortcutHint(chord, "full summary \u{2014} what the agent retains", true), width)
+  }
+  if (transcript) {
+    return [style.paint("Compact summary", { ...style.plain(), bold: true }), ...MessageResponse.MessageResponse(summary, width, 0)]
+  }
+  return [`${style.paint("Compact summary", { ...style.plain(), bold: true })} ${ThemedText.dimColor(KeyboardShortcutHint.KeyboardShortcutHint(chord, "expand", true))}`]
+}

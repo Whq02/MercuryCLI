@@ -1,0 +1,31 @@
+function decodeGroqModel(raw: json.Value): compatRoadCatalogue.Live | null {
+  const id = wirecore.text(raw, "id")
+  if (!groqPins.isGroqTextModelId(id) || catalogueBody.denied(raw, "active")) {
+    return null
+  }
+  return { id: id.trim(), created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), contextWindow: catalogueBody.positive(raw, "context_window"), outputMax: catalogueBody.positive(raw, "max_completion_tokens") }
+}
+
+function groqRank(model: compatRoadCatalogue.Live): int {
+  const wanted = model.id.toLowerCase()
+  for (let index = 0; index < groqPins.GROQ_DISPLAY_PINS.length; index += 1) {
+    if (groqPins.GROQ_DISPLAY_PINS[index].id == wanted) {
+      return index
+    }
+  }
+  return groqPins.GROQ_DISPLAY_PINS.length
+}
+
+function groqRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  const pin = groqPins.groqDisplayPin(model.id)
+  return { id: groqPins.groqQualifiedId(model.id), displayName: groqPins.groqDisplayName(model.id), observedAt: pin != null ? groqPins.GROQ_OBSERVED_AT : compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
+}
+
+function groqPin(id: string): compatRoadCatalogue.Pin | null {
+  const pin = groqPins.groqDisplayPin(id)
+  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow, outputMax: pin.outputMax }
+}
+
+function groqImages(id: string): bool {
+  return groqPins.groqDisplayPin(id)?.images ?? false
+}

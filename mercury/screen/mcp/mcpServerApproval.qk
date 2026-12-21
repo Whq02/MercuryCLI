@@ -1,0 +1,21 @@
+function handleProjectMcpServerApprovals() uses files, shell, screen, clock, random {
+  let pending: Map<string, mcpServerRecords.ServerConfig> = new Map()
+  for (const [name, config] of serverConfigs.getProjectMcpConfigsFromCwd().servers) {
+    if (mcpUtils.getProjectMcpServerStatus(name, config) == "pending") {
+      pending.set(name, config)
+    }
+  }
+  const names = [...pending.keys()]
+  if (names.length == 0 || !screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+    return
+  }
+  screen.write(compositor.enter())
+  const only = pending.get(names[0])
+  if (names.length == 1 && only != null) {
+    MCPServerApprovalDialog.MCPServerApprovalDialog(names[0], only)
+  } else {
+    MCPServerMultiselectDialog.MCPServerMultiselectDialog(names, pending)
+  }
+  screen.write(compositor.leave())
+  screen.cooked()
+}

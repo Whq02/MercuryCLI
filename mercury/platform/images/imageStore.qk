@@ -1,0 +1,287 @@
+const MAX_TRACKED_PATHS = 200
+const READ_BACK_MEMO_CAP = 16
+let readBackMemo: Map<string, json.Value> = new Map()
+
+door function rememberedImage(key: string): json.Value {
+  return readBackMemo.get(key)
+}
+
+door function rememberImage(key: string, block: json.Value) {
+  if (readBackMemo.size >= READ_BACK_MEMO_CAP) {
+    readBackMemo.delete(readBackMemo.keys()[0])
+  }
+  readBackMemo.set(key, block)
+}
+
+const STORED_IMAGE_SOURCE_TYPE = "mercury-stored-image"
+
+type StoredImageState = { path: string, present: bool }
+
+type StoredImageRead = { kind: "image" | "missing", block: json.Value, words: string }
+
+let storedKeys: string[] = []
+let storedPaths: Map<string, string> = new Map()
+
+door function rememberedPath(key: string): string | null {
+  return storedPaths.get(key)
+}
+
+door function rememberPath(key: string, path: string) {
+  if (storedPaths.has(key)) {
+    storedKeys = storedKeys.filter(k => k != key)
+  }
+  while (storedKeys.length >= MAX_TRACKED_PATHS) {
+    storedPaths.delete(storedKeys[0])
+    storedKeys = storedKeys.slice(1)
+  }
+  storedKeys.push(key)
+  storedPaths.set(key, path)
+}
+
+function imageCacheDir(home: string): string uses files {
+  return paths.join(filesPath.style(), home, "image-cache")
+}
+
+function cacheHome(): string uses files, shell {
+  return settings.home() ?? paths.join(filesPath.style(), filesPath.homedir(), ".quicksilver")
+}
+
+function sessionCacheDir(): string uses files, shell, random {
+  return paths.join(filesPath.style(), imageCacheDir(cacheHome()), processState.getSessionId())
+}
+
+function imagePathFor(content: configSchema.PastedContent, dir: string): string uses files {
+  const kind = (content.mediaType ?? "").split("/").at(1) ?? ""
+  return paths.join(filesPath.style(), dir, `${content.id}.${kind == "" ? "png" : kind}`)
+}
+
+function storedPathKey(id: int, dir: string): string {
+  return `${dir}\x00${id}`
+}
+
+function cacheImagePath(content: configSchema.PastedContent): string | null uses files, shell, random {
+  if (content.type != "image") {
+    return null
+  }
+  const dir = sessionCacheDir()
+  const path = imagePathFor(content, dir)
+  rememberPath(storedPathKey(content.id, dir), path)
+  return path
+}
+
+function storeImage(content: configSchema.PastedContent): string | null uses files, shell, random, clock, screen {
+  return storeBytes(content)?.path ?? null
+}
+
+function storeBytes(content: configSchema.PastedContent): { path: string, bytes: string } | null uses files, shell, random, clock, screen {
+  if (content.type != "image") {
+    return null
+  }
+  const dir = sessionCacheDir()
+  const path = imagePathFor(content, dir)
+  const bytes = wirebase64.decode(content.content)
+  if (bytes == null) {
+    return null
+  }
+  const raw = String.fromCharCode(...bytes)
+  try {
+    folders.make(dir) catch {}
+    files.write(path, raw)
+    files.chmod(path, 0o600)
+  } catch (e: files.NotFound | files.Denied) {
+    debugLog.logForDebugging(`imageStore: failed to store image ${content.id} at ${path}: ${e.path}`, "debug")
+    return null
+  }
+  rememberPath(storedPathKey(content.id, dir), path)
+  debugLog.logForDebugging(`imageStore: stored image ${content.id} at ${path}`, "debug")
+  return { path, bytes: raw }
+}
+
+function storeImages(pastedContents: Map<int, configSchema.PastedContent>): Map<int, string> uses files, shell, random, clock, screen {
+  let stored: Map<int, string> = new Map()
+  for (const content of pastedContents.values()) {
+    if (content.type != "image") {
+      continue
+    }
+    const path = storeImage(content)
+    if (path != null) {
+      stored.set(content.id, path)
+    }
+  }
+  return stored
+}
+
+function getStoredImagePath(imageId: int): string | null uses files, shell, random {
+  return rememberedPath(storedPathKey(imageId, sessionCacheDir()))
+}
+
+function storedImageState(imageId: int): StoredImageState | null uses files, shell, random {
+  const path = rememberedPath(storedPathKey(imageId, sessionCacheDir()))
+  if (path == null) {
+    return null
+  }
+  let present = true
+  try {
+    files.stat(path)
+  } catch {
+    present = false
+  }
+  return { path, present }
+}
+
+function missingStoredImageWords(imageId: int, path: string): string {
+  return resultText.fill(attachmentWords.MISSING.text, [["id", `${imageId}`], ["path", path]])
+}
+
+function storedImageRefBlock(content: configSchema.PastedContent): json.Value uses files, shell, random, clock, screen {
+  if (content.type != "image" || content.content == "") {
+    return null
+  }
+  const stored = storeBytes(content)
+  if (stored == null) return null
+  const path = stored.path
+  const digest = hash.sha256Hex(stored.bytes)
+  let source: Map<string, json.Value> = new Map()
+  source.set("type", STORED_IMAGE_SOURCE_TYPE)
+  source.set("path", path)
+  source.set("media_type", content.mediaType ?? "image/png")
+  source.set("sha256", digest)
+  source.set("imageId", content.id)
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", "image")
+  block.set("source", source)
+  return block
+}
+
+function field(value: json.Value, name: string): json.Value {
+  const fields = entryCodec.object(value)
+  return fields == null ? null : fields.get(name) ?? null
+}
+
+function isStoredImageRef(block: json.Value): bool {
+  const source = field(block, "source")
+  return jsonvalue.textOf(field(block, "type")) == "image" && jsonvalue.textOf(field(source, "type")) == STORED_IMAGE_SOURCE_TYPE && jsonvalue.textOf(field(source, "path")) != null && jsonvalue.textOf(field(source, "sha256")) != null && jsonvalue.textOf(field(source, "media_type")) != null
+}
+
+function readStoredImageRef(block: json.Value): StoredImageRead uses files, shell {
+  const source = field(block, "source")
+  const path = jsonvalue.textOf(field(source, "path")) ?? ""
+  const id = field(source, "imageId")
+  const imageId = id != null && id.kind == "int" ? id.int : 0
+  if (!paths.isAbsolute(filesPath.style(), path) || !paths.within(filesPath.style(), imageCacheDir(cacheHome()), path)) {
+    return { kind: "missing", block: null, words: resultText.fill(attachmentWords.OUTSIDE.text, [["id", `${imageId}`], ["path", path]]) }
+  }
+  const canonical = files.realpath(path) catch {
+    return { kind: "missing", block: null, words: missingStoredImageWords(imageId, path) }
+  }
+  const root = files.realpath(imageCacheDir(cacheHome())) catch {
+    return { kind: "missing", block: null, words: missingStoredImageWords(imageId, path) }
+  }
+  if (!paths.within(filesPath.style(), root, canonical)) {
+    return { kind: "missing", block: null, words: resultText.fill(attachmentWords.OUTSIDE.text, [["id", `${imageId}`], ["path", path]]) }
+  }
+  const bytes = files.read(canonical) catch {
+    return { kind: "missing", block: null, words: missingStoredImageWords(imageId, path) }
+  }
+  if (hash.sha256Hex(bytes) != jsonvalue.textOf(field(source, "sha256"))) {
+    return { kind: "missing", block: null, words: resultText.fill(attachmentWords.CHANGED.text, [["id", `${imageId}`], ["path", path]]) }
+  }
+  let base64: Map<string, json.Value> = new Map()
+  base64.set("type", "base64")
+  base64.set("media_type", field(source, "media_type"))
+  base64.set("data", wirebase64.encode(bytes.bytes()))
+  let image: Map<string, json.Value> = new Map()
+  image.set("type", "image")
+  image.set("source", base64)
+  return { kind: "image", block: image, words: "" }
+}
+
+function readStoredImageRefBlock(ref: json.Value): StoredImageRead uses files, shell {
+  const source = field(ref, "source")
+  const key = `${wirecore.text(source, "path")}
+${wirecore.text(source, "sha256")}`
+  const cached = rememberedImage(key)
+  if (cached != null) {
+    return { kind: "image", block: cached, words: "" }
+  }
+  const read = readStoredImageRef(ref)
+  if (read.kind == "image") {
+    rememberImage(key, read.block)
+  }
+  return read
+}
+
+function readPart(part: dialog.Part): dialog.Part uses files, shell {
+  if (part.kind != "image" || part.stored == null) {
+    return part
+  }
+  const read = readStoredImageRefBlock(part.stored)
+  if (read.kind == "missing") {
+    return dialog.text(read.words)
+  }
+  const source = field(read.block, "source")
+  return { ...part, media: wirecore.text(source, "media_type"), data: wirecore.text(source, "data"), stored: null }
+}
+
+function readStoredImageRefsForRequest(turns: dialog.Turn[]): dialog.Turn[] uses files, shell {
+  let rows = turns
+  for (let i = 0; i < rows.length; i += 1) {
+    if (rows[i].role != "user") continue
+    if (rows[i].parts.some(part => part.kind == "text" && part.attachment == "context_capsule")) {
+      rows[i].parts = rows[i].parts.flatMap(attachmentText.expandCapsule)
+    }
+    if (rows[i].parts.some(part => part.kind == "image" && part.stored != null)) {
+      rows[i].parts = rows[i].parts.map(readPart)
+    }
+  }
+  return rows
+}
+
+function newestModified(dir: string): int uses files {
+  const info = files.stat(dir) catch {
+    return -1
+  }
+  let newest = info.modified
+  if (info.kind != "folder") {
+    return newest
+  }
+  const names = files.list(dir) catch {
+    return newest
+  }
+  for (const entry of names) {
+    const one = files.stat(paths.join(filesPath.style(), dir, entry.name)) catch {
+      continue
+    }
+    newest = Math.max(newest, one.modified)
+  }
+  return newest
+}
+
+function cleanupOldImageCaches(cutoffMs: int) uses files, shell, random, clock, screen {
+  const base = imageCacheDir(cacheHome())
+  const current = processState.getSessionId()
+  const entries = files.list(base) catch {
+    return
+  }
+  for (const entry of entries) {
+    if (entry.name == current) {
+      continue
+    }
+    const target = paths.join(filesPath.style(), base, entry.name)
+    const newest = newestModified(target)
+    if (newest < 0 || newest / 1000000 >= cutoffMs) {
+      continue
+    }
+    folders.remove(target) catch {}
+    debugLog.logForDebugging(`imageStore: removed old image cache ${target}`, "debug")
+  }
+  const remaining = files.list(base) catch {
+    return
+  }
+  if (remaining.length == 0) {
+    try {
+      files.remove(base)
+    } catch {
+    }
+  }
+}

@@ -1,0 +1,25 @@
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  try {
+    ImageSetupDialog.begin(mediaSetup.mediaAddSource(args), "")
+  } catch (e: mediaSettings.MediaFailed) {
+    ImageSetupDialog.begin(null, e.message)
+  }
+  if (!chat.popup({ ...settingsPopup.request("imagesetup", ImageSetupDialog.IMAGE_SETUP_LINE, ImageSetupDialog.IMAGE_SETUP_HINT, ImageSetupDialog.IMAGE_SETUP_WIDTH, ImageSetupDialog.IMAGE_SETUP_ROWS), bodyOwnsEscape: true })) {
+    chatting.status = 1
+    processSlashCommand.refuseUnavailable(command)
+    return "done"
+  }
+  ImageSetupDialog.opened()
+  return "done"
+}
+
+function obey(action: string, chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  switch (action) {
+    case "places": ImageSetupDialog.obeyPlaces()
+    case "choose": ImageSetupDialog.obeyChoose()
+    case "pull": ImageSetupDialog.obeyPull()
+    case "default": ImageSetupDialog.obeyDefault()
+    case "test": ImageSetupDialog.obeyTest(chatting)
+  }
+  return "done"
+}

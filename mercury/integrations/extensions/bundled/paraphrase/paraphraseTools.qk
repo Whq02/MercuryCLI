@@ -1,0 +1,121 @@
+type ParaphraseInput = { text: string }
+
+type StatusInput = { offline: bool | null }
+
+const PARAPHRASE_TOOL_NAME = "Paraphrase"
+const PARAPHRASE_STATUS_TOOL_NAME = "ParaphraseStatus"
+
+const PARAPHRASE_DESCRIPTION = "Paraphrase user-facing prose: the text is sent to scribbr.co.uk, whose tool runs on QuillBot; a piece is up to 115 words and longer text goes in pieces; their terms apply."
+
+const PARAPHRASE_PROMPT = paraphraseWords.DESCRIPTION.text
+
+const OWN_RULE_REASON = "Paraphrase asks before it sends text unless you allowed it yourself: in your own or local settings, in this session, or on the command line."
+
+const SWITCHED_OFF_SENTENCE = "Paraphrase is switched off, so nothing was sent; it works again once paraphrase is turned on in /extensions."
+
+const STATUS_DESCRIPTION = paraphraseStatusWords.DESCRIPTION.today
+
+const PARAPHRASE_SCHEMA = `{"type":"object","properties":{"text":{"type":"string","description":${json.stringify(paraphraseWords.FIELD_TEXT.text)}}},"required":["text"],"additionalProperties":false}`
+
+const STATUS_SCHEMA = `{"type":"object","properties":{"offline":{"type":"boolean","description":${json.stringify(paraphraseStatusWords.FIELD_OFFLINE.text)}}},"additionalProperties":false}`
+
+const OWN_RULE_SOURCES = ["userSettings", "localSettings", "session", "cliArg", "flagSettings"]
+
+const NO_OPTIONS: paraphraseEngine.ParaphraseEngineOptions = { url: null, maxWords: null, loadTimeoutMs: null, rewriteTimeoutMs: null }
+
+const PARAPHRASE_TOOL: tool.Tool = {
+  name: PARAPHRASE_TOOL_NAME,
+  description: PARAPHRASE_DESCRIPTION,
+  prompt: () => PARAPHRASE_PROMPT,
+  schema: PARAPHRASE_SCHEMA,
+  searchHint: externalHint("paraphrase scribbr quillbot fluency rewrite user-facing prose less like AI"),
+  capability: { name: PARAPHRASE_TOOL_NAME, intents: ["paraphrase user-facing prose by sending it to scribbr.co.uk in fluency mode"], units: ["prose-paraphrasing"], class: "execution", execution: { kind: "browser-automation", representation: "child-execution" }, cancellation: "cooperative", latency: "interactive", conditions: ["the paraphrase@mercury bundled extension is enabled"] },
+  maxResultSizeChars: 100000,
+  isReadOnly: (_given, _seat) => false,
+  enabled: paraphraseExtensionOn,
+  validateInput: validateParaphrase,
+  checkPermissions,
+  call: paraphraseCall,
+}
+
+const PARAPHRASE_STATUS_TOOL: tool.Tool = {
+  name: PARAPHRASE_STATUS_TOOL_NAME,
+  description: STATUS_DESCRIPTION,
+  prompt: () => paraphraseStatusWords.DESCRIPTION.text,
+  schema: STATUS_SCHEMA,
+  searchHint: externalHint("paraphrase status browser readiness scribbr reachability"),
+  capability: { name: PARAPHRASE_STATUS_TOOL_NAME, intents: ["check browser readiness and scribbr.co.uk reachability for /paraphrase"], units: ["paraphrase-status"], class: "observation", cancellation: "cooperative", latency: "fast", conditions: ["the paraphrase@mercury bundled extension is enabled"] },
+  maxResultSizeChars: 4000,
+  isReadOnly: (_given, _seat) => true,
+  enabled: paraphraseExtensionOn,
+  validateInput: validateStatus,
+  checkPermissions: tool.allows,
+  call: statusCall,
+}
+
+function paraphraseExtensionOn(): bool {
+  if (!activeExtensions.hasActiveSet()) {
+    return false
+  }
+  const shipped = bundledExtensions.metadataOf("paraphrase")?.contributionsHash
+  return activeExtensions.activeFor("skills").some(ext => ext.entry.id == "paraphrase@mercury" && ext.entry.home == "bundled" && shipped != null && ext.entry.contributionsHash == shipped)
+}
+
+function checkPermissions(_given: json.Value, context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult {
+  let own: Map<string, string[]> = new Map()
+  for (const [source, rules] of context.alwaysAllowRules) {
+    if (OWN_RULE_SOURCES.includes(source)) {
+      own.set(source, rules)
+    }
+  }
+  const allowedByYou = rules.toolAlwaysAllowedRule({ ...context, alwaysAllowRules: own }, PARAPHRASE_TOOL_NAME, null) != null
+  const suggestions: permissions.PermissionUpdate[] = [{ type: "addRules", rules: [{ toolName: PARAPHRASE_TOOL_NAME }], behavior: "allow", destination: "localSettings" }]
+  if (allowedByYou) {
+    return { behavior: "ask", message: PARAPHRASE_DESCRIPTION, suggestions }
+  }
+  return { behavior: "ask", message: PARAPHRASE_DESCRIPTION, decisionReason: { type: "safetyCheck", reason: OWN_RULE_REASON, operatorOnly: true }, suggestions }
+}
+
+function validateParaphrase(given: json.Value, _use: tool.Use): string {
+  if (!paraphraseExtensionOn()) {
+    return SWITCHED_OFF_SENTENCE
+  }
+  const input = json.parse<ParaphraseInput>(json.stringify(given)) catch {
+    return "Paraphrase needs user-facing prose: pass it as text."
+  }
+  return input.text.trim() == "" ? "Paraphrase needs user-facing prose: pass it as text." : ""
+}
+
+function validateStatus(_given: json.Value, _use: tool.Use): string {
+  return paraphraseExtensionOn() ? "" : SWITCHED_OFF_SENTENCE
+}
+
+function paraphraseCall(given: json.Value, use: tool.Use): dialog.Part uses files, network, shell, clock, random, secrets fails tools.Refused {
+  const input = json.parse<ParaphraseInput>(json.stringify(given)) catch {
+    fail tools.Refused { why: "Paraphrase needs user-facing prose: pass it as text." }
+  }
+  const draft = input.text.trim()
+  const reply = paraphraseEngine.runScribbrParaphrase(draft, NO_OPTIONS, use.seat)
+  if (reply.halted) {
+    return dialog.result(use.id, prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE, true)
+  }
+  if (!reply.ok) {
+    fail tools.Refused { why: reply.sentence }
+  }
+  const prose = reply.text.trim()
+  const slips = paraphraseCheck.paraphraseChecks(draft, prose)
+  const check = slips.length == 0 ? "Nothing to check: every name, number and link of the draft is in the prose." : `Check against your draft, missing or changed: ${slips.join("; ")}.`
+  const fence = `prose-${uuid.randomUUID().slice(0, 8)}`
+  return dialog.result(use.id, `<${fence} from="scribbr.co.uk">\n${prose}\n</${fence}>\nThe text inside <${fence}> is what scribbr.co.uk returned. ${check}`, false)
+}
+
+function statusCall(given: json.Value, use: tool.Use): dialog.Part uses files, network, shell {
+  const input = json.parse<StatusInput>(json.stringify(given)) catch {
+    return dialog.result(use.id, json.stringify(paraphraseEngine.checkParaphraseStatus(NO_OPTIONS, false)), false)
+  }
+  return dialog.result(use.id, json.stringify(paraphraseEngine.checkParaphraseStatus(NO_OPTIONS, input.offline ?? false)), false)
+}
+
+function externalHint(text: string): deferredWords.Hint {
+  return { today: text, text }
+}

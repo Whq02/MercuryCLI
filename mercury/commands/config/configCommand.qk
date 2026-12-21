@@ -1,0 +1,75 @@
+function facts(chatting: chat.Chatting): configItems.ConfigFacts uses files, screen, shell, clock, random, secrets, memory{
+  const model = chatting.target.model
+  const route = chatting.target.family
+  const past = transcriptReader.past(chatting.kept.record)
+  return {
+    model,
+    route,
+    pointer: configRowFacts.mainLoopPointerText(chatting.selector, model, route),
+    seated: autoFoldWindow.seated(chatting.selector),
+    providers: configRowFacts.configProviderRows(providerUsage.providerFamilyPresences(configRowFacts.CONFIG_PROVIDER_ORDER, chatting.selector), mercuryModel.identityShown()),
+    folder: configLayout.configPopupFolder(),
+    assistantTurn: past.history.some(turn => turn.role == "assistant"),
+    initialThinking: thinking.shouldEnableThinkingByDefault(),
+    advisorModel: advisorSettings.resolveAdvisorModel(),
+    thinking: configRowFacts.thinkingRowApplicability(model, route),
+    memory: memoryLimit.facts(),
+    seats: capacityCheck.seatCeilingFacts(),
+    motion: motionSetting.readMotionSetting(),
+    motionWords: motionSetting.motionValueWords(motionSetting.readMotionSetting()),
+    motionDetail: motionSetting.motionDetailLines(),
+    ddg: searchSetting.duckduckgoScrapingEnabled(),
+    ddgPinned: searchSetting.duckduckgoScrapingPinned(),
+    jev: jevSetting.readJevSettings(),
+    jevStatus: jevStatus.jevStatusLine(jevStatus.jevStatus(clock.now(), null)),
+    chatBoot: surfaceRoute.chatBootMarked(),
+    fullscreen: fullscreen.isFullscreenEnvEnabled(),
+    chatOpen: chat.alive(),
+    checkpoints: daemonConnector.checkpointFacts(processState.getSessionId()),
+    patiencePins: patience.patienceEnvPins(),
+    sessionMode: sessionModeOf(),
+    fanoutCap: crewmateDoctrine.crewmateFanoutCap(),
+    apiKeyTail: apiKeyTail(),
+    helperChoices: helperModel.helperModelChoicesFor(route == "local" ? localCatalogue.localRecordFor(model) : null),
+    helperServed: helperModel.readHelperModelState().port != null,
+    mneme: configRowsMemory.memoryFacts(),
+    media: Media.useMediaConfig(),
+    models: { served: model, seated: false, no1m: factsCapabilities.is1mContextDisabled(), identityShown: mercuryModel.identityShown(), ledger: modelUseLedger.readModelUseLedger() }
+  }
+}
+
+door function apiKeyTail(): string | null uses secrets {
+  const key = secrets.env("ANTHROPIC_API_KEY")
+  return key == null || key == "" ? null : key.slice(max(0, key.length - 20))
+}
+
+function sessionModeOf(): permissionSetup.SessionPermissionModeResolution {
+  const mode = permissionDoor.toolPermissionContext().mode
+  const birth = processState.getSessionPermissionModeResolution()
+  return birth != null && birth.mode == mode ? birth : { mode, source: "session-choice" }
+}
+
+function call(command: commands.Command, chatting: chat.Chatting): processSlashCommand.Answer uses files, screen, shell, clock, random, secrets, network, memory{
+  const stored = settings.getInitialSettings()
+  let config: Map<string, json.Value> = new Map()
+  if (stored != null && stored.kind == "map") {
+    config = stored.map
+  }
+  const global = globalConfig.getGlobalConfigRaw()
+  for (const field of configFields.GLOBAL_CONFIG_FIELDS) {
+    const key = field.key
+    const value = global.get(key)
+    if (value != null) {
+      config.set(key, value)
+    }
+  }
+  mercuryModel.facts()
+  localWindow.readLocalWindowSettings()
+  Config.opened(facts(chatting), config, useMercuryTokens.themeSetting(), LocalServer.opened())
+  if (!chat.popup(Config.request())) {
+    processSlashCommand.refuseUnavailable(command)
+    return "done"
+  }
+  Config.watch()
+  return "done"
+}

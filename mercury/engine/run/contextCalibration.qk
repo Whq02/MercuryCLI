@@ -1,0 +1,93 @@
+type CodecEpoch = { route: string, epoch: int }
+
+const CODEC_EPOCHS: CodecEpoch[] = [
+  { route: "anthropic", epoch: 1 },
+  { route: "openai", epoch: 1 },
+  { route: "zai", epoch: 1 },
+  { route: "moonshot", epoch: 1 },
+  { route: "deepseek", epoch: 1 },
+  { route: "xai", epoch: 1 },
+  { route: "meta", epoch: 1 },
+  { route: "openai-compat", epoch: 1 },
+  { route: "openrouter", epoch: 1 },
+  { route: "gemini", epoch: 1 },
+  { route: "huggingface", epoch: 1 },
+  { route: "local", epoch: 1 },
+  { route: "mistral", epoch: 1 },
+  { route: "nous", epoch: 1 },
+  { route: "zen", epoch: 1 },
+  { route: "minimax", epoch: 1 },
+  { route: "together", epoch: 1 },
+  { route: "cohere", epoch: 1 },
+  { route: "groq", epoch: 1 },
+  { route: "melious", epoch: 1 },
+  { route: "orcarouter", epoch: 1 },
+  { route: "cerebras", epoch: 1 },
+  { route: "fireworks", epoch: 1 },
+  { route: "qwen", epoch: 1 },
+  { route: "devin", epoch: 1 },
+  { route: "bedrock", epoch: 1 },
+]
+
+const BASE_CHARS_PER_TOKEN = 4
+
+const MAX_CALIBRATION_KEYS = 64
+
+const EMA_ALPHA = 0.2
+
+type CalibrationRead = { calibrated: bool, ratio: float, samples: int }
+
+type CalibrationAggregate = { ratio: float, samples: int }
+
+let aggregates: Map<string, CalibrationAggregate> = new Map()
+
+function codecEpochOf(route: string): CodecEpoch | null {
+  for (const entry of CODEC_EPOCHS) {
+    if (entry.route == route) {
+      return entry
+    }
+  }
+  return null
+}
+
+function calibrationRoute(route: string): string {
+  return codecEpochOf(route) == null ? "unrecognised" : route
+}
+
+function calibrationKeyFor(route: string, model: string): string {
+  const entry = codecEpochOf(route == "unrecognised" ? "anthropic" : route)
+  return `${route}:${model}:c${entry == null ? 1 : entry.epoch}`
+}
+
+door function calibrationFor(key: string): CalibrationRead {
+  const a = aggregates.get(key)
+  return a == null ? { calibrated: false, ratio: 1.0, samples: 0 } : { calibrated: true, ratio: a.ratio, samples: a.samples }
+}
+
+door function noteMeasuredUsage(key: string, estimatedTokens: int, measuredTokens: int) {
+  if (estimatedTokens <= 0 || measuredTokens <= 0) {
+    return
+  }
+  const measured: float = measuredTokens
+  const estimated: float = estimatedTokens
+  const observed = measured / estimated
+  const existing = aggregates.get(key)
+  if (existing != null) {
+    aggregates.set(key, { ratio: existing.ratio * (1.0 - EMA_ALPHA) + observed * EMA_ALPHA, samples: existing.samples + 1 })
+    return
+  }
+  if (aggregates.size >= MAX_CALIBRATION_KEYS) {
+    for (const oldest of aggregates.keys()) {
+      aggregates.delete(oldest)
+      break
+    }
+  }
+  aggregates.set(key, { ratio: observed, samples: 1 })
+}
+
+function estimateTokensFromChars(chars: int, cal: CalibrationRead): int {
+  const base: float = chars
+  const per: float = BASE_CHARS_PER_TOKEN
+  const tokens = base / per
+  return Math.ceil(cal.calibrated ? tokens * cal.ratio : tokens)
+}

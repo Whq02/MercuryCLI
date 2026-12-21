@@ -1,0 +1,72 @@
+function shorten(mut a: schema.Code, s: x64.Stack, start: int, patches: int, rows: int, steps: int) {
+  let cuts: int[] = []
+  let shifts: int[] = []
+  let saved = 0
+  for (let k = 0; k < s.jumps.length; k += 1) {
+    const at = s.jumps[k]
+    const to = a.labels[s.targets[k]]
+    if (to >= start && to - at - 2 >= -128 && to - at - 2 < 128) {
+      saved += a.stage[at - a.size] == 0xe9 ? 3 : 4
+      cuts.push(at)
+      shifts.push(saved)
+    }
+  }
+  if (cuts.length == 0) {
+    bytebuf.flush(a)
+    return
+  }
+  for (const label of s.marks) {
+    a.labels[label] = moved(cuts, shifts, a.labels[label])
+  }
+  for (let k = rows; k < a.rows.length; k += 3) {
+    a.rows[k] = moved(cuts, shifts, a.rows[k])
+  }
+  for (let k = steps; k < a.steps.length; k += 4) {
+    a.steps[k] = moved(cuts, shifts, a.steps[k])
+  }
+  for (let k = patches; k < a.patches.length; k += 1) {
+    const p = a.patches[k]
+    const at = p >> 32
+    const n = below(cuts, at)
+    if (n > 0 && at - cuts[n - 1] < 3) {
+      a.patches[k] = assembly.REL8 | (p & 0xfffffff8) | (moved(cuts, shifts, cuts[n - 1]) + 1) << 32
+    } else if (n > 0) {
+      a.patches[k] = (p & 0xffffffff) | (at - shifts[n - 1]) << 32
+    }
+  }
+  for (let k = 0; k < s.hops.length; k += 1) {
+    a.stage[s.hops[k] - a.size] = moved(cuts, shifts, s.lands[k]) - moved(cuts, shifts, s.hops[k]) - 1
+  }
+  const data = a.stage
+  const base = a.size
+  a.stage = []
+  let r = 0
+  for (const cut of cuts) {
+    const at = cut - base
+    bytebuf.pack(a, data, r, at)
+    const jump = data[at] == 0xe9
+    bytebuf.byte(a, jump ? 0xeb : data[at + 1] - 0x10)
+    bytebuf.byte(a, 0)
+    r = at + (jump ? 5 : 6)
+  }
+  bytebuf.pack(a, data, r, data.length)
+}
+
+function below(cuts: int[], x: int): int {
+  let lo = 0
+  let hi = cuts.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (cuts[mid] < x) {
+      lo = mid + 1
+    } else {
+      hi = mid
+    }
+  }
+  return lo
+}
+
+function moved(cuts: int[], shifts: int[], x: int): int {
+  const n = below(cuts, x)
+  return n == 0 ? x : x - shifts[n - 1]
+}

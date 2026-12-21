@@ -1,0 +1,19 @@
+function typedName(name: string, key: keys.Key, max: int): string | null {
+  if (key.name == "backspace" || key.name == "delete") {
+    return name.slice(0, grapheme.previous(name, name.length))
+  }
+  if (key.ctrl || key.alt || key.name == "tab" || key.name == "up" || key.name == "down" || key.name == "left" || key.name == "right") {
+    return null
+  }
+  const input = key.name == "text" || key.name == "paste" ? key.text : ""
+  if (input.length == 0) {
+    return null
+  }
+  for (const c of splashCore.graphemesOf(input)) {
+    const code = c.charCodeAt(0)
+    if (code < 0x20 || code == 0x7f) {
+      return null
+    }
+  }
+  return splashCore.graphemesOf(name + input).slice(0, max).join("")
+}

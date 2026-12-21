@@ -1,0 +1,314 @@
+type SavedRow = { kind: "saved", key: string, n: int, draft: savedPromptsStore.SavedPromptV1 }
+
+type Row = promptsPanelRows.PromptRow | promptsPanelRows.CrewRow | promptsPanelRows.CrewThreadRow | SavedRow
+
+type SectionId = "prompts" | "crew" | "saved"
+
+type Editor = { kind: "add", buffer: input.Input } | { kind: "edit", id: string, n: int, buffer: input.Input } | { kind: "confirm-clear", count: int }
+
+type Note = { text: string, tone: "ok" | "warn" }
+
+type Body = { title: string, text: string }
+
+type Facts = {
+  prompts: promptsPanelRows.PromptRow[],
+  crew: Row[],
+  traffic: promptsPanelRows.CrewRow[],
+  saved: SavedRow[],
+  problem: string | null,
+  reading: bool,
+  limits: promptsPanelRows.RecordLimits,
+  zone: localtime.Zone,
+  folder: string,
+  session: string,
+  board: boardChat.ChatRow[],
+  signature: string
+}
+
+const SIDE_BODY_CHARS = 240
+
+function modeLabel(mode: promptsPanelRows.PromptMode): string {
+  return mode == "plain" ? "plain" : mode == "bash" ? "bash" : "slash"
+}
+
+function rowKey(row: Row): string {
+  switch (row.kind) {
+    case "prompt": return row.key
+    case "crew": return row.key
+    case "crew-thread": return row.key
+    case "saved": return row.key
+  }
+}
+
+function plural(n: int, one: string, many: string): string {
+  return n == 1 ? `1 ${one}` : `${n} ${many}`
+}
+
+function crewColumns(zone: localtime.Zone, t: mercuryTokens.Tokens): NavigablePanes.ColumnDef<Row>[] {
+  const time = (row: Row): string => {
+    switch (row.kind) {
+      case "crew": return color.paint(promptsPanelRows.clockOf(zone, row.at), t.textMuted)
+      default: return ""
+    }
+  }
+  const agent = (row: Row): string => {
+    switch (row.kind) {
+      case "crew-thread": return color.bold(row.agent, t.textPrimary)
+      case "crew": return row.dir == "to" ? color.paint(`${glyphs.GLYPH.chevronRight} to ${row.agent}`, t.textSecondary) : color.paint(`${glyphs.GLYPH.chevronDown} ${row.agent} replied`, t.info)
+      default: return ""
+    }
+  }
+  const body = (row: Row): string => {
+    switch (row.kind) {
+      case "crew-thread": return color.paint(`${plural(row.count, "message", "messages")}${itemGap.GAP}last ${promptsPanelRows.clockOf(zone, row.lastAt)}`, t.textMuted)
+      case "crew": return (row.via == "launch" ? color.paint(`brief${itemGap.GAP}`, t.textMuted) : "") + color.paint(row.firstLine, t.textPrimary)
+      default: return ""
+    }
+  }
+  return [{ key: "time", header: "time", width: 5, align: "left", cell: time }, { key: "agent", header: "agent", width: 18, align: "left", cell: agent }, { key: "body", header: "message", width: null, align: "left", cell: body }]
+}
+
+function savedColumns(t: mercuryTokens.Tokens): NavigablePanes.ColumnDef<Row>[] {
+  const n = (row: Row): string => {
+    switch (row.kind) {
+      case "saved": return color.paint(`${row.n}`, t.textMuted)
+      default: return ""
+    }
+  }
+  const body = (row: Row): string => {
+    switch (row.kind) {
+      case "saved": return color.paint(row.draft.text, t.textPrimary)
+      default: return ""
+    }
+  }
+  return [{ key: "n", header: "#", width: 3, align: "right", cell: n }, { key: "body", header: "saved prompt", width: null, align: "left", cell: body }]
+}
+
+function promptColumns(zone: localtime.Zone, t: mercuryTokens.Tokens): NavigablePanes.ColumnDef<Row>[] {
+  const time = (row: Row): string => {
+    switch (row.kind) {
+      case "prompt": return color.paint(row.queued ? "queued" : promptsPanelRows.clockOf(zone, row.at), t.textMuted)
+      default: return ""
+    }
+  }
+  const mode = (row: Row): string => {
+    switch (row.kind) {
+      case "prompt": return color.paint(modeLabel(row.mode), row.mode == "plain" ? t.textMuted : row.mode == "bash" ? t.warning : t.info)
+      default: return ""
+    }
+  }
+  const body = (row: Row): string => {
+    switch (row.kind) {
+      case "prompt": return color.paint(row.firstLine, t.textPrimary) + (row.lines > 1 ? color.paint(`  +${row.lines - 1} lines`, t.textMuted) : "")
+      default: return ""
+    }
+  }
+  return [{ key: "time", header: "time", width: 6, align: "left", cell: time }, { key: "mode", header: "mode", width: 5, align: "left", cell: mode }, { key: "body", header: "prompt", width: null, align: "left", cell: body }]
+}
+
+function panelColumnsOf(section: SectionId, zone: localtime.Zone, t: mercuryTokens.Tokens): NavigablePanes.ColumnDef<Row>[] {
+  return section == "crew" ? crewColumns(zone, t) : section == "saved" ? savedColumns(t) : promptColumns(zone, t)
+}
+
+function kv(k: string, v: string, fit: "middle" | "end" | ""): widgetsComponents.KVRow {
+  return { k, v, tone: null, note: "", fit }
+}
+
+function factsOf(f: Facts, row: Row): widgetsComponents.KVRow[] {
+  const zone = f.zone
+  switch (row.kind) {
+    case "prompt":
+      return [row.queued ? kv("queued", "waiting for the running turn to end", "") : kv("sent", promptsPanelRows.clockSecondsOf(zone, row.at), ""), kv("mode", modeLabel(row.mode), ""), kv("length", `${plural(row.lines, "line", "lines")}${itemGap.GAP}${row.chars} chars`, ""), kv("prompt", `#${row.n} of ${f.prompts.length}`, "")]
+    case "crew":
+      let rows = [kv("agent", row.agent, ""), kv("direction", row.dir == "to" ? `the lead ${glyphs.GLYPH.chevronRight} ${row.agent}` : `${row.agent} ${glyphs.GLYPH.chevronRight} the lead`, ""), kv("kind", row.via == "launch" ? "launch brief" : row.via == "message" ? "message" : "reply", ""), kv("at", promptsPanelRows.clockSecondsOf(zone, row.at), "")]
+      if (row.summary != "") {
+        rows.push(kv("summary", row.summary, "end"))
+      }
+      return rows
+    case "crew-thread":
+      return [kv("agent", row.agent, ""), kv("traffic", plural(row.count, "message", "messages"), ""), kv("last", promptsPanelRows.clockSecondsOf(zone, row.lastAt), "")]
+    case "saved":
+      const written = isoMs(row.draft.createdAt)
+      const edited = isoMs(row.draft.updatedAt)
+      return [kv("saved", `#${row.n} of ${f.saved.length}`, ""), kv("written", promptsPanelRows.clockSecondsOf(zone, written), ""), kv("edited", row.draft.updatedAt == row.draft.createdAt ? "\u{2014}" : promptsPanelRows.clockSecondsOf(zone, edited), "")]
+  }
+}
+
+function isoMs(text: string): int {
+  return dates.parse(text) catch {
+    return -1
+  }
+}
+
+function bodyOf(row: Row): Body[] {
+  switch (row.kind) {
+    case "prompt": return [{ title: "the prompt as sent", text: row.text }]
+    case "crew": return [{ title: row.via == "launch" ? "the brief" : "the message", text: row.text }]
+    case "crew-thread": return []
+    case "saved": return [{ title: "your wording", text: row.draft.text }]
+  }
+}
+
+function renderDetail(f: Facts, row: Row, width: int, t: mercuryTokens.Tokens): string[] {
+  let out = widgetsComponents.KeyValueGrid(factsOf(f, row), 10, width, t)
+  for (const b of bodyOf(row)) {
+    out.push("", color.paint(b.title, t.textMuted), ...wrap.lines(color.paint(b.text, t.textPrimary), max(1, width)))
+  }
+  return out
+}
+
+function sideInfo(f: Facts, row: Row, width: int, t: mercuryTokens.Tokens): string[] {
+  let out = widgetsComponents.KeyValueGrid(factsOf(f, row), 10, width, t)
+  for (const b of bodyOf(row)) {
+    const long = b.text.length > SIDE_BODY_CHARS
+    out.push("", color.paint(glyphs.truncateToWidth(b.title, width), t.textMuted), ...wrap.lines(color.paint(long ? `${b.text.slice(0, SIDE_BODY_CHARS)}\u{2026}` : b.text, t.textPrimary), max(1, width)))
+    if (long) {
+      out.push(color.paint("\u{21b5} shows the whole text", t.textMuted))
+    }
+  }
+  return out
+}
+
+function detailTitle(row: Row): string {
+  switch (row.kind) {
+    case "prompt": return `prompt #${row.n}${itemGap.GAP}${glyphs.truncateToWidth(row.firstLine, 40)}`
+    case "crew": return row.dir == "to" ? `to ${row.agent}` : `${row.agent} replied`
+    case "crew-thread": return `${row.agent}${itemGap.GAP}thread`
+    case "saved": return `saved prompt #${row.n}`
+  }
+}
+
+function threadCount(f: Facts): int {
+  let n = 0
+  for (const row of f.crew) {
+    if (row.kind == "crew-thread") {
+      n += 1
+    }
+  }
+  return n
+}
+
+function headerLineOf(f: Facts, section: SectionId, queuedCount: int, t: mercuryTokens.Tokens): string {
+  if (section == "prompts") {
+    return color.paint(promptsPanelRows.limitsLine(f.limits, f.prompts.length - queuedCount, f.zone, queuedCount), t.textMuted)
+  }
+  if (section == "crew") {
+    const threads = threadCount(f)
+    return color.paint(f.crew.length == 0 ? `no crewmate traffic this session${itemGap.GAP}the threads fill as the lead delegates` : `${threads} crewmate${threads == 1 ? "" : "s"}${itemGap.GAP}read from this chat's own records`, t.textMuted)
+  }
+  return color.paint(f.problem != null ? `${glyphs.GLYPH.warn} saved prompts unreadable${itemGap.GAP}a write starts fresh and keeps the damaged copy beside the file` : `${plural(f.saved.length, "saved prompt", "saved prompts")}${itemGap.GAP}kept per project${itemGap.GAP}inert until s hands one to the composer`, t.textMuted)
+}
+
+function headerRightOf(note: Note | null, t: mercuryTokens.Tokens): string {
+  if (note == null) {
+    return ""
+  }
+  return color.paint(`${note.tone == "ok" ? glyphs.GLYPH.ok : glyphs.GLYPH.warn} ${note.text}`, note.tone == "ok" ? t.success : t.warning)
+}
+
+function composerNodeOf(editor: Editor | null, width: int, t: mercuryTokens.Tokens): string[] {
+  if (editor == null) {
+    return []
+  }
+  switch (editor.kind) {
+    case "confirm-clear":
+      return [color.paint(glyphs.truncateToWidth(`${glyphs.GLYPH.warn} clear all ${plural(editor.count, "saved prompt", "saved prompts")}?${itemGap.GAP}\u{21b5} clears${itemGap.GAP}esc keeps them`, width), t.warning)]
+    case "add":
+      return editorLines("new saved prompt", editor.buffer, width, t)
+    case "edit":
+      return editorLines(`edit saved prompt #${editor.n}`, editor.buffer, width, t)
+  }
+}
+
+function editorLines(label: string, buffer: input.Input, width: int, t: mercuryTokens.Tokens): string[] {
+  const height = composerLayout.promptsComposerRows(buffer.text.length) - 1
+  const field = BaseTextInput.BaseTextInput(buffer.text, buffer.at, max(1, min(composerLayout.COMPOSER_COLUMNS, width - 2)), height, "", "", BaseTextInput.OWN_INK, true, null, [], null).rows
+  let lines: string[] = []
+  for (let i = 0; i < field.length; i += 1) {
+    lines.push((i == 0 ? color.paint(`${glyphs.GLYPH.prompt} `, t.accent) : "  ") + field[i])
+  }
+  const shown = lines.slice(max(0, lines.length - height))
+  let out = [color.paint(label, t.textSecondary) + color.paint(`   \u{21b5} save${itemGap.GAP}esc cancel`, t.textMuted)]
+  for (let i = shown.length; i < height; i += 1) {
+    out.push("")
+  }
+  out.push(...shown)
+  return out
+}
+
+function slotRowsOf(editor: Editor | null): int {
+  if (editor == null) {
+    return 2
+  }
+  switch (editor.kind) {
+    case "confirm-clear": return 1
+    case "add": return composerLayout.promptsComposerRows(editor.buffer.text.length)
+    case "edit": return composerLayout.promptsComposerRows(editor.buffer.text.length)
+  }
+}
+
+function sectionsOf(f: Facts): NavigablePanes.SectionDef<Row>[] {
+  let crewCount = 0
+  for (const row of f.crew) {
+    if (row.kind == "crew") {
+      crewCount += 1
+    }
+  }
+  const problem = f.problem
+  return [
+    { id: "prompts", label: "PROMPTS", count: null, rows: f.prompts.map(row => { const r: Row = row; return r }), emptyHint: "no prompts sent in this chat yet \u{2014} the roll fills as you send" },
+    { id: "crew", label: "Crew chat", count: crewCount, rows: f.crew, emptyHint: "no crewmate traffic this session" },
+    { id: "saved", label: "SAVED PROMPTS", count: null, rows: f.saved.map(row => { const r: Row = row; return r }), emptyHint: problem != null ? `the saved-prompts file could not be read (${glyphs.truncateToWidth(problem, 40)}) \u{2014} a writes a fresh list; the damaged copy is kept beside it` : f.reading ? "reading saved prompts\u{2026}" : "no saved prompts yet \u{2014} a writes one" }
+  ]
+}
+
+function savedAction(key: string, label: string, when: ((row: SavedRow) => bool) | null): NavigablePanes.RowAction<Row> {
+  return { key, label, hint: "", when: (row: Row) => {
+    switch (row.kind) {
+      case "saved": return when == null || when(row)
+      default: return false
+    }
+  } }
+}
+
+function rowActionsOf(savedCount: int): NavigablePanes.RowAction<Row>[] {
+  return [savedAction("s", "to composer", null), savedAction("e", "edit", null), savedAction("[", "up", row => row.n > 1), savedAction("]", "down", row => row.n < savedCount), savedAction("d", "delete", null), savedAction("c", "clear", null)]
+}
+
+function panelViewOf(f: Facts, section: SectionId, note: Note | null, editor: Editor | null, width: int, t: mercuryTokens.Tokens): navigablePanesViews.NavigablePanesProps<Row> {
+  let queuedCount = 0
+  for (const row of f.prompts) {
+    if (row.queued) {
+      queuedCount += 1
+    }
+  }
+  const saved = section == "saved" ? "a new" : ""
+  return {
+    view: "prompts",
+    subtitle: `${f.folder}${itemGap.GAP}session ${f.session.slice(0, 8)}`,
+    headerLine: [headerLineOf(f, section, queuedCount, t)],
+    headerRight: headerRightOf(note, t),
+    sections: sectionsOf(f),
+    columns: panelColumnsOf(section, f.zone, t),
+    rowKey,
+    renderDetail: (row: Row, w: int) => renderDetail(f, row, w, t),
+    detailTitle,
+    sideInfo: (row: Row, w: int) => sideInfo(f, row, w, t),
+    sideInfoLack: null,
+    activates: false,
+    rowActions: rowActionsOf(f.saved.length),
+    footerHints: saved,
+    detailFooterHints: saved,
+    closeHint: "",
+    maxContentWidth: 120,
+    composerSlot: { active: editor != null, node: composerNodeOf(editor, width - 4, t), rows: slotRowsOf(editor), paints: null },
+    borderColor: t.borderStrong
+  }
+}
+
+function crewRowOf(row: promptsPanelRows.CrewTrafficRow): Row {
+  switch (row.kind) {
+    case "crew": return row
+    case "crew-thread": return row
+  }
+}

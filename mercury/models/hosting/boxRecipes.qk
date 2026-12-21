@@ -1,0 +1,59 @@
+type BoxVerified = { by: "measured" | "documented", source: string, on?: string, note?: string }
+
+type BoxRecipe = { id: string, label: string, model: string, engine: "ollama" | "llamacpp", memoryGb: int, downloadGb: int, contextPerSlot?: int, slots?: int, files?: string[], revision?: string, hashes?: Map<string, string>, verified: BoxVerified }
+
+const BOX_RECIPES: BoxRecipe[] = checkpointPins.BOX_RECIPES.value
+
+function ollama(id: string, label: string, model: string, downloadGb: int, memoryGb: int): BoxRecipe {
+  return { id, label, model, engine: "ollama", memoryGb, downloadGb, verified: { by: "documented", source: `https://ollama.com/library/${model}`, note: "Weights fit; context and working memory are verified when the engine loads." } }
+}
+
+function nvidia(name: string): bool {
+  return name.toLowerCase().includes("nvidia")
+}
+
+function cudaMemory(box: hostBoxes.HostBox): float {
+  if (box.unifiedMemory) {
+    return 0.0
+  }
+  let sum = 0.0
+  for (const gpu of box.gpus) {
+    if (nvidia(gpu.name)) {
+      sum += gpu.memory
+    }
+  }
+  return sum
+}
+
+function boxMemory(box: hostBoxes.HostBox, engine: string): float {
+  if (box.unifiedMemory) {
+    return box.memoryGb
+  }
+  if (engine == "llamacpp" && cudaMemory(box) > 0.0) {
+    return cudaMemory(box)
+  }
+  let most = box.memoryGb
+  for (const gpu of box.gpus) {
+    most = Math.max(most, gpu.memory)
+  }
+  return most
+}
+
+function fitsBox(recipe: BoxRecipe, box: hostBoxes.HostBox): bool {
+  return boxMemory(box, recipe.engine) >= recipe.memoryGb * 1.0 && (recipe.engine == "ollama" || box.os != "windows" || box.engines.some(engine => engine.kind == "llamacpp"))
+}
+
+function boxFitWords(recipe: BoxRecipe, box: hostBoxes.HostBox): string {
+  const memory = boxMemory(box, recipe.engine)
+  if (memory < recipe.memoryGb * 1.0) {
+    return `needs ${recipe.memoryGb} GB${recipe.engine == "llamacpp" && cudaMemory(box) > 0.0 ? " of GPU memory" : ""}; this box has ${Math.round(memory)}`
+  }
+  if (!fitsBox(recipe, box)) {
+    return "install llama-server on this Windows box first"
+  }
+  return `weights fit${itemGap.GAP}${box.engines.some(engine => engine.kind == recipe.engine) ? recipe.engine : `install ${recipe.engine}`}`
+}
+
+function boxWeightsWords(recipe: BoxRecipe, destination: string, bank: bool): string {
+  return bank ? `Use ${destination} on this box${itemGap.GAP}verify SHA256SUMS before starting; no weights download` : `Download up to ~${recipe.downloadGb} GB to ${destination} on this box${itemGap.GAP}${recipe.engine == "ollama" ? "Ollama pull " : "hf download "}${recipe.model}`
+}

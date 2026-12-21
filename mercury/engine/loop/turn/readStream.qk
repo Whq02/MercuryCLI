@@ -1,0 +1,189 @@
+const GLANCE = 100
+
+function markLocalDebug(mut stream: driver.Stream) uses shell {
+  if (stream.target.wire == "ollamachat" && debugLog.isDebugMode()) {
+    let local = stream.ollamachat
+    let shape = local.shape
+    shape.capture = true
+    local.shape = shape
+    stream.ollamachat = local
+  }
+}
+
+function closeStream(mut stream: driver.Stream) uses files, shell, clock, network, random, screen {
+  driver.close(stream)
+  if (stream.target.wire != "ollamachat" || !stream.ollamachat.shape.capture) { return }
+  const fault = stream.fault ?? stream.ollamachat.fault
+  const ended = stream.ollamachat.done ? "finish" : fault == null ? "abandoned" : fault.kind == "cancelled" ? "cancelled" : `fault ${fault.code ?? fault.kind}`
+  debugLog.logForDebugging(ollamachat.dumpLine(stream.target.model, stream.ollamachat, ended), "debug")
+}
+
+
+function credentialRefusal(target: route.Target, problem: modelaccess.Unsigned): dialog.Reply uses files, shell {
+  if (problem.missing != true) {
+    return withRetry.problem("auth", problem.why)
+  }
+  const helper = target.family == "anthropic" ? providerKeyCommand.providerKeyCommandFailure("anthropic") : null
+  if (helper != null) {
+    return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: "auth", message: `the configured credentials.keyCommand failed (${helper.message}) \u{2014} no credential was sent; fix the helper and retry`, retryMs: -1, error: "authentication_failed" } }
+  }
+  const reason = "no OpenAI account source is connected \u{2014} /logins signs in to this account or attaches an API key."
+  const message = target.family == "openai" ? apiErrorPrefix.API_ERROR_MESSAGE_PREFIX + ": " + reason + " Model '" + target.model + "' cannot run." : apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE
+  return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: "auth", message, retryMs: -1, error: "authentication_failed" } }
+}
+
+door function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+  const hosted = show && runnerRows.isArmed()
+  let signals = sourceRows.start(request.model, tries, clock.now())
+  if (hosted) {
+    const promptTokens = streamIdleBudget.estimateRequestTokens(request)
+    const cold = streamIdleBudget.coldPrefixOf(request.history, request.model)
+    signals.cold = cold
+    signals.tokens = promptTokens
+    signals.model = engineModel.getPublicModelDisplayName(request.model) ?? request.model
+    runnerRows.waiting(cold, promptTokens, signals.model, streamIdleBudget.firstByteBudgetMs(cold, promptTokens, streamIdleBudget.streamIdleTimeoutMsForRoute(target.family, null), null), tries, clock.now())
+  }
+  const probeUntil = request.querySource == "overload_probe" ? clock.now() + crewmateOverload.OVERLOAD_PROBE_REQUEST_MS : 0
+  const crewmate = show || probeUntil > 0 ? "" : request.seat ?? ""
+  if (crewmate != "") {
+    const promptTokens = streamIdleBudget.estimateRequestTokens(request)
+    const cold = streamIdleBudget.coldPrefixOf(request.history, request.model)
+    chat.crewed(crew.asking(crewmate, streamIdleBudget.firstByteBudgetMs(cold, promptTokens, streamIdleBudget.streamIdleTimeoutMsForRoute(target.family, null), null), clock.now()))
+  }
+  let headed = crewmate == ""
+  const dumpDir = dumpPrompts.wireDumpDir()
+  const credentialEpoch = hosted && target.family == "anthropic" ? signInLedger.signInLedgerEpoch() : -1
+  if (target.family == "anthropic" && typed == null && secrets.env("ANTHROPIC_API_KEY") == null && providerKeyCommand.configuredProviderKeyCommand("anthropic") != null) {
+    providerKeyCommand.resolveProviderKeyCommand("anthropic")
+  }
+  const first = callModelRouter.routedCallModel(target, dumpDir == null ? request : { ...request, wireDump: true }, account, typed, road) catch (e: modelaccess.Unsigned) {
+    if (hosted) runnerRows.waited(clock.now())
+    messageStarts.release(crewmate)
+    return credentialRefusal(target, e)
+  }
+  let openingSettled = false
+  let stream = first.stream
+  markLocalDebug(stream)
+  let sentOn = first.sentOn
+  crewmateWatch.opened(crewmate, false)
+  let usage: dialog.Usage | null = null
+  let newline = false
+  const bounded = request.querySource == "compact"
+  if (bounded) foldBound.dispatched(request.seat ?? "")
+  let watch = chantGuard.streamChantWatch()
+  let chanted = false
+  let expired: budgetGuard.Reached | null = null
+  chantGuard.dropStreamChant(request.seat ?? "")
+  while (!stream.done && !chanted && !crew.halted(request.seat ?? "") && !relayServer.dropped(request.relayCall ?? 0) && !(bounded && foldBound.expired(request.seat ?? "", clock.now()))) {
+    expired = show && !stream.heard ? budgetGuard.overdue(clock.now()) : null
+    if (expired != null) {
+      break
+    }
+    if (crewmateWatch.resendOwed(crewmate)) {
+      debugLog.logForDebugging(`runAgent: ${crew.agentOf(crewmate)} stalled request \u{2014} retrying the same request once on ${request.model}`, "warn")
+      closeStream(stream)
+      crewmateWatch.opened(crewmate, true)
+      const reopened = callModelRouter.routedCallModel(target, dumpDir == null ? request : { ...request, wireDump: true }, account, typed, road) catch (e: modelaccess.Unsigned) {
+        if (hosted) runnerRows.waited(clock.now())
+        crewmateWatch.closed(crewmate)
+        messageStarts.release(crewmate)
+        return credentialRefusal(target, e)
+      }
+      stream = reopened.stream
+      markLocalDebug(stream)
+      sentOn = reopened.sentOn
+      continue
+    }
+    if (probeUntil > 0 && clock.now() >= probeUntil) {
+      closeStream(stream)
+      return withRetry.problem("timeout", "timeout")
+    }
+    const batch = driver.within(stream, GLANCE)
+    if (crewmate != "" && !openingSettled && (stream.anthropic.started || stream.done || stream.fault != null)) {
+      openingSettled = true
+      messageStarts.release(crewmate)
+    }
+    if (probeUntil > 0 && stream.heard && stream.fault == null) {
+      closeStream(stream)
+      return { parts: [], stop: "end_turn", usage: wirecore.unknown(), fault: null }
+    }
+    const relayed = request.relayCall
+    if (relayed != null && batch.length > 0) {
+      relayServer.forward(relayed, batch)
+    }
+    if (batch.length > 0) {
+      crewmateWatch.produced(crewmate)
+    }
+    if (hosted) sourceRows.observe(signals, stream, batch.length, clock.now())
+    if (stream.head || stream.done) {
+      if (!headed) {
+        headed = true
+        chat.crewed(crew.headed(crewmate, clock.now()))
+      }
+    }
+    if (bounded && batch.length > 0) {
+      foldStatusAndRestore.heard(request.seat ?? "", clock.now(), batch)
+    }
+    for (const event of batch) {
+      const chant = chantGuard.feed(watch, event)
+      if (chant != null && !chanted) {
+        chantGuard.streamChanted(request.seat ?? "", chant)
+        chanted = true
+      }
+      if (event.usage != null) {
+        usage = event.usage
+      }
+      earlyStarts.offerCall(request.seat ?? "", event, usage)
+    }
+    if (!show) {
+      crew.streaming(request.seat ?? "", batch, clock.now())
+      continue
+    }
+    for (const event of batch) {
+      if (runnerRows.relay(event, clock.now())) {
+        continue
+      }
+      if (!chat.relay(event) && event.kind == "text" && event.text != "") {
+        screen.write(caretEscape.caretEscape(event.text))
+        newline = !event.text.endsWith("\n")
+      }
+    }
+  }
+  if (hosted) {
+    if (stream.fault == null) runnerRows.waited(clock.now())
+    hostAskLiveness.promised(0)
+  }
+  crewmateWatch.closed(crewmate)
+  providerUsage.recordRateHeaders(road.kind, stream.headers, stream.fault == null, clock.now())
+  const settled = driver.finish(stream)
+  const reply = { ...settled, sentOn: sentOn ?? settled.sentOn }
+  const post = stream.cachePost
+  if (hosted && post != null && expired == null && !chanted && modelEffort.isTurnOwningQuerySource(request.querySource ?? null)) {
+    idleRefresh.offered(post, request.model, reply, credentialEpoch)
+  }
+  closeStream(stream)
+  const tapped = stream.dump
+  if (dumpDir != null && tapped != null) {
+    dumpPrompts.recordWireRequest(dumpDir, tapped, stream.fault, clock.now())
+  }
+  if (newline) {
+    screen.print("")
+  }
+  if (expired != null) {
+    budgetGuard.reach(expired.status, expired.sentence)
+    return { ...reply, fault: { kind: "time_limit", message: expired.sentence, retryMs: -1, retryable: false } }
+  }
+  const rejection = stream.rejection
+  const fault = reply.fault
+  if (fault != null && target.family == "devin" && target.wire == "connectwire") {
+    return { ...reply, fault: devinClient.streamFault(fault, typed) }
+  }
+  if (rejection != null && fault != null) {
+    const path = dumpPrompts.captureRejectedOpenaiRequest(rejection, fault, clock.now())
+    if (path != null) {
+      const said = `${fault.said ?? fault.message} (request captured: ${path})`
+      return { ...reply, fault: { ...fault, said } }
+    }
+  }
+  return reply
+}

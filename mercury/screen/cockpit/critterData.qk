@@ -1,0 +1,401 @@
+type ArtForm = "mini" | "square"
+
+type SleepPose = { art: string[], flow: int }
+
+type Mark = { pre: string, core: string, post: string }
+
+type CritterDef = {
+  name: string,
+  hue: int,
+  hueDeep: int,
+  mark: Mark,
+  mini: string[],
+  squareDock: string[],
+  sleepMini: SleepPose,
+  flowMini: int,
+  settleMini: int,
+  sleepGlyphs: string
+}
+
+const CR_COLS = 13
+
+const EYE_BG = 0xEDE8DD
+const PUPIL = 0x3F7E96
+
+const OCTOPUS_HUE = 0xB07BE0
+const OCTOPUS_HUE_DEEP = 0x6E4BA0
+const JELLYFISH_HUE = 0x6FC7E8
+const JELLYFISH_HUE_DEEP = 0x3F7E96
+const CLAM_HUE = 0x16D8B0
+const CLAM_HUE_DEEP = 0x0E9377
+
+const SLEEP_CELL = "z"
+const SLEEP_PHASES = 3
+const SLEEP_GLYPHS_DEFAULT = "zzz"
+const SLEEP_GLYPHS_MAX = 4
+const CLAM_SLEEP_GLYPHS = "o\u{b0}o\u{b0}"
+const SLEEP_BREATH_FRAMES = 2
+
+const SWAY_OFFSETS = [0, 0, 1, 1, 0, 0, -1, -1]
+const SWAY_PHASES = 8
+const SETTLE_PHASE = 2
+
+const DEFAULT_CRITTER_KEY = "crab"
+
+function channelMix(a: int, b: int, t: float): int {
+  const x: float = a
+  const y: float = b
+  return Math.round(x + (y - x) * t)
+}
+
+function hexMix(a: int, b: int, t: float): int {
+  const r = channelMix((a >> 16) & 255, (b >> 16) & 255, t)
+  const g = channelMix((a >> 8) & 255, (b >> 8) & 255, t)
+  const bl = channelMix(a & 255, b & 255, t)
+  return (r << 16) | (g << 8) | bl
+}
+
+function cellColor(def: CritterDef, ch: string): int | null {
+  switch (ch) {
+    case "M":
+      return def.hue
+    case "D":
+      return hexMix(def.hue, 0x000000, 0.42)
+    case "C":
+      return def.hueDeep
+    case "m":
+      return hexMix(def.hue, 0x000000, 0.2)
+    case "K":
+      return hexMix(def.hue, 0x000000, 0.72)
+    case "L":
+      return hexMix(def.hue, 0xFFFFFF, 0.28)
+    case "%", "z":
+      return hexMix(def.hue, mercuryPalette.IVORY, 0.45)
+    case "E", "P":
+      return EYE_BG
+  }
+  return null
+}
+
+function points(text: string): string[] {
+  let out: string[] = []
+  let at = 0
+  while (at < text.length) {
+    const next = utf8.next(text, at)
+    out.push(text.slice(at, next))
+    at = next
+  }
+  return out
+}
+
+function sleepGlyphsFor(def: CritterDef): string {
+  const n = points(def.sleepGlyphs).length
+  return n >= SLEEP_PHASES && n <= SLEEP_GLYPHS_MAX ? def.sleepGlyphs : SLEEP_GLYPHS_DEFAULT
+}
+
+function sleepSlotCountFor(def: CritterDef): int {
+  return points(sleepGlyphsFor(def)).length
+}
+
+function sleepGlyphAt(def: CritterDef, slots: int[], c: int): string {
+  const ladder = points(sleepGlyphsFor(def))
+  const i = slots.indexOf(c)
+  return ladder[i >= 0 ? i : ladder.length - 1]
+}
+
+const CRAB: CritterDef = {
+  name: "crab",
+  hue: 0xDD4444,
+  hueDeep: 0x7B3232,
+  mark: { pre: "\u{2596}", core: "\u{259f}\u{2586}\u{2599}", post: "\u{2597}" },
+  mini: ["...MMMMM...", "..MMMMMMM..", "PMMPMMMPMMP", "PMMPMMMPMMP", "..M.M.M.M..", ".D..D.D..D."],
+  squareDock: [".CC.....CC.", ".MMMMMMMMM.", ".MEEEMEEEM.", ".MEKEMEKEM.", ".MMMMMMMMM.", ".C.C.C.C.C."],
+  sleepMini: { art: ["...........", "...........", "..MMMMMMM..", ".MMmMMMmMM.", "CCMLLLLLMCC", "C.C.M.M.C.C"], flow: 0 },
+  flowMini: 0,
+  settleMini: 0,
+  sleepGlyphs: "zzz"
+}
+
+const OCTOPUS: CritterDef = {
+  name: "octopus",
+  hue: 0xB07BE0,
+  hueDeep: 0x6E4BA0,
+  mark: { pre: "\u{259d}", core: "\u{259c}\u{2586}\u{259b}", post: "\u{2598}" },
+  mini: ["...MMMMM...", "..MMMMMMM..", ".MMPMMMPMM.", ".MMPMMMPMM.", ".M.M.M.M.M.", ".D..D.D..D."],
+  squareDock: ["..MMMMMMM..", ".MMMMMMMMM.", ".MEEEMEEEM.", ".MEKEMEKEM.", ".MMMMMMMMM.", ".M.M.M.M.M."],
+  sleepMini: { art: ["...........", "...........", "..MMMMMMM..", ".MMmMMMmMM.", ".MMMMMMMMM.", ".MC.MCM.CM."], flow: 2 },
+  flowMini: 2,
+  settleMini: 0,
+  sleepGlyphs: "zzz"
+}
+
+const JELLYFISH: CritterDef = {
+  name: "jellyfish",
+  hue: 0x6FC7E8,
+  hueDeep: 0x3F7E96,
+  mark: { pre: "\u{259a}", core: "\u{259b}\u{2580}\u{259c}", post: "\u{259e}" },
+  mini: ["..%%MMMMM..", ".MMMMMMMMM.", ".MEPMMMPEM.", ".MEPMMMPEM.", ".LLLLLLLLL.", ".M.C.M.C.M."],
+  squareDock: ["..MMMMMMM..", ".MMMMMMMMM.", ".MEEEMEEEM.", ".MEKEMEKEM.", ".%%%%%%%%%.", ".M.C.M.C.M."],
+  sleepMini: { art: ["...........", "...........", "..MMMMMMM..", ".MEPMMMPEM.", ".LLLLLLLLL.", ".M.C.M.C.M."], flow: 2 },
+  flowMini: 2,
+  settleMini: 0,
+  sleepGlyphs: "zzz"
+}
+
+const CLAM: CritterDef = {
+  name: "clam",
+  hue: 0x16D8B0,
+  hueDeep: 0x0E9377,
+  mark: { pre: "\u{2597}", core: "\u{2599}\u{2588}\u{259f}", post: "\u{2596}" },
+  mini: ["..LLMCMLL..", ".mMMCMCMMm.", ".DPPDDDPPD.", ".DPPDDDPPD.", ".%%%%%%%%%.", ".MCMMMMMCM."],
+  squareDock: [".MMMMCMMMM.", ".DDDDDDDDD.", ".DEEEDEEED.", ".DEKEDEKED.", ".%%%%%%%%%.", ".CCCCCCCCC."],
+  sleepMini: { art: ["...........", "...........", "..LLMCMLL..", ".MmmMCMmmM.", ".DDDDDDDDD.", ".MCMMMMMCM."], flow: 0 },
+  flowMini: 0,
+  settleMini: 1,
+  sleepGlyphs: "o\u{b0}o\u{b0}"
+}
+
+const CRITTERS = [CRAB, OCTOPUS, JELLYFISH, CLAM]
+
+const CRITTER_COUNT = 4
+
+const SQUARE_DOCK_ART_LINES = squareDockArtLines()
+
+function squareDockArtLines(): int {
+  let most = 0
+  for (const def of CRITTERS) {
+    most = max(most, (def.squareDock.length + 1) / 2)
+  }
+  return most
+}
+
+function critterAt(i: int): CritterDef {
+  return CRITTERS[((i % CRITTER_COUNT) + CRITTER_COUNT) % CRITTER_COUNT]
+}
+
+function resolvePoolKey(key: string | null): string {
+  const k = (key ?? "").trim().toLowerCase()
+  for (const def of CRITTERS) {
+    if (def.name == k) {
+      return k
+    }
+  }
+  return DEFAULT_CRITTER_KEY
+}
+
+function critterDefForKey(key: string | null): CritterDef {
+  const k = resolvePoolKey(key)
+  for (const def of CRITTERS) {
+    if (def.name == k) {
+      return def
+    }
+  }
+  return CRAB
+}
+
+function sleepPoseFor(def: CritterDef, form: ArtForm): SleepPose | null {
+  if (form != "mini") {
+    return null
+  }
+  for (const known of CRITTERS) {
+    if (known.name == def.name) {
+      return known.sleepMini
+    }
+  }
+  return null
+}
+
+function heroBlinkRows(art: string[]): string[] {
+  let out: string[] = []
+  for (let i = 0; i < art.length; i += 1) {
+    const pair = (i ^ 1) < art.length ? art[i ^ 1] : ""
+    if (art[i].includes("K") || pair.includes("K")) {
+      out.push(art[i].split("E").join("m").split("K").join("m"))
+    } else {
+      out.push(art[i])
+    }
+  }
+  return out
+}
+
+function dots(n: int): string {
+  let out = ""
+  for (let i = 0; i < n; i += 1) {
+    out += "."
+  }
+  return out
+}
+
+function inked(text: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] != ".") {
+      return true
+    }
+  }
+  return false
+}
+
+function shiftRowLossless(row: string, off: int): string {
+  if (off == 0) {
+    return row
+  }
+  const n = off > 0 ? off : 0 - off
+  const edge = off > 0 ? row.slice(row.length - n) : row.slice(0, n)
+  if (inked(edge)) {
+    return row
+  }
+  return off > 0 ? dots(n) + row.slice(0, row.length - n) : row.slice(n) + dots(n)
+}
+
+function wrapPhase(phase: int, count: int): int {
+  return ((phase % count) + count) % count
+}
+
+function swayRows(art: string[], depth: int, phase: int): string[] {
+  if (depth <= 0 || art.length == 0) {
+    return art
+  }
+  const first = max(0, art.length - depth)
+  const firstLine = first / 2
+  let out: string[] = []
+  for (let i = 0; i < art.length; i += 1) {
+    if (i < first) {
+      out.push(art[i])
+    } else {
+      const lag = i / 2 - firstLine
+      out.push(shiftRowLossless(art[i], SWAY_OFFSETS[wrapPhase(phase - lag, SWAY_PHASES)]))
+    }
+  }
+  return out
+}
+
+function flowDepthFor(def: CritterDef, form: ArtForm): int {
+  return form == "mini" ? def.flowMini : 0
+}
+
+function settleDepthFor(def: CritterDef, form: ArtForm): int {
+  return form == "mini" ? def.settleMini : 0
+}
+
+function settleRows(art: string[], depth: int, phase: int): string[] {
+  if (depth <= 0 || depth >= art.length) {
+    return art
+  }
+  if (SWAY_OFFSETS[wrapPhase(phase, SWAY_PHASES)] <= 0) {
+    return art
+  }
+  let out: string[] = []
+  for (let i = 0; i < art.length; i += 1) {
+    const row = art[i]
+    if (i == 0) {
+      out.push(dots(row.length))
+    } else if (i > depth) {
+      out.push(row)
+    } else {
+      const from = art[i - 1]
+      out.push(from.length == row.length ? from : (from + dots(row.length)).slice(0, row.length))
+    }
+  }
+  return out
+}
+
+function effectiveSwayPhase(def: CritterDef, form: ArtForm, asleep: bool, phase: int): int {
+  const p = wrapPhase(phase, SWAY_PHASES)
+  if (asleep) {
+    const pose = sleepPoseFor(def, form)
+    if (pose != null) {
+      return pose.flow > 0 ? p : p % SLEEP_BREATH_FRAMES
+    }
+  }
+  if (flowDepthFor(def, form) > 0) {
+    return p
+  }
+  if (settleDepthFor(def, form) > 0) {
+    return SWAY_OFFSETS[p] > 0 ? SETTLE_PHASE : 0
+  }
+  return 0
+}
+
+function sleepZzzSlots(art: string[], count: int): int[] {
+  if (art.length < 2) {
+    return []
+  }
+  const top = art[0]
+  const bot = art[1]
+  const width = max(top.length, bot.length)
+  let end = -1
+  for (let c = width - 1; c >= 0; c -= 1) {
+    if (freeAt(top, bot, c)) {
+      end = c
+      break
+    }
+  }
+  if (end < 0) {
+    return []
+  }
+  let slots: int[] = []
+  for (let c = end; c >= 0 && freeAt(top, bot, c) && slots.length < count; c -= 1) {
+    slots.push(c)
+  }
+  let ordered: int[] = []
+  for (let i = slots.length - 1; i >= 0; i -= 1) {
+    ordered.push(slots[i])
+  }
+  return ordered
+}
+
+function freeAt(top: string, bot: string, c: int): bool {
+  const a = c < top.length ? top[c] : "."
+  const b = c < bot.length ? bot[c] : "."
+  return a == "." && b == "."
+}
+
+function sleepZzzArt(art: string[], phase: int, count: int): string[] {
+  const slots = sleepZzzSlots(art, count)
+  if (slots.length == 0) {
+    return art
+  }
+  const p = wrapPhase(phase, SLEEP_PHASES)
+  const n = slots.length
+  const litCount = min(n, max(p + 1, n - (SLEEP_PHASES - 1 - p)))
+  const lit = slots.slice(n - litCount)
+  let out: string[] = []
+  for (let i = 0; i < art.length; i += 1) {
+    if (i < 2) {
+      let row = ""
+      for (let c = 0; c < art[i].length; c += 1) {
+        row += lit.includes(c) ? SLEEP_CELL : art[i][c]
+      }
+      out.push(row)
+    } else {
+      out.push(art[i])
+    }
+  }
+  return out
+}
+
+function sleepBreathArt(art: string[], frame: int): string[] {
+  if (wrapPhase(frame, SLEEP_BREATH_FRAMES) == 0) {
+    return art
+  }
+  let crown = -1
+  for (let i = 0; i < art.length; i += 1) {
+    if (inked(art[i])) {
+      crown = i
+      break
+    }
+  }
+  if (crown < 0) {
+    return art
+  }
+  const below = crown + 1 < art.length ? art[crown + 1] : ""
+  let dipped = ""
+  for (let c = 0; c < art[crown].length; c += 1) {
+    const ch = art[crown][c]
+    const under = c < below.length ? below[c] : "."
+    dipped += ch != "." && under != "." ? "." : ch
+  }
+  let out = art.slice()
+  out[crown] = dipped
+  return out
+}

@@ -1,0 +1,26 @@
+const KEY_LANE_LABELS: Map<string, string> = { zai: "GLM (Z.AI)", deepseek: "DeepSeek", xai: "xAI", meta: "Meta", mistral: "Mistral", zen: "OpenCode Zen", minimax: "MiniMax", together: "Together AI", cohere: "Cohere", groq: "Groq", orcarouter: "OrcaRouter", melious: "Melious AI", cerebras: "Cerebras", fireworks: "Fireworks", qwen: "Qwen", devin: "Devin", bedrock: "Amazon Bedrock" }
+
+type PickRoad = { flip: bool, door?: string }
+
+type Routed = { words: string, run: string }
+
+function connectClaude(): Routed {
+  return { words: "Claude sign-in \u{2014} running /logins (the picker re-opens when it settles)", run: "/logins anthropic --return=/model" }
+}
+
+function connectGpt(): Routed {
+  return { words: "GPT sign-in \u{2014} running /logins (the picker re-opens when it settles)", run: "/logins openai --return=/model" }
+}
+
+function selectKeyLane(keyLane: string): Routed {
+  if (keyLane == "compat") {
+    return { words: "Custom endpoint: set MERCURY_COMPAT_BASE_URL (+ MERCURY_COMPAT_MODELS, optional MERCURY_COMPAT_API_KEY) \u{2014} the rows go live next /model open", run: "" }
+  }
+  if (keyLane.startsWith("compat/")) {
+    return { words: `Custom endpoint '${keyLane.slice(7)}' \u{2014} running /logins ${keyLane}; the picker re-opens afterwards`, run: `/logins ${keyLane} --return=/model` }
+  }
+  if (keyLane == "moonshot") {
+    return { words: "Kimi (Moonshot) sign-in \u{2014} running /logins moonshot; the picker re-opens when it settles", run: "/logins moonshot --return=/model" }
+  }
+  return { words: `${KEY_LANE_LABELS.get(keyLane) ?? keyLane} sign-in \u{2014} running /logins ${keyLane}; the picker re-opens when it settles`, run: `/logins ${keyLane} --return=/model` }
+}

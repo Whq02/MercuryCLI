@@ -1,0 +1,545 @@
+const MAX_ID_CHARS = 64
+const ID_PATTERN = regex.compile("\\A[A-Za-z0-9_-]+\\z", "")
+const PARAGRAPH_FACT = "text"
+const ROW_POSITION_PREFIX = "#"
+const FILE_KEY = "file"
+const TABLE_KEY = "table"
+const ID_COLUMN = "id"
+const MAX_ROWS = 100
+const MAX_FILE_BYTES = 1048576
+const FORMATS = ["tsv", "csv", "markdown", "jsonl", "text", "paragraphs"]
+const MARKDOWN_DELIMITER_ROW = regex.compile("\\A\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*\\z", "")
+
+type Item = { label: string, index: int, state: Map<string, string>, origin: string }
+
+type Source = { title: string, format: string, rows: int, bytes: int, idColumn: string }
+
+type Where = { index: int, name: string, unit: string }
+
+type Record = { line: int, facts: Map<string, string> }
+
+type Row = { id: string | null, state: Map<string, string>, origin: string }
+
+type Rows = { rows: Row[], idColumn: string }
+
+type Table = { columns: string[], rows: string[][], lines: int[] }
+
+type Expansion = { items: Item[], sources: Source[] }
+
+type FileRead = { path: string, text: string, bytes: int }
+
+failure Refused { reason: string }
+
+function fileOf(item: json.Value): json.Value {
+  if (item == null || item.kind != "map") {
+    return null
+  }
+  const value = item.map.get(FILE_KEY)
+  return value != null && value.kind == "map" ? value : null
+}
+
+function tableOf(item: json.Value): json.Value {
+  if (item == null || item.kind != "map") {
+    return null
+  }
+  const value = item.map.get(TABLE_KEY)
+  return value != null && value.kind == "map" ? value : null
+}
+
+function rowLabel(index: int): string {
+  return `${ROW_POSITION_PREFIX}${index + 1}`
+}
+
+function origin(where: Where, line: int | null): string {
+  return line == null ? where.name : `${where.name} ${where.unit} ${line}`
+}
+
+function at(where: Where, line: int | null): string {
+  return `evidence[${where.index}] (${origin(where, line)})`
+}
+
+function count(n: int, noun: string): string {
+  return `${n} ${noun}${n == 1 ? "" : "s"}`
+}
+
+function lines(text: string): string[] {
+  return text.split("\n").map(line => line.endsWith("\r") ? line.slice(0, line.length - 1) : line)
+}
+
+function formatOf(path: string, explicit: string): string uses files {
+  if (explicit != "") {
+    return explicit
+  }
+  switch (paths.extname(filesPath.style(), path).toLowerCase()) {
+    case ".tsv":
+      return "tsv"
+    case ".csv":
+      return "csv"
+    case ".md", ".markdown":
+      return "markdown"
+    case ".jsonl", ".ndjson":
+      return "jsonl"
+    default:
+      return "text"
+  }
+}
+
+function tsv(text: string, where: Where): Table fails Refused {
+  let columns: string[] | null = null
+  let rows: string[][] = []
+  let rowLines: int[] = []
+  const all = lines(text)
+  for (let index = 0; index < all.length; index += 1) {
+    const line = all[index]
+    if (line.trim() == "") {
+      continue
+    }
+    if (columns == null) {
+      columns = line.split("\t")
+      continue
+    }
+    rows.push(line.split("\t"))
+    rowLines.push(index + 1)
+  }
+  if (columns == null) {
+    fail Refused { reason: prompts.jevEvalNoHeader(at(where, null)) }
+  }
+  return { columns, rows, lines: rowLines }
+}
+
+function csv(text: string, where: Where): Table fails Refused {
+  let cells: string[] = []
+  let cell = ""
+  let quoted = false
+  let line = 1
+  let startLine = 1
+  let i = 0
+  let rows: string[][] = []
+  let rowLines: int[] = []
+  while (i < text.length) {
+    const ch = text[i]
+    if (quoted) {
+      if (ch == "\"") {
+        if (i + 1 < text.length && text[i + 1] == "\"") {
+          cell += "\""
+          i += 2
+          continue
+        }
+        quoted = false
+        i += 1
+        continue
+      }
+      if (ch == "\n") {
+        line += 1
+      }
+      cell += ch
+      i += 1
+      continue
+    }
+    if (ch == "\"" && cell == "") {
+      quoted = true
+      i += 1
+      continue
+    }
+    if (ch == ",") {
+      cells.push(cell)
+      cell = ""
+      i += 1
+      continue
+    }
+    if (ch == "\r" && i + 1 < text.length && text[i + 1] == "\n") {
+      i += 1
+      continue
+    }
+    if (ch == "\n") {
+      cells.push(cell)
+      if (!(cells.length == 1 && cells[0] == "")) {
+        rows.push(cells)
+        rowLines.push(startLine)
+      }
+      cells = []
+      cell = ""
+      line += 1
+      startLine = line
+      i += 1
+      continue
+    }
+    cell += ch
+    i += 1
+  }
+  if (quoted) {
+    fail Refused { reason: prompts.jevEvalOpenQuote(at(where, startLine)) }
+  }
+  if (cell != "" || cells.length > 0) {
+    cells.push(cell)
+    if (!(cells.length == 1 && cells[0] == "")) {
+      rows.push(cells)
+      rowLines.push(startLine)
+    }
+  }
+  if (rows.length == 0) {
+    fail Refused { reason: prompts.jevEvalNoHeader(at(where, null)) }
+  }
+  return { columns: rows[0], rows: rows.slice(1, rows.length), lines: rowLines.slice(1, rowLines.length) }
+}
+
+function markdownCells(line: string): string[] {
+  let body = line.trim()
+  if (body.startsWith("|")) {
+    body = body.slice(1, body.length)
+  }
+  if (body.endsWith("|") && !body.endsWith("\\|")) {
+    body = body.slice(0, body.length - 1)
+  }
+  let cells: string[] = []
+  let cell = ""
+  for (let i = 0; i < body.length; i += 1) {
+    const ch = body[i]
+    if (ch == "|" && !(i > 0 && body[i - 1] == "\\")) {
+      cells.push(cell)
+      cell = ""
+    } else {
+      cell += ch
+    }
+  }
+  cells.push(cell)
+  return cells.map(each => each.trim().split("\\|").join("|"))
+}
+
+function markdown(text: string, where: Where): Table fails Refused {
+  const all = lines(text)
+  for (let i = 0; i + 1 < all.length; i += 1) {
+    const header = all[i]
+    const delimiter = all[i + 1]
+    if (!header.includes("|") || !regex.test(MARKDOWN_DELIMITER_ROW, delimiter) || !delimiter.includes("-")) {
+      continue
+    }
+    const columns = markdownCells(header)
+    if (markdownCells(delimiter).length != columns.length) {
+      continue
+    }
+    let rows: string[][] = []
+    let rowLines: int[] = []
+    for (let j = i + 2; j < all.length; j += 1) {
+      const line = all[j]
+      if (line.trim() == "" || !line.includes("|")) {
+        break
+      }
+      rows.push(markdownCells(line))
+      rowLines.push(j + 1)
+    }
+    return { columns, rows, lines: rowLines }
+  }
+  fail Refused { reason: prompts.jevEvalNoPipeTable(at(where, null)) }
+}
+
+function kindOf(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  if (value.kind == "list") {
+    return "an array"
+  }
+  return value.kind == "map" ? "an object" : "a value"
+}
+
+function jsonl(text: string, where: Where): Record[] fails Refused {
+  let records: Record[] = []
+  const all = lines(text)
+  for (let index = 0; index < all.length; index += 1) {
+    const line = all[index]
+    if (line.trim() == "") {
+      continue
+    }
+    const parsed = wirecore.parse(line)
+    if (parsed == null && line.trim() != "null") {
+      fail Refused { reason: prompts.jevEvalNotJson(at(where, index + 1)) }
+    }
+    if (parsed == null || parsed.kind != "map") {
+      fail Refused { reason: prompts.jevEvalNotJsonObject(at(where, index + 1)) }
+    }
+    let facts: Map<string, string> = new Map()
+    for (const key of parsed.map.keys()) {
+      const value = parsed.map.get(key)
+      if (value != null && value.kind == "string") {
+        facts.set(key, value.string)
+      } else if (value != null && value.kind == "int") {
+        facts.set(key, `${value.int}`)
+      } else if (value != null && value.kind == "decimal") {
+        facts.set(key, parseFloat(value.literal).toString())
+      } else if (value != null && value.kind == "bool") {
+        facts.set(key, value.bool ? "true" : "false")
+      } else {
+        fail Refused { reason: prompts.jevEvalFactKind(at(where, index + 1), key, kindOf(value)) }
+      }
+    }
+    records.push({ line: index + 1, facts })
+  }
+  return records
+}
+
+function blank(line: string): bool {
+  for (let i = 0; i < line.length; i += 1) {
+    if (line[i] != " " && line[i] != "\t") {
+      return false
+    }
+  }
+  return true
+}
+
+function paragraphs(text: string): Record[] {
+  let records: Record[] = []
+  let current: string[] = []
+  const close = () => {
+    const paragraph = current.join("\n").trim()
+    if (paragraph != "") {
+      let facts: Map<string, string> = new Map()
+      facts.set(PARAGRAPH_FACT, paragraph)
+      records.push({ line: records.length + 1, facts })
+    }
+    current = []
+  }
+  for (const line of text.split("\r\n").join("\n").split("\n")) {
+    if (blank(line) && current.length > 0) {
+      close()
+    } else {
+      current.push(line)
+    }
+  }
+  close()
+  return records
+}
+
+function validId(value: string): bool {
+  return value.length > 0 && value.length <= MAX_ID_CHARS && regex.test(ID_PATTERN, value)
+}
+
+function recordRows(records: Record[], idColumn: string, where: Where, mut seen: Map<string, string>): Rows fails Refused {
+  let rows: Row[] = []
+  let usedIdColumn = ""
+  for (const record of records) {
+    const here = at(where, record.line)
+    const key = idColumn != "" ? idColumn : record.facts.has(ID_COLUMN) ? ID_COLUMN : ""
+    if (idColumn != "" && !record.facts.has(idColumn)) {
+      fail Refused { reason: prompts.jevEvalNoKey(here, idColumn) }
+    }
+    let state: Map<string, string> = new Map()
+    let id: string | null = null
+    for (const name of record.facts.keys()) {
+      if (name == key) {
+        id = record.facts.get(name)
+      } else {
+        state.set(name, record.facts.get(name) ?? "")
+      }
+    }
+    if (key != "") {
+      usedIdColumn = key
+      if (id == null || !validId(id)) {
+        fail Refused { reason: prompts.jevEvalBadId(here, id ?? "", MAX_ID_CHARS) }
+      }
+      const first = seen.get(id)
+      if (first != null) {
+        fail Refused { reason: prompts.jevEvalIdTaken(here, id, first) }
+      }
+      seen.set(id, here)
+    }
+    if (state.size == 0) {
+      fail Refused { reason: prompts.jevEvalNeedsFact(here, key) }
+    }
+    rows.push({ id, state, origin: origin(where, record.line) })
+  }
+  return { rows, idColumn: usedIdColumn }
+}
+
+function tableRows(columns: string[], rows: string[][], idColumn: string, where: Where, mut seen: Map<string, string>, rowLines: int[]): Rows fails Refused {
+  const names = columns.map(column => column.trim())
+  const empty = names.indexOf("")
+  if (empty != -1) {
+    fail Refused { reason: prompts.jevEvalEmptyColumn(at(where, null), empty + 1) }
+  }
+  for (let i = 0; i < names.length; i += 1) {
+    if (names.indexOf(names[i]) != i) {
+      fail Refused { reason: prompts.jevEvalColumnTwice(at(where, null), names[i]) }
+    }
+  }
+  const key = idColumn != "" ? idColumn : names.includes(ID_COLUMN) ? ID_COLUMN : ""
+  if (key != "" && !names.includes(key)) {
+    fail Refused { reason: prompts.jevEvalNoColumn(at(where, null), key) }
+  }
+  if (key != "" && names.length == 1) {
+    fail Refused { reason: prompts.jevEvalNeedsFactColumn(at(where, null), key) }
+  }
+  if (rows.length == 0) {
+    fail Refused { reason: prompts.jevEvalNoRows(at(where, null)) }
+  }
+  let records: Record[] = []
+  for (let index = 0; index < rows.length; index += 1) {
+    const cells = rows[index]
+    const line = index < rowLines.length ? rowLines[index] : index + 1
+    if (cells.length != names.length) {
+      fail Refused { reason: prompts.jevEvalCellCount(at(where, line), count(cells.length, "cell"), names.length) }
+    }
+    let facts: Map<string, string> = new Map()
+    for (let column = 0; column < names.length; column += 1) {
+      facts.set(names[column], cells[column])
+    }
+    records.push({ line, facts })
+  }
+  return recordRows(records, key, where, seen)
+}
+
+function readEvidenceFile(index: int, given: string, cwd: string): FileRead uses files, shell fails Refused {
+  if (filesPath.hasNulByte(given)) {
+    fail Refused { reason: prompts.jevEvalPathNul(index) }
+  }
+  if (filesPath.hasControlCharacter(given)) {
+    fail Refused { reason: prompts.jevEvalPathControl(index) }
+  }
+  const path = filesPath.expandPath(given, cwd)
+  let size = 0
+  try {
+    const stat = files.stat(path)
+    if (stat.kind == "folder") {
+      fail Refused { reason: prompts.jevEvalPathFolder(index, path) }
+    }
+    if (stat.kind != "file") {
+      fail Refused { reason: prompts.jevEvalPathNotFile(index, path) }
+    }
+    size = stat.size
+  } catch (e: files.NotFound) {
+    fail Refused { reason: prompts.jevEvalPathMissing(index, path) }
+  } catch (e: files.Denied) {
+    fail Refused { reason: prompts.jevEvalPathUnread(index, path, `EACCES: permission denied, stat '${path}'`) }
+  }
+  if (size > MAX_FILE_BYTES) {
+    fail Refused { reason: prompts.jevEvalPathTooBig(index, path, size, MAX_FILE_BYTES) }
+  }
+  let text = files.read(path) catch (e: files.NotFound | files.Denied) {
+    fail Refused { reason: prompts.jevEvalPathUnread(index, path, `EACCES: permission denied, open '${path}'`) }
+  }
+  if (text.startsWith("\u{feff}")) {
+    text = text.slice(3, text.length)
+  }
+  const where: Where = { index, name: paths.basename(filesPath.style(), path), unit: "line" }
+  if (text.includes("\u{0}")) {
+    fail Refused { reason: prompts.jevEvalFileNul(at(where, null)) }
+  }
+  if (text.trim() == "") {
+    fail Refused { reason: prompts.jevEvalFileEmpty(at(where, null)) }
+  }
+  return { path, text, bytes: size }
+}
+
+function fileRows(index: int, text: string, path: string, format: string, idColumn: string, mut seen: Map<string, string>): Rows uses files fails Refused {
+  const where: Where = { index, name: paths.basename(filesPath.style(), path), unit: format == "paragraphs" ? "paragraph" : "line" }
+  if (format == "text" || format == "paragraphs") {
+    if (idColumn != "") {
+      fail Refused { reason: prompts.jevEvalNoColumns(at(where, null), format) }
+    }
+    if (format == "text") {
+      let facts: Map<string, string> = new Map()
+      facts.set(PARAGRAPH_FACT, text)
+      return recordRows([{ line: 1, facts }], "", where, seen)
+    }
+    return recordRows(paragraphs(text), "", where, seen)
+  }
+  if (format == "jsonl") {
+    return recordRows(jsonl(text, where), idColumn, where, seen)
+  }
+  const parsed = format == "tsv" ? tsv(text, where) : format == "csv" ? csv(text, where) : markdown(text, where)
+  return tableRows(parsed.columns, parsed.rows, idColumn, where, seen, parsed.lines)
+}
+
+function stringField(value: json.Value, name: string): string {
+  const v = wirecore.at(value, name)
+  return v != null && v.kind == "string" ? v.string : ""
+}
+
+function cellsOf(value: json.Value): string[] {
+  let out: string[] = []
+  if (value != null && value.kind == "list") {
+    for (const each of value.list) {
+      out.push(each != null && each.kind == "string" ? each.string : "")
+    }
+  }
+  return out
+}
+
+function rowsOfTable(table: json.Value): string[][] {
+  let out: string[][] = []
+  const rows = wirecore.at(table, "rows")
+  if (rows != null && rows.kind == "list") {
+    for (const row of rows.list) {
+      out.push(cellsOf(row))
+    }
+  }
+  return out
+}
+
+function expand(evidence: json.Value[], cwd: string): Expansion uses files, shell fails Refused {
+  let items: Item[] = []
+  let sources: Source[] = []
+  let seen: Map<string, string> = new Map()
+  let breakdown: string[] = []
+  let rowTotal = 0
+  for (let index = 0; index < evidence.length; index += 1) {
+    const item = evidence[index]
+    if (item != null && item.kind == "string") {
+      let state: Map<string, string> = new Map()
+      state.set(PARAGRAPH_FACT, item.string)
+      items.push({ label: rowLabel(items.length), index, state, origin: "" })
+      continue
+    }
+    const file = fileOf(item)
+    const table = tableOf(item)
+    let rows: Rows = { rows: [], idColumn: "" }
+    let title = ""
+    if (file != null) {
+      const read = readEvidenceFile(index, stringField(file, "path"), cwd)
+      const format = formatOf(read.path, stringField(file, "format"))
+      rows = fileRows(index, read.text, read.path, format, stringField(file, "id_column"), seen)
+      title = paths.basename(filesPath.style(), read.path)
+      sources.push({ title: read.path, format, rows: rows.rows.length, bytes: read.bytes, idColumn: rows.idColumn })
+    } else if (table != null) {
+      title = prompts.jevEvalInlineTable(index)
+      rows = tableRows(cellsOf(wirecore.at(table, "columns")), rowsOfTable(table), stringField(table, "id_column"), { index, name: "table", unit: "row" }, seen, [])
+      sources.push({ title, format: "table", rows: rows.rows.length, bytes: -1, idColumn: rows.idColumn })
+    } else {
+      const id = stringField(item, "id")
+      let facts: Map<string, string> = new Map()
+      if (item != null && item.kind == "map") {
+        for (const key of item.map.keys()) {
+          if (key != "id") {
+            facts.set(key, stringField(item, key))
+          }
+        }
+      }
+      if (id != "") {
+        const first = seen.get(id)
+        if (first != null) {
+          fail Refused { reason: prompts.jevEvalIdTaken(`evidence[${index}]`, id, first) }
+        }
+        seen.set(id, `evidence[${index}]`)
+      }
+      items.push({ label: id != "" ? id : rowLabel(items.length), index, state: facts, origin: "" })
+      continue
+    }
+    rowTotal += rows.rows.length
+    breakdown.push(`${title} ${rows.rows.length}`)
+    if (rowTotal > MAX_ROWS) {
+      fail Refused { reason: prompts.jevEvalTooManyRows(rowTotal, breakdown.join(", "), MAX_ROWS) }
+    }
+    for (const row of rows.rows) {
+      items.push({ label: row.id ?? rowLabel(items.length), index, state: row.state, origin: row.origin })
+    }
+  }
+  return { items, sources }
+}
+
+function sourceLine(source: Source): string {
+  const ids = source.idColumn != "" ? `ids from column ${source.idColumn}` : ""
+  if (source.format == "table") {
+    return `from ${source.title}${ids != "" ? ` (${ids})` : ""}: ${count(source.rows, "row")}`
+  }
+  return `from ${source.title} (${source.format}${ids != "" ? `, ${ids}` : ""}): ${count(source.rows, "row")}, ${source.bytes} bytes`
+}

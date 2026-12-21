@@ -1,0 +1,121 @@
+const COUNTS: resultText.Pair = { today: "{passed} passed   {failed} failed   {skipped} skipped   {errored} errored ({ms}ms, exit {exit})", text: "Passed: {passed} · failed: {failed} · skipped: {skipped} · errors: {errored} ({ms}ms, exit {exit})" }
+
+const ZERO: resultText.Pair = { today: "test files found, the {framework} lane ran 0", text: "Found test files. {framework} ran 0 tests." }
+
+const NO_MATCH: resultText.Pair = { today: "no test matched {selection}", text: "No test matched {selection}" }
+
+const RAN: resultText.Pair = { today: "ran: {command}{where}", text: "Command: {command}{where}" }
+
+const COUNT_LINE: resultText.Pair = { today: "counts: ", text: "Counts: " }
+
+const FAILURES: resultText.Pair = { today: "failures:", text: "Failures:" }
+
+const DIAGNOSTICS: resultText.Pair = { today: "diagnostics: {note}", text: "Diagnostics: {note}" }
+
+const RECORD: resultText.Pair = { today: "record: mercury://test/run/{id}", text: "Record: mercury://test/run/{id}" }
+
+const OUTPUT: resultText.Pair = { today: "   full output: {ref}", text: " · full output: {ref}" }
+
+const NOTE: resultText.Pair = { today: "NOTE: {note}", text: "NOTE: {note}" }
+
+const SUBPACKAGES: resultText.Pair = { today: "{runner} is declared in more than one package below {root} — {list} — run from the package", text: "More than one package below {root} specifies {runner}: {list}. Run from the package." }
+
+const SUBDIRECTORY: resultText.Pair = { today: "{root} declares its manifests one level down — {list} — pass framework: to pick one, or run from the package", text: "The manifests for {root} are one level below it: {list}. Select one with `framework:`, or run from the package." }
+
+const MISSING_PROFILE: resultText.Pair = { today: "no {runner} test profile in {root}'s manifests{note}{here}{under}", text: "No {runner} test profile in the manifests for {root}{note}{here}{under}" }
+
+const AMBIGUOUS: resultText.Pair = { today: "{root} declares multiple test runners: {options} — pass framework: to pick one", text: "Test runners for {root}: {options}. Select one with `framework:`." }
+
+const RECENT: resultText.Pair = { today: "no such run. recent: {ids}", text: "Run not found. Recent runs: {ids}" }
+
+const NO_RUN: resultText.Pair = { today: "no recorded test runs yet — op:\"run\" first", text: "No test runs recorded. Use `op:\"run\"` first." }
+
+const UNAVAILABLE: resultText.Pair = { today: "{label} unavailable: {reason}\nremedy: {remedy}", text: "{label} unavailable: {reason}\nRemedy: {remedy}" }
+
+const RERUN: resultText.Pair = { today: "rerun unavailable: {reason}", text: "Cannot rerun: {reason}" }
+
+const STALE: resultText.Pair = { today: "stale profile: {reason}", text: "Stale profile: {reason}" }
+
+const NONE: resultText.Pair = { today: "no runner profiles discovered from {root}'s manifests", text: "No runner profiles found in the manifests for {root}." }
+
+const PROFILES: resultText.Pair = { today: "runner profiles ({heading}):\n", text: "Runner profiles ({heading}):\n" }
+
+const UNKNOWN: resultText.Pair = { today: "no runner profile '{id}' in the current discovery", text: "Current discovery found no runner profile '{id}'" }
+
+const DISCOVERED: resultText.Pair = { today: " — discovered: {profiles}", text: " — found: {profiles}" }
+
+const BUILD: resultText.Pair = { today: "profile '{id}' is a {kind} profile — run builds/checks with the Launch tool", text: "Profile '{id}' is a {kind} profile. For builds and checks, use Launch." }
+
+const DISCOVERY: resultText.Pair = { today: "{framework}: {count} test(s)", text: "{framework} tests: {count}" }
+
+const TRUNCATED: resultText.Pair = { today: " (+{count} truncated)", text: " (+{count} omitted)" }
+
+const ERRORS: resultText.Pair = { today: "\ncollect errors:\n", text: "\nCollection errors:\n" }
+
+const MORE: resultText.Pair = { today: "\n(+{count} more)", text: "\n(+{count} more)" }
+
+const CHANGED: resultText.Pair = { today: "changed-file selection unavailable: {reason}", text: "Cannot select changed files: {reason}" }
+
+const NO_CHANGED: resultText.Pair = { today: "changed-file selection: no changed test_*.py/_test.py files — run the full suite or pass path/node", text: "No changed `test_*.py` or `_test.py` files. Run the full test suite or specify `path` or `node`." }
+
+const COMPARE: resultText.Pair = { today: "nothing to compare: {reason}", text: "Nothing to compare: {reason}" }
+
+const FAULT: resultText.Pair = { today: "{op} failed: {error}", text: "{op} failed: {error}" }
+
+const NO_DEBUG: resultText.Pair = { today: "no {debugger} on this machine — {remedy}; the test ran without a stop", text: "No {debugger} on this machine. {remedy}. The test ran without a stop." }
+
+const PAUSE: resultText.Pair = { today: "stopped{label} — reason {reason}{thread}", text: "Stopped{label}. Reason: {reason}{thread}" }
+
+const TERMINATED: resultText.Pair = { today: "debuggee terminated before any stop ({ended}) — the test may have run to completion", text: "The debuggee ended before a stop ({ended}). The test possibly completed." }
+
+const RUNNING: resultText.Pair = { today: "still running (no stop within 20s) — inspect with the Debug tool", text: "The test still runs (no stop within 20s). Inspect with Debug." }
+
+const CONTINUE: resultText.Pair = { today: "continue with the Debug tool (op:\"stack\"/\"scopes\"/\"variables\"/\"continue\"; finish with op:\"disconnect\", session \"{session}\")", text: "Continue with Debug (`op:\"stack\"/\"scopes\"/\"variables\"/\"continue\"`). Finish with `op:\"disconnect\"`, session \"{session}\"." }
+
+const DEBUG: resultText.Pair = { today: "debugging {node} ({framework}) in Debug session '{session}': ", text: "Debug session '{session}' for {node} ({framework}): " }
+
+const DEBUG_ERROR: resultText.Pair = { today: "debug unavailable: {error}", text: "Cannot debug: {error}" }
+
+const DEBUG_NODE: resultText.Pair = { today: "debug needs node (the test id to debug)", text: "Specify `node` (the test id to debug)." }
+
+const NODE: resultText.Pair = { today: "debug requires node (the test id)", text: "For `debug`, specify `node` (the test id)." }
+
+const NOT_PATH: resultText.Pair = { today: "node is a test id from discover (file::name, or a bare test name), not a path — '{node}' names a file or folder: drop node to run the whole profile, or pass it as path", text: "`node` is a test id from `discover` (`file::name` or a test name), not a path. '{node}' names a file or folder. Omit `node` for the full profile or use `path` for this value." }
+
+const NO_EXAMPLE: resultText.Pair = { today: "reproduce requires example (module, call, expected)", text: "For `reproduce`, specify `example` (`module`, `call`, `expected`)." }
+
+const NO_NAME: resultText.Pair = { today: "name '{title}' has no letter or digit to name a test by", text: "No letter or digit in '{title}' for a test name." }
+
+const MISSING_MODULE: resultText.Pair = { today: "no source file at {module}", text: "No source file at {module}" }
+
+const WRONG_SOURCE: resultText.Pair = { today: "reproduce writes tests of Python, JavaScript, TypeScript, Go and Rust sources, and {module} is not a .py, .js/.mjs/.cjs/.ts/.mts/.cts, .go or .rs file", text: "`reproduce` writes tests for Python, JavaScript, TypeScript, Go and Rust. {module} is not a `.py`, `.js/.mjs/.cjs/.ts/.mts/.cts`, `.go` or `.rs` file." }
+
+const UNWRITTEN: resultText.Pair = { today: " — nothing was written", text: " — no file written" }
+
+const EXISTS: resultText.Pair = { today: "{file} exists and reproduce only creates a file: pass path or name for another one", text: "{file} exists. `reproduce` only creates files. Specify another `path` or `name`." }
+
+const UNDER: resultText.Pair = { today: "tests of {root} run under {runner}: {source} needs {wanted} here and on its runs", text: "Tests of {root} use {runner}. For {source}, {wanted} is necessary here and for test runs." }
+
+const MANIFEST: resultText.Pair = { today: "no {manifest} at or above {dir}: the Test tool runs {command}", text: "No {manifest} at or above {dir}. Test runs {command}." }
+
+const NATIVE: resultText.Pair = { today: "no {manifest} at or above {dir}: {command} runs from a {holder}", text: "No {manifest} at or above {dir}. {command} runs from a {holder}." }
+
+const HOLDER: resultText.Pair = { today: "{file} is in the {holder} at {root}, which {command} from {dir} does not reach: run from that {holder}", text: "{command} from {dir} does not reach {file} in the {holder} at {root}. Run from that {holder}." }
+
+const WRITER: resultText.Pair = { today: "{file} cannot hold it: reproduce writes {what}{module}, a {extension} file", text: "Cannot use {file}. `reproduce` writes {what}{module} in a {extension} file." }
+
+const CREATED: resultText.Pair = { today: "reproducer written: {path} ({lane})", text: "Reproducer written: {path} ({lane})" }
+
+const IN_PLACE: resultText.Pair = { today: "reproducer in place: {path} ({lane})", text: "Reproducer in place: {path} ({lane})" }
+
+const EXERCISE: resultText.Pair = { today: "exercises: {exercise} from {source}; expected: it {expected}", text: "Test: {exercise} from {source}. Expected: it {expected}" }
+
+const OBSERVED: resultText.Pair = { today: "; reported: it {observed}", text: ". Reported: it {observed}" }
+
+const COMMAND: resultText.Pair = { today: "run: Test {args}", text: "Run: Test {args}" }
+
+const PENDING: resultText.Pair = { today: " once it can run: {reason} ({remedy})", text: " when available: {reason} ({remedy})" }
+
+const PROFILE: resultText.Pair = { today: " once the package has a node --test profile (a \"test\": \"node --test\" script, or *.test.* files under test/, tests/, src/ or the root)", text: " after the package has a `node --test` profile (`\"test\": \"node --test\"` script or `*.test.*` files under `test/`, `tests/`, `src/` or the root)" }
+
+const TWO: resultText.Pair = { today: "two recorded runs of it on different trees: Test {\"op\":\"compare\"}", text: "For two recorded runs on different trees: Test {\"op\":\"compare\"}" }

@@ -1,0 +1,279 @@
+src/commands/caching/caching.tsx -> mercury/commands/caching/caching.qk
+src/commands/catalogue/commands.ts -> mercury/commands/catalogue/commands.qk
+src/commands/catalogue/slashCommandParsing.ts -> mercury/commands/catalogue/slashCommandParsing.qk
+src/commands/effort/EffortPopup.tsx -> mercury/commands/effort/EffortPopup.qk
+src/commands/export/ExportDialog.tsx -> mercury/commands/export/ExportDialog.qk
+src/commands/help/help.tsx -> mercury/commands/help/help.qk
+src/commands/model/TransitionPreviewCard.tsx -> mercury/commands/model/TransitionPreviewCard.qk
+src/commands/model/mercuryModel.tsx -> mercury/commands/model/mercuryModel.qk (a hosted endpoint's retry and remove rows wait for models/hosting/door.ts's hostEndpointChoice)
+src/commands/model/persistModelChoice.ts -> mercury/commands/model/persistModelChoice.qk
+src/commands/model/picker/MercuryModelPicker.tsx -> mercury/commands/model/picker/MercuryModelPicker.qk
+src/commands/palette/palette.tsx -> mercury/commands/palette/palette.qk
+src/commands/accounts/accounts.tsx -> mercury/commands/accounts/accountsCommand.qk
+src/commands/accounts/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/advise/advise.ts -> mercury/commands/advise/adviseCommand.qk
+src/commands/advise/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/agents/agents.tsx -> not needed: one crewmate kind, so no agent definitions
+src/commands/agents/index.ts -> not needed: one crewmate kind, so no agent definitions
+src/commands/appearance/appearance.tsx -> mercury/commands/appearance/appearanceCommand.qk
+src/commands/appearance/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/audit/index.ts -> mercury/commands/audit/auditCommand.qk
+src/commands/bootmenu/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/browse/browse.tsx -> mercury/commands/browse/browseCommand.qk
+src/commands/browse/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/browser/browserCommand.ts -> mercury/commands/browser/browserCommand.qk
+src/commands/browser/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/capabilities/capabilities.tsx -> mercury/commands/capabilities/capabilitiesCommand.qk (NotYet inside)
+src/commands/capabilities/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/cloud/index.ts -> mercury/commands/cloud/cloudVerb.qk (the cloud verb holds its settings for ci, agent and attach; a /cloud run inside a chat reads them as it goes, wave3/holes/C8-1.qk)
+src/commands/cloud/slash.ts -> mercury/commands/catalogue/commandList.qk (folded: the registration; its call is commands/cloud/panel)
+src/commands/codemode/codemode.ts -> mercury/commands/codemode/codemodeCommand.qk
+src/commands/codemode/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/computerpilot/computerpilot.ts -> mercury/commands/computerpilot/computerpilotCommand.qk
+src/commands/computerpilot/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/concourse/concourse.ts -> mercury/commands/concourse/concourseCommand.qk (a typed /concourse follows its route alias as today's screen does; the call's own answer is for roads without the alias, none here)
+src/commands/concourse/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/copyedit/copyedit.tsx -> mercury/commands/copyedit/copyeditCommand.qk
+src/commands/copyedit/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/crew/index.ts -> mercury/commands/crew/crewCommand.qk (attach, detach, send, cancel, renegotiate, receipts, seats and activity as today's)
+src/commands/critter/critter.tsx -> mercury/commands/critter/critterCommand.qk (NotYet inside)
+src/commands/critter/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/daemon/daemon.tsx -> mercury/commands/daemon/daemonCommand.qk (NotYet inside)
+src/commands/daemon/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/defaultprovider/defaultprovider.tsx -> mercury/commands/defaultprovider/defaultproviderCommand.qk (the picker is a modal pane: panes.qk "defaultprovider")
+src/commands/defaultprovider/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/diff/diff.tsx -> mercury/commands/diff/diffCommand.qk (NotYet inside)
+src/commands/diff/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/extensions/extensions.tsx -> mercury/commands/extensions/extensionsCommand.qk
+src/commands/extensions/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/feedback/feedback.tsx -> mercury/commands/feedback/feedbackCommand.qk
+src/commands/feedback/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/health/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/hooks/hooks.tsx -> mercury/commands/hooks/hooksCommand.qk
+src/commands/hooks/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/imagesetup/imagesetup.tsx -> mercury/commands/imagesetup/ImageSetupDialog.qk (with imagesetupCommand.qk; t test image is NotYet inside: it waits for a permission card asked from a popup)
+src/commands/imagesetup/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/jev/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/jev/jev.tsx -> mercury/commands/jev/jevCommand.qk (the card is a pop-up body, screen/settings/Jev.qk; its acts run as "jev:" orders)
+src/commands/keysetup/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/keysetup/keysetup.tsx -> mercury/commands/keysetup/keysetupCommand.qk
+src/commands/kill/index.ts -> not needed: a deny rule turns a tool off
+src/commands/kill/kill.ts -> not needed: a deny rule turns a tool off
+src/commands/kill/unkill.ts -> not needed: a deny rule turns a tool off
+src/commands/llmhost/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/llmhost/llmhost.tsx -> mercury/commands/llmhost/llmhostCommand.qk (the road runs as a kept job beside the popup)
+src/commands/localsetup/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/localsetup/localsetup.tsx -> mercury/commands/localsetup/localsetupCommand.qk (what the popup starts, a list read, a checklist, the Ollama road, a typed address or folder, runs in a job the command starts; the popup's keys hand it work)
+src/commands/lsp/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/lsp/lsp.ts -> mercury/commands/lsp/lspCommand.qk (status and restart are letters to the session's LSP actor, which answers them from its world)
+src/commands/mcp/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/mcp/mcp.tsx -> mercury/commands/mcp/mcpCommand.qk
+src/commands/memory/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/memory/memory.tsx -> mercury/commands/memory/memoryCommand.qk (NotYet inside)
+src/commands/mission/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/orient/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/orient/orient.ts -> mercury/commands/orient/orientCommand.qk (NotYet inside)
+src/commands/phone/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/phone/phone.tsx -> mercury/commands/phone/phoneCommand.qk (status and off identify a profile that does not answer; dates use en-US or en-GB by LANG)
+src/commands/rename/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/rename/rename.ts -> mercury/commands/rename/renameCommand.qk
+src/commands/restart/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/restart/restart.ts -> mercury/commands/restart/restartCommand.qk
+src/commands/review/index.ts -> mercury/commands/review/reviewCommand.qk
+src/commands/rewind/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/rewind/rewind.ts -> mercury/commands/rewind/rewindCommand.qk
+src/commands/run/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/run/run.tsx -> mercury/commands/run/runCommand.qk (a panes modal; the mission row is gathered on the chat's tick when the run changes)
+src/commands/runs/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/runs/tasks.tsx -> mercury/commands/runs/runsCommand.qk (NotYet inside)
+src/commands/samples/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/samples/samples.tsx -> mercury/commands/samples/samplesCommand.qk
+src/commands/saturn/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/saturn/saturn.tsx -> mercury/commands/saturn/saturnCommand.qk (NotYet inside)
+src/commands/seats/applySeats.ts -> mercury/commands/seats/seatsCommand.qk
+src/commands/seats/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/sessions/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/sessions/sessions.tsx -> mercury/commands/sessions/sessionsCommand.qk (NotYet inside)
+src/commands/skills/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/skills/skills.tsx -> mercury/commands/skills/skillsCommand.qk (NotYet inside)
+src/commands/submodels/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/submodels/submodels.tsx -> mercury/commands/submodels/submodelsCommand.qk
+src/commands/swarm/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/swarm/swarm.ts -> mercury/commands/swarm/swarmCommand.qk (NotYet inside)
+src/commands/swarmchat/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/swarmchat/swarmchat.ts -> mercury/commands/swarmchat/swarmchatCommand.qk
+src/commands/trace/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/trace/trace.tsx -> mercury/commands/trace/traceCommand.qk
+src/commands/update-notes/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/update-notes/update-notes.ts -> mercury/commands/update-notes/updateNotesCommand.qk
+src/commands/verify/index.ts -> mercury/commands/verify/verifyCommand.qk
+src/commands/vim/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/vim/vim.ts -> mercury/commands/vim/vimCommand.qk
+src/commands/voice/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/voice/voice.ts -> mercury/commands/voice/voiceCommand.qk (/voice on waits in the window while the model downloads)
+src/commands/workbench/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/workbench/workbench.tsx -> mercury/commands/workbench/workbenchCommand.qk (the panel is a modal drawn in the crew door, as today's command popup; its saved-prompt writes run through the command's order; the record is reread when chat.recordsSignature changes)
+src/engine/message-shapes/messageTags.ts -> mercury/engine/message-shapes/messageTags.qk
+src/screen/messages/UserCommandMessage.tsx -> mercury/screen/messages/UserCommandMessage.qk
+src/commands/mission/mission-jsx.tsx -> mercury/commands/mission/missionCommand.qk
+src/commands/mission/mission.ts -> mercury/commands/mission/missionCommand.qk (folded)
+src/commands/mission/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/permissions/guards/guards.ts -> mercury/permissions/guards/guards.qk
+src/permissions/guards/mission.ts -> mercury/permissions/guards/mission.qk (NotYet inside: the completed row waits for engine/command-queue/commandQueue, the landing seat follow for the daemon)
+src/sessions/mission/goal.ts -> mercury/sessions/mission/goal.qk
+src/sessions/mission/sentinel.ts -> mercury/sessions/mission/sentinel.qk
+src/sessions/mission/served.ts -> mercury/sessions/mission/served.qk
+src/sessions/mission/goalJudge.ts -> mercury/sessions/mission/goalJudge.qk (NotYet inside: the Jev road waits for models/jev, the utility effort for models/catalogue/utilityModel, the verification record for platform/verification/verificationState)
+src/sessions/mission-card/missionCard.ts -> mercury/sessions/mission-card/missionCard.qk
+src/commands/verbs/healthPresentation.ts -> mercury/commands/verbs/healthPresentation.qk
+src/commands/verbs/verbActions.ts -> mercury/commands/verbs/verbActions.qk (NotYet inside)
+src/commands/exit/exit.tsx -> mercury/commands/exit/exitCommand.qk
+src/commands/exit/MercuryExitConfirm.tsx -> mercury/commands/exit/exitCommand.qk (folded)
+src/commands/exit/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/health/health.tsx -> mercury/commands/health/healthCommand.qk
+src/commands/health/HealthCertificate.tsx -> mercury/commands/health/healthCommand.qk (NotYet inside: the f fix card waits for platform/health/healthFix)
+src/commands/health/certificate/healthCertificateView.tsx -> mercury/commands/health/healthCommand.qk (compact list, counts, footer and tall-frame gap)
+src/commands/health/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/kill/shared.ts -> not needed: a deny rule turns a tool off
+src/commands/rename/generateSessionName.ts -> mercury/commands/rename/generateSessionName.qk
+src/commands/general/index.ts -> mercury/commands/general/generalCommand.qk
+src/commands/team/index.ts -> mercury/commands/team/teamCommand.qk
+src/commands/whisper/index.ts -> mercury/commands/whisper/whisperCommand.qk
+src/screen/composer/vim/vimState.ts -> mercury/screen/composer/vim/vimState.qk
+src/screen/composer/vim/motions.ts -> mercury/screen/composer/vim/motions.qk
+src/screen/composer/vim/textObjects.ts -> mercury/screen/composer/vim/textObjects.qk
+src/screen/composer/vim/operators.ts -> mercury/screen/composer/vim/operators.qk
+src/screen/composer/vim/transitions.ts -> mercury/screen/composer/vim/transitions.qk
+src/screen/composer/vim/useVimInput.ts -> mercury/screen/composer/vim/useVimInput.qk
+src/screen/composer/vim/textCursor.ts -> mercury/screen/composer/vim/textCursor.qk
+src/screen/composer/text-input/VimTextInput.tsx -> mercury/screen/composer/composer.qk (folded)
+src/screen/composer/text-input/inputRange.ts -> mercury/screen/composer/vim/textCursor.qk (folded)
+src/commands/sessions/sessions.tsx -> mercury/commands/sessions/sessionsCommand.qk (a switch opens the picked record in this process's chat: chat.hopTo, main.converse)
+src/engine/message-shapes/toolSchemaDialect.ts -> mercury/engine/message-shapes/toolSchemaDialect.qk
+src/commands/model/picker/DefaultPicker.tsx -> mercury/commands/model/picker/DefaultPicker.qk (the next-session facts it clears wait for daemon/switchboard/bootBirthFacts.ts's setNextSessionFacts; the catalogue refresh on open and a named compat row's retry wait for the picker's roads)
+src/commands/critter/critter.tsx -> mercury/commands/critter/critterCommand.qk
+src/commands/critter/CritterSelect.tsx -> mercury/commands/critter/CritterSelect.qk
+src/commands/skills/skills.tsx -> mercury/commands/skills/skillsCommand.qk
+src/commands/mcp/route.ts -> mercury/commands/mcp/mcpRoute.qk
+src/commands/model/picker/SessionPicker.tsx -> mercury/commands/model/picker/SessionPicker.qk (the catalogue refresh on open and a named compat row's retry wait with DefaultPicker's)
+src/commands/mcp/McpPopup.tsx -> mercury/commands/mcp/McpPopup.qk
+src/commands/update-notes/changelog.ts -> mercury/commands/update-notes/changelog.qk (the changelog today's builder makes from docs/releases and its archive, carried packed in vendor/changelog/changelog.md.zst)
+src/commands/update-notes/changelogArchive.ts -> mercury/commands/update-notes/changelog.qk (folded: its early releases are in the carried changelog)
+src/commands/verbs/trustVerb.ts -> mercury/commands/verbs/trustVerb.qk
+src/commands/verbs/healthJson.ts -> mercury/commands/verbs/verbActions.qk (folded: --json and --fix; the run's silence guards are the language's, a job that stalls is stopped by its own deadline)
+src/commands/verbs/sessionsVerb.ts -> mercury/commands/verbs/sessionsVerb.qk (delete waits for daemon/switchboard/transcriptPruneDoor)
+src/commands/verbs/subcommands.ts -> mercury/commands/verbs/subcommands.qk (the verb groups, their pages and their argument checks; each verb's own action lives in its file)
+src/commands/verbs/mcp.tsx -> mercury/commands/verbs/mcp.qk
+src/commands/verbs/exit.ts -> not needed: each verb returns its exit code to main
+src/commands/mcp/addCommand.ts -> mercury/commands/mcp/addCommand.qk
+src/commands/mcp/addAction.ts -> mercury/commands/mcp/addCommand.qk (folded)
+src/commands/mcp/redactHeaders.ts -> mercury/commands/mcp/redactHeaders.qk
+src/commands/verbs/agents.ts -> not needed: one crewmate kind, so no agent definitions
+src/commands/verbs/lspVerb.ts -> mercury/commands/verbs/lspVerb.qk
+src/commands/verbs/editorBridge.ts -> mercury/commands/verbs/editorBridge.qk
+src/commands/verbs/editorExtensionPackage.ts -> mercury/commands/verbs/editorExtensionPackage.qk (today's mercury-vscode.vsix is carried in vendor/vscode and laid out under the home when no copy sits beside the binary)
+src/commands/verbs/usage.ts -> mercury/commands/verbs/usage.qk (the line is the /usage screen's own, Usage.line)
+src/commands/verbs/usageHistory.ts -> mercury/commands/verbs/usage.qk (folded: models/usage/usageHistory.qk holds the name)
+src/commands/verbs/auth.ts -> mercury/commands/verbs/auth.qk (login runs ours' sign-in flows; mint waits for the setup-token mode of SignInFlow)
+src/commands/verbs/providerAuth.ts -> mercury/commands/verbs/auth.qk (folded)
+src/commands/verbs/status.tsx -> mercury/commands/verbs/auth.qk (folded: the account and API-provider lines of auth status)
+src/commands/verbs/verbActions.ts -> mercury/commands/verbs/verbActions.qk (the image verb's showAction too)
+src/commands/caching/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/clear/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/compact/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/config/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/context/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/copy/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/crewmates/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/effort/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/export/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/handoff/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/help/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/keybindings/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/keys/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/logins/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/logout/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/model/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/mouse/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/palette/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/permissions/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/title/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/usage/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/zen/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/clear/clear.ts -> mercury/commands/clear/clearCommand.qk
+src/commands/compact/compact.ts -> mercury/commands/compact/compactCommand.qk
+src/commands/config/config.tsx -> mercury/commands/config/configCommand.qk
+src/commands/copy/copy.ts -> mercury/commands/copy/copyCommand.qk
+src/commands/effort/effort.tsx -> mercury/commands/effort/effortCommand.qk (the pop-up is EffortPopup.qk)
+src/commands/handoff/handoff.ts -> mercury/commands/handoff/handoffCommand.qk
+src/commands/keybindings/keybindings.ts -> mercury/commands/keybindings/keybindingsCommand.qk
+src/commands/keys/keys.tsx -> mercury/commands/keys/keysCommand.qk
+src/commands/logins/login.tsx -> mercury/commands/logins/loginCommand.qk
+src/commands/logout/logout.tsx -> mercury/commands/logout/logoutCommand.qk
+src/commands/title/title.ts -> mercury/commands/title/titleCommand.qk
+src/commands/usage/usage.tsx -> mercury/commands/usage/usageCommand.qk
+src/commands/zen/zen.tsx -> mercury/commands/zen/zenCommand.qk
+src/commands/model/model.tsx -> mercury/commands/model/modelCommand.qk
+src/commands/crewmates/crewmates.tsx -> mercury/commands/crewmates/crewmatesCommand.qk
+src/commands/context/context.tsx -> mercury/commands/context/contextCommand.qk (the counting card is an input card while a kept job counts; the chart comes back as an order to the chat loop)
+src/commands/context/ContextVisualization.tsx -> mercury/commands/context/contextCommand.qk (folded)
+src/commands/export/export.tsx -> mercury/commands/export/exportCommand.qk
+src/commands/export/transcript.ts -> mercury/commands/export/exportCommand.qk (folded: transcriptExportText)
+src/commands/mouse/mouse.ts -> mercury/engine/user-input/processSlashCommand.qk (folded: captured)
+src/commands/model/picker/apply.ts -> mercury/commands/model/picker/pickerApply.qk (renamed: apply is too wide a namespace)
+src/commands/model/picker/headings.ts -> mercury/commands/model/picker/pickerHeadings.qk (renamed)
+src/commands/model/picker/roads.ts -> mercury/commands/model/picker/pickerRoads.qk (renamed)
+src/commands/model/picker/rows.ts -> mercury/commands/model/picker/pickerRows.qk (renamed)
+src/commands/model/picker/select.ts -> mercury/commands/model/picker/pickerSelect.qk (renamed)
+src/commands/catalogue/builtInCommandNames.ts -> mercury/commands/catalogue/commands.qk (folded)
+src/commands/catalogue/enablement.ts -> mercury/engine/user-input/processSlashCommand.qk (folded: a needsConcourse command in a chat-only boot answers with today's words)
+src/commands/localsetup/words.ts -> mercury/commands/localsetup/localsetupWords.qk (renamed)
+src/commands/verbs/healthProcesses.ts -> mercury/commands/verbs/healthProcesses.qk
+src/commands/saturn/saturn.tsx -> mercury/commands/saturn/saturnCommand.qk
+src/commands/saturn/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/crewmates/spawnSwitch.ts -> mercury/commands/crewmates/crewmatesCommand.qk (folded: today's receipts through crew.flip)
+src/commands/verbs/update.ts -> mercury/commands/verbs/update.qk (a Homebrew or npm install's own upgrade waits on a formula and a package for this product)
+src/commands/verbs/tuneDoor.ts -> mercury/commands/verbs/tuneDoor.qk (mercury-tune runs under the node on PATH, on this terminal)
+src/commands/verbs/mcpServer.ts -> mercury/commands/verbs/mcpServerVerb.qk
+src/commands/verbs/installVerb.ts -> mercury/commands/verbs/installVerb.qk (a release binary is installed whole into the versions folder; --uninstall removes the launcher and leaves the versions; the profile commands and the Homebrew/npm road are not built yet)
+src/commands/cloud/words.ts -> mercury/commands/cloud/cloudWords.qk
+src/commands/cloud/vendorKeys.ts -> mercury/commands/cloud/vendorKeys.qk (no vendor needs a tool of its own installed here, Modal included, so there is no setup step before the key)
+src/commands/cloud/seatAsk.ts -> mercury/commands/cloud/seatAsk.qk (a screen in this process takes its asks from pendingLocalCloudSeatAsks and answers with answerLocalCloudSeatAsk; the asker waits on that answer)
+src/commands/model/picker/ChoicePicker.tsx -> mercury/commands/model/picker/ChoicePicker.qk (a named compat row's retry waits with DefaultPicker's)
+src/commands/llmhost/LlmHostDialog.tsx -> mercury/commands/llmhost/LlmHostDialog.qk (a list question draws the framed model picker; the road asks by polling the dialog's answer and answers WOKEN when its reads change; the Hugging Face sign-in card waits for models/sign-in/flow-cards/HuggingfaceConnect)
+src/commands/submodels/SubModelPicker.tsx -> mercury/commands/submodels/SubModelPicker.qk
+src/commands/restart/words.ts -> mercury/commands/restart/restartCommand.qk (folded)
+src/commands/localsetup/LocalSetupDialog.tsx -> mercury/commands/localsetup/LocalSetupDialog.qk
+src/commands/verbs/signInAuth.ts -> mercury/signin.qk (folded: `auth login` asks on the terminal there; a provider's own road beside a key, today's slot fields, is asked for Anthropic, OpenAI, OpenRouter and xAI, and the others take a key)
+src/commands/verbs/extensionApi.ts -> mercury/commands/verbs/extensionApi.qk (a refused request and unreadable JSON are told in plain words, not zod's issue list or V8's parse message; redact hides the credential values of the environment, the stored sign-ins wait for platform/secrets/redactSecrets sessionSecretValues)
+src/commands/keysetup/appleTerminalBackup.ts -> mercury/commands/keysetup/appleTerminalBackup.qk
+src/commands/permissions/permissions.tsx -> mercury/commands/permissions/permissionsCommand.qk
+src/commands/catalogue/command.ts -> mercury/commands/catalogue/commands.qk (folded: the Command type)
+src/commands/catalogue/createBuiltinPromptCommand.ts -> mercury/engine/user-input/processSlashCommand.qk (folded: prompted)
+src/commands/catalogue/immediateCommand.ts -> mercury/commands/catalogue/commandList.qk (folded: each command's immediate)
+src/commands/catalogue/useMergedCommands.ts -> not needed: the MCP prompts reach the list through commands.qk
+src/commands/verbs/setupTokenAndHealth.tsx -> mercury/commands/verbs/setupTokenAndHealth.qk (healthHandler: `health` on a terminal opens the card, the /health card's rows, keys, r and d; auth mint's setupTokenHandler waits for SignInFlow's setup-token mode, o-signin's, and says so in auth.qk)
+src/commands/context/ContextSuggestions.tsx -> mercury/commands/context/ContextSuggestions.qk
+src/commands/context/contextHeadless.ts -> mercury/commands/context/contextHeadless.qk (the inspection plan applies the session's own result budget with an unbounded ceiling, as the next request would, so no "contentReplacementState absent" line: this lane holds that state)
+src/commands/feedback/testerDoor.ts -> mercury/commands/feedback/testerDoor.qk
+src/commands/exit/ExitFlow.tsx -> mercury/commands/exit/exitCommand.qk (folded)
+src/commands/exit/WorktreeExitDialog.tsx -> mercury/commands/exit/WorktreeExitDialog.qk (no saved worktree-state to clear: sessionListings' saveWorktreeState has no twin yet)
+src/commands/memory/memoryPage.ts -> mercury/commands/memory/memoryPage.qk
+src/commands/feedback/issueForms.ts -> mercury/commands/feedback/issueForms.qk
+src/commands/feedback/BugReport.tsx -> mercury/commands/feedback/BugReport.qk (drawn in the settings popup; the report carries no crewmate transcripts: nothing here loads them from disk yet)
+src/commands/cloud/CloudSeatAskCard.tsx -> mercury/commands/cloud/CloudSeatAskCard.qk (a composer card; its decision goes back as an order)
+src/commands/feedback/healthSection.ts -> mercury/commands/feedback/healthSection.qk
+src/commands/localsetup/SetupList.tsx -> mercury/commands/localsetup/SetupList.qk
+src/commands/localsetup/SetupInput.tsx -> mercury/commands/localsetup/SetupInput.qk
+src/commands/localsetup/SetupChecklist.tsx -> mercury/commands/localsetup/SetupChecklist.qk
+src/commands/appearance/ThemePicker.tsx -> mercury/commands/appearance/ThemePicker.qk
+src/commands/trace/TraceView.tsx -> mercury/commands/trace/TraceView.qk (read when opened and on r, where today's vitals bus refreshes it)
+src/commands/model/engine/facts.ts -> mercury/commands/model/engine/engineFacts.qk (renamed: facts is too wide a namespace)
+src/commands/host/index.ts -> mercury/commands/host/hostCommand.qk (node parseArgs read here with its own refusals; a port that is no number is refused in the road's words before ssh is asked)
+src/commands/run/runInspectorModel.ts -> mercury/commands/run/runInspectorModel.qk (buildRunCapsuleLine waits for the frame's status row, which screen/frame-chips/MercuryFrame.qk does not draw)
+src/commands/model/engine/road.ts -> mercury/commands/model/engine/engineRoad.qk (the acts are read by their version, not by listeners; the session's switch rides the chat's order; nothing reaches it until screen/local-engine/engineRows draws the engine's rows)
+src/commands/cloud/grant.ts -> mercury/commands/cloud/grant.qk
+src/commands/cloud/panelRoad.ts -> mercury/commands/cloud/panelRoad.qk (the live list and log re-read by waking the dialog after 3 s; the 45 s check is a stop function a timer job sets; the agent's run is a kept job the road waits on for its lease)
+src/commands/cloud/panel.tsx -> mercury/commands/cloud/panel.qk (the /llmhost dialog takes the cloud words as its face; the popup's view is cloud)
+src/commands/cloud/presentation.ts -> mercury/commands/cloud/presentation.qk (a session is a record the cloud verb hands to write, print, tick and close; its status row is repainted by tick between reads, in place of today's 1 s timer)
+src/commands/verbs/models.ts -> mercury/commands/verbs/modelsVerb.qk

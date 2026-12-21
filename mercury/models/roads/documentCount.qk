@@ -1,0 +1,35 @@
+type DocumentCount = { tokens: int, uncounted: string }
+
+failure CountAnswered { status: int }
+
+const COUNT_TIMEOUT_MS = 30000
+const MERCURYS_OWN_MARGIN_PERCENT_WHERE_NO_PROVIDER_FIGURE_EXISTS = 5
+
+function counted(tokens: int): DocumentCount {
+  return { tokens, uncounted: "" }
+}
+
+function uncounted(why: string): DocumentCount {
+  return { tokens: -1, uncounted: why }
+}
+
+function countDocuments(model: string, documents: dialog.Part[]): DocumentCount uses files, shell, network, clock, random, secrets, screen {
+  const route = routeLaw.declaredRouteOf(model) ?? ""
+  if (route != "gemini" && route != "anthropic" && route != "openai") {
+    return uncounted("its provider has no call that counts one")
+  }
+  const provider = routeLaw.providerDisplayName(route)
+  const marginPercent = route == "openai" ? 0 : MERCURYS_OWN_MARGIN_PERCENT_WHERE_NO_PROVIDER_FIGURE_EXISTS
+  try {
+    const answer = route == "anthropic" ? anthropicDocumentCount.countAnthropicDocuments(model, documents) : route == "openai" ? openaiDocumentCount.countOpenaiDocuments(model, documents) : geminiDocumentCount.countGeminiDocuments(model, documents)
+    if (answer.uncounted != "") {
+      return answer
+    }
+    if (answer.tokens < 0) {
+      return uncounted(`${provider}\u{2019}s count call answered without a count`)
+    }
+    return counted(answer.tokens + (answer.tokens * marginPercent + 99) / 100)
+  } catch (e: CountAnswered) {
+    return uncounted(e.status == 0 ? `${provider}\u{2019}s count call did not answer` : `${provider}\u{2019}s count call answered ${e.status}`)
+  }
+}

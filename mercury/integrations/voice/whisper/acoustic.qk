@@ -1,0 +1,189 @@
+type Plan = { dft: int, window: int }
+
+door function plan(): Plan uses shell {
+  const dft = system.memory(402 * 400 * 4)
+  const window = system.memory(400 * 4)
+  for (let t = 0; t < 400; t += 1) {
+    const theta = Math.PI * 2.0 * t / 400.0
+    system.setReal(window + 4 * t, 4, (1.0 - Math.cos(theta)) * 0.5)
+    for (let f = 0; f <= 200; f += 1) {
+      const pos = dft + (f * 400 + t) * 4
+      system.setReal(pos, 4, Math.cos(theta * f))
+      system.setReal(pos + 201 * 400 * 4, 4, Math.sin(theta * f))
+    }
+  }
+  return { dft, window }
+}
+
+door function release(p: Plan) uses shell {
+  metalEncoder.release()
+  metalProjection.release()
+  system.release(p.dft)
+  system.release(p.window)
+}
+
+door function frames(p: Plan, pcm: string, x: int, rows: int): bool uses files, shell {
+  const convert = f32.accelerate("vDSP_vflt16")
+  const scale = f32.accelerate("vDSP_vsmul")
+  const mul = f32.accelerate("vDSP_vmul")
+  if (convert == 0 || scale == 0 || mul == 0) { return false }
+  const n = pcm.length / 2
+  const samples = system.memory(4 * (n + 800))
+  const input = system.memory(4 + pcm.length)
+  system.write(input + 4, pcm)
+  system.setReal(input, 4, 0.000030517578125)
+  system.call(convert, "ppppp>v", [input + 4, 1, samples + 800, 1, n])
+  system.call(scale, "pppppp>v", [samples + 800, 1, input, samples + 800, 1, n])
+  system.release(input)
+  for (let i = 0; i < 200; i += 1) {
+    system.setWord(samples + 4 * i, 4, system.word(samples + (400 - i) * 4, 4))
+  }
+  for (let i = 0; i < rows; i += 1) {
+    system.call(mul, "ppppppp>v", [samples + i * 640, 1, p.window, 1, x + i * 1600, 1, 400])
+  }
+  system.release(samples)
+  return true
+}
+
+door function power(src: int, out: int, rows: int): bool uses files, shell {
+  const square = f32.accelerate("vDSP_vsq")
+  const plus = f32.accelerate("vDSP_vadd")
+  if (square == 0 || plus == 0) { return false }
+  system.call(square, "ppppp>v", [src, 1, src, 1, 402 * rows])
+  for (let i = 0; i < rows; i += 1) {
+    const row = src + 1608 * i
+    system.call(plus, "ppppppp>v", [row, 1, row + 804, 1, out + 804 * i, 1, 201])
+  }
+  return true
+}
+
+door function decibels(mel: int, count: int): bool uses files, shell {
+  const clamp = f32.accelerate("vDSP_vthr")
+  const log = f32.accelerate("vvlog10f")
+  const maximum = f32.accelerate("vDSP_maxv")
+  const scale = f32.accelerate("vDSP_vsmsa")
+  const fill = f32.accelerate("vDSP_vfill")
+  if (clamp == 0 || log == 0 || maximum == 0 || scale == 0 || fill == 0) { return false }
+  const args = system.memory(12)
+  system.setReal(args, 4, 0.0000000001)
+  system.setWord(args + 4, 4, count)
+  system.call(clamp, "pppppp>v", [mel, 1, args, mel, 1, count])
+  system.call(log, "ppp>v", [mel, mel, args + 4])
+  system.call(maximum, "pppp>v", [mel, 1, args, count])
+  const low = system.real(args, 4) - 8.0
+  system.setReal(args, 4, low)
+  system.call(clamp, "pppppp>v", [mel, 1, args, mel, 1, count])
+  system.setReal(args, 4, 0.25)
+  system.setReal(args + 4, 4, 1.0)
+  system.call(scale, "ppppppp>v", [mel, 1, args, args + 4, mel, 1, count])
+  system.setReal(args + 8, 4, 0.25 * (Math.max(low, -10.0) + 4.0))
+  system.call(fill, "pppp>v", [args + 8, mel + 4 * count, 1, 3000 * 80])
+  system.release(args)
+  return true
+}
+
+door function spectrogram(p: Plan, model: tensor.Model, pcm: string): int uses files, shell {
+  const samples = pcm.length / 2
+  const n = (samples + 200) / 160 + 1
+  const x = system.memory(n * 400 * 4)
+  const output = system.memory(n * 402 * 4)
+  const mel = system.memory((n + 3000) * 80 * 4)
+  if (!frames(p, pcm, x, n)) {
+    for (let i = 0; i < n; i += 1) {
+      for (let j = 0; j < 400; j += 1) {
+        const at = Math.abs(i * 160 + j - 200) * 2
+        if (at + 1 >= pcm.length) { continue }
+        const sample = pcm.charCodeAt(at) + pcm.charCodeAt(at + 1) * 256
+        const value = (sample >= 32768 ? sample - 65536 : sample) / 32768.0
+        system.setReal(x + (i * 400 + j) * 4, 4, value * system.real(p.window + j * 4, 4))
+      }
+    }
+  }
+  const began1 = clock.ticks()
+  f32.matmul(x, p.dft, output, n, 402, 400)
+  listen.note("fft:f32.matmul", clock.ticks() - began1)
+  if (!power(output, x, n)) {
+    for (let i = 0; i < n; i += 1) {
+      for (let j = 0; j < 201; j += 1) {
+        const pos = output + (i * 402 + j) * 4
+        const re = system.real(pos, 4)
+        const im = system.real(pos + 201 * 4, 4)
+        system.setReal(x + (i * 201 + j) * 4, 4, re * re + im * im)
+      }
+    }
+  }
+  const began2 = clock.ticks()
+  f32.matmul(x, model.filters, mel, n, 80, 201)
+  listen.note("fft:f32.matmul", clock.ticks() - began2)
+  system.release(output)
+  system.release(x)
+  if (decibels(mel, n * 80)) { return mel }
+  let high = -10.0
+  for (let i = 0; i < n * 80 * 4; i += 4) {
+    const value = Math.log10(Math.max(0.0000000001, system.real(mel + i, 4)))
+    system.setReal(mel + i, 4, value)
+    high = Math.max(high, value)
+  }
+  for (let i = 0; i < (n + 3000) * 80 * 4; i += 4) {
+    const value = i >= n * 80 * 4 ? -10.0 : system.real(mel + i, 4)
+    system.setReal(mel + i, 4, 0.25 * (Math.max(high - 8.0, value) + 4.0))
+  }
+  return mel
+}
+
+door function convolve(m: tensor.Model, src: int, dst: int, matrix: int, key: string, rows: int, channels: int, stride: int) uses files, shell fails tensor.ModelFault {
+  const w = tensor.weight(m, key + ".weight")
+  const b = tensor.weight(m, key + ".bias")
+  for (let i = 0; i < rows; i += 1) {
+    const base = i * stride
+    for (let c = 0; c < channels; c += 1) {
+      const input = src + (base * channels + c) * 4
+      const at = matrix + (i * channels + c) * 12
+      system.setWord(at, 4, base > 0 ? system.word(input - 4 * channels, 4) : 0)
+      system.setWord(at + 4, 4, system.word(input, 4))
+      system.setWord(at + 8, 4, base + 1 < rows * stride ? system.word(input + 4 * channels, 4) : 0)
+    }
+  }
+  const began3 = clock.ticks()
+  f32.matmul(matrix, w, dst, rows, m.dim, channels * 3)
+  listen.note("fft:f32.matmul", clock.ticks() - began3)
+  const began4 = clock.ticks()
+  f32.bias(dst, b, rows, m.dim)
+  listen.note("fft:f32.bias", clock.ticks() - began4)
+  const began5 = clock.ticks()
+  f32.gelu(dst, rows * m.dim)
+  listen.note("fft:f32.gelu", clock.ticks() - began5)
+}
+
+door function inputWindow(m: tensor.Model, mel: int): string uses shell {
+  return system.read(mel, m.frames * 2 * 80 * 4)
+}
+
+door function project(m: tensor.Model, s: speechnet.State, plan: Plan, pcm: string, previous: string): string uses files, shell fails tensor.ModelFault {
+  const mel = spectrogram(plan, m, pcm)
+  const window = inputWindow(m, mel)
+  if (window != previous) {
+    encode(m, s, mel, 0) catch (e: tensor.ModelFault) {
+      system.release(mel)
+      fail e
+    }
+  }
+  system.release(mel)
+  return window
+}
+
+door function encode(m: tensor.Model, s: speechnet.State, mel: int, offset: int) uses files, shell fails tensor.ModelFault {
+  const input = mel + offset * 80 * 4
+  if (files.system() == "macos") {
+    const began = clock.ticks()
+    if (metalEncoder.encode(m, s, input)) {
+      listen.note("net:metal", clock.ticks() - began)
+      return
+    }
+  }
+  const matrix = s.block + 2 * m.frames * m.dim * 4
+  convolve(m, input, s.block, matrix, "encoder.conv1", 2 * m.frames, 80, 1)
+  convolve(m, s.block, s.enc, matrix, "encoder.conv2", m.frames, m.dim, 2)
+  speechnet.encode(m, s)
+  metalDecoder.wrote("cpu")
+}

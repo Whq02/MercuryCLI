@@ -1,0 +1,5 @@
+run	arm	harness_build	task	solved	requests	plain_input	written_5m	written_1h	read	output	thinking	dollars	wall_s	peak_rss_mib
+tx1-cachetools-x	x	ours 9ce407ee8 (main 61068d4e2 with the two sentences at the end of the lead's system prompt)	cachetools	True	4	8	8942	0	28413	1096	297	0.072345	11.0	37
+tx1-rename-x	x	ours 9ce407ee8 (main 61068d4e2 with the two sentences at the end of the lead's system prompt)	rename	True	8	18	7023	0	95383	2413	391	0.102524	28.8	36
+tx1-three-x	x	ours 9ce407ee8 (main 61068d4e2 with the two sentences at the end of the lead's system prompt)	three	True	5	12	5638	0	54948	1351	132	0.066248	19.4	35
+tx1-toolz-x	x	ours 9ce407ee8 (main 61068d4e2 with the two sentences at the end of the lead's system prompt)	toolz	True	3	8	6615	0	32290	1032	171	0.060205	11.6	35

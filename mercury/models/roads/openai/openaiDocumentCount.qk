@@ -1,0 +1,29 @@
+function countOpenaiDocuments(model: string, documents: dialog.Part[]): documentCount.DocumentCount uses files, shell, network, clock, secrets fails documentCount.CountAnswered {
+  let files: string[] = []
+  for (const document of documents) {
+    const data = pdfBlock.pdfBlockData(document)
+    if (data != null) {
+      files.push(data)
+    }
+  }
+  if (files.length < documents.length) {
+    return documentCount.uncounted("Mercury asks OpenAI to count a PDF alone")
+  }
+  if (openaiAccounts.subscribed()) {
+    return documentCount.uncounted("OpenAI has no call that counts one for a ChatGPT sign-in")
+  }
+  const key = signin.credential("openai") catch {
+    return documentCount.uncounted("OpenAI has no call that counts one for a ChatGPT sign-in")
+  }
+  let headers: Map<string, string> = new Map()
+  headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
+  headers.set("authorization", `Bearer ${key}`)
+  headers.set("content-type", "application/json")
+  const inputs = files.map(data => `{"type":"input_file","filename":"document.pdf","file_data":${json.stringify(`data:application/pdf;base64,${data}`)}}`)
+  const at = route.endpoint("api.openai.com", "/v1/responses/input_tokens", route.bases())
+  const answer = fetchDeadline.fetchWithProviderDeadline("openai", documentCount.COUNT_TIMEOUT_MS, "POST", `${at.plain ? "http" : "https"}://${at.host}:${at.port}${at.path}`, headers, `{"model":${json.stringify(engineModel.normalizeModelStringForAPI(model).trim().toLowerCase())},"input":[{"role":"user","content":[${inputs.join(",")}]}]}`)
+  if (answer.status < 200 || answer.status > 299) {
+    fail documentCount.CountAnswered { status: answer.status }
+  }
+  return documentCount.counted(wirecore.number(wirecore.parse(answer.body), "input_tokens"))
+}

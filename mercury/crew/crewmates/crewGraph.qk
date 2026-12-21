@@ -1,0 +1,108 @@
+const MAX_NODES = 200
+const MAX_EDGES = 400
+
+type GraphEdgeKind = "spawned-by" | "depends-on" | "worktree" | "overlap" | "conversation" | "folio" | "session"
+
+type GraphNodeKind = "agent" | "session" | "conversation" | "artifact" | "worktree"
+
+type SessionGraphNode = { id: string, kind: GraphNodeKind, label: string, agentId?: string, focus?: string }
+
+type SessionGraphEdge = { kind: GraphEdgeKind, from: string, to: string, owner: string }
+
+type SessionGraph = { nodes: SessionGraphNode[], edges: SessionGraphEdge[], assembledAt: int }
+
+function addNode(mut nodes: SessionGraphNode[], node: SessionGraphNode) {
+  if (!nodes.some(one => one.id == node.id)) {
+    nodes.push(node)
+  }
+}
+
+function addEdge(mut edges: SessionGraphEdge[], edge: SessionGraphEdge) {
+  if (edges.length < MAX_EDGES && !edges.some(one => one.kind == edge.kind && one.from == edge.from && one.to == edge.to)) {
+    edges.push(edge)
+  }
+}
+
+function assembleSessionGraph(): SessionGraph uses files, shell, clock, random, screen {
+  let nodes: SessionGraphNode[] = []
+  let edges: SessionGraphEdge[] = []
+  const snap = crewProjection.resolveCrewSnapshot()
+  let byWorktree: Map<string, string[]> = new Map()
+  for (const member of snap.members) {
+    let node: SessionGraphNode = { id: `agent:${member.agentId}`, kind: "agent", label: member.label, agentId: member.agentId }
+    const focus = member.focus
+    if (focus != null) {
+      node.focus = focus.label
+    }
+    addNode(nodes, node)
+    const worktree = member.worktreeRef
+    if (worktree != null && worktree != "") {
+      addNode(nodes, { id: `worktree:${worktree}`, kind: "worktree", label: worktree })
+      addEdge(edges, { kind: "worktree", from: `agent:${member.agentId}`, to: `worktree:${worktree}`, owner: member.presence.source })
+      byWorktree.set(worktree, (byWorktree.get(worktree) ?? []).concat([member.agentId]))
+    }
+  }
+  for (const [worktree, agents] of byWorktree) {
+    for (let i = 1; i < agents.length; i += 1) {
+      addEdge(edges, { kind: "overlap", from: `agent:${agents[0]}`, to: `agent:${agents[i]}`, owner: `worktree:${worktree}` })
+    }
+  }
+  for (const session of crewIdentity.listAgentSessions()) {
+    if (session.endedAt != null) {
+      continue
+    }
+    addNode(nodes, { id: `session:${session.sessionId}`, kind: "session", label: session.sessionId, agentId: session.agentId })
+    addEdge(edges, { kind: "session", from: `session:${session.sessionId}`, to: `agent:${session.agentId}`, owner: "crew-identity" })
+    const parent = session.parentSessionId
+    if (parent != null) {
+      addEdge(edges, { kind: "spawned-by", from: `session:${session.sessionId}`, to: `session:${parent}`, owner: "crew-identity" })
+    }
+    const mission = session.missionRef
+    if (mission != null) {
+      addEdge(edges, { kind: "depends-on", from: `session:${session.sessionId}`, to: mission, owner: "crew-identity" })
+    }
+  }
+  const conversations = conversations.listConversations()
+  let windowed = conversations.sorted((a, b) => b.updatedAt - a.updatedAt).slice(0, 60)
+  const main = conversations.find(one => one.conversationId == "cv-main")
+  if (main != null && !windowed.some(one => one.conversationId == "cv-main")) {
+    windowed.push(main)
+  }
+  for (const conversation of windowed) {
+    addNode(nodes, { id: `conversation:${conversation.conversationId}`, kind: "conversation", label: conversation.title })
+  }
+  for (const conversation of windowed) {
+    for (const participant of conversation.participants) {
+      if (participant.kind == "agent") {
+        addEdge(edges, { kind: "conversation", from: `agent:${participant.agentId}`, to: `conversation:${conversation.conversationId}`, owner: "crew-conversations" })
+      }
+    }
+    for (const lineage of conversation.lineage) {
+      const from = lineage.direction == "from" ? conversation.conversationId : lineage.otherConversationId
+      const to = lineage.direction == "from" ? lineage.otherConversationId : conversation.conversationId
+      addNode(nodes, { id: `conversation:${from}`, kind: "conversation", label: from })
+      addNode(nodes, { id: `conversation:${to}`, kind: "conversation", label: to })
+      addEdge(edges, { kind: "conversation", from: `conversation:${from}`, to: `conversation:${to}`, owner: `lineage:${lineage.kind}` })
+    }
+    for (const work of conversation.workItemRefs) {
+      addEdge(edges, { kind: "depends-on", from: `conversation:${conversation.conversationId}`, to: work, owner: "crew-conversations" })
+    }
+  }
+  for (const head of reviewStore.listReviewArtifactHeads({ root: filesCwd.getCwd("") }).slice(0, 40)) {
+    addNode(nodes, { id: `artifact:${head.id}`, kind: "artifact", label: head.title })
+    addEdge(edges, { kind: "folio", from: `session:${head.producerSessionId}`, to: `artifact:${head.id}`, owner: "review-journal" })
+  }
+  const structural = nodes.filter(node => node.kind == "agent" || node.kind == "session" || node.kind == "worktree")
+  const kept = structural.concat(
+    nodes.filter(node => node.id == "conversation:cv-main"),
+    nodes.filter(node => node.id != "conversation:cv-main" && node.kind == "conversation"),
+    nodes.filter(node => node.kind == "artifact")
+  ).slice(0, MAX_NODES)
+  const known = nodes.map(node => node.id)
+  const ids = kept.map(node => node.id)
+  return {
+    nodes: kept,
+    edges: edges.filter(edge => (!known.includes(edge.from) || ids.includes(edge.from)) && (!known.includes(edge.to) || ids.includes(edge.to))),
+    assembledAt: clock.now()
+  }
+}

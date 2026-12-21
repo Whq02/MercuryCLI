@@ -1,0 +1,99 @@
+type VoiceClipRefusal = "too_large" | "unsupported" | "no_voice" | "busy" | "cancelled" | "failed"
+
+type VoiceClipAnswer = { kind: "heard", text: string } | { kind: "refused", refused: VoiceClipRefusal, words: string }
+
+type VoiceClip = { mediaType: string, bytes: string }
+
+type VoiceClipFeature = { bytes: int, types: string[] }
+
+const VOICE_CLIP_TYPE = "audio/wav"
+const VOICE_CLIP_SECONDS = 120
+const VOICE_CLIP_BYTES = 3840044
+
+const FORMAT_WORDS = "This computer transcribes WAV recordings only: 16 kHz, mono, 16-bit."
+const CANCELLED: VoiceClipAnswer = { kind: "refused", refused: "cancelled", words: "Transcription cancelled." }
+
+const UNSPEAKABLE = regex.compile("[\\x{0}-\\x{1f}\\x{7f}\\x{fffd}]+", "g")
+
+let working = false
+
+function failed(reason: string): VoiceClipAnswer {
+  return { kind: "refused", refused: "failed", words: `This computer could not transcribe the recording: ${reason}.` }
+}
+
+function wordsHeard(text: string): string {
+  return transcribe.stripNonSpeechMarkers(regex.replace(UNSPEAKABLE, text, " "))
+}
+
+door function begin(): bool {
+  if (working) {
+    return false
+  }
+  working = true
+  return true
+}
+
+door function done() {
+  working = false
+}
+
+function voiceClipFeature(): VoiceClipFeature | null uses files, shell {
+  if (!transcribe.canTranscribeClip()) return null
+  return { bytes: VOICE_CLIP_BYTES, types: [VOICE_CLIP_TYPE] }
+}
+
+function noVoiceWords(local: transcribe.LocalTranscriberRead): string {
+  match (local) {
+    { state: "absent", reason, note } => {
+      return reason == "model" ? "This computer has no speech model ready. Type /voice on in Mercury there, then record again." : `This computer cannot transcribe speech: ${note}.`
+    },
+    _ => {
+      return ""
+    }
+  }
+}
+
+function transcribeClip(clip: VoiceClip, cancelled: () => bool): VoiceClipAnswer uses files, shell, clock {
+  if (cancelled()) {
+    return CANCELLED
+  }
+  if (clip.mediaType != VOICE_CLIP_TYPE) {
+    return { kind: "refused", refused: "unsupported", words: FORMAT_WORDS }
+  }
+  if (clip.bytes.length > VOICE_CLIP_BYTES) {
+    return { kind: "refused", refused: "too_large", words: `This recording is over ${VOICE_CLIP_SECONDS / 60} minutes. Record a shorter one.` }
+  }
+  const transcriber = transcribe.resolveTranscriber()
+  match (transcriber) {
+    { state: "none", local } => {
+      return { kind: "refused", refused: "no_voice", words: noVoiceWords(local) }
+    },
+    _ => {}
+  }
+  const read = wav.readWav(clip.bytes)
+  if (!read.ok || !wav.isVoiceWavShape(read.header) || read.pcm.length % 2 != 0) {
+    return { kind: "refused", refused: "unsupported", words: FORMAT_WORDS }
+  }
+  if (read.pcm.length < transcribe.SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES * 2 || wav.pcmIsSilent(read.pcm, 8)) {
+    return { kind: "heard", text: "" }
+  }
+  if (!begin()) {
+    return { kind: "refused", refused: "busy", words: "This computer is transcribing another recording. Try again in a moment." }
+  }
+  const limit = transcribe.localTranscribeDeadlineMs(wav.pcmDurationMs(read.pcm, 16000, 1))
+  let heard = ""
+  match (transcriber.local) {
+    { state: "absent", note } => {
+      done()
+      return failed(note)
+    },
+    { state: "ok", path } => {
+      heard = transcriberEngine.clip(path, read.pcm, limit, cancelled) catch (e: transcribe.TranscribeError) {
+        done()
+        return e.message == transcribe.CANCELLED ? CANCELLED : failed(e.message.split("\n")[0].slice(0, 200))
+      }
+    }
+  }
+  done()
+  return { kind: "heard", text: wordsHeard(heard) }
+}

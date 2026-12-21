@@ -1,0 +1,623 @@
+const SIMPLE_TYPES = ["array", "boolean", "integer", "null", "number", "object", "string"]
+const KNOWN_KEYWORDS = ["$id", "$schema", "$ref", "$comment", "$defs", "definitions", "title", "description", "default", "examples", "readOnly", "writeOnly", "contentMediaType", "contentEncoding", "type", "nullable", "enum", "const", "multipleOf", "maximum", "exclusiveMaximum", "minimum", "exclusiveMinimum", "maxLength", "minLength", "pattern", "format", "items", "additionalItems", "maxItems", "minItems", "uniqueItems", "contains", "maxProperties", "minProperties", "required", "properties", "patternProperties", "additionalProperties", "dependencies", "propertyNames", "if", "then", "else", "allOf", "anyOf", "oneOf", "not"]
+const SCHEMA_MAPS = ["properties", "patternProperties", "definitions", "$defs"]
+const SCHEMA_ONES = ["additionalItems", "additionalProperties", "contains", "propertyNames", "not", "if", "then", "else"]
+const SCHEMA_LISTS = ["allOf", "anyOf", "oneOf"]
+const COUNTS = ["maxLength", "minLength", "maxItems", "minItems", "maxProperties", "minProperties"]
+const NUMBERS = ["multipleOf", "maximum", "exclusiveMaximum", "minimum", "exclusiveMinimum"]
+
+type SchemaIssue = { path: string, message: string, keyword: string }
+
+type CompiledJsonSchema = { ok: bool, error: string, schema: json.Value }
+
+type Walk = { root: json.Value, issues: SchemaIssue[] }
+
+function compileJsonSchema(schema: json.Value): CompiledJsonSchema {
+  let meta: string[] = []
+  metaCheck(schema, "", meta)
+  if (meta.length > 0) {
+    return { ok: false, error: teach(meta.join(", ")), schema }
+  }
+  const strict = strictCheck(schema, "#")
+  if (strict != "") {
+    return { ok: false, error: teach(strict), schema }
+  }
+  return { ok: true, error: "", schema }
+}
+
+function check(compiled: CompiledJsonSchema, value: json.Value): SchemaIssue[] {
+  let w: Walk = { root: compiled.schema, issues: [] }
+  walk(w, compiled.schema, value, "")
+  let out: SchemaIssue[] = []
+  for (const issue of w.issues) {
+    out.push({ ...issue, path: issue.path == "" ? "root" : issue.path })
+  }
+  return out
+}
+
+function formatSchemaIssues(issues: SchemaIssue[]): string {
+  return issues.map(i => `${i.path}: ${i.message}`).join(", ")
+}
+
+function teach(raw: string): string {
+  if (raw.toLowerCase().includes("unknown keyword")) {
+    return `${raw} \u{2014} remove the unknown keyword or express the constraint with standard JSON Schema draft-07 keywords (type, properties, required, items, enum, const, anyOf, oneOf, not, minimum/maximum, minLength/maxLength, pattern)`
+  }
+  return `${raw} \u{2014} the schema itself was refused by the validation engine; correct the schema and retry`
+}
+
+function metaCheck(schema: json.Value, path: string, mut out: string[]) {
+  if (schema != null && schema.kind == "bool") {
+    return
+  }
+  if (schema == null || schema.kind != "map") {
+    out.push(`data${path} must be object,boolean`)
+    return
+  }
+  const typed = schema.map.get("type")
+  if (typed != null) {
+    if (typed.kind == "string") {
+      if (!SIMPLE_TYPES.includes(typed.string)) {
+        out.push(`data${path}/type must be equal to one of the allowed values`)
+        out.push(`data${path}/type must be array`)
+        out.push(`data${path}/type must match a schema in anyOf`)
+      }
+    } else if (typed.kind == "list") {
+      for (let i = 0; i < typed.list.length; i += 1) {
+        const each = typed.list[i]
+        if (each == null || each.kind != "string" || !SIMPLE_TYPES.includes(each.string)) {
+          out.push(`data${path}/type must be equal to one of the allowed values`)
+          out.push(`data${path}/type/${i} must be equal to one of the allowed values`)
+          out.push(`data${path}/type must match a schema in anyOf`)
+        }
+      }
+    } else {
+      out.push(`data${path}/type must be equal to one of the allowed values`)
+      out.push(`data${path}/type must be array`)
+      out.push(`data${path}/type must match a schema in anyOf`)
+    }
+  }
+  const required = schema.map.get("required")
+  if (required != null) {
+    if (required.kind != "list") {
+      out.push(`data${path}/required must be array`)
+    } else {
+      for (let i = 0; i < required.list.length; i += 1) {
+        const each = required.list[i]
+        if (each == null || each.kind != "string") {
+          out.push(`data${path}/required/${i} must be string`)
+        }
+      }
+    }
+  }
+  const choices = schema.map.get("enum")
+  if (choices != null && choices.kind != "list") {
+    out.push(`data${path}/enum must be array`)
+  }
+  for (const key of COUNTS) {
+    const count = schema.map.get(key)
+    if (count != null && (count.kind != "int" || count.int < 0)) {
+      out.push(count.kind == "int" ? `data${path}/${key} must be >= 0` : `data${path}/${key} must be integer`)
+    }
+  }
+  for (const key of NUMBERS) {
+    const n = schema.map.get(key)
+    if (n != null && n.kind != "int" && n.kind != "decimal") {
+      out.push(`data${path}/${key} must be number`)
+    }
+  }
+  const pattern = schema.map.get("pattern")
+  if (pattern != null && pattern.kind != "string") {
+    out.push(`data${path}/pattern must be string`)
+  }
+  for (const key of SCHEMA_MAPS) {
+    const kids = schema.map.get(key)
+    if (kids != null) {
+      if (kids.kind != "map") {
+        out.push(`data${path}/${key} must be object`)
+      } else {
+        for (const [name, kid] of kids.map) {
+          metaCheck(kid, `${path}/${key}/${pointerWord(name)}`, out)
+        }
+      }
+    }
+  }
+  for (const key of SCHEMA_ONES) {
+    const kid = schema.map.get(key)
+    if (kid != null) {
+      metaCheck(kid, `${path}/${key}`, out)
+    }
+  }
+  for (const key of SCHEMA_LISTS) {
+    const kids = schema.map.get(key)
+    if (kids != null) {
+      if (kids.kind != "list") {
+        out.push(`data${path}/${key} must be array`)
+      } else {
+        for (let i = 0; i < kids.list.length; i += 1) {
+          metaCheck(kids.list[i], `${path}/${key}/${i}`, out)
+        }
+      }
+    }
+  }
+  const items = schema.map.get("items")
+  if (items != null) {
+    if (items.kind == "list") {
+      for (let i = 0; i < items.list.length; i += 1) {
+        metaCheck(items.list[i], `${path}/items/${i}`, out)
+      }
+    } else {
+      metaCheck(items, `${path}/items`, out)
+    }
+  }
+}
+
+function strictCheck(schema: json.Value, at: string): string {
+  if (schema == null || schema.kind != "map") {
+    return ""
+  }
+  for (const key of schema.map.keys()) {
+    if (!KNOWN_KEYWORDS.includes(key)) {
+      return `strict mode: unknown keyword: "${key}"`
+    }
+  }
+  const format = schema.map.get("format")
+  if (format != null && format.kind == "string") {
+    return `unknown format "${format.string}" ignored in schema at path "${at}"`
+  }
+  for (const key of SCHEMA_MAPS) {
+    const kids = schema.map.get(key)
+    if (kids != null && kids.kind == "map") {
+      for (const [name, kid] of kids.map) {
+        const found = strictCheck(kid, `${at}/${key}/${pointerWord(name)}`)
+        if (found != "") {
+          return found
+        }
+      }
+    }
+  }
+  for (const key of SCHEMA_ONES) {
+    const kid = schema.map.get(key)
+    if (kid != null) {
+      const found = strictCheck(kid, `${at}/${key}`)
+      if (found != "") {
+        return found
+      }
+    }
+  }
+  for (const key of SCHEMA_LISTS) {
+    const kids = schema.map.get(key)
+    if (kids != null && kids.kind == "list") {
+      for (let i = 0; i < kids.list.length; i += 1) {
+        const found = strictCheck(kids.list[i], `${at}/${key}/${i}`)
+        if (found != "") {
+          return found
+        }
+      }
+    }
+  }
+  const items = schema.map.get("items")
+  if (items != null && items.kind == "list") {
+    for (let i = 0; i < items.list.length; i += 1) {
+      const found = strictCheck(items.list[i], `${at}/items/${i}`)
+      if (found != "") {
+        return found
+      }
+    }
+  } else if (items != null) {
+    return strictCheck(items, `${at}/items`)
+  }
+  return ""
+}
+
+function pointerWord(key: string): string {
+  return key.split("~").join("~0").split("/").join("~1")
+}
+
+function issue(mut w: Walk, path: string, keyword: string, message: string) {
+  w.issues.push({ path, message, keyword })
+}
+
+function resolve(root: json.Value, ref: string): json.Value {
+  if (ref == "#") {
+    return root
+  }
+  if (!ref.startsWith("#/")) {
+    return null
+  }
+  let at = root
+  for (const raw of ref.slice(2).split("/")) {
+    const key = raw.split("~1").join("/").split("~0").join("~")
+    if (at == null || at.kind != "map") {
+      return null
+    }
+    at = at.map.get(key)
+  }
+  return at
+}
+
+function typeOf(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  switch (value.kind) {
+    case "bool":
+      return "boolean"
+    case "int":
+      return "integer"
+    case "decimal":
+      return integral(value.literal) ? "integer" : "number"
+    case "string":
+      return "string"
+    case "list":
+      return "array"
+  }
+  return "object"
+}
+
+function integral(literal: string): bool {
+  const n = numberOf(literal)
+  return n == Math.floor(n)
+}
+
+function numberOf(literal: string): float {
+  const n: float = float(literal)
+  return n
+}
+
+function asNumber(value: json.Value): float {
+  if (value != null && value.kind == "int") {
+    return 0.0 + value.int
+  }
+  if (value != null && value.kind == "decimal") {
+    return numberOf(value.literal)
+  }
+  return 0.0
+}
+
+function numberWords(value: json.Value): string {
+  if (value != null && value.kind == "int") {
+    return `${value.int}`
+  }
+  if (value != null && value.kind == "decimal") {
+    return value.literal
+  }
+  return ""
+}
+
+function matchesType(value: json.Value, wanted: string): bool {
+  const actual = typeOf(value)
+  return actual == wanted || (wanted == "number" && actual == "integer")
+}
+
+function codePoints(text: string): int {
+  let count = 0
+  for (const b of text.bytes()) {
+    if ((b & 192) != 128) {
+      count += 1
+    }
+  }
+  return count
+}
+
+function equal(a: json.Value, b: json.Value): bool {
+  if (a == null || b == null) {
+    return a == null && b == null
+  }
+  if ((a.kind == "int" || a.kind == "decimal") && (b.kind == "int" || b.kind == "decimal")) {
+    return asNumber(a) == asNumber(b)
+  }
+  return json.stringify(a) == json.stringify(b)
+}
+
+function walk(mut w: Walk, schema: json.Value, value: json.Value, path: string) {
+  if (schema != null && schema.kind == "bool") {
+    if (!schema.bool) {
+      issue(w, path, "false schema", "boolean schema is false")
+    }
+    return
+  }
+  if (schema == null || schema.kind != "map") {
+    return
+  }
+  const s = schema.map
+  const ref = s.get("$ref")
+  if (ref != null && ref.kind == "string") {
+    walk(w, resolve(w.root, ref.string), value, path)
+    return
+  }
+  const typed = s.get("type")
+  if (typed != null) {
+    let types: string[] = []
+    if (typed.kind == "string") {
+      types.push(typed.string)
+    } else if (typed.kind == "list") {
+      for (const each of typed.list) {
+        if (each != null && each.kind == "string") {
+          types.push(each.string)
+        }
+      }
+    }
+    if (types.length > 0 && !types.some(t => matchesType(value, t))) {
+      issue(w, path, "type", `must be ${types.join(",")}`)
+    }
+  }
+  anyType(w, s, value, path)
+  const kind = typeOf(value)
+  if (kind == "number" || kind == "integer") {
+    numberKeywords(w, s, value, path)
+  } else if (kind == "string" && value != null && value.kind == "string") {
+    stringKeywords(w, s, value.string, path)
+  } else if (kind == "array" && value != null && value.kind == "list") {
+    arrayKeywords(w, s, value.list, path)
+  } else if (kind == "object" && value != null && value.kind == "map") {
+    objectKeywords(w, s, value.map, path)
+  }
+}
+
+function passes(w: Walk, schema: json.Value, value: json.Value, path: string): Walk {
+  let inner: Walk = { root: w.root, issues: [] }
+  walk(inner, schema, value, path)
+  return inner
+}
+
+function anyType(mut w: Walk, s: Map<string, json.Value>, value: json.Value, path: string) {
+  const constant = s.get("const")
+  if (s.has("const") && !equal(constant, value)) {
+    issue(w, path, "const", "must be equal to constant")
+  }
+  const choices = s.get("enum")
+  if (choices != null && choices.kind == "list" && !choices.list.some(choice => equal(choice, value))) {
+    issue(w, path, "enum", "must be equal to one of the allowed values")
+  }
+  const not = s.get("not")
+  if (not != null && passes(w, not, value, path).issues.length == 0) {
+    issue(w, path, "not", "must NOT be valid")
+  }
+  const any = s.get("anyOf")
+  if (any != null && any.kind == "list") {
+    let failed: SchemaIssue[] = []
+    let matched = false
+    for (const kid of any.list) {
+      const tried = passes(w, kid, value, path)
+      if (tried.issues.length == 0) {
+        matched = true
+        break
+      }
+      failed = failed.concat(tried.issues)
+    }
+    if (!matched) {
+      w.issues = w.issues.concat(failed)
+      issue(w, path, "anyOf", "must match a schema in anyOf")
+    }
+  }
+  const one = s.get("oneOf")
+  if (one != null && one.kind == "list") {
+    let failed: SchemaIssue[] = []
+    let matches = 0
+    for (const kid of one.list) {
+      const tried = passes(w, kid, value, path)
+      if (tried.issues.length == 0) {
+        matches += 1
+      } else {
+        failed = failed.concat(tried.issues)
+      }
+    }
+    if (matches != 1) {
+      if (matches == 0) {
+        w.issues = w.issues.concat(failed)
+      }
+      issue(w, path, "oneOf", "must match exactly one schema in oneOf")
+    }
+  }
+  const all = s.get("allOf")
+  if (all != null && all.kind == "list") {
+    for (const kid of all.list) {
+      walk(w, kid, value, path)
+    }
+  }
+  const when = s.get("if")
+  if (when != null) {
+    const holds = passes(w, when, value, path).issues.length == 0
+    const branch = holds ? s.get("then") : s.get("else")
+    if (branch != null) {
+      const tried = passes(w, branch, value, path)
+      if (tried.issues.length > 0) {
+        w.issues = w.issues.concat(tried.issues)
+        issue(w, path, "if", `must match "${holds ? "then" : "else"}" schema`)
+      }
+    }
+  }
+}
+
+function numberKeywords(mut w: Walk, s: Map<string, json.Value>, value: json.Value, path: string) {
+  const n = asNumber(value)
+  const maximum = s.get("maximum")
+  if (maximum != null && n > asNumber(maximum)) {
+    issue(w, path, "maximum", `must be <= ${numberWords(maximum)}`)
+  }
+  const minimum = s.get("minimum")
+  if (minimum != null && n < asNumber(minimum)) {
+    issue(w, path, "minimum", `must be >= ${numberWords(minimum)}`)
+  }
+  const below = s.get("exclusiveMaximum")
+  if (below != null && n >= asNumber(below)) {
+    issue(w, path, "exclusiveMaximum", `must be < ${numberWords(below)}`)
+  }
+  const above = s.get("exclusiveMinimum")
+  if (above != null && n <= asNumber(above)) {
+    issue(w, path, "exclusiveMinimum", `must be > ${numberWords(above)}`)
+  }
+  const multiple = s.get("multipleOf")
+  if (multiple != null) {
+    const ratio = n / asNumber(multiple)
+    if (ratio != Math.floor(ratio)) {
+      issue(w, path, "multipleOf", `must be multiple of ${numberWords(multiple)}`)
+    }
+  }
+}
+
+function stringKeywords(mut w: Walk, s: Map<string, json.Value>, text: string, path: string) {
+  const length = codePoints(text)
+  const most = s.get("maxLength")
+  if (most != null && most.kind == "int" && length > most.int) {
+    issue(w, path, "maxLength", `must NOT have more than ${most.int} characters`)
+  }
+  const least = s.get("minLength")
+  if (least != null && least.kind == "int" && length < least.int) {
+    issue(w, path, "minLength", `must NOT have fewer than ${least.int} characters`)
+  }
+  const pattern = s.get("pattern")
+  if (pattern != null && pattern.kind == "string") {
+    const re = regex.compile(pattern.string, "u") catch {
+      return
+    }
+    if (!regex.test(re, text)) {
+      issue(w, path, "pattern", `must match pattern "${pattern.string}"`)
+    }
+  }
+}
+
+function arrayKeywords(mut w: Walk, s: Map<string, json.Value>, list: json.Value[], path: string) {
+  const most = s.get("maxItems")
+  if (most != null && most.kind == "int" && list.length > most.int) {
+    issue(w, path, "maxItems", `must NOT have more than ${most.int} items`)
+  }
+  const least = s.get("minItems")
+  if (least != null && least.kind == "int" && list.length < least.int) {
+    issue(w, path, "minItems", `must NOT have fewer than ${least.int} items`)
+  }
+  const unique = s.get("uniqueItems")
+  if (unique != null && unique.kind == "bool" && unique.bool) {
+    let found = false
+    for (let i = list.length - 1; i > 0 && !found; i -= 1) {
+      for (let j = i - 1; j >= 0 && !found; j -= 1) {
+        if (equal(list[i], list[j])) {
+          issue(w, path, "uniqueItems", `must NOT have duplicate items (items ## ${j} and ${i} are identical)`)
+          found = true
+        }
+      }
+    }
+  }
+  const items = s.get("items")
+  if (items != null && items.kind == "list") {
+    for (let i = 0; i < list.length && i < items.list.length; i += 1) {
+      walk(w, items.list[i], list[i], `${path}/${i}`)
+    }
+    const extra = s.get("additionalItems")
+    if (extra != null && list.length > items.list.length) {
+      if (extra.kind == "bool" && !extra.bool) {
+        issue(w, path, "additionalItems", `must NOT have more than ${items.list.length} items`)
+      } else {
+        for (let i = items.list.length; i < list.length; i += 1) {
+          walk(w, extra, list[i], `${path}/${i}`)
+        }
+      }
+    }
+  } else if (items != null) {
+    for (let i = 0; i < list.length; i += 1) {
+      walk(w, items, list[i], `${path}/${i}`)
+    }
+  }
+  const contains = s.get("contains")
+  if (contains != null && !list.some(each => passes(w, contains, each, path).issues.length == 0)) {
+    issue(w, path, "contains", "must contain at least 1 valid item(s)")
+  }
+}
+
+function objectKeywords(mut w: Walk, s: Map<string, json.Value>, map: Map<string, json.Value>, path: string) {
+  const most = s.get("maxProperties")
+  if (most != null && most.kind == "int" && map.size > most.int) {
+    issue(w, path, "maxProperties", `must NOT have more than ${most.int} properties`)
+  }
+  const least = s.get("minProperties")
+  if (least != null && least.kind == "int" && map.size < least.int) {
+    issue(w, path, "minProperties", `must NOT have fewer than ${least.int} properties`)
+  }
+  const required = s.get("required")
+  if (required != null && required.kind == "list") {
+    for (const name of required.list) {
+      if (name != null && name.kind == "string" && !map.has(name.string)) {
+        issue(w, path, "required", `must have required property '${name.string}'`)
+      }
+    }
+  }
+  const dependencies = s.get("dependencies")
+  if (dependencies != null && dependencies.kind == "map") {
+    for (const [name, wanted] of dependencies.map) {
+      if (!map.has(name)) {
+        continue
+      }
+      if (wanted != null && wanted.kind == "list") {
+        let missing: string[] = []
+        for (const need of wanted.list) {
+          if (need != null && need.kind == "string" && !map.has(need.string)) {
+            missing.push(need.string)
+          }
+        }
+        if (missing.length > 0) {
+          issue(w, path, "dependencies", `must have ${missing.length == 1 ? "property" : "properties"} ${missing.join(", ")} when property ${name} is present`)
+        }
+      } else {
+        walk(w, wanted, { kind: "map", map }, path)
+      }
+    }
+  }
+  const names = s.get("propertyNames")
+  if (names != null) {
+    for (const key of map.keys()) {
+      const tried = passes(w, names, { kind: "string", string: key }, path)
+      if (tried.issues.length > 0) {
+        w.issues = w.issues.concat(tried.issues)
+        issue(w, path, "propertyNames", "property name must be valid")
+      }
+    }
+  }
+  const properties = s.get("properties")
+  const patterns = s.get("patternProperties")
+  const extra = s.get("additionalProperties")
+  if (extra != null) {
+    for (const key of map.keys()) {
+      const declared = properties != null && properties.kind == "map" && properties.map.has(key)
+      const patterned = patterns != null && patterns.kind == "map" && patternKeys(patterns.map).some(re => regex.test(re, key))
+      if (declared || patterned) {
+        continue
+      }
+      if (extra.kind == "bool" && !extra.bool) {
+        issue(w, path, "additionalProperties", "must NOT have additional properties")
+      } else {
+        walk(w, extra, map.get(key), `${path}/${pointerWord(key)}`)
+      }
+    }
+  }
+  if (properties != null && properties.kind == "map") {
+    for (const [key, kid] of properties.map) {
+      if (map.has(key)) {
+        walk(w, kid, map.get(key), `${path}/${pointerWord(key)}`)
+      }
+    }
+  }
+  if (patterns != null && patterns.kind == "map") {
+    for (const [pattern, kid] of patterns.map) {
+      const re = regex.compile(pattern, "u") catch {
+        continue
+      }
+      for (const key of map.keys()) {
+        if (regex.test(re, key)) {
+          walk(w, kid, map.get(key), `${path}/${pointerWord(key)}`)
+        }
+      }
+    }
+  }
+}
+
+function patternKeys(patterns: Map<string, json.Value>): regex.Regex[] {
+  let out: regex.Regex[] = []
+  for (const pattern of patterns.keys()) {
+    const re = regex.compile(pattern, "u") catch {
+      continue
+    }
+    out.push(re)
+  }
+  return out
+}

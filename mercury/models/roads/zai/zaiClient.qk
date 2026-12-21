@@ -1,0 +1,57 @@
+const RESET_SENTENCE = regex.compile("(?:will reset at|resets? at)\\s+(\\d{4})-(\\d{2})-(\\d{2})[ T](\\d{2}):(\\d{2}):(\\d{2})", "i")
+const RESET_WINDOW = regex.compile("for (?:the past )?(\\d+)\\s*(hour|day)s?\\b", "i")
+const HOUR_MS = 3600000
+
+function zaiStatedResetWaitMs(message: string, nowMs: int): int | null {
+  const found = regex.find(RESET_SENTENCE, message, 0)
+  if (found == null) {
+    return null
+  }
+  const local = dates.instant({
+    year: int(regex.group(found, message, 1) ?? ""), month: int(regex.group(found, message, 2) ?? ""),
+    day: int(regex.group(found, message, 3) ?? ""), hour: int(regex.group(found, message, 4) ?? ""),
+    minute: int(regex.group(found, message, 5) ?? ""), second: int(regex.group(found, message, 6) ?? ""), milli: 0
+  })
+  if (local == null) {
+    return null
+  }
+  const wait = local - 8 * HOUR_MS - nowMs
+  if (wait <= 0 || wait > 31 * 24 * HOUR_MS) {
+    return null
+  }
+  const window = regex.find(RESET_WINDOW, message, 0)
+  if (window != null) {
+    const units = parseInt(regex.group(window, message, 1) ?? "")
+    const hours = (regex.group(window, message, 2) ?? "").toLowerCase() == "day" ? 24 : 1
+    if (units != null && units <= 31 * 24 && wait > (units * hours + 1) * HOUR_MS) {
+      return null
+    }
+  }
+  return wait
+}
+
+function planLimit(code: int | null): string | null {
+  if (code == null) return null
+  if (code == 1308 || code == 1310 || (code >= 1316 && code <= 1321)) return "window"
+  if (code == 1309 || code == 1311 || (code >= 1313 && code <= 1315)) return "blocked"
+  return null
+}
+
+function mapZaiHttpFailure(fault: dialog.Fault, number: int | null, nowMs: int): dialog.Fault {
+  const status = fault.status ?? 0
+  const beyond = retryAfter.retryBeyondClock(fault.headers, nowMs)
+  if (beyond != null) {
+    return { ...fault, message: beyond + ": " + fault.message, retryable: false, retryMs: -1 }
+  }
+  if (number == 1113 || fault.kind == "billing") {
+    return { ...fault, kind: "billing", retryable: false, retryMs: -1 }
+  }
+  const headerMs = retryAfter.retryAfterHeaderMs(retryAfter.headerValue(fault.headers, "retry-after"), nowMs)
+  const stated = headerMs == null ? zaiStatedResetWaitMs(fault.said ?? "", nowMs) : null
+  const plan = planLimit(number)
+  if (plan == "blocked" || (plan == "window" && headerMs == null && stated == null)) {
+    return { ...fault, retryable: false, retryMs: -1 }
+  }
+  const retryable = plan == "window" || number == 1302 || number == 1305 || number == 1234 || number == 1230 || status == 429 || status >= 500
+  return { ...fault, retryable, retryMs: headerMs ?? stated ?? -1, statedReset: stated != null }
+}

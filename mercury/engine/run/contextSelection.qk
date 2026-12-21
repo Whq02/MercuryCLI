@@ -1,0 +1,424 @@
+type ContextPolicyClass = "preserve-all" | "bounded-optional"
+
+type SelectionBudget = { maxOptionalItems: int, maxTotalItems?: int }
+
+type SelectionBudgetResolution = { budget: SelectionBudget | null, source: "flag" | "caller" | "none", note?: string }
+
+type RequiredReason = "required:operator-request" | "required:instruction" | "required:decision-accepted" | "required:continuation-tail" | "required:tool-pair" | "required:unresolved-tool" | "required:dependency"
+
+type SourceSpanRef = { recordUuid: string, viewIndex: int }
+
+type SelectionReduction = { reasonCode: string, span: SourceSpanRef, itemType: string, pointer: string }
+
+type SelectionOverflow = "none" | "closure-exceeds-budget"
+
+type ContextSelectionPlan = {
+  version: int,
+  policy: ContextPolicyClass,
+  candidateCount: int,
+  requiredCount: int,
+  optionalCount: int,
+  excluded: SelectionReduction[],
+  exclusionsCapped: bool,
+  overflow: SelectionOverflow,
+  indexVisited: int,
+  indexMode: "incremental" | "rebase" | "noop",
+  digest: string,
+}
+
+type CandidateMeta = { viewIndex: int, itemType: string, chars: int, score: float }
+
+type CandidateIndexState = { watermarkCount: int, firstUuid: string | null, lastUuid: string | null, candidates: Map<string, CandidateMeta>, order: string[], folds: int }
+
+type SelectionStageResult = { view: dialog.Turn[], selection: ContextSelectionPlan, index: CandidateIndexState }
+
+type Scored = { i: int, score: float }
+
+type ToolUse = { id: string, input: json.Value }
+
+const CONTEXT_SELECTION_VERSION = 1
+const MAX_CANDIDATES = 4096
+const MAX_RECORDED_EXCLUSIONS = 200
+const MAX_FILE_EDGES = 32
+const ACCESS_DECAY = 0.5
+const REQUIRED_TAIL_MESSAGES = 10
+
+let candidateIndexes: Map<string, CandidateIndexState> = new Map()
+
+function resolveSelectionPolicy(profileRequest: ContextPolicyClass | null): ContextPolicyClass uses shell {
+  const flag = flagRegistry.flagEnv("MERCURY_CONTEXT_SELECTION")
+  if (flag == "bounded-optional") {
+    return "bounded-optional"
+  }
+  if (flag == "preserve-all") {
+    return "preserve-all"
+  }
+  return profileRequest == "bounded-optional" ? "bounded-optional" : "preserve-all"
+}
+
+function digitsOnly(text: string): bool {
+  return text != "" && text.split("").every(ch => ch >= "0" && ch <= "9")
+}
+
+function resolveSelectionBudget(callerBudget: SelectionBudget | null): SelectionBudgetResolution uses shell {
+  const raw = flagRegistry.flagEnv("MERCURY_SELECTION_BUDGET") ?? ""
+  if (raw != "") {
+    const pieces = raw.trim().split(",")
+    if (pieces.length <= 2 && pieces.every(digitsOnly)) {
+      const maxOptionalItems = min(10000, max(0, int(pieces[0]) ?? 0))
+      const total = pieces.length == 2 ? int(pieces[1]) : null
+      if (total != null && total >= maxOptionalItems) {
+        return { budget: { maxOptionalItems, maxTotalItems: total }, source: "flag" }
+      }
+      return { budget: { maxOptionalItems }, source: "flag", note: total == null ? null : `selection budget flag maxTotalItems ${total} below maxOptionalItems \u{2014} total bound ignored` }
+    }
+    return { budget: callerBudget, source: callerBudget != null ? "caller" : "none", note: `selection budget flag malformed ('${raw.slice(0, 40)}') \u{2014} ignored` }
+  }
+  if (callerBudget != null) {
+    return { budget: callerBudget, source: "caller" }
+  }
+  return { budget: null, source: "none" }
+}
+
+function uuidOf(turn: dialog.Turn): string {
+  return turn.row ?? ""
+}
+
+function isMetaTurn(turn: dialog.Turn): bool {
+  return turn.role == "user" && turn.parts.length > 0 && turn.parts.every(part => part.kind == "text" && (part.meta == true || (part.attachment ?? "") != ""))
+}
+
+function typeOf(turn: dialog.Turn): string {
+  return turn.role == "assistant" ? "assistant" : turn.parts.length > 0 && turn.parts.every(part => part.kind == "text" && (part.attachment ?? "") != "") ? "attachment" : "user"
+}
+
+function charsOf(turn: dialog.Turn): int {
+  let chars = 0
+  for (const part of turn.parts) {
+    chars += match (part) {
+      { kind: "server", block } => block.length,
+      { kind: "image", data } => data.length,
+      { kind: "document", data } => data.length,
+      { text } => text.length
+    }
+  }
+  return chars
+}
+
+function toolUsesOf(turn: dialog.Turn): ToolUse[] {
+  if (turn.role != "assistant") {
+    return []
+  }
+  let out: ToolUse[] = []
+  for (const part of turn.parts) {
+    if (part.kind == "call" && part.id != "") {
+      out.push({ id: part.id, input: wirecore.parse(part.text) })
+    }
+  }
+  return out
+}
+
+function toolResultIdsOf(turn: dialog.Turn): string[] {
+  if (turn.role != "user") {
+    return []
+  }
+  let out: string[] = []
+  for (const part of turn.parts) {
+    if (part.kind == "result" && part.id != "") {
+      out.push(part.id)
+    }
+  }
+  return out
+}
+
+function filePathsOf(turn: dialog.Turn): string[] {
+  let out: string[] = []
+  for (const use of toolUsesOf(turn)) {
+    for (const key of ["file_path", "path", "notebook_path"]) {
+      const value = wirecore.text(use.input, key)
+      if (value != "") {
+        out.push(value)
+      }
+    }
+  }
+  return out
+}
+
+function isRealUserMessage(turn: dialog.Turn): bool {
+  return turn.role == "user" && !isMetaTurn(turn) && toolResultIdsOf(turn).length == 0
+}
+
+function emptyIndex(): CandidateIndexState {
+  return { watermarkCount: 0, firstUuid: null, lastUuid: null, candidates: new Map(), order: [], folds: 0 }
+}
+
+door function candidateIndexFor(owner: string): CandidateIndexState {
+  return candidateIndexes.get(owner) ?? emptyIndex()
+}
+
+door function keepCandidateIndex(owner: string, index: CandidateIndexState) {
+  candidateIndexes.set(owner, index)
+}
+
+door function forgetCandidateIndex(owner: string) {
+  candidateIndexes.delete(owner)
+}
+
+function updateCandidateIndex(mut state: CandidateIndexState, view: dialog.Turn[]): { visited: int, mode: "incremental" | "rebase" | "noop" } {
+  const first: string | null = view.length > 0 ? uuidOf(view[0]) : null
+  const last: string | null = view.length > 0 ? uuidOf(view[view.length - 1]) : null
+  if (view.length == state.watermarkCount && first == state.firstUuid && last == state.lastUuid) {
+    return { visited: 0, mode: "noop" }
+  }
+  const prefixIntact = state.watermarkCount > 0 && view.length >= state.watermarkCount && first == state.firstUuid && uuidOf(view[state.watermarkCount - 1]) == state.lastUuid
+  const from = prefixIntact ? state.watermarkCount : 0
+  if (!prefixIntact) {
+    state.candidates = new Map()
+    state.order = []
+  }
+  for (const [uuid, meta] of state.candidates) {
+    state.candidates.set(uuid, { ...meta, score: meta.score * ACCESS_DECAY })
+  }
+  let visited = 0
+  for (let i = from; i < view.length; i += 1) {
+    visited += 1
+    const uuid = uuidOf(view[i])
+    if (uuid == "") {
+      continue
+    }
+    if (!state.candidates.has(uuid)) {
+      state.order.push(uuid)
+    }
+    state.candidates.set(uuid, { viewIndex: i, itemType: typeOf(view[i]), chars: charsOf(view[i]), score: 1.0 })
+  }
+  if (state.candidates.size > MAX_CANDIDATES) {
+    const overflow = state.candidates.size - MAX_CANDIDATES
+    for (const uuid of state.order.slice(0, overflow)) {
+      state.candidates.delete(uuid)
+    }
+    state.order = state.order.slice(overflow)
+  }
+  state.watermarkCount = view.length
+  state.firstUuid = first
+  state.lastUuid = last
+  state.folds += 1
+  return { visited, mode: prefixIntact ? "incremental" : "rebase" }
+}
+
+function computeRequiredClosure(view: dialog.Turn[]): Map<int, RequiredReason> {
+  let required: Map<int, RequiredReason> = new Map()
+  const mark = (i: int, reason: RequiredReason) => {
+    if (!required.has(i)) {
+      required.set(i, reason)
+    }
+  }
+  let lastUser = -1
+  for (let i = view.length - 1; i >= 0; i -= 1) {
+    if (isRealUserMessage(view[i])) {
+      lastUser = i
+      break
+    }
+  }
+  if (lastUser >= 0) {
+    for (let i = lastUser; i < view.length; i += 1) {
+      mark(i, "required:operator-request")
+    }
+  }
+  let latestCapsule = -1
+  for (let i = 0; i < view.length; i += 1) {
+    if (isMetaTurn(view[i])) {
+      mark(i, "required:instruction")
+    }
+    if (ladder.isFoldCapsule(view[i])) {
+      latestCapsule = i
+    }
+  }
+  if (latestCapsule >= 0) {
+    mark(latestCapsule, "required:decision-accepted")
+  }
+  for (let i = max(0, view.length - REQUIRED_TAIL_MESSAGES); i < view.length; i += 1) {
+    mark(i, "required:continuation-tail")
+  }
+  let useAt: Map<string, int> = new Map()
+  let resultAt: Map<string, int> = new Map()
+  let latestPathUse: Map<string, string> = new Map()
+  let pathOrder: string[] = []
+  for (let i = 0; i < view.length; i += 1) {
+    const uses = toolUsesOf(view[i])
+    for (const use of uses) {
+      useAt.set(use.id, i)
+    }
+    for (const id of toolResultIdsOf(view[i])) {
+      resultAt.set(id, i)
+    }
+    for (const path of filePathsOf(view[i])) {
+      latestPathUse.delete(path)
+      pathOrder = pathOrder.filter(each => each != path)
+      if (uses.length > 0) {
+        latestPathUse.set(path, uses[0].id)
+        pathOrder.push(path)
+      }
+      if (latestPathUse.size > MAX_FILE_EDGES && pathOrder.length > 0) {
+        latestPathUse.delete(pathOrder[0])
+        pathOrder = pathOrder.slice(1)
+      }
+    }
+  }
+  for (const [id, useIdx] of useAt) {
+    if (!resultAt.has(id)) {
+      mark(useIdx, "required:unresolved-tool")
+    }
+  }
+  for (const id of latestPathUse.values()) {
+    const useIdx = useAt.get(id)
+    if (useIdx != null) {
+      mark(useIdx, "required:dependency")
+    }
+  }
+  let moved = true
+  while (moved) {
+    moved = false
+    for (const [id, resIdx] of resultAt) {
+      const useIdx = useAt.get(id)
+      if (useIdx == null) {
+        continue
+      }
+      const resRequired = required.has(resIdx)
+      const useRequired = required.has(useIdx)
+      if (resRequired && !useRequired) {
+        mark(useIdx, "required:tool-pair")
+        moved = true
+      } else if (useRequired && !resRequired) {
+        mark(resIdx, "required:tool-pair")
+        moved = true
+      }
+    }
+  }
+  return required
+}
+
+function exclusionPointer(uuid: string, viewIndex: int): string {
+  return `${toolResultStorage.PERSISTED_OUTPUT_TAG}\nExcluded from request context by selection (reason: excluded:scored-out). Full source: session transcript record ${uuid} (view position ${viewIndex}). Retrieve byte-true from the transcript by record uuid (timeline / materialize).\n${toolResultStorage.PERSISTED_OUTPUT_CLOSING_TAG}`
+}
+
+function selectionDigest(policy: ContextPolicyClass, retained: string[], excluded: SelectionReduction[]): string {
+  let text = `v${CONTEXT_SELECTION_VERSION}:${policy}`
+  for (const uuid of retained) {
+    text += ` r${uuid}`
+  }
+  for (const e of excluded) {
+    text += ` x${e.span.recordUuid}:${e.reasonCode}`
+  }
+  return hash.sha256Hex(text)
+}
+
+function before(a: Scored, b: Scored): bool {
+  return a.score < b.score || (a.score == b.score && a.i < b.i)
+}
+
+function lowestK(items: Scored[], k: int): Scored[] {
+  let worst: Scored[] = []
+  for (const item of items) {
+    if (worst.length >= k && (k <= 0 || !before(item, worst[k - 1]))) {
+      continue
+    }
+    if (worst.length >= k) {
+      worst = worst.slice(0, k - 1)
+    }
+    let at = worst.length
+    while (at > 0 && before(item, worst[at - 1])) {
+      at -= 1
+    }
+    worst = [...worst.slice(0, at), item, ...worst.slice(at)]
+  }
+  return worst
+}
+
+function runSelectionStage(view: dialog.Turn[], policy: ContextPolicyClass, given: CandidateIndexState, budget: SelectionBudget | null): SelectionStageResult {
+  let index = given
+  const updated = updateCandidateIndex(index, view)
+  const required = computeRequiredClosure(view)
+  let optionalIdx: int[] = []
+  for (let i = 0; i < view.length; i += 1) {
+    if (!required.has(i)) {
+      optionalIdx.push(i)
+    }
+  }
+  let outView = view
+  let excluded: SelectionReduction[] = []
+  let exclusionsCapped = false
+  let overflow: SelectionOverflow = "none"
+  const totalBound = budget == null ? null : budget.maxTotalItems
+  if (totalBound != null && required.size > totalBound) {
+    overflow = "closure-exceeds-budget"
+  }
+  if (policy == "bounded-optional" && budget != null && optionalIdx.length > budget.maxOptionalItems) {
+    const wantDrop = optionalIdx.length - budget.maxOptionalItems
+    const dropTarget = min(wantDrop, MAX_RECORDED_EXCLUSIONS)
+    exclusionsCapped = wantDrop > dropTarget
+    let scored: Scored[] = []
+    for (const i of optionalIdx) {
+      const meta = index.candidates.get(uuidOf(view[i]))
+      scored.push({ i, score: (meta == null ? 0.0 : meta.score) + i / (1.0 * max(1, view.length)) })
+    }
+    let dropSet: int[] = lowestK(scored, dropTarget).map(x => x.i)
+    let useAt: Map<string, int> = new Map()
+    let resultAt: Map<string, int> = new Map()
+    for (let i = 0; i < view.length; i += 1) {
+      for (const use of toolUsesOf(view[i])) {
+        useAt.set(use.id, i)
+      }
+      for (const id of toolResultIdsOf(view[i])) {
+        resultAt.set(id, i)
+      }
+    }
+    let pairEdges: int[][] = []
+    for (const [id, useIdx] of useAt) {
+      const resIdx = resultAt.get(id)
+      if (resIdx != null && useIdx != resIdx) {
+        pairEdges.push([useIdx, resIdx])
+      }
+    }
+    let repaired = true
+    while (repaired) {
+      repaired = false
+      for (const edge of pairEdges) {
+        const dropA = dropSet.includes(edge[0])
+        const dropB = dropSet.includes(edge[1])
+        if (dropA != dropB) {
+          const keep = dropA ? edge[0] : edge[1]
+          dropSet = dropSet.filter(i => i != keep)
+          repaired = true
+        }
+      }
+    }
+    dropSet.sort((a, b) => a - b)
+    for (const i of dropSet) {
+      const uuid = uuidOf(view[i])
+      excluded.push({ reasonCode: "excluded:scored-out", span: { recordUuid: uuid, viewIndex: i }, itemType: typeOf(view[i]), pointer: exclusionPointer(uuid, i) })
+    }
+    if (dropSet.length > 0) {
+      let kept: dialog.Turn[] = []
+      for (let i = 0; i < view.length; i += 1) {
+        if (!dropSet.includes(i)) {
+          kept.push(view[i])
+        }
+      }
+      outView = kept
+    }
+  }
+  const selection: ContextSelectionPlan = {
+    version: CONTEXT_SELECTION_VERSION,
+    policy,
+    candidateCount: view.length,
+    requiredCount: required.size,
+    optionalCount: optionalIdx.length,
+    excluded,
+    exclusionsCapped,
+    overflow,
+    indexVisited: updated.visited,
+    indexMode: updated.mode,
+    digest: selectionDigest(policy, outView.map(uuidOf), excluded),
+  }
+  return { view: outView, selection, index }
+}

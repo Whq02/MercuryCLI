@@ -1,0 +1,266 @@
+type Watch = { pid: int, window: int, events: int[], observer: int, source: int, epoch: int, counter: int, trees: Map<string, nativeHost.HostTree> }
+
+let current: Watch | null = null
+
+const MAC_NOTICES = ["AXFocusedWindowChanged", "AXFocusedUIElementChanged", "AXMainWindowChanged", "AXWindowCreated", "AXUIElementDestroyed", "AXCreated", "AXMoved", "AXResized", "AXWindowMoved", "AXWindowResized", "AXWindowMiniaturized", "AXWindowDeminiaturized", "AXTitleChanged", "AXValueChanged", "AXLayoutChanged", "AXSelectedChildrenChanged", "AXSelectedTextChanged", "AXRowCountChanged", "AXSelectedRowsChanged", "AXRowExpanded", "AXRowCollapsed", "AXMenuOpened", "AXMenuClosed", "AXSheetCreated", "AXDrawerCreated", "AXApplicationActivated", "AXApplicationDeactivated"]
+const UIA_CORE = "uiautomationcore.dll"
+const UIA_CHANGED = 20004
+const UIA_EVENTS = [20002, UIA_CHANGED, 20005, 20015, 20016, 20017, 20021, 20022, 20024]
+const UIA_PROPERTIES = [30001, 30005, 30008, 30010, 30022, 30045, 30047, 30070, 30079, 30086]
+
+door function held(): Watch | null {
+  return current
+}
+
+door function store(next: Watch | null) {
+  current = next
+}
+
+door function clearTrees() {
+  if (current != null) {
+    current.trees = new Map()
+  }
+}
+
+door function epochMoved(counter: int, epoch: int) {
+  if (current != null && current.counter == counter) {
+    current.epoch = epoch
+    current.trees = new Map()
+  }
+}
+
+door function addTree(key: string, tree: nativeHost.HostTree, epoch: int) {
+  if (current != null && current.epoch == epoch) {
+    current.trees.set(key, tree)
+  }
+}
+
+door function runLoop(): int uses shell fails system.Missing {
+  return system.call(macDesktop.cf("CFRunLoopGetCurrent"), ">p", [])
+}
+
+door function runMode(): int uses shell fails system.Missing {
+  return system.word(macDesktop.cf("kCFRunLoopDefaultMode"), 8)
+}
+
+door function watchMac(pid: int, callback: int, counter: int): Watch | null uses shell fails system.Missing {
+  const app = macDesktop.applicationElement(pid, macDesktop.TREE_MESSAGING_TIMEOUT_S)
+  if (app == 0) {
+    return null
+  }
+  const out = system.memory(8)
+  const status = system.call(macDesktop.ax("AXObserverCreate"), "ppp>i", [pid, callback, out])
+  const observer = system.word(out, 8)
+  system.release(out)
+  if (status != 0 || observer == 0) {
+    macDesktop.release(app)
+    return null
+  }
+  const add = macDesktop.ax("AXObserverAddNotification")
+  let watches = 0
+  for (const name of MAC_NOTICES) {
+    const key = macDesktop.cfString(name)
+    if (system.call(add, "pppp>i", [observer, app, key, counter]) == 0) {
+      watches += 1
+    }
+    macDesktop.release(key)
+  }
+  macDesktop.release(app)
+  const source = system.call(macDesktop.ax("AXObserverGetRunLoopSource"), "p>p", [observer])
+  if (watches == 0 || source == 0) {
+    macDesktop.release(observer)
+    return null
+  }
+  system.call(macDesktop.cf("CFRunLoopAddSource"), "ppp>v", [runLoop(), source, runMode()])
+  return { pid, window: 0, events: [], observer, source, counter, epoch: system.word(counter, 8), trees: new Map() }
+}
+
+door function winWindow(pid: int): int uses shell fails system.Missing {
+  const hwnd = system.call(winDesktop.fn(winDesktop.USER32, "GetForegroundWindow"), ">p", [])
+  return hwnd != 0 && winDesktop.ownerOf(hwnd) == pid ? hwnd : 0
+}
+
+door function watchWindows(pid: int, hwnd: int, callback: int, counter: int): Watch | null uses shell fails system.Missing {
+  if (hwnd == 0) {
+    return null
+  }
+  winDesktop.enterAutomation()
+  const from = winDesktop.fn(UIA_CORE, "UiaNodeFromHandle")
+  const add = winDesktop.fn(UIA_CORE, "UiaAddEvent")
+  const release = winDesktop.fn(UIA_CORE, "UiaNodeRelease")
+  const out = system.memory(8)
+  const status = system.call(from, "pp>i", [hwnd, out])
+  const node = system.word(out, 8)
+  if (status < 0 || node == 0) {
+    system.release(out)
+    return null
+  }
+  const condition = system.memory(4)
+  const request = system.memory(48)
+  system.setWord(request, 8, condition)
+  system.setWord(request + 8, 4, 1)
+  const properties = system.memory(UIA_PROPERTIES.length * 4)
+  for (let i = 0; i < UIA_PROPERTIES.length; i += 1) {
+    system.setWord(properties + i * 4, 4, UIA_PROPERTIES[i])
+  }
+  let events: int[] = []
+  for (const event of UIA_EVENTS) {
+    const props = event == UIA_CHANGED ? properties : 0
+    const count = event == UIA_CHANGED ? UIA_PROPERTIES.length : 0
+    system.setWord(out, 8, 0)
+    if (system.call(add, "pppppppp>i", [node, event, callback, winDesktop.TREE_SCOPE_SUBTREE, props, count, request, out]) >= 0 && system.word(out, 8) != 0) {
+      events.push(system.word(out, 8))
+    }
+  }
+  system.release(properties)
+  system.release(request)
+  system.release(condition)
+  system.release(out)
+  system.call(release, "p>i", [node])
+  if (events.length == 0) {
+    return null
+  }
+  return { pid, window: hwnd, observer: 0, source: 0, events, counter, epoch: system.word(counter, 8), trees: new Map() }
+}
+
+door function detach(w: Watch) uses files, shell fails system.Missing {
+  if (nativeHost.onMac()) {
+    system.call(macDesktop.cf("CFRunLoopRemoveSource"), "ppp>v", [runLoop(), w.source, runMode()])
+    macDesktop.release(w.observer)
+  } else if (nativeHost.onWindows()) {
+    const remove = winDesktop.fn(UIA_CORE, "UiaRemoveEvent")
+    for (const event of w.events) {
+      system.call(remove, "p>i", [event])
+    }
+    return
+  } else {
+    atspiDesktop.detach(w.observer)
+  }
+  system.release(w.counter)
+}
+
+door function macChanged(_observer: int, _element: int, _name: int, counter: int): int uses shell {
+  system.setWord(counter, 8, system.word(counter, 8) + 1)
+  return 0
+}
+
+door function linuxChanged(event: int, counter: int): int uses shell {
+  system.setWord(counter, 8, system.word(counter, 8) + 1)
+  atspiDesktop.releaseEvent(event) catch {}
+  return 0
+}
+
+door function attach(pid: int, window: int): Watch | null uses files, shell, clock fails system.Missing {
+  if (nativeHost.onWindows()) {
+    const epoch = system.event()
+    return watchWindows(pid, window, epoch.callback, epoch.counter)
+  }
+  const counter = system.memory(8)
+  try {
+    if (nativeHost.onMac()) {
+      const mac = watchMac(pid, system.callback(macChanged), counter)
+      if (mac == null) {
+        system.release(counter)
+      }
+      return mac
+    }
+    const observer = atspiDesktop.attach(pid, system.callback(linuxChanged), counter)
+    if (observer == 0) {
+      system.release(counter)
+      return null
+    }
+    return { pid, window: 0, events: [], observer, source: 0, counter, epoch: system.word(counter, 8), trees: new Map() }
+  } catch (e: system.Missing) {
+    system.release(counter)
+    fail e
+  }
+}
+
+function watching(pid: int): Watch | null uses files, shell, clock {
+  if (!nativeHost.listening() || pid < 1) {
+    return null
+  }
+  try {
+    const window = nativeHost.onWindows() ? winWindow(pid) : 0
+    const w = held()
+    if (w != null) {
+      if (w.pid == pid && w.window == window) {
+        return w
+      }
+      store(null)
+      detach(w)
+    }
+    const next = attach(pid, window)
+    store(next)
+    return next
+  } catch (e: system.Missing) {
+    return null
+  }
+}
+
+door function pump(ms: int) uses files, shell, clock fails system.Missing {
+  if (nativeHost.onMac()) {
+    const run = macDesktop.cf("CFRunLoopRunInMode")
+    const mode = runMode()
+    system.call(run, "pdp>i", [mode, 0], [(0.0 + ms) / 1000.0])
+  } else {
+    if (ms > 0) {
+      clock.sleep(ms)
+    }
+    if (nativeHost.onLinux()) {
+      atspiDesktop.pump()
+    }
+  }
+}
+
+door function count(counter: int): int uses shell {
+  return system.word(counter, 8)
+}
+
+function changed(pid: int, timeout: int): bool | null uses files, shell, clock, screen {
+  const prior = watching(pid)
+  if (prior == null) {
+    return null
+  }
+  const end = clock.now() + timeout
+  let delay = 0
+  while (true) {
+    pump(delay) catch { return null }
+    const epoch = count(prior.counter)
+    if (epoch != prior.epoch) {
+      epochMoved(prior.counter, epoch)
+      return true
+    }
+    const left = end - clock.now()
+    if (left <= 0 || screen.ready()) {
+      return false
+    }
+    delay = min(left, 8)
+  }
+  return false
+}
+
+function tree(ask: nativeHost.HostAsk): nativeHost.HostTree uses files, shell, clock, screen {
+  if (nativeHost.onLinux() && !atspiDesktop.started()) {
+    const ready = atspiDesktop.initialize() catch { return nativeHost.refusedTree(nativeHost.NO_TREE_READER) }
+    if (!ready) {
+      return nativeHost.refusedTree(atspiDesktop.NO_APPLICATION)
+    }
+  }
+  if (changed(ask.pid, 0) == null) {
+    return nativeHost.backendTree(ask)
+  }
+  const key = `${ask.scope}:${ask.depth}:${ask.count}:${ask.observation}`
+  const before = held()
+  if (before != null && !ask.web) {
+    const cached = before.trees.get(key)
+    if (cached != null) {
+      return cached
+    }
+  }
+  const next = nativeHost.backendTree(ask)
+  if (before != null && next.elements.length > 0 && next.reason == null && next.webContent != "pending" && changed(ask.pid, 0) == false) {
+    addTree(key, next, before.epoch)
+  }
+  return next
+}

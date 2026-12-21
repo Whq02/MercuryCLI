@@ -1,0 +1,54 @@
+const LEASE_FILENAME = "project-leases.json"
+const LEASE_STORAGE_NAMES = ["project-leases.json", "project-leases.json.pending", "project-leases.json.lock"]
+const WHOLE_TREE = ""
+const GIT_STORAGE = ".git"
+
+function isDirectoryLease(lease: string): bool {
+  return lease == WHOLE_TREE || lease.endsWith("/")
+}
+
+function segmentsOf(lease: string): string[] {
+  return (lease.endsWith("/") ? lease.slice(0, lease.length - 1) : lease).split("/")
+}
+
+function coveringDirectories(lease: string): string[] {
+  const parts = segmentsOf(lease)
+  let dirs: string[] = []
+  for (let i = 1; i < parts.length; i += 1) {
+    dirs.push(`${parts.slice(0, i).join("/")}/`)
+  }
+  return dirs
+}
+
+function commonDirectory(first: string, last: string): string {
+  let i = 0
+  while (i < first.length && i < last.length && first[i] == last[i]) {
+    i += 1
+  }
+  const shared = first.slice(0, i)
+  const cut = isDirectoryLease(first) && first == last ? shared.length : shared.lastIndexOf("/") + 1
+  return shared.slice(0, cut)
+}
+
+function isGitStorage(lease: string): bool {
+  return lease != WHOLE_TREE && segmentsOf(lease).includes(GIT_STORAGE)
+}
+
+function isLeaseStorage(lease: string): bool {
+  return LEASE_STORAGE_NAMES.some(name => lease == `${projectConfig.MERCURY_PROJECT_DIR}/${name}`)
+}
+
+function isLeaseStorageHome(lease: string): bool {
+  return lease == `${projectConfig.MERCURY_PROJECT_DIR}/`
+}
+
+function leaseCovers(lease: string, target: string): bool {
+  if (lease == target) {
+    return true
+  }
+  return isDirectoryLease(lease) && (lease == WHOLE_TREE || target.startsWith(lease))
+}
+
+function uncoveredBy(leases: string[], targets: string[]): string[] {
+  return targets.filter(target => !leases.some(lease => leaseCovers(lease, target)))
+}

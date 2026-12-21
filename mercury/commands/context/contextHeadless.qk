@@ -1,0 +1,104 @@
+const FREE_SPACE_CATEGORY = "Free space"
+const AUTO_FOLD_BUFFER_CATEGORY = "Autocompact buffer"
+
+type InspectionPlan = { mode: "apply" | "inspect", epoch: int, digest: string, messages: dialog.Turn[], reasons: string[], unknownFields: string[] }
+
+function buildContextInspectionPlan(seat: string, history: dialog.Turn[], offered: string[], model: string): InspectionPlan uses files, shell, random, clock, screen {
+  let reasons: string[] = []
+  let unknownFields: string[] = []
+  const afterBoundary = systemMessages.getMessagesAfterFoldBoundary(history)
+  const afterRewinds = checkpointRewind.projectRewoundWindows(afterBoundary)
+  if (afterRewinds.length < afterBoundary.length) {
+    reasons.push(`rewind projection excluded ${afterBoundary.length - afterRewinds.length} abandoned-exploration message(s)`)
+  }
+  const owner = resolveOwner.processOwnerForLane(seat)
+  const policy = contextSelection.resolveSelectionPolicy(null)
+  const budget = contextSelection.resolveSelectionBudget(null)
+  const note = budget.note ?? ""
+  if (note != "") {
+    unknownFields.push(note)
+  }
+  if (policy == "bounded-optional" && budget.budget == null) {
+    unknownFields.push("selection budget absent \u{2014} bounded-optional excludes nothing")
+  }
+  const staged = contextSelection.runSelectionStage(afterRewinds, policy, contextSelection.candidateIndexFor(owner), budget.budget)
+  if (staged.selection.excluded.length > 0) {
+    reasons.push(`context selection excluded ${staged.selection.excluded.length} optional item(s) (required closure ${staged.selection.requiredCount} retained${budget.source == "flag" ? "; budget: MERCURY_SELECTION_BUDGET" : ""})`)
+  }
+  const held = toolResultStorage.heldBudgetState(seat)
+  let view = staged.view
+  if (held != null) {
+    let state = held
+    state.budgetChars = toolResultStorage.UNBOUNDED
+    const unbounded = tools.records(offered).filter(t => t.maxResultSizeChars == toolResultStorage.UNBOUNDED).map(t => t.name)
+    view = toolResultStorage.applyToolResultBudget(staged.view, state, [...pruneProtections.PROTECTED_TOOL_NAMES, ...unbounded], model)
+  } else {
+    unknownFields.push("contentReplacementState absent \u{2014} no budget transform in this lane")
+  }
+  return { mode: "inspect", epoch: contextEpochs.getContextEpoch(owner).epoch, digest: requestGauge.requestGaugeDigest(view), messages: view, reasons, unknownFields }
+}
+
+function pctOf(tokens: int, window: int): string {
+  if (window <= 0) {
+    return "0.0%"
+  }
+  const tenths = (tokens * 1000 + window / 2) / window
+  return `${tenths / 10}.${tenths % 10}%`
+}
+
+function renderContextUsageMarkdown(data: analyzeContext.ContextData): string {
+  let lines = ["## Context Usage", "", `**Model:** ${data.model}`, `**Tokens:** ${textFormat.formatTokens(data.totalTokens)} / ${textFormat.formatModelWindow(data.rawMaxTokens, localCatalogue.isLocalModelId(data.model))} (${data.percentage}%)`]
+  const ordinary = data.categories.filter(cat => cat.name != FREE_SPACE_CATEGORY && cat.name != AUTO_FOLD_BUFFER_CATEGORY && cat.tokens > 0)
+  const freeSpace = data.categories.find(cat => cat.name == FREE_SPACE_CATEGORY && cat.tokens > 0)
+  const buffer = data.categories.find(cat => cat.name == AUTO_FOLD_BUFFER_CATEGORY && cat.tokens > 0)
+  if (ordinary.length > 0) {
+    lines = lines.concat(["", "### Estimated usage by category", "", "| Category | Tokens | Percentage |", "|----------|--------|------------|"])
+    for (const cat of ordinary) {
+      lines.push(`| ${cat.name} | ${textFormat.formatTokens(cat.tokens)} | ${pctOf(cat.tokens, data.rawMaxTokens)} |`)
+    }
+    if (freeSpace != null) {
+      lines.push(`| ${freeSpace.name} | ${textFormat.formatTokens(freeSpace.tokens)} | ${pctOf(freeSpace.tokens, data.rawMaxTokens)} |`)
+    }
+    if (buffer != null) {
+      lines.push(`| ${buffer.name} | ${textFormat.formatTokens(buffer.tokens)} | ${pctOf(buffer.tokens, data.rawMaxTokens)} |`)
+    }
+  }
+  if (data.mcpTools.length > 0) {
+    lines = lines.concat(["", "### MCP Tools", "", "| Tool | Server | Tokens |", "|------|--------|--------|"])
+    for (const tool of data.mcpTools) {
+      lines.push(`| ${tool.name} | ${tool.serverName} | ${textFormat.formatTokens(tool.tokens)} |`)
+    }
+  }
+  if (data.memoryFiles.length > 0) {
+    lines = lines.concat(["", "### Memory Files", "", "| Type | Path | Tokens |", "|------|------|--------|"])
+    for (const file of data.memoryFiles) {
+      lines.push(`| ${file.type} | ${file.path} | ${textFormat.formatTokens(file.tokens)} |`)
+    }
+  }
+  const skills = data.skills
+  if (skills != null && skills.tokens > 0 && skills.skillFrontmatter.length > 0) {
+    lines = lines.concat(["", "### Skills", "", "| Skill | Source | Tokens |", "|-------|--------|--------|"])
+    for (const skill of skills.skillFrontmatter) {
+      lines.push(`| ${skill.name} | ${settingSources.getSourceDisplayName(skill.source)} | ${textFormat.formatTokens(skill.tokens)} |`)
+    }
+    const trunc = skills.listingTruncation
+    if (trunc != null && (trunc.nameOnly > 0 || trunc.withheld > 0)) {
+      let parts: string[] = []
+      if (trunc.nameOnly > 0) {
+        parts.push(`${trunc.nameOnly} entries name-only`)
+      }
+      if (trunc.withheld > 0) {
+        parts.push(`${trunc.withheld} name(s) withheld`)
+      }
+      lines = lines.concat(["", `Skill listing degraded by its budget: ${parts.join(", ")}`])
+    }
+  }
+  return lines.join("\n").trimEnd()
+}
+
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, random, clock, network {
+  const offered = useChatSession.offeredParts(chatting.selector)
+  const plan = buildContextInspectionPlan("", transcriptReader.history(chatting.kept.record), offered.request.tools.map(tool => tool.name), offered.request.model)
+  const data = analyzeContext.analyzeContextUsage(plan.messages, offered.request, offered.effective, offered.context, useMercuryTokens.theme(), 0, plan.messages)
+  return processSlashCommand.said("context", "", renderContextUsageMarkdown(data), true, chatting)
+}

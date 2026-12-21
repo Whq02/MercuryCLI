@@ -1,0 +1,40 @@
+type TitleFrame = { frame: int, at: int, animating: bool }
+
+let held: TitleFrame = { frame: 0, at: 0, animating: false }
+let awake = false
+
+function focusedInputDialogOf(state: AppStateStore.AppState): string {
+  const c = state.composer
+  if (c.permission != null) {
+    return "tool-permission"
+  }
+  return c.modal != null || c.popup != null || c.picker != null || c.model || c.command ? "dialog" : ""
+}
+
+function titleAnimating(isLoading: bool, focusedInputDialog: string): bool {
+  return isLoading && focusedInputDialog == ""
+}
+
+door function titleMark(animating: bool, focused: bool, now: int): string {
+  if (animating != held.animating) {
+    held = { ...held, at: now, animating }
+  }
+  if (!(animating && focused)) {
+    held.at = now
+  } else if (now - held.at >= osc.TITLE_INTERVAL_MS) {
+    held = { ...held, frame: (held.frame + 1) % osc.TITLE_FRAMES.length, at: now }
+  }
+  return animating ? osc.TITLE_FRAMES[held.frame] : glyphs.GLYPH.spark
+}
+
+door function keptAwake() uses files, shell, clock {
+  if (held.animating == awake) {
+    return
+  }
+  awake = held.animating
+  if (awake) {
+    preventSleep.startPreventSleep()
+  } else {
+    preventSleep.stopPreventSleep()
+  }
+}

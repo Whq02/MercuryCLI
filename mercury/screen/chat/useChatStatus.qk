@@ -1,0 +1,34 @@
+type SeatClock = { began: int, pausedMs: int, pauseStart: int }
+
+let seat: SeatClock = { began: 0, pausedMs: 0, pauseStart: -1 }
+
+door function seatBegan(began: int, asking: bool, now: int): int {
+  if (began != seat.began) {
+    seat = { began, pausedMs: 0, pauseStart: -1 }
+  }
+  if (began == 0) {
+    return 0
+  }
+  if (asking && seat.pauseStart < 0) {
+    seat.pauseStart = now
+  } else if (!asking && seat.pauseStart >= 0) {
+    seat = { ...seat, pausedMs: seat.pausedMs + now - seat.pauseStart, pauseStart: -1 }
+  }
+  return began + seat.pausedMs + (seat.pauseStart >= 0 ? now - seat.pauseStart : 0)
+}
+
+function onlySleepToolActive(l: streamToScreen.Live): bool {
+  if (l.running.length == 0) {
+    return false
+  }
+  for (const id of l.running) {
+    if (!l.blocks.some(block => block.kind == "call" && block.id == id && block.name == "Sleep")) {
+      return false
+    }
+  }
+  return true
+}
+
+function statusLive(state: AppStateStore.AppState): streamToScreen.Live {
+  return { ...state.live, began: seatBegan(state.live.began, state.composer.asks.length > 0, state.now) }
+}

@@ -1,0 +1,63 @@
+type Output = { matches: string[], query: string, total_deferred_tools: int, match_lines: string[], unresolved: string[], resolved: string[], suggestions: string[], pending_mcp_servers: string[] }
+
+const TOOL: tool.Tool = { checkPermissions: tool.allows, name: namesToolSearch.TOOL_SEARCH_TOOL_NAME, isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: "", schema: prompts.TOOL_SEARCH_SCHEMA, call, promptFor: model => toolSearchPrompt.getPrompt(deferralWire.deferralWireFormFor(model).form, runtimePosture.isUnattendedRun()), isReadOnly: (_given, _seat) => true }
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, clock, shell, screen, random, secrets {
+  const output = toolSearchCall.runSearch(given, use)
+  if (output.matches.length > 0) {
+    return { kind: "result", id: use.id, text: "", failed: false, references: output.matches, toolUseResult: toolUseResult(output) }
+  }
+  const base = output.unresolved.length > 0 ? selectMissText(output) : resultText.format(discoveryWords.TOOL_EMPTY, [["query", output.query]])
+  const suffix = output.pending_mcp_servers.length > 0 ? resultText.format(discoveryWords.MCP_CONNECTING, [["names", output.pending_mcp_servers.join(", ")]]) : null
+  return { kind: "result", id: use.id, text: base.today + (suffix?.today ?? ""), modelText: base.text + (suffix?.text ?? ""), failed: false, toolUseResult: toolUseResult(output) }
+}
+
+function quoted(name: string): string {
+  return `"${name}"`
+}
+
+function orList(items: string[]): string {
+  if (items.length <= 1) {
+    return items.join("")
+  }
+  return `${items.slice(0, items.length - 1).join(", ")} or ${items[items.length - 1]}`
+}
+
+function selectMissText(output: Output): resultText.Pair {
+  const misses = orList(output.unresolved.map(quoted))
+  if (output.suggestions.length == 0 || output.suggestions.length != output.unresolved.length) {
+    return resultText.format(discoveryWords.TOOL_MISS, [["misses", misses]])
+  }
+  return resultText.format(discoveryWords.TOOL_NEAR, [["misses", misses], ["suggestions", orList(output.suggestions.map(quoted))], ["retry", output.resolved.concat(output.suggestions).join(",")]])
+}
+
+function toolUseResult(output: Output): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("matches", names(output.matches))
+  out.set("query", { kind: "string", string: output.query })
+  out.set("total_deferred_tools", { kind: "int", int: output.total_deferred_tools })
+  if (output.match_lines.length > 0) {
+    out.set("match_lines", names(output.match_lines))
+  }
+  if (output.unresolved.length > 0) {
+    out.set("unresolved", names(output.unresolved))
+  }
+  if (output.resolved.length > 0) {
+    out.set("resolved", names(output.resolved))
+  }
+  if (output.suggestions.length > 0) {
+    out.set("suggestions", names(output.suggestions))
+  }
+  if (output.pending_mcp_servers.length > 0) {
+    out.set("pending_mcp_servers", names(output.pending_mcp_servers))
+  }
+  return { kind: "map", map: out }
+}
+
+function names(items: string[]): json.Value {
+  let out: json.Value[] = []
+  for (const item of items) {
+    out.push({ kind: "string", string: item })
+  }
+  return { kind: "list", list: out }
+}

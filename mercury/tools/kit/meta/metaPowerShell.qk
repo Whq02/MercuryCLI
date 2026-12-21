@@ -1,0 +1,50 @@
+type SearchOrRead = { isSearch: bool, isRead: bool }
+
+const NEUTRAL = ["write-output", "write-host"]
+const SEARCH = ["select-string", "get-childitem", "findstr", "where.exe"]
+const READ = ["get-content", "get-item", "test-path", "resolve-path", "get-process", "get-service", "get-childitem", "get-location", "get-filehash", "get-acl", "format-hex"]
+
+const SAFE_REDIRECTS = regex.compile("[0-9*]?>>?(?:&\\d|[ \\t]*\\$null(?=$|[\\s;|\\r\\n&]))", "i")
+const FRAGMENT_CUT = regex.compile("[;|\\r\\n]|&&|\\|\\|", "")
+const SPACES = regex.compile("\\s+", "")
+
+function isPowerShellSearchOrRead(command: string): SearchOrRead {
+  const neither: SearchOrRead = { isSearch: false, isRead: false }
+  const trimmed = command.trim()
+  if (trimmed == "" || powershellReadOnlyValidation.hasSyncSecurityConcerns(trimmed)) {
+    return neither
+  }
+  const withoutSafeRedirects = regex.replace(SAFE_REDIRECTS, powershellReadOnlyValidation.stripPowerShellQuotes(trimmed), "")
+  if (withoutSafeRedirects.includes(">")) {
+    return neither
+  }
+  let isSearch = false
+  let isRead = false
+  let sawReal = false
+  for (const fragment of regex.split(FRAGMENT_CUT, withoutSafeRedirects)) {
+    const first = regex.split(SPACES, fragment.trim())[0]
+    if (first == "") {
+      continue
+    }
+    const lower = first.toLowerCase()
+    const canonical = lower.includes(".") ? lower : powershellReadOnlyValidation.resolveToCanonical(first)
+    if (NEUTRAL.includes(canonical)) {
+      continue
+    }
+    if (!SEARCH.includes(canonical) && !READ.includes(canonical)) {
+      return neither
+    }
+    sawReal = true
+    isSearch = isSearch || SEARCH.includes(canonical)
+    isRead = isRead || READ.includes(canonical)
+  }
+  return sawReal ? { isSearch, isRead } : neither
+}
+
+function isReadOnly(given: json.Value): bool uses files, shell, clock, random, screen {
+  const command = wirecore.text(given, "command")
+  if (command == "" || powershellReadOnlyValidation.hasSyncSecurityConcerns(command)) {
+    return false
+  }
+  return powershellReadOnlyValidation.isReadOnlyCommand(command, powershellParser.parsePowerShellCommand(command.trim()))
+}

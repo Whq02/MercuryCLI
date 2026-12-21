@@ -1,0 +1,132 @@
+const VIEW = "samples"
+
+const NOW_TICK_MS = 15000
+
+type Model = { rows: connectorTypes.SampleRowV1[], selectedId: string | null, cursor: int, ticked: int }
+
+let held: Model = { rows: [], selectedId: null, cursor: 0, ticked: 0 }
+
+door function keep(model: Model) {
+  held = model
+}
+
+door function kept(): Model {
+  return held
+}
+
+function computeSessionWindow(sel: int, total: int, size: int): [int, int] {
+  if (total <= size) {
+    return [0, total]
+  }
+  const clampedSel = max(0, min(sel, total - 1))
+  const start = max(0, min(clampedSel - (size - 2), total - size))
+  return [start, start + size]
+}
+
+function open(now: int) uses files, shell, network, clock, random, screen {
+  keep({ rows: sampleFacts.sampleRowsOf(processState.getSessionId()), selectedId: null, cursor: 0, ticked: now })
+}
+
+function refresh(now: int): bool uses files, shell, network, clock, random, screen {
+  if (!chat.popupOpen(VIEW)) {
+    return false
+  }
+  const rows = sampleFacts.sampleRowsOf(processState.getSessionId())
+  const model = kept()
+  if (rows == model.rows && now - model.ticked < NOW_TICK_MS) {
+    return false
+  }
+  keep({ ...model, rows, ticked: now })
+  return true
+}
+
+function selectedIndex(model: Model): int {
+  for (let i = 0; i < model.rows.length; i += 1) {
+    if (model.rows[i].id == model.selectedId) {
+      return i
+    }
+  }
+  return Math.max(0, Math.min(model.cursor, model.rows.length - 1))
+}
+
+function moved(model: Model, index: int): Model {
+  if (model.rows.length == 0) {
+    return model
+  }
+  const next = Math.max(0, Math.min(model.rows.length - 1, index))
+  return { ...model, selectedId: model.rows[next].id, cursor: next }
+}
+
+function opened(sample: connectorTypes.SampleRowV1 | null) uses files, shell {
+  const url = sample?.url
+  if (url != null) {
+    sampleOpen.openSampleUrl(url)
+  }
+}
+
+function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settingsPopup.Body {
+  const t = useMercuryTokens.tokens()
+  const model = kept()
+  const samples = model.rows
+  if (samples.length == 0) {
+    return { rows: [color.paint(samplesListText.SAMPLES_EMPTY_LINE, t.textMuted)] }
+  }
+  const width = geometry.width
+  const selected = selectedIndex(model)
+  const title = color.bold(samplesListText.samplesListTitle(samples.length), t.textPrimary)
+  const hint = color.paint(`\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}${samplesListText.SAMPLES_LIST_HINT}`, t.textMuted)
+  let rows = [wrap.clip(title + compositor.spaces(width - wrap.width(title) - wrap.width(hint)) + hint, width, "\u{2026}")]
+  const shown = computeSessionWindow(selected, samples.length, samplesListText.SAMPLES_LIST_WINDOW)
+  const start = shown[0]
+  const end = shown[1]
+  if (start > 0) {
+    rows.push(ThemedText.dimColor(`\u{2191} ${start} more above`))
+  }
+  for (let index = start; index < end; index += 1) {
+    const sample = samples[index]
+    const isSelected = index == selected
+    const lead = isSelected ? color.bold(`${glyphs.GLYPH.prompt} `, t.textPrimary) : "  "
+    const mark = color.paint(`${sample.glyph} `, sample.state == "approved" ? t.success : sample.state == "changes-needed" ? t.warning : t.textMuted)
+    const text = color.paint(samplesListText.sampleListRow(sample, now), isSelected ? t.textPrimary : t.textSecondary)
+    rows = rows.concat(InteractiveRow.InteractiveRow([lead + mark + text], width, InteractiveRow.row(isSelected, sample.url == null), `samples ${sample.id}`, t))
+  }
+  if (end < samples.length) {
+    rows.push(ThemedText.dimColor(`\u{2193} ${samples.length - end} more`))
+  }
+  return { rows }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, key: keys.Key): settingsPopup.Pressed uses files, shell {
+  const model = kept()
+  const selected = selectedIndex(model)
+  const target = popupList.popupListMotion(key, selected, model.rows.length, samplesListText.SAMPLES_LIST_WINDOW)
+  if (target != null) {
+    keep(moved(model, target))
+    return { position: request.position }
+  }
+  const found = keysResolver.resolveKeyWithChordState(key, ["Confirmation"], KeybindingProviderSetup.bindings(files.system()), [])
+  if (found.type != "match") {
+    return { position: request.position }
+  }
+  switch (found.action) {
+    case "confirm:no":
+      return { position: request.position, close: true }
+    case "confirm:previous":
+      keep(moved(model, selected - 1))
+    case "confirm:next":
+      keep(moved(model, selected + 1))
+    case "confirm:yes":
+      opened(model.rows[selected] ?? null)
+  }
+  return { position: request.position }
+}
+
+function clicked(id: string) uses files, shell {
+  const model = kept()
+  for (let i = 0; i < model.rows.length; i += 1) {
+    if (model.rows[i].id == id) {
+      keep(moved(model, i))
+      opened(model.rows[i])
+    }
+  }
+}

@@ -1,0 +1,278 @@
+type Center = { view: string, subtitle: string, footer: string, footerWarning: string, captureInput: bool, closeKeys: footerHint.FooterCloseKeys, bodyScrolls: bool, top?: int }
+
+const CENTER_CLOSE = "dismiss"
+
+function ProductLockup(view: string, subtitle: string, separator: string, plain: bool, t: mercuryTokens.Tokens): string {
+  const title = `Mercury${separator}${view}`
+  if (plain) {
+    return color.bold(subtitle == "" ? title : `${title}${itemGap.GAP}${subtitle}`, t.textPrimary)
+  }
+  const lockup = t.focalRamp.length > 1 ? focalRamp.rampSegments(title, t.focalRamp, 0, 0).map(segment => color.bold(segment.text, segment.color)).join("") : assets.Wordmark("") + color.paint(`${separator}${view}`, t.textMuted)
+  return subtitle == "" ? lockup : lockup + color.paint(itemGap.GAP, t.textMuted) + color.paint(subtitle, t.textPrimary)
+}
+
+function Panel(children: string[], width: int, accentBorder: bool, t: mercuryTokens.Tokens): string[] {
+  const edge = color.paint("\u{2502}", accentBorder ? t.accent : t.textMuted)
+  return children.map(row => `${edge} ${compositor.fit(row, max(0, width - 3))} `)
+}
+
+function SectionHeader(children: string, count: int, width: int, t: mercuryTokens.Tokens): string {
+  const head = color.bold(children, t.textPrimary) + (count >= 0 ? color.paint(` (${count})`, t.textMuted) : "")
+  const rule = max(0, width - wrap.width(head) - 1)
+  return head + " " + color.paint(repeat("\u{2500}", rule).join(""), t.borderSubtle)
+}
+
+function EmptyState(title: string, hint: string, tone: "idle" | "gated" | "danger", t: mercuryTokens.Tokens): string[] {
+  return EmptyStateWith(tone == "danger" ? glyphs.GLYPH.failed : (tone == "gated" ? glyphs.GLYPH.warn : glyphs.GLYPH.pending), title, hint, tone, t)
+}
+
+function EmptyStateWith(glyph: string, title: string, hint: string, tone: "idle" | "gated" | "danger", t: mercuryTokens.Tokens): string[] {
+  const ink = tone == "danger" ? t.failure : (tone == "gated" ? t.warning : t.textMuted)
+  const head = color.paint(`${glyph} `, ink) + color.paint(title, t.textSecondary)
+  return hint == "" ? [head] : [head, color.paint(hint, t.textMuted)]
+}
+
+function guideRows(center: Center, columns: int): int {
+  const words = footerHint.composeFooterHint(center.footer, center.closeKeys, center.captureInput)
+  if (!words.includes("pgup/pgdn")) {
+    return 1
+  }
+  return wrap.lines((center.footerWarning == "" ? "" : `${center.footerWarning}${itemGap.GAP}`) + words, max(1, columns - 4)).length
+}
+
+function CommandCenter(center: Center, body: string[], columns: int, slotRows: int, isCompact: bool, t: mercuryTokens.Tokens): string[] {
+  const warnPrefix = center.footerWarning == "" ? "" : `${center.footerWarning}${itemGap.GAP}`
+  const footerBudget = max(0, columns - 4)
+  const footerWords = footerHint.composeFooterHint(center.footer, center.closeKeys, center.captureInput)
+  const fullKeyGuide = footerWords.includes("pgup/pgdn")
+  const plainBudget = max(0, footerBudget - wrap.width(warnPrefix))
+  const packed = fullKeyGuide ? footerWords : footerHint.packFooter(footerWords, plainBudget)
+  const footerText = center.bodyScrolls ? footerHint.packFooter(`\u{2191}\u{2193} scroll${itemGap.GAP}pgup/pgdn page${itemGap.GAP}${packed}`, plainBudget) : packed
+  const room = isCompact ? max(1, columns) : max(1, footerBudget)
+  const drawn = (center.footerWarning == "" ? "" : color.paint(center.footerWarning, t.warning) + (footerText == "" ? "" : color.paint(itemGap.GAP, t.textMuted))) + color.paint(footerText, t.textMuted)
+  const guide = (fullKeyGuide ? wrap.lines(drawn, room) : [wrap.clip(drawn, room, "\u{2026}")]).map(row => center.closeKeys == "none" ? row : click.bare(row, CENTER_CLOSE))
+  const lockup = ProductLockup(center.view, center.subtitle, " \u{2014} ", isCompact, t)
+  const cap = commandCenterBodyRows(center, columns, slotRows, isCompact)
+  if (isCompact) {
+    const headRows = slotRows > 1 ? 1 : 0
+    const footRows = slotRows > 2 ? min(guide.length, slotRows - 2) : 0
+    const head: string[] = headRows > 0 ? [lockup] : []
+    return [...head, ...windowed(body, center.top ?? 0, cap, max(1, columns)), ...guide.slice(0, footRows)]
+  }
+  const lines = [lockup, ...windowed(body, center.top ?? 0, cap, max(1, columns - 4)), "", ...(footerText == "" && center.footerWarning == "" ? [] : guide)]
+  return compositor.box(lines, columns, lines.length + 2, color.ink(t.borderStrong), 1)
+}
+
+function commandCenterBodyRows(center: Center, columns: int, slotRows: int, isCompact: bool): int {
+  const warnPrefix = center.footerWarning == "" ? "" : `${center.footerWarning}${itemGap.GAP}`
+  const footerBudget = max(0, columns - 4)
+  const footerWords = footerHint.composeFooterHint(center.footer, center.closeKeys, center.captureInput)
+  const guideRows = footerWords.includes("pgup/pgdn") ? wrap.lines(`${warnPrefix}${footerWords}`, max(1, footerBudget)).length : 1
+  if (isCompact) {
+    const headRows = slotRows > 1 ? 1 : 0
+    const footRows = slotRows > 2 ? min(guideRows, slotRows - 2) : 0
+    return max(0, slotRows - headRows - footRows)
+  }
+  return max(1, slotRows - 5 - (guideRows - 1))
+}
+
+function windowed(body: string[], top: int, cap: int, width: int): string[] {
+  if (body.length <= cap) {
+    return body
+  }
+  const from = min(max(0, top), body.length - cap)
+  return popupList.PopupListViewport(body.slice(from, from + cap), width, from, body.length - from - cap)
+}
+
+function followed(top: int, from: int, to: int, cap: int, total: int): int {
+  if (total <= cap) {
+    return 0
+  }
+  let next = min(max(0, top), total - cap)
+  if (to >= next + cap) {
+    next = to - cap + 1
+  }
+  if (from < next) {
+    next = from
+  }
+  return min(max(0, next), total - cap)
+}
+
+function progressBar(t: mercuryTokens.Tokens, value: float, most: int, width: int, showPct: bool): string {
+  const cells = max(0, width)
+  const v = Number.isNaN(value) ? 0.0 : value
+  const scale: float = most
+  let frac = most > 0 ? v / scale : 0.0
+  if (frac < 0.0) {
+    frac = 0.0
+  }
+  if (frac > 1.0) {
+    frac = 1.0
+  }
+  const pct = most > 0 ? Math.round((v < 0.0 ? 0.0 : v) / scale * 100.0) : 0
+  const span: float = cells
+  let filled = min(cells, max(0, Math.round(frac * span)))
+  if (cells > 1) {
+    if (frac > 0.0 && filled == 0) {
+      filled = 1
+    }
+    if (frac < 1.0 && filled == cells) {
+      filled = cells - 1
+    }
+  }
+  const tone = widgetsTheme.gaugeColorOf(t, pct)
+  const ramp = mercuryTokens.spectralRamp(tone, t.surface0, mercuryTokens.SPECTRAL_STOPS, 30)
+  let parts: string[] = []
+  for (let i = 0; i < filled; i += 1) {
+    parts.push(color.paint(glyphs.GLYPH.barFull, ramp.length == 1 ? tone : ramp[min(ramp.length - 1, i * ramp.length / max(1, cells))]))
+  }
+  parts.push(color.paint(repeat(glyphs.GLYPH.barEmpty, cells - filled).join(""), t.textMuted))
+  if (showPct) {
+    parts.push(color.paint(` ${pct}%`, tone))
+  }
+  return parts.join("")
+}
+
+const USAGE_METER_CELLS = 4
+
+function elevatedGeometry(slot: settingsPopup.SettingsPopupGeometry): settingsPopup.SettingsPopupGeometry {
+  const rows = slot.rowBudget + 2
+  return { width: slot.width, inner: slot.compact ? max(1, slot.width) : max(1, slot.width - 4), rowBudget: max(1, rows - (slot.compact ? 2 : 5)), compact: slot.compact }
+}
+
+function ElevatedCenter(found: settingsPopup.Body, view: string, folder: string, slot: settingsPopup.SettingsPopupGeometry, t: mercuryTokens.Tokens): string[] {
+  const inner = elevatedGeometry(slot).inner
+  const center: Center = { view: found.view ?? view, subtitle: found.subtitle ?? "", footer: found.hint ?? folder, footerWarning: found.warning ?? "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  let rows: string[] = []
+  for (const line of found.rows) {
+    rows.push(wrap.clip(line, inner, "\u{2026}"))
+  }
+  return CommandCenter(center, rows, slot.width, slot.rowBudget + 2, slot.compact, t)
+}
+
+type KVRow = { k: string, v: string, tone: int | null, note: string, fit: "middle" | "end" | "" }
+
+type TraceEvent = { time: string, tool: string, risk: "low" | "medium" | "high" | "", surface: string, duration: string, ok: bool | null, killed: bool }
+
+const TRACE_TOOL_WIDTH = 16
+const TRACE_SURFACE_WIDTH = 14
+
+function Sep(t: mercuryTokens.Tokens): string {
+  return color.paint(` ${glyphs.GLYPH.sep} `, t.textMuted)
+}
+
+function FreshnessLine(at: int, now: int, source: string, staleMs: int, t: mercuryTokens.Tokens): string {
+  const stale = freshness.freshnessTone(now, at, staleMs) == "stale"
+  return color.paint(`${source != "" ? `${source}${itemGap.GAP}` : ""}${freshness.formatFreshness(now, at)}${stale ? `${itemGap.GAP}stale` : ""}`, stale ? t.warning : t.textMuted)
+}
+
+function StateBadge(state: cockpitTypes.SnapshotState, label: string, mono: bool, t: mercuryTokens.Tokens): string {
+  const s = widgetsTheme.stateStyleOf(t, state)
+  return color.paint(s.glyph, s.color) + color.paint(` ${label != "" ? label : s.label}`, mono ? t.textSecondary : s.color)
+}
+
+function chipTone(t: mercuryTokens.Tokens, tone: string): int {
+  switch (tone) {
+    case "active":
+      return t.success
+    case "warn":
+      return t.warning
+    case "danger":
+      return t.failure
+    case "idle":
+      return t.textMuted
+    case "accent":
+      return t.accent
+    default:
+      return t.textSecondary
+  }
+}
+
+function Chip(tone: string, solid: bool, text: string, t: mercuryTokens.Tokens): string {
+  const words = `[ ${text} ]`
+  return solid ? color.bold(words, chipTone(t, tone)) : color.paint(words, chipTone(t, tone))
+}
+
+function KeyValueGrid(rows: KVRow[], keyWidth: int, width: int, t: mercuryTokens.Tokens): string[] {
+  let out: string[] = []
+  for (const r of rows) {
+    const key = color.paint(glyphs.padTo(r.k, keyWidth), t.textMuted)
+    const tone = r.tone ?? t.textPrimary
+    const note = r.note != "" ? color.paint(` ${r.note}`, t.textMuted) : ""
+    if (r.fit == "") {
+      for (const line of wrap.lines(key + color.paint(r.v, tone) + note, max(1, width))) {
+        out.push(line)
+      }
+      continue
+    }
+    const room = max(0, width - keyWidth)
+    const value = color.paint(r.v, tone) + note
+    const fitted = wrap.width(value) <= room ? value : r.fit == "middle" ? color.paint(glyphs.truncateMiddleToWidth(wrap.plain(value), room), tone) : wrap.clip(value, room, "\u{2026}")
+    out.push(key + fitted)
+  }
+  return out
+}
+
+function Sparkline(values: float[], hue: int | null, most: float | null, t: mercuryTokens.Tokens): string {
+  let hi = 0.0
+  for (const v of values) {
+    hi = v > hi ? v : hi
+  }
+  const top = most ?? hi
+  const steps: float = glyphs.SPARK.length - 1
+  let cells = ""
+  for (const v of values) {
+    if (!(v > 0.0) || top <= 0.0) {
+      cells += glyphs.SPARK[0]
+    } else {
+      cells += glyphs.SPARK[max(1, min(glyphs.SPARK.length - 1, Math.round(v / top * steps)))]
+    }
+  }
+  return color.paint(cells, hue ?? t.info)
+}
+
+function WarningBanner(tone: "warn" | "danger" | "info", title: string, detail: string, width: int, t: mercuryTokens.Tokens): string[] {
+  const hue = tone == "danger" ? t.failure : tone == "info" ? t.info : t.warning
+  const glyph = tone == "danger" ? glyphs.GLYPH.failed : tone == "info" ? glyphs.GLYPH.trace : glyphs.GLYPH.warn
+  const text = color.bold(`${glyph} ${title}`, hue) + (detail != "" ? color.paint(`${itemGap.GAP}${detail}`, t.textMuted) : "")
+  const edge = color.paint("\u{2502}", hue)
+  return wrap.lines(text, max(1, width - 3)).map(line => `${edge} ${line}`)
+}
+
+function TraceRow(e: TraceEvent, toolWidth: int, surfaceWidth: int, t: mercuryTokens.Tokens): string {
+  const riskColor = e.risk == "high" ? t.failure : e.risk == "medium" ? t.warning : e.risk == "low" ? t.success : t.textMuted
+  const ok = e.ok
+  const mark = e.killed ? color.paint(glyphs.GLYPH.killed, t.failure) : ok == false ? color.paint(glyphs.GLYPH.failed, t.failure) : ok == true ? color.paint(glyphs.GLYPH.ok, t.success) : " "
+  return color.paint(`${e.time} `, t.textMuted) + color.paint(glyphs.padTo(e.tool, toolWidth), e.killed ? t.textMuted : t.textPrimary) + color.paint(glyphs.padTo(e.risk != "" ? e.risk : "?", 7), riskColor) + color.paint(glyphs.padTo(e.surface != "" ? e.surface : "?", surfaceWidth), t.textSecondary) + color.paint(glyphs.padTo(e.duration, 7), t.textMuted) + mark + (e.killed ? color.paint(" killed", t.failure) : "")
+}
+
+function ActivityFeed(events: TraceEvent[], showHeader: bool, t: mercuryTokens.Tokens): string[] {
+  let out: string[] = []
+  if (showHeader) {
+    out.push(color.paint(`${glyphs.padTo("time", 9)}${glyphs.padTo("tool", 16)}${glyphs.padTo("risk", 7)}${glyphs.padTo("surface", 14)}${glyphs.padTo("dur", 7)}ok`, t.textMuted))
+  }
+  for (const e of events) {
+    out.push(TraceRow(e, TRACE_TOOL_WIDTH, TRACE_SURFACE_WIDTH, t))
+  }
+  return out
+}
+
+function UsageMeter(t: mercuryTokens.Tokens, window: string, value: float | null, most: int, resetIn: string, state: cockpitTypes.SnapshotState, hint: string, labelWidth: int, compact: bool, numberOnly: bool): string {
+  const reset = resetIn != "" ? color.paint(compact ? ` ${resetIn}` : `${itemGap.GAP}resets ${resetIn}`, t.textMuted) : ""
+  if (state != "live" || value == null || !Number.isFinite(value)) {
+    const s = widgetsTheme.stateStyleOf(t, state == "live" ? "unavailable" : state)
+    if (compact) {
+      return color.paint(`${window} `, t.textMuted) + color.paint(s.glyph, s.color)
+    }
+    return color.paint(`${glyphs.padTo(window, labelWidth)} `, t.textMuted) + color.paint(`${s.glyph} `, s.color) + color.paint(hint != "" ? hint : s.label, t.textSecondary)
+  }
+  if (!compact) {
+    return color.paint(`${glyphs.padTo(window, labelWidth)} `, t.textMuted) + progressBar(t, value, most, 8, true) + reset
+  }
+  const scale: float = most
+  const pct = Math.round((value < 0.0 ? 0.0 : value) / scale * 100.0)
+  if (numberOnly) {
+    return color.paint(`${window} `, t.textMuted) + color.paint(`${pct}%`, widgetsTheme.gaugeColorOf(t, pct)) + reset
+  }
+  return color.paint(`${window} `, t.textMuted) + progressBar(t, value, most, USAGE_METER_CELLS, false) + color.paint(` ${pct}%`, t.textMuted) + reset
+}

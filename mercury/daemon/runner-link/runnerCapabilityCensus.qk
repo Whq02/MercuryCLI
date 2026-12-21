@@ -1,0 +1,38 @@
+type CapabilityHold = { kind: string, count: int, external: bool, words: string }
+
+const WAITING_CREWMATE = "waiting crewmate"
+
+function runnerCapabilityHolds(pendingControlRequests: int): CapabilityHold[] uses files, shell, clock {
+  let holds: CapabilityHold[] = []
+  if (pendingControlRequests > 0) {
+    holds.push({ kind: "pending control request", count: pendingControlRequests, external: false, words: "" })
+  }
+  const browsers = browserActor.liveBrowserSessionCensus().length
+  if (browsers > 0) {
+    holds.push({ kind: "browser", count: browsers, external: true, words: "" })
+  }
+  const services = serviceManager.liveServiceChildren().length
+  if (services > 0) {
+    holds.push({ kind: "service", count: services, external: true, words: "" })
+  }
+  return holds
+}
+
+function capabilityHoldWords(holds: CapabilityHold[]): string | null {
+  if (holds.length == 0) {
+    return null
+  }
+  let said: string[] = []
+  let lost: string[] = []
+  for (const h of holds) {
+    if (h.words == "") {
+      lost.push(`${h.count} ${h.kind}${h.count == 1 ? "" : "s"}${h.external ? " (a live process)" : ""}`)
+    } else {
+      said.push(h.words)
+    }
+  }
+  if (lost.length > 0) {
+    said = [`${lost.join(", ")} would not survive a park`].concat(said)
+  }
+  return said.join("; ")
+}

@@ -1,0 +1,112 @@
+type Surface = { rows: string[], row: int, column: int }
+
+type Open = { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State } | { kind: "rewind", rewind: RewindPicker.State } | { kind: "costThreshold", costThreshold: Select.State, cost: float } | { kind: "crashResume", crashResume: CrashResumeDialog.State } | { kind: "worktreeExit", worktreeExit: WorktreeExitDialog.State } | { kind: "cloudSeatAsk", cloudSeatAsk: CloudSeatAskCard.State }
+
+type Pressed = { surface: Open | null, act: "none" | "insert" | "run" | "action" | "order", text: string }
+
+const EXTERNAL_EDITOR_TEXT = "editing in your external editor \u{2014} save and close to continue"
+
+function opened(action: string): Open | null {
+  switch (action) {
+    case "app:fileOpen":
+      return { kind: "fileOpen", fileOpen: MercuryFileOpen.open() }
+    case "app:contentSearch":
+      return { kind: "contentSearch", contentSearch: MercuryContentSearch.open() }
+    default:
+      return null
+  }
+}
+
+function files(query: string, facts: useComposerState.Facts): fileSuggestions.SuggestionItem[] {
+  return fileSuggestions.generateFileSuggestions(query, true, facts.system == "windows", facts.home)
+}
+
+function inserted(pressed: MercuryFileOpen.Pressed): Pressed {
+  const state = pressed.state
+  return { surface: state == null ? null : { kind: "fileOpen", fileOpen: state }, act: pressed.text == "" ? "none" : "insert", text: pressed.text }
+}
+
+function grepped(pressed: MercuryContentSearch.Pressed): Pressed {
+  const state = pressed.state
+  return { surface: state == null ? null : { kind: "contentSearch", contentSearch: state }, act: pressed.text == "" ? "none" : "insert", text: pressed.text }
+}
+
+function press(open: Open, key: keys.Key, facts: useComposerState.Facts, columns: int, rows: int): Pressed {
+  switch (open.kind) {
+    case "fileOpen":
+      return inserted(MercuryFileOpen.press(open.fileOpen, key, files(open.fileOpen.query.text, facts), rows, !facts.compact))
+    case "contentSearch":
+      return grepped(MercuryContentSearch.press(open.contentSearch, key, rows, !facts.compact))
+    case "rewind":
+      return rewound(RewindPicker.press(open.rewind, key, columns))
+    case "costThreshold": {
+      const pressed = CostThresholdDialog.press(open.costThreshold, key, columns)
+      const state = pressed[0]
+      return { surface: state == null ? null : { ...open, costThreshold: state }, act: pressed[1] == "" ? "none" : "order", text: pressed[1] }
+    }
+    case "crashResume":
+      return CrashResumeDialog.press(open.crashResume, key, columns)
+    case "cloudSeatAsk": {
+      const pressed = CloudSeatAskCard.press(open.cloudSeatAsk, key, columns, rows)
+      const state = pressed.state
+      return { surface: state == null ? null : { kind: "cloudSeatAsk", cloudSeatAsk: state }, act: pressed.order == "" ? "none" : "order", text: pressed.order }
+    }
+    case "worktreeExit": {
+      const pressed = WorktreeExitDialog.press(open.worktreeExit, key, rows)
+      return { surface: { kind: "worktreeExit", worktreeExit: pressed[0] }, act: pressed[1] == "" ? "none" : "order", text: pressed[1] }
+    }
+  }
+}
+
+function rewound(pressed: RewindPicker.Pressed): Pressed {
+  const state = pressed.state
+  return { surface: state == null ? null : { kind: "rewind", rewind: state }, act: pressed.order == "" ? "none" : "order", text: pressed.order == "" ? "" : `${rewindCommand.ORDER}${pressed.order}` }
+}
+
+function clicked(open: Open, index: int, facts: useComposerState.Facts): Pressed {
+  switch (open.kind) {
+    case "fileOpen":
+      return inserted(MercuryFileOpen.picked(open.fileOpen, files(open.fileOpen.query.text, facts), index))
+    case "contentSearch":
+      return grepped(MercuryContentSearch.picked(open.contentSearch, MercuryContentSearch.held(open.contentSearch).matches, index))
+    case "rewind", "costThreshold", "crashResume", "worktreeExit", "cloudSeatAsk":
+      return { surface: open, act: "none", text: "" }
+  }
+}
+
+function externalEditorBox(facts: useComposerState.Facts, columns: int, rows: int): Surface {
+  const geometry = composerFrame.composerGeometry(rows, columns, facts.permissionMode, "prompt", "x", composerFrame.compactBudgetOf(facts, rows, columns), false)
+  const words = glyphs.truncateToWidth(EXTERNAL_EDITOR_TEXT, columns)
+  const pad = max(0, (columns - glyphs.displayWidth(words)) / 2)
+  const line = repeat(" ", pad).join("") + style.paint(words, { ...ThemedText.dim(), italic: true })
+  if (!geometry.bordered) {
+    return { rows: [line], row: -1, column: 0 }
+  }
+  return { rows: [line, style.paint(repeat("\u{2500}", columns).join(""), { ...color.ink(geometry.borderColor), dim: geometry.borderDim })], row: -1, column: 0 }
+}
+
+function composerSurface(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int, rows: int): Surface | null {
+  if (c.externalEditorActive) {
+    return externalEditorBox(facts, columns, rows)
+  }
+  const open = c.surface
+  if (open == null) {
+    return null
+  }
+  switch (open.kind) {
+    case "fileOpen":
+      return MercuryFileOpen.MercuryFileOpen(open.fileOpen, files(open.fileOpen.query.text, facts), fileSuggestions.scanning(), columns, rows, !facts.compact, facts.compact)
+    case "contentSearch":
+      return MercuryContentSearch.MercuryContentSearch(open.contentSearch, columns, rows, !facts.compact, facts.compact)
+    case "rewind":
+      return RewindPicker.RewindPicker(open.rewind, columns, facts.now)
+    case "costThreshold":
+      return { rows: CostThresholdDialog.CostThresholdDialog(open.costThreshold, open.cost, columns, rows, facts.compact), row: -1, column: 0 }
+    case "crashResume":
+      return { rows: CrashResumeDialog.CrashResumeDialog(open.crashResume, columns, rows, facts.compact), row: -1, column: 0 }
+    case "cloudSeatAsk":
+      return { rows: CloudSeatAskCard.CloudSeatAskCard(open.cloudSeatAsk, columns, rows), row: -1, column: 0 }
+    case "worktreeExit":
+      return { rows: WorktreeExitDialog.WorktreeExitDialog(open.worktreeExit, columns, facts.now, false), row: -1, column: 0 }
+  }
+}

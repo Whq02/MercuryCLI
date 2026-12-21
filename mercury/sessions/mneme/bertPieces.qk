@@ -1,0 +1,59 @@
+const SEP_AT = 511
+
+function word(model: ggufBert.Metadata, text: string, mut ids: int[]) {
+  let sub: int[] = []
+  let start = 0
+  while (start < text.length) {
+    let end = min(text.length, start + model.longest)
+    while (end > start) {
+      const piece = (start == 0 ? "\u{2581}" : "") + text.slice(start, end)
+      const id = model.vocab.get(piece)
+      if (id != null) {
+        sub.push(id)
+        break
+      }
+      end -= 1
+    }
+    if (end == start) {
+      ids.push(model.unk)
+      return
+    }
+    start = end
+  }
+  for (const id of sub) {
+    if (ids.length == SEP_AT) {
+      break
+    }
+    ids.push(id)
+  }
+}
+
+function letterOrDigit(c: int): bool {
+  return (c >= 97 && c <= 122) || (c >= 48 && c <= 57)
+}
+
+function skip(c: int): bool {
+  return c <= 32 || (c >= 127 && c <= 160) || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000
+}
+
+function tokenize(model: ggufBert.Metadata, text: string, query: bool): int[] {
+  const prefix = model.arch == "nomic-bert" ? (query ? "search_query: " : "search_document: ") : query && model.name.startsWith("bge-") ? "Represent this sentence for searching relevant passages: " : ""
+  const lower = unicodeLower.lower(prefix + text)
+  let ids = [model.cls]
+  let at = 0
+  while (at < lower.length && ids.length < SEP_AT) {
+    const start = at
+    const c = utf8.point(lower, at)
+    at = utf8.next(lower, at)
+    if (letterOrDigit(c)) {
+      while (at < lower.length && letterOrDigit(lower.charCodeAt(at))) {
+        at += 1
+      }
+      word(model, lower.slice(start, at), ids)
+    } else if (!skip(c)) {
+      ids.push(model.vocab.get("\u{2581}" + lower.slice(start, at)) ?? model.unk)
+    }
+  }
+  ids.push(model.sep)
+  return ids
+}

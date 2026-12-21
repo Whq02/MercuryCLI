@@ -1,0 +1,6 @@
+function screen(state: AppStateStore.AppState, columns: int, rows: int): frame.Shown uses files, shell {
+  const held = useLayoutTier.latched(state.chrome, columns, rows)
+  const chrome = useLayoutTier.layoutChromeLive(held)
+  const cockpit = chrome.chrome == "cockpit"
+  return frame.fullscreenFrame({ state: { ...state, chrome: held }, columns, rows, cockpit, isCompact: chrome.isCompact, plan: helmGeometry.railPlan(columns, held.bothRails) })
+}

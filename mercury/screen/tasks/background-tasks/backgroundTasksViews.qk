@@ -1,0 +1,97 @@
+function boardListView(tok: mercuryTokens.Tokens, g: LiveGlyphs.Glyphs, model: BackgroundTasksDialog.Model, items: rows.BoardItem[], geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const now = g.now
+  const width = geometry.inner
+  const selectedIndex = BackgroundTasksDialog.selectedIndexOf(items, model)
+  const selected = items.length == 0 ? null : items[selectedIndex]
+  const runningCount = items.filter(item => BackgroundTasksDialog.runs(item)).length
+  const pendingCount = items.filter(item => item.crew != null && item.crew.status == "pending").length
+  const inProgress = model.mission.filter(task => task.status == "in_progress")
+  const pending = model.mission.filter(task => task.status == "pending")
+  const done = model.mission.filter(task => task.status == "completed")
+  const ledgerOpen = inProgress.length + pending.length
+  const subtitle = `${runningCount + pendingCount} active${ledgerOpen > 0 ? `${itemGap.GAP}${ledgerOpen} mission` : ""}`
+  let out: string[] = []
+  if (model.mission.length > 0) {
+    out.push(widgetsComponents.SectionHeader("Mission", ledgerOpen, width, tok))
+    for (const task of inProgress.slice(0, rows.MISSION_IN_PROGRESS_CAP)) {
+      out.push(`${LiveGlyphs.WorkingGlyph(tok.success, true, g)} ${wrap.plain(task.activeForm ?? task.subject)}`)
+    }
+    if (inProgress.length > rows.MISSION_IN_PROGRESS_CAP) {
+      out.push(ThemedText.dimColor(`+${inProgress.length - rows.MISSION_IN_PROGRESS_CAP} more in progress`))
+    }
+    for (const task of pending.slice(0, rows.MISSION_PENDING_CAP)) {
+      out.push(ThemedText.dimColor(`\u{2824} ${wrap.plain(task.subject)}`))
+    }
+    if (pending.length > rows.MISSION_PENDING_CAP) {
+      out.push(ThemedText.dimColor(`+${pending.length - rows.MISSION_PENDING_CAP} more pending`))
+    }
+    if (done.length > 0) {
+      out.push(ThemedText.dimColor(`${done.length} done`))
+    }
+  }
+  if (items.length == 0) {
+    if (model.mission.length > 0) {
+      out.push("")
+    }
+    out.push(ThemedText.dimColor(ledgerOpen == 0 && model.mission.length == 0 ? "no tasks, no runs" : "no runs"))
+  } else {
+    out.push(`${runningCount} running${color.paint(itemGap.GAP, tok.textMuted)}${pendingCount} pending`)
+    const total = items.length
+    const start = total <= rows.WINDOW ? 0 : max(0, min(selectedIndex - (rows.WINDOW - 2), total - rows.WINDOW))
+    const end = min(total, start + rows.WINDOW)
+    if (start > 0) {
+      out.push(ThemedText.dimColor(`\u{2191} ${start} more above`))
+    }
+    const activityWidth = max(30, width + 2 - 26)
+    for (const section of [["shell", "Shells"], ["monitor", "Monitors"], ["agent", "Crewmates"]]) {
+      const inSection = (item: rows.BoardItem): bool => item.kind == section[0] || section[0] == "agent" && item.kind == "lead"
+      if (!items.some(inSection)) {
+        continue
+      }
+      out.push("")
+      out.push(widgetsComponents.SectionHeader(section[1], items.filter(item => item.kind == section[0]).length, width, tok))
+      for (let i = start; i < end; i += 1) {
+        const item = items[i]
+        if (!inSection(item)) {
+          continue
+        }
+        const isSelected = selected != null && item.id == selected.id
+        const pointer = style.paint(isSelected ? "\u{276f} " : "  ", isSelected ? { ...color.ink(tok.textPrimary), bold: true } : style.plain())
+        if (item.kind == "lead") {
+          out.push(popupList.row(pointer + glyphs.truncateToWidth(rows.LeadRowLine(tok), max(1, width - 2)), i, width))
+          continue
+        }
+        const shell = item.shell
+        const crew = item.crew
+        const work = item.work
+        const line = shell != null && work != null ? rows.shellWorkLine(tok, work, g) : shell != null ? BackgroundTask.ShellLine(tok, shell, activityWidth, g) : crew != null ? rows.WorkRowLine(tok, crew, g) : ""
+        const age = rows.AgeCell(item, now)
+        const room = max(1, width - 2 - wrap.width(age))
+        const kept = glyphs.truncateToWidth(line, room)
+        out.push(popupList.row(pointer + kept + glyphs.padTo("", max(0, room - wrap.width(kept))) + age, i, width))
+      }
+    }
+    if (end < total) {
+      out.push(ThemedText.dimColor(`\u{2193} ${total - end} more`))
+    }
+  }
+  let footer: string[] = []
+  if (items.length > 0) {
+    footer.push("\u{2191}\u{2193} select", "pgup/pgdn page", "\u{21b5} open")
+  }
+  const armedWork = selected != null && crewStopChord.crewStopArmed(model.stopArm, selected.id, now) ? selected.work : null
+  if (armedWork == null && selected != null && BackgroundTasksDialog.runs(selected)) {
+    footer.push(selected.work != null ? "x x stop" : "x stop")
+  }
+  if (selected != null && selected.work != null && selected.kind == "agent" && !BackgroundTasksDialog.runs(selected)) {
+    footer.push("r resume")
+  }
+  if (items.some(item => item.kind == "agent" && item.work == null && BackgroundTasksDialog.runs(item))) {
+    footer.push("X stop all")
+  }
+  footer.push("esc close")
+  if (armedWork != null) {
+    return { rows: out, subtitle, hint: footer.join(itemGap.GAP), warning: crewStopChord.crewStopHint(armedWork.name) }
+  }
+  return { rows: out, subtitle, hint: footer.join(itemGap.GAP) }
+}

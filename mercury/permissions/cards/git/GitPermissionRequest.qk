@@ -1,0 +1,51 @@
+function plural(n: int, word: string): string {
+  return n == 1 ? word : `${word}s`
+}
+
+function gitLines(given: json.Value): string[] {
+  if (wirecore.text(given, "op") != "apply" || wirecore.text(given, "planId") == "") {
+    return []
+  }
+  const preview = wirecore.at(given, "preview")
+  const groups = wirecore.list(preview, "groups")
+  if (groups.length == 0) {
+    return []
+  }
+  let lines: string[] = []
+  for (let i = 0; i < groups.length; i += 1) {
+    const group = groups[i]
+    const message = wirecore.text(group, "message")
+    const cut = message.indexOf("\n")
+    const subject = cut < 0 ? message : message.slice(0, cut)
+    const body = cut < 0 ? "" : message.slice(cut + 1).trim()
+    lines.push(`${groups.length > 1 ? `Commit ${i + 1} of ${groups.length}: ` : "Commit: "}${style.paint(subject, { ...style.plain(), bold: true })}`)
+    const hunks = wirecore.at(group, "hunks")
+    let named: string[] = []
+    for (const file of wirecore.list(group, "files")) {
+      const name = file != null && file.kind == "string" ? file.string : ""
+      const own = wirecore.list(hunks, name)
+      named.push(own.length > 0 ? `${name} (${own.length} ${plural(own.length, "hunk")})` : name)
+    }
+    lines.push(`  ${named.join(", ")}`)
+    if (body != "") {
+      for (const row of `  ${body}`.split("\n")) {
+        lines.push(ThemedText.dimColor(row))
+      }
+    }
+  }
+  lines.push(ThemedText.dimColor("Repository pre-commit and commit-msg hooks are not run for these commits."))
+  const exclusions = wirecore.list(preview, "exclusions").map(item => item != null && item.kind == "string" ? item.string : "")
+  if (exclusions.length > 0) {
+    lines.push(ThemedText.dimColor(`Stays uncommitted: ${exclusions.join(", ")}`))
+  }
+  return lines
+}
+
+function gitCard(given: json.Value, description: string, command: string | null): PermissionRequest.CardFacts uses files, shell {
+  const card = PermissionRequest.fallbackCard("Git", given, description, command)
+  const lines = gitLines(given)
+  if (lines.length == 0) {
+    return card
+  }
+  return { ...card, title: wirecore.list(wirecore.at(given, "preview"), "groups").length > 1 ? "Git commits" : "Git commit", body: "", after: "", started: "", lines, description: "" }
+}

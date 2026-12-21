@@ -1,0 +1,527 @@
+const ADAPTER_KIND = "antigravity"
+const DISPLAY_NAME = "Google's agy"
+const ASK_NAP_MS = 50
+
+type AgySeatOptions = { path: string, cwd: string, model: string | null, thoughtLevel: string | null, getPermissionContext: acpProfile.PermissionRead | null }
+
+type RunsOn = { model?: string, thoughtLevel?: string }
+
+type AgySeatTransport = { transport: seatBridge.ExternalSeatTransport, runsOn: () => RunsOn }
+
+type SeatTurn = { turn: acpProfile.ActiveTurn, cancelGrace: bool, reaping: bool }
+
+type SeatState = {
+  opts: AgySeatOptions,
+  seatCwd: string,
+  client: agyClient.AgyClient | null,
+  gen: int,
+  sessionId: string | null,
+  config: agyClient.AgyConfig | null,
+  turn: SeatTurn | null,
+  turnsMade: int,
+  seatId: string | null,
+  agentId: string | null,
+  eventSeq: int,
+  askSeq: int
+}
+
+let seats: Map<int, SeatState> = new Map()
+let made = 0
+
+function note(words: string) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(words, "debug")
+}
+
+door function opened(state: SeatState): int {
+  made += 1
+  seats.set(made, state)
+  return made
+}
+
+door function stateOf(gid: int): SeatState | null {
+  return seats.get(gid)
+}
+
+door function bound(gid: int, seatId: string, agentId: string) {
+  const found = seats.get(gid)
+  if (found != null) {
+    seats.set(gid, { ...found, seatId, agentId })
+  }
+}
+
+door function genBumped(gid: int): int {
+  const found = seats.get(gid)
+  if (found == null) {
+    return 0
+  }
+  seats.set(gid, { ...found, gen: found.gen + 1 })
+  return found.gen + 1
+}
+
+door function connected(gid: int, client: agyClient.AgyClient, sessionId: string, config: agyClient.AgyConfig) {
+  const found = seats.get(gid)
+  if (found != null) {
+    seats.set(gid, { ...found, client, sessionId, config })
+  }
+}
+
+door function configDropped(gid: int) {
+  const found = seats.get(gid)
+  if (found != null) {
+    seats.set(gid, { ...found, config: null })
+  }
+}
+
+door function exitedAt(gid: int, g: int): SeatTurn | null {
+  const found = seats.get(gid)
+  if (found == null || g != found.gen) {
+    return null
+  }
+  seats.set(gid, { ...found, client: null, sessionId: null, config: null })
+  return found.turn
+}
+
+door function detached(gid: int) {
+  const found = seats.get(gid)
+  if (found != null) {
+    seats.set(gid, { ...found, gen: found.gen + 1, client: null, sessionId: null, config: null })
+  }
+}
+
+door function nextEvent(gid: int): int {
+  const found = seats.get(gid)
+  if (found == null) {
+    return 0
+  }
+  seats.set(gid, { ...found, eventSeq: found.eventSeq + 1 })
+  return found.eventSeq + 1
+}
+
+door function nextAsk(gid: int): int {
+  const found = seats.get(gid)
+  if (found == null) {
+    return 0
+  }
+  seats.set(gid, { ...found, askSeq: found.askSeq + 1 })
+  return found.askSeq + 1
+}
+
+door function turnBegun(gid: int, sessionId: string, clientMessageId: string): SeatTurn | null {
+  const found = seats.get(gid)
+  if (found == null) {
+    return null
+  }
+  const turn: SeatTurn = { turn: { turnId: found.turnsMade + 1, gen: found.gen, sessionId, clientMessageId, settled: false, replyChunks: [], replyStoredChars: 0, replyTotalChars: 0 }, cancelGrace: false, reaping: false }
+  seats.set(gid, { ...found, turnsMade: found.turnsMade + 1, turn })
+  return turn
+}
+
+door function replyHeard(gid: int, turnId: int, clean: string) {
+  const found = seats.get(gid)
+  const held = found?.turn
+  if (found == null || held == null || held.turn.turnId != turnId) {
+    return
+  }
+  const t = held.turn
+  let next: acpProfile.ActiveTurn = { ...t, replyTotalChars: t.replyTotalChars + clean.length }
+  const room = acpProfile.MAX_TURN_REPLY_OVERFLOW_CHARS - t.replyStoredChars
+  if (room > 0) {
+    const kept = clean.slice(0, room)
+    next = { ...next, replyChunks: t.replyChunks.concat([kept]), replyStoredChars: t.replyStoredChars + kept.length }
+  }
+  seats.set(gid, { ...found, turn: { ...held, turn: next } })
+}
+
+door function graceStarted(gid: int, turnId: int): bool {
+  const found = seats.get(gid)
+  const held = found?.turn
+  if (found == null || held == null || held.turn.turnId != turnId || held.cancelGrace) {
+    return false
+  }
+  seats.set(gid, { ...found, turn: { ...held, cancelGrace: true } })
+  return true
+}
+
+door function reapingFor(gid: int, turnId: int) {
+  const found = seats.get(gid)
+  const held = found?.turn
+  if (found != null && held != null && held.turn.turnId == turnId) {
+    seats.set(gid, { ...found, turn: { ...held, reaping: true } })
+  }
+}
+
+door function turnSettling(gid: int, turnId: int): acpProfile.ActiveTurn | null {
+  const found = seats.get(gid)
+  const held = found?.turn
+  if (found == null || held == null || held.turn.turnId != turnId || held.turn.settled) {
+    return null
+  }
+  seats.set(gid, { ...found, turn: null })
+  return held.turn
+}
+
+function turnOf(gid: int, turnId: int): SeatTurn | null {
+  const held = stateOf(gid)?.turn
+  return held != null && held.turn.turnId == turnId ? held : null
+}
+
+function errorWords(e: agyClient.AgyError | agyFailures.AgyFailureError): string {
+  return e.kind == "AgyFailureError" ? agyFailures.agyFailureLine(e.failure) : e.message
+}
+
+function pickAdvertised(word: string, choices: agyClient.AgyChoice[], what: string): agyClient.AgyChoice fails agyClient.AgyError {
+  if (choices.length == 0) {
+    fail agyClient.AgyError { message: `agy offers no ${what} choice for this session` }
+  }
+  const found = agyClient.matchAgyChoice(word, choices)
+  const choice = found.choice
+  if (choice != null) {
+    return choice
+  }
+  if (found.matches.length == 0) {
+    fail agyClient.AgyError { message: `agy offers no ${what} matching '${word}'; it offers: ${choices.map(c => c.value).join(", ")}` }
+  }
+  fail agyClient.AgyError { message: `'${word}' matches more than one ${what} agy offers: ${found.matches.map(c => c.value).join(", ")}` }
+}
+
+function nameOf(choices: agyClient.AgyChoice[], current: string | null): string | null {
+  if (current == null) {
+    return null
+  }
+  const found = choices.find(c => c.value == current)
+  return found != null ? found.name : current
+}
+
+function settle(gid: int, turnId: int, status: "completed" | "cancelled" | "failed" | "exited", stopReason: string | null, reason: string | null) uses files, shell, clock, random, screen {
+  const turn = turnSettling(gid, turnId)
+  const state = stateOf(gid)
+  if (turn == null || state == null) {
+    return
+  }
+  const reply = acpProfile.replyFieldsOf(state.seatId ?? ADAPTER_KIND, turn)
+  const seatId = state.seatId
+  if (seatId != null) {
+    seatBridge.seatTurnSettled(acpProfile.settlementOf(seatId, turn, status, stopReason, reason, reply, clock.now()))
+  }
+}
+
+function onUpdate(gid: int, g: int, sid: string, update: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  const state = stateOf(gid)
+  if (state == null || g != state.gen || (state.sessionId != null && sid != state.sessionId)) {
+    return
+  }
+  const content = wirecore.at(update, "content")
+  const held = state.turn
+  if (wirecore.text(update, "sessionUpdate") == "agent_message_chunk" && wirecore.text(content, "type") == "text" && held != null && !held.turn.settled && held.turn.sessionId == sid) {
+    const clean = strings.stripTerminalControls(wirecore.text(content, "text")).replaceAll("\r\n", "\n").replaceAll("\r", "\n")
+    if (clean != "") {
+      replyHeard(gid, held.turn.turnId, clean)
+    }
+  }
+  const seq = nextEvent(gid)
+  const seatId = state.seatId
+  if (seatId != null) {
+    let payload: Map<string, json.Value> = new Map()
+    payload.set("sessionId", { kind: "string", string: sid })
+    payload.set("update", update)
+    seatBridge.seatEvent(seatId, { sourceEventId: `session/update-${seq}`, kind: "session/update", payload: { kind: "map", map: payload }, atMs: clock.now() }) catch (e: files.Denied | files.NotFound) {
+      note(`[crew/antigravity] activity not kept: ${e.kind}`)
+    }
+  }
+}
+
+function boundLive(gid: int, g: int, turnId: int): bool {
+  const state = stateOf(gid)
+  const held = state?.turn
+  return state != null && held != null && g == state.gen && held.turn.turnId == turnId && !held.turn.settled
+}
+
+function onPermission(gid: int, g: int, req: json.Value, stopped: () => bool): json.Value uses files, shell, screen, network, clock, random, secrets {
+  const state = stateOf(gid)
+  const held = state?.turn
+  const sessionId = wirecore.text(req, "sessionId")
+  if (state == null || held == null || g != state.gen || held.turn.settled || held.turn.sessionId != sessionId) {
+    return agyPermission.agyAskCancelled()
+  }
+  const verdict = agyPermission.agyPermissionVerdict(req, state.seatCwd, state.opts.getPermissionContext)
+  const answer = verdict.answer
+  if (answer != null) {
+    return answer
+  }
+  const ask = verdict.ask
+  if (ask == null) {
+    return agyPermission.agyAskCancelled()
+  }
+  const seatId = state.seatId
+  if (seatId == null || !seatBridge.hasAskConsumer()) {
+    return acpProfile.failClosedResponse(ask.options)
+  }
+  const askId = `agy-ask:${seatId}:${g}:${nextAsk(gid)}`
+  let card: externalSeatAsk.ExternalSeatPermissionAsk = { kind: "external-acp", askId, seatId, adapterKind: ADAPTER_KIND, displayName: DISPLAY_NAME, sessionId, toolCallId: ask.toolCallId, title: ask.title, targets: ask.targets, cwd: state.seatCwd, options: ask.options, askedAt: clock.now() }
+  const agentId = state.agentId
+  if (agentId != null) {
+    card.agentId = agentId
+  }
+  const toolKind = ask.toolKind
+  if (toolKind != null) {
+    card.toolKind = toolKind
+  }
+  const detail = ask.detail
+  if (detail != null) {
+    card.detail = detail
+  }
+  seatBridge.postAsk(card)
+  while (true) {
+    const chosen = seatBridge.takeExternalSeatAnswer(askId)
+    if (chosen != null) {
+      seatBridge.settleExternalSeatAsk(askId)
+      if (chosen == "" || !boundLive(gid, g, held.turn.turnId)) {
+        return agyPermission.agyAskCancelled()
+      }
+      return agyPermission.agyChoose(ask, chosen)
+    }
+    if (stopped()) {
+      seatBridge.settleExternalSeatAsk(askId)
+      return agyPermission.agyAskCancelled()
+    }
+    clock.sleep(ASK_NAP_MS)
+  }
+  return agyPermission.agyAskCancelled()
+}
+
+function onExit(gid: int, g: int, code: int | null, reason: string | null) uses files, shell, screen, network, clock, random, secrets {
+  const before = stateOf(gid)
+  if (before == null || g != before.gen) {
+    return
+  }
+  const held = exitedAt(gid, g)
+  if (held != null && held.cancelGrace) {
+    settle(gid, held.turn.turnId, "cancelled", "cancelled", null)
+  } else if (held != null) {
+    settle(gid, held.turn.turnId, "exited", null, reason ?? `agy exited (code ${code == null ? "null" : `${code}`})`)
+  }
+  const seatId = before.seatId
+  if (seatId != null) {
+    seatBridge.seatLifecycle(seatId, "exited") catch (e: files.Denied | files.NotFound) {
+      note(`[crew/antigravity] seat lifecycle not kept: ${e.kind}`)
+    }
+  }
+}
+
+function updater(gid: int, g: int): agyClient.UpdateHandler {
+  return (sid, update) => onUpdate(gid, g, sid, update)
+}
+
+function asker(gid: int, g: int): agyClient.PermissionHandler {
+  return (req, stopped) => onPermission(gid, g, req, stopped)
+}
+
+function exiter(gid: int, g: int): agyClient.ExitHandler {
+  return (code, reason) => onExit(gid, g, code, reason)
+}
+
+function handshakeOf(c: agyClient.AgyClient, sid: string): seatBridge.SeatHandshakeResult {
+  let raw: Map<string, json.Value> = new Map()
+  raw.set("agentInfo", wirecore.at(c.init, "agentInfo"))
+  raw.set("agentCapabilities", wirecore.at(c.init, "agentCapabilities"))
+  return { protocol: "acp@1", revision: `${c.agent.name}/${c.agent.version}`, externalSessionId: sid, declared: acpProfile.acpDeclaredCapabilities(c.init), raw: { kind: "map", map: raw } }
+}
+
+function chooseOptions(opts: AgySeatOptions, c: agyClient.AgyClient, sid: string, advertised: agyClient.AgyConfig): agyClient.AgyConfig uses files, shell, screen, network, clock, random, secrets fails agyClient.AgyError | agyFailures.AgyFailureError {
+  const wantedModel = opts.model
+  const wantedLevel = opts.thoughtLevel
+  const model = wantedModel == null ? null : pickAdvertised(wantedModel, advertised.models, "model")
+  const level = wantedLevel == null ? null : pickAdvertised(wantedLevel, advertised.thoughtLevels, "thinking level")
+  let now = advertised
+  if (model != null) {
+    now = agyClient.setConfig(c, sid, "model", model.value)
+  }
+  if (level != null) {
+    now = agyClient.setConfig(c, sid, "thought_level", level.value)
+  }
+  return now
+}
+
+function handshake(gid: int): seatBridge.SeatHandshakeResult uses files, shell, screen, network, clock, random, secrets fails seatBridge.TransportFailed {
+  const state = stateOf(gid)
+  if (state == null) {
+    fail seatBridge.TransportFailed { message: `${DISPLAY_NAME} process is not connected` }
+  }
+  const held = state.client
+  const heldSession = state.sessionId
+  if (held != null && heldSession != null) {
+    return handshakeOf(held, heldSession)
+  }
+  const g = genBumped(gid)
+  const c = agyClient.startAgy({ stopped: null, path: state.opts.path, cwd: state.seatCwd, mcpServers: [], onUpdate: updater(gid, g), onPermission: asker(gid, g), onExit: exiter(gid, g) }) catch (e: agyClient.AgyError | agyFailures.AgyFailureError) {
+    fail seatBridge.TransportFailed { message: `${DISPLAY_NAME} ACP handshake failed: ${errorWords(e)}` }
+  }
+  try {
+    const opened = agyClient.newSession(c)
+    const config = chooseOptions(state.opts, c, opened.sessionId, opened.config)
+    connected(gid, c, opened.sessionId, config)
+    return handshakeOf(c, opened.sessionId)
+  } catch (e: agyClient.AgyError | agyFailures.AgyFailureError) {
+    genBumped(gid)
+    configDropped(gid)
+    agyClient.close(c) catch (closing: agyClient.AgyError) {
+      note(`[crew/antigravity] ${closing.message}`)
+    }
+    fail seatBridge.TransportFailed { message: errorWords(e) }
+  }
+}
+
+door function prompting(gid: int, turnId: int, c: agyClient.AgyClient, sid: string, prompt: json.Value[]) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn promptRun(gid, turnId, c, sid, prompt))
+}
+
+function promptRun(gid: int, turnId: int, c: agyClient.AgyClient, sid: string, prompt: json.Value[]): int uses files, shell, screen, network, clock, random, secrets {
+  const end = agyClient.prompt(c, sid, prompt) catch (e: agyClient.AgyError) {
+    const held = turnOf(gid, turnId)
+    if (held == null || !held.reaping) {
+      settle(gid, turnId, "failed", null, e.message)
+    }
+    return 0
+  }
+  const held = turnOf(gid, turnId)
+  if (held != null && held.reaping) {
+    return 0
+  }
+  const failure = end.failure
+  if (failure != null) {
+    settle(gid, turnId, "failed", end.stopReason, agyFailures.agyFailureLine(failure))
+  } else {
+    settle(gid, turnId, end.stopReason == "cancelled" ? "cancelled" : "completed", end.stopReason, null)
+  }
+  return 0
+}
+
+function deliver(gid: int, req: seatBridge.SeatDeliveryRequest): seatBridge.SeatDeliveryOutcome uses files, shell, screen, network, clock, random, secrets {
+  if (req.disposition != "start-turn") {
+    return { result: "rejected", reason: `${DISPLAY_NAME} ACP transport supports start-turn only (not ${req.disposition})` }
+  }
+  const suspended = agyFailures.agySuspension()
+  if (suspended != null) {
+    return { result: "rejected", reason: agyFailures.agyFailureLine(suspended) }
+  }
+  const state = stateOf(gid)
+  const c = state?.client
+  const sid = state?.sessionId
+  if (state == null || c == null || sid == null) {
+    return { result: "rejected", reason: `${DISPLAY_NAME} process is not connected` }
+  }
+  const active = state.turn
+  if (active != null && !active.turn.settled) {
+    return { result: "rejected", reason: `${DISPLAY_NAME} already has a turn in progress \u{2014} cancel or wait for it to settle` }
+  }
+  const t = turnBegun(gid, sid, req.clientMessageId)
+  if (t == null) {
+    return { result: "rejected", reason: `${DISPLAY_NAME} process is not connected` }
+  }
+  const blocks = acpProfile.buildPromptBlocks(req, state.seatCwd)
+  prompting(gid, t.turn.turnId, c, sid, blocks.prompt)
+  return { result: "accepted", disposition: "started-turn", attachments: blocks.attachments, adapterOutcome: "acp:prompt-dispatched" }
+}
+
+door function graceKept(gid: int, turnId: int, c: agyClient.AgyClient) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn graceRun(gid, turnId, c))
+}
+
+function graceRun(gid: int, turnId: int, c: agyClient.AgyClient): int uses files, shell, screen, network, clock, random, secrets {
+  clock.sleep(agyClient.AGY_CANCEL_GRACE_MS)
+  const held = turnOf(gid, turnId)
+  const client = stateOf(gid)?.client
+  if (held == null || held.turn.settled || client == null || client.id != c.id) {
+    return 0
+  }
+  reapingFor(gid, turnId)
+  agyClient.close(c) catch (e: agyClient.AgyError) {
+    settle(gid, turnId, "failed", null, e.message)
+    return 0
+  }
+  settle(gid, turnId, "cancelled", "cancelled", null)
+  return 0
+}
+
+function cancelTurn(gid: int): seatBridge.SeatDeliveryOutcome uses files, shell, screen, network, clock, random, secrets {
+  const state = stateOf(gid)
+  const c = state?.client
+  const held = state?.turn
+  if (state == null || c == null || held == null || held.turn.settled || held.turn.gen != state.gen) {
+    return { result: "rejected", reason: `no active ${DISPLAY_NAME} turn in flight` }
+  }
+  if (graceStarted(gid, held.turn.turnId)) {
+    graceKept(gid, held.turn.turnId, c)
+  }
+  agyClient.cancel(c, held.turn.sessionId ?? "") catch (e: agyClient.AgyError) {
+    return { result: "unknown", reason: `${DISPLAY_NAME} cancel notification failed (${e.message})` }
+  }
+  return { result: "accepted", disposition: "steered-current", attachments: [], adapterOutcome: "acp:session/cancel" }
+}
+
+door function retired(gid: int) {
+  seats.delete(gid)
+}
+
+function detach(gid: int) uses files, shell, screen, network, clock, random, secrets fails seatBridge.TransportFailed {
+  const state = stateOf(gid)
+  if (state == null) {
+    return
+  }
+  const c = state.client
+  const held = state.turn
+  detached(gid)
+  if (c != null && held != null && !held.turn.settled) {
+    agyClient.cancel(c, held.turn.sessionId ?? "") catch (e: agyClient.AgyError) {
+      note(`[crew/antigravity] ${e.message}`)
+    }
+  }
+  if (held != null) {
+    settle(gid, held.turn.turnId, "cancelled", null, "seat detached")
+  }
+  if (c != null) {
+    agyClient.close(c) catch (e: agyClient.AgyError) {
+      retired(gid)
+      fail seatBridge.TransportFailed { message: e.message }
+    }
+  }
+  retired(gid)
+}
+
+function runsOn(gid: int): RunsOn {
+  const config = stateOf(gid)?.config
+  let out: RunsOn = {}
+  if (config == null) {
+    return out
+  }
+  const model = nameOf(config.models, config.model)
+  if (model != null) {
+    out.model = model
+  }
+  const level = nameOf(config.thoughtLevels, config.thoughtLevel)
+  if (level != null) {
+    out.thoughtLevel = level
+  }
+  return out
+}
+
+function transportOf(gid: int): AgySeatTransport {
+  return {
+    transport: {
+      adapterKind: ADAPTER_KIND,
+      displayName: DISPLAY_NAME,
+      mercuryOwnsProcess: true,
+      handshake: () => handshake(gid),
+      bindSeat: (seatId, agentId) => bound(gid, seatId, agentId),
+      deliver: req => deliver(gid, req),
+      cancelTurn: () => cancelTurn(gid),
+      detach: () => detach(gid)
+    },
+    runsOn: () => runsOn(gid)
+  }
+}
+
+function antigravitySeatTransport(opts: AgySeatOptions): AgySeatTransport uses files {
+  const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
+  return transportOf(opened({ opts, seatCwd: paths.normalize(style, opts.cwd), client: null, gen: 0, sessionId: null, config: null, turn: null, turnsMade: 0, seatId: null, agentId: null, eventSeq: 0, askSeq: 0 }))
+}

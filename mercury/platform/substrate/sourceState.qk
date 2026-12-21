@@ -1,0 +1,105 @@
+type SourceState<T> =
+  | { state: "ready", generation: int, observedAt: int, value: T }
+  | { state: "empty", generation: int, observedAt: int }
+  | { state: "stale", generation: int, observedAt: int, value: T, reason: string }
+  | { state: "recoverable", generation: int, observedAt: int, reason: string }
+  | { state: "unavailable", generation: int, observedAt: int, reason: string, retryable: bool }
+
+type SourceHealth =
+  | { state: "ready", generation: int, observedAt: int }
+  | { state: "empty", generation: int, observedAt: int }
+  | { state: "stale", generation: int, observedAt: int, reason: string }
+  | { state: "recoverable", generation: int, observedAt: int, reason: string }
+  | { state: "unavailable", generation: int, observedAt: int, reason: string, retryable: bool }
+
+type SourceObservation = { generation: int, observedAt: int }
+
+type SourceEmpty = { state: "empty", generation: int, observedAt: int }
+
+type SourceUnavailable = { state: "unavailable", generation: int, observedAt: int, reason: string, retryable: bool }
+
+type ReadFailure = SourceEmpty | SourceUnavailable
+
+const RETRYABLE = ["EIO", "EBUSY", "EAGAIN", "EMFILE", "ENFILE", "ETIMEDOUT"]
+
+let observationCounter = 0
+
+door function nextGeneration(): int {
+  observationCounter += 1
+  return observationCounter
+}
+
+function observe(): SourceObservation uses clock {
+  return { generation: nextGeneration(), observedAt: clock.now() }
+}
+
+function sourceReady<T>(value: T): SourceState<T> uses clock {
+  const o = observe()
+  return { state: "ready", generation: o.generation, observedAt: o.observedAt, value }
+}
+
+function sourceEmpty(): SourceEmpty uses clock {
+  const o = observe()
+  return { state: "empty", generation: o.generation, observedAt: o.observedAt }
+}
+
+function sourceStale<T>(value: T, reason: string): SourceState<T> uses clock {
+  const o = observe()
+  return { state: "stale", generation: o.generation, observedAt: o.observedAt, value, reason }
+}
+
+function sourceUnavailable(reason: string, retryable: bool = false): SourceUnavailable uses clock {
+  const o = observe()
+  return { state: "unavailable", generation: o.generation, observedAt: o.observedAt, reason, retryable }
+}
+
+function healthOf<T>(s: SourceState<T>): SourceHealth {
+  switch (s.state) {
+    case "ready":
+      return { state: "ready", generation: s.generation, observedAt: s.observedAt }
+    case "empty":
+      return { state: "empty", generation: s.generation, observedAt: s.observedAt }
+    case "stale":
+      return { state: "stale", generation: s.generation, observedAt: s.observedAt, reason: s.reason }
+    case "recoverable":
+      return { state: "recoverable", generation: s.generation, observedAt: s.observedAt, reason: s.reason }
+    case "unavailable":
+      return { state: "unavailable", generation: s.generation, observedAt: s.observedAt, reason: s.reason, retryable: s.retryable }
+  }
+  return { state: "empty", generation: s.generation, observedAt: s.observedAt }
+}
+
+function valueOr<T>(s: SourceState<T>, fallback: T): T {
+  if (s.state == "ready" || s.state == "stale") {
+    return s.value
+  }
+  return fallback
+}
+
+function wasObserved(state: string): bool {
+  return state == "ready" || state == "empty" || state == "stale"
+}
+
+function mapSourceValue<A, B>(s: SourceState<A>, f: (value: A) => B): SourceState<B> {
+  switch (s.state) {
+    case "ready":
+      return { state: "ready", generation: s.generation, observedAt: s.observedAt, value: f(s.value) }
+    case "stale":
+      return { state: "stale", generation: s.generation, observedAt: s.observedAt, value: f(s.value), reason: s.reason }
+    case "empty":
+      return { state: "empty", generation: s.generation, observedAt: s.observedAt }
+    case "recoverable":
+      return { state: "recoverable", generation: s.generation, observedAt: s.observedAt, reason: s.reason }
+    case "unavailable":
+      return { state: "unavailable", generation: s.generation, observedAt: s.observedAt, reason: s.reason, retryable: s.retryable }
+  }
+  return { state: "empty", generation: s.generation, observedAt: s.observedAt }
+}
+
+function classifyReadFailure(code: string, detail: string): ReadFailure uses clock {
+  if (code == "ENOENT") {
+    return sourceEmpty()
+  }
+  const reason = code != "" && !detail.startsWith(code) ? `${code}: ${detail}` : detail
+  return sourceUnavailable(reason, code != "" && RETRYABLE.includes(code))
+}

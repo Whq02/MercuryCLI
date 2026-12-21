@@ -1,0 +1,59 @@
+type Field = { said: string, placeholder: string, field: input.Input, refused: string | null, busy: bool }
+
+type Step = { field: Field, back: bool, submit: string | null }
+
+const SETUP_ADDRESS_WORDS = "Type the address of a server that is already running; Mercury asks it what it serves and remembers the address, never a key."
+const SETUP_ADDRESS_PLACEHOLDER = "http://192.168.1.20:8080"
+const SETUP_FOLDER_PLACEHOLDER = "/Volumes/Drive/models"
+const SETUP_INPUT_KEYS = `\u{21b5} takes it${itemGap.GAP}esc back to the list`
+const SETUP_INPUT_MAX = 400
+const FIELD_ROWS = 1
+
+function opened(said: string, placeholder: string): Field {
+  return { said, placeholder, field: input.create(history.create(0)), refused: null, busy: false }
+}
+
+function SetupInput(f: Field, width: int, tokens: mercuryTokens.Tokens): settingsPopup.Body {
+  const columns = max(1, width)
+  let rows = wrap.lines(f.said, columns).map(part => color.paint(part, tokens.textSecondary))
+  rows.push("")
+  const fieldRow = rows.length
+  const drawn = BaseTextInput.BaseTextInput(f.field.text, f.field.at, columns, FIELD_ROWS, f.placeholder, "", -1, true, null, [], null)
+  rows.push(drawn.rows.length > 0 ? drawn.rows[0] : "")
+  const refused = f.refused
+  if (f.busy) {
+    rows.push(color.paint(truncate.truncateToWidth("asking\u{2026}", columns), tokens.info))
+  } else if (refused != null) {
+    rows = rows.concat(wrap.lines(refused, columns).map(part => color.paint(part, tokens.warning)))
+  }
+  return { rows, hint: SETUP_INPUT_KEYS, cursor: { row: fieldRow, column: max(0, drawn.column) } }
+}
+
+function cleaned(text: string): string {
+  const flat = text.replaceAll("\r", "").replaceAll("\n", "").replaceAll("\t", "")
+  return flat.length > SETUP_INPUT_MAX ? flat.slice(0, SETUP_INPUT_MAX) : flat
+}
+
+function pressed(f: Field, key: keys.Key, width: int): Step {
+  if (key.name == "escape") {
+    return { field: f, back: true, submit: null }
+  }
+  if (key.name == "enter" && !key.shift && !key.alt) {
+    const text = f.field.text.trim()
+    if (f.busy || text == "") {
+      return { field: f, back: false, submit: null }
+    }
+    return { field: { ...f, busy: true }, back: false, submit: text }
+  }
+  if (key.name == "up" || key.name == "down" || key.name == "enter" || key.name == "pageup" || key.name == "pagedown") {
+    return { field: f, back: false, submit: null }
+  }
+  const applied = input.apply(f.field, key, max(1, width), BaseTextInput.look(f.placeholder, "", FIELD_ROWS, -1)).input
+  const text = cleaned(applied.text)
+  const field = text == applied.text ? applied : input.insert(input.create(history.create(0)), text)
+  return { field: { ...f, field }, back: false, submit: null }
+}
+
+function answered(f: Field, refused: string | null): Field {
+  return { ...f, busy: false, refused }
+}

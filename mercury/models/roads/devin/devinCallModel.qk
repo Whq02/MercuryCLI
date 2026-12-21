@@ -1,0 +1,34 @@
+const DEVIN_OUTPUT_TOKENS = cataloguePins.DEVIN_OUTPUT_TOKENS.value
+
+const DEVIN_AUTH_REMEDY = "sign in again with /logins devin, or set a valid WINDSURF_API_KEY."
+
+function admit(target: route.Target, _now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
+  const account = devinAccounts.resolveDevinAccount()
+  if (account == null) {
+    return { refusal: "", kind: "", target }
+  }
+  catalogueOnDemand.readCatalogueIfPending("devin", false)
+  const snapshot = devinCatalogue.getCachedDevinCatalogue()
+  const wire = devinPins.devinWireId(target.model)
+  const listed = devinCatalogue.devinListedModel(snapshot, wire)
+  const expired = account.kind == "sign-in" ? devinAccounts.readDevinSignIn()?.expiredMessage : null
+  const refusedNow = expired ?? (snapshot?.credentialRefused == true ? snapshot?.lastError : null)
+  if (refusedNow != null) {
+    return { refusal: `${refusedNow} \u{2014} ${DEVIN_AUTH_REMEDY}`, kind: "auth", target }
+  }
+  if (wire == "") {
+    return { refusal: `'${target.model.trim()}' names no model inside the devin/ namespace \u{2014} /model lists the live Devin rows.`, kind: "bad_request", target }
+  }
+  if (snapshot != null && snapshot.fetchedAtMs > 0 && listed == null) {
+    return { refusal: catalogueAdmission.modelNotOfferedByCatalogue(wire, account.label, snapshot.models.map(row => row.uid)), kind: "bad_request", target }
+  }
+  const unread = snapshot == null || snapshot.fetchedAtMs == 0
+  return { refusal: "", kind: "", target: { ...target, model: listed?.uid ?? wire }, notes: unread ? [`Devin model list unavailable \u{2014} the named id '${wire}' is sent for Devin to decide.`] : null }
+}
+
+function prepared(target: route.Target, request: dialog.Request): dialog.Request uses shell, random {
+  const listed = devinCatalogue.devinListedModel(devinCatalogue.getCachedDevinCatalogue(), target.model)
+  const ceiling = request.maxOutput > 0 ? request.maxOutput : listed != null && listed.maxOutputTokens > 0 ? listed.maxOutputTokens : DEVIN_OUTPUT_TOKENS
+  const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
+  return { ...request, extra: json.stringify({ cascade_id: `${processState.getSessionId()}:${owner}`, max_tokens: ceiling, disable_parallel_tool_calls: listed != null && !listed.parallelToolCalls }) }
+}

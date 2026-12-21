@@ -1,0 +1,18 @@
+const RETURN_TO_MERCURY_WORDS = "Press Enter to return to Mercury\u{2026}"
+const ENTER_ALTERNATE = "\u{1b}[?1049h"
+const LEAVE_ALTERNATE = "\u{1b}[?1049l"
+const ERASE_SCREEN = "\u{1b}[2J"
+const CURSOR_HOME = "\u{1b}[H"
+
+function showSignInAddressLine(address: string): bool uses screen, shell {
+  if (!screen.isTerminal("in") || !screen.isTerminal("out") || !chat.hold(true)) {
+    return false
+  }
+  chat.suspend()
+  screen.write(`${ENTER_ALTERNATE}${ERASE_SCREEN}${CURSOR_HOME}\n${address}\n\n${RETURN_TO_MERCURY_WORDS} `)
+  screen.readLine()
+  screen.write(LEAVE_ALTERNATE)
+  chat.resume()
+  chat.hold(false)
+  return true
+}

@@ -1,0 +1,110 @@
+function onLocalPromptRoute(model: string | null): bool {
+  if (model == null || model.trim() == "") {
+    return false
+  }
+  return routeLaw.declaredRouteOf(model) == "local"
+}
+
+function localPromptProfileApplies(model: string | null): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_LOCAL_PROMPT_PROFILE") && onLocalPromptRoute(model)
+}
+
+function localServerKind(model: string): string {
+  const record = localCatalogue.localRecordFor(model)
+  if (record == null) {
+    return ""
+  }
+  return record.server == "mercury" ? "llamacpp" : record.server
+}
+
+function localAppendsToolDefinitions(model: string, thinkingOff: bool): bool uses shell {
+  const record = localCatalogue.localRecordFor(model)
+  if (record == null) {
+    return true
+  }
+  return (record.server != "llamacpp" && record.server != "mercury") || (thinkingOff && record.separateToolTemplate == true && localPromptProfileApplies(model))
+}
+
+function identitySentence(): string {
+  return prompts.MERCURY_CONSTITUTION.slice(0, prompts.MERCURY_CONSTITUTION.indexOf(". ") + 1)
+}
+
+function localLaw(model: string): string uses shell {
+  return prompts.localLaw(identitySentence(), localServerKind(model) == "llamacpp" ? prompts.LOCAL_ONE_CALL : prompts.LOCAL_CALLS_IN_ORDER)
+}
+
+function localEstateSection(convention: string, retain: string): string {
+  return prompts.localEstate(projectConfig.MERCURY_PROJECT_DIR, convention, retain)
+}
+
+type LocalToolForm = { description: string, schema: string, parameters: string[][] }
+
+const LOCAL_TOOL_FORMS: Map<string, LocalToolForm> = {
+  Bash: { description: localWords.BASH_DESCRIPTION.text, schema: "", parameters: [["command", localWords.BASH_COMMAND.text], ["cwd", localWords.BASH_CWD.text], ["timeout", localWords.BASH_TIMEOUT.text], ["description", localWords.BASH_FIELD_DESCRIPTION.text], ["run_in_background", localWords.BASH_RUN_IN_BACKGROUND.text]] },
+  Read: { description: localWords.READ_DESCRIPTION.text, schema: "", parameters: [["file_path", localWords.READ_FILE_PATH.text], ["offset", localWords.READ_OFFSET.text], ["limit", localWords.READ_LIMIT.text], ["pages", localWords.READ_PAGES.text], ["outline", localWords.READ_OUTLINE.text]] },
+  Edit: { description: localWords.EDIT_DESCRIPTION.text, schema: localWords.EDIT_FORM.text, parameters: [["file_path", localWords.EDIT_FILE_PATH.text], ["old_string", localWords.EDIT_OLD_STRING.text], ["new_string", localWords.EDIT_NEW_STRING.text], ["replace_all", localWords.EDIT_REPLACE_ALL.text], ["append", localWords.EDIT_APPEND.text]] },
+  Write: { description: localWords.WRITE_DESCRIPTION.text, schema: "", parameters: [["file_path", localWords.WRITE_FILE_PATH.text], ["content", localWords.WRITE_CONTENT.text]] },
+  Glob: { description: localWords.GLOB_DESCRIPTION.text, schema: "", parameters: [["pattern", localWords.GLOB_PATTERN.text], ["path", localWords.GLOB_PATH.text]] },
+  Grep: { description: localWords.GREP_DESCRIPTION.text, schema: "", parameters: [["pattern", localWords.GREP_PATTERN.text], ["path", localWords.GREP_PATH.text], ["glob", localWords.GREP_GLOB.text], ["output_mode", localWords.GREP_OUTPUT_MODE.text], ["-C", localWords.GREP_BOTH.text], ["-n", localWords.GREP_LINE_NUMBERS.text], ["-i", localWords.GREP_IGNORE_CASE.text], ["type", localWords.GREP_TYPE.text], ["head_limit", localWords.GREP_HEAD_LIMIT.text]] },
+  ToolSearch: { description: localWords.TOOLSEARCH_DESCRIPTION.text, schema: "", parameters: [["query", localWords.TOOLSEARCH_QUERY.text], ["max_results", localWords.TOOLSEARCH_MAX_RESULTS.text]] }
+}
+
+type ToolForm = { description: string, schema: string }
+
+function wordsFor(form: LocalToolForm, name: string): string | null {
+  for (const pair of form.parameters) {
+    if (pair[0] == name) {
+      return pair[1]
+    }
+  }
+  return null
+}
+
+function shortenSchema(schema: string, form: LocalToolForm): string {
+  const root = wirecore.parse(schema)
+  if (root == null || root.kind != "map") {
+    return schema
+  }
+  const properties = wirecore.at(root, "properties")
+  if (properties == null || properties.kind != "map") {
+    return schema
+  }
+  let required: string[] = []
+  for (const each of wirecore.list(root, "required")) {
+    if (each != null && each.kind == "string") {
+      required.push(each.string)
+    }
+  }
+  let kept: Map<string, json.Value> = new Map()
+  for (const [name, value] of properties.map) {
+    const words = wordsFor(form, name)
+    if (words == null && !required.includes(name)) {
+      continue
+    }
+    if (words != null && value != null && value.kind == "map" && wirecore.isKind(wirecore.at(value, "description"), "string")) {
+      let property: Map<string, json.Value> = new Map()
+      for (const [key, inner] of value.map) {
+        property.set(key, key == "description" ? words : inner)
+      }
+      kept.set(name, property)
+    } else {
+      kept.set(name, value)
+    }
+  }
+  let shaped: Map<string, json.Value> = new Map()
+  for (const [key, value] of root.map) {
+    if (key == "$schema") {
+      continue
+    }
+    shaped.set(key, key == "properties" ? kept : key == "description" && form.schema != "" ? form.schema : value)
+  }
+  return json.stringify(shaped)
+}
+
+function localToolForm(name: string, model: string, description: string, schema: string): ToolForm uses shell {
+  const form = LOCAL_TOOL_FORMS.get(name)
+  if (form == null || !(editForm.forcedShortForm(name) ?? localPromptProfileApplies(model))) {
+    return { description, schema }
+  }
+  return { description: form.description, schema: shortenSchema(schema, form) }
+}

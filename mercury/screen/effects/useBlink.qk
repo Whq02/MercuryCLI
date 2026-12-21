@@ -1,0 +1,15 @@
+const BLINK_INTERVAL_MS = 600
+
+let inverting = true
+
+door function observe(terminalFocus: bool, now: int) {
+  inverting = terminalFocus && (now / BLINK_INTERVAL_MS) % 2 == 0
+}
+
+door function inverts(): bool {
+  return inverting
+}
+
+function wait(now: int): int {
+  return BLINK_INTERVAL_MS - now % BLINK_INTERVAL_MS
+}

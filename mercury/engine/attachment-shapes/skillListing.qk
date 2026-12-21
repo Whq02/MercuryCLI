@@ -1,0 +1,45 @@
+type SkillListing = { content: string, skillCount: int, isInitial: bool, removedNames: string[], truncated: bool, budgetChars: int, nameOnly: int, withheld: int, sentNames: string[], text: string }
+
+function getSkillListingAttachments(commands: loadSkillsDir.Skill[], sentNames: string[], seat: string, model: string, suppress: bool, refresh: bool): SkillListing | null uses files, shell {
+  let skills = commands
+  if (seat != "") {
+    skills = skills.filter(skill => skill.context != "fork")
+  }
+  if (suppress) {
+    let all = sentNames.slice()
+    for (const skill of skills) {
+      if (!all.includes(skill.name)) {
+        all.push(skill.name)
+      }
+    }
+    return { content: "", skillCount: 0, isInitial: false, removedNames: [], truncated: false, budgetChars: 0, nameOnly: 0, withheld: 0, sentNames: all, text: "" }
+  }
+  const added = refresh ? skills : skills.filter(skill => !sentNames.includes(skill.name))
+  let names: string[] = []
+  for (const skill of skills) {
+    names.push(skill.name)
+  }
+  const removedNames = sentNames.filter(name => !names.includes(name))
+  if (added.length == 0 && removedNames.length == 0) {
+    return null
+  }
+  let kept: string[] = refresh ? [] : sentNames.filter(name => names.includes(name))
+  const isInitial = kept.length == 0
+  for (const skill of added) {
+    kept.push(skill.name)
+  }
+  let content = ""
+  let truncated = false
+  let budgetChars = 0
+  let nameOnly = 0
+  let withheld = 0
+  if (added.length > 0) {
+    const formatted = skillListingFormat.formatCommandsWithinBudgetDetailed(added, factsCapabilities.getContextWindowForModel(model))
+    content = formatted.content
+    truncated = formatted.truncated
+    budgetChars = formatted.budgetChars
+    nameOnly = formatted.nameOnly
+    withheld = formatted.withheld
+  }
+  return { content, skillCount: added.length, isInitial, removedNames, truncated, budgetChars, nameOnly, withheld, sentNames: kept, text: prompts.skillListing(content, nameOnly, withheld, removedNames) }
+}

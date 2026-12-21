@@ -1,0 +1,130 @@
+const SNIPPET_WAIT_MS = 3500
+const NON_WORD = regex.compile("[^\\p{L}\\p{N}_]+", "gu")
+
+type Candidate = { index: int, url: string }
+type Excerpt = { index: int, text: string }
+
+function passage(text: string, query: string): string {
+  const limit = searchContract.MAX_SNIPPET_CHARS
+  if (searchContract.unitsOf(text) <= limit) {
+    return text
+  }
+  let words = new Set<string>()
+  for (const term of regex.replace(NON_WORD, query.toLowerCase(), " ").split(" ")) {
+    if (term.length > 1) {
+      words.add(term)
+    }
+  }
+  let best = 0
+  let start = 0
+  let at = 0
+  while (at < text.length) {
+    const part = searchContract.sliceUnits(text.slice(at, at + 4 * limit), limit)
+    const lower = part.toLowerCase()
+    let score = 0
+    for (const word of words) {
+      if (lower.includes(word)) {
+        score += 1
+      }
+    }
+    if (score > best) {
+      best = score
+      start = at
+    }
+    if (best == words.size || at + part.length == text.length) {
+      break
+    }
+    const mid = part.length / 2
+    const sentence = part.indexOf(". ", mid)
+    const space = part.indexOf(" ", mid)
+    if (sentence >= 0) {
+      at += sentence + 2
+    } else if (space >= 0) {
+      at += space + 1
+    } else {
+      at += mid
+      while (at < text.length && (text.charCodeAt(at) & 192) == 128) {
+        at += 1
+      }
+    }
+  }
+  return searchContract.sliceUnits(text.slice(start), limit + 1)
+}
+
+function readPage(url: string, query: string, until: int): string uses files, shell, network, clock, random {
+  const page = fetchTransport.fetchPageUntil(url, false, 0, until) catch (e: fetchErrors.FetchRefused | fetchTransport.Egress) {
+    return ""
+  }
+  if (page.redirect || page.body == "") {
+    return ""
+  }
+  const contentType = fetchTransport.header(page.headers, "content-type").toLowerCase()
+  const html = contentType.includes("text/html") || contentType.includes("application/xhtml+xml")
+  if (!html && !contentType.startsWith("text/plain") && !contentType.startsWith("text/markdown")) {
+    return ""
+  }
+  const body = fetchContent.decodeText(page.body, contentType) catch {
+    return ""
+  }
+  if (!html) {
+    return passage(jsSpace.collapse(body), query)
+  }
+  if (pageAccess.pageAccessNotice(body) != null) {
+    return ""
+  }
+  const main = extractHtml.extractBody(body, true)
+  if (main.sparse) {
+    return ""
+  }
+  return passage(htmlText.htmlToText(main.html), query)
+}
+
+function readHost(pages: Candidate[], query: string, until: int): Excerpt[] uses files, shell, network, clock, random {
+  let found: Excerpt[] = []
+  for (const item of pages) {
+    if (clock.now() >= until) {
+      break
+    }
+    const text = readPage(item.url, query, until)
+    if (text != "") {
+      found.push({ index: item.index, text })
+    }
+  }
+  return found
+}
+
+function enrich(hits: searchContract.SearchHit[], query: string, use: tool.Use): searchContract.SearchHit[] uses files, shell, screen, clock, random, secrets, network {
+  let byHost: Map<string, Candidate[]> = new Map()
+  for (let i = 0; i < hits.length; i += 1) {
+    const url = hits[i].url
+    const parsed = fetchContent.parseValidUrl(url)
+    if (parsed == null || privateHost.isPrivateReaderHost(parsed.hostname)) {
+      continue
+    }
+    const input: Map<string, json.Value> = { url: { kind: "string", string: url } }
+    const decision = toolExecution.permissionWithoutPrompt(WebFetchTool.TOOL, { kind: "map", map: input }, { ...use, id: `${use.id}-${i + 1}` })
+    if (decision.behavior != "allow" || decision.updatedInput != null && wirecore.text(decision.updatedInput, "url") != url) {
+      continue
+    }
+    const host = webUrl.origin(parsed)
+    let pages = byHost.get(host) ?? []
+    pages.push({ index: i, url })
+    byHost.set(host, pages)
+  }
+  let pending: Job<Excerpt[]>[] = []
+  const until = clock.now() + SNIPPET_WAIT_MS
+  for (const pages of byHost.values()) {
+    pending.push(spawn readHost(pages, query, until))
+  }
+  let out = hits
+  for (const task of pending) {
+    const read = await task catch (e: Fault) {
+      debugLog.logForDebugging(`WebSearch: ${e.what} at ${e.at}`, "warn")
+      continue
+    }
+    for (const item of read) {
+      out[item.index].snippet = item.text
+    }
+  }
+  return out
+}

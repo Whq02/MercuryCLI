@@ -1,0 +1,23 @@
+let shown = ""
+let started = false
+
+door function marked(onScreen: string, now: int) uses files, shell, clock {
+  if (started && onScreen == shown) {
+    return
+  }
+  if (started && shown != "") {
+    concourseSnapshot.markSessionSeen(shown, now)
+  }
+  if (onScreen != "") {
+    concourseSnapshot.markSessionSeen(onScreen, now)
+  }
+  started = true
+  shown = onScreen
+}
+
+door function left(now: int) uses files, shell, clock {
+  if (shown != "") {
+    concourseSnapshot.markSessionSeen(shown, now)
+  }
+  shown = ""
+}

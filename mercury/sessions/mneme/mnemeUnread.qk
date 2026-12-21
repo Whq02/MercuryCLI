@@ -1,0 +1,55 @@
+type MnemeUnread = { path: string, error: string }
+
+let unread: Map<string, MnemeUnread> = new Map()
+
+function keyOf(path: string): string {
+  return paths.normalize(path.includes("\\") ? "windows" : "posix", path)
+}
+
+function deniedWords(path: string): string {
+  return `EACCES: permission denied, open '${path}'`
+}
+
+door function recordMnemeUnread(path: string, error: string) {
+  unread.set(keyOf(path), { path, error })
+}
+
+door function clearMnemeUnread(path: string) {
+  unread.delete(keyOf(path))
+}
+
+door function clearMnemeUnreadWhere(predicate: (resolvedPath: string) => bool) {
+  for (const key of unread.keys()) {
+    if (predicate(key)) {
+      unread.delete(key)
+    }
+  }
+}
+
+function within(key: string, root: string): bool {
+  const prefix = root.endsWith("/") || root.endsWith("\\") ? root : `${root}${root.includes("\\") ? "\\" : "/"}`
+  return key == root || key.startsWith(prefix)
+}
+
+door function mnemeUnreadSentence(roots: string[] | null, exact: string[] | null): string | null {
+  let hit: MnemeUnread | null = null
+  if (roots == null && exact == null) {
+    for (const entry of unread.values()) {
+      hit = entry
+      break
+    }
+  } else {
+    const keys = (roots ?? []).map(root => keyOf(root))
+    const exactKeys = (exact ?? []).map(path => keyOf(path))
+    for (const [key, entry] of unread) {
+      if (exactKeys.includes(key) || keys.some(root => within(key, root))) {
+        hit = entry
+        break
+      }
+    }
+  }
+  if (hit == null) {
+    return null
+  }
+  return `${hit.path} could not be read (${hit.error}), so what it holds is not shown \u{2014} fix or remove the file.`
+}

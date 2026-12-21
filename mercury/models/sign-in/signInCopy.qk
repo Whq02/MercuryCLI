@@ -1,0 +1,38 @@
+type SignInCopy = { sequence: string, answer: string }
+
+type SignInCopySaid = { copied: bool, copyNote: string | null }
+
+const SIGN_IN_COPY_ACK_MS = 2000
+
+function signInCopyAnswerOf(receipt: osc.ClipboardReceipt): string {
+  if (receipt.settled.some(road => road != "tmux-buffer")) {
+    return "copied"
+  }
+  return receipt.noRoad ? "none" : "offered"
+}
+
+function signInCopyNote(answer: string, what: string): string | null {
+  if (answer == "copied") {
+    return null
+  }
+  const next = what == "URL" ? "press c again for the URL on one line" : "select the code above"
+  return answer == "none" ? `nothing copied \u{2014} ${next}` : `sent to your terminal \u{2014} if nothing pastes, ${next}`
+}
+
+function signInCopySaid(answer: string, what: string): SignInCopySaid {
+  const copyNote = signInCopyNote(answer, what)
+  return { copied: copyNote == null, copyNote }
+}
+
+function readSignInCopy(text: string): SignInCopy uses files, shell {
+  const receipt = osc.setClipboardWithReceipt(text, files.system())
+  return { sequence: receipt.sequence, answer: signInCopyAnswerOf(receipt) }
+}
+
+function copyForSignIn(text: string): string uses files, shell, screen {
+  const copy = readSignInCopy(text)
+  if (copy.sequence != "") {
+    screen.write(copy.sequence)
+  }
+  return copy.answer
+}

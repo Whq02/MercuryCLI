@@ -1,0 +1,6 @@
+function hostCutWords(isConcourseWorker: bool): string | null uses files, shell, random {
+  if (!isConcourseWorker) {
+    return null
+  }
+  return park.holderLeftWordsOf(processState.getSessionId(), shell.self())
+}

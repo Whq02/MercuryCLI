@@ -1,0 +1,25 @@
+function uncheckedAsk(reason: string, message: string): permissions.PermissionResult {
+  return { behavior: "ask", message, decisionReason: { type: "safetyCheck", reason, operatorOnly: true, unchecked: true } }
+}
+
+function uncheckedReason(result: permissions.PermissionResult): string | null {
+  if (result.behavior != "ask") {
+    return null
+  }
+  const reason = result.decisionReason
+  if (reason != null && reason.type == "safetyCheck" && reason.unchecked == true) {
+    return reason.reason
+  }
+  return null
+}
+
+function getRuleBehaviorDescription(behavior: "allow" | "deny" | "ask" | "passthrough"): string {
+  switch (behavior) {
+    case "allow":
+      return "allowed"
+    case "deny":
+      return "denied"
+    case "ask", "passthrough":
+      return "asked for confirmation for"
+  }
+}

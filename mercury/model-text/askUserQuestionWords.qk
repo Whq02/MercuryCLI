@@ -1,0 +1,21 @@
+const DESCRIPTION = { today: "Ask structured multiple-choice questions and return the user's answers.", text: "Ask structured multiple-choice questions. Get the user's answers." }
+
+const FIELD_QUESTIONS_ID = { today: "Question id in answer (default positional)", text: "Question ID in the answer (default by position)." }
+
+const FIELD_QUESTIONS_DECISION_ID = { today: "Interview record key (mercury://interview/<session>/<decisionId>)", text: "Interview record key (`mercury://interview/<session>/<decisionId>`)." }
+
+const FIELD_QUESTIONS_QUESTION = { today: "Question text; phrase for multi-select when applicable", text: "Question text for one or multiple selections as applicable." }
+
+const FIELD_QUESTIONS_HEADER = { today: "Chip label (≤12 chars)", text: "Chip label (maximum 12 characters)." }
+
+const FIELD_QUESTIONS_OPTIONS_ID = { today: "Answer id (default positional)", text: "Answer ID (default by position)." }
+
+const FIELD_QUESTIONS_OPTIONS_LABEL = { today: "1-5 word label", text: "Label in 1–5 words." }
+
+const FIELD_QUESTIONS_OPTIONS_DESCRIPTION = { today: "Option meaning/implication", text: "What the option means or changes." }
+
+const FIELD_QUESTIONS_OPTIONS_PREVIEW = { today: "Focused preview (host-format dependent)", text: "Specific preview by host format." }
+
+const FIELD_QUESTIONS_OPTIONS = { today: "Exclusive unless multiSelect; Other free-text answer is supplied automatically", text: "Exclusive unless multiSelect. Other with manual text is automatic." }
+
+const FIELD_QUESTIONS_MULTI_SELECT = { today: "Allow several answers", text: "Permit multiple answers." }

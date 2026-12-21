@@ -1,0 +1,11 @@
+const DESCRIPTION = { today: "Edits one cell of a .ipynb notebook by its id: replace swaps the cell's source for new_source, insert adds a new cell after cell_id (at the start when none is given), delete removes the cell.", text: "Edit one .ipynb cell by ID. replace sets its source to new_source. insert adds a cell after cell_id or at the start without an ID. delete removes the cell." }
+
+const FIELD_NOTEBOOK_PATH = { today: ".ipynb path (relative paths resolve against working directory)", text: ".ipynb path relative to the working directory or absolute." }
+
+const FIELD_CELL_ID = { today: "Target cell id; insert places after this cell (omit to insert at start)", text: "Target cell ID. insert adds after this cell. Omit to insert at the start." }
+
+const FIELD_NEW_SOURCE = { today: "New cell source", text: "New cell source." }
+
+const FIELD_CELL_TYPE = { today: "Required for insert; omitted keeps existing cell type", text: "Required for insert. Omit to keep the cell type." }
+
+const FIELD_EDIT_MODE = { today: "Default replace", text: "Default: replace." }

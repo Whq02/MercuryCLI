@@ -1,0 +1,70 @@
+const ELLIPSIS = "\u{2026}"
+
+function takeCells(text: string, room: int, tail: bool): string {
+  let left = room
+  let at = tail ? text.length : 0
+  while (tail ? at > 0 : at < text.length) {
+    const start = tail ? grapheme.previous(text, at) : at
+    const end = tail ? at : grapheme.next(text, at)
+    const width = cells.columns(text, start, end, wrap.joinerCells())
+    if (width > left) {
+      break
+    }
+    left -= width
+    at = tail ? start : end
+  }
+  return tail ? text.slice(at) : text.slice(0, at)
+}
+
+function truncateStartToWidth(text: string, maxWidth: int): string {
+  if (wrap.width(text) <= maxWidth) {
+    return text
+  }
+  return maxWidth <= 1 ? ELLIPSIS : ELLIPSIS + takeCells(text, maxWidth - 1, true)
+}
+
+function truncateKeepingTail(text: string, maxWidth: int, keepTail: int | null): string {
+  if (wrap.width(text) <= maxWidth) {
+    return text
+  }
+  if (maxWidth <= 1) {
+    return ELLIPSIS
+  }
+  const split = text.lastIndexOf(" \u{2014} ")
+  const tail = keepTail != null ? takeCells(text, keepTail, true) : split < 0 ? "" : text.slice(split)
+  const room = maxWidth - wrap.width(tail) - 1
+  if (room <= 0) {
+    return truncateStartToWidth(ELLIPSIS + tail, maxWidth)
+  }
+  const head = text.slice(0, text.length - tail.length)
+  return takeCells(head, room, false).trimEnd() + ELLIPSIS + tail
+}
+
+function truncate(str: string, maxWidth: int, singleLine: bool): string {
+  const newline = singleLine ? str.indexOf("\n") : -1
+  if (newline < 0) {
+    return glyphs.truncateToWidth(str, maxWidth)
+  }
+  const line = str.slice(0, newline)
+  return wrap.width(line) + 1 > maxWidth ? glyphs.truncateToWidth(line, maxWidth) : line + "\u{2026}"
+}
+
+function truncatePathMiddle(path: string, maxLength: int): string {
+  if (wrap.width(path) <= maxLength) {
+    return path
+  }
+  if (maxLength < 5) {
+    return glyphs.truncateToWidth(path, maxLength)
+  }
+  const split = max(0, max(path.lastIndexOf("/"), path.lastIndexOf("\\")))
+  const name = path.slice(split)
+  const room = maxLength - 1 - wrap.width(name)
+  return room <= 0 ? truncateStartToWidth(path, maxLength) : wrap.clip(path.slice(0, split), room, "") + "\u{2026}" + name
+}
+
+function truncateToWidth(text: string, maxWidth: int): string {
+  if (wrap.width(text) <= maxWidth) {
+    return text
+  }
+  return maxWidth <= 1 ? ELLIPSIS : takeCells(text, maxWidth - 1, false) + ELLIPSIS
+}

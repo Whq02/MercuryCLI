@@ -1,0 +1,30 @@
+function liveStartToken(pid: int): string | null uses files, shell {
+  if (files.system() == "macos") {
+    try {
+      const token = peerProcess.darwinStartToken(pid)
+      if (token != null) {
+        return token
+      }
+    } catch (e: system.Missing) {
+    }
+  }
+  return ownerWatch.getProcessStartToken(pid)
+}
+
+function workerPidAlive(rec: concourseRecord.ConcourseWorkerRecordV1, display: bool = false): bool uses files, shell {
+  const pid = rec.pid
+  if (pid == null || !shell.alive(pid)) {
+    return false
+  }
+  const procStart = rec.procStart
+  if (procStart != null) {
+    const current = display ? ownerWatch.getProcessStartTokenCachedOrRefresh(pid) : liveStartToken(pid)
+    if (current == "") {
+      return false
+    }
+    if (current != null && processSweep.tokenBinding(procStart, current) == "stranger") {
+      return false
+    }
+  }
+  return true
+}

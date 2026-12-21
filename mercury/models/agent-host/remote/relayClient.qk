@@ -1,0 +1,28 @@
+function receive(target: route.Target, request: dialog.Request, show: bool): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+  const serial = relayStream.nextRelayed()
+  let ladder: reconnectLadder.ReconnectLadder | null = null
+  let attempt = 1
+  while (true) {
+    const reply = readStream.attempt(target, { ...request, relayCall: serial }, show, "", null, anthropicClient.keyRoad(), attempt)
+    for (const row of relayStream.takeSpend(serial)) {
+      const usage: modelCost.UsageLike = { input_tokens: row.inputTokens, output_tokens: row.outputTokens, cache_read_input_tokens: row.cacheReadInputTokens, cache_creation_input_tokens: row.cacheCreationInputTokens, server_tool_use: { web_search_requests: row.webSearchRequests } }
+      sessionCost.addToTotalSessionCost(row.costUSD, usage, row.model, null, null, request.workload ?? null) catch {
+      }
+    }
+    const fault = reply.fault
+    if (fault == null || fault.message != relayStream.TUNNEL_DOWN || reply.parts.length > 0) {
+      return reply
+    }
+    const cause: reconnectLadder.OutageCause = { code: fault.code ?? "ECONNRESET", words: relayStream.TUNNEL_DOWN }
+    const now = clock.now()
+    let climbing = ladder ?? reconnectLadder.openReconnectLadder(now, cause, reconnectLadder.reconnectBudgetMs())
+    const wait = reconnectLadder.nextReconnect(climbing, cause, now)
+    ladder = climbing
+    if (wait.waitMs <= 0) {
+      return { ...reply, fault: { kind: "connection", message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${recoveryBudget.outageSpentLine(reconnectLadder.outageCauseWords(cause), climbing.reconnects, climbing.capMs, now - climbing.startedAtMs, "turn")}`, retryMs: -1 } }
+    }
+    clock.sleep(wait.waitMs)
+    attempt += 1
+  }
+  return { parts: [], stop: "", usage: { fresh: 0, output: 0, cached: 0, reasoning: 0, total: 0, written: 0 }, fault: relayStream.tunnelFault("ECONNRESET") }
+}

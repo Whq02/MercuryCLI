@@ -1,0 +1,146 @@
+type LeaseHolder = { sessionId: string, agentId: string, pid: int, procStart?: string, seat?: string }
+
+type Acting = { holder: LeaseHolder, scratchpad: string | null, directory: string }
+
+type Token = { token: string | null, at: int }
+
+const MAIN_AGENT = "main"
+const TOKEN_TTL_MS = 3000
+
+let tokens: Map<int, Token> = new Map()
+let ownStart: Token | null = null
+let ownWaiters: int[] = []
+
+door function ownToken(now: int): Token | null {
+  const known = ownStart
+  if (known == null) {
+    return null
+  }
+  return (known.token != null && known.token != "") || now - known.at < TOKEN_TTL_MS ? known : null
+}
+
+door function publishOwnToken(token: string | null, at: int) {
+  ownStart = { token, at }
+  for (const ticket of ownWaiters) {
+    jobs.wake(ticket)
+  }
+  ownWaiters = []
+}
+
+function probeOwnToken(pid: int): int uses files, shell, clock {
+  let token: string | null = null
+  try {
+    token = processLiveness.procStartToken(pid) ?? ownerWatch.getProcessStartToken(pid)
+  } finally {
+    publishOwnToken(token, clock.now())
+  }
+  return 0
+}
+
+door function waitForOwnToken(pid: int): int uses files, shell, clock {
+  if (ownToken(clock.now()) != null) {
+    return 0
+  }
+  const ticket = jobs.signal()
+  if (ownWaiters.length == 0) {
+    jobs.kept(spawn probeOwnToken(pid))
+  }
+  ownWaiters.push(ticket)
+  return ticket
+}
+
+door function rememberedToken(pid: int, now: int): Token | null {
+  const known = tokens.get(pid)
+  return known != null && now - known.at < TOKEN_TTL_MS ? known : null
+}
+
+door function rememberToken(pid: int, token: string | null, now: int) {
+  if (tokens.size > 256) {
+    tokens = new Map()
+  }
+  tokens.set(pid, { token, at: now })
+}
+
+function startTokenOf(pid: int): string | null uses files, shell, clock {
+  if (pid == shell.self()) {
+    const ticket = waitForOwnToken(pid)
+    if (ticket > 0) {
+      clock.wait(ticket, clock.NO_DEADLINE)
+    }
+    return ownToken(clock.now())?.token
+  }
+  const now = clock.now()
+  const known = rememberedToken(pid, now)
+  if (known != null) {
+    return known.token
+  }
+  const token = processLiveness.procStartToken(pid) ?? ownerWatch.getProcessStartToken(pid)
+  rememberToken(pid, token, now)
+  return token
+}
+
+function projectLeaseHolder(agentId: string | null): LeaseHolder uses files, shell, clock, random {
+  const pid = shell.self()
+  const token = startTokenOf(pid)
+  const holder: LeaseHolder = { sessionId: processState.getSessionId(), agentId: agentId ?? MAIN_AGENT, pid }
+  return token == null || token == "" ? holder : { ...holder, procStart: token }
+}
+
+function requireOwnedBySetting(): bool uses files, shell {
+  for (const source of settingSources.getEnabledSettingSources()) {
+    const asked = wirecore.at(wirecore.at(wirecore.at(settings.getSettingsForSource(source), "crew"), "leases"), "requireOwned")
+    if (asked != null && asked.kind == "bool" && asked.bool) {
+      return true
+    }
+  }
+  return false
+}
+
+function acting(seat: string): Acting uses files, shell, clock, random {
+  const agentId = seat == "" ? null : crew.agentOf(seat)
+  const holder = projectLeaseHolder(agentId)
+  return {
+    holder: seat == "" ? holder : { ...holder, seat },
+    scratchpad: filesystem.getScratchpadDir(agentId),
+    directory: filesCwd.getCwd(seat)
+  }
+}
+
+function validHolder(holder: LeaseHolder): bool {
+  return holder.sessionId != "" && holder.agentId != "" && holder.pid > 1
+}
+
+function sameHolder(a: LeaseHolder, b: LeaseHolder): bool {
+  const left = a.procStart
+  const right = b.procStart
+  return a.sessionId == b.sessionId && a.agentId == b.agentId && a.pid == b.pid && (left == null || left == "" || right == null || right == "" || left == right)
+}
+
+function holderKey(root: string, holder: LeaseHolder): string {
+  return json.stringify([root, holder.sessionId, holder.agentId])
+}
+
+function crewmateKey(holder: LeaseHolder): string {
+  return json.stringify([holder.sessionId, holder.agentId, `${holder.pid}`])
+}
+
+function holderName(holder: LeaseHolder): string {
+  const seat = holder.seat
+  return seat != null && seat != "" && seat != holder.agentId ? `${seat} (agent ${holder.agentId})` : holder.agentId
+}
+
+function holderWords(holder: LeaseHolder): string {
+  return `session ${holder.sessionId}, agent ${holder.agentId} (pid ${holder.pid})`
+}
+
+function holderProcessAlive(holder: LeaseHolder): bool uses files, shell, clock {
+  if (!processLiveness.isProcessRunning(holder.pid)) {
+    return false
+  }
+  const recorded = holder.procStart
+  if (recorded == null || recorded == "") {
+    return true
+  }
+  const live = startTokenOf(holder.pid)
+  return live == null || live == recorded
+}

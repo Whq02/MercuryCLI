@@ -1,0 +1,495 @@
+type Index = {
+  words: string[],
+  faces: Map<string, string>,
+  names: Map<string, string[]>,
+  offsets: Map<string, int>,
+  throws: Map<string, string[]>,
+  modules: Map<string, int>
+}
+
+type Reader = { data: string, at: int }
+
+function empty(): Index {
+  return { words: [], faces: new Map(), names: new Map(), offsets: new Map(), throws: new Map(), modules: new Map() }
+}
+
+function put(mut out: int[], n: int) {
+  if (n >= 0 && n < 254) {
+    out.push(n)
+  } else if (n >= 0 && n < 65536) {
+    out.push(254)
+    bytebuf.u16(out, n)
+  } else {
+    out.push(255)
+    bytebuf.u64(out, n)
+  }
+}
+
+function get(mut r: Reader): int {
+  const code = r.data.charCodeAt(r.at)
+  r.at += 1
+  if (code < 254) {
+    return code
+  }
+  return fixed(r, code == 254 ? 2 : 8)
+}
+
+function fixed(mut r: Reader, bytes: int): int {
+  let value = 0
+  for (let i = 0; i < bytes; i += 1) {
+    value = value | (r.data.charCodeAt(r.at + i) << (8 * i))
+  }
+  r.at += bytes
+  return value
+}
+
+function stringOut(mut out: int[], text: string) {
+  put(out, text.length)
+  bytebuf.text(out, text)
+}
+
+function stringsOut(mut out: int[], texts: string[]) {
+  put(out, texts.length)
+  for (const text of texts) {
+    stringOut(out, text)
+  }
+}
+
+function stringIn(mut r: Reader): string {
+  const size = get(r)
+  const start = r.at
+  r.at += size
+  return r.data.slice(start, r.at)
+}
+
+function strings(mut r: Reader, count: int): string[] {
+  let found: string[] = []
+  for (let i = 0; i < count; i += 1) {
+    found.push(stringIn(r))
+  }
+  return found
+}
+
+function pass(mut r: Reader, count: int) {
+  for (let i = 0; i < count; i += 1) {
+    const size = get(r)
+    r.at += size
+  }
+}
+
+function intern(mut words: Map<string, int>, text: string): int {
+  const code = words.get(text)
+  if (code != null) {
+    return code
+  }
+  const next = words.size
+  words.set(text, next)
+  return next
+}
+
+function body(mut out: int[], mut words: Map<string, int>, arms: Map<int, string>, order: Map<int, int>, p: schema.Piece): bool {
+  put(out, p.argc)
+  put(out, p.slots)
+  put(out, p.labels)
+  put(out, p.ops.length)
+  for (const word of p.ops) {
+    const code = word & 127
+    let n = code == opcode.BINARY ? 0 : ilist.value(p, word)
+    let text = ilist.text(p, word)
+    if (code == opcode.SHAPE) {
+      const key = arms.get(n)
+      const arm = order.get(n)
+      if (key == null || arm == null) {
+        return false
+      }
+      text = key
+      n = arm
+    }
+    const flags = (n == 0 ? 0 : 1) + (text == "" ? 0 : 2)
+    put(out, code * 4 + flags)
+    if (n != 0) {
+      put(out, n)
+    }
+    if (text != "") {
+      put(out, intern(words, text))
+    }
+  }
+  return true
+}
+
+function unfold(mut t: schema.Tree, b: schema.Table, name: string, scheduled: bool): schema.Piece | null {
+  const dot = name.indexOf(".")
+  if (dot > 0) {
+    list(t, name.slice(0, dot))
+  }
+  const start = t.index.offsets.get(name)
+  if (start == null) {
+    return null
+  }
+  let r: Reader = { data: t.catalog, at: 4 }
+  if (t.index.words.length == 0) {
+    const count = get(r)
+    t.index.words = strings(r, count)
+  }
+  r.at = start
+  const argc = get(r)
+  const slots = get(r)
+  let p = lower.piece(name, argc, slots)
+  p.labels = get(r)
+  const count = get(r)
+  for (let k = 0; k < count; k += 1) {
+    const packed = get(r)
+    const code = packed >> 2
+    let n = (packed & 1) == 0 ? 0 : get(r)
+    let text = (packed & 2) == 0 ? "" : t.index.words[get(r)]
+    if (code == opcode.SHAPE) {
+      const decl = b.symbols.get(text)
+      if (decl == null || ast.typeDeclArms(t, decl).length <= n) {
+        t.error = "unknown runtime shape " + text + " in " + name
+        return null
+      }
+      n = ast.typeDeclArms(t, decl)[n]
+      text = ""
+    } else if (code == opcode.CONST && text != "") {
+      const key = b.fields.get(text)
+      if (key == null) {
+        t.error = "unknown runtime field " + text + " in " + name
+        return null
+      }
+      n = key
+      text = ""
+    }
+    if (code == opcode.STACK) {
+      emitcall.storage(p, t.target.chip, n)
+    } else {
+      ilist.op(p, code, n, scheduled ? jobs.target(code, text) : text)
+    }
+  }
+  return p
+}
+
+function section(mut bytes: int[], mut words: Map<string, int>, target: schema.Target, raw: string, first: bool): string uses files, clock fails NotFound | Denied {
+  let t = schema.empty([], target)
+  inputs.collect(t, [], new Map(), target, raw, 0, raw.length, "", raw.length)
+  let b = bindings.empty()
+  let headers: string[] = []
+  let ends: int[] = []
+  for (let unit = 0; unit < t.files.length && t.error == ""; unit += 1) {
+    lexer.begin(t, unit)
+    let parts: string[] = []
+    while (t.error == "" && syntax.kind(t) != tokenkind.EOF) {
+      const from = (((t.tokens[t.cursor] >> 24) >> 3) - t.starts[unit])
+      const root = declparse.declaration(t)
+      syntax.end(t)
+      if (t.error == "") {
+        bindings.root(t, b, root, unit)
+        if (t.nodes[root].tag == tag.TYPE_DECL) {
+          parts.push(t.files[unit].text.slice(from, (((t.tokens[t.cursor] >> 24) >> 3) - t.starts[unit])))
+        }
+      }
+    }
+    headers.push(parts.join("\n"))
+    ends.push(t.roots.length)
+    t.cursor += 1
+    lexer.finish(t)
+  }
+  if (t.error != "") {
+    return t.error
+  }
+  bindings.finish(t, b)
+  entry.finish(t, b, false)
+  if (b.error == "") {
+    let timing = times.start(false)
+    statements.check(t, b, timing)
+  }
+  if (b.error == "") {
+    keeps.check(t, b)
+  }
+  if (b.error == "") {
+    rtkinds.check(t, b)
+  }
+  if (b.error == "") {
+    needs.publish(t, b)
+  }
+  if (b.error != "") {
+    return b.error
+  }
+  let arms: Map<int, string> = new Map()
+  let order: Map<int, int> = new Map()
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.TYPE_DECL) {
+      const variants = ast.typeDeclArms(t, root)
+      for (let k = 0; k < variants.length; k += 1) {
+        arms.set(variants[k], syntax.named(bindings.moduleOf(t, root), t.nodes[root].text))
+        order.set(variants[k], k)
+      }
+    }
+  }
+  let specific: Map<string, int> = new Map()
+  specific.set("rt_os", 1)
+  specific.set("rt_ospath", 1)
+  let before = 0
+  while (before != specific.size) {
+    before = specific.size
+    for (const node of t.nodes) {
+      if (node.tag == tag.MEMBER && node.ref >= 0 && t.nodes[node.ref].tag == tag.GLOBAL && specific.has(bindings.moduleOf(t, node.ref))) {
+        specific.set(t.files[syntax.unit(t, node.tok)].name, 1)
+      }
+    }
+  }
+  let start = 0
+  for (let unit = 0; unit < t.files.length; unit += 1) {
+    const name = t.files[unit].name
+    const system = specific.has(name)
+    if (first || system) {
+      stringOut(bytes, system ? target.system : name.startsWith("rt_") ? "" : "*")
+      stringOut(bytes, name)
+      stringOut(bytes, headers[unit])
+      for (let j = start; j < ends[unit]; j += 1) {
+        const root = t.roots[j]
+        if (t.nodes[root].tag == tag.FN) {
+          let lowered = [lower.lowered(t, b, root)]
+          const held = holds.lower(lowered, false)
+          if (held != "") {
+            return held
+          }
+          const p = lowered[0]
+          stringOut(bytes, p.name)
+          stringsOut(bytes, needs.failures(t, root))
+          const mark = bytes.length
+          bytebuf.u32(bytes, 0)
+          if (!body(bytes, words, arms, order, p)) {
+            return "unresolved runtime shape in " + p.name
+          }
+          bytebuf.put32(bytes, mark, bytes.length - mark - 4)
+          for (const other of targets.all()) {
+            if (other.name != target.name && (!system || other.system == target.system)) {
+              t.target = other
+              let again = [lower.lowered(t, b, root)]
+              let rival: int[] = []
+              const fits = holds.lower(again, false) == "" && body(rival, words, arms, order, again[0]) && same(bytes, mark + 4, rival)
+              t.target = target
+              if (!fits) {
+                return `${p.name} lowers differently for ${other.name} than for ${target.name}: the runtime is lowered once for every target that shares it, so lower a target-neutral op and resolve it in shelf.unfold`
+              }
+            }
+          }
+        }
+      }
+      put(bytes, 0)
+    }
+    start = ends[unit]
+  }
+  put(bytes, 0)
+  put(bytes, 0)
+  return ""
+}
+
+function same(bytes: int[], from: int, rival: int[]): bool {
+  if (bytes.length - from != rival.length) {
+    return false
+  }
+  for (let i = 0; i < rival.length; i += 1) {
+    if (bytes[from + i] != rival[i]) {
+      return false
+    }
+  }
+  return true
+}
+
+function create(mut t: schema.Tree, raw: string): string uses files, clock fails NotFound | Denied {
+  let words: Map<string, int> = new Map()
+  let bodyBytes: int[] = []
+  let seen: Map<string, bool> = new Map()
+  for (const target of targets.all()) {
+    if (!seen.has(target.system) && (!t.target.alone || target.system == t.target.system)) {
+      const issue = section(bodyBytes, words, target, raw, seen.size == 0)
+      if (issue != "") {
+        t.error = issue
+        return ""
+      }
+      seen.set(target.system, true)
+    }
+  }
+  let header: int[] = []
+  stringsOut(header, words.keys())
+  put(header, seen.size)
+  put(header, raw.length)
+  return "QIR2" + bytesText(header) + raw + bytesText(bodyBytes)
+}
+
+function read(mut r: Reader, mut t: schema.Tree) {
+  while (true) {
+    const system = stringIn(r)
+    const module = stringIn(r)
+    if (module == "") {
+      return
+    }
+    const chosen = system == "" || system == "*" || system == t.target.system
+    if (chosen) {
+      t.index.faces.set(module, stringIn(r))
+      t.index.modules.set(module, r.at)
+    } else {
+      pass(r, 1)
+    }
+    while (r.data.charCodeAt(r.at) != 0) {
+      const from = r.at
+      pass(r, 1)
+      const count = get(r)
+      if (chosen && count > 0) {
+        let named: Reader = { data: r.data, at: from }
+        t.index.throws.set(stringIn(named), strings(r, count))
+      } else {
+        pass(r, count)
+      }
+      const size = fixed(r, 4)
+      r.at += size
+    }
+    r.at += 1
+  }
+}
+
+function list(mut t: schema.Tree, module: string) {
+  const start = t.index.modules.get(module)
+  if (start == null || t.index.names.has(module)) {
+    return
+  }
+  let r: Reader = { data: t.catalog, at: start }
+  let names: string[] = []
+  while (r.data.charCodeAt(r.at) != 0) {
+    const name = stringIn(r)
+    const count = get(r)
+    pass(r, count)
+    const size = fixed(r, 4)
+    t.index.offsets.set(name, r.at)
+    names.push(name)
+    r.at += size
+  }
+  t.index.names.set(module, names)
+}
+
+function open(mut t: schema.Tree, paths: string[], given: Map<string, string>, data: string, door: string) uses files, clock fails NotFound | Denied {
+  let packed = data
+  if (!packed.startsWith("QIR2") && !packed.startsWith("QRT2")) {
+    if (packed == "") {
+      packed = inputs.packed(true)
+    }
+    packed = create(t, packed)
+    if (t.error != "") {
+      return
+    }
+  }
+  let r: Reader = { data: packed, at: 4 }
+  const words = get(r)
+  pass(r, words)
+  const systems = get(r)
+  const size = get(r)
+  const from = r.at
+  r.at += size
+  for (let i = 0; i < systems; i += 1) {
+    read(r, t)
+  }
+  if (r.at > packed.length || !t.index.faces.has("rt_os")) {
+    t.error = "invalid runtime archive"
+    return
+  }
+  inputs.collect(t, paths, given, t.target, packed, from, from + size, door, r.at)
+  t.catalog = r.at == packed.length ? packed : packed.slice(0, r.at)
+}
+
+function interface(text: string, target: schema.Target): string {
+  if (text == "") { return "" }
+  let t = schema.empty([{ name: "", path: "", supplied: false, text: text }], target)
+  lexer.begin(t, 0)
+  lexer.finish(t)
+  let out: int[] = [0]
+  while (syntax.kind(t) != tokenkind.EOF) {
+    const word = syntax.text(t)
+    out.push(syntax.kind(t))
+    put(out, word.length)
+    out.push(syntax.fresh(t) ? 10 : 0)
+    bytebuf.text(out, word)
+    t.cursor += 1
+  }
+  return bytesText(out)
+}
+
+function restore(mut t: schema.Tree, data: string, start: int) {
+  t.resume = -1
+  let r: Reader = { data: data, at: 1 }
+  while (r.at < data.length) {
+    const kind = get(r)
+    const size = get(r)
+    const at = r.at + 1
+    r.at = at + size
+    const word = data.slice(at, r.at)
+    const id = kind == tokenkind.STRING || kind >= tokenkind.HEAD ? lexer.store(t, word) : lexer.intern(t, word)
+    lexer.push(t, kind, id, start + at)
+  }
+  lexer.push(t, tokenkind.EOF, 0, start + r.at)
+}
+
+function runtime(t: schema.Tree): string {
+  const data = t.catalog
+  let r: Reader = { data: data, at: 4 }
+  const words = get(r)
+  pass(r, words)
+  const systems = get(r)
+  const mark = r.at
+  const size = get(r)
+  const end = r.at + size
+  const units = inputs.carried(data.slice(0, end), r.at)
+  let parts: string[] = []
+  let i = 0
+  for (const name of inputs.catalogue()) {
+    const u = units[i]
+    const unit = name.startsWith("rt_") ? "" : interface(data.slice(u.at, u.end), t.target)
+    parts.push(String(unit.length) + ":" + unit)
+    i += 1
+  }
+  const kept = parts.join("")
+  let body: int[] = []
+  put(body, kept.length)
+  bytebuf.text(body, kept)
+  r.at = end
+  for (let section = 0; section < systems; section += 1) {
+    while (true) {
+      const system = stringIn(r)
+      const name = stringIn(r)
+      if (name == "") {
+        stringOut(body, system)
+        stringOut(body, name)
+        break
+      }
+      const face = stringIn(r)
+      const from = r.at
+      while (data.charCodeAt(r.at) != 0) {
+        pass(r, 1)
+        const count = get(r)
+        pass(r, count)
+        const span = fixed(r, 4)
+        r.at += span
+      }
+      r.at += 1
+      if (system == "" || system == "*" || system == t.target.system) {
+        stringOut(body, system)
+        stringOut(body, name)
+        stringOut(body, interface(face, t.target))
+        bytebuf.text(body, data.slice(from, r.at))
+      }
+    }
+  }
+  return "QRT2" + data.slice(4, mark) + bytesText(body)
+}
+
+function bytesText(values: int[]): string {
+  let table: string[] = []
+  for (let i = 0; i < 256; i += 1) {
+    table.push(String.fromCharCode(i))
+  }
+  let chunks: string[] = []
+  for (const code of values) {
+    chunks.push(table[code])
+  }
+  return chunks.join("")
+}

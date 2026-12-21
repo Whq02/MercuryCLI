@@ -1,0 +1,39 @@
+const TARGETS = { today: "A directory path returns a bounded listing. A mercury:// reference reads a session record; mercury://seat is this seat's own: the model, effort and posture this turn runs on.", text: "A directory gives a limited list. mercury:// reads a session record. mercury://seat gives the model, effort and posture of this turn." }
+
+const FILES = { today: "Files only: a directory path is refused.", text: "Files only. Read rejects directory paths." }
+
+const LINE = { today: "a line number followed by a tab, then the line content", text: "the line number, a tab and the line text" }
+
+const SHORT_DESCRIPTION = { today: "Read the contents of a local file.", text: "Read a local file." }
+
+const PICTURE = { today: "Images are shown as pictures, or as recognised text with `ocr`.", text: "Images give pictures or text with `ocr`." }
+
+const OCR = { today: "Images return recognised text through an installed OCR engine, or the installation needed when none is available.", text: "An installed OCR engine gives image text. Without one, you get installation instructions." }
+
+const PAGES = { today: "PDFs open as numbered text with page markers, or as page pictures with `pages`; a scanned page is read by OCR.", text: "PDF files give numbered text with page labels, or page pictures with `pages`. Mercury reads a scanned page with OCR." }
+
+const PDF = { today: "PDFs open as numbered text with page markers (`pages` selects pages as text); a scanned page is read by OCR.", text: "PDF files give numbered text with page labels. `pages` selects pages as text. Mercury reads a scanned page with OCR." }
+
+const DESCRIPTION = { today: "Reads a local file and returns its text with up to 2000 lines, each prefixed by {lineFormat}; the prefix is not file content. A result that is not the whole file names the unread range.\n\n{pictures} {pdfs} Notebooks come back cell by cell with their outputs; office documents, EPUB and RTF as text; archives (`<archive>:<entry>`) and SQLite databases (`<db>:<table>`) one entry or table at a time; audio and video as timestamped transcripts.\n\n{targets}", text: "Read a local file. Get a maximum of 2000 lines with {lineFormat}. The prefix is not file content. A partial result names the lines that it did not read.\n\n{pictures} {pdfs} Notebooks give each cell with its outputs. Office documents, EPUB and RTF give text. Read one archive entry (`<archive>:<entry>`) or SQLite table (`<db>:<table>`) at a time. Audio and video give a transcript with times.\n\n{targets}" }
+
+const FIELD_OUTLINE = { today: "Return the file's declarations with their original line numbers and bodies elided, instead of the full text.", text: "Get only the declarations, with their line numbers." }
+
+const FIELD_LINE_ANCHORS = { today: "Prefix each line with its content anchor (\"N#hhhh\"), the address an anchored Edit hunk takes.", text: "Start each line with its anchor (\"N#hhhh\") for Edit hunks." }
+
+const FIELD_FILE_PATH = { today: "Absolute path of the file to read", text: "The file path: absolute, or relative to the working directory." }
+
+const FIELD_OCR = { today: "For an image, return recognised text instead of the picture; automatic on a model without image input.", text: "Get the image text instead of the picture. A model without image input gets the text automatically." }
+
+const FIELD_LOSSLESS = { today: "Show complete lines (a line is otherwise cut at 2000 characters); requires offset + limit or ranges, without outline.", text: "Do not cut lines at 2000 characters. Use it with offset and limit, or with ranges, and not with outline." }
+
+const FIELD_OFFSET = { today: "The first line to read, 1-based; a negative -N starts N lines from the end.", text: "First line (from 1). -N gives the last N lines." }
+
+const FIELD_LIMIT = { today: "The most lines to return (default 2000).", text: "Maximum lines (default 2000)." }
+
+const FIELD_RANGES = { today: "Up to 32 line ranges read in one call, each N, N-M, N+K, N- or -N (the last N lines), each with its own continuation mark.", text: "A maximum of 32 line ranges in one call: N, N-M, N+K, N- or -N (the last N lines). Each range has its own continuation mark." }
+
+const FIELD_PAGES = { today: "PDF page range (\"2-6\"), at most 20 pages per call; page pictures on a model with image input, text otherwise.", text: "PDF pages (\"2-6\"), maximum 20 in one call. A model with image input gets page pictures, and other models get text." }
+
+const FIELD_SCALE = { today: "Crop upscale factor, within the image budget; whole numbers repeat pixels; requires crop.", text: "Enlargement factor for crop, in the image budget. Whole numbers repeat pixels. Use it only with crop." }
+
+const FIELD_CROP = { today: "For an image, a box [x1, y1, x2, y2] in original pixels, cut before any downscale.", text: "Image box [x1, y1, x2, y2] in original pixels." }

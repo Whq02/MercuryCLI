@@ -1,0 +1,9 @@
+cold build of a new clone at 2c9c037ea (R1's coldbuild.py; a copy that names the peak process: scratchpad an77fl2jk/coldbuild2.py)
+peak: 7,663.9 MB footprint (largest process max RSS 7,666.7 MB), 31.5 s into a 46.2 s build
+the process at the peak: .mercury/seed/compiler .mercury/seed/quick compiler/*.qk
+  (seed/build's last line: the compiler that the seed's core compiled builds quick from compiler/*.qk)
+with QUICKSILVER_MEMORY=4G: peak 7,640.2 MB, build passes; with 3G: 7,638.0 MB, passes: the limit does not reach that process
+why: that process runs on the seed's runtime (seed/core/runtime.forge :rtalloc), a bump allocator that never frees,
+  and the seed's core reads `arena f(x)` as a plain call (seed/core/expressions.forge:136), so every byte the
+  compiler allocates while it compiles itself stays held: the peak is the compile's whole allocation volume.
+later builds use .mercury/quick (the real runtime, arenas free); only a first build from the seed meets it.

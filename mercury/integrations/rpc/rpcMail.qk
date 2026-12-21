@@ -1,0 +1,156 @@
+type Letter = { serial: int, actor: string, owner: string, body: string }
+
+type Fell = { what: string, at: string }
+
+let letters: Letter[] = []
+let replies: Map<int, string> = new Map()
+let idle: Map<string, int> = new Map()
+let waiting: Map<int, int> = new Map()
+let actors: Map<string, int> = new Map()
+let halts: string[] = []
+let serials = 0
+
+door function post(actor: string, owner: string, body: string): int {
+  serials += 1
+  letters.push({ serial: serials, actor, owner, body })
+  const ticket = idle.get(actor)
+  if (ticket != null) {
+    idle.delete(actor)
+    jobs.wake(ticket)
+  }
+  return serials
+}
+
+door function nudge(actor: string) {
+  const ticket = idle.get(actor)
+  if (ticket != null) {
+    idle.delete(actor)
+    jobs.wake(ticket)
+  }
+}
+
+door function watch(actor: string): int {
+  if (letters.some(letter => letter.actor == actor)) return 0
+  const ticket = jobs.signal()
+  idle.set(actor, ticket)
+  return ticket
+}
+
+door function take(actor: string): Letter | null {
+  for (let i = 0; i < letters.length; i += 1) {
+    if (letters[i].actor == actor) {
+      const found = letters[i]
+      let kept: Letter[] = []
+      for (let k = 0; k < letters.length; k += 1) {
+        if (k != i) {
+          kept.push(letters[k])
+        }
+      }
+      letters = kept
+      return found
+    }
+  }
+  return null
+}
+
+door function answer(serial: int, body: string) {
+  replies.set(serial, body)
+  const ticket = waiting.get(serial)
+  if (ticket != null) {
+    waiting.delete(serial)
+    jobs.wake(ticket)
+  }
+}
+
+door function watchReply(serial: int): int {
+  if (replies.has(serial)) return 0
+  const ticket = jobs.signal()
+  waiting.set(serial, ticket)
+  return ticket
+}
+
+door function collect(serial: int): string | null {
+  waiting.delete(serial)
+  const body = replies.get(serial)
+  if (body != null) {
+    replies.delete(serial)
+  }
+  return body
+}
+
+door function enlist(actor: string, token: int) {
+  actors.set(actor, token)
+}
+
+door function alive(actor: string): bool {
+  return actors.has(actor)
+}
+
+door function ended(actor: string): int {
+  const token = actors.get(actor)
+  if (token == null || !jobs.ended(token)) {
+    return -1
+  }
+  actors.delete(actor)
+  idle.delete(actor)
+  letters = letters.filter(l => l.actor != actor)
+  return token
+}
+
+door function fallen(actor: string): bool fails Fell {
+  const token = ended(actor)
+  if (token < 0) {
+    return false
+  }
+  const job: Job<int> | null = jobs.taken(token)
+  if (job != null) {
+    try {
+      await job
+    } catch (e: Fault) {
+      fail Fell { what: e.what, at: e.at }
+    }
+  }
+  return true
+}
+
+door function halt(actor: string, owner: string) {
+  const key = `${actor}\t${owner}`
+  if (!halts.includes(key)) {
+    halts.push(key)
+  }
+}
+
+door function unhalt(actor: string, owner: string) {
+  const key = `${actor}\t${owner}`
+  let kept: string[] = []
+  for (const h of halts) {
+    if (h != key) {
+      kept.push(h)
+    }
+  }
+  halts = kept
+}
+
+door function halting(actor: string, owner: string): bool {
+  return halts.includes(`${actor}\t${owner}`)
+}
+
+function wait(actor: string, owner: string, serial: int, seat: string, until: int): string uses clock fails Fell {
+  let halted = false
+  while (true) {
+    const reply = collect(serial)
+    if (reply != null) {
+      return reply
+    }
+    if (fallen(actor) || clock.now() >= until) {
+      return ""
+    }
+    if (!halted && crew.halted(seat)) {
+      halt(actor, owner)
+      halted = true
+    }
+    const ticket = watchReply(serial)
+    if (ticket != 0) clock.wait(ticket, 5)
+  }
+  return ""
+}

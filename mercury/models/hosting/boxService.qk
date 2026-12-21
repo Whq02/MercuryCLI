@@ -1,0 +1,185 @@
+type BoxServiceRecord = {
+  name: string,
+  recipe: string,
+  model: string,
+  engine: "ollama" | "llamacpp",
+  destination: string,
+  bank: bool,
+  port: int,
+  localPort?: int,
+  baseUrl?: string,
+  unit: string,
+  script: string,
+  log: string,
+  state: "starting" | "running" | "stopped" | "failed" | "uninstalled",
+  error?: string,
+  contextPerSlot?: int,
+  tokensPerSecond?: float,
+  rateKind?: "whole-turn" | "generation"
+}
+
+function recordPath(name: string): string uses files, shell fails hostStore.HostFailed {
+  if (!hostBoxes.boxNameFits(name)) {
+    fail hostStore.HostFailed { message: `Invalid box name: ${name}` }
+  }
+  return hostStore.joined(hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "services")), `${name}.json`)
+}
+
+function readBoxService(name: string): BoxServiceRecord | null uses files, shell {
+  const path = recordPath(name) catch {
+    return null
+  }
+  const text = files.read(path) catch {
+    return null
+  }
+  const read = catch json.parse<BoxServiceRecord>(text)
+  return read.ok ? read.value : null
+}
+
+function writeBoxService(record: BoxServiceRecord) uses files, shell, clock, random fails hostStore.HostFailed {
+  try {
+    fileStore.publishAtomicSync(recordPath(record.name), `${json.stringify(record)}\n`, { mode: 384 })
+  } catch (e: hostStore.HostFailed) {
+    fail e
+  } catch {
+    fail hostStore.HostFailed { message: `The service record of ${record.name} could not be written.` }
+  }
+}
+
+function boxServiceLifetimeWords(box: hostBoxes.HostBox): string {
+  return `runs while you are logged in on ${box.name} and returns at login after a reboot${box.os == "linux" ? "; loginctl enable-linger keeps it running without a login" : ""}`
+}
+
+function boxEndpointNotice(name: string, baseUrl: string, unreachable: bool): string | null uses files, shell {
+  if (!name.startsWith("box-") || !hostBoxes.boxNameFits(name.slice(4))) {
+    return null
+  }
+  const record = readBoxService(name.slice(4))
+  if (record == null || record.baseUrl != baseUrl) {
+    return null
+  }
+  if (record.state == "stopped" || record.state == "uninstalled") {
+    return `box ${record.name}${itemGap.GAP}engine stopped \u{2014} /llmhost starts it`
+  }
+  if (record.state == "starting") {
+    return `box ${record.name}${itemGap.GAP}engine starting \u{2014} /llmhost shows progress`
+  }
+  if (record.state == "failed" || unreachable) {
+    return `box ${record.name}${itemGap.GAP}engine unreachable \u{2014} /llmhost checks it`
+  }
+  return null
+}
+
+function noteBoxTurn(name: string, baseUrl: string, model: string, tokens: int, elapsedMs: int) uses files, shell, clock, random {
+  if (!name.startsWith("box-") || !hostBoxes.boxNameFits(name.slice(4)) || tokens <= 0 || elapsedMs <= 0) {
+    return
+  }
+  const record = readBoxService(name.slice(4))
+  if (record == null || record.baseUrl != baseUrl || record.model != model) {
+    return
+  }
+  const count: float = tokens
+  const spent: float = elapsedMs
+  writeBoxService({ ...record, tokensPerSecond: count / (spent / 1000.0), rateKind: "whole-turn" }) catch {
+  }
+}
+
+type BoxServiceFiles = { unit: string, script: string, log: string }
+
+function xmlText(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;").replaceAll("'", "&apos;")
+}
+
+function unitQuote(text: string): string {
+  return `"${text.replaceAll("\\", "\\\\").replaceAll("\"", "\\\"").replaceAll("%", "%%").replaceAll("$", "$$")}"`
+}
+
+function boxServiceLabel(name: string): string {
+  return `ai.mercury-cli.host.${name}`
+}
+
+function joinAll(os: string, base: string, parts: string[]): string {
+  let out = base
+  for (const part of parts) {
+    out = boxExecution.boxJoin(os, out, part)
+  }
+  return out
+}
+
+function boxServiceFiles(box: hostBoxes.HostBox, name: string): BoxServiceFiles {
+  const dir = joinAll(box.os, box.home, [".local", "share", "mercury-host", name])
+  const label = boxServiceLabel(name)
+  const unit = box.os == "darwin" ? joinAll(box.os, box.home, ["Library", "LaunchAgents", `${label}.plist`]) : box.os == "linux" ? joinAll(box.os, box.home, [".config", "systemd", "user", `${label}.service`]) : boxExecution.boxJoin(box.os, dir, "task.xml")
+  return { script: boxExecution.boxJoin(box.os, dir, box.os == "windows" ? "engine.ps1" : "engine.sh"), log: boxExecution.boxJoin(box.os, dir, "engine.log"), unit }
+}
+
+function boxServiceDocument(box: hostBoxes.HostBox, name: string): string {
+  const files = boxServiceFiles(box, name)
+  const label = boxServiceLabel(name)
+  if (box.os == "darwin") {
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>" + label + "</string><key>ProgramArguments</key><array><string>/bin/sh</string><string>" + xmlText(files.script) + "</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer><key>StandardOutPath</key><string>" + xmlText(files.log) + "</string><key>StandardErrorPath</key><string>" + xmlText(files.log) + "</string></dict></plist>\n"
+  }
+  if (box.os == "linux") {
+    return "[Unit]\nDescription=Mercury model host " + name + "\nAfter=network-online.target\n\n[Service]\nType=simple\nExecStart=/bin/sh " + unitQuote(files.script) + "\nRestart=on-failure\nRestartSec=10\nStandardOutput=append:" + files.log.replaceAll("%", "%%") + "\nStandardError=append:" + files.log.replaceAll("%", "%%") + "\n\n[Install]\nWantedBy=default.target\n"
+  }
+  return "<?xml version=\"1.0\"?>\n<Task version=\"1.4\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers><Principals><Principal id=\"Author\"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority><RestartOnFailure><Interval>PT1M</Interval><Count>99</Count></RestartOnFailure></Settings><Actions Context=\"Author\"><Exec><Command>powershell.exe</Command><Arguments>-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File &quot;" + xmlText(files.script) + "&quot;</Arguments></Exec></Actions></Task>\n"
+}
+
+function boxServiceCommand(box: hostBoxes.HostBox, action: "start" | "stop" | "status" | "uninstall", name: string): string fails hostStore.HostFailed {
+  const label = boxServiceLabel(name)
+  const files = boxServiceFiles(box, name)
+  const sh = boxExecution.shQuote
+  const ps = boxExecution.psQuote
+  if (box.os == "darwin") {
+    const uid = box.uid
+    if (uid == null) {
+      fail hostStore.HostFailed { message: "The macOS login user id was not discovered." }
+    }
+    const domain = `gui/${uid}`
+    const target = sh(`${domain}/${label}`)
+    if (action == "status") {
+      return "if launchctl print " + target + " 2>/dev/null | grep -q \"state = running\"; then echo running; else echo stopped; fi"
+    }
+    if (action == "start") {
+      return "launchctl enable " + target + "; if launchctl print " + target + " >/dev/null 2>&1; then launchctl kickstart -k " + target + "; else launchctl bootstrap " + sh(domain) + " " + sh(files.unit) + "; fi"
+    }
+    return "launchctl disable " + target + "; if launchctl print " + target + " >/dev/null 2>&1; then launchctl bootout " + target + "; fi" + (action == "uninstall" ? "; rm -f " + sh(files.unit) + " " + sh(files.script) : "")
+  }
+  if (box.os == "linux") {
+    const unit = sh(`${label}.service`)
+    if (action == "status") {
+      return "if systemctl --user is-active --quiet " + unit + "; then echo running; else echo stopped; fi"
+    }
+    if (action == "start") {
+      return "systemctl --user daemon-reload; systemctl --user enable " + unit + "; systemctl --user restart " + unit
+    }
+    return "systemctl --user disable --now " + unit + (action == "uninstall" ? "; rm -f " + sh(files.unit) + " " + sh(files.script) + "; systemctl --user daemon-reload" : "")
+  }
+  const task = ps(label)
+  if (action == "status") {
+    return "$task=Get-ScheduledTask -TaskName " + task + " -ErrorAction SilentlyContinue; if ($task -and $task.State -eq \"Running\") { \"running\" } else { \"stopped\" }"
+  }
+  if (action == "start") {
+    return "$task=Get-ScheduledTask -TaskName " + task + " -ErrorAction SilentlyContinue; if ($task) { Stop-ScheduledTask -TaskName " + task + " }; Register-ScheduledTask -TaskName " + task + " -Xml (Get-Content -LiteralPath " + ps(files.unit) + " -Raw -Encoding UTF8) -User ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name) -Force | Out-Null; Enable-ScheduledTask -TaskName " + task + " | Out-Null; Start-ScheduledTask -TaskName " + task
+  }
+  return "$task=Get-ScheduledTask -TaskName " + task + " -ErrorAction SilentlyContinue; if ($task) { Stop-ScheduledTask -TaskName " + task + "; Disable-ScheduledTask -TaskName " + task + " | Out-Null" + (action == "uninstall" ? "; Unregister-ScheduledTask -TaskName " + task + " -Confirm:$false" : "") + " }" + (action == "uninstall" ? "; Remove-Item -LiteralPath " + ps(files.unit) + "," + ps(files.script) + " -ErrorAction SilentlyContinue" : "")
+}
+
+function installBoxService(box: hostBoxes.HostBox, script: string, name: string) uses files, shell fails hostStore.HostFailed {
+  const files = boxServiceFiles(box, name)
+  boxExecution.writeBoxFile(box, files.script, box.os == "windows" ? `\u{feff}${script}` : script)
+  boxExecution.writeBoxFile(box, files.unit, boxServiceDocument(box, name))
+  boxExecution.runBoxScript(box, boxServiceCommand(box, "start", name), 30000, null)
+}
+
+function controlBoxService(box: hostBoxes.HostBox, action: "start" | "stop" | "uninstall", name: string) uses files, shell fails hostStore.HostFailed {
+  boxExecution.runBoxScript(box, boxServiceCommand(box, action, name), 30000, null)
+}
+
+function boxServiceRunning(box: hostBoxes.HostBox, name: string): bool uses files, shell fails hostStore.HostFailed {
+  const answer = boxExecution.runBoxScript(box, boxServiceCommand(box, "status", name), 30000, null).trim()
+  if (answer != "running" && answer != "stopped") {
+    fail hostStore.HostFailed { message: "The service manager did not report its state." }
+  }
+  return answer == "running"
+}

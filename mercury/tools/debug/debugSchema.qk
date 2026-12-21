@@ -1,0 +1,178 @@
+type DataWant = { name: string, variablesReference: int | null, frameId: int | null, accessType: string | null, condition: string | null, hitCondition: string | null }
+
+type InstructionSpec = { instructionReference: string, offset: int | null, condition: string | null, hitCondition: string | null }
+
+type Input = {
+  op: string,
+  session: string,
+  adapter: string | null,
+  program: string | null,
+  args: string[] | null,
+  stopOnEntry: bool,
+  timeoutMs: int,
+  file: string | null,
+  lines: int[] | null,
+  breakpoints: dapClient.BreakSpec[] | null,
+  pid: int | null,
+  port: int | null,
+  host: string | null,
+  method: string | null,
+  body: string | null,
+  functions: dapClient.FunctionSpec[] | null,
+  dataBreakpoints: DataWant[] | null,
+  instructionBreakpoints: InstructionSpec[] | null,
+  memoryReference: string | null,
+  count: int | null,
+  offset: int | null,
+  data: string | null,
+  allowPartial: bool | null,
+  instructionCount: int | null,
+  granularity: string | null,
+  threadId: int | null,
+  frameId: int | null,
+  depth: int | null,
+  variablesReference: int | null,
+  expression: string | null,
+  context: string | null,
+  filters: string[] | null,
+  sourceReference: int | null,
+  name: string | null,
+  value: string | null,
+  text: string | null
+}
+
+type Result = { result: string, outcome: string, debuggee: string }
+
+function result(text: string, outcome: string): Result {
+  return { result: text, outcome, debuggee: "" }
+}
+
+function at(m: Map<string, json.Value>, key: string): json.Value {
+  return m.get(key) ?? null
+}
+
+function text(v: json.Value): string | null {
+  return v != null && v.kind == "string" ? v : null
+}
+
+function whole(v: json.Value): int | null {
+  if (v == null) {
+    return null
+  }
+  if (v.kind == "int") {
+    return v
+  }
+  if (v.kind == "decimal") {
+    const parsed = parseFloat(v.literal)
+    return isNaN(parsed) ? null : Math.floor(parsed)
+  }
+  return null
+}
+
+function truth(v: json.Value): bool | null {
+  return v != null && v.kind == "bool" ? v : null
+}
+
+function texts(v: json.Value): string[] | null {
+  if (v == null || v.kind != "list") {
+    return null
+  }
+  let out: string[] = []
+  for (const item of v) {
+    out.push(item != null && item.kind == "string" ? item : json.stringify(item))
+  }
+  return out
+}
+
+function wholes(v: json.Value): int[] | null {
+  if (v == null || v.kind != "list") {
+    return null
+  }
+  let out: int[] = []
+  for (const item of v) {
+    out.push(whole(item) ?? 0)
+  }
+  return out
+}
+
+function read(given: json.Value): Input {
+  const m: Map<string, json.Value> = given != null && given.kind == "map" ? given : new Map()
+  let breakpoints: dapClient.BreakSpec[] | null = null
+  const rich = at(m, "breakpoints")
+  if (rich != null && rich.kind == "list") {
+    let rows: dapClient.BreakSpec[] = []
+    for (const r of rich) {
+      rows.push({ line: whole(wirecore.at(r, "line")) ?? 0, condition: text(wirecore.at(r, "condition")), hitCondition: text(wirecore.at(r, "hitCondition")), logMessage: text(wirecore.at(r, "logMessage")) })
+    }
+    breakpoints = rows
+  }
+  let functions: dapClient.FunctionSpec[] | null = null
+  const named = at(m, "functions")
+  if (named != null && named.kind == "list") {
+    let rows: dapClient.FunctionSpec[] = []
+    for (const f of named) {
+      if (f != null && f.kind == "string") {
+        rows.push({ name: f, condition: null, hitCondition: null })
+      } else {
+        rows.push({ name: wirecore.text(f, "name"), condition: text(wirecore.at(f, "condition")), hitCondition: text(wirecore.at(f, "hitCondition")) })
+      }
+    }
+    functions = rows
+  }
+  let data: DataWant[] | null = null
+  const watched = at(m, "dataBreakpoints")
+  if (watched != null && watched.kind == "list") {
+    let rows: DataWant[] = []
+    for (const d of watched) {
+      rows.push({ name: wirecore.text(d, "name"), variablesReference: whole(wirecore.at(d, "variablesReference")), frameId: whole(wirecore.at(d, "frameId")), accessType: text(wirecore.at(d, "accessType")), condition: text(wirecore.at(d, "condition")), hitCondition: text(wirecore.at(d, "hitCondition")) })
+    }
+    data = rows
+  }
+  let instructions: InstructionSpec[] | null = null
+  const marked = at(m, "instructionBreakpoints")
+  if (marked != null && marked.kind == "list") {
+    let rows: InstructionSpec[] = []
+    for (const b of marked) {
+      rows.push({ instructionReference: wirecore.text(b, "instructionReference"), offset: whole(wirecore.at(b, "offset")), condition: text(wirecore.at(b, "condition")), hitCondition: text(wirecore.at(b, "hitCondition")) })
+    }
+    instructions = rows
+  }
+  return {
+    op: text(at(m, "op")) ?? "",
+    session: text(at(m, "session")) ?? "main",
+    adapter: text(at(m, "adapter")),
+    program: text(at(m, "program")),
+    args: texts(at(m, "args")),
+    stopOnEntry: truth(at(m, "stopOnEntry")) ?? false,
+    timeoutMs: whole(at(m, "timeoutMs")) ?? 10000,
+    file: text(at(m, "file")),
+    lines: wholes(at(m, "lines")),
+    breakpoints,
+    pid: whole(at(m, "pid")),
+    port: whole(at(m, "port")),
+    host: text(at(m, "host")),
+    method: text(at(m, "method")),
+    body: text(at(m, "body")),
+    functions,
+    dataBreakpoints: data,
+    instructionBreakpoints: instructions,
+    memoryReference: text(at(m, "memoryReference")),
+    count: whole(at(m, "count")),
+    offset: whole(at(m, "offset")),
+    data: text(at(m, "data")),
+    allowPartial: truth(at(m, "allowPartial")),
+    instructionCount: whole(at(m, "instructionCount")),
+    granularity: text(at(m, "granularity")),
+    threadId: whole(at(m, "threadId")),
+    frameId: whole(at(m, "frameId")),
+    depth: whole(at(m, "depth")),
+    variablesReference: whole(at(m, "variablesReference")),
+    expression: text(at(m, "expression")),
+    context: text(at(m, "context")),
+    filters: texts(at(m, "filters")),
+    sourceReference: whole(at(m, "sourceReference")),
+    name: text(at(m, "name")),
+    value: text(at(m, "value")),
+    text: text(at(m, "text"))
+  }
+}

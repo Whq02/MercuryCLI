@@ -1,0 +1,119 @@
+type DefaultPick = { props: MercuryModelPicker.Props, state: MercuryModelPicker.State, slot: MercuryModelPicker.Slot, done: bool, signIn: string | null, signInAsked: bool }
+
+function targetOf(model: string): route.Target | null uses shell {
+  const selector = engineModel.parseUserSpecifiedModel(model)
+  return route.pick(selector) ?? callModelRouter.homeLaneOf(selector)
+}
+
+function effortsOf(model: string): string[] uses shell {
+  const target = targetOf(model)
+  return target != null && modelEffort.modelSupportsEffort(target) ? modelEffort.selectableEffortLevels(target) : []
+}
+
+function open(slot: MercuryModelPicker.Slot): DefaultPick uses files, shell, clock, random, screen, secrets {
+  mercuryModel.facts()
+  const model = bootBirthFacts.nextBirthModel() ?? engineModel.getEngineModel()
+  const target = targetOf(model)
+  return opened(model, effortsOf(model), target == null ? "" : modelEffort.getDisplayedEffortLabel(target, modelEffort.getInitialEffortSetting()), slot)
+}
+
+function opened(model: string, efforts: string[], effort: string, slot: MercuryModelPicker.Slot): DefaultPick uses files, shell, clock, random, screen, secrets {
+  const known: mercuryModel.Facts = { served: model, seated: false, no1m: factsCapabilities.is1mContextDisabled(), identityShown: mercuryModel.identityShown(), ledger: modelUseLedger.readModelUseLedger() }
+  const fresh = mercuryModel.listing(known, [])
+  const props: MercuryModelPicker.Props = {
+    models: fresh.models,
+    current: fresh.current,
+    ctxPct: null,
+    efforts,
+    effort,
+    selects: true,
+    notice: null,
+    pendingNext: null,
+    headings: fresh.headings,
+    topGroup: fresh.topGroup,
+    expand: pickerRows.expandedDoors(fresh.models, known.no1m),
+    initialFilter: "",
+    engine: null,
+    recentAt: pickerRows.recentOf(known.ledger),
+    hint: null,
+    frame: null,
+    gpt: fresh.gpt,
+    no1m: known.no1m
+  }
+  return { props, state: MercuryModelPicker.open(props, slot), slot, done: false, signIn: null, signInAsked: false }
+}
+
+function handleEffort(mut p: DefaultPick, mode: string) uses files, shell, clock {
+  const persistable = modelEffort.toPersistableEffort(mode)
+  if (persistable == "") {
+    return
+  }
+  const kept = persistModelChoice.persistEffortChoice(persistable)
+  if (kept.outcome != "saved") {
+    p.props = { ...p.props, notice: `Could not save the effort level: ${kept.sentence}` }
+    return
+  }
+  modelEffort.unpinAllLaunchEffort()
+  const view = modelEffort.describeEffortEnvOverride()
+  p.props = { ...p.props, effort: mode, notice: view.state == "level" && view.level != persistable ? `Saved ${persistable} as your default, but MERCURY_EFFORT_LEVEL=${view.raw} overrides this session \u{2014} clear it to let ${persistable} take over.` : null }
+}
+
+function handleSelect(mut p: DefaultPick, id: string, door: string | null, now: int) uses files, shell {
+  if (modelOptions.isCatalogueDoorRow(id)) {
+    return
+  }
+  if (modelOptions.isProviderActionRow(id)) {
+    p.signIn = modelOptions.signInFamilyOfRow(id)
+    p.signInAsked = true
+    p.done = true
+    return
+  }
+  const saved = persistModelChoice.persistModelChoice(id)
+  if (saved.outcome != "saved" && saved.outcome != "session") {
+    p.props = { ...p.props, notice: saved.sentence }
+    return
+  }
+  pickerRows.noteModelUse(id, door, now)
+  p.done = true
+}
+
+function settle(mut p: DefaultPick, events: MercuryModelPicker.Event[], now: int) uses files, shell, clock {
+  for (const event of events) {
+    switch (event.kind) {
+      case "close":
+        p.done = true
+      case "effort":
+        handleEffort(p, event.level)
+      case "select":
+        handleSelect(p, event.id, event.door ?? null, now)
+      case "window":
+        localWindow.setLocalModelWindow(event.model, event.setting)
+      case "engine":
+      case "truth":
+    }
+  }
+}
+
+function keyEvents(mut p: DefaultPick, key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens): MercuryModelPicker.Event[] uses files, shell, clock {
+  const out = MercuryModelPicker.press(p.props, p.state, key, outside, p.slot, tokens)
+  p.state = out.state
+  return out.events
+}
+
+function clickEvents(mut p: DefaultPick, action: string): MercuryModelPicker.Event[] uses files, shell, clock {
+  const out = MercuryModelPicker.clicked(p.props, p.state, action, p.slot)
+  p.state = out.state
+  return out.events
+}
+
+function press(mut p: DefaultPick, key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens, now: int) uses files, shell, clock {
+  settle(p, keyEvents(p, key, outside, tokens), now)
+}
+
+function clicked(mut p: DefaultPick, action: string, now: int) uses files, shell, clock {
+  settle(p, clickEvents(p, action), now)
+}
+
+function drawn(p: DefaultPick, tokens: mercuryTokens.Tokens): MercuryModelPicker.Drawn uses files, shell {
+  return MercuryModelPicker.draw(p.props, p.state, p.slot, tokens)
+}

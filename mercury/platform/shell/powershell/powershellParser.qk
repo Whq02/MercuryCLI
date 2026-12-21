@@ -1,0 +1,630 @@
+type ElementClass = "ExpandableString" | "MemberInvocation" | "Other" | "Parameter" | "ScriptBlock" | "StringConstant" | "SubExpression" | "Variable"
+
+type ParsedRedirection = { operator: string, target: string, isMerging: bool }
+
+type CommandElementChild = { type: ElementClass, text: string }
+
+type ParsedCommandElement = {
+  name: string,
+  nameType: "cmdlet" | "application" | "unknown",
+  text: string,
+  args: string[],
+  elementTypes: ElementClass[] | null,
+  children: CommandElementChild[][] | null,
+  redirections: ParsedRedirection[],
+  elementType: string,
+}
+
+type ParsedVariable = { path: string, splatted: bool }
+
+type ParseError = { message: string, errorId: string }
+
+type SecurityPatterns = { hasMemberAccess: bool, hasSubExpression: bool, hasExpandableString: bool, hasScriptBlock: bool }
+
+type ParsedStatement = {
+  statementType: string,
+  text: string,
+  commands: ParsedCommandElement[],
+  nestedCommands: ParsedCommandElement[],
+  redirections: ParsedRedirection[],
+  securityPatterns: SecurityPatterns | null,
+}
+
+type ParsedPowerShellCommand = {
+  valid: bool,
+  statements: ParsedStatement[],
+  variables: ParsedVariable[],
+  errors: ParseError[],
+  hasStopParsing: bool,
+  originalCommand: string,
+  typeLiterals: string[],
+  hasUsingStatements: bool,
+  hasScriptRequirements: bool,
+}
+
+type SecurityFlags = {
+  hasScriptBlocks: bool,
+  hasSubExpressions: bool,
+  hasExpandableStrings: bool,
+  hasMemberInvocations: bool,
+  hasAssignments: bool,
+  hasSplatting: bool,
+  hasStopParsing: bool,
+}
+
+type NamedCommand = { name: string, classification: "cmdlet" | "application" | "unknown" }
+
+type Attempt = { kind: "ran", code: int, stdout: string, stderr: string } | { kind: "timedOut" } | { kind: "notStarted", message: string }
+
+const COMMON_ALIASES: Map<string, string> = {
+  ls: "Get-ChildItem",
+  dir: "Get-ChildItem",
+  gci: "Get-ChildItem",
+  cat: "Get-Content",
+  type: "Get-Content",
+  gc: "Get-Content",
+  cd: "Set-Location",
+  sl: "Set-Location",
+  chdir: "Set-Location",
+  pushd: "Push-Location",
+  popd: "Pop-Location",
+  pwd: "Get-Location",
+  gl: "Get-Location",
+  gi: "Get-Item",
+  gp: "Get-ItemProperty",
+  ni: "New-Item",
+  mkdir: "New-Item",
+  md: "New-Item",
+  ri: "Remove-Item",
+  del: "Remove-Item",
+  rd: "Remove-Item",
+  rmdir: "Remove-Item",
+  rm: "Remove-Item",
+  erase: "Remove-Item",
+  mi: "Move-Item",
+  mv: "Move-Item",
+  move: "Move-Item",
+  ci: "Copy-Item",
+  cp: "Copy-Item",
+  copy: "Copy-Item",
+  cpi: "Copy-Item",
+  si: "Set-Item",
+  rni: "Rename-Item",
+  ren: "Rename-Item",
+  ps: "Get-Process",
+  gps: "Get-Process",
+  kill: "Stop-Process",
+  spps: "Stop-Process",
+  start: "Start-Process",
+  saps: "Start-Process",
+  sajb: "Start-Job",
+  ipmo: "Import-Module",
+  echo: "Write-Output",
+  write: "Write-Output",
+  sleep: "Start-Sleep",
+  help: "Get-Help",
+  man: "Get-Help",
+  gcm: "Get-Command",
+  gsv: "Get-Service",
+  gv: "Get-Variable",
+  sv: "Set-Variable",
+  h: "Get-History",
+  history: "Get-History",
+  iex: "Invoke-Expression",
+  iwr: "Invoke-WebRequest",
+  irm: "Invoke-RestMethod",
+  icm: "Invoke-Command",
+  ii: "Invoke-Item",
+  nsn: "New-PSSession",
+  etsn: "Enter-PSSession",
+  exsn: "Exit-PSSession",
+  gsn: "Get-PSSession",
+  rsn: "Remove-PSSession",
+  cls: "Clear-Host",
+  clear: "Clear-Host",
+  select: "Select-Object",
+  where: "Where-Object",
+  "?": "Where-Object",
+  foreach: "ForEach-Object",
+  "%": "ForEach-Object",
+  measure: "Measure-Object",
+  ft: "Format-Table",
+  fl: "Format-List",
+  fw: "Format-Wide",
+  oh: "Out-Host",
+  ogv: "Out-GridView",
+  ac: "Add-Content",
+  clc: "Clear-Content",
+  tee: "Tee-Object",
+  epcsv: "Export-Csv",
+  sp: "Set-ItemProperty",
+  rp: "Remove-ItemProperty",
+  cli: "Clear-Item",
+  epal: "Export-Alias",
+  sls: "Select-String",
+}
+
+const PS_TOKENIZER_DASH_CHARS = ["-", "\u{2013}", "\u{2014}", "\u{2015}"]
+
+const ASSIGNMENT_OVERHEAD = 21
+
+const WINDOWS_ARGV_CAP = 32767
+
+const ARGV_OVERHEAD = 200
+
+const BASE64_SAFETY_MARGIN = 100
+
+const NON_WINDOWS_BUDGET = 4500
+
+const PARSE_TIMEOUT_MS = 5000
+
+const PARSE_CACHE_ENTRIES = 256
+
+const PROGRAM_VARIABLE = "QUICKSILVER_POWERSHELL_ANALYSIS"
+
+const CMDLET_RE = regex.compile("^[A-Za-z]+-[A-Za-z][A-Za-z0-9_]*$", "")
+
+const DRIVE_PREFIX = regex.compile("^[A-Za-z]:", "")
+
+const NULL_TARGET_RE = regex.compile("^\\$\\{?null\\}?$", "i")
+
+const RECOGNISED_STATEMENT_TYPES = ["PipelineAst", "PipelineChainAst", "AssignmentStatementAst", "IfStatementAst", "ForStatementAst", "ForEachStatementAst", "WhileStatementAst", "DoWhileStatementAst", "DoUntilStatementAst", "SwitchStatementAst", "TryStatementAst", "TrapStatementAst", "FunctionDefinitionAst", "DataStatementAst"]
+
+const ELEMENT_CLASS_BY_AST: Map<string, ElementClass> = {
+  ScriptBlockExpressionAst: "ScriptBlock",
+  SubExpressionAst: "SubExpression",
+  ArrayExpressionAst: "SubExpression",
+  ParenExpressionAst: "SubExpression",
+  ExpandableStringExpressionAst: "ExpandableString",
+  InvokeMemberExpressionAst: "MemberInvocation",
+  MemberExpressionAst: "MemberInvocation",
+  VariableExpressionAst: "Variable",
+  StringConstantExpressionAst: "StringConstant",
+  ConstantExpressionAst: "StringConstant",
+  CommandParameterAst: "Parameter",
+}
+
+const STREAMS: Map<string, string> = { All: "*", Output: "1", Error: "2", Warning: "3", Verbose: "4", Debug: "5", Information: "6" }
+
+const TRANSIENT_ERROR_IDS = ["PwshSpawnError", "PwshError", "PwshTimeout", "EmptyOutput", "InvalidJson"]
+
+const PARSE_SCRIPT_BODY = buildAnalysisProgramBody()
+
+const WINDOWS_MAX_COMMAND_LENGTH = computeWindowsBudget()
+
+let parsedCache: Map<string, ParsedPowerShellCommand> = new Map()
+
+let parsedOrder: string[] = []
+
+function buildAnalysisProgramBody(): string {
+  return [
+    "$ErrorActionPreference='Stop'",
+    "if(-not $c){ConvertTo-Json @{valid=$false;statements=@();variables=@();errors=@(@{message='No input';errorId='NoInput'});hasStopParsing=$false;command=''} -Compress -Depth 10;exit 0}",
+    "$src=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($c))",
+    "$t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseInput($src,[ref]$t,[ref]$e)",
+    "function Deep($n,$type){$n.FindAll({param($x) $x -is $type},$true)}",
+    "function Redirs($ns){foreach($n in $ns){$r=@{type=$n.GetType().Name;stream=$n.FromStream.ToString()};if($n -is [Management.Automation.Language.MergingRedirectionAst]){$r.toStream=$n.ToStream.ToString()}else{$r.target=$n.Location.Extent.Text;$r.append=$n.Append};$r}}",
+    "function Elem($n){$r=@{type=$n.GetType().Name;text=$n.Extent.Text};if($n -is [Management.Automation.Language.StringConstantExpressionAst] -or $n -is [Management.Automation.Language.ExpandableStringExpressionAst]){$r.value=$n.Value};if($n -is [Management.Automation.Language.CommandParameterAst] -and $n.Argument){$r.child=Elem $n.Argument};if($n -is [Management.Automation.Language.CommandExpressionAst]){$r.wrappedType=$n.Expression.GetType().Name};$r}",
+    "function Cmd($n){$r=Elem $n;$r.redirections=@(Redirs $n.Redirections);if($n -is [Management.Automation.Language.CommandAst]){$r.elements=@($n.CommandElements|%{Elem $_});$name=$n.GetCommandName();if($null -ne $name){$r.elements[0].value=$name}};$r}",
+    "$vars=@(Deep $ast ([Management.Automation.Language.VariableExpressionAst])|%{@{path=$_.VariablePath.UserPath;splatted=$_.Splatted}})",
+    "$stmts=@()",
+    "foreach($s in $ast.EndBlock.Statements){$direct=@();$r=Elem $s;if($s -is [Management.Automation.Language.PipelineAst]){$direct=@($s.PipelineElements);$r.elements=@($direct|%{Cmd $_})};$r.nestedCommands=@(Deep $s ([Management.Automation.Language.CommandAst])|?{$_ -notin $direct}|%{Cmd $_});$r.redirections=@(Redirs (Deep $s ([Management.Automation.Language.RedirectionAst])));$p=@{};foreach($x in $s.FindAll({$true},$true)){switch -Regex ($x.GetType().Name){'^(Invoke)?MemberExpressionAst$'{$p.hasMemberAccess=$true}'^(Sub|Array|Paren)ExpressionAst$'{$p.hasSubExpression=$true}'^ExpandableStringExpressionAst$'{$p.hasExpandableString=$true}'^ScriptBlockExpressionAst$'{$p.hasScriptBlock=$true}}};$r.securityPatterns=$p;$stmts+=$r}",
+    "$sp=$ast.Extent.Text -match '--%'",
+    "ConvertTo-Json @{valid=($e.Count -eq 0);statements=$stmts;variables=$vars;errors=@($e|%{@{message=$_.Message;errorId=$_.ErrorId}});hasStopParsing=$sp;command=$src} -Compress -Depth 10",
+  ].join(";")
+}
+
+function computeWindowsBudget(): int {
+  return max(0, (292599 - 24 * PARSE_SCRIPT_BODY.length) / 32 - BASE64_SAFETY_MARGIN)
+}
+
+function firstCharacter(text: string): string {
+  for (const ch of text) {
+    return ch
+  }
+  return ""
+}
+
+function startsWithDash(text: string): bool {
+  return PS_TOKENIZER_DASH_CHARS.includes(firstCharacter(text))
+}
+
+function classifyCommandName(name: string): "cmdlet" | "application" | "unknown" {
+  if (name.bytes().some(b => b >= 128)) {
+    return "application"
+  }
+  if (regex.test(CMDLET_RE, name)) {
+    return "cmdlet"
+  }
+  if (name.includes(".") || name.includes("\\") || name.includes("/")) {
+    return "application"
+  }
+  return "unknown"
+}
+
+function stripModulePrefix(name: string): string {
+  if (!name.includes("\\")) {
+    return name
+  }
+  if (regex.test(DRIVE_PREFIX, name)) {
+    return name
+  }
+  if (name.startsWith("\\\\")) {
+    return name
+  }
+  if (name.startsWith(".\\") || name.startsWith("..\\")) {
+    return name
+  }
+  return name.slice(name.lastIndexOf("\\") + 1)
+}
+
+function mapStatementType(typeName: string): string {
+  return RECOGNISED_STATEMENT_TYPES.includes(typeName) ? typeName : "UnknownStatementAst"
+}
+
+function mapElementType(typeName: string, wrappedTypeName: string | null): ElementClass {
+  const expression = typeName == "CommandExpressionAst" ? wrappedTypeName : typeName
+  return expression == null ? "Other" : ELEMENT_CLASS_BY_AST.get(expression) ?? "Other"
+}
+
+function asArray(value: json.Value): json.Value[] {
+  if (value == null) {
+    return []
+  }
+  return value.kind == "list" ? value.list : [value]
+}
+
+function stringField(value: json.Value, key: string): string | null {
+  const found = wirecore.at(value, key)
+  return found != null && found.kind == "string" ? found.string : null
+}
+
+function isTrue(value: json.Value, key: string): bool {
+  const found = wirecore.at(value, key)
+  return found != null && found.kind == "bool" && found.bool
+}
+
+function streamOf(name: string, fallback: string): string {
+  return STREAMS.get(name) ?? fallback
+}
+
+function transformRedirection(raw: json.Value): ParsedRedirection {
+  if (wirecore.text(raw, "type") == "MergingRedirectionAst") {
+    return { operator: `${streamOf(wirecore.text(raw, "stream"), "2")}>&${streamOf(wirecore.text(raw, "toStream"), "1")}`, target: "", isMerging: true }
+  }
+  const stream = streamOf(wirecore.text(raw, "stream"), "1")
+  return { operator: `${stream == "1" ? "" : stream}${isTrue(raw, "append") ? ">>" : ">"}`, target: wirecore.text(raw, "target"), isMerging: false }
+}
+
+function isQuote(ch: string): bool {
+  return ch == "'" || ch == "\""
+}
+
+function isStringLiteralType(typeName: string): bool {
+  return typeName == "StringConstantExpressionAst" || typeName == "ExpandableStringExpressionAst"
+}
+
+function extractCommandName(elements: json.Value[]): NamedCommand {
+  if (elements.length == 0) {
+    return { name: "", classification: "unknown" }
+  }
+  const first = elements[0]
+  const value = stringField(first, "value")
+  let raw = isStringLiteralType(wirecore.text(first, "type")) && value != null ? value : wirecore.text(first, "text")
+  if (raw.length >= 2 && isQuote(raw[0]) && isQuote(raw[raw.length - 1])) {
+    raw = raw.slice(1, raw.length - 1)
+  }
+  return { name: raw, classification: classifyCommandName(raw) }
+}
+
+function transformCommandAst(raw: json.Value, elementType: string): ParsedCommandElement {
+  const elements = asArray(wirecore.at(raw, "elements"))
+  const named = extractCommandName(elements)
+  let args: string[] = []
+  let elementTypes: ElementClass[] = []
+  let children: CommandElementChild[][] = []
+  let anyChild = false
+  for (let index = 0; index < elements.length; index += 1) {
+    const element = elements[index]
+    const typeName = wirecore.text(element, "type")
+    elementTypes.push(mapElementType(typeName, stringField(element, "wrappedType")))
+    if (index == 0) {
+      continue
+    }
+    const value = stringField(element, "value")
+    args.push(isStringLiteralType(typeName) && value != null ? value : wirecore.text(element, "text"))
+    const child = wirecore.at(element, "child")
+    if (child != null && child.kind == "map") {
+      anyChild = true
+      children.push([{ type: mapElementType(wirecore.text(child, "type"), null), text: wirecore.text(child, "text") }])
+    } else {
+      children.push([])
+    }
+  }
+  return {
+    name: named.name,
+    nameType: named.classification,
+    text: wirecore.text(raw, "text"),
+    args,
+    elementTypes,
+    children: anyChild ? children : null,
+    redirections: asArray(wirecore.at(raw, "redirections")).map(transformRedirection),
+    elementType,
+  }
+}
+
+function transformExpressionElement(raw: json.Value): ParsedCommandElement {
+  const text = wirecore.text(raw, "text")
+  const paren = wirecore.text(raw, "type") == "ParenExpressionAst"
+  return {
+    name: text,
+    nameType: "unknown",
+    text,
+    args: [],
+    elementTypes: [mapElementType(paren ? "ParenExpressionAst" : "", stringField(raw, "wrappedType"))],
+    children: null,
+    redirections: [],
+    elementType: paren ? "ParenExpressionAst" : "CommandExpressionAst",
+  }
+}
+
+function dedupeRedirections(redirections: ParsedRedirection[]): ParsedRedirection[] {
+  let seen: string[] = []
+  let out: ParsedRedirection[] = []
+  for (const r of redirections) {
+    const key = `${r.operator}\u{0}${r.target}`
+    if (seen.includes(key)) {
+      continue
+    }
+    seen.push(key)
+    out.push(r)
+  }
+  return out
+}
+
+function readSecurityPatterns(value: json.Value): SecurityPatterns | null {
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  return { hasMemberAccess: isTrue(value, "hasMemberAccess"), hasSubExpression: isTrue(value, "hasSubExpression"), hasExpandableString: isTrue(value, "hasExpandableString"), hasScriptBlock: isTrue(value, "hasScriptBlock") }
+}
+
+function transformStatement(raw: json.Value): ParsedStatement {
+  const statementType = mapStatementType(wirecore.text(raw, "type"))
+  const text = wirecore.text(raw, "text")
+  const nestedCommands = asArray(wirecore.at(raw, "nestedCommands")).map(cmd => transformCommandAst(cmd, "CommandAst"))
+  const securityPatterns = readSecurityPatterns(wirecore.at(raw, "securityPatterns"))
+  const elements = wirecore.at(raw, "elements")
+  if (elements != null) {
+    let commands: ParsedCommandElement[] = []
+    let allRedirections: ParsedRedirection[] = []
+    for (const el of asArray(elements)) {
+      if (wirecore.text(el, "type") == "CommandAst") {
+        let cmd = transformCommandAst(el, "CommandAst")
+        allRedirections = allRedirections.concat(cmd.redirections)
+        cmd.redirections = []
+        commands.push(cmd)
+      } else {
+        allRedirections = allRedirections.concat(asArray(wirecore.at(el, "redirections")).map(transformRedirection))
+        commands.push(transformExpressionElement(el))
+      }
+    }
+    allRedirections = allRedirections.concat(asArray(wirecore.at(raw, "redirections")).map(transformRedirection))
+    return { statementType, text, commands, nestedCommands, redirections: dedupeRedirections(allRedirections), securityPatterns }
+  }
+  const whole: ParsedCommandElement = { name: text, nameType: "unknown", text, args: [], elementTypes: null, children: null, redirections: [], elementType: "CommandExpressionAst" }
+  return { statementType, text, commands: [whole], nestedCommands, redirections: asArray(wirecore.at(raw, "redirections")).map(transformRedirection), securityPatterns }
+}
+
+function normaliseResult(raw: json.Value): ParsedPowerShellCommand {
+  let typeLiterals: string[] = []
+  for (const literal of asArray(wirecore.at(raw, "typeLiterals"))) {
+    if (literal != null && literal.kind == "string") {
+      typeLiterals.push(literal.string)
+    }
+  }
+  return {
+    valid: isTrue(raw, "valid"),
+    statements: asArray(wirecore.at(raw, "statements")).map(transformStatement),
+    variables: asArray(wirecore.at(raw, "variables")).map(v => ({ path: wirecore.text(v, "path"), splatted: isTrue(v, "splatted") })),
+    errors: asArray(wirecore.at(raw, "errors")).map(e => ({ message: wirecore.text(e, "message"), errorId: wirecore.text(e, "errorId") })),
+    hasStopParsing: isTrue(raw, "hasStopParsing"),
+    originalCommand: wirecore.text(raw, "command"),
+    typeLiterals,
+    hasUsingStatements: isTrue(raw, "hasUsingStatements"),
+    hasScriptRequirements: isTrue(raw, "hasRequirements"),
+  }
+}
+
+function invalidResult(command: string, errorId: string, message: string): ParsedPowerShellCommand {
+  return { valid: false, statements: [], variables: [], errors: [{ message, errorId }], hasStopParsing: false, originalCommand: command, typeLiterals: [], hasUsingStatements: false, hasScriptRequirements: false }
+}
+
+function analysisCommandLine(pwshPath: string): string uses files {
+  if (files.system() == "windows") {
+    return `"${pwshPath}" -NoProfile -NonInteractive -NoLogo -Command "Invoke-Expression $env:${PROGRAM_VARIABLE}"`
+  }
+  return `${shellRecord.quoted(pwshPath)} -NoProfile -NonInteractive -NoLogo -Command 'Invoke-Expression $env:${PROGRAM_VARIABLE}'`
+}
+
+function attempt(line: string, env: Map<string, string>): Attempt uses shell {
+  try {
+    const out = shell.run(line, { timeout: PARSE_TIMEOUT_MS, env })
+    return { kind: "ran", code: out.code, stdout: out.stdout, stderr: out.stderr }
+  } catch (e: shell.TimedOut) {
+    return { kind: "timedOut" }
+  } catch (e: shell.NotStarted) {
+    return { kind: "notStarted", message: `${e.command} could not start (code ${e.code})` }
+  }
+}
+
+function runAnalysis(pwshPath: string, command: string): ParsedPowerShellCommand uses files, shell, clock, random, screen {
+  let env = subprocessEnv.subprocessEnv(false)
+  env.set(PROGRAM_VARIABLE, `$c = '${wirebase64.encode(command.bytes())}'\n${PARSE_SCRIPT_BODY}`)
+  const line = analysisCommandLine(pwshPath)
+  let result = attempt(line, env)
+  if (result.kind == "timedOut") {
+    debugLog.logForDebugging("PowerShell parse timed out; retrying once", "debug")
+    result = attempt(line, env)
+    if (result.kind == "timedOut") {
+      return invalidResult(command, "PwshTimeout", "PowerShell parse timed out after two attempts.")
+    }
+  }
+  if (result.kind == "notStarted") {
+    return invalidResult(command, "PwshSpawnError", `PowerShell could not be started: ${result.message}`)
+  }
+  if (result.kind != "ran") {
+    return invalidResult(command, "PwshTimeout", "PowerShell parse timed out after two attempts.")
+  }
+  if (result.code != 0) {
+    return invalidResult(command, "PwshError", `PowerShell exited with code ${result.code}: ${result.stderr}`)
+  }
+  const trimmed = result.stdout.trim()
+  if (trimmed == "") {
+    return invalidResult(command, "EmptyOutput", "PowerShell produced no output.")
+  }
+  const parsed = json.parse(trimmed) catch {
+    debugLog.logForDebugging(`PowerShell analysis produced invalid JSON: ${trimmed.slice(0, 200)}`, "debug")
+    return invalidResult(command, "InvalidJson", "PowerShell analysis output was not valid JSON.")
+  }
+  return normaliseResult(parsed)
+}
+
+function commandByteBudget(windowsLimit: int, posixLimit: int): int uses files {
+  return files.system() == "windows" ? windowsLimit : posixLimit
+}
+
+function parseImpl(command: string): ParsedPowerShellCommand uses files, shell, clock, random, screen {
+  const maxCommandLength = commandByteBudget(WINDOWS_MAX_COMMAND_LENGTH, NON_WINDOWS_BUDGET)
+  if (command.length > maxCommandLength) {
+    debugLog.logForDebugging(`PowerShell command too long: ${command.length} bytes > ${maxCommandLength}`, "debug")
+    return invalidResult(command, "CommandTooLong", `Command is ${command.length} bytes; the maximum is ${maxCommandLength} bytes.`)
+  }
+  const pwshPath = powershellDetection.powerShellPath()
+  if (pwshPath == null) {
+    return invalidResult(command, "NoPowerShell", "No PowerShell executable could be found.")
+  }
+  return runAnalysis(pwshPath, command)
+}
+
+door function cachedParse(command: string): ParsedPowerShellCommand | null {
+  const held = parsedCache.get(command)
+  if (held != null) {
+    parsedOrder = parsedOrder.filter(key => key != command)
+    parsedOrder.push(command)
+  }
+  return held
+}
+
+door function keepParse(command: string, parsed: ParsedPowerShellCommand) {
+  if (!parsed.valid && parsed.errors.length > 0 && TRANSIENT_ERROR_IDS.includes(parsed.errors[0].errorId)) {
+    return
+  }
+  if (!parsedCache.has(command)) {
+    parsedOrder.push(command)
+  }
+  parsedCache.set(command, parsed)
+  while (parsedOrder.length > PARSE_CACHE_ENTRIES) {
+    parsedCache.delete(parsedOrder[0])
+    parsedOrder = parsedOrder.slice(1)
+  }
+}
+
+function parsePowerShellCommand(command: string): ParsedPowerShellCommand uses files, shell, clock, random, screen {
+  const held = cachedParse(command)
+  if (held != null) {
+    return held
+  }
+  const parsed = parseImpl(command)
+  keepParse(command, parsed)
+  return parsed
+}
+
+function getAllCommands(parsed: ParsedPowerShellCommand): ParsedCommandElement[] {
+  let out: ParsedCommandElement[] = []
+  for (const statement of parsed.statements) {
+    out = out.concat(statement.commands, statement.nestedCommands)
+  }
+  return out
+}
+
+function getAllCommandNames(parsed: ParsedPowerShellCommand): string[] {
+  return getAllCommands(parsed).map(cmd => cmd.name.toLowerCase())
+}
+
+function getAllRedirections(parsed: ParsedPowerShellCommand): ParsedRedirection[] {
+  let out: ParsedRedirection[] = []
+  for (const statement of parsed.statements) {
+    out = out.concat(statement.redirections)
+    for (const nested of statement.nestedCommands) {
+      out = out.concat(nested.redirections)
+    }
+  }
+  return out
+}
+
+function isNullRedirectionTarget(target: string): bool {
+  return regex.test(NULL_TARGET_RE, target.trim())
+}
+
+function getFileRedirections(parsed: ParsedPowerShellCommand): ParsedRedirection[] {
+  return getAllRedirections(parsed).filter(r => !r.isMerging && !isNullRedirectionTarget(r.target))
+}
+
+function getVariablesByScope(parsed: ParsedPowerShellCommand, scope: string): ParsedVariable[] {
+  const prefix = `${scope.toLowerCase()}:`
+  return parsed.variables.filter(v => v.path.toLowerCase().startsWith(prefix))
+}
+
+function getPipelineSegments(parsed: ParsedPowerShellCommand): ParsedStatement[] {
+  return parsed.statements
+}
+
+function argumentTypeAt(element: ParsedCommandElement, index: int): ElementClass | null {
+  const types = element.elementTypes
+  return types == null ? null : types.at(index + 1)
+}
+
+function isPowerShellParameter(arg: string, elementClass: ElementClass | null): bool {
+  if (elementClass != null) {
+    return elementClass == "Parameter"
+  }
+  if (arg == "") {
+    return false
+  }
+  return startsWithDash(arg)
+}
+
+function deriveSecurityFlags(parsed: ParsedPowerShellCommand): SecurityFlags {
+  let flags: SecurityFlags = { hasScriptBlocks: false, hasSubExpressions: false, hasExpandableStrings: false, hasMemberInvocations: false, hasAssignments: false, hasSplatting: parsed.variables.some(v => v.splatted), hasStopParsing: parsed.hasStopParsing }
+  for (const statement of parsed.statements) {
+    if (statement.statementType == "AssignmentStatementAst") {
+      flags.hasAssignments = true
+    }
+    const patterns = statement.securityPatterns
+    if (patterns != null) {
+      flags.hasScriptBlocks = flags.hasScriptBlocks || patterns.hasScriptBlock
+      flags.hasSubExpressions = flags.hasSubExpressions || patterns.hasSubExpression
+      flags.hasExpandableStrings = flags.hasExpandableStrings || patterns.hasExpandableString
+      flags.hasMemberInvocations = flags.hasMemberInvocations || patterns.hasMemberAccess
+    }
+    for (const command of statement.commands.concat(statement.nestedCommands)) {
+      const kinds = command.elementTypes
+      if (kinds == null) {
+        continue
+      }
+      for (const kind of kinds) {
+        if (kind == "ScriptBlock") {
+          flags.hasScriptBlocks = true
+        } else if (kind == "SubExpression") {
+          flags.hasSubExpressions = true
+        } else if (kind == "ExpandableString") {
+          flags.hasExpandableStrings = true
+        } else if (kind == "MemberInvocation") {
+          flags.hasMemberInvocations = true
+        }
+      }
+    }
+  }
+  return flags
+}

@@ -1,0 +1,450 @@
+type LivePhase = "thinking" | "tool" | "responding" | "idle"
+
+type LiveTurnState = { inFlight: bool, phase: LivePhase, unresolvedToolUseIDs: string[], turnStartedAtMs: int | null }
+
+const IDLE_TURN_STATE: LiveTurnState = { inFlight: false, phase: "idle", unresolvedToolUseIDs: [], turnStartedAtMs: null }
+
+type UserRow = { uuid: string, ids: string[], text: string, at: int | null, meta: bool, results: bool }
+
+type RowFacts = { users: UserRow[], texts: Map<string, string[]>, foldedTextIds?: Set<string>, issued: Map<string, int>, live: LiveTurnState }
+
+type Reading = { history: dialog.Turn[], rows: RowFacts, fold: foldResult.Fold | null }
+
+type DisplayRow = { row: daemonShared.DisplayRowV1, anchor: int, parts: int }
+
+type Shown =
+  | { kind: "display", row: daemonShared.DisplayRowV1, at: int }
+  | { kind: "notice", notice: systemNotice.Notice, at: int, sentAt: int }
+
+type State = {
+  path: string,
+  lastFingerprint: string,
+  read: bool,
+  history: dialog.Turn[],
+  rows: RowFacts,
+  fold: foldResult.Fold | null,
+  displayRows: DisplayRow[],
+  painted: dialog.Turn[],
+  shown: Shown[],
+  rowsAfterTail: int,
+  unreadableFingerprint: string
+}
+
+type FactsState = { users: UserRow[], texts: Map<string, string[]>, issued: Map<string, int>, open: string[], lastPromptMs: int | null, lastAssistantMs: int | null, lastKind: string }
+
+type Followed = { file: string, end: int, cursor: liveHistory.Cursor | null }
+
+type HeldAt = { from: int, generation: int }
+
+type Step = { reading: Reading, followed: Followed, facts: FactsState }
+
+let followed: Map<string, Followed> = new Map()
+let facts: Map<string, FactsState> = new Map()
+
+const NO_ROWS: RowFacts = { users: [], texts: {}, issued: {}, live: IDLE_TURN_STATE }
+
+function fresh(path: string): State {
+  return { path, lastFingerprint: "", read: false, history: [], rows: NO_ROWS, fold: null, displayRows: [], painted: [], shown: [], rowsAfterTail: 0, unreadableFingerprint: "" }
+}
+
+function fingerprint(path: string): string uses files {
+  const stat = files.stat(path) catch {
+    return ""
+  }
+  return `${stat.device}:${stat.inode}:${stat.size}:${stat.modified}:${stat.changed}`
+}
+
+function sizeOf(path: string): int uses files {
+  const stat = files.stat(path) catch {
+    return -1
+  }
+  return stat.size
+}
+
+function blocksOf(row: Map<string, json.Value>): json.Value[] {
+  const content = rowGraph.messageOf(row).get("content") ?? null
+  return content != null && content.kind == "list" ? content : []
+}
+
+function blockField(block: json.Value, key: string): string {
+  const fields = entryCodec.object(block)
+  return fields == null ? "" : entryCodec.str(fields.get(key) ?? null)
+}
+
+function userText(row: Map<string, json.Value>): string {
+  const content = rowGraph.messageOf(row).get("content") ?? null
+  if (content != null && content.kind == "string") {
+    return content
+  }
+  let out = ""
+  for (const block of blocksOf(row)) {
+    if (blockField(block, "type") == "text") {
+      out += blockField(block, "text")
+    }
+  }
+  return out
+}
+
+function syntheticText(text: string): bool {
+  const said = text.trim()
+  return said == prompts.INTERRUPT_MESSAGE || said == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE || said == prompts.CANCEL_MESSAGE || said == prompts.REJECT_MESSAGE || said == prompts.NO_RESPONSE_REQUESTED || turnCut.isTurnCutText(said)
+}
+
+function rowIds(row: Map<string, json.Value>): string[] {
+  let ids = [rowGraph.uuidOf(row)]
+  const batch = row.get("batchUuids") ?? null
+  if (batch != null && batch.kind == "list") {
+    for (const id of batch) {
+      if (id != null && id.kind == "string") {
+        ids.push(id)
+      }
+    }
+  }
+  return ids
+}
+
+function freshFacts(): FactsState {
+  return { users: [], texts: new Map(), issued: new Map(), open: [], lastPromptMs: null, lastAssistantMs: null, lastKind: "" }
+}
+
+function factsStep(mut f: FactsState, row: Map<string, json.Value>) {
+  const kind = rowGraph.typeOf(row)
+  if (kind == "clear") {
+    f.users = []
+    f.texts = new Map()
+    f.issued = new Map()
+    f.open = []
+    f.lastPromptMs = null
+    f.lastAssistantMs = null
+    f.lastKind = ""
+    return
+  }
+  const at = transcriptMessages.stamp(row)
+  if (kind == "attachment") {
+    const attachment = entryCodec.object(row.get("attachment") ?? null)
+    if (attachment != null && entryCodec.str(attachment.get("type") ?? null) == "queued_command" && entryCodec.str(attachment.get("commandMode") ?? null) != "task-notification") {
+      const source = entryCodec.str(attachment.get("source_uuid") ?? null)
+      if (source != "") {
+        f.users.push({ uuid: rowGraph.uuidOf(row), ids: [source], text: "", at, meta: true, results: false })
+      }
+    }
+    return
+  }
+  if (kind == "user") {
+    let results = false
+    for (const block of blocksOf(row)) {
+      if (blockField(block, "type") == "tool_result") {
+        results = true
+        const id = blockField(block, "tool_use_id")
+        f.open = f.open.filter(call => call != id)
+      }
+    }
+    const text = userText(row)
+    const meta = entryCodec.yes(row.get("isMeta") ?? null)
+    f.users.push({ uuid: rowGraph.uuidOf(row), ids: rowIds(row), text, at, meta, results })
+    if (!results && !meta && !text.trimStart().startsWith("<bash-input>") && !syntheticText(text) && at != null) {
+      f.lastPromptMs = at
+    }
+    return
+  }
+  if (kind != "assistant") {
+    return
+  }
+  if (at != null) {
+    f.lastAssistantMs = at
+  }
+  const id = rowGraph.messageIdOf(row)
+  const blocks = blocksOf(row)
+  for (const block of blocks) {
+    const kind = blockField(block, "type")
+    if (kind == "tool_use") {
+      const call = blockField(block, "id")
+      if (call != "") {
+        f.open.push(call)
+        if (at != null) {
+          f.issued.set(call, at)
+        }
+      }
+    } else if (kind == "text" && id != "") {
+      let said = f.texts.get(id) ?? []
+      said.push(blockField(block, "text"))
+      f.texts.set(id, said)
+    }
+  }
+  if (blocks.length > 0) {
+    const last = blockField(blocks[blocks.length - 1], "type")
+    f.lastKind = last == "thinking" || last == "redacted_thinking" ? "thinking" : last == "tool_use" ? "tool" : "responding"
+  }
+}
+
+function rowFactsOf(f: FactsState): RowFacts {
+  const promptOpen = f.lastPromptMs != null && (f.lastAssistantMs == null || f.lastAssistantMs < f.lastPromptMs - 1)
+  const inFlight = f.open.length > 0 || f.lastKind == "thinking" || promptOpen
+  const phase: LivePhase = !inFlight ? "idle" : f.open.length > 0 ? "tool" : "thinking"
+  return { users: f.users, texts: f.texts, issued: f.issued, live: { inFlight, phase, unresolvedToolUseIDs: f.open, turnStartedAtMs: inFlight ? f.lastPromptMs : null } }
+}
+
+door function forget(path: string) {
+  followed.delete(path)
+  facts.delete(path)
+}
+
+door function readRecord(path: string): Reading | null uses files, clock {
+  const stat = files.stat(path) catch {
+    return null
+  }
+  const file = `${stat.device}:${stat.inode}`
+  const had = followed.get(path)
+  const prior = had == null || had.file != file ? null : had.cursor
+  if (prior == null) {
+    const view = resumeSnapshot.cached(path)
+    if (view != null && resumeSnapshot.current(view, stat)) {
+      const rows = view.rows
+      if (rows != null) {
+        facts.set(path, rows)
+        followed.set(path, { file, end: stat.size, cursor: view.cursor })
+        return { history: view.result.history, rows: rowFactsOf(rows), fold: view.result.fold }
+      }
+    }
+  }
+  const asked = had != null && prior != null ? had.end : 0
+  const got = files.notesFrom(path, asked) catch {
+    return null
+  }
+  const entries = transcriptDecode.decodeTranscriptBuffer(got.text).entries
+  let kept = facts.get(path) ?? freshFacts()
+  let step: Step | null = null
+  if (prior != null && got.from == asked) {
+    step = extendedStep(prior, file, entries, got.end, kept)
+  }
+  if (step == null && got.from == 0) {
+    step = projectedStep(path, file, entries, got.end)
+  } else if (step == null) {
+    const whole = files.notesFrom(path, 0) catch {
+      return null
+    }
+    step = projectedStep(path, file, transcriptDecode.decodeTranscriptBuffer(whole.text).entries, whole.end)
+  }
+  if (step == null) {
+    return null
+  }
+  facts.set(path, step.facts)
+  followed.set(path, step.followed)
+  return step.reading
+}
+
+door function readHeld(path: string, text: string, from: int, end: int, generation: int): Reading | null uses clock {
+  const file = `held:${generation}`
+  const had = followed.get(path)
+  const prior = had == null || had.file != file ? null : had.cursor
+  const entries = transcriptDecode.decodeTranscriptBuffer(text).entries
+  let kept = facts.get(path) ?? freshFacts()
+  let step: Step | null = null
+  if (had != null && prior != null && from == had.end) {
+    step = extendedStep(prior, file, entries, end, kept)
+  }
+  if (step == null && from == 0) {
+    step = projectedStep(path, file, entries, end)
+  }
+  if (step == null) {
+    return null
+  }
+  facts.set(path, step.facts)
+  followed.set(path, step.followed)
+  return step.reading
+}
+
+door function heldAt(path: string): HeldAt {
+  const had = followed.get(path)
+  if (had == null || !had.file.startsWith("held:")) {
+    return { from: 0, generation: 0 }
+  }
+  return { from: had.end, generation: int(had.file.slice(5)) ?? 0 }
+}
+
+function extendedStep(prior: liveHistory.Cursor, file: string, entries: Map<string, json.Value>[], end: int, mut kept: FactsState): Step | null uses clock {
+  const next = liveHistory.extended(prior, file, entries) catch {
+    return null
+  }
+  if (next == null) {
+    return null
+  }
+  for (const entry of entries) {
+    factsStep(kept, entry)
+  }
+  return { reading: { history: next.past.history, rows: rowFactsOf(kept), fold: next.past.fold }, followed: { file, end, cursor: next }, facts: kept }
+}
+
+function projectedStep(path: string, file: string, all: Map<string, json.Value>[], end: int): Step | null uses clock {
+  const full = liveHistory.project(path, file, all) catch {
+    return null
+  }
+  let fresh = freshFacts()
+  for (const entry of all) {
+    factsStep(fresh, entry)
+  }
+  return { reading: { history: full.past.history, rows: rowFactsOf(fresh), fold: full.past.fold }, followed: { file, end, cursor: full.cursor }, facts: fresh }
+}
+
+function take(mut s: State, reading: Reading, at: string) {
+  let rows = reading.rows
+  if (reading.fold != null && reading.history.length > 0 && systemMessages.isFoldBoundaryMessage(reading.history[0])) {
+    const same = s.fold != null && s.history.length > 0 && s.history[0].at == reading.history[0].at
+    rows.foldedTextIds = same ? s.rows.foldedTextIds : new Set(s.rows.texts.keys())
+  }
+  s.history = reading.history
+  s.rows = rows
+  s.fold = reading.fold
+  s.read = true
+  s.lastFingerprint = at
+  s.unreadableFingerprint = ""
+}
+
+function unreadable(mut s: State, at: string) {
+  s.lastFingerprint = ""
+  s.unreadableFingerprint = at
+}
+
+function hasUnreadTranscript(s: State, now: string): bool {
+  return now != "" && now != s.lastFingerprint && now != s.unreadableFingerprint
+}
+
+function issuedAtMs(s: State, ids: string[]): Map<string, int> {
+  let out: Map<string, int> = new Map()
+  for (const id of ids) {
+    const at = s.rows.issued.get(id)
+    if (at != null) {
+      out.set(id, at)
+    }
+  }
+  return out
+}
+
+function addDisplayRow(mut s: State, row: daemonShared.DisplayRowV1) {
+  const kept = row.kind == "away_summary" ? s.displayRows.filter(d => d.row.kind != "away_summary") : s.displayRows
+  const last = s.history.length > 0 ? s.history[s.history.length - 1] : null
+  s.displayRows = [...kept, { row, anchor: s.history.length, parts: last != null && last.role == "user" ? last.parts.length : 0 }]
+}
+
+function followCrew(mut s: State, line: string | null): bool {
+  if (!s.displayRows.some(d => d.row.crewRunning == true)) {
+    return false
+  }
+  const content = line == null ? "" : `\u{25b2} ${line}`
+  if (s.displayRows.every(d => d.row.crewRunning != true || d.row.content == content)) {
+    return false
+  }
+  s.displayRows = line == null ? s.displayRows.filter(d => d.row.crewRunning != true) : s.displayRows.map(d => d.row.crewRunning == true ? { ...d, row: { ...d.row, content } } : d)
+  return true
+}
+
+function asksAReply(turn: dialog.Turn): bool {
+  return turn.role == "user" && !turn.parts.some(p => p.kind == "result") && !turn.parts.every(p => p.kind == "text" && p.attachment != null)
+}
+
+function endedRunResults(s: State, facts: seatProjections.SessionFactsV1 | null, carrierGone: bool): dialog.Turn[] {
+  if (!carrierGone && facts?.transcriptStoreFailing != null) {
+    return []
+  }
+  let endedBefore: int | null = null
+  if (carrierGone) {
+    endedBefore = 9223372036854775807
+  } else if (facts != null) {
+    endedBefore = facts.busy ? (facts.turnOpenedAt ?? facts.turnStartedAt) : facts.atMs
+  }
+  if (endedBefore == null) {
+    return []
+  }
+  const history = s.history
+  let start = history.length
+  while (start > 0 && !asksAReply(history[start - 1])) {
+    start -= 1
+  }
+  let answered: string[] = []
+  let calls: string[] = []
+  let reply: dialog.Turn | null = null
+  for (let i = start; i < history.length; i += 1) {
+    for (const part of history[i].parts) {
+      if (part.kind == "result") {
+        answered.push(part.id)
+      } else if (part.kind == "call") {
+        calls.push(part.id)
+        reply = history[i]
+      }
+    }
+  }
+  const open = calls.filter(call => !answered.includes(call))
+  if (open.length == 0 || reply == null || !((reply.at ?? 0) < endedBefore)) {
+    return []
+  }
+  let parts: dialog.Part[] = []
+  for (const call of open) {
+    parts.push({ kind: "result", id: call, text: prompts.ENDED_RUN_TOOL_RESULT, failed: true })
+  }
+  return [{ role: "user", parts, at: reply.at }]
+}
+
+function commandTurn(row: daemonShared.DisplayRowV1, index: int): dialog.Turn {
+  const key = `command:${row.atMs}:${index}`
+  return { role: "user", at: row.atMs, parts: [
+    { kind: "text", id: "", row: key, text: row.content },
+    { kind: "text", id: "", row: `${key}:result`, text: row.said ?? "", asWritten: row.asWritten ?? false, system: true }
+  ] }
+}
+
+function paint(mut s: State, held: dialog.Turn[], afterTail: dialog.Turn[], answered: dialog.Turn[]) {
+  let rows: dialog.Turn[] = []
+  let shown: Shown[] = []
+  let from = 0
+  let answeredIn = false
+  let i = 0
+  while (i < s.displayRows.length) {
+    const at = min(s.displayRows[i].anchor, s.history.length)
+    for (let pos = from; pos < at; pos += 1) {
+      rows.push(s.history[pos])
+    }
+    from = at
+    const last = at > 0 && s.history[at - 1].role == "user" ? s.history[at - 1] : null
+    let used = -1
+    const first = s.displayRows[i].parts
+    if (last != null && first > 0 && first < last.parts.length) {
+      rows[rows.length - 1].parts = last.parts.slice(0, first)
+      used = first
+    }
+    if (at == s.history.length) {
+      rows.push(...answered)
+      answeredIn = true
+    }
+    while (i < s.displayRows.length && min(s.displayRows[i].anchor, s.history.length) == at) {
+      const d = s.displayRows[i]
+      if (last != null && used >= 0 && d.parts > used && d.parts < last.parts.length) {
+        rows.push({ ...last, parts: last.parts.slice(used, d.parts) })
+        used = d.parts
+      }
+      if (d.row.kind == "command") {
+        rows.push(commandTurn(d.row, i))
+      } else {
+        shown.push({ kind: "display", row: d.row, at: rows.length })
+      }
+      i += 1
+    }
+    if (last != null && used >= 0) {
+      rows.push({ ...last, parts: last.parts.slice(used) })
+    }
+  }
+  for (let pos = from; pos < s.history.length; pos += 1) {
+    rows.push(s.history[pos])
+  }
+  if (!answeredIn) {
+    rows.push(...answered)
+  }
+  rows.push(...held)
+  rows.push(...afterTail)
+  s.painted = rows
+  s.shown = shown
+  s.rowsAfterTail = afterTail.length
+}
+
+function tailAnchor(s: State): int {
+  return s.painted.length - s.rowsAfterTail
+}

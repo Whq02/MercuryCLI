@@ -1,0 +1,27 @@
+function generateKeybindingsTemplate(system: string): string {
+  let reserved: string[] = []
+  for (const entry of reservedShortcuts.getReservedShortcuts(system)) {
+    reserved.push(reservedShortcuts.normalizeKeyForComparison(entry.key))
+  }
+  let blocks: json.Value[] = []
+  for (const block of defaultBindings.DEFAULT_BINDINGS(system)) {
+    if (!keysValidate.isUserConfigContext(block.context)) {
+      continue
+    }
+    let kept: Map<string, json.Value> = new Map()
+    for (const [pattern, value] of block.bindings) {
+      if (reserved.includes(reservedShortcuts.normalizeKeyForComparison(pattern))) {
+        continue
+      }
+      kept.set(pattern, writeBindings.actionValue(value))
+    }
+    if (kept.size == 0) {
+      continue
+    }
+    let one: Map<string, json.Value> = new Map()
+    one.set("context", block.context)
+    one.set("bindings", { kind: "map", map: kept })
+    blocks.push({ kind: "map", map: one })
+  }
+  return writeBindings.serialize(writeBindings.DOCS_LINE, blocks)
+}

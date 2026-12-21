@@ -1,0 +1,33 @@
+door function cairo(name: string): int uses shell fails system.Missing {
+  return windowNative.symbol("libcairo.so.2", "cairo_" + name)
+}
+
+door function paint(frame: canvas.Frame | null, text: string, font: canvas.Font, label: canvas.Label | null): float uses shell fails system.Missing {
+  const surface = frame == null ? system.call(cairo("image_surface_create"), "ppp>p", [0, 1, 1]) : system.call(cairo("image_surface_create_for_data"), "ppppp>p", [frame.pixels, 0, frame.width, frame.height, frame.width * 4])
+  const context = system.call(cairo("create"), "p>p", [surface])
+  const name = windowNative.bytes(font.mono == true ? "monospace" : "sans-serif")
+  system.call(cairo("select_font_face"), "pppp>v", [context, name, 0, font.weight >= 0.2 ? 1 : 0])
+  system.release(name)
+  if (frame != null) { system.call(cairo("scale"), "pdd>v", [context], [frame.scale, frame.scale]) }
+  system.call(cairo("set_font_size"), "pd>v", [context], [font.size])
+  const letters = windowNative.bytes(text)
+  const metrics = system.memory(48)
+  system.call(cairo("text_extents"), "ppp>v", [context, letters, metrics])
+  const width = system.real(metrics + 32, 8)
+  if (label != null) {
+    system.call(cairo("font_extents"), "pp>v", [context, metrics])
+    const middle = (system.real(metrics, 8) - system.real(metrics + 8, 8)) * 0.5
+    const half = font.size * 0.5 + 3.5
+    system.call(cairo("rectangle"), "pdddd>v", [context], [label.left, label.center - half, label.right - label.left, 2.0 * half])
+    system.call(cairo("clip"), "p>v", [context])
+    system.call(cairo("set_source_rgba"), "pdddd>v", [context], [((label.rgb >> 16) & 255) / 255.0, ((label.rgb >> 8) & 255) / 255.0, (label.rgb & 255) / 255.0, canvas.clamp(label.alpha)])
+    system.call(cairo("move_to"), "pdd>v", [context], [label.x, label.center + middle])
+    system.call(cairo("show_text"), "pp>v", [context, letters])
+  }
+  system.release(metrics)
+  system.release(letters)
+  system.call(cairo("destroy"), "p>v", [context])
+  system.call(cairo("surface_flush"), "p>v", [surface])
+  system.call(cairo("surface_destroy"), "p>v", [surface])
+  return width
+}

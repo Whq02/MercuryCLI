@@ -1,0 +1,45 @@
+function hashed(ids: string[]): string {
+  return ids.map(id => `#${id}`).join(", ")
+}
+
+function taskText(task: tasks.Task | null): resultText.Pair {
+  if (task == null) {
+    return taskResultWords.NOT_FOUND
+  }
+  let lines: resultText.Pair[] = [
+    resultText.format(taskResultWords.HEAD, [["id", task.id], ["subject", task.subject]]),
+    resultText.format(taskResultWords.STATUS, [["status", task.status]]),
+    resultText.format(taskResultWords.DESCRIPTION, [["description", task.description]])
+  ]
+  if (task.blockedBy.length > 0) {
+    lines.push(resultText.format(taskResultWords.DEPENDS, [["ids", hashed(task.blockedBy)]]))
+  }
+  if (task.blocks.length > 0) {
+    lines.push(resultText.format(taskResultWords.BLOCKS, [["ids", hashed(task.blocks)]]))
+  }
+  return resultText.join(lines, "\n")
+}
+
+function taskGetCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, random fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const found = tasks.getTask(tasks.getTaskListId(), tools.field(given.map, "taskId"), null) catch (e: tasks.TaskStoreFault) {
+    fail tools.Refused { why: e.message }
+  }
+  let out: Map<string, json.Value> = new Map()
+  if (found == null) {
+    out.set("task", null)
+  } else {
+    let task: Map<string, json.Value> = new Map()
+    task.set("id", jsonvalue.text(found.id))
+    task.set("subject", jsonvalue.text(found.subject))
+    task.set("description", jsonvalue.text(found.description))
+    task.set("status", jsonvalue.text(found.status))
+    task.set("blocks", tasks.wordList(found.blocks))
+    task.set("blockedBy", tasks.wordList(found.blockedBy))
+    out.set("task", { kind: "map", map: task })
+  }
+  const words = taskText(found)
+  return { ...dialog.result(use.id, words.today, false, resultText.changed(words.today, words.text)), toolUseResult: { kind: "map", map: out } }
+}

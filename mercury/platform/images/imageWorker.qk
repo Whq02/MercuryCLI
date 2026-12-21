@@ -1,0 +1,54 @@
+const FLAG = "--fit-chat-image"
+
+type Finished = { image?: imagePaste.ImageWithDimensions, error?: string }
+
+function ready(path: string, ext: string, model: string): imagePaste.ImageWithDimensions | null uses files, shell fails imageResizer.ImageResizeError {
+  const info = files.stat(path) catch { return null }
+  const caps = imageResizer.resolveCaps({ model, role: "input", imagesInRequest: 0 })
+  if (info.kind != "file" || info.size <= 0 || info.size > caps.rawBytes) return null
+  const raw = files.read(path) catch { return null }
+  if (raw.length == 0 || raw.length > caps.rawBytes || raw.startsWith("BM")) return null
+  const size = imageResizer.readDimensions(raw)
+  if (size != null && imageResizer.fitDimensions(size.width, size.height, caps) != null) return null
+  return imagePaste.fitted(raw, ext, model)
+}
+
+function fit(path: string, ext: string, model: string): imagePaste.ImageWithDimensions | null uses files, shell fails imageResizer.ImageResizeError {
+  const original = ready(path, ext, model)
+  if (original != null) return original
+  const reply = shell.run([shell.program(), FLAG, path, ext, model]) catch {
+    return null
+  }
+  if (reply.code != 0) {
+    fail imageResizer.ImageResizeError { message: reply.stderr.trim() }
+  }
+  const result: Finished = json.parse(reply.stdout) catch {
+    return null
+  }
+  if (result.error != null) {
+    fail imageResizer.ImageResizeError { message: result.error }
+  }
+  return result.image
+}
+
+function mainOfWorker(args: string[]): int uses files, shell, screen {
+  if (args.length != 3) return 1
+  const raw = files.read(args[0]) catch {
+    screen.write("{}")
+    return 0
+  }
+  if (raw.length == 0) {
+    screen.write("{}")
+    return 0
+  }
+  let result: Finished = {}
+  try {
+    result.image = imagePaste.fitted(imagePaste.normalizeBmp(raw), args[1], args[2])
+  } catch (e: imageResizer.ImageResizeError) {
+    result.error = e.message
+  } catch (e: imageProcessor.ProcessorFault) {
+    result.error = e.message
+  }
+  screen.write(json.stringify(result))
+  return 0
+}

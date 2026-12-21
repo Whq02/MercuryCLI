@@ -1,0 +1,216 @@
+
+function statusOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets {
+  return { result: page.statusReport(w, run.input), outcome: "no-change" }
+}
+
+function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, scope: string): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const input = run.input
+  const deadline = opsTargets.actDeadline(input)
+  const until = clock.now() + deadline
+  const surface = page.targetSurface(w, s, input)
+  const selector = input.selector
+  let root: opsTargets.Found | null = null
+  if (selector != null && selector != "") {
+    root = opsTargets.resolveReadTarget(w, s, selector, deadline, input)
+  }
+  const text = (input.mode ?? "text") == "text"
+  let value = ""
+  let read = false
+  while (!read) {
+    const at = page.where(w, s)
+    if (at.p < 0) {
+      fail failures.Failed { message: browserActionResultWords.PAGE_GONE }
+    }
+    const frame = surface
+    try {
+      if (!text) {
+        let backend = 0
+        if (root != null) {
+          const described = cdp.call(w, at.h, cdpPage.frameSession(w, at.h, at.p, root.frame), "DOM.describeNode", `{"objectId":${cdp.quote(root.object)}}`)
+          backend = cdp.whole(cdp.field(described, "node"), "backendNodeId")
+        }
+        value = page.serializeAxTree(cdpAccessibility.snapshot(w, at.h, at.target, frame, !owners.sessionAttached(w, s), backend, until > clock.now() + 1000 ? until : clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS))
+      } else if (root != null) {
+        const got = cdpPage.onObject(w, at.h, cdpPage.frameSession(w, at.h, at.p, root.frame), root.object, page.DEEP_TEXT_OF, [cdpPage.handle(root.object), page.shadowWords()], true, until > clock.now() + 1000 ? until : clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+        value = cdp.text(got, "value")
+      } else {
+        const got = cdpPage.evaluate(w, at.h, at.target, frame, "main", page.bodyText(""), [page.shadowWords()], true, until > clock.now() + 1000 ? until : clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+        value = cdp.text(got, "value")
+      }
+      read = true
+    } catch (e: cdp.Protocol) {
+      if (e.message.includes("timed out") && opsSettle.pending(w, s, false)) {
+        return { result: browserActionText.extractNavigating(page.navigatingWords(w, s, deadline, prompts.BROWSER_THE_SAME_CALL)), outcome: "failed" }
+      }
+      fail e
+    } catch (e: cdpPage.Thrown) {
+      if (text && root == null) {
+        opsSettle.navigationLanded(w, s, until, true)
+        if (opsSettle.pending(w, s, false)) {
+          return { result: browserActionText.extractNavigating(page.navigatingWords(w, s, deadline, prompts.BROWSER_THE_SAME_CALL)), outcome: "failed" }
+        }
+        const at2 = page.where(w, s)
+        const got = cdpPage.evaluate(w, at2.h, at2.target, frame, "main", page.bodyText(""), [page.shadowWords()], true, clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+        value = cdp.text(got, "value")
+        read = true
+      } else {
+        fail e
+      }
+    }
+  }
+  const at = page.where(w, s)
+  const where = !opsSchema.frameGiven(input) ? page.pageWhere(w, s) : cdpPage.frameUrl(w, at.h, at.p, root == null ? surface : root.frame)
+  return { result: page.capExtract(prompts.browserExtractHeader(text, scope, where), `${page.frameListing(w, s)}\n${value}`, input.offset ?? 0.0), outcome: "no-change" }
+}
+
+function consoleOp(w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, shell {
+  const wired = opsSettle.wiringOf(w, s)
+  let ring: sessionShapes.ConsoleEntry[] = []
+  if (wired != null) {
+    ring = wired.consoleRing
+  }
+  const asked = Math.floor(run.input.limit ?? 50.0)
+  const limit = asked < 1 ? 1 : asked > sessionShapes.CONSOLE_RING_CAP ? sessionShapes.CONSOLE_RING_CAP : asked
+  const slice = ring.slice(ring.length - limit < 0 ? 0 : ring.length - limit)
+  if (slice.length == 0) {
+    return { result: browserActionText.consoleEmpty(sessionShapes.CONSOLE_RING_CAP), outcome: "no-change" }
+  }
+  let lines: resultText.Pair[] = [browserActionText.consoleHead(slice.length, ring.length, sessionShapes.CONSOLE_RING_CAP)]
+  for (const e of slice) {
+    lines.push(webResultText.raw(`${page.localClock(e.at)} ${e.kind}: ${e.text}`))
+  }
+  return { result: webResultText.join(lines, "\n"), outcome: "no-change" }
+}
+
+function infoOp(mut w: sessionShapes.World, s: int, origin: string, approval: resultText.Pair, active: resultText.Pair[]): browserOps.OpDone uses files, network, shell, clock, random, secrets {
+  const pendingUrl = opsSettle.pending(w, s, false)
+  const wired = opsSettle.wiringOf(w, s)
+  let target: string | null = null
+  if (wired != null) {
+    target = wired.navWatch.pendingUrl
+  }
+  let title: string | null = null
+  if (!pendingUrl) {
+    title = page.titleOf(w, s, page.MISS_LOOK_MS)
+  }
+  let lines: resultText.Pair[] = [browserActionText.infoUrl(page.url(w, s)), title == null ? browserActionText.infoTitleNavigating(target ?? "") : browserActionText.infoTitle(title), browserActionText.infoOrigin(origin, approval), webResultText.raw(page.viewportWords(w, s))]
+  if (active.length > 0) {
+    lines.push(browserActionResultWords.EMULATION_HEAD)
+    for (const line of active) {
+      lines.push({ today: `  ${line.today}`, text: `  ${line.text}` })
+    }
+  }
+  const at = page.where(w, s)
+  if (at.p >= 0 && w.holds[at.h].pages[at.p].kit.firstRequestUnarmed) {
+    lines.push(browserActionText.noteLine(opsSettle.firstRequestWords(w, s)))
+  }
+  return { result: webResultText.join(lines, "\n"), outcome: "no-change" }
+}
+
+function saveBase64(path: string, data: string) uses files fails failures.Failed {
+  const bytes = wirebase64.decode(data)
+  if (bytes == null) {
+    fail failures.Failed { message: browserActionText.shotUnreadable(path) }
+  }
+  let parts: string[] = []
+  for (let i = 0; i < bytes.length; i += 8192) {
+    parts.push(String.fromCharCode(...bytes.slice(i, i + 8192 < bytes.length ? i + 8192 : bytes.length)))
+  }
+  files.write(path, parts.join(""))
+}
+
+function precision6(x: float): float {
+  if (x == 0.0) {
+    return 0.0
+  }
+  let magnitude = x < 0.0 ? -x : x
+  let shift = 0
+  while (magnitude >= 1000000.0) {
+    magnitude = magnitude / 10.0
+    shift -= 1
+  }
+  while (magnitude < 100000.0) {
+    magnitude = magnitude * 10.0
+    shift += 1
+  }
+  let scale = 1.0
+  let steps = shift < 0 ? -shift : shift
+  while (steps > 0) {
+    scale = scale * 10.0
+    steps -= 1
+  }
+  const scaled = shift >= 0 ? x * scale : x / scale
+  const whole: float = Math.round(scaled)
+  return shift >= 0 ? whole / scale : whole * scale
+}
+
+function screenshotOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, file: string): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const input = run.input
+  const selector = input.selector ?? ""
+  const at = page.where(w, s)
+  let data = ""
+  if (selector != "") {
+    const handle = opsTargets.resolveActTarget(w, s, selector, opsTargets.actDeadline(input), input)
+    const now = page.where(w, s)
+    const clip = cdpElement.screenshotClip(w, now.h, now.target, handle.frame, handle.object, opsTargets.protocolUntil())
+    data = cdpPage.captureScreenshot(w, now.h, now.target, true, clip)
+  } else {
+    data = cdpPage.captureScreenshot(w, at.h, at.target, input.fullPage ?? false, "")
+  }
+  saveBase64(file, data)
+  w.call.imagePath = file
+  let sizeNote = webResultText.raw("")
+  const head = files.part(file, 0, 48) catch {
+    fail failures.Failed { message: browserActionText.shotUnreadable(file) }
+  }
+  const saved = imageProcessorJs.imageDimensionsFromHeader(head)
+  let shown = saved
+  if (factsCapabilities.modelReceivesImageBlocks(engineModel.getEngineModel())) {
+    try {
+      const img = readImage.readImageWithTokenBudget(file, readImage.IMAGE_TOKEN_BUDGET_DEFAULT, [], 1.0, "")
+      const inlined = img.output
+      if (inlined.type == "image") {
+        const inlineBytes = inlined.base64.length * 3 / 4
+        if (inlined.originalSize * 10 > inlineBytes * 12) {
+          const inlinePath = `${file}.inline`
+          files.write(inlinePath, img.bytes)
+          w.call.inlinePath = inlinePath
+          w.call.inlineMediaType = inlined.media
+          const disk: float = inlined.originalSize
+          const sent: float = inlineBytes
+          sizeNote = browserActionText.shotInlined(Math.round(disk / 1024.0), Math.round(sent / 1024.0))
+          shown = imageProcessorJs.imageDimensionsFromHeader(img.bytes) ?? shown
+        }
+      }
+    } catch (e: textLane.Failed | files.NotFound | files.Denied) {
+      w.call.unread = e.kind == "Failed" ? e.message : e.kind == "NotFound" ? `ENOENT: no such file or directory, open '${e.path}'` : `EACCES: permission denied, open '${e.path}'`
+    }
+  }
+  const now = page.where(w, s)
+  const vp = page.viewportOf(w, now)
+  let ratio = 0.0
+  if (vp != null && vp.deviceScaleFactor != 0.0) {
+    ratio = vp.deviceScaleFactor
+  } else if (selector == "" && !(input.fullPage ?? false) && saved != null && vp != null && vp.width > 0) {
+    const across: float = saved.width
+    ratio = across / vp.width
+  } else {
+    try {
+      const got = cdpPage.evaluate(w, now.h, now.target, cdpPage.mainFrame(w, now.h, now.p), "main", "() => window.devicePixelRatio", [], true, opsTargets.protocolUntil())
+      ratio = cdp.number(got, "value")
+    } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    }
+  }
+  let scaleNote = ""
+  if (saved != null && shown != null && ratio > 0.0) {
+    const sw: float = saved.width
+    const sh: float = saved.height
+    const horizontal = precision6(sw / ratio / shown.width)
+    const vertical = precision6(sh / ratio / shown.height)
+    if (horizontal != 1.0 || vertical != 1.0) {
+      scaleNote = prompts.browserShotScale(shown.width, shown.height, Math.round(sw / ratio), Math.round(sh / ratio), cdp.floatText(horizontal), cdp.floatText(vertical))
+    }
+  }
+  const viewport = vp == null && owners.sessionAttached(w, s) ? prompts.BROWSER_WINDOW_OWN_SIZE : vp == null ? prompts.browserViewportFact(-1, -1) : prompts.browserViewportFact(vp.width, vp.height)
+  return { result: browserActionText.screenshot(file, selector, page.pageWhere(w, s), viewport, sizeNote, scaleNote), outcome: "succeeded" }
+}

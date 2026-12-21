@@ -1,0 +1,163 @@
+function pathIsDirectory(path: string): resultText.Pair {
+  return resultText.format(writeResultWords.PATH_IS_DIRECTORY, [["path", path]])
+}
+
+function writeNoChange(path: string): resultText.Pair {
+  return resultText.format(writeResultWords.WRITE_NO_CHANGE, [["path", path]])
+}
+
+function zipNoCentralDirectory(path: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_NO_CENTRAL_DIRECTORY, [["path", path]])
+}
+
+function zipZip64(path: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_ZIP64, [["path", path]])
+}
+
+function zipSpansDisks(path: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_SPANS_DISKS, [["path", path]])
+}
+
+function zipEntriesUnread(path: string, listed: int, read: int): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_ENTRIES_UNREAD, [["path", path], ["listed", `${listed}`], ["read", `${read}`]])
+}
+
+function zipOutsideCentral(path: string, name: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_OUTSIDE_CENTRAL, [["path", path], ["name", name]])
+}
+
+function zipNoLocalHeader(path: string, name: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_NO_LOCAL_HEADER, [["path", path], ["name", name]])
+}
+
+function zipNameTwice(path: string, name: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_NAME_TWICE, [["path", path], ["name", name]])
+}
+
+function zipNameTimes(path: string, name: string, times: int): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_NAME_TIMES, [["path", path], ["name", name], ["times", `${times}`]])
+}
+
+function zipBytesPastEnd(name: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_BYTES_PAST_END, [["name", name]])
+}
+
+function zipDescriptorPastEnd(name: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_DESCRIPTOR_PAST_END, [["name", name]])
+}
+
+function zipSymlinkEntry(path: string, name: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_SYMLINK_ENTRY, [["path", path], ["name", name]])
+}
+
+function zipDirectoryEntry(path: string, name: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_DIRECTORY_ENTRY, [["path", path], ["name", name]])
+}
+
+function zipEncryptedEntry(path: string, name: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_ENCRYPTED_ENTRY, [["path", path], ["name", name]])
+}
+
+function zipSpecialEntry(path: string, name: string, kind: string, ext: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_SPECIAL_ENTRY, [["path", path], ["name", name], ["kind", kind], ["ext", ext]])
+}
+
+function zipBinaryEntry(path: string, name: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_BINARY_ENTRY, [["path", path], ["name", name]])
+}
+
+function entryContentTooLarge(size: string, most: string): resultText.Pair {
+  return resultText.format(writeResultWords.ENTRY_CONTENT_TOO_LARGE, [["size", size], ["most", most]])
+}
+
+function sqliteReadBackMissing(table: string): resultText.Pair {
+  return resultText.format(writeResultWords.SQLITE_READ_BACK_MISSING, [["table", table]])
+}
+
+function sqliteRowNotDeleted(path: string): resultText.Pair {
+  return resultText.format(writeResultWords.SQLITE_ROW_NOT_DELETED, [["path", path]])
+}
+
+function noSqliteDatabase(path: string): resultText.Pair {
+  return resultText.format(writeResultWords.NO_SQLITE_DATABASE, [["path", path]])
+}
+
+function noArchiveToEdit(path: string): resultText.Pair {
+  return resultText.format(writeResultWords.NO_ARCHIVE_TO_EDIT, [["path", path]])
+}
+
+function containerWithoutEntry(rawPath: string): resultText.Pair {
+  return resultText.format(writeResultWords.CONTAINER_WITHOUT_ENTRY, [["rawPath", rawPath]])
+}
+
+function archiveNotWritable(ext: string): resultText.Pair {
+  return resultText.format(writeResultWords.ARCHIVE_NOT_WRITABLE, [["ext", ext]])
+}
+
+function sqliteWriteNeedsRow(container: string, table: string): resultText.Pair {
+  return resultText.format(writeResultWords.SQLITE_WRITE_NEEDS_ROW, [["container", container], ["table", table]])
+}
+
+function sqliteNotTableName(table: string): resultText.Pair {
+  return resultText.format(writeResultWords.SQLITE_NOT_TABLE_NAME, [["table", table]])
+}
+
+function sqliteEmptySelector(table: string): resultText.Pair {
+  return resultText.format(writeResultWords.SQLITE_EMPTY_SELECTOR, [["table", table]])
+}
+
+function sqliteSelectorNeverSql(rest: string): resultText.Pair {
+  return resultText.format(writeResultWords.SQLITE_SELECTOR_NEVER_SQL, [["rest", rest]])
+}
+
+function sqliteNotColumnName(column: string, table: string): resultText.Pair {
+  return resultText.format(writeResultWords.SQLITE_NOT_COLUMN_NAME, [["column", column], ["table", table]])
+}
+
+function sqliteSelectorNoValue(rest: string, table: string): resultText.Pair {
+  return resultText.format(writeResultWords.SQLITE_SELECTOR_NO_VALUE, [["rest", rest], ["table", table]])
+}
+
+function zipNameControl(name: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_NAME_CONTROL, [["name", name]])
+}
+
+function zipNameBackslash(name: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_NAME_BACKSLASH, [["name", name]])
+}
+
+function zipNameAbsolute(name: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_NAME_ABSOLUTE, [["name", name]])
+}
+
+function zipNameDrive(name: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_NAME_DRIVE, [["name", name]])
+}
+
+function zipNameDirectory(name: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_NAME_DIRECTORY, [["name", name]])
+}
+
+function zipNameClimbs(name: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_NAME_CLIMBS, [["name", name]])
+}
+
+function zipNameEmptySegment(name: string): resultText.Pair {
+  return resultText.format(writeResultWords.ZIP_NAME_EMPTY_SEGMENT, [["name", name]])
+}
+
+function success(path: string, existing: bool, anchor: string, parseError: string | null, extra: resultText.Words = ""): resultText.Pair {
+  const first = resultText.format(existing ? writeResultWords.UPDATED : writeResultWords.CREATED, [["path", path]])
+  const suffix = `\n(anchor: ${anchor})${parseError == null ? "" : `\n${parseError}`}`
+  return resultText.compose([first, writeResultWords.APPLIED, extra, suffix])
+}
+
+function unreadBeforeReplacement(ranges: string, one: bool, single: bool, quoted: string, start: int, limit: int): resultText.Pair {
+  const template = one ? writeResultWords.LINE : single ? writeResultWords.LINES : writeResultWords.RANGES
+  return resultText.format(template, [["ranges", ranges], ["quoted", quoted], ["start", `${start}`], ["limit", `${limit}`]])
+}
+
+function sqliteRowDeleted(path: string, changed: string): resultText.Pair {
+  const head = resultText.format(writeResultWords.DELETED, [["path", path]])
+  return changed == "" ? head : resultText.append(head, resultText.format(writeResultWords.RELATED, [["changed", changed]]))
+}

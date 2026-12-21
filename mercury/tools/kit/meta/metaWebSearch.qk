@@ -1,0 +1,45 @@
+type SearchTier = "chromium" | "keyless"
+
+type SearchBackendId = "google" | "duckduckgo" | "brave" | "duckduckgo-lite"
+
+type SearchVia = "none" | "google" | "duckduckgo" | "brave" | "duckduckgo-lite"
+
+const SEARCH_BACKEND_IDS: SearchBackendId[] = ["google", "duckduckgo", "brave", "duckduckgo-lite"]
+
+const TOOL_SUMMARY_MAX_LENGTH = 50
+
+function searchBackendLabel(id: SearchBackendId): string {
+  switch (id) {
+    case "google":
+      return "Google"
+    case "duckduckgo":
+      return "DuckDuckGo"
+    case "brave":
+      return "Brave Search"
+    case "duckduckgo-lite":
+      return "DuckDuckGo (lite)"
+  }
+}
+
+function viaLine(via: SearchBackendId, tier: SearchTier): string {
+  return `via ${searchBackendLabel(via)} (${tier})`
+}
+
+function viaChip(via: SearchBackendId, tier: SearchTier): string {
+  return viaLine(via, tier)
+}
+
+function getToolUseSummary(query: string | null): string | null {
+  if (query == null || query == "") {
+    return null
+  }
+  return truncate.truncate(query, TOOL_SUMMARY_MAX_LENGTH, false)
+}
+
+function webSearchActivityDescription(query: string | null): string {
+  return query != null && query != "" ? `Searching for ${truncate.truncate(query, TOOL_SUMMARY_MAX_LENGTH, false)}` : "Searching the web"
+}
+
+function webSearchUserFacingName(): string {
+  return "Web Search"
+}

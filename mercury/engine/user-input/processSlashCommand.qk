@@ -1,0 +1,288 @@
+type Answer = "raw" | "done" | "close"
+
+function looksLikeCommand(commandName: string): bool {
+  if (commandName == "") {
+    return false
+  }
+  for (let i = 0; i < commandName.length; i += 1) {
+    const c = commandName.charCodeAt(i)
+    const lower = c | 32
+    if (!((lower >= 97 && lower <= 122) || (c >= 48 && c <= 57) || c == 58 || c == 95 || c == 45)) {
+      return false
+    }
+  }
+  return true
+}
+
+function isExistingPath(name: string): bool uses files {
+  const entries = files.list("/") catch {
+    return false
+  }
+  return entries.some(entry => entry.name == name)
+}
+
+function unknownCommandLine(name: string, list: commands.Command[]): string {
+  const top = commandSuggestions.generateCommandSuggestions(`/${name}`, list.map(command => ({ ...command, description: "" })), [])
+  const near = top.length > 0 ? top[0].name : name
+  return `Unknown command: /${name}${near != name ? ` \u{2014} closest: /${near}` : ""}${itemGap.GAP}/help lists commands`
+}
+
+function unavailableCommandLine(command: commands.Command): string {
+  const name = commands.getCommandName(command)
+  if (command.type == "local" && commands.commandSeat(command) == "session") {
+    return `The /${name} command is interactive-only \u{2014} run it in the foreground session.`
+  }
+  const verbs = command.headlessVerbs ?? []
+  if (verbs.length > 0) {
+    return `The /${name} command is interactive in this form \u{2014} headless it answers only ${verbs.map(verb => `/${name} ${verb}`).join(itemGap.GAP)}.`
+  }
+  const hint = command.argumentHint.trim()
+  if (commands.runsPromptWithArgs(command, hint != "" ? hint : "words")) {
+    return `The /${name} command is an interactive surface \u{2014} it needs the foreground session; with words it runs here too${hint != "" ? `: /${name} ${hint}` : ""}.`
+  }
+  return `The /${name} command is an interactive surface \u{2014} it needs the foreground session and has no headless form.`
+}
+
+let refusal = ""
+
+door function refused(line: string) {
+  refusal = line
+}
+
+door function takeRefusal(): string {
+  const line = refusal
+  refusal = ""
+  return line
+}
+
+function refuseUnavailable(command: commands.Command) uses screen {
+  const line = unavailableCommandLine(command)
+  refused(line)
+  chat.note(line)
+}
+
+function stdoutWrapped(text: string): string {
+  return factories.tagged(messageTags.LOCAL_COMMAND_STDOUT_TAG, text)
+}
+
+function stderrWrapped(text: string): string {
+  return factories.tagged(messageTags.LOCAL_COMMAND_STDERR_TAG, text)
+}
+
+function kept(note: transcriptEntries.Note, text: string, mut chatting: chat.Chatting) uses files, shell, screen, clock, random {
+  if (!chat.screened()) {
+    chat.note(text)
+  }
+  const hosted = focusedConnector.focusedSessionId()
+  if (hosted != "" && note.kind == "command") {
+    daemonConnector.addDisplayRow(hosted, { kind: "command", content: note.echo, level: "info", previous: "", applied: "", atMs: note.at, said: note.said, asWritten: note.asWritten })
+    return
+  }
+  const sent = chatting.sendId
+  let line = json.stringify(note)
+  if (note.kind == "command" && sent != null) {
+    const named: transcriptEntries.Note = { ...note, id: sent }
+    line = json.stringify(named)
+    chatting.sendId = null
+  }
+  if (transcriptsWriter.keep(chatting.kept.record, line)) {
+    chat.recorded(transcriptReader.history(chatting.kept.record))
+  }
+}
+
+function noticed(name: string, text: string): bool uses screen {
+  const command = commands.findCommand(name, commands.builtinCommands())
+  if (command != null && (command.userPrivate ?? false)) {
+    chat.note(text)
+    return true
+  }
+  if (!chat.screened() || command == null || command.type != "local-jsx" || text.split("\n").filter(line => line.trim() != "").length > 1) {
+    return false
+  }
+  chat.note(text)
+  return true
+}
+
+function painted(name: string, args: string, text: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
+  kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: stdoutWrapped(text), answered: "system", caveat: true, asWritten: true }, text, chatting)
+  return "done"
+}
+
+function said(name: string, args: string, text: string, markdown: bool, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
+  if (noticed(name, text)) {
+    return "done"
+  }
+  kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: stdoutWrapped(text), answered: "system", caveat: true, asWritten: !markdown }, text, chatting)
+  return "done"
+}
+
+function answered(name: string, args: string, text: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
+  kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: stdoutWrapped(text), answered: "user", caveat: true, asWritten: true }, text, chatting)
+  return "done"
+}
+
+function failed(name: string, args: string, text: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
+  kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: stderrWrapped(text), answered: "system", caveat: true, asWritten: true }, text, chatting)
+  return "done"
+}
+
+function closed(name: string, args: string, text: string, display: "user" | "system", markdown: bool, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
+  const echo = factories.formatCommandInputTags(name, args)
+  if (noticed(name, text)) {
+    return "done"
+  }
+  if (display == "system") {
+    const dismissal = text.toLowerCase().includes("closed") || text.toLowerCase().includes("dismissed") || text.toLowerCase().includes("cancelled")
+    if (chat.screened() && dismissal) {
+      return "done"
+    }
+    kept({ kind: "command", at: clock.now(), echo, echoed: "system", said: stdoutWrapped(text), answered: "system", caveat: false, asWritten: !markdown }, text, chatting)
+    return "done"
+  }
+  kept({ kind: "command", at: clock.now(), echo, echoed: "user", said: stdoutWrapped(text), answered: "user", caveat: true, asWritten: !markdown }, text, chatting)
+  return "done"
+}
+
+function unbuilt(command: commands.Command): Answer uses screen {
+  chat.note(`/${command.name} is not built yet`)
+  return "done"
+}
+
+function captured(args: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
+  const switched = chat.capture(args.trim().toLowerCase())
+  if (switched.changed) {
+    mouseCapture.saveMouseCapture(switched.on)
+  }
+  return closed("mouse", args, switched.text, "user", false, chatting)
+}
+
+function processSlashCommand(input: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, network, clock, random, secrets, memory {
+  const parsed = slashCommandParsing.parseSlashCommand(input)
+  if (parsed == null) {
+    return "raw"
+  }
+  const list = commands.builtinCommands()
+  const command = commands.findCommand(parsed.commandName, list)
+  if (command == null) {
+    const skill = skillCall.findCommand(parsed.commandName, loadSkillsDir.skillCommands(filesCwd.getOriginalCwd()))
+    if (skill != null) {
+      typedAs(parsed.commandName)
+      chatting.status = 0
+      return skilled(skill, parsed.commandName, parsed.args, chatting)
+    }
+    if (!looksLikeCommand(parsed.commandName) || isExistingPath(parsed.commandName)) {
+      return "raw"
+    }
+    chatting.status = 1
+    return failed(parsed.commandName, parsed.args, unknownCommandLine(parsed.commandName, list), chatting)
+  }
+  typedAs(parsed.commandName)
+  return call(command, parsed.args, chatting)
+}
+
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, network, clock, random, secrets, memory {
+  chatting.status = 0
+  const seat = chat.addressed()
+  if (seat != "" && args.trim() != "" && (command.name == "model" || command.name == "effort")) {
+    chat.note(command.name == "model" ? crewmateCommands.setModel(seat, args.trim()) : crewmateCommands.setEffort(seat, args.trim()))
+    return "done"
+  }
+  if ((command.needsConcourse ?? false) && surfaceRoute.chatOnlyBoot()) {
+    chatting.status = 1
+    const sentence = surfaceRoute.concourseOffSentence()
+    return failed(command.name, args, `The /${command.name} command opens a Session Manager surface \u{2014} ${sentence != "" ? sentence : "the Session Manager is off in this boot"}.`, chatting)
+  }
+  const headless = !chat.screened() && flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" && !commands.answersHeadless(command, args)
+  if (!commands.isCommandEnabled(command)) {
+    const off = commands.offWords(command)
+    if (off != null || !headless) {
+      chatting.status = 1
+      return failed(command.name, args, off ?? `The /${commands.getCommandName(command)} command exists but is not enabled in this session.`, chatting)
+    }
+  }
+  if (headless) {
+    refuseUnavailable(command)
+    return "done"
+  }
+  if (commands.runsPromptWithArgs(command, args)) {
+    const skill = skillCall.findCommand(command.name, loadSkillsDir.skillCommands(filesCwd.getOriginalCwd()))
+    if (skill == null) {
+      chatting.status = 1
+      return failed(command.name, args, `The /${commands.getCommandName(command)} command exists but is not enabled in this session.`, chatting)
+    }
+    return skilled(skill, command.name, args, chatting)
+  }
+  const answer = commandCalls.call(command, args, chatting) catch (e: command.NotYet) {
+    chat.note(`/${command.name} is not built yet \u{2014} waits for ${e.asked}`)
+    return "done"
+  }
+  return answer
+}
+
+function skilled(skill: loadSkillsDir.Skill, typed: string, args: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, network, clock, random, secrets {
+  const shown = commands.skillCommand(skill)
+  const name = commands.getCommandName(shown)
+  if (!skill.userInvocable) {
+    const refusal = `The ${skill.name} skill can only be invoked by the assistant. Ask for it by name instead.`
+    kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: refusal, answered: "user", caveat: true, asWritten: true }, refusal, chatting)
+    return "done"
+  }
+  if (commands.requiresArgument(shown) && args.trim() == "") {
+    return said(name, args, argumentHint.bareUsageLine(shown), false, chatting)
+  }
+  const use: tool.Use = { id: "", seat: "", allowed: chatting.allowed, target: chatting.target, model: chatting.selector, offered: [], history: transcriptReader.history(chatting.kept.record) }
+  if (skill.context == "fork") {
+    try {
+      const result = skillCall.executeFork(skill, typed, name, args, use)
+      skillUsage.recordSkillUsage(skill.name)
+      return answered(name, args, result.said, chatting)
+    } catch (e: tools.Refused) {
+      chatting.status = 1
+      return failed(name, args, e.why, chatting)
+    } catch (e: Interrupted) {
+      chatting.status = 130
+      return failed(name, args, prompts.skillInterrupted(name), chatting)
+    }
+  }
+  const echo = factories.formatCommandInputTags(name, args)
+  let expansion = ""
+  try {
+    const effect = skillTurn.resolve(skill, use.model)
+    expansion = loadSkillsDir.getPromptForCommand(skill, args, use)
+    skillTurn.staged(effect, echo, expansion)
+  } catch (e: tools.Refused) {
+    chatting.status = 1
+    return failed(name, args, e.why, chatting)
+  } catch (e: promptShellExecution.MalformedCommand) {
+    return failed(name, args, `Error: ${e.message}`, chatting)
+  } catch (e: bundledSkills.NotYet) {
+    chat.note(`/${typed} is not built yet \u{2014} waits for ${e.asked}`)
+    return "done"
+  }
+  if (skill.hooks != null && skill.skillRoot != "") {
+    sessionHooks.registerSkillHooks(hookFire.scopeOf(""), skill.hooks, skill.name, skill.skillRoot)
+  }
+  processState.addInvokedSkill(skill.name, skill.source != "" ? skill.source : skill.name, expansion, null)
+  skillUsage.recordSkillUsage(skill.name)
+  chatting.prompted = [dialog.text(echo), { kind: "text", id: "", text: expansion, meta: true }]
+  return "raw"
+}
+
+function prompted(command: commands.Command, args: string, prompt: string, mut chatting: chat.Chatting): Answer {
+  chatting.prompted = [dialog.text(factories.formatCommandInputTags(commands.getCommandName(command), args)), { kind: "text", id: "", text: prompt, meta: true }]
+  return "raw"
+}
+
+function promptParts(made: dialog.Part[], images: dialog.Part[]): dialog.Part[] {
+  return [made[0], ...images, ...made.slice(1)]
+}
+
+let typedName = ""
+
+door function typedAs(name: string) {
+  typedName = name
+}
+
+door function invokedAs(): string {
+  return typedName
+}

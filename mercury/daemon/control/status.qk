@@ -1,0 +1,248 @@
+type Daemon = { pid: int, version: string, uptimeSec: int, dir: string, buildTree: string | null, script: string | null }
+
+type HelperRow = { pid: int, live: int | null }
+
+type MercuryDaemonStatus = {
+  daemon: Daemon | null,
+  daemonRecordError: string,
+  controlSock: string,
+  controlReachable: bool,
+  controlError: string,
+  workersLive: int | null,
+  workersTotal: int | null,
+  maxInflight: int | null,
+  leaseCount: int | null,
+  proto: int | null,
+  degraded: bool,
+  degradedReason: string,
+  warmRunners: int | null,
+  versionLine: string | null,
+  handshakeState: string,
+  workers: Map<string, json.Value>[],
+  helpers: HelperRow[],
+}
+
+function readDaemonRecordError(): string uses files, shell {
+  const path = controlSocket.daemonStatePath()
+  const text = files.read(path) catch {
+    NotFound => return ""
+    Denied => return `the daemon record at ${path} could not be read (EACCES)`
+  }
+  try {
+    json.parse<daemonHome.DaemonState>(text)
+  } catch (e: json.BadJson) {
+    return `the daemon record at ${path} could not be read (it is not valid JSON)`
+  } catch (e: json.Mismatch) {
+    return `the daemon record at ${path} could not be read (invalid daemon record)`
+  }
+  return ""
+}
+
+function sockPathOrPlaceholder(): string uses files, shell {
+  const path = controlSocket.controlConnectPath() catch {
+    return "<unavailable>"
+  }
+  return path
+}
+
+function getMercuryDaemonStatus(): MercuryDaemonStatus uses files, shell, network, clock, random, screen {
+  const record = controlSocket.readDaemonState()
+  const ping = controlSocket.daemonControlRpc(controlSocket.request("ping"), { timeoutMs: 1000 })
+  let daemon: Daemon | null = null
+  if (record != null) {
+    daemon = { pid: record.pid, version: record.version, uptimeSec: (clock.now() - record.startedAt) / 1000, dir: record.dir, buildTree: record.buildTree, script: record.script }
+  }
+  let snapshot: MercuryDaemonStatus = {
+    daemon, daemonRecordError: record == null ? readDaemonRecordError() : "", controlSock: sockPathOrPlaceholder(), controlReachable: ping.ok, controlError: ping.ok ? "" : ping.error,
+    workersLive: null, workersTotal: null, maxInflight: null, leaseCount: null, proto: null, degraded: false, degradedReason: "", warmRunners: null, versionLine: null, handshakeState: "", workers: [], helpers: []
+  }
+  if (!ping.ok) {
+    snapshot.helpers = helperCensus(record != null && shell.alive(record.pid) ? [{ pid: record.pid, live: null }] : [], [])
+    return snapshot
+  }
+  const verdict = handshake.handshakeDaemon(1000)
+  snapshot.versionLine = handshake.daemonHandshakeEvidence(verdict)
+  snapshot.handshakeState = verdict.state
+  const answering = verdict.daemon?.pid
+  let known: HelperRow[] = []
+  if (answering != null) {
+    let helper: HelperRow = { pid: answering, live: null }
+    if (verdict.state != "starting") {
+      helper.live = verdict.live
+    }
+    known.push(helper)
+  }
+  snapshot.helpers = helperCensus(known, verdict.daemon?.predecessorPids ?? [])
+  const listed = controlSocket.daemonControlRpc(controlSocket.request("list"), { timeoutMs: 1000 })
+  if (listed.ok) {
+    snapshot.workers = protocol.rows(listed.fields, "jobs")
+  }
+  const stated = controlSocket.daemonControlRpc(controlSocket.request("status"), { timeoutMs: 1000 })
+  const s = stated.fields.get("status")
+  if (stated.ok && s != null && s.kind == "map") {
+    snapshot.workersLive = protocol.number(s.map, "workersLive")
+    snapshot.workersTotal = protocol.number(s.map, "workersTotal")
+    snapshot.maxInflight = protocol.number(s.map, "maxInflight")
+    snapshot.leaseCount = protocol.number(s.map, "leaseCount")
+    snapshot.proto = protocol.number(s.map, "proto")
+    snapshot.degraded = protocol.flag(s.map, "degraded")
+    snapshot.degradedReason = protocol.text(s.map, "degradedReason")
+    snapshot.warmRunners = protocol.number(s.map, "warmRunners")
+  } else if (listed.ok) {
+    snapshot.workersLive = snapshot.workers.filter(row => protocol.text(row, "outcome") == "").length
+    snapshot.workersTotal = snapshot.workers.length
+  }
+  return snapshot
+}
+
+function workerRowWords(row: Map<string, json.Value>): string {
+  const pid = protocol.number(row, "pid")
+  const session = protocol.text(row, "sessionId")
+  const model = protocol.text(row, "model") == "" ? "" : `${itemGap.GAP}${protocol.text(row, "model")}${protocol.text(row, "effort") == "" ? "" : `@${protocol.text(row, "effort")}`}`
+  const at = pid == null ? "pid not yet recorded" : `pid ${pid}`
+  return protocol.flag(row, "warm") ? `${protocol.text(row, "short")}: ${at}${itemGap.GAP}warm runner${itemGap.GAP}pre-booted, unclaimed${model}` : `${protocol.text(row, "short")}: ${at}${itemGap.GAP}session ${session.length > 8 ? session.slice(0, 8) : session}${itemGap.GAP}${protocol.text(row, "state")}${model}`
+}
+
+function formatMercuryDaemonStatus(status: MercuryDaemonStatus, cwd: string): string {
+  let lines = ["", `${product.binaryName()} daemon:`]
+  const s = status.daemon
+  if (s != null) {
+    lines.push(status.controlReachable ? `  daemon:       running${itemGap.GAP}pid ${s.pid}${itemGap.GAP}v${s.version}${itemGap.GAP}up ${s.uptimeSec}s` : `  daemon:       record present, not answering${itemGap.GAP}pid ${s.pid}${itemGap.GAP}v${s.version}${itemGap.GAP}recorded up ${s.uptimeSec}s`)
+    lines.push(`  dir:          ${s.dir}`)
+    if (s.buildTree != null || s.script != null) {
+      lines.push(`  build:        ${s.buildTree ?? "unstamped"}${s.script == null ? "" : ` at ${s.script}`}`)
+    }
+  } else if (status.daemonRecordError != "") {
+    lines.push(`  daemon:       ${status.daemonRecordError}`)
+  } else {
+    lines.push("  daemon:       not running")
+  }
+  lines.push(`  control.sock: ${status.controlReachable ? `reachable (${status.controlSock})` : `unreachable (${status.controlError == "" ? "unknown" : status.controlError}) at ${status.controlSock}`}`)
+  const live = status.workersLive
+  if (live != null) {
+    const total = status.workersTotal
+    const most = status.maxInflight
+    lines.push(`  workers:      ${live} live / ${total == null ? "?" : `${total}`} rostered${most == null ? "" : ` (max ${most} in-flight)`}`)
+    for (const row of status.workers) {
+      if (protocol.text(row, "outcome") == "") {
+        lines.push(`    ${workerRowWords(row)}`)
+      }
+    }
+  } else {
+    lines.push("  workers:      unavailable (control unreachable)")
+  }
+  let helping = 0
+  let unknown = false
+  for (const helper of status.helpers) {
+    const count = helper.live
+    if (count == null) {
+      unknown = true
+    } else {
+      helping += count
+    }
+  }
+  lines.push(`  helpers:      ${status.helpers.length} running / ${unknown ? "unknown" : `${helping}`} live workers`)
+  for (const helper of status.helpers) {
+    const count = helper.live
+    lines.push(`    pid ${helper.pid}: ${count == null ? "unknown" : `${count}`} live workers`)
+  }
+  const warm = status.warmRunners
+  if (warm != null && warm > 0) {
+    const here = s == null || s.dir == cwd
+    lines.push(here ? `  warm:         ${warm} warm runner${warm == 1 ? "" : "s"} (pre-booted, unclaimed \u{2014} the next new session here starts instantly)` : `  warm:         ${warm} warm runner${warm == 1 ? "" : "s"} (pre-booted, unclaimed \u{2014} bound to ${s?.dir ?? ""}; a session born there starts instantly, this folder boots cold)`)
+  }
+  if (status.degraded) {
+    lines.push(`  daemon:       \u{25b2} DEGRADED \u{2014} ${status.degradedReason == "" ? "a long-lived worker exhausted its respawn budget" : status.degradedReason}`)
+  }
+  const leases = status.leaseCount
+  if (leases != null) {
+    lines.push(`  leases:       ${leases}`)
+  }
+  const proto = status.proto
+  if (proto != null) {
+    lines.push(`  proto:        v${proto}`)
+  }
+  const version = status.versionLine
+  if (version != null) {
+    lines.push(`  version:      ${version}`)
+  }
+  if (s != null && !status.controlReachable) {
+    lines.push(`  warning:      daemon record present but control socket unreachable \u{2014} the process may have crashed; run \`${product.binaryName()} daemon stop\` to clear it`)
+  }
+  return lines.join("\n")
+}
+
+function helperPidSocketsOnDisk(): int[] uses files, shell {
+  if (controlSocket.planeShared()) {
+    return []
+  }
+  const plane = controlSocket.controlSockPath() catch {
+    return []
+  }
+  const names = files.list(paths.dirname(filesPath.style(), plane)) catch {
+    return []
+  }
+  let pids: int[] = []
+  for (const entry of names) {
+    const pid = controlSocket.predecessorSockPidOf(entry.name, plane)
+    if (pid != null) {
+      pids.push(pid)
+    }
+  }
+  return pids
+}
+
+function helperPidsOfHome(): int[] uses files, shell, network, clock, random, screen {
+  let known: HelperRow[] = []
+  const daemon = controlSocket.readDaemonState()
+  if (daemon != null && ownerWatch.isProcessAlive(daemon.pid)) {
+    known.push({ pid: daemon.pid, live: null })
+  }
+  const plane = handshake.handshakeDaemon(1000)
+  const pid = plane.daemon?.pid
+  if (pid != null && !known.some(helper => helper.pid == pid)) {
+    known = [{ pid, live: plane.daemon?.ready == true ? plane.live : null }, ...known]
+  }
+  return helperCensus(known, plane.daemon?.predecessorPids ?? []).map(helper => helper.pid)
+}
+
+type Pending = { pid: int, vouched: bool }
+
+function helperCensus(known: HelperRow[], predecessors: int[]): HelperRow[] uses files, shell, network, clock {
+  let helpers = known
+  let seen = known.map(helper => helper.pid)
+  let pending: Pending[] = predecessors.map(pid => ({ pid, vouched: true }))
+  for (const pid of helperPidSocketsOnDisk()) {
+    if (ownerWatch.isProcessAlive(pid)) {
+      pending.push({ pid, vouched: false })
+    }
+  }
+  while (pending.length > 0) {
+    const next = pending[0]
+    pending = pending.slice(1)
+    if (seen.includes(next.pid)) {
+      continue
+    }
+    seen.push(next.pid)
+    const path = controlSocket.predecessorSockPath(next.pid) catch {
+      continue
+    }
+    let hello: Map<string, json.Value> = new Map()
+    hello.set("op", { kind: "string", string: "hello" })
+    const reply = handover.forwardFrame(path, json.stringify({ kind: "map", map: hello }), 1000)
+    if (reply.ok && protocol.text(reply.fields, "op") == "hello" && protocol.number(reply.fields, "pid") == next.pid) {
+      helpers.push({ pid: next.pid, live: protocol.flag(reply.fields, "ready") ? protocol.number(reply.fields, "live") : null })
+      let earlier = protocol.numbers(reply.fields, "predecessorPids")
+      const one = protocol.number(reply.fields, "predecessorPid")
+      if (earlier.length == 0 && one != null && one > 0) {
+        earlier = [one]
+      }
+      for (const each of earlier) {
+        pending.push({ pid: each, vouched: true })
+      }
+    } else if (next.vouched && ownerWatch.isProcessAlive(next.pid)) {
+      helpers.push({ pid: next.pid, live: null })
+    }
+  }
+  return helpers
+}

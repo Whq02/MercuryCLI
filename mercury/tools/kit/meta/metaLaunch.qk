@@ -1,0 +1,7 @@
+function userFacingName(): string {
+  return namesLaunch.LAUNCH_TOOL_NAME
+}
+
+function isReadOnly(op: string): bool {
+  return op == "list" || op == "inspect" || op == "last"
+}

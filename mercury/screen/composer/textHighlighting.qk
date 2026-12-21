@@ -1,0 +1,25 @@
+type TextHighlight = { start: int, end: int, color?: int, dimColor?: bool, inverse?: bool, priority: int }
+
+function buildRanges(plainLength: int, highlights: TextHighlight[]): TextHighlight[] {
+  let candidates: TextHighlight[] = []
+  for (const highlight of highlights) {
+    if (highlight.end <= highlight.start) {
+      continue
+    }
+    const start = max(0, min(plainLength, highlight.start))
+    const end = max(0, min(plainLength, highlight.end))
+    if (start < end) {
+      candidates.push({ ...highlight, start, end })
+    }
+  }
+  const sorted = candidates.sorted((a, b) => a.start != b.start ? a.start - b.start : b.priority - a.priority)
+  let accepted: TextHighlight[] = []
+  let lastEnd = 0
+  for (const item of sorted) {
+    if (item.start >= lastEnd) {
+      accepted.push(item)
+      lastEnd = item.end
+    }
+  }
+  return accepted
+}

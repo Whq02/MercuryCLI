@@ -1,0 +1,110 @@
+const NESTED_PROVENANCE_KEYS = ["credentials", "files", "records", "briefs", "memory", "turns", "environment", "credit", "guardrails", "engine", "kit", "events", "voice", "activity", "view", "context", "input", "shell", "routing", "workspace", "local", "extensions"]
+const NESTED_PROVENANCE_PATHS = ["environment.values", "activity.tips", "view.modelPicker"]
+
+type KeyProvenance = { winner: settingSources.SettingSource, contributors: settingSources.SettingSource[], merged: bool }
+
+type SettingsSnapshot = { settings: json.Value, errors: validation.ValidationError[], revision: int, provenance: Map<string, KeyProvenance> }
+
+type SourceSettings = { source: settingSources.SettingSource, settings: json.Value }
+
+let lastSettingsFingerprint: string | null = null
+let revisionCounter = 0
+
+door function revisionFor(fingerprint: string): int {
+  if (fingerprint != lastSettingsFingerprint) {
+    revisionCounter += 1
+    lastSettingsFingerprint = fingerprint
+  }
+  return revisionCounter
+}
+
+function collect(record: Map<string, json.Value>, prefix: string, mut found: string[]) {
+  for (const key of record.keys()) {
+    const value = record.get(key) ?? null
+    const path = prefix != "" ? `${prefix}.${key}` : key
+    const nested = prefix == "" ? NESTED_PROVENANCE_KEYS.includes(key) : NESTED_PROVENANCE_PATHS.includes(path)
+    if (nested && value != null && value.kind == "map") {
+      collect(value.map, path, found)
+    } else {
+      found.push(path)
+    }
+  }
+}
+
+function collectPaths(effective: json.Value): string[] {
+  let found: string[] = []
+  if (effective != null && effective.kind == "map") {
+    collect(effective.map, "", found)
+  }
+  return found
+}
+
+function valueAtPath(effective: json.Value, path: string): json.Value {
+  const parts = path.split(".")
+  let node = effective
+  for (let index = 0; index < parts.length; index += 1) {
+    if (node == null || node.kind != "map") {
+      return null
+    }
+    const remainder = parts.slice(index).join(".")
+    if (node.map.has(remainder)) {
+      return node.map.get(remainder) ?? null
+    }
+    node = node.map.get(parts[index]) ?? null
+  }
+  return node
+}
+
+function present(effective: json.Value, path: string): bool {
+  const parts = path.split(".")
+  let node = effective
+  for (let index = 0; index < parts.length; index += 1) {
+    if (node == null || node.kind != "map") {
+      return false
+    }
+    const remainder = parts.slice(index).join(".")
+    if (node.map.has(remainder)) {
+      return true
+    }
+    if (!node.map.has(parts[index])) {
+      return false
+    }
+    node = node.map.get(parts[index]) ?? null
+  }
+  return true
+}
+
+function computeProvenance(effective: json.Value, perSource: SourceSettings[]): Map<string, KeyProvenance> {
+  let provenance: Map<string, KeyProvenance> = new Map()
+  for (const path of collectPaths(effective)) {
+    let contributors: settingSources.SettingSource[] = []
+    for (const held of perSource) {
+      if (present(held.settings, path)) {
+        contributors.push(held.source)
+      }
+    }
+    if (contributors.length == 0) {
+      continue
+    }
+    const value = valueAtPath(effective, path)
+    const merged = contributors.length > 1 && value != null && (value.kind == "list" || value.kind == "map")
+    provenance.set(path, { winner: contributors[contributors.length - 1], contributors, merged })
+  }
+  return provenance
+}
+
+function getSettingsSnapshot(): SettingsSnapshot uses files, shell {
+  const whole = settings.getSettingsWithErrors()
+  let perSource: SourceSettings[] = []
+  for (const source of settingSources.getEnabledSettingSources()) {
+    const held = settings.getSettingsForSource(source)
+    if (held != null && held.kind == "map" && held.map.size > 0) {
+      perSource.push({ source, settings: held })
+    }
+  }
+  return { settings: whole.settings, errors: whole.errors, revision: revisionFor(json.stringify(whole.settings)), provenance: computeProvenance(whole.settings, perSource) }
+}
+
+function settingsRevision(): int uses files, shell {
+  return getSettingsSnapshot().revision
+}

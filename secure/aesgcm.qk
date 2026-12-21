@@ -1,0 +1,103 @@
+function seal(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
+  if (spread(data) >> 8 != 0) {
+    return null
+  }
+  return sealBytes(key, nonce, aad, data)
+}
+
+function sealBytes(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
+  if (bad(key, nonce, aad, data.length, 0)) {
+    return null
+  }
+  const rounds = aesblock.expand(key)
+  let out = crypt(rounds, nonce, data)
+  const tag = signBytes(rounds, nonce, aad, out)
+  if (tag.length != 16) {
+    return null
+  }
+  for (const b of tag) {
+    out.push(b)
+  }
+  return out
+}
+
+function open(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
+  if (bad(key, nonce, aad, data.length, 16) || spread(data) >> 8 != 0) {
+    return null
+  }
+  const rounds = aesblock.expand(key)
+  const body = data.slice(0, data.length - 16)
+  const tag = signBytes(rounds, nonce, aad, body)
+  if (tag.length != 16) {
+    return null
+  }
+  let diff = 0
+  for (let i = 0; i < 16; i += 1) {
+    diff = diff | (tag[i] ^ data[body.length + i])
+  }
+  if (diff != 0) {
+    return null
+  }
+  return crypt(rounds, nonce, body)
+}
+
+function sign(rounds: int[], nonce: int[], aad: int[], body: int[]): int[] {
+  if ((spread(aad) | spread(body)) >> 8 != 0) {
+    return []
+  }
+  return signBytes(rounds, nonce, aad, body)
+}
+
+function signBytes(rounds: int[], nonce: int[], aad: int[], body: int[]): int[] {
+  return ctr(rounds, nonce, 1, ghash.tagBytes(aesblock.block(rounds, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), aad, body))
+}
+
+function crypt(rounds: int[], nonce: int[], data: int[]): int[] {
+  if (data.length < 128) return ctr(rounds, nonce, 2, data)
+  const keys = aesblock.planes(rounds)
+  const lo = aesblock.word(nonce, 0) | (aesblock.word(nonce, 4) << 32)
+  const hi = aesblock.word(nonce, 8)
+  let out = data
+  let at = 0
+  while (at + 64 <= data.length) {
+    const pad = aesblock.four(keys, lo, hi, 2 + (at >> 4))
+    for (let i = 0; i < 64; i += 1) {
+      out[at + i] = data[at + i] ^ ((pad[i >> 3] >> ((i & 7) * 8)) & 255)
+    }
+    at += 64
+  }
+  if (at < data.length) {
+    const tail = ctr(rounds, nonce, 2 + (at >> 4), data.slice(at))
+    for (let i = 0; i < tail.length; i += 1) out[at + i] = tail[i]
+  }
+  return out
+}
+
+function ctr(rounds: int[], nonce: int[], count: int, data: int[]): int[] {
+  let out: int[] = []
+  for (let at = 0; at < data.length; at += 16) {
+    const c = count + (at >> 4)
+    let block = nonce.slice(0, 12)
+    block.push(c >> 24)
+    block.push(c >> 16 & 255)
+    block.push(c >> 8 & 255)
+    block.push(c & 255)
+    const pad = aesblock.block(rounds, block)
+    for (let i = at; i < data.length && i < at + 16; i += 1) {
+      out.push(data[i] ^ pad[i - at])
+    }
+  }
+  return out
+}
+
+function bad(key: int[], nonce: int[], aad: int[], size: int, tag: int): bool {
+  return (spread(key) | spread(nonce) | spread(aad)) >> 8 != 0 || (key.length != 16 && key.length != 32) || nonce.length != 12 || size < tag || size - tag > 0xfffffffe0
+}
+
+function spread(bytes: int[]): int {
+  let all = 0
+  for (const b of bytes) {
+    all = all | b
+  }
+  return all
+}

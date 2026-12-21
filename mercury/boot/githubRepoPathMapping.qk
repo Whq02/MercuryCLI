@@ -1,0 +1,41 @@
+function updateGithubRepoPathMapping() uses files, shell, clock, random, screen {
+  const original = filesCwd.getOriginalCwd()
+  const repo = detectRepository.detectCurrentRepository(original)
+  if (repo == null) {
+    debugLog.logForDebugging("githubRepoPathMapping: not a GitHub repository; nothing to record", "debug")
+    return
+  }
+  const root = gitRoot.findGitRoot(original) ?? original
+  let real = root
+  try {
+    real = files.realpath(root)
+  } catch {
+  }
+  const path = unicodeNormalize.normalize(real, "NFC")
+  const key = repo.toLowerCase()
+  const known = globalConfig.getGlobalConfigRaw().get("githubRepoPaths")
+  let map: Map<string, json.Value> = known != null && known.kind == "map" ? known.map : new Map()
+  const listed = map.get(key)
+  let paths: string[] = []
+  if (listed != null && listed.kind == "list") {
+    for (const item of listed.list) {
+      if (item != null && item.kind == "string") {
+        paths.push(item.string)
+      }
+    }
+  }
+  if (paths.at(0) == path) {
+    return
+  }
+  let next: json.Value[] = [path]
+  for (const item of paths) {
+    if (item != path) {
+      next.push(item)
+    }
+  }
+  map.set(key, next)
+  const fault = globalConfig.saveGlobalConfig("githubRepoPaths", map)
+  if (fault != "") {
+    debugLog.logForDebugging(`githubRepoPathMapping: update failed: ${fault}`, "debug")
+  }
+}

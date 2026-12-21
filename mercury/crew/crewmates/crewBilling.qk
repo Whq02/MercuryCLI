@@ -1,0 +1,32 @@
+type Source = { provider: string, sentOn: string, costUSD: float, totalTokens: int, unpricedTurns: int }
+
+function reply(requested: string, received: dialog.Reply): Source {
+  const price = received.settledPrice
+  const provider = routeLaw.declaredRouteOf(requested) ?? ""
+  const sentOn = spendCredential.recordedCredential(received.sentOn ?? null) ?? ""
+  return { provider, sentOn, costUSD: price?.costUSD ?? 0.0, totalTokens: max(0, received.usage.fresh) + max(0, received.usage.output), unpricedTurns: price == null || price.unpriced ? 1 : 0 }
+}
+
+function add(mut rows: Source[], row: Source) {
+  const at = rows.findIndex(was => was.provider == row.provider && was.sentOn == row.sentOn)
+  if (at < 0) {
+    rows.push(row)
+    return
+  }
+  rows[at].costUSD += row.costUSD
+  rows[at].totalTokens += row.totalTokens
+  rows[at].unpricedTurns += row.unpricedTurns
+}
+
+function since(before: Source[], after: Source[]): Source[] {
+  let out: Source[] = []
+  for (const row of after) {
+    const was = before.find(source => source.provider == row.provider && source.sentOn == row.sentOn)
+    if (was == null) {
+      out.push(row)
+    } else if (row.totalTokens != was.totalTokens || row.costUSD != was.costUSD || row.unpricedTurns != was.unpricedTurns) {
+      out.push({ ...row, costUSD: row.costUSD - was.costUSD, totalTokens: row.totalTokens - was.totalTokens, unpricedTurns: row.unpricedTurns - was.unpricedTurns })
+    }
+  }
+  return out
+}

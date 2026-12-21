@@ -1,0 +1,90 @@
+const STORE_DIR_NAME = "paste-cache"
+const STORE_EXTENSION = ".txt"
+const HEX = "0123456789abcdef"
+
+function storeDir(home: string, windows: bool): string {
+  return windows ? `${home}\\${STORE_DIR_NAME}` : `${home}/${STORE_DIR_NAME}`
+}
+
+function storePath(home: string, windows: bool, hash: string): string {
+  const dir = storeDir(home, windows)
+  return windows ? `${dir}\\${hash}${STORE_EXTENSION}` : `${dir}/${hash}${STORE_EXTENSION}`
+}
+
+function isPasteHash(hash: string): bool {
+  if (hash.length != 16) {
+    return false
+  }
+  for (let i = 0; i < hash.length; i += 1) {
+    const c = hash.charCodeAt(i)
+    if (!((c >= 48 && c <= 57) || (c >= 97 && c <= 102))) {
+      return false
+    }
+  }
+  return true
+}
+
+function hashPastedText(content: string): string {
+  const bytes = shash256.digest(content.bytes())
+  let hex = ""
+  for (let i = 0; i < 8; i += 1) {
+    hex += HEX[bytes[i] >> 4]
+    hex += HEX[bytes[i] & 15]
+  }
+  return hex
+}
+
+function storePastedText(home: string, hash: string, content: string) uses files {
+  if (!isPasteHash(hash) || home == "") {
+    return
+  }
+  const windows = files.system() == "windows"
+  try {
+    files.mkdir(home)
+  } catch {
+  }
+  try {
+    files.mkdir(storeDir(home, windows))
+  } catch {
+  }
+  try {
+    files.write(storePath(home, windows, hash), content)
+  } catch {
+    return
+  }
+}
+
+function retrievePastedText(home: string, hash: string): string | null uses files {
+  if (!isPasteHash(hash) || home == "") {
+    return null
+  }
+  try {
+    return files.read(storePath(home, files.system() == "windows", hash))
+  } catch {
+    return null
+  }
+}
+
+function sweepOldPastes(home: string, cutoffMs: int, retained: Map<string, bool>) uses files {
+  if (home == "") {
+    return
+  }
+  const windows = files.system() == "windows"
+  const dir = storeDir(home, windows)
+  const names = files.list(dir) catch {
+    return
+  }
+  for (const entry of names) {
+    if (entry.kind != "file" || !entry.name.endsWith(STORE_EXTENSION) || retained.has(entry.name.slice(0, entry.name.length - STORE_EXTENSION.length))) {
+      continue
+    }
+    const path = windows ? `${dir}\\${entry.name}` : `${dir}/${entry.name}`
+    try {
+      if (files.stat(path).modified / 1000000 < cutoffMs) {
+        files.remove(path)
+      }
+    } catch {
+      continue
+    }
+  }
+}

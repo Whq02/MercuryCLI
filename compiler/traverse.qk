@@ -1,0 +1,236 @@
+function counted(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.CALL && t.nodes[id].target == builtin.RANGE
+}
+
+function range(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  steps(t, b, p, id, -1)
+}
+
+function repeat(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const args = ast.tail(t, id, 1)
+  const item = ilist.temp(p)
+  const left = ilist.temp(p)
+  const list = ilist.temp(p)
+  const top = ilist.label(p)
+  const done = ilist.label(p)
+  emitexpr.value(t, b, p, args[0])
+  ilist.save(p, item)
+  emitexpr.value(t, b, p, args[1])
+  ilist.save(p, left)
+  ilist.heap(p)
+  ilist.number(p, typekey.heap(typekey.element(t, t.nodes[id].ty)) ? 1 : 0)
+  ilist.number(p, 0)
+  ilist.load(p, left)
+  ilist.binary(p, "<")
+  ilist.load(p, left)
+  ilist.binary(p, "*")
+  ilist.call(p, "rt_list.make", 3)
+  ilist.save(p, list)
+  ilist.here(p, top)
+  ilist.number(p, 0)
+  ilist.load(p, left)
+  ilist.binary(p, "<")
+  ilist.zero(p, done)
+  ilist.heap(p)
+  ilist.load(p, list)
+  ilist.load(p, item)
+  holds.lent(p, typekey.element(t, t.nodes[id].ty))
+  ilist.call(p, "rt_list.push", 3)
+  ilist.drop(p)
+  ilist.load(p, left)
+  copies.apply(p, "-", 1)
+  ilist.save(p, left)
+  ilist.jump(p, top)
+  ilist.here(p, done)
+  ilist.load(p, list)
+}
+
+function count(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  steps(t, b, p, t.nodes[id].kids[0], id)
+}
+
+function steps(t: schema.Tree, b: schema.Table, mut p: schema.Piece, call: int, loop: int) {
+  const args = ast.tail(t, call, 1)
+  const at = ilist.temp(p)
+  const end = ilist.temp(p)
+  const list = loop < 0 ? ilist.temp(p) : -1
+  const top = ilist.label(p)
+  const done = ilist.label(p)
+  if (args.length == 2) {
+    emitexpr.value(t, b, p, args[0])
+  } else {
+    ilist.number(p, 0)
+  }
+  ilist.save(p, at)
+  emitexpr.value(t, b, p, args[args.length - 1])
+  ilist.save(p, end)
+  if (loop < 0) {
+    ilist.heap(p)
+    ilist.number(p, 0)
+    ilist.load(p, at)
+    ilist.load(p, end)
+    ilist.binary(p, "<")
+    ilist.load(p, end)
+    ilist.load(p, at)
+    ilist.binary(p, "-")
+    ilist.binary(p, "*")
+    ilist.call(p, "rt_list.make", 3)
+    ilist.save(p, list)
+  }
+  ilist.here(p, top)
+  ilist.load(p, at)
+  ilist.load(p, end)
+  ilist.binary(p, "<")
+  ilist.zero(p, done)
+  if (loop < 0) {
+    ilist.heap(p)
+    ilist.load(p, list)
+    ilist.load(p, at)
+    ilist.call(p, "rt_list.push", 3)
+    ilist.drop(p)
+  } else {
+    ilist.load(p, at)
+    ilist.save(p, ast.home(t, loop))
+    closures.rewrap(t, p, loop)
+    emitloop.enclose(t, b, p, t.nodes[loop].kids[1], done, -1)
+  }
+  copies.step(p, at)
+  ilist.jump(p, top)
+  ilist.here(p, done)
+  if (loop < 0) {
+    ilist.load(p, list)
+  }
+}
+
+function length(mut p: schema.Piece, list: int) {
+  ilist.load(p, list)
+  emitexpr.raw(p, layout.LENGTH)
+}
+
+function item(mut p: schema.Piece, list: int, index: int) {
+  ilist.load(p, list)
+  emitexpr.raw(p, layout.DATA)
+  ilist.load(p, index)
+  copies.apply(p, "*", 8)
+  ilist.binary(p, "+")
+}
+
+function at(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const receiver = emitbuiltin.receiver(t, id)
+  const offset = ast.tail(t, id, 1)[0]
+  const list = ilist.temp(p)
+  const index = ilist.temp(p)
+  const outside = ilist.label(p)
+  const done = ilist.label(p)
+  emitbuiltin.subject(t, b, p, id)
+  if (emitcall.root(t, b, receiver) < 0 && emitcall.writes(t, b, offset, -1)) {
+    emitexpr.hold(t, p, receiver)
+  }
+  ilist.save(p, list)
+  emitexpr.argument(t, b, p, offset)
+  ilist.dup(p)
+  copies.apply(p, "<", 0)
+  length(p, list)
+  ilist.binary(p, "*")
+  ilist.binary(p, "+")
+  copies.keep(p, index)
+  copies.apply(p, ">=", 0)
+  ilist.zero(p, outside)
+  ilist.load(p, index)
+  length(p, list)
+  ilist.binary(p, "<")
+  ilist.zero(p, outside)
+  item(p, list, index)
+  ilist.read(p)
+  if (typekey.scalar(typekey.element(t, emitbuiltin.held(t, id)))) {
+    emitexpr.box(p)
+  }
+  ilist.jump(p, done)
+  ilist.here(p, outside)
+  ilist.number(p, 0)
+  ilist.here(p, done)
+}
+
+function within(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const receiver = t.nodes[id].kids[0]
+  const offset = t.nodes[id].kids[1]
+  const list = ilist.temp(p)
+  const index = ilist.temp(p)
+  const outside = ilist.label(p)
+  const done = ilist.label(p)
+  emitexpr.value(t, b, p, receiver)
+  if (emitcall.root(t, b, receiver) < 0 && emitcall.writes(t, b, offset, -1)) {
+    emitexpr.hold(t, p, receiver)
+  }
+  ilist.save(p, list)
+  emitexpr.value(t, b, p, offset)
+  copies.keep(p, index)
+  copies.apply(p, ">=", 0)
+  ilist.zero(p, outside)
+  ilist.load(p, index)
+  length(p, list)
+  ilist.binary(p, "<")
+  ilist.zero(p, outside)
+  if (t.nodes[receiver].ty == typekey.STRING) {
+    ilist.heap(p)
+    ilist.load(p, list)
+    ilist.load(p, index)
+    ilist.call(p, "rt_search.at", 3)
+  } else {
+    item(p, list, index)
+    ilist.read(p)
+    if (typekey.scalar(typekey.element(t, t.nodes[receiver].ty))) {
+      emitexpr.box(p)
+    }
+  }
+  ilist.jump(p, done)
+  ilist.here(p, outside)
+  ilist.number(p, 0)
+  ilist.here(p, done)
+}
+
+function reverse(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const receiver = emitbuiltin.receiver(t, id)
+  const list = ilist.temp(p)
+  const low = ilist.temp(p)
+  const high = ilist.temp(p)
+  const kept = ilist.temp(p)
+  const top = ilist.label(p)
+  const done = ilist.label(p)
+  if (emitcall.root(t, b, receiver) >= 0) {
+    const taken = emitwrite.ahead(t, b, p, receiver, [])
+    emitwrite.mutable(t, b, p, receiver, taken)
+  } else {
+    ilist.heap(p)
+    emitbuiltin.subject(t, b, p, id)
+    ilist.call(p, "rt_list.copy", 2)
+  }
+  ilist.save(p, list)
+  ilist.number(p, 0)
+  ilist.save(p, low)
+  length(p, list)
+  copies.apply(p, "-", 1)
+  ilist.save(p, high)
+  ilist.here(p, top)
+  ilist.load(p, low)
+  ilist.load(p, high)
+  ilist.binary(p, "<")
+  ilist.zero(p, done)
+  item(p, list, low)
+  ilist.read(p)
+  ilist.save(p, kept)
+  item(p, list, low)
+  item(p, list, high)
+  ilist.read(p)
+  ilist.put(p)
+  item(p, list, high)
+  ilist.load(p, kept)
+  ilist.put(p)
+  copies.step(p, low)
+  ilist.load(p, high)
+  copies.apply(p, "-", 1)
+  ilist.save(p, high)
+  ilist.jump(p, top)
+  ilist.here(p, done)
+  ilist.load(p, list)
+}

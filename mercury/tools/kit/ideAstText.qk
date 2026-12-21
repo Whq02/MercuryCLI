@@ -1,0 +1,232 @@
+function astPatternInLanguage(lang: string, examples: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astPatternInLanguage, { lang: lang, examples: examples })
+}
+
+function astGlobTooWide(glob: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astGlobTooWide, { glob: glob })
+}
+
+function astPathMissing(display: string, cwd: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astPathMissing, { display: display, cwd: cwd })
+}
+
+function astNoGrammar(display: string, ext: string, names: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astNoGrammar, { display: display, ext: ext, names: names })
+}
+
+function astReadDenied(display: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astReadDenied, { display: display })
+}
+
+function astNeitherFileNorDirectory(display: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astNeitherFileNorDirectory, { display: display })
+}
+
+function astMoreRecovered(n: int): ideResult.Note {
+  return ideResult.fill(ideAstWords.astMoreRecovered, { n: `${n}` })
+}
+
+function astNotSearched(refused: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astNotSearched, { refused: refused })
+}
+
+function astUnreadable(count: int, firstPath: string, firstError: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astUnreadable, { count: `${count}`, firstPath: firstPath, firstError: firstError })
+}
+
+function astParseStopped(bound: int): ideResult.Note {
+  return ideResult.fill(ideAstWords.astParseStopped, { bound: `${bound}` })
+}
+
+function astTooManyMatches(n: int, what: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astTooManyMatches, { n: `${n}`, what: what })
+}
+
+function astTooManyFiles(count: int, bound: int): ideResult.Note {
+  return ideResult.fill(ideAstWords.astTooManyFiles, { count: `${count}`, bound: `${bound}` })
+}
+
+function astPastMatches(n: int): ideResult.Note {
+  return ideResult.fill(ideAstWords.astPastMatches, { n: `${n}` })
+}
+
+function astPastFiles(bound: int): ideResult.Note {
+  return ideResult.fill(ideAstWords.astPastFiles, { bound: `${bound}` })
+}
+
+function astNoGrammarForFile(rel: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astNoGrammarForFile, { rel: rel })
+}
+
+function astFileUnreadable(rel: string, message: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astFileUnreadable, { rel: rel, message: message })
+}
+
+function astNestedMatch(rel: string, curLine: int, prevLine: int, curText: string, prevText: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astNestedMatch, { rel: rel, curLine: `${curLine}`, prevLine: `${prevLine}`, curText: curText, prevText: prevText })
+}
+
+function astNestedNote(line: int, col: int, prevLine: int): ideResult.Note {
+  return ideResult.fill(ideAstWords.astNestedNote, { line: `${line}`, col: `${col}`, prevLine: `${prevLine}` })
+}
+
+function astTouchesNote(line: int, col: int): ideResult.Note {
+  return ideResult.fill(ideAstWords.astTouchesNote, { line: `${line}`, col: `${col}` })
+}
+
+function astTouchesError(rel: string, line: int, col: int, rule: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astTouchesError, { rel: rel, line: `${line}`, col: `${col}`, rule: rule })
+}
+
+function astRewriteUncaptured(rel: string, line: int, refuse: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astRewriteUncaptured, { rel: rel, line: `${line}`, refuse: refuse })
+}
+
+function astRuleRewriteUncaptured(index: int, rel: string, line: int, refuse: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astRuleRewriteUncaptured, { index: `${index}`, rel: rel, line: `${line}`, refuse: refuse })
+}
+
+function astRuleRewriteUncapturedWhole(index: int, pattern: string, rewrite: string, refuse: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astRuleRewriteUncapturedWhole, { index: `${index}`, pattern: pattern, rewrite: rewrite, refuse: refuse })
+}
+
+function astSharedLineSingle(rel: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astSharedLineSingle, { rel: rel })
+}
+
+function astSharedLineRules(rel: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astSharedLineRules, { rel: rel })
+}
+
+function astSharingNote(line: int, col: int): ideResult.Note {
+  return ideResult.fill(ideAstWords.astSharingNote, { line: `${line}`, col: `${col}` })
+}
+
+function astReparseUnavailable(rel: string, note: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astReparseUnavailable, { rel: rel, note: note })
+}
+
+function astLeavesUnparsable(rel: string, lang: string, error: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astLeavesUnparsable, { rel: rel, lang: lang, error: error })
+}
+
+function astOverlappingRewrites(rel: string, ruleA: int, patA: string, lineA: int, colA: int, ruleB: int, patB: string, lineB: int, colB: int): ideResult.Note {
+  return ideResult.fill(ideAstWords.astOverlappingRewrites, { rel: rel, ruleA: `${ruleA}`, patA: patA, lineA: `${lineA}`, colA: `${colA}`, ruleB: `${ruleB}`, patB: patB, lineB: `${lineB}`, colB: `${colB}` })
+}
+
+function astOverlapNote(line: int, col: int, a: int, b: int): ideResult.Note {
+  return ideResult.fill(ideAstWords.astOverlapNote, { line: `${line}`, col: `${col}`, a: `${a}`, b: `${b}` })
+}
+
+function astPlanLine(token: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astPlanLine, { token: token })
+}
+
+function astNothingToRewrite(where: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astNothingToRewrite, { where: where })
+}
+
+function astApplyFailed(reason: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astApplyFailed, { reason: reason })
+}
+
+function astApplyIndeterminate(reason: string, rels: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astApplyIndeterminate, { reason: reason, rels: rels })
+}
+
+function astSyncFailed(failures: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astSyncFailed, { failures: failures })
+}
+
+function astUncarried(what: string, lang: string, names: string): ideResult.Note {
+  return ideResult.nested(ideAstWords.astUncarried, [["what", what], ["lang", lang], ["names", names]], "remedy", ideAstWords.REMEDY)
+}
+
+function astIntroducedNote(line: int, col: int, missing: bool, kind: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astIntroducedNote, { line: `${line}`, col: `${col}`, missingKind: missing ? `, missing ${kind}` : "" })
+}
+
+function astIntroducedError(rel: string, line: int, col: int, missing: bool, kind: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astIntroducedError, { rel: rel, line: `${line}`, col: `${col}`, error: missing ? `missing ${kind}` : "syntax error" })
+}
+
+function astAlreadyRewritten(n: int, target: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astAlreadyRewritten, { n: `${n}`, target: target, unit: n == 1 ? "match" : "matches" })
+}
+
+function astReplayed(token: string, files: int): ideResult.Note {
+  return ideResult.fill(ideAstWords.astReplayed, { token: token, files: `${files}`, unit: files == 1 ? "file" : "files" })
+}
+
+function astLeftUnchanged(shown: string, more: int): ideResult.Note {
+  return ideResult.fill(ideAstWords.astLeftUnchanged, { shown: shown, tail: more > 0 ? `; +${more} more` : "" })
+}
+
+function astDidNotParse(shown: string, more: int): ideResult.Note {
+  return ideResult.fill(ideAstWords.astDidNotParse, { shown: shown, tail: more > 0 ? `; +${more} more` : "" })
+}
+
+function astSkippedNoGrammar(n: int, described: string): ideResult.Note {
+  return ideResult.fill(ideAstWords.astSkippedNoGrammar, { n: `${n}`, described: described, unit: n == 1 ? "file" : "files" })
+}
+
+function astSkippedUncarried(n: int, described: string): ideResult.Note {
+  return ideResult.nested(ideAstWords.astSkippedUncarried, [["n", `${n}`], ["unit", n == 1 ? "file" : "files"], ["described", described]], "remedy", ideAstWords.REMEDY)
+}
+
+function astSkippedDenied(n: int): ideResult.Note {
+  return ideResult.fill(ideAstWords.astSkippedDenied, { n: `${n}`, unit: n == 1 ? "file" : "files" })
+}
+
+function astSkippedLarge(n: int, megabytes: int): ideResult.Note {
+  return ideResult.fill(ideAstWords.astSkippedLarge, { n: `${n}`, megabytes: `${megabytes}`, unit: n == 1 ? "file" : "files" })
+}
+
+function astSearchedRecovered(rel: string, lang: string, notes: string, omitted: int): ideResult.Note {
+  return ideResult.fill(ideAstWords.astSearchedRecovered, { rel: rel, lang: lang, notes: notes, tail: omitted > 0 ? `; +${omitted} more diagnostics` : "" })
+}
+
+function astSearched(parsed: int, total: int, where: string, langs: string, partial: bool): ideResult.Note {
+  return ideResult.fill(partial ? ideAstWords.PARTIAL : ideAstWords.SEARCHED, { parsed: `${parsed}`, total: `${total}`, where: where, langs: langs == "" ? "" : ` \u{2014} ${langs}` })
+}
+
+function astRuleAnonymous(i: int, pattern: string): ideResult.Note {
+  return ideResult.join(ideResult.verbatim(`Rule ${i} (${pattern}):`), " ", ideAstWords.AST_REWRITE_ANONYMOUS)
+}
+
+function astRuleDidNotParse(i: int, text: ideResult.Note): ideResult.Note {
+  return ideResult.join(ideResult.verbatim(`Rule ${i}:`), " ", text)
+}
+
+function astCountTotal(total: int, capped: bool, files: int, matchCap: int): ideResult.Note {
+  const count = `${total}${capped ? "+" : ""} ${prompts.astEditMatches(total)} across ${files} ${prompts.astEditFiles(files)}`
+  if (!capped) return ideResult.verbatim(count + ".")
+  const limit = ideResult.fill(ideAstWords.COUNT_LIMIT, { matchCap: `${matchCap}` })
+  return { today: count + limit.today + ".", text: count + limit.text + "." }
+}
+
+function astShowing(first: int, last: int, total: int, capped: bool, files: int, remaining: int, next: int): ideResult.Note {
+  const mark = capped ? "+" : ""
+  return ideResult.fill(ideAstWords.SHOWING, { first: `${first}`, last: `${last}`, total: `${total}${mark}`, matches: prompts.astEditMatches(total), files: `${files}`, unit: prompts.astEditFiles(files), remaining: `${remaining}${mark}`, next: `${next}` })
+}
+
+function astDryRunHead(matches: int, files: int, rules: int, unchanged: int): ideResult.Note {
+  const row = ideResult.fill(ideAstWords.DRY, { matches: `${matches}`, count: prompts.astEditMatches(matches), files: `${files}`, unit: prompts.astEditFiles(files), rules: rules > 0 ? ` across ${rules} ${rules == 1 ? "rule" : "rules"}` : "" })
+  if (unchanged == 0) return row
+  return ideResult.join(row, " ", ideResult.fill(ideAstWords.ALREADY, { unchanged: `${unchanged}`, unit: prompts.astEditMatches(unchanged) }))
+}
+
+function astPlanMismatch(given: string, token: string, rules: bool, dryRun: ideResult.Note): ideResult.Note {
+  const reason = rules ? ideAstWords.RULE_DIFF : ideAstWords.PATTERN_DIFF
+  const head = ideResult.nested(ideAstWords.MISMATCH, [["given", given], ["token", token]], "reason", reason)
+  return ideResult.join(head, "\n\n", dryRun)
+}
+
+function astApplyRefused(rows: string[], ruled: bool): ideResult.Note {
+  const header = ideResult.fill(ideAstWords.DENIED, { n: `${rows.length}`, unit: prompts.astEditFiles(rows.length) })
+  return ideResult.join(header, "\n" + rows.join("\n") + "\n", ruled ? ideAstWords.RULES : ideAstWords.FREE)
+}
+
+function astApplied(matches: int, files: int): ideResult.Note {
+  return ideResult.fill(ideAstWords.APPLIED, { n: `${matches}`, changes: matches == 1 ? "rewrite" : "rewrites", files: `${files}`, unit: prompts.astEditFiles(files) })
+}

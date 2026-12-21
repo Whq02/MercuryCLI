@@ -1,0 +1,9 @@
+What each harness stands on. Commands run on 2026-12-20 on the machine of evidence/speed/.
+
+$ file opencode ; strings opencode | grep -o "__BUN\|Bun v" | sort -u
+Mach-O 64-bit executable arm64, 235042336 bytes; __BUN, Bun v (opencode 2.6.6)
+$ file omp ; strings omp | grep -o "__BUN\|Bun v" | sort -u
+Mach-O 64-bit executable arm64, 307465520 bytes; __BUN, Bun v (OMP 19.8.6)
+$ Mercury 1.1.9: evidence/speed/run.py starts it as: node mercury.mjs run PROMPT
+$ file quicksilver ; otool -L quicksilver
+Mach-O 64-bit executable arm64, 79962520 bytes; /usr/lib/libSystem.B.dylib only (Mercury 2.0, commit 61c4abfa3)

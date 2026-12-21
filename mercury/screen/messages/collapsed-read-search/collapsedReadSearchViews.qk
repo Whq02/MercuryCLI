@@ -1,0 +1,96 @@
+function memberResultText(member: collapseReadSearch.Member): string {
+  const result = member.result
+  return result != null && result.kind == "result" ? result.text : ""
+}
+
+function isDenied(member: collapseReadSearch.Member): bool {
+  const result = member.result
+  if (result == null || result.kind != "result" || !result.failed) {
+    return false
+  }
+  return rejectionText.isDenialResultText(result.text) || result.text == prompts.REFUSED || result.text == prompts.NO_TERMINAL
+}
+
+function isErrored(member: collapseReadSearch.Member): bool {
+  const result = member.result
+  return result != null && result.kind == "result" && result.failed
+}
+
+function verboseGroupView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, verbose: bool, shellId: string | null, shellHint: string | null, width: int): string[] {
+  const room = max(1, width - 2)
+  const count = group.members.length
+  let rows: string[] = [`  ${plate}${ThemedText.dimColor(`Expanded group (${count} ${count == 1 ? "call" : "calls"})`)}`]
+  for (const member of group.members) {
+    const call = member.call
+    if (call.kind != "call") {
+      continue
+    }
+    const input = toolViewsRegistry.parsed(call.text)
+    const name = toolViewsRegistry.userFacingName(call.name, input)
+    if (name == "") {
+      continue
+    }
+    const result = member.result
+    const resolved = result != null && result.kind == "result"
+    const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(resolved, isErrored(member), isDenied(member)))
+    const target = toolViewsRegistry.renderToolUseMessage(call.name, input, false) ?? ""
+    const head = style.paint(name, { ...style.plain(), bold: true }) + (target == "" ? "" : ThemedText.dimColor(` ${target}`))
+    const fits = max(1, room - wrap.width(lead))
+    rows.push(`  ${lead}${wrapText.wrapped(head, fits, "truncate-middle")}`)
+    if (isDenied(member)) {
+      for (const line of wrap.flowed(ThemedText.dimColor(rejectionText.denialLineOf(memberResultText(member))), max(1, room - 2))) {
+        rows.push(`    ${line}`)
+      }
+    } else if (result != null && result.kind == "result" && !result.failed) {
+      for (const line of memberResult(tok, theme, call, result, verbose, max(1, room - 2))) {
+        rows.push(`    ${line}`)
+      }
+    }
+    if (shellHint != null && call.id == shellId) {
+      rows.push(`      ${shellHint}`)
+    }
+  }
+  return rows
+}
+
+function memberResult(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: dialog.Part, result: dialog.Part, verbose: bool, width: int): string[] {
+  if (call.kind != "call" || result.kind != "result") {
+    return []
+  }
+  const raw = result.toolUseResult
+  if (raw == null) {
+    return call.name == "Bash" && result.text.trim() != "" ? OutputLine.OutputLine(result.text, verbose, -1, width) : []
+  }
+  return toolViewsRegistry.renderToolResultMessage(tok, theme, call.name, raw, verbose, false, width)
+}
+
+function collapsedGroupView(tok: mercuryTokens.Tokens, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, active: bool, sentence: string, tail: string, hint: string | null, shellHint: string | null, width: int, inVirtualList: bool): string[] {
+  const anyErrored = group.members.some(member => isErrored(member))
+  const anyDenied = group.members.some(member => isDenied(member))
+  const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(!active, anyErrored, anyDenied))
+  const words = `${sentence}${active ? "\u{2026}" : ""} ${CtrlOToExpand.CtrlOToExpand(inVirtualList)}${tail}`
+  let rows: string[] = [lead + plate + wrap.clip(words, max(1, width - wrap.width(lead) - wrap.width(plate)), "\u{2026}")]
+  const room = max(1, width - 2)
+  if (active && hint != null) {
+    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(hint), room, 0)) {
+      rows.push(`  ${row}`)
+    }
+  }
+  for (const member of group.members) {
+    if (isDenied(member)) {
+      const reason = rejectionText.denialLineOf(memberResultText(member))
+      for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(reason), room, 0)) {
+        rows.push(`  ${row}`)
+      }
+    }
+  }
+  if (shellHint != null) {
+    rows.push(`      ${shellHint}`)
+  }
+  if (group.members.some(member => member.result != null && member.result.kind == "result" && interruptKeys.movedToBackgroundByOperator(member.result.toolUseResult ?? null))) {
+    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(interruptKeys.BACKGROUND_MOVED_WORDS), room, 1)) {
+      rows.push(`  ${row}`)
+    }
+  }
+  return rows
+}

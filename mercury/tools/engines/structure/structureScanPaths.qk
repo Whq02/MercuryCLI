@@ -1,0 +1,19 @@
+function posixRelative(root: string, full: string): string {
+  const base = root.endsWith("/") ? root : `${root}/`
+  if (full == root) {
+    return ""
+  }
+  return full.startsWith(base) ? full.slice(base.length) : full
+}
+
+function normalizeFileGlobs(globs: string[] | null): string[] | null uses files {
+  if (globs == null) {
+    return null
+  }
+  let out: string[] = []
+  for (const g of globs) {
+    const normalized = globPattern.normalizeGlobPattern(g)
+    out.push(normalized.startsWith("./") ? normalized.slice(2) : normalized)
+  }
+  return out
+}

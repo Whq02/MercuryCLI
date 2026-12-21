@@ -1,0 +1,217 @@
+const HOST_HELP = "Usage: mercury host start <box|this-computer> <recipe> (--bank <folder> | --download <folder>) [--yes]\n       mercury host add <name> --ssh <host> --os darwin|linux|windows [--user <user>] [--port <port>] [--key <path>] [--replace]\n       mercury host remove <box>\n       mercury host status [box]\n       mercury host stop|restart|logs|uninstall <box>\n       mercury host recipes [box]\n\nBank paths belong to the selected computer. Without --yes, start prints the size and destination only. Uninstall removes the service, never weights. Remove forgets a saved SSH computer on this computer without touching the machine. A service runs while you are logged in on that computer and returns at login after a reboot; on Linux, loginctl enable-linger keeps it running without a login.\n"
+
+const ACTIONS = ["start", "add", "remove", "status", "stop", "restart", "logs", "uninstall", "recipes"]
+const TEXTS = ["bank", "download", "ssh", "user", "port", "key", "os"]
+const SWITCHES = ["yes", "replace", "help"]
+
+type Given = { positionals: string[], values: Map<string, string>, on: string[] }
+
+function given(args: string[]): Given fails hostStore.HostFailed {
+  let out: Given = { positionals: [], values: new Map(), on: [] }
+  let rest = args.slice()
+  let at = 0
+  while (at < rest.length) {
+    const arg = rest[at]
+    at += 1
+    if (arg == "--") {
+      out.positionals.push(...rest.slice(at))
+      break
+    }
+    let name = ""
+    let raw = arg
+    let value: string | null = null
+    let inline = false
+    if (arg.length >= 2 && arg[0] == "-" && arg[1] != "-") {
+      let letters: string[] = []
+      for (const letter of arg.slice(1)) {
+        letters.push(letter)
+      }
+      if (letters.length > 1) {
+        rest = letters.map(letter => `-${letter}`).concat(rest.slice(at))
+        at = 0
+        continue
+      }
+      name = letters[0] == "h" ? "help" : letters[0]
+    } else if (arg.length > 2 && arg.startsWith("--")) {
+      const cut = arg.indexOf("=", 2)
+      name = cut < 0 ? arg.slice(2) : arg.slice(2, cut)
+      if (cut >= 0) {
+        raw = `--${name}`
+        value = arg.slice(cut + 1)
+        inline = true
+      } else if (TEXTS.includes(name) && at < rest.length) {
+        value = rest[at]
+        at += 1
+      }
+    } else {
+      out.positionals.push(arg)
+      continue
+    }
+    const text = TEXTS.includes(name)
+    if (!text && !SWITCHES.includes(name)) {
+      fail hostStore.HostFailed { message: `Unknown option '${raw}'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- ${json.stringify(raw)}` }
+    }
+    const shown = name == "help" ? "-h, --help" : `--${name}`
+    if (text && value == null) {
+      fail hostStore.HostFailed { message: `Option '${shown} <value>' argument missing` }
+    }
+    if (!text && value != null) {
+      fail hostStore.HostFailed { message: `Option '${shown}' does not take an argument` }
+    }
+    if (value != null && !inline && value.length > 1 && value[0] == "-") {
+      fail hostStore.HostFailed { message: `Option '${raw}' argument is ambiguous.\nDid you forget to specify the option argument for '${raw}'?\nTo specify an option argument starting with a dash use '${raw}=-XYZ'.` }
+    }
+    if (value != null) {
+      out.values.set(name, value)
+    } else {
+      out.on.push(name)
+    }
+  }
+  return out
+}
+
+function checkName(candidate: string) fails hostStore.HostFailed {
+  if (!hostBoxes.boxNameFits(candidate)) {
+    fail hostStore.HostFailed { message: `Unknown computer: ${candidate}${itemGap.GAP}a saved name uses a-z, 0-9 and -${itemGap.GAP}mercury host status lists saved computers` }
+  }
+}
+
+function act(args: string[]): int uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed | llmHost.HostRefused {
+  const parsed = given(args)
+  const action = parsed.positionals.at(0) ?? ""
+  const name = parsed.positionals.at(1) ?? ""
+  const recipeId = parsed.positionals.at(2) ?? ""
+  const value = parsed.values
+  if (action == "" || parsed.on.includes("help")) {
+    screen.print(HOST_HELP)
+    return 0
+  }
+  if (parsed.positionals.length > 3 || !ACTIONS.includes(action)) {
+    fail hostStore.HostFailed { message: HOST_HELP }
+  }
+  if (action != "start" && recipeId != "") {
+    fail hostStore.HostFailed { message: `Unexpected argument: ${recipeId}` }
+  }
+  if (action == "add") {
+    const os = value.get("os") ?? ""
+    const ssh = value.get("ssh") ?? ""
+    if (name == "" || ssh == "" || !["darwin", "linux", "windows"].includes(os)) {
+      fail hostStore.HostFailed { message: "host add needs a name, --ssh host and --os darwin|linux|windows." }
+    }
+    if (!hostBoxes.boxNameFits(name)) {
+      fail hostStore.HostFailed { message: `${name} cannot be a computer\u{2019}s name: use a-z, 0-9 and -, at most 28 characters. Nothing was saved.` }
+    }
+    const port = value.get("port") ?? ""
+    if (port != "" && int(port.trim()) == null) {
+      fail hostStore.HostFailed { message: `The SSH port is not a number: ${port.trim()}` }
+    }
+    const previous = hostBoxes.readBox(name)
+    const target: hostSsh.SshTarget = { host: ssh, user: value.get("user"), key: hostSsh.localKeyPath(value.get("key") ?? ""), port: port == "" ? null : int(port.trim()) }
+    const found = hostBoxes.discoverBox({ name, kind: "ssh", target }, os, parsed.on.includes("replace"), clock.now())
+    const box = found.box
+    screen.print(previous != null && json.stringify(previous.target) != json.stringify(box.target) ? `Updated computer ${box.name}${itemGap.GAP}now ${hostBoxes.boxTargetSummary(box)}, was ${hostBoxes.boxTargetSummary(previous)}` : `Saved computer ${box.name}`)
+    const saved = found.hostKeySaved
+    if (saved != null) {
+      screen.print(firstContact.hostKeySavedWords(saved))
+    }
+    return 0
+  }
+  if (action == "remove") {
+    if (name == "") {
+      fail hostStore.HostFailed { message: "Name a saved computer to remove." }
+    }
+    if (name == "this-computer") {
+      fail hostStore.HostFailed { message: "this-computer cannot be removed." }
+    }
+    checkName(name)
+    if (!hostBoxes.removeBox(name)) {
+      fail hostStore.HostFailed { message: `Unknown computer: ${name}${itemGap.GAP}mercury host status lists saved computers` }
+    }
+    screen.print(`Removed ${name} from this computer. The machine itself was not touched: any model service started there still runs, and stopping it needs the machine saved again.`)
+    return 0
+  }
+  if (action == "recipes") {
+    if (name != "") {
+      checkName(name)
+    }
+    const shown = name == "" ? null : hostBoxes.readBox(name)
+    if (name != "" && shown == null) {
+      fail hostStore.HostFailed { message: `Unknown computer: ${name}` }
+    }
+    for (const recipe of boxRecipes.BOX_RECIPES) {
+      screen.print(`${recipe.id}${itemGap.GAP}${recipe.label}${itemGap.GAP}${recipe.verified.by}${itemGap.GAP}${shown != null ? boxRecipes.boxFitWords(recipe, shown) : `needs ${recipe.memoryGb} GB`}`)
+    }
+    return 0
+  }
+  if (action == "status" && name == "") {
+    const boxes = hostBoxes.listBoxes()
+    if (boxes.length == 0) {
+      screen.print("No computers saved yet. Save one: mercury host add <name> --ssh <host> --os linux")
+      return 0
+    }
+    for (const each of boxes) {
+      try {
+        screen.print(boxEngine.boxEngineStatus(each).words)
+      } catch (e: hostStore.HostFailed) {
+        screen.print(`${each.name}${itemGap.GAP}status unavailable${itemGap.GAP}Error: ${e.message}`)
+      }
+    }
+    return 0
+  }
+  if (name == "") {
+    fail hostStore.HostFailed { message: "Name a saved computer or this-computer." }
+  }
+  checkName(name)
+  const box = hostBoxes.readBox(name) ?? (name == "this-computer" ? hostBoxes.discoverBox({ name, kind: "this-computer" }, null, false, clock.now()).box : null)
+  if (box == null) {
+    fail hostStore.HostFailed { message: `Unknown computer: ${name}${itemGap.GAP}mercury host add or /llmhost \u{2192} One of my computers` }
+  }
+  if (action == "start") {
+    const recipe = boxRecipes.BOX_RECIPES.find(row => row.id == recipeId)
+    if (recipe == null) {
+      fail hostStore.HostFailed { message: `Choose a recipe from mercury host recipes ${name}` }
+    }
+    if (!boxRecipes.fitsBox(recipe, box)) {
+      fail hostStore.HostFailed { message: boxRecipes.boxFitWords(recipe, box) }
+    }
+    const bank = value.get("bank") ?? ""
+    const download = value.get("download") ?? ""
+    if ((bank != "") == (download != "")) {
+      fail hostStore.HostFailed { message: "Choose exactly one of --bank <verified folder> or --download <destination>." }
+    }
+    const destination = bank != "" ? bank : download
+    screen.print(boxRecipes.boxWeightsWords(recipe, destination, bank != ""))
+    screen.print(`Install/start ${recipe.engine} as a private loopback service; it ${boxService.boxServiceLifetimeWords(box)}.`)
+    if (!parsed.on.includes("yes")) {
+      screen.print("Add --yes to confirm this plan. No service changed.")
+      return 0
+    }
+    boxEngine.startBoxEngine(box, recipe, { port: null, destination, bank: bank != "", confirmed: true }, words => screen.print(`${box.name}${itemGap.GAP}${words}`))
+  } else if (action == "stop" || action == "uninstall") {
+    boxEngine.stopBoxEngine(box, action == "uninstall")
+    boxRegistration.stopBoxTunnel(box, action == "uninstall")
+    screen.print(action == "uninstall" ? "Service uninstalled; weights kept." : "Engine stopped.")
+    return 0
+  } else if (action == "restart") {
+    boxEngine.restartBoxEngine(box)
+  } else if (action == "logs") {
+    screen.print(boxEngine.boxEngineLogs(box))
+    return 0
+  }
+  if (action == "start" || action == "restart") {
+    screen.print(`${boxRegistration.registerBoxServer(box)}${itemGap.GAP}available in /model in every session`)
+  }
+  screen.print(boxEngine.boxEngineStatus(box).words)
+  return 0
+}
+
+function hostCommand(args: string[]): int uses files, shell, network, clock, random, screen, secrets {
+  try {
+    return act(args)
+  } catch (e: hostStore.HostFailed) {
+    screen.print(e.message)
+  } catch (e: llmHost.HostRefused) {
+    screen.print(e.message)
+  }
+  return 1
+}

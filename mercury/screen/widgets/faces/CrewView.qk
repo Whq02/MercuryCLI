@@ -1,0 +1,345 @@
+const NAME_W = 20
+const MODEL_W = 18
+const STATUS_W = 34
+const ROW_JOINS = 11
+const WAIT_FLOOR = 24
+const ROW_ACTION = "crew"
+
+type Row = { kind: "agent", id: string, facts: crewFacts.CrewmateFacts }
+
+type State = { selected: string, last: int, boardTab: bool, stopArm: crewStopChord.CrewStopArm | null, doorNote: crewPauseDoor.DoorNote | null, board: boardImplementation.State }
+
+type Widths = { name: int, status: int }
+
+type RowStatus = { status: string, cell: string, waitingOn: string | null, parked: bool }
+
+type Laid = { rows: Row[], sel: int, win: paneWindow.PaneWindow, footer: string, armedWarning: string, rowRoom: int, sectionRows: int, pauseChip: string | null, width: int }
+
+function start(): State {
+  return { selected: "", last: 0, boardTab: false, stopArm: null, doorNote: null, board: boardImplementation.start() }
+}
+
+function crewRowWidths(width: int, cells: string[]): Widths {
+  let status = 8
+  for (const cell of cells) {
+    status = max(status, cell.length)
+  }
+  return { name: width >= 94 && width < 110 ? 12 : NAME_W, status: min(STATUS_W, status) }
+}
+
+function crewRowStatus(facts: crewFacts.CrewmateFacts, seat: boardStore.Seat | null): RowStatus {
+  const lost = seat != null && seat.state == "parked" && seat.wakeProblem != null
+  const wait = seat?.wait
+  const waitingOn = !lost && facts.status == "completed" && seat != null && seat.state == "parked" && wait != null ? `waiting on ${boardStore.waitWords(wait.predicate)}` : null
+  const status = lost ? `parked${itemGap.GAP}worktree missing` : waitingOn != null ? "parked" : crewFacts.crewStatusWords(facts)
+  return { status, cell: facts.state == "paused" ? "paused" : status, waitingOn, parked: lost || waitingOn != null }
+}
+
+function rowsOf(state: AppStateStore.AppState): Row[] {
+  return crewFacts.crewmatesOf(state.crew).map(facts => ({ kind: "agent", id: `a:${facts.id}`, facts }))
+}
+
+function indexOf(rows: Row[], view: State): int {
+  for (let i = 0; i < rows.length; i += 1) {
+    if (rows[i].id == view.selected) {
+      return i
+    }
+  }
+  return min(max(0, view.last), max(0, rows.length - 1))
+}
+
+function select(mut state: AppStateStore.AppState, rows: Row[], i: int) {
+  if (rows.length == 0) {
+    return
+  }
+  const idx = min(max(0, i), rows.length - 1)
+  state.crewView.selected = rows[idx].id
+  state.crewView.last = idx
+}
+
+function doorKeys(target: crewFacts.CrewmateFacts | null, pauseDoor: string): string[] {
+  let keys: string[] = []
+  if (target != null) {
+    if (target.running) {
+      keys.push("x x stop")
+    } else {
+      keys.push("r resume")
+      if (crewFacts.crewSettled(target)) {
+        keys.push(crewmateWords.CREW_CLEAR_KEY)
+      }
+    }
+  }
+  keys.push(pauseDoor)
+  return keys
+}
+
+function armedOf(state: AppStateStore.AppState, agents: crewFacts.CrewmateFacts[]): crewFacts.CrewmateFacts | null {
+  const stopArm = state.crewView.stopArm
+  if (stopArm == null || !crewStopChord.crewStopArmed(stopArm, stopArm.id, state.now)) {
+    return null
+  }
+  return agents.find(a => a.id == stopArm.id)
+}
+
+function rowHeight(facts: crewFacts.CrewmateFacts, width: int): int {
+  return 1 + (facts.state == "paused" ? wrap.lines(crewFacts.crewStatusWords(facts), max(1, width - 4)).length : 0)
+}
+
+function laid(state: AppStateStore.AppState, columns: int, termRows: int): Laid {
+  const view = state.crewView
+  const rows = rowsOf(state)
+  const agents = rows.map(row => row.facts)
+  const sel = indexOf(rows, view)
+  const armedTarget = armedOf(state, agents)
+  const hostedGate = focusedConnector.hasFocusedSession() ? focusedConnector.workRoster().pauseGate : null
+  const pauseChip = crewFacts.crewPauseChipWords(agents, hostedGate == null ? state.pauseGate : { paused: hostedGate.paused, parked: hostedGate.parked, since: null })
+  const pauseDoor = crewPauseDoor.crewPauseDoorKey(pauseChip != null)
+  const width = max(0, min(columns, 120))
+  const selectedFacts: crewFacts.CrewmateFacts | null = rows.length == 0 ? null : rows[sel].facts
+  let parts: string[] = ["esc close"]
+  if (armedTarget == null) {
+    parts = ["\u{2191}\u{2193} move", "pgup/pgdn page", "tab Board"]
+    if (rows.length > 0) {
+      parts.push(crewmateWords.CREW_OPEN_IN_VIEW_KEY)
+    }
+    if (selectedFacts != null) {
+      parts.push(state.mainChatTaskId == selectedFacts.id ? `${crewmateWords.CREW_MAIN_CHAT_KEY} (this one)` : crewmateWords.CREW_MAIN_CHAT_KEY)
+    }
+    for (const key of doorKeys(selectedFacts, pauseDoor)) {
+      parts.push(key)
+    }
+    parts.push("esc close")
+  }
+  const footer = parts.join(itemGap.GAP)
+  const armedWarning = armedTarget != null ? crewStopChord.crewStopHint(armedTarget.name) : ""
+  const footerMeasure = armedWarning != "" ? `${armedWarning}${itemGap.GAP}${footer}` : footer
+  const footerRows = wrap.lines(footerMeasure, max(1, columns - 4)).length
+  const bodyRows = max(1, termRows - 5 - (footerRows - 1))
+  const noticeRows = (pauseChip != null ? 1 : 0) + (view.doorNote != null ? 1 : 0)
+  const sectionRows = rows.length == 0 || bodyRows - 2 - noticeRows >= 0 ? 1 : 0
+  const rowRoom = bodyRows - 1 - noticeRows - sectionRows
+  const visible = max(4, termRows - 9 - (footerRows - 1))
+  const win = paneWindow.fitMeasuredWindow(rows.length, visible, span => paneWindow.paneWindow(rows.length, sel, span), window => {
+    let height = 0
+    for (let i = window.start; i < window.end; i += 1) {
+      height += rowHeight(rows[i].facts, width)
+    }
+    return height
+  })
+  return { rows, sel, win, footer, armedWarning, rowRoom, sectionRows, pauseChip, width }
+}
+
+function CrewmateRow(facts: crewFacts.CrewmateFacts, boardSeat: boardStore.Seat | null, shown: RowStatus, on: bool, now: int, width: int, cells: Widths, tokens: mercuryTokens.Tokens): string[] {
+  const failed = facts.state == "failed"
+  const stopped = facts.state == "stopped" || facts.state == "interrupted"
+  const paused = facts.state == "paused"
+  const pending = facts.status == "pending"
+  const settled = crewFacts.crewSettled(facts)
+  const tone = facts.running ? tokens.success : failed ? tokens.failure : stopped || paused ? tokens.warning : tokens.textMuted
+  const glyph = pending ? glyphs.STATE.queued : facts.running && !paused ? glyphs.ORBIT[(now / liveGlyphs.WORK_TICK_MS) % glyphs.ORBIT.length] : glyphs.stateMark(shown.parked ? "parked" : facts.state)
+  const nameColor = on ? tokens.textPrimary : settled ? tokens.textMuted : tokens.textSecondary
+  const wait = crewFacts.crewWaitLine(facts)
+  const unread = crewFacts.crewUnreadLabel(facts)
+  const parkedByOperator = crewFacts.crewOperatorPauseParts(facts)
+  const usage = crewFacts.crewTokensSummary(facts)
+  const timed = crewFacts.crewElapsedLabel(facts, now)
+  const waitRoom = width - (ROW_JOINS + cells.name + MODEL_W + cells.status + wrap.width(usage) + wrap.width(timed))
+  const waitingOn = shown.waitingOn
+  const waitWords: string | null = waitingOn == null ? null : wrap.width(waitingOn) <= waitRoom ? waitingOn : waitRoom >= WAIT_FLOOR ? glyphs.truncateToWidth(waitingOn, waitRoom) : null
+  const stopReason = facts.stopReason
+  const name = ` ${glyphs.padTo(glyphs.truncateToWidth(boardSeat != null ? boardStore.seatName({ name: boardSeat.name, captain: boardSeat.captain }) : facts.seat, cells.name), cells.name)}`
+  let line = color.paint(on ? `${glyphs.GLYPH.cursor} ` : "  ", on ? tokens.textPrimary : tokens.textMuted)
+  line += facts.running && !pending && wait == null ? color.paint(HelmLanesRail.workGlyphForTime(now), tokens.success) : color.paint(wait != null ? glyphs.GLYPH.pending : glyph, wait != null ? tokens.warning : tone)
+  line += on ? color.bold(name, nameColor) : color.paint(name, nameColor)
+  line += color.paint(` ${glyphs.padTo(glyphs.truncateToWidth(crewFacts.crewModelLabel(facts), MODEL_W), MODEL_W)}`, settled ? tokens.textMuted : tokens.textSecondary)
+  line += color.paint(` ${glyphs.padTo(glyphs.truncateToWidth(shown.cell, cells.status), cells.status)}`, tone)
+  line += color.paint(` ${usage}`, tokens.textPrimary)
+  line += color.paint(
+    ` ${timed}${waitWords != null ? `${itemGap.GAP}${waitWords}` : ""}${stopped || failed ? `${itemGap.GAP}${stopReason != null ? `${stopReason}${itemGap.GAP}` : ""}${crewStopChord.CREW_RESUME_HINT}` : ""}${parkedByOperator != null ? `${itemGap.GAP}${parkedByOperator.detail}` : ""}`,
+    tokens.textMuted
+  )
+  if (unread != null) {
+    line += color.paint(`${itemGap.GAP}${unread}`, tokens.warning)
+  }
+  let out = [wrap.clip(line, width, "\u{2026}")]
+  if (paused) {
+    for (const row of wrap.lines(crewFacts.crewStatusWords(facts, now), max(1, width - 4))) {
+      out.push(`    ${color.paint(row, tone)}`)
+    }
+  }
+  return out
+}
+
+function CrewView(state: AppStateStore.AppState, columns: int, termRows: int, boxWidth: int): string[] {
+  const tokens = useMercuryTokens.tokens()
+  const view = state.crewView
+  if (view.boardTab) {
+    const closing: widgetsComponents.Center = { view: "crew", subtitle: "", footer: state.folder, footerWarning: "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
+    const head = ThemedText.dimColor("Crew") + itemGap.GAP + style.paint("Board", { ...style.plain(), bold: true })
+    return widgetsComponents.CommandCenter(closing, [head, ...SwarmPanel(state, max(1, columns - 6), max(1, termRows - 8), tokens)], boxWidth, termRows, false, tokens)
+  }
+  const l = laid(state, columns, termRows)
+  const rows = l.rows
+  let body: string[] = l.rowRoom <= 0 ? [] : [""]
+  const pauseChip = l.pauseChip
+  if (pauseChip != null) {
+    body.push(color.paint(`[ ${pauseChip} ]`, tokens.warning))
+  }
+  if (l.sectionRows > 0) {
+    body.push(widgetsComponents.SectionHeader("Crewmates", rows.length, columns, tokens))
+  }
+  if (rows.length == 0) {
+    body.push(color.paint(`  ${crewFacts.CREW_EMPTY_LINE} \u{2014} ${crewFacts.CREW_EMPTY_DOOR}`, tokens.textMuted))
+  } else if (l.rowRoom <= 0) {
+    body.push(color.paint(wrap.clip(`  ${rows.length} crewmate${rows.length == 1 ? "" : "s"} cannot paint at this height \u{2014} \u{21b5} opens ${rows[l.sel].facts.name}`, columns, "\u{2026}"), tokens.textMuted))
+  } else {
+    const win = l.win
+    let seats: Map<string, boardStore.Seat> = new Map()
+    for (const seat of boardStore.seats()) {
+      seats.set(seat.agent, seat)
+    }
+    let statuses: RowStatus[] = []
+    for (let i = win.start; i < win.end; i += 1) {
+      const facts = rows[i].facts
+      statuses.push(crewRowStatus(facts, seats.get(facts.id)))
+    }
+    const cells = crewRowWidths(l.width, statuses.map(status => status.cell))
+    if (win.above > 0) {
+      body.push(color.paint(`  \u{2191} ${win.above} earlier`, tokens.textMuted))
+    }
+    for (let gi = win.start; gi < win.end; gi += 1) {
+      const on = gi == l.sel
+      const spec: InteractiveRow.Spec = { ...InteractiveRow.row(on, false), selectionBand: false, hoverStyle: "chrome-ink", renders: true }
+      for (const line of InteractiveRow.InteractiveRow(CrewmateRow(rows[gi].facts, seats.get(rows[gi].facts.id), statuses[gi - win.start], on, state.now, l.width, cells, tokens), l.width, spec, `${ROW_ACTION} ${gi}`, tokens)) {
+        body.push(line)
+      }
+    }
+    if (win.below > 0) {
+      body.push(color.paint(`  \u{2193} ${win.below} later`, tokens.textMuted))
+    }
+  }
+  const doorNote = view.doorNote
+  if (doorNote != null) {
+    body.push(color.paint(wrapText.wrapped(`  ${doorNote.text}`, columns, "truncate-middle"), doorNote.tone == "warning" ? tokens.warning : tokens.textMuted))
+  }
+  const center: widgetsComponents.Center = { view: "crew", subtitle: crewFacts.crewCountLabel(rows.map(row => row.facts)), footer: l.footer, footerWarning: l.armedWarning, captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
+  return widgetsComponents.CommandCenter(center, body, boxWidth, termRows, false, tokens)
+}
+
+function boardRows(state: AppStateStore.AppState): boardChat.ChatRow[] {
+  let descriptions: Map<string, string> = new Map()
+  for (const seat of state.crew) {
+    descriptions.set(seat.name, seat.description == "" ? seat.name : seat.description)
+  }
+  return boardChat.chatRows(state.boardLines.filter(line => line.filtered != true), state.crew.map(seat => seat.name), descriptions)
+}
+
+function SwarmPanel(state: AppStateStore.AppState, width: int, height: int, tokens: mercuryTokens.Tokens): string[] {
+  return boardImplementation.view(boardRows(state), state.crewView.board, width, height, tokens)
+}
+
+function openRow(mut state: AppStateStore.AppState, row: Row) {
+  crewmateView.enterCrewmateView(state, row.facts.id)
+  crewView.closeCrewView(state)
+}
+
+function clicked(mut state: AppStateStore.AppState, index: int) {
+  const rows = rowsOf(state)
+  if (index < 0 || index >= rows.length) {
+    return
+  }
+  if (indexOf(rows, state.crewView) == index) {
+    openRow(state, rows[index])
+  } else {
+    select(state, rows, index)
+  }
+}
+
+function press(mut state: AppStateStore.AppState, key: keys.Key, columns: int, termRows: int) {
+  if (key.name == "tab") {
+    state.crewView.boardTab = !state.crewView.boardTab
+    return
+  }
+  if (state.crewView.boardTab) {
+    let board = state.crewView.board
+    if (boardImplementation.press(board, boardRows(state), key, max(1, columns - 6), max(1, termRows - 8), useMercuryTokens.tokens())) {
+      crewView.closeCrewView(state)
+    }
+    state.crewView.board = board
+    return
+  }
+  const l = laid(state, columns, termRows)
+  const rows = l.rows
+  const sel = l.sel
+  const now = state.now
+  const target: crewFacts.CrewmateFacts | null = rows.length == 0 ? null : rows[sel].facts
+  const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  if (typed == "x" && target != null && target.running) {
+    const pressed = crewStopChord.pressCrewStop(state.crewView.stopArm, target.id, now)
+    if (!pressed.fire) {
+      state.crewView.stopArm = pressed.arm
+      return
+    }
+    state.crewView.stopArm = null
+    state.crewView.doorNote = null
+    state.crewOrders.push(`stop ${target.id}`)
+    return
+  }
+  if (typed == "p") {
+    state.crewView.stopArm = null
+    state.crewOrders.push("pause all")
+    return
+  }
+  if (typed == "c" && target != null) {
+    state.crewView.stopArm = null
+    if (!crewFacts.crewSettled(target)) {
+      state.crewView.doorNote = { tone: "muted", text: crewmateWords.crewClearRefusedWords(target.name, target.running) }
+      return
+    }
+    state.crewView.doorNote = crewLedger.clearCrewmate(state, target.id)
+      ? { tone: "muted", text: crewmateWords.crewClearedWords(target.name) }
+      : { tone: "warning", text: crewmateWords.crewClearRefusedWords(target.name, target.running) }
+    return
+  }
+  if (typed == "r" && target != null && !target.running) {
+    state.crewView.doorNote = { tone: "muted", text: `resuming ${target.name} from its transcript\u{2026}` }
+    state.crewOrders.push(`resume ${target.id}`)
+    return
+  }
+  const nav = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (nav == "cancel") {
+    crewView.closeCrewView(state)
+    return
+  }
+  if (nav == "activate") {
+    if (rows.length > 0) {
+      openRow(state, rows[sel])
+    }
+    return
+  }
+  if (nav != null) {
+    const next = navSemantics.applyNavMotion(nav, sel, rows.length, 1, max(1, l.win.end - l.win.start))
+    if (next != null) {
+      select(state, rows, next)
+    }
+    return
+  }
+  if (typed == "m" && rows.length > 0) {
+    crewmateView.setMainChat(state, rows[sel].facts.id)
+    crewmateView.enterCrewmateView(state, rows[sel].facts.id)
+    crewView.closeCrewView(state)
+  }
+}
+
+function stopRefused(mut state: AppStateStore.AppState, id: string, detail: string) {
+  const facts = useCrewmateView.crewmateFacts(id, state.crew)
+  state.crewView.doorNote = { tone: "warning", text: `the stop of ${facts == null ? id : facts.name} was refused: ${detail}` }
+}
+
+function resumed(mut state: AppStateStore.AppState, id: string, why: string) {
+  const facts = useCrewmateView.crewmateFacts(id, state.crew)
+  const name = facts == null ? id : facts.name
+  state.crewView.doorNote = why == ""
+    ? { tone: "muted", text: `${name} resumed from its transcript \u{2014} it runs on under the same id` }
+    : { tone: "warning", text: `the resume of ${name} was refused: ${why}` }
+}

@@ -1,0 +1,371 @@
+type Finding = { line: int, column: int, rule: string, message: string }
+type Word = { text: string, key: string, line: int, column: int, role: int, term: bool, count: int, comma: bool }
+type Terms = { exact: Set<string>, nouns: Set<string>, verbs: Set<string>, longest: int }
+type Passage = { words: Word[], findings: Finding[], kind: string, count: int, depth: int, comma: bool, note: bool, safety: bool, signalLine: int }
+
+function vocabulary(names: string[]): Terms {
+  let t: Terms = { exact: new Set(), nouns: new Set(), verbs: new Set(), longest: 1 }
+  for (const raw of names) {
+    const entry = raw.trim()
+    if (entry == "" || entry.startsWith("#")) continue
+    const verb = entry.startsWith("verb:")
+    const name = verb || entry.startsWith("noun:") ? entry.slice(5).trim() : entry
+    t.longest = max(t.longest, name.split(" ").length)
+    if (verb) {
+      t.verbs.add(name.toLowerCase())
+    } else if (name == name.toLowerCase()) {
+      t.nouns.add(name.toLowerCase())
+    } else {
+      t.exact.add(name)
+    }
+  }
+  return t
+}
+
+function digit(c: string): bool {
+  return c >= "0" && c <= "9"
+}
+
+function alpha(c: string): bool {
+  return c >= "a" && c <= "z" || c >= "A" && c <= "Z"
+}
+
+function numeric(s: string): bool {
+  return digit(s.charAt(0)) || s.startsWith("-") && digit(s.charAt(1))
+}
+
+function unit(s: string): bool {
+  return ["s", "ms", "sec", "min", "h", "hr", "kg", "g", "lb", "l", "ml", "mm", "cm", "m", "km", "ft", "in", "hz", "khz", "mhz", "ghz", "v", "ma", "a", "ohm", "ohms", "psi", "bar", "nm", "n", "kn", "mb", "gb", "kb", "tb", "kib", "mib", "gib", "bytes", "bits", "pixels", "px", "seconds", "minutes", "hours", "degrees", "kilograms", "meters", "liters", "knots", "a.m", "p.m"].includes(s)
+}
+
+function oneWord(text: string, line: int, column: int, literal: bool, count: int, comma: bool): Word {
+  const lower = text.toLowerCase()
+  const key = lower.endsWith("'s") && !contraction(lower) ? lower.slice(0, -2) : lower
+  return { text, key, line, column, role: literal ? steWords.NOUN : steWords.lookup(key), term: literal, count, comma }
+}
+
+function namesIn(words: Word[], names: Terms): Word[] {
+  let out: Word[] = []
+  let i = 0
+  while (i < words.length) {
+    let w = words[i]
+    let end = i + 1
+    if (!w.term) {
+      let text = ""
+      for (let k = i; k < min(words.length, i + max(names.longest, 3)); k += 1) {
+        if (words[k].term || k != i && words[k].comma) break
+        text += `${k == i ? "" : " "}${words[k].text}`
+        const key = text.toLowerCase()
+        const before = at(words, i - 1)
+        const article = ["the", "a", "an", "its", "each", "these", "this", "your", "their"].includes(before)
+        const action = names.verbs.has(key) && !article
+        const exact = names.exact.has(text) || text.endsWith("'s") && names.exact.has(text.slice(0, -2)) || text.endsWith("s") && names.exact.has(text.slice(0, -1))
+        const noun = names.nouns.has(key) || key.endsWith("s") && names.nouns.has(key.slice(0, -1)) || article && names.verbs.has(key)
+        const role = k > i ? steWords.lookup(key) : 0
+        if (exact || noun || action || role != 0) {
+          const explicit = exact || noun || action
+          w.text = text
+          w.key = key
+          w.term = explicit
+          w.role = exact && (!action || article || at(words, k + 1) == "tool") ? steWords.NOUN : action ? steWords.VERB : explicit ? steWords.NOUN : role
+          w.count = words[i].count == 0 ? 0 : explicit ? 1 : k - i + 1
+          end = k + 1
+        }
+      }
+    }
+    out.push(w)
+    i = end
+  }
+  return out
+}
+
+function report(mut dest: Finding[], w: Word, rule: string, message: string) {
+  dest.push({ line: w.line, column: w.column, rule, message })
+}
+
+function verb(w: Word): bool {
+  return (w.role & steWords.VERB) != 0
+}
+
+function at(words: Word[], index: int): string {
+  return index < 0 || index >= words.length ? "" : words[index].key
+}
+
+function copula(key: string): bool {
+  return ["is", "are", "am", "was", "were", "be", "been", "being"].includes(key)
+}
+
+function condition(key: string): bool {
+  return ["if", "when", "before", "after", "unless", "until", "while"].includes(key)
+}
+
+function contraction(key: string): bool {
+  return key.endsWith("n't") || key.endsWith("'ve") || key.endsWith("'d") || key.endsWith("'ll") || key.endsWith("'re") || key.endsWith("'m") || ["it's", "that's", "what's", "there's", "let's", "here's", "who's", "where's"].includes(key)
+}
+
+function badForm(key: string): bool {
+  for (const suffix of ["ed", "er", "est", "es", "s"]) {
+    if (!key.endsWith(suffix) || key.length <= suffix.length + 1) continue
+    const stem = key.slice(0, key.length - suffix.length)
+    const expected = suffix == "er" || suffix == "est" ? steWords.ADJECTIVE : steWords.VERB
+    for (const root of [stem, stem + "e", stem.endsWith("i") ? stem.slice(0, -1) + "y" : stem]) {
+      if ((steWords.lookup(root) & expected) != 0) return true
+    }
+  }
+  return false
+}
+
+function lexical(mut result: Finding[], words: Word[], i: int, instruction: int) {
+  const w = words[i]
+  const key = w.key
+  const prev = at(words, i - 1)
+  const next = at(words, i + 1)
+  const objectNext = ["the", "a", "an", "this", "these", "it", "your"].includes(next)
+  const needsBase = ["can", "cannot", "must", "will"].includes(prev) || prev == "not" && at(words, i - 2) == "do"
+  const expectVerb = needsBase || i == instruction && objectNext && (w.role & (steWords.NOUN | steWords.ADJECTIVE)) != 0
+  if (w.term) {
+    if (w.count == 0) return
+    if (w.role == steWords.VERB && ["the", "a", "an", "this", "these"].includes(prev)) {
+      report(result, w, "1.13", `Do not use the technical verb '${w.text}' as a noun.`)
+    } else if (w.role == steWords.NOUN && expectVerb && ["the", "a", "an", "this", "these"].includes(next)) {
+      report(result, w, "1.7", `Do not use the technical name '${w.text}' as a verb.`)
+    }
+    return
+  }
+  if (contraction(key)) {
+    report(result, w, "4.2", `Write '${w.text}' in full.`)
+    return
+  }
+  if (key.endsWith("ing") && w.role == 0 && key.length > 4) {
+    report(result, w, "3.5", `Use a finite verb or declare the technical noun that contains '${w.text}'.`)
+    return
+  }
+  if (w.role == 0) {
+    if (badForm(key)) {
+      report(result, w, "1.4", `Use an approved form instead of '${w.text}'.`)
+    } else if (key.includes("-") && key.split("-").every(p => numeric(p) || steWords.lookup(p) != 0)) {
+      return
+    } else {
+      report(result, w, "1.1", `'${w.text}' is not approved. Use an approved word or declare the technical term.`)
+    }
+    return
+  }
+  if (expectVerb && !verb(w) && !condition(key) && (w.role & (steWords.ADVERB | steWords.PREPOSITION | steWords.PRONOUN)) == 0) {
+    if ((w.role & (steWords.THIRD | steWords.PAST | steWords.PARTICIPLE)) != 0) {
+      report(result, w, "3.1", `Use the base form of '${w.text}'.`)
+    } else if (["the", "a", "an", "this", "these", "it"].includes(next)) {
+      report(result, w, "1.2", `'${w.text}' is not approved as a verb.`)
+    }
+  }
+  if (["a", "an", "the"].includes(prev) && (w.role & steWords.ACTION) != 0 && (w.role & (steWords.NOUN | steWords.ADJECTIVE | steWords.PARTICIPLE)) == 0) {
+    report(result, w, "1.2", `'${w.text}' is not approved as a noun.`)
+  }
+  let n = i + 1
+  while (n < words.length && ["a", "an", "the", "this", "these", "your", "its"].includes(words[n].key)) n += 1
+  const object = at(words, n)
+  if (key == "about" && numeric(next)) {
+    report(result, w, "1.3", "Give a precise quantity or a range.")
+  }
+  if (["follow", "follows", "followed"].includes(key) && ["rules", "instructions", "instruction", "rule", "requirements", "policy", "safety"].includes(object)) {
+    report(result, w, "1.3", "Use 'obey' for a requirement, not 'follow'.")
+  }
+  if (["run", "runs", "ran"].includes(key) && ["out", "into", "up", "over"].includes(next) || key == "set" && next == "up" || key == "get" && next == "rid" || key == "put" && next == "off") {
+    report(result, w, "9.3", "Replace the phrasal verb with a precise action.")
+  }
+}
+
+function inspect(mut p: Passage, terms: Terms) {
+  if (p.words.length == 0) return
+  const words = namesIn(p.words, terms)
+  p.words = []
+  p.comma = false
+  p.count += 1
+  const first = words[0]
+  if (p.count == 7) report(p.findings, first, "6.6", "Start a new paragraph before sentence 7.")
+  let action = 0
+  if (condition(first.key)) {
+    action = words.findIndex(w => w.comma)
+  }
+  if (action >= 0 && ["then", "always", "never"].includes(at(words, action))) action += 1
+  const imperative = action >= 0 && action < words.length && verb(words[action]) && !["will", "can", "must", "cannot"].includes(at(words, action))
+  const procedure = p.kind == "procedure" || p.safety && p.count == 1 || p.kind != "description" && !p.note && imperative
+  const limit = procedure && !p.note ? 20 : 25
+  let count = 0
+  for (let i = 0; i < words.length; i += 1) {
+    const w = words[i]
+    const prev = at(words, i - 1)
+    if (numeric(prev) && unit(w.key) || w.key == "celsius" && prev == "degrees" || prev == "no" && numeric(w.key)) continue
+    count += w.count
+  }
+  if (count > limit) report(p.findings, first, limit == 20 ? "5.1" : "6.3", `${count} words. Use no more than ${limit}.`)
+  if (p.note && imperative) report(p.findings, first, "5.5", "Move the command out of the note.")
+  if (p.safety && p.signalLine == 0 && p.count == 1) report(p.findings, first, "7.1", "Identify the risk with a warning or caution label.")
+  if (p.safety && p.count == 1 && !imperative && !condition(first.key)) report(p.findings, first, "7.2", "Start with a command or a condition.")
+  if (p.kind == "procedure" && !imperative && (!condition(first.key) || action >= 0)) report(p.findings, first, "5.3", "Start the instruction with a verb in the imperative.")
+  const alternatives = words.some(w => w.key == "or")
+  const simultaneous = words.some(w => ["simultaneously", "while", "together"].includes(w.key)) || words.map(w => w.key).join(" ").includes("at the same time")
+  let nounRun = 0
+  for (let i = 0; i < words.length; i += 1) {
+    const w = words[i]
+    const key = w.key
+    const prev = at(words, i - 1)
+    const next = at(words, i + 1)
+    if (numeric(prev) && unit(key) || key == "celsius" && prev == "degrees") continue
+    lexical(p.findings, words, i, action)
+    if (w.comma || w.count == 0 || w.term) nounRun = 0
+    if (w.role == steWords.NOUN && !numeric(key) && w.count > 0) {
+      nounRun += 1
+      if (nounRun == 4) report(p.findings, w, "2.1", "Break up this group of nouns or use a declared technical name.")
+    } else {
+      nounRun = 0
+    }
+    const series = prev == "and" || prev == "then" || w.comma && !alternatives
+    const objectAfter = ["the", "an", "a", "this", "these", "it", "your"].includes(next)
+    if (i > action && imperative && !simultaneous && series && verb(w) && (objectAfter || prev == "then" || !["and", "or"].includes(next) && !["an", "a", "the"].includes(at(words, i - 2)))) {
+      report(p.findings, w, "5.2", "Put this command in a separate sentence.")
+    }
+    if (key == "if" && imperative && i > action && !simultaneous) report(p.findings, w, "5.4", "Put the condition before the command.")
+    if (w.term) continue
+    if (["should", "could", "would", "might", "shall", "may"].includes(key) || ["have", "has", "had"].includes(prev) && (w.role & steWords.PARTICIPLE) != 0 || copula(prev) && key == "to") {
+      report(p.findings, w, "3.4", "Use a simple verb form.")
+    }
+    if ((w.role & steWords.PARTICIPLE) != 0 && copula(prev)) {
+      if (next == "by" || procedure || prev == "be" && i > 1) report(p.findings, w, "3.6", "Use the active voice.")
+    }
+  }
+}
+
+function paragraph(mut p: Passage, terms: Terms) {
+  inspect(p, terms)
+  if (p.safety && p.count == 1) report(p.findings, oneWord("", max(1, p.signalLine), 1, true, 0, false), "7.3", "Give the risk or the result of the hazard.")
+  p.note = false
+  p.safety = p.kind == "safety"
+  p.signalLine = 0
+  p.count = 0
+  p.depth = 0
+  p.comma = false
+}
+
+function technical(s: string): bool {
+  if (s.endsWith("\u{2026}") || s.includes("://") || s.includes("_") || s.includes("/") || s.includes("\\") || s.startsWith("--") || s.startsWith("$") || s.startsWith("@") || s.includes(".") || s.includes("=")) return true
+  let digits = false
+  let mixed = false
+  for (let k = 0; k < s.length; k += 1) {
+    if (digit(s[k])) digits = true
+    if (k > 0 && s[k] >= "A" && s[k] <= "Z" && s[k - 1] >= "a" && s[k - 1] <= "z") mixed = true
+  }
+  return digits || mixed || s == s.toUpperCase() && steWords.lookup(s.toLowerCase()) == 0
+}
+
+function scan(mut p: Passage, text: string, row: int, terms: Terms) {
+  let i = 0
+  while (i < text.length) {
+    const c = text[i]
+    if (c == ";") {
+      p.findings.push({ line: row, column: i + 1, rule: "8.1", message: "Replace the semicolon with a period or a comma." })
+    }
+    if (c == ",") p.comma = true
+    if (c == "(" && i + 2 < text.length && digit(text[i + 1]) && p.words.length == 0) {
+      const end = text.indexOf(")", i + 1)
+      if (end > i && text.slice(i + 1, end).split("").every(d => digit(d))) {
+        i = end + 1
+        continue
+      }
+    }
+    if (c == "(") {
+      if (p.depth == 0) p.words.push(oneWord("()", row, i + 1, true, 1, p.comma))
+      p.depth += 1
+    }
+    if (c == ")" && p.depth > 0) p.depth -= 1
+    if (p.depth == 0 && [".", "?", "!", ":"].includes(c)) inspect(p, terms)
+    if (c == "`" || c == "\"" || c == "{" || c == "[" || c == "<" && alpha(text.charAt(i + 1))) {
+      const endMark = c == "{" ? "}" : c == "[" ? "]" : c == "<" ? ">" : c
+      const end = text.indexOf(endMark, i + 1)
+      if (end >= 0) {
+        p.words.push(oneWord(text.slice(i, end + 1), row, i + 1, true, p.depth == 0 ? 1 : 0, p.comma))
+        p.comma = false
+        i = end + 1
+        if (c == "[" && text.charAt(i) == "(") {
+          const stop = text.indexOf(")", i + 1)
+          if (stop > i) i = stop + 1
+        }
+        continue
+      }
+    }
+    if (!alpha(c) && !digit(c) && !["_", "$", "@", "/", "-"].includes(c)) {
+      i += 1
+      continue
+    }
+    const from = i
+    i += 1
+    while (i < text.length) {
+      const part = text[i]
+      if (alpha(part) || digit(part) || ["_", "-", "'", "/", "\\", "@", "="].includes(part) || part == "." && (alpha(text.charAt(i + 1)) || digit(text.charAt(i + 1)))) {
+        i += 1
+      } else {
+        break
+      }
+    }
+    if (text.startsWith("://", i) || i == from + 1 && text.startsWith(":\\", i)) {
+      i += text.startsWith("://", i) ? 3 : 2
+      while (i < text.length && ![" ", "\t", ")", "]"].includes(text[i])) i += 1
+      if (text.charAt(i - 1) == ".") i -= 1
+    }
+    if (text.startsWith(":\u{2026}", i) || text.startsWith(":...", i)) {
+      i += 4
+    } else if (text.charAt(i - 1) == "-" && (text.startsWith("\u{2026}", i) || text.startsWith("...", i))) {
+      i += 3
+    }
+    let token = text.slice(from, i)
+    if (token.endsWith("'")) token = token.slice(0, -1)
+    if ((token.toLowerCase() == "no" || token == "Fig") && text.charAt(i) == "." && digit(text.slice(i + 1).trimStart().charAt(0))) i += 1
+    if (!steWords.letters(token) && !numeric(token)) continue
+    const key = token.toLowerCase()
+    if (p.words.length == 0 && text.charAt(i) == ":" && ["note", "warning", "caution"].includes(key)) {
+      p.signalLine = row
+      p.note = key == "note"
+      p.safety = !p.note
+      i += 1
+      continue
+    }
+    if (p.words.length == 0 && (numeric(token) || token.length == 1 && token == token.toUpperCase()) && [".", ")"].includes(text.charAt(i))) {
+      i += 1
+      continue
+    }
+    p.words.push(oneWord(token, row, from + 1, technical(token), p.depth == 0 ? 1 : 0, p.comma))
+    p.comma = false
+  }
+}
+
+function check(text: string, kind: string, names: string[]): Finding[] {
+  return checkWith(text, kind, vocabulary(names))
+}
+
+function checkWith(text: string, kind: string, terms: Terms): Finding[] {
+  let p: Passage = { words: [], findings: [], kind, count: 0, depth: 0, comma: false, note: false, safety: kind == "safety", signalLine: 0 }
+  let fence = ""
+  let row = 0
+  for (const original of text.split("\n")) {
+    row += 1
+    const line = original.replaceAll("\u{2019}", "'").replaceAll("\u{201c}", "\"").replaceAll("\u{201d}", "\"")
+    const t = line.trim()
+    if (t.startsWith("```") || t.startsWith("~~~")) {
+      if (fence == "") {
+        paragraph(p, terms)
+        fence = t.slice(0, 3)
+      } else if (t.startsWith(fence)) {
+        fence = ""
+      }
+      continue
+    }
+    if (fence != "") continue
+    if (t == "" || t.startsWith("#") || t.startsWith("<!--")) {
+      paragraph(p, terms)
+      continue
+    }
+    if (t.startsWith("- ") || t.startsWith("* ") || t.startsWith("+ ") || t.startsWith("|") || numeric(t) && t.includes(". ")) paragraph(p, terms)
+    scan(p, line, row, terms)
+  }
+  paragraph(p, terms)
+  return p.findings
+}

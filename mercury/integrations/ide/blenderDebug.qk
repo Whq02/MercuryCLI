@@ -1,0 +1,19 @@
+type Recipe = { port: int, debugpySource: "bundled" | "pip", expr: string, steps: string[] }
+
+const DEFAULT_PORT = 5678
+
+function listenExpr(port: int, vendorRoot: string | null): string {
+  const pathArm = vendorRoot != null ? `import sys; sys.path.insert(0, ${blenderProtocol.quoted(vendorRoot)}); ` : ""
+  return `${pathArm}import debugpy; debugpy.listen(('127.0.0.1', ${port})); print('debugpy: listening on 127.0.0.1:${port}')`
+}
+
+function recipe(blenderSpelling: string): Recipe uses files, shell {
+  const port = DEFAULT_PORT
+  const vendorRoot = dapAdapters.debugpyVendorRoot()
+  const expr = listenExpr(port, vendorRoot)
+  let steps = [`1. start Blender with the listener (or paste the expression into Blender's Python console): ${blenderSpelling} --python-expr "${expr.replaceAll("\"", "\\\"")}"`]
+  steps.push(vendorRoot != null ? `   (the bundled debugpy at ${vendorRoot} serves \u{2014} nothing to install)` : "   (no bundled debugpy beside this build \u{2014} first make debugpy importable in Blender's own Python: its pip, `pip install debugpy`)")
+  steps.push(`2. attach Mercury's debugger: Debug op:"attach" adapter:"python" port:${port} (the landed debugpy attach contract \u{2014} {connect:{host,port}})`)
+  steps.push("3. breakpoints in your addon/script files bind normally; add debugpy.wait_for_client() after listen when you must catch startup code")
+  return { port, debugpySource: vendorRoot != null ? "bundled" : "pip", expr, steps }
+}

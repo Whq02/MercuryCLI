@@ -1,0 +1,35 @@
+const PROCESS_WIDE = "*"
+
+let pending: Map<string, string> = new Map()
+let processWideConsumedBy: string[] = []
+
+door function lawful(owner: string, reason: string) {
+  pending.set(owner, reason)
+  if (owner == PROCESS_WIDE) {
+    processWideConsumedBy = []
+  }
+}
+
+door function consumeLawfulPrefixChange(owner: string): string | null {
+  const reason = pending.get(owner)
+  if (reason != null) {
+    pending.delete(owner)
+    return reason
+  }
+  const shared = pending.get(PROCESS_WIDE)
+  if (shared != null && !processWideConsumedBy.includes(owner)) {
+    processWideConsumedBy.push(owner)
+    return shared
+  }
+  return null
+}
+
+function declareLawfulPrefixChangeForEveryOwner(reason: string) uses files, shell, clock, random, screen {
+  lawful(PROCESS_WIDE, reason)
+  debugLog.logForDebugging(`preserved thinking: lawful prefix change declared for every owner: ${reason}`, "debug")
+}
+
+function declareLawfulPrefixChange(owner: string, reason: string) uses files, shell, clock, random, screen {
+  lawful(owner, reason)
+  debugLog.logForDebugging(`preserved thinking: lawful prefix change declared for ${owner}: ${reason}`, "debug")
+}

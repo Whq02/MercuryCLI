@@ -1,0 +1,3 @@
+const WEB_FETCH_TOOL_NAME = "WebFetch"
+
+const TOOL: tool.Tool = { isReadOnly: (_given, _seat) => true, name: WEB_FETCH_TOOL_NAME, isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 140000, description: deferredPrompts.WEB_FETCH_DESCRIPTION, modelDescription: webFetchWords.DESCRIPTION.text, schema: deferredPrompts.WEB_FETCH_SCHEMA, call: webFetchCall.webFetchCall, validateInput: webFetchCall.validateInput, checkPermissions: webFetchCall.checkPermissions, deferred: true, searchHint: deferredWords.WEB_FETCH, searchKeywords: ["fetches", "extracts", "content", "URL"] }

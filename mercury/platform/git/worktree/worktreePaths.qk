@@ -1,0 +1,62 @@
+function stripTrailingSeparators(filePath: string): string {
+  let end = filePath.length
+  while (end > 0 && (filePath[end - 1] == "/" || filePath[end - 1] == "\\")) {
+    end -= 1
+  }
+  return end == 0 ? filePath : filePath.slice(0, end)
+}
+
+function rootContainsCwd(root: string, cleanCwd: string): bool uses files {
+  const cleanRoot = stripTrailingSeparators(root)
+  if (cleanCwd == cleanRoot) {
+    return true
+  }
+  if (cleanRoot.endsWith("/") || cleanRoot.endsWith("\\")) {
+    return cleanCwd.startsWith(cleanRoot)
+  }
+  const sep = gitRoot.style() == "windows" ? "\\" : "/"
+  return cleanCwd.startsWith(cleanRoot + sep) || cleanCwd.startsWith(cleanRoot + "/") || cleanCwd.startsWith(cleanRoot + "\\")
+}
+
+function listedPaths(stdout: string): string[] {
+  let found: string[] = []
+  for (const raw of stdout.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    if (!line.startsWith("worktree ")) {
+      continue
+    }
+    const path = unicodeNormalize.normalize(line.slice(9).trim(), "NFC")
+    if (path != "") {
+      found.push(path)
+    }
+  }
+  return found
+}
+
+function getWorktreePaths(cwd: string): string[] uses files, shell {
+  const result = worktreeGit.runGitProgram([gitExe.gitExe(), "worktree", "list", "--porcelain"], cwd, worktreeGit.RUN_TIMEOUT_MS)
+  if (result.code != 0 || result.stdout == "") {
+    return []
+  }
+  const found = listedPaths(result.stdout)
+  if (found.length == 0) {
+    return []
+  }
+  const cleanCwd = stripTrailingSeparators(unicodeNormalize.normalize(cwd, "NFC"))
+  let currentIndex = -1
+  for (let i = 0; i < found.length; i += 1) {
+    if (currentIndex < 0 && rootContainsCwd(found[i], cleanCwd)) {
+      currentIndex = i
+    }
+  }
+  if (currentIndex < 0) {
+    return found.sort((a, b) => tools.localeOrder(a, b))
+  }
+  let others: string[] = []
+  for (let i = 0; i < found.length; i += 1) {
+    if (i != currentIndex) {
+      others.push(found[i])
+    }
+  }
+  return [found[currentIndex], ...others.sort((a, b) => tools.localeOrder(a, b))]
+}

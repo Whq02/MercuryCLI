@@ -1,0 +1,320 @@
+type Input = { command: string, cwd: string | null, timeout: GrepTool.Count, description: string, run_in_background: bool, inherit_session_env: bool, max_output_chars: GrepTool.Count }
+
+type Out = {
+  stdout: string, stderr: string, interrupted: bool, isImage: bool, backgroundTaskId: string, backgroundedByUser: bool, timeoutAutoBackgroundedAfterMs: int,
+  returnCodeInterpretation: string, persistedOutputPath: string, persistedOutputSize: int, scrubbedSessionEnv: string[], sessionEnvNotice: string,
+  outputBudgetNotice: string, outputCopyNotice: string
+}
+
+type Plan = {
+  id: string, command: string, output: string, folder: string, effective: int, requested: bool, auto: bool, seat: string, model: string,
+  prepared: shellExec.Prepared, budget: outputLimits.OutputBudget, scrubbed: string[]
+}
+
+const KEYS = ["command", "cwd", "timeout", "description", "run_in_background", "inherit_session_env", "max_output_chars"]
+
+const NEVER_AUTO_BACKGROUND = ["start-sleep", "sleep"]
+
+const SLEEP_THRESHOLD_SECONDS = 2
+
+const FIRST_CUT = regex.compile("[;|&\\r\\n]", "")
+const SPACES = regex.compile("\\s+", "")
+const LEADING_SLEEP = regex.compile("^(?:start-sleep|sleep)(?:\\s+(?:-s(?:econds)?)?\\s*)?(\\d+(?:\\.\\d+)?)\\s*$", "i")
+const LEADING_BLANK_LINES = regex.compile("^\\s*\\n", "")
+const GIT_CMD_TAIL = regex.compile("cmd[\\\\/]git\\.exe$", "i")
+
+let gitBashProbeKey: string | null = null
+let gitBashProbeFound = false
+
+door function gitBashProbe(key: string): bool | null {
+  return gitBashProbeKey == key ? gitBashProbeFound : null
+}
+
+door function keepGitBashProbe(key: string, available: bool) {
+  gitBashProbeKey = key
+  gitBashProbeFound = available
+}
+
+function isGitBashAvailable(): bool uses files, shell {
+  if (files.system() != "windows") {
+    return true
+  }
+  const env = hostEnv.hostEnv()
+  const probeKey = `${env.get("PATH") ?? ""}\u{0}${flagRegistry.flagEnv("MERCURY_GIT_BASH_PATH") ?? ""}`
+  const held = gitBashProbe(probeKey)
+  if (held != null) {
+    return held
+  }
+  const available = scanForGitBash(env.get("PATH") ?? "")
+  keepGitBashProbe(probeKey, available)
+  return available
+}
+
+function scanForGitBash(pathList: string): bool uses files, shell {
+  if (windowsPaths.pinnedGitBash() != null) {
+    return true
+  }
+  const dirs = pathList.split(";").filter(dir => dir != "")
+  const candidates = dirs.map(dir => paths.join("windows", dir, "git.exe")).concat(["C:\\Program Files\\Git\\cmd\\git.exe", "C:\\Program Files (x86)\\Git\\cmd\\git.exe"])
+  for (const gitExe of candidates) {
+    if (folders.exists(gitExe) && folders.exists(paths.join("windows", paths.join("windows", regex.replace(GIT_CMD_TAIL, gitExe, ""), "bin"), "bash.exe"))) {
+      return true
+    }
+  }
+  return false
+}
+
+function read(given: json.Value): Input fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
+  }
+  const args = given.map
+  for (const key of args.keys()) {
+    if (!KEYS.includes(key)) {
+      fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
+    }
+  }
+  return {
+    command: tools.field(args, "command"), cwd: args.has("cwd") ? tools.field(args, "cwd") : null, timeout: GrepTool.semanticNumber(args, "timeout"),
+    description: GrepTool.optional(args, "description"), run_in_background: GrepTool.semanticBoolean(args, "run_in_background", false),
+    inherit_session_env: GrepTool.semanticBoolean(args, "inherit_session_env", false), max_output_chars: GrepTool.semanticNumber(args, "max_output_chars")
+  }
+}
+
+function detectBlockedSleepPattern(command: string): resultText.Pair | null {
+  const trimmed = command.trim()
+  const firstStatement = regex.split(FIRST_CUT, trimmed)[0].trim()
+  const match = regex.find(LEADING_SLEEP, firstStatement, 0)
+  if (match == null) {
+    return null
+  }
+  const said = regex.group(match, firstStatement, 1) ?? "0"
+  const seconds = parseFloat(said) ?? 0.0
+  if (seconds < 2.0) {
+    return null
+  }
+  const remainder = trimmed.slice(firstStatement.length).trim()
+  return resultText.format(remainder != "" ? shellResultWords.PS_CHAIN : shellResultWords.PS_SLEEP, [["seconds", said], ["remainder", remainder]])
+}
+
+function validateInput(given: json.Value, _use: tool.Use): tool.Validation uses files, shell {
+  const input = read(given) catch (e: tools.Refused) {
+    return e.modelWhy == null ? e.why : { today: e.why, text: e.modelWhy }
+  }
+  const cwdRefusal = filesPath.controlCharacterPathRefusal(input.cwd)
+  if (cwdRefusal != null) {
+    return { today: cwdRefusal, text: input.cwd != null && filesPath.hasNulByte(input.cwd) ? grepResultWords.NUL_PATH_MESSAGE.text : grepResultWords.CONTROL_PATH_MESSAGE.text }
+  }
+  if (!input.run_in_background && isGitBashAvailable()) {
+    const blocked = detectBlockedSleepPattern(input.command)
+    if (blocked != null) {
+      return { today: `${blocked.today}\n${shellResultWords.PS_HINT.today}`, text: `${blocked.text}\n${shellResultWords.PS_HINT.text}` }
+    }
+  }
+  return ""
+}
+
+function firstWord(command: string): string {
+  const first = regex.split(FIRST_CUT, command)[0].trim()
+  return powershellReadOnlyValidation.resolveToCanonical(regex.split(SPACES, first)[0]).toLowerCase()
+}
+
+function blankOut(): Out {
+  return { stdout: "", stderr: "", interrupted: false, isImage: false, backgroundTaskId: "", backgroundedByUser: false, timeoutAutoBackgroundedAfterMs: 0, returnCodeInterpretation: "", persistedOutputPath: "", persistedOutputSize: 0, scrubbedSessionEnv: [], sessionEnvNotice: "", outputBudgetNotice: "", outputCopyNotice: "" }
+}
+
+function outValue(out: Out): json.Value {
+  return json.parse(json.stringify(out)) catch {
+    return null
+  }
+}
+
+function backgroundNoticeFor(out: Out): resultText.Pair uses files, shell, random {
+  const outputPath = diskOutput.getTaskOutputPath(out.backgroundTaskId)
+  return resultText.format(out.backgroundedByUser ? shellResultWords.PS_MOVED : shellResultWords.BACKGROUND, [["id", out.backgroundTaskId], ["path", outputPath]])
+}
+
+function answered(toolUseId: string, out: Out, p: Plan, notes: resultBlock.Notices): dialog.Part uses files, shell, random {
+  const env = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
+  const data = { ...out, scrubbedSessionEnv: p.scrubbed, sessionEnvNotice: env.today, outputBudgetNotice: notes.budget.today, outputCopyNotice: notes.copy.today }
+  const image = data.isImage ? shellOutput.imageOfOutput(data.stdout) : null
+  if (image != null) {
+    return { kind: "result", id: toolUseId, text: "", failed: false, images: [image], toolUseResult: outValue(data) }
+  }
+  const raw = regex.replace(LEADING_BLANK_LINES, out.stdout, "").trimEnd()
+  let stdout = resultBlock.same(raw)
+  if (out.persistedOutputPath != "") {
+    const shown = toolResultStorage.buildPersistedPreview(raw, out.persistedOutputPath, toolResultStorage.PREVIEW_SIZE_CHARS, out.persistedOutputSize)
+    stdout = resultBlock.persisted(out.persistedOutputSize, out.persistedOutputPath, toolResultStorage.PREVIEW_SIZE_CHARS, shown.preview)
+  }
+  let errorText = resultBlock.same(out.stderr.trimEnd())
+  if (out.interrupted) {
+    errorText = resultBlock.join([errorText, resultBlock.same("\n<error>"), shellResultWords.PS_CUT, resultBlock.same("</error>")], "")
+  }
+  const background = out.backgroundTaskId == "" ? resultBlock.same("") : backgroundNoticeFor(out)
+  const block = resultBlock.join([stdout, errorText, notes.budget, notes.copy, background, env], "\n")
+  const model = block.today == "" ? resultText.fill(shellResultWords.NO_OUTPUT.text, [["tool", "PowerShell"]]) : resultText.changed(block.today, block.text)
+  return { ...dialog.result(toolUseId, block.today, data.interrupted, model), toolUseResult: outValue(data) }
+}
+
+function notStarted(id: string, why: resultText.Pair): dialog.Part {
+  return resultBlock.refused(id, 127, { today: resultText.fill(shellResultWords.PS_START.today, [["message", why.today]]), text: resultText.fill(shellResultWords.PS_START.text, [["message", why.text]]) })
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
+  const input = read(given)
+  const pwsh = powershellDetection.powerShellPath()
+  if (pwsh == null) {
+    return resultBlock.refused(use.id, 127, shellResultWords.PS_UNAVAILABLE)
+  }
+  const cap = timeouts.getMaxBashTimeoutMs()
+  const asked = input.timeout
+  const wanted = asked.given && asked.whole != 0 ? asked.whole : timeouts.getDefaultBashTimeoutMs()
+  const id = taskBase.generateTaskId("b")
+  const output = diskOutput.getTaskOutputPath(id)
+  const prepared = shellExec.prepare(input.command, id, { cwd: input.cwd, preventCwdChanges: use.seat != "" || input.cwd != null, inheritSessionEnv: input.inherit_session_env, closing: null, output, onStdout: false, seat: use.seat, powershell: pwsh })
+  if (prepared.refused != "") {
+    return notStarted(use.id, { today: prepared.refused, text: prepared.modelRefused ?? prepared.refused })
+  }
+  const p: Plan = {
+    id, command: input.command, output, folder: prepared.folder, effective: wanted < cap ? wanted : cap, requested: asked.given && asked.whole != 0, auto: !NEVER_AUTO_BACKGROUND.includes(firstWord(input.command)), seat: use.seat, model: use.model,
+    prepared, budget: outputLimits.resolveOutputBudget(input.max_output_chars.given ? input.max_output_chars.whole : null), scrubbed: prepared.scrubbed
+  }
+  shellTaskState.enrol({
+    kind: "bash",
+    id, command: input.command, description: input.description == "" ? input.command : input.description, seat: use.seat, toolUseId: use.id,
+    launch: prepared.launch, confined: false, outputFile: output, markFile: prepared.built.cwdFilePath,
+    status: "starting", backgrounded: false, listed: processBashCommand.isOperatorCall(use.id), notified: false, startTime: clock.now(), endTime: 0, code: 0,
+    timeout: p.effective, capAt: 0, stop: "", killedBy: "", pid: 0,
+    verifyCwd: prepared.folder, verificationStart: verificationState.captureVerificationStart(input.command, prepared.folder, resolveOwner.processOwnerForLane(use.seat))
+  })
+  shellProcess.begin(id)
+  if (input.run_in_background) {
+    let state = shellTaskState.glance(id)
+    while (state != null && state.status == "starting") {
+      shellTaskState.waitForChange(id, true, 25)
+      state = shellTaskState.glance(id)
+    }
+    if (shellTask.backgroundTask(id, 0)) {
+      return answered(use.id, { ...blankOut(), backgroundTaskId: id }, p, resultBlock.noNotices())
+    }
+  }
+  return awaited(use.id, p)
+}
+
+function awaited(toolUseId: string, p: Plan): dialog.Part uses files, shell, clock, random, screen {
+  backgroundRequest.registerShellRun(p.id, p.seat)
+  const part = watched(toolUseId, p)
+  backgroundRequest.unregisterShellRun(p.id)
+  return part
+}
+
+function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clock, random, screen {
+  const launched = clock.now()
+  let last: shellCall.Beat = { at: 0, lines: -1, bytes: -1 }
+  while (true) {
+    const state = shellTaskState.glance(p.id)
+    if (state == null || taskBase.isTerminalTaskStatus(state.status)) {
+      return finished(toolUseId, p)
+    }
+    const now = clock.now()
+    const elapsed = now - launched
+    if (p.effective > 0 && elapsed >= p.effective) {
+      if (!p.auto) {
+        shellTaskState.stopping(p.id, "timeout")
+      } else if (shellTask.backgroundTask(p.id, now + shellProcess.HARD_CAP_MULTIPLIER * p.effective)) {
+        let out = blankOut()
+        out.backgroundTaskId = p.id
+        out.timeoutAutoBackgroundedAfterMs = p.effective
+        return answered(toolUseId, out, p, resultBlock.noNotices())
+      }
+    } else if (backgroundRequest.requested(p.id)) {
+      if (shellTask.backgroundTask(p.id, 0)) {
+        let out = blankOut()
+        out.backgroundTaskId = p.id
+        out.backgroundedByUser = true
+        return answered(toolUseId, out, p, resultBlock.noNotices())
+      }
+    } else if (crew.halted(p.seat)) {
+      shellTaskState.stopping(p.id, "interrupt")
+    }
+    shellCall.listedAfterQuiet(p.id, p.seat, now - launched)
+    shellCall.progressed(toolUseId, p.id, p.seat, launched, p.effective, p.requested, "powershell", now, last)
+    const remaining = p.effective > elapsed ? p.effective - elapsed : 25
+    shellTaskState.waitForChange(p.id, false, min(shellCall.untilBeat(launched, last, now), min(25, remaining)))
+  }
+}
+
+function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, random, clock {
+  const task = shellTaskState.forget(p.id)
+  if (task == null || task.killedBy == "unstarted") {
+    shellExec.afterTheCommand(p.prepared, 1, true, false)
+    shellCall.dropped(p.output)
+    return notStarted(toolUseId, shellResultWords.NOT_STARTED)
+  }
+  const after = shellExec.afterTheCommand(p.prepared, task.code, task.killedBy != "", false)
+  const code = after.code
+  const cap = outputLimits.getMaxOutputLength()
+  const size = shellProcess.sized(p.output)
+  let text = ""
+  let spilled = false
+  try {
+    if (size > cap) {
+      text = outputLimits.spillPreview(p.output, size, cap)
+      spilled = true
+    } else if (size > 0) {
+      text = files.read(p.output)
+    }
+  } catch (e: NotFound | Denied) {
+  }
+  let out = text.trimEnd()
+  const redactor = redactSecrets.createShellResultRedactor()
+  const filtered = outputFilter.applyShellOutputFilter(redactSecrets.redactShellResult(redactor, out), p.id, spilled ? p.output : null)
+  out = filtered.today
+  const windowed = !spilled
+  const clause = shellOutput.outputBudgetClause(p.budget)
+  const interpretation = powershellCommandSemantics.interpretCommandResult(p.command, code)
+  const interruptedByUser = task.killedBy == "interrupt"
+  let persistedPath = ""
+  let persistedSize = 0
+  let copyNotice = resultBlock.same("")
+  if (spilled) {
+    const kept = shellCall.scratchCopy(p.output, size, p.id, redactor, "")
+    persistedPath = kept.path
+    persistedSize = min(size, shellCall.MAX_OUTPUT_BYTES)
+    copyNotice = resultBlock.copyNotice(kept.why, false)
+  } else if (interpretation.isError && !interruptedByUser && out.length > cutOutput.ERROR_SPILL_THRESHOLD_CHARS) {
+    const kept = shellCall.scratchWrite(out, p.id)
+    persistedPath = kept.path
+    persistedSize = out.length
+    copyNotice = resultBlock.copyNotice(kept.why, true)
+  }
+  let image: string | null = null
+  if (!(interpretation.isError && !interruptedByUser) && shellOutput.isImageOutput(shellOutput.stripEmptyLines(out))) {
+    try {
+      image = shellOutput.resizeShellImageOutput(shellOutput.stripEmptyLines(out), spilled ? p.output : "", persistedSize, p.model)
+    } catch (e: imageResizer.ImageResizeError) {
+      shellCall.dropped(p.output)
+      return { ...dialog.result(toolUseId, prompts.toolUseError(e.message), true), toolUseResult: BashTool.failedValue(code, e.message, false) }
+    }
+  }
+  shellCall.dropped(p.output)
+  if (interpretation.isError && !interruptedByUser) {
+    const thrown = resultBlock.failedOutput(filtered, p.budget, windowed, persistedPath, persistedSize)
+    const notice = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
+    const shown = resultBlock.join([thrown, clause, copyNotice], "\n")
+    const part = resultBlock.failure(toolUseId, code, shown, p.budget.requested != null || persistedPath != "", notice, task.killedBy != "" ? shellCall.cutWordsFor(p.seat) : "")
+    return { ...part, toolUseResult: BashTool.failedValue(code, shown.today, task.killedBy != "") }
+  }
+  out = shellOutput.stripEmptyLines(out)
+  let result = blankOut()
+  result.isImage = image != null
+  result.stdout = shellOutput.formatOutput(image ?? out, spilled, p.budget.effective)
+  result.interrupted = task.killedBy != ""
+  result.returnCodeInterpretation = interpretation.message ?? ""
+  if (persistedPath != "") {
+    result.persistedOutputPath = persistedPath
+    result.persistedOutputSize = persistedSize
+  }
+  return answered(toolUseId, result, p, { budget: windowed ? clause : resultBlock.same(""), copy: copyNotice })
+}

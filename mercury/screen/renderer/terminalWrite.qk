@@ -1,0 +1,39 @@
+const PROGRESS_INDETERMINATE = "\x1b]9;4;3;0\x07"
+
+const PROGRESS_CLEAR = "\x1b]9;4;0;0\x07"
+
+const CLEAR_ITERM2_PROGRESS = "\x1b]9;4;0;\x07"
+
+type TabRing = { available: bool, wrap: "tmux" | "screen" | "", ringing: bool }
+
+let ring: TabRing = { available: false, wrap: "", ringing: false }
+
+function wrapForMultiplexer(sequence: string, wrap: "tmux" | "screen" | ""): string {
+  if (wrap == "tmux") {
+    return `\x1bPtmux;${sequence.split("\x1b").join("\x1b\x1b")}\x1b\\`
+  }
+  return wrap == "screen" ? `\x1bP${sequence}\x1b\\` : sequence
+}
+
+function multiplexer(): "tmux" | "screen" | "" uses shell {
+  if (shell.env("TMUX") != null) {
+    return "tmux"
+  }
+  return shell.env("STY") != null ? "screen" : ""
+}
+
+door function armTabRing(available: bool, wrap: "tmux" | "screen" | "") {
+  ring = { available, wrap, ringing: false }
+}
+
+door function tabRing(live: bool): string {
+  if (live == ring.ringing || (live && !ring.available)) {
+    return ""
+  }
+  ring.ringing = live
+  return wrapForMultiplexer(live ? PROGRESS_INDETERMINATE : PROGRESS_CLEAR, ring.wrap)
+}
+
+door function tabRingLeave(): string {
+  return ring.available ? wrapForMultiplexer(CLEAR_ITERM2_PROGRESS, ring.wrap) : ""
+}

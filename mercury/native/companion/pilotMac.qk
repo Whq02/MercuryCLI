@@ -1,0 +1,128 @@
+type Watch = { tap: int, source: int }
+const AX = "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
+const SHIFT = 0x20000
+const CONTROL = 0x40000
+const OPTION = 0x80000
+const COMMAND = 0x100000
+
+door function paste(): pilotUi.Input uses shell fails system.Missing {
+  const board = windowMac.get(windowMac.cls("NSPasteboard"), "generalPasteboard")
+  const key = system.word(windowNative.symbol(windowMac.KIT, "NSPasteboardTypeString"), 8)
+  const text = system.call(windowMac.send(), "ppp>p", [board, windowMac.sel("stringForType:"), key])
+  if (text == 0) { return { key: "other" } }
+  if (windowMac.get(text, "length") > companionWire.COMPANION_MAX_TEXT_BYTES) { return { key: "long" } }
+  const bytes = windowMac.get(text, "UTF8String")
+  return { key: "text", text: bytes == 0 ? "" : system.text(bytes) }
+}
+
+door function input(code: int, flags: int, event: int): pilotUi.Input uses shell fails system.Missing {
+  const shift = (flags & SHIFT) != 0
+  const cmd = (flags & COMMAND) != 0
+  const ctrl = (flags & CONTROL) != 0
+  const alt = (flags & OPTION) != 0
+  if (cmd && ([48, 49, 50].includes(code) || shift && [20, 21, 23].includes(code) || alt && code == 53 || ctrl && code == 12) || ctrl && (code == 49 || code >= 123 && code <= 126)) { return { key: "leave" } }
+  if (cmd && !ctrl && !alt) {
+    if (code == 0) { return { key: "all" } }
+    if (code == 9) { return paste() }
+    if (code == 123 || code == 124) { return { key: code == 123 ? "home" : "end", shift } }
+  }
+  if (cmd || ctrl) { return { key: "other" } }
+  switch (code) {
+    case 53: return { key: "close" }
+    case 36, 76: return { key: "send" }
+    case 123: return { key: "left", shift }
+    case 124: return { key: "right", shift }
+    case 115, 126: return { key: "home", shift }
+    case 119, 125: return { key: "end", shift }
+    case 51: return { key: "backspace" }
+    case 117: return { key: "delete" }
+  }
+  const bytes = system.memory(72)
+  system.call(windowMac.cg("CGEventKeyboardGetUnicodeString"), "pppp>v", [event, 32, bytes, bytes + 8])
+  const value = windowNative.unicode(bytes + 8, Math.min(32, system.word(bytes, 8)))
+  system.release(bytes)
+  return pilotInput.typed(value)
+}
+
+function modifier(code: int, flags: int): { name: string, down: bool } {
+  const option = code == 58 || code == 61
+  const pair = option ? 0x60 : code == 59 || code == 62 ? 0x2001 : code == 54 || code == 55 ? 0x18 : 6
+  const side = code == 58 ? 32 : code == 61 ? 64 : code == 59 ? 1 : code == 62 ? 0x2000 : code == 54 ? 16 : code == 55 ? 8 : code == 56 ? 2 : 4
+  const aggregate = option ? OPTION : pair == 0x2001 ? CONTROL : pair == 0x18 ? COMMAND : SHIFT
+  const down = (flags & pair) == 0 ? (flags & aggregate) != 0 : (flags & side) != 0
+  const alone = (flags & (pair ^ side)) == 0
+  const name = alone && option && (flags & (SHIFT | COMMAND | CONTROL)) == 0 ? "option" : alone && code == 59 && (flags & (SHIFT | OPTION | COMMAND)) == 0 ? "ctrl" : "none"
+  return { name, down }
+}
+
+door function field(event: int, code: int): int uses shell fails system.Missing {
+  return system.call(windowMac.cg("CGEventGetIntegerValueField"), "pp>p", [event, code])
+}
+
+function handle(mut s: pilotUi.Scene, kind: int, event: int): bool uses shell, clock fails system.Missing {
+  if (kind >= 0xfffffffe) { pilotInput.lost(s); return false }
+  if (!s.access || !s.active || event == 0 || field(event, 41) != 0 || field(event, 45) != 1) { return false }
+  const now = pilotInput.now()
+  if (kind == 1 || kind == 2 || kind == 5 || kind == 6) {
+    const xy = location(event)
+    return pilotUi.pointer(s, kind == 1 ? "down" : kind == 2 ? "up" : "move", xy.x, xy.y, now)
+  }
+  if (kind != 10 && kind != 11 && kind != 12) { pilotUi.leave(s); return false }
+  const code = field(event, 9)
+  if (code < 0 || code > 255) { pilotUi.leave(s); return false }
+  const flags = flagsOf(event)
+  const mod = kind == 12 ? modifier(code, flags) : null
+  const down = mod == null ? kind == 10 : mod.down
+  const repeated = kind == 10 && field(event, 8) != 0
+  const mapped: pilotUi.Input = kind == 10 && s.open ? input(code, flags, event) : { key: "other" }
+  return pilotUi.key(s, code, down, repeated, mod?.name, mapped, now)
+}
+
+door function location(event: int): canvas.Point uses shell fails system.Missing {
+  const xy = system.reals(windowMac.cg("CGEventGetLocation"), "p>2", [event], [])
+  return { x: xy[0], y: xy[1] }
+}
+
+door function flagsOf(event: int): int uses shell fails system.Missing {
+  return system.call(windowMac.cg("CGEventGetFlags"), "p>p", [event])
+}
+
+door function tap(_proxy: int, kind: int, event: int, _context: int): int uses shell, clock {
+  const value = pilotInput.take()
+  if (value == null) { return event }
+  let s: pilotUi.Scene = value
+  let taken = false
+  try {
+    s.consumed = false
+    taken = handle(s, kind & 0xffffffff, event)
+    if (s.consumed) { pilotSignal.consumed(system.call(windowMac.cg("CGEventGetTimestamp"), "p>p", [event]) / 1000000) }
+  } catch (e: system.Missing) {
+    pilotInput.lost(s)
+  }
+  pilotInput.received(s)
+  return taken ? 0 : event
+}
+
+door function attach(): Watch | null uses shell, clock fails system.Missing {
+  if (system.call(windowMac.cg("CGPreflightListenEventAccess"), ">b", []) == 0 || system.call(windowMac.cg("CGPreflightPostEventAccess"), ">b", []) == 0 || system.call(windowNative.symbol(AX, "AXIsProcessTrusted"), ">b", []) == 0) { return null }
+  let mask = 0
+  for (const code of [1, 2, 3, 5, 6, 10, 11, 12, 22, 25]) { mask |= 1 << code }
+  const port = system.call(windowMac.cg("CGEventTapCreate"), "pppppp>p", [1, 0, 0, mask, system.callback(tap), 0])
+  if (port == 0) { return null }
+  const source = system.call(windowMac.cf("CFMachPortCreateRunLoopSource"), "ppp>p", [0, port, 0])
+  if (source == 0) { windowMac.release(port); return null }
+  const loop = system.call(windowMac.cf("CFRunLoopGetMain"), ">p", [])
+  system.call(windowMac.cf("CFRunLoopAddSource"), "ppp>v", [loop, source, system.word(windowMac.cf("kCFRunLoopDefaultMode"), 8)])
+  system.call(windowMac.cg("CGEventTapEnable"), "pp>v", [port, 1])
+  const watch: Watch = { tap: port, source }
+  if (system.call(windowMac.cg("CGEventTapIsEnabled"), "p>b", [port]) == 0) { detach(watch); return null }
+  return watch
+}
+
+door function detach(watch: Watch) uses shell fails system.Missing {
+  system.call(windowMac.cg("CGEventTapEnable"), "pp>v", [watch.tap, 0])
+  system.call(windowMac.cf("CFMachPortInvalidate"), "p>v", [watch.tap])
+  system.call(windowMac.cf("CFRunLoopSourceInvalidate"), "p>v", [watch.source])
+  windowMac.release(watch.source)
+  windowMac.release(watch.tap)
+}

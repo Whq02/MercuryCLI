@@ -1,0 +1,343 @@
+const SELECT_LANE_EXTS = [".js", ".jsx", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".tsx"]
+const GLOB_EXTENSION = regex.compile("(\\.[A-Za-z0-9]+)\\z", "")
+
+type Ran = { result: string, modelText?: string, outcome: dialog.ToolEffectOutcome, changedPaths: string[] | null, previewId: string, changeView: json.Value }
+
+function ran(result: string, outcome: dialog.ToolEffectOutcome): Ran {
+  return { result, outcome, changedPaths: null, previewId: "", changeView: null }
+}
+
+function changeViewFromPreview(preview: structureContracts.StructurePreview, state: string, clean: int, failed: int): json.Value {
+  let rows: json.Value[] = []
+  for (const f of preview.files) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("file", f.file)
+    row.set("hunks", wirecore.parse(json.stringify(f.hunks)))
+    if (f.omittedHunks > 0) {
+      row.set("omittedHunks", f.omittedHunks)
+    }
+    row.set("changedLines", f.changedLines)
+    rows.push({ kind: "map", map: row })
+  }
+  let diagnostics: Map<string, json.Value> = new Map()
+  if (state == "applied") {
+    diagnostics.set("clean", clean)
+    diagnostics.set("failed", failed)
+  } else {
+    diagnostics.set("planned", preview.diagnosticsPlanned.length)
+  }
+  let view: Map<string, json.Value> = new Map()
+  view.set("state", state)
+  view.set("action", preview.transform.action)
+  view.set("files", { kind: "list", list: rows })
+  view.set("matchCount", preview.matchCount)
+  view.set("diagnostics", { kind: "map", map: diagnostics })
+  view.set("refs", { kind: "list", list: [`mercury://structure/preview/${preview.id}`] })
+  return { kind: "map", map: view }
+}
+
+failure Lacking { error: ideResult.Note }
+
+function note(pair: ideResult.Note): Ran {
+  return { ...ran(pair.today, "failed"), modelText: pair.text }
+}
+
+function transformFrom(input: StructureTool.Input): structureContracts.StructureTransform fails Lacking {
+  const action = input.action ?? ""
+  const replacement = input.replacement
+  const to = input.to ?? ""
+  if (action == "replace") {
+    if (replacement == null) {
+      fail Lacking { error: ideResultWords.STRUCT_REPLACE }
+    }
+    return { action: "replace", replacement }
+  }
+  if (action == "insert-before" || action == "insert-after") {
+    if (replacement == null) {
+      fail Lacking { error: ideResult.fill(ideResultWords.STRUCT_INSERT, { action: action }) }
+    }
+    return action == "insert-before" ? { action: "insert-before", text: replacement } : { action: "insert-after", text: replacement }
+  }
+  if (action == "rename") {
+    if (to == "") {
+      fail Lacking { error: ideResultWords.STRUCT_RENAME }
+    }
+    return { action: "rename", to }
+  }
+  if (action == "remove") {
+    return { action: "remove" }
+  }
+  if (action == "replace-import") {
+    const module = input.newModule ?? ""
+    if (module == "") {
+      fail Lacking { error: ideResultWords.STRUCT_IMPORT }
+    }
+    return { action: "replace-import", module }
+  }
+  if (action == "replace-callee") {
+    if (to == "") {
+      fail Lacking { error: ideResultWords.STRUCT_CALLEE }
+    }
+    return { action: "replace-callee", to }
+  }
+  if (action == "set-value") {
+    const value = input.newValue
+    if (value == null) {
+      fail Lacking { error: ideResultWords.STRUCT_VALUE }
+    }
+    return { action: "set-value", value }
+  }
+  fail Lacking { error: ideResultWords.STRUCT_ACTION }
+}
+
+function describeQueryResult(r: structureContracts.StructureQueryResult): ideResult.Note {
+  const head = `${r.id}: ${r.matches.length} match(es) \u{b7} parsed ${r.parsed}/${r.scanned} scanned \u{b7} ${r.elapsedMs}ms`
+  let lines: string[] = []
+  for (const m of r.matches.slice(0, 30)) {
+    lines.push(`  ${m.id} ${m.file}:${m.range.startLine}:${m.range.startCol} [${m.kind}] ${m.context}`)
+  }
+  if (r.matches.length > 30) {
+    lines.push(`  \u{2026} +${r.matches.length - 30} more (mercury://structure/query/${r.id})`)
+  }
+  for (const f of r.parseFailures) {
+    lines.push(`  PARSE-FAIL ${f.file}: ${f.message}`)
+  }
+  lines.push(`record: mercury://structure/query/${r.id}`)
+  const tail = "\n" + lines.join("\n")
+  if (!r.truncated) return ideResult.verbatim(head + tail)
+  const prefix = head + " \u{b7} "
+  return { today: prefix + ideStructureWords.TRUNCATED.today + tail, text: prefix + ideStructureWords.TRUNCATED.text + tail }
+}
+
+function runOp(input: StructureTool.Input, owner: string, root: string): Ran uses files, shell, network, clock, random {
+  if (input.op == "query") {
+    let query: structureContracts.StructureQuery = {}
+    const select = input.select
+    if (select != null) {
+      query.select = select
+    }
+    const name = input.name
+    if (name != null) {
+      query.name = name
+    }
+    const callee = input.callee
+    if (callee != null) {
+      query.callee = callee
+    }
+    const module = input.module
+    if (module != null) {
+      query.module = module
+    }
+    const value = input.value
+    if (value != null) {
+      query.value = value
+    }
+    const within = input.within
+    if (within != null) {
+      query.within = within
+    }
+    const globs = input.files
+    if (globs != null) {
+      query.files = globs
+    }
+    const limit = input.limit
+    if (limit != null) {
+      query.limit = math.floor(limit)
+    }
+    const result = structureQuery.runStructureQuery(root, query) catch (e: grammarFacility.Unavailable) {
+      return ran(e.note, "failed")
+    }
+    structureStore.rememberQuery(owner, result)
+    const summary = describeQueryResult(result)
+    return { ...ran(summary.today, result.matches.length > 0 ? "succeeded" : "no-change"), modelText: resultText.changed(summary.today, summary.text) }
+  }
+  if (input.op == "preview") {
+    const queryId = input.queryId ?? structureStore.latestQueryId(owner)
+    if (queryId == null || queryId == "") {
+      return note(ideResultWords.STRUCT_NO_QUERY)
+    }
+    const queryResult = structureStore.getQuery(owner, queryId)
+    if (queryResult == null) {
+      return note(ideResult.fill(ideResultWords.STRUCT_QUERY_GONE, { queryId: queryId }))
+    }
+    const transform = transformFrom(input) catch (e: Lacking) {
+      return note(e.error)
+    }
+    const preview = structureTransform.buildPreview(owner, queryResult, input.matchIds ?? null, transform) catch (e: structureTransform.PreviewRefused) {
+      return note(ideResult.join(ideResultWords.STRUCT_PREVIEW_REFUSED, " ", e.reason))
+    }
+    let lines = [`${preview.id} [proposed] ${preview.transform.action} \u{2014} ${preview.matchCount} match(es) \u{b7} ${preview.files.length} file(s) \u{b7} ~${preview.totalChangedLines} changed line(s)`]
+    let modelLines = [lines[0]]
+    for (const f of preview.files) {
+      let pairs: string[] = []
+      for (let i = 0; i < f.before.length; i += 1) {
+        pairs.push(`    - ${f.before[i]}\n    + ${i < f.after.length ? f.after[i] : ""}`)
+      }
+      const diff = `  ${f.file}: ${f.edits.length} edit(s), ~${f.changedLines} line(s)\n${pairs.join("\n")}`
+      if (f.edits.length > f.before.length) {
+        const hidden = ideResult.fill(ideStructureWords.HIDDEN, { count: `${f.edits.length - f.before.length}`, total: `${f.edits.length}` })
+        lines.push(diff + "\n    " + hidden.today)
+        modelLines.push(diff + "\n    " + hidden.text)
+      } else {
+        lines.push(diff)
+        modelLines.push(diff)
+      }
+    }
+    const diagnostics = ideResult.fill(ideResultWords.STRUCT_DIAGNOSTICS, { names: preview.diagnosticsPlanned.join(", ") })
+    const instruction = ideResult.fill(ideResultWords.STRUCT_SAVED, { id: preview.id })
+    const record = `record: mercury://structure/preview/${preview.id}`
+    const modelText = modelLines.concat([diagnostics.text, instruction.text, record]).join("\n")
+    lines.push(diagnostics.today, instruction.today, record)
+    return { result: lines.join("\n"), modelText, outcome: "succeeded", changedPaths: null, previewId: preview.id, changeView: changeViewFromPreview(preview, "proposed", 0, 0) }
+  }
+  if (input.op == "apply") {
+    const previewId = input.previewId ?? ""
+    if (previewId == "") {
+      return note(ideResultWords.STRUCT_NEEDS_PREVIEW)
+    }
+    const target = structureStore.getPreview(owner, previewId)
+    const outcome = structureTransform.applyPreview(owner, previewId) catch (e: structureTransform.ApplyRefused) {
+      return note(ideResult.join(ideResult.fill(ideResultWords.STRUCT_APPLY_REFUSED, { code: e.code }), " ", e.reason))
+    }
+    const applied = ideResult.fill(ideStructureWords.APPLIED, { id: previewId, count: `${outcome.changedPaths.length}` })
+    let lines: string[] = []
+    let clean = 0
+    for (const d of outcome.diagnostics) {
+      lines.push(`  ${d.ok ? "clean" : "FAIL "} ${d.file}${d.message != "" ? ` \u{2014} ${d.message}` : ""}`)
+      if (d.ok) {
+        clean += 1
+      }
+    }
+    const note = outcome.preview.note
+    lines.push(`evidence: ${outcome.evidenceRefs.length > 0 ? outcome.evidenceRefs.join(" \u{b7} ") : "none"}${note != null ? ` \u{2014} ${note}` : ""}`)
+    const record = ideResult.fill(ideStructureWords.RECORD, { id: previewId })
+    const body = [applied.today, ideStructureWords.PARSE.today].concat(lines).concat([record.today]).join("\n")
+    const modelText = [applied.text, ideStructureWords.PARSE.text].concat(lines).concat([record.text]).join("\n")
+    return { result: body, modelText, outcome: "succeeded", changedPaths: outcome.changedPaths, previewId, changeView: target == null ? null : changeViewFromPreview(target, "applied", clean, outcome.diagnostics.length - clean) }
+  }
+  const queryId = input.queryId ?? structureStore.latestQueryId(owner)
+  const queryResult = queryId == null || queryId == "" ? null : structureStore.getQuery(owner, queryId)
+  if (queryResult == null) {
+    return note(ideResultWords.STRUCT_EXPLAIN_QUERY)
+  }
+  const wanted = input.matchId ?? ""
+  let match: structureContracts.StructureMatch | null = null
+  for (const m of queryResult.matches) {
+    if (m.id == wanted) {
+      match = m
+      break
+    }
+  }
+  if (match == null) {
+    return note(ideResult.fill(ideResultWords.STRUCT_MISSING_MATCH, { wanted: wanted, id: queryResult.id }))
+  }
+  const full = paths.join(filesPath.style(), queryResult.root, match.file)
+  let text = ""
+  try {
+    text = files.read(full)
+  } catch (e: files.NotFound) {
+    return note(ideResult.fill(ideStructureWords.UNREADABLE, { file: match.file, error: structureQuery.nodeFailure(false, "open", full) }))
+  } catch (e: files.Denied) {
+    return note(ideResult.fill(ideStructureWords.UNREADABLE, { file: match.file, error: structureQuery.nodeFailure(true, "open", full) }))
+  }
+  const explained = structureQuery.explain(queryResult.root, match.file, text, queryResult.query, match.id) catch (e: grammarFacility.Unavailable) {
+    return ran(e.note, "failed")
+  }
+  if (explained.parseError != "") {
+    return note(ideResult.fill(ideResultWords.STRUCT_PARSE_FAILED, { file: match.file, error: explained.parseError }))
+  }
+  const ancestry = explained.ancestry
+  if (ancestry == null) {
+    return note(ideResult.fill(ideResultWords.STRUCT_STALE, { id: match.id }))
+  }
+  return ran([`${match.id} ${match.file}:${match.range.startLine}:${match.range.startCol}`, `kind: ${match.kind}`, `ancestry: ${ancestry.join(" \u{2192} ")}`, `text: ${match.text.split("\n").slice(0, 6).join("\n      ")}`].join("\n"), "no-change")
+}
+
+function validateInput(input: StructureTool.Input, offered: string[]): tool.Validation uses shell {
+  const globs = input.files ?? []
+  for (const file of globs) {
+    const pathRefusal = filesPath.controlCharacterPathRefusal(file)
+    if (pathRefusal != null) {
+      return pathRefusal
+    }
+  }
+  if (!structureContracts.structureEnabled()) {
+    return ideResult.report(ideResultWords.STRUCT_DISABLED)
+  }
+  if (input.op == "query" && (input.select ?? "") == "") {
+    return ideResult.report(ideResult.fill(ideResultWords.STRUCT_SELECT, { choices: structureContracts.STRUCTURE_SELECTS.join(" \u{b7} ") }))
+  }
+  if (input.op == "query" && globs.length > 0) {
+    let foreign = 0
+    for (const glob of globs) {
+      const found = regex.find(GLOB_EXTENSION, glob, 0)
+      if (found != null && !SELECT_LANE_EXTS.includes(glob.slice(found.start, found.end).toLowerCase())) {
+        foreign += 1
+      }
+    }
+    if (foreign == globs.length) {
+      const reason = offered.includes("AstSearch") ? ideStructureWords.FOREIGN_AST : ideStructureWords.FOREIGN
+      return ideResult.report(ideResult.fill(reason, { globs: globs.join(", ") }))
+    }
+  }
+  if (input.op == "preview" && (input.action ?? "") == "") {
+    return ideResult.report(ideResultWords.STRUCT_PREVIEW_ACTION)
+  }
+  if (input.op == "apply" && (input.previewId ?? "") == "") {
+    return ideResult.report(ideResultWords.STRUCT_APPLY_ID)
+  }
+  if (input.op == "explain" && (input.matchId ?? "") == "") {
+    return ideResult.report(ideResultWords.STRUCT_EXPLAIN_ID)
+  }
+  return ""
+}
+
+function checkPermissions(given: json.Value, _context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  if (wirecore.text(given, "op") != "apply") {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  const previewId = wirecore.text(given, "previewId")
+  const preview = previewId == "" ? null : structureStore.getPreview(resolveOwner.processOwnerForLane(seat == "" ? null : seat), previewId)
+  if (preview != null) {
+    const root = preview.root
+    const leased = filesystem.leaseDenialForWrite(preview.files.map(file => paths.join(filesPath.style(), root, file.file)), seat)
+    if (leased != null) {
+      return leased
+    }
+  }
+  const message = `Structure apply${previewId != "" ? ` ${previewId}` : ""} (writes the previewed multi-file transformation)`
+  return { behavior: "passthrough", message, decisionReason: { type: "other", reason: message } }
+}
+
+function validated(given: json.Value, use: tool.Use): tool.Validation uses shell {
+  const input = json.parse<StructureTool.Input>(json.stringify(given)) catch {
+    return prompts.FIELDS
+  }
+  return validateInput(input, use.offered)
+}
+
+function structureCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random fails tools.Refused {
+  const input = json.parse<StructureTool.Input>(json.stringify(given)) catch {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const startedAt = clock.now()
+  const op = runOp(input, resolveOwner.processOwnerForLane(use.seat == "" ? null : use.seat), filesCwd.getCwd(use.seat))
+  let output: Map<string, json.Value> = new Map()
+  output.set("op", input.op)
+  output.set("result", op.result)
+  output.set("outcome", op.outcome)
+  const changedPaths = op.changedPaths
+  if (changedPaths != null) {
+    output.set("changedPaths", wirecore.parse(json.stringify(changedPaths)))
+  }
+  if (op.changeView != null) {
+    output.set("changeView", op.changeView)
+  }
+  let effect = tool.effect(op.outcome, `structure.${input.op}`, changedPaths ?? [], op.result, startedAt)
+  if (op.previewId != "") {
+    let details: Map<string, json.Value> = new Map()
+    details.set("previewId", op.previewId)
+    effect = { ...effect, details: { kind: "map", map: details } }
+  }
+  return { kind: "result", id: use.id, text: op.result, modelText: op.modelText, failed: false, toolUseResult: { kind: "map", map: output }, effect }
+}

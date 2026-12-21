@@ -1,0 +1,153 @@
+type Drain = { dispatchId: string, sessionId: string }
+
+type Pumped = { note: contracts.ControlNote | null, refresh: bool, drains: Drain[] }
+
+function handedBack(): int uses files, shell, screen, network, clock, random, secrets {
+  let count = 0
+  const marker = concourseSnapshot.readConcoursePendingHandback()
+  if (marker != null && attachedSession.completeHandback(marker.kind, marker.sessionId, marker.mintedAtMs)) {
+    count += 1
+  }
+  return count + attachedSession.healStaleAttachRecords()
+}
+
+function deliverHeld(now: int): bool uses files, shell, network, clock {
+  const deliveries = concourseSnapshot.readConcourseHeldDeliveries()
+  if (deliveries.size == 0) {
+    return false
+  }
+  let refreshed = false
+  const workers = [...concourseStore.readSessionWorkers().values()]
+  const ledger = concourseDispatch.readConcourseDispatches()
+  for (const [sessionId, held] of deliveries) {
+    const drec = ledger.get(held.clientMessageId)
+    if (drec == null || drec.heldReason == null || drec.state != "queued") {
+      concourseSnapshot.writeConcourseHeldDelivery(sessionId, null, now)
+      continue
+    }
+    const w = workers.find(x => x.sessionId == sessionId && x.endedAt == null)
+    if (w == null || w.attachedAt != null || w.pausedAt != null || w.attachRequestedAt != null) {
+      continue
+    }
+    let asked: Map<string, json.Value> = new Map()
+    asked.set("op", jsonvalue.text("concourseDispatch"))
+    asked.set("clientMessageId", jsonvalue.text(held.clientMessageId))
+    asked.set("prompt", jsonvalue.text(held.text))
+    asked.set("workspaceDir", jsonvalue.text(""))
+    asked.set("targetSessionId", jsonvalue.text(sessionId))
+    asked.set("by", jsonvalue.text("operator"))
+    const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 15000 })
+    if (reply.ok || protocol.text(reply.fields, "heldReason") == "") {
+      concourseSnapshot.writeConcourseHeldDelivery(sessionId, null, now)
+      refreshed = true
+    }
+  }
+  return refreshed
+}
+
+function sweepNeedsYou(snap: contracts.ConcourseSnapshotV1) uses files, shell, clock, random {
+  if (snap.needsYou.length == 0) {
+    return
+  }
+  const hostId = processState.getSessionId()
+  const workerRecs = [...concourseStore.readSessionWorkers().values()]
+  const ledger = concourseDispatch.readConcourseDispatches()
+  for (const ny of snap.needsYou.slice(0, 12)) {
+    const sid = ny.sessionId
+    if (sid == hostId || sid.startsWith("folder:")) {
+      continue
+    }
+    let stale = false
+    if (sid.startsWith("dispatch:")) {
+      const drow = ledger.get(sid.slice(9))
+      stale = drow != null && (drow.sessionId != null || (drow.reason ?? "").startsWith("withdrawn"))
+    } else {
+      stale = workerRecs.some(r => r.sessionId == sid && r.endedAt != null) && !workerRecs.some(r => r.sessionId == sid && r.endedAt == null)
+    }
+    if (stale) {
+      obligations.resolveObligation(ny.obligationId, { kind: "superseded", by: "board-sweep", scope: "switchboard" }, null) catch (e: storeLock.LockBusy) {
+      }
+    }
+  }
+}
+
+function blockCleared(reason: string | null, rec: concourseDispatch.ConcourseDispatchRecordV1, snap: contracts.ConcourseSnapshotV1): bool uses files, shell, clock {
+  if (reason == "seat") {
+    return snap.counts.live < concourseAdmission.effectiveSeatCeiling()
+  }
+  if (reason == "repo-held") {
+    let rows: contracts.ConcourseRowV1[] = []
+    for (const g of snap.groups) {
+      for (const r of g.rows) {
+        rows.push(r)
+      }
+    }
+    return !rows.some(r => r.workspaceDir == rec.workspaceId && r.worktreeBranch == null && !r.sessionId.startsWith("dispatch:") && r.state != "queued" && r.state != "stopped")
+  }
+  if (reason == "no-repository" || reason == "unborn-head") {
+    const workspaceId = rec.workspaceId
+    return workspaceId != null && concourseWorktrees.workspaceKindOf(workspaceId) == "git"
+  }
+  return false
+}
+
+function admitHeld(snap: contracts.ConcourseSnapshotV1, now: int, mut out: Pumped) uses files, shell, network, clock {
+  const held = concourseSnapshot.readConcourseHeldDispatch()
+  if (held == null) {
+    return
+  }
+  const prompt = held.prompt
+  if (prompt == null) {
+    return
+  }
+  const rec = concourseDispatch.readConcourseDispatches().get(held.clientMessageId)
+  if (rec == null) {
+    return
+  }
+  const placed = rec.sessionId
+  if (placed != null && rec.state != "queued" && rec.state != "failed") {
+    out.drains.push({ dispatchId: held.clientMessageId, sessionId: placed })
+    concourseSnapshot.writeConcourseHeldDispatch(null, now)
+    return
+  }
+  if (rec.state != "queued" || rec.heldReason == null || placed != null) {
+    return
+  }
+  if (!blockCleared(concourseDispatch.normalizeHoldReason(rec.heldReason), rec, snap)) {
+    return
+  }
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", jsonvalue.text("concourseDispatch"))
+  asked.set("clientMessageId", jsonvalue.text(held.clientMessageId))
+  asked.set("by", jsonvalue.text("operator"))
+  asked.set("prompt", jsonvalue.text(prompt))
+  for (const [key, value] of held.op) {
+    asked.set(key, value)
+  }
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 15000 })
+  if (!reply.ok) {
+    return
+  }
+  concourseSnapshot.writeConcourseHeldDispatch(null, now)
+  const branch = protocol.text(reply.fields, "branchName")
+  out.note = { state: "applied", reason: branch != "" ? `the queued session started on worktree ${branch}` : "the queued session started \u{2014} its block cleared" }
+  const sessionId = protocol.text(reply.fields, "sessionId")
+  if (sessionId != "") {
+    out.drains.push({ dispatchId: held.clientMessageId, sessionId })
+  }
+  out.refresh = true
+}
+
+function useConcourseAdmissionPump(snap: contracts.ConcourseSnapshotV1, now: int): Pumped uses files, shell, screen, network, clock, random, secrets {
+  let out: Pumped = { note: null, refresh: false, drains: [] }
+  if (handedBack() > 0) {
+    out.note = { state: "applied", reason: "the session was handed back \u{2014} it lives on the board again" }
+    out.refresh = true
+  }
+  if (deliverHeld(now)) {
+    out.refresh = true
+  }
+  sweepNeedsYou(snap)
+  admitHeld(snap, now, out)
+  return out
+}

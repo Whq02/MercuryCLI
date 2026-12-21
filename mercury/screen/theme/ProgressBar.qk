@@ -1,0 +1,7 @@
+function ProgressBar(ratio: float, width: int, fillColor: int, emptyColor: int): string {
+  const safeWidth = max(0, width)
+  const clamped = ratio < 0.0 ? 0.0 : (ratio > 1.0 ? 1.0 : ratio)
+  const span: float = safeWidth
+  const full = min(safeWidth, Math.round(clamped * span))
+  return color.paint(repeat(glyphs.GLYPH.barFull, full).join(""), fillColor) + color.paint(repeat(glyphs.GLYPH.barEmpty, safeWidth - full).join(""), emptyColor)
+}

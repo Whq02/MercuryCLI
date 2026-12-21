@@ -1,0 +1,10 @@
+const WORKTREE_LIST_TIMEOUT_MS = 5000
+
+function getWorktreePathsPortable(cwd: string): string[] uses files, shell {
+  const argv = spawnArgs.gitArgs(["worktree", "list", "--porcelain"], cwd)
+  const result = worktreeGit.runGitProgram([gitExe.gitExe(), ...argv], cwd, WORKTREE_LIST_TIMEOUT_MS)
+  if (result.code != 0 || result.stdout == "") {
+    return []
+  }
+  return worktreePaths.listedPaths(result.stdout)
+}

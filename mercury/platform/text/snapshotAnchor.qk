@@ -1,0 +1,145 @@
+type ParsedAnchor =
+  | { kind: "full", digest: string, startLine: int, lineCount: int }
+  | { kind: "range", digest: string, startLine: int, lineCount: int }
+
+type AnchorCheck = { ok: bool, reason: "" | "stale" | "malformed", currentAnchor: string | null, rereadHint: string }
+
+function normalizeForAnchor(text: string): string {
+  const unmarked = text.startsWith("\u{feff}") ? text.slice(3) : text
+  return unmarked.includes("\r\n") ? unmarked.split("\r\n").join("\n") : unmarked
+}
+
+function digest12(normalized: string): string {
+  return hash.sha256Hex(normalized).slice(0, 12)
+}
+
+function mintFileAnchor(content: string): string {
+  return `fa:${digest12(normalizeForAnchor(content))}`
+}
+
+function mintRangeAnchor(rangeContent: string, startLine: int, lineCount: int): string {
+  return `ra:${digest12(normalizeForAnchor(rangeContent))}:L${startLine}+${lineCount}`
+}
+
+function hexDigits(text: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    if (!((c >= "0" && c <= "9") || (c >= "a" && c <= "f"))) {
+      return false
+    }
+  }
+  return true
+}
+
+function decimal(text: string, positive: bool): bool {
+  if (text == "" || (positive && text[0] == "0")) {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] < "0" || text[i] > "9") {
+      return false
+    }
+  }
+  return true
+}
+
+function labelled(text: string): bool {
+  const lead = text.trimStart()
+  return lead.startsWith("anchor") && lead.slice(6).trimStart().startsWith(":")
+}
+
+function wrapped(anchor: string): bool {
+  const folded = anchor.toLowerCase()
+  for (let open = folded.indexOf("("); open >= 0; open = folded.indexOf("(", open + 1)) {
+    if (labelled(folded.slice(open + 1))) {
+      return true
+    }
+  }
+  return labelled(folded)
+}
+
+function anchorSpellingFault(anchor: string): string {
+  if (wrapped(anchor)) {
+    return "carries the \"(anchor: …)\" wrapper around the value; pass only the fa:… or ra:… value"
+  }
+  if (anchor != anchor.trim()) {
+    return "carries surrounding whitespace"
+  }
+  if (!anchor.startsWith("fa:") && !anchor.startsWith("ra:")) {
+    return `starts with ${json.stringify(anchor.slice(0, 3))} where an anchor starts with "fa:" (the whole file) or "ra:" (a line range)`
+  }
+  const kind = anchor.slice(0, 2)
+  const afterKind = anchor.slice(3)
+  const colon = afterKind.indexOf(":")
+  const digest = colon < 0 ? afterKind : afterKind.slice(0, colon)
+  const rest = colon < 0 ? "" : afterKind.slice(colon)
+  if (!hexDigits(digest)) {
+    return `has a character outside 0-9 and a-f in its digest ${json.stringify(digest)}`
+  }
+  if (digest.length != 12) {
+    return `has ${digest.length} hex characters after "${kind}:" where the digest has exactly 12`
+  }
+  if (kind == "fa") {
+    return `carries ${json.stringify(rest)} after the 12-character digest; a whole-file anchor ends with the digest`
+  }
+  if (rest == "") {
+    return "is missing its \":L<start>+<count>\" range after the digest"
+  }
+  const plus = rest.indexOf("+")
+  if (!rest.startsWith(":L") || plus < 0 || !decimal(rest.slice(2, plus), true) || !decimal(rest.slice(plus + 1), true)) {
+    return `has a range ${json.stringify(rest)} that is not ":L<start>+<count>" with both counts above zero`
+  }
+  return "is not a valid anchor"
+}
+
+function parseAnchor(anchor: string): ParsedAnchor | null {
+  if (anchor.startsWith("fa:") && anchor.length == 15 && hexDigits(anchor.slice(3))) {
+    return { kind: "full", digest: anchor.slice(3), startLine: 0, lineCount: 0 }
+  }
+  if (!anchor.startsWith("ra:") || anchor.length < 19 || !hexDigits(anchor.slice(3, 15)) || anchor.slice(15, 17) != ":L") {
+    return null
+  }
+  const rest = anchor.slice(17)
+  const plus = rest.indexOf("+")
+  if (plus < 0 || !decimal(rest.slice(0, plus), false) || !decimal(rest.slice(plus + 1), false)) {
+    return null
+  }
+  const startLine = int(rest.slice(0, plus)) ?? 0
+  const lineCount = int(rest.slice(plus + 1)) ?? 0
+  if (startLine < 1 || lineCount < 1) {
+    return null
+  }
+  return { kind: "range", digest: anchor.slice(3, 15), startLine, lineCount }
+}
+
+function sliceRange(normalizedContent: string, startLine: int, lineCount: int): string {
+  return normalizedContent.split("\n").slice(startLine - 1, startLine - 1 + lineCount).join("\n")
+}
+
+function checkAnchor(expectedAnchor: string, currentFullContent: string, filePath: string): AnchorCheck {
+  const parsed = parseAnchor(expectedAnchor)
+  if (parsed == null) {
+    return { ok: false, reason: "malformed", currentAnchor: null, rereadHint: `expected_anchor '${expectedAnchor}' ${anchorSpellingFault(expectedAnchor)}; the value to pass is the one a Read of ${filePath} shows after "anchor:"` }
+  }
+  const normalized = normalizeForAnchor(currentFullContent)
+  if (parsed.kind == "full") {
+    const current = `fa:${digest12(normalized)}`
+    if (current == expectedAnchor) {
+      return { ok: true, reason: "", currentAnchor: null, rereadHint: "" }
+    }
+    return { ok: false, reason: "stale", currentAnchor: current, rereadHint: `re-read ${filePath} (full file) to refresh the anchor` }
+  }
+  const current = `ra:${digest12(sliceRange(normalized, parsed.startLine, parsed.lineCount))}:L${parsed.startLine}+${parsed.lineCount}`
+  if (current == expectedAnchor) {
+    return { ok: true, reason: "", currentAnchor: null, rereadHint: "" }
+  }
+  const endLine = parsed.startLine + parsed.lineCount - 1
+  return { ok: false, reason: "stale", currentAnchor: current, rereadHint: `re-read lines ${parsed.startLine}-${endLine} of ${filePath} (offset: ${parsed.startLine}, limit: ${parsed.lineCount}) to refresh the anchor` }
+}
+
+function formatAnchorFailure(check: AnchorCheck, expectedAnchor: string): string {
+  if (check.reason == "malformed") {
+    return `Malformed anchor: ${check.rereadHint}`
+  }
+  return ["Stale anchor: the file content no longer matches the read that produced this anchor.", `expected_anchor: ${expectedAnchor}`, `Reread: ${check.rereadHint}`].join("\n")
+}

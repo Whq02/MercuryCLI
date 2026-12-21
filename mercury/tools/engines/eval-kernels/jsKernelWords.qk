@@ -1,0 +1,12 @@
+const COMMONJS_NAME = regex.compile("^(?:module|exports|__dirname|__filename) is not defined$", "")
+const NODE_CRYPTO_CALL = regex.compile("^crypto\\.[A-Za-z_$][\\w$]* is not a function$", "")
+
+function jsEnvironmentNotes(name: string, value: string): resultText.Pair[] {
+  if (name == "ReferenceError" && regex.test(COMMONJS_NAME, value)) {
+    return [evalResultWords.MODULE]
+  }
+  if (name == "TypeError" && regex.test(NODE_CRYPTO_CALL, value)) {
+    return [evalResultWords.CRYPTO]
+  }
+  return []
+}

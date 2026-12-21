@@ -1,0 +1,59 @@
+const NO_QUERY: resultText.Pair = { today: "Error: Missing query", text: "Error: No query" }
+
+const DOMAINS: resultText.Pair = { today: "allowed_domains and blocked_domains exclude each other; pass one of them", text: "Use allowed_domains or blocked_domains, not both." }
+
+const NO_SOURCE: resultText.Pair = { today: "No source answered; try another wording or another source.", text: "No reply from any source. Try other words or another source." }
+
+const CITE: resultText.Pair = { today: "Unverified web text; cite relevant URLs as markdown links.", text: "Unverified web text. Cite relevant URLs as Markdown links." }
+
+const WITHHELD: resultText.Pair = { today: "{hidden} of {total} hits withheld to keep this answer under about 2,000 tokens (characters/4)", text: "Omitted {hidden} of {total} hits to stay under ≈2,000 tokens (characters/4)." }
+
+const CACHE: resultText.Pair = { today: "answered from this session's search cache — the same query landed via {source} within the last {minutes} minutes; no door was knocked", text: "Session cache: same query via {source} in the last {minutes} minutes. No new request." }
+
+const TERMS: resultText.Pair = { today: "DuckDuckGo page scraping is on; its terms and acceptable-use policy apply, and automated requests may be refused; /config or MERCURY_SEARCH_KEYLESS=0 turns it off. https://duckduckgo.com/terms · https://duckduckgo.com/acceptable-use", text: "DuckDuckGo page scraping is on. Its terms and acceptable-use policy apply. DuckDuckGo can refuse automatic requests. To disable scraping, use /config or MERCURY_SEARCH_KEYLESS=0. https://duckduckgo.com/terms · https://duckduckgo.com/acceptable-use" }
+
+const DDG_OFF: resultText.Pair = { today: "DuckDuckGo page scraping is off (turned off in /config or by MERCURY_SEARCH_KEYLESS=0)", text: "DuckDuckGo page scraping is off (/config or MERCURY_SEARCH_KEYLESS=0)." }
+
+const EMPTY_NEXT: resultText.Pair = { today: "{message}; the next source answered", text: "{message}\nReply from the next source." }
+
+const EMPTY_LAST: resultText.Pair = { today: "{message}; no later source answered", text: "{message}\nNo reply from later sources." }
+
+const NO_LINKS: resultText.Pair = { today: "{source} found no matching links", text: "{source} found no matching links." }
+
+const NO_BACKEND: resultText.Pair = { today: "Web search has no open door for this session: {reason}", text: "No web search source for this session: {reason}" }
+
+const RATE: resultText.Pair = { today: "{source} rate-limited this client: {reason}", text: "{source} limited the request rate for this client: {reason}" }
+
+const SHAPE: resultText.Pair = { today: "{source} answered a shape Mercury does not recognise (no result was guessed): {reason}", text: "Unknown {source} response format. Mercury did not guess results: {reason}" }
+
+const NETWORK: resultText.Pair = { today: "{source} could not be reached: {reason}", text: "Cannot reach {source}: {reason}" }
+
+const KEY: resultText.Pair = { today: "{source} refused the stored key: {reason}", text: "{source} refused the stored key: {reason}" }
+
+const REFUSED: resultText.Pair = { today: "{source} refused the search: {reason}", text: "{source} refused the search: {reason}" }
+
+const CANCEL: resultText.Pair = { today: "Web search cancelled.", text: "Web search canceled." }
+
+const JSON: resultText.Pair = { today: "the body is not JSON", text: "The body is not JSON." }
+
+const COOLING: resultText.Pair = { today: "cooling down {time}", text: "Wait {time}." }
+
+const CLOSED: resultText.Pair = { today: "the results page closed", text: "The results page closed." }
+
+const NO_RESULTS: resultText.Pair = { today: "no result links on the page", text: "No result links on this page." }
+
+const UNREAD: resultText.Pair = { today: "Chromium could not read the results", text: "Chromium did not read the results." }
+
+const DDG_BLOCK: resultText.Pair = { today: "no result frame and no result block on the page", text: "No result frame or block on the page." }
+
+const DDG_ROW: resultText.Pair = { today: "no result frame and no result row on the page", text: "No result frame or row on the page." }
+
+const REQUEST: resultText.Pair = { today: "the request did not complete", text: "The request did not finish." }
+
+const DDG_REFUSED: resultText.Pair = { today: "the site refused automated access; cooling down {time}; no retry or host swap", text: "The site refused automatic access. Wait {time}. No retry or host change." }
+
+const DDG_PAGE: resultText.Pair = { today: "the page endpoint did not answer", text: "The page endpoint did not answer." }
+
+const DDG_CHALLENGE: resultText.Pair = { today: "the bot challenge page refused automated access; cooling down {time}; no retry or host swap", text: "The bot challenge page refused automatic access. Wait {time}. No retry or host change." }
+
+const DDG_WAIT: resultText.Pair = { today: "cooling down {time}; no request was made", text: "Wait {time}. No request sent." }

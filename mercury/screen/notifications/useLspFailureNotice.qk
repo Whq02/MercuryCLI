@@ -1,0 +1,66 @@
+const POLL_INTERVAL_MS = 5000
+const NOTIFICATION_TIMEOUT_MS = 8000
+
+let nextPollAt = 0
+let serverTold: Map<string, string> = new Map()
+
+door function untilPoll(now: int): int {
+  return nextPollAt == 0 ? POLL_INTERVAL_MS : max(1, nextPollAt - now)
+}
+
+door function pollDue(now: int): bool {
+  if (nextPollAt == 0) {
+    nextPollAt = now + POLL_INTERVAL_MS
+    return false
+  }
+  if (now < nextPollAt) {
+    return false
+  }
+  nextPollAt = now + POLL_INTERVAL_MS
+  return true
+}
+
+door function serverRunning(name: string) {
+  serverTold.delete(name)
+}
+
+door function serverReasonNew(name: string, reason: string): bool {
+  if (serverTold.get(name) == reason) {
+    return false
+  }
+  serverTold.set(name, reason)
+  return true
+}
+
+function notify(source: string, message: string, now: int) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(`LSP error from ${source}: ${message}`, "debug")
+  const displaySource = source.startsWith("ext:") ? source.slice(4) : source
+  const mark = color.paint(glyphs.GLYPH.failed, useMercuryTokens.theme().error)
+  chat.toast({ key: `lsp-error-${source}`, priority: "medium", timeoutMs: NOTIFICATION_TIMEOUT_MS, text: `${mark} LSP failed for ${displaySource}: ${strings.collapseAndClip(message, 120)} \u{2014} /health for details` }, now)
+}
+
+function useLspFailureNotice(now: int): bool uses files, shell, network, clock, random, screen {
+  if (!pollDue(now) || processState.getIsRemoteMode()) {
+    return false
+  }
+  const facts = lspFacts.sessionLspFacts()
+  if (facts.manager == "pending" || facts.manager == "not-started") {
+    return false
+  }
+  let told = false
+  for (const server of facts.servers) {
+    if (server.state == "running") {
+      serverRunning(server.name)
+    }
+    const error = server.error
+    if (server.state != "error" || error == null) {
+      continue
+    }
+    const reason = failureWords.startFailureCause(server.name, error)
+    if (serverReasonNew(server.name, reason)) {
+      notify(server.name, reason, now)
+      told = true
+    }
+  }
+  return told
+}

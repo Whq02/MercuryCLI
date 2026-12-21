@@ -1,0 +1,40 @@
+type SystemNote = { subtype: "seat_receipt" | "model_transition" | "away_summary", previous: string, applied: string, recap: ResumeRecapCard.AwayRecapMetadata | null }
+
+function settingOf(model: string): string | null {
+  return model == "" ? null : model
+}
+
+function modelSwitchedWords(previous: string, applied: string): string {
+  const label = applied == "" ? "default" : engineModel.renderModelName(applied)
+  const cross = modelTransition.providerFamilyOfSetting(settingOf(previous)) != modelTransition.providerFamilyOfSetting(settingOf(applied)) ? modelTransition.crossProviderNote(settingOf(applied)) : ""
+  return `model switched to ${label} for this session${cross}`
+}
+
+function SystemTextMessage(tok: mercuryTokens.Tokens, note: SystemNote, level: "info" | "warning" | "error" | "suggestion", content: string, width: int): string[] {
+  const dim = useMercuryTokens.theme().inactive
+  if (note.subtype == "away_summary") {
+    const recap = note.recap
+    return recap != null ? ResumeRecapCard.ResumeRecapCard(recap, false, width) : wrap.flowed(color.paint(`\u{203b} ${content}`, dim), width)
+  }
+  if (note.subtype == "model_transition") {
+    return wrap.flowed(color.paint(modelSwitchedWords(note.previous, note.applied), dim), width)
+  }
+  return wrap.flowed(level == "warning" ? color.paint(content, tok.warning) : content, width)
+}
+
+function recoveryRow(line: string, detail: string, verbose: bool, width: int): string[] {
+  const dim = useMercuryTokens.theme().inactive
+  const marker = verbose ? "" : ` ${CtrlOToExpand.CtrlOToExpand(true)}`
+  const head = wrap.flowed(color.paint(line, dim) + marker, width)
+  return verbose ? head.concat(wrap.flowed(color.paint(detail, dim), width)) : head
+}
+
+function renderFallbackSystemRow(tok: mercuryTokens.Tokens, level: "info" | "warning" | "error" | "suggestion", content: string, verbose: bool, columns: int): string[] {
+  if (level == "info" && !verbose) {
+    return []
+  }
+  const lead = level == "warning" ? `${glyphs.GLYPH.warn} ` : level == "info" ? `${glyphs.GLYPH.idle} ` : ""
+  const text = lead + content.trim()
+  const painted = level == "warning" ? color.paint(text, tok.warning) : level == "error" ? color.paint(text, tok.failure) : level == "suggestion" ? text : color.paint(text, useMercuryTokens.theme().inactive)
+  return wrap.flowed(painted, max(20, columns - 4))
+}

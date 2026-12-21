@@ -1,0 +1,91 @@
+const DETAIL: resultText.Pair = { today: "  lifecycle: {life} · restart: {restart} · restarts so far: {count}{pty}", text: "  Lifecycle: {life} · restart: {restart} · restarts: {count}{pty}" }
+
+const PTY: resultText.Pair = { today: " · pseudo-terminal", text: " · pseudo-terminal" }
+
+const COMMAND: resultText.Pair = { today: "  command: {command} {args}", text: "  command: {command} {args}" }
+
+const CWD: resultText.Pair = { today: "  cwd: {cwd}", text: "  cwd: {cwd}" }
+
+const STARTED: resultText.Pair = { today: "  started: {time}", text: "  started: {time}" }
+
+const STOPPED_AT: resultText.Pair = { today: "  stopped: {time}{exit}", text: "  stopped: {time}{exit}" }
+
+const LOG: resultText.Pair = { today: "  log: {file}", text: "  log: {file}" }
+
+const REF: resultText.Pair = { today: "  ref: mercury://service/{name}", text: "  ref: mercury://service/{name}" }
+
+const CONDITIONS: resultText.Pair = { today: "  readiness ({mode}):", text: "  readiness ({mode}):" }
+
+const WAIT: resultText.Pair = { today: "\nop:\"wait\" blocks until readiness; op:\"logs\" follows output.", text: "\n`op:\"wait\"` waits for readiness. `op:\"logs\"` follows output." }
+
+const NO_WAIT: resultText.Pair = { today: "\nop:\"logs\" follows output; no readiness conditions were declared.", text: "\n`op:\"logs\"` follows output. No readiness conditions specified." }
+
+const EMPTY: resultText.Pair = { today: "no services in this project (start one with op:\"start\")", text: "No services in this project. To start one, use `op:\"start\"`." }
+
+const UNREAD: resultText.Pair = { today: "not read: {name} ({error})", text: "Cannot read {name} ({error})" }
+
+const MISSING: resultText.Pair = { today: "no service '{name}' in this project", text: "No service '{name}' in this project." }
+
+const START_FIRST: resultText.Pair = { today: "no service '{name}' in this project — start it first", text: "No service '{name}' in this project. Start it first." }
+
+const NOW: resultText.Pair = { today: "\nreadiness now:", text: "\nCurrent readiness:" }
+
+const PROMOTE: resultText.Pair = { today: "\n(conditions met — op:\"wait\" promotes to ready)", text: "\n(All conditions true. `op:\"wait\"` sets the state to `ready`.)" }
+
+const READY: resultText.Pair = { today: "service '{name}' is READY\n", text: "Service '{name}' is READY.\n" }
+
+const UNMET: resultText.Pair = { today: "service '{name}' did NOT become ready (state {state}) — unmet condition(s):\n", text: "Service '{name}' did NOT become `ready` (state {state}). Conditions not true:\n" }
+
+const EXIT: resultText.Pair = { today: "\nThe process exited ({code}) — op:\"logs\" shows why.", text: "\nProcess exit ({code}). For the reason, use `op:\"logs\"`." }
+
+const NO_LOG: resultText.Pair = { today: "(no log lines in this window)", text: "(No log lines in this window.)" }
+
+const END: resultText.Pair = { today: " — end of log", text: " — end of log" }
+
+const MORE: resultText.Pair = { today: " — more available: pass cursor", text: " — for more, use `cursor`" }
+
+const MORE_LOGS: resultText.Pair = { today: " — more available: pass cursor to op:\"logs\"", text: " — for more, use `cursor` with `op:\"logs\"`" }
+
+const CURSOR: resultText.Pair = { today: "\n[cursor: {cursor}", text: "\n[cursor: {cursor}" }
+
+const TOTAL: resultText.Pair = { today: " · {count} bytes total", text: " · total bytes: {count}" }
+
+const QUIET: resultText.Pair = { today: "(nothing printed within {ms} ms)", text: "(No output within {ms} ms.)" }
+
+const WRITE: resultText.Pair = { today: "wrote {count} chars to '{name}' {where}", text: "Wrote {count} characters to '{name}' {where}" }
+
+const SUBMIT: resultText.Pair = { today: "submitted {count} chars to '{name}' {where} with Enter", text: "Sent {count} characters to '{name}' {where} with Enter" }
+
+const EOF: resultText.Pair = { today: "sent end of input to '{name}' {where}", text: "Sent end of input to '{name}' {where}" }
+
+const NO_AUTO: resultText.Pair = { today: "\n(auto-restart suppressed)", text: "\n(No automatic restart.)" }
+
+const STOPPED: resultText.Pair = { today: "service '{name}' stopped (explicit — auto-restart suppressed){exit}", text: "Service '{name}' stopped on request. No automatic restart.{exit}" }
+
+const RESTARTED: resultText.Pair = { today: "service '{name}' restarted (restart #{count})\n", text: "Service '{name}' restarted (restart #{count}).\n" }
+
+const NAME: resultText.Pair = { today: "{op} requires name", text: "For `{op}`, specify `name`." }
+
+const START: resultText.Pair = { today: "start requires command", text: "For `start`, specify `command`." }
+
+const INPUT: resultText.Pair = { today: "input requires text", text: "For `input`, specify `text`." }
+
+const NEED: resultText.Pair = { today: "{op} failed: {op} needs {field}", text: "{op} failed. Specify `{field}` for `{op}`." }
+
+const BAD_RECORD: resultText.Pair = { today: "invalid service record at {file}", text: "Invalid service record at {file}" }
+
+const BUSY: resultText.Pair = { today: "service '{name}' is already {state} (pid {pid}) — stop or restart it instead", text: "Service '{name}' already {state} (pid {pid}). Stop or restart it instead." }
+
+const OPEN: resultText.Pair = { today: "cannot open log file {file}: EACCES: permission denied, open '{file}'", text: "Cannot open log file {file}: EACCES: permission denied, open '{file}'" }
+
+const NO_PID: resultText.Pair = { today: "spawn produced no pid", text: "No pid from the new process." }
+
+const RESTART_FAIL: resultText.Pair = { today: "restart failed: {note}", text: "Restart failed: {note}" }
+
+const NO_DEST: resultText.Pair = { today: "service '{name}' is {state} — nothing to write to", text: "Service '{name}' is {state}. No input destination." }
+
+const NO_STDIN: resultText.Pair = { today: "service '{name}' has no writable stdin in this session", text: "Cannot write to stdin of service '{name}' in this session." }
+
+const READ: resultText.Pair = { today: "cannot read {file}", text: "Cannot read {file}" }
+
+const FILTER: resultText.Pair = { today: "invalid filter regex: {filter}", text: "Invalid filter regex: {filter}" }

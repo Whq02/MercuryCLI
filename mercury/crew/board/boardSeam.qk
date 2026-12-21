@@ -1,0 +1,523 @@
+const LEAD = "main"
+
+function uuid(): string uses random {
+  const digits = "0123456789abcdef"
+  const bytes = random.bytes(16)
+  let out = ""
+  for (let i = 0; i < 16; i += 1) {
+    const b = i == 6 ? (bytes[i] & 15) | 64 : i == 8 ? (bytes[i] & 63) | 128 : bytes[i]
+    if (i == 4 || i == 6 || i == 8 || i == 10) {
+      out += "-"
+    }
+    out += digits[b >> 4]
+    out += digits[b & 15]
+  }
+  return out
+}
+
+function boardFileOf(record: string): string {
+  return record == "" ? "" : `${record}.board.json`
+}
+
+function boardFile(): string {
+  return boardFileOf(crew.attached())
+}
+
+function refreshView() uses files, shell {
+  const id = focusedConnector.focusedSessionId()
+  if (id == "") {
+    return
+  }
+  const record = daemonConnector.recordPathOf(id)
+  if (daemonConnector.recordsOff(id)) {
+    followHeld(record, daemonConnector.heldFileOf(id, boardFileOf(record)), "", false)
+  } else {
+    follow(record, "", false)
+  }
+}
+
+function select(view: boardStore.Selection) uses files {
+  const record = focusedConnector.hasFocusedSession() ? daemonConnector.recordPathOf(focusedConnector.focusedSessionId()) : crew.attached()
+  const selected = boardStore.setChat(view)
+  if (record != "") {
+    files.write(`${record}.board-view.json`, json.stringify(selected)) catch {
+      return
+    }
+  }
+}
+
+function restoreView(record: string) uses files {
+  if (record == "") {
+    return
+  }
+  const text = files.read(`${record}.board-view.json`) catch {
+    return
+  }
+  const selected = json.parse<boardStore.Chat>(text) catch {
+    return
+  }
+  boardStore.restoreChat(selected)
+}
+
+function follow(record: string, previous: string, changedSession: bool): string uses files, shell {
+  const path = boardFileOf(record)
+  const stat = files.stat(path) catch {
+    if (changedSession && boardStore.follow("", true)) {
+      restoreView(record)
+      chat.boarded([])
+      chat.swarmLaunched(0)
+    }
+    return ""
+  }
+  const base = `${path}:${stat.size}:${stat.modified}:${stat.inode}:`
+  const feed = `${path}.publishing`
+  const active: files.Stat | null = files.stat(feed) catch { null }
+  const stamp = active == null ? base : `${base}${active.inode}:${active.size}`
+  if (!changedSession && stamp == previous) return stamp
+  if (changedSession || !previous.startsWith(base) || active == null) {
+    const text = files.read(path) catch { return "" }
+    if (!boardStore.follow(text, changedSession)) return ""
+    if (changedSession) restoreView(record)
+  }
+  if (active != null) {
+    const text = files.notes(feed) catch { null }
+    if (text != null) boardStore.incoming(text)
+  }
+  chat.boarded(crew.boardLines())
+  chat.swarmLaunched(boardStore.launchedAt())
+  return stamp
+}
+
+function followHeld(record: string, held: daemonConnector.HeldFile, previous: string, changedSession: bool): string uses files, shell {
+  if (held.generation == 0) {
+    if (changedSession && boardStore.follow("", true)) {
+      restoreView(record)
+      chat.boarded([])
+      chat.swarmLaunched(0)
+    }
+    return ""
+  }
+  const stamp = `held:${held.generation}:${held.end}`
+  if (!changedSession && stamp == previous) return stamp
+  if (!boardStore.follow(held.text, changedSession)) return ""
+  if (changedSession) restoreView(record)
+  chat.boarded(crew.boardLines())
+  chat.swarmLaunched(boardStore.launchedAt())
+  return stamp
+}
+
+let announced = { wave: "", through: 0 }
+
+door function announce(path: string, image: boardStore.Board) uses files {
+  if (processState.isSessionPersistenceDisabled()) return
+  const feed = `${path}.publishing`
+  if (image.waveId != announced.wave) {
+    files.remove(feed) catch { }
+    announced = { wave: image.waveId, through: 0 }
+  }
+  const start = announced.through
+  if (start >= image.events.length) return
+  const delta: boardStore.Incoming = { wave: image.waveId, start, after: start == 0 ? "" : image.events[start - 1].eventId, events: image.events.slice(start) }
+  files.bufferedNote(feed, json.stringify(delta)) catch { return }
+  announced.through = image.events.length
+}
+
+door function committed(path: string, image: boardStore.Board) uses files {
+  if (announced.wave == image.waveId && announced.through <= image.events.length) {
+    files.remove(`${path}.publishing`) catch { }
+    announced.through = image.events.length
+  }
+}
+
+type Publication = { path: string, image: boardStore.Board, waiting: int[] }
+
+let waiting: Publication[] = []
+let publishing = false
+
+door function queuePublication(path: string): int uses files {
+  const ticket = jobs.signal()
+  const image = boardStore.snapshot()
+  announce(path, image)
+  const last = waiting.length - 1
+  if (last >= 0 && waiting[last].path == path) {
+    waiting[last].image = image
+    waiting[last].waiting.push(ticket)
+  } else {
+    waiting.push({ path, image, waiting: [ticket] })
+  }
+  if (!publishing) {
+    publishing = true
+    jobs.kept(spawn publishBoards())
+  }
+  return ticket
+}
+
+door function nextPublication(): Publication | null {
+  if (waiting.length == 0) {
+    publishing = false
+    return null
+  }
+  const next = waiting[0]
+  waiting = waiting.slice(1)
+  return next
+}
+
+function publishBoards(): int uses files {
+  while (true) {
+    const next = nextPublication()
+    if (next == null) return 0
+    if (processState.isSessionPersistenceDisabled()) {
+      heldRecords.replace(next.path, json.stringify(next.image))
+    } else {
+      try {
+        files.write(next.path, json.stringify(next.image))
+        committed(next.path, next.image)
+      } catch (e: NotFound | Denied) { }
+    }
+    for (const ticket of next.waiting) jobs.wake(ticket)
+  }
+  return 0
+}
+
+function saved() uses files, clock {
+  const path = boardFile()
+  if (path == "" || boardStore.wave() == "") return
+  clock.wait(queuePublication(path), clock.NO_DEADLINE)
+}
+
+function legacyReceipts(words: string, events: boardStore.Event[], mut received: Map<string, bool>) {
+  if (!words.includes(boardStore.EVENT_HEAD)) {
+    return
+  }
+  for (const line of words.split("\n")) {
+    if (!line.includes("\"eventId\"")) {
+      continue
+    }
+    const envelope = wirecore.parse(line)
+    const seq = wirecore.number(envelope, "seq")
+    if (seq <= 0 || seq > events.length) {
+      continue
+    }
+    const event = events[seq - 1]
+    if (event.eventId == wirecore.text(envelope, "eventId") && words.includes(`${boardStore.EVENT_HEAD}${event.eventId}\n${boardStore.packetText(event)}`)) {
+      received.set(event.eventId, true)
+    }
+  }
+}
+
+function restoreReceipts(history: dialog.Turn[]) {
+  const events = boardStore.events()
+  if (events.length == 0) {
+    return
+  }
+  let received: Map<string, bool> = new Map()
+  for (const turn of history) {
+    if (turn.role != "user") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind != "text") {
+        continue
+      }
+      const fields = part.fields
+      if (part.meta == true && part.attachment == "queued_command" && fields != null && wirecore.text(fields, "commandMode") == "task-notification") {
+        const ids = wirecore.list(fields, "boardEventIds")
+        for (const id of ids) {
+          if ((id != null && id.kind == "string")) {
+            received.set(id.string, true)
+          }
+        }
+        if (ids.length == 0) {
+          legacyReceipts(wirecore.text(fields, "prompt"), events, received)
+        }
+      } else if (part.meta != true) {
+        legacyReceipts(part.text, events, received)
+      }
+    }
+  }
+  if (received.size > 0) {
+    boardStore.presented(LEAD, received.keys())
+  }
+}
+
+door function resumeFeed(path: string, image: boardStore.Board) uses files {
+  files.remove(`${path}.publishing`) catch { }
+  announced = { wave: image.waveId, through: image.events.length }
+}
+
+function kept(history: dialog.Turn[]): bool uses files {
+  const path = boardFile()
+  if (path == "" || boardStore.wave() != "") {
+    return false
+  }
+  const text = files.read(path) catch {
+    return false
+  }
+  const loaded = boardStore.restore(text)
+  if (loaded) {
+    resumeFeed(path, boardStore.snapshot())
+    restoreReceipts(history)
+    restoreView(crew.attached())
+  }
+  return loaded
+}
+
+function opened() uses random {
+  if (boardStore.wave() == "") {
+    boardStore.open(processState.getSessionId(), uuid())
+  }
+  boardStore.execute(LEAD, uuid())
+}
+
+function activate() uses random, clock {
+  if (boardStore.wave() == "") {
+    notice(LEAD, LEAD, "launched", prompts.BOARD_SWARM_LAUNCHED, "", "")
+  }
+}
+
+function agentOf(seat: string): string {
+  return seat == "" ? LEAD : crew.agentOf(seat)
+}
+
+function principal(seat: string): boardStore.Principal {
+  return seat == "" ? { agent: LEAD, name: LEAD } : { agent: crew.agentOf(seat), name: seat }
+}
+
+function wrap(text: string): string {
+  return `<system-reminder>\n${text}\n</system-reminder>`
+}
+
+function emptyPost(clientOpId: string, kind: string, text: string): boardStore.Post {
+  return { clientOpId, kind, text, threadId: "", replyTo: "", corrects: "", taskId: "", about: "", mentions: [], relatedTasks: [], files: [], refs: [], lifecycle: boardStore.noLifecycle() }
+}
+
+function post(p: boardStore.Principal, input: boardStore.Post, mirror: bool): boardStore.Receipt uses random, clock fails tools.Refused {
+  opened()
+  const now = clock.now()
+  const receipt = boardStore.post(p, input, uuid(), uuid(), now, dates.iso(now), mirror)
+  if (receipt.ok && !receipt.replay && !mirror) {
+    crew.boardChanged()
+  }
+  return receipt
+}
+
+function notice(agent: string, name: string, kind: "launched" | "joined" | "parked" | "done", text: string, event: string, result: string, wait: string = "") uses random, clock {
+  opened()
+  const now = clock.now()
+  try {
+    boardStore.post({ agent, name }, { ...emptyPost(`lifecycle:${kind}:${uuid()}`, "notice", text), lifecycle: wait == "" ? { kind, event, result } : { kind, event, result, wait } }, uuid(), uuid(), now, dates.iso(now), true)
+  } catch (e: tools.Refused) {
+    return
+  }
+  crew.boardChanged()
+}
+
+function seenIds(history: dialog.Turn[]): string[] {
+  let reads: string[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "call" && part.name == "CrewBoard") {
+        reads.push(part.id)
+      }
+    }
+  }
+  let seen: string[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == "queued_command" && part.meta == true) {
+        for (const id of wirecore.list(part.fields ?? null, "boardEventIds")) {
+          if ((id != null && id.kind == "string")) seen.push(id.string)
+        }
+      } else if (part.kind == "result" && reads.includes(part.id)) {
+        const packet = wirecore.parse(part.text)
+        if (wirecore.text(packet, "packetId") != "") {
+          for (const event of wirecore.list(packet, "events")) {
+            const id = wirecore.text(event, "eventId")
+            if (id != "") seen.push(id)
+          }
+        }
+      }
+    }
+  }
+  return seen
+}
+
+function boundaryParts(seat: string, seen: string[] = []): systemNotice.Notice[] uses files, shell, network, clock {
+  if (seat == "" && relayBoard.cloudSeat() != null) {
+    const told = relayBoard.remoteBoardBoundary(seen)
+    if (told == null) {
+      return []
+    }
+    relayBoard.remoteBoardAcknowledge(told.eventIds)
+    return [systemNotice.board(wrap(told.text), told.eventIds)]
+  }
+  if (boardStore.wave() == "") {
+    return []
+  }
+  const agent = agentOf(seat)
+  const packet = boardStore.boundary(agent, seen)
+  if (packet == null) {
+    return []
+  }
+  boardStore.presented(agent, packet.eventIds)
+  return [systemNotice.board(wrap(packet.text), packet.eventIds)]
+}
+
+function brief(agent: string, name: string, short: bool): string uses random {
+  opened()
+  const seats = boardStore.seats()
+  let own: boardStore.Seat = { agent, name, team: "", captain: false, state: "running", wait: null }
+  let peers: boardStore.Seat[] = []
+  for (const seat of seats) {
+    if (seat.agent == agent) {
+      own = seat
+    } else if (seat.agent != LEAD) {
+      peers.push(seat)
+    }
+  }
+  const label = (seat: boardStore.Seat): string => seat.captain ? `[${boardStore.seatName({ name: seat.name, captain: true })}]` : seat.name
+  let others: string[] = []
+  for (const peer of peers) {
+    others.push(peer.team == "" ? label(peer) : `${label(peer)} (${peer.team})`)
+  }
+  const captain = own.team == "" ? "" : boardStore.captain(own.team)
+  let captainName = ""
+  for (const seat of seats) {
+    if (seat.agent == captain) {
+      captainName = seat.name
+    }
+  }
+  const closing = own.captain ? prompts.boardBriefCaptain(own.team) : captainName != "" ? prompts.boardBriefCaptained(captainName) : prompts.BOARD_BRIEF_OWNER
+  return prompts.boardBrief(label(own), own.team, others.join(", "), closing, short)
+}
+
+function boardResumeRefusal(agentId: string, seat: string): string | null {
+  if (pauseGate.holds(pauseGate.PAUSE_GATE_MAIN_SEAT) || pauseGate.holds(seat)) {
+    return crewResultWords.PAUSE_IN_FORCE.today
+  }
+  if (crew.busy(seat)) {
+    return `Crewmate ${agentId} is running in this session \u{2014} a running crewmate reads a CrewBoard post that names it at its next tool round; a second run is never started beside it.`
+  }
+  const agent = crew.agentNamed(seat)
+  if (agent != null && (agent.status == "stopped" || agent.stopReason != "")) {
+    return "The crewmate is held; the lead can resume it."
+  }
+  return null
+}
+
+function dispatchWakes() uses files, shell, screen, network, clock, random, secrets {
+  if (pauseGate.holds(pauseGate.PAUSE_GATE_MAIN_SEAT)) {
+    return
+  }
+  for (const wake of boardStore.wakes()) {
+    const seat = crew.seatOf(wake.agent)
+    if (seat == "" || boardResumeRefusal(wake.agent, seat) != null || !boardStore.claim(wake)) {
+      continue
+    }
+    const agent = crew.agentNamed(seat)
+    const packet = boardStore.boundary(wake.agent, [])
+    let reason = ""
+    let problem: boardStore.WakeProblem | null = null
+    if (packet == null || !packet.eventIds.includes(wake.eventId)) {
+      reason = "The triggering post could not be delivered; the lead can resume this crewmate."
+    } else if (agent != null && agent.worktreePath != "" && !continuationNote.existingDirectory(agent.worktreePath, "worktree", true)) {
+      reason = `The recorded worktree is unavailable: ${agent.worktreePath}.`
+      problem = { kind: "worktree-missing", path: agent.worktreePath }
+    } else if (filesCwd.seatFolder(seat) != "" && !continuationNote.existingDirectory(filesCwd.seatFolder(seat), "directory", true)) {
+      reason = `The recorded directory is unavailable: ${filesCwd.seatFolder(seat)}.`
+    }
+    if (packet == null || reason != "") {
+      if (boardStore.holdWake(wake, reason, problem)) {
+        saved()
+      }
+      debugLog.logForDebugging(`crew board: ${wake.agent} could not resume: ${reason}`, "debug")
+      continue
+    }
+    boardStore.presented(wake.agent, packet.eventIds)
+    crew.wake(seat, systemNotice.board(wrap(packet.text), packet.eventIds))
+  }
+}
+
+function running(agent: string, name: string) uses random, clock {
+  opened()
+  const joined = boardStore.seats().some(seat => seat.agent == agent)
+  boardStore.enroll(agent, name, uuid())
+  boardStore.execute(agent, uuid())
+  boardStore.running(agent)
+  if (!joined) {
+    notice(agent, name, "joined", prompts.BOARD_JOINED, "", "")
+  }
+}
+
+function settled(agent: string, name: string, status: string, report: string, description: string) uses random, clock {
+  opened()
+  boardStore.settle(agent, status == "stopped" ? "stopped" : status)
+  const seat = boardStore.seats().find(one => one.agent == agent)
+  const wait = status == "completed" ? seat?.wait : null
+  const summary = `Crewmate "${description}" ${status}`
+  if (report.trim() == "" && wait == null) {
+    const now = clock.now()
+    try {
+      boardStore.post({ agent, name }, { ...emptyPost(`notice:${uuid()}`, "notice", summary), taskId: agent }, uuid(), uuid(), now, dates.iso(now), true)
+    } catch (e: tools.Refused) {
+      return
+    }
+    crew.boardChanged()
+    return
+  }
+  notice(agent, name, "parked", report.trim() == "" ? summary : report, status, report, wait == null ? "" : boardStore.waitWords(wait.predicate))
+}
+
+function leadWakeFree(): systemNotice.Notice[] {
+  if (boardStore.wave() == "" || !boardStore.leadWakeDue()) {
+    return []
+  }
+  const packet = boardStore.boundary(LEAD, [])
+  if (packet == null) {
+    return []
+  }
+  boardStore.presented(LEAD, packet.eventIds)
+  crew.messagedBy(packet.from)
+  return [systemNotice.board(wrap(packet.text), packet.eventIds), systemNotice.wake(wrap(prompts.BOARD_WAKE_ADVICE))]
+}
+
+function swarmOwnerPost(input: boardStore.OwnerPost): boardStore.OwnerReceipt uses files, random, clock {
+  activate()
+  const now = clock.now()
+  const receipt = boardStore.postOwner(input, uuid(), uuid(), now, dates.iso(now))
+  if (receipt.ok && !receipt.replay) {
+    saved()
+    crew.boardChanged()
+  }
+  return receipt
+}
+
+function swarmPayloadNotice(byAgent: string, toAgents: string[], text: string, payloads: crewPayloads.CrewPayload[]): bool uses files, shell, random, clock, screen {
+  if (payloads.length == 0 || boardStore.wave() == "") {
+    return false
+  }
+  const seats = boardStore.seats()
+  let seated: string[] = []
+  let names: string[] = []
+  for (const agent of toAgents) {
+    const seat = seats.find(each => each.agent == agent)
+    if (agent != byAgent && !seated.includes(agent) && seat != null) {
+      seated.push(agent)
+      names.push(seat.name)
+    }
+  }
+  const poster = seats.find(each => each.agent == byAgent)
+  if (seated.length == 0 || poster == null) {
+    return false
+  }
+  try {
+    const receipt = post({ agent: poster.agent, name: poster.name }, { ...emptyPost(`payloads:${hash.sha256Hex(json.stringify({ seated, payloads })).slice(0, 40)}`, "result", text), taskId: seated[0], mentions: names, payloads: payloads.map(each => wirecore.parse(json.stringify(each))) }, false)
+    if (!receipt.ok) {
+      debugLog.logForDebugging(`crew board: the payload notice for ${seated.join(", ")} was not posted: ${receipt.reason}`, "error")
+    }
+    return receipt.ok
+  } catch (e: tools.Refused) {
+    debugLog.logForDebugging(`crew board: the payload notice for ${toAgents.join(", ")} was not posted: ${e.why}`, "error")
+    return false
+  }
+}

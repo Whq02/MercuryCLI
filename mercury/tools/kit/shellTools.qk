@@ -1,0 +1,8 @@
+const SHELL_TOOL_NAMES = ["Bash", "PowerShell"]
+
+function isPowerShellToolEnabled(): bool uses files, shell {
+  if (!windowsShellRoad.windowsShellRoadActive()) {
+    return false
+  }
+  return envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_USE_POWERSHELL_TOOL")) || windowsShellRoad.windowsBashRoad().kind == "absent"
+}

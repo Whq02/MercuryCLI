@@ -1,0 +1,169 @@
+const HEALTH_OPTIONS: commandLine.Option[] = [
+  { flags: "--deep", words: "Run the slower, deeper checks too" },
+  { flags: "--end-stale", words: "With `health processes`: end the stale processes the listing names \u{2014} first by asking the background process that runs them (the daemon), then a termination signal, then a kill" },
+  { flags: "--fix", words: "Run the guided fix flow" },
+  { flags: "--json", words: "The full health report as JSON (the certificate)" },
+  { flags: "--only <id>", words: "Limit to one check" },
+  { flags: "--yes", words: "Assume yes at fix prompts" },
+]
+
+function healthPage(): commandLine.Page {
+  return { usage: `${product.binaryName()} health [options] [topic]`, words: "Check the installation health: configured MCP servers are validated WITHOUT starting them; `health processes` lists Mercury's own processes as JSON", arguments: [], options: HEALTH_OPTIONS, commands: [] }
+}
+
+function healthAction(rest: string[]): int uses files, clock, shell, screen, random, secrets, network {
+  const parsed = commandLine.parse(HEALTH_OPTIONS, [], rest)
+  if (parsed.fault != "") {
+    screen.error(parsed.fault)
+    return 2
+  }
+  if (commandLine.helpAsked(parsed.unknown)) {
+    screen.print(commandHelp.page(healthPage(), commandHelp.helpWidth()))
+    return 0
+  }
+  if (parsed.unknown.length > 0) {
+    screen.error(commandLine.unknownOption(parsed.unknown[0], HEALTH_OPTIONS))
+    return 2
+  }
+  if (parsed.operands.length > 1) {
+    screen.error(commandLine.excess("health", 1, parsed.operands))
+    return 2
+  }
+  if (parsed.operands.length == 1 && parsed.operands[0] != "") {
+    if (parsed.operands[0] != "processes") {
+      screen.error(`unknown health topic: ${parsed.operands[0]} (the one topic is "processes")`)
+      return 2
+    }
+    return healthProcesses.runHealthProcessesCli(commandLine.on(parsed.given, "endStale"))
+  }
+  if (commandLine.on(parsed.given, "fix")) {
+    return healthFixAction(commandLine.text(parsed.given, "only"), commandLine.on(parsed.given, "yes"))
+  }
+  const depth = commandLine.on(parsed.given, "deep") ? "deep" : "fast"
+  const asJson = commandLine.on(parsed.given, "json")
+  const only = commandLine.text(parsed.given, "only")
+  if (!asJson && only == null && screen.isTerminal("out") && screen.isTerminal("in")) {
+    return setupTokenAndHealth.healthHandler(depth)
+  }
+  diagnosticReadOnly.beginReadOnlyDiagnostic(only)
+  const cert = healthReport.runAndRecordHealthReport(depth, !asJson)
+  let shown = cert
+  if (only != null) {
+    const filtered = healthCertCore.filterCertificateToCheck(cert, only)
+    if (filtered == null) {
+      const known = healthCertCore.flattenChecks(cert.sections).map(c => c.id)
+      if (asJson) {
+        let refused: Map<string, json.Value> = new Map()
+        refused.set("error", `no health check has id '${only}'`)
+        refused.set("code", "unknown-check-id")
+        refused.set("knownIds", { kind: "list", list: known.map(id => ({ kind: "string", string: id })) })
+        return emitted({ kind: "map", map: refused }, 1)
+      }
+      screen.error(`No health check has id '${only}'. Known ids: ${known.join(", ")}`)
+      return 1
+    }
+    shown = filtered
+  }
+  if (asJson) {
+    let body: Map<string, json.Value> = new Map()
+    body.set("certSchema", 2)
+    const cert = healthCertCore.certJson(shown)
+    if (cert != null && cert.kind == "map") {
+      for (const [key, value] of cert.map) {
+        body.set(key, value)
+      }
+    }
+    if (only == null) {
+      body.set("readiness", { kind: "list", list: readiness.collectReadiness(false).records.map(r => readiness.recordJson(r)) })
+    }
+    screen.print(slowOperations.jsonStringify({ kind: "map", map: body }, 2))
+    return shown.verdict == "fault" ? 3 : 0
+  }
+  screen.write(healthPresentation.renderPlainCertificate(shown))
+  return shown.verdict == "fault" ? 3 : 0
+}
+
+function emitted(value: json.Value, code: int): int uses screen {
+  screen.print(slowOperations.jsonStringify(value, 2))
+  return code
+}
+
+function outcomeJson(outcome: healthCertCore.RemedyOutcome | null): json.Value {
+  if (outcome == null) {
+    return null
+  }
+  const fields: Map<string, json.Value> = { ok: outcome.ok, note: outcome.note }
+  return fields
+}
+
+function healthFixAction(only: string | null, yes: bool): int uses files, clock, shell, screen, random, secrets, network {
+  if (!healthReport.healthCertEnabled()) {
+    const refused: Map<string, json.Value> = { error: "health --fix requires MERCURY_HEALTH_CERT enabled", code: "cert-unavailable" }
+    return emitted(refused, 1)
+  }
+  if (!healthFix.healthFixEnabled()) {
+    const refused: Map<string, json.Value> = { error: "MERCURY_HEALTH_FIX=0 \u{2014} diagnose-only; no remedies applied", code: "fix-disabled" }
+    return emitted(refused, 1)
+  }
+  const before = healthReport.runAndRecordHealthReport("fast", false)
+  const result = healthFix.runHeadlessFix(before, only, yes)
+  const after = result.fixes.length > 0 ? healthReport.runAndRecordHealthReport("fast", false) : before
+  let fixes: json.Value[] = []
+  for (const fix of result.fixes) {
+    const row: Map<string, json.Value> = { id: fix.id, plan: fix.plan, class: fix.remedyClass, applied: outcomeJson(fix.applied), verified: outcomeJson(fix.verified) }
+    fixes.push(row)
+  }
+  let skipped: json.Value[] = []
+  for (const skip of result.skipped) {
+    const row: Map<string, json.Value> = { id: skip.id, reason: skip.reason }
+    skipped.push(row)
+  }
+  const beforeRow: Map<string, json.Value> = { verdict: before.verdict, ranAt: before.ranAt }
+  const afterRow: Map<string, json.Value> = { verdict: after.verdict, ranAt: after.ranAt }
+  const report: Map<string, json.Value> = { before: beforeRow, fixes, skipped, after: afterRow }
+  return emitted(report, result.fixes.some(fix => !(fix.verified?.ok ?? false)) ? 2 : 0)
+}
+
+const IMAGE: subcommands.Sub = {
+  name: "image",
+  args: "<image>",
+  words: "Render an image to the terminal",
+  options: [
+    { flags: "--protocol <p>", words: "Force a display protocol: iterm, kitty, sixel or cells" },
+    { flags: "--cols <n>", words: "Width limit in terminal columns (default 76) \u{2014} exact when the picture is drawn as coloured text (the cells protocol)" },
+  ],
+  run: showAction,
+}
+
+function showAction(operands: string[], given: Map<string, string[]>): int uses files, shell, screen {
+  const imagePath = operands[0]
+  const protocol = commandLine.text(given, "protocol")
+  if (protocol != null && !["iterm", "kitty", "sixel", "cells"].includes(protocol)) {
+    screen.error(`Unknown protocol '${protocol}'. Accepted: iterm, kitty, sixel, cells.`)
+    return 1
+  }
+  let head = ""
+  try {
+    head = files.read(imagePath)
+  } catch (e: files.NotFound) {
+    screen.error(`Cannot read ${imagePath}: ENOENT: no such file or directory, open '${imagePath}'`)
+    return 1
+  } catch (e: files.Denied) {
+    screen.error(`Cannot read ${imagePath}: EACCES: permission denied, open '${imagePath}'`)
+    return 1
+  }
+  const isPng = head.startsWith("\x89PNG")
+  const isJpeg = head.startsWith("\xff\xd8\xff")
+  const isGif = head.startsWith("GIF")
+  const isWebp = head.startsWith("RIFF") && head.slice(8, 12) == "WEBP"
+  if (!isPng && !isJpeg && !isGif && !isWebp) {
+    screen.error(`${imagePath} is not an image file (no PNG/JPEG/GIF/WebP signature) \u{2014} nothing was rendered.`)
+    return 1
+  }
+  const colsText = commandLine.text(given, "cols")
+  const cols = colsText == null ? 76 : int(colsText.trim()) ?? 76
+  const rendered = imageDisplay.renderImageForTerminal(imagePath, cols, 22, protocol)
+  screen.print(rendered.payload)
+  screen.error(`[${rendered.protocol}] ${imagePath}`)
+  return 0
+}

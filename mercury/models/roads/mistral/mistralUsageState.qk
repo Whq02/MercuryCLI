@@ -1,0 +1,206 @@
+const MISTRAL_ADMIN_KEY_HINT = "usage is read with an Admin API key (Enterprise plans, admin.mistral.ai) \u{2014} /logins mistral adds one; the session ledger counts this key\u{2019}s tokens; console.mistral.ai shows the plan\u{2019}s included monthly usage"
+const MISTRAL_ADMIN_KEY_PAGE = "Optional Admin API key from admin.mistral.ai (Enterprise plans) unlocks the organisation usage meter and spend limit."
+const MISTRAL_READ_TIMEOUT_MS = 10000
+
+type MistralIdentity = { id: string, email?: string, name?: string, organization?: string, workspace?: string }
+
+type MistralObservedLimits = {
+  observedAtMs: int,
+  currency: string,
+  usage?: float,
+  vibeUsage?: float,
+  totalUsage?: float,
+  usageLimit?: float,
+  monthlyLimitReached: bool,
+  noMonthlyLimit: bool,
+  lastPaymentFailure: bool,
+  requestsPerSecond?: float
+}
+
+type MistralUsageFailure = { atMs: int, kind: "refused" | "unreachable" | "invalid", endpoint: "identity" | "admin", status?: int }
+
+type MistralIdentityProbe = { state: "confirmed", identity: MistralIdentity } | { state: "failed", failure: MistralUsageFailure }
+
+type MistralLimitsProbe = { state: "confirmed", limits: MistralObservedLimits } | { state: "failed", failure: MistralUsageFailure }
+
+type MistralObservedUsage = { identity: MistralIdentity | null, limits: MistralObservedLimits | null, failure: MistralUsageFailure | null }
+
+type Read = { body: json.Value, failure: MistralUsageFailure | null }
+
+let observedIdentity: MistralIdentity | null = null
+let observedLimits: MistralObservedLimits | null = null
+let failure: MistralUsageFailure | null = null
+let identity = ""
+let lastAttempt = -1
+
+function money(value: json.Value): float | null {
+  if (value != null && value.kind == "string") {
+    const read = parseFloat(value.string.trim())
+    return Number.isNaN(read) ? null : read
+  }
+  return catalogueBody.amount(value)
+}
+
+function decodeMistralIdentity(body: json.Value): MistralIdentity | null {
+  const id = wirecore.text(body, "id").trim()
+  if (id == "") {
+    return null
+  }
+  let parts: string[] = []
+  for (const key of ["first_name", "last_name"]) {
+    const part = wirecore.text(body, key)
+    if (part.trim() != "") {
+      parts.push(part)
+    }
+  }
+  const email = wirecore.text(body, "email").trim()
+  const organization = wirecore.text(wirecore.at(body, "organization"), "name").trim()
+  const workspace = wirecore.text(wirecore.at(body, "workspace"), "name").trim()
+  return { id, email: email != "" ? email : null, name: parts.length > 0 ? parts.join(" ") : null, organization: organization != "" ? organization : null, workspace: workspace != "" ? workspace : null }
+}
+
+function decodeMistralSpendLimit(body: json.Value, observedAtMs: int): MistralObservedLimits | null {
+  const limits = wirecore.at(body, "limits")
+  const completion = wirecore.at(limits, "completion")
+  const reached = wirecore.at(completion, "monthly_limit_reached")
+  if (limits == null || limits.kind != "map" || completion == null || completion.kind != "map" || reached == null || reached.kind != "bool") {
+    return null
+  }
+  const currency = wirecore.text(limits, "currency").trim()
+  const noLimit = wirecore.at(completion, "no_monthly_limit")
+  const paymentFailure = wirecore.at(limits, "last_payment_failure")
+  return {
+    observedAtMs,
+    currency: currency != "" ? currency : "USD",
+    usage: money(wirecore.at(completion, "usage")),
+    vibeUsage: money(wirecore.at(completion, "vibe_usage")),
+    totalUsage: money(wirecore.at(completion, "total_usage")),
+    usageLimit: money(wirecore.at(completion, "usage_limit")),
+    monthlyLimitReached: reached.bool,
+    noMonthlyLimit: noLimit != null && noLimit.kind == "bool" && noLimit.bool,
+    lastPaymentFailure: paymentFailure != null && paymentFailure.kind == "bool" && paymentFailure.bool
+  }
+}
+
+function decodeMistralRateLimit(body: json.Value): float | null {
+  const rps = catalogueBody.amount(wirecore.at(body, "requests_per_second"))
+  return rps != null && rps >= 0.0 ? rps : null
+}
+
+function mistralUsageFailureWords(failure: MistralUsageFailure): string {
+  const road = failure.endpoint == "admin" ? "Admin API key" : "API key identity read"
+  if (failure.kind == "refused") {
+    return failure.endpoint == "admin" ? `Mistral refused the Admin API key (HTTP ${failure.status ?? 0}) \u{2014} an Admin API key comes from admin.mistral.ai and names one organisation; /logins mistral replaces it` : `Mistral refused the API key (HTTP ${failure.status ?? 0}) \u{2014} /logins mistral replaces it`
+  }
+  if (failure.kind == "invalid") {
+    return `Mistral ${road} returned an unrecognised response \u{2014} no new usage recorded`
+  }
+  return `Mistral ${road} unavailable${failure.status != null ? ` (HTTP ${failure.status})` : ""} \u{2014} retry /usage`
+}
+
+function readJson(url: string, key: string, endpoint: "identity" | "admin", now: int): Read uses shell, network {
+  let headers = mistralAccounts.mistralKeyHeaders(key)
+  headers.set("accept", "application/json")
+  headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
+  const got = fetchDeadline.fetchWithProviderDeadline("mistral", MISTRAL_READ_TIMEOUT_MS, "GET", url, headers, "")
+  if (got.status < 200 || got.status > 299) {
+    return { body: null, failure: { kind: got.status == 401 || got.status == 403 ? "refused" : "unreachable", endpoint, atMs: now, status: got.status == 0 ? null : got.status } }
+  }
+  const body = wirecore.parse(got.body)
+  return body == null ? { body: null, failure: { kind: "invalid", endpoint, atMs: now } } : { body, failure: null }
+}
+
+function fetchMistralIdentity(apiKey: string): MistralIdentityProbe uses shell, network, clock {
+  const now = clock.now()
+  const read = readJson(`${compatRoadAccounts.apiBase("mistral")}/users/me`, apiKey, "identity", now)
+  if (read.failure != null) {
+    return { state: "failed", failure: read.failure }
+  }
+  const identity = decodeMistralIdentity(read.body)
+  return identity == null ? { state: "failed", failure: { kind: "invalid", endpoint: "identity", atMs: now } } : { state: "confirmed", identity }
+}
+
+function fetchMistralLimits(adminKey: string): MistralLimitsProbe uses shell, network, clock {
+  const now = clock.now()
+  const base = `${compatRoadAccounts.apiBase("mistral")}/admin`
+  const read = readJson(`${base}/spend-limit`, adminKey, "admin", now)
+  if (read.failure != null) {
+    return { state: "failed", failure: read.failure }
+  }
+  const limits = decodeMistralSpendLimit(read.body, clock.now())
+  if (limits == null) {
+    return { state: "failed", failure: { kind: "invalid", endpoint: "admin", atMs: now } }
+  }
+  const rate = readJson(`${base}/rate-limit`, adminKey, "admin", now)
+  return { state: "confirmed", limits: { ...limits, requestsPerSecond: rate.failure == null ? decodeMistralRateLimit(rate.body) : null } }
+}
+
+function activeIdentity(): string uses files, shell, secrets {
+  return [credentialIdentity.credentialFingerprint(compatRoadAccounts.resolveApiKey("mistral")?.key), credentialIdentity.credentialFingerprint(mistralAccounts.resolveMistralAdminApiKey()?.key), compatRoadAccounts.apiBase("mistral"), `${signInLedger.signInLedgerEpoch()}`].join("|")
+}
+
+door function synced(next: string) {
+  if (next != identity) {
+    identity = next
+    observedIdentity = null
+    observedLimits = null
+    failure = null
+    lastAttempt = -1
+  }
+}
+
+door function observed(): MistralObservedUsage {
+  return { identity: observedIdentity, limits: observedLimits, failure }
+}
+
+door function attempted(now: int) {
+  lastAttempt = now
+}
+
+door function due(now: int, operator: bool): bool {
+  return operator || lastAttempt < 0 || now - lastAttempt >= usageFreshness.USAGE_POLL_TTL_MS
+}
+
+door function settled(id: string, who: MistralIdentityProbe, limits: MistralLimitsProbe | null) {
+  if (id != identity) {
+    return
+  }
+  if (who.state == "confirmed") {
+    observedIdentity = who.identity
+  }
+  if (limits == null) {
+    failure = who.state == "failed" ? who.failure : null
+  } else if (limits.state == "confirmed") {
+    observedLimits = limits.limits
+    failure = who.state == "failed" ? who.failure : null
+  } else {
+    failure = limits.failure
+  }
+}
+
+function mistralObservedUsage(): MistralObservedUsage uses files, shell, secrets {
+  synced(activeIdentity())
+  return observed()
+}
+
+function mistralObservedIdentityWords(): string | null uses files, shell, secrets {
+  const who = mistralObservedUsage().identity
+  return who?.email ?? who?.name
+}
+
+function refreshMistralUsage(force: bool, reason: string): MistralObservedLimits | null uses files, shell, network, secrets, clock {
+  const id = activeIdentity()
+  synced(id)
+  const apiKey = compatRoadAccounts.resolveApiKey("mistral")
+  if (apiKey == null) {
+    return null
+  }
+  const now = clock.now()
+  if (!due(now, force || reason == "operator")) {
+    return observed().limits
+  }
+  attempted(now)
+  const adminKey = mistralAccounts.resolveMistralAdminApiKey()
+  settled(id, fetchMistralIdentity(apiKey.key), adminKey == null ? null : fetchMistralLimits(adminKey.key))
+  return observed().limits
+}

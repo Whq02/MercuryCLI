@@ -1,0 +1,103 @@
+const OBJECT_ID = regex.compile("^[0-9a-f]{40}(?:[0-9a-f]{24})?$", "")
+const BRANCH = regex.compile("^(?!-)(?!.*\\.\\.)[^\\s\\x00-\\x1f\\x7f]+$", "")
+const TOKEN = regex.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "")
+
+function publishPathsOf(checkout: string, indexPath: string, token: string): foldStore.PublishFacts {
+  return { checkout, indexPath, lockPath: `${indexPath}.lock`, token, keptIndex: `${indexPath}.mercury-fold-kept-${token}`, nextIndex: `${indexPath}.mercury-fold-next-${token}` }
+}
+
+function laneKeptIndexOf(indexPath: string): string {
+  return `${indexPath}.mercury-fold-kept`
+}
+
+function realOf(path: string): string | null uses files {
+  return files.realpath(path) catch {
+    return null
+  }
+}
+
+function gone(path: string): bool uses files {
+  try {
+    files.lstat(path)
+    return false
+  } catch (e: files.NotFound) {
+    return true
+  } catch (e: files.Denied) {
+    return false
+  }
+}
+
+function sameFolder(path: string, other: string): bool uses files {
+  const one = realOf(path)
+  return one != null && one == realOf(other)
+}
+
+function samePlace(path: string, other: string): bool uses files {
+  const style = gitRoot.style()
+  return paths.basename(style, path) == paths.basename(style, other) && sameFolder(paths.dirname(style, path), paths.dirname(style, other))
+}
+
+function idsOf(record: foldStore.FoldRecord): (string | null)[] {
+  const pending = record.pending
+  const handover = record.handover
+  let ids: (string | null)[] = [record.laneTip, record.baseSha, record.targetHead, record.candidate, record.placed, record.home?.head, record.lane?.whole, handover?.targetHead, handover?.kept, handover?.before, handover?.whole, pending?.commitSha, pending?.laneTip, pending?.baseSha]
+  for (const link of record.batch?.links ?? []) {
+    ids.push(link.laneTip, link.commit, link.baseSha)
+  }
+  return ids
+}
+
+function pendingIsOwn(record: foldStore.FoldRecord): bool {
+  const pending = record.pending
+  return pending == null || (pending.laneId == record.laneId && pending.target == (record.target ?? "(none)"))
+}
+
+function ownWorktree(commonDir: string, roots: string[], path: string): foldGit.WorktreeFacts | null uses files, shell {
+  const real = realOf(path)
+  if (real == null || !roots.includes(real)) {
+    return null
+  }
+  const facts = foldGit.worktreeFacts(path)
+  return facts != null && sameFolder(facts.commonDir, commonDir) ? facts : null
+}
+
+function ownRecord(commonDir: string, record: foldStore.FoldRecord): foldStore.FoldRecord | null uses files, shell fails foldContracts.Stopped {
+  if (idsOf(record).some(id => id != null && !regex.test(OBJECT_ID, id)) || !pendingIsOwn(record)) {
+    return null
+  }
+  for (const name of [record.target, record.home?.branch]) {
+    if (name != null && !regex.test(BRANCH, name)) {
+      return null
+    }
+  }
+  if (!sameFolder(record.commonDir, commonDir) || !sameFolder(record.repository, commonDir)) {
+    return null
+  }
+  let roots: string[] = []
+  for (const root of foldGit.worktreeRoots(commonDir)) {
+    const real = realOf(root)
+    if (real != null) {
+      roots.push(real)
+    }
+  }
+  const lane = ownWorktree(commonDir, roots, record.request.worktreePath)
+  if (record.laneId != foldContracts.laneIdOf(record.request.worktreePath) || (lane == null && !gone(record.request.worktreePath))) {
+    return null
+  }
+  const state = record.lane
+  if (lane != null && state != null && !samePlace(state.keptIndex, laneKeptIndexOf(lane.indexPath))) {
+    return null
+  }
+  const publish = record.publish
+  if (publish != null) {
+    const checkout = regex.test(TOKEN, publish.token) ? ownWorktree(commonDir, roots, publish.checkout) : null
+    if (checkout == null || !samePlace(publish.indexPath, checkout.indexPath)) {
+      return null
+    }
+    const built = publishPathsOf(publish.checkout, publish.indexPath, publish.token)
+    if (publish.lockPath != built.lockPath || publish.keptIndex != built.keptIndex || publish.nextIndex != built.nextIndex) {
+      return null
+    }
+  }
+  return lane != null ? record : { ...record, lane: null, laneGone: true }
+}

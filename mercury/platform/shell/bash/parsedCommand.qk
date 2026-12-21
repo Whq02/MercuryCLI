@@ -1,0 +1,38 @@
+type ParsedCommand = { originalCommand: string, pipes: sequence.Span[], analysis: analysis.TreeSitterAnalysis, redirections: bashCommands.OutputRedirectionResult }
+
+function buildParsedCommandFromRoot(command: string, root: bashParser.TsNode | null): ParsedCommand uses random {
+  return { originalCommand: command, pipes: sequence.pipeSpans(root), analysis: analysis.analyzeCommand(root, command), redirections: bashCommands.extractOutputRedirections(command) }
+}
+
+function parseCommand(command: string): ParsedCommand | null uses random {
+  const root = sequence.parseValidCommandRoot(command)
+  return root == null ? null : buildParsedCommandFromRoot(command, root)
+}
+
+function pipeSegments(parsed: ParsedCommand): string[] {
+  if (parsed.pipes.length == 0) {
+    return [parsed.originalCommand]
+  }
+  let segments: string[] = []
+  let start = 0
+  for (const pipe of parsed.pipes) {
+    const piece = parsed.originalCommand.slice(start, pipe.start).trim()
+    if (piece != "") {
+      segments.push(piece)
+    }
+    start = pipe.end
+  }
+  const tail = parsed.originalCommand.slice(start).trim()
+  if (tail != "") {
+    segments.push(tail)
+  }
+  return segments
+}
+
+function withoutOutputRedirections(parsed: ParsedCommand): string {
+  return parsed.redirections.commandWithoutRedirections
+}
+
+function outputRedirections(parsed: ParsedCommand): bashCommands.OutputRedirectionCapture[] {
+  return parsed.redirections.redirections
+}

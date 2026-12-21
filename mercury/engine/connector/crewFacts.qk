@@ -1,0 +1,310 @@
+type CrewmateState = "running" | "idle" | "paused" | "landed" | "stopped" | "interrupted" | "failed"
+
+type CrewmateTokens = { total: int, context: int | null, input: int | null, output: int | null }
+
+type CrewmateFacts = {
+  pause?: crewmatePause.Pause,
+  id: string,
+  name: string,
+  seat: string,
+  status: string,
+  state: CrewmateState,
+  running: bool,
+  model: string | null,
+  selector: string,
+  tokens: CrewmateTokens | null,
+  toolUses: int | null,
+  activity: string | null,
+  wait: string | null,
+  startedAt: int,
+  endedAt: int | null,
+  effort: string | null,
+  description: string | null,
+  error: string | null,
+  stopReason: string | null,
+  phase: crewmateWait.CrewmateWaitV1 | null,
+  pendingAsks: int,
+  unreadNotices: int,
+  recent?: renderToolActivity.ToolActivity[],
+  toolUseId: string | null,
+  worktree: string | null
+}
+
+const CREW_INTERRUPTED_BY_OPERATOR_WORDS = "interrupted by the operator on its screen"
+
+const CREW_STOPPED_FROM_VIEW_WORDS = "stopped from the crew view"
+
+const CREW_RESUME_RUNNING_WORDS = "the crewmate is running \u{2014} nothing to resume"
+
+const CREW_EMPTY_LINE = "no crewmates running"
+
+const CREW_EMPTY_DOOR = "ask the chat to delegate work"
+
+const CREW_MODEL_UNKNOWN = "\u{2014}"
+
+const CREW_ASK_WAIT_WORDS = "waiting for an answer"
+
+const CREW_VIEW_DOOR = "/crewmates"
+
+function word(value: string): string | null {
+  return value == "" ? null : value
+}
+
+
+function evicted(seat: helmLanesModelTypes.CrewSeat, nowMs: int): bool {
+  return seat.pause == null && seat.state != "running" && seat.ended > 0 && nowMs >= seat.ended + taskRegistry.PANEL_GRACE_MS
+}
+
+function tokensOf(seat: helmLanesModelTypes.CrewSeat): CrewmateTokens | null {
+  if (seat.input + seat.output > 0 || seat.tokens > 0) {
+    return { total: max(seat.spent, seat.input + seat.output), context: seat.tokens > 0 ? seat.tokens : null, input: seat.input, output: seat.output }
+  }
+  return null
+}
+
+function crewStateOf(seat: helmLanesModelTypes.CrewSeat): CrewmateState {
+  if (seat.pause != null) {
+    return "paused"
+  }
+  switch (seat.state) {
+    case "running":
+      return "running"
+    case "failed":
+      return "failed"
+    case "idle":
+      return seat.reason == CREW_INTERRUPTED_BY_OPERATOR_WORDS ? "interrupted" : "landed"
+    case "stopped", "ended":
+      return seat.reason == CREW_INTERRUPTED_BY_OPERATOR_WORDS ? "interrupted" : "stopped"
+  }
+  return "landed"
+}
+
+function statusOf(seat: helmLanesModelTypes.CrewSeat): string {
+  switch (seat.state) {
+    case "running":
+      return "running"
+    case "failed":
+      return "failed"
+    case "idle":
+      return seat.reason == CREW_INTERRUPTED_BY_OPERATOR_WORDS ? "interrupted" : "completed"
+    case "stopped", "ended":
+      return "killed"
+  }
+  return "completed"
+}
+
+function crewSettled(facts: CrewmateFacts): bool {
+  return !facts.running && facts.state != "paused"
+}
+
+function crewmateFactsOf(seat: helmLanesModelTypes.CrewSeat): CrewmateFacts {
+  const running = seat.state == "running"
+  return {
+    id: seat.name,
+    name: seat.description == "" ? seat.name : seat.description,
+    seat: seat.seatName ?? seat.name,
+    status: statusOf(seat),
+    state: crewStateOf(seat), pause: seat.pause,
+    running,
+    model: word(seat.selector),
+    selector: seat.selector,
+    tokens: tokensOf(seat),
+    toolUses: seat.tools,
+    activity: running && seat.doing != crew.THINKING ? word(seat.doing) : null,
+    wait: word(seat.wait),
+    startedAt: seat.began,
+    endedAt: seat.ended > 0 && !running ? seat.ended : null,
+    effort: word(seat.effort),
+    description: word(seat.task),
+    error: seat.state == "failed" ? word(seat.last) : null,
+    stopReason: word(seat.reason),
+    phase: running ? seat.phase : null,
+    pendingAsks: 0,
+    unreadNotices: seat.unread ?? 0,
+    recent: seat.recent ?? [],
+    toolUseId: word(seat.toolUseId ?? ""),
+    worktree: null
+  }
+}
+
+function hostedSeatOf(row: connectorTypes.WorkRowV1): helmLanesModelTypes.CrewSeat {
+  const state: "running" | "idle" | "stopped" | "ended" | "failed" = row.status == "running" ? "running" : row.status == "failed" ? "failed" : row.status == "stopped" || row.status == "killed" ? "stopped" : "idle"
+  return { name: row.id, seatName: row.seatName ?? row.name, pause: row.pause, unread: row.unreadNotices, sentOn: row.sentOn, billingSources: row.billingSources, model: row.model ?? "", effort: row.effort ?? "", state, doing: row.activity ?? "", tokens: row.contextTokens ?? 0, tools: row.toolUses ?? 0, task: row.description ?? "", last: row.error ?? "", began: row.startTime, since: row.startTime, ended: row.endTime ?? 0, selector: row.model ?? "", input: row.inputTokens ?? 0, output: row.outputTokens ?? 0, spent: row.totalTokens ?? 0, costUSD: row.costUSD ?? 0.0, unpriced: row.unpricedTurns ?? 0, phase: null, reason: row.stopReason ?? "", wait: row.wait ?? "", next: "", description: row.name, cleared: false, toolUseId: row.toolUseId }
+}
+
+function hostedSeats(rows: connectorTypes.WorkRowV1[]): helmLanesModelTypes.CrewSeat[] {
+  return rows.filter(row => row.kind == "agent").map(row => hostedSeatOf(row))
+}
+
+function crewmatesOf(seats: helmLanesModelTypes.CrewSeat[]): CrewmateFacts[] {
+  return seats.map(seat => crewmateFactsOf(seat)).sorted((a, b) => a.running != b.running ? (a.running ? -1 : 1) : (a.startedAt != b.startedAt ? b.startedAt - a.startedAt : (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0))))
+}
+
+function crewmateByToolUse(agents: CrewmateFacts[], toolUseId: string): CrewmateFacts | null {
+  return agents.find(a => a.toolUseId == toolUseId)
+}
+
+function crewRunning(agents: CrewmateFacts[]): CrewmateFacts[] {
+  return agents.filter(a => a.running)
+}
+
+function crewTokenSum(agents: CrewmateFacts[]): int {
+  let sum = 0
+  for (const a of agents) {
+    const t = a.tokens
+    sum += t == null ? 0 : t.total
+  }
+  return sum
+}
+
+function crewModelLabel(facts: CrewmateFacts): string {
+  return facts.model ?? CREW_MODEL_UNKNOWN
+}
+
+function crewStateLabel(facts: CrewmateFacts): string {
+  return facts.running && facts.wait != null ? "waiting" : facts.state
+}
+
+function crewWaitLine(facts: CrewmateFacts): string | null {
+  return facts.running ? facts.wait : null
+}
+
+function crewPhaseWords(facts: CrewmateFacts, nowMs: int): string | null {
+  if (!facts.running || facts.state == "idle") {
+    return null
+  }
+  return facts.wait ?? crewmateWait.crewmateWaitWords(facts.phase, nowMs) ?? facts.activity
+}
+
+function crewStatusWords(facts: CrewmateFacts, now?: int): string {
+  if (facts.pause != null) {
+    return crewmatePause.pauseStatusWords(facts.pause, now ?? facts.endedAt ?? facts.startedAt)
+  }
+  if (facts.running && facts.pendingAsks > 0) {
+    return CREW_ASK_WAIT_WORDS
+  }
+  const parkedByOperator = crewOperatorPauseParts(facts)
+  if (parkedByOperator != null) {
+    return parkedByOperator.gate
+  }
+  return crewStateLabel(facts)
+}
+
+function crewOperatorPauseParts(facts: CrewmateFacts): pauseGate.WaitParts | null {
+  if (!facts.running) {
+    return null
+  }
+  return pauseGate.operatorPauseWaitParts(facts.wait)
+}
+
+function crewOperatorPaused(agents: CrewmateFacts[]): CrewmateFacts[] {
+  return agents.filter(a => crewOperatorPauseParts(a) != null)
+}
+
+function crewPauseChipWords(agents: CrewmateFacts[], gate: pauseGate.PauseGateState): string | null {
+  const parkedRows = crewOperatorPaused(agents).length
+  return pauseGate.pauseGateChipWords({ paused: gate.paused || parkedRows > 0, parked: max(gate.parked, parkedRows), since: gate.since })
+}
+
+function crewPaused(agents: CrewmateFacts[]): CrewmateFacts[] {
+  return agents.filter(a => a.state == "paused")
+}
+
+function crewUnreadLabel(facts: CrewmateFacts): string | null {
+  if (!(facts.unreadNotices > 0)) {
+    return null
+  }
+  return `${facts.unreadNotices} unread`
+}
+
+function crewToolUsesLabel(facts: CrewmateFacts): string | null {
+  const count = facts.toolUses
+  if (count == null) {
+    return null
+  }
+  return `${count} tool use${count == 1 ? "" : "s"}`
+}
+
+function crewWaitingWords(running: int): string | null {
+  if (!(running > 0)) {
+    return null
+  }
+  return `waiting on ${running} crewmate${running == 1 ? "" : "s"}`
+}
+
+function crewStillRunningLine(agents: int): string | null {
+  if (!(agents > 0)) {
+    return null
+  }
+  return `${agents} crewmate${agents == 1 ? "" : "s"} still running \u{2014} open the crew view (${CREW_VIEW_DOOR}) and press x twice on its row to stop one`
+}
+
+function crewTokensLabel(facts: CrewmateFacts): string | null {
+  const t = facts.tokens
+  if (t == null) {
+    return null
+  }
+  const context = t.context
+  return context != null ? `${liveCounterWords.formatTokens(context)} context` : `${liveCounterWords.formatTokens(t.total)} spent`
+}
+
+function crewSpendLabel(facts: CrewmateFacts): string | null {
+  const t = facts.tokens
+  return t == null ? null : `${liveCounterWords.formatTokens(t.total)} spent`
+}
+
+function crewTokensBreakdown(facts: CrewmateFacts): string | null {
+  const t = facts.tokens
+  if (t == null) {
+    return null
+  }
+  const input = t.input
+  const output = t.output
+  if (input == null || output == null) {
+    return null
+  }
+  return `${liveCounterWords.formatTokens(input)} in${itemGap.GAP}${liveCounterWords.formatTokens(output)} out`
+}
+
+function crewTokensSummary(facts: CrewmateFacts): string {
+  const label = crewTokensLabel(facts)
+  if (label == null) {
+    return "usage not reported"
+  }
+  const breakdown = crewTokensBreakdown(facts)
+  return breakdown == null ? label : `${label}${itemGap.GAP}${breakdown}`
+}
+
+function crewElapsedLabel(facts: CrewmateFacts, nowMs: int): string {
+  return liveCounterWords.formatDuration(max(0, (facts.endedAt ?? nowMs) - facts.startedAt))
+}
+
+function crewTimeWords(facts: CrewmateFacts, nowMs: int): string {
+  const elapsed = crewElapsedLabel(facts, nowMs)
+  if (facts.state == "running") {
+    return `running for ${elapsed}`
+  }
+  if (facts.state == "landed") {
+    return `landed in ${elapsed}`
+  }
+  return `${crewStateLabel(facts)}${itemGap.GAP}${elapsed}`
+}
+
+function crewCountLabel(agents: CrewmateFacts[]): string {
+  if (agents.length == 0) {
+    return CREW_EMPTY_LINE
+  }
+  const running = crewRunning(agents).length
+  const paused = crewPaused(agents).length
+  return `${running} running${paused > 0 ? `${itemGap.GAP}${paused} paused` : ""}`
+}
+
+function crewUsageLine(agents: CrewmateFacts[]): string | null {
+  const counted = agents.filter(a => a.tokens != null)
+  if (counted.length == 0) {
+    return null
+  }
+  const running = crewRunning(counted).length
+  const n = counted.length
+  return `crewmates ${liveCounterWords.formatTokens(crewTokenSum(counted))} spent${itemGap.GAP}${n} crewmate${n == 1 ? "" : "s"}${running > 0 ? `${itemGap.GAP}${running} live` : ""}`
+}

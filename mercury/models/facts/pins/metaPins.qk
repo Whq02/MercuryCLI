@@ -1,0 +1,69 @@
+const META_OBSERVED_AT = "2026-12-09"
+const META_PRICING_PAGE = "https://dev.meta.ai/docs/pricing-rate-limits"
+const META_EFFORTS = ["minimal", "low", "medium", "high", "xhigh"]
+const META_CHAT_PREFIXES = ["muse-spark-", "muse-wonder-", "muse-ember-"]
+
+type MetaLongContext = { costInPerMtok: float, cachedInPerMtok: float, costOutPerMtok: float }
+
+type MetaDisplayPin = {
+  id: string,
+  displayName: string,
+  observedAt: string,
+  source?: string,
+  contextWindow: int,
+  outputMax?: int,
+  costInPerMtok: float,
+  cachedInPerMtok: float,
+  costOutPerMtok: float,
+  longContextThreshold?: int,
+  longContext?: MetaLongContext,
+  tools: bool,
+  structuredOutputs: bool,
+  images: bool,
+  efforts: string[]
+}
+
+const META_DISPLAY_PINS: MetaDisplayPin[] = [
+  { observedAt: "2026-12-09", source: "https://dev.meta.ai/docs/pricing-rate-limits", contextWindow: 1_048_576, tools: true, structuredOutputs: true, images: true, costInPerMtok: 1.25, cachedInPerMtok: 0.15, costOutPerMtok: 4.25, efforts: ["minimal", "low", "medium", "high", "xhigh", "max"], id: "muse-spark-1.3", displayName: "Muse Spark 1.3", outputMax: 131_072 },
+  { observedAt: "2026-12-09", source: "https://dev.meta.ai/docs/pricing-rate-limits", contextWindow: 1_048_576, tools: true, structuredOutputs: true, images: true, costInPerMtok: 4, cachedInPerMtok: 0.2, costOutPerMtok: 20, efforts: ["minimal", "low", "medium", "high", "xhigh", "max"], id: "muse-wonder-1.0", displayName: "Muse Wonder 1.0" },
+  { observedAt: "2026-12-09", source: "https://dev.meta.ai/docs/pricing-rate-limits", contextWindow: 1_048_576, tools: true, structuredOutputs: true, images: true, costInPerMtok: 1.25, cachedInPerMtok: 0.15, costOutPerMtok: 4.25, efforts: ["minimal", "low", "medium", "high", "xhigh"], id: "muse-spark-1.2", displayName: "Muse Spark 1.2" },
+  { observedAt: "2026-12-09", source: "https://dev.meta.ai/docs/pricing-rate-limits", contextWindow: 1_048_576, tools: true, structuredOutputs: true, images: true, costInPerMtok: 1.25, cachedInPerMtok: 0.15, costOutPerMtok: 4.25, efforts: ["minimal", "low", "medium", "high", "xhigh"], id: "muse-spark-1.1", displayName: "Muse Spark 1.1" },
+  { observedAt: "2026-12-09", source: "https://dev.meta.ai/docs/pricing-rate-limits", contextWindow: 1_048_576, tools: true, structuredOutputs: true, images: true, costInPerMtok: 0.07, cachedInPerMtok: 0.002, costOutPerMtok: 0.35, efforts: ["minimal", "low", "medium", "high", "xhigh", "max"], id: "muse-ember-1.1", displayName: "Muse Ember 1.1", outputMax: 524_288 },
+  { observedAt: "2026-12-09", source: "https://dev.meta.ai/docs/pricing-rate-limits", contextWindow: 1_048_576, tools: true, structuredOutputs: true, images: true, costInPerMtok: 0.1, cachedInPerMtok: 0.004, costOutPerMtok: 0.5, efforts: ["minimal", "low", "medium", "high", "xhigh", "max"], id: "muse-ember-1.0", displayName: "Muse Ember 1.0", outputMax: 524_288, longContextThreshold: 200_000, longContext: { costInPerMtok: 0.3, cachedInPerMtok: 0.012, costOutPerMtok: 1.5 } },
+  { observedAt: "2026-12-09", source: "https://dev.meta.ai/docs/pricing-rate-limits", contextWindow: 1_048_576, tools: true, structuredOutputs: true, images: true, costInPerMtok: 0.1, cachedInPerMtok: 0.002, costOutPerMtok: 0.2, efforts: ["minimal", "low", "medium", "high", "xhigh"], id: "muse-spark-1.3-contributor", displayName: "Muse Spark 1.3 Contributor (training permitted)" },
+  { observedAt: "2026-12-09", source: "https://dev.meta.ai/docs/pricing-rate-limits", contextWindow: 1_048_576, tools: true, structuredOutputs: true, images: true, costInPerMtok: 0.1, cachedInPerMtok: 0.002, costOutPerMtok: 0.2, efforts: ["minimal", "low", "medium", "high", "xhigh"], id: "muse-spark-1.2-contributor", displayName: "Muse Spark 1.2 Contributor (training permitted)" }
+]
+
+function isMetaModelId(model: string): bool {
+  const id = model.trim().toLowerCase()
+  return id == "muse" || id.startsWith("muse-")
+}
+
+function isMetaChatModelId(model: string): bool {
+  const id = model.trim()
+  const lowered = id.toLowerCase()
+  for (const prefix of META_CHAT_PREFIXES) {
+    if (lowered.startsWith(prefix)) {
+      return routeLaw.slug(id.slice(prefix.length))
+    }
+  }
+  return false
+}
+
+function isMetaContributorModel(model: string): bool {
+  return model.trim().toLowerCase().endsWith("-contributor")
+}
+
+function metaDisplayPin(id: string): MetaDisplayPin | null {
+  const bare = builtInModelTable.stripContextAnnotations(id.trim().toLowerCase())
+  return META_DISPLAY_PINS.find(pin => pin.id == bare)
+}
+
+function metaDisplayName(id: string): string {
+  const pin = metaDisplayPin(id)
+  if (pin != null) {
+    return pin.displayName
+  }
+  const derived = liveModelName.deriveLiveModelName(id, null)
+  return isMetaContributorModel(id) ? `${derived} (training permitted)` : derived
+}

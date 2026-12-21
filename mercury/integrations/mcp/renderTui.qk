@@ -1,0 +1,292 @@
+failure Failed { message: string }
+
+const CHECKOUT_MARKER = "build"
+
+const CHECKOUT_WALK_DEPTH = 6
+
+const CELL_W = 8.0
+
+const CELL_H = 16.0
+
+const FONT = 13.0
+
+const BOLD = 0.4
+
+const BG = 0x0d181b
+
+const FG = 0xe8e0d8
+
+const QUIET_MS = 1500
+
+const CEILING_MS = 30000
+
+const READ_MS = 100
+
+const DAEMON_STOP_MS = 15000
+
+const NAME_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+const HEX = regex.compile("^[0-9a-fA-F]{6}$", "")
+
+const NAMED: Map<string, int> = {
+  black: 0x000000, red: 0xc0392b, green: 0x27ae60, yellow: 0xd4a017, brown: 0xd4a017, blue: 0x2e6da4, magenta: 0x9b59b6, cyan: 0x3f7e96, white: 0xccd6d0,
+  brightblack: 0x5e6d68, brightred: 0xde4a35, brightgreen: 0x2ecc71, brightyellow: 0xf1c40f, brightbrown: 0xf1c40f, brightblue: 0x5dade2, brightmagenta: 0xbb8fce, brightcyan: 0x7fd6e6, brightwhite: 0xffffff
+}
+
+function join(base: string, tail: string): string uses files {
+  return paths.join(filesPath.style(), base, tail)
+}
+
+function isFile(path: string): bool uses files {
+  const stat = files.stat(path) catch {
+    return false
+  }
+  return stat.kind == "file"
+}
+
+function checkoutRoot(from: string): string | null uses files {
+  let dir = from
+  for (let depth = 0; depth < CHECKOUT_WALK_DEPTH; depth += 1) {
+    if (isFile(join(dir, CHECKOUT_MARKER)) && folders.folder(join(dir, "mercury"))) {
+      return dir
+    }
+    const parent = paths.dirname(filesPath.style(), dir)
+    if (parent == dir) {
+      break
+    }
+    dir = parent
+  }
+  return null
+}
+
+function colour(name: string, fallback: int): int {
+  if (name == "" || name == "default") {
+    return fallback
+  }
+  if (regex.test(HEX, name)) {
+    return int(`0x${name}`) ?? fallback
+  }
+  return NAMED.get(name.toLowerCase()) ?? fallback
+}
+
+function scratchHome(): string uses files, shell, random fails Failed {
+  const base = mercuryTempDir.getMercuryTempDir()
+  try {
+    folders.make(base)
+    while (true) {
+      let suffix = ""
+      for (const b of random.bytes(8)) {
+        suffix += NAME_LETTERS[b % NAME_LETTERS.length]
+      }
+      const path = join(base, `render-tui-${suffix}`)
+      if (!folders.exists(path)) {
+        files.mkdir(path)
+        files.chmod(path, 0o700)
+        return path
+      }
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    fail Failed { message: `${e.path} could not be made` }
+  }
+  return base
+}
+
+function configHome(home: string): string uses files {
+  return files.system() == "windows" ? join(home, "Quicksilver") : join(home, ".quicksilver")
+}
+
+function trustKeys(root: string): string[] uses files {
+  let keys = [root]
+  const real = files.realpath(root) catch {
+    root
+  }
+  if (!keys.includes(real)) {
+    keys.push(real)
+  }
+  return keys
+}
+
+function seedConfig(home: string, root: string) uses files, shell fails Failed {
+  let trusted: Map<string, json.Value> = new Map()
+  for (const key of trustKeys(root)) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("hasTrustDialogAccepted", true)
+    row.set("hasCompletedProjectOnboarding", true)
+    trusted.set(key, { kind: "map", map: row })
+  }
+  let capacity: Map<string, json.Value> = new Map()
+  capacity.set("askedAt", 0)
+  capacity.set("allowed", true)
+  capacity.set("recommendedSeats", 5)
+  let config: Map<string, json.Value> = new Map()
+  config.set("theme", storedThemeSetting.DEFAULT_THEME_SETTING)
+  config.set("hasCompletedOnboarding", true)
+  config.set("switchboardCapacity", { kind: "map", map: capacity })
+  config.set("projects", { kind: "map", map: trusted })
+  const folder = configHome(home)
+  try {
+    folders.make(folder)
+    files.write(join(folder, ".mercury.json"), json.stringify({ kind: "map", map: config }))
+  } catch (e: files.NotFound | files.Denied) {
+    fail Failed { message: `${e.path} could not be written` }
+  }
+}
+
+function childEnv(home: string, cols: int, rows: int): Map<string, string> uses files, shell {
+  let env = envStamps.scrubSessionEnvStamps(hostEnv.hostEnv()).env
+  for (const name of ["MERCURY_HOME", "MERCURY_CONFIG_DIR", "QUICKSILVER_CONFIG_DIR"]) {
+    env.delete(name)
+  }
+  env.set("HOME", home)
+  if (files.system() == "windows") {
+    env.set("USERPROFILE", home)
+    env.set("LOCALAPPDATA", home)
+  }
+  env.set("MERCURY_FULLSCREEN", "1")
+  env.set("MERCURY_REDUCED_MOTION", "1")
+  env.set("TERM", "xterm-256color")
+  env.set("COLUMNS", `${cols}`)
+  env.set("LINES", `${rows}`)
+  return env
+}
+
+function sendsFor(scenario: string): string[] {
+  return scenario == "boot" ? [] : ["\r", `${scenario}\r`]
+}
+
+function capture(program: string, root: string, home: string, scenario: string, cols: int, rows: int): renderTuiGrid.Grid uses files, shell, clock fails Failed {
+  let grid = renderTuiGrid.open(cols, rows)
+  let sends = sendsFor(scenario)
+  const env = childEnv(home, cols, rows)
+  const child = shell.start([program], { pty: { cols, rows }, env, cwd: root }) catch (e: shell.NotStarted) {
+    fail Failed { message: `spawn ${program} failed (code ${e.code})` }
+  }
+  const started = clock.now()
+  let last = -1
+  let shown = ""
+  while (clock.now() - started < CEILING_MS) {
+    try {
+      const seen = shell.read(child, READ_MS)
+      if (seen.stdout != "") {
+        renderTuiGrid.feed(grid, seen.stdout)
+        const now = renderTuiGrid.text(grid)
+        if (now != shown) {
+          shown = now
+          last = clock.now()
+        }
+      } else if (seen.code != -1) {
+        break
+      }
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      break
+    }
+    if (last >= 0 && clock.now() - last >= QUIET_MS) {
+      if (sends.length == 0) {
+        break
+      }
+      shell.write(child, sends.shift() ?? "") catch (e: shell.Closed) {
+        break
+      }
+      last = clock.now()
+    }
+  }
+  shell.stop(child)
+  shell.run([program, "daemon", "stop"], { env, cwd: root, timeout: DAEMON_STOP_MS }) catch {}
+  return grid
+}
+
+door function pixelsOf(frame: canvas.Frame): string uses shell {
+  return system.read(frame.pixels, frame.width * frame.height * 4)
+}
+
+function cellRect(x: int, y: int, wide: int, half: int): canvas.Rect {
+  const top = y * CELL_H + (half == 2 ? CELL_H / 2.0 : 0.0)
+  return { x: x * CELL_W, y: top, width: CELL_W * wide, height: half == 0 ? CELL_H : CELL_H / 2.0 }
+}
+
+function paint(grid: renderTuiGrid.Grid) : string uses files, shell fails Failed {
+  const system = files.system()
+  const platform: window.Platform = system == "macos" ? "macos" : system == "windows" ? "windows" : "linux"
+  const frame = canvas.create(grid.cols * CELL_W, grid.rows * CELL_H, 1.0)
+  let bytes = ""
+  try {
+    canvas.clear(frame, BG, 1.0)
+    for (let y = 0; y < grid.rows; y += 1) {
+      const line = grid.cells[y]
+      for (let x = 0; x < grid.cols; x += 1) {
+        const cell = line[x]
+        const bg = colour(cell.rev ? cell.fg : cell.bg, cell.rev ? FG : BG)
+        const fg = colour(cell.rev ? cell.bg : cell.fg, cell.rev ? BG : FG)
+        const wide = x + 1 < grid.cols && line[x + 1].c == "" ? 2 : 1
+        if (bg != BG) {
+          canvas.fill(frame, cellRect(x, y, 1, 0), 0.0, bg, 1.0)
+        }
+        if (cell.c == "\u{2580}") {
+          canvas.fill(frame, cellRect(x, y, 1, 1), 0.0, fg, 1.0)
+        } else if (cell.c == "\u{2584}") {
+          canvas.fill(frame, cellRect(x, y, 1, 2), 0.0, fg, 1.0)
+        } else if (cell.c != "" && cell.c != " ") {
+          const left = x * CELL_W
+          window.text(platform, frame, { text: cell.c, x: left, center: y * CELL_H + CELL_H / 2.0, font: { size: FONT, weight: cell.bold ? BOLD : 0.0, mono: true }, rgb: fg, alpha: 1.0, left, right: left + CELL_W * wide })
+        }
+      }
+    }
+    bytes = pixelsOf(frame)
+  } catch (e: system.Missing) {
+    canvas.drop(frame)
+    fail Failed { message: `${e.name} is not available to draw text` }
+  }
+  canvas.drop(frame)
+  return desktopPng.encode({ width: frame.width, height: frame.height, bytes, stride: frame.width * 4, red: 2, green: 1, blue: 0 }, false)
+}
+
+function sizeOf(given: json.Value, key: string, fallback: int): int fails Failed {
+  const value = wirecore.at(given, key)
+  if (value == null) {
+    return fallback
+  }
+  if (value.kind == "int" && value.int >= 1) {
+    return value.int
+  }
+  fail Failed { message: `${key} must be a whole number of at least 1` }
+}
+
+function imageResult(png: string): json.Value {
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", "image")
+  block.set("data", wirebase64.encode(png.bytes()))
+  block.set("mimeType", "image/png")
+  let out: Map<string, json.Value> = new Map()
+  out.set("content", [{ kind: "map", map: block }])
+  return { kind: "map", map: out }
+}
+
+function renderTui(given: json.Value): json.Value uses files, shell, clock, random fails Failed {
+  const program = shell.program()
+  const from = paths.dirname(filesPath.style(), program)
+  const root = checkoutRoot(from)
+  if (root == null) {
+    fail Failed { message: prompts.renderTuiUnavailable(`no Mercury source checkout beside this build (${CHECKOUT_MARKER} not found above ${from}) \u{2014} the capture runs from the source tree, never from a release install`) }
+  }
+  const scenario = wirecore.text(given, "scenario") != "" ? wirecore.text(given, "scenario") : "boot"
+  if (scenario != "boot" && !scenario.startsWith("/")) {
+    fail Failed { message: `render_tui failed: render-tui: unknown scenario "${scenario}": boot shows the opening screen, and a slash command (/health, /model) opens a chat and runs it` }
+  }
+  try {
+    const cols = sizeOf(given, "cols", 120)
+    const rows = sizeOf(given, "rows", 44)
+    const home = scratchHome()
+    try {
+      seedConfig(home, root)
+      const png = paint(capture(program, root, home, scenario, cols, rows))
+      folders.remove(home) catch {}
+      return imageResult(png)
+    } catch (e: Failed) {
+      folders.remove(home) catch {}
+      fail e
+    }
+  } catch (e: Failed) {
+    fail Failed { message: `render_tui failed: ${e.message}` }
+  }
+}

@@ -1,0 +1,20 @@
+function qwenUsageAbsence(page: string): string {
+  return `QwenCloud and Model Studio document no usage, balance or quota endpoint an API key can read (the key was the one credential checked) \u{2014} the session ledger counts this key's tokens and spend; ${page} shows the account's balance and plan windows`
+}
+
+function qwenUsageView(spend: providerUsage.ProviderSessionSpend): providerUsage.ActiveSourceUsage uses files, shell, secrets {
+  if (!qwenCatalogue.credentialed()) {
+    return { provider: "qwen", sourceKind: "none", label: "Qwen usage", identity: "", shape: "none", windows: [], pools: [], spend, whyNot: `not connected \u{2014} /logins qwen adds a ${qwenAccounts.QWEN_CONSOLES} key` }
+  }
+  const base = qwenAccounts.qwenSettledBase()
+  const plan = qwenAccounts.qwenPlanLabelOf(base)
+  if (plan != null && plan.kind == "QwenCloud Token Plan") {
+    return { provider: "qwen", sourceKind: "api-key", label: "QwenCloud Token Plan usage", identity: "", shape: "api-spend", windows: [], pools: [], spend, tier: plan.kind, credits: { state: "unreported", reason: "the plan states its quota in the QwenCloud console (qwencloud.com) alone", compact: "console only" }, absence: `The key is bound to ${plan.endpoint}: the QwenCloud Token Plan states its quota on qwencloud.com (Token Plan); no endpoint answers it to this client \u{2014} the session ledger counts this key's tokens.` }
+  }
+  if (plan != null) {
+    return { provider: "qwen", sourceKind: "api-key", label: "Coding Plan usage", identity: "", shape: "api-spend", windows: [], pools: [], spend, tier: plan.kind, credits: { state: "unreported", reason: "the plan counts model calls, not tokens, and states them in the console's Coding Plan page alone", compact: "console only" }, absence: `The key is bound to ${plan.endpoint}: the Coding Plan counts model calls against its 5-hour, weekly and monthly quotas and states them on the console's Coding Plan page; no endpoint answers them to this client \u{2014} the session ledger counts this key's tokens.` }
+  }
+  const endpoint = base == null ? null : qwenAccounts.qwenEndpointLabelOf(base)
+  const page = qwenAccounts.qwenConsolePage(qwenAccounts.qwenConsoleOfBase(base))
+  return { provider: "qwen", sourceKind: "api-key", label: "API usage", identity: "", shape: "api-spend", windows: [], pools: [], spend, tier: "API billing", credits: { state: "unreported", reason: `no balance endpoint answers an API key \u{2014} ${page} shows it`, compact: "console only" }, absence: endpoint != null ? `${qwenUsageAbsence(page)}. The key is bound to ${endpoint}.` : qwenUsageAbsence(page) }
+}

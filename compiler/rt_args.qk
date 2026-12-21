@@ -1,0 +1,233 @@
+const MULTI_BYTE_TO_WIDE_CHAR = 35
+
+function vector(h: block, count: number, vector: block): list {
+  const list = rt_list.make(h, 1, count)
+  for (let i = 1; i < count; i += 1) {
+    const ptr = load(vector + i * 8)
+    rt_list.push(h, list, rt_text.from(h, ptr, rt_bytes.strlen(ptr)))
+  }
+  return list
+}
+
+function variable(h: block, name: text): int {
+  const size = load(name + layout.LENGTH)
+  for (let i = 0; i < size; i += 1) {
+    const c = load8(name + layout.TEXT + i)
+    if (c == 0 || c == 61) {
+      return 0
+    }
+  }
+  return size == 0 ? 0 : rt_os.variable(h, name)
+}
+
+function environment(h: block, env: map): int {
+  const count = load(rt_map.settle(env) + layout.LENGTH)
+  const names = load(env + layout.DATA)
+  const values = load(env + layout.VALUES)
+  const vector = rt_heap.alloc(h, count * 8 + 64) + 8
+  let path = vector + count * 8 + 16
+  let live = 0
+  for (let i = 0; i < count; i += 1) {
+    const name = load(names + i * 8)
+    const given = load(values + i * 8)
+    const value = handed(h, given)
+    if (value != 0) {
+      const size = load(name + layout.LENGTH)
+      const entry = rt_text.make(h, size + 1 + load(value + layout.LENGTH))
+      rt_bytes.copy(entry + layout.TEXT, name + layout.TEXT, size)
+      store8(entry + layout.TEXT + size, 61)
+      rt_bytes.copy(entry + layout.TEXT + size + 1, value + layout.TEXT, load(value + layout.LENGTH))
+      store(vector + live * 8, entry + layout.TEXT)
+      live += 1
+      if (size == 4 && (load(name + layout.TEXT) & 0xffffffff) == 0x48544150) {
+        path = 0
+      }
+      if (value != given) {
+        blanked(h, value)
+      }
+    }
+  }
+  store(vector - 8, live)
+  if (path != 0) {
+    store(path, 0x73752f3d48544150)
+    store(path + 8, 0x622f3a6e69622f72)
+    store(path + 16, 0x2f7273752f3a6e69)
+    store(path + 24, 0x62732f3a6e696273)
+    store(path + 32, 0x6e69)
+    store(vector + live * 8, path)
+    live += 1
+  }
+  store(vector + live * 8, 0)
+  return vector
+}
+
+function handed(h: block, given: text): int {
+  const size = load(given + layout.LENGTH)
+  if (size == 0 || load8(given + layout.TEXT) != 0) {
+    return given
+  }
+  const name = rt_text.from(h, given + layout.TEXT + 1, size - 1)
+  const folded = rt_secrets.key(h, name)
+  const found = folded == 0 ? 0 : rt_os.handed(h, folded)
+  if (folded != 0) {
+    rt_heap.free(h, folded)
+  }
+  return rt_heap.freed(h, name, found)
+}
+
+function blanked(h: block, text: text): int {
+  const size = load(text + layout.LENGTH)
+  for (let i = 0; i < size; i += 1) {
+    store8(text + layout.TEXT + i, 0)
+  }
+  return rt_heap.freed(h, text, 0)
+}
+
+function spent(h: block, env: map, vector: block): int {
+  const live = load(vector - 8)
+  for (let i = 0; i < live; i += 1) {
+    blanked(h, load(vector + i * 8) - layout.TEXT)
+  }
+  return rt_heap.freed(h, vector - 8, 0)
+}
+
+function block(h: block, env: map, system: text, size: number, temp: text, given: text): int {
+  const count = load(rt_map.settle(env) + layout.LENGTH)
+  const names = load(env + layout.DATA)
+  const values = load(env + layout.VALUES)
+  let length = 0
+  while (given != 0 && unit(given + length) != 0) {
+    length += 2
+  }
+  let room = size * 12 + (temp == 0 ? 0 : load(temp + layout.LENGTH) * 4) + length + 320
+  for (let i = 0; i < count; i += 1) {
+    const given = load(values + i * 8)
+    const value = handed(h, given)
+    room += (load(load(names + i * 8) + layout.LENGTH) + (value == 0 ? 0 : load(value + layout.LENGTH)) + 2) * 2
+    if (value != 0 && value != given) {
+      blanked(h, value)
+    }
+  }
+  const vars = rt_heap.alloc(h, room)
+  let at = given == 0 ? 0 : ended(vars, 0, copied(vars, piece(vars, 0, literal("QUICKSILVER_COMMAND=")), given, length))
+  for (let i = 0; i < count; i += 1) {
+    const given = load(values + i * 8)
+    const held = handed(h, given)
+    if (held != 0) {
+      const name = wide(vars + at, load(names + i * 8))
+      const value = name < 0 ? -1 : wide(vars + at + name + 2, held)
+      if (held != given) {
+        blanked(h, held)
+      }
+      if (value < 0) {
+        return cleared(h, vars, -22)
+      }
+      store8(vars + at + name, 61)
+      if (repeated(vars, at)) {
+        return cleared(h, vars, -22)
+      }
+      at += name + value + 4
+    }
+  }
+  const root = parent(system, size) * 2
+  at = ended(vars, at, copied(vars, piece(vars, at, literal("SystemRoot=")), system, root))
+  let path = copied(vars, piece(vars, at, literal("PATH=")), system, size * 2)
+  path = copied(vars, piece(vars, path, literal(";")), system, root)
+  path = copied(vars, piece(vars, path, literal(";")), system, size * 2)
+  path = copied(vars, piece(vars, path, literal("\\Wbem;")), system, size * 2)
+  path = copied(vars, piece(vars, path, literal("\\WindowsPowerShell\\v1.0\\;")), system, size * 2)
+  at = ended(vars, at, piece(vars, path, literal("\\OpenSSH\\")))
+  if (temp != 0 && wide(vars + at, temp) > 0) {
+    at = ended(vars, at, piece(vars, piece(vars, at, literal("TEMP=")), temp))
+    at = ended(vars, at, piece(vars, piece(vars, at, literal("TMP=")), temp))
+  }
+  store(vars + at, 0)
+  return vars
+}
+
+function cleared(h: block, buffer: block, result: int): int {
+  if (buffer > 0) {
+    rt_heap.clear(buffer, load(buffer - 8) & (rt_heap.WIDE - 1))
+    rt_heap.free(h, buffer)
+  }
+  return result
+}
+
+function piece(vars: block, at: block, text: text): int {
+  return at + wide(vars + at, text)
+}
+
+function copied(vars: block, at: block, from: text, bytes: number): int {
+  rt_bytes.copy(vars + at, from, bytes)
+  return at + bytes
+}
+
+function ended(vars: block, start: int, at: block): int {
+  store8(vars + at, 0)
+  store8(vars + at + 1, 0)
+  return repeated(vars, start) ? start : at + 2
+}
+
+function wide(target: block, text: text): int {
+  const size = load(text + layout.LENGTH)
+  const units = size == 0 ? 0 : syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, text + layout.TEXT, size, target, size) & 0xffffffff
+  return size > 0 && units == 0 ? -1 : units * 2
+}
+
+function repeated(vars: block, at: int): bool {
+  let other = 0
+  while (other < at && !same(vars + other, vars + at)) {
+    while (unit(vars + other) != 0) {
+      other += 2
+    }
+    other += 2
+  }
+  return other < at
+}
+
+function same(left: block, right: block): bool {
+  let i = 0
+  while (unit(left + i) != 61 && fold(unit(left + i)) == fold(unit(right + i))) {
+    i += 2
+  }
+  return unit(left + i) == 61 && unit(right + i) == 61
+}
+
+function unit(at: block): number {
+  return load8(at) + load8(at + 1) * 256
+}
+
+function fold(code: number): number {
+  return code >= 65 && code <= 90 ? code + 32 : code
+}
+
+function parent(system: text, size: number): int {
+  let i = size - 1
+  while (i > 0 && unit(system + i * 2) != 92) {
+    i -= 1
+  }
+  return i
+}
+
+function variables(packed: string): Map<string, string> {
+  let found: Map<string, string> = new Map()
+  let at = 0
+  while (at < packed.length) {
+    const end = packed.indexOf("\0", at)
+    const mark = packed.indexOf("=", at)
+    if (mark > at && mark < end) {
+      found.set(packed.slice(at, mark), packed.slice(mark + 1, end))
+    }
+    at = end + 1
+  }
+  return found
+}
+
+function set(h: block, name: text, value: text): int {
+  const size = load(name + layout.LENGTH)
+  let bad = size == 0 || rt_bytes.strlen(name + layout.TEXT) != size || value != 0 && rt_bytes.strlen(value + layout.TEXT) != load(value + layout.LENGTH)
+  for (let i = 0; i < size; i += 1) {
+    bad = bad || load8(name + layout.TEXT + i) == 61
+  }
+  return bad ? 0 : rt_os.setenv(h, name, value)
+}

@@ -1,0 +1,10 @@
+function wrap(mut t: schema.Tree, id: int): int {
+  if (t.error != "" || !syntax.sees(t, lex.CATCH)) {
+    return id
+  }
+  const kind = t.nodes[id].tag
+  if (kind != tag.CONST_DECL && kind != tag.LET_DECL && kind != tag.ASSIGN && kind != tag.CALL_STMT && kind != tag.RETURN_STMT) {
+    return id
+  }
+  return stmtparse.caught(t, t.cursor, id, false)
+}

@@ -1,0 +1,204 @@
+const NEWLINES_TABS = regex.compile("[\\n\\t]+", "")
+
+type StateWord = { glyph: string, word: string, role: "success" | "warning" | "failure" | "textMuted" | "textSecondary" }
+
+function roleColor(t: mercuryTokens.Tokens, role: string): int {
+  return role == "success" ? t.success : role == "warning" ? t.warning : role == "failure" ? t.failure : role == "textSecondary" ? t.textSecondary : t.textMuted
+}
+
+function trustWord(state: string, health: extensionHealth.Health | null): StateWord {
+  switch (state) {
+    case "on": {
+      const outcome = health?.outcome ?? "loads"
+      if (outcome == "partial") {
+        return { glyph: "\u{2836}", word: "partial", role: "warning" }
+      }
+      if (outcome == "broken") {
+        return { glyph: "\u{2715}", word: "broken", role: "failure" }
+      }
+      return { glyph: "\u{283f}", word: extensionHealth.healthWord("loads"), role: "success" }
+    }
+    case "pending":
+      return { glyph: "\u{280b}", word: "reload", role: "warning" }
+    case "off":
+      return { glyph: "\u{2824}", word: "off", role: "textMuted" }
+    case "found":
+      return { glyph: "\u{25c7}", word: "found", role: "textSecondary" }
+    case "blocked":
+      return { glyph: "\u{281b}", word: "blocked", role: "failure" }
+  }
+  return { glyph: "\u{2014}", word: "", role: "textMuted" }
+}
+
+function noteWords(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null): string {
+  const state = extensionRoster.trustStateOf(entry)
+  if (entry.id == "mercury-media@mercury" && state == "off") {
+    return "/config \u{2192} Local media \u{2192} on"
+  }
+  let parts: string[] = []
+  const record = entry.record
+  switch (state) {
+    case "on": {
+      const outcome = health?.outcome ?? "loads"
+      if (outcome != "loads") {
+        parts.push("\u{21b5} details")
+      } else if (entry.availableVersion != null) {
+        parts.push(`\u{2191} ${entry.availableVersion} available`)
+      }
+    }
+    case "pending": {
+      if (entry.pending == "update") {
+        const previous = record == null ? null : extensionRecords.sub(record, "previous")
+        parts.push(`${previous == null ? "?" : extensionRecords.textOr(previous, "version")} \u{2192} ${entry.version}${itemGap.GAP}r reloads`)
+      } else {
+        parts.push(entry.pending == "on" ? `turned on${itemGap.GAP}r reloads` : `turned off${itemGap.GAP}r reloads`)
+      }
+    }
+    case "off": {
+      if (entry.shadowedBy != null) {
+        parts.push("shadowed by project")
+      } else if (entry.changedSinceApproval) {
+        parts.push("changed \u{2014} re-approve")
+      } else if (!entry.approved) {
+        parts.push(`not approved${itemGap.GAP}i approves`)
+      } else if (entry.untrustedFolder) {
+        parts.push(`folder not trusted${itemGap.GAP}start Mercury here once`)
+      }
+    }
+    case "found":
+      parts.push(entry.home == "proposal" ? `proposed${itemGap.GAP}i fetches` : `${projectConfig.MERCURY_PROJECT_DIR}/${extensionPaths.PROJECT_EXTENSIONS_DIR}${itemGap.GAP}i installs`)
+    case "blocked":
+      parts.push(entry.blockedBy == "policy" ? "blocked by policy" : "b unblocks")
+  }
+  if (state != "on" && state != "pending" && entry.availableVersion != null) {
+    parts.push(`\u{2191} ${entry.availableVersion} available`)
+  }
+  if (entry.noLongerOffered) {
+    parts.push(`no longer offered by ${entry.label}`)
+  }
+  if (entry.sourceRemoved && entry.home == "installed") {
+    parts.push(`from ${entry.label} (removed)`)
+  }
+  if (entry.changedOnDisk) {
+    parts.push("changed on disk")
+  }
+  const previous = entry.previous
+  if (record != null && extensionRecords.flag(record, "pendingFirstLoad") && previous != null) {
+    parts.push(`previous ${previous.version} kept`)
+  }
+  return parts.join(itemGap.GAP)
+}
+
+function sourceStateWord(state: string): StateWord {
+  switch (state) {
+    case "ok":
+      return { glyph: "\u{283f}", word: "ok", role: "success" }
+    case "stale":
+      return { glyph: "\u{21bb}", word: "stale", role: "warning" }
+    case "unreachable":
+      return { glyph: "\u{2715}", word: "unreach", role: "failure" }
+  }
+  return { glyph: "\u{2824}", word: "unchecked", role: "textMuted" }
+}
+
+function switchWords(entry: extensionRoster.RosterEntry): string {
+  const now = extensionRoster.switchNow(entry)
+  return now == "everywhere" ? "everywhere" : now == "project" ? "this project" : "off"
+}
+
+function age(iso: string | null, now: int): string {
+  if (iso == null || iso == "") {
+    return "never"
+  }
+  let at = 0
+  try {
+    at = dates.parse(iso)
+  } catch {
+    return "never"
+  }
+  const s = max(0, (now - at) / 1000)
+  if (s < 60) {
+    return "just now"
+  }
+  if (s < 3600) {
+    return `${s / 60}m ago`
+  }
+  if (s < 86400) {
+    return `${s / 3600}h ago`
+  }
+  return `${s / 86400}d ago`
+}
+
+function plainRowText(text: string): string {
+  return regex.replace(NEWLINES_TABS, strings.stripTerminalControls(text), " ")
+}
+
+function sourceWhereWords(row: extensionSources.SourceRow, now: int): string {
+  let parts: string[] = []
+  const where = extensionRecords.textOr(row.record, "where")
+  const lastError = extensionRecords.text(row.record, "lastError")
+  if (row.state == "unreachable") {
+    parts.push(lastError != null ? plainRowText(lastError) : "unreachable", "u retries", where)
+    if (row.catalogue != null) {
+      parts.push("cached catalogue still lists")
+    }
+  } else {
+    parts.push(where)
+    const reason = row.reason
+    if (reason != null) {
+      parts.push(plainRowText(reason))
+    }
+  }
+  if (row.catalogue != null) {
+    parts.push(`${row.offered} offered`, `${row.installed} installed`)
+  }
+  if (extensionRecords.textOr(row.record, "kind") != "folder") {
+    parts.push(age(extensionRecords.text(row.record, "checkedAt"), now))
+  }
+  return parts.join(itemGap.GAP)
+}
+
+function installedRollup(summary: extensionRoster.RosterSummary, wide: bool): string {
+  let parts = [wide ? `${summary.total} extension${summary.total == 1 ? "" : "s"}` : `${summary.total}`]
+  if (summary.on > 0) {
+    parts.push(`${summary.on} on`)
+  }
+  if (summary.partial > 0) {
+    parts.push(`${summary.partial} partial`)
+  }
+  if (summary.broken > 0) {
+    parts.push(`${summary.broken} broken`)
+  }
+  if (summary.pending > 0) {
+    parts.push(`${summary.pending} reload`)
+  }
+  if (summary.updates > 0) {
+    parts.push(`${summary.updates} update${summary.updates == 1 ? "" : "s"}`)
+  }
+  if (wide) {
+    parts.push(`${summary.sources} source${summary.sources == 1 ? "" : "s"}`)
+  }
+  return parts.join(itemGap.GAP)
+}
+
+function sourcesRollup(rows: extensionSources.SourceRow[]): string {
+  let offered = 0
+  let installed = 0
+  let updates = 0
+  for (const r of rows) {
+    offered += r.offered
+    installed += r.installed
+    updates += r.updates
+  }
+  let parts = [`${rows.length} source${rows.length == 1 ? "" : "s"}`]
+  if (offered > 0) {
+    parts.push(`${offered} offered`)
+  }
+  if (installed > 0) {
+    parts.push(`${installed} installed`)
+  }
+  if (updates > 0) {
+    parts.push(`${updates} update${updates == 1 ? "" : "s"}`)
+  }
+  return parts.join(itemGap.GAP)
+}

@@ -1,0 +1,85 @@
+type JsonQuerySource = { path: string, name: string, identity: string | null, generated: bool, far?: string, before?: string }
+
+type Asked = { source: string, directory: string, cwd: string, seat: string, model: string, use?: tool.Use }
+
+function temporary(asked: Asked, text: string, name: string, identity: string | null): JsonQuerySource uses files fails readJson.QueryFailed {
+  const path = paths.join(filesPath.style(), asked.directory, "input.json")
+  try {
+    files.write(path, text)
+  } catch (e: files.NotFound | files.Denied) {
+    fail readJson.QueryFailed { message: `${e}` }
+  }
+  return { path, name, identity: identity ?? hash.sha256Hex(text), generated: true }
+}
+
+function here(asked: Asked, path: string, name: string, identity: string | null): JsonQuerySource uses files fails readJson.QueryFailed {
+  const rich = sqliteTargetPreview.parseRichFormatTarget(name)
+  if (rich != null && rich.kind == "archive" && rich.subtarget != "") {
+    const rendered = readRichFormats.renderArchiveTarget(path, rich.ext, rich.subtarget) catch (e: readRichFormats.RichRefusal) {
+      fail readJson.QueryFailed { message: e.message, modelMessage: e.modelMessage }
+    }
+    return temporary(asked, rendered.text, rich.subtarget, identity)
+  }
+  return { path, name, identity, generated: false }
+}
+
+function withJsonQuerySource(asked: Asked): JsonQuerySource uses files, shell, clock, random, screen, network, secrets fails readJson.QueryFailed {
+  const source = asked.source
+  if (target.isRemotePath(source)) {
+    const rich = remoteRead.richOf(source)
+    const copy = readViewSource.remoteCopy(rich == null ? source : rich.containerPath, asked.use)
+    try {
+      const read = here(asked, copy.file, source, copy.before)
+      if (read.generated) return { ...read, far: copy.far, before: copy.before }
+      const path = paths.join(filesPath.style(), asked.directory, "input.json")
+      files.rename(copy.file, path)
+      return { ...read, path, far: copy.far, before: copy.before }
+    } finally {
+      bridge.remoteCopyDone(copy.file)
+    }
+  }
+  const ref = resourceContracts.parseMercuryRef(source.trim())
+  if (ref != null && ref.kind == "file" && !source.includes("?")) {
+    const candidates = referencePaths.fileReferenceCandidates(ref.id, asked.cwd)
+    let chosen = candidates[0]
+    for (const file of candidates) {
+      let exists = true
+      try {
+        files.stat(file)
+      } catch (e: files.NotFound | files.Denied) {
+        exists = false
+      }
+      if (exists) {
+        chosen = file
+        break
+      }
+    }
+    return here(asked, chosen, ref.id, null)
+  }
+  if (ref != null) {
+    const resolved = resourceRegistry.resolveResource(source, { owner: asked.seat == "" ? "main" : asked.seat, cwd: asked.cwd, engineModel: asked.model, seat: asked.seat }).result
+    const resource = resolved.resource
+    const text = resource == null ? null : resource.text
+    if (resolved.state != "ok" || resource == null || text == null) {
+      fail readJson.QueryFailed { message: prompts.jsonQueryResourceText(source, resolved.state == "ok" ? readResultWords.JSON_QUERY_NO_RESOURCE_TEXT.today : resolved.note), modelMessage: prompts.jsonQueryResourceText(source, resolved.state == "ok" ? readResultWords.JSON_QUERY_NO_RESOURCE_TEXT.text : resolved.note) }
+    }
+    return temporary(asked, text, `${ref.id}.json`, resource.version)
+  }
+  const rich = sqliteTargetPreview.parseRichFormatTarget(source)
+  return here(asked, filesPath.expandPath(rich == null ? source : rich.containerPath, asked.cwd), source, null)
+}
+
+function remoteChanged(source: JsonQuerySource): bool uses files, shell, clock, random fails readJson.QueryFailed {
+  const far = source.far
+  if (far == null) {
+    return false
+  }
+  try {
+    bridge.readRangeViaRemote(far, 0, 0, 0)
+  } catch (e: ops.FileTooLarge) {
+    fail readJson.QueryFailed { message: readFileInRange.formatFileTooLargeMessage(e) }
+  } catch (e: target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError | ops.RemoteChangedError) {
+    fail readJson.QueryFailed { message: e.message }
+  }
+  return target.remoteGeneration(far) != source.before
+}

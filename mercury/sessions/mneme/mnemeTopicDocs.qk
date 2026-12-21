@@ -1,0 +1,431 @@
+type MnemeEntry = { text: string, seq: int, time: string, source: string, supersedes?: string, supersededBy?: int }
+
+type MnemeSection = { heading: string, entries: MnemeEntry[] }
+
+type MnemeTopicDoc = { id: string, slug: string, summary: string, tokenCount: int, created: string, updated: string, updateLog: string[], sections: MnemeSection[], history: MnemeEntry[] }
+
+const MAX_DOC_TOKENS = 5000
+
+const MIN_DOC_TOKENS = 1000
+
+const HISTORY_HEADING = "history"
+
+const ARCHIVE_PREFIX = "archive-"
+
+const SIG_RE = regex.compile("\\s*<seq=(\\d+), time=([^,>]+), source=([^,>]*?)(?:, supersedes=([0-9,\\-]+))?>\\s*(?:\\[superseded-by (\\d+)\\])?\\s*$", "")
+
+function utf16Length(text: string): int {
+  let n = 0
+  for (const c of text) {
+    n += c.codePointAt(0) >= 0x10000 ? 2 : 1
+  }
+  return n
+}
+
+function estimateTokens(text: string): int {
+  return (utf16Length(text) + 3) / 4
+}
+
+function tokenSet(body: string): string[] {
+  let out: string[] = []
+  let word = ""
+  const lower = body.toLowerCase()
+  for (let i = 0; i <= lower.length; i += 1) {
+    const c = i < lower.length ? lower[i] : " "
+    if ((c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "_" || c == "." || c == "/" || c == "-") {
+      word += c
+      continue
+    }
+    if (word.length >= 2 && !out.includes(word)) {
+      out.push(word)
+    }
+    word = ""
+  }
+  return out
+}
+
+function jaccard(a: string[], b: string[]): float {
+  const one: float = 1
+  if (a.length == 0 && b.length == 0) {
+    return one
+  }
+  let inter = 0
+  for (const t of a) {
+    if (b.includes(t)) {
+      inter += 1
+    }
+  }
+  const union: float = a.length + b.length - inter
+  const shared: float = inter
+  return union == 0 ? one : shared / union
+}
+
+function slugify(raw: string): string {
+  let out = ""
+  let dashed = false
+  for (const c of raw.toLowerCase()) {
+    if ((c >= "a" && c <= "z") || (c >= "0" && c <= "9")) {
+      out += c
+      dashed = false
+    } else if (!dashed) {
+      out += "-"
+      dashed = true
+    }
+  }
+  let start = 0
+  let end = out.length
+  while (start < end && out[start] == "-") {
+    start += 1
+  }
+  while (end > start && out[end - 1] == "-") {
+    end -= 1
+  }
+  const slug = out.slice(start, end).slice(0, 60)
+  return slug == "" ? "general" : slug
+}
+
+function expandSeqRange(spec: string): int[] {
+  let out: int[] = []
+  for (const chunk of spec.split(",")) {
+    const piece = chunk.trim()
+    const dash = piece.indexOf("-")
+    const lowText = dash < 0 ? piece : piece.slice(0, dash)
+    const highText = dash < 0 ? piece : piece.slice(dash + 1)
+    if (!digits(lowText) || !digits(highText)) {
+      continue
+    }
+    const lo = Number(lowText)
+    const hi = Number(highText)
+    for (let s = lo; s <= hi && s - lo < 10000; s += 1) {
+      out.push(s)
+    }
+  }
+  return out
+}
+
+function digits(text: string): bool {
+  return text != "" && text.split("").every(c => c >= "0" && c <= "9")
+}
+
+function docFileName(slug: string): string {
+  return `topic-${slug}.md`
+}
+
+function archiveFileName(slug: string): string {
+  return `${ARCHIVE_PREFIX}${slug}.md`
+}
+
+function isArchiveDoc(doc: MnemeTopicDoc): bool {
+  return doc.id.startsWith(ARCHIVE_PREFIX)
+}
+
+function fileNameFor(doc: MnemeTopicDoc): string {
+  return isArchiveDoc(doc) ? archiveFileName(doc.slug) : docFileName(doc.slug)
+}
+
+function serializeSignature(e: MnemeEntry): string {
+  const supersedes = e.supersedes ?? ""
+  const by = e.supersededBy
+  return `<seq=${e.seq}, time=${e.time}, source=${e.source}${supersedes == "" ? "" : `, supersedes=${supersedes}`}>${by == null ? "" : ` [superseded-by ${by}]`}`
+}
+
+function parseEntryLine(line: string): MnemeEntry | null {
+  if (!line.startsWith("-")) {
+    return null
+  }
+  let at = 1
+  while (at < line.length && (line[at] == " " || line[at] == "\t")) {
+    at += 1
+  }
+  if (at == 1) {
+    return null
+  }
+  const body = line.slice(at)
+  const m = regex.find(SIG_RE, body, 0)
+  if (m == null) {
+    return null
+  }
+  const supersedes = regex.group(m, body, 4) ?? ""
+  const by = regex.group(m, body, 5)
+  let entry: MnemeEntry = { text: body.slice(0, m.start).trim(), seq: Number(regex.group(m, body, 1) ?? "0"), time: (regex.group(m, body, 2) ?? "").trim(), source: (regex.group(m, body, 3) ?? "").trim() }
+  if (supersedes != "") {
+    entry.supersedes = supersedes
+  }
+  if (by != null && by != "") {
+    entry.supersededBy = Number(by)
+  }
+  return entry
+}
+
+function heading(line: string): string | null {
+  if (!line.startsWith("##")) {
+    return null
+  }
+  let at = 2
+  while (at < line.length && (line[at] == " " || line[at] == "\t")) {
+    at += 1
+  }
+  if (at == 2 || at >= line.length) {
+    return null
+  }
+  return line.slice(at).trim()
+}
+
+function parseTopicDoc(given: string): MnemeTopicDoc | null {
+  const raw = transcriptDecode.stripBOM(given).split("\r\n").join("\n")
+  if (!raw.startsWith("---\n")) {
+    return null
+  }
+  const close = raw.indexOf("\n---", 3)
+  if (close < 0) {
+    return null
+  }
+  const front = raw.slice(4, close)
+  let after = close + 4
+  if (after < raw.length && raw[after] == "\n") {
+    after += 1
+  }
+  let meta: Map<string, string> = new Map()
+  let updateLog: string[] = []
+  let inLog = false
+  for (const line of front.split("\n")) {
+    if (line.startsWith("update_log:") && line.slice(11).trim() == "") {
+      inLog = true
+      continue
+    }
+    if (inLog && line.startsWith("- ")) {
+      updateLog.push(line.slice(2).trim())
+      continue
+    }
+    inLog = false
+    const colon = line.indexOf(":")
+    if (colon > 0 && line.slice(0, colon).split("").every(c => (c >= "a" && c <= "z") || c == "_")) {
+      meta.set(line.slice(0, colon), line.slice(colon + 1).trim())
+    }
+  }
+  const id = meta.get("id") ?? ""
+  const prefix = id.startsWith("topic-") ? "topic-" : id.startsWith(ARCHIVE_PREFIX) ? ARCHIVE_PREFIX : ""
+  if (prefix == "") {
+    return null
+  }
+  let sections: MnemeSection[] = []
+  let history: MnemeEntry[] = []
+  let inHistory = false
+  for (const line of raw.slice(after).split("\n")) {
+    const h = heading(line)
+    if (h != null) {
+      inHistory = h.toLowerCase() == HISTORY_HEADING
+      if (!inHistory) {
+        sections.push({ heading: h, entries: [] })
+      }
+      continue
+    }
+    const entry = parseEntryLine(line)
+    if (entry == null) {
+      continue
+    }
+    if (inHistory) {
+      history.push(entry)
+    } else if (sections.length > 0) {
+      sections[sections.length - 1].entries.push(entry)
+    } else {
+      sections.push({ heading: "notes", entries: [entry] })
+    }
+  }
+  const tokens = int(meta.get("token_count") ?? "0") ?? 0
+  return { id, slug: id.slice(prefix.length), summary: meta.get("summary") ?? "", tokenCount: tokens, created: meta.get("created") ?? "", updated: meta.get("updated") ?? "", updateLog, sections, history }
+}
+
+function computeDocTokens(doc: MnemeTopicDoc): int {
+  let chars = utf16Length(doc.summary)
+  for (const s of doc.sections) {
+    chars += utf16Length(s.heading)
+    for (const e of s.entries) {
+      chars += utf16Length(e.text) + 40
+    }
+  }
+  for (const e of doc.history) {
+    chars += utf16Length(e.text) + 40
+  }
+  return (chars + 3) / 4
+}
+
+function serializeTopicDoc(doc: MnemeTopicDoc): string {
+  let lines: string[] = ["---", `id: ${doc.id}`, `summary: ${doc.summary.split("\n").join(" ")}`, `token_count: ${computeDocTokens(doc)}`, `created: ${doc.created}`, `updated: ${doc.updated}`, "update_log:"]
+  for (const l of doc.updateLog) {
+    lines.push(`- ${l.split("\n").join(" ")}`)
+  }
+  lines.push("---", "")
+  for (const s of doc.sections) {
+    lines.push(`## ${s.heading}`, "")
+    for (const e of s.entries) {
+      lines.push(`- ${e.text} ${serializeSignature(e)}`)
+    }
+    lines.push("")
+  }
+  if (doc.history.length > 0) {
+    lines.push(`## ${HISTORY_HEADING}`, "")
+    for (const e of doc.history) {
+      lines.push(`- ${e.text} ${serializeSignature(e)}`)
+    }
+    lines.push("")
+  }
+  return lines.join("\n")
+}
+
+function liveSeqs(doc: MnemeTopicDoc): int[] {
+  let out: int[] = []
+  for (const s of doc.sections) {
+    for (const e of s.entries) {
+      out.push(e.seq)
+    }
+  }
+  return out
+}
+
+function liveCount(doc: MnemeTopicDoc): int {
+  let n = 0
+  for (const s of doc.sections) {
+    n += s.entries.length
+  }
+  return n
+}
+
+function applyRevision(mut doc: MnemeTopicDoc, entry: MnemeEntry, targetHeading: string): int[] {
+  const targets = expandSeqRange(entry.supersedes ?? "")
+  let superseded: int[] = []
+  if (targets.length > 0) {
+    for (let i = 0; i < doc.sections.length; i += 1) {
+      let keep: MnemeEntry[] = []
+      for (const e of doc.sections[i].entries) {
+        if (targets.includes(e.seq)) {
+          doc.history.push({ ...e, supersededBy: entry.seq })
+          superseded.push(e.seq)
+        } else {
+          keep.push(e)
+        }
+      }
+      doc.sections[i].entries = keep
+    }
+  }
+  for (let i = 0; i < doc.sections.length; i += 1) {
+    if (doc.sections[i].heading == targetHeading) {
+      doc.sections[i].entries.push(entry)
+      return superseded
+    }
+  }
+  doc.sections.push({ heading: targetHeading, entries: [entry] })
+  return superseded
+}
+
+function emptyDoc(slug: string, summary: string, nowIso: string): MnemeTopicDoc {
+  return { id: `topic-${slug}`, slug, summary, tokenCount: 0, created: nowIso, updated: nowIso, updateLog: [], sections: [], history: [] }
+}
+
+function emptyArchiveDoc(slug: string, summary: string, nowIso: string): MnemeTopicDoc {
+  return { ...emptyDoc(slug, summary, nowIso), id: `${ARCHIVE_PREFIX}${slug}` }
+}
+
+function splitDoc(doc: MnemeTopicDoc, nowIso: string, taken: string[]): MnemeTopicDoc[] {
+  if (computeDocTokens(doc) <= MAX_DOC_TOKENS) {
+    return []
+  }
+  if (doc.sections.length < 2 && liveCount(doc) < 2) {
+    return []
+  }
+  const total = computeDocTokens(doc)
+  let a = emptyDoc(doc.slug, doc.summary, doc.created)
+  a.updated = nowIso
+  a.updateLog = doc.updateLog.slice()
+  const dash = doc.slug.lastIndexOf("-")
+  const parent = dash > 0 && digits(doc.slug.slice(dash + 1)) ? doc.slug.slice(0, dash) : ""
+  const base = parent != "" && taken.includes(parent) ? parent : doc.slug
+  let n = 2
+  let bSlug = `${base}-${n}`
+  while ((taken.includes(bSlug) || bSlug == doc.slug) && n < 100) {
+    n += 1
+    bSlug = `${base}-${n}`
+  }
+  let b = emptyDoc(bSlug, `${doc.summary} (split)`, nowIso)
+  let acc = 0
+  let moved = ""
+  if (doc.sections.length >= 2) {
+    for (const s of doc.sections) {
+      const sTok = estimateTokens(s.entries.map(e => e.text).join(" "))
+      if (acc * 2 < total) {
+        a.sections.push(s)
+        acc += sTok
+      } else {
+        b.sections.push(s)
+      }
+    }
+    if (b.sections.length == 0) {
+      const last = a.sections.pop()
+      if (last != null) {
+        b.sections.push(last)
+      }
+    }
+    moved = `${b.sections.length} section(s)`
+  } else {
+    const only = doc.sections[0]
+    let keep: MnemeEntry[] = []
+    let move: MnemeEntry[] = []
+    for (const e of only.entries) {
+      if (acc * 2 < total) {
+        keep.push(e)
+        acc += estimateTokens(e.text) + 10
+      } else {
+        move.push(e)
+      }
+    }
+    if (move.length == 0) {
+      const last = keep.pop()
+      if (last != null) {
+        move.push(last)
+      }
+    }
+    a.sections.push({ heading: only.heading, entries: keep })
+    b.sections.push({ heading: only.heading, entries: move })
+    moved = `${move.length} entr${move.length == 1 ? "y" : "ies"}`
+  }
+  a.history = doc.history
+  a.updateLog.push(`${nowIso} split: ${moved} \u{2192} ${b.id}`)
+  b.updateLog.push(`${nowIso} split from ${doc.id}`)
+  return [a, b]
+}
+
+function pickMergePartner(small: MnemeTopicDoc, candidates: MnemeTopicDoc[]): MnemeTopicDoc | null {
+  let best: MnemeTopicDoc | null = null
+  let bestJ: float = 0.3
+  const smallTokens = tokenSet(`${small.summary} ${small.slug.split("-").join(" ")}`)
+  for (const c of candidates) {
+    if (c.id == small.id) {
+      continue
+    }
+    const j = jaccard(smallTokens, tokenSet(`${c.summary} ${c.slug.split("-").join(" ")}`))
+    if (j >= bestJ) {
+      bestJ = j
+      best = c
+    }
+  }
+  return best
+}
+
+function mergeDocs(mut into: MnemeTopicDoc, small: MnemeTopicDoc, nowIso: string) {
+  for (const s of small.sections) {
+    let found = false
+    for (let i = 0; i < into.sections.length; i += 1) {
+      if (into.sections[i].heading == s.heading) {
+        into.sections[i].entries = into.sections[i].entries.concat(s.entries)
+        found = true
+        break
+      }
+    }
+    if (!found) {
+      into.sections.push(s)
+    }
+  }
+  into.history = into.history.concat(small.history)
+  into.updated = nowIso
+  into.updateLog.push(`${nowIso} merged ${small.id} (${small.sections.length} section(s))`)
+}

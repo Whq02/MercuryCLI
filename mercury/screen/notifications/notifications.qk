@@ -1,0 +1,23 @@
+door function watchNotices(): int uses files, shell, screen, network, clock, random, secrets {
+  changeDetector.subscribe(_source => chat.noticesDue())
+  return jobs.kept(spawn noticing())
+}
+
+function noticing(): int uses files, shell, screen, network, clock, random, secrets {
+  while (chat.alive()) {
+    const ticket = chat.listenForNotices()
+    mcpClient.wakeOnClients(ticket)
+    const now = clock.now()
+    const settingsTold = useSettingsErrors.useSettingsErrors(now)
+    const model = chat.readAppState(state => state.model) ?? ""
+    const limitTold = useRateLimitWarningNotice.useRateLimitWarningNotice(model, now)
+    const deprecationTold = useModelDeprecationNotice.useModelDeprecationNotice(model, now)
+    const lspTold = useLspFailureNotice.useLspFailureNotice(now)
+    const mcpTold = useMcpConnectionNotices.useMcpConnectionNotices(now)
+    if (settingsTold || limitTold || deprecationTold || lspTold || mcpTold) {
+      chat.repaint(now)
+    }
+    clock.wait(ticket, useLspFailureNotice.untilPoll(clock.now()))
+  }
+  return 0
+}

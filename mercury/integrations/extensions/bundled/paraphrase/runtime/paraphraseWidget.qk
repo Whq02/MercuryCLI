@@ -1,0 +1,369 @@
+type ParaphraseReply = { ok: bool, text: string, sentence: string }
+
+type WidgetInspectResult = { refused: bool, ready: bool }
+
+type WatchPollResult = { missingControls: bool, missingOutput: bool, refused: bool, done: bool, outputText: string }
+
+type SubmitControl = { label: string, disabled: bool }
+
+type WidgetState = { present: bool, pageText: string, alerts: string, notices: string, fluency: bool | null, input: string | null, submit: SubmitControl | null, output: string | null }
+
+type Selected = { ok: bool, changed: bool }
+
+type Submitted = { before: string }
+
+type Spot = { h: int, p: int, target: string, frame: string }
+
+const POLL_MS = 60
+const OPENING_WORDS = 5
+const SETTLE_MS = 150
+const BUSY = regex.compile("\\b\\d+\\s*/\\s*\\d+\\s+Paraphrased\\b", "i")
+const BLANKS = regex.compile("\\s+", "")
+
+const READ_WIDGET = `function () {
+  const root = document.querySelector('paraphraser-embed')?.shadowRoot ?? null;
+  if (root === null) return { present: false, pageText: document.title + '\\n' + (document.body?.innerText ?? '').slice(0, 2000), alerts: '', notices: '', fluency: null, input: null, submit: null, output: null };
+  const input = root.querySelector('#paraphraser-input-box') ?? root.querySelector('[contenteditable="true"]');
+  const output = root.querySelector('#paraphraser-output-box');
+  const submit = root.querySelector('[data-testid="pphr/input_footer/paraphrase_button"]') ?? Array.from(root.querySelectorAll('button')).find(btn => /^(paraphrase|rephrase)$/i.test((btn.textContent ?? '').trim()));
+  const fluency = root.querySelector('[data-testid="pphr/header/modes/fluency"]') ?? Array.from(root.querySelectorAll('[role="tab"], button')).find(el => /\\bfluency\\b/i.test((el.textContent ?? '') + ' ' + (el.getAttribute('aria-label') ?? '')));
+  const alerts = Array.from(root.querySelectorAll('[role="alert"]')).filter(el => !el.hidden && (el.textContent ?? '').trim() !== '').map(el => el.textContent ?? '').join('\\n');
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let notices = '';
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) if (![input, output].some(box => box?.contains(node))) notices += node.textContent ?? '';
+  return {
+    present: true,
+    pageText: '',
+    alerts,
+    notices,
+    fluency: fluency == null ? null : fluency.getAttribute('aria-selected') === 'true',
+    input: input === null ? null : (input.innerText ?? input.textContent ?? '').trim(),
+    submit: submit == null ? null : { label: (submit.textContent ?? '').trim(), disabled: submit.disabled },
+    output: output === null ? null : (output.innerText ?? '').trim(),
+  };
+}`
+
+const HUMAN_CHECK_SHOWN = `function () {
+  const widgetRoot = document.querySelector('paraphraser-embed')?.shadowRoot;
+  const frames = [document, ...(widgetRoot ? [widgetRoot] : [])].flatMap(scope => Array.from(scope.querySelectorAll('iframe')));
+  return frames.some(frame => {
+    const challenge = /\\/recaptcha\\/(?:api2|enterprise)\\/bframe/.test(frame.src);
+    const checkbox = /\\/recaptcha\\/(?:api2|enterprise)\\/anchor/.test(frame.src) && !/[?&]size=invisible/.test(frame.src);
+    if (!challenge && !checkbox) return false;
+    const box = frame.getBoundingClientRect();
+    return box.width > 0 && box.height > 0 && box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth && getComputedStyle(frame).visibility !== 'hidden';
+  });
+}`
+
+const SELECT_FLUENCY = `function () {
+  const root = document.querySelector('paraphraser-embed')?.shadowRoot;
+  if (!root) return { ok: false, changed: false };
+  const fluency = root.querySelector('[data-testid="pphr/header/modes/fluency"]') ?? Array.from(root.querySelectorAll('[role="tab"], button')).find(el => /\\bfluency\\b/i.test((el.textContent ?? '') + ' ' + (el.getAttribute('aria-label') ?? '')));
+  if (!fluency) return { ok: false, changed: false };
+  const already = fluency.getAttribute('aria-selected') === 'true';
+  if (!already) fluency.click();
+  return { ok: true, changed: !already };
+}`
+
+const CLEAR_AND_FOCUS = `function () {
+  const root = document.querySelector('paraphraser-embed')?.shadowRoot;
+  const input = root?.querySelector('#paraphraser-input-box') ?? root?.querySelector('[contenteditable="true"]');
+  if (!input) return 'missing';
+  const clearBtn = root?.querySelector('[data-testid="pphr/input_editor/delete_text_icon_button"]');
+  if (clearBtn && !clearBtn.disabled) clearBtn.click();
+  input.focus();
+  const existing = (input.innerText ?? input.textContent ?? '').trim();
+  if (existing.length > 0) {
+    document.execCommand('selectAll', false);
+    const selection = document.getSelection();
+    if (selection && selection.toString() === '') {
+      const range = document.createRange();
+      range.selectNodeContents(input);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    return 'selected';
+  }
+  return 'empty';
+}`
+
+const PASTE = `function (text) {
+  const root = document.querySelector('paraphraser-embed')?.shadowRoot;
+  const input = root?.querySelector('#paraphraser-input-box') ?? root?.querySelector('[contenteditable="true"]');
+  if (!input) return;
+  input.focus();
+  const data = new DataTransfer();
+  data.setData('text/plain', text);
+  input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+}`
+
+const CLICK_SUBMIT = `function () {
+  const root = document.querySelector('paraphraser-embed')?.shadowRoot;
+  if (!root) return null;
+  const submit = root.querySelector('[data-testid="pphr/input_footer/paraphrase_button"]') ?? Array.from(root.querySelectorAll('button')).find(btn => /^(paraphrase|rephrase)$/i.test((btn.textContent ?? '').trim()));
+  if (!submit) return null;
+  const before = (root.querySelector('#paraphraser-output-box')?.innerText ?? '').trim();
+  submit.click();
+  return { before };
+}`
+
+const TITLE = `function () { return document.title; }`
+
+function normalizeWhitespace(text: string): string {
+  return regex.replace(BLANKS, text, " ").trim()
+}
+
+function refused(sentence: string): ParaphraseReply {
+  return { ok: false, text: "", sentence }
+}
+
+function spot(w: sessionShapes.World, t: int): Spot {
+  const h = owners.holdOf(w, t)
+  const target = w.tabs[t].target
+  const p = cdpPage.pageAt(w, h, target)
+  return { h, p, target, frame: p < 0 ? "" : cdpPage.mainFrame(w, h, p) }
+}
+
+function pageUrl(w: sessionShapes.World, t: int): string {
+  const at = spot(w, t)
+  return at.p < 0 ? "" : w.holds[at.h].pages[at.p].url
+}
+
+function evaluated(mut w: sessionShapes.World, t: int, fn: string, args: string[]): json.Value uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const at = spot(w, t)
+  return cdp.field(cdpPage.evaluate(w, at.h, at.target, at.frame, "main", fn, args, true, clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS), "value")
+}
+
+function rest(mut w: sessionShapes.World, t: int, ms: int) uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  const until = clock.now() + ms
+  const h = owners.holdOf(w, t)
+  while (clock.now() < until) {
+    cdp.checkLife(w)
+    cdp.pump(w, h, min(until, clock.now() + 20))
+  }
+}
+
+function readWidget(mut w: sessionShapes.World, t: int): WidgetState uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const seen = evaluated(w, t, READ_WIDGET, [])
+  return json.parse<WidgetState>(json.stringify(seen)) catch {
+    fail cdpPage.Thrown { message: "the paraphrasing widget could not be read" }
+  }
+}
+
+function inspectWidget(mut w: sessionShapes.World, t: int): WidgetInspectResult uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const seen = readWidget(w, t)
+  if (!seen.present) {
+    return { refused: paraphraseErrors.matchesRefusal(seen.pageText), ready: false }
+  }
+  if (paraphraseErrors.matchesRefusal(seen.alerts) || paraphraseErrors.matchesRefusal(seen.notices)) {
+    return { refused: true, ready: false }
+  }
+  return { refused: false, ready: seen.fluency != null && seen.input != null && seen.submit != null }
+}
+
+function humanCheckShown(mut w: sessionShapes.World, t: int): bool uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const shown = evaluated(w, t, HUMAN_CHECK_SHOWN, [])
+  return shown != null && shown.kind == "bool" && shown.bool
+}
+
+function selectFluency(mut w: sessionShapes.World, t: int): Selected uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const picked = evaluated(w, t, SELECT_FLUENCY, [])
+  return { ok: cdp.flag(picked, "ok"), changed: cdp.flag(picked, "changed") }
+}
+
+function loadScribbrWidget(mut w: sessionShapes.World, t: int, url: string, loadTimeoutMs: int): ParaphraseReply uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  let response: cdpPage.Response | null = null
+  try {
+    response = sessionNavigation.firstNavigation(w, t, url, "domcontentloaded", loadTimeoutMs)
+  } catch (e: cdp.Protocol | cdpPage.Detached) {
+    return refused(paraphraseErrors.isConnectionError(e.message) ? paraphraseErrors.NO_CONNECTION_SENTENCE : paraphraseErrors.REFUSED_SENTENCE)
+  } catch (e: cdpPage.NavigationTimeout) {
+    return refused(paraphraseErrors.NO_CONNECTION_SENTENCE)
+  }
+  if (sessionShapes.isBrowserErrorPage(pageUrl(w, t))) {
+    return refused(paraphraseErrors.NO_CONNECTION_SENTENCE)
+  }
+  const status = response?.status ?? 200
+  if (status == 403 || status == 429 || status >= 500) {
+    return refused(paraphraseErrors.REFUSED_SENTENCE)
+  }
+  if (status == 404 || status == 410) {
+    return refused(paraphraseErrors.CHANGED_SHAPE_SENTENCE)
+  }
+  const deadline = clock.now() + loadTimeoutMs
+  while (clock.now() < deadline) {
+    if (humanCheckShown(w, t)) {
+      return refused(paraphraseErrors.HUMAN_CHECK_SENTENCE)
+    }
+    const state = inspectWidget(w, t)
+    if (state.refused) {
+      return refused(paraphraseErrors.REFUSED_SENTENCE)
+    }
+    if (state.ready) {
+      const selected = selectFluency(w, t)
+      if (!selected.ok) {
+        return refused(paraphraseErrors.CHANGED_SHAPE_SENTENCE)
+      }
+      if (selected.changed) {
+        rest(w, t, SETTLE_MS)
+      }
+      return { ok: true, text: "", sentence: "" }
+    }
+    rest(w, t, POLL_MS)
+  }
+  if (humanCheckShown(w, t)) {
+    return refused(paraphraseErrors.HUMAN_CHECK_SENTENCE)
+  }
+  if (inspectWidget(w, t).refused) {
+    return refused(paraphraseErrors.REFUSED_SENTENCE)
+  }
+  let title = ""
+  try {
+    const said = evaluated(w, t, TITLE, [])
+    title = said != null && said.kind == "string" ? said.string : ""
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+  }
+  return refused(paraphraseErrors.matchesRefusal(title) ? paraphraseErrors.REFUSED_SENTENCE : paraphraseErrors.CHANGED_SHAPE_SENTENCE)
+}
+
+function clearAndFocusInput(mut w: sessionShapes.World, t: int): bool uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const status = evaluated(w, t, CLEAR_AND_FOCUS, [])
+  const said = status != null && status.kind == "string" ? status.string : "missing"
+  if (said == "missing") {
+    return false
+  }
+  if (said == "selected") {
+    const at = spot(w, t)
+    cdpInput.press(w, at.h, at.p, "Backspace")
+  }
+  return true
+}
+
+function readInputText(mut w: sessionShapes.World, t: int): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  return readWidget(w, t).input ?? ""
+}
+
+function fillInput(mut w: sessionShapes.World, t: int, chunk: string): bool uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const want = normalizeWhitespace(chunk)
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (!clearAndFocusInput(w, t)) {
+      return false
+    }
+    evaluated(w, t, PASTE, [cdpPage.value(cdp.quote(chunk))])
+    rest(w, t, SETTLE_MS)
+    if (normalizeWhitespace(readInputText(w, t)) == want) {
+      return true
+    }
+    if (!clearAndFocusInput(w, t)) {
+      return false
+    }
+    rest(w, t, SETTLE_MS)
+    const at = spot(w, t)
+    cdpInput.typeText(w, at.h, at.p, chunk)
+    rest(w, t, SETTLE_MS)
+    if (normalizeWhitespace(readInputText(w, t)) == want) {
+      return true
+    }
+  }
+  return paraphraseSplit.lettersAndDigits(readInputText(w, t)) == paraphraseSplit.lettersAndDigits(chunk)
+}
+
+function clickSubmit(mut w: sessionShapes.World, t: int): Submitted | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const clicked = evaluated(w, t, CLICK_SUBMIT, [])
+  return clicked == null || clicked.kind != "map" ? null : { before: cdp.text(clicked, "before") }
+}
+
+function pollSubmission(mut w: sessionShapes.World, t: int, before: string): WatchPollResult uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const seen = readWidget(w, t)
+  if (!seen.present) {
+    return { missingControls: true, missingOutput: true, refused: false, done: false, outputText: "" }
+  }
+  if (paraphraseErrors.matchesRefusal(seen.alerts) || paraphraseErrors.matchesRefusal(seen.notices)) {
+    return { missingControls: false, missingOutput: false, refused: true, done: false, outputText: "" }
+  }
+  const submit = seen.submit
+  if (submit == null) {
+    return { missingControls: true, missingOutput: false, refused: false, done: false, outputText: "" }
+  }
+  const busy = submit.disabled || regex.test(BUSY, seen.notices)
+  const outputText = seen.output ?? ""
+  if (!busy && seen.output != null && outputText != "" && outputText != before) {
+    return { missingControls: false, missingOutput: false, refused: false, done: true, outputText }
+  }
+  return { missingControls: false, missingOutput: seen.output == null, refused: false, done: false, outputText }
+}
+
+function carriesThePart(request: sessionShapes.Request, chunk: string): bool {
+  if (request.type != "Fetch" && request.type != "XHR") {
+    return false
+  }
+  const opening = paraphraseSplit.lettersAndDigits(chunk).split(" ").slice(0, OPENING_WORDS).join(" ")
+  return opening != "" && paraphraseSplit.lettersAndDigits(request.postData).includes(opening)
+}
+
+function requestsOf(w: sessionShapes.World, t: int): sessionShapes.Request[] {
+  const at = spot(w, t)
+  return at.p < 0 ? [] : w.holds[at.h].pages[at.p].requests
+}
+
+function httpRefused(w: sessionShapes.World, t: int, earlier: string[], chunk: string): bool {
+  return requestsOf(w, t).some(request => !earlier.includes(request.id) && (request.status == 403 || request.status == 429 || request.status >= 500) && carriesThePart(request, chunk))
+}
+
+function connectionLost(w: sessionShapes.World, t: int, earlier: string[], chunk: string): bool {
+  return requestsOf(w, t).some(request => !earlier.includes(request.id) && request.failure != "" && carriesThePart(request, chunk) && paraphraseErrors.isConnectionError(request.failure))
+}
+
+function paraphraseChunk(mut w: sessionShapes.World, t: int, chunk: string, rewriteTimeoutMs: int): ParaphraseReply uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const selected = selectFluency(w, t)
+  if (!selected.ok) {
+    return refused(paraphraseErrors.CHANGED_SHAPE_SENTENCE)
+  }
+  if (selected.changed) {
+    rest(w, t, SETTLE_MS)
+  }
+  if (!fillInput(w, t, chunk)) {
+    return refused(paraphraseErrors.CHANGED_SHAPE_SENTENCE)
+  }
+  const earlier = requestsOf(w, t).map(request => request.id)
+  const submitted = clickSubmit(w, t)
+  if (submitted == null) {
+    return refused(paraphraseErrors.CHANGED_SHAPE_SENTENCE)
+  }
+  const deadline = clock.now() + rewriteTimeoutMs
+  while (clock.now() < deadline) {
+    if (connectionLost(w, t, earlier, chunk)) {
+      return refused(paraphraseErrors.NO_CONNECTION_SENTENCE)
+    }
+    if (humanCheckShown(w, t)) {
+      return refused(paraphraseErrors.HUMAN_CHECK_SENTENCE)
+    }
+    if (httpRefused(w, t, earlier, chunk)) {
+      return refused(paraphraseErrors.REFUSED_SENTENCE)
+    }
+    const poll = pollSubmission(w, t, submitted.before)
+    if (connectionLost(w, t, earlier, chunk)) {
+      return refused(paraphraseErrors.NO_CONNECTION_SENTENCE)
+    }
+    if (poll.refused || httpRefused(w, t, earlier, chunk)) {
+      return refused(paraphraseErrors.REFUSED_SENTENCE)
+    }
+    if (poll.missingControls) {
+      return refused(paraphraseErrors.CHANGED_SHAPE_SENTENCE)
+    }
+    if (poll.done) {
+      return paraphraseErrors.readsAsRefusal(poll.outputText, chunk) ? refused(paraphraseErrors.REFUSED_SENTENCE) : { ok: true, text: poll.outputText, sentence: "" }
+    }
+    if (poll.missingOutput && clock.now() + 400 >= deadline) {
+      return refused(paraphraseErrors.CHANGED_SHAPE_SENTENCE)
+    }
+    rest(w, t, POLL_MS)
+  }
+  if (connectionLost(w, t, earlier, chunk)) {
+    return refused(paraphraseErrors.NO_CONNECTION_SENTENCE)
+  }
+  if (humanCheckShown(w, t)) {
+    return refused(paraphraseErrors.HUMAN_CHECK_SENTENCE)
+  }
+  return refused(httpRefused(w, t, earlier, chunk) ? paraphraseErrors.REFUSED_SENTENCE : paraphraseErrors.CHANGED_SHAPE_SENTENCE)
+}

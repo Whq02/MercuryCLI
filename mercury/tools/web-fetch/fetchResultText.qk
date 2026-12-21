@@ -1,0 +1,167 @@
+function webFetchRedirect(original: string, redirect: string, status: int, phrase: string, clause: resultText.Pair): resultText.Pair {
+  return webResultText.compose(webFetchResultWords.REDIRECT, [["original", webResultText.raw(original)], ["redirect", webResultText.raw(redirect)], ["status", webResultText.raw(`${status}`)], ["phrase", webResultText.raw(phrase)], ["clause", clause]])
+}
+
+function webFetchSource(url: string): resultText.Pair {
+  return resultText.format(webFetchResultWords.SOURCE, [["url", url]])
+}
+
+function webFetchSaved(kind: resultText.Pair, size: string, path: string): resultText.Pair {
+  return webResultText.compose(webFetchResultWords.SAVED, [["kind", kind], ["size", webResultText.raw(size)], ["path", webResultText.raw(path)]])
+}
+
+function webFetchBinaryKind(contentType: string): resultText.Pair {
+  return resultText.format(webFetchResultWords.BINARY_KIND, [["contentType", contentType]])
+}
+
+function webFetchPdfFailed(message: string): resultText.Pair {
+  return resultText.format(webFetchResultWords.PDF_FAILED, [["message", message]])
+}
+
+function webFetchPageSlice(from: int, end: int, shown: int, total: int, estimate: int, continuation: resultText.Pair): resultText.Pair {
+  return webResultText.compose(webFetchResultWords.PAGE_SLICE, [["from", webResultText.raw(`${from}`)], ["end", webResultText.raw(`${end}`)], ["shown", webResultText.raw(`${shown}`)], ["total", webResultText.raw(`${total}`)], ["estimate", webResultText.raw(`${estimate}`)], ["continuation", continuation]])
+}
+
+function webFetchPageContinues(end: int, total: int): resultText.Pair {
+  return resultText.format(webFetchResultWords.PAGE_CONTINUES, [["end", `${end}`], ["total", `${total}`]])
+}
+
+function webFetchFromRange(total: int): resultText.Pair {
+  return resultText.format(webFetchResultWords.FROM_RANGE, [["total", `${total}`]])
+}
+
+function webFetchFromSplits(at: int): resultText.Pair {
+  return resultText.format(webFetchResultWords.FROM_SPLITS, [["at", `${at}`]])
+}
+
+function webFetchCooling(seconds: int, decision: resultText.Pair): resultText.Pair {
+  return webResultText.compose(webFetchResultWords.COOLING, [["seconds", webResultText.raw(`${seconds}`)], ["decision", decision]])
+}
+
+function webFetchRobotsUnverified(message: resultText.Pair): resultText.Pair {
+  return webResultText.compose(webFetchResultWords.ROBOTS_UNVERIFIED, [["message", message]])
+}
+
+function webFetchRobotsRedirect(decision: resultText.Pair): resultText.Pair {
+  return webResultText.compose(webFetchResultWords.ROBOTS_REDIRECT, [["decision", decision]])
+}
+
+function webFetchRobotsPage(decision: resultText.Pair): resultText.Pair {
+  return webResultText.compose(webFetchResultWords.ROBOTS_PAGE, [["decision", decision]])
+}
+
+function webFetchTooManyRedirects(decision: resultText.Pair): resultText.Pair {
+  return webResultText.compose(webFetchResultWords.TOO_MANY_REDIRECTS, [["decision", decision]])
+}
+
+function webFetchNoDestination(decision: resultText.Pair): resultText.Pair {
+  return webResultText.compose(webFetchResultWords.NO_DESTINATION, [["decision", decision]])
+}
+
+function webFetchBadDestination(decision: resultText.Pair): resultText.Pair {
+  return webResultText.compose(webFetchResultWords.BAD_DESTINATION, [["decision", decision]])
+}
+
+function webFetchEgressBlocked(domain: string): resultText.Pair {
+  return resultText.format(webFetchResultWords.EGRESS_BLOCKED, [["domain", domain]])
+}
+
+function metadataDnsFailed(host: string): resultText.Pair {
+  return resultText.format(webFetchResultWords.METADATA_DNS_FAILED, [["host", host]])
+}
+
+function metadataAddressRefused(host: string): resultText.Pair {
+  return resultText.format(webFetchResultWords.METADATA_ADDRESS_REFUSED, [["host", host]])
+}
+
+function webFetchMetadataRefused(host: string): resultText.Pair {
+  return resultText.format(webFetchResultWords.METADATA_REFUSED, [["host", host]])
+}
+
+function readerCooling(seconds: int): resultText.Pair {
+  return resultText.format(webFetchResultWords.READER_COOLING, [["seconds", `${seconds}`]])
+}
+
+function webFetchModelReading(text: string): resultText.Pair {
+  return resultText.format(webFetchResultWords.MODEL_READING, [["text", text]])
+}
+
+function webFetchOneRoad(model: string, reason: resultText.Pair): resultText.Pair {
+  return webResultText.compose(webFetchResultWords.ONE_ROAD, [["model", webResultText.raw(model)], ["reason", reason]])
+}
+
+function webFetchTwoRoads(model: string, reason: resultText.Pair, main: string, fallback: resultText.Pair): resultText.Pair {
+  return webResultText.compose(webFetchResultWords.TWO_ROADS, [["model", webResultText.raw(model)], ["reason", reason], ["main", webResultText.raw(main)], ["fallback", fallback]])
+}
+
+function structuredCooling(label: string, seconds: int): resultText.Pair {
+  return resultText.format(webFetchResultWords.STRUCTURED_COOLING, [["label", label], ["seconds", `${seconds}`]])
+}
+
+function structuredOversize(label: string, limit: int): resultText.Pair {
+  return resultText.format(webFetchResultWords.STRUCTURED_OVERSIZE, [["label", label], ["limit", `${limit}`]])
+}
+
+function structuredTooManyRedirects(label: string, limit: int): resultText.Pair {
+  return resultText.format(webFetchResultWords.STRUCTURED_TOO_MANY_REDIRECTS, [["label", label], ["limit", `${limit}`]])
+}
+
+function structuredCannotServe(label: string, status: int): resultText.Pair {
+  return resultText.format(webFetchResultWords.STRUCTURED_CANNOT_SERVE, [["label", label], ["status", `${status}`]])
+}
+
+function structuredHtml(label: string): resultText.Pair {
+  return resultText.format(webFetchResultWords.STRUCTURED_HTML, [["label", label]])
+}
+
+function structuredBadJson(label: string): resultText.Pair {
+  return resultText.format(webFetchResultWords.STRUCTURED_BAD_JSON, [["label", label]])
+}
+
+function structuredShape(label: string): resultText.Pair {
+  return resultText.format(webFetchResultWords.STRUCTURED_SHAPE, [["label", label]])
+}
+
+function structuredNoFeed(label: string): resultText.Pair {
+  return resultText.format(webFetchResultWords.STRUCTURED_NO_FEED, [["label", label]])
+}
+
+function structuredRefused(label: string, why: string): resultText.Pair {
+  return resultText.format(webFetchResultWords.STRUCTURED_REFUSED, [["label", label], ["why", why]])
+}
+
+function webFetchCouldNotFetch(robots: bool, cause: string, decision: resultText.Pair, seconds: int): resultText.Pair {
+  return webResultText.compose(robots ? webFetchResultWords.COULD_NOT_FETCH_RULES : webFetchResultWords.COULD_NOT_FETCH_PAGE, [["cause", webResultText.raw(cause)], ["decision", decision], ["seconds", webResultText.raw(`${seconds}`)]])
+}
+
+function webFetchBackoff(status: int, seconds: int, decision: resultText.Pair): resultText.Pair {
+  return webResultText.compose(status == 403 || status == 406 ? webFetchResultWords.BACKOFF_REFUSED : status == 429 ? webFetchResultWords.BACKOFF_RATE : webFetchResultWords.BACKOFF_ERROR, [["status", webResultText.raw(`${status}`)], ["seconds", webResultText.raw(`${seconds}`)], ["decision", decision]])
+}
+
+function webFetchCannotServe(status: int, decision: resultText.Pair): resultText.Pair {
+  return webResultText.compose(status == 401 ? webFetchResultWords.CANNOT_SERVE_AUTH : webFetchResultWords.CANNOT_SERVE_OTHER, [["status", webResultText.raw(`${status}`)], ["decision", decision]])
+}
+
+function readerRefused(status: int, seconds: int): resultText.Pair {
+  return resultText.format(status == 403 ? webFetchResultWords.READER_REFUSED_REFUSED : webFetchResultWords.READER_REFUSED_RATE, [["seconds", `${seconds}`]])
+}
+
+function webFetchNoSummariser(preapproved: bool, road: resultText.Pair, markdown: string): resultText.Pair {
+  return webResultText.compose(preapproved ? webFetchResultWords.NO_SUMMARISER_PREAPPROVED : webFetchResultWords.NO_SUMMARISER_OTHER, [["road", road], ["markdown", webResultText.raw(markdown)]])
+}
+
+function structuredRedirected(label: string, status: int, host: string): resultText.Pair {
+  return resultText.format(host == "" ? webFetchResultWords.STRUCTURED_REDIRECTED_NO_HOST : webFetchResultWords.STRUCTURED_REDIRECTED_HOST, [["label", label], ["status", `${status}`], ["host", host]])
+}
+
+function structuredLimited(label: string, status: int, seconds: int): resultText.Pair {
+  return resultText.format(status == 403 ? webFetchResultWords.STRUCTURED_LIMITED_REFUSED : webFetchResultWords.STRUCTURED_LIMITED_RATE, [["label", label], ["seconds", `${seconds}`]])
+}
+
+function webFetchPaywalled(decision: resultText.Pair): resultText.Pair {
+  return webResultText.join([webResultText.raw("HTTP 402."), webFetchResultWords.PAYWALL_MESSAGE, decision], " ")
+}
+
+function webFetchRedirectClause(prompt: string): resultText.Pair {
+  return prompt == "" ? webFetchResultWords.WITHOUT_PROMPT : resultText.format(webFetchResultWords.SAME_PROMPT, [["prompt", prompt]])
+}

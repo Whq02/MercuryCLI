@@ -1,0 +1,11 @@
+function isWarmBackgroundEnabled(): bool uses shell {
+  return envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_WARM_BG"))
+}
+
+function applyWarmBackground(originalSpec: string) uses screen, shell {
+  oasisBg.noteOriginalGroundReply(originalSpec)
+}
+
+function restoreOriginalBackground() uses screen {
+  oasisBg.exitOasisBg()
+}

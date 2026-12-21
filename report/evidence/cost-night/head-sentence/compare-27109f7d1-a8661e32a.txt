@@ -1,0 +1,6 @@
+request 1 of a headless run on the stand-in (the Messages wire, model id claude-opus-5-5), main 27109f7d1 against main a8661e32a
+tools: 58 (8 in full), 111757 characters, sha256 87f1527ff3e90026596ccbfe560b8a753153594bdbb54d69b459db79ccd8da0f | 58 (8 in full), 111757 characters, sha256 87f1527ff3e90026596ccbfe560b8a753153594bdbb54d69b459db79ccd8da0f | equal: True
+system: 4357 characters, sha256 6aa819108f533d98893d03d309b2efeb913a38a7ca63cb7bad35cef66f83ebfb | 4357 characters, sha256 6aa819108f533d98893d03d309b2efeb913a38a7ca63cb7bad35cef66f83ebfb | equal: True
+constant reminder 1: 953 characters, sha256 09dd7666ef03e043e85f096af07239b63114da2227e73a5dd06bb27ad9e2d2d5 | 953 characters, sha256 09dd7666ef03e043e85f096af07239b63114da2227e73a5dd06bb27ad9e2d2d5 | equal: True
+constant reminder 2: 286 characters, sha256 ed84c4c8f4418492aba1b1a6562120654f73f7cc04a66db4cbf88cf5b8ee6e7f | 286 characters, sha256 ed84c4c8f4418492aba1b1a6562120654f73f7cc04a66db4cbf88cf5b8ee6e7f | equal: True
+constant reminder 3: 2767 characters, sha256 3a3ce3cbf272b2901d6206737e16d79063c712d107db61f0029c38d5eec02219 | 2767 characters, sha256 3a3ce3cbf272b2901d6206737e16d79063c712d107db61f0029c38d5eec02219 | equal: True

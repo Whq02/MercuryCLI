@@ -1,0 +1,47 @@
+type Window = { offset: int, limit: int }
+
+function count(value: string | null, fallback: int, minimum: int): int fails readJson.QueryFailed {
+  if (value == null) {
+    return fallback
+  }
+  const n = value.toNumber() catch {
+    fail readJson.QueryFailed { message: readResultWords.READ_VIEW_WINDOW.today, modelMessage: readResultWords.READ_VIEW_WINDOW.text }
+  }
+  if (n < minimum || n > 9007199254740991) {
+    fail readJson.QueryFailed { message: readResultWords.READ_VIEW_WINDOW.today, modelMessage: readResultWords.READ_VIEW_WINDOW.text }
+  }
+  return n
+}
+
+function readViewWindow(request: readJson.Request): Window fails readJson.QueryFailed {
+  const parameters = request.target.parameters
+  return { offset: count(parameters.get("offset"), 0, 0), limit: count(parameters.get("limit"), 50, 1) }
+}
+
+function readViewPage(request: readJson.Request, kind: string, headings: string[], rows: string[], total: int, window: Window, modelHeadings?: string[], modelRows?: string[]): readJson.ReadQueryResult {
+  const budget = max(1, min(request.limits.maxSizeBytes, request.limits.maxTokens * 4))
+  let shown: string[] = []
+  let used = headings.join("\n").length + prompts.READ_VIEW_IDENTITY.length + request.target.source.length + 200
+  for (const row of rows) {
+    if (shown.length >= window.limit || (shown.length > 0 && used + row.length > budget)) {
+      break
+    }
+    shown.push(row)
+    used += row.length + 1
+  }
+  const end = window.offset + shown.length
+  const more = end < total
+  let lines = [prompts.readViewHead(kind, request.target.source, shown.length == 0 ? "none" : `${window.offset + 1}-${end}`, more ? "page" : "complete"), prompts.READ_VIEW_IDENTITY]
+  let modelLines = [lines[0], readResultWords.JSON_QUERY_PROVENANCE.text].concat(modelHeadings ?? headings, modelRows == null ? shown : modelRows.slice(0, shown.length))
+  lines = lines.concat(headings, shown)
+  if (more) {
+    let parameters = request.target.parameters
+    parameters.set("offset", `${end}`)
+    parameters.set("limit", `${window.limit}`)
+    const next = readQueryTarget.formatReadQueryTarget(request.target.source, parameters)
+    const path = json.stringify({ kind: "string", string: next })
+    lines.push(readResultText.readViewMore(window.offset + 1, end, path))
+    modelLines.push(readResultText.readViewMore(window.offset + 1, end, path, true))
+  }
+  return { content: lines.join("\n"), modelContent: modelLines.join("\n"), numLines: lines.length, readSource: false }
+}

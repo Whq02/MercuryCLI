@@ -1,0 +1,21 @@
+const DESCRIPTION = { today: "Generates a video via the configured billable provider, polling until completion and saving the MP4 inside the project (plus a 1s preview frame when ffmpeg is installed). Always asks permission naming endpoint, model, references, prompt and destination. Returns local paths, duration, vendor job id and metered usage (or vendor error text on failure).", text: "Generate video through the configured paid provider. Check until completion. Save the MP4 in the project. If ffmpeg is available, include a preview frame at 1 second. Always request permission with endpoint, model, references, prompt and destination. Get local paths, duration, vendor job ID and measured usage or vendor error text." }
+
+const FIELD_PROMPT = { today: "Video prompt sent to the billable provider", text: "Video prompt for the paid provider." }
+
+const FIELD_PROVIDER = { today: "Configured videoProvider name (required if multiple)", text: "Configured videoProvider name (required for multiple providers)." }
+
+const FIELD_REFERENCES = { today: "Project-local image, MP4/MOV or MP3/WAV refs (omitted role inferred from media type)", text: "Project image, MP4/MOV or MP3/WAV references. Media type sets the default role." }
+
+const FIELD_DURATION = { today: "Seconds (default 5; H3-Max ≥5)", text: "Seconds (default 5, H3-Max minimum 5)." }
+
+const FIELD_ASPECT = { today: "Default 16:9 for text, adaptive with references", text: "Default: 16:9 for text, adaptive with references." }
+
+const FIELD_RATIO = { today: "MiniMax alias for aspect (must match if both set)", text: "MiniMax alias for aspect. Both must agree if supplied." }
+
+const FIELD_RESOLUTION = { today: "Default 768P (H3: 480P/768P/2K; H3-Max: 480P/768P/1080P)", text: "Default 768P. H3: 480P/768P/2K. H3-Max: 480P/768P/1080P." }
+
+const FIELD_CALLBACK_URL = { today: "MiniMax task-update callback URL", text: "MiniMax callback URL for task updates." }
+
+const FIELD_OUTPUT_DIR = { today: "Project output directory (default videos/)", text: "Project output directory (default `videos/`)." }
+
+const FIELD_TIMEOUT_SECONDS = { today: "Local wait deadline in s (default 1200; local cancel does not stop vendor job)", text: "Local timeout in seconds (default 1200). Local cancellation does not stop the vendor job." }

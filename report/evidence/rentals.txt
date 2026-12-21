@@ -1,0 +1,9 @@
+The machines rented for builds and checks on Linux and Windows.
+
+From the holder of the account, given through the lead on the crew board (event seq 4709, 2026-12-20 20:19 UTC):
+- 28 USD went into the account on 2026-12-19, and 10 USD more on 2026-12-20 at about 19:10 UTC: 38 USD in all.
+- At 19:59 UTC, 9.07 USD of it was not spent.
+- The machines use about 1 USD each hour until they end.
+
+The rental log, /Volumes/BIWIN/quicksilver-scratch/wave3/vast.md, names each machine with its hourly rate. Its last
+line is from 2026-12-20 02:50 UTC, and it holds no final bill.

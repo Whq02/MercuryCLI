@@ -1,0 +1,81 @@
+const RECENT_NOTES_CAP = 5
+
+type Section = { version: string, notes: string[] }
+
+function parseChangelog(content: string): Section[] {
+  let sections: Section[] = []
+  const pieces = ("\n" + content).split("\n## ")
+  for (const piece of pieces.slice(1)) {
+    const lines = piece.split("\n")
+    const header = lines[0] ?? ""
+    const dash = header.indexOf(" - ")
+    const version = (dash >= 0 ? header.slice(0, dash) : header).trim()
+    if (version == "") {
+      continue
+    }
+    const notes = lines.slice(1).map(line => line.trim()).filter(line => line.startsWith("- ")).map(line => line.slice(2).trim()).filter(note => note != "")
+    if (notes.length == 0) {
+      continue
+    }
+    let at = -1
+    for (let i = 0; i < sections.length; i += 1) {
+      if (sections[i].version == version) {
+        at = i
+      }
+    }
+    if (at >= 0) {
+      sections[at] = { version, notes }
+    } else {
+      sections.push({ version, notes })
+    }
+  }
+  return sections
+}
+
+function getRecentReleaseNotes(currentVersion: string, previousVersion: string | null): string[] {
+  const current = semver.coerce(currentVersion)
+  const previous = semver.coerce(previousVersion)
+  if (previous != null && (current == null || current == previous)) {
+    return []
+  }
+  const reset = previous != null && current != null && semver.gt(previous, current)
+  let kept = parseChangelog(changelog.getMercuryChangelog()).filter(section => previous == null || reset || semver.gt(section.version, previous))
+  kept.sort((a, b) => semver.gt(a.version, b.version) ? -1 : semver.gt(b.version, a.version) ? 1 : 0)
+  let notes: string[] = []
+  for (const section of kept) {
+    notes = notes.concat(section.notes)
+  }
+  return notes.slice(0, RECENT_NOTES_CAP)
+}
+
+function getAllReleaseNotes(): [string, string[]][] {
+  let kept = parseChangelog(changelog.getMercuryChangelog()).filter(section => section.notes.length > 0)
+  kept.sort((a, b) => semver.gt(a.version, b.version) ? 1 : -1)
+  return kept.map(section => [section.version, section.notes])
+}
+
+function earlierReleasesLine(count: int): string {
+  return `+${count} earlier ${count == 1 ? "release" : "releases"}`
+}
+
+function earlierReleasesCount(line: string): int | null {
+  const trimmed = line.trim()
+  if (!trimmed.startsWith("+")) {
+    return null
+  }
+  const space = trimmed.indexOf(" ")
+  if (space < 2) {
+    return null
+  }
+  const digits = trimmed.slice(1, space)
+  for (let i = 0; i < digits.length; i += 1) {
+    if (digits[i] < "0" || digits[i] > "9") {
+      return null
+    }
+  }
+  const rest = trimmed.slice(space)
+  if (rest != " earlier releases" && rest != " earlier release") {
+    return null
+  }
+  return Number(digits)
+}

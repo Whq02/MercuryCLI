@@ -1,0 +1,811 @@
+const SIZE_UNIT = regex.compile("(\\d)([KMGT]B)$", "")
+
+const VCS_EXCLUDED_DIRECTORIES = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"]
+
+type Engine = { answer: ripgrep.RipgrepAnswer, engine: string }
+
+type Capped = { lines: string[], capped: string[] }
+
+type Lead = { size: int, mark: string, line: int }
+
+function leading(rest: string): Lead | null {
+  let i = 0
+  let line = 0
+  while (i < rest.length && rest.charCodeAt(i) >= 48 && rest.charCodeAt(i) <= 57) {
+    line = line * 10 + rest.charCodeAt(i) - 48
+    i += 1
+  }
+  if (i == 0 || i >= rest.length || (rest[i] != ":" && rest[i] != "-")) {
+    return null
+  }
+  return { size: i + 1, mark: rest[i], line }
+}
+
+function restoreSeparator(file: string, rest: string, numbered: bool): string {
+  const number = leading(rest)
+  if (number == null) {
+    return `${file}:${rest}`
+  }
+  return numbered ? `${file}${number.mark}${rest}` : `${file}${number.mark}${rest.slice(number.size)}`
+}
+
+function withoutDeniedFiles(lines: string[], mode: string, root: string, rules: permissions.ToolPermissionContext): string[] uses files, shell {
+  const denial = filesystem.readDenial(rules, root)
+  let verdicts: Map<string, bool> = new Map()
+  let kept: string[] = []
+  for (const line of lines) {
+    if (mode == "content" && line == "--") {
+      if (kept.length > 0 && kept[kept.length - 1] != "--") {
+        kept.push(line)
+      }
+      continue
+    }
+    const nul = line.indexOf("\0")
+    let file = ""
+    if (mode == "files_with_matches") {
+      file = line
+    } else if (nul != -1) {
+      file = line.slice(0, nul)
+    } else if (mode == "count" && counted(line)) {
+      file = line.slice(0, line.lastIndexOf(":"))
+    }
+    if (file != "") {
+      let verdict = verdicts.get(file)
+      if (verdict == null) {
+        verdict = filesystem.readDeniedBy(denial, file)
+        verdicts.set(file, verdict)
+      }
+      if (verdict) {
+        continue
+      }
+    }
+    kept.push(line)
+  }
+  if (mode == "content" && kept.length > 0 && kept[kept.length - 1] == "--") {
+    kept.pop()
+  }
+  return kept
+}
+
+function byFile(visible: string[], rawFiles: string[], from: int, base: string): string uses files {
+  let out: string[] = []
+  let current = ""
+  for (let i = 0; i < visible.length; i += 1) {
+    const file = rawFiles[from + i]
+    const line = visible[i]
+    if (file == "") {
+      out.push(line)
+      continue
+    }
+    const shown = filesPath.toRelativePath(file, base)
+    if (!line.startsWith(shown) || line.length <= shown.length) {
+      out.push(line)
+      continue
+    }
+    if (shown != current) {
+      if (out.length > 0 && out[out.length - 1] == "--") {
+        out.pop()
+      }
+      out.push(shown)
+      current = shown
+    }
+    out.push(line.slice(shown.length + 1))
+  }
+  return out.join("\n")
+}
+
+function counted(line: string): bool {
+  const colon = line.lastIndexOf(":")
+  return colon >= 0 && digits(line.slice(colon + 1))
+}
+
+function digits(text: string): bool {
+  if (text == "") {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) < 48 || text.charCodeAt(i) > 57) {
+      return false
+    }
+  }
+  return true
+}
+
+function prefixSplitIndex(line: string, last: bool): int {
+  const drive = line.length > 2 && line[1] == ":" && (line[2] == "\\" || line[2] == "/") && (line.charCodeAt(0) | 32) >= 97 && (line.charCodeAt(0) | 32) <= 122
+  return last ? line.lastIndexOf(":") : line.indexOf(":", drive ? 2 : 0)
+}
+
+function relativizePrefixed(line: string, last: bool, base: string): string uses files {
+  const index = prefixSplitIndex(line, last)
+  if (index == -1) {
+    return line
+  }
+  return `${filesPath.toRelativePath(line.slice(0, index), base)}${line.slice(index)}`
+}
+
+function sharedPrefix(first: string, second: string): string {
+  const limit = first.length < second.length ? first.length : second.length
+  let end = 0
+  while (end < limit && first.charCodeAt(end) == second.charCodeAt(end)) {
+    end += 1
+  }
+  return first.slice(0, end)
+}
+
+function relativizeContentLines(lines: string[], from: int, count: int, base: string): string[] uses files {
+  let relativized: string[] = []
+  let shared = ""
+  let groupEnd = from
+  for (let at = from; at < from + count; at += 1) {
+    const line = lines[at]
+    if (line == "--") {
+      relativized.push(line)
+      continue
+    }
+    if (at >= groupEnd) {
+      let groupStart = at
+      while (groupStart > 0 && lines[groupStart - 1] != "--") {
+        groupStart -= 1
+      }
+      groupEnd = at + 1
+      while (groupEnd < lines.length && lines[groupEnd] != "--") {
+        groupEnd += 1
+      }
+      shared = lines[groupStart]
+      for (let index = groupStart + 1; index < groupEnd; index += 1) {
+        shared = sharedPrefix(shared, lines[index])
+      }
+    }
+    const isContext = shared != "" && line.startsWith(shared) && line.charAt(shared.length) == "-"
+    relativized.push(isContext ? `${filesPath.toRelativePath(shared, base)}${line.slice(shared.length)}` : relativizePrefixed(line, false, base))
+  }
+  return relativized
+}
+
+function quoteTolerantPattern(pattern: string): string {
+  if (!pattern.includes("'") && !pattern.includes("\"")) {
+    return pattern
+  }
+  let out = ""
+  let depth = 0
+  let i = 0
+  while (i < pattern.length) {
+    const char = pattern[i]
+    if (char == "\\") {
+      out += char + (i + 1 < pattern.length ? pattern[i + 1] : "")
+      i += 2
+      continue
+    }
+    if (depth > 0) {
+      if (char == "[") {
+        depth += 1
+      } else if (char == "]") {
+        depth -= 1
+      }
+      out += char
+      i += 1
+      continue
+    }
+    if (char == "[") {
+      depth = 1
+      out += char
+      if (i + 1 < pattern.length && pattern[i + 1] == "^") {
+        out += "^"
+        i += 1
+      }
+      if (i + 1 < pattern.length && pattern[i + 1] == "]") {
+        out += "]"
+        i += 1
+      }
+      i += 1
+      continue
+    }
+    out += char == "'" ? "['\u{2018}\u{2019}]" : char == "\"" ? "[\"\u{201c}\u{201d}]" : char
+    i += 1
+  }
+  return out
+}
+
+function pcreOnlyConstruct(pattern: string): string {
+  let lookaround = false
+  let backreference = false
+  let depth = 0
+  let i = 0
+  while (i < pattern.length) {
+    const char = pattern[i]
+    if (char == "\\") {
+      const next = i + 1 < pattern.length ? pattern[i + 1] : ""
+      if (depth == 0 && next >= "1" && next <= "9") {
+        backreference = true
+      }
+      i += 2
+      continue
+    }
+    if (depth > 0) {
+      if (char == "[") {
+        depth += 1
+      } else if (char == "]") {
+        depth -= 1
+      }
+      i += 1
+      continue
+    }
+    if (char == "[") {
+      depth = 1
+      if (i + 1 < pattern.length && pattern[i + 1] == "^") {
+        i += 1
+      }
+      if (i + 1 < pattern.length && pattern[i + 1] == "]") {
+        i += 1
+      }
+      i += 1
+      continue
+    }
+    if (char == "(" && i + 1 < pattern.length && pattern[i + 1] == "?") {
+      const third = i + 2 < pattern.length ? pattern[i + 2] : ""
+      const fourth = i + 3 < pattern.length ? pattern[i + 3] : ""
+      if (third == "=" || third == "!" || third == "<" && (fourth == "=" || fourth == "!")) {
+        lookaround = true
+      }
+    }
+    i += 1
+  }
+  if (lookaround && backreference) {
+    return "lookaround and a backreference"
+  }
+  return lookaround ? "lookaround" : backreference ? "a backreference" : ""
+}
+
+function rewriteWithoutPcre2(construct: string, model?: bool): string {
+  const look = resultText.select(grepResultWords.LOOKAROUND_REWRITE, model)
+  const back = resultText.select(grepResultWords.BACKREFERENCE_REWRITE, model)
+  if (construct == "lookaround") {
+    return look
+  }
+  if (construct == "a backreference") {
+    return back
+  }
+  return `${look}; ${back}`
+}
+
+function numberOf(count: GrepTool.Count, otherwise: int): int {
+  return count.given ? count.whole : otherwise
+}
+
+function buildArgs(input: GrepTool.Input, searchRoot: string, withholdEnvFiles: bool): string[] uses files {
+  const mode = input.output_mode == "" ? "content" : input.output_mode
+  let args: string[] = ["--hidden", ...documentSearch.documentTypeArgs()]
+  for (const dir of VCS_EXCLUDED_DIRECTORIES) {
+    args.push("--glob")
+    args.push(`!${dir}`)
+  }
+  args.push("--max-columns")
+  args.push("500")
+  if (input.multiline) {
+    args.push("-U")
+    args.push("--multiline-dotall")
+  }
+  if (input.literal) {
+    args.push("-F")
+  }
+  if (input.caseless) {
+    args.push("-i")
+  }
+  if (mode == "files_with_matches") {
+    args.push("-l")
+  }
+  if (mode == "count") {
+    args.push("--count-matches")
+  }
+  if (mode == "content" || (withholdEnvFiles && mode == "count")) {
+    args.push("--null")
+  }
+  if (mode == "content") {
+    args.push("-n")
+    args.push("--with-filename")
+    if (input.context.given) {
+      args.push("-C")
+      args.push(input.context.text)
+    } else if (input.around.given) {
+      args.push("-C")
+      args.push(input.around.text)
+    } else {
+      if (input.before.given) {
+        args.push("-B")
+        args.push(input.before.text)
+      }
+      if (input.after.given) {
+        args.push("-A")
+        args.push(input.after.text)
+      }
+    }
+  }
+  const pattern = input.literal ? input.pattern : quoteTolerantPattern(input.pattern)
+  if (pattern.startsWith("-")) {
+    args.push("-e")
+  }
+  args.push(pattern)
+  if (input.type != "") {
+    args.push("--type")
+    args.push(input.type)
+  }
+  if (input.glob != "") {
+    let patterns: string[] = []
+    let anchored = true
+    for (const each of globPattern.splitGrepGlobField(input.glob)) {
+      for (const value of globPattern.resolveSearchGlob(each, searchRoot, true)) {
+        patterns.push(value)
+        anchored = anchored && (value.startsWith("!") || value.includes("/"))
+      }
+    }
+    const depth = anchored ? globPattern.globSearchDepth(patterns) : null
+    if (depth != null) {
+      args.push("--max-depth")
+      args.push(`${depth}`)
+    }
+    for (const value of patterns) {
+      args.push("--glob")
+      args.push(value)
+    }
+  }
+  return args
+}
+
+function answerWithPcre2Fallback(pattern: string, args: string[], searchRoot: string, seat: string, text?: string, documentKinds: string[] = []): Engine uses files, shell, clock fails tools.Refused {
+  try {
+    return { answer: ripgrep.ripGrepAnswer(args, searchRoot, 0, seat, documentKinds, text), engine: "" }
+  } catch (e: ripgrep.RipgrepUsageError) {
+    const construct = e.diagnostic.toLowerCase().includes("regex parse error") ? pcreOnlyConstruct(pattern) : ""
+    if (construct == "") {
+      fail tools.Refused { why: searchResultText.ripgrepRejected(e.diagnostic), modelWhy: searchResultText.ripgrepRejected(e.diagnostic, true) }
+    }
+    try {
+      return { answer: ripgrep.ripGrepAnswer(["--pcre2", ...args], searchRoot, 0, seat, documentKinds, text), engine: construct }
+    } catch (again: ripgrep.RipgrepUsageError) {
+      if (!again.diagnostic.toLowerCase().includes("pcre2 is not available")) {
+        fail tools.Refused { why: searchResultText.ripgrepRejected(again.diagnostic), modelWhy: searchResultText.ripgrepRejected(again.diagnostic, true) }
+      }
+      const why = searchResultText.noPcre2(e.diagnostic, construct, rewriteWithoutPcre2(construct))
+      const modelWhy = searchResultText.noPcre2(e.diagnostic, construct, rewriteWithoutPcre2(construct, true), true)
+      fail tools.Refused { why: searchResultText.ripgrepRejected(why), modelWhy: searchResultText.ripgrepRejected(modelWhy, true) }
+    } catch (again: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
+      fail tools.Refused { why: again.message, modelWhy: again.modelMessage }
+    }
+  } catch (e: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
+    fail tools.Refused { why: e.message, modelWhy: e.modelMessage }
+  }
+}
+
+function capContentMatches(lines: string[], afterSpan: int, cap: int): Capped {
+  let kept: string[] = []
+  let matchesByFile: Map<string, int> = new Map()
+  let lastShownMatchLine: Map<string, int> = new Map()
+  let capped: string[] = []
+  let pendingSeparator = false
+  for (const line of lines) {
+    if (line == "--") {
+      if (kept.length > 0) {
+        pendingSeparator = true
+      }
+      continue
+    }
+    const nul = line.indexOf("\0")
+    let parsed: Lead | null = null
+    if (nul != -1) {
+      parsed = leading(line.slice(nul + 1))
+    }
+    let keep = true
+    if (parsed != null) {
+      const file = line.slice(0, nul)
+      const count = matchesByFile.get(file) ?? 0
+      if (parsed.mark == ":") {
+        matchesByFile.set(file, count + 1)
+        if (count + 1 <= cap) {
+          lastShownMatchLine.set(file, parsed.line)
+        } else {
+          keep = false
+          if (!capped.includes(file)) {
+            capped.push(file)
+          }
+        }
+      } else if (count >= cap) {
+        const last = lastShownMatchLine.get(file)
+        keep = last != null && parsed.line > last && parsed.line <= last + afterSpan
+      }
+    }
+    if (keep) {
+      if (pendingSeparator) {
+        kept.push("--")
+        pendingSeparator = false
+      }
+      kept.push(line)
+    }
+  }
+  return { lines: kept, capped }
+}
+
+function validateGrepInput(input: GrepTool.Input, seat: string) uses files, shell fails tools.Refused {
+  const cwd = filesCwd.getCwd(seat)
+  if (input.path == "") {
+    return
+  }
+  const control = filesPath.controlCharacterPathRefusal(input.path)
+  if (control != null) {
+    fail tools.Refused { why: control, modelWhy: filesPath.hasNulByte(input.path) ? grepResultWords.NUL_PATH_MESSAGE.text : grepResultWords.CONTROL_PATH_MESSAGE.text }
+  }
+  if (target.isRemotePath(input.path)) {
+    const checked = bridge.remoteValidation(input.path, null, "read", "Searching", permissionDoor.toolPermissionContext(), false)
+    if (!checked.result) fail tools.Refused { why: checked.message }
+    return
+  }
+  if (windowsPath.windowsPathNeedsPermission(input.path)) return
+  const expanded = filesPath.expandPath(input.path, cwd)
+  if (!folders.exists(expanded)) {
+    let suggestion = filesFile.suggestPathUnderCwd(input.path, cwd)
+    if (suggestion == "") {
+      suggestion = filesFile.findSimilarFile(expanded)
+    }
+    fail tools.Refused { why: searchResultText.pathDoesNotExist(input.path, cwd, suggestion), modelWhy: searchResultText.pathDoesNotExist(input.path, cwd, suggestion, true) }
+  }
+}
+
+function grepCall(input: GrepTool.Input, use: tool.Use, given?: permissions.ToolPermissionContext): GrepTool.Output uses files, shell, clock, random, screen, secrets, network fails tools.Refused {
+  if (input.path != "" && target.isRemotePath(input.path)) {
+    return searchElsewhere(input, use)
+  }
+  const seat = use.seat
+  const rules = given ?? permissionDoor.toolPermissionContext()
+  const base = filesCwd.getCwd(seat)
+  const givenRoot = input.path == "" ? base : filesPath.expandPath(input.path, base)
+  const searchRoot = realSearchRoot(givenRoot)
+  const mode = input.output_mode == "" ? "content" : input.output_mode
+  const withholding = envFilesWithheld(rules, givenRoot)
+  const args = buildArgs(input, searchRoot, withholding)
+  const searchPattern = input.literal ? input.pattern : quoteTolerantPattern(input.pattern)
+  const isDirectory = globPattern.kindOf(searchRoot) == "folder"
+  let native: Engine = { answer: { lines: [], complete: true, reason: null }, engine: "" }
+  if (!documentText.isSearchableDocument(searchRoot)) {
+    native = answerWithPcre2Fallback(input.pattern, args, searchRoot, seat, null, documentText.SEARCHABLE_DOCUMENT_EXTENSIONS)
+  }
+  const docs = documentSearch.searchDocuments(native.answer, searchRoot, args, searchPattern, isDirectory, seat, mode, rules)
+  let out = GrepTool.blank(mode)
+  out.engine = native.engine == "" ? docs.engine : native.engine
+  out.modelIncomplete = native.answer.modelReason
+  out.incomplete = native.answer.complete ? "" : native.answer.reason ?? grepResultWords.SEARCH_DID_NOT_FINISH.today
+  const readable = withoutDeniedFiles([...native.answer.lines, ...docs.lines], mode, searchRoot, rules)
+  const numbered = input.numbered
+  let lines = readable
+  let notices: string[] = []
+  let modelNotices: string[] = []
+  if (withholding) {
+    const filtered = withholdEnvFileLines(readable, mode, numbered, rules, input.glob, searchRoot, base, mode == "content")
+    lines = filtered.lines
+    if (filtered.withheld != "") {
+      notices.push(filtered.withheld)
+      modelNotices.push(filtered.modelWithheld ?? filtered.withheld)
+    }
+  }
+  if (docs.note != "") {
+    notices.push(docs.note)
+    modelNotices.push(docs.modelNote ?? docs.note)
+  }
+  out.withheld = notices.join(" ")
+  out.modelWithheld = modelNotices.join(" ")
+  if (searchRoot != givenRoot) {
+    lines = lines.map(line => respellRoot(line, searchRoot, givenRoot))
+  }
+  if (mode == "content") {
+    const afterSpan = input.context.given ? input.context.whole : input.around.given ? input.around.whole : numberOf(input.after, 0)
+    const cappedResult = !input.head_limit.given && isDirectory ? capContentMatches(lines, afterSpan, GrepTool.DEFAULT_PER_FILE_MATCHES) : { lines, capped: [] }
+    let rawFiles: string[] = []
+    let formattedLines: string[] = []
+    for (const line of cappedResult.lines) {
+      const nul = line.indexOf("\0")
+      if (nul == -1) {
+        rawFiles.push("")
+        formattedLines.push(line)
+      } else {
+        const file = line.slice(0, nul)
+        rawFiles.push(file)
+        formattedLines.push(restoreSeparator(file, line.slice(nul + 1), numbered))
+      }
+    }
+    const page = GrepTool.paginate(formattedLines, input.head_limit, input.offset)
+    const beforeSpan = numberOf(input.before, 0)
+    const contextSpan = input.context.given ? input.context.whole : input.around.given ? input.around.whole : beforeSpan > numberOf(input.after, 0) ? beforeSpan : numberOf(input.after, 0)
+    let visibleLines: string[] = []
+    if (contextSpan > 0) {
+      visibleLines = relativizeContentLines(formattedLines, page.start, page.items.length, base)
+    } else {
+      for (const line of page.items) {
+        visibleLines.push(relativizePrefixed(line, false, base))
+      }
+    }
+    if (cappedResult.capped.length > 0) {
+      for (let index = page.start; index < page.start + page.items.length; index += 1) {
+        const file = rawFiles[index]
+        if (file != "" && cappedResult.capped.includes(file)) {
+          const shown = filesPath.toRelativePath(file, base)
+          if (!out.cappedFiles.includes(shown)) {
+            out.cappedFiles.push(shown)
+          }
+        }
+      }
+    }
+    if (numbered) {
+      holdVisibleMatches(page.items, visibleLines, rawFiles, page.start, use)
+    }
+    out.content = visibleLines.join("\n")
+    out.modelContent = byFile(visibleLines, rawFiles, page.start, base)
+    out.numLines = visibleLines.length
+    out.limited = page.limited
+    out.appliedLimit = page.appliedLimit
+    out.appliedOffset = page.appliedOffset
+    return out
+  }
+  if (mode == "count") {
+    const page = GrepTool.paginate(lines, input.head_limit, input.offset)
+    let rendered: string[] = []
+    for (const line of page.items) {
+      if (digits(line)) {
+        out.numMatches += parseInt(line) ?? 0
+        out.numFiles += 1
+        rendered.push(line)
+        continue
+      }
+      const split = prefixSplitIndex(line, true)
+      if (split != -1 && digits(line.slice(split + 1))) {
+        out.numMatches += parseInt(line.slice(split + 1)) ?? 0
+        out.numFiles += 1
+        rendered.push(`${filesPath.toRelativePath(line.slice(0, split), base)}:${line.slice(split + 1)}`)
+        continue
+      }
+      rendered.push(line)
+    }
+    out.content = rendered.join("\n")
+    out.limited = page.limited
+    out.appliedLimit = page.appliedLimit
+    out.appliedOffset = page.appliedOffset
+    return out
+  }
+  let stamps: Map<string, int> = new Map()
+  for (const file of lines) {
+    try {
+      stamps.set(file, files.stat(file).modified)
+    } catch (e: NotFound | Denied) {
+      stamps.set(file, 0)
+    }
+  }
+  const sorted = lines.sorted((a, b) => (stamps.get(a) ?? 0) != (stamps.get(b) ?? 0) ? ((stamps.get(b) ?? 0) > (stamps.get(a) ?? 0) ? 1 : -1) : a < b ? -1 : a > b ? 1 : 0)
+  const page = GrepTool.paginate(sorted, input.head_limit, input.offset)
+  for (const file of page.items) {
+    out.filenames.push(filesPath.toRelativePath(file, base))
+  }
+  out.numFiles = out.filenames.length
+  out.limited = page.limited
+  out.appliedLimit = page.appliedLimit
+  out.appliedOffset = page.appliedOffset
+  return out
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const path = wirecore.text(given, "path")
+  if (path != "" && target.isRemotePath(path)) {
+    return bridge.remotePermission("Grep", path, null, given, context, "read")
+  }
+  const cwd = filesCwd.getCwd(seat)
+  const base = path == "" ? cwd : filesPath.expandPath(path, cwd)
+  const glob = wirecore.text(given, "glob")
+  if (glob != "") {
+    const literalDecision = filesystem.checkReadPermissionForTool({ name: "Grep", path: filesPath.expandPath(glob, base) }, given, context)
+    if (literalDecision.behavior == "deny") {
+      return literalDecision
+    }
+    let firstNonAllow: permissions.PermissionResult | null = null
+    for (const field of globPattern.splitGrepGlobField(glob)) {
+      for (const envTarget of filesystem.envFileTargetsInGlob(field)) {
+        const decision = filesystem.checkReadPermissionForTool({ name: "Grep", path: filesPath.expandPath(envTarget, base) }, given, context)
+        if (decision.behavior == "deny") {
+          return decision
+        }
+        if (decision.behavior != "allow" && firstNonAllow == null) {
+          firstNonAllow = decision
+        }
+      }
+    }
+    if (firstNonAllow != null) {
+      return firstNonAllow
+    }
+  }
+  return filesystem.checkReadPermissionForTool({ name: "Grep", path: base }, given, context)
+}
+
+function envFilesWithheld(rules: permissions.ToolPermissionContext, givenRoot: string): bool {
+  if (permissionMode.modeBypassesPermissions(rules.mode)) {
+    return false
+  }
+  return !filesystem.isProjectEnvFileName(givenRoot)
+}
+
+function envCovered(globField: string, searchRoot: string, file: string): bool uses files {
+  if (globField == "") {
+    return false
+  }
+  const under = filesystem.relativePath(searchRoot, file).split("\\").join("/")
+  if (under == "" || under.startsWith("..")) {
+    return false
+  }
+  const name = under.slice(under.lastIndexOf("/") + 1)
+  for (const token of globPattern.splitGrepGlobField(globField)) {
+    if (filesystem.envFileTargetsInGlob(token).length == 0) {
+      continue
+    }
+    let bare = token
+    while (bare.startsWith("./") || bare.startsWith("/")) {
+      bare = bare.startsWith("./") ? bare.slice(2) : bare.slice(1)
+    }
+    const pattern = glob.compile(bare, { braces: true, dot: true })
+    if (glob.matches(pattern, bare.includes("/") ? under : name, 0, false)) {
+      return true
+    }
+  }
+  return false
+}
+
+type Withheld = { lines: string[], withheld: string, modelWithheld?: string }
+
+function withholdEnvFileLines(lines: string[], mode: string, numbered: bool, rules: permissions.ToolPermissionContext, globField: string, searchRoot: string, base: string, preserveNull: bool): Withheld uses files, shell {
+  let kept: string[] = []
+  let counts: Map<string, int> = new Map()
+  let verdicts: Map<string, bool> = new Map()
+  for (const raw of lines) {
+    const nul = mode == "files_with_matches" ? raw.length : raw.indexOf("\0")
+    if (nul == -1) {
+      if (raw != "--" || (kept.length > 0 && kept[kept.length - 1] != "--")) {
+        kept.push(raw)
+      }
+      continue
+    }
+    const file = raw.slice(0, nul)
+    let verdict = verdicts.get(file)
+    if (verdict == null) {
+      verdict = filesystem.isProjectEnvFileName(file) && !envCovered(globField, searchRoot, file) && filesystem.envFileReadAsk(file, rules, [file]) != null
+      verdicts.set(file, verdict)
+    }
+    if (verdict) {
+      counts.set(file, (counts.get(file) ?? 0) + (mode == "count" ? int(raw.slice(nul + 1)) ?? 0 : 1))
+      continue
+    }
+    kept.push(mode == "files_with_matches" || preserveNull ? raw : restoreSeparator(file, raw.slice(nul + 1), numbered))
+  }
+  if (kept.length > 0 && kept[kept.length - 1] == "--") {
+    kept.pop()
+  }
+  if (counts.size == 0) {
+    return { lines: kept, withheld: "" }
+  }
+  let named: string[] = []
+  for (const [file, count] of counts) {
+    const shown = filesPath.toRelativePath(file, base)
+    named.push(mode == "files_with_matches" ? shown : prompts.withheldCount(shown, count, mode == "count"))
+  }
+  return { lines: kept, withheld: searchResultText.envWithheld(named), modelWithheld: searchResultText.envWithheld(named, true) }
+}
+
+function realSearchRoot(root: string): string uses files {
+  return files.realpath(root) catch {
+    return root
+  }
+}
+
+function respellRoot(line: string, real: string, given: string): string {
+  if (!line.startsWith(real)) {
+    return line
+  }
+  const next = line.charAt(real.length)
+  return next == "" || next == "/" || next == "\\" || next == ":" || next == "-" || next == "\0" ? `${given}${line.slice(real.length)}` : line
+}
+
+function holdVisibleMatches(pageItems: string[], shownRows: string[], rawFiles: string[], pageStart: int, use: tool.Use) uses files {
+  let generations: Map<string, string> = new Map()
+  let missing: Map<string, bool> = new Map()
+  for (let index = 0; index < pageItems.length; index += 1) {
+    const line = pageItems[index]
+    const rawFile = pageStart + index < rawFiles.length ? rawFiles[pageStart + index] : ""
+    let file = ""
+    let rest = ""
+    if (rawFile != "") {
+      if (!line.startsWith(`${rawFile}:`)) {
+        continue
+      }
+      file = rawFile
+      rest = line.slice(rawFile.length)
+    } else {
+      const split = prefixSplitIndex(line, false)
+      if (split <= 0) {
+        continue
+      }
+      file = line.slice(0, split)
+      rest = line.slice(split)
+    }
+    if (documentText.isSearchableDocument(file) || !rest.startsWith(":")) {
+      continue
+    }
+    const colon = rest.indexOf(":", 1)
+    if (colon < 0 || !digits(rest.slice(1, colon))) {
+      continue
+    }
+    const lineNum = int(rest.slice(1, colon)) ?? 0
+    if (lineNum < 1 || missing.has(file)) {
+      continue
+    }
+    let generation = generations.get(file)
+    if (generation == null) {
+      generation = seenLines.fileGeneration(file)
+      if (generation == null) {
+        missing.set(file, true)
+        continue
+      }
+      generations.set(file, generation)
+    }
+    const text = rest.slice(colon + 1)
+    const omitted = text == ripgrep.OMITTED_MATCHING_LINE || text == ripgrep.OMITTED_CONTEXT_LINE
+    const shownLine: seenLines.ShownLine = omitted ? { row: 0, line: lineNum, visibleChars: 0 } : { row: 0, line: lineNum }
+    seenLines.holdShownRows({ toolUseId: use.id, calledByProgram: use.program != null }, use.seat, { path: file, generation, rows: [shownRows[index]], lines: [shownLine] })
+  }
+}
+
+function renamed(mirror: bridge.RemoteMirror, text: string): string uses files {
+  return bridge.mirrorRenameText(mirror, text)
+}
+
+function searchElsewhere(input: GrepTool.Input, use: tool.Use): GrepTool.Output uses files, shell, clock, random, screen, secrets, network fails tools.Refused {
+  const ask: bridge.RemoteAsk = path => toolExecution.canUseTool(GrepTool.TOOL, GrepTool.inputValue({ ...input, path }), { ...use, id: `${use.id}-resolved` })
+  const names = input.type != "" || input.glob == "" ? null : bridge.remoteSearchNames(globPattern.splitGrepGlobField(input.glob))
+  let mirror = bridge.remoteMirror("Grep", input.path, permissionDoor.toolPermissionContext(), ask, 0, names, "") catch (e: bridge.RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError) {
+    fail tools.Refused { why: e.message }
+  }
+  try {
+    const local = { ...input, path: mirror.dir }
+    const root = realSearchRoot(mirror.dir)
+    const cwd = globPattern.kindOf(root) == "folder" ? root : paths.dirname(filesPath.style(), root)
+    const pattern = input.literal ? input.pattern : quoteTolerantPattern(input.pattern)
+    let listed: ripgrep.RipgrepAnswer = { lines: [], complete: true, reason: null }
+    try {
+      listed = ripgrep.ripGrepAnswer(documentSearch.discoveryArgs(buildArgs(local, root, false), pattern), root, 0, use.seat, [])
+    } catch (e: ripgrep.RipgrepUsageError) {
+      fail tools.Refused { why: searchResultText.ripgrepRejected(e.diagnostic), modelWhy: searchResultText.ripgrepRejected(e.diagnostic, true) }
+    } catch (e: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
+      fail tools.Refused { why: e.message, modelWhy: e.modelMessage }
+    }
+    const found = documentSearch.discover(listed.lines, root, cwd == root, mirror.rules)
+    const documents = found.filter(file => documentText.isSearchableDocument(file)).sorted().slice(0, documentSearch.MAX_DOCUMENTS)
+    const plain = found.filter(file => !documentText.isSearchableDocument(file))
+    let matched: string[] | null = null
+    try {
+      matched = bridge.mirrorMatching(mirror, input.caseless, input.literal, input.multiline, pattern, plain)
+    } catch (e: target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError) {
+      fail tools.Refused { why: e.message }
+    }
+    const whole = cwd == root ? documents : documents.concat([root])
+    const pulled = bridge.mirrorPull(mirror, matched == null ? found : matched.concat(documents), whole) catch (e: target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError) {
+      fail tools.Refused { why: e.message }
+    }
+    let answer = grepCall(local, use, mirror.rules)
+    answer.modelContent = renamed(mirror, answer.modelContent ?? answer.content)
+    answer.content = renamed(mirror, answer.content)
+    answer.filenames = answer.filenames.map(name => renamed(mirror, name))
+    answer.cappedFiles = answer.cappedFiles.map(name => renamed(mirror, name))
+    answer.modelWithheld = renamed(mirror, answer.modelWithheld ?? answer.withheld)
+    answer.withheld = renamed(mirror, answer.withheld)
+    const size = regex.replace(SIZE_UNIT, textFormat.formatFileSize(pulled.bytes), "$1 $2")
+    answer.modelReadElsewhere = searchResultText.readFromHost(pulled.files, size, mirror.host, mirror.ripgrep, true)
+    answer.readElsewhere = searchResultText.readFromHost(pulled.files, size, mirror.host, mirror.ripgrep)
+    bridge.mirrorClose(mirror)
+    return answer
+  } catch (e: tools.Refused) {
+    bridge.mirrorClose(mirror)
+    fail e
+  }
+}

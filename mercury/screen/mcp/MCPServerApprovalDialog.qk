@@ -1,0 +1,75 @@
+function boxed(content: string[], columns: int, edge: int): string[] {
+  const body = columns - 4
+  let lines = [color.paint(`\u{256d}${"\u{2500}".repeat(columns - 2)}\u{256e}`, edge)]
+  for (const line of content) {
+    const fitted = wrap.width(line) > body ? wrap.clip(line, body, "\u{2026}") : line
+    lines.push(`${color.paint("\u{2502}", edge)} ${fitted}${" ".repeat(max(0, body - wrap.width(fitted)))} ${color.paint("\u{2502}", edge)}`)
+  }
+  lines.push(color.paint(`\u{2570}${"\u{2500}".repeat(columns - 2)}\u{256f}`, edge))
+  return lines
+}
+
+function approvalOptions(): optionMap.SelectOption[] {
+  return [optionMap.textOption("enable-all", "Use this and all future MCP servers in this project", ""), optionMap.textOption("enable", "Use this MCP server", ""), optionMap.textOption("disable", "Continue without this MCP server", "")]
+}
+
+function approvalProps(): Select.Props {
+  return { ...Select.props(approvalOptions()), scrollMovesFocus: false }
+}
+
+function approvalCard(select: Select.State, serverName: string, columns: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const body = columns - 4
+  let content: string[] = []
+  for (const line of wrap.lines(`${color.bold(`New MCP server found in this project's ${serverConfigs.PROJECT_MCP_FILE_SPELLING}: `, t.textPrimary)}${color.paint(serverName, t.info)}`, body)) {
+    content.push(line)
+  }
+  content.push("")
+  content.push("MCP servers may execute code or access external systems.")
+  content.push("")
+  for (const line of Select.view(select, approvalProps(), columns, body)) {
+    content.push(line)
+  }
+  content.push("")
+  content.push(ThemedText.dimColor(`\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} confirm${itemGap.GAP}esc reject`))
+  return boxed(content, columns, t.warning)
+}
+
+function record(choice: string, serverName: string, config: mcpServerRecords.ServerConfig) uses files, shell, screen, clock, random {
+  if (choice == "enable-all") {
+    mcpUtils.recordProjectMcpServerChoices([{ name: serverName, config }], [], true, "localSettings")
+  } else if (choice == "enable") {
+    mcpUtils.recordProjectMcpServerChoices([{ name: serverName, config }], [], false, "localSettings")
+  } else {
+    mcpUtils.recordProjectMcpServerChoices([], [serverName], false, "localSettings")
+  }
+}
+
+function MCPServerApprovalDialog(serverName: string, config: mcpServerRecords.ServerConfig) uses files, shell, screen, clock, random {
+  let select = Select.start(approvalOptions(), 5, null, "enable")
+  let reader = keys.start(1048576)
+  let previous = setupScreens.paintCard(approvalCard(select, serverName, screen.columns()), compositor.start())
+  while (true) {
+    const found = setupScreens.nextKeys(reader)
+    if (found == null) {
+      record("disable", serverName, config)
+      return
+    }
+    if (instanceStopContinue.suspended(found, compositor.enter())) {
+      previous = compositor.start()
+    }
+    for (const key of found) {
+      const pressed = Select.press(select, approvalProps(), key, screen.columns())
+      select = pressed.state
+      if (pressed.event == "change") {
+        record(pressed.value, serverName, config)
+        return
+      }
+      if (pressed.event == "cancel" || key.name == "escape") {
+        record("disable", serverName, config)
+        return
+      }
+    }
+    previous = setupScreens.paintCard(approvalCard(select, serverName, screen.columns()), previous)
+  }
+}

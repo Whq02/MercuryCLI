@@ -1,0 +1,319 @@
+const NATIVE_ORDER = carried("mercury/boot/launch.qkorder")
+
+function enroll(): bool uses files, screen {
+  try {
+    files.enroll(".")
+  } catch (e: NotFound | Denied) {
+    screen.error("Cannot open this project. Check folder access.")
+    return false
+  }
+  return true
+}
+
+const STARTS_NOTHING = ["auth", "cloud", "health", "help", "host", "install", "models", "sessions", "trust", "usage", "version"]
+
+const OUTLIVES_ITS_CALLER = ["update", "upgrade"]
+
+const TAKES_OVER = ["acp", "mcp-server", "run", "runner"]
+
+const CLOUD_STARTS = ["agent", "attach", "ci"]
+
+const SIGN_IN_WRITES = ["login", "logout", "mint"]
+
+const OUTPUT_REQUESTS = ["--help", "-h", "--version", "-v", "-V"]
+
+function takesOver(parsed: commandLine.Parsed, argv: string[]): bool uses files, screen {
+  if (parsed.fault != "" || commandLine.helpAsked(parsed.unknown) || argv.some(word => OUTPUT_REQUESTS.includes(word.split("=")[0]))) {
+    return false
+  }
+  const word = parsed.operands.at(0) ?? null
+  const found = commandHelp.term(word ?? "")
+  if (found == null) {
+    return parsed.unknown.length == 0 && parsed.operands.length < 2 && !defaultAction.strayWord(argv, word)
+  }
+  const name = commandHelp.nameOf(found.term)
+  if (name == "daemon") {
+    const kind = verbs.parseDaemonVerb(parsed.unknown).kind
+    return kind == "run" || kind == "restart"
+  }
+  if (name == "run") {
+    const own = commandLine.parse(sessionDoors.runOptions(), [], parsed.unknown)
+    return own.fault == "" && own.unknown.length == 0 && own.operands.length < 2
+  }
+  const first = parsed.unknown.find(each => !each.startsWith("-")) ?? ""
+  return TAKES_OVER.includes(name) || name == "cloud" && CLOUD_STARTS.includes(first) || name == "auth" && SIGN_IN_WRITES.includes(first)
+}
+
+function rootPage(): commandLine.Page {
+  const name = product.binaryName()
+  return { usage: `${name} [options] [command] [prompt]`, words: `${name} \u{2014} an interactive session starts by default; run answers a prompt without a terminal UI.`, arguments: [["prompt", "The prompt to start with"]], options: rootOptions.OPTIONS, commands: cliTerms.COMMANDS }
+}
+
+let entrypointStamped = false
+
+door function noteEntrypointStamped() {
+  entrypointStamped = true
+}
+
+door function stampedEntrypoint(): bool {
+  return entrypointStamped
+}
+
+function stampEntrypoint(argv: string[]) uses shell, screen {
+  if (flagRegistry.flagEnv("MERCURY_ENTRYPOINT") != null) {
+    return
+  }
+  noteEntrypointStamped()
+  const at = argv.indexOf("mcp")
+  const nonInteractive = argv.includes("run") || !screen.isTerminal()
+  shell.setenv("MERCURY_ENTRYPOINT", at >= 0 && at + 1 < argv.length && argv[at + 1] == "serve" ? "mcp" : nonInteractive ? "headless" : "cli")
+}
+
+function missingExtensions(given: Map<string, string[]>): string uses files {
+  let missing: string[] = []
+  for (const entry of commandLine.list(given, "extension")) {
+    try {
+      files.stat(entry)
+    } catch {
+      missing.push(entry)
+    }
+  }
+  return missing.length == 0 ? "" : `--extension path${missing.length == 1 ? " does" : "s do"} not exist: ${missing.join(", ")}`
+}
+
+function cfUserTextEncoding(): string uses files, shell {
+  const uid = `0x${shell.uid().toString(16).toUpperCase()}`
+  const kept = files.read(`${shell.env("HOME") ?? ""}/.CFUserTextEncoding`) catch {
+    return `${uid}:0x0:0x0`
+  }
+  return `${uid}:${kept.trim() != "" ? kept.trim() : "0x0:0x0"}`
+}
+
+function configureHttp() uses shell {
+  const connections = parseInt(flagRegistry.flagEnv("MERCURY_MAX_CONNECTIONS") ?? "", 10) ?? 0
+  const connect = parseInt(flagRegistry.flagEnv("MERCURY_CONNECT_TIMEOUT_MS") ?? "", 10) ?? 30000
+  httpagent.configure(connections, connect)
+}
+
+const CHECKED_RECURSION = true
+
+function main(given: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const code = launched(given)
+  syncExit.runSyncExit(code)
+  return code
+}
+
+function launched(given: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
+  product.startedAs(shell.program(), files.system() == "windows")
+  if (files.system() == "windows" && given.at(0) == sessionJobName.HOLD_SESSION_JOB) {
+    holdSessionJob.keepSessionJob(given.at(1))
+    return 0
+  }
+  const managed = installLayout.managedCommand(shell.program())
+  if (managed != null) { product.calledAs(managed) }
+  if (given.at(0) == listen.FLAG) {
+    return listen.mainOfWorker(given.slice(1))
+  }
+  if (given.at(0) == imageWorker.FLAG) {
+    return imageWorker.mainOfWorker(given.slice(1))
+  }
+  if (given.at(0) == blenderServer.SERVER_MARK) {
+    return blenderServer.serve(given.slice(1))
+  }
+  startupProfiler.profileCheckpoint("cli_entry")
+  wrap.joinWith(terminalTextCells.terminalTextCells().joinerCells)
+  if (given.at(0) == localEngineIdentity.ENGINE_FLAG) {
+    return localEngineMain.runLocalEngine(given.slice(1))
+  }
+  if (given.at(0) == copyeditKeeper.KEEPER_MARK) {
+    return copyeditKeeper.keeperMain(given.slice(1))
+  }
+  if (given.at(0) == payload.RUNNER_BUILD_FLAG) {
+    screen.print(files.build())
+    return 0
+  }
+  if (given.at(0) == payload.BUILD_RUNNER_FLAG) {
+    return payload.buildRunner(given.slice(1))
+  }
+  if (given.at(0) == relayMux.MUX_FLAG) {
+    return relayMux.runnerSide(given.slice(1))
+  }
+  shell.setenv("NoDefaultCurrentDirectoryInExePath", "1")
+  shell.setenv("COREPACK_ENABLE_AUTO_PIN", "0")
+  if (files.system() == "macos" && shell.env("__CF_USER_TEXT_ENCODING") == null) {
+    shell.setenv("__CF_USER_TEXT_ENCODING", cfUserTextEncoding())
+  }
+  let argv = argvSpellings.applyBankedFlagSpellings(given)
+  if (projectRoot.projectGiven(argv)) {
+    const moved = projectRoot.applyProjectRoot(argv)
+    if (moved.fault != "") {
+      screen.error(`Project root: ${moved.fault}`)
+      return 1
+    }
+    argv = moved.args
+  }
+  debugLog.noteLaunchArgs(argv)
+  writesHome.settleWritableHome()
+  const parsed = commandLine.parse(rootOptions.OPTIONS, commandHelp.names(), argv)
+  if (takesOver(parsed, argv)) {
+    takeOver.takeOver()
+  }
+  mdmSettings.loadMdmSettingsAtBoot()
+  const desktopReader = files.system() == "windows" && argv.length == 2 && argv[0] == "desktop-host" && argv[1] == "stream"
+  const roadRefused = windowsShellRoad.armWindowsShellRoad(!desktopReader)
+  if (roadRefused != null) {
+    screen.error(roadRefused)
+    return 1
+  }
+  bootNotes.collectLauncherNotes()
+  syncExit.registerSyncExit(_code => {
+    if (!screen.isTerminal("error")) {
+      return
+    }
+    screen.writeError("\u{1b}[?25h")
+    screen.writeError("\u{1b}]111\u{7}")
+  })
+  memoryLimit.apply()
+  try {
+    relayArm.armRelay(flagRegistry.flagEnv("MERCURY_CLOUD_RELAY_SOCKET"), flagRegistry.flagEnv("MERCURY_CLOUD_RELAY_FD"))
+    relayBoard.noteCloudSeat(relayBoard.remoteCloudSeatInfo())
+  } catch (e: relayArm.RelayArmRefusal) {
+    screen.error(e.message)
+    return 1
+  }
+  if (argv.length > 0 && argv[0] == "--mercury-host-job") {
+    configureHttp()
+    return worker.runHostJobEntry(argv)
+  }
+  if (parsed.fault != "") {
+    screen.error(parsed.fault)
+    return 2
+  }
+  const waitedBy = flagRegistry.flagEnv("MERCURY_WAITED_BY")
+  shell.setenv("MERCURY_WAITED_BY", null)
+  const command = parsed.operands.at(0) ?? ""
+  const lean = commandLine.on(parsed.given, "lean") || command == "run" && commandLine.on(commandLine.parse(sessionDoors.runOptions(), [], parsed.unknown).given, "lean")
+  if (files.system() == "windows" && !argv.some(word => OUTPUT_REQUESTS.includes(word.split("=")[0])) && !STARTS_NOTHING.includes(command)) {
+    const refused = holdSessionJob.holdSessionJob()
+    if (refused != null) {
+      screen.error(`Mercury did not start: it could not put itself in a process job of its own (${refused}). On Windows that job is how mercury trust and the cloud's yes tell this session's tool shells from your own terminal.`)
+      return 1
+    }
+    if (waitedBy != null && !OUTLIVES_ITS_CALLER.includes(command) && !holdSessionJob.endWithWaiters(waitedBy)) {
+      return 1
+    }
+  }
+  const refused = settingsFlags.takeSettingsFlags(commandLine.merged(parsed.given, commandLine.parse(rootOptions.OPTIONS, [], parsed.unknown).given))
+  if (refused != null) {
+    screen.error(refused.message)
+    return refused.code
+  }
+  settingsEnv.applyStartupConfigEnvironment()
+  if (lean) {
+    shell.setenv("MERCURY_BARE", "1")
+  }
+  caCertsConfig.applyExtraCACertsFromConfig()
+  mtls.configureGlobalMTLS()
+  configureHttp()
+  pipePage.notePipePage()
+  authFileDescriptor.readFileDescriptorCredentials()
+  credentialsAuth.noteEnvironmentApiKeyChoice()
+  if (!loadSkillsDir.isBareMode()) {
+    oauthClient.startPopulateOAuthAccountInfo()
+  }
+  localSchema.startLocalSettingsSchema()
+  modelEffort.noteSessionEffortFacts()
+  stampEntrypoint(argv)
+  startupProfiler.profileCheckpoint("main_before_run")
+  const found = commandHelp.term(parsed.operands.at(0) ?? "")
+  const dispatched = found == null ? "" : commandHelp.nameOf(found.term)
+  const surface = dispatched == "run" ? "print" : dispatched == "sdk" ? "sdk" : dispatched == "" ? "interactive" : `verb:${dispatched}`
+  startupProfiler.dispatch(surface, files.system(), paths.basename(filesPath.style(), shell.program()), screen.isTerminal("out"), clock.now())
+  if (found?.term != "version" && found?.term != "help [command...]" && !commandLine.helpAsked(parsed.unknown)) {
+    const broken = globalConfig.configParseFailure()
+    if (broken != null) {
+      return InvalidConfigDialog.showInvalidConfigDialog(broken, shell.env("MERCURY_ENTRYPOINT") == "cli" && screen.isTerminal())
+    }
+  }
+  const missing = missingExtensions(parsed.given)
+  if (missing != "" && !commandLine.helpAsked(parsed.unknown) && found?.term != "version" && found?.term != "help [command...]") {
+    screen.error(missing)
+    return 2
+  }
+  if (found != null) {
+    processState.setSessionExtensions(commandLine.list(parsed.given, "extension"))
+    return commanded(found, parsed.unknown, parsed.given)
+  }
+  if (commandLine.helpAsked(parsed.unknown)) {
+    return commandHelp.showCommandHelp([])
+  }
+  if (parsed.unknown.length > 0) {
+    screen.error(commandLine.unknownOption(parsed.unknown[0], rootOptions.OPTIONS))
+    return 2
+  }
+  if (parsed.operands.length > 1) {
+    screen.error(commandLine.excess("", 1, parsed.operands))
+    return 2
+  }
+  return defaultAction.defaultAction(parsed.operands.at(0), parsed.given, false, argv)
+}
+
+function commanded(found: commandLine.Term, rest: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const name = commandHelp.nameOf(found.term)
+  const waits = found.waits
+  if (waits != null) {
+    screen.error(cli.notBuilt(`${product.binaryName()} ${name}`, waits))
+    return 1
+  }
+  if (found.hidden != true && found.page == null && name != "acp" && name != "help" && name != "host" && commandLine.helpAsked(rest)) {
+    return commandHelp.showCommandHelp([name])
+  }
+  return ended(cliList.run(name, rest, given))
+}
+
+function version(): int uses screen {
+  screen.print(cli.versionLine())
+  return 0
+}
+
+function ended(status: int): int uses files, clock, shell, screen, network, random, secrets {
+  if (chat.alive()) {
+    chat.end()
+  }
+  cleanupRegistry.runCleanupFunctions()
+  return status
+}
+
+function armInteractiveWindow() uses files, shell, network, clock, random, screen, secrets, memory {
+  recoveryOrchestrator.runBootRecovery("session")
+  if (!bornSession.firstBirthPending() && !focusedConnector.hasFocusedSession()) mcpClient.startConnecting()
+  lspActor.request()
+  optionalAdapters.layOutCarriedBehind()
+  deferredPrefetches.startDeferredPrefetches()
+  processSweepRun.startCockpitRegistry()
+  startupProfiler.profileCheckpoint("before_chat_opens")
+  startupProfiler.profileReport()
+  bootBeacon.clearBootAttempts()
+}
+
+function converse(target: route.Target, selector: string, record: string, setting: string, opening: string): int uses files, shell, screen, network, clock, random, secrets, memory {
+  receipts.installChangeReceiptObserver()
+  txAutoCapture.installTxAutoCapture()
+  factsCapabilities.noteStatedContextWindow(selector)
+  if (!bornSession.firstBirthPending()) {
+    armInteractiveWindow()
+  }
+  let at = record
+  while (true) {
+    const status = Chat.run(target, selector, processState.getSessionSovereign(), at, setting, at == record ? opening : "")
+    const next = chat.takeHop()
+    if (next == "") {
+      processSweepRun.stopCockpitRegistry()
+      ownerLifecycle.disposeAllOwnersForShutdown()
+      dapActor.reap()
+      lspActor.reap()
+      return status
+    }
+    at = next
+  }
+}

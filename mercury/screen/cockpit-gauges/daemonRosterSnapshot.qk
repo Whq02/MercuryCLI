@@ -1,0 +1,40 @@
+const CREW_TTL_MS = 30000
+
+type DaemonCrewLiveness = { engaged: bool, workersActive: bool }
+
+type CrewVerdict = { workersActive: bool, at: int }
+
+type RosterListSnapshot = { ok: bool, entries: Map<string, json.Value>[], reason: string }
+
+let crewVerdict: CrewVerdict | null = null
+
+door function lastVerdict(): CrewVerdict | null {
+  return crewVerdict
+}
+
+door function keepVerdict(verdict: CrewVerdict) {
+  crewVerdict = verdict
+}
+
+function daemonCrewLivenessSync(): DaemonCrewLiveness uses files, shell, network, clock, random {
+  if (daemonSnapshot.daemonSnapshot().state == "off") {
+    return { engaged: false, workersActive: false }
+  }
+  let verdict = lastVerdict()
+  if (verdict == null || clock.now() - verdict.at >= CREW_TTL_MS) {
+    const listed = daemonRosterList(null)
+    const own = processState.getSessionId()
+    verdict = { workersActive: listed.ok && listed.entries.some(j => protocol.text(j, "outcome") == "" && protocol.text(j, "sessionId") != own), at: clock.now() }
+    keepVerdict(verdict)
+  }
+  return { engaged: true, workersActive: verdict.workersActive }
+}
+
+function daemonRosterList(shorts: string[] | null): RosterListSnapshot uses files, shell, network, clock {
+  const reply = controlSocket.daemonControlRpc(controlSocket.request("list"), {})
+  if (!reply.ok) {
+    return { ok: false, entries: [], reason: reply.code }
+  }
+  const jobs = protocol.rows(reply.fields, "jobs")
+  return { ok: true, entries: shorts == null ? jobs : jobs.filter(j => shorts.includes(protocol.text(j, "short"))), reason: "live" }
+}

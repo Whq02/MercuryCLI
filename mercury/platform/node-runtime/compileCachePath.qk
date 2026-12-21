@@ -1,0 +1,40 @@
+const WIN32_COMPILE_CACHE_DIR_MAX = 200
+
+function utf16Length(text: string): int {
+  let n = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const b = text.charCodeAt(i)
+    if (b < 0x80 || b >= 0xc0) {
+      n += b >= 0xf0 ? 2 : 1
+    }
+  }
+  return n
+}
+
+function compileCacheDirUsable(dir: string): bool uses files {
+  return files.system() != "windows" || dir.startsWith("\\\\?\\") || utf16Length(dir) <= WIN32_COMPILE_CACHE_DIR_MAX
+}
+
+function owned(): string | null uses files, shell {
+  const home = settings.primaryHome()
+  if (home == null || shell.env("NODE_DISABLE_COMPILE_CACHE") != null) {
+    return null
+  }
+  const style = filesPath.style()
+  const root = paths.join(style, home, "compile-cache")
+  const given = shell.env("NODE_COMPILE_CACHE") ?? ""
+  if (!compileCacheDirUsable(root) || given != "" && paths.normalize(style, given) != paths.normalize(style, root)) {
+    return null
+  }
+  return root
+}
+
+function apply(mut env: Map<string, string>) uses files, shell {
+  if (env.has("NODE_DISABLE_COMPILE_CACHE") || env.has("NODE_COMPILE_CACHE")) {
+    return
+  }
+  const root = owned()
+  if (root != null) {
+    env.set("NODE_COMPILE_CACHE", root)
+  }
+}

@@ -1,0 +1,111 @@
+const SOURCE = `#include <metal_stdlib>
+using namespace metal;
+kernel void projected(const device uchar *weights [[buffer(0)]], const device float *x [[buffer(1)]], device float *out [[buffer(2)]], constant uint &blocks [[buffer(3)]], uint2 at [[thread_position_in_grid]], ushort lane [[thread_index_in_simdgroup]]) {
+    uint row = at.y;
+    float sum = 0;
+    for (uint b = 0; b < blocks; ++b) {
+        const device uchar *address = weights + (row * blocks + b) * 24;
+        const device half2 *dm = reinterpret_cast<const device half2 *>(address);
+        const device uint *flags = reinterpret_cast<const device uint *>(address + 4);
+        uint byte = address[8 + (lane & 15)];
+        uint q = ((byte >> ((lane >> 4) * 4)) & 15) | (((*flags >> lane) & 1) << 4);
+        float value = fma(float(q), float((*dm).x), float((*dm).y));
+        sum = fma(x[32 * b + lane], value, sum);
+    }
+    float result = simd_sum(sum);
+    if (lane == 0) { out[row] = result; }
+}`
+
+type Pipeline = { raw: int, rows: int, cols: int, queue: int, state: int, weights: int, input: int, output: int, shape: int, copy: int }
+let cache: Pipeline | null = null
+
+door function discard(p: Pipeline) uses shell {
+  graphMac.release(p.queue)
+  graphMac.release(p.state)
+  graphMac.release(p.weights)
+  graphMac.release(p.input)
+  graphMac.release(p.output)
+  system.release(p.shape)
+}
+
+door function release() uses shell {
+  const p = cache
+  if (p != null) { discard(p) }
+  cache = null
+}
+
+door function build(raw: int, rows: int, cols: int, copy: int): Pipeline | null uses shell {
+  const device = graphMac.device()
+  if (device == 0) { return null }
+  const lib = graphMac.msg(device, "newLibraryWithSource:options:error:", [graphMac.stringValue(SOURCE), 0, 0])
+  const fn = graphMac.msg(lib, "newFunctionWithName:", [graphMac.stringValue("projected")])
+  graphMac.release(lib)
+  if (fn == 0) { graphMac.release(device); return null }
+  const state = graphMac.msg(device, "newComputePipelineStateWithFunction:error:", [fn, 0])
+  graphMac.release(fn)
+  if (state == 0 || graphMac.msg(state, "threadExecutionWidth", []) != 32) {
+    graphMac.release(state)
+    graphMac.release(device)
+    return null
+  }
+  const queue = graphMac.msg(device, "newCommandQueue", [])
+  const weights = graphMac.msg(device, "newBufferWithBytes:length:options:", [raw, rows * (cols / 32) * 24, 0])
+  const input = graphMac.msg(device, "newBufferWithLength:options:", [cols * 4, 0])
+  const output = graphMac.msg(device, "newBufferWithLength:options:", [rows * 4, 0])
+  graphMac.release(device)
+  const shape = system.memory(56)
+  const p: Pipeline = { raw, rows, cols, queue, state, weights, input, output, shape, copy }
+  if (queue == 0 || weights == 0 || input == 0 || output == 0 || shape == 0) {
+    discard(p)
+    return null
+  }
+  const sizes = [32, rows, 1, 32, 4, 1, cols / 32]
+  for (let i = 0; i < sizes.length; i += 1) { system.setWord(shape + 8 * i, 8, sizes[i]) }
+  return p
+}
+
+door function dispatch(p: Pipeline, source: int, target: int): bool uses shell {
+  system.call(p.copy, "ppp>p", [graphMac.msg(p.input, "contents", []), source, p.cols * 4])
+  const command = graphMac.msg(p.queue, "commandBuffer", [])
+  const encoder = graphMac.msg(command, "computeCommandEncoder", [])
+  if (encoder == 0) { return false }
+  graphMac.command(encoder, "setComputePipelineState:", [p.state])
+  graphMac.command(encoder, "setBuffer:offset:atIndex:", [p.weights, 0, 0])
+  graphMac.command(encoder, "setBuffer:offset:atIndex:", [p.input, 0, 1])
+  graphMac.command(encoder, "setBuffer:offset:atIndex:", [p.output, 0, 2])
+  graphMac.command(encoder, "setBytes:length:atIndex:", [p.shape + 48, 4, 3])
+  const selector = graphMac.sel("dispatchThreads:threadsPerThreadgroup:")
+  const signature = graphMac.msg(encoder, "methodSignatureForSelector:", [selector])
+  const invocation = graphMac.msg(graphMac.cls("NSInvocation"), "invocationWithMethodSignature:", [signature])
+  graphMac.command(invocation, "setSelector:", [selector])
+  graphMac.command(invocation, "setArgument:atIndex:", [p.shape, 2])
+  graphMac.command(invocation, "setArgument:atIndex:", [p.shape + 24, 3])
+  graphMac.command(invocation, "invokeWithTarget:", [encoder])
+  graphMac.command(encoder, "endEncoding", [])
+  graphMac.command(command, "commit", [])
+  graphMac.command(command, "waitUntilCompleted", [])
+  if (invocation == 0 || graphMac.msg(command, "status", []) != 4) { return false }
+  system.call(p.copy, "ppp>p", [target, graphMac.msg(p.output, "contents", []), p.rows * 4])
+  return true
+}
+
+door function project(raw: int, hidden: int, output: int, rows: int, cols: int): bool uses files, shell {
+  if (files.system() != "macos" || raw == 0 || rows <= 0 || cols <= 0 || cols % 32 != 0) { return false }
+  let program = cache
+  if (program == null || program.raw != raw || program.rows != rows || program.cols != cols) {
+    graphMac.open() catch (e: system.Missing) { return false }
+    const lib = system.open("/usr/lib/libSystem.B.dylib") catch (e: system.Missing) { return false }
+    const copy = system.find(lib, "memcpy") catch (e: system.Missing) { return false }
+    const token = graphMac.pool()
+    const next = build(raw, rows, cols, copy)
+    graphMac.close(token)
+    if (next == null) { return false }
+    if (program != null) { discard(program) }
+    cache = next
+    program = next
+  }
+  const token = graphMac.pool()
+  const success = dispatch(program, hidden, output)
+  graphMac.close(token)
+  return success
+}

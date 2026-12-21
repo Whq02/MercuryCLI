@@ -1,0 +1,292 @@
+type AnthropicUsageReadFailure = { kind: "http" | "timeout" | "network" | "token", status: int, host: string, detail: string, atMs: int, refresh: string, retryAfterMs?: int }
+
+type Reason = "open" | "pane" | "operator" | "sign-in"
+
+const READ_TIMEOUT_S = 5
+
+const FAILURE_BACKOFF_CADENCES = 4
+
+const SERVER_WAIT_CEILING_MS = 900000
+
+let lastAttemptAtMs = -1
+let failure: AnthropicUsageReadFailure | null = null
+let retryAtMs = -1
+let inFlight = false
+let operatorAdmitted = false
+let email = ""
+let plan = ""
+let profiled = false
+let wanted = "open"
+let usageWaiting = 0
+let recordVersion = 0
+
+function failureKind(kind: "ok" | "http" | "timeout" | "network" | "token"): "http" | "timeout" | "network" | "token" {
+  switch (kind) {
+    case "ok", "http":
+      return "http"
+    case "timeout":
+      return "timeout"
+    case "network":
+      return "network"
+    case "token":
+      return "token"
+  }
+}
+
+function serverWait(f: AnthropicUsageReadFailure): bool {
+  return f.kind == "http" && f.status == 429 && f.retryAfterMs != null
+}
+
+function sameEpisode(a: AnthropicUsageReadFailure | null, b: AnthropicUsageReadFailure): bool {
+  return a != null && a.kind == b.kind && a.status == b.status && a.host == b.host && a.refresh == b.refresh
+}
+
+function failedWords(f: AnthropicUsageReadFailure): string {
+  switch (f.kind) {
+    case "http":
+      const wait = f.retryAfterMs
+      if (f.status == 429 && wait != null) {
+        const past = wait > SERVER_WAIT_CEILING_MS ? ` \u{2014} past Mercury's ${SERVER_WAIT_CEILING_MS / 60000}-minute hold, r asks again` : ""
+        return `the usage endpoint asked us to wait ${usageFreshness.formatUsageAge(wait)} (HTTP 429, ${f.host})${past}`
+      }
+      return `usage endpoint answered ${f.detail} (${f.host})`
+    case "timeout":
+      return `usage endpoint did not answer within ${READ_TIMEOUT_S} s (${f.host})`
+    case "network":
+      return `usage endpoint unreachable \u{2014} ${f.detail} (${f.host})`
+    case "token":
+      return f.refresh == "refused"
+        ? "usage endpoint not asked \u{2014} the sign-in has expired and the refresh grant was refused (/logins anthropic signs in again)"
+        : "usage endpoint not asked \u{2014} the sign-in token is expired and the refresh grant did not answer"
+  }
+}
+
+function failedWordsCompact(f: AnthropicUsageReadFailure): string {
+  switch (f.kind) {
+    case "http":
+      const wait = f.retryAfterMs
+      if (f.status == 429 && wait != null) {
+        return `wait ${usageFreshness.formatUsageAgeShort(wait)}${itemGap.GAP}HTTP 429`
+      }
+      return `read failed${itemGap.GAP}${f.detail}`
+    case "timeout":
+      return `read failed${itemGap.GAP}timeout`
+    case "network":
+      return `read failed${itemGap.GAP}no route`
+    case "token":
+      return `read failed${itemGap.GAP}expired`
+  }
+}
+
+function retryWords(retryAt: int, now: int): string {
+  const wait = retryAt >= 0 ? retryAt - now : 0
+  return wait <= 0 ? "retry due" : `retry in ${usageFreshness.formatUsageAge(wait)}`
+}
+
+door function anthropicUsageReaderNote(now: int, compact: bool): string | null {
+  if (failure == null) {
+    return null
+  }
+  if (compact) {
+    return failedWordsCompact(failure)
+  }
+  if (failure.kind == "token" && failure.refresh == "refused") {
+    return failedWords(failure)
+  }
+  return `${failedWords(failure)}${itemGap.GAP}${retryWords(retryAtMs, now)}`
+}
+
+door function isServerWait(): bool {
+  return failure != null && serverWait(failure)
+}
+
+door function reading(): bool {
+  return inFlight || wanted == "operator"
+}
+
+door function want(reason: Reason) {
+  if (wanted != "operator" && wanted != "sign-in" && !(wanted == "pane" && reason == "open")) {
+    wanted = reason
+  }
+  if (usageWaiting != 0) {
+    jobs.wake(usageWaiting)
+    usageWaiting = 0
+  }
+}
+
+door function recordMoved() {
+  recordVersion += 1
+  if (usageWaiting != 0) {
+    jobs.wake(usageWaiting)
+    usageWaiting = 0
+  }
+}
+
+door function usageRecordVersion(): int {
+  return recordVersion
+}
+
+door function listenForUsage(ticket: int, seen: int): bool {
+  usageWaiting = ticket
+  return wanted != "" || recordVersion != seen
+}
+
+door function claimed(): Reason | null {
+  const reason = wanted
+  wanted = ""
+  return reason is Reason ? reason : null
+}
+
+door function anthropicAccountEmail(): string {
+  return email
+}
+
+door function anthropicSubscriptionType(): string {
+  return plan
+}
+
+door function forgetAnthropicUsageRead() {
+  anthropicLimits.resetLimitsForCredentialSwitch()
+  lastAttemptAtMs = -1
+  currentEpisode = null
+  consecutiveFailures = 0
+  failure = null
+  retryAtMs = -1
+  email = ""
+  plan = ""
+  profiled = false
+}
+
+door function admitted(reason: Reason, at: int): bool {
+  if (inFlight) {
+    return false
+  }
+  if (reason == "operator" && failure != null && serverWait(failure) && at < retryAtMs) {
+    if (at - failure.atMs < SERVER_WAIT_CEILING_MS || operatorAdmitted) {
+      return false
+    }
+    operatorAdmitted = true
+  }
+  if (reason == "open") {
+    if (retryAtMs >= 0 && at < retryAtMs) {
+      return false
+    }
+    if (lastAttemptAtMs >= 0 && at - lastAttemptAtMs < usageFreshness.USAGE_POLL_TTL_MS) {
+      return false
+    }
+  }
+  lastAttemptAtMs = at
+  inFlight = true
+  return true
+}
+
+door function wantsProfile(): bool {
+  return !profiled
+}
+
+door function profileRead(text: string) {
+  profiled = true
+  const profile = wirecore.parse(text)
+  if (profile != null) {
+    email = wirecore.text(wirecore.at(profile, "account"), "email")
+    const kind = wirecore.text(wirecore.at(profile, "organization"), "organization_type")
+    plan = kind == "claude_max" ? "max" : kind == "claude_pro" ? "pro" : kind == "claude_enterprise" ? "enterprise" : kind == "claude_team" ? "team" : ""
+  }
+}
+
+type UsageReaderEpisode = { kind: string, status?: int, host: string, detail: string, failedAtMs: int, retryAfterMs?: int, recoveredAtMs?: int }
+type UsageReaderRecord = { version: int, families: { anthropic?: UsageReaderEpisode } }
+
+let currentEpisode: UsageReaderEpisode | null = null
+let consecutiveFailures = 0
+
+function recordPath(home: string): string uses files, shell {
+  return paths.join(filesPath.style(), home, "usage-reader.json")
+}
+
+function writeUsageReaderRecord(episode: UsageReaderEpisode) uses files, shell, clock, random, screen {
+  const home = envUtils.getMercuryHome()
+  if (home == null || home == "") return
+  const path = recordPath(home)
+  const stage = `${path}.${shell.self()}.tmp`
+  try {
+    files.mkdir(home) catch {}
+    const data: UsageReaderRecord = { version: 1, families: { anthropic: episode } }
+    files.write(stage, json.stringify(data, 2))
+    files.rename(stage, path)
+  } catch {
+    files.remove(stage) catch {}
+    debugLog.logForDebugging("[usage] the usage reader's record could not be written", "debug")
+  }
+}
+
+function episodeTime(zone: localtime.Zone, ms: int): string {
+  const at = dates.civil(localtime.local(zone, ms))
+  if (at == null) return "--:--"
+  return `${at.hour < 10 ? "0" : ""}${at.hour}:${at.minute < 10 ? "0" : ""}${at.minute}`
+}
+
+function usageReaderRecordWords(zone: localtime.Zone): string | null uses files, shell {
+  const home = envUtils.getMercuryHome()
+  if (home == null || home == "") return null
+  try {
+    const data = json.parse<UsageReaderRecord>(files.read(recordPath(home)))
+    const record = data.families.anthropic
+    if (data.version != 1 || record == null) return null
+    const wait = record.retryAfterMs
+    const what = record.kind == "http" && record.status == 429 && wait != null ? `the endpoint asked us to wait ${usageFreshness.formatUsageAge(wait)} (HTTP 429)` : record.detail
+    const recovered = record.recoveredAtMs
+    const tail = recovered == null ? "not yet recovered" : `recovered ${episodeTime(zone, recovered)}`
+    return `last usage read failure: ${what} from ${record.host} at ${episodeTime(zone, record.failedAtMs)}${itemGap.GAP}${tail}`
+  } catch {
+    return null
+  }
+}
+
+door function settled(read: anthropicUsageFetch.Fetched, now: int) uses files, shell, clock, random, screen {
+  inFlight = false
+  if (read.kind == "ok") {
+    anthropicLimits.foldUtilizationFromEndpoint(read.body, now)
+    const prior = currentEpisode
+    if (prior != null) {
+      writeUsageReaderRecord({ ...prior, recoveredAtMs: now })
+      debugLog.logForDebugging(`[usage] the first-party usage endpoint answers again (${prior.host}) after ${consecutiveFailures} failed read(s)`, "debug")
+    }
+    currentEpisode = null
+    consecutiveFailures = 0
+    failure = null
+    retryAtMs = -1
+    return
+  }
+  const next: AnthropicUsageReadFailure = { kind: failureKind(read.kind), status: read.status, host: anthropicUsageFetch.endpointHost(), detail: read.detail, atMs: now, refresh: read.refresh, retryAfterMs: read.retryAfterMs }
+  const fresh = !sameEpisode(failure, next)
+  const wait = read.retryAfterMs ?? FAILURE_BACKOFF_CADENCES * usageFreshness.USAGE_POLL_TTL_MS
+  failure = next
+  retryAtMs = now + wait
+  consecutiveFailures += 1
+  if (!fresh) return
+  operatorAdmitted = false
+  const episode: UsageReaderEpisode = { kind: next.kind, status: next.status > 0 ? next.status : null, host: next.host, detail: next.detail, failedAtMs: now, retryAfterMs: next.retryAfterMs }
+  currentEpisode = episode
+  writeUsageReaderRecord(episode)
+  const when = usageFreshness.formatUsageAge(wait)
+  debugLog.logForDebugging(next.retryAfterMs != null ? `[usage] the first-party usage endpoint asked us to wait: ${next.detail} from ${next.host} — honouring its Retry-After of ${when}` : `[usage] the first-party usage endpoint read failed: ${next.detail} from ${next.host} — retrying in ${when}`, "debug")
+}
+
+function refreshAnthropicUsage(reason: Reason): bool uses network, secrets, clock, files, shell, random, screen {
+  if (reason == "sign-in") {
+    forgetAnthropicUsageRead()
+  }
+  if (!oauthLifecycle.subscribed() || !admitted(reason, clock.now())) {
+    return false
+  }
+  const read = anthropicUsageFetch.fetchUtilization(clock.now())
+  settled(read, clock.now())
+  if (read.kind == "ok" && wantsProfile()) {
+    const profile = anthropicUsageFetch.fetchProfile(clock.now())
+    if (profile.kind == "ok") {
+      profileRead(profile.body)
+    }
+  }
+  return true
+}

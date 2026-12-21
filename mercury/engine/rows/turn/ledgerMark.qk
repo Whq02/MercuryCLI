@@ -1,0 +1,20 @@
+type LedgerMark = { models: Map<string, processState.ModelUsage>, unpriced: Map<string, int>, signIn: Map<string, processState.ModelUsage> }
+
+function ledgerMark(): LedgerMark {
+  const credentials = processState.getCredentialUsage().get("sign-in")
+  const signIn: Map<string, processState.ModelUsage> = credentials == null ? new Map() : credentials.get(processState.EVERY_WORKLOAD) ?? new Map()
+  return { models: processState.getModelUsage(), unpriced: processState.getUnpricedTurns(), signIn }
+}
+
+function usageSince(row: processState.ModelUsage, before: processState.ModelUsage | null): processState.ModelUsage | null {
+  const inputTokens = max(0, row.inputTokens - (before?.inputTokens ?? 0))
+  const outputTokens = max(0, row.outputTokens - (before?.outputTokens ?? 0))
+  const cacheReadInputTokens = max(0, row.cacheReadInputTokens - (before?.cacheReadInputTokens ?? 0))
+  const cacheCreationInputTokens = max(0, row.cacheCreationInputTokens - (before?.cacheCreationInputTokens ?? 0))
+  const webSearchRequests = max(0, row.webSearchRequests - (before?.webSearchRequests ?? 0))
+  const costUSD = Math.max(0.0, row.costUSD - (before?.costUSD ?? 0.0))
+  if (inputTokens == 0 && outputTokens == 0 && cacheReadInputTokens == 0 && cacheCreationInputTokens == 0 && webSearchRequests == 0 && costUSD == 0.0) {
+    return null
+  }
+  return { inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens, webSearchRequests, costUSD }
+}

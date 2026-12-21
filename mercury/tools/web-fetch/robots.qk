@@ -1,0 +1,128 @@
+type Rule = { allow: bool, path: string }
+type Group = { agents: string[], rules: Rule[] }
+
+const UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~-"
+
+function normalized(path: string): string {
+  let encoded = ""
+  for (let i = 0; i < path.length; i += 1) {
+    const c = path.charCodeAt(i)
+    encoded += c >= 0x80 ? webUrl.encodeByte(c) : path[i]
+  }
+  let out = ""
+  let i = 0
+  while (i < encoded.length) {
+    if (encoded[i] == "%" && i + 2 < encoded.length) {
+      const value = parseInt(encoded.slice(i + 1, i + 3), 16)
+      if (value != null && encoded.slice(i + 1, i + 3).length == 2) {
+        const char = String.fromCharCode(value)
+        out += UNRESERVED.includes(char) && value < 0x80 ? char : encoded.slice(i, i + 3).toUpperCase()
+        i += 3
+        continue
+      }
+    }
+    out += encoded[i]
+    i += 1
+  }
+  return out
+}
+
+function matches(path: string, rule: string): bool {
+  const exact = rule.endsWith("$")
+  const pieces = (exact ? rule.slice(0, rule.length - 1) : rule).split("*")
+  if (!path.startsWith(pieces[0])) {
+    return false
+  }
+  let at = pieces[0].length
+  if (pieces.length == 1) {
+    return !exact || path.length == at
+  }
+  for (let i = 1; i < pieces.length; i += 1) {
+    const piece = pieces[i]
+    const last = i == pieces.length - 1
+    const index = exact && last ? path.length - piece.length : path.indexOf(piece, at)
+    if (index < at || !path.startsWith(piece, index)) {
+      return false
+    }
+    at = index + piece.length
+  }
+  return !exact || at == path.length
+}
+
+function specificity(path: string): int {
+  let count = 0
+  let i = 0
+  while (i < path.length) {
+    if (path[i] == "*" || path[i] == "$") {
+      i += 1
+      continue
+    }
+    if (path[i] == "%" && i + 2 < path.length && "0123456789ABCDEF".includes(path[i + 1]) && "0123456789ABCDEF".includes(path[i + 2])) {
+      count += 1
+      i += 3
+      continue
+    }
+    count += 1
+    i += 1
+  }
+  return count
+}
+
+function robotsAllows(text: string, url: webUrl.Url): bool {
+  let groups: Group[] = []
+  let current = -1
+  let hadRule = false
+  for (const raw of text.split("\n")) {
+    const line0 = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    const hash = line0.indexOf("#")
+    const line = jsSpace.trim(hash == -1 ? line0 : line0.slice(0, hash))
+    const colon = line.indexOf(":")
+    if (colon < 0) {
+      continue
+    }
+    const field = jsSpace.trim(line.slice(0, colon)).toLowerCase()
+    const value = jsSpace.trim(line.slice(colon + 1))
+    if (field == "user-agent") {
+      if (current == -1 || hadRule) {
+        groups.push({ agents: [], rules: [] })
+        current = groups.length - 1
+        hadRule = false
+      }
+      groups[current].agents.push(value.toLowerCase())
+    } else if (current != -1 && (field == "allow" || field == "disallow")) {
+      hadRule = true
+      if (value.startsWith("/")) {
+        groups[current].rules.push({ allow: field == "allow", path: normalized(value) })
+      }
+    }
+  }
+  let chosen: Group[] = []
+  for (const group of groups) {
+    if (group.agents.includes("mercury")) {
+      chosen.push(group)
+    }
+  }
+  if (chosen.length == 0) {
+    for (const group of groups) {
+      if (group.agents.includes("*")) {
+        chosen.push(group)
+      }
+    }
+  }
+  const path = normalized(url.pathname + url.search)
+  let length = -1
+  let allowed = true
+  for (const group of chosen) {
+    for (const rule of group.rules) {
+      if (!matches(path, rule.path)) {
+        continue
+      }
+      const s = specificity(rule.path)
+      if (s > length || s == length && rule.allow) {
+        length = s
+        allowed = rule.allow
+      }
+    }
+  }
+  return allowed
+}

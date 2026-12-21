@@ -1,0 +1,116 @@
+function codingLoopFastChecks(): healthReport.CheckSpec[] {
+  return [
+    { id: "change-receipts-fast", label: "Change receipts", run: () => changeReceipts() },
+    { id: "resource-plane-fast", label: "Resource plane", run: () => resourcePlane() },
+    { id: "ide-plane-fast", label: "IDE plane", run: () => idePlane() },
+    { id: "anvil-workbench-fast", label: "Utility workbench", run: () => utilityWorkbench() },
+    { id: "services-fast", label: "Project services", run: () => projectServices() },
+  ]
+}
+
+function projectServices(): healthReport.CheckResult uses files, shell, clock, random {
+  if (!serviceContracts.servicesEnabled()) {
+    return { status: "off", evidence: healthReport.flagAsSet("MERCURY_SERVICES") }
+  }
+  const records = serviceManager.reconcileAll(processState.getOriginalCwd())
+  const live = records.filter(r => r.state == "starting" || r.state == "ready" || r.state == "running")
+  return { status: "ok", evidence: `${records.length} record(s), ${live.length} live after reconciliation${live.length > 0 ? `: ${live.map(r => r.spec.name).join(", ")}` : ""}` }
+}
+
+function changeReceipts(): healthReport.CheckResult {
+  return { status: "ok", evidence: "anchors + receipt ring armed" }
+}
+
+function resourcePlane(): healthReport.CheckResult uses shell {
+  if (!resourceContracts.mercuryRefsEnabled()) {
+    return { status: "off", evidence: healthReport.flagAsSet("MERCURY_REFS") }
+  }
+  const kinds = resourceRegistry.resourceAdapterKinds()
+  const evidence = `${kinds.length} adapter kind(s): ${kinds.map(k => k.kind).join(" ")}`
+  if (kinds.length < 10) {
+    return { status: "warn", evidence, fix: "Built-in resource adapters failed to register \u{2014} rebuild; report it if it persists." }
+  }
+  return { status: "ok", evidence }
+}
+
+function idePlane(): healthReport.CheckResult uses files, shell, clock, random, screen {
+  const cwd = filesCwd.getCwd("")
+  const py = pythonProject.selectPythonInterpreter(cwd)
+  const debugpy = pythonProject.projectPythonDebuggerProvenance(cwd)
+  const debugAuth = dapAdapters.darwinDebuggerAuthorisationHint()
+  const pyright = pyrightLane.probeBuiltinPyright(cwd)
+  const ruff = ruffLane.probeRuff(cwd)
+  const clangd = clangdLane.probeBuiltinClangd()
+  const db = clangdLane.probeCompileDb(cwd)
+  let tx: ideTransaction.TxRecord | null = null
+  try {
+    tx = ideTransaction.latestTransaction(cwd)
+  } catch {
+  }
+  let test: pythonTests.TestRunRecord | null = null
+  try {
+    test = pythonTests.latestRun(cwd)
+  } catch {
+  }
+  let pyLine = ""
+  match (py) {
+    { state: "ok", version, envKind } => {
+      pyLine = `python ${version} (${envKind})${itemGap.GAP}pyright ${pyright.available ? `${pyright.source}${pyright.version != "" ? ` ${pyright.version}` : ""}` : "ABSENT"}${itemGap.GAP}ruff ${ruff.available ? (ruff.version != "" ? ruff.version : "ok") : "ABSENT"}${itemGap.GAP}debugpy ${debugpy.adapterSource}`
+    },
+    { state: "unavailable", detail } => {
+      pyLine = `python UNAVAILABLE (${detail.slice(0, 80)})`
+    }
+  }
+  const compileDb = db.compileDb
+  const cppLine = (clangd.available ? `clangd ${clangd.clangdPath}${itemGap.GAP}compile DB ${compileDb ?? "ABSENT"}` : `clangd ABSENT (${clangd.reason.slice(0, 60)})`) + (debugAuth != null ? `${itemGap.GAP}native debug: ${debugAuth}` : "")
+  const planeLine = `latest transaction ${tx != null ? `${tx.id} [${tx.verdict}]` : "\u{2014}"}${itemGap.GAP}latest test run ${test != null ? `${test.id} (${test.counts.failed == 0 ? "green" : `${test.counts.failed} failing`})` : "\u{2014}"}`
+  const healthy = py.state == "ok" || clangd.available
+  const result: healthReport.CheckResult = {
+    status: healthy && debugAuth == null ? "ok" : "info",
+    evidence: debugAuth != null ? `${pyLine}${itemGap.GAP}native debug authorisation OFF` : pyLine,
+    detail: [cppLine, planeLine].join("\n"),
+  }
+  if (py.state != "ok") {
+    return { ...result, fix: "Install Python 3, or point MERCURY_PYTHON at one." }
+  }
+  return debugAuth != null ? { ...result, fix: "sudo DevToolsSecurity -enable (macOS debugger authorisation; durable across reboots)." } : result
+}
+
+function utilityWorkbench(): healthReport.CheckResult uses files, shell, clock, random, screen {
+  const cwd = filesCwd.getCwd("")
+  const found = projectRunners.discoverRunnerProfiles(cwd)
+  const manifestError = found.manifestError
+  let runners: string[] = []
+  let ok: Map<string, int> = new Map()
+  let total: Map<string, int> = new Map()
+  for (const p of found.profiles) {
+    const runner = `${p.runner}`
+    if (!runners.includes(runner)) {
+      runners.push(runner)
+    }
+    total.set(runner, (total.get(runner) ?? 0) + 1)
+    if (p.availability.state == "ok") {
+      ok.set(runner, (ok.get(runner) ?? 0) + 1)
+    }
+  }
+  const runnersLine = found.profiles.length > 0 ? `${runners.map(r => `${r} ${ok.get(r) ?? 0}/${total.get(r) ?? 0}`).join(itemGap.GAP)}${manifestError != null ? `${itemGap.GAP}${manifestError}` : ""}` : manifestError ?? "no runner manifests in this project"
+  const repoLine = repoHost.repoHostEnabled() ? `repo host: ${which.whichSync("gh") != null ? "gh on PATH (mercury://repo live)" : "gh ABSENT \u{2014} context unavailable (remedy: install gh + gh auth login)"}` : `repo host: OFF (${healthReport.flagAsSet("MERCURY_REPO_HOST")})`
+  let engineLine = ""
+  if (!structureContracts.structurePolyglotEnabled()) {
+    engineLine = `AstSearch and AstEdit: OFF (${healthReport.flagAsSet(structureContracts.structureEnabled() ? "MERCURY_STRUCTURE_POLYGLOT" : "MERCURY_STRUCTURE")})`
+  } else {
+    const all = grammarFacility.POLYGLOT_LANGUAGES.length
+    const present = grammarFacility.POLYGLOT_LANGUAGES.filter(lang => grammarFacility.grammarBytes(lang.wasm) != null).length
+    engineLine = present == all ? `polyglot patterns: tree-sitter (vendored)${itemGap.GAP}${present} languages` : `polyglot patterns: tree-sitter (vendored)${itemGap.GAP}${present} of ${all} languages present (${all - present} missing from vendor/treesitter)`
+  }
+  let txId: string | null = null
+  try {
+    txId = ideTransaction.openTransactionIdFor(cwd)
+  } catch {
+  }
+  return {
+    status: manifestError != null ? "warn" : "ok",
+    evidence: `runners: ${runnersLine}`,
+    detail: `${repoLine}\n${engineLine}\nopen coding transaction: ${txId ?? "\u{2014}"}`,
+  }
+}

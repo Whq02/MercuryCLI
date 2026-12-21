@@ -1,0 +1,64 @@
+const TOOL: tool.Tool = { isReadOnly: (_given, _seat) => true, checkPermissions: tool.allows, name: namesCron.CRON_LIST_TOOL_NAME, isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: deferredPrompts.CRON_LIST_DESCRIPTION, modelDescription: cronListWords.DESCRIPTION.text, schema: prompts.CRON_LIST_SCHEMA, call, enabled: CronCreateTool.cronToolsMountable, deferred: true, searchHint: deferredWords.CRON_LIST }
+
+function rowLine(row: saturn.SaturnFactsRowV1, now: int, model: bool): string {
+  const due = row.nextFireMs
+  const next = due == null ? (row.paused == true ? "paused" : resultText.select(cronResultWords.NO_NEXT, model)) : `${due <= now ? "due" : "next"} ${dates.format(due) ?? ""}`
+  const title = row.title ?? ""
+  return resultText.render(cronResultWords.ROW, [["id", row.id], ["title", title == "" ? "" : ` · ${title}`], ["when", row.when], ["kind", row.kind], ["next", next]], model)
+}
+
+function shaped(listed: listCall.ListOutput): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  let rows: json.Value[] = []
+  for (const row of listed.schedules) {
+    let r: Map<string, json.Value> = new Map()
+    r.set("id", { kind: "string", string: row.id })
+    r.set("when", { kind: "string", string: row.when })
+    r.set("kind", { kind: "string", string: row.kind })
+    const due = row.nextFireMs
+    r.set("nextFireMs", due == null ? null : { kind: "int", int: due })
+    if (row.paused == true) {
+      r.set("paused", { kind: "bool", bool: true })
+    }
+    const title = row.title
+    if (title != null) {
+      r.set("title", { kind: "string", string: title })
+    }
+    rows.push({ kind: "map", map: r })
+  }
+  out.set("schedules", { kind: "list", list: rows })
+  out.set("rosterKnown", { kind: "bool", bool: listed.rosterKnown })
+  const pushed = listed.pushedAtMs
+  if (pushed != null) {
+    out.set("pushedAtMs", { kind: "int", int: pushed })
+  }
+  if (listed.pastDueHidden > 0) {
+    out.set("pastDueHidden", { kind: "int", int: listed.pastDueHidden })
+  }
+  return { kind: "map", map: out }
+}
+
+function text(listed: listCall.ListOutput, now: int, model: bool): string {
+  if (!listed.rosterKnown) {
+    return resultText.select(cronResultWords.NO_ROSTER, model)
+  }
+  const pushedAt = listed.pushedAtMs
+  const pushed = pushedAt == null ? "" : resultText.select(cronResult.cronListPushed(dates.format(pushedAt) ?? ""), model)
+  const hidden = listed.pastDueHidden > 0 ? resultText.render(listed.pastDueHidden == 1 ? cronResultWords.ONE_HIDDEN : cronResultWords.HIDDEN, [["count", `${listed.pastDueHidden}`]], model) : ""
+  if (listed.schedules.length == 0) {
+    return resultText.select(cronResultWords.EMPTY, model) + pushed + hidden
+  }
+  let lines: string[] = []
+  for (const row of listed.schedules) {
+    lines.push(rowLine(row, now, model))
+  }
+  const footer = pushed != "" || hidden != "" ? `\n${pushed.trimStart()}${hidden}` : ""
+  return `${lines.join("\n")}${footer}`
+}
+
+function call(_: json.Value, use: tool.Use): dialog.Part uses clock {
+  const now = clock.now()
+  const listed = listCall.cronListCall(use.history, now)
+  const original = text(listed, now, false)
+  return { ...dialog.result(use.id, original, false, resultText.changed(original, text(listed, now, true))), toolUseResult: shaped(listed) }
+}

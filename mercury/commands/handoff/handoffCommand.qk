@@ -1,0 +1,168 @@
+const WRITING_THE_NOTE = "Writing a note for the next session"
+const NO_RECORD = "No note was kept: this session keeps no record of itself."
+const NOTHING_ASKED = "No note was kept: nothing has been asked in this session yet."
+const STOPPED = "No note was kept: stopped before it was written."
+const NONE_GIVEN = "No note was kept: the model gave none."
+const NOT_WRITTEN = "No note was kept: it could not be written to the record of this project."
+const MID_TURN = "this session is mid-turn \u{2014} esc to interrupt it, then /handoff"
+const HANDOFF_TURNS = 2
+const NOTE_WAIT_MS = 180000
+const TURN_END_WAIT_MS = 15000
+const POLL_MS = 100
+
+function inThousands(n: int): string {
+  const digits = `${n}`
+  let out = ""
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      out += ","
+    }
+    out += digits.slice(i, i + 1)
+  }
+  return out
+}
+
+function characters(text: string): int {
+  let count = 0
+  for (const _ of text) {
+    count += 1
+  }
+  return count
+}
+
+function unkept(mut chatting: chat.Chatting, history: dialog.Turn[], line: string): processSlashCommand.Answer uses files, shell, screen, clock, secrets, random {
+  chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
+  return processSlashCommand.said("handoff", "", line, false, chatting)
+}
+
+function noteAt(key: string | null, sessionId: string): string uses files, shell {
+  const path = key == null ? null : mnemePaths.lineagePath(key)
+  if (path == null) {
+    return ""
+  }
+  return ledger.ledgerEntryOf(ledger.readLedger(path), sessionId)?.handoff?.at ?? ""
+}
+
+function answered(rowsBefore: int): bool {
+  const marks = [`<${messageTags.LOCAL_COMMAND_STDOUT_TAG}>`, `<${messageTags.LOCAL_COMMAND_STDERR_TAG}>`, prompts.INTERRUPT_MESSAGE]
+  const since = focusedConnector.records()
+  for (let i = max(0, rowsBefore); i < since.length; i += 1) {
+    for (const part of since[i].parts) {
+      const text = dialog.textOf(part)
+      for (const mark of marks) {
+        if (text.includes(mark)) {
+          return true
+        }
+      }
+    }
+  }
+  return false
+}
+
+function fromTheWindow(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  if (focusedConnector.turnActive()) {
+    return processSlashCommand.said("handoff", "", MID_TURN, false, chatting)
+  }
+  const sessionId = focusedConnector.focusedSessionId()
+  const key = mnemePaths.mnemeProjectKeyFor(focusedConnector.workspace().projectRoot)
+  const before = noteAt(key, sessionId)
+  const rowsBefore = focusedConnector.records().length
+  const sent = daemonConnector.dispatchSlash(sessionId, operatorInput.confirmed("/handoff"), clock.now())
+  if (sent.state == "refused") {
+    return processSlashCommand.said("handoff", "", `No note was kept: ${sent.detail}`, false, chatting)
+  }
+  chat.working(WRITING_THE_NOTE, clock.now())
+  const began = clock.now()
+  while (!answered(rowsBefore) && clock.now() - began < NOTE_WAIT_MS) {
+    clock.sleep(POLL_MS)
+  }
+  const settling = clock.now()
+  while (focusedConnector.turnActive() && clock.now() - settling < TURN_END_WAIT_MS) {
+    clock.sleep(POLL_MS)
+  }
+  chat.idled()
+  if (!focusedConnector.hasFocusedSession() || focusedConnector.focusedSessionId() != sessionId || noteAt(key, sessionId) == before) {
+    return "done"
+  }
+  const fresh = hopIntoSession.clearFocusedSession()
+  return fresh.ok ? "done" : processSlashCommand.said("handoff", "", `The note is kept. ${fresh.reason}`, false, chatting)
+}
+
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  return focusedConnector.hasFocusedSession() ? fromTheWindow(chatting) : inTheSession(chatting)
+}
+
+function inTheSession(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const record = chatting.kept.record
+  const session = lineage.own()
+  if (session == null) {
+    return processSlashCommand.said("handoff", "", NO_RECORD, false, chatting)
+  }
+  if (session.askedAt == null) {
+    return processSlashCommand.said("handoff", "", NOTHING_ASKED, false, chatting)
+  }
+  const past = transcriptReader.past(record)
+  const history = past.history
+  chat.working(WRITING_THE_NOTE, clock.now())
+  const request = useChatSession.offered(chatting)
+  const closing = sessionClose.sessionCloseAsks(processState.getSessionId())
+  let allowed: string[] = []
+  for (const each of closing) {
+    for (const name of each.tools) {
+      if (!allowed.includes(name)) {
+        allowed.push(name)
+      }
+    }
+  }
+  const ask: dialog.Turn = { role: "user", parts: [dialog.text([prompts.HANDOFF_ASK, ...closing.map(each => each.line.trim())].join("\n"))], replyEffort: "low" }
+  const turns = allowed.length > 0 ? 4 : HANDOFF_TURNS
+  const run = (part: dialog.Part) => {
+    try {
+      return toolExecution.invoke(part, request.tools, chatting.allowed, chatting.target, request.model, "", history)
+    } catch {
+      return dialog.result(dialog.idOf(part), prompts.HANDOFF_TOOLS, true)
+    }
+  }
+  const rules = operatorRules.block(past.rules)
+  const asking: dialog.Request = { ...request, history: [...history, ask], effort: modelEffort.requestEffort(chatting.target, chatting.effort), querySource: "side_question", skipCacheWrite: true }
+  const first = sideQuestion.askWith(chatting.target, asking, prompts.HANDOFF_TOOLS, turns, rules, allowed, run)
+  if (chat.stopped()) {
+    return unkept(chatting, history, STOPPED)
+  }
+  if (first.reply.fault != null || first.text.trim() == "") {
+    return unkept(chatting, history, NONE_GIVEN)
+  }
+  let text = first.text
+  const measure = handoffNovelty.measureNovelty(text, lineage.previousNote())
+  if (measure.reask) {
+    const again: dialog.Request = { ...asking, history: [...asking.history, ...first.asked, { role: "assistant", parts: first.reply.parts }, { role: "user", parts: [dialog.text(handoffNovelty.handoffReask(measure))], replyEffort: "low" }] }
+    const second = sideQuestion.askWith(chatting.target, again, prompts.HANDOFF_TOOLS, turns, rules, allowed, run)
+    if (chat.stopped()) {
+      return unkept(chatting, history, STOPPED)
+    }
+    if (second.reply.fault == null && second.text.trim() != "") {
+      text = second.text
+    }
+  }
+  const size = characters(text)
+  if (size > prompts.HANDOFF_TEXT_CAP) {
+    return unkept(chatting, history, `No note was kept: it was ${inThousands(size)} characters, and a note is kept exactly as written only up to ${inThousands(prompts.HANDOFF_TEXT_CAP)}.`)
+  }
+  const now = clock.now()
+  if (!lineage.noted(text, now)) {
+    return unkept(chatting, history, NOT_WRITTEN)
+  }
+  if (!chat.screened()) {
+    chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), now)
+    return processSlashCommand.said("handoff", "", processState.getIsNonInteractiveSession() && flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" ? text : `Note kept for the next session (${inThousands(size)} characters).`, false, chatting)
+  }
+  if (!clearCommand.fresh(chatting, now)) {
+    return unkept(chatting, history, "The note is kept. A fresh session could not start, so this one stays.")
+  }
+  const given = lineage.noteGivenLine(now)
+  if (given != null) {
+    chat.view(`${ThemedText.dimColor(given)}\n`)
+  }
+  chat.note(`Note kept for the next session (${inThousands(size)} characters).`)
+  return "done"
+}

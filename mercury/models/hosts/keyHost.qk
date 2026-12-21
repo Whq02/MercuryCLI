@@ -1,0 +1,90 @@
+type KeyHostModel = { id: string, contextWindow?: int, maxOutputTokens?: int, images?: bool, efforts?: string[] }
+
+type KeyHostSource = { url: string, read: string }
+
+type KeyHost = {
+  id: string,
+  label: string,
+  baseUrl: string,
+  otherAddresses?: string[],
+  dialect: string,
+  keyEnv: string[],
+  keyPage: string,
+  keyPrefix?: string,
+  headers?: string[][],
+  sessionAffinityHeader?: string,
+  models: KeyHostModel[],
+  replyCapField?: string,
+  needsReplyCap?: bool,
+  alwaysSend?: string,
+  neverSend?: string[],
+  needsReasoningBack?: string[],
+  liveList: bool,
+  skip?: string[],
+  note?: string,
+  addressIsYours?: bool,
+  sources: KeyHostSource[],
+}
+
+function keyHosts(): KeyHost[] {
+  return keyHostPins.HOSTS
+}
+
+function keyHostById(id: string): KeyHost | null {
+  for (const host of keyHostPins.HOSTS) {
+    if (host.id == id) {
+      return host
+    }
+  }
+  return null
+}
+
+function keyHostEnvNames(): string[] {
+  let names: string[] = []
+  for (const host of keyHostPins.HOSTS) {
+    for (const name of host.keyEnv) {
+      if (!names.includes(name)) {
+        names.push(name)
+      }
+    }
+  }
+  return names
+}
+
+function trimmed(value: string): string {
+  let end = value.length
+  while (end > 0 && value[end - 1] == "/") {
+    end -= 1
+  }
+  return value.slice(0, end)
+}
+
+function keyHostAlsoAt(host: KeyHost, baseUrl: string): bool {
+  for (const documented of host.otherAddresses ?? []) {
+    if (trimmed(documented) == trimmed(baseUrl)) {
+      return true
+    }
+  }
+  return false
+}
+
+function keyHostSkips(host: KeyHost, modelId: string): bool {
+  for (const source of host.skip ?? []) {
+    try {
+      if (regex.test(regex.compile(source, "i"), modelId)) {
+        return true
+      }
+    } catch {
+    }
+  }
+  return false
+}
+
+function keyHostModel(host: KeyHost, modelId: string): KeyHostModel | null {
+  for (const model of host.models) {
+    if (model.id == modelId) {
+      return model
+    }
+  }
+  return null
+}

@@ -1,0 +1,88 @@
+function sleep(h: block, ms: number): int {
+  const end = rt_os.steady(h) / 1000000 + ms
+  let left = ms
+  while (left > 0) {
+    const wait = rt_job.slice(h, left < layout.NO_DEADLINE ? left : layout.NO_DEADLINE)
+    left = wait == 0 ? end - rt_os.steady(h) / 1000000 : end - rt_os.pause(h, wait)
+  }
+  return 0
+}
+
+function deadline(h: block, limit: number): int {
+  return rt_os.steady(h) + limit * 1000000
+}
+
+function remaining(h: block, end: int): int {
+  return (end - rt_os.steady(h) + 999999) / 1000000
+}
+
+function disarm(h: block, state: block, task: block): int {
+  const ticket = load(task + rt_job.TICKET)
+  if (ticket != 0) {
+    rt_map.erase(h, load(state + rt_job.SIGNALS), ticket < 0 ? 0 - ticket : ticket)
+  }
+  store(task + rt_job.TICKET, 0)
+  return ticket
+}
+
+function signal(h: block): int {
+  const state = load(h + rt_job.STATE)
+  if (state == 0 || load(state + rt_job.CURRENT) == 0) {
+    return 0
+  }
+  const task = load(state + rt_job.CURRENT)
+  disarm(h, state, task)
+  const ticket = load(state + rt_job.NEXT_SIGNAL) + 1
+  store(state + rt_job.NEXT_SIGNAL, ticket)
+  store(task + rt_job.TICKET, ticket)
+  rt_map.set(h, load(state + rt_job.SIGNALS), ticket, task)
+  return ticket
+}
+
+function adopt(h: block, state: block, ticket: text) {
+  const task = load(state + rt_job.CURRENT)
+  if (task == 0 || ticket <= 0 || load(task + rt_job.TICKET) != 0) { return }
+  const signals = load(state + rt_job.SIGNALS)
+  const owner = rt_lookup.get(h, signals, ticket, 0)
+  if (owner == 0) { return }
+  const record = load(owner + rt_job.PARK)
+  if (record != 0 && load(record + rt_job.KIND) != 0 && (load(record + rt_job.CALL) & layout.OPERATION) == 104) { return }
+  store(task + rt_job.TICKET, load(owner + rt_job.TICKET))
+  store(owner + rt_job.TICKET, 0)
+  rt_map.set(h, signals, ticket, task)
+}
+
+function wake(h: block, ticket: text): int {
+  const state = load(h + rt_job.STATE)
+  if (state == 0 || ticket <= 0) {
+    return 0
+  }
+  const signals = load(state + rt_job.SIGNALS)
+  const task = rt_lookup.get(h, signals, ticket, 0)
+  if (task == 0 || load(task + rt_job.TICKET) != ticket) {
+    return 0
+  }
+  store(task + rt_job.TICKET, 0 - ticket)
+  const record = load(task + rt_job.PARK)
+  if (record != 0 && load(record + rt_job.KIND) == rt_job.TIMER && (load(record + rt_job.CALL) & layout.OPERATION) == 104 && load(record + rt_job.FIRST) == ticket) {
+    store(record + rt_job.END, 0)
+    rt_job.stir(state)
+  }
+  return 1
+}
+
+function consume(h: block, ticket: int): int {
+  const state = load(h + rt_job.STATE)
+  if (state == 0 || ticket <= 0) {
+    return 0
+  }
+  const task = load(state + rt_job.CURRENT)
+  if (task == 0) {
+    return 0
+  }
+  const active = load(task + rt_job.TICKET)
+  if (active != ticket && active != 0 - ticket) {
+    return 0
+  }
+  return disarm(h, state, task) < 0 ? 1 : 0
+}

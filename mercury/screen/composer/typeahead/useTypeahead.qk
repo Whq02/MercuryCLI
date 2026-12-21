@@ -1,0 +1,182 @@
+const SLACK_CHANNEL_TOKEN = regex.compile("(^|\\s)#[a-z0-9][a-z0-9_-]*$", "")
+
+type State = { selected: int, navigated: bool, dismissedFor: string | null, shell: fileSuggestions.SuggestionItem[], shellInput: string }
+
+type Shown = { suggestions: commandSuggestions.CommandSuggestionItem[], argumentHint: string, files: fileSuggestions.SuggestionItem[], ghost: textInput.InlineGhostText | null }
+
+type Replaced = { text: string, at: int }
+
+type Accepted = { text: string, submit: bool }
+
+function start(): State {
+  return { selected: 0, navigated: false, dismissedFor: null, shell: [], shellInput: "" }
+}
+
+function nothing(): Shown {
+  return { suggestions: [], argumentHint: "", files: [], ghost: null }
+}
+
+function promptGhostOf(mode: textInput.InputMode, input: string, cursorOffset: int, list: commands.Command[]): textInput.InlineGhostText | null {
+  if (mode != "prompt") {
+    return null
+  }
+  const midCommand = commandSuggestions.findMidInputSlashCommand(input, cursorOffset)
+  if (midCommand == null) {
+    return null
+  }
+  const best = commandSuggestions.getBestCommandMatch(midCommand.partialCommand, list)
+  if (best == null) {
+    return null
+  }
+  return { text: best.suffix, fullCommand: best.fullCommand, insertPosition: midCommand.startPos + 1 + midCommand.partialCommand.length }
+}
+
+function shellGhostOf(input: string, now: int): textInput.InlineGhostText | null {
+  if (input.trim() == "") {
+    return null
+  }
+  const match = shellHistoryCompletion.getShellHistoryCompletion(input, now)
+  return match == null ? null : { text: match.suffix, fullCommand: match.fullCommand, insertPosition: input.length }
+}
+
+function shown(state: State, input: string, cursor: int, mode: textInput.InputMode, windows: bool, home: string, now: int, seats: helmLanesModelTypes.CrewSeat[], list: commands.Command[], recent: commands.Command[], board: boardStore.Seat[]): Shown {
+  if (state.dismissedFor == input) {
+    return nothing()
+  }
+  const ghost = promptGhostOf(mode, input, cursor, list)
+  if (ghost != null) {
+    return { ...nothing(), ghost }
+  }
+  if (mode == "bash") {
+    return { ...nothing(), ghost: shellGhostOf(input, now), files: state.shellInput == input ? state.shell : [] }
+  }
+  const targets = typeaheadLadder.ladderChannelTarget(input, cursor, mode, board)
+  if (targets != null) {
+    return { ...nothing(), files: targets }
+  }
+  const agents = typeaheadLadder.ladderMentions(input, cursor, seats)
+  if (agents.length > 0) {
+    return { ...nothing(), files: agents }
+  }
+  const channels = typeaheadLadder.ladderSlackChannels(input, cursor, mode)
+  if (channels != null) {
+    return { ...nothing(), files: channels }
+  }
+  const titled = typeaheadLadder.sessionsTitleQuery(input, mode)
+  if (titled != null) {
+    return { ...nothing(), files: titled.trim() == "" ? [] : typeaheadLadder.ladderCustomTitles(titled) }
+  }
+  if (typeaheadLadder.handlesCommands(input, cursor, mode)) {
+    return typeaheadLadder.ladderCommands(input, cursor, mode, list, recent)
+  }
+  return { ...nothing(), files: typeaheadLadder.ladderPaths(input, cursor, mode, windows, home, now) }
+}
+
+function acceptGhost(input: string, cursor: int, mode: textInput.InputMode, ghost: textInput.InlineGhostText): Replaced | null {
+  if (mode == "bash") {
+    return { text: ghost.fullCommand, at: ghost.fullCommand.length }
+  }
+  const midCommand = commandSuggestions.findMidInputSlashCommand(input, cursor)
+  if (midCommand == null) {
+    return null
+  }
+  const before = input.slice(0, midCommand.startPos)
+  const after = input.slice(midCommand.startPos + 1 + midCommand.partialCommand.length)
+  const replaced = `${before}/${ghost.fullCommand} `
+  return { text: replaced + after, at: replaced.length }
+}
+
+function shellPublished(input: string, items: fileSuggestions.SuggestionItem[]): State {
+  return { ...start(), shell: items, shellInput: input }
+}
+
+function acceptChannelTarget(input: string, cursor: int, suggestion: fileSuggestions.SuggestionItem): Replaced | null {
+  const target = commandSuggestions.findChannelTargetQuery(input, cursor)
+  if (target == null) {
+    return null
+  }
+  const rebuilt = `${input.slice(0, target.start)}${suggestion.id.slice(8)} `
+  return { text: rebuilt, at: rebuilt.length }
+}
+
+function acceptSlackChannel(input: string, cursor: int, suggestion: fileSuggestions.SuggestionItem): Replaced | null {
+  const before = input.slice(0, cursor)
+  const found = regex.find(SLACK_CHANNEL_TOKEN, before, 0)
+  if (found == null) {
+    return null
+  }
+  const start = found.start + (regex.group(found, before, 1) ?? "").length
+  return { text: input.slice(0, start) + suggestion.displayText + " " + input.slice(cursor), at: start + suggestion.displayText.length + 1 }
+}
+
+function acceptCustomTitle(suggestion: fileSuggestions.SuggestionItem): Replaced {
+  const rebuilt = `/sessions ${suggestion.id.slice(13)}`
+  return { text: rebuilt, at: rebuilt.length }
+}
+
+function acceptCrewmate(input: string, cursor: int, suggestion: fileSuggestions.SuggestionItem): Replaced | null {
+  const start = typeaheadLadder.mentionStart(input, cursor)
+  if (start < 0) {
+    return null
+  }
+  return { text: input.slice(0, start) + suggestion.displayText + " " + input.slice(cursor), at: start + suggestion.displayText.length + 1 }
+}
+
+function findLongestCommonPrefix(suggestions: fileSuggestions.SuggestionItem[]): string {
+  if (suggestions.length == 0) {
+    return ""
+  }
+  let prefix = suggestions[0].displayText
+  for (let i = 1; i < suggestions.length && prefix != ""; i += 1) {
+    const text = suggestions[i].displayText
+    let j = 0
+    while (j < min(prefix.length, text.length) && prefix.charCodeAt(j) == text.charCodeAt(j)) {
+      j += 1
+    }
+    prefix = prefix.slice(0, j)
+  }
+  return prefix
+}
+
+function acceptFile(input: string, cursor: int, list: fileSuggestions.SuggestionItem[], suggestion: fileSuggestions.SuggestionItem, mode: textInput.InputMode, viaEnter: bool): Replaced | null {
+  const token = typeaheadTokens.extractCompletionToken(input, cursor, true)
+  if (token == null) {
+    return null
+  }
+  const commonPrefix = findLongestCommonPrefix(list)
+  const whole = viaEnter || commonPrefix.length <= typeaheadTokens.extractSearchToken(token).length || list.length <= 1
+  const text = whole ? suggestion.displayText : commonPrefix
+  const value = typeaheadTokens.formatReplacementValue(text, mode, token.token.startsWith("@"), text.includes(" "), token.isQuoted, whole)
+  return { text: input.slice(0, token.startPos) + value + input.slice(token.startPos + token.token.length), at: token.startPos + value.length }
+}
+
+function acceptDirectory(input: string, cursor: int, suggestion: fileSuggestions.SuggestionItem): Replaced | null {
+  const token = typeaheadTokens.extractCompletionToken(input, cursor, true)
+  if (token == null) {
+    return null
+  }
+  const isDirectory = suggestion.id.endsWith("/")
+  const value = isDirectory ? `@${suggestion.id}` : `@${suggestion.id} `
+  return { text: input.slice(0, token.startPos) + value + input.slice(token.startPos + token.token.length), at: token.startPos + value.length }
+}
+
+function moveSelection(state: State, count: int, delta: int): State {
+  if (count == 0) {
+    return state
+  }
+  const base = state.selected < 0 ? (delta > 0 ? -1 : 0) : state.selected
+  return { ...state, navigated: true, selected: (((base + delta) % count) + count) % count }
+}
+
+function selectedOf(state: State, count: int): int {
+  return min(state.selected < 0 ? 0 : state.selected, count - 1)
+}
+
+function acceptCommand(live: string, suggestion: commandSuggestions.CommandSuggestionItem, viaEnter: bool, picked: bool, navigated: bool): Accepted {
+  if (viaEnter && !picked && !navigated && !commandSuggestions.isNameAnchoredSuggestion(live, suggestion)) {
+    return { text: live, submit: live.trim() != "" }
+  }
+  const command = suggestion.command
+  const needsArgs = (command.argNames ?? []).length > 0 || commands.requiresArgument(command)
+  return { text: commandSuggestions.formatCommand(suggestion.name), submit: viaEnter && !needsArgs }
+}

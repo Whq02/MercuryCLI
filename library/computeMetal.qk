@@ -1,0 +1,130 @@
+type Pipeline = { queue: int, program: int, kernels: int[], buffers: int[], state: int, control: int, count: int, copy: int }
+
+door function dispatch(cmd: int, count: int, width: int, sizes: int) uses shell {
+  system.setWord(sizes, 8, count)
+  system.setWord(sizes + 24, 8, width)
+  const selector = graphMac.sel("concurrentDispatchThreads:threadsPerThreadgroup:")
+  const signature = graphMac.msg(cmd, "methodSignatureForSelector:", [selector])
+  const invocation = graphMac.msg(graphMac.cls("NSInvocation"), "invocationWithMethodSignature:", [signature])
+  graphMac.command(invocation, "setSelector:", [selector])
+  graphMac.command(invocation, "setArgument:atIndex:", [sizes, 2])
+  graphMac.command(invocation, "setArgument:atIndex:", [sizes + 24, 3])
+  graphMac.command(invocation, "invokeWithTarget:", [cmd])
+}
+
+door function pipeline(device: int, lib: int, name: string, error: int): int uses shell {
+  const fn = graphMac.msg(lib, "newFunctionWithName:", [graphMac.stringValue(name)])
+  if (fn == 0) { return 0 }
+  const desc = graphMac.msg(graphMac.cls("MTLComputePipelineDescriptor"), "new", [])
+  graphMac.command(desc, "setComputeFunction:", [fn])
+  graphMac.command(desc, "setSupportIndirectCommandBuffers:", [1])
+  const state = graphMac.msg(device, "newComputePipelineStateWithDescriptor:options:reflection:error:", [desc, 0, 0, error])
+  graphMac.release(desc)
+  graphMac.release(fn)
+  if (state == 0 || graphMac.msg(state, "threadExecutionWidth", []) != 32) {
+    graphMac.release(state)
+    return 0
+  }
+  return state
+}
+
+door function destroy(p: Pipeline) uses shell {
+  graphMac.release(p.program)
+  for (const state of p.kernels) { graphMac.release(state) }
+  for (const buffer of p.buffers) { graphMac.release(buffer) }
+  graphMac.release(p.queue)
+}
+
+door function make(device: int, lib: int, plan: computePlan.Plan, copy: int, error: int): Pipeline | null uses shell {
+  const desc = graphMac.msg(graphMac.cls("MTLIndirectCommandBufferDescriptor"), "new", [])
+  graphMac.command(desc, "setCommandTypes:", [64])
+  graphMac.command(desc, "setInheritBuffers:", [0])
+  graphMac.command(desc, "setInheritPipelineState:", [0])
+  graphMac.command(desc, "setMaxKernelBufferBindCount:", [4])
+  const count = plan.calls.length
+  const program = graphMac.msg(device, "newIndirectCommandBufferWithDescriptor:maxCommandCount:options:", [desc, count, 0])
+  graphMac.release(desc)
+  if (program == 0) { return null }
+  const queue = graphMac.msg(device, "newCommandQueue", [])
+  let p: Pipeline = { queue, program, kernels: [], buffers: [], count, state: 0, control: 0, copy }
+  if (queue == 0) { destroy(p)
+      return null }
+  for (const size of [plan.bytes, plan.capacity, 256 * count, 16]) {
+    const buffer = graphMac.msg(device, "newBufferWithLength:options:", [size, 0])
+    if (buffer == 0) { destroy(p)
+      return null }
+    p.buffers.push(buffer)
+  }
+  let base = graphMac.msg(p.buffers[0], "contents", [])
+  for (const tensorInfo of plan.constants) {
+    system.call(copy, "ppp>p", [base, tensorInfo.ptr, tensorInfo.bytes])
+    base += (tensorInfo.bytes + 15) / 16 * 16
+  }
+  p.state = graphMac.msg(p.buffers[1], "contents", [])
+  const params = graphMac.msg(p.buffers[2], "contents", [])
+  p.control = graphMac.msg(p.buffers[3], "contents", [])
+  let kernels: Map<string, int> = new Map()
+  const sizes = system.memory(48)
+  for (const i of [8, 16, 32, 40]) { system.setWord(sizes + i, 8, 1) }
+  for (let i = 0; i < count; i += 1) {
+    const call = plan.calls[i]
+    let state = kernels.get(call.name) ?? 0
+    if (state == 0) {
+      state = pipeline(device, lib, call.name, error)
+      if (state == 0) { system.release(sizes)
+      destroy(p)
+      return null }
+      p.kernels.push(state)
+      kernels.set(call.name, state)
+    }
+    const cmd = graphMac.msg(program, "indirectComputeCommandAtIndex:", [i])
+    if (cmd == 0 || call.width > graphMac.msg(state, "maxTotalThreadsPerThreadgroup", [])) {
+      system.release(sizes)
+      destroy(p)
+      return null
+    }
+    graphMac.command(cmd, "setComputePipelineState:", [state])
+    for (let j = 0; j < call.arguments.length; j += 1) { system.setWord(params + 256 * i + j * 4, 4, call.arguments[j]) }
+    for (let b = 0; b < p.buffers.length; b += 1) {
+      graphMac.command(cmd, "setKernelBuffer:offset:atIndex:", [p.buffers[b], b == 2 ? i * 256 : 0, b])
+    }
+    graphMac.command(cmd, "setBarrier", [])
+    dispatch(cmd, call.count, call.width, sizes)
+  }
+  system.release(sizes)
+  return p
+}
+
+door function compile(source: string, plan: computePlan.Plan): Pipeline | null uses shell {
+  const sys = system.open("/usr/lib/libSystem.B.dylib") catch (e: system.Missing) { return null }
+  const copy = system.find(sys, "memcpy") catch (e: system.Missing) { return null }
+  graphMac.open() catch (e: system.Missing) { return null }
+  const pool = graphMac.pool()
+  const device = graphMac.device()
+  const reason = system.memory(8)
+  const lib = graphMac.msg(device, "newLibraryWithSource:options:error:", [graphMac.stringValue(source), 0, reason])
+  let result: Pipeline | null = null
+  if (lib != 0) {
+    result = make(device, lib, plan, copy, reason)
+    graphMac.release(lib)
+  }
+  system.release(reason)
+  graphMac.release(device)
+  graphMac.close(pool)
+  return result
+}
+
+door function submit(p: Pipeline, repeats: int): bool uses shell {
+  const command = graphMac.msg(p.queue, "commandBuffer", [])
+  const encoder = graphMac.msg(command, "computeCommandEncoder", [])
+  for (let i = 0; i < p.buffers.length; i += 1) {
+    graphMac.command(encoder, "useResource:usage:", [p.buffers[i], i == 1 ? 3 : 1])
+  }
+  for (let i = 0; i < repeats; i += 1) {
+    graphMac.command(encoder, "executeCommandsInBuffer:withRange:", [p.program, 0, p.count])
+  }
+  graphMac.command(encoder, "endEncoding", [])
+  graphMac.command(command, "commit", [])
+  graphMac.command(command, "waitUntilCompleted", [])
+  return graphMac.msg(command, "status", []) == 4
+}

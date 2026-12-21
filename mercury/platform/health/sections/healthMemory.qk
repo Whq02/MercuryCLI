@@ -1,0 +1,100 @@
+function memoryChecks(): healthReport.CheckSpec[] {
+  return [
+    { id: "memory", label: "Memory front page", run: () => memoryFrontPage() },
+    { id: "memory-verbs", label: "Memory verbs", run: () => memoryVerbsRow() },
+    { id: "memory-embedder", label: "Semantic embedder", run: () => semanticEmbedder() },
+    { id: "context", label: "Context & resume", run: () => contextResume() },
+    { id: "preserved-thinking", label: "Preserved thinking", run: () => preservedThinking() },
+  ]
+}
+
+function preservedThinking(): healthReport.CheckResult uses files, shell, clock, random {
+  const ledger = thinkingBinding.readThinkingDropLedgerStrict() catch (e: healthReport.Waits) {
+    return { status: "fail", evidence: e.file }
+  }
+  const row = thinkingBinding.preservedThinkingHealth(ledger)
+  const result: healthReport.CheckResult = { status: row.status, evidence: row.evidence, detail: row.detail, fix: row.fix }
+  if (ledger == null || row.status != "warn" || !healthFix.healthFixEnabled()) {
+    return result
+  }
+  return {
+    ...result,
+    remedy: {
+      plan: "forget the recorded thinking drop (derived evidence under the config home; a new drop is recorded again)",
+      class: "safe",
+      apply: () => thinkingBinding.forgetThinkingDropLedger() ? { ok: true, note: "the record was removed" } : { ok: false, note: "the record could not be removed" },
+      verify: () => thinkingDropGone()
+    }
+  }
+}
+
+function thinkingDropGone(): healthCertCore.RemedyOutcome uses files, shell {
+  const ledger = thinkingBinding.readThinkingDropLedgerStrict() catch {
+    return { ok: false, note: "the record still stands" }
+  }
+  return ledger == null ? { ok: true, note: "no dropped thinking block recorded" } : { ok: false, note: "the record still stands" }
+}
+
+function memoryFrontPage(): healthReport.CheckResult uses files, shell {
+  const dir = mnemePaths.mnemeLibraryDir()
+  if (!mnemePaths.isMnemeEnabled() || dir == null) {
+    return { status: "off", evidence: "memory is off (memory.enabled is false in settings) \u{2014} nothing is loaded or saved" }
+  }
+  const page = mnemeFrontPage.readFrontPage(dir)
+  if (page == null) {
+    return { status: "info", evidence: `no front page yet under ${mnemePaths.getMnemeHome() ?? ""} \u{2014} it is written at the first consolidation` }
+  }
+  const pinned = mnemeFrontPage.readPinnedStatus(dir)
+  const topics = page.split("\n").filter(line => line.startsWith("- ") && !line.includes(" <seq=")).length
+  const intake = mnemeHandover.readHandoverReceipt(dir)
+  const intakePart = intake != null ? `${itemGap.GAP}intake ${intake.notes} note(s) \u{2192} ${intake.facts} fact(s)` : ""
+  const unread = mnemeUnread.mnemeUnreadSentence([mnemeFrontPage.pinnedStatusPath(dir), mnemeHandover.handoverReceiptPath(dir)], null)
+  if (unread != null) {
+    const pinnedPart = pinned != null ? `${itemGap.GAP}pinned ${pinned.pinned} rule(s) ${mnemeUsage.formatTextSize(pinned.used)} of ${mnemeUsage.formatTextSize(pinned.limit)}` : ""
+    return { status: "warn", evidence: `front page ${mnemeUsage.formatTextSize(page.length)}${itemGap.GAP}${topics} topic line(s)${pinnedPart}${intakePart}${itemGap.GAP}${unread}`, link: "/memory" }
+  }
+  const evidence = `front page ${mnemeUsage.formatTextSize(page.length)}${itemGap.GAP}${topics} topic line(s)${itemGap.GAP}pinned ${pinned?.pinned ?? 0} rule(s) ${pinned != null ? `${mnemeUsage.formatTextSize(pinned.used)} of ${mnemeUsage.formatTextSize(pinned.limit)}` : ""}${intakePart}`
+  if (pinned != null && pinned.over) {
+    return { status: "warn", evidence, fix: "The pinned rules fill more than the limit \u{2014} every rule still loads. Unpin in /memory (u on a rule) or raise the limit in /config.", link: "/memory" }
+  }
+  return { status: "ok", evidence }
+}
+
+function memoryVerbsRow(): healthReport.CheckResult uses files, shell, clock {
+  if (!memoryVerbs.memoryVerbsEnabled()) {
+    return { status: "off", evidence: `Retain/Recall/Reflect/Correct absent \u{2014} ${memoryVerbs.memoryVerbsWhyNot() ?? "unknown"}` }
+  }
+  const status = mnemeMaintenance.mnemeStatus()
+  return { status: "ok", evidence: `Retain/Recall/Reflect/Correct live${itemGap.GAP}buffer ${status.buffered}${itemGap.GAP}${status.topicCount} topic page(s)${itemGap.GAP}${status.entryCount} fact(s)` }
+}
+
+function semanticEmbedder(): healthReport.CheckResult uses files, shell {
+  const ready = embedModels.describeSemanticReadiness()
+  const pack = ready.state == "ok" ? `present: ${ready.model} (${ready.dimension} dimensions)` : `degraded: ${ready.words} (${ready.note})`
+  if (!mnemePaths.isMnemeEnabled()) {
+    return { status: "off", evidence: `memory is off (memory.enabled is false in settings); the embedder pack is ${pack}` }
+  }
+  const evidence = `${pack}${itemGap.GAP}Recall ranks by ${embedModels.memoryRecallModeWords()}`
+  return ready.state == "ok" ? { status: "ok", evidence } : { status: "info", evidence, link: "/memory" }
+}
+
+function contextResume(): healthReport.CheckResult uses files, shell, secrets {
+  const model = focusedConnector.focusedSessionModelFacts()?.effective ?? engineModel.getEngineModel()
+  const usage = contextUsageLive.getLiveContextUsage(chat.history(), model)
+  const arms = [
+    autoFoldWindow.foldSettingsText(autoFoldWindow.seated(model)),
+    `keep-tail ${verbatimTail.isMercuryFoldKeepTailEnabled() ? "on" : "off"}`,
+    `away-summary ${awaySummary.isAwaySummaryEnabled() ? "on" : "off"}`,
+  ].join(itemGap.GAP)
+  const used = usage.usedPct
+  if (used == null) {
+    return { status: "info", evidence: `no context sample published yet this session${itemGap.GAP}resume arms: ${arms}` }
+  }
+  const compactAt = usage.compactAtPct
+  const window = contextWindowContextFill.contextWindowLabel(usage.window, null, false, localCatalogue.isLocalModelId(model))
+  const evidence = `context ${used}% of ${window}${compactAt != null ? `${itemGap.GAP}autocompact at ${compactAt}%` : ""}${itemGap.GAP}${arms}`
+  if (compactAt != null && used >= compactAt - 5.0) {
+    return { status: "warn", evidence, fix: "Autocompact is imminent \u{2014} bank anything load-bearing (todo/memory) before the squeeze." }
+  }
+  return { status: "ok", evidence }
+}

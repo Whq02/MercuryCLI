@@ -1,0 +1,28 @@
+let ahead: keys.Key[] = []
+
+door function keep(rest: keys.Key[]) {
+  for (const key of rest) {
+    ahead.push(key)
+  }
+}
+
+door function waiting(): bool {
+  return ahead.length > 0
+}
+
+door function take(): keys.Key[] {
+  const held = ahead
+  ahead = []
+  return held
+}
+
+function expire(mut reader: keys.Reader): keys.Key[] uses screen {
+  if (reader.pending == "" && !reader.pasting) {
+    return []
+  }
+  const queued = screen.keys(0)
+  if (queued == null) {
+    return []
+  }
+  return queued == "" ? keys.flush(reader) : keys.feed(reader, queued)
+}

@@ -1,0 +1,3 @@
+function runpodOnly(client: hostVendors.HostVendor, feature: string): runpod.RunpodClient fails hostStore.HostFailed {
+  return client.runpod ?? fail hostStore.HostFailed { message: `${feature} is Runpod-only; ${client.label} does not offer it. Nothing was changed.` }
+}

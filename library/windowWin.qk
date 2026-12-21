@@ -1,0 +1,151 @@
+type Bitmap = { dc: int, handle: int, previous: int, data: int }
+
+door function user(name: string): int uses shell fails system.Missing {
+  return windowNative.symbol("user32.dll", name)
+}
+
+door function gdi(name: string): int uses shell fails system.Missing {
+  return windowNative.symbol("gdi32.dll", name)
+}
+
+door function bitmap(width: int, height: int): Bitmap uses shell fails system.Missing {
+  const info = system.memory(56)
+  system.setWord(info, 4, 40)
+  system.setWord(info + 4, 4, width)
+  system.setWord(info + 8, 4, -height)
+  system.setWord(info + 12, 4, 0x200001)
+  const handle = system.call(gdi("CreateDIBSection"), "pppppp>p", [0, info, 0, info + 48, 0, 0])
+  const data = system.word(info + 48, 8)
+  system.release(info)
+  const dc = system.call(gdi("CreateCompatibleDC"), "p>p", [0])
+  const previous = handle == 0 || dc == 0 ? 0 : system.call(gdi("SelectObject"), "pp>p", [dc, handle])
+  if (previous == 0 || previous == -1 || data == 0) {
+    system.call(gdi("DeleteDC"), "p>i", [dc])
+    system.call(gdi("DeleteObject"), "p>i", [handle])
+    fail system.Missing { name: "window bitmap" }
+  }
+  return { dc, handle, previous, data }
+}
+
+door function release(image: Bitmap) uses shell fails system.Missing {
+  system.call(gdi("SelectObject"), "pp>p", [image.dc, image.previous])
+  system.call(gdi("DeleteObject"), "p>i", [image.handle])
+  system.call(gdi("DeleteDC"), "p>i", [image.dc])
+}
+
+door function screenAt(hint: canvas.Point | null): window.Display uses shell fails system.Missing {
+  const monitor = hint == null ? system.call(user("MonitorFromWindow"), "pp>p", [system.call(user("GetForegroundWindow"), ">p", []), 1]) : system.call(user("MonitorFromPoint"), "pp>p", [(Math.round(hint.x) & 0xffffffff) | (Math.round(hint.y) << 32), 1])
+  const info = system.memory(48)
+  system.setWord(info, 4, 40)
+  if (system.call(user("GetMonitorInfoW"), "pp>i", [monitor, info]) == 0) {
+    system.release(info)
+    fail system.Missing { name: "no display" }
+  }
+  const x = windowNative.signed(info + 20)
+  const y = windowNative.signed(info + 24)
+  const width = windowNative.signed(info + 28) - x
+  const height = windowNative.signed(info + 32) - y
+  system.call(windowNative.symbol("shcore.dll", "GetDpiForMonitor"), "pppp>i", [monitor, 0, info + 40, info + 44])
+  const unit = Math.max(1.0, system.word(info + 40, 4) / 96.0)
+  system.release(info)
+  return { x, y, width: width / unit, height: height / unit, scale: unit, unit, primaryHeight: 0.0 }
+}
+
+door function open(options: window.Options): window.Win uses shell fails system.Missing {
+  system.call(user("SetThreadDpiAwarenessContext"), "p>p", [-4])
+  const display = screenAt(options.work ?? null)
+  const name = windowNative.wide("QuicksilverWindow")
+  const instance = system.call(windowNative.symbol("kernel32.dll", "GetModuleHandleW"), "p>p", [0])
+  register(name, instance)
+  const flags = 0x08000080 | (options.input == true ? 0 : 32) | (options.above == false ? 0 : 8)
+  const handle = system.call(user("CreateWindowExW"), "pppppppppppp>p", [flags, name, 0, 0x80000000, Math.round(display.x), Math.round(display.y), 1, 1, 0, 0, instance, 0])
+  system.release(name)
+  if (handle == 0) { fail system.Missing { name: "window" } }
+  if (options.private == true && system.call(user("SetWindowDisplayAffinity"), "pp>i", [handle, 17]) == 0) {
+    system.call(user("DestroyWindow"), "p>i", [handle])
+    fail system.Missing { name: "SetWindowDisplayAffinity" }
+  }
+  system.call(user("SetWindowLongPtrW"), "ppp>p", [handle, -20, flags | 0x80000])
+  return { platform: "windows", handle, display }
+}
+
+door function show(pane: window.Win, frame: canvas.Frame, x: float, y: float) uses shell fails system.Missing {
+  const image = bitmap(frame.width, frame.height)
+  system.call(windowNative.symbol("msvcrt.dll", "memcpy"), "ppp>p", [image.data, frame.pixels, frame.width * frame.height * 4])
+  const block = system.memory(32)
+  system.setWord(block, 4, Math.round(x))
+  system.setWord(block + 4, 4, Math.round(y))
+  system.setWord(block + 8, 4, frame.width)
+  system.setWord(block + 12, 4, frame.height)
+  system.setWord(block + 24, 4, 0x01ff0000)
+  const ok = system.call(user("UpdateLayeredWindow"), "ppppppppp>i", [pane.handle, 0, block, block + 8, image.dc, block + 16, 0, block + 24, 2])
+  system.release(block)
+  release(image)
+  if (ok == 0) { fail system.Missing { name: "UpdateLayeredWindow" } }
+  if (system.call(user("IsWindowVisible"), "p>i", [pane.handle]) == 0) { system.call(user("ShowWindow"), "pp>i", [pane.handle, 4]) }
+}
+
+door function wait(ms: int) uses shell fails system.Missing {
+  system.call(user("MsgWaitForMultipleObjectsEx"), "ppppp>u", [0, 0, ms, 0x04ff, 4])
+  const message = system.memory(48)
+  while (system.call(user("PeekMessageW"), "ppppp>i", [message, 0, 0, 0, 1]) > 0) {
+    system.call(user("TranslateMessage"), "p>i", [message])
+    system.call(user("DispatchMessageW"), "p>p", [message])
+  }
+  system.release(message)
+}
+
+door function close(pane: window.Win) uses shell fails system.Missing {
+  system.call(user("DestroyWindow"), "p>i", [pane.handle])
+}
+
+let generation = 0
+
+door function changed() {
+  generation += 1
+}
+
+door function displayGeneration(): int {
+  return generation
+}
+
+door function procedure(handle: int, message: int, w: int, l: int): int uses shell {
+  const kind = message & 0xffffffff
+  if (kind == 126 || kind == 736 || kind == 26 && w == 47 || kind == 536 && (w == 4 || w == 7 || w == 18)) { changed() }
+  if (kind == 33) { return 3 }
+  const proc = user("DefWindowProcW") catch { return 0 }
+  return system.call(proc, "pppp>p", [handle, message, w, l])
+}
+
+door function register(name: int, instance: int) uses shell fails system.Missing {
+  const info = system.memory(72)
+  system.setWord(info + 8, 8, system.callback(procedure))
+  system.setWord(info + 24, 8, instance)
+  system.setWord(info + 64, 8, name)
+  system.call(user("RegisterClassW"), "p>h", [info])
+  system.release(info)
+}
+
+door function next(pane: window.Win): window.Event | null uses shell fails system.Missing {
+  const msg = system.memory(48)
+  if (system.call(user("PeekMessageW"), "ppppp>i", [msg, pane.handle, 0, 0, 1]) == 0) {
+    system.release(msg)
+    return null
+  }
+  const kind = system.word(msg + 8, 4)
+  const w = system.word(msg + 16, 8)
+  const l = system.word(msg + 24, 8)
+  if (kind != 16) {
+    system.call(user("TranslateMessage"), "p>i", [msg])
+    system.call(user("DispatchMessageW"), "p>p", [msg])
+  }
+  system.release(msg)
+  if (kind == 16 || kind == 18) { return { kind: "close" } }
+  if (kind == 256 || kind == 257 || kind == 260 || kind == 261) { return { kind: "key", code: w, down: kind == 256 || kind == 260 } }
+  if (kind >= 512 && kind <= 521) {
+    const x = (((l & 65535) ^ 32768) - 32768) / pane.display.unit
+    const y = ((((l >> 16) & 65535) ^ 32768) - 32768) / pane.display.unit
+    return { kind: "pointer", action: kind == 512 ? "move" : (kind - 513) % 3 == 1 ? "up" : "down", x, y, button: kind == 512 ? 0 : (kind - 513) / 3 + 1 }
+  }
+  return { kind: "redraw" }
+}

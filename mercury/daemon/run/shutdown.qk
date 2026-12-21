@@ -1,0 +1,50 @@
+type Stopped = { reaped: int, workers: rosterTypes.LiveWorkerFact[] }
+
+function stopVerb(reapWorkers: bool): Stopped uses files, shell, screen, network, clock, random, secrets {
+  let workers: rosterTypes.LiveWorkerFact[] = []
+  if (reapWorkers) {
+    const live = roster.liveWorkerFacts()
+    const parked = park.parkAllConcourseSessions("daemon:stop", "parked \u{2014} the daemon was stopped", false, false)
+    daemonLogStamp.say(`[daemon] stop parks every active session: parked ${parked.parked.length}, released ${parked.released.length} newborn(s), skipped ${parked.skipped.length}${parked.refused.length > 0 ? `, refused ${parked.refused.join(", ")}` : ""}`)
+    for (const w of live) {
+      if (roster.kill(w.short, "SIGTERM")) {
+        workers.push(w)
+      }
+    }
+  }
+  daemonRunState.askToLeave("control:shutdown", shell.here())
+  return { reaped: workers.length, workers }
+}
+
+function shutdownDaemon(signal: string, workspace: string) uses files, shell, screen, network, clock, random, secrets {
+  if (!daemonRunState.beginShutdown()) {
+    return
+  }
+  phoneDoor.end()
+  controlSocket.markDaemonStoppingSync(clock.now())
+  debugLog.logForDebugging(`[daemon] received ${signal}, shutting down`, "debug")
+  daemonLogStamp.say(`[daemon] ${signal} \u{2014} shutting down`)
+  for (const j of roster.list()) {
+    if (j.outcome == null) {
+      roster.kill(j.short, "SIGTERM")
+    }
+  }
+  controlServer.closeListener()
+  rosterEnd.askedSettled()
+  controlServer.unpublishOwnPlane()
+  controlSocket.clearControlKey()
+  controlSocket.clearDaemonState()
+  const lock = daemonRunState.lockHeld()
+  if (lock != null) {
+    files.unlock(lock)
+    if (daemonHome.daemonHomeStands("the daemon lock")) daemonHome.removed(controlSocket.daemonLockPath())
+  }
+  if (daemonRunState.restartsAfterTeardown()) {
+    const supersededBy = planeRecords.supersededByLivePlaneOwnerSync()
+    if (supersededBy == null) {
+      restart.spawnSuccessorDaemon(workspace)
+    } else {
+      daemonLogStamp.say(`[daemon] pid ${supersededBy.pid} (build ${supersededBy.buildTree ?? "unstamped"}) is already serving; exiting without spawning a successor`)
+    }
+  }
+}

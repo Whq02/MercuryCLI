@@ -1,0 +1,87 @@
+function commandEchoPrefixes(): string[] {
+  return [`<${messageTags.COMMAND_MESSAGE_TAG}>`, `<${messageTags.COMMAND_NAME_TAG}>`, `<${messageTags.LOCAL_COMMAND_STDOUT_TAG}>`, `<${messageTags.LOCAL_COMMAND_STDERR_TAG}>`, `<${messageTags.TASK_NOTIFICATION_TAG}>`, messageTags.MONITOR_BLOCK_OPENING, "<system-reminder>"]
+}
+
+const COMMAND_ECHO_PREFIXES = commandEchoPrefixes()
+
+function isCommandEcho(text: string): bool {
+  const s = text.trimStart()
+  return COMMAND_ECHO_PREFIXES.some(prefix => s.startsWith(prefix))
+}
+
+function operatorText(turn: dialog.Turn): string | null {
+  if (turn.role != "user") {
+    return null
+  }
+  const kind = wirecore.at(turn.origin ?? null, "kind")
+  if (kind != null && !(kind.kind == "string" && kind.string == "human")) {
+    return null
+  }
+  let said: string[] = []
+  for (const part of turn.parts) {
+    if (part.kind == "result") {
+      return null
+    }
+    if (part.kind == "text" && part.meta != true && part.attachment == null) {
+      if (isCommandEcho(part.text)) {
+        return null
+      }
+      if (part.text.trim() != "") {
+        said.push(part.text)
+      }
+    }
+  }
+  return said.length == 0 ? null : said.join("\n")
+}
+
+function operatorRows(turn: dialog.Turn): int {
+  if (turn.role != "user") {
+    return 0
+  }
+  const kind = wirecore.at(turn.origin ?? null, "kind")
+  if (kind != null && !(kind.kind == "string" && kind.string == "human")) {
+    return 0
+  }
+  let rows = 0
+  let row: string | null = null
+  let open = false
+  let said = false
+  let echo = false
+  for (const part of turn.parts) {
+    if (part.kind == "image" || part.kind == "document") {
+      continue
+    }
+    const plain = part.kind == "text" && part.meta != true && part.attachment == null
+    if (open && (!plain || (part.kind == "text" && part.row != null && part.row != row))) {
+      if (said && !echo) {
+        rows += 1
+      }
+      open = false
+      said = false
+      echo = false
+    }
+    if (plain && part.kind == "text") {
+      if (!open) {
+        open = true
+        row = part.row ?? null
+      }
+      echo = echo || isCommandEcho(part.text)
+      said = said || part.text.trim() != ""
+    }
+  }
+  return open && said && !echo ? rows + 1 : rows
+}
+
+function isOperatorTurn(turn: dialog.Turn): bool {
+  return operatorText(turn) != null
+}
+
+function countOperatorTurns(history: dialog.Turn[]): int {
+  let turns = 0
+  for (const turn of history) {
+    if (isOperatorTurn(turn)) {
+      turns += 1
+    }
+  }
+  return turns
+}

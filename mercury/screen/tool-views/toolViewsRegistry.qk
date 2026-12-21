@@ -1,0 +1,286 @@
+function parsed(text: string): json.Value {
+  const given = json.parse(text) catch {
+    return null
+  }
+  return given
+}
+
+function field(input: json.Value, key: string): string {
+  const value = input[key]
+  return value != null && value.kind == "string" ? value.string : ""
+}
+
+function userFacingName(name: string, input: json.Value): string {
+  if (name.startsWith("mcp__") && focusedConnector.hasFocusedSession()) return toolNameDisplay.displayToolName(name)
+  return toolMeta.userFacingName(name, input)
+}
+
+function renderToolUseTag(name: string, input: json.Value, sessionModel: string): string {
+  return name == "Crewmate" ? toolViewsCrewmate.renderToolUseTag(input, sessionModel) : ""
+}
+
+function renderToolUseMessage(name: string, input: json.Value, verbose: bool): string | null {
+  switch (name) {
+    case "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest":
+      return toolViewsLsp.renderToolUseMessage(name, input, verbose)
+    case "PowerShell":
+      return toolViewsPowerShell.renderToolUseMessage(input, verbose)
+    case "Bash": {
+      const command = wrap.plain(field(input, "command"))
+      return verbose ? command : commandDisplay.oneLineCommandDisplay(command)
+    }
+    case "TaskStop":
+      return ""
+    case "Read":
+      return toolViewsRead.renderToolUseMessage(input, verbose)
+    case "Write", "Edit": {
+      const path = field(input, "file_path")
+      return path == "" ? "" : FilePathLink.FilePathLink(path, wrap.plain(verbose ? path : FilePathLink.getDisplayPath(path)))
+    }
+    case "Crewmate":
+      return toolViewsCrewmate.renderToolUseMessage(input)
+    case "Grep":
+      return toolViewsGrep.renderToolUseMessage(input)
+    case "Glob":
+      return toolViewsGlob.renderToolUseMessage(input, verbose)
+    case "Monitor":
+      return toolViewsMonitor.renderToolUseMessage(input, verbose)
+    case "Skill":
+      return wrap.plain(field(input, "skill"))
+    case "Service":
+      return toolViewsService.renderToolUseMessage(input)
+    case "Debug":
+      return toolViewsDebug.renderToolUseMessage(input, verbose)
+    case "Browser":
+      return toolViewsBrowser.renderToolUseMessage(input)
+    case "WebFetch":
+      return toolViewsWebFetch.renderToolUseMessage(input, verbose)
+    case "WebSearch":
+      return toolViewsWebSearch.renderToolUseMessage(input, verbose)
+    case "ChangeSet":
+      return toolViewsChangeSet.renderToolUseMessage(input)
+    case "NotebookEdit":
+      return toolViewsNotebookEdit.renderToolUseMessage(input, verbose)
+    case "StructuredOutput":
+      return toolViewsStructuredOutput.renderToolUseMessage(input)
+    case "CrewBoard":
+      return field(input, "op") == "" ? null : wrap.plain(field(input, "op"))
+    case "ResumeCrewmate", "AskUserQuestion":
+      return null
+    case "Sleep":
+      return toolViewsSleep.paintedSleepWait(input) ?? ""
+    case "Retain", "Recall", "Reflect", "Correct":
+      return toolViewsMemory.renderToolUseMessage(name, input)
+    case "CronCreate":
+      return toolViewsCron.renderCreateToolUseMessage(input)
+    case "CronDelete":
+      return wrap.plain(field(input, "id"))
+    case "CronList":
+      return ""
+    case "ListMcpResources":
+      return field(input, "server") == "" ? "all" : wrap.plain(field(input, "server"))
+    case "ReadMcpResource":
+      return toolViewsMcpResources.renderReadToolUseMessage(input)
+    case "Launch", "Journey", "Test", "Git", "Transaction", "Structure":
+      return toolViewsOps.renderToolUseMessage(name, input)
+    case "AstSearch":
+      return toolViewsAst.searchToolUseMessage(input)
+    case "AstEdit":
+      return toolViewsAst.editToolUseMessage(input)
+    case "Eval":
+      return toolViewsEval.renderToolUseMessage(input, verbose)
+    case "Computer":
+      return toolViewsComputer.renderToolUseMessage(input)
+    case "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect":
+      return toolViewsSmall.renderToolUseMessage(name, input)
+  }
+  const mcp = toolViewsMcp.mcpNameOf(name)
+  return toolViewsMcp.renderToolUseMessage(mcp ?? { server: "", tool: "" }, input)
+}
+
+function lineCount(text: string): int {
+  if (text == "") {
+    return 0
+  }
+  const lines = text.split("\n")
+  return lines[lines.length - 1] == "" ? lines.length - 1 : lines.length
+}
+
+type SettledHead = { verb: string, count: int, words: string, note: string }
+
+function settledToolUseHead(name: string, input: json.Value, output: json.Value): SettledHead | null {
+  switch (name) {
+    case "Edit":
+      return wirecore.at(output, "noChange") != null ? null : updatedHead(field(input, "old_string") == "" ? "Created" : "Updated", output)
+    case "Write": {
+      const kind = wirecore.text(output, "type")
+      if (kind == "update") {
+        return updatedHead("Updated", output)
+      }
+      if (kind != "create") {
+        return null
+      }
+      const n = toolViewsWrite.countActualLines(wirecore.text(output, "content"))
+      return { verb: "Wrote", count: n, words: `${n == 1 ? "line" : "lines"} to`, note: checkpointNote(output) }
+    }
+  }
+  return null
+}
+
+function updatedHead(verb: string, output: json.Value): SettledHead | null {
+  const [added, removed] = StructuredDiffList.counts(UserToolSuccessMessage.hunksOf(output))
+  return added == 0 && removed == 0 ? null : { verb, count: -1, words: "", note: checkpointNote(output) }
+}
+
+function checkpointNote(output: json.Value): string {
+  return sqliteRowTarget.isSqliteRowTarget(wirecore.text(output, "filePath")) ? "not checkpointed" : ""
+}
+
+function hasResultView(name: string): bool {
+  switch (name) {
+    case "Bash", "PowerShell", "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "Retain", "Recall", "Reflect", "Correct", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval", "Computer", "Blender":
+      return true
+  }
+  return false
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, name: string, output: json.Value, verbose: bool, isTranscriptMode: bool, width: int): string[] {
+  switch (name) {
+    case "Bash":
+      return BashToolResultMessage.BashToolResultMessage(theme, BashToolResultMessage.contentOf(output), verbose, width)
+    case "PowerShell":
+      return toolViewsPowerShell.renderToolResultMessage(theme, output, verbose, width)
+    case "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest":
+      return toolViewsLsp.renderToolResultMessage(tok, theme, output, verbose, isTranscriptMode, width)
+    case "Read":
+      return toolViewsRead.renderToolResultMessage(tok, theme, output, width)
+    case "Grep":
+      return toolViewsGrep.renderToolResultMessage(theme, output, verbose || isTranscriptMode, width)
+    case "Glob":
+      return toolViewsGlob.renderToolResultMessage(theme, output, verbose || isTranscriptMode, width)
+    case "Edit":
+      return toolViewsEdit.renderToolResultMessage(tok, theme, output, verbose, !verbose && !isTranscriptMode, width)
+    case "Write":
+      return toolViewsWrite.renderToolResultMessage(tok, theme, output, verbose || isTranscriptMode, width)
+    case "TaskStop":
+      return toolViewsTaskStop.renderToolResultMessage(output, verbose, width)
+    case "Skill":
+      return toolViewsSkill.renderToolResultMessage(output, width)
+    case "Service":
+      return toolViewsService.renderToolResultMessage(tok, output, verbose, width)
+    case "Debug":
+      return toolViewsDebug.renderToolResultMessage(tok, output, verbose, width)
+    case "Browser":
+      return toolViewsBrowser.renderToolResultMessage(tok, output, verbose, width)
+    case "WebFetch":
+      return toolViewsWebFetch.renderToolResultMessage(theme, output, verbose, width)
+    case "WebSearch":
+      return toolViewsWebSearch.renderToolResultMessage(tok, theme, output, width)
+    case "ChangeSet":
+      return toolViewsChangeSet.renderToolResultMessage(tok, theme, output, verbose, width)
+    case "NotebookEdit":
+      return toolViewsNotebookEdit.renderToolResultMessage(tok, output, width)
+    case "StructuredOutput":
+      return output != null && output.kind == "string" ? wrap.flowed(wrap.plain(output.string), max(1, width)) : []
+    case "CrewBoard":
+      return toolViewsCrewBoard.renderToolResultMessage(output)
+    case "Sleep":
+      return toolViewsSleep.renderToolResultMessage(tok, output)
+    case "Retain":
+      return output == null ? [] : toolViewsMemory.retainResult(tok, output, width)
+    case "Recall":
+      return output == null ? [] : toolViewsMemory.recallResult(output, width)
+    case "Reflect":
+      return output == null ? [] : toolViewsMemory.reflectResult(output, width)
+    case "Correct":
+      return output == null ? [] : toolViewsMemory.correctResult(tok, output, width)
+    case "CronCreate":
+      return toolViewsCron.renderCreateResultMessage(output, width)
+    case "CronDelete":
+      return MessageResponse.MessageResponse(`Cancel submitted for ${style.paint(wrap.plain(wirecore.text(output, "id")), { ...style.plain(), bold: true })}`, width, 1)
+    case "CronList":
+      return toolViewsCron.renderListResultMessage(output, width)
+    case "ListMcpResources":
+      return toolViewsMcpResources.renderListResultMessage(tok, theme, output, verbose || isTranscriptMode, width)
+    case "ReadMcpResource":
+      return toolViewsMcpResources.renderReadResultMessage(theme, output, verbose, width)
+    case "Launch", "Journey", "Test", "Git", "Transaction", "Structure":
+      return toolViewsOps.renderToolResultMessage(tok, theme, name, output, verbose, width)
+    case "AstSearch":
+      return toolViewsAst.searchResultMessage(theme, output, verbose || isTranscriptMode, width)
+    case "AstEdit":
+      return toolViewsAst.editResultMessage(tok, theme, output, verbose, width)
+    case "Eval":
+      return output == null ? [] : toolViewsEval.renderToolResultMessage(tok, output, verbose, width)
+    case "Computer":
+      return output == null ? [] : toolViewsComputer.renderToolResultMessage(tok, output, verbose)
+    case "AskUserQuestion":
+      return toolViewsAskUserQuestion.renderToolResultMessage(output, width)
+    case "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect":
+      return toolViewsSmall.renderToolResultMessage(tok, theme, name, output, verbose, width)
+  }
+  return []
+}
+
+function renderToolUseRejectedMessage(name: string, input: json.Value, verbose: bool, width: int): string[] | null {
+  switch (name) {
+    case "ChangeSet":
+      return toolViewsChangeSet.renderToolUseRejectedMessage()
+    case "NotebookEdit":
+      return toolViewsNotebookEdit.renderToolUseRejectedMessage(input, verbose, width)
+    case "StructuredOutput":
+      return ["Structured output rejected"]
+    case "AstEdit":
+      return [ThemedText.dimColor("Structural edit not applied (declined)")]
+    case "AskUserQuestion":
+      return toolViewsAskUserQuestion.renderToolUseRejectedMessage()
+  }
+  return null
+}
+
+function progressWords(name: string): string | null {
+  return name == "WebFetch" ? "Fetching\u{2026}" : toolViewsMcp.mcpNameOf(name) != null ? "Running\u{2026}" : null
+}
+
+function renderToolUseErrorMessage(tok: mercuryTokens.Tokens, name: string, result: string, verbose: bool, width: int): string[] {
+  switch (name) {
+    case "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest":
+      return toolViewsLsp.renderToolUseErrorMessage(tok, name, result, verbose, width)
+    case "Read":
+      return toolViewsRead.renderToolUseErrorMessage(tok, result, verbose, width)
+    case "Grep", "Glob":
+      return toolViewsGrep.renderSearchToolUseErrorMessage(tok, result, verbose, width)
+    case "Edit":
+      return toolViewsEdit.renderToolUseErrorMessage(tok, result, verbose, width)
+    case "Write":
+      return toolViewsWrite.renderToolUseErrorMessage(tok, result, verbose, width)
+    case "NotebookEdit":
+      return toolViewsNotebookEdit.renderToolUseErrorMessage(tok, result, verbose, width)
+    case "StructuredOutput":
+      return [color.paint("Structured output failed", tok.failure)]
+    case "AstSearch":
+      return toolViewsAst.searchErrorMessage(tok, result, verbose, width)
+    case "AskUserQuestion":
+      return toolViewsAskUserQuestion.renderToolUseErrorMessage(result)
+  }
+  return FallbackToolUseErrorMessage.FallbackToolUseErrorMessage(result, verbose, tok, width)
+}
+
+function isResultTruncated(name: string, output: json.Value, text: string): bool {
+  switch (name) {
+    case "Bash":
+      return output == null ? truncatedOutput.isOutputLineTruncated(text) : truncatedOutput.isOutputLineTruncated(wirecore.text(output, "stdout")) || truncatedOutput.isOutputLineTruncated(wirecore.text(output, "stderr"))
+    case "Grep":
+      return toolViewsGrep.isResultTruncated(output)
+    case "Glob":
+      return toolViewsGlob.isResultTruncated(output)
+    case "Write":
+      return wirecore.text(output, "type") == "create" && toolViewsWrite.countActualLines(wirecore.text(output, "content")) > toolViewsWrite.MAX_LINES_TO_RENDER
+    case "AstSearch":
+      return wirecore.number(output, "matchCount") > 0 && wirecore.text(output, "text") != ""
+    case "Eval":
+      return toolViewsEval.isResultTruncated(output)
+  }
+  return false
+}
+

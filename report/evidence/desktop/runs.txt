@@ -1,0 +1,32 @@
+The runs behind section 3.3 of the report. Each table here is a copy from its run folder under
+/Volumes/BIWIN/quicksilver-scratch/drive/runs/. In each table, the first number column is Mercury 2.0 (quicksilver_ms)
+and the second is Mercury 1.1 (reference_ms or today_ms). A local server gave both versions the same fixed answers.
+
+file                        run folder and its table                       system                         main commit   run ended (UTC)
+mac-pair-steps.tsv          A13-mac-joined/steps.tsv                       macOS, Mac mini                e0dfe3775     2026-12-20 00:50
+mac-five.tsv                A11-five-mac-bf703aa08/five.tsv                macOS, Mac mini                bf703aa08     2026-12-20 00:41
+windows-arm64-five.tsv      A11-five-arm-land-bad464a45-bad464a45/five.tsv Windows on arm64               bad464a45     2026-12-20 04:43
+windows-x64-five.tsv        A11-five-x64-land-bad464a45-77afcc722cdb/five.tsv Windows on x86-64           bad464a45     2026-12-20 04:48
+linux-pair-steps.tsv        A13-joined-private/steps.tsv                   Linux, private display         91fb9bbea     2026-12-20 00:07
+three-shots-comparison.tsv  A17-photo-ink/comparison.tsv                   Linux, private display         (see below)   2026-12-20 00:53
+osworld-hosted.jsonl        A13-osworld/hosted.jsonl                       Linux, private display         d560c2402     2026-12-19 19:07
+
+Rows of the report and where each one is:
+- one click, 20 clicks in one call, time between two clicks (macOS): mac-pair-steps.tsv rows "one click", "twenty clicks", "approval interval median".
+- five steps (macOS, Windows on arm64, Windows on x86-64): the "total" row of each five.tsv. The five steps are the rows lookup, screenshot, click, twenty and frontmost.
+- one click, 20 clicks in one call, time between two clicks, one screenshot (Linux): linux-pair-steps.tsv rows "one click", "twenty clicks", "release interval median", "screenshot".
+- three screenshots and one click (Linux): three-shots-comparison.tsv, column whole_ms, row photo-ink (Mercury 2.0, 1310.76) and row photo-before (Mercury 1.1, 1397.67).
+  Its ledger line (wave3/ledger/A17.md, 00:53) names the Mercury 2.0 commits 3dbe750e7 and 94b9e5adc and a smoke run on main bf703aa08.
+- OSWorld: osworld-hosted.jsonl, one line a task: "before" is the check's result before the run, "score" after it. Each task's actions were fixed answers
+  of a local server: Mercury 2.0 found the terminal window and entered one command (a sequence of a type step and an enter key).
+
+The row with 200 clicks (MacBook with 8 GB, 2026-12-20 22:25 to 22:46 UTC, Mercury 2.0 at 25d89cdbf, Mercury 1.1.10):
+rows-200-air.py reads the five pairs' request logs (R4's copies of the Air's runs, tmp/R4/air200/N/drive/runs/R4-air-timing-N,
+from the field channel's zips at commit 57f9de11e) and gives each pair's time from the first to the last model request:
+rows-200-air.txt (the report's numbers) and rows-200-air-requests.tsv (each request's time). rows-200-air-results.txt is R4's
+reading of the same runs from the first tool call to the last result (medians 199.54 s against 1.397 s, ratio 148.7); the report
+takes the first-to-last request time, the longer span for Mercury 2.0.
+
+The 200-row pairs of 2026-12-19 (A13-timing-1 to -3, A13-retry-4 and -5) and A13-200-current are not in the report: the
+MacBook's five pairs replace them. Commit 29b3286e6 (2026-12-20 14:22 UTC) took the repeat and if steps out of Mercury 2.0, and
+commit 28854bb3c put them back; the MacBook's pairs ran on a build that holds 28854bb3c.

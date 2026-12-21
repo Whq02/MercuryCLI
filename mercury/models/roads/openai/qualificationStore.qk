@@ -1,0 +1,125 @@
+const FILE_VERSION = 1
+const FILE_NAME = ".apex-qualification.json"
+const WIRE_EFFORT_MEMORY_PROBE_MS = 86400000
+
+type StoredWireEffortVocabulary = { modelId: string, sourceKind: string, levels: string[], refused: string, observedAtMs: int }
+
+let live: StoredWireEffortVocabulary[] = []
+
+function describeWireEffortProbeWindow(): string {
+  const hours = (WIRE_EFFORT_MEMORY_PROBE_MS + 1800000) / 3600000
+  if (hours == 24) {
+    return "a day"
+  }
+  if (hours == 1) {
+    return "an hour"
+  }
+  if (hours > 1 && hours % 24 == 0) {
+    return `${hours / 24} days`
+  }
+  return `${hours} hours`
+}
+
+function filePath(): string | null uses files, shell {
+  const folder = settings.home()
+  if (folder == null) {
+    return null
+  }
+  return files.system() == "windows" ? `${folder}\\${FILE_NAME}` : `${folder}/${FILE_NAME}`
+}
+
+function readFile(): Map<string, json.Value> uses files, shell {
+  const path = filePath()
+  if (path != null) {
+    try {
+      const parsed = wirecore.parse(files.read(path))
+      if (parsed != null && parsed.kind == "map") {
+        return parsed.map
+      }
+    } catch (e: Denied | NotFound) {
+    }
+  }
+  let fresh: Map<string, json.Value> = new Map()
+  fresh.set("version", { kind: "int", int: FILE_VERSION })
+  return fresh
+}
+
+function storedIn(file: Map<string, json.Value>): StoredWireEffortVocabulary[] {
+  let entries: StoredWireEffortVocabulary[] = []
+  const raw = file.get("wireEfforts")
+  if (raw == null || raw.kind != "list") {
+    return entries
+  }
+  for (const item of raw.list) {
+    const levels = wirecore.at(item, "levels")
+    const observed = wirecore.at(item, "observedAtMs")
+    const model = wirecore.at(item, "modelId")
+    const source = wirecore.at(item, "sourceKind")
+    const refused = wirecore.at(item, "refused")
+    if (levels == null || levels.kind != "list" || observed == null || observed.kind != "int" || model == null || model.kind != "string" || source == null || source.kind != "string" || refused == null || refused.kind != "string") {
+      continue
+    }
+    let words: string[] = []
+    for (const level of levels.list) {
+      if (level != null && level.kind == "string") {
+        words.push(level.string)
+      }
+    }
+    entries.push({ modelId: model.string, sourceKind: source.string, levels: words, refused: refused.string, observedAtMs: observed.int })
+  }
+  return entries
+}
+
+function memoryKey(modelId: string, sourceKind: string): string {
+  return `${sourceKind}:${modelId.toLowerCase()}`
+}
+
+function written(mut file: Map<string, json.Value>, next: StoredWireEffortVocabulary[]): bool uses files, shell {
+  const path = filePath()
+  if (path == null) {
+    return false
+  }
+  let rows: json.Value[] = []
+  for (const entry of next) {
+    rows.push(wirecore.parse(json.stringify(entry)))
+  }
+  file.set("version", { kind: "int", int: FILE_VERSION })
+  file.set("wireEfforts", { kind: "list", list: rows })
+  const whole: json.Value = { kind: "map", map: file }
+  try {
+    files.write(path, `${json.stringify(whole, null, 2)}\n`)
+  } catch (e: Denied | NotFound) {
+    return false
+  }
+  return true
+}
+
+door function load(now: int) uses files, shell {
+  live = storedIn(readFile()).filter(entry => now - entry.observedAtMs < WIRE_EFFORT_MEMORY_PROBE_MS)
+}
+
+door function wireEffortVocabularyOf(modelId: string, sourceKind: string): StoredWireEffortVocabulary | null {
+  const key = memoryKey(modelId, sourceKind)
+  return live.find(entry => memoryKey(entry.modelId, entry.sourceKind) == key)
+}
+
+door function recordWireEffortRefusal(modelId: string, sourceKind: string, refused: string, levels: string[], now: int): bool uses files, shell {
+  const entry: StoredWireEffortVocabulary = { modelId: modelId.toLowerCase(), sourceKind, levels, refused, observedAtMs: now }
+  const key = memoryKey(entry.modelId, sourceKind)
+  let file = readFile()
+  const next = [...storedIn(file).filter(each => memoryKey(each.modelId, each.sourceKind) != key), entry]
+  const kept = written(file, next)
+  live = [...live.filter(each => memoryKey(each.modelId, each.sourceKind) != key), entry]
+  return kept
+}
+
+door function noteWireEffortAccepted(modelId: string, sourceKind: string, word: string): bool uses files, shell {
+  const key = memoryKey(modelId, sourceKind)
+  if (live.find(entry => memoryKey(entry.modelId, entry.sourceKind) == key && !entry.levels.includes(word)) == null) {
+    return false
+  }
+  let file = readFile()
+  const kept = written(file, storedIn(file).filter(each => !(memoryKey(each.modelId, each.sourceKind) == key && !each.levels.includes(word))))
+  live = live.filter(each => !(memoryKey(each.modelId, each.sourceKind) == key && !each.levels.includes(word)))
+  return kept
+}

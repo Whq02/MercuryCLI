@@ -1,0 +1,11 @@
+type ConcourseCapsuleV2 = { region: string, filtering: bool, filter: lineDraft.LineDraft, boardSel: string | null, railSel: string | null, boardScroll: int | null }
+
+function migrateCapsuleRegion(region: string | null): string | null {
+  if (region == "mirror") {
+    return "live"
+  }
+  if (region == "rail" || region == "list" || region == "live" || region == "chat") {
+    return region
+  }
+  return null
+}

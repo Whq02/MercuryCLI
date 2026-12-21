@@ -1,0 +1,135 @@
+const ASK_USER_QUESTION_TOOL_NAME = "AskUserQuestion"
+const FULL_HTML_DOC_RE = regex.compile("<\\s*(?:html|body)[\\s>]|<!doctype", "i")
+const SCRIPT_OR_STYLE_RE = regex.compile("<\\s*(?:script|style)[\\s>]", "i")
+const HTML_ELEMENT_RE = regex.compile("<[a-zA-Z][^>]*>", "")
+
+type Input = { questions: interviewController.AskedQuestion[], answers?: Map<string, string>, annotations?: Map<string, interviewController.Annotation>, outcome?: interviewContracts.InterviewOutcome }
+
+const TOOL: tool.Tool = { validateInput: validated, name: ASK_USER_QUESTION_TOOL_NAME, isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: deferredPrompts.ASK_USER_QUESTION_DESCRIPTION, modelDescription: askUserQuestionWords.DESCRIPTION.text, schema: deferredPrompts.ASK_USER_QUESTION_SCHEMA, call, checkPermissions, requiresUserInteraction: _ => true, deferred: true, searchHint: deferredWords.ASK_USER_QUESTION, searchKeywords: ["ask", "multiple-choice"], isReadOnly: (_given, _seat) => true }
+
+function description(format: string): string {
+  if (format == "markdown") {
+    return `${deferredPrompts.ASK_USER_QUESTION_DESCRIPTION}\n\n${prompts.ASK_USER_QUESTION_PREVIEW_MARKDOWN}`
+  }
+  if (format == "html") {
+    return `${deferredPrompts.ASK_USER_QUESTION_DESCRIPTION}\n\n${prompts.ASK_USER_QUESTION_PREVIEW_HTML}`
+  }
+  return deferredPrompts.ASK_USER_QUESTION_DESCRIPTION
+}
+
+function validateInput(input: Input, format: string): string {
+  let seenQuestions: string[] = []
+  for (const q of input.questions) {
+    if (seenQuestions.includes(q.question)) {
+      return prompts.ASK_USER_QUESTION_UNIQUE
+    }
+    seenQuestions.push(q.question)
+    let seenLabels: string[] = []
+    for (const option of q.options) {
+      if (seenLabels.includes(option.label)) {
+        return prompts.ASK_USER_QUESTION_UNIQUE
+      }
+      seenLabels.push(option.label)
+    }
+  }
+  if (format != "html") {
+    return ""
+  }
+  for (const q of input.questions) {
+    for (const option of q.options) {
+      const preview = option.preview
+      if (preview == null || preview == "") {
+        continue
+      }
+      const where = `option "${option.label}" of question "${q.question}"`
+      if (regex.test(FULL_HTML_DOC_RE, preview)) {
+        return prompts.askPreviewFullDocument(where)
+      }
+      if (regex.test(SCRIPT_OR_STYLE_RE, preview)) {
+        return prompts.askPreviewScriptOrStyle(where)
+      }
+      if (!regex.test(HTML_ELEMENT_RE, preview)) {
+        return prompts.askPreviewNoElement(where)
+      }
+    }
+  }
+  return ""
+}
+
+function answersSoFarBlock(answers: Map<string, string>): string {
+  let lines: string[] = []
+  for (const [key, value] of answers) {
+    lines.push(`- ${json.stringify(key)} -> ${json.stringify(value)}`)
+  }
+  return lines.length == 0 ? "" : `\nAnswers so far:\n${lines.join("\n")}`
+}
+
+function resultText(input: Input, answers: Map<string, string>): string {
+  const outcome = input.outcome
+  if (outcome != null && outcome.kind == "discussion-requested") {
+    const asked = outcome.questionId ?? ""
+    let label = asked
+    for (const q of input.questions) {
+      if (q.id == asked || q.question == asked) {
+        label = q.question
+        break
+      }
+    }
+    return prompts.askDiscuss(json.stringify(label), answersSoFarBlock(answers))
+  }
+  if (outcome != null && outcome.kind == "cancelled") {
+    return prompts.askCancelled(outcome.preserveDraft == true, answersSoFarBlock(answers))
+  }
+  let lines = [prompts.ASK_ANSWERED_HEAD]
+  for (let i = 0; i < input.questions.length; i += 1) {
+    const q = input.questions[i]
+    const own = q.id ?? ""
+    const id = own != "" ? own : `q${i + 1}`
+    const answer = own != "" && answers.has(own) ? answers.get(own) : answers.get(q.question)
+    let line = `- [${id}] ${json.stringify(q.question)} -> ${answer == null ? "(unanswered)" : json.stringify(answer)}`
+    const annotations = input.annotations
+    const annotation = annotations == null ? null : own != "" && annotations.has(own) ? annotations.get(own) : annotations.get(q.question)
+    const notes = annotation?.notes
+    if (notes != null && notes != "") {
+      line += `\n  notes: ${json.stringify(notes)}`
+    }
+    const preview = annotation?.preview
+    if (preview != null && preview != "") {
+      line += `\n  selected preview:\n${preview}`
+    }
+    lines.push(line)
+  }
+  lines.push(prompts.ASK_ANSWERED_FOOT)
+  return lines.join("\n")
+}
+
+function checkPermissions(given: json.Value, _context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult {
+  return { behavior: "ask", message: "Answer the assistant's questions?", updatedInput: given }
+}
+
+function data(given: json.Value): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("questions", wirecore.at(given, "questions") ?? { kind: "list", list: [] })
+  fields.set("answers", wirecore.at(given, "answers") ?? { kind: "map", map: new Map() })
+  for (const key of ["annotations", "outcome"]) {
+    const value = wirecore.at(given, key)
+    if (value != null) {
+      fields.set(key, value)
+    }
+  }
+  return { kind: "map", map: fields }
+}
+
+function validated(given: json.Value, _use: tool.Use): string {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    return prompts.FIELDS
+  }
+  return validateInput(input, "")
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  return { ...tool.answer(use, resultText(input, input.answers ?? new Map())), toolUseResult: data(given) }
+}

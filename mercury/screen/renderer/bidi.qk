@@ -1,0 +1,178 @@
+type BidiChar = { value: string, width: int, held: style.Style, link: string }
+
+const LAM = 0x644
+
+function containsRtl(text: string): bool {
+  let at = 0
+  while (at < text.length) {
+    if (text.charCodeAt(at) < 0xd6) {
+      at += 1
+      continue
+    }
+    const code = utf8.point(text, at)
+    if (code >= 0x590 && code <= 0x7bf || code >= 0x8a0 && code <= 0x8ff || code >= 0xfb1d && code <= 0xfdff || code >= 0xfe70 && code <= 0xfeff) {
+      return true
+    }
+    at = utf8.next(text, at)
+  }
+  return false
+}
+
+function needsSoftwareBidi(): bool uses files, shell {
+  return hostTerminal.isWindowsTerminalHost() || shell.env("WT_SESSION") != null || shell.env("TERM_PROGRAM") == "vscode"
+}
+
+function reorderBidi(characters: BidiChar[]): BidiChar[] | null uses files, shell {
+  if (!needsSoftwareBidi()) {
+    return null
+  }
+  return eachStretch(characters, false, false, -1)
+}
+
+function shapeBidiForTerminal(characters: BidiChar[], marks: bool = true, caret: int = -1): BidiChar[] | null {
+  return eachStretch(characters, true, marks, caret)
+}
+
+function eachStretch(characters: BidiChar[], shape: bool, marks: bool, caret: int): BidiChar[] | null {
+  let out: BidiChar[] = []
+  let changed = false
+  let from = 0
+  for (let at = 0; at <= characters.length; at += 1) {
+    if (at < characters.length && !border(characters[at].value)) {
+      continue
+    }
+    const stretch = characters.slice(from, at)
+    const ordered = shape ? shapeStretch(stretch, marks, caret - from) : reorderStretch(stretch)
+    if (ordered != null) {
+      if (!changed) {
+        out = characters
+        changed = true
+      }
+      for (let k = 0; k < ordered.length; k += 1) {
+        out[from + k] = ordered[k]
+      }
+    }
+    from = at + 1
+  }
+  return changed ? out : null
+}
+
+function border(value: string): bool {
+  const code = utf8.point(value, 0)
+  return code >= 0x2500 && code <= 0x257f && utf8.next(value, 0) == value.length
+}
+
+function blank(value: string): bool {
+  return value == " " || value == "\u{2068} " || value == " \u{2069}" || value == "\u{2068} \u{2069}"
+}
+
+function pointsOf(text: string): int[] {
+  let out: int[] = []
+  let at = 0
+  while (at < text.length) {
+    out.push(utf8.point(text, at))
+    at = utf8.next(text, at)
+  }
+  return out
+}
+
+function joined(characters: BidiChar[]): string {
+  let parts: string[] = []
+  for (const ch of characters) {
+    parts.push(ch.value)
+  }
+  return parts.join("")
+}
+
+function reorderStretch(characters: BidiChar[]): BidiChar[] | null {
+  const text = joined(characters)
+  if (characters.length == 0 || !containsRtl(text)) {
+    return null
+  }
+  const embedding = unicodeBidi.levels(text, "auto")
+  let levels: int[] = []
+  let offset = 0
+  for (const ch of characters) {
+    levels.push(embedding[offset] ?? 0)
+    offset += pointsOf(ch.value).length
+  }
+  return ordered(characters, levels)
+}
+
+function ordered(items: BidiChar[], levels: int[]): BidiChar[] {
+  let out: BidiChar[] = []
+  for (const i of unicodeBidi.order(levels)) {
+    out.push(items[i])
+  }
+  return out
+}
+
+function shapeStretch(characters: BidiChar[], marks: bool, caret: int): BidiChar[] | null {
+  const text = joined(characters)
+  if (!containsRtl(text)) {
+    return null
+  }
+  const embedding = unicodeBidi.levels(text, "ltr")
+  const points = pointsOf(text)
+  const shaped = arabic.formed(points)
+  let out: BidiChar[] = []
+  let levels: int[] = []
+  let spares: int[] = []
+  let pointIndex = 0
+  for (const character of characters) {
+    const count = pointsOf(character.value).length
+    const level = embedding[pointIndex] ?? 0
+    let emoji = false
+    for (let j = pointIndex; j < pointIndex + count; j += 1) {
+      emoji = emoji || grapheme.pictographic(points[j])
+    }
+    let parts: string[] = []
+    for (let j = pointIndex; j < pointIndex + count; j += 1) {
+      const point = points[j]
+      const mirror = embedding[j] % 2 == 1 ? unicodeBidi.mirrored(point) : point
+      const drawn = !emoji && (point == 0x200c || point == 0x200d) ? 32 : mirror != point ? mirror : shaped[j]
+      const piece = utf8.char(drawn) catch (e: utf8.BadScalar) {
+        return null
+      }
+      parts.push(marks && level % 2 == 1 && !emoji ? `\u{2068}${piece}\u{2069}` : piece)
+    }
+    const value = parts.join("")
+    if (shaped[pointIndex] == 32 && points[pointIndex] != 32) {
+      spares.push(out.length)
+    }
+    out.push({ ...character, value: marks && level % 2 == 1 && emoji ? `\u{2068}${value}\u{2069}` : value })
+    levels.push(level)
+    pointIndex += count
+  }
+  if (caret > 0 && caret < out.length && out[caret].value == " " && levels[caret] % 2 == 0 && levels[caret - 1] % 2 == 1) {
+    let start = caret - 1
+    while (start > 0 && levels[start - 1] % 2 == 1) {
+      start -= 1
+    }
+    if (start > 0 && out[start - 1].value == " ") {
+      const before = out[start - 1]
+      out[start - 1] = out[caret]
+      out[caret] = before
+    } else {
+      levels[caret] = levels[caret - 1]
+    }
+  }
+  for (let n = spares.length - 1; n >= 0; n -= 1) {
+    const spare = spares[n]
+    let end = spare
+    while (end + 1 < out.length && levels[end + 1] % 2 == 1 && !blank(out[end + 1].value)) {
+      end += 1
+    }
+    if (end != spare) {
+      const cell = out[spare]
+      const level = levels[spare]
+      for (let k = spare; k < end; k += 1) {
+        out[k] = out[k + 1]
+        levels[k] = levels[k + 1]
+      }
+      out[end] = cell
+      levels[end] = level
+    }
+  }
+  return ordered(out, levels)
+}

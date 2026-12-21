@@ -1,0 +1,38 @@
+const WRITES_OLD_FOLDER = regex.compile("(?<![\$\\w{])OLDPWD\\b|\\\$\\{OLDPWD:?=", "")
+const NAMES_OLD_FOLDER = regex.compile("\\bOLDPWD\\b|~-", "")
+const WRITTEN_WORD = regex.compile("(?<![\$\\w{])OLDPWD=(['\"]?)([^\\s;|&()<>`\$'\"\\\\*?[\\]{}!]+)\\1(?=[\\s;|&)]|\$)", "")
+
+type OldFolderReturn = { from: int, written: string[] | null }
+
+function oldFolderReturn(commands: reading.ReadCommand[], text: string): OldFolderReturn | null {
+  const writes = regex.test(WRITES_OLD_FOLDER, text)
+  if (!writes && !text.includes("~-")) {
+    return null
+  }
+  let from = -1
+  for (let at = 0; at < commands.length; at += 1) {
+    const turn = commands[at]
+    if (from >= 0 || turn.dialect != "posix") {
+      continue
+    }
+    const move = layers.moveOf(turn.argv, turn.dialect)
+    if (move == null) {
+      continue
+    }
+    const target = move.operands.length > 0 ? move.operands[0] : null
+    if (target == "-" || (target != null && target.startsWith("~-") && (target.length == 2 || target[2] == "/")) || regex.test(NAMES_OLD_FOLDER, turn.text)) {
+      from = at
+    }
+  }
+  if (from < 0) {
+    return null
+  }
+  if (!writes) {
+    return { from, written: null }
+  }
+  let written: string[] = []
+  for (const found of regex.all(WRITTEN_WORD, text)) {
+    written.push(text.slice(found.groups[4], found.groups[5]))
+  }
+  return { from, written }
+}

@@ -1,0 +1,6 @@
+function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  if (!chat.crewViewed()) {
+    processSlashCommand.refuseUnavailable(command)
+  }
+  return "done"
+}

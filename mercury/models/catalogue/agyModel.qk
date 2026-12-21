@@ -1,0 +1,81 @@
+const AGY_MODEL = "agy"
+const AGY_MODEL_GROUP = "Google's agy"
+const OFFER_FILE_MODE = 384
+
+type AgyOffer = { version: string, models: agyClient.AgyChoice[] }
+
+let offered: modelOptions.ModelOption[] = []
+
+door function keepAgyModelOptions(rows: modelOptions.ModelOption[]) {
+  offered = rows
+}
+
+door function cachedAgyModelOptions(): modelOptions.ModelOption[] {
+  return offered
+}
+
+function refreshAgyModelOptions() uses files, shell {
+  keepAgyModelOptions(getAgyModelOptions())
+}
+
+function isAgyModel(model: string): bool {
+  return model == AGY_MODEL || model.startsWith(`${AGY_MODEL}/`)
+}
+
+function agyModelValueOf(model: string): string | null {
+  return model.startsWith(`${AGY_MODEL}/`) ? model.slice(AGY_MODEL.length + 1) : null
+}
+
+function offerPath(): string uses files, shell {
+  const style = filesPath.style()
+  return paths.join(style, paths.join(style, settings.home() ?? ".", "antigravity"), "offer.json")
+}
+
+function writeAgyOffer(offer: AgyOffer) uses files, shell, clock, random fails durablePublish.DurablePublishError {
+  let models: json.Value[] = []
+  for (const model of offer.models) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("value", { kind: "string", string: model.value })
+    row.set("name", { kind: "string", string: model.name })
+    models.push({ kind: "map", map: row })
+  }
+  let record: Map<string, json.Value> = new Map()
+  record.set("version", { kind: "string", string: offer.version })
+  record.set("models", { kind: "list", list: models })
+  fileStore.publishAtomicSync(offerPath(), json.stringify({ kind: "map", map: record }), { mode: OFFER_FILE_MODE })
+}
+
+function readAgyOffer(): AgyOffer | null uses files, shell {
+  const text = files.read(offerPath()) catch {
+    return null
+  }
+  const record = wirecore.parse(text)
+  const version = wirecore.at(record, "version")
+  const listed = wirecore.at(record, "models")
+  if (record == null || record.kind != "map" || version == null || version.kind != "string" || listed == null || listed.kind != "list") {
+    return null
+  }
+  let models: agyClient.AgyChoice[] = []
+  for (const model of listed.list) {
+    const value = wirecore.at(model, "value")
+    const name = wirecore.at(model, "name")
+    if (model != null && model.kind == "map" && value != null && value.kind == "string" && name != null && name.kind == "string") {
+      models.push({ value: value.string, name: name.string })
+    }
+  }
+  return { version: version.string, models }
+}
+
+function getAgyModelOptions(): modelOptions.ModelOption[] uses files, shell {
+  if (!agyBinary.agyCandidates().some(path => folders.exists(path))) {
+    return []
+  }
+  let out: modelOptions.ModelOption[] = [{ value: AGY_MODEL, label: "Google's agy", description: "agy runs the session with the model it picks, on your Google plan", group: AGY_MODEL_GROUP }]
+  const offer = readAgyOffer()
+  if (offer != null) {
+    for (const model of offer.models) {
+      out.push({ value: `${AGY_MODEL}/${model.value}`, label: `Google's agy${itemGap.GAP}${model.name}`, description: `offered by agy ${offer.version}`, group: AGY_MODEL_GROUP })
+    }
+  }
+  return out
+}

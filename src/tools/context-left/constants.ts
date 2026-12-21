@@ -1,1 +1,0 @@
-export const CONTEXT_LEFT_MAX_RESULT_CHARS = 10_000

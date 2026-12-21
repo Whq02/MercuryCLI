@@ -1,0 +1,96 @@
+function rate(value: json.Value): float | null {
+  const read = catalogueBody.amount(value)
+  return read != null && read >= 0 ? read : null
+}
+
+function plainPriceOf(cost: json.Value): compatRoadCatalogue.Pricing | null {
+  if (cost == null || cost.kind != "map" || cost.map.has("multipliers")) {
+    return null
+  }
+  const text = wirecore.at(cost, "text")
+  const input = wirecore.at(text, "input")
+  const output = wirecore.at(text, "output")
+  if (input == null || input.kind != "map" || output == null || output.kind != "map" || input.map.has("overrides") || output.map.has("overrides")) {
+    return null
+  }
+  const costIn = rate(wirecore.at(input, "price"))
+  const costOut = rate(wirecore.at(output, "price"))
+  if (costIn == null || costOut == null) {
+    return null
+  }
+  const cache = wirecore.at(input, "cache")
+  return { input: costIn, output: costOut, cacheRead: rate(wirecore.at(cache, "read")), cacheWrite: rate(wirecore.at(cache, "write")), currency: "USD" }
+}
+
+function decodeZenModel(raw: json.Value): compatRoadCatalogue.Live | null {
+  const stated = wirecore.text(raw, "id")
+  if (stated.trim() == "" || stated.includes("/")) {
+    return null
+  }
+  const id = stated.trim()
+  const pin = zenPins.zenDisplayPin(id)
+  return { id, created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), pricing: plainPriceOf(wirecore.at(raw, "cost")), other: zenPins.zenWireShapeOf(id) == null, free: (pin?.free ?? false) || id.toLowerCase().endsWith("-free") || id.toLowerCase() == "big-pickle" }
+}
+
+function zenList(_signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalogue.Listed uses files, shell, network, secrets {
+  const base = zenAccounts.zenApiBase()
+  let got = compatRoadCatalogue.fetchRoadModelsBody("zen", "OpenCode Zen", `${base}/models`)
+  const fallback = zenAccounts.zenFallbackBase(base)
+  if ((got.status == 404 || got.status == 410) && fallback != null) {
+    const second = compatRoadCatalogue.fetchRoadModelsBody("zen", "OpenCode Zen", `${fallback}/models`)
+    if (second.status != 404 && second.status != 410) {
+      zenAccounts.moved(base)
+      got = second
+    }
+  }
+  if (got.error != "") {
+    return { models: [], tally: 0, error: got.error, status: got.status }
+  }
+  const data = wirecore.at(got.parsed, "data")
+  if (data == null || data.kind != "list") {
+    return { models: [], tally: 0, error: "OpenCode Zen models endpoint returned no data array", status: got.status }
+  }
+  let seen: string[] = []
+  let read: compatRoadCatalogue.Live[] = []
+  for (const raw of data.list) {
+    const model = decodeZenModel(raw)
+    if (model == null || seen.includes(model.id.toLowerCase())) {
+      continue
+    }
+    seen.push(model.id.toLowerCase())
+    read.push(model)
+  }
+  const dispatchable = read.filter(model => !(model.other ?? false))
+  return { models: dispatchable.sorted((a, b) => zenRank(a) - zenRank(b)), tally: read.length - dispatchable.length, error: "", status: got.status }
+}
+
+function zenRank(model: compatRoadCatalogue.Live): int {
+  return ((model.free ?? false) ? 2 : 0) + (zenPins.zenWireShapeOf(model.id) == "responses" ? 1 : 0)
+}
+
+function zenRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  const pin = zenPins.zenDisplayPin(model.id)
+  const name = zenPins.zenDisplayName(model.id)
+  return { id: zenPins.zenQualifiedId(model.id), displayName: (model.free ?? false) ? `${name} (free)` : name, observedAt: pin != null ? zenPins.zenPinObservedAt(pin) : compatRoadCatalogue.day(fetchedAtMs), contextWindow: pin?.contextWindow, listedLive: true, free: model.free }
+}
+
+function zenPin(id: string): compatRoadCatalogue.Pin | null {
+  const pin = zenPins.zenDisplayPin(id)
+  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow, outputMax: pin.outputMax }
+}
+
+function zenListedPrice(model: string): compatRoadCatalogue.Pricing | null {
+  return compatRoadCatalogue.listedModel("zen", compatRoadCatalogue.held("zen"), model)?.pricing
+}
+
+function zenEfforts(id: string): string[] {
+  return zenPins.zenDisplayPin(id)?.efforts ?? []
+}
+
+function zenImages(id: string): bool {
+  return zenPins.zenDisplayPin(id)?.images ?? false
+}
+
+function zenReplays(id: string): bool {
+  return kimiPins.kimiPreservesThinking(id)
+}

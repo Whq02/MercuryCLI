@@ -1,0 +1,52 @@
+const COMPUTER_ACCESS_VALUES = ["asks", "permissive", "full"]
+
+type ComputerAccessResolution = { value: string, source: "saved" | "default" | "sovereign mode" }
+
+function resolveComputerAccess(saved: string | null, sovereignOn: bool): ComputerAccessResolution {
+  if (sovereignOn) {
+    return { value: "full", source: "sovereign mode" }
+  }
+  const pinned = (saved ?? "").trim().toLowerCase()
+  if (COMPUTER_ACCESS_VALUES.includes(pinned)) {
+    return { value: pinned, source: "saved" }
+  }
+  return { value: "asks", source: "default" }
+}
+
+function computerUseOn(): bool uses files, shell {
+  const config = globalConfig.getGlobalConfig() catch {
+    return true
+  }
+  return config.computerUse != false
+}
+
+function savedComputerAccess(): string | null uses files, shell {
+  const config = globalConfig.getGlobalConfig() catch {
+    return null
+  }
+  return config.computerAccess
+}
+
+function sovereignPostureNow(): bool uses shell {
+  return processState.getSessionSovereign() || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SKIP_PERMISSIONS"))
+}
+
+function computerAccessNow(): ComputerAccessResolution uses files, shell {
+  return resolveComputerAccess(savedComputerAccess(), sovereignPostureNow())
+}
+
+function computerAccessPinnedToAsk(): bool uses files, shell {
+  const access = resolveComputerAccess(savedComputerAccess(), false)
+  return access.source == "saved" && access.value != "full"
+}
+
+function computerAccessWords(): string uses files, shell {
+  const access = computerAccessNow()
+  if (access.source == "sovereign mode") {
+    return "access full (by sovereign mode)"
+  }
+  if (access.source == "saved" && access.value == "full") {
+    return "access full (saved)"
+  }
+  return `access ${access.value}`
+}

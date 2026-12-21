@@ -1,0 +1,40 @@
+const NEED_ONE: resultText.Pair = { today: "Recall failed (issue):\npass exactly one of query or read", text: "Recall failed (issue):\nUse `query` or `read`, not both. One is necessary." }
+
+const NOT_FOUND: resultText.Pair = { today: "not found: {id}{note}", text: "No record for {id}{note}" }
+
+const EMPTY: resultText.Pair = { today: "No memory matched. [elidable: this result carries no information — safe to drop from context]", text: "No memory matched. [elidable: no information, safe to remove from context]" }
+
+const NEARBY: resultText.Pair = { today: "\nNearby topics: {names}", text: "\nRelated topics: {names}" }
+
+const POINTERS: resultText.Pair = { today: "{count} pointer(s) — a pointer carries no content: open one with read:\"<id>\" before you rely on it\nranked by {order}\n", text: "{count} pointer(s) without content. Before you use one, open it with `read:\"<id>\"`.\nOrder: {order}\n" }
+
+const CARD: resultText.Pair = { today: " The user said yes on the card: the rule they asked Mercury to remember was {verb} from the chat.", text: " The user approved this change on the card. The rule the user asked Mercury to keep: {verb} from the chat." }
+
+const SOVEREIGN: resultText.Pair = { today: " Under sovereign no card was asked: the rule the user asked Mercury to remember was {verb} from the chat under sovereign{extra}.", text: " No card in sovereign. The rule the user asked Mercury to keep: {verb} from the chat in sovereign.{extra}" }
+
+const HISTORY: resultText.Pair = { today: ", and /memory's history says so", text: " The /memory history shows this." }
+
+const PIN_READY: resultText.Pair = { today: "- the pinned rule is on the shelf now and loads into every session from the next chat on", text: "- The pinned rule is on the shelf. Each session loads it from the next chat on." }
+
+const PIN_LATER: resultText.Pair = { today: "- the pinned rule lands on the shelf at the next maintenance pass ({reason})", text: "- The next maintenance pass adds the pinned rule to the shelf ({reason})." }
+
+const REFUSED: resultText.Pair = { today: "- item {index}: REFUSED — {reason} (the fact was NOT stored)", text: "- Item {index}: REFUSED. Mercury did not store the fact. Reason: {reason}" }
+
+const REPLACED: resultText.Pair = { today: "- item {index}: stored → {id}, in place of seq {seq}; the old wording is kept in history and the pin follows the new one.", text: "- Item {index}: stored as {id} in place of seq {seq}. History keeps the old text. The pin moves to the new text." }
+
+const REPLACED_DRAFT: resultText.Pair = { today: "the draft was replaced by {newId}, which keeps the old draft's words as its history (read it with Recall read:\"{newId}\") until consolidation files the fact", text: "{newId} replaces the draft and keeps the old text in history until consolidation stores the fact. Use Recall `read:\"{newId}\"`" }
+
+const REMOVED_DRAFT: resultText.Pair = { today: "the draft was struck; a draft that is struck is gone, it leaves no history and its bytes are gone from the buffer", text: "Mercury removed the draft and its bytes from the buffer. No history" }
+
+const SUPERSEDED_DRAFT: resultText.Pair = { today: "the draft was struck and seq {replacedBy} carries the truth; a draft that is struck is gone, it leaves no history and its bytes are gone from the buffer", text: "Seq {replacedBy} has the new fact. Mercury removed the draft and its bytes from the buffer. No history" }
+
+const PENDING: resultText.Pair = { today: "{op} landed on the pending row {id}: {tail}.", text: "{op} complete on pending row {id}: {tail}." }
+
+const SAVED: resultText.Pair = { today: "{op} landed: seq {old} → {new} in topic-{slug}. The old record is retained under history.", text: "{op} complete: seq {old} → {new} in `topic-{slug}`. History keeps the old record." }
+
+const FOLLOWED: resultText.Pair = { today: " ({id} had consolidated as {seq}; the correction followed it)", text: " (After consolidation of {id} as {seq}, the correction applies to {seq}.)" }
+
+const NO_SYNTHESIS: resultText.Pair = { today: "[no synthesis — {reason}]\n", text: "[No synthesis: {reason}]\n" }
+
+const NO_RECALL: resultText.Pair = { today: "(nothing recalled; elidable)", text: "(No memory records. You can omit this result.)" }
+

@@ -1,0 +1,31 @@
+function quotaWindow(key: string, label: string, quota: devinCodec.DevinQuotaWindow | null, observedAtMs: int): providerUsage.UsageWindowView[] {
+  if (quota == null) {
+    return []
+  }
+  const used = float(`${Math.min(100, Math.max(0, 100 - quota.remainingPercent))}`)
+  return [{ key, label, state: "live", usedPct: used, resetsAtMs: quota.resetsAtMs, observedAtMs, source: "endpoint", freshForMs: 300000 }]
+}
+
+function devinUsageView(): providerUsage.ActiveSourceUsage uses files, shell, clock, random, screen, secrets {
+  const account = devinAccounts.resolveDevinAccount()
+  if (account == null) {
+    return { provider: "devin", sourceKind: "none", label: "Devin usage", identity: "", shape: "none", windows: [], pools: [], spend: providerUsage.noSpend(), whyNot: "not connected \u{2014} /logins devin signs in" }
+  }
+  const snapshot = devinCatalogue.getCachedDevinCatalogue()
+  const status = snapshot?.status
+  const observedAtMs = snapshot?.fetchedAtMs ?? 0
+  const windows = quotaWindow("daily", "Daily quota", status?.daily, observedAtMs).concat(quotaWindow("weekly", "Weekly quota", status?.weekly, observedAtMs))
+  const plan = status?.planName ?? ""
+  return {
+    provider: "devin",
+    sourceKind: account.kind == "sign-in" ? "subscription-oauth" : "api-key",
+    label: "Devin plan usage",
+    identity: account.label,
+    shape: windows.length > 0 ? "subscription-windows" : "api-spend",
+    windows,
+    pools: [],
+    spend: providerUsage.noSpend(),
+    tier: plan == "" ? null : plan,
+    absence: "Devin states the plan and its daily and weekly quota when the model list is read; the session ledger counts tokens."
+  }
+}

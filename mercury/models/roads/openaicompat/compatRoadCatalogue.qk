@@ -1,0 +1,330 @@
+const ROAD_FETCH_TIMEOUT_MS = 15000
+
+type Reading = { fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, tally: int }
+
+type Body = { parsed: json.Value, status: int, error: string, said?: string }
+
+type Source = { kind: "live" | "unread", count: int, tally: int, fetchedAtMs: int }
+
+type Row = { id: string, displayName: string, observedAt: string, contextWindow?: int, listedLive: bool, free?: bool }
+
+type Rows = { rows: Row[], source: Source }
+
+type Refreshed = "idle" | "read" | "changed"
+
+let readings: Map<string, Reading> = new Map()
+
+function refusalWords(name: string, status: int): string {
+  return status == 401 || status == 403 ? `${name} models endpoint refused the credential (HTTP ${status})` : `${name} models endpoint returned HTTP ${status}`
+}
+
+door function answered(lane: string, url: string): fetchDeadline.Answered uses files, shell, network, secrets {
+  const key = signin.credential(lane) catch {
+    return { status: 0, body: "", error: "no credential attached", headers: new Map() }
+  }
+  return answeredWith(lane, url, key)
+}
+
+function answeredWith(lane: string, url: string, key: string): fetchDeadline.Answered uses shell, network {
+  return fetchDeadline.fetchWithProviderDeadline(lane, ROAD_FETCH_TIMEOUT_MS, "GET", url, { accept: "application/json", authorization: `Bearer ${key}`, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+}
+
+function fetchRoadModelsBody(lane: string, name: string, url: string): Body uses files, shell, network, secrets {
+  return fetchRoadModelsBodyWith(lane, name, url, null)
+}
+
+function fetchRoadModelsBodyWith(lane: string, name: string, url: string, typed: string | null): Body uses files, shell, network, secrets {
+  return bodyOf(lane, name, typed == null ? answered(lane, url) : answeredWith(lane, url, typed))
+}
+
+function fetchRoadModelsBodyOn(lane: string, name: string, own: ListRoad): Body uses shell, network {
+  let headers = own.headers
+  headers.set("accept", "application/json")
+  headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
+  return bodyOf(lane, name, fetchDeadline.fetchWithProviderDeadline(lane, ROAD_FETCH_TIMEOUT_MS, "GET", own.url, headers, ""))
+}
+
+function bodyOf(lane: string, name: string, got: fetchDeadline.Answered): Body {
+  if (got.status == 0) {
+    return { parsed: null, status: 0, error: got.error.startsWith("timed out after") ? got.error : catalogueBody.modelsEndpointUnreachable(got.error) }
+  }
+  if (got.status < 200 || got.status > 299) {
+    if (!(route.lane(lane)?.serviceWords ?? false)) {
+      return { parsed: null, status: got.status, error: refusalWords(name, got.status) }
+    }
+    const words = catalogueBody.serviceWordsOf(wirecore.parse(got.body))
+    const status = got.status == 400 && catalogueBody.wordsNameTheKey(words) ? 401 : got.status
+    const said = words.message ?? words.code
+    return { parsed: null, status, error: `${status == 401 || status == 403 ? `${name} models endpoint refused the credential (HTTP ${got.status})` : refusalWords(name, got.status)}${said != null ? ` \u{2014} ${said}` : ""}`, said }
+  }
+  const parsed = wirecore.parse(got.body)
+  if (parsed == null) {
+    return { parsed: null, status: got.status, error: catalogueBody.MODELS_ENDPOINT_NOT_JSON }
+  }
+  return { parsed, status: got.status, error: "" }
+}
+
+door function reading(lane: string): Reading | null {
+  return readings.get(lane)
+}
+
+door function due(lane: string, force: bool, now: int): bool {
+  const cached = readings.get(lane)
+  if (cached == null || force) {
+    return true
+  }
+  return catalogueKeep.due(cached.lastAttemptAtMs ?? cached.fetchedAtMs, now)
+}
+
+door function landed(lane: string, tally: int, now: int) {
+  readings.set(lane, { fetchedAtMs: now, tally })
+}
+
+door function attempted(lane: string, now: int) {
+  readings.set(lane, { fetchedAtMs: 0, lastAttemptAtMs: now, tally: 0 })
+}
+
+door function failed(lane: string, error: string, status: int, now: int): bool {
+  const cached = readings.get(lane)
+  const refused = status == 401 || status == 403
+  readings.set(lane, { fetchedAtMs: refused ? 0 : (cached?.fetchedAtMs ?? 0), lastAttemptAtMs: now, lastError: error, tally: cached?.tally ?? 0 })
+  return refused
+}
+
+door function mirror(lane: string, models: Live[], read: Reading) {
+  lives.set(lane, models)
+  readings.set(lane, read)
+}
+
+door function forget() {
+  readings = new Map()
+}
+
+function unread(): Source {
+  return { kind: "unread", count: 0, tally: 0, fetchedAtMs: 0 }
+}
+
+function live(count: int, tally: int, fetchedAtMs: int): Source {
+  return { kind: "live", count, tally, fetchedAtMs }
+}
+
+function day(ms: int): string {
+  return dates.iso(ms).slice(0, 10)
+}
+
+function ordered(a: string, b: string): int {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+type Live = { id: string, created: int, ownedBy?: string, contextWindow?: int, outputMax?: int, displayName?: string, free?: bool, other?: bool, aliases?: string[], deprecation?: string, reasoning?: bool, reasoningType?: string, efforts?: string[], defaultEffort?: string, vision?: bool, tools?: bool, supportsDynamicTools?: bool, pricing?: Pricing, supportedParameters?: string[], inputModalities?: string[], providers?: Provider[] }
+
+type Provider = { provider: string, status: string, contextLength?: int, supportsTools?: bool }
+
+type Pricing = { input: float, output: float, cacheRead?: float, cacheWrite?: float, currency: string, tiers?: PriceTier[] }
+
+type PriceTier = { minPromptTokens: int, input?: float, output?: float, cacheRead?: float, cacheWrite?: float }
+
+type Pin = { id: string, contextWindow?: int, outputMax?: int }
+
+type Snapshot = { models: Live[], tally: int, fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
+
+type ListRoad = { url: string, headers: Map<string, string> }
+
+type Listed = { models: Live[], tally: int, error: string, status: int, unread?: bool, said?: string }
+
+cache(16) let lives: Map<string, Live[]> = new Map()
+
+function fetchLiveWith(lane: string, typed: string | null): Listed uses files, shell, network, secrets {
+  return fetchLiveOn(lane, typed, null)
+}
+
+function fetchLiveOn(lane: string, typed: string | null, other: ListRoad | null): Listed uses files, shell, network, secrets {
+  const line = route.lane(lane)
+  const road = compatChatCallModel.road(lane)
+  if (line == null || road == null) {
+    return { models: [], tally: 0, error: `${lane} has no live model list`, status: 0 }
+  }
+  const own = road.list
+  if (own != null && typed == null) {
+    return own(other)
+  }
+  const label = line.listLabel ?? line.label ?? lane
+  const got = other != null ? fetchRoadModelsBodyOn(lane, label, other) : fetchRoadModelsBodyWith(lane, label, `${compatRoadAccounts.apiBase(lane)}${line.modelsPath ?? "/models"}`, typed)
+  if (got.error != "") {
+    return { models: [], tally: 0, error: got.error, status: got.status, said: got.said }
+  }
+  const refusing = road.refusedBody
+  const refusedWith = refusing == null ? 0 : refusing(got.parsed)
+  if (refusedWith != 0) {
+    return { models: [], tally: 0, error: refusalWords(label, refusedWith), status: refusedWith }
+  }
+  const bare = road.bareList ?? false
+  const parsed = got.parsed
+  let data: json.Value = wirecore.at(parsed, "data")
+  if (bare && parsed != null && parsed.kind == "list") {
+    data = parsed
+  }
+  if (data == null || data.kind != "list") {
+    return { models: [], tally: 0, error: bare ? `${label} models endpoint returned neither a model array nor a data array` : `${label} models endpoint returned no data array`, status: got.status }
+  }
+  let seen: string[] = []
+  let read: Live[] = []
+  let tally = 0
+  for (const raw of data.list) {
+    const model = road.decode(raw)
+    if (model == null || (model.other ?? false)) {
+      tally += 1
+      continue
+    }
+    if (model.id == "") {
+      continue
+    }
+    if (seen.includes(model.id.toLowerCase())) {
+      continue
+    }
+    seen.push(model.id.toLowerCase())
+    read.push(model)
+  }
+  const stable = line.stable ?? false
+  const sorted = (line.asListed ?? false) ? read : read.sorted((a, b) => {
+    const rank = road.rank
+    const ahead = rank == null ? 0 : rank(a) - rank(b)
+    return ahead != 0 ? ahead : a.created != b.created ? b.created - a.created : stable ? 0 : ordered(a.id, b.id)
+  })
+  const unread = road.listUnread
+  return { models: sorted, tally: road.tally ? tally : 0, error: unread == null ? "" : unread(data.list.length, read.length), status: got.status }
+}
+
+door function kept(lane: string): Live[] {
+  return lives.get(lane) ?? []
+}
+
+door function keep(lane: string, next: Live[]): bool {
+  const changed = (lives.get(lane) ?? []) != next
+  lives.set(lane, next)
+  return changed
+}
+
+function held(lane: string): Snapshot | null {
+  const read = reading(lane)
+  if (read == null) {
+    return null
+  }
+  return { models: kept(lane), tally: read.tally, fetchedAtMs: read.fetchedAtMs, lastAttemptAtMs: read.lastAttemptAtMs, lastError: read.lastError }
+}
+
+function getCached(lane: string): Snapshot | null {
+  return accountSlots.credentialed(lane) ? held(lane) : null
+}
+
+function refresh(lane: string, force: bool, now: int): Refreshed uses clock, files, shell, network, secrets {
+  if (!compatChatCallModel.credentialed(lane) || !catalogueGate.catalogueTrafficVerdict(lane).allowed || !due(lane, force, now)) {
+    return "idle"
+  }
+  const before = reading(lane)
+  const signedRoad = compatChatCallModel.road(lane)?.listRoad
+  const listed = fetchLiveOn(lane, null, signedRoad == null ? null : signedRoad(now))
+  let changed = false
+  if (listed.error == "") {
+    changed = keep(lane, listed.models) && before != null && before.fetchedAtMs > 0
+    if (listed.unread ?? false) {
+      attempted(lane, now)
+    } else {
+      landed(lane, listed.tally, now)
+      const shot: Snapshot = { models: listed.models, tally: listed.tally, fetchedAtMs: now }
+      catalogueKeep.keep(lane, json.stringify(shot))
+    }
+  } else if (failed(lane, listed.error, listed.status, now)) {
+    keep(lane, [])
+    catalogueKeep.drop(lane)
+  }
+  catalogueEpoch.bumpCatalogueEpoch()
+  return changed ? "changed" : "read"
+}
+
+function primed() uses files, shell {
+  for (const each of laneList.LANES) {
+    const text = reading(each.lane) == null ? catalogueKeep.kept(each.lane) : null
+    if (text == null) {
+      continue
+    }
+    try {
+      const shot: Snapshot = json.parse(text)
+      mirror(each.lane, shot.models, { fetchedAtMs: shot.fetchedAtMs, tally: shot.tally })
+    } catch {
+    }
+  }
+}
+
+function readIfPending(lane: string, now: int) uses clock, files, shell, network, secrets {
+  if (reading(lane) == null && !contextWindowWarmup.refreshing(lane)) {
+    refresh(lane, false, now)
+  }
+}
+
+function listedModel(lane: string, snapshot: Snapshot | null, id: string): Live | null {
+  if (snapshot == null) {
+    return null
+  }
+  const road = compatChatCallModel.road(lane)
+  const wanted = (road == null ? id.trim() : road.wireId(id)).toLowerCase()
+  return snapshot.models.find(row => row.id.toLowerCase() == wanted) ?? snapshot.models.find(row => (row.aliases ?? []).some(alias => alias.toLowerCase() == wanted))
+}
+
+function pinOf(lane: string, id: string): Pin | null {
+  const pin = compatChatCallModel.road(lane)?.pin
+  return pin == null ? null : pin(id)
+}
+
+function rows(lane: string): Rows {
+  const road = compatChatCallModel.road(lane)
+  if (road == null) {
+    return { rows: [], source: unread() }
+  }
+  const snapshot = getCached(lane)
+  if (snapshot == null || snapshot.fetchedAtMs <= 0) {
+    return { rows: [], source: unread() }
+  }
+  const flavors = route.lane(lane)?.flavors ?? []
+  let out: Row[] = []
+  for (const model of snapshot.models) {
+    const row = road.row(model, snapshot.fetchedAtMs)
+    out.push(row)
+    if (!model.id.includes(":")) {
+      for (const flavor of flavors) {
+        out.push({ ...row, id: `${row.id}:${flavor}`, displayName: `${row.displayName}:${flavor}` })
+      }
+    }
+  }
+  return { rows: out, source: live(out.length, snapshot.tally, snapshot.fetchedAtMs) }
+}
+
+function sourceWords(lane: string): string | null {
+  const snapshot = getCached(lane)
+  const source = rows(lane).source
+  const failedWith = snapshot?.lastError
+  if (failedWith != null && failedWith != "") {
+    return failedWith
+  }
+  if (source.kind != "live") {
+    return null
+  }
+  return `${source.count} text ${source.count == 1 ? "model" : "models"} live${source.tally > 0 ? `${itemGap.GAP}${source.tally} of other lines not listed` : ""}`
+}
+
+function contextWindowFor(lane: string, model: string): int | null {
+  return listedModel(lane, held(lane), model)?.contextWindow ?? pinOf(lane, model)?.contextWindow
+}
+
+function outputMaxFor(lane: string, model: string): int | null {
+  return listedModel(lane, held(lane), model)?.outputMax ?? pinOf(lane, model)?.outputMax
+}
+
+function newest(lane: string): string | null {
+  const snapshot = held(lane)
+  const road = compatChatCallModel.road(lane)
+  if (snapshot == null || road == null) {
+    return null
+  }
+  return snapshot.fetchedAtMs > 0 && snapshot.models.length > 0 ? road.row(snapshot.models[0], snapshot.fetchedAtMs).id : null
+}

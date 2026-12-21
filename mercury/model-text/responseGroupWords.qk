@@ -1,0 +1,27 @@
+const SEARCH = { today: "", text: "Find and load tools by name or purpose. Use select:Name for an exact name." }
+
+const SERVER = { today: "", text: "Use tools from the {server} MCP server." }
+
+const CREW = { today: "", text: "Run crewmates and skills. Ask a user or an advisor." }
+
+const LANGUAGE = { today: "", text: "Use language servers for navigation, diagnostics, refactors and formatting." }
+
+const SYNTAX = { today: "", text: "Search syntax trees. Edit code and notebook cells." }
+
+const CHECKS = { today: "", text: "Run tests, builds, applications and the debugger." }
+
+const PROJECT = { today: "", text: "Inspect project records, Git changes, worktrees and transactions." }
+
+const WEB = { today: "", text: "Search the web, fetch pages, use the browser or control the desktop." }
+
+const DOCUMENTS = { today: "", text: "Create or read documents. Edit text, process video and evaluate evidence." }
+
+const MEMORY = { today: "", text: "Find or update memory. Check context, set a checkpoint or rewind." }
+
+const JOBS = { today: "", text: "Manage services, tasks, process output and shell jobs." }
+
+const SCHEDULE = { today: "", text: "Schedule actions and wake times. List or remove schedules." }
+
+const RESOURCES = { today: "", text: "List MCP resources. Read a resource." }
+
+const EXTENSIONS = { today: "", text: "Use connected extension tools." }

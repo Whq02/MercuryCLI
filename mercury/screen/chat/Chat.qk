@@ -1,0 +1,1119 @@
+const PR_STATUS_POLL_MS = 60000
+const HEAD_STALE_MS = 5000
+const NAP = 20
+const LISTEN = 500
+const WORK_REST = 5000
+
+type Asked = { act: chat.Act, released: bool }
+
+function run(target: route.Target, selector: string, allowCommands: bool, record: string, setting: string, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
+  showOpening(record)
+  const preview = chat.adoptOpening(record)
+  if (preview != null) {
+    chat.presentRootWindow(preview, clock.now())
+    watch()
+  }
+  const landing = bornSession.firstBirthPending()
+  const hosted = landing || focusedConnector.hasFocusedSession()
+  const opened = hosted ? joinedRecord(record, setting) : conversationRecovery.open(record, setting)
+  if (opened == null) {
+    return 70
+  }
+  runtimePosture.markSessionPosture("oculus")
+  let chatting: chat.Chatting = { target, selector, allowed: allowCommands, kept: opened, status: opened.status, pending: null, effort: effortCommand.session(), prompted: [] }
+  if (!landing) {
+    crew.attach(record)
+    const briefWarning = useChatSession.joined(record, selector)
+    if (briefWarning != "") {
+      chat.end()
+      screen.error(`${glyphs.GLYPH.warn} ${briefWarning}`)
+    }
+    runCoordinator.foldResumedRunForBoot(resolveOwner.processMainOwner())
+  }
+  if (!hosted) {
+    const history = transcriptReader.past(record).history
+    resumeHydration.hydrateResumedRun(record, history)
+    sessionStart.runSessionStartHooks(history.length > 0 ? "resumed" : "new", processState.getSessionId(), selector)
+  }
+  const start = sessionStart.takeFirstPrompt()
+  if (start != null) commandQueue.enqueuePendingNotification({ value: start, skipSlashCommands: true, ridesNextWords: first != "", origin: "hook" }, clock.now())
+  terminalExperience.arm(terminalExperience.resolveTerminalExperience())
+  terminalProfile.fitMarks()
+  terminalWrite.armTabRing(globalConfig.getGlobalConfig().terminalProgressBarEnabled && capabilities.isProgressReportingAvailable(), terminalWrite.multiplexer())
+  terminalQuerier.armTerminalProbe(terminalQuerier.planTerminalProbe())
+  const unheld = concurrentSessions.jobRefusal()
+  if (unheld != null) {
+    chat.end()
+    screen.error(unheld)
+    return 1
+  }
+  if (chat.alive() || openWindow()) {
+    processState.setIsInteractive(true)
+    if (!landing) {
+      registerInteractiveWindow()
+    }
+    const receipts = useSeatReceipts.useSeatReceipts()
+    const status = shown(allowCommands, chatting, first)
+    seatReceipts.unsubscribeSeatReceipts(receipts)
+    useComputerPilot.left()
+    useChatAsks.seatAsksLeft()
+    if (!landing) {
+      useChatSession.left(record, chatting.kept.status)
+      crew.leave()
+    }
+    if (!hosted) {
+      sessionStart.runSessionEndHooks("quit", processState.getSessionId())
+    }
+    return status
+  }
+  const unresumed = hopIntoSession.resumeDueLanded()
+  if (unresumed != "") {
+    screen.error(unresumed)
+  }
+  const status = lined(allowCommands, chatting)
+  crew.close()
+  useChatAsks.seatAsksLeft()
+  useChatSession.left(record, chatting.kept.status)
+  sessionStart.runSessionEndHooks("quit", processState.getSessionId())
+  return status
+}
+
+function joinedRecord(record: string, setting: string): transcriptsWriter.Kept | null uses files, shell, screen, clock, random {
+  if (bornSession.firstBirthPending()) {
+    return { record, setting, status: 0, last: "", effort: "" }
+  }
+  const found = transcriptReader.read(record)
+  return found == null ? null : { record, setting, status: found.status, last: found.last, effort: "" }
+}
+
+function lined(allowCommands: bool, mut chatting: chat.Chatting): int uses files, shell, screen, network, clock, random, secrets, memory {
+  while (true) {
+    if (screen.isTerminal()) {
+      screen.write("> ")
+    }
+    const line = typed()
+    if (line == null) {
+      return chatting.status
+    }
+    const ran = submitLine.commanded(chatting, line)
+    if (ran == "close") {
+      return chatting.status
+    }
+    if (ran == "raw" && !submitLine.entered(chatting.target, chatting.selector, allowCommands, chatting, operatorInput.cli(line), [])) {
+      return 70
+    }
+  }
+}
+
+function registerInteractiveWindow() uses files, shell, network, clock, random, screen, secrets, memory {
+  concurrentSessions.registerSession("interactive")
+  prefixRecordStore.sweepAtBoot()
+  windowLeaves.armWindowLeaves()
+  sessionScheduleBridge.registerLocalWakeSink()
+  ensureDaemon.ensureAtBoot()
+  useExtensions.useExtensions()
+  useComputerPilot.useComputerPilot()
+}
+
+function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
+  useMercuryTokens.loadTheme()
+  oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
+  sessionAccentState.loadSessionCritter()
+  healthCertSnapshot.refreshHealthCertSnapshot()
+  derived.loadCopyOnSelect()
+  promptHistory.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
+  promptDraft.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
+  const switchedOff = processState.getIsRemoteMode() ? null : sovereignKillswitch.checkAndDisableSovereignIfNeeded()
+  const landing = bornSession.firstBirthPending()
+  const made = fresh(chatting, landing)
+  chat.hold(false)
+  if (chat.dressed(made, clock.now())) {
+    watch()
+  }
+  if (landing) {
+    main.armInteractiveWindow()
+    registerInteractiveWindow()
+    const commandsNow = commands.getCommands(filesCwd.getOriginalCwd())
+    const statusNoticesNow = StatusNotices.read(chatting.selector)
+    const faultFactsNow = AssistantTextMessage.readFacts()
+    const turnEndPingNow = useTurnEndPing.pingBytes()
+    chat.setAppState(state => ({ ...state, commands: commandsNow, statusNotices: statusNoticesNow, faultFacts: faultFactsNow, turnEndPing: turnEndPingNow }))
+    chat.repaint(clock.now())
+  }
+  useSkillsChange.start(filesCwd.getOriginalCwd(), chat.generation())
+  const unresumed = hopIntoSession.resumeDueLanded()
+  if (unresumed != "") {
+    chat.warned(unresumed, clock.now())
+  }
+  ConcourseScreen.warm(true)
+  tipScheduler.tipPacing(clock.now())
+  if (switchedOff != null) {
+    chat.toast(switchedOff, clock.now())
+  }
+  useAuthWallHold.opened(clock.now())
+  useChatBoot.useChatBootNotices(clock.now())
+  useChatBoot.useChatBootStart()
+  useChatBoot.useChatBootLines()
+  chat.queue(first)
+  if (!focusedConnector.landingInFlight()) {
+    for (const held of sessionSend.takeLanded()) {
+      chat.queueWith(held.input, held.pastes)
+    }
+    chat.untoast("landing-hold", clock.now())
+  }
+  chat.entitled(landing ? "" : transcriptReader.past(chatting.kept.record).title)
+  follow()
+  index()
+  pullRequests()
+  phoneGlance.followPhoneGlance()
+  useChatCloudSeatAsk.started()
+  suggest()
+  hint()
+  notifications.watchNotices()
+  vitalsBus.watchVitals()
+  quietUpdateNotice.scheduleQuietUpdateNotice()
+  recents(focusedConnector.conversationIdHere())
+  KeybindingProviderSetup.KeybindingSetup()
+  chat.boarded(crew.boardLines())
+  if (focusedConnector.hasFocusedSession()) useChatFocusedSeat.bind()
+  sessionTitleMint.startSessionTitleMintWatch()
+  let holding: streamToScreen.Live | null = null
+  let awaitOperator = false
+  while (true) {
+    chat.targeted(chatting.target)
+    const heard = await spawn asked(holding, awaitOperator, chatting.target)
+    for (const queueOp of commandQueue.takeQueueOperations()) {
+      if (!focusedConnector.hasFocusedSession()) transcriptsWriter.recordQueueOperation(chatting.kept.record, queueOp)
+    }
+    const chosenEffort = useSettingsChange.takeEffortChosen()
+    if (chosenEffort != null) {
+      chatting.effort = chosenEffort
+    }
+    const act = heard.act
+    holding = null
+    awaitOperator = (awaitOperator || heard.released) && act.kind != "submit"
+    if (act.kind == "board") {
+      chat.boarded(crew.boardLines())
+    }
+    let input = act.kind == "submit" ? act.input : null
+    let words = act.kind == "order" ? act.text : input?.text ?? ""
+    let images: dialog.Part[] = []
+    const pastes = act.kind == "submit" ? act.pastedContents : null
+    if (act.kind == "submit" && pastes != null && pastes.size > 0) {
+      const resolved = promptHistory.resolvePastedContents(promptHistory.historyHome(), act.input.text, pastes)
+      if (resolved.missing.length > 0) {
+        chat.handedBack(act.input.text, pastes, { key: "paste-ref-dangling", text: promptHistory.pasteUnavailableLine(resolved.missing[0]), color: "warning", priority: "high", timeoutMs: sessionSend.RECEIPT_TIMEOUT_MS }, clock.now())
+        chat.repaint(clock.now())
+        continue
+      }
+      input = operatorInput.expanded(act.input, resolved.pastedContents)
+      words = input.text
+      if (!focusedConnector.hasFocusedSession()) {
+        images = imageParts(resolved.pastedContents)
+      }
+    }
+    if (act.kind == "submit" && act.landingId == null && sessionSend.holdForLanding(act.input, act.pastedContents, words, clock.now())) {
+      chat.repaint(clock.now())
+      continue
+    }
+    const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? commandOrders.obey(words, chatting) : focusedConnector.hasFocusedSession() && submitLine.runsInSession(words) ? "raw" : submitLine.commanded(chatting, words)
+    chat.commandRan()
+    if (ran == "close") {
+      const last = act.kind == "close" ? chat.draftDue(clock.now(), true) : null
+      if (last != null) {
+        promptDraft.saveDraft(promptDraft.owner(), last)
+      } else if (act.kind != "close") {
+        promptDraft.deleteDraft(promptDraft.owner())
+      }
+      useChatFocusedSeat.left(clock.now())
+      chat.end()
+      if (!chat.hopping()) {
+        oasisBg.exitOasisBg()
+      }
+      promptHistory.settle(clock.now())
+      return chatting.status
+    }
+    if (ran == "done") {
+      chat.adviseShown(adviseWords())
+      chat.unstashed()
+      chat.repaint(clock.now())
+      continue
+    }
+    if (!(focusedConnector.hasFocusedSession() && focusedConnector.turnActive()) && (input == null || commands.lineSendsModelRequest(operatorInput.line(input)))) {
+      useAgentNeedsYou.turnBegan()
+      const wasBusy = chat.readAppState(state => state.busy)
+      chat.began(input, clock.now())
+      if (!wasBusy) {
+        spinnerVerbs.readCustomVerbs()
+        const tip = tipScheduler.turnTip(clock.now())
+        chat.setAppState(state => ({ ...state, live: { ...state.live, tip } }))
+      }
+    }
+    if (act.kind == "board" && focusedConnector.hasFocusedSession()) {
+      sessionSend.sendNotices(act.notices, clock.now())
+      continue
+    }
+    if (focusedConnector.hasFocusedSession() && act.kind == "submit") {
+      sessionSend.sendToSession(act.input, act.pastedContents, clock.now(), act.landingId)
+      continue
+    }
+    const alive = act.kind == "board" ? submitLine.sent(chatting.target, chatting.selector, allowCommands, chatting, null, attachmentDrain.noticeParts(act.notices, clock.now())) : input == null || submitLine.entered(chatting.target, chatting.selector, allowCommands, chatting, input, images)
+    if (!alive) {
+      screen.error(chat.end())
+      oasisBg.exitOasisBg()
+      return 70
+    }
+    const history = transcriptReader.history(chatting.kept.record)
+    useAuthWallHold.observed(history)
+    chat.gauged(TokenWarning.ofConversation(history, chatting.selector))
+    const spent = chat.readAppState(state => state.live)
+    chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
+    useAgentNeedsYou.turnEnded(history, clock.now())
+    if (CostThresholdDialog.costThresholdDue()) {
+      chat.surface(CostThresholdDialog.opened())
+    }
+    if (chatting.status != 130) {
+      holding = spent
+    }
+  }
+}
+
+function waitingOn(turn: streamToScreen.Live): streamToScreen.Live | null {
+  let running = 0
+  for (const seat of crew.seated()) {
+    if (seat.state == "running") {
+      running += 1
+    }
+  }
+  if (running == 0) {
+    chat.setAppState(state => ({ ...state, busy: false, status: "", live: streamToScreen.idle() }))
+    return null
+  }
+  const words = crewFacts.crewWaitingWords(running) ?? ""
+  chat.setAppState(state => ({ ...state, busy: true, status: words, live: { ...streamToScreen.start(turn.began), label: toolVerb.WAITING_VERB, received: turn.received, outputTokens: turn.outputTokens, spentTokens: turn.outputTokens } }))
+  return turn
+}
+
+function wokenLines(route: string, now: int) uses files, shell {
+  for (const wake of sessionScheduleBridge.takeDueLocalWakes(now)) {
+    const step = localWake.localWakeStep(laneWall.sessionLaneWall(route, now), now, dates.iso(now), wake.heldSince, wake.facts)
+    if (step.step == "wait") {
+      sessionScheduleBridge.armLocalWake(max(1, (step.delayMs + 999) / 1000), wake.prompt, wake.facts, now, step.heldSince)
+    } else {
+      commandQueue.enqueuePendingNotification({ value: systemNotice.wake(wake.prompt, step.origin), priority: "later", skipSlashCommands: true, origin: "saturn", workload: "cron" }, now)
+    }
+  }
+}
+
+function asked(holding: streamToScreen.Live | null, awaitOperator: bool, target: route.Target): Asked uses files, shell, clock, random, screen, secrets {
+  let held = holding
+  let released = false
+  let waited = LISTEN
+  let act = chat.taken()
+  while (act.kind == "none") {
+    wokenLines(target.family, clock.now())
+    const queued = commandQueue.dequeueOperatorLine(clock.now())
+    if (queued != null) {
+      chat.drained([], attachmentDrain.queuedInputs())
+      return { act: { kind: "submit", input: queued.value, pastedContents: queued.pastedContents ?? new Map() }, released }
+    }
+    const wake = commandQueue.takeWake(clock.now())
+    if (wake != null) return { act: { kind: "board", notices: [wake] }, released }
+    const turn = held
+    if (turn != null && chat.stopped()) {
+      held = null
+      released = true
+      chat.setAppState(state => ({ ...state, busy: false, status: "", live: streamToScreen.idle() }))
+    } else if (waited >= LISTEN) {
+      waited = 0
+      useSettingsChange.useSettingsChange(target)
+      if (turn != null) {
+        held = waitingOn(turn)
+      }
+      if (!awaitOperator && !released) {
+        const lines = crew.news()
+        if (lines.length > 0) {
+          return { act: { kind: "board", notices: lines }, released }
+        }
+        const ended = shellTaskState.drain("")
+        if (ended.length > 0) {
+          return { act: { kind: "board", notices: ended }, released }
+        }
+      }
+    }
+    const ticket = chat.listenForInput()
+    if (ticket != null) {
+      const since = clock.now()
+      clock.wait(ticket, held != null || chat.lineHeld() ? NAP : LISTEN)
+      waited += max(1, clock.now() - since)
+    }
+    act = chat.taken()
+  }
+  return { act, released }
+}
+
+function looking(mine: int): int uses files, shell, screen, network, clock, random, secrets {
+  let wait = 0
+  let frameAt = clock.now()
+  let missionSeen = -1
+  let viewSaved = chat.expandedView()
+  while (wait >= 0 && chat.generation() == mine) {
+    if (chat.held()) {
+      pace.beat(NAP, "the window is held by a hop")
+      continue
+    }
+    const input = screen.keys(max(0, wait - (clock.now() - frameAt)))
+    if (input != null && input != "") clock.budget(16)
+    frameAt = clock.now()
+    wait = chat.pass(input, frameAt)
+    if (chat.generation() != mine) {
+      break
+    }
+    if (chat.readingRoot()) {
+      continue
+    }
+    const order = chat.ordered()
+    if (order != "") {
+      crewOrder(order)
+    }
+    const route = chat.routed()
+    if (route != "") {
+      wait = SurfaceRouter.overChat(route, clock.now()) ? 0 : -1
+      continue
+    }
+    terminalQuerier.applyGroundReply()
+    holdToTalk.tick(frameAt)
+    useComposerVoice.useComposerVoiceReceipt(clock.now())
+    wait = useComposerVoice.holdWait(wait)
+    toolExecution.followShownMode()
+    for (const flag of chat.flagsUsed()) {
+      globalConfig.saveGlobalConfig(flag, true)
+    }
+    if (chat.sendNowAsked()) {
+      const receipt = focusedConnector.sendNow()
+      if (receipt.outcome == "refused") {
+        const words = notificationQueue.splitWayOut(receipt.detail ?? "no reason given")
+        chat.toast({ key: "send-now", text: words.text, wayOut: words.wayOut, priority: "immediate" }, clock.now())
+      }
+    }
+    if (chat.suspendAsked()) {
+      instanceStopContinue.stopChatForSuspend()
+    }
+    daemonCommand.tick(clock.now())
+    ownedDaemon.pokeChanges()
+    SurfaceRouter.seatWaitTick()
+    runCommand.tick()
+    accountsCommand.tick(clock.now())
+    extensionsCommand.tick(clock.now())
+    HelmLanesRail.lanesTick()
+    if (grammarInk.ready()) {
+      chat.repaint(clock.now())
+    }
+    useComputerPilot.tick()
+    useChatAsks.seatAsksTick()
+    workbenchCommand.tick()
+    workbenchProjection.tick(clock.now())
+    useChatTitle.keptAwake()
+    const home = MercuryHome.takeLanded()
+    if (home != null) {
+      chat.setAppState(state => ({ ...state, homeFacts: home }))
+      chat.repaint(clock.now())
+    }
+    if (chat.backgroundAsked()) {
+      const receipt = focusedConnector.backgroundShell()
+      if (receipt.outcome != "applied") {
+        chat.toast({ key: "background-shell", text: receipt.detail ?? "no reason given", priority: "immediate" }, clock.now())
+      }
+    }
+    if (chat.clipboardHintDue(clock.now()) && imagePaste.hasImageInClipboard()) {
+      chat.clipboardHinted(clock.now())
+      chat.repaint(clock.now())
+    }
+    const asked = chat.completing()
+    if (asked != null) {
+      chat.shellCompleted(asked, shellCompletion.getShellCompletions(asked.input, asked.at))
+      chat.repaint(clock.now())
+    }
+    const wanted = chat.imaging()
+    if (wanted != null) {
+      startPaste(wanted, mine)
+      chat.repaint(clock.now())
+    }
+    const transcript = chat.transcriptExport()
+    if (transcript != null) {
+      chat.transcriptExported(useChatSearch.exportTranscriptToEditor(transcript, clock.now()), clock.now())
+      chat.repaint(clock.now())
+    }
+    const positions = chat.lspPositions()
+    if (positions.length > 0) {
+      toolViewsLsp.learnSymbols(positions, filesCwd.getCwd(""))
+      chat.repaint(clock.now())
+    }
+    const explain = chat.explainRequest()
+    if (explain != null) {
+      useChatAsks.explain(explain)
+    }
+    const draft = chat.editing()
+    if (draft != null) {
+      chat.repaint(clock.now())
+      chat.externallyEdited(draft, promptEditor.editPromptInEditor(draft), clock.now())
+      chat.repaint(clock.now())
+    }
+    const revision = tasks.tasksUpdatedRevision()
+    if (revision != missionSeen) {
+      missionSeen = revision
+      const listed: tasks.Task[] = tasks.listSessionMission() catch { [] }
+      chat.missioned(tasks.isTaskToolsEnabled() ? listed : [])
+      chat.repaint(clock.now())
+    }
+    const view = chat.expandedView()
+    if (view != viewSaved) {
+      viewSaved = view
+      globalConfig.saveGlobalConfig("expandedView", view)
+    }
+    if (BackgroundTasksDialog.refresh()) {
+      chat.repaint(clock.now())
+    }
+    if (SamplesListView.refresh(clock.now())) {
+      chat.repaint(clock.now())
+    }
+    obligationsBridge.publishObligationsAttention(clock.now())
+    const url = chat.followed(clock.now())
+    if (url != "" && shell.env("TERM_PROGRAM") != "vscode") {
+      const fault = links.open(url)
+      if (fault != "") {
+        chat.note(fault)
+        chat.repaint(clock.now())
+      }
+    }
+    const text = chat.copied()
+    if (text != "") {
+      copy(text)
+    }
+    if (chat.boarding(clock.now())) {
+      chat.boarded(crew.boardLines())
+    }
+    useFinishMarks.marked(focusedConnector.focusedSessionId(), clock.now())
+  }
+  useFinishMarks.left(clock.now())
+  return 0
+}
+
+function crewOrder(order: string) uses files, shell, screen, network, clock, random, secrets {
+  const id = order.slice(order.indexOf(" ") + 1)
+  if (order.startsWith("compact ")) {
+    const refusal = focusedConnector.hasFocusedSession() ? focusedConnector.compactAgent(id) : crew.requestCompact(id)
+    if (refusal != "") {
+      chat.warned(refusal, clock.now())
+    }
+    return
+  }
+  if (order == "pause all" && !focusedConnector.hasFocusedSession() && (focusedConnector.focusReleased() || bornSession.firstBirthPending())) {
+    chat.pauseAnswered(crewPauseDoor.CREW_PAUSE_BLANK)
+    return
+  }
+  if (!focusedConnector.hasFocusedSession() || !(order.startsWith("stop ") || order.startsWith("cut ") || order.startsWith("resume ") || order.startsWith("say ") || order == "kill all" || order == "pause all")) {
+    crew.obey(order)
+  } else if (order == "kill all") {
+    const receipt = focusedConnector.stopAgent("*", operatorStop.CREWMATE_KILL_ALL)
+    if (receipt.outcome == "refused") {
+      chat.warned(receipt.detail ?? "no reason given", clock.now())
+    }
+  } else if (order == "pause all") {
+    const next = !(focusedConnector.workRoster().pauseGate?.paused ?? false)
+    chat.pauseAnswered(crewPauseDoor.hostedPause(daemonVerbs.pauseGate(focusedConnector.focusedSessionId(), next, clock.now()), next))
+  } else if (order.startsWith("say ")) {
+    const cut = id.indexOf("\n")
+    const name = cut < 0 ? id : id.slice(0, cut)
+    const text = cut < 0 ? "" : id.slice(cut + 1)
+    const receipt = focusedConnector.resumeAgent(name, text)
+    chat.delivered(name, text, receipt.outcome == "refused" ? { outcome: "refused", detail: receipt.detail ?? "no reason given" } : { outcome: (receipt.detail ?? "").includes("\"queued\":true") ? "queued" : "resumed", detail: "" })
+  } else if (order.startsWith("resume ")) {
+    const receipt = focusedConnector.resumeAgent(id, null)
+    chat.resumed(id, receipt.outcome == "applied" ? "" : receipt.detail ?? "no reason given")
+  } else {
+    const receipt = focusedConnector.stopAgent(id, order.startsWith("cut ") ? operatorStop.CREWMATE_INTERRUPT_BY_OPERATOR : null)
+    if (receipt.outcome == "refused") {
+      chat.stopRefused(id, receipt.detail ?? "no reason given")
+    }
+  }
+}
+
+door function startPaste(wanted: chat.Imaging, generation: int) uses files, shell, clock, random, screen {
+  jobs.kept(spawn handlePaste(wanted, generation))
+}
+
+function handlePaste(wanted: chat.Imaging, generation: int) uses files, shell, clock, random, screen {
+  try {
+    const work = spawn pastedImages(wanted, generation)
+    await work
+  } catch (e: Fault) {
+    if (generation == chat.generation()) chat.imageFailed(`${e.what} at ${e.at}`, clock.now())
+  } finally {
+    if (generation == chat.generation()) {
+      chat.imageSettled()
+      chat.repaint(clock.now())
+    }
+  }
+}
+
+function attachImage(image: imagePaste.ImageWithDimensions, filename: string | null, path: string | null) uses files, shell, clock, random, screen {
+  const paste = chat.imagePasted(image, filename, path, clock.now())
+  if (paste != null) {
+    imageStore.storeImage(paste)
+  }
+}
+
+function pastedImages(wanted: chat.Imaging, generation: int) uses files, shell, clock, random, screen {
+  const model = chat.readAppState(state => state.model) ?? ""
+  try {
+    if (wanted.kind == "text") {
+      const text = imagePaste.readClipboardText()
+      if (generation != chat.generation()) return
+      if (text != "") {
+        chat.textPasted(text)
+        return
+      }
+    }
+    if (wanted.kind != "paths") {
+      const image = imagePaste.getImageFromClipboard(model)
+      if (generation != chat.generation()) return
+      if (image != null) {
+        attachImage(image, null, null)
+      } else {
+        chat.noImage(wanted.kind == "chord", shell.env("SSH_TTY") != null, clock.now())
+      }
+      return
+    }
+    const windows = files.system() == "windows"
+    const candidates = useComposerAttachments.splitPasteCandidates(wanted.text)
+    const wsl = files.system() == "linux" && candidates.some(imagePath.windowsCandidate) && environmentEnv.isWslEnvironment()
+    let handled = 0
+    let translated = false
+    let remaining: string[] = []
+    for (const raw of candidates) {
+      const path = wsl ? imagePath.inWsl(raw) : null
+      if (generation != chat.generation()) return
+      const candidate = path ?? raw
+      if (path != null) translated = true
+      if (!imagePath.isImageFilePath(candidate, windows)) {
+        remaining.push(candidate)
+        continue
+      }
+      const found = imagePaste.tryReadImageFromPath(candidate, model) catch (e) {
+        handled += 1
+        if (generation == chat.generation()) chat.imageFailed(e.message, clock.now())
+        continue
+      }
+      if (generation != chat.generation()) return
+      if (found == null) {
+        remaining.push(candidate)
+        continue
+      }
+      handled += 1
+      attachImage(found.image, paths.basename(windows ? "windows" : "posix", found.path), found.path)
+    }
+    if (handled > 0 || translated) {
+      chat.textPasted(remaining.join("\n"))
+      return
+    }
+    if (files.system() == "macos" && candidates.some(candidate => macScreenshot(candidate))) {
+      const image = imagePaste.getImageFromClipboard(model)
+      if (generation != chat.generation()) return
+      if (image != null) {
+        attachImage(image, null, null)
+        return
+      }
+    }
+    chat.textPasted(wanted.text)
+  } catch (e: imageResizer.ImageResizeError) {
+    if (generation == chat.generation()) chat.imageFailed(e.message, clock.now())
+  } catch (e: imageProcessor.ProcessorFault) {
+    if (generation == chat.generation()) chat.imageFailed(e.message, clock.now())
+  }
+}
+
+function macScreenshot(candidate: string): bool {
+  const cleaned = imagePath.asImageFilePath(candidate, false)
+  return cleaned != null && cleaned.includes("/TemporaryItems/") && cleaned.toLowerCase().includes("screencaptureui")
+}
+
+function copy(text: string) uses files, shell, screen, clock {
+  const system = files.system()
+  const path = osc.getClipboardPath(system)
+  const receipt = osc.setClipboardWithReceipt(text, system)
+  screen.write(receipt.sequence)
+  if (text.trim() != "") {
+    const settled = path == "osc52" || receipt.settled.length > 0
+    const said = osc.copyReceipt(settled ? path : "unsettled")
+    chat.toast({ key: "selection-copy", text: said.text, detail: said.detail == "" ? null : said.detail, priority: "immediate", timeoutMs: path == "native" && settled ? 2000 : 4000 }, clock.now())
+    chat.repaint(clock.now())
+  }
+}
+
+function imageParts(pastes: Map<int, configSchema.PastedContent>): dialog.Part[] uses files, shell, clock, screen, random {
+  let ids: int[] = []
+  for (const [id, paste] of pastes) {
+    if (paste.type == "image" && paste.content != "") {
+      ids.push(id)
+    }
+  }
+  let parts: dialog.Part[] = []
+  for (const id of ids.sort((a, b) => a - b)) {
+    const paste = pastes.get(id)
+    if (paste != null) {
+      const stored = imageStore.storedImageRefBlock(paste)
+      parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: stored == null ? paste.content : "", stored, pasteId: id, sourcePath: paste.sourcePath })
+    }
+  }
+  return parts
+}
+
+function openWindow(): bool uses files, shell, screen, clock, random, network, secrets {
+  return chat.begin(mouseCapture.isMouseCaptureEnabled(), flagRegistry.flagEnabled("MERCURY_POINTER_SHAPE"), files.system(), shell.env("TERM_PROGRAM") == "vscode", capabilities.keyboardModes())
+}
+
+function windowDefaults(): AppStateStore.AppState uses files, shell, screen, clock, random, network, secrets {
+  let state = AppStateStore.getDefaultAppState()
+  state.system = files.system()
+  state.terminal = shell.env("TERM_PROGRAM") == "vscode" ? "vscode" : ""
+  state.shiftEnter = composerConfig.supportsShiftEnter()
+  state.composer.hasUsedStash = globalConfig.hasUsedStash()
+  state.composer.hasUsedBackslashReturn = globalConfig.getGlobalConfig().hasUsedBackslashReturn == true
+  state.composer.vim = useVimInput.start(globalConfig.getGlobalConfig().editorMode == "vim")
+  state.prFooter = globalConfig.getGlobalConfig().prStatusFooterEnabled != false
+  state.backgroundKey = interruptKeys.backgroundKeyOn()
+  state.advise = adviseWords()
+  state.depth = compositor.depth()
+  state.zone = localtime.load()
+  state.user = TranscriptNameplate.operatorName()
+  state.home = shell.env(state.system == "windows" ? "USERPROFILE" : "HOME") ?? ""
+  return state
+}
+
+type Opening = { version: int, record: string, view: chat.RootWindow | null }
+
+let opening: Opening = { version: 0, record: "", view: null }
+
+door function readyOpening(version: int, view: chat.RootWindow) {
+  if (opening.version == version) {
+    opening.view = view
+  }
+}
+
+function openingHistory(record: string): transcriptReader.Past uses files, clock {
+  const head = historyParts.historyHead(record)
+  const span = sessionStoragePortable.LITE_READ_BUF_SIZE
+  if (head.end - head.start > span) {
+    const tail = transcriptReader.readTranscriptTailSync(record, span + 1)
+    const edge = tail.indexOf("\n")
+    if (edge >= 0) {
+      const window = transcriptsFold.fold(tail.slice(edge + 1)) catch { return transcriptReader.past(record) }
+      if (window.past.history.length > 0) return window.past
+    }
+  }
+  return transcriptReader.past(record)
+}
+
+function prepareOpening(version: int, record: string, dir: string, model: string, effort: string): int uses files, shell, screen, clock, random, network, secrets {
+  const past = openingHistory(record)
+  if (past.history.length > 0) {
+    const view = prepareRoot(past, dir, model == "" ? claimSession.recordedModelOf(past.history) : model, effort, record)
+    readyOpening(version, view)
+  }
+  return 0
+}
+
+door function warmOpening(record: string, dir: string, model: string, effort: string) uses files, shell, screen, clock, random, network, secrets {
+  if (record == opening.record) {
+    return
+  }
+  const version = opening.version + 1
+  opening = { version, record, view: null }
+  if (record != "") {
+    jobs.kept(spawn prepareOpening(version, record, dir, model, effort))
+  }
+}
+
+door function takeOpening(record: string): chat.RootWindow | null {
+  const hit = record == opening.record ? opening.view : null
+  opening = { version: opening.version + 1, record: "", view: null }
+  return hit
+}
+
+function showOpening(record: string): bool uses screen, clock {
+  const hit = takeOpening(record)
+  if (hit == null || !chat.rootFits(hit)) {
+    return false
+  }
+  return chat.presentOpening(record, hit, clock.now())
+}
+
+function showHistory(mut state: AppStateStore.AppState, past: transcriptReader.Past, selector: string) uses files, shell, clock, screen, random, secrets {
+  state.history = past.history
+  state.fold = past.fold
+  state.tokenWarning = TokenWarning.ofConversation(past.history, selector)
+  state.composer.nextPasteId = useComposerAttachments.highestHistoryReferenceId(past.history) + 1
+}
+
+function focusedModeOr(windowMode: permissionMode.PermissionMode): permissionMode.PermissionMode {
+  const seat = focusedConnector.focusedSessionId()
+  return (seat == "" ? null : daemonConnector.permissionMode(seat)) ?? windowMode
+}
+
+function prepareRoot(past: transcriptReader.Past | null = null, dir: string = "", model: string = "", effort: string = "", record: string = ""): chat.RootWindow uses files, shell, screen, clock, random, network, secrets {
+  let state = windowDefaults()
+  const selector = model == "" ? engineModel.getEngineModel() : model
+  state.model = selector
+  state.usageFamilies = providerUsage.providerFamilyPresences([routeLaw.declaredRouteOf(selector) ?? "unrecognised"], selector)
+  state.effort = past == null ? (bootBirthFacts.bootBirthFacts().effort ?? "") : effort
+  const cwd = dir == "" ? filesCwd.getCwd("") : dir
+  state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", cwd)
+  state.branch = dir == "" || dir == filesCwd.getCwd("") ? branch() : ""
+  if (past == null) {
+    const typed = earlyInput.openingDraft()
+    if (typed != "") state.composer = pendingInput.initSession(state.composer, null, typed)
+    state.homeFacts = MercuryHome.firstFacts(selector, cwd)
+  } else {
+    showHistory(state, past, selector)
+    state.crew = useChatFocusedSeat.savedSeats(record)
+  }
+  const permissionContext = permissionDoor.toolPermissionContext()
+  state.permissionMode = focusedModeOr(permissionContext.mode)
+  state.sovereignAvailable = permissionContext.isBypassPermissionsModeAvailable
+  state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
+  state.motion = motionGovernor.readMotion()
+  state.strip = surfaceRoute.stripKeyMapHintOf("repl", surfaceRoute.presentStripStops(true), state.system)
+  state.deck = fullscreen.isDeckPaneActive()
+  state.expandedView = globalConfig.getGlobalConfig().expandedView == "tasks" ? "tasks" : "none"
+  return chat.prepareRootWindow(state, mouseCapture.isMouseCaptureEnabled(), flagRegistry.flagEnabled("MERCURY_POINTER_SHAPE"), files.system(), shell.env("TERM_PROGRAM") == "vscode", capabilities.keyboardModes())
+}
+
+function presentRoot(window: chat.RootWindow) uses screen, clock {
+  chat.hold(false)
+  chat.presentRootWindow(window, clock.now())
+}
+
+function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState uses files, shell, secrets, clock, random, screen, network {
+  const selector = chatting.selector
+  const record = chatting.kept.record
+  const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
+  let state = windowDefaults()
+  state.model = selector
+  state.effort = truth.supportsEffort ? truth.label : ""
+  const seat = focusedConnector.focusedSessionId()
+  if (seat != "") {
+    const facts = daemonConnector.modelFacts(seat)
+    state.model = facts.effective
+    state.pendingModel = useDisplayedSessionModel.pendingWords(facts.pendingSwitch)
+    state.effort = useDisplayedSessionModel.focusedEffortLabelOf(facts, chatting.effort)
+  }
+  if (!landing) {
+    state.commands = commands.getCommands(filesCwd.getOriginalCwd())
+  }
+  messagesMarkdown.detect()
+  CliHighlightedCode.detect()
+  SystemAPIErrorMessage.detect()
+  const cwd = filesCwd.getCwd("")
+  state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", cwd)
+  state.branch = branch()
+  state.homeFacts = MercuryHome.homeFacts(selector, cwd)
+  useApiKeyVerification.startReverify(false)
+  if (!landing) {
+    state.statusNotices = StatusNotices.read(selector)
+  }
+  if (!landing) {
+    state.faultFacts = AssistantTextMessage.readFacts()
+  }
+  if (!landing) {
+    state.turnEndPing = useTurnEndPing.pingBytes()
+  }
+  const permissionContext = permissionDoor.toolPermissionContext()
+  state.permissionMode = focusedModeOr(permissionContext.mode)
+  state.sovereignAvailable = permissionContext.isBypassPermissionsModeAvailable
+  showHistory(state, landing ? transcriptReader.empty() : transcriptReader.past(record), selector)
+  const initial = landing ? earlyInput.openingDraft() : earlyInput.consumeEarlyInput()
+  if (landing) {
+    promptDraft.migrateOrphanedDraft(promptDraft.owner())
+  }
+  state.composer = pendingInput.initSession(state.composer, promptDraft.readDraftSync(promptDraft.owner()), initial)
+  state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
+  state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
+  state.motion = motionGovernor.readMotion()
+  state.strip = surfaceRoute.stripKeyMapHintOf("repl", surfaceRoute.presentStripStops(true), state.system)
+  state.deck = fullscreen.isDeckPaneActive()
+  state.expandedView = globalConfig.getGlobalConfig().expandedView == "tasks" ? "tasks" : "none"
+  state.usage = providerUsage.activeSourceUsage(selector)
+  state.usageFamilies = providerUsage.providerFamilyPresences([routeLaw.declaredRouteOf(selector) ?? "unrecognised"], selector)
+  return state
+}
+
+function branch(): string uses files {
+  const head = files.read(".git/HEAD") catch {
+    return linked()
+  }
+  return headed(head)
+}
+
+function linked(): string uses files {
+  const pointer = files.read(".git") catch {
+    return ""
+  }
+  if (!pointer.startsWith("gitdir: ")) {
+    return ""
+  }
+  const head = files.read(`${pointer.slice(8).trim()}/HEAD`) catch {
+    return ""
+  }
+  return headed(head)
+}
+
+function headed(head: string): string {
+  const at = head.trim()
+  return at.startsWith("ref: refs/heads/") ? at.slice(16) : at.slice(0, 7)
+}
+
+door function watch() uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn looking(chat.generation()))
+}
+
+door function follow(): int uses files, screen, shell, network, clock, random, secrets {
+  return jobs.kept(spawn metering(chat.generation()))
+}
+
+door function recents(here: string): int uses files, shell, screen, clock {
+  return jobs.kept(spawn recenting(here))
+}
+
+function recenting(here: string): int uses files, shell, screen, clock {
+  const now = clock.now()
+  const first = sessionListings.listSessionsAcrossProjectsProgressive(now)
+  let all = first.logs
+  let next = first.nextIndex
+  while (chat.alive() && next < first.allStatLogs.length) {
+    const batch = sessionListings.enrichSessionListings(first.allStatLogs, next, sessionPickerModel.ENRICH_BATCH, now)
+    next = batch.nextIndex
+    all = [...all, ...batch.logs]
+  }
+  const boardHomed = queries.boardHomedSessionIds()
+  const root = processState.getOriginalCwd()
+  let rows: transcriptEntries.SessionListing[] = []
+  for (const log of transcriptEntries.sortSessionListings(listedSessions.listedSessionsOf(all, here))) {
+    const id = sessionListings.sessionIdOfListing(log) ?? ""
+    if (rows.length < 3 && !boardHomed.includes(id) && sessionFilter.isProjectSession(log, root, now) && !clearedSessions.isSessionCleared(id)) {
+      rows.push(log)
+    }
+  }
+  chat.recented(rows)
+  chat.repaint(clock.now())
+  return 0
+}
+
+door function hint(): int uses shell, screen, clock, files {
+  return jobs.kept(spawn hinting())
+}
+
+function hinting(): int uses shell, screen, clock, files {
+  const words = fullscreen.maybeGetTmuxMouseHint()
+  if (words != null) {
+    chat.toast({ key: "tmux-mouse-hint", text: words, priority: "low", timeoutMs: chat.RECEIPT }, clock.now())
+    chat.repaint(clock.now())
+  }
+  return 0
+}
+
+door function suggest(): int uses files, shell, screen, clock, random, network, secrets {
+  return jobs.kept(spawn suggesting())
+}
+
+function suggesting(): int uses files, shell, screen, clock, random, network, secrets {
+  while (chat.alive()) {
+    const work = chat.listenForWork()
+    const command = fileSuggestions.activeFileSuggesterCommand()
+    fileSuggestions.noteSuggester(command)
+    const query = command == "" ? null : fileSuggestions.suggesterClaimed()
+    if (query != null) {
+      fileSuggestions.suggesterSettled(query, fileSuggestions.runFileSuggester(command, query, clock.now()))
+      chat.repaint(clock.now())
+    }
+    const titled = typeaheadLadder.titleClaimed()
+    if (titled != null) {
+      typeaheadLadder.titleSettled(titled, typeaheadLadder.customTitleItems(titled, clock.now()))
+      chat.repaint(clock.now())
+    }
+    const channel = slackChannelSuggestions.claimed()
+    if (channel != null) {
+      slackChannelSuggestions.settled(channel, slackChannelSuggestions.fetchSlackChannels(channel))
+      chat.repaint(clock.now())
+    }
+    clock.wait(work, WORK_REST)
+  }
+  return 0
+}
+
+door function pullRequests(): int uses files, shell, screen, clock {
+  return jobs.kept(spawn pacingPullRequests())
+}
+
+function headMoves(dir: string): int uses files, shell, screen, clock {
+  const watch = files.watch(dir, false) catch {
+    return 0
+  }
+  while (chat.alive()) {
+    const changed = files.changes(watch, HEAD_STALE_MS) catch {
+      break
+    }
+    if (changed.some(change => change.name == "" || change.name == "HEAD")) {
+      chat.prDue()
+    }
+    if (chat.branchSeen(branch())) {
+      chat.repaint(clock.now())
+    }
+  }
+  files.unwatch(watch) catch {}
+  return 0
+}
+
+door function watchHead(cwd: string) uses files, shell, screen, clock {
+  const dir = gitFilesystem.resolveGitDir(cwd)
+  if (dir != null) {
+    jobs.kept(spawn headMoves(dir))
+  }
+}
+
+function pacingPullRequests(): int uses files, shell, screen, clock {
+  const cwd = processState.getOriginalCwd()
+  let askedFor = ""
+  let askedAt = -1
+  let shown: ghPrStatus.PrStatus | null = null
+  watchHead(cwd)
+  while (chat.alive()) {
+    const ticket = chat.listenForPr()
+    if (!chat.prWanted()) {
+      clock.wait(ticket, clock.NO_DEADLINE)
+      continue
+    }
+    const here = gitFilesystem.getCachedBranch(cwd)
+    if (here != askedFor) {
+      askedFor = here
+      if (shown != null || askedAt >= 0) {
+        askedAt = -1
+        shown = null
+        chat.prSeen(null)
+        chat.repaint(clock.now())
+      }
+    }
+    if (askedAt < 0 || clock.now() - askedAt >= PR_STATUS_POLL_MS) {
+      askedAt = clock.now()
+      const found = ghPrStatus.fetchPrStatus(cwd)
+      if (gitFilesystem.getCachedBranch(cwd) != here) {
+        askedAt = -1
+        continue
+      }
+      if ((shown == null ? -1 : shown.number) != (found == null ? -1 : found.number) || (shown == null ? "" : shown.reviewState) != (found == null ? "" : found.reviewState)) {
+        shown = found
+        chat.prSeen(found)
+        chat.repaint(clock.now())
+      }
+    }
+    clock.wait(ticket, max(1, askedAt + PR_STATUS_POLL_MS - clock.now()))
+  }
+  return 0
+}
+
+door function index(): int uses files, shell, screen, clock {
+  return jobs.kept(spawn indexing())
+}
+
+function indexing(): int uses files, shell, screen, clock {
+  fileSuggestions.entered()
+  while (chat.alive()) {
+    const work = chat.listenForWork()
+    if (fileSuggestions.startBackgroundCacheRefresh(clock.now())) {
+      fileSuggestions.refresh()
+      chat.repaint(clock.now())
+    }
+    const folder = pathCompletion.claimed()
+    if (folder != null) {
+      pathCompletion.settled(folder, pathCompletion.listDirectoryEntries(folder), clock.now())
+      chat.repaint(clock.now())
+    }
+    const wanted = MercuryContentSearch.claimed()
+    if (wanted != null) {
+      MercuryContentSearch.search(wanted)
+      chat.repaint(clock.now())
+    }
+    promptHistory.settle(clock.now())
+    const draft = chat.draftDue(clock.now(), false)
+    if (draft != null) {
+      promptDraft.saveDraft(promptDraft.owner(), draft)
+    }
+    clock.wait(work, chat.draftPending() ? promptDraft.SAVE_DEBOUNCE_MS : WORK_REST)
+  }
+  return 0
+}
+
+function metering(mine: int): int uses files, screen, shell, network, clock, random, secrets {
+  let shown = ""
+  let nextRead = 0
+  let others: string[] = []
+  let seen = anthropicUsageState.usageRecordVersion()
+  while (true) {
+    const model = chat.meterModel(mine)
+    if (model == null) {
+      return 0
+    }
+    const reason = anthropicUsageState.claimed()
+    const version = anthropicUsageState.usageRecordVersion()
+    const moved = version != seen
+    seen = version
+    const due = reason != null || model != shown || clock.now() >= nextRead
+    if (due || moved) {
+      const why: anthropicUsageState.Reason = reason ?? "open"
+      let refreshed = due && providerUsage.refreshProviderUsage(model, why)
+      if (due && why == "open" && model == shown) {
+        for (const family of others) {
+          if (chat.meterModel(mine) != model) {
+            break
+          }
+          refreshed = providerUsage.refreshFamilyUsage(family, model, "open") || refreshed
+        }
+      }
+      if (chat.meterModel(mine) == model) {
+        if (refreshed || moved || model != shown || reason != null) {
+          const usage = providerUsage.activeSourceUsage(model)
+          const families = usagePlan.byRecency(providerUsage.providerFamilyPresences(modelRegistry.PROVIDER_ORDER, model), usagePlan.liveSignInRecency())
+          others = families.filter(f => f.id != usage.provider && helmVitalsModel.anyLive(f.usage)).map(f => f.id)
+          chat.metered(mine, model, usage, families, clock.now())
+        }
+        shown = model
+        if (due) {
+          nextRead = clock.now() + usageFreshness.USAGE_POLL_TTL_MS
+        }
+      }
+    }
+    const ticket = chat.listenForMeter(seen)
+    if (ticket != 0 && chat.meterModel(mine) == shown) clock.wait(ticket, max(1, nextRead - clock.now()))
+  }
+}
+
+function typed(): string | null uses screen, clock {
+  while (!screen.ready()) {
+    await spawn nap()
+  }
+  return screen.readLine()
+}
+
+function nap(): int uses clock {
+  clock.sleep(NAP)
+  return 0
+}
+
+function adviseWords(): string uses files, shell {
+  const words = advisorSettings.advisorChipWords(advisorSettings.advisorFacts())
+  if (words == null) {
+    return "off"
+  }
+  const prefix = `advisor${itemGap.GAP}`
+  return words.startsWith(prefix) ? words.slice(prefix.length) : words
+}

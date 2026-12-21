@@ -1,0 +1,249 @@
+const RUNTIME = "/usr/lib/libobjc.A.dylib"
+const KIT = "/System/Library/Frameworks/AppKit.framework/AppKit"
+const QUARTZ = "/System/Library/Frameworks/QuartzCore.framework/QuartzCore"
+const CORE = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+const GRAPHICS = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+const TEXT = "/System/Library/Frameworks/CoreText.framework/CoreText"
+
+cache(256) let selectors: Map<string, int> = new Map()
+cache(256) let classes: Map<string, int> = new Map()
+
+door function objc(name: string): int uses shell fails system.Missing {
+  return windowNative.symbol(RUNTIME, name)
+}
+
+door function sel(name: string): int uses shell fails system.Missing {
+  const known = selectors.get(name)
+  if (known != null) { return known }
+  const fn = objc("sel_registerName")
+  const c = windowNative.bytes(name)
+  const id = system.call(fn, "p>p", [c])
+  system.release(c)
+  selectors.set(name, id)
+  return id
+}
+
+door function cls(name: string): int uses shell fails system.Missing {
+  const known = classes.get(name)
+  if (known != null) { return known }
+  const fn = objc("objc_getClass")
+  const c = windowNative.bytes(name)
+  const id = system.call(fn, "p>p", [c])
+  system.release(c)
+  if (id == 0) { fail system.Missing { name } }
+  classes.set(name, id)
+  return id
+}
+
+door function cf(name: string): int uses shell fails system.Missing {
+  return windowNative.symbol(CORE, name)
+}
+
+door function cg(name: string): int uses shell fails system.Missing {
+  return windowNative.symbol(GRAPHICS, name)
+}
+
+door function pool(): int uses shell fails system.Missing {
+  return system.call(objc("objc_autoreleasePoolPush"), ">p", [])
+}
+
+door function drain(token: int) uses shell fails system.Missing {
+  system.call(objc("objc_autoreleasePoolPop"), "p>v", [token])
+}
+
+door function send(): int uses shell fails system.Missing {
+  return objc("objc_msgSend")
+}
+
+door function get(object: int, selector: string): int uses shell fails system.Missing {
+  return system.call(send(), "pp>p", [object, sel(selector)])
+}
+
+door function set(object: int, selector: string, value: int) uses shell fails system.Missing {
+  system.call(send(), "ppp>v", [object, sel(selector), value])
+}
+
+door function act(object: int, selector: string) uses shell fails system.Missing {
+  system.call(send(), "pp>v", [object, sel(selector)])
+}
+
+door function rect(object: int, key: string): float[] uses files, shell fails system.Missing {
+  const method = files.target() == "macos-x86-64" ? objc("objc_msgSend_stret") : send()
+  return system.reals(method, "pp>4", [object, sel(key)], [])
+}
+
+door function release(object: int) uses shell fails system.Missing {
+  if (object != 0) { system.call(cf("CFRelease"), "p>v", [object]) }
+}
+
+door function colourSpace(): int uses shell fails system.Missing {
+  return system.call(cg("CGColorSpaceCreateWithName"), "p>p", [system.word(cg("kCGColorSpaceSRGB"), 8)])
+}
+
+door function screenAt(hint: canvas.Point | null): window.Display uses files, shell fails system.Missing {
+  const screens = get(cls("NSScreen"), "screens")
+  const main = get(screens, "firstObject")
+  if (main == 0) { fail system.Missing { name: "no display" } }
+  const height = rect(main, "frame")[3]
+  let chosen = main
+  const count = get(screens, "count")
+  if (count > 1) {
+    const point = hint ?? frontCenter()
+    if (point != null) {
+      for (let i = 0; i < count; i += 1) {
+        const test = system.call(send(), "ppp>p", [screens, sel("objectAtIndex:"), i])
+        const area = rect(test, "frame")
+        const dx = point.x - area[0]
+        const dy = point.y - (height - area[1] - area[3])
+        if (dx >= 0.0 && dy >= 0.0 && dx < area[2] && dy < area[3]) {
+          chosen = test
+          break
+        }
+      }
+    }
+  }
+  const area = rect(chosen, "visibleFrame")
+  const scale = system.reals(send(), "pp>d", [chosen, sel("backingScaleFactor")], [])[0]
+  return { x: area[0], y: height - area[1] - area[3], width: area[2], height: area[3], scale, unit: 1.0, primaryHeight: height }
+}
+
+door function frontCenter(): canvas.Point | null uses shell fails system.Missing {
+  const app = get(get(cls("NSWorkspace"), "sharedWorkspace"), "frontmostApplication")
+  if (app == 0) { return null }
+  const pid = get(app, "processIdentifier")
+  const list = system.call(cg("CGWindowListCopyWindowInfo"), "pp>p", [17, 0])
+  if (list == 0) { return null }
+  const count = get(list, "count")
+  let center: canvas.Point | null = null
+  const result = system.memory(32)
+  for (let i = 0; i < count; i += 1) {
+    const item = system.call(send(), "ppp>p", [list, sel("objectAtIndex:"), i])
+    if (get(field(item, "kCGWindowOwnerPID"), "intValue") != pid || get(field(item, "kCGWindowLayer"), "intValue") != 0) { continue }
+    const bounds = field(item, "kCGWindowBounds")
+    if (bounds != 0 && system.call(cg("CGRectMakeWithDictionaryRepresentation"), "pp>b", [bounds, result]) != 0) {
+      center = { x: system.real(result, 8) + system.real(result + 16, 8) * 0.5, y: system.real(result + 8, 8) + system.real(result + 24, 8) * 0.5 }
+      break
+    }
+  }
+  system.release(result)
+  release(list)
+  return center
+}
+
+door function field(item: int, key: string): int uses shell fails system.Missing {
+  return system.call(send(), "ppp>p", [item, sel("objectForKey:"), system.word(cg(key), 8)])
+}
+
+door function open(options: window.Options): window.Mac uses files, shell fails system.Missing {
+  windowNative.load(KIT)
+  windowNative.load(QUARTZ)
+  const token = pool()
+  const app = get(cls("NSApplication"), "sharedApplication")
+  set(app, "setActivationPolicy:", 2)
+  if (get(app, "activationPolicy") != 2) {
+    drain(token)
+    fail system.Missing { name: "nonactivating window" }
+  }
+  const display = screenAt(options.work ?? null)
+  const panel = system.call(send(), "pp4ppp>p", [get(cls("NSPanel"), "alloc"), sel("initWithContentRect:styleMask:backing:defer:"), 128, 2, 0], [0.0, 0.0, 1.0, 1.0])
+  const view = get(cls("NSImageView"), "new")
+  const space = colourSpace()
+  if (panel == 0 || view == 0 || space == 0) {
+    act(panel, "release")
+    act(view, "release")
+    release(space)
+    drain(token)
+    fail system.Missing { name: "window" }
+  }
+  set(panel, "setContentView:", view)
+  set(panel, "setReleasedWhenClosed:", 0)
+  set(panel, "setHidesOnDeactivate:", 0)
+  set(panel, "setBecomesKeyOnlyIfNeeded:", options.input == true ? 0 : 1)
+  set(panel, "setAcceptsMouseMovedEvents:", options.input == true ? 1 : 0)
+  set(panel, "setAnimationBehavior:", 2)
+  set(panel, "setOpaque:", 0)
+  set(panel, "setHasShadow:", 0)
+  set(panel, "setBackgroundColor:", get(cls("NSColor"), "clearColor"))
+  set(panel, "setIgnoresMouseEvents:", options.input == true ? 0 : 1)
+  set(panel, "setExcludedFromWindowsMenu:", 1)
+  set(panel, "setAccessibilityElement:", 0)
+  set(panel, "setLevel:", options.above == false ? 0 : 3)
+  set(panel, "setCollectionBehavior:", 337)
+  if (options.private == true) { set(panel, "setSharingType:", 0) }
+  set(view, "setAccessibilityElement:", 0)
+  set(view, "setImageScaling:", 2)
+  drain(token)
+  return { platform: "macos", handle: panel, display, view, space }
+}
+
+door function show(pane: window.Mac, frame: canvas.Frame, x: float, y: float) uses shell fails system.Missing {
+  const token = pool()
+  const row = 4 * frame.width
+  const data = system.call(cf("CFDataCreate"), "ppp>p", [0, frame.pixels, row * frame.height])
+  const provider = data == 0 ? 0 : system.call(cg("CGDataProviderCreateWithCFData"), "p>p", [data])
+  const image = provider == 0 ? 0 : system.call(cg("CGImageCreate"), "ppppppppppp>p", [frame.width, frame.height, 8, 32, row, pane.space, 0x2002, provider, 0, 0, 0])
+  const w = frame.width / frame.scale
+  const h = frame.height / frame.scale
+  const rendered = image == 0 ? 0 : system.call(send(), "ppp2>p", [get(cls("NSImage"), "alloc"), sel("initWithCGImage:size:"), image], [w, h])
+  release(image)
+  release(provider)
+  release(data)
+  if (rendered == 0) {
+    drain(token)
+    fail system.Missing { name: "window image" }
+  }
+  const transaction = cls("CATransaction")
+  act(transaction, "begin")
+  set(transaction, "setDisableActions:", 1)
+  system.call(send(), "pp4p>v", [pane.handle, sel("setFrame:display:"), 0], [x, pane.display.primaryHeight - y - h, w, h])
+  set(pane.view, "setImage:", rendered)
+  act(rendered, "release")
+  if (system.call(send(), "pp>b", [pane.handle, sel("isVisible")]) == 0) { system.call(send(), "pppp>v", [pane.handle, sel("orderWindow:relativeTo:"), 1, 0]) }
+  act(pane.handle, "displayIfNeeded")
+  act(transaction, "commit")
+  act(transaction, "flush")
+  drain(token)
+}
+
+door function wait(ms: int) uses shell fails system.Missing {
+  const token = pool()
+  system.call(cf("CFRunLoopRunInMode"), "pdp>i", [system.word(cf("kCFRunLoopDefaultMode"), 8), 1], [ms / 1000.0])
+  drain(token)
+}
+
+door function close(pane: window.Mac) uses shell fails system.Missing {
+  const token = pool()
+  act(pane.handle, "close")
+  act(pane.view, "release")
+  act(pane.handle, "release")
+  release(pane.space)
+  drain(token)
+}
+
+door function poll(pane: window.Mac): window.Event | null uses files, shell fails system.Missing {
+  const app = get(cls("NSApplication"), "sharedApplication")
+  const mode = system.word(cf("kCFRunLoopDefaultMode"), 8)
+  const event = system.call(send(), "pppppp>p", [app, sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), -1, 0, mode, 1])
+  if (event == 0) { return null }
+  const kind = get(event, "type")
+  if (get(event, "window") == pane.handle) {
+    if (kind == 10 || kind == 11) {
+      return { kind: "key", code: get(event, "keyCode") & 0xffff, down: kind == 10 }
+    }
+    if (kind >= 1 && kind <= 7 || kind >= 25 && kind <= 27) {
+      const point = system.reals(send(), "pp>2", [event, sel("locationInWindow")], [])
+      const height = rect(pane.view, "bounds")[3]
+      const button = kind == 5 ? 0 : get(event, "buttonNumber") + 1
+      return { kind: "pointer", action: kind == 1 || kind == 3 || kind == 25 ? "down" : kind == 2 || kind == 4 || kind == 26 ? "up" : "move", x: point[0], y: height - point[1], button }
+    }
+  }
+  set(app, "sendEvent:", event)
+  return { kind: "redraw" }
+}
+
+door function next(pane: window.Mac): window.Event | null uses files, shell fails system.Missing {
+  const token = pool()
+  const event = poll(pane)
+  drain(token)
+  return event
+}

@@ -1,0 +1,10 @@
+function performUiRouteAlias(kind: string): string uses shell {
+  if (kind != "concourse") {
+    return ""
+  }
+  if (!fullscreen.isFullscreenEnvEnabled()) {
+    return "The Session Manager needs the fullscreen surface (MERCURY_FULLSCREEN=0 boots)."
+  }
+  chat.routeTo("concourse")
+  return ""
+}

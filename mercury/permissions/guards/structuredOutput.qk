@@ -1,0 +1,46 @@
+const STRUCTURED_OUTPUT_GUARD_ID = "structured-output"
+
+function currentTurnOf(history: dialog.Turn[]): dialog.Turn[] {
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const turn = history[index]
+    if (turn.role == "user" && turn.parts.some(part => part.kind == "text" && part.meta != true) && !turn.parts.some(part => part.kind == "result")) {
+      return history.slice(index)
+    }
+  }
+  return history
+}
+
+function hasSuccessfulToolCall(history: dialog.Turn[], toolName: string): bool {
+  let id = ""
+  for (const turn of history) {
+    const call = turn.parts.find(part => part.kind == "call" && part.name == toolName)
+    if (call != null && call.kind == "call") {
+      id = call.id
+    }
+  }
+  if (id == "") {
+    return false
+  }
+  let answered = false
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "result" && part.id == id) {
+        answered = !part.failed
+      }
+    }
+  }
+  return answered
+}
+
+function registerStructuredOutputGuard(key: string) {
+  const name = StructuredOutputTool.TOOL.name
+  guards.engageTurnGuard(key, {
+    id: STRUCTURED_OUTPUT_GUARD_ID,
+    silent: false,
+    judge: (history: dialog.Turn[]) => hasSuccessfulToolCall(currentTurnOf(history), name) ? { hold: false, words: "", note: null } : { hold: true, words: `The ${name} tool must be called to complete this request. Call it now.`, note: null }
+  })
+}
+
+function releaseStructuredOutputGuard(key: string) {
+  guards.disengageTurnGuard(key, STRUCTURED_OUTPUT_GUARD_ID)
+}

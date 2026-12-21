@@ -1,0 +1,92 @@
+type MTLSConfig = { cert?: string, key?: string, passphrase?: string }
+
+type MTLSVariable = "MERCURY_CLIENT_CERT" | "MERCURY_CLIENT_KEY"
+
+type MTLSReadError = { variable: MTLSVariable, path: string, error: string }
+
+type Material = { content: string | null, error: MTLSReadError | null }
+
+type Loaded = { config: MTLSConfig | null, errors: MTLSReadError[] }
+
+ring(256) let reported: string[] = []
+
+door function firstReport(mark: string): bool {
+  if (reported.includes(mark)) {
+    return false
+  }
+  reported.push(mark)
+  return true
+}
+
+function mtlsReadFailureSentence(failure: MTLSReadError): string {
+  return `${failure.variable} is set to ${failure.path}, which could not be read (${failure.error}), so requests go out without the client certificate \u{2014} fix the path or unset it.`
+}
+
+function unread(variable: MTLSVariable, path: string, error: string): Material uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(`mtls: failed to read ${variable}: Error: ${error}`, "debug")
+  return { content: null, error: { variable, path, error } }
+}
+
+function readMaterial(variable: MTLSVariable): Material uses files, shell, clock, random, screen {
+  const path = flagRegistry.flagEnv(variable) ?? ""
+  if (path == "") {
+    return { content: null, error: null }
+  }
+  let content = ""
+  try {
+    content = files.read(path)
+  } catch (e: files.NotFound) {
+    return unread(variable, path, `ENOENT: no such file or directory, open '${path}'`)
+  } catch (e: files.Denied) {
+    return unread(variable, path, `EACCES: permission denied, open '${path}'`)
+  }
+  debugLog.logForDebugging(`mtls: loaded ${variable}`, "debug")
+  return { content, error: null }
+}
+
+function load(): Loaded uses files, shell, clock, random, screen {
+  const cert = readMaterial("MERCURY_CLIENT_CERT")
+  const key = readMaterial("MERCURY_CLIENT_KEY")
+  const passphrase = flagRegistry.flagEnv("MERCURY_CLIENT_KEY_PASSPHRASE") ?? ""
+  let errors: MTLSReadError[] = []
+  for (const failure of [cert.error, key.error]) {
+    if (failure != null) {
+      errors.push(failure)
+    }
+  }
+  if (cert.content == null && key.content == null && passphrase == "") {
+    return { config: null, errors }
+  }
+  let config: MTLSConfig = {}
+  if (cert.content != null) {
+    config.cert = cert.content
+  }
+  if (key.content != null) {
+    config.key = key.content
+  }
+  if (passphrase != "") {
+    config.passphrase = passphrase
+  }
+  return { config, errors }
+}
+
+function configureGlobalMTLS() uses files, shell, clock, random, screen {
+  const loaded = load()
+  for (const failure of loaded.errors) {
+    if (firstReport(`${failure.variable}:${failure.path}:${failure.error}`)) {
+      screen.error(mtlsReadFailureSentence(failure))
+    }
+  }
+  const config = loaded.config
+  if (config == null) {
+    return
+  }
+  const refused = network.identity(config.cert ?? "", config.key ?? "")
+  if (refused != "") {
+    if (firstReport(refused)) {
+      screen.error(`mTLS: ${refused}, so requests go out without the client certificate.`)
+    }
+    return
+  }
+  debugLog.logForDebugging("mtls: client certificate configured; NODE_EXTRA_CA_CERTS (if set) is appended to the trust store by the runtime", "debug")
+}

@@ -1,0 +1,35 @@
+type Pressed = { field: input.Input, done: "" | "cancel" | "submit", ruleValue: permissions.PermissionRuleValue | null }
+
+function start(): input.Input {
+  return input.create(history.create(0))
+}
+
+function press(field: input.Input, key: keys.Key, columns: int): Pressed {
+  if (key.name == "escape") {
+    return { field, done: "cancel", ruleValue: null }
+  }
+  if (key.name == "enter") {
+    if (field.text.trim() == "") {
+      return { field, done: "", ruleValue: null }
+    }
+    return { field, done: "submit", ruleValue: permissionRuleParser.permissionRuleValueFromString(field.text) }
+  }
+  return { field: input.apply(field, key, max(1, columns - 6), BaseTextInput.look("", "", 1, 0)).input, done: "", ruleValue: null }
+}
+
+function PermissionRuleInput(field: input.Input, ruleBehavior: permissions.PermissionBehavior, columns: int, exitNotice: string): string[] {
+  const theme = useMercuryTokens.theme()
+  const inner = max(1, columns - 4)
+  const webFetchExample = permissionRuleParser.permissionRuleValueToString({ toolName: "WebFetch" })
+  const bashExample = permissionRuleParser.permissionRuleValueToString({ toolName: "Bash", ruleContent: "ls *" })
+  const bold = { ...ThemedText.dim(), bold: true }
+  let rows = [color.bold(`Add ${ruleBehavior} permission rule`, theme.permission)]
+  for (const line of wrap.lines(`${ThemedText.dimColor("A rule is a tool name, optionally followed by a specifier in parentheses \u{2014} for example ")}${style.paint(webFetchExample, bold)}${ThemedText.dimColor(" or ")}${style.paint(bashExample, bold)}`, inner)) {
+    rows.push(line)
+  }
+  for (const row of BaseTextInput.BaseTextInput(field.text, field.at, max(1, columns - 6), 1, "", "", BaseTextInput.OWN_INK, true, null, [], null).rows) {
+    rows.push(row)
+  }
+  rows.push(color.paint(exitNotice != "" ? exitNotice : `enter submit${itemGap.GAP}esc cancel`, theme.subtle))
+  return compositor.box(rows, columns, rows.length + 2, color.ink(theme.permission), 1)
+}

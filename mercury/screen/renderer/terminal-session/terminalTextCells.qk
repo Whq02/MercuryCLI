@@ -1,0 +1,18 @@
+type TextCellProfile = { joinerCells: int, shapeRtl: bool, explicitBidi: bool }
+
+const APPLE_TERMINAL_PROFILE: TextCellProfile = { joinerCells: 1, shapeRtl: true, explicitBidi: false }
+
+const DEFAULT_TEXT_CELL_PROFILE: TextCellProfile = { joinerCells: 0, shapeRtl: false, explicitBidi: false }
+
+const EXPLICIT_BIDI_PROFILE: TextCellProfile = { joinerCells: 0, shapeRtl: true, explicitBidi: true }
+
+const ITERM_EXPLICIT_BIDI_SINCE = "3.7.6"
+
+function terminalTextCells(): TextCellProfile uses shell {
+  const program = shell.env("TERM_PROGRAM") ?? ""
+  if (program == "iTerm.app") {
+    const version = semver.coerce(shell.env("TERM_PROGRAM_VERSION"))
+    return version != null && semver.gte(version, ITERM_EXPLICIT_BIDI_SINCE) ? EXPLICIT_BIDI_PROFILE : DEFAULT_TEXT_CELL_PROFILE
+  }
+  return program == "Apple_Terminal" ? APPLE_TERMINAL_PROFILE : DEFAULT_TEXT_CELL_PROFILE
+}

@@ -1,0 +1,105 @@
+#!/bin/sh
+set -eu
+cd "${0%/*}/.."
+d=.mercury/seed
+p=$d/climb.$$
+a=$p.first
+b=$p.second
+trap 'rm -f "$p" "$a" "$b"' EXIT
+mode=${1:-}
+
+host=$(uname -sm)
+metal=seed/metal
+site=seed/core/site.forge
+case $host in
+    'Darwin arm64')
+        s=seed/zero/seed
+        h=seed/core
+        "$s" -d
+        "$s" < seed/zero/resolve.hex > "$a"
+        "$s" -s < "$a" > "$p"
+        "$s" "$p" "$d/resolve"
+        "$s" + seed/forge/forge.arm seed/zero/image.arm > "$a"
+        "$d/resolve" < "$a" > "$b"
+        "$s" -s < "$b" > "$p"
+        "$s" "$p" "$d/forge"
+        "$s" + "$h/host.forge" seed/core/io.forge seed/core/seal.forge seed/core/sign.forge > "$a"
+        "$d/forge" < "$a" > "$b"
+        "$s" -s < "$b" > "$p"
+        "$s" "$p" "$d/sign"
+        set -- seed/core/macho.forge seed/core/seal.forge
+        ;;
+    'Darwin x86_64')
+        h=seed/macos-x64
+        metal=seed/x64
+        site=$metal/site.forge
+        s=shellseed
+        shellseed() {
+            if [ "$1" = + ]; then
+                shift
+                cat "$@"
+            else
+                rm -f "$2"
+                cp "$1" "$2"
+                chmod 755 "$2"
+            fi
+        }
+        mkdir -p "$d"
+        xxd -r "$h/resolve.hex" > "$p"
+        "$s" "$p" "$d/resolve"
+        "$s" + "$h/forge.x64" "$h/image.x64" > "$a"
+        "$d/resolve" < "$a" > "$p"
+        "$s" "$p" "$d/forge"
+        set -- "$h/macho.forge"
+        ;;
+    'Linux aarch64'|'Linux x86_64')
+        if [ "$host" = 'Linux x86_64' ]; then
+            h=seed/x64
+            isa=x64
+            metal=$h
+            site=$h/site.forge
+        else
+            h=seed/linux
+            isa=arm
+        fi
+        s=$h/seed
+        "$s" -d
+        "$s" < "$h/resolve.hex" > "$p"
+        "$s" "$p" "$d/resolve"
+        "$s" + "$h/forge.$isa" "$h/image.$isa" > "$a"
+        "$d/resolve" < "$a" > "$p"
+        "$s" "$p" "$d/forge"
+        set -- "$h/elf.forge"
+        ;;
+    *) echo 'seed/build needs macOS arm64, macOS x86-64, Linux arm64 or Linux x86-64' >&2; exit 1 ;;
+esac
+
+set -- seed/core/runtime.forge "$h/host.forge" seed/syntax/values.forge seed/core/core.forge "$@" \
+    seed/core/io.forge seed/core/store.forge "$site" seed/core/scan.forge seed/core/names.forge \
+    seed/core/expressions.forge seed/core/statements.forge "$metal/metal.forge" seed/core/binary.forge
+if [ "$h" = seed/core ]; then
+    "$s" + "$@" > "$a"
+    "$d/forge" < "$a" > "$b"
+    "$d/sign" < "$b" > "$p"
+else
+    "$s" + "$@" > "$a"
+    "$d/forge" < "$a" > "$p"
+fi
+"$s" "$p" "$d/core"
+
+set --
+for file in compiler/*.qk; do
+    case "$file" in
+        compiler/rt_*.qk|compiler/json.qk|compiler/math.qk|compiler/shell.qk|compiler/spelt.qk) continue ;;
+    esac
+    set -- "$@" "$file"
+done
+if [ "$mode" = check ]; then
+    "$d/core" "$@" > /dev/null
+    exit 0
+fi
+"$d/core" "$@" > "$p"
+"$s" "$p" "$d/compiler"
+"$d/compiler" --one-system "$d/quick.one" compiler/*.qk
+"$d/quick.one" --fresh "$d/quick" compiler/*.qk
+rm -f "$d/quick.one"

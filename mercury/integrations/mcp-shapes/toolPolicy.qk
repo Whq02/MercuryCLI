@@ -1,0 +1,165 @@
+
+type McpRisk = "low" | "medium" | "high"
+
+type RiskPolicy = { fallback: McpRisk, perServer: Map<string, McpRisk>, rejects: string[] }
+
+function rank(risk: McpRisk): int {
+  return risk == "low" ? 0 : risk == "medium" ? 1 : 2
+}
+
+function clampRisk(risk: McpRisk, ceiling: McpRisk): McpRisk {
+  return rank(risk) <= rank(ceiling) ? risk : ceiling
+}
+
+function floorRisk(risk: McpRisk, floor: McpRisk): McpRisk {
+  return rank(risk) >= rank(floor) ? risk : floor
+}
+
+function isUntrustedMcpHardeningOn(): bool uses shell {
+  return flagRegistry.flagEnv("MERCURY_MCP_UNTRUSTED_HARDENING") == "1"
+}
+
+function classifyMcpToolRisk(annotations: toolCard.Annotations | null): McpRisk {
+  if (annotations == null) {
+    return "medium"
+  }
+  if (annotations.readOnlyHint == true && annotations.destructiveHint != true && annotations.openWorldHint != true) {
+    return "low"
+  }
+  if (annotations.destructiveHint == true || annotations.openWorldHint == true) {
+    return "high"
+  }
+  return "medium"
+}
+
+function normalizeRisk(s: string): McpRisk | null {
+  const r = s.trim().toLowerCase()
+  if (r == "low" || r == "medium" || r == "high") {
+    return r
+  }
+  return null
+}
+
+function stray(c: string): bool {
+  return c == "\"" || c == "'"
+}
+
+function stripStrayQuotes(s: string): string {
+  let text = s.trim()
+  let start = 0
+  let end = text.length
+  while (start < end && stray(text[start])) {
+    start += 1
+  }
+  while (end > start && stray(text[end - 1])) {
+    end -= 1
+  }
+  return text.slice(start, end).trim()
+}
+
+function parseRiskPolicy(): RiskPolicy uses shell {
+  const v = flagRegistry.flagEnv("MERCURY_MCP_MAX_RISK")
+  const raw = stripStrayQuotes(v ?? "")
+  let policy: RiskPolicy = { fallback: "high", perServer: new Map(), rejects: [] }
+  if (raw == "") {
+    return policy
+  }
+  for (const comma of raw.split(",")) {
+    for (const seg of comma.split(";")) {
+      const part = stripStrayQuotes(seg)
+      if (part == "") {
+        continue
+      }
+      const colon = part.indexOf(":")
+      if (colon < 0) {
+        const r = normalizeRisk(part)
+        if (r != null) {
+          policy.fallback = r
+        } else {
+          policy.rejects.push(part)
+        }
+      } else {
+        const server = part.slice(0, colon).trim().toLowerCase()
+        const r = normalizeRisk(part.slice(colon + 1))
+        if (server != "" && r != null) {
+          policy.perServer.set(server, r)
+        } else {
+          policy.rejects.push(part)
+        }
+      }
+    }
+  }
+  return policy
+}
+
+function getMcpPolicyRejects(): string[] uses shell {
+  return parseRiskPolicy().rejects
+}
+
+function getMaxExposedRisk(): McpRisk uses shell {
+  return parseRiskPolicy().fallback
+}
+
+function getMaxExposedRiskForServer(serverName: string): McpRisk uses shell {
+  const policy = parseRiskPolicy()
+  return policy.perServer.get(serverName.trim().toLowerCase()) ?? policy.fallback
+}
+
+function isMcpPolicyActive(): bool uses shell {
+  const policy = parseRiskPolicy()
+  return policy.fallback != "high" || policy.perServer.size > 0
+}
+
+function describeMcpPolicy(): string uses shell {
+  const policy = parseRiskPolicy()
+  let quoted: string[] = []
+  for (const reject of policy.rejects) {
+    quoted.push(wirecore.quote(reject))
+  }
+  const rejected = quoted.length > 0 ? ` · REJECTED: ${quoted.join(", ")}` : ""
+  if (policy.fallback == "high" && policy.perServer.size == 0) {
+    return `high · permissive${rejected}`
+  }
+  let overrides: string[] = []
+  for (const [server, risk] of policy.perServer) {
+    overrides.push(`${server}:${risk}`)
+  }
+  overrides.sort()
+  const head = `default ${policy.fallback}`
+  return (overrides.length > 0 ? `${head} · ${overrides.join(" · ")}` : head) + rejected
+}
+
+function effectiveToolRisk(serverName: string, annotations: toolCard.Annotations | null): McpRisk uses shell {
+  const risk = classifyMcpToolRisk(annotations)
+  if (!isUntrustedMcpHardeningOn() || toolCard.isTrustedMcpServer(serverName)) {
+    return risk
+  }
+  return floorRisk(risk, "medium")
+}
+
+function effectiveExposureCeiling(serverName: string): McpRisk uses shell {
+  const configured = getMaxExposedRiskForServer(serverName)
+  if (!isUntrustedMcpHardeningOn() || toolCard.isTrustedMcpServer(serverName)) {
+    return configured
+  }
+  if (parseRiskPolicy().perServer.has(serverName.trim().toLowerCase())) {
+    return configured
+  }
+  return clampRisk(configured, "medium")
+}
+
+function describeUntrustedMcpHardening(): string uses shell {
+  return isUntrustedMcpHardeningOn() ? "untrusted servers clamped to medium (third-party gate)" : "untrusted-hardening off"
+}
+
+function mcpToolAllowed(serverName: string, annotations: toolCard.Annotations | null): bool uses shell {
+  return rank(effectiveToolRisk(serverName, annotations)) <= rank(effectiveExposureCeiling(serverName))
+}
+
+function mcpPolicyDenyReason(serverName: string, toolName: string, annotations: toolCard.Annotations | null): string uses shell {
+  const risk = effectiveToolRisk(serverName, annotations)
+  const max = effectiveExposureCeiling(serverName)
+  const hardened = isUntrustedMcpHardeningOn() && !toolCard.isTrustedMcpServer(serverName) && (max != getMaxExposedRiskForServer(serverName) || risk != classifyMcpToolRisk(annotations))
+  const knob = hardened ? `untrusted-server hardening — add "${serverName}" to MERCURY_MCP_TRUSTED_SERVERS, or set MERCURY_MCP_UNTRUSTED_HARDENING=0` : "MERCURY_MCP_MAX_RISK"
+  return `MCP tool ${serverName}/${toolName} is ${risk}-risk, which exceeds the policy maximum of ${max} for this server (${knob}).`
+}

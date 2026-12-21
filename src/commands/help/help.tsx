@@ -1,9 +1,0 @@
-import { Help } from '../../screen/help/Help.js';
-import type { LocalJSXCommandCall } from '../catalogue/command.js';
-export const call: LocalJSXCommandCall = async (onDone, {
-  options: {
-    commands
-  }
-}) => {
-  return <Help commands={commands} onClose={(value?: unknown, options?: Parameters<typeof onDone>[1]) => { const v = typeof value === 'string' ? value : undefined; onDone(v, options ?? (v === undefined ? { display: 'skip' } : undefined)) }} />;
-};

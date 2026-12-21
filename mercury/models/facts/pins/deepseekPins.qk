@@ -1,0 +1,66 @@
+const DEEPSEEK_EFFORTS = ["low", "high", "max"]
+
+function isDeepseekModelId(model: string): bool {
+  const m = model.trim().toLowerCase()
+  return m == "deepseek" || (m.startsWith("deepseek-") && !mistralPins.isMistralModelId(m))
+}
+
+const DEEPSEEK_RETIRED_ALIASES: Map<string, string> = { "deepseek-v4-flash": "deepseek-flash", "deepseek-v4-flash-vision-exp": "deepseek-flash", "deepseek-chat": "deepseek-flash", "deepseek-reasoner": "deepseek-flash" }
+
+const DEEPSEEK_PRICING_SOURCE = "https://api-docs.deepseek.com/quick_start/pricing/"
+const DEEPSEEK_PRICING_OBSERVED_AT = "2026-10-31"
+
+type DeepseekDisplayPin = { id: string, displayName: string, observedAt: string, contextWindow?: int, outputMax?: int, images?: bool, costInPerMtok?: float, costOutPerMtok?: float, cachedInPerMtok?: float }
+
+const DEEPSEEK_DISPLAY_PINS: DeepseekDisplayPin[] = [
+  { id: "deepseek-v4-pro", displayName: "DeepSeek V4 Pro", observedAt: "2026-10-31", contextWindow: 1_048_576, outputMax: 393_216, images: false, costInPerMtok: 1.32, costOutPerMtok: 3.96, cachedInPerMtok: 0.044 },
+  { id: "deepseek-flash", displayName: "DeepSeek V4.1 Flash", observedAt: "2026-10-31", contextWindow: 1_048_576, outputMax: 393_216, images: true, costInPerMtok: 0.3, costOutPerMtok: 1.2, cachedInPerMtok: 0.006 }
+]
+
+function deepseekRetiredAliasTarget(id: string): string | null {
+  return DEEPSEEK_RETIRED_ALIASES.get(id.trim().toLowerCase())
+}
+
+function deepseekCurrentModelId(id: string): string {
+  return deepseekRetiredAliasTarget(id) ?? id
+}
+
+function deepseekDisplayPin(id: string): DeepseekDisplayPin | null {
+  const current = deepseekCurrentModelId(id.trim().toLowerCase())
+  return DEEPSEEK_DISPLAY_PINS.find(p => p.id == current)
+}
+
+function deepseekEfforts(model: string, served: string[] | null): string[] {
+  if (served != null) {
+    return served
+  }
+  return deepseekDisplayPin(model) != null ? DEEPSEEK_EFFORTS : []
+}
+
+function deepseekDisplayName(id: string): string {
+  const pin = deepseekDisplayPin(id)
+  if (pin != null) {
+    return pin.displayName
+  }
+  return id.trim().toLowerCase().split("-").map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(" ")
+}
+
+const HOLIDAYS_2026 = [["01-01", "01-03"], ["02-15", "02-23"], ["04-04", "04-06"], ["05-01", "05-05"], ["06-19", "06-21"], ["09-25", "09-27"], ["10-01", "10-07"]]
+
+function deepseekRatePeriod(startedAtMs: int): "peak" | "off-peak" | "holiday-unknown" {
+  const date = dates.civil(startedAtMs)
+  const stamp = dates.format(startedAtMs)
+  if (date == null || stamp == null) {
+    return "holiday-unknown"
+  }
+  const day = dates.weekday(startedAtMs)
+  const hour = date.hour
+  if (day == 0 || day == 6 || !((hour >= 1 && hour < 4) || (hour >= 6 && hour < 10))) {
+    return "off-peak"
+  }
+  if (date.year != 2026) {
+    return "holiday-unknown"
+  }
+  const monthDay = stamp.slice(5, 10)
+  return HOLIDAYS_2026.some(row => monthDay >= row[0] && monthDay <= row[1]) ? "off-peak" : "peak"
+}

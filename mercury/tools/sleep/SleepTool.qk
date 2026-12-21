@@ -1,0 +1,7 @@
+const WORKER_MAX_SLEEP_SECONDS = 300
+
+const TOOL: tool.Tool = { isReadOnly: (_given, _seat) => true, checkPermissions: tool.allows, name: namesSleep.SLEEP_TOOL_NAME, maxResultSizeChars: 10000, description: deferredPrompts.SLEEP_DESCRIPTION, schema: deferredPrompts.SLEEP_SCHEMA, prompt: sleepPrompt, deferred: true, searchHint: deferredWords.SLEEP, searchKeywords: ["wait", "pause", "rest", "sleep", "duration", "delay"], call: (given, use) => sleepCall.sleepCall(given, use) }
+
+function sleepPrompt(): string uses shell {
+  return flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1" ? `${sleepWords.DESCRIPTION.text}${deferredPrompts.sleepWorkerLimitNote(WORKER_MAX_SLEEP_SECONDS)}` : sleepWords.DESCRIPTION.text
+}

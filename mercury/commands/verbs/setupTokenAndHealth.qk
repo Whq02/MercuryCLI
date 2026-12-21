@@ -1,0 +1,311 @@
+type Card = { cursor: int, open: string, offset: int }
+
+function cardLines(view: healthCommand.Panel, card: Card, columns: int, rows: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const width = max(40, min(columns, modelPickerGroups.MODEL_PICKER_PANEL_CAP))
+  const inner = width - 4
+  const checks = view.checks
+  const all = healthCommand.lines(view.sections, card.cursor, card.open, inner, t)
+  let first = 0
+  let last = 0
+  for (let i = 0; i < all.length; i += 1) {
+    if (all[i].check == card.cursor) {
+      if (last == 0 || i < first) {
+        first = i
+      }
+      last = i
+    }
+  }
+  const budget = max(1, rows - 8)
+  const from = max(0, min(max(0, first - 2), all.length - budget))
+  const shown = all.slice(from, from + budget).map(line => line.text)
+  let content = healthCommand.heading(view, false, false, t)
+  for (let i = 0; i < shown.length; i += 1) {
+    const more = i == shown.length - 1 && from + budget < all.length
+    const row = shown[i]
+    content.push(more ? `${row}${" ".repeat(max(0, inner - 1 - wrap.width(row)))}${color.paint("\u{2193}", t.textMuted)}` : row)
+  }
+  content.push("")
+  content.push(color.paint(healthCommand.footer(checks.length, card.cursor, inner), t.textMuted))
+  let framed = [color.paint(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`, t.borderSubtle)]
+  for (const line of content) {
+    const fitted = wrap.width(line) > inner ? wrap.clip(line, inner, "\u{2026}") : line
+    framed.push(`${color.paint("\u{2502}", t.borderSubtle)} ${fitted}${" ".repeat(max(0, inner - wrap.width(fitted)))} ${color.paint("\u{2502}", t.borderSubtle)}`)
+  }
+  framed.push(color.paint(`\u{2570}${"\u{2500}".repeat(width - 2)}\u{256f}`, t.borderSubtle))
+  return framed
+}
+
+function moved(card: Card, total: int, key: keys.Key, page: int): Card {
+  const at = max(0, min(card.cursor, total - 1))
+  if (key.name == "up" || key.name == "down") {
+    return { ...card, cursor: max(0, min(total - 1, at + (key.name == "up" ? -1 : 1))) }
+  }
+  if (key.name == "pageup" || key.name == "pagedown") {
+    return { ...card, cursor: max(0, min(total - 1, at + (key.name == "pageup" ? -page : page))) }
+  }
+  if (key.name == "home" || key.name == "end") {
+    return { ...card, cursor: key.name == "home" ? 0 : max(0, total - 1) }
+  }
+  return card
+}
+
+function showCard(depth: string): int uses files, clock, shell, screen, random, secrets, network {
+  healthCommand.began(depth)
+  let card: Card = { cursor: 0, open: "", offset: 0 }
+  let reader = keys.start(1048576)
+  let previous = compositor.start()
+  const depth = compositor.depth()
+  while (true) {
+    const columns = screen.columns()
+    const rows = screen.rows()
+    const view = healthCommand.panel()
+    let lines = cardLines(view, card, columns, rows)
+    while (lines.length < rows) {
+      lines.push("")
+    }
+    const next = compositor.frame(lines.slice(0, rows), columns, rows, -1, 0, mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth), depth)
+    const changed = compositor.draw(previous, next)
+    if (changed != "") {
+      screen.write(changed)
+    }
+    previous = next
+    const bytes = screen.keys(view.busy ? 50 : 500)
+    if (bytes == null) {
+      return 0
+    }
+    if (bytes == "") {
+      continue
+    }
+    const found = keys.feed(reader, bytes)
+    if (instanceStopContinue.suspended(found, compositor.enter())) {
+      previous = compositor.start()
+      continue
+    }
+    const checks = view.checks
+    for (const key of found) {
+      if (key.name == "escape" || (key.name == "text" && (key.text == "\u{3}" || key.text == "q"))) {
+        return 0
+      }
+      if ((key.name == "enter" || key.name == "right" || key.name == "left") && checks.length > 0) {
+        const id = checks[max(0, min(card.cursor, checks.length - 1))].id
+        card = { ...card, open: card.open == id ? "" : id }
+      } else if (key.name == "text" && (key.text == "r" || key.text == "d")) {
+        healthCommand.began(key.text == "d" ? "deep" : "fast")
+        card = { cursor: 0, open: "", offset: 0 }
+      } else {
+        card = moved(card, checks.length, key, max(4, screen.rows() - 12))
+      }
+    }
+  }
+  return 0
+}
+
+function healthHandler(depth: string): int uses files, clock, shell, screen, random, secrets, network {
+  diagnosticReadOnly.beginReadOnlyDiagnostic(null)
+  if (!screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+    const cert = healthReport.runAndRecordHealthReport(depth, false)
+    screen.write(healthPresentation.renderPlainCertificate(cert))
+    return cert.verdict == "fault" ? 3 : 0
+  }
+  screen.write(compositor.enter())
+  const code = showCard(depth)
+  screen.write(compositor.leave())
+  screen.cooked()
+  return code
+}
+
+const ONE_YEAR_SECONDS = 31536000
+const TOKEN_FINISH_MS = 500
+const MINT_WAIT_MS = 600000
+const MINT_TITLE = "Set up a long-lived token"
+const MINT_PROMPT = "Paste code here if prompted > "
+const MINT_WARNING = "This session already has credentials (via environment variable or API key helper). This flow mints a separate OAuth token you can use in their place."
+
+type Mint = { phase: "opening" | "waiting" | "success" | "error", url: string, typed: string, token: string, error: string, copy: signInCopy.SignInCopySaid | null, copiedAt: int }
+
+type Drawn = { lines: int, back: int, shown: string }
+
+function cardBody(m: Mint, inner: int, now: int, t: mercuryTokens.Tokens): string[][] {
+  if (m.phase == "success") {
+    return [[color.paint("Token created. It is valid for one year.", t.success)], [style.bold(m.token)], [color.paint("It will not be shown again \u{2014} store it now.", t.warning)], [color.paint("Export it as MERCURY_OAUTH_TOKEN to use it.", t.textMuted)]]
+  }
+  if (m.phase == "error") {
+    return [wrap.lines(m.error, inner).map(line => color.paint(line, t.failureText)), [color.paint("press Enter to retry", t.textMuted)]]
+  }
+  if (m.phase == "opening") {
+    return []
+  }
+  const headline = anthropicLoginModel.waitingNow(now)
+  const copy = m.copy
+  const acked = copy != null && now - m.copiedAt < signInCopy.SIGN_IN_COPY_ACK_MS
+  const note = copy?.copyNote ?? ""
+  const copyLines = copy == null || (copy.copied && !acked) ? [color.paint("press c to copy the URL", t.textMuted)] : copy.copied ? [color.paint("Copied to clipboard", t.success)] : wrap.lines(note.slice(0, 1).toUpperCase() + note.slice(1), inner).map(line => color.paint(line, t.warning))
+  return [
+    wrap.lines(headline.words, inner).map(line => headline.warns ? color.paint(line, t.warning) : line),
+    [color.paint("Browser did not open? Use this URL:", t.textMuted), ...wrap.lines(m.url, inner).map(line => color.paint(line, t.textMuted))],
+    copyLines,
+    [`${MINT_PROMPT}${"*".repeat(m.typed.length)}`],
+  ]
+}
+
+function mintLines(m: Mint, warned: bool, columns: int, now: int): string[] uses shell {
+  const t = useMercuryTokens.tokens()
+  const width = max(20, columns)
+  const inner = width - 4
+  let lines = [MercurySetupFrame.crab(), assets.Wordmark(product.MERCURY_VERSION), color.paint("Long-lived token setup", t.textMuted), ""]
+  if (warned) {
+    lines = lines.concat(wrap.lines(MINT_WARNING, width))
+    lines.push("")
+  }
+  let content = [style.bold(MINT_TITLE)]
+  for (const block of cardBody(m, inner, now, t)) {
+    content.push("")
+    content = content.concat(block)
+  }
+  lines.push(color.paint(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`, t.borderSubtle))
+  for (const line of content) {
+    const fitted = wrap.width(line) > inner ? wrap.clip(line, inner, "\u{2026}") : line
+    lines.push(`${color.paint("\u{2502}", t.borderSubtle)} ${fitted}${" ".repeat(max(0, inner - wrap.width(fitted)))} ${color.paint("\u{2502}", t.borderSubtle)}`)
+  }
+  lines.push(color.paint(`\u{2570}${"\u{2500}".repeat(width - 2)}\u{256f}`, t.borderSubtle))
+  return lines
+}
+
+function drawMint(previous: Drawn, m: Mint, warned: bool, now: int): Drawn uses shell, screen {
+  const lines = mintLines(m, warned, screen.columns(), now)
+  const shown = `${m.phase}\n${m.typed.length}\n${lines.join("\n")}`
+  if (shown == previous.shown) {
+    return previous
+  }
+  let out = previous.lines > 0 ? `\r${previous.back > 0 ? `\x1b[${previous.back}A` : ""}\x1b[J` : ""
+  out += lines.join("\r\n")
+  let back = 0
+  if (m.phase == "waiting") {
+    back = 1
+    out += `\x1b[1A\r\x1b[${2 + wrap.width(MINT_PROMPT) + m.typed.length}C`
+  }
+  screen.write(out)
+  return { lines: lines.length, back: lines.length - 1 - back, shown }
+}
+
+function mintExchange(code: string, state: string, verifier: string, port: int, manual: bool): Mint uses network fails oauthClient.ExchangeFailed {
+  const response = oauthClient.exchangeCodeForTokens(code, state, verifier, port, manual, ONE_YEAR_SECONDS)
+  oauthClient.fetchProfileInfo(response.access_token)
+  return { phase: "success", url: "", typed: "", token: response.access_token, error: "", copy: null, copiedAt: 0 }
+}
+
+function mintRound(warned: bool, mut drawn: Drawn, mut reader: keys.Reader): Mint uses files, clock, shell, screen, random, secrets, network {
+  const verifier = crypto.generateCodeVerifier()
+  const challenge = crypto.generateCodeChallenge(verifier)
+  const state = crypto.generateState()
+  const listener = authCodeListener.start()
+  if (listener.fd < 0) {
+    return { phase: "error", url: "", typed: "", token: "", error: "No free port on localhost for the sign-in reply.", copy: null, copiedAt: 0 }
+  }
+  const manualUrl = oauthClient.buildAuthUrl(true, listener.port, challenge, state, true)
+  let m: Mint = { phase: "waiting", url: manualUrl, typed: "", token: "", error: "", copy: null, copiedAt: 0 }
+  anthropicLoginModel.waitingFrom(clock.now())
+  drawn = drawMint(drawn, m, warned, clock.now())
+  anthropicLoginModel.browserOpened(authCodeListener.openBrowser(oauthClient.buildAuthUrl(false, listener.port, challenge, state, true)))
+  let slot = signInResultSlot.provider("Anthropic", "/callback", state, false)
+  const until = clock.now() + MINT_WAIT_MS
+  while (clock.now() < until) {
+    drawn = drawMint(drawn, m, warned, clock.now())
+    let caught: authCodeListener.Caught | null = null
+    const bytes = screen.keys(0)
+    if (bytes == null) {
+      signInResultSlot.finished(slot, listener.fd)
+      return { ...m, phase: "error", error: "The terminal closed before the sign-in finished." }
+    }
+    for (const key of bytes == "" ? [] : keys.feed(reader, bytes)) {
+      if (key.name == "escape" || (key.name == "text" && key.text == "\u{3}")) {
+        signInResultSlot.finished(slot, listener.fd)
+        return { ...m, phase: "opening" }
+      }
+      if (key.name == "text" && key.text == "c" && m.typed == "") {
+        m = { ...m, copy: signInCopy.signInCopySaid(signInCopy.copyForSignIn(m.url), "URL"), copiedAt: clock.now() }
+      } else if (key.name == "text" || key.name == "paste") {
+        m = { ...m, typed: m.typed + key.text.trim() }
+      } else if (key.name == "backspace") {
+        m = { ...m, typed: m.typed.slice(0, max(0, m.typed.length - 1)) }
+      } else if (key.name == "enter" && m.typed != "") {
+        caught = authCodeListener.parseManualAuthCode(m.typed)
+        if (caught == null || (caught.state != "" && caught.state != state)) {
+          caught = null
+          m = { ...m, typed: "", error: anthropicLoginModel.MANUAL_CODE_ERROR }
+        }
+      }
+    }
+    if (caught == null) {
+      let fd = -1
+      try {
+        fd = network.accept(listener.fd, 100)
+      } catch (e: network.TimedOut) {
+        continue
+      } catch (e: network.Closed) {
+        return { ...m, phase: "error", error: "The sign-in listener closed." }
+      }
+      const answer = signInResultSlot.handle(slot, fd, false)
+      if (answer.kind == "served") {
+        continue
+      }
+      if (answer.kind == "refused") {
+        signInResultSlot.refusedPage(slot, fd, answer.word, answer.query, { stillWaiting: false, reasonDetail: null, nextStep: null })
+        signInResultSlot.finished(slot, listener.fd)
+        return { ...m, phase: "error", error: `Anthropic refused the sign-in: ${answer.word}.` }
+      }
+      caught = { fd, code: answer.code, state, manual: false }
+    }
+    const got = caught
+    if (got != null) {
+      const done = mintExchange(got.code, got.state, verifier, listener.port, got.manual) catch (e: oauthClient.ExchangeFailed) {
+        signInResultSlot.complete(slot, listener.fd, got.fd, signInResultSlot.failureOf(e.why, false))
+        return { ...m, phase: "error", error: anthropicLoginModel.exchangeFailureMessage(e.why) }
+      }
+      signInResultSlot.complete(slot, listener.fd, got.fd, { outcome: "connected", accountLabel: null, planBadge: null, credentialsSaved: false })
+      return done
+    }
+  }
+  signInResultSlot.finished(slot, listener.fd)
+  return { ...m, phase: "error", error: `No sign-in reply came in ${MINT_WAIT_MS / 60000} minutes.` }
+}
+
+function waitRetry(mut reader: keys.Reader): bool uses screen {
+  while (true) {
+    const bytes = screen.keys(MINT_WAIT_MS)
+    if (bytes == null) {
+      return false
+    }
+    for (const key of bytes == "" ? [] : keys.feed(reader, bytes)) {
+      if (key.name == "enter") {
+        return true
+      }
+      if (key.name == "escape" || (key.name == "text" && key.text == "\u{3}")) {
+        return false
+      }
+    }
+  }
+  return false
+}
+
+function setupTokenHandler(): int uses files, clock, shell, screen, random, secrets, network {
+  const warned = !credentialsAuth.isAnthropicAuthEnabled()
+  const raw = screen.raw(shutdownRestoration.cleanupTerminalModes())
+  let reader = keys.start(1048576)
+  let drawn: Drawn = { lines: 0, back: 0, shown: "" }
+  let m = mintRound(warned, drawn, reader)
+  drawn = drawMint(drawn, m, warned, clock.now())
+  while (m.phase == "error" && waitRetry(reader)) {
+    m = mintRound(warned, drawn, reader)
+    drawn = drawMint(drawn, m, warned, clock.now())
+  }
+  if (m.phase == "success") {
+    pace.beat(TOKEN_FINISH_MS, "the token card stays painted before the process leaves")
+  }
+  screen.write("\r\n")
+  if (raw) {
+    screen.cooked()
+  }
+  return m.phase == "success" ? 0 : 1
+}

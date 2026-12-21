@@ -1,0 +1,215 @@
+type State = {
+  truth: localServerTruth.LocalServerTruth,
+  initial: localServerKnobs.LocalServerSettings,
+  draft: localServerKnobs.LocalServerSettings,
+  plan: localServerApply.LocalServerApplyPlan,
+  request: "" | "preview" | "review" | "apply",
+  message: string,
+  scroll: int,
+  probingOff: bool,
+  home: string,
+  stale: bool
+}
+
+function opened(): State uses files, shell, clock {
+  const now = clock.now()
+  const fresh = localServerTruth.freshServerTruth(now)
+  const truth = fresh ?? localServerTruth.cachedLocalServerTruth() ?? localServerTruth.unreadTruth()
+  const initial = localServerKnobs.readLocalServerSettings()
+  return { truth, initial, draft: initial, plan: localServerApply.planLocalServerApply(truth, initial, now), request: "", message: "", scroll: 0, probingOff: localServerTruth.localServerProbingOff(), home: shell.env("HOME") ?? shell.env("USERPROFILE") ?? "", stale: fresh == null }
+}
+
+function withTruth(s: State, truth: localServerTruth.LocalServerTruth, now: int): State uses files, shell {
+  return { ...s, truth, plan: localServerApply.planLocalServerApply(truth, s.draft, now), stale: false }
+}
+
+function tildePath(path: string, home: string): string {
+  return home != "" && path.startsWith(home) ? `~${path.slice(home.length)}` : path
+}
+
+function expiryWords(expiresAt: string | null, now: int): string | null {
+  if (expiresAt == null || expiresAt == "") return null
+  const at = dates.parse(expiresAt) catch {
+    return null
+  }
+  const left = at - now
+  if (left > 10 * 365 * 24 * 3600 * 1000) return "kept loaded"
+  if (left <= 0) return "unloading"
+  const minutes = (left + 30000) / 60000
+  if (minutes >= 120) return `unloads in ${(minutes + 30) / 60} h`
+  return `unloads in ${max(1, minutes)} min`
+}
+
+function serverRowWords(truth: localServerTruth.LocalServerTruth, probingOff: bool): string {
+  if (truth.readAtMs == 0) return "reading the local server\u{2026}"
+  const server = truth.server
+  if (server == null) return probingOff ? "probing off (MERCURY_LOCAL_PROBE_TARGETS=none)" : "no local server answering \u{2014} start one or MERCURY_LOCAL_BASE_URL"
+  const host = server.root.replace("http://", "").replace("https://", "")
+  const launch = truth.launchForm
+  const process = truth.process
+  const form = launch.kind == "launch-agent" ? `launch agent ${launch.label ?? ""}`.trim() : launch.kind == "homebrew" ? "Homebrew service" : launch.kind == "app" ? "the Ollama app" : launch.kind == "systemd" ? "systemd service" : launch.kind == "windows" ? "Windows" : process != null ? `pid ${process.pid}` : "launch form unknown"
+  return `${server.label}${itemGap.GAP}${host}${itemGap.GAP}${form}`
+}
+
+function loadedRowWords(truth: localServerTruth.LocalServerTruth, now: int): string {
+  if (truth.server == null) return "\u{2014}"
+  if (truth.loaded.length == 0) return "none loaded"
+  return truth.loaded.map(model => {
+    let parts = [model.name]
+    const window = model.contextLength
+    if (window != null) parts.push(`${localServerMemory.tokensWords(window)} window`)
+    const size = model.sizeBytes
+    if (size != null) parts.push(localServerMemory.gibWords(size))
+    const expiry = expiryWords(model.expiresAt ?? null, now)
+    if (expiry != null) parts.push(expiry)
+    return parts.join(itemGap.GAP)
+  }).join(" | ")
+}
+
+function runnerRowWords(truth: localServerTruth.LocalServerTruth): string {
+  if (truth.server == null) return "\u{2014}"
+  const runner = truth.runners.at(0)
+  if (runner == null) return truth.loaded.length == 0 ? "no runner (nothing loaded)" : truth.process != null ? "runner not readable from the process list" : "server process not readable"
+  let parts: string[] = []
+  const slots = runner.slots
+  if (slots != null) parts.push(`${slots} slot${slots == 1 ? "" : "s"}`)
+  const context = runner.context
+  if (context != null) parts.push(`${localServerMemory.tokensWords(context)} context`)
+  const cache = runner.cacheTypeK ?? ""
+  if (cache != "") parts.push(`${cache} cache`)
+  const flash = runner.flashAttention ?? ""
+  if (flash != "") parts.push(`flash attention ${flash}`)
+  const longest = runner.maxModelLength
+  if (longest != null) parts.push(`max model length ${localServerMemory.tokensWords(longest)}`)
+  const sequences = runner.maxSequences
+  if (sequences != null) parts.push(`${sequences} sequences`)
+  if (parts.length == 0) return "runner flags not readable"
+  return `${parts.join(itemGap.GAP)}${truth.runners.length > 1 ? `${itemGap.GAP}+${truth.runners.length - 1} more` : ""}`
+}
+
+function formRowWords(truth: localServerTruth.LocalServerTruth, home: string): string {
+  if (truth.server == null) return "\u{2014}"
+  const form = truth.launchForm
+  const envWords = truth.process?.envReadable == true ? "env read from the running server" : "env not readable from the process"
+  const path = form.path ?? ""
+  if (path != "") return `${tildePath(path, home)}${form.confirmed == false ? " (not the running agent)" : ""}${itemGap.GAP}${envWords}`
+  return `${form.note}${itemGap.GAP}${envWords}`
+}
+
+function localServerConfigItems(s: State): configItems.SettingsItem[] {
+  const truth = s.truth
+  let rows = [
+    configItems.item("local.server", "Local server", "local ollama server", "info", serverRowWords(truth, s.probingOff)),
+    configItems.item("local.loaded", "Loaded models", "local server models", "info", loadedRowWords(truth, truth.readAtMs)),
+    configItems.item("local.runner", "Runner", "local server runner", "info", runnerRowWords(truth)),
+    configItems.item("local.form", "Launch form", "local server launch", "info", formRowWords(truth, s.home))
+  ]
+  const facts = localServerKnobs.memoryFactsOf(truth)
+  const chosen = localServerKnobs.chosenKnobs(truth, s.draft)
+  for (const reading of localServerKnobs.knobReadings(truth, s.draft)) {
+    const shown = localServerKnobs.knobValueWords(reading, truth.process?.envReadable ?? false)
+    const row = configItems.item(`local.server.${reading.id}`, reading.label, `local server ${reading.envName} ${reading.label}`, "enum", `${shown}${itemGap.GAP}${reading.envName}`)
+    const detail = localServerKnobs.knobDetailWords(reading.id, facts, chosen)
+    rows.push({ ...row, warning: `${detail}${itemGap.GAP}\u{2190}/\u{2192} move it`, setByYou: reading.setting != null })
+  }
+  const summary = s.message != "" ? s.message : truth.server != null ? localServerApply.planWords(s.plan) : s.probingOff ? "probing off" : truth.readAtMs == 0 ? "reading\u{2026}" : "no server to apply to"
+  rows.push(configItems.item("local.server.apply", "Apply to the server", "local server apply restart", "enum", summary))
+  return rows
+}
+
+function change(id: string, direction: int, mut s: Config.ConfigState): bool {
+  if (!id.startsWith("local.server.")) return false
+  const previous = s.server.draft
+  switch (id) {
+    case "local.server.maxLoadedModels": s.server.draft = { ...previous, maxLoadedModels: localServerKnobs.nextOnCountLadder(localServerKnobs.MAX_LOADED_MODELS_LADDER, previous.maxLoadedModels, direction) }
+    case "local.server.parallelSlots": s.server.draft = { ...previous, parallelSlots: localServerKnobs.nextOnCountLadder(localServerKnobs.PARALLEL_SLOTS_LADDER, previous.parallelSlots, direction) }
+    case "local.server.keepAlive": s.server.draft = { ...previous, keepAlive: localServerKnobs.nextOnWordLadder(localServerKnobs.KEEP_ALIVE_LADDER, previous.keepAlive, direction) }
+    case "local.server.contextLength": s.server.draft = { ...previous, contextLength: localServerKnobs.nextOnCountLadder(localServerKnobs.CONTEXT_LENGTH_LADDER, previous.contextLength, direction) }
+    case "local.server.apply": {
+      s.server.request = "review"
+      return true
+    }
+    default: return false
+  }
+  s.server.message = ""
+  s.server.request = "preview"
+  return true
+}
+
+function reviewLines(plan: localServerApply.LocalServerApplyPlan): string[] {
+  let out = ["Apply to the server", "", plan.note]
+  for (const change of plan.changes) {
+    out.push(`${change.name}${itemGap.GAP}${change.before ?? "unset"} \u{2192} ${change.after}`)
+  }
+  for (const line of plan.lines ?? []) out.push(line)
+  for (const line of plan.steps ?? []) out.push(line)
+  const restart = plan.restart
+  if (restart != null) out.push(restart.words)
+  const fit = plan.fit
+  if (fit != null) out.push(fit.words)
+  return out
+}
+
+function reviewRows(s: State, geometry: settingsPopup.SettingsPopupGeometry): string[] {
+  let rows: string[] = []
+  for (const line of reviewLines(s.plan)) {
+    for (const piece of wrap.lines(line, geometry.inner)) rows.push(piece)
+  }
+  const count = max(1, geometry.rowBudget - 2)
+  const start = min(s.scroll, max(0, rows.length - count))
+  let out = rows.slice(start, start + count)
+  out.push("")
+  const apply = s.plan.kind == "by-hand" ? "save settings" : "apply and restart"
+  out.push(s.plan.kind == "refused" || s.plan.kind == "nothing" ? "esc back" : `\u{21b5} ${apply}${itemGap.GAP}esc cancel`)
+  return out
+}
+
+function reviewKey(mut s: Config.ConfigState, key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry) {
+  if (key.name == "escape") {
+    s.subMenu = ""
+    return
+  }
+  if (key.name == "enter" && s.server.plan.kind != "refused" && s.server.plan.kind != "nothing") {
+    s.server.request = "apply"
+    s.subMenu = ""
+    return
+  }
+  const page = max(1, geometry.rowBudget - 2)
+  const delta = key.name == "down" ? 1 : key.name == "up" ? -1 : key.name == "pagedown" ? page : key.name == "pageup" ? -page : 0
+  s.server.scroll = max(0, s.server.scroll + delta)
+}
+
+function persist(s: State): string uses files, shell, clock, random, screen {
+  let patch: Map<string, json.Value> = new Map()
+  for (const row of localServerKnobs.LOCAL_SERVER_KNOBS) {
+    const value = localServerKnobs.settingOf(s.draft, row.id)
+    if (value == null || value == localServerKnobs.settingOf(s.initial, row.id)) continue
+    if (row.id == "keepAlive") {
+      patch.set(row.id, value)
+    } else {
+      const count = parseInt(value)
+      if (count != null) patch.set(row.id, count)
+    }
+  }
+  if (patch.size == 0) return ""
+  return settings.updateSettingsForSource("userSettings", settings.patchAt(["local", "server"], entryCodec.value(patch)))
+}
+
+function answer(s: State): State uses files, shell, network, clock, random, screen {
+  if (s.request != "apply") {
+    const plan = localServerApply.planLocalServerApply(s.truth, s.draft, clock.now())
+    return { ...s, request: "", plan, scroll: 0, message: "" }
+  }
+  const plan = s.plan
+  if (plan.kind == "refused" || plan.kind == "nothing") return { ...s, request: "", message: plan.note }
+  if (plan.kind != "by-hand") {
+    const out = localServerApply.applyLocalServerPlan(plan, true)
+    if (out.outcome != "applied") return { ...s, request: "", message: out.reason ?? out.outcome }
+    if (out.restarted == false) return { ...s, request: "", message: out.restartWords ?? plan.note }
+  }
+  const error = persist(s)
+  if (error != "") return { ...s, request: "", message: error }
+  const now = clock.now()
+  const truth = localServerTruth.refreshLocalServerTruth(true, now)
+  return { ...s, truth, plan: localServerApply.planLocalServerApply(truth, s.draft, now), initial: s.draft, request: "", message: "" }
+}

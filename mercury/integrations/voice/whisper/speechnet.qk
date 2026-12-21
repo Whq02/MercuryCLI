@@ -1,0 +1,225 @@
+door function norm(src: int, out: int, m: tensor.Model, key: string, rows: int) uses files, shell fails tensor.ModelFault {
+  const began1 = clock.ticks()
+  f32.norm(src, out, tensor.weight(m, key + ".weight"), tensor.weight(m, key + ".bias"), rows, m.dim, 0.00001)
+  listen.note("net:f32.norm", clock.ticks() - began1)
+}
+
+door function affine(src: int, dst: int, m: tensor.Model, key: string, rows: int) uses files, shell fails tensor.ModelFault {
+  const w = m.tensors.get(key + ".weight")
+  if (w == null) { fail tensor.ModelFault { reason: `missing ${key}.weight` } }
+  const began2 = clock.ticks()
+  if (rows == 1 && w.kind == 7 && files.system() != "macos") {
+    system.gemvQ5(src, w.raw, dst, w.rows, w.cols)
+  } else {
+    f32.matmul(src, tensor.data(w), dst, rows, w.rows, w.cols)
+  }
+  listen.note("net:f32.matmul", clock.ticks() - began2)
+  if (!key.endsWith(".key")) {
+    const began3 = clock.ticks()
+    f32.bias(dst, tensor.weight(m, key + ".bias"), rows, w.rows)
+    listen.note("net:f32.bias", clock.ticks() - began3)
+  }
+}
+
+door function transpose(src: int, dst: int, rows: int, cols: int, stride: int, pos: int) uses shell {
+  for (let r = 0; r < rows; r += 16) {
+    const last = Math.min(rows, r + 16)
+    for (let c = 0; c < cols; c += 1) {
+      const to = dst + 4 * (c * stride + pos)
+      for (let i = r; i < last; i += 1) {
+        system.setReal(to + i * 4, 4, system.real(src + (i * cols + c) * 4, 4))
+      }
+    }
+  }
+}
+
+door function attention(q: int, k: int, v: int, out: int, rows: int, history: int, heads: int, scratch: int, packedStride: int, causal: bool = false, groupedKeys: bool = false) uses files, shell {
+  const stride = heads * 64
+  if (rows == 1 && packedStride > 0) {
+    const scores = clock.ticks()
+    system.gemvBatch(q, k, scratch, history, 64, groupedKeys ? 64 : stride, heads, 64, groupedKeys ? history * 64 : 64, 0.125)
+    listen.note("net:f32.gemm", clock.ticks() - scores)
+    const probabilities = clock.ticks()
+    f32.softmax(scratch, history, heads)
+    listen.note("net:f32.softmax", clock.ticks() - probabilities)
+    const values = clock.ticks()
+    system.gemvBatch(scratch, v, out, 64, history, packedStride, heads, history, packedStride * 64, 1.0)
+    listen.note("net:value", clock.ticks() - values)
+    return
+  }
+  for (let head = 0; head < heads; head += 1) {
+    const base = head * 64 * 4
+    const began4 = clock.ticks()
+    f32.gemm(q + base, k + base * (groupedKeys ? history : 1), scratch, rows, history, 64, stride, groupedKeys ? 64 : stride, history, true, 0.125)
+    listen.note("net:f32.gemm", clock.ticks() - began4)
+    if (causal && rows > 1) {
+      for (let j = 0; j < rows; j += 1) {
+        const row = scratch + 4 * history * j
+        const valid = history - rows + j + 1
+        const began5 = clock.ticks()
+        f32.softmax(row, valid)
+        listen.note("net:f32.softmax", clock.ticks() - began5)
+        for (let z = valid; z < history; z += 1) { system.setWord(row + z * 4, 4, 0) }
+      }
+    } else {
+      const began6 = clock.ticks()
+      f32.softmax(scratch, history, rows)
+      listen.note("net:f32.softmax", clock.ticks() - began6)
+    }
+    const began7 = clock.ticks()
+    if (packedStride != 0) {
+      f32.gemm(scratch, v + base * packedStride, out + base, rows, 64, history, history, packedStride, stride, true, 1.0)
+    } else {
+      f32.gemm(scratch, v + base, out + base, rows, 64, history, history, stride, stride, false, 1.0)
+    }
+    listen.note("net:value", clock.ticks() - began7)
+  }
+}
+
+type State = { block: int, key: int, value: int, crossK: int, crossV: int, enc: int, hidden: int, scratch: int, logits: int }
+
+door function allocate(m: tensor.Model): State uses shell {
+  const a = 4 * m.dim * m.frames
+  const b = 4 * m.dim * m.text
+  const history = m.frames > m.text ? m.frames : m.text
+  const attentionSpace = 4 * (m.frames * m.frames > m.heads * history ? m.frames * m.frames : m.heads * history)
+  return { block: system.memory(7 * a), key: system.memory(m.layers * b), value: system.memory(m.layers * b), crossK: system.memory(m.layers * a), crossV: system.memory(m.layers * a), enc: system.memory(a), hidden: system.memory(b), scratch: system.memory(attentionSpace), logits: system.memory(4 * m.classes) }
+}
+
+door function release(s: State) uses shell {
+  for (const address of [s.block, s.key, s.value, s.crossK, s.crossV, s.enc, s.hidden, s.scratch, s.logits]) {
+    system.release(address)
+  }
+}
+
+door function values(src: int, dst: int, m: tensor.Model, key: string) uses files, shell fails tensor.ModelFault {
+  const weights = tensor.weight(m, key + "value.weight")
+  const started = clock.ticks()
+  f32.matmul(weights, src, dst, m.dim, m.frames, m.dim)
+  listen.note("net:values", clock.ticks() - started)
+}
+
+door function keys(src: int, dst: int, m: tensor.Model, key: string, work: int) uses files, shell fails tensor.ModelFault {
+  const started = clock.ticks()
+  const weights = tensor.weight(m, key + "key.weight")
+  f32.matmul(src, weights, work, m.frames, m.dim, m.dim)
+  for (let head = 0; head < m.heads; head += 1) {
+    const segment = dst + head * 256 * m.frames
+    for (let i = 0; i < m.frames; i += 1) {
+      system.write(segment + i * 256, system.read(work + i * m.dim * 4 + head * 256, 256))
+    }
+  }
+  listen.note("net:keys", clock.ticks() - started)
+}
+
+door function transformer(m: tensor.Model, s: State, position: int, count: int = 1) uses files, shell fails tensor.ModelFault {
+  const encoder = position < 0
+  const packed = files.system() != "macos"
+  const name = encoder ? "encoder." : "decoder."
+  const rows = encoder ? m.frames : count
+  const size = m.dim * rows * 4
+  const x = encoder ? s.enc : s.hidden
+  const ln = s.block
+  const q = ln + size
+  const combined = q + size
+  const up = combined + size
+  const bytes = m.dim * 4
+  for (let i = 0; i < m.layers; i += 1) {
+    const prefix = `${name}blocks.${i}.`
+    const cache = bytes * i * m.text
+    const k = encoder ? up : s.key + cache
+    const v = encoder ? up + size : s.value + cache
+    norm(x, ln, m, prefix + "attn_ln", rows)
+    affine(ln, q, m, prefix + "attn.query", rows)
+    const delta = encoder ? 0 : position * bytes
+    affine(ln, k + delta, m, prefix + "attn.key", rows)
+    if (packed && encoder) {
+      values(ln, v, m, prefix + "attn.")
+    } else if (packed) {
+      const arranged = up + 2 * size
+      affine(ln, arranged, m, prefix + "attn.value", rows)
+      const started = clock.ticks()
+      transpose(arranged, v, rows, m.dim, m.text, position)
+      listen.note("value pack", clock.ticks() - started)
+    } else {
+      affine(ln, v + delta, m, prefix + "attn.value", rows)
+    }
+    attention(q, k, v, combined, rows, encoder ? rows : position + rows, m.heads, s.scratch, packed ? (encoder ? m.frames : m.text) : 0, !encoder)
+    if (packed && encoder) { f32.bias(combined, tensor.weight(m, prefix + "attn.value.bias"), rows, m.dim) }
+    affine(combined, ln, m, prefix + "attn.out", rows)
+    const began8 = clock.ticks()
+    f32.add(x, ln, x, m.dim * rows)
+    listen.note("net:f32.add", clock.ticks() - began8)
+    if (!encoder) {
+      const cross = bytes * i * m.frames
+      norm(x, ln, m, prefix + "cross_attn_ln", rows)
+      affine(ln, q, m, prefix + "cross_attn.query", rows)
+      attention(q, s.crossK + cross, s.crossV + cross, combined, rows, m.frames, m.heads, s.scratch, packed ? m.frames : 0, false, packed)
+      if (packed) { f32.bias(combined, tensor.weight(m, prefix + "cross_attn.value.bias"), rows, m.dim) }
+      affine(combined, ln, m, prefix + "cross_attn.out", rows)
+      const began9 = clock.ticks()
+      f32.add(x, ln, x, m.dim * rows)
+      listen.note("net:f32.add", clock.ticks() - began9)
+    }
+    norm(x, ln, m, prefix + "mlp_ln", rows)
+    affine(ln, up, m, prefix + "mlp.0", rows)
+    const began10 = clock.ticks()
+    f32.gelu(up, rows * m.dim * 4)
+    listen.note("net:f32.gelu", clock.ticks() - began10)
+    affine(up, ln, m, prefix + "mlp.2", rows)
+    const began11 = clock.ticks()
+    f32.add(x, ln, x, m.dim * rows)
+    listen.note("net:f32.add", clock.ticks() - began11)
+  }
+  norm(x, x, m, encoder ? "encoder.ln_post" : "decoder.ln", rows)
+}
+
+door function encode(m: tensor.Model, s: State) uses files, shell fails tensor.ModelFault {
+  const began12 = clock.ticks()
+  f32.add(s.enc, tensor.weight(m, "encoder.positional_embedding"), s.enc, m.dim * m.frames)
+  listen.note("net:f32.add", clock.ticks() - began12)
+  transformer(m, s, -1)
+  for (let i = 0; i < m.layers; i += 1) {
+    const offset = i * m.dim * m.frames * 4
+    const key = `decoder.blocks.${i}.cross_attn.`
+    if (files.system() == "macos") {
+      affine(s.enc, s.crossK + offset, m, key + "key", m.frames)
+      affine(s.enc, s.crossV + offset, m, key + "value", m.frames)
+    } else {
+      keys(s.enc, s.crossK + offset, m, key, s.block)
+      values(s.enc, s.crossV + offset, m, key)
+    }
+  }
+}
+
+door function previous(m: tensor.Model, s: State, tokens: int[]) uses files, shell fails tensor.ModelFault {
+  const table = tensor.weight(m, "decoder.token_embedding.weight")
+  const size = m.dim * 4
+  const length = tokens.length + 1
+  for (let i = 0; i < length; i += 1) {
+    const id = i == 0 ? m.firstTime - 3 : tokens[i - 1]
+    system.write(s.hidden + size * i, system.read(table + id * size, size))
+  }
+  const began13 = clock.ticks()
+  f32.add(s.hidden, tensor.weight(m, "decoder.positional_embedding"), s.hidden, m.dim * length)
+  listen.note("net:f32.add", clock.ticks() - began13)
+  transformer(m, s, 0, length)
+}
+
+door function step(m: tensor.Model, s: State, token: int, pos: int) uses files, shell fails tensor.ModelFault {
+  const table = tensor.weight(m, "decoder.token_embedding.weight")
+  const size = m.dim * 4
+  system.write(s.hidden, system.read(table + token * size, size))
+  const began14 = clock.ticks()
+  f32.add(s.hidden, tensor.weight(m, "decoder.positional_embedding") + pos * size, s.hidden, m.dim)
+  listen.note("net:f32.add", clock.ticks() - began14)
+  transformer(m, s, pos)
+  const began15 = clock.ticks()
+  const projection = m.tensors.get("decoder.token_embedding.weight")
+  if (projection != null && projection.kind == 7 && files.system() != "macos") {
+    system.gemvQ5(s.hidden, projection.raw, s.logits, m.classes, m.dim)
+  } else if (projection == null || projection.kind != 7 || !metalProjection.project(projection.raw, s.hidden, s.logits, m.classes, m.dim)) {
+    f32.matmul(s.hidden, table, s.logits, 1, m.classes, m.dim)
+  }
+  listen.note("net:f32.matmul", clock.ticks() - began15)
+}

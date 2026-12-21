@@ -1,0 +1,37 @@
+const BASH_LOGIN_FILES = [".bash_profile", ".bash_login", ".profile"]
+
+function loginRunGetsOwnProcessGroup(login: bool): bool uses files {
+  return login && files.system() != "windows"
+}
+
+function loginRunUsesProcessTreeCleanup(login: bool): bool uses files {
+  return login && files.system() == "windows"
+}
+
+function snapshotPathNeedsShellProbe(): bool uses files {
+  return files.system() == "windows"
+}
+
+function argv0EnvAssignmentBody(argv0Name: string, quotedBinary: string, prepend: string): string | null uses files {
+  return files.system() == "windows" ? `  ARGV0=${argv0Name} ${quotedBinary} ${prepend}"$@"` : null
+}
+
+function loginGroupMarkLine(mark: string): string | null uses files {
+  return files.system() == "windows" ? `echo "${mark}=$$"` : null
+}
+
+function snapshotAliasPipelineFilter(): string uses files {
+  return files.system() == "windows" ? " | grep -v winpty" : ""
+}
+
+function isHostPosixBash(): bool uses files {
+  return files.system() != "windows"
+}
+
+function carriesBashLoginExports(session: bool, hasZsh: bool): bool {
+  return session && !hasZsh
+}
+
+function remembersFailedLoginRun(session: bool): bool uses files {
+  return session && files.system() == "windows"
+}

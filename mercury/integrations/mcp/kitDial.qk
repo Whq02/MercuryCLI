@@ -1,0 +1,42 @@
+type McpDelta = { connect: string[], disconnect: string[] }
+
+function kitSpokenMcpNames(kit: sessionKit.SessionKitV1 | null): string[] {
+  if (kit == null) {
+    return []
+  }
+  if (kit.resolved == false) {
+    return kit.deltas?.mcpOff ?? []
+  }
+  return kit.mcp
+}
+
+function kitDialCandidates(before: sessionKit.SessionKitV1 | null, after: sessionKit.SessionKitV1 | null, rowNames: string[]): string[] {
+  let out: string[] = []
+  for (const name of rowNames.concat(kitSpokenMcpNames(before), kitSpokenMcpNames(after))) {
+    if (!out.includes(name)) {
+      out.push(name)
+    }
+  }
+  return out
+}
+
+function kitEditMcpDelta(before: sessionKit.SessionKitV1 | null, after: sessionKit.SessionKitV1 | null, candidates: string[]): McpDelta uses files, shell {
+  let connect: string[] = []
+  let disconnect: string[] = []
+  for (const name of candidates) {
+    if (membership.isMcpOrgan(name)) {
+      continue
+    }
+    const was = membership.kitMembership(before, name)
+    const is = membership.kitMembership(after, name)
+    if (was == is) {
+      continue
+    }
+    if (is) {
+      connect.push(name)
+    } else {
+      disconnect.push(name)
+    }
+  }
+  return { connect, disconnect }
+}

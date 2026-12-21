@@ -1,0 +1,23 @@
+const DEFAULT_MAX_OUTPUT_TOKENS = 25000
+
+type FileReadingLimits = { maxSizeBytes: int, maxTokens: int, room: bool }
+
+function getDefaultFileReadingLimits(): FileReadingLimits {
+  return { maxTokens: DEFAULT_MAX_OUTPUT_TOKENS, maxSizeBytes: filesFile.MAX_OUTPUT_SIZE, room: false }
+}
+
+type Reservation = { id: string | null, granted?: FileReadingLimits }
+
+function reserve(seat: string, mut room: Reservation): FileReadingLimits {
+  const held = room.granted
+  if (held != null) return held
+  const id = room.id
+  const declared = getDefaultFileReadingLimits()
+  if (id == null) {
+    return declared
+  }
+  const granted = resultRoom.reserve(seat, id, declared.maxTokens)
+  const limits = granted < declared.maxTokens ? { ...declared, maxTokens: granted, room: true } : declared
+  room.granted = limits
+  return limits
+}

@@ -1,0 +1,341 @@
+const TOOL_RESULT_CHARACTER_LIMIT = 2000
+
+type ExportTool = { name: string, input: json.Value, result: string | null }
+
+type ExportMessage = { role: string, at: string, text: string, tools: ExportTool[] }
+
+type ExportSession = { id: string, started: string | null, cwd: string, models: string[] }
+
+type TranscriptExport = { session: ExportSession, messages: ExportMessage[] }
+
+type CrewLine = { at: int, text: string }
+
+function stamp(at: int | null): string {
+  if (at == null) {
+    return ""
+  }
+  return dates.format(at) ?? ""
+}
+
+function truncate(text: string): string {
+  if (text.length <= TOOL_RESULT_CHARACTER_LIMIT) {
+    return text
+  }
+  const end = utf8.start(text, TOOL_RESULT_CHARACTER_LIMIT)
+  return `${text.slice(0, end)}\n[${text.length - end} characters cut]`
+}
+
+function said(part: dialog.Part): bool {
+  return part.kind == "text" && !(part.meta ?? false) && part.attachment == null
+}
+
+function crewLines(history: dialog.Turn[], record: string): CrewLine[] uses files, shell {
+  const text = files.read(boardSeam.boardFileOf(record)) catch {
+    return []
+  }
+  const saved = crew.savedLines(text)
+  let lines: CrewLine[] = []
+  for (const row of Messages.transcriptRows(history, streamToScreen.idle(), [], saved.lines, false, false, saved.launchedAt, null, true, false, true, false)) {
+    if (row.kind == "crew") {
+      lines.push({ at: row.at ?? (lines.length > 0 ? lines[lines.length - 1].at : 0), text: row.words })
+    }
+  }
+  return lines
+}
+
+function transcriptExport(history: dialog.Turn[], crewSaid: CrewLine[], id: string, cwd: string): TranscriptExport fails regexparse.BadPattern | regexprog.TooBig {
+  const redactor = redactSecrets.createSecretRedactor([])
+  function redacted(text: string): string {
+    return redactSecrets.redact(redactor, text)
+  }
+  let results: Map<string, string> = new Map()
+  let paired: Map<string, bool> = new Map()
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "result") {
+        results.set(part.id, part.text)
+      }
+    }
+  }
+  let rows: ExportMessage[] = []
+  let started: string | null = null
+  let models: string[] = []
+  let told = 0
+  for (const turn of history) {
+    while (told < crewSaid.length && turn.at != null && crewSaid[told].at < turn.at) {
+      rows.push({ role: "system", at: stamp(crewSaid[told].at), text: redacted(crewSaid[told].text), tools: [] })
+      told += 1
+    }
+    const used = turn.model
+    if (turn.role == "assistant" && used != null && used != "" && !models.includes(used)) {
+      models.push(used)
+    }
+    const at = stamp(turn.at)
+    if (started == null && at != "") {
+      started = at
+    }
+    let texts: string[] = []
+    let used: ExportTool[] = []
+    for (const part of turn.parts) {
+      if (part.kind == "text") {
+        if (!said(part)) {
+          continue
+        }
+        texts.push(part.text)
+      } else if (part.kind == "image") {
+        texts.push("[image]")
+      } else if (part.kind == "call") {
+        const result = results.get(part.id)
+        if (result != null) {
+          paired.set(part.id, true)
+        }
+        const input = json.parse(redacted(json.stringify(toolViewsRegistry.parsed(part.text)))) catch {
+          continue
+        }
+        used.push({ name: part.name, input, result: result == null ? null : truncate(redacted(result)) })
+      } else if (part.kind == "result" && !paired.has(part.id)) {
+        rows.push({ role: "tool", at, text: truncate(redacted(part.text)), tools: [] })
+      }
+    }
+    const text = redacted(texts.join("\n"))
+    if (text != "" || used.length > 0) {
+      rows.push({ role: turn.role, at, text, tools: used })
+    }
+  }
+  while (told < crewSaid.length) {
+    rows.push({ role: "system", at: stamp(crewSaid[told].at), text: redacted(crewSaid[told].text), tools: [] })
+    told += 1
+  }
+  return { session: { id, started, cwd, models }, messages: rows }
+}
+
+function transcriptExportText(document: TranscriptExport): string {
+  let header = [`Session: ${document.session.id}`]
+  const started = document.session.started
+  if (started != null) {
+    header.push(`Started: ${started}`)
+  }
+  header.push(`Directory: ${document.session.cwd}`)
+  if (document.session.models.length > 0) {
+    header.push(`Models: ${document.session.models.join(", ")}`)
+  }
+  let blocks = [header.join("\n")]
+  for (const message of document.messages) {
+    let lines = [`${message.role}${itemGap.GAP}${message.at}`]
+    if (message.text != "") {
+      lines.push(message.text)
+    }
+    for (const tool of message.tools) {
+      lines.push(`Tool: ${tool.name}\nInput: ${json.stringify(tool.input)}\nResult: ${tool.result ?? "[pending]"}`)
+    }
+    blocks.push(lines.join("\n"))
+  }
+  return `${blocks.join("\n\n")}\n`
+}
+
+function lineBreak(depth: int): string {
+  return `\n${repeat("  ", depth).join("")}`
+}
+
+function indented(compact: string): string {
+  let out: string[] = []
+  let depth = 0
+  let quoted = false
+  let from = 0
+  for (let i = 0; i < compact.length; i += 1) {
+    const c = compact.charCodeAt(i)
+    if (quoted) {
+      if (c == 92) {
+        i += 1
+      } else if (c == 34) {
+        quoted = false
+      }
+    } else if (c == 34) {
+      quoted = true
+    } else if (c == 123 || c == 91) {
+      if (i + 1 < compact.length && compact.charCodeAt(i + 1) == c + 2) {
+        i += 1
+      } else {
+        depth += 1
+        out.push(compact.slice(from, i + 1))
+        out.push(lineBreak(depth))
+        from = i + 1
+      }
+    } else if (c == 125 || c == 93) {
+      depth -= 1
+      out.push(compact.slice(from, i))
+      out.push(lineBreak(depth))
+      from = i
+    } else if (c == 44) {
+      out.push(compact.slice(from, i + 1))
+      out.push(lineBreak(depth))
+      from = i + 1
+    } else if (c == 58) {
+      out.push(compact.slice(from, i + 1))
+      out.push(" ")
+      from = i + 1
+    }
+  }
+  out.push(compact.slice(from))
+  return out.join("")
+}
+
+function forceTxtExtension(name: string): string {
+  if (name.endsWith(".txt")) {
+    return name
+  }
+  const slash = max(name.lastIndexOf("/"), name.lastIndexOf("\\"))
+  const dot = name.lastIndexOf(".")
+  return `${dot > slash ? name.slice(0, dot) : name}.txt`
+}
+
+function extractFirstPrompt(history: dialog.Turn[]): string fails regexparse.BadPattern | regexprog.TooBig {
+  for (const turn of history) {
+    if (turn.role != "user") {
+      continue
+    }
+    let text = ""
+    for (const part of turn.parts) {
+      if (part.kind == "text" && said(part)) {
+        text = part.text
+        break
+      }
+    }
+    const firstLine = redactSecrets.redact(redactSecrets.createSecretRedactor([]), text).split("\n")[0].trim()
+    const points = utf8.decode(firstLine) catch {
+      return ""
+    }
+    if (points.length <= 50) {
+      return firstLine
+    }
+    const head = utf8.encode(points.slice(0, 49)) catch {
+      return ""
+    }
+    return `${head}\u{2026}`
+  }
+  return ""
+}
+
+function named(point: int): bool {
+  if (point < 128) {
+    return (point >= 48 && point <= 57) || (point >= 97 && point <= 122)
+  }
+  const mark = (point >= 0xa0 && point <= 0xbf) || (point >= 0x2000 && point <= 0x2bff) || (point >= 0x3000 && point <= 0x303f) || (point >= 0xfe10 && point <= 0xfe6f) || (point >= 0xff00 && point <= 0xff0f) || point >= 0x1f000
+  return !mark
+}
+
+function sanitizeFilename(text: string): string {
+  const points = utf8.decode(text.toLowerCase()) catch {
+    return ""
+  }
+  let kept: int[] = []
+  for (const point of points) {
+    const gap = point == 32 || point == 9 || point == 45
+    if (gap && kept.length > 0 && kept[kept.length - 1] != 45) {
+      kept.push(45)
+    } else if (!gap && named(point)) {
+      kept.push(point)
+    }
+  }
+  if (kept.length > 0 && kept[kept.length - 1] == 45) {
+    kept.pop()
+  }
+  const name = utf8.encode(kept) catch {
+    return ""
+  }
+  return name
+}
+
+function defaultFilename(history: dialog.Turn[], local: int): string fails regexparse.BadPattern | regexprog.TooBig {
+  const c = dates.civil(local)
+  const timestamp = c == null ? "" : `${c.year}-${numerals.two(c.month)}-${numerals.two(c.day)}-${numerals.two(c.hour)}${numerals.two(c.minute)}${numerals.two(c.second)}`
+  const slug = sanitizeFilename(extractFirstPrompt(history))
+  return slug != "" ? `${timestamp}-${slug}.txt` : `conversation-${timestamp}.txt`
+}
+
+function formatByteSize(bytes: int): string {
+  if (bytes < 1024) {
+    return `${bytes} B`
+  }
+  const tenths = (bytes * 10 + 512) / 1024
+  return `${tenths / 10}.${tenths % 10} KiB`
+}
+
+function sessionName(record: string): string {
+  const cut = max(record.lastIndexOf("/"), record.lastIndexOf("\\"))
+  const name = cut < 0 ? record : record.slice(cut + 1)
+  return name.endsWith(".jsonl") ? name.slice(0, name.length - 6) : name
+}
+
+function content(chatting: chat.Chatting, asJson: bool): string | null uses files, shell, clock {
+  const cwd = shell.env("PWD") ?? "."
+  const history = transcriptReader.history(chatting.kept.record)
+  const document = transcriptExport(history, crewLines(history, chatting.kept.record), sessionName(chatting.kept.record), cwd) catch {
+    return null
+  }
+  return asJson ? `${indented(json.stringify(document))}\n` : transcriptExportText(document)
+}
+
+function written(name: string, text: string): string uses files, shell {
+  const path = name.startsWith("/") ? name : `${shell.env("PWD") ?? "."}/${name}`
+  try {
+    files.write(path, text)
+    return path
+  } catch (e: NotFound | Denied) {
+    return ""
+  }
+}
+
+function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock {
+  if (order == ExportDialog.CANCELLED) {
+    chat.note("Export cancelled")
+    return "done"
+  }
+  const text = content(chatting, false)
+  if (text == null) {
+    chatting.status = 1
+    chat.note("Failed to export conversation: Unknown error")
+    return "done"
+  }
+  if (order == ExportDialog.CLIPBOARD) {
+    const receipt = osc.setClipboardWithReceipt(text, files.system())
+    screen.write(receipt.sequence)
+    chat.note(`Conversation ${receipt.confirmation}`)
+    return "done"
+  }
+  const name = ExportDialog.normalizeTxtFilename(order.slice(ExportDialog.FILE.length))
+  const path = written(name, text)
+  if (path == "") {
+    chatting.status = 1
+  }
+  chat.note(path == "" ? `Failed to export conversation: cannot write ${name}` : `Conversation exported to: ${path}`)
+  return "done"
+}
+
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock {
+  const trimmed = args.trim()
+  const asJson = trimmed.toLowerCase().endsWith(".json")
+  const text = content(chatting, asJson)
+  if (text == null) {
+    chatting.status = 1
+    chat.note("Failed to export the conversation: unknown error")
+    return "done"
+  }
+  if (trimmed == "") {
+    const suggested = defaultFilename(transcriptReader.history(chatting.kept.record), localtime.local(localtime.load(), clock.now())) catch {
+      return "done"
+    }
+    const stats = `${text == "" ? 0 : text.split("\n").length} lines${itemGap.GAP}${formatByteSize(text.length)}`
+    if (!chat.modal({ kind: "export", export: ExportDialog.open(stats, shell.env("PWD") ?? ".", suggested) })) {
+      processSlashCommand.refuseUnavailable(command)
+    }
+    return "done"
+  }
+  const name = asJson ? trimmed : forceTxtExtension(trimmed)
+  const path = written(name, text)
+  if (path == "") {
+    chatting.status = 1
+  }
+  chat.note(path == "" ? `Failed to export the conversation: cannot write ${name}` : `Conversation exported to: ${path}`)
+  return "done"
+}

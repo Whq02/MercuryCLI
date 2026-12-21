@@ -1,0 +1,426 @@
+type EngineCell = { text: string, tone: RowCard.CardTone }
+
+type EngineRowAct =
+  | { phase: "pulling", percent?: int, words?: string }
+  | { phase: "starting", seconds?: int }
+  | { phase: "refused", line: string, window?: int, asked?: int, strip?: string }
+
+type EngineInstallFacts = { state?: "installing" | "unavailable", commands: string[], progress?: string, needs?: string, replaces?: string }
+
+type EnginePortNote = { port: int, taken: int, by: string }
+
+type EngineDisk = { into: string, freeBytes?: int }
+
+type EngineFree = { bytes: int, on: string }
+
+type EnginePickerFacts = {
+  rows: localEngineContracts.EngineModelRow[],
+  best?: string,
+  served: localEngineContracts.EngineServed[],
+  acts: Map<string, EngineRowAct>,
+  install?: EngineInstallFacts,
+  port?: EnginePortNote,
+  disk?: EngineDisk,
+  free?: EngineFree,
+  engineWords: string,
+  helper?: string
+}
+
+type EngineAct =
+  | { kind: "serve", row: localEngineContracts.EngineModelRow, window: int }
+  | { kind: "stop", row: localEngineContracts.EngineModelRow }
+  | { kind: "install" }
+  | { kind: "switch", id: string }
+
+type EnginePickerUi = { current?: string, windows: Map<string, int>, confirmStop?: string }
+
+type EngineEnter = { words: string, act: EngineAct }
+
+type EngineWindow = { rungs: int[], at: int, repo: string }
+
+type EngineStopKey = { words: string, act: EngineAct, confirm: bool }
+
+type EngineKeys = { enter?: EngineEnter, window?: EngineWindow, stop?: EngineStopKey, legend?: string[] }
+
+type CardPart =
+  | { kind: "kv", key: string, value: string, tone: RowCard.CardTone }
+  | { kind: "line", segs: RowCard.CardSeg[] }
+  | { kind: "run", lines: string[], glyph: string }
+
+type EngineChoice = { words?: string, state?: EngineCell, memory?: EngineCell, card: CardPart[], keys: EngineKeys }
+
+const KEY = 10
+
+const STOP_WORDS = "s stops"
+
+const PULL_CELLS = 22
+
+function seg(text: string, tone: RowCard.CardTone): RowCard.CardSeg {
+  return { text, tone, bold: false }
+}
+
+function lit(text: string, tone: RowCard.CardTone): RowCard.CardSeg {
+  return { text, tone, bold: true }
+}
+
+function tok(window: int): string {
+  return localServerMemory.tokensWords(window)
+}
+
+function gibBytes(value: float): int {
+  return Math.round(value * 1073741824.0)
+}
+
+function gib(value: float): string {
+  return localServerMemory.gibWords(gibBytes(value))
+}
+
+function one(value: float): string {
+  const words = localServerMemory.oneDecimal(value)
+  return words.endsWith(".0") ? words.slice(0, words.length - 2) : words
+}
+
+function servingAt(row: localEngineContracts.EngineModelRow): string {
+  const given = row.host
+  const host = given == null ? "127.0.0.1" : given.includes(":") ? `[${given}]` : given
+  const port = row.port
+  return port == null ? host : `${host}:${port}`
+}
+
+function kvPart(key: string, value: string, tone: RowCard.CardTone): CardPart {
+  return { kind: "kv", key, value, tone }
+}
+
+function runPart(lines: string[], glyph: string): CardPart {
+  return { kind: "run", lines, glyph }
+}
+
+function pad(key: string): string {
+  return key.length >= KEY ? key : key + repeat(" ", KEY - key.length).join("")
+}
+
+function wrapCells(text: string, width: int): string[] {
+  let out: string[] = []
+  let line = ""
+  let words: string[] = []
+  for (const word of text.split(" ")) {
+    let rest = word
+    while (wrap.width(rest) > width) {
+      const fitted = cells.fit(rest, 0, rest.length, width, wrap.joinerCells())
+      const cut = fitted > 0 ? fitted : grapheme.next(rest, 0)
+      words.push(rest.slice(0, cut))
+      rest = rest.slice(cut)
+    }
+    words.push(rest)
+  }
+  for (const word of words) {
+    const next = line == "" ? word : `${line} ${word}`
+    if (wrap.width(next) <= width || line == "") {
+      line = next
+    } else {
+      out.push(line)
+      line = word
+    }
+  }
+  if (line != "") {
+    out.push(line)
+  }
+  return out
+}
+
+function kv(key: string, value: string, width: int, tone: RowCard.CardTone): RowCard.CardSeg[][] {
+  let out: RowCard.CardSeg[][] = []
+  const lines = wrapCells(value, max(10, width - KEY))
+  for (let at = 0; at < lines.length; at += 1) {
+    out.push([seg(at == 0 ? pad(key) : repeat(" ", KEY).join(""), "faint"), seg(lines[at], tone)])
+  }
+  return out
+}
+
+function willRun(lines: string[], width: int, glyph: string): RowCard.CardSeg[][] {
+  let out: RowCard.CardSeg[][] = []
+  for (let index = 0; index < lines.length; index += 1) {
+    const body = glyph != "" && index == 0 ? `${glyph} ${lines[index]}` : lines[index]
+    const wrapped = wrapCells(body, max(10, width - KEY - 2))
+    for (let at = 0; at < wrapped.length; at += 1) {
+      out.push([seg(index == 0 && at == 0 ? pad("will run") : at == 0 ? repeat(" ", KEY).join("") : repeat(" ", KEY + 2).join(""), "faint"), seg(wrapped[at], "info")])
+    }
+  }
+  return out
+}
+
+function card(parts: CardPart[], width: int): RowCard.CardSeg[][] {
+  let out: RowCard.CardSeg[][] = []
+  for (const part of parts) {
+    switch (part.kind) {
+      case "kv":
+        for (const line of kv(part.key, part.value, width, part.tone)) {
+          out.push(line)
+        }
+      case "line":
+        out.push(part.segs)
+      case "run":
+        for (const line of willRun(part.lines, width, part.glyph)) {
+          out.push(line)
+        }
+    }
+  }
+  return out
+}
+
+function installNeeded(facts: EnginePickerFacts): bool {
+  const install = facts.install
+  return install != null && install.state != "unavailable"
+}
+
+function fitAt(row: localEngineContracts.EngineModelRow, window: int): localEngineContracts.EngineFit | null {
+  const rung = row.ladder.find(each => each.window == window)
+  if (rung != null) {
+    return rung.fit
+  }
+  return window == row.window ? row.fit : null
+}
+
+function rungsOf(row: localEngineContracts.EngineModelRow): int[] {
+  const rungs = row.ladder.map(each => each.window)
+  return rungs.length > 0 ? rungs : [row.window]
+}
+
+function willRunOf(facts: EnginePickerFacts, row: localEngineContracts.EngineModelRow, window: int): string[] {
+  const stops = facts.served.filter(served => served.repo != row.repo || served.window != window).map(served => `stop ${served.name} on 127.0.0.1:${served.port}`)
+  const install = facts.install
+  const commands = install != null && installNeeded(facts) ? install.commands : []
+  return [...commands, ...stops, ...engineServe.engineWillRun(row, window, fitAt(row, window)?.promptCacheGib)]
+}
+
+function engineLines(row: localEngineContracts.EngineModelRow, backend: localEngineModels.EngineBackend | null, placement: localFitEvaluate.LocalPlacement | null, allowanceMib: int | null, estimated: bool): CardPart[] {
+  const point = localEngineModels.engineCheckpointOf(row.repo)
+  const estimateNote = estimated ? ` (estimate${itemGap.GAP}allows ${allowanceMib ?? 350} MiB for GPU context)` : ""
+  const named = backend == null ? null : localEngineModels.ENGINE_BACKEND_WORDS.get(backend) ?? backend
+  const where = named == null ? null : placement == "gpu-cpu" ? `${named} + CPU` : named
+  let parts = [kvPart("engine", where == null ? localEngineIdentity.ENGINE_SENTENCE : `${localEngineIdentity.ENGINE_SENTENCE}${itemGap.GAP}${where}${estimateNote}`, "faint")]
+  if (point != null) {
+    parts.push(kvPart("weights", localEngineModels.ggufWords(point), "faint"))
+  }
+  return parts
+}
+
+function strip(row: localEngineContracts.EngineModelRow, at: int, tail: string, tailTone: RowCard.CardTone): CardPart {
+  let segs = [seg(pad("window"), "faint")]
+  for (const window of rungsOf(row)) {
+    const fit = fitAt(row, window)
+    const short = fit != null && fit.verdict != "fits"
+    segs.push(window == at ? lit(`[${tok(window)}] `, short ? "amber" : "accent") : seg(`${tok(window)} `, short ? "amber" : "faint"))
+  }
+  segs.push(seg(`  ${tail}`, tailTone))
+  return { kind: "line", segs }
+}
+
+function memoryPartsWords(parts: localEngineContracts.EngineFitParts): string {
+  return `weights ${one(parts.weightsGib)} + cache ${one(parts.cacheGib)} + prompt cache ${one(parts.promptCacheGib)} + runtime ${one(parts.runtimeGib)} GiB`
+}
+
+function memoryLine(fit: localEngineContracts.EngineFit | null): CardPart[] {
+  return fit == null ? [] : [kvPart("memory", memoryPartsWords(fit.parts), "faint")]
+}
+
+function pulledPercent(row: localEngineContracts.EngineModelRow, act: EngineRowAct | null): int | null {
+  if (act != null && act.phase == "pulling") {
+    const percent = act.percent
+    if (percent != null) {
+      return percent
+    }
+  }
+  const total = row.downloadBytes
+  if (total == null || total <= 0) {
+    return null
+  }
+  return min(99, row.bytesOnDisk * 100 / total)
+}
+
+function isServed(row: localEngineContracts.EngineModelRow): bool {
+  return row.state == "serving" || row.state == "loading"
+}
+
+function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: localEngineContracts.EngineModelRow, rest: bool): modelPickerChoice.ModelChoice {
+  const id = `local/${row.shortName}`
+  const chosen = ui.windows.get(row.repo)
+  const landed = facts.acts.get(row.repo)
+  let act: EngineRowAct | null = landed
+  if (landed != null && landed.phase == "refused") {
+    const window = landed.window
+    if (window != null && chosen != null && chosen != window && chosen != landed.asked) {
+      act = null
+    }
+  }
+  const unqualified = !row.qualified && row.state == "on-disk" && act == null
+  const note = unqualified ? [kvPart("note", `unqualified on ${localEngineIdentity.ENGINE_WORDS}`, "faint")] : []
+  let at = row.window
+  if (row.outside != true) {
+    if (chosen != null) {
+      at = chosen
+    } else if (act != null && act.phase == "refused") {
+      at = act.window ?? row.window
+    }
+  }
+  const fit = fitAt(row, at)
+  const current = row.state == "serving" && ui.current == id
+  const window: EngineWindow = { rungs: rungsOf(row), at, repo: row.repo }
+  const base: modelPickerChoice.ModelChoice = { id, name: row.label, tag: "", ctx: at > 0 ? `${tok(at)} ctx` : "", group: localCatalogue.LOCAL_MODEL_GROUP, rest }
+  const memory = (tone: RowCard.CardTone): EngineCell => unqualified ? { text: "unqualified", tone: "faint" } : { text: fit == null || fit.memoryGib <= 0.0 ? "" : gib(fit.memoryGib), tone }
+  const fitTone: RowCard.CardTone = fit == null || fit.verdict == "fits" ? "faint" : "amber"
+  const portNote = facts.port
+  const portLines: CardPart[] = portNote == null ? [] : [kvPart("port", `${portNote.port}${itemGap.GAP}${portNote.taken} answers as ${portNote.by}${itemGap.GAP}Mercury remembers it`, "faint")]
+  const stop: EngineAct = { kind: "stop", row }
+  const serve: EngineAct = { kind: "serve", row, window: at }
+  if (act != null && act.phase == "pulling") {
+    const percent = pulledPercent(row, act)
+    const filled = ((percent ?? 0) * PULL_CELLS + 50) / 100
+    let card: CardPart[] = [{ kind: "line", segs: [seg(pad("pull"), "faint"), seg(repeat("\u{2588}", filled).join(""), "info"), seg(repeat("\u{2591}", PULL_CELLS - filled).join(""), "faint"), seg(`  then serves at ${tok(at)} and switches`, "secondary")] }]
+    const words = act.words
+    if (words != null) {
+      card.push(kvPart("", words, "secondary"))
+    }
+    card.push(runPart(willRunOf(facts, row, at), "\u{280b}"))
+    return { ...base, engine: { state: { text: percent == null ? "pulling" : `pulling ${percent}%`, tone: "info" }, memory: memory(fitTone), card, keys: { stop: { words: "s stops, the download resumes next time", act: stop, confirm: false }, legend: ["s stops, the download resumes next time", "esc closes, it keeps pulling"] } } }
+  }
+  if ((act != null && act.phase == "starting") || row.state == "loading") {
+    const lines = willRunOf(facts, row, at)
+    return { ...base, engine: { state: { text: "starting", tone: "info" }, memory: memory(fitTone), card: [runPart(lines.slice(max(0, lines.length - 1)), "\u{280b}")], keys: { stop: { words: STOP_WORDS, act: stop, confirm: false }, legend: [STOP_WORDS, "esc closes, it keeps starting"] } } }
+  }
+  if (act != null && act.phase == "refused") {
+    return { ...base, engine: { state: { text: "refused", tone: "failure" }, memory: memory("faint"), card: [kvPart("refused", act.line, "failure"), strip(row, at, act.strip ?? "\u{2190}\u{2192} changes it", "faint"), runPart(willRunOf(facts, row, at), "")], keys: { enter: { words: `\u{21b5} serve at ${tok(at)} and switch`, act: serve }, window } } }
+  }
+  if (row.state == "serving" && row.outside == true) {
+    const keys: EngineKeys = current ? {} : { enter: { words: "\u{21b5} switch", act: { kind: "switch", id } } }
+    return { ...base, engine: { state: { text: current ? "current" : "serving", tone: "teal" }, memory: memory(fitTone), card: [kvPart("serving", `on ${servingAt(row)}`, "secondary"), kvPart("service", `${localEngineIdentity.ENGINE_WORDS}${itemGap.GAP}started outside Mercury`, "faint"), ...engineLines(row, null, null, null, false)], keys } }
+  }
+  if (row.state == "serving") {
+    const restart = at != row.window
+    const confirming = ui.confirmStop == row.repo
+    const served = facts.served.find(each => each.repo == row.repo)
+    const backend = restart ? fit?.backend : served?.backend ?? fit?.backend
+    const placement = restart ? fit?.placement : served?.placement ?? fit?.placement
+    let card = [kvPart("serving", `on ${servingAt(row)}`, "secondary")]
+    if (restart) {
+      card.push(strip(row, at, `\u{21b5} restarts it at ${tok(at)}`, "faint"))
+      card = [...card, ...memoryLine(fit), runPart(willRunOf(facts, row, at), "")]
+    } else {
+      card.push(strip(row, at, "\u{2190}\u{2192} restarts it at another window", "faint"))
+      card.push(kvPart("service", `${localEngineIdentity.ENGINE_WORDS}${itemGap.GAP}${facts.engineWords}${itemGap.GAP}started by Mercury${itemGap.GAP}prompt cache ${one(row.promptCacheGib)} GiB`, "faint"))
+    }
+    card = [...card, ...engineLines(row, backend, placement, null, false)]
+    if (confirming) {
+      card.push(kvPart("stop", `s again stops it${itemGap.GAP}this session uses it`, "amber"))
+    }
+    let keys: EngineKeys = { window, stop: { words: STOP_WORDS, act: stop, confirm: current } }
+    if (restart) {
+      keys.enter = { words: `\u{21b5} restart at ${tok(at)}`, act: serve }
+    } else if (!current) {
+      keys.enter = { words: "\u{21b5} switch", act: { kind: "switch", id } }
+    }
+    if (confirming) {
+      keys.legend = ["s again stops", "esc keeps it"]
+    }
+    return { ...base, engine: { state: { text: current ? "current" : "serving", tone: "teal" }, memory: memory(fitTone), card, keys } }
+  }
+  const pulled = row.state == "on-disk"
+  const download = row.downloadBytes
+  const state: EngineCell = fit != null && fit.verdict == "too-big"
+    ? { text: "does not fit", tone: "amber" }
+    : fit != null && fit.placement == "gpu-cpu"
+      ? { text: "GPU + CPU", tone: "amber" }
+      : fit != null && fit.cpuFallback == true
+        ? { text: `CPU${itemGap.GAP}slow`, tone: "amber" }
+        : pulled
+          ? { text: "on disk", tone: "faint" }
+          : { text: download != null ? `\u{2193} ${hostBank.bytesWords(download)}` : "", tone: "faint" }
+  if (fit != null && fit.verdict == "too-big") {
+    const room = rungsOf(row).reverse().find(rung => rung < at && fitAt(row, rung)?.verdict == "fits")
+    return { ...base, engine: { state, memory: memory(fitTone), card: [...note, strip(row, at, `${tok(at)} needs ${gib(fit.neededGib)}, ${gib(fit.availableGib)} usable${itemGap.GAP}${room != null ? `\u{2190} ${tok(room)} fits` : "no window fits this machine"}`, "amber"), ...memoryLine(fit)], keys: { window } } }
+  }
+  let card = [...note, strip(row, at, "\u{2190}\u{2192} changes it", "faint"), ...memoryLine(fit)]
+  if (fit != null && fit.placement == "gpu-cpu") {
+    const onCard = fit.gpuAllocatedGib
+    card.push(kvPart("device", onCard != null ? `GPU + CPU${itemGap.GAP}${gib(onCard)} on the card, rest on the CPU` : `GPU + CPU${itemGap.GAP}llama.cpp puts what fits on the card, rest on the CPU`, "amber"))
+  } else if (fit != null && fit.cpuFallback == true) {
+    card.push(kvPart("device", `overflows the GPU${itemGap.GAP}runs on the CPU (slow)`, "amber"))
+  }
+  const free = facts.free
+  if (fit != null && fit.tight == true && free != null) {
+    card.push(kvPart("now", `${gib(fit.baseMemoryGib)} needed${itemGap.GAP}${localServerMemory.gibWords(free.bytes)} free on ${free.on}${itemGap.GAP}${localFitEvaluate.freeMemoryGapWords(gibBytes(fit.baseMemoryGib), free.bytes)}${itemGap.GAP}${localFitEvaluate.START_REFUSED_WORDS}`, "amber"))
+  }
+  card = [...card, ...engineLines(row, fit?.backend, fit?.placement, fit?.contextAllowanceMib, fit != null && fit.estimatedGpu == true)]
+  const disk = facts.disk
+  if (!pulled && disk != null) {
+    const freeBytes = disk.freeBytes
+    card.push(kvPart("pull", `into ${disk.into}${freeBytes != null ? `${itemGap.GAP}${hostBank.bytesWords(freeBytes)} free on this disk` : ""}`, "faint"))
+  }
+  card = [...card, runPart(willRunOf(facts, row, at), ""), ...portLines]
+  const blocked = facts.install?.state == "unavailable"
+  const enter = installNeeded(facts) ? (pulled ? "\u{21b5} install, serve and switch" : "\u{21b5} install, pull, serve and switch") : pulled ? "\u{21b5} serve and switch" : "\u{21b5} pull, serve and switch"
+  let keys: EngineKeys = { window }
+  if (!blocked) {
+    keys.enter = { words: enter, act: serve }
+  }
+  return { ...base, engine: { state, memory: memory(fitTone), card, keys } }
+}
+
+function installChoice(install: EngineInstallFacts): modelPickerChoice.ModelChoice {
+  const installing = install.state == "installing"
+  const unavailable = install.state == "unavailable"
+  let card: CardPart[] = []
+  if (unavailable) {
+    card.push(kvPart("needs", install.needs ?? "", "secondary"))
+  } else {
+    const replaces = install.replaces
+    if (replaces != null) {
+      card.push(kvPart("replaces", replaces, "amber"))
+    }
+    card.push(runPart(install.commands, installing ? "\u{280b}" : ""))
+    const progress = install.progress
+    if (installing && progress != null) {
+      card.push(kvPart("fetch", progress, "secondary"))
+    }
+  }
+  let choice: EngineChoice = { words: unavailable ? `${localEngineIdentity.ENGINE_WORDS} needs it` : engineInstall.llamaCppInstallWords(), card, keys: installing ? { legend: ["esc closes, it keeps installing"] } : unavailable ? {} : { enter: { words: "\u{21b5} install", act: { kind: "install" } } } }
+  if (installing) {
+    choice.state = { text: "\u{280b} installing", tone: "info" }
+  } else if (unavailable) {
+    choice.state = { text: "unavailable", tone: "sand" }
+  }
+  return { id: "engine:install", name: "install llama.cpp", tag: "", ctx: "", group: localCatalogue.LOCAL_MODEL_GROUP, action: true, rest: false, engine: choice }
+}
+
+function enginePickerRows(facts: EnginePickerFacts, ui: EnginePickerUi): modelPickerChoice.ModelChoice[] {
+  const offered = facts.rows.filter(row => row.qualified || isServed(row) || row.state == "on-disk")
+  const best = offered.find(row => row.repo == facts.best && !isServed(row))
+  let out: modelPickerChoice.ModelChoice[] = []
+  const install = facts.install
+  if (install != null) {
+    out.push(installChoice(install))
+  }
+  for (const row of offered.filter(row => isServed(row))) {
+    out.push(modelChoice(facts, ui, row, false))
+  }
+  if (best != null) {
+    out.push(modelChoice(facts, ui, best, false))
+  }
+  for (const row of offered.filter(row => !isServed(row) && row.repo != best?.repo)) {
+    out.push(modelChoice(facts, ui, row, row.state != "on-disk" && facts.acts.get(row.repo) == null))
+  }
+  return out
+}
+
+function localHeadingWithEngine(given: modelPickerGroups.ProviderHeading | null, listed: modelPickerChoice.ModelChoice[], nothingServedWords: string, helper: string | null): modelPickerGroups.ProviderHeading {
+  const live = modelPickerGroups.liveCount(listed.filter(row => row.group == localCatalogue.LOCAL_MODEL_GROUP && (row.engine == null || row.engine.state?.tone == "teal")))
+  const servers = given?.doors.at(0)?.door
+  let status = [servers ?? nothingServedWords]
+  if (live > 0) {
+    status.push(`${live} live`)
+  }
+  if (helper != null) {
+    status.push(helper)
+  }
+  return { name: given?.name ?? modelPickerGroups.providerNameOfGroup(localCatalogue.LOCAL_MODEL_GROUP), doors: [], status: status.join(itemGap.GAP) }
+}

@@ -1,0 +1,147 @@
+failure NativeRefusal { note: string }
+
+type File = { file: string, sha256: string, packs: string[] }
+type Record = { version: string }
+type Manifest = { platform: string, treeDigest: string, files: File[], packs: Map<string, Record> }
+type Library = { file: string, record: Record, where: string }
+
+const PACK_DIR = "MERCURY_NATIVE_PACK_DIR"
+const PACKED = carried("vendor/native/{target}/addons.tgz", "macos-arm64 macos-x86-64 linux-arm64 linux-x86-64 windows-arm64 windows-x86-64")
+const MANIFEST = carried("vendor/native/{target}/.vendor-manifest.json", "macos-arm64 macos-x86-64 linux-arm64 linux-x86-64 windows-arm64 windows-x86-64")
+const MANIFEST_FILE = ".vendor-manifest.json"
+const OPEN = "const addon = require(process.argv.splice(1,1)[0])[process.argv.splice(1,1)[0]];\n"
+
+function absent(pack: string): string uses files {
+  return `this build carries no ${pack} pack for ${optionalAdapters.hostPlatform()}`
+}
+
+function manifestOf(text: string, from: string): Manifest uses files fails NativeRefusal {
+  const manifest = json.parse<Manifest>(text) catch {
+    fail NativeRefusal { note: `${from} is unusable (the native pack manifest is not readable)` }
+  }
+  if (manifest.platform != optionalAdapters.hostPlatform()) {
+    fail NativeRefusal { note: `${from} is unusable (built for ${manifest.platform}, not ${optionalAdapters.hostPlatform()})` }
+  }
+  return manifest
+}
+
+function locate(pack: string, dir: string, manifest: Manifest, where: string): Library uses files fails NativeRefusal {
+  const row = manifest.files.find(f => f.packs.includes(pack))
+  const record = manifest.packs.get(pack)
+  if (row == null || record == null) {
+    fail NativeRefusal { note: `the native pack at ${dir} was built without ${pack}` }
+  }
+  const style = filesPath.style()
+  const file = paths.join(style, dir, row.file)
+  if (paths.basename(style, file) != row.file || !row.file.endsWith(".node")) {
+    fail NativeRefusal { note: `invalid native pack entry: ${row.file}` }
+  }
+  const digest = files.digest(file) catch {
+    fail NativeRefusal { note: `the native pack at ${dir} is missing ${row.file}` }
+  }
+  if (digest != row.sha256) {
+    fail NativeRefusal { note: `${row.file} does not match the manifest digest (expected ${row.sha256.slice(0, 12)}\u{2026}, got ${digest.slice(0, 12)}\u{2026})` }
+  }
+  return { file, record, where }
+}
+
+door function unpack(dir: string, platform: string, archive: string, manifest: string) uses files, shell fails NativeRefusal {
+  const style = filesPath.style()
+  const marker = paths.join(style, dir, MANIFEST_FILE)
+  const current = files.read(marker) catch { "" }
+  if (current == manifest) {
+    return
+  }
+  const stage = `${dir}.stage-${shell.self()}`
+  const asset: optionalAdapters.Asset = { platform, archive: "addons.tgz", url: "", sha256: "", sha512: "", bytes: archive.length, unpack: "tar.gz", strip: 0 }
+  try {
+    folders.remove(stage) catch {}
+    folders.make(stage)
+    optionalAdapters.extractTarGz(archive, stage, asset)
+    files.rename(stage, dir)
+  } catch (e: optionalAdapters.AdapterInstall) {
+    folders.remove(stage) catch {}
+    fail NativeRefusal { note: e.message }
+  } catch {
+    folders.remove(stage) catch {}
+    const placed = files.read(marker) catch { "" }
+    if (placed != manifest) {
+      fail NativeRefusal { note: `could not install the native pack at ${dir}` }
+    }
+  }
+}
+
+function resolve(pack: string): Library uses files, shell fails NativeRefusal {
+  const style = filesPath.style()
+  const override = (shell.env(PACK_DIR) ?? "").trim()
+  if (override != "") {
+    const text = files.read(paths.join(style, override, MANIFEST_FILE)) catch {
+      fail NativeRefusal { note: `${PACK_DIR} is unusable (no ${MANIFEST_FILE} in ${override})` }
+    }
+    return locate(pack, override, manifestOf(text, PACK_DIR), PACK_DIR)
+  }
+  const home = settings.home()
+  const packed = PACKED
+  const text = MANIFEST
+  if (home == null || packed == null || text == null) {
+    fail NativeRefusal { note: absent(pack) }
+  }
+  const manifest = manifestOf(text, MANIFEST_FILE)
+  const dir = paths.join(style, paths.join(style, home, "vendor/native"), `${manifest.platform}-${manifest.treeDigest.slice(0, 16)}`)
+  unpack(dir, manifest.platform, packed, text)
+  return locate(pack, dir, manifest, "beside the bundle")
+}
+
+function installed(pack: string): string | null uses files, shell {
+  const library = resolve(pack) catch { return null }
+  return library.file
+}
+
+function prepare(): string uses files, shell, network, clock fails NativeRefusal {
+  return optionalAdapters.ensureCarried("node") catch (e: optionalAdapters.AdapterInstall) {
+    fail NativeRefusal { note: e.message }
+  }
+}
+
+function open(pack: string, script: string, args: string[]): int uses files, shell fails NativeRefusal {
+  const library = resolve(pack)
+  const node = optionalAdapters.installedOptionalAdapter("node")
+  if (node == null) {
+    fail NativeRefusal { note: "the bundled Node.js runtime is missing" }
+  }
+  const env = subprocessEnv.subprocessEnv(true)
+  compileCachePath.apply(env)
+  const libraries = optionalAdapters.nodeLibraryPath()
+  if (libraries != null) {
+    env.set("LD_LIBRARY_PATH", libraries)
+  }
+  return shell.start([node, "--input-type=commonjs", "-e", OPEN + script, "--", library.file, pack, ...args], { env }) catch (e: shell.NotStarted) {
+    fail NativeRefusal { note: `the ${pack} worker could not start (exit ${e.code})` }
+  }
+}
+
+function exchange(pack: string, script: string, args: string[], input: string, timeoutMs: int): string uses files, shell fails NativeRefusal {
+  const child = open(pack, script, args)
+  try {
+    if (input != "") {
+      shell.write(child, input)
+    }
+    const answer = shell.wait(child, timeoutMs)
+    if (answer.code != 0) {
+      const note = answer.stderr.trim()
+      fail NativeRefusal { note: note == "" ? `the ${pack} worker stopped (exit ${answer.code})` : note }
+    }
+    return answer.stdout
+  } catch (e: shell.TimedOut) {
+    shell.stop(child)
+    fail NativeRefusal { note: `the ${pack} worker gave no answer within ${timeoutMs / 1000}s` }
+  } catch (e: shell.Closed) {
+    shell.stop(child)
+    fail NativeRefusal { note: `the ${pack} worker stopped` }
+  }
+}
+
+function run(pack: string, script: string, args: string[], input: string, timeoutMs: int): string uses files, shell, network, clock fails NativeRefusal {
+  prepare()
+  return exchange(pack, script, args, input, timeoutMs)
+}

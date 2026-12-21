@@ -1,0 +1,300 @@
+const URL_CACHE_TTL_MS = 900000
+const URL_CACHE_MAX_SIZE = 52428800
+const MAX_URL_LENGTH = 2000
+
+type FetchedContent = {
+  bytes: int,
+  code: int,
+  codeText: string,
+  content: string,
+  contentType: string,
+  notice: resultText.Pair,
+  persistedPath: string,
+  persistedSize: int
+}
+
+type Got = { redirect: fetchTransport.Fetched | null, page: FetchedContent }
+
+type Cached = { page: FetchedContent, at: int }
+
+let urlCache: Map<string, Cached> = new Map()
+
+door function cached(key: string, now: int): FetchedContent | null {
+  const held = urlCache.get(key)
+  if (held == null) {
+    return null
+  }
+  if (now - held.at > URL_CACHE_TTL_MS) {
+    urlCache.delete(key)
+    return null
+  }
+  urlCache.delete(key)
+  urlCache.set(key, held)
+  return held.page
+}
+
+door function remember(key: string, page: FetchedContent, now: int) {
+  urlCache.delete(key)
+  urlCache.set(key, { page, at: now })
+  let size = 0
+  for (const held of urlCache.values()) {
+    size += held.page.content.length > 1 ? held.page.content.length : 1
+  }
+  while (size > URL_CACHE_MAX_SIZE && urlCache.size > 1) {
+    const oldest = urlCache.keys()[0]
+    const gone = urlCache.get(oldest)
+    if (gone != null) {
+      size -= gone.page.content.length > 1 ? gone.page.content.length : 1
+    }
+    urlCache.delete(oldest)
+  }
+}
+
+function parseValidUrl(raw: string): webUrl.Url | null {
+  if (extractHtml.units(raw) > MAX_URL_LENGTH) {
+    return null
+  }
+  let start = 0
+  while (start < raw.length && raw.charCodeAt(start) <= 0x20) {
+    start += 1
+  }
+  const trimmed = raw.slice(start)
+  const colon = webUrl.schemeOf(trimmed)
+  if (colon == -1) {
+    return null
+  }
+  const scheme = trimmed.slice(0, colon).toLowerCase()
+  if (scheme != "http" && scheme != "https") {
+    return null
+  }
+  const afterColon = trimmed.slice(colon + 1)
+  let rest = afterColon
+  while (rest.startsWith("/")) {
+    rest = rest.slice(1)
+  }
+  let end = rest.length
+  for (const stop of ["/", "?", "#"]) {
+    const at = rest.indexOf(stop)
+    if (at != -1 && at < end) {
+      end = at
+    }
+  }
+  if (afterColon.startsWith("\\") || rest.slice(0, end).includes("\\")) {
+    return null
+  }
+  const parsed = webUrl.parse(raw)
+  if (parsed == null || parsed.username != "" || parsed.password != "") {
+    return null
+  }
+  let labels = 0
+  for (const label of parsed.hostname.split(".")) {
+    if (label != "") {
+      labels += 1
+    }
+  }
+  return labels < 2 ? null : parsed
+}
+
+function isPreapprovedUrl(raw: string): bool {
+  const parsed = parseValidUrl(raw)
+  return parsed != null && preapproved.isPreapprovedHost(parsed.hostname, parsed.pathname)
+}
+
+function parseCharset(contentType: string): string {
+  const lower = contentType.toLowerCase()
+  let at = lower.indexOf(";")
+  while (at != -1) {
+    let j = at + 1
+    while (j < lower.length && jsSpace.ascii(lower.charCodeAt(j))) {
+      j += 1
+    }
+    if (lower.startsWith("charset", j)) {
+      j += 7
+      while (j < lower.length && jsSpace.ascii(lower.charCodeAt(j))) {
+        j += 1
+      }
+      if (j < lower.length && lower[j] == "=") {
+        j += 1
+        while (j < lower.length && jsSpace.ascii(lower.charCodeAt(j))) {
+          j += 1
+        }
+        let value = ""
+        if (j < lower.length && (lower[j] == "\"" || lower[j] == "'")) {
+          const close = lower.indexOf(lower[j], j + 1)
+          value = lower.slice(j + 1, close == -1 ? lower.length : close)
+        } else {
+          let k = j
+          while (k < lower.length && lower[k] != ";" && !jsSpace.ascii(lower.charCodeAt(k))) {
+            k += 1
+          }
+          value = lower.slice(j, k)
+        }
+        const label = jsSpace.trim(value)
+        return label == "" ? "utf-8" : label
+      }
+    }
+    at = lower.indexOf(";", at + 1)
+  }
+  return "utf-8"
+}
+
+function decodeText(bytes: string, contentType: string): string fails fetchTransport.Egress {
+  const label = parseCharset(contentType)
+  const name = encodingIndexes.encoding(label)
+  if (name == "" || name == "replacement") {
+    fail fetchTransport.Egress { message: resultText.format(webFetchResultWords.UNSUPPORTED_ENCODING, [["label", label]]) }
+  }
+  return webEncoding.decode(bytes, name)
+}
+
+function binary(bytes: string, contentType: string, response: fetchTransport.Fetched): FetchedContent uses files, shell, clock, random, network fails fetchErrors.FetchRefused {
+  const suffix = random.bytes(6)
+  let tag = ""
+  for (const b of suffix) {
+    tag += "0123456789abcdefghijklmnopqrstuvwxyz"[b % 36]
+  }
+  const persisted = mcpOutputStorage.persistBinaryContent(bytes.bytes(), contentType, `webfetch-${clock.now()}-${tag}`)
+  if (persisted.error != "") {
+    fail fetchErrors.FetchRefused { code: response.status, message: webFetchResultWords.BINARY_UNSAVED }
+  }
+  let notice = webResultText.raw("")
+  let content = ""
+  if (contentType.includes("application/pdf")) {
+    try {
+      const doc = pdfText.extractPdfText(persisted.filepath, mediaLimits.PDF_MAX_EXTRACT_SIZE)
+      const page = doc.pages.find(p => p.pageNumber == 1) ?? doc.pages.at(0)
+      if (page != null && !page.hasTextLayer) {
+        const recognised = ocr.recognisePdfPage(persisted.filepath, bytes, 1)
+        if (recognised.ok) content = ocr.renderOcr(recognised)
+        else notice = webResultText.raw(recognised.message)
+      } else if (page != null) {
+        content = pdfText.renderPdfText(doc, 1, doc.pageCount)
+      }
+    } catch (e: pdfText.PdfTextRefusal) {
+      notice = fetchResultText.webFetchPdfFailed(e.message)
+    }
+  }
+  return { bytes: bytes.length, code: response.status, codeText: response.statusText, content, contentType, notice, persistedPath: persisted.filepath, persistedSize: persisted.size }
+}
+
+function cacheKey(url: string): string uses shell {
+  return `${reader.fetchReaderEnabled() ? 1 : 0}:${url}`
+}
+
+function getURLMarkdownContent(url: string, use: tool.Use): Got uses files, shell, network, clock, random, secrets fails fetchErrors.FetchRefused | fetchTransport.Egress {
+  const parsed = parseValidUrl(url)
+  if (parsed == null) {
+    fail fetchTransport.Egress { message: webFetchResultWords.INVALID_URL }
+  }
+  const key = cacheKey(url)
+  const hit = cached(key, clock.now())
+  if (hit != null) {
+    return { redirect: null, page: hit }
+  }
+  let fetchUrl = webUrl.href(parsed.protocol == "http:" ? { ...parsed, protocol: "https:", port: parsed.port == "443" ? "" : parsed.port } : parsed)
+  const arxiv = structuredHosts.arxivPaperUrl(fetchUrl)
+  if (arxiv != "") {
+    fetchUrl = arxiv
+  }
+  const structured = structuredHosts.tryStructuredFetch(fetchUrl)
+  if (structured != null) {
+    remember(key, structured, clock.now())
+    return { redirect: null, page: structured }
+  }
+  const response = fetchTransport.fetchPage(fetchUrl, false, 0)
+  if (response.redirect) {
+    return { redirect: response, page: blankPage() }
+  }
+  const raw = response.body
+  const pdf = raw.startsWith("%PDF-")
+  const contentType = pdf ? "application/pdf" : fetchTransport.header(response.headers, "content-type").toLowerCase()
+  if (mcpOutputStorage.isBinaryContentType(contentType)) {
+    const page = binary(raw, contentType, response)
+    remember(key, page, clock.now())
+    return { redirect: null, page }
+  }
+  const decoded = decodeText(raw, contentType)
+  let content = decoded
+  let notice = webResultText.raw("")
+  let cacheable = true
+  if (contentType.includes("text/html")) {
+    const access = pageAccess.pageAccessNotice(decoded)
+    if (access != null) {
+      fail fetchErrors.FetchRefused { code: response.status, message: access }
+    }
+    const extracted = extractHtml.extractMainHtml(decoded)
+    content = jsSpace.trim(turndown.turndown(extracted.html))
+    if (extracted.sparse) {
+      const rendered = chromiumRead.read(response.url, use, webFetchResultWords.CHROMIUM_RENDER, 1)
+      const shown = rendered.page
+      if (shown != null) {
+        remember(key, shown, clock.now())
+        return { redirect: null, page: shown }
+      }
+      const page = webUrl.parse(response.url)
+      if (page != null) {
+        const read = reader.readHostedPage(page)
+        notice = rendered.note.today == "" ? read.notice : webResultText.join([rendered.note, read.notice], " ")
+        if (read.read) {
+          content = read.content
+        } else {
+          cacheable = false
+        }
+      }
+    }
+  }
+  const page: FetchedContent = { bytes: raw.length, code: response.status, codeText: response.statusText, content, contentType, notice, persistedPath: "", persistedSize: 0 }
+  if (cacheable) {
+    remember(key, page, clock.now())
+  }
+  return { redirect: null, page }
+}
+
+function blankPage(): FetchedContent {
+  return { bytes: 0, code: 0, codeText: "", content: "", contentType: "", notice: webResultText.raw(""), persistedPath: "", persistedSize: 0 }
+}
+
+function attempt(call: utilityModel.UtilityCall, userPrompt: string): string uses files, shell, screen, network, clock, random, secrets fails Unanswered {
+  const opened = callModelRouter.open(call.model, call.effortValue ?? "") catch (e: callModelRouter.Refused) {
+    fail Unanswered { reason: webResultText.raw(callModelRouter.words(e)) }
+  }
+  const request: dialog.Request = { model: opened.selector, systemPrompt: [], history: [{ role: "user", parts: [dialog.text(userPrompt)] }], tools: [], maxOutput: call.maxOutputTokensOverride ?? 0, effort: call.effortValue ?? "", querySource: "web_fetch_apply", enablePromptCaching: false, thinking: call.thinkingConfig.type == "disabled" ? "" : "session" }
+  const reply = sideQuestion.sent(opened.target, request)
+  const text = sideQuestion.textOf(reply)
+  if (jsSpace.trim(text) == "") {
+    const fault = reply.fault
+    fail Unanswered { reason: fault != null && fault.message != "" ? webResultText.raw(fault.message) : webFetchResultWords.NO_TEXT_REPLY }
+  }
+  if (reply.fault != null) {
+    fail Unanswered { reason: webResultText.raw(text) }
+  }
+  return text
+}
+
+failure Unanswered { reason: resultText.Pair }
+
+function modelWord(id: string): string {
+  return id == "" ? "unknown" : id
+}
+
+function applyPromptToMarkdown(prompt: string, markdown: string, preapprovedDomain: bool): resultText.Pair uses files, shell, screen, network, clock, random, secrets {
+  const userPrompt = prompts.webFetchSecondaryPrompt(markdown, prompt, preapprovedDomain)
+  const primary = utilityModel.utilityCallFor(null, false)
+  let primaryReason = webResultText.raw("")
+  try {
+    return fetchResultText.webFetchModelReading(attempt(primary, userPrompt))
+  } catch (e: Unanswered) {
+    primaryReason = e.reason
+  }
+  const mainModel = engineModel.getEngineModel()
+  if (mainModel == "" || mainModel == primary.model) {
+    return fetchResultText.webFetchNoSummariser(preapprovedDomain, fetchResultText.webFetchOneRoad(modelWord(primary.model), primaryReason), markdown)
+  }
+  let fallbackReason = webResultText.raw("")
+  try {
+    return fetchResultText.webFetchModelReading(attempt(utilityModel.utilityCallFor(mainModel, true), userPrompt))
+  } catch (e: Unanswered) {
+    fallbackReason = e.reason
+  }
+  return fetchResultText.webFetchNoSummariser(preapprovedDomain, fetchResultText.webFetchTwoRoads(modelWord(primary.model), primaryReason, modelWord(mainModel), fallbackReason), markdown)
+}

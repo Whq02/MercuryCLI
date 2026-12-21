@@ -1,0 +1,564 @@
+const GEMINI_MODEL_GROUP = "Mercury \u{2014} Gemini models"
+const GEMINI_CONNECT_OPTION_VALUE = "__mercury_gemini_connect__"
+const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+const CATALOGUE_FETCH_TIMEOUT_MS = 15000
+const GEMINI_PAGE_SIZE = 1000
+const GEMINI_MAX_PAGES = 5
+const CATALOGUE_ERROR_BODY_LIMIT = 600
+const GEMINI_PLAN_DISABLED_SUFFIX = "-disabled"
+const ANTIGRAVITY_PLAN_TABLE = "antigravity.google/docs/models"
+const GEMINI_PLAN_ROSTER_PREFIX = "google/"
+const GEMINI_TIER_SUFFIXES = cataloguePins.GEMINI_TIER_SUFFIXES.value
+const KEY_REFUSALS = ["API_KEY_INVALID", "API key not valid", "API key expired", "API_KEY_SERVICE_BLOCKED", "REFERRER_BLOCKED"]
+const NO_CHAT_WORDS = ["image", "imagen", "veo", "tts", "transcribe", "decision"]
+const AI_PLAN_IDENTITY = "ai-plan"
+
+type GeminiLiveModel = { id: string, displayName?: string, description?: string, version?: string, inputTokenLimit?: int, outputTokenLimit?: int, supportedGenerationMethods?: string[], thinking?: bool, images?: bool, disabled?: bool, quota?: geminiPlanAccess.GeminiPlanRosterQuota }
+
+type GeminiPlanRosterKin = { disabled: GeminiLiveModel[], siblings: GeminiLiveModel[] }
+
+type GeminiCatalogueSnapshot = { models: GeminiLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, lastStatus?: int, lastSaid?: string }
+
+type GeminiKey = { key: string, source: "env-google" | "env-gemini" | "stored" }
+
+type Seen = { identity: string, label: string, keySource: string, off: string }
+
+type Fetched = { models: GeminiLiveModel[], error: string, status: int, said: string }
+
+type Availability = { ready: bool, why: string, reason: string, source: string }
+
+cache(16) let cache: Map<string, GeminiCatalogueSnapshot> = new Map()
+let seen: Seen | null = null
+
+door function cached(identity: string): GeminiCatalogueSnapshot | null {
+  return cache.get(identity)
+}
+
+door function store(identity: string, snapshot: GeminiCatalogueSnapshot) {
+  cache.set(identity, snapshot)
+}
+
+door function noted(now: Seen | null) {
+  seen = now
+}
+
+door function seenNow(): Seen | null {
+  return seen
+}
+
+door function held(): GeminiCatalogueSnapshot | null {
+  const at = seen
+  return at == null ? null : cache.get(at.identity)
+}
+
+door function aiPlanRide(model: string): string | null {
+  return seen?.identity == AI_PLAN_IDENTITY && geminiAiPlanModels.geminiAiPlanModel(model) != null ? geminiAiPlan.GEMINI_AI_PLAN_LABEL : null
+}
+
+door function forgetAiPlan() {
+  if (seen?.identity == AI_PLAN_IDENTITY) {
+    seen = null
+  }
+}
+
+function heldAiPlan(): GeminiCatalogueSnapshot {
+  const before = cached(AI_PLAN_IDENTITY)
+  if (before != null) {
+    noted({ identity: AI_PLAN_IDENTITY, label: geminiAiPlan.GEMINI_AI_PLAN_LABEL, keySource: "", off: "" })
+    return before
+  }
+  const models: GeminiLiveModel[] = geminiAiPlanModels.GEMINI_AI_PLAN_MODELS.map(row => ({ id: row.id, displayName: row.name, inputTokenLimit: geminiAiPlanModels.GEMINI_AI_PLAN_CONTEXT_TOKENS, outputTokenLimit: geminiAiPlanModels.GEMINI_AI_PLAN_OUTPUT_TOKENS, supportedGenerationMethods: ["generateContent"], thinking: true, images: true }))
+  const snapshot: GeminiCatalogueSnapshot = { models, fetchedAtMs: 0 }
+  store(AI_PLAN_IDENTITY, snapshot)
+  noted({ identity: AI_PLAN_IDENTITY, label: geminiAiPlan.GEMINI_AI_PLAN_LABEL, keySource: "", off: "" })
+  catalogueEpoch.bumpCatalogueEpoch()
+  return snapshot
+}
+
+function signedOutReason(): string {
+  return "/logins connects"
+}
+
+door function resolveGeminiApiKey(): GeminiKey | null uses secrets, files, shell {
+  const google = (secrets.env("GOOGLE_API_KEY") ?? "").trim()
+  if (google != "") {
+    return { key: google, source: "env-google" }
+  }
+  const gemini = (secrets.env("GEMINI_API_KEY") ?? "").trim()
+  if (gemini != "") {
+    return { key: gemini, source: "env-gemini" }
+  }
+  try {
+    const stored = (secureStorage.get("gemini") ?? "").trim()
+    return stored == "" ? null : { key: stored, source: "stored" }
+  } catch {
+    return null
+  }
+}
+
+function keyLabel(source: string): string {
+  return source == "env-google" ? "Gemini API key (GOOGLE_API_KEY env)" : source == "env-gemini" ? "Gemini API key (GEMINI_API_KEY env)" : "Gemini API key (stored)"
+}
+
+door function keyLabelNow(): string | null uses secrets, files, shell {
+  const key = resolveGeminiApiKey()
+  return key == null ? null : keyLabel(key.source)
+}
+
+function geminiApiBase(): string uses shell {
+  const pinned = (flagRegistry.flagEnv("MERCURY_GEMINI_API_BASE") ?? "").trim()
+  return pinned != "" ? pinned : GEMINI_API_BASE
+}
+
+function str(value: json.Value): string | null {
+  return value != null && value.kind == "string" && value.string.trim() != "" ? value.string : null
+}
+
+function decodeModel(raw: json.Value): GeminiLiveModel | null {
+  const name = str(wirecore.at(raw, "name"))
+  if (raw == null || raw.kind != "map" || name == null) {
+    return null
+  }
+  let methods: string[] | null = null
+  const stated = wirecore.at(raw, "supportedGenerationMethods")
+  if (stated != null && stated.kind == "list") {
+    let kept: string[] = []
+    for (const item of stated.list) {
+      if (item != null && item.kind == "string") {
+        kept.push(item.string)
+      }
+    }
+    methods = kept
+  }
+  const thinking = wirecore.at(raw, "thinking")
+  return {
+    id: name.startsWith("models/") ? name.slice(7) : name,
+    displayName: str(wirecore.at(raw, "displayName")),
+    description: str(wirecore.at(raw, "description")),
+    version: str(wirecore.at(raw, "version")),
+    inputTokenLimit: catalogueBody.whole(wirecore.at(raw, "inputTokenLimit")),
+    outputTokenLimit: catalogueBody.whole(wirecore.at(raw, "outputTokenLimit")),
+    supportedGenerationMethods: methods,
+    thinking: thinking != null && thinking.kind == "bool" ? thinking.bool : null
+  }
+}
+
+function googleErrorWords(body: string): string {
+  return wirecore.text(wirecore.at(wirecore.parse(body), "error"), "message").trim()
+}
+
+function fetchGeminiLiveModels(baseUrl: string, key: string): Fetched uses shell, network {
+  let models: GeminiLiveModel[] = []
+  let pageToken = ""
+  for (let page = 0; page < GEMINI_MAX_PAGES; page += 1) {
+    let pairs = [["pageSize", `${GEMINI_PAGE_SIZE}`]]
+    if (pageToken != "") {
+      pairs.push(["pageToken", pageToken])
+    }
+    const answer = fetchDeadline.fetchWithProviderDeadline("gemini", CATALOGUE_FETCH_TIMEOUT_MS, "GET", `${baseUrl}/models?${percent.query(pairs)}`, { "x-goog-api-key": key, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+    if (answer.status == 0) {
+      return { models: [], error: answer.error.split(key).join("[redacted]"), status: 0, said: "" }
+    }
+    if (answer.status < 200 || answer.status > 299) {
+      const body = answer.body.replaceAll("\n", " ").trim().slice(0, CATALOGUE_ERROR_BODY_LIMIT)
+      const refused = answer.status == 401 || answer.status == 403 || (answer.status == 400 && KEY_REFUSALS.some(word => body.includes(word)))
+      const said = refused && answer.status == 400 ? googleErrorWords(body) : ""
+      return { models: [], error: refused ? `gemini models endpoint refused the credential (HTTP ${answer.status})${said != "" ? ` \u{2014} ${said}` : ""}` : `gemini models endpoint returned HTTP ${answer.status}`, status: answer.status, said }
+    }
+    const parsed = wirecore.parse(answer.body)
+    for (const raw of wirecore.list(parsed, "models")) {
+      const model = decodeModel(raw)
+      if (model != null) {
+        models.push(model)
+      }
+    }
+    pageToken = str(wirecore.at(parsed, "nextPageToken")) ?? ""
+    if (pageToken == "") {
+      break
+    }
+  }
+  return { models, error: "", status: 0, said: "" }
+}
+
+function refreshGeminiCatalogue(force: bool, now: int): GeminiCatalogueSnapshot | null uses files, shell, network, secrets {
+  if (geminiAccounts.activeGeminiSource()?.kind == "ai-plan") {
+    return heldAiPlan()
+  }
+  const key = resolveGeminiApiKey()
+  if (key == null) {
+    noted(null)
+    return null
+  }
+  const base = geminiApiBase()
+  const identity = `api-key:${credentialIdentity.credentialFingerprint(key.key)}:${base}`
+  const verdict = catalogueGate.catalogueTrafficVerdict("gemini")
+  noted({ identity, label: keyLabel(key.source), keySource: key.source, off: verdict.allowed ? "" : verdict.reason ?? "" })
+  const before = cached(identity)
+  if (!verdict.allowed) {
+    return before
+  }
+  const anchor = before?.lastAttemptAtMs ?? before?.fetchedAtMs ?? 0
+  if (!force && before != null && !catalogueKeep.due(anchor, now)) {
+    return before
+  }
+  const fetched = fetchGeminiLiveModels(base, key.key)
+  const after: GeminiCatalogueSnapshot = fetched.error != "" ? { models: before?.models ?? [], fetchedAtMs: before?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: fetched.error, lastStatus: fetched.status != 0 ? fetched.status : null, lastSaid: fetched.said != "" ? fetched.said : null } : { models: fetched.models, fetchedAtMs: now }
+  store(identity, after)
+  if (fetched.error == "") {
+    catalogueKeep.keep("gemini", json.stringify(after))
+  }
+  if (after.lastError != before?.lastError || after.models != (before?.models ?? [])) {
+    catalogueEpoch.bumpCatalogueEpoch()
+  }
+  return after
+}
+
+function primed() uses files, shell, secrets {
+  if (geminiAccounts.activeGeminiSource()?.kind == "ai-plan") {
+    heldAiPlan()
+    return
+  }
+  const key = resolveGeminiApiKey()
+  const text = key == null ? null : catalogueKeep.kept("gemini")
+  if (key == null || text == null) {
+    return
+  }
+  const identity = `api-key:${credentialIdentity.credentialFingerprint(key.key)}:${geminiApiBase()}`
+  try {
+    const shot: GeminiCatalogueSnapshot = json.parse(text)
+    if (cached(identity) == null && shot.models.length > 0) {
+      store(identity, { models: shot.models, fetchedAtMs: shot.fetchedAtMs })
+      noted({ identity, label: keyLabel(key.source), keySource: key.source, off: "" })
+    }
+  } catch {
+  }
+}
+
+function makesNoChat(model: GeminiLiveModel): bool {
+  const id = model.id.toLowerCase()
+  const name = (model.displayName ?? "").toLowerCase()
+  if (id.includes("nano-banana") || name.includes("nano banana")) {
+    return true
+  }
+  const parts = id.split("-")
+  const words = name.split(" ")
+  return NO_CHAT_WORDS.some(word => parts.includes(word)) || ["image", "imagen", "veo", "tts"].some(word => words.includes(word))
+}
+
+function geminiGenerateModels(snapshot: GeminiCatalogueSnapshot | null): GeminiLiveModel[] {
+  if (snapshot == null) {
+    return []
+  }
+  return snapshot.models.filter(model => (model.supportedGenerationMethods ?? []).includes("generateContent") && model.disabled != true && !leadingWord(model.id.toLowerCase(), "antigravity") && !leadingWord(model.id.toLowerCase(), "deep-research") && !makesNoChat(model))
+}
+
+function refusedReason(keySource: string, status: int | null, said: string | null): string {
+  const http = status == null ? "" : ` (HTTP ${status}${said != null && said != "" ? `: ${said}` : ""})`
+  if (keySource == "env-google") {
+    return `the Gemini API key from GOOGLE_API_KEY was refused${http}${itemGap.GAP}update GOOGLE_API_KEY`
+  }
+  if (keySource == "env-gemini") {
+    return `the Gemini API key from GEMINI_API_KEY was refused${http}${itemGap.GAP}update GEMINI_API_KEY`
+  }
+  return `the stored Gemini API key was refused${http}${itemGap.GAP}/logins replaces it`
+}
+
+function unreachableReason(keySource: string, lastError: string): string {
+  const source = keySource == "env-google" ? "the Gemini API key from GOOGLE_API_KEY" : keySource == "env-gemini" ? "the Gemini API key from GEMINI_API_KEY" : "the stored Gemini API key"
+  return `${source} could not reach the live catalogue (${lastError})${itemGap.GAP}retry from /model, or /model <id> names a model directly`
+}
+
+function availability(credentialed: bool): Availability {
+  const at = seenNow()
+  if (!credentialed) {
+    return { ready: false, why: "no-account", reason: signedOutReason(), source: "" }
+  }
+  const snapshot = held()
+  if (at != null && at.off != "" && (snapshot == null || snapshot.models.length == 0)) {
+    return { ready: false, why: "traffic-off", reason: at.off, source: "" }
+  }
+  if (at == null || snapshot == null) {
+    return { ready: false, why: "catalogue-pending", reason: "live catalogue not fetched yet \u{2014} retry shortly", source: "" }
+  }
+  const failed = snapshot.lastError ?? ""
+  if (snapshot.models.length == 0 && failed != "") {
+    if (failed.includes("refused the credential")) {
+      return { ready: false, why: "auth-invalid", reason: refusedReason(at.keySource, snapshot.lastStatus, snapshot.lastSaid), source: "" }
+    }
+    return { ready: false, why: "catalogue-error", reason: unreachableReason(at.keySource, failed), source: "" }
+  }
+  if (geminiGenerateModels(snapshot).length == 0) {
+    return { ready: false, why: "no-generate-models", reason: "the live catalogue lists no generateContent-capable models for this source", source: "" }
+  }
+  return { ready: true, why: "", reason: "", source: at.label }
+}
+
+function rowLabel(models: GeminiLiveModel[], model: GeminiLiveModel): string {
+  const name = model.displayName
+  if (name == null) {
+    return model.id
+  }
+  let ids: string[] = []
+  for (const each of models) {
+    if (each.displayName == name && !ids.includes(each.id)) {
+      ids.push(each.id)
+    }
+  }
+  return ids.length > 1 ? model.id : name
+}
+
+function getGeminiModelOptions(credentialed: bool): modelOptions.ModelOption[] {
+  const ready = availability(credentialed)
+  if (!ready.ready) {
+    const signIn = ready.why == "no-account" || ready.why == "auth-invalid"
+    const label = signIn ? "Gemini \u{2014} sign in" : ready.why == "traffic-off" ? "Gemini \u{2014} catalogue off" : ready.why == "catalogue-error" ? "Gemini \u{2014} catalogue unreachable" : ready.why == "no-generate-models" ? "Gemini \u{2014} no chat models served" : "Gemini \u{2014} connecting\u{2026}"
+    const description = signIn ? `${catalogueGate.connectToBrowseReason("gemini")} (Sign in with Google, an API key, or your own OAuth client) \u{2014} \u{21b5} runs /logins` : ready.why == "traffic-off" ? ready.reason : `rows appear when the live catalogue lands (${ready.reason})${ready.why == "catalogue-pending" ? " \u{2014} \u{21b5} retries now" : ""}`
+    return [{ value: GEMINI_CONNECT_OPTION_VALUE, label, description, descriptionForModel: ready.why == "traffic-off" ? `Catalogue traffic is switched off (${ready.reason}); no model-list request is made and the live-only Gemini list stays empty until it is re-enabled.` : "The Gemini group is not connected \u{2014} no catalogue is fetched while signed out; the operator signs in with /logins and the model list then derives live from the Gemini models endpoint.", group: GEMINI_MODEL_GROUP }]
+  }
+  const models = geminiGenerateModels(held())
+  let rows: modelOptions.ModelOption[] = []
+  for (const model of models) {
+    const routed = routeLaw.declaredRouteOf(model.id) == "gemini"
+    rows.push({ value: model.id, label: rowLabel(models, model), description: "", descriptionForModel: `${model.displayName ?? model.id} (${model.id}) \u{2014} live-listed generateContent model on the connected ${ready.source}.`, group: GEMINI_MODEL_GROUP, unavailable: routed ? null : "outside the routable gemini-* id space \u{2014} selecting it would misroute; not selectable", statedContextWindow: model.inputTokenLimit })
+  }
+  return rows
+}
+
+function geminiGeneration(id: string): int[] {
+  if (!id.startsWith("gemini-")) {
+    return [0, 0]
+  }
+  let at = 7
+  let major = ""
+  while (at < id.length && id[at] >= "0" && id[at] <= "9") {
+    major += id[at]
+    at += 1
+  }
+  if (major == "") {
+    return [0, 0]
+  }
+  let minor = ""
+  if (at < id.length && id[at] == ".") {
+    at += 1
+    while (at < id.length && id[at] >= "0" && id[at] <= "9") {
+      minor += id[at]
+      at += 1
+    }
+  }
+  return [parseInt(major) ?? 0, minor == "" ? 0 : parseInt(minor) ?? 0]
+}
+
+function newestGeminiGenerationFirst(rows: modelOptions.ModelOption[]): modelOptions.ModelOption[] {
+  return rows.sorted((a, b) => {
+    const left = geminiGeneration(engineModel.normalizeModelStringForAPI(a.value))
+    const right = geminiGeneration(engineModel.normalizeModelStringForAPI(b.value))
+    return right[0] != left[0] ? right[0] - left[0] : right[1] - left[1]
+  })
+}
+
+function leadingWord(id: string, word: string): bool {
+  return id == word || id.startsWith(`${word}-`)
+}
+
+function geminiPlanRosterId(rosterId: string): string {
+  return callModelRouter.declaredRouteOf(rosterId)?.family == "gemini" ? rosterId : `${GEMINI_PLAN_ROSTER_PREFIX}${rosterId}`
+}
+
+function geminiPlanRosterModels(roster: geminiPlanAccess.GeminiPlanRoster): GeminiLiveModel[] {
+  let rows: GeminiLiveModel[] = []
+  for (const model of roster.models) {
+    const image = roster.imageModelIds.includes(model.id)
+    rows.push({ id: image ? model.id : geminiPlanRosterId(model.id), displayName: model.displayName, inputTokenLimit: model.maxTokens, outputTokenLimit: model.maxOutputTokens, supportedGenerationMethods: image ? ["generateImages"] : ["generateContent"], thinking: model.supportsThinking, images: model.supportsImages == true, disabled: model.id.endsWith(GEMINI_PLAN_DISABLED_SUFFIX) ? true : null, quota: model.quota })
+  }
+  return rows
+}
+
+function planIdentity(): string uses files, shell, secrets {
+  return `plan:${geminiAccounts.geminiSourceIdentity("plan")}`
+}
+
+function getCachedGeminiPlanCatalogue(): GeminiCatalogueSnapshot | null uses files, shell, secrets {
+  return cached(planIdentity())
+}
+
+function refreshGeminiPlanCatalogue(force: bool, now: int): GeminiCatalogueSnapshot | null uses files, shell, network, clock, secrets, random, screen {
+  const identity = planIdentity()
+  const before = cached(identity)
+  if (!catalogueGate.catalogueTrafficVerdict("gemini").allowed) {
+    return before
+  }
+  const anchor = before?.lastAttemptAtMs ?? before?.fetchedAtMs ?? 0
+  if (!force && before != null && !catalogueKeep.due(anchor, now)) {
+    return before
+  }
+  const auth = geminiAccounts.resolveGeminiRequestAuth("plan", false)
+  let after: GeminiCatalogueSnapshot = { models: before?.models ?? [], fetchedAtMs: before?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: "account-source-unavailable" }
+  if (auth != null) {
+    const token = (auth.headers.get("authorization") ?? "").slice("Bearer ".length)
+    try {
+      const roster = geminiPlanAccess.fetchGeminiPlanRoster(token, auth.headers.get("user-agent") ?? "", now)
+      after = { models: geminiPlanRosterModels(roster), fetchedAtMs: roster.fetchedAtMs }
+    } catch (e: geminiPlanAccess.GeminiPlanHttpError) {
+      after = { ...after, lastError: e.status == 401 || e.status == 403 ? `Google's Code Assist roster refused the credential (HTTP ${e.status})` : `Google's Code Assist roster returned HTTP ${e.status}`, lastStatus: e.status }
+    } catch (e: geminiPlanAccess.GeminiPlanStopped) {
+      after = { ...after, lastError: e.message }
+    }
+  }
+  store(identity, after)
+  if (after.lastError != before?.lastError || after.models != (before?.models ?? [])) {
+    catalogueEpoch.bumpCatalogueEpoch()
+  }
+  return after
+}
+
+function disabledRosterModels(snapshot: GeminiCatalogueSnapshot | null): GeminiLiveModel[] {
+  if (snapshot == null) {
+    return []
+  }
+  return snapshot.models.filter(model => model.disabled == true && (model.supportedGenerationMethods ?? []).includes("generateContent"))
+}
+
+function bareId(model: string): string {
+  return promptTier.stripBrackets(model.trim()).toLowerCase()
+}
+
+function geminiPlanRosterKin(model: string): GeminiPlanRosterKin uses files, shell, secrets {
+  const snapshot = getCachedGeminiPlanCatalogue()
+  const wanted = bareId(model)
+  const bare = wanted.startsWith(GEMINI_PLAN_ROSTER_PREFIX) ? wanted.slice(GEMINI_PLAN_ROSTER_PREFIX.length) : wanted
+  return {
+    disabled: disabledRosterModels(snapshot).filter(row => row.id.toLowerCase() == `${bare}${GEMINI_PLAN_DISABLED_SUFFIX}` || row.id.toLowerCase() == wanted),
+    siblings: geminiGenerateModels(snapshot).filter(row => row.id.toLowerCase().startsWith(`${bare}-`) || row.id.toLowerCase().startsWith(`${GEMINI_PLAN_ROSTER_PREFIX}${bare}-`))
+  }
+}
+
+function geminiPlanTierInView(): string uses files, shell, secrets {
+  const words = geminiPlanAccess.geminiPlanTierWords(geminiAccounts.geminiPlanFacts()?.tier)
+  return words == "free" ? "the free plan" : words
+}
+
+function geminiPlanRosterKinWords(kin: GeminiPlanRosterKin): string uses files, shell, secrets {
+  const tier = geminiPlanTierInView()
+  let parts: string[] = []
+  for (const row of kin.disabled) {
+    const name = row.displayName
+    parts.push(`the roster names ${row.id}${name != null && name != "" ? ` (${name})` : ""}: withheld from ${tier} today, ${ANTIGRAVITY_PLAN_TABLE} says which plans include it`)
+  }
+  if (kin.siblings.length > 0) {
+    parts.push(`the roster names ${kin.siblings.map(row => row.id).join(", ")} \u{2014} /model picks one`)
+  }
+  return parts.length == 0 ? "" : `${itemGap.GAP}${parts.join(itemGap.GAP)}`
+}
+
+function geminiPlanEffortSuffix(effort: string | null): string {
+  return match ((effort ?? "").trim().toLowerCase()) {
+    "minimal" | "low" => "low",
+    "medium" => "medium",
+    "xhigh" | "max" => "xhigh",
+    _ => "high"
+  }
+}
+
+function geminiPlanEffortOrder(want: string): string[] {
+  return want == "low" ? familyPins.LEVELS_LOW_MEDIUM_HIGH.value : want == "medium" ? familyPins.LEVELS_MEDIUM_HIGH_LOW.value : want == "xhigh" ? familyPins.LEVELS_XHIGH_HIGH_MEDIUM_LOW.value : familyPins.LEVELS_HIGH_MEDIUM_LOW.value
+}
+
+function geminiPlanEffortRow(model: string, effort: string | null): GeminiLiveModel | null uses files, shell, secrets {
+  const bare = bareId(model)
+  if (bare == "" || callModelRouter.declaredRouteOf(bare)?.family != "gemini" || GEMINI_TIER_SUFFIXES.some(tier => bare.endsWith(`-${tier}`))) {
+    return null
+  }
+  const rows = geminiGenerateModels(getCachedGeminiPlanCatalogue())
+  if (rows.length == 0 || rows.some(row => row.id.toLowerCase() == bare)) {
+    return null
+  }
+  for (const suffix of geminiPlanEffortOrder(geminiPlanEffortSuffix(effort))) {
+    const row = rows.find(candidate => candidate.id.toLowerCase() == `${bare}-${suffix}`)
+    if (row != null) {
+      return row
+    }
+  }
+  return null
+}
+
+function geminiPlanWireModel(model: string, effort: string | null): string uses files, shell, secrets {
+  return geminiPlanEffortRow(model, effort)?.id ?? model
+}
+
+function geminiPlanListedModel(model: string): GeminiLiveModel | null uses files, shell, secrets {
+  const snapshot = getCachedGeminiPlanCatalogue()
+  if (snapshot == null || snapshot.models.length == 0) {
+    return null
+  }
+  const id = bareId(model)
+  const found = snapshot.models.find(row => row.id.toLowerCase() == id && !makesNoChat(row))
+  if (found != null) {
+    return found
+  }
+  return geminiGeneration(id)[0] >= 4 ? geminiPlanEffortRow(id, null) : null
+}
+
+function geminiPlanOutputTokenLimitFor(model: string): int | null uses files, shell, secrets {
+  return listedOutputLimit(geminiPlanListedModel(model))
+}
+
+function listedOutputLimit(listed: GeminiLiveModel | null): int | null {
+  if (listed == null) {
+    return null
+  }
+  const limit = listed.outputTokenLimit
+  const stated = limit != null && limit > 0 ? limit : null
+  const segment = geminiPins.geminiRequestPin(listed.id)?.segmentOutputTokens
+  return stated == null ? segment : segment == null ? stated : min(stated, segment)
+}
+
+function geminiPlanEffortVocabularyFor(model: string): string[] uses files, shell, secrets {
+  const listed = geminiPlanListedModel(model)
+  if (listed == null || listed.thinking != true) {
+    return []
+  }
+  const id = bareId(model)
+  const reaches = listed.id.toLowerCase() == id ? id.endsWith("-xhigh") : geminiPlanEffortRow(id, "xhigh")?.id.toLowerCase() == `${id}-xhigh`
+  return reaches ? familyPins.LEVELS_LOW_MEDIUM_HIGH_XHIGH.value : familyPins.LEVELS_LOW_MEDIUM_HIGH.value
+}
+
+function geminiPlanRideWords(model: string, effort: string | null): string | null uses files, shell, secrets {
+  const kind = geminiAccounts.resolveGeminiAccount()?.kind
+  if (kind == "ai-plan") {
+    return geminiAiPlanModels.geminiAiPlanModel(model) == null ? null : geminiAiPlan.GEMINI_AI_PLAN_LABEL
+  }
+  if (kind != "plan") {
+    return null
+  }
+  return geminiPlanEffortRow(model, effort)?.id
+}
+
+function geminiListedModel(model: string): GeminiLiveModel | null uses files, shell, clock, secrets {
+  if (routeLaw.declaredRouteOf(model) != "gemini") {
+    return null
+  }
+  const account = geminiAccounts.resolveGeminiAccount()
+  if (account == null) {
+    return null
+  }
+  const id = bareId(model)
+  if (account.kind == "plan") {
+    return geminiPlanListedModel(id)
+  }
+  const snapshot = held()
+  if (snapshot == null || snapshot.models.length == 0) {
+    return null
+  }
+  const target = account.kind == "api-key" ? geminiPins.geminiKeyRoute(id, dates.iso(clock.now()).slice(0, 10))?.id : null
+  const routed = target == null ? null : snapshot.models.find(row => row.id.toLowerCase() == target && !makesNoChat(row))
+  return routed ?? snapshot.models.find(row => row.id.toLowerCase() == id && !makesNoChat(row))
+}
+
+function geminiLimitsFor(model: string): factsCapabilities.StatedLimits uses files, shell, clock, secrets {
+  if (geminiAccounts.resolveGeminiAccount()?.kind == "ai-plan") {
+    return { contextWindow: geminiAiPlanModels.geminiAiPlanModel(model) == null ? null : geminiAiPlanModels.GEMINI_AI_PLAN_CONTEXT_TOKENS }
+  }
+  const listed = geminiListedModel(model)
+  const limit = listed?.inputTokenLimit
+  return { contextWindow: limit != null && limit > 0 ? limit : null, outputMax: listedOutputLimit(listed) }
+}

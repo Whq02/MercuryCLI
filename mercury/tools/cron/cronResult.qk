@@ -1,0 +1,115 @@
+function cronPromptTooLong(count: string): resultText.Pair {
+  return resultText.format(cronResultWords.PROMPT_TOO_LONG, [["count", count]])
+}
+
+function cronTitleShape(shape: string): resultText.Pair {
+  return resultText.format(cronResultWords.TITLE_SHAPE, [["shape", shape]])
+}
+
+function cronAtCap(cap: int): resultText.Pair {
+  return resultText.format(cronResultWords.AT_CAP, [["cap", `${cap}`]])
+}
+
+function cronOnlyOne(chosen: string): resultText.Pair {
+  return resultText.format(cronResultWords.ONLY_ONE, [["chosen", chosen]])
+}
+
+function cronFieldCount(cron: string, n: int): resultText.Pair {
+  return resultText.format(cronResultWords.FIELD_COUNT, [["cron", cron], ["n", `${n}`]])
+}
+
+function cronFieldUnsupported(cron: string, name: string, part: string, range: string): resultText.Pair {
+  return resultText.format(cronResultWords.FIELD_UNSUPPORTED, [["cron", cron], ["name", name], ["part", part], ["range", range]])
+}
+
+function cronNoDate(cron: string): resultText.Pair {
+  return resultText.format(cronResultWords.NO_DATE, [["cron", cron]])
+}
+
+function cronNoDateSoon(cron: string): resultText.Pair {
+  return resultText.format(cronResultWords.NO_DATE_SOON, [["cron", cron]])
+}
+
+function cronPinnedPassed(cron: string, time: string, day: string, month: string, now: string, next: string, tomorrow: string, nextDate: string): resultText.Pair {
+  return resultText.format(cronResultWords.PINNED_PASSED, [["cron", cron], ["time", time], ["day", day], ["month", month], ["now", now], ["next", next], ["tomorrow", tomorrow], ["nextDate", nextDate]])
+}
+
+function cronAtInvalid(at: string, today: string): resultText.Pair {
+  return resultText.format(cronResultWords.AT_INVALID, [["at", at], ["today", today]])
+}
+
+function cronAtNotReal(at: string): resultText.Pair {
+  return resultText.format(cronResultWords.AT_NOT_REAL, [["at", at]])
+}
+
+function cronAtSkipped(at: string, zone: string): resultText.Pair {
+  return resultText.format(cronResultWords.AT_SKIPPED, [["at", at], ["zone", zone]])
+}
+
+function cronAtPast(at: string, ago: string, now: string): resultText.Pair {
+  return resultText.format(cronResultWords.AT_PAST, [["at", at], ["ago", ago], ["now", now]])
+}
+
+function cronAtFar(at: string, days: int): resultText.Pair {
+  return resultText.format(cronResultWords.AT_FAR, [["at", at], ["days", `${days}`]])
+}
+
+function cronCreateRefused(why: string): resultText.Pair {
+  return resultText.format(cronResultWords.CREATE_REFUSED, [["why", why]])
+}
+
+function cronNoAccount(family: string): resultText.Pair {
+  return resultText.format(cronResultWords.NO_ACCOUNT, [["family", family]])
+}
+
+function cronScheduledRecurring(id: string, named: string, cadence: string, zone: string, instant: string): resultText.Pair {
+  return resultText.format(cronResultWords.SCHEDULED_RECURRING, [["id", id], ["named", named], ["cadence", cadence], ["zone", zone], ["instant", instant]])
+}
+
+function cronScheduledOnce(id: string, named: string, instant: string): resultText.Pair {
+  return resultText.format(cronResultWords.SCHEDULED_ONCE, [["id", id], ["named", named], ["instant", instant]])
+}
+
+function cronDeleteUnknown(id: string): resultText.Pair {
+  return resultText.format(cronResultWords.DELETE_UNKNOWN, [["id", id]])
+}
+
+function cronDeleteRefused(reason: string): resultText.Pair {
+  return resultText.format(cronResultWords.DELETE_REFUSED, [["reason", reason]])
+}
+
+function cronListPushed(iso: string): resultText.Pair {
+  return resultText.format(cronResultWords.LIST_PUSHED, [["iso", iso]])
+}
+
+function cronDaemonRefused(detail: string, next: resultText.Pair): resultText.Pair {
+  const today = resultText.fill(cronResultWords.DAEMON.today, [["detail", detail], ["next", next.today]])
+  const text = resultText.fill(cronResultWords.DAEMON.text, [["detail", detail], ["next", next.text]])
+  return { today, text }
+}
+
+function cronUnconfirmed(reason: resultText.Pair, when: string): resultText.Pair {
+  const today = resultText.fill(cronResultWords.UNCONFIRMED.today, [["reason", reason.today], ["when", when]])
+  const text = resultText.fill(cronResultWords.UNCONFIRMED.text, [["reason", reason.text], ["when", when]])
+  return { today, text }
+}
+
+function cronQueued(when: string, older: bool): resultText.Pair {
+  const reason = older ? cronResultWords.OLD : cronResultWords.OFFLINE
+  const today = resultText.fill(cronResultWords.QUEUED.today, [["reason", reason.today], ["when", when]])
+  const text = resultText.fill(cronResultWords.QUEUED.text, [["reason", reason.text], ["when", when]])
+  return { today, text }
+}
+
+function cronWarning(state: string, family: string, until: string, recurring: bool): resultText.Pair {
+  const words = state == "expiring" ? cronResultWords.EXPIRING : state == "expired" ? cronResultWords.EXPIRED : state == "signed-out" ? cronResultWords.SIGNED_OUT : state == "unreachable" ? cronResultWords.UNREACHABLE : until == "" ? cronResultWords.LIMIT : cronResultWords.LIMIT_UNTIL
+  return resultText.format(words, [["family", family], ["until", until], ["fire", recurring ? "the next fire" : "this fire"]])
+}
+
+function cronScheduledNote(recurring: bool, id: string): resultText.Pair {
+  return resultText.format(cronResultWords.SCHEDULED, [["which", recurring ? "each" : "that"], ["id", id]])
+}
+
+function refused(words: resultText.Pair): tools.Refused {
+  return { why: words.today, modelWhy: words.text }
+}

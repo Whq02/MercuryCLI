@@ -1,0 +1,24 @@
+function readStdinWithPeek(timeoutMs: int): string | null uses screen {
+  let chunks = ""
+  while (true) {
+    const more = screen.keys(timeoutMs < 0 ? 60000 : timeoutMs)
+    if (more != null && more.length > 0) {
+      chunks += more
+      continue
+    }
+    if (screen.ready()) {
+      return chunks.startsWith("\u{feff}") ? chunks.slice(3) : chunks
+    }
+    if (timeoutMs >= 0) {
+      return chunks == "" ? null : chunks.startsWith("\u{feff}") ? chunks.slice(3) : chunks
+    }
+  }
+}
+
+function refuseEmptyRunPrompt(opts: Map<string, string[]>): string {
+  const filter = commandLine.text(opts, "debug")
+  if (filter != null && (filter.trim().includes(" ") || filter.trim().includes("\t") || filter.trim().includes("\n"))) {
+    return `No prompt reached run: --debug took ${json.stringify(filter)} as its category filter. Put the prompt before --debug, or use -d: ${product.binaryName()} run ${json.stringify(filter)} --debug`
+  }
+  return `Usage: ${product.binaryName()} run "<prompt>" or pipe a prompt to ${product.binaryName()} run -`
+}

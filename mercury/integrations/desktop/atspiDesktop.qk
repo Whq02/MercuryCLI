@@ -1,0 +1,335 @@
+const AT_SPI = "libatspi.so.0"
+const GLIB = "libglib-2.0.so.0"
+const GOBJECT = "libgobject-2.0.so.0"
+const CHANGES = ["object:state-changed", "object:property-change", "object:children-changed", "object:text-changed", "object:selection-changed", "object:bounds-changed", "window"]
+const ROLES: Map<string, string> = { application: "AXApplication", frame: "AXWindow", window: "AXWindow", dialog: "AXWindow (AXDialog)", alert: "AXSheet", panel: "AXGroup", section: "AXGroup", filler: "AXGroup", "push button": "AXButton", button: "AXButton", "toggle button": "AXButton", "check box": "AXCheckBox", "radio button": "AXRadioButton", link: "AXLink", entry: "AXTextField", text: "AXTextField", "password text": "AXTextField (AXSecureTextField)", "combo box": "AXComboBox", "menu bar": "AXMenuBar", menu: "AXMenu", "menu item": "AXMenuItem", "check menu item": "AXMenuItem", label: "AXStaticText", static: "AXStaticText", paragraph: "AXStaticText", heading: "AXHeading", "scroll pane": "AXScrollArea", "scroll bar": "AXScrollBar", "page tab": "AXRadioButton (AXTabButton)", "page tab list": "AXTabGroup", "document web": "AXWebArea", "tool bar": "AXToolbar", image: "AXImage", list: "AXList", "list item": "AXRow", table: "AXTable", "table cell": "AXCell", "table row": "AXRow", slider: "AXSlider", "spin button": "AXIncrementor", "progress bar": "AXProgressIndicator", tree: "AXOutline", "tree item": "AXRow", separator: "AXSplitter" }
+
+let prepared = false
+
+door function spi(name: string): int uses shell fails system.Missing {
+  return winDesktop.fn(AT_SPI, `atspi_${name}`)
+}
+
+door function started(): bool {
+  return prepared
+}
+
+door function remember() {
+  prepared = true
+}
+
+const DBUS = "libdbus-1.so.3"
+const X11 = "libX11.so.6"
+const NO_APPLICATION = "the application answered no accessibility element (no such process, or it is not responding)"
+const BUS_RECHECK_MS = 1000
+let absentSession = false
+let publicationDisplay = 0
+let busFailedAt = -1
+
+door function busDisplay(): int uses shell fails system.Missing {
+  if (publicationDisplay != 0) {
+    return publicationDisplay
+  }
+  const name = shell.env("AT_SPI_DISPLAY") ?? ""
+  const path = name == "" ? 0 : macDesktop.cString(name)
+  const display = system.call(winDesktop.fn(X11, "XOpenDisplay"), "p>p", [path])
+  if (path != 0) {
+    system.release(path)
+  }
+  publicationDisplay = display
+  return display
+}
+
+door function publishedBus(): bool uses shell fails system.Missing {
+  const display = busDisplay()
+  if (display == 0) {
+    return false
+  }
+  const key = macDesktop.cString("AT_SPI_BUS")
+  const atom = system.call(winDesktop.fn(X11, "XInternAtom"), "ppp>p", [display, key, 1])
+  system.release(key)
+  let found = false
+  if (atom != 0) {
+    const root = system.call(winDesktop.fn(X11, "XDefaultRootWindow"), "p>p", [display])
+    const property = system.memory(32)
+    if (system.call(winDesktop.fn(X11, "XGetTextProperty"), "pppp>i", [display, root, property, atom]) != 0) {
+      const value = system.word(property, 8)
+      if (value != 0) {
+        found = system.word(property + 24, 8) > 0
+        system.call(winDesktop.fn(X11, "XFree"), "p>i", [value])
+      }
+    }
+    system.release(property)
+  }
+  return found
+}
+
+door function sessionBus(): bool uses shell fails system.Missing {
+  if (absentSession && (shell.env("DBUS_SESSION_BUS_ADDRESS") ?? "") == "" && (shell.env("XDG_RUNTIME_DIR") ?? "") == "" && (shell.env("DBUS_STARTER_ADDRESS") ?? "") == "") {
+    const name = macDesktop.cString("dbus-launch")
+    const program = system.call(winDesktop.fn(GLIB, "g_find_program_in_path"), "p>p", [name])
+    system.release(name)
+    if (program == 0) {
+      return false
+    }
+    free(program)
+  }
+  const session = system.call(winDesktop.fn(DBUS, "dbus_bus_get_private"), "pp>p", [0, 0])
+  absentSession = session == 0
+  if (session == 0) {
+    return false
+  }
+  const service = macDesktop.cString("org.a11y.Bus")
+  const available = system.call(winDesktop.fn(DBUS, "dbus_bus_start_service_by_name"), "ppppp>i", [session, service, 0, 0, 0]) != 0
+  system.release(service)
+  system.call(winDesktop.fn(DBUS, "dbus_connection_close"), "p>v", [session])
+  system.call(winDesktop.fn(DBUS, "dbus_connection_unref"), "p>v", [session])
+  return available
+}
+
+door function closeBusDisplay() uses shell fails system.Missing {
+  if (publicationDisplay != 0) {
+    system.call(winDesktop.fn(X11, "XCloseDisplay"), "p>i", [publicationDisplay])
+    publicationDisplay = 0
+  }
+}
+
+door function initialize(): bool uses shell, clock fails system.Missing {
+  if (started()) {
+    return true
+  }
+  const published = (shell.env("AT_SPI_BUS_ADDRESS") ?? "") != "" || publishedBus()
+  if (!published && busFailedAt >= 0 && clock.now() - busFailedAt < BUS_RECHECK_MS) {
+    return false
+  }
+  if (!(published || sessionBus()) || system.call(spi("init"), ">i", []) < 0) {
+    busFailedAt = clock.now()
+    return false
+  }
+  closeBusDisplay()
+  remember()
+  return true
+}
+
+door function unref(ref: int) uses shell fails system.Missing {
+  if (ref != 0) {
+    system.call(winDesktop.fn(GOBJECT, "g_object_unref"), "p>v", [ref])
+  }
+}
+
+door function free(ref: int) uses shell fails system.Missing {
+  if (ref != 0) {
+    system.call(winDesktop.fn(GLIB, "g_free"), "p>v", [ref])
+  }
+}
+
+door function takeText(ref: int): string uses shell fails system.Missing {
+  if (ref == 0) {
+    return ""
+  }
+  const text = system.text(ref)
+  free(ref)
+  return text
+}
+
+door function size(ref: int): int uses shell fails system.Missing {
+  return system.call(spi("accessible_get_child_count"), "pp>i", [ref, 0])
+}
+
+door function item(ref: int, index: int): int uses shell fails system.Missing {
+  return system.call(spi("accessible_get_child_at_index"), "ppp>p", [ref, index, 0])
+}
+
+door function application(pid: int): int uses shell, clock fails system.Missing {
+  if (pid <= 0 || !initialize()) {
+    return 0
+  }
+  const desktop = system.call(spi("get_desktop"), "p>p", [0])
+  if (desktop == 0) {
+    return 0
+  }
+  const count = size(desktop)
+  const pidOf = spi("accessible_get_process_id")
+  for (let i = 0; i < count; i += 1) {
+    const app = item(desktop, i)
+    if (app != 0 && system.call(pidOf, "pp>u", [app, 0]) == pid) {
+      unref(desktop)
+      return app
+    }
+    unref(app)
+  }
+  unref(desktop)
+  return 0
+}
+
+door function attach(pid: int, callback: int, counter: int): int uses shell, clock fails system.Missing {
+  const app = application(pid)
+  if (app == 0) {
+    return 0
+  }
+  const register = spi("event_listener_register_with_app")
+  const listener = system.call(spi("event_listener_new"), "ppp>p", [callback, counter, 0])
+  let active = false
+  if (listener != 0) {
+    for (const kind of CHANGES) {
+      const name = macDesktop.cString(kind)
+      if (system.call(register, "ppppp>i", [listener, name, 0, app, 0]) != 0) {
+        active = true
+      }
+      system.release(name)
+    }
+  }
+  unref(app)
+  if (!active) {
+    unref(listener)
+    return 0
+  }
+  return listener
+}
+
+door function releaseEvent(event: int) uses shell fails system.Missing {
+  const kind = system.call(spi("event_get_type"), ">p", [])
+  system.call(winDesktop.fn(GOBJECT, "g_boxed_free"), "pp>v", [kind, event])
+}
+
+door function detach(listener: int) uses shell fails system.Missing {
+  const remove = spi("event_listener_deregister")
+  for (const kind of CHANGES) {
+    const name = macDesktop.cString(kind)
+    system.call(remove, "ppp>i", [listener, name, 0])
+    system.release(name)
+  }
+  unref(listener)
+}
+
+door function pump() uses shell fails system.Missing {
+  const next = winDesktop.fn(GLIB, "g_main_context_iteration")
+  while (system.call(next, "pp>i", [0, 0]) != 0) {}
+}
+
+door function state(ref: int, flag: int): bool uses shell fails system.Missing {
+  const set = system.call(spi("accessible_get_state_set"), "p>p", [ref])
+  const yes = set != 0 && system.call(spi("state_set_contains"), "pp>i", [set, flag]) != 0
+  unref(set)
+  return yes
+}
+
+door function signed(at: int): int uses shell {
+  const n = system.word(at, 4)
+  return n >= 2147483648 ? n - 4294967296 : n
+}
+
+door function frameOf(ref: int): desktopDriver.DesktopBounds | null uses shell fails system.Missing {
+  const component = system.call(spi("accessible_get_component_iface"), "p>p", [ref])
+  if (component == 0) {
+    return null
+  }
+  const rect = system.call(spi("component_get_extents"), "ppp>p", [component, 0, 0])
+  unref(component)
+  if (rect == 0) {
+    return null
+  }
+  const bounds: desktopDriver.DesktopBounds = { x: 0.0 + signed(rect), y: 0.0 + signed(rect + 4), width: 0.0 + signed(rect + 8), height: 0.0 + signed(rect + 12) }
+  free(rect)
+  return bounds.width < 0 || bounds.height < 0 ? null : bounds
+}
+
+door function textOf(ref: int, role: string): string | null uses shell fails system.Missing {
+  if (role == "AXTextField (AXSecureTextField)") {
+    return null
+  }
+  const text = system.call(spi("accessible_get_text_iface"), "p>p", [ref])
+  if (text == 0) {
+    return null
+  }
+  const length = system.call(spi("text_get_character_count"), "pp>i", [text, 0])
+  const value = length <= 0 ? "" : takeText(system.call(spi("text_get_text"), "pppp>p", [text, 0, min(length, 300), 0]))
+  unref(text)
+  return value
+}
+
+door function rowOf(ref: int, depth: int): desktopDriver.DesktopTreeElement uses shell fails system.Missing {
+  const kind = takeText(system.call(spi("accessible_get_role_name"), "pp>p", [ref, 0]))
+  const role = (kind == "text" || kind == "entry") && state(ref, 17) ? "AXTextArea" : ROLES.get(kind) ?? "AXGroup"
+  const label = takeText(system.call(spi("accessible_get_name"), "pp>p", [ref, 0]))
+  const value = textOf(ref, role)
+  const frame = depth == 0 ? null : frameOf(ref)
+  return { role, depth, title: label == "" ? null : label, value: role == "AXStaticText" && value == label ? null : value, frame, focused: state(ref, 12), offscreen: frame != null && !state(ref, 25) }
+}
+
+type Visit = { ref: int, depth: int }
+
+door function tree(ask: nativeHost.HostAsk): nativeHost.HostTree uses shell, clock fails system.Missing {
+  const app = application(ask.pid)
+  if (app == 0) {
+    return nativeHost.refusedTree(NO_APPLICATION)
+  }
+  pump()
+  const count = ask.observation ? 200 : ask.count
+  const depth = ask.observation ? 3 : ask.depth
+  const window = ask.observation || ask.scope == "window"
+  let next: Visit[] = [{ ref: app, depth: 0 }]
+  let out: desktopDriver.DesktopTreeElement[] = []
+  let focused: desktopDriver.DesktopTreeElement | null = null
+  let reason: string | null = null
+  let truncated = false
+  const until = clock.now() + 6000
+  while (next.length > 0) {
+    const entry = next.pop()
+    if (entry == null) {
+      break
+    }
+    const element = entry.ref
+    if (out.length >= count || clock.now() > until) {
+      if (out.length < count) {
+        reason = "the walk stopped after 6000 ms"
+      }
+      truncated = true
+      unref(element)
+      break
+    }
+    const row = rowOf(element, entry.depth)
+    out.push(row)
+    if (row.focused == true) {
+      focused = row
+    }
+    const children = size(element)
+    if (children < 0) {
+      truncated = true
+      reason = desktopDriver.TREE_UNANSWERED_REASON
+    } else if (entry.depth == depth) {
+      truncated = truncated || children > 0
+    } else {
+      const limit = entry.depth == 0 ? children : min(children, count - out.length)
+      truncated = truncated || limit < children
+      let active: Visit | null = null
+      for (let i = limit - 1; i >= 0 && clock.now() < until; i -= 1) {
+        const ref = item(element, i)
+        if (ref == 0) {
+          truncated = true
+          continue
+        }
+        const child: Visit = { ref, depth: entry.depth + 1 }
+        if (entry.depth == 0 && active == null && state(ref, 1)) {
+          active = child
+        } else if (entry.depth == 0 && window) {
+          unref(ref)
+        } else {
+          next.push(child)
+        }
+      }
+      if (active != null) {
+        next.push(active)
+      }
+    }
+    unref(element)
+  }
+  for (const rest of next) {
+    unref(rest.ref)
+  }
+  if (window && out.length == 1) {
+    return nativeHost.refusedTree("the focused window is unavailable \u{2014} use scope:app to read the application's tree or take a screenshot")
+  }
+  const web = out.some(el => el.role == "AXWebArea")
+  return { elements: out, focused, truncated, reason, scope: window ? "window" : "app", webContent: web ? "available" : null, webAccessibility: null, webSurface: web, windowId: null }
+}

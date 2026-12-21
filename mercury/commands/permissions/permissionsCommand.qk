@@ -1,0 +1,44 @@
+function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen {
+  if (!chat.modal({ kind: "permissions", permissions: PermissionRuleList.opened(AddPermissionRules.destinationOptions()) })) {
+    processSlashCommand.refuseUnavailable(command)
+  }
+  return "done"
+}
+
+function reopened(next: PermissionRuleList.State) {
+  chat.modal({ kind: "permissions", permissions: next })
+}
+
+function obey(order: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  if (order.startsWith("exit:")) {
+    const log = order.slice(5)
+    if (log == "") {
+      chat.toast({ key: "command-permissions", text: "Permissions dialog dismissed.", priority: "immediate" }, clock.now())
+    } else if (log.split("\n").filter(line => line.trim() != "").length > 1) {
+      chat.show(log)
+    } else {
+      chat.toast({ key: "command-permissions", text: log, priority: "immediate" }, clock.now())
+    }
+    return "done"
+  }
+  const open = chat.openModal()
+  if (open == null || open.kind != "permissions") {
+    return "done"
+  }
+  const s = open.permissions
+  const sub = s.sub
+  if (order == "delete" && sub != null && sub.kind == "detail") {
+    let failure = ""
+    permissionDoor.deletePermissionRule(sub.rule, permissionDoor.toolPermissionContext()) catch (e) {
+      failure = e.kind == "LockedRule" ? e.message : `${e}`
+      debugLog.logForDebugging(`the ${sub.rule.ruleBehavior} rule for ${sub.rule.ruleValue.toolName} could not be deleted: ${failure}`, "error")
+    }
+    reopened(PermissionRuleList.deleted(s, failure))
+  } else if (order.startsWith("add:") && sub != null && sub.kind == "add-destination") {
+    const destination = settingSources.SOURCES.find(source => source == order.slice(4))
+    if (destination != null) {
+      reopened(PermissionRuleList.added(s, AddPermissionRules.addPermissionRules(sub.ruleValues, sub.behavior, destination)))
+    }
+  }
+  return "done"
+}

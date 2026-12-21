@@ -1,0 +1,280 @@
+const WARN_PCT = 70
+const ERROR_PCT = 90
+const FULL_BAR_MIN_WIDTH = 62
+const FULL_BAR_WIDTH = 50
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+const INACTIVE_SLOT_LINE = "not the active billing source this session"
+
+const SESSION_SPEND_LABEL = "This session"
+const SCHEDULED_SPEND_LABEL = "Scheduled"
+const ADVISOR_SPEND_LABEL = "Advisor"
+const MODEL_ROW_INDENT = "  "
+const AT_API_RATES = "at API rates"
+
+type Look = { colW: int, meterW: int, zone: localtime.Zone, now: int, model: string, effort?: string, quotaExpanded?: bool, tok: mercuryTokens.Tokens }
+
+function dim(text: string, look: Look): string[] {
+  return wrap.lines(text, look.colW).map(line => style.paint(line, ThemedText.dim()))
+}
+
+function fillFor(pct: int, tok: mercuryTokens.Tokens): int {
+  if (pct >= ERROR_PCT) {
+    return tok.failure
+  }
+  if (pct >= WARN_PCT) {
+    return tok.warning
+  }
+  return tok.success
+}
+
+function resetLineOf(resetsAtMs: int | null, zone: localtime.Zone): string | null {
+  if (resetsAtMs == null) {
+    return null
+  }
+  const at = dates.civil(localtime.local(zone, resetsAtMs))
+  if (at == null) {
+    return null
+  }
+  const hour = at.hour % 12 == 0 ? 12 : at.hour % 12
+  return `resets ${MONTHS[at.month - 1]} ${at.day}, ${at.year}, ${hour}:${numerals.two(at.minute)} ${at.hour < 12 ? "AM" : "PM"}`
+}
+
+function Meter(title: string, usedPct: float, resetsAtMs: int | null, subtext: string | null, look: Look): string[] {
+  const pct = Math.floor(usedPct)
+  const available = max(1, min(look.meterW, 80))
+  const barWidth = available >= FULL_BAR_MIN_WIDTH ? FULL_BAR_WIDTH : available
+  const fill = fillFor(pct, look.tok)
+  const head = pct >= WARN_PCT
+    ? color.bold(title, fill) + color.paint(`${itemGap.GAP}${pct}%`, fill)
+    : style.paint(title, { ...style.plain(), bold: true }) + `${itemGap.GAP}${pct}%`
+  const share: float = pct
+  let rows = ["", ...wrap.lines(head, look.colW), ProgressBar.ProgressBar(share / 100.0, barWidth, fill, look.tok.textMuted)]
+  if (subtext != null) {
+    for (const row of dim(subtext, look)) {
+      rows.push(row)
+    }
+  }
+  const reset = resetLineOf(resetsAtMs, look.zone)
+  if (reset != null) {
+    for (const row of dim(reset, look)) {
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+function SlotHeading(text: string, tok: mercuryTokens.Tokens): string {
+  return color.bold(text, tok.textSecondary)
+}
+
+function providerIdentitySentence(usage: providerUsage.ActiveSourceUsage): string {
+  return usage.identity.includes("@") ? `Signed in as ${usage.identity}` : usage.identity
+}
+
+function identitySentence(usage: providerUsage.ActiveSourceUsage, line: providerIdentityLine.ProviderIdentityLine | null): string {
+  return line == null ? providerIdentitySentence(usage) : providerIdentityLine.providerIdentitySentence(line)
+}
+
+function usageCreditsLine(credits: providerUsage.UsageCreditsView | null, now: int): string | null {
+  if (credits == null) {
+    return null
+  }
+  if (credits.state == "unreported") {
+    return `credits: ${credits.reason ?? providerUsage.CREDITS_UNREPORTED_WORDS}`
+  }
+  const words = usageFreshness.usageSourceWords({ source: credits.source, observedAtMs: credits.observedAtMs, freshForMs: credits.freshForMs }, now)
+  return `credits: ${credits.display ?? ""}${words != null ? `${itemGap.GAP}${words}` : ""}`
+}
+
+function IdentityLine(usage: providerUsage.ActiveSourceUsage, line: providerIdentityLine.ProviderIdentityLine | null, look: Look): string[] {
+  let rows = [style.paint(wrap.clip(identitySentence(usage, line), look.colW, "\u{2026}"), ThemedText.dim())]
+  const credits = usageCreditsLine(usage.credits, look.now)
+  if (credits != null) {
+    for (const row of dim(credits, look)) {
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+function tokensLine(label: string, spend: providerUsage.ProviderSessionSpend, withCost: bool): string {
+  return `${label}: ${providerUsage.groupedDigits(`${spend.inputTokens}`)} input${itemGap.GAP}${providerUsage.groupedDigits(`${spend.outputTokens}`)} output tokens${withCost ? `${itemGap.GAP}${spendSpelling.formatLaneSpend(spend)}` : ""}`
+}
+
+function workloadLines(spend: providerUsage.ProviderSessionSpend, withCost: bool): string[] {
+  let lines: string[] = []
+  const scheduled = spend.scheduled
+  if (scheduled != null) {
+    lines.push(tokensLine(SCHEDULED_SPEND_LABEL, scheduled, withCost))
+  }
+  const advisor = spend.advisor
+  if (advisor != null) {
+    lines.push(tokensLine(ADVISOR_SPEND_LABEL, advisor, withCost))
+  }
+  return lines
+}
+
+function apartLines(spend: providerUsage.ProviderSessionSpend): string[] {
+  let lines: string[] = []
+  const apart = spend.apart
+  if (apart == null) {
+    return lines
+  }
+  const signIn = apart.signIn
+  if (signIn != null) {
+    lines.push(`${tokensLine("Sign-in", signIn, true)} ${AT_API_RATES}, not billed to a key`)
+  }
+  const keys = apart.keys
+  if (keys != null) {
+    lines.push(tokensLine("Keys", keys, true))
+  }
+  const otherKeys = apart.otherKeys
+  if (otherKeys != null) {
+    lines.push(tokensLine("Other keys", otherKeys, true))
+  }
+  const unrecorded = apart.unrecorded
+  if (unrecorded != null) {
+    lines.push(`${tokensLine("No credential recorded", unrecorded, true)} ${AT_API_RATES}`)
+  }
+  return lines
+}
+
+function sessionSpendLines(route: string, spend: providerUsage.ProviderSessionSpend, withCost: bool): string[] {
+  const modelSpend = providerUsageSpend.focusedSessionRows()
+  if (modelSpend == null) {
+    return workloadLines(spend, withCost)
+  }
+  if (spend.models == 0) {
+    return [`${SESSION_SPEND_LABEL}: 0 tokens.`, ...workloadLines(spend, withCost), ...apartLines(spend)]
+  }
+  const perModel = providerUsageSpend.sessionSpendByModel(modelSpend, route).map(entry => `${MODEL_ROW_INDENT}${tokensLine(engineModel.renderModelName(entry.model), entry.spend, withCost)}`)
+  return [tokensLine(SESSION_SPEND_LABEL, spend, withCost), ...perModel, ...workloadLines(spend, withCost), ...apartLines(spend)]
+}
+
+function SlotSpend(active: bool, route: string, spend: providerUsage.ProviderSessionSpend, withCost: bool, look: Look): string[] {
+  if (!active) {
+    return dim(INACTIVE_SLOT_LINE, look)
+  }
+  let rows: string[] = []
+  for (const line of sessionSpendLines(route, spend, withCost)) {
+    for (const row of dim(line, look)) {
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+function planQuota(figures: providerUsage.UsageFigureView[], look: Look): geminiPlanQuota.GeminiPlanQuotaView {
+  return geminiPlanQuota.geminiPlanQuotaView(figures, { model: look.model, effort: look.effort, usedModels: geminiPlanQuota.geminiLaneModelsByLastUse() })
+}
+
+function quotaRole(active: bool): string {
+  return active ? "the session's model" : "used this session"
+}
+
+function compactPlanFigures(figures: providerUsage.UsageFigureView[], look: Look): string[] {
+  const view = planQuota(figures, look)
+  let lines = figures.filter(row => !row.key.startsWith(geminiPlanQuota.PLAN_QUOTA_PREFIX)).map(row => `${row.value} ${row.label}`)
+  const active = view.active
+  if (active != null) lines.push(`${active.value} ${active.label} (${quotaRole(true)})`)
+  for (const row of view.used) {
+    lines.push(`${row.value} ${row.label} (${quotaRole(false)})`)
+  }
+  for (const entry of view.unreported) {
+    lines.push(`${geminiPlanQuota.GEMINI_PLAN_QUOTA_UNREPORTED} for ${entry.model} (${quotaRole(entry.active)})`)
+  }
+  const n = view.others.length
+  if (n > 0) lines.push(`${n} other roster model${n == 1 ? "" : "s"}`)
+  return lines
+}
+
+function figuresLine(usage: providerUsage.ActiveSourceUsage, now: int): string | null {
+  const figures = usage.figures ?? []
+  if (figures.length == 0) {
+    return null
+  }
+  const parts = figures.map(f => `${f.value} ${f.label}`)
+  const first = figures[0]
+  const stamp = usageFreshness.usageSourceWords({ source: first.source, observedAtMs: first.observedAtMs, freshForMs: first.freshForMs }, now)
+  return `${parts.join(itemGap.GAP)}${stamp != null ? `${itemGap.GAP}${stamp}` : ""}`
+}
+
+function absentSlotLine(route: string): string {
+  return `none \u{2014} ${route}${itemGap.GAP}n/a`
+}
+
+function ApiKeySlot(presentLabel: string | null, isActive: bool, route: string, spend: providerUsage.ProviderSessionSpend, note: string | null, look: Look): string[] {
+  let rows = ["", SlotHeading("API key", look.tok)]
+  if (presentLabel == null) {
+    for (const row of dim(absentSlotLine("a pasted key attaches one"), look)) {
+      rows.push(row)
+    }
+    return rows
+  }
+  for (const row of dim(presentLabel, look)) {
+    rows.push(row)
+  }
+  for (const row of SlotSpend(isActive, route, spend, true, look)) {
+    rows.push(row)
+  }
+  if (isActive && note != null) {
+    for (const row of dim(note, look)) {
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+function carryTail(usage: providerUsage.ActiveSourceUsage, now: int): string {
+  const carry = usage.carry
+  if (carry == null) {
+    return ""
+  }
+  const facts: usageFreshness.UsageFreshnessFacts = { source: carry.source, observedAtMs: carry.observedAtMs, freshForMs: carry.freshForMs }
+  const age = usageFreshness.usageFreshness(facts, now).state == "stale" ? usageFreshness.usageAgeWords(facts, now) : null
+  return `${itemGap.GAP}${carry.display}${age != null ? `${itemGap.GAP}${age}` : ""}`
+}
+
+function localeString(ms: int, zone: localtime.Zone): string {
+  const at = dates.civil(localtime.local(zone, ms))
+  if (at == null) {
+    return ""
+  }
+  const hour = at.hour % 12 == 0 ? 12 : at.hour % 12
+  return `${at.month}/${at.day}/${at.year}, ${hour}:${numerals.two(at.minute)}:${numerals.two(at.second)} ${at.hour < 12 ? "AM" : "PM"}`
+}
+
+function localeDate(ms: int, zone: localtime.Zone): string {
+  const at = dates.civil(localtime.local(zone, ms))
+  return at == null ? "" : `${at.month}/${at.day}/${at.year}`
+}
+
+function localeTime(ms: int, zone: localtime.Zone): string {
+  const at = dates.civil(localtime.local(zone, ms))
+  if (at == null) {
+    return ""
+  }
+  const hour = at.hour % 12 == 0 ? 12 : at.hour % 12
+  return `${hour}:${numerals.two(at.minute)}:${numerals.two(at.second)} ${at.hour < 12 ? "AM" : "PM"}`
+}
+
+function fullWindowLine(usage: providerUsage.ActiveSourceUsage, look: Look): string | null {
+  const reached = providerUsage.usageWindowReached(usage, look.now)
+  const limited = usage.limited
+  if (reached == "wall" && limited != null) {
+    const name = limited.windowName
+    const window = name != null ? `The ${name}` : "A usage window"
+    return `${window} is reached \u{2014} resets ${localeString(limited.resetsAtMs, look.zone)}${itemGap.GAP}${providerUsage.limitBindsWords(limited.claim, look.model)}${carryTail(usage, look.now)}.`
+  }
+  return reached == "full" ? `A usage window reads 100%${carryTail(usage, look.now)}.` : null
+}
+
+function ObservedWindowMeter(w: providerUsage.UsageWindowView, title: string, look: Look): string[] {
+  const used = w.usedPct
+  if (used == null) {
+    return []
+  }
+  return Meter(title, used, w.resetsAtMs, usageFreshness.usageSourceWords(providerUsage.windowFacts(w), look.now), look)
+}

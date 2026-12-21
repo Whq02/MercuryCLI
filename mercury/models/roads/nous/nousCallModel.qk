@@ -1,0 +1,8 @@
+function buildNousExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  return compatWire.openrouterExtras(args, nousCatalogue.nousEfforts(args.wireModel))
+}
+
+function nousToolRefusal(model: string): string {
+  const stated = nousCatalogue.nousListedModel(`${nousCatalogue.NOUS_MODEL_PREFIX}${model}`)?.supportedParameters
+  return stated != null && !stated.includes("tools") ? `the Nous Portal catalogue states that '${model}' does not take tools \u{2014} /model picks a row whose supported parameters list tools.` : ""
+}

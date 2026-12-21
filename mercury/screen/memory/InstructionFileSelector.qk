@@ -1,0 +1,288 @@
+type Row = { label: string, value: string, description: string }
+
+type Selector = { rows: Row[], select: Select.State, mnemeOn: bool, openError: string | null, toggleFocused: bool, direct: bool, width: int, rowBudget: int, wanted: string }
+
+const VIEW = "memory-files"
+const ORDER = "memory-files:"
+const OPEN_MEMORY = "::open:memory"
+const INSTRUCTION_FILES_CLOSED = "Closed memory files"
+
+growing(selector.select.inputs) with selectorOptions let selector: Selector | null = null
+let lastSelectedPath: string | null = null
+
+function importDepthOf(entry: instructionContracts.InstructionSourceEntry, byPath: Map<string, instructionContracts.InstructionSourceEntry>): int {
+  let depth = 0
+  let parent = entry.parent
+  while (parent != null && depth <= 10) {
+    depth += 1
+    parent = byPath.get(parent)?.parent
+  }
+  return depth
+}
+
+function prefixOf(entry: instructionContracts.InstructionSourceEntry): string {
+  const tool = listing.toolPrefixOf(entry)
+  if (tool != null) {
+    return tool
+  }
+  if (entry.family == "native") {
+    return `Mercury-native${itemGap.GAP}`
+  }
+  if (entry.family == "shared") {
+    return `shared guide${itemGap.GAP}`
+  }
+  return ""
+}
+
+function userInstructionPath(): string uses files, shell {
+  return paths.join(filesPath.style(), profiles.firstProfileHome(), "MERCURY.md")
+}
+
+function projectInstructionPath(): string uses files, shell {
+  return paths.join(filesPath.style(), processState.getOriginalCwd(), "MERCURY.md")
+}
+
+function rowsOf(mnemeOn: bool): Row[] uses files, shell {
+  const found = instructionFiles.getInstructionFiles()
+  const listed = listing.getInstructionListing()
+  const userPath = userInstructionPath()
+  const projectPath = projectInstructionPath()
+  let byPath: Map<string, instructionContracts.InstructionSourceEntry> = new Map()
+  for (const entry of found) {
+    byPath.set(entry.path, entry)
+  }
+  let out: Row[] = []
+  for (const entry of found) {
+    const depth = importDepthOf(entry, byPath)
+    const prefix = prefixOf(entry)
+    const relPath = instructionFilePath.getRelativeInstructionFilePath(entry.path)
+    if (entry.path == userPath) {
+      out.push({ label: "User memory", value: entry.path, description: `${prefix}${filesPath.toTildePath(entry.path)}` })
+    } else if (entry.path == projectPath) {
+      out.push({ label: "Project memory", value: entry.path, description: `${prefix}${relPath}${itemGap.GAP}loads every session` })
+    } else if (depth > 0) {
+      const parent = entry.parent
+      const from = parent != null ? ` from ${instructionFilePath.getRelativeInstructionFilePath(parent)}` : ""
+      out.push({ label: `${repeat("  ", depth).join("")}\u{21b3} ${relPath}`, value: entry.path, description: `${prefix}imported via @${from}` })
+    } else {
+      const bare = prefix.endsWith(itemGap.GAP) ? prefix.slice(0, prefix.length - 3) : prefix
+      out.push({ label: relPath, value: entry.path, description: `${bare}${listing.loadedStateOf(entry)}` })
+    }
+  }
+  const listedPaths = [...found.map(entry => entry.path), ...listed.map(row => row.path)]
+  for (const row of [...listed, ...listing.attachedRows(path => attachedText.instructionAttached(path), listedPaths)]) {
+    out.push({ label: instructionFilePath.getRelativeInstructionFilePath(row.path), value: row.path, description: listing.listingRowWords(row, "", attachedText.instructionAttached(row.path)) })
+  }
+  if (!byPath.has(userPath)) {
+    out.push({ label: "User memory (new)", value: userPath, description: filesPath.toTildePath(userPath) })
+  }
+  if (!byPath.has(projectPath)) {
+    out.push({ label: "Project memory (new)", value: projectPath, description: `will be written at ${instructionFilePath.getRelativeInstructionFilePath(projectPath)}` })
+  }
+  if (mnemeOn) {
+    out.push({ label: "Open the memory folder", value: OPEN_MEMORY, description: "opens the folder in your file manager" })
+  }
+  return out
+}
+
+function profileStatusLine(): string {
+  return instructionFiles.getInstructionCompositionState().resolution.resolved == "native" ? `profile native: MERCURY.md only${itemGap.GAP}every file here loads every session` : `profile auto: MERCURY.md, or other tools' files when there is none${itemGap.GAP}a row says when its file loads`
+}
+
+function options(rows: Row[]): optionMap.SelectOption[] {
+  return rows.map(row => optionMap.textOption(row.value, row.label, row.description))
+}
+
+function listBudgetOf(s: Selector): int {
+  const footerRows = wrap.lines(profileStatusLine(), max(1, s.width)).length
+  return max(1, s.rowBudget - footerRows - 2 - (s.openError != null ? 1 : 0))
+}
+
+function propsOf(s: Selector): Select.Props {
+  const layout = memoryCentreLayout.instructionFileListLayout(s.rows.map(row => ({ label: row.label, description: row.description })), s.width, listBudgetOf(s), s.select.nav.visibleFromIndex)
+  const listed = layout.layout == "compact-vertical" ? s.rows.map(row => ({ ...row, label: ` ${row.label}` })) : s.rows
+  return { ...Select.props(options(listed)), layout: layout.layout, visibleOptionCount: layout.visibleOptionCount, isDisabled: s.toggleFocused, upFromFirst: true }
+}
+
+function opened(direct: bool) uses files, shell {
+  const mnemeOn = memorySwitch.memoryInForce().on
+  const rows = rowsOf(mnemeOn)
+  const last = lastSelectedOf()
+  const focus = last != null && rows.some(row => row.value == last) ? last : rows.length > 0 ? rows[0].value : null
+  keep({ rows, select: Select.start(options(rows), 7, null, focus), mnemeOn, openError: null, toggleFocused: false, direct, width: 80, rowBudget: 9, wanted: "" })
+}
+
+door function keep(next: Selector) {
+  selector = next
+}
+
+door function snapshot(): Selector | null {
+  return selector
+}
+
+door function lastSelectedOf(): string | null {
+  return lastSelectedPath
+}
+
+door function chosen(value: string) {
+  lastSelectedPath = value
+}
+
+door function measured(width: int, rowBudget: int) {
+  if (selector != null) {
+    selector.width = width
+    selector.rowBudget = rowBudget
+  }
+}
+
+door function pressed(key: keys.Key): string {
+  if (selector == null) {
+    return "close"
+  }
+  let s = selector
+  if (s.toggleFocused) {
+    if (key.name == "down") {
+      s.toggleFocused = false
+    } else if (key.name == "enter" || (key.name == "text" && key.text == "y")) {
+      s.wanted = "toggle"
+    } else if (key.name == "escape") {
+      selector = s
+      return s.direct ? "closed" : "back"
+    }
+    selector = s
+    return s.wanted == "" ? "" : "order"
+  }
+  const p = propsOf(s)
+  const pressed = Select.press(s.select, p, key, s.width)
+  s.select = pressed.state
+  selector = s
+  if (pressed.event == "upFromFirst") {
+    selector.toggleFocused = true
+    return ""
+  }
+  if (pressed.event == "cancel") {
+    return s.direct ? "closed" : "back"
+  }
+  if (pressed.event == "change") {
+    lastSelectedPath = pressed.value
+    selector.wanted = pressed.value
+    return "order"
+  }
+  return ""
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key, outside: bool): settingsPopup.Pressed {
+  if (outside) {
+    return { position: request.position, close: true }
+  }
+  const outcome = pressed(key)
+  if (outcome == "order") {
+    state.order = ORDER
+  }
+  if (outcome == "closed") {
+    state.order = `${ORDER}closed`
+  }
+  if (outcome == "back") {
+    state.order = `${ORDER}back`
+  }
+  return { position: request.position, close: outcome == "closed" || outcome == "back" || (outcome == "order" && (snapshot()?.wanted ?? "") != "toggle" && (snapshot()?.wanted ?? "") != OPEN_MEMORY) }
+}
+
+function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  measured(geometry.inner, geometry.rowBudget)
+  const s = snapshot()
+  if (s == null) {
+    return { rows: [] }
+  }
+  const tokens = useMercuryTokens.tokens()
+  const toggle = `Memory: ${s.mnemeOn ? "on" : "off"}`
+  let rows = [s.toggleFocused ? style.paint(toggle, { ...style.plain(), bold: true, inverse: true }) : toggle, ""]
+  rows.push(...Select.view(s.select, propsOf(s), geometry.inner, geometry.inner))
+  const error = s.openError
+  if (error != null) {
+    rows.push(...wrap.lines(color.paint(error, tokens.failureText), geometry.inner))
+  }
+  rows.push(...wrap.lines(color.paint(profileStatusLine(), tokens.textMuted), geometry.inner))
+  return { rows, view: "memory", hint: memoryCentreLayout.memoryFooter({ ...memoryCentreLayout.footerState("files"), direct: s.direct }) }
+}
+
+function openMemoryFolder(dir: string): string | null uses files, shell {
+  folders.make(dir) catch (e) {
+    return `Could not open the memory folder at ${filesPath.toTildePath(dir)} (${e}) \u{2014} check folder permissions.`
+  }
+  if (!hostBrowser.openPath(dir)) {
+    return `${filesPath.toTildePath(dir)} could not be opened (could not start file manager) \u{2014} open it yourself`
+  }
+  return null
+}
+
+function openInstructionFile(path: string): string uses files, shell, screen, clock, random {
+  const home = envUtils.getMercuryHome()
+  if (home != null && path.includes(home)) {
+    folders.make(home) catch {}
+  }
+  if (!folders.exists(path)) {
+    folders.make(paths.dirname(filesPath.style(), path)) catch {}
+    files.write(path, "") catch (e) {
+      return `Error opening memory file: ${e}`
+    }
+  }
+  const result = promptEditor.editFileInEditor(path)
+  const relative = filesPath.toRelativePath(path, filesCwd.getCwd(""))
+  if (result.content == null) {
+    if (result.error != "") {
+      return `Could not open ${relative} in an editor: ${result.error}`
+    }
+    return `No editor is configured, so ${relative} was not opened. Set $EDITOR or $VISUAL (for example: export EDITOR=nano) and run /memory files again \u{2014} or manage Mercury-owned memory in the centre instead.`
+  }
+  const visual = shell.env("VISUAL") ?? ""
+  const editor = shell.env("EDITOR") ?? ""
+  const editorNote = visual != "" ? `> $VISUAL is in effect: ${visual}` : editor != "" ? `> $EDITOR is in effect: ${editor}` : "> Set $EDITOR or $VISUAL to choose the editor."
+  return `Opened ${relative}\n${editorNote}`
+}
+
+function opening(direct: bool, inner: int, rows: int): settingsPopup.SettingsPopupRequest uses files, shell {
+  opened(direct)
+  const home = mnemePaths.getMnemeHome() ?? ""
+  return { ...settingsPopup.request(VIEW, memoryCentreLayout.memoryPopupLine(filesCwd.getOriginalCwd(), filesPath.toTildePath(home)), memoryCentreLayout.memoryFooter({ ...memoryCentreLayout.footerState("files"), direct }), inner, rows), bodyOwnsEscape: true }
+}
+
+function obey(order: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  if (order == "closed") {
+    chat.note(INSTRUCTION_FILES_CLOSED)
+    return "done"
+  }
+  if (order == "back") {
+    chat.popup(memoryCommand.centrePopup())
+    return "done"
+  }
+  const s = snapshot()
+  if (s == null) {
+    return "done"
+  }
+  let next = s
+  const wanted = s.wanted
+  next.wanted = ""
+  if (wanted == "toggle") {
+    const switched = memorySwitch.setMemory(!s.mnemeOn).kind != "failed"
+    const on = switched ? memorySwitch.memoryInForce().on : s.mnemeOn
+    const rows = switched ? rowsOf(on) : s.rows
+    const now = snapshot()
+    if (now != null) {
+      keep({ ...now, wanted: "", mnemeOn: switched ? on : now.mnemeOn, rows: switched ? rows : now.rows })
+    }
+    return "done"
+  }
+  if (wanted == OPEN_MEMORY) {
+    const openError = openMemoryFolder(mnemePaths.getMnemeHome() ?? "")
+    const now = snapshot()
+    if (now != null) {
+      keep({ ...now, wanted: "", openError })
+    }
+    return "done"
+  }
+  next.openError = null
+  keep(next)
+  chat.note(openInstructionFile(wanted))
+  return "done"
+}

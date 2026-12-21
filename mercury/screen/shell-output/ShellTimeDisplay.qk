@@ -1,0 +1,10 @@
+function ShellTimeDisplay(elapsedTimeSeconds: int | null, timeoutMs: int | null): string {
+  if (elapsedTimeSeconds == null && timeoutMs == null) {
+    return ""
+  }
+  if (timeoutMs != null) {
+    const timeoutText = textFormat.formatTimeLimitWith(timeoutMs, false, "short")
+    return ThemedText.dimColor(elapsedTimeSeconds != null ? `(${textFormat.formatDuration(elapsedTimeSeconds * 1000, false)}${itemGap.GAP}timeout ${timeoutText})` : `(timeout ${timeoutText})`)
+  }
+  return ThemedText.dimColor(`(${textFormat.formatDuration((elapsedTimeSeconds ?? 0) * 1000, false)})`)
+}

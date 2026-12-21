@@ -1,0 +1,27 @@
+const GENERATION_ENV = "MERCURY_AGY_EXEMPT_GENERATION"
+
+let exempt: string | null = null
+
+door function adopted(): string | null {
+  return exempt
+}
+
+door function adoptAgyGeneration(generation: string) {
+  exempt = generation
+}
+
+function agyExemptGeneration(): string uses shell {
+  const held = adopted()
+  if (held != null) {
+    return held
+  }
+  const own = flagRegistry.flagEnv("MERCURY_AGY_EXEMPT_GENERATION")
+  const generation = own != null && envStamps.spawnSelfStamped(shell.environ()).get(GENERATION_ENV) == own ? own : ""
+  adoptAgyGeneration(generation)
+  return generation
+}
+
+function stampAgyGeneration(mut env: Map<string, string>, generation: string) {
+  flagRegistry.stampFlagOnEnv(env, "MERCURY_AGY_EXEMPT_GENERATION", generation)
+  envStamps.stampSpawnReceipt(env, [GENERATION_ENV])
+}

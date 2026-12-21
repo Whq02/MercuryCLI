@@ -1,0 +1,118 @@
+type Io = { seat: string, cwd: string, read: (path: string) => string uses files, shell fails documentSchema.DocumentError | shell.NotStarted }
+
+type Request = { kind: string, size: int, path?: string, message?: string, issue?: string, slots?: { name: string, value: string }[], warning?: string, docxPagination?: bool, road?: string, detail?: json.Value }
+
+type Reader = { child: int, pending: string, errors: string, seat: string }
+
+const ENGINE = carried("mercury/tools/read/richZip.mjs") + "\n" + carried("mercury/tools/document/documentWorker.mjs")
+const LIBRARIES = carried("vendor/documents/document-libs.tar.gz")
+
+function extensionOf(path: string): string {
+  const base = paths.basename("posix", path.split("\\").join("/"))
+  const dot = base.lastIndexOf(".")
+  return dot <= 0 ? "" : base.slice(dot).toLowerCase()
+}
+
+function send(child: int, content: string | null) uses shell {
+  if (content == null) {
+    shell.write(child, "-1\n")
+  } else {
+    shell.write(child, `${content.length}\n`)
+    if (content.length > 0) shell.write(child, content)
+  }
+}
+
+function receive(mut state: Reader): string uses shell fails documentSchema.DocumentError {
+  while (!crew.halted(state.seat)) {
+    const part = shell.read(state.child, 100) catch { shell.TimedOut => continue; e => fail e }
+    if (part.stderr != "") state.errors = (state.errors + part.stderr).slice(-4000)
+    if (part.code != -1) {
+      fail documentSchema.DocumentError { message: state.errors.trim() != "" ? state.errors.trim() : prompts.DOCUMENT_READER_NO_RESULT, modelMessage: state.errors.trim() != "" ? null : documentResultWords.DOCUMENT_READER_NO_RESULT.text }
+    }
+    if (part.stdout != "") return part.stdout
+  }
+  fail documentSchema.DocumentError { message: documentResultText.interrupted("Document"), modelMessage: documentResultText.interrupted("Document", true) }
+}
+
+function frame(mut state: Reader): Request uses shell fails documentSchema.DocumentError {
+  let at = state.pending.indexOf("\n")
+  while (at < 0) {
+    const bytes = receive(state)
+    state.pending += bytes
+    at = state.pending.indexOf("\n")
+  }
+  const header = state.pending.slice(0, at)
+  state.pending = state.pending.slice(at + 1)
+  return json.parse<Request>(header) catch {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
+  }
+}
+
+function payload(mut state: Reader, size: int): string uses shell fails documentSchema.DocumentError {
+  if (size == 0) return ""
+  let bytes = state.pending
+  while (bytes.length < size) {
+    bytes += receive(state)
+  }
+  state.pending = bytes.slice(size)
+  return bytes.slice(0, size)
+}
+
+function createDocument(input: documentSchema.Input, io: Io): documentSchema.Product uses files, network, shell, clock, random, secrets fails documentSchema.DocumentError {
+  const child = documentHost.open(ENGINE, LIBRARIES) catch (e: documentHost.Failed) {
+    fail documentSchema.DocumentError { message: e.message }
+  }
+  let state: Reader = { child, pending: "", errors: "", seat: io.seat }
+  let output: documentSchema.ProductFile[] = []
+  try {
+    send(child, json.stringify(input))
+    while (true) {
+      const request = frame(state)
+      const path = request.path ?? ""
+      const bytes = payload(state, request.size)
+      switch (request.kind) {
+        case "path":
+          send(child, documentFiles.documentPath(path, io.cwd))
+        case "which":
+          send(child, which.whichSync(path))
+        case "scratch":
+          send(child, filesystem.getScratchpadDir(io.seat))
+        case "read":
+          send(child, io.read(path))
+        case "print":
+          send(child, documentPrint.printDocument(bytes, input, io.seat))
+        case "pdf": {
+          const pdf = pdfText.parsePdfText(bytes, mediaLimits.PDF_MAX_EXTRACT_SIZE, io.seat) catch (e: pdfText.PdfTextRefusal) {
+            fail documentSchema.DocumentError { message: e.message }
+          }
+          send(child, json.stringify(pdf))
+        }
+        case "file":
+          output.push({ path, bytes })
+        case "result": {
+          const note = documentResultText.warning(request.warning ?? "")
+          const detail = request.detail ?? null
+          if (request.docxPagination == true && detail != null && detail.kind == "map") {
+            let original = detail.map
+            let projected = documentResultText.copy(original)
+            original.set("pagination", documentResultWords.DOCX_PAGINATION.today)
+            projected.set("pagination", documentResultWords.DOCX_PAGINATION.text)
+            return { files: output, road: request.road ?? "", detail: { kind: "map", map: original }, modelDetail: { kind: "map", map: projected } }
+          }
+          if (note == null) return { files: output, road: request.road ?? "", detail }
+          return { files: output, road: request.road ?? "", detail: documentResultText.withWarning(detail, note.today), modelDetail: documentResultText.withWarning(detail, note.text) }
+        }
+        default: {
+          let fields: resultText.Slots = []
+          for (const slot of request.slots ?? []) fields.push([slot.name, slot.value])
+          const issue = documentResultText.worker(request.issue ?? "", fields)
+          if (issue != null) fail documentSchema.DocumentError { message: issue.today, modelMessage: issue.text }
+          fail documentSchema.DocumentError { message: request.message ?? prompts.DOCUMENT_READER_NO_RESULT, modelMessage: request.message == null ? documentResultWords.DOCUMENT_READER_NO_RESULT.text : null }
+        }
+      }
+    }
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
+  } finally {
+    shell.stop(child)
+  }
+}

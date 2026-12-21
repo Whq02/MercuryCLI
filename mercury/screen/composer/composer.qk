@@ -1,0 +1,626 @@
+const ESCAPE_CLEAR_NOTIFICATION = "Press escape again to clear the input"
+const ESCAPE_CLEAR_NOTIFICATION_KEY = "escape-again-to-clear"
+const CLEARED_NOTIFICATION = "draft cleared \u{2014} \u{2191} brings it back"
+const CLEARED_NOTIFICATION_MS = 1500
+const EDIT_HISTORY_NOTIFICATION_MS = 2000
+const DANGLING_NOTICE_MS = 8000
+
+type Raised = { top: int, rows: int }
+
+type View = { rows: string[], row: int, column: int, overlay: string[], raised: Raised | null }
+
+type Act = "edit" | "order" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "used" | "sendNow" | "clipboardImage" | "clipboardPaste" | "clipboardText" | "imagePaths" | "shellComplete" | "transcript" | "route" | "tasks" | "killAgents"
+
+type Pressed = { composer: useComposerState.Composer, act: Act, text: string, pastedContents?: Map<int, configSchema.PastedContent> }
+
+function suggested(c: useComposerState.Composer, facts: useComposerState.Facts): useTypeahead.Shown {
+  if (c.recall.historyIndex != 0 || c.search.searching) {
+    return useTypeahead.nothing()
+  }
+  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home, facts.now, facts.seats, facts.commands, facts.recentCommands, facts.board)
+}
+
+function completed(c: useComposerState.Composer, files: fileSuggestions.SuggestionItem[], index: int, viaEnter: bool): useComposerState.Composer {
+  if (files[index].id.startsWith("shell-")) {
+    const applied = typeaheadTokens.applyShellSuggestion(files[index].displayText, c.input.text, c.input.at, typeaheadTokens.shellCompletionTypeOf(files[index].id))
+    return { ...c, input: { ...c.input, text: applied.text, at: applied.at, goal: -1 }, typeahead: useTypeahead.start() }
+  }
+  if (files[index].id.startsWith("channel-")) {
+    const target = useTypeahead.acceptChannelTarget(c.input.text, c.input.at, files[index])
+    return target == null ? { ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } } : { ...c, input: { ...c.input, text: target.text, at: target.at, goal: -1 }, typeahead: useTypeahead.start() }
+  }
+  if (files[index].id.startsWith("slack-channel-")) {
+    const channel = useTypeahead.acceptSlackChannel(c.input.text, c.input.at, files[index])
+    return channel == null ? { ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } } : { ...c, input: { ...c.input, text: channel.text, at: channel.at, goal: -1 }, typeahead: useTypeahead.start() }
+  }
+  if (files[index].id.startsWith("custom-title-")) {
+    const titled = useTypeahead.acceptCustomTitle(files[index])
+    return { ...c, input: { ...c.input, text: titled.text, at: titled.at, goal: -1 }, typeahead: { ...useTypeahead.start(), dismissedFor: titled.text } }
+  }
+  if (files[index].id.startsWith("dm-")) {
+    const mention = useTypeahead.acceptCrewmate(c.input.text, c.input.at, files[index])
+    return mention == null ? { ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } } : { ...c, input: { ...c.input, text: mention.text, at: mention.at, goal: -1 }, typeahead: useTypeahead.start() }
+  }
+  const indexed = files[index].id.startsWith("file-")
+  const replaced = indexed ? useTypeahead.acceptFile(c.input.text, c.input.at, files, files[index], c.mode, viaEnter) : useTypeahead.acceptDirectory(c.input.text, c.input.at, files[index])
+  if (replaced == null) {
+    return { ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } }
+  }
+  const typeahead = !indexed && viaEnter ? { ...useTypeahead.start(), dismissedFor: replaced.text } : useTypeahead.start()
+  return { ...c, input: { ...c.input, text: replaced.text, at: replaced.at, goal: -1 }, typeahead }
+}
+
+function suggestionPicked(c: useComposerState.Composer, index: int, facts: useComposerState.Facts): useComposerState.Composer {
+  const files = suggested(c, facts).files
+  return index < 0 || index >= files.length ? c : completed(c, files, index, true)
+}
+
+function view(c: useComposerState.Composer, facts: useComposerState.Facts, width: int, height: int): View {
+  const asking = c.permission
+  if (asking != null) {
+    return { rows: useChatAsks.view(c, asking, facts, width, height), row: -1, column: 0, overlay: [], raised: null }
+  }
+  const lead: string[] = facts.compact ? [] : [SwitchboardTagBar.FocusedSessionStatusRow(facts, width)]
+  const surface = composerSurface.composerSurface(c, facts, width, height)
+  if (surface != null) {
+    return { rows: [...lead, ...surface.rows], row: lead.length + surface.row, column: surface.column, overlay: [], raised: { top: lead.length, rows: surface.rows.length } }
+  }
+  const shown = suggested(c, facts)
+  const body = composerView.composerView(c, facts, width, height, shown.argumentHint, shown.ghost, shown.suggestions.length > 0 || shown.files.length > 0)
+  const overlay = shown.files.length > 0 ? ComposerFooterSuggestions.UnifiedSuggestions(shown.files, useTypeahead.selectedOf(c.typeahead, shown.files.length), width) : ComposerFooterSuggestions.ComposerFooterSuggestions(shown.suggestions.map(item => ({ ...item, value: facts.commandValues.get(item.command.name) ?? "" })), useTypeahead.selectedOf(c.typeahead, shown.suggestions.length), width)
+  return { rows: [...lead, ...body.rows], row: covered(c) || c.search.searching ? -1 : lead.length + body.row, column: body.column, overlay, raised: null }
+}
+
+function opened(c: useComposerState.Composer, p: picker.Picker): useComposerState.Composer {
+  return { ...c, picker: p, popup: null, surface: null, modal: null, model: false, command: false }
+}
+
+function popped(c: useComposerState.Composer, request: settingsPopup.SettingsPopupRequest): useComposerState.Composer {
+  return { ...c, picker: null, popup: request, surface: null, modal: null, model: false, command: false }
+}
+
+function modelled(c: useComposerState.Composer, on: bool): useComposerState.Composer {
+  return on ? { ...c, picker: null, popup: null, surface: null, modal: null, model: true, command: false } : { ...c, model: false }
+}
+
+function commandPopped(c: useComposerState.Composer, on: bool): useComposerState.Composer {
+  return on ? { ...c, picker: null, popup: null, surface: null, modal: null, model: false, command: true } : { ...c, command: false }
+}
+
+function suggesting(c: useComposerState.Composer, facts: useComposerState.Facts): bool {
+  const listed = suggested(c, facts)
+  return listed.suggestions.length > 0 || listed.files.length > 0
+}
+
+function covered(c: useComposerState.Composer): bool {
+  return c.permission != null || c.picker != null || c.popup != null || c.surface != null || c.modal != null || c.model || c.command
+}
+
+function parked(c: useComposerState.Composer, now: int): useComposerState.Composer {
+  const at = c.modal != null ? (c.parkedAt == 0 ? now : c.parkedAt) : 0
+  return at == c.parkedAt ? c : { ...c, parkedAt: at }
+}
+
+function dismissed(c: useComposerState.Composer): useComposerState.Composer {
+  return { ...c, surface: null, modal: null }
+}
+
+function showed(c: useComposerState.Composer, modal: panes.Modal): useComposerState.Composer {
+  return { ...c, picker: null, popup: null, surface: null, modal, model: false, command: false }
+}
+
+function modaled(c: useComposerState.Composer, pressed: panes.Pressed): Pressed {
+  if (pressed.act == "none" && pressed.modal == null) return edited(dismissed(c))
+  const next = { ...c, modal: pressed.modal }
+  if (pressed.act == "stage") {
+    return edited({ ...next, mode: "prompt", input: input.insert(input.clear(next.input), pressed.text), typeahead: useTypeahead.start() })
+  }
+  if (pressed.act == "run") {
+    return { composer: next, act: "submit", text: pressed.text }
+  }
+  if (pressed.act == "order") {
+    return { composer: next, act: "order", text: pressed.text }
+  }
+  return edited(next)
+}
+
+function invokeAction(c: useComposerState.Composer, action: string): Pressed | null {
+  if (action == "history:search") {
+    return edited(useHistorySearch.handleStartSearch({ ...c, surface: null }))
+  }
+  return action == "app:redraw" ? { composer: c, act: "redraw", text: "" } : null
+}
+
+function modalPaneTapped(c: useComposerState.Composer, verb: string, index: int, now: int): Pressed {
+  const modal = c.modal
+  return modal == null ? edited(c) : modaled(c, panes.tapped(modal, verb, index, now))
+}
+
+function modalTapped(c: useComposerState.Composer, verb: string, index: int): useComposerState.Composer {
+  const modal = c.modal
+  return modal == null ? c : { ...c, modal: panes.clicked(modal, verb, index) }
+}
+
+function exitNotice(c: useComposerState.Composer, now: int): string {
+  return c.exit.key != "" && now < c.exit.until ? ExitChordNotice.exitChordNoticeText(c.exit.key) : ""
+}
+
+function listing(c: useComposerState.Composer): picker.Picker | null {
+  return c.picker
+}
+
+function tapped(c: useComposerState.Composer, index: int, facts: useComposerState.Facts): Pressed {
+  const open = c.surface
+  return open == null ? edited(c) : surfaced(c, composerSurface.clicked(open, index, facts))
+}
+
+function surfaced(c: useComposerState.Composer, pressed: composerSurface.Pressed): Pressed {
+  const next = { ...c, surface: pressed.surface }
+  if (pressed.act == "insert") {
+    return edited(changed(next, input.insert(next.input, pressed.text)))
+  }
+  if (pressed.act == "run") {
+    return { composer: next, act: "submit", text: pressed.text }
+  }
+  if (pressed.act == "action") {
+    return invokeAction(next, pressed.text) ?? edited(next)
+  }
+  if (pressed.act == "order") {
+    return { composer: next, act: "order", text: pressed.text }
+  }
+  return edited(next)
+}
+
+function acted(c: useComposerState.Composer, action: string, facts: useComposerState.Facts): Pressed {
+  if (covered(c)) {
+    return edited(c)
+  }
+  return owned(c, action, facts) ?? edited(c)
+}
+
+function owned(c: useComposerState.Composer, action: string, facts: useComposerState.Facts): Pressed | null {
+  const surface = composerSurface.opened(action)
+  if (surface != null) {
+    return edited({ ...c, surface })
+  }
+  if (action == "chat:modelPicker") {
+    return { composer: c, act: "order", text: ModelPicker.OPEN }
+  }
+  if (action.startsWith("command:")) {
+    return { composer: c, act: "submit", text: `/${action.slice(8)}` }
+  }
+  switch (action) {
+    case "app:toggleTasks":
+      return { composer: c, act: "tasks", text: "" }
+    case "app:surfaceLeft":
+      return { composer: c, act: "route", text: "left" }
+    case "app:cycleSurfaceForward":
+      return { composer: c, act: "route", text: "left" }
+    case "app:surfaceRight":
+      return { composer: c, act: "route", text: "right" }
+    case "app:cycleSurfaceBack":
+      return { composer: c, act: "route", text: "right" }
+    case "app:openSurfaceSwitcher":
+      return { composer: c, act: "route", text: "concourse" }
+    case "history:search":
+      return edited(useHistorySearch.handleStartSearch(c))
+    case "chat:cycleMode":
+      return { composer: c, act: "cycleMode", text: "" }
+    case "chat:externalEditor":
+      return useComposerKeybindings.handleExternalEditor(c, facts)
+    case "chat:stash":
+      return useComposerKeybindings.handleStash(c, facts)
+    case "chat:imagePaste":
+      return { composer: c, act: "clipboardImage", text: "" }
+    case "chat:killAgents":
+      return { composer: c, act: "killAgents", text: "" }
+  }
+  return null
+}
+
+function shellCompleted(c: useComposerState.Composer, input: string, at: int, items: fileSuggestions.SuggestionItem[]): useComposerState.Composer {
+  if (c.input.text != input || c.input.at != at || c.mode != "bash" || items.length == 0) {
+    return c
+  }
+  if (items.length == 1) {
+    const applied = typeaheadTokens.applyShellSuggestion(items[0].displayText, input, at, typeaheadTokens.shellCompletionTypeOf(items[0].id))
+    return remembered(c, { ...c, input: { ...c.input, text: applied.text, at: applied.at, goal: -1 }, typeahead: useTypeahead.start() }, 0, true)
+  }
+  return { ...c, typeahead: useTypeahead.shellPublished(input, items) }
+}
+
+function emptyPlainPrompt(c: useComposerState.Composer): bool {
+  return c.input.text == "" && c.input.at == 0 && c.mode == "prompt" && !c.search.searching
+}
+
+function hovered(c: useComposerState.Composer, line: string, facts: useComposerState.Facts): useComposerState.Composer {
+  const suggestions = suggested(c, facts).suggestions
+  for (let i = 0; i < suggestions.length; i += 1) {
+    if (commandSuggestions.formatCommand(suggestions[i].name) == line) {
+      return { ...c, typeahead: { ...c.typeahead, selected: i } }
+    }
+  }
+  return c
+}
+
+function picked(c: useComposerState.Composer, index: int): Pressed {
+  const open = listing(c)
+  if (open == null) {
+    return edited(c)
+  }
+  const found = picker.results(open)
+  if (index < 0 || index >= found.length || open.rows[found[index]].run == "") {
+    return edited(c)
+  }
+  return chose({ ...c, picker: null, modal: null }, open.rows[found[index]].run)
+}
+
+function chose(c: useComposerState.Composer, run: string): Pressed {
+  if (run.endsWith(" ")) {
+    return edited({ ...c, mode: "prompt", input: input.insert(input.clear(c.input), run), typeahead: useTypeahead.start() })
+  }
+  return { composer: c, act: "submit", text: run }
+}
+
+function accept(c: useComposerState.Composer, suggestions: commandSuggestions.CommandSuggestionItem[], viaEnter: bool, now: int): Pressed {
+  const chosen = suggestions[useTypeahead.selectedOf(c.typeahead, suggestions.length)]
+  const accepted = useTypeahead.acceptCommand(c.input.text, chosen, viaEnter, false, c.typeahead.navigated)
+  if (accepted.submit) {
+    const text = trimEnd(accepted.text)
+    return { composer: taken({ ...c, typeahead: useTypeahead.start() }, text, now), act: "submit", text }
+  }
+  return edited({ ...c, input: input.insert(input.clear(c.input), accepted.text), typeahead: useTypeahead.start() })
+}
+
+function edited(c: useComposerState.Composer): Pressed {
+  return { composer: c, act: "edit", text: "" }
+}
+
+function line(c: useComposerState.Composer): string {
+  return c.mode == "bash" ? inputModes.BASH_MODE_CHARACTER + c.input.text : c.input.text
+}
+
+function rewound(c: useComposerState.Composer, back: bool, now: int): Pressed {
+  const current: useInputUndo.InputUndoEntry = { text: c.input.text, cursorOffset: c.input.at, pastedContents: c.pastedContents }
+  const restored = back ? useInputUndo.undo(c.buffer, current) : useInputUndo.redo(c.buffer, current)
+  const entry = restored.entry
+  if (entry == null) {
+    return edited({ ...c, buffer: restored.buffer })
+  }
+  return edited({ ...c, buffer: restored.buffer, pastedContents: entry.pastedContents, input: { ...c.input, text: entry.text, at: entry.cursorOffset, goal: -1 }, typeahead: useTypeahead.start(), notifications: notificationQueue.enqueueNotification(c.notifications, { key: "edit-history", text: back ? "undid the last edit" : "redid the last edit", priority: "low", timeoutMs: EDIT_HISTORY_NOTIFICATION_MS, fold: true }, now) })
+}
+
+function noted(before: useComposerState.Composer, after: useComposerState.Composer, now: int): useComposerState.Composer {
+  return remembered(before, after, now, before.surface != null)
+}
+
+function remembered(before: useComposerState.Composer, after: useComposerState.Composer, now: int, atomic: bool): useComposerState.Composer {
+  if (after.input.text == before.input.text) {
+    return after
+  }
+  return { ...after, buffer: atomic ? useInputUndo.pushAtomic(before.buffer, before.input.text, before.input.at, before.pastedContents) : useInputUndo.pushToBuffer(before.buffer, before.input.text, before.input.at, before.pastedContents, now) }
+}
+
+function press(c: useComposerState.Composer, key: keys.Key, facts: useComposerState.Facts, columns: int, rows: int): Pressed uses files, shell {
+  const asking = c.permission
+  if (asking != null && !pendingInput.composerActive(c, facts.now) && !(key.ctrl && key.name == "text" && (key.text == "c" || key.text == "d" && asking.ask.kind != "shell"))) {
+    const question = asking.question
+    if (question != null && QuestionPermissionRequest.editingOther(question)) {
+      const chord = KeybindingProviderSetup.ChordInterceptor(c.chords, key, ["Chat", "Attachments"], KeybindingProviderSetup.bindings(facts.system), facts.now)
+      c = { ...c, chords: chord.chords }
+      if (chord.kind == "consumed") return edited(c)
+      if (chord.action == "chat:imagePaste") return { composer: c, act: "clipboardImage", text: "" }
+      const changed = QuestionPermissionRequest.imageKey(question, key, chord.action, facts.system)
+      if (changed != null) return edited({ ...c, permission: { ...asking, question: changed } })
+    }
+    const asked = useChatAsks.pressed(c, key, columns, facts.now)
+    const edit = asked.edit
+    return edit == null ? edited(asked.composer) : { composer: asked.composer, act: "externalEditor", text: edit }
+  }
+  if (c.exit.key != "" && key.mouse == null && key.name != "focus" && key.name != "blur" && !(key.name == "text" && key.ctrl && (key.text == "c" || key.text == "d"))) {
+    c = { ...c, exit: useDoublePress.idle() }
+  }
+  const shown = c.modal
+  const atlasOpen = shown != null && shown.kind == "atlas"
+  if (atlasOpen && shown != null && keyCapture.currentKeyCapture() != "") {
+    return modaled(c, panes.press(shown, key, facts, columns, rows, max(0, rows - 1)))
+  }
+  const chord = KeybindingProviderSetup.ChordInterceptor(c.chords, key, atlasOpen ? ["Global", "Atlas"] : c.search.searching ? ["Global", "HistorySearch"] : ["Global", "Chat"], KeybindingProviderSetup.bindings(facts.system), facts.now)
+  c = { ...c, chords: chord.chords }
+  if (chord.kind == "consumed") {
+    return edited(c)
+  }
+  if (chord.action == "app:redraw") {
+    return { composer: c, act: "redraw", text: "" }
+  }
+  if (!covered(c) && (chord.action == "chat:undo" || chord.action == "chat:redo")) {
+    return rewound(c, chord.action == "chat:undo", facts.now)
+  }
+  const routed = composerRouteInput.composerRouteInput(useComposerCompactFocus.settled(c, facts), key, chord.kind == "action" ? chord.action : "", facts)
+  c = routed.composer
+  switch (routed.route) {
+    case "consume":
+      return edited(c)
+    case "detail":
+      return { composer: c, act: "order", text: `${BackgroundTasksDialog.ORDER}${runsCommand.SUMMARY}` }
+  }
+  const out = chord.kind == "action" ? acted(c, chord.action, facts) : keyed(c, key, chord.action, facts, columns, rows)
+  if (out.act == "submit" && out.composer.input.text != c.input.text) {
+    return { ...out, composer: { ...out.composer, buffer: useInputUndo.clearBuffer() } }
+  }
+  const kept = remembered(c, out.composer, facts.now, c.surface != null || key.name == "paste")
+  return { ...out, composer: kept.input.text == c.input.text ? kept : { ...useComposerDraft.onChange(c, useInputTruncation.useInputTruncation(kept), facts), typedAt: facts.now } }
+}
+
+function searched(c: useComposerState.Composer, key: keys.Key, bound: string, facts: useComposerState.Facts, columns: int, rows: int): Pressed {
+  switch (bound) {
+    case "historySearch:next":
+      return edited(useHistorySearch.handleNext(c))
+    case "historySearch:accept":
+      return edited(useHistorySearch.handleAccept(c))
+    case "historySearch:cancel":
+      return edited(useHistorySearch.handleCancel(c))
+    case "historySearch:execute":
+      const done = useHistorySearch.handleExecute(c)
+      const entry = done.submit
+      if (entry == null) {
+        return edited(done.composer)
+      }
+      return submitted({ ...done.composer, pastedContents: entry.pastedContents, input: { ...done.composer.input, text: entry.display, at: entry.display.length, goal: -1 } }, facts.now)
+  }
+  return edited(useHistorySearch.typed(c, key, composerFrame.textColumnsOf(columns, composerFrame.compactBudgetOf(facts, rows, columns)), BaseTextInput.look("", "", 1, 0)))
+}
+
+function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts: useComposerState.Facts, columns: int, rows: int): Pressed uses files, shell {
+  if (c.search.searching && !covered(c)) {
+    return searched(c, key, bound, facts, columns, rows)
+  }
+  if (bound == "app:toggleTranscript" && !covered(c)) {
+    return { composer: c, act: "transcript", text: "" }
+  }
+  if (key.name == "text" && key.ctrl && key.text == "c") {
+    return interrupt(c, facts)
+  }
+  if (key.name == "text" && key.ctrl && key.text == "d" && (c.input.text == "" || covered(c))) {
+    return exit(c, "Ctrl-D", facts.now)
+  }
+  if (c.model) {
+    return { composer: c, act: "model", text: "" }
+  }
+  if (c.command) {
+    return { composer: c, act: "command", text: "" }
+  }
+  const open = c.picker
+  if (open != null) {
+    const chosen = picker.press(open, key)
+    const closed = { ...c, picker: chosen.picker }
+    return chosen.run == "" ? edited(closed) : chose(closed, chosen.run)
+  }
+  const request = c.popup
+  if (request != null) {
+    if (key.name == "escape" && !request.bodyOwnsEscape) {
+      return edited({ ...c, popup: null })
+    }
+    return { composer: c, act: "popup", text: "" }
+  }
+  const modal = c.modal
+  if (modal != null) {
+    const box = panes.boxed(modal) && !facts.compact ? PopupGutter.placedNow() : null
+    return modaled(c, box != null ? panes.press(modal, key, facts, box.width, box.rows, box.rows) : panes.press(modal, key, facts, columns, rows, max(0, rows - 1)))
+  }
+  const surface = c.surface
+  if (surface != null) {
+    return surfaced(c, composerSurface.press(surface, key, facts, columns, rows))
+  }
+  const ran = owned(c, bound, facts)
+  if (ran != null) {
+    return ran
+  }
+  if (c.input.text == "" && c.input.at == 0 && c.mode == "prompt" && key.alt && !key.ctrl && (key.name == "left" || key.name == "right")) {
+    return { composer: c, act: "order", text: `${sessionsCommand.ORDER}${sessionsCommand.FLIP}` }
+  }
+  if (facts.system == "windows" && key.ctrl && !key.alt && key.name == "text" && key.text == "v") {
+    return { composer: { ...c, pasting: true }, act: "clipboardText", text: "" }
+  }
+  if (key.name == "paste") {
+    if (key.text == "") {
+      return { composer: { ...c, pasting: true }, act: "clipboardPaste", text: "" }
+    }
+    if (useComposerAttachments.hasImageCandidate(key.text, facts.system == "windows") || (facts.system == "linux" && imagePath.windowsCandidate(key.text))) {
+      return { composer: { ...c, pasting: true }, act: "imagePaths", text: key.text }
+    }
+    return edited(useComposerAttachments.handleTextPaste({ ...c, typeahead: useTypeahead.start() }, key.text, rows))
+  }
+  const width = composerFrame.textColumnsOf(columns, composerFrame.compactBudgetOf(facts, rows, columns))
+  const typed = key.name == "text" && !key.ctrl && !key.alt
+  const ranged = composerSelection.key(c, key)
+  if (ranged.done) {
+    return edited(ranged.composer)
+  }
+  c = ranged.composer
+  const listed = suggested(c, facts)
+  const suggestions = listed.suggestions
+  const count = max(suggestions.length, listed.files.length)
+  const ghost = listed.ghost
+  if (ghost != null && count == 0 && key.name == "tab" && !key.shift) {
+    const taken = useTypeahead.acceptGhost(c.input.text, c.input.at, c.mode, ghost)
+    if (taken != null) {
+      return edited({ ...c, input: { ...c.input, text: taken.text, at: taken.at, goal: -1 }, typeahead: useTypeahead.start() })
+    }
+  }
+  if (ghost == null && count == 0 && key.name == "tab" && !key.shift && c.mode == "bash" && c.input.text.trim() != "") {
+    return { composer: c, act: "shellComplete", text: c.input.text }
+  }
+  if (count > 0) {
+    if (key.name == "escape") {
+      const dismissed = { ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } }
+      return facts.busy ? edited(dismissed) : escape(dismissed, facts)
+    }
+    if (key.name == "up" || (key.name == "text" && key.ctrl && key.text == "p")) {
+      return edited({ ...c, typeahead: useTypeahead.moveSelection(c.typeahead, count, -1) })
+    }
+    if (key.name == "down" || (key.name == "text" && key.ctrl && key.text == "n")) {
+      return edited({ ...c, typeahead: useTypeahead.moveSelection(c.typeahead, count, 1) })
+    }
+    if ((key.name == "tab" && !key.shift) || (key.name == "enter" && !key.shift && !key.alt)) {
+      if (suggestions.length > 0) {
+        return accept(c, suggestions, key.name == "enter", facts.now)
+      }
+      const picked = useTypeahead.selectedOf(c.typeahead, count)
+      const taken = completed(c, listed.files, picked, key.name == "enter")
+      return key.name == "enter" && listed.files[picked].id.startsWith("custom-title-") ? { composer: { ...taken, input: input.clear(taken.input) }, act: "submit", text: taken.input.text } : edited(taken)
+    }
+  }
+  if (c.vim.enabled) {
+    const vimmed = useVimInput.press(c.vim, key, c.input.text, c.input.at, width)
+    const held = { ...c, vim: vimmed.vim }
+    switch (vimmed.kind) {
+      case "done":
+        return edited(changed(held, { ...c.input, text: vimmed.text, at: vimmed.offset, goal: -1 }))
+      case "undo":
+        return rewound(held, true, facts.now)
+      case "help":
+        return { composer: held, act: "order", text: `${keysCommand.ORDER}${keysCommand.OPEN}` }
+      case "escape":
+        return facts.busy ? { composer: held, act: "interrupt", text: "" } : edited(held)
+    }
+    c = held
+  }
+  if (key.name == "escape") {
+    return escape(c, facts)
+  }
+  if (key.name == "enter") {
+    return enter(c, key, facts.now)
+  }
+  if (c.input.at == 0 && c.mode == "bash" && (key.name == "backspace" || key.name == "delete" || (key.name == "text" && key.ctrl && key.text == "u"))) {
+    return edited({ ...c, mode: "prompt" })
+  }
+  if (typed && key.text == "?" && c.input.text == "") {
+    return { composer: c, act: "order", text: `${keysCommand.ORDER}${keysCommand.OPEN}` }
+  }
+  if (typed && c.mode == "prompt" && c.input.at == 0 && inputModes.isInputModeCharacter(key.text)) {
+    return edited({ ...c, mode: "bash" })
+  }
+  const typedIn = useTextInput.onInput({ columns: width, multiline: true, disableCursorMovementForUpDownKeys: false, disablePageKeyCursorMovement: false, suppressEnterSubmit: false, fullscreen: true }, c.input.text, c.input.at, key)
+  switch (typedIn.act) {
+    case "historyUp":
+      return edited(c.input.text.includes("\n") && c.input.at > c.input.text.indexOf("\n") ? c : recalled(c, useArrowKeyHistory.onHistoryUp(c.recall, c.input.text, c.pastedContents, c.mode, useComposerHistory.recallWidth(columns, facts.compact)), facts))
+    case "historyDown":
+      if (c.input.text.includes("\n") && c.input.at <= c.input.text.lastIndexOf("\n")) {
+        return edited(c)
+      }
+      if (c.recall.historyIndex == 0) {
+        return edited(composerRouteInput.composerHistoryDown(c, facts, 0))
+      }
+      return edited(recalled(c, useArrowKeyHistory.onHistoryDown(c.recall, useComposerHistory.recallWidth(columns, facts.compact)), facts))
+    case "edit":
+      const next = changed(c, { ...c.input, text: typedIn.text, at: typedIn.offset, goal: -1 })
+      return edited(typedIn.cleared ? { ...next, mode: "prompt" } : next)
+    case "none":
+      return { composer: c, act: "other", text: "" }
+  }
+  return edited(c)
+}
+
+function changed(c: useComposerState.Composer, next: input.Input): useComposerState.Composer {
+  if (next.text == c.input.text) {
+    return { ...c, input: next }
+  }
+  return retyped({ ...c, typeahead: useTypeahead.start() }, next)
+}
+
+function retyped(c: useComposerState.Composer, next: input.Input): useComposerState.Composer {
+  return { ...c, input: next }
+}
+
+function interrupt(c: useComposerState.Composer, facts: useComposerState.Facts): Pressed {
+  if (useDoublePress.pending(c.exit, "Ctrl-C", facts.now)) {
+    return { composer: { ...c, exit: useDoublePress.idle() }, act: "close", text: "" }
+  }
+  if (facts.busy) {
+    return { composer: { ...c, exit: useDoublePress.idle() }, act: "interrupt", text: "" }
+  }
+  if (c.input.text != "" && !covered(c)) {
+    return edited({ ...c, exit: useDoublePress.idle(), input: input.clear(c.input), recall: useArrowKeyHistory.resetHistory(c.recall) })
+  }
+  return edited({ ...c, exit: useDoublePress.armed("Ctrl-C", facts.now, useDoublePress.QUIT_LINE_MS) })
+}
+
+function exit(c: useComposerState.Composer, key: string, now: int): Pressed {
+  if (useDoublePress.pending(c.exit, key, now)) {
+    return { composer: { ...c, exit: useDoublePress.idle() }, act: "close", text: "" }
+  }
+  return edited({ ...c, exit: useDoublePress.armed(key, now, useDoublePress.QUIT_LINE_MS) })
+}
+
+function escape(c: useComposerState.Composer, facts: useComposerState.Facts): Pressed {
+  if (c.mode == "bash" && c.input.at == 0) {
+    return edited({ ...c, mode: "prompt" })
+  }
+  if (facts.busy && (c.mode == "prompt" || c.input.text != "")) {
+    return { composer: c, act: "interrupt", text: "" }
+  }
+  if (c.recall.historyIndex != 0) {
+    return edited({ ...c, mode: "prompt", input: input.clear(c.input), recall: useArrowKeyHistory.resetHistory(c.recall) })
+  }
+  if (!useDoublePress.pending(c.escape, "Escape", facts.now)) {
+    const window = c.input.text == "" && facts.hasMessages && !facts.busy ? useDoublePress.DOUBLE_PRESS_TIMEOUT_MS : useDoublePress.EXIT_CHORD_WINDOW_MS
+    const notifications = c.input.text != "" ? notificationQueue.enqueueNotification(c.notifications, { key: ESCAPE_CLEAR_NOTIFICATION_KEY, text: ESCAPE_CLEAR_NOTIFICATION, priority: "immediate", timeoutMs: window }, facts.now) : c.notifications
+    return edited({ ...c, escape: useDoublePress.armed("Escape", facts.now, window), notifications })
+  }
+  const cleared: useComposerState.Composer = { ...c, mode: "prompt", escape: useDoublePress.idle() }
+  if (c.input.text == "") {
+    const emptied = { ...cleared, notifications: notificationQueue.removeNotification(c.notifications, ESCAPE_CLEAR_NOTIFICATION_KEY, facts.now) }
+    return facts.hasMessages && !facts.busy ? { composer: emptied, act: "order", text: rewindCommand.OPEN } : edited(emptied)
+  }
+  if (c.input.text.trim() != "") {
+    promptHistory.addToHistory({ display: c.input.text, pastedContents: new Map() }, facts.now)
+  }
+  return edited({ ...cleared, input: input.clear(c.input), recall: useArrowKeyHistory.resetHistory(c.recall), notifications: notificationQueue.enqueueNotification(c.notifications, { key: ESCAPE_CLEAR_NOTIFICATION_KEY, text: CLEARED_NOTIFICATION, priority: "immediate", timeoutMs: CLEARED_NOTIFICATION_MS }, facts.now) })
+}
+
+function taken(c: useComposerState.Composer, text: string, now: int): useComposerState.Composer {
+  promptHistory.addToHistory({ display: c.mode == "bash" ? inputModes.BASH_MODE_CHARACTER + text : text, pastedContents: c.pastedContents }, now)
+  return { ...c, mode: "prompt", input: input.take(c.input, text), recall: useArrowKeyHistory.resetHistory(c.recall), pastedContents: new Map() }
+}
+
+function enter(c: useComposerState.Composer, key: keys.Key, now: int): Pressed {
+  const backslash = backslashContinuation.isBackslashContinuation(c.input.text, c.input.at)
+  const broken = input.line(c.input, key.shift || key.alt)
+  if (broken != null) {
+    if (backslash && !c.hasUsedBackslashReturn) {
+      return { composer: { ...changed(c, broken), hasUsedBackslashReturn: true }, act: "used", text: "hasUsedBackslashReturn" }
+    }
+    return edited(changed(c, broken))
+  }
+  return submitted(c, now)
+}
+
+function submitted(c: useComposerState.Composer, now: int): Pressed {
+  if (c.input.text.trim() == "") {
+    return edited(c)
+  }
+  const dangling = promptHistory.danglingReferences(c.input.text, c.pastedContents)
+  if (dangling.length > 0) {
+    return edited({ ...c, notifications: notificationQueue.enqueueNotification(c.notifications, { key: "paste-ref-dangling", text: promptHistory.pasteUnavailableLine(dangling[0].match), color: "warning", priority: "high", timeoutMs: DANGLING_NOTICE_MS }, now) })
+  }
+  return { composer: taken(c, trimEnd(c.input.text), now), act: "submit", text: trimEnd(line(c)), pastedContents: c.pastedContents }
+}
+
+function trimEnd(text: string): string {
+  let end = text.length
+  while (end > 0 && input.blank(text.charCodeAt(end - 1))) {
+    end -= 1
+  }
+  return text.slice(0, end)
+}
+
+function recalled(c: useComposerState.Composer, step: useArrowKeyHistory.Step, facts: useComposerState.Facts): useComposerState.Composer {
+  const entry = step.recalled
+  if (entry == null) {
+    return { ...c, recall: step.history }
+  }
+  const notifications = step.searchHint ? notificationQueue.enqueueNotification(c.notifications, { key: "history-search-hint", text: KeyboardShortcutHint.KeyboardShortcutHint(shortcutFormat.getShortcutDisplay("history:search", "Global", "ctrl+r", facts.system), "searches history", false), priority: "immediate", timeoutMs: Notifications.FOOTER_TEMPORARY_STATUS_TIMEOUT }, facts.now) : c.notifications
+  return { ...c, recall: step.history, notifications, mode: entry.mode, pastedContents: entry.pastedContents, input: { ...c.input, text: entry.value, at: entry.cursor, goal: -1 } }
+}
+

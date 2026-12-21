@@ -1,0 +1,16 @@
+function platformOf(system: string): keysParser.DisplayPlatform {
+  if (system == "macos") {
+    return "macos"
+  }
+  if (system == "linux") {
+    return "linux"
+  }
+  if (system == "windows") {
+    return "windows"
+  }
+  return "unknown"
+}
+
+function getShortcutDisplay(action: string, context: string, fallback: string, system: string): string {
+  return keysResolver.getBindingDisplayText(action, context, KeybindingProviderSetup.bindings(system), platformOf(system)) ?? fallback
+}

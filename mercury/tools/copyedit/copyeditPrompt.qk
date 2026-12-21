@@ -1,0 +1,7 @@
+const COPYEDIT_SCHEMA = `{"type":"object","properties":{"text":{"description":${json.stringify(copyeditWords.FIELD_TEXT.text)},"type":"string"}},"required":["text"],"additionalProperties":false}`
+
+const COPYEDIT_DESCRIPTION = "Runs one piece of user-facing prose through the Copyedit engine the user picked and returns it rewritten to read as a person wrote it"
+
+function getCopyeditPrompt(): string {
+  return copyeditWords.DESCRIPTION.text
+}

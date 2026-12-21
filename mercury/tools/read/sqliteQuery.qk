@@ -1,0 +1,100 @@
+function exists(path: string): bool uses files {
+  const stats = files.stat(path) catch {
+    return false
+  }
+  return stats.size >= 0
+}
+
+function sizeOf(path: string): int uses files {
+  const stats = files.stat(path) catch {
+    return 0
+  }
+  return stats.size
+}
+
+function sqliteQuery(request: readJson.Request): readJson.ReadQueryResult uses files, shell, clock, random, network, screen, secrets fails readJson.QueryFailed {
+  if (readTarget.classifyReadTarget(request.target.source) != "file") {
+    return { content: "", numLines: 0, readSource: true }
+  }
+  const remote = target.isRemotePath(request.target.source)
+  const pathAt = remote ? request.target.source.indexOf("/", request.target.source.indexOf("://") + 3) : 0
+  const parsed = pathAt < 0 ? null : sqliteTargetPreview.parseRichFormatTarget(request.target.source.slice(pathAt))
+  const container = parsed != null && parsed.kind == "sqlite" ? parsed : null
+  const source = container != null ? `${request.target.source.slice(0, pathAt)}${container.containerPath}` : request.target.source
+  const parameters = request.target.parameters
+  const table = parameters.get("table") ?? (container != null && container.subtarget != "" ? container.subtarget : null)
+  const window = readViewPage.readViewWindow(request)
+  const fetched = readViewSource.withReadViewSource(request, source, false)
+  try {
+    const file = files.realpath(fetched) catch {
+      fail readJson.QueryFailed { message: `ENOENT: no such file or directory, realpath '${fetched}'` }
+    }
+    if (remote) remoteWal(request, source, file)
+    const wal = exists(`${file}-wal`) && sizeOf(`${file}-wal`) > 32
+    for (const suffix of ["-wal", "-shm", "-journal"]) {
+      if (!remote && exists(`${file}${suffix}`)) {
+        readViewSource.withReadViewSource(request, `${file}${suffix}`, true)
+      }
+    }
+    const privateCopy = wal && !exists(`${file}-shm`) && !remote
+    const style = filesPath.style()
+    const results = paths.join(style, mercuryTempDir.getMercuryTempDir(), "query-results")
+    let job: sqliteQueryProcess.SqliteQueryJob = {
+      file,
+      immutable: !wal && !exists(`${file}-journal`),
+      sql: parameters.get("sql") ?? (table == null ? "SELECT * FROM sqlite_schema" : null),
+      table,
+      where: parameters.get("where") ?? "",
+      order: parameters.get("order") ?? "",
+      offset: window.offset,
+      limit: window.limit,
+      room: max(1, min(request.limits.maxSizeBytes, request.limits.maxTokens * 4) - 2000),
+      artifactDirectory: paths.join(style, results, `result-${oauthLifecycle.uuid(random.bytes(16))}`),
+    }
+    const page = run(job, privateCopy, request.seat)
+    let headings = [readResultWords.SQLITE_LIVE_RESULT.today, `SQL: ${json.stringify(page.sql)}`, `Columns: ${json.stringify(page.columns)}`]
+    let modelHeadings = [readResultWords.SQLITE_LIVE_RESULT.text, headings[1], headings[2]]
+    if (remote) {
+      headings.push(readResultWords.SQLITE_REMOTE_COPY.today)
+      modelHeadings.push(readResultWords.SQLITE_REMOTE_COPY.text)
+    }
+    return readViewPage.readViewPage(request, privateCopy ? "SQLite query · source-mode: private copy of leftover WAL" : "SQLite query", headings, page.rows, window.offset + page.rows.length + (page.more ? 1 : 0), window, modelHeadings)
+  } finally {
+    if (remote) bridge.remoteCopyDone(fetched)
+  }
+}
+
+function run(job: sqliteQueryProcess.SqliteQueryJob, privateCopy: bool, seat: string): sqliteQueryProcess.SqliteQueryPage uses files, shell, clock, random, network, screen, secrets fails readJson.QueryFailed {
+  if (!privateCopy) return sqliteQueryProcess.runSqliteQuery(job, seat)
+  const style = filesPath.style()
+  const folder = paths.join(style, mercuryTempDir.getMercuryTempDir(), `sqlite-views/snapshot-${oauthLifecycle.uuid(random.bytes(16))}`)
+  const copy = paths.join(style, folder, "database.sqlite")
+  try {
+    folders.make(folder)
+    files.chmod(folder, 0o700)
+    files.copy(job.file, copy)
+    files.copy(`${job.file}-wal`, `${copy}-wal`)
+    return sqliteQueryProcess.runSqliteQuery({ ...job, file: copy }, seat)
+  } finally {
+    folders.remove(folder) catch {}
+  }
+}
+
+function remoteWal(request: readJson.Request, source: string, file: string) uses files, shell, clock, random, screen, network, secrets fails readJson.QueryFailed {
+  const name = `${source}-wal`
+  const rules = permissionDoor.toolPermissionContext()
+  const validation = bridge.remoteValidation(name, null, "read", "Reading", rules, false)
+  if (!validation.result) fail readJson.QueryFailed { message: validation.message }
+  try {
+    const remote = target.parseRemotePath(name)
+    if (remote == null || ops.remoteStat(remote, false) == null) return
+    const copy = readViewSource.withReadViewSource(request, name, true)
+    try {
+      files.copy(copy, `${file}-wal`)
+    } finally {
+      bridge.remoteCopyDone(copy)
+    }
+  } catch (e: target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError) {
+    fail readJson.QueryFailed { message: e.message }
+  }
+}

@@ -1,0 +1,67 @@
+type EngineModelState = "serving" | "loading" | "on-disk" | "not-pulled"
+
+type EngineFitVerdict = "fits" | "too-big"
+
+type EngineFitParts = { weightsGib: float, cacheGib: float, promptCacheGib: float, runtimeGib: float }
+
+type EngineFit = {
+  verdict: EngineFitVerdict,
+  neededGib: float,
+  availableGib: float,
+  memoryGib: float,
+  baseMemoryGib: float,
+  promptCacheGib: float,
+  backend: localEngineModels.EngineBackend,
+  placement: localFitEvaluate.LocalPlacement,
+  fitTargetMib?: int,
+  gpuAllocatedGib?: float,
+  kv: localEngineModels.EngineKv,
+  parts: EngineFitParts,
+  tight?: bool,
+  cpuFallback?: bool,
+  estimatedGpu?: bool,
+  contextAllowanceMib?: int
+}
+
+type EngineLadderRung = { window: int, fit: EngineFit }
+
+type EngineModelRow = {
+  repo: string,
+  shortName: string,
+  label: string,
+  state: EngineModelState,
+  fit: EngineFit,
+  window: int,
+  qualified: bool,
+  promptCacheGib: float,
+  port?: int,
+  host?: string,
+  bytesOnDisk: int,
+  downloadBytes?: int,
+  ladder: EngineLadderRung[],
+  quantisation: string,
+  outside?: bool
+}
+
+type EngineServeRole = "session" | "helper"
+
+type EngineServeRequest = { repo: string, window: int, name?: string, port?: int, promptCacheGib?: float, role?: EngineServeRole }
+
+type EngineServed = {
+  repo: string,
+  name: string,
+  port: int,
+  window: int,
+  pid: int,
+  startedAt: string,
+  promptCacheGib: float,
+  backend?: localEngineModels.EngineBackend,
+  placement?: localFitEvaluate.LocalPlacement,
+  kv?: localEngineModels.EngineKv
+}
+
+type HelperModelSize = "2b" | "4b" | "session"
+
+type HelperModelState = { enabled: bool, size?: HelperModelSize, engine?: "mercury" | "llamacpp", repo?: string, port?: int }
+
+type EnginePullProgress = { repo: string, bytes: int, totalBytes: int }

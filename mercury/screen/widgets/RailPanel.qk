@@ -1,0 +1,21 @@
+function railPanelPad(width: int): int {
+  return width >= 28 ? 1 : 0
+}
+
+function innerWidth(width: int): int {
+  return max(8, width - 2 - 2 * railPanelPad(width))
+}
+
+function headerText(glyph: string, label: string, count: string, hover: bool): string {
+  const tokens = useMercuryTokens.tokens()
+  const headerHue = hover ? useMercuryTokens.theme().infoShimmer : tokens.info
+  const tail = count == "" ? "" : color.paint(` ${count}`, tokens.textMuted)
+  return color.paint(`${glyph} `, headerHue) + color.bold(label, headerHue) + tail
+}
+
+function rows(glyph: string, label: string, count: string, width: int, body: string[], action: string, hover: bool): string[] {
+  const tokens = useMercuryTokens.tokens()
+  const header = glyphs.padTo(headerText(glyph, label, count, action != "" && hover), innerWidth(width))
+  const head = action == "" ? header : click.bare(header, action)
+  return compositor.box([head, ...body], width, body.length + 3, color.ink(tokens.borderStrong), railPanelPad(width))
+}

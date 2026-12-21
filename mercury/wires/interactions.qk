@@ -1,0 +1,565 @@
+type Step = { kind: string, at: int, id: string, name: string, seal: string, sealFirst: bool, pieces: string[], open: bool, fields: Map<string, json.Value> }
+
+type Stream = { steps: Step[], status: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, asked: int, promptTokens: int }
+
+function body(r: dialog.Request): string {
+  const responseMedia = r.responseMedia ?? []
+  const native = (r.deferral ?? "") == "gemini-native"
+  let deferredNames: string[] = []
+  for (const tool of r.tools) {
+    if (native && tool.deferred == true) {
+      deferredNames.push(tool.name)
+    }
+  }
+  let out: string[] = ["{\"model\":"]
+  json.quote(r.model, out)
+  out.push(",\"input\":[")
+  let names: Map<string, string> = new Map()
+  let gap = ""
+  let open = ""
+  let linked: Linked = { at: 0, restFirst: false, items: [] }
+  const note = native ? foldReloadNote(r.foldReloadNames ?? [], deferredNames) : null
+  if (note != null) {
+    userItem(out, open, gap, linked)
+    out.push("{\"type\":\"text\",\"text\":")
+    json.quote(note, out)
+    out.push("}")
+  }
+  const chat = r.chatSystem
+  for (const turn of r.history) {
+    const own = turn.role == "assistant" ? "model_output" : "user_input"
+    let shadow = ""
+    for (const part of turn.parts) {
+      const shadowed = shadow
+      shadow = ""
+      switch (part.kind) {
+        case "text":
+          if (part.text != "") {
+            if (own == "user_input") {
+              userItem(out, open, gap, linked)
+            } else {
+              settle(out, linked)
+              enter(out, open, gap, own)
+            }
+            out.push("{\"type\":\"text\",\"text\":")
+            json.quote(part.text, out)
+            out.push("}")
+          }
+        case "image":
+          const imageUri = part.uri ?? ""
+          if (imageUri != "") {
+            pinnedItem(out, open, gap, linked, `{"type":${part.media.startsWith("image/") ? "\"image\"" : "\"document\""},"uri":${json.stringify(imageUri)},"mime_type":${json.stringify(part.media)}}`)
+            continue
+          }
+          userItem(out, open, gap, linked)
+          inlineMedia(part.media, part.data, out)
+        case "document":
+          const documentUri = part.uri ?? ""
+          if (documentUri != "") {
+            pinnedItem(out, open, gap, linked, `{"type":"document","uri":${json.stringify(documentUri)},"mime_type":${json.stringify(part.media)}}`)
+            continue
+          }
+          userItem(out, open, gap, linked)
+          out.push("{\"type\":\"document\",\"mime_type\":")
+          json.quote(part.media, out)
+          out.push(",\"data\":")
+          json.quote(part.data, out)
+          out.push("}")
+        case "thinking":
+          settle(out, linked)
+          place(out, open, gap)
+          out.push(part.text)
+          shadow = part.id
+        case "call":
+          names.set(part.id, part.name)
+          if (shadowed == "" || shadowed != part.id) {
+            settle(out, linked)
+            place(out, open, gap)
+            call(part.id, part.name, geminiImplicitCache.geminiInteractionsReplayArguments(r.model, part.text), geminiCodec.GEMINI_SKIP_SIGNATURE_VALIDATION, out)
+          }
+        case "result":
+          settle(out, linked)
+          place(out, open, gap)
+          out.push("{\"type\":\"function_result\",\"call_id\":")
+          json.quote(part.id, out)
+          const name = names.get(part.id)
+          if (name != null) {
+            out.push(",\"name\":")
+            json.quote(name, out)
+          }
+          out.push(",\"result\":")
+          const pictures = resultPictures(part.images ?? [], part.blocks ?? [])
+          const nested = pictures.filter(picture => responseMedia.includes(picture.media))
+          if (nested.length == 0) {
+            json.quote(part.text, out)
+          } else {
+            out.push('[{"type":"text","text":')
+            json.quote(part.text, out)
+            out.push("}")
+            for (const picture of nested) {
+              out.push(",")
+              inlineMedia(picture.media, picture.data, out)
+            }
+            out.push("]")
+          }
+          out.push(part.failed ? ",\"is_error\":true}" : "}")
+          for (const picture of pictures) {
+            if (!responseMedia.includes(picture.media)) {
+              userItem(out, open, gap, linked)
+              inlineMedia(picture.media, picture.data, out)
+            }
+          }
+      }
+    }
+  }
+  if (chat != null && chat.turn != "") {
+    userItem(out, open, gap, linked)
+    out.push("{\"type\":\"text\",\"text\":")
+    json.quote(chat.turn, out)
+    out.push("}")
+  }
+  settle(out, linked)
+  if (open != "") {
+    out.push("]}")
+  }
+  out.push("],\"stream\":true,\"store\":false")
+  const system = chat == null ? dialog.instructions(r) : chat.system
+  if (system != "") {
+    out.push(",\"system_instruction\":")
+    json.quote(system, out)
+  }
+  if (r.tools.length > 0) {
+    let tools: string[] = []
+    const sorted = geminiImplicitCache.geminiImplicitCacheModel(r.model)
+    if (native) {
+      tools.push("{\"type\":\"tool_search\"}")
+      for (const name of [...deferredNames].sorted()) {
+        const tool = r.tools.find(each => each.name == name)
+        if (tool != null) {
+          const hint = searchHint(tool.searchHint ?? "")
+          tools.push(`${declared(tool, sorted)},"defer_loading":true${hint == "" ? "" : `,"short_description":${json.stringify(hint)}`}}`)
+        }
+      }
+    }
+    for (const tool of r.tools) {
+      if (!deferredNames.includes(tool.name)) {
+        tools.push(`${declared(tool, sorted)}}`)
+      }
+    }
+    out.push(`,"tools":[${tools.join(",")}]`)
+  }
+  let config: string[] = []
+  if (r.maxOutput > 0) {
+    config.push(`"max_output_tokens":${r.maxOutput}`)
+  }
+  if (r.effort != "") {
+    config.push(`"thinking_level":${json.stringify(r.effort)}`)
+  }
+  if (wirecore.text(wirecore.parse(r.extra ?? ""), "thinking_summaries") == "auto") {
+    config.push("\"thinking_summaries\":\"auto\"")
+  }
+  const forced = r.toolChoiceWire ?? ""
+  if (forced != "" && r.tools.length > 0) {
+    config.push(`"tool_choice":${forced}`)
+  }
+  out.push(`,"generation_config":{${config.join(",")}}}`)
+  return out.join("")
+}
+
+function inlineMedia(media: string, data: string, mut out: string[]) {
+  out.push(media.startsWith("image/") ? "{\"type\":\"image\",\"mime_type\":" : "{\"type\":\"document\",\"mime_type\":")
+  json.quote(media, out)
+  out.push(",\"data\":")
+  json.quote(data, out)
+  out.push("}")
+}
+
+function resultPictures(images: dialog.Picture[], blocks: dialog.Block[]): dialog.Picture[] {
+  if (images.length > 0 || blocks.length == 0) {
+    return images
+  }
+  let pictures: dialog.Picture[] = []
+  for (const block of blocks) {
+    if (block.kind == "image") {
+      pictures.push({ media: block.media, data: block.data })
+    }
+  }
+  return pictures
+}
+
+function declared(tool: dialog.Tool, sorted: bool): string {
+  const schema = wirecore.parse(tool.schema == "" ? "{}" : tool.schema)
+  const parameters = geminiCodec.codeAssistSchema(sorted && schema != null ? hash.sortKeysDeep(schema) : schema, geminiCodec.GEMINI_SCHEMA_GRAMMAR)
+  return `{"type":"function","name":${json.stringify(tool.name)}${tool.description == "" ? "" : `,"description":${json.stringify(tool.description)}`},"parameters":${json.stringify(parameters)}`
+}
+
+function searchHint(text: string): string {
+  let words: string[] = []
+  let word = ""
+  for (const c of text.split("")) {
+    if (c == " " || c == "\n" || c == "\t" || c == "\r" || c == "\f" || c == "\v") {
+      if (word != "") {
+        words.push(word)
+      }
+      word = ""
+    } else {
+      word += c
+    }
+  }
+  if (word != "") {
+    words.push(word)
+  }
+  return words.join(" ")
+}
+
+function foldReloadNote(reloaded: string[], deferredNames: string[]): string | null {
+  if (deferredNames.length == 0 || reloaded.length == 0) {
+    return null
+  }
+  let names: string[] = []
+  for (const name of reloaded) {
+    if (deferredNames.includes(name) && !names.includes(name)) {
+      names.push(name)
+    }
+  }
+  if (names.length == 0) {
+    return null
+  }
+  return `Tools loaded before the fold (${names.sorted().join(", ")}) are deferred again after compaction; search for each before calling it.`
+}
+
+type Linked = { at: int, restFirst: bool, items: string[] }
+
+function userItem(mut out: string[], mut open: string, mut gap: string, mut linked: Linked) {
+  const opening = open != "user_input"
+  enter(out, open, gap, "user_input")
+  if (opening) {
+    linked.at = out.length
+    linked.restFirst = true
+  }
+}
+
+function pinnedItem(mut out: string[], mut open: string, mut gap: string, mut linked: Linked, item: string) {
+  if (open != "user_input") {
+    enter(out, open, gap, "user_input")
+    linked.at = out.length
+    linked.restFirst = false
+  }
+  linked.items.push(item)
+}
+
+function settle(mut out: string[], mut linked: Linked) {
+  if (linked.items.length > 0) {
+    out = [...out.slice(0, linked.at), `${linked.items.join(",")}${linked.restFirst ? "," : ""}`, ...out.slice(linked.at)]
+    linked.items = []
+  }
+}
+
+function enter(mut out: string[], mut open: string, mut gap: string, kind: string) {
+  if (open == kind) {
+    out.push(",")
+    return
+  }
+  if (open != "") {
+    out.push("]}")
+  }
+  out.push(gap)
+  out.push(`{"type":"${kind}","content":[`)
+  gap = ","
+  open = kind
+}
+
+function place(mut out: string[], mut open: string, mut gap: string) {
+  if (open != "") {
+    out.push("]}")
+    open = ""
+  }
+  out.push(gap)
+  gap = ","
+}
+
+function startFor(asked: int, promptTokens: int): Stream {
+  return { steps: [], status: "", done: false, usage: wirecore.unknown(), fault: null, asked, promptTokens }
+}
+
+function feed(mut state: Stream, e: events.Event): dialog.Event[] {
+  let out: dialog.Event[] = []
+  if (state.done || state.fault != null || e.data == "[DONE]") {
+    return out
+  }
+  const data = wirecore.parse(e.data)
+  if (data == null || data.kind != "map") {
+    failed(state, out, "protocol", "The provider sent an event that could not be read.")
+    return out
+  }
+  const index = wirecore.number(data, "index")
+  switch (wirecore.text(data, "event_type")) {
+    case "interaction.status_update":
+      tally(state, out, wirecore.at(data, "usage"))
+    case "step.start":
+      begin(state, out, index, wirecore.at(data, "step"))
+    case "step.delta":
+      if (index >= 0) {
+        grow(state, out, index, wirecore.at(data, "delta"))
+        tally(state, out, wirecore.at(wirecore.at(data, "metadata"), "total_usage"))
+      }
+    case "step.stop":
+      const stopped = slot(state, index)
+      if (stopped >= 0) {
+        close(state, out, stopped)
+        tally(state, out, wirecore.at(data, "usage"))
+      }
+    case "interaction.completed":
+      complete(state, out, wirecore.at(data, "interaction"))
+    case "error":
+      failed(state, out, sort(wirecore.text(wirecore.at(data, "error"), "code")), "The provider reported an error in the middle of the reply.")
+  }
+  return out
+}
+
+function slot(state: Stream, index: int): int {
+  for (let i = 0; i < state.steps.length; i += 1) {
+    if (state.steps[i].at == index && state.steps[i].open) {
+      return i
+    }
+  }
+  return -1
+}
+
+function shownKind(type: string): string {
+  return type == "thought" || type == "model_output" || type == "function_call" || type == "tool_search_call" || type == "tool_search_result" ? type : ""
+}
+
+function deltaKind(type: string): string {
+  return type == "text" ? "model_output" : type == "arguments_delta" ? "function_call" : type == "thought_summary" || type == "thought_signature" ? "thought" : type == "tool_search_call" || type == "tool_search_result" ? type : ""
+}
+
+function withFields(mut fields: Map<string, json.Value>, given: json.Value) {
+  if (given == null || given.kind != "map") {
+    return
+  }
+  for (const [name, value] of given.map) {
+    if (name != "type" && !(name == "signature" && value != null && value.kind == "string" && value == "")) {
+      fields.set(name, value)
+    }
+  }
+}
+
+function open(mut state: Stream, mut out: dialog.Event[], index: int, kind: string, step: json.Value): int {
+  const seal = kind == "thought" || kind == "function_call" ? wirecore.text(step, "signature") : ""
+  let fields: Map<string, json.Value> = new Map()
+  if (kind == "tool_search_call" || kind == "tool_search_result") {
+    withFields(fields, step)
+  }
+  const id = wirecore.text(step, "id")
+  const name = wirecore.text(step, "name")
+  state.steps.push({ kind, at: index, id, name, seal, sealFirst: seal != "", pieces: [], open: true, fields })
+  const at = state.steps.length - 1
+  if (kind == "function_call") {
+    out.push(wirecore.event("call_start", at, id, name, ""))
+    const lead = wirecore.at(step, "arguments")
+    if (lead != null && lead.kind == "map" && lead.map.size > 0) {
+      add(state, out, at, "arguments", json.stringify(lead))
+    }
+  }
+  return at
+}
+
+function begin(mut state: Stream, mut out: dialog.Event[], index: int, step: json.Value) {
+  const type = wirecore.text(step, "type")
+  const kind = shownKind(type)
+  if (index < 0 || step == null || kind == "") {
+    failed(state, out, "protocol", `Gemini returned a step this chat cannot display (${type == "" ? "undefined" : type})`)
+    return
+  }
+  if (slot(state, index) >= 0) {
+    return
+  }
+  const at = open(state, out, index, kind, step)
+  const shown = kind == "model_output" ? "text" : kind == "thought" ? "thinking" : ""
+  if (shown != "") {
+    for (const item of wirecore.list(step, kind == "thought" ? "summary" : "content")) {
+      add(state, out, at, shown, wirecore.text(item, "text"))
+    }
+  }
+}
+
+function grow(mut state: Stream, mut out: dialog.Event[], index: int, delta: json.Value) {
+  const type = wirecore.text(delta, "type")
+  if (delta == null || type == "text_annotation_delta") {
+    return
+  }
+  const kind = deltaKind(type)
+  if (kind == "") {
+    failed(state, out, "protocol", `Gemini returned content this chat cannot display (${type == "" ? "undefined" : type})`)
+    return
+  }
+  let at = slot(state, index)
+  if (at < 0) {
+    at = open(state, out, index, kind, kind == "tool_search_call" || kind == "tool_search_result" ? wirecore.parse(`{"type":${json.stringify(type)}}`) : null)
+  }
+  const step = state.steps[at]
+  if (step.kind == "tool_search_call" || step.kind == "tool_search_result") {
+    if (step.kind == type) {
+      let fields = step.fields
+      withFields(fields, delta)
+      state.steps[at].fields = fields
+    }
+    return
+  }
+  if (type == "thought_signature") {
+    const seal = wirecore.text(delta, "signature")
+    if (seal != "" && step.kind != "model_output") {
+      state.steps[at].seal = seal
+    }
+    return
+  }
+  if (type == "thought_summary" && step.kind == "thought") {
+    add(state, out, at, "thinking", wirecore.text(wirecore.at(delta, "content"), "text"))
+  } else if (type == "text" && step.kind == "model_output") {
+    add(state, out, at, "text", wirecore.text(delta, "text"))
+  } else if (type == "arguments_delta" && step.kind == "function_call") {
+    add(state, out, at, "arguments", wirecore.text(delta, "arguments"))
+  }
+}
+
+function add(mut state: Stream, mut out: dialog.Event[], at: int, kind: string, piece: string) {
+  if (piece != "") {
+    state.steps[at].pieces.push(piece)
+    out.push(wirecore.event(kind, at, "", "", piece))
+  }
+}
+
+function close(mut state: Stream, mut out: dialog.Event[], at: int) {
+  state.steps[at].open = false
+  const step = state.steps[at]
+  if (step.kind != "function_call") {
+    return
+  }
+  for (let i = 0; i < at; i += 1) {
+    if (state.steps[i].kind == "function_call" && state.steps[i].id == step.id) {
+      failed(state, out, "protocol", "Gemini repeated a function call id")
+      return
+    }
+  }
+  out.push(wirecore.event("call_stop", at, step.id, step.name, object(step.pieces.join(""))))
+}
+
+function complete(mut state: Stream, mut out: dialog.Event[], interaction: json.Value) {
+  for (let i = 0; i < state.steps.length; i += 1) {
+    if (state.steps[i].open) {
+      close(state, out, i)
+    }
+  }
+  tally(state, out, wirecore.at(interaction, "usage"))
+  const status = wirecore.text(interaction, "status")
+  state.done = true
+  switch (status) {
+    case "completed":
+    case "requires_action":
+    case "incomplete":
+      state.status = status
+      out.push(wirecore.event("stop", -1, "", "", status))
+    case "failed":
+    case "cancelled":
+      failed(state, out, "overloaded", "The provider failed or cancelled the reply.")
+    default:
+      failed(state, out, "protocol", "The provider ended the reply in an unknown state.")
+  }
+}
+
+function tally(mut state: Stream, mut out: dialog.Event[], usage: json.Value) {
+  if (usage != null && usage.kind == "map") {
+    state.usage = geminiInteractionsUsage.geminiInteractionsUsage(usage, state.steps.map(step => step.kind), state.asked, state.promptTokens)
+    out.push({ kind: "usage", index: -1, id: "", name: "", text: "", usage: state.usage, fault: null })
+  }
+}
+
+function failed(mut state: Stream, mut out: dialog.Event[], kind: string, message: string) {
+  state.fault = wirecore.fault(kind, message)
+  out.push({ kind: "error", index: -1, id: "", name: "", text: "", usage: null, fault: state.fault })
+}
+
+function sort(code: string): string {
+  switch (code) {
+    case "resource_exhausted":
+      return "rate_limit"
+    case "unauthenticated":
+    case "permission_denied":
+      return "auth"
+    case "invalid_argument":
+    case "failed_precondition":
+    case "not_found":
+      return "bad_request"
+  }
+  return "overloaded"
+}
+
+function finish(state: Stream): dialog.Reply {
+  let reply: dialog.Reply = { parts: [], stop: state.status, usage: state.usage, fault: state.fault }
+  if (reply.fault == null && !state.done) {
+    reply.fault = wirefault.transport("cut_off")
+  }
+  const sound = reply.fault == null
+  for (const step of state.steps) {
+    const whole = step.pieces.join("")
+    if (step.kind == "model_output" && whole != "") {
+      reply.parts.push(dialog.text(whole))
+    } else if (sound && step.kind == "thought" && (step.seal != "" || whole != "")) {
+      reply.parts.push(dialog.thinking("", thought(step)))
+    } else if (sound && step.kind == "function_call" && state.status == "requires_action") {
+      let replay: string[] = []
+      call(step.id, step.name, object(whole), step.seal, replay)
+      reply.parts.push(dialog.thinking(step.id, replay.join("")))
+      reply.parts.push(dialog.call(step.id, step.name, object(whole)))
+    } else if (sound && (step.kind == "tool_search_call" || step.kind == "tool_search_result")) {
+      let native: Map<string, json.Value> = new Map()
+      native.set("type", step.kind)
+      for (const [name, value] of step.fields) {
+        native.set(name, value)
+      }
+      reply.parts.push(dialog.thinking("", json.stringify(native)))
+    }
+  }
+  return reply
+}
+
+function thought(step: Step): string {
+  let out: string[] = ["{\"type\":\"thought\""]
+  if (step.sealFirst) {
+    sign(step.seal, out)
+  }
+  if (step.pieces.length > 0) {
+    out.push(",\"summary\":[{\"type\":\"text\",\"text\":")
+    json.quote(step.pieces.join(""), out)
+    out.push("}]")
+  }
+  if (!step.sealFirst) {
+    sign(step.seal, out)
+  }
+  out.push("}")
+  return out.join("")
+}
+
+function call(id: string, name: string, args: string, seal: string, mut out: string[]) {
+  out.push("{\"type\":\"function_call\",\"id\":")
+  json.quote(id, out)
+  out.push(",\"name\":")
+  json.quote(name, out)
+  out.push(",\"arguments\":")
+  const parsed = wirecore.parse(object(args))
+  out.push(parsed == null ? object(args) : json.stringify(parsed))
+  sign(seal, out)
+  out.push("}")
+}
+
+function sign(seal: string, mut out: string[]) {
+  if (seal != "") {
+    out.push(",\"signature\":")
+    json.quote(seal, out)
+  }
+}
+
+function object(text: string): string {
+  return text == "" ? "{}" : text
+}

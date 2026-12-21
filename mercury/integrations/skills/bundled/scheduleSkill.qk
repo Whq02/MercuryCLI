@@ -1,0 +1,20 @@
+function skill(): loadSkillsDir.Skill {
+  let made = bundledSkills.blank("schedule", skillScheduleWords.DESCRIPTION.today, skillScheduleWords.DESCRIPTION.text)
+  made.allowedTools = [namesCron.CRON_CREATE_TOOL_NAME, namesCron.CRON_DELETE_TOOL_NAME, namesCron.CRON_LIST_TOOL_NAME, "AskUserQuestion"]
+  return made
+}
+
+function daemonStatusLine(): string uses files, shell, network, clock, random, screen {
+  const found = status.getMercuryDaemonStatus() catch {
+    return skillScheduleWords.SCHEDULE_DAEMON_UNKNOWN.text
+  }
+  const daemon = found.daemon
+  if (daemon != null) {
+    return prompts.scheduleDaemonRunning(daemon.pid, daemon.uptimeSec, daemon.dir, found.controlReachable)
+  }
+  return prompts.scheduleDaemonStopped(product.binaryName())
+}
+
+function prompt(args: string): string uses files, shell, network, clock, random, screen {
+  return prompts.scheduleSkillPrompt(daemonStatusLine(), filesCwd.getCwd(""), cron.timeZone(), args.trim())
+}

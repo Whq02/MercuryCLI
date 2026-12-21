@@ -1,0 +1,53 @@
+type Namespace = "crew" | "language" | "syntax" | "checks" | "project" | "web_tools" | "documents" | "memory" | "jobs" | "schedule" | "resources"
+
+type Group = { name: Namespace, description: string, tools: string[] }
+
+const GROUPS: Group[] = [
+  { name: "crew", description: responseGroupWords.CREW.text, tools: ["Crewmate", "ResumeCrewmate", "AskAdvisor", "AskUserQuestion", "Skill"] },
+  { name: "language", description: responseGroupWords.LANGUAGE.text, tools: ["LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest"] },
+  { name: "syntax", description: responseGroupWords.SYNTAX.text, tools: ["AstSearch", "AstEdit", "Structure", "NotebookEdit", "ChangeSet"] },
+  { name: "checks", description: responseGroupWords.CHECKS.text, tools: ["Debug", "Test", "Launch", "Journey"] },
+  { name: "project", description: responseGroupWords.PROJECT.text, tools: ["Git", "EnterWorktree", "ExitWorktree", "Transaction", "Inspect", "Journal"] },
+  { name: "web_tools", description: responseGroupWords.WEB.text, tools: ["Browser", "WebFetch", "WebSearch", "Computer"] },
+  { name: "documents", description: responseGroupWords.DOCUMENTS.text, tools: ["Document", "Copyedit", "Paraphrase", "ParaphraseStatus", "Video", "JevEval"] },
+  { name: "memory", description: responseGroupWords.MEMORY.text, tools: ["RecordConvention", "Retain", "Recall", "Reflect", "Correct", "Checkpoint", "Rewind", "ContextLeft"] },
+  { name: "jobs", description: responseGroupWords.JOBS.text, tools: ["Service", "Monitor", "Sleep", "TaskStop", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList", "PowerShell"] },
+  { name: "schedule", description: responseGroupWords.SCHEDULE.text, tools: ["CronCreate", "CronList", "CronDelete", "ScheduleWakeup"] },
+  { name: "resources", description: responseGroupWords.RESOURCES.text, tools: ["ListMcpResources", "ReadMcpResource"] },
+]
+
+const EAGER = ["Bash", "Glob", "Grep", "Read", "Edit", "Write", "Eval", "CrewBoard", "ToolSearch", "StructuredOutput"]
+
+function eager(toolName: string): bool {
+  return EAGER.includes(toolName)
+}
+
+function name(toolName: string): string {
+  if (toolName.startsWith("mcp__")) {
+    const end = toolName.indexOf("__", 5)
+    if (end > 5 && end - 5 <= mcpToolNames.WIRE_TOOL_NAME_MAX - 4) {
+      const server = toolName.slice(5, end)
+      return (server.startsWith("_") ? "mcp-" : "mcp_") + server
+    }
+  }
+  for (const group of GROUPS) {
+    if (group.tools.includes(toolName)) return group.name
+  }
+  return "extensions"
+}
+
+function description(groupName: string): string {
+  if (groupName.startsWith("mcp_") || groupName.startsWith("mcp-")) {
+    return resultText.fill(responseGroupWords.SERVER.text, [["server", groupName.slice(4)]])
+  }
+  for (const group of GROUPS) {
+    if (group.name == groupName) return group.description
+  }
+  return responseGroupWords.EXTENSIONS.text
+}
+
+function entry(t: dialog.Tool): dialog.Tool {
+  if (t.deferred != true) return t
+  const group = name(t.name)
+  return { ...t, searchGroup: group, searchGroupDescription: description(group) }
+}

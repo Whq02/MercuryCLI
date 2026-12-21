@@ -1,0 +1,9 @@
+function choose(model: string): route.Target | null {
+  return model.includes("/") ? null : homeLane(model)
+}
+
+function homeLane(model: string): route.Target {
+  const m = builtInModelTable.familyDefaultsModel(model).toLowerCase()
+  const variant = familyPins.messagesVariant(m)
+  return { family: "anthropic", wire: "anthropic", host: "api.anthropic.com", port: 443, path: "/v1/messages", model: model, auth: "x-api-key", variant: variant }
+}

@@ -1,0 +1,197 @@
+failure ServerAddressRefused { message: string }
+
+type RememberedServer = { root: string, kind: compatWire.LocalServerKind, cwd?: string, name?: string, typed?: bool, startNeed?: localFitEvaluate.LocalStartNeed }
+
+type ServerTarget = { kind: compatWire.LocalServerKind, root: string }
+
+type GgufService = { cwd: string, name: string, startNeed?: localFitEvaluate.LocalStartNeed }
+
+const KINDS = ["ollama", "lmstudio", "vllm", "llamacpp", "mercury", "openai-compatible"]
+const LOOPBACK_ROOT = regex.compile("^http:\\/\\/127\\.0\\.0\\.1:\\d{1,5}$", "")
+
+function registry(): string uses files, shell {
+  return paths.join(filesPath.style(), paths.join(filesPath.style(), envUtils.getMercuryHome() ?? "", "local-setup"), "gguf-servers.json")
+}
+
+function loopbackRoot(root: string): bool {
+  if (!regex.test(LOOPBACK_ROOT, root)) {
+    return false
+  }
+  const url = webUrl.parse(root)
+  return url != null && url.port != "" && int(url.port) > 0
+}
+
+function typedRoot(root: string): bool {
+  const url = webUrl.parse(root)
+  return url != null && (url.protocol == "http:" || url.protocol == "https:") && url.username == "" && url.password == "" && url.pathname == "/" && url.search == "" && url.hash == "" && root == webUrl.origin(url)
+}
+
+function kindOf(word: string): compatWire.LocalServerKind | null {
+  match (word) {
+    "ollama" => { return "ollama" },
+    "lmstudio" => { return "lmstudio" },
+    "vllm" => { return "vllm" },
+    "llamacpp" => { return "llamacpp" },
+    "mercury" => { return "mercury" },
+    "openai-compatible" => { return "openai-compatible" },
+    _ => { return null }
+  }
+}
+
+function startNeedOf(value: json.Value): localFitEvaluate.LocalStartNeed | null {
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  const need = value.map.get("needBytes")
+  const card = value.map.get("onDiscreteCard")
+  if (need == null || need.kind != "int" || card == null || card.kind != "bool") {
+    return null
+  }
+  return need.int >= 0 ? { needBytes: need.int, onDiscreteCard: card.bool } : null
+}
+
+function entryOf(row: json.Value): RememberedServer | null {
+  if (row == null) {
+    return null
+  }
+  if (row.kind == "string") {
+    return loopbackRoot(row.string) ? { root: row.string, kind: "llamacpp" } : null
+  }
+  if (row.kind != "map") {
+    return null
+  }
+  const root = wirecore.text(row, "root")
+  const kind = kindOf(wirecore.text(row, "kind"))
+  const marker = row.map.get("typed")
+  const typed = marker != null && marker.kind == "bool" && marker.bool
+  if (root == "" || kind == null) {
+    return null
+  }
+  if (typed ? !typedRoot(root) : !loopbackRoot(root)) {
+    return null
+  }
+  let entry: RememberedServer = { root, kind }
+  const cwd = row.map.get("cwd")
+  const name = row.map.get("name")
+  if (cwd != null && cwd.kind == "string" && name != null && name.kind == "string") {
+    entry.cwd = cwd.string
+    entry.name = name.string
+  }
+  if (typed) {
+    entry.typed = true
+  }
+  const need = startNeedOf(row.map.get("startNeed"))
+  if (need != null) {
+    entry.startNeed = need
+  }
+  return entry
+}
+
+function readForWrite(): RememberedServer[] uses files, shell, clock, random, screen fails files.Denied {
+  let raw = ""
+  try {
+    raw = files.read(registry())
+  } catch (e: files.NotFound) {
+    return []
+  }
+  const rows = json.parse(raw) catch {
+    errorLog.logError(`the remembered GGUF servers ${registry()} could not be read: it is not valid JSON`)
+    return []
+  }
+  if ((rows == null || rows.kind != "list")) {
+    errorLog.logError(`the remembered GGUF servers ${registry()} could not be read: it is not a JSON array`)
+    return []
+  }
+  let kept: RememberedServer[] = []
+  for (const row of rows.list) {
+    const entry = entryOf(row)
+    if (entry != null) {
+      kept.push(entry)
+    }
+  }
+  return kept
+}
+
+function rowOf(row: RememberedServer): json.Value {
+  if (row.kind == "llamacpp" && row.cwd == null && row.typed == null) {
+    return { kind: "string", string: row.root }
+  }
+  let m: Map<string, json.Value> = new Map()
+  m.set("root", { kind: "string", string: row.root })
+  m.set("kind", { kind: "string", string: row.kind })
+  const cwd = row.cwd
+  const name = row.name
+  if (cwd != null && name != null) {
+    m.set("cwd", { kind: "string", string: cwd })
+    m.set("name", { kind: "string", string: name })
+  }
+  if (row.typed == true) {
+    m.set("typed", { kind: "bool", bool: true })
+  }
+  const need = row.startNeed
+  if (need != null) {
+    m.set("startNeed", { kind: "map", map: { needBytes: { kind: "int", int: need.needBytes }, onDiscreteCard: { kind: "bool", bool: need.onDiscreteCard } } })
+  }
+  return { kind: "map", map: m }
+}
+
+function write(rows: RememberedServer[]) uses files, shell, clock, random fails durablePublish.DurablePublishError {
+  fileStore.publishAtomicSync(registry(), `${json.stringify({ kind: "list", list: rows.map(row => rowOf(row)) })}\n`, { mode: 0o600 })
+}
+
+function rememberedServers(): RememberedServer[] uses files, shell, clock, random, screen {
+  const rows = readForWrite() catch (e: files.Denied) {
+    errorLog.logError(`the remembered GGUF servers ${registry()} could not be read: ${e}`)
+    return []
+  }
+  return rows
+}
+
+function ggufServerRoots(): string[] uses files, shell, clock, random, screen {
+  return rememberedServers().filter(row => row.kind == "llamacpp" && row.typed == null).map(row => row.root)
+}
+
+function rememberedServerTargets(): ServerTarget[] uses files, shell, clock, random, screen {
+  return rememberedServers().map(row => ({ kind: row.kind, root: row.root }))
+}
+
+function ggufServiceOf(root: string): GgufService | null uses files, shell, clock, random, screen {
+  const row = rememberedServers().find(entry => entry.root == root && entry.cwd != null && entry.name != null)
+  if (row == null) {
+    return null
+  }
+  let service: GgufService = { cwd: row.cwd ?? "", name: row.name ?? "" }
+  const need = row.startNeed
+  if (need != null) {
+    service.startNeed = need
+  }
+  return service
+}
+
+function rememberGgufServer(root: string, service: GgufService | null) uses files, shell, clock, random, screen fails files.Denied, durablePublish.DurablePublishError {
+  let rows = readForWrite().filter(row => row.root != root)
+  let entry: RememberedServer = { root, kind: "llamacpp" }
+  if (service != null) {
+    entry.cwd = service.cwd
+    entry.name = service.name
+    const need = service.startNeed
+    if (need != null) {
+      entry.startNeed = need
+    }
+  }
+  rows.push(entry)
+  write(rows)
+}
+
+function forgetGgufServer(root: string) uses files, shell, clock, random, screen fails files.Denied, durablePublish.DurablePublishError {
+  write(readForWrite().filter(row => row.root != root))
+}
+
+function rememberServerAddress(root: string, kind: compatWire.LocalServerKind) uses files, shell, clock, random, screen fails ServerAddressRefused, files.Denied, durablePublish.DurablePublishError {
+  if (!typedRoot(root)) {
+    fail ServerAddressRefused { message: "Type an address such as http://192.168.1.20:8080: http or https, a host and a port, nothing after it." }
+  }
+  let rows = readForWrite().filter(row => row.root != root)
+  rows.push({ root, kind, typed: true })
+  write(rows)
+}

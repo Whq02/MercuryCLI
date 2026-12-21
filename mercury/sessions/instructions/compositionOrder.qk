@@ -1,0 +1,39 @@
+const SHARED_INSTRUCTION_FILE = "AGENTS.md"
+
+const WINDSURF_LEGACY_GLOBAL = ".windsurf/global_rules.md"
+
+const WINDSURF_PREFERRED_GLOBAL = ".devin/global_rules.md"
+
+const AGENTS_MD: instructionContracts.InstructionConvention = { id: "agents-md", family: "shared", fallback: true, label: "AGENTS.md", belowHome: false, nearestOnly: false, guides: ["AGENTS.md"], locals: [], ruleSources: [], instructionFileNames: ["AGENTS.md"], rules: null }
+
+const SHARED_CONVENTIONS: instructionContracts.InstructionConvention[] = [
+  AGENTS_MD,
+  sharedFormat.sharedFormat("agent-folders", "shared folder", [".agent/AGENTS.md", ".agents/AGENTS.md"], [], [".agent/rules", ".agents/rules"], { failsOpen: false, accepts: sharedFormat.acceptsMdOrMdc, read: sharedFormat.agentFoldersRead }, false),
+  sharedFormat.sharedFormat("claude", "Claude Code", ["CLAUDE.md", ".claude/CLAUDE.md"], ["CLAUDE.local.md"], [".claude/rules"], { failsOpen: false, accepts: sharedFormat.acceptsMd, read: sharedFormat.claudeRead }, false),
+  sharedFormat.sharedFormat("gemini", "Gemini", ["GEMINI.md", ".gemini/GEMINI.md"], [], [], null, false),
+  sharedFormat.sharedFormat("copilot", "Copilot", [".github/copilot-instructions.md"], [], [".github/instructions"], { failsOpen: false, accepts: sharedFormat.acceptsInstructionsMd, read: sharedFormat.copilotRead }, false),
+  sharedFormat.sharedFormat("cursor", "Cursor", [], [], [".cursor/rules", ".cursorrules"], { failsOpen: false, accepts: sharedFormat.acceptsMdOrMdc, read: sharedFormat.cursorRead }, false),
+  sharedFormat.sharedFormat("windsurf", "Windsurf", [], [], [".windsurfrules", ".windsurf/global_rules.md", ".windsurf/rules", ".devin/global_rules.md", ".devin/rules"], { failsOpen: false, accepts: sharedFormat.acceptsMd, read: sharedFormat.windsurfRead }, false),
+  sharedFormat.sharedFormat("cline", "Cline", [], [], [".clinerules", ".cline/rules"], { failsOpen: true, accepts: sharedFormat.acceptsMd, read: sharedFormat.clineRead }, true),
+]
+
+function sharedFormatLabel(conventionId: string | null): string | null {
+  const found = SHARED_CONVENTIONS.find(convention => convention.id == conventionId)
+  return found == null ? null : found.label
+}
+
+function otherToolFormats(): instructionContracts.InstructionConvention[] {
+  return SHARED_CONVENTIONS.filter(convention => convention.belowHome)
+}
+
+function sharedRuleFormats(): instructionContracts.InstructionConvention[] {
+  return SHARED_CONVENTIONS.filter(convention => convention.rules != null)
+}
+
+function sharedRuleFormatOf(conventionId: string | null): instructionContracts.InstructionConvention | null {
+  return sharedRuleFormats().find(convention => convention.id == conventionId)
+}
+
+function conventionsForProfile(profile: instructionContracts.InstructionProfile): instructionContracts.InstructionConvention[] {
+  return profile == "native" ? [nativeSource.NATIVE] : [nativeSource.NATIVE, ...SHARED_CONVENTIONS]
+}

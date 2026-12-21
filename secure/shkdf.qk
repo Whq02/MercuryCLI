@@ -1,0 +1,26 @@
+function extract(bits: int, salt: int[], ikm: int[]): int[] {
+  return shmac.mac(bits, salt, ikm)
+}
+
+function expand(bits: int, prk: int[], info: int[], length: int): int[] | null {
+  const size = bits / 8
+  if (prk.length < size || length < 1 || length > 255 * size) {
+    return null
+  }
+  let out: int[] = []
+  let t: int[] = []
+  while (out.length < length) {
+    for (const b of info) {
+      t.push(b)
+    }
+    t.push(out.length / size + 1)
+    t = shmac.mac(bits, prk, t)
+    if (t.length != size) {
+      return null
+    }
+    for (const b of t) {
+      out.push(b)
+    }
+  }
+  return out.slice(0, length)
+}

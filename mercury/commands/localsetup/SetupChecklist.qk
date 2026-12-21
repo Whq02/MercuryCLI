@@ -1,0 +1,379 @@
+type LineShown = { state: ggufRoad.SetupLineState, words: string }
+
+type Done = { reason: "finished" | "stopped" | "ended", words: string }
+
+type ChecklistState = {
+  epoch: int,
+  title: string,
+  lines: Map<string, LineShown>,
+  ask: ggufRoad.SetupAsk | null,
+  cursor: int,
+  note: string | null,
+  done: Done | null,
+  answer: ggufRoad.SetupAnswer | null,
+  stop: bool,
+  input: input.Input | null,
+  version: int
+}
+
+type Row = { text: string, tone: "primary" | "secondary" | "muted" | "success" | "warning" | "info", bold: bool }
+
+type Shown = { asking: bool, rows: Row[], one: Row }
+
+type Pressed = { back: bool, close: bool, note: string | null }
+
+const CHECKLIST_KEYS = `\u{2191}\u{2193} choose${itemGap.GAP}\u{21b5} continue${itemGap.GAP}esc back to the list`
+const CHECKLIST_RUNNING_KEYS = "esc stops and goes back to the list"
+const CHECKLIST_DONE_KEYS = "\u{21b5} or esc closes"
+const TITLE_COLUMN = 12
+const ASK_STEP_MS = 50
+const REPAINT_MS = 100
+const INPUT_MAX = 400
+
+let checklist: ChecklistState = fresh(0, "")
+
+function fresh(epoch: int, title: string): ChecklistState {
+  let lines: Map<string, LineShown> = new Map()
+  for (const at of ggufRoad.SETUP_LINES) {
+    lines.set(at, { state: "waiting", words: "" })
+  }
+  return { epoch, title, lines, ask: null, cursor: 0, note: null, done: null, answer: null, stop: false, input: null, version: 0 }
+}
+
+function mark(state: ggufRoad.SetupLineState): string {
+  switch (state) {
+    case "waiting":
+      return " "
+    case "running":
+      return "\u{2026}"
+    case "done":
+      return "\u{2713}"
+    case "failed":
+      return "\u{2717}"
+  }
+}
+
+door function begin(title: string): int {
+  checklist = fresh(checklist.epoch + 1, title)
+  return checklist.epoch
+}
+
+door function current(): ChecklistState {
+  return checklist
+}
+
+door function emitted(epoch: int, event: ggufRoad.ChecklistEvent) {
+  if (checklist.epoch != epoch) {
+    return
+  }
+  match (event) {
+    { type: "line", line, state, words } => {
+      checklist.lines.set(line, { state, words })
+    },
+    { type: "note", words } => {
+      checklist.note = words
+    },
+    { type: "done", reason, words } => {
+      checklist.done = { reason, words }
+    }
+  }
+  checklist.version += 1
+}
+
+door function asked(epoch: int, ask: ggufRoad.SetupAsk) {
+  if (checklist.epoch == epoch) {
+    checklist = { ...checklist, ask, cursor: 0, answer: null, version: checklist.version + 1 }
+  }
+}
+
+door function answerTaken(epoch: int): ggufRoad.SetupAnswer | null {
+  if (checklist.epoch != epoch) {
+    return { kind: "stop" }
+  }
+  const answer = checklist.answer
+  if (answer != null) {
+    checklist = { ...checklist, answer: null, ask: null, cursor: 0, input: null, version: checklist.version + 1 }
+  }
+  return answer
+}
+
+door function stopped(epoch: int): bool {
+  return checklist.epoch != epoch || checklist.stop
+}
+
+door function versionOf(epoch: int): int {
+  return checklist.epoch == epoch ? checklist.version : -1
+}
+
+door function stopNow() {
+  checklist = { ...checklist, stop: true, answer: { kind: "stop" }, input: null }
+}
+
+door function answered(answer: ggufRoad.SetupAnswer) {
+  if (checklist.ask != null) {
+    checklist.answer = answer
+  }
+}
+
+door function moved(delta: int) {
+  const ask = checklist.ask
+  if (ask != null) {
+    checklist.cursor = max(0, min(ask.choices.length - 1, checklist.cursor + delta))
+  }
+}
+
+door function typing(field: input.Input | null) {
+  checklist.input = field
+}
+
+function asking(epoch: int, ask: ggufRoad.SetupAsk): ggufRoad.SetupAnswer uses clock, screen, files, shell {
+  asked(epoch, ask)
+  chat.repaint(clock.now())
+  while (true) {
+    const got = answerTaken(epoch)
+    if (got != null) {
+      chat.repaint(clock.now())
+      return got
+    }
+    if (stopped(epoch)) {
+      return { kind: "stop" }
+    }
+    pace.beat(ASK_STEP_MS, "the user's choice on the checklist")
+  }
+  return { kind: "stop" }
+}
+
+function repainting(epoch: int) uses clock, screen, files, shell {
+  let shown = -1
+  while (versionOf(epoch) >= 0) {
+    const now = versionOf(epoch)
+    if (now != shown) {
+      shown = now
+      chat.repaint(clock.now())
+    }
+    if (current().done != null && current().epoch == epoch) {
+      chat.repaint(clock.now())
+      return
+    }
+    pace.beat(REPAINT_MS, "the checklist's progress while an install runs")
+  }
+}
+
+function running(epoch: int, pick: ggufRoad.GgufPick) uses files, shell, network, clock, random, screen, secrets {
+  const painter = spawn repainting(epoch)
+  ggufRoad.runGgufChecklist(pick, { ask: ask => asking(epoch, ask), emit: event => emitted(epoch, event), stopped: () => stopped(epoch), switchModel: model => LocalSetupDialog.switchModel(model) }, {})
+  await painter
+  chat.repaint(clock.now())
+}
+
+function fit(text: string, width: int): string[] {
+  return wrap.lines(text, max(1, width))
+}
+
+function wrapped(lead: string, text: string, indent: string, width: int, tone: "primary" | "secondary" | "muted" | "success" | "warning" | "info", bold: bool): Row[] {
+  const parts = fit(text, max(1, width - indent.length))
+  let rows: Row[] = []
+  for (let index = 0; index < parts.length; index += 1) {
+    rows.push({ text: `${index == 0 ? lead : indent}${parts[index]}`, tone, bold })
+  }
+  return rows
+}
+
+function checklistRows(state: ChecklistState, width: int, budget: int): Row[] {
+  const pad = repeat(" ", 4 + TITLE_COLUMN).join("")
+  const gap: Row = { text: "", tone: "muted", bold: false }
+  let lines: Shown[] = []
+  for (const at of ggufRoad.SETUP_LINES) {
+    const shown = state.lines.get(at) ?? { state: "waiting", words: "" }
+    const ask = state.ask
+    const isAsking = ask != null && ask.line == at
+    const title = ggufRoad.setupLineWords(at).padEnd(TITLE_COLUMN, " ")
+    const tone: "primary" | "secondary" | "muted" | "success" | "warning" | "info" = isAsking ? "primary" : shown.state == "done" ? "success" : shown.state == "failed" ? "warning" : shown.state == "running" ? "info" : "secondary"
+    const choices: ggufRoad.SetupChoice[] = isAsking && ask != null ? ask.choices : []
+    const compact = choices.length > 1 && choices.every(choice => choice.short != null)
+    const head = isAsking && compact ? `${choices[state.cursor].words}${itemGap.GAP}\u{21b5} keeps it` : isAsking && ask != null ? ask.words : shown.words
+    const lead = `${isAsking ? "\u{276f} ?" : `  ${mark(shown.state)}`} ${title}`
+    const one: Row = { text: `${lead}${modelPickerFrame.fitClauses(head, max(1, width - wrap.width(lead)))}`, tone, bold: isAsking }
+    let rows = isAsking ? wrapped(lead, head, pad, width, tone, isAsking) : [one]
+    if (compact) {
+      let shorts: string[] = []
+      for (let index = 0; index < choices.length; index += 1) {
+        if (index != state.cursor) {
+          shorts.push(choices[index].short ?? "")
+        }
+      }
+      rows = rows.concat(wrapped(pad, shorts.join(itemGap.GAP), pad, width, "muted", false))
+    } else {
+      for (let index = 0; index < choices.length; index += 1) {
+        const on = index == state.cursor
+        rows = rows.concat(wrapped(`${pad}${on ? "\u{276f} " : "  "}`, choices[index].words, `${pad}  `, width, on ? "primary" : "secondary", on))
+      }
+    }
+    lines.push({ asking: isAsking, rows, one })
+  }
+  const ask = state.ask
+  const focused = ask != null && state.cursor < ask.choices.length ? ask.choices[state.cursor].note : null
+  const note = focused ?? state.note
+  const done = state.done
+  const doneRows = done != null && done.words != "" && !repeats(state) ? wrapped("", done.words, "", width, done.reason == "finished" ? "success" : "warning", true) : []
+  let notes = note != null ? wrapped("", note, "", width, "muted", false) : []
+  let gaps = true
+  let shown: Row[][] = lines.map(line => line.rows)
+  const tail = () => {
+    let out: Row[] = []
+    for (const rows of [notes, doneRows]) {
+      if (rows.length > 0) {
+        if (gaps) {
+          out.push(gap)
+        }
+        out = out.concat(rows)
+      }
+    }
+    return out
+  }
+  const count = () => {
+    let total = tail().length
+    for (const rows of shown) {
+      total += rows.length
+    }
+    return total
+  }
+  let yielding: int[] = []
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    if (!lines[index].asking) {
+      yielding.push(index)
+    }
+  }
+  for (const index of yielding) {
+    if (count() > budget) {
+      shown[index] = [lines[index].one]
+    }
+  }
+  if (count() > budget) {
+    gaps = false
+  }
+  for (const index of yielding) {
+    if (count() > budget) {
+      shown[index] = []
+    }
+  }
+  if (count() > budget) {
+    notes = []
+  }
+  let out: Row[] = []
+  for (const rows of shown) {
+    out = out.concat(rows)
+  }
+  return out.concat(tail())
+}
+
+function hintOf(state: ChecklistState): string {
+  if (state.done != null) {
+    return CHECKLIST_DONE_KEYS
+  }
+  if (state.ask != null) {
+    return CHECKLIST_KEYS
+  }
+  return CHECKLIST_RUNNING_KEYS
+}
+
+function repeats(state: ChecklistState): bool {
+  const words = state.done?.words ?? ""
+  return words != "" && ggufRoad.SETUP_LINES.some(at => state.lines.get(at)?.words == words)
+}
+
+function paint(row: Row, tokens: mercuryTokens.Tokens): string {
+  const tone = match (row.tone) {
+    "primary" => tokens.textPrimary,
+    "secondary" => tokens.textSecondary,
+    "muted" => tokens.textMuted,
+    "success" => tokens.success,
+    "warning" => tokens.warning,
+    "info" => tokens.info
+  }
+  const painted = color.paint(truncate.truncateToWidth(row.text, 100000), tone)
+  return row.bold ? style.paint(painted, { ...style.plain(), bold: true }) : painted
+}
+
+function focusedInput(state: ChecklistState): string | null {
+  const ask = state.ask
+  if (ask == null || state.cursor >= ask.choices.length) {
+    return null
+  }
+  return ask.choices[state.cursor].input ?? null
+}
+
+function SetupChecklist(width: int, rowBudget: int, tokens: mercuryTokens.Tokens): settingsPopup.Body {
+  const state = current()
+  const field = state.input
+  const placeholder = focusedInput(state)
+  const budget = max(1, rowBudget - (field != null ? 1 : 0))
+  const rows = checklistRows(state, width, budget).slice(0, budget).map(row => paint({ ...row, text: truncate.truncateToWidth(row.text, width) }, tokens))
+  if (field != null && placeholder != null) {
+    const drawn = BaseTextInput.BaseTextInput(field.text, field.at, max(1, width), 1, placeholder, "", -1, true, null, [], null)
+    const at = rows.length
+    rows.push(drawn.rows.length > 0 ? drawn.rows[0] : "")
+    return { rows, line: state.title, hint: hintOf(state), cursor: { row: at, column: max(0, drawn.column) } }
+  }
+  return { rows, line: state.title, hint: hintOf(state) }
+}
+
+function cleaned(text: string): string {
+  const flat = text.replaceAll("\r", "").replaceAll("\n", "").replaceAll("\t", "")
+  return flat.length > INPUT_MAX ? flat.slice(0, INPUT_MAX) : flat
+}
+
+function press(key: keys.Key, width: int): Pressed {
+  const state = current()
+  const done = state.done
+  if (key.name == "escape") {
+    if (state.input != null) {
+      typing(null)
+      return { back: false, close: false, note: null }
+    }
+    if (done != null) {
+      return { back: false, close: true, note: done.words == "" ? null : done.words }
+    }
+    stopNow()
+    return { back: true, close: false, note: null }
+  }
+  const field = state.input
+  const placeholder = focusedInput(state)
+  if (field != null && placeholder != null) {
+    if (key.name == "enter" && !key.shift && !key.alt) {
+      const text = field.text.trim()
+      const ask = state.ask
+      if (text != "" && ask != null) {
+        answered({ kind: "value", value: ask.choices[state.cursor].value, text })
+      }
+      return { back: false, close: false, note: null }
+    }
+    if (key.name == "up" || key.name == "down" || key.name == "enter") {
+      return { back: false, close: false, note: null }
+    }
+    const applied = input.apply(field, key, max(1, width), BaseTextInput.look(placeholder, "", 1, -1)).input
+    const text = cleaned(applied.text)
+    typing(text == applied.text ? applied : input.insert(input.create(history.create(0)), text))
+    return { back: false, close: false, note: null }
+  }
+  if (key.name == "up" || key.name == "down") {
+    moved(key.name == "up" ? -1 : 1)
+    return { back: false, close: false, note: null }
+  }
+  if (key.name == "enter") {
+    if (done != null) {
+      return { back: false, close: true, note: done.words == "" ? null : done.words }
+    }
+    const ask = state.ask
+    if (ask == null || state.cursor >= ask.choices.length) {
+      return { back: false, close: false, note: null }
+    }
+    const choice = ask.choices[state.cursor]
+    if (choice.input != null) {
+      typing(input.create(history.create(0)))
+      return { back: false, close: false, note: null }
+    }
+    answered({ kind: "value", value: choice.value })
+  }
+  return { back: false, close: false, note: null }
+}

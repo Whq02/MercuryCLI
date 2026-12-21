@@ -1,0 +1,42 @@
+const PATCH_FILE = regex.compile("^(?:file|create)\\s+(\\S+)(?=\\s|$)", "m")
+
+function patchFiles(patch: string): int {
+  let seen: string[] = []
+  for (const m of regex.all(PATCH_FILE, patch)) {
+    const name = regex.group(m, patch, 1) ?? ""
+    if (!seen.includes(name)) {
+      seen.push(name)
+    }
+  }
+  return seen.length
+}
+
+function getToolUseSummary(input: json.Value): string | null {
+  const op = wirecore.text(input, "op")
+  if (op == "") {
+    return null
+  }
+  const changes = wirecore.list(input, "changes")
+  if (changes.length > 0) {
+    return `${op} \u{b7} ${changes.length} file${changes.length == 1 ? "" : "s"}`
+  }
+  const patch = wirecore.text(input, "patch")
+  if (patch != "") {
+    const count = patchFiles(patch)
+    return count > 0 ? `${op} \u{b7} patch (${count} file${count == 1 ? "" : "s"})` : `${op} \u{b7} patch`
+  }
+  const plan = wirecore.text(input, "plan_id")
+  return plan != "" ? `${op} \u{b7} ${plan}` : op
+}
+
+function getActivityDescription(input: json.Value): string {
+  const op = wirecore.text(input, "op")
+  if (op == "") {
+    return "Change set"
+  }
+  return op == "apply" ? "Applying change set" : `Change set ${op}`
+}
+
+function isReadOnly(input: json.Value): bool {
+  return wirecore.text(input, "op") != "apply"
+}

@@ -1,0 +1,116 @@
+const REMINDER_OPEN = "<system-reminder>"
+const REMINDER_CLOSE = "</system-reminder>"
+
+type Write = { path: string, content: string }
+
+function withoutReminders(textIn: string): string {
+  let out = ""
+  let rest = textIn
+  while (true) {
+    const open = rest.indexOf(REMINDER_OPEN)
+    if (open < 0) {
+      return out + rest
+    }
+    const close = rest.indexOf(REMINDER_CLOSE, open)
+    if (close < 0) {
+      return out + rest
+    }
+    out += rest.slice(0, open)
+    rest = rest.slice(close + REMINDER_CLOSE.length)
+  }
+}
+
+function isStubReadResult(textIn: string): bool {
+  const start = textIn.trimStart()
+  return start.startsWith(prompts.FILE_UNCHANGED_STUB) || start.startsWith(pruneToolResults.REPEATED_RESULT_TAG)
+}
+
+function textField(input: json.Value, key: string): string {
+  const value = wirecore.at(input, key)
+  return value != null && value.kind == "string" ? value.string : ""
+}
+
+function seedReadFileCache(seat: string, history: dialog.Turn[]) uses files, shell {
+  if (history.length > 0 && fileStateCache.keys(seat).length == 0) {
+    extractReadFilesFromMessages(seat, history, filesCwd.getCwd(seat))
+  }
+}
+
+function extractReadFilesFromMessages(seat: string, history: dialog.Turn[], cwd: string) uses files, shell {
+  let reads: Map<string, string> = new Map()
+  let writes: Map<string, Write> = new Map()
+  let edits: Map<string, string> = new Map()
+  for (const turn of history) {
+    if (turn.role != "assistant") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind != "call") {
+        continue
+      }
+      const input = wirecore.parse(part.text)
+      if (input == null || input.kind != "map") {
+        continue
+      }
+      const rawPath = textField(input, "file_path")
+      if (rawPath == "") {
+        continue
+      }
+      const resolved = filesPath.expandPath(rawPath, cwd)
+      if (part.name == namesRead.READ_TOOL_NAME) {
+        if (wirecore.at(input, "offset") == null && wirecore.at(input, "limit") == null) {
+          reads.set(part.id, resolved)
+        }
+      } else if (part.name == namesWrite.WRITE_TOOL_NAME) {
+        const content = textField(input, "content")
+        if (content != "") {
+          writes.set(part.id, { path: resolved, content })
+        }
+      } else if (part.name == namesEdit.EDIT_TOOL_NAME) {
+        edits.set(part.id, resolved)
+      }
+    }
+  }
+  for (const turn of history) {
+    if (turn.role != "user") {
+      continue
+    }
+    const at = turn.at
+    for (const part of turn.parts) {
+      if (part.kind != "result" || part.failed) {
+        continue
+      }
+      const readPath = reads.get(part.id)
+      if (readPath != null) {
+        if (at == null || part.blocks != null || isStubReadResult(part.text)) {
+          continue
+        }
+        const bare = withoutReminders(part.text)
+        if (isStubReadResult(bare)) {
+          continue
+        }
+        let lines: string[] = []
+        for (const line of bare.split("\r\n").join("\n").split("\n")) {
+          lines.push(filesFile.stripLineNumberPrefix(line))
+        }
+        fileStateCache.set(seat, readPath, fileStateCache.held(lines.join("\n").trim(), at, null, null, false, false))
+        continue
+      }
+      const written = writes.get(part.id)
+      if (written != null) {
+        if (at != null) {
+          fileStateCache.set(seat, written.path, fileStateCache.held(written.content, at, null, null, false, false))
+        }
+        continue
+      }
+      const editPath = edits.get(part.id)
+      if (editPath != null) {
+        try {
+          const disk = files.read(editPath)
+          fileStateCache.set(seat, editPath, fileStateCache.held(disk, files.stat(editPath).modified / 1000000, null, null, false, false))
+        } catch (e: NotFound | Denied) {
+        }
+      }
+    }
+  }
+}

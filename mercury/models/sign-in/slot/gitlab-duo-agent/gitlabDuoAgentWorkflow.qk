@@ -1,0 +1,360 @@
+const GITLAB = "https://gitlab.com"
+const MOST_GROUP_PAGES = 50
+const MODELS_QUERY = "query mercury_gitlabDuoWorkflowAvailableModels($rootNamespaceId: GroupID!) { aiChatAvailableModels(rootNamespaceId: $rootNamespaceId) { defaultModel { name ref } selectableModels { name ref } pinnedModel { name ref } } }"
+const PROJECT_QUERY = "query mercury_gitlabDuoWorkflowProjectRootNamespace($fullPath: ID!) { project(fullPath: $fullPath) { namespace { id rootAncestor { id } } } }"
+
+type Project = { ref: string, id: string | null, root: string | null }
+
+type Rooted = { root: string, project: Project | null }
+
+function textOf(value: json.Value): string | null {
+  if (value != null && value.kind == "string" && value.string.trim() != "") {
+    return value.string.trim()
+  }
+  if (value != null && value.kind == "int") {
+    return `${value.int}`
+  }
+  return null
+}
+
+function rowsOf(value: json.Value): json.Value[] {
+  return value != null && value.kind == "list" ? value.list : []
+}
+
+function digits(text: string): bool {
+  return text != "" && text.bytes().every(b => b >= 48 && b <= 57)
+}
+
+function restId(id: string): string {
+  for (const prefix of ["gid://gitlab/Group/", "gid://gitlab/Namespace/"]) {
+    if (id.startsWith(prefix) && digits(id.slice(prefix.length))) {
+      return id.slice(prefix.length)
+    }
+  }
+  return id
+}
+
+function graphId(id: string): string {
+  return digits(id) ? `gid://gitlab/Group/${id}` : id
+}
+
+function rest(run: slotSignIn.Run, token: string, path: string): slotSignIn.Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  return slotIo.fetch(run, "GET", `${GITLAB}${path}`, { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${token}` }, "")
+}
+
+function refusal(answer: slotSignIn.Answer, what: string): string {
+  const raw = answer.text.trim()
+  const body = wirecore.parse(raw)
+  const detail = textOf(wirecore.at(body, "message")) ?? textOf(wirecore.at(body, "error_description")) ?? textOf(wirecore.at(wirecore.at(body, "error"), "message")) ?? textOf(wirecore.at(body, "error")) ?? (raw == "" ? null : raw.slice(0, 300))
+  return `GitLab did not ${what} (HTTP ${answer.status}${detail != null ? `: ${detail}` : ""}).`
+}
+
+function graphql(run: slotSignIn.Run, token: string, query: string, variables: Map<string, json.Value>, what: string): json.Value uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  let sent: Map<string, json.Value> = { query, variables: { kind: "map", map: variables } }
+  const answer = slotIo.fetch(run, "POST", `${GITLAB}/api/graphql`, { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${token}` }, json.stringify({ kind: "map", map: sent }))
+  if (answer.status < 200 || answer.status > 299) {
+    fail slotSignIn.Failed { message: refusal(answer, what) }
+  }
+  return wirecore.at(wirecore.parse(answer.text), "data")
+}
+
+function enabled(group: json.Value, key: string): bool {
+  const value = wirecore.at(group, key)
+  return value != null && value.kind == "bool" && value.bool
+}
+
+function groupOf(run: slotSignIn.Run, token: string): string uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  let first: string | null = null
+  let page: string | null = "1"
+  for (let count = 0; count < MOST_GROUP_PAGES && page != null; count += 1) {
+    const answer = rest(run, token, `/api/v4/groups?top_level_only=true&per_page=100&order_by=name&sort=asc&page=${percent.encode(page ?? "")}`)
+    if (answer.status < 200 || answer.status > 299) {
+      fail slotSignIn.Failed { message: refusal(answer, "list your groups") }
+    }
+    for (const group of rowsOf(wirecore.parse(answer.text))) {
+      const id = textOf(wirecore.at(group, "id"))
+      if (id != null && (enabled(group, "duo_features_enabled") || enabled(group, "duo_core_features_enabled"))) {
+        return id
+      }
+      first ??= id
+    }
+    const next = answer.headers.get("x-next-page")
+    page = next != null && next.trim() != "" ? next.trim() : null
+  }
+  if (first == null) {
+    fail slotSignIn.Failed { message: "GitLab names no top-level group for this account, and GitLab Duo Agent runs in one. Set GITLAB_DUO_NAMESPACE_ID to a group with GitLab Duo, then try again." }
+  }
+  return first ?? ""
+}
+
+function projectOf(run: slotSignIn.Run, token: string, named: string): Project uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  const answer = rest(run, token, `/api/v4/projects/${percent.encode(named)}`)
+  const project = answer.status >= 200 && answer.status <= 299 ? wirecore.parse(answer.text) : null
+  const id = textOf(wirecore.at(project, "id")) ?? (digits(named) ? named : null)
+  const path = textOf(wirecore.at(project, "path_with_namespace")) ?? (named.includes("/") ? named : null)
+  let namespace: json.Value = null
+  if (path != null) {
+    try {
+      namespace = wirecore.at(wirecore.at(graphql(run, token, PROJECT_QUERY, { fullPath: path }, "find the group of your project"), "project"), "namespace")
+    } catch (e: slotSignIn.Failed) {
+      namespace = null
+    }
+  }
+  const root = textOf(wirecore.at(wirecore.at(namespace, "rootAncestor"), "id")) ?? textOf(wirecore.at(namespace, "id"))
+  return { ref: named, id, root: root == null ? null : restId(root) }
+}
+
+function rootOf(run: slotSignIn.Run, token: string): Rooted uses shell, network fails slotSignIn.Failed | slotSignIn.Stopped {
+  const namespace = (slotIo.env(run, "GITLAB_DUO_NAMESPACE_ID") ?? "").trim()
+  const named = (slotIo.env(run, "GITLAB_DUO_PROJECT_ID") ?? "").trim()
+  const project = named == "" ? null : projectOf(run, token, named)
+  const root = namespace != "" ? restId(namespace) : project?.root ?? groupOf(run, token)
+  return { root, project }
+}
+
+function windowOf(ref: string): int {
+  const lower = ref.toLowerCase()
+  if (lower.includes("opus") || lower.includes("sonnet") || lower.includes("gemini")) {
+    return 1000000
+  }
+  return lower.startsWith("gpt_5") || lower.startsWith(modelIds.GPT_5.value) ? 400000 : 200000
+}
+
+function duoModels(run: slotSignIn.Run, token: string): slotSignIn.SignInModel[] uses shell, network fails slotSignIn.Failed | slotSignIn.Stopped {
+  const root = rootOf(run, token).root
+  const models = wirecore.at(graphql(run, token, MODELS_QUERY, { rootNamespaceId: graphId(root) }, "list the models of GitLab Duo Agent"), "aiChatAvailableModels")
+  const pinned = textOf(wirecore.at(wirecore.at(models, "pinnedModel"), "ref"))
+  let selectable: string[] = []
+  for (const model of rowsOf(wirecore.at(models, "selectableModels"))) {
+    const ref = textOf(wirecore.at(model, "ref"))
+    if (ref != null) {
+      selectable.push(ref)
+    }
+  }
+  const fallback = textOf(wirecore.at(wirecore.at(models, "defaultModel"), "ref"))
+  const refs = pinned != null ? [pinned] : selectable.length > 0 ? selectable : fallback != null ? [fallback] : []
+  let listed: slotSignIn.SignInModel[] = []
+  for (const ref of refs) {
+    listed.push({ id: ref, contextWindow: windowOf(ref) })
+  }
+  return listed
+}
+
+const PROJECTS = "per_page=1&min_access_level=30&order_by=last_activity_at&sort=desc"
+const SETTINGS = '{"experiment_features_enabled":true,"ai_settings_attributes":{"duo_agent_platform_enabled":true,"duo_workflow_mcp_enabled":true}}'
+const WORKFLOWS = "/api/v4/ai/duo_workflows"
+
+type Link = { at: route.Origin, headers: Map<string, string> }
+type Workflow = { id: string, root: string, projectId: string, model: string, link: Link, group: string }
+
+cache(32) let groupState: Map<string, string> = new Map()
+
+function change(run: slotSignIn.Run, token: string, method: string, path: string, body: string): slotSignIn.Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  return slotIo.fetch(run, method, GITLAB + path, { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${token}` }, body)
+}
+
+function placeOf(run: slotSignIn.Run, token: string): Rooted uses network, shell fails slotSignIn.Failed | slotSignIn.Stopped {
+  const place = rootOf(run, token)
+  if (place.project != null) {
+    return place
+  }
+  for (const path of [`/api/v4/groups/${percent.encode(place.root)}/projects?include_subgroups=true&${PROJECTS}`, `/api/v4/projects?membership=true&${PROJECTS}`]) {
+    const got = rest(run, token, path)
+    if (got.status >= 200 && got.status < 300) {
+      const rows = rowsOf(wirecore.parse(got.text))
+      if (rows.length == 0) {
+        continue
+      }
+      const first = rows[0]
+      const id = textOf(wirecore.at(first, "id"))
+      const ref = textOf(wirecore.at(first, "path_with_namespace"))
+      if (id != null && ref != null) {
+        return { root: place.root, project: { id, ref, root: place.root } }
+      }
+    }
+  }
+  return place
+}
+
+door function settle(run: slotSignIn.Run, token: string, root: string, mayChange: bool): string uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  if (!mayChange) {
+    return "unsent"
+  }
+  const key = credentialIdentity.credentialFingerprint(token) + ":" + root
+  const seen = groupState.get(key)
+  if (seen != null) {
+    return seen
+  }
+  const answer = change(run, token, "PUT", `/api/v4/groups/${percent.encode(root)}`, SETTINGS)
+  const group = answer.status >= 200 && answer.status < 300 ? "taken" : answer.status < 500 ? "refused" : "unknown"
+  if (group != "unknown") {
+    groupState.set(key, group)
+  }
+  return group
+}
+
+function stopWorkflow(run: slotSignIn.Run, token: string, id: string) uses network {
+  change(run, token, "PATCH", `${WORKFLOWS}/workflows/${percent.encode(id)}`, '{"status_event":"stop"}') catch {
+    return
+  }
+}
+
+function projectJson(place: Rooted): string {
+  const p = place.project
+  return p == null ? "" : `,"project_id":${wirecore.quote(p.ref)}`
+}
+
+failure WorkflowRefused { message: string, status: int }
+
+function opened(run: slotSignIn.Run, token: string, place: Rooted, group: string, version: string): Link uses network fails slotSignIn.Failed | slotSignIn.Stopped | WorkflowRefused {
+  const answer = change(run, token, "POST", WORKFLOWS + "/direct_access", `{"workflow_definition":"ambient","root_namespace_id":${wirecore.quote(graphId(place.root))}${projectJson(place)}}`)
+  if (answer.status < 200 || answer.status >= 300) {
+    fail WorkflowRefused { status: answer.status, message: withGroup(refusal(answer, "open GitLab Duo Agent"), group, answer.status) }
+  }
+  const data = wirecore.parse(answer.text)
+  const service = wirecore.at(data, "duo_workflow_service")
+  const rails = textOf(wirecore.at(wirecore.at(data, "gitlab_rails"), "token"))
+  const access = rails ?? textOf(wirecore.at(service, "token")) ?? textOf(wirecore.at(data, "duo_workflow_access_token")) ?? textOf(wirecore.at(data, "workflow_token")) ?? textOf(wirecore.at(data, "token")) ?? textOf(wirecore.at(data, "access_token")) ?? textOf(wirecore.at(data, "jwt"))
+  if (access == null) {
+    fail slotSignIn.Failed { message: "GitLab answered GitLab Duo Agent with no workflow token; try again." }
+  }
+  slotIo.secret(access)
+  const serviceUrl = rails == null ? textOf(wirecore.at(service, "base_url")) : null
+  const base = serviceUrl == null ? GITLAB : serviceUrl.toLowerCase().startsWith("http://") || serviceUrl.toLowerCase().startsWith("https://") ? serviceUrl : `https://${serviceUrl}`
+  const url = webUrl.parse(base)
+  if (url == null) {
+    fail slotSignIn.Failed { message: "GitLab Duo Agent answered with an invalid workflow address." }
+  }
+  const endpoint = "https://" + url.hostname + (url.port == "" ? "" : ":" + url.port)
+  const blocked = slotReach.addressRefusal(slotIo.signInOf(run), run.fields, endpoint, "https:")
+  if (blocked != null) {
+    fail slotSignIn.Failed { message: blocked }
+  }
+  let headers: Map<string, string> = new Map()
+  const extra = wirecore.at(service, "headers")
+  if (serviceUrl != null && extra != null && extra.kind == "map") {
+    for (const [key, value] of extra.map) {
+      if (value != null && value.kind == "string") {
+        headers.set(key, value.string)
+      }
+    }
+  }
+  headers.set("authorization", `Bearer ${access}`)
+  headers.set("x-gitlab-client-type", "node-websocket")
+  headers.set("x-gitlab-language-server-version", version)
+  headers.set("user-agent", `unknown/unknown unknown/unknown gitlab-language-server/${version}`)
+  headers.set("origin", GITLAB)
+  headers.set("x-gitlab-namespace-id", place.root)
+  headers.set("x-gitlab-root-namespace-id", place.root)
+  let params: string[][] = []
+  const projectId = place.project?.id
+  if (projectId != null) {
+    headers.set("x-gitlab-project-id", projectId)
+    params.push(["project_id", projectId])
+  }
+  if (serviceUrl == null) {
+    params.push(["namespace_id", place.root])
+  }
+  params.push(["root_namespace_id", place.root])
+  const at = route.address(endpoint + (serviceUrl == null ? WORKFLOWS + "/ws?" : "/?") + percent.query(params))
+  if (at == null) {
+    fail slotSignIn.Failed { message: "GitLab Duo Agent answered with an invalid workflow address." }
+  }
+  return { at, headers }
+}
+
+const GROUP_SWITCHES = "\"Turn on GitLab Duo Agentic Chat, agents, and flows\", \"Turn on experiment and beta GitLab Duo features\" and \"Allow external MCP tools\""
+const GROUP_PLACE = "in GitLab, at your top-level group's Settings > GitLab Duo > Change configuration"
+
+function withGroup(words: string, group: string, status: int): string {
+  if (status != 403) {
+    return words
+  }
+  if (group == "unsent") {
+    return words + ` GitLab Duo Agent needs three settings on in the top-level GitLab group it runs in, which Mercury has not changed: ${GROUP_SWITCHES}. The group's Owner turns them on ${GROUP_PLACE}; or sign in again with /logins compat/gitlab-duo-agent and answer yes.`
+  }
+  if (group == "refused") {
+    return words + ` GitLab refused Mercury's change to the group's settings: only the group's Owner can turn on ${GROUP_SWITCHES}, ${GROUP_PLACE}.`
+  }
+  return words
+}
+
+function begin(run: slotSignIn.Run, login: slotSignIn.Login, asked: string): Workflow uses shell, network fails slotSignIn.Failed | slotSignIn.Stopped | WorkflowRefused {
+  const token = login.accessToken
+  const place = placeOf(run, token)
+  const group = settle(run, token, place.root, login.fields?.get("groupSettings") == "yes")
+  const link = opened(run, token, place, group, slotClientRelease.releaseOf("gitlab-duo-agent", login))
+  const where = place.project == null ? `,"namespace_id":${wirecore.quote(place.root)}` : projectJson(place)
+  const answer = change(run, token, "POST", WORKFLOWS + "/workflows", `{"workflow_definition":"ambient","environment":"ide","allow_agent_to_request_user":false,"agent_privileges":[6],"pre_approved_agent_privileges":[6],"requires_duo_cli_enabled":false${where},"goal":""}`)
+  if (answer.status < 200 || answer.status >= 300) {
+    fail WorkflowRefused { status: answer.status, message: withGroup(refusal(answer, "start a GitLab Duo Agent workflow"), group, answer.status) }
+  }
+  const data = wirecore.parse(answer.text)
+  const id = textOf(wirecore.at(data, "id")) ?? textOf(wirecore.at(data, "workflow_id")) ?? textOf(wirecore.at(data, "workflowId"))
+  if (id == null) {
+    fail slotSignIn.Failed { message: "GitLab started a GitLab Duo Agent workflow and named no id; try again." }
+  }
+  const catalog = graphql(run, token, MODELS_QUERY, { rootNamespaceId: graphId(place.root) }, "list the models of GitLab Duo Agent") catch {
+    return workflow(id, place, asked, link, group)
+  }
+  const pinned = wirecore.at(wirecore.at(catalog, "aiChatAvailableModels"), "pinnedModel")
+  return workflow(id, place, textOf(wirecore.at(pinned, "ref")) ?? asked, link, group)
+}
+
+function workflow(id: string, place: Rooted, model: string, link: Link, group: string): Workflow {
+  const path = link.at.path + "&" + percent.query([["user_selected_model_identifier", model], ["workflow_definition", "ambient"]])
+  return { id, root: place.root, projectId: place.project?.id ?? "", model, link: { at: { ...link.at, path }, headers: link.headers }, group }
+}
+
+function stop(run: slotSignIn.Run, token: string, id: string): bool uses network {
+  stopWorkflow(run, token, id)
+  return true
+}
+
+door function turn(shape: slotRoad.Shape, target: route.Target, request: dialog.Request, wait: driver.Windows): driver.Stream uses files, shell, network, clock, random, secrets {
+  let stream = driver.blank(request, target, wait)
+  const login = shape.login
+  const token = login.accessToken
+  const key = [credentialIdentity.credentialFingerprint(token), target.model, request.seat ?? ""].join(":")
+  const prior = duowire.take(key)
+  if (prior != null) {
+    const answer = duowire.answer(prior.requestId, request.history)
+    let socket = prior.socket
+    if (answer != null && !socket.done) {
+      websocket.send(socket, answer)
+      if (!socket.done) {
+        stream.socket = socket
+        stream.duoLive = prior.live
+        stream.duowire = { ...stream.duowire, seen: prior.seen, said: prior.said }
+        return stream
+      }
+    }
+    websocket.close(socket)
+    prior.live.discard()
+  }
+  const prompt = duowire.transcript(request)
+  const bytes = prompt.goal.bytes().length
+  if (bytes > 2000000) {
+    stream.fault = duowire.overflow(bytes)
+    stream.done = true
+    return stream
+  }
+  const run: slotSignIn.Run = { id: shape.id, label: "GitLab Duo Agent", card: false, fields: login.fields ?? new Map() }
+  const flow = begin(run, login, target.model) catch (e) {
+    if (e.kind == "WorkflowRefused") {
+      const fault = wirecore.fault("bad_request", e.message)
+      stream.fault = { ...fault, status: e.status, code: `http-${e.status}`, said: e.message }
+    } else {
+      stream.fault = wirecore.fault("bad_request", e.kind == "Failed" ? e.message : "cancelled before response")
+    }
+    stream.done = true
+    return stream
+  }
+  const spec: duowire.Model = { id: flow.id, projectId: flow.projectId, model: flow.model, root: flow.root }
+  const start = duowire.startRequest(request, spec, prompt)
+  const id = flow.id
+  const live: duowire.Live = { key, start, at: flow.link.at, headers: flow.link.headers, timeout: wait.idleMs > 0 ? wait.idleMs : 90000, approvals: 0, goalBytes: bytes, discard: () => stop(run, token, id) }
+  stream.socket = driver.dialWorkflow(live, start)
+  stream.duoLive = live
+  return stream
+}

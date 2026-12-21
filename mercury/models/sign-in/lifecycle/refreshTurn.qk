@@ -1,0 +1,43 @@
+const MAX_LOCK_RETRIES = 5
+
+function taken(lockName: string, key: string, still: string, now: int, exchange: ((now: int) => string uses files, shell, clock, network, secrets)): string uses files, shell, clock, network, secrets {
+  const home = envUtils.getAuthConfigHomeDir()
+  if (home == "") {
+    return "Cannot update the sign-in store."
+  }
+  const path = paths.join(filesPath.style(), home, lockName)
+  try {
+    const token = secureStorage.get(key)
+    if (token == null) {
+      return exchange(now)
+    }
+    let attempt = 0
+    while (true) {
+      try {
+        const held = files.lock(path)
+        try {
+          return secureStorage.get(key) != token ? "" : exchange(attempt == 0 ? now : clock.now())
+        } finally {
+          files.unlock(held)
+        }
+      } catch (e: files.Locked) {
+        if (attempt >= MAX_LOCK_RETRIES) {
+          return still
+        }
+        attempt += 1
+        clock.sleep(1000 + (clock.now() + shell.self()) % 1000)
+        if (secureStorage.get(key) != token) {
+          return ""
+        }
+      }
+    }
+  } catch (e: secrets.Exposed) {
+    return "The sign-in store is not private."
+  } catch (e: secrets.Denied) {
+    return "Cannot update the sign-in store."
+  } catch (e: files.NotFound) {
+    return "Cannot update the sign-in store."
+  } catch (e: files.Denied) {
+    return "Cannot update the sign-in store."
+  }
+}

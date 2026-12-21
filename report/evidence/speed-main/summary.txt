@@ -1,0 +1,23 @@
+date: 2026-12-20T20:52:30Z
+machine: Mac17,16, 48 GB, 15 cores, macOS 27.2.1
+load at start: { 7.26 8.48 11.12 }
+ours: commit 8554358a9984a03553378bf9a465ef0c1b5d0f88, sha256 7d69ed78fa884705ef363cce92b65b9c0df57ab3c39f303bdf6156fd061c64aa
+load at end: { 8.52 9.06 10.84 }
+done: 2026-12-20T20:55:47Z
+task | harness | runs | wall seconds, median (least-most) | peak memory MB, median (least-most)
+fix | ours | 5 | 1.04 (0.92-1.13) | 141 (140-144)
+fix | today | 5 | 2.15 (2.00-2.63) | 303 (299-305)
+fix | opencode | 5 | 1.75 (1.45-2.01) | 390 (381-402)
+fix | omp | 5 | 0.74 (0.65-0.81) | 351 (339-363)
+ten | ours | 5 | 0.71 (0.49-0.73) | 30 (30-30)
+ten | today | 5 | 2.62 (1.75-3.79) | 310 (308-315)
+ten | opencode | 5 | 1.59 (1.33-1.88) | 393 (387-447)
+ten | omp | 5 | 0.70 (0.51-0.78) | 362 (352-368)
+long | ours | 5 | 1.36 (1.16-1.63) | 165 (162-168)
+long | today | 5 | 3.30 (2.70-3.65) | 313 (312-319)
+long | opencode | 5 | 2.07 (1.72-2.49) | 425 (387-499)
+long | omp | 5 | 0.75 (0.71-1.04) | 365 (357-376)
+hello | ours | 5 | 0.23 (0.17-0.55) | 27 (27-27)
+hello | today | 5 | 0.80 (0.72-1.06) | 277 (275-280)
+hello | opencode | 5 | 0.76 (0.65-1.01) | 352 (329-363)
+hello | omp | 5 | 0.28 (0.27-0.48) | 302 (296-306)

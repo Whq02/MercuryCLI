@@ -1,0 +1,69 @@
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "task", describe: prompts.RESOURCE_TASK_DESCRIBE, resolve: (ref, ctx) => resolveTask(ref, ctx.seat) }
+
+function visibleJob(job: shellTaskState.LocalShellTaskState, seat: string): bool {
+  return job.backgrounded && (seat == "" || job.seat == seat)
+}
+
+function jobSubject(job: shellTaskState.LocalShellTaskState): string {
+  const toolName = job.kind == "monitor" ? "Monitor" : "Bash"
+  return job.description == "" ? toolName : `${toolName}: ${job.description}`
+}
+
+function resolveTask(ref: resourceContracts.ParsedRef, seat: string): resourceContracts.ResourceResult uses files, shell, random fails resourceContracts.NotYet {
+  const listId = tasks.getTaskListId()
+  if (ref.id == "") {
+    const listed = tasks.listTasks(listId) catch (e: tasks.TaskStoreFault) {
+      fail resourceContracts.NotYet { asked: e.message }
+    }
+    let rows: resourceContracts.ResourceChild[] = []
+    let ended: resourceContracts.ResourceChild[] = []
+    for (const job of shellTaskState.all()) {
+      if (!visibleJob(job, seat)) continue
+      const row: resourceContracts.ResourceChild = { ref: resourceContracts.formatRef("task", job.id), title: `#${job.id} ${jobSubject(job)}`, summary: job.status }
+      if (taskBase.isTerminalTaskStatus(job.status)) {
+        ended.push(row)
+      } else {
+        rows.push(row)
+      }
+    }
+    for (const task of listed.sorted((a, b) => Number(a.id) - Number(b.id))) {
+      rows.push({ ref: resourceContracts.formatRef("task", task.id), title: `#${task.id} ${task.subject}`, summary: task.status })
+    }
+    const query = (ref.selectors.q ?? "").toLowerCase()
+    const matches = rows.concat(ended).filter(row => query == "" || `${row.title} ${row.summary}`.toLowerCase().includes(query))
+    const completed = matches.filter(row => row.summary == "completed").length
+    const cursor = ref.selectors.cursor ?? 0
+    const children = matches.slice(cursor, cursor + (ref.selectors.limit ?? 100))
+    return resourceContracts.found({ ref: "mercury://task", kind: "task", title: prompts.RESOURCE_TASK_LEDGER_TITLE, summary: prompts.resourceTaskLedgerSummary(matches.length, completed), version: `n${matches.length}`, mutable: true, children })
+  }
+  const job = shellTaskState.look(ref.id)
+  if (job != null && visibleJob(job, seat)) {
+    const subject = jobSubject(job)
+    const output = resourceContracts.formatRef("agent", job.id)
+    return taskDetails(ref, subject, job.status, job.seat, [], `output: ${output}`)
+  }
+  const task = tasks.getTask(listId, ref.id, null) catch (e: tasks.TaskStoreFault) {
+    fail resourceContracts.NotYet { asked: e.message }
+  }
+  if (task == null) {
+    return resourceContracts.missing("absent", prompts.resourceNoTask(ref.id))
+  }
+  return taskDetails(ref, task.subject, task.status, task.owner ?? "", task.blockedBy, task.description)
+}
+
+function taskDetails(ref: resourceContracts.ParsedRef, subject: string, status: string, owner: string, blockedBy: string[], description: string): resourceContracts.ResourceResult {
+  let lines = [`subject: ${subject}`, `status: ${status}`]
+  if (owner != "") {
+    lines.push(`owner: ${owner}`)
+  }
+  if (blockedBy.length > 0) {
+    lines.push(`blockedBy: ${blockedBy.join(", ")}`)
+  }
+  lines.push("")
+  lines.push(description)
+  let structured: Map<string, json.Value> = new Map()
+  structured.set("id", jsonvalue.text(ref.id))
+  structured.set("status", jsonvalue.text(status))
+  structured.set("subject", jsonvalue.text(subject))
+  return resourceContracts.found({ ref: ref.canonical, kind: "task", title: `#${ref.id} ${subject}`, summary: `${status}${owner != "" ? ` \u{b7} owner ${owner}` : ""}`, version: status, mutable: true, text: lines.join("\n"), structured: { kind: "map", map: structured } })
+}

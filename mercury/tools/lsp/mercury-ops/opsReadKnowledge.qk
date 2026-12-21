@@ -1,0 +1,54 @@
+type Touched = { start: int, end: int }
+
+function lineFeeds(text: string): string {
+  return text.split("\r\n").join("\n")
+}
+
+function readKnowledgeHolds(seat: string, abs: string, snapshot: string, touched: Touched[]): bool uses files, shell, network, random {
+  const entry = fileStateCache.get(seat, abs)
+  if (entry != null && !entry.isPartialView) {
+    const offset = entry.offset
+    const limit = entry.limit
+    const full = (offset == null || offset == 0) && limit == null
+    if (full) {
+      if (lineFeeds(entry.content) == lineFeeds(snapshot)) {
+        return true
+      }
+    } else {
+      const start = math.max(1, offset ?? 1)
+      const count = math.min(limit ?? namesRead.MAX_LINES_TO_READ, entry.content.split("\n").length)
+      let covers = true
+      for (const range of touched) {
+        covers = covers && range.start >= start && range.end < start + count
+      }
+      if (covers) {
+        try {
+          if (files.stat(abs).modified / 1000000 <= entry.timestamp) {
+            return true
+          }
+        } catch (e: NotFound | Denied) {
+          return false
+        }
+      }
+    }
+  }
+  const generation = seenLines.fileGeneration(abs)
+  if (generation != null) {
+    let spans: editHunks.HunkSpan[] = []
+    for (let i = 0; i < touched.length; i += 1) {
+      spans.push({ index: i + 1, start: touched[i].start, end: touched[i].end, replace: "" })
+    }
+    if (seenLines.checkSeenLines(seat, abs, generation, spans, null).ok) {
+      return true
+    }
+  }
+  return false
+}
+
+function touchedLinesOf(file: workspaceEditApply.FileEdits): Touched[] {
+  let out: Touched[] = []
+  for (const edit of file.edits) {
+    out.push({ start: edit.range.start.line + 1, end: edit.range.end.line + 1 })
+  }
+  return out
+}

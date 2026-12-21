@@ -1,0 +1,10 @@
+function localSlots(keys: accountSlots.AccountSlot[]): accountSlots.AccountSlot[] uses files, shell, secrets {
+  const account = localAccounts.resolveLocalAccount()
+  if (account == null) {
+    return keys
+  }
+  const envKey = localApiKey.envKey()
+  const storedKey = providerSecrets.readStoredLocalApiKey()
+  const server: accountSlots.AccountSlot = { family: "local", id: "local:servers", name: "servers", kind: "api-key", keyFingerprint: credentialIdentity.credentialFingerprint(envKey ?? storedKey), kindLabel: account.kind == "keyless" ? "keyless" : "key", identity: `${account.label}${itemGap.GAP}discovered live`, active: true, envPinned: false, signedIn: true, removal: { kind: "noted", route: "owner", note: "discovered live \u{2014} stop the server (or unset MERCURY_LOCAL_BASE_URL) and the row leaves on the next probe" } }
+  return [server, ...keys]
+}

@@ -1,0 +1,486 @@
+const FACTS_DEBOUNCE_MS = 250
+
+type Refresh = { kind: "waiting", ticket: int } | { kind: "ready", ticket: int } | { kind: "asking", ticket: int, generation: int, again: bool }
+
+type Unwritten = { words: string, text: string }
+
+let refreshes: Map<string, Refresh> = new Map()
+let lastTicket = 0
+let unwritten: Map<string, Unwritten> = new Map()
+
+function zeroUsage(): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  for (const key of ["totalCostUSD", "totalAPIDurationMs", "totalDurationMs", "totalLinesAdded", "totalLinesRemoved", "totalInputTokens", "totalOutputTokens", "totalCacheReadInputTokens", "totalCacheCreationInputTokens"]) {
+    out.set(key, jsonvalue.number(0))
+  }
+  out.set("hasUnknownModelCost", { kind: "bool", bool: false })
+  return { kind: "map", map: out }
+}
+
+function skeletonAnswer(rec: concourseRecord.ConcourseWorkerRecordV1): json.Value {
+  const cwd = rec.worktreePath ?? rec.workspaceId
+  let out: Map<string, json.Value> = new Map()
+  out.set("model", { kind: "map", map: { effective: jsonvalue.text(rec.modelKey), setting: jsonvalue.text(rec.modelKey) } })
+  out.set("usage", zeroUsage())
+  out.set("identity", { kind: "map", map: { firstPartyApi: { kind: "bool", bool: false }, consoleBilling: { kind: "bool", bool: false }, claudeAiBilling: { kind: "bool", bool: false }, accountEmail: null } })
+  out.set("skills", { kind: "list", list: [] })
+  out.set("mcp", { kind: "list", list: [] })
+  const mode = rec.permissionMode
+  if (mode != null) {
+    out.set("permissionMode", jsonvalue.text(mode))
+  }
+  out.set("workspace", { kind: "map", map: { cwd: jsonvalue.text(cwd), originalCwd: jsonvalue.text(cwd), projectRoot: jsonvalue.text(rec.workspaceId) } })
+  out.set("queue", { kind: "list", list: [] })
+  return { kind: "map", map: out }
+}
+
+function jsonOf(text: string): json.Value {
+  try {
+    return json.parse(text)
+  } catch {
+    return null
+  }
+}
+
+
+function runnerEntryOf(row: rosterTypes.WireRosterEntry | null): seatProjections.RunnerEntryV1 | null {
+  if (row == null) {
+    return null
+  }
+  return { state: row.state, outcome: row.outcome, ready: row.ready, respawns: row.respawns, maxRespawns: row.maxRespawns, spawnedAt: row.spawnedAt, crashedAt: row.crashedAt, lastError: row.lastError }
+}
+
+function publishSeatFacts(short: string) uses files, shell, screen, network, clock, random, secrets {
+  const rec = seatState.liveRecordByShort(short)
+  if (rec == null) {
+    return
+  }
+  const claim = seatState.factsClaimed(short)
+  const saturnFacts = saturn.saturnFactsOf(rec)
+  const entry = seatState.rosterRow(short)
+  const seat = seatState.seatOf(short)
+  const answered = seat.lastAnswer
+  const answer: json.Value = answered != null && answered.kind == "map" ? answered : skeletonAnswer(rec)
+  const now = clock.now()
+  let facts: Map<string, json.Value> = new Map()
+  facts.set("schema", jsonvalue.number(1))
+  facts.set("sessionId", jsonvalue.text(rec.sessionId))
+  facts.set("atMs", jsonvalue.number(0))
+  let box: json.Value = null
+  if (answer != null && answer.kind == "map") {
+    for (const [key, value] of answer.map) {
+      if (key == "box") {
+        box = value
+      } else {
+        facts.set(key, value)
+      }
+    }
+  }
+  if (seat.generation > 0) {
+    facts.set("runnerGeneration", jsonvalue.number(seat.generation))
+  }
+  facts.set("queueReady", { kind: "bool", bool: seat.lastAnswer != null })
+  const effective = wirecore.text(wirecore.at(seat.lastAnswer, "model"), "effective")
+  const setting = wirecore.text(wirecore.at(seat.lastAnswer, "model"), "setting")
+  facts.set("model", { kind: "map", map: { effective: jsonvalue.text(effective != "" ? effective : rec.modelKey), setting: jsonvalue.text(setting != "" ? setting : rec.modelKey) } })
+  const pending = rec.pendingModelKey
+  facts.set("pendingModel", pending == null ? null : jsonvalue.text(pending))
+  const effort = rec.effort
+  if (effort != null) {
+    facts.set("effort", jsonvalue.text(effort))
+  }
+  const appliedEffort = seat.lastEffortSettle
+  if (appliedEffort != null) {
+    facts.set("effortSettled", { kind: "map", map: { value: jsonvalue.text(appliedEffort.value), atMs: jsonvalue.number(appliedEffort.atMs) } })
+  }
+  const settle = seat.lastModelSettle
+  if (settle != null) {
+    facts.set("modelSettled", { kind: "map", map: { from: jsonvalue.text(settle.from), to: jsonvalue.text(settle.to), atMs: jsonvalue.number(settle.atMs) } })
+  }
+  const busy = seatState.seatTurnOpen(entry)
+  facts.set("busy", { kind: "bool", bool: busy })
+  if (entry != null) {
+    const startedAt = entry.turnStartedAt
+    if (startedAt != null) {
+      facts.set("turnStartedAt", jsonvalue.number(startedAt))
+    }
+    const openedAt = entry.turnOpenedAt
+    if (openedAt != null) {
+      facts.set("turnOpenedAt", jsonvalue.number(openedAt))
+    }
+  }
+  const schedules = saturnFacts.schedules
+  if (schedules != null) {
+    facts.set("schedules", jsonOf(json.stringify(schedules)))
+  }
+  const held = saturnFacts.heldFireCount
+  if (held != null) {
+    facts.set("heldFireCount", jsonvalue.number(held))
+  }
+  if (box != null) {
+    facts.set("box", box)
+  }
+  const runnerFact = seatProjections.runnerStateFactOf(runnerEntryOf(entry), now)
+  if (runnerFact != null) {
+    facts.set("runner", jsonOf(json.stringify(runnerFact)))
+  }
+  seatState.publishActivity(short, null)
+  if (!seatState.factsClaimStands(short, claim)) {
+    return
+  }
+  facts.set("atMs", jsonvalue.number(seatState.factsStamped(short, now, busy)))
+  const text = json.stringify({ kind: "map", map: facts })
+  try {
+    seatProjections.publish(seatProjections.sessionFactsDir(null), seatProjections.sessionFactsPath(rec.sessionId, null), text)
+  } catch (e: NotFound | Denied) {
+    if (owe(short, `${e}`, text)) {
+      daemonLogStamp.say(`[daemon] ${short}: its facts were not written: ${e}`)
+    }
+    return
+  }
+  if (paid(short)) {
+    daemonLogStamp.say(`[daemon] ${short}: its facts are written again`)
+  }
+  phoneDoor.factsPublished(rec.sessionId)
+}
+
+door function owe(short: string, words: string, text: string): bool uses files, shell, screen, network, clock, random, secrets {
+  const first = !unwritten.has(short)
+  unwritten.set(short, { words, text })
+  if (first) {
+    jobs.kept(spawn rewrite(short))
+  }
+  return first
+}
+
+door function paid(short: string): bool {
+  const owed = unwritten.has(short)
+  unwritten.delete(short)
+  return owed
+}
+
+door function unwrittenOf(short: string): Unwritten | null {
+  return unwritten.get(short)
+}
+
+function rewrite(short: string): int uses files, shell, screen, network, clock, random, secrets {
+  let wait = 250
+  while (unwrittenOf(short) != null) {
+    clock.sleep(wait)
+    if (seatState.liveRecordByShort(short) == null) {
+      paid(short)
+      return 0
+    }
+    publishSeatFacts(short)
+    wait = wait >= 2500 ? 5000 : wait * 2
+  }
+  return 0
+}
+
+door function requestSessionFacts(short: string, immediate: bool) uses files, shell, screen, network, clock, random, secrets {
+  const current = refreshes.get(short)
+  if (current != null) {
+    if (current.kind == "asking") {
+      if (seatState.hasSeat(short) && seatState.seatOf(short).generation == current.generation) {
+        refreshes.set(short, { kind: "asking", ticket: current.ticket, generation: current.generation, again: true })
+        return
+      }
+    } else if (current.kind == "ready" || !immediate) {
+      return
+    }
+  }
+  lastTicket += 1
+  const ticket = lastTicket
+  if (immediate) {
+    refreshes.set(short, { kind: "ready", ticket })
+  } else {
+    refreshes.set(short, { kind: "waiting", ticket })
+  }
+  jobs.kept(spawn fire(short, ticket, immediate ? 0 : FACTS_DEBOUNCE_MS))
+}
+
+door function beginRefresh(short: string, ticket: int): int | null {
+  const current = refreshes.get(short)
+  if (current == null || current.ticket != ticket) {
+    return null
+  }
+  if (!roster.door(short) || runnerConnection.closed(short)) {
+    refreshes.delete(short)
+    return null
+  }
+  const generation = seatState.seatOf(short).generation
+  refreshes.set(short, { kind: "asking", ticket, generation, again: false })
+  return generation
+}
+
+door function finishRefresh(short: string, ticket: int) uses files, shell, screen, network, clock, random, secrets {
+  const current = refreshes.get(short)
+  if (current == null || current.ticket != ticket) {
+    return
+  }
+  refreshes.delete(short)
+  if (current.kind == "asking" && current.again && seatState.hasSeat(short) && seatState.seatOf(short).generation == current.generation) {
+    refreshes.set(short, { kind: "ready", ticket })
+    jobs.kept(spawn fire(short, ticket, 0))
+  }
+}
+
+function fire(short: string, ticket: int, delayMs: int): int uses files, shell, screen, network, clock, random, secrets {
+  if (delayMs > 0) {
+    clock.sleep(delayMs)
+  }
+  const generation = beginRefresh(short, ticket)
+  if (generation == null) {
+    return 0
+  }
+  try {
+    const result = runnerConnection.request(short, "session/facts", { kind: "map", map: new Map() }, 30000)
+    if (seatState.hasSeat(short) && seatState.seatOf(short).generation == generation) {
+      onFactsAnswer(short, result)
+    }
+  } catch (e: peer.PeerClosed) {
+    return 0
+  } catch (e: peer.PeerDeadline) {
+    debugLog.logForDebugging(`[daemon] facts for ${short}: ${e.method}: no answer within ${e.deadlineMs} ms`, "debug")
+  } catch (e: wireErrors.RpcError) {
+    debugLog.logForDebugging(`[daemon] facts for ${short}: ${e.message}`, "debug")
+  } finally {
+    finishRefresh(short, ticket)
+  }
+  return 0
+}
+
+function seatScheduleDeps(): saturn.ScheduleOpDepsV1 {
+  return {
+    deriveAccount: modelKey => {
+      try {
+        return saturnAccount.deriveScheduleAccountForModel(modelKey)
+      } catch (e: shell.NotStarted) {
+        return { kind: "no", reason: `${e.command} did not start (code ${e.code})`, code: "unreachable" }
+      }
+    },
+    signOutsOf: modelKey => {
+      try {
+        return providerUsage.choiceSignOuts(modelKey)
+      } catch {
+        return null
+      }
+    },
+    preflight: (account, nextFireMs) => {
+      try {
+        return saturnAccount.scheduleAccountVerdict(account, nextFireMs, saturnAccount.readLiveAccountFacts(account))
+      } catch (e: shell.NotStarted) {
+        return { state: "unreachable" }
+      }
+    },
+  }
+}
+
+function pushScheduleRoster(short: string): bool uses files, shell, screen, network, clock, random, secrets {
+  const rec = seatState.liveRecordByShort(short)
+  if (rec == null || !roster.door(short) || runnerConnection.closed(short)) {
+    return false
+  }
+  const schedules = saturn.saturnFactsOf(rec).schedules ?? []
+  const listed = jsonOf(json.stringify(schedules))
+  pushLater(short, { kind: "map", map: { schedules: seatWire.scheduleRosterToWire(listed) } })
+  return true
+}
+
+door function pushLater(short: string, params: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn push(short, params))
+}
+
+function push(short: string, params: json.Value): int uses files, shell, screen, network, clock, random, secrets {
+  try {
+    runnerConnection.request(short, "schedule/roster", params, null)
+  } catch (e: peer.PeerClosed) {
+    return 0
+  } catch (e: peer.PeerDeadline) {
+    debugLog.logForDebugging(`[daemon] schedule roster for ${short}: ${e.method}: no answer within ${e.deadlineMs} ms`, "debug")
+  } catch (e: wireErrors.RpcError) {
+    debugLog.logForDebugging(`[daemon] schedule roster for ${short}: ${e.message}`, "debug")
+  }
+  return 0
+}
+
+function pushScheduleRosterForSession(sessionId: string): bool uses files, shell, screen, network, clock, random, secrets {
+  const rec = seatState.liveRecordBySession(sessionId)
+  if (rec == null) {
+    return false
+  }
+  const pushed = pushScheduleRoster(rec.runnerId)
+  if (pushed) {
+    requestSessionFacts(rec.runnerId, true)
+  }
+  return pushed
+}
+
+function onFactsAnswer(short: string, result: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  const answer = seatWire.sessionFactsFromWire(result)
+  if (answer == null) {
+    return
+  }
+  let seat = seatState.seatOf(short)
+  seat.lastAnswer = answer
+  seatState.putHeld(seat)
+  maybeResolveSessionKit(short, answer)
+  applySessionScheduleAnswer(short, answer)
+  publishSeatFacts(short)
+}
+
+function scheduleOp(raw: json.Value): string {
+  const op = wirecore.text(raw, "op")
+  return op == "add" || op == "remove" || op == "pause" || op == "resume" ? op : ""
+}
+
+function preflightJson(verdict: saturn.ScheduleAccountVerdictV1): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("state", jsonvalue.text(verdict.state))
+  if (verdict.state == "expiring") {
+    out.set("expires_at", jsonvalue.number(verdict.expiresAt))
+    out.set("before_fire", { kind: "bool", bool: verdict.beforeFire })
+  }
+  if (verdict.state == "rate-limited") {
+    const retryAt = verdict.retryAt
+    if (retryAt != null) {
+      out.set("retry_at", jsonvalue.number(retryAt))
+    }
+  }
+  return { kind: "map", map: out }
+}
+
+function applyScheduleOp(sessionId: string, raw: json.Value, by: string): saturn.ScheduleOpOutcome uses files, shell, screen, network, clock, random, secrets {
+  const req = json.parse<saturn.ScheduleOpRequestV1>(json.stringify(raw)) catch {
+    return { outcome: "refused", detail: "schedule refused — op must be add|remove|pause|resume" }
+  }
+  try {
+    const out = saturn.applyConcourseScheduleOp(sessionId, req, by, seatScheduleDeps())
+    if (out.outcome == "applied") {
+      saturnTicker.replan()
+    }
+    return out
+  } catch (e: storeLock.LockBusy) {
+    return { outcome: "refused", detail: "the session records are busy — try again" }
+  } catch (e: concourseStore.RecordsUnread) {
+    return { outcome: "refused", detail: e.words }
+  }
+}
+
+function answerSeatScheduleEdit(short: string, params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets {
+  const rec = seatState.liveRecordByShort(short)
+  if (rec == null) {
+    return { kind: "map", map: { outcome: jsonvalue.text("refused"), detail: jsonvalue.text("unknown-session: no live worker record owns this session") } }
+  }
+  const raw = seatWire.scheduleEditFromWire(wirecore.at(params, "edit"))
+  const op = scheduleOp(raw)
+  if (op == "") {
+    return { kind: "map", map: { outcome: jsonvalue.text("refused"), detail: jsonvalue.text("schedule refused — op must be add|remove|pause|resume") } }
+  }
+  const out = applyScheduleOp(rec.sessionId, raw, `model:${rec.sessionId}`)
+  const detail = out.detail
+  debugLog.logForDebugging(`[daemon] schedule edit (${op}) from ${short}: ${out.outcome}${detail != null ? ` — ${detail}` : ""}`, "debug")
+  pushScheduleRoster(short)
+  requestSessionFacts(short, true)
+  let answer: Map<string, json.Value> = new Map()
+  answer.set("outcome", jsonvalue.text(out.outcome))
+  if (detail != null) {
+    answer.set("detail", jsonvalue.text(detail))
+  }
+  const scheduleId = out.scheduleId
+  if (scheduleId != null) {
+    answer.set("schedule_id", jsonvalue.text(scheduleId))
+  }
+  const next = out.nextFireMs
+  if (next != null) {
+    answer.set("next_fire_ms", jsonvalue.number(next))
+  }
+  const family = out.family
+  if (family != null) {
+    answer.set("family", jsonvalue.text(family))
+  }
+  answer.set("time_zone", jsonvalue.text(cron.timeZone()))
+  const preflight = out.preflight
+  if (preflight != null) {
+    answer.set("preflight", preflightJson(preflight))
+  }
+  return { kind: "map", map: answer }
+}
+
+function applySeatScheduleControl(sessionId: string, edit: json.Value, by: string, withRoster: bool): saturn.ScheduleOpOutcome uses files, shell, screen, network, clock, random, secrets {
+  const out = applyScheduleOp(sessionId, edit, by)
+  const rec = out.outcome == "applied" && withRoster ? seatState.liveRecordBySession(sessionId) : null
+  if (rec != null) {
+    pushScheduleRoster(rec.runnerId)
+    requestSessionFacts(rec.runnerId, true)
+  }
+  return out
+}
+
+function applySessionScheduleAnswer(short: string, answer: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  const edits = wirecore.list(answer, "pendingScheduleEdits")
+  if (edits.length == 0) {
+    return
+  }
+  const rec = seatState.liveRecordByShort(short)
+  if (rec == null) {
+    return
+  }
+  const by = `model:${rec.sessionId}`
+  const bounded = edits.slice(0, saturn.SATURN_EDIT_BURST_CAP)
+  if (edits.length > bounded.length) {
+    debugLog.logForDebugging(`[daemon] schedule edits from ${short} clipped to ${bounded.length} (${edits.length} sent)`, "debug")
+  }
+  for (const raw of bounded) {
+    const op = scheduleOp(raw)
+    if (op == "") {
+      debugLog.logForDebugging(`[daemon] schedule edit from ${short} skipped — unknown op ${wirecore.text(raw, "op")}`, "debug")
+      continue
+    }
+    const outcome = applyScheduleOp(rec.sessionId, raw, by)
+    const detail = outcome.detail
+    debugLog.logForDebugging(`[daemon] schedule edit (${op}) from ${short}: ${outcome.outcome}${detail != null ? ` — ${detail}` : ""}`, "debug")
+  }
+  pushScheduleRoster(short)
+  requestSessionFacts(short, true)
+}
+
+function maybeResolveSessionKit(short: string, answer: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  const reported = wirecore.at(answer, "kit")
+  if (reported == null) {
+    return
+  }
+  const rec = seatState.liveRecordByShort(short)
+  if (rec == null) {
+    return
+  }
+  const standing = rec.kit
+  if (standing == null) {
+    return
+  }
+  const read = sessionKit.validateSessionKit(standing)
+  if (!read.ok || read.kit.resolved != false) {
+    return
+  }
+  const validated = sessionKit.validateSessionKit(reported)
+  if (!validated.ok || validated.kit.resolved == false) {
+    if (!validated.ok) {
+      debugLog.logForDebugging(`[daemon] kit completion refused for ${short} — ${validated.reason}`, "debug")
+    }
+    return
+  }
+  try {
+    concourseStore.updateConcourseWorkers(workers => {
+      let next = workers
+      const found = next.get(short)
+      if (found != null && found.endedAt == null) {
+        let w = found
+        sessionKit.resolveSessionKitOnRecord(w, validated.kit)
+        next.set(short, w)
+      }
+      return next
+    })
+  } catch {
+    debugLog.logForDebugging(`[daemon] kit completion stamp failed for ${short}`, "debug")
+  }
+}

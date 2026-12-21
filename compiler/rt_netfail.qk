@@ -1,0 +1,88 @@
+function resolving(word: number, host: string): int fails Unreachable {
+  fail Unreachable { host, code: named(word, "ENOTFOUND") }
+}
+
+function opening(word: number, host: string, ms: number): int fails TimedOut | Unreachable {
+  if (word == -110) {
+    fail TimedOut { ms }
+  }
+  fail Unreachable { host, code: named(word, "ENOTFOUND") }
+}
+
+function reaching(word: number, path: string, ms: number): int fails TimedOut | Unreachable {
+  if (word == -110) {
+    fail TimedOut { ms }
+  }
+  fail Unreachable { host: path, code: named(word, "ENOENT") }
+}
+
+function named(word: number, missing: string): string {
+  switch (word) {
+    case -2:
+      return missing
+    case -61:
+      return "ENOTFOUND"
+    case -11:
+      return "EAI_AGAIN"
+    case -5:
+    case -74:
+    case -90:
+      return "EAI_FAIL"
+    case -13:
+      return "EACCES"
+    case -22:
+      return "EINVAL"
+    case -24:
+      return "EMFILE"
+    case -62:
+      return "ETIMEDOUT"
+    case -99:
+      return "EADDRNOTAVAIL"
+    case -100:
+      return "ENETDOWN"
+    case -101:
+      return "ENETUNREACH"
+    case -102:
+      return "ENETRESET"
+    case -104:
+      return "ECONNRESET"
+    case -111:
+      return "ECONNREFUSED"
+    case -112:
+      return "EHOSTDOWN"
+    case -113:
+      return "EHOSTUNREACH"
+  }
+  return "errno " + String(-word)
+}
+
+function reading(word: number, fd: handle, ms: number): int fails TimedOut | Closed {
+  if (word == -110) {
+    fail TimedOut { ms }
+  }
+  fail Closed { fd }
+}
+
+function sending(word: number, fd: handle): int fails Closed {
+  fail Closed { fd }
+}
+
+function listening(word: number, host: string, port: number): int fails Untrusted | Taken {
+  if (word == rt_network.NO_ADDRESS) {
+    fail Untrusted { host, reason: "ENOTFOUND: listen on an address, as 127.0.0.1, 0.0.0.0 or ::1" }
+  }
+  if (word == -99) {
+    fail Untrusted { host, reason: "EADDRNOTAVAIL: address not available" }
+  }
+  if (word == -13) {
+    fail Untrusted { host, reason: "EACCES: permission denied" }
+  }
+  fail Taken { port }
+}
+
+function serving(word: number, path: string): int fails Taken | NotFound | Denied {
+  if (word == -98) {
+    fail Taken { port: 0 }
+  }
+  return rt_files.fault(word, path)
+}

@@ -1,0 +1,441 @@
+const LOCAL_WARM_SETTLE_MS = 750
+const LOCAL_WARM_CEILING_MS = 20m
+const LOCAL_WARM_LIVE_WAITS = 8
+const LOCAL_WARM_NUM_PREDICT = 1
+const LOCAL_WARM_USER_SEED = "hi"
+const LOCAL_WARM_REPEAT_QUIET_MS = 60s
+const LOCAL_KEEP_ALIVE_TICK_MS = 5m
+const LOCAL_KEEP_ALIVE_HOLD = "30m"
+const LOCAL_KEEP_ALIVE_HOLD_MS = 30m
+const LOCAL_KEEP_ALIVE_TOUCH_TIMEOUT_MS = 10s
+
+type Flight = { key: string, wireModel: string, token: int, ceiling: int }
+
+type Recent = { key: string, at: int }
+
+type Due = { due: bool, why: string, remainingMs: int }
+
+let armed = false
+let settles = 0
+let liveWaits = 0
+let flight: Flight | null = null
+cache(32) let sent: Map<string, localWindow.LocalRunnerKnobs> = new Map()
+cache(32) let served: Map<string, bool> = new Map()
+let recent: Recent | null = null
+let clockKey: string | null = null
+let clocks = 0
+let ticking = false
+
+function keyOf(record: localDiscovery.LocalModelRecord): string {
+  return `${record.server}/${record.id}`
+}
+
+function serverRootOf(record: localDiscovery.LocalModelRecord): string {
+  const base = record.baseUrl.endsWith("/") ? record.baseUrl.slice(0, record.baseUrl.length - 1) : record.baseUrl
+  return base.endsWith("/v1") ? base.slice(0, base.length - 3) : base
+}
+
+function log(message: string) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(`[local-warm] ${message}`, "debug")
+}
+
+door function arm(): int {
+  armed = true
+  liveWaits = 0
+  settles += 1
+  return settles
+}
+
+door function nextSettle(fresh: bool): int {
+  if (!armed) {
+    return 0
+  }
+  if (fresh) {
+    liveWaits = 0
+  }
+  settles += 1
+  return settles
+}
+
+door function settleCurrent(epoch: int): bool {
+  return armed && settles == epoch
+}
+
+door function waitedLive(): bool {
+  if (liveWaits >= LOCAL_WARM_LIVE_WAITS) {
+    return false
+  }
+  liveWaits += 1
+  return true
+}
+
+door function takeFlight(): Flight | null {
+  const was = flight
+  flight = null
+  return was
+}
+
+door function flying(key: string): bool {
+  return flight?.key == key
+}
+
+door function takeOff(next: Flight) {
+  flight = next
+  if (recent?.key != next.key) {
+    recent = null
+  }
+}
+
+door function landed(key: string): Flight | null {
+  const was = flight
+  if (was == null || was.key != key) {
+    return null
+  }
+  flight = null
+  return was
+}
+
+door function boarded(key: string, token: int, ceiling: int): bool {
+  const was = flight
+  if (was == null || was.key != key) {
+    return false
+  }
+  flight = { ...was, token, ceiling }
+  return true
+}
+
+door function tookFlight(token: int): bool {
+  const was = flight
+  if (was == null || was.token != token) {
+    return false
+  }
+  flight = null
+  return true
+}
+
+door function cut(token: int): bool {
+  return token >= 0 && jobs.cancel(token)
+}
+
+door function heard(key: string, held: localWindow.LocalRunnerKnobs | null) {
+  served.set(key, true)
+  if (recent?.key != key) {
+    recent = null
+  }
+  if (held != null) {
+    sent.set(key, held)
+  }
+}
+
+door function wasServed(key: string): bool {
+  return served.get(key) ?? false
+}
+
+door function settledWarm(key: string, knobs: localWindow.LocalRunnerKnobs, at: int) {
+  sent.set(key, knobs)
+  recent = { key, at }
+}
+
+door function quietFor(key: string, now: int): bool {
+  return recent != null && recent.key == key && now - recent.at < LOCAL_WARM_REPEAT_QUIET_MS
+}
+
+door function sentKnobs(key: string): localWindow.LocalRunnerKnobs | null {
+  return sent.get(key)
+}
+
+door function clockFor(key: string): int {
+  if (clockKey == key) {
+    return 0
+  }
+  clockKey = key
+  clocks += 1
+  return clocks
+}
+
+door function clockCurrent(key: string, epoch: int): bool {
+  return clockKey == key && clocks == epoch
+}
+
+door function takeClock(): string | null {
+  const was = clockKey
+  clockKey = null
+  clocks += 1
+  return was
+}
+
+door function startTick(): bool {
+  if (ticking) {
+    return false
+  }
+  ticking = true
+  return true
+}
+
+door function endTick() {
+  ticking = false
+}
+
+door function spawnSettle(epoch: int): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn settleAfter(epoch))
+}
+
+door function spawnClock(key: string, epoch: int): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn keepAlive(key, epoch))
+}
+
+door function spawnWarm(key: string, record: localDiscovery.LocalModelRecord, target: route.Target, request: dialog.Request, startedAt: int): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn warmJob(key, record, target, request, startedAt))
+}
+
+door function spawnCeiling(token: int): int uses clock {
+  return jobs.kept(spawn ceilingJob(token))
+}
+
+function cancelInFlight(reason: string) uses files, shell, clock, random, screen {
+  const was = takeFlight()
+  if (was != null) {
+    cut(was.ceiling)
+    cut(was.token)
+    log(`warm of ${was.wireModel} cancelled: ${reason}`)
+  }
+}
+
+function stopClock(reason: string) uses files, shell, clock, random, screen {
+  const was = takeClock()
+  if (was != null) {
+    log(`keep-alive clock for ${was} stopped: ${reason}`)
+  }
+}
+
+function heldKnobsFor(record: localDiscovery.LocalModelRecord): localWindow.LocalRunnerKnobs | null {
+  return localWindow.heldLocalWindow(record) != null ? localWindow.heldLocalKnobs(record) : sentKnobs(keyOf(record))
+}
+
+function noteLocalTurn(record: localDiscovery.LocalModelRecord) uses files, shell, clock, random, screen {
+  cancelInFlight("a real turn takes the server")
+  if (record.server == "ollama") {
+    heard(keyOf(record), localWindow.heldLocalWindow(record) != null ? localWindow.heldLocalKnobs(record) : null)
+  }
+}
+
+function currentModel(): string uses files, shell, secrets {
+  const selector = runnerPorts.state().selector
+  return selector != "" ? selector : engineModel.getEngineModel()
+}
+
+function live(): bool {
+  const state = runnerPorts.state()
+  return !state.awaitingClaim && !state.inFlight
+}
+
+function armLocalWarm() uses files, shell, screen, network, clock, random, secrets {
+  cancelInFlight("disarmed")
+  stopClock("disarmed")
+  spawnSettle(arm())
+}
+
+function switched() uses files, shell, screen, network, clock, random, secrets {
+  const epoch = nextSettle(true)
+  if (epoch > 0) {
+    spawnSettle(epoch)
+  }
+}
+
+function conversationHasRows(history: dialog.Turn[]): bool {
+  return history.some(turn => turn.role == "assistant" || (turn.role == "user" && turn.parts.some(part => part.kind == "text" && part.meta != true)))
+}
+
+function conversationServedBy(history: dialog.Turn[], model: string): bool {
+  return history.some(turn => turn.role == "assistant" && turn.model == model)
+}
+
+function resolveRecord(model: string): localDiscovery.LocalModelRecord | null uses shell, network, clock, files, random, screen {
+  if (!localCatalogue.isLocalModelId(model)) {
+    return null
+  }
+  const cached = localCatalogue.localRecordFor(model)
+  if (cached != null) {
+    return cached
+  }
+  localDiscovery.refreshLocalDiscovery(false, clock.now())
+  return localCatalogue.localRecordFor(model)
+}
+
+function settleAfter(epoch: int): int uses files, shell, screen, network, clock, random, secrets {
+  clock.sleep(LOCAL_WARM_SETTLE_MS)
+  if (settleCurrent(epoch)) {
+    settle(epoch)
+  }
+  return 0
+}
+
+function settle(epoch: int) uses files, shell, screen, network, clock, random, secrets {
+  const model = currentModel()
+  const record = resolveRecord(model)
+  if (!settleCurrent(epoch)) {
+    return
+  }
+  const ollama = record != null && record.server == "ollama"
+  if (!ollama) {
+    cancelInFlight("the model is no longer a local Ollama model")
+    stopClock("the model is no longer a local Ollama model")
+  }
+  if (!live()) {
+    if (waitedLive()) {
+      spawnSettle(nextSettle(false))
+    } else {
+      log(`warm of ${record?.id ?? model} not started: the session is busy or unclaimed`)
+    }
+    return
+  }
+  helperModel.activeHelperModelId()
+  if (record == null || !ollama) {
+    return
+  }
+  startClock(record)
+  const key = keyOf(record)
+  if (flying(key)) {
+    return
+  }
+  cancelInFlight("a later switch replaces it")
+  if (quietFor(key, clock.now())) {
+    return
+  }
+  warm(record, model)
+}
+
+function warm(record: localDiscovery.LocalModelRecord, model: string) uses files, shell, screen, network, clock, random, secrets {
+  const key = keyOf(record)
+  takeOff({ key, wireModel: record.id, token: -1, ceiling: -1 })
+  const startedAt = clock.now()
+  const state = runnerPorts.state()
+  const fresh: dialog.Turn[] = []
+  const history = state.record == "" ? fresh : transcriptReader.past(state.record).history
+  if (conversationHasRows(history) && (wasServed(key) || conversationServedBy(history, model))) {
+    landed(key)
+    log(`warm of ${record.id} skipped: the model has served this conversation; a prefix-only warm would truncate the cache the server may hold for it`)
+    return
+  }
+  const opened = callModelRouter.resolve(model, state.effort) catch (e: callModelRouter.Refused) {
+    landed(key)
+    log(`warm of ${record.id} failed: ${callModelRouter.words(e)}`)
+    return
+  }
+  const request: dialog.Request = { ...useChatSession.briefed(opened.selector, ""), history: [{ role: "user", parts: [dialog.text(LOCAL_WARM_USER_SEED)] }], maxOutput: LOCAL_WARM_NUM_PREDICT, effort: state.effort, querySource: "warm" }
+  log(`warming ${record.id}: ${request.tools.length} tools, num_predict=${LOCAL_WARM_NUM_PREDICT}`)
+  const token = spawnWarm(key, record, opened.target, request, startedAt)
+  const ceiling = spawnCeiling(token)
+  if (!boarded(key, token, ceiling)) {
+    cut(ceiling)
+    cut(token)
+  }
+}
+
+function warmJob(key: string, record: localDiscovery.LocalModelRecord, target: route.Target, request: dialog.Request, startedAt: int): int uses files, shell, screen, network, clock, random, secrets {
+  const reply = withRetry.receive(target, request, false)
+  const was = landed(key)
+  if (was == null) {
+    return 0
+  }
+  cut(was.ceiling)
+  const elapsed = (clock.now() - startedAt + 500) / 1000
+  const fault = reply.fault
+  if (fault != null && reply.stop == "") {
+    log(`warm of ${record.id} failed after ${elapsed}s: ${fault.code ?? fault.kind}: ${fault.message}`)
+    return 0
+  }
+  const knobs = localWindow.heldLocalKnobs(record)
+  settledWarm(key, knobs, clock.now())
+  log(`warm of ${record.id} settled in ${elapsed}s: prompt_eval_count=${dialog.inputTokens(reply.usage)} cached=${reply.usage.cached}, num_ctx=${knobs.numCtx == null ? "undefined" : `${knobs.numCtx}`}, num_batch=${knobs.numBatch}`)
+  localDiscovery.confirmServedWindow(record, clock.now())
+  return 0
+}
+
+function ceilingJob(token: int): int uses clock {
+  clock.sleep(LOCAL_WARM_CEILING_MS)
+  if (tookFlight(token)) {
+    cut(token)
+  }
+  return 0
+}
+
+function startClock(record: localDiscovery.LocalModelRecord) uses files, shell, screen, network, clock, random, secrets {
+  const key = keyOf(record)
+  if (clockCurrentKey(key)) {
+    return
+  }
+  stopClock("the model changed")
+  const epoch = clockFor(key)
+  spawnClock(key, epoch)
+  log(`keep-alive clock for ${key} started: a touch every ${LOCAL_KEEP_ALIVE_TICK_MS / 1000}s holds the model for ${LOCAL_KEEP_ALIVE_HOLD}`)
+}
+
+door function clockCurrentKey(key: string): bool {
+  return clockKey == key
+}
+
+function keepAlive(key: string, epoch: int): int uses files, shell, screen, network, clock, random, secrets {
+  while (clockCurrent(key, epoch)) {
+    clock.sleep(LOCAL_KEEP_ALIVE_TICK_MS)
+    if (clockCurrent(key, epoch) && startTick()) {
+      tick(key)
+      endTick()
+    }
+  }
+  return 0
+}
+
+function keepAliveTouchDue(entry: json.Value | null, knobs: localWindow.LocalRunnerKnobs, now: int, servedWindow: int | null): Due {
+  if (entry == null) {
+    return { due: false, why: "the model is not loaded", remainingMs: 0 }
+  }
+  const stamp = localDiscovery.field(entry, "expires_at")
+  const expires = stamp == null ? null : dates.parse(stamp) catch {
+    null
+  }
+  const remainingMs = expires == null ? 0 : expires - now
+  if (expires == null || remainingMs <= 0) {
+    return { due: false, why: "the runner never expires", remainingMs }
+  }
+  if (remainingMs > LOCAL_KEEP_ALIVE_HOLD_MS) {
+    return { due: false, why: `the server holds it longer (${(remainingMs + 30000) / 60000}m)`, remainingMs }
+  }
+  const sessionWindow = knobs.numCtx ?? servedWindow
+  const loaded = localDiscovery.num(entry, "context_length")
+  if (sessionWindow != null && loaded != null && loaded != sessionWindow) {
+    return { due: false, why: `the loaded runner's window (${loaded}) is not this session's (${sessionWindow})`, remainingMs }
+  }
+  return { due: true, why: "", remainingMs }
+}
+
+function tick(key: string) uses files, shell, screen, network, clock, random, secrets {
+  const record = localCatalogue.localRecordFor(currentModel())
+  if (record == null || record.server != "ollama" || keyOf(record) != key) {
+    stopClock("the model changed")
+    return
+  }
+  if (!live()) {
+    return
+  }
+  const knobs = heldKnobsFor(record)
+  if (knobs == null) {
+    return
+  }
+  const apiKey = localApiKey.resolveLocalApiKey()?.key
+  const root = serverRootOf(record)
+  const ps = localDiscovery.answerOf(localDiscovery.askJsonKeyed(`${root}/api/ps`, "GET", "", localDiscovery.LOCAL_PROBE_TIMEOUT_MS, apiKey))
+  const entry = wirecore.list(ps, "models").find(each => localDiscovery.field(each, "model") == record.id || localDiscovery.field(each, "name") == record.id)
+  const window = record.contextWindow
+  const verdict = keepAliveTouchDue(entry, knobs, clock.now(), window != null && window.source == "served" ? window.tokens : null)
+  if (!verdict.due) {
+    return
+  }
+  const body = `{"model":${json.stringify(record.id)},"keep_alive":"${LOCAL_KEEP_ALIVE_HOLD}","options":{${knobs.numCtx == null ? "" : `"num_ctx":${knobs.numCtx},`}"num_batch":${knobs.numBatch}}}`
+  const answer = localDiscovery.askJsonKeyed(`${root}/api/generate`, "POST", body, LOCAL_KEEP_ALIVE_TOUCH_TIMEOUT_MS, apiKey)
+  if (answer == null || !answer.ok) {
+    log(`keep-alive touch of ${record.id} got no answer`)
+    return
+  }
+  log(`keep-alive touch: ${record.id} keep_alive=${LOCAL_KEEP_ALIVE_HOLD} num_ctx=${knobs.numCtx == null ? "undefined" : `${knobs.numCtx}`} num_batch=${knobs.numBatch} (was expiring in ${(verdict.remainingMs + 500) / 1000}s)`)
+}

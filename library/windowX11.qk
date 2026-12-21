@@ -1,0 +1,119 @@
+door function x(name: string): int uses shell fails system.Missing {
+  return windowNative.symbol("libX11.so.6", name)
+}
+
+door function atom(server: int, name: string): int uses shell fails system.Missing {
+  const c = windowNative.bytes(name)
+  const value = system.call(x("XInternAtom"), "ppp>p", [server, c, 0])
+  system.release(c)
+  return value
+}
+
+door function open(options: window.Options): window.X11 uses shell fails system.Missing {
+  const shape = options.input == true ? 0 : windowNative.symbol("libXext.so.6", "XShapeCombineRectangles")
+  const server = system.call(x("XOpenDisplay"), "p>p", [0])
+  if (server == 0) { fail system.Missing { name: "no display" } }
+  const screen = system.call(x("XDefaultScreen"), "p>i", [server])
+  const root = system.call(x("XRootWindow"), "pp>p", [server, screen])
+  const width = system.call(x("XDisplayWidth"), "pp>i", [server, screen])
+  const height = system.call(x("XDisplayHeight"), "pp>i", [server, screen])
+  const info = system.memory(64)
+  const argb = system.call(x("XMatchVisualInfo"), "ppppp>i", [server, screen, 32, 4, info]) != 0
+  const visual = argb ? system.word(info, 8) : system.call(x("XDefaultVisual"), "pp>p", [server, screen])
+  const depth = argb ? 32 : system.call(x("XDefaultDepth"), "pp>i", [server, screen])
+  system.release(info)
+  const colormap = system.call(x("XCreateColormap"), "pppp>p", [server, root, visual, 0])
+  const attrs = system.memory(112)
+  system.setWord(attrs + 72, 8, options.input == true ? 0x2804f : 0x20000)
+  system.setWord(attrs + 88, 4, 1)
+  system.setWord(attrs + 96, 8, colormap)
+  const handle = system.call(x("XCreateWindow"), "pppppppppppp>p", [server, root, 0, 0, 1, 1, 0, depth, 1, visual, 0x2a0a, attrs])
+  system.release(attrs)
+  if (shape != 0) { system.call(shape, "ppppppppp>v", [server, handle, 2, 0, 0, 0, 0, 0, 0]) }
+  if (options.above != false) {
+    const above = system.memory(8)
+    system.setWord(above, 8, atom(server, "_NET_WM_STATE_ABOVE"))
+    system.call(x("XChangeProperty"), "pppppppp>i", [server, handle, atom(server, "_NET_WM_STATE"), 4, 32, 0, above, 1])
+    system.release(above)
+  }
+  const gc = system.call(x("XCreateGC"), "pppp>p", [server, handle, 0, 0])
+  const compositor = atom(server, `_NET_WM_CM_S${screen}`)
+  const composited = argb && system.call(x("XGetSelectionOwner"), "pp>p", [server, compositor]) != 0
+  return { platform: "linux", handle, server, gc, visual, colormap, depth, composited, display: { x: 0.0, y: 0.0, width, height, scale: 1.0, unit: 1.0, primaryHeight: height } }
+}
+
+door function show(pane: window.X11, frame: canvas.Frame, left: float, top: float) uses shell fails system.Missing {
+  const server = pane.server
+  const image = system.call(x("XCreateImage"), "pppppppppp>p", [server, pane.visual, pane.depth, 2, 0, frame.pixels, frame.width, frame.height, 32, frame.width * 4])
+  if (image == 0) { fail system.Missing { name: "XCreateImage" } }
+  system.call(x("XMoveResizeWindow"), "pppppp>i", [server, pane.handle, Math.round(left), Math.round(top), frame.width, frame.height])
+  if (!pane.composited) { silhouette(pane, frame) }
+  system.call(x("XMapWindow"), "pp>i", [server, pane.handle])
+  system.call(x("XPutImage"), "pppppppppp>i", [server, pane.handle, pane.gc, image, 0, 0, 0, 0, frame.width, frame.height])
+  system.setWord(image + 16, 8, 0)
+  system.call(x("XDestroyImage"), "p>i", [image])
+  system.call(x("XFlush"), "p>i", [server])
+}
+
+door function wait(pane: window.X11, ms: int) uses shell fails system.Missing {
+  const event = system.memory(192)
+  if (ms > 0 && system.call(x("XPending"), "p>i", [pane.server]) == 0) {
+    system.setWord(event, 4, system.call(x("XConnectionNumber"), "p>i", [pane.server]))
+    system.setWord(event + 4, 2, 1)
+    system.call(windowNative.symbol("libc.so.6", "poll"), "ppp>i", [event, 1, ms])
+  }
+  while (system.call(x("XPending"), "p>i", [pane.server]) > 0) {
+    system.call(x("XNextEvent"), "pp>i", [pane.server, event])
+  }
+  system.release(event)
+}
+
+door function close(pane: window.X11) uses shell fails system.Missing {
+  system.call(x("XFreeGC"), "pp>i", [pane.server, pane.gc])
+  system.call(x("XDestroyWindow"), "pp>i", [pane.server, pane.handle])
+  system.call(x("XFreeColormap"), "pp>i", [pane.server, pane.colormap])
+  system.call(x("XCloseDisplay"), "p>i", [pane.server])
+}
+
+door function next(pane: window.X11): window.Event | null uses shell fails system.Missing {
+  if (system.call(x("XPending"), "p>i", [pane.server]) == 0) { return null }
+  const event = system.memory(192)
+  system.call(x("XNextEvent"), "pp>i", [pane.server, event])
+  const kind = system.word(event, 4)
+  const code = system.word(event + 84, 4)
+  const left = windowNative.signed(event + 64)
+  const top = windowNative.signed(event + 68)
+  system.release(event)
+  if (kind == 2 || kind == 3) { return { kind: "key", code, down: kind == 2 } }
+  if (kind == 4 || kind == 5 || kind == 6) {
+    return { kind: "pointer", action: kind == 4 ? "down" : kind == 5 ? "up" : "move", x: left, y: top, button: kind == 6 ? 0 : code == 2 ? 3 : code == 3 ? 2 : code }
+  }
+  if (kind == 17) { return { kind: "close" } }
+  return { kind: "redraw" }
+}
+
+
+door function silhouette(pane: window.X11, frame: canvas.Frame) uses shell fails system.Missing {
+  const stride = (frame.width + 7) / 8
+  const data = system.memory(stride * frame.height)
+  for (let y = 0; y < frame.height; y += 1) {
+    const row = frame.pixels + 4 * y * frame.width
+    for (let x = 0; x < frame.width; x += 8) {
+      let bits = 0
+      for (let k = 0; k < 8 && x + k < frame.width; k += 1) {
+        if (system.word(row + 4 * (x + k) + 3, 1) >= 127) { bits |= 1 << k }
+      }
+      system.setWord(data + y * stride + x / 8, 1, bits)
+    }
+  }
+  const bitmap = system.call(windowX11.x("XCreateBitmapFromData"), "ppppp>p", [pane.server, pane.handle, data, frame.width, frame.height])
+  system.release(data)
+  if (bitmap == 0) { fail system.Missing { name: "XCreateBitmapFromData" } }
+  system.call(windowNative.symbol("libXext.so.6", "XShapeCombineMask"), "ppppppp>v", [pane.server, pane.handle, 0, 0, 0, bitmap, 0])
+  system.call(x("XFreePixmap"), "pp>i", [pane.server, bitmap])
+}
+
+door function hide(pane: window.X11) uses shell fails system.Missing {
+  system.call(x("XUnmapWindow"), "pp>i", [pane.server, pane.handle])
+  system.call(x("XSync"), "pp>i", [pane.server, 0])
+}

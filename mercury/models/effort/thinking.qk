@@ -1,0 +1,44 @@
+type ThinkingConfig =
+  | { type: "adaptive" }
+  | { type: "disabled" }
+  | { type: "enabled", budgetTokens: int }
+
+function disabled(): ThinkingConfig {
+  return { type: "disabled" }
+}
+
+function parseInt10(text: string): int | null {
+  let at = 0
+  while (at < text.length && (text.charCodeAt(at) == 32 || (text.charCodeAt(at) >= 9 && text.charCodeAt(at) <= 13))) {
+    at += 1
+  }
+  let sign = 1
+  if (at < text.length && (text[at] == "-" || text[at] == "+")) {
+    sign = text[at] == "-" ? -1 : 1
+    at += 1
+  }
+  const start = at
+  let value = 0
+  while (at < text.length && text[at] >= "0" && text[at] <= "9") {
+    value = value * 10 + text.charCodeAt(at) - 48
+    at += 1
+  }
+  return at == start ? null : sign * value
+}
+
+function shouldEnableThinkingByDefault(): bool uses files, shell {
+  const budget = flagRegistry.flagEnv("MERCURY_THINKING_BUDGET")
+  if (budget != null && budget != "") {
+    return (parseInt10(budget) ?? 0) > 0
+  }
+  const reasoning = wirecore.at(wirecore.at(settings.getInitialSettings(), "engine"), "reasoning")
+  return reasoning == null || reasoning.kind != "bool" || reasoning.bool
+}
+
+function sessionThinkingConfig(): ThinkingConfig uses files, shell {
+  return sessionChoices.thinkingConfigOf(null)
+}
+
+function sessionThinkingEnabled(): bool uses files, shell {
+  return sessionThinkingConfig().type != "disabled"
+}

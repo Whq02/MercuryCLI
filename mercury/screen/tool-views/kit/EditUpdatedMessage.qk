@@ -1,0 +1,60 @@
+function basename(path: string): string {
+  const cut = max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
+  return cut < 0 ? path : path.slice(cut + 1)
+}
+
+function summary(theme: themeTheme.Theme, added: int, removed: int): string {
+  let out = ""
+  if (added > 0) {
+    out += `Added ${color.bold(`${added}`, theme.text)} ${added > 1 ? "lines" : "line"}`
+  }
+  if (added > 0 && removed > 0) {
+    out += ", "
+  }
+  if (removed > 0) {
+    out += `${added == 0 ? "Removed " : "removed "}${color.bold(`${removed}`, theme.text)} ${removed > 1 ? "lines" : "line"}`
+  }
+  if (added == 0 && removed == 0) {
+    out += ThemedText.dimColor("No changes")
+  }
+  return out
+}
+
+function noted(summary: string, filePath: string): string {
+  return sqliteRowTarget.isSqliteRowTarget(filePath) ? `${summary}${itemGap.GAP}not checkpointed` : summary
+}
+
+function boxed(theme: themeTheme.Theme, title: string, rows: string[], inner: int): string[] {
+  const edge = theme.subtle
+  const label = glyphs.truncateToWidth(title, max(0, inner))
+  let out = [color.paint(`\u{250c}${label}${repeat("\u{2500}", max(0, inner - wrap.width(label))).join("")}\u{2510}`, edge)]
+  for (const row of rows) {
+    out.push(color.paint("\u{2502}", edge) + row + glyphs.padTo("", max(0, inner - wrap.width(row))) + color.paint("\u{2502}", edge))
+  }
+  out.push(color.paint(`\u{2514}${repeat("\u{2500}", inner).join("")}\u{2518}`, edge))
+  return out
+}
+
+function EditUpdatedMessage(theme: themeTheme.Theme, filePath: string, hunks: diff.StructuredPatchHunk[], headSettles: bool, width: int): string[] {
+  const [added, removed] = StructuredDiffList.counts(hunks)
+  const hasChanges = added > 0 || removed > 0
+  const columns = width + 2
+  const railed = columns > 80
+  const inner = railed ? max(1, columns - 14) : columns - 12
+  let body: string[] = []
+  if (!(headSettles && hasChanges)) {
+    body.push(noted(summary(theme, added, removed), filePath))
+  }
+  if (hasChanges) {
+    const diff = StructuredDiffList.StructuredDiffList(theme, hunks, false, inner, filePath)
+    for (const row of railed ? boxed(theme, ` diff${itemGap.GAP}${basename(filePath)} `, diff, inner) : diff) {
+      body.push(row)
+    }
+  }
+  const connector = ThemedText.dimColor(`  ${rowGlyphs.OUTPUT_CONNECTOR}`)
+  let out: string[] = []
+  for (let i = 0; i < body.length; i += 1) {
+    out.push((i == 0 ? connector : "    ") + body[i])
+  }
+  return out
+}

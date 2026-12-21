@@ -1,0 +1,31 @@
+type VideoReference = { path: string, role?: string }
+
+type VideoInput = {
+  prompt: string,
+  provider?: string,
+  references?: VideoReference[],
+  duration?: int,
+  aspect?: string,
+  ratio?: string,
+  resolution?: string,
+  extra?: { prompt_expansion_mode?: string },
+  callback_url?: string,
+  outputDir?: string,
+  timeoutSeconds?: int
+}
+
+type VideoProviderConfig = { kind: string, baseUrl?: string, model?: string }
+
+type VideoStatus = { id: string, state: string, duration: json.Value, url: string, usage: Map<string, json.Value> | null, error: string | null }
+
+type VideoOutput = {
+  result: string,
+  outcome: "succeeded" | "failed" | "indeterminate",
+  jobId?: string,
+  duration?: json.Value,
+  path?: string,
+  framePath?: string,
+  usage?: Map<string, json.Value>,
+  inlinePath?: string,
+  inlineMediaType?: string
+}

@@ -1,0 +1,6 @@
+function getAntiSycophancyAlwaysOnSection(): string[] uses shell {
+  if (flagRegistry.flagEnv("MERCURY_ANTISYC_ALWAYS_ON") != "1") {
+    return []
+  }
+  return [prompts.ANTISYC_ALWAYS_ON_CLAUSE]
+}

@@ -1,0 +1,279 @@
+const BAR_LINES = 4
+
+type Said = { text: string, level: "info" | "warning" }
+
+type Pilot = { id: string, session: string, held: bool, driving: bool, open: bool, pointsSeen: string[], version: int }
+
+growing(pilot.pointsSeen) with observedPoints let pilot: Pilot | null = null
+
+let said: Said[] = []
+
+door function pilotNow(): Pilot | null {
+  return pilot
+}
+
+door function keepPilot(next: Pilot | null) {
+  pilot = next
+}
+
+door function noteSeen(id: string, session: string, seen: string[], open: bool) {
+  const now = pilot
+  if (now == null || now.id != id || now.session != session) {
+    return
+  }
+  let points = now.pointsSeen
+  for (const point of seen) {
+    if (!points.includes(point)) {
+      points.push(point)
+    }
+  }
+  pilot = { ...now, open: now.open || open, pointsSeen: points }
+}
+
+door function say(text: string, level: "info" | "warning") {
+  said.push({ text, level })
+}
+
+door function takeSaid(): Said[] {
+  const out = said
+  said = []
+  return out
+}
+
+function textOf(turn: dialog.Turn): string {
+  let out: string[] = []
+  for (const part of turn.parts) {
+    if (part.kind == "text" && part.meta != true) {
+      out.push(part.text)
+    }
+  }
+  return out.join("\n")
+}
+
+function isHumanTurn(turn: dialog.Turn): bool {
+  return turn.role == "user" && !turn.parts.some(part => part.kind == "result") && turn.parts.some(part => part.kind == "text" && part.meta != true)
+}
+
+function hisLine(turn: dialog.Turn): bool {
+  const kind = wirecore.text(turn.origin ?? null, "kind")
+  return isHumanTurn(turn) && (kind == "" || kind == "human")
+}
+
+function barLines(turns: dialog.Turn[], session: string): companionWire.CompanionLine[] {
+  let lines: companionWire.CompanionLine[] = []
+  let turn: companionWire.CompanionLine[] = []
+  for (let i = turns.length - 1; i >= 0 && lines.length < BAR_LINES; i -= 1) {
+    const t = turns[i]
+    const text = t.role == "assistant" || hisLine(t) ? textOf(t).trim() : ""
+    if (text != "") {
+      turn.push({ mine: t.role != "assistant", text })
+    }
+    if (!isHumanTurn(t)) {
+      continue
+    }
+    if (daemonConnector.tookFromHere(session, t.id ?? "")) {
+      lines.push(...turn)
+    }
+    turn = []
+  }
+  return lines.slice(0, BAR_LINES).reverse()
+}
+
+function turnStartedHere(turns: dialog.Turn[], session: string): bool {
+  for (let i = turns.length - 1; i >= 0; i -= 1) {
+    if (isHumanTurn(turns[i])) {
+      return daemonConnector.tookFromHere(session, turns[i].id ?? "")
+    }
+  }
+  return false
+}
+
+function actPoints(turns: dialog.Turn[], mut seen: string[]): companionWire.CompanionPoint[] {
+  let calls: string[] = []
+  for (const t of turns) {
+    if (t.role == "assistant") {
+      for (const part of t.parts) {
+        if (part.kind == "call" && part.name == namesComputer.COMPUTER_TOOL_NAME) {
+          calls.push(part.id)
+        }
+      }
+    }
+  }
+  let points: companionWire.CompanionPoint[] = []
+  for (const t of turns) {
+    if (t.role != "user") {
+      continue
+    }
+    for (const part of t.parts) {
+      if (part.kind != "result" || !calls.includes(part.id) || seen.includes(part.id)) {
+        continue
+      }
+      seen.push(part.id)
+      const found = computerAct.pointsInWords(part.text)
+      if (found.length > 0) {
+        const last = found[found.length - 1]
+        points.push({ x: last.x, y: last.y })
+      }
+    }
+  }
+  return points
+}
+
+function wanted(p: Pilot): bool {
+  return p.driving && turnStartedHere(daemonConnector.records(p.session), p.session)
+}
+
+function turnOff() uses files, shell, network, clock, random, screen, secrets {
+  const p = pilotNow()
+  if (p == null) {
+    return
+  }
+  const switched = companionData.switchCompanion(p.id, false)
+  if (switched.state == "refused") {
+    say(switched.reason, "warning")
+    return
+  }
+  if (switched.state == "overridden") {
+    say(companionData.companionStaysWords(switched.on, switched.where), "warning")
+    return
+  }
+  dropHost()
+  say("Computer Pilot is off. /computerpilot brings it back.", "info")
+}
+
+function sent(text: string, clientMessageId: string): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
+  try {
+    return focusedConnector.sendWords(operatorInput.gesture(text), { clientMessageId }, clock.now())
+  } catch (e: files.Denied | files.NotFound | json.BadJson) {
+    return { state: "refused", detail: `the line could not be sent (${e})` }
+  }
+}
+
+function turnedOff() uses files, shell, network, clock, random, screen, secrets {
+  try {
+    turnOff()
+  } catch (e: files.Denied) {
+    say(`Computer Pilot could not be turned off (${e})`, "warning")
+  }
+}
+
+function dropHost() uses files, shell, network, clock, random, screen {
+  const p = pilotNow()
+  if (p != null && p.open) {
+    keepPilot({ ...p, open: false })
+  }
+  companionHost.disposeCompanionHost()
+  desktopClaim.expectPilot(false)
+}
+
+function connect() uses files, shell, network, clock, random, screen, secrets {
+  const p = pilotNow()
+  if (p == null) {
+    return
+  }
+  if (!p.open) {
+    const screenAnswer = companionScreen.companionScreen()
+    if (screenAnswer.state != "ok") {
+      say(screenAnswer.why, "warning")
+      return
+    }
+    const id = p.id
+    const session = p.session
+    companionHost.openCompanionHost({
+      launch: screenAnswer.screen.launch,
+      driver: screenAnswer.screen.driver,
+      sendWords: (text, clientMessageId) => sent(text, clientMessageId),
+      tookSentLine: clientMessageId => daemonConnector.tookSentLine(session, clientMessageId),
+      interrupt: () => interruptKeys.interruptFocusedTurn(clock.now()),
+      notice: text => say(text, "warning"),
+      rest: () => companionData.companionRest(id),
+      shortcut: () => companionData.companionShortcut(id),
+      turnOff: () => turnedOff(),
+      keepRest: rest => companionData.keepCompanionRest(id, rest)
+    })
+    const rows = daemonConnector.records(session)
+    companionHost.companionSetLines(barLines(rows, session))
+    let seen = p.pointsSeen
+    actPoints(rows, seen)
+    noteSeen(id, session, seen, true)
+  }
+}
+
+function open() uses files, shell, network, clock, random, screen, secrets {
+  connect()
+  companionHost.companionHold(true)
+}
+
+function prepare(p: Pilot) uses files, shell, network, clock, random, screen, secrets {
+  if (p.held || p.driving) { return }
+  const live = daemonConnector.sessionLive(p.session)
+  if (!live.inFlight) {
+    companionHost.cancelPreparation()
+    desktopClaim.expectPilot(false)
+    return
+  }
+  if (!live.inProgressToolUseIDs.some(id => live.calls.get(id)?.tool == namesComputer.COMPUTER_TOOL_NAME)) { return }
+  if (!turnStartedHere(daemonConnector.records(p.session), p.session) || !companionData.companionOn(p.id)) { return }
+  connect()
+  companionHost.prepareCompanion()
+  desktopClaim.expectPilot(true)
+}
+
+function settle() uses files, shell, network, clock, random, screen, secrets {
+  const p = pilotNow()
+  if (p == null) {
+    return
+  }
+  const want = wanted(p)
+  if (want == p.held) {
+    return
+  }
+  keepPilot({ ...p, held: want })
+  if (!want) {
+    companionHost.companionHold(false)
+    return
+  }
+  if (companionData.companionOn(p.id)) {
+    open()
+  }
+}
+
+function claimed(driving: bool) uses files, shell, network, clock, random, screen, secrets {
+  const p = pilotNow()
+  if (p == null || p.driving == driving) {
+    return
+  }
+  keepPilot({ ...p, driving })
+  settle()
+}
+
+function switched() uses files, shell, network, clock, random, screen, secrets {
+  const p = pilotNow()
+  if (p == null) {
+    return
+  }
+  if (!companionData.companionOn(p.id)) {
+    dropHost()
+    return
+  }
+  if (!p.open && wanted(p)) {
+    open()
+  }
+}
+
+function saw() uses files, shell, network, clock, random, screen, secrets {
+  settle()
+  const before = pilotNow()
+  if (before != null) { prepare(before) }
+  const p = pilotNow()
+  if (p == null || !p.open) {
+    return
+  }
+  const rows = daemonConnector.records(p.session)
+  companionHost.companionSetLines(barLines(rows, p.session))
+  let seen = p.pointsSeen
+  for (const point of actPoints(rows, seen)) {
+    companionHost.companionWorkAt(point)
+  }
+  noteSeen(p.id, p.session, seen, false)
+}

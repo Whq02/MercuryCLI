@@ -1,0 +1,72 @@
+type ContextSuggestion = { severity: "warning" | "info", title: string, detail: string, savingsTokens: int | null }
+
+const TOOL_MIN_TOKENS = 10000
+const TOOL_MIN_SHARE_PERCENT = 15
+const OTHER_TOOL_MIN_SHARE_PERCENT = 20
+const READ_NARROW_MIN_SHARE_PERCENT = 5
+const INSTRUCTION_FILES_MIN_TOKENS = 5000
+const INSTRUCTION_FILES_MIN_SHARE_PERCENT = 5
+
+function share(tokens: int, window: int): float {
+  const top: float = tokens
+  const bottom: float = window
+  return top / bottom
+}
+
+function percentOf(tokens: int, window: int): int {
+  return Math.round(share(tokens, window) * 100)
+}
+
+function part(tokens: int, fraction: float): int {
+  return Math.round(tokens * fraction)
+}
+
+function generateContextSuggestions(data: analyzeContext.ContextData): ContextSuggestion[] {
+  let suggestions: ContextSuggestion[] = []
+  const windowTokens = data.rawMaxTokens
+  if (data.percentage >= 80) {
+    suggestions.push({ severity: "warning", title: `Context is ${data.percentage}% full`, detail: data.isAutoFoldEnabled ? "Auto-compaction will trigger soon and discard older messages. Run /compact now to control what is kept." : "Auto-compaction is disabled, so the conversation will hit the limit. Run /compact, or enable auto-compaction in /config.", savingsTokens: null })
+  } else if (!data.isAutoFoldEnabled && data.percentage >= 50) {
+    suggestions.push({ severity: "info", title: "Auto-compaction is disabled", detail: "Without it the conversation will eventually hit the context limit and be lost. Enable it in /config, or run /compact manually.", savingsTokens: null })
+  }
+  const breakdown = data.messageBreakdown
+  if (windowTokens > 0 && breakdown != null) {
+    let reportedRead = false
+    for (const entry of breakdown.toolCallsByType) {
+      const total = entry.callTokens + entry.resultTokens
+      if (total < TOOL_MIN_TOKENS || share(total, windowTokens) * 100 < TOOL_MIN_SHARE_PERCENT) {
+        continue
+      }
+      const title = `${entry.name} is using ${textFormat.formatTokens(total)} tokens (${percentOf(total, windowTokens)}%)`
+      if (entry.name == "Bash") {
+        suggestions.push({ severity: "warning", title, detail: "Pipe command output through head/tail/grep and avoid dumping whole files; use the Read tool with offset and limit instead.", savingsTokens: part(total, 0.5) })
+      } else if (entry.name == "Read") {
+        reportedRead = true
+        suggestions.push({ severity: "info", title, detail: "Use offset and limit to read only the needed part of a file, and avoid re-reading whole files.", savingsTokens: part(total, 0.3) })
+      } else if (entry.name == "Grep") {
+        suggestions.push({ severity: "info", title, detail: "Use more specific patterns and the glob/type narrowing parameters; for pure file discovery, prefer the Glob tool.", savingsTokens: part(total, 0.3) })
+      } else if (entry.name == "WebFetch") {
+        suggestions.push({ severity: "info", title, detail: "Fetched page content can be very large; extract only what is needed from each page.", savingsTokens: part(total, 0.4) })
+      } else if (share(total, windowTokens) * 100 >= OTHER_TOOL_MIN_SHARE_PERCENT) {
+        suggestions.push({ severity: "info", title, detail: `${entry.name} is consuming a significant share of the context window.`, savingsTokens: part(total, 0.2) })
+      }
+    }
+    if (!reportedRead) {
+      const readEntry = breakdown.toolCallsByType.find(entry => entry.name == "Read")
+      if (readEntry != null && readEntry.resultTokens >= TOOL_MIN_TOKENS && share(readEntry.resultTokens, windowTokens) * 100 >= READ_NARROW_MIN_SHARE_PERCENT) {
+        suggestions.push({ severity: "info", title: `File reads are using ${textFormat.formatTokens(readEntry.resultTokens)} tokens (${percentOf(readEntry.resultTokens, windowTokens)}%)`, detail: "Reference earlier reads instead of re-reading files, and use offset and limit for large files.", savingsTokens: part(readEntry.resultTokens, 0.3) })
+      }
+    }
+  }
+  if (windowTokens > 0 && data.memoryFiles.length > 0) {
+    let totalMemory = 0
+    for (const file of data.memoryFiles) {
+      totalMemory += file.tokens
+    }
+    if (totalMemory >= INSTRUCTION_FILES_MIN_TOKENS && share(totalMemory, windowTokens) * 100 >= INSTRUCTION_FILES_MIN_SHARE_PERCENT) {
+      const largest = data.memoryFiles.sorted((a, b) => b.tokens - a.tokens).slice(0, 3).map(file => `${FilePathLink.getDisplayPath(file.path)} (${textFormat.formatTokens(file.tokens)})`).join(", ")
+      suggestions.push({ severity: "info", title: `Memory files are using ${textFormat.formatTokens(totalMemory)} tokens (${percentOf(totalMemory, windowTokens)}%)`, detail: `Largest: ${largest}. Review and prune them through /memory.`, savingsTokens: part(totalMemory, 0.3) })
+    }
+  }
+  return suggestions.sorted((a, b) => a.severity != b.severity ? (a.severity == "warning" ? -1 : 1) : (b.savingsTokens ?? 0) - (a.savingsTokens ?? 0))
+}

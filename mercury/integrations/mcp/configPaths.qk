@@ -1,0 +1,9 @@
+const PROJECT_MCP_FILE = "mcp.json"
+
+function projectMcpFilePath(dir: string): string uses files {
+  return paths.join(filesPath.style(), dir, `${projectConfig.MERCURY_PROJECT_DIR}/${PROJECT_MCP_FILE}`)
+}
+
+function getEnterpriseMcpFilePath(): string uses files, shell {
+  return paths.join(filesPath.style(), managedPath.getManagedFilePath(), "managed-mcp.json")
+}

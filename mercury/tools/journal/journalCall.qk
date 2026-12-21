@@ -1,0 +1,24 @@
+function resultWords(output: journal.JournalStageOutcome): string {
+  if (!output.staged) {
+    return `journal entry refused: ${output.reason}`
+  }
+  return `journal entry ${output.replaced ? "replaced" : "staged"} (${output.chars} characters): it is written to the journal when this session ends; another ${namesJournal.JOURNAL_TOOL_NAME} call replaces it.`
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
+  const entry = wirecore.at(given, "entry")
+  if (entry == null || entry.kind != "string") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const output = journal.stageJournalEntry(processState.getSessionId(), entry.string)
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("staged", output.staged)
+  if (output.staged) {
+    fields.set("chars", output.chars)
+    fields.set("replaced", output.replaced)
+  } else {
+    fields.set("reason", output.reason)
+  }
+  const words = resultWords(output)
+  return { kind: "result", id: use.id, text: words, failed: !output.staged, toolUseResult: { kind: "map", map: fields } }
+}

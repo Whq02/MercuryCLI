@@ -1,0 +1,100 @@
+const COMPILE_CACHE_MAX_BYTES = 512 * 1024 * 1024
+const COMPILE_CACHE_MAX_FILES = 8192
+const COMPILE_CACHE_PRUNE_INTERVAL_MS = 60 * 60 * 1000
+const BUCKET = regex.compile("^v[0-9]+\\.[0-9]+\\.[0-9]+-[A-Za-z0-9_]+-[0-9a-f]{8}(-[0-9]+)?$", "")
+const RETIRED = regex.compile("^\\.prune-v[0-9]+\\.[0-9]+\\.[0-9]+-[A-Za-z0-9_]+-[0-9a-f]{8}(-[0-9]+)?-[0-9]+-[0-9]+$", "")
+
+type Bucket = { name: string, bytes: int, files: int, mtime: int }
+
+function fresh(stamp: string): bool uses files, clock {
+  const seen = files.lstat(stamp) catch {
+    return false
+  }
+  const age = clock.now() - seen.modified / 1000000
+  return seen.kind == "file" && age >= 0 && age < COMPILE_CACHE_PRUNE_INTERVAL_MS
+}
+
+function retire(root: string, name: string) uses files, shell, clock {
+  const style = filesPath.style()
+  const old = paths.join(style, root, name)
+  const retired = paths.join(style, root, `.prune-${name}-${shell.self()}-${clock.now()}`)
+  files.rename(old, retired)
+  folders.remove(retired)
+}
+
+function prune(root: string, stamp: string) uses files, shell, clock {
+  let buckets: Bucket[] = []
+  let bytes = 0
+  let count = 0
+  const style = filesPath.style()
+  for (const entry of files.list(root)) {
+    if (entry.kind != "folder") {
+      continue
+    }
+    const dir = paths.join(style, root, entry.name)
+    if (regex.test(RETIRED, entry.name)) {
+      folders.remove(dir)
+    } else if (regex.test(BUCKET, entry.name)) {
+      let bucket: Bucket = { name: entry.name, bytes: 0, files: 0, mtime: 0 }
+      for (const file of files.list(dir)) {
+        if (file.kind != "file") {
+          continue
+        }
+        const seen = files.lstat(paths.join(style, dir, file.name)) catch {
+          continue
+        }
+        if (seen.kind == "file") {
+          bucket.bytes += seen.size
+          bucket.files += 1
+          bucket.mtime = max(bucket.mtime, seen.modified)
+          if (bucket.bytes > COMPILE_CACHE_MAX_BYTES || bucket.files > COMPILE_CACHE_MAX_FILES) {
+            break
+          }
+        }
+      }
+      if (bucket.bytes > COMPILE_CACHE_MAX_BYTES || bucket.files > COMPILE_CACHE_MAX_FILES) {
+        retire(root, entry.name)
+      } else {
+        bytes += bucket.bytes
+        count += bucket.files
+        buckets.push(bucket)
+      }
+    }
+  }
+  for (const bucket of buckets.sort((a, b) => a.mtime - b.mtime)) {
+    if (bytes <= COMPILE_CACHE_MAX_BYTES && count <= COMPILE_CACHE_MAX_FILES) {
+      break
+    }
+    retire(root, bucket.name)
+    bytes -= bucket.bytes
+    count -= bucket.files
+  }
+  files.write(stamp, dates.iso(clock.now()))
+}
+
+function pruneCompileCache() uses files, shell, clock {
+  const root = compileCachePath.owned()
+  if (root == null) {
+    return
+  }
+  const seen = files.lstat(root) catch {
+    return
+  }
+  if (seen.kind != "folder") {
+    return
+  }
+  const stamp = paths.join(filesPath.style(), root, ".last-prune")
+  if (fresh(stamp)) {
+    return
+  }
+  const lock = files.lock(paths.join(filesPath.style(), root, ".prune.lock")) catch {
+    return
+  }
+  try {
+    if (!fresh(stamp)) {
+      prune(root, stamp) catch {}
+    }
+  } finally {
+    files.unlock(lock)
+  }
+}

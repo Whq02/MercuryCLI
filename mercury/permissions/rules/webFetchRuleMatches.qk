@@ -1,0 +1,97 @@
+const MAPPED_V4 = regex.compile("^\\[::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})\\]\$", "")
+const NOT_A_HOST = regex.compile("[/?#@\\\\\\s]", "")
+const HOST_WITH_PORT = regex.compile("^[^\\[]*:", "")
+const ESCAPED = regex.compile("[.*+?^\${}()|[\\]\\\\]", "")
+
+function hexOf(word: int): string {
+  if (word == 0) {
+    return "0"
+  }
+  const digits = "0123456789abcdef"
+  let out = ""
+  let value = word
+  while (value > 0) {
+    out = digits[value % 16] + out
+    value = value / 16
+  }
+  return out
+}
+
+function ipv6Text(words: int[]): string {
+  let bestAt = -1
+  let bestLength = 0
+  let at = 0
+  while (at < words.length) {
+    if (words[at] != 0) {
+      at += 1
+      continue
+    }
+    let end = at
+    while (end < words.length && words[end] == 0) {
+      end += 1
+    }
+    if (end - at > bestLength) {
+      bestAt = at
+      bestLength = end - at
+    }
+    at = end
+  }
+  if (bestLength < 2) {
+    return words.map(hexOf).join(":")
+  }
+  return `${words.slice(0, bestAt).map(hexOf).join(":")}::${words.slice(bestAt + bestLength).map(hexOf).join(":")}`
+}
+
+function urlHost(form: string): string {
+  if (form.startsWith("[") && form.endsWith("]")) {
+    const words = thisMachine.ipv6Of(form.slice(1, form.length - 1))
+    return words == null ? form : `[${ipv6Text(words)}]`
+  }
+  const v4 = thisMachine.ipv4Of(form)
+  if (v4 == null) {
+    return form
+  }
+  return `${(v4 >> 24) & 255}.${(v4 >> 16) & 255}.${(v4 >> 8) & 255}.${v4 & 255}`
+}
+
+function hexValue(text: string): int {
+  let value = 0
+  for (const c of text.split("")) {
+    value = value * 16 + "0123456789abcdef".indexOf(c)
+  }
+  return value
+}
+
+function webFetchHostForm(host: string): string {
+  let form = host.toLowerCase()
+  if (!regex.test(NOT_A_HOST, form) && !regex.test(HOST_WITH_PORT, form)) {
+    form = urlHost(form)
+  }
+  if (form.endsWith(".")) {
+    form = form.slice(0, form.length - 1)
+  }
+  const mapped = regex.find(MAPPED_V4, form, 0)
+  if (mapped == null) {
+    return form
+  }
+  const high = hexValue(form.slice(mapped.groups[2], mapped.groups[3]))
+  const low = hexValue(form.slice(mapped.groups[4], mapped.groups[5]))
+  return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`
+}
+
+function webFetchRuleMatches(ruleContent: string, requestContent: string): bool {
+  if (ruleContent == requestContent) {
+    return true
+  }
+  if (!ruleContent.startsWith("domain:") || !requestContent.startsWith("domain:")) {
+    return false
+  }
+  const rule = webFetchHostForm(ruleContent.slice(7))
+  const host = webFetchHostForm(requestContent.slice(7))
+  if (!rule.includes("*")) {
+    return rule == host
+  }
+  const pattern = rule.split("*").map(part => regex.replace(ESCAPED, part, "\\\$&")).join(".*")
+  const made = regex.built(`^${pattern}\$`, "")
+  return made.kind == "made" && regex.test(made.regex, host)
+}

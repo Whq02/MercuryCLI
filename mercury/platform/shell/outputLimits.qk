@@ -1,0 +1,42 @@
+const BASH_MAX_OUTPUT_UPPER_LIMIT = 150000
+const BASH_MAX_OUTPUT_DEFAULT = 30000
+const OUTPUT_HEAD_SHARE = 60
+const BASH_MAX_OUTPUT_FLOOR = 512
+
+type OutputBudget = { effective: int, requested: int | null, clampedTo: "maximum" | "minimum" | "" }
+
+function getMaxOutputLength(): int uses shell {
+  const asked = timeouts.parsePositiveInteger(flagRegistry.flagEnv("MERCURY_SHELL_MAX_OUTPUT"))
+  if (asked == null) {
+    return BASH_MAX_OUTPUT_DEFAULT
+  }
+  return asked > BASH_MAX_OUTPUT_UPPER_LIMIT ? BASH_MAX_OUTPUT_UPPER_LIMIT : asked
+}
+
+function getMinOutputLength(): int uses shell {
+  return min(BASH_MAX_OUTPUT_FLOOR, getMaxOutputLength())
+}
+
+function resolveOutputBudget(requested: int | null): OutputBudget uses shell {
+  const cap = getMaxOutputLength()
+  if (requested == null) {
+    return { effective: cap, requested: null, clampedTo: "" }
+  }
+  const floor = getMinOutputLength()
+  if (requested > cap) {
+    return { effective: cap, requested, clampedTo: "maximum" }
+  }
+  if (requested < floor) {
+    return { effective: floor, requested, clampedTo: "minimum" }
+  }
+  return { effective: requested, requested, clampedTo: "" }
+}
+
+function spillPreview(path: string, size: int, cap: int): string uses files fails NotFound | Denied {
+  const tail = min(size, max(4096, cap * (100 - OUTPUT_HEAD_SHARE) / 100))
+  let o = cutOutput.options(cap, OUTPUT_HEAD_SHARE)
+  o.noun = "output"
+  o.path = path
+  o.totalBytes = size
+  return cutOutput.cutFileHeadAndTail(files.part(path, 0, cap), files.part(path, size - tail, tail), o).text
+}

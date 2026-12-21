@@ -1,0 +1,98 @@
+const POLL_MS = 50
+
+const EVENT_PLACEHOLDER = regex.compile("\\$EVENT(?!\\w)", "g")
+
+let replies: Map<string, dialog.Reply> = new Map()
+
+function hookBrief(text: string, payloadJson: string): string {
+  if (regex.test(EVENT_PLACEHOLDER, text)) {
+    return regex.replace(EVENT_PLACEHOLDER, text, payloadJson.replaceAll("$", "$$"))
+  }
+  return `${text}\n\nEVENT: ${payloadJson}`
+}
+
+function hookAnswerJsonSchema(schema: string): string {
+  return schema
+}
+
+function ended(kind: "answered" | "timed_out" | "cancelled" | "failed", answer: json.Value, detail: string, durationMs: int): runnerRegistry.ModelHookEnd {
+  return { kind, answer, detail, durationMs }
+}
+
+door function keep(id: string, reply: dialog.Reply) {
+  replies.set(id, reply)
+}
+
+door function taken(id: string): dialog.Reply | null {
+  const reply = replies.get(id) ?? null
+  replies.delete(id)
+  return reply
+}
+
+function asked(id: string, target: route.Target, request: dialog.Request): int uses files, shell, screen, network, clock, random, secrets {
+  keep(id, withRetry.receive(target, request, false))
+  return 0
+}
+
+door function finished(token: int): bool {
+  return jobs.ended(token)
+}
+
+door function start(id: string, target: route.Target, request: dialog.Request): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn asked(id, target, request))
+}
+
+function runQuestionHook(run: runnerRegistry.ModelHookRun): runnerRegistry.ModelHookEnd uses files, shell, screen, network, clock, random, secrets {
+  const startedAt = clock.now()
+  const systemPrompt = [
+    `You are answering a hook in Mercury at the moment ${run.event}. The hook's question follows, with the moment's facts as JSON.`,
+    "Answer with exactly one JSON object of the hook answer shape; {} when you have nothing to say.",
+  ]
+  const call = run.model == null ? utilityModel.utilityCallFor(null, false) : utilityModel.utilityCallFor(run.model, true)
+  const opened = callModelRouter.open(call.model, call.effortValue ?? "") catch (e: callModelRouter.Refused) {
+    return ended("failed", null, callModelRouter.words(e), clock.now() - startedAt)
+  }
+  const request: dialog.Request = {
+    model: opened.selector,
+    systemPrompt,
+    history: [{ role: "user", parts: [dialog.text(hookBrief(run.text, run.payloadJson))] }],
+    tools: [],
+    maxOutput: call.maxOutputTokensOverride ?? 0,
+    effort: call.effortValue ?? "",
+    seat: run.seat,
+    querySource: "hook_prompt",
+    thinking: call.thinkingConfig.type == "disabled" ? "" : "session",
+    outputFormat: `{"type":"json_schema","schema":${hookAnswerJsonSchema(run.answerSchema)}}`,
+  }
+  const id = uuid.randomUUID()
+  const token = start(id, opened.target, request)
+  while (!finished(token)) {
+    if (clock.now() - startedAt >= run.timeoutMs) {
+      return ended("timed_out", null, "", clock.now() - startedAt)
+    }
+    clock.sleep(POLL_MS)
+  }
+  const reply = taken(id)
+  const durationMs = clock.now() - startedAt
+  if (reply == null) {
+    return ended("failed", null, "the model call failed", durationMs)
+  }
+  let said = ""
+  for (const part of reply.parts) {
+    if (part.kind == "text") {
+      said += part.text
+    }
+  }
+  const text = said.trim()
+  const fault = reply.fault
+  if (fault != null) {
+    return ended("failed", null, text != "" ? text : fault.message != "" ? fault.message : "the model call failed", durationMs)
+  }
+  const parsed = json.parse(text) catch {
+    return ended("failed", null, jsonfault.message(text) ?? `the model answered with something other than a JSON object: ${utf8.slice(text, 0, 200)}`, durationMs)
+  }
+  if (parsed == null || (parsed.kind != "map" && parsed.kind != "list")) {
+    return ended("failed", null, `the model answered with something other than a JSON object: ${utf8.slice(text, 0, 200)}`, durationMs)
+  }
+  return ended("answered", structuredOutputDialect.stripExplicitNulls(parsed), "", durationMs)
+}

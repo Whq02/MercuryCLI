@@ -1,0 +1,783 @@
+type Fact = { made: bool, ends: bool, kept: bool[], passed: bool[], quiet: bool[] }
+
+type Walk = { facts: Map<int, Fact>, owned: Map<int, int>, tests: Map<int, int>, zero: int, live: bool, made: bool, leak: int, name: int, dropped: int }
+
+const TAKERS = ["rt_heap.alloc", "rt_heap.spare", "rt_heap.box", "rt_share.gain"]
+
+const GIVERS = ["rt_heap.free", "rt_heap.file"]
+
+const LENT = "rt_heap.lent"
+
+const GUARD = "rt_fault.entered"
+
+const DEPTH = 6
+
+function runtime(t: schema.Tree, fn: int): bool {
+  return bindings.moduleOf(t, fn).startsWith("rt_")
+}
+
+function named(t: schema.Tree, fn: int): string {
+  return `${bindings.moduleOf(t, fn)}.${t.nodes[fn].text}`
+}
+
+function params(t: schema.Tree, fn: int): int[] {
+  return t.nodes[t.nodes[fn].kids[0]].kids
+}
+
+function callee(t: schema.Tree, call: int): int {
+  const fn = t.nodes[call].ref
+  return fn >= 0 && t.nodes[fn].tag == tag.FN && runtime(t, fn) ? fn : -1
+}
+
+function stored(t: schema.Tree, call: int): int {
+  const head = t.nodes[call].kids[0]
+  const args = ast.tail(t, call, 1)
+  return t.nodes[call].ref < 0 && t.nodes[head].tag == tag.NAME && t.nodes[head].text == "store" && args.length == 2 ? args[1] : -1
+}
+
+function faulting(t: schema.Tree, call: int): bool {
+  const fn = callee(t, call)
+  const home = fn < 0 ? "" : bindings.moduleOf(t, fn)
+  return (home == "rt_fail" || home == "rt_fault") && named(t, fn) != GUARD
+}
+
+function ending(t: schema.Tree, facts: Map<int, Fact>, id: int): bool {
+  if (id < 0 || t.nodes[id].tag != tag.CALL) {
+    return false
+  }
+  const fn = callee(t, id)
+  return faulting(t, id) || fn >= 0 && (named(t, fn) == "rt_os.leave" || fact(t, facts, fn).ends)
+}
+
+function member(list: string[], word: string): bool {
+  for (const each of list) {
+    if (each == word) {
+      return true
+    }
+  }
+  return false
+}
+
+function fact(t: schema.Tree, facts: Map<int, Fact>, fn: int): Fact {
+  const known = facts.get(fn)
+  if (known != null) {
+    return known
+  }
+  const giver = member(GIVERS, named(t, fn))
+  const lent = named(t, fn) == LENT
+  let kept: bool[] = []
+  let passed: bool[] = []
+  let quiet: bool[] = []
+  for (let i = 0; i < params(t, fn).length; i += 1) {
+    kept.push(giver && i == 1 || lent)
+    passed.push(false)
+    quiet.push(false)
+  }
+  return { made: member(TAKERS, named(t, fn)), ends: false, kept: kept, passed: passed, quiet: quiet }
+}
+
+function local(t: schema.Tree, id: int): int {
+  if (id < 0 || t.nodes[id].tag != tag.NAME) {
+    return -1
+  }
+  const decl = t.nodes[id].ref
+  return decl >= 0 && (t.nodes[decl].tag == tag.CONST_DECL || t.nodes[decl].tag == tag.LET_DECL || t.nodes[decl].tag == tag.PARAM) ? decl : -1
+}
+
+function base(t: schema.Tree, id: int): int {
+  if (id >= 0 && (t.nodes[id].tag == tag.BINARY || t.nodes[id].tag == tag.UNARY) && (t.nodes[id].text == "+" || t.nodes[id].text == "-")) {
+    return base(t, t.nodes[id].kids[0])
+  }
+  return local(t, id)
+}
+
+function zeroed(t: schema.Tree, id: int): bool {
+  return id >= 0 && t.nodes[id].tag == tag.INTEGER && t.nodes[id].text == "0"
+}
+
+function decided(t: schema.Tree, w: Walk, test: int): int {
+  if (w.zero < 0 || test < 0 || t.nodes[test].tag != tag.BINARY || local(t, t.nodes[test].kids[0]) != w.zero || !zeroed(t, t.nodes[test].kids[1])) {
+    return -1
+  }
+  const op = t.nodes[test].text
+  return op == "==" || op == "<=" ? 1 : op == "!=" || op == "<" || op == ">" ? 0 : -1
+}
+
+function made(t: schema.Tree, f: Fact, args: int[]): bool {
+  if (!f.made) {
+    return false
+  }
+  for (let i = 0; i < args.length && i < f.quiet.length; i += 1) {
+    if (f.quiet[i] && zeroed(t, args[i])) {
+      return false
+    }
+  }
+  return true
+}
+
+function temporary(t: schema.Tree, w: Walk, id: int): bool {
+  if (id < 0) {
+    return false
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.TERNARY) {
+    const way = decided(t, w, t.nodes[id].kids[0])
+    return way != 0 && temporary(t, w, t.nodes[id].kids[1]) || way != 1 && temporary(t, w, t.nodes[id].kids[2])
+  }
+  const fn = kind == tag.CALL ? callee(t, id) : -1
+  if (fn < 0) {
+    return false
+  }
+  const f = fact(t, w.facts, fn)
+  const args = ast.tail(t, id, 1)
+  if (made(t, f, args)) {
+    return true
+  }
+  for (let i = 0; i < args.length && i < f.passed.length; i += 1) {
+    if (f.passed[i] && !f.kept[i] && temporary(t, w, args[i])) {
+      return true
+    }
+  }
+  return false
+}
+
+function holder(t: schema.Tree, w: Walk, id: int): int {
+  if (id < 0) {
+    return -1
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.NAME || kind == tag.BINARY) {
+    const decl = base(t, id)
+    const site = decl < 0 ? null : w.owned.get(decl)
+    return site == null ? -1 : site
+  }
+  if (kind == tag.TERNARY) {
+    const way = decided(t, w, t.nodes[id].kids[0])
+    const one = way != 0 ? holder(t, w, t.nodes[id].kids[1]) : -1
+    return one >= 0 ? one : way != 1 ? holder(t, w, t.nodes[id].kids[2]) : -1
+  }
+  const fn = kind == tag.CALL ? callee(t, id) : -1
+  if (fn < 0) {
+    return -1
+  }
+  const f = fact(t, w.facts, fn)
+  const args = ast.tail(t, id, 1)
+  for (let i = 0; i < args.length && i < f.passed.length; i += 1) {
+    const site = f.passed[i] && !f.kept[i] ? holder(t, w, args[i]) : -1
+    if (site >= 0) {
+      return site
+    }
+  }
+  return -1
+}
+
+function fresh(t: schema.Tree, w: Walk, id: int): bool {
+  return holder(t, w, id) >= 0 || temporary(t, w, id)
+}
+
+function hand(mut w: Walk, decl: int) {
+  const site = decl < 0 ? null : w.owned.get(decl)
+  if (site == null) {
+    return
+  }
+  for (const other of w.owned.keys()) {
+    if (slot(w.owned, other) == site) {
+      w.owned.delete(other)
+    }
+  }
+}
+
+function given(t: schema.Tree, mut w: Walk, value: int) {
+  if (value < 0) {
+    return
+  }
+  const kind = t.nodes[value].tag
+  if (kind == tag.NAME || kind == tag.BINARY || kind == tag.UNARY) {
+    hand(w, base(t, value))
+    return
+  }
+  if (kind == tag.TERNARY) {
+    given(t, w, t.nodes[value].kids[1])
+    given(t, w, t.nodes[value].kids[2])
+    return
+  }
+  const fn = kind == tag.CALL ? callee(t, value) : -1
+  if (fn >= 0) {
+    const f = fact(t, w.facts, fn)
+    const args = ast.tail(t, value, 1)
+    for (let i = 0; i < args.length && i < f.passed.length; i += 1) {
+      if (f.passed[i] && !f.kept[i]) {
+        given(t, w, args[i])
+      }
+    }
+  }
+}
+
+function same(t: schema.Tree, a: int, b: int): bool {
+  if (a < 0 || b < 0) {
+    return a == b
+  }
+  const one = t.nodes[a]
+  const other = t.nodes[b]
+  if (one.tag != other.tag || one.text != other.text || one.kids.length != other.kids.length || one.tag == tag.NAME && one.ref != other.ref) {
+    return false
+  }
+  for (let i = 0; i < one.kids.length; i += 1) {
+    if (!same(t, one.kids[i], other.kids[i])) {
+      return false
+    }
+  }
+  return true
+}
+
+function opposite(op: string): string {
+  return op == "==" ? "!=" : op == "!=" ? "==" : op == "<" ? ">=" : op == ">=" ? "<" : op == ">" ? "<=" : op == "<=" ? ">" : ""
+}
+
+function relation(t: schema.Tree, test: int, other: int): int {
+  if (same(t, test, other)) {
+    return 1
+  }
+  if (test < 0 || other < 0 || t.nodes[test].tag != tag.BINARY || t.nodes[other].tag != tag.BINARY || t.nodes[test].text != opposite(t.nodes[other].text)) {
+    return 0
+  }
+  return same(t, t.nodes[test].kids[0], t.nodes[other].kids[0]) && same(t, t.nodes[test].kids[1], t.nodes[other].kids[1]) ? -1 : 0
+}
+
+function settle(t: schema.Tree, mut w: Walk, test: int, yes: bool) {
+  hand(w, absent(t, w, test, yes))
+  for (const decl of w.tests.keys()) {
+    const choice = slot(w.tests, decl)
+    const way = relation(t, test, t.nodes[choice].kids[0])
+    const taken = way == 1 && yes || way == -1 && !yes ? t.nodes[choice].kids[1] : way != 0 ? t.nodes[choice].kids[2] : -1
+    if (taken >= 0 && !temporary(t, w, taken) && holder(t, w, taken) < 0) {
+      hand(w, decl)
+    }
+  }
+}
+
+function absent(t: schema.Tree, w: Walk, test: int, yes: bool): int {
+  if (test < 0 || t.nodes[test].tag != tag.BINARY) {
+    return -1
+  }
+  const op = t.nodes[test].text
+  if (op == "&&" && yes || op == "||" && !yes) {
+    const left = absent(t, w, t.nodes[test].kids[0], yes)
+    return left >= 0 ? left : absent(t, w, t.nodes[test].kids[1], yes)
+  }
+  if (op == "&&" || op == "||") {
+    const left = absent(t, w, t.nodes[test].kids[0], yes)
+    return left >= 0 && left == absent(t, w, t.nodes[test].kids[1], yes) ? left : -1
+  }
+  const subject = local(t, t.nodes[test].kids[0])
+  const other = t.nodes[test].kids[1]
+  const known = local(t, other)
+  const equal = op == "==" && yes || op == "!=" && !yes
+  if (subject >= 0 && known >= 0 && equal) {
+    return !w.owned.has(known) ? subject : !w.owned.has(subject) ? known : -1
+  }
+  if (subject < 0 || !zeroed(t, other)) {
+    return -1
+  }
+  const empty = op == "==" || op == "<" || op == "<="
+  const full = op == "!=" || op == ">"
+  return yes && empty || !yes && full ? subject : -1
+}
+
+function drop(mut w: Walk, at: int) {
+  if (w.dropped < 0 && w.leak < 0) {
+    w.dropped = at
+  }
+}
+
+function consume(t: schema.Tree, mut w: Walk, id: int) {
+  if (id < 0) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.ARROW) {
+    return
+  }
+  if (kind == tag.TERNARY) {
+    const test = t.nodes[id].kids[0]
+    consume(t, w, test)
+    const way = decided(t, w, test)
+    const before = copy(w.owned)
+    let one: Map<int, int> = new Map()
+    if (way != 0) {
+      settle(t, w, test, true)
+      consume(t, w, t.nodes[id].kids[1])
+      one = copy(w.owned)
+    }
+    w.owned = before
+    if (way != 1) {
+      settle(t, w, test, false)
+      consume(t, w, t.nodes[id].kids[2])
+    } else {
+      w.owned = new Map()
+    }
+    w.owned = joined(one, w.owned)
+    return
+  }
+  if (kind == tag.CALL) {
+    const args = ast.tail(t, id, 1)
+    const fn = callee(t, id)
+    const value = stored(t, id)
+    if (value >= 0) {
+      given(t, w, value)
+    } else if (faulting(t, id)) {
+      for (const arg of args) {
+        given(t, w, arg)
+      }
+    } else if (fn >= 0) {
+      const f = fact(t, w.facts, fn)
+      for (let i = 0; i < args.length && i < f.kept.length; i += 1) {
+        if (f.kept[i]) {
+          given(t, w, args[i])
+        } else if (!f.passed[i] && temporary(t, w, args[i])) {
+          drop(w, args[i])
+        }
+      }
+    } else {
+      for (const arg of args) {
+        if (temporary(t, w, arg)) {
+          drop(w, arg)
+        }
+      }
+    }
+  }
+  for (const kid of t.nodes[id].kids) {
+    consume(t, w, kid)
+  }
+}
+
+function slot(m: Map<int, int>, key: int): int {
+  const got = m.get(key)
+  return got == null ? key : got
+}
+
+function copy(from: Map<int, int>): Map<int, int> {
+  let out: Map<int, int> = new Map()
+  for (const key of from.keys()) {
+    out.set(key, slot(from, key))
+  }
+  return out
+}
+
+function joined(one: Map<int, int>, other: Map<int, int>): Map<int, int> {
+  let out = copy(one)
+  for (const key of other.keys()) {
+    const mine = out.get(key)
+    const theirs = slot(other, key)
+    if (mine != null && mine != theirs) {
+      for (const each of out.keys()) {
+        if (slot(out, each) == theirs) {
+          out.set(each, mine)
+        }
+      }
+      for (const each of other.keys()) {
+        if (slot(other, each) == theirs && !out.has(each)) {
+          out.set(each, mine)
+        }
+      }
+    } else if (mine == null) {
+      out.set(key, theirs)
+    }
+  }
+  return out
+}
+
+function shared(w: Walk, decl: int): bool {
+  const site = slot(w.owned, decl)
+  for (const other of w.owned.keys()) {
+    if (other != decl && slot(w.owned, other) == site) {
+      return true
+    }
+  }
+  return false
+}
+
+function lost(mut w: Walk, at: int, decl: int) {
+  if (w.leak < 0 && w.dropped < 0) {
+    w.leak = at < 0 ? slot(w.owned, decl) : at
+    w.name = decl
+  }
+}
+
+function leave(t: schema.Tree, mut w: Walk, at: int, value: int) {
+  w.live = false
+  if (ending(t, w.facts, value)) {
+    w.owned = new Map()
+    return
+  }
+  if (value >= 0) {
+    if (fresh(t, w, value)) {
+      w.made = true
+    }
+    given(t, w, value)
+  }
+  for (const decl of w.owned.keys()) {
+    if (t.nodes[decl].tag != tag.PARAM) {
+      lost(w, at, decl)
+    }
+  }
+  w.owned = new Map()
+}
+
+function block(t: schema.Tree, mut w: Walk, id: int) {
+  if (id < 0 || !w.live) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.BLOCK) {
+    for (const kid of t.nodes[id].kids) {
+      block(t, w, kid)
+    }
+    return
+  }
+  if (kind == tag.CONST_DECL || kind == tag.LET_DECL || kind == tag.ASSIGN) {
+    const target = kind == tag.ASSIGN ? local(t, t.nodes[id].kids[0]) : id
+    const value = t.nodes[id].kids[1]
+    const site = holder(t, w, value)
+    const taken = site < 0 && temporary(t, w, value)
+    consume(t, w, value)
+    if (kind == tag.ASSIGN && t.nodes[id].text != "=" || target < 0) {
+      return
+    }
+    if (w.owned.has(target) && t.nodes[target].tag != tag.PARAM && !shared(w, target) && slot(w.owned, target) != site) {
+      lost(w, id, target)
+    }
+    w.owned.delete(target)
+    w.tests.delete(target)
+    if (site >= 0 && holder(t, w, value) == site) {
+      w.owned.set(target, site)
+    } else if (taken) {
+      w.owned.set(target, id)
+    }
+    if (w.owned.has(target) && t.nodes[value].tag == tag.TERNARY) {
+      w.tests.set(target, value)
+    }
+    return
+  }
+  if (kind == tag.RETURN_STMT) {
+    const value = t.nodes[id].kids[0]
+    consume(t, w, value)
+    leave(t, w, id, value)
+    return
+  }
+  if (kind == tag.FAIL_STMT) {
+    leave(t, w, id, -1)
+    return
+  }
+  if (kind == tag.IF_STMT) {
+    const test = t.nodes[id].kids[0]
+    consume(t, w, test)
+    const way = decided(t, w, test)
+    const before = copy(w.owned)
+    let one: Map<int, int> = new Map()
+    let alive = false
+    if (way != 0) {
+      settle(t, w, test, true)
+      block(t, w, t.nodes[id].kids[1])
+      one = copy(w.owned)
+      alive = w.live
+    }
+    w.owned = before
+    w.live = true
+    if (way != 1) {
+      settle(t, w, test, false)
+      block(t, w, t.nodes[id].kids[2])
+    } else {
+      w.owned = new Map()
+      w.live = false
+    }
+    w.owned = joined(one, w.owned)
+    w.live = w.live || alive
+    return
+  }
+  if (kind == tag.WHILE_STMT || kind == tag.FOR_STMT || kind == tag.FOR_OF) {
+    const kids = t.nodes[id].kids
+    const test = kind == tag.WHILE_STMT ? kids[0] : kind == tag.FOR_STMT ? kids[1] : -1
+    if (kind == tag.FOR_STMT) {
+      block(t, w, kids[0])
+    }
+    consume(t, w, test)
+    const outside = copy(w.owned)
+    settle(t, w, test, true)
+    if (kind == tag.FOR_OF) {
+      consume(t, w, kids[0])
+    }
+    block(t, w, kids[kids.length - 1])
+    if (kind == tag.FOR_STMT) {
+      block(t, w, kids[2])
+    }
+    for (const decl of w.owned.keys()) {
+      if (t.nodes[decl].tok >= t.nodes[id].tok && t.nodes[decl].tag != tag.PARAM && !outer(t, w, id, slot(w.owned, decl))) {
+        lost(w, -1, decl)
+      }
+    }
+    w.owned = joined(outside, w.owned)
+    settle(t, w, test, false)
+    w.live = true
+    return
+  }
+  if (kind == tag.SWITCH_STMT) {
+    const arms = t.nodes[id].kids
+    consume(t, w, arms[0])
+    const before = copy(w.owned)
+    let after: Map<int, int> = new Map()
+    let whole = false
+    let alive = false
+    for (let i = 1; i < arms.length; i += 1) {
+      w.owned = copy(before)
+      w.live = true
+      consume(t, w, t.nodes[arms[i]].kids[0])
+      block(t, w, t.nodes[arms[i]].kids[1])
+      after = joined(after, w.owned)
+      alive = alive || w.live
+      whole = whole || t.nodes[arms[i]].kids[0] < 0
+    }
+    w.owned = whole ? after : joined(before, after)
+    w.live = alive || !whole
+    return
+  }
+  if (kind == tag.TRY_STMT) {
+    const before = copy(w.owned)
+    let after: Map<int, int> = new Map()
+    let alive = false
+    for (const kid of t.nodes[id].kids) {
+      w.owned = copy(before)
+      w.live = true
+      block(t, w, kid)
+      after = joined(after, w.owned)
+      alive = alive || w.live
+    }
+    w.owned = after
+    w.live = alive
+    return
+  }
+  if (kind == tag.CATCH) {
+    block(t, w, t.nodes[id].kids[t.nodes[id].kids.length - 1])
+    return
+  }
+  if (ending(t, w.facts, id)) {
+    w.owned = new Map()
+    w.live = false
+    return
+  }
+  if (kind == tag.CALL && temporary(t, w, id)) {
+    drop(w, id)
+  }
+  consume(t, w, id)
+}
+
+function outer(t: schema.Tree, w: Walk, loop: int, site: int): bool {
+  for (const decl of w.owned.keys()) {
+    if (slot(w.owned, decl) == site && (t.nodes[decl].tok < t.nodes[loop].tok || t.nodes[decl].tag == tag.PARAM)) {
+      return true
+    }
+  }
+  return false
+}
+
+function sources(t: schema.Tree, fn: int): Map<int, int[]> {
+  let found: Map<int, int[]> = new Map()
+  for (const site of sites(t, t.nodes[fn].kids[3])) {
+    const kind = t.nodes[site].tag
+    const target = kind == tag.ASSIGN ? (t.nodes[site].text == "=" ? local(t, t.nodes[site].kids[0]) : -1) : kind == tag.CONST_DECL || kind == tag.LET_DECL ? site : -1
+    if (target >= 0 && t.nodes[site].kids[1] >= 0) {
+      const had = found.get(target)
+      let list: int[] = had == null ? [] : had
+      list.push(t.nodes[site].kids[1])
+      found.set(target, list)
+    }
+  }
+  return found
+}
+
+function flows(t: schema.Tree, facts: Map<int, Fact>, from: Map<int, int[]>, value: int, input: int, depth: int): bool {
+  if (value < 0 || depth > DEPTH) {
+    return false
+  }
+  const kind = t.nodes[value].tag
+  if (kind == tag.NAME || kind == tag.BINARY) {
+    const decl = base(t, value)
+    if (decl < 0) {
+      return false
+    }
+    if (decl == input) {
+      return true
+    }
+    const values = from.get(decl)
+    if (values != null) {
+      for (const each of values) {
+        if (flows(t, facts, from, each, input, depth + 1)) {
+          return true
+        }
+      }
+    }
+    return false
+  }
+  if (kind == tag.TERNARY) {
+    return flows(t, facts, from, t.nodes[value].kids[1], input, depth + 1) || flows(t, facts, from, t.nodes[value].kids[2], input, depth + 1)
+  }
+  const fn = kind == tag.CALL ? callee(t, value) : -1
+  if (fn < 0) {
+    return false
+  }
+  const f = fact(t, facts, fn)
+  const args = ast.tail(t, value, 1)
+  for (let i = 0; i < args.length && i < f.passed.length; i += 1) {
+    if (f.passed[i] && flows(t, facts, from, args[i], input, depth + 1)) {
+      return true
+    }
+  }
+  return false
+}
+
+function holding(t: schema.Tree, mut facts: Map<int, Fact>, fn: int): bool {
+  const before = fact(t, facts, fn)
+  if (member(TAKERS, named(t, fn)) || named(t, fn) == LENT) {
+    return false
+  }
+  const inputs = params(t, fn)
+  const from = sources(t, fn)
+  let kept: bool[] = []
+  let passed: bool[] = []
+  let changed = false
+  for (let i = 0; i < inputs.length; i += 1) {
+    kept.push(before.kept[i])
+    passed.push(before.passed[i])
+  }
+  for (const site of sites(t, t.nodes[fn].kids[3])) {
+    const kind = t.nodes[site].tag
+    if (kind == tag.RETURN_STMT) {
+      for (let i = 0; i < inputs.length; i += 1) {
+        passed[i] = passed[i] || flows(t, facts, from, t.nodes[site].kids[0], inputs[i], 0)
+      }
+    }
+    if (kind == tag.CALL) {
+      const args = ast.tail(t, site, 1)
+      const target = callee(t, site)
+      const value = stored(t, site)
+      const f = target >= 0 && target != fn ? fact(t, facts, target) : before
+      for (let j = 0; j < args.length; j += 1) {
+        const keeps = value == args[j] || faulting(t, site) || target >= 0 && target != fn && j < f.kept.length && f.kept[j]
+        for (let i = 0; keeps && i < inputs.length; i += 1) {
+          kept[i] = kept[i] || flows(t, facts, from, args[j], inputs[i], 0)
+        }
+      }
+    }
+  }
+  for (let i = 0; i < inputs.length; i += 1) {
+    changed = changed || kept[i] != before.kept[i] || passed[i] != before.passed[i]
+  }
+  const ends = stops(t, facts, t.nodes[fn].kids[3])
+  facts.set(fn, { made: before.made, ends: ends, kept: kept, passed: passed, quiet: before.quiet })
+  return changed || ends != before.ends
+}
+
+function stops(t: schema.Tree, facts: Map<int, Fact>, body: int): bool {
+  const items = t.nodes[body].kids
+  if (items.length == 0) {
+    return false
+  }
+  const last = items[items.length - 1]
+  if (t.nodes[last].tag == tag.CALL) {
+    return ending(t, facts, last)
+  }
+  if (t.nodes[last].tag != tag.RETURN_STMT || !ending(t, facts, t.nodes[last].kids[0])) {
+    return false
+  }
+  for (const site of sites(t, body)) {
+    if (t.nodes[site].tag == tag.RETURN_STMT && !ending(t, facts, t.nodes[site].kids[0])) {
+      return false
+    }
+  }
+  return true
+}
+
+function walk(t: schema.Tree, facts: Map<int, Fact>, fn: int, zero: int): Walk {
+  let w: Walk = { facts: facts, owned: new Map(), tests: new Map(), zero: zero, live: true, made: false, leak: -1, name: -1, dropped: -1 }
+  block(t, w, t.nodes[fn].kids[3])
+  if (w.live) {
+    leave(t, w, -1, -1)
+  }
+  return w
+}
+
+function making(t: schema.Tree, mut facts: Map<int, Fact>, fn: int): bool {
+  const before = fact(t, facts, fn)
+  if (member(TAKERS, named(t, fn))) {
+    return false
+  }
+  const inputs = params(t, fn)
+  const made = walk(t, facts, fn, -1).made
+  let quiet: bool[] = []
+  let changed = made != before.made
+  for (let i = 0; i < inputs.length; i += 1) {
+    quiet.push(made && !walk(t, facts, fn, inputs[i]).made)
+    changed = changed || quiet[i] != before.quiet[i]
+  }
+  facts.set(fn, { made: made, ends: before.ends, kept: before.kept, passed: before.passed, quiet: quiet })
+  return changed
+}
+
+function sites(t: schema.Tree, id: int): int[] {
+  let found: int[] = []
+  gather(t, id, found)
+  return found
+}
+
+function gather(t: schema.Tree, id: int, mut found: int[]) {
+  if (id < 0 || t.nodes[id].tag == tag.ARROW) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.RETURN_STMT || kind == tag.CALL || kind == tag.CONST_DECL || kind == tag.LET_DECL || kind == tag.ASSIGN) {
+    found.push(id)
+  }
+  for (const kid of t.nodes[id].kids) {
+    gather(t, kid, found)
+  }
+}
+
+function check(mut t: schema.Tree, mut b: schema.Table) {
+  let functions: int[] = []
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.FN && t.nodes[root].kids[3] >= 0 && runtime(t, root)) {
+      functions.push(root)
+    }
+  }
+  let facts: Map<int, Fact> = new Map()
+  let moving = true
+  while (moving) {
+    moving = false
+    for (const fn of functions) {
+      moving = holding(t, facts, fn) || moving
+    }
+  }
+  moving = true
+  for (let round = 0; moving && round < 32; round += 1) {
+    moving = false
+    for (const fn of functions) {
+      moving = making(t, facts, fn) || moving
+    }
+  }
+  let found: string[] = []
+  for (const fn of functions) {
+    if (bindings.moduleOf(t, fn) == "rt_heap") {
+      continue
+    }
+    const w = walk(t, facts, fn, -1)
+    if (w.dropped >= 0) {
+      found.push(diag.at(t, t.nodes[w.dropped].tok, `hold the block made here in ${named(t, fn)} in a const: nothing keeps it, so it is never given back; write const block = this value, then free, return or store block`))
+    } else if (w.leak >= 0) {
+      const name = t.nodes[w.name].text
+      found.push(diag.at(t, t.nodes[w.leak].tok, `free or hand on ${name} on this path of ${named(t, fn)}: it holds the block taken at ${diag.where(t, t.nodes[w.name].tok)}; write rt_heap.free(h, ${name}) before it, return it, or store it where it outlives the call`))
+    }
+  }
+  if (found.length > 0 && b.error == "") {
+    b.error = found.join("\n")
+  }
+}

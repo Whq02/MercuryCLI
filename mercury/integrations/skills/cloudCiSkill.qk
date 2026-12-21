@@ -1,0 +1,1465 @@
+type CloudCiShardSpec = { total: int, parallel?: int, indexBase: int }
+
+type CloudCiRuntimeSpec =
+  | { kind: "devcontainer", file: string, image?: string }
+  | { kind: "dockerfile", file: string, baseImage?: string }
+  | { kind: "image", image: string }
+  | { kind: "bare-ssh" }
+
+type CloudCiLimits = { timeoutMinutes: float | null, maxSeconds: int }
+
+type CloudCiProfile = { version: int, setup: string[], build: string[], command: string | null, shards: CloudCiShardSpec | null, runtime: CloudCiRuntimeSpec | null, env: Map<string, string>, limits: CloudCiLimits, extraChecks: string[], requirements: string[], sources: Map<string, string>, checked: string[], unknown: string[] }
+
+type CloudCiGrant = { target: string, capUsd?: float, maxNetworkUsd?: float, maxSeconds: int, maxShards: int }
+
+type ComposedCloudCi = { args: string[], shards: int, parallel: int, maxSeconds: int }
+
+type SaveProfile = () => void uses files, shell, clock, random fails durablePublish.DurablePublishError
+
+type ProjectCiSkillResult = { status: "loaded" | "generated" | "stale", needsApproval: bool, path: string, profile: CloudCiProfile, digest: string, summary: string, skillText: string, skillTokens: int, hasCommand: bool, sourcesRead: string[], changedSources: string[], save: SaveProfile }
+
+type SavedCiProfile = { profile: CloudCiProfile, digest: string, path: string }
+
+type ShardAxis = { shardKey: string, totalKey: string | null, total: int, indexBase: int, format: "index" | "fraction", maxParallel: int | null }
+
+type ParsedJob = { id: string, name: string, setup: string[], build: string[], command: string | null, shards: CloudCiShardSpec | null, env: Map<string, string>, timeoutMinutes: int | null, containerImage: string | null, requirements: string[], unknown: string[], extraSources: Map<string, string>, score: int }
+
+type WorkflowParseResult = { sourcePath: string, digest: string, primary: ParsedJob | null, extraChecks: string[], extraSources: Map<string, string>, unknown: string[], score: int }
+
+type ShardRange = { indexBase: int, total: int }
+
+type Mapped = { mapped: string, usedShard: bool }
+
+type Expression = { name: string, end: int }
+
+type Replaced = { text: string, end: int }
+
+type RunDefaults = { workingDirectory: string | null, shell: string | null }
+
+type Fallback = { startIdx: int, lines: string[] }
+
+type PackageCi = { setup: string[], build: string[], command: string | null, extraChecks: string[], requirements: string[], unknown: string[], read: bool, digest: string }
+
+type PackageManager = { pm: string, hasLockfile: bool }
+
+type DockerStages = { baseImage: string | null, stages: int }
+
+type ShardAcc = { code: int | null, wallMs: int, failedTests: string[], tail: string[] }
+
+failure CloudCiFailed { message: string }
+
+const CLOUD_CI_PROFILE_REL = `${projectConfig.MERCURY_PROJECT_DIR}/cloud-ci.json`
+
+const DEFAULT_MAX_SECONDS = 3600
+
+const MAX_SHARDS = 64
+
+const MAX_SUMMARY_LINES = 40
+
+const MAX_SUMMARY_CHARS = 4000
+
+const MAX_SHARD_BUFFER_LINES = 24
+
+const MAX_TAIL_LINES_PER_FAILED_SHARD = 8
+
+const LARGEST = 0x7fffffffffffffff
+
+const SAFE_FLOAT: float = 9007199254740992.0
+
+const IMAGE_NAME_RE = regex.compile("^[a-z0-9][a-zA-Z0-9./:@_-]{0,254}$", "")
+
+const SHARD_KEY_RE = regex.compile("^(?:shard(?:_?index)?|chunk|part(?:ition)?|node_?index|index|split)$", "i")
+
+const TOTAL_KEY_RE = regex.compile("^(?:shard_?total|total_?shards|shards|total|chunks|parts|partitions)$", "i")
+
+const FRACTION_RE = regex.compile("^(\\d+)\\s*/\\s*(\\d+)$", "")
+
+const SECRET_EXPR_RE = regex.compile("\\$\\{\\{\\s*(?:secrets\\.|github\\.token\\b)", "i")
+
+const MACHINE_PREP_LINE_RE = regex.compile("^(?:sudo\\s+)?(?:sysctl|apt-get|apt|apk|yum|dnf|brew|pip3?|rustup|ulimit|chmod|mkdir)\\b", "")
+
+const NON_CI_WORKFLOW_RE = regex.compile("(?:^|[-_.])(release|deploy|publish|pages|docker|codeql|dependabot|stale|label|greetings?|sync)(?:[-_.]|$)", "i")
+
+const CI_WORKFLOW_RE = regex.compile("(?:^|[-_.])(ci|test|tests|check|checks|verify|build|pr|pull[-_]?request)(?:[-_.]|$)", "i")
+
+const SETUP_NAME_RE = regex.compile("\\b(?:install|setup|deps|dependencies|bootstrap|prepare|fetch|vendor|restore|download)\\b", "i")
+
+const BUILD_NAME_RE = regex.compile("\\b(?:build|compile|bundle|package|dist|codegen)\\b", "i")
+
+const TEST_NAME_RE = regex.compile("\\b(?:test|tests|spec|specs|check|checks|verify|e2e|integration|unit|suite|ci|lint|typecheck)\\b", "i")
+
+const TEST_CMD_RE = regex.compile("(?:^|\\s|/)(?:test\\.sh|vitest|jest|pytest|playwright|rspec|phpunit|mocha|ava|tap)\\b|\\b(?:bun|npm|pnpm|yarn|cargo|go|deno|dotnet|mvn|gradle|mix|zig)\\s+(?:(?:run\\s+)?(?:test|check|verify|typecheck|lint)|run\\s+ci)\\b", "")
+
+const INSTALL_CMD_RE = regex.compile("\\b(?:npm\\s+(?:ci|install)|(?:bun|pnpm|yarn)\\s+install|pip3?\\s+install|uv\\s+(?:sync|pip)|cargo\\s+fetch|go\\s+mod\\s+download|apt-get|apk\\s+add|rustup\\s+target)\\b", "")
+
+const BUILD_CMD_RE = regex.compile("\\b(?:(?:bun|npm|pnpm|yarn)\\s+(?:run\\s+)?build|cargo\\s+build|go\\s+build|make\\s+build|tsc(?:\\s|$)(?!.*--noEmit))\\b", "")
+
+const PLACEHOLDER_TEST_RE = regex.compile("no test specified", "i")
+
+const YAML_FILE = regex.compile("\\.ya?ml$", "i")
+
+const DIGITS = regex.compile("^\\d+$", "")
+
+const SH_OR_BASH = regex.compile("^(?:sh|bash)$", "i")
+
+const SETUP_NODE = regex.compile("setup-node", "i")
+
+const SETUP_BUN = regex.compile("setup-bun", "i")
+
+const SETUP_PYTHON = regex.compile("setup-python", "i")
+
+const SETUP_GO = regex.compile("setup-go", "i")
+
+const SETUP_RUST = regex.compile("rust-toolchain|actions-rs/toolchain", "i")
+
+const SETUP_PNPM = regex.compile("pnpm/action-setup", "i")
+
+const DECLARED_PM = regex.compile("^(bun|pnpm|yarn|npm)(?:@|$)", "")
+
+const FROM_LINE = regex.compile("^FROM\\s+(?:--[^\\s]+\\s+)*([^\\s]+)(?:\\s+AS\\s+[^\\s]+)?$", "i")
+
+const IMAGE_DIGEST = regex.compile("@sha256:[0-9a-f]+$", "i")
+
+const ENV_NAME = regex.compile("^[A-Za-z_][A-Za-z0-9_]*$", "")
+
+const SHARD_REFERENCE = regex.compile("\\$CI_SHARD_(?:INDEX|TOTAL)\\b|\\$\\(\\(CI_SHARD_INDEX \\+ 1\\)\\)", "")
+
+const DOUBLE_QUOTED_SPECIAL = regex.compile("[\\\\\"`]", "")
+
+const BOX_TARGET = regex.compile("^box:[A-Za-z0-9._-]+$", "")
+
+const MODAL_TARGET = regex.compile("^modal:im-[A-Za-z0-9._-]+$", "")
+
+const VAST_TARGET = regex.compile("^vast:\\d+$", "")
+
+const USES_INDEX = regex.compile("\\bCI_SHARD_INDEX\\b", "")
+
+const USES_TOTAL = regex.compile("\\bCI_SHARD_TOTAL\\b", "")
+
+const USES_SHARD = regex.compile("\\bCI_SHARD_(?:INDEX|TOTAL)\\b", "")
+
+const SPACES = regex.compile("\\s+", "")
+
+const FAILING_TEST_PATTERNS = [
+  regex.compile("^\u{2500}\u{2500}\\s+(\\S+\\.(?:ts|tsx|js|mjs|py|sh))\\s+.*rc=[1-9]\\d*", ""),
+  regex.compile("^FAIL\\s+([^\\s(]+(?:\\s+[^\\s(]+)?)", ""),
+  regex.compile("^FAILED\\s+([^\\s-]+(?:::[^\\s-]+)?)", ""),
+  regex.compile("^---\\s+FAIL:\\s+(\\S+)", ""),
+  regex.compile("^test\\s+(\\S+)\\s+\\.\\.\\.\\s+FAILED\\b", ""),
+  regex.compile("^\\s*\\[FAIL\\]\\s+(.+?)(?:\\s+\u{2014}\\s+.*)?$", ""),
+  regex.compile("^\\s*[\u{2715}\u{d7}\u{2717}]\\s+(.+?)(?:\\s+\\(\\d+\\s*m?s\\))?$", ""),
+  regex.compile("^not ok\\s+\\d+\\s+[-\u{2013}]?\\s*(.+)$", ""),
+]
+
+const LOCKFILES: PackageManagerLock[] = [
+  { file: "bun.lock", pm: "bun" },
+  { file: "bun.lockb", pm: "bun" },
+  { file: "pnpm-lock.yaml", pm: "pnpm" },
+  { file: "yarn.lock", pm: "yarn" },
+  { file: "package-lock.json", pm: "npm" },
+]
+
+type PackageManagerLock = { file: string, pm: string }
+
+const PROFILE_USAGE = "Usage: mercury cloud profile [--save] [--regenerate] [--json]"
+
+function under(root: string, relPath: string): string uses files { return paths.normalize(filesPath.style(), `${root}/${relPath}`) }
+
+function exists(path: string): bool uses files {
+  try {
+    files.stat(path)
+  } catch {
+    return false
+  }
+  return true
+}
+
+function isFile(path: string): bool uses files {
+  const stat = files.stat(path) catch {
+    return false
+  }
+  return stat.kind == "file"
+}
+
+function readOptionalText(path: string): string | null uses files {
+  const text = files.read(path) catch {
+    return null
+  }
+  return text
+}
+
+function readBytes(path: string): string uses files fails CloudCiFailed {
+  if (folders.folder(path)) fail CloudCiFailed { message: "EISDIR: illegal operation on a directory, read" }
+  const text = files.read(path) catch (e) {
+    fail CloudCiFailed { message: e.kind == "NotFound" ? `ENOENT: no such file or directory, open '${path}'` : `EACCES: permission denied, open '${path}'` }
+  }
+  return text
+}
+
+function sha256File(path: string): string uses files fails CloudCiFailed { return hash.sha256Hex(readBytes(path)) }
+
+function jsonText(text: string): json.Value { return { kind: "string", string: text } }
+
+function jsonTexts(items: string[]): json.Value { return { kind: "list", list: items.map(item => jsonText(item)) } }
+
+function jsonTextMap(items: Map<string, string>): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  for (const key of Object.keys(items)) out.set(key, jsonText(items[key]))
+  return { kind: "map", map: out }
+}
+
+function jsonInt(n: int): json.Value { return { kind: "int", int: n } }
+
+function jsonNumber(n: float): json.Value {
+  if (Number.isInteger(n) && Math.abs(n) < SAFE_FLOAT) return jsonInt(Math.trunc(n))
+  return { kind: "decimal", literal: `${n}` }
+}
+
+function runtimeJson(runtime: CloudCiRuntimeSpec | null): json.Value {
+  if (runtime == null) return null
+  let out: Map<string, json.Value> = new Map()
+  out.set("kind", jsonText(runtime.kind))
+  if (runtime.kind == "devcontainer") {
+    out.set("file", jsonText(runtime.file))
+    const image = runtime.image
+    if (image != null) out.set("image", jsonText(image))
+  } else if (runtime.kind == "dockerfile") {
+    out.set("file", jsonText(runtime.file))
+    const base = runtime.baseImage
+    if (base != null) out.set("baseImage", jsonText(base))
+  } else if (runtime.kind == "image") {
+    out.set("image", jsonText(runtime.image))
+  }
+  return { kind: "map", map: out }
+}
+
+function profileJson(profile: CloudCiProfile): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("version", jsonInt(profile.version))
+  out.set("setup", jsonTexts(profile.setup))
+  out.set("build", jsonTexts(profile.build))
+  const command = profile.command
+  out.set("command", command != null ? jsonText(command) : null)
+  const shards = profile.shards
+  if (shards != null) {
+    let spec: Map<string, json.Value> = new Map()
+    spec.set("total", jsonInt(shards.total))
+    const parallel = shards.parallel
+    if (parallel != null) spec.set("parallel", jsonInt(parallel))
+    spec.set("indexBase", jsonInt(shards.indexBase))
+    out.set("shards", { kind: "map", map: spec })
+  } else {
+    out.set("shards", null)
+  }
+  out.set("runtime", runtimeJson(profile.runtime))
+  out.set("env", jsonTextMap(profile.env))
+  let limits: Map<string, json.Value> = new Map()
+  const minutes = profile.limits.timeoutMinutes
+  limits.set("timeoutMinutes", minutes != null ? jsonNumber(minutes) : null)
+  limits.set("maxSeconds", jsonInt(profile.limits.maxSeconds))
+  out.set("limits", { kind: "map", map: limits })
+  out.set("extraChecks", jsonTexts(profile.extraChecks))
+  out.set("requirements", jsonTexts(profile.requirements))
+  out.set("sources", jsonTextMap(profile.sources))
+  out.set("checked", jsonTexts(profile.checked))
+  out.set("unknown", jsonTexts(profile.unknown))
+  return { kind: "map", map: out }
+}
+
+function serializeProfile(profile: CloudCiProfile): string { return `${jsonPretty.pretty(profileJson(profile))}\n` }
+
+function keysOf(value: json.Value): string[] { return value != null && value.kind == "map" ? Object.keys(value.map) : [] }
+
+function stringAt(value: json.Value, key: string): string | null {
+  const found = wirecore.at(value, key)
+  return found != null && found.kind == "string" ? found.string : null
+}
+
+function filled(text: string | null): string | null { return text != null && text.trim() != "" ? text.trim() : null }
+
+function jsString(value: json.Value): string {
+  if (value == null) return "null"
+  if (value.kind == "string") return value.string
+  if (value.kind == "int") return `${value.int}`
+  if (value.kind == "bool") return value.bool ? "true" : "false"
+  if (value.kind == "list") return value.list.map(item => item == null ? "" : jsString(item)).join(",")
+  if (value.kind == "decimal") return `${parseNumber(value.literal) ?? 0.0}`
+  return "[object Object]"
+}
+
+function isNumber(value: json.Value): bool { return value != null && (value.kind == "int" || value.kind == "decimal") }
+
+function numberOf(value: json.Value): float | null {
+  if (value != null && value.kind == "int") return parseNumber(`${value.int}`)
+  if (value != null && value.kind == "decimal") return parseNumber(value.literal)
+  return null
+}
+
+function wholeOf(value: json.Value): int | null {
+  if (value != null && value.kind == "int") return value.int
+  const read = numberOf(value)
+  return read != null && Number.isFinite(read) && Math.abs(read) < SAFE_FLOAT ? Math.round(read) : null
+}
+
+function wholeIn(value: json.Value, low: int, high: int): int | null { return value != null && value.kind == "int" && value.int >= low && value.int <= high ? value.int : null }
+
+function stringList(value: json.Value): string[] | null {
+  if (value == null || value.kind != "list") return null
+  let out: string[] = []
+  for (const item of value.list) {
+    if (item == null || item.kind != "string") return null
+    out.push(item.string)
+  }
+  return out
+}
+
+function stringMap(value: json.Value): Map<string, string> | null {
+  if (value == null || value.kind != "map") return null
+  let out: Map<string, string> = new Map()
+  for (const key of Object.keys(value.map)) {
+    const item = value.map.get(key) ?? null
+    if (item == null || item.kind != "string") return null
+    out.set(key, item.string)
+  }
+  return out
+}
+
+function resolveRepoRoot(cwd: string): string uses files {
+  const style = filesPath.style()
+  const start = paths.normalize(style, cwd)
+  let current = start
+  while (true) {
+    if (exists(under(current, ".git"))) return current
+    const parent = paths.dirname(style, current)
+    if (parent == current) return start
+    current = parent
+  }
+  return start
+}
+
+function findWorkflowFiles(root: string): string[] uses files {
+  const dir = under(root, ".github/workflows")
+  const entries = files.list(dir) catch {
+    return []
+  }
+  let names: string[] = []
+  for (const entry of entries) {
+    if (regex.test(YAML_FILE, entry.name) && isFile(under(dir, entry.name))) names.push(entry.name)
+  }
+  return names.sort().map(name => `.github/workflows/${name}`)
+}
+
+function findDevcontainerFile(root: string): string | null uses files {
+  for (const rel of [".devcontainer/devcontainer.json", ".devcontainer.json"]) {
+    if (isFile(under(root, rel))) return rel
+  }
+  return null
+}
+
+function findDockerfile(root: string): string | null uses files { return isFile(under(root, "Dockerfile")) ? "Dockerfile" : null }
+
+function parseRunLines(script: string): string[] {
+  let joined: string[] = []
+  let buffer = ""
+  for (const raw of script.split("\r\n").join("\n").split("\n")) {
+    const trimmed = raw.trim()
+    if (buffer == "") {
+      if (trimmed == "" || trimmed.startsWith("#")) continue
+      if (trimmed.endsWith("\\")) buffer = trimmed.slice(0, -1).trimEnd()
+      else joined.push(trimmed)
+    } else if (trimmed.endsWith("\\")) {
+      buffer += ` ${trimmed.slice(0, -1).trimEnd()}`
+    } else {
+      joined.push(`${buffer} ${trimmed}`.trim())
+      buffer = ""
+    }
+  }
+  if (buffer != "") joined.push(buffer.trim())
+  return joined
+}
+
+function parseIntList(values: json.Value[]): int[] | null {
+  let nums: int[] = []
+  for (const item of values) {
+    if (item != null && item.kind == "int") {
+      nums.push(item.int)
+      continue
+    }
+    const text = item != null && item.kind == "string" ? item.string.trim() : ""
+    const read = regex.test(DIGITS, text) ? int(text) : null
+    if (read == null) return null
+    nums.push(read)
+  }
+  return nums
+}
+
+function parseContiguousRange(nums: int[]): ShardRange | null {
+  if (nums.length < 2) return null
+  const sorted = nums.sorted((a, b) => a - b)
+  const first = sorted[0]
+  if (first != 0 && first != 1) return null
+  for (let i = 0; i < sorted.length; i += 1) {
+    if (sorted[i] != first + i) return null
+  }
+  return { indexBase: first, total: sorted.length }
+}
+
+function parseFractionValues(values: json.Value[]): ShardRange | null {
+  if (values.length < 2) return null
+  let indices: int[] = []
+  let expectedTotal = -1
+  for (const item of values) {
+    if (item == null || item.kind != "string") return null
+    const text = item.string.trim()
+    const match = regex.find(FRACTION_RE, text, 0)
+    if (match == null) return null
+    const idx = int(regex.group(match, text, 1) ?? "")
+    const tot = int(regex.group(match, text, 2) ?? "")
+    if (idx == null || tot == null || tot < 2) return null
+    if (expectedTotal < 0) {
+      expectedTotal = tot
+    } else if (expectedTotal != tot) {
+      return null
+    }
+    indices.push(idx)
+  }
+  const range = parseContiguousRange(indices)
+  return range != null && range.total == expectedTotal ? range : null
+}
+
+function shardAxis(shardKey: string, totalKey: string | null, range: ShardRange, format: "index" | "fraction", maxParallel: int | null): ShardAxis { return { shardKey, totalKey, total: range.total, indexBase: range.indexBase, format, maxParallel } }
+
+function matrixAxis(matrix: Map<string, json.Value>, maxParallel: int | null): ShardAxis | null {
+  for (const key of Object.keys(matrix)) {
+    const value = matrix.get(key) ?? null
+    if (key == "include" || key == "exclude" || value == null || value.kind != "list") continue
+    const frac = parseFractionValues(value.list)
+    if (frac != null) return shardAxis(key, null, frac, "fraction", maxParallel)
+    if (!regex.test(SHARD_KEY_RE, key)) continue
+    const nums = parseIntList(value.list)
+    const range = nums != null ? parseContiguousRange(nums) : null
+    if (range != null) return shardAxis(key, null, range, "index", maxParallel)
+  }
+  const include = matrix.get("include") ?? null
+  if (include == null || include.kind != "list") return null
+  const includes = include.list.filter(item => item != null && item.kind == "map")
+  if (includes.length < 2) return null
+  let candidateKeys: string[] = []
+  for (const item of includes) {
+    for (const key of keysOf(item)) {
+      if (!candidateKeys.includes(key)) candidateKeys.push(key)
+    }
+  }
+  for (const key of candidateKeys) {
+    const vals = includes.map(item => wirecore.at(item, key))
+    const frac = parseFractionValues(vals)
+    if (frac != null) return shardAxis(key, null, frac, "fraction", maxParallel)
+    if (!regex.test(SHARD_KEY_RE, key)) continue
+    const nums = parseIntList(vals)
+    const range = nums != null ? parseContiguousRange(nums) : null
+    if (range == null) continue
+    let totalKey: string | null = null
+    for (const otherKey of candidateKeys) {
+      if (otherKey == key || !regex.test(TOTAL_KEY_RE, otherKey)) continue
+      const otherNums = parseIntList(includes.map(item => wirecore.at(item, otherKey)))
+      if (otherNums != null && otherNums.every(n => n == range.total)) {
+        totalKey = otherKey
+        break
+      }
+    }
+    return shardAxis(key, totalKey, range, "index", maxParallel)
+  }
+  return null
+}
+
+function detectShardMatrix(strategy: json.Value): ShardAxis | null {
+  const matrix = wirecore.at(strategy, "matrix")
+  if (strategy == null || strategy.kind != "map" || matrix == null || matrix.kind != "map") return null
+  const rawMaxParallel = wirecore.at(strategy, "max-parallel")
+  const found = matrixAxis(matrix.map, wholeIn(rawMaxParallel, 1, LARGEST))
+  if (found == null || found.totalKey != null) return found
+  for (const key of Object.keys(matrix.map)) {
+    const value = matrix.map.get(key) ?? null
+    if (key == found.shardKey || key == "include" || key == "exclude") continue
+    if (!regex.test(TOTAL_KEY_RE, key) || value == null || value.kind != "list" || value.list.length != 1) continue
+    const nums = parseIntList(value.list)
+    if (nums != null && nums[0] == found.total) return { ...found, totalKey: key }
+  }
+  return found
+}
+
+function expressionAt(text: string, at: int): Expression | null {
+  if (!text.startsWith("${{", at)) return null
+  const close = text.indexOf("}}", at + 3)
+  return close < 0 ? null : { name: text.slice(at + 3, close).trim(), end: close + 2 }
+}
+
+function skipSpace(text: string, at: int): int {
+  const rest = text.slice(at)
+  return at + rest.length - rest.trimStart().length
+}
+
+function totalAfter(text: string, from: int, axis: ShardAxis): int {
+  const slash = skipSpace(text, from)
+  if (text.charAt(slash) != "/") return -1
+  const at = skipSpace(text, slash + 1)
+  const literal = `${axis.total}`
+  if (text.startsWith(literal, at)) return at + literal.length
+  const expr = expressionAt(text, at)
+  if (expr != null && (expr.name == "strategy.job-total" || (axis.totalKey != null && expr.name == `matrix.${axis.totalKey}`))) return expr.end
+  return -1
+}
+
+function replacementAt(text: string, expr: Expression, axis: ShardAxis | null): Replaced | null {
+  if (axis != null && expr.name == `matrix.${axis.shardKey}`) {
+    const index = axis.indexBase == 1 ? "$((CI_SHARD_INDEX + 1))" : "$CI_SHARD_INDEX"
+    const pairEnd = totalAfter(text, expr.end, axis)
+    if (pairEnd >= 0) return { text: `${index}/$CI_SHARD_TOTAL`, end: pairEnd }
+    return { text: axis.format == "fraction" ? `${index}/$CI_SHARD_TOTAL` : index, end: expr.end }
+  }
+  if (axis != null && axis.totalKey != null && expr.name == `matrix.${axis.totalKey}`) return { text: "$CI_SHARD_TOTAL", end: expr.end }
+  if (expr.name == "strategy.job-index") return { text: "$CI_SHARD_INDEX", end: expr.end }
+  if (expr.name == "strategy.job-total") return { text: "$CI_SHARD_TOTAL", end: expr.end }
+  return null
+}
+
+function mapShardExpressions(text: string, axis: ShardAxis | null): Mapped {
+  let out = ""
+  let usedShard = false
+  let at = 0
+  while (at < text.length) {
+    const next = text.indexOf("${{", at)
+    if (next < 0) break
+    out += text.slice(at, next)
+    const expr = expressionAt(text, next)
+    const put = expr != null ? replacementAt(text, expr, axis) : null
+    if (put == null) {
+      out += "$"
+      at = next + 1
+      continue
+    }
+    out += put.text
+    usedShard = true
+    at = put.end
+  }
+  return { mapped: out + text.slice(at), usedShard }
+}
+
+function extractEnvMap(rawEnv: json.Value, axis: ShardAxis | null, mut unknown: string[], mut out: Map<string, string>): bool {
+  let usedShard = false
+  for (const key of keysOf(rawEnv)) {
+    const rawVal = wirecore.at(rawEnv, key)
+    if (rawVal == null) continue
+    const str = jsString(rawVal)
+    if (regex.test(SECRET_EXPR_RE, str)) {
+      unknown.push(`Workflow references secret in env ${key}; secrets are not copied into ${CLOUD_CI_PROFILE_REL}.`)
+      continue
+    }
+    const translated = mapShardExpressions(str, axis)
+    if (translated.usedShard) usedShard = true
+    if (translated.mapped.includes("${{")) {
+      unknown.push(`Workflow env ${key} uses a GitHub Actions expression (${str}) that could not be translated.`)
+      continue
+    }
+    out.set(key, translated.mapped)
+  }
+  return usedShard
+}
+
+function classifyStep(name: string, lines: string[], hasSeenTest: bool, stepUsedShard: bool): "setup" | "build" | "test" | "fallback" {
+  if (stepUsedShard) return "test"
+  if (name != "") {
+    if (regex.test(SETUP_NAME_RE, name) && !regex.test(TEST_NAME_RE, name)) return "setup"
+    if (regex.test(BUILD_NAME_RE, name) && !regex.test(TEST_NAME_RE, name)) return "build"
+    if (regex.test(TEST_NAME_RE, name)) return "test"
+  }
+  const joined = lines.join("\n")
+  if (regex.test(TEST_CMD_RE, joined)) return "test"
+  if (lines.every(line => regex.test(INSTALL_CMD_RE, line) || regex.test(MACHINE_PREP_LINE_RE, line))) return "setup"
+  if (regex.test(BUILD_CMD_RE, joined)) return "build"
+  if (hasSeenTest) return "test"
+  return name == "" ? "fallback" : "setup"
+}
+
+function readRunDefaults(holder: json.Value): RunDefaults {
+  const run = wirecore.at(wirecore.at(holder, "defaults"), "run")
+  return { workingDirectory: filled(stringAt(run, "working-directory")), shell: filled(stringAt(run, "shell")) }
+}
+
+function wrapWorkingDirectory(lines: string[], dir: string): string[] {
+  const body = lines.length == 1 ? lines[0] : lines.join(" && ")
+  return [`(cd ${shSingleQuote(dir)} && ${body})`]
+}
+
+function workflowTriggersCi(doc: json.Value): bool {
+  const onField = wirecore.at(doc, "on") ?? wirecore.at(doc, "true")
+  if (onField == null) return false
+  if (onField.kind == "string") return onField.string == "pull_request" || onField.string == "push"
+  if (onField.kind == "list") return onField.list.some(v => v != null && v.kind == "string" && (v.string == "pull_request" || v.string == "push"))
+  if (onField.kind == "map") return onField.map.has("pull_request") || onField.map.has("push") || onField.map.has("pull_request_target")
+  return false
+}
+
+function extractContainerImage(container: json.Value): string | null {
+  if (container != null && container.kind == "string") return filled(container.string)
+  return filled(stringAt(container, "image"))
+}
+
+function truthy(value: json.Value): bool {
+  if (value == null) return false
+  if (value.kind == "bool") return value.bool
+  if (value.kind == "string") return value.string != ""
+  if (value.kind == "int") return value.int != 0
+  if (value.kind == "decimal") {
+    const read = parseNumber(value.literal)
+    return read != null && read != 0.0 && !Number.isNaN(read)
+  }
+  return true
+}
+
+function versioned(withBlock: json.Value, key: string, tool: string): string {
+  const ver = wirecore.at(withBlock, key)
+  return truthy(ver) ? `${tool} ${jsString(ver).trim()}` : tool
+}
+
+function stepLabel(stepName: string, line: string): string { return stepName != "" ? stepName : utf8.slice(line, 0, 40) }
+
+function toolRequirement(root: string, uses: string, withBlock: json.Value, mut requirements: string[], mut extraSources: Map<string, string>) uses files {
+  if (regex.test(SETUP_NODE, uses)) {
+    const ver = wirecore.at(withBlock, "node-version")
+    const verFile = filled(stringAt(withBlock, "node-version-file"))
+    if (ver != null && (ver.kind == "string" || isNumber(ver))) {
+      requirements.push(`node ${jsString(ver).trim()}`)
+    } else if (verFile != null) {
+      const relVer = capsule.toPosixSeparators(verFile)
+      const verRaw = readOptionalText(under(root, relVer))
+      if (verRaw != null && verRaw.trim() != "") {
+        extraSources.set(relVer, hash.sha256Hex(verRaw))
+        requirements.push(`node ${verRaw.trim()} (from ${relVer})`)
+      } else {
+        requirements.push(`node (from ${relVer})`)
+      }
+    } else {
+      requirements.push("node")
+    }
+    return
+  }
+  if (regex.test(SETUP_BUN, uses)) {
+    requirements.push(versioned(withBlock, "bun-version", "bun"))
+  } else if (regex.test(SETUP_PYTHON, uses)) {
+    requirements.push(versioned(withBlock, "python-version", "python"))
+  } else if (regex.test(SETUP_GO, uses)) {
+    requirements.push(versioned(withBlock, "go-version", "go"))
+  } else if (regex.test(SETUP_RUST, uses)) {
+    requirements.push("rust")
+  } else if (regex.test(SETUP_PNPM, uses)) {
+    requirements.push(versioned(withBlock, "version", "pnpm"))
+  }
+}
+
+function parseJob(root: string, jobId: string, rawJob: json.Value, workflowEnv: Map<string, string>, workflowUnknown: string[], workflowDefaults: RunDefaults): ParsedJob | null uses files {
+  const jobName = stringAt(rawJob, "name") ?? jobId
+  const stepsValue = wirecore.at(rawJob, "steps")
+  const rawSteps: json.Value[] = stepsValue != null && stepsValue.kind == "list" ? stepsValue.list : []
+  if (rawSteps.length == 0) return null
+  const axis = detectShardMatrix(wirecore.at(rawJob, "strategy"))
+  let jobEnv = workflowEnv
+  let jobUnknown = workflowUnknown
+  let extraSources: Map<string, string> = new Map()
+  let jobUsedShard = extractEnvMap(wirecore.at(rawJob, "env"), axis, jobUnknown, jobEnv)
+  const jobRun = readRunDefaults(rawJob)
+  const defaultDir = jobRun.workingDirectory ?? workflowDefaults.workingDirectory
+  const defaultShell = jobRun.shell ?? workflowDefaults.shell
+  let requirements: string[] = []
+  const runsOn = filled(stringAt(rawJob, "runs-on"))
+  if (runsOn != null) requirements.push(runsOn)
+  let setup: string[] = []
+  let build: string[] = []
+  let testCommands: string[] = []
+  let unnamedFallbacks: Fallback[] = []
+  for (const rawStep of rawSteps) {
+    if (rawStep == null || rawStep.kind != "map") continue
+    const uses = stringAt(rawStep, "uses") ?? ""
+    if (uses != "") {
+      const withValue = wirecore.at(rawStep, "with")
+      toolRequirement(root, uses, withValue != null && withValue.kind == "map" ? withValue : null, requirements, extraSources)
+    }
+    const run = stringAt(rawStep, "run")
+    if (run == null) continue
+    if (extractEnvMap(wirecore.at(rawStep, "env"), axis, jobUnknown, jobEnv)) jobUsedShard = true
+    const stepName = stringAt(rawStep, "name") ?? ""
+    const rawLines = parseRunLines(run)
+    if (rawLines.length == 0) continue
+    const stepShell = filled(stringAt(rawStep, "shell")) ?? defaultShell
+    if (stepShell != null && !regex.test(SH_OR_BASH, stepShell)) jobUnknown.push(`Step "${stepLabel(stepName, rawLines[0])}" uses shell "${stepShell}"; cloud runners execute via sh.`)
+    const stepWorkDir = filled(stringAt(rawStep, "working-directory")) ?? defaultDir
+    let stepUsedShard = false
+    let mappedLines: string[] = []
+    for (const line of rawLines) {
+      const translated = mapShardExpressions(line, axis)
+      if (translated.usedShard) {
+        stepUsedShard = true
+        jobUsedShard = true
+      }
+      if (translated.mapped.includes("${{")) jobUnknown.push(`Step "${stepLabel(stepName, line)}" contains an untranslated GitHub Actions expression.`)
+      mappedLines.push(translated.mapped)
+    }
+    const kind = classifyStep(stepName, mappedLines, testCommands.length > 0, stepUsedShard)
+    const untranslatedDir = stepWorkDir != null && stepWorkDir.includes("${{")
+    const effectiveLines = stepWorkDir != null && !untranslatedDir ? wrapWorkingDirectory(mappedLines, stepWorkDir) : mappedLines
+    if (untranslatedDir) jobUnknown.push(`Step "${stepLabel(stepName, rawLines[0])}" uses an untranslated working-directory "${stepWorkDir ?? ""}".`)
+    if (kind == "setup") {
+      setup.push(...effectiveLines)
+    } else if (kind == "fallback") {
+      unnamedFallbacks.push({ startIdx: setup.length, lines: effectiveLines })
+      setup.push(...effectiveLines)
+    } else if (kind == "build") {
+      build.push(...effectiveLines)
+    } else {
+      let splitAt = 0
+      while (splitAt < effectiveLines.length - 1 && regex.test(MACHINE_PREP_LINE_RE, effectiveLines[splitAt])) {
+        setup.push(effectiveLines[splitAt])
+        splitAt += 1
+      }
+      const remaining = effectiveLines.slice(splitAt)
+      testCommands.push(remaining.length == 1 ? remaining[0] : remaining.join(" && "))
+    }
+  }
+  if (testCommands.length == 0 && unnamedFallbacks.length > 0) {
+    const last = unnamedFallbacks[unnamedFallbacks.length - 1]
+    setup = setup.slice(0, last.startIdx).concat(setup.slice(last.startIdx + last.lines.length))
+    testCommands.push(last.lines.length == 1 ? last.lines[0] : last.lines.join(" && "))
+  }
+  const command = testCommands.length == 0 ? null : testCommands.join(" && ")
+  let shards: CloudCiShardSpec | null = null
+  if (axis != null && jobUsedShard && command != null) shards = { total: axis.total, parallel: Math.min(axis.maxParallel ?? 4, axis.total), indexBase: axis.indexBase }
+  const rawTimeout = numberOf(wirecore.at(rawJob, "timeout-minutes"))
+  const timeoutMinutes = rawTimeout != null && Number.isFinite(rawTimeout) && rawTimeout > 0.0 && rawTimeout < SAFE_FLOAT ? Math.round(rawTimeout) : null
+  let score = 0
+  if (command != null) score += 20
+  if (shards != null) score += 15
+  if (regex.test(TEST_NAME_RE, jobId) || regex.test(TEST_NAME_RE, jobName)) score += 10
+  if (regex.test(NON_CI_WORKFLOW_RE, jobId) || regex.test(NON_CI_WORKFLOW_RE, jobName)) score -= 30
+  if (build.length > 0) score += 3
+  if (setup.length > 0) score += 2
+  return { id: jobId, name: jobName, setup, build, command, shards, env: jobEnv, timeoutMinutes, containerImage: extractContainerImage(wirecore.at(rawJob, "container")), requirements: [...new Set(requirements)], unknown: [...new Set(jobUnknown)], extraSources, score }
+}
+
+function parseWorkflowFile(root: string, relPath: string): WorkflowParseResult | null uses files {
+  const raw = readOptionalText(under(root, relPath))
+  if (raw == null) return null
+  const digest = hash.sha256Hex(raw)
+  const parsed = yaml.parseYaml(raw) catch (e) {
+    return { sourcePath: relPath, digest, primary: null, extraChecks: [], extraSources: new Map(), unknown: [`Could not parse ${relPath}: ${e.message}`], score: -100 }
+  }
+  const jobsValue = wirecore.at(parsed, "jobs")
+  if (parsed == null || parsed.kind != "map" || jobsValue == null || jobsValue.kind != "map") return null
+  let workflowUnknown: string[] = []
+  let workflowEnv: Map<string, string> = new Map()
+  extractEnvMap(wirecore.at(parsed, "env"), null, workflowUnknown, workflowEnv)
+  const workflowDefaults = readRunDefaults(parsed)
+  let jobs: ParsedJob[] = []
+  for (const jobId of Object.keys(jobsValue.map)) {
+    const rawJob = jobsValue.map.get(jobId) ?? null
+    if (rawJob == null || rawJob.kind != "map") continue
+    const job = parseJob(root, jobId, rawJob, workflowEnv, workflowUnknown, workflowDefaults)
+    if (job != null) jobs.push(job)
+  }
+  const nonDeployJobs = jobs.filter(job => !regex.test(NON_CI_WORKFLOW_RE, job.id) && !regex.test(NON_CI_WORKFLOW_RE, job.name))
+  const pool = nonDeployJobs.length > 0 ? nonDeployJobs : jobs
+  const withCommands = pool.filter(job => job.command != null).sorted((a, b) => b.score - a.score)
+  const primary = withCommands.length > 0 ? withCommands[0] : null
+  let extraChecks: string[] = []
+  for (const job of pool) {
+    const command = job.command
+    if ((primary != null && job.id == primary.id) || command == null) continue
+    extraChecks.push(command)
+  }
+  const fileName = relPath.slice(".github/workflows/".length)
+  let workflowScore = primary != null ? primary.score : -10
+  if (workflowTriggersCi(parsed)) workflowScore += 25
+  if (regex.test(CI_WORKFLOW_RE, fileName)) workflowScore += 10
+  if (regex.test(NON_CI_WORKFLOW_RE, fileName)) workflowScore -= 30
+  return { sourcePath: relPath, digest, primary, extraChecks, extraSources: primary != null ? primary.extraSources : new Map(), unknown: primary != null ? primary.unknown : workflowUnknown, score: workflowScore }
+}
+
+function detectPackageManager(root: string, pkg: json.Value, mut unknown: string[]): PackageManager uses files {
+  for (const candidate of LOCKFILES) {
+    if (exists(under(root, candidate.file))) return { pm: candidate.pm, hasLockfile: true }
+  }
+  const declared = (stringAt(pkg, "packageManager") ?? "").trim()
+  const match = regex.find(DECLARED_PM, declared, 0)
+  if (match != null) return { pm: regex.group(match, declared, 1) ?? "npm", hasLockfile: false }
+  unknown.push("No lockfile or packageManager field found; defaulted to npm.")
+  return { pm: "npm", hasLockfile: false }
+}
+
+function installCommandFor(pm: string, hasLockfile: bool): string {
+  if (pm == "npm") return hasLockfile ? "npm ci" : "npm install"
+  return hasLockfile ? `${pm} install --frozen-lockfile` : `${pm} install`
+}
+
+function packageCi(unknown: string[], read: bool, digest: string): PackageCi { return { setup: [], build: [], command: null, extraChecks: [], requirements: [], unknown, read, digest } }
+
+function parsePackageJsonCi(root: string): PackageCi uses files {
+  const raw = readOptionalText(under(root, "package.json"))
+  if (raw == null) return packageCi([], false, "")
+  const digest = hash.sha256Hex(raw)
+  const parsed = json.parse(raw) catch {
+    return packageCi([`Could not parse package.json: ${jsonfault.message(raw) ?? ""}`], true, digest)
+  }
+  if (parsed == null || parsed.kind != "map") return packageCi([], true, digest)
+  const scripts = wirecore.at(parsed, "scripts")
+  const scriptOf = (key: string): string | null => filled(stringAt(scripts, key))
+  const ciScript = scriptOf("ci")
+  const rawTestScript = scriptOf("test")
+  const testScript = rawTestScript != null && !regex.test(PLACEHOLDER_TEST_RE, rawTestScript) ? rawTestScript : null
+  const verifyScript = scriptOf("verify")
+  const checkScript = scriptOf("check")
+  const typecheckScript = scriptOf("typecheck")
+  const lintScript = scriptOf("lint")
+  const buildScript = scriptOf("build")
+  if (ciScript == null && testScript == null && verifyScript == null && checkScript == null && typecheckScript == null && lintScript == null) return packageCi(["package.json declares no test, ci, verify, check, typecheck, or lint script."], true, digest)
+  let unknown: string[] = []
+  const manager = detectPackageManager(root, parsed, unknown)
+  const pm = manager.pm
+  let extraChecks: string[] = []
+  let command = ""
+  if (ciScript != null) {
+    command = `${pm} run ci`
+  } else if (testScript != null) {
+    command = `${pm} run test`
+    if (typecheckScript != null) extraChecks.push(`${pm} run typecheck`)
+    if (lintScript != null) extraChecks.push(`${pm} run lint`)
+  } else if (verifyScript != null) {
+    command = `${pm} run verify`
+  } else if (checkScript != null) {
+    command = `${pm} run check`
+  } else {
+    let staticParts: string[] = []
+    if (typecheckScript != null) staticParts.push(`${pm} run typecheck`)
+    if (lintScript != null) staticParts.push(`${pm} run lint`)
+    command = staticParts.join(" && ")
+  }
+  let requirements = [pm]
+  const nodeVer = filled(stringAt(wirecore.at(parsed, "engines"), "node"))
+  if (nodeVer != null) requirements.push(`node ${nodeVer}`)
+  unknown.push("No shard split declared; runs as 1 shard.")
+  return { setup: [installCommandFor(pm, manager.hasLockfile)], build: buildScript != null ? [`${pm} run build`] : [], command, extraChecks, requirements, unknown, read: true, digest }
+}
+
+function parseDockerfileStages(content: string): DockerStages {
+  let last: string | null = null
+  let stages = 0
+  for (const rawLine of content.split("\r\n").join("\n").split("\n")) {
+    const line = rawLine.trim()
+    if (line == "" || line.startsWith("#")) continue
+    const match = regex.find(FROM_LINE, line, 0)
+    const image = match != null ? regex.group(match, line, 1) : null
+    if (image != null && image != "") {
+      last = image
+      stages += 1
+    }
+  }
+  return { baseImage: last, stages }
+}
+
+function devcontainerImage(root: string, abs: string, devcontainer: string, mut sources: Map<string, string>, mut unknown: string[]): string | null uses files fails CloudCiFailed {
+  const raw = readOptionalText(abs)
+  if (raw == null) return null
+  const parsed = json.parse(jsonc.withoutComments(raw)) catch {
+    unknown.push(`Could not parse ${devcontainer} as JSONC.`)
+    return null
+  }
+  if (parsed == null || parsed.kind != "map") {
+    unknown.push(`Could not parse ${devcontainer} as JSONC.`)
+    return null
+  }
+  const dockerfile = filled(stringAt(wirecore.at(parsed, "build"), "dockerfile"))
+  if (dockerfile != null) {
+    const style = filesPath.style()
+    const refAbs = paths.join(style, paths.dirname(style, abs), dockerfile)
+    if (exists(refAbs)) {
+      const rel = capsule.toPosixSeparators(paths.relative(style, root, refAbs) ?? "")
+      if (rel != "" && !rel.startsWith("..") && !paths.isAbsolute(style, rel)) sources.set(rel, sha256File(refAbs))
+    }
+  }
+  return filled(stringAt(parsed, "image"))
+}
+
+function detectRepoRuntime(root: string, workflowContainerImage: string | null, hasCommand: bool, mut sources: Map<string, string>, mut unknown: string[]): CloudCiRuntimeSpec | null uses files fails CloudCiFailed {
+  const devcontainer = findDevcontainerFile(root)
+  if (devcontainer != null) {
+    const abs = under(root, devcontainer)
+    sources.set(devcontainer, sha256File(abs))
+    return { kind: "devcontainer", file: devcontainer, image: devcontainerImage(root, abs, devcontainer, sources, unknown) }
+  }
+  const dockerfile = findDockerfile(root)
+  if (dockerfile != null) {
+    const abs = under(root, dockerfile)
+    sources.set(dockerfile, sha256File(abs))
+    const raw = readOptionalText(abs)
+    const parsed = raw != null ? parseDockerfileStages(raw) : { baseImage: null, stages: 0 }
+    if (parsed.stages > 1) unknown.push("Dockerfile is multi-stage; verify its final image carries the CI toolchain or set runtime.kind to bare-ssh.")
+    return { kind: "dockerfile", file: dockerfile, baseImage: parsed.baseImage }
+  }
+  if (workflowContainerImage != null) return { kind: "image", image: workflowContainerImage }
+  if (hasCommand) {
+    unknown.push("No devcontainer, Dockerfile, or workflow container image is declared; runs on bare-ssh and expects the machine to have the required toolchains.")
+    return { kind: "bare-ssh" }
+  }
+  return null
+}
+
+function deriveCloudCiProfile(root: string): CloudCiProfile uses files fails CloudCiFailed {
+  const checked = [".github/workflows/*.yml", ".github/workflows/*.yaml", "package.json", ".devcontainer/devcontainer.json", ".devcontainer.json", "Dockerfile"]
+  let sources: Map<string, string> = new Map()
+  let unknown: string[] = []
+  let parsedWorkflows: WorkflowParseResult[] = []
+  for (const relPath of findWorkflowFiles(root)) {
+    const result = parseWorkflowFile(root, relPath)
+    if (result != null) parsedWorkflows.push(result)
+  }
+  parsedWorkflows.sort((a, b) => b.score - a.score)
+  let best: WorkflowParseResult | null = null
+  for (const wf of parsedWorkflows) {
+    if (wf.primary != null) {
+      best = wf
+      break
+    }
+  }
+  const primary = best != null ? best.primary : null
+  let setup: string[] = []
+  let build: string[] = []
+  let command: string | null = null
+  let shards: CloudCiShardSpec | null = null
+  let env: Map<string, string> = new Map()
+  let timeoutMinutes: int | null = null
+  let workflowContainerImage: string | null = null
+  let extraChecks: string[] = []
+  let requirements: string[] = []
+  if (best != null && primary != null) {
+    sources.set(best.sourcePath, best.digest)
+    for (const key of Object.keys(best.extraSources)) sources.set(key, best.extraSources[key])
+    setup = primary.setup
+    build = primary.build
+    command = primary.command
+    shards = primary.shards
+    env = primary.env
+    timeoutMinutes = primary.timeoutMinutes
+    workflowContainerImage = primary.containerImage
+    extraChecks = best.extraChecks
+    requirements = primary.requirements
+    unknown.push(...primary.unknown)
+    if (shards == null) unknown.push("Workflow declares no shard matrix; runs as 1 shard.")
+  } else {
+    for (const wf of parsedWorkflows) {
+      sources.set(wf.sourcePath, wf.digest)
+      unknown.push(...wf.unknown)
+    }
+    const pkgCi = parsePackageJsonCi(root)
+    if (pkgCi.read) sources.set("package.json", pkgCi.digest)
+    setup = pkgCi.setup
+    build = pkgCi.build
+    command = pkgCi.command
+    extraChecks = pkgCi.extraChecks
+    requirements = pkgCi.requirements
+    unknown.push(...pkgCi.unknown)
+  }
+  const runtime = detectRepoRuntime(root, workflowContainerImage, command != null, sources, unknown)
+  if (command == null) unknown.push("No CI workflow or test script was found; no command was invented.")
+  const maxSeconds = timeoutMinutes != null ? timeoutMinutes * 60 : DEFAULT_MAX_SECONDS
+  return { version: 1, setup, build, command, shards, runtime, env, limits: { timeoutMinutes: timeoutMinutes != null ? parseNumber(`${timeoutMinutes}`) : null, maxSeconds }, extraChecks, requirements, sources, checked, unknown: [...new Set(unknown)] }
+}
+
+function invalid(filePath: string, detail: string): CloudCiFailed { return { message: `Invalid CI profile in ${filePath}: ${detail}` } }
+
+function validateRuntime(rawRuntime: json.Value, filePath: string): CloudCiRuntimeSpec | null fails CloudCiFailed {
+  if (rawRuntime == null) return null
+  const kind = stringAt(rawRuntime, "kind")
+  if (rawRuntime.kind != "map" || kind == null) fail invalid(filePath, "runtime must be null or an object with kind devcontainer, dockerfile, image, or bare-ssh.")
+  const file = stringAt(rawRuntime, "file")
+  const image = stringAt(rawRuntime, "image")
+  if (kind == "devcontainer") {
+    if (file == null || file.trim() == "") fail invalid(filePath, "runtime.file is required for devcontainer.")
+    return { kind: "devcontainer", file, image }
+  }
+  if (kind == "dockerfile") {
+    if (file == null || file.trim() == "") fail invalid(filePath, "runtime.file is required for dockerfile.")
+    return { kind: "dockerfile", file, baseImage: stringAt(rawRuntime, "baseImage") }
+  }
+  if (kind == "image") {
+    if (image == null || !regex.test(IMAGE_NAME_RE, image)) fail invalid(filePath, "runtime.image must be a valid container image name.")
+    return { kind: "image", image }
+  }
+  if (kind == "bare-ssh") return { kind: "bare-ssh" }
+  fail invalid(filePath, `unknown runtime.kind "${kind}".`)
+}
+
+function validateShards(rawShards: json.Value, filePath: string): CloudCiShardSpec | null fails CloudCiFailed {
+  if (rawShards == null) return null
+  if (rawShards.kind != "map") fail invalid(filePath, "shards must be null or an object.")
+  const total = wholeIn(wirecore.at(rawShards, "total"), 1, MAX_SHARDS)
+  if (total == null) fail invalid(filePath, `shards.total must be an integer between 1 and ${MAX_SHARDS}.`)
+  let parallel: int | null = null
+  if (keysOf(rawShards).includes("parallel")) {
+    parallel = wholeIn(wirecore.at(rawShards, "parallel"), 1, total)
+    if (parallel == null) fail invalid(filePath, "shards.parallel must be an integer between 1 and shards.total.")
+  }
+  const indexBase = wholeIn(wirecore.at(rawShards, "indexBase"), 0, 1)
+  if (indexBase == null) fail invalid(filePath, "shards.indexBase must be 0 or 1.")
+  return { total, parallel, indexBase }
+}
+
+function listOrEmpty(value: json.Value): string[] | null { return value == null ? [] : stringList(value) }
+
+function mapOrEmpty(value: json.Value): Map<string, string> | null { return value == null ? new Map() : stringMap(value) }
+
+function validateCloudCiProfile(raw: json.Value, filePath: string): CloudCiProfile fails CloudCiFailed {
+  if (raw == null || raw.kind != "map") fail invalid(filePath, "expected a JSON object.")
+  if (wholeIn(wirecore.at(raw, "version"), 1, 1) == null) fail invalid(filePath, "version must be 1.")
+  const setup = stringList(wirecore.at(raw, "setup"))
+  if (setup == null) fail invalid(filePath, "setup must be an array of shell command strings.")
+  const build = stringList(wirecore.at(raw, "build"))
+  if (build == null) fail invalid(filePath, "build must be an array of shell command strings.")
+  const rawCommand = wirecore.at(raw, "command")
+  const command = stringAt(raw, "command")
+  if (!keysOf(raw).includes("command") || (rawCommand != null && (command == null || command.trim() == ""))) fail invalid(filePath, "command must be null or a non-empty string.")
+  const shards = validateShards(wirecore.at(raw, "shards"), filePath)
+  const runtime = validateRuntime(wirecore.at(raw, "runtime"), filePath)
+  const env = mapOrEmpty(wirecore.at(raw, "env"))
+  if (env == null) fail invalid(filePath, "env must be an object mapping string names to string values.")
+  const rawLimits = wirecore.at(raw, "limits")
+  if (rawLimits == null || rawLimits.kind != "map") fail invalid(filePath, "limits must be an object with maxSeconds.")
+  const maxSeconds = wholeIn(wirecore.at(rawLimits, "maxSeconds"), 1, LARGEST)
+  if (maxSeconds == null) fail invalid(filePath, "limits.maxSeconds must be a positive integer.")
+  const rawTimeout = wirecore.at(rawLimits, "timeoutMinutes")
+  const timeoutMinutes = numberOf(rawTimeout)
+  if (rawTimeout != null && (timeoutMinutes == null || !Number.isFinite(timeoutMinutes) || timeoutMinutes <= 0.0)) fail invalid(filePath, "limits.timeoutMinutes must be null or a positive number.")
+  const extraChecks = listOrEmpty(wirecore.at(raw, "extraChecks"))
+  const requirements = listOrEmpty(wirecore.at(raw, "requirements"))
+  const sources = mapOrEmpty(wirecore.at(raw, "sources"))
+  const checked = listOrEmpty(wirecore.at(raw, "checked"))
+  const unknown = listOrEmpty(wirecore.at(raw, "unknown"))
+  if (extraChecks == null) fail invalid(filePath, "extraChecks must be an array of strings.")
+  if (requirements == null) fail invalid(filePath, "requirements must be an array of strings.")
+  if (sources == null) fail invalid(filePath, "sources must be an object mapping relative paths to sha256 strings.")
+  if (checked == null) fail invalid(filePath, "checked must be an array of strings.")
+  if (unknown == null) fail invalid(filePath, "unknown must be an array of strings.")
+  return { version: 1, setup, build, command, shards, runtime, env, limits: { timeoutMinutes, maxSeconds }, extraChecks, requirements, sources, checked, unknown }
+}
+
+function loadSavedCiProfile(repoRoot: string): SavedCiProfile | null uses files fails CloudCiFailed {
+  const root = resolveRepoRoot(repoRoot)
+  const filePath = projectConfig.projectLocalPath(root, "cloud-ci.json")
+  if (!exists(filePath)) return null
+  const rawText = readBytes(filePath)
+  const parsed = json.parse(rawText) catch {
+    fail CloudCiFailed { message: `Invalid JSON in ${filePath}: ${jsonfault.message(rawText) ?? ""}. Fix ${CLOUD_CI_PROFILE_REL} or regenerate it in /cloud.` }
+  }
+  return { profile: validateCloudCiProfile(parsed, filePath), digest: hash.sha256Hex(rawText), path: filePath }
+}
+
+function detectChangedSources(root: string, saved: CloudCiProfile): string[] uses files {
+  let changed: string[] = []
+  const tracked = Object.keys(saved.sources)
+  for (const relPath of tracked) {
+    const text = readOptionalText(under(root, relPath))
+    if (text == null || hash.sha256Hex(text) != saved.sources[relPath]) changed.push(relPath)
+  }
+  if (saved.checked.length > 0) {
+    if (!tracked.some(p => p.startsWith(".github/workflows/"))) {
+      for (const wf of findWorkflowFiles(root)) {
+        if (!tracked.includes(wf)) changed.push(wf)
+      }
+    }
+    const devcontainer = findDevcontainerFile(root)
+    if (devcontainer != null && !tracked.includes(devcontainer)) changed.push(devcontainer)
+    const dockerfile = findDockerfile(root)
+    if (dockerfile != null && !tracked.includes(dockerfile) && devcontainer == null) changed.push(dockerfile)
+    if (saved.command == null && !tracked.includes("package.json") && exists(under(root, "package.json"))) changed.push("package.json")
+  }
+  return [...new Set(changed)].sorted()
+}
+
+function shortImageName(image: string): string { return regex.replace(IMAGE_DIGEST, image, "") }
+
+function runtimeLabel(runtime: CloudCiRuntimeSpec | null, compact: bool): string {
+  if (runtime == null) return "no runtime"
+  if (runtime.kind == "devcontainer") {
+    const image = runtime.image ?? ""
+    return !compact && image != "" ? `devcontainer (${shortImageName(image)})` : "devcontainer"
+  }
+  if (runtime.kind == "dockerfile") {
+    const base = runtime.baseImage ?? ""
+    return !compact && base != "" ? `Dockerfile (${shortImageName(base)})` : "Dockerfile"
+  }
+  if (runtime.kind == "image") return `image ${shortImageName(runtime.image)}`
+  return "bare-ssh"
+}
+
+function limitLabel(limits: CloudCiLimits): string {
+  const minutes = limits.timeoutMinutes
+  if (minutes != null) return `${minutes}m limit`
+  return `${Math.round((0.0 + limits.maxSeconds) / 60)}m limit`
+}
+
+function checkedLabel(profile: CloudCiProfile): string {
+  const sources = Object.keys(profile.sources)
+  return sources.length > 0 ? sources.join(", ") : ".github/workflows, package.json, devcontainer, Dockerfile"
+}
+
+function shardText(profile: CloudCiProfile): string {
+  const shards = profile.shards
+  return shards != null ? `${shards.total} shards` : "1 shard"
+}
+
+function formatSummary(profile: CloudCiProfile, status: "loaded" | "generated" | "stale", changedSources: string[]): string {
+  const command = profile.command
+  if (command == null) return `No CI command found (checked ${checkedLabel(profile)}); edit ${CLOUD_CI_PROFILE_REL} to set one.`
+  const cmd = utf8.count(command) > 90 ? `${utf8.slice(command, 0, 89)}\u{2026}` : command
+  const sourceList = Object.keys(profile.sources)
+  const fromText = sourceList.length > 0 ? ` from ${sourceList.join(", ")}` : ""
+  const staleText = status == "stale" && changedSources.length > 0 ? `${itemGap.GAP}updated: ${changedSources.join(", ")}` : ""
+  return `CI: ${cmd}${itemGap.GAP}${shardText(profile)}${itemGap.GAP}${runtimeLabel(profile.runtime, false)}${itemGap.GAP}${limitLabel(profile.limits)}${fromText}${staleText}`
+}
+
+function renderCloudCiSkill(profile: CloudCiProfile, target: string | null = null): string fails CloudCiFailed {
+  const command = profile.command
+  if (command == null) return [`No CI command is saved in ${CLOUD_CI_PROFILE_REL} (checked ${checkedLabel(profile)}; none declared CI).`, `Ask the operator what command to run or have them set "command" in ${CLOUD_CI_PROFILE_REL}; do not invent one.`].join("\n")
+  const forced = target != null && target != "" ? computeRuntime.forcedRuntimeForVendor(parseTargetVendor(target)) : null
+  const runtime: CloudCiRuntimeSpec | null = forced != null ? { kind: "bare-ssh" } : profile.runtime
+  return ["Action: run `mercury cloud ci` with no arguments via Bash (`run_in_background: true`) from the repo root.", `CI: ${command} (${shardText(profile)}, ${runtimeLabel(runtime, true)}, ${limitLabel(profile.limits)}).`, "Output: per-shard verdict/wall/cost, failing test names with last lines, and full log path."].join("\n")
+}
+
+function finishedSkill(path: string, status: "loaded" | "generated" | "stale", profile: CloudCiProfile, digest: string, rawText: string | null, changedSources: string[], saveNow: bool): ProjectCiSkillResult uses files, shell, clock, random fails CloudCiFailed | durablePublish.DurablePublishError {
+  const skillText = renderCloudCiSkill(profile)
+  const save = () => {
+    if (rawText != null) fileStore.publishAtomicSync(path, rawText, { mode: 0o644 })
+  }
+  if (saveNow && status != "loaded") save()
+  return { status, needsApproval: status != "loaded", path, profile, digest, summary: formatSummary(profile, status, changedSources), skillText, skillTokens: roughTokenEstimation.roughTokenCountEstimation(skillText, roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN), hasCommand: profile.command != null, sourcesRead: Object.keys(profile.sources), changedSources, save }
+}
+
+function prepareProjectCiSkill(cwd: string, regenerate: bool = false, save: bool = false): ProjectCiSkillResult uses files, shell, clock, random fails CloudCiFailed | durablePublish.DurablePublishError {
+  const root = resolveRepoRoot(cwd)
+  const filePath = projectConfig.projectLocalPath(root, "cloud-ci.json")
+  const hadExistingFile = exists(filePath)
+  const existing = regenerate ? null : loadSavedCiProfile(root)
+  const changedSources = existing != null ? detectChangedSources(root, existing.profile) : []
+  if (existing != null && changedSources.length == 0) return finishedSkill(filePath, "loaded", existing.profile, existing.digest, null, changedSources, save)
+  const profile = deriveCloudCiProfile(root)
+  const rawText = serializeProfile(profile)
+  return finishedSkill(filePath, existing != null || hadExistingFile ? "stale" : "generated", profile, hash.sha256Hex(rawText), rawText, changedSources, save)
+}
+
+function shSingleQuote(value: string): string { return `'${value.split("'").join("'\\''")}'` }
+
+function formatEnvExport(key: string, value: string): string fails CloudCiFailed {
+  if (!regex.test(ENV_NAME, key)) fail CloudCiFailed { message: `Invalid environment variable name "${key}" in ${CLOUD_CI_PROFILE_REL}.` }
+  if (regex.test(SHARD_REFERENCE, value)) return `export ${key}="${regex.replace(DOUBLE_QUOTED_SPECIAL, value, "\\$&")}"`
+  return `export ${key}=${shSingleQuote(value)}`
+}
+
+function parseTargetVendor(target: string): string fails CloudCiFailed {
+  if (regex.test(BOX_TARGET, target)) return "box"
+  if (target == "modal" || regex.test(MODAL_TARGET, target)) return "modal"
+  if (target == "vast" || regex.test(VAST_TARGET, target)) return "vast"
+  fail CloudCiFailed { message: `Invalid cloud CI target "${target}". Use box:NAME, modal[:im-ID], or vast[:ID].` }
+}
+
+function untranslated(field: string, line: string) fails CloudCiFailed {
+  if (line.includes("${{")) fail CloudCiFailed { message: `Untranslated GitHub Actions expression in ${field} ("${line}"). Edit ${CLOUD_CI_PROFILE_REL} before starting cloud CI.` }
+}
+
+function composeCloudCiArgs(profile: CloudCiProfile, grant: CloudCiGrant): ComposedCloudCi fails CloudCiFailed {
+  const command = profile.command
+  if (command == null || command.trim() == "") fail CloudCiFailed { message: `No CI command is configured in ${CLOUD_CI_PROFILE_REL}. Set "command" in ${CLOUD_CI_PROFILE_REL} or add a CI workflow, then run again.` }
+  const vendor = parseTargetVendor(grant.target)
+  const capUsd = grant.capUsd
+  if (vendor == "modal") {
+    if (capUsd == null || !Number.isFinite(capUsd) || capUsd <= 0.0) fail CloudCiFailed { message: "Modal target requires a positive capUsd in the grant." }
+  } else if (capUsd != null) {
+    fail CloudCiFailed { message: `${vendor == "vast" ? "Vast.ai" : "A saved box"} target does not accept capUsd.` }
+  }
+  const maxNetworkUsd = grant.maxNetworkUsd
+  if (maxNetworkUsd != null) {
+    if (vendor != "vast") fail CloudCiFailed { message: "--max-network-usd applies only to --target vast." }
+    if (!Number.isFinite(maxNetworkUsd) || maxNetworkUsd <= 0.0 || maxNetworkUsd > 10000.0) fail CloudCiFailed { message: "Grant maxNetworkUsd must be a positive dollar amount up to $10,000." }
+  }
+  if (grant.maxShards < 1 || grant.maxShards > MAX_SHARDS) fail CloudCiFailed { message: `Grant maxShards must be an integer between 1 and ${MAX_SHARDS}.` }
+  if (grant.maxSeconds < 1) fail CloudCiFailed { message: "Grant maxSeconds must be a positive integer." }
+  const envValues = profile.env.values()
+  const commandUsesIndex = regex.test(USES_INDEX, command) || envValues.some(v => regex.test(USES_INDEX, v))
+  const commandUsesTotal = regex.test(USES_TOTAL, command) || envValues.some(v => regex.test(USES_TOTAL, v))
+  const desiredShards = profile.shards?.total ?? 1
+  if (desiredShards < 1 || desiredShards > MAX_SHARDS) fail CloudCiFailed { message: `Profile shards.total must be between 1 and ${MAX_SHARDS} in ${CLOUD_CI_PROFILE_REL}.` }
+  let shards = desiredShards
+  if (desiredShards > grant.maxShards) {
+    if (!commandUsesTotal) fail CloudCiFailed { message: `Profile requests ${desiredShards} shards, exceeding the granted limit of ${grant.maxShards}, and the command does not reference CI_SHARD_TOTAL.` }
+    shards = grant.maxShards
+  }
+  if (shards > 1 && !commandUsesIndex) fail CloudCiFailed { message: `Cannot run ${shards} shards because the CI command does not use CI_SHARD_INDEX; every shard would run the full suite. Set shards to null or map the shard flag onto CI_SHARD_INDEX and CI_SHARD_TOTAL in ${CLOUD_CI_PROFILE_REL}.` }
+  const parallel = Math.min(shards, profile.shards?.parallel ?? Math.min(4, shards))
+  const maxSeconds = Math.min(profile.limits.maxSeconds, grant.maxSeconds)
+  let args = ["--target", grant.target]
+  if (vendor == "modal" && capUsd != null) args.push("--cap-usd", `${capUsd}`)
+  if (vendor == "vast" && maxNetworkUsd != null) args.push("--max-network-usd", `${maxNetworkUsd}`)
+  args.push("--shards", `${shards}`, "--parallel", `${parallel}`, "--max-seconds", `${maxSeconds}`)
+  const runtime = profile.runtime
+  if (runtime != null && runtime.kind == "image") {
+    if (!regex.test(IMAGE_NAME_RE, runtime.image)) fail CloudCiFailed { message: `Invalid container image "${runtime.image}" in ${CLOUD_CI_PROFILE_REL}.` }
+    args.push("--image", runtime.image)
+  } else if (runtime == null || runtime.kind == "bare-ssh") {
+    args.push("--runtime", "bare-ssh")
+  }
+  let staticEnvLines: string[] = []
+  let allEnvLines: string[] = []
+  for (const key of Object.keys(profile.env)) {
+    const value = profile.env[key]
+    if (value.includes("${{")) fail CloudCiFailed { message: `Untranslated GitHub Actions expression in env.${key} ("${value}"). Edit ${CLOUD_CI_PROFILE_REL} before starting cloud CI.` }
+    const line = formatEnvExport(key, value)
+    allEnvLines.push(line)
+    if (!regex.test(USES_SHARD, value)) staticEnvLines.push(line)
+  }
+  let setupLines: string[] = []
+  for (const line of profile.setup) {
+    if (line.trim() != "") {
+      untranslated("setup", line)
+      setupLines.push(line)
+    }
+  }
+  for (const line of profile.build) {
+    if (line.trim() != "") {
+      untranslated("build", line)
+      setupLines.push(line)
+    }
+  }
+  untranslated("command", command)
+  if (setupLines.length > 0) args.push("--setup", [...staticEnvLines, ...setupLines].join("\n"))
+  args.push("--", "sh", "-ec", [...allEnvLines, command].join("\n"))
+  return { args, shards, parallel, maxSeconds }
+}
+
+function extractFailingTestName(line: string): string | null {
+  for (const pattern of FAILING_TEST_PATTERNS) {
+    const match = regex.find(pattern, line, 0)
+    const found = match != null ? regex.group(match, line, 1) : null
+    if (found != null && found != "") {
+      const name = found.trim()
+      if (name != "") return utf8.count(name) > 100 ? `${utf8.slice(name, 0, 99)}\u{2026}` : name
+    }
+  }
+  return null
+}
+
+function formatSeconds(ms: int): string {
+  if (ms < 0) return "0s"
+  if (ms < 1000) return `${ms}ms`
+  return textFormat.formatSecondsShort(ms, false, false)
+}
+
+function formatUsd(usd: float): string {
+  if (!Number.isFinite(usd) || usd <= 0.0) return "$0.00"
+  if (usd < 0.005) return "<$0.01"
+  return `$${usd.toFixed(2)}`
+}
+
+function clipLine(line: string, maxChars: int): string { return utf8.count(line) <= maxChars ? line : `${utf8.slice(line, 0, maxChars - 1)}\u{2026}` }
+
+function cleanLines(text: string): string[] {
+  let out: string[] = []
+  for (const raw of strings.stripTerminalControls(text).split("\r\n").join("\n").split("\r").join("\n").split("\n")) {
+    const line = raw.trimEnd()
+    if (line.trim() != "") out.push(line)
+  }
+  return out
+}
+
+function tailed(buffer: string[], text: string): string[] {
+  let out = buffer
+  for (const line of cleanLines(text)) out.push(clipLine(line, 160))
+  return out.length > MAX_SHARD_BUFFER_LINES ? out.slice(out.length - MAX_SHARD_BUFFER_LINES) : out
+}
+
+function failingTests(found: string[], text: string): string[] {
+  let out = found
+  for (const line of cleanLines(text)) {
+    const name = extractFailingTestName(line.trim())
+    if (name != null && !out.includes(name) && out.length < 8) out.push(name)
+  }
+  return out
+}
+
+function freshShard(): ShardAcc { return { code: null, wallMs: 0, failedTests: [], tail: [] } }
+
+function summarizeCloudCiRun(rows: json.Value[], logPath: string): string {
+  let runnerId: string | null = null
+  let pricePerHour = 0.0
+  let totalShards = 0
+  let finishedReason = "completed"
+  let elapsedMs = 0
+  let estimatedComputeUsd = 0.0
+  let hasFinished = false
+  let detachedWords: string | null = null
+  let shards: Map<int, ShardAcc> = new Map()
+  let buildTail: string[] = []
+  let setupTail: string[] = []
+  let setupCode: int | null = null
+  let setupWallMs = 0
+  for (const row of rows) {
+    const runner = stringAt(row, "runner")
+    if (runner != null && runnerId == null) runnerId = runner
+    const type = stringAt(row, "type")
+    const text = stringAt(row, "text")
+    const shard = wholeIn(wirecore.at(row, "shard"), -LARGEST, LARGEST)
+    if (type == "lease") {
+      const price = numberOf(wirecore.at(row, "pricePerHour"))
+      if (price != null && Number.isFinite(price)) pricePerHour = price
+    } else if (type == "runtime") {
+      const total = wholeIn(wirecore.at(row, "shards"), 1, LARGEST)
+      if (total != null) totalShards = total
+    } else if (type == "start") {
+      if (shard != null && !shards.has(shard)) shards.set(shard, freshShard())
+    } else if (type == "build") {
+      if (text != null) buildTail = tailed(buildTail, text)
+    } else if (type == "setup") {
+      if (text != null) setupTail = tailed(setupTail, text)
+    } else if (type == "setup-verdict") {
+      setupCode = isNumber(wirecore.at(row, "code")) ? wholeOf(wirecore.at(row, "code")) : 1
+      setupWallMs = wholeOf(wirecore.at(row, "wallMs")) ?? 0
+    } else if (type == "log") {
+      if (shard != null && text != null) {
+        let acc = shards.get(shard) ?? freshShard()
+        acc.failedTests = failingTests(acc.failedTests, text)
+        acc.tail = tailed(acc.tail, text)
+        shards.set(shard, acc)
+      }
+    } else if (type == "verdict") {
+      if (shard != null) {
+        let acc = shards.get(shard) ?? freshShard()
+        acc.code = isNumber(wirecore.at(row, "code")) ? wholeOf(wirecore.at(row, "code")) : 1
+        acc.wallMs = wholeOf(wirecore.at(row, "wallMs")) ?? 0
+        shards.set(shard, acc)
+      }
+    } else if (type == "detached") {
+      finishedReason = "detached"
+      const words = stringAt(row, "words")
+      if (words != null) detachedWords = clipLine(regex.replace(SPACES, strings.stripTerminalControls(words), " ").trim(), 400)
+    } else if (type == "finished") {
+      hasFinished = true
+      finishedReason = stringAt(row, "reason") ?? finishedReason
+      elapsedMs = wholeOf(wirecore.at(row, "elapsedMs")) ?? elapsedMs
+      estimatedComputeUsd = numberOf(wirecore.at(row, "estimatedComputeUsd")) ?? estimatedComputeUsd
+    }
+  }
+  const orderedIndices = shards.keys().sorted((a, b) => a - b)
+  const effectiveTotal = Math.max(totalShards, orderedIndices.length)
+  const stoppedByOperator = hasFinished && finishedReason == "operator"
+  const detached = hasFinished ? null : detachedWords
+  const cutShort = stoppedByOperator || detached != null
+  const failedIndices = orderedIndices.filter(idx => shards[idx].code != 0 && !(cutShort && shards[idx].code == null))
+  const allPassed = hasFinished && finishedReason == "completed" && orderedIndices.length > 0 && orderedIndices.every(idx => shards[idx].code == 0)
+  const verdict = allPassed ? "passed" : stoppedByOperator ? "stopped" : detached != null ? "not followed to its end" : "failed"
+  let lines = [`CI ${verdict} (${[runnerId ?? "runner", formatSeconds(elapsedMs), formatUsd(estimatedComputeUsd)].join(", ")})${itemGap.GAP}log: ${logPath}`]
+  if (detached != null) lines.push(detached)
+  const detailBudget = Math.max(0, MAX_SUMMARY_LINES - (lines.length + orderedIndices.length))
+  const perFailedBudget = failedIndices.length > 0 ? Math.min(MAX_TAIL_LINES_PER_FAILED_SHARD + 1, Math.max(2, detailBudget / failedIndices.length)) : 0
+  for (const idx of orderedIndices) {
+    const acc = shards[idx]
+    const code = acc.code
+    const shardUsd = pricePerHour > 0.0 ? (0.0 + acc.wallMs) / 3600000.0 * pricePerHour : 0.0
+    const verdictWord = code == null ? `incomplete (${finishedReason})` : code == 0 ? "pass (exit 0)" : `fail (exit ${code})`
+    lines.push(`shard ${idx + 1}/${effectiveTotal}: ${verdictWord}, ${formatSeconds(acc.wallMs)}, ${formatUsd(shardUsd)}`)
+    if (code != 0 && !(cutShort && code == null) && perFailedBudget > 0) {
+      let used = 0
+      if (acc.failedTests.length > 0) {
+        lines.push(`  failed: ${acc.failedTests.join(", ")}`)
+        used += 1
+      }
+      const tailSlots = Math.max(0, perFailedBudget - used)
+      if (tailSlots > 0 && acc.tail.length > 0) {
+        for (const t of acc.tail.slice(-tailSlots)) lines.push(`  ${t}`)
+      }
+    }
+  }
+  if (orderedIndices.length == 0 && !stoppedByOperator && setupCode != null && setupCode != 0) {
+    const slots = Math.max(1, MAX_SUMMARY_LINES - lines.length - 1)
+    lines.push(`setup failed (exit ${setupCode}, ${formatSeconds(setupWallMs)}):`)
+    for (const t of setupTail.slice(-slots)) lines.push(`  ${t}`)
+  } else if (orderedIndices.length == 0 && !stoppedByOperator && buildTail.length > 0) {
+    const slots = Math.max(1, MAX_SUMMARY_LINES - lines.length - 1)
+    lines.push(`build failed (${finishedReason}):`)
+    for (const t of buildTail.slice(-slots)) lines.push(`  ${t}`)
+  }
+  const boundedLines = lines.slice(0, MAX_SUMMARY_LINES)
+  const text = boundedLines.join("\n")
+  if (utf8.count(text) <= MAX_SUMMARY_CHARS) return text
+  const base = boundedLines.filter(line => !line.startsWith("  ")).join("\n")
+  if (utf8.count(base) >= MAX_SUMMARY_CHARS) return `${utf8.slice(base, 0, MAX_SUMMARY_CHARS - 1)}\u{2026}`
+  let kept: string[] = []
+  let len = 0
+  for (const line of boundedLines) {
+    const nextLen = len + (kept.length > 0 ? 1 : 0) + utf8.count(line)
+    if (nextLen > MAX_SUMMARY_CHARS - 12 && line.startsWith("  ")) continue
+    if (nextLen > MAX_SUMMARY_CHARS - 1) break
+    kept.push(line)
+    len = nextLen
+  }
+  return kept.join("\n")
+}
+
+function resultJson(result: ProjectCiSkillResult): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("status", jsonText(result.status))
+  out.set("needsApproval", { kind: "bool", bool: result.needsApproval })
+  out.set("path", jsonText(result.path))
+  out.set("digest", jsonText(result.digest))
+  out.set("summary", jsonText(result.summary))
+  out.set("hasCommand", { kind: "bool", bool: result.hasCommand })
+  out.set("sourcesRead", jsonTexts(result.sourcesRead))
+  out.set("changedSources", jsonTexts(result.changedSources))
+  out.set("skillText", jsonText(result.skillText))
+  out.set("skillTokens", jsonInt(result.skillTokens))
+  out.set("profile", profileJson(result.profile))
+  return { kind: "map", map: out }
+}
+
+function cloudProfileCommand(args: string[], cwd: string, asJson: bool): int uses files, shell, clock, random, screen {
+  let save = false
+  let regenerate = false
+  let machine = asJson
+  for (const token of args) {
+    if (token == "--save") {
+      save = true
+    } else if (token == "--regenerate") {
+      regenerate = true
+    } else if (token == "--json") {
+      machine = true
+    } else if (token == "--help" || token == "-h") {
+      screen.print(PROFILE_USAGE)
+      return 0
+    } else {
+      screen.print(`Unknown option "${token}".\n${PROFILE_USAGE}`)
+      return 1
+    }
+  }
+  try {
+    const result = prepareProjectCiSkill(cwd, regenerate, save)
+    if (machine) {
+      screen.print(machineJson.machineJsonText(resultJson(result)))
+      return 0
+    }
+    screen.print(result.summary)
+    screen.print(`status: ${result.status}${itemGap.GAP}file: ${result.path}${save ? " (saved)" : ""}`)
+    for (const note of result.profile.unknown) screen.print(`note: ${note}`)
+    screen.print(serializeProfile(result.profile).trimEnd())
+    return 0
+  } catch (e: CloudCiFailed) {
+    screen.print(e.message)
+    return 1
+  } catch (e: durablePublish.DurablePublishError) {
+    screen.print(e.message)
+    return 1
+  }
+}

@@ -1,0 +1,244 @@
+let focused = ""
+let shown = ""
+let hopEpoch = 0
+let landings = 0
+let changes = 0
+let released = false
+
+door function claimHopEpoch(): int {
+  hopEpoch += 1
+  return hopEpoch
+}
+
+door function hopEpochIsCurrent(epoch: int): bool {
+  return epoch == hopEpoch
+}
+
+door function focusedSessionId(): string {
+  return focused
+}
+
+door function shownSessionId(): string {
+  return shown
+}
+
+door function focusChanges(): int {
+  return changes
+}
+
+function getFocusedSessionConnector(): connectorTypes.EngineConnectorV1 {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.noSessionConnector() : { carrier: "daemon", sessionId: id }
+}
+
+function hasFocusedSession(): bool {
+  return focusedSessionId() != ""
+}
+
+function focusedSessionModelFacts(): connectorTypes.ModelFactsV1 | null uses files, shell, secrets {
+  const id = focusedSessionId()
+  if (id == "") {
+    return null
+  }
+  const facts = daemonConnector.modelFacts(id)
+  return facts.effectiveSource == "ambient" ? null : facts
+}
+
+function conversationIdHere(): string uses files, shell, random {
+  const id = focusedSessionId()
+  return id != "" ? id : processState.getSessionId()
+}
+
+door function setFocusedSessionConnector(next: connectorTypes.EngineConnectorV1) {
+  if (next.sessionId == focused) {
+    return
+  }
+  focused = next.sessionId
+  if (focused != "") {
+    shown = focused
+  }
+  released = false
+  changes += 1
+}
+
+door function releaseFocusedSessionConnector() {
+  hopEpoch += 1
+  if (focused == "") {
+    return
+  }
+  focused = ""
+  released = true
+  changes += 1
+}
+
+door function focusReleased(): bool {
+  return released
+}
+
+door function emitFocusedSessionConnectorChanged() {
+  changes += 1
+}
+
+function beat(now: int): bool uses files, shell, network, clock, random, screen {
+  const id = focusedSessionId()
+  return id != "" && daemonConnector.beat(id, now)
+}
+
+function sendNotice(notice: systemNotice.Notice, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen {
+  return sendNotices([notice], now)
+}
+
+function sendNotices(notices: systemNotice.Notice[], now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen {
+  const id = focusedSessionId()
+  if (id == "") return noSessionConnector.sendWords()
+  let request: Map<string, json.Value> = new Map()
+  request.set("op", sessionVerbs.daemonOp("sendWords"))
+  request.set("clientMessageId", boardSeam.uuid())
+  request.set("prompt", notices.map(notice => notice.text).join("\n"))
+  if (notices.length > 1) {
+    const parts = notices.map(notice => entryCodec.value({ type: "text", text: notice.text }))
+    request.set("content", entryCodec.list(parts))
+  }
+  request.set("workspaceDir", "")
+  request.set("targetSessionId", id)
+  request.set("by", "system")
+  request.set("sentAt", dates.format(now) ?? "")
+  request.set("mode", "task-notification")
+  request.set("agentId", unreadLedger.MAIN_THREAD_AGENT)
+  const reply = controlCarrier.carrierRpc(request, controlCarrier.RPC_TIMEOUT_MS)
+  if (!reply.ok) return { state: "refused", detail: reply.error }
+  return { state: "accepted" }
+}
+
+function sendWords(input: operatorInput.Input, opts: connectorTypes.SendWordsOptions, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.sendWords() : daemonConnector.sendWords(id, input, opts, now)
+}
+
+let delivering: { id: string, interrupted: bool } | null = null
+
+door function posting(id: string) {
+  delivering = { id, interrupted: false }
+}
+
+door function waitingForReceipt(id: string): bool {
+  return delivering?.id == id
+}
+
+door function posted(id: string, receipt: connectorTypes.SendReceiptV1, now: int) uses files, shell, network, clock, random {
+  const pending = delivering
+  if (pending == null || pending.id != id) {
+    return
+  }
+  delivering = null
+  if (pending.interrupted && receipt.state != "refused") {
+    daemonConnector.interrupt(id, now)
+  }
+}
+
+door function interrupt(id: string, now: int): daemonConnector.InterruptPress uses files, shell, network, clock, random {
+  const press = daemonConnector.interrupt(id, now)
+  if (press != "idle" || delivering == null || delivering.id != id) {
+    return press
+  }
+  if (delivering.interrupted) {
+    return "repeat"
+  }
+  delivering.interrupted = true
+  return "first"
+}
+
+function sendNow(): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.controlRefused() : daemonConnector.sendNow(id)
+}
+
+function backgroundShell(): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.controlRefused() : daemonConnector.backgroundShell(id)
+}
+
+function compactAgent(agentId: string): string uses files, shell, network, clock {
+  const id = focusedSessionId()
+  const reply = id == "" ? noSessionConnector.controlRefused() : daemonVerbs.agentVerb(id, sessionVerbs.daemonAction("compactAgent"), agentId, null)
+  return reply.outcome == "refused" ? reply.detail ?? "no reason given" : ""
+}
+
+function stopAgent(agentId: string, note: string | null): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.controlRefused() : daemonConnector.stopAgent(id, agentId, note)
+}
+
+function resumeAgent(agentId: string, note: string | null): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.controlRefused() : daemonConnector.resumeAgent(id, agentId, note)
+}
+
+function identity(): connectorTypes.SeatIdentityV1 {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.NO_IDENTITY : daemonConnector.identity(id)
+}
+
+function answerAsk(askId: string, answer: connectorTypes.AskAnswerV1): connectorTypes.AskReceiptV1 uses files, shell, network, clock, random, screen, secrets {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.answerAsk() : daemonConnector.answerAsk(id, askId, answer)
+}
+
+function withdrawSend(clientMessageId: string): connectorTypes.WithdrawReceiptV1 uses files, shell, network, clock {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.withdrawSend() : daemonDelivery.withdrawSend(id, clientMessageId)
+}
+
+function workRoster(): connectorTypes.WorkRosterV1 {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.EMPTY_WORK : daemonConnector.workRoster(id)
+}
+
+function records(): dialog.Turn[] {
+  const id = focusedSessionId()
+  return id == "" ? [] : daemonConnector.records(id)
+}
+
+function turnActive(): bool {
+  const id = focusedSessionId()
+  return id != "" && daemonConnector.turnActive(id)
+}
+
+function asks(): connectorTypes.SessionAskV1[] {
+  const id = focusedSessionId()
+  return id == "" ? [] : daemonConnector.asks(id)
+}
+
+function modelFacts(): connectorTypes.ModelFactsV1 uses files, shell, secrets {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.modelFacts() : daemonConnector.modelFacts(id)
+}
+
+function usage(): connectorTypes.UsageFactsV1 {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.ZERO_USAGE : daemonConnector.usage(id)
+}
+
+function permissionMode(): permissionMode.PermissionMode | null {
+  const id = focusedSessionId()
+  return id == "" ? null : daemonConnector.permissionMode(id)
+}
+
+function workspace(): connectorTypes.WorkspaceFactsV1 uses files, shell {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.workspace() : daemonConnector.workspace(id)
+}
+
+door function landingInFlight(): bool {
+  return landings > 0
+}
+
+door function landingBegan() {
+  landings += 1
+  changes += 1
+}
+
+door function landingEnded() {
+  landings -= 1
+  changes += 1
+}

@@ -1,0 +1,27 @@
+function MercuryFoldSummary(tok: mercuryTokens.Tokens, summary: string, fold: foldResult.Fold, live: foldResult.FoldLive, transcript: bool, hint: string, width: int): string[] {
+  const head = color.bold("Compacted", mercuryPalette.IVORY)
+  if (transcript) {
+    return [head, ...MessageResponse.MessageResponse(color.paint(summary, mercuryPalette.SECOND), width, 0)]
+  }
+  const reclaimed = fold.before > 0 && fold.after >= 0
+  let first = head
+  if (reclaimed) {
+    const before: float = fold.before
+    const after: float = fold.after
+    const pct = Math.round(min(100.0, max(0.0, (before - after) / before * 100.0)))
+    const value: float = pct
+    first += `${color.paint(itemGap.GAP, mercuryPalette.FAINT)}${widgetsComponents.progressBar(tok, value, 100, 5, true)}${color.paint(" reclaimed", mercuryPalette.FAINT)}`
+  }
+  let lines = [`${live.summarized} message${live.summarized == 1 ? "" : "s"} summarized`]
+  if (reclaimed) {
+    lines.push(`context ${textFormat.formatTokens(fold.before)} \u{2192} ${textFormat.formatTokens(fold.after)} tokens`)
+  }
+  if (live.kept > 0) {
+    lines.push(`last ${live.kept} message${live.kept == 1 ? "" : "s"} kept verbatim`)
+  }
+  if (live.focus != "") {
+    lines.push(`focus \u{201c}${live.focus}\u{201d}`)
+  }
+  lines.push(hint)
+  return [first, ...MessageResponse.MessageResponse(lines.map(line => color.paint(line, mercuryPalette.FAINT)).join("\n"), width, 0)]
+}

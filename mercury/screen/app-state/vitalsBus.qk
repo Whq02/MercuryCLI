@@ -1,0 +1,167 @@
+type SessionGlanceRow = { sessionId: string, live: bool, paused: bool, parked: bool, stopped: bool }
+
+type SessionGlanceSnapshot = { state: "unavailable" | "known", rows: SessionGlanceRow[] }
+
+type FleetGlance = { state: string, crew: string | null, conflicts: int, drifting: int }
+
+type VitalsSnapshots = {
+  sessions: SessionGlanceSnapshot,
+  git: git.GitRepoState | null,
+  tasks: connectorTypes.MissionRowV1[],
+  fleet: FleetGlance,
+  fleetFull: cockpitTypes.Snapshot<fleetGauge.FleetData> | null,
+  trace: cockpitTypes.Snapshot<traceSnapshot.TraceCounts> | null,
+  refreshedAt: int,
+  version: int
+}
+
+const TRANSCRIPT_DEBOUNCE_MS = 500
+const HEARTBEAT_MS = 15000
+const STALE_MS = 5000
+
+let snapshots: VitalsSnapshots = { sessions: { state: "unavailable", rows: [] }, git: null, tasks: [], fleet: { state: "off", crew: null, conflicts: 0, drifting: 0 }, fleetFull: null, trace: null, refreshedAt: 0, version: 0 }
+let pokedAt = 0
+let refreshedAt = 0
+
+door function getVitals(): VitalsSnapshots {
+  return snapshots
+}
+
+let vitalsWaiting = 0
+
+door function pokeVitals(now: int) {
+  if (pokedAt == 0) {
+    pokedAt = now
+    rouse()
+  }
+}
+
+door function listen(): int {
+  vitalsWaiting = jobs.signal()
+  return vitalsWaiting
+}
+
+door function rouse() {
+  if (vitalsWaiting != 0) {
+    jobs.wake(vitalsWaiting)
+    vitalsWaiting = 0
+  }
+}
+
+door function untilDue(now: int): int {
+  return max(1, pokedAt != 0 ? pokedAt + TRANSCRIPT_DEBOUNCE_MS - now : refreshedAt + HEARTBEAT_MS - now)
+}
+
+function certMoves(watch: int, mine: int): int uses files, clock, screen {
+  while (chat.alive() && chat.generation() == mine) {
+    const changed = files.changes(watch, STALE_MS) catch {
+      return 0
+    }
+    if (changed.length > 0) {
+      rouse()
+    }
+  }
+  files.unwatch(watch) catch {}
+  return 0
+}
+
+door function watchCert(path: string, mine: int) uses files, shell, clock, screen {
+  const watched = catch files.watch(paths.dirname(gitRoot.style(), path), false)
+  if (watched.ok) {
+    jobs.kept(spawn certMoves(watched.value, mine))
+  }
+}
+
+door function due(now: int): bool {
+  if ((pokedAt != 0 && now - pokedAt >= TRANSCRIPT_DEBOUNCE_MS) || refreshedAt == 0 || now - refreshedAt >= HEARTBEAT_MS) {
+    pokedAt = 0
+    refreshedAt = now
+    return true
+  }
+  return false
+}
+
+door function settle(next: VitalsSnapshots, now: int): bool {
+  const moved = next.sessions != snapshots.sessions || next.git != snapshots.git || next.tasks != snapshots.tasks || next.fleet != snapshots.fleet || next.fleetFull != snapshots.fleetFull || next.trace != snapshots.trace
+  if (snapshots.version > 0 && !moved) {
+    return false
+  }
+  snapshots = { ...next, refreshedAt: now, version: snapshots.version + 1 }
+  return true
+}
+
+function sessionGlance(): SessionGlanceSnapshot uses files, shell {
+  const read = concourseStore.readSessionWorkersSnapshot()
+  if (read.state != "known") {
+    return { state: "unavailable", rows: [] }
+  }
+  let rows: SessionGlanceRow[] = []
+  for (const [_, rec] of read.workers) {
+    if (rec.sessionId == "") {
+      return { state: "unavailable", rows: [] }
+    }
+    const pidAlive = workerIdentity.workerPidAlive(rec)
+    rows.push({ sessionId: rec.sessionId, live: workCounts.runnerRecordAlive(rec, (_pid: int): bool => pidAlive), paused: rec.pausedAt != null, parked: rec.parkedAt != null, stopped: rec.stoppedAt != null })
+  }
+  return { state: "known", rows }
+}
+
+function refreshOnce(now: int): bool uses files, shell, clock, random, screen {
+  const fleetFull = fleetGauge.fleetGauge()
+  const next: VitalsSnapshots = {
+    sessions: sessionGlance(),
+    git: git.getGitState(filesCwd.getCwd(""), { untrackedFiles: "normal" }),
+    tasks: focusedConnector.hasFocusedSession() ? focusedConnector.workRoster().mission : [],
+    fleet: { state: fleetFull.state, crew: null, conflicts: 0, drifting: 0 },
+    fleetFull,
+    trace: traceSnapshot.traceCounts(),
+    refreshedAt: now,
+    version: 0
+  }
+  return settle(next, now)
+}
+
+door function watchVitals(): int uses files, shell, screen, clock, random {
+  return jobs.kept(spawn refreshing(chat.generation()))
+}
+
+function refreshing(mine: int): int uses files, shell, screen, clock, random {
+  const path = healthReport.lastCertPath()
+  let stamp = ""
+  watchCert(path, mine)
+  while (chat.alive() && chat.generation() == mine) {
+    const now = clock.now()
+    const next = healthCertSnapshot.certificateStamp(path)
+    const changed = stamp != next
+    if (changed) {
+      stamp = next
+      healthCertSnapshot.refreshHealthCertSnapshot()
+    }
+    if ((due(now) && refreshOnce(now)) || changed) {
+      chat.repaint(clock.now())
+    }
+    const ticket = listen()
+    if (ticket != 0) clock.wait(ticket, untilDue(clock.now()))
+  }
+  return 0
+}
+
+function activeSessions(): int | null {
+  const sessions = getVitals().sessions
+  if (sessions.state != "known") {
+    return null
+  }
+  let active: string[] = []
+  for (const row of sessions.rows) {
+    if (row.live && !row.paused && !row.parked && !row.stopped && !active.includes(row.sessionId)) {
+      active.push(row.sessionId)
+    }
+  }
+  if (!focusedConnector.hasFocusedSession()) {
+    const here = processState.sessionIdSoFar()
+    if (!active.includes(here)) {
+      active.push(here)
+    }
+  }
+  return active.length
+}

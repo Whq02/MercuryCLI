@@ -1,0 +1,243 @@
+const PAD = 32.0
+const CREAM = 0xede8dd
+const RED = 0xdd4444
+const BODY: canvas.Font = { size: 15.0, weight: 0.0 }
+const STRONG: canvas.Font = { size: 15.0, weight: 0.3 }
+const SHORTCUT: canvas.Font = { size: 12.0, weight: 0.3 }
+type Painting = { frame: canvas.Frame, pane: window.Pane, x: float, y: float, next: float | null }
+type Block = { mine: bool, latest: bool, width: float, height: float, rows: string[] }
+
+function fill(p: Painting, x: float, y: float, width: float, height: float, radius: float, rgb: int, alpha: float) uses shell {
+  canvas.fill(p.frame, { x, y, width, height }, radius, rgb, alpha)
+}
+
+function glass(p: Painting, x: float, y: float, width: float, height: float, radius: float, alpha: float) uses shell {
+  canvas.shape(p.frame, { x, y, width, height }, radius, 0x141414, 0.91 * alpha, true)
+}
+
+function mark(p: Painting, x: float, center: float, alpha: float) uses shell {
+  for (let i = 0; i < pilotMark.CHEVRON.length; i += 1) {
+    const a = pilotMark.CHEVRON[i]
+    if (a != 0) { fill(p, x + (i % 20) * 0.5, center - 7.5 + (i / 20) * 0.5, 0.5, 0.5, 0.0, RED, a / 255.0 * alpha) }
+  }
+}
+
+function label(p: Painting, text: string, font: canvas.Font, x: float, center: float, alpha: float, rgb: int = 0xede8dd) uses shell fails system.Missing {
+  window.text(p.pane.platform, p.frame, { text, font, x, center, rgb, alpha, left: 0.0, right: 504.0 })
+}
+
+function flat(text: string): string {
+  return text.replaceAll("\r", " ").replaceAll("\n", " ").replaceAll("\t", " ")
+}
+
+function fits(pane: window.Pane, text: string, width: float): int uses shell fails system.Missing {
+  if (window.measure(pane.platform, text, BODY) <= width) { return text.length }
+  let first = 0
+  let last = text.length
+  while (first < last) {
+    let cut = (first + last + 1) / 2
+    while (cut < last && (text.charCodeAt(cut) & 192) == 128) { cut += 1 }
+    if (window.measure(pane.platform, text.slice(0, cut), BODY) <= width) { first = cut }
+    else { last = pilotUi.adjacent(text, cut, -1) }
+  }
+  return first
+}
+
+function clipped(pane: window.Pane, words: string, width: float): string uses shell fails system.Missing {
+  const text = flat(words)
+  if (window.measure(pane.platform, text, BODY) <= width) { return text }
+  const end = fits(pane, text, width - window.measure(pane.platform, "…", BODY))
+  return text.slice(0, end).trimEnd() + "…"
+}
+
+function block(pane: window.Pane, item: companionWire.CompanionLine, latest: bool): Block uses shell fails system.Missing {
+  const max = item.mine ? 321.0 : latest ? 329.0 : 347.0
+  const text = flat(item.text)
+  const cut = fits(pane, text, max)
+  let rows = [text]
+  if (cut < text.length) {
+    const space = text.slice(0, cut).lastIndexOf(" ")
+    const end = space > 0 ? space : cut
+    rows = [text.slice(0, end), clipped(pane, text.slice(end).trimStart(), max)]
+  }
+  let width = 0.0
+  for (const row of rows) { width = Math.max(width, window.measure(pane.platform, row, BODY)) }
+  return { mine: item.mine, latest, width, height: rows.length * 20.0 + (item.mine ? 16.0 : 0.0), rows }
+}
+
+function buttons(p: Painting, cy: float, pressed: float) uses shell fails system.Missing {
+  fill(p, PAD + 6.0, cy - 16.0, 44.0, 32.0, 16.0, 0xffffff, 0.08)
+  label(p, "Off", STRONG, PAD + 28.0 - window.measure(p.pane.platform, "Off", STRONG) * 0.5, cy, 0.9)
+  const x = PAD + 362.0
+  fill(p, x, cy - 16.0, 72.0, 32.0, 16.0, 0xffffff, 0.09 + pressed * 0.1)
+  fill(p, x + 11.0, cy - 5.0, 10.0, 10.0, 2.0, RED, 1.0)
+  label(p, "Stop", STRONG, x + 29.0, cy, 1.0)
+}
+
+function bubble(p: Painting, line: pilotUi.Submission, y: float, alpha: float): canvas.Rect | null uses shell fails system.Missing {
+  const hint = line.stage == "refused" ? "Not sent" : line.stage == "pending" ? "Not confirmed" : ""
+  const extra = window.measure(p.pane.platform, hint, STRONG)
+  const text = clipped(p.pane, line.text, hint == "" ? 360.0 : 396.0 - extra)
+  const w = window.measure(p.pane.platform, text, BODY) + (hint == "" ? 45.0 : 38.0 + extra)
+  const x = PAD + 220.0 - w * 0.5
+  glass(p, x, y, w, 36.0, 18.0, alpha)
+  label(p, text, BODY, x + 13.0, y + 18.0, alpha)
+  if (hint != "") {
+    label(p, hint, STRONG, x + w - 13.0 - extra, y + 18.0, alpha, line.stage == "refused" ? RED : CREAM)
+    return { x: p.x + x, y: p.y + y, width: w, height: 36.0 }
+  }
+  if (line.stage == "accepted" || line.stage == "late") {
+    for (const delta of [41, 32, 3, 23, 14]) {
+      fill(p, x + w - 23.0 + (delta / 10) * 2.0, y + 13.0 + (delta % 10) * 2.0, 2.0, 2.0, 0.0, CREAM, 0.6 * alpha)
+    }
+  }
+  return null
+}
+
+function field(p: Painting, draft: pilotUi.Field, cy: float, alpha: float) uses shell fails system.Missing {
+  const x = PAD + 54.0
+  fill(p, x, cy - 18.0, 300.0, 36.0, 18.0, 0xffffff, 0.07 * alpha)
+  const left = x + 12.0
+  const hint = draft.intent == "retired" ? "Edit to send" : ""
+  const end = PAD + (draft.over ? 292.0 : 316.0)
+  const right = end - (hint == "" ? 0.0 : 8.0 + window.measure(p.pane.platform, hint, STRONG))
+  const cursor = window.measure(p.pane.platform, draft.text.slice(0, draft.caret), BODY)
+  const origin = left - Math.max(0.0, cursor - (right - left - 3.0))
+  if (draft.caret != draft.anchor) {
+    const anchor = window.measure(p.pane.platform, draft.text.slice(0, draft.anchor), BODY)
+    const a = pilotUi.clamp(origin + Math.min(cursor, anchor), left, right)
+    const b = pilotUi.clamp(origin + Math.max(cursor, anchor), left, right)
+    fill(p, a, cy - 10.0, b - a, 20.0, 0.0, CREAM, 0.3 * alpha)
+  }
+  window.text(p.pane.platform, p.frame, { text: draft.text, font: BODY, x: origin, center: cy, rgb: CREAM, alpha, left, right })
+  fill(p, origin + cursor + 1.0, cy - 9.5, 1.5, 19.0, 0.0, CREAM, alpha)
+  label(p, hint, STRONG, right + 8.0, cy, alpha, RED)
+  if (draft.over) {
+    fill(p, PAD + 307.0, cy - 7.0, 3.0, 9.0, 1.0, RED, alpha)
+    fill(p, PAD + 307.0, cy + 4.0, 3.0, 3.0, 1.0, RED, alpha)
+  }
+  const cx = PAD + 336.0
+  canvas.circle(p.frame, cx, cy, 15.0, CREAM, alpha * (draft.text.trim() == "" || hint != "" ? 0.42 : 1.0))
+  fill(p, cx - 0.75, cy - 5.5, 1.5, 11.0, 0.75, 0, alpha)
+  for (let i = -9; i <= 9; i += 1) {
+    canvas.circle(p.frame, cx + i * 0.5, cy - 5.0 + Math.abs(i) * 0.5, 0.75, 0, alpha)
+  }
+}
+
+function messages(p: Painting, blocks: Block[], start: float, top: float, bottom: float) uses shell fails system.Missing {
+  let y = start
+  for (const b of blocks) {
+    const alpha = canvas.clamp(Math.min(y - top, bottom - y - b.height) / 12.0)
+    const x = b.mine ? PAD + 396.0 - b.width : PAD + 18.0
+    if (b.mine) { fill(p, x, y, b.width + 26.0, b.height, 18.0, 0xffffff, 0.11 * alpha) }
+    if (b.latest) { mark(p, x, y + 10.0, alpha) }
+    const offset = b.mine ? 13.0 : b.latest ? 18.0 : 0.0
+    for (let i = 0; i < b.rows.length; i += 1) {
+      label(p, b.rows[i], BODY, x + offset, y + (b.mine ? 18.0 : 10.0) + 20.0 * i, alpha * (b.mine || b.latest ? 1.0 : 0.6))
+    }
+    y += b.height + 10.0
+  }
+}
+
+type Layout = { key: string, blocks: Block[], expansion: float, last: string }
+type Plate = { key: string, bytes: string }
+let arranged: Layout | null = null
+let plate: Plate | null = null
+
+door function layoutOf(key: string): Layout | null {
+  const old = arranged
+  return old != null && old.key == key ? old : null
+}
+
+door function arrange(layout: Layout) {
+  arranged = layout
+}
+
+door function restore(key: string, frame: canvas.Frame): bool uses shell {
+  const old = plate
+  if (old == null || old.key != key || old.bytes.length != frame.width * frame.height * 4) { return false }
+  system.write(frame.pixels, old.bytes)
+  return true
+}
+
+door function save(key: string, frame: canvas.Frame) uses shell {
+  plate = { key, bytes: system.read(frame.pixels, frame.width * frame.height * 4) }
+}
+
+function layout(pane: window.Pane, s: pilotUi.Scene): Layout uses shell fails system.Missing {
+  const key = `${pane.platform}:${pane.display.scale}:${json.stringify(s.lines)}`
+  const old = layoutOf(key)
+  if (old != null) { return old }
+  let latest = -1
+  for (let i = 0; i < s.lines.length; i += 1) {
+    if (!s.lines[i].mine) { latest = i }
+  }
+  let blocks: Block[] = []
+  let expansion = s.lines.length == 0 ? 0.0 : 20.0
+  for (let i = 0; i < s.lines.length; i += 1) {
+    const b = block(pane, s.lines[i], i == latest)
+    expansion += b.height + 10.0
+    blocks.push(b)
+  }
+  const out: Layout = { key, blocks, expansion, last: latest < 0 ? "" : s.lines[latest].text }
+  arrange(out)
+  return out
+}
+
+function draw(pane: window.Pane, mut s: pilotUi.Scene, now: float): Painting uses shell fails system.Missing {
+  const plan = layout(pane, s)
+  const expansion = plan.expansion
+  const next = pilotUi.advance(s, now, expansion)
+  const rise = Math.max(0.0, s.fold.value)
+  const open = expansion > 0.0 ? canvas.clamp(rise / expansion) : s.open ? 1.0 : 0.0
+  const sent = canvas.clamp(s.sent.value)
+  const notice = canvas.clamp(s.notice.value)
+  const above = s.above ? rise : 0.0
+  const bottom = pilotUi.sent(s)
+  const top = pilotUi.notice(s)
+  const following = sent > 0.0 && bottom != null ? 48.0 : 0.0
+  const extra = following + (notice > 0.0 && top != null ? 48.0 : 0.0)
+  const base = PAD + above + (s.above ? extra : 0.0)
+  const frame = canvas.create(504.0, 108.0 + rise + extra, s.display.scale)
+  const p: Painting = { pane, frame, x: Math.round(s.x.value) - PAD, y: Math.round(s.y.value) - base, next: now < 0.18 ? now + 1.0 / 60.0 : next }
+  const cy = base + 22.0
+  const key = `${plan.key}:${s.hint}:${s.active}:${s.access}:${s.above}:${base}:${rise}:${open}:${s.stopInk.value}`
+  if (!restore(key, frame)) {
+    glass(p, PAD, base - above, 440.0, 44.0 + rise, Math.min(22.0 + open * 2.0, 22.0 + rise * 0.5), 1.0)
+    const last = plan.last
+    if (!s.access) {
+      const first = base - above + 22.0
+      mark(p, PAD + 16.0, first, 1.0)
+      label(p, clipped(pane, last, 384.0), BODY, PAD + 38.0, first, 1.0)
+      label(p, "Type to Mercury in the terminal.", BODY, PAD + 38.0, first + 24.0, 0.7 * canvas.clamp((rise - 16.0) / 12.0))
+    } else {
+      const resting = canvas.clamp(1.0 - open * 2.0)
+      if (resting > 0.0) {
+        mark(p, PAD + 60.0, cy, resting)
+        const keys = PAD + 350.0 - window.measure(pane.platform, s.hint, SHORTCUT)
+        label(p, clipped(pane, last, keys - PAD - 94.0), BODY, PAD + 82.0, cy, resting)
+        label(p, s.hint, SHORTCUT, keys, cy, 0.6 * resting)
+      }
+      if (open > 0.0) {
+        if (s.above) { messages(p, plan.blocks, base - expansion + 18.0, base - rise, base) }
+        else { messages(p, plan.blocks, base + 56.0, base + 44.0, base + 44.0 + rise) }
+      }
+      if (s.active) { buttons(p, cy, canvas.clamp(s.stopInk.value)) }
+    }
+    save(key, frame)
+  }
+  if (s.access && open > 0.0) { field(p, s.field, cy, canvas.clamp(open * 2.0 - 1.0)) }
+  s.retry = null
+  if (bottom != null && sent > 0.0) {
+    bubble(p, bottom, s.above ? base - rise - 36.0 - 12.0 * sent : base + 44.0 + rise + 12.0 * sent, sent)
+  }
+  if (top != null && notice > 0.0) {
+    s.retry = bubble(p, top, s.above ? base - rise - following - 36.0 - 12.0 * notice : base + 44.0 + rise + following + 12.0 * notice, notice)
+  }
+  canvas.opacity(frame, s.active ? 0.84 + canvas.clamp(s.glow.value) * 0.16 : 0.55)
+  if (now < 0.18) {
+    const t = canvas.clamp(now / 0.18)
+    canvas.opacity(frame, t * t * (3.0 - 2.0 * t))
+  }
+  return p
+}

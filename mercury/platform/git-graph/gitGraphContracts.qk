@@ -1,0 +1,45 @@
+type GitFileState = { path: string, staged: string, unstaged: string, kind: "tracked" | "untracked" | "unmerged", origPath?: string }
+
+type GitStatus = { root: string, branch: string, upstream: string | null, ahead: int, behind: int, head: string, files: GitFileState[], digest: string, clean: bool }
+
+type GitHunk = { id: string, file: string, header: string, lines: string[], additions: int, deletions: int }
+
+type DiffFile = { path: string, additions: int, deletions: int, binary: bool }
+
+type GitDiff = { scope: "worktree" | "staged" | "commit" | "range", ref?: string, files: DiffFile[], hunks: GitHunk[], truncated: bool }
+
+type CommitFile = { path: string, status: string }
+
+type GitCommitMeta = { sha: string, author: string, authorEmail: string, date: string, subject: string, body: string, files: CommitFile[], parents: string[] }
+
+type GitConflict = { id: string, path: string, base: string[], ours: string[], theirs: string[], regions?: conflictRegionStore.ConflictRegion[] }
+
+type GitPlanGroup = { files: string[], hunks?: Map<string, string[]>, message: string, checks?: string[], dependsOn?: int[] }
+
+type GitPlanState = "proposed" | "applied" | "stale" | "cancelled" | "failed"
+
+type PlanRecovery = { firstUnapplied: int | null, blockedDependents: int[], remainingGroups: int[] }
+
+type PlanCommit = { sha: string, message: string, files: string[], transactionId: string }
+
+type GitPlan = {
+  id: string,
+  createdAt: int,
+  state: GitPlanState,
+  root: string,
+  digest: string,
+  head: string,
+  groups: GitPlanGroup[],
+  originalGroups?: int[],
+  recovery?: PlanRecovery,
+  exclusions: string[],
+  provenance?: Map<string, string>,
+  ambiguous: string[],
+  appliedAt?: int,
+  commits?: PlanCommit[],
+  note?: string,
+}
+
+function gitGraphEnabled(): bool uses shell {
+  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_GIT_GRAPH"))
+}

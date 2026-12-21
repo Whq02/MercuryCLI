@@ -1,0 +1,108 @@
+function all(): schema.Target[] {
+  let list: schema.Target[] = []
+  list.push({ name: "macos-arm64", system: "macos", chip: "arm64", format: "macho", start: 680, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false })
+  list.push({ name: "macos-x86-64", system: "macos", chip: "x86-64", format: "macho", start: 680, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false })
+  list.push({ name: "linux-x86-64", system: "linux", chip: "x86-64", format: "elf", start: 120, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false })
+  list.push({ name: "linux-arm64", system: "linux", chip: "arm64", format: "elf", start: 120, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false })
+  list.push({ name: "windows-x86-64", system: "windows", chip: "x86-64", format: "pe", start: 0, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false })
+  list.push({ name: "windows-arm64", system: "windows", chip: "arm64", format: "pe", start: 0, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false })
+  return list
+}
+
+function choose(name: string): schema.Target | null {
+  for (const target of all()) {
+    if (target.name == name) {
+      return target
+    }
+  }
+  return null
+}
+
+function debugging(target: schema.Target): schema.Target {
+  let out = target
+  out.start = target.format == "macho" ? macho.ROOM : target.start
+  out.debug = true
+  return out
+}
+
+function owning(target: schema.Target): schema.Target {
+  let out = target
+  out.own = true
+  return out
+}
+
+function alone(target: schema.Target): schema.Target {
+  let out = target
+  out.alone = true
+  return out
+}
+
+function proving(target: schema.Target): schema.Target {
+  let out = target
+  out.proved = true
+  return out
+}
+
+function limited(target: schema.Target, limit: int): schema.Target {
+  let out = target
+  out.limit = limit
+  return out
+}
+
+function front(target: schema.Target): int {
+  return target.format == "pe" ? target.start - pe.PAGE + pe.FILE : target.start
+}
+
+function build(program: schema.Program, chosen: schema.Target): schema.Image uses screen {
+  let object = relink.empty(false, 0)
+  return assemble(program, chosen, object)
+}
+
+function assemble(program: schema.Program, chosen: schema.Target, mut object: relink.ObjectFile): schema.Image uses screen {
+  return generate(program, chosen, object, false)
+}
+
+function generate(program: schema.Program, chosen: schema.Target, mut object: relink.ObjectFile, listing: bool): schema.Image uses screen {
+  let writes: elf.Span[] = []
+  let status: int | null = null
+  if (chosen.format != "macho" && !chosen.debug) { status = elf.direct(program, writes) }
+  let plan: pe.Plan | null = null
+  if (chosen.format == "pe") { plan = pe.plan(program, status != null, writes.length > 0, chosen.debug) }
+  let target = plan == null ? chosen : pe.place(plan, chosen)
+  if (target.format == "elf") {
+    target.start += elf.loader(program) ? 280 : callbackAbi.present(program) ? 56 : 0
+  }
+  let a = assembly.begin(program, front(target), target.debug)
+  a.trace = relink.trace(object.active && status == null && !target.debug, object.stamp)
+  if (status != null) {
+    elf.stream(a, target, writes, status)
+  } else if (target.chip == "arm64") {
+    arm64.emit(a, program, target)
+  } else if (target.chip == "x86-64") {
+    x64.emit(a, program, target)
+  } else {
+    a.error = `no code generator for chip ${target.chip}`
+  }
+  if (a.error != "") {
+    return { words: [], size: 0, error: a.error }
+  }
+  const bound = stackUse.report(program, target, a.frameBytes)
+  if (bound.error != "") { return { words: [], size: 0, error: bound.error } }
+  if (a.trace.active) { relink.capture(object, a, program.scheduled, target, plan, bound) }
+  const image = finish(a, target, plan, status != null)
+  if (image.error == "" && listing) { screen.print(stackUse.text(bound.native, bound.job, bound.checked)) }
+  return image
+}
+
+function finish(mut a: schema.Code, target: schema.Target, plan: pe.Plan | null, direct: bool): schema.Image {
+  if (target.format == "macho") {
+    return macho.write(a, target)
+  }
+  if (target.format == "elf") {
+    return elf.write(a, target)
+  }
+  if (plan != null) {
+    return pe.write(plan, a, target, direct)
+  }
+  return { words: [], size: 0, error: `no writer for format ${target.format}` }
+}

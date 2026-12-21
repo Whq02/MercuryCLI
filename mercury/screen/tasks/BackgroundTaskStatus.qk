@@ -1,0 +1,18 @@
+function manageable(): pillLabel.PillTask[] {
+  let found: pillLabel.PillTask[] = []
+  for (const shell of shellTaskState.all()) {
+    if ((shell.status == "running" || shell.status == "starting") && shell.backgrounded) {
+      found.push({ type: "local_bash", kind: shell.kind == "monitor" && shell.timeout == 0 ? "monitor" : null })
+    }
+  }
+  return found
+}
+
+function BackgroundTaskStatus(): string {
+  const tasks = manageable()
+  if (tasks.length == 0) {
+    return ""
+  }
+  const theme = useMercuryTokens.theme()
+  return click.bare(ThemedText.dimColor(color.paint(pillLabel.getPillLabel(tasks), theme.background)), "run /runs")
+}

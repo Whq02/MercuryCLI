@@ -1,0 +1,66 @@
+const RAW_RESULT_CHAR_CAP = 20000
+
+function editClassReason(method: string): ideResult.Note | null {
+  if (method == "textDocument/rename") {
+    return ideLspWords.LSP_RAW_USE_RENAME
+  }
+  if (method == "workspace/willRenameFiles") {
+    return ideLspWords.LSP_RAW_USE_MOVE_FILE
+  }
+  if (method == "workspace/executeCommand") {
+    return ideLspWords.LSP_RAW_EXECUTE_COMMAND
+  }
+  if (method == "textDocument/codeAction" || method == "codeAction/resolve") {
+    return ideLspWords.LSP_RAW_USE_CODE_ACTION
+  }
+  if (method == "textDocument/formatting" || method == "textDocument/rangeFormatting") {
+    return ideLspWords.LSP_RAW_USE_FORMAT
+  }
+  if (method == "workspace/applyEdit") {
+    return ideLspWords.LSP_RAW_APPLY_EDIT
+  }
+  return null
+}
+
+function clipped(text: string): string {
+  if (text.length <= RAW_RESULT_CHAR_CAP) {
+    return text
+  }
+  return prompts.lspRawClipped(text.slice(0, RAW_RESULT_CHAR_CAP), text.length - RAW_RESULT_CHAR_CAP)
+}
+
+function opRawRequest(mut w: lspServerManager.World, env: opsTypes.OpEnv): opsTypes.OpOutput uses files, shell, network, clock fails lspServerManager.LspError {
+  const display = opsShared.displayPathFor(env.cwd, env.absolutePath)
+  const method = env.input.method ?? ""
+  const reason = editClassReason(method)
+  if (reason != null) {
+    return opsTypes.paired(ideLspText.lspRawEditClassRefused(method, reason), 0, 0, "failed", `edit-class method refused (${method})`)
+  }
+  let params = "{}"
+  const given = env.input.params ?? ""
+  if (given != "") {
+    try {
+      const parsed = json.parse(given)
+      params = parsed == null ? "{}" : json.stringify(parsed)
+    } catch (e: json.BadJson) {
+      return opsTypes.paired(ideLspText.lspRawParamsNotJson(prompts.jsonParseFault(e.at)), 0, 0, "failed", "params JSON parse failed")
+    }
+  }
+  const i = lspServerManager.getServerForFile(w, env.absolutePath)
+  if (i < 0) {
+    return opsTypes.paired(ideLspText.lspRawNoClaimant(display), 0, 0, "failed", "no claimant")
+  }
+  const name = w.servers[i].name
+  opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
+  try {
+    const response = lspServerInstance.sendRequest(w, lspServerManager.find(w, name), method, params)
+    let answered = opsTypes.paired(ideLspText.lspRawAnswer(name, method, clipped(jsonPretty.pretty(response))), 1, 1, "succeeded", `raw ${method} answered by ${name}`)
+    answered.details = opsTypes.detail([["method", method], ["server", name]])
+    return answered
+  } catch (e: lspServerManager.LspError) {
+    if (e.aborted) {
+      fail e
+    }
+    return opsTypes.paired(ideLspText.lspRawFailed(method, e.message), 0, 0, "failed", `raw ${method} failed`)
+  }
+}

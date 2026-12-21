@@ -1,0 +1,94 @@
+type Policy = { kind: string, maximum: int, driver: string }
+
+function declare(mut t: schema.Tree): int {
+  const kind = syntax.text(t)
+  syntax.advance(t, 1)
+  syntax.want(t, lex.LP)
+  const at = t.cursor
+  const digits = syntax.text(t)
+  const capacity = parseInt(digits)
+  if (syntax.kind(t) != tokenkind.NUMBER || capacity == null || capacity <= 0 || String(capacity) != digits) {
+    diag.bad(t, at, `give ${kind} a positive entry count, as in ${kind}(64) let items`)
+    return -1
+  }
+  const largest = kind == "cache" ? 4294967295 : (1 << 59) - 8
+  if (capacity > largest) {
+    diag.bad(t, at, `use at most ${largest} entries: a larger ${kind} cannot fit in its storage`)
+    return -1
+  }
+  syntax.advance(t, 1)
+  syntax.want(t, lex.RP)
+  syntax.want(t, lex.LET)
+  t.remembering = true
+  const root = declparse.binding(t, tag.MEMORY)
+  if (t.error == "") {
+    t.retention.set(root, { kind: kind, maximum: capacity, driver: "" })
+  }
+  return root
+}
+
+function limit(t: schema.Tree, root: int): int {
+  if (root < 0 || t.nodes[root].tag != tag.MEMORY) { return 0 }
+  const policy = t.retention.get(root)
+  return policy == null ? 0 : policy.maximum
+}
+
+function bound(t: schema.Tree, id: int): int {
+  return id >= 0 && t.nodes[id].tag == tag.NAME ? limit(t, t.nodes[id].ref) : 0
+}
+
+function empty(t: schema.Tree, id: int): bool {
+  return id >= 0 && (t.nodes[id].tag == tag.MAP_LIT || t.nodes[id].tag == tag.LIST_LIT) && t.nodes[id].kids.length == 0
+}
+
+function check(mut t: schema.Tree, mut b: schema.Table) {
+  let bounded = false
+  for (const root of t.retention.keys()) {
+    const policy = t.retention.get(root)
+    if (policy == null || policy.maximum == 0) { continue }
+    bounded = true
+    const form = t.forms[t.nodes[root].ty]
+    const map = policy.kind == "cache"
+    if (form != (map ? typekey.MAP : typekey.LIST) || !empty(t, t.nodes[root].kids[1])) {
+      const name = t.nodes[root].text
+      const start = map ? "Map<string, int> = new Map()" : "int[] = []"
+      diag.reject(t, b, root, `start ${policy.kind} empty, as in ${policy.kind}(${policy.maximum}) let ${name}: ${start}`)
+      return
+    }
+  }
+  if (!bounded) { return }
+  for (const fn of b.functions) {
+    if (ast.isDoor(t, fn) || t.nodes[fn].text == "main") {
+      writes(t, b, t.nodes[fn].kids[3])
+    }
+  }
+}
+
+function writes(mut t: schema.Tree, mut b: schema.Table, id: int) {
+  if (id < 0 || b.error != "") { return }
+  const kids = t.nodes[id].kids
+  const kind = t.nodes[id].tag
+  if (kind == tag.ASSIGN) {
+    const lhs = kids[0]
+    if (bound(t, lhs) > 0 && (t.nodes[id].text != "=" || !empty(t, kids[1]))) {
+      diag.reject(t, b, lhs, `reset ${t.nodes[lhs].text} to empty and insert each item with push or set so its entry bound is kept`)
+    }
+    if (t.nodes[lhs].tag == tag.INDEX) {
+      const source = t.nodes[lhs].kids[0]
+      if (bound(t, source) > 0 && t.forms[t.nodes[source].ty] == typekey.MAP) {
+        diag.reject(t, b, lhs, `use ${t.nodes[source].text}.set(key, value) to keep the cache bound`)
+      }
+    }
+  } else if (kind == tag.CALL) {
+    const fn = t.nodes[id].ref
+    if (fn >= 0 && t.nodes[fn].tag == tag.FN) {
+      const params = t.nodes[t.nodes[fn].kids[0]].kids
+      for (let k = 1; k < kids.length && k <= params.length; k += 1) {
+        if (t.nodes[params[k - 1]].tag == tag.MUT_PARAM && bound(t, kids[k]) > 0) {
+          diag.reject(t, b, kids[k], `change ${t.nodes[kids[k]].text} directly with push or set: a mut parameter could exceed its bound`)
+        }
+      }
+    }
+  }
+  for (const kid of kids) { writes(t, b, kid) }
+}

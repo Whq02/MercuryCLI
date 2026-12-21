@@ -1,0 +1,301 @@
+type Held = { sessionId: string, engine: string | null }
+
+const IDLE_MS = 600000
+const IDLE_POLL_MS = 5000
+const CLAIM_POLL_MS = 25
+const GONE_SESSION_GRACE_MS = 86400000
+
+let held: Held | null = null
+let open: string | null = null
+let busy = false
+let lastUsed = 0
+let watching = false
+let cleanup = false
+
+door function heldNow(): Held | null {
+  return held
+}
+
+door function keepHeld(next: Held) {
+  held = next
+}
+
+door function openNow(): string | null {
+  return open
+}
+
+door function keepOpen(id: string | null) {
+  open = id
+}
+
+door function claim(): bool {
+  if (busy) {
+    return false
+  }
+  busy = true
+  return true
+}
+
+door function release(at: int) {
+  busy = false
+  lastUsed = at
+}
+
+door function cleanupOnce(): bool {
+  if (cleanup) {
+    return false
+  }
+  cleanup = true
+  return true
+}
+
+door function idleTick(now: int): string {
+  if (open == null) {
+    watching = false
+    return "stop"
+  }
+  if (busy || now - lastUsed < IDLE_MS) {
+    return "wait"
+  }
+  busy = true
+  return "close"
+}
+
+door function idleDone(at: int) {
+  busy = false
+  lastUsed = at
+  watching = false
+}
+
+door function armIdle() uses files, shell, clock, random, screen {
+  if (watching || open == null) {
+    return
+  }
+  watching = true
+  jobs.kept(spawn idleWatch())
+}
+
+function idleWatch() uses files, shell, clock, random, screen {
+  while (true) {
+    clock.sleep(IDLE_POLL_MS)
+    const tick = idleTick(clock.now())
+    if (tick == "stop") {
+      return
+    }
+    if (tick == "close") {
+      closeCopyeditEngine()
+      idleDone(clock.now())
+      return
+    }
+  }
+}
+
+function switchFile(sessionId: string): string uses files, shell {
+  return paths.join(filesPath.style(), envUtils.getMercuryHome() ?? "", `copyedit/sessions/${sessionId}.json`)
+}
+
+function copyeditSwitchOf(sessionId: string): string | null uses files, shell, clock, random, screen {
+  const file = switchFile(sessionId)
+  let text = ""
+  try {
+    text = files.read(file)
+  } catch (e: files.NotFound) {
+    return null
+  } catch (e: files.Denied) {
+    errorLog.logError(`EACCES: permission denied, open '${file}'`)
+    return null
+  }
+  let row: json.Value = null
+  try {
+    row = json.parse(text)
+  } catch (e: json.BadJson) {
+    errorLog.logError(`${file}: not JSON at ${e.at}`)
+    return null
+  }
+  const engine = wirecore.at(row, "engine")
+  return engine != null && engine.kind == "string" && engine.string != "" ? engine.string : null
+}
+
+function transcriptGone(path: string): bool uses files {
+  let text = ""
+  try {
+    text = files.read(path)
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+  let row: json.Value = null
+  try {
+    row = json.parse(text)
+  } catch (e: json.BadJson) {
+    return false
+  }
+  const transcript = wirecore.at(row, "transcript")
+  if (transcript == null || transcript.kind != "string") {
+    return true
+  }
+  try {
+    files.stat(transcript.string)
+    return false
+  } catch (e: files.NotFound) {
+    return true
+  } catch (e: files.Denied) {
+    return false
+  }
+}
+
+function sweepGoneSessions(folder: string, keep: string) uses files, clock {
+  let names: files.Entry[] = []
+  try {
+    names = files.list(folder)
+  } catch (e: files.NotFound | files.Denied) {
+    return
+  }
+  for (const entry of names) {
+    const path = paths.join(filesPath.style(), folder, entry.name)
+    if (path == keep) {
+      continue
+    }
+    try {
+      if (clock.now() - files.stat(path).modified / 1000000 < GONE_SESSION_GRACE_MS) {
+        continue
+      }
+      if (transcriptGone(path)) {
+        files.remove(path)
+      }
+    } catch (e: files.NotFound | files.Denied) {
+    }
+  }
+}
+
+function writeSwitch(engine: string | null) uses files, shell, clock, random fails durablePublish.DurablePublishError | files.Denied {
+  const file = switchFile(processState.getSessionId())
+  const chosen = engine
+  if (chosen == null) {
+    try {
+      files.remove(file)
+    } catch (e: files.NotFound) {
+    }
+    return
+  }
+  const folder = paths.dirname(filesPath.style(), file)
+  try {
+    folders.make(folder)
+    files.chmod(folder, 0o700)
+  } catch (e: files.NotFound) {
+    fail files.Denied { path: folder, code: "ENOENT" }
+  }
+  let row: Map<string, json.Value> = new Map()
+  row.set("engine", chosen)
+  const transcript = transcriptsPaths.getTranscriptPath()
+  if (transcript != null) {
+    row.set("transcript", transcript)
+  }
+  fileStore.publishAtomicSync(file, `${json.stringify({ kind: "map", map: row })}\n`, { mode: 0o600 })
+  sweepGoneSessions(folder, file)
+}
+
+function copyeditMachine(): copyeditFit.CopyeditMachine uses files, shell, clock, screen {
+  return copyeditFit.readCopyeditMachine()
+}
+
+function copyeditEngineOfSession(): string | null uses files, shell, clock, random, screen {
+  const sessionId = processState.sessionIdSoFar()
+  const was = heldNow()
+  if (was != null && was.sessionId == sessionId) {
+    return was.engine
+  }
+  const engine = sessionId == "" ? null : copyeditSwitchOf(sessionId)
+  keepHeld({ sessionId, engine })
+  return engine
+}
+
+function copyeditOn(): bool uses files, shell {
+  const sessionId = processState.sessionIdSoFar()
+  const was = heldNow()
+  if (was != null && was.sessionId == sessionId) {
+    return was.engine != null
+  }
+  if (sessionId == "") {
+    return false
+  }
+  try {
+    const row = json.parse(files.read(switchFile(sessionId)))
+    const engine = wirecore.at(row, "engine")
+    return engine != null && engine.kind == "string" && engine.string != ""
+  } catch (e: files.NotFound | files.Denied | json.BadJson) {
+    return false
+  }
+}
+
+function closeCopyeditEngine() uses files, shell, clock, random, screen {
+  const was = openNow()
+  keepOpen(null)
+  if (was != null) {
+    copyeditHost.hostStop()
+  }
+}
+
+function claimTurn() uses clock {
+  while (!claim()) {
+    clock.sleep(CLAIM_POLL_MS)
+  }
+}
+
+function turnCopyeditOn(engine: string) uses files, shell, clock, random fails durablePublish.DurablePublishError | files.Denied {
+  keepHeld({ sessionId: processState.getSessionId(), engine })
+  writeSwitch(engine)
+}
+
+function turnCopyeditOff() uses files, shell, clock, random, screen fails durablePublish.DurablePublishError | files.Denied {
+  keepHeld({ sessionId: processState.getSessionId(), engine: null })
+  writeSwitch(null)
+  claimTurn()
+  closeCopyeditEngine()
+  release(clock.now())
+}
+
+function refusal(sentence: string): copyeditEngine.CopyeditReply {
+  return { ok: false, text: "", sentence }
+}
+
+function rewriteNow(text: string, stopped: () => bool): copyeditEngine.CopyeditReply uses files, shell, network, clock, random, screen {
+  const id = copyeditEngineOfSession()
+  if (id == null) {
+    return refusal("Copyedit is off: open /copyedit and pick an engine.")
+  }
+  const row = copyeditTable.copyeditRow(id ?? "", copyeditTable.copyeditRows())
+  if (row == null) {
+    return refusal(`The engine ${id ?? ""} is no longer one of the Copyedit engines: open /copyedit and pick another.`)
+  }
+  const voice = copyeditVoice.copyeditVoiceOfUser()
+  if (voice != null && voice.error != "") {
+    return refusal(`Copyedit's voice cannot be used: ${voice.error}. Fix the file, or clear the voice with /copyedit voice off.`)
+  }
+  const was = openNow()
+  if (was != null && was != id) {
+    closeCopyeditEngine()
+  }
+  if (cleanupOnce()) {
+    cleanupRegistry.registerCleanup(closeCopyeditEngine)
+  }
+  keepOpen(id)
+  const asked = spawn copyeditHost.hostRewrite(row, text, voice == null ? null : voice.pairs, stopped)
+  try {
+    return await asked
+  } catch (e: Fault) {
+    if (stopped()) {
+      return { ok: false, text: "", sentence: "", stopped: true }
+    }
+    errorLog.logError(`${e.what} at ${e.at}`)
+    closeCopyeditEngine()
+    return refusal(`${row.label} failed: run Copyedit again, or pick another engine in /copyedit.`)
+  }
+}
+
+function copyeditRewrite(text: string, stopped: () => bool): copyeditEngine.CopyeditReply uses files, shell, network, clock, random, screen {
+  claimTurn()
+  const reply = rewriteNow(text, stopped)
+  release(clock.now())
+  armIdle()
+  return reply
+}

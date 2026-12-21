@@ -1,0 +1,37 @@
+const FIREWORKS_TEXT_KINDS = ["chat", "text", "language", "model"]
+
+function decodeFireworksModel(raw: json.Value): compatRoadCatalogue.Live | null {
+  const id = wirecore.text(raw, "id")
+  if (!fireworksPins.isFireworksTextModelId(id)) {
+    return null
+  }
+  const kind = wirecore.at(raw, "type")
+  if (kind != null && kind.kind == "string" && !FIREWORKS_TEXT_KINDS.includes(kind.string.toLowerCase())) {
+    return null
+  }
+  return { id: fireworksPins.fireworksWireId(id), created: catalogueBody.since(raw, "created"), contextWindow: catalogueBody.positive(raw, "context_length"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")) }
+}
+
+function fireworksRank(model: compatRoadCatalogue.Live): int {
+  const wanted = model.id.toLowerCase()
+  for (let index = 0; index < fireworksPins.FIREWORKS_DISPLAY_PINS.length; index += 1) {
+    if (fireworksPins.FIREWORKS_DISPLAY_PINS[index].id == wanted) {
+      return index
+    }
+  }
+  return fireworksPins.FIREWORKS_DISPLAY_PINS.length
+}
+
+function fireworksRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  const pin = fireworksPins.fireworksDisplayPin(model.id)
+  return { id: fireworksPins.fireworksQualifiedId(model.id), displayName: fireworksPins.fireworksDisplayName(model.id), observedAt: pin != null ? (pin.observedAt ?? fireworksPins.FIREWORKS_OBSERVED_AT) : compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
+}
+
+function fireworksPin(id: string): compatRoadCatalogue.Pin | null {
+  const pin = fireworksPins.fireworksDisplayPin(id)
+  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow, outputMax: pin.outputMax }
+}
+
+function fireworksImages(id: string): bool {
+  return fireworksPins.vision(id)
+}

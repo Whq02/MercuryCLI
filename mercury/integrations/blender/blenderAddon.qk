@@ -1,0 +1,308 @@
+type AddonHome = { path: string, source: "pin" | "blender-user-scripts" | "blender-user-resources" | "default" }
+
+type AddonHomeCensus = { home: AddonHome | null, reason: string }
+
+type BundleFile = { path: string, content: string }
+
+type InstallStatus = { installed: bool, digestMatch: bool, bundledFiles: int }
+
+type TokenOutcome = { state: "present" | "absent" | "unreadable", token: string, path: string, error: string }
+
+const ADDON_MODULE = "mercury_blender_bridge"
+
+const DRIVER_FILE = "driver.py"
+
+const VERSION_DIR = regex.compile("^(\\d+)\\.(\\d+)", "")
+
+const HEX_TOKEN = regex.compile("^[0-9a-f]{64}$", "")
+
+function versionDir(version: string): string | null {
+  const m = regex.find(VERSION_DIR, version, 0)
+  return m == null ? null : `${regex.group(m, version, 1) ?? ""}.${regex.group(m, version, 2) ?? ""}`
+}
+
+function join(base: string, tail: string): string uses files {
+  return paths.join(filesPath.style(), base, tail)
+}
+
+function resolveAddonHome(knownVersion: string | null): AddonHomeCensus uses files, shell, clock {
+  const pin = blenderProject.addonDirOverride()
+  if (pin != null) {
+    if (folders.folder(pin)) {
+      return { home: { path: pin, source: "pin" }, reason: "" }
+    }
+    return { home: null, reason: `MERCURY_BLENDER_BRIDGE_ADDON_DIR is set but ${pin} is not an existing directory` }
+  }
+  const userScripts = (shell.env("BLENDER_USER_SCRIPTS") ?? "").trim()
+  if (userScripts != "") {
+    return { home: { path: join(shell.env("BLENDER_USER_SCRIPTS") ?? "", "addons"), source: "blender-user-scripts" }, reason: "" }
+  }
+  const userResources = (shell.env("BLENDER_USER_RESOURCES") ?? "").trim()
+  if (userResources != "") {
+    return { home: { path: join(join(shell.env("BLENDER_USER_RESOURCES") ?? "", "scripts"), "addons"), source: "blender-user-resources" }, reason: "" }
+  }
+  let version = knownVersion
+  if (version == null) {
+    const census = blenderProject.locateBlender()
+    const pinError = census.pinError
+    if (pinError != null) {
+      return { home: null, reason: pinError }
+    }
+    const blender = census.blender
+    if (blender == null) {
+      return { home: null, reason: "no Blender located, so the versioned user addon home is unknowable \u{2014} install Blender (blender.org/download) or pin MERCURY_BLENDER_BIN, or point MERCURY_BLENDER_BRIDGE_ADDON_DIR (or Blender's own BLENDER_USER_SCRIPTS) at the addon directory" }
+    }
+    const probe = blenderProject.probeBlenderVersion(blender.path)
+    if (probe.version == null) {
+      return { home: null, reason: `Blender at ${blender.path} did not answer a parseable --version (${probe.reason ?? "unprobed"}) \u{2014} pin MERCURY_BLENDER_BRIDGE_ADDON_DIR (or BLENDER_USER_SCRIPTS) to name the addon directory explicitly` }
+    }
+    version = probe.version
+  }
+  const ver = versionDir(version ?? "")
+  if (ver == null) {
+    return { home: null, reason: `unparseable Blender version '${version ?? ""}' \u{2014} pin MERCURY_BLENDER_BRIDGE_ADDON_DIR (or BLENDER_USER_SCRIPTS) to name the addon directory explicitly` }
+  }
+  return { home: { path: join(join(vendors.blenderUserConfigBase(ver, filesPath.homedir()), "scripts"), "addons"), source: "default" }, reason: "" }
+}
+
+function bundleRoot(): string | null {
+  return blenderProject.extensionRoot()
+}
+
+function bundleFiles(): BundleFile[] uses files {
+  const root = bundleRoot()
+  if (root == null) {
+    return []
+  }
+  let out: BundleFile[] = []
+  const entries = files.list(join(root, ADDON_MODULE)) catch {
+    return []
+  }
+  for (const entry of entries) {
+    if (entry.kind == "file" && !entry.name.endsWith(".pyc")) {
+      const content = files.read(join(join(root, ADDON_MODULE), entry.name)) catch {
+        continue
+      }
+      out.push({ path: `${ADDON_MODULE}/${entry.name}`, content })
+    }
+  }
+  return out
+}
+
+function driverSource(): string uses files {
+  const root = bundleRoot()
+  if (root == null) {
+    return ""
+  }
+  const text = files.read(join(root, DRIVER_FILE)) catch {
+    ""
+  }
+  return text
+}
+
+function bundleDigest(bundle: BundleFile[]): string {
+  let whole = ""
+  for (const file of bundle) {
+    whole += `${file.path}\0${file.content}\0`
+  }
+  return loadSkillsDir.hex(shash256.digest(whole.bytes()))
+}
+
+function filePath(home: string, relative: string): string uses files {
+  let at = home
+  for (const part of relative.split("/")) {
+    at = join(at, part)
+  }
+  return at
+}
+
+function addonDir(home: string): string uses files {
+  return join(home, ADDON_MODULE)
+}
+
+function configPath(home: string): string uses files {
+  return join(addonDir(home), "config.json")
+}
+
+function tokenPath(home: string): string uses files {
+  return join(addonDir(home), "token")
+}
+
+function readTokenOutcome(home: string): TokenOutcome uses files {
+  const file = tokenPath(home)
+  try {
+    const existing = files.read(file).trim()
+    return regex.test(HEX_TOKEN, existing) ? { state: "present", token: existing, path: file, error: "" } : { state: "absent", token: "", path: file, error: "" }
+  } catch (e: files.NotFound) {
+    return { state: "absent", token: "", path: file, error: "" }
+  } catch (e: files.Denied) {
+    return { state: "unreadable", token: "", path: file, error: `${e.code}: ${e.path}` }
+  }
+}
+
+function readToken(home: string): string | null uses files {
+  const outcome = readTokenOutcome(home)
+  return outcome.state == "present" ? outcome.token : null
+}
+
+function ensureToken(home: string): string uses files, random fails files.NotFound | files.Denied {
+  const present = readToken(home)
+  if (present != null) {
+    return present
+  }
+  const token = numerals.hex(random.bytes(32))
+  const file = tokenPath(home)
+  folders.make(paths.dirname(filesPath.style(), file))
+  if (folders.exists(file)) {
+    files.write(file, `${token}\n`)
+  } else {
+    files.writeNew(file, `${token}\n`, 0o600)
+  }
+  files.chmod(file, 0o600)
+  return token
+}
+
+function installStatus(home: string): InstallStatus uses files {
+  const bundle = bundleFiles()
+  const installed = folders.exists(join(addonDir(home), "__init__.py"))
+  let digestMatch = installed
+  if (digestMatch) {
+    for (const file of bundle) {
+      const onDisk = files.read(filePath(home, file.path)) catch {
+        ""
+      }
+      if (onDisk != file.content) {
+        digestMatch = false
+        break
+      }
+    }
+  }
+  return { installed, digestMatch, bundledFiles: bundle.length }
+}
+
+function readAddonPort(home: string): int | null uses files {
+  const text = files.read(configPath(home)) catch {
+    return null
+  }
+  const parsed = json.parse(text) catch {
+    return null
+  }
+  const port = wirecore.at(parsed, "port")
+  return port != null && port.kind == "int" && port.int >= 1 && port.int <= 65535 ? port.int : null
+}
+
+function enableTeaching(blenderSpelling: string): string {
+  return `ENABLE IT (Mercury never automates this): in Blender, Edit > Preferences > Add-ons, search "Mercury", tick the box \u{2014} or run yourself:\n  ${blenderSpelling} --python-expr "import bpy; bpy.ops.preferences.addon_enable(module='${ADDON_MODULE}'); bpy.ops.wm.save_userpref()"`
+}
+
+function applyInstall(): string uses files, shell, clock, random, screen fails files.NotFound | files.Denied {
+  const census = resolveAddonHome(null)
+  const home = census.home
+  if (home == null) {
+    return `no addon home to install into: ${census.reason != "" ? census.reason : "unresolvable"} \u{2014} nothing was written`
+  }
+  const bundle = bundleFiles()
+  const port = blenderProject.bridgePort()
+  let portNote = ""
+  for (const file of bundle) {
+    const target = filePath(home.path, file.path)
+    folders.make(paths.dirname(filesPath.style(), target))
+    files.write(target, file.content)
+  }
+  if (port != blenderProtocol.DEFAULT_PORT) {
+    files.write(configPath(home.path), `{"port":${port}}\n`)
+    portNote = `; config.json set to ${port} (matches MERCURY_BLENDER_BRIDGE_PORT)`
+  } else if (folders.exists(configPath(home.path))) {
+    files.remove(configPath(home.path))
+    portNote = `; config.json removed (both halves on the default ${blenderProtocol.DEFAULT_PORT})`
+  }
+  ensureToken(home.path)
+  const blenderSpelling = blenderProject.locateBlender().blender?.path ?? "blender"
+  return [
+    `installed ${bundle.length} add-on files under ${addonDir(home.path)}/ (bundle ${bundleDigest(bundle).slice(0, 12)}\u{2026}; home source: ${home.source})`,
+    `session token ready (${join(ADDON_MODULE, "token")})${portNote}`,
+    enableTeaching(blenderSpelling),
+    `then blender_status should report the bridge answering on 127.0.0.1:${port}`,
+  ].join("\n")
+}
+
+function applyUninstall(): string uses files, shell, clock {
+  const census = resolveAddonHome(null)
+  const home = census.home
+  if (home == null) {
+    return `no addon home resolved (${census.reason != "" ? census.reason : "unresolvable"}) \u{2014} nothing to remove`
+  }
+  const dir = addonDir(home.path)
+  const existed = folders.exists(dir)
+  folders.remove(dir) catch {}
+  return existed ? `${ADDON_MODULE} removed from ${home.path} (add-on files, token, and any config.json); disable it in Blender's Preferences if it was enabled (a running Blender drops the listener on disable or restart)` : `${ADDON_MODULE} was not installed under ${home.path}; nothing to remove`
+}
+
+function describeStatus(seat: string): string uses files, shell, network, clock, random, screen, secrets {
+  const port = blenderProject.bridgePort()
+  const armed = blenderProject.blenderExtensionOn()
+  let lines: string[] = [`extension: ${armed ? `on (${blenderProject.EXTENSION_ID})` : "OFF"}`]
+  let probedVersion: string | null = null
+  if (armed) {
+    const located = blenderProject.locateBlender()
+    const blender = located.blender
+    if (located.pinError != null) {
+      lines.push(`blender: NOT located \u{2014} ${located.pinError ?? ""}`)
+      lines.push("headless road: unavailable (fix or unset MERCURY_BLENDER_BIN)")
+    } else if (blender == null) {
+      lines.push("blender: NOT located (probed MERCURY_BLENDER_BIN, PATH, /Applications/Blender.app, ~/Applications/Blender.app, Program Files \u{2014} set MERCURY_BLENDER_BIN=<binary>)")
+      lines.push("headless road: unavailable (no Blender binary located)")
+    } else {
+      lines.push(`blender: ${blender.path} (found via ${blender.source})`)
+      const runtime = blenderHeadless.probeRuntime(blender.path, seat)
+      probedVersion = runtime.blenderVersion
+      const version = runtime.blenderVersion
+      if (version != null) {
+        lines.push(`blender version: ${version}`)
+        if (runtime.pythonVersion != null) {
+          lines.push(`blender python: ${runtime.pythonVersion ?? ""}${runtime.pythonExecutable != null ? ` (${runtime.pythonExecutable ?? ""})` : ""}`)
+        }
+        const bundled = runtime.bundled
+        const absent = runtime.absent
+        if (bundled != null && absent != null) {
+          lines.push(`python modules: bundled [${bundled.join(", ")}]${itemGap.GAP}not bundled [${absent.join(", ")}]`)
+        }
+        const verDir = versionDir(version)
+        if (verDir != null) {
+          const major = int(verDir.split(".")[0]) ?? 0
+          const fiveClause = major >= 5 ? " \u{2014} the legacy Action API is gone: F-curves live on channelbags" : ""
+          lines.push(`python api notes: https://developer.blender.org/docs/release_notes/${verDir}/python_api/${fiveClause}`)
+        }
+      } else if (runtime.reason != null) {
+        lines.push(`blender version: unprobed (${runtime.reason ?? ""})`)
+      }
+      lines.push(`headless road: ready (${blender.path} -b, one process per call when no bridge client answers)`)
+    }
+  }
+  const census = resolveAddonHome(probedVersion)
+  const home = census.home
+  if (home == null) {
+    lines.push(`addon home: UNRESOLVED \u{2014} ${census.reason != "" ? census.reason : "unresolvable"}`)
+    lines.push("bridge: not probed (no install address)")
+    return lines.join("\n")
+  }
+  lines.push(`addon home: ${home.path} (${home.source})`)
+  const s = installStatus(home.path)
+  const installWords = s.installed ? `installed${s.digestMatch ? ", up to date" : s.bundledFiles == 0 ? " (bundle empty \u{2014} dev build)" : ", out of date \u{2014} blender_bridge_install refreshes it"}` : "NOT installed (blender_bridge_install)"
+  lines.push(`add-on: ${installWords}`)
+  lines.push("enabled: unknowable from disk (Blender keeps enablement in the binary userpref.blend) \u{2014} an ANSWERING bridge below is the proof of installed + enabled + open")
+  lines.push(`token file: ${readToken(home.path) != null ? "present" : "absent (blender_bridge_install writes it)"}`)
+  const status = blenderBridge.clientStatus()
+  const reachable = status == "ready" || blenderBridge.loopbackReachable(port)
+  lines.push(`bridge: ${reachable ? `answering on 127.0.0.1:${port}` : `not answering on 127.0.0.1:${port} \u{2014} ${blenderBridge.hint(port)}`}`)
+  lines.push(`client: ${blenderBridge.clientAvailable() ? status : "unavailable"}`)
+  if (s.installed) {
+    const configured = readAddonPort(home.path)
+    const addonPort = configured ?? blenderProtocol.DEFAULT_PORT
+    if (addonPort != port) {
+      const sourceNote = configured != null ? join(ADDON_MODULE, "config.json") : `default port; no ${join(ADDON_MODULE, "config.json")}`
+      lines.push(`PORT MISMATCH: Mercury dials ${port} but the add-on listens on ${addonPort} (${sourceNote}) \u{2014} blender_bridge_install aligns them (Blender re-reads it on add-on re-enable or restart)`)
+    }
+  }
+  return lines.join("\n")
+}

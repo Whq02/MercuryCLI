@@ -1,0 +1,11 @@
+const FIRST_LINE_PATIENCE_MS = 3000
+
+function rewarmLater(workspaceId: string, kit: sessionKit.SessionKitV1, bypassConsent: bool, spareDefault: string | null): int uses files, shell, screen, network, clock, random, secrets {
+  clock.sleep(FIRST_LINE_PATIENCE_MS)
+  warmRunner.ensureWarmRunner({ workspaceDir: workspaceId, retiring: null, bootCarriesRunnerOptions: false, kit, bypassConsent, spareDefault })
+  return 0
+}
+
+door function rewarmAfterFirstLine(workspaceId: string, kit: sessionKit.SessionKitV1, bypassConsent: bool, spareDefault: string | null) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn rewarmLater(workspaceId, kit, bypassConsent, spareDefault))
+}

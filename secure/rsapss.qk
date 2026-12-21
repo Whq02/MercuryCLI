@@ -1,0 +1,89 @@
+function hash(bits: int, data: int[]): int[] {
+  return bits == 256 ? shash256.digest(data) : shash384.digest(data)
+}
+
+function verify(bits: int, modulus: int[], exponent: int[], digest: int[], signature: int[]): bool {
+  const h = bits / 8
+  if ((bits != 256 && bits != 384) || digest.length != h) {
+    return false
+  }
+  const em = bigfield.powmod(signature, exponent, modulus)
+  if (em == null) {
+    return false
+  }
+  let keep = 0
+  for (let top = modulus[0]; top > 1; top = top >> 1) {
+    keep = (keep << 1) | 1
+  }
+  const last = em.length - 1
+  const end = last - h
+  const delimiter = end - h - 1
+  let input = [...em.slice(end, last), 0, 0, 0, 0]
+  let salted = [0, 0, 0, 0, 0, 0, 0, 0, ...digest, ...em.slice(delimiter + 1, end)]
+  let diff = (em[last] ^ 0xbc) | (em[0] & (255 ^ keep))
+  for (let i = 0; i < h; i += 1) {
+    diff = diff | (digest[i] >> 8)
+    salted[8 + i] = digest[i] & 255
+  }
+  let at = keep == 0 ? 1 : 0
+  for (let counter = 0; at < end; counter += 1) {
+    input[h + 3] = counter
+    const mask = hash(bits, input)
+    for (let i = 0; i < h && at < end; i += 1) {
+      let byte = em[at] ^ mask[i]
+      if (at == 0) {
+        byte = byte & keep
+      }
+      if (at < delimiter) {
+        diff = diff | byte
+      } else if (at == delimiter) {
+        diff = diff | (byte ^ 1)
+      } else {
+        salted[at - delimiter + 7 + h] = byte
+      }
+      at += 1
+    }
+  }
+  const expected = hash(bits, salted)
+  for (let i = 0; i < h; i += 1) {
+    diff = diff | (expected[i] ^ input[i])
+  }
+  return diff == 0
+}
+
+function sign(pkcs8: int[], digest: int[], salt: int[]): int[] | null {
+  const key = rsapkcs.parts(pkcs8)
+  if (key == null || digest.length != 32 || salt.length != 32) {
+    return null
+  }
+  const k = key.modulus.length
+  let top = 0
+  for (let rest = key.modulus[0]; rest > 0; rest = rest >> 1) {
+    top += 1
+  }
+  const emBits = (k - 1) * 8 + top - 1
+  const emLen = (emBits + 7) / 8
+  if (emLen < 66) {
+    return null
+  }
+  const h = shash256.digest([0, 0, 0, 0, 0, 0, 0, 0, ...digest, ...salt])
+  const dbLen = emLen - 33
+  let db: int[] = []
+  for (let i = 0; i < dbLen - 33; i += 1) {
+    db.push(0)
+  }
+  db.push(1)
+  for (const b of salt) {
+    db.push(b)
+  }
+  let mask: int[] = []
+  for (let counter = 0; mask.length < dbLen; counter += 1) {
+    mask = [...mask, ...shash256.digest([...h, 0, 0, counter >> 8, counter & 255])]
+  }
+  for (let i = 0; i < dbLen; i += 1) {
+    db[i] = db[i] ^ mask[i]
+  }
+  db[0] = db[0] & (255 >> (8 * emLen - emBits))
+  const em = emLen < k ? [0, ...db, ...h, 0xbc] : [...db, ...h, 0xbc]
+  return bigfield.powmod(em, key.exponent, key.modulus)
+}

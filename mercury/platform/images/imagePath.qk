@@ -1,0 +1,53 @@
+function windowsPathStart(text: string): bool {
+  const code = text.length >= 3 ? text.charCodeAt(0) | 32 : 0
+  return text.startsWith("\\\\") || (code >= 97 && code <= 122 && text[1] == ":" && (text[2] == "\\" || text[2] == "/"))
+}
+
+function windowsCandidate(text: string): bool {
+  return windowsPathStart(cleanPath(text, true))
+}
+
+function inWsl(text: string): string | null uses files, shell {
+  const path = cleanPath(text, true)
+  if (!windowsPathStart(path) || path.includes("\n") || path.includes("\r") || path.includes("\u{0}")) return null
+  const result = shell.run(["wslpath", "-u", path], { timeout: 2000 }) catch { return null }
+  const converted = result.stdout.trimEnd()
+  return result.code == 0 && converted.startsWith("/") && !converted.includes("\n") && !converted.includes("\r") ? converted : null
+}
+
+function cleanPath(text: string, windows: bool): string {
+  let cleaned = text.trim()
+  if (cleaned.length >= 2 && ((cleaned.startsWith("\"") && cleaned.endsWith("\"")) || (cleaned.startsWith("'") && cleaned.endsWith("'")))) {
+    cleaned = cleaned.slice(1, cleaned.length - 1)
+  }
+  if (windows) {
+    return cleaned
+  }
+  let out = ""
+  let i = 0
+  while (i < cleaned.length) {
+    if (cleaned[i] == "\\" && i + 1 < cleaned.length) {
+      out += cleaned[i + 1]
+      i += 2
+    } else {
+      out += cleaned[i]
+      i += 1
+    }
+  }
+  return out
+}
+
+function isImageFilePath(text: string, windows: bool): bool {
+  return asImageFilePath(text, windows) != null
+}
+
+function asImageFilePath(text: string, windows: bool): string | null {
+  const path = cleanPath(text, windows)
+  const lower = path.toLowerCase()
+  for (const ending of [".png", ".jpg", ".jpeg", ".gif", ".webp"]) {
+    if (lower.endsWith(ending)) {
+      return path
+    }
+  }
+  return null
+}

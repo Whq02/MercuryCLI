@@ -1,0 +1,31 @@
+const HEARTBEAT_MS = 400
+const PROJECTION_ABSENT = "absent"
+
+let lastKeys: Map<string, string> = new Map()
+
+function projectionChangeKey(path: string): string uses files {
+  const stat = files.stat(path) catch {
+    return PROJECTION_ABSENT
+  }
+  return `${stat.modified}:${stat.size}:${stat.inode}`
+}
+
+door function moved(path: string, key: string): bool {
+  if (key == (lastKeys.get(path) ?? PROJECTION_ABSENT)) {
+    return false
+  }
+  lastKeys.set(path, key)
+  return true
+}
+
+function tick(path: string): bool uses files {
+  return moved(path, projectionChangeKey(path))
+}
+
+door function forgetKey(path: string) {
+  lastKeys.set(path, "")
+}
+
+door function stop(path: string) {
+  lastKeys.delete(path)
+}

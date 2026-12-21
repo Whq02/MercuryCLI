@@ -1,0 +1,541 @@
+const GT = [
+  0x5e3872760ab7, 0xbf55296c3a54, 0x2a385502f25d, 0x59f741e08254, 0x3b628ba79b98, 0xf320ad746e1d, 0x5378eb1c71e, 0xaa87ca22be8b,
+  0x1d7c90ea0e5f, 0x1d7e819d7a43, 0xb8c00a60b1ce, 0xe9da3113b5f0, 0x1dbd289a147c, 0x9292dc29f8f4, 0x2c6f5d9e98bf, 0x3617de4a9626,
+  0xe5c70500c831, 0x5026580d02d7, 0x6da6b408bbae, 0xbea4f240d356, 0x3910202dcd06, 0x5fdc7d98cb9d, 0xfa1464793c7e, 0x77a41d4606f,
+  0x28600a2f1df1, 0xe4b5d298b65f, 0x1eacc24abd6b, 0xf7684c0edc11, 0xb41c85115aa5, 0x2a9fc998520, 0x42837d0bbe96, 0xc995f7ca0b0c,
+  0xdbc3836d84bc, 0x1ca297e60abc, 0x83b037882f4a, 0x4f6661cbe565, 0xe51dbff98fc5, 0xa025e467f208, 0xc777573cac5e, 0x11de24a2c251,
+  0x14abe6c1713a, 0xae8fb331844, 0x1aeb3177686d, 0x8c986533b690, 0x447754d5dee8, 0xa00e7c5284b, 0xf92d0f5837e9, 0x8fa696c77440,
+  0x5b48fb6d0e1, 0x55b9ebb2040f, 0x1c508b05526f, 0x2d58cc9dfa7b, 0xe997fbea5ffa, 0x234edffead6f, 0x4788f29f8ebf, 0x283c1d7365ce,
+  0x4cdac512ef8c, 0x32a78f9e6466, 0x225630d84ede, 0xd9c92cd01dbd, 0xd867ed799729, 0x8c1690471a61, 0x1b88ba52efdb, 0x9475c99061e4,
+  0xe4461079118b, 0xfee2b9535c55, 0x6e21c388528b, 0xc6cb1ee285fb, 0xf7291e6fd3ba, 0xb025b78f2216, 0xcb3ef1bf29b8, 0x8f0a39a4049b,
+  0xa4f9ac664af8, 0xdfd51b68262d, 0xb3029e743efe, 0xb7678854aed9, 0x3d7ca3c400c6, 0x22c3a9799a9b, 0x1d6452c4a53, 0x62c77e1438b6,
+  0x6f3b55b4ddd8, 0x3afb81d62635, 0x3f8c4749b66e, 0x56c9fd14892d, 0x35ed5837c374, 0x904816c57fe9, 0xb998da1eeec2, 0x99056e27da7,
+  0xba8138c5e0bb, 0x63aaff357d5d, 0xa3255466d512, 0x43ff93f41b52, 0xeed8dfc363fd, 0x4ac5e0396fc4, 0xab9668850554, 0x2e4c0c234e30,
+  0xca1e3b5cbce7, 0xabd99f1baaf1, 0x1c139ee5f441, 0x6267bcd1f0f1, 0xbff9f01f873f, 0x2ffcc6ab9632, 0xea5bafdaf500, 0xa567ba97b67a,
+  0xa12736f429cc, 0x72218a7d6423, 0x7d66776bcb82, 0x86329be05785, 0x595046932ec0, 0xaf164ecc5185, 0x3318644e4147, 0xde1b38b3989f,
+  0x701a9606860b, 0x10b6383b4b88, 0x4e9ca849557a, 0x5b21f9f7da7c, 0x4156fff01c20, 0xd813525522a9, 0x1058cc15c11, 0xb3d13fc8b32b,
+  0x588d33f7bd62, 0xb284af50985d, 0xbfd9838d24f8, 0x84d1114373df, 0xc4a11d749af4, 0x36164b1beeba, 0x62a61b049b25, 0x152919e7df91,
+  0xa9add9ffcc03, 0x1af1f486caf3, 0x5f817012a99, 0xdcc614e42e58, 0xefb0733b41e6, 0xb13e1a32692b, 0x889600a5ebbc, 0x4099952208b4,
+  0xef5e23b09a0, 0xaa9680ecfa65, 0x88b304da4d2f, 0x9b797d277f23, 0xd3f8008ad0cd, 0xaf603598163a, 0x59839474594, 0x5ecf94777833,
+  0xe68713f5d41b, 0x60801c0e9599, 0xaabf59c86510, 0x12390b430467, 0xbecca86cd9b0, 0x1d750b77e07d, 0xc8ab16858a21, 0x8d481dab912b,
+  0xb07e75e52245, 0x8004e646995, 0xe8c11ffba56, 0x594b32fd7adc, 0x1b68a1039aa0, 0x60669050b229, 0x60857be99f2a, 0xa1592ff01214,
+  0x4c175eb77422, 0xdf88fd64626b, 0xcdb746a37313, 0xf9936136bf42, 0x90985f8283f5, 0x57d46e16062, 0x6f47c7817121, 0x27935df4e25c,
+  0x6eb10c69f84, 0x38ef0c139d56, 0x5b532b6f8d98, 0x585d9c4e6c61, 0xd4aec079c6b7, 0x8d1e3524a4f2, 0xd4cd9ab1a379, 0x380a1a3b4898,
+  0x5ebc684aac81, 0x1f7c4ab51e55, 0x9aa484a900a9, 0xa68749c30c7f, 0x102fd4293a78, 0xd5eb822c0, 0x4c23e741a4a8, 0x3cb647a5df01,
+  0x5fea0d5a2b14, 0x414b9be279b6, 0x636809be21f6, 0x7afbf0557ead, 0xc7b0218bc837, 0xbdc18cb46103, 0x8dd04966f85e, 0x28300479a8f8,
+  0x1be83716be9a, 0x3dcb2ca446f4, 0xa97431a8a58b, 0x555746bd28fd, 0xd76fab5ce0a3, 0x6794676207c4, 0xa6709ee9eb52, 0xe4c6d5cb9183,
+  0x54d7e6aac897, 0xac49722cffaf, 0xa5a209a957bb, 0x6280b8afe5d6, 0xe18d15922f20, 0x5dd74ca95942, 0x7845c0027f16, 0xa37245523aa5,
+  0xedfa23e2e546, 0x5898e1b06b4e, 0x4e220761bc1, 0x4acb49c0d7ba, 0xacaa2b4a8d3a, 0x82c8b70508e3, 0x8e623c316d5a, 0x9c5fa2c13f41,
+  0xb56479f48752, 0x213f519b529f, 0x18e30ef2c4b2, 0x6f015651bd92, 0xf1b7da9e5955, 0x3cb7bf6194fd, 0x851a5afe8150, 0xf641de0cb075,
+  0xb83b1eb1a373, 0xf57b1e27977b, 0xfca2ad69e407, 0xfa46d04f4d4d, 0xf4f41cbcde50, 0xce554ee56e0a, 0x6eead7b75810, 0xf1bc35f9656c,
+  0xd05ef28faf29, 0x47848a0e53e0, 0xe8383ffe8f51, 0x531f70960a30, 0xec776d94fc70, 0xc0f2b3dc8d7a, 0xcdccf733c547, 0x2458497a559b,
+  0x61dba9eb28b9, 0xbd1b8a650c83, 0x4e62061fa485, 0x9d3993124d37, 0x3336394c98c5, 0xc087d446c73e, 0x33e804fcfa12, 0xf2e6f06f0ea5,
+  0xf5ba7852680c, 0xd2fc9ebf3152, 0x51cd3e8802c6, 0x3fb0b9ac1142, 0x1a8651780d31, 0x2fcffbd14a04, 0xbc46f9e44261, 0x8f86e464c200,
+  0x7fec482c802a, 0x7add3fe2aefd, 0xc90d631eaed9, 0xaf246b3f70be, 0x2715879f54bd, 0x773bb6c95549, 0x1bbca92758f2, 0x38dbd58238c2,
+  0x66726d333bb, 0xabbf4370599a, 0x9527d3145ea7, 0x7b86f2aba9bd, 0x4a716511f5f1, 0x8373d30feff5, 0x188912a77e14, 0x828c26694df8,
+  0xae10ae1410ea, 0x7b3813ca29e4, 0x145dc998b7fd, 0x55a0270e5859, 0x5bf4f728f3ac, 0x6535a5abc367, 0x8ff99b9863d4, 0x77c12dceca49,
+  0x7e089cbeef77, 0xbef226733574, 0xb22cc20c5f0b, 0x487a48cee2, 0x7fb8964f4304, 0xbd10269e396e, 0x6d3ad302f0d0, 0xeee351bc3427,
+  0x272d05de389d, 0xcafcb4482a07, 0x654e56ba2d9, 0x41c36c0122a1, 0xac1e45c8fcb9, 0xf2deaadcd850, 0xdfe8fdb4300a, 0x1221b1e1be96,
+  0xfb21939dd273, 0x31bf6723533f, 0x7ebb5f4f2a92, 0xb233124188d1, 0x53dd8965d97d, 0x2e2166180599, 0xd8381ad8460e, 0x50b225fa8a5e,
+  0x797ea8f8fedb, 0x8a47b24d15ac, 0x347c4983e9bc, 0x35b72c15f264, 0x5d0bd2d3642c, 0xc11702de31c6, 0x21678224c2dc, 0x9bc6b6543626,
+  0x9304abbcfcd4, 0xd585d888c097, 0x48bf6ad799ae, 0x22e5893043a2, 0x8218185770c7, 0x91efb368dba1, 0x64ec7147eed0, 0x4482f0938498,
+  0xf39e87c76293, 0x6a94f76d10f3, 0xb8c7077b05ca, 0x10d10234b609, 0xd456b279a184, 0x20a88b095185, 0xd5c411a5ed9, 0x2ce37b2917ad,
+  0x7d7be2a7607e, 0xfa5d1dfdcf8a, 0x27bb4dda48b4, 0x8208f6db8592, 0xb7b88f803547, 0x84adc04fbab5, 0xebb9dabde6f4, 0xbf27e3e07ba0,
+  0xdc249a26a33d, 0x8fbebc6780dd, 0xa605aa49a414, 0xaba8ddfa4745, 0x2ef9689a5eb5, 0x5cf5a64f4de5, 0x252ca5a2ff48, 0x9c3adb9111fe,
+  0xdc47355061, 0x75af74203440, 0x6a32dbae5b81, 0x4c69c4c0108a, 0xb8452f057663, 0x22b4829a69dc, 0xf4db50b9f80b, 0x83e8d95f813a,
+  0x8a56bbfef50f, 0xe84ea016a5b6, 0xd17cb03d491d, 0x258449c2e28c, 0xc644fd8393e3, 0xc4f4609eadd9, 0x1d9c3bce43be, 0x6ce3bf11431d,
+  0xe9917c570471, 0x421e5cfe36dd, 0x77e08105da32, 0x58d74fe2bc87, 0xe37b4e4aa8, 0x39542abd9188, 0x604e7c760755, 0xc3325e274b23,
+  0x4db0689a30fe, 0xc22e6b2cd525, 0x84f121e9e8cc, 0xe2a9530742a3, 0xbf64c76762c0, 0xfa30e0bcc870, 0x5df1a06f4ca5, 0x1273f595eaba,
+  0xf9963d58f4ce, 0x2edfc8b0cbda, 0x486ca7147a03, 0x13cce2421581, 0xe32ae0ca83c2, 0xa682b49fa1af, 0x18cba0db552c, 0x62737fc8fe08,
+  0x3e8e5a0e8cf2, 0x91d03d1c9da4, 0x17348828f5b1, 0xdd74d976a491, 0xcc53003ed182, 0xc1211afd7486, 0x3ff7f504f32f, 0xa6c36459d124,
+  0xdb768c63b40a, 0xc57b89f62e6d, 0xd25b38a1bc0b, 0x22899f57821a, 0x2553fa3365b4, 0xc28a71d00bd7, 0x71d91cebd105, 0x58279fcdf96c,
+  0x6fbae0068fb0, 0x8d1b992ffe0, 0x341a618a8cc, 0x7126ed3b510b, 0x2a1247e8f2cc, 0x23c2f5bc0b4a, 0xdafba86d2c9e, 0x8bc6057da46f,
+  0x97b8e22c2ce9, 0xdd6077f56cb5, 0x970554c6d084, 0x42fed20299ce, 0xe7595994ae0d, 0xd1f1985d777f, 0x1a60fbf2a22f, 0xfea19f27f688,
+  0x3c9d776e9fa3, 0xbdc08ac9090, 0x20b6ff2ca2a9, 0x8f41cbe07c3e, 0x35bdd5f169ba, 0x932cf40888e9, 0x67c592288353, 0xa0e5cd101441,
+  0x555ade9e587e, 0x9d4197aafc5c, 0xfd0a0c9dcbea, 0xe7dbf0ae17f7, 0x6c943a16024e, 0x1e7ce4bed639, 0x54feaa542f5c, 0x120de79718d1,
+  0x5771ff2b4f85, 0xe2ee7c873bb2, 0xeb0130d0a0e2, 0xf22f519eeae1, 0x925a4f0112f5, 0x7750ab08f36d, 0x3507307d064e, 0xa059cd75571b,
+  0x7aa569c8d6cc, 0x8849bcd5aec8, 0x35aaa880c76b, 0xfa0147d8782, 0x1351556408ff, 0xfcdfc32efc31, 0x5f70026d8ceb, 0x40f6ae62c5a7,
+  0x6a38b6ecb8bd, 0xa2b10416709d, 0x227907fd3823, 0x78baa6599653, 0xb8b272461fc7, 0x79cabece6c3e, 0xd5a84f1cec98, 0x8654ddc7eb10,
+  0xbea8e3578549, 0xabb99b51b867, 0x7e4088d6dbd5, 0x7d1d13d1aa1c, 0x99e648fd7ea4, 0x763ec9d07425, 0x2e88830567af, 0x3127066c1109,
+  0xd70f99fe20b0, 0x29f59772ba77, 0x5d8abbf7b15b, 0xa2b93e41e5a7, 0x691569202b98, 0x176d1b0191e7, 0x161a4296f482, 0xcc42cb6ad9f7,
+  0xd5345e24d63f, 0x6338781dda74, 0xdeb918291674, 0xc23168cdfb54, 0x23f449e3895e, 0x69fa685ea42, 0x16d391646e65, 0xbbd6bb6bad85,
+  0xcc10bda2cc75, 0xfb4071db5c24, 0x2edcb5e5a6d1, 0xa92542dbf587, 0x9644b4fa011f, 0xc1c476895f72, 0x81a2870b7900, 0xa12151e620a,
+  0x157ec5a3e83c, 0x67fb8c48a13e, 0x69884fb9867, 0xcf6593451a9a, 0xd4c75bb1d9f1, 0x5bc0a80c4479, 0xebb7e1500247, 0x857c802960ea,
+  0x74f7e008f8af, 0x3def5431afd5, 0x8f7b94156058, 0x3c968cfbb83c, 0x4769de358b33, 0x5164ca6cac33, 0xab112cae508f, 0xb32e89eb942a,
+  0xbe0944e11e2c, 0x59e74a1ac81a, 0x9535daedff, 0x79cddd7a0499, 0xfc48b73edc06, 0x603ffd5ba770, 0x710324e2bf69, 0xb1e3ae7166d9
+]
+
+function curve(): p256.Curve {
+  return {
+    p: [
+      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe,
+      0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff
+    ],
+    n: [
+      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xc7, 0x63, 0x4d, 0x81, 0xf4, 0x37, 0x2d, 0xdf,
+      0x58, 0x1a, 0x0d, 0xb2, 0x48, 0xb0, 0xa7, 0x7a, 0xec, 0xec, 0x19, 0x6a, 0xcc, 0xc5, 0x29, 0x73
+    ],
+    b: [
+      0xb3, 0x31, 0x2f, 0xa7, 0xe2, 0x3e, 0xe7, 0xe4, 0x98, 0x8e, 0x05, 0x6b, 0xe3, 0xf8, 0x2d, 0x19,
+      0x18, 0x1d, 0x9c, 0x6e, 0xfe, 0x81, 0x41, 0x12, 0x03, 0x14, 0x08, 0x8f, 0x50, 0x13, 0x87, 0x5a,
+      0xc6, 0x56, 0x39, 0x8d, 0x8a, 0x2e, 0xd1, 0x9d, 0x2a, 0x85, 0xc8, 0xed, 0xd3, 0xec, 0x2a, 0xef
+    ],
+    gx: [
+      0xaa, 0x87, 0xca, 0x22, 0xbe, 0x8b, 0x05, 0x37, 0x8e, 0xb1, 0xc7, 0x1e, 0xf3, 0x20, 0xad, 0x74,
+      0x6e, 0x1d, 0x3b, 0x62, 0x8b, 0xa7, 0x9b, 0x98, 0x59, 0xf7, 0x41, 0xe0, 0x82, 0x54, 0x2a, 0x38,
+      0x55, 0x02, 0xf2, 0x5d, 0xbf, 0x55, 0x29, 0x6c, 0x3a, 0x54, 0x5e, 0x38, 0x72, 0x76, 0x0a, 0xb7
+    ],
+    gy: [
+      0x36, 0x17, 0xde, 0x4a, 0x96, 0x26, 0x2c, 0x6f, 0x5d, 0x9e, 0x98, 0xbf, 0x92, 0x92, 0xdc, 0x29,
+      0xf8, 0xf4, 0x1d, 0xbd, 0x28, 0x9a, 0x14, 0x7c, 0xe9, 0xda, 0x31, 0x13, 0xb5, 0xf0, 0xb8, 0xc0,
+      0x0a, 0x60, 0xb1, 0xce, 0x1d, 0x7e, 0x81, 0x9d, 0x7a, 0x43, 0x1d, 0x7c, 0x90, 0xea, 0x0e, 0x5f
+    ]
+  }
+}
+
+const MASK = 0xffffffffffff
+const K0 = 0x10000ffffffff
+const K2 = 0xfffefffffffe
+
+function finish(mut w: int[], dst: int, c0: int, c1: int, c2: int, c3: int, c4: int, c5: int, c6: int, c7: int) {
+  c1 += c0 >> 48
+  c2 += c1 >> 48
+  c3 += c2 >> 48
+  c4 += c3 >> 48
+  c5 += c4 >> 48
+  c6 += c5 >> 48
+  c7 += c6 >> 48
+  const q = c7 >> 48
+  const z = dst * 8
+  w[z + 0] = K0 + (c0 & MASK) + q - (q << 32)
+  w[z + 1] = MASK + (c1 & MASK)
+  w[z + 2] = K2 + (c2 & MASK) + q + (q << 32)
+  w[z + 3] = MASK + (c3 & MASK)
+  w[z + 4] = MASK + (c4 & MASK)
+  w[z + 5] = MASK + (c5 & MASK)
+  w[z + 6] = MASK + (c6 & MASK)
+  w[z + 7] = MASK + (c7 & MASK)
+}
+
+function zero(w: int[], ix: int): bool {
+  const a = ix * 8
+  const q = (w[a + 0] & MASK) == 0xffffffff ? 1 : 2
+  let c = w[a + 0] - q * K0
+  let d = c & MASK
+  c = w[a + 1] - q * MASK + (c >> 48)
+  d = d | (c & MASK)
+  c = w[a + 2] - q * K2 + (c >> 48)
+  d = d | (c & MASK)
+  c = w[a + 3] - q * MASK + (c >> 48)
+  d = d | (c & MASK)
+  c = w[a + 4] - q * MASK + (c >> 48)
+  d = d | (c & MASK)
+  c = w[a + 5] - q * MASK + (c >> 48)
+  d = d | (c & MASK)
+  c = w[a + 6] - q * MASK + (c >> 48)
+  d = d | (c & MASK)
+  c = w[a + 7] - q * MASK + (c >> 48)
+  return (d | c) == 0
+}
+
+function lin(mut w: int[], dst: int, ix: int, k: int, iy: int, l: int) {
+  const a = ix * 8
+  const b = iy * 8
+  finish(w, dst, 
+    k * w[a + 0] + l * w[b + 0], k * w[a + 1] + l * w[b + 1],
+    k * w[a + 2] + l * w[b + 2], k * w[a + 3] + l * w[b + 3],
+    k * w[a + 4] + l * w[b + 4], k * w[a + 5] + l * w[b + 5],
+    k * w[a + 6] + l * w[b + 6], k * w[a + 7] + l * w[b + 7]
+  )
+}
+
+function read(mut w: int[], dst: int, bytes: int[], at: int) {
+  const z = dst * 8
+  w[z + 0] = part(bytes, at + 42)
+  w[z + 1] = part(bytes, at + 36)
+  w[z + 2] = part(bytes, at + 30)
+  w[z + 3] = part(bytes, at + 24)
+  w[z + 4] = part(bytes, at + 18)
+  w[z + 5] = part(bytes, at + 12)
+  w[z + 6] = part(bytes, at + 6)
+  w[z + 7] = part(bytes, at + 0)
+}
+
+function part(bytes: int[], at: int): int {
+  let v = 0
+  for (let i = 0; i < 6; i += 1) {
+    v = (v << 8) | bytes[at + i]
+  }
+  return v
+}
+
+function fold(mut w: int[], dst: int, c0: int, c1: int, c2: int, c3: int, c4: int, c5: int, c6: int, c7: int, c8: int, c9: int, c10: int, c11: int, c12: int, c13: int, c14: int, c15: int) {
+  const l15 = (c15 & 65535) << 32
+  const h15 = c15 >> 16
+  c7 += c15 - l15
+  c8 -= h15
+  c9 += c15 + l15
+  c10 += h15
+  const l14 = (c14 & 65535) << 32
+  const h14 = c14 >> 16
+  c6 += c14 - l14
+  c7 -= h14
+  c8 += c14 + l14
+  c9 += h14
+  const l13 = (c13 & 65535) << 32
+  const h13 = c13 >> 16
+  c5 += c13 - l13
+  c6 -= h13
+  c7 += c13 + l13
+  c8 += h13
+  const l12 = (c12 & 65535) << 32
+  const h12 = c12 >> 16
+  c4 += c12 - l12
+  c5 -= h12
+  c6 += c12 + l12
+  c7 += h12
+  const l11 = (c11 & 65535) << 32
+  const h11 = c11 >> 16
+  c3 += c11 - l11
+  c4 -= h11
+  c5 += c11 + l11
+  c6 += h11
+  const l10 = (c10 & 65535) << 32
+  const h10 = c10 >> 16
+  c2 += c10 - l10
+  c3 -= h10
+  c4 += c10 + l10
+  c5 += h10
+  const l9 = (c9 & 65535) << 32
+  const h9 = c9 >> 16
+  c1 += c9 - l9
+  c2 -= h9
+  c3 += c9 + l9
+  c4 += h9
+  const l8 = (c8 & 65535) << 32
+  const h8 = c8 >> 16
+  c0 += c8 - l8
+  c1 -= h8
+  c2 += c8 + l8
+  c3 += h8
+  finish(w, dst, c0, c1, c2, c3, c4, c5, c6, c7)
+}
+
+function mul(mut w: int[], dst: int, ix: int, iy: int) {
+  const a = ix * 8
+  const b = iy * 8
+  const a0 = w[a + 0]
+  const a1 = w[a + 1]
+  const a2 = w[a + 2]
+  const a3 = w[a + 3]
+  const a4 = w[a + 4]
+  const a5 = w[a + 5]
+  const a6 = w[a + 6]
+  const a7 = w[a + 7]
+  const b0 = w[b + 0]
+  const b1 = w[b + 1]
+  const b2 = w[b + 2]
+  const b3 = w[b + 3]
+  const b4 = w[b + 4]
+  const b5 = w[b + 5]
+  const b6 = w[b + 6]
+  const b7 = w[b + 7]
+  const u0 = a0 << 8
+  const u1 = a1 << 8
+  const u2 = a2 << 8
+  const u3 = a3 << 8
+  const u4 = a4 << 8
+  const u5 = a5 << 8
+  const u6 = a6 << 8
+  const u7 = a7 << 8
+  const v0 = b0 << 8
+  const v1 = b1 << 8
+  const v2 = b2 << 8
+  const v3 = b3 << 8
+  const v4 = b4 << 8
+  const v5 = b5 << 8
+  const v6 = b6 << 8
+  const v7 = b7 << 8
+  const h0 = umulh(u0, v0)
+  const c0 = a0 * b0 - (h0 << 48)
+  const h1 = umulh(u0, v1) + umulh(u1, v0)
+  const c1 = h0 + a0 * b1 + a1 * b0 - (h1 << 48)
+  const h2 = umulh(u0, v2) + umulh(u1, v1) + umulh(u2, v0)
+  const c2 = h1 + a0 * b2 + a1 * b1 + a2 * b0 - (h2 << 48)
+  const h3 = umulh(u0, v3) + umulh(u1, v2) + umulh(u2, v1) + umulh(u3, v0)
+  const c3 = h2 + a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 - (h3 << 48)
+  const h4 = umulh(u0, v4) + umulh(u1, v3) + umulh(u2, v2) + umulh(u3, v1) + umulh(u4, v0)
+  const c4 = h3 + a0 * b4 + a1 * b3 + a2 * b2 + a3 * b1 + a4 * b0 - (h4 << 48)
+  const h5 = umulh(u0, v5) + umulh(u1, v4) + umulh(u2, v3) + umulh(u3, v2) + umulh(u4, v1) + umulh(u5, v0)
+  const c5 = h4 + a0 * b5 + a1 * b4 + a2 * b3 + a3 * b2 + a4 * b1 + a5 * b0 - (h5 << 48)
+  const h6 = umulh(u0, v6) + umulh(u1, v5) + umulh(u2, v4) + umulh(u3, v3) + umulh(u4, v2) + umulh(u5, v1) + umulh(u6, v0)
+  const c6 = h5 + a0 * b6 + a1 * b5 + a2 * b4 + a3 * b3 + a4 * b2 + a5 * b1 + a6 * b0 - (h6 << 48)
+  const h7 = umulh(u0, v7) + umulh(u1, v6) + umulh(u2, v5) + umulh(u3, v4) + umulh(u4, v3) + umulh(u5, v2) + umulh(u6, v1) + umulh(u7, v0)
+  const c7 = h6 + a0 * b7 + a1 * b6 + a2 * b5 + a3 * b4 + a4 * b3 + a5 * b2 + a6 * b1 + a7 * b0 - (h7 << 48)
+  const h8 = umulh(u1, v7) + umulh(u2, v6) + umulh(u3, v5) + umulh(u4, v4) + umulh(u5, v3) + umulh(u6, v2) + umulh(u7, v1)
+  const c8 = h7 + a1 * b7 + a2 * b6 + a3 * b5 + a4 * b4 + a5 * b3 + a6 * b2 + a7 * b1 - (h8 << 48)
+  const h9 = umulh(u2, v7) + umulh(u3, v6) + umulh(u4, v5) + umulh(u5, v4) + umulh(u6, v3) + umulh(u7, v2)
+  const c9 = h8 + a2 * b7 + a3 * b6 + a4 * b5 + a5 * b4 + a6 * b3 + a7 * b2 - (h9 << 48)
+  const h10 = umulh(u3, v7) + umulh(u4, v6) + umulh(u5, v5) + umulh(u6, v4) + umulh(u7, v3)
+  const c10 = h9 + a3 * b7 + a4 * b6 + a5 * b5 + a6 * b4 + a7 * b3 - (h10 << 48)
+  const h11 = umulh(u4, v7) + umulh(u5, v6) + umulh(u6, v5) + umulh(u7, v4)
+  const c11 = h10 + a4 * b7 + a5 * b6 + a6 * b5 + a7 * b4 - (h11 << 48)
+  const h12 = umulh(u5, v7) + umulh(u6, v6) + umulh(u7, v5)
+  const c12 = h11 + a5 * b7 + a6 * b6 + a7 * b5 - (h12 << 48)
+  const h13 = umulh(u6, v7) + umulh(u7, v6)
+  const c13 = h12 + a6 * b7 + a7 * b6 - (h13 << 48)
+  const h14 = umulh(u7, v7)
+  const c14 = h13 + a7 * b7 - (h14 << 48)
+  fold(w, dst, c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, h14)
+}
+
+function square(mut w: int[], dst: int, ix: int) {
+  const a = ix * 8
+  const a0 = w[a + 0]
+  const a1 = w[a + 1]
+  const a2 = w[a + 2]
+  const a3 = w[a + 3]
+  const a4 = w[a + 4]
+  const a5 = w[a + 5]
+  const a6 = w[a + 6]
+  const a7 = w[a + 7]
+  const u0 = a0 << 8
+  const u1 = a1 << 8
+  const u2 = a2 << 8
+  const u3 = a3 << 8
+  const u4 = a4 << 8
+  const u5 = a5 << 8
+  const u6 = a6 << 8
+  const u7 = a7 << 8
+  const h0 = umulh(u0, u0)
+  const c0 = a0 * a0 - (h0 << 48)
+  const h1 = umulh(u0 << 1, u1)
+  const c1 = h0 + (a0 << 1) * a1 - (h1 << 48)
+  const h2 = umulh(u0 << 1, u2) + umulh(u1, u1)
+  const c2 = h1 + (a0 << 1) * a2 + a1 * a1 - (h2 << 48)
+  const h3 = umulh(u0 << 1, u3) + umulh(u1 << 1, u2)
+  const c3 = h2 + (a0 << 1) * a3 + (a1 << 1) * a2 - (h3 << 48)
+  const h4 = umulh(u0 << 1, u4) + umulh(u1 << 1, u3) + umulh(u2, u2)
+  const c4 = h3 + (a0 << 1) * a4 + (a1 << 1) * a3 + a2 * a2 - (h4 << 48)
+  const h5 = umulh(u0 << 1, u5) + umulh(u1 << 1, u4) + umulh(u2 << 1, u3)
+  const c5 = h4 + (a0 << 1) * a5 + (a1 << 1) * a4 + (a2 << 1) * a3 - (h5 << 48)
+  const h6 = umulh(u0 << 1, u6) + umulh(u1 << 1, u5) + umulh(u2 << 1, u4) + umulh(u3, u3)
+  const c6 = h5 + (a0 << 1) * a6 + (a1 << 1) * a5 + (a2 << 1) * a4 + a3 * a3 - (h6 << 48)
+  const h7 = umulh(u0 << 1, u7) + umulh(u1 << 1, u6) + umulh(u2 << 1, u5) + umulh(u3 << 1, u4)
+  const c7 = h6 + (a0 << 1) * a7 + (a1 << 1) * a6 + (a2 << 1) * a5 + (a3 << 1) * a4 - (h7 << 48)
+  const h8 = umulh(u1 << 1, u7) + umulh(u2 << 1, u6) + umulh(u3 << 1, u5) + umulh(u4, u4)
+  const c8 = h7 + (a1 << 1) * a7 + (a2 << 1) * a6 + (a3 << 1) * a5 + a4 * a4 - (h8 << 48)
+  const h9 = umulh(u2 << 1, u7) + umulh(u3 << 1, u6) + umulh(u4 << 1, u5)
+  const c9 = h8 + (a2 << 1) * a7 + (a3 << 1) * a6 + (a4 << 1) * a5 - (h9 << 48)
+  const h10 = umulh(u3 << 1, u7) + umulh(u4 << 1, u6) + umulh(u5, u5)
+  const c10 = h9 + (a3 << 1) * a7 + (a4 << 1) * a6 + a5 * a5 - (h10 << 48)
+  const h11 = umulh(u4 << 1, u7) + umulh(u5 << 1, u6)
+  const c11 = h10 + (a4 << 1) * a7 + (a5 << 1) * a6 - (h11 << 48)
+  const h12 = umulh(u5 << 1, u7) + umulh(u6, u6)
+  const c12 = h11 + (a5 << 1) * a7 + a6 * a6 - (h12 << 48)
+  const h13 = umulh(u6 << 1, u7)
+  const c13 = h12 + (a6 << 1) * a7 - (h13 << 48)
+  const h14 = umulh(u7, u7)
+  const c14 = h13 + a7 * a7 - (h14 << 48)
+  fold(w, dst, c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, h14)
+}
+
+const ACC = 8
+const PICK = 11
+const Q = 14
+const T = 38
+
+function twice(mut w: int[], dst: int, a: int) {
+  square(w, 0, a + 2)
+  square(w, 1, a + 1)
+  mul(w, 2, a, 1)
+  lin(w, 3, a, 1, 0, -1)
+  lin(w, 4, a, 3, 0, 3)
+  mul(w, 3, 3, 4)
+  mul(w, 5, a + 1, a + 2)
+  lin(w, dst + 2, 5, 1, 5, 1)
+  square(w, 4, 3)
+  lin(w, dst, 4, 1, 2, -8)
+  lin(w, 5, 2, 4, dst, -1)
+  mul(w, 5, 3, 5)
+  square(w, 6, 1)
+  lin(w, dst + 1, 5, 1, 6, -8)
+}
+
+function add(mut w: int[], dst: int, a: int, b: int): bool {
+  square(w, 0, a + 2)
+  square(w, 1, b + 2)
+  mul(w, 2, a, 1)
+  mul(w, 3, b, 0)
+  mul(w, 4, a + 1, b + 2)
+  mul(w, 4, 4, 1)
+  mul(w, 5, b + 1, a + 2)
+  mul(w, 5, 5, 0)
+  lin(w, 3, 3, 1, 2, -1)
+  lin(w, 5, 5, 1, 4, -1)
+  if (zero(w, 3)) {
+    if (!zero(w, 5)) return false
+    twice(w, dst, a)
+    return true
+  }
+  square(w, 6, 3)
+  mul(w, 7, 3, 6)
+  mul(w, 6, 2, 6)
+  mul(w, 0, a + 2, b + 2)
+  mul(w, dst + 2, 0, 3)
+  square(w, 1, 5)
+  lin(w, 1, 1, 1, 7, -1)
+  lin(w, dst, 1, 1, 6, -2)
+  lin(w, 6, 6, 1, dst, -1)
+  mul(w, 6, 5, 6)
+  mul(w, 4, 4, 7)
+  lin(w, dst + 1, 6, 1, 4, -1)
+  return true
+}
+
+function mixed(mut w: int[], at: int): bool {
+  square(w, 0, ACC + 2)
+  mul(w, 1, 0, at)
+  mul(w, 2, ACC + 2, 0)
+  mul(w, 2, 2, at + 1)
+  lin(w, 1, 1, 1, ACC, -1)
+  lin(w, 2, 2, 1, ACC + 1, -1)
+  if (zero(w, 1)) {
+    if (!zero(w, 2)) return false
+    twice(w, ACC, ACC)
+    return true
+  }
+  square(w, 3, 1)
+  mul(w, 4, 3, 1)
+  mul(w, 5, ACC, 3)
+  mul(w, ACC + 2, ACC + 2, 1)
+  square(w, 6, 2)
+  lin(w, 6, 6, 1, 4, -1)
+  lin(w, ACC, 6, 1, 5, -2)
+  lin(w, 5, 5, 1, ACC, -1)
+  mul(w, 5, 2, 5)
+  mul(w, 4, ACC + 1, 4)
+  lin(w, ACC + 1, 5, 1, 4, -1)
+  return true
+}
+
+function multiples(mut w: int[], base: int): bool {
+  twice(w, PICK, base)
+  for (let i = 1; i < 8; i += 1) {
+    const d = base + 3 * i
+    if (!add(w, d, d - 3, PICK)) return false
+  }
+  return true
+}
+
+function accumulate(mut w: int[], state: int, table: int, digit: int): int {
+  if (digit == 0) return state
+  const sign = digit < 0 ? -1 : 1
+  const pick = table + 3 * ((digit * sign) >> 1)
+  if (state == 0) {
+    for (let j = 0; j < 24; j += 1) {
+      w[8 * ACC + j] = w[8 * pick + j]
+    }
+  } else {
+    if (sign != state) lin(w, ACC + 1, ACC + 1, -1, ACC + 1, 0)
+    if (!add(w, ACC, ACC, pick)) return 0
+  }
+  return sign
+}
+
+function base(mut w: int[], state: int, digit: int): int {
+  if (digit == 0) return state
+  const sign = digit < 0 ? -1 : 1
+  const at = T + 2 * ((digit * sign) >> 1)
+  if (state == 0) {
+    for (let j = 0; j < 16; j += 1) {
+      w[8 * ACC + j] = w[8 * at + j]
+    }
+    for (let j = 0; j < 8; j += 1) {
+      w[8 * ACC + 16 + j] = j == 0 ? 1 : 0
+    }
+  } else {
+    if (sign != state) lin(w, ACC + 1, ACC + 1, -1, ACC + 1, 0)
+    if (!mixed(w, at)) return 0
+  }
+  return sign
+}
+
+function recode(scalar: int[]): int[] {
+  const top = 8 * scalar.length
+  let digits = repeat(0, top + 1)
+  let carry = 0
+  let at = 0
+  while (at <= top) {
+    if (p256.bitAt(scalar, at) == carry) {
+      at += 1
+    } else {
+      let window = carry
+      for (let j = 0; j < 7; j += 1) {
+        window += p256.bitAt(scalar, at + j) << j
+      }
+      carry = window >> 6
+      digits[at] = window - ((window & 64) << 1)
+      at += 7
+    }
+  }
+  return digits
+}
+
+function valid(mut w: int[], p: int): bool {
+  square(w, 0, p)
+  mul(w, 0, 0, p)
+  square(w, 1, p + 1)
+  lin(w, 0, 0, 1, p, -3)
+  lin(w, 0, 0, 1, 2, 1)
+  lin(w, 0, 0, 1, 1, -1)
+  return zero(w, 0)
+}
+
+function equalX(mut w: int[], r: int[]): bool {
+  read(w, 1, r, 0)
+  mul(w, 1, 1, 0)
+  lin(w, 1, 1, 1, ACC, -1)
+  return zero(w, 1)
+}
+
+function verify(point: int[], digest: int[], signature: int[]): bool {
+  const c = curve()
+  const values = p256verify.coefficients(c, digest, signature)
+  if (values == null || point.length != 97 || point[0] != 4) return false
+  if (!p256.normalized(c.p) || !p256.inRange(c.b, c.p, 0)) return false
+  if (!p256.inRange(point.slice(1, 49), c.p, 0) || !p256.inRange(point.slice(49), c.p, 0)) return false
+  if (!p256.inRange(values.u, c.n, 0) || !p256.inRange(values.v, c.n, 0)) return false
+  let w = repeat(0, 8 * (T + 64))
+  const table = GT
+  for (let j = 0; j < 512; j += 1) {
+    w[8 * T + j] = table[j]
+  }
+  read(w, Q, point, 1)
+  read(w, Q + 1, point, 49)
+  w[(Q + 2) * 8] = 1
+  read(w, 2, c.b, 0)
+  if (!valid(w, Q) || !multiples(w, Q)) return false
+  const du = recode(values.u)
+  const dv = p256.recode(values.v)
+  let state = 0
+  for (let i = 384; i >= 0; i -= 1) {
+    if (state != 0) twice(w, ACC, ACC)
+    state = base(w, state, du[i])
+    state = accumulate(w, state, Q, p256.digitAt(dv, i))
+  }
+  const r = values.r
+  if (state == 0 || zero(w, ACC + 2) || !p256.inRange(r, c.p, 0)) return false
+  square(w, 0, ACC + 2)
+  if (equalX(w, r)) return true
+  let other = r
+  let carry = 0
+  for (let i = 47; i >= 0; i -= 1) {
+    const digit = r[i] + c.n[i] + carry
+    other[i] = digit & 255
+    carry = digit >> 8
+  }
+  return carry == 0 && p256.inRange(other, c.p, 0) && equalX(w, other)
+}

@@ -1,0 +1,5 @@
+Answers to field reports that the two result files do not hold at commit 856470ed0.
+
+Report 24 of the macOS machine (no /kill and no /unkill in Mercury 2.0):
+closed as a design decision by TIP 39r221, 2026-12-20T19:08:13Z,
+field channel commit 52a51a370, file field/inbox/QUICKSILVER-REAL-USER-AIR.md, line 122.

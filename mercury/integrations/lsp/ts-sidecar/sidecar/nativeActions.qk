@@ -1,0 +1,177 @@
+const TITLES: Map<string, string> = { "source.organizeImports": "Organize imports", "source.removeUnusedImports": "Remove unused imports", "source.addMissingImports": "Add all missing imports", "source.removeUnused": "Remove all unused declarations" }
+const IMPORT_CODES = [2304, 2552, 2663, 2662, 2503, 2686, 2693, 18004, 1361, 2580, 2581, 2582, 2583, 2584, 2591, 2592, 2593, 2833, 2874]
+
+function changes(edit: json.Value): bool {
+  const byFile = wirecore.at(edit, "changes")
+  if (byFile != null && byFile.kind == "map") {
+    for (const edits of byFile.map.values()) {
+      if (edits != null && edits.kind == "list" && edits.list.length > 0) {
+        return true
+      }
+    }
+  }
+  for (const change of wirecore.list(edit, "documentChanges")) {
+    if (wirecore.list(change, "edits").length > 0 || wirecore.text(change, "kind") != "") {
+      return true
+    }
+  }
+  return false
+}
+
+function list(response: json.Value): json.Value {
+  if (response == null || response.kind != "list") {
+    return response
+  }
+  let actions: json.Value[] = []
+  for (const action of response.list) {
+    const kind = wirecore.text(action, "kind")
+    const key = kind.endsWith(".ts") ? kind.slice(0, -3) : kind
+    const title = TITLES.get(key)
+    if (title == null || action == null || action.kind != "map") {
+      actions.push(action)
+      continue
+    }
+    if (!changes(wirecore.at(action, "edit"))) {
+      continue
+    }
+    let row = action.map
+    row.set("title", title)
+    row.set("kind", key)
+    actions.push(row)
+  }
+  return actions
+}
+
+function touches(item: json.Value, range: workspaceEditApply.Range): bool {
+  const span = wirecore.at(item, "range")
+  const start = workspaceEditApply.position(wirecore.at(span, "start"))
+  const end = workspaceEditApply.position(wirecore.at(span, "end"))
+  return precedes(start, range.start) && precedes(range.start, end)
+}
+
+function precedes(a: workspaceEditApply.Position, b: workspaceEditApply.Position): bool {
+  return a.line < b.line || a.line == b.line && a.character <= b.character
+}
+
+function planned(t: tsNative.Source, title: string, kind: string, edits: tsEdits.Edit[]): json.Value uses files, shell {
+  const file = tsEdits.file(t, edits, false)
+  let rows: json.Value[] = []
+  for (const e of file.edits) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("range", workspaceEditApply.rangeJson(e.range))
+    row.set("newText", e.newText)
+    rows.push(row)
+  }
+  let byFile: Map<string, json.Value> = new Map()
+  byFile.set(file.uri, rows)
+  let edit: Map<string, json.Value> = new Map()
+  edit.set("changes", byFile)
+  return opsTypes.detail([["title", title], ["kind", kind], ["edit", edit], ["planned", true]])
+}
+
+function advertised(w: lspServerManager.World, path: string, kind: string): bool uses files, shell {
+  const i = lspServerManager.getServerForFile(w, path)
+  if (i < 0) return false
+  for (const offered of wirecore.list(wirecore.at(w.servers[i].capabilities, "codeActionProvider"), "codeActionKinds")) {
+    if ((offered != null && offered.kind == "string") && (offered.string == kind || offered.string == `${kind}.ts`)) return true
+  }
+  return false
+}
+
+function codes(diagnostics: json.Value[]): int[] {
+  let out: int[] = []
+  for (const d of diagnostics) {
+    const code = wirecore.number(d, "code")
+    if (unusedFixes.unused(code) && !out.includes(code)) out.push(code)
+  }
+  return out
+}
+
+function missingImports(mut w: lspServerManager.World, path: string, range: workspaceEditApply.Range, diagnostics: json.Value[]): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
+  const missing = diagnostics.filter(d => IMPORT_CODES.includes(wirecore.number(d, "code")))
+  if (missing.length == 0) return null
+  const params = `{"textDocument":{"uri":${json.stringify(hostPaths.documentUri(path))}},"range":${json.stringify(workspaceEditApply.rangeJson(range))},"context":{"diagnostics":${json.stringify(missing)},"only":["quickfix"]}}`
+  const response = lspServerManager.sendRequest(w, path, "textDocument/codeAction", params).value
+  if (response == null || response.kind != "list") return null
+  let edit: json.Value = null
+  for (const action of response.list) {
+    const all = wirecore.at(action, "diagnostics") == null
+    if (all && wirecore.text(action, "title") == TITLES.get("source.addMissingImports") || !all && missing.length == 1 && edit == null) edit = wirecore.at(action, "edit")
+  }
+  if (!changes(edit)) return null
+  return opsTypes.detail([["title", TITLES.get("source.addMissingImports") ?? ""], ["kind", "source.addMissingImports"], ["edit", edit], ["planned", true]])
+}
+
+function composed(mut w: lspServerManager.World, path: string, source: string, range: workspaceEditApply.Range, only: string, native: json.Value[], context: json.Value[], diagnostics: json.Value[]): json.Value[] uses files, shell, network, clock fails lspServerManager.LspError {
+  let quick: json.Value[] = []
+  let rest: json.Value[] = []
+  for (const action of native) {
+    if (wirecore.text(action, "kind") != "quickfix") rest.push(action)
+    else if (wirecore.at(action, "diagnostics") != null) quick.push(action)
+  }
+  const t = tsNative.forFile(w, path, source)
+  if (tsRefactors.wanted("quickfix", only)) {
+    const at = workspaceEditApply.offsetIn(source, t.lines, range.start)
+    for (const code of codes(context)) {
+      for (const fix of unusedFixes.fixesAt(w, t, at, code)) {
+        if (fix.edits.length > 0) quick.push(planned(t, fix.title, "quickfix", fix.edits))
+      }
+    }
+  }
+  if (only != "" && tsRefactors.wanted("source.addMissingImports", only) && !advertised(w, path, "source.addMissingImports")) {
+    const action = missingImports(w, path, range, diagnostics)
+    if (action != null) rest.push(action)
+  }
+  if (only != "" && tsRefactors.wanted("source.removeUnused", only) && !advertised(w, path, "source.removeUnused")) {
+    let starts: int[] = []
+    for (const d of diagnostics) {
+      if (unusedFixes.unused(wirecore.number(d, "code"))) starts.push(workspaceEditApply.offsetIn(source, t.lines, workspaceEditApply.position(wirecore.at(wirecore.at(d, "range"), "start"))))
+    }
+    const edits = starts.length > 0 ? unusedFixes.removeAll(w, t, starts) : []
+    if (edits.length > 0) rest.push(planned(t, TITLES.get("source.removeUnused") ?? "", "source.removeUnused", edits))
+  }
+  return quick.concat(rest)
+}
+
+function ordered(files: workspaceEditApply.FileEdits[]): workspaceEditApply.FileEdits[] {
+  return files.slice().sort((a, b) => a.uri < b.uri ? -1 : a.uri > b.uri ? 1 : 0)
+}
+
+function importEdits(mut session: tsNative.Session, path: string, source: string, edits: workspaceEditApply.TextEdit[]): workspaceEditApply.TextEdit[] uses shell, network, clock fails lspServerManager.LspError {
+  const original = tsNative.parse(session, path, source)
+  if (tsEdits.semi(original) == ";") {
+    return edits
+  }
+  let out: workspaceEditApply.TextEdit[] = []
+  for (const edit of edits) {
+    let text = edit.newText
+    if (text.includes(";")) {
+      const changes = tsNative.parse(session, path, text)
+      for (let i = changes.nodes.length - 1; i >= 0; i -= 1) {
+        const node = changes.nodes[i]
+        if ((node.kind == "ImportDeclaration" || node.kind == "ImportEqualsDeclaration" || node.kind == "ExportDeclaration") && node.end > node.start && text.charAt(node.end - 1) == ";") {
+          text = text.slice(0, node.end - 1) + text.slice(node.end)
+        }
+      }
+    }
+    out.push({ ...edit, newText: text })
+  }
+  return out
+}
+
+function organized(files: workspaceEditApply.FileEdits[], snapshots: Map<string, string>, cwd: string): workspaceEditApply.FileEdits[] uses files, shell, network, clock fails lspServerManager.LspError {
+  let out: workspaceEditApply.FileEdits[] = []
+  let session = tsNative.open(cwd)
+  try {
+    for (const file of files) {
+      const path = opsShared.uriToFilePath(file.uri)
+      const edits = importEdits(session, path, snapshots.get(path) ?? "", file.edits)
+      out.push({ ...file, edits })
+    }
+  } catch (e: lspServerManager.LspError) {
+    rpcChild.close(session.channel)
+    fail e
+  }
+  rpcChild.close(session.channel)
+  return out
+}

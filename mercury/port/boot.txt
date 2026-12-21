@@ -1,0 +1,72 @@
+src/boot/main/sessionChoices.ts -> mercury/boot/main/sessionChoices.qk
+src/boot/process-state/processState.ts -> mercury/boot/process-state/processState.qk
+src/boot/process-state/typingActivity.ts -> mercury/boot/process-state/typingActivity.qk
+src/boot/main/cli.ts -> mercury/boot/main/cli.qk
+src/boot/main/rootOptions.ts -> mercury/boot/main/rootOptions.qk
+src/boot/main/commandLine.ts -> mercury/boot/main/commandLine.qk
+src/boot/main/sessionDoors.ts -> mercury/boot/main/sessionDoors.qk
+src/boot/main/bootFlags.ts -> mercury/boot/main/bootFlags.qk
+src/boot/main/runPrompt.ts -> mercury/boot/main/runPrompt.qk
+src/boot/main/defaultAction.ts -> mercury/boot/main/defaultAction.qk (Enter opens the hosted prompt before admission completes)
+src/boot/entrypoints/commandHelp.ts -> mercury/boot/entrypoints/commandHelp.qk
+src/boot/sessionArgs.ts -> not needed: the command line is read once, by commandLine.qk
+src/boot/process-state/runtime/usage-ledger.ts -> mercury/boot/process-state/processState.qk (folded)
+src/boot/releaseNotes.ts -> mercury/boot/releaseNotes.qk
+src/boot/words.ts -> mercury/boot/slugWords.qk
+src/boot/plans.ts -> mercury/boot/plans.qk
+src/boot/launchGraph.ts -> mercury/boot/launchGraph.qk
+src/boot/main/deferredPrefetches.ts -> mercury/boot/main/deferredPrefetches.qk (the user and system context and the debug adapters are read in a kept job when a chat opens; the Claude and Antigravity client-contract peeks start beside them as kept jobs; the file count, the settings and skill watchers and the stall detector are not started here)
+src/boot/process-state/runtime/api-capture.ts -> mercury/boot/process-state/processState.qk (folded)
+src/boot/process-state/runtime/boot-config.ts -> mercury/boot/process-state/processState.qk (folded)
+src/boot/process-state/runtime/cache-latches.ts -> mercury/boot/process-state/processState.qk (folded)
+src/boot/process-state/runtime/collections.ts -> mercury/boot/process-state/processState.qk (folded)
+src/boot/process-state/runtime/hook-registry.ts -> mercury/boot/process-state/processState.qk (folded)
+src/boot/process-state/runtime/interaction-clock.ts -> mercury/boot/process-state/processState.qk (folded)
+src/boot/process-state/runtime/model-config.ts -> mercury/boot/process-state/processState.qk (folded)
+src/boot/process-state/runtime/posture.ts -> mercury/boot/process-state/processState.qk (folded; the ask channel and the session kind are kept by engine/posture/runtimePosture, which processState reads)
+src/boot/process-state/runtime/session-identity.ts -> mercury/boot/process-state/processState.qk (folded; the start folder is platform/files/filesCwd's)
+src/boot/settingsFlags.ts -> mercury/boot/settingsFlags.qk
+src/boot/entrypoints/projectRoot.ts -> mercury/boot/entrypoints/projectRoot.qk (called first in main.qk, as today's preflight does)
+src/boot/main/mcpConfigs.ts -> mercury/boot/main/mcpConfigs.qk (the servers it keeps reach the connection through serverConfigs.getAllMcpConfigs)
+src/boot/earlyInput.ts -> mercury/boot/earlyInput.qk (input buffered before the first screen and --draft go to the composer, not to a setup choice)
+src/boot/sessionSetup.ts -> mercury/boot/sessionSetup.qk (the worktree road of -w and --multiplex and the Terminal.app backup recovery; the other setup steps are where ours runs them at launch, but the API-key-helper prefetch, the sign-in freshness check and the root sovereign note, whose files are not on main)
+src/boot/App.tsx -> not needed: the React providers it nests are the screen library's own state
+src/boot/chatLauncher.tsx -> mercury/main.qk (folded: converse opens the chat with its launch facts)
+src/boot/dialogLaunchers.tsx -> mercury/main.qk (folded: the resume chooser is the boot face's; the invalid-settings dialog waits for boot/first-run/InvalidSettingsDialog)
+src/boot/doors/registerDoors.ts -> not needed: every call names its file, so no door is registered late
+src/boot/entrypoints/app.ts -> not needed: lazy module loaders; the program is one binary
+src/boot/entrypoints/cli.tsx -> mercury/main.qk (folded: --version, help and the start-folder rule; --local-engine is models/local-engine's, --tool-shell-parent is platform/shell's)
+src/boot/entrypoints/daemon.ts -> not needed: lazy module loaders
+src/boot/entrypoints/daemonDispatch.ts -> mercury/boot/main/cliList.qk (folded: daemon goes to daemonMain)
+src/boot/entrypoints/dispatch.ts -> mercury/boot/main/cliList.qk (folded: acp and its --login refusal in integrations/acp/acpServer.qk; host and cloud are commands/host and commands/cloud; the language-server sidecar is the mercury-web lane's, held; the host job is models/hosting's)
+src/boot/entrypoints/dispatchStart.ts -> mercury/main.qk (folded: the settings environment is applied before any verb; the built-in command names are the catalogue's own list)
+src/boot/entrypoints/init.ts -> mercury/main.qk (folded: settings environment, project root, boot menu, memory limit; the CA certificates, proxy and mTLS wait for platform/network; the scratchpad sweep for platform/files/scratchpad)
+src/boot/entrypoints/localEngine.ts -> not needed: the local engine is its own verb of models/local-engine
+src/boot/entrypoints/noStartFolderLookup.ts -> mercury/main.qk (folded: NoDefaultCurrentDirectoryInExePath on Windows)
+src/boot/entrypoints/preflight.ts -> mercury/main.qk (folded: --hold-session-job first, then --project, then the Windows session job and its waiters once the command line is read, then the verb; the node compile cache and the splash process are node's)
+src/boot/entrypoints/runner.ts -> not needed: lazy module loaders
+src/boot/entrypoints/sessionDispatch.ts -> mercury/boot/sessionSetup.qk (folded: -w with --multiplex; --lean is rootOptions')
+src/boot/entrypoints/sessionJobHold.ts -> not needed: a re-export of platform/processes/holdSessionJob
+src/boot/entrypoints/shellParentGuard.ts -> not needed: the entry of platform/shell/parentGuard
+src/boot/entrypoints/startupFailure.ts -> not needed: a fault that escapes boot prints its file and line and the terminal is given back, by the language
+src/boot/entrypoints/window.ts -> not needed: lazy module loaders
+src/boot/githubRepoPathMapping.ts -> mercury/boot/githubRepoPathMapping.qk (run in the deferred prefetches once the folder is trusted)
+src/boot/main.tsx -> mercury/main.qk (folded: the entrypoint stamp, the --extension path check, the boot menu; the debugger refusal and the warning handler are node's)
+src/boot/main/eventLoopStallDetector.ts -> not needed: there is no event loop to stall; a stuck job is stopped by its own deadline
+src/boot/main/heapClimb.ts -> not needed: QUICKSILVER_MEMORY bounds the process and names the limit when it is reached
+src/boot/process-state/runtime/stats-handle.ts -> mercury/boot/process-state/processState.qk (folded)
+src/boot/sinks.ts -> mercury/main.qk (folded: the error log sink waits for platform/logs/errorLogSink)
+src/boot/startupProfiler.ts -> mercury/boot/startupProfiler.qk (MERCURY_PROFILE_STARTUP=1 writes the report under the home's startup-perf)
+src/boot/warningHandler.ts -> not needed: node's process warnings
+src/boot/first-run/Onboarding.tsx -> mercury/boot/first-run/Onboarding.qk (theme, sign in, an environment key's approval, guardrails, then trust; the sign-in step opens the boot face's Logins on the chosen family; the terminal-keys step waits for commands/keysetup; the syntax line reads off, as ours paints no syntax colours)
+src/boot/first-run/MercurySetupFrame.tsx -> mercury/boot/first-run/MercurySetupFrame.qk (the boot notes disclosure folds with the fold glyphs the rest of ours draws; a click on its row opens it)
+src/boot/first-run/SovereignModeDialog.tsx -> mercury/boot/setupScreens.qk (folded)
+src/boot/first-run/logoDisplayData.ts -> not needed: the boot face reads recent activity from its own facts (screen/boot-face/bootCardFacts)
+src/boot/setupScreens.tsx -> mercury/boot/setupScreens.qk (onboarding and the trust card before the first screen, then the changed project settings' card and the MCP approvals)
+src/boot/main/interactiveLaunch.ts -> mercury/boot/main/defaultAction.qk (folded: session() runs the setup screens, then the first screen or the chat)
+src/boot/projectOnboarding.ts -> mercury/boot/projectOnboarding.qk
+src/boot/first-run/InvalidSettingsDialog.tsx -> mercury/boot/first-run/InvalidSettingsDialog.qk (shown at launch after the setup screens, as interactiveLaunch did)
+src/boot/first-run/ValidationErrorsList.tsx -> mercury/boot/first-run/ValidationErrorsList.qk
+src/boot/first-run/treeify.ts -> mercury/boot/first-run/treeify.qk
+src/models/sign-in/flow-cards/ApproveApiKey.tsx -> mercury/boot/first-run/Onboarding.qk (folded: the first run's key step, and the card at launch in boot/setupScreens.qk)
+src/boot/first-run/InvalidConfigDialog.tsx -> mercury/boot/first-run/InvalidConfigDialog.qk (a card on the alternate screen, as ours' other start cards; a headless run prints today's non-interactive lines and exits 1)

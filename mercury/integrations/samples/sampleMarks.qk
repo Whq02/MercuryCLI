@@ -1,0 +1,91 @@
+const MAX_PINS = 200
+
+const MAX_TARGET_CHARS = 160
+
+const MAX_TEXT_CHARS = 2000
+
+const MAX_NOTE_CHARS = 4000
+
+function numberOf(v: json.Value): float | null {
+  if (v != null && v.kind == "int") {
+    return float(`${v.int}`)
+  }
+  if (v != null && v.kind == "decimal") {
+    return float(v.literal)
+  }
+  return null
+}
+
+function clamp01(n: float): float {
+  return n < 0.0 ? 0.0 : n > 1.0 ? 1.0 : n
+}
+
+function parseMarksBody(raw: json.Value, latestVersion: int): sampleContracts.SampleMarksV1 | null {
+  if (raw == null || raw.kind != "map") {
+    return null
+  }
+  const version = wirecore.at(raw, "version")
+  if (version == null || version.kind != "int" || version.int < 1 || version.int > latestVersion) {
+    return null
+  }
+  const given = wirecore.at(raw, "pins")
+  if (given == null || given.kind != "list" || given.list.length > MAX_PINS) {
+    return null
+  }
+  let pins: sampleContracts.SamplePinV1[] = []
+  for (const entry of given.list) {
+    if (entry == null || entry.kind != "map") {
+      return null
+    }
+    const x = numberOf(wirecore.at(entry, "x"))
+    const y = numberOf(wirecore.at(entry, "y"))
+    const text = wirecore.at(entry, "text")
+    if (x == null || y == null || isNaN(x) || isNaN(y) || text == null || text.kind != "string") {
+      return null
+    }
+    const target = strings.collapseAndSlice(wirecore.text(entry, "target"), MAX_TARGET_CHARS)
+    pins.push({ x: clamp01(x), y: clamp01(y), target: target != "" ? target : "the page", text: strings.collapseAndSlice(text.string, MAX_TEXT_CHARS) })
+  }
+  const noted = wirecore.at(raw, "note")
+  if (noted != null && noted.kind != "string") {
+    return null
+  }
+  const note = noted != null && noted.kind == "string" ? noted.string.trim().slice(0, MAX_NOTE_CHARS) : ""
+  const said = wirecore.at(raw, "verdict")
+  let verdict: sampleContracts.SampleVerdict = null
+  if (said != null) {
+    if (said.kind == "string" && said.string == "approve") {
+      verdict = "approve"
+    } else if (said.kind == "string" && said.string == "changes-needed") {
+      verdict = "changes-needed"
+    } else {
+      return null
+    }
+  }
+  return { version: version.int, pins, note, verdict }
+}
+
+function verdictWord(verdict: sampleContracts.SampleVerdict): string {
+  if (verdict == "approve") {
+    return "approved"
+  }
+  if (verdict == "changes-needed") {
+    return "changes needed"
+  }
+  return "no verdict"
+}
+
+function formatMarksMessage(title: string, marks: sampleContracts.SampleMarksV1): string {
+  const k = marks.pins.length
+  let lines = [`Marks on ${title} v${marks.version}: ${k} ${k == 1 ? "pin" : "pins"}${itemGap.GAP}${marks.note != "" ? "1 note" : "no note"}${itemGap.GAP}${verdictWord(marks.verdict)}`]
+  for (const pin of marks.pins) {
+    lines.push(`- at ${pin.target}: ${pin.text}`)
+  }
+  if (marks.note != "") {
+    if (k > 0) {
+      lines.push("")
+    }
+    lines.push(marks.note)
+  }
+  return lines.join("\n")
+}

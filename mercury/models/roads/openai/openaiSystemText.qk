@@ -1,0 +1,24 @@
+function openaiSystemText(contract: behaviourContract.BehaviourContract, model: string, subscription: bool, native: bool, breakpointRefused: bool, promptCacheTtl: string): headFirst.Told {
+  const split = behaviourContract.renderOpenaiSystemText(contract)
+  const identity = gptPins.parseGptModelId(model)
+  if (split.shared == "") {
+    if (native && subscription) {
+      return { system: { instructions: "", developer: behaviourContract.renderOpenaiInstructions(contract), developerCacheBreakpoint: false }, session: "" }
+    }
+    const afterInput = gptPins.gptDisplayPin(model)?.promptCache?.instructions == "after-input" || (identity != null && (identity.major > 6 || (identity.major == 6 && identity.minor >= 2)))
+    if (native && !subscription && afterInput) {
+      return { system: { instructions: split.turn, developer: split.session, developerCacheBreakpoint: false }, session: "" }
+    }
+    return { system: { instructions: behaviourContract.renderOpenaiInstructions(contract), developer: "", developerCacheBreakpoint: false }, session: "" }
+  }
+  const marksSharedPrefix = !subscription && native && identity != null && (identity.major > 5 || (identity.major == 5 && identity.minor >= 6))
+  const turnInInstructions = marksSharedPrefix && identity != null && (identity.major > 6 || (identity.major == 6 && identity.minor >= 2))
+  const session = [split.session, turnInInstructions ? "" : split.turn].filter(part => part != "").join("\n\n")
+  if (native && subscription) {
+    return { system: { instructions: "", developer: split.shared, developerCacheBreakpoint: false }, session }
+  }
+  if (!marksSharedPrefix) {
+    return { system: { instructions: split.shared, developer: "", developerCacheBreakpoint: false }, session }
+  }
+  return { system: { instructions: turnInInstructions ? split.turn : "", developer: split.shared, developerCacheBreakpoint: !breakpointRefused, developerCacheTtl: promptCacheTtl == "30m" ? null : "12h" }, session }
+}

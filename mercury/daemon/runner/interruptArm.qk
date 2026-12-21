@@ -1,0 +1,55 @@
+const INTERRUPT_DEDUPE_CAP = 200
+
+let outcomes: Map<string, bool> = new Map()
+let outcomeOrder: string[] = []
+
+door function haltHostedCrew() {
+  for (const name of crew.names()) crew.halt(name)
+}
+
+door function interruptArm(params: json.Value): bool uses files, shell, random {
+  const opId = wirecore.text(params, "op_id")
+  const known = opId == "" ? null : outcomes.get(opId)
+  if (known != null) {
+    return known
+  }
+  const turnId = wirecore.text(params, "turn_id")
+  if (turnId != "" && turnId != runnerPorts.state().turnId && !runnerRows.holdsTurn(turnId)) {
+    return false
+  }
+  const leaving = hostCut.hostCutWords(flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1")
+  const interrupted = runnerPorts.interrupt(leaving)
+  if (opId != "") {
+    outcomes.set(opId, interrupted)
+    outcomeOrder.push(opId)
+    if (outcomeOrder.length > INTERRUPT_DEDUPE_CAP) {
+      outcomes.delete(outcomeOrder[0])
+      outcomeOrder = outcomeOrder.slice(1)
+    }
+  }
+  const hard = wirecore.at(params, "hard")
+  const stopTasks = hard != null && hard.kind == "bool" && hard.bool
+  const closing = stopTasks && leaving != null
+  runnerRows.interruptHold(closing)
+  if (interrupted) {
+    shellTaskState.interruptLead()
+    kernelManager.interruptLead()
+  }
+  if (stopTasks) {
+    if (closing) haltHostedCrew()
+    for (const task of shellTaskState.all()) {
+      if (task.seat == "" && (closing || task.kind == "bash") && task.backgrounded && (task.status == "running" || task.status == "starting")) {
+        shellTaskState.stopping(task.id, "operator")
+      }
+    }
+  }
+  return interrupted
+}
+
+function cut(): bool {
+  return runnerPorts.interrupted()
+}
+
+function cutWords(): string | null {
+  return runnerPorts.cutWords()
+}

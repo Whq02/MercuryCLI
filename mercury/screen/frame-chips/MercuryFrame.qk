@@ -1,0 +1,64 @@
+function modeBand(mode: permissionMode.PermissionMode, width: int): string[] {
+  if (permissionMode.isDefaultMode(mode)) {
+    return []
+  }
+  const tok = useMercuryTokens.tokens()
+  const symbol = permissionMode.permissionModeSymbol(mode)
+  const line = mode == "sovereign"
+    ? color.bold(`${symbol} sovereign on - all tools approved`, tok.failure)
+    : color.paint(`${symbol} ${permissionMode.permissionModeTitle(mode).toLowerCase()} on`, permissionMode.modeColorOf(mode, useMercuryTokens.theme())) + color.paint(" (shift+tab cycles)", tok.textMuted)
+  return [" " + wrap.clip(line, max(0, width - 2), "\u{2026}")]
+}
+
+function compact(state: AppStateStore.AppState, columns: int, rows: int): string[] uses files, shell {
+  const band = geometry.compactBandRows(columns, rows, sessionAccentState.isCritterShown())
+  if (geometry.compactFrameBudget(columns, max(0, rows - band), state.busy, 0).modelRows == 0) {
+    return []
+  }
+  const tok = useMercuryTokens.tokens()
+  const chip = compactModeChip.compactModeChip(state.permissionMode)
+  let parts: geometry.Part[] = []
+  if (chip != null) {
+    parts.push({ id: "mode", text: chip.text, priority: 4 })
+  }
+  if (state.chrome.zen) {
+    parts.push({ id: "zen", text: "zen", priority: 0 })
+  }
+  const attention = attentionViewModel.cachedAttentionView(state.now)
+  const needs = attention.needsYou > 0 ? `${rowGlyphs.FLAG_ICON} ${needsYouCount.needsYouCount(attention.needsYou)}` : ""
+  const plain = surfaceRoute.chatOnlyBoot() catch { surfaceRoute.chatBootMarked() }
+  const jump = needsYouJump.needsYouJump({ plain, ownOnly: attentionContracts.bucketItems(attention.attention, "needs-you").every(item => item.owner == "command-queue"), boardChord: shortcutFormat.getShortcutDisplay("app:openSurfaceSwitcher", "Global", "ctrl+x c", state.system) })
+  if (needs != "") {
+    parts.push({ id: "attention", text: `${needs}${itemGap.GAP}${jump}`, priority: 3 })
+  }
+  if (band == 0) {
+    parts.push({ id: "model", text: glyphs.truncateToWidth(useDisplayedSessionModel.compactModel(state.model, state.pendingModel), columns), priority: 2 })
+    parts.push({ id: "ctx", text: `ctx ${CompactIdentityBand.contextPercentLabel(state.contextUsedPct)}`, priority: 1 })
+  }
+  const chosen = geometry.shedToFit(parts, columns, itemGap.GAP)
+  if (chosen.length == 0) {
+    return []
+  }
+  const effortRoom = max(0, columns - wrap.width(chosen.map(part => part.text).join(itemGap.GAP)))
+  const effort = state.effort == "" ? "" : `${itemGap.GAP}effort ${state.effort}`
+  let line = ""
+  for (const part of chosen) {
+    if (line != "") {
+      line += color.paint(itemGap.GAP, tok.textMuted)
+    }
+    if (part.id == "mode" && chip != null) {
+      line += color.paint(part.text, chip.tone == "bypass" ? tok.failure : permissionMode.modeColorOf(state.permissionMode, useMercuryTokens.theme()))
+    } else if (part.id == "model") {
+      line += color.paint(part.text, tok.textSecondary) + (effort != "" && wrap.width(effort) <= effortRoom ? color.paint(effort, tok.textSecondary) : "")
+    } else if (part.id == "attention") {
+      line += color.paint(needs, tok.warning) + color.paint(`${itemGap.GAP}${jump}`, tok.textMuted)
+    } else {
+      line += color.paint(part.text, tok.textMuted)
+    }
+  }
+  return [wrap.clip(line, columns, "\u{2026}")]
+}
+
+function rows(state: AppStateStore.AppState, columns: int, rows: int, isCompact: bool): string[] uses files, shell {
+  return isCompact ? compact(state, columns, rows) : modeBand(state.permissionMode, columns)
+}

@@ -1,0 +1,248 @@
+type Footnotes = { session?: int, ruling?: string, supersededBy?: string, supersedes?: string }
+
+const SESSION_SOURCE = regex.compile("(?:^|\\s)s:([A-Za-z0-9_-]+)", "")
+
+function currentLedger(): ledger.Entry[] uses files, shell {
+  const key = mnemePaths.mnemeProjectKey()
+  if (key == null) {
+    return []
+  }
+  const path = mnemePaths.lineagePath(key)
+  return path == null ? [] : ledger.readLedger(path)
+}
+
+function sessionOfSource(source: string): string | null {
+  const m = regex.find(SESSION_SOURCE, source, 0)
+  return m == null ? null : regex.group(m, source, 1)
+}
+
+function sessionOrdinal(session: string | null, sessions: ledger.Entry[]): int | null {
+  if (session == null) {
+    return null
+  }
+  for (const s of sessions) {
+    if (s.sessionId == session || s.sessionId.startsWith(session)) {
+      return s.ordinal
+    }
+  }
+  return null
+}
+
+function expandSeqRange(spec: string): int[] {
+  let out: int[] = []
+  for (const chunk of spec.split(",")) {
+    const bounds = chunk.trim().split("-")
+    const lo = int(bounds[0])
+    const hi = bounds.length > 1 ? int(bounds[1]) : lo
+    if (lo == null || hi == null || bounds.length > 2) {
+      continue
+    }
+    for (let s = lo; s <= hi && s - lo < 10000; s += 1) {
+      out.push(s)
+    }
+  }
+  return out
+}
+
+type RulingRecord = { seq: int, time: string, session: string | null, ordinal: int | null }
+
+type FootnoteContext = { sessions: ledger.Entry[], rulings: RulingRecord[] }
+
+const RULING_SEQ = regex.compile("^seq:(\\d+)$", "")
+
+function entryIndex(docs: mnemeTopicDocs.MnemeTopicDoc[]): Map<int, mnemeTopicDocs.MnemeEntry> {
+  let out: Map<int, mnemeTopicDocs.MnemeEntry> = new Map()
+  for (const doc of docs) {
+    for (const section of doc.sections) {
+      for (const entry of section.entries) {
+        out.set(entry.seq, entry)
+      }
+    }
+    for (const entry of doc.history) {
+      out.set(entry.seq, entry)
+    }
+  }
+  return out
+}
+
+function resolveRulingId(id: string, entries: Map<int, mnemeTopicDocs.MnemeEntry>): mnemeTopicDocs.MnemeEntry | null {
+  const seq = regex.find(RULING_SEQ, id, 0)
+  if (seq != null) {
+    return entries.get(int(regex.group(seq, id, 1) ?? "") ?? -1)
+  }
+  if (id.startsWith("pending:")) {
+    const time = id.slice(8)
+    for (const entry of entries.values()) {
+      if (entry.time == time) {
+        return entry
+      }
+    }
+  }
+  return null
+}
+
+function rulingRecords(docs: mnemeTopicDocs.MnemeTopicDoc[], pins: mnemeUsage.PinRecord[], sessions: ledger.Entry[]): RulingRecord[] {
+  const entries = entryIndex(docs)
+  let out: Map<int, RulingRecord> = new Map()
+  const add = (entry: mnemeTopicDocs.MnemeEntry, ordinal: int | null) => {
+    const prior = out.get(entry.seq)
+    if (prior != null) {
+      if (prior.ordinal == null && ordinal != null) {
+        out.set(entry.seq, { ...prior, ordinal })
+      }
+      return
+    }
+    const session = sessionOfSource(entry.source)
+    out.set(entry.seq, { seq: entry.seq, time: entry.time, session, ordinal: ordinal ?? sessionOrdinal(session, sessions) })
+  }
+  let queue = pins.map(pin => pin.seq)
+  let walked: int[] = []
+  while (queue.length > 0) {
+    const seq = queue.pop() ?? -1
+    if (walked.includes(seq)) {
+      continue
+    }
+    walked.push(seq)
+    const entry = entries.get(seq)
+    if (entry == null) {
+      continue
+    }
+    add(entry, null)
+    const supersedes = entry.supersedes ?? ""
+    if (supersedes != "") {
+      queue.push(...expandSeqRange(supersedes))
+    }
+  }
+  for (const s of sessions) {
+    for (const id of s.rulings) {
+      const entry = resolveRulingId(id, entries)
+      if (entry != null) {
+        add(entry, s.ordinal)
+      }
+    }
+  }
+  let records: RulingRecord[] = []
+  for (const record of out.values()) {
+    records.push(record)
+  }
+  records.sort((a, b) => a.seq - b.seq)
+  return records
+}
+
+function footnoteContext(dir: string, sessions: ledger.Entry[]): FootnoteContext uses files {
+  return { sessions, rulings: rulingRecords(mnemeLibrary.listTopicDocs(dir).concat(mnemeLibrary.listArchiveDocs(dir)), mnemeUsage.readPins(dir), sessions) }
+}
+
+function rulingFor(entry: mnemeTopicDocs.MnemeEntry, session: string | null, ordinal: int | null, ctx: FootnoteContext): int | null {
+  let best: RulingRecord | null = null
+  for (const r of ctx.rulings) {
+    if (r.seq == entry.seq) {
+      continue
+    }
+    const sameSession = (session != null && r.session == session) || (ordinal != null && r.ordinal == ordinal)
+    if (!sameSession || r.time > entry.time) {
+      continue
+    }
+    if (best == null || r.time > best.time || (r.time == best.time && r.seq > best.seq)) {
+      best = r
+    }
+  }
+  return best?.seq
+}
+
+function footnotesOf(entry: mnemeTopicDocs.MnemeEntry, ctx: FootnoteContext): Footnotes {
+  let out: Footnotes = {}
+  const session = sessionOfSource(entry.source)
+  const ordinal = sessionOrdinal(session, ctx.sessions)
+  if (ordinal != null) {
+    out.session = ordinal
+  }
+  const ruling = rulingFor(entry, session, ordinal, ctx)
+  if (ruling != null) {
+    out.ruling = `seq:${ruling}`
+  }
+  const supersedes = entry.supersedes ?? ""
+  if (supersedes != "") {
+    out.supersedes = expandSeqRange(supersedes).map(s => `seq:${s}`).join(", ")
+  }
+  const by = entry.supersededBy
+  if (by != null) {
+    out.supersededBy = `seq:${by}`
+  }
+  return out
+}
+
+function renderFootnotes(f: Footnotes): string {
+  let parts: string[] = []
+  const session = f.session
+  if (session != null) {
+    parts.push(`session ${session} (ledger:${session})`)
+  }
+  const ruling = f.ruling ?? ""
+  if (ruling != "") {
+    parts.push(`ruling ${ruling}`)
+  }
+  const supersedes = f.supersedes ?? ""
+  if (supersedes != "") {
+    parts.push(`supersedes ${supersedes}`)
+  }
+  const by = f.supersededBy ?? ""
+  if (by != "") {
+    parts.push(`superseded by ${by}`)
+  }
+  return parts.join(" \u{b7} ")
+}
+
+function idList(label: string, ids: string[]): string {
+  return ids.length == 0 ? `${label}: none` : `${label} (${ids.length}): ${ids.join(", ")}`
+}
+
+function renderLedgerEntry(s: ledger.Entry, count: int): string {
+  let lines: string[] = [`session ${s.ordinal} of ${count} \u{b7} ${s.sessionId}`]
+  const ended = s.endedAt
+  if (ended == null) {
+    lines.push(`started ${s.startedAt} \u{b7} still open`)
+  } else {
+    const outcome = s.outcome ?? ""
+    lines.push(`started ${s.startedAt} \u{b7} ended ${ended}${outcome == "" ? "" : ` (${outcome})`}`)
+    lines.push(s.engines.length == 0 ? "engines: none recorded" : `engines: ${s.engines.map(e => `${e.model} from ${e.at}`).join("; ")}`)
+  }
+  lines.push(idList("rulings", s.rulings), idList("retained", s.retained), idList("corrected", s.corrected), idList("files", s.files))
+  const handoff = s.handoff
+  if (handoff == null) {
+    lines.push("handoff: no note left")
+  } else {
+    lines.push(handoff.at.trim() != "" ? `handoff (${handoff.at}):` : "handoff:", memoryEvidence.gradeLines(handoff.text, prompts.memoryHandoffGrade()))
+  }
+  return lines.join("\n")
+}
+
+const CITED_SEQ = regex.compile("\\[seq[ :]+(\\d+)\\]", "")
+
+function confirmCitedFacts(text: string, dir: string, now: int): int[] uses files, shell, clock, random {
+  if (!mnemePaths.isMnemeEnabled()) {
+    return []
+  }
+  let cited: int[] = []
+  for (const m of regex.all(CITED_SEQ, text)) {
+    const seq = int(regex.group(m, text, 1) ?? "")
+    if (seq != null && !cited.includes(seq)) {
+      cited.push(seq)
+    }
+  }
+  if (cited.length == 0) {
+    return []
+  }
+  let confirmed: int[] = []
+  for (const doc of mnemeLibrary.listTopicDocs(dir).concat(mnemeLibrary.listArchiveDocs(dir))) {
+    for (const section of doc.sections) {
+      for (const entry of section.entries) {
+        if (cited.includes(entry.seq) && !confirmed.includes(entry.seq)) {
+          confirmed.push(entry.seq)
+        }
+      }
+    }
+  }
+  mnemeUsage.bumpUsage(confirmed, dir, now, false)
+  return confirmed
+}

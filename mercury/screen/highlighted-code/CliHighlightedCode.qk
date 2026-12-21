@@ -1,0 +1,59 @@
+let syntaxOff = false
+let stripped = false
+
+door function settle(off: bool, strip: bool) {
+  syntaxOff = off
+  stripped = strip
+}
+
+door function coloringSkipped(): bool {
+  return syntaxOff
+}
+
+door function colorsStripped(): bool {
+  return stripped
+}
+
+door function holdSyntaxOff(off: bool) {
+  syntaxOff = off
+}
+
+function detect() uses files, shell {
+  const view = wirecore.at(settings.getInitialSettings(), "view")
+  const off = wirecore.at(view, "syntaxOff")
+  settle(off != null && off.kind == "bool" && off.bool, compositor.depth() == "none")
+}
+
+function detabbed(code: string): string {
+  return code.split("\n").map(line => {
+    let tabs = 0
+    while (tabs < line.length && line[tabs] == "\t") {
+      tabs += 1
+    }
+    return repeat("  ", tabs).join("") + line.slice(tabs)
+  }).join("\n")
+}
+
+door function highlightText(language: string, prepared: string): string {
+  if (syntaxOff || stripped || prepared == "" || language == "" || colorize.monochromeThemeActive()) {
+    return prepared
+  }
+  const name = useMercuryTokens.themeName()
+  const dark = name == "true-black" || name == "dark"
+  return grammarInk.highlight(language, prepared, dark)
+}
+
+function dimmed(text: string, dim: bool): string {
+  return dim ? ThemedText.dimColor(text) : text
+}
+
+function CliHighlightedCode(code: string, filePath: string, dim: bool = false, skipColoring: bool = false): string {
+  const prepared = detabbed(code)
+  const painted = skipColoring ? prepared : highlightFile(filePath, prepared)
+  return dimmed(hyperlink.linkifyCodeUrls(painted), dim)
+}
+
+function highlightFile(filePath: string, code: string): string {
+  const entry = grammarFacility.patternLanguageForFile(filePath)
+  return highlightText(entry == null ? filePath : entry.name, code)
+}

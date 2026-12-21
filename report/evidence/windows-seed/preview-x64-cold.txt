@@ -1,0 +1,9 @@
+preview 22b6ca832, windows x64 clone win17c (4 GB, 4 cores), a new tree with no .mercury: build.cmd from the seed
+The system cannot find the path specified.
+has .mercury
+build exit 0
+wall 605 s
+49cedbafac73c4b562524cb4bbf1e5b37bf9d2871b2289694ca7d3214f75701f
+49cedbafac73c4b562524cb4bbf1e5b37bf9d2871b2289694ca7d3214f75701f
+Mercury 2.0.0
+done 0

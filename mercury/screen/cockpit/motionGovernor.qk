@@ -1,0 +1,110 @@
+type Motion = { posture: string, glyphs: bool, reducedMotion: bool, reducedMotionSetting: bool }
+
+function readMotion(): Motion uses files, shell {
+  const posture = motionSetting.readMotionSetting()
+  const off = posture == "off"
+  return { posture, glyphs: liveGlyphs.liveGlyphsEnabled(), reducedMotion: off || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_REDUCED_MOTION")), reducedMotionSetting: off }
+}
+
+function postureLevel(m: Motion): string {
+  return m.posture == "auto" ? automaticLevel() : m.posture
+}
+
+function governedMotionLevel(m: Motion, part: string): string {
+  const glyphs = m.glyphs ? postureLevel(m) : "off"
+  return part == "glyphs" ? glyphs : postureLevel(m)
+}
+
+function idleMotionLevel(m: Motion, part: string, focused: bool): string {
+  return focused ? governedMotionLevel(m, part) : "off"
+}
+
+const TRIP_RUN = 12
+const TRIP_RUN_COST_MS = 600
+const RELEASE_RUN = 48
+const FRAME_BUDGET_MS = 16
+const REDUCED_CEILING_MS = 2000
+
+let reducedPeriodMs = liveGlyphs.REDUCED_TICK_MS
+let reduced = false
+let trip = ""
+let overRun = 0
+let overCostMs = 0
+let overStart = 0
+let drainRun = 0
+let drainCostMs = 0
+let underRun = 0
+
+door function automaticLevel(): string {
+  return reduced ? "reduced" : "full"
+}
+
+door function governorTrip(): string {
+  return trip
+}
+
+function statusMotionWords(m: Motion): string {
+  if (governedMotionLevel(m, "clock") != "reduced") {
+    return ""
+  }
+  return m.posture == "auto" && governorTrip() == "wire" ? `reduced${itemGap.GAP}slow link` : "reduced"
+}
+
+door function period(): int {
+  return reducedPeriodMs
+}
+
+door function noteFrameCost(costMs: int, drainMs: int) {
+  if (reduced) {
+    if (costMs > reducedPeriodMs) {
+      reducedPeriodMs = min(REDUCED_CEILING_MS, reducedPeriodMs * 2)
+    } else if (costMs * 4 < reducedPeriodMs) {
+      reducedPeriodMs = max(REDUCED_FLOOR_MS, reducedPeriodMs / 2)
+    }
+    underRun = costMs <= FRAME_BUDGET_MS && drainMs <= FRAME_BUDGET_MS ? underRun + 1 : 0
+    if (underRun >= RELEASE_RUN) {
+      reduced = false
+      trip = ""
+      reducedPeriodMs = REDUCED_FLOOR_MS
+      underRun = 0
+    }
+    return
+  }
+  drainRun = drainMs > FRAME_BUDGET_MS ? drainRun + 1 : 0
+  drainCostMs = drainRun == 0 ? 0 : drainCostMs + drainMs
+  if (overRun == 0) {
+    overStart = clock.ticks() / 1000000 - costMs
+  }
+  overRun = costMs > FRAME_BUDGET_MS ? overRun + 1 : 0
+  overCostMs = overRun == 0 ? 0 : overCostMs + costMs
+  const slowWire = drainRun >= TRIP_RUN && drainCostMs >= TRIP_RUN_COST_MS
+  const slowPaint = overRun >= TRIP_RUN && overCostMs >= TRIP_RUN_COST_MS
+  if (slowWire || slowPaint) {
+    reduced = slowWire || overCostMs * 2 >= clock.ticks() / 1000000 - overStart
+    trip = !reduced ? "" : slowWire ? "wire" : "paint"
+    overRun = 0
+    overCostMs = 0
+    drainRun = 0
+    drainCostMs = 0
+  }
+}
+
+function frameWait(now: int, tick: int): int {
+  return tick - now % tick
+}
+
+function nextIdleFrame(m: Motion, focused: bool, now: int, tick: int, wait: int): int {
+  const level = idleMotionLevel(m, "clock", focused)
+  if (level == "off" || m.reducedMotion) {
+    return wait
+  }
+  return min(wait, frameWait(now, level == "reduced" ? max(tick, period()) : tick))
+}
+
+const REDUCED_FLOOR_MS = liveGlyphs.REDUCED_TICK_MS
+
+type MotionGovernorFacts = { posture: string, level: string, effective: string, reducedPeriodMs: int }
+
+function motionGovernorFacts(m: Motion): MotionGovernorFacts {
+  return { posture: m.posture, level: automaticLevel(), effective: governedMotionLevel(m, "clock"), reducedPeriodMs: period() }
+}

@@ -1,0 +1,298 @@
+type KeybindingWarning = { type: "parse_error" | "duplicate" | "reserved" | "invalid_context" | "invalid_action", severity: "error" | "warning", message: string, key?: string, context?: string, action?: string, suggestion?: string }
+
+type Token = { value: string, end: int }
+
+const VALID_CONTEXTS = ["Global", "Chat", "Autocomplete", "Confirmation", "Help", "Transcript", "HistorySearch", "Task", "ThemePicker", "Settings", "Tabs", "Attachments", "Footer", "MessageSelector", "DiffDialog", "ModelPicker", "Select", "Extensions", "Atlas"]
+
+const RECOGNISED_MODIFIERS = ["ctrl", "control", "alt", "opt", "option", "shift", "meta"]
+
+const IGNORED_MODIFIERS = ["cmd", "command", "super", "win"]
+
+const CASE_KEPT_CONTEXTS = ["Extensions"]
+
+function isValidContext(context: string): bool {
+  return VALID_CONTEXTS.includes(context)
+}
+
+function isUserConfigContext(context: string): bool {
+  return isValidContext(context)
+}
+
+function isCommandBinding(action: string): bool {
+  if (!action.startsWith("command:") || action.length == 8) {
+    return false
+  }
+  for (let i = 8; i < action.length; i += 1) {
+    const c = action.charCodeAt(i)
+    const lower = c | 32
+    if (!((lower >= 97 && lower <= 122) || (c >= 48 && c <= 57) || c == 58 || c == 45 || c == 95)) {
+      return false
+    }
+  }
+  return true
+}
+
+function validateKeystroke(keystroke: string, context: string | null): KeybindingWarning[] {
+  let hasModifier = false
+  let hasKey = false
+  for (const rawPart of keystroke.split("+")) {
+    const part = rawPart.trim().toLowerCase()
+    if (part == "") {
+      return [{ type: "parse_error", severity: "error", key: keystroke, context, message: `Invalid keystroke "${keystroke}": empty key part`, suggestion: "Remove extra \"+\" characters" }]
+    }
+    if (RECOGNISED_MODIFIERS.includes(part)) {
+      hasModifier = true
+    } else if (!IGNORED_MODIFIERS.includes(part)) {
+      hasKey = true
+    }
+  }
+  if (!hasModifier && !hasKey) {
+    return [{ type: "parse_error", severity: "error", key: keystroke, context, message: `Invalid keystroke "${keystroke}": no key or modifier` }]
+  }
+  return []
+}
+
+function validateBlock(block: json.Value, index: int): KeybindingWarning[] {
+  const blockNumber = index + 1
+  if (block == null || block.kind != "map") {
+    return [{ type: "parse_error", severity: "error", message: `Block ${blockNumber} is not an object` }]
+  }
+  let warnings: KeybindingWarning[] = []
+  let context: string | null = null
+  const named = block.map.get("context")
+  if (named == null || named.kind != "string") {
+    warnings.push({ type: "parse_error", severity: "error", message: `Block ${blockNumber} is missing a "context" string` })
+  } else {
+    context = named.string
+    if (!isValidContext(named.string)) {
+      warnings.push({ type: "invalid_context", severity: "error", context, message: `Unknown context "${named.string}" in block ${blockNumber}`, suggestion: `Valid contexts: ${VALID_CONTEXTS.join(", ")}` })
+    }
+  }
+  const bindings = block.map.get("bindings")
+  if (bindings == null || bindings.kind != "map") {
+    warnings.push({ type: "parse_error", severity: "error", context, message: `Block ${blockNumber} is missing a "bindings" object` })
+    return warnings
+  }
+  for (const keystroke of Object.keys(bindings.map)) {
+    for (const found of validateKeystroke(keystroke, context)) {
+      warnings.push(found)
+    }
+    const action = bindings.map.get(keystroke)
+    if (action == null) {
+      continue
+    }
+    if (action.kind != "string") {
+      warnings.push({ type: "invalid_action", severity: "error", key: keystroke, context, message: `Invalid action for "${keystroke}": expected a string or null` })
+      continue
+    }
+    if (action.string.startsWith("command:")) {
+      if (!isCommandBinding(action.string)) {
+        warnings.push({ type: "invalid_action", severity: "warning", key: keystroke, context, action: action.string, message: `Invalid command binding "${action.string}": only letters, digits, ":", "-" and "_" are allowed after "command:"` })
+      } else if (context != null && context != "Chat" && context != "Global") {
+        warnings.push({ type: "invalid_action", severity: "warning", key: keystroke, context, action: action.string, message: `Command binding "${action.string}" is declared in the ${context} context but commands only run from the chat input (a Chat or Global binding)`, suggestion: "Move it into a \"Chat\" or \"Global\" block" })
+      }
+    }
+  }
+  return warnings
+}
+
+function validateUserConfig(userBlocks: json.Value): KeybindingWarning[] {
+  if (userBlocks == null || userBlocks.kind != "list") {
+    return [{ type: "parse_error", severity: "error", message: "The keybindings file must contain an array of binding blocks", suggestion: "Wrap the blocks in brackets: \"bindings\": [ ... ]" }]
+  }
+  let warnings: KeybindingWarning[] = []
+  for (let index = 0; index < userBlocks.list.length; index += 1) {
+    for (const found of validateBlock(userBlocks.list[index], index)) {
+      warnings.push(found)
+    }
+  }
+  return warnings
+}
+
+function readJsonString(src: string, start: int): Token | null {
+  if (start >= src.length || src[start] != "\"") {
+    return null
+  }
+  let i = start + 1
+  while (i < src.length) {
+    const ch = src[i]
+    if (ch == "\\") {
+      i += 2
+      continue
+    }
+    if (ch == "\"") {
+      let value = src.slice(start + 1, i)
+      const parsed = json.parse(src.slice(start, i + 1)) catch {
+        return { value, end: i + 1 }
+      }
+      if (parsed != null && parsed.kind == "string") {
+        value = parsed.string
+      }
+      return { value, end: i + 1 }
+    }
+    i += 1
+  }
+  return null
+}
+
+function skipWhitespace(src: string, pos: int): int {
+  let i = pos
+  while (i < src.length) {
+    const ch = src[i]
+    if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r") {
+      i += 1
+    } else {
+      break
+    }
+  }
+  return i
+}
+
+function contextAt(prefix: string, at: int): string | null {
+  const colon = skipWhitespace(prefix, at + 9)
+  if (colon >= prefix.length || prefix[colon] != ":") {
+    return null
+  }
+  const open = skipWhitespace(prefix, colon + 1)
+  const token = readJsonString(prefix, open)
+  return token == null ? null : token.value
+}
+
+function findPrecedingContext(prefix: string): string {
+  let at = prefix.lastIndexOf("\"context\"")
+  while (at >= 0) {
+    const found = contextAt(prefix, at)
+    if (found != null) {
+      return found
+    }
+    at = at == 0 ? -1 : prefix.lastIndexOf("\"context\"", at - 1)
+  }
+  return "(unknown context)"
+}
+
+function checkDuplicateKeysInJson(jsonString: string): KeybindingWarning[] {
+  let warnings: KeybindingWarning[] = []
+  let i = 0
+  while (i < jsonString.length) {
+    if (jsonString[i] != "\"") {
+      i += 1
+      continue
+    }
+    const keyStart = i
+    const token = readJsonString(jsonString, i)
+    if (token == null) {
+      break
+    }
+    i = token.end
+    const colonPos = skipWhitespace(jsonString, i)
+    if (token.value != "bindings" || colonPos >= jsonString.length || jsonString[colonPos] != ":") {
+      continue
+    }
+    const openPos = skipWhitespace(jsonString, colonPos + 1)
+    if (openPos >= jsonString.length || jsonString[openPos] != "{") {
+      continue
+    }
+    const context = findPrecedingContext(jsonString.slice(0, keyStart))
+    let counts: Map<string, int> = new Map()
+    let depth = 1
+    let p = openPos + 1
+    while (p < jsonString.length && depth > 0) {
+      const ch = jsonString[p]
+      if (ch == "\"") {
+        const str = readJsonString(jsonString, p)
+        if (str == null) {
+          break
+        }
+        p = str.end
+        if (depth == 1) {
+          const after = skipWhitespace(jsonString, p)
+          if (after < jsonString.length && jsonString[after] == ":") {
+            const count = (counts.get(str.value) ?? 0) + 1
+            counts.set(str.value, count)
+            if (count == 2) {
+              warnings.push({ type: "duplicate", severity: "warning", key: str.value, context, message: `Duplicate key "${str.value}" in ${context} bindings \u{2014} JSON keeps the last value` })
+            }
+            p = after + 1
+          }
+        }
+        continue
+      }
+      if (ch == "{") {
+        depth += 1
+      } else if (ch == "}") {
+        depth -= 1
+      }
+      p += 1
+    }
+    i = p
+  }
+  return warnings
+}
+
+function duplicateKeyOf(context: string, key: string): string {
+  const bare = key.trim()
+  return CASE_KEPT_CONTEXTS.includes(context) && bare.length == 1 ? bare : reservedShortcuts.normalizeKeyForComparison(key)
+}
+
+function checkDuplicates(blocks: keysTypes.KeybindingBlock[]): KeybindingWarning[] {
+  let warnings: KeybindingWarning[] = []
+  let seenByContext: Map<string, Map<string, string | null>> = new Map()
+  for (const block of blocks) {
+    let seen: Map<string, string | null> = seenByContext.get(block.context) ?? new Map()
+    for (const [key, action] of block.bindings) {
+      const normalized = duplicateKeyOf(block.context, key)
+      if (seen.has(normalized)) {
+        const previous = seen.get(normalized)
+        if (previous != action) {
+          warnings.push({ type: "duplicate", severity: "warning", key, context: block.context, action, message: `"${key}" in ${block.context} was already bound to ${previous ?? "(unbind)"}; only the last binding is used` })
+        }
+      }
+      seen.set(normalized, action)
+    }
+    seenByContext.set(block.context, seen)
+  }
+  return warnings
+}
+
+function checkReservedShortcuts(bindings: keysTypes.ParsedBinding[], system: string): KeybindingWarning[] {
+  let reservedByKey: Map<string, reservedShortcuts.ReservedShortcut> = new Map()
+  for (const entry of reservedShortcuts.getReservedShortcuts(system)) {
+    reservedByKey.set(reservedShortcuts.normalizeKeyForComparison(entry.key), entry)
+  }
+  let warnings: KeybindingWarning[] = []
+  for (const binding of bindings) {
+    const rendered = keysParser.chordToString(binding.chord)
+    const entry = reservedByKey.get(reservedShortcuts.normalizeKeyForComparison(rendered))
+    if (entry == null) {
+      continue
+    }
+    warnings.push({ type: "reserved", severity: entry.severity, key: rendered, context: binding.context, action: binding.action, message: `"${rendered}" is reserved: ${entry.reason}` })
+  }
+  return warnings
+}
+
+function userBindingsForValidation(blocks: keysTypes.KeybindingBlock[]): keysTypes.ParsedBinding[] {
+  return keysParser.parseBindings(blocks)
+}
+
+function validateBindings(userBlocks: json.Value, blocks: keysTypes.KeybindingBlock[] | null, system: string): KeybindingWarning[] {
+  let warnings = validateUserConfig(userBlocks)
+  if (blocks != null) {
+    for (const found of checkDuplicates(blocks)) {
+      warnings.push(found)
+    }
+    for (const found of checkReservedShortcuts(userBindingsForValidation(blocks), system)) {
+      warnings.push(found)
+    }
+  }
+  let seen: string[] = []
+  let out: KeybindingWarning[] = []
+  for (const w of warnings) {
+    const id = `${w.type}\x00${w.key ?? ""}\x00${w.context ?? ""}`
+    if (!seen.includes(id)) {
+      seen.push(id)
+      out.push(w)
+    }
+  }
+  return out
+}

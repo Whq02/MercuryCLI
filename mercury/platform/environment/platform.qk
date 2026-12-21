@@ -1,0 +1,39 @@
+type Platform = "macos" | "windows" | "wsl" | "linux" | "unknown"
+
+let known: Platform | null = null
+
+door function heldPlatform(): Platform | null {
+  return known
+}
+
+door function keepPlatform(found: Platform) {
+  known = found
+}
+
+function getPlatform(): Platform uses files {
+  const held = heldPlatform()
+  if (held != null) {
+    return held
+  }
+  const found = readPlatform()
+  keepPlatform(found)
+  return found
+}
+
+function readPlatform(): Platform uses files {
+  const system = files.system()
+  if (system == "macos") {
+    return "macos"
+  }
+  if (system == "windows") {
+    return "windows"
+  }
+  if (system != "linux") {
+    return "unknown"
+  }
+  const version = files.read("/proc/version") catch {
+    return "linux"
+  }
+  const lower = version.toLowerCase()
+  return lower.includes("microsoft") || lower.includes("wsl") ? "wsl" : "linux"
+}

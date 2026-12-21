@@ -1,0 +1,41 @@
+const TESTER_DOOR_URL = "https://mercury-cli.ai/report"
+const TESTER_DOOR_LINE = `Something broke? ${TESTER_DOOR_URL}`
+
+cache(256) let shown: Set<string> = new Set()
+
+function toolErroredOutsideADenial(history: dialog.Turn[]): bool {
+  for (const turn of history) {
+    if (turn.role != "user") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind == "result" && part.failed && !rejectionText.isDenialResultText(part.text)) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function sessionSawFailure(history: dialog.Turn[], now: int): bool {
+  const recap = awaySummary.buildAwayRecap(history, null, now, null)
+  return recap != null && (recap.endedOnError || toolErroredOutsideADenial(history))
+}
+
+function focusedSessionSawFailure(now: int): bool {
+  return focusedConnector.hasFocusedSession() && sessionSawFailure(focusedConnector.records(), now)
+}
+
+door function takeTesterDoor(): string | null uses files, shell, clock, random {
+  const sessionId = focusedConnector.conversationIdHere()
+  if (!focusedSessionSawFailure(clock.now()) || shown.has(sessionId)) {
+    return null
+  }
+  shown.add(sessionId)
+  return TESTER_DOOR_LINE
+}
+
+function farewellWithTesterDoor(message: string): string uses files, shell, clock, random {
+  const line = takeTesterDoor()
+  return line == null ? message : `${message}\n${line}`
+}

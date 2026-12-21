@@ -1,0 +1,123 @@
+type MergeProfile = { protectedKey: string, sides: mnemePolarity.Side[], windows: Map<string, string>, shingles: string[] }
+
+const CONSOLIDATE_SIMILARITY_THRESHOLD: float = 0.8
+const PROTECTED_WINDOW = 4
+const TOKEN = regex.compile("[\\p{L}\\p{N}]+(?:['./_-][\\p{L}\\p{N}]+)*", "u")
+const NEGATION = regex.compile("^(no|not|never|without|cannot|neither|nor)$", "")
+const MARKED = regex.compile("[0-9/_.-]", "")
+const EDGE = regex.compile("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$", "u")
+const PROPER = regex.compile("^\\p{Lu}[\\p{L}\\p{N}'\u{2019}-]*$", "u")
+const SPACES = regex.compile("\\s+", "")
+
+function shingleTokens(text: string): string[] {
+  const lowered = text.toLowerCase().split("\u{2019}").join("'")
+  return regex.all(TOKEN, lowered).map(m => mnemeText.stemLookupToken(lowered.slice(m.start, m.end)))
+}
+
+function shingles(tokens: string[]): string[] {
+  const width = tokens.length < 3 ? tokens.length : 3
+  let out: string[] = []
+  if (width == 0) {
+    return out
+  }
+  for (let i = 0; i <= tokens.length - width; i += 1) {
+    const shingle = tokens.slice(i, i + width).join("\u{0}")
+    if (!out.includes(shingle)) {
+      out.push(shingle)
+    }
+  }
+  return out
+}
+
+function sharedShare(a: string[], b: string[]): float {
+  const zero: float = 0
+  if (a.length == 0 || b.length == 0) {
+    return zero
+  }
+  let count = 0
+  for (const word of a) {
+    if (b.includes(word)) {
+      count += 1
+    }
+  }
+  const shared: float = count
+  const union: float = a.length + b.length - count
+  return shared / union
+}
+
+function properNames(text: string): string[] {
+  let names: string[] = []
+  for (const sentence of mnemeText.sentencesOf(text)) {
+    const words = regex.split(SPACES, sentence)
+    for (const word of words.slice(1)) {
+      const core = regex.replace(EDGE, word, "")
+      if (mnemeTopicDocs.utf16Length(core) > 1 && regex.test(PROPER, core)) {
+        names.push(core.toLowerCase())
+      }
+    }
+  }
+  return names
+}
+
+function protectedAmong(tokens: string[], text: string): string[] {
+  let words: string[] = []
+  for (let at = 0; at < tokens.length; at += 1) {
+    const word = tokens[at]
+    if (regex.test(NEGATION, word) || word.endsWith("n't")) {
+      words.push(tokens.slice(at, at + PROTECTED_WINDOW).join(" "))
+    } else if (regex.test(MARKED, word)) {
+      words.push(word)
+    }
+  }
+  let out = words.concat(properNames(text))
+  out.sort()
+  return out
+}
+
+function polarityWindows(tokens: string[]): Map<string, string> {
+  const polar = mnemePolarity.polarityWords()
+  let windows: Map<string, string[]> = new Map()
+  for (let at = 0; at < tokens.length; at += 1) {
+    const word = tokens[at]
+    if (polar.includes(word)) {
+      let list = windows.get(word) ?? []
+      list.push(tokens.slice(at, at + PROTECTED_WINDOW).join(" "))
+      windows.set(word, list)
+    }
+  }
+  let out: Map<string, string> = new Map()
+  for (const [word, list] of windows) {
+    let sorted = list
+    sorted.sort()
+    out.set(word, sorted.join("\u{0}"))
+  }
+  return out
+}
+
+function mergeProfile(text: string): MergeProfile {
+  const tokens = shingleTokens(text)
+  return { protectedKey: protectedAmong(tokens, text).join("\u{0}"), sides: mnemePolarity.polaritySides(mnemeText.wordsOf(text)), windows: polarityWindows(tokens), shingles: shingles(tokens) }
+}
+
+function polarityApart(left: MergeProfile, right: MergeProfile): bool {
+  if (mnemePolarity.flippedPolarity(left.sides, right.sides) != null) {
+    return true
+  }
+  for (const [word, mine] of left.windows) {
+    const other = right.windows.get(word)
+    if (other != null && other != mine) {
+      return true
+    }
+  }
+  return false
+}
+
+function profilesMerge(left: MergeProfile, right: MergeProfile): bool {
+  if (left.protectedKey != right.protectedKey) {
+    return false
+  }
+  if (polarityApart(left, right)) {
+    return false
+  }
+  return sharedShare(left.shingles, right.shingles) >= CONSOLIDATE_SIMILARITY_THRESHOLD
+}

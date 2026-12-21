@@ -1,0 +1,170 @@
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "repo", describe: prompts.RESOURCE_REPO_DESCRIBE, resolve: (ref, ctx) => resolveRepo(ref, ctx.cwd) }
+
+const CHILDREN: resourceContracts.ResourceChild[] = [
+  { ref: "mercury://repo/branch", title: "branch", summary: "branch · head · upstream relation" },
+  { ref: "mercury://repo/pr", title: "pull request", summary: "the current branch's PR (host)" },
+  { ref: "mercury://repo/checks", title: "checks", summary: "check rows for the current PR (host)" },
+  { ref: "mercury://repo/review/context", title: "review context", summary: "composed review input" },
+  { ref: "mercury://repo/review/latest", title: "latest review", summary: "the latest typed review record" }
+]
+
+function unavailable(failure: repoHost.Unavailable): resourceContracts.ResourceResult {
+  return resourceContracts.missing("unavailable", failure.remedy == "" ? failure.note : `${failure.note} — remedy: ${failure.remedy}`)
+}
+
+function absent(note: string): resourceContracts.ResourceResult {
+  return resourceContracts.missing("absent", note)
+}
+
+function indexOf(raw: string): int | null {
+  if (raw.trim() == "") return 0
+  const n = parseInt(raw.trim())
+  return n != null && n >= -9007199254740991 && n <= 9007199254740991 ? n : null
+}
+
+function local(root: string, branchOnly: bool): resourceContracts.ResourceResult uses files, shell {
+  const s = repoHost.localRepoSummary(root)
+  if (s.state != "ok") return unavailable(s)
+  const head = s.head.slice(0, 8)
+  const upstream = s.upstream ?? ""
+  if (branchOnly) {
+    const relation = upstream == "" ? "NO upstream (never pushed or detached)" : `upstream ${upstream} (+${s.ahead ?? 0} ahead, -${s.behind ?? 0} behind)`
+    return resourceContracts.found({ ref: "mercury://repo/branch", kind: "repo", title: s.branch, summary: `head ${head} · ${relation}`, mutable: false, structured: wirecore.parse(json.stringify(s)) })
+  }
+  const relation = upstream == "" ? "no upstream" : `${upstream} +${s.ahead ?? 0} -${s.behind ?? 0}`
+  return resourceContracts.found({ ref: "mercury://repo", kind: "repo", title: `repository @ ${s.branch}`, summary: `${s.branch} @ ${head} · ${relation} · ${s.clean ? "clean" : "dirty"}`, mutable: false, children: CHILDREN })
+}
+
+function prDiff(root: string, n: int | null, indexRaw: string | null, cursor: int): resourceContracts.ResourceResult uses files, shell, clock {
+  const prefix = `mercury://repo/pr${n == null ? "" : `/${n}`}/diff`
+  const index = indexRaw == null ? null : indexOf(indexRaw)
+  if (indexRaw != null && (index == null || index < 0)) return absent(`'${indexRaw}' is not a diff file index`)
+  const listing = repoHost.fetchPrDiffFiles(root, n)
+  if (listing.state != "ok") return unavailable(listing)
+  if (index == null) {
+    const children: resourceContracts.ResourceChild[] = listing.files.slice(0, 30).map(f => ({ ref: `${prefix}/${f.index}`, title: f.path, summary: `+${f.additions} -${f.deletions} · ${f.hunks} hunk(s)` }))
+    return resourceContracts.found({ ref: prefix, kind: "repo", title: "PR diff (paginated per file)", summary: `${listing.totalFiles} changed file(s)${listing.bounded ? " · BOUNDED parse — per-file pages may be incomplete" : ""}`, mutable: false, structured: wirecore.parse(json.stringify(listing.files)), children })
+  }
+  if (index >= listing.files.length) return absent(`diff file index ${index} out of range (${listing.files.length} files)`)
+  const page = repoHost.fetchPrDiffPage(root, listing.files[index].path, cursor, n)
+  if (page.state != "ok") return unavailable(page)
+  const incomplete = page.incompleteNote ?? ""
+  const text = `${incomplete == "" ? "" : `INCOMPLETE: ${incomplete}\n\n`}${page.lines.join("\n")}`
+  return resourceContracts.found({ ref: `${prefix}/${index}${page.page > 0 ? `?cursor=${page.page}` : ""}`, kind: "repo", title: `${page.file} (page ${page.page + 1}/${page.pages})`, summary: `+${page.additions} -${page.deletions}${incomplete == "" ? "" : " · INCOMPLETE (bounded parse)"}`, mutable: false, text })
+}
+
+function bodyText(url: string | null, body: string): string {
+  return `${url == null || url == "" ? "" : url + "\n"}\n${body == "" ? "(no body)" : body}`
+}
+
+function pullRequest(root: string, n: int | null): resourceContracts.ResourceResult uses files, shell, clock {
+  const out = repoHost.fetchPr(root, n)
+  if (out.state != "ok") return unavailable(out)
+  const p = out.pr
+  const files = p.files.map(f => `  ${f.path} +${f.additions} -${f.deletions}`)
+  const count = p.files.length
+  const title = `files (${count}${p.filesTruncated > 0 ? ` of ${count + p.filesTruncated}` : ""}):`
+  const text = [bodyText(p.url, p.body), "", title, ...files].join("\n")
+  return resourceContracts.found({ ref: `mercury://repo/pr/${p.number}`, kind: "repo", title: `PR #${p.number}: ${p.title}`, summary: `${p.state} · ${p.headRefName} → ${p.baseRefName} · ${count} file(s)${p.filesTruncated > 0 ? ` (+${p.filesTruncated} truncated)` : ""}`, version: `${p.number}`, mutable: false, structured: wirecore.parse(json.stringify(p)), text, children: [{ ref: `mercury://repo/checks/${p.number}`, title: "checks", summary: "check rows for this PR" }] })
+}
+
+function checks(root: string, n: int | null): resourceContracts.ResourceResult uses files, shell, clock {
+  const out = repoHost.fetchChecks(root, n)
+  if (out.state != "ok") return unavailable(out)
+  const text = out.checks.map(c => `${c.name}\t${c.status}${(c.duration ?? "") == "" ? "" : `\t${c.duration}`}${(c.link ?? "") == "" ? "" : `\t${c.link}`}`).join("\n")
+  return resourceContracts.found({ ref: `mercury://repo/checks${n == null ? "" : `/${n}`}`, kind: "repo", title: "checks", summary: `${out.checks.length} check row(s)${out.truncated > 0 ? ` (+${out.truncated} truncated)` : ""}`, mutable: false, structured: wirecore.parse(json.stringify(out.checks)), text })
+}
+
+function stateOf(status: string, conclusion: string): string {
+  return conclusion == "" ? status : `${status} / ${conclusion}`
+}
+
+function runs(root: string, limit: int | null): resourceContracts.ResourceResult uses files, shell, clock {
+  const out = repoHost.fetchRuns(root, limit)
+  if (out.state != "ok") return unavailable(out)
+  const children: resourceContracts.ResourceChild[] = out.runs.map(r => ({ ref: `mercury://repo/run/${r.id}`, title: `${r.workflow} · ${r.title}`, summary: `${stateOf(r.status, r.conclusion)} · ${r.branch}` }))
+  return resourceContracts.found({ ref: "mercury://repo/runs", kind: "repo", title: "workflow runs", summary: `${out.runs.length} run(s)`, mutable: true, structured: wirecore.parse(json.stringify(out.runs)), children })
+}
+
+function run(root: string, id: string): resourceContracts.ResourceResult uses files, shell, clock {
+  if (id == "") return absent("mercury://repo/run/<id> needs a run id")
+  const out = repoHost.fetchRun(root, id, false)
+  if (out.state != "ok") return unavailable(out)
+  const r = out.run
+  const state = stateOf(r.status, r.conclusion)
+  let lines = [r.title, state]
+  for (const job of r.jobs) lines.push(`  ${job.name}: ${stateOf(job.status, job.conclusion)}`)
+  const url = r.url
+  if (url != null && url != "") lines.push(url)
+  return resourceContracts.found({ ref: `mercury://repo/run/${r.id}`, kind: "repo", title: `run ${r.id} (${r.workflow})`, summary: `${state} · ${r.title}`, version: r.id, mutable: r.status != "completed", structured: wirecore.parse(json.stringify(r)), text: lines.join("\n") })
+}
+
+function review(root: string, sub: string): resourceContracts.ResourceResult uses files, shell, clock, random, screen, network {
+  if (sub == "context") {
+    const out = repoHost.composeReviewContext(root, null)
+    if (out.state != "ok") return unavailable(out)
+    const c = out.context
+    let lines: string[] = []
+    if ((c.prTitle ?? "") != "") {
+      lines.push(`PR: ${c.prTitle}`)
+      lines.push("")
+    }
+    lines.push("files:")
+    for (const file of c.files) lines.push(`  ${file.path} +${file.additions} -${file.deletions}`)
+    lines.push("")
+    lines.push(`impact: ${c.impactRef}`)
+    lines.push(`diagnostics: ${c.diagnosticsNote}`)
+    if (c.unavailable.length > 0) {
+      lines.push("")
+      lines.push(`unavailable: ${c.unavailable.join(" · ")}`)
+    }
+    return resourceContracts.found({ ref: "mercury://repo/review/context", kind: "repo", title: `review context (${c.scope})`, summary: `${c.files.length} file(s) · ${c.hunkCount} hunk(s)${c.truncated ? " (bounded)" : ""} · ${c.diagnosticsNote}`, mutable: false, structured: wirecore.parse(json.stringify(c)), text: lines.join("\n") })
+  }
+  if (sub != "latest") return absent(`mercury://repo/review/<context|latest> (got '${sub}')`)
+  const record = repoHost.latestReview(root) catch {
+    return resourceContracts.missing("unavailable", "the latest review record could not be read")
+  }
+  if (record == null) return absent('no recorded review yet — record one with Git op:"reviewRecord"')
+  let lines: string[] = []
+  for (const f of record.findings) {
+    lines.push(`${lines.length + 1}. [${f.class}/${f.severity}] ${f.path}:${f.range} — ${f.claim}\n   evidence: ${f.evidence}\n   next: ${f.nextAction}`)
+  }
+  if (lines.length == 0) {
+    lines.push("no supported findings.")
+    lines.push(`inspected: ${record.inspected.join(", ")}`)
+    const note = record.note
+    if (note != null && note != "") lines.push(note)
+  }
+  return resourceContracts.found({ ref: "mercury://repo/review/latest", kind: "repo", title: `review ${record.id} (${record.scope})`, summary: `${record.findings.length} finding(s) · inspected ${record.inspected.length} item(s)`, version: record.id, mutable: false, structured: wirecore.parse(json.stringify(record)), text: lines.join("\n") })
+}
+
+function resolveRepo(ref: resourceContracts.ParsedRef, root: string): resourceContracts.ResourceResult uses files, shell, clock, random, screen, network {
+  if (!repoHost.repoHostEnabled()) return resourceContracts.missing("unavailable", "repository-host resources are disabled (MERCURY_REPO_HOST=0)")
+  const parts = ref.id.split("/")
+  const head = parts[0]
+  const arg = parts.length > 1 ? parts[1] : ""
+  if (head == "" || head == "branch") return local(root, head == "branch")
+  if (head == "pr" || head == "checks") {
+    const numbered = parts.length > 1 && (head == "checks" || arg != "diff")
+    const n = numbered ? indexOf(arg) : null
+    if (numbered && n == null) return absent(`'${arg}' is not a PR number`)
+    if (head == "checks") return checks(root, n)
+    const at = numbered ? 2 : 1
+    if (parts.length > at && parts[at] == "diff") {
+      return prDiff(root, n, parts.length > at + 1 ? parts[at + 1] : null, ref.selectors.cursor ?? 0)
+    }
+    return pullRequest(root, n)
+  }
+  if (head == "issue") {
+    const n = parts.length > 1 ? indexOf(arg) : null
+    if (n == null) return absent(`mercury://repo/issue/<n> needs a number (got '${arg}')`)
+    const out = repoHost.fetchIssue(root, n)
+    if (out.state != "ok") return unavailable(out)
+    const issue = out.issue
+    return resourceContracts.found({ ref: `mercury://repo/issue/${issue.number}`, kind: "repo", title: `issue #${issue.number}: ${issue.title}`, summary: issue.state, version: `${issue.number}`, mutable: false, structured: wirecore.parse(json.stringify(issue)), text: bodyText(issue.url, issue.body) })
+  }
+  if (head == "runs") return runs(root, ref.selectors.limit)
+  if (head == "run") return run(root, arg)
+  if (head == "review") return review(root, arg)
+  return absent(`unknown repo resource '${ref.id}' — try mercury://repo`)
+}

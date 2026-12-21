@@ -1,0 +1,229 @@
+type IssueKind = "tester" | "bug" | "provider" | "feature"
+
+type IssueFieldSource = "auto" | "words" | "ask" | "health"
+
+type IssueField = { id: string, label: string, source: IssueFieldSource, prompt?: string, required?: bool }
+
+type IssueForm = { kind: IssueKind, template: string, name: string, description: string, titlePrefix: string, fields: IssueField[] }
+
+type RecentError = { error: string, timestamp: string }
+
+type NoGhParagraphInput = { note: string, remedy: string, slug: string, draftPath: string | null, bodyPath: string | null }
+
+type UrlEntry = { id: string, words: bool, encoded: string }
+
+const ISSUE_KINDS: IssueKind[] = ["tester", "bug", "provider", "feature"]
+
+const REPORT_TEMPLATE = "bug_report.yml"
+const NOT_STATED = "(not stated)"
+const TITLE_CAP = 200
+const SECTION_HEADING = "### "
+const RECENT_ERRORS_MAX = 20
+const RECENT_ERROR_CHARS = 500
+const ISSUE_FORM_URL_CAP = 7250
+const URL_CUT_NOTE = " \u{2026} (cut to fit the link; the local draft has the rest)"
+
+const SPACES = regex.compile("\\s+", "")
+const BRACKETED = regex.compile("^\\[[^\\]]*\\]\\s*", "")
+const TICKS = regex.compile("`+", "")
+
+const VERSION_FIELD: IssueField = { id: "version", label: "Version", source: "auto" }
+const PLATFORM_FIELD: IssueField = { id: "platform", label: "OS and terminal", source: "auto" }
+const HEALTH_FIELD: IssueField = { id: "health", label: "health --json", source: "health" }
+
+const ISSUE_FORMS: Record<IssueKind, IssueForm> = {
+  tester: {
+    kind: "tester",
+    template: REPORT_TEMPLATE,
+    name: "Tester report",
+    description: "A short report of what you tried and what broke.",
+    titlePrefix: "[tester] ",
+    fields: [
+      { id: "os", label: "Your OS", source: "auto" },
+      { id: "tried", label: "What you tried", source: "words", prompt: "The task or command, in your own words. Add your OS version here if you know it." },
+      { id: "broke", label: "What broke", source: "ask", required: true, prompt: "What happened instead, including any error text. Do not paste credentials or private files." },
+      VERSION_FIELD
+    ]
+  },
+  bug: {
+    kind: "bug",
+    template: REPORT_TEMPLATE,
+    name: "Bug report",
+    description: "Something behaves wrongly.",
+    titlePrefix: "[bug] ",
+    fields: [
+      VERSION_FIELD,
+      { id: "os", label: "OS and terminal", source: "auto" },
+      { id: "install", label: "How Mercury was installed", source: "auto" },
+      { id: "tried", label: "Steps to reproduce", source: "words", prompt: "Exactly what you did, from boot to the failure, one step per line." },
+      { id: "expected", label: "What you expected", source: "ask" },
+      { id: "broke", label: "What happened instead", source: "ask", prompt: "A pasted transcript of the failing screen helps; prefer text over an image when you can." },
+      HEALTH_FIELD
+    ]
+  },
+  provider: {
+    kind: "provider",
+    template: "provider_or_model_report.yml",
+    name: "Provider or model report",
+    description: "A sign-in door, a model row, a refusal or a warning that reads wrong.",
+    titlePrefix: "[provider] ",
+    fields: [
+      { id: "family", label: "Provider family", source: "auto" },
+      { id: "model", label: "The model row", source: "auto" },
+      { id: "where", label: "Where it happened", source: "ask", prompt: "The first-run walk, /logins or /accounts, /model, a chat turn, a mercury run command, /health, or somewhere else." },
+      { id: "text", label: "The exact refusal or warning text", source: "ask", prompt: "Paste it verbatim; the wording names the door and the cause." },
+      VERSION_FIELD,
+      PLATFORM_FIELD,
+      { id: "steps", label: "Steps to reproduce", source: "words", prompt: "From boot to the refusal or warning, one step per line." },
+      HEALTH_FIELD
+    ]
+  },
+  feature: {
+    kind: "feature",
+    template: "feature_request.yml",
+    name: "Feature request",
+    description: "Something Mercury should do and does not.",
+    titlePrefix: "[feature] ",
+    fields: [
+      { id: "task", label: "What you are trying to do", source: "words", prompt: "Describe the task you want to accomplish in your own words." },
+      { id: "today", label: "What happens today", source: "ask", prompt: "What Mercury does now when you try, and any workaround you use." },
+      { id: "proposal", label: "What you would like", source: "ask", prompt: "The behaviour you want, and where in the product it belongs (a screen, a command, a flag)." },
+      VERSION_FIELD,
+      PLATFORM_FIELD,
+      { id: "steps", label: "Steps to reach the gap", source: "ask", prompt: "How you get to the place where the feature is missing, one step per line." }
+    ]
+  }
+}
+
+function promptedFields(form: IssueForm): IssueField[] {
+  return form.fields.filter(f => f.source == "words").concat(form.fields.filter(f => f.source == "ask"))
+}
+
+function fullIssueTitle(form: IssueForm, drafted: string): string {
+  let text = regex.replace(SPACES, drafted, " ").trim()
+  while (regex.test(BRACKETED, text)) {
+    text = regex.replace(BRACKETED, text, "")
+  }
+  if (text == "") {
+    text = `${form.name} from Mercury`
+  }
+  let characters: string[] = []
+  for (const c of text) {
+    characters.push(c)
+  }
+  if (characters.length > TITLE_CAP) {
+    text = `${characters.slice(0, TITLE_CAP - 1).join("").trimEnd()}\u{2026}`
+  }
+  return `${form.titlePrefix}${text}`
+}
+
+function fence(text: string): string {
+  let width = 3
+  for (const m of regex.all(TICKS, text)) {
+    width = max(width, m.end - m.start + 1)
+  }
+  const ticks = repeat("`", width).join("")
+  return `${ticks}text\n${text}\n${ticks}`
+}
+
+function sectionText(field: IssueField, values: Map<string, string>): string {
+  const raw = (values.get(field.id) ?? "").split("\r\n").join("\n").trim()
+  if (raw == "") {
+    return NOT_STATED
+  }
+  return field.source == "health" ? fence(raw) : raw
+}
+
+function recentErrorsBlock(errors: RecentError[]): string {
+  if (errors.length == 0) {
+    return "(none in this session)"
+  }
+  const kept = errors.slice(max(0, errors.length - RECENT_ERRORS_MAX))
+  const rows = kept.map(e => {
+    const one = regex.replace(SPACES, e.error, " ").trim()
+    const cut = utf8.count(one) > RECENT_ERROR_CHARS ? `${utf8.slice(one, 0, RECENT_ERROR_CHARS)}\u{2026}` : one
+    return `${e.timestamp}  ${cut}`
+  })
+  const omitted = errors.length - kept.length
+  return fence(rows.join("\n") + (omitted > 0 ? `\n(${omitted} earlier error${omitted == 1 ? "" : "s"} omitted)` : ""))
+}
+
+function composeIssueBody(form: IssueForm, values: Map<string, string>, recentErrors: RecentError[]): string {
+  let parts: string[] = []
+  for (const field of form.fields) {
+    parts.push(`${SECTION_HEADING}${field.label}\n${sectionText(field, values)}`)
+  }
+  if (form.kind != "tester") {
+    parts.push(`<details>\n<summary>Recent errors (redacted)</summary>\n\n${recentErrorsBlock(recentErrors)}\n\n</details>`)
+  }
+  parts.push(`_Filed from inside Mercury (\`/${form.kind == "tester" ? "bug --short" : form.kind == "bug" ? "bug" : "feedback"}\`). The session transcript stays in the reporter's local draft and was not sent._`)
+  return `${parts.join("\n\n")}\n`
+}
+
+function noGhParagraph(i: NoGhParagraphInput): string {
+  const where = i.bodyPath != null && i.draftPath != null
+    ? `The body to paste is at ${i.bodyPath} and the local draft (with the transcript) at ${i.draftPath}.`
+    : "The draft file could not be written (see the error log)."
+  return `The issue was not filed: ${i.note} \u{2014} ${i.remedy}. ${where}${i.slug != "" ? ` File it by hand at https://github.com/${i.slug}/issues.` : ""}`
+}
+
+function percentSafeCut(encoded: string, budget: int): string {
+  if (encoded.length <= budget) {
+    return encoded
+  }
+  let length = 0
+  for (const character of webUrl.decodeURIComponent(encoded) ?? "") {
+    const size = webUrl.encodeURIComponent(character).length
+    if (length + size > budget) {
+      break
+    }
+    length += size
+  }
+  return encoded.slice(0, length)
+}
+
+function healthPointer(bodyPath: string | null): string {
+  return bodyPath != null
+    ? `paste the health --json block here from the local draft: ${bodyPath}`
+    : "paste the output of `mercury health --json` here"
+}
+
+function urlLength(base: string, entries: UrlEntry[]): int {
+  let n = base.length
+  for (const e of entries) {
+    n += 1 + e.id.length + 1 + e.encoded.length
+  }
+  return n
+}
+
+function issueFormUrl(form: IssueForm, slug: string, title: string, values: Map<string, string>): string {
+  const base = `https://github.com/${slug}/issues/new?template=${webUrl.encodeURIComponent(form.template)}&title=${webUrl.encodeURIComponent(title)}`
+  let entries: UrlEntry[] = form.fields.map(field => ({ id: field.id, words: field.source == "words", encoded: webUrl.encodeURIComponent((values.get(field.id) ?? "").split("\r\n").join("\n").trim()) }))
+  if (urlLength(base, entries) > ISSUE_FORM_URL_CAP) {
+    const note = webUrl.encodeURIComponent(URL_CUT_NOTE)
+    let order: int[] = []
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+      if (!entries[i].words) {
+        order.push(i)
+      }
+    }
+    for (let i = 0; i < entries.length; i += 1) {
+      if (entries[i].words) {
+        order.push(i)
+      }
+    }
+    for (const at of order) {
+      if (urlLength(base, entries) <= ISSUE_FORM_URL_CAP) {
+        break
+      }
+      const over = urlLength(base, entries) - ISSUE_FORM_URL_CAP
+      const keep = entries[at].encoded.length - over - note.length
+      if (keep > 0) {
+        entries[at].encoded = percentSafeCut(entries[at].encoded, keep) + note
+      } else if (entries[at].encoded != "") {
+        entries[at].encoded = entries[at].encoded.length > note.length ? note : ""
+      }
+    }
+  }
+  return base + entries.map(e => `&${e.id}=${e.encoded}`).join("")
+}

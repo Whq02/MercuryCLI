@@ -1,0 +1,293 @@
+const ORDER = "permissions:"
+const ADD_VALUE = "__add-rule__"
+const TAB_TITLES = ["Allow", "Ask", "Deny"]
+const BEHAVIORS: permissions.PermissionBehavior[] = ["allow", "ask", "deny"]
+const HEADER_HINT = `\u{2190}\u{2192} switch tabs${itemGap.GAP}\u{2193} content${itemGap.GAP}esc cancel`
+const SEARCH_HINT = `type to filter${itemGap.GAP}\u{21b5}/\u{2193} select${itemGap.GAP}\u{2191} tabs${itemGap.GAP}esc clear`
+const LIST_HINT = `\u{2191}\u{2193} navigate${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} select${itemGap.GAP}type to search${itemGap.GAP}\u{2190}\u{2192} switch${itemGap.GAP}esc cancel`
+
+type Sub =
+  | { kind: "detail", rule: permissions.PermissionRule, nextFocus: string, choice: Select.State }
+  | { kind: "add-input", behavior: permissions.PermissionBehavior, field: input.Input }
+  | { kind: "add-destination", ruleValues: permissions.PermissionRuleValue[], behavior: permissions.PermissionBehavior, choice: Select.State }
+
+type State = { tab: int, sub: Sub | null, searchMode: bool, query: input.Input, headerFocused: bool, list: Select.State, changeLog: string[], destinations: optionMap.SelectOption[] }
+
+type Pressed = { state: State | null, order: string }
+
+function behaviorAdjective(behavior: permissions.PermissionBehavior): string {
+  switch (behavior) {
+    case "allow":
+      return "allowed"
+    case "deny":
+      return "denied"
+    case "ask":
+      return "ask"
+  }
+}
+
+function tabSubtitle(behavior: permissions.PermissionBehavior): string {
+  switch (behavior) {
+    case "allow":
+      return "Mercury won't ask before using allowed tools."
+    case "ask":
+      return "Mercury will always ask for confirmation before using these tools."
+    case "deny":
+      return "Mercury will always reject requests to use denied tools."
+  }
+}
+
+function spelling(rule: permissions.PermissionRule): string {
+  return permissionRuleParser.permissionRuleValueToString(rule.ruleValue)
+}
+
+function ruleKey(rule: permissions.PermissionRule): string {
+  return `${spelling(rule)}\u{0}${rule.source}\u{0}${rule.ruleBehavior}`
+}
+
+function sortedRulesFor(context: permissions.ToolPermissionContext, behavior: permissions.PermissionBehavior): permissions.PermissionRule[] {
+  const found = behavior == "allow" ? rules.getAllowRules(context) : behavior == "deny" ? rules.getDenyRules(context) : rules.getAskRules(context)
+  return [...found].sort((a, b) => {
+    const x = spelling(a).toLowerCase()
+    const y = spelling(b).toLowerCase()
+    return x < y ? -1 : x > y ? 1 : 0
+  })
+}
+
+function filtered(s: State): permissions.PermissionRule[] {
+  const sorted = sortedRulesFor(permissionDoor.toolPermissionContext(), BEHAVIORS[s.tab])
+  const query = s.query.text.toLowerCase()
+  return query == "" ? sorted : sorted.filter(rule => spelling(rule).toLowerCase().includes(query))
+}
+
+function optionsOf(s: State, shown: permissions.PermissionRule[]): optionMap.SelectOption[] {
+  return [...(s.query.text == "" ? [optionMap.textOption(ADD_VALUE, "Add a new rule\u{2026}", "")] : []), ...shown.map(rule => optionMap.textOption(ruleKey(rule), spelling(rule), ""))]
+}
+
+function propsOf(s: State, options: optionMap.SelectOption[]): Select.Props {
+  return { ...Select.props(options), visibleOptionCount: min(10, max(1, options.length)), isDisabled: s.searchMode || s.headerFocused, upFromFirst: true }
+}
+
+function listFor(s: State, focus: string | null): Select.State {
+  const options = optionsOf(s, filtered(s))
+  return Select.start(options, min(10, max(1, options.length)), null, focus)
+}
+
+function opened(destinations: optionMap.SelectOption[]): State {
+  const blank: State = { tab: 0, sub: null, searchMode: false, query: input.create(history.create(0)), headerFocused: true, list: Select.start([], 1, null, null), changeLog: [], destinations }
+  return { ...blank, list: listFor(blank, null) }
+}
+
+function yesNo(): optionMap.SelectOption[] {
+  return [optionMap.textOption("yes", "Yes", ""), optionMap.textOption("no", "No", "")]
+}
+
+function switched(s: State, step: int): State {
+  const next = { ...s, tab: Tabs.wrapped(s.tab + step, BEHAVIORS.length), headerFocused: true }
+  return { ...next, list: listFor(next, null) }
+}
+
+function back(s: State): State {
+  const closed = { ...s, sub: null, headerFocused: true }
+  return { ...closed, list: listFor(closed, null) }
+}
+
+function typedChar(key: keys.Key): bool {
+  return key.name == "text" && key.text != "" && key.text >= " " && !key.ctrl && !key.alt
+}
+
+function searched(s: State, key: keys.Key): Pressed {
+  const typed = useSearchInput.processSearchKey(s.query, key, { cancels: s.searchMode, backspaceExitsOnEmpty: false, passthroughCtrlKeys: [], passthroughKeys: [] })
+  switch (typed.outcome) {
+    case "exit":
+      return { state: { ...s, searchMode: false, query: typed.input }, order: "" }
+    case "exitUp":
+      return { state: { ...s, searchMode: false, headerFocused: true, query: typed.input }, order: "" }
+    case "cancel": {
+      const cleared = { ...s, searchMode: false, query: input.create(history.create(0)) }
+      return { state: { ...cleared, list: listFor(cleared, null) }, order: "" }
+    }
+    default: {
+      const next = { ...s, searchMode: true, headerFocused: false, query: typed.input }
+      return { state: { ...next, list: listFor(next, null) }, order: "" }
+    }
+  }
+}
+
+function pressSub(s: State, sub: Sub, key: keys.Key, columns: int): Pressed {
+  switch (sub.kind) {
+    case "detail": {
+      if (sub.rule.source == "policySettings") {
+        return { state: key.name == "escape" ? back(s) : s, order: "" }
+      }
+      const out = Select.press(sub.choice, Select.props(yesNo()), key, columns)
+      if (out.event == "cancel" || out.event == "change" && out.value == "no") {
+        return { state: back(s), order: "" }
+      }
+      if (out.event == "change" && out.value == "yes") {
+        return { state: { ...s, sub: { ...sub, choice: out.state } }, order: `${ORDER}delete` }
+      }
+      return { state: { ...s, sub: { ...sub, choice: out.state } }, order: "" }
+    }
+    case "add-input": {
+      const out = PermissionRuleInput.press(sub.field, key, columns)
+      const ruleValue = out.ruleValue
+      if (out.done == "cancel") {
+        return { state: back(s), order: "" }
+      }
+      if (out.done == "submit" && ruleValue != null) {
+        return { state: { ...s, sub: { kind: "add-destination", ruleValues: [ruleValue], behavior: sub.behavior, choice: Select.start(s.destinations, 5, null, null) } }, order: "" }
+      }
+      return { state: { ...s, sub: { ...sub, field: out.field } }, order: "" }
+    }
+    case "add-destination": {
+      const out = Select.press(sub.choice, Select.props(s.destinations), key, columns)
+      if (out.event == "cancel") {
+        return { state: back(s), order: "" }
+      }
+      if (out.event == "change") {
+        return { state: { ...s, sub: { ...sub, choice: out.state } }, order: `${ORDER}add:${out.value}` }
+      }
+      return { state: { ...s, sub: { ...sub, choice: out.state } }, order: "" }
+    }
+  }
+}
+
+function press(s: State, key: keys.Key, columns: int): Pressed {
+  const sub = s.sub
+  if (sub != null) {
+    return pressSub(s, sub, key, columns)
+  }
+  if (s.searchMode || typedChar(key) && !s.searchMode) {
+    return searched(s, key)
+  }
+  if (key.name == "escape") {
+    if (s.query.text != "") {
+      return searched(s, key)
+    }
+    return { state: null, order: `${ORDER}exit:${s.changeLog.join("\n")}` }
+  }
+  if (key.name == "left" || key.name == "right" || key.name == "tab") {
+    return { state: switched(s, key.name == "left" || key.shift ? -1 : 1), order: "" }
+  }
+  if (s.headerFocused) {
+    if (key.name == "down") {
+      return { state: { ...s, headerFocused: false }, order: "" }
+    }
+    return { state: s, order: "" }
+  }
+  const shown = filtered(s)
+  const options = optionsOf(s, shown)
+  const out = Select.press(s.list, { ...propsOf(s, options), isDisabled: false }, key, columns)
+  if (out.event == "upFromFirst") {
+    return { state: { ...s, headerFocused: true }, order: "" }
+  }
+  if (out.event == "cancel") {
+    return { state: null, order: `${ORDER}exit:${s.changeLog.join("\n")}` }
+  }
+  if (out.event == "change") {
+    if (out.value == ADD_VALUE) {
+      return { state: { ...s, list: out.state, sub: { kind: "add-input", behavior: BEHAVIORS[s.tab], field: PermissionRuleInput.start() } }, order: "" }
+    }
+    const index = shown.findIndex(rule => ruleKey(rule) == out.value)
+    if (index < 0) {
+      return { state: { ...s, list: out.state }, order: "" }
+    }
+    const nextFocus = shown.length <= 1 ? "" : index < shown.length - 1 ? ruleKey(shown[index + 1]) : ruleKey(shown[index - 1])
+    return { state: { ...s, list: out.state, sub: { kind: "detail", rule: shown[index], nextFocus, choice: Select.start(yesNo(), 2, null, null) } }, order: "" }
+  }
+  return { state: { ...s, list: out.state }, order: "" }
+}
+
+function deleted(s: State, failure: string): State {
+  const sub = s.sub
+  if (sub == null || sub.kind != "detail") {
+    return s
+  }
+  const adj = behaviorAdjective(sub.rule.ruleBehavior)
+  const said = style.paint(spelling(sub.rule), { ...style.plain(), bold: true })
+  const closed = { ...s, sub: null, headerFocused: true, changeLog: [...s.changeLog, failure == "" ? `Deleted ${adj} rule ${said}` : `the ${sub.rule.ruleBehavior} rule for ${sub.rule.ruleValue.toolName} could not be deleted: ${failure}`] }
+  return { ...closed, list: listFor(closed, sub.nextFocus == "" ? null : sub.nextFocus) }
+}
+
+function added(s: State, unreachable: shadowedRuleDetection.UnreachableRule[]): State {
+  const sub = s.sub
+  if (sub == null || sub.kind != "add-destination") {
+    return s
+  }
+  let entries: string[] = []
+  for (const ruleValue of sub.ruleValues) {
+    entries.push(`Added ${behaviorAdjective(sub.behavior)} rule ${style.paint(permissionRuleParser.permissionRuleValueToString(ruleValue), { ...style.plain(), bold: true })}`)
+  }
+  for (const item of unreachable) {
+    entries.push(`Warning: rule ${permissionRuleParser.permissionRuleValueToString(item.rule.ruleValue)} is ${item.shadowType == "deny" ? "blocked" : "shadowed"}\n${ThemedText.dimColor(item.reason)}\n${ThemedText.dimColor(`Fix: ${item.fix}`)}`)
+  }
+  const closed = { ...s, sub: null, headerFocused: true, changeLog: [...s.changeLog, ...entries] }
+  return { ...closed, list: listFor(closed, null) }
+}
+
+function searchBoxRows(s: State, width: int): string[] {
+  const line = views.searchBox({ text: s.query.text, caret: s.query.at }, "Search\u{2026}", true)
+  return compositor.box([line], width, 3, ThemedText.dim(), 1)
+}
+
+function ruleDetail(sub: Sub, columns: int, exitNotice: string): string[] {
+  if (sub.kind != "detail") {
+    return []
+  }
+  const theme = useMercuryTokens.theme()
+  const rule = sub.rule
+  const managed = rule.source == "policySettings"
+  const inner = max(1, columns - 4)
+  const described = PermissionRuleDescription.PermissionRuleDescription(rule.ruleValue)
+  const facts = [style.paint(spelling(rule), { ...style.plain(), bold: true }), ...(described == null ? [] : [described]), ThemedText.dimColor(`From ${rules.permissionRuleSourceDisplayString(rule.source)}`)]
+  const ink = managed ? theme.permission : theme.error
+  let rows = [color.bold(managed ? "Rule details" : `Delete ${behaviorAdjective(rule.ruleBehavior)} rule?`, ink), "", ...facts, ""]
+  if (managed) {
+    for (const line of wrap.lines("This rule is configured by managed settings and cannot be modified. Contact your administrator to change it.", inner)) {
+      rows.push(style.paint(line, { ...style.plain(), italic: true }))
+    }
+  } else {
+    for (const row of Select.view(sub.choice, Select.props(yesNo()), columns, inner)) {
+      rows.push(row)
+    }
+  }
+  return ["", ...compositor.box(rows, columns, rows.length + 2, color.ink(ink), 1), `  ${ThemedText.dimColor(exitNotice != "" ? exitNotice : "esc back")}`]
+}
+
+function PermissionRuleList(s: State, columns: int, exitNotice: string): string[] {
+  const sub = s.sub
+  if (sub != null) {
+    switch (sub.kind) {
+      case "detail":
+        return ruleDetail(sub, columns, exitNotice)
+      case "add-input":
+        return PermissionRuleInput.PermissionRuleInput(sub.field, sub.behavior, columns, exitNotice)
+      case "add-destination":
+        return AddPermissionRules.AddPermissionRules(sub.ruleValues, sub.choice, s.destinations, columns, exitNotice)
+    }
+  }
+  const theme = useMercuryTokens.theme()
+  const t = useMercuryTokens.tokens()
+  const inner = max(1, columns - 3)
+  const options = optionsOf(s, filtered(s))
+  const footer = exitNotice != "" ? exitNotice : s.headerFocused ? HEADER_HINT : s.searchMode ? SEARCH_HINT : LIST_HINT
+  const body = [
+    `${color.bold("Permissions:", theme.permission)} ${Tabs.header(TAB_TITLES, s.tab, s.headerFocused, "permtab")}`,
+    "",
+    ...(s.searchMode ? searchBoxRows(s, inner) : []),
+    ThemedText.dimColor(tabSubtitle(BEHAVIORS[s.tab])),
+    ...Select.view(s.list, propsOf(s, options), columns, inner),
+    color.paint(footer, theme.subtle)
+  ]
+  return Pane.Pane(body, columns, true, theme.permission, t)
+}
+
+function panePressed(modal: panes.Modal, key: keys.Key, columns: int): panes.Pressed {
+  if (modal.kind != "permissions") {
+    return { modal, act: "none", text: "" }
+  }
+  const ruled = press(modal.permissions, key, columns)
+  const shown = ruled.state
+  return { modal: shown == null ? null : { kind: "permissions", permissions: shown }, act: ruled.order == "" ? "none" : "order", text: ruled.order }
+}

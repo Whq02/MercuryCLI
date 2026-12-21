@@ -1,0 +1,20 @@
+const XAI_MANAGEMENT_KEYS = "console.x.ai/team/default/management-keys"
+
+const MISTRAL_ADMIN = "admin.mistral.ai"
+
+type KeyPage = { address: string, asked: string, opened: string }
+
+function keyPageOf(id: string): KeyPage {
+  if (id == "xai-management") {
+    return { address: `https://${XAI_MANAGEMENT_KEYS}`, asked: xaiUsageState.XAI_MANAGEMENT_KEY_PAGE, opened: `${XAI_MANAGEMENT_KEYS} is open in your browser: an optional management key from there unlocks the team usage meter.` }
+  }
+  if (id == "mistral-admin") {
+    return { address: `https://${MISTRAL_ADMIN}`, asked: mistralUsageState.MISTRAL_ADMIN_KEY_PAGE, opened: `${MISTRAL_ADMIN} is open in your browser: an optional Admin API key from its API keys (Enterprise plans) unlocks the organisation usage meter and spend limit.` }
+  }
+  const page = loginFamilyRows.cardOf(id)?.keyPage ?? ""
+  return { address: `https://${page}`, asked: loginFamilyRows.keyPageLine(id), opened: `${page} is open in your browser: sign in, ${loginFamilyRows.keyPageMenuWord(id)}, create, paste it here.` }
+}
+
+function askKeyPage(id: string): bool uses shell, files {
+  return authCodeListener.openBrowser(keyPageOf(id).address)
+}

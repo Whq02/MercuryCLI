@@ -1,0 +1,50 @@
+type Note = resultText.Pair
+
+function fill(pair: Note, values: Map<string, string>): Note {
+  let slots: resultText.Slots = []
+  for (const [key, value] of values) {
+    slots.push([key, value])
+  }
+  return resultText.format(pair, slots)
+}
+
+function refusal(note: Note): tools.Refused {
+  return { why: note.today, modelWhy: note.text }
+}
+
+function validation(e: tools.Refused): tool.Validation {
+  const model = e.modelWhy
+  if (model == null) return e.why
+  return { today: e.why, text: model }
+}
+
+function report(pair: Note): tool.Validation {
+  return { today: pair.today, text: pair.text }
+}
+
+function verbatim(value: string): Note {
+  return { today: value, text: value }
+}
+
+function join(a: Note, separator: string, b: Note): Note {
+  return { today: a.today + separator + b.today, text: a.text + separator + b.text }
+}
+
+function nested(pair: Note, values: resultText.Slots, key: string, child: Note): Note {
+  return { today: resultText.fill(pair.today, values.concat([[key, child.today]])), text: resultText.fill(pair.text, values.concat([[key, child.text]])) }
+}
+
+function lines(notes: Note[]): Note {
+  return sequence(notes, "\n")
+}
+
+function sequence(notes: Note[], separator: string): Note {
+  return { today: notes.map(n => n.today).join(separator), text: notes.map(n => n.text).join(separator) }
+}
+
+function includeOnce(mut notes: Note[], line: Note) {
+  for (const note of notes) {
+    if (note.today == line.today) return
+  }
+  notes.push(line)
+}

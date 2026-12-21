@@ -1,0 +1,124 @@
+{
+ "road": "responses",
+ "host": "api.openai.com",
+ "path": "/v1/responses",
+ "model": "gpt-5.5",
+ "system chars": 7533,
+ "1 sentences end the system text": true,
+ "1 sentences in first message": false,
+ "2 tools in full": 9,
+ "2 ChangeSet in full": false,
+ "2 held by the wire": 49,
+ "2 ChangeSet line in the deferred list": false,
+ "3 working set block": false,
+ "5 first message order": [
+  "MCP"
+ ],
+ "5 session lines in system": false,
+ "6 marks": [],
+ "6 cache fields": {
+  "prompt_cache_key": "mercury-domain:84e3057c2bcfb26e60fe945a"
+ },
+ "4 Grep result": "test_calc.py\n7:    def test_add(self):",
+ "groups behind tool search": {
+  "crew": [
+   "Crewmate",
+   "AskUserQuestion",
+   "Skill",
+   "ResumeCrewmate"
+  ],
+  "syntax": [
+   "NotebookEdit",
+   "Structure",
+   "AstSearch",
+   "AstEdit",
+   "ChangeSet"
+  ],
+  "web_tools": [
+   "WebFetch",
+   "WebSearch",
+   "Browser",
+   "Computer"
+  ],
+  "jobs": [
+   "TaskStop",
+   "Service",
+   "Sleep",
+   "Monitor"
+  ],
+  "language": [
+   "LspRead",
+   "LspRename",
+   "LspMoveSymbol",
+   "LspMoveFile",
+   "LspCodeAction",
+   "LspFormat",
+   "LspRequest"
+  ],
+  "project": [
+   "Inspect",
+   "Transaction",
+   "Git",
+   "EnterWorktree",
+   "ExitWorktree"
+  ],
+  "checks": [
+   "Debug",
+   "Test",
+   "Launch",
+   "Journey"
+  ],
+  "memory": [
+   "Checkpoint",
+   "Rewind",
+   "ContextLeft",
+   "RecordConvention",
+   "Retain",
+   "Recall",
+   "Reflect",
+   "Correct"
+  ],
+  "documents": [
+   "Document"
+  ],
+  "resources": [
+   "ListMcpResources",
+   "ReadMcpResource"
+  ],
+  "mcp_mercury": [
+   "mcp__mercury__lease_list",
+   "mcp__mercury__lease_release",
+   "mcp__mercury__lease_take",
+   "mcp__mercury__lease_transfer",
+   "mcp__mercury__render_tui"
+  ]
+ },
+ "developer message": false,
+ "top-level instructions chars": 7533,
+ "system text ends": "ull request's body is a heredoc too, and the user gets the PR URL to open.\n\nAfter a change, run the test that the user names. Run all the tests only when no smaller test includes the change.",
+ "tools in full": [
+  "Bash",
+  "Glob",
+  "Grep",
+  "Read",
+  "Edit",
+  "Write",
+  "Eval",
+  "CrewBoard"
+ ],
+ "request keys": [
+  "include",
+  "input",
+  "instructions",
+  "model",
+  "parallel_tool_calls",
+  "prompt_cache_key",
+  "reasoning",
+  "store",
+  "stream",
+  "tool_choice",
+  "tools"
+ ],
+ "system text holds 'Working directory:' at character": null,
+ "system text holds '# Memory' at character": null
+}

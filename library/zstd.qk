@@ -1,0 +1,450 @@
+type BadData = { at: int }
+
+type Table = { log: int, symbols: int[], bits: int[], bases: int[] }
+
+type Codes = { log: int, symbols: int[], bits: int[] }
+
+type State = { data: string, at: int, out: int[], made: int, literals: int[], held: int, codes: Codes, lengths: Table, offsets: Table, matches: Table, one: int, two: int, three: int }
+
+const LENGTH_BASE = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 40, 48, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536]
+const LENGTH_BITS = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+const MATCH_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 37, 39, 41, 43, 47, 51, 59, 67, 83, 99, 131, 259, 515, 1027, 2051, 4099, 8195, 16387, 32771, 65539]
+const MATCH_BITS = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+const LENGTH_SHARES = [4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 2, 1, 1, 1, 1, 1, -1, -1, -1, -1]
+const MATCH_SHARES = [1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1]
+const OFFSET_SHARES = [1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1]
+
+function decompress(data: string): string fails BadData {
+  let parts: string[] = []
+  let at = 0
+  while (at < data.length) {
+    if (at + 8 > data.length) {
+      fail BadData { at }
+    }
+    const magic = little(data, at, 4)
+    if ((magic & 0xfffffff0) == 0x184d2a50) {
+      at += 8 + little(data, at + 4, 4)
+    } else if (magic != 0xfd2fb528) {
+      fail BadData { at }
+    } else {
+      const blank: Table = { log: 0, symbols: [], bits: [], bases: [] }
+      let s: State = { data, at: at + 4, out: [], made: 0, literals: repeat(0, 131072), held: 0, codes: { log: 0, symbols: [], bits: [] }, lengths: blank, offsets: blank, matches: blank, one: 1, two: 4, three: 8 }
+      frame(s)
+      parts.push(String.fromCharCode(...(s.made == s.out.length ? s.out : s.out.slice(0, s.made))))
+      at = s.at
+    }
+  }
+  return parts.join("")
+}
+
+function little(data: string, at: int, width: int): int {
+  let value = 0
+  for (let k = width - 1; k >= 0; k -= 1) {
+    value = value << 8 | data.charCodeAt(at + k)
+  }
+  return value
+}
+
+function high(value: int): int {
+  let n = 0
+  while (value >> (n + 1) != 0) {
+    n += 1
+  }
+  return n
+}
+
+function bitsAt(data: string, start: int, end: int, at: int, n: int): int {
+  if (at < 0) {
+    return at + n <= 0 ? 0 : bitsAt(data, start, end, 0, n + at) << (0 - at)
+  }
+  const shift = at & 7
+  let from = start + (at >> 3)
+  let value = 0
+  let got = 0
+  while (got < n + shift && from < end) {
+    value = value | data.charCodeAt(from) << got
+    got += 8
+    from += 1
+  }
+  return value >> shift & ((1 << n) - 1)
+}
+
+function put(mut s: State, value: int) {
+  if (s.made < s.out.length) {
+    s.out[s.made] = value
+  } else {
+    s.out.push(value)
+  }
+  s.made += 1
+}
+
+function frame(mut s: State) fails BadData {
+  const head = s.data.charCodeAt(s.at)
+  const single = (head & 32) != 0
+  const sized = head >> 6
+  if ((head & 8) != 0) {
+    fail BadData { at: s.at }
+  }
+  s.at += (single ? 1 : 2) + [0, 1, 2, 4][head & 3]
+  const width = sized == 0 ? (single ? 1 : 0) : 1 << sized
+  if (s.at + width > s.data.length) {
+    fail BadData { at: s.at }
+  }
+  if (width > 0) {
+    s.out = repeat(0, little(s.data, s.at, width) + (width == 2 ? 256 : 0))
+    s.at += width
+  }
+  let last = false
+  while (!last) {
+    if (s.at + 3 > s.data.length) {
+      fail BadData { at: s.at }
+    }
+    const header = little(s.data, s.at, 3)
+    s.at += 3
+    last = (header & 1) == 1
+    const kind = header >> 1 & 3
+    const length = header >> 3
+    if (kind == 3 || s.at + (kind == 1 ? 1 : length) > s.data.length) {
+      fail BadData { at: s.at }
+    }
+    if (kind == 2) {
+      block(s, s.at + length)
+    } else {
+      for (let i = 0; i < length; i += 1) {
+        put(s, s.data.charCodeAt(kind == 0 ? s.at + i : s.at))
+      }
+      s.at += kind == 0 ? length : 1
+    }
+  }
+  s.at += (head & 4) != 0 ? 4 : 0
+}
+
+function block(mut s: State, end: int) fails BadData {
+  const first = s.data.charCodeAt(s.at)
+  const kind = first & 3
+  const format = first >> 2 & 3
+  s.held = 0
+  if (kind < 2) {
+    const wide = format == 1 ? 2 : format == 3 ? 3 : 1
+    const size = little(s.data, s.at, wide) >> (wide == 1 ? 3 : 4)
+    s.at += wide
+    if (size > 131072 || s.at + (kind == 0 ? size : 1) > end) {
+      fail BadData { at: s.at }
+    }
+    for (let i = 0; i < size; i += 1) {
+      s.literals[i] = s.data.charCodeAt(kind == 0 ? s.at + i : s.at)
+    }
+    s.held = size
+    s.at += kind == 0 ? size : 1
+  } else {
+    const wide = format < 2 ? 3 : format + 2
+    const span = format < 2 ? 10 : format == 2 ? 14 : 18
+    const value = little(s.data, s.at, wide)
+    const size = value >> 4 & ((1 << span) - 1)
+    s.at += wide
+    const stop = s.at + (value >> (4 + span) & ((1 << span) - 1))
+    if (stop > end || size > 131072) {
+      fail BadData { at: s.at }
+    }
+    if (kind == 2) {
+      tree(s, stop)
+    } else if (s.codes.log == 0) {
+      fail BadData { at: s.at }
+    }
+    if (format == 0) {
+      unpack(s, s.at, stop, size)
+    } else {
+      if (s.at + 6 > stop) {
+        fail BadData { at: s.at }
+      }
+      const a = s.at + 6 + little(s.data, s.at, 2)
+      const b = a + little(s.data, s.at + 2, 2)
+      const c = b + little(s.data, s.at + 4, 2)
+      const each = (size + 3) >> 2
+      if (c > stop || each * 3 > size) {
+        fail BadData { at: s.at }
+      }
+      unpack(s, s.at + 6, a, each)
+      unpack(s, a, b, each)
+      unpack(s, b, c, each)
+      unpack(s, c, stop, size - each * 3)
+    }
+    s.at = stop
+  }
+  if (s.at >= end) {
+    fail BadData { at: s.at }
+  }
+  let count = s.data.charCodeAt(s.at)
+  s.at += 1
+  if (count >= 128) {
+    if (s.at + 2 > end) {
+      fail BadData { at: s.at }
+    }
+    const wide = count == 255
+    count = wide ? little(s.data, s.at, 2) + 0x7f00 : (count - 128) << 8 | s.data.charCodeAt(s.at)
+    s.at += wide ? 2 : 1
+  }
+  let used = 0
+  if (count > 0) {
+    if (s.at >= end) {
+      fail BadData { at: s.at }
+    }
+    const modes = s.data.charCodeAt(s.at)
+    s.at += 1
+    s.lengths = chosen(s, modes >> 6, end, s.lengths, LENGTH_SHARES, 9)
+    s.offsets = chosen(s, modes >> 4 & 3, end, s.offsets, OFFSET_SHARES, 8)
+    s.matches = chosen(s, modes >> 2 & 3, end, s.matches, MATCH_SHARES, 9)
+    if (s.at >= end || s.data.charCodeAt(end - 1) == 0) {
+      fail BadData { at: s.at }
+    }
+    const data = s.data
+    const base = s.at
+    const lengths = s.lengths
+    const offsets = s.offsets
+    const matches = s.matches
+    let b = (end - base - 1) * 8 + high(data.charCodeAt(end - 1)) - lengths.log
+    let ls = bitsAt(data, base, end, b, lengths.log)
+    b -= offsets.log
+    let os = bitsAt(data, base, end, b, offsets.log)
+    b -= matches.log
+    let ms = bitsAt(data, base, end, b, matches.log)
+    for (let k = 0; k < count; k += 1) {
+      const oc = offsets.symbols[os]
+      const mc = matches.symbols[ms]
+      const lc = lengths.symbols[ls]
+      if (oc > 31 || mc > 52 || lc > 35) {
+        fail BadData { at: base }
+      }
+      b -= oc
+      let offset = (1 << oc) + bitsAt(data, base, end, b, oc)
+      b -= MATCH_BITS[mc]
+      const match = MATCH_BASE[mc] + bitsAt(data, base, end, b, MATCH_BITS[mc])
+      b -= LENGTH_BITS[lc]
+      const run = LENGTH_BASE[lc] + bitsAt(data, base, end, b, LENGTH_BITS[lc])
+      if (k + 1 < count) {
+        b -= lengths.bits[ls]
+        ls = lengths.bases[ls] + bitsAt(data, base, end, b, lengths.bits[ls])
+        b -= matches.bits[ms]
+        ms = matches.bases[ms] + bitsAt(data, base, end, b, matches.bits[ms])
+        b -= offsets.bits[os]
+        os = offsets.bases[os] + bitsAt(data, base, end, b, offsets.bits[os])
+      }
+      if (offset > 3) {
+        offset -= 3
+        s.three = s.two
+        s.two = s.one
+        s.one = offset
+      } else {
+        const index = run == 0 ? offset : offset - 1
+        offset = index == 0 ? s.one : index == 1 ? s.two : index == 2 ? s.three : s.one - 1
+        if (index > 1) {
+          s.three = s.two
+        }
+        if (index > 0) {
+          s.two = s.one
+          s.one = offset
+        }
+      }
+      if (b < 0 || used + run > s.held) {
+        fail BadData { at: base }
+      }
+      for (let i = 0; i < run; i += 1) {
+        put(s, s.literals[used + i])
+      }
+      used += run
+      if (offset <= 0 || offset > s.made) {
+        fail BadData { at: base }
+      }
+      for (let i = 0; i < match; i += 1) {
+        put(s, s.out[s.made - offset])
+      }
+    }
+    if (b != 0) {
+      fail BadData { at: base }
+    }
+  }
+  for (let i = used; i < s.held; i += 1) {
+    put(s, s.literals[i])
+  }
+  s.at = end
+}
+
+function chosen(mut s: State, mode: int, end: int, before: Table, shares: int[], most: int): Table fails BadData {
+  if (mode == 0) {
+    return build(shares, shares.length == 29 ? 5 : 6)
+  }
+  if (mode == 3) {
+    if (before.symbols.length == 0) {
+      fail BadData { at: s.at }
+    }
+    return before
+  }
+  if (s.at >= end) {
+    fail BadData { at: s.at }
+  }
+  if (mode == 1) {
+    s.at += 1
+    return { log: 0, symbols: [s.data.charCodeAt(s.at - 1)], bits: [0], bases: [0] }
+  }
+  return described(s, end, most, shares.length == 29 ? 31 : shares.length - 1)
+}
+
+function described(mut s: State, end: int, most: int, last: int): Table fails BadData {
+  const base = s.at
+  const log = bitsAt(s.data, base, end, 0, 4) + 5
+  if (log > most) {
+    fail BadData { at: base }
+  }
+  let at = 4
+  let remaining = 1 << log
+  let shares: int[] = []
+  while (remaining > 0 && shares.length <= last) {
+    const width = high(remaining + 1) + 1
+    let value = bitsAt(s.data, base, end, at, width)
+    const lower = (1 << (width - 1)) - 1
+    const threshold = (1 << width) - 1 - (remaining + 1)
+    if ((value & lower) < threshold) {
+      at += width - 1
+      value = value & lower
+    } else {
+      at += width
+      value -= value > lower ? threshold : 0
+    }
+    remaining -= value == 0 ? 1 : value - 1
+    shares.push(value - 1)
+    let again = value == 1 ? 3 : 0
+    while (again == 3) {
+      again = bitsAt(s.data, base, end, at, 2)
+      at += 2
+      for (let i = 0; i < again; i += 1) {
+        shares.push(0)
+      }
+    }
+  }
+  s.at = base + ((at + 7) >> 3)
+  if (remaining != 0 || shares.length > last + 1 || s.at > end) {
+    fail BadData { at: base }
+  }
+  return build(shares, log)
+}
+
+function build(shares: int[], log: int): Table {
+  const size = 1 << log
+  let symbols = repeat(0, size)
+  let bits = repeat(0, size)
+  let bases = repeat(0, size)
+  let next = repeat(0, shares.length)
+  let top = size - 1
+  for (let k = 0; k < shares.length; k += 1) {
+    next[k] = shares[k] < 0 ? 1 : shares[k]
+    if (shares[k] < 0) {
+      symbols[top] = k
+      top -= 1
+    }
+  }
+  const step = (size >> 1) + (size >> 3) + 3
+  let at = 0
+  for (let k = 0; k < shares.length; k += 1) {
+    for (let i = 0; i < shares[k]; i += 1) {
+      symbols[at] = k
+      at = (at + step) & (size - 1)
+      while (at > top) {
+        at = (at + step) & (size - 1)
+      }
+    }
+  }
+  for (let u = 0; u < size; u += 1) {
+    const state = next[symbols[u]]
+    next[symbols[u]] += 1
+    bits[u] = log - high(state)
+    bases[u] = (state << bits[u]) - size
+  }
+  return { log, symbols, bits, bases }
+}
+
+function tree(mut s: State, stop: int) fails BadData {
+  const head = s.data.charCodeAt(s.at)
+  s.at += 1
+  let weights: int[] = []
+  if (head >= 128) {
+    const count = head - 127
+    if (s.at + ((count + 1) >> 1) > stop) {
+      fail BadData { at: s.at }
+    }
+    for (let i = 0; i < count; i += 1) {
+      const both = s.data.charCodeAt(s.at + (i >> 1))
+      weights.push((i & 1) == 0 ? both >> 4 : both & 15)
+    }
+    s.at += (count + 1) >> 1
+  } else {
+    const end = s.at + head
+    if (end > stop || head < 2 || s.data.charCodeAt(end - 1) == 0) {
+      fail BadData { at: s.at }
+    }
+    const t = described(s, end, 6, 255)
+    const base = s.at
+    let b = (end - base - 1) * 8 + high(s.data.charCodeAt(end - 1)) - t.log
+    let first = bitsAt(s.data, base, end, b, t.log)
+    b -= t.log
+    let second = bitsAt(s.data, base, end, b, t.log)
+    while (b >= 0 && weights.length < 255) {
+      weights.push(t.symbols[first])
+      b -= t.bits[first]
+      first = t.bases[first] + bitsAt(s.data, base, end, b, t.bits[first])
+      const kept = first
+      first = second
+      second = kept
+    }
+    weights.push(t.symbols[first])
+    s.at = end
+  }
+  let total = 0
+  for (const w of weights) {
+    if (w > 11) {
+      fail BadData { at: s.at }
+    }
+    total += w > 0 ? 1 << (w - 1) : 0
+  }
+  const log = total == 0 ? 12 : high(total) + 1
+  const rest = (1 << log) - total
+  if (log > 11 || (rest & (rest - 1)) != 0 || weights.length > 255) {
+    fail BadData { at: s.at }
+  }
+  weights.push(high(rest) + 1)
+  let starts = repeat(0, log + 2)
+  for (const w of weights) {
+    starts[w + 1] += w > 0 ? 1 << (w - 1) : 0
+  }
+  for (let w = 2; w <= log; w += 1) {
+    starts[w] += starts[w - 1]
+  }
+  let symbols = repeat(0, 1 << log)
+  let bits = repeat(0, 1 << log)
+  for (let k = 0; k < weights.length; k += 1) {
+    const w = weights[k]
+    for (let i = 0; w > 0 && i < 1 << (w - 1); i += 1) {
+      symbols[starts[w] + i] = k
+      bits[starts[w] + i] = log + 1 - w
+    }
+    starts[w] += w > 0 ? 1 << (w - 1) : 0
+  }
+  s.codes = { log, symbols, bits }
+}
+
+function unpack(mut s: State, start: int, end: int, count: int) fails BadData {
+  if (end <= start || s.data.charCodeAt(end - 1) == 0 || s.held + count > 131072) {
+    fail BadData { at: start }
+  }
+  const data = s.data
+  const codes = s.codes
+  let b = (end - start - 1) * 8 + high(data.charCodeAt(end - 1))
+  for (let k = 0; k < count; k += 1) {
+    const index = bitsAt(data, start, end, b - codes.log, codes.log)
+    s.literals[s.held + k] = codes.symbols[index]
+    b -= codes.bits[index]
+  }
+  s.held += count
+  if (b != 0) {
+    fail BadData { at: start }
+  }
+}

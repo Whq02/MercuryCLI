@@ -1,0 +1,79 @@
+const MODAL_SLEEPS_AFTER_MINUTES = 15
+const MODAL_KEY_HELP = "Create one at https://modal.com/settings/tokens. Paste its ID (ak-\u{2026}) and secret (as-\u{2026}) together or one after the other; Modal shows the secret once."
+
+type HostKeyJoin = { key: string, kept: string, words: string }
+
+type HostVendorSignIn = { missing: string, act: string, connected: string, refused: string, keys: string, manage: string }
+
+type HostVendorInfo = { id: string, label: string, keyHelp: string, keyWord: string, resourceWord: string, group?: string, none?: string, signIn?: HostVendorSignIn, heading?: string[], sleepsAfterMinutes?: int, joinsKey: bool }
+
+type HostSpend = { usd: float, through: string }
+
+type HostKeptVolume = { name: string, model?: string, bytes: int, createdAt: string }
+
+const HOST_VENDOR_INFO: HostVendorInfo[] = [
+  { id: "runpod", label: "Runpod", keyHelp: "Create one at https://console.runpod.io/user/credentials (Credentials \u{2192} API Keys).", keyWord: "API key", resourceWord: "Runpod pod", joinsKey: false },
+  { id: "vast", label: "Vast.ai", keyHelp: "Create one at https://cloud.vast.ai/manage-keys/.\nVast.ai\u{2019}s only own limit on spending is a prepaid balance with no card saved.", keyWord: "API key", resourceWord: "Vast.ai instance", none: "no instances", joinsKey: false },
+  { id: "lambda", label: "Lambda", keyHelp: "Create one at https://cloud.lambda.ai/api-keys.", keyWord: "API key", resourceWord: "Lambda instance", none: "no instances", joinsKey: false },
+  { id: "huggingface", label: "Hugging Face", keyHelp: "Use the Hugging Face account saved by /logins huggingface, with Inference Endpoints management permission.", keyWord: "API key", resourceWord: "HF endpoint", group: "HUGGING FACE ENDPOINTS", none: "no endpoints", signIn: { missing: "not signed in \u{2014} \u{21b5} signs in", act: "sign in", connected: "signed in", refused: "sign-in refused (HTTP 401) \u{2014} sign in again with /logins huggingface", keys: "Sign out with /logins huggingface", manage: "Sign out with /logins huggingface. Existing endpoints keep billing until paused or deleted." }, joinsKey: false },
+  { id: "hyperstack", label: "Hyperstack", keyHelp: "Create one at https://console.hyperstack.cloud/api-keys.", keyWord: "API key", resourceWord: "Hyperstack instance", joinsKey: false },
+  { id: "verda", label: "Verda", keyHelp: "It is Client ID:Client Secret, from API Credentials at https://console.verda.com.", keyWord: "API key", resourceWord: "Verda instance", joinsKey: false },
+  { id: "digitalocean", label: "DigitalOcean", keyHelp: "Create one at https://cloud.digitalocean.com/account/api/tokens with Droplet, size, image, region and SSH-key access.", keyWord: "API key", resourceWord: "DigitalOcean instance", joinsKey: false },
+  { id: "modal", label: "Modal", keyHelp: MODAL_KEY_HELP, keyWord: "token", resourceWord: "Modal server", sleepsAfterMinutes: MODAL_SLEEPS_AFTER_MINUTES, heading: ["sleeps after 15 min idle", "$0 asleep", "billed by the second", "GPU list prices of 4 Dec 2026"], joinsKey: true }
+]
+
+function vendorInfo(id: string): HostVendorInfo {
+  return HOST_VENDOR_INFO.find(info => info.id == id) ?? HOST_VENDOR_INFO[0]
+}
+
+function vendorLabels(): string[] {
+  return HOST_VENDOR_INFO.map(info => info.label)
+}
+
+function resourceWord(id: string): string {
+  return vendorInfo(id).resourceWord
+}
+
+function tokenChar(c: string): bool {
+  return (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "_" || c == "-"
+}
+
+function tokenPart(text: string | null, prefix: string): string | null {
+  if (text == null) {
+    return null
+  }
+  const head = `${prefix}-`
+  let at = text.indexOf(head)
+  while (at >= 0) {
+    if (at == 0 || !tokenChar(text[at - 1])) {
+      let end = at + head.length
+      while (end < text.length && tokenChar(text[end])) {
+        end += 1
+      }
+      if (end > at + head.length) {
+        return text.slice(at, end)
+      }
+    }
+    at = text.indexOf(head, at + 1)
+  }
+  return null
+}
+
+function joinModalToken(paste: string, kept: string | null): HostKeyJoin {
+  const id = tokenPart(paste, "ak") ?? tokenPart(kept, "ak")
+  const secret = tokenPart(paste, "as") ?? tokenPart(kept, "as")
+  if (id != null && secret != null) {
+    return { key: `${id}:${secret}`, kept: "", words: "" }
+  }
+  if (id != null) {
+    return { key: "", kept: id, words: "That is the token ID. Paste the secret (as-\u{2026}) to go with it." }
+  }
+  if (secret != null) {
+    return { key: "", kept: secret, words: "That is the token secret. Paste the ID (ak-\u{2026}) to go with it." }
+  }
+  return { key: "", kept: "", words: MODAL_KEY_HELP }
+}
+
+function joinKey(id: string, paste: string, kept: string | null): HostKeyJoin | null {
+  return vendorInfo(id).joinsKey ? joinModalToken(paste, kept) : null
+}

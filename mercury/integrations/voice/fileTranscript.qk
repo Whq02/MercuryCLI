@@ -1,0 +1,345 @@
+failure MediaTranscriptFailed { message: string }
+
+type WavRange = { start: int, bytes: int }
+
+type MediaTranscript = { durationMs: int, model: string, engine: "whisper" | null, segments: transcriberEngine.TranscriptSegment[] }
+
+type Gathered = { segments: transcriberEngine.TranscriptSegment[], bytes: int, prepared: transcribe.PreparedTranscriber | null, model: string, engine: "whisper" | null }
+
+const MEDIA_EXTENSIONS = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "webm", "mp4", "mov", "mkv"]
+const PCM_BYTES_PER_SECOND = 32000
+const WINDOW_BYTES = 960000
+const READ_SLICE_MS = 200
+
+const STILL_BRANDS = regex.compile("^(?:avif|avis|heic|heix|hevc|hevx|mif1|msf1)$", "")
+const LOOSE_SPACE = regex.compile("[\\s\\x{0}-\\x{1f}\\x{7f}]+", "g")
+const EXTENSIBLE_PCM = "\u{1}\u{0}\u{0}\u{0}\u{0}\u{0}\u{10}\u{0}\u{80}\u{0}\u{0}\u{aa}\u{0}\u{38}\u{9b}\u{71}"
+
+function byte(header: string, at: int): int {
+  return at < header.length ? header.charCodeAt(at) : 0
+}
+
+function extensionOf(path: string): string uses files {
+  const name = paths.basename(filesPath.style(), path)
+  const dot = name.lastIndexOf(".")
+  return dot <= 0 ? "" : name.slice(dot + 1).toLowerCase()
+}
+
+function mediaFileFormat(path: string): string | null uses files {
+  try {
+    if (files.stat(path).kind != "file") {
+      return null
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+  const header = files.part(path, 0, 64) catch {
+    return null
+  }
+  const length = header.length
+  const ascii = (start: int, end: int) => header.slice(start, Math.min(end, length))
+  if (length >= 12 && (ascii(0, 4) == "RIFF" || ascii(0, 4) == "RF64") && ascii(8, 12) == "WAVE") {
+    return "wav"
+  }
+  if (ascii(0, 4) == "fLaC") {
+    return "flac"
+  }
+  if (ascii(0, 4) == "OggS") {
+    return header.includes("OpusHead") ? "opus" : "ogg"
+  }
+  if (length >= 12 && ascii(4, 8) == "ftyp") {
+    const brand = ascii(8, 12)
+    if (regex.test(STILL_BRANDS, brand)) {
+      return null
+    }
+    return brand == "qt  " ? "mov" : brand.startsWith("M4A") ? "m4a" : "mp4"
+  }
+  if (length >= 4 && byte(header, 0) == 26 && byte(header, 1) == 69 && byte(header, 2) == 223 && byte(header, 3) == 163) {
+    return header.includes("webm") ? "webm" : "mkv"
+  }
+  if (length >= 10 && ascii(0, 3) == "ID3" && byte(header, 3) >= 2 && byte(header, 3) <= 4 && byte(header, 6) < 128 && byte(header, 7) < 128 && byte(header, 8) < 128 && byte(header, 9) < 128) {
+    return "mp3"
+  }
+  const ext = extensionOf(path)
+  if (length >= 2 && ((byte(header, 0) == 255 && byte(header, 1) == 254) || (byte(header, 0) == 254 && byte(header, 1) == 255))) {
+    return null
+  }
+  if (length >= 4 && byte(header, 0) == 255 && (byte(header, 1) & 224) == 224) {
+    if ((byte(header, 1) & 246) == 240) {
+      return "aac"
+    }
+    if ((byte(header, 1) & 6) != 0 && (byte(header, 2) & 240) != 240 && (byte(header, 2) & 12) != 12) {
+      return "mp3"
+    }
+  }
+  return MEDIA_EXTENSIONS.includes(ext) ? ext : null
+}
+
+function u16(buf: string, at: int): int {
+  return byte(buf, at) | (byte(buf, at + 1) << 8)
+}
+
+function u32(buf: string, at: int): int {
+  return byte(buf, at) | (byte(buf, at + 1) << 8) | (byte(buf, at + 2) << 16) | (byte(buf, at + 3) << 24)
+}
+
+function directWavRange(path: string): WavRange | null uses files fails files.NotFound | files.Denied {
+  const size = files.stat(path).size
+  const head = files.part(path, 0, 12)
+  if (head.length != 12 || head.slice(0, 4) != "RIFF" || head.slice(8, 12) != "WAVE") {
+    return null
+  }
+  let pcm = false
+  let at = 12
+  while (at + 8 <= size) {
+    const chunk = files.part(path, at, 8)
+    if (chunk.length != 8) {
+      return null
+    }
+    const id = chunk.slice(0, 4)
+    const bytes = u32(chunk, 4)
+    const start = at + 8
+    if (start + bytes > size) {
+      return null
+    }
+    if (id == "fmt ") {
+      const take = Math.min(bytes, 40)
+      const fmt = files.part(path, start, take)
+      if (take < 16 || fmt.length != take) {
+        return null
+      }
+      const format = u16(fmt, 0)
+      const integerPcm = format == 1 || (format == 65534 && take == 40 && u16(fmt, 16) >= 22 && u16(fmt, 18) == 16 && fmt.slice(24, 40) == EXTENSIBLE_PCM)
+      pcm = integerPcm && u16(fmt, 2) == 1 && u32(fmt, 4) == 16000 && u16(fmt, 12) == 2 && u16(fmt, 14) == 16
+    } else if (id == "data") {
+      return pcm && bytes % 2 == 0 ? { start, bytes } : null
+    }
+    at = start + bytes + bytes % 2
+  }
+  return null
+}
+
+function mediaDecoderMissing(format: string): string uses files {
+  return `This ${format.toUpperCase()} file needs the ffmpeg audio decoder; install it with \`${words.ffmpegInstallCommandWords()}\`.`
+}
+
+function timestamp(ms: int): string {
+  const seconds = ms / 1000
+  return [seconds / 3600, (seconds / 60) % 60, seconds % 60].map(part => String(part).padStart(2, "0")).join(":")
+}
+
+function isTranscript(row: MediaTranscript): bool {
+  return row.durationMs >= 0 && row.segments.every(segment => segment.startMs >= 0 && segment.endMs >= segment.startMs && segment.endMs <= row.durationMs)
+}
+
+function renderTranscript(result: MediaTranscript, downloaded: transcribe.Downloaded | null): string {
+  const download = downloaded == null ? "" : `${itemGap.GAP}downloaded ${downloaded.file} (${whisperModels.mbWords(downloaded.bytes)}) \u{2014} one-time speech model download`
+  const engine = result.engine
+  let lines = [`Transcript${itemGap.GAP}${timestamp(result.durationMs)}${itemGap.GAP}${engine == null ? "" : "Whisper "}${result.model}${download}`]
+  for (const segment of result.segments) {
+    lines.push(`[${timestamp(segment.startMs)}] ${segment.text}`)
+  }
+  if (result.segments.length == 0) {
+    lines.push("No speech found.")
+  }
+  return lines.join("\n")
+}
+
+function window(pcm: string, gathered: Gathered, cancelled: () => bool): Gathered uses files, shell, network, clock fails MediaTranscriptFailed {
+  if (cancelled()) {
+    fail MediaTranscriptFailed { message: transcribe.CANCELLED }
+  }
+  let now = gathered
+  if (now.prepared == null) {
+    const prepared = transcribe.prepareLocalTranscriber() catch (e: transcribe.TranscribeError) {
+      fail MediaTranscriptFailed { message: e.message }
+    }
+    match (prepared.local) {
+      { state: "ok", model } => {
+        now = { ...now, prepared, model }
+      },
+      { note } => {
+        fail MediaTranscriptFailed { message: note }
+      }
+    }
+  }
+  if (cancelled()) {
+    fail MediaTranscriptFailed { message: transcribe.CANCELLED }
+  }
+  const answer = transcribe.transcribeWav(wav.encodeWav(pcm, 16000, 1), null, cancelled) catch (e: transcribe.TranscribeError) {
+    fail MediaTranscriptFailed { message: e.message }
+  }
+  if (answer.model != now.model) {
+    fail MediaTranscriptFailed { message: "The speech model changed during transcription; Read the file again." }
+  }
+  const engine = now.engine ?? answer.engine
+  const start = now.bytes * 1000 / PCM_BYTES_PER_SECOND
+  const duration = pcm.length * 1000 / PCM_BYTES_PER_SECOND
+  let segments = now.segments
+  for (const segment of answer.segments) {
+    const text = regex.replace(LOOSE_SPACE, segment.text, " ").trim()
+    if (segment.startMs < 0 || segment.endMs < segment.startMs) {
+      fail MediaTranscriptFailed { message: `${answer.engine == null ? "The speech model" : "Whisper"} returned invalid segment times; Read the file again.` }
+    }
+    if (text != "" && segment.startMs < duration) {
+      segments.push({ text, startMs: start + segment.startMs, endMs: start + Math.min(segment.endMs, duration) })
+    }
+  }
+  return { ...now, segments, engine, bytes: now.bytes + pcm.length }
+}
+
+function gatherDirect(path: string, range: WavRange, cancelled: () => bool): Gathered uses files, shell, network, clock fails MediaTranscriptFailed {
+  let gathered: Gathered = { segments: [], bytes: 0, prepared: null, model: "", engine: null }
+  let at = 0
+  while (at < range.bytes) {
+    const pcm = files.part(path, range.start + at, Math.min(WINDOW_BYTES, range.bytes - at)) catch {
+      fail MediaTranscriptFailed { message: "The media file changed during transcription; Read it again." }
+    }
+    if (pcm.length == 0) {
+      break
+    }
+    gathered = window(pcm, gathered, cancelled)
+    at += pcm.length
+  }
+  return gathered
+}
+
+function gatherDecoded(path: string, format: string, cancelled: () => bool): Gathered uses files, shell, network, clock fails MediaTranscriptFailed {
+  const args = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", "wav,mp3,mov,matroska,webm,aac,flac,ogg", "-i", path, "-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "1", "-ar", "16000", "-acodec", "pcm_s16le", "-f", "s16le", "pipe:1"]
+  const child = shell.start(args, { env: subprocessEnv.subprocessEnv(false) }) catch (e: shell.NotStarted) {
+    fail MediaTranscriptFailed { message: e.code == 2 ? mediaDecoderMissing(format) : `The ${format.toUpperCase()} audio decoder could not start; check that ffmpeg runs from your terminal.` }
+  }
+  let gathered: Gathered = { segments: [], bytes: 0, prepared: null, model: "", engine: null }
+  let held = ""
+  let code = -1
+  while (code == -1) {
+    if (cancelled()) {
+      shell.stop(child)
+      fail MediaTranscriptFailed { message: transcribe.CANCELLED }
+    }
+    let seen: shell.Output | null = null
+    try {
+      seen = shell.read(child, READ_SLICE_MS)
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      code = 1
+    }
+    if (seen == null) {
+      continue
+    }
+    held += seen.stdout
+    code = seen.code
+    while (held.length >= WINDOW_BYTES) {
+      const pcm = held.slice(0, WINDOW_BYTES)
+      held = held.slice(WINDOW_BYTES)
+      gathered = window(pcm, gathered, cancelled) catch (e: MediaTranscriptFailed) {
+        shell.stop(child)
+        fail e
+      }
+    }
+  }
+  if (code != 0) {
+    fail MediaTranscriptFailed { message: `Cannot decode the audio in this ${format.toUpperCase()} file with ffmpeg; check that it contains a playable audio track.` }
+  }
+  if (held.length % 2 != 0) {
+    fail MediaTranscriptFailed { message: "The decoded audio ends with an incomplete PCM sample; export the file again." }
+  }
+  if (held != "") {
+    gathered = window(held, gathered, cancelled)
+  }
+  return gathered
+}
+
+function storedTranscript(path: string): MediaTranscript | null uses files {
+  const kept = files.read(path) catch {
+    return null
+  }
+  const stored = json.parse<MediaTranscript>(kept) catch {
+    return null
+  }
+  return stored
+}
+
+function same(before: files.Stat, after: files.Stat): bool {
+  return before.device == after.device && before.inode == after.inode && before.size == after.size && before.modified == after.modified && before.changed == after.changed
+}
+
+function extractMediaTranscript(path: string, format: string, cancelled: () => bool): string uses files, shell, network, clock, random fails MediaTranscriptFailed {
+  if (cancelled()) {
+    fail MediaTranscriptFailed { message: transcribe.CANCELLED }
+  }
+  const before = files.stat(path) catch {
+    fail MediaTranscriptFailed { message: `${path}: not a regular file.` }
+  }
+  if (before.kind != "file") {
+    fail MediaTranscriptFailed { message: `${path}: not a regular file.` }
+  }
+  let modelDigest = ""
+  let modelName = ""
+  match (whisperModels.resolveWhisperModelPin()) {
+    { kind: "broken", note } => {
+      fail MediaTranscriptFailed { message: note }
+    },
+    { kind: "catalogue", row } => {
+      modelDigest = row.sha256
+      modelName = row.name
+    },
+    { kind: "path", path: pinned, name } => {
+      modelDigest = files.digest(pinned) catch {
+        fail MediaTranscriptFailed { message: `${pinned} could not be read` }
+      }
+      modelName = name
+    }
+  }
+  const sourceDigest = files.digest(path) catch {
+    fail MediaTranscriptFailed { message: `${path}: not a regular file.` }
+  }
+  const key = hash.sha256Hex(json.stringify([sourceDigest, modelDigest, modelName]))
+  const dir = toolResultStorage.getToolResultsDir()
+  const cached = dir == null ? null : paths.join(filesPath.style(), dir, `media-transcript-v2-${key}.json`)
+  const unchanged = () => {
+    const after = files.stat(path) catch {
+      fail MediaTranscriptFailed { message: "The media file changed during transcription; Read it again." }
+    }
+    if (!same(before, after)) {
+      fail MediaTranscriptFailed { message: "The media file changed during transcription; Read it again." }
+    }
+    if (cancelled()) {
+      fail MediaTranscriptFailed { message: transcribe.CANCELLED }
+    }
+  }
+  if (cached != null) {
+    const stored = storedTranscript(cached)
+    if (stored != null && isTranscript(stored)) {
+      unchanged()
+      return renderTranscript(stored, null)
+    }
+  }
+  const range = directWavRange(path) catch {
+    fail MediaTranscriptFailed { message: `${path}: not a regular file.` }
+  }
+  const gathered = range != null ? gatherDirect(path, range, cancelled) : gatherDecoded(path, format, cancelled)
+  if (cancelled()) {
+    fail MediaTranscriptFailed { message: transcribe.CANCELLED }
+  }
+  const prepared = gathered.prepared
+  if (prepared == null) {
+    fail MediaTranscriptFailed { message: "This media file contains no audio samples to transcribe." }
+  }
+  unchanged()
+  const result: MediaTranscript = { durationMs: gathered.bytes * 1000 / PCM_BYTES_PER_SECOND, model: gathered.model, engine: gathered.engine, segments: gathered.segments }
+  if (cached != null) {
+    toolResultStorage.ensureToolResultsDir()
+    const stage = `${cached}.${uuid.randomUUID()}`
+    try {
+      files.writeNew(stage, json.stringify(result), 0o600)
+      files.rename(stage, cached)
+    } catch (e: files.NotFound | files.Denied) {
+      try {
+        files.remove(stage)
+      } catch (gone: files.NotFound | files.Denied) {
+      }
+    }
+  }
+  return renderTranscript(result, prepared.downloaded)
+}

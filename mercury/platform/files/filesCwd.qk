@@ -1,0 +1,89 @@
+const QUOTED = regex.compile("[\"\\p{Cc}]", "u")
+
+let standing = ""
+let real = ""
+growing with seatFolders let seated: Map<string, string> = new Map()
+
+door function known(): string {
+  return standing
+}
+
+door function keep(folder: string) {
+  standing = folder
+  real = ""
+}
+
+function getOriginalCwd(): string uses files, shell {
+  const had = known()
+  if (had != "") {
+    return had
+  }
+  const absolute = files.realpath(".") catch {
+    return shell.env("PWD") ?? "."
+  }
+  const logical = shell.env("PWD") ?? ""
+  const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
+  let folder = absolute
+  if (logical != absolute && paths.isAbsolute(style, logical)) {
+    try {
+      if (files.realpath(logical) == absolute) {
+        folder = logical
+      }
+    } catch (e: FileError) {
+    }
+  }
+  keep(folder)
+  settle(absolute)
+  return folder
+}
+
+door function physically(): string {
+  return real
+}
+
+door function settle(folder: string) {
+  real = folder
+}
+
+function physical(): string uses files, shell {
+  const had = physically()
+  if (had != "") {
+    return had
+  }
+  const folder = getOriginalCwd()
+  const path = files.realpath(folder) catch { return folder }
+  settle(path)
+  return path
+}
+
+function inside(path: string): string | null uses files, shell {
+  const system: paths.Style = files.system() == "windows" ? "windows" : "posix"
+  for (const folder of [getOriginalCwd(), physical()]) {
+    const rel = paths.relative(system, folder, path)
+    if (rel != null && rel != ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !paths.isAbsolute(system, rel)) {
+      return rel == "." ? "" : rel.split("\\").join("/")
+    }
+  }
+  return null
+}
+
+door function seatIn(seat: string, folder: string) {
+  seated.set(seat, folder)
+}
+
+door function seatFolder(seat: string): string {
+  return seated.get(seat) ?? ""
+}
+
+function getCwd(seat: string): string uses files, shell {
+  const folder = seat == "" ? "" : seatFolder(seat)
+  return folder == "" ? getOriginalCwd() : folder
+}
+
+function shellDirectoryLeftByCd(seat: string): string | null uses files, shell {
+  const directory = shellExec.shellCwdLeftByCd(seat)
+  if (directory == null) {
+    return null
+  }
+  return `The shell's working directory is still where an earlier cd left it: ${regex.test(QUOTED, directory) ? json.stringify({ kind: "string", string: directory }) : directory}`
+}

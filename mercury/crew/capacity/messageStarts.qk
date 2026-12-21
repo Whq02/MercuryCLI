@@ -1,0 +1,65 @@
+type Slot = { batch: int, model: string, first: bool, ticket: int }
+
+let slots: Map<string, Slot> = new Map()
+let enrolling: Map<int, string[]> = new Map()
+let serial = 0
+
+door function batch(): int {
+  serial += 1
+  enrolling.set(serial, [])
+  return serial
+}
+
+door function enrolled(batch: int) {
+  enrolling.delete(batch)
+}
+
+door function include(batch: int, model: string, seat: string) {
+  const started = enrolling.get(batch)
+  if (started != null && !started.includes(model)) {
+    slots.set(seat, { batch, model, first: false, ticket: 0 })
+  }
+}
+
+door function arrival(seat: string): int {
+  const entry = slots.get(seat)
+  if (entry == null || entry.first) {
+    return 0
+  }
+  for (const slot of slots.values()) {
+    if (slot.first && slot.batch == entry.batch && slot.model == entry.model) {
+      const ticket = jobs.signal()
+      slots.set(seat, { ...entry, ticket })
+      return ticket
+    }
+  }
+  slots.set(seat, { ...entry, first: true })
+  return 0
+}
+
+door function release(seat: string) {
+  const entry = slots.get(seat)
+  if (entry == null) {
+    return
+  }
+  slots.delete(seat)
+  if (!entry.first) {
+    if (entry.ticket != 0) {
+      jobs.wake(entry.ticket)
+    }
+    return
+  }
+  const already = enrolling.get(entry.batch)
+  if (already != null) {
+    enrolling.set(entry.batch, [...already, entry.model])
+  }
+  for (const name of slots.keys()) {
+    const slot = slots.get(name)
+    if (slot != null && slot.batch == entry.batch && slot.model == entry.model) {
+      slots.delete(name)
+      if (slot.ticket != 0) {
+        jobs.wake(slot.ticket)
+      }
+    }
+  }
+}

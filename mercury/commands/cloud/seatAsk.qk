@@ -1,0 +1,193 @@
+type CloudSeatCardPlan = { title: string, subtitle: string, lines: string[], yesLabel: string, cancelLabel: string, legend: string }
+
+type CloudSeatResume = { lastRef?: string, leftUsd: float, lost?: bool }
+
+type CloudSeatCardInput = { seat: string, target: string, vendor: "box" | "modal" | "vast", model: string, task: string, modelBudgetUsd: float, maxCalls: int, maxSeconds: int, capUsd?: float, ratePerHourUsd?: float, estimatedComputeUsd?: float, resume?: CloudSeatResume }
+
+type CloudSeatAskOutcome = { outcome: "approved" | "declined" | "no-screen", reason: string }
+
+type CloudSeatAskDoor = (card: CloudSeatCardPlan, stopped: () => bool) => CloudSeatAskOutcome uses files, shell, network, clock, random, secrets
+
+type LocalCloudSeatAsk = { id: string, sessionId: string, plan: CloudSeatCardPlan }
+
+const CLOUD_SEAT_NO_SCREEN_REFUSAL = "A cloud crewmate needs your yes on this computer\u{2019}s screen, and there is none here, so nothing was started."
+
+const CANCELLED = "Cloud crewmate launch was cancelled before confirmation."
+
+const DECLINED = "You declined to start this cloud crewmate, so nothing was started."
+
+const ASK_POLL_MS = 100
+
+let runnerAskDoor: CloudSeatAskDoor[] = []
+
+let screens: Map<string, int> = new Map()
+
+let localAsks: LocalCloudSeatAsk[] = []
+
+let localAnswers: Map<string, bool> = new Map()
+
+let asked = 0
+
+function money(usd: float): string {
+  return `$${usd.toFixed(2)}`
+}
+
+function minutes(seconds: int): string {
+  return seconds % 60 == 0 ? `${seconds / 60} min` : textFormat.formatDuration(seconds * 1000, false)
+}
+
+function clipOneLine(text: string, maxChars: int): string {
+  let flat = ""
+  let space = false
+  for (const piece of strings.stripTerminalControls(text)) {
+    const c = piece.charCodeAt(0)
+    if (piece.length == 1 && (c == 32 || (c >= 9 && c <= 13))) {
+      space = true
+      continue
+    }
+    if (space && flat != "") {
+      flat += " "
+    }
+    space = false
+    flat += piece
+  }
+  let chars: string[] = []
+  for (const piece of flat) {
+    chars.push(piece)
+  }
+  return chars.length <= maxChars ? flat : `${chars.slice(0, maxChars - 1).join("")}\u{2026}`
+}
+
+function sanitizeCloudSeatCardPlan(raw: json.Value): CloudSeatCardPlan | null {
+  if (!(raw is CloudSeatCardPlan)) {
+    return null
+  }
+  return { title: clipOneLine(raw.title, 240), subtitle: clipOneLine(raw.subtitle, 240), lines: raw.lines.slice(0, 16).map(line => clipOneLine(line, 400)), yesLabel: clipOneLine(raw.yesLabel, 200), cancelLabel: clipOneLine(raw.cancelLabel, 80), legend: clipOneLine(raw.legend, 200) }
+}
+
+function buildCloudSeatCard(input: CloudSeatCardInput): CloudSeatCardPlan fails hostCosts.Refused {
+  const taskLine = clipOneLine(input.task, 60)
+  const resume = input.resume
+  const budget = resume != null ? resume.leftUsd : input.modelBudgetUsd
+  const seenBy = input.vendor == "modal" ? `SEEN BY${itemGap.GAP}Modal runs the sandbox and can read what is sent, everything that runs there, and the board posts that name this seat` : input.vendor == "vast" ? `SEEN BY${itemGap.GAP}whoever hosts that Vast.ai machine can read what is sent, everything that runs there, and the board posts that name this seat` : `SEEN BY${itemGap.GAP}whoever runs ${input.target} can read what is sent, everything that runs there, and the board posts that name this seat`
+  let bills: string[] = []
+  const cap = input.capUsd
+  const rate = input.ratePerHourUsd
+  if (input.vendor == "modal" && cap != null) {
+    const life = hostCosts.runnerComputeSeconds(cap, hostCosts.modalComputeRate(), input.maxSeconds * 1000)
+    bills.push(`BILLS${itemGap.GAP}Modal bills your account for a sandbox${itemGap.GAP}${money(hostCosts.modalComputeRate())}/hr${itemGap.GAP}at most ${money(cap)} of compute: Modal stops it after ${minutes(life)}${itemGap.GAP}a volume and network are extra`)
+  } else if (input.vendor == "vast" && rate != null) {
+    const est = input.estimatedComputeUsd ?? rate * hostCosts.widened(input.maxSeconds) / 3600.0
+    bills.push(`BILLS${itemGap.GAP}Vast.ai bills your account for the machine${itemGap.GAP}${money(rate)}/hr${itemGap.GAP}~${money(est)} for ${minutes(input.maxSeconds)} (an estimate, not a cap)`)
+  }
+  bills.push(`BILLS${itemGap.GAP}model calls on your accounts${itemGap.GAP}no new call once they have cost ${money(budget)} or after ${input.maxCalls} calls`)
+  const lines = [`SENDS${itemGap.GAP}every file of this commit, secrets in them included, the task, and this build of Mercury${itemGap.GAP}not its history, nothing uncommitted, nothing from outside this repository`, seenBy, `RUNS${itemGap.GAP}without permission prompts, as the SSH user on that machine${itemGap.GAP}this computer makes its model calls, so no key or sign-in goes there`].concat(bills, [`WAKES${itemGap.GAP}its posts to the lead, its captain and its team can start turns of this session, on this session\u{2019}s model${itemGap.GAP}at most one waking a minute`, `ENDS${itemGap.GAP}when it finishes, when you stop it, or after ${minutes(input.maxSeconds)}${itemGap.GAP}stopping is done from this computer`])
+  let title = `Start a crewmate on ${input.target}`
+  let yesLabel = input.vendor == "modal" && cap != null ? `Rent a Modal sandbox (at most ${money(cap)}) and start it${itemGap.GAP}up to ${money(budget)} of model calls` : `Start it on ${input.target}${itemGap.GAP}up to ${money(budget)} of model calls`
+  if (resume != null) {
+    title = resume.lost == true ? `The machine of ${input.seat} is gone${itemGap.GAP}its last commit is at ${resume.lastRef ?? "none"}${itemGap.GAP}work it had not committed is lost` : `Resume ${input.seat} on ${input.target}`
+    yesLabel = `Start it again on ${input.target}${itemGap.GAP}${money(budget)} of its budget is left`
+  }
+  return { title, subtitle: `${input.seat}${itemGap.GAP}${input.model}${itemGap.GAP}${taskLine}`, lines, yesLabel, cancelLabel: "Cancel", legend: `\u{2191}\u{2193} choose${itemGap.GAP}\u{21b5} continue${itemGap.GAP}esc cancels${itemGap.GAP}nothing has left this computer` }
+}
+
+door function registerCloudSeatAskDoor(door: CloudSeatAskDoor) {
+  runnerAskDoor = [door]
+}
+
+door function registerInProcessCloudSeatAskHandler(sessionId: string): int {
+  asked += 1
+  screens.set(sessionId, asked)
+  return asked
+}
+
+door function unregisterInProcessCloudSeatAskHandler(sessionId: string, token: int) {
+  if (screens.get(sessionId) == token) {
+    screens.delete(sessionId)
+  }
+}
+
+door function pendingLocalCloudSeatAsks(sessionId: string): LocalCloudSeatAsk[] {
+  return localAsks.filter(ask => ask.sessionId == sessionId)
+}
+
+door function answerLocalCloudSeatAsk(id: string, approved: bool) {
+  localAsks = localAsks.filter(ask => ask.id != id)
+  localAnswers.set(id, approved)
+}
+
+door function screenFor(sessionId: string): bool {
+  return screens.has(sessionId)
+}
+
+door function postLocal(sessionId: string, plan: CloudSeatCardPlan): string {
+  asked += 1
+  const id = `local-${asked}`
+  localAsks.push({ id, sessionId, plan })
+  return id
+}
+
+door function takeLocal(id: string): int {
+  const answer = localAnswers.get(id)
+  if (answer == null) {
+    return -1
+  }
+  localAnswers.delete(id)
+  return answer ? 1 : 0
+}
+
+door function dropLocal(id: string) {
+  localAsks = localAsks.filter(ask => ask.id != id)
+  localAnswers.delete(id)
+}
+
+door function askDoor(): CloudSeatAskDoor[] {
+  return runnerAskDoor
+}
+
+function answerCloudSeatAskThroughDaemon(sessionId: string, requestId: string, allow: bool): bool uses files, shell, network, clock {
+  if (operatorCaller.callerInsideMercury() != null) {
+    return false
+  }
+  let ask: Map<string, json.Value> = new Map()
+  ask.set("op", sessionVerbs.daemonOp("answerCloudSeatAsk"))
+  ask.set("action", sessionVerbs.daemonAction("answerCloudSeatAsk"))
+  ask.set("sessionId", sessionId)
+  ask.set("by", `screen:${shell.self()}`)
+  ask.set("requestId", requestId)
+  ask.set("allow", allow)
+  const reply = controlSocket.daemonControlRpc(ask, {})
+  return reply.ok
+}
+
+function askOperatorForCloudSeat(sessionId: string, card: CloudSeatCardPlan, stopped: () => bool): CloudSeatAskOutcome uses files, shell, network, clock, random, secrets {
+  if (stopped()) {
+    return { outcome: "declined", reason: CANCELLED }
+  }
+  if (screenFor(sessionId)) {
+    if (operatorCaller.callerInsideMercury() != null) {
+      return { outcome: "no-screen", reason: CLOUD_SEAT_NO_SCREEN_REFUSAL }
+    }
+    const id = postLocal(sessionId, card)
+    while (true) {
+      const answer = takeLocal(id)
+      if (answer >= 0) {
+        return answer == 1 ? { outcome: "approved", reason: "" } : { outcome: "declined", reason: DECLINED }
+      }
+      if (stopped() || !screenFor(sessionId)) {
+        dropLocal(id)
+        return { outcome: "declined", reason: DECLINED }
+      }
+      pace.beat(ASK_POLL_MS, "a cloud seat's answer comes from another machine")
+    }
+  }
+  const door = askDoor()
+  if (door.length == 0) {
+    return { outcome: "no-screen", reason: CLOUD_SEAT_NO_SCREEN_REFUSAL }
+  }
+  const answer = door[0](card, stopped)
+  if (answer.outcome == "no-screen" && stopped()) {
+    return { outcome: "declined", reason: CANCELLED }
+  }
+  return answer
+}

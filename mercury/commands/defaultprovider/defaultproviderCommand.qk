@@ -1,0 +1,140 @@
+const ORDER = "defaultprovider "
+const HINT = `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} sets${itemGap.GAP}esc closes`
+const BLANKS = regex.compile("\\s+", "")
+
+type Picker = { select: Select.State, options: optionMap.SelectOption[], explanation: string }
+
+function parseDefaultProviderWord(token: string): string | null {
+  const word = token.toLowerCase()
+  if (word == "local") {
+    return "local"
+  }
+  if (word == "compat" || word == "openai-compat" || word == "custom") {
+    return "openai-compat"
+  }
+  return familyWords.familyOfWord(word)
+}
+
+function defaultProviderRowWords(id: string, presence: providerUsage.FamilyPresence | null): string uses files, shell, secrets {
+  if (presence == null || !presence.credentialed) {
+    return `not connected \u{2014} /logins ${defaultProviderRung.defaultProviderWord(id)} signs it in first`
+  }
+  if (!providerUsage.presenceSignedIn(presence)) {
+    return `${presence.credentialLabel ?? "a key"} is set, not a sign-in until you pick it here`
+  }
+  return providerUsage.presenceIdentityWords(presence, identityWords.accountIdentityShown()) ?? "signed in"
+}
+
+function standing(decision: computedDefault.ComputedDefault): string {
+  const provider = decision.provider
+  return provider == null ? decision.row : `${decision.row} (${decision.setting}) on ${routeLaw.providerDisplayName(provider)}`
+}
+
+function switchReceipt(family: string, recorded: bool): string uses files, shell, secrets, clock {
+  const name = routeLaw.providerDisplayName(family)
+  if (!recorded) {
+    return `Default provider NOT switched \u{2014} the sign-in ledger could not record ${name}; the default stays ${standing(computedDefault.computedDefault())}.`
+  }
+  const decision = computedDefault.computedDefault()
+  if (decision.provider == family) {
+    return `Default provider set to ${name} \u{2014} default model now ${decision.setting} (${decision.row}); fresh sessions start there. Recorded in the sign-in ledger; a later sign-in moves it.`
+  }
+  const considered = decision.considered.find(c => c.family == family)
+  if (considered == null) {
+    return `Default provider set to ${name} \u{2014} it holds no credential yet, so the default stays ${standing(decision)}; /logins ${defaultProviderRung.defaultProviderWord(family)} signs it in and the switch takes effect then. Recorded in the sign-in ledger.`
+  }
+  const why = considered.verdict.usable ? "its row was not chosen" : considered.verdict.why
+  return `Default provider set to ${name} \u{2014} it offers no usable row yet (${why}), so the default stays ${standing(decision)}. Recorded in the sign-in ledger.`
+}
+
+function currentLine(decision: computedDefault.ComputedDefault): string {
+  return `Default: ${computedDefault.describeComputedDefault(decision)}.`
+}
+
+function opened(): Picker uses files, shell, secrets, clock {
+  const decision = computedDefault.computedDefault()
+  const current = decision.provider
+  const presences = providerUsage.familyPresences()
+  let options: optionMap.SelectOption[] = []
+  for (const id of defaultProviderRung.knownDefaultProviderFamilies()) {
+    let marks: string[] = []
+    if (id == current) {
+      marks.push("current")
+    }
+    marks.push(defaultProviderRowWords(id, presences.find(p => p.id == id)))
+    options.push(optionMap.textOption(id, `${routeLaw.providerDisplayName(id)} \u{2014} ${marks.join(itemGap.GAP)}`, ""))
+  }
+  const explanation = `${currentLine(decision)} The default is the provider of the most recent sign-in; a switch here is your word that a provider is the most recent, and the next sign-in moves it again. Explicit /model picks always win.`
+  return { select: Select.start(options, options.length, null, current), options, explanation }
+}
+
+function listRows(p: Picker, columns: int, rows: int): int {
+  const width = max(1, columns - 1)
+  return max(1, rows - 4 - wrap.lines(p.explanation, width).length - wrap.lines(HINT, width).length)
+}
+
+function props(p: Picker, columns: int, rows: int): Select.Props {
+  const width = max(1, columns - 1)
+  let rowHeight = 1
+  for (const option of p.options) {
+    rowHeight = max(rowHeight, wrap.lines(option.label, max(1, width - 8)).length)
+  }
+  return { ...Select.props(p.options), visibleOptionCount: max(1, listRows(p, columns, rows) / rowHeight) }
+}
+
+function DefaultProviderPicker(p: Picker, columns: int, rows: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const width = max(1, columns - 1)
+  const listed = listRows(p, columns, rows)
+  let lines = [" " + style.paint("Default provider", { ...style.plain(), bold: true }), ""]
+  for (const line of wrap.lines(p.explanation, width)) {
+    lines.push(" " + ThemedText.dimColor(line))
+  }
+  lines.push("")
+  const shown = Select.view(p.select, props(p, columns, rows), columns, width)
+  for (let i = 0; i < listed; i += 1) {
+    lines.push(" " + (shown[i] ?? ""))
+  }
+  lines.push("")
+  for (const line of wrap.lines(HINT, width)) {
+    lines.push(" " + color.paint(line, t.textSecondary))
+  }
+  return lines
+}
+
+function panePressed(modal: panes.Modal, key: keys.Key, columns: int, rows: int): panes.Pressed {
+  if (modal.kind != "defaultprovider") {
+    return { modal, act: "none", text: "" }
+  }
+  const p = modal.picker
+  const pressed = Select.press(p.select, props(p, columns, rows), key, columns)
+  if (pressed.event == "cancel") {
+    return { modal: null, act: "none", text: "" }
+  }
+  if (pressed.event == "change") {
+    return { modal: null, act: "order", text: `${ORDER}${pressed.value}` }
+  }
+  return { modal: { kind: "defaultprovider", picker: { ...p, select: pressed.state } }, act: "none", text: "" }
+}
+
+function call(args: string): processSlashCommand.Answer uses files, shell, screen, clock, random, secrets {
+  const token = regex.split(BLANKS, args.trim()).filter(word => word != "").at(0)
+  if (token != null) {
+    const family = parseDefaultProviderWord(token)
+    if (family == null) {
+      chat.note(`Unknown provider '${token}' \u{2014} the vocabulary: anthropic${itemGap.GAP}openai${itemGap.GAP}openrouter${itemGap.GAP}gemini${itemGap.GAP}huggingface${itemGap.GAP}moonshot${itemGap.GAP}zai${itemGap.GAP}deepseek${itemGap.GAP}xai${itemGap.GAP}meta${itemGap.GAP}mistral${itemGap.GAP}compat${itemGap.GAP}local${itemGap.GAP}nous${itemGap.GAP}zen${itemGap.GAP}minimax${itemGap.GAP}together${itemGap.GAP}cohere${itemGap.GAP}groq${itemGap.GAP}orcarouter${itemGap.GAP}melious${itemGap.GAP}cerebras${itemGap.GAP}fireworks${itemGap.GAP}qwen${itemGap.GAP}devin${itemGap.GAP}bedrock.`)
+      return "done"
+    }
+    chat.note(switchReceipt(family, defaultProviderRung.switchDefaultProvider(family)))
+    return "done"
+  }
+  if (!chat.modal({ kind: "defaultprovider", picker: opened() })) {
+    chat.note("/defaultprovider opens in the chat screen.")
+  }
+  return "done"
+}
+
+function obey(family: string): processSlashCommand.Answer uses files, shell, screen, clock, random, secrets {
+  chat.note(switchReceipt(family, defaultProviderRung.switchDefaultProvider(family)))
+  return "done"
+}
