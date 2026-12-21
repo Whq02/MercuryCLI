@@ -68,6 +68,8 @@ const URGENT_PAUSED: resultText.Pair = { today: "The operator has paused it, and
 
 const URGENT_UNSEEN: resultText.Pair = { today: "Nothing on the board was waiting for it, so its turn was not cut.", text: "No board post waited for this seat. Its turn continued." }
 
+const URGENT_IDLE: resultText.Pair = { today: "It had no turn running, so there was nothing to cut.", text: "This seat was not in a turn. Nothing was interrupted." }
+
 const URGENT_STOPPING: resultText.Pair = { today: "It was already being stopped, so the urgent post did not cut it.", text: "A stop was already in progress. The urgent post did not interrupt this seat." }
 
 const CLOUD_NO_CAPTAIN: resultText.Pair = { today: "A cloud seat cannot be appointed captain.", text: "A cloud seat cannot be a captain." }
