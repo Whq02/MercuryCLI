@@ -186,7 +186,7 @@ function declared(path: string, text: string, host: schema.Target, mut found: Tr
       const dot = word.indexOf(".")
       if (path.startsWith("compiler/") && dot > 0 && plain(word.slice(0, dot)) && plain(word.slice(dot + 1))) {
         found.pairs.set(word, true)
-      } else if (path == "compiler/main.qk" && word.startsWith("--")) {
+      } else if (path == "compiler/main.qk" && word.startsWith("--") && !found.flags.includes(word)) {
         found.flags.push(word)
       } else if (refuses && plain(word) && !found.read.has(word) && (before == "==" || before == "!=" || before == "case" || next == "==" || next == "!=")) {
         found.read.set(word, path)
