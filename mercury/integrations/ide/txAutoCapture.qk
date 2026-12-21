@@ -13,8 +13,36 @@ door function journalOf(root: string): Journal | null {
   return journals.get(root)
 }
 
-door function keepJournal(root: string, journal: Journal) {
+door function journalStepped(root: string, owner: string, step: ideTransaction.TxStep, touched: string[]): Journal | null uses files, shell, clock, random, screen {
+  let journal = journals.get(root)
+  if (journal == null) {
+    const scope = step.check?.scope ?? ""
+    if ((step.kind != "apply" || step.outcome != "ok") && !scope.startsWith("fold:")) {
+      return null
+    }
+    journal = { record: { _v: 1, id: "", intent: "", owner, projectRoot: root, verdict: "open", steps: [], unresolved: [], openedAt: step.at }, paths: [] }
+    journals.set(root, journal)
+  }
+  if (!ideTransaction.appendTransactionStep(journal.record, step)) {
+    return null
+  }
+  if (step.kind == "apply" && step.outcome == "ok") {
+    for (const path of touched) {
+      if (!journal.paths.includes(path)) {
+        journal.paths.push(path)
+      }
+    }
+  }
+  const changed = journal.paths
+  let landed = 0
+  for (const row of journal.record.steps) {
+    if (row.kind == "apply" && row.outcome == "ok") {
+      landed += 1
+    }
+  }
+  journal.record.intent = `auto: ${landed} change(s) in ${changed.length} file(s) \u{2014} ${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ", \u{2026}" : ""}`.slice(0, 120)
   journals.set(root, journal)
+  return journal
 }
 
 door function dropJournal(root: string) {
@@ -202,34 +230,10 @@ function captureIntoRecord(root: string, owner: string, step: ideTransaction.TxS
     }
     return noted.record
   }
-  let journal = journalOf(root)
+  const journal = journalStepped(root, owner, step, touched)
   if (journal == null) {
-    const scope = step.check?.scope ?? ""
-    if ((step.kind != "apply" || step.outcome != "ok") && !scope.startsWith("fold:")) {
-      return null
-    }
-    journal = { record: { _v: 1, id: "", intent: "", owner, projectRoot: root, verdict: "open", steps: [], unresolved: [], openedAt: step.at }, paths: [] }
-    keepJournal(root, journal)
-  }
-  if (!ideTransaction.appendTransactionStep(journal.record, step)) {
     return null
   }
-  if (step.kind == "apply" && step.outcome == "ok") {
-    for (const path of touched) {
-      if (!journal.paths.includes(path)) {
-        journal.paths.push(path)
-      }
-    }
-  }
-  const changed = journal.paths
-  let landed = 0
-  for (const row of journal.record.steps) {
-    if (row.kind == "apply" && row.outcome == "ok") {
-      landed += 1
-    }
-  }
-  journal.record.intent = `auto: ${landed} change(s) in ${changed.length} file(s) \u{2014} ${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ", \u{2026}" : ""}`.slice(0, 120)
-  keepJournal(root, journal)
   let shared = (journal.record.outstanding ?? []).length > 0
   for (const member of journal.record.contributors ?? []) {
     shared = shared || member.paths.length > 0
