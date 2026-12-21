@@ -165,12 +165,6 @@ function askJsonWithin(url: string, method: string, body: string, timeoutMs: int
 }
 
 function askJsonKeyed(url: string, method: string, body: string, timeoutMs: int, key: string | null): Asked | null uses network {
-  const port = loopbackPort(url)
-  if (port == null) {
-    return null
-  }
-  const rest = url.slice(LOOPBACK.length)
-  const slash = rest.indexOf("/")
   let headers: Map<string, string> = { accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
   if (body != "") {
     headers.set("content-type", "application/json")
@@ -178,6 +172,12 @@ function askJsonKeyed(url: string, method: string, body: string, timeoutMs: int,
   if (key != null) {
     headers.set("authorization", `Bearer ${key}`)
   }
+  const port = loopbackPort(url)
+  if (port == null) {
+    return askedElsewhere(url, method, headers, body, timeoutMs)
+  }
+  const rest = url.slice(LOOPBACK.length)
+  const slash = rest.indexOf("/")
   let c = localFetch.request(port, method, slash < 0 ? "/" : rest.slice(slash), fetchDeadline.withFetchDefaults(headers), body, timeoutMs)
   let parts: string[] = []
   while (!c.done) {
@@ -192,6 +192,15 @@ function askJsonKeyed(url: string, method: string, body: string, timeoutMs: int,
     return null
   }
   return { ok: status >= 200 && status <= 299, body: wirecore.parse(parts.join("")) }
+}
+
+function askedElsewhere(url: string, method: string, headers: Map<string, string>, body: string, timeoutMs: int): Asked | null uses network {
+  try {
+    const reply = network.request({ method, url, headers, body: body == "" ? null : body, timeoutMs })
+    return { ok: reply.status >= 200 && reply.status <= 299, body: wirecore.parse(reply.body) }
+  } catch (e: network.Unreachable | network.TimedOut | network.Untrusted | network.Closed) {
+    return null
+  }
 }
 
 function answerOf(asked: Asked | null): json.Value {
