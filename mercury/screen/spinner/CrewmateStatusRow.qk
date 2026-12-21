@@ -57,7 +57,8 @@ function staticRowPresentation(facts: crewFacts.CrewmateFacts, operatorPaused: b
     }
   }
   if (facts.state == "paused") {
-    return { glyph: glyphs.STATE.paused, color: tokens.warning, label: "Paused" }
+    const pause = facts.pause
+    return { glyph: glyphs.STATE.paused, color: tokens.warning, label: pause == null ? "Paused" : `Paused \u{2014} ${pause.why}${itemGap.GAP}${crewmatePause.pauseResumeWords(pause, nowMs)}` }
   }
   if (facts.state == "failed") {
     return { glyph: glyphs.STATE.failed, color: tokens.failure, label: "Failed" }
