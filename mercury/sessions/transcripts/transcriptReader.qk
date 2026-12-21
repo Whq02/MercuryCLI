@@ -55,6 +55,40 @@ function recordText(record: string): string | null uses files fails files.NotFou
   return files.notes(record)
 }
 
+function refusal(record: string): string uses files, shell {
+  if (held(record)) {
+    return ""
+  }
+  try {
+    files.notesFrom(record, files.stat(record).size)
+  } catch (e: NotFound) {
+    return ""
+  } catch (e: Denied) {
+    return e.code == "EXPOSED" ? "other accounts can open its record" : deniedWhy(record)
+  }
+  return ""
+}
+
+function deniedWhy(record: string): string uses files {
+  const facts = files.lstat(record) catch {
+    return "its record cannot be read"
+  }
+  if (facts.kind == "link") {
+    return "its record is a link"
+  }
+  if (facts.links > 1) {
+    return "its record has a second name"
+  }
+  try {
+    files.notes(record)
+  } catch (e: NotFound) {
+    return "its record cannot be read"
+  } catch (e: Denied) {
+    return "its record cannot be read"
+  }
+  return ""
+}
+
 function opened(record: string): string | null uses files, shell, screen, clock, random {
   let found: string | null = ""
   let text = ""
@@ -64,7 +98,8 @@ function opened(record: string): string | null uses files, shell, screen, clock,
     chat.say(`cannot open the record: the folder for ${record} does not exist`)
     return null
   } catch (e: Denied) {
-    chat.say(`cannot open the record ${record}: permission denied`)
+    const why = refusal(record)
+    chat.say(`cannot open the record ${record}: ${why == "" ? "permission denied" : why}`)
     return null
   }
   if (found == null) {

@@ -220,9 +220,14 @@ function session(prompt: string | null, named: bool, resumed: string, opts: Map<
   })
   let chosen = resumed
   let entered = false
-  if (chosen == "" && prompt == null) {
+  const refused = chosen == "" ? "" : transcriptReader.refusal(chosen)
+  if (refused != "" && !screen.isTerminal()) {
+    screen.error(`cannot open the session: ${refused}`)
+    return 1
+  }
+  if (chosen == "" && prompt == null || refused != "") {
     startupProfiler.profileCheckpoint("before_home_opens")
-    const landing = BootSplashScreen.BootSplashScreen()
+    const landing = BootSplashScreen.BootSplashScreen(refused)
     if (landing.kind == "quit") {
       return 0
     }

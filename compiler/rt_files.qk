@@ -91,6 +91,8 @@ function denialCode(word: number): string {
       return "ESTALE"
     case -122:
       return "EDQUOT"
+    case -4097:
+      return "EXPOSED"
   }
   return "UNKNOWN"
 }

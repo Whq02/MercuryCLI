@@ -1292,6 +1292,11 @@ function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId:
       return
     }
     const pick = open.entries[max(0, min(open.entries.length - 1, open.at))]
+    const refused = transcriptReader.refusal(pick.transcriptPath)
+    if (refused != "") {
+      noteControl(b, "board:open", { state: "refused", reason: refused })
+      return
+    }
     b.olderList = null
     openRecord(b, pick.transcriptPath, open.all ? "" : sessionId.slice(concourseSnapshot.OLDER_CHATS_ROW_PREFIX.length))
     return
@@ -1319,6 +1324,11 @@ function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId:
   if (row != null && parked) {
     const record = row.transcriptPath
     if (record != null) {
+      const refused = transcriptReader.refusal(record)
+      if (refused != "") {
+        noteControl(b, "board:open", { state: "refused", reason: refused })
+        return
+      }
       Chat.showOpening(record)
       openRecord(b, record, row.workspaceDir ?? "")
       return
@@ -2597,12 +2607,15 @@ function boardKeys(wait: int): string | null uses files, screen, clock {
   return screen.keys(max(0, left))
 }
 
-function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, network, clock, random, secrets {
+function ConcourseScreen(chatPresent: bool, refused: string = ""): Landing uses files, shell, screen, network, clock, random, secrets {
   const entry = takeEntry()
   const host = processState.getSessionId()
   const ready = entry.preview
   const hit = ready != null && matches(ready, host, chatPresent) ? ready : null
   let b = hit == null ? start(clock.now(), host, entry.last, null, chatPresent) : hit.board
+  if (refused != "") {
+    noteControl(b, "board:open", { state: "refused", reason: refused })
+  }
   reopenedPicker(b)
   if (hit != null && b.defaultPick == null && b.sessionPick == null) {
     liveTiles.beginFrame()

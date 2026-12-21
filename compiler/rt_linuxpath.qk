@@ -1,4 +1,5 @@
 const BUSY = -11
+const EXPOSED_RECORD = -4097
 
 function readIn(h: block, root: text, relative: text): int {
   return rt_safeopen.read(h, 1, root, relative)

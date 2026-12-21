@@ -38,6 +38,11 @@ function SurfaceRouter(start: surfaceRoute.StripStop): RouteLanding uses files, 
 const HOP = "route:hop"
 
 function hopInto(record: string, kind: "bind" | "switch" = "switch") uses files, shell, screen, network, clock, random, secrets {
+  const refused = transcriptReader.refusal(record)
+  if (refused != "") {
+    chat.toast({ key: "resume-hop", text: `not opened \u{2014} ${refused}`, priority: "high", color: "error", timeoutMs: 8000 }, clock.now())
+    return
+  }
   const opened = transcriptsPaths.sessionIdOf(record)
   if (opened != null) {
     if (kind == "switch" && bornSession.firstBirthPending()) {

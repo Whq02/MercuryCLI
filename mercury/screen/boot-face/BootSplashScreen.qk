@@ -30,6 +30,7 @@ type Face = {
   system: string,
   liveCount: int,
   concourse: bool,
+  refused: string,
   logins: bool,
   profiles: bool,
   loginsFamily: string,
@@ -243,6 +244,11 @@ function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell, scr
       if (!grounded(f, outcome.dir)) {
         return
       }
+      const refused = transcriptReader.refusal(outcome.record)
+      if (refused != "") {
+        refuse(f, refused)
+        return
+      }
       pending(f, "opening\u{2026}")
       Chat.showOpening(outcome.record)
       const resumedId = transcriptsPaths.sessionIdOf(outcome.record)
@@ -267,6 +273,15 @@ function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell, scr
       }
     case "none":
   }
+}
+
+function refuse(mut f: Face, refused: string) uses files, shell {
+  if (surfaceRoute.presentStripStops(f.overChat).includes("concourse")) {
+    f.refused = refused
+    f.concourse = true
+    return
+  }
+  f.note = `not opened \u{2014} ${refused}`
 }
 
 function pickerGeometry(): PopupGutter.PopupGeometry uses screen {
@@ -418,7 +433,8 @@ function visitProfiles(mut f: Face) uses files, shell, screen, clock, random, se
 
 function visitConcourse(mut f: Face) uses files, shell, screen, network, clock, random, secrets {
   f.concourse = false
-  const board = spawn ConcourseScreen.ConcourseScreen(f.overChat)
+  const board = spawn ConcourseScreen.ConcourseScreen(f.overChat, f.refused)
+  f.refused = ""
   let landing: ConcourseScreen.Landing = { kind: "face", record: "", dir: "" }
   try {
     landing = await board
@@ -504,6 +520,7 @@ function start(now: int, overChat: bool, ready: Home | null = null): Face uses f
     system: files.system(),
     liveCount: home.liveCount,
     concourse: false,
+    refused: "",
     logins: false,
     profiles: false,
     loginsFamily: "",
@@ -523,7 +540,7 @@ function start(now: int, overChat: bool, ready: Home | null = null): Face uses f
   }
 }
 
-function BootSplashScreen(): Landing uses files, shell, screen, network, clock, random, secrets, memory {
+function BootSplashScreen(refused: string = ""): Landing uses files, shell, screen, network, clock, random, secrets, memory {
   if (!screen.isTerminal() || !oasisBg.openTerminal(chat.terminalLeave(capabilities.keyboardModes()))) {
     return { kind: "new", record: "", dir: "" }
   }
@@ -531,6 +548,9 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
   earlyInput.captureBeforeFirstScreen()
   const editor = spawn Chat.prepareRoot()
   let f = start(clock.now(), false)
+  if (refused != "") {
+    refuse(f, refused)
+  }
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
   startupProfiler.profileCheckpoint("home_facts_ready")
   paint(f, clock.now())
@@ -538,7 +558,7 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
   ensureDaemon.ensureAtBoot()
   f.root = await editor
   startupProfiler.profileCheckpoint("home_editor_ready")
-  f.concourse = concourseAtBoot(f.liveCount)
+  f.concourse = f.concourse || concourseAtBoot(f.liveCount)
   const landing = faceLoop(f)
   if (landing.kind == "quit") {
     oasisBg.finishTerminal()

@@ -43,6 +43,7 @@ const JOURNAL = 0xc0100000
 const FILE = 8
 const MISSING = -2
 const REFUSED = -13
+const EXPOSED_RECORD = -4097
 const NOT_FOLDER = -20
 
 function enroll(h: block, root: text): int {
@@ -93,14 +94,10 @@ function opened(h: block, path: text, reading: bool): int {
   const fits = matches(block, fd, made)
   if (!fits || !listless(h, fd) && rt_winstore.private(h, fd) < 0) {
     rt_os.close(fd)
-    if (fits) {
-      const why = literal("record: the record would let another account in; give the record a folder elsewhere\n")
-      rt_stream.send(2, why + layout.TEXT, load(why + layout.LENGTH))
-    }
     if (made && fits) {
       discard(h, dir, name, length, serial(block), index(block))
     }
-    return shut(dir, REFUSED)
+    return shut(dir, fits ? EXPOSED_RECORD : REFUSED)
   }
   rt_os.close(dir)
   if (!reading) {
