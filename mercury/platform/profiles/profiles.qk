@@ -235,6 +235,12 @@ function family(): Family uses files, shell, clock, random fails ProfileRefused 
 }
 
 function save(first: string, labels: Label[]) uses files, shell, clock, random fails ProfileRefused {
+  if (first == settings.primaryHome()) {
+    const refused = writesHome.sharedHomeRefusal()
+    if (refused != null) {
+      fail ProfileRefused { reason: refused }
+    }
+  }
   const path = join(first, RECORD)
   if (labels.length == 0) {
     files.remove(path) catch {
@@ -401,13 +407,12 @@ function createProfile(): Created uses files, shell, clock, random {
   const fresh = !folders.exists(home)
   let made: string[] = []
   try {
-    if (fresh) {
-      folders.make(home) catch {
-        fail ProfileRefused { reason: `could not create ${home}` }
-      }
-      files.chmod(home, 0o700) catch {
+    if (fresh || known.first == settings.primaryHome() && home != settings.home()) {
+      writesHome.protect(home) catch {
         fail ProfileRefused { reason: `could not protect ${home}` }
       }
+    }
+    if (fresh) {
       inheritSavedMode(known.first, home)
     }
     mark(home, { first: known.first, id })
@@ -422,12 +427,6 @@ function createProfile(): Created uses files, shell, clock, random {
   } catch (e: ProfileRefused) {
     for (const path of made) {
       files.remove(path) catch {}
-    }
-    if (fresh) {
-      for (const name of [HOME_MARKER, "settings.json"]) {
-        files.remove(join(home, name)) catch {}
-      }
-      files.remove(home) catch {}
     }
     return { profile: null, reason: `The profile was not created (${e.reason}): mend that, then create it again.` }
   }
