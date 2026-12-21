@@ -1470,15 +1470,17 @@ function composeBootMenuClassic(core: Core, cols: int, rowsAvail: int, m: BootMe
   let cutToEnd: string[] = []
   const noticeOver = (endOnly: bool): string[] => {
     let out: string[] = []
-    for (const l of wrapWords(noticeText, noticeW)) {
-      if (vis(l) <= noticeW) {
-        out.push(l)
-      } else if (!endOnly) {
-        out = [...out, ...splitHardVis(l, noticeW)]
-      } else {
-        const kept = "\u{2026}" + endVis(l, noticeW - 1)
-        cutToEnd.push(kept)
-        out.push(kept)
+    for (const part of noticeText.split("\n")) {
+      for (const l of wrapWords(part, noticeW)) {
+        if (vis(l) <= noticeW) {
+          out.push(l)
+        } else if (!endOnly) {
+          out = [...out, ...splitHardVis(l, noticeW)]
+        } else {
+          const kept = "\u{2026}" + endVis(l, noticeW - 1)
+          cutToEnd.push(kept)
+          out.push(kept)
+        }
       }
     }
     return out
