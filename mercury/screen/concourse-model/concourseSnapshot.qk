@@ -620,6 +620,7 @@ function markDraftMap(field: string, sessionId: string, now: int, cap: int) uses
   }
   raw.set(field, entryCodec.value(kept))
   raw.set("updatedAtMs", now)
+  files.writeNew(path, "", 0o600) catch {}
   diskFlush.write(path, json.stringify(entryCodec.value(raw)))
 }
 
@@ -654,6 +655,7 @@ function writeDraftRaw(raw: Map<string, json.Value>) uses files, shell {
   if (path == null) {
     return
   }
+  files.writeNew(path, "", 0o600) catch {}
   files.write(path, json.stringify(entryCodec.value(raw)))
 }
 

@@ -215,6 +215,9 @@ function writePage(sessionId: string, d: PromptDraft) uses files {
   } catch {
   }
   try {
+    files.writeNew(path, "", 0o600) catch {
+      files.Exists => {}
+    }
     files.write(path, json.stringify({ kind: "map", map: next }))
   } catch {
     return
@@ -277,6 +280,9 @@ function migrateOrphanedDraft(sessionId: string) uses files, shell {
   next.set(sessionId, page)
   next.delete(orphans[0])
   try {
+    files.writeNew(path, "", 0o600) catch {
+      files.Exists => {}
+    }
     files.write(path, json.stringify({ kind: "map", map: next }))
   } catch {
     return
