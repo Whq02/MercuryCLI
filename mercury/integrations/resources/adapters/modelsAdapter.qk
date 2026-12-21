@@ -209,10 +209,24 @@ function compatPages(endpoints: compatEndpoints.CompatEndpoint[], options: model
   return pages
 }
 
+function unfolded(offered: modelOptions.ModelOption[]): modelOptions.ModelOption[] uses files, shell {
+  let out: modelOptions.ModelOption[] = []
+  for (const option of offered) {
+    const group = option.group
+    if (option.catalogueDoor != null && group != null) {
+      const shown = out.map(each => each.value)
+      out = out.concat(pickerRows.doorOptionsOf(group).filter(each => !shown.includes(each.value)))
+    } else if (!modelOptions.isProviderActionRow(option.value)) {
+      out.push(option)
+    }
+  }
+  return out
+}
+
 function liveModelsReference(current: string | null): LiveModelsReference uses files, shell, network, clock, random, screen, secrets {
   modelNameRoad.readUnreadLiveLists(clock.now())
   const presences = providerUsage.familyPresences().filter(presence => !modelOptions.isProviderDisabled(presence.id))
-  const options = modelOptions.getModelOptions().filter(option => !modelOptions.isProviderActionRow(option.value))
+  const options = unfolded(modelOptions.getModelOptions())
   const names = pickerRows.pickerNames(options)
   let heads: Map<string, string> = new Map()
   for (const entry of bareFamilyWords.BARE_FAMILY_WORDS) {
