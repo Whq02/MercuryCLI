@@ -479,6 +479,38 @@ door function mutated(owner: string, keys: string[], at: int) {
   ownerStates.set(owner, state)
 }
 
+door function toolChecked(owner: string, step: checkCoverage.CheckObservation): OwnerVerification uses files, shell, clock, random, screen {
+  let state = ownerStates.get(owner) ?? blankOwnerState()
+  const check = step.check
+  if (check == null) {
+    return state
+  }
+  const mutatedAt = state.lastMutationAt
+  const current = mutatedAt == null || (check.startedAt ?? step.at) >= mutatedAt
+  observeCheck(state, step, () => current, { dir: check.dir, tree: check.tree, seq: current ? state.mutationSeq : state.mutationSeq - 1 })
+  ownerStates.set(owner, state)
+  return state
+}
+
+door function evidenceAdded(owner: string, record: EvidenceRecord, step: checkCoverage.CheckObservation, verified: bool): OwnerVerification uses files, shell, clock, random, screen {
+  let state = ownerStates.get(owner) ?? blankOwnerState()
+  withEvidence(state, record)
+  observeCheck(state, step, () => verified, null)
+  ownerStates.set(owner, state)
+  return state
+}
+
+function withEvidence(mut state: OwnerVerification, record: EvidenceRecord) {
+  if (record.seq == state.mutationSeq) {
+    state.pendingUnknownMutation = false
+    state.pendingReads = new Map()
+  }
+  state.sessionRecords.push(record)
+  if (state.sessionRecords.length > MAX_RECORDS) {
+    state.sessionRecords = state.sessionRecords.slice(state.sessionRecords.length - MAX_RECORDS)
+  }
+}
+
 door function readBack(owner: string, key: string, read: ReadCoverage): int {
   let state = ownerStates.get(owner)
   if (state == null || state.pendingUnknownMutation) {
@@ -496,10 +528,6 @@ door function readBack(owner: string, key: string, read: ReadCoverage): int {
   }
   ownerStates.set(owner, state)
   return state.pendingReads.size
-}
-
-door function keepOwnerState(owner: string, state: OwnerVerification) {
-  ownerStates.set(owner, state)
 }
 
 door function subscribeVerification(cb: VerificationSubscriber) {
@@ -586,58 +614,67 @@ function savedEvidence(cwd: string): string | null uses files, shell {
   }
 }
 
-function loadPersisted(cwd: string, mut state: OwnerVerification) uses files, shell, clock, random, screen {
+function loadPersisted(cwd: string, owner: string) uses files, shell, clock, random, screen {
+  const held = peekOwnerState(owner)
+  if (held != null && held.persistedLoaded) {
+    return
+  }
+  let restored: CheckProgress | null = null
+  let kept: EvidenceRecord[] = []
+  const raw = savedEvidence(cwd)
+  const parsed = raw == null ? null : json.parse(raw) catch {
+    null
+  }
+  const schema = wirecore.at(parsed, "schema")
+  const records = wirecore.at(parsed, "records")
+  if (parsed != null && schema != null && schema.kind == "int" && schema.int == EVIDENCE_SCHEMA && records != null && records.kind == "list") {
+    const saved = wirecore.at(parsed, "progress")
+    if (saved != null) {
+      try {
+        let progress: CheckProgress = parsed.progress
+        let whole = true
+        for (const row of progress.outstanding) {
+          whole = whole && row.check?.command != null
+        }
+        if (whole) {
+          const tool = progress.latest.tool
+          if (tool != null) {
+            progress.latest.tool = { ...tool, seq: 0 }
+          }
+          restored = progress
+        }
+      } catch (e: json.Mismatch) {
+      }
+    }
+    for (let at = max(0, records.list.length - MAX_RECORDS); at < records.list.length; at += 1) {
+      try {
+        const record: EvidenceRecord = parsed.records[at]
+        kept.push({ ...record, seq: 0, inherited: true })
+      } catch (e: json.Mismatch) {
+      }
+    }
+  }
+  persistedRead(cwd, owner, restored, kept)
+}
+
+door function persistedRead(cwd: string, owner: string, progress: CheckProgress | null, kept: EvidenceRecord[]) uses files, shell, clock, random, screen {
+  let state = ownerStates.get(owner) ?? blankOwnerState()
   if (state.persistedLoaded) {
     return
   }
   state.persistedLoaded = true
-  const raw = savedEvidence(cwd)
-  if (raw == null) {
-    return
-  }
-  const parsed = json.parse(raw) catch {
-    return
-  }
-  const schema = wirecore.at(parsed, "schema")
-  const records = wirecore.at(parsed, "records")
-  if (schema == null || schema.kind != "int" || schema.int != EVIDENCE_SCHEMA || records == null || records.kind != "list") {
-    return
-  }
-  const saved = wirecore.at(parsed, "progress")
-  if (saved != null) {
-    try {
-      let progress: CheckProgress = parsed.progress
-      let whole = true
-      for (const row of progress.outstanding) {
-        whole = whole && row.check?.command != null
-      }
-      if (whole) {
-        const tool = progress.latest.tool
-        if (tool != null) {
-          progress.latest.tool = { ...tool, seq: 0 }
-        }
-        state.progress = progress
-      }
-    } catch (e: json.Mismatch) {
-    }
+  if (progress != null) {
+    state.progress = progress
   }
   const restored = state.progress != null
-  for (let at = max(0, records.list.length - MAX_RECORDS); at < records.list.length; at += 1) {
-    let kept: EvidenceRecord | null = null
-    try {
-      const record: EvidenceRecord = parsed.records[at]
-      kept = { ...record, seq: 0, inherited: true }
-    } catch (e: json.Mismatch) {
-    }
-    if (kept == null) {
-      continue
-    }
-    state.sessionRecords.push(kept)
+  for (const record of kept) {
+    state.sessionRecords.push(record)
     if (!restored) {
       const seen = state
-      observeCheck(state, shellCheck(cwd, kept), () => summarizeReceipt(cwd, seen, true).state == "verified", null)
+      observeCheck(state, shellCheck(cwd, record), () => summarizeReceipt(cwd, seen, true).state == "verified", null)
     }
   }
+  ownerStates.set(owner, state)
 }
 
 function persist(cwd: string, state: OwnerVerification) uses files, shell, clock, random, screen {
@@ -1198,13 +1235,8 @@ function recordToolCheck(cwd: string, owner: string, step: checkCoverage.CheckOb
   if (!verifyEvidenceEnabled() || check == null || (check.command ?? "") == "" || step.outcome == "info") {
     return
   }
-  let state = ownerState(owner)
-  loadPersisted(cwd, state)
-  const mutatedAt = state.lastMutationAt
-  const current = mutatedAt == null || (check.startedAt ?? step.at) >= mutatedAt
-  observeCheck(state, step, () => current, { dir: check.dir, tree: check.tree, seq: current ? state.mutationSeq : state.mutationSeq - 1 })
-  keepOwnerState(owner, state)
-  persist(cwd, state)
+  loadPersisted(cwd, owner)
+  persist(cwd, toolChecked(owner, step))
   notify()
 }
 
@@ -1217,9 +1249,10 @@ function captureVerificationStart(command: string, cwd: string, owner: string | 
 
 function recordEvidence(cwd: string, command: string, ok: bool, cls: VerifyClassification, owner: string | null, start: VerificationStart | null) uses files, shell, clock, random, screen, network, secrets {
   const who = effectiveOwner(owner)
-  let state = ownerState(who)
-  loadPersisted(cwd, state)
-  let record: EvidenceRecord = { command, ok, scope: cls.scope, coverage: cls.coverage, ranAt: clock.now(), treeDigest: start != null ? start.treeDigest : computeWorkingTreeDigest(cwd, true), seq: start != null ? start.mutationSeq : state.mutationSeq }
+  loadPersisted(cwd, who)
+  const seq = start != null ? start.mutationSeq : ownerState(who).mutationSeq
+  const treeDigest = start != null ? start.treeDigest : computeWorkingTreeDigest(cwd, true)
+  let record: EvidenceRecord = { command, ok, scope: cls.scope, coverage: cls.coverage, ranAt: clock.now(), treeDigest, seq }
   const gateId = cls.gateId
   if (gateId != null) {
     record.gateId = gateId
@@ -1235,19 +1268,12 @@ function recordEvidence(cwd: string, command: string, ok: bool, cls: VerifyClass
   if (start != null) {
     record.startedAt = start.startedAt
   }
-  if (record.seq == state.mutationSeq) {
-    state.pendingUnknownMutation = false
-    state.pendingReads = new Map()
-  }
-  state.sessionRecords.push(record)
-  if (state.sessionRecords.length > MAX_RECORDS) {
-    state.sessionRecords = state.sessionRecords.slice(state.sessionRecords.length - MAX_RECORDS)
-  }
+  let trial = ownerState(who)
+  withEvidence(trial, record)
   const step = shellCheck(cwd, record)
-  const seen = state
-  observeCheck(state, step, () => summarizeReceipt(cwd, seen, false).state == "verified", null)
-  keepOwnerState(who, state)
-  persist(cwd, state)
+  const outstanding = trial.progress
+  const verified = outstanding != null && outstanding.outstanding.length > 0 && summarizeReceipt(cwd, trial, false).state == "verified"
+  persist(cwd, evidenceAdded(who, record, step, verified))
   for (const cb of evidenceListeners()) {
     try {
       cb(who, record, cwd, step)
@@ -1338,9 +1364,8 @@ function summarizeReceipt(cwd: string, state: OwnerVerification, skipDigest: boo
 
 function verificationSummary(cwd: string, skipDigest: bool, owner: string | null): VerificationSnapshot uses files, shell, clock, random, screen {
   const who = effectiveOwner(owner)
-  let state = ownerState(who)
-  loadPersisted(cwd, state)
-  keepOwnerState(who, state)
+  loadPersisted(cwd, who)
+  const state = ownerState(who)
   const receipt = summarizeReceipt(cwd, state, skipDigest)
   const progress = state.progress
   const latest = progress == null ? null : progress.latest
