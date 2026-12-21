@@ -306,11 +306,6 @@ function pressPicker(mut f: Face, mut picker: DefaultPicker.DefaultPick, key: ke
 }
 
 function press(mut f: Face, key: keys.Key, now: int) uses files, shell, screen, network, clock, secrets, random {
-  const picker = f.picker
-  if (picker != null) {
-    pressPicker(f, picker, key, now)
-    return
-  }
   const chord = key.name == "text" && key.ctrl && key.text == "c" && !key.alt
   if (!chord && key.mouse == null && key.name != "focus" && key.name != "blur") {
     f.exitUntil = 0
@@ -322,6 +317,11 @@ function press(mut f: Face, key: keys.Key, now: int) uses files, shell, screen, 
     }
     f.exitUntil = now + useDoublePress.QUIT_LINE_MS
     ExitChordNotice.armed()
+    return
+  }
+  const picker = f.picker
+  if (picker != null) {
+    pressPicker(f, picker, key, now)
     return
   }
   const m = key.mouse
@@ -393,7 +393,9 @@ function grounded(mut f: Face, dir: string): bool uses files, shell, screen {
 
 function visitLogins(mut f: Face) uses files, shell, screen, network, clock, random, secrets {
   f.logins = false
-  BootLoginsScreen.BootLoginsScreen(f.basic ?? f.core, f.motion, f.loginsFamily, splashCore.gitTail(processState.getOriginalCwd()))
+  if (BootLoginsScreen.BootLoginsScreen(f.basic ?? f.core, f.motion, f.loginsFamily, splashCore.gitTail(processState.getOriginalCwd())).quit) {
+    f.landing = { kind: "quit", record: "", dir: "" }
+  }
   f.loginsFamily = ""
   f.concourse = f.loginsBack
   f.loginsBack = false
@@ -406,7 +408,9 @@ function visitLogins(mut f: Face) uses files, shell, screen, network, clock, ran
 
 function visitProfiles(mut f: Face) uses files, shell, screen, clock, random, secrets {
   f.profiles = false
-  BootProfilesScreen.BootProfilesScreen(f.basic ?? f.core, f.motion)
+  if (BootProfilesScreen.BootProfilesScreen(f.basic ?? f.core, f.motion)) {
+    f.landing = { kind: "quit", record: "", dir: "" }
+  }
   f.previous = compositor.start()
   f.reader = keys.start(PASTE)
   f.began = clock.now()
