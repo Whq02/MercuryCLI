@@ -38,6 +38,7 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
   devinAccounts.takenOver(signInRecord(paths.join(style, theirs, ".devin-auth.json")))
   nousOauth.takenOver(signInRecord(paths.join(style, theirs, ".nous-auth.json")))
   metaAccounts.takenOver(signInRecord(paths.join(style, theirs, ".meta-auth.json")))
+  slotStore.takenOver(theirs)
   ledger(paths.join(style, theirs, LEDGER), paths.join(style, ours, LEDGER))
   refusals(paths.join(style, theirs, REFUSALS), paths.join(style, ours, REFUSALS))
   for (const name of CARRIED) {
