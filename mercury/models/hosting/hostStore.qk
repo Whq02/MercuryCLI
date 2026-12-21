@@ -1,4 +1,4 @@
-failure HostFailed { message: string }
+failure HostFailed { message: string, wrong?: string }
 
 type HostJobStep = { step: string, at: int }
 

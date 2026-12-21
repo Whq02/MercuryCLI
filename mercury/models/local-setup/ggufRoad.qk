@@ -297,11 +297,12 @@ function bankedModel(run: ChecklistRun, pick: GgufPick, recipe: recipes.HostReci
         words = `${size} on this drive, checked against Hugging Face's sha256${itemGap.GAP}not downloaded again`
       } else {
         const free = hostBank.bankFree(folder)
-        if (free != null && free < recipe.weightsGb * 1000000000) {
+        const held = bankPull.pulledBytes(recipe, folder)
+        if (free != null && free < recipe.weightsGb * 1000000000 - held) {
           fail RoadFailed { message: `${hostBank.bytesWords(free)} free in ${hostBank.shortFolder(folder)}${itemGap.GAP}${size} needed. Free space there, or choose another folder for the Bank on the list.` }
         }
         const mmproj = recipe.mmproj
-        const asked = `${size} to pull${mmproj != null && mmproj != "" ? `${itemGap.GAP}model and vision projector` : ""}${itemGap.GAP}into ${hostBank.shortFolder(folder)}`
+        const asked = `${size} to pull${mmproj != null && mmproj != "" ? `${itemGap.GAP}model and vision projector` : ""}${held > 0 ? `${itemGap.GAP}${hostBank.bytesWords(held)} of it is here` : ""}${itemGap.GAP}into ${hostBank.shortFolder(folder)}`
         const answer = choose(run, "model", asked, [{ value: SETUP_PULL_VALUE, words: `\u{21b5} pulls it into ${hostBank.shortFolder(folder)}` }])
         if (answer.kind == "stop") {
           run.emit(stoppedEvent())

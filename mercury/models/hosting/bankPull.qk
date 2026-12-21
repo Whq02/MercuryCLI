@@ -4,20 +4,28 @@ type PullFile = { path: string, size: int | null }
 
 type PullList = { revision: string, files: PullFile[] }
 
+type PullLine = { id: int, until: int, heard: int, nap: int }
+
 const PART_SUFFIX = ".incomplete"
-const PULL_CHUNK_BYTES = 134217728
-const PULL_CHUNK_DEADLINE_MS = 1800000
+const PART_REVISION = 12
+const PULL_REQUEST_DEADLINE_MS = 1800000
 const PULL_PROGRESS_MS = 1000
 const PULL_DEADLINE_MS = 12 * 3600000
+const PULL_PATIENCE_MS = 300000
+const PULL_NAP_MS = 1000
+const PULL_LONGEST_NAP_MS = 30000
+const PULL_GLANCE_MS = 100
+const PULL_UNSIZED_BYTES = 0x1000000000000
 const PULL_STOPPED = "The pull was stopped."
+const PULL_LINE_WORDS = "Hugging Face is unreachable"
 const GLOB_SPECIALS = "\\^$.|+(){}"
 
-let pulling: Set<int> = new Set()
+let pulling: Map<int, bool> = new Map()
 let serial = 0
 
 door function pullBegan(): int {
   serial += 1
-  pulling.add(serial)
+  pulling.set(serial, true)
   return serial
 }
 
@@ -27,6 +35,14 @@ door function pullEnded(id: int) {
 
 door function stillPulling(id: int): bool {
   return pulling.has(id)
+}
+
+door function lineSeen(id: int, up: bool) {
+  pulling.set(id, up)
+}
+
+door function lineUp(id: int): bool {
+  return pulling.get(id) ?? true
 }
 
 function bankDownloadPlan(recipe: recipes.HostRecipe): DownloadPlan uses files, shell {
@@ -78,7 +94,7 @@ function globRegex(pattern: string): regex.Regex | null {
 function pullList(recipe: recipes.HostRecipe, plan: DownloadPlan, token: string | null): PullList uses files, shell, network fails hostStore.HostFailed {
   const manifest = hostBank.resolvedWeightManifest(recipe)?.manifest
   if (manifest != null) {
-    return { revision: manifest.revision, files: manifest.files.map(file => ({ path: file.path, size: file.size })) }
+    return manifestList(manifest)
   }
   const tree = hfRecipes.fetchHuggingFaceRepo(recipe.model, hfRecipes.huggingFaceHubBase(), token)
   if (!tree.ok) {
@@ -114,27 +130,79 @@ function redacted(words: string, token: string | null): string {
   return token == null || token == "" ? words : words.split(token).join("[redacted]")
 }
 
-function watchProgress(id: int, targets: string[], wantBytes: int, progress: hostBank.BankProgress) uses files, shell, clock, random {
-  while (stillPulling(id)) {
-    let bytes = 0
-    for (const target of targets) {
-      bytes += sizeOf(target) ?? sizeOf(target + PART_SUFFIX) ?? 0
+function partOf(target: string, revision: string): string {
+  return `${target}.${revision.slice(0, PART_REVISION)}${PART_SUFFIX}`
+}
+
+function heldBytes(list: PullList, path: string): int uses files {
+  let bytes = 0
+  for (const file of list.files) {
+    const target = paths.join(filesPath.style(), path, nativePath(file.path))
+    bytes += sizeOf(target) ?? sizeOf(partOf(target, list.revision)) ?? 0
+  }
+  return bytes
+}
+
+function pulledBytes(recipe: recipes.HostRecipe, folder: string): int uses files, shell {
+  const manifest = hostBank.resolvedWeightManifest(recipe)?.manifest
+  return manifest == null ? 0 : heldBytes(manifestList(manifest), hostBank.bankModelPath(folder, recipe))
+}
+
+function manifestList(manifest: recipes.HostWeightManifest): PullList {
+  return { revision: manifest.revision, files: manifest.files.map(file => ({ path: file.path, size: file.size })) }
+}
+
+function removeOlderParts(target: string, part: string) uses files {
+  const style = filesPath.style()
+  const folder = paths.dirname(style, target)
+  const entries = files.list(folder) catch {
+    return
+  }
+  for (const entry of entries) {
+    if (entry.name.startsWith(`${paths.basename(style, target)}.`) && entry.name.endsWith(PART_SUFFIX) && entry.name != paths.basename(style, part)) {
+      files.remove(paths.join(style, folder, entry.name)) catch {}
     }
-    progress(`downloading ${hostBank.bytesWords(bytes)} of ${hostBank.bytesWords(wantBytes)}`)
+  }
+}
+
+function watchProgress(id: int, list: PullList, path: string, want: string, progress: hostBank.BankProgress) uses files, shell, clock, random {
+  let seen = 0
+  while (stillPulling(id)) {
+    const bytes = heldBytes(list, path)
+    if (bytes > seen) {
+      lineSeen(id, true)
+    }
+    seen = bytes
+    const have = `${hostBank.bytesWords(bytes)} of ${want}`
+    progress(lineUp(id) ? `downloading ${have}` : `${PULL_LINE_WORDS}, trying again${itemGap.GAP}${have} is here`)
     clock.sleep(PULL_PROGRESS_MS)
   }
 }
 
-function pullFile(recipe: recipes.HostRecipe, revision: string, file: PullFile, path: string, token: string | null, stopped: () => bool, until: int, mut made: string[]) uses files, shell, network, clock fails hostStore.HostFailed {
+function dropped(mut line: PullLine, grew: bool, stopped: () => bool) uses clock fails hostStore.HostFailed {
+  if (grew) {
+    line = { ...line, heard: clock.now(), nap: PULL_NAP_MS }
+    return
+  }
+  if (line.heard == 0 || clock.now() - line.heard >= PULL_PATIENCE_MS) {
+    fail hostStore.HostFailed { message: PULL_LINE_WORDS }
+  }
+  lineSeen(line.id, false)
+  const until = clock.now() + line.nap
+  while (!stopped() && clock.now() < until) {
+    clock.sleep(PULL_GLANCE_MS)
+  }
+  line.nap = min(line.nap * 2, PULL_LONGEST_NAP_MS)
+}
+
+function pullFile(recipe: recipes.HostRecipe, revision: string, file: PullFile, path: string, token: string | null, stopped: () => bool, mut line: PullLine, mut placed: string[]) uses files, shell, network, clock fails hostStore.HostFailed {
   const target = paths.join(filesPath.style(), path, nativePath(file.path))
   const size = file.size
   if (size != null && sizeOf(target) == size) {
     return
   }
-  const part = `${target}${PART_SUFFIX}`
-  if (sizeOf(part) == null) {
-    made.push(part)
-  }
+  const part = partOf(target, revision)
+  removeOlderParts(target, part)
   try {
     folders.make(paths.dirname(filesPath.style(), part))
   } catch (e: files.NotFound | files.Denied) {
@@ -149,15 +217,18 @@ function pullFile(recipe: recipes.HostRecipe, revision: string, file: PullFile, 
     if (stopped()) {
       fail hostStore.HostFailed { message: PULL_STOPPED }
     }
-    const left = until - clock.now()
+    const left = line.until - clock.now()
     if (left <= 0) {
       fail hostStore.HostFailed { message: "The download timed out." }
     }
     const have = sizeOf(part) ?? 0
     let done: network.Downloaded | null = null
     try {
-      done = network.resume({ method: "GET", url, headers }, part, min(left, PULL_CHUNK_DEADLINE_MS), have + PULL_CHUNK_BYTES, stopped, "deferred")
-    } catch (e: network.TimedOut | network.Closed) {
+      done = network.resume({ method: "GET", url, headers }, part, min(left, PULL_REQUEST_DEADLINE_MS), size ?? PULL_UNSIZED_BYTES, stopped, "deferred")
+    } catch (e: network.Unreachable | network.TimedOut | network.Closed) {
+      if (!stopped()) {
+        dropped(line, (sizeOf(part) ?? 0) > have, stopped)
+      }
       continue
     } catch (e) {
       fail hostStore.HostFailed { message: redacted(`${file.path}: ${e}`, token) }
@@ -185,6 +256,8 @@ function pullFile(recipe: recipes.HostRecipe, revision: string, file: PullFile, 
   } catch (e: files.NotFound | files.Denied) {
     fail hostStore.HostFailed { message: `${file.path} could not be put in place: ${e.path}` }
   }
+  placed.push(target)
+  line.heard = clock.now()
 }
 
 function pullIntoBank(recipe: recipes.HostRecipe, folder: string, token: string | null, progress: hostBank.BankProgress, stopped: () => bool): hostBank.BankReceipt uses files, shell, network, clock, random fails hostStore.HostFailed {
@@ -194,34 +267,37 @@ function pullIntoBank(recipe: recipes.HostRecipe, folder: string, token: string 
   } catch (e: files.NotFound | files.Denied) {
     fail hostStore.HostFailed { message: `${e.path} could not be made` }
   }
-  const plan = bankDownloadPlan(recipe)
-  let made: string[] = []
+  const list = pullList(recipe, bankDownloadPlan(recipe), token)
+  let bytes = 0
+  for (const file of list.files) {
+    bytes += file.size ?? 0
+  }
+  const want = hostBank.bytesWords(bytes > 0 ? bytes : Math.trunc(recipe.weightsGb * 1000000000))
+  let placed: string[] = []
+  const id = pullBegan()
+  let line: PullLine = { id, until: clock.now() + PULL_DEADLINE_MS, heard: 0, nap: PULL_NAP_MS }
+  const watcher = spawn watchProgress(id, list, path, want, progress)
   try {
-    const list = pullList(recipe, plan, token)
-    let want = 0
     for (const file of list.files) {
-      want += file.size ?? 0
+      pullFile(recipe, list.revision, file, path, token, stopped, line, placed)
     }
-    const targets = list.files.map(file => paths.join(filesPath.style(), path, nativePath(file.path)))
-    const until = clock.now() + PULL_DEADLINE_MS
-    const id = pullBegan()
-    const watcher = spawn watchProgress(id, targets, want > 0 ? want : Math.trunc(recipe.weightsGb * 1000000000), progress)
-    try {
-      for (const file of list.files) {
-        pullFile(recipe, list.revision, file, path, token, stopped, until, made)
-      }
-    } catch (e: hostStore.HostFailed) {
-      pullEnded(id)
-      await watcher
-      fail e
-    }
+  } catch (e: hostStore.HostFailed) {
     pullEnded(id)
     await watcher
+    const held = heldBytes(list, path)
+    const kept = held > 0 ? `${itemGap.GAP}${hostBank.bytesWords(held)} of ${want} stays here, and the next pull goes on from there` : ""
+    fail hostStore.HostFailed { message: `${redacted(e.message, token)}${kept}` }
+  }
+  pullEnded(id)
+  await watcher
+  try {
     return hostBank.sealBank(recipe, folder, progress, stopped)
   } catch (e: hostStore.HostFailed) {
-    for (const part of made) {
-      files.remove(part) catch {}
+    const wrong = e.wrong
+    if (wrong == null || !placed.includes(wrong)) {
+      fail e
     }
-    fail hostStore.HostFailed { message: redacted(e.message, token) }
+    files.remove(wrong) catch {}
+    fail hostStore.HostFailed { message: `${e.message}${itemGap.GAP}the file was removed, so the next pull fetches it again` }
   }
 }

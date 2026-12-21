@@ -643,7 +643,7 @@ function sealBank(recipe: recipes.HostRecipe, folder: string, progress: BankProg
     const hashed = hashFile(target, (file.git ?? "") != "")
     const mismatch = pinnedMismatch(file, hashed)
     if (mismatch != null) {
-      fail hostStore.HostFailed { message: `${file.path}${itemGap.GAP}${mismatch}` }
+      fail hostStore.HostFailed { message: `${file.path}${itemGap.GAP}${mismatch}`, wrong: target }
     }
     if (!rows.has(file.path)) {
       names.push(file.path)
