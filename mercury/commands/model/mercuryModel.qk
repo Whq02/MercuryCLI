@@ -272,7 +272,12 @@ function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSea
 }
 
 door function refresh(announce: bool): int uses files, shell, screen, network, clock, secrets, random {
-  return jobs.kept(spawn pickerRoads.refreshing(announce))
+  return jobs.kept(spawn pickerRoads.refreshing(announce, landed))
+}
+
+function landed(words: string | null) uses files, shell, clock, random, screen, secrets {
+  refit(words)
+  chat.repaint(clock.now())
 }
 
 door function watched(): int {
@@ -426,22 +431,16 @@ function handleSelect(now: Held, mut chatting: chat.Chatting, id: string, door: 
     llmhostCommand.opened(title)
     return "done"
   }
+  const again = pickerSelect.readAgain(id)
+  if (again != null) {
+    say(again)
+    refresh(true)
+    return "done"
+  }
   if (id == modelOptions.ANTHROPIC_CONNECT_OPTION_VALUE) {
-    if (accountSlots.credentialed("anthropic")) {
-      say("Claude \u{2014} reading the live model list again\u{2026}")
-      refresh(true)
-      return "done"
-    }
     return routed(pickerSelect.connectClaude(), chatting)
   }
   if (id == modelOptions.GPT_CONNECT_OPTION_VALUE) {
-    const why = openaiCatalogue.getGptSeatAvailability().why
-    const account = openaiCatalogue.resolveOpenaiAccount()
-    if (account != null && (why == "catalogue-pending" || why == "catalogue-error")) {
-      say(`GPT \u{2014} refreshing the live catalogue from the ${account.label}\u{2026}`)
-      refresh(true)
-      return "done"
-    }
     return routed(pickerSelect.connectGpt(), chatting)
   }
   const keyLane = modelOptions.parseKeyConnectValue(id)
