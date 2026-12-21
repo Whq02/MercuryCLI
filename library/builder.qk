@@ -119,6 +119,8 @@ function sourceIssue(given: Map<string, string>, host: schema.Target): string {
   if (dot != "") return dot
   const program = posixProgram(given)
   if (program != "") return program
+  const command = ownCommandNamed(given)
+  if (command != "") return command
   const grant = refreshGrant(given)
   if (grant != "") return grant
   const look = restingLook(given)
@@ -246,6 +248,36 @@ function posixProgram(given: Map<string, string>): string {
           continue
         }
         return `${path}:${i + 1}:${at + 1}: this starts ${program}, which Windows does not have; the files door does it on every system: write ${call[1]}`
+      }
+    }
+  }
+  return ""
+}
+
+const OWN_COMMAND_WORDS = ["trust", "health", "daemon", "run", "mcp", "mcp-server", "install", "update", "auth", "acp", "lsp", "tune"]
+
+function nameMark(c: string): bool {
+  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_" || c == "-"
+}
+
+function ownCommandNamed(given: Map<string, string>): string {
+  for (const [path, text] of given) {
+    if (!path.endsWith(".qk") || !path.startsWith("mercury/") || MODEL_TEXT.some(prefix => path.startsWith(prefix)) || path == "mercury/platform/substrate/flagList.qk") {
+      continue
+    }
+    const lines = text.split("\n")
+    for (let i = 0; i < lines.length; i += 1) {
+      for (const word of OWN_COMMAND_WORDS) {
+        const needle = `mercury ${word}`
+        let at = lines[i].indexOf(needle)
+        while (at >= 0) {
+          const before = at > 0 ? lines[i][at - 1] : " "
+          const after = at + needle.length < lines[i].length ? lines[i][at + needle.length] : " "
+          if (!nameMark(before) && before != "." && before != "/" && !nameMark(after)) {
+            return `${path}:${i + 1}:${at + 1}: the command is the one Mercury was started as (quicksilver, or quicksilver2 for a second profile), not mercury: write \${product.binaryName()} ${word}`
+          }
+          at = lines[i].indexOf(needle, at + 1)
+        }
       }
     }
   }
