@@ -1,5 +1,6 @@
 const ESCAPE_CLEAR_NOTIFICATION = "Press escape again to clear the input"
 const ESCAPE_CLEAR_NOTIFICATION_KEY = "escape-again-to-clear"
+const SCREEN_MOVES = ["app:surfaceLeft", "app:surfaceRight", "app:cycleSurfaceForward", "app:cycleSurfaceBack"]
 const CLEARED_NOTIFICATION = "draft cleared \u{2014} \u{2191} brings it back"
 const CLEARED_NOTIFICATION_MS = 1500
 const EDIT_HISTORY_NOTIFICATION_MS = 2000
@@ -306,6 +307,10 @@ function remembered(before: useComposerState.Composer, after: useComposerState.C
 function press(c: useComposerState.Composer, key: keys.Key, facts: useComposerState.Facts, columns: int, rows: int): Pressed uses files, shell {
   const asking = c.permission
   if (asking != null && !pendingInput.composerActive(c, facts.now) && !(key.ctrl && key.name == "text" && (key.text == "c" || key.text == "d" && asking.ask.kind != "shell"))) {
+    const bound = keysResolver.resolveKeyWithChordState(key, ["Global"], KeybindingProviderSetup.bindings(facts.system), [])
+    if (bound.type == "match" && SCREEN_MOVES.includes(bound.action)) {
+      return owned(c, bound.action, facts) ?? edited(c)
+    }
     const question = asking.question
     if (question != null && QuestionPermissionRequest.editingOther(question)) {
       const chord = KeybindingProviderSetup.ChordInterceptor(c.chords, key, ["Chat", "Attachments"], KeybindingProviderSetup.bindings(facts.system), facts.now)
