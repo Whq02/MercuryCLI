@@ -330,6 +330,7 @@ function fit(text: string, depth: Depth): string {
   let parts: string[] = []
   let from = 0
   let lit = false
+  let dark = false
   while (at >= 0) {
     const kind = at + 1 < text.length ? text.charCodeAt(at + 1) : 0
     let end = at + 1
@@ -341,9 +342,10 @@ function fit(text: string, depth: Depth): string {
       const params = text.slice(at + 2, j)
       if (j < text.length && text.charCodeAt(j) == 0x6d && sane(params)) {
         parts.push(text.slice(from, at))
-        const drawn = refit(params, depth, lit)
+        const drawn = refit(params, depth, lit, dark)
         parts.push(drawn.codes)
         lit = drawn.lit
+        dark = drawn.dark
         from = j + 1
       }
       end = j
@@ -383,15 +385,16 @@ function finish(text: string, at: int): int {
   return -1
 }
 
-type Refit = { codes: string, lit: bool }
+type Refit = { codes: string, lit: bool, dark: bool }
 
-function refit(params: string, depth: Depth, lit: bool): Refit {
+function refit(params: string, depth: Depth, lit: bool, dark: bool): Refit {
   if (depth == "none") {
-    return { codes: "", lit: false }
+    return { codes: "", lit: false, dark: false }
   }
   let codes: string[] = []
   let ground = lit
   let black = -1
+  let inked = false
   const items = params.split(";")
   let i = 0
   while (i < items.length) {
@@ -415,6 +418,7 @@ function refit(params: string, depth: Depth, lit: bool): Refit {
       if (code == 0) {
         ground = false
         black = -1
+        inked = true
       }
     } else if (code == 4) {
       codes.push(parts.length == 1 || number(parts[1]) != 0 ? "4" : "24")
@@ -424,6 +428,7 @@ function refit(params: string, depth: Depth, lit: bool): Refit {
         ground = false
       } else {
         black = -1
+        inked = true
       }
     } else if (code >= 30 && code <= 37 || code >= 40 && code <= 47) {
       c = { kind: "palette", value: code % 10 }
@@ -444,13 +449,16 @@ function refit(params: string, depth: Depth, lit: bool): Refit {
       ground = shade.kind == "palette" && shade.value != 0
     } else {
       black = depth == "basic" && shade.value == 0 && (c.kind == "rgb" || c.value >= 16) ? codes.length : -1
+      inked = true
     }
     codes.push(drawn)
   }
   if (black >= 0 && !ground) {
     codes[black] = "90"
+  } else if (!inked && dark && ground != lit) {
+    codes.push(ground ? "30" : "90")
   }
-  return { codes: codes.length == 0 ? "" : sgr(codes.join(";")), lit: ground }
+  return { codes: codes.length == 0 ? "" : sgr(codes.join(";")), lit: ground, dark: inked ? black >= 0 : dark }
 }
 
 function fitted(c: Color, depth: Depth): Color {
