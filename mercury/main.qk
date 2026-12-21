@@ -14,11 +14,9 @@ const STARTS_NOTHING = ["auth", "cloud", "health", "help", "host", "install", "m
 
 const OUTLIVES_ITS_CALLER = ["update", "upgrade"]
 
-const TAKES_OVER = ["acp", "mcp-server", "run", "runner"]
+const TAKES_OVER = ["acp", "auth", "health", "mcp-server", "models", "runner", "usage"]
 
 const CLOUD_STARTS = ["agent", "attach", "ci"]
-
-const SIGN_IN_WRITES = ["login", "logout", "mint"]
 
 const OUTPUT_REQUESTS = ["--help", "-h", "--version", "-v", "-V"]
 
@@ -41,7 +39,7 @@ function takesOver(parsed: commandLine.Parsed, argv: string[]): bool uses files,
     return own.fault == "" && own.unknown.length == 0 && own.operands.length < 2
   }
   const first = parsed.unknown.find(each => !each.startsWith("-")) ?? ""
-  return TAKES_OVER.includes(name) || name == "cloud" && CLOUD_STARTS.includes(first) || name == "auth" && SIGN_IN_WRITES.includes(first)
+  return TAKES_OVER.includes(name) || name == "cloud" && CLOUD_STARTS.includes(first)
 }
 
 function rootPage(): commandLine.Page {
