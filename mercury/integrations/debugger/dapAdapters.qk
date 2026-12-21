@@ -342,6 +342,9 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       const found = codelldb()
       let a = row(found != "" ? found : "codelldb", [])
       a.installHint = prompts.DAP_CODELLDB_HINT
+      const languages: json.Value[] = find("rustc") == "" ? ["cpp"] : ["cpp", "rust"]
+      a.attachDefaults = { "_adapterSettings": { kind: "map", map: { "consoleMode": "evaluate" } }, "expressions": "native", "sourceLanguages": { kind: "list", list: languages } }
+      a.launchDefaults = a.attachDefaults
       a.launchDefaults.set("terminal", "console")
       return a
     }
