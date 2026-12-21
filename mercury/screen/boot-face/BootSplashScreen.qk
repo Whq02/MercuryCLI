@@ -15,6 +15,7 @@ type Face = {
   began: int,
   hover: int,
   exitUntil: int,
+  exitKey: string,
   reader: keys.Reader,
   previous: compositor.Frame,
   fed: int,
@@ -192,7 +193,7 @@ function paint(mut f: Face, now: int) uses screen, files, shell {
     f.pickerAt = PopupGutter.shown(drawn.rows, placed)
   }
   if (f.exitUntil > now && rows > 0) {
-    lines[rows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
+    lines[rows - 1] = "  " + ExitChordNotice.ExitChordNotice(f.exitKey)
   }
   const read = click.read(lines)
   f.pickerZones = read.zones
@@ -321,15 +322,17 @@ function pressPicker(mut f: Face, mut picker: DefaultPicker.DefaultPick, key: ke
 }
 
 function press(mut f: Face, key: keys.Key, now: int) uses files, shell, screen, network, clock, secrets, random {
-  const chord = key.name == "text" && key.ctrl && key.text == "c" && !key.alt
+  const chord = key.name == "text" && key.ctrl && (key.text == "c" || key.text == "d") && !key.alt
+  const chordKey = key.text == "d" ? "Ctrl-D" : "Ctrl-C"
   if (!chord && key.mouse == null && key.name != "focus" && key.name != "blur") {
     f.exitUntil = 0
   }
   if (chord) {
-    if (f.exitUntil > now) {
+    if (f.exitUntil > now && f.exitKey == chordKey) {
       f.landing = { kind: "quit", record: "", dir: "" }
       return
     }
+    f.exitKey = chordKey
     f.exitUntil = now + useDoublePress.QUIT_LINE_MS
     ExitChordNotice.armed()
     return
@@ -505,6 +508,7 @@ function start(now: int, overChat: bool, ready: Home | null = null): Face uses f
     began: now,
     hover: -1,
     exitUntil: 0,
+    exitKey: "Ctrl-C",
     reader: keys.start(PASTE),
     previous: compositor.start(),
     fed: now,
