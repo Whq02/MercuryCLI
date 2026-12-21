@@ -3206,6 +3206,10 @@ function pausing(number: int): bool {
   return number < 0
 }
 
+function stopping(h: block, seconds: int): int {
+  return 0
+}
+
 function suspend(h: block, number: int): int {
   return h - h + number - number
 }

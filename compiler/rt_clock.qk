@@ -2,8 +2,9 @@ function sleep(h: block, ms: number): int {
   const end = rt_os.steady(h) / 1000000 + ms
   let left = ms
   while (left > 0) {
+    const most = rt_screen.noticed(h)
     const wait = rt_job.slice(h, left < layout.NO_DEADLINE ? left : layout.NO_DEADLINE)
-    left = wait == 0 ? end - rt_os.steady(h) / 1000000 : end - rt_os.pause(h, wait)
+    left = wait == 0 ? end - rt_os.steady(h) / 1000000 : end - rt_os.pause(h, wait < most ? wait : most)
   }
   return 0
 }

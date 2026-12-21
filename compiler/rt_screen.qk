@@ -5,12 +5,16 @@ const RESUMED = 72
 const CONSOLE_BUFFER = 80
 const VIEWPORT = 88
 const RESIZE = 96
+const KEPT = 104
+const ENDING = 112
 const FRAME_MS = 16
+const ENDS_WITHIN_S = 5
+const NOTICE_MS = 250
 
 function state(h: block): int {
   let current = load(h + layout.SCREEN)
   if (current == 0) {
-    current = rt_heap.alloc(h, RESIZE + 8)
+    current = rt_heap.alloc(h, ENDING + 8)
     store(current + RESUMED, 0)
     store(current + CONSOLE_BUFFER, 0)
     store(current + VIEWPORT, 0)
@@ -301,6 +305,31 @@ function back(h: block, less: int): int {
   return 0
 }
 
+function ending(h: block, number: int): int {
+  const state = rt_screen.state(h)
+  if (load(state + ENDING) == 0) {
+    store(state + ENDING, number)
+    rt_os.stopping(h, ENDS_WITHIN_S)
+  }
+  return number
+}
+
+function noticed(h: block): int {
+  if (load(h + layout.ASKED) == 0) {
+    return NEVER
+  }
+  const state = rt_screen.state(h)
+  if (load(state + ENDING) != 0) {
+    return NEVER
+  }
+  if (load(state + WATCHING) != 0) {
+    stopped(h, state)
+  } else if (load(state + KEPT) == 0) {
+    store(state + KEPT, heard(h))
+  }
+  return NOTICE_MS
+}
+
 function stopped(h: block, state: block) {
   const number = load(state + WATCHING) == 0 ? 0 : heard(h)
   if (number != 0) {
@@ -310,11 +339,16 @@ function stopped(h: block, state: block) {
 }
 
 function heard(h: block): int {
+  const state = rt_screen.state(h)
+  const kept = load(state + KEPT)
+  if (kept != 0) {
+    store(state + KEPT, 0)
+    return kept
+  }
   const number = rt_os.signalled(h)
   if (!rt_os.pausing(number)) {
-    return number
+    return number == 0 ? 0 : ending(h, number)
   }
-  const state = rt_screen.state(h)
   const watching = load(state + WATCHING)
   if (load(state + 40) == 0) {
     rt_os.unwatch(h)
@@ -322,8 +356,8 @@ function heard(h: block): int {
     rt_os.signalled(h)
     return 0
   }
-  const kept = load(state + 48)
-  const again = rt_text.from(h, kept + layout.TEXT, load(kept + layout.LENGTH) - OFF)
+  const leave = load(state + 48)
+  const again = rt_text.from(h, leave + layout.TEXT, load(leave + layout.LENGTH) - OFF)
   cooked(h)
   rt_os.unwatch(h)
   rt_os.suspend(h, number)

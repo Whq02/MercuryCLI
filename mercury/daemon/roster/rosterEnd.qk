@@ -1,6 +1,7 @@
 type RunnerEnd = "close-input" | "term" | "kill"
 
 const RUNNER_ASK_BOUND_MS = 5000
+const SETTLE_MS = 1000
 
 function plainSignal(signal: string): string {
   return signal.startsWith("SIG") ? signal.slice(3) : signal
@@ -59,7 +60,8 @@ function killAfterBound(short: string, child: int): int uses shell, clock {
 }
 
 function askedSettled() uses clock {
-  while (roster.askedCount() > 0 || roster.stopsStanding() > 0) {
+  const until = clock.now() + RUNNER_ASK_BOUND_MS + SETTLE_MS
+  while ((roster.askedCount() > 0 || roster.stopsStanding() > 0) && clock.now() < until) {
     pace.beat(20, "asks and stops standing in the roster end on their own time")
   }
 }

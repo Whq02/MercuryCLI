@@ -453,7 +453,7 @@ function screen(fd: handle, saved: block, how: int): int {
     }
     return retry(54, fd, 0x80487416, next)
   }
-  return retry(54, fd, how == 0 ? 0x40487413 : 0x80487415, saved)
+  return retry(54, fd, how == 0 ? 0x40487413 : 0x80487414, saved)
 }
 
 function reclaim(h: block): int {
@@ -507,7 +507,7 @@ function guardian(h: block, fd: handle, saved: int, leave: text) {
   syscall(90, quiet, 1, 0, 0, 0, 0)
   close(quiet)
   if (read(2, cell, 1) == 0) {
-    const back = syscall(5, tty, 0x20002, 0, 0, 0, 0)
+    const back = syscall(5, tty, 0x20006, 0, 0, 0, 0)
     write(back, leave + layout.TEXT, load(leave + layout.LENGTH))
     retry(54, back, 0x80487414, saved)
   }
@@ -1946,6 +1946,24 @@ function pausing(number: int): bool {
 
 function suspend(h: block, number: int): int {
   return syscall(37, syscall(20, 0, 0, 0, 0, 0, 0), number, 1, 0, 0, 0)
+}
+
+function stopping(h: block, seconds: int): int {
+  const act = stackBytes(32)
+  store(act, 0)
+  store(act + 8, 0)
+  store(act + 16, 0)
+  let signals = 0x0f0201
+  while (signals != 0) {
+    syscall(46, signals & 0xff, act, 0, 0, 0, 0)
+    signals = signals >> 8
+  }
+  const timer = stackBytes(32)
+  store(timer, 0)
+  store(timer + 8, 0)
+  store(timer + 16, seconds)
+  store(timer + 24, 0)
+  return syscall(83, 0, timer, 0, 0, 0, 0)
 }
 
 function unheed(h: block) {
