@@ -36,7 +36,7 @@ function vastNetworkBlindStopWords(target: string, cause: string): string {
 
 function watchVastNetworkCharges(options: VastNetworkWatchOptions) uses network, screen, files, shell, clock, random, secrets {
   let misses = 0
-  let firstMissAt = -1
+  let firstMissAt: clock.Awake | null = null
   let warned = false
   while (!options.stopped()) {
     clock.sleep(VAST_NETWORK_POLL_MS)
@@ -49,7 +49,7 @@ function watchVastNetworkCharges(options: VastNetworkWatchOptions) uses network,
         return
       }
       misses = 0
-      firstMissAt = -1
+      firstMissAt = null
       warned = false
       if (charges.totalUsd >= options.maxNetworkUsd) {
         options.onExceeded({ kind: "limit", message: vastNetworkLimitWords(options.targetLabel, charges, options.maxNetworkUsd), charges })
@@ -60,15 +60,13 @@ function watchVastNetworkCharges(options: VastNetworkWatchOptions) uses network,
         return
       }
       misses += 1
-      const t = clock.now()
-      if (firstMissAt < 0) {
-        firstMissAt = t
-      }
+      const blindSince = firstMissAt ?? clock.awake()
+      firstMissAt = blindSince
       let cause = computeTransport.stripTerminalControls(e.message).slice(0, 160)
       if (cause == "") {
         cause = "no answer"
       }
-      if (t - firstMissAt >= VAST_NETWORK_BLIND_MS) {
+      if (clock.awake() - blindSince >= VAST_NETWORK_BLIND_MS) {
         options.onExceeded({ kind: "blind", message: vastNetworkBlindStopWords(options.targetLabel, cause), charges: null })
         return
       }
