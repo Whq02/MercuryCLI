@@ -8,12 +8,29 @@ function replace(t: tsNative.Source, i: int, text: string): Edit {
   return { start: t.nodes[i].start, end: t.nodes[i].end, text }
 }
 
+function placed(a: Edit, b: Edit): int {
+  return a.start != b.start ? a.start - b.start : a.end - b.end
+}
+
 function file(t: tsNative.Source, changes: Edit[], create: bool): workspaceEditApply.FileEdits uses files, shell {
+  const returns = t.text != "" ? t.text.includes("\r\n") : changes.some(change => change.text.includes("\r\n"))
   let edits: workspaceEditApply.TextEdit[] = []
-  for (const change of changes.sorted((a, b) => a.start != b.start ? a.start - b.start : a.end - b.end)) {
-    edits.push({ range: { start: tsNative.position(t, change.start), end: tsNative.position(t, change.end) }, newText: change.text })
+  for (const change of changes.sorted(placed)) {
+    const newText = returns ? change.text.split("\r\n").join("\n").split("\n").join("\r\n") : change.text
+    edits.push({ range: { start: tsNative.position(t, change.start), end: tsNative.position(t, change.end) }, newText })
   }
   return { uri: hostPaths.pathToFileURL(t.path), edits, create }
+}
+
+function applied(t: tsNative.Source, i: int, changes: Edit[]): string {
+  let out = ""
+  let at = t.nodes[i].start
+  for (const change of changes.sorted((a, b) => a.start - b.start)) {
+    out += t.text.slice(at, change.start)
+    out += change.text
+    at = change.end
+  }
+  return out + t.text.slice(at, t.nodes[i].end)
 }
 
 function lineStart(t: tsNative.Source, offset: int): int {
@@ -35,6 +52,33 @@ function indent(t: tsNative.Source, offset: int): string {
 function before(t: tsNative.Source, at: int): int {
   const start = lineStart(t, at)
   return t.text.slice(start, at).trim() == "" ? start : at
+}
+
+function blank(text: string, at: int): int {
+  return text.startsWith("\r\n", at) ? 2 : text.startsWith("\n", at) ? 1 : 0
+}
+
+function blankBefore(text: string, at: int): int {
+  const head = text.slice(0, at)
+  return head.endsWith("\r\n\r\n") ? 2 : head.endsWith("\n\n") ? 1 : 0
+}
+
+function gap(t: tsNative.Source, item: int): string {
+  const start = t.nodes[item].start
+  return before(t, start) == start ? ", " : `,\n${indent(t, start)}`
+}
+
+function closed(t: tsNative.Source, changes: Edit[]): Edit[] {
+  let out: Edit[] = []
+  for (const change of changes.sorted(placed)) {
+    const last = out.length - 1
+    if (last >= 0 && change.text == "" && out[last].text == "" && out[last].end == change.start) out[last].end = change.end
+    else out.push(change)
+  }
+  return out.map(cut => {
+    const kept = cut.text != "" || cut.start > 0 && blankBefore(t.text, cut.start) == 0 || out.some(other => other.text != "" && other.start >= cut.start && other.end <= cut.end)
+    return kept ? cut : { ...cut, end: cut.end + blank(t.text, cut.end) }
+  })
 }
 
 function deletion(t: tsNative.Source, i: int): Edit {

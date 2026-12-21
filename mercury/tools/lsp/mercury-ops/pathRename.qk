@@ -59,10 +59,14 @@ function movePath(oldPath: string, newPath: string, isDirectory: bool): string u
   }
 }
 
+function folderPrefix(path: string): string uses files {
+  const separator = filesPath.style() == "windows" ? "\\" : "/"
+  return path.endsWith(separator) ? path : `${path}${separator}`
+}
+
 function followReads(seat: string, oldPath: string, newPath: string, isDirectory: bool, movedText: string) uses files {
   if (isDirectory) {
-    const separator = filesPath.style() == "windows" ? "\\" : "/"
-    const prefix = oldPath.endsWith(separator) ? oldPath : `${oldPath}${separator}`
+    const prefix = folderPrefix(oldPath)
     for (const key of fileStateCache.keys(seat)) {
       if (key == oldPath || key.startsWith(prefix)) {
         const value = fileStateCache.get(seat, key)
@@ -197,11 +201,14 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
     stuck.written = editedPaths
     return stuck
   }
-  if (!isDirectory) {
+  const prefix = folderPrefix(oldPath)
+  const open = isDirectory ? w.documents.keys().map(uri => hostPaths.fileURLToPath(uri) ?? "").filter(path => path.startsWith(prefix)) : [oldPath]
+  for (const path of open) {
     try {
-      lspServerManager.closeFile(w, oldPath)
+      lspServerManager.closeFile(w, path)
     } catch (e: lspServerManager.LspError) {
     }
+    lspDiagnosticRegistry.dropPendingForFile(w, hostPaths.documentPath(path))
   }
   for (const name of claimants) {
     if (pathRenameFanOut.advertisesFileOperation(w, name, "didRename")) {
@@ -217,6 +224,13 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
       movedText = files.read(newPath)
       lspDiagnosticRegistry.snapshotDiagnosticsBeforeWrite(w, newPath, null, movedText, lspServerManager.getDocumentVersion(w, newPath), env.seat)
       lspServerManager.openFile(w, newPath, movedText)
+    } catch (e: NotFound | Denied | lspServerManager.LspError) {
+    }
+  }
+  if (isDirectory) for (const path of open) {
+    const moved = `${newPath}${path.slice(oldPath.length)}`
+    try {
+      lspServerManager.openFile(w, moved, files.read(moved))
     } catch (e: NotFound | Denied | lspServerManager.LspError) {
     }
   }
