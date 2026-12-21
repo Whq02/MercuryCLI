@@ -42,6 +42,51 @@ function takesOver(parsed: commandLine.Parsed, argv: string[]): bool uses files,
   return TAKES_OVER.includes(name) || name == "cloud" && CLOUD_STARTS.includes(first)
 }
 
+function rootOutput(parsed: commandLine.Parsed): int | null uses screen {
+  if (commandLine.helpAsked(parsed.unknown)) {
+    return commandHelp.showCommandHelp([])
+  }
+  if (parsed.unknown.length > 0) {
+    screen.error(commandLine.unknownOption(parsed.unknown[0], rootOptions.OPTIONS))
+    return 2
+  }
+  if (parsed.operands.length > 1) {
+    screen.error(commandLine.excess("", 1, parsed.operands))
+    return 2
+  }
+  return commandLine.on(parsed.given, "version") || parsed.given.has("V") ? version() : null
+}
+
+function printsOnly(name: string, parsed: commandLine.Parsed): bool {
+  const rest = parsed.unknown
+  if (name == "help" || name == "version" || (rest.length == 1 && commandLine.helpAsked(rest))) {
+    return true
+  }
+  if (name == "run") {
+    const run = commandLine.parse(sessionDoors.runOptions(), [], rest)
+    const options = commandLine.merged(parsed.given, run.given)
+    return run.fault != "" || run.unknown.length > 0 || run.operands.length > 1 || commandLine.on(options, "version") || options.has("V")
+  }
+  if (name == "install") {
+    const options = commandLine.parse(installVerb.INSTALL_OPTIONS, [], rest)
+    return options.fault != "" || commandLine.helpAsked(options.unknown) || commandLine.on(options.given, "dryRun") && !installVerb.INSTALL_OPTIONS.some(option => option.hidden == true && options.given.has(commandLine.shape(option).key))
+  }
+  const group = subcommands.groupNamed(name)
+  if (group == null) {
+    return false
+  }
+  const first = rest.at(0) ?? ""
+  if (first == "help" || (rest.length == 0 && group.run == null)) {
+    return true
+  }
+  const sub = subcommands.subNamed(group, first)
+  if (sub == null) {
+    return false
+  }
+  const options = commandLine.parse(sub.options, [], rest.slice(1))
+  return options.fault != "" || commandLine.helpAsked(options.unknown) || commandLine.helpAsked(options.operands)
+}
+
 function rootPage(): commandLine.Page {
   const name = product.binaryName()
   return { usage: `${name} [options] [command] [prompt]`, words: "Mercury is an agent that works in your terminal. Without a command, it opens the home screen. The command `run` answers one prompt.", arguments: [["prompt", "The first prompt of a new chat"]], options: rootOptions.OPTIONS, commands: cliTerms.COMMANDS.filter(each => each.hidden != true).map(each => ({ term: each.term, words: each.words })) }
@@ -152,9 +197,24 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
     }
     argv = moved.args
   }
+  const parsed = commandLine.parse(rootOptions.OPTIONS, commandHelp.names(), argv)
+  const found = commandHelp.term(parsed.operands.at(0) ?? "")
+  if (argv.at(0) != "--mercury-host-job") {
+    if (parsed.fault != "") {
+      screen.error(parsed.fault)
+      return 2
+    }
+    if (found == null) {
+      const printed = rootOutput(parsed)
+      if (printed != null) {
+        return printed
+      }
+    } else if (found.hidden != true && printsOnly(commandHelp.nameOf(found.term), parsed)) {
+      return commanded(found, parsed.unknown, parsed.given)
+    }
+  }
   debugLog.noteLaunchArgs(argv)
   writesHome.settleWritableHome()
-  const parsed = commandLine.parse(rootOptions.OPTIONS, commandHelp.names(), argv)
   if (takesOver(parsed, argv)) {
     takeOver.takeOver()
   }
@@ -184,10 +244,6 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
   if (argv.length > 0 && argv[0] == "--mercury-host-job") {
     configureHttp()
     return worker.runHostJobEntry(argv)
-  }
-  if (parsed.fault != "") {
-    screen.error(parsed.fault)
-    return 2
   }
   const waitedBy = flagRegistry.takeFlag("MERCURY_WAITED_BY")
   const command = parsed.operands.at(0) ?? ""
@@ -224,35 +280,21 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
   modelEffort.noteSessionEffortFacts()
   stampEntrypoint(argv)
   startupProfiler.profileCheckpoint("main_before_run")
-  const found = commandHelp.term(parsed.operands.at(0) ?? "")
   const dispatched = found == null ? "" : commandHelp.nameOf(found.term)
   const surface = dispatched == "run" ? "print" : dispatched == "sdk" ? "sdk" : dispatched == "" ? "interactive" : `verb:${dispatched}`
   startupProfiler.dispatch(surface, files.system(), paths.basename(filesPath.style(), shell.program()), screen.isTerminal("out"), clock.now())
-  if (found?.term != "version" && found?.term != "help [command...]" && !commandLine.helpAsked(parsed.unknown)) {
-    const broken = globalConfig.configParseFailure()
-    if (broken != null) {
-      return InvalidConfigDialog.showInvalidConfigDialog(broken, shell.env("MERCURY_ENTRYPOINT") == "cli" && screen.isTerminal())
-    }
+  const broken = globalConfig.configParseFailure()
+  if (broken != null) {
+    return InvalidConfigDialog.showInvalidConfigDialog(broken, shell.env("MERCURY_ENTRYPOINT") == "cli" && screen.isTerminal())
   }
   const missing = missingExtensions(parsed.given)
-  if (missing != "" && !commandLine.helpAsked(parsed.unknown) && found?.term != "version" && found?.term != "help [command...]") {
+  if (missing != "") {
     screen.error(missing)
     return 2
   }
   if (found != null) {
     processState.setSessionExtensions(commandLine.list(parsed.given, "extension"))
     return commanded(found, parsed.unknown, parsed.given)
-  }
-  if (commandLine.helpAsked(parsed.unknown)) {
-    return commandHelp.showCommandHelp([])
-  }
-  if (parsed.unknown.length > 0) {
-    screen.error(commandLine.unknownOption(parsed.unknown[0], rootOptions.OPTIONS))
-    return 2
-  }
-  if (parsed.operands.length > 1) {
-    screen.error(commandLine.excess("", 1, parsed.operands))
-    return 2
   }
   return defaultAction.defaultAction(parsed.operands.at(0), parsed.given, false, argv)
 }
