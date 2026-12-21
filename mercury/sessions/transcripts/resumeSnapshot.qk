@@ -36,6 +36,10 @@ door function keep(path: string, view: View) {
   views.set(path, view)
 }
 
+door function holds(path: string): bool {
+  return views.has(path)
+}
+
 door function released(path: string) {
   views.delete(path)
 }

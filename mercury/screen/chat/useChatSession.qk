@@ -48,8 +48,7 @@ function joined(record: string, selector: string): string uses files, shell, scr
   sessionRestore.restoreSessionStateFromListing(record, past, selector)
   useCostSummary.useCostSummary()
   if (!focusedConnector.hasFocusedSession() && !bornSession.firstBirthPending()) {
-    const lines = past.history.length > 0 ? transcriptReader.sent(record) : []
-    lineage.join(record, past.began, selector, past.history.length > 0, lines.length > 0 ? lines[lines.length - 1] : "", clock.now())
+    lineage.join(record, selector, past.history.length > 0, clock.now())
   }
   mnemeMaintenance.scheduleMnemeMaintenance("boot")
   return warning
