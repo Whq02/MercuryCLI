@@ -500,8 +500,14 @@ type Endpoint = { host: string, port: int }
 
 function dial(id: int, fd: int, target: string, at: Endpoint, connect: bool): int uses network, clock {
   const host = bareHost(at.host)
-  const addresses = privateHost.metadataSafeAddresses(at.host) catch (e: fetchErrors.FetchRefused) {
+  let addresses: string[] = []
+  try {
+    addresses = privateHost.safeAddresses(at.host)
+  } catch (e: fetchErrors.FetchRefused) {
     refuse(id, fd, e.message.today, connect)
+    return -1
+  } catch (e: network.Unreachable) {
+    unreachable(id, target, "ENOTFOUND", clock.now())
     return -1
   }
   if (closing(id)) {

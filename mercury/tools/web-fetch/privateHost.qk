@@ -33,6 +33,12 @@ function metadataHost(hostname: string): bool {
 }
 
 function metadataSafeAddresses(hostname: string): string[] uses network fails fetchErrors.FetchRefused {
+  return safeAddresses(hostname) catch (e: network.Unreachable) {
+    fail fetchErrors.FetchRefused { code: 403, message: fetchResultText.metadataDnsFailed(bare(hostname)) }
+  }
+}
+
+function safeAddresses(hostname: string): string[] uses network fails fetchErrors.FetchRefused | network.Unreachable {
   const host = bare(hostname)
   if (metadataHost(host)) {
     fail fetchErrors.FetchRefused { code: 403, message: fetchResultText.webFetchMetadataRefused(host) }
@@ -40,9 +46,7 @@ function metadataSafeAddresses(hostname: string): string[] uses network fails fe
   if (isIP(host)) {
     return [host]
   }
-  const addresses = network.resolve(host) catch (e: network.Unreachable) {
-    fail fetchErrors.FetchRefused { code: 403, message: fetchResultText.metadataDnsFailed(host) }
-  }
+  const addresses = network.resolve(host)
   for (const address of addresses) {
     if (!isIP(address) || metadataHost(address)) {
       fail fetchErrors.FetchRefused { code: 403, message: fetchResultText.metadataAddressRefused(host) }
