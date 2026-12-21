@@ -9,7 +9,7 @@ type Probe = { changedFiles: int, commits: int, clean: bool }
 type State = { session: session.WorktreeSession, phase: Phase, changedFiles: int, commits: int, select: Select.State }
 
 function probe(held: session.WorktreeSession): Probe uses files, shell {
-  const status = worktreeGit.git(["-C", held.worktreePath, "status", "--porcelain"], held.worktreePath)
+  const status = worktreeGit.git(["-C", held.worktreePath, "status", "--porcelain", "--untracked-files=normal"], held.worktreePath)
   const original = held.originalHeadCommit ?? ""
   const statusOk = status.code == 0
   let changedFiles = 0

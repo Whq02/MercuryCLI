@@ -7,7 +7,7 @@ type WorktreeChangeCounts = { uncommittedFiles: int, unmergedCommits: int }
 const TOOL: tool.Tool = { checkPermissions: tool.allows, validateInput: validated, name: EXIT_WORKTREE_TOOL_NAME, maxResultSizeChars: 100000, description: deferredPrompts.EXIT_WORKTREE_DESCRIPTION, modelDescription: exitWorktreeWords.DESCRIPTION.text, schema: deferredPrompts.EXIT_WORKTREE_SCHEMA, call, deferred: true, searchHint: deferredWords.EXIT_WORKTREE, isReadOnly: (_given, _seat) => false }
 
 function countWorktreeChanges(held: session.WorktreeSession): WorktreeChangeCounts | null uses files, shell {
-  const status = worktreeGit.git(["-C", held.worktreePath, "status", "--porcelain"], held.worktreePath)
+  const status = worktreeGit.git(["-C", held.worktreePath, "status", "--porcelain", "--untracked-files=normal"], held.worktreePath)
   const original = held.originalHeadCommit
   if (status.code != 0 || original == null || original == "") {
     return null
