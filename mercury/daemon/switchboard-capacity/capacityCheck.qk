@@ -310,7 +310,7 @@ function countOtherAgentClis(): int uses files, shell, clock, random, screen {
   const own = shell.self()
   const parent = parentPid(own)
   try {
-    const answer = shell.run(shellQuote.quote([listing.file].concat(listing.args)), { timeout: listing.timeoutMs, env: shell.environ() })
+    const answer = shell.run([listing.file, ...listing.args], { timeout: listing.timeoutMs, env: listing.env })
     if (answer.code != 0) {
       return otherAgentClisUnread(answer.stderr.split("\n")[0] == "" ? `exit ${answer.code}` : answer.stderr.split("\n")[0])
     }

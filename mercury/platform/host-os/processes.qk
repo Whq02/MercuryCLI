@@ -2,13 +2,13 @@ type ProcessStartProbeKind = "win32-native" | "linux-proc" | "posix-ps"
 
 type AvailableMemoryReader = "vm_stat" | "meminfo" | "counter" | "free"
 
-type ProcessList = { file: string, args: string[], timeoutMs: int }
+type ProcessList = { file: string, args: string[], timeoutMs: int, env: Map<string, string> }
 
 type ProcessTreeEndMethod = "win32-taskkill" | "posix-group"
 
 type ParentPidProbeKind = "win32-ancestors" | "posix-ps"
 
-type AncestorPidsCommand = { file: string, args: string[] }
+type AncestorPidsCommand = { file: string, args: string[], env: Map<string, string> }
 
 type ProcessQueryTool = "tasklist" | "ps"
 
@@ -36,11 +36,12 @@ function availableMemoryReader(): AvailableMemoryReader uses files {
   return system == "macos" ? "vm_stat" : system == "linux" ? "meminfo" : system == "windows" ? "counter" : "free"
 }
 
-function processListCommand(): ProcessList uses files {
+function processListCommand(): ProcessList uses files, shell {
   if (windows()) {
-    return { file: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1}' -f $_.ProcessId, $_.CommandLine }"], timeoutMs: 8000 }
+    const env = powershellDetection.desktopEnvironment(shell.environ())
+    return { file: powershellDetection.desktopPath(env), args: ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1}' -f $_.ProcessId, $_.CommandLine }"], timeoutMs: 8000, env }
   }
-  return { file: "ps", args: ["-axo", "pid=,command="], timeoutMs: 3000 }
+  return { file: "ps", args: ["-axo", "pid=,command="], timeoutMs: 3000, env: shell.environ() }
 }
 
 function posixExitSignalsCount(): bool uses files {
@@ -88,13 +89,14 @@ function parentPidProbeKind(): ParentPidProbeKind uses files {
   return windows() ? "win32-ancestors" : "posix-ps"
 }
 
-function ancestorPidsCommand(pid: int, maxDepth: int): AncestorPidsCommand uses files {
+function ancestorPidsCommand(pid: int, maxDepth: int): AncestorPidsCommand uses files, shell {
   if (windows()) {
     const script = `$p=${pid};$out=@();for($i=0;$i -lt ${maxDepth};$i++){$proc=Get-CimInstance Win32_Process -Filter "ProcessId=$p" -ErrorAction SilentlyContinue;if(-not $proc){break};$pp=$proc.ParentProcessId;if(-not $pp -or $pp -eq 0){break};$out+=$pp;$p=$pp};$out -join ','`
-    return { file: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-Command", script] }
+    const env = powershellDetection.desktopEnvironment(shell.environ())
+    return { file: powershellDetection.desktopPath(env), args: ["-NoProfile", "-NonInteractive", "-Command", script], env }
   }
   const script = `p=${pid}; i=0; while [ $i -lt ${maxDepth} ]; do pp=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' '); if [ -z "$pp" ] || [ "$pp" = "0" ] || [ "$pp" = "1" ]; then break; fi; echo "$pp"; p=$pp; i=$((i+1)); done`
-  return { file: "sh", args: ["-c", script] }
+  return { file: "sh", args: ["-c", script], env: shell.environ() }
 }
 
 function processQueryTool(): ProcessQueryTool uses files {
