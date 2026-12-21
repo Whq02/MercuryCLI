@@ -139,10 +139,10 @@ function claimSession(params: wireMethods.ClaimParams): json.Value uses files, s
     const refusal = refusedClaim("claim refused — this runner already carries a session identity")
     fail refusal
   }
-  const error = takeSessionWriter.take(record)
-  if (error != null) {
+  const why = takeSessionWriter.take(record)
+  if (why != null) {
     runnerPorts.settlingAs(false)
-    const refusal = refusedClaim(error)
+    const refusal = wireErrors.refused(why.words, why.kind, new Map())
     fail refusal
   }
   const boundAt = clock.now()
