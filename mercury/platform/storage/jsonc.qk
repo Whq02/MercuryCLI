@@ -116,7 +116,7 @@ function addItemToJSONCArray(content: string, newItem: json.Value): string {
   if (content.trim() == "") {
     return single
   }
-  const clean = content.startsWith("\u{feff}") ? content.slice(1) : content
+  const clean = utf8.unmarked(content)
   const parsed = safeParseJSONC(clean)
   const span = topLevelArray(clean)
   if (parsed == null || parsed.kind != "list" || span == null) {

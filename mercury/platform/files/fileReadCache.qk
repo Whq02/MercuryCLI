@@ -16,7 +16,7 @@ door function readFile(path: string): string uses files fails syncFileRead.NotAR
     entries.delete(path)
   }
   const decoded = syncFileRead.readFileSyncWithMetadata(path)
-  const content = decoded.content.startsWith("\u{feff}") && filesFile.needsPowerShellBom(path) ? decoded.content.slice(3) : decoded.content
+  const content = filesFile.needsPowerShellBom(path) ? utf8.unmarked(decoded.content) : decoded.content
   if (content.length > MOST_BYTES) {
     return content
   }

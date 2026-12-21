@@ -121,10 +121,6 @@ function ideFileGeneration(resolvedPath: string): string | null uses files {
   return entry.generation
 }
 
-function stripBom(text: string): string {
-  return text.startsWith("\u{feff}") ? text.slice(3) : text
-}
-
 function normalizeLine(line: string): string {
   return line.endsWith("\r") ? line.slice(0, line.length - 1) : line
 }
@@ -173,11 +169,11 @@ function readRangeViaIde(resolvedPath: string, offset: int, maxLines: int, maxBy
   const raw = readEditorText(resolvedPath)
   const totalBytes = raw.length
   if (maxBytes >= 0 && totalBytes > maxBytes) {
-    fail readFileInRange.FileTooLarge { sizeInBytes: totalBytes, maxSizeBytes: maxBytes, lineCount: stripBom(raw).split("\n").length }
+    fail readFileInRange.FileTooLarge { sizeInBytes: totalBytes, maxSizeBytes: maxBytes, lineCount: utf8.unmarked(raw).split("\n").length }
   }
-  const normalized = stripBom(raw).replaceAll("\r\n", "\n")
+  const normalized = utf8.unmarked(raw).replaceAll("\r\n", "\n")
   const made = recordIdeBufferGeneration(resolvedPath, raw.replaceAll("\r\n", "\n"))
-  const lines = stripBom(raw).split("\n")
+  const lines = utf8.unmarked(raw).split("\n")
   const totalLines = lines.length
   const end = maxLines < 0 ? totalLines : math.min(offset + maxLines, totalLines)
   const selected = lines.slice(offset, math.max(end, offset)).map(line => normalizeLine(line))
@@ -209,7 +205,7 @@ function writeTextViaIdeWithReadBack(resolvedPath: string, content: string, enco
     try {
       const back = readEditorText(resolvedPath)
       if (back.length <= MAX_IDE_READ_BYTES) {
-        finalContent = stripBom(back).replaceAll("\r\n", "\n")
+        finalContent = utf8.unmarked(back).replaceAll("\r\n", "\n")
         readBackSucceeded = true
       }
     } catch (e) {
@@ -221,7 +217,7 @@ function writeTextViaIdeWithReadBack(resolvedPath: string, content: string, enco
       ""
     }
     if (disk != "") {
-      finalContent = stripBom(disk).replaceAll("\r\n", "\n")
+      finalContent = utf8.unmarked(disk).replaceAll("\r\n", "\n")
     }
   } else if (!folders.exists(resolvedPath)) {
     try {

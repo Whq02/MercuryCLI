@@ -206,7 +206,7 @@ function iso2022(bytes: string): string {
 function decode(bytes: string, name: string): string {
   switch (name) {
     case "utf-8":
-      return utf8.repair(bytes.startsWith("\u{feff}") ? bytes.slice(3) : bytes)
+      return utf8.repair(utf8.unmarked(bytes))
     case "utf-16le", "utf-16be":
       return utf16(bytes, name == "utf-16be")
     case "iso-2022-jp":

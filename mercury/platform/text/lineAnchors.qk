@@ -34,7 +34,7 @@ function addAnchoredLineNumbers(content: string, startLine: int): string {
   if (content == "") {
     return ""
   }
-  const unmarked = startLine == 1 && content.startsWith("\u{feff}") ? content.slice(3) : content
+  const unmarked = startLine == 1 ? utf8.unmarked(content) : content
   let rows: string[] = []
   let index = 0
   for (const raw of unmarked.split("\n")) {

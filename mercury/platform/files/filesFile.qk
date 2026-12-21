@@ -236,7 +236,7 @@ function styled(line: string, own: string | null, majority: syncFileRead.LineEnd
 }
 
 function withoutBom(line: string, first: bool): string {
-  return first && line.startsWith("\u{feff}") ? line.slice(3) : line
+  return first ? utf8.unmarked(line) : line
 }
 
 function withoutEnding(line: string): string {

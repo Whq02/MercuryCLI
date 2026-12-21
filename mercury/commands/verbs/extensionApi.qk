@@ -208,7 +208,7 @@ function extensionApiCli(_operands: string[], given: Map<string, string[]>): int
     screen.print(answer(false, "error", "Use extension-api --json with one JSON request on stdin"))
     return 1
   }
-  const text = readFileInRange.stripBom(runPrompt.readStdinWithPeek(-1) ?? "")
+  const text = utf8.unmarked(runPrompt.readStdinWithPeek(-1) ?? "")
   const input = json.parse(text) catch (e: json.BadJson) {
     screen.print(answer(false, "error", jsonfault.message(text) ?? `Unexpected token in JSON at position ${e.at}`))
     return 1

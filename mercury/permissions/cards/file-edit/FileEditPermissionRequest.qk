@@ -11,7 +11,7 @@ function contentOf(path: string): string | null uses files, shell {
   } catch (e: files.Denied) {
     return null
   }
-  return (read.startsWith("\u{feff}") ? read.slice(3) : read).split("\r\n").join("\n")
+  return utf8.unmarked(read).split("\r\n").join("\n")
 }
 
 function previewAppendOrSection(input: EditInput): Preview uses files, shell {

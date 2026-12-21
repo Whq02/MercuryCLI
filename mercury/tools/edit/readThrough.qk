@@ -86,7 +86,7 @@ function extensionOf(path: string): string {
 }
 
 function planReadThrough(content: string, ranges: LineRange[], path: string, bound: ReadThroughBound, firstLine: int): ReadThroughPlan {
-  let lines = readFileInRange.stripBom(content).split("\n")
+  let lines = utf8.unmarked(content).split("\n")
   if (lines.length > 1 && lines[lines.length - 1] == "") {
     lines.pop()
   }

@@ -60,7 +60,7 @@ function readTailLinesReverse(resolvedPath: string, tailCount: int, maxLines: in
   const tailBuf = chunks.reverse().join("")
   let text = utf8.repair(tailBuf)
   if (pos == 0) {
-    text = readFileInRange.stripBom(text)
+    text = utf8.unmarked(text)
   }
   const endsWithNewline = text.endsWith("\n")
   let rawLines: string[] = []

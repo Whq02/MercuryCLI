@@ -24,7 +24,7 @@ function applyBindingEdit(existing: string | null, edit: BindingEdit): Applied {
   let blocks: json.Value[] = []
   let docs = DOCS_LINE
   if (existing != null && existing.trim() != "") {
-    const parsed = json.parse(loadUserBindings.lastWins(loadUserBindings.stripBOM(existing))) catch {
+    const parsed = json.parse(loadUserBindings.lastWins(utf8.unmarked(existing))) catch {
       return { ok: false, content: "", error: "keybindings.json is not valid JSON \u{2014} fix it before rebinding here" }
     }
     if (parsed == null || parsed.kind != "map") {

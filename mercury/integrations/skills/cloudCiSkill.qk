@@ -815,8 +815,8 @@ function parsePackageJsonCi(root: string): PackageCi uses files {
   const raw = readOptionalText(under(root, "package.json"))
   if (raw == null) return packageCi([], false, "")
   const digest = hash.sha256Hex(raw)
-  const parsed = json.parse(raw) catch {
-    return packageCi([`Could not parse package.json: ${jsonfault.message(raw) ?? ""}`], true, digest)
+  const parsed = json.parse(utf8.unmarked(raw)) catch {
+    return packageCi([`Could not parse package.json: ${jsonfault.message(utf8.unmarked(raw)) ?? ""}`], true, digest)
   }
   if (parsed == null || parsed.kind != "map") return packageCi([], true, digest)
   const scripts = wirecore.at(parsed, "scripts")

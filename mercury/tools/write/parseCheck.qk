@@ -30,7 +30,7 @@ function cleaned(raw: string): string {
 }
 
 function parseOnce(format: string, text: string): string | null {
-  const body = readFileInRange.stripBom(text)
+  const body = utf8.unmarked(text)
   if (format == "JSON") {
     const said = jsonfault.message(body)
     return said == null ? null : prompts.parseError(format, cleaned(said))
@@ -78,7 +78,7 @@ door function errorsIn(lang: grammarRegistry.GrammarRegistryEntry, text: string)
   if (grammarEngine == null) {
     grammarEngine = grammarFacility.loadGrammarEngine()
   }
-  const parsed = grammarFacility.parsePolyglot(grammarEngine, lang, readFileInRange.stripBom(text), false)
+  const parsed = grammarFacility.parsePolyglot(grammarEngine, lang, utf8.unmarked(text), false)
   return sourceParseErrors(parsed.tree)
 }
 

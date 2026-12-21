@@ -87,7 +87,7 @@ function setextLevel(text: string): int {
 }
 
 function sectionHeadings(content: string): Heading[] {
-  const rows = (content.startsWith("\u{feff}") ? content.slice(3) : content).split("\n")
+  const rows = utf8.unmarked(content).split("\n")
   let headings: Heading[] = []
   let fence: Fence | null = null
   let paragraphStart = 0

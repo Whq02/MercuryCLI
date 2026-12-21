@@ -3,6 +3,7 @@ type BadUtf8 = { at: int }
 type BadScalar = { value: int }
 
 const REPLACEMENT = "\ufffd"
+const MARK = "\u{feff}"
 
 function valid(text: string): bool {
   return invalid(text, 0) < 0
@@ -210,4 +211,8 @@ function decodeAt(text: string, at: int): int
     high = 0xbf
   }
   return (value << 3) | size
+}
+
+function unmarked(text: string): string {
+  return text.startsWith(MARK) ? text.slice(MARK.length) : text
 }

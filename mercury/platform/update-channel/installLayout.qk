@@ -93,7 +93,7 @@ function recordCommand(roots: LayoutRoots, word: string) uses files fails files.
 }
 
 function pointerValueOf(raw: string): string {
-  const text = raw.startsWith("\u{feff}") ? raw.slice(3) : raw
+  const text = utf8.unmarked(raw)
   for (const line of text.split("\n")) {
     const value = line.trim()
     if (value != "") {

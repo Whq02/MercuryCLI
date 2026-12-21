@@ -789,7 +789,7 @@ function workspaceVerifiable(cwd: string, owner: string | null): bool uses files
   }
   if (!verdict && has(cwd, "package.json")) {
     try {
-      const scripts = wirecore.at(json.parse(files.read(paths.join(filesPath.style(), cwd, "package.json"))), "scripts")
+      const scripts = wirecore.at(json.parse(utf8.unmarked(files.read(paths.join(filesPath.style(), cwd, "package.json")))), "scripts")
       for (const k of ["test", "typecheck", "verify", "check", "lint"]) {
         const script = wirecore.at(scripts, k)
         verdict = verdict || (script != null && script.kind == "string")

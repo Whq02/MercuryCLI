@@ -33,7 +33,7 @@ function wideBound(): readThrough.ReadThroughBound {
 }
 
 function linesOfText(text: string): string[] {
-  const body = readFileInRange.stripBom(text)
+  const body = utf8.unmarked(text)
   if (body == "") {
     return []
   }
@@ -201,7 +201,7 @@ function heldWindow(held: string, start: int, count: int): string[] {
 }
 
 function buildEditedLines(written: string, patch: diff.StructuredPatchHunk[], what: string, occurrences: int | null, path: string, through: ReadThroughPart | null, freshAnchors: string, held: string | null = null): EditedLinesResult uses files {
-  const text = readFileInRange.stripBom(written)
+  const text = utf8.unmarked(written)
   const lines = linesOfText(text)
   const lineCount = lines.length
   const endsWithNewline = text.endsWith("\n")

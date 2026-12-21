@@ -318,7 +318,7 @@ function carries(command: CommandFile): bool uses files {
   const text = files.read(command.path) catch {
     return false
   }
-  const body = text.startsWith("\u{feff}") ? text.slice("\u{feff}".length) : text
+  const body = utf8.unmarked(text)
   return body.includes(command.pin) && body.split("\n").some(line => line.trim() == command.marker)
 }
 

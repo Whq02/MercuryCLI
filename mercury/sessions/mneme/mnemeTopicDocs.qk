@@ -172,7 +172,7 @@ function heading(line: string): string | null {
 }
 
 function parseTopicDoc(given: string): MnemeTopicDoc | null {
-  const raw = transcriptDecode.stripBOM(given).split("\r\n").join("\n")
+  const raw = utf8.unmarked(given).split("\r\n").join("\n")
   if (!raw.startsWith("---\n")) {
     return null
   }

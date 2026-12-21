@@ -121,7 +121,7 @@ const CARD_TYPE = regex.compile("^\\s+type:\\s*experience-card\\s*$", "")
 const SPACES = regex.compile("\\s+", "")
 
 function readNote(raw: string): OldNote {
-  const text = (raw.startsWith("\u{feff}") ? raw.slice(3) : raw).split("\r\n").join("\n")
+  const text = utf8.unmarked(raw).split("\r\n").join("\n")
   let head: NoteHead = { name: "", description: "", type: "", card: false }
   const front = regex.find(FRONT_MATTER, text, 0)
   if (front == null) {

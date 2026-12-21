@@ -428,7 +428,7 @@ function parseManifestValue(raw: json.Value, strict: bool): ManifestParse {
 }
 
 function parseManifestText(text: string, strict: bool): ManifestParse {
-  const body = text.startsWith("\u{feff}") ? text.slice(3) : text
+  const body = utf8.unmarked(text)
   const raw = json.parse(body) catch (e) {
     return { ok: false, manifest: null, errors: [`manifest is not JSON: Unexpected token at position ${e.at}`], warnings: [] }
   }

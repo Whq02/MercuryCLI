@@ -218,10 +218,6 @@ function stampOf(file: string): string uses files {
   }
 }
 
-function stripBOM(text: string): string {
-  return text.startsWith("\u{feff}") ? text.slice(3) : text
-}
-
 function quarantine(file: string, text: string) uses files, shell, clock {
   const style = filesPath.style()
   const directory = getConfigBackupDir()
@@ -248,7 +244,7 @@ function getConfig(file: string): Map<string, json.Value> uses files {
   } catch (e: NotFound) {
     return createDefaultGlobalConfig()
   }
-  const parsed = json.parse(stripBOM(text)) catch {
+  const parsed = json.parse(utf8.unmarked(text)) catch {
     return createDefaultGlobalConfig()
   }
   if (parsed == null || parsed.kind != "map") {
@@ -264,7 +260,7 @@ function keepUnreadable(file: string) uses files, shell, clock {
   } catch {
     return
   }
-  const parsed = json.parse(stripBOM(text)) catch {
+  const parsed = json.parse(utf8.unmarked(text)) catch {
     quarantine(file, text)
     return
   }
@@ -349,7 +345,7 @@ function configParseFailure(): ConfigParseFailure | null uses files, shell {
   const text = files.read(file) catch {
     return null
   }
-  const said = jsonfault.message(stripBOM(text))
+  const said = jsonfault.message(utf8.unmarked(text))
   return said == null ? null : { filePath: file, message: said }
 }
 

@@ -227,7 +227,7 @@ function document(servers: Map<string, json.Value>): json.Value {
 function doesEnterpriseMcpConfigExist() : bool uses files, shell {
   try {
     const text = files.read(configPaths.getEnterpriseMcpFilePath())
-    return parseMcpConfig(json.parse(text), false, "enterprise", "").errors.length == 0
+    return parseMcpConfig(json.parse(utf8.unmarked(text)), false, "enterprise", "").errors.length == 0
   } catch {
     return false
   }
