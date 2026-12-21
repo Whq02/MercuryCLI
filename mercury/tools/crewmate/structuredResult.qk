@@ -350,11 +350,7 @@ function settles(history: dialog.Turn[], parts: dialog.Part[], results: dialog.P
   if (contract.source != "built-in") {
     return false
   }
-  for (const part of parts) {
-    if (part.kind == "call") {
-      const declared = outcomeOf(wirecore.parse(part.text))
-      return declared != null && declared.summary.trim() != ""
-    }
-  }
-  return false
+  const accepted = results.find(result => result.kind == "result" && !result.failed)
+  const declared = accepted == null || accepted.kind != "result" ? null : outcomeOf(accepted.toolUseResult ?? null)
+  return declared != null && declared.summary.trim() != ""
 }
