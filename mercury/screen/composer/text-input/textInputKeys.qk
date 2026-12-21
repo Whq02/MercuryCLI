@@ -35,6 +35,7 @@ function routeKeyOf(o: useTextInput.Options, cursor: textCursor.Cursor, key: key
     case "up":
       return key.shift ? useTextInput.edited(cursor) : upOrHistoryOf(o, cursor)
     case "down":
+      if (o.fullscreen && key.alt) return useTextInput.signalled("none", cursor)
       return key.shift ? useTextInput.edited(cursor) : useTextInput.downOrHistory(o, cursor)
     case "left":
       return useTextInput.edited(word ? textCursor.prevWord(cursor) : textCursor.left(cursor))
