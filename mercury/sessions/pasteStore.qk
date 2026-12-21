@@ -47,9 +47,7 @@ function storePastedText(home: string, hash: string, content: string) uses files
     files.mkdir(storeDir(home, windows))
   } catch {
   }
-  try {
-    files.write(storePath(home, windows, hash), content)
-  } catch {
+  files.writeNew(storePath(home, windows, hash), content, 0o600) catch {
     return
   }
 }
