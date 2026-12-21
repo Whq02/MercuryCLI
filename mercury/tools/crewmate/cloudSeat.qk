@@ -508,7 +508,7 @@ function launchCloudCrewmate(launch: SeatLaunch, cloud: json.Value): crew.Launch
     fail crewResult.refusal(grepResultWords.FIELDS)
   }
   boardSeam.opened()
-  boardStore.reserve(launch.agentId, name, launch.team ?? "", false, boardStore.LEAD, crew.liveAgents())
+  boardStore.reserve(launch.agentId, launch.name ?? launch.agentId, launch.team ?? "", false, boardStore.LEAD, crew.liveAgents())
   try {
     const admitted = admitCloudLaunch(placement, name, launch.on.selector, launch.prompt, launch.cwd, () => chat.stopped(), null)
     return startCloudSeatRun({ agentId: launch.agentId, callId: launch.callId, name, team: launch.team, description: launch.description, prompt: launch.prompt, on: launch.on, wanted: launch.wanted, allowed: launch.allowed, admitted, background: launch.background, resumed: false })
