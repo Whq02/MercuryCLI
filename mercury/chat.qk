@@ -7,7 +7,7 @@ type Session = { user: int, model: int, crew: crew.Crew, rules: string, fold: ma
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: transcriptsWriter.Kept, status: int, pending: dialog.Part | null, effort: string, prompted: dialog.Part[], sendId?: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: TypedLine[], closing: bool, stopping: bool, sendingNow: bool, backgrounding: bool, suspending: bool, continued: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, pointerShape: bool, keyboard: capabilities.KeyboardModes, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, used: string[], imaging: Imaging | null, processingImage?: Imaging, imageKeys: keys.Key[], clipboardHint: useClipboardImageHint.Hint, draft: Drafted, completing: Completing | null, interacted: int, focusSeen: bool, pingAt: int, routing: string, commanding: int }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: TypedLine[], extensionLines?: TypedLine[], closing: bool, stopping: bool, sendingNow: bool, backgrounding: bool, suspending: bool, continued: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, pointerShape: bool, keyboard: capabilities.KeyboardModes, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, used: string[], imaging: Imaging | null, processingImage?: Imaging, imageKeys: keys.Key[], clipboardHint: useClipboardImageHint.Hint, draft: Drafted, completing: Completing | null, interacted: int, focusSeen: bool, pingAt: int, routing: string, commanding: int }
 
 type Completing = { input: string, at: int }
 
@@ -1004,6 +1004,21 @@ door function queueWith(input: operatorInput.Input, pastes: Map<int, configSchem
     return
   }
   ChatKeys.queuedWith(app, input.text, false, pastes, input.mode, null, input.sentAt)
+}
+
+door function extensionsLoaded(list: commands.Command[], now: int) {
+  if (app == null) return
+  app.state.commands = list
+  const held = app.extensionLines ?? []
+  if (held.length == 0) return
+  let s = app
+  useExtensions.cancelHeld(s, now)
+  for (const line of held) {
+    const stopped = useExtensions.holdCommand(s, line)
+    if (!stopped) s.lines.push(line)
+  }
+  app = s
+  inputQueued()
 }
 
 let inputTicket = 0
