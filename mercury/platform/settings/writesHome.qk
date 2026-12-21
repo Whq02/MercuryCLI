@@ -37,6 +37,22 @@ function sharedHomeRefusal(): string | null uses files, shell {
   return null
 }
 
+function closedHome(named: string): string | null uses files, shell {
+  const seen = files.stat(named) catch {
+    return null
+  }
+  try {
+    files.list(named)
+    return null
+  } catch {
+    if (files.system() == "windows") {
+      return `Mercury cannot open ${named}. Check who may open that folder.`
+    }
+    const whose = seen.owner == 0 ? "root, and one earlier run as root leaves it so" : "another user"
+    return `Mercury cannot open ${named}: the folder belongs to ${whose}. Take it back with: sudo chown -R ${userinfo.read().name} ${named}`
+  }
+}
+
 function settleWritableHome(shared: bool): string | null uses files, shell, random {
   if (shared) {
     const refused = sharedHomeRefusal()
@@ -70,6 +86,10 @@ function settleWritableHome(shared: bool): string | null uses files, shell, rand
       }
     } catch {
     }
+  }
+  const closed = closedHome(named)
+  if (closed != null) {
+    return closed
   }
   const temporary = paths.join(style, filesPath.tmpdir(), `${TEMPORARY_PREFIX}${shell.self()}-${durablePublish.hex8()}`)
   try {
