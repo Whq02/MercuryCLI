@@ -48,7 +48,7 @@ if [ ! -x "$quick" ] || [ ! -d "$from" ]; then
         from=compiler
     else
         echo 'the build makes the compiler' >&2
-        seed/build
+        sh seed/build
         quick=$d/seed/quick
         from=compiler
     fi

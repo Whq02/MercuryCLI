@@ -552,7 +552,7 @@ function current(runtime: string, host: schema.Target, quick: string): bool uses
 function climb(runtime: string, host: schema.Target, quick: string): int uses files, screen, shell, clock fails NotFound | Denied {
   const fresh = catalogued(files.read("compiler/inputs.qk"))
   if (inputs.catalogue() == fresh) {
-    const checked = shell.run(host.system == "windows" ? "seed\\build.cmd check" : "seed/build check", { env: shell.environ() })
+    const checked = shell.run(host.system == "windows" ? "seed\\build.cmd check" : "sh seed/build check", { env: shell.environ() })
     if (checked.code != 0) {
       const stop = checked.stderr.split("\n")[0]
       const source = files.read(stop.split(":")[0]) catch {
