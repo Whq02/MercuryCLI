@@ -1427,7 +1427,7 @@ function appendBoardLines(previous: Line[], events: boardStore.Event[], chat: bo
     const parked = event.post.lifecycle.kind == "parked"
     const filtered = !parked && event.authorRole != "owner" && !party.partyAdmits(event, view)
     let line: Line = { eventId: event.eventId, filtered, from: event.authorName, to: party.addressees(event), kind: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.event : event.post.kind, text: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.result : event.post.text, at: event.at, via: parked ? VIA_REPLY : event.post.lifecycle.kind == "joined" ? VIA_LAUNCH : "", agent: event.agent }
-    if (!filtered && !event.mirror && event.agent != LEAD && event.post.lifecycle.kind == "" && (event.authorRole == "peer" || event.authorRole == "cloud")) {
+    if (!filtered && !event.mirror && event.agent != LEAD && event.post.lifecycle.kind == "" && event.authorRole != "system") {
       line.posting = true
     }
     if (event.threadId != "") {
