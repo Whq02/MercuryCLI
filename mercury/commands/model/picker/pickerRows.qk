@@ -77,9 +77,13 @@ function modelChoiceOf(opt: modelOptions.ModelOption, no1m: bool): modelPickerCh
   return gate(opt, row)
 }
 
-function expandRowsOf(group: string, no1m: bool): modelPickerChoice.ModelChoice[] uses files, shell {
+function doorOptionsOf(group: string): modelOptions.ModelOption[] uses files, shell {
   const options = group == openrouterCatalogue.OPENROUTER_MODEL_GROUP ? openrouterCatalogue.getOpenrouterFullModelOptions() : group == huggingfaceCatalogue.HUGGINGFACE_MODEL_GROUP ? huggingfaceCatalogue.getHuggingfaceFullModelOptions(accountSlots.credentialed("huggingface")) : group == nousCatalogue.NOUS_MODEL_GROUP ? nousCatalogue.getNousFullModelOptions(accountSlots.credentialed("nous")) : []
-  return liveModelName.normalizePickerRows(modelOptions.applyModelAllowlist(options).map(opt => modelChoiceOf(opt, no1m)), id => modelOptions.namedByTheUser(id))
+  return modelOptions.applyModelAllowlist(options)
+}
+
+function expandRowsOf(group: string, no1m: bool): modelPickerChoice.ModelChoice[] uses files, shell {
+  return liveModelName.normalizePickerRows(doorOptionsOf(group).map(opt => modelChoiceOf(opt, no1m)), id => modelOptions.namedByTheUser(id))
 }
 
 function expandedDoors(models: modelPickerChoice.ModelChoice[], no1m: bool): Map<string, modelPickerChoice.ModelChoice[]> uses files, shell {
