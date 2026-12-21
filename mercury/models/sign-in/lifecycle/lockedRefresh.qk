@@ -53,8 +53,7 @@ function refreshLockFileStale(path: string, rule: string, stamp: string, now: in
   const info = files.stat(path) catch {
     return true
   }
-  const since = info.modified
-  return now - since > REFRESH_LOCK_FILE_STALE_MS
+  return now - info.modified / 1000000 > REFRESH_LOCK_FILE_STALE_MS
 }
 
 function clearStaleRefreshLockFile(path: string, rule: string, own: string | null, now: int) uses files, shell {
