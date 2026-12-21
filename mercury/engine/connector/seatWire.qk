@@ -89,6 +89,7 @@ function workSpec(): WireSpec {
     {
       startTime: "start_time",
       endTime: "end_time",
+      restedMs: "rested_ms",
       totalTokens: "total_tokens",
       inputTokens: "input_tokens",
       outputTokens: "output_tokens",

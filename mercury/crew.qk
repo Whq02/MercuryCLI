@@ -11,7 +11,7 @@ const VIA_MESSAGE = "message"
 
 type Line = { eventId?: string, posting?: bool, filtered?: bool, from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string, owner?: bool, kept?: bool, waiting?: string, agent?: string, thread?: string, reply?: bool }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
-type Change = { pause?: crewmatePause.Pause, state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
+type Change = { pause?: crewmatePause.Pause, state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, rested?: int, input?: int, output?: int, spent?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[], shelf?: string }
 type Review = { receipt: string, worktree: string }
 type SeatConfig = { effort?: string, permissionMode?: string, maxTurns?: int }
@@ -344,7 +344,7 @@ door function restored(name: string, path: string, turns: dialog.Turn[]): Kept |
   return back
 }
 
-type SeatMeta = { agentId: string, name: string, description: string, agentType: string, selector: string, effort: string, worktreePath: string, gitRoot: string, toolUseId: string, launchedAt: int, running: bool, status: string, stoppedByUser?: bool, compactOnResume?: bool, outputSchema?: string, schemaMode?: string, endedAt?: int, contextTokens?: int, inputTokens?: int, outputTokens?: int, spentTokens?: int, boardBrief?: string }
+type SeatMeta = { agentId: string, name: string, description: string, agentType: string, selector: string, effort: string, worktreePath: string, gitRoot: string, toolUseId: string, launchedAt: int, running: bool, status: string, stoppedByUser?: bool, compactOnResume?: bool, outputSchema?: string, schemaMode?: string, endedAt?: int, restedMs?: int, contextTokens?: int, inputTokens?: int, outputTokens?: int, spentTokens?: int, boardBrief?: string }
 
 function seatMetaFile(record: string, name: string): string {
   return `${crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)}.json`
@@ -451,6 +451,10 @@ door function writeSeatMeta(name: string, running: bool, status: string) uses fi
   if (seat != null && !meta.running && seat.state != "running") {
     if (seat.ended > 0) meta.endedAt = seat.ended
     if (seat.tokens > 0) meta.contextTokens = seat.tokens
+  }
+  const rested = seat?.rested ?? 0
+  if (rested > 0) {
+    meta.restedMs = rested
   }
   if (seat != null && seat.spent > 0) {
     meta.inputTokens = seat.input
@@ -877,13 +881,18 @@ door function uncut(name: string): bool {
   return had
 }
 
+function restedOf(seat: helmLanesModelTypes.CrewSeat, to: Change): int {
+  const rested = to.rested ?? seat.rested ?? 0
+  return to.state == "running" && seat.ended > 0 ? rested + max(0, (to.since ?? seat.ended) - seat.ended) : rested
+}
+
 door function change(name: string, to: Change): helmLanesModelTypes.CrewSeat | null {
   let seat = roster.get(name)
   if (seat == null) {
     return null
   }
   seat = {
-    ...seat, pause: to.state == null ? seat.pause : to.pause, state: to.state ?? seat.state, doing: to.doing ?? seat.doing, tokens: to.tokens ?? seat.tokens, last: to.last ?? seat.last, since: to.since ?? seat.since, ended: to.ended ?? seat.ended,
+    ...seat, pause: to.state == null ? seat.pause : to.pause, state: to.state ?? seat.state, doing: to.doing ?? seat.doing, tokens: to.tokens ?? seat.tokens, last: to.last ?? seat.last, since: to.since ?? seat.since, ended: to.ended ?? seat.ended, rested: restedOf(seat, to),
     input: to.input ?? seat.input, output: to.output ?? seat.output, spent: to.spent ?? seat.spent, phase: to.state == "running" ? null : seat.phase, reason: to.reason ?? seat.reason,
     wait: to.wait ?? seat.wait, model: to.model ?? seat.model, effort: to.effort ?? seat.effort, selector: to.selector ?? seat.selector, next: to.next ?? seat.next,
     recent: to.state == "running" ? [] : seat.recent

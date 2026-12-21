@@ -156,7 +156,7 @@ function savedSeats(record: string): helmLanesModelTypes.CrewSeat[] uses files, 
   const found = clock.now()
   for (const meta of crew.seatMetas(record)) {
     const status = meta.running || meta.stoppedByUser == true ? "stopped" : meta.status
-    saved.push(crewFacts.hostedSeatOf({ id: meta.agentId, agentId: meta.agentId, seatName: meta.name, name: meta.description == "" ? meta.name : meta.description, kind: "agent", status, model: meta.selector, effort: meta.effort, startTime: meta.launchedAt, endTime: meta.endedAt ?? found, contextTokens: meta.contextTokens, inputTokens: meta.inputTokens, outputTokens: meta.outputTokens, totalTokens: meta.spentTokens, toolUseId: meta.toolUseId }))
+    saved.push(crewFacts.hostedSeatOf({ id: meta.agentId, agentId: meta.agentId, seatName: meta.name, name: meta.description == "" ? meta.name : meta.description, kind: "agent", status, model: meta.selector, effort: meta.effort, startTime: meta.launchedAt, endTime: meta.endedAt ?? found, restedMs: meta.restedMs, contextTokens: meta.contextTokens, inputTokens: meta.inputTokens, outputTokens: meta.outputTokens, totalTokens: meta.spentTokens, toolUseId: meta.toolUseId }))
   }
   return saved
 }

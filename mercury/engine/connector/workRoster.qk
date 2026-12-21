@@ -30,6 +30,7 @@ function agentRow(agent: crew.Agent): connectorTypes.WorkRowV1 {
   if (seat.ended > 0) {
     row.endTime = seat.ended
   }
+  row.restedMs = seat.rested
   if (seat.selector != "") {
     row.model = seat.selector
   }

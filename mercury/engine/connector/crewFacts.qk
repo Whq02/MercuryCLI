@@ -20,6 +20,7 @@ type CrewmateFacts = {
   wait: string | null,
   startedAt: int,
   endedAt: int | null,
+  restedMs: int,
   effort: string | null,
   description: string | null,
   error: string | null,
@@ -118,6 +119,7 @@ function crewmateFactsOf(seat: helmLanesModelTypes.CrewSeat): CrewmateFacts {
     wait: word(seat.wait),
     startedAt: seat.began,
     endedAt: seat.ended > 0 && !running ? seat.ended : null,
+    restedMs: seat.rested ?? 0,
     effort: word(seat.effort),
     description: word(seat.task),
     error: seat.state == "failed" ? word(seat.last) : null,
@@ -133,7 +135,7 @@ function crewmateFactsOf(seat: helmLanesModelTypes.CrewSeat): CrewmateFacts {
 
 function hostedSeatOf(row: connectorTypes.WorkRowV1): helmLanesModelTypes.CrewSeat {
   const state: "running" | "idle" | "stopped" | "ended" | "failed" = row.status == "running" ? "running" : row.status == "failed" ? "failed" : row.status == "stopped" || row.status == "killed" ? "stopped" : "idle"
-  return { name: row.id, seatName: row.seatName ?? row.name, pause: row.pause, unread: row.unreadNotices, sentOn: row.sentOn, billingSources: row.billingSources, model: row.model ?? "", effort: row.effort ?? "", state, doing: row.activity ?? "", tokens: row.contextTokens ?? 0, tools: row.toolUses ?? 0, task: row.description ?? "", last: row.error ?? "", began: row.startTime, since: row.startTime, ended: row.endTime ?? 0, selector: row.model ?? "", input: row.inputTokens ?? 0, output: row.outputTokens ?? 0, spent: row.totalTokens ?? 0, costUSD: row.costUSD ?? 0.0, unpriced: row.unpricedTurns ?? 0, phase: null, reason: row.stopReason ?? "", wait: row.wait ?? "", next: "", description: row.name, toolUseId: row.toolUseId }
+  return { name: row.id, seatName: row.seatName ?? row.name, pause: row.pause, unread: row.unreadNotices, sentOn: row.sentOn, billingSources: row.billingSources, model: row.model ?? "", effort: row.effort ?? "", state, doing: row.activity ?? "", tokens: row.contextTokens ?? 0, tools: row.toolUses ?? 0, task: row.description ?? "", last: row.error ?? "", began: row.startTime, since: row.startTime, ended: row.endTime ?? 0, rested: row.restedMs, selector: row.model ?? "", input: row.inputTokens ?? 0, output: row.outputTokens ?? 0, spent: row.totalTokens ?? 0, costUSD: row.costUSD ?? 0.0, unpriced: row.unpricedTurns ?? 0, phase: null, reason: row.stopReason ?? "", wait: row.wait ?? "", next: "", description: row.name, toolUseId: row.toolUseId }
 }
 
 function hostedSeats(rows: connectorTypes.WorkRowV1[]): helmLanesModelTypes.CrewSeat[] {
@@ -279,8 +281,12 @@ function crewTokensSummary(facts: CrewmateFacts): string {
   return breakdown == null ? label : `${label}${itemGap.GAP}${breakdown}`
 }
 
+function crewRanMs(facts: CrewmateFacts, nowMs: int): int {
+  return max(0, (facts.endedAt ?? nowMs) - facts.startedAt - facts.restedMs)
+}
+
 function crewElapsedLabel(facts: CrewmateFacts, nowMs: int): string {
-  return liveCounterWords.formatDuration(max(0, (facts.endedAt ?? nowMs) - facts.startedAt))
+  return liveCounterWords.formatDuration(crewRanMs(facts, nowMs))
 }
 
 function crewTimeWords(facts: CrewmateFacts, nowMs: int): string {

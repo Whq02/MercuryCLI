@@ -27,13 +27,14 @@ function crewmateTurnFacts(facts: crewFacts.CrewmateFacts | null): streamToScree
   const baseChars = wire != null && wire > 0 ? wire * liveCounterWords.LIVE_CHARS_PER_TOKEN : 0
   const totalChars = hasStreamed ? baseChars + streamed : 0
   const flowing = (wire != null && wire > 0) || hasStreamed
+  const began = facts.startedAt + facts.restedMs
   return {
     ...streamToScreen.idle(),
     busy: true,
-    began: facts.startedAt,
+    began,
     mode: crewmateSpinnerMode(phase),
     received: totalChars,
-    first: flowing ? facts.startedAt : 0,
+    first: flowing ? began : 0,
     outputTokens: wire ?? 0,
     label: CREWMATE_WORKING_VERB
   }
@@ -80,7 +81,7 @@ function CrewmateStatusRow(crewmate: useCrewmateView.CrewmateInView, compact: bo
   }
   const tokens = useMercuryTokens.tokens()
   const shown = staticRowPresentation(facts, operatorPaused, tokens, now)
-  const elapsed = liveCounterWords.formatDuration(max(0, (facts.endedAt ?? now) - facts.startedAt))
+  const elapsed = crewFacts.crewElapsedLabel(facts, now)
   const spent = facts.tokens
   const out: int | null = spent == null ? null : spent.output
   const tokenText: string | null = out != null && out > 0 ? `\u{2193} ${liveCounterWords.formatTokens(out)}` : null
