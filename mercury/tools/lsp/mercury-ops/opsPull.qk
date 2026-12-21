@@ -1,3 +1,5 @@
+const REGISTRATION_MS = 5000
+
 type ClaimantFailure = { server: string, stage: string, cause: string, start: bool }
 
 type Pulled = {
@@ -117,6 +119,15 @@ function harvestPublishedReports(mut w: lspServerManager.World, absolutePath: st
   return []
 }
 
+function awaitRegistration(mut w: lspServerManager.World, name: string) uses files, shell, network, clock {
+  const began = clock.mark()
+  while (clock.mark() - began < REGISTRATION_MS && !lspServerInstance.halted(w)) {
+    const i = lspServerManager.find(w, name)
+    if (w.servers[i].state != "running" || publishedDiagnostics.pullable(w.servers[i])) return
+    lspClient.pump(w, i, 20)
+  }
+}
+
 function pullFileDiagnostics(mut w: lspServerManager.World, absolutePath: string, afterWrite: bool, publishWaitMs: int): Pulled uses files, shell, network, clock fails lspServerManager.LspError {
   const claimants = lspServerManager.getServersForFile(w, absolutePath)
   if (claimants.length == 0) {
@@ -148,6 +159,7 @@ function pullFileDiagnostics(mut w: lspServerManager.World, absolutePath: string
         continue
       }
     }
+    if (w.servers[at].config.dynamicPull) awaitRegistration(w, name)
     const i = lspServerManager.find(w, name)
     if (!publishedDiagnostics.pullable(w.servers[i])) {
       pushOnly.push(name)
