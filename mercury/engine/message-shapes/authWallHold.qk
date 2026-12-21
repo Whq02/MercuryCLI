@@ -67,21 +67,14 @@ function promptBehindAuthWall(records: dialog.Turn[], notBefore: int | null): Au
     if (row.parts.some(part => part.kind == "result")) {
       return null
     }
-    const content = userWords(row)
-    if (content == null) {
-      continue
+    for (let k = row.parts.length - 1; k >= 0; k -= 1) {
+      const part = row.parts[k]
+      if (part.kind != "text" || part.meta == true || part.virtual == true || isHarnessRow(row, part.text)) {
+        continue
+      }
+      const words = regex.test(FINISHED_LOCAL_COMMAND, part.text) ? null : textForResubmit(part.text)
+      return words == null || words.text.trim() == "" ? null : { ...words, errorUuid: tail.row ?? `${tail.at ?? 0}`, wall: blocked ? "block" : "sign-in" }
     }
-    if (regex.test(FINISHED_LOCAL_COMMAND, content)) {
-      return null
-    }
-    if (isHarnessRow(row, content)) {
-      continue
-    }
-    const words = textForResubmit(content)
-    if (words == null || words.text.trim() == "") {
-      return null
-    }
-    return { ...words, errorUuid: tail.row ?? `${tail.at ?? 0}`, wall: blocked ? "block" : "sign-in" }
   }
   return null
 }
