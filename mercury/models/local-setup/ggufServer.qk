@@ -221,6 +221,10 @@ function servedAsPlanned(model: ggufModels.GgufModel, root: string, window: int)
   return context != null && context.source == "served" && context.tokens == window
 }
 
+function logWords(record: serviceContracts.ServiceRecord | null): string uses files, shell {
+  return record == null ? "" : `${itemGap.GAP}its log is ${filesPath.toTildePath(record.logFile)}`
+}
+
 function awaitReady(model: ggufModels.GgufModel, spec: serviceContracts.ServiceSpec, startNeed: localFitEvaluate.LocalStartNeed, root: string, window: int, stopAsked: () => bool) uses files, shell, network, clock, random, screen fails GgufServerFailed {
   const project = serviceContracts.projectOfService(spec)
   const deadline = clock.now() + START_WAIT_MS
@@ -234,10 +238,10 @@ function awaitReady(model: ggufModels.GgufModel, spec: serviceContracts.ServiceS
     }
     const record = ready.record
     if (record == null || record.state == "failed" || record.state == "stopped") {
-      fail GgufServerFailed { message: `llama-server exited. Open Service logs for ${spec.name}.` }
+      fail GgufServerFailed { message: `llama-server stopped before the model was loaded${logWords(record)}` }
     }
     if (clock.now() >= deadline) {
-      fail GgufServerFailed { message: `llama-server has not loaded the model. Open Service logs for ${spec.name}.` }
+      fail GgufServerFailed { message: `llama-server has not loaded the model in ${START_WAIT_MS / 60000} minutes${logWords(record)}` }
     }
   }
   if (!servedAsPlanned(model, root, window)) {

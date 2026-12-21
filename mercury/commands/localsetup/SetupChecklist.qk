@@ -196,7 +196,7 @@ function checklistRows(state: ChecklistState, width: int, budget: int): Row[] {
     const head = isAsking && compact ? `${choices[state.cursor].words}${itemGap.GAP}\u{21b5} keeps it` : isAsking && ask != null ? ask.words : shown.words
     const lead = `${isAsking ? "\u{276f} ?" : `  ${mark(shown.state)}`} ${title}`
     const one: Row = { text: `${lead}${modelPickerFrame.fitClauses(head, max(1, width - wrap.width(lead)))}`, tone, bold: isAsking }
-    let rows = isAsking ? wrapped(lead, head, pad, width, tone, isAsking) : [one]
+    let rows = isAsking || shown.state == "failed" ? wrapped(lead, head, pad, width, tone, isAsking) : [one]
     if (compact) {
       let shorts: string[] = []
       for (let index = 0; index < choices.length; index += 1) {

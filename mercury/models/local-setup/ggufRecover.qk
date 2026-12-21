@@ -87,6 +87,7 @@ function coming(service: StartedService): bool uses files, shell, clock, random 
 
 function loaded(service: StartedService, stopAsked: () => bool uses screen): string uses files, shell, network, clock, random, screen {
   const deadline = clock.now() + RESTART_WAIT_MS
+  let record: serviceContracts.ServiceRecord | null = null
   while (clock.now() < deadline) {
     if (stopAsked()) {
       return ""
@@ -95,12 +96,12 @@ function loaded(service: StartedService, stopAsked: () => bool uses screen): str
     if (state.ready) {
       return ""
     }
-    const record = state.record
+    record = state.record
     if (record == null || record.state == "failed" || record.state == "stopped") {
-      return `llama-server exited after the restart. Open Service logs for ${service.name}.`
+      return `llama-server stopped before the model was loaded${ggufServer.logWords(record)}`
     }
   }
-  return `llama-server has not loaded the model after the restart. Open Service logs for ${service.name}.`
+  return `llama-server has not loaded the model in ${RESTART_WAIT_MS / 60000} minutes${ggufServer.logWords(record)}`
 }
 
 function bringUp(known: KnownService, stopAsked: () => bool uses screen): string uses files, shell, network, clock, random, screen {
