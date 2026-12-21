@@ -51,7 +51,9 @@ function modelChoiceOf(opt: modelOptions.ModelOption, no1m: bool): modelPickerCh
   const group = opt.group ?? modelOptions.ANTHROPIC_MODEL_GROUP
   if (modelOptions.isProviderActionRow(opt.value)) {
     const door = opt.catalogueDoor
-    const action: modelPickerChoice.ModelChoice = { id: opt.value, name: opt.label, tag: opt.description, ctx: "", group, action: true }
+    const family = modelOptions.signInFamilyOfRow(opt.value)
+    const word = bareFamilyWords.BARE_FAMILY_WORDS.find(each => each.route == family)?.word
+    const action: modelPickerChoice.ModelChoice = { id: opt.value, name: opt.label, tag: opt.description, ctx: "", group, action: true, searchableAction: true, foundBy: word }
     return door == null ? action : { ...action, expand: { group, family: door.family, total: door.total } }
   }
   const displayName = modelOptions.optionNameOf(opt)

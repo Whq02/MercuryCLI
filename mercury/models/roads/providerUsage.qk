@@ -778,6 +778,9 @@ door function providerFamilyPresences(families: string[], model: string): Provid
 }
 
 door function activeSourceUsage(model: string): ActiveSourceUsage uses files, screen, shell, clock, random, secrets {
+  if (chooseAModel.isChooseAModel(model) && anyProviderSignedIn()) {
+    return { ...unrecognised(false), whyNot: `${chooseAModel.CHOOSE_A_MODEL_WORDS} \u{2014} /model picks one` }
+  }
   const target = route.pick(model)
   if (target == null) {
     return unrecognised(anyProviderSignedIn())

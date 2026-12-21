@@ -6,7 +6,7 @@ function settingOf(model: string): string | null {
 
 function modelSwitchedWords(previous: string, applied: string): string {
   const label = applied == "" ? "default" : engineModel.renderModelName(applied)
-  const cross = modelTransition.providerFamilyOfSetting(settingOf(previous)) != modelTransition.providerFamilyOfSetting(settingOf(applied)) ? modelTransition.crossProviderNote(settingOf(applied)) : ""
+  const cross = modelTransition.crossProviderNote(settingOf(previous), settingOf(applied))
   return `model switched to ${label} for this session${cross}`
 }
 

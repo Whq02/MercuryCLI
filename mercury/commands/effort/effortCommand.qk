@@ -170,7 +170,7 @@ function landingLabel(target: route.Target): string uses files, shell {
 function adjustedWords(facts: connectorTypes.ModelFactsV1, runs: string): string uses files, shell {
   const asked = effortLadder.requestedLevel(facts.effort ?? "") ?? ""
   const typed = bootBirthFacts.bootBirthFacts().effort
-  if (asked == "" || asked == runs || (asked != typed && asked != saved())) {
+  if (asked == "" || asked == runs || chooseAModel.isChooseAModel(facts.effective) || (asked != typed && asked != saved())) {
     return ""
   }
   const name = engineModel.renderModelName(facts.effective)
