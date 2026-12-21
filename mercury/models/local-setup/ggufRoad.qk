@@ -403,10 +403,8 @@ function checklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.GgufServe
     return
   }
   const device = llamaEngine.llamaDevice(machine, engine) ?? machine
-  const port = seam.port ?? DEFAULT_PORT
   const sleeps = engine.flags.includes(llamaEngine.LLAMA_SLEEP_FLAG)
-  run.emit(line("start", "waiting", `serves on 127.0.0.1:${port}${sleeps ? `, ${idleWords()}` : ""}`))
-  const serverSeam: ggufServer.GgufServerIo = { ...seam, engine }
+  run.emit(line("start", "waiting", `${waiting("start")}${sleeps ? `, ${idleWords()}` : ""}`))
   held.current = "model"
   if (pick.kind == "hub" && !hostBank.bankState(recipe, folder).banked && ggufFound.ggufOnDisk(recipe, folder) == null) {
     const stub = ggufSizing.stubGgufModel({ ...pick.model, recipe }, pick.repo, pick.revision, ggufModels.ggufHubOptions())
@@ -465,6 +463,8 @@ function checklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.GgufServe
   run.emit({ type: "note", words: noteOf(picked) })
   held.current = "start"
   try {
+    const port = seam.port ?? engineServe.pickEnginePort(DEFAULT_PORT, []).port
+    const serverSeam: ggufServer.GgufServerIo = { ...seam, engine, port }
     const start = ggufServer.ggufServerPlan(model, folder, serverSeam, picked)
     run.emit(line("start", "running", `starting on 127.0.0.1:${port}${idles ? `, ${idleWords()}` : ""}`))
     const started = ggufServer.startGgufServer(model, start, serverSeam, picked, run.stopped)
@@ -478,7 +478,7 @@ function checklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.GgufServe
       held.kept = true
     }
     pickedModel(run, ready, plan?.window ?? null)
-  } catch (e: ggufServer.GgufServerFailed) {
+  } catch (e: ggufServer.GgufServerFailed | engineServe.EngineStartError) {
     fail RoadFailed { message: e.message }
   }
 }
