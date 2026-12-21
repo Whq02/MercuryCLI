@@ -1,4 +1,4 @@
-const PASTE = 1048576
+const PASTE = 67108864
 const STILLED_WORDS_MS = 250
 const RECEIPT = 8000
 const BOARD = 500
