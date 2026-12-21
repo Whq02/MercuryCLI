@@ -26,7 +26,10 @@ function turnOn(asked: int): string uses files, shell, network, clock, random, s
   const already = voiceSession.voiceInputEnabled()
   voiceSession.setVoiceInputEnabled(true)
   transcriberEngine.warm(prepared.local)
-  return `${downloaded}${already ? "voice input already on" : `voice input ON \u{2014} ${voiceSession.HOLD_WORDS}; the words land in the composer. ${voiceSession.NO_REPEAT_WORDS}`}\n${voiceSession.describeVoiceStatus()}`
+  if (already) {
+    return `${downloaded}voice input already on\n${voiceSession.describeVoiceStatus()}`
+  }
+  return `${downloaded}voice input ON \u{2014} ${voiceSession.HOLD_WORDS}; the words land in the composer. ${voiceSession.NO_REPEAT_WORDS}\n${voiceSession.describeVoiceEngine()}`
 }
 
 function pickModel(name: string): string uses files, shell, network, clock, random, screen {
