@@ -380,6 +380,10 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   if (crew.attached() != "" && seated != null) {
     resultFile.publishCrewmateResult(crew.attached(), agent.id, agent.agentType, seated.on.selector, contract, yielded, finalTurn, status == 0 ? "completed" : status == 130 ? "stopped" : "failed", agentResultsObserve.observedPayloadsOf(name, agent.id, saidText))
   }
+  const changedPaths = agentResultsObserve.changedFilesOf(resolveOwner.processOwnerForLane(name)).map(file => file.absolute)
+  if (changedPaths.length > 0) {
+    effectObserver.observeToolTerminal({ owner: resolveOwner.processMainOwner(), cwd: filesCwd.getCwd(""), toolName: crewmate.CREWMATE_TOOL_NAME, toolUseId: agent.toolUseId, input: null, ok: true, durationMs: now - began, effect: { operation: "crewmate", outcome: "succeeded", changedPaths, evidence: agent.description, startedAt: began, completedAt: now } })
+  }
   if (agent.worktreePath != "" && pause == null) {
     worktreeReadiness.worktreeReadyOf(agent.worktreePath)
     if (agent.gitRoot != "") {
