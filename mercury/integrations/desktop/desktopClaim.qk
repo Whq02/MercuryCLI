@@ -1,6 +1,6 @@
 type DesktopClaimVerdict = { held: bool, holder: pidLock.PidLockHolder | null }
 
-type ClaimState = { held: bool, recordApp: desktopSession.DesktopDrivingApp | null, claimedSince: int | null, idleDue: int, pendingClaims: int, actInFlight: bool, watching: bool, hooked: bool }
+type ClaimState = { held: bool, recordApp: desktopSession.DesktopDrivingApp | null, claimedSince: int | null, idleDue: clock.Awake | null, pendingClaims: int, actInFlight: bool, watching: bool, hooked: bool }
 
 type FileView = { view: desktopSession.DesktopSnapshot, polling: bool, generation: int, focus: int }
 
@@ -14,7 +14,7 @@ const DESKTOP_CLAIM_REST_MS = 5000
 
 let claimOwner = ""
 let pilotExpected = false
-let state: ClaimState = { held: false, recordApp: null, claimedSince: null, idleDue: 0, pendingClaims: 0, actInFlight: false, watching: false, hooked: false }
+let state: ClaimState = { held: false, recordApp: null, claimedSince: null, idleDue: null, pendingClaims: 0, actInFlight: false, watching: false, hooked: false }
 let fileView: FileView = { view: { phase: "idle", app: null, identity: null, startedAt: null }, polling: false, generation: 0, focus: 0 }
 let fileListeners: Map<int, FileListener> = new Map()
 let nextFileListener = 0
@@ -42,7 +42,7 @@ door function keepClaimState(next: ClaimState) {
   state = next
 }
 
-door function setIdleDue(due: int) {
+door function setIdleDue(due: clock.Awake | null) {
   state.idleDue = due
 }
 
@@ -96,7 +96,7 @@ function releaseOwnedClaim() uses files, shell, clock, random, screen {
   next.actInFlight = false
   next.recordApp = null
   next.claimedSince = null
-  next.idleDue = 0
+  next.idleDue = null
   keepClaimState(next)
   desktopSession.publishDesktopIdle()
   pidLock.noteLockRelease(`desktop claim ${desktopClaimPath()}`, pidLock.releasePidLock(desktopClaimPath(), desktopClaimOwner()))
@@ -204,7 +204,7 @@ function restamp(app: desktopSession.DesktopDrivingApp | null): bool uses files,
 }
 
 function claimDesktop(app: desktopSession.DesktopDrivingApp | null) : DesktopClaimVerdict uses files, shell, clock, random, screen {
-  setIdleDue(0)
+  setIdleDue(null)
   countPending(1)
   const driving = desktopSession.drivingAppOf(app)
   if (!claimState().held) {
@@ -228,7 +228,7 @@ function renewDesktopClaim() uses files, shell, clock, random, screen {
   if (!claimState().held) {
     return
   }
-  setIdleDue(clock.now() + DESKTOP_CLAIM_IDLE_RELEASE_MS)
+  setIdleDue(clock.awake() + DESKTOP_CLAIM_IDLE_RELEASE_MS)
   if (startWatching()) {
     watchIdle()
   }
@@ -254,8 +254,8 @@ function idleWatch(): int uses files, shell, clock, random, screen {
       return 0
     }
     const due = now.idleDue
-    const left = due == 0 ? DESKTOP_CLAIM_IDLE_RELEASE_MS : due - clock.now()
-    if (due != 0 && left <= 0) {
+    const left = due == null ? DESKTOP_CLAIM_IDLE_RELEASE_MS : due - clock.awake()
+    if (left <= 0) {
       releaseDesktopClaimForIdle()
     } else {
       clock.sleep(min(left, desktopTransport.INTERRUPT_MS))
@@ -268,13 +268,14 @@ function releaseDesktopClaim() uses files, shell, clock, random, screen {
   if (!claimState().held) {
     return
   }
-  setIdleDue(0)
+  setIdleDue(null)
   releaseOwnedClaim()
 }
 
 function releaseDesktopClaimForIdle() uses files, shell, clock, random, screen {
   const now = claimState()
-  if (!now.held || now.pendingClaims > 0 || now.actInFlight || now.idleDue == 0 || now.idleDue > clock.now()) {
+  const due = now.idleDue
+  if (!now.held || now.pendingClaims > 0 || now.actInFlight || due == null || due > clock.awake()) {
     return
   }
   debugLog.logForDebugging(`desktop claim: no act for ${DESKTOP_CLAIM_IDLE_RELEASE_MS / 1000}s \u{2014} released for other sessions`, "debug")

@@ -19,7 +19,7 @@ type PilotLine = { clientMessageId: string, text: string, answered: Answer | nul
 
 type Live = { child: int, phase: Phase, lines: Map<int, PilotLine>, lastId: int, linesSent: string | null, display: string | null, hint: companionWire.CompanionPoint | null, ending: bool, unread: string }
 
-type Host = { needs: CompanionHostNeeds, live: Live | null, disposed: bool, graceUntil: int | null, saidNotStarted: bool, held: bool, lines: companionWire.CompanionLine[], work: companionWire.CompanionPoint | null, unregister: () => void }
+type Host = { needs: CompanionHostNeeds, live: Live | null, disposed: bool, graceUntil: clock.Awake | null, saidNotStarted: bool, held: bool, lines: companionWire.CompanionLine[], work: companionWire.CompanionPoint | null, unregister: () => void }
 
 type Sending = { child: int, id: int, line: PilotLine }
 
@@ -89,7 +89,7 @@ door function holdSet(active: bool): After uses files, shell, clock, random, scr
       end(host, "close", after)
     } else {
       told(host, { type: "held", active: false })
-      host.graceUntil = clock.now() + COMPANION_GRACE_MS
+      host.graceUntil = clock.awake() + COMPANION_GRACE_MS
     }
   }
   hosts.set("host", host)
@@ -176,7 +176,7 @@ door function pumped(): After uses files, shell, clock, random, screen {
   let host = found
   let after = nothing(host)
   const grace = host.graceUntil
-  if (grace != null && clock.now() >= grace) {
+  if (grace != null && clock.awake() >= grace) {
     host.graceUntil = null
     host.work = null
     end(host, "close", after)
