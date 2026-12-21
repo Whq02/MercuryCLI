@@ -21,6 +21,7 @@ import { isProcessAlive } from '../../daemon/control/ownerWatch.js'
 import { stopEveryDaemon } from '../../daemon/control/stopDaemons.js'
 import { doorPortOf, listensAt } from '../../daemon/phone-door/place.js'
 import { familyDoorFolder, readDoorRecord } from '../../daemon/phone-door/record.js'
+import { verifyArchiveSignature } from './artifactSigning.js'
 import { CHECKSUM_MANIFEST_NAME, comparePrivateVersions, formatPrivateVersion, lookupChecksum, parsePrivateVersion, type ChannelRelease, type PrivateVersion } from './channelCore.js'
 import { channelRepoSlug, downloadChannelAssets, listEveryRelease, type ChannelAccessRefusal, type ChannelRoadName } from './channelTransport.js'
 import { archiveNameFor, releaseTargetFor } from './releaseTarget.js'
@@ -31,6 +32,7 @@ import { commandOnPath, npmWrapperOnPath } from './installPath.js'
 import { NIX_UPDATE_WORDS, resolveInstallProvenance } from './installProvenance.js'
 import { notedCommand, noteNewMercury, readNewMercuryNote } from './newMercuryNote.js'
 import { quietUpdateCheckArmed } from './quietUpdateNotice.js'
+import { trustedSigningKeys } from './signingTrust.js'
 
 const NEW_LINE_MAJOR = 2
 const NEW_LINE_TAG = /^v?(\d+\.\d+\.\d+)$/
@@ -309,6 +311,9 @@ async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSin
   const asset = archiveNameFor(pick.version, target)
   if (!pick.release.assetNames.includes(asset)) return refused('release', `${pick.tag} has no ${asset}`, 'the release is incomplete; `mercury update` tries again')
   if (!pick.release.assetNames.includes(CHECKSUM_MANIFEST_NAME)) return refused('release', `${pick.tag} has no ${CHECKSUM_MANIFEST_NAME}`, 'the release is incomplete; `mercury update` tries again')
+  const signature = `${asset}.sig`
+  const signed = pick.release.assetNames.includes(signature)
+  if (!signed && !allowUnsigned) return refused('signature', `${pick.tag} has no ${signature}, so nothing vouches for ${asset}`, 'nothing was downloaded; `mercury update` tries again')
   const ceilings = updateCeilings()
   await removeLeftStagings()
   const staging = mkdtempSync(join(tmpdir(), STAGING_PREFIX))
@@ -326,6 +331,7 @@ async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSin
       [
         { name: asset, url: pick.release.assetUrls?.[asset] ?? null, maxBytes: ceilings.archiveBytes },
         { name: CHECKSUM_MANIFEST_NAME, url: pick.release.assetUrls?.[CHECKSUM_MANIFEST_NAME] ?? null, maxBytes: ceilings.checksumManifestBytes },
+        ...(signed ? [{ name: signature, url: pick.release.assetUrls?.[signature] ?? null, maxBytes: ceilings.checksumManifestBytes }] : []),
       ],
       staging,
     ).finally(() => {
@@ -337,6 +343,16 @@ async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSin
     if (looked.state !== 'ok') return refused('checksum', `${CHECKSUM_MANIFEST_NAME} has no single line for ${asset}`, 'the release is inconsistent; nothing was installed')
     const got = await sha256Of(archive)
     if (got !== looked.sha256) return refused('checksum', `SHA-256 mismatch for ${asset} (expected ${looked.sha256.slice(0, 12)}…, got ${got.slice(0, 12)}…)`, 'nothing was installed; `mercury update` downloads it again')
+    if (signed) {
+      sink.step('checking the signature')
+      const verdict = verifyArchiveSignature(readFileSync(join(staging, signature), 'utf8'), asset, got, trustedSigningKeys())
+      if (verdict.state !== 'signed') {
+        const reason = verdict.state === 'unrecognized-key' ? `${signature} is signed by key ${verdict.keyId}, which is not a Mercury release key` : `${signature} does not vouch for the downloaded ${asset}: ${verdict.note}`
+        return refused('signature', reason, 'nothing was unpacked and nothing was run; `mercury update` tries again')
+      }
+    } else {
+      sink.step(`${pick.tag} has no ${signature}: going on unsigned, as --allow-unsigned says`)
+    }
     sink.step('unpacking')
     const unpacked = join(staging, 'unpacked')
     const extracted = await extractArchive(archive, unpacked, roots.isWindows, ceilings)
