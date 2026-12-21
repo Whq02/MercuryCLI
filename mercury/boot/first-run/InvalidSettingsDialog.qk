@@ -70,7 +70,7 @@ function InvalidSettingsDialog(errors: validation.ValidationError[], removable: 
       lines[rows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
     }
     const next = compositor.frame(lines.slice(0, rows), columns, rows, -1, 0, mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth), depth)
-    const changed = compositor.draw(previous, next)
+    const changed = terminalBidiFrame.drawn(previous, next)
     if (changed != "") {
       screen.write(changed)
     }

@@ -131,7 +131,7 @@ function bodyLines(r: Room, width: int, t: mercuryTokens.Tokens): string[] {
   return out
 }
 
-function paint(mut r: Room, now: int) uses screen {
+function paint(mut r: Room, now: int) uses files, shell, screen {
   const cols = screen.columns()
   const termRows = screen.rows()
   if (cols < 1 || termRows < 1) {
@@ -168,7 +168,7 @@ function paint(mut r: Room, now: int) uses screen {
     lines[lines.length - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
   }
   const next = compositor.frame(lines, cols, termRows, -1, 0, r.ground, r.depth)
-  const changed = compositor.draw(r.previous, next)
+  const changed = terminalBidiFrame.drawn(r.previous, next)
   if (changed != "") {
     screen.write(changed)
   }

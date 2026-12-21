@@ -2,6 +2,10 @@ type Split = { lead: string, cells: bidi.BidiChar[], caret: int }
 
 const BIDI_EXPLICIT = "\x1b[8l"
 
+const KEEP_CURSOR = "\x1b7"
+
+const BACK_TO_CURSOR = "\x1b8"
+
 const RESET = "\x1b[0m"
 
 const UNLINK = "\x1b]8;;\x1b\\"
@@ -42,7 +46,7 @@ function terminalBidiFrame(frame: compositor.Frame): compositor.Frame uses files
       cells = reordered
       moved = true
     }
-    const paint = profile.shapeRtl ? bidi.shapeBidiForTerminal(cells, !profile.explicitBidi, split.caret) : null
+    const paint = profile.shapeRtl ? bidi.shapeBidiForTerminal(cells, profile.isolates, split.caret) : null
     if (paint != null) {
       cells = paint
       moved = true
@@ -53,11 +57,25 @@ function terminalBidiFrame(frame: compositor.Frame): compositor.Frame uses files
   return changed ? { ...frame, rows } : frame
 }
 
-function unorderedByTerminal(out: string, frame: compositor.Frame): string uses shell {
-  if (out == "" || !terminalTextCells.terminalTextCells().explicitBidi || !holdsRtl(frame)) {
+function unorderedByTerminal(out: string, before: compositor.Frame, after: compositor.Frame): string uses shell {
+  const explicit = terminalTextCells.terminalTextCells().explicitBidi
+  if (out == "" || explicit == "none" || !holdsRtl(after)) {
     return out
   }
-  return BIDI_EXPLICIT + out
+  if (explicit == "window") {
+    return BIDI_EXPLICIT + out
+  }
+  let marked: string[] = []
+  for (let y = 0; y < after.rows.length; y += 1) {
+    if (rowHoldsRtl(after, y) && !rowHoldsRtl(before, y)) {
+      marked.push(`\x1b[${y + 1};1H${BIDI_EXPLICIT}`)
+    }
+  }
+  return marked.length == 0 ? out : KEEP_CURSOR + marked.join("") + BACK_TO_CURSOR + out
+}
+
+function drawn(before: compositor.Frame, after: compositor.Frame): string uses files, shell {
+  return unorderedByTerminal(compositor.draw(terminalBidiFrame(before), terminalBidiFrame(after)), before, after)
 }
 
 function cellsOf(row: string, column: int): Split {

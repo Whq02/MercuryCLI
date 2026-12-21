@@ -2,6 +2,8 @@ type BidiChar = { value: string, width: int, held: style.Style, link: string }
 
 const LAM = 0x644
 
+const COLUMN_GAP = 3
+
 function containsRtl(text: string): bool {
   let at = 0
   while (at < text.length) {
@@ -37,8 +39,11 @@ function eachStretch(characters: BidiChar[], shape: bool, marks: bool, caret: in
   let out: BidiChar[] = []
   let changed = false
   let from = 0
-  for (let at = 0; at <= characters.length; at += 1) {
-    if (at < characters.length && !border(characters[at].value)) {
+  let at = 0
+  while (at <= characters.length) {
+    const apart = at < characters.length ? divided(characters, at, caret) : 1
+    if (apart == 0) {
+      at += 1
       continue
     }
     const stretch = characters.slice(from, at)
@@ -52,9 +57,21 @@ function eachStretch(characters: BidiChar[], shape: bool, marks: bool, caret: in
         out[from + k] = ordered[k]
       }
     }
-    from = at + 1
+    at += apart
+    from = at
   }
   return changed ? out : null
+}
+
+function divided(characters: BidiChar[], at: int, caret: int): int {
+  if (border(characters[at].value)) {
+    return 1
+  }
+  let end = at
+  while (end < characters.length && end != caret && characters[end].value == " ") {
+    end += 1
+  }
+  return end - at >= COLUMN_GAP ? end - at : 0
 }
 
 function border(value: string): bool {
@@ -146,7 +163,7 @@ function shapeStretch(characters: BidiChar[], marks: bool, caret: int): BidiChar
   }
   if (caret > 0 && caret < out.length && out[caret].value == " " && levels[caret] % 2 == 0 && levels[caret - 1] % 2 == 1) {
     let start = caret - 1
-    while (start > 0 && levels[start - 1] % 2 == 1) {
+    while (start > 0 && levels[start - 1] > 0) {
       start -= 1
     }
     if (start > 0 && out[start - 1].value == " ") {
