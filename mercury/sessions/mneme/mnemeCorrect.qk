@@ -98,11 +98,12 @@ function correctFact(targetSeq: int, given: string, givenSource: string, dir: st
   if (targetSeq < 1) {
     return refusal("invalid", `targetSeq must be a positive integer, got ${targetSeq}`)
   }
-  if (!mnemeConsolidate.acquireConsolidateLock(dir)) {
+  const lock = mnemeConsolidate.acquireConsolidateLock(dir)
+  if (lock == null) {
     return refusal("busy", BUSY_MESSAGE)
   }
   const out = correctLocked(targetSeq, text, source, dir, byUser, now)
-  mnemeConsolidate.releaseConsolidateLock(dir)
+  files.unlock(lock)
   return out
 }
 
@@ -160,11 +161,12 @@ function retireFact(targetSeq: int, givenReason: string, givenSource: string, di
   if (targetSeq < 1) {
     return refusal("invalid", `targetSeq must be a positive integer, got ${targetSeq}`)
   }
-  if (!mnemeConsolidate.acquireConsolidateLock(dir)) {
+  const lock = mnemeConsolidate.acquireConsolidateLock(dir)
+  if (lock == null) {
     return refusal("busy", BUSY_MESSAGE)
   }
   const out = retireLocked(targetSeq, reason, source, dir, byUser, now)
-  mnemeConsolidate.releaseConsolidateLock(dir)
+  files.unlock(lock)
   return out
 }
 
@@ -243,11 +245,12 @@ function pointFact(targetSeq: int, replacementSeq: int, givenReason: string, giv
   if (targetSeq == replacementSeq) {
     return refusal("invalid", `seq ${targetSeq} cannot replace itself`)
   }
-  if (!mnemeConsolidate.acquireConsolidateLock(dir)) {
+  const lock = mnemeConsolidate.acquireConsolidateLock(dir)
+  if (lock == null) {
     return refusal("busy", BUSY_MESSAGE)
   }
   const out = pointLocked(targetSeq, replacementSeq, reason, source, dir, byUser, now)
-  mnemeConsolidate.releaseConsolidateLock(dir)
+  files.unlock(lock)
   return out
 }
 
@@ -410,7 +413,8 @@ function strikePendingRow(ts: string, dir: string, byUser: bool, now: int): Pend
   if ((targets[0].asked ?? false) && !byUser) {
     return pendingRefusal("user-asked-rule", userAskedRuleMessage(`pending:${ts}`))
   }
-  if (!mnemeConsolidate.acquireConsolidateLock(dir)) {
+  const lock = mnemeConsolidate.acquireConsolidateLock(dir)
+  if (lock == null) {
     return pendingRefusal("busy", BUSY_MESSAGE)
   }
   let struck: mnemeBuffer.MnemeObservation | null = null
@@ -420,7 +424,7 @@ function strikePendingRow(ts: string, dir: string, byUser: bool, now: int): Pend
       struck = dropped
     }
   }
-  mnemeConsolidate.releaseConsolidateLock(dir)
+  files.unlock(lock)
   if (struck == null) {
     return pendingRefusal("unknown-target", `no pending row pending:${ts} \u{2014} it was consolidated or struck a moment ago`)
   }

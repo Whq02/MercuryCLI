@@ -8,7 +8,6 @@ type Read = { drafts: SavedPromptV1[], problem: string | null, raw: string | nul
 
 const MAX_SAVED_PROMPTS = 200
 const MAX_SAVED_PROMPT_CHARS = 4000
-const LOCK_STALE_MS = 10000
 const NEWLINES = regex.compile("[\\r\\n]+", "")
 const SPACES = regex.compile("[ \\t]{2,}", "")
 
@@ -103,25 +102,17 @@ function normalizeSavedPromptText(raw: string): string {
   return regex.replace(SPACES, regex.replace(NEWLINES, raw, " "), " ").trim().slice(0, MAX_SAVED_PROMPT_CHARS)
 }
 
-function takeLock(path: string): bool uses files, clock {
-  const lock = `${path}.lock`
+function takeLock(path: string): int | null uses files, clock {
   for (let attempt = 0; attempt < 20; attempt += 1) {
-    files.mkdir(lock) catch {
-      const st = files.stat(lock) catch {
-        continue
-      }
-      if (clock.now() - st.modified / 1000000 > LOCK_STALE_MS) {
-        files.remove(lock) catch {
-          continue
-        }
-        continue
-      }
+    try {
+      return files.lock(`${path}.write-lock`)
+    } catch (e: files.Locked) {
       clock.sleep(50)
-      continue
+    } catch (e: files.NotFound | files.Denied) {
+      return null
     }
-    return true
   }
-  return false
+  return null
 }
 
 function update(projectPath: string, change: (drafts: SavedPromptV1[]) => Updated uses clock, random): SavedPromptsReceipt uses files, shell, clock, random, screen {
@@ -130,7 +121,8 @@ function update(projectPath: string, change: (drafts: SavedPromptV1[]) => Update
     return { ok: false, id: "", reason: "no home folder for the saved prompts" }
   }
   ledger.ensured(paths.dirname(gitRoot.style(), path))
-  if (!takeLock(path)) {
+  const lock = takeLock(path)
+  if (lock == null) {
     return { ok: false, id: "", reason: "the saved prompts are busy \u{2014} try again" }
   }
   const read = readResult(path)
@@ -144,11 +136,11 @@ function update(projectPath: string, change: (drafts: SavedPromptV1[]) => Update
   if (done.next != before) {
     const file: { drafts: SavedPromptV1[], _v: int } = { drafts: done.next, _v: 1 }
     durablePublish.durableAtomicPublishSync(path, `${json.stringify(file, null, 2)}\n`, {}) catch {
-      files.remove(`${path}.lock`) catch { }
+      files.unlock(lock)
       return { ok: false, id: "", reason: "the saved prompts could not be written" }
     }
   }
-  files.remove(`${path}.lock`) catch { }
+  files.unlock(lock)
   return done.receipt
 }
 

@@ -16,30 +16,11 @@ type MnemeStatus = {
 
 type MnemeMaintenanceOutcome = { ran: bool, trigger: MnemeMaintenanceTrigger, reason: string, consolidated: bool, entries: int, docsTouched: string[], wallMs: int, failure?: string }
 
-type LockView = { present: bool, holderAlive: bool | null, ageMs: int }
-
 type Due = { due: bool, reason: string | null }
 
 type MnemeMaintenanceReceipt = { ts: string, trigger: string, ran: bool, reason: string, entries?: int, docsTouched?: string[], wallMs?: int }
 
 const RECEIPT_RING = 50
-
-function lockView(dir: string): LockView uses files, shell, clock {
-  const style = gitRoot.style()
-  const lock = paths.join(style, dir, ".consolidate.lock")
-  const st = files.stat(lock) catch {
-    return { present: false, holderAlive: null, ageMs: 0 }
-  }
-  let holderAlive: bool | null = null
-  const raw = files.read(paths.join(style, lock, "pid")) catch {
-    return { present: true, holderAlive, ageMs: clock.now() - st.modified / 1000000 }
-  }
-  const pid = parseInt(raw.trim())
-  if (pid != null && pid > 0) {
-    holderAlive = ownerWatch.isProcessAlive(pid)
-  }
-  return { present: true, holderAlive, ageMs: clock.now() - st.modified / 1000000 }
-}
 
 function bufferTokens(dir: string): int uses files {
   let n = 0
@@ -56,10 +37,6 @@ function dueForMaintenance(dir: string): Due uses files, shell, clock {
   const consuming = mnemeBuffer.readConsumingRows(dir)
   if (consuming.length > 0) {
     return { due: true, reason: `${consuming.length} row(s) stranded mid-consolidation` }
-  }
-  const lock = lockView(dir)
-  if (lock.present && lock.holderAlive == false) {
-    return { due: true, reason: "stale lock held by a dead process" }
   }
   const rows = mnemeBuffer.readBuffer(dir)
   if (rows.length == 0) {
@@ -97,11 +74,7 @@ function mnemeStatus(): MnemeStatus uses files, shell, clock {
     }
     historyCount += d.history.length
   }
-  const lock = lockView(dir)
-  const running = lock.present && lock.holderAlive != false
-  if (lock.present && lock.holderAlive == false) {
-    degraded.push("consolidation lock held by a dead process (auto-reaped at the next maintenance pass)")
-  }
+  const running = pendingConsuming > 0 && mnemeConsolidate.consolidating(dir)
   if (pendingConsuming > 0 && !running) {
     degraded.push(`${pendingConsuming} observation(s) stranded mid-consolidation`)
   }
@@ -181,10 +154,6 @@ function runDueMaintenance(trigger: MnemeMaintenanceTrigger, force: bool): Mneme
   const due = dueForMaintenance(dir)
   if (!due.due && !force) {
     return { ran: false, trigger, reason: "not due", consolidated: false, entries: 0, docsTouched: [], wallMs: 0 }
-  }
-  const lock = lockView(dir)
-  if (lock.present && lock.holderAlive == false && mnemeConsolidate.acquireConsolidateLock(dir)) {
-    mnemeConsolidate.releaseConsolidateLock(dir)
   }
   const r = mnemeConsolidate.maybeConsolidate(dir, force, null)
   const wallMs = clock.now() - t0

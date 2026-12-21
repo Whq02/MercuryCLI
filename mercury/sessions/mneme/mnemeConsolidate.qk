@@ -23,8 +23,6 @@ type Candidate = { seq: int, time: string, text: string, drafted: bool }
 const CONSOLIDATE_TOKENS = 5000
 const CONSOLIDATE_AGE_MS = 86400000
 const PINNED_ROW_WAITS = "a pinned rule waits"
-const LOCK_STALE_MS = 300000
-const LOCK_DEAD_GRACE_MS = 15000
 const CONSUMING = regex.compile("^consuming-.*\\.jsonl$", "")
 const BATCH = regex.compile("^batch-\\d+-\\d+\\.json$", "")
 
@@ -129,92 +127,27 @@ function validateDraft(draft: MnemeDraft, rows: AssignedRow[], libraryLiveSeqs: 
   return null
 }
 
-function pidAlive(pid: int): bool uses shell {
-  return shell.alive(pid)
-}
-
-function lockPath(dir: string): string uses files {
-  return paths.join(gitRoot.style(), dir, ".consolidate.lock")
-}
-
-function takeLock(dir: string): bool uses files, shell {
-  const lock = lockPath(dir)
+function acquireConsolidateLock(dir: string): int | null uses files {
   ledger.ensured(dir)
-  files.mkdir(lock) catch {
-    return false
+  const lock = files.lock(paths.join(gitRoot.style(), dir, ".write-lock")) catch {
+    return null
   }
-  files.write(paths.join(gitRoot.style(), lock, "pid"), String(shell.self())) catch {
-    return true
-  }
-  return true
+  return lock
 }
 
-function removeLock(lock: string) uses files {
-  const entries = files.list(lock) catch {
-    return
-  }
-  for (const entry of entries) {
-    files.remove(paths.join(gitRoot.style(), lock, entry.name)) catch {
-      continue
-    }
-  }
-  files.remove(lock) catch {
-    return
-  }
-}
-
-function acquireConsolidateLock(dir: string): bool uses files, shell, clock {
-  if (takeLock(dir)) {
+function consolidating(dir: string): bool uses files {
+  const lock = acquireConsolidateLock(dir)
+  if (lock == null) {
     return true
   }
-  const lock = lockPath(dir)
-  const st = files.stat(lock) catch {
-    return false
-  }
-  const ageMs = clock.now() - st.modified / 1000000
-  let holderDead = false
-  const pid = parseInt(pidText(lock).trim())
-  if (pid != null && pid > 0) {
-    holderDead = !pidAlive(pid)
-  }
-  if ((holderDead && ageMs > LOCK_DEAD_GRACE_MS) || ageMs > LOCK_STALE_MS) {
-    removeLock(lock)
-    return takeLock(dir)
-  }
+  files.unlock(lock)
   return false
-}
-
-function pidText(lock: string): string uses files {
-  const raw = files.read(paths.join(gitRoot.style(), lock, "pid")) catch {
-    return ""
-  }
-  return raw
 }
 
 function removeFile(path: string) uses files {
   files.remove(path) catch {
     return
   }
-}
-
-function releaseConsolidateLock(dir: string) uses files, shell {
-  const lock = lockPath(dir)
-  if (consolidateLockOwnedBy(lock, shell.self())) {
-    removeLock(lock)
-  }
-}
-
-function consolidateLockOwnedBy(lock: string, pid: int): bool uses files {
-  let raw = ""
-  try {
-    raw = files.read(paths.join(gitRoot.style(), lock, "pid"))
-  } catch (e: files.NotFound) {
-    return true
-  } catch (e: files.Denied) {
-    return false
-  }
-  const holder = parseInt(raw.trim())
-  return holder == null || holder <= 0 || holder == pid
 }
 
 function codeUnits(text: string): int[] {
@@ -626,14 +559,14 @@ function maybeConsolidate(dir: string, force: bool, rewriter: MnemeRewriter | nu
     if (!force) {
       return skipped("buffer empty")
     }
-    if (!acquireConsolidateLock(dir)) {
+    const lock = acquireConsolidateLock(dir)
+    if (lock == null) {
       return skipped("consolidation in progress (lock held)")
     }
-    ledger.ensured(dir)
     let untouched: string[] = []
     const tidy = tidyUp(dir, now, untouched)
     mnemeFrontPage.publishFrontPage(dir, now)
-    releaseConsolidateLock(dir)
+    files.unlock(lock)
     return { ...skipped("tidy-up only (buffer empty)"), tidy: tidySummary(tidy) }
   }
   if (!force && !staleConsuming) {
@@ -648,11 +581,12 @@ function maybeConsolidate(dir: string, force: bool, rewriter: MnemeRewriter | nu
       return skipped("below thresholds")
     }
   }
-  if (!acquireConsolidateLock(dir)) {
+  const lock = acquireConsolidateLock(dir)
+  if (lock == null) {
     return skipped("consolidation in progress (lock held)")
   }
   const outcome = consolidateLocked(dir, now, rewriter)
-  releaseConsolidateLock(dir)
+  files.unlock(lock)
   return outcome
 }
 

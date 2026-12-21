@@ -95,7 +95,7 @@ function memoryLifecycle(): healthReport.CheckResult uses files, shell, clock {
     last != null && last != "" ? `last ${last.slice(0, 16)}` : "never consolidated",
   ].join(itemGap.GAP)
   if (st.degraded.length > 0) {
-    return { status: "warn", evidence, detail: st.degraded.join(itemGap.GAP), fix: "Run maintenance from /memory (the maintenance row) \u{2014} it reaps dead locks and recovers stranded observations." }
+    return { status: "warn", evidence, detail: st.degraded.join(itemGap.GAP), fix: "Run maintenance from /memory (the maintenance row) \u{2014} it recovers stranded observations." }
   }
   return { status: "ok", evidence }
 }
