@@ -31,7 +31,7 @@ function jump(h: block, from: int, next: int): int {
 }
 
 function begin(): int {
-  const h = rt_heap.begin()
+  const h = rt_heap.started(rt_heap.ROOMED)
   open(h)
   return h
 }
@@ -350,7 +350,7 @@ function discard(h: block): int {
     at = parent
   }
   dispose(load(h + rt_heap.EMPTY_REGIONS))
-  return rt_os.unreserve(h, rt_heap.BIG)
+  return rt_os.unreserve(h, rt_heap.ROOMED)
 }
 
 function batch(h: block, output: list, input: int, jobs: int, work: int, entry: block, refs: block): int {
@@ -374,7 +374,7 @@ function batch(h: block, output: list, input: int, jobs: int, work: int, entry: 
     const n = count - base < width ? count - base : width
     for (let j = 0; j < n; j += 1) {
       const data = slots + j * SLOT
-      const child = rt_heap.begin()
+      const child = rt_heap.started(rt_heap.ROOMED)
       store(child + layout.CAP, load(h + layout.CAP))
       store(data, child)
       store(data + 8, work)

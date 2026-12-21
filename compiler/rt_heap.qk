@@ -1,5 +1,6 @@
 const SLAB = 0x4000000
 const BIG = 0x100000
+const ROOMED = 0x10000
 const MAPS = 0x10000
 const NONE = 0x7fffffffffffffff
 const STEP = 0x10000
@@ -48,14 +49,18 @@ const WIDE = 0x1000000000
 const MAPPED = 0x4000000000000000
 
 function begin(): int {
-  const h = rt_os.reserve(BIG)
+  return started(BIG)
+}
+
+function started(size: number): int {
+  const h = rt_os.reserve(size)
   if (h == 0) {
     return rt_fail.depleted()
   }
-  store(h + layout.HELD, BIG)
+  store(h + layout.HELD, size)
   store(h + layout.NEXT, h + START)
   store(h + layout.SPENT, -h - START)
-  store(h + layout.LIMIT, h + BIG)
+  store(h + layout.LIMIT, h + size)
   store(h + layout.SHELF, h + layout.BINS)
   store(h + layout.STRING_SHAPE, layout.STRING_TAG)
   store(h + layout.INTS_SHAPE, layout.INTS_TAG)
