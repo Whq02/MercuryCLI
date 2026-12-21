@@ -529,7 +529,15 @@ function changed(c: useComposerState.Composer, next: input.Input): useComposerSt
   if (next.text == c.input.text) {
     return { ...c, input: next }
   }
-  return retyped({ ...c, typeahead: useTypeahead.start() }, next)
+  return retyped({ ...c, typeahead: useTypeahead.start(), deferredSpace: false }, c.deferredSpace ? spacedAfterImage(c.input, next) : next)
+}
+
+function spacedAfterImage(before: input.Input, next: input.Input): input.Input {
+  const added = next.text.slice(before.text.length)
+  if (before.at != before.text.length || before.text == "" || !next.text.startsWith(before.text) || added == "" || input.blank(added.charCodeAt(0))) {
+    return next
+  }
+  return { ...next, text: `${before.text} ${added}`, at: next.at + 1 }
 }
 
 function retyped(c: useComposerState.Composer, next: input.Input): useComposerState.Composer {
