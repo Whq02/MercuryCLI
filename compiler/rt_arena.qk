@@ -80,7 +80,7 @@ function take(h: block, need: number): int {
     return chunk
   }
   const size = need + HEAD > rt_heap.REGION ? (need + HEAD + 0xffff) & -0x10000 : rt_heap.fit(h, need + HEAD, rt_heap.REGION)
-  const fresh = rt_heap.fresh(size)
+  const fresh = rt_heap.fresh(h, size)
   store(fresh + rt_heap.REGION_SIZE, size)
   store(fresh + rt_heap.REGION_HIGH, fresh + HEAD)
   return fresh

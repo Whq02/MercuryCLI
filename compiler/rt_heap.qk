@@ -221,7 +221,7 @@ function carve(h: block, size: number): int {
   let at = load(h + CARVE)
   if (at + size > load(h + CARVE_END)) {
     const chunk = fit(h, COMPACT + size, CARVED)
-    const home = fresh(chunk)
+    const home = fresh(h, chunk)
     store(h + CARVE_HOME, home)
     store(h + CARVE_END, home + chunk)
     at = home + COMPACT
@@ -364,14 +364,14 @@ function trimIdle(h: block): int {
 
 function region(h: block, total: number): int {
   if (total >= MAPS) {
-    const base = fresh(total)
+    const base = fresh(h, total)
     store(h + layout.SPENT, load(h + layout.SPENT) + total)
     store(base, total | MAPPED)
     if (load(h + layout.CENSUS) != rt_segment.OFF) rt_segment.made(h, base, total)
     return base + 8
   }
   const size = fit(h, total, SLAB)
-  const slab = fresh(size)
+  const slab = fresh(h, size)
   store(h + layout.SPENT, load(h + layout.SPENT) + load(h + layout.NEXT) - slab)
   store(h + layout.NEXT, slab + total)
   store(h + layout.LIMIT, slab + size)
@@ -551,8 +551,8 @@ function unbox(value: int): int {
   return load(value + layout.FIELDS)
 }
 
-function fresh(size: number): int {
-  charge(heap(), size)
+function fresh(h: block, size: number): int {
+  charge(h, size)
   const got = rt_os.reserve(size)
   return got == 0 ? rt_fail.stop(4) : got
 }
