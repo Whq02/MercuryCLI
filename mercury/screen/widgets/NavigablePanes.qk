@@ -22,11 +22,10 @@ type Geometry = {
   idleSlack: int,
   footerHeadText: string,
   footerTailText: string,
-  footerText: string,
-  footerRows: int
+  footerLines: string[]
 }
 
-type Footer = { viewportBudget: int, listHeight: int, slackRows: int, footerTailText: string, footerText: string, footerRows: int }
+type Footer = { viewportBudget: int, listHeight: int, slackRows: int, footerTailText: string, footerLines: string[] }
 
 const COL_GAP = 2
 const NAV_WIDTH = 22
@@ -34,6 +33,7 @@ const DETAIL_WIDTH_WIDE = 40
 const DETAIL_WIDTH_MID = 34
 const VIEWPORT_RESERVE = 11
 const FRAME_SPARE_ROWS = 4
+const SHORT_LIST_ROWS = 3
 const COMPOSER_SLOT_RESERVE = 2
 const SELECTED_ROW_OFFSET = -2
 const SEP = itemGap.GAP
@@ -222,20 +222,30 @@ function hintOf<Row>(a: RowAction<Row>): string {
   return a.hint != "" ? a.hint : `${a.key} ${a.label}`
 }
 
+function frameSpareOf<Row>(p: navigablePanesViews.NavigablePanesProps<Row>): int {
+  const slot = p.composerSlot
+  const slotBorrows = slot != null && slot.node.length > 0 ? max(0, (slot.paints ?? 0) - (slot.rows ?? COMPOSER_SLOT_RESERVE)) : 0
+  return max(0, FRAME_SPARE_ROWS - (p.headerLine.length > 0 ? 2 : 0) - slotBorrows)
+}
+
+function listRoom(open: int, spare: int): int {
+  const free = open + spare
+  return max(0, max(open, min(SHORT_LIST_ROWS, free > 1 ? free - 1 : free)))
+}
+
 function footerOf<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: State, reserved: int, termRows: int, innerWidth: int, layout: navigablePanesViews.Layout, detailVisible: bool, contentRows: int, head: string, hints: string): Footer {
   const slot = p.composerSlot
   const slotRows = slot != null && slot.node.length > 0 ? slot.rows ?? COMPOSER_SLOT_RESERVE : 0
   const split = layout == "fold" || layout == "inline"
   const detailBaseRows = s.nav.detailRows + 1
-  const viewportBudget = geometry.viewportRows(termRows, VIEWPORT_RESERVE + max(0, reserved - 1) + slotRows, 3, max(0, termRows))
+  const viewportBudget = listRoom(termRows - VIEWPORT_RESERVE - max(0, reserved - 1) - slotRows, frameSpareOf(p))
   const listCap = detailVisible && split ? geometry.viewportRows(viewportBudget, detailBaseRows + 1, 3, max(0, viewportBudget)) : viewportBudget
   const listHeight = max(min(1, listCap), min(listCap, contentRows))
   const slackRows = detailVisible && split ? max(0, viewportBudget - listHeight - detailBaseRows - 2) : 0
   const resizeActive = split && slackRows == 0
   const live = p.sections.length > 0
   const tail = slot != null && slot.active ? slot.escape : s.nav.level == "detail" ? joined([`\u{2191}\u{2193} select${itemGap.GAP}pgup/pgdn page`, resizeActive ? "+/- size" : "", p.detailFooterHints, "\u{2190}/esc back"]) : joined([live && p.sections.length > 1 ? "tab/1-9 section" : "", p.footerHints, p.closeHint != "" ? p.closeHint : "esc close"])
-  const footerText = joined([head, hints, tail])
-  return { viewportBudget, listHeight, slackRows, footerTailText: tail, footerText, footerRows: wrap.lines(footerText, max(1, innerWidth)).length }
+  return { viewportBudget, listHeight, slackRows, footerTailText: tail, footerLines: itemGap.rows(joined([head, hints, tail]).split(SEP), max(1, innerWidth)) }
 }
 
 function geometryOf<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: State, cols: int, termRows: int): Geometry {
@@ -259,16 +269,14 @@ function geometryOf<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: Sta
   const hints = acting && row != null ? p.rowActions.filter(a => a.when(row)).map(a => hintOf(a)).join(SEP) : ""
   const head = listing && rows.length > 0 ? `\u{2191}\u{2193} select${itemGap.GAP}pgup/pgdn page${SEP}\u{21b5}/\u{2192} view` : ""
   let geo = footerOf(p, s, 1, termRows, innerWidth, layout, detailVisible, contentRows, head, hints)
-  if (geo.footerRows != 1) {
-    const next = footerOf(p, s, geo.footerRows, termRows, innerWidth, layout, detailVisible, contentRows, head, hints)
-    geo = next.footerRows != geo.footerRows ? footerOf(p, s, next.footerRows, termRows, innerWidth, layout, detailVisible, contentRows, head, hints) : next
+  if (geo.footerLines.length != 1) {
+    const next = footerOf(p, s, geo.footerLines.length, termRows, innerWidth, layout, detailVisible, contentRows, head, hints)
+    geo = next.footerLines.length != geo.footerLines.length ? footerOf(p, s, next.footerLines.length, termRows, innerWidth, layout, detailVisible, contentRows, head, hints) : next
   }
   const idleRows = !detailVisible && split && p.sideInfo != null ? max(0, geo.viewportBudget - geo.listHeight - 3) : 0
   const lack = p.sideInfoLack
   const paneLacks = idleRows >= 6 && row != null && lack != null ? lack(row, innerWidth - 4, idleRows - 2) : 0
-  const slotBorrows = slot != null && slot.node.length > 0 ? max(0, (slot.paints ?? 0) - (slot.rows ?? COMPOSER_SLOT_RESERVE)) : 0
-  const frameSpare = max(0, FRAME_SPARE_ROWS - (p.headerLine.length > 0 ? 2 : 0) - slotBorrows)
-  const spareTaken = min(paneLacks, frameSpare)
+  const spareTaken = min(paneLacks, frameSpareOf(p))
   const listGives = min(paneLacks - spareTaken, max(0, geo.listHeight - 1))
   return {
     layout,
@@ -284,8 +292,7 @@ function geometryOf<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: Sta
     idleSlack: idleRows + spareTaken + listGives,
     footerHeadText: head,
     footerTailText: geo.footerTailText,
-    footerText: geo.footerText,
-    footerRows: geo.footerRows
+    footerLines: geo.footerLines
   }
 }
 

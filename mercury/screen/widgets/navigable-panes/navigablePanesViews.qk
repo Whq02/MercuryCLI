@@ -155,11 +155,7 @@ function footerOf<Row>(p: NavigablePanesProps<Row>, s: NavigablePanes.State, geo
   const head = geo.footerHeadText
   const clickable = hints.length > 0 && wrap.width(head) + 3 + hintsWidth + wrap.width(geo.footerTailText) <= max(0, cols - 4)
   if (!clickable) {
-    let out = wrap.lines(color.paint(geo.footerText, tokens.textMuted), max(1, geo.innerWidth)).slice(0, geo.footerRows)
-    while (out.length < geo.footerRows) {
-      out.push("")
-    }
-    return out
+    return geo.footerLines.map(line => color.paint(line, tokens.textMuted))
   }
   let line = head == "" ? "" : color.paint(`${head}${NavigablePanes.SEP}`, tokens.textMuted)
   for (const i of hints) {
@@ -168,12 +164,17 @@ function footerOf<Row>(p: NavigablePanesProps<Row>, s: NavigablePanes.State, geo
   return [line + color.paint(geo.footerTailText, tokens.textMuted)]
 }
 
+function footWithin(footer: string[], room: int): string[] {
+  return footer.length <= room || footer.length == 0 ? footer : footer.slice(0, max(0, room - 1)).concat([footer[footer.length - 1]])
+}
+
 function panesFrameOf<Row>(p: NavigablePanesProps<Row>, s: NavigablePanes.State, geo: NavigablePanes.Geometry, body: string[], cols: int, termRows: int, compact: bool, tokens: mercuryTokens.Tokens): string[] {
   const slot = p.composerSlot
   const composer = slot != null ? slot.node : []
-  const footer = footerOf(p, s, geo, cols, tokens)
   const content = [headerOf(p, geo.innerWidth, compact, tokens), ...p.headerLine.slice(0, 2), ...body]
-  const spare = max(0, termRows - 3 - content.length - composer.length - 1 - footer.length)
+  const under = termRows - 3 - content.length - composer.length - 1
+  const footer = footWithin(footerOf(p, s, geo, cols, tokens), under)
+  const spare = max(0, under - footer.length)
   let rows = content
   for (let i = 0; i < spare; i += 1) {
     rows.push("")
