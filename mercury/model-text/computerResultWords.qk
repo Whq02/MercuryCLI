@@ -114,7 +114,7 @@ const CREWMATE: resultText.Pair = { today: "the Computer tool drives the operato
 
 const HEADLESS: resultText.Pair = { today: "the Computer tool drives the screen of an interactive session; this headless run has no operator at the screen — open an interactive session to use Computer; this run cannot take the desktop", text: "No operator at the screen. This headless run cannot use the desktop. Open an interactive session for Computer screen control." }
 
-const DISABLED: resultText.Pair = { today: "the Computer tool is off — MERCURY_COMPUTER_USE=0 in this session's environment removes it; unset it before the session starts", text: "Computer use is off in /config. Set it to on there. Then start a new session." }
+const DISABLED: resultText.Pair = { today: "computer use is off — the Computer use row of /config turns it on", text: "Computer use is off in /config. Set it to on there. Then start a new session." }
 
 const UNREAD: resultText.Pair = { today: "the Computer input could not be read", text: "Cannot read the Computer input." }
 
