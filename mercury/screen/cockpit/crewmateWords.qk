@@ -1,5 +1,7 @@
 const LEAD_ROW_NAME = "Mercury Lead"
 const CREW_MAIN_CHAT_KEY = "m main chat"
+const CREW_LEAD_CHAT_KEY = `m back to ${LEAD_ROW_NAME}`
+const CREW_LEAD_AGAIN = `what you type goes to ${LEAD_ROW_NAME} again`
 const CREW_OPEN_IN_VIEW_KEY = "\u{21b5} open"
 const CREW_CLEAR_KEY = "c clear"
 const CREW_VIEW_DOOR = "/crewmates"
@@ -16,6 +18,10 @@ function crewClearRefusedWords(name: string, running: bool): string {
 
 function crewmateEscBackWords(name: string, state: string): string {
   return `${name} is ${state} \u{2014} back on ${LEAD_ROW_NAME}; its row stays in the crew panel until you clear it`
+}
+
+function crewmateStillMainWords(name: string): string {
+  return `m in ${CREW_VIEW_DOOR} gives you ${LEAD_ROW_NAME} back \u{2014} what you type still goes to ${name}`
 }
 
 function crewmateNextTurnWords(model: string | null, effort: string | null): string {

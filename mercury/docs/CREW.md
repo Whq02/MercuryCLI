@@ -8,9 +8,10 @@ tool, tracked live in `/crewmates` and `/runs` and reachable by id or name.
 `/crewmates` opens the Crew view: the focused session's crewmates live,
 name, model, status, tokens, elapsed, one row each. Crewmates follow the
 session's permission mode. `↵` opens a crewmate's row in its own view, `m`
-makes a crewmate's chat the main one, `c` clears a settled row, `r` resumes
-a stopped row, `x` twice stops a running row, and `p` parks or resumes the
-crew at the next safe point. While the list is open, the mouse wheel and
+makes a crewmate's chat the main one (what you type goes to it until `m` on
+its row gives the chat back to Mercury Lead), `c` clears a settled row, `r`
+resumes a stopped row, `x` twice stops a running row, and `p` parks or resumes
+the crew at the next safe point. While the list is open, the mouse wheel and
 `PageUp`/`PageDown` scroll the crewmates list while the chat behind it stays
 still; a click selects a row, and a second click on the selected row or a
 double click opens it as `↵` does. Esc or a
