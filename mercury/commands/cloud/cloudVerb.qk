@@ -177,7 +177,7 @@ function cloudCommand(given: string[], o: CloudOptions): int uses files, shell, 
     } else if (o.print != null) {
       o.print(text)
     } else {
-      screen.print(text)
+      ownStop.tell(`${text}\n`)
     }
   }
   const put = (line: string) => {
@@ -188,8 +188,12 @@ function cloudCommand(given: string[], o: CloudOptions): int uses files, shell, 
       presentation.write(ui, line) catch { }
     } else if (o.write == null) {
       const text = machineJson.machineJsonFromText(line) catch { line }
-      screen.write(text)
+      ownStop.tell(text)
     }
+  }
+  const tells = out == null && o.print == null
+  if (tells) {
+    ownStop.startTelling()
   }
   let open = true
   if (ui != null) {
@@ -208,6 +212,9 @@ function cloudCommand(given: string[], o: CloudOptions): int uses files, shell, 
   open = false
   if (ui != null) {
     presentation.close(ui)
+  }
+  if (tells) {
+    ownStop.endTelling()
   }
   return code
 }

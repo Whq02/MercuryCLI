@@ -153,7 +153,7 @@ function group(re: regex.Regex, text: string, k: int): string | null {
 }
 
 function stdoutStream(): CloudStream uses screen {
-  return { isTTY: screen.isTerminal(), columns: screen.columns(), write: (words: string) => { screen.write(words) }, cursorTo: (_col: int) => { screen.write("\r") }, clearLine: () => { screen.write("\u{1b}[2K") } }
+  return { isTTY: screen.isTerminal(), columns: screen.columns(), write: (words: string) => { ownStop.tell(words) }, cursorTo: (_col: int) => { ownStop.tell("\r") }, clearLine: () => { ownStop.tell("\u{1b}[2K") } }
 }
 
 function stderrTell(words: string) uses screen {
