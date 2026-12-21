@@ -38,7 +38,7 @@ const STATE_LEAST = 26
 
 function setupColumns(rowWidth: int, longest: int): modelPickerGroups.PickerColumns {
   const wide = rowWidth >= 100
-  const id = 8
+  const id = 10
   const ctx = wide ? 11 : 0
   const tail = wide ? 12 : 0
   const alias = max(20, min(longest + 2, rowWidth - id - ctx - tail - STATE_LEAST))
