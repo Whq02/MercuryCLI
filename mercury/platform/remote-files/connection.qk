@@ -8,6 +8,7 @@ const NOISE_KEPT = 1048576
 const WORDS_KEPT = 16384
 const GLANCE_MS = 1
 const PAUSE_MS = 2
+const NO_SSH = "ssh was not found on this machine; a path that begins ssh:// needs the OpenSSH client."
 
 type RemoteReply = { stdout: string, stderr: string, status: int }
 
@@ -174,7 +175,7 @@ function started(authority: target.RemoteAuthority, remoteShell: string, beatSec
   const shellToken = hex(16)
   const ready = hex(16)
   const child = shell.start(["ssh", ...sshOptions(), ...sshDestination(authority), remoteShell], { env }) catch (e: shell.NotStarted) {
-    return refusedWith("ssh", "ssh could not start: the shell did not start")
+    return refusedWith("ssh", e.code == 2 ? NO_SSH : `ssh could not start (${e.code}).`)
   }
   try {
     shell.write(child, prelude.remotePrelude(shellToken, ready, beatSeconds))
@@ -194,9 +195,6 @@ function started(authority: target.RemoteAuthority, remoteShell: string, beatSec
     }
     if (piece.code >= 0) {
       const words = lastWords(err)
-      if (piece.code == 127 && (err.includes("ssh: not found") || err.includes("ssh: command not found"))) {
-        return refusedWith("ssh", "ssh was not found on this machine; a path that begins ssh:// needs the OpenSSH client.")
-      }
       if (piece.code == 255) {
         return refusedWith("ssh", `ssh could not reach ${host}: ${words == "" ? "it gave no reason." : words}`)
       }
