@@ -231,7 +231,7 @@ door function finishing(reason: "key" | "bound") uses files, shell, clock, rando
 
 function watchingBound(take: Take): int uses files, shell, clock, random, screen {
   while (activeTake() != null && activeTake()?.capture?.id == take.capture.id) {
-    if (capture.boundPassed(take.capture.id, clock.now())) {
+    if (capture.boundPassed(take.capture.id)) {
       finishing("bound")
       return 0
     }

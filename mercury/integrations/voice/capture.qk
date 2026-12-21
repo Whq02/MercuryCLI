@@ -8,7 +8,7 @@ type CaptureResult = { durationMs: int, silent: bool, autoStopped: bool, streamE
 
 type CaptureHandle = { id: int, startedAt: int }
 
-type Recording = { startedAt: int, bytes: int, silent: bool, stderr: string, ending: "record" | "finish" | "cancel", ended: bool, waiter: int, autoStopped: bool }
+type Recording = { began: clock.Awake, bytes: int, silent: bool, stderr: string, ending: "record" | "finish" | "cancel", ended: bool, waiter: int, autoStopped: bool }
 
 const CAPTURE_BOUND_MS = 300000
 
@@ -39,9 +39,9 @@ function microphonePermissionHint(): string uses files {
   return "check the operating system microphone permission for your terminal"
 }
 
-door function opened(now: int): int {
+door function opened(): int {
   started += 1
-  recordings.set(started, { startedAt: now, bytes: 0, silent: true, stderr: "", ending: "record", ended: false, waiter: 0, autoStopped: false })
+  recordings.set(started, { began: clock.awake(), bytes: 0, silent: true, stderr: "", ending: "record", ended: false, waiter: 0, autoStopped: false })
   return started
 }
 
@@ -99,9 +99,9 @@ door function waitForEnd(id: int): int {
   return ticket
 }
 
-door function boundPassed(id: int, now: int): bool {
+door function boundPassed(id: int): bool {
   const r = recordings.get(id)
-  if (r == null || r.ending != "record" || now - r.startedAt < CAPTURE_BOUND_MS) {
+  if (r == null || r.ending != "record" || clock.awake() - r.began < CAPTURE_BOUND_MS) {
     return false
   }
   r.autoStopped = true
@@ -182,10 +182,9 @@ function startCapture(capture: CaptureResolution, sink: (pcm: string) => void us
       const child = nativeLoader.open("voice", CAPTURE, []) catch (e: nativeLoader.NativeRefusal) {
         fail CaptureError { message: e.note }
       }
-      const now = clock.now()
-      const id = opened(now)
+      const id = opened()
       watch(id, child, sink)
-      return { id, startedAt: now }
+      return { id, startedAt: clock.now() }
     }
   }
 }
