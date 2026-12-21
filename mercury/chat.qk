@@ -1271,6 +1271,9 @@ door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], 
     app.state.live = streamToScreen.ended(app.state.live)
     app.state.busy = false
     app.pingAt = useTurnEndPing.due(app, now)
+    if (app.state.usage?.provider == "local" && app.state.usage?.sourceKind == "none") {
+      anthropicUsageState.want("open")
+    }
   }
   renderer.paint(app, now)
 }
