@@ -5,7 +5,7 @@ const ORDER = "exit:quit"
 function farewellAtThisClose(): string uses files, shell {
   const stopped = concourseWindowHold.workingWhereNoWindowStays(shell.self(), "")
   if (stopped == 0) {
-    return FAREWELL
+    return chat.history().length == 0 ? "" : FAREWELL
   }
   return `${stopped} working ${strings.plural(stopped, "session", null)} stopped. Reopen ${stopped == 1 ? "it" : "them"} any time with /sessions.`
 }
@@ -22,7 +22,8 @@ function liveWorkAtExit(): taskRegistry.LiveWorkCounts {
 function quit(): processSlashCommand.Answer uses files, shell, screen, clock, random {
   const farewell = farewellAtThisClose()
   chat.end()
-  chat.sayFarewell(testerDoor.farewellWithTesterDoor(farewell))
+  const said = testerDoor.farewellWithTesterDoor(farewell)
+  if (said != "") chat.sayFarewell(said)
   return "close"
 }
 
