@@ -45,6 +45,7 @@ function legs() uses files, shell, clock, secrets {
 }
 
 door function begin(id: string, name: string, way: string, key: string, plan: string): int uses files, shell, screen, network, random, clock, secrets {
+  macOsKeychainStorage.clearRefusal()
   return way == "stored" ? jobs.kept(spawn storing(name, key, plan)) : jobs.kept(spawn signingIn(id, name, way, plan))
 }
 
