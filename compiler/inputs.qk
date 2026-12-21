@@ -90,20 +90,24 @@ function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>
   if (pack < data.length) {
     packed = carried(data, pack)
   }
-  let stands: string[] = []
-  if (packed.length > library().length) {
-    stands = lines(data.slice(packed[library().length].at, packed[library().length].end))
-  }
-  if (pack < data.length && packed.length != library().length + 1 + stands.length) {
+  const stands = pack < data.length ? listing(data, packed, library().length) : []
+  const named = library().length + 1 + stands.length
+  const assets = pack < data.length ? listing(data, packed, named) : []
+  let held = given
+  if (pack < data.length && packed.length != named + 1 + assets.length) {
     t.error = "the carried library does not match the compiler"
-  } else if (opened || asked) {
+    return
+  }
+  for (let i = 0; i < assets.length; i += 1) {
+    if (!held.has(assets[i])) {
+      held.set(assets[i], data.slice(packed[named + 1 + i].at, packed[named + 1 + i].end))
+    }
+  }
+  if (opened || asked) {
     settle(t, texts, data, pack, true)
   }
   if (asked && t.error == "") {
-    if (packed.length == 0) {
-      stands = models()
-    }
-    join(t, texts, data, pack, true, "models", stands, library().length + 1)
+    join(t, texts, data, pack, true, "models", packed.length == 0 ? models() : stands, library().length + 1)
   }
   if (t.error != "") {
     return
@@ -150,8 +154,12 @@ function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>
         t.files[i].text = data.slice(unit.at, unit.end)
       }
     }
-    carry(t, t.files[i].text, given)
+    carry(t, t.files[i].text, held)
   }
+}
+
+function listing(data: string, packed: Unit[], at: int): string[] {
+  return at < packed.length ? lines(data.slice(packed[at].at, packed[at].end)) : []
 }
 
 function carry(mut t: schema.Tree, text: string, given: Map<string, string>) uses files fails NotFound | Denied {
@@ -281,34 +289,45 @@ function supplied(t: schema.Tree, name: string): int {
 }
 
 function packed(runtime: bool): string uses files fails NotFound | Denied {
-  let paths: string[] = []
+  let chunks: string[] = []
   if (runtime) {
     for (const each of catalogue()) {
-      paths.push(`compiler/${each}.qk`)
+      chunk(chunks, files.read(`compiler/${each}.qk`))
     }
-  } else {
-    for (const each of library()) {
-      paths.push(each)
-    }
+    return chunks.join("")
   }
-  let chunks: string[] = []
-  for (const path of paths) {
+  let assets: string[] = []
+  for (const path of library()) {
     const text = files.read(path)
-    chunks.push(String(text.length) + ":")
-    chunks.push(text)
+    chunk(chunks, text)
+    carries(assets, text)
   }
-  if (!runtime) {
-    const stands = models()
-    const names = stands.join("\n")
-    chunks.push(String(names.length) + ":")
-    chunks.push(names)
-    for (const path of stands) {
-      const text = files.read(path)
-      chunks.push(String(text.length) + ":")
-      chunks.push(text)
-    }
+  chunk(chunks, models().join("\n"))
+  for (const path of models()) {
+    const text = files.read(path)
+    chunk(chunks, text)
+    carries(assets, text)
+  }
+  chunk(chunks, assets.join("\n"))
+  for (const path of assets) {
+    chunk(chunks, files.read(path))
   }
   return chunks.join("")
+}
+
+function chunk(mut chunks: string[], text: string) {
+  chunks.push(String(text.length) + ":")
+  chunks.push(text)
+}
+
+function carries(mut assets: string[], text: string) {
+  const pieces = text.split("carried(\"")
+  for (let i = 1; i < pieces.length; i += 1) {
+    const path = pieces[i].slice(0, pieces[i].indexOf("\""))
+    if (path.indexOf("{target}") < 0 && assets.indexOf(path) < 0) {
+      assets.push(path)
+    }
+  }
 }
 
 function add(mut t: schema.Tree, source: schema.Source) {
