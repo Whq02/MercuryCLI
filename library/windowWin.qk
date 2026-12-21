@@ -4,22 +4,49 @@ door function user(name: string): int uses shell fails system.Missing {
   return windowNative.symbol("user32.dll", name)
 }
 
+type Held = { handle: int, at: int, size: int }
+
 door function clipboardText(most: int | null): string | null uses shell fails system.Missing {
+  const held = holding(13)
+  if (held == null) {
+    return null
+  }
+  const units = held.size / 2
+  const text = windowNative.unicode(held.at, most == null ? units : Math.min(units, most))
+  letGo(held)
+  return text
+}
+
+door function clipboardBytes(format: int): string | null uses shell fails system.Missing {
+  const held = holding(format)
+  if (held == null) {
+    return null
+  }
+  const bytes = system.read(held.at, held.size)
+  letGo(held)
+  return bytes
+}
+
+door function clipboardHolds(format: int): bool uses shell fails system.Missing {
+  return system.call(user("IsClipboardFormatAvailable"), "p>i", [format]) != 0
+}
+
+door function holding(format: int): Held | null uses shell fails system.Missing {
   if (system.call(user("OpenClipboard"), "p>i", [0]) == 0) {
     return null
   }
-  const handle = system.call(user("GetClipboardData"), "p>p", [13])
-  let text: string | null = null
-  if (handle != 0) {
-    const units = system.call(windowNative.symbol("kernel32.dll", "GlobalSize"), "p>p", [handle]) / 2
-    const at = system.call(windowNative.symbol("kernel32.dll", "GlobalLock"), "p>p", [handle])
-    if (at != 0) {
-      text = windowNative.unicode(at, most == null ? units : Math.min(units, most))
-      system.call(windowNative.symbol("kernel32.dll", "GlobalUnlock"), "p>i", [handle])
-    }
+  const handle = system.call(user("GetClipboardData"), "p>p", [format])
+  const at = handle == 0 ? 0 : system.call(windowNative.symbol("kernel32.dll", "GlobalLock"), "p>p", [handle])
+  if (at == 0) {
+    system.call(user("CloseClipboard"), ">i", [])
+    return null
   }
+  return { handle, at, size: system.call(windowNative.symbol("kernel32.dll", "GlobalSize"), "p>p", [handle]) }
+}
+
+door function letGo(held: Held) uses shell fails system.Missing {
+  system.call(windowNative.symbol("kernel32.dll", "GlobalUnlock"), "p>i", [held.handle])
   system.call(user("CloseClipboard"), ">i", [])
-  return text
 }
 
 door function gdi(name: string): int uses shell fails system.Missing {

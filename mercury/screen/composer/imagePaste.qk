@@ -1,4 +1,5 @@
 const PASTE_THRESHOLD = 800
+const CF_DIB = 8
 const CLIPBOARD_TIMEOUT_MS = 2000
 const HEX = "0123456789abcdef"
 
@@ -88,7 +89,10 @@ function checkClipboardImage(platform: string): bool uses shell {
     return clipboard(["osascript", "-e", "set picture to (the clipboard as \u{ab}class PNGf\u{bb})", "-e", "return true"])?.code == 0
   }
   if (platform == "win32") {
-    return clipboard(["powershell", "-NoProfile", "-Command", "$img = Get-Clipboard -Format Image; if ($null -eq $img) { exit 1 }; exit 0"])?.code == 0
+    const held = windowWin.clipboardHolds(CF_DIB) catch {
+      return false
+    }
+    return held
   }
   for (const command of [["xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"], ["wl-paste", "--list-types"]]) {
     const result = clipboard(command)
@@ -106,6 +110,12 @@ function saveClipboardImage(platform: string, path: string): bool uses files, sh
     return clipboard(["osascript", "-e", `set theFile to open for access POSIX file "${literal}" with write permission`, "-e", "write (the clipboard as \u{ab}class PNGf\u{bb}) to theFile", "-e", "close access theFile"])?.code == 0
   }
   if (platform == "win32") {
+    const dib = windowWin.clipboardBytes(CF_DIB) catch { null }
+    const bitmap = dib == null ? null : bitmapFile(dib)
+    if (bitmap != null) {
+      files.write(path, bitmap)
+      return true
+    }
     let env = hostEnv.hostEnv("own")
     env.set("MERCURY_CLIPBOARD_IMAGE", path)
     return clipboard(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Drawing; $img = Get-Clipboard -Format Image; if ($null -eq $img) { exit 1 }; $img.Save($env:MERCURY_CLIPBOARD_IMAGE, [System.Drawing.Imaging.ImageFormat]::Png); exit 0"], env)?.code == 0
@@ -140,6 +150,29 @@ function readClipboardPathText(platform: string): string | null uses shell {
     return result.stdout.trim()
   }
   return null
+}
+
+function bitmapFile(dib: string): string | null {
+  if (dib.length < 52) {
+    return null
+  }
+  const header = word(dib, 0)
+  const bits = word(dib, 14) & 0xffff
+  const compression = word(dib, 16)
+  const standard = compression == 0 || compression == 3 && word(dib, 40) == 0xff0000 && word(dib, 44) == 0xff00 && word(dib, 48) == 0xff
+  if (header < 40 || bits != 24 && bits != 32 || !standard) {
+    return null
+  }
+  const pixels = 14 + header + (compression == 3 && header == 40 ? 12 : 0) + word(dib, 32) * 4
+  return `BM${bytes32(14 + dib.length)}${bytes32(0)}${bytes32(pixels)}${dib}`
+}
+
+function word(bytes: string, at: int): int {
+  return bytes.charCodeAt(at) | bytes.charCodeAt(at + 1) << 8 | bytes.charCodeAt(at + 2) << 16 | bytes.charCodeAt(at + 3) << 24
+}
+
+function bytes32(value: int): string {
+  return String.fromCharCode(...[value & 0xff, value >> 8 & 0xff, value >> 16 & 0xff, value >> 24 & 0xff])
 }
 
 function normalizeBmp(raw: string): string fails imageProcessor.ProcessorFault {
