@@ -409,7 +409,7 @@ function extension(mut x: X11, name: string): int uses network fails X11Fault {
   return got.head[9]
 }
 
-const WINDOW_ATOMS = ["_NET_ACTIVE_WINDOW", "UTF8_STRING", "_NET_WM_NAME", "_NET_WM_PID"]
+const WINDOW_ATOMS = ["_NET_ACTIVE_WINDOW", "UTF8_STRING", "_NET_WM_NAME", "_NET_WM_PID", "_NET_CLIENT_LIST"]
 
 function atom(mut x: X11, name: string): int uses network fails X11Fault {
   const known = atomOf(name)
@@ -608,6 +608,39 @@ function ownWindow(id: int): X11Window uses files, shell, network fails X11Fault
   }
   returned(x)
   return found
+}
+
+function windowsAbove(): X11Window[] uses files, shell, network fails X11Fault {
+  let x = connect()
+  const windows = clientWindows(x) catch (e: X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  returned(x)
+  let pid = shell.self()
+  while (pid > 1) {
+    const own = windows.filter(window => window.pid == pid)
+    if (own.length > 0) {
+      return own
+    }
+    const stat = files.read(`/proc/${pid}/stat`) catch {
+      return []
+    }
+    pid = processTree.parseLinuxProcessStat(stat)?.ppid ?? 0
+  }
+  return []
+}
+
+function clientWindows(mut x: X11): X11Window[] uses network fails X11Fault {
+  const listed = property(x, x.root, atom(x, "_NET_CLIENT_LIST"), ATOM_WINDOW, 4096)
+  let out: X11Window[] = []
+  for (let at = 0; at + 4 <= listed.length; at += 4) {
+    const window = windowInfo(x, u32(listed, at)) catch {
+      continue
+    }
+    out.push(window)
+  }
+  return out
 }
 
 function windowInfo(mut x: X11, window: int): X11Window uses network fails X11Fault {
