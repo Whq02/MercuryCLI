@@ -111,7 +111,7 @@ function positionJson(at: Position): string {
 }
 
 function timedOut(w: lspServerManager.World): bool uses clock {
-  return clock.now() >= w.cutoff
+  return lspServerManager.cutOff(w)
 }
 
 function detail(w: lspServerManager.World, e: lspServerManager.LspError): string uses clock {
@@ -396,7 +396,7 @@ function semanticReach(mut w: lspServerManager.World, graph: workspaceGraph.Grap
       }
     }
   }
-  w.cutoff = clock.now() + BUDGET_MS
+  w.cutoff = clock.awake() + BUDGET_MS
   let measure = impactEvidence.measuring(graph, readable, scope)
   const request = `[${json.stringify(processState.getSessionId())},${w.seat == "" ? "null" : json.stringify(w.seat)},${json.stringify(graph.root)},${json.stringify(investigated)},${position == null ? "null" : positionJson(position)}]`
   let st: Reach = { root: graph.root, uses: new Map(), gaps: [], projects: [], checked: 0, symbols: 0, unread: 0, outside: 0, planned: 0, symbolsLeft: SYMBOLS, chunks: { reused: 0, read: 0, left: 0, earlier: 0, capped: 0 }, pass: impactEvidence.passOf(w.evidence, request) }
@@ -427,7 +427,7 @@ function semanticReach(mut w: lspServerManager.World, graph: workspaceGraph.Grap
       }
     }
   }
-  w.cutoff = 0
+  w.cutoff = null
   if (st.chunks.earlier > 0) {
     gap(st, ideWorkspaceText.impactEarlierChunks(st.chunks.earlier))
   }

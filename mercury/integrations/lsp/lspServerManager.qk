@@ -4,7 +4,7 @@ type LspError = { message: string, server: string, attempts: int, cause: string,
 
 type Tracking = { openGeneration: int, version: int, mtime: int, size: int, disk: bool, quiet: bool }
 
-type ImplicitRoot = { generation: int, at: int }
+type ImplicitRoot = { generation: int, at: clock.Awake }
 
 type Report = { uri: string, diagnostics: diagnosticTracking.Diagnostic[], at: int, version: int, serial: int }
 
@@ -19,7 +19,6 @@ type Server = {
   startError: string,
   stopping: bool,
   crashNotified: bool,
-  startTime: int,
   lastError: string,
   lastFailure: LspError | null,
   restartCount: int,
@@ -28,10 +27,10 @@ type Server = {
   stops: int,
   initFailures: int,
   missingComponentCall: int,
-  lastActivityAt: int,
+  lastActivityAt: clock.Awake | null,
   nextId: int,
   replies: Map<string, json.Value>,
-  publications: Map<string, int>,
+  publications: Map<string, clock.Awake>,
   pullsInFlight: Map<int, publishedDiagnostics.Pull>,
   pullRegistrations: string[],
   stderrTail: string[],
@@ -65,7 +64,7 @@ type World = {
   delivered: Map<string, string[]>,
   writers: Map<string, string>,
   pulls: Map<string, lspDiagnosticRegistry.PullBaseline>,
-  cutoff: int,
+  cutoff: clock.Awake | null,
   evidence: impactEvidence.Store,
   implicitRoots: Map<string, ImplicitRoot>
 }
@@ -89,10 +88,15 @@ function world(cwd: string): World {
     delivered: new Map(),
     writers: new Map(),
     pulls: new Map(),
-    cutoff: 0,
+    cutoff: null,
     evidence: impactEvidence.store(),
     implicitRoots: new Map()
   }
+}
+
+function cutOff(w: World): bool uses clock {
+  const cutoff = w.cutoff
+  return cutoff != null && clock.awake() >= cutoff
 }
 
 function failure(message: string): LspError {
@@ -111,7 +115,6 @@ function fresh(name: string, config: lspTypes.ServerConfig): Server {
     startError: "",
     stopping: false,
     crashNotified: false,
-    startTime: -1,
     lastError: "",
     lastFailure: null,
     restartCount: 0,
@@ -120,7 +123,7 @@ function fresh(name: string, config: lspTypes.ServerConfig): Server {
     stops: 0,
     initFailures: 0,
     missingComponentCall: 0,
-    lastActivityAt: 0,
+    lastActivityAt: null,
     nextId: 0,
     replies: new Map(),
     publications: new Map(),
