@@ -25,7 +25,7 @@ function composerSendKeysHint(working: bool, shift: bool): string {
 
 function noteLabel(n: contracts.ControlNote): string {
   const reason = n.reason
-  const why = reason != null ? ` \u{2014} ${reason.slice(0, 64)}` : ""
+  const why = reason != null ? ` \u{2014} ${reason}` : ""
   const nxt = n.next != null ? `${itemGap.GAP}${n.next}` : ""
   return match (n.state) {
     "pending" => "pending\u{2026}",

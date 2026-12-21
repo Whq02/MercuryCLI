@@ -83,7 +83,7 @@ function archiveSession(sessionId: string, rows: contracts.ConcourseRowV1[], sys
   }
   const released = liveRecordOf(sessionId) == null
   if (!released) {
-    return { state: "applied", reason: `archived \u{2014} the chat stands parked; ${chord(system)} again in 5 s deletes it` }
+    return { state: "applied", reason: `archived \u{2014} ${chord(system)} again in 5 s deletes it` }
   }
   const markWritten = clearedMarkWritten(sessionId, now)
   restFocusedSlotAfterRelease(sessionId, rows)
@@ -111,7 +111,7 @@ function removeSession(sessionId: string, rows: contracts.ConcourseRowV1[], syst
   if (parkedRow != null && parkedRow.state == "parked") {
     concourseSnapshot.markParkedCleared(sessionId, now)
     if (liveRecordOf(sessionId) == null) {
-      return { state: "applied", reason: "cleared from the board \u{2014} the chat survives; the boot face or /sessions bring it back" }
+      return { state: "applied", reason: "cleared from the board \u{2014} the chat stands among the older chats" }
     }
   }
   const daemonUp = ensureDaemon.ensureOwnedDaemon()

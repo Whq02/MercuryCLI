@@ -216,7 +216,7 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     const out = stop.stopConcourseSession(sessionId, by, null)
     if (out.outcome == "applied") {
       dropSelfWakesAtFlip(sessionId, by, "stopped")
-      return { outcome: "applied", detail: out.acknowledged ? `stopped ${out.runnerId}` : `stop sent \u{2014} ${out.runnerId} ends its turn and its crewmates; the row reads stopped once it is gone` }
+      return { outcome: "applied", detail: out.acknowledged ? `stopped ${out.runnerId}` : "stop sent \u{2014} the row reads stopped once its turn has ended" }
     }
     if (out.outcome == "noop") {
       return { outcome: "noop", detail: out.reason }
