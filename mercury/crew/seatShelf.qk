@@ -1,15 +1,33 @@
-type Shelved = { reads: fileStateCache.Cache | null, snapshots: Map<string, snapshotRing.RingEntry> | null }
+type Shelf = { history: dialog.Turn[], reads: fileStateCache.Cache | null, snapshots: Map<string, snapshotRing.RingEntry> | null }
 
-function pathOf(turns: string): string {
-  return `${turns}.reads`
+let used = false
+
+function root(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? "", "crew-shelf")
 }
 
-function put(seat: string, turns: string): bool uses files {
-  const shelved: Shelved = { reads: fileStateCache.cacheOf(seat), snapshots: snapshotRing.ringOf(seat) }
-  files.write(pathOf(turns), json.stringify(shelved)) catch {
-    return false
+function own(): string uses files, shell {
+  return paths.join(filesPath.style(), root(), `${shell.self()}`)
+}
+
+door function firstUse(): bool {
+  const first = !used
+  used = true
+  return first
+}
+
+function put(seat: string, history: dialog.Turn[]): string | null uses files, shell {
+  const folder = own()
+  const path = paths.join(filesPath.style(), folder, `${crewmateTranscriptReader.seatFileName(seat)}.json`)
+  const shelf: Shelf = { history, reads: fileStateCache.cacheOf(seat), snapshots: snapshotRing.ringOf(seat) }
+  if (firstUse()) {
+    daemonHome.ensureDaemonHomeDir(folder)
+    cleanupRegistry.registerCleanup(() => clear(folder))
   }
-  return true
+  files.write(path, json.stringify(shelf)) catch {
+    return null
+  }
+  return path
 }
 
 function release(seat: string) {
@@ -17,18 +35,36 @@ function release(seat: string) {
   snapshotRing.clear(seat)
 }
 
-function drop(turns: string) uses files {
-  files.remove(pathOf(turns)) catch {}
+function drop(path: string) uses files {
+  files.remove(path) catch {}
 }
 
-function take(seat: string, turns: string) uses files {
-  const text = files.read(pathOf(turns)) catch {
+function take(seat: string, path: string): dialog.Turn[] | null uses files {
+  const text = files.read(path) catch {
+    return null
+  }
+  drop(path)
+  const shelf = json.parse<Shelf>(text) catch {
+    return null
+  }
+  fileStateCache.restore(seat, shelf.reads)
+  snapshotRing.restore(seat, shelf.snapshots)
+  return shelf.history
+}
+
+function clear(folder: string) uses files {
+  folders.remove(folder) catch {}
+}
+
+function sweep() uses files, shell {
+  const left = files.list(root()) catch {
     return
   }
-  drop(turns)
-  const shelved = json.parse<Shelved>(text) catch {
-    return
+  for (const entry of left) {
+    const pid = int(entry.name)
+    if (pid == null || pid != shell.self() && pidAlive.pidAlive(pid)) {
+      continue
+    }
+    clear(paths.join(filesPath.style(), root(), entry.name))
   }
-  fileStateCache.restore(seat, shelved.reads)
-  snapshotRing.restore(seat, shelved.snapshots)
 }

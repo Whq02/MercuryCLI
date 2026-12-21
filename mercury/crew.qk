@@ -258,12 +258,14 @@ function spoken(crew: Crew, history: dialog.Turn[], awaitingResult: dialog.Part[
 
 function blank(name: string) uses files {
   penned(name, 0)
+  const path = current(name)?.shelf
+  if (path != null) {
+    seatShelf.drop(path)
+  }
   const record = attached()
   if (record == "") {
     return
   }
-  files.remove(shelfOf(record, name)) catch { }
-  seatShelf.drop(shelfOf(record, name))
   crewmateTranscriptReader.removeSeat(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
 }
 
@@ -283,30 +285,21 @@ function retire(name: string, successor: string) uses files, shell, random {
   }
 }
 
-function shelfOf(record: string, name: string): string {
-  return `${crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)}.turns`
-}
-
 function shelve(name: string) uses files, shell, random {
   const kept = current(name)
-  const record = attached()
-  if (kept == null || kept.history.length == 0 || record == "" || processState.isSessionPersistenceDisabled()) {
+  if (kept == null || kept.history.length == 0 || attached() == "" || processState.isSessionPersistenceDisabled()) {
     return
   }
-  const path = shelfOf(record, name)
-  files.write(path, json.stringify(kept.history)) catch {
+  const path = seatShelf.put(name, kept.history)
+  if (path == null) {
     return
   }
-  const owner = resolveOwner.processOwnerForLane(name)
-  const put = seatShelf.put(name, path)
   if (!shelved(name, path, kept.history.length)) {
-    files.remove(path) catch { }
     seatShelf.drop(path)
     return
   }
-  if (put) {
-    seatShelf.release(name)
-  }
+  const owner = resolveOwner.processOwnerForLane(name)
+  seatShelf.release(name)
   toolEconomy.clearToolRosterLatches(owner)
   boundPrefixRecord.forgetOwner(owner)
   prefixLedger.forgetOwner(owner)
@@ -330,10 +323,7 @@ function unshelved(name: string): Kept | null uses files {
   if (path == null) {
     return kept
   }
-  const text = files.read(path) catch { "" }
-  const turns = json.parse<dialog.Turn[]>(text) catch { crewmateTranscriptReader.conversationIn(crewmateTranscriptReader.crewmateTranscriptFileIn(attached(), name)) }
-  files.remove(path) catch { }
-  seatShelf.take(name, path)
+  const turns = seatShelf.take(name, path) ?? crewmateTranscriptReader.conversationIn(crewmateTranscriptReader.crewmateTranscriptFileIn(attached(), name))
   return restored(name, path, turns)
 }
 
