@@ -118,7 +118,7 @@ function sshDestination(authority: target.RemoteAuthority): string[] {
 }
 
 function sshEnv(): Map<string, string> uses files, shell {
-  return subprocessEnv.subprocessEnv(true)
+  return subprocessEnv.subprocessEnv("own", true)
 }
 
 function lastWords(text: string): string {

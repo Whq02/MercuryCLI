@@ -364,7 +364,7 @@ function runMediaSetup(args: string[], onProgress: (event: MediaProgress) => voi
     runMediaSetup(args, onProgress, stopped, local)
     return
   }
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   for (const [key, value] of mediaSettings.mediaEnvironment(given)) {
     env.set(key, value)
   }

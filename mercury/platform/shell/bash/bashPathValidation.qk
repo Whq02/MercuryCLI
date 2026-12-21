@@ -521,7 +521,7 @@ function actionOf(command: string): string {
 }
 
 function home(): string uses files, shell {
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv("window")
   const own = env.get("HOME") ?? ""
   return own != "" ? own : (env.get("USERPROFILE") ?? "")
 }

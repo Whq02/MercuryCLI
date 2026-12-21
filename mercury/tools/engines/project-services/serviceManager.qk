@@ -598,7 +598,7 @@ function hostedExit(cwd: string, record: serviceContracts.ServiceRecord): int | 
 }
 
 function serviceEnv(spec: serviceContracts.ServiceSpec): Map<string, string> uses files, shell {
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("window", false)
   const extra = spec.env
   if (extra != null) {
     for (const [name, value] of extra) {

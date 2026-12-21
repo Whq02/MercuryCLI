@@ -23,7 +23,7 @@ function isFile(path: string): bool uses files {
 
 function candidates(): string[] uses files, shell {
   if (files.system() == "windows") {
-    const env = hostEnv.hostEnv()
+    const env = hostEnv.hostEnv("window")
     let listed: string[] = []
     for (const dir of (env.get("PATH") ?? "").split(";")) {
       if (dir != "") {

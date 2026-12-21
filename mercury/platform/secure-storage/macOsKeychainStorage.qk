@@ -17,7 +17,7 @@ function runSecurity(args: string[], input: string | null): int uses files, shel
   if (!authPortable.keychainReachable()) {
     return 1
   }
-  const env = subprocessEnv.subprocessEnv(false)
+  const env = subprocessEnv.subprocessEnv("own", false)
   if (input == null) {
     const ran = shell.run(["security", ...args], { timeout: SECURITY_MS, env }) catch {
       return 1
@@ -38,7 +38,7 @@ function partName(service: string, part: int): string {
 }
 
 function found(service: string): Looked uses files, shell {
-  const ran = shell.run(["security", "find-generic-password", "-a", authPortable.getUsername(), "-w", "-s", service], { timeout: SECURITY_MS, env: subprocessEnv.subprocessEnv(false) }) catch {
+  const ran = shell.run(["security", "find-generic-password", "-a", authPortable.getUsername(), "-w", "-s", service], { timeout: SECURITY_MS, env: subprocessEnv.subprocessEnv("own", false) }) catch {
     return { failed: true, raw: null, parts: 0 }
   }
   if (ran.code != 0) {

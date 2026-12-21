@@ -14,7 +14,7 @@ function baseOf(file: string): string {
 }
 
 function ran(file: string, args: string[], utc: bool): Ran uses files, shell {
-  let env = shell.environ()
+  let env = hostEnv.hostEnv("own")
   if (utc) {
     env.set("LC_ALL", "C")
     env.set("TZ", "UTC")

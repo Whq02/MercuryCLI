@@ -38,7 +38,7 @@ function assertStartAllowed(mut w: lspServerManager.World, i: int) fails lspServ
 }
 
 function serverEnv(config: lspTypes.ServerConfig): Map<string, string> uses files, shell, network {
-  let env = subprocessEnv.languageServerEnv()
+  let env = subprocessEnv.languageServerEnv("window")
   for (const [name, value] of config.env) {
     env.set(name, value)
   }

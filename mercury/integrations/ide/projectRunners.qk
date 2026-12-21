@@ -864,7 +864,7 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
   const id = `run-${startedAt}-rp${nextRunSeq()}`
   const bin = argv[0]
   const timeoutMs = opts.timeoutMs ?? RUN_TIMEOUT_MS
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("window", false)
   env.set("CI", shell.env("CI") ?? "1")
   env.set("NO_COLOR", "1")
   for (const [k, v] of opts.env ?? new Map()) {

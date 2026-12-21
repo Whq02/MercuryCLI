@@ -88,7 +88,7 @@ function rows(v: json.Value, key: string): json.Value[] {
 
 function runForText(file: string, args: string[]): string | null uses files, shell {
   try {
-    const ran = shell.run(spawnPlan.commandLineOf([file, ...args]), { timeout: LOCAL_SERVER_EXEC_TIMEOUT_MS, env: subprocessEnv.subprocessEnv(false) })
+    const ran = shell.run(spawnPlan.commandLineOf([file, ...args]), { timeout: LOCAL_SERVER_EXEC_TIMEOUT_MS, env: subprocessEnv.subprocessEnv("own", false) })
     return ran.code == 0 ? ran.stdout : null
   } catch (e: shell.NotStarted | shell.TimedOut) {
     return null

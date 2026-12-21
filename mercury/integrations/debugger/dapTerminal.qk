@@ -87,7 +87,7 @@ function runInTerminal(mut w: dapClient.World, i: int, m: json.Value) uses files
   }
   try {
     const confined = w.confined
-    const child = shell.start(line, { confine: confined })
+    const child = shell.start(line, { env: subprocessEnv.subprocessEnv("window", false), confine: confined })
     w.sessions[i].terminals.push({ child, partial: "" })
     w.sessions[i].hostsDebuggee = true
     dapClient.respond(w, i, m, true, "", "{}")

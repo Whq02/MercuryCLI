@@ -930,7 +930,7 @@ function ensureChild(tid: int): AcpClientState | null uses files, shell, screen,
   if (state.child != 0 && state.conn != 0) {
     return state
   }
-  const env = subprocessEnv.subprocessEnv(false)
+  const env = subprocessEnv.subprocessEnv("window", false)
   const gen = childBegun(tid)
   const child = ndjsonChild.realNdjsonChild(state.command[0], state.command.slice(1), state.seatCwd, env)
   const conn = connect(child, permissionHandler(tid, child, gen), updateHandler(tid, child, gen))

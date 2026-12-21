@@ -43,7 +43,7 @@ function entries(table: regex.Regex, source: string): string[] {
 }
 
 function platformNames(): PlatformNames | null uses files, shell {
-  let root = hostEnv.hostEnv().get("GOROOT") ?? ""
+  let root = hostEnv.hostEnv("window").get("GOROOT") ?? ""
   if (root == "") {
     const go = which.whichSync("go")
     if (go == null) {
@@ -346,7 +346,7 @@ function prepareGoMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, sourc
       return ""
     }
     const serverEnv = w.servers[server].config.env
-    const gowork = serverEnv.get("GOWORK") ?? subprocessEnv.languageServerEnv().get("GOWORK") ?? ""
+    const gowork = serverEnv.get("GOWORK") ?? subprocessEnv.languageServerEnv("window").get("GOWORK") ?? ""
     const copy = goSnapshot.copySnapshot(env.absolutePath, source, unreadable, gowork)
     snapshot = copy
     if (!goSnapshot.standsInside(copy.real, target)) {

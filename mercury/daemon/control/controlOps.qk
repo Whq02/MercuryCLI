@@ -19,6 +19,9 @@ function controlRefusal(action: string, raw: Map<string, json.Value>): string | 
       return "board-post requires { boardPost: { clientOpId, channel, target?, text } }"
     }
   }
+  if (action == sessionVerbs.daemonAction("windowEnvironment") && windowEnvironments.parsed(raw.get("environment")) == null) {
+    return "window-environment requires { environment: { name: value } }"
+  }
   if (action == sessionVerbs.daemonAction("screenCompanion")) {
     const companion = raw.get("companion")
     const took = companion != null && companion.kind == "map" ? companion.map.get("took") : null

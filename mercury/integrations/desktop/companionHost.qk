@@ -336,7 +336,7 @@ function notStarted(mut host: Host, mut after: After) uses shell, clock {
 
 function prepare(mut host: Host) uses files, shell, clock, random, screen {
   if (host.live != null) { return }
-  const env = subprocessEnv.subprocessEnv(true)
+  const env = subprocessEnv.subprocessEnv("own", true)
   const child = shell.start([host.needs.launch.command, ...host.needs.launch.args], { env }) catch (e) {
     debugLog.logForDebugging(`computer companion: it could not start (${e})`, "warn")
     return

@@ -29,7 +29,7 @@ function formatDirectoryList(directories: string[]): string {
 }
 
 function expandTilde(path: string): string uses files, shell {
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv("window")
   const home = env.get("HOME") ?? ""
   const found = home != "" ? home : (env.get("USERPROFILE") ?? "")
   if (found == "") {
@@ -91,7 +91,7 @@ function isDangerousRemovalPath(resolvedPath: string): bool uses files, shell {
   if (normalized == "*" || normalized.endsWith("/*") || normalized == "/" || regex.test(BARE_DRIVE, normalized) || regex.test(ROOT_CHILD, normalized) || regex.test(DRIVE_CHILD, normalized)) {
     return true
   }
-  const home = hostPaths.preferredHomeEnv(hostEnv.hostEnv())
+  const home = hostPaths.preferredHomeEnv(hostEnv.hostEnv("window"))
   return home != "" && hostPaths.samePathCase(normalized, normalizeRemovalPath(home))
 }
 

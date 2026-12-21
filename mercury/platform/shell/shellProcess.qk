@@ -37,7 +37,7 @@ function watched(id: string): int uses files, shell, clock, random, screen, netw
   const confined = task.confined
   const launch = task.launch
   try {
-    const handed = subprocessEnv.handedOnSecrets(false)
+    const handed = subprocessEnv.handedOnSecrets("window", false)
     if (launch.kind == "program") {
       child = shell.start(launch.argv, { cwd: launch.cwd, env: launch.env, confine: confined, secrets: handed })
     } else if (launch.kind == "bash") {

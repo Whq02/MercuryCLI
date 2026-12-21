@@ -11,7 +11,7 @@ const COMMIT_ID = regex.compile("^(?:[0-9a-f]{40}|[0-9a-f]{64})$", "")
 const CONFIG_READ_MS = 30000
 
 function checkoutLineEndings(repo: string): string[] uses files, shell {
-  const host = hostEnv.hostEnv()
+  const host = hostEnv.hostEnv("own")
   let env = computeTransport.cloudChildEnv()
   env.set("GIT_TERMINAL_PROMPT", "0")
   env.set("LC_ALL", "C")

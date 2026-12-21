@@ -54,7 +54,7 @@ function prepareCommand(run: CommandHookRun, sessionId: string): Prepared uses f
   const powershell = run.shell == "powershell"
   const toHookPath = (path: string) => windows && !powershell ? windowsPaths.windowsPathToPosixPath(path) : path
   let command = run.command
-  let env = envStamps.scrubSessionEnvStamps(subprocessEnv.subprocessEnv(true)).env
+  let env = envStamps.scrubSessionEnvStamps(subprocessEnv.subprocessEnv("window", true)).env
   env.set("MERCURY_PROJECT_DIR", toHookPath(processState.getProjectRoot()))
   env.set("MERCURY_SESSION_ID", sessionId)
   env.set("MERCURY_HOOK_EVENT", run.event)
@@ -93,7 +93,7 @@ function prepareCommand(run: CommandHookRun, sessionId: string): Prepared uses f
   if (cwd != wanted) {
     debugLog.logForDebugging(`hook cwd ${wanted} is gone; running in ${cwd} instead`, "warn")
   }
-  return { command, env, cwd, secrets: subprocessEnv.handedOnSecrets(true) }
+  return { command, env, cwd, secrets: subprocessEnv.handedOnSecrets("window", true) }
 }
 
 function spawnHook(run: CommandHookRun, prepared: Prepared): Spawned uses files, shell, clock, random fails Unprepared, NotHandedOver, shell.NotStarted {

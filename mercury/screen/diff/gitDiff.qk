@@ -17,7 +17,7 @@ const SHORTSTAT = regex.compile("(\\d+) files? changed(?:, (\\d+) insertions?\\(
 const HEADER_SKIPS = ["--- ", "+++ ", "index ", "old mode ", "new mode ", "deleted file mode ", "new file mode ", "copy from ", "copy to ", "rename from ", "rename to ", "similarity index ", "dissimilarity index ", "Binary files ", "GIT binary patch"]
 
 function runGit(cwd: string, args: string[]): git.ProbeOutcome uses files, shell {
-  return git.execGit(cwd, [gitExe.gitExe(), ...args], subprocessEnv.subprocessEnv(false), GIT_TIMEOUT_MS)
+  return git.execGit(cwd, [gitExe.gitExe(), ...args], subprocessEnv.subprocessEnv("own", false), GIT_TIMEOUT_MS)
 }
 
 function isTransientStateIn(cwd: string): bool uses files, shell {

@@ -71,7 +71,7 @@ function flagAsSet(env: flagNames.Flag): string uses shell {
 }
 
 function gitOut(dir: string, args: string[]): string[] | null uses files, shell {
-  const run = git.execGit(dir, [gitExe.gitExe(), ...args], subprocessEnv.subprocessEnv(false), git.PROBE_TIMEOUT_MS)
+  const run = git.execGit(dir, [gitExe.gitExe(), ...args], subprocessEnv.subprocessEnv("own", false), git.PROBE_TIMEOUT_MS)
   return run.fault != null || run.status != 0 ? null : run.stdout.split("\n").filter(line => line != "")
 }
 

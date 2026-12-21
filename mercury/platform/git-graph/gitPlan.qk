@@ -183,7 +183,7 @@ function tempIndex(kind: string): string uses shell, random, files {
 
 function simulateHunkSequence(root: string, groups: gitGraphContracts.GitPlanGroup[], patches: Map<string, RawFilePatch>): string | null uses files, shell, random {
   const index = tempIndex("sim")
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   env.set("GIT_INDEX_FILE", index)
   let fault: string | null = null
   const read = ran(root, ["read-tree", "HEAD"], env, null)
@@ -586,7 +586,7 @@ function applyPlan(owner: string, planId: string, cancelled: () => bool): Applie
       return refusedApply("cancelled", resultText.format(gitResultWords.CANCELED_LATER, [["count", `${commits.length}`], ["suffix", suffix]]), commits)
     }
     const tmpIndex = tempIndex("commit")
-    let env = subprocessEnv.subprocessEnv(false)
+    let env = subprocessEnv.subprocessEnv("own", false)
     env.set("GIT_OPTIONAL_LOCKS", "0")
     env.set("GIT_INDEX_FILE", tmpIndex)
     let fault = ""
@@ -682,7 +682,7 @@ function stageSelection(root: string, chosenFiles: string[], hunks: Map<string, 
   if (chosenFiles.length == 0) {
     return refusedIndex(gitResultWords.STAGE_EMPTY)
   }
-  const env = subprocessEnv.subprocessEnv(false)
+  const env = subprocessEnv.subprocessEnv("own", false)
   for (const file of chosenFiles) {
     const wanted = hunks == null ? null : hunks.get(file)
     if (wanted == null) {
@@ -716,7 +716,7 @@ function restoreStaged(root: string, chosenFiles: string[]): IndexOp uses files,
   if (chosenFiles.length == 0) {
     return refusedIndex(gitResultWords.RESTORE_EMPTY)
   }
-  const restored = ran(root, ["restore", "--staged", "--", ...chosenFiles], subprocessEnv.subprocessEnv(false), null)
+  const restored = ran(root, ["restore", "--staged", "--", ...chosenFiles], subprocessEnv.subprocessEnv("own", false), null)
   if (restored.status != 0) {
     return refusedIndex(resultText.data(`restore failed: ${restored.message.slice(0, 200)}`))
   }
@@ -755,7 +755,7 @@ function resolveConflict(owner: string, root: string, path: string, take: string
       }
     }
   }
-  const env = subprocessEnv.subprocessEnv(false)
+  const env = subprocessEnv.subprocessEnv("own", false)
   const target = paths.join(filesPath.style(), root, path)
   let fault = ""
   if (wide) {

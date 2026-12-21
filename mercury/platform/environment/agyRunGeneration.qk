@@ -16,7 +16,7 @@ function agyExemptGeneration(): string uses shell {
     return held
   }
   const own = flagRegistry.flagEnv("MERCURY_AGY_EXEMPT_GENERATION")
-  const generation = own != null && envStamps.spawnSelfStamped(shell.environ()).get(GENERATION_ENV) == own ? own : ""
+  const generation = own != null && envStamps.spawnSelfStamped(hostEnv.hostEnv("own")).get(GENERATION_ENV) == own ? own : ""
   adoptAgyGeneration(generation)
   return generation
 }

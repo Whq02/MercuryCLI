@@ -100,7 +100,7 @@ function foldersOnDisk(pattern: string): string[] uses files, shell, clock, rand
     if (next.length > FOLDER_CAP) {
       if (mercury == null) {
         mercury = storeHomes.mercuryHomes().concat(protectedFormsOf(envUtils.getMercuryHome()))
-        const env = hostEnv.hostEnv()
+        const env = hostEnv.hostEnv("window")
         home = protectedFormsOf(env.get("HOME")).concat(protectedFormsOf(env.get("USERPROFILE")), protectedFormsOf(filesPath.homedir()))
       }
       const ways: string[] = mercury == null ? [] : mercury

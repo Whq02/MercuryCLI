@@ -22,7 +22,7 @@ function agyCandidates(): string[] uses files, shell {
 }
 
 function readAgyVersion(path: string): string | null uses files, shell {
-  const run = shell.run([path, "--version"], { timeout: VERSION_TIMEOUT_MS, env: subprocessEnv.subprocessEnv(false) }) catch {
+  const run = shell.run([path, "--version"], { timeout: VERSION_TIMEOUT_MS, env: subprocessEnv.subprocessEnv("own", false) }) catch {
     return null
   }
   if (run.code != 0) {

@@ -40,7 +40,7 @@ function hostVariable(env: Map<string, string>, name: string): string | null use
 
 function readRoots(): AgyLaunchRoots uses files, shell {
   const raw = flagRegistry.flagEnv("MERCURY_AGY_LAUNCH_ROOTS")
-  if (raw != null && envStamps.spawnSelfStamped(shell.environ()).get(ROOTS_ENV) == raw) {
+  if (raw != null && envStamps.spawnSelfStamped(hostEnv.hostEnv("own")).get(ROOTS_ENV) == raw) {
     const roots = wirecore.parse(raw)
     const path = wirecore.at(roots, "path")
     const home = wirecore.at(roots, "home")
@@ -50,7 +50,7 @@ function readRoots(): AgyLaunchRoots uses files, shell {
       return { path: path.string, home: home.string, localAppData: localAppData != null && localAppData.kind == "string" ? localAppData.string : null }
     }
   }
-  const env = hostEnv.hostEnv()
+  const env = hostEnv.hostEnv("own")
   return { path: agyLaunchPath(hostVariable(env, "PATH") ?? ""), home: filesPath.homedir(), localAppData: hostVariable(env, "LOCALAPPDATA") }
 }
 

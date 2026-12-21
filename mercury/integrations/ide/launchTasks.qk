@@ -141,7 +141,7 @@ function runPreLaunchTask(task: PreLaunchTask, seat: string): PreLaunchTaskOutco
   if (why != null || argv.length == 0) {
     return { ran: false, label: task.label, argv: [], matcherIgnored: false, reason: `preLaunchTask '${task.label}' cannot be run by Mercury: ${why ?? "no command"}` }
   }
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("window", false)
   env.set("NO_COLOR", "1")
   for (const [k, v] of task.env ?? new Map()) {
     env.set(k, v)

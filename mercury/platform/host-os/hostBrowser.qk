@@ -9,7 +9,7 @@ function desktopOpenPathCommand(filePath: string): OpenCommand uses files {
 }
 
 function desktopOpenUrlCommand(url: string): OpenCommand uses files, shell {
-  const browserEnv = hostEnv.hostEnv().get("BROWSER") ?? ""
+  const browserEnv = hostEnv.hostEnv("own").get("BROWSER") ?? ""
   if (browserEnv != "") {
     return { file: browserEnv, args: [url] }
   }

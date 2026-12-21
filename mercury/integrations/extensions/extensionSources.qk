@@ -163,7 +163,7 @@ function gitFailureLine(stderr: string, url: string): string {
 }
 
 function gitEnv(): Map<string, string> uses shell {
-  let env = shell.environ()
+  let env = hostEnv.hostEnv("own")
   env.set("GIT_TERMINAL_PROMPT", "0")
   env.set("GIT_ASKPASS", "")
   env.set("GIT_SSH_COMMAND", shell.env("GIT_SSH_COMMAND") ?? "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes")

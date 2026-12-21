@@ -1,7 +1,7 @@
 type Starting = { env: Map<string, string>, scrubbed: string[] }
 
 function startingEnvironment(overrides: Map<string, string>, loginShell: string | null, inheritSessionEnv: bool): Starting uses files, shell {
-  const own = subprocessEnv.subprocessEnv(false)
+  const own = subprocessEnv.subprocessEnv("window", false)
   const base: envStamps.Scrubbed = inheritSessionEnv ? { env: own, scrubbed: [] } : envStamps.scrubSessionEnvStamps(own)
   const env = subprocessEnv.toolShellEnv(base.env, overrides, files.system())
   return { env: loginShell == null ? env : subprocessEnv.withLoginExports(env, shellSnapshot.loginExports(loginShell), base.scrubbed), scrubbed: base.scrubbed }

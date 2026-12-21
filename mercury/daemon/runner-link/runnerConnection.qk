@@ -222,6 +222,7 @@ function initialize(short: string, p: int, capabilities: wireMethods.Capabilitie
     const result = peer.request(p, "initialize", { kind: "map", map: params }, peer.deadlineFor("initialize"))
     clearBootMark(short)
     initializedAs(short, result, true)
+    windowEnvironments.handOnTo(short)
   } catch (e: peer.PeerClosed) {
     hooks.log(short, `the runner did not answer initialize: ${e.method}: the peer closed (${e.reason})`)
     clearBootMark(short)

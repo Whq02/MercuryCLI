@@ -145,6 +145,15 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
   if (rec == null) {
     return { outcome: "refused", detail: "unknown-session: no live worker record owns this session" }
   }
+  if (action == sessionVerbs.daemonAction("windowEnvironment")) {
+    const env = windowEnvironments.parsed(raw.get("environment"))
+    if (env == null) {
+      return { outcome: "refused", detail: "window-environment requires { environment: { name: value } }" }
+    }
+    windowEnvironments.kept(sessionId, env, concourseStore.readSessionWorkers().values().filter(r => r.endedAt == null).map(r => r.sessionId))
+    windowEnvironments.handOn(rec.runnerId, sessionId)
+    return { outcome: "applied", detail: "" }
+  }
   if (action == sessionVerbs.daemonAction("typing")) {
     runnerConnection.notify(rec.runnerId, sessionVerbs.runnerName("typing"), { kind: "map", map: { session_id: jsonvalue.text(sessionId) } })
     return { outcome: "applied", detail: "" }

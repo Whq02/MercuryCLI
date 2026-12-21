@@ -83,7 +83,7 @@ function records(text: string): string[] {
 }
 
 function git(cwd: string, args: string[], call: GitCall): GitAnswer uses files, shell {
-  let env = subprocessEnv.subprocessEnv(false)
+  let env = subprocessEnv.subprocessEnv("own", false)
   env.set("GIT_TERMINAL_PROMPT", "0")
   env.set("GIT_OPTIONAL_LOCKS", "0")
   const index = call.index
