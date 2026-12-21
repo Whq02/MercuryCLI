@@ -117,6 +117,7 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
         continue
       }
       const agents = crew.working()
+      if (agents > 0 && budgetGuard.overdue(now) != null) interruptArm.haltHostedCrew()
       runnerRows.agentsWaiting(agents, agents == 0, clock.now())
       if (idleRefresh.due(now)) idleRefresh.idle(now, agents > 0 || settleAt != 0)
       nudgeWhenIdle.nudgeWhenIdle()
