@@ -1,6 +1,8 @@
 type Event = { event: string, data: json.Value, at: int }
 
-type Client = { key: string, port: int, token: string, fd: int, ready: bool, buffer: string, nextId: int, events: Event[] }
+type Client = { key: string, port: int, token: string, fd: int, ready: bool, buffer: string, nextId: int }
+
+type Lent = { client: Client, serial: int }
 
 type Read = { frames: blenderProtocol.Frame[], closed: bool, oversized: bool }
 
@@ -20,12 +22,62 @@ const READ_BYTES = 65536
 
 let held: Client | null = null
 
+let lending = 0
+
+let serials = 0
+
+let events: Event[] = []
+
 door function heldClient(): Client | null {
   return held
 }
 
-door function keepClient(next: Client | null) {
+door function keepClient(next: Client) {
   held = next
+  lending = 0
+  events = []
+}
+
+door function clientDropped(): Client | null {
+  const open = lending == 0 ? held : null
+  held = null
+  lending = 0
+  events = []
+  return open
+}
+
+door function clientLent(key: string): Lent | null {
+  if (held == null || held.key != key || lending != 0) {
+    return null
+  }
+  serials += 1
+  lending = serials
+  return { client: held, serial: serials }
+}
+
+door function clientReturned(lent: Lent): bool {
+  if (held == null || lending != lent.serial) {
+    return false
+  }
+  held = lent.client
+  lending = 0
+  return true
+}
+
+door function eventSeen(key: string, event: Event) {
+  if (held == null || held.key != key) {
+    return
+  }
+  events.push(event)
+  if (events.length > MAX_EVENTS) {
+    events = events.slice(events.length - MAX_EVENTS)
+  }
+}
+
+door function drainEvents(): Event[] {
+  const out = events
+  events = []
+  return out
 }
 
 function hint(port: int): string {
@@ -51,11 +103,10 @@ function shut(mut c: Client) uses network {
 }
 
 function closeHeld() uses network {
-  let c = heldClient()
+  let c = clientDropped()
   if (c != null) {
     shut(c)
   }
-  keepClient(null)
 }
 
 function client(): Client | null uses files, shell, network, clock, random, screen {
@@ -76,7 +127,7 @@ function client(): Client | null uses files, shell, network, clock, random, scre
     return existing
   }
   closeHeld()
-  const fresh: Client = { key, port, token, fd: -1, ready: false, buffer: "", nextId: 1, events: [] }
+  const fresh: Client = { key, port, token, fd: -1, ready: false, buffer: "", nextId: 1 }
   keepClient(fresh)
   return fresh
 }
@@ -88,17 +139,6 @@ function clientAvailable(): bool uses files, shell, network, clock, random, scre
 function clientStatus(): string {
   const c = heldClient()
   return c != null && c.ready ? "ready" : "disconnected"
-}
-
-function drainEvents(): Event[] {
-  let c = heldClient()
-  if (c == null) {
-    return []
-  }
-  const out = c.events
-  c.events = []
-  keepClient(c)
-  return out
 }
 
 function split(mut c: Client): blenderProtocol.Frame[] {
@@ -133,11 +173,8 @@ function receive(mut c: Client, limitMs: int): Read uses network {
   return { frames: split(c), closed: false, oversized: false }
 }
 
-function remember(mut c: Client, frame: blenderProtocol.Frame) uses clock {
-  c.events.push({ event: frame.event, data: frame.data, at: clock.now() })
-  if (c.events.length > MAX_EVENTS) {
-    c.events = c.events.slice(c.events.length - MAX_EVENTS)
-  }
+function remember(c: Client, frame: blenderProtocol.Frame) uses clock {
+  eventSeen(c.key, { event: frame.event, data: frame.data, at: clock.now() })
 }
 
 function handshakeClosed(port: int): blenderProtocol.BridgeResult {
@@ -274,11 +311,28 @@ function exchange(mut c: Client, op: string, args: Map<string, json.Value> | nul
 }
 
 function request(op: string, args: Map<string, json.Value> | null, timeoutMs: int, seat: string): blenderProtocol.BridgeResult uses files, shell, network, clock, random, screen {
-  let c = client()
-  if (c == null) {
-    return blenderProtocol.failed("CLIENT_CLOSED", "the Blender bridge client was closed", "")
+  const began = clock.now()
+  while (true) {
+    const c = client()
+    if (c == null) {
+      return blenderProtocol.failed("CLIENT_CLOSED", "the Blender bridge client was closed", "")
+    }
+    const taken = clientLent(c.key)
+    if (taken != null) {
+      let lent = taken
+      const answer = exchange(lent.client, op, args, max(1, began + timeoutMs - clock.now()), seat)
+      if (!clientReturned(lent)) {
+        shut(lent.client)
+      }
+      return answer
+    }
+    if (crew.halted(seat)) {
+      return blenderProtocol.failed("REQUEST_ABORTED", `${op} was aborted before it was sent to Blender`, "")
+    }
+    if (clock.now() - began >= timeoutMs) {
+      return blenderProtocol.failed("REQUEST_TIMEOUT", `${op} did not answer within ${timeoutMs}ms`, "another Blender request held the bridge connection the whole time; retry, or blender_status to probe")
+    }
+    clock.sleep(SLICE_MS)
   }
-  const answer = exchange(c, op, args, timeoutMs, seat)
-  keepClient(c)
-  return answer
+  return blenderProtocol.failed("CLIENT_CLOSED", "the Blender bridge client was closed", "")
 }
