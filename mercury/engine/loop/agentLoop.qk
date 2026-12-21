@@ -366,9 +366,7 @@ function cut(mut request: dialog.Request, session: chat.Session): int uses files
 function requestForRound(request: dialog.Request, rules: string, override: int | null, pruning: bool): RoundRequest uses files, shell, clock, screen, random, secrets {
   let asking = request
   asking.history = requestContextPlan.plannedHistory(request.seat ?? "", request.history, request.tools.map(t => t.name), request.model, pruning)
-  asking = operatorRules.tailed(asking, rules)
-  asking.tools = toolSchemaDelta.asFirstSent(request)
-  asking.toolRosterKey = toolSchemaDelta.conversationKey(request)
+  asking = toolSchemaDelta.ofConversation(operatorRules.tailed(asking, rules), request)
   if (override != null) asking.maxOutput = override
   asking = turnAttachments.withFirstTurnContext(asking)
   asking.history = imageStore.readStoredImageRefsForRequest(asking.history)

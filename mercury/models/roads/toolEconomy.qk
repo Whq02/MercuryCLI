@@ -395,7 +395,7 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
     holdAt(`${owner}|${firstConversationRow(messages)}`, held)
   }
   const serverSearch = deferralWire.deferralSearchIsServerSide(wire.form)
-  let admittedNames = enabled && !serverSearch ? discoveredToolNames(messages) : []
+  let admittedNames = enabled && !serverSearch ? request.admitted ?? discoveredToolNames(messages) : []
   if (enabled && inline) {
     for (const step of toolSteps) {
       for (const added of step.additions) {

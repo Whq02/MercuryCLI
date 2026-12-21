@@ -133,6 +133,7 @@ type Request = {
   turnScope?: bool,
   toolSteps?: ToolStep[],
   toolRosterKey?: string,
+  admitted?: string[],
   toolChoice?: string,
   yieldAsk?: bool,
   toolChoiceNone?: bool,

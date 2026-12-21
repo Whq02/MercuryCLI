@@ -160,7 +160,9 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   const capsule = runContinuationCapsule.buildRunContinuationCapsule(owner, [])
   const promptText = prompts.foldPrompt(instructions, capsule != null)
   const instructed = input.instructions.trim() != ""
-  const s: summarise.Summariser = { target: input.target, base: { ...input.request, history: [] }, seat: input.seat, family: input.target.family, rules: operatorRules.block(input.rules), instructed }
+  const whole = input.partial == true ? [...input.carry, ...history] : [...history, ...input.carry]
+  const base: dialog.Request = { ...toolSchemaDelta.ofConversation({ ...input.request, history: [] }, { ...input.request, history: whole }), admitted: toolEconomy.discoveredToolNames(checkpointRewind.projectRewoundWindows(whole)) }
+  const s: summarise.Summariser = { target: input.target, base, seat: input.seat, family: input.target.family, rules: operatorRules.block(input.rules), instructed }
   const priorBase = foldMeasure.count(meter, [recapTurn(input.entries, input.now, "", [], null, ledger), ...attachedTurns(beforeHookRows, 0)])
   const summarised: foldSummary.Summarised = notes != null ? { splitRounds: 0, response: null, rawSummary: notes.summary, input: [], proseSkipped: null, proseSkippedReceipt: null } : foldSummary.summariseForFold(s, {
     messages: history,

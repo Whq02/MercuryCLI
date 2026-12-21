@@ -56,6 +56,10 @@ function asFirstSent(request: dialog.Request): dialog.Tool[] uses files, shell, 
   return sent
 }
 
+function ofConversation(asking: dialog.Request, conversation: dialog.Request): dialog.Request uses files, shell, clock, random, screen {
+  return { ...asking, tools: asFirstSent(conversation), toolRosterKey: conversationKey(conversation) }
+}
+
 function referencedNamesOf(history: dialog.Turn[]): string[] {
   let names = toolSearch.extractDiscoveredToolNames(history)
   for (const turn of history) {
