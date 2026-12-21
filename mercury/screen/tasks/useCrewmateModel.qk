@@ -10,7 +10,7 @@ function crewmateContextPercent(crewmate: useCrewmateView.CrewmateInView): int |
   if (context == null || facts.selector == "") {
     return null
   }
-  const window = factsCapabilities.getContextWindowForModel(facts.selector)
+  const window = facts.window ?? factsCapabilities.getContextWindowForModel(facts.selector)
   return window > 0 ? (context * 100 + window / 2) / window : null
 }
 

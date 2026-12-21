@@ -253,7 +253,7 @@ function used(agentId: string, name: string, report: relayServer.RelayUsage) {
   const sentOn = spendCredential.recordedCredential(report.sentOn ?? null) ?? ""
   const source: crewBilling.Source = { provider: routeLaw.declaredRouteOf(report.model) ?? "", sentOn, totalTokens: told.input_tokens + told.output_tokens, costUSD: report.costUSD, unpricedTurns: report.costUSD <= 0.0 ? 1 : 0 }
   keepProgress(agentId, { ...was, tokens: was.tokens + source.totalTokens, costUSD: was.costUSD + source.costUSD, unpriced: was.unpriced + source.unpricedTurns, reported: true, context: input + told.output_tokens })
-  chat.crewed(crew.spent(name, input, told.input_tokens, told.output_tokens, source))
+  chat.crewed(crew.spent(name, { tokens: input }, told.input_tokens, told.output_tokens, source))
 }
 
 function settle(run: SeatRun, status: "completed" | "failed" | "stopped", report: string, error: string, notice: string, began: int) uses files, shell, screen, network, clock, random, secrets {

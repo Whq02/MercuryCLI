@@ -226,6 +226,7 @@ function landed(mut request: dialog.Request, mut session: chat.Session, result: 
 function makeRequest(target: route.Target, mut request: dialog.Request, mut session: chat.Session): Decision uses files, shell, screen, network, clock, random, secrets {
   const seat = request.seat ?? ""
   const now = clock.now()
+  factsCapabilities.noteStatedContextWindow(request.model)
   const nonInteractive = unattended()
   transcriptMessages.ensureRows(request.history)
   const split = overflowRecovery.splitCarriedOperatorTail(request.history)
