@@ -30,7 +30,6 @@ type State = {
   filterFocus: bool,
   cursor: int,
   ctxNotice: string | null,
-  engineSeat: string | null,
   context1m: bool,
   windowTyping: string | null,
   windowStamp: int,
@@ -359,7 +358,7 @@ function marked(props: Props, state: State): State {
 }
 
 function closed(): State {
-  return { engineWindows: new Map(), engineRowMarks: new Map(), stopConfirm: null, folds: new Map(), filter: "", filterFocus: false, cursor: 0, ctxNotice: null, engineSeat: null, context1m: false, windowTyping: null, windowStamp: 0, touched: false, top: -1 }
+  return { engineWindows: new Map(), engineRowMarks: new Map(), stopConfirm: null, folds: new Map(), filter: "", filterFocus: false, cursor: 0, ctxNotice: null, context1m: false, windowTyping: null, windowStamp: 0, touched: false, top: -1 }
 }
 
 function open(props: Props, slot: Slot): State uses files, shell {
@@ -385,11 +384,13 @@ function open(props: Props, slot: Slot): State uses files, shell {
   state.cursor = folded.landing
   const landed = derive(props, state, slot)
   state.context1m = ctxStateOf(props, landed.focusedModel?.id)
-  state.engineSeat = seatGroup(landed.groups, landed.currentRow)
   return state
 }
 
 function refreshed(state: State, before: Props, after: Props, slot: Slot): State uses files, shell {
+  if (!state.touched) {
+    return open(after, slot)
+  }
   const prior = derive(before, state, slot)
   const priorTop = geometryOf(before, state, prior, useMercuryTokens.tokens()).win.start
   let next = marked(after, state)
@@ -404,52 +405,31 @@ function refreshed(state: State, before: Props, after: Props, slot: Slot): State
     }
   }
   let view = derive(after, next, slot)
-  if (prior.lines != view.lines) {
-    if (!next.touched && (view.framed || !view.filtering)) {
-      next.cursor = view.landing
-    } else if (prior.listed != view.listed) {
-      const priorLine = lineAt(prior.lines, min(state.cursor, max(0, prior.lines.length - 1)))
-      const priorKey = stopKey(priorLine)
-      let moved = -1
-      if (priorKey != null) {
-        for (let index = 0; index < view.lines.length; index += 1) {
-          if (stopKey(view.lines[index]) == priorKey) {
-            moved = index
-            break
-          }
-        }
-      }
-      let i = view.i
-      if (view.filtering && (priorLine == null || priorLine.kind != "row" || moved < 0)) {
-        const first = modelPickerGroups.firstRowIndex(view.lines, 0)
-        if (first >= 0) {
-          i = first
-        }
-      } else if (moved >= 0) {
-        i = moved
-      }
-      next.cursor = i
-    }
-    view = derive(after, next, slot)
-  }
-  next.top = max(0, priorTop + view.i - prior.i)
-  const seatNow = seatGroup(view.groups, view.currentRow)
-  if (seatNow != null && seatNow != next.engineSeat) {
-    next.engineSeat = seatNow
-    if (!next.touched) {
-      for (const [group, fold] of modelPickerGroups.initialPickerFolds(view.groups.filter(group => group.group == seatNow), seatNow, view.currentKey, [])) {
-        next.folds.set(group, fold)
-      }
-      const lines = modelPickerGroups.composePickerLines(view.groups, next.folds, next.filter, view.full)
-      for (let index = 0; index < lines.length; index += 1) {
-        const line = lines[index]
-        if (line.kind == "row" && line.key == view.currentKey) {
-          next.cursor = index
+  if (prior.lines != view.lines && prior.listed != view.listed) {
+    const priorLine = lineAt(prior.lines, min(state.cursor, max(0, prior.lines.length - 1)))
+    const priorKey = stopKey(priorLine)
+    let moved = -1
+    if (priorKey != null) {
+      for (let index = 0; index < view.lines.length; index += 1) {
+        if (stopKey(view.lines[index]) == priorKey) {
+          moved = index
           break
         }
       }
     }
+    let i = view.i
+    if (view.filtering && (priorLine == null || priorLine.kind != "row" || moved < 0)) {
+      const first = modelPickerGroups.firstRowIndex(view.lines, 0)
+      if (first >= 0) {
+        i = first
+      }
+    } else if (moved >= 0) {
+      i = moved
+    }
+    next.cursor = i
+    view = derive(after, next, slot)
   }
+  next.top = max(0, priorTop + view.i - prior.i)
   return next
 }
 
