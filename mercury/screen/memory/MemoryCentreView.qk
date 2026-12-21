@@ -67,10 +67,6 @@ door function snapshot(): Centre {
   return centre ?? fresh(localtime.utc())
 }
 
-door function kept(next: Centre) {
-  centre = next
-}
-
 door function measured(inner: int, rowBudget: int) {
   if (centre != null) {
     centre.width = inner
@@ -178,7 +174,12 @@ function obey(): processSlashCommand.Answer uses files, shell, clock, random {
       chat.popup(InstructionFileSelector.opening(false, memoryCentreLayout.MEMORY_POPUP_WIDTH, memoryCentreLayout.MEMORY_POPUP_ROWS))
     }
   }
-  let c = snapshot()
+  obeyed(wants)
+  return "done"
+}
+
+door function obeyed(wants: Want[]) uses files, shell, clock, random {
+  let c = centre ?? fresh(localtime.utc())
   let reload = false
   for (const w of wants) {
     if (w.kind == "reload") {
@@ -192,8 +193,7 @@ function obey(): processSlashCommand.Answer uses files, shell, clock, random {
     settled(c, centreRows.buildCentreRows(c.view, c.query, c.zone, c.sessionId))
   }
   centreActions.refresh(c)
-  kept(c)
-  return "done"
+  centre = c
 }
 
 door function pressed(key: keys.Key): Done {
