@@ -1,6 +1,8 @@
 type ComputerGrantRecord = { version: int, kind: "timed", hours: int, grantedAt: int, until: int } | { version: int, kind: "session", grantedAt: int }
 
-type ChallengeGrant = { window: string, seen: bool, until: int }
+type ChallengeGrant = { window: string, seen: bool, until: clock.Mark }
+
+type CountedGrant = { grantedAt: int, end: clock.Mark }
 
 type ChallengeWindow = { identity: string, windowId: string | null, title: string | null }
 
@@ -9,6 +11,7 @@ const HOUR_MS = 3600000
 const UNSAFE_SEGMENT = regex.compile("[^A-Za-z0-9_.:-]+", "")
 
 let challengeGrants: Map<string, ChallengeGrant> = new Map()
+cache(16) let countedGrants: Map<string, CountedGrant> = new Map()
 
 function sessionSegment(sessionId: string): string {
   const cleaned = regex.replace(UNSAFE_SEGMENT, sessionId, "-")
@@ -61,8 +64,19 @@ function recordOf(raw: string): ComputerGrantRecord | null {
   return null
 }
 
+door function timedGrantOver(path: string, grantedAt: int, until: int, now: int): bool {
+  const counted = countedGrants.get(path)
+  if (counted != null && counted.grantedAt == grantedAt) {
+    return clock.mark() >= counted.end
+  }
+  if (now < grantedAt || now >= until) {
+    return true
+  }
+  countedGrants.set(path, { grantedAt, end: clock.mark() + (until - now) })
+  return false
+}
+
 function readComputerGrant(sessionId: string): ComputerGrantRecord | null uses files, shell, clock, random, screen {
-  const now = clock.now()
   const path = computerGrantPath(sessionId, envUtils.getMercuryHome() ?? "")
   const raw = files.read(path) catch {
     return null
@@ -72,7 +86,7 @@ function readComputerGrant(sessionId: string): ComputerGrantRecord | null uses f
     debugLog.logForDebugging(`computer grant: ${path} is not a grant record \u{2014} ignored`, "debug")
     return null
   }
-  if (record.kind == "timed" && record.until <= now) {
+  if (record.kind == "timed" && timedGrantOver(path, record.grantedAt, record.until, clock.now())) {
     try {
       files.remove(path)
     } catch (e: files.NotFound) {
@@ -105,15 +119,15 @@ door function dropChallenge(key: string) {
 }
 
 function grantChallenge(sessionId: string, app: ChallengeWindow, seen: bool): ChallengeGrant uses clock {
-  const grant: ChallengeGrant = { window: challengeWindow(app), seen, until: clock.now() + HOUR_MS }
+  const grant: ChallengeGrant = { window: challengeWindow(app), seen, until: clock.mark() + HOUR_MS }
   keepChallenge(challengeKey(sessionId, app), grant)
   return grant
 }
 
-function challengeGranted(sessionId: string, app: ChallengeWindow, now: int): ChallengeGrant | null {
+function challengeGranted(sessionId: string, app: ChallengeWindow): ChallengeGrant | null uses clock {
   const key = challengeKey(sessionId, app)
   const grant = heldChallenge(key)
-  if (grant != null && grant.until <= now) {
+  if (grant != null && clock.mark() >= grant.until) {
     dropChallenge(key)
     return null
   }
@@ -121,7 +135,7 @@ function challengeGranted(sessionId: string, app: ChallengeWindow, now: int): Ch
 }
 
 function settleChallenge(sessionId: string, app: ChallengeWindow, visible: bool) uses clock {
-  const grant = challengeGranted(sessionId, app, clock.now())
+  const grant = challengeGranted(sessionId, app)
   if (grant == null || !grant.seen || visible) {
     return
   }
