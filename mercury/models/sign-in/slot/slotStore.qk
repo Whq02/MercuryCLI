@@ -2,6 +2,8 @@ const WHO_CEILING = 256
 
 type StoredFacts = { expiresAtMs?: int, who?: string, fields?: Map<string, string> }
 
+type LegacySignIn = { since?: int, login?: slotSignIn.Login, borrowed?: bool }
+
 type StoredFile = { version: int, since?: int, login?: StoredFacts, borrowed?: bool }
 
 type Kept = { accessToken: string, refreshToken?: string, secrets?: Map<string, string> }
@@ -131,7 +133,27 @@ function storedSignIn(id: string): Stored | null uses files, shell, secrets {
   return { login: { accessToken: kept.accessToken, refreshToken: kept.refreshToken, expiresAtMs: expires > 0 ? expires : null, who: nameOf(facts?.who), fields: wordsOf(facts?.fields), secrets: wordsOf(kept.secrets) }, borrowed: file.borrowed ?? false, since: file.since ?? 0 }
 }
 
-function writeSignIn(id: string, login: slotSignIn.Login, borrowed: bool | null): string uses files, shell, clock, secrets {
+function takenOver(home: string) uses files, shell, clock, secrets {
+  for (const entry of signInList.signIns()) {
+    if (!entry.wired || entry.into != null) {
+      continue
+    }
+    const path = paths.join(filesPath.style(), home, signInList.signInStoreName(entry.id))
+    const text = files.read(path) catch {
+      continue
+    }
+    const file: LegacySignIn = json.parse(text) catch {
+      continue
+    }
+    const login = file.login
+    if (login == null || login.accessToken.trim() == "" || storedFile(entry.id) != null || keptText(entry.id) != null) {
+      continue
+    }
+    writeSignIn(entry.id, login, file.borrowed ?? false, file.since ?? 0)
+  }
+}
+
+function writeSignIn(id: string, login: slotSignIn.Login, borrowed: bool | null, originalSince?: int): string uses files, shell, clock, secrets {
   const before = storedFile(id)
   const kept: Kept = { accessToken: login.accessToken, refreshToken: login.refreshToken, secrets: login.secrets }
   const trouble = keep(id, json.stringify(kept))
@@ -139,7 +161,7 @@ function writeSignIn(id: string, login: slotSignIn.Login, borrowed: bool | null)
     return trouble
   }
   const lent = borrowed ?? before?.borrowed ?? false
-  const since = borrowed == null ? before?.since ?? clock.now() : clock.now()
+  const since = originalSince ?? (borrowed == null ? before?.since ?? clock.now() : clock.now())
   const record: StoredFile = { version: 1, since, login: { expiresAtMs: login.expiresAtMs, who: login.who, fields: login.fields }, borrowed: lent ? true : null }
   try {
     signInLedger.publishSignInRecord(signInStorePath(id), `${json.stringify(record)}\n`)
