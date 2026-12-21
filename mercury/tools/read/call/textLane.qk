@@ -101,7 +101,7 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
     }
   }
   const coveredWholeFile = outlineBody == null && overCap == null && lineOffset == 0 && shown.count >= totalLines && narrow
-  const readContent = coveredWholeFile && range.endsWithNewline ? `${shown.content}\n` : range.content
+  const readContent = coveredWholeFile && range.endsWithNewline ? `${shown.content}\n` : shown.content
   const existing = fileStateCache.get(seat, keyPath)
   const keepFullRead = outlineBody != null && existing != null && !existing.isPartialView && existing.timestamp == range.mtimeMs
   if (!keepFullRead) {
@@ -116,9 +116,8 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
     }
   }
   let anchor = ""
-  const anchoredContent = coveredWholeFile ? readContent : shown.content
   if (outlineBody == null && (coveredWholeFile || (range.content.length > 0 && shown.count > 0))) {
-    anchor = coveredWholeFile ? snapshotAnchor.mintFileAnchor(anchoredContent) : snapshotAnchor.mintRangeAnchor(anchoredContent, lineOffset + 1, shown.count)
+    anchor = coveredWholeFile ? snapshotAnchor.mintFileAnchor(readContent) : snapshotAnchor.mintRangeAnchor(readContent, lineOffset + 1, shown.count)
   }
   let view = readSchema.plain()
   if (outlineBody == null && (shown.count > 0 || coveredWholeFile)) {
@@ -128,7 +127,7 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
       view.readBack = { ranges, totalLines }
     }
     if (anchor != "") {
-      snapshotRing.rememberAnchoredSnapshot(seat, anchor, anchoredContent, resolvedPath, clock.now())
+      snapshotRing.rememberAnchoredSnapshot(seat, anchor, readContent, resolvedPath, clock.now())
     }
   }
   let file = readSchema.textFile(resolvedPath, range.content, shown.count, lineOffset + 1, totalLines)
