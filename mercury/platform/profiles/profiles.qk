@@ -258,12 +258,14 @@ function save(first: string, labels: Label[]) uses files, shell, clock, random f
   }
 }
 
-const NOT_INSTALLED = "Profiles need Mercury started through its installed `quicksilver` command, and this session was not: start it that way, then try again."
-
 type CommandFile = { path: string, pin: string, marker: string, text: string }
 
-function wordOf(id: int): string {
-  return id == 1 ? "quicksilver" : `quicksilver${id}`
+function firstWord(): string uses files, shell {
+  return installLayout.commandWord(installLayout.resolveLayoutRoots().versionsDir)
+}
+
+function notInstalled(): string uses files, shell {
+  return `Profiles need Mercury started through its installed \`${firstWord()}\` command, and this session was not: start it that way, then try again.`
 }
 
 function installed(): installLayout.LayoutRoots | null uses files, shell {
@@ -273,7 +275,8 @@ function installed(): installLayout.LayoutRoots | null uses files, shell {
 
 function rowOf(known: Family, id: int, roots: installLayout.LayoutRoots | null): ProfileRow uses files, shell {
   const home = homeOf(known.first, id)
-  const word = wordOf(id)
+  const first = firstWord()
+  const word = id == 1 ? first : `${first}${id}`
   let command: string | null = null
   let offPath: string | null = null
   if (roots != null) {
@@ -288,8 +291,9 @@ function rowOf(known: Family, id: int, roots: installLayout.LayoutRoots | null):
   return { id, name: labelOf(known.labels, id), home, command, offPath, current: id == known.currentId, unlisted: id == known.currentId && !known.listed }
 }
 
-function commandFiles(roots: installLayout.LayoutRoots, id: int, home: string): CommandFile[] {
-  const path = join(roots.binDir, wordOf(id))
+function commandFiles(roots: installLayout.LayoutRoots, id: int, home: string): CommandFile[] uses files {
+  const word = installLayout.commandWord(roots.versionsDir)
+  const path = join(roots.binDir, `${word}${id}`)
   const marker = `quicksilver-managed-profile ${id}`
   const pin = `QUICKSILVER_CONFIG_DIR=${shellRecord.quoted(home)}`
   const sh = `#!/bin/sh\n# ${marker}\n${pin} exec ${shellRecord.quoted(roots.shimPath)} "$@"\n`
@@ -298,9 +302,9 @@ function commandFiles(roots: installLayout.LayoutRoots, id: int, home: string): 
   const set = `set "QUICKSILVER_CONFIG_DIR=${batch}"`
   const point = `$env:QUICKSILVER_CONFIG_DIR = '${home.split("'").join("''")}'`
   return [
-    { path: `${path}.cmd`, pin: set, marker: `rem ${marker}`, text: `@echo off\r\nrem ${marker}\r\nsetlocal DisableDelayedExpansion\r\n${set}\r\n"%~dp0quicksilver.cmd" %*\r\n` },
-    { path, pin, marker: `# ${marker}`, text: `#!/bin/sh\n# ${marker}\n${pin} exec "$(dirname "$0")/quicksilver.cmd" "$@"\n` },
-    { path: `${path}.ps1`, pin: point, marker: `# ${marker}`, text: `\u{feff}# ${marker}\r\n$prior = $env:QUICKSILVER_CONFIG_DIR\r\ntry {\r\n  ${point}\r\n  & (Join-Path $PSScriptRoot 'quicksilver.cmd') @args\r\n  exit $LASTEXITCODE\r\n} finally { $env:QUICKSILVER_CONFIG_DIR = $prior }\r\n` }
+    { path: `${path}.cmd`, pin: set, marker: `rem ${marker}`, text: `@echo off\r\nrem ${marker}\r\nsetlocal DisableDelayedExpansion\r\n${set}\r\n"%~dp0${word}.cmd" %*\r\n` },
+    { path, pin, marker: `# ${marker}`, text: `#!/bin/sh\n# ${marker}\n${pin} exec "$(dirname "$0")/${word}.cmd" "$@"\n` },
+    { path: `${path}.ps1`, pin: point, marker: `# ${marker}`, text: `\u{feff}# ${marker}\r\n$prior = $env:QUICKSILVER_CONFIG_DIR\r\ntry {\r\n  ${point}\r\n  & (Join-Path $PSScriptRoot '${word}.cmd') @args\r\n  exit $LASTEXITCODE\r\n} finally { $env:QUICKSILVER_CONFIG_DIR = $prior }\r\n` }
   ]
 }
 
@@ -385,7 +389,7 @@ function createProfile(): Created uses files, shell, clock, random {
   const known = read.family
   if (known == null) return { profile: null, reason: read.reason }
   const roots = installed()
-  if (roots == null) return { profile: null, reason: NOT_INSTALLED }
+  if (roots == null) return { profile: null, reason: notInstalled() }
   let id = known.listed ? 2 : known.currentId
   const ids = known.labels.map(row => row.id)
   while (ids.includes(id)) id += 1
@@ -435,10 +439,10 @@ function removeProfile(profile: ProfileRow): string uses files, shell, clock, ra
   if (known == null) return read.reason
   const id = profile.id
   if (id == 1) return "Profile 1 is the home Mercury starts in by default and is never removed: remove a profile you added."
-  if (id == known.currentId) return `This session runs in profile ${id}: start Mercury with \`quicksilver\` and remove it there.`
+  if (id == known.currentId) return `This session runs in profile ${id}: start Mercury with \`${firstWord()}\` and remove it there.`
   if (!known.labels.some(row => row.id == id)) return `There is no profile ${id}: pick one from the list.`
   const roots = installed()
-  if (roots == null) return NOT_INSTALLED
+  if (roots == null) return notInstalled()
   const home = homeOf(known.first, id)
   let kept: string[] = []
   try {
