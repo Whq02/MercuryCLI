@@ -57,7 +57,8 @@ function conclusionWords(view: repoHost.RunView): string {
   return `conclusion: ${view.conclusion != "" ? view.conclusion : "unknown"}`
 }
 
-function poll(owner: string, id: string, root: string, runId: string, startedAt: int) uses files, shell, clock, random {
+function poll(owner: string, id: string, root: string, runId: string) uses files, shell, clock, random {
+  const began = clock.awake()
   let failures = 0
   while (true) {
     clock.sleep(POLL_MS)
@@ -69,7 +70,7 @@ function poll(owner: string, id: string, root: string, runId: string, startedAt:
       finishWatch(owner, id, "stopped", "stopped by request")
       return
     }
-    if (clock.now() - startedAt > MAX_WATCH_MS) {
+    if (clock.awake() - began > MAX_WATCH_MS) {
       finishWatch(owner, id, "failed", `watch timeout after ${MAX_WATCH_MS / 60000}min \u{2014} the run may still be in progress on the host`)
       return
     }
@@ -97,8 +98,8 @@ function poll(owner: string, id: string, root: string, runId: string, startedAt:
   }
 }
 
-door function keepPoll(owner: string, id: string, root: string, runId: string, startedAt: int): int uses files, shell, clock, random {
-  return jobs.kept(spawn poll(owner, id, root, runId, startedAt))
+door function keepPoll(owner: string, id: string, root: string, runId: string): int uses files, shell, clock, random {
+  return jobs.kept(spawn poll(owner, id, root, runId))
 }
 
 function watchRun(owner: string, root: string, runId: string): RunWatchOutcome uses files, shell, clock, random fails executionPlane.ExecutionRegistrationError {
@@ -126,7 +127,7 @@ function watchRun(owner: string, root: string, runId: string): RunWatchOutcome u
     finishWatch(owner, id, concluded(first.run), conclusionWords(first.run))
     return { state: "watching", record: executionPlane.getExecution(owner, id) ?? record, view: first.run }
   }
-  keepPoll(owner, id, root, runId, clock.now())
+  keepPoll(owner, id, root, runId)
   return { state: "watching", record, view: first.run }
 }
 
