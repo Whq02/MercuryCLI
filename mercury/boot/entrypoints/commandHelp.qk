@@ -105,7 +105,7 @@ function helpWidth(): int uses screen {
 
 function page(p: commandLine.Page, wide: int): string {
   const options = p.options.concat([commandLine.HELP]).filter(each => each.hidden != true).sorted((a, b) => sortKey(a).localeCompare(sortKey(b)))
-  const commands = p.commands.filter(each => each.hidden != true).sorted((a, b) => nameOf(a.term).localeCompare(nameOf(b.term)))
+  const commands = p.commands.sorted((a, b) => nameOf(a.term).localeCompare(nameOf(b.term)))
   let widest = 0
   for (const each of p.arguments.map(each => each[0]).concat(options.map(each => each.flags)).concat(commands.map(each => each.term))) {
     if (width(each) > widest) {
@@ -141,16 +141,6 @@ function page(p: commandLine.Page, wide: int): string {
   return out.join("\n")
 }
 
-function ofTerm(found: commandLine.Term): commandLine.Page {
-  const made = found.page
-  if (made != null) {
-    return made()
-  }
-  const after = found.term.slice(found.term.indexOf(" ") < 0 ? found.term.length : found.term.indexOf(" "))
-  const rest = after.startsWith(" [options]") ? after.slice(10) : after
-  return { usage: `${product.binaryName()} ${found.term.slice(0, found.term.length - after.length)} [options]${rest}`, words: invoked(found.words), arguments: [], options: [], commands: [] }
-}
-
 function showCommandHelp(words: string[]): int uses screen {
   if (words.length == 0) {
     screen.print(page(main.rootPage(), helpWidth()))
@@ -164,11 +154,11 @@ function showCommandHelp(words: string[]): int uses screen {
     screen.error(`unknown command: ${words.join(" ")} \u{2014} ${product.binaryName()} --help lists every command`)
     return 2
   }
-  screen.print(page(ofTerm(found), helpWidth()))
+  screen.print(found.help(helpWidth()))
   return 0
 }
 
-function term(word: string): commandLine.Term | null {
+function term(word: string): commandLine.Verb | null {
   for (const each of cliTerms.COMMANDS) {
     const bar = each.term.indexOf("|")
     const end = each.term.indexOf(" ") < 0 ? each.term.length : each.term.indexOf(" ")

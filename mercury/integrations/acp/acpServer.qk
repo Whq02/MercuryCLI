@@ -63,6 +63,10 @@ function notified(method: string, params: json.Value) uses files, shell, screen,
   }
 }
 
+function usage(): string {
+  return `Usage: ${product.binaryName()} acp [--login]\n\nServe an editor over the Agent Client Protocol on stdio.\n  --login   Sign in from this terminal, then exit.`
+}
+
 function acpCommand(given: string[]): int uses files, shell, screen, network, clock, random, secrets {
   if (given.length == 0) {
     if (!main.enroll()) {
@@ -81,7 +85,7 @@ function acpCommand(given: string[]): int uses files, shell, screen, network, cl
     }
   }
   if (named == "-h" || named == "--help") {
-    screen.print(`Usage: ${product.binaryName()} acp [--login]\n\nServe an editor over the Agent Client Protocol on stdio.\n  --login   Sign in from this terminal, then exit.`)
+    screen.print(usage())
     return 0
   }
   screen.error(`error: unknown option '${named}'`)

@@ -12,12 +12,9 @@ type Option = {
   moved?: string,
 }
 
-type Term = {
-  term: string,
-  words: string,
-  hidden?: bool,
-  page?: () => Page,
-}
+type Term = { term: string, words: string }
+
+type Verb = { term: string, words: string, hidden?: bool, help: (wide: int) => string }
 
 type Page = { usage: string, words: string, arguments: string[][], options: Option[], commands: Term[] }
 
@@ -214,7 +211,9 @@ function merged(root: Map<string, string[]>, own: Map<string, string[]>): Map<st
 }
 
 function helpAsked(args: string[]): bool {
-  return args.includes("-h") || args.includes("--help")
+  const end = args.indexOf("--")
+  const own = end < 0 ? args : args.slice(0, end)
+  return own.includes("-h") || own.includes("--help")
 }
 
 function unknownOption(flag: string, options: Option[]): string {
