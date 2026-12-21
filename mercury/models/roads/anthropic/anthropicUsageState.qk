@@ -295,9 +295,12 @@ function refreshLocked(path: string, owner: string, signedIn: bool) uses network
   useAccount(owner, signedIn)
   const merged = restoreKnown(readRecords(path, owner))
   let records = merged.records
-  const prior = records.get(owner) ?? { version: 1, families: {}, owner }
-  applyRecord(prior)
   const at = clock.now()
+  const saved = records.get(owner)
+  const episode = saved?.families.anthropic
+  const waiting = episode != null && episode.recoveredAtMs == null && serverWait(episode) && at < episode.failedAtMs + delay(episode)
+  const prior = saved != null && (!signedIn || waiting) ? saved : { version: 1, families: {}, owner }
+  applyRecord(prior)
   if (!admitted(at)) {
     if (merged.restored) writeRecords(path, records)
     return
