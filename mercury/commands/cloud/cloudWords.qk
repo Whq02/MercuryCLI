@@ -73,7 +73,7 @@ function grants(runs: int): string {
 }
 
 function hostUntold(why: string): string {
-  return `The daemon that hosts this session cannot be told apart from one a Mercury session started: ${why}. Stop it from a terminal of your own (\`mercury daemon stop\`), send this session a prompt so this window starts its own, then grant again`
+  return `The daemon that hosts this session cannot be told apart from one a Mercury session started: ${why}. Stop it from a terminal of your own (\`${product.binaryName()} daemon stop\`), send this session a prompt so this window starts its own, then grant again`
 }
 
 function grantUsed(runs: int): string {

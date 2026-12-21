@@ -304,7 +304,7 @@ function configHome(): healthReport.CheckResult uses files, shell {
     problems.push(`crash dir ${crashDir} outside the resolved home \u{2014} forensics split`)
   }
   if (problems.length > 0) {
-    return { status: "fail", evidence: problems.join(itemGap.GAP), fix: "The config home resolved two ways \u{2014} report this with `mercury health --json`." }
+    return { status: "fail", evidence: problems.join(itemGap.GAP), fix: `The config home resolved two ways \u{2014} report this with \`${product.binaryName()} health --json\`.` }
   }
   return { status: "ok", evidence: `${home} via Mercury default home resolution${itemGap.GAP}global config + daemon plane inside the home` }
 }

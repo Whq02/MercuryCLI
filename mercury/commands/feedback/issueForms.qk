@@ -185,7 +185,7 @@ function percentSafeCut(encoded: string, budget: int): string {
 function healthPointer(bodyPath: string | null): string {
   return bodyPath != null
     ? `paste the health --json block here from the local draft: ${bodyPath}`
-    : "paste the output of `mercury health --json` here"
+    : `paste the output of \`${product.binaryName()} health --json\` here`
 }
 
 function urlLength(base: string, entries: UrlEntry[]): int {

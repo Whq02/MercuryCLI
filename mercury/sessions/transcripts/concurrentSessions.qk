@@ -75,7 +75,7 @@ function patchOwnRecord(key: string, value: string) uses files, shell {
 }
 
 function jobRefusal(): string | null uses files {
-  return files.system() == "windows" && sessionJobName.ownSessionJob() == null ? "This session holds no process job of its own, so it does not go on: on Windows that job is how mercury trust and the cloud's yes tell its tool shells from your own terminal." : null
+  return files.system() == "windows" && sessionJobName.ownSessionJob() == null ? `This session holds no process job of its own, so it does not go on: on Windows that job is how ${product.binaryName()} trust and the cloud's yes tell its tool shells from your own terminal.` : null
 }
 
 function registerSession(kind: SessionKind): bool uses files, shell, clock, random {
