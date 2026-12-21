@@ -93,7 +93,7 @@ A cell reading a file the model has already seen does not hide later
 changes from the model.
 A Bash command that ran comes back as a value whatever it exited:
 `{code, stdout, stderr}`, where `code` is the exit code, `stdout` is the
-command's interleaved capture (the same text the Bash tool returns),
+command's interleaved capture,
 and `stderr` is always empty because the Bash tool keeps one stream; a
 non-zero exit never stops the cell, the cell's own code decides what it
 means. `agent(…)` runs
