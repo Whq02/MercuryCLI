@@ -196,7 +196,7 @@ function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: in
   if (link == null || link.ended || link.endpoint == "") {
     return { kind: "ended", frame: null, code: -1, oversized: 0, status: 0 }
   }
-  const deadline = clock.now() + limitMs
+  const deadline = clock.awake() + limitMs
   try {
     let headers = headersOf(conn, baseHeaders(conn))
     headers.set("content-type", "application/json")
@@ -229,14 +229,14 @@ function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: in
     if (halt != null && crew.halted(halt.seat)) {
       return { kind: "interrupted", frame: null, code: -1, oversized: 0, status: 0 }
     }
-    if (mcpProgress.idleOver(`${conn.name}\t${id}`, clock.now())) {
+    if (mcpProgress.idleOver(`${conn.name}\t${id}`)) {
       return { kind: "idle", frame: null, code: -1, oversized: 0, status: 0 }
     }
     const now = linkOf(conn.name)
     if (now == null || now.ended) {
       return { kind: "ended", frame: null, code: -1, oversized: 0, status: 0 }
     }
-    if (clock.now() >= deadline) {
+    if (clock.awake() >= deadline) {
       return { kind: "timeout", frame: null, code: -1, oversized: 0, status: 0 }
     }
     clock.sleep(REPLY_POLL_MS)
@@ -262,7 +262,7 @@ function close(name: string) uses network {
 function connect(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
   close(name)
   const timeoutMs = mcpLimits.connectTimeoutMs()
-  const deadline = clock.now() + timeoutMs
+  const deadline = clock.awake() + timeoutMs
   let conn = mcpClient.fresh(name, config, "pending")
   mcpClient.keep(conn)
   const url = config.url ?? ""
@@ -288,7 +288,7 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
     if (link != null && link.endpoint != "") {
       break
     }
-    if (clock.now() >= deadline) {
+    if (clock.awake() >= deadline) {
       close(name)
       mcpClient.keep(mcpClient.connectFailedConn(name, config, mcpClient.connectTimeoutMessage(name, config, "sse", timeoutMs, null)))
       return

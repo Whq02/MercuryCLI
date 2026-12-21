@@ -4,9 +4,9 @@ type Connection = {
   retry: httpagent.Sent | null,
   host: string,
   idle: int,
-  began: int,
-  heard: int,
-  deadline: int,
+  began: clock.Mark,
+  heard: clock.Mark,
+  deadline: clock.Mark | null,
   http: httpwire.Response,
   stream: events.Stream,
   status: string,
@@ -63,9 +63,9 @@ function reach(host: string, port: int, method: string, path: string, headers: M
     retry: null,
     host: host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`,
     idle: limit,
-    began: network.now(),
-    heard: network.now(),
-    deadline: 0,
+    began: network.mark(),
+    heard: network.mark(),
+    deadline: null,
     http: httpwire.start(),
     stream: events.start(),
     status: "",
@@ -109,14 +109,14 @@ function reach(host: string, port: int, method: string, path: string, headers: M
 }
 
 function send(mut c: Connection, sent: httpagent.Sent) uses network {
-  const now = network.now()
-  const until = now + httpagent.budget(c.began + c.idle - now)
+  const now = network.mark()
+  const until = now + httpagent.budget(c.idle - (now - c.began))
   try {
     if (c.fd < 0) {
       c.fd = tunnel.open(sent.host, sent.port, until - now, sent.addresses, sent.direct)
     }
     for (let at = 0; at < sent.message.length; at += PIECE) {
-      network.send(c.fd, sent.message.slice(at, at + PIECE).bytes(), until - network.now())
+      network.send(c.fd, sent.message.slice(at, at + PIECE).bytes(), until - network.mark())
     }
   } catch (e: network.TimedOut) {
     stop(c, "timeout", `${c.host} timed out before the request was sent`)
@@ -149,22 +149,21 @@ function within(mut c: Connection, cap: int): int[] uses network {
   let stream = c.stream
   const shown = c.status
   const streaming = shown != "" && httpwire.streaming(r)
-  const end = network.now() + cap
+  const end = network.mark() + cap
   let waiting = true
   while (waiting && !c.done && body.length == 0 && c.messages.length == 0 && c.status == shown) {
-    const now = network.now()
-    const left = c.deadline < now ? 0 : c.deadline - now
-    const quiet = now > c.heard ? now - c.heard : 0
-    let wait = streaming ? c.idle - quiet : c.began + c.idle - now
-    if (c.deadline != 0 && left < wait) {
-      wait = left
+    const now = network.mark()
+    const deadline = c.deadline
+    let wait = c.idle - (now - (streaming ? c.heard : c.began))
+    if (deadline != null && deadline - now < wait) {
+      wait = deadline - now
     }
     const glance = cap < 1 ? 0 : end > now ? end - now : 1
     const patient = glance > 0 && glance < wait
     let wire: int[] = []
     try {
       wire = network.receive(c.fd, RECEIVE, patient ? glance : wait)
-      c.heard = network.now()
+      c.heard = network.mark()
     } catch (e: network.TimedOut) {
       if (patient) {
         waiting = false

@@ -26,7 +26,7 @@ type Failed = { message: string }
 
 let conns: Map<string, Conn> = new Map()
 let begun = false
-let beganAt = 0
+let beganAt: clock.Awake | null = null
 let rosterReady = false
 let launched = false
 let toolDefs: Map<string, ToolDef[]> = new Map()
@@ -36,14 +36,14 @@ let watching = false
 let toolRead = -1
 let toolRevision = 0
 let seenRevision = 0
-cache(64) let listReads: Map<string, int> = new Map()
+cache(64) let listReads: Map<string, clock.Awake> = new Map()
 let clientsChanged = 0
 let terminalStreaks: Map<string, int> = new Map()
 
-door function begin(now: int): bool {
+door function begin(): bool {
   const first = !begun
   if (first) {
-    beganAt = now
+    beganAt = clock.awake()
   }
   begun = true
   return first
@@ -57,15 +57,15 @@ door function settleLaunch() {
   launched = true
 }
 
-door function launchPendingSince(rosterOnly: bool): int {
-  return begun && !launched && (!rosterOnly || !rosterReady) ? beganAt : -1
+door function launchPendingSince(rosterOnly: bool): clock.Awake | null {
+  return !launched && (!rosterOnly || !rosterReady) ? beganAt : null
 }
 
 function awaitLaunch(rosterOnly?: bool) uses shell, clock {
   const budget = mcpLimits.mcpLaunchBudgetMs()
   while (true) {
     const since = launchPendingSince(rosterOnly == true)
-    if (since < 0 || clock.now() - since >= budget) {
+    if (since == null || clock.awake() - since >= budget) {
       return
     }
     clock.sleep(LAUNCH_POLL_MS)
@@ -229,7 +229,7 @@ function letter(fields: Map<string, json.Value>): string {
 
 type Halt = { seat: string } | null
 
-function awaited(serial: int, deadline: int, halt: Halt, watchKey: string): string | null uses clock {
+function awaited(serial: int, deadline: clock.Awake, halt: Halt, watchKey: string): string | null uses clock {
   while (true) {
     const reply = rpcMail.collect(serial)
     if (reply != null) {
@@ -238,10 +238,10 @@ function awaited(serial: int, deadline: int, halt: Halt, watchKey: string): stri
     if (halt != null && crew.halted(halt.seat)) {
       return "{\"interrupted\":true}"
     }
-    if (watchKey != "" && mcpProgress.idleOver(watchKey, clock.now())) {
+    if (watchKey != "" && mcpProgress.idleOver(watchKey)) {
       return "{\"idle\":true}"
     }
-    if (clock.now() >= deadline) {
+    if (clock.awake() >= deadline) {
       return null
     }
     clock.sleep(2)
@@ -249,7 +249,7 @@ function awaited(serial: int, deadline: int, halt: Halt, watchKey: string): stri
   return null
 }
 
-function actorCall(fields: Map<string, json.Value>, server: string, deadline: int, halt: Halt): string | null uses files, network, shell, clock, random, screen {
+function actorCall(fields: Map<string, json.Value>, server: string, deadline: clock.Awake, halt: Halt): string | null uses files, network, shell, clock, random, screen {
   mcpActor.ensure()
   const serial = rpcMail.post(mcpActor.ACTOR, server, letter(fields))
   return awaited(serial, deadline, halt, "")
@@ -280,7 +280,7 @@ function answerOf(reply: string | null): Answer {
 }
 
 function exchange(conn: Conn, message: string, id: string, limitMs: int, halt: Halt): Answer uses files, network, shell, clock, random, secrets, screen {
-  const deadline = clock.now() + limitMs
+  const deadline = clock.awake() + limitMs
   if (mcpServerRecords.transportOf(conn.config) == "stdio") {
     const held = lazyStdio.heldFor(conn.name)
     if (held != null) {
@@ -314,7 +314,7 @@ function exchange(conn: Conn, message: string, id: string, limitMs: int, halt: H
       drop.set("op", jsonvalue.text("drop"))
       drop.set("server", jsonvalue.text(conn.name))
       drop.set("id", jsonvalue.text(id))
-      actorCall(drop, conn.name, clock.now() + 1000, null)
+      actorCall(drop, conn.name, clock.awake() + 1000, null)
     }
     return answer
   }
@@ -356,7 +356,7 @@ door function noteTransportError(name: string, message: string | null): int {
 
 function wake(conn: Conn): string uses files, network, shell, clock, random, secrets, screen {
   lazyStdio.release(conn.name)
-  const deadline = clock.now() + mcpLimits.connectTimeoutMs()
+  const deadline = clock.awake() + mcpLimits.connectTimeoutMs()
   let live = conn
   try {
     startStdio(conn.name, conn.config, deadline)
@@ -434,7 +434,7 @@ function spawnable(config: mcpServerRecords.ServerConfig): string uses files, sh
   return programs.resolveProgramInPath(config.command, pathValue, platform) == null ? "ENOENT" : ""
 }
 
-function startStdio(name: string, config: mcpServerRecords.ServerConfig, deadline: int) uses files, network, shell, clock, random, screen fails Failed {
+function startStdio(name: string, config: mcpServerRecords.ServerConfig, deadline: clock.Awake) uses files, network, shell, clock, random, screen fails Failed {
   const refused = spawnable(config)
   if (refused != "") {
     fail Failed { message: `spawn ${config.command} ${refused}` }
@@ -455,14 +455,14 @@ function stopStdio(name: string): json.Value uses files, network, shell, clock, 
   let fields: Map<string, json.Value> = new Map()
   fields.set("op", jsonvalue.text("stop"))
   fields.set("server", jsonvalue.text(name))
-  return wirecore.parse(actorCall(fields, name, clock.now() + 5000, null) ?? "{}")
+  return wirecore.parse(actorCall(fields, name, clock.awake() + 5000, null) ?? "{}")
 }
 
 function stderrOf(name: string): json.Value uses files, network, shell, clock, random, screen {
   let fields: Map<string, json.Value> = new Map()
   fields.set("op", jsonvalue.text("stderr"))
   fields.set("server", jsonvalue.text(name))
-  return wirecore.parse(actorCall(fields, name, clock.now() + 2000, null) ?? "{}")
+  return wirecore.parse(actorCall(fields, name, clock.awake() + 2000, null) ?? "{}")
 }
 
 function redactedTail(config: mcpServerRecords.ServerConfig, stderr: json.Value): string {
@@ -613,16 +613,15 @@ function connectStdio(name: string, config: mcpServerRecords.ServerConfig) uses 
     return
   }
   const timeoutMs = mcpLimits.connectTimeoutMs()
-  const started = clock.now()
-  const deadline = started + timeoutMs
+  const deadline = clock.awake() + timeoutMs
   let conn = fresh(name, config, "pending")
   keep(conn)
-  const prior = eraVerdictCache.readEraVerdict(conn.key, started)
+  const prior = eraVerdictCache.readEraVerdict(conn.key, clock.now())
   try {
     startStdio(name, config, deadline)
     if (!prior) {
       const probeLimit = math.max(1000, timeoutMs / 3)
-      const probe = exchange(conn, protocolClient.probeRequest(PROBE_ID, protocolClient.MODERN_PROTOCOL_VERSION), json.stringify(jsonvalue.text(PROBE_ID)), math.min(probeLimit, math.max(1, deadline - clock.now())), null)
+      const probe = exchange(conn, protocolClient.probeRequest(PROBE_ID, protocolClient.MODERN_PROTOCOL_VERSION), json.stringify(jsonvalue.text(PROBE_ID)), math.min(probeLimit, math.max(1, deadline - clock.awake())), null)
       if (probe.kind == "frame" && modernResult(wirecore.at(probe.frame, "result"))) {
         conn.era = "modern"
         conn.version = protocolClient.MODERN_PROTOCOL_VERSION
@@ -634,7 +633,7 @@ function connectStdio(name: string, config: mcpServerRecords.ServerConfig) uses 
       if (probe.kind == "closed") {
         eraVerdictCache.recordEraVerdict(conn.key, "legacy", clock.now())
         stopStdio(name)
-        if (clock.now() >= deadline) {
+        if (clock.awake() >= deadline) {
           fail Failed { message: "Version negotiation failed: the connection closed during the server/discover probe (this transport probed in place — the disposable sibling probe requires the SDK's base StdioClientTransport)" }
         }
         startStdio(name, config, deadline)
@@ -647,7 +646,7 @@ function connectStdio(name: string, config: mcpServerRecords.ServerConfig) uses 
     eraVerdictCache.clearEraVerdict(conn.key)
     const stderr = stderrOf(name)
     stopStdio(name)
-    const why = clock.now() >= deadline || e.message == "MCP error -32001: Request timed out" ? connectTimeoutMessage(name, config, "stdio", timeoutMs, stderr) : mcpUtils.describeMcpConnectFailure(e.message, "stdio", mcpUtils.mcpConfigAsWritten(config).command, "", redactedTail(config, stderr))
+    const why = clock.awake() >= deadline || e.message == "MCP error -32001: Request timed out" ? connectTimeoutMessage(name, config, "stdio", timeoutMs, stderr) : mcpUtils.describeMcpConnectFailure(e.message, "stdio", mcpUtils.mcpConfigAsWritten(config).command, "", redactedTail(config, stderr))
     keep(connectFailedConn(name, config, why))
   }
 }
@@ -665,12 +664,12 @@ function modernResult(result: json.Value): bool {
   return false
 }
 
-function handshake(mut conn: Conn, deadline: int) uses files, network, shell, clock, random, secrets, screen fails Failed {
+function handshake(mut conn: Conn, deadline: clock.Awake) uses files, network, shell, clock, random, secrets, screen fails Failed {
   conn.era = "legacy"
   conn.version = protocolClient.LATEST_PROTOCOL_VERSION
   conn.nextId = 1
   keep(conn)
-  const answer = exchange(conn, protocolClient.initializeRequest(0), "0", math.max(1, deadline - clock.now()), null)
+  const answer = exchange(conn, protocolClient.initializeRequest(0), "0", math.max(1, deadline - clock.awake()), null)
   const kept = connection(conn.name)
   if (kept != null) {
     conn.session = kept.session
@@ -684,7 +683,7 @@ function handshake(mut conn: Conn, deadline: int) uses files, network, shell, cl
   settle(conn, result)
   conn.type = "connected"
   keep(conn)
-  exchange(conn, protocolClient.notification("notifications/initialized", null, "legacy", version), "", math.max(1, deadline - clock.now()), null)
+  exchange(conn, protocolClient.notification("notifications/initialized", null, "legacy", version), "", math.max(1, deadline - clock.awake()), null)
   if (mcpServerRecords.transportOf(conn.config) == "http") {
     mcpSse.listenHttp(conn)
   }
@@ -873,7 +872,7 @@ function joinConnections(work: Job<int>[]) uses files, network, shell, clock, ra
 }
 
 function connectConfigured() uses files, network, shell, clock, random, secrets, screen {
-  if (begin(clock.now())) launchConfigured()
+  if (begin()) launchConfigured()
 }
 
 function launchConfigured() uses files, network, shell, clock, random, secrets, screen {
@@ -937,12 +936,12 @@ door function watchLists() uses files, network, shell, clock, random, secrets, s
   }
 }
 
-door function lastListRead(key: string): int {
-  return listReads.get(key) ?? 0
+door function lastListRead(key: string): clock.Awake | null {
+  return listReads.get(key)
 }
 
-door function noteListRead(key: string, at: int) {
-  listReads.set(key, at)
+door function noteListRead(key: string) {
+  listReads.set(key, clock.awake())
 }
 
 function refreshList(name: string, kind: string) uses files, network, shell, clock, random, secrets, screen {
@@ -951,7 +950,8 @@ function refreshList(name: string, kind: string) uses files, network, shell, clo
     return
   }
   const key = `${name}\t${kind}`
-  const wait = lastListRead(key) + LIST_READ_FLOOR_MS - clock.now()
+  const last = lastListRead(key)
+  const wait = last == null ? 0 : last + LIST_READ_FLOOR_MS - clock.awake()
   if (wait > 0) {
     clock.sleep(wait)
   }
@@ -962,7 +962,7 @@ function refreshList(name: string, kind: string) uses files, network, shell, clo
   } else {
     keepResources(name, fetchList(found, "resources/list", "resources"))
   }
-  noteListRead(key, clock.now())
+  noteListRead(key)
 }
 
 function readChangedTools(names: string[]): int uses files, network, shell, clock, random, secrets, screen {
@@ -1038,7 +1038,7 @@ function listWatch(): int uses files, network, shell, clock, random, secrets, sc
 }
 
 door function startConnecting() uses files, network, shell, clock, random, secrets, screen {
-  if (begin(clock.now())) {
+  if (begin()) {
     jobs.kept(spawn connectedInBackground())
   }
 }
@@ -1061,7 +1061,7 @@ function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: str
   }
   const id = nextId(conn.name)
   const watchKey = `${conn.name}\t${id}`
-  mcpProgress.watchCall(watchKey, conn.name, toolUseId, mcpLimits.mcpCallIdleLimitMs(), clock.now())
+  mcpProgress.watchCall(watchKey, conn.name, toolUseId, mcpLimits.mcpCallIdleLimitMs())
   const answer = exchange(conn, protocolClient.request("tools/call", { kind: "map", map: params }, id, conn.era, conn.version), `${id}`, timeoutMs, { seat })
   mcpProgress.unwatchCall(watchKey)
   if (answer.kind == "idle" || answer.kind == "timeout") {

@@ -5,13 +5,9 @@ const MEDIA_ID = regex.compile("^[a-zA-Z0-9][a-zA-Z0-9._-]*$", "")
 
 failure IdleUnread { message: string }
 
-type IdleVerdict = { kind: "paused" | "idle", since: int }
+type IdleMark = { marker: string, stamps: string, began: clock.Mark, looked: clock.Mark }
 
-type IdleMark = { marker: string, at: int }
-
-type IdleRead = { since: int | null, unread: string | null }
-
-type IdleSweep = { verdicts: IdleVerdict[], watched: Map<string, IdleMark> }
+type IdleRead = { stamps: int[], unread: string | null }
 
 type MediaActivity = { at?: float }
 
@@ -70,25 +66,26 @@ function lastStepAt(record: hostStore.HostRecord, test: (step: string) => bool):
 
 function unreadable(record: hostStore.HostRecord, message: string): IdleRead uses files, shell, clock, random, screen {
   debugLog.logForDebugging(`[host] idle mark for ${record.id} could not be read (${message}); leaving host running`, "warn")
-  return { since: null, unread: message }
+  return { stamps: [], unread: message }
 }
 
-function readIdleSince(record: hostStore.HostRecord): IdleRead uses files, shell, clock, random, screen, secrets {
+function readIdleStamps(record: hostStore.HostRecord): IdleRead uses files, shell, clock, random, screen, secrets {
   if (hostVendor.vendorInfo(record.vendor ?? "runpod").sleepsAfterMinutes != null) {
-    return { since: null, unread: null }
+    return { stamps: [], unread: null }
   }
   const kind = record.jobKind
   if (kind != null && kind != "setup") {
-    return { since: null, unread: null }
+    return { stamps: [], unread: null }
   }
   if (record.status == "EXITED" || record.status == "TERMINATED") {
-    return { since: null, unread: null }
+    return { stamps: [], unread: null }
   }
   if (record.jobState == "paused") {
-    return { since: record.advancedAt ?? lastStepAt(record, step => step.startsWith("paused")), unread: null }
+    const paused = record.advancedAt ?? lastStepAt(record, step => step.startsWith("paused"))
+    return { stamps: paused == null ? [] : [paused], unread: null }
   }
   if (record.jobState != "ready") {
-    return { since: null, unread: null }
+    return { stamps: [], unread: null }
   }
   const turn = hostEndpointLastTurnAt(record) catch (e) {
     return unreadable(record, e.kind == "IdleUnread" ? e.message : `${e}`)
@@ -97,15 +94,14 @@ function readIdleSince(record: hostStore.HostRecord): IdleRead uses files, shell
   if (!media.ok) {
     return unreadable(record, media.failure.message)
   }
-  const marks = [lastStepAt(record, step => step == "ready"), record.advancedAt, turn, media.value]
-  let since: int | null = null
-  for (const mark of marks) {
-    if (mark == null || !(since == null || mark > since)) {
+  let stamps: int[] = []
+  for (const stamp of [lastStepAt(record, step => step == "ready"), record.advancedAt, turn, media.value]) {
+    if (stamp == null) {
       continue
     }
-    since = mark
+    stamps.push(stamp)
   }
-  return { since, unread: null }
+  return { stamps, unread: null }
 }
 
 function machineWords(record: hostStore.HostRecord): string {
@@ -128,8 +124,8 @@ function noteIdleUnread(record: hostStore.HostRecord, error: string) uses files,
   hostNotices.hostNotice(record, `idle-unread-${episode}`, `${record.name}${itemGap.GAP}${machineWords(record)} is still running and bills ${rateWords(record)} because its last use could not be read (${plain(error)})${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate stops it`)
 }
 
-function hostIdleReason(verdict: IdleVerdict, record: hostStore.HostRecord): string {
-  if (verdict.kind != "paused") {
+function hostIdleReason(record: hostStore.HostRecord): string {
+  if (record.jobState != "paused") {
     return `no model request reached it for ${HOURS_WORDS}`
   }
   const cause = record.engineDeath != null ? "the engine died and the pause" : record.linkLost == true ? "the link dropped and the pause" : "the setup pause"
@@ -162,10 +158,10 @@ function endRental(record: hostStore.HostRecord, reason: string, machine: string
   hostNotices.hostNotice(record, "ended", `${record.name}${itemGap.GAP}${ended}`)
 }
 
-function releaseIdleRental(record: hostStore.HostRecord, verdict: IdleVerdict) uses files, shell, network, clock, random, screen, secrets {
+function releaseIdleRental(record: hostStore.HostRecord) uses files, shell, network, clock, random, screen, secrets {
   const machine = machineWords(record)
   const rate = rateWords(record)
-  const reason = hostIdleReason(verdict, record)
+  const reason = hostIdleReason(record)
   hostNotices.hostNotice(record, "idle", `${record.name}${itemGap.GAP}${reason}${itemGap.GAP}terminating ${machine}${itemGap.GAP}it bills ${rate} until it is gone`)
   hostJobs.stopHostSetup(record.id) catch {
   }
@@ -190,36 +186,36 @@ function idleEndFailed(record: hostStore.HostRecord, words: string) uses files, 
   hostNotices.hostNotice(record, "failed", `${record.name}${itemGap.GAP}${words}`)
 }
 
-function judge(current: hostStore.HostRecord, watchedSince: int, now: int): IdleVerdict | null uses files, shell, clock, random, screen, secrets {
-  const read = readIdleSince(current)
+function idleMark(current: hostStore.HostRecord, marker: string, seen: IdleMark | null): IdleMark | null uses files, shell, clock, random, screen, secrets {
+  const read = readIdleStamps(current)
   const unread = read.unread
   if (unread != null) {
     noteIdleUnread(current, unread)
     return null
   }
   readRecovered(current.id)
-  const since = read.since
-  if (since == null) {
+  if (read.stamps.length == 0) {
     return null
   }
-  const floor = max(since, watchedSince)
-  if (now - floor < HOST_IDLE_LIMIT_MS) {
-    return null
+  const looked = clock.mark()
+  const stamps = read.stamps.join(" ")
+  if (seen == null || seen.marker != marker) {
+    return { marker, stamps, began: looked, looked }
   }
-  return { kind: current.jobState == "paused" ? "paused" : "idle", since: floor }
+  if (seen.stamps == stamps) {
+    return { ...seen, looked }
+  }
+  const latest = read.stamps.reduce((a, b) => max(a, b), 0)
+  return { marker, stamps, began: looked - min(looked - seen.looked, max(0, clock.now() - latest)), looked }
 }
 
-function sweepHostIdle(records: hostStore.HostRecord[], given: Map<string, IdleMark>): IdleSweep uses files, shell, network, clock, random, screen, secrets {
-  const now = clock.now()
+function rests(mark: IdleMark): bool {
+  return mark.looked - mark.began >= HOST_IDLE_LIMIT_MS
+}
+
+function sweepHostIdle(records: hostStore.HostRecord[], given: Map<string, IdleMark>): Map<string, IdleMark> uses files, shell, network, clock, random, screen, secrets {
   let watched = given
-  let verdicts: IdleVerdict[] = []
   for (const row of records) {
-    const state = row.jobState
-    const marker = `${row.generation ?? ""}:${state == null ? "" : state}`
-    const seen = watched.get(row.id)
-    if (seen == null || seen.marker != marker) {
-      watched.set(row.id, { marker, at: now })
-    }
     const current: hostStore.HostRecord | null = hostStore.readHostRecord(row.id) catch {
       null
     }
@@ -227,23 +223,31 @@ function sweepHostIdle(records: hostStore.HostRecord[], given: Map<string, IdleM
       readRecovered(row.id)
       continue
     }
-    const watchedSince = seen != null && seen.marker == marker ? seen.at : now
-    let verdict = judge(current, watchedSince, now)
-    if (verdict == null) {
+    const state = row.jobState
+    const marker = `${row.generation ?? ""}:${state == null ? "" : state}`
+    const seen = idleMark(current, marker, watched.get(row.id))
+    if (seen == null) {
       continue
     }
-    if (verdict.kind == "idle") {
+    watched.set(row.id, seen)
+    if (!rests(seen)) {
+      continue
+    }
+    if (current.jobState != "paused") {
       const refreshed = catch mediaHost.refreshMediaHostActivity(current.id)
       if (!refreshed.ok) {
         continue
       }
-      verdict = judge(current, watchedSince, now)
-      if (verdict == null) {
+      const again = idleMark(current, marker, { ...seen, looked: seen.began })
+      if (again == null) {
+        continue
+      }
+      watched.set(row.id, again)
+      if (!rests(again)) {
         continue
       }
     }
-    verdicts.push(verdict)
-    releaseIdleRental(current, verdict)
+    releaseIdleRental(current)
   }
-  return { verdicts, watched }
+  return watched
 }

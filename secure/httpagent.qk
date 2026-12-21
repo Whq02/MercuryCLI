@@ -1,4 +1,4 @@
-type Socket = { handle: int, read: tlsrecord.Keys, write: tlsrecord.Keys, until: int }
+type Socket = { handle: int, read: tlsrecord.Keys, write: tlsrecord.Keys, until: clock.Mark }
 type Lane = { active: int, waiting: int[], idle: Socket[] }
 type Turn = { ticket: int, socket: Socket | null }
 type Alarm = { signal: int, wait: int }
@@ -13,7 +13,7 @@ let maximum = 0
 let connectMs = 30000
 let running = false
 let wake = 0
-let due = 0
+let due: clock.Mark | null = null
 
 door function configure(connections: int, connect: int) {
   maximum = connections > 0 ? connections : 0
@@ -56,10 +56,10 @@ function closing(headers: Map<string, string>): bool {
   return false
 }
 
-function take(key: string, until: int): Turn | null uses network {
+function take(key: string, until: clock.Mark): Turn | null uses network {
   let turn = reserve(key)
   while (turn.ticket != 0) {
-    const left = until - network.now()
+    const left = until - network.mark()
     if (left <= 0 || !network.wait(turn.ticket, left)) {
       withdraw(key, turn.ticket)
       return null
@@ -78,7 +78,7 @@ door function reserve(key: string): Turn uses network {
     return { ticket, socket: null }
   }
   lane.active += 1
-  const now = clock.ticks() / 1000000
+  const now = clock.mark()
   while (lane.idle.length > 0) {
     const socket = lane.idle[lane.idle.length - 1]
     lane.idle.pop()
@@ -126,12 +126,13 @@ door function put(key: string, fd: int, read: tlsrecord.Keys, write: tlsrecord.K
     if (handle < 0) {
       network.close(fd)
     } else {
-      const until = clock.ticks() / 1000000 + idle
+      const until = clock.mark() + idle
+      const next = due
       lane.idle.push({ handle, read, write, until })
       if (!running) {
         running = true
         launch = true
-      } else if (wake != 0 && until < due) {
+      } else if (wake != 0 && next != null && until < next) {
         jobs.wake(wake)
         wake = 0
       }
@@ -166,8 +167,8 @@ function reap(): int uses network {
 }
 
 door function expire(): Alarm uses network {
-  const now = clock.ticks() / 1000000
-  due = 0
+  const now = clock.mark()
+  let next: clock.Mark | null = null
   for (const key of lanes.keys()) {
     const found = lanes.get(key)
     if (found == null) {
@@ -181,7 +182,7 @@ door function expire(): Alarm uses network {
         if (fd >= 0) { network.close(fd) }
       } else {
         live.push(socket)
-        if (due == 0 || socket.until < due) { due = socket.until }
+        if (next == null || socket.until < next) { next = socket.until }
       }
     }
     if (live.length == 0 && lane.active == 0 && lane.waiting.length == 0) {
@@ -191,7 +192,8 @@ door function expire(): Alarm uses network {
       lanes.set(key, lane)
     }
   }
-  running = due != 0
+  due = next
+  running = next != null
   wake = running ? jobs.signal() : 0
-  return { signal: wake, wait: running ? due - now : 0 }
+  return { signal: wake, wait: next == null ? 0 : next - now }
 }

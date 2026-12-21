@@ -159,7 +159,7 @@ function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: in
   if (id == "") {
     return { kind: "sent", frame: null, code: 0, oversized: 0, status: 0 }
   }
-  const deadline = clock.now() + limitMs
+  const deadline = clock.awake() + limitMs
   const key = `${conn.name}\t${id}`
   while (true) {
     if (waiting(key)) {
@@ -169,7 +169,7 @@ function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: in
       drop(key)
       return { kind: "interrupted", frame: null, code: -1, oversized: 0, status: 0 }
     }
-    if (mcpProgress.idleOver(key, clock.now())) {
+    if (mcpProgress.idleOver(key)) {
       drop(key)
       return { kind: "idle", frame: null, code: -1, oversized: 0, status: 0 }
     }
@@ -177,7 +177,7 @@ function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: in
     if (now == null || now.ended) {
       return { kind: "closed", frame: null, code: -1, oversized: 0, status: 0 }
     }
-    if (clock.now() >= deadline) {
+    if (clock.awake() >= deadline) {
       drop(key)
       return { kind: "timeout", frame: null, code: -1, oversized: 0, status: 0 }
     }
@@ -199,7 +199,7 @@ function target(url: string): network.Target | null {
 function connect(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
   close(name)
   const timeoutMs = mcpLimits.connectTimeoutMs()
-  const deadline = clock.now() + timeoutMs
+  const deadline = clock.awake() + timeoutMs
   let conn = mcpClient.fresh(name, config, "pending")
   mcpClient.keep(conn)
   const url = config.url ?? ""
@@ -229,7 +229,7 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
     if (link.opened) {
       break
     }
-    if (clock.now() >= deadline) {
+    if (clock.awake() >= deadline) {
       close(name)
       mcpClient.keep(mcpClient.connectFailedConn(name, config, mcpClient.connectTimeoutMessage(name, config, "ws", timeoutMs, null)))
       return

@@ -2,9 +2,9 @@ type Connection = {
   fd: int,
   host: string,
   silence: int,
-  began: int,
-  heard: int,
-  deadline: int,
+  began: clock.Mark,
+  heard: clock.Mark,
+  deadline: clock.Mark | null,
   read: tlsrecord.Keys,
   write: tlsrecord.Keys,
   inbox: int[],
@@ -103,9 +103,9 @@ function againAt(mut c: Connection, host: string, port: int, method: string, pat
   c.messages = []
   c.done = false
   c.silence = limitMs == 0 ? IDLE : limitMs
-  c.began = network.now()
+  c.began = network.mark()
   c.heard = c.began
-  c.deadline = 0
+  c.deadline = null
   emit(c, message, 0, c.began + allowance(c))
   return true
 }
@@ -123,13 +123,14 @@ function connectBytes(host: string, port: int, message: int[], limitMs: int): Co
 }
 
 function connectAs(host: string, port: int, message: string, limitMs: int, protocol: string, direct: bool = false, addresses?: string[], lane: string = ""): Connection uses network {
+  const began = network.mark()
   let c: Connection = {
     fd: -1,
     host: "",
     silence: limitMs == 0 ? IDLE : limitMs,
-    began: 0,
-    heard: 0,
-    deadline: 0,
+    began,
+    heard: began,
+    deadline: null,
     read: tlsrecord.inactive(),
     write: tlsrecord.inactive(),
     inbox: [],
@@ -171,8 +172,6 @@ function connectAs(host: string, port: int, message: string, limitMs: int, proto
     stop(c, -1, "unreachable", "invalid HTTP request")
     return c
   }
-  c.began = network.now()
-  c.heard = c.began
   if (lane != "") {
     const turn = httpagent.take(lane, c.began + c.silence)
     if (turn == null) {
@@ -196,7 +195,7 @@ function connectAs(host: string, port: int, message: string, limitMs: int, proto
 }
 
 function establish(mut c: Connection, name: string, port: int, message: string, protocol: string, direct: bool, addresses: string[] | null) uses network {
-  const now = network.now()
+  const now = network.mark()
   const budget = httpagent.budget(remaining(c, false, now))
   if (budget <= 0) {
     stop(c, -1, "timeout", `connecting to ${name} timed out`)
@@ -245,8 +244,8 @@ function restart(mut c: Connection) uses network {
   establish(c, sent.host, sent.port, sent.message, tlshello.PROTOCOL, sent.direct, sent.addresses)
 }
 
-function handshake(mut c: Connection, mut s: tlshandshake.State, message: string, deadline: int) uses network {
-  write(c, s.hello, deadline - network.now())
+function handshake(mut c: Connection, mut s: tlshandshake.State, message: string, deadline: clock.Mark) uses network {
+  write(c, s.hello, deadline - network.mark())
   const prepare = !c.done && network.system() != "macos"
   if (prepare) {
     sysroots.prepare()
@@ -265,7 +264,7 @@ function handshake(mut c: Connection, mut s: tlshandshake.State, message: string
         c.group = s.group
         seal(c, flight, message.slice(0, RECORD).bytes(), deadline)
       }
-      write(c, flight, deadline - network.now())
+      write(c, flight, deadline - network.mark())
       if (s.error == certchain.TIMEOUT) {
         stop(c, -1, "timeout", `${c.host} timed out during the TLS handshake`)
       } else if (failed) {
@@ -291,11 +290,11 @@ function within(mut c: Connection, cap: int): int[] uses network {
   let stream = c.stream
   const shown = c.status
   const flowing = shown != "" && httpwire.streaming(r)
-  const end = network.now() + cap
+  const end = network.mark() + cap
   c.odd = false
   let waiting = true
   while (waiting && !c.done && body.length == 0 && c.messages.length == 0 && c.status == shown) {
-    const now = network.now()
+    const now = network.mark()
     const left = remaining(c, flowing, now)
     if (left <= 0) {
       stop(c, -1, "timeout", `${c.host} timed out before the response completed`)
@@ -329,7 +328,7 @@ function bulk(mut c: Connection, cap: int): string uses network {
   }
   c.inbox = []
   c.at = 0
-  const now = network.now()
+  const now = network.mark()
   const left = remaining(c, httpwire.streaming(c.http), now)
   if (left <= 0) {
     stop(c, -1, "timeout", `${c.host} timed out before the response completed`)
@@ -375,17 +374,17 @@ function bulk(mut c: Connection, cap: int): string uses network {
   return parts.join("")
 }
 
-function gather(mut c: Connection, until: int, glance: int): bool uses network {
-  const wait = until - network.now()
+function gather(mut c: Connection, until: clock.Mark, glance: int): bool uses network {
+  const wait = until - network.mark()
   const patient = glance > 0 && glance < wait
   try {
     const got = network.receiveText(c.fd, BULK, patient ? glance : max(1, wait))
     if (got == "") {
-      quit(c, 0, "closed", `${c.host} closed the connection before the response completed`, until - network.now())
+      quit(c, 0, "closed", `${c.host} closed the connection before the response completed`, until - network.mark())
       return false
     }
     c.flow = c.flow == "" ? got : [c.flow, got].join("")
-    c.heard = network.now()
+    c.heard = network.mark()
     return true
   } catch (e: network.TimedOut) {
     if (!patient) {
@@ -397,15 +396,10 @@ function gather(mut c: Connection, until: int, glance: int): bool uses network {
   return false
 }
 
-function remaining(c: Connection, flowing: bool, now: int): int {
-  const elapsed = now > c.began ? now - c.began : 0
-  const quiet = now > c.heard ? now - c.heard : 0
-  const left = flowing ? c.silence - quiet : c.silence - elapsed
-  if (c.deadline == 0) {
-    return left
-  }
-  const total = c.deadline > now ? c.deadline - now : 0
-  return total < left ? total : left
+function remaining(c: Connection, flowing: bool, now: clock.Mark): int {
+  const left = c.silence - (now - (flowing ? c.heard : c.began))
+  const deadline = c.deadline
+  return deadline != null && deadline - now < left ? deadline - now : left
 }
 
 function close(mut c: Connection) uses network {
@@ -423,14 +417,14 @@ function send(mut c: Connection, data: int[]) uses network {
 }
 
 function sendBytes(mut c: Connection, data: int[]) uses network {
-  const budget = network.now() + allowance(c)
-  const until = c.deadline != 0 && c.deadline < budget ? c.deadline : budget
-  emit(c, String.fromCharCode(...data), 0, until)
+  const budget = network.mark() + allowance(c)
+  const deadline = c.deadline
+  emit(c, String.fromCharCode(...data), 0, deadline != null && deadline < budget ? deadline : budget)
 }
 
-function emit(mut c: Connection, data: string, from: int, until: int) uses network {
+function emit(mut c: Connection, data: string, from: int, until: clock.Mark) uses network {
   for (let at = from; at < data.length && !c.done; at += RECORD) {
-    if (network.now() >= until) {
+    if (network.mark() >= until) {
       stop(c, -1, "timeout", `${c.host} timed out while data was being sent`)
       return
     }
@@ -441,14 +435,14 @@ function emit(mut c: Connection, data: string, from: int, until: int) uses netwo
       stop(c, -1, "closed", "the data could not be encrypted")
       return
     }
-    write(c, sealed, until - network.now())
+    write(c, sealed, until - network.mark())
   }
 }
 
-function seal(mut c: Connection, mut wire: int[], data: int[], until: int) uses network {
+function seal(mut c: Connection, mut wire: int[], data: int[], until: clock.Mark) uses network {
   let write = c.write
   for (let at = 0; at < data.length; at += RECORD) {
-    if (network.now() >= until) {
+    if (network.mark() >= until) {
       stop(c, -1, "timeout", `${c.host} timed out while data was being sent`)
       return
     }
@@ -481,16 +475,16 @@ function take(mut c: Connection): int[] {
 }
 
 function fill(mut c: Connection, wait: int) uses network {
-  pull(c, network.now() + wait, 0)
+  pull(c, network.mark() + wait, 0)
 }
 
-function pull(mut c: Connection, until: int, glance: int): bool uses network {
+function pull(mut c: Connection, until: clock.Mark, glance: int): bool uses network {
   const open = c.read.suite != 0
   const stage = open ? "before the response completed" : "during the TLS handshake"
   const cut = open ? "closed" : "unreachable"
   const silent = !open && c.at == 0 && c.inbox.length == 0
   const unanswered = `EPROTO: ${c.host} ended the connection without answering the TLS handshake`
-  const wait = until - network.now()
+  const wait = until - network.mark()
   if (wait <= 0) {
     stop(c, -1, "timeout", `${c.host} timed out ${stage}`)
     return true
@@ -501,7 +495,7 @@ function pull(mut c: Connection, until: int, glance: int): bool uses network {
     if (got.length == 0 && c.retry != null && c.at == c.inbox.length) {
       stale(c)
     } else if (got.length == 0) {
-      quit(c, 0, silent ? "untrusted" : cut, silent ? unanswered : `${c.host} closed the connection ${stage}`, until - network.now())
+      quit(c, 0, silent ? "untrusted" : cut, silent ? unanswered : `${c.host} closed the connection ${stage}`, until - network.mark())
       c.code = silent || open ? "" : "ECONNRESET"
     } else if (c.at == c.inbox.length) {
       c.inbox = got
@@ -510,7 +504,7 @@ function pull(mut c: Connection, until: int, glance: int): bool uses network {
       c.inbox = [...c.inbox.slice(c.at, c.inbox.length), ...got]
       c.at = 0
     }
-    c.heard = network.now()
+    c.heard = network.mark()
   } catch (e: network.TimedOut) {
     if (patient) {
       return false
@@ -580,30 +574,30 @@ function quit(mut c: Connection, code: int, fault: string, error: string, limit:
 }
 
 function unwrap(mut c: Connection, wire: int[]): tlsrecord.Content | null uses network {
-  return reveal(c, wire, network.now() + allowance(c))
+  return reveal(c, wire, network.mark() + allowance(c))
 }
 
-function reveal(mut c: Connection, wire: int[], until: int): tlsrecord.Content | null uses network {
+function reveal(mut c: Connection, wire: int[], until: clock.Mark): tlsrecord.Content | null uses network {
   let read = c.read
   const content = tlsrecord.open(read, wire)
   c.read = read
   if (content == null) {
     const code = tlsrecord.alert(c.read, wire)
-    quit(c, code, "untrusted", "EPROTO: " + refusal(code), until - network.now())
+    quit(c, code, "untrusted", "EPROTO: " + refusal(code), until - network.mark())
     return null
   }
   if (content.kind == 22 && tlsrecord.legacy(read)) {
-    quit(c, 10, "untrusted", "EPROTO: the server requested TLS renegotiation", until - network.now())
+    quit(c, 10, "untrusted", "EPROTO: the server requested TLS renegotiation", until - network.mark())
     return null
   }
   if (content.kind == 22) {
     const result = control(c, content.data)
     if (result.error != "") {
-      quit(c, result.alert, "untrusted", "EPROTO: " + result.error, until - network.now())
+      quit(c, result.alert, "untrusted", "EPROTO: " + result.error, until - network.mark())
     } else if (result.update) {
       const updated = tlsrecord.update(c.read)
       if (updated == null) {
-        quit(c, 80, "untrusted", "EPROTO: the TLS key update failed", until - network.now())
+        quit(c, 80, "untrusted", "EPROTO: the TLS key update failed", until - network.mark())
       } else {
         c.read = updated
       }
@@ -611,21 +605,21 @@ function reveal(mut c: Connection, wire: int[], until: int): tlsrecord.Content |
     return null
   }
   if (c.partial.length > 0) {
-    quit(c, 10, "untrusted", "EPROTO: the server interleaved a TLS handshake message with other records", until - network.now())
+    quit(c, 10, "untrusted", "EPROTO: the server interleaved a TLS handshake message with other records", until - network.mark())
     return null
   }
   if (content.kind == 21) {
     const reason = tlsalerts.reason(content.data)
     if (reason != "close_notify") {
       const code = tlsalerts.refused(content.data)
-      quit(c, content.data[1] == 90 ? 0 : -1, code == "" ? "closed" : "untrusted", code == "" ? reason : `${code}: ${reason}`, until - network.now())
+      quit(c, content.data[1] == 90 ? 0 : -1, code == "" ? "closed" : "untrusted", code == "" ? reason : `${code}: ${reason}`, until - network.mark())
       return null
     }
   }
   return content
 }
 
-function deliver(mut c: Connection, mut r: httpwire.Response, mut stream: events.Stream, wire: int[], until: int): int[] uses network {
+function deliver(mut c: Connection, mut r: httpwire.Response, mut stream: events.Stream, wire: int[], until: clock.Mark): int[] uses network {
   const content = reveal(c, wire, until)
   if (content == null) {
     return []
@@ -639,13 +633,13 @@ function deliver(mut c: Connection, mut r: httpwire.Response, mut stream: events
   c.status = r.status
   c.sse = r.sse
   if (r.error != "") {
-    quit(c, 0, "closed", `invalid HTTP response: ${r.error}`, until - network.now())
+    quit(c, 0, "closed", `invalid HTTP response: ${r.error}`, until - network.mark())
     return []
   }
   if (r.sse && !c.raw) {
     const found = events.feed(stream, data)
     if (found == null) {
-      quit(c, 0, "closed", "the event stream was too long or invalid", until - network.now())
+      quit(c, 0, "closed", "the event stream was too long or invalid", until - network.mark())
       return []
     }
     c.messages = found
@@ -655,7 +649,7 @@ function deliver(mut c: Connection, mut r: httpwire.Response, mut stream: events
   return data
 }
 
-function conclude(mut c: Connection, r: httpwire.Response, until: int) uses network {
+function conclude(mut c: Connection, r: httpwire.Response, until: clock.Mark) uses network {
   const idle = r.done && c.lane != "" && c.at == c.inbox.length && c.partial.length == 0 ? httpagent.idleMs(r) : 0
   if (idle > 0) {
     httpagent.release(c.lane, c.fd, c.read, c.write, idle)
@@ -665,7 +659,7 @@ function conclude(mut c: Connection, r: httpwire.Response, until: int) uses netw
   } else if (r.done && c.origin != "" && httpwire.reusable(r) && c.at == c.inbox.length && c.partial.length == 0) {
     c.done = true
   } else if (r.done) {
-    quit(c, 0, "", "", until - network.now())
+    quit(c, 0, "", "", until - network.mark())
   }
 }
 

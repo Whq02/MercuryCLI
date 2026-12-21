@@ -288,6 +288,7 @@ function typedOf(raw: Map<string, json.Value>): configSchema.GlobalConfig {
 }
 
 const CONFIG_FRESHNESS_POLL_MS = 1000
+const BACKUP_GAP_MS = 60000
 
 door function heldTyped(): configSchema.GlobalConfig | null {
   return held != null && clock.ticks() - heldAt < CONFIG_FRESHNESS_POLL_MS * 1000000 ? held.typed : null
@@ -352,37 +353,24 @@ function configParseFailure(): ConfigParseFailure | null uses files, shell {
   return said == null ? null : { filePath: file, message: said }
 }
 
-function newestNamed(names: string[], prefix: string): string | null {
-  let best: string | null = null
-  for (const name of names) {
-    if (name.startsWith(prefix) && (best == null || name > best)) {
-      best = name
-    }
-  }
-  return best
-}
-
-function listedNames(directory: string): string[] uses files {
-  let names: string[] = []
+function stampedCopies(directory: string, prefix: string, now: int): string[] uses files {
   const entries = files.list(directory) catch {
-    return names
+    return []
   }
-  for (const entry of entries) {
-    names.push(entry.name)
-  }
-  return names
+  return stampOrder.newestFirst(entries.map(entry => entry.name).filter(name => name.startsWith(prefix)), `${prefix}${now}`)
 }
 
-function findMostRecentBackup(file: string): string | null uses files, shell {
+function findMostRecentBackup(file: string): string | null uses files, shell, clock {
   const style = filesPath.style()
   const prefix = `${paths.basename(style, file)}.backup.`
+  const now = clock.now()
   const home = getConfigBackupDir()
-  const inHome = newestNamed(listedNames(home), prefix)
+  const inHome = stampedCopies(home, prefix, now).at(0)
   if (inHome != null) {
     return paths.join(style, home, inHome)
   }
   const dir = paths.dirname(style, file)
-  const beside = newestNamed(listedNames(dir), prefix)
+  const beside = stampedCopies(dir, prefix, now).at(0)
   if (beside != null) {
     return paths.join(style, dir, beside)
   }
@@ -409,19 +397,6 @@ function restoreConfigFromBackup(file: string, backupPath: string): string | nul
   return quarantinePath
 }
 
-function stampedCopies(directory: string, prefix: string): string[] uses files {
-  let names: string[] = []
-  try {
-    for (const entry of files.list(directory)) {
-      if (entry.name.startsWith(prefix)) {
-        names.push(entry.name)
-      }
-    }
-  } catch {
-  }
-  return names.sorted().reverse()
-}
-
 function backUpOutgoingConfig(file: string) uses files, shell, clock {
   let text = ""
   try {
@@ -432,21 +407,17 @@ function backUpOutgoingConfig(file: string) uses files, shell, clock {
   const style = filesPath.style()
   const directory = getConfigBackupDir()
   folders.make(directory) catch {}
-  const stamp = ".backup."
-  const prefix = `${paths.basename(style, file)}${stamp}`
-  let copies = stampedCopies(directory, prefix)
-  let newestAt: int | null = null
-  if (copies.length > 0) {
-    newestAt = int(copies[0].slice(copies[0].lastIndexOf(stamp) + stamp.length))
-  }
+  const prefix = `${paths.basename(style, file)}.backup.`
   const now = clock.now()
-  if (newestAt == null || now - newestAt >= 60000) {
+  let copies = stampedCopies(directory, prefix, now)
+  const newestAt = int((copies.at(0) ?? "").slice(prefix.length))
+  if (newestAt == null || !stampOrder.fresh(newestAt, BACKUP_GAP_MS, now)) {
     try {
       files.writeNew(paths.join(style, directory, `${prefix}${now}`), text, 0o600)
     } catch {
       return
     }
-    copies = stampedCopies(directory, prefix)
+    copies = stampedCopies(directory, prefix, now)
   }
   for (const old of copies.slice(5)) {
     try {

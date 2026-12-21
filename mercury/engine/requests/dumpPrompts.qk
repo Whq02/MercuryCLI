@@ -20,11 +20,12 @@ function wireDumpDir(): string | null uses shell {
   return raw == "" ? null : raw
 }
 
-function responseOf(r: wireDumpReader.WireReader, fault: dialog.Fault | null, now: int): WireDumpResponse {
+function responseOf(r: wireDumpReader.WireReader, fault: dialog.Fault | null): WireDumpResponse uses clock {
+  const ms = clock.mark() - r.began
   if (!r.head) {
-    return { status: 0, ms: now - r.at, error: fault == null ? "the request ended before an answer" : fault.message }
+    return { status: 0, ms, error: fault == null ? "the request ended before an answer" : fault.message }
   }
-  let response: WireDumpResponse = { status: r.status, ms: now - r.at, firstByteMs: r.firstByteMs }
+  let response: WireDumpResponse = { status: r.status, ms, firstByteMs: r.firstByteMs }
   if (r.contentType != "") {
     response.contentType = r.contentType
   }
@@ -60,7 +61,7 @@ function appendWireRow(dir: string, row: string) uses files, shell, random {
   }
 }
 
-function recordWireRequest(dir: string, r: wireDumpReader.WireReader, fault: dialog.Fault | null, now: int) uses files, shell, random {
+function recordWireRequest(dir: string, r: wireDumpReader.WireReader, fault: dialog.Fault | null) uses files, shell, clock, random {
   const seq = nextWireSeq()
   let parsed = wirecore.parse(wireDumpReader.scrubCredentials(r.sent))
   if (parsed == null) {
@@ -69,7 +70,7 @@ function recordWireRequest(dir: string, r: wireDumpReader.WireReader, fault: dia
     parsed = { kind: "map", map: marker }
   }
   const model = wirecore.text(parsed, "model")
-  const row: WireDumpRow = { kind: "request", seq, at: r.at, url: r.path, model, source: r.source == "" ? null : r.source, body: parsed, response: responseOf(r, fault, now) }
+  const row: WireDumpRow = { kind: "request", seq, at: r.at, url: r.path, model, source: r.source == "" ? null : r.source, body: parsed, response: responseOf(r, fault) }
   appendWireRow(dir, json.stringify(row))
 }
 

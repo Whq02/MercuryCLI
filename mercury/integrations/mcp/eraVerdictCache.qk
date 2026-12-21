@@ -44,7 +44,7 @@ function readEraVerdict(serverKey: string, now: int): bool uses files, shell {
     return false
   }
   const at = wirecore.at(entry, "at")
-  return at != null && at.kind == "int" && now - at.int <= ERA_VERDICT_TTL_MS
+  return at != null && at.kind == "int" && stampOrder.fresh(at.int, ERA_VERDICT_TTL_MS, now)
 }
 
 function recordEraVerdict(serverKey: string, era: string, now: int) uses files, shell {

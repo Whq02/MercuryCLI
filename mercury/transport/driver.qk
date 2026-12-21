@@ -4,7 +4,7 @@ const RELAY_GLANCE_MS = 100
 const TOTAL_TIMEOUT_MS = 50 * 60000
 const REQUEST_TIMED_OUT = "Request timed out."
 
-type Http = { tls: secureio.Connection | null, loop: loophttp.Connection | null, deadline: int, localRoad?: bool }
+type Http = { tls: secureio.Connection | null, loop: loophttp.Connection | null, deadline: clock.Mark | null, localRoad?: bool }
 type Probe = { http: Http, body: string[], retried: bool, slotsStatus: int | null }
 type LivenessReading = { state: string, answered: bool, words: string }
 type SelfHosted = {
@@ -21,7 +21,7 @@ type SelfHosted = {
   first: ((model: string, firstMs: int, elapsedMs: int | null) => string),
   quiet: ((model: string, silentMs: int, idleMs: int, silent: bool, extended: bool) => string)
 }
-type Silence = { plan: SelfHosted, probe: Probe | null, firstMs: int, since: int, fenceAt: int, due: int, extended: bool }
+type Silence = { plan: SelfHosted, probe: Probe | null, firstMs: int, since: clock.Mark, fenceAt: clock.Mark | null, due: clock.Mark, extended: bool }
 
 type Replay = { payload: string, words: string }
 
@@ -66,11 +66,11 @@ type Stream = {
   follow: Follow | null,
   relay: relayStream.Reading | null,
   liveness: Liveness | null,
-  sentAt: int,
-  checkAt: int,
-  retryAt: int,
-  askedAt: int,
-  firstByteAt: int,
+  sentAt: clock.Mark,
+  checkAt: clock.Mark,
+  retryAt: clock.Mark | null,
+  askedAt: clock.Mark | null,
+  firstByteAt: clock.Mark | null,
   budgeted: bool
 }
 
@@ -103,10 +103,11 @@ function local(r: dialog.Request, target: route.Target, limitMs: int): Stream us
 }
 
 function blank(r: dialog.Request, target: route.Target, wait: Windows): Stream uses clock {
+  const now = clock.mark()
   return {
     done: false,
     target: target,
-    http: { tls: null, loop: null, deadline: 0, localRoad: target.family == "local" },
+    http: { tls: null, loop: null, deadline: null, localRoad: target.family == "local" },
     silence: null,
     socket: null,
     head: false,
@@ -134,15 +135,15 @@ function blank(r: dialog.Request, target: route.Target, wait: Windows): Stream u
     again: null,
     replay: null,
     via: 0,
-    tally: streamCutForensics.opened(clock.now(), 0),
+    tally: streamCutForensics.opened(now, 0),
     follow: null,
     relay: null,
     liveness: wait.liveness ?? null,
-    sentAt: clock.now(),
-    checkAt: clock.now() + (wait.liveness?.promiseMs ?? 0),
-    retryAt: 0,
-    askedAt: 0,
-    firstByteAt: 0,
+    sentAt: now,
+    checkAt: now + (wait.liveness?.promiseMs ?? 0),
+    retryAt: null,
+    askedAt: null,
+    firstByteAt: null,
     budgeted: false
   }
 }
@@ -235,7 +236,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     s.silence = silenceWatch(bound, wait.firstByteMs, s.sentAt)
   }
   if (live == null && timedHttp(target)) {
-    s.http.deadline = clock.now() + TOTAL_TIMEOUT_MS
+    s.http.deadline = clock.mark() + TOTAL_TIMEOUT_MS
   }
   let request = r
   request.model = target.model
@@ -305,8 +306,8 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     slotHeaders = turned.headers
   }
   const payload = target.wire == "connectwire" ? connectwire.frame(body, sender) : body
-  s.tally = streamCutForensics.opened(clock.now(), payload.length)
-  s.dump = wireDumpReader.openReader(target, r, local ? target.path : at.path, body, clock.now())
+  s.tally = streamCutForensics.opened(clock.mark(), payload.length)
+  s.dump = wireDumpReader.openReader(target, r, local ? target.path : at.path, body)
   if (target.wire == "responses" && r.relayCall == null) {
     s.rejection = wireDumpReader.rejection(body, at, headers)
   }
@@ -344,7 +345,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     const opening = s.cursor
     if (opening != null) {
       let turn = opening
-      cursorTurn.pump(turn, clock.now())
+      cursorTurn.pump(turn, clock.mark())
       s.cursor = turn
     }
     if (target.guarded == true || (target.family == "local" && timedHttp(target))) {
@@ -360,7 +361,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
 
 function cachePost(at: route.Origin, headers: Map<string, string>, body: string, endLength: int, suffix: string): CachePost uses clock {
   return { startedAt: clock.now(), open: ms => {
-    let http: Http = { tls: null, loop: null, deadline: 0 }
+    let http: Http = { tls: null, loop: null, deadline: null }
     post(http, at, headers, body.slice(0, body.length - endLength) + suffix, ms)
     return http
   } }
@@ -413,7 +414,7 @@ function redirected(mut s: Stream, p: Pull): bool uses clock, network, random {
   s.head = false
   if (s.liveness != null && !compatRefusals.loopbackHost(at.host)) {
     s.liveness = null
-    s.http.deadline = clock.now() + TOTAL_TIMEOUT_MS
+    s.http.deadline = clock.mark() + TOTAL_TIMEOUT_MS
   }
   const live = s.liveness
   sendAs(s.http, at, step.method, step.headers, payload, live == null ? (s.silence == null ? follow.limitMs : TOTAL_TIMEOUT_MS) : live.capMs + LIVENESS_CAP_SLACK_MS)
@@ -535,10 +536,10 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
     if (httpwire.successful(p.code)) {
       s.rejection = null
     }
-    s.tally.headersAtMs = clock.now()
+    s.tally.headersAt = clock.mark()
     let tapped = s.dump
     if (tapped != null) {
-      wireDumpReader.headed(tapped, p.code, p.headers.get("content-type") ?? "", clock.now())
+      wireDumpReader.headed(tapped, p.code, p.headers.get("content-type") ?? "")
       s.dump = tapped
     }
     if (redirected(s, p)) {
@@ -560,7 +561,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
           s.http.tls = null
           s.http.loop = null
           s.head = false
-          s.tally = streamCutForensics.opened(clock.now(), next.payload.length)
+          s.tally = streamCutForensics.opened(clock.mark(), next.payload.length)
           post(s.http, replay.at, replay.headers, next.payload, replay.limitMs)
           return [{ kind: "retry", index: 1, id: "", name: "", text: "", usage: null, fault: { ...refused, message: next.words, said: next.words }, retry: { attempt: 1, total: 1, waitMs: 0 } }]
         }
@@ -574,7 +575,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
   s.events += p.messages.length
   if (p.body.length > 0) {
     s.tally.bytes += p.body.length
-    s.tally.lastByteAtMs = clock.now()
+    s.tally.lastByteAt = clock.mark()
   }
   if (s.head && !s.heard && !s.collectWhole && (p.body.length > 0 || p.messages.length > 0)) {
     s.heard = true
@@ -589,7 +590,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
   if (watch != null && !p.done && !s.done) {
     let timed = watch
     if (activity || landed) {
-      heardFromServer(timed, clock.now(), !activity && s.quietMs > 0 ? s.quietMs : s.idleMs, !activity)
+      heardFromServer(timed, clock.mark(), !activity && s.quietMs > 0 ? s.quietMs : s.idleMs, !activity)
     } else {
       const cut = silenceStep(timed, s.target.model, s.head, s.heard, s.idleMs, s.events)
       if (cut != null) {
@@ -600,12 +601,10 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
     s.silence = timed
   }
   if (live != null && activity) {
-    const now = clock.now()
-    if (s.firstByteAt == 0) {
-      s.firstByteAt = now
-    }
+    const now = clock.mark()
+    s.firstByteAt = s.firstByteAt ?? now
     s.checkAt = now + live.idleMs
-    s.retryAt = 0
+    s.retryAt = null
   } else if (live != null && !p.done && !s.done) {
     const cut = livenessStep(s, live)
     if (cut != null) {
@@ -616,12 +615,13 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
     s.done = true
     if (p.error != "") {
       const cut = wirefault.transport("cut_off")
-      const silent = p.fault == "timeout" && (s.http.deadline == 0 || clock.now() < s.http.deadline)
+      const deadline = s.http.deadline
+      const silent = p.fault == "timeout" && (deadline == null || clock.mark() < deadline)
       const code = !silent ? "read-failed" : s.heard ? "idle-timeout" : "silent-after-headers"
       const unreached = wirefault.transport(p.error)
       let fault: dialog.Fault = s.head ? { ...cut, code, cut: { events: s.events, blocks: 0, silentMs: silent ? (s.heard || s.quietMs == 0 ? s.idleMs : s.quietMs) : 0, words: p.error } } : s.budgeted && p.fault == "timeout" ? { kind: "timeout", message: REQUEST_TIMED_OUT, retryMs: -1 } : p.system == "" ? unreached : { ...unreached, code: p.system }
       if (s.target.wire == "responses" && s.target.family == "openai") {
-        fault.forensics = streamCutForensics.streamCutForensicsWords(streamCutForensics.composeStreamCutForensics(s.tally, clock.now(), s.events, s.responses.items.filter(item => item.done).length, s.headers, p.system != "" ? `${p.error} (${p.system})` : p.error))
+        fault.forensics = streamCutForensics.streamCutForensicsWords(streamCutForensics.composeStreamCutForensics(s.tally, clock.mark(), s.events, s.responses.items.filter(item => item.done).length, s.headers, p.system != "" ? `${p.error} (${p.system})` : p.error))
       }
       s.fault = fault
       out.push(failure(fault))
@@ -766,7 +766,7 @@ function deliver(mut s: Stream, p: Pull): dialog.Event[] uses clock, network, ra
   const turning = s.cursor
   if (turning != null) {
     let turn = turning
-    const said = cursorTurn.read(turn, String.fromCharCode(...p.body), clock.now())
+    const said = cursorTurn.read(turn, String.fromCharCode(...p.body), clock.mark())
     s.cursor = turn
     if (turn.finished && !s.done) {
       shut(s)
@@ -891,9 +891,7 @@ function pullHttp(mut s: Http, cap: int, expected?: httpwire.BodyMode): Pull use
   const tls = s.tls
   if (tls != null) {
     let c = tls
-    if (s.deadline != 0) {
-      c.deadline = s.deadline
-    }
+    c.deadline = s.deadline ?? c.deadline
     if (c.http.expected == null && expected != null) {
       c.http.expected = expected
       c.stream = events.start("model")
@@ -905,9 +903,7 @@ function pullHttp(mut s: Http, cap: int, expected?: httpwire.BodyMode): Pull use
   const loop = s.loop
   if (loop != null) {
     let c = loop
-    if (s.deadline != 0) {
-      c.deadline = s.deadline
-    }
+    c.deadline = s.deadline ?? c.deadline
     if (c.http.expected == null && expected != null) {
       c.http.expected = expected
       c.stream = events.start("model")
@@ -919,13 +915,14 @@ function pullHttp(mut s: Http, cap: int, expected?: httpwire.BodyMode): Pull use
   return { body: [], messages: [], status: "", media: "", done: true, fault: "", error: "", code: 0, retry: "", headers: new Map(), system: "" }
 }
 
-function silenceWatch(plan: SelfHosted, firstMs: int, now: int): Silence {
-  return { plan, probe: null, firstMs, since: now, fenceAt: 0, due: now + firstMs, extended: false }
+function silenceWatch(plan: SelfHosted, firstMs: int, now: clock.Mark): Silence {
+  return { plan, probe: null, firstMs, since: now, fenceAt: null, due: now + firstMs, extended: false }
 }
 
 function silenceGlance(watch: Silence, cap: int): int uses clock {
-  const due = watch.fenceAt > 0 ? min(watch.fenceAt, watch.due) : watch.due
-  const wait = watch.probe != null ? RELAY_GLANCE_MS : max(1, due - clock.now())
+  const fenceAt = watch.fenceAt
+  const due = fenceAt != null && fenceAt < watch.due ? fenceAt : watch.due
+  const wait = watch.probe != null ? RELAY_GLANCE_MS : max(1, due - clock.mark())
   return cap > 0 ? min(cap, wait) : wait
 }
 
@@ -939,12 +936,12 @@ function stopProbe(mut watch: Silence) uses network {
   watch.probe = null
 }
 
-function heardFromServer(mut watch: Silence, now: int, idleMs: int, fence: bool) uses network {
+function heardFromServer(mut watch: Silence, now: clock.Mark, idleMs: int, fence: bool) uses network {
   stopProbe(watch)
   watch.since = now
   watch.extended = false
   watch.due = now + idleMs
-  watch.fenceAt = fence && watch.plan.fenceMs > 0 ? now + watch.plan.fenceMs : 0
+  watch.fenceAt = fence && watch.plan.fenceMs > 0 ? now + watch.plan.fenceMs : null
 }
 
 function openProbe(plan: SelfHosted, slotsStatus: int | null, retried: bool): Probe | null uses clock, network {
@@ -953,7 +950,7 @@ function openProbe(plan: SelfHosted, slotsStatus: int | null, retried: bool): Pr
   if (at == null) {
     return null
   }
-  let http: Http = { tls: null, loop: null, deadline: clock.now() + plan.probeMs }
+  let http: Http = { tls: null, loop: null, deadline: clock.mark() + plan.probeMs }
   sendAs(http, at, "GET", plan.headers, "", plan.probeMs)
   return { http, body: [], retried, slotsStatus }
 }
@@ -1003,8 +1000,10 @@ function probeReading(mut watch: Silence): LivenessReading | null uses clock, ne
 }
 
 function silenceStep(mut watch: Silence, model: string, head: bool, heard: bool, idleMs: int, count: int): dialog.Fault | null uses clock, network {
-  const now = clock.now()
-  if (now < watch.due && (watch.fenceAt == 0 || now < watch.fenceAt)) {
+  const now = clock.mark()
+  const fenceAt = watch.fenceAt
+  const fence = fenceAt != null && now >= fenceAt
+  if (now < watch.due && !fence) {
     return null
   }
   const reading = probeReading(watch)
@@ -1012,8 +1011,7 @@ function silenceStep(mut watch: Silence, model: string, head: bool, heard: bool,
     return null
   }
   const plan = watch.plan
-  const silentMs = max(0, now - watch.since)
-  const fence = watch.fenceAt > 0 && now >= watch.fenceAt
+  const silentMs = now - watch.since
   if (fence) {
     watch.fenceAt = now + plan.fenceMs
   }
@@ -1039,29 +1037,31 @@ function silenceStep(mut watch: Silence, model: string, head: bool, heard: bool,
 }
 
 function livenessGlance(s: Stream, live: Liveness, cap: int): int uses clock {
-  const due = min(s.retryAt > 0 ? s.retryAt : s.checkAt, s.sentAt + live.capMs)
-  const wait = max(1, due - clock.now())
+  const now = clock.mark()
+  const wait = max(1, min((s.retryAt ?? s.checkAt) - now, live.capMs - (now - s.sentAt)))
   return cap > 0 ? min(cap, wait) : wait
 }
 
 function livenessStep(mut s: Stream, live: Liveness): dialog.Fault | null uses clock, network {
-  const now = clock.now()
-  const phase = s.firstByteAt > 0 ? "writing" : "ingesting"
+  const now = clock.mark()
+  const phase = s.firstByteAt != null ? "writing" : "ingesting"
   if (now - s.sentAt >= live.capMs) {
     const words = live.cap(now - s.sentAt, phase)
     return { kind: "timeout", code: live.capCode, message: words, said: words, retryMs: -1, retryable: false }
   }
   const later = phase == "ingesting" ? live.extendMs : live.recheckMs
-  if (s.retryAt > 0) {
-    if (now < s.retryAt) {
+  const retryAt = s.retryAt
+  if (retryAt != null) {
+    if (now < retryAt) {
       return null
     }
-    s.retryAt = 0
+    s.retryAt = null
     if (!answers(live)) {
-      const words = live.dead(clock.now() - s.askedAt, phase)
+      const end = clock.mark()
+      const words = live.dead(end - (s.askedAt ?? end), phase)
       return { kind: "timeout", code: live.deadCode, message: words, said: words, retryMs: -1, retryable: false }
     }
-    s.checkAt = clock.now() + later
+    s.checkAt = clock.mark() + later
     return null
   }
   if (now < s.checkAt) {
@@ -1069,9 +1069,9 @@ function livenessStep(mut s: Stream, live: Liveness): dialog.Fault | null uses c
   }
   s.askedAt = now
   if (answers(live)) {
-    s.checkAt = clock.now() + later
+    s.checkAt = clock.mark() + later
   } else {
-    s.retryAt = clock.now() + live.retryGapMs
+    s.retryAt = clock.mark() + live.retryGapMs
   }
   return null
 }
@@ -1208,8 +1208,9 @@ function finish(mut s: Stream): dialog.Reply uses clock, network, random {
   reply.parts = parts
   reply.headers = s.headers
   reply.via = s.via
-  if (s.liveness != null && s.firstByteAt > 0) {
-    reply.ingestMs = s.firstByteAt - s.sentAt
+  const firstByteAt = s.firstByteAt
+  if (s.liveness != null && firstByteAt != null) {
+    reply.ingestMs = firstByteAt - s.sentAt
   }
   return reply
 }

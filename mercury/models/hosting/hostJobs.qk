@@ -108,6 +108,8 @@ function hostLogTail(record: hostStore.HostRecord): string uses files {
 const QUOTA = regex.compile("\"(minute|hour|day)\";q=(\\d+)", "")
 const STALL_MS = 600000
 
+type Progress = { at: int, seen: clock.Mark }
+
 let nextSweep = 0
 let sweeps: Set<string> = new Set()
 
@@ -151,7 +153,22 @@ function startJob(record: hostStore.HostRecord): string uses files, shell, clock
   return serviceManager.startService(spec, record.sessionId ?? "host", null).error
 }
 
-function sweepHostJobs(records: hostStore.HostRecord[]) uses files, shell, clock, random {
+function progressed(records: hostStore.HostRecord[], given: Map<string, Progress>): Map<string, Progress> uses clock {
+  let progress: Map<string, Progress> = new Map()
+  for (const record of records) {
+    const at = record.advancedAt ?? 0
+    const before = given.get(record.id)
+    progress.set(record.id, before != null && before.at == at ? before : { at, seen: clock.mark() })
+  }
+  return progress
+}
+
+function standsStill(record: hostStore.HostRecord, progress: Map<string, Progress>): bool uses clock {
+  const last = progress.get(record.id)
+  return last != null && clock.mark() - last.seen >= STALL_MS
+}
+
+function sweepHostJobs(records: hostStore.HostRecord[], progress: Map<string, Progress>) uses files, shell, clock, random {
   for (const record of records) {
     const state = record.jobState
     if (record.externalJob != null || state == null || state == "stopped") {
@@ -182,7 +199,7 @@ function sweepHostJobs(records: hostStore.HostRecord[]) uses files, shell, clock
       hostNotices.hostNotice(current, "failed", words)
       continue
     }
-    if (bank && moving && clock.now() - (record.advancedAt ?? 0) >= STALL_MS) {
+    if (bank && moving && standsStill(record, progress)) {
       hostNotices.hostNotice(record, "stalled", bankWords(record, `has not advanced since ${dates.iso(record.advancedAt ?? 0)} (${record.step ?? "undefined"})`))
       continue
     }
@@ -202,7 +219,7 @@ function sweepHostJobs(records: hostStore.HostRecord[]) uses files, shell, clock
       hostNotices.hostNotice(current, "failed", `${current.name}${itemGap.GAP}${words}`)
       continue
     }
-    if ((moving && (!alive || clock.now() - (record.advancedAt ?? 0) >= STALL_MS)) || (state == "ready" && !alive)) {
+    if ((moving && (!alive || standsStill(record, progress))) || (state == "ready" && !alive)) {
       const dropped = state == "ready"
       if (!alive) {
         setState(record.id, "failed", dropped ? "The tunnel to the machine closed." : "Setup stopped before finishing.")
@@ -235,6 +252,7 @@ function hostJobSweep(key: string) uses files, shell, network, clock, random, sc
   const pods = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "pods"))
   const watcher = catch files.watch(pods, false)
   let watched: Map<string, hostIdle.IdleMark> = new Map()
+  let progress: Map<string, Progress> = new Map()
   while (!sweepStopped(key)) {
     const records: hostStore.HostRecord[] = hostStore.hostRecords() catch {
       []
@@ -242,8 +260,9 @@ function hostJobSweep(key: string) uses files, shell, network, clock, random, sc
     const live = records.some(record => record.jobState == "queued" || record.jobState == "starting" || record.jobState == "running")
     const idle = records.some(record => record.jobState == "paused" || record.jobState == "ready")
     if (records.length > 0 && controlSocket.ownsControlPlaneSync()) {
-      sweepHostJobs(records)
-      watched = hostIdle.sweepHostIdle(records, watched).watched
+      progress = progressed(records, progress)
+      sweepHostJobs(records, progress)
+      watched = hostIdle.sweepHostIdle(records, watched)
     }
     const wait = live ? 1000 : !watcher.ok ? 15000 : idle ? hostIdle.HOST_IDLE_POLL_MS : 3600000
     if (watcher.ok && !live) {

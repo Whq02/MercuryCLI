@@ -63,7 +63,7 @@ function request(mut s: Session, method: string, params: string): json.Value use
   s.id += 1
   const body = `{"jsonrpc":"2.0","id":${s.id},"method":${json.stringify(method)},"params":${params}}`
   if (rpcChild.send(s.channel, body)) {
-    const deadline = clock.now() + ANSWER_DEADLINE_MS
+    const deadline = clock.awake() + ANSWER_DEADLINE_MS
     while (!s.channel.ended) {
       const read = rpcChild.pump(s.channel, 1000, deadline) catch (e: rpcChild.Overdue) {
         rpcChild.close(s.channel)

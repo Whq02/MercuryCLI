@@ -17,8 +17,7 @@ function decideQuietCheck(cache: UpdateNoticeCacheV1 | null, nowMs: int, running
   if (cache == null || cache.runningVersion != runningVersion) {
     return { action: "check" }
   }
-  const fresh = nowMs - cache.checkedAtMs >= 0 && nowMs - cache.checkedAtMs < UPDATE_NOTICE_DAILY_MS
-  if (!fresh) {
+  if (!stampOrder.fresh(cache.checkedAtMs, UPDATE_NOTICE_DAILY_MS, nowMs)) {
     return { action: "check" }
   }
   const available = cache.available

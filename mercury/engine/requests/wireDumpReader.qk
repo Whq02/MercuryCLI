@@ -40,6 +40,7 @@ function rejection(sent: string, at: route.Origin, headers: Map<string, string>)
 
 type WireReader = {
   at: int,
+  began: clock.Mark,
   path: string,
   sent: string,
   source: string,
@@ -73,17 +74,17 @@ function sourceOf(target: route.Target, request: dialog.Request): string {
   return target.family
 }
 
-function openReader(target: route.Target, request: dialog.Request, path: string, sent: string, at: int): WireReader | null {
+function openReader(target: route.Target, request: dialog.Request, path: string, sent: string): WireReader | null uses clock {
   if (request.wireDump != true || !dumped(target, path)) {
     return null
   }
-  return { at, path, sent, source: sourceOf(target, request), head: false, status: 0, firstByteMs: 0, contentType: "", usage: null, transformations: null, model: null, stop: null, stopSeen: false, text: "", error: null }
+  return { at: clock.now(), began: clock.mark(), path, sent, source: sourceOf(target, request), head: false, status: 0, firstByteMs: 0, contentType: "", usage: null, transformations: null, model: null, stop: null, stopSeen: false, text: "", error: null }
 }
 
-function headed(mut r: WireReader, status: int, contentType: string, now: int) {
+function headed(mut r: WireReader, status: int, contentType: string) uses clock {
   r.head = true
   r.status = status
-  r.firstByteMs = now - r.at
+  r.firstByteMs = clock.mark() - r.began
   r.contentType = contentType
 }
 

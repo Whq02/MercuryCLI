@@ -54,10 +54,10 @@ function send(mut c: Channel, body: string): bool uses shell, network {
   }
 }
 
-type Overdue = { until: int }
+type Overdue = { until: clock.Awake }
 
-function pump(mut c: Channel, limitMs: int, until: int): Pumped uses shell, network, clock fails Overdue {
-  const left = until - clock.now()
+function pump(mut c: Channel, limitMs: int, until: clock.Awake): Pumped uses shell, network, clock fails Overdue {
+  const left = until - clock.awake()
   if (left <= 0 && !c.ended && c.held < c.wanted) {
     fail Overdue { until }
   }

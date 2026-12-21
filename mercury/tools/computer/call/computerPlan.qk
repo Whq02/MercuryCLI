@@ -462,7 +462,7 @@ function challengeVerdict(input: computerSchema.ComputerInput, front: desktopDri
   if (rule != null && rule.ruleBehavior == "deny") {
     return { verdict: "deny", text: computerResult.join([ruleReason.ruleSentence("Trying a human-verification challenge", "deny", rule), computerResultWords.CHALLENGE_DENIED]) }
   }
-  if (computerGrant.challengeGranted(processState.getSessionId(), windowOf(front), clock.now()) != null || (rule != null && rule.ruleBehavior == "allow") || permissionMode.modeBypassesPermissions(context.mode)) {
+  if (computerGrant.challengeGranted(processState.getSessionId(), windowOf(front)) != null || (rule != null && rule.ruleBehavior == "allow") || permissionMode.modeBypassesPermissions(context.mode)) {
     return { verdict: "allow" }
   }
   return {
@@ -481,7 +481,7 @@ function challengeAction(action: string): string {
 }
 
 function captchaLine(tree: desktopDriver.DesktopTree, app: desktopDriver.DesktopApplication): computerResult.Words uses random, clock {
-  const note = captcha.captchaNote(captcha.treeSight(tree, app.bounds), computerGrant.challengeGranted(processState.getSessionId(), windowOf(app), clock.now()) != null)
+  const note = captcha.captchaNote(captcha.treeSight(tree, app.bounds), computerGrant.challengeGranted(processState.getSessionId(), windowOf(app)) != null)
   return note == null ? "" : computerResult.join(["\n", note])
 }
 

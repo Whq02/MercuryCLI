@@ -104,7 +104,7 @@ function sourceState(record: Map<string, json.Value>, now: int): string uses fil
   const at = dates.parse(checked) catch {
     return "ok"
   }
-  return now - at > STALE_AFTER_MS ? "stale" : "ok"
+  return stampOrder.fresh(at, STALE_AFTER_MS, now) ? "ok" : "stale"
 }
 
 function sourceStateReason(record: Map<string, json.Value>): string | null uses files {

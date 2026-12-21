@@ -70,6 +70,10 @@ function sameCheck(a: CheckObservation, b: CheckObservation): bool {
   return a.kind == b.kind && x?.command == y?.command && x?.dir == y?.dir && x?.scope == y?.scope && json.stringify(x?.tests ?? null) == json.stringify(y?.tests ?? null)
 }
 
+function landedDuring(at: int, run: CheckObservation): bool {
+  return at > (run.check?.startedAt ?? run.at) && at <= run.at
+}
+
 function reconcileChecks<T, D, F>(pending: T[], given: T, seen: (row: T) => CheckObservation, current: () => bool uses D fails F): Reconciled<T> uses D fails F {
   const step = seen(given)
   if (step.outcome == "failed" || step.outcome == "indeterminate") {
@@ -91,11 +95,10 @@ function reconcileChecks<T, D, F>(pending: T[], given: T, seen: (row: T) => Chec
   if (pending.length == 0 || step.outcome != "ok" || check == null) {
     return { outstanding: pending.slice(), resolved: 0 }
   }
-  const start = check.startedAt ?? step.at
   let outstanding: T[] = []
   for (const row of pending) {
     const failure = seen(row)
-    if (start < failure.at || !covers(failure, step)) {
+    if (landedDuring(failure.at, step) || !covers(failure, step)) {
       outstanding.push(row)
     }
   }

@@ -137,14 +137,14 @@ door function halting(actor: string, owner: string): bool {
   return halts.includes(`${actor}\t${owner}`)
 }
 
-function wait(actor: string, owner: string, serial: int, seat: string, until: int): string uses clock fails Fell {
+function wait(actor: string, owner: string, serial: int, seat: string, until: clock.Awake): string uses clock fails Fell {
   let halted = false
   while (true) {
     const reply = collect(serial)
     if (reply != null) {
       return reply
     }
-    if (fallen(actor) || clock.now() >= until) {
+    if (fallen(actor) || clock.awake() >= until) {
       return ""
     }
     if (!halted && crew.halted(seat)) {

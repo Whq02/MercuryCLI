@@ -199,7 +199,7 @@ function request(mut session: Worker, lang: grammarRegistry.GrammarRegistryEntry
   const warmup = baseline && session.languages.size == 0 ? grammarFacility.grammarBytes("tree-sitter-python.wasm") ?? "" : ""
   const header = `[${json.stringify(name)},${runtime.length},${grammar.length},${json.stringify(candidates)},${baseline},${warmup.length}]\n`
   if (rpcChild.send(session.channel, `${header}${runtime}${grammar}${warmup}${source}`)) {
-    const deadline = clock.now() + ANSWER_DEADLINE_MS
+    const deadline = clock.awake() + ANSWER_DEADLINE_MS
     while (!session.channel.ended) {
       const read = rpcChild.pump(session.channel, 1000, deadline) catch (e: rpcChild.Overdue) {
         fail grammarFacility.Unavailable { note: `the grammar host gave no ${name} tree within ${ANSWER_DEADLINE_MS / 1000} s` }

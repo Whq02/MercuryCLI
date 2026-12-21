@@ -125,7 +125,7 @@ door function suggesterSettled(query: string, items: SuggestionItem[]) {
   suggesterItems = items
 }
 
-function runFileSuggester(command: string, query: string, now: int): SuggestionItem[] uses files, shell, clock, random, screen, secrets {
+function runFileSuggester(command: string, query: string): SuggestionItem[] uses files, shell, clock, random, screen, secrets {
   const sessionId = processState.getSessionId()
   let fields: Map<string, json.Value> = new Map()
   fields.set("session_id", { kind: "string", string: sessionId })
@@ -134,7 +134,7 @@ function runFileSuggester(command: string, query: string, now: int): SuggestionI
   fields.set("query", { kind: "string", string: query })
   const payload: json.Value = { kind: "map", map: fields }
   const run: commandRunner.CommandHookRun = { command, shell: "bash", name: "files.suggester", event: "files.suggester", index: 0, payloadJson: json.stringify(payload), timeoutMs: FILE_SUGGESTER_TIMEOUT_MS, source: { kind: "settings", layer: "", name: "", id: "", root: "" }, cwd: filesCwd.getCwd("") }
-  const end = commandRunner.finishCommandHook(commandRunner.startCommandHook(run, sessionId, now), now)
+  const end = commandRunner.finishCommandHook(commandRunner.startCommandHook(run, sessionId))
   if (end.kind != "exited" || end.code != 0) {
     if (end.ending.detail != null) {
       debugLog.logForDebugging(`files.suggester failed: ${end.ending.detail}`, "error")

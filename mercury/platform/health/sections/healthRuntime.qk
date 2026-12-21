@@ -142,7 +142,7 @@ function shellCheck(): healthReport.CheckResult uses files, shell, clock, random
   return row.fix == "" ? { status: row.status, evidence: row.evidence } : { status: row.status, evidence: row.evidence, fix: row.fix }
 }
 
-function crashReports(): healthReport.CheckResult uses files, shell {
+function crashReports(): healthReport.CheckResult uses files, shell, clock {
   const reports = crashReport.readCrashReportsStrict(3)
   if (reports.length == 0) {
     return { status: "ok", evidence: "none recorded" }

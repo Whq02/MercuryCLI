@@ -40,10 +40,10 @@ door function request(r: Request, addresses?: string[]): Response uses network f
 }
 
 function download(url: string, path: string, deadlineMs: int, maxBytes: int): Downloaded uses network, files fails Unreachable | TimedOut | Untrusted | Closed | NotFound | Denied {
-  const until = network.now() + deadlineMs
+  const until = network.mark() + deadlineMs
   let from = url
   for (let hop = 0; hop <= 20; hop += 1) {
-    const left = until - network.now()
+    const left = until - network.mark()
     if (left <= 0) {
       fail TimedOut { ms: deadlineMs }
     }
@@ -73,11 +73,11 @@ function download(url: string, path: string, deadlineMs: int, maxBytes: int): Do
 }
 
 function resume(r: Request, path: string, deadlineMs: int, maxBytes: int, stopped?: () => bool, checksum?: "sha256" | "deferred"): Downloaded uses network, files fails Unreachable | TimedOut | Untrusted | Closed | NotFound | Denied {
-  const until = network.now() + deadlineMs
+  const until = network.mark() + deadlineMs
   const first = target(r.url)
   let from = r.url
   for (let hop = 0; hop <= 20; hop += 1) {
-    const left = until - network.now()
+    const left = until - network.mark()
     if (left <= 0) {
       fail TimedOut { ms: deadlineMs }
     }
@@ -102,7 +102,7 @@ function resume(r: Request, path: string, deadlineMs: int, maxBytes: int, stoppe
     let begun = false
     let pieces: string[] = []
     let pending = 0
-    let flushAt = network.now() + 1000
+    let flushAt = network.mark() + 1000
     try {
       while (!h.ended && bytes <= maxBytes && (code(h) == 0 || code(h) >= 200 && code(h) < 300)) {
         if (stopped != null && stopped()) {
@@ -121,12 +121,12 @@ function resume(r: Request, path: string, deadlineMs: int, maxBytes: int, stoppe
             pending += got.length
           }
         }
-        if (pending >= 4194304 || (pending > 0 && network.now() >= flushAt)) {
+        if (pending >= 4194304 || (pending > 0 && network.mark() >= flushAt)) {
           const chunk = pieces.join("")
           pieces = []
           pending = 0
           files.append(path, chunk)
-          flushAt = network.now() + 1000
+          flushAt = network.mark() + 1000
         }
       }
     } finally {

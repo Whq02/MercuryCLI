@@ -1,6 +1,6 @@
 const GLANCE = 50
 
-type BackgroundHook = { id: string, name: string, event: string, source: hookAnswer.HookSource, wake: bool, run: commandRunner.CommandHookRun, sessionId: string, startedAt: int }
+type BackgroundHook = { id: string, name: string, event: string, source: hookAnswer.HookSource, wake: bool, run: commandRunner.CommandHookRun, sessionId: string }
 
 let running: string[] = []
 let ending: bool = false
@@ -54,24 +54,20 @@ function readBackgroundAnswer(hook: BackgroundHook, stdout: string, stderr: stri
 }
 
 function watched(hook: BackgroundHook): int uses files, shell, clock, random, screen, secrets {
-  const started = commandRunner.startCommandHook(hook.run, hook.sessionId, hook.startedAt)
+  const started = commandRunner.startCommandHook(hook.run, hook.sessionId)
   let end = started.end
   while (end == null) {
-    const now = clock.now()
     if (asked()) {
-      if (started.child >= 0) {
-        shell.stop(started.child)
-      }
-      end = { kind: "ended", code: 143, stdout: "", stderr: "", durationMs: now - hook.startedAt, ending: { status: "failed", class: "cancelled", exit_code: 143, detail: null } }
-    } else if (now >= started.deadline) {
-      end = commandRunner.finishCommandHook(started, now)
+      end = commandRunner.cancelCommandHook(started)
+    } else if (clock.awake() >= started.deadline) {
+      end = commandRunner.finishCommandHook(started)
     } else {
       try {
         const out = shell.wait(started.child, GLANCE)
-        end = { kind: "exited", code: out.code, stdout: commandRunner.bounded(out.stdout), stderr: commandRunner.bounded(out.stderr), durationMs: clock.now() - hook.startedAt, ending: { status: "ok", class: "", exit_code: out.code, detail: null } }
+        end = { kind: "exited", code: out.code, stdout: commandRunner.bounded(out.stdout), stderr: commandRunner.bounded(out.stderr), durationMs: clock.awake() - started.began, ending: { status: "ok", class: "", exit_code: out.code, detail: null } }
       } catch (e: shell.TimedOut) {
       } catch (e: shell.Closed) {
-        end = commandRunner.finishCommandHook(started, clock.now())
+        end = commandRunner.finishCommandHook(started)
       }
     }
   }

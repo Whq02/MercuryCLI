@@ -18,10 +18,7 @@ type ToolJudged = { verdict: ToolVerdict | null, why: string }
 
 type TurnJudged = { verdict: TurnVerdict | null, why: string }
 
-type Judging = { token: int, ticket: int }
-
 const DEFAULT_GUARD_TIMEOUT_MS = 5000
-const GUARD_NAP = 1
 const GUARD_CUT = "the guard was cut"
 
 cache(256) let unjudgedSaid: Set<string> = new Set()
@@ -100,36 +97,6 @@ door function firstUnjudged(said: string): bool {
   return true
 }
 
-door function toolJudging(judge: (call: ToolCallUnderGuard) => ToolVerdict uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted, call: ToolCallUnderGuard): Judging uses files, shell, screen, network, clock, random, secrets {
-  const ticket = jobs.signal()
-  return { token: jobs.kept(spawn toolJudge(judge, call, ticket)), ticket }
-}
-
-door function turnJudging(judge: (history: dialog.Turn[]) => TurnVerdict uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted, history: dialog.Turn[]): Judging uses files, shell, screen, network, clock, random, secrets {
-  const ticket = jobs.signal()
-  return { token: jobs.kept(spawn turnJudge(judge, history, ticket)), ticket }
-}
-
-function toolJudge(judge: (call: ToolCallUnderGuard) => ToolVerdict uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted, call: ToolCallUnderGuard, ticket: int): ToolVerdict uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted {
-  const verdict = judge(call)
-  jobs.wake(ticket)
-  return verdict
-}
-
-function turnJudge(judge: (history: dialog.Turn[]) => TurnVerdict uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted, history: dialog.Turn[], ticket: int): TurnVerdict uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted {
-  const verdict = judge(history)
-  jobs.wake(ticket)
-  return verdict
-}
-
-door function judgingEnded(token: int): bool {
-  return jobs.ended(token)
-}
-
-door function judgingCut(token: int) {
-  jobs.cancel(token)
-}
-
 door function toolJudged(token: int): ToolJudged uses files, shell, screen, network, clock, random, secrets {
   const job: Job<ToolVerdict> | null = jobs.taken(token)
   if (job == null) {
@@ -154,26 +121,20 @@ door function turnJudged(token: int): TurnJudged uses files, shell, screen, netw
   }
 }
 
-function settled(judging: Judging, timeoutMs: int, seat: string): bool uses clock {
-  const until = clock.ticks() + timeoutMs * 1000000
-  while (!judgingEnded(judging.token)) {
-    if (clock.ticks() >= until || crew.halted(seat)) {
-      judgingCut(judging.token)
-      return false
-    }
-    clock.wait(judging.ticket, GUARD_NAP)
-  }
-  return true
+function settled(judging: int, timeoutMs: int, seat: string): bool uses clock {
+  return keptWork.settled(judging, clock.mark() + timeoutMs, () => crew.halted(seat)) == "ended"
 }
 
 function toolJudgement(guard: ToolGuard, call: ToolCallUnderGuard): ToolJudged uses files, shell, screen, network, clock, random, secrets {
-  const judging = toolJudging(guard.judge, call)
-  return settled(judging, guard.timeoutMs ?? DEFAULT_GUARD_TIMEOUT_MS, call.seat) ? toolJudged(judging.token) : { verdict: null, why: GUARD_CUT }
+  const judge = guard.judge
+  const judging = keptWork.started(() => judge(call))
+  return settled(judging, guard.timeoutMs ?? DEFAULT_GUARD_TIMEOUT_MS, call.seat) ? toolJudged(judging) : { verdict: null, why: GUARD_CUT }
 }
 
 function turnJudgement(guard: TurnGuard, history: dialog.Turn[]): TurnJudged uses files, shell, screen, network, clock, random, secrets {
-  const judging = turnJudging(guard.judge, history)
-  return settled(judging, guard.timeoutMs ?? DEFAULT_GUARD_TIMEOUT_MS, "") ? turnJudged(judging.token) : { verdict: null, why: GUARD_CUT }
+  const judge = guard.judge
+  const judging = keptWork.started(() => judge(history))
+  return settled(judging, guard.timeoutMs ?? DEFAULT_GUARD_TIMEOUT_MS, "") ? turnJudged(judging) : { verdict: null, why: GUARD_CUT }
 }
 
 function judgeToolCall(keys: string[], call: ToolCallUnderGuard): ToolCallJudgement uses files, shell, screen, network, clock, random, secrets {

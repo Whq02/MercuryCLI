@@ -925,8 +925,8 @@ function runWorktreePrepareCommand(worktreePath: string, waitsForTrust: bool): s
     })
     return null
   }
-  const started = commandRunner.startCommandHook({ command, shell: "bash", name: "workspace.worktree.prepare", event: "workspace.worktree.prepare", index: 0, payloadJson: "", timeoutMs: WORKTREE_PREPARE_TIMEOUT_MS, source: { kind: "settings", layer: "", name: "", id: "", root: "" }, cwd: worktreePath }, processState.getSessionId(), clock.now())
-  const end = commandRunner.finishCommandHook(started, clock.now())
+  const started = commandRunner.startCommandHook({ command, shell: "bash", name: "workspace.worktree.prepare", event: "workspace.worktree.prepare", index: 0, payloadJson: "", timeoutMs: WORKTREE_PREPARE_TIMEOUT_MS, source: { kind: "settings", layer: "", name: "", id: "", root: "" }, cwd: worktreePath }, processState.getSessionId())
+  const end = commandRunner.finishCommandHook(started)
   if (end.kind == "ended") {
     const detail = end.ending.detail
     const how = end.ending.class == "timed_out" ? `timed out after ${detail ?? ""} and was killed` : end.ending.class == "spawn" ? `could not run${detail != null && detail != "" ? `: ${detail}` : ""}` : end.ending.class.split("_").join(" ")

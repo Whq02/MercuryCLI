@@ -382,7 +382,7 @@ function containersFailed(client: ModalClient, id: string): bool uses files, she
     return false
   }
   const started = catch dates.parse(recordOf(id)?.startedAt ?? "")
-  const since = dates.iso(started.ok ? started.value : now - 3600000).slice(0, 19)
+  const since = dates.iso(started.ok ? started.value : now - 3600000)
   const stats = statsOf(modalCli.call(client, "server stats", [id + "/Server", "--since", since, "--json"], "read the Server statistics of " + id))
   if (stats.container_error_count < 0) {
     fail shape("server stats")

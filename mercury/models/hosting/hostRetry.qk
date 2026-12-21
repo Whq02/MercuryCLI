@@ -2,7 +2,6 @@ const STOPPED = "The operation was stopped."
 const EXHAUSTED = "Vendor read budget exhausted"
 const BUDGET_CAP_MS = 240000
 const LONGEST_WAIT_MS = 60000
-const READ_NAP_MS = 250
 
 failure HostTerminationUnconfirmed { message: string }
 
@@ -11,8 +10,6 @@ type HostReadOnly = { label: string, pauseMs: int, timeoutMs: int, deadline?: in
 type ReadFailure = { label: string, operation: string, elapsed: int, counts: Map<string, int> }
 
 type Trouble = { unanswered: bool, kind: string, retryAfterSeconds: float, status: int | null }
-
-type Reading = { token: int, ticket: int }
 
 cache(64) let failures: Map<string, ReadFailure> = new Map()
 
@@ -24,49 +21,19 @@ door function failureOf(message: string): ReadFailure | null {
   return failures.get(message)
 }
 
-door function beginRead<T, D>(read: () => T uses D fails hostVendors.VendorFailure): Reading uses D {
-  const ticket = jobs.signal()
-  return { token: jobs.kept(spawn readJob(read, ticket)), ticket }
-}
-
-door function readEnded(token: int): bool {
-  return jobs.ended(token)
-}
-
-door function cutRead(token: int) {
-  jobs.cancel(token)
-}
-
 door function settleRead<T>(token: int, settle: (job: Job<T> | null) => T fails hostVendors.VendorFailure): T fails hostVendors.VendorFailure {
   const job: Job<T> | null = jobs.taken(token)
   return settle(job)
 }
 
-function readJob<T, D>(read: () => T uses D fails hostVendors.VendorFailure, ticket: int): T uses D fails hostVendors.VendorFailure {
-  const got = catch read()
-  jobs.wake(ticket)
-  if (got.ok) {
-    return got.value
-  }
-  fail got.failure
-}
-
-function boundedRead<T, D>(read: () => T uses D fails hostVendors.VendorFailure, deadline: int, stopped: () => bool): T uses clock, D fails hostVendors.VendorFailure {
-  const reading = beginRead(read)
-  while (!readEnded(reading.token)) {
-    if (stopped()) {
-      cutRead(reading.token)
-      fail hostStore.HostFailed { message: STOPPED }
-    }
-    const left = deadline - clock.now()
-    if (left <= 0) {
-      cutRead(reading.token)
-      fail hostStore.HostFailed { message: EXHAUSTED }
-    }
-    clock.wait(reading.ticket, min(left, READ_NAP_MS))
+function boundedRead<T, D>(read: () => T uses D fails hostVendors.VendorFailure, ms: int, stopped: () => bool): T uses clock, D fails hostVendors.VendorFailure {
+  const reading = keptWork.started(read)
+  const end = keptWork.settled(reading, clock.mark() + ms, stopped)
+  if (end != "ended") {
+    fail hostStore.HostFailed { message: end == "stopped" ? STOPPED : EXHAUSTED }
   }
   const settle: (job: Job<T> | null) => T fails hostVendors.VendorFailure = awaited
-  return settleRead(reading.token, settle)
+  return settleRead(reading, settle)
 }
 
 function awaited<T>(job: Job<T> | null): T fails hostVendors.VendorFailure {
@@ -181,7 +148,7 @@ function hostJobReadOnly<T, D>(options: HostReadOnly, operation: string, read: (
       noteFailure(EXHAUSTED, { label: options.label, operation, elapsed: clock.now() - started, counts: kinds })
       fail hostStore.HostFailed { message: EXHAUSTED }
     }
-    const got = catch boundedRead(read, deadline, options.stopped)
+    const got = catch boundedRead(read, deadline - clock.now(), options.stopped)
     if (got.ok) {
       if (attempt > 0) {
         options.mark(`${options.label} ${operation} read recovered${itemGap.GAP}continuing`)

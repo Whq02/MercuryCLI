@@ -144,19 +144,11 @@ function persistCrashReport(what: string, where: string, origin: CrashOrigin, su
     return
   }
   noteWritten(file)
-  let all: string[] = []
-  try {
-    for (const entry of files.list(dir)) {
-      if (entry.name.startsWith("crash-")) {
-        all.push(entry.name)
-      }
-    }
-  } catch (listErr) {
+  const all = reportNames(dir, now) catch (listErr) {
     debugLog.logForDebugging(`[crashReport] prune listing failed: ${listErr}`, "debug")
     return
   }
-  all.sort()
-  for (const stale of all.slice(0, Math.max(0, all.length - KEEP))) {
+  for (const stale of all.slice(KEEP)) {
     files.remove(paths.join(filesPath.style(), dir, stale)) catch (pruneErr) {
       debugLog.logForDebugging(`[crashReport] prune failed for ${stale}: ${pruneErr}`, "debug")
     }
@@ -185,26 +177,17 @@ function summaryOf(file: string): CrashReportSummary uses files {
   }
 }
 
-function readCrashReportsStrict(limit: int): CrashReportSummary[] uses files, shell fails files.Denied {
-  const dir = crashReportDir()
+function reportNames(dir: string, now: int): string[] uses files fails files.Denied {
   const entries = files.list(dir) catch (e: files.NotFound) {
     return []
   }
-  let names: string[] = []
-  for (const entry of entries) {
-    if (entry.name.startsWith("crash-") && entry.name.endsWith(".json")) {
-      names.push(entry.name)
-    }
-  }
-  names.sort()
-  names.reverse()
-  return names.slice(0, limit).map(name => summaryOf(paths.join(filesPath.style(), dir, name)))
+  const names = entries.map(entry => entry.name).filter(name => name.startsWith("crash-") && name.endsWith(".json"))
+  return stampOrder.newestFirst(names, `crash-${now}~`)
 }
 
-function listCrashReports(limit: int = 20): CrashReportSummary[] uses files, shell {
-  return readCrashReportsStrict(limit) catch {
-    return []
-  }
+function readCrashReportsStrict(limit: int): CrashReportSummary[] uses files, shell, clock fails files.Denied {
+  const dir = crashReportDir()
+  return reportNames(dir, clock.now()).slice(0, limit).map(name => summaryOf(paths.join(filesPath.style(), dir, name)))
 }
 
 function transcriptIfPresent(dir: string, sessionId: string): string | null uses files {
@@ -365,30 +348,20 @@ function resolveCrashTranscript(report: CrashReportSummary, opts: CrashTranscrip
   return null
 }
 
-function unnoticedCrashReports(): CrashReportSummary[] uses files, shell fails files.Denied {
-  const dir = crashReportDir()
-  let noticedAt = 0
+function unnoticedCrashReports(): CrashReportSummary[] uses files, shell, clock fails files.Denied {
+  let told: string[] = []
   try {
-    noticedAt = files.stat(paths.join(filesPath.style(), dir, NOTICE_MARKER)).modified
+    told = files.read(paths.join(filesPath.style(), crashReportDir(), NOTICE_MARKER)).split("\n")
   } catch (e: files.NotFound) {
   }
-  let out: CrashReportSummary[] = []
-  for (const report of readCrashReportsStrict(KEEP)) {
-    try {
-      if (files.stat(report.file).modified > noticedAt) {
-        out.push(report)
-      }
-    } catch (e: files.NotFound) {
-    }
-  }
-  return out
+  return readCrashReportsStrict(KEEP).filter(report => !told.includes(paths.basename(filesPath.style(), report.file)))
 }
 
 function markCrashReportsNoticed() uses files, shell, clock {
   const dir = crashReportDir()
   try {
     folders.make(dir)
-    files.write(paths.join(filesPath.style(), dir, NOTICE_MARKER), dates.format(clock.now()) ?? "")
+    files.write(paths.join(filesPath.style(), dir, NOTICE_MARKER), reportNames(dir, clock.now()).join("\n"))
   } catch {
   }
 }

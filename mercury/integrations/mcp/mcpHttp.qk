@@ -323,7 +323,7 @@ function handle(conn: mcpClient.Conn, message: json.Value, id: string): mcpClien
 
 function connect(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
   const timeoutMs = mcpLimits.connectTimeoutMs()
-  const deadline = clock.now() + timeoutMs
+  const deadline = clock.awake() + timeoutMs
   let conn = mcpClient.fresh(name, config, "pending")
   mcpClient.keep(conn)
   const probe = exchange(conn, protocolClient.probeRequest(mcpClient.PROBE_ID, protocolClient.MODERN_PROTOCOL_VERSION), json.stringify({ kind: "string", string: mcpClient.PROBE_ID }), timeoutMs + 1000, null)

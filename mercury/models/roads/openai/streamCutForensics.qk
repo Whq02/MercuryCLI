@@ -6,7 +6,7 @@ const SENT_WORDS_CAP = 200
 
 const PROTOCOL_WORDS = "HTTP/1.1 (the dispatcher allows no HTTP/2)"
 
-type Tally = { startedAtMs: int, headersAtMs: int, lastByteAtMs: int, bytes: int, textDeltas: int, reasoningDeltas: int, toolArgumentDeltas: int, last: string, requestBytes: int }
+type Tally = { startedAt: clock.Mark, headersAt: clock.Mark, lastByteAt: clock.Mark, bytes: int, textDeltas: int, reasoningDeltas: int, toolArgumentDeltas: int, last: string, requestBytes: int }
 
 type StreamCutForensicsV1 = {
   protocol: string,
@@ -26,8 +26,8 @@ type StreamCutForensicsV1 = {
   cause?: string
 }
 
-function opened(nowMs: int, requestBytes: int): Tally {
-  return { startedAtMs: nowMs, headersAtMs: nowMs, lastByteAtMs: nowMs, bytes: 0, textDeltas: 0, reasoningDeltas: 0, toolArgumentDeltas: 0, last: "", requestBytes }
+function opened(now: clock.Mark, requestBytes: int): Tally {
+  return { startedAt: now, headersAt: now, lastByteAt: now, bytes: 0, textDeltas: 0, reasoningDeltas: 0, toolArgumentDeltas: 0, last: "", requestBytes }
 }
 
 function heard(mut tally: Tally, events: dialog.Event[]) {
@@ -92,12 +92,12 @@ function streamCutPhaseOf(last: string, events: int): string {
   return "between-items"
 }
 
-function composeStreamCutForensics(tally: Tally, nowMs: int, events: int, itemsSettled: int, headers: Map<string, string>, cause: string): StreamCutForensicsV1 {
+function composeStreamCutForensics(tally: Tally, now: clock.Mark, events: int, itemsSettled: int, headers: Map<string, string>, cause: string): StreamCutForensicsV1 {
   return {
     protocol: PROTOCOL_WORDS,
-    sinceStartMs: max(0, nowMs - tally.startedAtMs),
-    sinceHeadersMs: max(0, nowMs - tally.headersAtMs),
-    sinceLastByteMs: max(0, nowMs - tally.lastByteAtMs),
+    sinceStartMs: now - tally.startedAt,
+    sinceHeadersMs: now - tally.headersAt,
+    sinceLastByteMs: now - tally.lastByteAt,
     bytes: tally.bytes,
     events,
     textDeltas: tally.textDeltas,
