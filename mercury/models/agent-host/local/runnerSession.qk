@@ -2,7 +2,7 @@ type RunnerPlace = { id: string, target: hostSsh.SshTarget, workdir: string, wor
 
 type RunnerSeat = { name: string, team?: string, captain?: string }
 
-type RunnerLaunch = { program: string, model: string, seconds: int, capabilityFile: string, promptFile: string, seat?: RunnerSeat, codeMode?: bool }
+type RunnerLaunch = { program: string, author: runnerSync.Author, model: string, seconds: int, capabilityFile: string, promptFile: string, seat?: RunnerSeat, codeMode?: bool }
 
 type FollowHooks = {
   offset: () => int,
@@ -82,7 +82,7 @@ function launchRunner(place: RunnerPlace, launch: RunnerLaunch, stopped: () => b
   const leader = `${runnerWorkspace.publishRunnerPid(d, "group-agent")}; cd ${q(place.worktree)}; code=0; timeout -k 5 ${launch.seconds} sh -ec ${q(inner)} || code=$?; echo "$code" > ${q(`${d}/agent.exit.part`)}; mv ${q(`${d}/agent.exit.part`)} ${q(`${d}/agent.exit`)}`
   computeTransport.remote(place.target, `set -eu; umask 077; cat > ${q(`${d}/prompt`)}`, { cwd: null, inputFile: launch.promptFile, outputFile: null }, stopped)
   computeTransport.remote(place.target, `set -eu; login=$(umask); umask 077; d=${q(d)}
-git -C ${q(place.worktree)} config user.name 'Mercury cloud runner'; git -C ${q(place.worktree)} config user.email ${q(`${place.id}@cloud-runner.invalid`)}
+git -C ${q(place.worktree)} config user.name ${q(launch.author.name)}; git -C ${q(place.worktree)} config user.email ${q(launch.author.email)}
 mkdir -p "$d/tmp" "$d/cache"; mkfifo "$d/capability"; : > "$d/agent.rows"
 export MERCURY_RUNNER_ID=${place.id}
 umask "$login"

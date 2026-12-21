@@ -477,7 +477,7 @@ function runCloudAgent(args: string[], io: AgentIo): int uses files, shell, scre
       const expires = dates.parse(lease.expiresAt) catch {
         clock.now()
       }
-      runnerSession.launchRunner(place, { program: staged.program, model: plan.models[0], seconds: Math.max(1, (expires - clock.now() + 999) / 1000), capabilityFile, promptFile }, stopped)
+      runnerSession.launchRunner(place, { program: staged.program, author: runnerSync.authorOf(repo, id), model: plan.models[0], seconds: Math.max(1, (expires - clock.now() + 999) / 1000), capabilityFile, promptFile }, stopped)
       files.remove(capabilityFile) catch {
       }
       event(io, { runner: id, type: "started", models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls, ref: pullBack.pullBackRef(id) })
