@@ -19,9 +19,9 @@ door function chatBox(rows: string[], width: int, height: int, edge: style.Style
   return result
 }
 
-function centre(a: Args, shown: AppStateStore.AppState, width: int, height: int): Centre {
+function centre(a: Args, shown: AppStateStore.AppState, crew: useCrewmateModel.CrewmateIdentity | null, width: int, height: int): Centre {
   if (!a.cockpit) {
-    const band = a.isCompact ? CompactIdentityBand.rows(a.state, width, a.rows) : []
+    const band = a.isCompact ? CompactIdentityBand.rows(a.state, crew, width, a.rows) : []
     const room = max(0, height - band.length)
     const drawn = pane.draw(shown, width, room)
     const lead = max(0, min(1, room - drawn.rows.length))
@@ -63,7 +63,7 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
     columns.push(lanes.rows)
     helm.lanes = lanes.published
   }
-  const middle = centre(a, shown, centreW, height)
+  const middle = centre(a, shown, a.isCompact && !a.cockpit ? useCrewmateModel.useCrewmateIdentity(a.state) : null, centreW, height)
   columns.push(middle.rows)
   if (vitalsW > 0) {
     const vitals = HelmVitalsRail.drawn(a.state, vitalsW, height)
