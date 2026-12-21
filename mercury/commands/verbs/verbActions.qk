@@ -1,14 +1,14 @@
 const HEALTH_OPTIONS: commandLine.Option[] = [
-  { flags: "--deep", words: "Run the slower, deeper checks too" },
-  { flags: "--end-stale", words: "With `health processes`: end the stale processes the listing names \u{2014} first by asking the background process that runs them (the daemon), then a termination signal, then a kill" },
-  { flags: "--fix", words: "Run the guided fix flow" },
-  { flags: "--json", words: "The full health report as JSON (the certificate)" },
-  { flags: "--only <id>", words: "Limit to one check" },
-  { flags: "--yes", words: "Assume yes at fix prompts" },
+  { flags: "--deep", words: "Also run the tests that take a long time" },
+  { flags: "--end-stale", words: "With `health processes`, stop the old processes in the list" },
+  { flags: "--fix", words: "Repair the faults. Mercury asks before each repair" },
+  { flags: "--json", words: "Print the full report as JSON" },
+  { flags: "--only <id>", words: "Run only one test" },
+  { flags: "--yes", words: "Answer yes to each repair question" },
 ]
 
 function healthPage(): commandLine.Page {
-  return { usage: `${product.binaryName()} health [options] [topic]`, words: "Check the installation health: configured MCP servers are validated WITHOUT starting them; `health processes` lists Mercury's own processes as JSON", arguments: [], options: HEALTH_OPTIONS, commands: [] }
+  return { usage: `${product.binaryName()} health [options] [topic]`, words: "Examine this installation. Mercury does not start your MCP servers for it. `health processes` lists the processes of Mercury as JSON", arguments: [], options: HEALTH_OPTIONS, commands: [] }
 }
 
 function healthAction(rest: string[]): int uses files, clock, shell, screen, random, secrets, network {
@@ -127,10 +127,10 @@ function healthFixAction(only: string | null, yes: bool): int uses files, clock,
 const IMAGE: subcommands.Sub = {
   name: "image",
   args: "<image>",
-  words: "Render an image to the terminal",
+  words: "Show an image in the terminal",
   options: [
-    { flags: "--protocol <p>", words: "Force a display protocol: iterm, kitty, sixel or cells" },
-    { flags: "--cols <n>", words: "Width limit in terminal columns (default 76) \u{2014} exact when the picture is drawn as coloured text (the cells protocol)" },
+    { flags: "--protocol <p>", words: "The method that shows the image: `iterm`, `kitty`, `sixel` or `cells`" },
+    { flags: "--cols <n>", words: "The maximum width in terminal columns (default 76)" },
   ],
   run: showAction,
 }

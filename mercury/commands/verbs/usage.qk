@@ -1,12 +1,12 @@
 const USAGE: subcommands.Sub = {
   name: "usage",
   args: "",
-  words: "Print the usage figures the /usage screen shows, read the way the screen reads them (each signed-in provider's reader sampled once, as on open): the compact figures line as text, or the whole reading as JSON \u{2014} per sign-in the windows with used and reset, the figures and credits the provider stated, each with its source and age, and the session spend per model",
+  words: "Print the usage and the usage limits of each account, as `/usage` shows them. Mercury asks each provider one time",
   options: [
-    { flags: "--json", words: "The whole reading as JSON" },
-    { flags: "--history", words: "Report local usage across sessions without contacting providers" },
-    { flags: "--days <n>", words: "With --history, include today and the preceding N-1 UTC days", invalid: daysInvalid },
-    { flags: "--project", words: "With --history, include only the current project" },
+    { flags: "--json", words: "Print the full data as JSON" },
+    { flags: "--history", words: "Show the usage that Mercury recorded on this computer. It does not ask the providers" },
+    { flags: "--days <n>", words: "With --history, the number of days. The last one is the current day (UTC)", invalid: daysInvalid },
+    { flags: "--project", words: "With --history, only this project" },
   ],
   run: usageAction,
 }

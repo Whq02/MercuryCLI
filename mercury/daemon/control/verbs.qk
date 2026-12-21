@@ -3,21 +3,21 @@ type DaemonVerb = { kind: "run" | "status" | "stop" | "restart" | "help" | "unkn
 function usage(): string {
   const name = product.binaryName()
   return [
-    `Usage: ${name} daemon [options] [command]`,
+    `Usage: ${name} daemon [command]`,
     "",
-    "The background process that hosts your sessions and runs scheduled jobs",
-    `(the daemon); bare \`${name} daemon\` is \`run\``,
+    "The daemon is the background process that runs your sessions and schedules.",
+    "Mercury starts it when a session needs it.",
     "",
     "Options:",
     "  -h, --help  Show help",
     "",
     "Commands:",
-    "  run [dir]   Start the daemon for dir (default: the current folder)",
-    "  status      Probe the running daemon and print its state",
-    "  stop        Ask the daemon to shut down; every session process it runs",
-    "              (every worker) stops with it",
-    "  restart     Re-execute the daemon, once idle, as the Mercury build now",
-    "              installed (the deployed build)"
+    "  run [dir]   Start the daemon in this terminal, for the folder dir (default:",
+    "              the current folder). Without a command, daemon does the same",
+    "  status      Show whether the daemon runs, and its state",
+    "  stop        Stop the daemon and every session that it runs",
+    "  restart     Start the daemon again as the installed version, when no session",
+    "              works"
   ].join("\n")
 }
 

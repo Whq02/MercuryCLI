@@ -64,7 +64,7 @@ function notified(method: string, params: json.Value) uses files, shell, screen,
 }
 
 function usage(): string {
-  return `Usage: ${product.binaryName()} acp [--login]\n\nServe an editor over the Agent Client Protocol on stdio.\n  --login   Sign in from this terminal, then exit.`
+  return `Usage: ${product.binaryName()} acp [--login]\n\nServe an editor with the Agent Client Protocol, on standard input and output.\n\nOptions:\n  -h, --help  Show help\n  --login     Sign in from this terminal, and serve no editor`
 }
 
 function acpCommand(given: string[]): int uses files, shell, screen, network, clock, random, secrets {

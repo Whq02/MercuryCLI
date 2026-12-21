@@ -1,19 +1,19 @@
 type Probe = { outcome: "connected" | "needs-authentication" | "disabled" | "failed-to-connect" | "connection-error", reason: string }
 
-const SCOPE_OPTION: commandLine.Option = { flags: "-s, --scope <scope>", words: "Configuration scope" }
+const SCOPE_OPTION: commandLine.Option = { flags: "-s, --scope <scope>", words: "Where the server is saved: local, user or project" }
 
 const GROUP: subcommands.Group = {
   name: "mcp",
-  words: "Manage MCP servers",
+  words: "Add, list, examine or remove MCP servers",
   options: [],
   subs: [
-    { name: "serve", args: "", words: "Run the MCP server", options: [{ flags: "-d, --debug", words: "Debug output" }], run: serveAction },
+    { name: "serve", args: "", words: "Serve the tools of Mercury as an MCP server", options: [{ flags: "-d, --debug", words: "Write debug output" }], run: serveAction },
     addCommand.ADD,
     { name: "remove", args: "<name>", words: "Remove an MCP server", options: [SCOPE_OPTION], run: removeAction },
-    { name: "list", args: "", words: "List the configured MCP servers and check each by connecting to it (a stdio server is started for the check; the project's servers are included without the approval question)", options: [], run: listAction },
-    { name: "get", args: "<name>", words: "Show one MCP server and check it by connecting to it (a stdio server is started for the check; a project server is included without the approval question)", options: [], run: getAction },
-    { name: "import", args: "<name> <json>", words: "Add an MCP server from a JSON definition", options: [{ flags: "-s, --scope <scope>", words: "Configuration scope", initial: "\"local\"" }, { flags: "--client-secret", words: "Prompt for a client secret" }], run: importAction },
-    { name: "trust-reset", args: "", words: "Reset project MCP server approval choices", options: [], run: trustResetAction },
+    { name: "list", args: "", words: "List the MCP servers. Mercury connects to each one, also to the servers of the project", options: [], run: listAction },
+    { name: "get", args: "<name>", words: "Show one MCP server. Mercury connects to it", options: [], run: getAction },
+    { name: "import", args: "<name> <json>", words: "Add an MCP server from JSON text", options: [{ flags: "-s, --scope <scope>", words: "Where Mercury saves the server: local, user or project", initial: "\"local\"" }, { flags: "--client-secret", words: "Ask for a client secret" }], run: importAction },
+    { name: "trust-reset", args: "", words: "Remove your approval of the MCP servers of this project", options: [], run: trustResetAction },
   ],
 }
 

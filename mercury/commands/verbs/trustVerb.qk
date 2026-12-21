@@ -1,9 +1,9 @@
 const TRUST_OPTIONS: commandLine.Option[] = [
-  { flags: "--yes", words: "Approve without asking, for a terminal with no one at it" },
+  { flags: "--yes", words: "Approve the changes without a question" },
 ]
 
 function trustPage(): commandLine.Page {
-  return { usage: `${product.binaryName()} trust [options]`, words: "Show what changed in this project's settings since you approved them, and approve it", arguments: [], options: TRUST_OPTIONS, commands: [] }
+  return { usage: `${product.binaryName()} trust [options]`, words: "Show what changed in the settings of this project after you approved them. Then you can approve the changes", arguments: [], options: TRUST_OPTIONS, commands: [] }
 }
 
 function relativeTo(cwd: string, path: string): string uses files {

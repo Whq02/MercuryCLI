@@ -1,8 +1,8 @@
 const EXTENSION_API: subcommands.Sub = {
   name: "extension-api",
   args: "",
-  words: "JSON operations for external programs",
-  options: [{ flags: "--json", words: "Read a JSON request from stdin" }],
+  words: "JSON operations for other programs",
+  options: [{ flags: "--json", words: "Read a JSON request from standard input" }],
   run: extensionApiCli,
 }
 

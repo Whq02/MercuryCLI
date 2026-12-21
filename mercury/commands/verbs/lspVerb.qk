@@ -1,10 +1,10 @@
 const GROUP: subcommands.Group = {
   name: "lsp",
-  words: "Language servers: list the ones Mercury knows (the catalogue), install one",
+  words: "List or install language servers",
   options: [],
   subs: [
-    { name: "list", args: "", words: "List the language servers Mercury knows: each one installed (with its binary) or absent (with its install remedy); Mercury never installs one on its own", options: [], run: listAction },
-    { name: "install", args: "<server>", words: "Install one language server Mercury knows by running its install remedy, shown first and run after a question; reports where the binary landed; an unknown server is refused with the list of known ones", options: [{ flags: "--yes", words: "Run the remedy without the question (for scripts)" }], run: installAction },
+    { name: "list", args: "", words: "List the language servers that Mercury can use. Each row shows the installed program or how to install it", options: [], run: listAction },
+    { name: "install", args: "<server>", words: "Install one language server. Mercury shows the command first and asks you", options: [{ flags: "--yes", words: "Do not ask" }], run: installAction },
   ],
 }
 

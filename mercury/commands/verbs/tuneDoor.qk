@@ -1,7 +1,7 @@
-const TUNE_OPTIONS: commandLine.Option[] = [{ flags: "--repository <git-url>", words: "Install Tune from this repository" }, { flags: "--update", words: "Update the installed Tune extension" }]
+const TUNE_OPTIONS: commandLine.Option[] = [{ flags: "--repository <git-url>", words: "Install Tune from this repository" }, { flags: "--update", words: "Update the Tune extension" }]
 
 function tunePage(): commandLine.Page {
-  return { usage: `${product.binaryName()} tune [options] [args...]`, words: "Train your own model on your own sessions", arguments: [], options: TUNE_OPTIONS, commands: [] }
+  return { usage: `${product.binaryName()} tune [options] [args...]`, words: "Train a model on your own sessions", arguments: [], options: TUNE_OPTIONS, commands: [] }
 }
 
 type Pointer = { root: string, repository: string }

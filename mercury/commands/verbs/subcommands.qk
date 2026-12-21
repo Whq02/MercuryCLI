@@ -4,7 +4,7 @@ type Sub = { name: string, args: string, words: string, options: commandLine.Opt
 
 type Group = { name: string, words: string, options: commandLine.Option[], subs: Sub[], run?: Run }
 
-const HELP_TERM: commandLine.Term = { term: "help [command]", words: "Show help for a command" }
+const HELP_TERM: commandLine.Term = { term: "help [command]", words: "Show the help of a command" }
 
 function subTerm(sub: Sub): string {
   return `${sub.name}${sub.options.length > 0 ? " [options]" : ""}${sub.args == "" ? "" : ` ${sub.args}`}`
@@ -134,7 +134,7 @@ function askYes(question: string): bool uses screen {
   return answer == "y" || answer == "yes"
 }
 
-const VERSION: Sub = { name: "version", args: "", words: "Print the version (the same line as --version)", options: [], run: versionAction }
+const VERSION: Sub = { name: "version", args: "", words: "Print the version", options: [], run: versionAction }
 
 function versionAction(_operands: string[], _given: Map<string, string[]>): int uses screen {
   return main.version()

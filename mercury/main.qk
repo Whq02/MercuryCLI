@@ -44,7 +44,7 @@ function takesOver(parsed: commandLine.Parsed, argv: string[]): bool uses files,
 
 function rootPage(): commandLine.Page {
   const name = product.binaryName()
-  return { usage: `${name} [options] [command] [prompt]`, words: `${name} \u{2014} an interactive session starts by default; run answers a prompt without a terminal UI.`, arguments: [["prompt", "The prompt to start with"]], options: rootOptions.OPTIONS, commands: cliTerms.COMMANDS.filter(each => each.hidden != true).map(each => ({ term: each.term, words: each.words })) }
+  return { usage: `${name} [options] [command] [prompt]`, words: "Mercury is an agent that works in your terminal. Without a command, it opens the home screen. The command `run` answers one prompt.", arguments: [["prompt", "The first prompt of a new chat"]], options: rootOptions.OPTIONS, commands: cliTerms.COMMANDS.filter(each => each.hidden != true).map(each => ({ term: each.term, words: each.words })) }
 }
 
 let entrypointStamped = false

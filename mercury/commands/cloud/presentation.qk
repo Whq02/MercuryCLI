@@ -1,46 +1,47 @@
 const CLOUD_HELP_TEXT = `Usage: mercury cloud <command>
 
-Run a command or an agent on a Linux machine you rent or own, and bring the
-result back. Off until you turn it on: mercury cloud mode ask
+Run a command or an agent on a Linux machine that you rent or own. Mercury
+brings the result back. Runners are off until you run: mercury cloud mode ask
 
-  mode [off|ask|auto]       Show or change whether runners may start.
-  ci --target T -- COMMAND  Run COMMAND there on this commit and your tracked
-                            changes. Prints its output; exits as it exits.
-  ci                        In a Mercury session you set up in /cloud: run the
-                            project's saved CI on the machine you granted and
-                            print each part's verdict.
-  ci status                 Show this chat's CI budgets in /cloud.
+  mode [off|ask|auto]       Show or set whether runners can start.
+  ci --target T -- COMMAND  Run COMMAND there on this commit with your tracked
+                            changes. Mercury prints its output and exits with
+                            its exit code.
+  ci                        In a session with a CI approval from /cloud, run the
+                            saved CI of the project on that machine. Mercury
+                            prints the result of each part.
+  ci status                 Show the CI budgets of this chat in /cloud.
   ci run --target T [CI options] [-- COMMAND [ARG \u{2026}]]
-                            Run CI on this chat's budget for vast or modal.
-                            Omit the command to use the saved CI profile.
+                            Run CI on the budget of this chat for vast or modal.
+                            Without a command, it runs the saved CI.
   agent --target T --model-budget USD -- TASK
                             Run a Mercury agent there on this commit. This
                             computer makes its model calls, so no key goes
-                            there. Its commits come back as a ref; nothing is
-                            merged. Read them before you merge.
+                            there. Its commits come back as a git ref. Mercury
+                            merges nothing. Read them before you merge them.
   profile [--save] [--regenerate]
-                            Show this project's CI as Mercury reads it from
-                            the repository. --save writes it to
-                            .mercury/cloud-ci.json, where you can edit it.
-  ls                        List the runners this computer started.
-  logs <runner> [--from N]  Print a runner's saved log.
-  attach <runner>           Follow a ci run or an agent again. Ctrl-C leaves
-                            it running.
-  down <runner>             Stop a runner and remove its folder. A rented
-                            sandbox is ended.
+                            Show the CI that Mercury finds in this repository.
+                            --save writes it to .mercury/cloud-ci.json, where
+                            you can edit it.
+  ls                        List the runners that this computer started.
+  logs <runner> [--from N]  Print the saved log of a runner.
+  attach <runner>           Follow a runner again. ctrl+c stops the display
+                            only, and the runner continues.
+  down <runner>             Stop a runner and remove its folder. This also ends
+                            a rented sandbox.
 
 Targets
-  box:NAME     A Linux machine saved with mercury host add. Mercury rents
-               nothing, and the machine stays on when a runner ends.
-  modal        Rents a Modal sandbox from Mercury's own image, built once
-               (about a minute). Needs --cap-usd USD and a Modal token:
-               /cloud, MODAL.
-  modal:im-ID  The same, from an image of yours.
-  vast         Rents a Vast.ai machine and destroys it when the run ends.
-               Vast.ai has no stop of its own, so --cap-usd is refused and
-               the card shows the price. Needs a Vast.ai key, the same way.
-  vast:ID      The same, on an offer you name.
-  Whoever runs the machine can read what is sent and what runs there.
+  box:NAME     A Linux machine that you saved with mercury host add. Mercury
+               rents nothing. The machine stays on when a runner ends.
+  modal        A rented Modal sandbox with the image of Mercury. Mercury builds
+               that image one time. It needs --cap-usd USD and a Modal token
+               from /cloud, MODAL.
+  modal:im-ID  The same, with an image of yours.
+  vast         A rented Vast.ai machine. Mercury destroys it when the run ends.
+               Vast.ai has no cost limit of its own, so it refuses --cap-usd and
+               the card shows the price. It needs a Vast.ai key from /cloud.
+  vast:ID      The same, on the offer that you name.
+  The owner of the machine can read what you send and what runs there.
 
 Options
   ci           --shards N  --parallel N  --setup SCRIPT

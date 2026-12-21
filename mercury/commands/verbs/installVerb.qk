@@ -1,23 +1,23 @@
 type InstallOutcome = { state: "installed" | "refused", stage: string, reason: string, remedy: string, version: string, versionDir: string, changed: bool, pruned: string[], left: string[], shim: installLayout.ShimOutcome | null, path: installPath.PathEntryOutcome | null, signature: string, unsignedOverride: bool, receiptPath: string | null }
 
 const INSTALL_OPTIONS: commandLine.Option[] = [
-  { flags: "--allow-unsigned", words: "Explicitly allow an unsigned payload; invalid or untrusted signatures still refuse" },
-  { flags: "--dry-run", words: "Preview only" },
-  { flags: "--uninstall", words: "Remove the shims" },
-  { flags: "--force", words: "Replace an unexpected launcher and put the install folder ahead of other commands on PATH" },
-  { flags: "--json", words: "JSON output" },
-  { flags: "--packs <from>", words: "Lay out the carried packs from a release folder or URL, and nothing else", hidden: true },
-  { flags: "--pack <key>", words: "Lay out one carried pack from the packs beside this command or from its origin, and nothing else", hidden: true },
-  { flags: "--deploy-source", words: "Activate a local source build", hidden: true },
-  { flags: "--collect-packs <folder>", words: "Write every carried pack's archives, for every system, into a release folder, and nothing else", hidden: true },
-  { flags: "--release-archives <folder>", words: "Write the six release archives, each with its system's packs, and SHA256SUMS.txt from a release folder into its archives folder, and nothing else", hidden: true },
-  { flags: "--refresh-nix-release-pins <folder>", words: "Verify a finalized release and replace the Nix release pins", hidden: true },
-  { flags: "--release-base <url>", words: "Release download URL", hidden: true },
-  { flags: "--pins-out <path>", words: "Nix release file", hidden: true },
+  { flags: "--allow-unsigned", words: "Also accept a payload without a signature. An incorrect signature still refuses" },
+  { flags: "--dry-run", words: "Show what the installation does, and change nothing" },
+  { flags: "--uninstall", words: "Remove the command. The installed versions, your settings and your sessions stay" },
+  { flags: "--force", words: "Replace a `mercury` command from a different installer. The folder of the new command goes first on your PATH" },
+  { flags: "--json", words: "Print JSON" },
+  { flags: "--packs <from>", words: "Put the packs of a release folder or address in their place", hidden: true },
+  { flags: "--pack <key>", words: "Put one pack in its place", hidden: true },
+  { flags: "--deploy-source", words: "Use a local source build", hidden: true },
+  { flags: "--collect-packs <folder>", words: "Write the archives of every pack, for every system, into a release folder", hidden: true },
+  { flags: "--release-archives <folder>", words: "Write the six release archives and their checksums into a release folder", hidden: true },
+  { flags: "--refresh-nix-release-pins <folder>", words: "Replace the Nix data with the data of a release", hidden: true },
+  { flags: "--release-base <url>", words: "The address of the release", hidden: true },
+  { flags: "--pins-out <path>", words: "The file for the Nix data", hidden: true },
 ]
 
 function installPage(): commandLine.Page {
-  return { usage: `${product.binaryName()} install [options]`, words: `Install the release archive this command runs from, for your user only (a stable \`${product.binaryName()}\` command and its managed launcher shims); a build tree is refused`, arguments: [], options: INSTALL_OPTIONS, commands: [] }
+  return { usage: `${product.binaryName()} install [options]`, words: "Install the release archive that holds this program, for your user only. A source build is refused", arguments: [], options: INSTALL_OPTIONS, commands: [] }
 }
 
 function refusedInstall(stage: string, reason: string, remedy: string): InstallOutcome {

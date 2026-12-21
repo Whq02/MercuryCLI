@@ -334,7 +334,7 @@ function runnerOptions(): commandLine.Option[] {
 }
 
 function runnerPage(): commandLine.Page {
-  return { usage: `${product.binaryName()} runner [options]`, words: "Serve a session to a host over stdio (JSON-RPC 2.0, one message per line): the host sends the prompts and answers the permission asks", arguments: [], options: runnerOptions(), commands: [] }
+  return { usage: `${product.binaryName()} runner [options]`, words: "Serve a session to a different program: JSON-RPC 2.0 on standard input and output, one message on each line. The program sends the prompts and answers the permission questions", arguments: [], options: runnerOptions(), commands: [] }
 }
 
 function runner(rest: string[], root: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {

@@ -1,18 +1,18 @@
 type Provenance = { kind: "nix" | "managed" | "development" | "extracted-release" | "unrecognized", activeRoot: string }
 
 const UPDATE_OPTIONS: commandLine.Option[] = [
-  { flags: "--allow-unsigned", words: "Explicitly allow an unsigned payload; invalid or untrusted signatures still refuse" },
-  { flags: "--check", words: "Only check for updates" },
-  { flags: "--status", words: "Show update status" },
-  { flags: "--rollback", words: "Roll back to the previous version" },
-  { flags: "--yes", words: "Inside an install made by Homebrew or npm, run that package manager's own upgrade without asking first" },
-  { flags: "--json", words: "JSON output" },
+  { flags: "--allow-unsigned", words: "Also accept a payload without a signature. An incorrect signature still refuses" },
+  { flags: "--check", words: "Show whether there is a new release. This installs nothing" },
+  { flags: "--status", words: "Show the versions on this computer" },
+  { flags: "--rollback", words: "Go back to the version before the last update" },
+  { flags: "--yes", words: "Accepted for scripts from version 1.1. It has no effect", hidden: true },
+  { flags: "--json", words: "Print JSON" },
 ]
 
 const OPEN_WINDOWS_LINE = "any Mercury window still open keeps working on the version it started with until it is closed and opened again"
 
 function updatePage(): commandLine.Page {
-  return { usage: `${product.binaryName()} update|upgrade [options]`, words: "Update to the newest release (no GitHub sign-in needed)", arguments: [], options: UPDATE_OPTIONS, commands: [] }
+  return { usage: `${product.binaryName()} update|upgrade [options]`, words: "Install the latest release. You do not need a GitHub account", arguments: [], options: UPDATE_OPTIONS, commands: [] }
 }
 
 function cli(): string {

@@ -1,4 +1,4 @@
-const BRIDGE: subcommands.Sub = { name: "bridge", args: "<action>", words: "Install, check or remove the VS Code extension: install | status | uninstall", options: [], run: bridgeAction }
+const BRIDGE: subcommands.Sub = { name: "bridge", args: "<action>", words: "Install, check or remove the VS Code extension. The action is `install`, `status` or `uninstall`", options: [], run: bridgeAction }
 
 function bridgeAction(operands: string[], _given: Map<string, string[]>): int uses files, shell, screen {
   return editorBridgeMain(operands[0])

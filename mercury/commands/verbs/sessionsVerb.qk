@@ -1,19 +1,19 @@
 const LIST_OPTIONS: commandLine.Option[] = [
-  { flags: "--all", words: "List the saved sessions of every project, not only this one" },
-  { flags: "--limit <n>", words: "The most sessions to list (default 50)" },
+  { flags: "--all", words: "List the saved sessions of every project" },
+  { flags: "--limit <n>", words: "The maximum number of sessions in the list (default 50)" },
 ]
 
 const DELETE_OPTIONS: commandLine.Option[] = [
-  { flags: "--yes", words: "Delete without the question (for scripts)" },
+  { flags: "--yes", words: "Do not ask" },
 ]
 
 const GROUP: subcommands.Group = {
   name: "sessions",
-  words: "Saved sessions: list, delete",
+  words: "List or delete saved sessions",
   options: LIST_OPTIONS,
   subs: [
-    { name: "list", args: "", words: "List the saved sessions of this project, newest first, with the id a resume or a delete takes; --all reads every project", options: LIST_OPTIONS, run: listAction },
-    { name: "delete", args: "<id>", words: "Delete one saved session on purpose \u{2014} its transcript and the records kept beside it (receipts, resume snapshot) \u{2014} after a question; a session the background process (the daemon) hosts now is refused", options: DELETE_OPTIONS, run: deleteAction },
+    { name: "list", args: "", words: "List the saved sessions of this project with their ids, the latest first", options: LIST_OPTIONS, run: listAction },
+    { name: "delete", args: "<id>", words: "Delete one saved session with its transcript. Mercury asks first. It does not delete a session that runs now", options: DELETE_OPTIONS, run: deleteAction },
   ],
   run: listAction,
 }

@@ -1,8 +1,8 @@
 const MODELS: subcommands.Sub = {
   name: "models",
   args: "",
-  words: "Print the models the signed-in accounts reach (the mercury://models reference)",
-  options: [{ flags: "--json", words: "JSON output" }],
+  words: "List the models that your accounts can use, with their effort levels",
+  options: [{ flags: "--json", words: "Print JSON" }],
   run: modelsCli,
 }
 
