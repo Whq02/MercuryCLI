@@ -147,7 +147,7 @@ function ran(root: string, args: string[], env: Map<string, string>, input: stri
   const argv = ["git", ...spawnArgs.gitArgs(inputFile == "" ? args : args.map(arg => arg == "-" || arg == "--stdin" ? inputFile : arg), root)]
   let out: Ran = { status: -1, stdout: "", message: `Command failed: ${shown}` }
   try {
-    const run = shell.run(argv, { cwd: root, timeout: GIT_TIMEOUT_MS, env })
+    const run = shell.run(argv, { cwd: root, timeout: GIT_TIMEOUT_MS, env: plainWords.env(env, files.system()) })
     out = { status: run.code, stdout: run.stdout, message: run.code == 0 ? "" : `Command failed: ${shown}\n${run.stderr}` }
   } catch (e: shell.TimedOut | shell.NotStarted) {
   }

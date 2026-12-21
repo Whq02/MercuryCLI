@@ -98,7 +98,7 @@ function getIsGit(cwd: string): bool uses files {
 
 function execGit(cwd: string, argv: string[], env: Map<string, string>, timeout: int): ProbeOutcome uses files, shell {
   try {
-    const out = shell.run(argv, { cwd, timeout, env })
+    const out = shell.run(argv, { cwd, timeout, env: plainWords.env(env, files.system()) })
     return { status: out.code, stdout: out.stdout, fault: null }
   } catch (e: shell.TimedOut) {
     return { status: -1, stdout: "", fault: "SIGTERM" }

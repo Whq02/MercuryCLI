@@ -129,7 +129,7 @@ function loadAverageOne(): float | null uses files, shell {
     }
   } else {
     try {
-      const answer = shell.run("/usr/sbin/sysctl -n vm.loadavg", { timeout: 2000, env: shell.environ() })
+      const answer = shell.run(["/usr/sbin/sysctl", "-n", "vm.loadavg"], { timeout: 2000, env: plainWords.env(shell.environ(), files.system()) })
       if (answer.code != 0) {
         return null
       }
