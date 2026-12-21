@@ -37,35 +37,8 @@ function validateQwenModel(trimmed: string): validateModelResult.ValidateModelRe
   if (qwenAccounts.resolveQwenAccount() == null) {
     return validateModelResult.refused("Qwen is unavailable \u{2014} no QwenCloud or Model Studio API key (/logins qwen, or set DASHSCOPE_API_KEY).")
   }
-  if (qwenCatalogue.getCachedQwenCatalogue() == null) {
-    qwenCatalogue.refreshQwenCatalogue(false, clock.now())
-  }
-  const snapshot = qwenCatalogue.getCachedQwenCatalogue()
-  if (snapshot != null && (snapshot.needsBinding ?? false)) {
-    return validateModelResult.refused(qwenCatalogue.QWEN_BINDING_NOTICE)
-  }
-  const scope = qwenCatalogue.qwenPinScope(snapshot)
-  if (scope != "coding-plan" && snapshot != null && validateModelResult.emptyList(snapshot.fetchedAtMs, snapshot.models.length)) {
-    return validateModelResult.refused(catalogueBody.EMPTY_CATALOGUE)
-  }
-  const id = trimmed.toLowerCase()
-  const lastError = snapshot?.lastError ?? ""
-  if (validateModelResult.credentialRefused(lastError)) {
-    return validateModelResult.refused(`${lastError} \u{2014} /logins qwen re-binds the key.`)
-  }
-  if (id == "qwen") {
-    return qwenCatalogue.newestQwenModel() != null ? validateModelResult.valid() : validateModelResult.refused("Qwen's list has not served a text model for 'qwen' yet \u{2014} /model refreshes it.")
-  }
-  if (!qwenPins.isQwenTextModelId(id)) {
-    return validateModelResult.refused("This Qwen model is not on the text road; the speech, image, video, embedding and rerank lines are not supported here.")
-  }
-  if (scope == "coding-plan" || (scope == "token-plan" && (qwenPins.qwenDisplayPin(id)?.codingPlanOnly ?? false))) {
-    return validateModelResult.valid()
-  }
-  if (snapshot != null && snapshot.models.length > 0 && qwenCatalogue.qwenListedModel(snapshot, id) == null) {
-    return validateModelResult.refused(`Model "${trimmed}" is not listed by the ${snapshot.endpointLabel ?? "bound"} endpoint's live catalogue.`)
-  }
-  return validateModelResult.valid()
+  const refusal = qwenCallModel.modelRefusal(trimmed, clock.now())
+  return refusal == "" ? validateModelResult.valid() : validateModelResult.refused(refusal)
 }
 
 function validateTogetherModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {

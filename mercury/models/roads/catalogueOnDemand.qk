@@ -117,7 +117,10 @@ function readCataloguesForOtherFamilies(home: string | null): string[] uses file
   return read
 }
 
-function readCatalogueForRefusal(family: string, now: int): bool uses files, shell, network, clock, secrets {
+function readCatalogueForRefusal(family: string, now: int): bool uses files, shell, network, clock, random, screen, secrets {
+  if (family == "qwen") {
+    return qwenAccounts.resolveQwenAccount() == null || qwenCatalogue.readForRefusal(now) != null
+  }
   if (compatChatCallModel.road(family) == null || !compatChatCallModel.credentialed(family)) {
     return true
   }

@@ -5,7 +5,7 @@ type QwenLiveModel = { id: string, created: int, ownedBy?: string }
 
 type Listed = { models: QwenLiveModel[], otherLines: int, fetchedAtMs: int }
 
-type Snapshot = { identity: string, keySource: string, baseUrl?: string, endpointLabel?: string, models: QwenLiveModel[], otherLines: int, fetchedAtMs: int, needsBinding?: bool, lastAttemptAtMs?: int, lastError?: string }
+type Snapshot = { identity: string, keySource: string, baseUrl?: string, endpointLabel?: string, models: QwenLiveModel[], otherLines: int, fetchedAtMs: int, needsBinding?: bool, lastAttemptAtMs?: int, lastError?: string, refused?: bool }
 
 type Probe = { kind: "bound" | "refused" | "unreachable" | "needs-binding", endpoint?: qwenAccounts.QwenEndpoint, baseUrl?: string, models: QwenLiveModel[], otherLines: int, words: string, tried: int }
 
@@ -228,6 +228,9 @@ function refreshQwenCatalogue(force: bool, now: int): Snapshot | null uses files
   } catch (e: QwenUnread) {
     snapshot = { identity, keySource: key.source, baseUrl: cached?.baseUrl, endpointLabel: cached?.endpointLabel, models: cached?.models ?? [], otherLines: cached?.otherLines ?? 0, fetchedAtMs: cached?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: e.message.split(key.key).join("[redacted]") }
   }
+  if (refused) {
+    snapshot.refused = true
+  }
   keep(snapshot)
   if (snapshot.lastError == null) {
     catalogueKeep.keep("qwen", json.stringify(snapshot))
@@ -239,17 +242,42 @@ function refreshQwenCatalogue(force: bool, now: int): Snapshot | null uses files
 }
 
 function primed() uses files, shell, clock, random, screen, secrets {
-  const text = held() == null ? catalogueKeep.kept("qwen") : null
+  if (held() == null) {
+    taken()
+  }
+}
+
+function taken(): bool uses files, shell, clock, random, screen, secrets {
+  const text = catalogueKeep.kept("qwen")
   if (text == null) {
-    return
+    return false
   }
   try {
     const shot: Snapshot = json.parse(text)
-    if (shot.identity == identityOf()) {
-      keep(shot)
+    if (shot.identity != identityOf() || shot.fetchedAtMs <= (getCachedQwenCatalogue()?.fetchedAtMs ?? 0)) {
+      return false
     }
+    keep(shot)
+    return true
   } catch {
+    return false
   }
+}
+
+function stale(shot: Snapshot | null, now: int): bool {
+  return shot == null || catalogueKeep.due(shot.lastAttemptAtMs ?? shot.fetchedAtMs, now)
+}
+
+function readForRefusal(now: int): Snapshot | null uses files, shell, network, clock, random, screen, secrets {
+  taken()
+  if (stale(getCachedQwenCatalogue(), now)) {
+    refreshQwenCatalogue(true, now)
+  }
+  const shot = getCachedQwenCatalogue()
+  if (shot == null || stale(shot, now) || (shot.lastError != null && !(shot.refused ?? false) && !(shot.needsBinding ?? false))) {
+    return null
+  }
+  return shot
 }
 
 function scopeOf(baseUrl: string | null): string uses shell {
