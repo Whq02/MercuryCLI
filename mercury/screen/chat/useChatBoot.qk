@@ -119,6 +119,14 @@ function lostLine(now: int): bool uses screen, clock {
 }
 
 function useChatBootNotices(now: int) uses files, shell, screen, network, clock, random, secrets {
+  let rows: string[] = []
+  for (const line of extensionTransfer.takeNotice()) {
+    rows = rows.concat(wrap.lines(line, max(1, screen.columns() - 4)))
+  }
+  for (let i = 0; i < rows.length; i += Notifications.NOTICE_BLOCK_MAX_ROWS) {
+    const block = rows.slice(i, i + Notifications.NOTICE_BLOCK_MAX_ROWS)
+    chat.toast({ key: `extension-move-${i}`, text: block.join(itemGap.GAP), block, priority: "high", color: "warning", timeoutMs: 15000 }, now)
+  }
   const shellRoad = windowsShellRoad.windowsShellRoadNotice()
   if (shellRoad != null) {
     chat.toast({ key: "shell-road", text: `${shellRoad}${itemGap.GAP}/health`, priority: "high", timeoutMs: 60000 }, now)

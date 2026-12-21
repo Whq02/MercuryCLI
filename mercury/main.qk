@@ -14,7 +14,7 @@ const STARTS_NOTHING = ["auth", "cloud", "health", "help", "host", "install", "m
 
 const OUTLIVES_ITS_CALLER = ["update", "upgrade"]
 
-const TAKES_OVER = ["acp", "auth", "health", "mcp-server", "models", "runner", "usage"]
+const TAKES_OVER = ["acp", "auth", "extensions", "health", "mcp-server", "models", "runner", "usage"]
 
 const CLOUD_STARTS = ["agent", "attach", "ci"]
 

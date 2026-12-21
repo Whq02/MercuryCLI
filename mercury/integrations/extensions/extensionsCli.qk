@@ -217,6 +217,9 @@ function listVerb(json: bool) : int uses files, shell, screen, clock, random, se
     screen.print(slowOperations.jsonStringify({ kind: "map", map: whole }, 2))
     return 0
   }
+  if (screen.isTerminal("out")) {
+    for (const line of extensionTransfer.takeNotice()) screen.print(line)
+  }
   for (const problem of set.roster.problems) {
     screen.error(problem)
   }
