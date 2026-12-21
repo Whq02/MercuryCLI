@@ -156,12 +156,13 @@ door function stagingPath(dir: string): string uses shell {
 
 function publishMember(dir: string, path: string, contents: string, program: bool = false) uses files, shell fails files.NotFound | files.Denied {
   const stage = stagingPath(dir)
-  if (program) {
-    files.writeProgram(stage, contents.bytes())
-  } else {
+  try {
     files.bufferedWrite(stage, contents)
-  }
-  files.rename(stage, path) catch (e) {
+    if (program) {
+      files.chmod(stage, 0o755)
+    }
+    files.rename(stage, path)
+  } catch (e: files.NotFound | files.Denied) {
     files.remove(stage) catch {}
     fail e
   }
