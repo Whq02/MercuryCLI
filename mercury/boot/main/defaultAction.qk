@@ -278,7 +278,7 @@ function session(prompt: string | null, named: bool, resumed: string, opts: Map<
       bornSession.startBirth(bornSession.newHere(), true)
     }
   }
-  budgetGuard.armedBy(opts, clock.now())
+  budgetGuard.armedBy(opts)
   return main.converse(opened.target, opened.selector, record, modelCommand.setting(opened.target, opened.selector, processState.getSessionSovereign()), prompt ?? "")
 }
 

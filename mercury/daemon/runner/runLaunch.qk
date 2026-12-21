@@ -15,7 +15,7 @@ function askedModel(named: string | null): string uses files, shell, screen, net
 function booted(given: Map<string, string[]>, chosen: Chosen | null): int uses files, shell, screen, network, clock, random, secrets, memory {
   const switchedOff = sovereignKillswitch.checkAndDisableSovereignIfNeeded() != null
   const sovereign = commandLine.on(given, "sovereign") && !switchedOff
-  budgetGuard.armedBy(given, clock.now())
+  budgetGuard.armedBy(given)
   bootFlags.armSession(given)
   const asked = chosen == null ? askedModel(commandLine.text(given, "model")) : chosen.selector
   const effortWord = effortLadder.requestedLevel(commandLine.text(given, "effort") ?? "") ?? effortCommand.session()

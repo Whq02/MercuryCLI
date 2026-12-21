@@ -300,8 +300,8 @@ door function interrupt(words: string | null): bool {
   return true
 }
 
-function timeUp(now: int) uses shell {
-  const late = budgetGuard.overdue(now)
+function timeUp() uses shell, clock {
+  const late = budgetGuard.overdue(clock.awake())
   const turn = state()
   if (late == null || !turn.inFlight || turn.interrupted) return
   budgetGuard.reach(late.status, late.sentence)

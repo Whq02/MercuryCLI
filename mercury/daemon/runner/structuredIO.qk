@@ -155,11 +155,11 @@ door function waitForOutput(p: int): int {
 
 function writer(p: int): int uses files, shell, screen, network, clock, random, secrets {
   while (true) {
-    runnerPorts.timeUp(clock.now())
+    runnerPorts.timeUp()
     flush(p)
     const ticket = waitForOutput(p)
     if (ticket != 0) {
-      let wait = min(min(hostAskLiveness.remainingMs(), watchMission.remainingMs()), budgetGuard.msToDeadline(clock.now()))
+      let wait = min(min(hostAskLiveness.remainingMs(), watchMission.remainingMs()), budgetGuard.msToDeadline(clock.awake()))
       const deadline = idleRefresh.toolDeadline()
       if (deadline != 0) {
         const now = clock.now()
