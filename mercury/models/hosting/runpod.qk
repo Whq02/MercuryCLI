@@ -30,7 +30,9 @@ type HostClusterPod = { id: string, name: string, status: string, cost: float, c
 
 type HostPod = { id: string, name: string, status: string, cost: float, createdAt: string, startedAt?: string, ssh?: HostPodSsh, mounts?: HostPodMounts, family?: HostCluster, nodes?: HostClusterPod[] }
 
-type HostOffer = { recipe: recipes.HostRecipe, gpuId: string, price: float, dataCenter?: string, availability?: string, hostingType?: "datacenter" | "community host" | "host", machineId?: int }
+type HostPlacement = { kind: "vast", ask: int } | { kind: "lambda", type: string } | { kind: "digitalocean", size: string, region: string, scratch: bool } | { kind: "hyperstack", flavor: string, region: string, image: int, ephemeral: bool } | { kind: "verda", type: string, region: string, disk: int } | { kind: "huggingface", vendor: string, region: string, instanceType: string, instanceSize: string }
+
+type HostOffer = { recipe: recipes.HostRecipe, gpuId: string, price: float, dataCenter?: string, availability?: string, hostingType?: "datacenter" | "community host" | "host", machineId?: int, placement?: HostPlacement }
 
 type HostVolumeMount = { id: string, kind: "network" | "global" | "vast", dataCenter?: string, machineId?: int }
 

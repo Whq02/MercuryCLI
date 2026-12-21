@@ -17,6 +17,7 @@ type Live = {
   mode: string,
   allowed: bool,
   capabilities: wireMethods.Capabilities,
+  schema: json.Value,
   queue: Queued[],
   received: string[],
   recoveredCommandIds: string[],
@@ -57,6 +58,7 @@ let live: Live = {
   mode: "default",
   allowed: true,
   capabilities: { holds_asks: false, elicitation: false, partial_rows: false },
+  schema: null,
   queue: [],
   received: [],
   recoveredCommandIds: [],
@@ -175,6 +177,10 @@ door function endAsked(): string {
 
 door function capable(capabilities: wireMethods.Capabilities) {
   live.capabilities = capabilities
+}
+
+door function answersWith(schema: json.Value) {
+  live.schema = schema
 }
 
 door function recovered(ids: string[]) from resumeHydration {

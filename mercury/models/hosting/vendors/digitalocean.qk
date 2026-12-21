@@ -25,13 +25,10 @@ type DoDroplet = { id: int, name: string, status: string, created_at: string, si
 
 type DoKey = { id: int, name: string, public_key: string }
 
-type DoPlacement = { size: string, region: string, scratch: bool }
-
 type DoSearch = { offers: runpod.HostOffer[], shapes: runpod.HostOffer[] }
 
 let clients = 0
 cache(16) let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
-cache(32) let placements: Map<string, DoPlacement> = new Map()
 
 door function nextClient(): int {
   clients += 1
@@ -44,14 +41,6 @@ door function keepShapes(client: int, shapes: runpod.HostOffer[]) {
 
 door function shapes(client: DoClient): runpod.HostOffer[] {
   return lastShapes.get(client.id) ?? []
-}
-
-door function place(offer: runpod.HostOffer, placement: DoPlacement) {
-  placements.set(vm.placementKey(offer), placement)
-}
-
-door function placementOf(offer: runpod.HostOffer): DoPlacement | null {
-  return placements.get(vm.placementKey(offer))
 }
 
 function digitalOceanClient(key: string, base: string | null): DoClient fails hostStore.HostFailed {
@@ -203,9 +192,7 @@ function search(client: DoClient, listed: recipes.HostRecipe[]): DoSearch uses c
         continue
       }
       for (const region of size.regions) {
-        const offer: runpod.HostOffer = { ...shape, dataCenter: region }
-        place(offer, { size: size.slug, region, scratch })
-        offers.push(offer)
+        offers.push({ ...shape, dataCenter: region, placement: { kind: "digitalocean", size: size.slug, region, scratch } })
       }
     }
   }
@@ -309,9 +296,9 @@ function createdId(text: string): int | null fails json.BadJson | json.Mismatch 
 }
 
 function create(client: DoClient, offer: runpod.HostOffer, publicKey: string, name: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
-  const placement = placementOf(offer)
-  if (placement == null) {
-    fail hostStore.HostFailed { message: vm.UNCHANGED_OFFER }
+  const placement = offer.placement
+  if (placement == null || placement.kind != "digitalocean") {
+    fail hostStore.HostFailed { message: vm.UNPLACED_OFFER }
   }
   vm.validateVmCreate(publicKey, name, 63)
   hostHttp.reconcile(client.api, pods(client), clock.now())

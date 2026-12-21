@@ -55,7 +55,7 @@ function extensionsCheck(): healthReport.CheckResult uses files, shell, clock, r
   return { status: "ok", evidence: summary.evidence }
 }
 
-function removedGone(gone: extensionBoot.BrokenReason[]): healthCertCore.RemedyOutcome uses files, shell, clock, secrets {
+function removedGone(gone: extensionBoot.BrokenReason[]): healthCertCore.RemedyOutcome uses files, shell, clock, secrets, random, screen {
   for (const b of gone) {
     try {
       extensionInstall.uninstall(b.id, true)

@@ -24,15 +24,12 @@ type VerdaId = { id: string }
 
 type VerdaToken = { token: string, expires: int }
 
-type VerdaPlacement = { type: string, region: string, disk: int }
-
 type VerdaPrepared = { key: string, script: string }
 
 type VerdaSearch = { offers: runpod.HostOffer[], shapes: runpod.HostOffer[] }
 
 let clients = 0
 cache(16) let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
-cache(32) let placements: Map<string, VerdaPlacement> = new Map()
 cache(32) let roots: Map<string, string> = new Map()
 cache(32) let tokens: Map<int, VerdaToken> = new Map()
 
@@ -47,14 +44,6 @@ door function keepShapes(client: int, shapes: runpod.HostOffer[]) {
 
 door function shapes(client: VerdaClient): runpod.HostOffer[] {
   return lastShapes.get(client.id) ?? []
-}
-
-door function place(offer: runpod.HostOffer, placement: VerdaPlacement) {
-  placements.set(vm.placementKey(offer), placement)
-}
-
-door function placementOf(offer: runpod.HostOffer): VerdaPlacement | null {
-  return placements.get(vm.placementKey(offer))
 }
 
 door function keepRoot(id: string, root: string) {
@@ -224,8 +213,7 @@ function search(client: VerdaClient, listed: recipes.HostRecipe[]): VerdaSearch 
         continue
       }
       for (const recipe of fits) {
-        const offer: runpod.HostOffer = { recipe, gpuId, price, dataCenter: region.location_code, availability: "HIGH" }
-        place(offer, { type: type.instance_type, region: region.location_code, disk: recipe.diskGb })
+        const offer: runpod.HostOffer = { recipe, gpuId, price, dataCenter: region.location_code, availability: "HIGH", placement: { kind: "verda", type: type.instance_type, region: region.location_code, disk: recipe.diskGb } }
         found.push(offer)
         offers.push(offer)
       }
@@ -387,9 +375,9 @@ function imagesRead(text: string): VerdaImage[] | null fails json.BadJson | json
 }
 
 function create(client: VerdaClient, offer: runpod.HostOffer, publicKey: string, name: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
-  const placement = placementOf(offer)
-  if (placement == null) {
-    fail hostStore.HostFailed { message: vm.UNCHANGED_OFFER }
+  const placement = offer.placement
+  if (placement == null || placement.kind != "verda") {
+    fail hostStore.HostFailed { message: vm.UNPLACED_OFFER }
   }
   vm.validateVmCreate(publicKey, name, 63)
   hostHttp.reconcile(client.api, pods(client), clock.now())

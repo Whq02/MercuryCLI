@@ -1,6 +1,6 @@
 const VM_ABSENT_PAUSE_MS = 2000
 const VM_ABSENT_WAIT_MS = 120000
-const UNCHANGED_OFFER = "Choose an unchanged regional offer returned by this client before renting."
+const UNPLACED_OFFER = "Choose a regional offer from this provider before renting."
 
 type VmList = () => runpod.HostPod[] uses clock, network fails hostVendors.VendorFailure
 
@@ -47,10 +47,6 @@ function validateVmCreate(publicKey: string, name: string, limit: int) fails hos
   if (!nameFits(name, limit)) {
     fail hostStore.HostFailed { message: `Instance names need letters, digits or hyphens, at most ${limit} characters; nothing was rented.` }
   }
-}
-
-function placementKey(offer: runpod.HostOffer): string {
-  return json.stringify(offer)
 }
 
 function listed(list: VmList, readOnly: hostRetry.HostReadOnly | null, operation: string): runpod.HostPod[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {

@@ -4,7 +4,7 @@ type ControlResult = { outcome: "applied" | "noop" | "refused" | "queued" | "dra
 
 const BASE_ADVERTISED = [
   "pause", "resume", "interrupt", "attach", "detach", "grantWorkflows", "revokeWorkflows", "answerAsk", "answerCloudSeatAsk", "stop", "setModel", "setPermissionMode", "sessionFacts", "setTitle",
-  "focus", "blur", "park", "windowLeaves", "setEffort", "setKit", "setSchedule", "stopAgent", "resumeAgent", "compactAgent", "withdrawSend", "backgroundShell", "pauseGate", "screenCompanion",
+  "focus", "blur", "park", "windowLeaves", "setEffort", "setKit", "setSchedule", "stopAgent", "resumeAgent", "compactAgent", "setAgentModel", "setAgentEffort", "withdrawSend", "backgroundShell", "pauseGate", "screenCompanion",
   "sendNow", "postBoard"
 ]
 

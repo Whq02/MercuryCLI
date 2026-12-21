@@ -205,6 +205,7 @@ function paramsFit(name: string, params: json.Value): bool {
     case "turn/interrupt": return v is InterruptParams
     case "agent/stop": return v is AgentParams
     case "agent/resume", "agent/compact": return v is AgentParams
+    case "agent/set_model", "agent/set_effort": return nonEmpty(v, "note", 200) && v is AgentParams
     case "shell/background": return jsonvalue.isMap(v)
     case "session/send_now": return jsonvalue.isMap(v)
     case "schedule/edit": return v is ScheduleEditParams

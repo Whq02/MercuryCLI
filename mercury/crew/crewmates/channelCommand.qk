@@ -46,7 +46,7 @@ function parseChannelArgs(channel: string, args: string): Parsed | null {
   return { target: target.trim(), text }
 }
 
-function postOwnerChannel(post: boardStore.OwnerPost): connectorTypes.BoardPostReceiptV1 uses files, shell, network, clock, random {
+function postOwnerChannel(post: boardStore.OwnerPost): connectorTypes.BoardPostReceiptV1 uses files, shell, screen, network, clock, random, secrets {
   if (focusedConnector.hasFocusedSession()) {
     let fields: Map<string, json.Value> = new Map()
     fields.set("clientOpId", post.clientOpId)
@@ -70,7 +70,7 @@ function channelRefusal(receipt: connectorTypes.BoardPostReceiptV1): string {
   return candidates.length > 0 ? `${reason} ${candidates.join(itemGap.GAP)}` : reason
 }
 
-function runChannelCommand(channel: string, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random {
+function runChannelCommand(channel: string, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   const parsed = parseChannelArgs(channel, args)
   if (parsed == null) {
     return processSlashCommand.said(channel, args, channelUsage(channel), false, chatting)

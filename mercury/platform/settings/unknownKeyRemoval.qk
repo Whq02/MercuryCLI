@@ -69,7 +69,7 @@ function withDeletion(partial: Map<string, json.Value>, segments: string[], leaf
   return out
 }
 
-function removeUnknownKeys(removals: UnknownKeyRemoval[]): string uses files, shell {
+function removeUnknownKeys(removals: UnknownKeyRemoval[]): string uses files, shell, clock, random, screen {
   for (const removal of removals) {
     const file = settings.getSettingsFilePathForSource(removal.source)
     let raw: json.Value = null
@@ -79,7 +79,7 @@ function removeUnknownKeys(removals: UnknownKeyRemoval[]): string uses files, sh
       } catch (e: NotFound | Denied | json.BadJson) {
       }
     }
-    const error = settings.updateSettingsForSource(removal.source, deletionsFromFile(raw, removal.keys))
+    const error = settings.updateSettingsByOperator(removal.source, deletionsFromFile(raw, removal.keys))
     if (error != "") {
       return error
     }

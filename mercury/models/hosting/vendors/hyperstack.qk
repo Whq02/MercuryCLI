@@ -32,8 +32,6 @@ type HsRestrictions = { has_flavor_restrictions: bool, compatible_flavors: HsCom
 
 type HsImage = { id: int, name: string, region_name: string, flavor_restrictions?: HsRestrictions }
 
-type HsPlacement = { flavor: string, region: string, image: int, ephemeral: bool }
-
 type HsPrepared = { environment: string, key: string }
 
 type HsSearch = { offers: runpod.HostOffer[], shapes: runpod.HostOffer[] }
@@ -50,7 +48,6 @@ const GPUS: Map<string, HsGpu> = {
 
 let clients = 0
 cache(16) let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
-cache(32) let placements: Map<string, HsPlacement> = new Map()
 
 door function nextClient(): int {
   clients += 1
@@ -63,14 +60,6 @@ door function keepShapes(client: int, shapes: runpod.HostOffer[]) {
 
 door function shapes(client: HsClient): runpod.HostOffer[] {
   return lastShapes.get(client.id) ?? []
-}
-
-door function place(offer: runpod.HostOffer, placement: HsPlacement) {
-  placements.set(vm.placementKey(offer), placement)
-}
-
-door function placementOf(offer: runpod.HostOffer): HsPlacement | null {
-  return placements.get(vm.placementKey(offer))
 }
 
 function hyperstackClient(key: string, base: string | null): HsClient fails hostStore.HostFailed {
@@ -280,8 +269,7 @@ function search(client: HsClient, listed: recipes.HostRecipe[]): HsSearch uses c
       if (!flavor.stock_available) {
         continue
       }
-      place(shape, { flavor: flavor.name, region: flavor.region_name, image: image.id, ephemeral })
-      offers.push(shape)
+      offers.push({ ...shape, placement: { kind: "hyperstack", flavor: flavor.name, region: flavor.region_name, image: image.id, ephemeral } })
     }
   }
   return { offers: offers.sort(vm.sortVmOffers), shapes: found.sort(vm.sortVmOffers) }
@@ -413,9 +401,9 @@ function createdId(text: string): int | null fails json.BadJson | json.Mismatch 
 }
 
 function create(client: HsClient, offer: runpod.HostOffer, publicKey: string, name: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
-  const placement = placementOf(offer)
-  if (placement == null) {
-    fail hostStore.HostFailed { message: vm.UNCHANGED_OFFER }
+  const placement = offer.placement
+  if (placement == null || placement.kind != "hyperstack") {
+    fail hostStore.HostFailed { message: vm.UNPLACED_OFFER }
   }
   vm.validateVmCreate(publicKey, name, 50)
   hostHttp.reconcile(client.api, pods(client), clock.now())

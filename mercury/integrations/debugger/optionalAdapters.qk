@@ -243,7 +243,7 @@ function packsBeside(bin: string): bool uses files, shell {
   if (known != null) {
     return known
   }
-  const fits = writesHome.writable(paths.join(filesPath.style(), bin, "vendor"))
+  const fits = settings.runnerHome() == null && writesHome.writable(paths.join(filesPath.style(), bin, "vendor"))
   keepBeside(bin, fits)
   return fits
 }
@@ -251,7 +251,7 @@ function packsBeside(bin: string): bool uses files, shell {
 let carriedBehind = false
 
 door function layOutCarriedBehind() uses files, shell, network, clock {
-  if (!carriedBehind) {
+  if (!carriedBehind && settings.runnerHome() == null) {
     carriedBehind = true
     jobs.kept(spawn carriedLaidOut())
   }

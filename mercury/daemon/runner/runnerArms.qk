@@ -13,6 +13,15 @@ function initialize(params: json.Value): json.Value uses files, shell, screen, n
     fail refusal
   }
   runnerMethods.checkProtocol(params.protocol)
+  const schema = params.schema
+  if (schema != null) {
+    const compiled = jsonSchemaEngine.compileJsonSchema(jsonvalue.map(schema))
+    if (!compiled.ok) {
+      const refusal = inputDoor.schemaRefused("initialize", `not a JSON schema \u{2014} ${compiled.error}`)
+      fail refusal
+    }
+    runnerPorts.answersWith(jsonvalue.map(schema))
+  }
   runnerPorts.capable(params.capabilities)
   const checkpoints = params.file_checkpoints
   if (checkpoints != null) {
@@ -157,11 +166,12 @@ function sendNowArm(): json.Value uses files, shell, screen, network, clock, ran
   return { kind: "map", map: { queued: jsonvalue.number(receipt.queued), released: jsonvalue.number(receipt.released), crewmates: jsonvalue.number(receipt.crewmates), shells: jsonvalue.number(receipt.shells) } }
 }
 
-function pauseGateArm(params: json.Value): json.Value uses clock {
+function pauseGateArm(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets {
   const wanted = wirecore.at(params, "paused")
   const changed = pauseGate.state().paused != (wanted != null && wanted.kind == "bool" && wanted.bool)
   if (changed) {
     pauseGate.toggle(clock.now())
+    boardSeam.dispatchWakes()
   }
   const gate = pauseGate.state()
   return { kind: "map", map: { paused: { kind: "bool", bool: gate.paused }, parked: jsonvalue.number(gate.parked), changed: { kind: "bool", bool: changed } } }
@@ -188,7 +198,7 @@ function quiesce(params: json.Value): json.Value uses files, shell, screen, netw
   return { kind: "map", map: { token: jsonvalue.text(answer.token), phase: jsonvalue.text(answer.phase) } }
 }
 
-function postBoard(params: json.Value): json.Value uses files, clock, random fails wireErrors.RpcError {
+function postBoard(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   if (!(params is wireMethods.BoardPostParams)) {
     const refusal = wireErrors.invalidParams("session/board_post", { kind: "list", list: [] })
     fail refusal
@@ -229,6 +239,15 @@ function compactAgent(params: json.Value): json.Value uses files, clock fails wi
     fail refusal
   }
   return { kind: "map", map: { agent_id: jsonvalue.text(params.agent_id), receipt: jsonvalue.text("applied") } }
+}
+
+function tuneAgent(params: json.Value, method: "agent/set_model" | "agent/set_effort"): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  if (!(params is wireMethods.AgentParams)) {
+    const refusal = wireErrors.invalidParams(method, { kind: "list", list: [] })
+    fail refusal
+  }
+  const value = params.note ?? ""
+  return { kind: "map", map: { words: jsonvalue.text(method == "agent/set_model" ? crewmateCommands.setModel(params.agent_id, value) : crewmateCommands.setEffort(params.agent_id, value)) } }
 }
 
 function resumeAgent(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
@@ -313,10 +332,11 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
     case "session/board_post": return postBoard(asked.params)
     case "agent/stop": return stopAgent(asked.params)
     case "agent/compact": return compactAgent(asked.params)
+    case "agent/set_model", "agent/set_effort": return tuneAgent(asked.params, method)
     case "agent/resume": return resumeAgent(asked.params)
   }
   const refusal = wireErrors.methodNotFound(method)
   fail refusal
 }
 
-const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "session/record", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "session/set_kit", "mcp/action", "mcp/tools", "shell/background", "session/send_now", "session/pause_gate", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "agent/stop", "agent/compact", "agent/resume"]
+const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "session/record", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "session/set_kit", "mcp/action", "mcp/tools", "shell/background", "session/send_now", "session/pause_gate", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "agent/stop", "agent/compact", "agent/set_model", "agent/set_effort", "agent/resume"]

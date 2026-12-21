@@ -485,13 +485,14 @@ function leadWakeFree(): systemNotice.Notice[] {
   return [systemNotice.board(wrap(packet.text), packet.eventIds), systemNotice.wake(wrap(prompts.BOARD_WAKE_ADVICE))]
 }
 
-function swarmOwnerPost(input: boardStore.OwnerPost): boardStore.OwnerReceipt uses files, random, clock {
+function swarmOwnerPost(input: boardStore.OwnerPost): boardStore.OwnerReceipt uses files, shell, screen, network, clock, random, secrets {
   activate()
   const now = clock.now()
   const receipt = boardStore.postOwner(input, uuid(), uuid(), now, dates.iso(now))
   if (receipt.ok && !receipt.replay) {
     saved()
     crew.boardChanged()
+    dispatchWakes()
   }
   return receipt
 }

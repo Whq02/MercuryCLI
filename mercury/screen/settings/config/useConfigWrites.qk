@@ -72,7 +72,7 @@ function applied(writes: Write[]): string uses files, shell, screen, memory, clo
       let next = config
       settings.setAt(next, write.path, write.value, write.prune)
       return next
-    }) : write.source == "localSettings" ? settings.updateSettingsForSource("localSettings", settings.patchAt(write.path, write.value)) : settings.updateSettingsAt(write.path, write.value)
+    }) : write.source == "localSettings" ? settings.updateSettingsByOperator("localSettings", settings.patchAt(write.path, write.value)) : settings.updateSettingsAt(write.path, write.value)
     if (error != "") {
       return writeFailed(error)
     }

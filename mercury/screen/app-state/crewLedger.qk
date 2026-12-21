@@ -7,7 +7,7 @@ function clearCrewmate(mut state: AppStateStore.AppState, id: string): bool {
     return false
   }
   state.crew = state.crew.filter(seat => seat.name != id)
-  state.crewOrders.push(`clear ${id}`)
+  state.crewCleared.push(id)
   if (state.viewingCrewmateTaskId == id) {
     state.viewingCrewmateTaskId = null
     state.viewSelectionMode = "none"

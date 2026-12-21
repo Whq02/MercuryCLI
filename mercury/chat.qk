@@ -1523,7 +1523,9 @@ door function rostered(seats: helmLanesModelTypes.CrewSeat[]) {
   if (app == null) {
     return
   }
-  app.state.crew = seats.filter(seat => !seat.cleared)
+  const cleared = app.state.crewCleared.filter(id => !seats.some(seat => seat.name == id && seat.state == "running"))
+  app.state.crewCleared = cleared
+  app.state.crew = seats.filter(seat => !cleared.includes(seat.name))
 }
 
 door function crewed(update: helmLanesModelTypes.CrewSeat | null) {
@@ -1533,7 +1535,8 @@ door function crewed(update: helmLanesModelTypes.CrewSeat | null) {
   const at = app.state.crew.findIndex(seat => seat.name == update.name)
   if (at >= 0) {
     app.state.crew[at] = update
-  } else if (!update.cleared) {
+  } else if (update.state == "running" || !app.state.crewCleared.includes(update.name)) {
+    app.state.crewCleared = app.state.crewCleared.filter(id => id != update.name)
     app.state.crew.push(update)
   }
   if (app.state.notices.some(notice => notice.crewRunning == true)) {

@@ -48,7 +48,6 @@ let clients = 0
 cache(16) let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
 cache(32) let namespaces: Map<int, string> = new Map()
 cache(16) let catalogues: Map<int, HfHardware[]> = new Map()
-cache(32) let placements: Map<string, HfHardware> = new Map()
 ring(256) let rejected: string[] = []
 
 door function nextClient(): int {
@@ -78,14 +77,6 @@ door function hardwareOf(client: int): HfHardware[] | null {
 
 door function keepHardware(client: int, rows: HfHardware[]) {
   catalogues.set(client, rows)
-}
-
-door function place(offer: runpod.HostOffer, hardware: HfHardware) {
-  placements.set(vm.placementKey(offer), hardware)
-}
-
-door function placementOf(offer: runpod.HostOffer): HfHardware | null {
-  return placements.get(vm.placementKey(offer))
 }
 
 door function reject(credential: string) {
@@ -237,8 +228,7 @@ function search(client: HfClient, listed: recipes.HostRecipe[]): HfSearch uses c
       const offer: runpod.HostOffer = { recipe, gpuId: compute.architecture, price: compute.pricePerHour, dataCenter: `${hardware.vendor}/${hardware.region}`, availability: available ? compute.status == "low_availability" ? "LOW" : "HIGH" : "NONE" }
       found.push(offer)
       if (available) {
-        place(offer, hardware)
-        offers.push(offer)
+        offers.push({ ...offer, placement: { kind: "huggingface", vendor: hardware.vendor, region: hardware.region, instanceType: compute.instanceType, instanceSize: compute.instanceSize } })
       }
     }
   }
@@ -419,9 +409,9 @@ function created(text: string): HfEndpoint | null fails json.BadJson | json.Mism
 }
 
 function create(client: HfClient, offer: runpod.HostOffer, name: string): runpod.HostPod uses files, shell, clock, network fails hostVendors.VendorFailure {
-  const hardware = placementOf(offer)
-  if (hardware == null) {
-    fail hostStore.HostFailed { message: "Choose an unchanged offer returned by this Hugging Face client before renting." }
+  const placement = offer.placement
+  if (placement == null || placement.kind != "huggingface") {
+    fail hostStore.HostFailed { message: "Choose an offer returned by Hugging Face before renting." }
   }
   if (!regex.test(ENDPOINT_NAME, name)) {
     fail hostStore.HostFailed { message: "HF endpoint names need 1\u{2013}32 lowercase letters, digits or hyphens; no create was sent." }
@@ -447,8 +437,8 @@ function create(client: HfClient, offer: runpod.HostOffer, name: string): runpod
   scaling.set("scaleToZeroTimeout", null)
   let compute: Map<string, json.Value> = new Map()
   compute.set("accelerator", "gpu")
-  compute.set("instanceType", hardware.compute.instanceType)
-  compute.set("instanceSize", hardware.compute.instanceSize)
+  compute.set("instanceType", placement.instanceType)
+  compute.set("instanceSize", placement.instanceSize)
   compute.set("scaling", scaling)
   let images: Map<string, json.Value> = new Map()
   images.set(engine, imageOf(recipe, engine))
@@ -471,8 +461,8 @@ function create(client: HfClient, offer: runpod.HostOffer, name: string): runpod
     model.set("env", env)
   }
   let provider: Map<string, json.Value> = new Map()
-  provider.set("vendor", hardware.vendor)
-  provider.set("region", hardware.region)
+  provider.set("vendor", placement.vendor)
+  provider.set("region", placement.region)
   let body: Map<string, json.Value> = new Map()
   body.set("name", name)
   body.set("type", "private")
