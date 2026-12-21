@@ -128,8 +128,15 @@ function storedByFamily(family: string, key: string, coding: bool): compatRoadLo
 
 function keyLogin(raw: string, family: string, key: string, coding: bool): int uses files, shell, screen, network, clock, random, secrets {
   if (family == "anthropic") {
-    const trouble = signin.keepKey("anthropic", key)
-    return finish(trouble == "" ? { ok: true, stored: true, receipt: "Anthropic API key stored." } : { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` })
+    const unfit = signin.unfit(key, key)
+    if (unfit != "") {
+      return finish({ ok: false, stored: false, receipt: unfit })
+    }
+    const result = anthropicLogin.storeAnthropicApiKeyLogin(key, "")
+    if (result.stored) {
+      oauthLifecycle.preferKey(true)
+    }
+    return finish({ ok: result.ok, stored: result.stored, receipt: result.receipt })
   }
   const host = family.startsWith("compat/") && !configured().some(endpoint => !endpoint.builtIn && `compat/${endpoint.name}` == family) ? keyHost.keyHostById(family.slice(7)) : null
   const label = host != null ? host.label : family.startsWith("compat/") ? family : routeLaw.providerDisplayName(family)
