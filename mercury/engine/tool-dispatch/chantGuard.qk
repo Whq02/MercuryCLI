@@ -156,40 +156,37 @@ door function takeStreamChant(seat: string): ChantDetection | null {
   return detection
 }
 
-type ChantChannel = { value: string, next: int }
+type ChantChannel = { pieces: string[], size: int, next: int }
 
 type StreamChantWatch = { text: ChantChannel, thinking: ChantChannel }
 
 function streamChantWatch(): StreamChantWatch {
-  return { text: { value: "", next: STREAM_CHANT_START }, thinking: { value: "", next: STREAM_CHANT_START } }
+  return { text: { pieces: [], size: 0, next: STREAM_CHANT_START }, thinking: { pieces: [], size: 0, next: STREAM_CHANT_START } }
 }
 
-function fed(state: ChantChannel, piece: string): ChantChannel {
-  let next = state.next
-  const value = state.value + piece
-  if (value.length >= next) {
-    while (next <= value.length) {
-      next *= 2
-    }
+function fed(mut channel: ChantChannel, piece: string): string | null {
+  channel.pieces.push(piece)
+  channel.size += piece.length
+  if (channel.size < channel.next) {
+    return null
   }
-  return { value, next }
+  while (channel.next <= channel.size) {
+    channel.next *= 2
+  }
+  const whole = channel.pieces.join("")
+  channel.pieces = [whole]
+  return whole
 }
 
 function feed(mut watch: StreamChantWatch, event: dialog.Event): ChantDetection | null {
   if ((event.kind != "text" && event.kind != "thinking") || event.text == "") {
     return null
   }
-  const before = event.kind == "text" ? watch.text : watch.thinking
-  const after = fed(before, event.text)
-  if (event.kind == "text") {
-    watch.text = after
-  } else {
-    watch.thinking = after
-  }
-  if (after.next == before.next) {
+  const whole = event.kind == "text" ? fed(watch.text, event.text) : fed(watch.thinking, event.text)
+  if (whole == null) {
     return null
   }
-  const detection = detectStreamChant(after.value)
+  const detection = detectStreamChant(whole)
   if (detection == null) {
     return null
   }
