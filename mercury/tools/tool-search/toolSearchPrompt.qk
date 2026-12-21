@@ -32,7 +32,7 @@ function onCloudRoute(model: string): bool {
 }
 
 function loadsInFullFor(t: tool.Tool, model: string): bool {
-  return t.loadInFullOnCloud == true && onCloudRoute(model) && (t.name != CrewBoardTool.TOOL.name || boardStore.hasCrew())
+  return t.loadInFullOnCloud == true && onCloudRoute(model)
 }
 
 function defersOnCloudFor(t: tool.Tool, model: string): bool {
@@ -47,10 +47,6 @@ function defersOnLocalFor(t: tool.Tool, model: string): bool uses shell {
     return false
   }
   return localPromptProfile.localPromptProfileApplies(model)
-}
-
-function crewBoardInUse(name: string): bool {
-  return name == CrewBoardTool.TOOL.name && boardStore.hasCrew()
 }
 
 function deferredAtStart(t: tool.Tool, model: string, form: string): bool uses shell {

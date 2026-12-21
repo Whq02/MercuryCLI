@@ -27,8 +27,7 @@ function through(messages: dialog.Turn[], initial: dialog.Tool[], steps: dialog.
   for (const tool of live) {
     const old = active.get(tool.name)
     active.delete(tool.name)
-    const promote = old?.deferred == true && toolSearchPrompt.crewBoardInUse(tool.name) && !toolEconomy.discoveredToolNames(messages).includes(tool.name)
-    if (old == null || promote || old.schema != tool.schema || old.description != tool.description || (old.strict == true) != (tool.strict == true)) {
+    if (old == null || old.schema != tool.schema || old.description != tool.description || (old.strict == true) != (tool.strict == true)) {
       additions.push({ ...tool, deferred: false })
     }
   }
