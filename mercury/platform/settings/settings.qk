@@ -656,7 +656,7 @@ function settingsWriteBase(text: string | null): Map<string, json.Value> | null 
 
 type SettingsWrite = { error: string, path?: string, before?: string, after?: string }
 
-function updateSettingsForSource(source: settingSources.EditableSettingSource, patch: Map<string, json.Value>): string uses files, shell {
+function updateSettingsForSource(source: "userSettings", patch: Map<string, json.Value>): string uses files, shell {
   return writeSettingsPatch(source, patch).error
 }
 

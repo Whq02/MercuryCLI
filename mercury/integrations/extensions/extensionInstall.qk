@@ -47,7 +47,7 @@ function sameNameEnabledElsewhere(id: string, name: string): string | null uses 
   return null
 }
 
-function setSwitch(id: string, on: bool, scope: "everywhere" | "project", surface: "board" | "shell"): string uses files, shell, clock, random {
+function setSwitch(id: string, on: bool, scope: "everywhere" | "project", surface: "board" | "shell"): string uses files, shell, clock, random, screen {
   const parsed = extensionManifest.parseExtensionId(id)
   if (parsed == null) {
     return `not an extension id: ${id}`
@@ -75,7 +75,7 @@ function setSwitch(id: string, on: bool, scope: "everywhere" | "project", surfac
   }
   const source: settingSources.EditableSettingSource = scope == "project" ? "localSettings" : "userSettings"
   const patch = id == "mercury-media@mercury" ? settings.patchAt(["media", "enabled"], on) : settings.patchAt(["extensions", "enabled", id], on)
-  const error = settings.updateSettingsForSource(source, patch)
+  const error = settings.updateSettingsByOperator(source, patch)
   if (error != "") {
     return error.startsWith("Could not ") ? error : `settings write failed: ${error}`
   }
@@ -260,7 +260,7 @@ function installFromSource(label: string, name: string, progress: (line: string)
   return { ok: true, id, record, manifest: manifest.manifest, root: destination, alreadyInstalled: false, reason: "" }
 }
 
-function approve(id: string, scope: "everywhere" | "project", given: string | null): string uses files, shell, clock, random {
+function approve(id: string, scope: "everywhere" | "project", given: string | null): string uses files, shell, clock, random, screen {
   const parsed = extensionManifest.parseExtensionId(id)
   if (parsed == null) {
     return `not an extension id: ${id}`
@@ -327,20 +327,20 @@ function refusedUpdate(reason: string): UpdateOutcome {
   return { ok: false, outcome: "", id: "", from: "", to: "", record: new Map(), newManifest: null, oldManifest: null, reason }
 }
 
-function removeSwitchHere(id: string): settingSources.EditableSettingSource[] uses files, shell {
+function removeSwitchHere(id: string): settingSources.EditableSettingSource[] uses files, shell, clock, random, screen {
   let written: settingSources.EditableSettingSource[] = []
   for (const source of ["userSettings", "localSettings"]) {
     const home: settingSources.EditableSettingSource = source == "userSettings" ? "userSettings" : "localSettings"
     if (extensionBlocklist.at(settings.getSettingsForSource(home), ["extensions", "enabled", id]) == null) {
       continue
     }
-    settings.updateSettingsForSource(home, settings.patchAt(["extensions", "enabled", id], null))
+    settings.updateSettingsByOperator(home, settings.patchAt(["extensions", "enabled", id], null))
     written.push(home)
   }
   return written
 }
 
-function pruneEmptySettings(sources: settingSources.EditableSettingSource[]) uses files, shell {
+function pruneEmptySettings(sources: settingSources.EditableSettingSource[]) uses files, shell, clock, random, screen {
   for (const source of sources) {
     const extensions = extensionBlocklist.at(settings.getSettingsForSource(source), ["extensions"])
     if (extensions == null || extensions.kind != "map") {
@@ -358,11 +358,11 @@ function pruneEmptySettings(sources: settingSources.EditableSettingSource[]) use
     if (prune.size > 0) {
       let patch: Map<string, json.Value> = new Map()
       patch.set("extensions", { kind: "map", map: prune })
-      settings.updateSettingsForSource(source, patch)
+      settings.updateSettingsByOperator(source, patch)
     }
     const after = extensionBlocklist.at(settings.getSettingsForSource(source), ["extensions"])
     if (after != null && after.kind == "map" && after.map.size == 0) {
-      settings.updateSettingsForSource(source, settings.patchAt(["extensions"], null))
+      settings.updateSettingsByOperator(source, settings.patchAt(["extensions"], null))
     }
     settings.removeSettingsFileIfEmpty(source)
   }
@@ -416,7 +416,7 @@ function uninstallPreview(id: string): Preview | null uses files, shell {
   return { version: extensionRecords.textOr(record, "version"), label: extensionRecords.textOr(record, "label"), dataBytes: extensionRoster.exists(dataDir) ? extensionTree.folderSize(dataDir) : 0, dataDir }
 }
 
-function uninstall(id: string, keepData: bool): Uninstalled uses files, shell, clock, secrets {
+function uninstall(id: string, keepData: bool): Uninstalled uses files, shell, clock, secrets, random, screen {
   const parsed = extensionManifest.parseExtensionId(id)
   if (parsed == null) {
     return { ok: false, steps: [], reason: `not an extension id: ${id}` }

@@ -157,7 +157,7 @@ function guardrailsPatch(key: string, rules: string[]): Map<string, json.Value> 
 }
 
 function writePartial(source: settingSources.EditableSettingSource, patch: Map<string, json.Value>): string uses files, shell, clock, random, screen {
-  const error = settings.updateSettingsForSource(source, patch)
+  const error = settings.updateSettingsByOperator(source, patch)
   if (error != "") {
     debugLog.logForDebugging(`permission update not saved to ${source}: ${error} \u{2014} it applies for this session only`, "error")
   }

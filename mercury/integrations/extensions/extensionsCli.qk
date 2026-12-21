@@ -368,7 +368,7 @@ function addVerb(given: string, label: string | null, json: bool): int uses file
   return 0
 }
 
-function removeVerb(label: string, andExtensions: bool): int uses files, shell, screen, clock, secrets {
+function removeVerb(label: string, andExtensions: bool): int uses files, shell, screen, clock, secrets, random {
   if (!extensionRecords.sourcesOrEmpty().has(label)) {
     screen.error(`no source named ${label}`)
     return 1
@@ -612,7 +612,7 @@ function updateVerb(target: string | null, all: bool, yes: bool, previous: bool)
   return exit
 }
 
-function uninstallVerb(id: string, keepData: bool, yes: bool): int uses files, shell, screen, clock, secrets {
+function uninstallVerb(id: string, keepData: bool, yes: bool): int uses files, shell, screen, clock, secrets, random {
   const preview = extensionInstall.uninstallPreview(id)
   if (preview == null) {
     screen.error(`${id} is not installed`)

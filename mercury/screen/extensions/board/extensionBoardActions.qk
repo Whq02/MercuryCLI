@@ -267,7 +267,7 @@ function startOptionsWalk(s: ExtensionsBoard.State, id: string, root: string): E
   return { ...s, slot: { kind: "option", id, schema, keys, index: 0, text: "" } }
 }
 
-function cardApprove(s: ExtensionsBoard.State, card: extensionBoardShapes.CardSpec, scope: "everywhere" | "project"): ExtensionsBoard.State uses files, shell, clock, random, secrets {
+function cardApprove(s: ExtensionsBoard.State, card: extensionBoardShapes.CardSpec, scope: "everywhere" | "project"): ExtensionsBoard.State uses files, shell, clock, random, secrets, screen {
   if (card.cardKind == "update") {
     const out = extensionInstall.approveUpdate(card.id)
     if (!out.ok) {

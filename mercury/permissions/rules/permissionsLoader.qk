@@ -87,7 +87,7 @@ function deletePermissionRuleFromSettings(rule: permissions.PermissionRule): str
   nextGuardrails.set(rule.ruleBehavior, { kind: "list", list: updated })
   let patch: Map<string, json.Value> = new Map()
   patch.set("guardrails", { kind: "map", map: nextGuardrails })
-  const error = settings.updateSettingsForSource(source, patch)
+  const error = settings.updateSettingsByOperator(source, patch)
   if (error != "") {
     return error.startsWith("Invalid JSON in ") ? "a settings file is not valid JSON" : error
   }

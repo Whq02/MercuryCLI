@@ -399,9 +399,9 @@ function importAction(operands: string[], given: Map<string, string[]>): int use
   return done(`Added ${type} MCP server ${name} to ${scope} scope\nModified: ${scopeConfigFileLabel(scope)}`)
 }
 
-function trustResetAction(_operands: string[], _given: Map<string, string[]>): int uses files, shell, screen {
+function trustResetAction(_operands: string[], _given: Map<string, string[]>): int uses files, shell, screen, clock, random {
   const kit: Map<string, json.Value> = { projectOn: [], projectOff: [], trustProjectServers: false }
-  const fault = settings.updateSettingsForSource("localSettings", { kit })
+  const fault = settings.updateSettingsByOperator("localSettings", { kit })
   if (fault != "") {
     return failed(fault)
   }

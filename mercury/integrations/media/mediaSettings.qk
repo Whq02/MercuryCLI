@@ -103,7 +103,7 @@ function chosenFits(catalogue: mediaCatalogue.MediaCatalogue, kind: MediaKind, i
   fail MediaFailed { message: `No ${kind} model selected.` }
 }
 
-function saveMediaSettings(patch: MediaSettings) uses files, shell, clock, random fails MediaFailed {
+function saveMediaSettings(patch: MediaSettings) uses files, shell, clock, random, screen fails MediaFailed {
   const before = readMediaSettings()
   const next: MediaSettings = {
     enabled: patch.enabled ?? before.enabled,
@@ -142,7 +142,7 @@ function saveMediaSettings(patch: MediaSettings) uses files, shell, clock, rando
   const source: settingSources.EditableSettingSource = patch.serverPath != null ? "userSettings" : wirecore.at(settings.getSettingsForSource("localSettings"), "media") != null ? "localSettings" : "userSettings"
   let media: Map<string, json.Value> = new Map()
   media.set("media", { kind: "map", map: stored })
-  const error = settings.updateSettingsForSource(source, media)
+  const error = settings.updateSettingsByOperator(source, media)
   if (error != "") {
     fail MediaFailed { message: error }
   }
