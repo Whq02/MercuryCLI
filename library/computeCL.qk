@@ -75,7 +75,8 @@ door function create(input: Pipeline, plan: computePlan.Plan, device: int, sourc
     return null
   }
   for (const bytes of [plan.bytes, plan.capacity, 256 * plan.calls.length, 16]) {
-    const b = system.call(api.buffer, "ppppp>p", [p.context, p.buffers.length == 1 ? 1 : 4, bytes, 0, 0])
+    const wrapped = p.buffers.length == 0 && plan.wrap.ptr != 0
+    const b = system.call(api.buffer, "ppppp>p", [p.context, p.buffers.length == 1 ? 1 : wrapped ? 12 : 4, wrapped ? plan.wrap.bytes : bytes, wrapped ? plan.wrap.ptr : 0, 0])
     if (b == 0) {
     destroy(p)
     return null

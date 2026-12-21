@@ -1,6 +1,6 @@
 type Call = { name: string, count: int, width: int, arguments: int[] }
 type Weight = { ptr: int, bytes: int }
-type Plan = { calls: Call[], constants: Weight[], bytes: int, capacity: int }
+type Plan = { calls: Call[], constants: Weight[], bytes: int, capacity: int, wrap: Weight }
 type Pipeline = { backend: "metal", engine: computeMetal.Pipeline, state: int, control: int } | { backend: "opencl", engine: computeCL.Pipeline, state: int, control: int }
 type Span = { offset: int, length: int }
 

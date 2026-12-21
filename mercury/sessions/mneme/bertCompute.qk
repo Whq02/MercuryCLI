@@ -20,18 +20,38 @@ using namespace metal;
 #define AT(v,j) simd_shuffle(v,ushort(j))
 
 kernel void project(ARGS) {
-    uint tile = tid/32, n = p[5], k = p[4];
+    uint tile = tid/32, n = p[5], k = p[4], quant = p[6];
     uint row = tile / (n/16) * 16, col = tile % (n/16) * 16;
     if (row >= ROWS) return;
     const device float *x = s + p[0]*SPAN + row*k;
     const device float *b = w + p[2] + col*k;
+    const device uchar *raw = reinterpret_cast<const device uchar *>(w) + p[2];
+    threadgroup float tb[128];
+    uint rr = lane/2, cc = lane%2*4;
     simdgroup_float8x8 c00(0.f), c01(0.f), c10(0.f), c11(0.f);
     for (uint j = 0; j < k; j += 8) {
         simdgroup_float8x8 a0, a1, b0, b1;
         simdgroup_load(a0, x+j, k);
         simdgroup_load(a1, x+j+8*k, k);
-        simdgroup_load(b0, b+j, k, ulong2(0), true);
-        simdgroup_load(b1, b+j+8*k, k, ulong2(0), true);
+        if (quant == 0) {
+            simdgroup_load(b0, b+j, k, ulong2(0), true);
+            simdgroup_load(b1, b+j+8*k, k, ulong2(0), true);
+        } else {
+            uint e = (col+rr)*k + j + cc;
+            if (quant == 8) {
+                const device uchar *blk = raw + e/32*34;
+                float scale = float(*reinterpret_cast<const device half *>(blk));
+                const device char *q = reinterpret_cast<const device char *>(blk + 2 + e%32);
+                for (uint i = 0; i < 4; ++i) tb[rr*8+cc+i] = scale*float(q[i]);
+            } else {
+                const device half *h = reinterpret_cast<const device half *>(raw) + e;
+                for (uint i = 0; i < 4; ++i) tb[rr*8+cc+i] = float(h[i]);
+            }
+            simdgroup_barrier(mem_flags::mem_threadgroup);
+            simdgroup_load(b0, tb, 8, ulong2(0), true);
+            simdgroup_load(b1, tb+64, 8, ulong2(0), true);
+            simdgroup_barrier(mem_flags::mem_threadgroup);
+        }
         simdgroup_multiply_accumulate(c00, a0, b0, c00);
         simdgroup_multiply_accumulate(c01, a0, b1, c01);
         simdgroup_multiply_accumulate(c10, a1, b0, c10);
@@ -69,15 +89,19 @@ inline float reduce(__local float *a, uint lane, float v, uint peak) {
 
 kernel void project(ARGS) {
     const __global uint *p = params + base;
-    uint tile = get_group_id(0), id = get_local_id(0), n = p[5], k = p[4];
+    uint tile = get_group_id(0), id = get_local_id(0), n = p[5], k = p[4], quant = p[6];
     uint row = tile / (n/16) * 16, col = tile % (n/16) * 16;
     if (row >= ROWS) return;
     uint r = id/16, c = id%16;
+    const __global uchar *raw = (const __global uchar *)w + p[2];
     __local float x[16][16], b[16][17];
     float acc = 0.f;
     for (uint j = 0; j < k; j += 16) {
         x[r][c] = s[p[0]*SPAN + (row+r)*k+j+c];
-        b[r][c] = w[p[2] + (col+r)*k+j+c];
+        uint e = (col+r)*k+j+c;
+        if (quant == 0) b[r][c] = w[p[2] + e];
+        else if (quant == 8) b[r][c] = vload_half(0, (const __global half *)(raw + e/32*34)) * (float)((const __global char *)raw)[e/32*34 + 2 + e%32];
+        else b[r][c] = vload_half(e, (const __global half *)raw);
         barrier(CLK_LOCAL_MEM_FENCE);
         for (uint z = 0; z < 16; ++z) acc = fma(x[r][z],b[c][z],acc);
         barrier(CLK_LOCAL_MEM_FENCE);
@@ -150,28 +174,33 @@ kernel void residual(ARGS) {
     }
 }`
 
-type Build = { plan: computePlan.Plan, rows: int, metal: bool }
+type Build = { plan: computePlan.Plan, rows: int, metal: bool, mapping: int, outside: bool }
 type Active = { owner: int, rows: int, core: computePlan.Pipeline }
 let active: Active | null = null
 let unavailable = 0
 
-function append(mut b: Build, ptr: int, elements: int): int {
-  const at = b.plan.bytes
-  b.plan.constants.push({ ptr, bytes: elements * 4 })
-  b.plan.bytes += elements * 4
-  return at / 4
+function place(mut b: Build, ptr: int, quant: int): int {
+  const at = ptr - b.mapping
+  if (ptr == 0 || at < 0 || at >= b.plan.wrap.bytes || (quant == 0 && at % 4 != 0)) {
+    b.outside = true
+    return 0
+  }
+  return quant == 0 ? at / 4 : at
 }
 
 function project(mut b: Build, matrix: ggufBert.Pair, input: int, output: int, cols: int, n: int, residual: ggufBert.Pair | null = null) {
-  const mat = append(b, matrix.weight, cols * n)
-  const bias = append(b, matrix.bias, n)
+  if (matrix.quant == 8 && cols % 32 != 0) {
+    b.outside = true
+  }
+  const mat = place(b, matrix.weight, matrix.quant)
+  const bias = place(b, matrix.bias, 0)
   const width = b.metal ? 32 : 256
-  b.plan.calls.push({ name: "project", count: b.rows / 16 * (n / 16) * width, width, arguments: [input, output, mat, bias, cols, n] })
+  b.plan.calls.push({ name: "project", count: b.rows / 16 * (n / 16) * width, width, arguments: [input, output, mat, bias, cols, n, matrix.quant] })
   if (residual == null) {
     b.plan.calls.push({ name: "bias", count: b.rows * n / 4, width: 32, arguments: [output, bias, n, output == 5 ? 1 : 0] })
   } else {
-    const scale = append(b, residual.weight, n)
-    const shift = append(b, residual.bias, n)
+    const scale = place(b, residual.weight, 0)
+    const shift = place(b, residual.bias, 0)
     b.plan.calls.push({ name: "residual", count: b.rows * 32, width: 32, arguments: [bias, scale, shift] })
   }
 }
@@ -182,7 +211,7 @@ door function prepare(model: ggufBert.Model, total: int): Active | null uses fil
   const h = m.hidden
   let rows = 16
   while (rows < total) { rows *= 2 }
-  let build: Build = { plan: { calls: [], constants: [], bytes: 0, capacity: 4 * rows * (5*d + h + 2) }, rows, metal: files.system() == "macos" }
+  let build: Build = { plan: { calls: [], constants: [], bytes: 0, capacity: 4 * rows * (5*d + h + 2), wrap: { ptr: model.mapping, bytes: model.mapped } }, rows, metal: files.system() == "macos", mapping: model.mapping, outside: false }
   for (const l of model.layers) {
     project(build, l.query, 0, 1, d, d)
     project(build, l.key, 0, 2, d, d)
@@ -192,16 +221,17 @@ door function prepare(model: ggufBert.Model, total: int): Active | null uses fil
     project(build, l.up, 0, 5, d, h)
     project(build, l.down, 5, 1, h, d, l.output)
   }
+  if (build.outside) { return null }
   const shape = "#define D " + String(d) + "\n#define HIDDEN " + String(h) + "\n" + SHAPES
   const core = computePlan.compile(build.plan, shape + METAL + BODY, shape + OPENCL + BODY)
   if (core == null) { return null }
-  return { owner: model.storage, rows, core }
+  return { owner: model.mapping, rows, core }
 }
 
 door function release(model: ggufBert.Model) uses shell {
-  if (unavailable == model.storage) { unavailable = 0 }
+  if (unavailable == model.mapping) { unavailable = 0 }
   const current = active
-  if (current == null || current.owner != model.storage) {
+  if (current == null || current.owner != model.mapping) {
     return
   }
   computePlan.release(current.core)
@@ -211,14 +241,14 @@ door function release(model: ggufBert.Model) uses shell {
 door function encode(model: ggufBert.Model, x: int, inputs: int[][], total: int): bool uses files, shell {
   const m = model.meta
   if (m.arch != "bert" || m.dim != m.heads * 64 || m.hidden % 16 != 0) { return false }
-  if (unavailable == model.storage) { return false }
+  if (unavailable == model.mapping) { return false }
   let current = active
-  if (current == null || current.owner != model.storage || current.rows < total) {
+  if (current == null || current.owner != model.mapping || current.rows < total) {
     if (current != null) { computePlan.release(current.core) }
     active = null
     current = prepare(model, total)
     active = current
-    if (current == null) { unavailable = model.storage; return false }
+    if (current == null) { unavailable = model.mapping; return false }
   }
   const p = current.core
   const bytes = 4 * total * m.dim
@@ -245,7 +275,7 @@ door function encode(model: ggufBert.Model, x: int, inputs: int[][], total: int)
   } else {
     computePlan.release(p)
     active = null
-    unavailable = model.storage
+    unavailable = model.mapping
   }
   return ok
 }

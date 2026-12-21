@@ -35,7 +35,7 @@ door function destroy(p: Pipeline) uses shell {
   graphMac.release(p.queue)
 }
 
-door function make(device: int, lib: int, plan: computePlan.Plan, copy: int, error: int): Pipeline | null uses shell {
+door function make(device: int, lib: int, plan: computePlan.Plan, copy: int, page: int, error: int): Pipeline | null uses shell {
   const desc = graphMac.msg(graphMac.cls("MTLIndirectCommandBufferDescriptor"), "new", [])
   graphMac.command(desc, "setCommandTypes:", [64])
   graphMac.command(desc, "setInheritBuffers:", [0])
@@ -50,7 +50,8 @@ door function make(device: int, lib: int, plan: computePlan.Plan, copy: int, err
   if (queue == 0) { destroy(p)
       return null }
   for (const size of [plan.bytes, plan.capacity, 256 * count, 16]) {
-    const buffer = graphMac.msg(device, "newBufferWithLength:options:", [size, 0])
+    const wrapped = p.buffers.length == 0 && plan.wrap.ptr != 0
+    const buffer = wrapped ? graphMac.msg(device, "newBufferWithBytesNoCopy:length:options:deallocator:", [plan.wrap.ptr, (plan.wrap.bytes + page - 1) / page * page, 0, 0]) : graphMac.msg(device, "newBufferWithLength:options:", [size, 0])
     if (buffer == 0) { destroy(p)
       return null }
     p.buffers.push(buffer)
@@ -98,6 +99,7 @@ door function make(device: int, lib: int, plan: computePlan.Plan, copy: int, err
 door function compile(source: string, plan: computePlan.Plan): Pipeline | null uses shell {
   const sys = system.open("/usr/lib/libSystem.B.dylib") catch (e: system.Missing) { return null }
   const copy = system.find(sys, "memcpy") catch (e: system.Missing) { return null }
+  const pages = system.find(sys, "getpagesize") catch (e: system.Missing) { return null }
   graphMac.open() catch (e: system.Missing) { return null }
   const pool = graphMac.pool()
   const device = graphMac.device()
@@ -105,7 +107,7 @@ door function compile(source: string, plan: computePlan.Plan): Pipeline | null u
   const lib = graphMac.msg(device, "newLibraryWithSource:options:error:", [graphMac.stringValue(source), 0, reason])
   let result: Pipeline | null = null
   if (lib != 0) {
-    result = make(device, lib, plan, copy, reason)
+    result = make(device, lib, plan, copy, system.call(pages, ">i", []), reason)
     graphMac.release(lib)
   }
   system.release(reason)

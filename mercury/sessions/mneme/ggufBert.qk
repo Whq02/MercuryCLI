@@ -3,10 +3,11 @@ failure Malformed { note: string }
 type Cursor = { base: int, offset: int, end: int }
 type Tensor = { name: string, elements: int, quant: int, offset: int }
 type Metadata = { arch: string, name: string, dim: int, blocks: int, hidden: int, heads: int, pool: int, epsilon: float, rope: float, cls: int, sep: int, unk: int, vocab: Map<string, int>, longest: int }
-type Weight = { data: int, count: int }
-type Pair = { weight: int, bias: int }
-type Layer = { query: Pair, key: Pair, value: Pair, projection: Pair, attention: Pair, up: Pair, gate: int, down: Pair, output: Pair }
-type Model = { meta: Metadata, tokens: int, positions: Weight | null, types: Weight | null, embedding: Pair, layers: Layer[], storage: int }
+type Weight = { data: int, count: int, quant: int }
+type Pair = { weight: int, quant: int, bias: int }
+type Layer = { query: Pair, key: Pair, value: Pair, projection: Pair, attention: Pair, up: Pair, gate: Pair, down: Pair, output: Pair }
+type Model = { meta: Metadata, tokens: Weight, positions: Weight | null, types: int, embedding: Pair, layers: Layer[], storage: int, mapping: int, mapped: int }
+type Spare = { at: int, end: int }
 
 function consume(mut cur: Cursor, bytes: int): int fails Malformed {
   if (bytes < 0 || bytes > cur.end - cur.offset) {
@@ -60,47 +61,87 @@ door function unpack(src: int, dst: int, n: int, quant: int) uses shell {
   }
 }
 
-function requireTensor(tensors: Map<string, Weight>, key: string, count: int): int fails Malformed {
+function requireTensor(tensors: Map<string, Weight>, key: string, count: int): Weight fails Malformed {
   const tensor = tensors.get(key)
   if (tensor == null || tensor.count != count) {
     fail Malformed { note: "missing or misshaped tensor " + key }
   }
-  return tensor.data
+  return tensor
 }
 
-function pair(tensors: Map<string, Weight>, key: string, inputs: int, outputs: int, bias: bool = true): Pair fails Malformed {
+function vector(tensor: Weight, mut spare: Spare): int uses shell fails Malformed {
+  if (tensor.quant == 0) {
+    return tensor.data
+  }
+  if (spare.at + tensor.count * 4 > spare.end) {
+    fail Malformed { note: "invalid GGUF tensor storage" }
+  }
+  const at = spare.at
+  unpack(tensor.data, at, tensor.count, tensor.quant)
+  spare.at += tensor.count * 4
+  return at
+}
+
+function pair(tensors: Map<string, Weight>, mut spare: Spare, key: string, inputs: int, outputs: int, bias: bool = true): Pair uses shell fails Malformed {
   const weight = requireTensor(tensors, key + ".weight", inputs * outputs)
-  return { weight, bias: bias ? requireTensor(tensors, key + ".bias", outputs) : 0 }
+  return { weight: inputs == 1 ? vector(weight, spare) : weight.data, quant: inputs == 1 ? 0 : weight.quant, bias: bias ? vector(requireTensor(tensors, key + ".bias", outputs), spare) : 0 }
 }
 
-function assemble(meta: Metadata, tensors: Map<string, Weight>, storage: int, words: int): Model fails Malformed {
+function assemble(meta: Metadata, tensors: Map<string, Weight>, mut spare: Spare, storage: int, mapping: int, mapped: int, words: int): Model uses shell fails Malformed {
   const d = meta.dim
   const h = meta.hidden
   const bert = meta.arch == "bert"
   const tokens = requireTensor(tensors, "token_embd.weight", d * words)
   const positions = tensors.get("position_embd.weight")
-  const types = tensors.get("token_types.weight")
-  if (types != null && types.count < d) {
+  const kinds = tensors.get("token_types.weight")
+  if (kinds != null && kinds.count < d) {
     fail Malformed { note: "short token type embedding" }
   }
-  const embedding = pair(tensors, "token_embd_norm", 1, d)
+  const types = kinds == null ? 0 : vector({ data: kinds.data, count: d, quant: kinds.quant }, spare)
+  const embedding = pair(tensors, spare, "token_embd_norm", 1, d)
   let layers: Layer[] = []
   for (let i = 0; i < meta.blocks; i += 1) {
     const key = `blk.${i}.`
-    const empty: Pair = { weight: 0, bias: 0 }
+    const empty: Pair = { weight: 0, quant: 0, bias: 0 }
     layers.push({
-      query: bert ? pair(tensors, key + "attn_q", d, d) : pair(tensors, key + "attn_qkv", d, 3 * d, false),
-      key: bert ? pair(tensors, key + "attn_k", d, d) : empty,
-      value: bert ? pair(tensors, key + "attn_v", d, d) : empty,
-      projection: pair(tensors, key + "attn_output", d, d, bert),
-      attention: pair(tensors, key + "attn_output_norm", 1, d),
-      up: pair(tensors, key + "ffn_up", d, h, bert),
-      gate: bert ? 0 : requireTensor(tensors, key + "ffn_gate.weight", d * h),
-      down: pair(tensors, key + "ffn_down", h, d, bert),
-      output: pair(tensors, key + "layer_output_norm", 1, d)
+      query: bert ? pair(tensors, spare, key + "attn_q", d, d) : pair(tensors, spare, key + "attn_qkv", d, 3 * d, false),
+      key: bert ? pair(tensors, spare, key + "attn_k", d, d) : empty,
+      value: bert ? pair(tensors, spare, key + "attn_v", d, d) : empty,
+      projection: pair(tensors, spare, key + "attn_output", d, d, bert),
+      attention: pair(tensors, spare, key + "attn_output_norm", 1, d),
+      up: pair(tensors, spare, key + "ffn_up", d, h, bert),
+      gate: bert ? empty : pair(tensors, spare, key + "ffn_gate", d, h, false),
+      down: pair(tensors, spare, key + "ffn_down", h, d, bert),
+      output: pair(tensors, spare, key + "layer_output_norm", 1, d)
     })
   }
-  return { meta, tokens, positions, types, embedding, layers, storage }
+  return { meta, tokens, positions, types, embedding, layers, storage, mapping, mapped }
+}
+
+door function row(w: Weight, index: int, width: int, dst: int) uses shell {
+  const first = index * width
+  if (w.quant == 0) {
+    system.write(dst, system.read(w.data + 4 * first, 4 * width))
+  } else if (w.quant == 1) {
+    system.expandHalf(w.data + 2 * first, dst, width)
+  } else if (first % 32 == 0) {
+    system.expandQ8(w.data + first / 32 * 34, dst, width)
+  } else {
+    const skip = first % 32
+    const span = (skip + width + 31) / 32 * 32
+    const wide = system.memory(4 * span)
+    system.expandQ8(w.data + first / 32 * 34, wide, span)
+    system.write(dst, system.read(wide + 4 * skip, 4 * width))
+    system.release(wide)
+  }
+}
+
+door function matrix(p: Pair, count: int, scratch: int): int uses shell {
+  if (p.quant == 0) {
+    return p.weight
+  }
+  unpack(p.weight, scratch, count, p.quant)
+  return scratch
 }
 
 door function parse(base: int, size: int): Model uses shell fails Malformed {
@@ -171,7 +212,7 @@ door function parse(base: int, size: int): Model uses shell fails Malformed {
   }
   const meta: Metadata = { arch, name, dim, blocks, hidden, heads, pool, epsilon, rope, cls, sep, unk, vocab, longest }
   let pending: Tensor[] = []
-  let total = 0
+  let spared = 0
   for (let i = 0; i < tensorCount; i += 1) {
     const id = text(cur)
     const dims = read(cur, 4)
@@ -192,9 +233,8 @@ door function parse(base: int, size: int): Model uses shell fails Malformed {
       fail Malformed { note: "unsupported GGUF tensor encoding" }
     }
     pending.push({ name: id, elements, offset, quant })
-    total += elements * 4
-    if (total / 4 > size) {
-      fail Malformed { note: "invalid GGUF tensor storage" }
+    if (quant != 0 && (dims == 1 || id == "token_types.weight")) {
+      spared += (dims == 1 ? elements : dim) * 4
     }
   }
   const alignment = numbers.get("general.alignment") ?? 32
@@ -203,20 +243,19 @@ door function parse(base: int, size: int): Model uses shell fails Malformed {
   }
   const start = cur.offset + (alignment - cur.offset % alignment) % alignment
   let tensors: Map<string, Weight> = new Map()
-  const storage = system.memory(total)
-  let ptr = storage
   for (const tensor of pending) {
     const want = tensor.quant == 0 ? tensor.elements * 4 : tensor.quant == 1 ? tensor.elements * 2 : tensor.elements / 32 * 34
-    if (tensor.offset < 0 || tensor.offset > size - start - want) {
-      system.release(storage)
+    if (tensor.offset < 0 || tensor.offset > size - start - want || (tensor.quant == 0 && (start + tensor.offset) % 4 != 0) || (tensor.quant != 0 && (start + tensor.offset) % 2 != 0)) {
       fail Malformed { note: "truncated GGUF tensor" }
     }
-    unpack(base + start + tensor.offset, ptr, tensor.elements, tensor.quant)
-    tensors.set(tensor.name, { data: ptr, count: tensor.elements })
-    ptr += tensor.elements * 4
+    tensors.set(tensor.name, { data: base + start + tensor.offset, count: tensor.elements, quant: tensor.quant })
   }
-  return assemble(meta, tensors, storage, words) catch (e: Malformed) {
-    system.release(storage)
+  const storage = spared == 0 ? 0 : system.memory(spared)
+  let spare: Spare = { at: storage, end: storage + spared }
+  return assemble(meta, tensors, spare, storage, base, size, words) catch (e: Malformed) {
+    if (storage != 0) {
+      system.release(storage)
+    }
     fail e
   }
 }
@@ -229,15 +268,16 @@ door function open(path: string): Model uses files, shell fails Malformed {
   if (base == 0) {
     fail Malformed { note: "cannot read the embedding model" }
   }
-  const model = parse(base, info.size) catch (e: Malformed) {
+  return parse(base, info.size) catch (e: Malformed) {
     system.unmap(base, info.size)
     fail e
   }
-  system.unmap(base, info.size)
-  return model
 }
 
 door function close(model: Model) uses shell {
   bertCompute.release(model)
-  system.release(model.storage)
+  if (model.storage != 0) {
+    system.release(model.storage)
+  }
+  system.unmap(model.mapping, model.mapped)
 }
