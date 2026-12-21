@@ -2,6 +2,8 @@ const IMAGE_TOKEN_BUDGET_DEFAULT = 25000
 
 const IMAGE_CAPTION_OCR_CEILING_MS = 3000
 
+const HEADER_BYTES = 65536
+
 type Cropped = { box: int[], asked: int[], full: imageResizer.Size }
 
 type Cut = { buffer: string, full: imageResizer.Size, box: int[] }
@@ -62,7 +64,34 @@ function cropImageBuffer(buffer: string, crop: int[], filePath: string, scale: f
   return { buffer: cut, full: { width: header.width, height: header.height }, box: clamped }
 }
 
-function readImageWithTokenBudget(filePath: string, maxTokens: int, crop: int[], scale: float, model: string): ImageRead uses files, shell fails textLane.Failed {
+function readImageWithTokenBudget(filePath: string, maxTokens: int, crop: int[], scale: float, model: string, seat: string | null): ImageRead uses files, shell fails textLane.Failed {
+  const job: readImageProcess.Job = { path: filePath, maxTokens, crop, scale, model }
+  return crop.length == 0 && sentAsItIs(job) ? readHere(job) : readImageProcess.readApart(job, seat)
+}
+
+function inputOptions(model: string): imageResizer.ResizeOptions {
+  return { model: model == "" ? null : model, imagesInRequest: 0, role: "input" }
+}
+
+function tokensOf(base64Length: int): int {
+  return (base64Length + 7) / 8
+}
+
+function sentAsItIs(job: readImageProcess.Job): bool uses files {
+  const facts = files.stat(job.path) catch { return false }
+  const head = files.part(job.path, 0, HEADER_BYTES) catch { return false }
+  const size = imageResizer.readDimensions(head)
+  if (size == null || tokensOf(imageResizer.base64LengthOf(facts.size)) > job.maxTokens) {
+    return false
+  }
+  const caps = imageResizer.resolveCaps(inputOptions(job.model))
+  return facts.size <= caps.rawBytes && imageResizer.fitDimensions(size.width, size.height, caps) == null
+}
+
+function readHere(job: readImageProcess.Job): ImageRead uses files, shell fails textLane.Failed {
+  const filePath = job.path
+  const maxTokens = job.maxTokens
+  const crop = job.crop
   const rawBuffer = files.read(filePath) catch {
     fail textLane.Failed { message: readResultText.emptyImageFile(filePath), modelMessage: readResultText.emptyImageFile(filePath, true) }
   }
@@ -72,7 +101,7 @@ function readImageWithTokenBudget(filePath: string, maxTokens: int, crop: int[],
   let buffer = rawBuffer
   let cropped: Cropped | null = null
   if (crop.length > 0) {
-    const cut = cropImageBuffer(rawBuffer, crop, filePath, scale)
+    const cut = cropImageBuffer(rawBuffer, crop, filePath, job.scale)
     buffer = cut.buffer
     cropped = { box: cut.box, full: cut.full, asked: cut.box == crop ? [] : crop }
   }
@@ -81,14 +110,13 @@ function readImageWithTokenBudget(filePath: string, maxTokens: int, crop: int[],
   const ext = detected.slice(6)
   let resized: imageResizer.ResizeResult = { buffer, mediaType: ext, dimensions: null }
   try {
-    resized = nativeImage.fitted(buffer, ext, { model: model == "" ? null : model, imagesInRequest: 0, role: "input" })
+    resized = nativeImage.fitted(buffer, ext, inputOptions(job.model))
   } catch (e: imageResizer.ImageResizeError) {
     fail textLane.Failed { message: e.message }
   }
   const base64 = wirebase64.encodeText(resized.buffer)
   const resizedMime = toImageMime(resized.mediaType)
-  const estimatedTokens = (base64.length + 7) / 8
-  if (estimatedTokens <= maxTokens) {
+  if (tokensOf(base64.length) <= maxTokens) {
     return { output: { type: "image", base64, media: resizedMime, originalSize, caption: "", dimensions: resized.dimensions }, bytes: resized.buffer, dimensions: resized.dimensions, cropped }
   }
   try {
@@ -126,7 +154,7 @@ function recogniseImageCaption(bytes: string): string uses files, shell, random 
 }
 
 function readImageLane(resolvedPath: string, keyPath: string, input: readSchema.Input, seat: string, declared: fileReadLimits.FileReadingLimits, model: string): readSchema.Output uses files, shell, random fails textLane.Failed {
-  const read = readImageWithTokenBudget(resolvedPath, declared.maxTokens > 0 ? declared.maxTokens : IMAGE_TOKEN_BUDGET_DEFAULT, readSchema.selectedCrop(input.crop), input.scale ?? 1.0, model)
+  const read = readImageWithTokenBudget(resolvedPath, declared.maxTokens > 0 ? declared.maxTokens : IMAGE_TOKEN_BUDGET_DEFAULT, readSchema.selectedCrop(input.crop), input.scale ?? 1.0, model, seat)
   if (!target.isRemotePath(keyPath)) {
     nestedInstructions.trigger(seat, keyPath)
   }

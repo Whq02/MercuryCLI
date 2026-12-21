@@ -167,7 +167,7 @@ function screenshotOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun,
   let shown = saved
   if (factsCapabilities.modelReceivesImageBlocks(engineModel.getEngineModel())) {
     try {
-      const img = readImage.readImageWithTokenBudget(file, readImage.IMAGE_TOKEN_BUDGET_DEFAULT, [], 1.0, "")
+      const img = readImage.readImageWithTokenBudget(file, readImage.IMAGE_TOKEN_BUDGET_DEFAULT, [], 1.0, "", null)
       const inlined = img.output
       if (inlined.type == "image") {
         const inlineBytes = inlined.base64.length * 3 / 4

@@ -162,6 +162,9 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
   if (given.at(0) == imageWorker.FLAG) {
     return imageWorker.mainOfWorker(given.slice(1))
   }
+  if (given.at(0) == readImageProcess.FLAG) {
+    return readImageProcess.mainOfWorker(given.slice(1))
+  }
   if (given.at(0) == blenderServer.SERVER_MARK) {
     return blenderServer.serve(given.slice(1))
   }

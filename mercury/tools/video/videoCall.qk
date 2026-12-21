@@ -60,7 +60,7 @@ function checkPermissions(given: json.Value, _context: permissions.ToolPermissio
 
 function inlined(data: videoShapes.VideoOutput, framePath: string, project: string, model: string, seat: string): videoShapes.VideoOutput uses files, shell, clock, random {
   try {
-    const image = readImage.readImageWithTokenBudget(framePath, readImage.IMAGE_TOKEN_BUDGET_DEFAULT, [], 1.0, model)
+    const image = readImage.readImageWithTokenBudget(framePath, readImage.IMAGE_TOKEN_BUDGET_DEFAULT, [], 1.0, model, seat)
     const shown = image.output
     if (shown.type == "image") {
       const inlinePath = `${framePath}.inline`

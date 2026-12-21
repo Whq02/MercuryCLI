@@ -188,7 +188,7 @@ function readShown(entries: ShowEntry[], before: (Stamp | null)[]): Shown[] uses
     }
     const scale = crop.length == 0 ? 1.0 : asked ?? 1.0
     try {
-      const read = readImage.readImageWithTokenBudget(file, fileReadLimits.getDefaultFileReadingLimits().maxTokens, crop, scale, "")
+      const read = readImage.readImageWithTokenBudget(file, fileReadLimits.getDefaultFileReadingLimits().maxTokens, crop, scale, "", null)
       let captions = readImage.imageReadCaptions(file, read.dimensions, read.cropped, scale)
       if (captions.length == 0) {
         captions.push(`[Image source: ${file}]`)
