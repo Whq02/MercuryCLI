@@ -312,7 +312,7 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
       if (crop.length > 0) {
         bytes = readImage.cropImageBuffer(bytes, crop, resolvedPath, request.scale ?? 1.0).buffer
       }
-      const recognised = ocr.recogniseImage(bytes)
+      const recognised = ocr.recogniseImage(bytes, ocr.RECOGNITION_MS)
       if (!recognised.ok) {
         fail textLane.Failed { message: recognised.message, modelMessage: recognised.modelMessage }
       }

@@ -19,7 +19,7 @@ function computerUseRow(): healthReport.CheckResult uses files, shell, clock, ra
 }
 
 function ocrReadiness(): healthReport.CheckResult uses files, shell {
-  const engine = ocr.resolveOcrEngine()
+  const engine = ocr.resolveOcrEngine(ocr.millis() + 3 * ocr.PROBE_MS)
   return engine.kind == "unavailable" ? { status: "info", evidence: `unavailable \u{2014} ${engine.message}`, fix: engine.message } : { status: "ok", evidence: engine.name, detail: `Languages: ${engine.languages.join(", ")}` }
 }
 
