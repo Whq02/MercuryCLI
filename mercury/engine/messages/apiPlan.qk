@@ -262,18 +262,21 @@ function modelTurn(turn: dialog.Turn): dialog.Turn {
 
 const BOUND_PREFIX_ATTACHMENT = "bound_prefix"
 
+function roadNote(part: dialog.Part): bool {
+  return part.kind == "text" && part.roadNote == true
+}
+
 function visibleForRequest(history: dialog.Turn[]): dialog.Turn[] {
   let out: dialog.Turn[] = []
   for (const turn of history) {
     if (turn.apiError == true) {
       continue
     }
-    if (!turn.parts.some(part => part.kind == "text" && (part.attachment == BOUND_PREFIX_ATTACHMENT || part.virtual == true))) {
+    const replied = turn.parts.some(part => !roadNote(part))
+    const parts = turn.parts.filter(part => part.kind != "text" || part.attachment != BOUND_PREFIX_ATTACHMENT && part.virtual != true && !(replied && roadNote(part)))
+    if (parts.length == turn.parts.length) {
       out.push(turn)
-      continue
-    }
-    const parts = turn.parts.filter(part => part.kind != "text" || part.attachment != BOUND_PREFIX_ATTACHMENT && part.virtual != true)
-    if (parts.length > 0) {
+    } else if (parts.length > 0) {
       out.push({ ...turn, parts })
     }
   }

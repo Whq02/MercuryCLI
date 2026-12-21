@@ -57,11 +57,7 @@ function encode(r: dialog.Request, variant: string, family: string): string {
     let phase = ""
     let itemId = ""
     let held = 0
-    const replayed = (first || router) && turn.role == "assistant" && (turn.model ?? "").toLowerCase() == r.model.toLowerCase() && turn.parts.some(part => !roadNote(part))
     for (const part of turn.parts) {
-      if (replayed && roadNote(part)) {
-        continue
-      }
       if (part.kind != "call") {
         itemId = ""
       }
@@ -332,10 +328,6 @@ function encode(r: dialog.Request, variant: string, family: string): string {
 }
 
 const SEARCH = "ToolSearch"
-
-function roadNote(part: dialog.Part): bool {
-  return part.kind == "text" && part.roadNote == true
-}
 
 function functionTool(tool: dialog.Tool, first: bool, deferred: bool): string {
   let parameters = tool.schema
