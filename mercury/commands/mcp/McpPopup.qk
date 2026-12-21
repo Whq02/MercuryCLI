@@ -337,7 +337,7 @@ function serversView(h: Held, now: int, inner: int, height: int, plain: bool, t:
     const added = server.addedAt
     const label = rows[i].action != ""
       ? `  ${rows[i].action}`
-      : `${server.name}${itemGap.GAP}${stateOf(h, server)}${added != null && added > 0 && now - added < ADDED_JUST_NOW_MS ? `${itemGap.GAP}added just now` : ""}${h.expanded == server.name && server.type == "connected" ? `${itemGap.GAP}${server.toolCount ?? 0} tools` : ""}`
+      : `${server.name}${itemGap.GAP}${stateOf(h, server)}${added != null && added > 0 && now - added < ADDED_JUST_NOW_MS ? `${itemGap.GAP}added just now` : ""}${h.expanded == server.name && server.type == "connected" ? `${itemGap.GAP}${server.toolCount ?? 0} tool${server.toolCount == 1 ? "" : "s"}` : ""}`
     list.push(listRow(label, i, i == at, inner, t))
   }
   for (const line of popupList.PopupListViewport(list, inner, win.above, win.below)) {
