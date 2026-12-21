@@ -802,7 +802,6 @@ function prepareRoot(past: transcriptReader.Past | null = null, dir: string = ""
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
   state.motion = motionGovernor.readMotion()
   state.strip = surfaceRoute.stripKeyMapHintOf("repl", surfaceRoute.presentStripStops(true), state.system)
-  state.deck = fullscreen.isDeckPaneActive()
   state.expandedView = globalConfig.getGlobalConfig().expandedView == "tasks" ? "tasks" : "none"
   return chat.prepareRootWindow(state, mouseCapture.isMouseCaptureEnabled(), flagRegistry.flagEnabled("MERCURY_POINTER_SHAPE"), files.system(), shell.env("TERM_PROGRAM") == "vscode", capabilities.keyboardModes())
 }
@@ -859,7 +858,6 @@ function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState u
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
   state.motion = motionGovernor.readMotion()
   state.strip = surfaceRoute.stripKeyMapHintOf("repl", surfaceRoute.presentStripStops(true), state.system)
-  state.deck = fullscreen.isDeckPaneActive()
   state.expandedView = globalConfig.getGlobalConfig().expandedView == "tasks" ? "tasks" : "none"
   state.usage = providerUsage.activeSourceUsage(selector)
   state.usageFamilies = providerUsage.providerFamilyPresences([routeLaw.declaredRouteOf(selector) ?? "unrecognised"], selector)

@@ -45,7 +45,6 @@ type Facts = {
   editor: string,
   strip: string,
   wayBack: bool,
-  deck: bool,
 }
 
 type Composer = {
@@ -204,7 +203,6 @@ function facts(state: AppStateStore.AppState): Facts uses files, shell {
     editor: editorForQuestion(state.composer.permission),
     strip: state.strip,
     wayBack: !state.chrome.cockpit && state.composer.notifications.current != null && wayBack(),
-    deck: state.deck,
   }
 }
 

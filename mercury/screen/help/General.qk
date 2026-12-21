@@ -1,20 +1,12 @@
-const DECK_CHIPS = ["subs N/M caps on/total", "mcp \u{2264}X risk ceiling", "saturn \u{2014} scheduler pulse", "\u{283f} on", "\u{2824} off", "\u{280b} busy", "\u{25b2} warn", "\u{2715} failed"]
-
 function General(columns: int, facts: useComposerState.Facts): string[] {
   const room = max(1, columns)
   let rows = [""]
-  for (const line of wrap.lines("Mercury is a coding harness \u{2014} it reads your codebase, edits with your consent, and runs commands, never leaving the terminal.", room)) {
+  for (const line of wrap.lines("Mercury is an agent in your terminal. It reads and edits the files of your project, and it runs commands.", room)) {
     rows.push(line)
   }
   rows.push("")
   for (const line of itemGap.rows(["! shell", "/ commands", "@ files", "? keys", facts.newline, "esc esc clears"], room)) {
     rows.push(line)
-  }
-  if (facts.deck) {
-    rows.push("")
-    for (const line of itemGap.rows(["deck", ...DECK_CHIPS], room)) {
-      rows.push(line)
-    }
   }
   rows.push("")
   return rows

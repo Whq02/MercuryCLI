@@ -35,26 +35,23 @@ function observabilitySection(substrate: bool): SubstrateSection uses shell {
   const ctxOn = compactAdvanceOn || substrate
   const agentNeedsYouOn = agentStateHeuristic.agentNeedsYouEnabled()
   return { title: "Observability / perf", rows: [
-    { name: "Invocation trace", on: traceOn, hint: traceOn ? `live${itemGap.GAP}/trace (opt out MERCURY_SUBSTRATE=0)` : `MERCURY_TRACE=1${itemGap.GAP}/trace` },
+    { name: "Invocation trace", on: traceOn, hint: traceOn ? "live (opt out MERCURY_SUBSTRATE=0)" : "MERCURY_TRACE=1" },
     { name: "Compact advance + breaker", on: ctxOn, hint: compactAdvanceOn ? "advance @85% + retry breaker" : ctxOn ? `retry breaker${itemGap.GAP}advance =1` : "MERCURY_CTX_COMPACTION=1" },
     { name: "Agent needs-you", on: agentNeedsYouOn, hint: agentNeedsYouOn ? `live (opt out =0)${itemGap.GAP}heuristic` : "MERCURY_AGENT_NEEDS_YOU=0 set" }
   ] }
 }
 
-function uiSection(substrate: bool): SubstrateSection uses shell {
-  const deckPaneOn = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_DECK_PANE")) || substrate
+function uiSection(): SubstrateSection uses shell {
   const warmBg = flagRegistry.flagEnv("MERCURY_WARM_BG")
   return { title: "UI", rows: [
     { name: "MercuryFrame statusbar", on: true, hint: "always-on" },
-    { name: "/trace", on: true, hint: "always-on" },
-    { name: "Persistent deck pane", on: deckPaneOn, hint: deckPaneOn ? `live${itemGap.GAP}fullscreen (opt out MERCURY_SUBSTRATE=0)` : `MERCURY_DECK_PANE=1${itemGap.GAP}fullscreen` },
     { name: "Warm terminal background", on: envUtils.isEnvTruthy(warmBg), hint: warmBg == "1" ? "OSC-11 warm bg (unset to revert)" : `MERCURY_WARM_BG=1${itemGap.GAP}OSC-11` }
   ] }
 }
 
 function buildSections(): SubstrateSection[] uses files, shell, network, clock {
   const substrate = derived.isMercurySubstrateProfileOn()
-  return [securitySection(), autonomySection(), observabilitySection(substrate), uiSection(substrate)]
+  return [securitySection(), autonomySection(), observabilitySection(substrate), uiSection()]
 }
 
 function substrateSnapshot(): cockpitTypes.Snapshot<SubstrateData> uses files, shell, network, clock {

@@ -1055,8 +1055,8 @@ src/screen/messages/HookProgressMessage.tsx -> mercury/screen/messages/HookProgr
 src/screen/messages/ResumeRecapCard.tsx -> mercury/screen/messages/ResumeRecapCard.qk (drawn by nothing yet: hopIntoSession makes no recap)
 src/screen/feedback/feedbackView.tsx -> mercury/screen/feedback/feedbackView.qk (drawn in the settings popup's frame)
 src/screen/frame-chips/chips.tsx -> mercury/screen/frame-chips/chips.qk (drawn by nothing yet: ours has no helm-home-off chrome, MERCURY_HELM_HOME=0, whose status row holds these chips)
-src/screen/deck-pane/deckPaneView.tsx -> mercury/screen/deck-pane/deckPaneView.qk (drawn by nothing yet: ours has no helm-home-off chrome, MERCURY_HELM_HOME=0 with MERCURY_DECK_PANE)
-src/screen/deck-pane/DeckPane.tsx -> mercury/screen/deck-pane/DeckPane.qk (drawn by nothing yet: ours has no helm-home-off chrome; the effort chip shows the session effort label, not the seat's served one)
+src/screen/deck-pane/deckPaneView.tsx -> not needed: ours has no layout that draws a deck
+src/screen/deck-pane/DeckPane.tsx -> not needed: ours has no layout that draws a deck
 src/screen/local-engine/engineModelFacts.ts -> mercury/screen/local-engine/engineModelFacts.qk (the hook is useModelEngineFacts, which also brings the helper's heading words, read for onEngineAct, and watch, the liveness and notice loop /model runs as a job, telling the picker when new facts land)
 src/screen/chat/submit/screenCommand.ts -> mercury/screen/chat/submit/screenCommand.qk, mercury/screen/chat/Chat.qk (Hold session commands until the window has a session. e371451fd.)
 src/screen/tool-views/blender.tsx -> mercury/screen/tool-views/toolViewsMcp.qk (folded: blender draws as mcp)

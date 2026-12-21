@@ -86,7 +86,6 @@ const FLAG_REGISTRY: flagRegistry.FlagSpec[] = [
   { env: "MERCURY_DAEMON_UI", kind: "default-on", summary: "read by index", off: "see src/commands/daemon/index.ts" },
   { env: "MERCURY_DAP_ADAPTERS", kind: "value", summary: "custom DAP adapter table (JSON rows: command/args/connect stdio|tcp with \${port} substitution/fileTypes/rootMarkers/launchDefaults/attachDefaults/attachShape/startRequest) \u{2014} outranks the <configHome>/dap-adapters.json file table and the builtin python/lldb/go/js/dotnet/ruby rows", off: "file table + builtin adapters only" },
   { env: "MERCURY_DEBUGPY_VENDOR_DIR", kind: "value", summary: "explicit debugpy vendor-tree root for the python DAP adapter (lets an operator point at a custom debugpy tree)", off: "bundle-sibling dist/vendor/debugpy, else installed-module fallback" },
-  { env: "MERCURY_DECK_PANE", kind: "value", summary: "pinned deck strip", off: "byte-identical" },
   { env: "MERCURY_DEEPSEEK_API_BASE", kind: "value", summary: "override the DeepSeek base \u{2014} production uses https://api.deepseek.com (api-docs.deepseek.com, observed); serves chat completions, GET /models (the live model list) AND GET /user/balance", off: "unset \u{21d2} the real API base" },
   { env: "MERCURY_DEFAULT_FABLE_MODEL", kind: "value", summary: "the model id served for the fable tier; set, it is the explicit frontier pin", off: "unset \u{21d2} the built-in tier default" },
   { env: "MERCURY_DEFAULT_HAIKU_MODEL", kind: "value", summary: "the model id served for the haiku tier", off: "unset \u{21d2} the built-in tier default" },
