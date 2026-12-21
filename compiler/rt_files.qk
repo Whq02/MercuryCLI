@@ -104,6 +104,17 @@ function fault(word: number, path: string): int fails NotFound | Denied {
   fail Denied { path, code: denialCode(word) }
 }
 
+function private(word: number, path: string): int fails NotFound | Denied {
+  if (word == -20) {
+    fail Denied { path, code: "ENOTDIR" }
+  }
+  return fault(word, path)
+}
+
+function privateDir(h: block, path: text): int {
+  return !rt_fileops.plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? REFUSED : rt_os.privateDir(h, path + layout.TEXT)
+}
+
 function read(h: block, path: text): int {
   return readUntil(h, path, 0)
 }

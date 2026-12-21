@@ -30,6 +30,7 @@ const ACCESS = 0x30010d
 const UMASK = 0xa6005f
 const REMOVE_FOLDER = 0x200
 const FOLDER_MODE = 0x1ff
+const OWN_FOLDER = 0x1c0
 const IS_FOLDER = -21
 const NOT_PERMITTED = -1
 const NOT_FOLDER = -20
@@ -440,6 +441,30 @@ function rename(h: block, from: block, to: block): int {
 
 function mkdir(h: block, path: block): int {
   return retrying(MAKE_FOLDER, HERE, path, FOLDER_MODE, 0)
+}
+
+function privateDir(h: block, path: block): int {
+  const made = retrying(MAKE_FOLDER, HERE, path, OWN_FOLDER, 0)
+  if (made != -17) {
+    return made
+  }
+  const at = retrying(OPEN, HERE, path, rt_safeopen.LINUX_PART, 0)
+  if (at < 0) {
+    return at
+  }
+  const facts = stackBytes(256)
+  const seen = rt_safeopen.metadata(at, literal("") + layout.TEXT, rt_safeopen.LINUX_EMPTY, 0xfff, facts)
+  const kind = load8(facts + 29) >> 4
+  let done = seen < 0 ? seen : kind == 10 ? -40 : kind != 4 ? NOT_FOLDER : (load(facts + 20) & 0xffffffff) != syscall(rt_safeopen.LINUX_USER, 0, 0, 0, 0, 0, 0) ? NOT_PERMITTED : 0
+  if (done == 0 && (load(facts + 28) & 0x3f) != 0) {
+    const fd = retrying(OPEN, at, literal(".") + layout.TEXT, rt_safeopen.LINUX_READ, 0)
+    done = fd < 0 ? fd : mode(fd, OWN_FOLDER)
+    if (fd >= 0) {
+      close(fd)
+    }
+  }
+  close(at)
+  return done
 }
 
 function entry(path: block, state: block): int {
