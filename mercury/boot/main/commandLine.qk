@@ -9,7 +9,6 @@ type Option = {
   repeats?: bool,
   invalid?: (value: string) => string,
   refuse?: (value: string) => string,
-  waits?: string,
   moved?: string,
 }
 
@@ -18,7 +17,6 @@ type Term = {
   words: string,
   hidden?: bool,
   page?: () => Page,
-  waits?: string,
 }
 
 type Page = { usage: string, words: string, arguments: string[][], options: Option[], commands: Term[] }

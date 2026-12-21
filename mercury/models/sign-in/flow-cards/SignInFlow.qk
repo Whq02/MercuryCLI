@@ -149,7 +149,7 @@ function entering(f: Flow, g: Guide, step: int, note: string): Entered {
 }
 
 door function legged(name: string, rows: string[][]) {
-  legRows.set(name, rows)
+  legRows.set(name, rows.filter(row => ported(name, row[1])))
 }
 
 let flow: Flow = {
@@ -167,37 +167,15 @@ function shownRows(filter: string): loginFamilyRows.LoginFamilyRow[] {
 }
 
 function armsOf(name: string): string[][] {
-  let rows: string[][] = [...(loginFamilyRows.cardOf(name)?.picks ?? [])]
-  for (const row of loginFamilyRows.signInRowsInto(name)) {
-    rows.push([row.label, row.value])
-  }
-  return rows
+  return (loginFamilyRows.cardOf(name)?.picks ?? []).filter(row => ported(name, row[1]))
 }
 
-function ported(name: string, way: string): string {
-  if (way == "key" || way == "coding" || way == "general") {
-    return ""
-  }
-  if (name == "devin" && (way == "browser" || way == "headless")) {
-    return ""
-  }
-  if (name == "gemini" && (way == "plan" || way == "ai-plan" || way == "ai-plan-off" || way == "google" || way == "google6" || way == "client" || way == "agy" || way.startsWith("activate:"))) {
-    return ""
-  }
-  if ((way == "claudeai" && name == "anthropic") || (way == "subscription" && name == "openai") || ((way == "browser" || way == "headless") && name == "openrouter") || (way == "device" && deviceRuns.offers(name)) || (name == "moonshot" && way == "region")) {
-    return ""
-  }
-  return `not built yet \u{2014} waits for ${waitsFor(name, way)}`
-}
-
-function waitsFor(name: string, way: string): string {
-  if (way.startsWith("sign-in/")) {
-    return `src/models/sign-in/slot/${way.slice(8)}/signIn.ts`
-  }
-  if (name == "nous") {
-    return "src/models/roads/nous/nousOauth.ts"
-  }
-  return `src/models/roads/${name}/${name}Login.ts`
+function ported(name: string, way: string): bool {
+  if (way == "key" || way == "coding" || way == "general") return true
+  if (name == "meta" && (way == metaLogin.META_ACTIVATE_MUSE || way == metaLogin.META_ACTIVATE_KEY)) return true
+  if (name == "devin" && (way == "browser" || way == "headless")) return true
+  if (name == "gemini" && (way == "plan" || way == "ai-plan" || way == "ai-plan-off" || way == "google" || way == "google6" || way == "client" || way == "agy" || way.startsWith("activate:"))) return true
+  return (way == "claudeai" && name == "anthropic") || (way == "subscription" && name == "openai") || ((way == "browser" || way == "headless") && name == "openrouter") || (way == "device" && deviceRuns.offers(name)) || (name == "moonshot" && way == "region")
 }
 
 function titleOf(name: string): string {
@@ -534,23 +512,6 @@ function keyPageOf(name: string): string {
   return page == "" ? "" : `https://${page}`
 }
 
-function slotNamed(value: string): signInList.SignIn | null {
-  return value.startsWith("compat/") ? signInList.signInOf(value.slice(7)) : value.startsWith("sign-in/") ? signInList.signInOf(value.slice(8)) : null
-}
-
-function slotStarts(value: string): bool {
-  const signIn = slotNamed(value)
-  return signIn != null && slotRoster.flowsOf(signIn.id).start != null
-}
-
-function slotOf(value: string): string {
-  if (value == loginFamilyRows.ADD_ENDPOINT_ROW_VALUE) {
-    return "src/models/sign-in/flow-cards/CompatAddConnect.tsx"
-  }
-  const signIn = value.startsWith("compat/") ? signInList.signInOf(value.slice(7)) : value.startsWith("sign-in/") ? signInList.signInOf(value.slice(8)) : null
-  return signIn == null ? "" : `src/models/sign-in/slot/${signIn.id}/signIn.ts`
-}
-
 function pageRun(page: string): settingsPopup.Pressed {
   return page == "" ? { position: 0 } : { position: 0, run: PAGE_LINE }
 }
@@ -603,7 +564,7 @@ door function slotEnded(accounts: Map<string, AccountView>): string {
   flow = { ...flow, running: false, cancel: false, status: -1, accounts, field: "", leg: 0 }
   if (done == null || done.stopped) {
     if (flow.level == "slot") {
-      flow.level = flow.name.startsWith("sign-in/") ? "legs" : "idle"
+      flow.level = "idle"
     }
     return ""
   }
@@ -768,7 +729,8 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
           flow = { ...flow, name: row.value, id: row.id, leg: 0, way: "", field: "", note: "", armed: "", level: "add", page: "", opened: "" }
           return { position: 0 }
         }
-        const compat = row.value.startsWith("compat/") && slotOf(row.value) == "" ? row.value.slice(7) : ""
+        const slot = row.value.startsWith("compat/") && signInList.signInOf(row.value.slice(7)) != null
+        const compat = row.value.startsWith("compat/") && !slot ? row.value.slice(7) : ""
         if (compat != "" && compatCardWords.compatCardHostOf(compat) != null) {
           flow = { ...flow, name: row.value, id: row.id, leg: 0, way: "", field: "", note: "", armed: "", level: "host", page: "", opened: "", pending: "host-start" }
           hostCard = null
@@ -779,9 +741,9 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
           flow = { ...flow, name: row.value, id: row.id, leg: 0, way: "", field: "", note: "", armed: "", level: "endpoint", page: "", opened: "" }
           return { position: 0 }
         }
-        const level = flow.accounts.get(row.value) != null ? "account" : armsOf(row.value).length > 0 ? "legs" : slotOf(row.value) != "" ? "slot" : "key"
+        const level = flow.accounts.get(row.value) != null ? "account" : armsOf(row.value).length > 0 ? "legs" : slot ? "slot" : "key"
         const page = level == "key" ? keyPageOf(row.value) : ""
-        const begins = level == "slot" && slotStarts(row.value)
+        const begins = level == "slot"
         flow = { ...flow, name: row.value, id: row.id, leg: 0, way: begins ? "slot" : "", field: "", note: "", armed: "", level, page, opened: "", pending: begins ? "slot" : flow.pending }
         return begins ? { position: 0, run: START_LINE } : pageRun(page)
       }
@@ -857,11 +819,6 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
       if (flow.name == "gemini" && way == "ai-plan-off") {
         flow = { ...flow, pending: "ai-plan-off", way, note: "" }
         return { position: 0, run: START_LINE }
-      }
-      const missing = ported(flow.name, way)
-      if (missing != "") {
-        flow.note = missing
-        return { position: 0 }
       }
       if (flow.name == "gemini" && (way == "google" || way == "google6" || way == "client")) {
         const entered = entering(flow, { ...guide, back: way == "client" ? "choice" : "step4" }, way == "google" ? 1 : way == "google6" ? 6 : 5, "")
@@ -1091,7 +1048,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
       if (live) {
         slotCard.stopNow()
       }
-      flow = { ...flow, level: flow.name.startsWith("sign-in/") ? "legs" : "idle", note: "", field: "", leg: 0 }
+      flow = { ...flow, level: "idle", note: "", field: "", leg: 0 }
       return { position: 0 }
     }
     if (!live) {
@@ -1907,23 +1864,9 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
     rows.push(" " + color.paint(geminiConnectGuide.geminiGuideHint(g.step, g.field), tok.textMuted))
     return { rows: rows.slice(max(0, rows.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
   }
-  if (view.level == "slot" && slotStarts(view.name)) {
+  if (view.level == "slot") {
     slotCardRows(rows, geometry, view.typed, view.leg, now, tok)
     return { rows: rows.slice(max(0, rows.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
-  }
-  if (view.level == "slot") {
-    const signIn = slotNamed(view.name)
-    rows.push(" " + color.bold(wrap.clip(signIn == null ? loginFamilyRows.ADD_ENDPOINT_TITLE : `${signIn.label} \u{2014} ${signIn.how}`, inner - 2, "\u{2026}"), tok.accent))
-    rows.push("")
-    const note = signIn?.note
-    if (signIn != null && note != null) {
-      plainWrapped(rows, `${signIn.label} \u{2014} ${note}`, inner - 2, " ")
-      rows.push("")
-    }
-    wrapped(rows, `not built yet \u{2014} waits for ${slotOf(view.name)}`, inner - 2, " ", tok.warning)
-    rows.push("")
-    rows.push(" " + color.paint("esc stop", tok.textMuted))
-    return { rows, line: "", hint: KEY_CARD_HINT }
   }
   if (view.level == "receipt") {
     let said: string[] = []

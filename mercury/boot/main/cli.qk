@@ -1,13 +1,9 @@
 const RUN_OUTPUT_OPTIONS = ["--format", "--input", "--partial"]
 
-const INTERACTIVE_BOOT_OPTIONS = ["--chat", "--concourse-off", "--concourse-on", "--multiplex", "--pr"]
+const INTERACTIVE_BOOT_OPTIONS = ["--chat", "--concourse-off", "--concourse-on", "--multiplex"]
 
 function versionLine(): string {
   return `Mercury ${product.MERCURY_VERSION}`
-}
-
-function notBuilt(what: string, waits: string): string {
-  return `${what} is not built yet \u{2014} waits for ${waits}`
 }
 
 function effortInvalid(value: string): string {

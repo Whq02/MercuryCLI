@@ -1,8 +1,8 @@
 const RUNNER_ARGV_TOKEN_MAX = 8192
 
-const RUNNER_OPTION_ONE = ["--brief", "--brief-file", "--brief-add", "--brief-add-file", "--reasoning-mode", "--config", "--config-layers", "--extension", "--meter-tag", "--log-file"]
+const RUNNER_OPTION_ONE = ["--brief", "--brief-file", "--brief-add", "--brief-add-file", "--config", "--config-layers", "--extension", "--log-file"]
 
-const RUNNER_OPTION_NONE = ["--default-brief", "--only-mcp", "--lean", "--code-mode", "--no-commands"]
+const RUNNER_OPTION_NONE = ["--default-brief", "--only-mcp", "--lean", "--code-mode"]
 
 const RUNNER_OPTION_MANY = ["--allowed-tools", "--block-tools", "--toolset", "--mcp", "--provider-preview"]
 

@@ -7,7 +7,7 @@ type CommandSeat = "session" | "screen"
 type Command = { type: CommandType, name: string, aliases: string[], description: string, argumentHint: string, immediate: bool, isHidden: bool, scope?: CommandScope, seat?: CommandSeat, userPrivate?: bool, waits?: string, needsConcourse?: bool, source?: string, argNames?: string[], displayName?: string, extensionName?: string, menuDescription?: string, promptWithArgs?: bool, sendsPrompt?: bool, runsHeadless?: bool, headlessVerbs?: string[], uiRouteAlias?: string }
 
 function builtinCommands(): Command[] {
-  return commandList.COMMANDS
+  return commandList.COMMANDS.filter(command => command.waits == null)
 }
 
 function isCommandEnabled(command: Command): bool uses files, shell {
@@ -71,7 +71,7 @@ function findCommand(name: string, list: Command[]): Command | null {
 
 function builtInCommandNames(): string[] {
   let names: string[] = []
-  for (const command of commandList.COMMANDS) {
+  for (const command of builtinCommands()) {
     names.push(command.name)
     names = names.concat(command.aliases)
   }
@@ -79,12 +79,11 @@ function builtInCommandNames(): string[] {
 }
 
 function hasCommand(name: string): bool {
-  return findCommand(name.startsWith("/") ? name.slice(1) : name, commandList.COMMANDS) != null
+  return findCommand(name.startsWith("/") ? name.slice(1) : name, builtinCommands()) != null
 }
 
 function isBuilt(name: string): bool {
-  const found = findCommand(name.startsWith("/") ? name.slice(1) : name, commandList.COMMANDS)
-  return found != null && (found.waits ?? "") == ""
+  return hasCommand(name)
 }
 
 function formatDescriptionWithSource(command: Command): string {
@@ -136,7 +135,7 @@ function getCommands(cwd: string): Command[] uses files, shell {
   const ready = (skills: loadSkillsDir.Skill[]): Command[] => skills.filter(skill => !kitGovernance.kitDropsCommand(kit, skill)).map(skill => skillCommand(kitGovernance.withKitSkillMark(kit, skill)))
   let base: Command[] = []
   let names: string[] = []
-  for (const command of ready(prompt).concat(commandList.COMMANDS.filter(command => isCommandEnabled(command)))) {
+  for (const command of ready(prompt).concat(builtinCommands().filter(command => isCommandEnabled(command)))) {
     if (!names.includes(command.name)) {
       names.push(command.name)
       base.push(command)
