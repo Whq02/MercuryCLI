@@ -33,6 +33,9 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
   huggingfaceSignIn(paths.join(style, theirs, ".huggingface-auth.json"), clock.now())
   kimiSignIn(paths.join(style, theirs, ".moonshot-auth.json"), clock.now())
   grokSignIn(paths.join(style, theirs, ".xai-auth.json"))
+  devinAccounts.takenOver(signInRecord(paths.join(style, theirs, ".devin-auth.json")))
+  nousOauth.takenOver(signInRecord(paths.join(style, theirs, ".nous-auth.json")))
+  metaAccounts.takenOver(signInRecord(paths.join(style, theirs, ".meta-auth.json")))
   ledger(paths.join(style, theirs, LEDGER), paths.join(style, ours, LEDGER))
   refusals(paths.join(style, theirs, REFUSALS), paths.join(style, ours, REFUSALS))
   for (const name of CARRIED) {
@@ -282,6 +285,13 @@ function kimiSignIn(path: string, now: int) uses files, shell, secrets {
     return
   }
   moonshotAccounts.takenOver(text, now)
+}
+
+function signInRecord(path: string): json.Value uses files {
+  const text = files.read(path) catch {
+    return null
+  }
+  return wirecore.parse(text)
 }
 
 function grokSignIn(path: string) uses files, shell, secrets {
