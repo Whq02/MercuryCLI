@@ -369,17 +369,17 @@ door function keepComposed(key: string, text: string) {
   composedBySession.set(key, text)
 }
 
-function memoryAtStartKey(prompt: string): string uses files, shell, random {
-  return `${processState.getSessionId()}:${prompt.trim() == "" ? "preview" : "request"}${mnemePaths.isMnemeEnabled() ? "" : ":off"}`
+function memoryAtStartKey(prompt: string | null): string uses files, shell, random {
+  return `${processState.getSessionId()}:${prompt == null ? "preview" : "request"}${mnemePaths.isMnemeEnabled() ? "" : ":off"}`
 }
 
-function memoryAtStartForSession(prompt: string, semantic: bool): string | null uses files, shell, clock, random {
+function memoryAtStartForSession(prompt: string | null, semantic: bool): string | null uses files, shell, clock, random {
   const key = semantic ? memoryAtStartKey(prompt) : `${memoryAtStartKey(prompt)}:lexical`
   const known = composedFor(key)
   if (known != null) {
     return known == "" ? null : known
   }
-  const composed = composeMemoryAtStart(prompt, processState.getSessionId(), filesCwd.getOriginalCwd(), clock.now(), semantic)
+  const composed = composeMemoryAtStart(prompt ?? "", processState.getSessionId(), filesCwd.getOriginalCwd(), clock.now(), semantic)
   keepComposed(key, composed ?? "")
   return composed
 }
