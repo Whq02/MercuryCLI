@@ -308,12 +308,13 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
     }
   }
   const deferrable = freshlyEnabled(tools, fresh.form) && deferralWire.supportsToolDeferral(model, fresh.form)
+  const freshInline = toolTimeline.inlineChanges(model, fresh)
   const latched = seats ? latchAt(latchKey) : null
   const wire = latched != null && latched.wire.form == "text" ? latched.wire : fresh
   let enabled = latched != null ? latched.enabled : deferrable
   const lateOnly = wire.form == "text-late"
   const retired = lateOnly && latched != null && latched.wire.form == "openai-native"
-  const inline = latched != null && toolTimeline.inlineChanges(model, wire)
+  const inline = latched != null && latched.wire.form != "text" && freshInline
   let deferredNames: string[] = []
   if (latched != null) {
     deferredNames = retired ? [] : [...latched.deferred]
