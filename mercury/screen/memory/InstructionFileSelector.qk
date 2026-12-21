@@ -264,16 +264,21 @@ function obey(order: string): processSlashCommand.Answer uses files, shell, scre
   const wanted = s.wanted
   next.wanted = ""
   if (wanted == "toggle") {
-    if (memorySwitch.setMemory(!s.mnemeOn).kind != "failed") {
-      next.mnemeOn = memorySwitch.memoryInForce().on
-      next.rows = rowsOf(next.mnemeOn)
+    const switched = memorySwitch.setMemory(!s.mnemeOn).kind != "failed"
+    const on = switched ? memorySwitch.memoryInForce().on : s.mnemeOn
+    const rows = switched ? rowsOf(on) : s.rows
+    const now = snapshot()
+    if (now != null) {
+      keep({ ...now, wanted: "", mnemeOn: switched ? on : now.mnemeOn, rows: switched ? rows : now.rows })
     }
-    keep(next)
     return "done"
   }
   if (wanted == OPEN_MEMORY) {
-    next.openError = openMemoryFolder(mnemePaths.getMnemeHome() ?? "")
-    keep(next)
+    const openError = openMemoryFolder(mnemePaths.getMnemeHome() ?? "")
+    const now = snapshot()
+    if (now != null) {
+      keep({ ...now, wanted: "", openError })
+    }
     return "done"
   }
   next.openError = null

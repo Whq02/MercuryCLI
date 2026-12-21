@@ -208,14 +208,17 @@ function wakeGlanceNow(): saturn.SaturnWakeGlanceV1 | null uses files, shell {
 }
 
 function lanesTick(now: int) uses files, shell, clock, random {
+  const glancedAt = heldLanes().wakeAt
+  const glanceDue = glancedAt == 0 || now - glancedAt >= WAKE_GLANCE_FLOOR_MS
+  const glance = glanceDue ? wakeGlanceNow() : null
   let next = heldLanes()
   next.tasks = localRuns()
   const roster = focusedConnector.workRoster()
   next.roster = roster.rows
   const card = roster.missionCard
   next.mission = card != null && (card.state == "armed" || card.state == "paused") ? card.goal : null
-  if (next.wakeAt == 0 || now - next.wakeAt >= WAKE_GLANCE_FLOOR_MS) {
-    next.wakeGlance = wakeGlanceNow()
+  if (glanceDue) {
+    next.wakeGlance = glance
     next.wakeAt = now
   }
   keepLanes(next)
